@@ -32,7 +32,7 @@ const { compileAllTools, compileSubToolsetFor, childToolContextFor } = await imp
 const { mergeTools } = await import("../server/engine/toolsets");
 const { runWithHarness, whenRunSettles } = await import("../server/engine/wiring");
 const { ensureAppTable, insertRows } = await import("../server/engine/tables/store");
-const { messagesLanguage } = await import("../server/engine/language-reminder");
+const { LANGUAGE_RULE } = await import("../server/engine/language-reminder");
 const { addMember } = await import("./helpers/apps.ts");
 const { BACKGROUND_CONTEXT } = await import("../server/engine/agent-types.ts");
 import type { Context } from "../server/store";
@@ -313,9 +313,9 @@ test("assetHints：按名称（不管有没有空格）与描述匹配，限权�
   assert.equal(wa.assetHintsText([]), null);
 });
 
-test("回复语言判断跳过「可能相关的资产」提示（它写在用户消息后面，是中文）", () => {
-  const msgs = [{ role: "user", content: "What was the budget in the Double 11 recap?" }, { role: "user", content: "<asset_hints>\n（系统按用户这条消息找到的）\n- [页面] 双 11 复盘\n</asset_hints>" }];
-  assert.equal(messagesLanguage(msgs), "en");
+test("「可能相关的资产」提示写在用户消息后面（是中文）：回复语言规则写明系统加的标签块不是用户的话（服务端不再猜语言，fix/reply-language）", () => {
+  assert.match(LANGUAGE_RULE, /System-added text \(tagged blocks/);
+  assert.match(LANGUAGE_RULE, /not the user's words/);
 });
 
 // ---------------------------------------------------------------- 端到端：不 @ 直接问 → 提示 → search_assets → read_reference → 带出处的回答
@@ -347,7 +347,7 @@ const allText = (body: any) => body.messages.map((m: any) => (typeof m.content =
 const lastToolText = (body: any) => {
   const m = [...body.messages].reverse().find((x: any) => x.role === "tool");
   const t = typeof m.content === "string" ? m.content : m.content.map((c: any) => c.text ?? "").join("");
-  return t.replace(/\[step:[^\]\s]+\]\n?/g, "").replace(/\n?（[^）]*提醒[\s\S]*$/, "");
+  return t.replace(/\[step:[^\]\s]+\]\n?/g, "").replace(/\n?(（[^）]*提醒|\(Reminder:)[\s\S]*$/, "");
 };
 
 test("端到端：不 @ 直接问「上次那份双 11 复盘里说的预算是多少」——请求里有提示与系统提示；模型 search_assets → read_reference → 带出处回答", async () => {
@@ -376,7 +376,7 @@ test("端到端：不 @ 直接问「上次那份双 11 复盘里说的预算是�
     assert.ok(first.tools.some((t: any) => t.function.name === "search_assets"));
     // 请求里提示挪到用户消息前面：最后一条用户消息仍是用户的话，末尾有回复语言提醒
     const users = first.messages.filter((m: any) => m.role === "user").map((m: any) => (typeof m.content === "string" ? m.content : m.content.map((c: any) => c.text ?? "").join("")));
-    assert.match(users.at(-1), /^上次那份双 11 复盘里说的预算是多少[\s\S]*提醒：用户在用中文/);
+    assert.match(users.at(-1), /^上次那份双 11 复盘里说的预算是多少[\s\S]*\(Reminder: reply in the language of the user.s latest message/);
     assert.match(users.at(-2), /^<asset_hints>/);
     assert.match(lastToolText(chat.bodies[2]), /大促总预算是 120 万/);
     assert.equal(chat.bodies.length, 3);

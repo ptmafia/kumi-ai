@@ -3,7 +3,7 @@
 // 「口径族」：同一套本体里说的是同一件事、算法不同的几个指标——互相是 counterpart / variantOf，或标题去掉括号后相同
 // （「ROAS（平台口径）」「ROAS（归因口径）」），或有共同的同义词（都叫「人均订单金额」）。暂不可算的不算一个口径。
 //
-// 用户问到这个族、却没指明用哪个口径时，必须先用 ask_user 问一次（单选，选项是各口径名 + 一句说明，按用户的语言写）：
+// 用户问到这个族、却没指明用哪个口径时，必须先用 ask_user 问一次（单选，选项是各口径名 + 一句说明，按界面语言写）：
 //   - 「指明了」：这句话里说了某个口径（「平台口径」「归因 ROAS」「platform」），或说「两种口径都要」；
 //     本会话之前的提问卡选过（会话偏好，从 actions 表里读，重启也在）；个人记忆里有「说 ROAS 默认用平台口径」这类偏好。
 //   - 用户在卡片上跳过：按默认口径算（平台口径优先，否则族里第一个），回答写明「按X（你没指定）」（结论在第一句，口径放括注或第二句，basisPlacement）。
@@ -230,7 +230,7 @@ export function resolveBasis(rt: OntologyRuntime, f: BasisFamily, o: { text?: st
   return null;
 }
 
-// ---------------------------------------------------------------- 提问表单（按用户的语言）
+// ---------------------------------------------------------------- 提问表单（按界面语言：服务端渲染给人看的文字，不猜输入语言）
 
 const Q_TITLE: Record<TermLang, (terms: string[]) => string> = {
   zh: (t) => `${t.join("、")}用哪个口径？`,
@@ -269,11 +269,11 @@ export function basisQuestion(fs: BasisFamily[], lang: TermLang): { title: strin
 
 const label = (f: BasisFamily, name: string, lang: TermLang) => displayName(f.variants.find((v) => v.name === name)?.label ?? name, lang);
 
-/** 被闸住时的说明（中文给模型；表单按用户的语言） */
+/** 被闸住时的说明（中文给模型；表单按界面语言） */
 export function blockedNote(f: BasisFamily): string {
   return (
     `「${f.term}」在本体里有 ${f.variants.length} 个口径（${f.variants.map((v) => v.label).join(" / ")}），用户没指明、会话里没选过、个人记忆里也没有偏好：先调用 ask_user 问一次再算。` +
-    "title 与 form 原样用 question 里的（选项已经按用户的语言写好，不要改成别的语言，也不要加推荐项）；用户选了哪个就只算哪个。" +
+    "title 与 form 原样用 question 里的（选项已经按用户的界面语言写好，原样用，不要改写，也不要加推荐项）；用户选了哪个就只算哪个。" +
     `用户在卡片上跳过时按「${f.variants.find((v) => v.name === f.fallback)?.label}」算，${basisPlacement(`按${f.variants.find((v) => v.name === f.fallback)?.label}，你没指定`)}。不要两个口径都算，也不要自己挑一个。`
   );
 }
@@ -313,7 +313,7 @@ export function singleBasisNote(m: RuntimeMetric, lang: TermLang): string {
   return `这个指标只有一个口径「${displayName(m.def.title, lang)}」：直接算（口径卡片上会写，正文不用复述）`;
 }
 
-/** 写进个人记忆的那句偏好（按用户的语言） */
+/** 写进个人记忆的那句偏好（按界面语言） */
 export function basisMemoryText(f: BasisFamily, metric: string, lang: TermLang): string {
   const l = label(f, metric, lang);
   const t = displayName(f.term, lang);
@@ -324,11 +324,13 @@ export function basisMemoryText(f: BasisFamily, metric: string, lang: TermLang):
 
 // ---------------------------------------------------------------- 运行里用（compute_metric 的闸、一条消息开始时的提示）
 
-/** 回复语言：这次用户的话，判断不出用发送人的界面语言 */
-export async function basisLang(tc: Pick<ToolContext, "userText" | "runId">): Promise<TermLang> {
-  const { replyLanguage } = await import("../engine/language-reminder.ts");
+/**
+ * 服务端渲染给人看的文字（口径 / 场景提问卡的标题与选项、写进个人记忆的偏好、「连接 X」按钮）用什么语言：发送人的界面语言，
+ * 没有时（应用、API 发起）是中文。不看用户这句话是什么字——我们没法确定输入语言（fix/reply-language）；回答本身的语言交给模型。
+ */
+export async function basisLang(tc: Pick<ToolContext, "runId">): Promise<TermLang> {
   const { runOf } = await import("../engine/run-context.ts");
-  return (replyLanguage(tc.userText ?? "", (runOf(tc.runId)?.locale as TermLang | undefined) ?? null) ?? "zh") as TermLang;
+  return ((runOf(tc.runId)?.locale as TermLang | undefined) ?? "zh") as TermLang;
 }
 
 /** 发起人自己的个人记忆（开关关着就是空的） */

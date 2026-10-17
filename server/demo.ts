@@ -1,4 +1,4 @@
-import { detectTextLocale, type Locale } from "../shared/i18n/index.ts";
+import { type Locale } from "../shared/i18n/index.ts";
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import { getCurrentTools, type ProviderStreams, type AssistantMessage } from "@earendil-works/pi-ai";
 
@@ -7,13 +7,8 @@ export type DemoStreamFn = ProviderStreams["stream"];
 import { randomUUID } from "node:crypto";
 
 type Lang = Locale;
-function langOf(message: unknown): Lang {
-  const c = (message as { content?: unknown } | undefined)?.content;
-  const text = typeof c === "string" ? c : Array.isArray(c) ? c.map((b: any) => (b?.type === "text" ? String(b.text ?? "") : "")).join(" ") : "";
-  return detectTextLocale(text);
-}
 
-// i18n-ignore：以下是演示模式里「模型」的回复与工具参数，按用户消息的语言各写一份，不走界面字典
+// i18n-ignore：以下是演示模式里「模型」的回复与工具参数，按发送人的界面语言各写一份（服务端写给人看的文字，不猜输入语言），不走界面字典
 const DEMO_PERIOD: Record<Lang, string> = { zh: "最近 7 天 vs 前 7 天（示例）", en: "Last 7 days vs previous 7 days (sample)", ja: "過去 7 日間 vs その前の 7 日間（サンプル）" };
 
 const DEMO_METRICS: Record<Lang, string> = {
@@ -41,7 +36,9 @@ const NO_MODEL: Record<Lang, string> = {
   ja: `**Kumi にはまだ使えるモデルがありません。**そのため、いまはこの質問に答えられません。サンプルの数値でごまかすこともしません。\n\n次にやること：「ワークスペース設定 → モデル接続」でモデルを接続してください（ワークスペースのオーナーが行います）。接続できたら、もう一度質問してください。`,
 };
 
-export function demoStream(skillName?: string, metricsTool?: string, o: { noModel?: boolean } = {}): DemoStreamFn {
+/** o.locale：发送人的界面语言（演示回复按它写；没有时中文） */
+export function demoStream(skillName?: string, metricsTool?: string, o: { noModel?: boolean; locale?: Locale | null } = {}): DemoStreamFn {
+  const lang: Lang = o.locale ?? "zh";
   return (model, context, options) => {
     const stream = new AssistantMessageEventStream();
     void (async () => {
@@ -90,7 +87,7 @@ export function demoStream(skillName?: string, metricsTool?: string, o: { noMode
             type: "toolCall",
             id: randomUUID(),
             name: metricsTool,
-            arguments: { period: DEMO_PERIOD[langOf(context.messages[lastUser])] },
+            arguments: { period: DEMO_PERIOD[lang] },
           };
         stream.push({ type: "start", partial: structuredClone(m) });
         if (call) {
@@ -115,8 +112,6 @@ export function demoStream(skillName?: string, metricsTool?: string, o: { noMode
           (x: any) =>
             x.role === "toolResult" && x.toolName === metricsTool && !x.isError,
         );
-        // 演示回复像真实模型一样用用户这句话的语言：有假名是日文，有汉字是中文，其余英文
-        const lang = langOf(context.messages[lastUser]);
         const answer = o.noModel ? NO_MODEL[lang] : metricsResult ? DEMO_METRICS[lang] : DEMO_INTRO[lang](!!skillName);
         m.content = [{ type: "text", text: "" }];
         stream.push({

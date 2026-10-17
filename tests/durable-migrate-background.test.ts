@@ -100,7 +100,7 @@ async function continueDurable(sessionId: string, tag: string): Promise<string> 
   const from = seen.length;
   const done = await ask(sessionId, `[continue] ${tag}`);
   assert.equal(done.status, "completed", done.error);
-  const req = seen.slice(from).find((i) => i.lastUser.includes("[continue]") && !i.system.includes("起标题"));
+  const req = seen.slice(from).find((i) => i.lastUser.includes("[continue]") && !i.system.includes("write titles"));
   assert.ok(req, "模型收到了这次请求");
   return req!.messages.map(textOfMsg).join("\n");
 }
@@ -185,7 +185,7 @@ test("还没迁的旧格式（db:// 旧提交日志）会话直接发消息：�
     const from = seen.length;
     const done = await ask(sessions.db, "[continue] 未迁先聊");
     assert.equal(done.status, "completed", done.error);
-    const req = seen.slice(from).find((i) => i.lastUser.includes("[continue]") && !i.system.includes("起标题"));
+    const req = seen.slice(from).find((i) => i.lastUser.includes("[continue]") && !i.system.includes("write titles"));
     return req!.messages.map(textOfMsg).join("\n");
   })();
   for (const u of beforeDb) assert.ok(seenText.includes(u), `历史里有：${u}`);

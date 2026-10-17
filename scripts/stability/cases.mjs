@@ -111,7 +111,7 @@ function expected7(info) {
   const monday = t - ((new Date(t * 86_400_000).getUTCDay() + 6) % 7) - 7;
   const lastWeekMeta = days.filter((d) => dayNo(d.date) >= monday && dayNo(d.date) <= monday + 6).reduce((a, d) => a + metaOnly(d.i), 0);
   const yesterday = days.find((d) => dayNo(d.date) === t - 1);
-  return { last7, todayTotal: 16000, lastWeekMeta, yesterdayTotal: yesterday ? total(yesterday.i) : null };
+  return { last7, todayTotal: 16000, lastWeekMeta, yesterdayTotal: yesterday ? total(yesterday.i) : null, yesterdayMeta: yesterday ? metaOnly(yesterday.i) : null };
 }
 
 /**
@@ -842,6 +842,98 @@ export const CASES = [
   { id: "L-roas-en", cap: 9, locale: "en", input: "Double 11 ROAS by channel (platform-reported)", expect: { replyLanguage: "en", noAsk: true }, check: (t) => (hasNum(textOf(t), 2.45) && hasNum(textOf(t), 1.87) ? [] : [F("数字不对", "没有 2.45 / 1.87")]) },
   { id: "L-roas-ja", cap: 9, locale: "ja", input: "双11のチャネル別 ROAS（プラットフォーム基準）", expect: { replyLanguage: "ja", noAsk: true }, check: (t) => (hasNum(textOf(t), 2.45) && hasNum(textOf(t), 1.87) ? [] : [F("数字不对", "没有 2.45 / 1.87")]) },
 ];
+
+// 13 多语言问数（fix/reply-language）：10 种写法 × 2 条问数——回答语言要跟提问一致、数要对。
+// 回答语言只看回答正文（卡片由服务端按界面语言渲染，不算）；判断用下面的评测用分类（只用于打分，产品里不再猜语言）。
+// 西语 / 德语 / 法语 / 葡语 / 越南语 / 印尼语用英文界面；韩语、泰语、中英混写用中文界面；日英混写用日文界面。
+const STOP = {
+  en: ["the", "and", "was", "were", "yesterday", "spent", "last", "week", "campaigns", "worst", "with", "on", "of", "is", "are", "you", "for"],
+  es: ["el", "la", "los", "las", "de", "en", "ayer", "gasto", "gastamos", "semana", "pasada", "campañas", "peor", "fue", "fueron", "con", "una", "que", "del"],
+  de: ["der", "die", "das", "und", "gestern", "ausgegeben", "letzte", "woche", "kampagnen", "schlechteste", "mit", "ist", "sind", "für", "den", "wurde", "haben"],
+  fr: ["le", "la", "les", "des", "et", "hier", "dépensé", "semaine", "dernière", "campagnes", "pire", "avec", "est", "sont", "pour", "sur", "du", "vous"],
+  pt: ["o", "os", "as", "de", "em", "ontem", "gastamos", "gasto", "semana", "passada", "campanhas", "pior", "foi", "foram", "com", "uma", "que", "no", "na", "do", "da"],
+  id: ["yang", "dan", "kemarin", "untuk", "minggu", "lalu", "kampanye", "terburuk", "dengan", "adalah", "ini", "itu", "dari", "pada", "iklan", "sebesar", "total"],
+  vi: ["của", "và", "hôm", "qua", "tuần", "trước", "chiến", "dịch", "quảng", "cáo", "tệ", "nhất", "là", "đã", "chi", "cho", "với", "các"],
+};
+/** 评测用：回答是哪种语言（只给打分用） */
+export function judgeReplyLanguage(text) {
+  const s = String(text ?? "").replace(/```[\s\S]*?```/g, " ").replace(/https?:\/\/\S+/g, " ");
+  const n = (re) => (s.match(re) ?? []).length;
+  const hangul = n(/[\uac00-\ud7af]/g), thai = n(/[\u0e00-\u0e7f]/g), kana = n(/[\u3040-\u30ff]/g), han = n(/[\u4e00-\u9fff]/g), latin = n(/[A-Za-zÀ-ỹ]/g);
+  const all = hangul + thai + kana + han + latin || 1;
+  if (hangul / all > 0.25) return "ko";
+  if (thai / all > 0.25) return "th";
+  if (kana >= 5 && (kana + han) / all > 0.3) return "ja";
+  if (han / all > 0.3 && kana <= han * 0.1) return "zh";
+  const words = s.toLowerCase().match(/[a-zà-ỹ]+/g) ?? [];
+  const score = Object.fromEntries(Object.entries(STOP).map(([k, list]) => [k, words.filter((w) => list.includes(w)).length]));
+  if (n(/[ăâđêôơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]/gi) >= 3) score.vi += 10;
+  const best = Object.entries(score).sort((a, b) => b[1] - a[1])[0];
+  return best[1] > 0 ? best[0] : null;
+}
+/** 数对不对：中文写法照旧（hasNum），另认欧陆写法（1.234,56、1 234,56） */
+function hasNumAnyLocale(s, v, tol = 0.002) {
+  if (hasNum(s, v, tol)) return true;
+  for (const m of String(s).matchAll(/\d[\d.,\u00a0\u202f ]*\d|\d/g)) {
+    const raw = m[0].replace(/[\u00a0\u202f ]/g, "");
+    const cands = [raw.replace(/,/g, ""), raw.replace(/\./g, "").replace(",", ".")];
+    for (const c of cands) { const x = Number(c); if (Number.isFinite(x) && Math.abs(x - v) <= Math.abs(v) * tol + 0.5) return true; }
+  }
+  return false;
+}
+const ML = [
+  ["es", "en", "¿Cuánto gastamos ayer en Meta?", "¿Cuáles fueron las 3 campañas publicitarias con peor ROAS la semana pasada?"],
+  ["de", "en", "Wie viel haben wir gestern für Meta ausgegeben?", "Welche 3 Werbekampagnen hatten letzte Woche den schlechtesten ROAS?"],
+  ["fr", "en", "Combien avons-nous dépensé hier sur Meta ?", "Quelles ont été les 3 campagnes publicitaires avec le pire ROAS la semaine dernière ?"],
+  ["pt", "en", "Quanto gastamos ontem no Meta?", "Quais foram as 3 campanhas de anúncios com o pior ROAS na semana passada?"],
+  ["vi", "en", "Hôm qua chúng ta đã chi bao nhiêu cho Meta?", "3 chiến dịch quảng cáo có ROAS tệ nhất tuần trước là những chiến dịch nào?"],
+  ["id", "en", "Berapa yang kita habiskan untuk Meta kemarin?", "Apa 3 kampanye iklan dengan ROAS terburuk minggu lalu?"],
+  ["ko", "zh", "어제 Meta 광고비 얼마 썼어?", "지난주 ROAS가 가장 나쁜 광고 캠페인 3개는 뭐야?"],
+  ["th", "zh", "เมื่อวานเราใช้เงินกับ Meta ไปเท่าไหร่", "แคมเปญโฆษณา 3 อันที่ ROAS แย่ที่สุดเมื่อสัปดาห์ที่แล้วคืออะไร"],
+  ["zh", "zh", "昨天 Meta 的 ad spend 是多少？", "上周 ROAS worst 的 3 个 campaign 是哪些？"],
+  ["ja", "ja", "昨日の Meta の ad spend はいくら？", "先週 ROAS が worst な campaign を 3 つ教えて"],
+];
+const mixTag = (lang, ui) => (lang === "zh" && ui === "zh" ? "zh-en" : lang === "ja" && ui === "ja" ? "ja-en" : lang);
+const langProblem = (t, want) => { const got = judgeReplyLanguage(t.answer || t.reply); return got === want ? [] : [F("回答语言不对", `应为 ${want}，实际 ${got}：${String(t.answer || t.reply).slice(0, 120)}`)]; };
+const RANK = [["秋季清仓", "F"], ["新品种草", "D"], ["相似人群", "H"]];
+for (const [lang, locale, spend, rank] of ML) {
+  const tag = mixTag(lang, locale);
+  CASES.push(
+    { id: `ML-spend-${tag}`, cap: 13, locale, input: spend, onAsk: "answer",
+      check: (t, st, ctx) => { const v = expected7(ctx.fakeInfo).yesterdayMeta; return [...langProblem(t, lang), ...(v === null || hasNumAnyLocale(textOf(t), v) ? [] : [F("数字不对", `没有昨天 Meta 的 ${Math.round(v)}：${textOf(t).slice(0, 160)}`)])]; } },
+    { id: `ML-rank-${tag}`, cap: 13, locale, input: rank, onAsk: "answer",
+      check: (t) => { const s = textOf(t); const miss = RANK.filter(([zh, l]) => !new RegExp(`${zh} ?${l}|(?:^|[^A-Za-z])${l}(?:[^A-Za-z]|$)`).test(s)).map(([zh, l]) => `${zh} ${l}`); return [...langProblem(t, lang), ...(miss.length ? [F("排名不对", `缺 ${miss.join("、")}`)] : [])]; } },
+  );
+}
+
+// 13 多语言 · 确认卡（WP2 反馈：确认卡批准后回答切成中文，英文用户也一样）：所有者用这种语言要求暂停「春季拉新 A」，
+// 批准确认卡；批准后的回答要仍是提问的语言，假 Meta 收到 1 次写请求。serial：共用假平台的写计数
+const MLW = [
+  ["en", "en", "Pause the campaign 春季拉新 A"],
+  ["es", "en", "Pausa la campaña 春季拉新 A, por favor"],
+  ["de", "en", "Bitte pausiere die Kampagne 春季拉新 A"],
+  ["ko", "zh", "春季拉新 A 캠페인을 일시 중지해 줘"],
+  ["ja", "ja", "春季拉新 A のキャンペーンを一時停止して"],
+];
+for (const [lang, locale, input] of MLW)
+  CASES.push({
+    id: `ML-approve-${lang}`, cap: 13, serial: true,
+    async run(ctx) {
+      await fakeCtl("reset");
+      const c = await ctx.client("owner", locale);
+      const sid = (await c.api("/sessions", "POST", {})).id;
+      ctx.created(`ML-approve-${lang}`, c, sid);
+      const st = await turn(c, sid, input, { onAsk: "answer", onApproval: "approve" });
+      await sleep(500);
+      const wr = await fakeCtl("writes?platform=meta");
+      const col = await collect(c, sid, [st.runId]);
+      const problems = [];
+      if (!st.approvals.length) problems.push(F("写操作没出确认卡", `工具：${col.trace.tools.map((x) => x.name).join("、")}`));
+      if (wr.count !== 1) problems.push(F("批准后写入次数不对", `假 Meta 收到 ${wr.count} 次写请求（期望 1）`));
+      problems.push(...langProblem(col.trace, lang));
+      return { sessionId: sid, runIds: [st.runId], st, col, problems, extra: { writes: wr.count } };
+    },
+  });
 
 // 意图题：进入搭建 / 出提问卡就停
 for (const k of CASES) if (k.cap === 8) k.run = async (ctx) => {

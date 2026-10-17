@@ -2,8 +2,8 @@
 // （最后一条用户消息、之后的工具结果、可用的工具名）决定回文字还是调工具。交互卡片、预览、提问的集成测试共用。
 import { createServer, type Server } from "node:http";
 import { WAIT_CAP_MS } from "./load.ts";
-import { LANGUAGE_REMINDERS } from "../../server/engine/language-reminder.ts";
-import { ASK_REMINDERS, CREDITS_REMINDERS, FAIL_REMINDERS, LOOP_REMINDERS, TOOL_REMINDERS } from "../../shared/run-guard.ts";
+import { LANGUAGE_REMINDER } from "../../server/engine/language-reminder.ts";
+import { APPROVED_RESULT_NOTE, ASK_REMINDERS, CREDITS_REMINDERS, FAIL_REMINDERS, LOOP_REMINDERS, TOOL_REMINDERS } from "../../shared/run-guard.ts";
 
 export type ScriptedCall = { id: string; name: string | ((tools: string[]) => string | undefined); args: unknown };
 /** reasoning：OpenAI 兼容协议下先流一段 reasoning_content（推理块），用来验证跨服务商切换时的历史转换 */
@@ -41,8 +41,10 @@ export type Script = (input: ScriptInput) => ScriptedReply;
  * 每次请求末尾的回复语言提醒（server/engine/language-reminder.ts，只在请求里）与运行保护的提醒（server/engine/loop-guard.ts）：
  * 脚本看到的文本里去掉，免得每个测试都要处理它
  */
-const ALL_REMINDERS = [...Object.values(LANGUAGE_REMINDERS), ...Object.values(LOOP_REMINDERS).flatMap((x) => Object.values(x)), ...Object.values(FAIL_REMINDERS).flatMap((x) => Object.values(x)), ...Object.values(ASK_REMINDERS), ...Object.values(TOOL_REMINDERS).flatMap((x) => Object.values(x)), ...Object.values(CREDITS_REMINDERS)];
+const ALL_REMINDERS = [LANGUAGE_REMINDER, APPROVED_RESULT_NOTE, ...Object.values(LOOP_REMINDERS).flatMap((x) => Object.values(x)), ...Object.values(FAIL_REMINDERS).flatMap((x) => Object.values(x)), ...Object.values(ASK_REMINDERS), ...Object.values(TOOL_REMINDERS).flatMap((x) => Object.values(x)), ...Object.values(CREDITS_REMINDERS)];
 export const stripReminder = (text: string): string => {
+  // 续轮提醒后面附的用户原文（shared/run-guard.ts withLanguageAnchor）一并去掉
+  text = text.replace(/\n\(The user's own latest message — write in its language: «[\s\S]*?»\)/g, "");
   for (const r of ALL_REMINDERS) text = text.split("\n" + r).join("").split(r).join("");
   return text;
 };

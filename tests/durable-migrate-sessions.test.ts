@@ -109,7 +109,7 @@ async function continueDurable(sessionId: string, tag: string): Promise<string> 
   const from = seen.length;
   const done = await ask(sessionId, `[continue] ${tag}`);
   assert.equal(done.status, "completed", done.error);
-  const req = seen.slice(from).find((i) => i.lastUser.includes("[continue]") && !i.system.includes("起标题"));
+  const req = seen.slice(from).find((i) => i.lastUser.includes("[continue]") && !i.system.includes("write titles"));
   assert.ok(req, "模型收到了这次请求");
   return req!.messages.map(textOfMsg).join("\n");
 }
@@ -290,7 +290,7 @@ test("迁移后继续对话：模型看得到之前的历史，运行正常", as
   assert.match(compact, /保留的问题[\s\S]*保留的回答[\s\S]*压缩后的问题/, "摘要之后是保留的尾巴和之后的对话");
   assert.doesNotMatch(compact, /最早的问题/, "压缩掉的不再发给模型");
   // 给模型的顺序：工具结果紧跟它的调用，插话在后
-  const req = seen.filter((i) => i.lastUser.includes("[continue] 压缩") && !i.system.includes("起标题")).at(-1)!;
+  const req = seen.filter((i) => i.lastUser.includes("[continue] 压缩") && !i.system.includes("write titles")).at(-1)!;
   const roles = req.messages.map((m: any) => `${m.role}:${textOfMsg(m).slice(0, 6)}`);
   const ti = roles.findIndex((r: string) => r.startsWith("tool:"));
   assert.ok(ti > 0 && roles[ti - 1].startsWith("assistant") && roles[ti + 1] === "user:工具跑着时插", roles.join(" | "));

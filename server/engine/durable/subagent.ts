@@ -153,7 +153,7 @@ export async function attachChildRun(o: {
   const { provider, wm } = await runModelFor(ctx, target.data);
   const conversation = (await s.harness.conversation(conversationId, cc)) as Conversation;
   const providerSid = await conversation.commit(async (tx) => (await tx.doc(ProviderDoc, conversationId)).sessionId, cc);
-  const undemo = provider ? () => {} : await setDemoStream(ctx, target.data, childTc, providerSid);
+  const undemo = provider ? () => {} : await setDemoStream(ctx, target.data, childTc, providerSid, o.locale);
   const rec: RunRecord = {
     runId: childRunId,
     ctx,

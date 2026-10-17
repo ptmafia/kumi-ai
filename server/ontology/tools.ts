@@ -44,7 +44,7 @@ import { noteComputed } from "./grounding.ts";
 import { noteFastResult } from "../engine/fast-answer.ts";
 import { addAmountTexts, isCurrencyMeasure, onlyBasisTrust, plainMeasureTitle, plainMetricTitle, plainTitleNote, sampleNote, sampleSentence, type SampleInfo } from "./answer-text.ts";
 import { questionThresholds, valueRanking } from "../../shared/ontology/count-claims.ts";
-import { displayName, glossaryFor, translateTerms, type TermLang } from "../../shared/ontology/term-dictionary.ts";
+import { displayName, foreignReplyNamesNote, glossaryFor, translateTerms, type TermLang } from "../../shared/ontology/term-dictionary.ts";
 import type { ToolContext } from "../engine/tools.ts";
 import type { MetricVocab } from "../../shared/ontology/metric-consistency.ts";
 import { nextTrailer, uniqueNexts } from "../../shared/ontology/step-next.ts";
@@ -74,8 +74,9 @@ export const resolveGaps: { record: typeof recordGap } = { record: recordGap };
 /** 缺口记在哪个本体：给了的就用它，否则绑定的公共本体，再否则第一个场景 */
 const gapUnit = (rt: OntologyRuntime, ontologyId?: string) => ontologyId ?? (rt.core && rt.coreBound ? rt.core.id : (rt.scenarios[0]?.id ?? rt.core?.id));
 /**
- * 英文 / 日文提问：describe_ontology 的结果附上「中文名 → 译名」对照（同一部术语词典），写明给用户看的文字——回答、取数前的说明、卡片——
- * 一律用译名、不引用中文原名（门槛 K05-3：两个模型都在取数前写「指標「花费」」）。中文提问、评估的记录模式不附。
+ * describe_ontology 的结果附上「中文名 → 译名」对照（同一部术语词典），写明回答不是中文时给用户看的文字——回答、取数前的说明、卡片——
+ * 不引用中文原名（门槛 K05-3：两个模型都在取数前写「指標「花费」」）。不猜用户的语言（fix/reply-language）：界面语言是英文 / 日文时附上，
+ * 说明本身语言无关；中文界面（每条消息的隐藏提示里已有一句说明）、评估的记录模式不附。
  */
 async function withGlossary(tc: ToolContext, out: unknown): Promise<unknown> {
   if (tc.ontologyEval) return out;
@@ -83,8 +84,7 @@ async function withGlossary(tc: ToolContext, out: unknown): Promise<unknown> {
   if (lang === "zh") return out;
   const g = glossaryFor([typeof out === "string" ? out : JSON.stringify(out)], lang).slice(0, 40);
   if (!g.length) return out;
-  // i18n-ignore：给模型看的说明
-  const note = `用户用${lang === "en" ? "英文" : "日文"}提问：本体里的中文名在给用户看的文字里（回答、取数前的说明、卡片）一律写译名，不要引用中文原名：${g.map(([z, t]) => `${z} → ${t}`).join("；")}`;
+  const note = foreignReplyNamesNote(g, lang);
   return typeof out === "string" ? `${out}\n\n${note}` : out && typeof out === "object" && !Array.isArray(out) ? { ...(out as Record<string, unknown>), languageNote: note } : out;
 }
 
@@ -1546,11 +1546,13 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
           // 只写事实（不写「用户要…」这类会被照抄的指令，评审 P0-4）；取数时间卡片上有，正文不用提
           if (age !== undefined) out!.answerNotes.push(`这次的数是 ${age} 秒前取的（短时间内同样的问题直接复用那次的数），卡片上会写取数时间`);
         }
-        // 英文 / 日文提问：指标名、口径名、出处按用户的语言（本体只有中文名时按词典翻，翻不了注上原名；发布门槛 K05）
+        // 界面语言是英文 / 日文：指标名、口径名、出处给一份界面语言的叫法（本体只有中文名时按词典翻，翻不了注上原名；发布门槛 K05；
+        // 卡片出处按 display.lang 与界面语言对上才用它，src/features/cards/sources.ts）。不猜用户的语言（fix/reply-language）
         if (lang !== "zh") {
           const display = { title: displayName(out!.metric.title ?? out!.metric.name, lang), lang };
           out = { ...out!, display, source: translateTerms(out!.source, lang) } as typeof out;
-          out!.answerNotes.unshift(`用户用${lang === "en" ? "英文" : "日文"}提问：指标名、口径名、渠道名写 display 与 source 里的叫法（「${display.title}」），回答与卡片里不要出现中文的指标名或口径名`);
+          // i18n-ignore：给模型看的说明
+          out!.answerNotes.unshift(`Metric, basis and channel names: display and source give them in ${lang === "ja" ? "Japanese" : "English"} ("${display.title}"). When your reply is not in Chinese, write these names in the language of your reply (use these as reference), and do not use the Chinese metric or basis names in the answer or cards`);
         }
         // 背景（server/ontology/context/attach.ts）：按广告活动看时附带主推商品的库存；问原因时提示用 find_context 查同期背景
         // （团队记的背景信息与外部事件一起，只数条数）。只读、两件事并行、总共限时 4 秒，出错不影响数字

@@ -29,10 +29,11 @@ const { resources } = await import("../server/store.ts");
 const plainText = (md: string) => md.replace(/\*\*|__|`|^#+\s*/gm, "").trim();
 const firstSentence = (md: string) => plainText(md).split(/[。：:！!？?\n]|\.\s/)[0];
 
-async function ask(input: string) {
+async function ask(input: string, locale?: string) {
   const s = await app.request("/sessions", "POST", {});
   assert.equal(s.status, 201, s.text);
-  const r = await app.request(`/sessions/${s.body.id}/runs`, "POST", { input });
+  // 演示回复按发送人的界面语言写（服务端渲染给人看的文字，不猜输入语言，fix/reply-language）
+  const r = await app.request(`/sessions/${s.body.id}/runs`, "POST", { input }, locale ? { headers: { "x-locale": locale } } : undefined);
   assert.equal(r.status, 201, r.text);
   const run = await app.waitRun(r.body.runId, (x) => !["running", "awaiting_approval", "awaiting_input"].includes(x.status));
   assert.equal(run.status, "completed", JSON.stringify(run).slice(0, 400));
@@ -60,7 +61,7 @@ const CASES = [
 
 for (const c of CASES) {
   test(`C07：没有模型（${c.lang}）——不调工具、没有数字和表格，首句说清楚，只给一个下一步`, async () => {
-    const { answer, tools } = await ask(c.input);
+    const { answer, tools } = await ask(c.input, c.lang);
     assert.deepEqual(tools.map((t) => t.name), [], "没有模型时不应调用任何工具（示例指标、加载技能）");
     assert.doesNotMatch(answer, /\d/, "回答里不应有任何数字");
     assert.doesNotMatch(answer, /\|/, "回答里不应有表格");

@@ -13,7 +13,7 @@ import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { setupTestDb, teardownTestDb, stopInflightRuns } from "./helpers/db.ts";
 import { startApp, startScriptedModel, stripReminder, type ScriptInput } from "./helpers/scripted-model.ts";
-import { LANGUAGE_REMINDERS, type ReplyLanguage } from "../server/engine/language-reminder.ts";
+import { LANGUAGE_REMINDER } from "../server/engine/language-reminder.ts";
 
 await setupTestDb("real-model-r3");
 const model = await startScriptedModel();
@@ -65,12 +65,14 @@ const lastText = (b: any) => {
   const c = b.messages.at(-1).content;
   return typeof c === "string" ? c : c.map((x: any) => x.text ?? "").join("\n");
 };
-function assertReminder(bodies: any[], lang: ReplyLanguage, what: string) {
+// 回复语言交给模型（fix/reply-language）：不管用户写的是什么、带了什么块，第一次请求的末尾都是同一句语言无关的提醒，不再有指定语言的提醒
+const OLD_REMINDERS = [/提醒：用户在用/, /the user writes in English/, /ユーザーは日本語/];
+function assertReminder(bodies: any[], what: string) {
   assert.ok(bodies.length >= 1, what + "：没有请求");
   // 第一次请求（这条消息之后模型的第一句话，常常是调用工具前的说明）
   const text = lastText(bodies[0]);
-  assert.ok(text.endsWith(LANGUAGE_REMINDERS[lang]), `${what}：第一次请求的最后应是 ${lang} 的提醒，实际：…${text.slice(-160)}`);
-  for (const other of Object.keys(LANGUAGE_REMINDERS)) if (other !== lang) assert.ok(!JSON.stringify(bodies[0].messages).includes((LANGUAGE_REMINDERS as any)[other]), `${what}：不该有 ${other} 的提醒`);
+  assert.ok(text.endsWith(LANGUAGE_REMINDER), `${what}：第一次请求的最后应是回复语言提醒，实际：…${text.slice(-160)}`);
+  for (const re of OLD_REMINDERS) assert.doesNotMatch(JSON.stringify(bodies[0].messages), re, `${what}：不该有指定语言的提醒`);
 }
 
 async function upload(sessionId: string, name: string, type: string, body: string) {
@@ -90,87 +92,81 @@ async function pageAsset(name: string, content: string) {
 
 // ---------------------------------------------------------------- 3
 
-test("3. 提醒写明调用工具前的那句说明也用用户的语言（三种语言各自写，长度有限）", async () => {
-  assert.match(LANGUAGE_REMINDERS.zh, /调用工具前/);
-  assert.match(LANGUAGE_REMINDERS.en, /before a tool call/);
-  assert.match(LANGUAGE_REMINDERS.ja, /ツール/);
-  for (const r of Object.values(LANGUAGE_REMINDERS)) assert.ok(r.length <= 100, r);
+test("3. 提醒写明调用工具前的那句说明也算（语言无关的一句，长度有限）", async () => {
+  assert.match(LANGUAGE_REMINDER, /before a tool call/);
+  assert.match(LANGUAGE_REMINDER, /language of the user's latest message/);
+  assert.ok(LANGUAGE_REMINDER.length <= 120, LANGUAGE_REMINDER);
   // 脚本化的模型都用 stripReminder 去掉它（测试与走查脚本各一份，跟着提醒的写法走）
-  for (const r of Object.values(LANGUAGE_REMINDERS)) assert.equal(stripReminder("你好\n" + r), "你好");
+  assert.equal(stripReminder("你好\n" + LANGUAGE_REMINDER), "你好");
   // @ts-expect-error 走查脚本是没有类型声明的 .mjs
   const { stripReminder: walkStrip } = (await import("../scripts/walkthrough-env.mjs")) as { stripReminder: (s: string) => string };
-  for (const r of Object.values(LANGUAGE_REMINDERS)) assert.equal(walkStrip("调用工具\n" + r), "调用工具");
+  assert.equal(walkStrip("调用工具\n" + LANGUAGE_REMINDER), "调用工具");
 });
 
-test("3. 语言判断：点名块、技能正文、引用 / 附件 / 卡片动作块都不算用户的话；判断不出时用发送人的界面语言", async () => {
-  const { detectLanguage, replyLanguage } = await import("../server/engine/language-reminder.ts");
-  assert.equal(detectLanguage('<mention agent="ag_1" name="品牌审核助手">请「品牌审核助手」回答这一条</mention>\n\nIs this on brand?'), "en");
-  assert.equal(detectLanguage('<skill name="campaign-brief" location="skills/campaign-brief/SKILL.md">\nReferences are relative to skills/campaign-brief.\n\n# 活动 brief\n先看已有信息\n</skill>\n\nPlan a Black Friday campaign'), "en");
-  assert.equal(detectLanguage('<skill name="x" location="x">\nEnglish skill body that is long enough to win\n</skill>\n\n帮我策划双十一'), "zh");
-  assert.equal(detectLanguage("12345"), null);
-  assert.equal(replyLanguage("12345", "ja"), "ja");
-  assert.equal(replyLanguage("12345", undefined), null, "没有界面语言（应用、API 发起）时不指定语言");
-  assert.equal(replyLanguage("Show me the numbers", "zh"), "en", "能判断出来时按用户写的");
+test("3. 点名块、技能正文、引用 / 附件 / 卡片动作块不是用户的话：回复语言规则写明系统加的标签块不决定回复语言", async () => {
+  const { LANGUAGE_RULE } = await import("../server/engine/language-reminder.ts");
+  assert.match(LANGUAGE_RULE, /System-added text \(tagged blocks/);
+  assert.match(LANGUAGE_RULE, /no clear language \(only numbers, names or an attachment\), keep the conversation's language/);
 });
 
-test("3. 第一次请求就带对的提醒：中 / 英 / 日的纯文字第一条", async () => {
+test("3. 第一次请求就带提醒：中 / 英 / 日 / 西的纯文字第一条", async () => {
   script = (i) => (i.toolResults.length ? { text: "好" } : { calls: [{ id: "call_r3_lang", name: "show_card", args: { type: "checklist", title: "x", data: { items: [{ id: "a", text: "a" }] } } }] });
-  for (const [input, lang] of [["用示例营销指标看一下最近 7 天和前 7 天的会话数和转化数，简短说结论就行，不用卡片。", "zh"], ["Compare sessions and conversions for the last 7 days vs the previous 7 days.", "en"], ["直近 7 日と前の 7 日のセッション数を比べて", "ja"]] as const) {
+  for (const input of ["用示例营销指标看一下最近 7 天和前 7 天的会话数和转化数，简短说结论就行，不用卡片。", "Compare sessions and conversions for the last 7 days vs the previous 7 days.", "直近 7 日と前の 7 日のセッション数を比べて", "Compara las sesiones de los últimos 7 días con los 7 anteriores."]) {
     const { bodies } = await first({ input });
     assert.equal(bodies.length, 2, "调工具前一次、工具结果后一次");
-    assertReminder(bodies, lang, `纯文字 ${lang}`);
-    assert.ok(lastText(bodies[1]).endsWith(LANGUAGE_REMINDERS[lang]), "工具结果之后那次也有");
+    assertReminder(bodies, `纯文字「${input}」`);
+    assert.ok(lastText(bodies[1]).endsWith(LANGUAGE_REMINDER), "工具结果之后那次也有");
   }
 });
 
-test("3. 第一条带 @ 引用：引用块（中文资产名、中文正文）不影响判断", async () => {
+test("3. 第一条带 @ 引用：同一句语言无关的提醒", async () => {
   script = () => ({ text: "ok" });
   const ref = await pageAsset("上周投放复盘", "上周 Meta 花费 52000 元，Google 花费 61000 元。");
-  assertReminder((await first({ input: "Summarize this page in two sentences", references: [ref] })).bodies, "en", "英文 + 中文引用");
-  assertReminder((await first({ input: "用两句话总结", references: [ref] })).bodies, "zh", "中文 + 引用");
+  assertReminder((await first({ input: "Summarize this page in two sentences", references: [ref] })).bodies, "英文 + 中文引用");
+  assertReminder((await first({ input: "用两句话总结", references: [ref] })).bodies, "中文 + 引用");
 });
 
-test("3. 第一条带附件：附件块（文件名、内联的正文）不影响判断；只有附件、没写字时按界面语言", async () => {
+test("3. 第一条带附件：附件块（文件名、内联的正文）、只有附件没写字，都是同一句语言无关的提醒", async () => {
   script = () => ({ text: "ok" });
   {
     const sid = await newSession();
     const up = await upload(sid, "渠道数据.csv", "text/csv", "渠道,花费\nMeta,52000\n");
-    assertReminder((await first({ input: "What does this file say?", attachments: [up] }, { sessionId: sid })).bodies, "en", "英文 + 中文附件");
+    assertReminder((await first({ input: "What does this file say?", attachments: [up] }, { sessionId: sid })).bodies, "英文 + 中文附件");
   }
   {
     const sid = await newSession();
     const up = await upload(sid, "weekly-report.txt", "text/plain", "Weekly report: spend was flat, conversions dropped by a lot this week across all channels.");
-    assertReminder((await first({ input: "看看这个附件", attachments: [up] }, { sessionId: sid })).bodies, "zh", "中文 + 英文附件");
+    assertReminder((await first({ input: "看看这个附件", attachments: [up] }, { sessionId: sid })).bodies, "中文 + 英文附件");
   }
   {
     const sid = await newSession();
     const up = await upload(sid, "data.csv", "text/csv", "channel,spend\nMeta,52000\n");
-    assertReminder((await first({ input: "1", attachments: [up] }, { sessionId: sid, headers: { "x-locale": "ja" } })).bodies, "ja", "判断不出 → 界面语言 ja");
+    assertReminder((await first({ input: "1", attachments: [up] }, { sessionId: sid, headers: { "x-locale": "ja" } })).bodies, "只发附件：同一句提醒");
   }
 });
 
-test("3. 第一条是模板：按展开后的文字判断（不带引用走 harness 的模板操作，带引用在服务端展开）", async () => {
+test("3. 第一条是模板（不带引用走 harness 的模板操作，带引用在服务端展开）：同一句提醒", async () => {
   script = () => ({ text: "ok" });
-  assertReminder((await first({ template: "weekly-ja", args: ["Meta"] })).bodies, "ja", "日文模板");
-  assertReminder((await first({ template: "weekly-en", args: ["Meta"] })).bodies, "en", "英文模板");
+  assertReminder((await first({ template: "weekly-ja", args: ["Meta"] })).bodies, "日文模板");
+  assertReminder((await first({ template: "weekly-en", args: ["Meta"] })).bodies, "英文模板");
   const ref = await pageAsset("周报素材", "素材：上周花费持平。");
-  assertReminder((await first({ template: "weekly-en", args: ["Google"], references: [ref] })).bodies, "en", "英文模板 + 中文引用");
+  assertReminder((await first({ template: "weekly-en", args: ["Google"], references: [ref] })).bodies, "英文模板 + 中文引用");
 });
 
-test("3. 第一条是技能命令：技能正文（中文）不算，按补充要求判断", async () => {
+test("3. 第一条是技能命令：同一句提醒", async () => {
   script = () => ({ text: "ok" });
-  assertReminder((await first({ skill: "campaign-brief", input: "Plan a Black Friday campaign for our shoe store" })).bodies, "en", "中文技能 + 英文要求");
-  assertReminder((await first({ skill: "campaign-brief", input: "帮我策划双十一活动" })).bodies, "zh", "中文技能 + 中文要求");
+  assertReminder((await first({ skill: "campaign-brief", input: "Plan a Black Friday campaign for our shoe store" })).bodies, "中文技能 + 英文要求");
+  assertReminder((await first({ skill: "campaign-brief", input: "帮我策划双十一活动" })).bodies, "中文技能 + 中文要求");
 });
 
-test("3. 第一条点名另一个 Agent：点名块（中文 Agent 名）不算", async () => {
+test("3. 第一条点名另一个 Agent：同一句提醒", async () => {
   const from = model.bodies.length;
   const sid = await newSession();
   const r = await app.request(`/sessions/${sid}/runs`, "POST", { input: "Is this headline on brand?", agentId: other.id });
   assert.equal(r.status, 201, r.text);
   assert.equal((await app.waitRun(r.body.runId)).status, "completed");
   const bodies = model.bodies.slice(from).filter((b) => b.tools?.length || b.model === "r3-other").filter((b) => b.model === "r3-other" && !/起标题|write titles|タイトル/.test(JSON.stringify(b.messages[0])));
-  assertReminder(bodies, "en", "英文 + 点名中文名 Agent");
+  assertReminder(bodies, "英文 + 点名中文名 Agent");
 });
 
 // ---------------------------------------------------------------- 4

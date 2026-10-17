@@ -19,7 +19,7 @@ await setupTestDb("agent-draft");
 const model = await startScriptedModel();
 const app = await startApp();
 const { resetDraftLimits, systemPrompt, buildCatalog, userPrompt, DRAFT_TOOL } = await import("../server/engine/agent-draft.ts");
-const { allowedCapabilities, draftLanguage, matchesLanguage } = await import("../shared/agent-draft.ts");
+const { allowedCapabilities } = await import("../shared/agent-draft.ts");
 after(async () => {
   await app.close();
   await model.close();
@@ -36,7 +36,7 @@ const calculator = await created("tool", "指标计算器", tool());
 const disabled = await created("tool", "旧版取数", tool({ description: "已停用", enabled: false }));
 const draft = (o: Record<string, unknown> = {}) => app.request("/agents/draft", "POST", { description: "帮我策划营销活动：问清目标和预算，给出时间线、渠道组合和预算拆分。", ...o });
 
-// 脚本：看系统提示词里要求的语言出对应语言的稿；calls 由各测试改
+// 脚本：像真实模型一样看 <request> 里用户写的是什么语言出对应语言的稿（服务端不再替模型判断，fix/reply-language）；calls 由各测试改
 type Submission = Record<string, unknown>;
 const zhDraft = (o: Submission = {}): Submission => ({
   name: "活动策划助手",
@@ -79,8 +79,9 @@ model.setScript("draft-model", (i) => {
   seen.push(i);
   const next = replies.shift();
   if (next) return next(i);
-  if (i.system.includes("in English")) return call(enDraft());
-  if (i.system.includes("in Japanese")) return call(jaDraft());
+  const req = /<request>([\s\S]*?)<\/request>/.exec(i.lastUser)?.[1] ?? i.lastUser;
+  if (/[\u3040-\u30ff]/.test(req)) return call(jaDraft());
+  if (!/[\u4e00-\u9fff]/.test(req)) return call(enDraft());
   return call(zhDraft());
 });
 const bodies = () => model.bodies.filter((b) => b.model === "draft-model");
@@ -113,7 +114,7 @@ test("起草：强制调用 submit_agent_draft；结果是新建页能直接用�
   assert.doesNotMatch(system, /旧版取数/, "停用的工具不进目录");
   assert.doesNotMatch(system, /草稿助手/, "没发布的 Agent 不进目录");
   assert.doesNotMatch(system, /kumi-cards|marketing-dashboard/, "内置技能由开关提供，不进目录");
-  assert.match(system, /in Simplified Chinese/);
+  assert.match(system, /in the language the user.s request is written in; .*use Simplified Chinese/);
   const d = r.body.draft;
   assert.equal(d.name, "活动策划助手");
   assert.equal(d.color, "violet");
@@ -199,39 +200,27 @@ test("服务商不接受强制指定工具：去掉强制再来一次，不算�
   }
 });
 
-test("语言跟着用户：中文描述出中文、英文描述出英文、日文描述出日文；语言不对的稿重试", async () => {
+test("语言交给模型：提示词要求按描述的语言写、看不出时用界面语言；服务端不再按字符判断描述的语言，也不按它退回重试（fix/reply-language）", async () => {
   resetDraftLimits();
   seen.length = 0;
   const en = await draft({ description: "Help me plan marketing campaigns with a timeline and a budget split" });
   assert.equal(en.status, 200, en.text);
-  assert.equal(en.body.lang, "en");
+  assert.equal(en.body.lang, "zh", "lang 是发起人的界面语言（目录、服务端补的理由按它写）");
   assert.equal(en.body.draft.name, "Campaign planner");
-  assert.match(seen.at(-1)!.system, /in English/);
+  const system = seen.at(-1)!.system;
+  assert.match(system, /in the language the user's request is written in/);
+  assert.match(system, /if its language is unclear[^.]*, use Simplified Chinese/, "看不出时按界面语言");
+  assert.doesNotMatch(system, /in English, even if/);
   const ja = await draft({ description: "キャンペーンの企画を手伝ってほしい。予算配分も。" });
-  assert.equal(ja.body.lang, "ja");
   assert.equal(ja.body.draft.name, "キャンペーン企画");
   assert.equal(ja.body.draft.capabilities.some((c: any) => c.id === "interactiveUi"), false, "interactiveCards: false → 不开交互卡片");
-  // 英文请求却给了中文稿：重试一次后拿到英文稿
+  // 西语描述：模型照描述的语言写，服务端不退回（以前按字符判成英文，再要求「must be written in English」）
   seen.length = 0;
-  replies = [() => call(zhDraft())];
-  const fixed = await draft({ description: "Weekly report of our channel spend and conversions please" });
-  assert.equal(fixed.status, 200, fixed.text);
-  assert.equal(fixed.body.draft.name, "Campaign planner");
-  assert.equal(seen.length, 2);
-  assert.match(stripReminder(seen[1].lastUser), /must be written in English/);
-});
-
-test("draftLanguage / matchesLanguage：太短跟界面语言；产品名夹在中文里不算错", () => {
-  assert.equal(draftLanguage("SEO", "ja"), "ja");
-  assert.equal(draftLanguage("帮我写周报", "en"), "zh");
-  assert.equal(draftLanguage("週報をまとめて", "zh"), "ja");
-  assert.equal(draftLanguage("weekly channel report please", "zh"), "en");
-  assert.equal(draftLanguage("ok", "zh", "更偏向小红书"), "zh");
-  assert.equal(matchesLanguage("每周汇总 Google Ads 与 GA4 的花费和转化", "zh"), true);
-  assert.equal(matchesLanguage("Summarize Google Ads spend", "zh"), false);
-  assert.equal(matchesLanguage("毎週の広告費をまとめます", "ja"), true);
-  assert.equal(matchesLanguage("每周汇总花费", "ja"), false);
-  assert.equal(matchesLanguage("Summarize 小红书 posts weekly for the brand team", "en"), true);
+  replies = [() => call({ ...enDraft(), name: "Planificador de campañas", instructions: "Ayudas al equipo de marketing a planificar campañas.\nPrimero aclara el objetivo, el público, el presupuesto y las fechas; pide todo en un formulario.\nEl plan incluye tema, calendario, mezcla de canales, reparto del presupuesto y métricas esperadas.\nSepara los datos de las suposiciones y dilo cuando falten datos." })];
+  const es = await draft({ description: "Ayúdame a planificar campañas de marketing con calendario y reparto del presupuesto" });
+  assert.equal(es.status, 200, es.text);
+  assert.equal(es.body.draft.name, "Planificador de campañas");
+  assert.equal(seen.length, 1, "没有按语言退回重试");
 });
 
 test("提示注入：系统提示词与普通请求一模一样；标签被转义；越界的能力与 schema 外的字段都进不了结果", async () => {

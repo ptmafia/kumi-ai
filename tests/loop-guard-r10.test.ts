@@ -164,8 +164,8 @@ test("同一个工具反复得到同样的错误（参数每次不同）：提�
   assert.ok(n <= 5, `失败 ${n} 次就该停下（不是一直退回）`);
   assert.deepEqual(await notices(runId), [NOTICE_REMIND_FAIL, NOTICE_FINAL_LOOP]);
   const reqs = model.bodies.slice(before).filter((b) => b.tools?.length);
-  assert.ok(reqs.some((b) => lastUserText(b).includes(FAIL_REMINDERS.remind.zh)), "提醒换做法");
-  assert.ok(reqs.some((b) => b.tool_choice === "none" && lastUserText(b).includes(FAIL_REMINDERS.final.zh)));
+  assert.ok(reqs.some((b) => lastUserText(b).includes(FAIL_REMINDERS.remind.en)), "提醒换做法");
+  assert.ok(reqs.some((b) => b.tool_choice === "none" && lastUserText(b).includes(FAIL_REMINDERS.final.en)));
   assert.equal(stripReminder(FAIL_REMINDERS.remind.zh).includes("提醒："), false, "走查脚本的 stripReminder 去得掉");
   assert.ok(!LOOP_REMINDERS.remind.zh.includes("错误"));
 });

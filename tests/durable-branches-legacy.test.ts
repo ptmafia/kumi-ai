@@ -111,7 +111,7 @@ test("切到迁来的旧分支接着聊：模型只看到旧分支；切回来�
   const r = await app.request(`/sessions/${sessionId}/runs`, "POST", { input: "旧分支接着问" });
   assert.equal(r.status, 201, r.text);
   assert.equal((await app.waitRun(r.body.runId)).status, "completed");
-  const req = seen.slice(from).find((i) => i.lastUser.includes("旧分支接着问") && !i.system.includes("起标题"))!;
+  const req = seen.slice(from).find((i) => i.lastUser.includes("旧分支接着问") && !i.system.includes("write titles"))!;
   const ctxText = req.messages.map(textOf).join("\n");
   assert.match(ctxText, /第一问[\s\S]*第二问（旧）[\s\S]*回答二（旧）/);
   assert.doesNotMatch(ctxText, /第二问（新）/, "只延续切到的旧分支");

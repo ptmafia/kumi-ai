@@ -5,10 +5,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-const { moveReminderToTail, appendToLastMessage, LANGUAGE_REMINDERS } = await import("../server/engine/language-reminder.ts");
+const { moveReminderToTail, appendToLastMessage, LANGUAGE_REMINDER } = await import("../server/engine/language-reminder.ts");
 const { streamSimple: anthropicStreamSimple } = await import("@earendil-works/pi-ai/api/anthropic-messages");
 
-const R = LANGUAGE_REMINDERS.zh;
+const R = LANGUAGE_REMINDER;
 const cc = { type: "ephemeral" };
 
 test("工具结果（文字拼成字符串）末尾的提醒：挪成与 tool_result 平级的末尾 text 块，断点留在 tool_result 上", () => {

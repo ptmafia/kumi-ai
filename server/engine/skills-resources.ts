@@ -19,49 +19,26 @@ export function skillLocation(name: string): string {
   return `skills/${name}/SKILL.md`;
 }
 
-type Lang = "zh" | "en" | "ja";
-// i18n-ignore：给模型看的技能目录框架文字（每种语言用它自己写）
+// i18n-ignore：给模型看的技能目录框架文字
 /** 读技能全文的方式（没有沙箱：load_skill / read_skill_file） */
-export const SKILL_LOAD_HINTS: Record<Lang, string> = {
-  zh: "读取技能全文请调用 load_skill(name)；技能包内引用文件请调用 read_skill_file(name, path)。",
-  en: "To read a skill's full text, call load_skill(name); for a file inside the skill package, call read_skill_file(name, path).",
-  ja: "スキルの全文は load_skill(name) で、スキルパッケージ内の参照ファイルは read_skill_file(name, path) で読んでください。",
-};
-export const SKILL_LOAD_HINT = SKILL_LOAD_HINTS.zh;
+export const SKILL_LOAD_HINT = "读取技能全文请调用 load_skill(name)；技能包内引用文件请调用 read_skill_file(name, path)。";
 /** 技能已同步进沙箱时的读取方式 */
-export const SANDBOX_SKILL_HINTS: Record<Lang, string> = {
-  zh: "技能文件已同步到沙箱里上面列出的位置：读取全文或技能包内的引用文件请直接用 read 工具（也可以照旧用 load_skill / read_skill_file）。",
-  en: "The skill files are synced into the sandbox at the locations listed above: read the full text or files inside the skill package with the read tool (load_skill / read_skill_file also work).",
-  ja: "スキルのファイルはサンドボックス内の上記の場所に同期済みです。全文やスキルパッケージ内の参照ファイルは read ツールで直接読んでください（load_skill / read_skill_file も使えます）。",
-};
+export const SANDBOX_SKILL_HINT = "技能文件已同步到沙箱里上面列出的位置：读取全文或技能包内的引用文件请直接用 read 工具（也可以照旧用 load_skill / read_skill_file）。";
 /**
- * 技能目录的标题与框架文字。harness 自带的 formatSkillsForSystemPrompt 框架文字是英文的——第五轮真实模型走查里，中文用户的
- * 第一句回复跟着它成了英文。目录本身仍是 agentskills.io 的 <available_skills> 格式，只是框架文字用 Kumi 自己的、按用户语言换
- * （server/engine/language-reminder.ts 每次请求按用户语言把中文的这一段换掉）。
+ * 技能目录的标题与框架文字。harness 自带的 formatSkillsForSystemPrompt 框架文字是英文的；目录本身仍是 agentskills.io 的
+ * <available_skills> 格式，框架文字用 Kumi 自己的（与 Agent 指令、运行约束同为中文）。回复语言不看它：系统提示词最前面的
+ * 回复语言规则（server/engine/language-reminder.ts）写明说明文字的语言不决定回复语言，不再按猜测的用户语言换掉这一段。
  */
-export const SKILL_DIRECTORY_FRAME: Record<Lang, string> = {
-  zh: "## 可用技能\n下面这些技能是做特定任务的详细说明。任务和某个技能的描述对得上时，先读它的全文再做。技能文件里的相对路径按技能目录（SKILL.md 所在的目录）解析。",
-  en: "## Available skills\nThe skills below are detailed instructions for specific tasks. When the task matches a skill's description, read its full text first. Relative paths in a skill file are relative to the skill's directory (where its SKILL.md is).",
-  ja: "## 使えるスキル\n以下のスキルは特定の作業の詳しい手順です。作業がスキルの説明に合うときは、先に全文を読んでください。スキルファイル内の相対パスはスキルのディレクトリ（SKILL.md のある場所）から解決します。",
-};
+export const SKILL_DIRECTORY_FRAME = "## 可用技能\n下面这些技能是做特定任务的详细说明。任务和某个技能的描述对得上时，先读它的全文再做。技能文件里的相对路径按技能目录（SKILL.md 所在的目录）解析。";
 
 const escapeXml = (v: string) => v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
 
-/** 系统提示词里的技能目录（中文框架；按用户语言的替换见 localizeSkillDirectory）。没有可见技能时为空串 */
+/** 系统提示词里的技能目录（中文框架）。没有可见技能时为空串 */
 export function formatSkillDirectory(skills: Skill[], sandbox: boolean): string {
   const visible = skills.filter((x) => !x.disableModelInvocation);
   if (!visible.length) return "";
   const rows = visible.map((x) => `  <skill>\n    <name>${escapeXml(x.name)}</name>\n    <description>${escapeXml(x.description)}</description>\n    <location>${escapeXml(x.filePath)}</location>\n  </skill>`);
-  return `\n${SKILL_DIRECTORY_FRAME.zh}\n\n<available_skills>\n${rows.join("\n")}\n</available_skills>\n${sandbox ? SANDBOX_SKILL_HINTS.zh : SKILL_LOAD_HINTS.zh}\n`;
-}
-
-/** 把系统提示词里中文的技能目录框架文字换成用户的语言（只换第一处：Agent 自己的指令写在前面，不会碰到） */
-export function localizeSkillDirectory(prompt: string, lang: Lang): string {
-  if (lang === "zh" || !prompt.includes(SKILL_DIRECTORY_FRAME.zh)) return prompt;
-  return prompt
-    .replace(SKILL_DIRECTORY_FRAME.zh, () => SKILL_DIRECTORY_FRAME[lang])
-    .replace("</available_skills>\n" + SKILL_LOAD_HINTS.zh, () => "</available_skills>\n" + SKILL_LOAD_HINTS[lang])
-    .replace("</available_skills>\n" + SANDBOX_SKILL_HINTS.zh, () => "</available_skills>\n" + SANDBOX_SKILL_HINTS[lang]);
+  return `\n${SKILL_DIRECTORY_FRAME}\n\n<available_skills>\n${rows.join("\n")}\n</available_skills>\n${sandbox ? SANDBOX_SKILL_HINT : SKILL_LOAD_HINT}\n`;
 }
 
 /** 只有元数据的 Skill（content 为空）：系统提示词目录只需要 name/description/location。 */

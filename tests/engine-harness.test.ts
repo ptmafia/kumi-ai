@@ -190,12 +190,12 @@ test("演示模型（providerId=demo）照常跑完，回复说明是演示模�
 // ---- 系统提示词：Agent 指令 + 运行约束 + 技能目录 + 记忆，四段拼接 ----
 //
 // 期望值由 buildSystemPrompt() 算出（server/runtime.ts；durable 的各 section 拼起来与它逐字符等价，见
-// tests/durable-prompt.test.ts）；每次请求在前面加用户语言写的「回复语言」规则与今天的日期（beforeRequest，不入记录）。
+// tests/durable-prompt.test.ts）；每次请求在前面加语言无关的「回复语言」规则与今天的日期（beforeRequest，不入记录）。
 // 记忆资源用 scope:"agent" 并绑定到本用例专属的 Agent，避免与本文件其它用例串扰。
 // 各 section 之间用空行连接（旧整段拼接有的地方只隔一个换行），比较时把连续换行折成一个（与 tests/durable-prompt.test.ts 同口径）
 const norm = (s: string) => s.replace(/\n+/g, "\n").trim();
 function assertPrompt(expected: string) {
-  assert.equal(norm(lastSystemPrompt), norm(systemPreamble("zh", new Date()) + expected), "实际收到：" + lastSystemPrompt);
+  assert.equal(norm(lastSystemPrompt), norm(systemPreamble(new Date()) + expected), "实际收到：" + lastSystemPrompt);
 }
 let promptSkillCounter = 0;
 async function makeSkill(description: string) {

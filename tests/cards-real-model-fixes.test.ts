@@ -59,7 +59,7 @@ test("2. show_card 的说明写清 compare、unit、select / score、sources 的
 test("4. 系统提示词要求用用户的语言回复（包括第一句）", async () => {
   const { buildSystemPrompt } = await import("../server/runtime.ts");
   const { defaultAgent } = await import("../shared/types.ts");
-  assert.match(buildSystemPrompt({ ...defaultAgent, prompt: "p" }, [], []), /用用户使用的语言回复：用户用中文，就从第一句起全部用中文/);
+  assert.match(buildSystemPrompt({ ...defaultAgent, prompt: "p" }, [], []), /用用户使用的语言回复（看用户最近一条消息，任何语言都照用；[^）]*），从第一句起全部用这一种语言/);
 });
 
 test("3. 降级时结果里明确要求用 $ref 重新调用", async () => {

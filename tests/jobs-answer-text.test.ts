@@ -244,8 +244,8 @@ test("运行保护：最终回答照抄了「用户要看时…」——补一�
   const bad = "上周最差的是秋季清仓 F，ROAS 0.6。另有 39 个广告活动有花费、没有转化价值，没放进这个比较（用户要看时用全部口径重算）。";
   const n = lg.askNudgeFor(rec("r-instr"), [{ role: "user", content: "上周哪几个广告活动最差" }, { role: "assistant", content: [{ type: "text", text: bad }], stopReason: "stop" }] as never);
   assert.equal(n?.kind, "leak");
-  assert.match(n!.content, /「用户要看时」/);
-  assert.ok(isCountReminder(n!.content), "重写提醒在会话里认得出、藏得起来");
+  assert.match(n!.content, /"用户要看时"/, "运行保护的提醒是中性英文（fix/reply-language）");
+  assert.ok(isCountReminder(n!.content), "重写提醒在会话里认得出、藏得起来（附了用户原文也认得出）");
   const ok = lg.askNudgeFor(rec("r-instr2"), [{ role: "user", content: "上周哪几个广告活动最差" }, { role: "assistant", content: [{ type: "text", text: "上周最差的是秋季清仓 F，ROAS 0.6。另有 39 个广告活动有花费、没有转化价值，都没放进比较。" }], stopReason: "stop" }] as never);
   assert.equal(ok, null);
 });

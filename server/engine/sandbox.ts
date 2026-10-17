@@ -16,7 +16,7 @@ import { ApiError, fail, resource, type Context } from "../store";
 import { canStart } from "../billing/credits";
 import { sandboxMeter } from "../billing/sandbox-meter";
 import { skillFile } from "../skills";
-import { SANDBOX_SKILL_HINTS, skillMetadata } from "./skills-resources";
+import { SANDBOX_SKILL_HINT, skillMetadata } from "./skills-resources";
 import { captureExec, openSandboxEnv } from "./sandbox-env";
 import { keepaliveSandbox, type KeepaliveResult } from "./sandbox-keepalive";
 import { sessionApprovalMode } from "./approval-mode";
@@ -30,7 +30,7 @@ import type { ToolContext } from "./tools";
 export const SANDBOX_SKILLS_DIR = "skills";
 
 /** 技能已同步进沙箱时的读取方式（三种语言见 server/engine/skills-resources.ts） */
-export const SANDBOX_SKILL_HINT = SANDBOX_SKILL_HINTS.zh;
+export { SANDBOX_SKILL_HINT };
 
 /** 平台开通了执行服务没有（服务端 env 配齐）；没开通返回 undefined。每次调用读 env（测试会改）。 */
 export function platformSandbox(): PlatformSandbox | undefined {

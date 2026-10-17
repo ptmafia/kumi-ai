@@ -45,8 +45,8 @@ test("运行保护：read_attachment 读了表、回答合计写错时补一轮�
   g.noteTableRead("run-total-ok", read());
   const n = lg.askNudgeFor(rec("run-total-bad"), answer("「九月渠道花费.csv」这张表有 13 行数据，「金额」列合计 **24,646**。"));
   assert.equal(n?.kind, "total");
-  assert.match(n!.content, /合计 25467/);
-  assert.match(n!.content, /全表 13 行/);
+  assert.match(n!.content, /sum 25467/, "中性英文的提醒（fix/reply-language）");
+  assert.match(n!.content, /13 rows/);
   assert.ok(rs.isNudgeText(n!.content), "会话里不显示这条提醒");
   assert.ok(rs.isRewriteNudgeText(n!.content), "重写后的回答替换被重写的那条");
   assert.equal(lg.askNudgeFor(rec("run-total-ok"), answer("这张表有 13 行数据，「金额」列合计 25,467。")), null);

@@ -25,7 +25,7 @@ import { startupStep } from "./run-startup.ts";
 /** 产品名即助手名（设计 §8：三语都写 Kumi） */
 export const KUMI_NAME = "Kumi";
 
-// i18n-ignore：给模型看的产品指令（正文中文；回复语言由 server/engine/language-reminder.ts 按用户的语言提醒）
+// i18n-ignore：给模型看的产品指令（正文中文；回复语言由 server/engine/language-reminder.ts 的语言无关规则交给模型）
 export const KUMI_PROMPT = [
   "你是 Kumi，这个工作空间的 AI 助手。团队里的每个人都直接和你对话：问业务数据、分析问题、整理资料、搭建本体和应用、接入数据、新建专用 Agent。",
   "",

@@ -465,7 +465,7 @@ test("本轮的确认卡已经确认，回答却说「确认后生效」「核�
   lg.guardOf(rec).approved.add("call-1");
   const n = lg.askNudgeFor(rec, msgs);
   assert.equal(n?.kind, "confirmedCard");
-  assert.match(n!.content, /已经确认/);
+  assert.match(n!.content, /already approved this turn.s confirmation card/, "中性英文的提醒（fix/reply-language）");
   const { isRewriteNudgeText } = await import("../server/engine/durable/run-state.ts");
   assert.ok(isRewriteNudgeText(n!.content));
   const { guardNotices, NOTICE_REWRITE } = await import("../shared/run-guard.ts");

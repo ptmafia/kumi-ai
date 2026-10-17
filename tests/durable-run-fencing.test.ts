@@ -29,7 +29,7 @@ const fixture: Server = createServer(async (req, res) => {
   if (!req.url?.endsWith("/chat/completions")) return void res.writeHead(404).end();
   const all = JSON.stringify(body.messages ?? []);
   const system = String(body.messages?.[0]?.content ?? "");
-  if (gate && all.includes("BLOCK") && !system.includes("起标题")) {
+  if (gate && all.includes("BLOCK") && !system.includes("write titles")) {
     const g = gate;
     gate = null;
     g.reached();
@@ -39,7 +39,7 @@ const fixture: Server = createServer(async (req, res) => {
   const chunk = (delta: unknown, finish: string | null = null) =>
     res.write(`data: ${JSON.stringify({ id: "c", object: "chat.completion.chunk", created: 1, model: body.model, choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`);
   chunk({ role: "assistant" });
-  chunk({ content: system.includes("起标题") ? "标题" : "回答完毕" });
+  chunk({ content: system.includes("write titles") ? "标题" : "回答完毕" });
   chunk({}, "stop");
   res.write(`data: ${JSON.stringify({ id: "c", object: "chat.completion.chunk", created: 1, model: body.model, choices: [], usage: { prompt_tokens: 5, completion_tokens: 3, total_tokens: 8 } })}\n\n`);
   res.end("data: [DONE]\n\n");

@@ -42,7 +42,7 @@ const model = createHttp((req, res) => {
           { action: "add", category: "preference", content: "用户希望回答先给结论", confidence: 0.8 },
         ],
       });
-    else if (system.includes("起标题")) text = last.includes("周报") && last.includes("帮我写") ? "本周投放周报" : "小红书抖音投放分工";
+    else if (system.includes("write titles")) text = last.includes("周报") && last.includes("帮我写") ? "本周投放周报" : "小红书抖音投放分工";
     else if (last.includes("周报")) text = "好的，本周投放周报先给结论，再用表格列出小红书和抖音的表现。";
     res.writeHead(200, { "content-type": "text/event-stream" });
     const chunk = (delta, finish = null) => res.write(`data: ${JSON.stringify({ id: "c", object: "chat.completion.chunk", created: 1, model: j.model, choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`);
@@ -57,7 +57,7 @@ await new Promise((r) => model.listen(0, "127.0.0.1", r));
 const modelBase = `http://127.0.0.1:${model.address().port}/v1`;
 const chatBodies = () => bodies.filter((b) => {
   const sys = textOf(b.messages?.[0]?.content);
-  return !sys.startsWith("你在后台默默整理") && !sys.includes("起标题");
+  return !sys.startsWith("你在后台默默整理") && !sys.includes("write titles");
 });
 
 const probe = createServer();

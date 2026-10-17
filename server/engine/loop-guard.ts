@@ -40,12 +40,12 @@ import { cardFactsOfRun } from "./cards/card-facts.ts";
 import { type KumiTool, type HookHandler } from "./agent-types.ts";
 import { runOf, type RunRecord } from "./run-context";
 import { harnessCancelReasons, requestRunCancel } from "./concurrency";
-import { appendToLastMessage, messagesLanguage, type ReplyLanguage } from "./language-reminder";
+import { appendToLastMessage } from "./language-reminder";
 import { rootRunOf } from "./run-tree";
 import { emit } from "../runtime";
 import { inc } from "../metrics";
 import { defaultAgent, RUN_LIMITS, type RunGuard } from "../../shared/types";
-import { ASK_REMINDERS, leakReminder, cardValueReminder, claimReminder, sampleReminder, countReminder, CREDITS_REMINDERS, currencyReminder, isCountReminder, isCurrencyReminder, totalReminder, CREDITS_STOP_REASON, FAIL_REMINDERS, FINAL_BLOCK_TEXT, groundReminder, isFinalBlockText, LOOP_REMINDERS, LOOP_STOP_REASON, MAX_TURNS_REASON, NOTICE_ASK, NOTICE_FINAL_CREDITS, NOTICE_FINAL_LOOP, NOTICE_FINAL_TIME, NOTICE_FINAL_TURNS, NOTICE_REMIND, NOTICE_REMIND_FAIL, NOTICE_REWRITE, NOTICE_SWALLOWED, NOTICE_TOOL, REUSED_DETAILS_KEY, TIME_LIMIT_REASON, TOOL_REMINDERS } from "../../shared/run-guard.ts";
+import { ASK_REMINDERS, leakReminder, cardValueReminder, claimReminder, sampleReminder, countReminder, CREDITS_REMINDERS, currencyReminder, isCountReminder, isCurrencyReminder, totalReminder, CREDITS_STOP_REASON, FAIL_REMINDERS, FINAL_BLOCK_TEXT, groundReminder, isFinalBlockText, LOOP_REMINDERS, LOOP_STOP_REASON, stripLanguageAnchor, withLanguageAnchor, approvedResultNote, MAX_TURNS_REASON, NOTICE_ASK, NOTICE_FINAL_CREDITS, NOTICE_FINAL_LOOP, NOTICE_FINAL_TIME, NOTICE_FINAL_TURNS, NOTICE_REMIND, NOTICE_REMIND_FAIL, NOTICE_REWRITE, NOTICE_SWALLOWED, NOTICE_TOOL, REUSED_DETAILS_KEY, TIME_LIMIT_REASON, TOOL_REMINDERS } from "../../shared/run-guard.ts";
 import { hasToolMarkup } from "../../shared/tool-markup.ts";
 import { claimsConfirmCard, claimsPendingConfirm } from "../../shared/claim-text.ts";
 export { claimsConfirmCard, claimsPendingConfirm, metaNarration, stripCardClaims } from "../../shared/claim-text.ts";
@@ -83,15 +83,15 @@ export { MAX_TURNS_REASON, TIME_LIMIT_REASON, LOOP_STOP_REASON };
 // 界面上的提示（run_notice；前端 serverText 翻译）：shared/run-guard.ts
 export { NOTICE_REMIND, NOTICE_REMIND_FAIL, NOTICE_FINAL_LOOP, NOTICE_FINAL_TURNS, NOTICE_FINAL_TIME, NOTICE_ASK, NOTICE_TOOL, NOTICE_SWALLOWED };
 
-// 给模型看的提醒（三种语言）：shared/run-guard.ts（没有副作用，测试与走查的假模型直接引用它来剥掉提醒）
+// 给模型看的提醒：shared/run-guard.ts（没有副作用，测试与走查的假模型直接引用它来剥掉提醒）。
+// 一律用英文那一份（fix/reply-language）：不再按猜测的用户语言挑；英文提醒里写明「按用户的语言写，不按这条提醒的语言」，
+// 系统提示词最前面的回复语言规则也写明系统提醒不是用户的话。中文 / 日文那几份只留着认出旧会话记录里的提醒（isNudgeText 等）。
 export { LOOP_REMINDERS, FAIL_REMINDERS, ASK_REMINDERS, TOOL_REMINDERS };
+/** 给模型看的提醒用哪一份（固定英文，见上） */
+const NOTE_LANG = "en" as const;
 // i18n-ignore：给模型看的工具结果说明
-const REUSED_NOTE: Record<ReplyLanguage, (step: number) => string> = {
-  zh: (n) => `这次调用与第 ${n} 步完全相同，已直接返回之前的结果；请用已有结果继续，不要重复调用。`,
-  en: (n) => `This call is identical to step ${n}, so the earlier result is returned as is. Continue with the results you have; do not repeat the call.`,
-  ja: (n) => `この呼び出しはステップ ${n} とまったく同じなので、前の結果をそのまま返します。今ある結果で続けてください。同じ呼び出しを繰り返さないでください。`,
-};
-const FINAL_BLOCK: Record<ReplyLanguage, string> = FINAL_BLOCK_TEXT;
+const reusedNote = (n: number) => `This call is identical to step ${n}, so the earlier result is returned as is. Continue with the results you have; do not repeat the call.`;
+const FINAL_BLOCK = FINAL_BLOCK_TEXT[NOTE_LANG];
 
 export type ReadOnlyKind = "local" | "remote";
 /** 不是只读、但也不改数据的工具：成功之后不让之前的只读结果失效 */
@@ -136,7 +136,6 @@ export type LoopGuardState = {
   /** 收尾轮的请求已经发出（这之后 turn_end 还带工具结果 = 收尾失败） */
   finalRequested: boolean;
   summarized: boolean;
-  lang: ReplyLanguage;
   finalTimer?: ReturnType<typeof setTimeout>;
   /** 说要提问却没调 ask_user，补过一轮提醒（每次运行最多一次，与 toolNudged 共用这一次） */
   askNudged: boolean;
@@ -180,7 +179,6 @@ function newState(rec: RunRecord): LoopGuardState {
     remindSeen: false,
     finalRequested: false,
     summarized: false,
-    lang: rec.locale ?? "zh",
     askNudged: false,
   };
 }
@@ -334,7 +332,7 @@ export function createLoopGuardBeforeTool(
     st.stepOf.set(event.toolCallId, step);
     st.keyOf.set(event.toolCallId, key);
     st.batch.push(key);
-    if (st.phase === "final") return { block: { reason: FINAL_BLOCK[st.lang] } };
+    if (st.phase === "final") return { block: { reason: FINAL_BLOCK } };
     const prior = st.done.get(key);
     if (!prior) return undefined;
     st.repeats += 1;
@@ -385,19 +383,25 @@ export function createLoopGuardTransform(): HookHandler<"transform_context"> {
       // durable 轨道：计量在 provider 层，等这个会话在途的扣减落库（generation-params 的 settled）
       await (rec.durable ? rec.durable.params.settled(rec.durable.providerSid) : usageSettled(rec, event.messages as { role?: string }[]));
     creditsOutReached(rec);
-    st.lang = messagesLanguage(event.messages as { role?: string; content?: unknown }[], rec.locale ?? null) ?? st.lang;
     st.question = userQuestion(event.messages as { role?: string; content?: unknown }[]) ?? st.question;
     st.numbers = poolOfMessages(event.messages as Msg[]);
-    if (st.phase === "normal") return undefined;
+    if (st.phase === "normal") {
+      // 人在确认卡上允许过的调用刚执行完（最后一条是它的结果）：这次请求末尾加一句「按用户的语言告诉他结果」并附用户原文
+      // （fix/reply-language，WP2：批准后的回答跟着中文的执行结果切成中文）。只改这次请求，不入记录
+      const last = (event.messages as { role?: string; toolCallId?: string; isError?: boolean }[]).at(-1);
+      if (last?.role === "toolResult" && !last.isError && last.toolCallId && st.approved.has(last.toolCallId))
+        return { messages: appendToLastMessage(event.messages as { role?: string; content?: unknown }[], approvedResultNote(st.question)) as typeof event.messages };
+      return undefined;
+    }
     let note: string;
     if (st.phase === "final") {
       st.finalRequested = true;
-      note = (st.wrapUp === "loop" ? (st.remindKind === "fail" ? FAIL_REMINDERS.final : LOOP_REMINDERS.finalLoop) : st.wrapUp === "credits" ? CREDITS_REMINDERS : LOOP_REMINDERS.finalLimit)[st.lang];
+      note = (st.wrapUp === "loop" ? (st.remindKind === "fail" ? FAIL_REMINDERS.final : LOOP_REMINDERS.finalLoop) : st.wrapUp === "credits" ? CREDITS_REMINDERS : LOOP_REMINDERS.finalLimit)[NOTE_LANG];
     } else {
       st.remindSeen = true;
-      note = (st.remindKind === "fail" ? FAIL_REMINDERS.remind : LOOP_REMINDERS.remind)[st.lang];
+      note = (st.remindKind === "fail" ? FAIL_REMINDERS.remind : LOOP_REMINDERS.remind)[NOTE_LANG];
     }
-    return { messages: appendToLastMessage(event.messages as { role?: string; content?: unknown }[], note) as typeof event.messages };
+    return { messages: appendToLastMessage(event.messages as { role?: string; content?: unknown }[], withLanguageAnchor(note, st.question)) as typeof event.messages };
   };
 }
 
@@ -542,7 +546,7 @@ export function withReusedResults<T extends KumiTool<any>>(tools: T[]): T[] {
       if (st && hit) {
         st.reuse.delete(toolCallId);
         return {
-          content: [{ type: "text", text: REUSED_NOTE[st.lang](hit.step) }, ...hit.content],
+          content: [{ type: "text", text: reusedNote(hit.step) }, ...hit.content],
           details: { [REUSED_DETAILS_KEY]: { step: hit.step } },
         };
       }
@@ -699,8 +703,8 @@ export function ungroundedItemsOfRun(rec: RunRecord, answer: string): Ungrounded
 }
 
 /** 正文数字的重写提醒：配错了标签的另写一句那一行该是多少 */
-function groundReminderOf(lang: "zh" | "en" | "ja", items: UngroundedNumber[]): string {
-  return groundReminder(lang, items.map((x) => x.raw), items.flatMap((x) => (x.label ? [labelHint(x.label, lang)] : [])));
+function groundReminderOf(items: UngroundedNumber[]): string {
+  return groundReminder(NOTE_LANG, items.map((x) => x.raw), items.flatMap((x) => (x.label ? [labelHint(x.label, NOTE_LANG)] : [])));
 }
 
 function availableTools(rec: RunRecord): Set<string> {
@@ -725,7 +729,7 @@ export function userQuestion(messages: { role?: string; content?: unknown }[]): 
     const m = messages[i];
     if (m?.role !== "user") continue;
     const t = plain(m.content).trim();
-    if (!t || /^<(asset_hints|chat_history|ontology_hint)>/.test(t) || REMINDER_TEXTS.has(t) || isCountReminder(t) || isCurrencyReminder(t)) continue;
+    if (!t || /^<(asset_hints|chat_history|ontology_hint)>/.test(t) || REMINDER_TEXTS.has(stripLanguageAnchor(t).trim()) || isCountReminder(t) || isCurrencyReminder(t)) continue;
     return t.slice(0, 2000);
   }
   return undefined;
@@ -814,8 +818,7 @@ export function askNudgeFor(rec: RunRecord, messages: Msg[]): AskNudge | null {
     const raws = items.map((x) => x.raw);
     if (!groundAllowed(st, raws)) return null;
     st.groundRaws = [...new Set([...(st.groundRaws ?? []), ...raws])];
-    const lang0 = messages.some((m) => m?.role === "user") ? (messagesLanguage(messages, rec.locale ?? null) ?? st.lang) : st.lang;
-    return { kind: "ungrounded", content: groundReminderOf(lang0, items) };
+    return { kind: "ungrounded", content: withLanguageAnchor(groundReminderOf(items), st.question) };
   }
   let kind: AskNudge["kind"] | null = null;
   let money: { data: string[]; wrong: string[] } | null = null;
@@ -843,7 +846,7 @@ export function askNudgeFor(rec: RunRecord, messages: Msg[]): AskNudge | null {
   else if ((money = currencyMismatch(humanText(answer), rec.runId))) kind = "grounding";
   // 卡片对象的数、合计、问几个给几个（cardText）与外露的实现细节（leak）都看这次回答的整段文字（结论常写在出卡片之前），与计数核对同一口径
   // 指标卡上的某项在正文里写成了另一个数或另一种写法（卡片 0.98%、正文 0.0098）：与卡片核对同一种重写，提醒里逐项写明
-  else if ((kpiBad = kpiProblemsOfRun(rec.runId, answer, st.lang)).length) kind = "cardText";
+  else if ((kpiBad = kpiProblemsOfRun(rec.runId, answer, NOTE_LANG)).length) kind = "cardText";
   else if (cardTextProblem(rec.runId, answer, question)) kind = "cardText";
   // 排名只比了有意义的样本、回答却没说排除了什么（懂你：排除之后不能静默）
   else if ((sampleBad = silentSampleOfRun(rec.runId, answer))) kind = "cardText";
@@ -866,9 +869,9 @@ export function askNudgeFor(rec: RunRecord, messages: Msg[]): AskNudge | null {
   if (totals) kind = "total";
   else if (!kind && canWrapUp(rec) && tools.has("compute_metric") && offeredInsteadOfFetching(rec, text)) kind = "fetch";
   if (!kind) return null;
-  // durable 的 onYield 只给到助手回答（没有用户消息）：按请求时记下的 st.lang，不退回界面语言
-  const lang = messages.some((m) => m?.role === "user") ? (messagesLanguage(messages, rec.locale ?? null) ?? st.lang) : st.lang;
-  return { kind, content: kind === "ask" ? ASK_REMINDERS[lang] : kind === "count" ? countReminder(lang, counted!) : kind === "total" ? totalReminder(lang, totals!) : kind === "ungrounded" ? groundReminderOf(lang, groundItems) : kind === "cardText" && kpiBad.length ? cardValueReminder(lang, kpiProblemsOfRun(rec.runId, answer, lang)) : kind === "cardText" && claimBad.length ? claimReminder(lang, claimBad) : kind === "cardText" && sampleBad ? sampleReminder(lang, sampleBad) : money ? currencyReminder(lang, money) : kind === "leak" ? leakReminder(lang, leakWords) : TOOL_REMINDERS[kind][lang] };
+  const lang = NOTE_LANG;
+  const content = kind === "ask" ? ASK_REMINDERS[lang] : kind === "count" ? countReminder(lang, counted!) : kind === "total" ? totalReminder(lang, totals!) : kind === "ungrounded" ? groundReminderOf(groundItems) : kind === "cardText" && kpiBad.length ? cardValueReminder(lang, kpiProblemsOfRun(rec.runId, answer, lang)) : kind === "cardText" && claimBad.length ? claimReminder(lang, claimBad) : kind === "cardText" && sampleBad ? sampleReminder(lang, sampleBad) : money ? currencyReminder(lang, money) : kind === "leak" ? leakReminder(lang, leakWords) : TOOL_REMINDERS[kind][lang];
+  return { kind, content: withLanguageAnchor(content, st.question) };
 }
 
 // ---------------------------------------------------------------- 问的是数，却只说明了口径（门槛 A02-4）

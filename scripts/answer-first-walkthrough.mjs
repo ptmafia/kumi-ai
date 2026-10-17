@@ -427,6 +427,8 @@ try {
     const main = await page.locator("main").innerText();
     check(/先不接「Meta 测试」/.test(main), "拒绝后卡片标题是「先不接「Meta 测试」」");
     check(!/接入了「Meta 测试」/.test(main), "不再写「接入了」");
+    const lastCard = await page.locator("[data-work-card]").last().innerText();
+    check(/你拒绝了 1 步/.test(lastCard) && !/个失败/.test(lastCard), `拒绝不算失败：${lastCard.split("\n")[0]}`);
     await page.getByText(/正在接入/).first().waitFor({ state: "detached", timeout: 15000 }).catch(() => {});
     check(!/正在接入/.test(await page.locator("body").innerText()), "拒绝后顶栏不再挂「正在接入」");
     await shot("A7-拒绝后");

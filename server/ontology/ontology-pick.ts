@@ -4,7 +4,8 @@
 // 快路（不问）：关键词命中的场景都被用户点名说中（sceneNamed：名称、标识或非泛指的触发词）——命中即确定，照旧按关键词提示。
 // 什么时候问：Kumi 的目录模式（场景多于一个）、新发的一条消息（不是续跑、子运行、被 @ 的 Agent）、不在搭建里、这句话不是明确要搭建、
 //   这次对话还没在用某个场景。候选最多 12 个（关键词命中的在前，再按目录顺序），说明用英文、名称保留原文（server/ontology/candidate-en.ts）。
-// 什么时候发：目录一算出来（compileTools 里 prepareKumiCatalog）就发，和其余启动步骤并行；提交第一条消息前（kumi-run 的 ontologyPick 步骤）才等结果。
+// 什么时候发：目录一算出来（compileTools 里 prepareKumiCatalog 之后）就和提交时的 intent 合成一次请求发出（route 另一个请求同时发；server/engine/decide/submit.ts），
+//   和其余启动步骤并行；提交第一条消息前（kumi-run 的 ontologyPick 步骤）才等结果。
 // 结果怎么用（只改 tc.ontologyCatalog.relevant 与 <ontology_hint>，不替模型做决定）：
 //   decided one  → 只留那一个（提示写成「按整句话判断说的是它」）；
 //   decided ask  → 那几个（场景提问卡让用户选）；
@@ -13,8 +14,8 @@
 //     把候选（Jev 给了概率时按概率排，否则按关键词命中）写进 <ontology_hint>，让模型自己判断，或用现成的场景提问卡反问（intent-hints.ts）。
 // 开关：KUMI_DECIDE_ONTOLOGY_PICK=on|shadow|off（KUMI_DECIDE=off、KUMI_JEV_PICK=off 也关）。shadow / off 时照旧按关键词，shadow 仍会问、记录。
 import { NO_ONTOLOGY, type OntologyPick } from "../engine/durable/classifier.ts";
-import { decideMode, settleDecision, startDecision, type Decision, type DecisionHandle } from "../engine/decide/index.ts";
-import { ontologyPickKind, PICK_BUDGET_MS, type PickCandidate } from "../engine/decide/kinds/ontology-pick.ts";
+import { decideMode, settleDecision, type Decision, type DecisionHandle } from "../engine/decide/index.ts";
+import { PICK_BUDGET_MS, type PickCandidate, type PickInput } from "../engine/decide/kinds/ontology-pick.ts";
 import type { ToolContext } from "../engine/tools.ts";
 import type { RankedEntry } from "./kumi-scope.ts";
 import { candidateScenes, sceneNamed } from "./scene-ask.ts";
@@ -92,39 +93,43 @@ export function toPickCandidate(workspaceId: string, e: RankedEntry): PickCandid
 
 // ---------------------------------------------------------------- 发起与等结果
 
+/** 这次要不要问 ontology_pick、问的话候选与题目（提交时那一批题里的一道，server/engine/decide/submit.ts 发起） */
+export type OntologyPickRequest = { candidates: RankedEntry[]; keyword: RankedEntry[]; input: PickInput; skip: () => Promise<boolean> };
+
 /**
- * 目录算出来就发起（prepareKumiCatalog 调用）。不满足条件时什么都不做；从不抛错、不阻塞。
- * tc.pickOntology 由 wiring 只给 Kumi 自己回答的新消息打开（续跑、子运行、被 @ 的 Agent 都没有）。
+ * 要不要问（不满足条件返回 null；从不抛错）：开关关着、在搭建里、这次对话已经在用某个场景、点名说中、候选不到两个时不问。
+ * 调用方（startSubmitDecisions）保证一次运行只调一次（续跑、子运行、被 @ 的 Agent 不调）。
  */
-export function startOntologyPick(tc: ToolContext): void {
+export function ontologyPickRequest(tc: ToolContext): OntologyPickRequest | null {
   const cat = tc.ontologyCatalog;
-  if (!cat || !tc.pickOntology || cat.pick) return;
-  // 一次运行只判断一次（运行中发布了本体会重装目录，那时用户的话早已答过）
-  tc.pickOntology = false;
-  if (decideMode("ontology_pick") === "off") return;
+  if (!cat || cat.pick) return null;
+  if (decideMode("ontology_pick") === "off") return null;
   const text = tc.userText ?? "";
   // 在搭建里（新建本体、接数据……）：选场景用不上，不多等
-  if (tc.build?.active) return;
+  if (tc.build?.active) return null;
   // 这次对话已经在用某个场景（接着问）：照旧，不重新选
-  if ([...(tc.ontologyInUse ?? [])].some((id) => cat.entries.some((e) => e.id === id && e.layer === "scenario"))) return;
-  if (!shouldPick(cat.relevant, text)) return;
+  if ([...(tc.ontologyInUse ?? [])].some((id) => cat.entries.some((e) => e.id === id && e.layer === "scenario"))) return null;
+  if (!shouldPick(cat.relevant, text)) return null;
   const candidates = pickCandidates(cat.entries);
-  if (candidates.length < 2) return;
-  const cfg = tc.effectiveCfg as { providerId?: string; model?: string } | undefined;
+  if (candidates.length < 2) return null;
   const ws = tc.ctx.workspaceId;
-  const handle = startDecision(
-    ontologyPickKind,
-    { message: text, candidates: candidates.map((e) => toPickCandidate(ws, e)) },
-    { ctx: tc.ctx, runId: tc.runId || undefined, agentId: tc.agentId ?? null, providerId: cfg?.providerId ?? null, signal: tc.abortSignal },
-    {
-      // 明确要搭建的一句话（「帮我建一个……场景」）：同上（稳定性：搭建用例的首字多等了一次判断）
-      skip: async () => (await import("../engine/build-modes.ts")).explicitBuildKind(text) !== null,
-    },
-  );
-  cat.pick = { candidates, keyword: cat.relevant, handle };
-  // 有分类器的工作空间：后台把还没有英文写法的候选译好（这次照用原文，之后的消息用英文）
+  return {
+    candidates,
+    keyword: cat.relevant,
+    input: { message: text, candidates: candidates.map((e) => toPickCandidate(ws, e)) },
+    // 明确要搭建的一句话（「帮我建一个……场景」）：同上（稳定性：搭建用例的首字多等了一次判断）
+    skip: async () => (await import("../engine/build-modes.ts")).explicitBuildKind(text) !== null,
+  };
+}
+
+/** 发起后挂到目录上（settleOntologyPick 读）；有分类器的工作空间后台把还没有英文写法的候选译好（这次照用原文，之后的消息用英文） */
+export function attachOntologyPick(tc: ToolContext, req: OntologyPickRequest, handle: DecisionHandle<OntologyPick>): void {
+  const cat = tc.ontologyCatalog;
+  if (!cat) return;
+  cat.pick = { candidates: req.candidates, keyword: req.keyword, handle };
+  const cfg = tc.effectiveCfg as { providerId?: string; model?: string } | undefined;
   void handle.done.then((d) => {
-    if (d.status !== "unavailable" && d.status !== "off" && d.status !== "skipped") ensureCandidateEn(tc.ctx, cfg?.providerId, cfg?.model, candidates);
+    if (d.status !== "unavailable" && d.status !== "off" && d.status !== "skipped") ensureCandidateEn(tc.ctx, cfg?.providerId, cfg?.model, req.candidates);
   });
 }
 

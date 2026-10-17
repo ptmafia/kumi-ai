@@ -1,4 +1,4 @@
-// 意图判断分类器的 Key 解析与连接池（决策服务 server/engine/decide/ 用；评估 docs/product-review/jev-decisions/README.md）。
+// 意图判断分类器的 Key 解析与连接池（决策服务 server/engine/decide/ 用，原 feat/jev-ontology-pick 的 intent-classifier 已泛化成 decide/；评估 docs/product-review/jev-decisions/README.md）。
 // 题目、预算、开关、计量与 span 在 decide/ 里；这里只回答「这次能不能问、用哪把 Key、走哪个出口」。
 //
 // 模型：Jev（TypeSafe System One，经 OpenRouter 的 /systemone；只回答带概率的 choice / bool / score，不生成文字，按输入 tokens 计价）。
@@ -112,11 +112,14 @@ export async function resolveIntentClassifier(ctx: Context, runProviderId?: stri
 
 const lastWarm = new Map<string, number>();
 /**
- * 运行开始时预热到分类器的连接（wiring 在 resolveKumiConfig 之后调用，和其余启动步骤并行）：看得到的本体至少两套（可能进目录模式）、
- * 有分类器时，经 intentAgent 发一个 HEAD 把 DNS / TCP / TLS 先做掉；同一地址 20 秒内只预热一次。不带 Key、不计量，失败忽略。
+ * 运行开始时预热到分类器的连接（wiring 在 resolveKumiConfig 之后调用，和其余启动步骤并行）：提交时要问决策服务（intent / route 没关，
+ * 或看得到的本体至少两套、可能要选场景）、有分类器时，经 intentAgent 发一个 HEAD 把 DNS / TCP / TLS 先做掉；同一地址 20 秒内只预热一次。
+ * 不带 Key、不计量，失败忽略。
  */
 export function warmIntentConnection(ctx: Context, cfg: { providerId?: string; ontology?: { ids?: string[] } }): void {
-  if (decideMode("ontology_pick") === "off" || testClassifier || (cfg.ontology?.ids?.length ?? 0) < 2) return;
+  if (testClassifier) return;
+  const pick = decideMode("ontology_pick") !== "off" && (cfg.ontology?.ids?.length ?? 0) >= 2;
+  if (!pick && decideMode("intent") === "off" && decideMode("route") === "off") return;
   void (async () => {
     const c = await resolveIntentClassifier(ctx, cfg.providerId);
     if (!c) return;

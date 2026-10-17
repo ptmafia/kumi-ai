@@ -160,6 +160,16 @@ fix/mcp-notice-on-use → fix/reply-language → fix/locale-numbers → fix/jobs
 - **模型可见**：否。intent、route、leak、pii、copy 默认 `shadow`；ontology_pick 维持 jev-ontology-pick 已上线的行为。
 - **稳定性**：做时延对照，能力 1 加 11，确认首字时间不变（shadow 的请求是并行的）。
 - **依赖**：feat/jev-ontology-pick 已合入。
+- **交付时的补充与裁定**（lang/wp1-decide，细节见 `docs/ARCHITECTURE.md`「决策服务（WP1）」，评估与对照见 `docs/product-review/stability-lang-wp1/report.md`）：
+  - **合问**：评估（`server/evals/multilingual/run-merge.ts`，15 种写法两轮）三道题合问时 ontology_pick 71.3% → 71.7%、intent 持平、route 77.4% → 77.1%（净少 3 / 1054，在同一写法跑两次的波动内，但没做到「不低于」）。按本节规则：**ontology_pick + intent 合成一次请求，route 单独一个请求、同时发出**（`MERGE_AT_SUBMIT`）。Jev 的耗时不随 tokens 涨，并行与合问时延相同；pii_columns 一张表合问 99.2% → 100%。
+  - **接口与设计 3.4 的出入**：`decideAtSubmit(scope, input)`、`decideOnce(scope, kind, input, o)` 的第一个参数是 `DecideScope`（`{ ctx, runId, agentId, providerId, signal }`），不是 `(ctx, rec)`——决策服务不依赖运行记录；`SubmitDecisions` 多 `kinds` 与 `handle(k)`（ontology-pick.ts 要把手挂到目录上）。`Decision` 多 `mode`（shadow 时调用方不得改行为，`actionable(d)` 一并判断）、`request`（合问的题）、耗时拆分与 `credits`；`DecideStatus` 多 `aborted`（运行取消）。注册项多 `show`（span 里的短写法）。
+  - **提交时什么时候发**：Kumi 自己回答的新消息，在 `compileTools` 里目录算好后（`startSubmitDecisions`，原来 `prepareKumiCatalog` 里只发 ontology_pick）；没有目录（一套场景）时也发 intent / route。快速通道、「今天」、先接后答的运行照样问（并行不等；设计写「不走快速通道」，但走不走快速通道在发起之后才定），接进行为的包（WP13 / WP21）自己决定这些运行用不用结论。intent 在搭建里不问；ontology_pick 的「明确要搭建」跳过只对它自己。
+  - **intent 的类别与阈值**：19 类沿用 WP2 评估集（`connect_platform:<6 个平台>`）；阈值先定 connect_platform 0.85、其余 0.6，WP13 按 E-decide-intent 逐类调。route：deep ≥ 0.6、fast ≥ 0.6，其余 normal。
+  - **pii_columns**：一张表一次请求、每列一道 choice（`c<i>`），只给表头与形状；读成「表头 → 档位 | null（未判定）」。缓存（表头 + 形状哈希）、只升不降、未判定的处理由 WP3 做。
+  - **copy_absolute**：WP2 没有它的评估集，题目写好、默认 shadow，切 on 之前要补评估。
+  - **durable/classifier.ts** 保留为 R9 实验模块（`classifyWithBudget`、`readOntologyPick` 等仍从这里引用），没有整体搬进 decide/。
+  - **计量**：一次请求一行，`sourceRef` = 合问的题（`ontology_pick+intent`、`route`、`leak`……）；同一运行里同一组题再问一次，幂等键加 `:2`、`:3`，不被去重吞掉。
+  - **评估与线上同一写法**：`run-decide.ts` 的 intent / route / leak 问题改为引用注册项（逐字节相同，1,014 条核对）。Jev 多语言基线（WP2 当时没跑）：`results/decide-summary.jev.json`。
 
 ### WP2 多语言评估集与判分（P0，G1）
 

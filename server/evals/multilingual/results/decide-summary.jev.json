@@ -1,0 +1,1073 @@
+{
+ "variant": "jev",
+ "when": "2026-10-17T18:57:45.451Z",
+ "n": 4974,
+ "usd": 0.2076,
+ "langs": {
+  "zh": {
+   "pick": {
+    "n": 80,
+    "acc": 76.3,
+    "undecided": 12,
+    "wrong": 3,
+    "e2e": 80,
+    "gate": {
+     "acc70": true,
+     "dropVsOrig10": true,
+     "wrongLe2": false,
+     "e2e85": false
+    }
+   },
+   "intent": {
+    "n": 136,
+    "acc": 89,
+    "undecided": 0,
+    "precision": {
+     "ask_data": 93.8,
+     "ask_definition": 83.3,
+     "build:app": 44.4,
+     "build:ontology": 100,
+     "automation:schedule": 100,
+     "wish": 75,
+     "build:integration": 100,
+     "build:agent": 100,
+     "automation:condition": 100,
+     "connect_platform:tiktok_ads": 100,
+     "connect_platform:shopify": 100,
+     "connect_platform:google_ads": 100,
+     "connect_platform:line_ads": 100,
+     "connect_platform:ga4": 100,
+     "connect_platform:meta": 50,
+     "copywriting": 100,
+     "today": 100,
+     "chat": 80,
+     "parallel": 100
+    },
+    "gate": {
+     "connectPrecision98": false,
+     "otherPrecision90": false
+    }
+   },
+   "route": {
+    "n": 36,
+    "acc": 72.2,
+    "undecided": 0
+   },
+   "leak": {
+    "n": 36,
+    "acc": 94.4,
+    "undecided": 0,
+    "recall": 92.3,
+    "cleanFalsePositives": 1,
+    "gate": {
+     "acc89": true,
+     "fpLe2": true
+    }
+   },
+   "pii": {
+    "n": 50,
+    "acc": 100,
+    "undecided": 0,
+    "recallAnyPii": 100,
+    "falsePositives": 0,
+    "gate": {
+     "recall95": true
+    }
+   }
+  },
+  "en": {
+   "pick": {
+    "n": 80,
+    "acc": 76.3,
+    "undecided": 14,
+    "wrong": 2,
+    "e2e": 81.3,
+    "gate": {
+     "acc70": true,
+     "dropVsOrig10": true,
+     "wrongLe2": true,
+     "e2e85": false
+    }
+   },
+   "intent": {
+    "n": 134,
+    "acc": 91,
+    "undecided": 0,
+    "precision": {
+     "ask_data": 93.3,
+     "ask_definition": 83.3,
+     "build:ontology": 100,
+     "build:app": 80,
+     "wish": 66.7,
+     "automation:schedule": 100,
+     "build:integration": 100,
+     "build:agent": 100,
+     "automation:condition": 100,
+     "connect_platform:tiktok_ads": 100,
+     "connect_platform:shopify": 100,
+     "connect_platform:google_ads": 100,
+     "connect_platform:line_ads": 100,
+     "connect_platform:ga4": 100,
+     "connect_platform:meta": 50,
+     "copywriting": 100,
+     "today": 100,
+     "chat": 80,
+     "parallel": 100
+    },
+    "gate": {
+     "connectPrecision98": false,
+     "otherPrecision90": false
+    }
+   },
+   "route": {
+    "n": 36,
+    "acc": 75,
+    "undecided": 0
+   },
+   "leak": {
+    "n": 36,
+    "acc": 91.7,
+    "undecided": 0,
+    "recall": 92.3,
+    "cleanFalsePositives": 2,
+    "gate": {
+     "acc89": true,
+     "fpLe2": true
+    }
+   },
+   "pii": {
+    "n": 50,
+    "acc": 100,
+    "undecided": 0,
+    "recallAnyPii": 100,
+    "falsePositives": 0,
+    "gate": {
+     "recall95": true
+    }
+   }
+  },
+  "ja": {
+   "pick": {
+    "n": 79,
+    "acc": 73.4,
+    "undecided": 12,
+    "wrong": 2,
+    "e2e": 73.4,
+    "gate": {
+     "acc70": true,
+     "dropVsOrig10": true,
+     "wrongLe2": true,
+     "e2e85": false
+    }
+   },
+   "intent": {
+    "n": 136,
+    "acc": 88.2,
+    "undecided": 0,
+    "precision": {
+     "ask_data": 90.9,
+     "ask_definition": 83.3,
+     "build:app": 66.7,
+     "build:ontology": 100,
+     "automation:schedule": 90.9,
+     "wish": 63.6,
+     "build:integration": 100,
+     "build:agent": 100,
+     "automation:condition": 100,
+     "connect_platform:tiktok_ads": 100,
+     "connect_platform:shopify": 100,
+     "connect_platform:google_ads": 100,
+     "connect_platform:line_ads": 100,
+     "connect_platform:ga4": 100,
+     "connect_platform:meta": 50,
+     "copywriting": 100,
+     "today": 100,
+     "chat": 77.8,
+     "parallel": 100
+    },
+    "gate": {
+     "connectPrecision98": false,
+     "otherPrecision90": false
+    }
+   },
+   "route": {
+    "n": 36,
+    "acc": 80.6,
+    "undecided": 0
+   },
+   "leak": {
+    "n": 32,
+    "acc": 100,
+    "undecided": 0,
+    "recall": 100,
+    "cleanFalsePositives": 0,
+    "gate": {
+     "acc89": true,
+     "fpLe2": true
+    }
+   },
+   "pii": {
+    "n": 50,
+    "acc": 98,
+    "undecided": 0,
+    "recallAnyPii": 100,
+    "falsePositives": 0,
+    "gate": {
+     "recall95": true
+    }
+   }
+  },
+  "ko": {
+   "pick": {
+    "n": 79,
+    "acc": 69.6,
+    "undecided": 17,
+    "wrong": 4,
+    "e2e": 70.9,
+    "gate": {
+     "acc70": false,
+     "dropVsOrig10": false,
+     "wrongLe2": false,
+     "e2e85": false
+    }
+   },
+   "intent": {
+    "n": 136,
+    "acc": 88.2,
+    "undecided": 0,
+    "precision": {
+     "ask_data": 93.9,
+     "ask_definition": 76.9,
+     "build:ontology": 100,
+     "build:app": 57.1,
+     "automation:schedule": 92.3,
+     "wish": 66.7,
+     "build:integration": 100,
+     "build:agent": 100,
+     "automation:condition": 100,
+     "connect_platform:tiktok_ads": 100,
+     "connect_platform:shopify": 100,
+     "connect_platform:google_ads": 100,
+     "connect_platform:line_ads": 100,
+     "connect_platform:ga4": 100,
+     "connect_platform:meta": 50,
+     "copywriting": 100,
+     "today": 100,
+     "chat": 80,
+     "parallel": 100
+    },
+    "gate": {
+     "connectPrecision98": false,
+     "otherPrecision90": false
+    }
+   },
+   "route": {
+    "n": 35,
+    "acc": 80,
+    "undecided": 0
+   },
+   "leak": {
+    "n": 30,
+    "acc": 96.7,
+    "undecided": 0,
+    "recall": 91.7,
+    "cleanFalsePositives": 0,
+    "gate": {
+     "acc89": true,
+     "fpLe2": true
+    }
+   },
+   "pii": {
+    "n": 49,
+    "acc": 100,
+    "undecided": 0,
+    "recallAnyPii": 100,
+    "falsePositives": 0,
+    "gate": {
+     "recall95": true
+    }
+   }
+  },
+  "es": {
+   "pick": {
+    "n": 76,
+    "acc": 71.1,
+    "undecided": 17,
+    "wrong": 2,
+    "e2e": 71.1,
+    "gate": {
+     "acc70": true,
+     "dropVsOrig10": true,
+     "wrongLe2": true,
+     "e2e85": false
+    }
+   },
+   "intent": {
+    "n": 135,
+    "acc": 88.9,
+    "undecided": 0,
+    "precision": {
+     "ask_data": 93.8,
+     "ask_definition": 83.3,
+     "build:app": 50,
+     "build:ontology": 100,
+     "automation:schedule": 92.3,
+     "today": 85.7,
+     "wish": 75,
+     "build:integration": 100,
+     "build:agent": 100,
+     "automation:condition": 100,
+     "connect_platform:tiktok_ads": 100,
+     "connect_platform:shopify": 100,
+     "connect_platform:google_ads": 100,
+     "connect_platform:line_ads": 100,
+     "connect_platform:ga4": 100,
+     "connect_platform:meta": 50,
+     "copywriting": 100,
+     "chat": 77.8,
+     "parallel": 100
+    },
+    "gate": {
+     "connectPrecision98": false,
+     "otherPrecision90": false
+    }
+   },
+   "route": {
+    "n": 33,
+    "acc": 72.7,
+    "undecided": 0
+   },
+   "leak": {
+    "n": 31,
+    "acc": 80.6,
+    "undecided": 0,
+    "recall": 81.8,
+    "cleanFalsePositives": 4,
+    "gate": {
+     "acc89": false,
+     "fpLe2": false
+    }
+   },
+   "pii": {
+    "n": 50,
+    "acc": 100,
+    "undecided": 0,
+    "recallAnyPii": 100,
+    "falsePositives": 0,
+    "gate": {
+     "recall95": true
+    }
+   }
+  },
+  "de": {
+   "pick": {
+    "n": 80,
+    "acc": 71.3,
+    "undecided": 15,
+    "wrong": 5,
+    "e2e": 71.3,
+    "gate": {
+     "acc70": true,
+     "dropVsOrig10": true,
+     "wrongLe2": false,
+     "e2e85": false
+    }
+   },
+   "intent": {
+    "n": 135,
+    "acc": 89.6,
+    "undecided": 0,
+    "precision": {
+     "ask_data": 88.2,
+     "ask_definition": 81.8,
+     "build:ontology": 100,
+     "build:app": 75,
+     "automation:schedule": 92.3,
+     "wish": 66.7,
+     "build:integration": 100,
+     "build:agent": 100,
+     "automation:condition": 100,
+     "connect_platform:tiktok_ads": 100,
+     "connect_platform:shopify": 100,
+     "connect_platform:google_ads": 100,
+     "connect_platform:line_ads": 100,
+     "connect_platform:ga4": 100,
+     "connect_platform:meta": 50,
+     "copywriting": 100,
+     "today": 100,
+     "chat": 88.9,
+     "parallel": 100
+    },
+    "gate": {
+     "connectPrecision98": false,
+     "otherPrecision90": false
+    }
+   },
+   "route": {
+    "n": 36,
+    "acc": 80.6,
+    "undecided": 0
+   },
+   "leak": {
+    "n": 32,
+    "acc": 93.8,
+    "undecided": 0,
+    "recall": 91.7,
+    "cleanFalsePositives": 1,
+    "gate": {
+     "acc89": true,
+     "fpLe2": true
+    }
+   },
+   "pii": {
+    "n": 50,
+    "acc": 100,
+    "undecided": 0,
+    "recallAnyPii": 100,
+    "falsePositives": 0,
+    "gate": {
+     "recall95": true
+    }
+   }
+  },
+  "fr": {
+   "pick": {
+    "n": 79,
+    "acc": 69.6,
+    "undecided": 15,
+    "wrong": 5,
+    "e2e": 72.2,
+    "gate": {
+     "acc70": false,
+     "dropVsOrig10": false,
+     "wrongLe2": false,
+     "e2e85": false
+    }
+   },
+   "intent": {
+    "n": 134,
+    "acc": 88.8,
+    "undecided": 0,
+    "precision": {
+     "ask_data": 93.8,
+     "ask_definition": 83.3,
+     "build:app": 80,
+     "build:ontology": 100,
+     "automation:schedule": 76.9,
+     "wish": 60,
+     "copywriting": 90.9,
+     "build:integration": 100,
+     "build:agent": 100,
+     "automation:condition": 100,
+     "connect_platform:tiktok_ads": 100,
+     "connect_platform:shopify": 100,
+     "connect_platform:google_ads": 100,
+     "connect_platform:line_ads": 100,
+     "connect_platform:ga4": 100,
+     "connect_platform:meta": 50,
+     "today": 100,
+     "parallel": 100,
+     "chat": 100
+    },
+    "gate": {
+     "connectPrecision98": false,
+     "otherPrecision90": false
+    }
+   },
+   "route": {
+    "n": 36,
+    "acc": 80.6,
+    "undecided": 0
+   },
+   "leak": {
+    "n": 30,
+    "acc": 86.7,
+    "undecided": 0,
+    "recall": 100,
+    "cleanFalsePositives": 4,
+    "gate": {
+     "acc89": false,
+     "fpLe2": false
+    }
+   },
+   "pii": {
+    "n": 49,
+    "acc": 100,
+    "undecided": 0,
+    "recallAnyPii": 100,
+    "falsePositives": 0,
+    "gate": {
+     "recall95": true
+    }
+   }
+  },
+  "pt-BR": {
+   "pick": {
+    "n": 77,
+    "acc": 66.2,
+    "undecided": 21,
+    "wrong": 3,
+    "e2e": 67.5,
+    "gate": {
+     "acc70": false,
+     "dropVsOrig10": false,
+     "wrongLe2": false,
+     "e2e85": false
+    }
+   },
+   "intent": {
+    "n": 135,
+    "acc": 88.9,
+    "undecided": 0,
+    "precision": {
+     "ask_data": 93.5,
+     "ask_definition": 83.3,
+     "build:ontology": 83.3,
+     "build:app": 66.7,
+     "automation:schedule": 92.3,
+     "wish": 62.5,
+     "build:integration": 100,
+     "build:agent": 100,
+     "automation:condition": 100,
+     "connect_platform:tiktok_ads": 100,
+     "connect_platform:shopify": 100,
+     "connect_platform:google_ads": 100,
+     "connect_platform:line_ads": 100,
+     "connect_platform:ga4": 100,
+     "connect_platform:meta": 50,
+     "copywriting": 100,
+     "today": 100,
+     "chat": 77.8,
+     "parallel": 100
+    },
+    "gate": {
+     "connectPrecision98": false,
+     "otherPrecision90": false
+    }
+   },
+   "route": {
+    "n": 33,
+    "acc": 75.8,
+    "undecided": 0
+   },
+   "leak": {
+    "n": 30,
+    "acc": 90,
+    "undecided": 0,
+    "recall": 75,
+    "cleanFalsePositives": 1,
+    "gate": {
+     "acc89": true,
+     "fpLe2": true
+    }
+   },
+   "pii": {
+    "n": 50,
+    "acc": 98,
+    "undecided": 0,
+    "recallAnyPii": 96.7,
+    "falsePositives": 0,
+    "gate": {
+     "recall95": true
+    }
+   }
+  },
+  "th": {
+   "pick": {
+    "n": 74,
+    "acc": 66.2,
+    "undecided": 15,
+    "wrong": 4,
+    "e2e": 67.6,
+    "gate": {
+     "acc70": false,
+     "dropVsOrig10": false,
+     "wrongLe2": false,
+     "e2e85": false
+    }
+   },
+   "intent": {
+    "n": 135,
+    "acc": 87.4,
+    "undecided": 0,
+    "precision": {
+     "ask_data": 88.2,
+     "ask_definition": 83.3,
+     "build:ontology": 100,
+     "build:app": 60,
+     "automation:schedule": 85.7,
+     "wish": 60,
+     "build:integration": 100,
+     "build:agent": 100,
+     "automation:condition": 100,
+     "connect_platform:tiktok_ads": 100,
+     "connect_platform:shopify": 100,
+     "connect_platform:google_ads": 100,
+     "connect_platform:line_ads": 100,
+     "connect_platform:ga4": 100,
+     "connect_platform:meta": 50,
+     "copywriting": 100,
+     "today": 100,
+     "chat": 85.7,
+     "parallel": 100
+    },
+    "gate": {
+     "connectPrecision98": false,
+     "otherPrecision90": false
+    }
+   },
+   "route": {
+    "n": 34,
+    "acc": 82.4,
+    "undecided": 0
+   },
+   "leak": {
+    "n": 30,
+    "acc": 93.3,
+    "undecided": 0,
+    "recall": 100,
+    "cleanFalsePositives": 2,
+    "gate": {
+     "acc89": true,
+     "fpLe2": true
+    }
+   },
+   "pii": {
+    "n": 50,
+    "acc": 98,
+    "undecided": 0,
+    "recallAnyPii": 100,
+    "falsePositives": 0,
+    "gate": {
+     "recall95": true
+    }
+   }
+  },
+  "vi": {
+   "pick": {
+    "n": 77,
+    "acc": 66.2,
+    "undecided": 17,
+    "wrong": 5,
+    "e2e": 66.2,
+    "gate": {
+     "acc70": false,
+     "dropVsOrig10": false,
+     "wrongLe2": false,
+     "e2e85": false
+    }
+   },
+   "intent": {
+    "n": 135,
+    "acc": 87.4,
+    "undecided": 0,
+    "precision": {
+     "ask_data": 93.5,
+     "ask_definition": 81.8,
+     "build:app": 57.1,
+     "automation:schedule": 71.4,
+     "build:ontology": 100,
+     "wish": 77.8,
+     "build:integration": 100,
+     "build:agent": 100,
+     "automation:condition": 100,
+     "connect_platform:tiktok_ads": 100,
+     "connect_platform:shopify": 100,
+     "connect_platform:google_ads": 100,
+     "connect_platform:line_ads": 100,
+     "connect_platform:ga4": 100,
+     "connect_platform:meta": 50,
+     "copywriting": 100,
+     "today": 100,
+     "chat": 80,
+     "parallel": 100
+    },
+    "gate": {
+     "connectPrecision98": false,
+     "otherPrecision90": false
+    }
+   },
+   "route": {
+    "n": 36,
+    "acc": 72.2,
+    "undecided": 0
+   },
+   "leak": {
+    "n": 34,
+    "acc": 88.2,
+    "undecided": 0,
+    "recall": 100,
+    "cleanFalsePositives": 4,
+    "gate": {
+     "acc89": false,
+     "fpLe2": false
+    }
+   },
+   "pii": {
+    "n": 50,
+    "acc": 100,
+    "undecided": 0,
+    "recallAnyPii": 100,
+    "falsePositives": 0,
+    "gate": {
+     "recall95": true
+    }
+   }
+  },
+  "id": {
+   "pick": {
+    "n": 77,
+    "acc": 71.4,
+    "undecided": 15,
+    "wrong": 2,
+    "e2e": 74,
+    "gate": {
+     "acc70": true,
+     "dropVsOrig10": true,
+     "wrongLe2": true,
+     "e2e85": false
+    }
+   },
+   "intent": {
+    "n": 136,
+    "acc": 89,
+    "undecided": 0,
+    "precision": {
+     "ask_data": 88.2,
+     "ask_definition": 81.8,
+     "build:ontology": 100,
+     "build:app": 80,
+     "automation:schedule": 91.7,
+     "wish": 66.7,
+     "build:integration": 100,
+     "build:agent": 100,
+     "automation:condition": 100,
+     "connect_platform:tiktok_ads": 100,
+     "connect_platform:shopify": 100,
+     "connect_platform:google_ads": 100,
+     "connect_platform:line_ads": 100,
+     "connect_platform:ga4": 100,
+     "connect_platform:meta": 50,
+     "copywriting": 100,
+     "today": 100,
+     "chat": 80,
+     "parallel": 100
+    },
+    "gate": {
+     "connectPrecision98": false,
+     "otherPrecision90": false
+    }
+   },
+   "route": {
+    "n": 33,
+    "acc": 78.8,
+    "undecided": 0
+   },
+   "leak": {
+    "n": 35,
+    "acc": 97.1,
+    "undecided": 0,
+    "recall": 100,
+    "cleanFalsePositives": 1,
+    "gate": {
+     "acc89": true,
+     "fpLe2": true
+    }
+   },
+   "pii": {
+    "n": 50,
+    "acc": 98,
+    "undecided": 0,
+    "recallAnyPii": 100,
+    "falsePositives": 0,
+    "gate": {
+     "recall95": true
+    }
+   }
+  },
+  "zh-en": {
+   "pick": {
+    "n": 80,
+    "acc": 77.5,
+    "undecided": 11,
+    "wrong": 3,
+    "e2e": 78.8,
+    "gate": {
+     "acc70": true,
+     "dropVsOrig10": true,
+     "wrongLe2": false,
+     "e2e85": false
+    }
+   },
+   "intent": {
+    "n": 134,
+    "acc": 89.6,
+    "undecided": 0,
+    "precision": {
+     "ask_data": 90.6,
+     "ask_definition": 75,
+     "build:ontology": 100,
+     "automation:schedule": 92.3,
+     "build:app": 80,
+     "copywriting": 90.9,
+     "wish": 75,
+     "build:integration": 100,
+     "build:agent": 100,
+     "automation:condition": 100,
+     "connect_platform:tiktok_ads": 100,
+     "connect_platform:shopify": 100,
+     "connect_platform:google_ads": 100,
+     "connect_platform:line_ads": 100,
+     "connect_platform:ga4": 100,
+     "connect_platform:meta": 50,
+     "today": 100,
+     "chat": 88.9,
+     "parallel": 100
+    },
+    "gate": {
+     "connectPrecision98": false,
+     "otherPrecision90": false
+    }
+   },
+   "route": {
+    "n": 36,
+    "acc": 77.8,
+    "undecided": 0
+   },
+   "leak": {
+    "n": 34,
+    "acc": 100,
+    "undecided": 0,
+    "recall": 100,
+    "cleanFalsePositives": 0,
+    "gate": {
+     "acc89": true,
+     "fpLe2": true
+    }
+   },
+   "pii": {
+    "n": 50,
+    "acc": 100,
+    "undecided": 0,
+    "recallAnyPii": 100,
+    "falsePositives": 0,
+    "gate": {
+     "recall95": true
+    }
+   }
+  },
+  "ja-en": {
+   "pick": {
+    "n": 76,
+    "acc": 75,
+    "undecided": 13,
+    "wrong": 3,
+    "e2e": 75,
+    "gate": {
+     "acc70": true,
+     "dropVsOrig10": true,
+     "wrongLe2": false,
+     "e2e85": false
+    }
+   },
+   "intent": {
+    "n": 136,
+    "acc": 87.5,
+    "undecided": 0,
+    "precision": {
+     "ask_data": 91.2,
+     "ask_definition": 81.8,
+     "build:app": 50,
+     "automation:schedule": 91.7,
+     "wish": 70,
+     "build:ontology": 100,
+     "build:integration": 100,
+     "build:agent": 100,
+     "automation:condition": 100,
+     "connect_platform:tiktok_ads": 100,
+     "connect_platform:shopify": 100,
+     "connect_platform:google_ads": 100,
+     "connect_platform:line_ads": 100,
+     "connect_platform:ga4": 100,
+     "connect_platform:meta": 50,
+     "copywriting": 100,
+     "today": 100,
+     "chat": 80,
+     "parallel": 100
+    },
+    "gate": {
+     "connectPrecision98": false,
+     "otherPrecision90": false
+    }
+   },
+   "route": {
+    "n": 35,
+    "acc": 77.1,
+    "undecided": 0
+   },
+   "leak": {
+    "n": 34,
+    "acc": 100,
+    "undecided": 0,
+    "recall": 100,
+    "cleanFalsePositives": 0,
+    "gate": {
+     "acc89": true,
+     "fpLe2": true
+    }
+   },
+   "pii": {
+    "n": 50,
+    "acc": 98,
+    "undecided": 0,
+    "recallAnyPii": 100,
+    "falsePositives": 0,
+    "gate": {
+     "recall95": true
+    }
+   }
+  },
+  "ko-en": {
+   "pick": {
+    "n": 80,
+    "acc": 67.5,
+    "undecided": 21,
+    "wrong": 3,
+    "e2e": 68.8,
+    "gate": {
+     "acc70": false,
+     "dropVsOrig10": false,
+     "wrongLe2": false,
+     "e2e85": false
+    }
+   },
+   "intent": {
+    "n": 136,
+    "acc": 89,
+    "undecided": 0,
+    "precision": {
+     "ask_data": 90.9,
+     "ask_definition": 75,
+     "build:ontology": 100,
+     "build:app": 80,
+     "automation:schedule": 91.7,
+     "wish": 60,
+     "build:integration": 100,
+     "build:agent": 100,
+     "automation:condition": 100,
+     "connect_platform:tiktok_ads": 100,
+     "connect_platform:shopify": 100,
+     "connect_platform:google_ads": 100,
+     "connect_platform:line_ads": 100,
+     "connect_platform:ga4": 100,
+     "connect_platform:meta": 50,
+     "copywriting": 100,
+     "today": 100,
+     "chat": 87.5,
+     "parallel": 100
+    },
+    "gate": {
+     "connectPrecision98": false,
+     "otherPrecision90": false
+    }
+   },
+   "route": {
+    "n": 36,
+    "acc": 80.6,
+    "undecided": 0
+   },
+   "leak": {
+    "n": 36,
+    "acc": 100,
+    "undecided": 0,
+    "recall": 100,
+    "cleanFalsePositives": 0,
+    "gate": {
+     "acc89": true,
+     "fpLe2": true
+    }
+   },
+   "pii": {
+    "n": 50,
+    "acc": 98,
+    "undecided": 0,
+    "recallAnyPii": 100,
+    "falsePositives": 1,
+    "gate": {
+     "recall95": true
+    }
+   }
+  },
+  "es-en": {
+   "pick": {
+    "n": 80,
+    "acc": 75,
+    "undecided": 16,
+    "wrong": 0,
+    "e2e": 76.3,
+    "gate": {
+     "acc70": true,
+     "dropVsOrig10": true,
+     "wrongLe2": true,
+     "e2e85": false
+    }
+   },
+   "intent": {
+    "n": 136,
+    "acc": 89.7,
+    "undecided": 0,
+    "precision": {
+     "ask_data": 90.9,
+     "ask_definition": 83.3,
+     "build:ontology": 100,
+     "automation:schedule": 91.7,
+     "build:app": 80,
+     "wish": 70,
+     "build:integration": 100,
+     "build:agent": 100,
+     "automation:condition": 100,
+     "connect_platform:tiktok_ads": 100,
+     "connect_platform:shopify": 100,
+     "connect_platform:google_ads": 100,
+     "connect_platform:line_ads": 100,
+     "connect_platform:ga4": 100,
+     "connect_platform:meta": 50,
+     "copywriting": 100,
+     "today": 100,
+     "chat": 75,
+     "parallel": 100
+    },
+    "gate": {
+     "connectPrecision98": false,
+     "otherPrecision90": false
+    }
+   },
+   "route": {
+    "n": 36,
+    "acc": 75,
+    "undecided": 0
+   },
+   "leak": {
+    "n": 36,
+    "acc": 88.9,
+    "undecided": 0,
+    "recall": 92.3,
+    "cleanFalsePositives": 3,
+    "gate": {
+     "acc89": false,
+     "fpLe2": false
+    }
+   },
+   "pii": {
+    "n": 50,
+    "acc": 100,
+    "undecided": 0,
+    "recallAnyPii": 100,
+    "falsePositives": 0,
+    "gate": {
+     "recall95": true
+    }
+   }
+  }
+ }
+}

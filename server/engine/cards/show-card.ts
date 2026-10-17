@@ -251,6 +251,9 @@ export function showCardTool(): KumiTool<ToolContext, typeof params, CardDetails
             : `数字核对：${v.unverified.length} 个数字没有找到出处，已改用文字显示：${v.unverified.slice(0, 12).join("、")}。部分数字未核对，请用同一个标题、用 $ref 重新调用 show_card（引用工具结果里的值，或在 sources 里补上出处），新卡片会替换这张（只重发卡片、不写正文：这一次只调用 show_card，不用跟用户解释改了什么；还没写的回答放在重发之后）`,
         );
       else parts.push("卡片里没有要核对的数字");
+      // 卡片上没显示出数（引用写错、整列空）或数字没核对上：正文要把用户要的数写出来，不能靠「有表格时不再逐条列」省掉（乔布斯评审跟进，稳定性对照 Q2-7days）
+      const missingNumbers = cardNumbersMissingNote(card.type, v.status);
+      if (missingNumbers) parts.push(missingNumbers);
       const mc = v.metricConsistency;
       if (mc && mc.consistent < mc.labeled)
         parts.push(`指标口径：${mc.labeled} 个标了指标名的数字里有 ${mc.labeled - mc.consistent} 个不是 compute_metric 算出来的（直接写的、自己算的或平台自报的）。指标数字请用 $ref 引用 compute_metric 结果里的 value，再调用 show_card（只重发卡片、不写正文：这一次只调用 show_card，不用跟用户解释改了什么；还没写的回答放在重发之后）`);
@@ -285,6 +288,19 @@ export function showCardTool(): KumiTool<ToolContext, typeof params, CardDetails
       return { content: [{ type: "text", text: parts.join("；") }], details: { kind: "card", v: 1, card, verification } };
     },
   };
+}
+
+/**
+ * 数据类卡片（表格、图表、指标卡）没有显示出数字，或有数字没核对上：给模型的说明——这时「有表格时正文不再逐条列」不适用，
+ * 回答里要把用户要的数照工具结果写出来。别的卡片（文案、清单…）没有数字是正常的，返回 null
+ */
+export function cardNumbersMissingNote(type: string, status: string): string | null {
+  if (!["table", "chart", "kpi", "diff"].includes(type)) return null;
+  // i18n-ignore：给模型看的说明
+  if (status === "no_numbers") return "这张卡片上没有显示出任何数（引用没写对，用户看到的是空卡片）：用 $ref 逐行引用工具结果重发卡片；回答里照工具结果把用户要的数写出来，不要说「见卡片 / 见表」";
+  // i18n-ignore：给模型看的说明
+  if (status === "degraded") return "这张卡片有数字没核对上：重发卡片之前，回答里照工具结果把用户要的数写出来，不要只说「见卡片 / 见表」";
+  return null;
 }
 
 /** 卡片的标题、副标题、列名、系列名、坐标名改成纯文字（就地改） */

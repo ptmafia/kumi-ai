@@ -14,6 +14,8 @@ export type RunRecord = {
   ctx: Context;
   agent: Resource<AgentConfig>;
   tc: ToolContext;
+  /** 用户问到、工作空间里还没接入的平台（隐藏提示算出，门槛 C02）：最后的回答没说清缺什么、怎么补时运行保护补一轮重写 */
+  missingPlatforms?: string[];
   sessionId: string;
   parentRunId?: string;
   /** turn_end 计数，供 maxTurns 守卫使用（server/engine/generation.ts）。 */

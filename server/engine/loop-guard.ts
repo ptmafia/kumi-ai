@@ -45,6 +45,7 @@ import { rootRunOf } from "./run-tree";
 import { emit } from "../runtime";
 import { inc } from "../metrics";
 import { defaultAgent, RUN_LIMITS, type RunGuard } from "../../shared/types";
+import { missingReminder, missingStated } from "../../shared/missing-data.ts";
 import { ASK_REMINDERS, leakReminder, cardValueReminder, claimReminder, sampleReminder, countReminder, CREDITS_REMINDERS, currencyReminder, isCountReminder, isCurrencyReminder, totalReminder, CREDITS_STOP_REASON, FAIL_REMINDERS, FINAL_BLOCK_TEXT, groundReminder, isFinalBlockText, LOOP_REMINDERS, LOOP_STOP_REASON, MAX_TURNS_REASON, NOTICE_ASK, NOTICE_FINAL_CREDITS, NOTICE_FINAL_LOOP, NOTICE_FINAL_TIME, NOTICE_FINAL_TURNS, NOTICE_REMIND, NOTICE_REMIND_FAIL, NOTICE_REWRITE, NOTICE_SWALLOWED, NOTICE_TOOL, REUSED_DETAILS_KEY, TIME_LIMIT_REASON, TOOL_REMINDERS } from "../../shared/run-guard.ts";
 import { hasToolMarkup } from "../../shared/tool-markup.ts";
 import { claimsConfirmCard, claimsPendingConfirm } from "../../shared/claim-text.ts";
@@ -825,6 +826,7 @@ export function askNudgeFor(rec: RunRecord, messages: Msg[]): AskNudge | null {
   let ungrounded: string[] = [];
   let groundItems: UngroundedNumber[] = [];
   let leakWords: string[] = [];
+  let missingNames: string[] = [];
   // 把工具调用标记当文字写了出来（DeepSeek 类模型，3008 走查 2026-10-14）：没有真正调用，请它用工具调用重发一次（正文里的标记界面不显示）
   const answer = [...(st.answerTexts ?? []), text].join("\n");
   const question = rec.tc.userText ?? st.question;
@@ -838,6 +840,8 @@ export function askNudgeFor(rec: RunRecord, messages: Msg[]): AskNudge | null {
   // 说「下面这张确认卡」却没有出卡：请它现在调用要确认的工具，或者删掉这个说法重写
   else if (claimsConfirmCard(text)) kind = "phantomCard";
   else if (hasWriteTool(rec, tools) && CONFIRM_ASK.some((r) => r.test(text))) kind = "confirm";
+  // 问到还没接入的平台（门槛 C02）：缺什么、怎么补要在最后的回答里（取数前的过程话用户看不到）；进了接入数据的搭建就不管
+  else if ((missingNames = missingDroppedOf(rec, answer)).length) kind = "cardText";
   else if (rec.tc.ontology && (multiBasisMismatch(rec.tc.ontology, text, computedOfRun(rec.runId)) || measureMismatch(rec.tc.ontology, text, rec.runId))) kind = "grounding";
   // 金额写法和这次取到的数据币种对不上（账户是 USD，回答写 ¥；演示主线缺陷 6）：和 grounding 同一种重写提醒，正文写明数据的币种
   else if ((money = currencyMismatch(humanText(answer), rec.runId))) kind = "grounding";
@@ -868,7 +872,15 @@ export function askNudgeFor(rec: RunRecord, messages: Msg[]): AskNudge | null {
   if (!kind) return null;
   // durable 的 onYield 只给到助手回答（没有用户消息）：按请求时记下的 st.lang，不退回界面语言
   const lang = messages.some((m) => m?.role === "user") ? (messagesLanguage(messages, rec.locale ?? null) ?? st.lang) : st.lang;
-  return { kind, content: kind === "ask" ? ASK_REMINDERS[lang] : kind === "count" ? countReminder(lang, counted!) : kind === "total" ? totalReminder(lang, totals!) : kind === "ungrounded" ? groundReminderOf(lang, groundItems) : kind === "cardText" && kpiBad.length ? cardValueReminder(lang, kpiProblemsOfRun(rec.runId, answer, lang)) : kind === "cardText" && claimBad.length ? claimReminder(lang, claimBad) : kind === "cardText" && sampleBad ? sampleReminder(lang, sampleBad) : money ? currencyReminder(lang, money) : kind === "leak" ? leakReminder(lang, leakWords) : TOOL_REMINDERS[kind][lang] };
+  return { kind, content: kind === "ask" ? ASK_REMINDERS[lang] : kind === "count" ? countReminder(lang, counted!) : kind === "total" ? totalReminder(lang, totals!) : kind === "ungrounded" ? groundReminderOf(lang, groundItems) : kind === "cardText" && kpiBad.length ? cardValueReminder(lang, kpiProblemsOfRun(rec.runId, answer, lang)) : kind === "cardText" && claimBad.length ? claimReminder(lang, claimBad) : kind === "cardText" && sampleBad ? sampleReminder(lang, sampleBad) : money ? currencyReminder(lang, money) : kind === "leak" ? leakReminder(lang, leakWords) : kind === "cardText" && missingNames.length ? missingReminder(lang, missingNames) : TOOL_REMINDERS[kind][lang] };
+}
+
+/** 用户问到还没接入的平台、这次没进搭建，最后的回答却没说清缺什么、怎么补：返回那几个平台（说清了 / 不涉及返回 []） */
+function missingDroppedOf(rec: RunRecord, answer: string): string[] {
+  const names = rec.missingPlatforms ?? [];
+  if (!names.length || !answer.trim()) return [];
+  if ([...guardOf(rec).keyOf.values()].some((k) => k.split("\0")[0] === "start_build")) return [];
+  return missingStated(humanText(answer), names) ? [] : names;
 }
 
 // ---------------------------------------------------------------- 问的是数，却只说明了口径（门槛 A02-4）

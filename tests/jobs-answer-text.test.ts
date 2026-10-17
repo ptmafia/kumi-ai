@@ -220,7 +220,7 @@ test("照抄指令的重写提醒：逐句写明，会话里能认出来、藏�
 
 test("系统提示词：结尾不列选项清单、不问「要走哪条」，有表格时不逐条重复；不写系统用语；免责与毛利（P1-7 / 该砍掉的 / P2-6 / P2-7）", () => {
   assert.match(KUMI_PROMPT, /不列「你挑一个/);
-  assert.match(KUMI_PROMPT, /有表格时正文不再逐条列一遍/);
+  assert.match(KUMI_PROMPT, /数字全部有出处时，正文不再逐条列一遍（卡片没显示出数字或有数字没核对上时例外/);
   assert.match(KUMI_PROMPT, /不写系统用语/);
   assert.match(KUMI_PROMPT, /和店铺订单口径不同/);
   assert.match(KUMI_PROMPT, /不知道毛利时不下/);
@@ -272,4 +272,29 @@ test("卡片指标口径：「Meta 花费」引用场景指标「花费」按 Me
   assert.deepEqual(cardMetricConsistency(spec([{ label: "ROAS（平台口径）", value: { $ref: "d#/total/value" } }]), (id) => steps[id], vocab as never), { labeled: 1, consistent: 0 });
   // 标签「ROAS」只对上归因口径的同义词、引用的是花费：同样算标错（只认完整标题，不认同义词）
   assert.deepEqual(cardMetricConsistency(spec([{ label: "ROAS", value: { $ref: "d#/total/value" } }]), (id) => steps[id], vocab as never), { labeled: 1, consistent: 0 });
+});
+
+// ---------------------------------------------------------------- 跟进（稳定性对照里没过的两个用例）
+
+test("Q2-7days：数据卡片没显示出数字或没核对上时，给模型的结果写明正文要把数写出来；核对通过、或不是数据卡片时不写", async () => {
+  const { cardNumbersMissingNote } = await import("../server/engine/cards/show-card.ts");
+  assert.match(cardNumbersMissingNote("chart", "no_numbers")!, /回答里照工具结果把用户要的数写出来/);
+  assert.match(cardNumbersMissingNote("table", "degraded")!, /回答里照工具结果把用户要的数写出来/);
+  assert.equal(cardNumbersMissingNote("chart", "verified"), null);
+  assert.equal(cardNumbersMissingNote("checklist", "no_numbers"), null);
+});
+
+test("Q6-missing：问到没接的平台，最后的回答没说清缺什么、怎么补（只在取数前说过）——运行保护补一轮重写；说清了、或进了接入搭建就不管", async () => {
+  const { missingStated, missingReminder } = await import("../shared/missing-data.ts");
+  assert.equal(missingStated("卡片上的金额是各平台自报的花费。要不要现在把抖音接进来？", ["抖音"]), false);
+  assert.equal(missingStated("抖音的数据还没有接进来，这部分算不了；在这个对话里接入抖音，或者上传它的投放表就能补上。Meta 和 Google 上个月花了 ¥646,325。", ["抖音"]), true);
+  assert.equal(missingStated("TikTok isn't connected yet, so there's no data for it — connect it here or upload a spreadsheet.", ["抖音"]), true);
+  assert.ok(isCountReminder(missingReminder("zh", ["抖音"])));
+  const lg = await import("../server/engine/loop-guard.ts");
+  const rec = (id: string) => ({ runId: id, tc: { labels: new Map([["compute_metric", "x"]]), approvalPolicy: new Map(), showCard: true, askUser: "on" }, locale: "zh", missingPlatforms: ["抖音"] }) as never;
+  const msgs = (text: string) => [{ role: "user", content: "上个月抖音投放花了多少钱" }, { role: "assistant", content: [{ type: "text", text }], stopReason: "stop" }] as never;
+  const n = lg.askNudgeFor(rec("r-miss-1"), msgs("卡片上的金额是各平台自报的花费，按数据里的币种记录。要不要现在把抖音接进来？"));
+  assert.equal(n?.kind, "cardText");
+  assert.match(n!.content, /「抖音」还没有接入/);
+  assert.equal(lg.askNudgeFor(rec("r-miss-2"), msgs("抖音的数据还没有接进来，这部分算不了；在这个对话里接入抖音，或者上传它的投放表就能补上。")), null);
 });

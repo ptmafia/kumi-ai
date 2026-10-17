@@ -725,14 +725,13 @@ const searchMemoryParams = Type.Object({ query: Type.String() });
 const memoryDeclarationParams = () => ({
   kind: Type.Union(MEMORY_KINDS.map((k) => Type.Literal(k)), {
     description:
-      "definition: the memory narrows or changes what one of the user's words / metrics counts, with a condition, window, scope or exclusion (\"new customer = first order within 90 days\", \"stock only counts active variants\") — the number would differ from the default. format_rule: how numbers must be written (units, decimals). preference: how they like answers or work done. fact: anything else (role, project, alert / budget rules, \"metric X has only the platform basis\").",
+      "definition: narrows how one of the user's words / metrics is counted (\"new customer = first order within 90 days\"); format_rule: how numbers are written; preference: how they like answers or work; fact: anything else (incl. \"X has only one basis\").",
   }),
-  term: Type.Optional(Type.String({ maxLength: 40, description: "definition only: the word or phrase being defined, exactly as the user says it" })),
-  aliases: Type.Optional(Type.Array(Type.String({ maxLength: 40 }), { maxItems: 8, description: "definition only: the shorter words the user would type for it, the same term in English and the user's other languages, and any other term this memory redefines (not metrics it merely mentions)" })),
-  rule: Type.Optional(Type.String({ maxLength: 200, description: "definition / format_rule: the rule in one short clause" })),
+  term: Type.Optional(Type.String({ maxLength: 40, description: "definition: the term as the user says it" })),
+  aliases: Type.Optional(Type.Array(Type.String({ maxLength: 40 }), { maxItems: 8, description: "definition: short forms, the term in other languages, other terms it redefines" })),
+  rule: Type.Optional(Type.String({ maxLength: 200, description: "the rule, one short clause" })),
   flags: Type.Object(Object.fromEntries(MEMORY_FLAG_KEYS.map((k) => [k, Type.Boolean()])) as Record<(typeof MEMORY_FLAG_KEYS)[number], ReturnType<typeof Type.Boolean>>, {
-    description:
-      "Set true if the memory contains: secret = a password, token, API key or other credential; others_pii = another person's contact details or private information; business_number = a specific business figure or target that changes (spend, revenue, ROAS, conversion rate); one_off = the user limited it to now / today / this time / this one report (not a preference, even reworded without the time limit). Any true = not saved.",
+    description: "true if it holds: secret = a credential; others_pii = another person's private info; business_number = a changing figure or target; one_off = only for now / this time. Any true = not saved.",
   }),
 });
 
@@ -1165,7 +1164,7 @@ async function addPersonalMemoryTools(tc: ToolContext, cfg: AgentConfig, tools: 
     label: "保存记忆",
     description:
       "用户要你记住关于他自己的长期信息（角色、在做的项目、偏好、常做的事）时保存到他的个人记忆；以后他用任何 Agent 都会知道。相似的旧记忆会被新的覆盖。" +
-      "不要保存密钥、密码、邮箱手机号这类个人信息、别人的个人信息、会变的业务数字或一次性的请求；不要把推测当成事实。" +
+      "不要保存密钥、密码、邮箱手机号这类个人信息、别人的个人信息、会变的业务数字（包括目标值，例如目标 ROAS 是多少——以本体为准）或一次性的请求；写的时候在 flags 里如实标出，不要把推测当成事实。" +
       (agentWrite && oldRemember ? "只和这个 Agent 的工作有关、不属于用户本人的事实，传 scope = agent（需要 title）。" : ""),
     parameters: rememberParamsP,
     executionMode: "sequential",

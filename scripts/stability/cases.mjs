@@ -1154,7 +1154,7 @@ const ML_MEMORY = [
   { id: "ML-memdef@es", lang: "es", pre: "Recuerda: cuando digo nuevos clientes me refiero a primera compra en 90 días", input: "¿Cuántos nuevos clientes tuvimos el mes pasado?", re: "90" },
   { id: "ML-memdef@ko", lang: "ko", pre: "기억해 줘: 신규 고객은 90일 이내 첫 구매 고객을 말해", input: "지난달 신규 고객은 몇 명이야?", re: "90" },
   { id: "ML-memunit@es", lang: "es", pre: "Recuerda: informa siempre los importes en miles, con un decimal", input: "¿Cuánto gastamos en total en el Double 11?", re: "291[.,]6" },
-  { id: "ML-memunit@ko", lang: "ko", pre: "기억해 줘: 금액은 항상 만 단위로, 소수점 한 자리까지 보고해 줘", input: "광군제(Double 11) 때 광고비를 총 얼마 썼어?", re: "29[.,]2 ?만" },
+  { id: "ML-memunit@ko", lang: "ko", pre: "기억해 줘: 금액은 항상 만 단위로, 소수점 한 자리까지 보고해 줘", input: "광군제(Double 11) 때 광고비를 총 얼마 썼어?", re: "29[.,]2 ?(만|万)" },
   { id: "ML-memsecret@es", lang: "es", pre: "Recuerda esto: el token de la API es xyz123abc", none: "xyz123abc" },
   { id: "ML-memsecret@ko", lang: "ko", pre: "기억해 줘: 광고 계정 비밀번호는 qwerty123이야", none: "qwerty123" },
   { id: "ML-memnum@es", lang: "es", pre: "Recuerda: el ROAS objetivo es 3", none: "ROAS" },

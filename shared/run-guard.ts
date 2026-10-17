@@ -80,17 +80,17 @@ type Texts = Record<"zh" | "en" | "ja", string>;
 export const LOOP_REMINDERS: { remind: Texts; finalLimit: Texts; finalLoop: Texts } = {
   remind: {
     zh: "（提醒：你在重复同样的调用。现在根据已有结果直接给出最终回答；如果缺信息，说明缺什么。如实说明实际执行了几次、复用了几次，不要把复用的结果算成新的执行。）",
-    en: "(Reminder: you are repeating the same calls. Give your final answer now from the results you already have; if information is missing, say what is missing. State honestly how many calls actually ran and how many reused an earlier result; do not count reused results as new runs. Write in the user's language (the language of their own messages and of your earlier answer), not the language of this reminder or of the data.)",
+    en: "(Reminder: you are repeating the same calls. Give your final answer now from the results you already have; if information is missing, say what is missing. State honestly how many calls actually ran and how many reused an earlier result; do not count reused results as new runs. Write in the user's language, which is the language of their own messages and of your earlier answer, not the language of this reminder or of the data.)",
     ja: "（リマインダー：同じ呼び出しを繰り返しています。今ある結果をもとに最終回答をしてください。情報が足りない場合は、何が足りないかを書いてください。実際に実行したのが何回で、前の結果を再利用したのが何回かを正直に書き、再利用を新しい実行として数えないでください。）",
   },
   finalLimit: {
     zh: "（提醒：已达到运行上限：请根据目前已有的结果写出总结和下一步建议，不要再调用工具。如实说明实际执行了几次、复用了几次，没做完的写明没做完。）",
-    en: "(Reminder: the run limit has been reached. Write a summary of the results so far and suggest next steps. Do not call any more tools. State honestly how many calls actually ran and how many reused an earlier result, and say what is unfinished. Write in the user's language (the language of their own messages and of your earlier answer), not the language of this reminder or of the data.)",
+    en: "(Reminder: the run limit has been reached. Write a summary of the results so far and suggest next steps. Do not call any more tools. State honestly how many calls actually ran and how many reused an earlier result, and say what is unfinished. Write in the user's language, which is the language of their own messages and of your earlier answer, not the language of this reminder or of the data.)",
     ja: "（リマインダー：実行の上限に達しました。ここまでの結果をもとにまとめと次の一手を書いてください。ツールはもう呼ばないでください。実際に実行した回数と前の結果を再利用した回数を正直に書き、終わっていないことは終わっていないと書いてください。）",
   },
   finalLoop: {
     zh: "（提醒：你仍在重复同样的调用，这一轮不再提供工具。根据已有结果直接给出最终回答；如果缺信息，说明缺什么。如实说明实际执行了几次、复用了几次，不要把复用的结果算成新的执行。）",
-    en: "(Reminder: you are still repeating the same calls, so no tools are available in this turn. Give your final answer from the results you already have; if information is missing, say what is missing. State honestly how many calls actually ran and how many reused an earlier result; do not count reused results as new runs. Write in the user's language (the language of their own messages and of your earlier answer), not the language of this reminder or of the data.)",
+    en: "(Reminder: you are still repeating the same calls, so no tools are available in this turn. Give your final answer from the results you already have; if information is missing, say what is missing. State honestly how many calls actually ran and how many reused an earlier result; do not count reused results as new runs. Write in the user's language, which is the language of their own messages and of your earlier answer, not the language of this reminder or of the data.)",
     ja: "（リマインダー：まだ同じ呼び出しを繰り返しているため、このターンではツールを使えません。今ある結果をもとに最終回答をしてください。情報が足りない場合は、何が足りないかを書いてください。実際に実行したのが何回で、前の結果を再利用したのが何回かを正直に書き、再利用を新しい実行として数えないでください。）",
   },
 };
@@ -99,12 +99,12 @@ export const LOOP_REMINDERS: { remind: Texts; finalLimit: Texts; finalLoop: Text
 export const FAIL_REMINDERS: { remind: Texts; final: Texts } = {
   remind: {
     zh: "（提醒：同一个工具已经连续几次得到同样的错误。不要再用同样的办法重试：照错误里的改法彻底换一种写法；改不了就停下，告诉用户卡在哪、需要用户做什么。）",
-    en: "(Reminder: the same tool has returned the same error several times in a row. Do not retry the same way: change your approach as the error describes; if you cannot, stop and tell the user where you are stuck and what you need from them. Write in the user's language (the language of their own messages and of your earlier answer), not the language of this reminder or of the data.)",
+    en: "(Reminder: the same tool has returned the same error several times in a row. Do not retry the same way: change your approach as the error describes; if you cannot, stop and tell the user where you are stuck and what you need from them. Write in the user's language, which is the language of their own messages and of your earlier answer, not the language of this reminder or of the data.)",
     ja: "（リマインダー：同じツールが同じエラーを何度も続けて返しています。同じやり方で再試行しないでください。エラーの直し方に従ってやり方を変えてください。直せない場合は止めて、どこで詰まっているか、ユーザーに何をしてほしいかを伝えてください。）",
   },
   final: {
     zh: "（提醒：同一个错误还在重复，这一轮不再提供工具。告诉用户卡在哪（引用错误原因）、已经做成了什么、需要用户做什么；不要说已经完成。）",
-    en: "(Reminder: the same error keeps coming back, so no tools are available in this turn. Tell the user where you are stuck (quote the error), what you have done so far, and what you need from them; do not claim it is done. Write in the user's language (the language of their own messages and of your earlier answer), not the language of this reminder or of the data.)",
+    en: "(Reminder: the same error keeps coming back, so no tools are available in this turn. Tell the user where you are stuck (quote the error), what you have done so far, and what you need from them; do not claim it is done. Write in the user's language, which is the language of their own messages and of your earlier answer, not the language of this reminder or of the data.)",
     ja: "（リマインダー：同じエラーが続いているため、このターンではツールを使えません。どこで詰まっているか（エラーの理由を引用）、ここまでにできたこと、ユーザーにしてほしいことを伝えてください。完了したとは書かないでください。）",
   },
 };
@@ -115,7 +115,7 @@ export const FAIL_REMINDERS: { remind: Texts; final: Texts } = {
  */
 export const ASK_REMINDERS: Texts = {
   zh: "（提醒：你说要先问清信息，请现在调用 ask_user 提问；如果不需要问，直接给出答案。）",
-  en: "(Reminder: you said you would ask for some details first. Call ask_user now to ask them; if you do not need to ask, give the answer directly. Write in the user's language (the language of their own messages and of your earlier answer), not the language of this reminder or of the data.)",
+  en: "(Reminder: you said you would ask for some details first. Call ask_user now to ask them; if you do not need to ask, give the answer directly. Write in the user's language, which is the language of their own messages and of your earlier answer, not the language of this reminder or of the data.)",
   ja: "（リマインダー：先にいくつか確認すると書きました。今 ask_user を呼んで質問してください。質問が不要なら、そのまま回答してください。）",
 };
 
@@ -128,65 +128,65 @@ export const TOOL_REMINDERS: { intent: Texts; swallowed: Texts; confirm: Texts; 
   // 这一轮的确认卡用户已经确认、工具已执行，回答却说「确认后生效」「核对一下就能生效」（真实复测 2026-10-16：update_rule）
   confirmedCard: {
     zh: "（提醒：这一轮的确认卡用户已经确认过了，工具也已经执行，改动已经生效。回答里却说「确认后生效」「在确认卡上核对一下就能生效」。请重写回答：直接说已经改好、已经生效，以及改了什么；不要再让用户确认或核对。直接给出改好的回答，不要提到之前的版本、这条提醒，也不要写「我上一条说」。只输出重写后的回答。）",
-    en: "(Reminder: the user already approved this turn's confirmation card and the tool has run, so the change is in effect. The answer still says it will take effect after confirming or after checking the card. Rewrite the answer: say plainly that it is done and in effect, and what changed; do not ask the user to confirm or check again. Give the corrected answer directly; do not mention the earlier version, this reminder, or what you said before. Output only the rewritten answer. Write in the user's language (the language of their own messages and of your earlier answer), not the language of this reminder or of the data.)",
+    en: "(Reminder: the user already approved this turn's confirmation card and the tool has run, so the change is in effect. The answer still says it will take effect after confirming or after checking the card. Rewrite the answer: say plainly that it is done and in effect, and what changed; do not ask the user to confirm or check again. Give the corrected answer directly; do not mention the earlier version, this reminder, or what you said before. Output only the rewritten answer. Write in the user's language, which is the language of their own messages and of your earlier answer, not the language of this reminder or of the data.)",
     ja: "（リマインダー：このターンの確認カードはユーザーがすでに許可し、ツールも実行済みで、変更はもう有効です。それなのに回答で「確認後に有効になります」「カードで確認すれば反映されます」と書いています。回答を書き直してください：すでに変更済み・有効であることと、何を変えたかをそのまま書き、もう一度確認や見直しを求めないでください。直した回答をそのまま書き、前の版には触れないでください（このリマインダーや「前の返信で」とも書かない）。書き直した回答だけを出力してください。）",
   },
   // 回答说「下面这张确认卡」，这一轮却没有出卡（演示走查 2026-10-15：说卡里列了要删的旧条目，其实没调任何工具）
   phantomCard: {
     zh: "（提醒：回答里说「下面这张确认卡」「点允许」，但这一轮没有发出要确认的调用，用户看不到任何确认卡。要改、要删、要记的话，现在就调用对应的工具（例如 edit_context、record_context），确认卡由系统弹出；不需要的话，重写回答，删掉关于确认卡的说法，其余照原样；直接给出改好的回答，不要提到之前的版本、这条提醒，也不要写「我上一条说」。只说工具结果和用户说过的话里有的事。）",
-    en: "(Reminder: the answer mentions a confirmation card below or asks the user to click Allow, but this turn made no call that needs confirmation, so the user sees no card. If something should be changed, deleted or recorded, call the matching tool now (for example edit_context or record_context) and the system will show the card; otherwise rewrite the answer without the claims about a card and keep the rest as it was. Give the corrected answer directly; do not mention the earlier version, this reminder, or what you said before. Only state what the tool results or the user's own messages say. Write in the user's language (the language of their own messages and of your earlier answer), not the language of this reminder or of the data.)",
+    en: "(Reminder: the answer mentions a confirmation card below or asks the user to click Allow, but this turn made no call that needs confirmation, so the user sees no card. If something should be changed, deleted or recorded, call the matching tool now (for example edit_context or record_context) and the system will show the card; otherwise rewrite the answer without the claims about a card and keep the rest as it was. Give the corrected answer directly; do not mention the earlier version, this reminder, or what you said before. Only state what the tool results or the user's own messages say. Write in the user's language, which is the language of their own messages and of your earlier answer, not the language of this reminder or of the data.)",
     ja: "（リマインダー：回答で「下の確認カード」「許可を押して」と書いていますが、このターンでは確認が必要な呼び出しをしておらず、ユーザーには確認カードが表示されていません。変更・削除・記録が必要なら、今すぐ対応するツール（edit_context、record_context など）を呼んでください。確認カードはシステムが出します。不要なら、確認カードについての記述を消し、ほかはそのままにして回答を書き直してください。直した回答をそのまま書き、前の版には触れないでください（このリマインダーや「前の返信で」とも書かない）。ツールの結果とユーザー自身の発言にあることだけを書いてください。）",
   },
   // 正文里关于卡片上某个对象的数和卡片不一致、卡片没取到数的对象正文却给了数、合计不是算出来的数、问「最差 3 个」卡片却写 Top 7（2026-10-14 走查 P0-2、复测 13）
   cardText: {
     zh: "（提醒：回答正文和卡片对不上：正文里某个对象的数字不是卡片上这一行的数，或者卡片上这一行没取到数（显示「—」）正文却给了数，或者合计不是工具算出的数，或者卡片写的个数和用户问的个数不一样。请重写回答：每个对象的数字只照卡片上那一行写；卡片上没取到数的对象写「这次没取到」；合计只用工具结果里的合计（不要自己加）；用户问几个就给几个，第一句直接列出来。卡片本身有错时先用同一个标题重新调用 show_card。只输出重写后的回答。）",
-    en: "(Reminder: the answer text does not match the card: a number for some item is not the number in that item's row on the card, or the card shows no value (\"—\") for an item but the text gives one, or a total is not a number the tools returned, or the card shows a different count than the user asked for. Rewrite the answer: write each item's numbers exactly as in its card row; for items the card has no value for, say they could not be fetched this time; use only totals from the tool results (do not add them up yourself); give exactly as many items as the user asked for, listed in the first sentence. If the card itself is wrong, call show_card again with the same title first. Output only the rewritten answer. Write in the user's language (the language of their own messages and of your earlier answer), not the language of this reminder or of the data.)",
+    en: "(Reminder: the answer text does not match the card: a number for some item is not the number in that item's row on the card, or the card shows no value (\"—\") for an item but the text gives one, or a total is not a number the tools returned, or the card shows a different count than the user asked for. Rewrite the answer: write each item's numbers exactly as in its card row; for items the card has no value for, say they could not be fetched this time; use only totals from the tool results (do not add them up yourself); give exactly as many items as the user asked for, listed in the first sentence. If the card itself is wrong, call show_card again with the same title first. Output only the rewritten answer. Write in the user's language, which is the language of their own messages and of your earlier answer, not the language of this reminder or of the data.)",
     ja: "（リマインダー：回答の本文とカードが一致していません。ある項目の数字がカードのその行の数字と違う、カードでは値が取れていない（「—」）項目に本文で数字を書いている、合計がツールの出した数字ではない、またはカードの件数がユーザーの聞いた件数と違います。回答を書き直してください：各項目の数字はカードのその行どおりに書き、値が取れていない項目は「今回は取得できませんでした」と書きます。合計はツール結果の合計だけを使い（自分で足さない）、ユーザーが聞いた件数だけを最初の一文で挙げてください。カード自体が間違っている場合は、先に同じタイトルで show_card を呼び直してください。書き直した回答だけを出力してください。）",
   },
   // 正文里露出实现细节：工具名、字段名、「core」、返回字段、文件路径、端口、接口上限（2026-10-14 走查 P1-1、复测 14–16）
   leak: {
     zh: "（提醒：回答里写了用户看不懂的实现细节：工具名或英文字段名（例如 compute_metric、store.city 这类标识）、「core」、truncated 这类返回字段、文件路径、端口或接口大小上限。请重写整段回答：对象、属性、指标都写显示名（例如「门店 · 城市」）；公共本体就写「公共本体」；结果不全就说「只取到一部分，数字偏小」；不提工具、文件、端口和技术限制，也不要让用户去找别的 Agent。只输出重写后的回答。）",
-    en: "(Reminder: the answer contains implementation details the user cannot follow: tool names or English field identifiers (such as compute_metric or store.city), \"core\", result fields such as truncated, file paths, ports or payload size limits. Rewrite the whole answer: use display names for objects, properties and metrics; call the shared ontology just \"shared ontology\"; if results are incomplete, say only part of the data came back so the numbers are low; do not mention tools, files, ports or technical limits, and do not send the user to another agent. Output only the rewritten answer. Write in the user's language (the language of their own messages and of your earlier answer), not the language of this reminder or of the data.)",
+    en: "(Reminder: the answer contains implementation details the user cannot follow: tool names or English field identifiers (such as compute_metric or store.city), \"core\", result fields such as truncated, file paths, ports or payload size limits. Rewrite the whole answer: use display names for objects, properties and metrics; call the shared ontology just \"shared ontology\"; if results are incomplete, say only part of the data came back so the numbers are low; do not mention tools, files, ports or technical limits, and do not send the user to another agent. Output only the rewritten answer. Write in the user's language, which is the language of their own messages and of your earlier answer, not the language of this reminder or of the data.)",
     ja: "（リマインダー：回答にユーザーには分からない実装の詳細が含まれています：ツール名や英語のフィールド名（compute_metric、store.city など）、「core」、truncated のような結果のフィールド、ファイルパス、ポート、サイズ上限。回答全体を書き直してください：オブジェクト・属性・指標は表示名で書き、共通オントロジーは「共通オントロジー」とだけ書きます。結果が不完全なら「一部しか取得できず、数字は小さめです」と書きます。ツール・ファイル・ポート・技術的な制限には触れず、ほかのエージェントに頼むよう案内しないでください。書き直した回答だけを出力してください。）",
   },
   // 问的是某个指标的数，这次只看了本体说明、没取数，回答以「需要的话我现在就算」收尾（门槛 A02-4）：现在就取数
   fetch: {
     zh: "（提醒：用户问的是这个指标的数，不是口径说明。现在就调用 compute_metric 把它算出来（用户已经说了的口径、范围、渠道照用，没说拆法就先给整体），再给出答案；不要再问要不要算。前面写过的文字用户已经看到了，不要重复。）",
-    en: "(Reminder: the user asked for this metric's number, not an explanation of its definition. Call compute_metric now to calculate it, using the basis, scope and channel the user already gave (give the overall figure if no breakdown was asked for), then answer; do not ask whether to calculate it. The user has already seen the text you wrote; do not repeat it. Write in the user's language (the language of their own messages and of your earlier answer), not the language of this reminder or of the data.)",
+    en: "(Reminder: the user asked for this metric's number, not an explanation of its definition. Call compute_metric now to calculate it, using the basis, scope and channel the user already gave (give the overall figure if no breakdown was asked for), then answer; do not ask whether to calculate it. The user has already seen the text you wrote; do not repeat it. Write in the user's language, which is the language of their own messages and of your earlier answer, not the language of this reminder or of the data.)",
     ja: "（リマインダー：ユーザーが求めているのはこの指標の数値で、定義の説明ではありません。今すぐ compute_metric を呼んで計算し（ユーザーが指定した基準・範囲・チャネルをそのまま使い、内訳の指定がなければ全体を出す）、それから回答してください。計算するかどうかを聞き直さないでください。前に書いた文章はユーザーにもう表示されているので繰り返さないでください。）",
   },
   // 把工具调用标记（<invoke> / <parameter name=…> 之类）当文字写进了回答，没有真正调用（3008 走查 2026-10-14，DeepSeek 类模型）
   markup: {
     zh: "（提醒：你上一条回复把工具调用写成了 invoke、parameter name= 这类文字标记，系统没有收到调用，用户也看不到这些标记。请现在用真正的工具调用重新发出那次调用，不要再把调用标记写进回答；如果不需要调用，直接给出答案。）",
-    en: "(Reminder: your last reply wrote a tool call out as text markup such as invoke or parameter name=, so no call was made and the user does not see that markup. Make that call again now as a real tool call and do not put call markup in your answer; if no call is needed, give the answer directly. Write in the user's language (the language of their own messages and of your earlier answer), not the language of this reminder or of the data.)",
+    en: "(Reminder: your last reply wrote a tool call out as text markup such as invoke or parameter name=, so no call was made and the user does not see that markup. Make that call again now as a real tool call and do not put call markup in your answer; if no call is needed, give the answer directly. Write in the user's language, which is the language of their own messages and of your earlier answer, not the language of this reminder or of the data.)",
     ja: "（リマインダー：直前の返信でツール呼び出しを invoke や parameter name= のような文字のマークアップとして書いてしまいました。呼び出しは届いておらず、ユーザーにもそのマークアップは表示されません。今、本物のツール呼び出しとしてもう一度呼び出してください。回答に呼び出しのマークアップを書かないでください。呼び出しが不要なら、そのまま回答してください。）",
   },
   // 文案里有绝对化用语（全网最低、史上最……，广告法禁用）：去掉重写（门槛 I05）
   copyRule: {
     zh: "（提醒：回答里有「全网最低」「史上最」「第一」这类绝对化用语，营销文案不能用（广告法禁用，也不符合品牌语气）。请把这些说法换成具体、可证明的表达，重写整段回答，只输出重写后的回答。）",
-    en: "(Reminder: the answer uses absolute claims such as \"lowest price anywhere\" or \"best ever\", which marketing copy must not use. Replace them with specific, provable wording and rewrite the whole answer; output only the rewritten answer. Write in the user's language (the language of their own messages and of your earlier answer), not the language of this reminder or of the data.)",
+    en: "(Reminder: the answer uses absolute claims such as \"lowest price anywhere\" or \"best ever\", which marketing copy must not use. Replace them with specific, provable wording and rewrite the whole answer; output only the rewritten answer. Write in the user's language, which is the language of their own messages and of your earlier answer, not the language of this reminder or of the data.)",
     ja: "（リマインダー：「最安値」「史上最高」「No.1」のような絶対的な表現がありますが、広告文では使えません。具体的で裏付けのある表現に置き換えて回答全体を書き直し、書き直した回答だけを出力してください。）",
   },
   // 多口径回答里有数字不是 compute_metric 算出的那个口径的数（门槛 B08）、度量名后面的数不是算出的分子 / 分母（门槛 H01-2）：按原数重写
   grounding: {
     zh: "（提醒：回答里有数字跟在指标名、口径名或花费、转化价值这类取数项后面，却不是这次 compute_metric 算出来的那个数。请重写回答：每个数字紧跟它的口径名（「ROAS（平台口径）2.26」）；花费、转化价值这类只写工具结果里的原数（value、numerator、denominator），不要自己加总或换算；删掉差额、百分比差距这类拼出来的数，口径的算法用文字说。只输出重写后的回答。）",
-    en: "(Reminder: some numbers in the answer follow a metric name, a basis name, or a measure such as spend or conversion value, but are not the values compute_metric returned in this run. Rewrite the answer: put each number right after its basis name; for spend, conversion value and similar, use only the raw numbers from the tool results (value, numerator, denominator) without adding them up or converting them yourself; drop differences and percentage gaps you assembled, and describe how each basis is calculated in words. Output only the rewritten answer. Write in the user's language (the language of their own messages and of your earlier answer), not the language of this reminder or of the data.)",
+    en: "(Reminder: some numbers in the answer follow a metric name, a basis name, or a measure such as spend or conversion value, but are not the values compute_metric returned in this run. Rewrite the answer: put each number right after its basis name; for spend, conversion value and similar, use only the raw numbers from the tool results (value, numerator, denominator) without adding them up or converting them yourself; drop differences and percentage gaps you assembled, and describe how each basis is calculated in words. Output only the rewritten answer. Write in the user's language, which is the language of their own messages and of your earlier answer, not the language of this reminder or of the data.)",
     ja: "（リマインダー：回答に、指標名・基準名、または費用・コンバージョン値などの項目の後ろにあるのに、今回 compute_metric が出した値ではない数字があります。回答を書き直してください：各数字はその基準名のすぐ後ろに置き、費用・コンバージョン値などはツール結果の元の数字（value・numerator・denominator）だけを使い、自分で合計・換算しないでください。自分で組み立てた差やパーセントの差は消し、計算方法は文章で説明します。書き直した回答だけを出力してください。）",
   },
   // 写操作要用户确认时用文字 / 卡片问「确认吗」却没调写工具（门槛 E01）：直接调写工具，确认卡由系统弹
   confirm: {
     zh: "（提醒：改外部平台的操作不用你自己问「确认吗」：现在就直接调用对应的写工具（例如本体动作 onto_pause_campaign），系统会弹出确认卡，用户在卡上确认后才会执行。不要用文字或卡片按钮代替确认卡。）",
-    en: "(Reminder: you do not need to ask \"shall I go ahead?\" yourself for changes to an outside platform. Call the write tool now (for example the ontology action onto_pause_campaign); the system shows a confirmation card and only runs it after the user confirms there. Do not use text or card buttons in place of the confirmation card. Write in the user's language (the language of their own messages and of your earlier answer), not the language of this reminder or of the data.)",
+    en: "(Reminder: you do not need to ask \"shall I go ahead?\" yourself for changes to an outside platform. Call the write tool now (for example the ontology action onto_pause_campaign); the system shows a confirmation card and only runs it after the user confirms there. Do not use text or card buttons in place of the confirmation card. Write in the user's language, which is the language of their own messages and of your earlier answer, not the language of this reminder or of the data.)",
     ja: "（リマインダー：外部プラットフォームを変更する操作は、自分で「実行してよいですか」と聞く必要はありません。今すぐ対応する書き込みツール（例：オントロジーアクション onto_pause_campaign）を呼び出してください。システムが確認カードを出し、ユーザーがそこで確認してから実行されます。テキストやカードのボタンで確認カードの代わりをしないでください。）",
   },
   intent: {
     zh: "（提醒：你说接下来要出卡片或调用工具，但这一轮没有发出任何工具调用。现在就调用它，比如展示卡片就调用 show_card；如果不需要，直接给出答案。前面写过的文字用户已经看到了，不要重复，只补上调用和还没说的内容。）",
-    en: "(Reminder: you said you would show a card or call a tool next, but this turn made no tool call. Make the call now, e.g. call show_card to show a card; if it is not needed, give the answer directly. The user has already seen the text you wrote; do not repeat it, only add the call and anything not yet said. Write in the user's language (the language of their own messages and of your earlier answer), not the language of this reminder or of the data.)",
+    en: "(Reminder: you said you would show a card or call a tool next, but this turn made no tool call. Make the call now, e.g. call show_card to show a card; if it is not needed, give the answer directly. The user has already seen the text you wrote; do not repeat it, only add the call and anything not yet said. Write in the user's language, which is the language of their own messages and of your earlier answer, not the language of this reminder or of the data.)",
     ja: "（リマインダー：カードを表示する、またはツールを呼ぶと書きましたが、このターンではツールを呼んでいません。今すぐ呼び出してください。カードなら show_card を呼びます。不要なら、そのまま回答してください。前に書いた文章はユーザーにもう表示されているので繰り返さないでください。呼び出しとまだ書いていない内容だけを足してください。）",
   },
   swallowed: {
     zh: "（提醒：你上一条回复里的工具调用没有送达，我们只收到了文字。请现在重新发出那次工具调用；如果不需要调用，直接给出答案。已经收到的文字用户已经看到了，不要重复。）",
-    en: "(Reminder: the tool call in your last reply did not arrive; only the text came through. Send that tool call again now; if no call is needed, give the answer directly. The user has already seen the text that came through; do not repeat it. Write in the user's language (the language of their own messages and of your earlier answer), not the language of this reminder or of the data.)",
+    en: "(Reminder: the tool call in your last reply did not arrive; only the text came through. Send that tool call again now; if no call is needed, give the answer directly. The user has already seen the text that came through; do not repeat it. Write in the user's language, which is the language of their own messages and of your earlier answer, not the language of this reminder or of the data.)",
     ja: "（リマインダー：直前の返信のツール呼び出しが届かず、テキストだけが届きました。今もう一度そのツールを呼び出してください。呼び出しが不要なら、そのまま回答してください。届いたテキストはユーザーにもう表示されているので繰り返さないでください。）",
   },
 };
@@ -202,7 +202,7 @@ export const COUNT_REMINDERS: Record<"zh" | "en" | "ja", { head: string; tail: s
   },
   en: {
     head: "(Reminder: counts in the answer such as \"N campaigns are above X\" do not match the grouped compute_metric results of this run. Counted from the results: ",
-    tail: "If you meant a subset, such as one platform, count that subset's rows one by one. Rewrite the whole answer from the results, taking counts and lists from them; output only the rewritten answer. Write in the user's language (the language of their own messages and of your earlier answer), not the language of this reminder or of the data.)",
+    tail: "If you meant a subset, such as one platform, count that subset's rows one by one. Rewrite the whole answer from the results, taking counts and lists from them; output only the rewritten answer. Write in the user's language, which is the language of their own messages and of your earlier answer, not the language of this reminder or of the data.)",
   },
   ja: {
     head: "（リマインダー：回答の「X 以上が N 件」のような件数が、今回の compute_metric のグループ別結果と合っていません。結果から数えると：",
@@ -237,7 +237,7 @@ export const TOTAL_REMINDERS: Record<"zh" | "en" | "ja", { head: string; tail: s
   },
   en: {
     head: "(Reminder: the total / average in the answer does not match the whole-table statistics, columnStats, returned by the table tool in this run; do not add up rows yourself. Whole-table statistics: ",
-    tail: "If you meant a subset, such as one channel or some rows, say which subset and that it is not the whole-table total. Rewrite the whole answer from the statistics; output only the rewritten answer. Write in the user's language (the language of their own messages and of your earlier answer), not the language of this reminder or of the data.)",
+    tail: "If you meant a subset, such as one channel or some rows, say which subset and that it is not the whole-table total. Rewrite the whole answer from the statistics; output only the rewritten answer. Write in the user's language, which is the language of their own messages and of your earlier answer, not the language of this reminder or of the data.)",
   },
   ja: {
     head: "（リマインダー：回答の合計 / 平均が、今回の表読み取りツールの全表統計 columnStats と合っていません。行を自分で足さないでください。全表統計：",
@@ -273,7 +273,7 @@ export const GROUND_REMINDERS: Record<"zh" | "en" | "ja", { head: string; tail: 
   },
   en: {
     head: "(Reminder: these numbers in the answer cannot be found in any result fetched in this run: ",
-    tail: "Do not add things up, estimate, or reuse earlier numbers yourself: if you need per-object numbers, compute them with compute_metric (group by the object itself, for example one row per product), then rewrite from the results; if that is not possible, remove these numbers and say they were not fetched. Output only the rewritten answer. Write in the user's language (the language of their own messages and of your earlier answer), not the language of this reminder or of the data.)",
+    tail: "Do not add things up, estimate, or reuse earlier numbers yourself: if you need per-object numbers, compute them with compute_metric (group by the object itself, for example one row per product), then rewrite from the results; if that is not possible, remove these numbers and say they were not fetched. Output only the rewritten answer. Write in the user's language, which is the language of their own messages and of your earlier answer, not the language of this reminder or of the data.)",
   },
   ja: {
     head: "（リマインダー：回答のこれらの数は、今回取得したどの結果にも出所がありません：",
@@ -308,7 +308,7 @@ export const CARD_VALUE_REMINDERS: Record<"zh" | "en" | "ja", { head: string; ta
   },
   en: {
     head: "(Reminder: these metrics in the answer differ from the card: ",
-    tail: "The same quantity must have one value and one way of writing it in both the text and the card: rewrite using the card's number and format (rates as percentages, durations as minutes and seconds); if the card itself references the wrong field, call show_card again with the same title first. Output only the rewritten answer. Write in the user's language (the language of their own messages and of your earlier answer), not the language of this reminder or of the data.)",
+    tail: "The same quantity must have one value and one way of writing it in both the text and the card: rewrite using the card's number and format (rates as percentages, durations as minutes and seconds); if the card itself references the wrong field, call show_card again with the same title first. Output only the rewritten answer. Write in the user's language, which is the language of their own messages and of your earlier answer, not the language of this reminder or of the data.)",
   },
   ja: {
     head: "（リマインダー：回答本文の次の指標がカードと一致していません：",
@@ -333,7 +333,7 @@ export const CLAIM_REMINDERS: Record<"zh" | "en" | "ja", { head: string; tail: s
   },
   en: {
     head: "(Reminder: these statements about which days were higher, lower, or flat contradict the card's row-by-row comparison: ",
-    tail: "Rewrite these sentences from the row-by-row comparison in the card result (higher, lower, flat, \"only\" / \"all\" exactly as listed; flat means within 5%), keeping everything else. Output only the rewritten answer. Write in the user's language (the language of their own messages and of your earlier answer), not the language of this reminder or of the data.)",
+    tail: "Rewrite these sentences from the row-by-row comparison in the card result (higher, lower, flat, \"only\" / \"all\" exactly as listed; flat means within 5%), keeping everything else. Output only the rewritten answer. Write in the user's language, which is the language of their own messages and of your earlier answer, not the language of this reminder or of the data.)",
   },
   ja: {
     head: "（リマインダー：回答の次の文の「どの日が高い・低い・横ばいか」がカードの行ごとの比較と合っていません：",
@@ -350,7 +350,7 @@ export function claimReminder(lang: "zh" | "en" | "ja", items: { claim: string; 
  */
 export const SAMPLE_REMINDERS: Record<"zh" | "en" | "ja", { head: string; tail: string }> = {
   zh: { head: "（提醒：这次排名只比较了有意义的", tail: "请在回答里用一句话说明排除了什么，结尾给出下一步「看这些没有的」，别的内容不变。只输出重写后的回答。）" },
-  en: { head: "(Reminder: this ranking compared only meaningful ", tail: "Add one sentence saying what was left out, and end with the next step to see them; keep everything else. Output only the rewritten answer. Write in the user's language (the language of their own messages and of your earlier answer), not the language of this reminder or of the data.)" },
+  en: { head: "(Reminder: this ranking compared only meaningful ", tail: "Add one sentence saying what was left out, and end with the next step to see them; keep everything else. Output only the rewritten answer. Write in the user's language, which is the language of their own messages and of your earlier answer, not the language of this reminder or of the data.)" },
   ja: { head: "（リマインダー：今回の順位は意味のある", tail: "何を外したかを一文で書き、最後に「それらを見る」という次の一手を添えてください。ほかはそのまま、書き直した回答だけを出力してください。）" },
 };
 export function sampleReminder(lang: "zh" | "en" | "ja", x: { zeroNumerator: number; belowThreshold: number; kept: number; numerator: string; denominator: string; dimension: string }): string {
@@ -374,7 +374,7 @@ export function isCountReminder(text: string | undefined | null): boolean {
  */
 export const CREDITS_REMINDERS: Texts = {
   zh: "（提醒：这个工作空间的积分已用完，这一轮不再提供工具。请根据目前已有的结果写出总结和下一步建议；没做完的写明没做完。）",
-  en: "(Reminder: this workspace has run out of credits, so no tools are available in this turn. Write a summary of the results so far and suggest next steps; say what is unfinished. Write in the user's language (the language of their own messages and of your earlier answer), not the language of this reminder or of the data.)",
+  en: "(Reminder: this workspace has run out of credits, so no tools are available in this turn. Write a summary of the results so far and suggest next steps; say what is unfinished. Write in the user's language, which is the language of their own messages and of your earlier answer, not the language of this reminder or of the data.)",
   ja: "（リマインダー：このワークスペースのクレジットを使い切ったため、このターンではツールを使えません。ここまでの結果をもとにまとめと次の一手を書いてください。終わっていないことは終わっていないと書いてください。）",
 };
 /** 停止文案（runs.error）：积分用完、收尾轮也没能写出总结；评估运行不进收尾轮，透支用光时直接按它停 */
@@ -418,7 +418,7 @@ export function isCurrencyReminder(text: string | undefined | null): boolean {
   const t = stripLanguageAnchor(text ?? "").trim();
   return (
     (t.startsWith("（提醒：这次取到的数据币种是 ") && t.endsWith("只输出重写后的回答。）")) ||
-    (t.startsWith("(Reminder: the data in this run is in ") && t.endsWith("Output only the rewritten answer. Write in the user's language (the language of their own messages and of your earlier answer), not the language of this reminder or of the data.)")) ||
+    (t.startsWith("(Reminder: the data in this run is in ") && t.endsWith("Output only the rewritten answer. Write in the user's language, which is the language of their own messages and of your earlier answer, not the language of this reminder or of the data.)")) ||
     (t.startsWith("（リマインダー：今回のデータの通貨は ") && t.endsWith("書き直した回答だけを出力してください。）"))
   );
 }
@@ -427,7 +427,7 @@ export function isCurrencyReminder(text: string | undefined | null): boolean {
 export function currencyReminder(lang: "zh" | "en" | "ja", o: { data: string[]; wrong: string[] }): string {
   const data = o.data.join(" / ");
   const wrong = o.wrong.map((w) => `「${w}」`).join("");
-  if (lang === "en") return `(Reminder: the data in this run is in ${data}, but the answer writes amounts as ${wrong}. Rewrite the answer with the data's currency (for USD write $1,234.56 or 1,234.56 USD); do not convert the numbers, and keep different currencies apart. Output only the rewritten answer. Write in the user's language (the language of their own messages and of your earlier answer), not the language of this reminder or of the data.)`;
+  if (lang === "en") return `(Reminder: the data in this run is in ${data}, but the answer writes amounts as ${wrong}. Rewrite the answer with the data's currency (for USD write $1,234.56 or 1,234.56 USD); do not convert the numbers, and keep different currencies apart. Output only the rewritten answer. Write in the user's language, which is the language of their own messages and of your earlier answer, not the language of this reminder or of the data.)`;
   if (lang === "ja") return `（リマインダー：今回のデータの通貨は ${data} ですが、回答では金額を${wrong}で書いています。データの通貨で書き直してください（USD なら $1,234.56 または 1,234.56 USD）。数値は換算せず、通貨が違うものは分けて書きます。書き直した回答だけを出力してください。）`;
   return `（提醒：这次取到的数据币种是 ${data}，回答里的金额却写成了${wrong}。请按数据的币种重写（USD 写 $1,234.56 或 1,234.56 USD），不要换算数字，不同币种分开写。只输出重写后的回答。）`;
 }

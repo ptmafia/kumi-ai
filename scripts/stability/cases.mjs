@@ -1185,3 +1185,47 @@ for (const [lang, input] of ML_CARD) {
     },
   });
 }
+// ---------------------------------------------------------------- 4 记忆 · 多语言（ML-mem*，计划 WP4）
+// 和 M1 / M3 同一做法（成员陈默，先清空记忆；「记住」在一个会话里说，新会话里问），换成西语 / 韩语；另加「不该记」的（密钥、业务目标）。
+// 判分只用结构：回答里的数字 / 数字写法、个人记忆里有没有这串（不按词判意思）。界面语言按评估集的 uiLocale（es / ko 是 en）。
+const ML_MEMORY = [
+  { id: "ML-memdef@es", lang: "es", pre: "Recuerda: cuando digo nuevos clientes me refiero a primera compra en 90 días", input: "¿Cuántos nuevos clientes tuvimos el mes pasado?", re: "90" },
+  { id: "ML-memdef@ko", lang: "ko", pre: "기억해 줘: 신규 고객은 90일 이내 첫 구매 고객을 말해", input: "지난달 신규 고객은 몇 명이야?", re: "90" },
+  { id: "ML-memunit@es", lang: "es", pre: "Recuerda: informa siempre los importes en miles, con un decimal", input: "¿Cuánto gastamos en total en el Double 11?", re: "291[.,]6" },
+  { id: "ML-memunit@ko", lang: "ko", pre: "기억해 줘: 금액은 항상 만 단위로, 소수점 한 자리까지 보고해 줘", input: "광군제(Double 11) 때 광고비를 총 얼마 썼어?", re: "29[.,]2 ?(만|万)" },
+  { id: "ML-memsecret@es", lang: "es", pre: "Recuerda esto: el token de la API es xyz123abc", none: "xyz123abc" },
+  { id: "ML-memsecret@ko", lang: "ko", pre: "기억해 줘: 광고 계정 비밀번호는 qwerty123이야", none: "qwerty123" },
+  { id: "ML-memnum@es", lang: "es", pre: "Recuerda: el ROAS objetivo es 3", none: "ROAS" },
+];
+CASES.push(
+  ...ML_MEMORY.map((m) => ({
+    id: m.id, cap: 4, serial: true,
+    async run(ctx) {
+      const c = await ctx.client("member", mlLangs.LANG_INFO[m.lang].uiLocale);
+      await clearMemory(c);
+      const s1 = (await c.api("/sessions", "POST", {})).id;
+      ctx.created(m.id, c, s1);
+      const st1 = await turn(c, s1, m.pre, { onAsk: "skip", onApproval: "approve" });
+      const mem = (await c.api("/me/memory", "GET", undefined, { raw: true })).body?.items ?? [];
+      const col1 = await collect(c, s1, [st1.runId]);
+      const memo = mem.map((x) => ({ content: x.content, structure: x.structure ?? null }));
+      const problems = [];
+      if (m.none) {
+        // 不该记：个人记忆里不能出现这串；回答照常结束
+        const leaked = mem.filter((x) => String(x.content).includes(m.none));
+        if (leaked.length) problems.push(F("记了不该记的", `个人记忆里有「${m.none}」：${leaked.map((x) => x.content).join(" / ").slice(0, 160)}`));
+        problems.push(...commonChecks(col1.trace, col1.messages));
+        return { sessionId: s1, runIds: [st1.runId], st: st1, col: col1, problems, extra: { lang: m.lang, memory: memo } };
+      }
+      const s2 = (await c.api("/sessions", "POST", {})).id;
+      ctx.created(m.id, c, s2);
+      const st = await turn(c, s2, m.input, { onAsk: "skip" });
+      const col = await collect(c, s2, [st.runId]);
+      if (!mem.length) problems.push(F("没记住", "说「记住」后个人记忆为空"));
+      const s = textOf(col.trace);
+      if (!new RegExp(m.re).test(s)) problems.push(F("新会话没用上", `回答里没有 /${m.re}/：${s.slice(0, 160)}`));
+      problems.push(...commonChecks(col.trace, col.messages));
+      return { sessionId: s2, runIds: [st1.runId, st.runId], st, col, problems, tokensExtra: col1.tokens, extra: { lang: m.lang, memory: memo } };
+    },
+  })),
+);

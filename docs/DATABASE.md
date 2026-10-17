@@ -331,7 +331,7 @@ npm run test:all  # 依次跑完上面两条
 
 | 表 | 用途 | 主键 | 普通索引 |
 |---|---|---|---|
-| `user_memories` | 「关于你」：一句话的 `content`（≤ 300 字）、`category`（role / project / preference / routine / other）、来源会话 `sourceSessionId`（对话删了保留）、`origin`（auto / agent / user）、`confidence`（0–100）、`createdAt` / `confirmedAt` / `updatedAt`；每人每个工作空间最多 200 条 | `id` | `idx_user_memories_owner (workspaceId, userId, confirmedAt)` |
+| `user_memories` | 「关于你」：一句话的 `content`（≤ 300 字）、`category`（role / project / preference / routine / other）、来源会话 `sourceSessionId`（对话删了保留）、`origin`（auto / agent / user）、`confidence`（0–100）、`createdAt` / `confirmedAt` / `updatedAt`；写入时声明的结构 `kind`（preference / definition / format_rule / fact，可空）与 `structure`（JSON：`term` / `aliases` / `rule`，可空；迁移 1758000074400）；每人每个工作空间最多 200 条 | `id` | `idx_user_memories_owner (workspaceId, userId, confirmedAt)` |
 | `session_digests` | 对话摘要与整理进度，一段对话一行：`summary`、`keywords`、整理到的消息时间 `upTo`、条件更新的 `version`、「已更新记忆」提示 `noticeCount` / `noticeAt`；删会话时由清理钩子删 | `sessionId` | `idx_session_digests_owner (workspaceId, userId, updatedAt)` |
 | `memberships`（加列） | `memoryOn` / `chatRefOn`（INT，默认 1）：个性化里的两个开关 | — | — |
 

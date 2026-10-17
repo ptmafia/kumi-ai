@@ -1,0 +1,17 @@
+{
+ "model": "openrouter-claude / ~deepseek/deepseek-flash-latest",
+ "at": "2026-10-17T19:33:19.738Z",
+ "demo": {
+  "undeclared": 0,
+  "kinds": {
+   "fact": 39,
+   "preference": 40,
+   "definition": 5
+  },
+  "recall": "13/14",
+  "falsePositives": [],
+  "misses": [
+   "哪些活动该停了"
+  ]
+ }
+}

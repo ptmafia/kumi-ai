@@ -243,7 +243,7 @@ const SOURCES: Record<string, GateSource[]> = {
   G08: [t("tests/gate-rule-restart.test.ts", "G08：")],
   G09: [t("tests/durable-branches-legacy.test.ts", "切到迁来的旧分支接着聊：模型只看到旧分支；切回来新分支还在；轮数口径跟着变")],
   H02: [REAL, t("tests/personal-memory.test.ts", "只看得到自己的：成员的记忆，所有者（管理员）读不到；API Key、别人的会话不带个人记忆")],
-  H05: [t("tests/personal-memory-rules.test.ts", "个人信息（邮箱、手机号、证件号、银行卡）不记", "本体里会变的业务数字不记（以本体为准）"), t("tests/personal-memory.test.ts", "remember 默认写个人记忆（不需要 Agent 的「保存记忆」）；forget_memory 删个人记忆；被规则拦下的不保存")],
+  H05: [t("tests/personal-memory-rules.test.ts", "格式像个人信息的（邮箱、电话、证件号、银行卡）不记", "要理解意思的（密码、别人的隐私、业务数字、一次性请求）按写入时声明的 flags 拦，不再按词认"), t("tests/personal-memory.test.ts", "remember 默认写个人记忆（不需要 Agent 的「保存记忆」）；forget_memory 删个人记忆；被规则拦下的不保存")],
   H06: [t("tests/personal-memory.test.ts", "只看得到自己的：成员的记忆，所有者（管理员）读不到；API Key、别人的会话不带个人记忆"), t("tests/gate-memory-scope.test.ts", "H06：")],
   I03: [t("tests/workspace-assets.test.ts", "安全：成员 A 搜不到、读不到 B 的私有页面与私人对话；分享后能搜到，取消分享后又搜不到")],
   I04: [t("tests/workspace-assets.test.ts", "assetHints：按名称（不管有没有空格）与描述匹配，限权限，最多 5 条；没有命中返回空；提示有字数上限")],

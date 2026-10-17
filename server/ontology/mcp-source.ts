@@ -16,6 +16,7 @@
 import { ApiError, resources, type Context } from "../store";
 import { callIntegration, type IntegrationCallResult } from "../integrations/engine.ts";
 import { msg } from "../../shared/i18n/index.ts";
+import { errorStatusOf } from "../../shared/tool-error.ts";
 import { isMcpPlatform, mcpPlatformOf, STANDARD_ACTIONS, STANDARD_PLATFORMS, type StandardPlatform } from "../../shared/ontology/standard-actions.ts";
 import { mcpDeclaredReadOnly } from "../../shared/mcp-tools.ts";
 import type { IntegrationConfig, Resource } from "../../shared/types.ts";
@@ -119,10 +120,24 @@ type CallToolLike = { content?: { type?: string; text?: string }[]; structuredCo
 /** 工具结果里的文字（各段拼起来） */
 const textOf = (r: CallToolLike) => (Array.isArray(r.content) ? r.content.filter((c) => c?.type === "text" && typeof c.text === "string").map((c) => c.text!).join("\n") : "");
 
-/** 工具报错时按文字猜一个 HTTP 状态（凭据 / 权限 → 403；限流 → 429；其余 400） */
-function errorStatus(text: string): number {
+/**
+ * 工具报错的 HTTP 状态：先读结构化的状态 / 错误码（structuredContent 或错误 JSON 里的 status / code，审计 #149——
+ * 本地化的报错「권한이 없습니다」带着 403 就按 403），没有码才按文字猜（凭据 / 权限 → 403；限流 → 429；其余 400）。
+ */
+function errorStatus(text: string, structured?: unknown): number {
+  let parsed: unknown = null;
+  try {
+    parsed = /^\s*[[{]/.test(text) ? JSON.parse(text) : null;
+  } catch {
+    parsed = null;
+  }
+  const coded = errorStatusOf(structured) ?? errorStatusOf(parsed);
+  if (coded !== null) return coded;
+  // i18n-ignore：结构 · 没有错误码时的兜底（英文平台的固定说法）；没命中按 400，不提示重新授权
   if (/\b(401|403)\b|unauthori[sz]ed|forbidden|permission|scope|not enabled|access/i.test(text)) return 403;
+  // i18n-ignore：结构 · 同上（限流的英文固定说法）；没命中按 400
   if (/\b429\b|rate.?limit|too many/i.test(text)) return 429;
+  // i18n-ignore：结构 · 同上（平台故障的英文固定说法）；没命中按 400
   if (/\b5\d\d\b|internal error|timeout|timed out|unavailable/i.test(text)) return 503;
   return 400;
 }
@@ -132,7 +147,7 @@ export function toCallResult(r: CallToolLike, maxBytes: number): IntegrationCall
   const text = textOf(r);
   const size = Buffer.byteLength(text) + (r.structuredContent ? Buffer.byteLength(JSON.stringify(r.structuredContent)) : 0);
   if (size > maxBytes) return { status: 200, ok: true, data: null, truncated: true };
-  if (r.isError) return { status: errorStatus(text), ok: false, data: { error: { message: text.slice(0, 500) } }, truncated: false };
+  if (r.isError) return { status: errorStatus(text, r.structuredContent), ok: false, data: { error: { message: text.slice(0, 500) } }, truncated: false };
   let payload: unknown = r.structuredContent;
   if (payload === undefined || payload === null) {
     try {

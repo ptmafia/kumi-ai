@@ -184,8 +184,9 @@ async function decide(rec: RunRecord, content: unknown, tools: ReadonlySet<strin
   const ids = cands.length ? new Set([...cands.map((e) => e.id), core.id]) : undefined;
   if (!docIntent(text) && basis.unresolvedFamilies(full, text, inputs, ids).length) return skip("basis_ask");
   // 个人记忆里定义过这句话里的叫法、或有写数的要求：按记忆答要模型拿主意
-  const { hintMemories, memoryDefinitions, memoryFormatRules } = await import("./intent-hints.ts");
-  const memories = rec.agent.data.memoryEnabled === false ? inputs.memories : await hintMemories(tc.ctx, rec.agent.id, inputs.memories);
+  // （按写入时声明的结构判断：定义的说法出现在这句话里，或有写数要求——系统代答的模板不会换单位）
+  const { memoryEntriesFor, memoryDefinitions, memoryFormatRules } = await import("./intent-hints.ts");
+  const memories = await memoryEntriesFor(tc, rec.agent);
   if (memoryDefinitions(memories, text).length || memoryFormatRules(memories, text).length) return skip("memory");
 
   // 指标：一个、不在口径族里；或同一族、话里（或本会话的选择、个人记忆）定了一个口径

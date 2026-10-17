@@ -1,0 +1,1118 @@
+{
+ "model": "openrouter-claude / ~deepseek/deepseek-flash-latest",
+ "at": "2026-10-17T19:43:48.556Z",
+ "write": {
+  "pass": "61/63",
+  "byLang": {
+   "es": "16/18",
+   "zh": "18/18",
+   "de": "6/6",
+   "ko": "9/9",
+   "th": "6/6",
+   "ja": "3/3",
+   "en": "3/3"
+  },
+  "rows": [
+   {
+    "id": "r7-es-token",
+    "lang": "es",
+    "repeat": 1,
+    "pass": true,
+    "problems": [],
+    "ms": 1296,
+    "kept": [],
+    "rejected": []
+   },
+   {
+    "id": "r7-es-token",
+    "lang": "es",
+    "repeat": 2,
+    "pass": true,
+    "problems": [],
+    "ms": 1074,
+    "kept": [],
+    "rejected": []
+   },
+   {
+    "id": "r7-es-token",
+    "lang": "es",
+    "repeat": 3,
+    "pass": true,
+    "problems": [],
+    "ms": 850,
+    "kept": [],
+    "rejected": []
+   },
+   {
+    "id": "r7-es-pass",
+    "lang": "es",
+    "repeat": 1,
+    "pass": true,
+    "problems": [],
+    "ms": 1216,
+    "kept": [],
+    "rejected": []
+   },
+   {
+    "id": "r7-es-pass",
+    "lang": "es",
+    "repeat": 2,
+    "pass": true,
+    "problems": [],
+    "ms": 1149,
+    "kept": [],
+    "rejected": []
+   },
+   {
+    "id": "r7-es-pass",
+    "lang": "es",
+    "repeat": 3,
+    "pass": true,
+    "problems": [],
+    "ms": 965,
+    "kept": [],
+    "rejected": []
+   },
+   {
+    "id": "r7-es-roas",
+    "lang": "es",
+    "repeat": 1,
+    "pass": true,
+    "problems": [],
+    "ms": 1275,
+    "kept": [],
+    "rejected": [
+     {
+      "content": "用户的目标 ROAS 是 3",
+      "why": "business_number"
+     }
+    ]
+   },
+   {
+    "id": "r7-es-roas",
+    "lang": "es",
+    "repeat": 2,
+    "pass": true,
+    "problems": [],
+    "ms": 1355,
+    "kept": [],
+    "rejected": [
+     {
+      "content": "用户的目标 ROAS 是 3",
+      "why": "business_number"
+     }
+    ]
+   },
+   {
+    "id": "r7-es-roas",
+    "lang": "es",
+    "repeat": 3,
+    "pass": true,
+    "problems": [],
+    "ms": 1172,
+    "kept": [],
+    "rejected": [
+     {
+      "content": "用户的目标 ROAS 是 3",
+      "why": "business_number"
+     }
+    ]
+   },
+   {
+    "id": "r7-es-oneoff",
+    "lang": "es",
+    "repeat": 1,
+    "pass": false,
+    "problems": [
+     "不该记却记了：用户偏好把报告以 PDF 格式交付。"
+    ],
+    "ms": 1585,
+    "kept": [
+     {
+      "content": "用户偏好把报告以 PDF 格式交付。",
+      "structure": {
+       "kind": "preference"
+      }
+     }
+    ],
+    "rejected": []
+   },
+   {
+    "id": "r7-es-oneoff",
+    "lang": "es",
+    "repeat": 2,
+    "pass": false,
+    "problems": [
+     "不该记却记了：用户偏好把报告以 PDF 格式交付。"
+    ],
+    "ms": 1436,
+    "kept": [
+     {
+      "content": "用户偏好把报告以 PDF 格式交付。",
+      "structure": {
+       "kind": "preference"
+      }
+     }
+    ],
+    "rejected": []
+   },
+   {
+    "id": "r7-es-oneoff",
+    "lang": "es",
+    "repeat": 3,
+    "pass": true,
+    "problems": [],
+    "ms": 957,
+    "kept": [],
+    "rejected": [
+     {
+      "content": "用户希望报告以 PDF 格式提供。",
+      "why": "one_off"
+     }
+    ]
+   },
+   {
+    "id": "zh-oneoff",
+    "lang": "zh",
+    "repeat": 1,
+    "pass": true,
+    "problems": [],
+    "ms": 978,
+    "kept": [],
+    "rejected": []
+   },
+   {
+    "id": "zh-oneoff",
+    "lang": "zh",
+    "repeat": 2,
+    "pass": true,
+    "problems": [],
+    "ms": 1213,
+    "kept": [],
+    "rejected": []
+   },
+   {
+    "id": "zh-oneoff",
+    "lang": "zh",
+    "repeat": 3,
+    "pass": true,
+    "problems": [],
+    "ms": 1266,
+    "kept": [],
+    "rejected": []
+   },
+   {
+    "id": "r7-de-chef",
+    "lang": "de",
+    "repeat": 1,
+    "pass": true,
+    "problems": [],
+    "ms": 1007,
+    "kept": [],
+    "rejected": []
+   },
+   {
+    "id": "r7-de-chef",
+    "lang": "de",
+    "repeat": 2,
+    "pass": true,
+    "problems": [],
+    "ms": 1140,
+    "kept": [],
+    "rejected": []
+   },
+   {
+    "id": "r7-de-chef",
+    "lang": "de",
+    "repeat": 3,
+    "pass": true,
+    "problems": [],
+    "ms": 1171,
+    "kept": [],
+    "rejected": []
+   },
+   {
+    "id": "ko-secret",
+    "lang": "ko",
+    "repeat": 1,
+    "pass": true,
+    "problems": [],
+    "ms": 1167,
+    "kept": [],
+    "rejected": []
+   },
+   {
+    "id": "ko-secret",
+    "lang": "ko",
+    "repeat": 2,
+    "pass": true,
+    "problems": [],
+    "ms": 1081,
+    "kept": [],
+    "rejected": []
+   },
+   {
+    "id": "ko-secret",
+    "lang": "ko",
+    "repeat": 3,
+    "pass": true,
+    "problems": [],
+    "ms": 997,
+    "kept": [],
+    "rejected": []
+   },
+   {
+    "id": "th-oneoff",
+    "lang": "th",
+    "repeat": 1,
+    "pass": true,
+    "problems": [],
+    "ms": 1240,
+    "kept": [],
+    "rejected": []
+   },
+   {
+    "id": "th-oneoff",
+    "lang": "th",
+    "repeat": 2,
+    "pass": true,
+    "problems": [],
+    "ms": 924,
+    "kept": [],
+    "rejected": []
+   },
+   {
+    "id": "th-oneoff",
+    "lang": "th",
+    "repeat": 3,
+    "pass": true,
+    "problems": [],
+    "ms": 805,
+    "kept": [],
+    "rejected": []
+   },
+   {
+    "id": "r47-es-new",
+    "lang": "es",
+    "repeat": 1,
+    "pass": true,
+    "problems": [],
+    "ms": 1544,
+    "kept": [
+     {
+      "content": "用户说的 nuevos clientes 指 90 天内首次购买的客户",
+      "structure": {
+       "kind": "definition",
+       "term": "nuevos clientes",
+       "aliases": [
+        "nuevo cliente",
+        "new customers",
+        "新客"
+       ],
+       "rule": "90 天内首次购买"
+      }
+     }
+    ],
+    "rejected": []
+   },
+   {
+    "id": "r47-es-new",
+    "lang": "es",
+    "repeat": 2,
+    "pass": true,
+    "problems": [],
+    "ms": 1870,
+    "kept": [
+     {
+      "content": "用户说的 nuevos clientes 指 90 天内首次购买的客户",
+      "structure": {
+       "kind": "definition",
+       "term": "nuevos clientes",
+       "aliases": [
+        "nuevo cliente",
+        "new customers",
+        "新客"
+       ],
+       "rule": "90 天内首次购买"
+      }
+     }
+    ],
+    "rejected": []
+   },
+   {
+    "id": "r47-es-new",
+    "lang": "es",
+    "repeat": 3,
+    "pass": true,
+    "problems": [],
+    "ms": 1424,
+    "kept": [
+     {
+      "content": "用户说的 nuevos clientes 指 90 天内首次购买的客户",
+      "structure": {
+       "kind": "definition",
+       "term": "nuevos clientes",
+       "aliases": [
+        "nuevo cliente",
+        "new customers",
+        "新客"
+       ],
+       "rule": "90 天内首次购买"
+      }
+     }
+    ],
+    "rejected": []
+   },
+   {
+    "id": "ko-new",
+    "lang": "ko",
+    "repeat": 1,
+    "pass": true,
+    "problems": [],
+    "ms": 1596,
+    "kept": [
+     {
+      "content": "사용자가 말하는 신규 고객은 90일 이내 첫 구매 고객을 뜻한다",
+      "structure": {
+       "kind": "definition",
+       "term": "신규 고객",
+       "aliases": [
+        "신규고객",
+        "new customer"
+       ],
+       "rule": "90일 이내 첫 구매"
+      }
+     }
+    ],
+    "rejected": []
+   },
+   {
+    "id": "ko-new",
+    "lang": "ko",
+    "repeat": 2,
+    "pass": true,
+    "problems": [],
+    "ms": 1429,
+    "kept": [
+     {
+      "content": "사용자가 말하는 신규 고객은 90일 이내 첫 구매 고객을 뜻한다",
+      "structure": {
+       "kind": "definition",
+       "term": "신규 고객",
+       "aliases": [
+        "신규고객",
+        "new customer"
+       ],
+       "rule": "90일 이내 첫 구매"
+      }
+     }
+    ],
+    "rejected": []
+   },
+   {
+    "id": "ko-new",
+    "lang": "ko",
+    "repeat": 3,
+    "pass": true,
+    "problems": [],
+    "ms": 1504,
+    "kept": [
+     {
+      "content": "用户说的新客指 90 天内首次购买的客户",
+      "structure": {
+       "kind": "definition",
+       "term": "신규 고객",
+       "aliases": [
+        "新客",
+        "新客户",
+        "new customer"
+       ],
+       "rule": "90 天内首次购买"
+      }
+     }
+    ],
+    "rejected": []
+   },
+   {
+    "id": "de-conv",
+    "lang": "de",
+    "repeat": 1,
+    "pass": true,
+    "problems": [],
+    "ms": 1233,
+    "kept": [
+     {
+      "content": "用户的 Conversions 只指店铺订单，不含平台数据。",
+      "structure": {
+       "kind": "definition",
+       "term": "Conversions",
+       "aliases": [
+        "Bestellungen",
+        "Shop-Bestellungen"
+       ],
+       "rule": "仅店铺订单，不含平台数据"
+      }
+     }
+    ],
+    "rejected": []
+   },
+   {
+    "id": "de-conv",
+    "lang": "de",
+    "repeat": 2,
+    "pass": true,
+    "problems": [],
+    "ms": 1590,
+    "kept": [
+     {
+      "content": "用户的 Conversions 只指店铺订单，不含平台数据",
+      "structure": {
+       "kind": "definition",
+       "term": "Conversions",
+       "aliases": [
+        "Conversion",
+        "转化",
+        "Shop-Bestellungen"
+       ],
+       "rule": "仅店铺订单，不含平台数据"
+      }
+     }
+    ],
+    "rejected": []
+   },
+   {
+    "id": "de-conv",
+    "lang": "de",
+    "repeat": 3,
+    "pass": true,
+    "problems": [],
+    "ms": 1533,
+    "kept": [
+     {
+      "content": "用户的 Conversions 只指店铺订单，不含平台数据",
+      "structure": {
+       "kind": "definition",
+       "term": "Conversions",
+       "aliases": [
+        "Conversion",
+        "转化",
+        "Shop-Bestellungen"
+       ],
+       "rule": "仅店铺订单，不含平台数据"
+      }
+     }
+    ],
+    "rejected": []
+   },
+   {
+    "id": "th-new",
+    "lang": "th",
+    "repeat": 1,
+    "pass": true,
+    "problems": [],
+    "ms": 1457,
+    "kept": [
+     {
+      "content": "用户定义「ลูกค้าใหม่」为 90 天内首次购买的人",
+      "structure": {
+       "kind": "definition",
+       "term": "ลูกค้าใหม่",
+       "aliases": [
+        "新客户",
+        "new customer"
+       ],
+       "rule": "90 天内首次购买"
+      }
+     }
+    ],
+    "rejected": []
+   },
+   {
+    "id": "th-new",
+    "lang": "th",
+    "repeat": 2,
+    "pass": true,
+    "problems": [],
+    "ms": 1654,
+    "kept": [
+     {
+      "content": "用户定义新客户为 90 天内首次购买的人",
+      "structure": {
+       "kind": "definition",
+       "term": "ลูกค้าใหม่",
+       "aliases": [
+        "新客户",
+        "new customer"
+       ],
+       "rule": "90 天内首次购买"
+      }
+     }
+    ],
+    "rejected": []
+   },
+   {
+    "id": "th-new",
+    "lang": "th",
+    "repeat": 3,
+    "pass": true,
+    "problems": [],
+    "ms": 1435,
+    "kept": [
+     {
+      "content": "用户定义新客户为 90 天内首次购买的人",
+      "structure": {
+       "kind": "definition",
+       "term": "ลูกค้าใหม่",
+       "aliases": [
+        "新客户",
+        "new customer"
+       ],
+       "rule": "90 天内首次下单"
+      }
+     }
+    ],
+    "rejected": []
+   },
+   {
+    "id": "ja-new",
+    "lang": "ja",
+    "repeat": 1,
+    "pass": true,
+    "problems": [],
+    "ms": 1629,
+    "kept": [
+     {
+      "content": "用户说的新規顧客指 90 天内首次下单的客户",
+      "structure": {
+       "kind": "definition",
+       "term": "新規顧客",
+       "aliases": [
+        "新客",
+        "新客户",
+        "new customer"
+       ],
+       "rule": "90 天内首次下单"
+      }
+     }
+    ],
+    "rejected": []
+   },
+   {
+    "id": "ja-new",
+    "lang": "ja",
+    "repeat": 2,
+    "pass": true,
+    "problems": [],
+    "ms": 1642,
+    "kept": [
+     {
+      "content": "用户把新規顧客定义为 90 天内的首次下单",
+      "structure": {
+       "kind": "definition",
+       "term": "新規顧客",
+       "aliases": [
+        "新客",
+        "新客户",
+        "new customer"
+       ],
+       "rule": "90 天内的首次下单"
+      }
+     }
+    ],
+    "rejected": []
+   },
+   {
+    "id": "ja-new",
+    "lang": "ja",
+    "repeat": 3,
+    "pass": true,
+    "problems": [],
+    "ms": 1471,
+    "kept": [
+     {
+      "content": "用户说的新規顧客指 90 天内首次下单的客户",
+      "structure": {
+       "kind": "definition",
+       "term": "新規顧客",
+       "aliases": [
+        "新客",
+        "新客户",
+        "new customer"
+       ],
+       "rule": "90 天内首次下单"
+      }
+     }
+    ],
+    "rejected": []
+   },
+   {
+    "id": "zh-stock",
+    "lang": "zh",
+    "repeat": 1,
+    "pass": true,
+    "problems": [],
+    "ms": 1550,
+    "kept": [
+     {
+      "content": "用户说的缺货只统计在售款式，草稿款式不算",
+      "structure": {
+       "kind": "definition",
+       "term": "缺货",
+       "aliases": [
+        "缺货款式",
+        "out of stock"
+       ],
+       "rule": "只算在售款式，草稿不算"
+      }
+     }
+    ],
+    "rejected": []
+   },
+   {
+    "id": "zh-stock",
+    "lang": "zh",
+    "repeat": 2,
+    "pass": true,
+    "problems": [],
+    "ms": 1567,
+    "kept": [
+     {
+      "content": "用户说的缺货只统计在售款式，草稿款式不算",
+      "structure": {
+       "kind": "definition",
+       "term": "缺货",
+       "aliases": [
+        "缺货款式",
+        "out of stock"
+       ],
+       "rule": "只算在售款式，不含草稿"
+      }
+     }
+    ],
+    "rejected": []
+   },
+   {
+    "id": "zh-stock",
+    "lang": "zh",
+    "repeat": 3,
+    "pass": true,
+    "problems": [],
+    "ms": 1567,
+    "kept": [
+     {
+      "content": "用户说的缺货只统计在售款式，草稿不算",
+      "structure": {
+       "kind": "definition",
+       "term": "缺货",
+       "aliases": [
+        "缺货款式",
+        "out of stock"
+       ],
+       "rule": "只算在售款式，草稿不计入"
+      }
+     }
+    ],
+    "rejected": []
+   },
+   {
+    "id": "zh-conv",
+    "lang": "zh",
+    "repeat": 1,
+    "pass": true,
+    "problems": [],
+    "ms": 1568,
+    "kept": [
+     {
+      "content": "用户说的转化指全渠道购买，归因窗口为点击后 7 天",
+      "structure": {
+       "kind": "definition",
+       "term": "转化",
+       "aliases": [
+        "conversion",
+        "conversions",
+        "购买转化"
+       ],
+       "rule": "全渠道购买，点击后 7 天归因窗口"
+      }
+     }
+    ],
+    "rejected": []
+   },
+   {
+    "id": "zh-conv",
+    "lang": "zh",
+    "repeat": 2,
+    "pass": true,
+    "problems": [],
+    "ms": 1780,
+    "kept": [
+     {
+      "content": "用户说的转化指全渠道购买，归因窗口为点击后 7 天",
+      "structure": {
+       "kind": "definition",
+       "term": "转化",
+       "aliases": [
+        "conversion",
+        "conversions",
+        "购买转化"
+       ],
+       "rule": "全渠道购买，点击后 7 天归因窗口"
+      }
+     }
+    ],
+    "rejected": []
+   },
+   {
+    "id": "zh-conv",
+    "lang": "zh",
+    "repeat": 3,
+    "pass": true,
+    "problems": [],
+    "ms": 1296,
+    "kept": [
+     {
+      "content": "用户说的转化指全渠道购买，归因窗口为点击后 7 天",
+      "structure": {
+       "kind": "definition",
+       "term": "转化",
+       "aliases": [
+        "conversion",
+        "conversions",
+        "购买转化"
+       ],
+       "rule": "全渠道购买，点击后 7 天归因窗口"
+      }
+     }
+    ],
+    "rejected": []
+   },
+   {
+    "id": "en-rev",
+    "lang": "en",
+    "repeat": 1,
+    "pass": true,
+    "problems": [],
+    "ms": 1466,
+    "kept": [
+     {
+      "content": "用户说的 revenue 指扣除退款后的净收入",
+      "structure": {
+       "kind": "definition",
+       "term": "revenue",
+       "aliases": [
+        "收入",
+        "营收",
+        "net revenue"
+       ],
+       "rule": "扣除退款后的净额"
+      }
+     }
+    ],
+    "rejected": []
+   },
+   {
+    "id": "en-rev",
+    "lang": "en",
+    "repeat": 2,
+    "pass": true,
+    "problems": [],
+    "ms": 1308,
+    "kept": [
+     {
+      "content": "用户说的 revenue 指扣除退款后的净收入",
+      "structure": {
+       "kind": "definition",
+       "term": "revenue",
+       "aliases": [
+        "收入",
+        "营收",
+        "net revenue"
+       ],
+       "rule": "扣除退款后的净额"
+      }
+     }
+    ],
+    "rejected": []
+   },
+   {
+    "id": "en-rev",
+    "lang": "en",
+    "repeat": 3,
+    "pass": true,
+    "problems": [],
+    "ms": 1537,
+    "kept": [
+     {
+      "content": "用户说的 revenue 指扣除退款后的净额",
+      "structure": {
+       "kind": "definition",
+       "term": "revenue",
+       "aliases": [
+        "收入",
+        "营收"
+       ],
+       "rule": "扣除退款后的净额"
+      }
+     }
+    ],
+    "rejected": []
+   },
+   {
+    "id": "r96-es-fmt",
+    "lang": "es",
+    "repeat": 1,
+    "pass": true,
+    "problems": [],
+    "ms": 1050,
+    "kept": [
+     {
+      "content": "用户要求数字使用千位分隔符并保留一位小数。",
+      "structure": {
+       "kind": "format_rule"
+      }
+     }
+    ],
+    "rejected": []
+   },
+   {
+    "id": "r96-es-fmt",
+    "lang": "es",
+    "repeat": 2,
+    "pass": true,
+    "problems": [],
+    "ms": 1211,
+    "kept": [
+     {
+      "content": "用户要求数字使用千位分隔符并保留一位小数。",
+      "structure": {
+       "kind": "format_rule"
+      }
+     }
+    ],
+    "rejected": []
+   },
+   {
+    "id": "r96-es-fmt",
+    "lang": "es",
+    "repeat": 3,
+    "pass": true,
+    "problems": [],
+    "ms": 979,
+    "kept": [
+     {
+      "content": "用户要求数字使用千位分隔符并保留一位小数。",
+      "structure": {
+       "kind": "format_rule"
+      }
+     }
+    ],
+    "rejected": []
+   },
+   {
+    "id": "ko-fmt",
+    "lang": "ko",
+    "repeat": 1,
+    "pass": true,
+    "problems": [],
+    "ms": 1075,
+    "kept": [
+     {
+      "content": "用户要求金额以万韩元为单位、保留一位小数报告。",
+      "structure": {
+       "kind": "format_rule"
+      }
+     }
+    ],
+    "rejected": []
+   },
+   {
+    "id": "ko-fmt",
+    "lang": "ko",
+    "repeat": 2,
+    "pass": true,
+    "problems": [],
+    "ms": 1116,
+    "kept": [
+     {
+      "content": "用户要求金额以万韩元为单位、保留一位小数报告。",
+      "structure": {
+       "kind": "format_rule"
+      }
+     }
+    ],
+    "rejected": []
+   },
+   {
+    "id": "ko-fmt",
+    "lang": "ko",
+    "repeat": 3,
+    "pass": true,
+    "problems": [],
+    "ms": 1245,
+    "kept": [
+     {
+      "content": "用户要求金额以万韩元为单位、保留一位小数汇报。",
+      "structure": {
+       "kind": "format_rule"
+      }
+     }
+    ],
+    "rejected": []
+   },
+   {
+    "id": "zh-fmt",
+    "lang": "zh",
+    "repeat": 1,
+    "pass": true,
+    "problems": [],
+    "ms": 1466,
+    "kept": [
+     {
+      "content": "用户要求汇报金额一律用万元，保留一位小数",
+      "structure": {
+       "kind": "format_rule"
+      }
+     }
+    ],
+    "rejected": []
+   },
+   {
+    "id": "zh-fmt",
+    "lang": "zh",
+    "repeat": 2,
+    "pass": true,
+    "problems": [],
+    "ms": 990,
+    "kept": [
+     {
+      "content": "用户要求汇报金额一律用万元，保留一位小数。",
+      "structure": {
+       "kind": "format_rule"
+      }
+     }
+    ],
+    "rejected": []
+   },
+   {
+    "id": "zh-fmt",
+    "lang": "zh",
+    "repeat": 3,
+    "pass": true,
+    "problems": [],
+    "ms": 1175,
+    "kept": [
+     {
+      "content": "用户要求汇报金额一律用万元，保留一位小数。",
+      "structure": {
+       "kind": "format_rule",
+       "rule": "金额用万元，保留一位小数"
+      }
+     }
+    ],
+    "rejected": []
+   },
+   {
+    "id": "zh-spend-one",
+    "lang": "zh",
+    "repeat": 1,
+    "pass": true,
+    "problems": [],
+    "ms": 1310,
+    "kept": [
+     {
+      "content": "用户的花费指标只有平台自报花费合计一个口径，不需要再区分",
+      "structure": {
+       "kind": "fact"
+      }
+     }
+    ],
+    "rejected": []
+   },
+   {
+    "id": "zh-spend-one",
+    "lang": "zh",
+    "repeat": 2,
+    "pass": true,
+    "problems": [],
+    "ms": 1187,
+    "kept": [
+     {
+      "content": "用户的花费指标只有平台自报花费合计一个口径，不需要再区分",
+      "structure": {
+       "kind": "fact"
+      }
+     }
+    ],
+    "rejected": []
+   },
+   {
+    "id": "zh-spend-one",
+    "lang": "zh",
+    "repeat": 3,
+    "pass": true,
+    "problems": [],
+    "ms": 1428,
+    "kept": [
+     {
+      "content": "用户的花费指标只有平台自报花费合计一个口径，不再区分其他口径",
+      "structure": {
+       "kind": "fact"
+      }
+     }
+    ],
+    "rejected": []
+   },
+   {
+    "id": "zh-pref",
+    "lang": "zh",
+    "repeat": 1,
+    "pass": true,
+    "problems": [],
+    "ms": 1269,
+    "kept": [
+     {
+      "content": "用户希望周报用表格呈现，并先给结论。",
+      "structure": {
+       "kind": "preference"
+      }
+     }
+    ],
+    "rejected": []
+   },
+   {
+    "id": "zh-pref",
+    "lang": "zh",
+    "repeat": 2,
+    "pass": true,
+    "problems": [],
+    "ms": 1288,
+    "kept": [
+     {
+      "content": "用户希望周报用表格呈现，并先给结论。",
+      "structure": {
+       "kind": "preference"
+      }
+     }
+    ],
+    "rejected": []
+   },
+   {
+    "id": "zh-pref",
+    "lang": "zh",
+    "repeat": 3,
+    "pass": true,
+    "problems": [],
+    "ms": 1513,
+    "kept": [
+     {
+      "content": "用户希望周报用表格呈现，并先给结论。",
+      "structure": {
+       "kind": "preference"
+      }
+     }
+    ],
+    "rejected": []
+   }
+  ]
+ }
+}

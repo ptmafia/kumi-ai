@@ -1,4 +1,5 @@
 import { interpolate, msg, translate, type Locale, type Params } from "../shared/i18n/index.ts";
+import { MEMORY_KINDS } from "../shared/declared/types.ts";
 import type { AuditFilter } from "../shared/audit.ts";
 import {
   mkdirSync,
@@ -636,6 +637,15 @@ export const memorySchema = z.object({
   agentId: z.string().default(""),
   enabled: z.boolean().default(true),
   source: z.string().max(100).default("manual"),
+  // 写入时由模型声明的结构（shared/personal-memory.ts MemoryStructure；remember 工具核对过）：定义的说法、别名、一句话的规则
+  structure: z
+    .object({
+      kind: z.enum(MEMORY_KINDS),
+      term: z.string().max(40).optional(),
+      aliases: z.array(z.string().max(40)).max(8).optional(),
+      rule: z.string().max(200).optional(),
+    })
+    .optional(),
 });
 /**
  * 资产（Agent 产出的成品）。content 上限 1MB：HTML 页面带内联样式脚本很容易到

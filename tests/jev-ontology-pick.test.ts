@@ -13,6 +13,9 @@ for (const k of Object.keys(process.env)) if (k.startsWith("KUMI_MODEL_KEY_")) d
 delete process.env.KUMI_REGION;
 delete process.env.KUMI_JEV_PICK;
 delete process.env.KUMI_JEV_MODEL;
+// 这里只验 ontology_pick：提交时同一批的 intent / route（默认 shadow）关掉，请求里只有这一道题（合问见 tests/lang-wp1-decide.test.ts）
+process.env.KUMI_DECIDE_INTENT = "off";
+process.env.KUMI_DECIDE_ROUTE = "off";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -92,6 +95,7 @@ after(async () => {
 const { repo } = await import("../server/db/data-source.ts");
 const { Memberships, Runs, Spans, UsageEvents } = await import("../server/db/entities.ts");
 const pick = await import("../server/ontology/ontology-pick.ts");
+const submit = await import("../server/engine/decide/submit.ts");
 const ic = await import("../server/engine/intent-classifier.ts");
 const decide = await import("../server/engine/decide/index.ts");
 const candEn = await import("../server/ontology/candidate-en.ts");
@@ -229,7 +233,7 @@ test("判断出一个：只留它（关键词一个都没命中）", async () =>
   fakeAnswer = { probs: { d11: 0.91, p618: 0.04, [NO_ONTOLOGY]: 0.05 } };
   const tc = fakeTc("去年光棍节那波怎么样");
   assert.deepEqual(slugs(tc), [], "关键词没命中");
-  pick.startOntologyPick(tc);
+  submit.startSubmitDecisions(tc);
   await pick.settleOntologyPick(tc);
   assert.equal(fakeCalls.length, 1);
   assert.deepEqual(slugs(tc), ["d11"]);
@@ -242,7 +246,7 @@ test("判断出一个：只留它（关键词一个都没命中）", async () =>
 test("几个都可能（≥ 2 个概率 ≥ 0.1）→ relevant 是那几个（提问卡让用户选）", async () => {
   fakeAnswer = { probs: { d11: 0.44, p618: 0.41, [NO_ONTOLOGY]: 0.15 } };
   const tc = fakeTc("哪次活动效果最好");
-  pick.startOntologyPick(tc);
+  submit.startSubmitDecisions(tc);
   await pick.settleOntologyPick(tc);
   assert.deepEqual(slugs(tc).sort(), ["d11", "p618"]);
   assert.equal(tc.ontologyCatalog.pick.outcome.value.kind, "ask");
@@ -252,7 +256,7 @@ test("拿不准 → 交给主模型：不退回关键词（relevant 清空），
   fakeAnswer = { probs: { p618: 0.6, [NO_ONTOLOGY]: 0.35, d11: 0.05 } };
   const tc = fakeTc("大促一共花了多少");
   assert.deepEqual(slugs(tc), ["d11"], "关键词：「大促」只是双 11 的触发词");
-  pick.startOntologyPick(tc);
+  submit.startSubmitDecisions(tc);
   await pick.settleOntologyPick(tc);
   assert.deepEqual(slugs(tc), []);
   assert.equal(tc.ontologyCatalog.pick.applied, false);
@@ -263,7 +267,7 @@ test("拿不准 → 交给主模型：不退回关键词（relevant 清空），
 test("出错 / 没有分类器 → 交给主模型，候选按关键词命中", async () => {
   fakeAnswer = { stop: "error" };
   const tc = fakeTc("大促一共花了多少");
-  pick.startOntologyPick(tc);
+  submit.startSubmitDecisions(tc);
   await pick.settleOntologyPick(tc);
   assert.deepEqual(slugs(tc), []);
   assert.equal(tc.ontologyCatalog.pick.outcome.status, "error");
@@ -271,7 +275,7 @@ test("出错 / 没有分类器 → 交给主模型，候选按关键词命中", 
   ic._setIntentClassifierForTests(() => null);
   try {
     const tc2 = fakeTc("大促一共花了多少");
-    pick.startOntologyPick(tc2);
+    submit.startSubmitDecisions(tc2);
     await pick.settleOntologyPick(tc2);
     assert.equal(tc2.ontologyCatalog.pick.outcome.status, "unavailable");
     assert.deepEqual(tc2.ontologyCatalog.pick.handoff.map((e: RankedEntry) => e.slug), ["d11", "p618"]);
@@ -284,7 +288,7 @@ test("超时：最多等到 600ms 预算，之后交给主模型", async () => {
   fakeAnswer = { probs: { p618: 0.99 }, delayMs: 3000 };
   const tc = fakeTc("大促一共花了多少");
   const t0 = performance.now();
-  pick.startOntologyPick(tc);
+  submit.startSubmitDecisions(tc);
   await pick.settleOntologyPick(tc);
   const ms = performance.now() - t0;
   assert.ok(ms >= pick.PICK_BUDGET_MS - 50 && ms < pick.PICK_BUDGET_MS + 150, `等了 ${Math.round(ms)}ms`);
@@ -298,7 +302,7 @@ test("shadow：照常问、记下结果，但不改 relevant（照旧按关键�
   try {
     fakeAnswer = { probs: { p618: 0.95 } };
     const tc = fakeTc("大促一共花了多少");
-    pick.startOntologyPick(tc);
+    submit.startSubmitDecisions(tc);
     await pick.settleOntologyPick(tc);
     assert.equal(tc.ontologyCatalog.pick.outcome.status, "decided");
     assert.deepEqual(slugs(tc), ["d11"], "关键词结果");
@@ -311,7 +315,7 @@ test("shadow：照常问、记下结果，但不改 relevant（照旧按关键�
 test("并行：发起后别的启动工作做了 350ms，判断（300ms）早已做完，提交前等的时间接近 0", async () => {
   fakeAnswer = { probs: { d11: 0.95 }, delayMs: 300 };
   const tc = fakeTc("光棍节那波");
-  pick.startOntologyPick(tc);
+  submit.startSubmitDecisions(tc);
   await sleep(350); // 子工具集、会话打开、模型配置……
   const waited = await pick.settleOntologyPick(tc);
   assert.ok(waited < 40, `提交前多等了 ${Math.round(waited)}ms`);
@@ -319,7 +323,7 @@ test("并行：发起后别的启动工作做了 350ms，判断（300ms）早已
   // 判断比别的启动工作慢时，只多等差额
   fakeAnswer = { probs: { d11: 0.95 }, delayMs: 400 };
   const tc2 = fakeTc("光棍节那波");
-  pick.startOntologyPick(tc2);
+  submit.startSubmitDecisions(tc2);
   await sleep(250);
   const waited2 = await pick.settleOntologyPick(tc2);
   assert.ok(waited2 > 100 && waited2 < 250, `只多等差额（约 150ms），实际 ${Math.round(waited2)}ms`);
@@ -343,7 +347,7 @@ test("事件循环被同步工作占住、超过预算时：已经到达的结�
   }));
   try {
     const tc = fakeTc("光棍节那波");
-    pick.startOntologyPick(tc);
+    submit.startSubmitDecisions(tc);
     await sleep(20); // 请求已经发出去
     const until = performance.now() + 750;
     while (performance.now() < until) {
@@ -364,36 +368,36 @@ test("不问的情况：开关关着、点名说中、接着问（这次对话�
   for (const [k, v] of [["KUMI_JEV_PICK", "off"], ["KUMI_DECIDE", "off"], ["KUMI_DECIDE_ONTOLOGY_PICK", "off"]]) {
     process.env[k] = v;
     const off = fakeTc("大促一共花了多少");
-    pick.startOntologyPick(off);
+    submit.startSubmitDecisions(off);
     await pick.settleOntologyPick(off);
     delete process.env[k];
     assert.equal(off.ontologyCatalog.pick, undefined, k);
     assert.deepEqual(slugs(off), ["d11"], "关着时照旧按关键词");
   }
   const named = fakeTc("618 的 ROAS");
-  pick.startOntologyPick(named);
+  submit.startSubmitDecisions(named);
   const cont = fakeTc("大促一共花了多少", { inUse: [D11.id] });
-  pick.startOntologyPick(cont);
+  submit.startSubmitDecisions(cont);
   const resumed = fakeTc("大促一共花了多少");
   resumed.pickOntology = undefined;
-  pick.startOntologyPick(resumed);
+  submit.startSubmitDecisions(resumed);
   assert.equal(fakeCalls.length, 0);
   // 在搭建里、或这句话明确要搭建：选场景用不上，不问
   const building = fakeTc("大促一共花了多少");
   building.build = { kind: "ontology", active: true };
-  pick.startOntologyPick(building);
+  submit.startSubmitDecisions(building);
   const buildAsk = fakeTc("帮我搭一个分析大促投放的本体");
-  pick.startOntologyPick(buildAsk);
+  submit.startSubmitDecisions(buildAsk);
   await pick.settleOntologyPick(buildAsk);
   assert.equal(buildAsk.ontologyCatalog.pick?.outcome?.status, "skipped");
   assert.equal(buildAsk.ontologyCatalog.pick?.handoff, undefined, "跳过时照旧按关键词");
   assert.equal(fakeCalls.length, 0);
   // 一次运行只判断一次
   const once = fakeTc("光棍节那波");
-  pick.startOntologyPick(once);
+  submit.startSubmitDecisions(once);
   const first = once.ontologyCatalog.pick;
   once.ontologyCatalog = { ...once.ontologyCatalog, pick: undefined };
-  pick.startOntologyPick(once);
+  submit.startSubmitDecisions(once);
   await first.handle.done;
   assert.equal(once.ontologyCatalog.pick, undefined, "重装目录后不再发起");
   assert.equal(fakeCalls.length, 1);

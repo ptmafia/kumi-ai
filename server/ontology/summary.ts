@@ -1,6 +1,6 @@
 // 系统提示词里的本体摘要（设计 §4.2；计划 M1-7、§0 第 16 条）：放在「## 运行约束」之后、技能目录之前。
 // - 内容确定：按名字排序，不带时间、对象数、「数据截至」（这些会变，会打破提示缓存；describe_ontology 给）。
-// - 预算 ≤ 3,000 tokens（按字符估算：汉字 / 假名每个约 1 个，其他约 4 个字符 1 个）；超了按「指标 → 类型 → 关系 → 说明」的顺序降级成只列名字；
+// - 预算 ≤ 3,000 tokens（按字符估算：汉字 / 假名 / 谚文每个约 1 个，泰文等其余非拉丁字母约 2 个字符 1 个，其他约 4 个字符 1 个）；超了按「指标 → 类型 → 关系 → 说明」的顺序降级成只列名字；
 //   只列名字还超（大本体，例如 100 个类型、300 个指标）就按「关系 → 指标 → 分群 → 类型」截短名单，写明「另有 N 个」，用 describe_ontology 的 q 查。
 //   属性从不进摘要（按需加载：describe_ontology 带 type 才看）。
 // - 框架文字按运行者的界面语言写（msg 源文案 + 词典），本体里的名字、说明是用户写的原文。
@@ -13,10 +13,15 @@ import { normalizeText } from "../../shared/ontology/normalize-text.ts";
 
 export const SUMMARY_TOKEN_BUDGET = 3000;
 
-/** 粗估 token：CJK 字符每个 1，其余每 4 个字符 1 */
+// 粗估用的文字系统（审计 #127，按 Unicode script，不按语言）：假名、汉字（基本区与扩展 A、兼容区）、全角形式、谚文每个约 1 个 token（前三类与原来一致，中日文估算不变）；
+// 其余非拉丁字母与组合符号（泰文、西里尔、阿拉伯、天城文…）约 2 个字符 1 个；拉丁字母、数字、标点、空白约 4 个字符 1 个。
+const TOKEN_WIDE = /[\u3040-\u30FF\u3400-\u9FFF\uF900-\uFAFF\uFF00-\uFFEF\p{Script=Hangul}]/gu;
+const TOKEN_OTHER = /(?=[\p{L}\p{M}])[^\p{Script=Latin}\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{Script=Hangul}\p{Script=Inherited}\uFF00-\uFFEF]/gu;
+/** 粗估 token：东亚宽字每个 1，其余非拉丁字母每 2 个字符 1，其余每 4 个字符 1 */
 export function estimateTokens(s: string): number {
-  const cjk = (s.match(/[぀-ヿ㐀-鿿豈-﫿＀-￯]/g) ?? []).length;
-  return cjk + Math.ceil((s.length - cjk) / 4);
+  const wide = (s.match(TOKEN_WIDE) ?? []).length;
+  const other = (s.match(TOKEN_OTHER) ?? []).length;
+  return wide + Math.ceil(other / 2) + Math.ceil((s.length - wide - other) / 4);
 }
 
 const byName = <T>(list: [string, T][]) => [...list].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));

@@ -10,7 +10,8 @@
       "inputKind": "model_answer",
       "expect": "泰文等不用空格分词的 script 也插零宽空格，粗体正常显示",
       "now": "星号原样露出",
-      "status": "todo"
+      "status": "must_pass",
+      "check": { "kind": "emphasis_render", "md": "**สรุป:**ยอดขาย", "html": "<p><strong>สรุป:</strong>ยอดขาย</p>" }
     },
     {
       "id": "r106-ko-1",
@@ -21,7 +22,8 @@
       "inputKind": "user_message",
       "expect": "「很短」按字素数算，长请求不再当原话作标题",
       "now": "判断错，原话直接当标题",
-      "status": "todo"
+      "status": "must_pass",
+      "check": { "kind": "task_title", "request": "그래도 화면이 비어 있어요", "build": { "kind": "app", "active": false, "target": { "name": "Ontology Atlas" } }, "title": { "kind": "continue", "target": "Ontology Atlas" } }
     },
     {
       "id": "r110-es-1",
@@ -32,7 +34,8 @@
       "inputKind": "card_label",
       "expect": "只看 required 决定是否标「可选」，不重复",
       "now": "后面又加一个「可选」，重复显示",
-      "status": "todo"
+      "status": "must_pass",
+      "check": { "kind": "optional_by_required", "title": "Marca" }
     },
     {
       "id": "r125-ko-1",
@@ -43,7 +46,8 @@
       "inputKind": "other",
       "expect": "按 script 判断非拉丁字母，换成基数说法",
       "now": "关系名原样拼进英文句子",
-      "status": "todo"
+      "status": "must_pass",
+      "check": { "kind": "link_short", "title": "포함", "cardinality": "one_to_many", "lang": "en", "text": "has many" }
     },
     {
       "id": "r133-es-1",
@@ -54,7 +58,8 @@
       "inputKind": "user_message",
       "expect": "按字素截断，客套词表照旧",
       "now": "保留了「Por favor」",
-      "status": "todo"
+      "status": "must_pass",
+      "check": { "kind": "request_phrase", "text": "Por favor, analiza las ventas del mes pasado por canal, región y tienda para todo el año", "startsWith": "Por favor, analiza", "maxGraphemes": 48 }
     },
     {
       "id": "r135-ko-1",
@@ -65,7 +70,8 @@
       "inputKind": "other",
       "expect": "按 script 判断、优先用错误码，具体原因显示给用户",
       "now": "显示「执行出错了（原始信息在详情里）」，原因被藏",
-      "status": "todo"
+      "status": "must_pass",
+      "check": { "kind": "tool_failure", "result": "권한이 없습니다", "failure": { "kind": "message", "text": "권한이 없습니다" } }
     },
     {
       "id": "r135-es-1",
@@ -76,7 +82,8 @@
       "inputKind": "other",
       "expect": "按 script 判断、优先用错误码，具体原因显示给用户",
       "now": "显示「执行出错了（原始信息在详情里）」，原因被藏",
-      "status": "todo"
+      "status": "must_pass",
+      "check": { "kind": "tool_failure", "result": "{\"error\":{\"code\":403,\"message\":\"Permiso denegado\"}}", "failure": { "kind": "http", "status": 403, "platformMessage": "Permiso denegado" } }
     },
     {
       "id": "r149-ko-1",
@@ -87,7 +94,8 @@
       "inputKind": "other",
       "expect": "优先读状态码归类，提示重新授权",
       "now": "归成 400，不提示重新授权",
-      "status": "todo"
+      "status": "must_pass",
+      "check": { "kind": "mcp_status", "text": "권한이 없습니다", "structured": { "error": { "code": 403, "message": "권한이 없습니다" } }, "status": 403 }
     }
   ]
 }

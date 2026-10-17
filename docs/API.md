@@ -33,9 +33,9 @@
 | POST | /auth/signup | 仅 `ALLOW_SIGNUP=true` 时开放 |
 | POST | /auth/logout | 退出 |
 | PATCH | /auth/locale | `{ locale: "zh" \| "en" \| "ja" }` 保存界面语言 |
-| GET | /me/memory | 个性化：`{ settings: { workspaceEnabled, memory, chatHistory }, items }`。`items` 是自己在这个工作空间的「关于你」（新确认的在前）：`{ id, content, category: role \| project \| preference \| routine \| other, origin: auto \| agent \| user, confidence, createdAt, confirmedAt, source: { sessionId, title } \| { deleted: true } \| null }`。只给登录的本人（API Key 403），别人（包括所有者）的看不到 |
+| GET | /me/memory | 个性化：`{ settings: { workspaceEnabled, memory, chatHistory }, items }`。`items` 是自己在这个工作空间的「关于你」（新确认的在前）：`{ id, content, category: role \| project \| preference \| routine \| other, origin: auto \| agent \| user, confidence, createdAt, confirmedAt, structure: { kind: preference \| definition \| format_rule \| fact, term?, aliases?, rule? } \| null, source: { sessionId, title } \| { deleted: true } \| null }`（`structure` 是写入时模型声明的结构，用户自己写的、还没补声明的为 `null`）。只给登录的本人（API Key 403），别人（包括所有者）的看不到 |
 | PATCH | /me/memory/settings | `{ memory?, chatHistory? }` 自己的「参考已保存的记忆」「参考聊天记录」开关；审计 `memory.settings`（只记开关） |
-| PATCH | /me/memory/:id | `{ content?, category? }` 改自己的一条（内容过同样的规则：密钥、个人信息、业务数字、一次性请求 400）；改完 `origin = user` |
+| PATCH | /me/memory/:id | `{ content?, category? }` 改自己的一条（内容过格式规则：像密钥的串、邮箱、电话、证件号、卡号 400；用户自己写的没有模型声明，不按词猜密码 / 业务数字）；改完 `origin = user`，内容变了 `structure` 清空（后台整理再补） |
 | DELETE | /me/memory/:id | 删自己的一条；不是自己的 404 |
 | DELETE | /me/memory?confirm=1 | 清空全部：删条目、清空对话摘要正文（整理进度保留，旧对话不再被整理）；不带 `confirm=1` 400。返回 `{ memories, summaries }`；审计 `memory.clear`（只记条数） |
 | GET | /me/memory/export | 导出自己的条目与对话摘要（JSON 附件 `kumi-memory.json`） |

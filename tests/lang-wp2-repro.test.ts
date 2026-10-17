@@ -7,6 +7,20 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { gateTraceOf, replyLanguage, REPLY_LANGS, type ReplyLang } from "../shared/eval-gate.ts";
 import { WP5_CHECKERS } from "./lang-wp5-checkers.ts";
+import { createElement as h } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+import { fixCjkEmphasis, rehypeStripZwsp } from "../src/features/conversation/cjkEmphasis.ts";
+import { autoTaskTitle, requestPhrase } from "../shared/auto-task-title.ts";
+import { SchemaForm } from "../src/components/SchemaForm.tsx";
+import * as schemaForm from "../shared/schema-form.ts";
+import { linkShort } from "../shared/ontology/readable.ts";
+import { translate, type Locale } from "../shared/i18n/index.ts";
+import { graphemeLength } from "../shared/text/segment.ts";
+import { toolFailure } from "../shared/tool-error.ts";
+import { toCallResult } from "../server/ontology/mcp-source.ts";
+import { memoryDefinitionHits, memoryFormatEntries, memoryRejectReason, parseMemoryDeclaration, type MemoryEntry } from "../shared/personal-memory.ts";
 
 const DIR = new URL("./fixtures/lang-repro/", import.meta.url).pathname;
 const LANGS = new Set(["zh", "en", "ja", "ko", "es", "de", "fr", "pt-BR", "th", "vi", "id", "zh-en", "ja-en", "ko-en", "es-en", "multi"]);
@@ -32,6 +46,67 @@ const CHECKERS: Record<string, (c: Record<string, unknown>) => string[]> = {
   },
   // WP5 · #2 #3 #27 #31 #35 #92 #105 #109：卡片结构字段（period / _date / _role / field / limit / compare / 退订按结构）
   ...WP5_CHECKERS,
+  // WP20 · #98：粗体定界符旁按文字系统插零宽空格
+  emphasis_render: (c) => {
+    const html = renderToStaticMarkup(h(ReactMarkdown, { remarkPlugins: [remarkGfm], rehypePlugins: [rehypeStripZwsp] }, fixCjkEmphasis(String(c.md))));
+    return html === c.html ? [] : [`渲染成 ${html}`];
+  },
+  // WP20 · #106：兜底标题「很短」按字素数算
+  task_title: (c) => {
+    const got = autoTaskTitle(String(c.request), c.build as never);
+    return JSON.stringify(got) === JSON.stringify(c.title) ? [] : [`标题是 ${JSON.stringify(got)}`];
+  },
+  // WP20 · #110：「可选」只看 required——非必填标一个、必填不标；不按标题文字认
+  optional_by_required: (c) => {
+    const render = (required: string[]) => renderToStaticMarkup(h(SchemaForm, { schema: { type: "object", required, properties: { f: { type: "string", title: String(c.title) } } } as never, value: {}, onChange: () => {}, idPrefix: "r" }));
+    const marks = (html: string) => html.split("（可选）").length - 1;
+    const out: string[] = [];
+    if (marks(render([])) !== 1) out.push(`非必填标了 ${marks(render([]))} 个「可选」`);
+    if (marks(render(["f"])) !== 0) out.push("必填也标了「可选」");
+    if ("hasOptionalMark" in schemaForm) out.push("还有按标题文字认「可选」的规则");
+    return out;
+  },
+  // WP20 · #125：关系名与界面文字系统对不上时换成基数说法
+  link_short: (c) => {
+    const p = linkShort({ title: String(c.title), cardinality: c.cardinality as never }, c.lang as Locale);
+    const got = translate(c.lang as Locale, p.source, p.params as Record<string, string | number>);
+    return got === c.text ? [] : [`短句是 ${got}`];
+  },
+  // WP20 · #133：标题按字素截断，客套词表照旧
+  request_phrase: (c) => {
+    const got = requestPhrase(String(c.text));
+    const out: string[] = [];
+    if (!got.startsWith(String(c.startsWith))) out.push(`开头不是 ${c.startsWith}：${got}`);
+    if (graphemeLength(got) > Number(c.maxGraphemes)) out.push(`超过 ${c.maxGraphemes} 个字素：${got}`);
+    return out;
+  },
+  // WP20 · #135：非拉丁字母写的原因照原样给人看；带错误码的按错误码说
+  tool_failure: (c) => {
+    const got = toolFailure(String(c.result));
+    return JSON.stringify(got) === JSON.stringify(c.failure) ? [] : [`归成 ${JSON.stringify(got)}`];
+  },
+  // WP20 · #149：MCP 报错先读结构化状态码
+  mcp_status: (c) => {
+    const got = toCallResult({ isError: true, content: [{ type: "text", text: String(c.text) }], structuredContent: c.structured }, 1e6).status;
+    return got === c.status ? [] : [`状态是 ${got}`];
+  },
+  // WP4 · #7：模型写记忆时声明 flags，服务端按声明拒绝（格式规则另查）；声明本身要过核对
+  memory_reject: (c) => {
+    const d = parseMemoryDeclaration(c.decl);
+    if (!d.ok) return [`声明没过核对：${d.errors.map((e) => e.field).join(",")}`];
+    const got = memoryRejectReason(String(c.content), { agentWritten: true, flags: d.decl.flags });
+    return got === c.reason ? [] : [`期望拒绝 ${c.reason}，实际 ${got ?? "写入"}`];
+  },
+  // WP4 · #47：按写入时声明的 term / aliases 认出这句话里的说法
+  memory_definition: (c) => {
+    const got = memoryDefinitionHits(c.memories as MemoryEntry[], String(c.text)).map((x) => x.term);
+    return JSON.stringify(got) === JSON.stringify(c.terms) ? [] : [`期望 ${JSON.stringify(c.terms)}，实际 ${JSON.stringify(got)}`];
+  },
+  // WP4 · #96：声明为 format_rule 的记忆，问数时照写（与怎么问无关）
+  memory_format: (c) => {
+    const got = memoryFormatEntries(c.memories as MemoryEntry[]);
+    return JSON.stringify(got) === JSON.stringify(c.rules) ? [] : [`期望 ${JSON.stringify(c.rules)}，实际 ${JSON.stringify(got)}`];
+  },
 };
 
 test("E-repro 例句格式：字段齐全、id 唯一、状态合法、must_pass 都有判法", () => {

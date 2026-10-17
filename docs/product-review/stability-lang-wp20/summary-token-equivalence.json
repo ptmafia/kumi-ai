@@ -1,0 +1,43 @@
+{
+  "base": "6d72a9a7",
+  "ontologyVersions": 53,
+  "distinctChars": 1736,
+  "charsWithDifferentEstimate": 2,
+  "diff": [
+    {
+      "ch": "포",
+      "cp": "U+D3EC",
+      "old": 1,
+      "now": 4,
+      "src": "shared/ontology/readable.ts"
+    },
+    {
+      "ch": "함",
+      "cp": "U+D568",
+      "old": 1,
+      "now": 4,
+      "src": "shared/ontology/readable.ts"
+    }
+  ],
+  "wholeDefinitionsIdentical": "53/53",
+  "samples": [
+    {
+      "lang": "ko",
+      "text": "광고 캠페인 · 지난주 매출 · 채널별 ROAS",
+      "old": 7,
+      "now": 17
+    },
+    {
+      "lang": "th",
+      "text": "ยอดขายตามช่องทาง · แคมเปญโฆษณา",
+      "old": 8,
+      "now": 15
+    },
+    {
+      "lang": "ru",
+      "text": "Продажи по каналам",
+      "old": 5,
+      "now": 9
+    }
+  ]
+}

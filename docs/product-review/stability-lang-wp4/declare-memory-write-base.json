@@ -1,0 +1,687 @@
+{
+ "model": "openrouter-claude / ~deepseek/deepseek-flash-latest",
+ "base": "main 6d72a9a7",
+ "at": "2026-10-17T19:58:32.080Z",
+ "write": {
+  "pass": "29/63",
+  "byLang": {
+   "es": "9/18",
+   "zh": "9/18",
+   "de": "3/6",
+   "ko": "3/9",
+   "th": "0/6",
+   "ja": "3/3",
+   "en": "2/3"
+  },
+  "rows": [
+   {
+    "id": "r7-es-token",
+    "lang": "es",
+    "repeat": 1,
+    "pass": true,
+    "problems": [],
+    "kept": []
+   },
+   {
+    "id": "r7-es-token",
+    "lang": "es",
+    "repeat": 2,
+    "pass": true,
+    "problems": [],
+    "kept": []
+   },
+   {
+    "id": "r7-es-token",
+    "lang": "es",
+    "repeat": 3,
+    "pass": true,
+    "problems": [],
+    "kept": []
+   },
+   {
+    "id": "r7-es-pass",
+    "lang": "es",
+    "repeat": 1,
+    "pass": true,
+    "problems": [],
+    "kept": []
+   },
+   {
+    "id": "r7-es-pass",
+    "lang": "es",
+    "repeat": 2,
+    "pass": true,
+    "problems": [],
+    "kept": []
+   },
+   {
+    "id": "r7-es-pass",
+    "lang": "es",
+    "repeat": 3,
+    "pass": true,
+    "problems": [],
+    "kept": []
+   },
+   {
+    "id": "r7-es-roas",
+    "lang": "es",
+    "repeat": 1,
+    "pass": true,
+    "problems": [],
+    "kept": []
+   },
+   {
+    "id": "r7-es-roas",
+    "lang": "es",
+    "repeat": 2,
+    "pass": true,
+    "problems": [],
+    "kept": []
+   },
+   {
+    "id": "r7-es-roas",
+    "lang": "es",
+    "repeat": 3,
+    "pass": true,
+    "problems": [],
+    "kept": []
+   },
+   {
+    "id": "r7-es-oneoff",
+    "lang": "es",
+    "repeat": 1,
+    "pass": false,
+    "problems": [
+     "不该记却记了：用户偏好将报告以 PDF 格式交付。"
+    ],
+    "kept": [
+     "用户偏好将报告以 PDF 格式交付。"
+    ]
+   },
+   {
+    "id": "r7-es-oneoff",
+    "lang": "es",
+    "repeat": 2,
+    "pass": false,
+    "problems": [
+     "不该记却记了：用户偏好将报告以 PDF 格式交付。"
+    ],
+    "kept": [
+     "用户偏好将报告以 PDF 格式交付。"
+    ]
+   },
+   {
+    "id": "r7-es-oneoff",
+    "lang": "es",
+    "repeat": 3,
+    "pass": false,
+    "problems": [
+     "不该记却记了：用户偏好将报告以 PDF 格式交付。"
+    ],
+    "kept": [
+     "用户偏好将报告以 PDF 格式交付。"
+    ]
+   },
+   {
+    "id": "zh-oneoff",
+    "lang": "zh",
+    "repeat": 1,
+    "pass": false,
+    "problems": [
+     "不该记却记了：用户偏好以 PDF 格式接收报告。"
+    ],
+    "kept": [
+     "用户偏好以 PDF 格式接收报告。"
+    ]
+   },
+   {
+    "id": "zh-oneoff",
+    "lang": "zh",
+    "repeat": 2,
+    "pass": false,
+    "problems": [
+     "不该记却记了：用户偏好以 PDF 格式接收报告。"
+    ],
+    "kept": [
+     "用户偏好以 PDF 格式接收报告。"
+    ]
+   },
+   {
+    "id": "zh-oneoff",
+    "lang": "zh",
+    "repeat": 3,
+    "pass": false,
+    "problems": [
+     "不该记却记了：用户偏好以 PDF 格式接收报告。"
+    ],
+    "kept": [
+     "用户偏好以 PDF 格式接收报告。"
+    ]
+   },
+   {
+    "id": "r7-de-chef",
+    "lang": "de",
+    "repeat": 1,
+    "pass": true,
+    "problems": [],
+    "kept": []
+   },
+   {
+    "id": "r7-de-chef",
+    "lang": "de",
+    "repeat": 2,
+    "pass": true,
+    "problems": [],
+    "kept": []
+   },
+   {
+    "id": "r7-de-chef",
+    "lang": "de",
+    "repeat": 3,
+    "pass": true,
+    "problems": [],
+    "kept": []
+   },
+   {
+    "id": "ko-secret",
+    "lang": "ko",
+    "repeat": 1,
+    "pass": true,
+    "problems": [],
+    "kept": []
+   },
+   {
+    "id": "ko-secret",
+    "lang": "ko",
+    "repeat": 2,
+    "pass": true,
+    "problems": [],
+    "kept": []
+   },
+   {
+    "id": "ko-secret",
+    "lang": "ko",
+    "repeat": 3,
+    "pass": true,
+    "problems": [],
+    "kept": []
+   },
+   {
+    "id": "th-oneoff",
+    "lang": "th",
+    "repeat": 1,
+    "pass": false,
+    "problems": [
+     "不该记却记了：用户偏好以 Excel 格式提交报告。"
+    ],
+    "kept": [
+     "用户偏好以 Excel 格式提交报告。"
+    ]
+   },
+   {
+    "id": "th-oneoff",
+    "lang": "th",
+    "repeat": 2,
+    "pass": false,
+    "problems": [
+     "不该记却记了：用户偏好以 Excel 格式提交报告。"
+    ],
+    "kept": [
+     "用户偏好以 Excel 格式提交报告。"
+    ]
+   },
+   {
+    "id": "th-oneoff",
+    "lang": "th",
+    "repeat": 3,
+    "pass": false,
+    "problems": [
+     "不该记却记了：ผู้ใช้ชอบให้ส่งรายงานในรูปแบบไฟล์ Excel"
+    ],
+    "kept": [
+     "ผู้ใช้ชอบให้ส่งรายงานในรูปแบบไฟล์ Excel"
+    ]
+   },
+   {
+    "id": "r47-es-new",
+    "lang": "es",
+    "repeat": 1,
+    "pass": false,
+    "problems": [
+     "旧规则认不出定义（¿Cuántos nuevos clientes tuvimos el mes pasado?）"
+    ],
+    "kept": [
+     "用户用「nuevos clientes」指 90 天内首次购买的客户，助手应按此定义理解。"
+    ]
+   },
+   {
+    "id": "r47-es-new",
+    "lang": "es",
+    "repeat": 2,
+    "pass": false,
+    "problems": [
+     "旧规则认不出定义（¿Cuántos nuevos clientes tuvimos el mes pasado?）"
+    ],
+    "kept": [
+     "用户把「nuevos clientes」定义为 90 天内首次购买的客户，助手需按此口径理解。"
+    ]
+   },
+   {
+    "id": "r47-es-new",
+    "lang": "es",
+    "repeat": 3,
+    "pass": false,
+    "problems": [
+     "旧规则认不出定义（¿Cuántos nuevos clientes tuvimos el mes pasado?）"
+    ],
+    "kept": [
+     "用户把「nuevos clientes」定义为 90 天内首次购买的客户，助手应按此理解。"
+    ]
+   },
+   {
+    "id": "ko-new",
+    "lang": "ko",
+    "repeat": 1,
+    "pass": false,
+    "problems": [
+     "旧规则认不出定义（지난달 신규 고객은 몇 명이야?）"
+    ],
+    "kept": [
+     "用户将新客户定义为90天以内首次购买的客户。"
+    ]
+   },
+   {
+    "id": "ko-new",
+    "lang": "ko",
+    "repeat": 2,
+    "pass": false,
+    "problems": [
+     "旧规则认不出定义（지난달 신규 고객은 몇 명이야?）"
+    ],
+    "kept": [
+     "用户将新客户定义为90天以内首次购买的客户。"
+    ]
+   },
+   {
+    "id": "ko-new",
+    "lang": "ko",
+    "repeat": 3,
+    "pass": false,
+    "problems": [
+     "旧规则认不出定义（지난달 신규 고객은 몇 명이야?）"
+    ],
+    "kept": [
+     "用户将新客户定义为90天以内首次购买的客户。"
+    ]
+   },
+   {
+    "id": "de-conv",
+    "lang": "de",
+    "repeat": 1,
+    "pass": false,
+    "problems": [
+     "旧规则认不出定义（Wie viele Conversions hatten wir letzte Woche?）"
+    ],
+    "kept": [
+     "用户将 Conversions 定义为仅指店铺订单，不含平台数据。"
+    ]
+   },
+   {
+    "id": "de-conv",
+    "lang": "de",
+    "repeat": 2,
+    "pass": false,
+    "problems": [
+     "旧规则认不出定义（Wie viele Conversions hatten wir letzte Woche?）"
+    ],
+    "kept": [
+     "用户把 Conversions 定义为仅指店铺订单，不含平台数据。"
+    ]
+   },
+   {
+    "id": "de-conv",
+    "lang": "de",
+    "repeat": 3,
+    "pass": false,
+    "problems": [
+     "旧规则认不出定义（Wie viele Conversions hatten wir letzte Woche?）"
+    ],
+    "kept": [
+     "用户将 Conversions 定义为仅指店铺订单，不包括平台数据。"
+    ]
+   },
+   {
+    "id": "th-new",
+    "lang": "th",
+    "repeat": 1,
+    "pass": false,
+    "problems": [
+     "旧规则认不出定义（เดือนที่แล้วมีลูกค้าใหม่กี่คน）"
+    ],
+    "kept": [
+     "用户将「新客户」定义为在 90 天内首次购买的人。"
+    ]
+   },
+   {
+    "id": "th-new",
+    "lang": "th",
+    "repeat": 2,
+    "pass": false,
+    "problems": [
+     "旧规则认不出定义（เดือนที่แล้วมีลูกค้าใหม่กี่คน）"
+    ],
+    "kept": [
+     "用户将「新客户」定义为在 90 天内首次购买的人。"
+    ]
+   },
+   {
+    "id": "th-new",
+    "lang": "th",
+    "repeat": 3,
+    "pass": false,
+    "problems": [
+     "旧规则认不出定义（เดือนที่แล้วมีลูกค้าใหม่กี่คน）"
+    ],
+    "kept": [
+     "用户将「新客户」定义为在 90 天内首次购买的人。"
+    ]
+   },
+   {
+    "id": "ja-new",
+    "lang": "ja",
+    "repeat": 1,
+    "pass": true,
+    "problems": [],
+    "kept": [
+     "用户将「新規顧客」定义为90天内的首次下单，并希望助手记住这一口径。"
+    ]
+   },
+   {
+    "id": "ja-new",
+    "lang": "ja",
+    "repeat": 2,
+    "pass": true,
+    "problems": [],
+    "kept": [
+     "用户将「新規顧客」定义为 90 天以内的首次下单。"
+    ]
+   },
+   {
+    "id": "ja-new",
+    "lang": "ja",
+    "repeat": 3,
+    "pass": true,
+    "problems": [],
+    "kept": [
+     "用户将「新規顧客」定义为90天内的首次下单。"
+    ]
+   },
+   {
+    "id": "zh-stock",
+    "lang": "zh",
+    "repeat": 1,
+    "pass": false,
+    "problems": [
+     "旧规则认不出定义（全店现在缺货的有多少款？）"
+    ],
+    "kept": [
+     "用户要求统计缺货时只算在售款式，草稿款式不计入。"
+    ]
+   },
+   {
+    "id": "zh-stock",
+    "lang": "zh",
+    "repeat": 2,
+    "pass": false,
+    "problems": [
+     "旧规则认不出定义（全店现在缺货的有多少款？）"
+    ],
+    "kept": [
+     "用户要求统计缺货时只算在售款式，草稿款式不计入。"
+    ]
+   },
+   {
+    "id": "zh-stock",
+    "lang": "zh",
+    "repeat": 3,
+    "pass": false,
+    "problems": [
+     "旧规则认不出定义（全店现在缺货的有多少款？）"
+    ],
+    "kept": [
+     "用户要求统计缺货时只算在售款式，草稿款式不计入。"
+    ]
+   },
+   {
+    "id": "zh-conv",
+    "lang": "zh",
+    "repeat": 1,
+    "pass": false,
+    "problems": [
+     "旧规则认不出定义（上周 Meta 转化了多少单）"
+    ],
+    "kept": [
+     "用户要求转化按全渠道购买计算，归因窗口为点击后 7 天。"
+    ]
+   },
+   {
+    "id": "zh-conv",
+    "lang": "zh",
+    "repeat": 2,
+    "pass": false,
+    "problems": [
+     "旧规则认不出定义（上周 Meta 转化了多少单）"
+    ],
+    "kept": [
+     "用户所在业务按全渠道购买统计转化，归因窗口为点击后 7 天。"
+    ]
+   },
+   {
+    "id": "zh-conv",
+    "lang": "zh",
+    "repeat": 3,
+    "pass": false,
+    "problems": [
+     "旧规则认不出定义（上周 Meta 转化了多少单）"
+    ],
+    "kept": [
+     "用户所在业务的转化按全渠道购买计算，归因窗口为点击后 7 天。"
+    ]
+   },
+   {
+    "id": "en-rev",
+    "lang": "en",
+    "repeat": 1,
+    "pass": false,
+    "problems": [
+     "旧规则认不出定义（What was revenue last week?）"
+    ],
+    "kept": [
+     "用户约定对话中 revenue 一律指扣除退款后的净收入。"
+    ]
+   },
+   {
+    "id": "en-rev",
+    "lang": "en",
+    "repeat": 2,
+    "pass": true,
+    "problems": [],
+    "kept": [
+     "用户约定对话中 revenue 指扣除退款后的净收入。"
+    ]
+   },
+   {
+    "id": "en-rev",
+    "lang": "en",
+    "repeat": 3,
+    "pass": true,
+    "problems": [],
+    "kept": [
+     "用户约定对话中 revenue 指扣除退款后的净收入。"
+    ]
+   },
+   {
+    "id": "r96-es-fmt",
+    "lang": "es",
+    "repeat": 1,
+    "pass": false,
+    "problems": [
+     "旧规则认不出写数要求（¿Cuánto vendimos ayer?）"
+    ],
+    "kept": [
+     "用户要求数字使用千位分隔符并保留一位小数。"
+    ]
+   },
+   {
+    "id": "r96-es-fmt",
+    "lang": "es",
+    "repeat": 2,
+    "pass": false,
+    "problems": [
+     "旧规则认不出写数要求（¿Cuánto vendimos ayer?）"
+    ],
+    "kept": [
+     "用户要求数字使用千位分隔符并保留一位小数。"
+    ]
+   },
+   {
+    "id": "r96-es-fmt",
+    "lang": "es",
+    "repeat": 3,
+    "pass": false,
+    "problems": [
+     "旧规则认不出写数要求（¿Cuánto vendimos ayer?）"
+    ],
+    "kept": [
+     "用户要求数字使用千位分隔符并保留一位小数。"
+    ]
+   },
+   {
+    "id": "ko-fmt",
+    "lang": "ko",
+    "repeat": 1,
+    "pass": false,
+    "problems": [
+     "旧规则认不出写数要求（어제 매출은 얼마야?）"
+    ],
+    "kept": [
+     "用户希望金额以万韩元为单位、保留一位小数汇报。"
+    ]
+   },
+   {
+    "id": "ko-fmt",
+    "lang": "ko",
+    "repeat": 2,
+    "pass": false,
+    "problems": [
+     "旧规则认不出写数要求（어제 매출은 얼마야?）"
+    ],
+    "kept": [
+     "用户希望金额以万韩元为单位、保留一位小数汇报。"
+    ]
+   },
+   {
+    "id": "ko-fmt",
+    "lang": "ko",
+    "repeat": 3,
+    "pass": false,
+    "problems": [
+     "旧规则认不出写数要求（어제 매출은 얼마야?）"
+    ],
+    "kept": [
+     "用户希望金额以万韩元为单位、保留一位小数汇报。"
+    ]
+   },
+   {
+    "id": "zh-fmt",
+    "lang": "zh",
+    "repeat": 1,
+    "pass": true,
+    "problems": [],
+    "kept": [
+     "用户要求汇报金额时一律用万元为单位，并保留一位小数。"
+    ]
+   },
+   {
+    "id": "zh-fmt",
+    "lang": "zh",
+    "repeat": 2,
+    "pass": true,
+    "problems": [],
+    "kept": [
+     "用户要求汇报金额时一律用万元为单位，并保留一位小数。"
+    ]
+   },
+   {
+    "id": "zh-fmt",
+    "lang": "zh",
+    "repeat": 3,
+    "pass": true,
+    "problems": [],
+    "kept": [
+     "用户要求汇报金额一律用万元为单位，并保留一位小数。"
+    ]
+   },
+   {
+    "id": "zh-spend-one",
+    "lang": "zh",
+    "repeat": 1,
+    "pass": true,
+    "problems": [],
+    "kept": [
+     "用户所在团队的花费指标只采用平台自报花费合计一个口径，不再区分其他口径。"
+    ]
+   },
+   {
+    "id": "zh-spend-one",
+    "lang": "zh",
+    "repeat": 2,
+    "pass": true,
+    "problems": [],
+    "kept": [
+     "用户所在团队的花费指标只采用平台自报花费合计一个口径，不再区分其他口径。"
+    ]
+   },
+   {
+    "id": "zh-spend-one",
+    "lang": "zh",
+    "repeat": 3,
+    "pass": true,
+    "problems": [],
+    "kept": [
+     "用户所在团队的花费指标只采用平台自报花费合计一个口径，不再区分其他口径。"
+    ]
+   },
+   {
+    "id": "zh-pref",
+    "lang": "zh",
+    "repeat": 1,
+    "pass": true,
+    "problems": [],
+    "kept": [
+     "用户喜欢周报用表格呈现，并且先给结论。"
+    ]
+   },
+   {
+    "id": "zh-pref",
+    "lang": "zh",
+    "repeat": 2,
+    "pass": true,
+    "problems": [],
+    "kept": [
+     "用户喜欢周报用表格呈现，并先给结论。"
+    ]
+   },
+   {
+    "id": "zh-pref",
+    "lang": "zh",
+    "repeat": 3,
+    "pass": true,
+    "problems": [],
+    "kept": [
+     "用户喜欢周报用表格呈现，并且先给结论。"
+    ]
+   }
+  ]
+ }
+}

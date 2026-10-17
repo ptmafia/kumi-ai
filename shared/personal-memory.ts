@@ -1,9 +1,12 @@
 // 个人记忆「关于你」的规则（设计 docs/superpowers/specs/2026-10-12-personal-memory-design.md）：前后端共用的纯函数。
 //   - 类别：角色 / 项目 / 偏好 / 常做的事 / 其他；
-//   - 不记的内容（后台整理与 remember 工具都过这一道）：像密钥、Token、密码的；个人信息（邮箱、手机号、证件号、银行卡）；别人的个人信息；
-//     本体里会变的业务数字（金额、百分比、ROAS 这类指标值，以本体为准）；一次性的临时请求；
-//   - 去重相似度（中文按字对、英文按词）、关键词切分与打分（参考聊天记录的关键词检索）、话题变化、注入时的裁剪。
+//   - 不记的内容（后台整理与 remember 工具都过这一道）：格式像密钥、邮箱、电话、证件号、卡号的（规则）；模型声明为密钥、别人的个人信息、
+//     会变的业务数字（以本体为准）、一次性请求的（flags，见下方「写入时的结构声明」）；
+//   - 去重相似度（按 Intl.Segmenter 分词）、关键词切分与打分（参考聊天记录的关键词检索）、话题变化、注入时的裁剪。
 import { msg } from "./i18n/index.ts";
+import { MEMORY_KINDS, checkEnum, declaredError, type DeclaredError, type MemoryFlags, type MemoryKind } from "./declared/index.ts";
+import { fold } from "./text/fold.ts";
+import { graphemeLength, words } from "./text/segment.ts";
 import { implementationLeaks } from "./implementation-leak.ts";
 import { markupKinds } from "./tool-markup.ts";
 
@@ -47,6 +50,8 @@ export type PersonalMemoryItem = {
   confidence: number;
   createdAt: number;
   confirmedAt: number;
+  /** 写入时声明的结构（语言无关设计 3.1）；用户自己写的、还没补声明的为 null */
+  structure?: MemoryStructure | null;
   source: { sessionId: string; title: string } | { deleted: true } | null;
 };
 /** 个性化的开关：workspaceEnabled = 工作空间所有者有没有整体打开 */
@@ -54,66 +59,172 @@ export type PersonalMemorySettings = { workspaceEnabled: boolean; memory: boolea
 
 export type MemoryRejectReason = "empty" | "too_long" | "secret" | "pii" | "others_pii" | "business_number" | "one_off" | "implementation";
 
-// i18n-ignore：以下都是匹配规则，不是界面文案
+// ---------------------------------------------------------------- 写入时的结构声明（语言无关设计 3.1「记忆」行，审计 #7 #47 #96）
+//
+// remember 工具与后台整理写记忆时由模型声明结构：kind（偏好 / 定义 / 写数要求 / 事实）、定义的说法 term 与别名 aliases（可以是多种语言）、
+// 一句话的规则 rule，以及四个拦截标记 flags。服务端只做确定性的事：
+//   - flags 任一为真就不写（密钥 / 别人的个人信息 / 会变的业务数字 / 一次性请求）——「是不是这类」要理解意思，交给模型；
+//   - 与语言无关的格式规则照旧（像密钥的串、邮箱、电话、证件号、卡号），不管声明怎么写；
+//   - 「哪条记忆定义了这句话里的说法」按 term / aliases 做子串匹配（shared/text/fold.ts），不再从记忆原文里猜「X 指 Y」。
+// 没声明 ≠ 没问题：模型写的记忆缺了 kind 或 flags 就退回（fail-closed，设计 3.1 原则 3）。
+
+/** 记忆的结构（存在库里；flags 只在写入时用，不存） */
+export type MemoryStructure = { kind: MemoryKind; term?: string; aliases?: string[]; rule?: string };
+/** 模型写记忆时的完整声明 */
+export type MemoryDeclaration = MemoryStructure & { flags: MemoryFlags };
+/** 注入 / 匹配时看的一条记忆：没有结构的（用户在设置页写的、旧的）kind 为空 */
+export type MemoryEntry = { content: string; kind?: MemoryKind | null; term?: string; aliases?: string[]; rule?: string };
+
+export type { MemoryFlags, MemoryKind };
+export const MEMORY_FLAG_KEYS = ["secret", "others_pii", "business_number", "one_off"] as const satisfies readonly (keyof MemoryFlags)[];
+export const NO_MEMORY_FLAGS: MemoryFlags = { secret: false, others_pii: false, business_number: false, one_off: false };
+const TERM_MAX = 40;
+const ALIASES_MAX = 8;
+const RULE_MAX = 200;
+
+const cleanText = (v: unknown, max: number): string | undefined => {
+  if (typeof v !== "string") return undefined;
+  const t = v.replace(/\s+/g, " ").trim();
+  return t ? t.slice(0, max) : undefined;
+};
+
+/**
+ * 核对并整理模型的声明（field 是退回时的字段前缀，例如 remember 的参数就是空串、整理结果是 memories[2]）。
+ * 必填：kind（枚举）、flags 的四个布尔；kind = definition 时 term 必填且至少 2 个字素。别名去空、去重（按 fold）、最多 8 个。
+ */
+export function parseMemoryDeclaration(v: unknown, field = ""): { ok: true; decl: MemoryDeclaration } | { ok: false; errors: DeclaredError[] } {
+  const at = (k: string) => (field ? `${field}.${k}` : k);
+  const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
+  const errors: DeclaredError[] = [];
+  const kindErr = checkEnum(at("kind"), o.kind, MEMORY_KINDS);
+  if (kindErr) errors.push(kindErr);
+  const f = (o.flags && typeof o.flags === "object" ? o.flags : null) as Record<string, unknown> | null;
+  const missingFlags = MEMORY_FLAG_KEYS.filter((k) => typeof f?.[k] !== "boolean");
+  if (missingFlags.length)
+    errors.push(declaredError("missing", at("flags"), `Declare flags as booleans: ${MEMORY_FLAG_KEYS.join(", ")} (missing: ${missingFlags.join(", ")}). Set true when the memory contains that kind of content.`));
+  const term = cleanText(o.term, TERM_MAX);
+  if (o.kind === "definition" && (!term || graphemeLength(fold(term)) < 2))
+    errors.push(declaredError("missing", at("term"), "A definition needs term: the word or phrase being defined, as the user says it (at least 2 characters)."));
+  if (errors.length) return { ok: false, errors };
+  const seen = new Set(term ? [fold(term)] : []);
+  const aliases: string[] = [];
+  for (const a of Array.isArray(o.aliases) ? o.aliases : []) {
+    const t = cleanText(a, TERM_MAX);
+    if (!t || graphemeLength(fold(t)) < 2 || seen.has(fold(t))) continue;
+    seen.add(fold(t));
+    aliases.push(t);
+    if (aliases.length >= ALIASES_MAX) break;
+  }
+  const rule = cleanText(o.rule, RULE_MAX);
+  const flags = Object.fromEntries(MEMORY_FLAG_KEYS.map((k) => [k, f![k] === true])) as MemoryFlags;
+  return { ok: true, decl: { kind: o.kind as MemoryKind, ...(term ? { term } : {}), ...(aliases.length ? { aliases } : {}), ...(rule ? { rule } : {}), flags } };
+}
+
+/** 只留要存的结构（去掉 flags） */
+export function memoryStructure(d: MemoryDeclaration): MemoryStructure {
+  return { kind: d.kind, ...(d.term ? { term: d.term } : {}), ...(d.aliases?.length ? { aliases: d.aliases } : {}), ...(d.rule ? { rule: d.rule } : {}) };
+}
+
+/** 声明里标了哪类不该记的内容（按固定顺序取第一个） */
+export function flaggedReason(flags: MemoryFlags | undefined): MemoryRejectReason | null {
+  if (!flags) return null;
+  for (const k of MEMORY_FLAG_KEYS) if (flags[k]) return k;
+  return null;
+}
+
+// i18n-ignore：结构（与语言无关的格式规则：像密钥的串，没命中时由声明的 flags.secret 拦）
 const SECRET_PATTERNS: RegExp[] = [
   /\b(?:sk|pk|rk)-[A-Za-z0-9_-]{8,}/, // OpenAI 风格的 Key
   /\b(?:ghp|gho|ghu|ghs|github_pat|xox[abpr]|glpat)[-_][A-Za-z0-9_-]{10,}/i, // 代码托管 / 聊天平台的令牌
   /\bAKIA[0-9A-Z]{12,}/, // 云平台访问密钥
   /\bBearer\s+[A-Za-z0-9._~+/-]{8,}/i,
   /\beyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}\./, // JWT
-  /(?:api[\s_-]?key|access[\s_-]?key|secret|token|password|passwd|pwd|密码|口令|密钥|秘钥|令牌|验证码|パスワード)\s*(?:[:：=]|是|为|は)\s*\S+/i,
   /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
 ];
-// i18n-ignore：匹配规则
+// i18n-ignore：结构（格式规则：邮箱、电话、证件号、卡号的写法；没命中时由声明的 flags 拦）
 const PII_PATTERNS: RegExp[] = [
   /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/, // 邮箱
   /(?<!\d)1[3-9]\d{9}(?!\d)/, // 中国大陆手机号
   /\+\d{1,3}[\s-]?\d{2,4}[\s-]?\d{3,4}[\s-]?\d{3,4}/, // 国际电话
   /(?<!\d)\d{17}[\dXx](?!\d)/, // 身份证号
   /(?<!\d)\d{16,19}(?!\d)/, // 银行卡号
-  /(?:身份证|护照号|社保号|住址|家庭地址|家住|マイナンバー)/,
-];
-// i18n-ignore：匹配规则（别人 + 个人信息）
-const OTHERS_PII =
-  /(?:他|她|同事|老板|上司|领导|客户|朋友|家人|父母|爸爸|妈妈|老婆|老公|妻子|丈夫|孩子|儿子|女儿|[一-鿿]{1,3}(?:先生|女士|小姐)|小[一-鿿])(?:的)?(?:电话|手机|手机号|邮箱|地址|住址|生日|年龄|身份证|病|病情|健康|工资|薪水|收入|婚姻)|\b(?:his|her|their|manager's|colleague's|boss's|wife's|husband's)\s+(?:home\s+)?(?:address|phone|birthday|salary|email|health)/i;
-// i18n-ignore：匹配规则（数字 + 业务单位 / 货币 / 指标名）
-const BUSINESS_NUMBER: RegExp[] = [
-  /\d[\d,.]*\s*(?:%|％|元|块|万|亿|美元|日元|円|USD|CNY|JPY|RMB|单|笔|个客户|次点击|次曝光|件)/i,
-  /[$¥￥€£]\s*\d/,
-  /\b(?:ROAS|ROI|CTR|CPC|CPM|CPA|CVR|GMV|ARPU|LTV|DAU|MAU|UV|PV)\b\s*(?:是|为|=|:|：|达到|约)?\s*\d/i,
-  /(?:花费|消耗|预算|销售额|营收|收入|利润|转化率|点击率|成本|订单量)\s*(?:是|为|=|:|：|达到|约)?\s*\d/,
-];
-// i18n-ignore：匹配规则（一次性的请求：祈使开头，或者带着「这次 / 今天」这类时间限定）
-const ONE_OFF: RegExp[] = [
-  /^(?:帮我|帮忙|请|麻烦|给我|替我)/,
-  /(?:这次|本次|这一次|今天|明天|昨天|刚才|马上|今晚|下午[一二三四五六七八九十\d]+点)/,
-  /^(?:please|can you|could you|help me)\b/i,
-  /\b(?:this time|today|tomorrow|right now|tonight)\b/i,
-  /(?:今回|今日|明日)/,
 ];
 
 /**
  * 这条内容能不能进个人记忆：能记返回 null，否则返回原因。
- * agentWritten：Agent / 后台整理写的（不是用户自己在设置页写的）——另查实现细节（工具名、字段名、内部编号、路径；稳定性反馈 M5），
- * 记忆会显示给用户、也会带进以后的对话。
+ *   - 格式规则（像密钥的串、邮箱、电话、证件号、卡号）对谁写的都查；
+ *   - flags：模型写记忆时的声明（parseMemoryDeclaration），任一为真就不记；用户自己在设置页写的没有声明；
+ *   - agentWritten：Agent / 后台整理写的另查实现细节（工具名、字段名、内部编号、路径；稳定性反馈 M5），记忆会显示给用户、也会带进以后的对话。
  */
-export function memoryRejectReason(content: string, o: { agentWritten?: boolean; /** 用户自己写过的话（里面的词不算外露） */ question?: string } = {}): MemoryRejectReason | null {
+export function memoryRejectReason(content: string, o: { agentWritten?: boolean; /** 用户自己写过的话（里面的词不算外露） */ question?: string; flags?: MemoryFlags } = {}): MemoryRejectReason | null {
   const s = String(content ?? "").trim();
   if (!s) return "empty";
   if (s.length > MEMORY_CONTENT_MAX) return "too_long";
   if (SECRET_PATTERNS.some((r) => r.test(s))) return "secret";
-  // 别人的个人信息先判：「同事的手机号」里没有号码本身，也不能记
-  if (OTHERS_PII.test(s)) return "others_pii";
+  const flagged = flaggedReason(o.flags);
+  // 别人的个人信息先于格式判：「同事的手机号 +81 …」按别人的算
+  if (flagged === "others_pii") return flagged;
   if (PII_PATTERNS.some((r) => r.test(s))) return "pii";
-  if (BUSINESS_NUMBER.some((r) => r.test(s))) return "business_number";
-  if (ONE_OFF.some((r) => r.test(s))) return "one_off";
+  if (flagged) return flagged;
   if (o.agentWritten && (implementationLeaks(s, { question: o.question }).length || markupKinds(s).size)) return "implementation";
   return null;
 }
 
+// ---------------------------------------------------------------- 按声明的说法匹配（审计 #47 #96）
+
+// 词与词之间用空格隔开的文字（拉丁、西里尔、希腊、谚文）：说法要从词头开始对上（「ad」不算在「bad」里）；
+// 词尾一般不要求边界：复数、助词、词形变化（customers、Neukunden、고객은）照样对得上——但字母文字里不超过 3 个字的短说法
+// （ad、CPA、AOV）要整词对上，不然「ad」会对上「add」。中日文、泰文不用空格分词，按子串对
+const SPACED_START = /^[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Hangul}\p{N}]/u;
+const ALPHABETIC = /^[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}\p{N}]+$/u;
+const WORD_CHAR = /[\p{L}\p{M}\p{N}]/u;
+
+/** 说法 name 在（已 fold 的）text 里出现了没有 */
+function saysTerm(text: string, name: string): boolean {
+  const n = fold(name);
+  const len = graphemeLength(n);
+  if (len < 2) return false;
+  const spaced = SPACED_START.test(n);
+  const whole = len <= 3 && ALPHABETIC.test(n);
+  for (let i = text.indexOf(n); i >= 0; i = text.indexOf(n, i + 1)) {
+    if (spaced && i > 0 && WORD_CHAR.test(text[i - 1])) continue;
+    if (whole && i + n.length < text.length && WORD_CHAR.test(text[i + n.length])) continue;
+    return true;
+  }
+  return false;
+}
+
+/**
+ * 声明为定义（kind = definition）的记忆里，说法（term 或任一别名）在这句话里出现了的：返回对上的那个说法与记忆原文。
+ * 只看声明，不看记忆原文怎么写；没有结构的记忆不参与（它们照常在「关于你」里给模型看）。
+ */
+export function memoryDefinitionHits(memories: MemoryEntry[], text: string): { term: string; memory: string }[] {
+  const hay = fold(text);
+  const out: { term: string; memory: string }[] = [];
+  for (const m of memories) {
+    if (m.kind !== "definition" || !m.term) continue;
+    const hit = [m.term, ...(m.aliases ?? [])].find((n) => saysTerm(hay, n));
+    if (!hit || out.some((x) => x.memory === m.content)) continue;
+    out.push({ term: hit, memory: m.content });
+  }
+  return out;
+}
+
+/** 声明为写数要求（kind = format_rule）的记忆原文：回答里的数照它写，与这句话怎么问无关 */
+export function memoryFormatEntries(memories: MemoryEntry[]): string[] {
+  return [...new Set(memories.filter((m) => m.kind === "format_rule").map((m) => m.content))];
+}
+
+/** 两条结构化的定义说的是不是同一个说法（term / 别名 fold 后有交集） */
+export function sameDefinedTerm(a: Partial<MemoryStructure> | null | undefined, b: Partial<MemoryStructure> | null | undefined): boolean {
+  if (a?.kind !== "definition" || b?.kind !== "definition" || !a.term || !b.term) return false;
+  const names = (x: Partial<MemoryStructure>) => new Set([x.term!, ...(x.aliases ?? [])].map(fold));
+  const y = names(b);
+  return [...names(a)].some((n) => y.has(n));
+}
+
 // ---------------------------------------------------------------- 切分与相似度
 
-const CJK = /[぀-ヿ㐀-鿿]/;
 // i18n-ignore：虚字（含它们的字对不当关键词）
 const STOP_CHARS = new Set([..."我你您他她它们的了吗呢吧啊呀是在和与及或也都就还要把被让给请帮这那个一些么什怎样么得地着过很再又并对向从为可以能会想用"]);
 const STOP_WORDS = new Set(["the", "a", "an", "and", "or", "to", "of", "in", "on", "for", "with", "is", "are", "be", "me", "my", "i", "you", "your", "it", "this", "that", "please", "can", "could", "help", "user", "users", "about"]);
@@ -141,22 +252,10 @@ export function scoreText(tokens: string[], hay: string): number {
   return n;
 }
 
-const grams = (s: string): Set<string> => {
-  const t = String(s ?? "").toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, " ").trim();
-  const out = new Set<string>();
-  for (const w of t.split(" ")) {
-    if (!w) continue;
-    if (CJK.test(w)) {
-      const c = [...w];
-      if (c.length === 1) out.add(w);
-      for (let i = 0; i + 1 < c.length; i++) out.add(c[i] + c[i + 1]);
-    } else out.add(w);
-  }
-  // 「用户」是每条记忆都有的主语，不算相同之处
-  out.delete("用户");
-  out.delete("user");
-  return out;
-};
+// 去重用的词：Intl.Segmenter 分词（泰文、中日文按词典切，审计 #139），fold 后比较；
+// 「用户」「user」是每条记忆都有的主语，不算相同之处
+const SUBJECT_WORDS = new Set(["用户", "user", "the"]);
+const grams = (s: string): Set<string> => new Set(words(fold(s)).filter((w) => !SUBJECT_WORDS.has(w)));
 
 /** 两条记忆有多像（Dice 系数，0–1）：≥ 0.6 当作同一件事（新的覆盖旧的） */
 export function memorySimilarity(a: string, b: string): number {

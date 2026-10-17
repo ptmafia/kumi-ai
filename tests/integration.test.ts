@@ -233,15 +233,15 @@ before(async () => {
       }
       if (String(user).includes("[remember]")) {
         name = "remember";
-        args = { title: "可追溯记忆", content: "用户明确要求保存的测试事实" };
+        args = { title: "可追溯记忆", content: "用户明确要求保存的测试事实", kind: "fact", flags: { secret: false, others_pii: false, business_number: false, one_off: false } };
       }
       if (String(user).includes("[mem-new]")) {
         name = "remember";
-        args = { title: "记忆维护测试", content: "首次写入的内容" };
+        args = { title: "记忆维护测试", content: "首次写入的内容", kind: "fact", flags: { secret: false, others_pii: false, business_number: false, one_off: false } };
       }
       if (String(user).includes("[mem-again]")) {
         name = "remember";
-        args = { title: "记忆维护测试", content: "同名记忆的更新内容" };
+        args = { title: "记忆维护测试", content: "同名记忆的更新内容", kind: "fact", flags: { secret: false, others_pii: false, business_number: false, one_off: false } };
       }
       if (String(user).includes("[update-memory]")) {
         name = "update_memory";

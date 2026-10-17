@@ -304,8 +304,7 @@ export async function planSpeculation(rec: RunRecord, content: unknown, tools: R
   const ids = cands.length ? new Set([...cands.map((e) => e.id), core.id]) : undefined;
   if (!scene.docIntent(text) && basis.unresolvedFamilies(tc.ontology, text, inputs, ids).length) return skip("basis_ask");
   const hints = await import("./intent-hints.ts");
-  const memories = rec.agent.data.memoryEnabled === false ? inputs.memories : await hints.hintMemories(tc.ctx, rec.agent.id, inputs.memories);
-  if (hints.memoryDefinitions(memories, text).length) return skip("memory");
+  if (hints.memoryDefinitions(await hints.memoryEntriesFor(tc, rec.agent), text).length) return skip("memory");
   if ((await hints.missingPlatforms(tc, text)).length) return skip("missing_platform");
   if ((await hints.namedDataAssets(tc.ctx, text)).length) return skip("named_asset");
 

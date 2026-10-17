@@ -1,13 +1,16 @@
 // 个人记忆的数据层（设计 docs/superpowers/specs/2026-10-12-personal-memory-design.md §3、§6）：
 //   - 开关：工作空间整体开关（workspaces.settings.personalMemory.enabled，默认开，所有者改）× 每人的「记忆」「参考聊天记录」（memberships 两列）；
 //   - 「关于你」的增删改查：一律按 (workspaceId, userId = 本人) 过滤——别人（包括管理员）读不到；
-//   - 写入都过 shared/personal-memory.ts 的规则（不记的内容）与去重：同类里相似度 ≥ 0.6 的当作同一件事，新的覆盖旧的、来源换成这次；
+//   - 写入都过 shared/personal-memory.ts 的规则（不记的内容：格式规则 + 模型声明的 flags）与去重：定义同一个说法的、同类里相似度 ≥ 0.6 的
+//     当作同一件事，新的覆盖旧的、来源换成这次；
+//   - 结构（kind、term / aliases / rule，语言无关设计 3.1）存在 kind / structure 两列，提示与快速通道按它匹配（memoryEntryOf）；
 //   - 审计只记开关切换与清空，不记内容。
 import { In, IsNull } from "typeorm";
 import { getDataSource, repo, tx } from "../db/data-source.ts";
 import { Assets, Memberships, SessionDigests, Sessions, UserMemories, Workspaces, type UserMemoryRow } from "../db/entities.ts";
 import { audit, fail, id as newId, requireInteractive, requireOwner, type Context } from "../store";
 import { msg } from "../../shared/i18n/index.ts";
+import { MEMORY_KINDS, isOneOf } from "../../shared/declared/index.ts";
 import {
   MEMORY_CONTENT_MAX,
   MEMORY_PER_USER_MAX,
@@ -15,8 +18,12 @@ import {
   memoryRejectReason,
   memorySimilarity,
   normalizeCategory,
+  sameDefinedTerm,
   type MemoryCategory,
+  type MemoryEntry,
+  type MemoryFlags,
   type MemoryRejectReason,
+  type MemoryStructure,
   type PersonalMemoryItem,
   type PersonalMemorySettings,
 } from "../../shared/personal-memory.ts";
@@ -85,6 +92,50 @@ export async function ownMemories(o: MemoryOwner): Promise<UserMemoryRow[]> {
   return repo(UserMemories).find({ where: { workspaceId: o.workspaceId, userId: o.userId }, order: { confirmedAt: "DESC" } });
 }
 
+/** 库里一行的结构（没有声明过的为 null；写坏了的按没有） */
+export function structureOf(r: Pick<UserMemoryRow, "kind" | "structure">): MemoryStructure | null {
+  if (!isOneOf(r.kind, MEMORY_KINDS)) return null;
+  let extra: { term?: unknown; aliases?: unknown; rule?: unknown } = {};
+  try {
+    extra = JSON.parse(r.structure || "{}") ?? {};
+  } catch {
+    extra = {};
+  }
+  const term = typeof extra.term === "string" && extra.term.trim() ? extra.term : undefined;
+  const aliases = Array.isArray(extra.aliases) ? extra.aliases.filter((a): a is string => typeof a === "string" && !!a.trim()) : [];
+  const rule = typeof extra.rule === "string" && extra.rule.trim() ? extra.rule : undefined;
+  return { kind: r.kind, ...(term ? { term } : {}), ...(aliases.length ? { aliases } : {}), ...(rule ? { rule } : {}) };
+}
+
+/** 结构 → 两列的值（null = 清空） */
+export function structureColumns(st: MemoryStructure | null | undefined): { kind: string | null; structure: string | null } {
+  if (!st) return { kind: null, structure: null };
+  const { kind, ...rest } = st;
+  return { kind, structure: Object.keys(rest).length ? JSON.stringify(rest) : null };
+}
+
+/** 提示 / 快速通道用的一条：原文 + 结构 */
+export function memoryEntryOf(r: UserMemoryRow): MemoryEntry {
+  return { content: r.content, ...(structureOf(r) ?? {}) };
+}
+
+/** 这个人当前生效的个人记忆（「记忆」开关关着、工作空间关了就是空的；读失败按没有） */
+export async function activeMemoryEntries(o: MemoryOwner): Promise<MemoryEntry[]> {
+  if (!o.userId) return [];
+  try {
+    if (!(await memoryActive(o)).memory) return [];
+    return (await ownMemories(o)).map(memoryEntryOf);
+  } catch {
+    return [];
+  }
+}
+
+/** 只补结构、不改内容（后台整理给没有结构的旧记忆补声明）：返回改没改到 */
+export async function setMemoryStructure(o: MemoryOwner, memoryId: string, st: MemoryStructure, at: number): Promise<boolean> {
+  const r = await repo(UserMemories).update({ id: memoryId, workspaceId: o.workspaceId, userId: o.userId }, { ...structureColumns(st), updatedAt: at });
+  return Number(r.affected ?? 0) > 0;
+}
+
 /** 个性化页的列表：带来源对话的标题；对话删掉了标为 deleted（记忆保留） */
 export async function listMemories(ctx: Context): Promise<PersonalMemoryItem[]> {
   requireInteractive(ctx);
@@ -105,6 +156,7 @@ export async function listMemories(ctx: Context): Promise<PersonalMemoryItem[]> 
     confidence: Number(r.confidence),
     createdAt: Number(r.createdAt),
     confirmedAt: Number(r.confirmedAt),
+    structure: structureOf(r),
     source: !r.sourceSessionId ? null : alive.has(r.sourceSessionId) ? { sessionId: r.sourceSessionId, title: alive.get(r.sourceSessionId)! } : { deleted: true as const },
   }));
 }
@@ -115,9 +167,22 @@ export type WriteResult = { ok: true; id: string; action: "created" | "updated" 
  * 写一条记忆（后台整理的「新增」、remember 工具、设置页里手动加都走这里）。过规则；同类里有相似的就更新那条（新的为准，来源换成这次），
  * 没有就新建；超过每人上限时先删最久没确认、置信度最低的那条。
  */
-export async function writeMemory(o: MemoryOwner, m: { content: string; category: MemoryCategory | string; sourceSessionId?: string | null; origin: MemoryOrigin; confidence?: number; /** 用户自己写过的话（里面的词不算实现细节） */ userText?: string }, at: number): Promise<WriteResult> {
+export async function writeMemory(
+  o: MemoryOwner,
+  m: {
+    content: string;
+    category: MemoryCategory | string;
+    sourceSessionId?: string | null;
+    origin: MemoryOrigin;
+    confidence?: number;
+    /** 用户自己写过的话（里面的词不算实现细节） */ userText?: string;
+    /** 模型声明的结构（remember / 后台整理；shared/personal-memory.ts parseMemoryDeclaration 核对过的） */ structure?: MemoryStructure | null;
+    /** 模型声明的拦截标记：任一为真就不记 */ flags?: MemoryFlags;
+  },
+  at: number,
+): Promise<WriteResult> {
   const content = String(m.content ?? "").replace(/\s+/g, " ").trim();
-  const reason = memoryRejectReason(content, { agentWritten: m.origin !== "user", question: m.userText });
+  const reason = memoryRejectReason(content, { agentWritten: m.origin !== "user", question: m.userText, flags: m.flags });
   if (reason) return { ok: false, reason };
   const category = normalizeCategory(m.category);
   const confidence = clampConfidence(m.confidence);
@@ -125,7 +190,7 @@ export async function writeMemory(o: MemoryOwner, m: { content: string; category
   // 在整理事务里调用时加入外层事务（锁已在事务开头拿过，重复拿同一把事务级锁不阻塞）
   return tx(async () => {
     await lockMemoryOwner(o);
-    return writeLocked(o, { content, category, confidence, sourceSessionId: m.sourceSessionId, origin: m.origin }, at);
+    return writeLocked(o, { content, category, confidence, sourceSessionId: m.sourceSessionId, origin: m.origin, structure: m.structure ?? null }, at);
   });
 }
 
@@ -138,17 +203,30 @@ export async function lockMemoryOwner(o: MemoryOwner): Promise<void> {
   await tx((m) => m.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`user_memories:${o.workspaceId}:${o.userId}`]));
 }
 
-async function writeLocked(o: MemoryOwner, m: { content: string; category: MemoryCategory; confidence: number; sourceSessionId?: string | null; origin: MemoryOrigin }, at: number): Promise<WriteResult> {
+async function writeLocked(o: MemoryOwner, m: { content: string; category: MemoryCategory; confidence: number; sourceSessionId?: string | null; origin: MemoryOrigin; structure: MemoryStructure | null }, at: number): Promise<WriteResult> {
   const { content, category, confidence } = m;
   const existing = await ownMemories(o);
-  const same = existing
-    .map((e) => ({ e, s: memorySimilarity(e.content, content) }))
-    .filter((x) => x.s >= SAME_MEMORY && (normalizeCategory(x.e.category) === category || x.s >= 0.85))
-    .sort((a, b) => b.s - a.s)[0]?.e;
+  // 同一件事：定义的是同一个说法（按声明，与语言无关：「新客」的别名里有 new customer 也算），或文字足够像
+  const same =
+    (m.structure ? existing.find((e) => sameDefinedTerm(structureOf(e), m.structure)) : undefined) ??
+    existing
+      .map((e) => ({ e, s: memorySimilarity(e.content, content) }))
+      .filter((x) => x.s >= SAME_MEMORY && (normalizeCategory(x.e.category) === category || x.s >= 0.85))
+      .sort((a, b) => b.s - a.s)[0]?.e;
   if (same) {
     await repo(UserMemories).update(
       { id: same.id, workspaceId: o.workspaceId, userId: o.userId },
-      { content, category, confirmedAt: at, updatedAt: at, confidence: Math.max(confidence, Number(same.confidence)), origin: m.origin, ...(m.sourceSessionId ? { sourceSessionId: m.sourceSessionId } : {}) },
+      {
+        content,
+        category,
+        confirmedAt: at,
+        updatedAt: at,
+        confidence: Math.max(confidence, Number(same.confidence)),
+        origin: m.origin,
+        ...(m.sourceSessionId ? { sourceSessionId: m.sourceSessionId } : {}),
+        // 新写的有结构就用新的；没有（用户在设置页写的）就清掉旧的——内容换了，旧结构不一定还对
+        ...structureColumns(m.structure),
+      },
     );
     return { ok: true, id: same.id, action: "updated" };
   }
@@ -157,7 +235,7 @@ async function writeLocked(o: MemoryOwner, m: { content: string; category: Memor
     await repo(UserMemories).delete({ id: victim.id, workspaceId: o.workspaceId, userId: o.userId });
   }
   const id = newId("um");
-  await repo(UserMemories).insert({ id, workspaceId: o.workspaceId, userId: o.userId, content, category, sourceSessionId: m.sourceSessionId ?? null, origin: m.origin, confidence, createdAt: at, confirmedAt: at, updatedAt: at });
+  await repo(UserMemories).insert({ id, workspaceId: o.workspaceId, userId: o.userId, content, category, sourceSessionId: m.sourceSessionId ?? null, origin: m.origin, confidence, createdAt: at, confirmedAt: at, updatedAt: at, ...structureColumns(m.structure) });
   return { ok: true, id, action: "created" };
 }
 
@@ -178,7 +256,9 @@ export async function updateMemory(o: MemoryOwner, memoryId: string, b: { conten
     const reason = memoryRejectReason(content);
     if (reason) fail(400, rejectMessage(reason));
   }
-  const patch = { content, category: b.category === undefined ? row!.category : normalizeCategory(b.category), confirmedAt: at, updatedAt: at, origin, confidence: origin === "user" ? 100 : Number(row!.confidence) };
+  // 内容改了：旧的结构（定义的说法、写数要求）不一定还对，清掉，等后台整理按新内容补声明
+  const restructure = b.content !== undefined && content !== row!.content ? structureColumns(null) : {};
+  const patch = { content, category: b.category === undefined ? row!.category : normalizeCategory(b.category), confirmedAt: at, updatedAt: at, origin, confidence: origin === "user" ? 100 : Number(row!.confidence), ...restructure };
   await repo(UserMemories).update({ id: memoryId, workspaceId: o.workspaceId, userId: o.userId }, patch);
   return { ...row!, ...patch };
 }

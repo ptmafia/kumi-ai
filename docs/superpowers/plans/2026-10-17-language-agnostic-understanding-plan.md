@@ -160,6 +160,16 @@ fix/mcp-notice-on-use → fix/reply-language → fix/locale-numbers → fix/jobs
 - **模型可见**：否。intent、route、leak、pii、copy 默认 `shadow`；ontology_pick 维持 jev-ontology-pick 已上线的行为。
 - **稳定性**：做时延对照，能力 1 加 11，确认首字时间不变（shadow 的请求是并行的）。
 - **依赖**：feat/jev-ontology-pick 已合入。
+- **交付时的补充与裁定**（lang/wp1-decide，细节见 `docs/ARCHITECTURE.md`「决策服务（WP1）」，评估与对照见 `docs/product-review/stability-lang-wp1/report.md`）：
+  - **合问**：评估（`server/evals/multilingual/run-merge.ts`，15 种写法两轮）三道题合问时 ontology_pick 71.3% → 71.7%、intent 持平、route 77.4% → 77.1%（净少 3 / 1054，在同一写法跑两次的波动内，但没做到「不低于」）。按本节规则：**ontology_pick + intent 合成一次请求，route 单独一个请求、同时发出**（`MERGE_AT_SUBMIT`）。Jev 的耗时不随 tokens 涨，并行与合问时延相同；pii_columns 一张表合问 99.2% → 100%。
+  - **接口与设计 3.4 的出入**：`decideAtSubmit(scope, input)`、`decideOnce(scope, kind, input, o)` 的第一个参数是 `DecideScope`（`{ ctx, runId, agentId, providerId, signal }`），不是 `(ctx, rec)`——决策服务不依赖运行记录；`SubmitDecisions` 多 `kinds` 与 `handle(k)`（ontology-pick.ts 要把手挂到目录上）。`Decision` 多 `mode`（shadow 时调用方不得改行为，`actionable(d)` 一并判断）、`request`（合问的题）、耗时拆分与 `credits`；`DecideStatus` 多 `aborted`（运行取消）。注册项多 `show`（span 里的短写法）。
+  - **提交时什么时候发**：Kumi 自己回答的新消息，在 `compileTools` 里目录算好后（`startSubmitDecisions`，原来 `prepareKumiCatalog` 里只发 ontology_pick）；没有目录（一套场景）时也发 intent / route。快速通道、「今天」、先接后答的运行照样问（并行不等；设计写「不走快速通道」，但走不走快速通道在发起之后才定），接进行为的包（WP13 / WP21）自己决定这些运行用不用结论。intent 在搭建里不问；ontology_pick 的「明确要搭建」跳过只对它自己。
+  - **intent 的类别与阈值**：19 类沿用 WP2 评估集（`connect_platform:<6 个平台>`）；阈值先定 connect_platform 0.85、其余 0.6，WP13 按 E-decide-intent 逐类调。route：deep ≥ 0.6、fast ≥ 0.6，其余 normal。
+  - **pii_columns**：一张表一次请求、每列一道 choice（`c<i>`），只给表头与形状；读成「表头 → 档位 | null（未判定）」。缓存（表头 + 形状哈希）、只升不降、未判定的处理由 WP3 做。
+  - **copy_absolute**：WP2 没有它的评估集，题目写好、默认 shadow，切 on 之前要补评估。
+  - **durable/classifier.ts** 保留为 R9 实验模块（`classifyWithBudget`、`readOntologyPick` 等仍从这里引用），没有整体搬进 decide/。
+  - **计量**：一次请求一行，`sourceRef` = 合问的题（`ontology_pick+intent`、`route`、`leak`……）；同一运行里同一组题再问一次，幂等键加 `:2`、`:3`，不被去重吞掉。
+  - **评估与线上同一写法**：`run-decide.ts` 的 intent / route / leak 问题改为引用注册项（逐字节相同，1,014 条核对）。Jev 多语言基线（WP2 当时没跑）：`results/decide-summary.jev.json`。
 
 ### WP2 多语言评估集与判分（P0，G1）
 
@@ -227,6 +237,12 @@ fix/mcp-notice-on-use → fix/reply-language → fix/locale-numbers → fix/jobs
 - **模型可见**：是（remember 的 schema、consolidate 的提示、记忆注入的提示）。
 - **稳定性**：M1-newcust、M2-conv、M3-unit（能力 4）、T-color、能力 1；ML-memory（es、ko）。
 - **冲突**：intent-hints.ts 的这两段在 jobs-answer-text 之后才能改；不碰别的段。
+- **交付时的补充与裁定**（lang/wp4-memory，细节见 `docs/ARCHITECTURE.md`「个人记忆」的「结构声明」，对照见 `docs/product-review/stability-lang-wp4/`）：
+  - 声明也接进了 Agent 记忆的 `remember`（结构存在资源 `data.structure`），不只个人记忆；
+  - 写数要求不按 term 匹配：声明为 `format_rule` 的都给，与这句话怎么问无关（「¿Cuánto vendimos?」认不出「在问数」，按动词形态配别名不可靠）；
+  - 没有结构的旧记忆（设置页手写的、改过内容的、上线前的）由后台整理另用一次短调用补声明（`DECLARE_PROMPT`，每次最多 20 条）——和整理放在一起时模型判得粗；
+  - 演示空间 c2 的 14 条认出 13 条（「哪些活动该停了」话里没有被定义的说法，按说法匹配接不住），误认 0/26；
+  - 用户在设置页自己写的记忆没有模型声明，只查格式规则。
 
 ### WP5 卡片结构字段（P0，G2）
 
@@ -532,6 +548,14 @@ fix/mcp-notice-on-use → fix/reply-language → fix/locale-numbers → fix/jobs
 - **模型可见**：少量：estimateTokens 影响摘要的降级判断，tool-error 的文字会变。
 - **稳定性**：能力 1，加大本体摘要用例；ML-ko（谚文本体）。
 - **依赖**：WP0。
+- **交付时的补充与裁定**（lang/wp20-text-misc，细节见 `docs/ARCHITECTURE.md`「文字系统与显示杂项」）：
+  - 新增 `shared/text/script.ts`（按 `\p{Script=…}` 分类）与 `segment.ts` 的 `graphemes()`；后续包判断「是不是某类文字」从这里取，不再各写字符范围。
+  - #110 按设计只看 `required`：删了 `hasOptionalMark`。模型若违反 ask_user 工具说明、仍在 title 里写「(opcional)」，会和界面的「（可选）」重复——不重复靠工具说明（M），不再靠词表。
+  - #125 中文 / 日文界面也按文字系统换（谚文、泰文关系名不拼进中文模板）；拉丁字母写的非英文关系名（「thuộc về」「incluye」）在英文界面照旧拼进句子，分不清语言，不处理。
+  - #135 拉丁字母写的原文（「Permiso denegado」）仍不直接给人看——分不清英文堆栈与西语人话；带结构化错误码时按错误码说（「没有权限（403）」）。非拉丁文字写的说明优先于错误码（更具体）。`INTERNAL` / `DEADLINE_EXCEEDED` 不映射成 5xx（Ptengine 用 INTERNAL 报「换个问法」，按 5xx 会白重试）。
+  - `firstSentence`（tool-error）没改用 `Intl.Segmenter`：对照 3008 真实报错时它在「<!DOCTYPE」里断开、又把「。「…」」连成一句；改为按 `Sentence_Terminal` / `Ps` / `Pe` 扫描。
+  - 顺带：`src/features/cards/bodies/Table.tsx` 列宽和关系图同一套（按字素、`WIDE`）。
+  - 稳定性：模型可见的三处（摘要估算、工具失败人话、MCP 状态码）用 3008 只读副本逐条对照全部一致，没跑真实模型 A/B（输入逐字节相同），见 `docs/product-review/stability-lang-wp20/`。
 
 ### WP21 自动升档 A/B（P2，条件）
 

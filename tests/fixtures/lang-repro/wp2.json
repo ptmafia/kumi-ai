@@ -1,0 +1,149 @@
+{
+  "wp": "WP2",
+  "items": [
+    {
+      "id": "r54-es-1",
+      "row": 54,
+      "class": "B",
+      "lang": "es",
+      "input": "¿Cuánto gasté ayer en Meta?",
+      "inputKind": "user_message",
+      "expect": "评测判定回答语言为 es，与用户语言一致，判通过",
+      "now": "eval-gate 把拉丁字母回答一律判成 en、韩泰判 null，西 / 韩等用例没法写",
+      "status": "must_pass",
+      "check": {
+        "kind": "reply_script",
+        "user": "¿Cuánto gasté ayer en Meta?",
+        "reply": "Ayer gastaste 1.234,56 € en Meta.",
+        "lang": "es",
+        "pass": true
+      }
+    },
+    {
+      "id": "r54-es-2",
+      "row": 54,
+      "class": "B",
+      "lang": "es",
+      "input": "¿Cuánto gasté ayer en Meta?",
+      "inputKind": "user_message",
+      "expect": "评测判定回答语言不是 es，判不通过",
+      "now": "eval-gate 把拉丁字母回答一律判成 en、韩泰判 null，西 / 韩等用例没法写",
+      "status": "must_pass",
+      "check": {
+        "kind": "reply_script",
+        "user": "¿Cuánto gasté ayer en Meta?",
+        "reply": "昨天你在 Meta 上花了 1,234.56 欧元。",
+        "lang": "es",
+        "pass": false
+      }
+    },
+    {
+      "id": "r54-ko-1",
+      "row": 54,
+      "class": "B",
+      "lang": "ko",
+      "input": "어제 광고비 얼마?",
+      "inputKind": "user_message",
+      "expect": "评测判定回答语言为 ko，与用户语言一致，判通过",
+      "now": "eval-gate 把拉丁字母回答一律判成 en、韩泰判 null，西 / 韩等用例没法写",
+      "status": "must_pass",
+      "check": {
+        "kind": "reply_script",
+        "user": "어제 광고비 얼마?",
+        "reply": "어제 광고비는 1,234,560원입니다.",
+        "lang": "ko",
+        "pass": true
+      }
+    },
+    {
+      "id": "r54-ko-2",
+      "row": 54,
+      "class": "B",
+      "lang": "ko",
+      "input": "Shopify 매출 알려줘",
+      "inputKind": "user_message",
+      "expect": "评测判定回答语言为 ko，与用户语言一致，判通过",
+      "now": "eval-gate 把拉丁字母回答一律判成 en、韩泰判 null，西 / 韩等用例没法写",
+      "status": "must_pass",
+      "check": {
+        "kind": "reply_script",
+        "user": "Shopify 매출 알려줘",
+        "reply": "Shopify 매출은 어제 기준 3,450,000원입니다.",
+        "lang": "ko",
+        "pass": true
+      }
+    },
+    {
+      "id": "r54-ko-3",
+      "row": 54,
+      "class": "B",
+      "lang": "ko",
+      "input": "어제 광고비 얼마?",
+      "inputKind": "user_message",
+      "expect": "评测判定回答语言不是 ko，判不通过",
+      "now": "eval-gate 把拉丁字母回答一律判成 en、韩泰判 null，西 / 韩等用例没法写",
+      "status": "must_pass",
+      "check": {
+        "kind": "reply_script",
+        "user": "어제 광고비 얼마?",
+        "reply": "Yesterday you spent $1,234 on ads.",
+        "lang": "ko",
+        "pass": false
+      }
+    },
+    {
+      "id": "r54-th-1",
+      "row": 54,
+      "class": "B",
+      "lang": "th",
+      "input": "ยอดขายเมื่อวาน",
+      "inputKind": "user_message",
+      "expect": "评测判定回答语言为 th，与用户语言一致，判通过",
+      "now": "eval-gate 把拉丁字母回答一律判成 en、韩泰判 null，西 / 韩等用例没法写",
+      "status": "must_pass",
+      "check": {
+        "kind": "reply_script",
+        "user": "ยอดขายเมื่อวาน",
+        "reply": "ยอดขายเมื่อวานอยู่ที่ 45,000 บาท",
+        "lang": "th",
+        "pass": true
+      }
+    },
+    {
+      "id": "r54-vi-1",
+      "row": 54,
+      "class": "B",
+      "lang": "vi",
+      "input": "Doanh thu hôm qua là bao nhiêu?",
+      "inputKind": "user_message",
+      "expect": "评测判定回答语言为 vi，与用户语言一致，判通过",
+      "now": "eval-gate 把拉丁字母回答一律判成 en、韩泰判 null，西 / 韩等用例没法写",
+      "status": "must_pass",
+      "check": {
+        "kind": "reply_script",
+        "user": "Doanh thu hôm qua là bao nhiêu?",
+        "reply": "Doanh thu hôm qua là 12.500.000 ₫.",
+        "lang": "vi",
+        "pass": true
+      }
+    },
+    {
+      "id": "r54-de-1",
+      "row": 54,
+      "class": "B",
+      "lang": "de",
+      "input": "Wie hoch war der ROAS gestern?",
+      "inputKind": "user_message",
+      "expect": "评测判定回答语言为 de，与用户语言一致，判通过",
+      "now": "eval-gate 把拉丁字母回答一律判成 en、韩泰判 null，西 / 韩等用例没法写",
+      "status": "must_pass",
+      "check": {
+        "kind": "reply_script",
+        "user": "Wie hoch war der ROAS gestern?",
+        "reply": "Der ROAS lag gestern bei 2,8.",
+        "lang": "de",
+        "pass": true
+      }
+    }
+  ]
+}

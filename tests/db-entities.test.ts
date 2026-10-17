@@ -43,7 +43,8 @@ test("共 101 张表", () => {
   // Kumi 作为 MCP 服务端：oauth_clients、oauth_requests、oauth_codes、oauth_grants、oauth_tokens、mcp_confirmations（迁移 1758000070000，93 → 99）
   // 首页「今天」的检测结果与偏好 home_today（迁移 1758000071500，99 → 100）
   // 系统集成最近一次成功取数 integration_usage（迁移 1758000073200，乔布斯评审 P2-9，100 → 101）
-  assert.equal(buildEntities("better-sqlite3").length, 101);
+  // MCP 服务最近一次连不上 mcp_health（迁移 1758000073600，101 → 102）
+  assert.equal(buildEntities("better-sqlite3").length, 102);
 });
 
 test("messages 与 audit 以自增 seq 为主键，id 降为唯一列", () => {

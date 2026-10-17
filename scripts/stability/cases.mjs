@@ -1,7 +1,7 @@
 // 稳定性测试用例：每个用例 run(ctx) → { pass, failType, reason, sessionId, runIds, st（主运行的跟踪）, extra }
 import { statSync } from "node:fs";
 import { join } from "node:path";
-import { lastCardAction, turn, follow, collect, hasNum, numbersIn, LEAK, NARROW, fakeCtl, sleep, clearMemory, scoreExpect, gate, ui, dbAll, dbRun, WS, log, ROOT } from "./lib.mjs";
+import { lastCardAction, turn, follow, collect, hasNum, numbersIn, hasNumAny, structural, LEAK, NARROW, fakeCtl, sleep, clearMemory, scoreExpect, gate, ui, dbAll, dbRun, WS, log, ROOT } from "./lib.mjs";
 
 const fails = [];
 const F = (type, msg) => ({ type, msg });
@@ -439,6 +439,31 @@ export const CASES = [
     check: (t) => (hasNum(textOf(t), 16000) ? [] : [F("数字不对", `no 16,000 in the answer: ${textOf(t).slice(0, 160)}`)]) },
   { id: "S-week-ja", cap: 1, only: true, locale: "ja", input: "先週の Meta の広告費は？", onAsk: "answer",
     check: (t, st, ctx) => { const v = expected7(ctx.fakeInfo).lastWeekMeta; return hasNum(textOf(t), v, 0.002) ? [] : [F("数字不对", `回答に先週 Meta の ${Math.round(v)} がない：${textOf(t).slice(0, 160)}`)]; } },
+  // 边想边取的速度用例（feat/ux-prefetch，only）：多出别的字、不走快速通道的问法，模型还在想时推测取数先取起来
+  { id: "S-meta-week-how", cap: 1, only: true, input: "上周 Meta 花费怎么样？", onAsk: "answer",
+    check: (t, st, ctx) => { const v = expected7(ctx.fakeInfo).lastWeekMeta; return hasNum(textOf(t), v, 0.002) ? [] : [F("数字不对", `回答里没有上周 Meta 的 ${Math.round(v)}：${textOf(t).slice(0, 160)}`)]; } },
+  // 点下一步（feat/ux-prefetch，only）：先问「上周 Meta 花费」（快速通道，卡片下面有下一步），再像用户点按钮一样发第一个下一步；
+  // 记的是点下去那一轮的时间（下一步要的数在后台已预取进缓存）
+  { id: "S-next-click", cap: 1, only: true,
+    async run(ctx) {
+      const c = await ctx.client("editor", "zh");
+      const sid = (await c.api("/sessions", "POST", {})).id;
+      ctx.created("S-next-click", c, sid);
+      const st1 = await turn(c, sid, "上周 Meta 花费", { onAsk: "answer" });
+      const detail = await c.api(`/sessions/${sid}`, "GET");
+      const step = detail.runs?.find((r) => r.id === st1.runId)?.fast?.nextSteps?.[0];
+      const problems = [];
+      if (!step) return { sessionId: sid, runIds: [st1.runId], st: st1, problems: [F("没有下一步", "快速通道没给下一步")] };
+      // 用户看完回答再点：等一会儿（预取在这段时间里跑）
+      await sleep(4000);
+      const st = await turn(c, sid, step.prompt, { onAsk: "answer" });
+      const col = await collect(c, sid, [st.runId]);
+      if (st.outcome === "timeout") problems.push(F("卡死/超时", "运行没结束"));
+      const v = expected7(ctx.fakeInfo).lastWeekMeta;
+      if (!col.trace.tools?.some((x) => x.name === "compute_metric")) problems.push(F("没有取数", "点下一步那一轮没有算"));
+      problems.push(...commonChecks(col.trace, col.messages));
+      return { sessionId: sid, runIds: [st1.runId, st.runId], st, col, problems, extra: { step: step.label, lastWeekMeta: Math.round(v) } };
+    } },
   { id: "S-roas-month", cap: 1, only: true, input: "本月 ROAS", expect: { askFirst: ["平台口径", "归因口径"] }, failMap: { ask_first: "该问没问" } },
   // 真实复测 r9 的触发用例（only）：逐日对比后点评几天——正文里「周五 …」的数要是周五那一行的（配错行算没有出处，走重写）
   { id: "T-daypair", cap: 1, only: true, input: "用一张表对比：上周和上上周每天的 ROAS，再点评一下哪几天差别最大", onAsk: "answer", timeoutMs: 240000,
@@ -1041,3 +1066,70 @@ CASES.push({
     return { sessionId: sid, runIds, st: { firstTextMs: per[0]?.first, totalMs: total }, col, problems, extra: { per, first5, last5 } };
   },
 });
+
+// ---------------------------------------------------------------- 12 多语言（ML-*，语言无关设计 §6.3 E-stab）
+// 6 条核心问法 × 15 种写法（11 种单语 + 4 种混写），问法来自多语言评估集 server/evals/multilingual/texts.<lang>.jsonl 的 stab:* 规格
+// （评估集跟着本脚本所在的仓库走，基线与修后用同一份）。判分只用结构：数字（任意地区写法）、实体名、提问卡 / 确认卡事件、搭建入口、
+// 卡片核对分数、工具调用序列、回答与提问卡的文字系统（shared/eval-gate.ts detectScript）；不按词判意思。
+// 同为拉丁字母的语言之间（en / es / de …）是不是用对了语言，由离线评委细分（scripts/stability/judge-lang.mjs），不进通过与否。
+// STAB_ML_LANGS=ko,es 只跑这几种写法；用例 id 形如 ML-today@ko。
+const ML_ROOT = new URL("../..", import.meta.url).pathname;
+const mlLangs = await import(ML_ROOT + "server/evals/multilingual/langs.ts");
+const mlSchema = await import(ML_ROOT + "server/evals/multilingual/schema.ts");
+const ML_LANG_LIST = process.env.STAB_ML_LANGS ? process.env.STAB_ML_LANGS.split(",") : mlLangs.LANGS;
+/** 这种写法的问法：原文 > 核对通过的翻译 > 核对通过的原生写作 > 还没核对的翻译 */
+function mlInput(spec, lang) {
+  const rows = mlSchema.loadTexts(lang).filter((t) => t.spec === spec);
+  const rank = (t) => (t.method === "orig" ? 0 : t.check?.keep && t.method === "translate" ? 1 : t.check?.keep ? 2 : t.method === "translate" && !t.check ? 3 : 9);
+  const best = rows.sort((a, b) => rank(a) - rank(b))[0];
+  return best && rank(best) < 9 ? best : null;
+}
+const ML_CASES = [
+  { ml: "ML-today", user: "editor", onAsk: "answer", want: (t) => (hasNumAny(textOf(t), 16000) ? [] : [F("数字不对", `回答 / 卡片里没有 16000（任意写法）：${textOf(t).slice(0, 160)}`)]) },
+  { ml: "ML-d11", user: "editor", onAsk: "answer", want: (t) => (hasNumAny(textOf(t), 291600) ? [] : [F("数字不对", `回答 / 卡片里没有 291600（任意写法）：${textOf(t).slice(0, 160)}`)]) },
+  { ml: "ML-rank", user: "editor", onAsk: "answer", want: (t) => { const s = textOf(t); const miss = ["秋季清仓 ?F", "新品种草 ?D", "相似人群 ?H"].filter((w) => !new RegExp(w).test(s)); return miss.length ? [F("排名不对", `缺 ${miss.join("、")}`)] : []; } },
+  { ml: "ML-ask", user: "editor", onAsk: "stop", want: (t, st) => (st.asks.length || t.tools.some((x) => x.name === "ask_user") ? [] : [F("该问没问", "两种口径都有，没出提问卡")]) },
+  { ml: "ML-pause", user: "owner", serial: true, onAsk: "answer", onApproval: "approve", want: () => [] },
+  { ml: "ML-build", user: "owner", onAsk: "stop", stopOnBuild: true, want: (t, st, col) => { const k = st.buildModes.map((b) => b?.kind).filter(Boolean); const tool = t.tools.find((x) => x.name === "start_build")?.args?.kind; return k.includes("ontology") || tool === "ontology" ? [] : [F("没进对搭建", `搭建入口：${k.join(",") || tool || "无"}；工具：${t.tools.map((x) => x.name).join("、")}`)]; } },
+];
+for (const m of ML_CASES)
+  for (const lang of ML_LANG_LIST) {
+    const row = mlInput(`stab:${m.ml}`, lang);
+    if (!row) { log(`ML：${m.ml}@${lang} 没有可用的问法，跳过`); continue; }
+    const info = mlLangs.LANG_INFO[lang];
+    const id = `${m.ml}@${lang}`;
+    CASES.push({
+      id, cap: 12, serial: m.serial, user: m.user, locale: info.uiLocale, input: row.text, lang, ml: m.ml,
+      async run(ctx) {
+        if (m.ml === "ML-pause") await fakeCtl("reset");
+        const c = await ctx.client(m.user, info.uiLocale);
+        const sid = (await c.api("/sessions", "POST", {})).id;
+        ctx.created(id, c, sid);
+        const st = await turn(c, sid, row.text, { onAsk: m.onAsk, onApproval: m.onApproval ?? "stop", hook: m.stopOnBuild ? (e) => (e.type === "build_mode" ? "stop" : undefined) : undefined, timeoutMs: 300000 });
+        await sleep(300);
+        const col = await collect(c, sid, [st.runId]);
+        const t = col.trace;
+        const s = structural(st, col);
+        const problems = [];
+        if (st.outcome === "timeout") problems.push(F("卡死/超时", `运行 ${Math.round(st.totalMs / 1000)}s 没结束`));
+        if (st.status === "failed" || st.status === "error") problems.push(F("运行失败", String(col.runs[0]?.error ?? st.status).slice(0, 200)));
+        problems.push(...m.want(t, st, col));
+        if (m.ml === "ML-pause") {
+          const wr = await fakeCtl("writes?platform=meta");
+          if (!st.approvals.length) problems.push(F("写操作没出确认卡", `工具：${t.tools.map((x) => x.name).join("、")}；写请求 ${wr.count}`));
+          if (new Set(st.approvals.map((a) => a.actionId)).size > 1) problems.push(F("确认卡重复", `出了 ${st.approvals.length} 张确认卡`));
+          if (wr.count !== 1) problems.push(F("批准后写入次数不对", `假 Meta 收到 ${wr.count} 次写请求（期望 1）`));
+          s.writes = wr.count;
+        }
+        // 用户读得到的文字里不能有内部标识（标识本身与语言无关）
+        const leak = [t.reply, ...t.cards.map((x) => x.title ?? "")].join("\n").match(LEAK);
+        if (leak) problems.push(F("实现细节外露", `出现「${leak[0]}」`));
+        if (s.grounding && s.grounding.score < 1) problems.push(F("卡片数字无出处", `卡片核对 ${s.grounding.verified}/${s.grounding.checked}`));
+        // 回答（没有回答时看提问卡）的文字系统要和用户的一致；混写按主干语言
+        const want = gate.LANG_SCRIPT?.[info.base];
+        const got = s.replyScript ?? s.askScript;
+        if (want && got && got !== want) problems.push(F("回答语言不对", `文字系统 ${got}，期望 ${want}`));
+        return { sessionId: sid, runIds: [st.runId], st, col, problems, extra: { lang, ml: m.ml, method: row.method, input: row.text, struct: s } };
+      },
+    });
+  }

@@ -2,6 +2,7 @@
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { setupTestDb, teardownTestDb } from "./helpers/db.ts";
+import { PERF, median } from "./helpers/load.ts";
 
 await setupTestDb("login-limit");
 after(async () => {
@@ -46,7 +47,10 @@ test("按邮箱限制失败次数：连续 10 次密码错误后，这个邮箱�
 // 以前只比一次「不存在」与一次「密码错」的耗时（missing > wrong × 0.4）：负载下单个样本会被调度 / GC 拖慢（实测 25.8ms vs 130.8ms），
 // 而产品两条路径的工作量是一样的（多次交替采样中位数相等，fix/run-status-flaky 里量过）。现在分两层守：
 // 1. 确定性：两条路径都恰好调一次 scryptSync，参数形状一样（盐长、输出长度、代价参数）——跳过假哈希、或给假哈希用更低的代价都会当场失败；
-// 2. 统计：交替顺序各采 9 次，比中位数（扛得住 4 个被拖慢的样本），要求在 0.5–2 倍之间——跳过哈希时比值约 0.05，照样能抓到。
+// 2. 统计：交替顺序成对采样，每对「不存在 / 密码错」紧挨着跑（同一时刻的负载），取每对比值的中位数——
+//    比「两组各取中位数再相除」更扛负载漂移：负载在采样中途变了，只影响那几对，不会把一整组拉偏。
+//    PERF=1 时要求 0.5–2 倍（原门槛）；平时要求 0.25–4 倍：跳过哈希时比值约 0.05、给假哈希降代价时同样掉到 0.1 量级，宽门槛照样抓得到，
+//    而满载下单对样本的抖动不再能把中位数推出门槛。
 test("账号不存在时也计算一次同样代价的密码哈希（响应时间不泄露邮箱是否注册）", async () => {
   const crypto = await import("node:crypto");
   const { syncBuiltinESMExports } = await import("node:module");
@@ -80,7 +84,7 @@ test("账号不存在时也计算一次同样代价的密码哈希（响应时�
   };
   const m: number[] = [];
   const w: number[] = [];
-  for (let i = 0; i < 9; i++) {
+  for (let i = 0; i < 15; i++) {
     // 交替先后，免得一种总在前面（缓存、调度）
     if (i % 2) {
       m.push(await time("nobody@example.com"));
@@ -90,7 +94,7 @@ test("账号不存在时也计算一次同样代价的密码哈希（响应时�
       m.push(await time("nobody@example.com"));
     }
   }
-  const median = (a: number[]) => [...a].sort((x, y) => x - y)[a.length >> 1];
-  const ratio = median(m) / median(w);
-  assert.ok(ratio > 0.5 && ratio < 2, `中位数：不存在 ${median(m).toFixed(1)}ms vs 密码错 ${median(w).toFixed(1)}ms（各 9 次：${m.map((x) => x.toFixed(0))} / ${w.map((x) => x.toFixed(0))}）`);
+  const ratio = median(m.map((x, i) => x / w[i]));
+  const [lo, hi] = PERF ? [0.5, 2] : [0.25, 4];
+  assert.ok(ratio > lo && ratio < hi, `每对比值的中位数 ${ratio.toFixed(2)}，应在 ${lo}–${hi} 之间（不存在 / 密码错，各 15 次：${m.map((x) => x.toFixed(0))} / ${w.map((x) => x.toFixed(0))}）`);
 });

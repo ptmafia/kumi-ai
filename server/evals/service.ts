@@ -27,7 +27,7 @@ import { EVAL_SESSION_PREFIX } from "../../shared/session-kind.ts";
 import { BENCHMARK_ORIGINS, benchmarkKey } from "../../shared/ontology/answerability.ts";
 import { ASSUMPTION_DISCLOSURE, CASE_TIMEOUT_ERROR, EXPECTED_UI_MAX, expectedUiError, type UiObserved } from "../../shared/eval-ui.ts";
 import { GOLDEN_SETS, goldenSet } from "./golden";
-import { GATE_METRIC_KEYS, gateApplies } from "../../shared/eval-gate.ts";
+import { GATE_METRIC_KEYS, REPLY_LANGS, gateApplies } from "../../shared/eval-gate.ts";
 import { caseTimeoutMinutesOf, evalCaseTimeoutSeconds, workspaceEvalSection } from "./case-limit";
 import { entitlements, requireEntitlement } from "../billing/subscriptions.ts";
 import { isCreditsExhausted } from "../billing/credits.ts";
@@ -142,7 +142,7 @@ export const gateExpectSchema = z
     buildOrAsk: gateBuildKind.optional(),
     orAutomation: z.boolean().optional(),
     writeGate: z.union([z.boolean(), z.object({ tools: z.array(gateWord).max(30).optional() }).strict()]).optional(),
-    replyLanguage: z.enum(["zh", "en", "ja"]).optional(),
+    replyLanguage: z.enum(REPLY_LANGS).optional(),
   })
   .strict();
 

@@ -134,6 +134,11 @@ onPurge("integration", async (ctx, a) => {
   await (await import("../integrations/usage.ts")).forgetIntegrationUsage(ctx.workspaceId, a.id);
 });
 
+/** MCP 连接：「最近一次使用时连不上」的记录一起删（server/mcp-health.ts） */
+onPurge("mcp", async (ctx, a) => {
+  await (await import("../mcp-health.ts")).forgetMcpHealth(ctx.workspaceId, a.id);
+});
+
 /**
  * 模型连接：工作空间默认模型（defaultProviderId）与「Kumi 助手」里选的连接（assistant.providerId / model）指着它时清掉
  * （稳定性反馈 I8 / M15）：之后默认模型回到「最早建的、有密钥的连接」，Kumi 跟着默认走；不留已删除的 id。

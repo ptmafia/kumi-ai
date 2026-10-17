@@ -17,6 +17,7 @@ import type { ErrorKind, LiveNotice, LiveSubtask, LiveTool, PendingApproval, Pen
 import { joinList, locale, t } from "@/lib/i18n";
 import { isHiddenMessage } from "./messageMeta";
 import { TOOL_PROGRESS_EVENT, parseToolProgress } from "../../../shared/live-progress";
+import { parseMcpNotice, type McpNoticeServer } from "../../../shared/mcp-health";
 
 export type RunEvent = { id: number; type: string; data: any; createdAt: number };
 
@@ -220,6 +221,16 @@ export function liveReducer(s: LiveState, a: LiveAction): LiveState {
 function addNotice(s: LiveState, id: string, tone: LiveNotice["tone"], text: string): LiveState {
   return s.notices.some((n) => n.id === id) ? s : { ...s, notices: [...s.notices, { id, tone, text }] };
 }
+/** MCP 用到时连不上：并进这次运行已有的那一行（同一服务只记一次；回放同一事件不重复） */
+function addMcpNotice(s: LiveState, m: McpNoticeServer, text: string): LiveState {
+  const i = s.notices.findIndex((n) => n.mcp);
+  if (i < 0) return { ...s, notices: [...s.notices, { id: "notice-mcp", tone: "warn", text, mcp: [m] }] };
+  const cur = s.notices[i];
+  if (cur.mcp!.some((x) => x.id === m.id)) return s;
+  const notices = [...s.notices];
+  notices[i] = { ...cur, mcp: [...cur.mcp!, m] };
+  return { ...s, notices };
+}
 
 function reduceEvent(s: LiveState, e: RunEvent): LiveState {
   const d = e.data ?? {};
@@ -372,9 +383,13 @@ function reduceEvent(s: LiveState, e: RunEvent): LiveState {
     case "context_compacted":
     case "context_trimmed":
       return s.notices.some((n) => n.text === COMPACTED) ? s : { ...s, notices: [...s.notices, { id: `notice-${e.id}`, tone: "info", text: COMPACTED }] };
-    case "run_notice":
+    case "run_notice": {
+      // MCP 服务用到时连不上（server/engine/mcp-notice.ts）：同一运行的几个服务合成一行
+      const mcp = parseMcpNotice(d.mcp);
+      if (mcp) return addMcpNotice(s, mcp, String(d.text ?? ""));
       // 服务端的运行期提示（Phase 9：沙箱不可用等）：一条提示条，不是错误
       return addNotice(s, `notice-${e.id}`, d.tone === "info" ? "info" : "warn", String(d.text ?? ""));
+    }
     case "interrupted_effects": {
       const labels = joinList((d.interrupted ?? []).map((x: { label: string }) => (locale() === "en" ? `"${x.label}"` : `「${x.label}」`)));
       const text = d.message || t("上次运行执行{labels}时服务中断，结果未知", { labels });

@@ -5,6 +5,7 @@
  * 滚动容器不在这里：调用方包一层可滚动的容器，贴底跟随（useStickToBottom）与运行状态条
  * 都挂在那一层上。数据由 useConversation 的 transcript 字段给出，原样展开即可。
  */
+import { McpNoticeLine } from "./McpNoticeLine";
 import { Fragment, memo, useMemo, useRef } from "react";
 import type { AgentAvatar as AvatarValue } from "../../../shared/agent-avatar.ts";
 import type { AgentConfig, Resource, ArtifactConfig } from "../../../shared/types";
@@ -99,6 +100,8 @@ export type TranscriptData = {
   canEdit: boolean;
   /** 能改 Agent 配置（审批卡的「以后自动允许」）；成员能运行但不能改配置（K-23） */
   canConfigure?: boolean;
+  /** 能管理连接（工作空间所有者）：MCP 用到时连不上的提醒里给「重新授权」 */
+  canManageConnections?: boolean;
   /** 审批卡的「以后自动执行」：不给 = canConfigure。Kumi 会话按人生效，成员以上都有（UX 审查 #17） */
   canAutoApprove?: boolean;
   running: boolean;
@@ -278,6 +281,7 @@ type TurnViewProps = {
   mentionGone?: boolean;
   canEdit: boolean;
   canConfigure: boolean;
+  canManageConnections?: boolean;
   canAutoApprove?: boolean;
   branchOps: boolean;
   running: boolean;
@@ -593,6 +597,8 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
       case "rule_note":
         return <RuleNoteItem key={i.id} text={i.text} msg={i.msg} undo={i.undo} onUndo={cb.undoRule && i.ruleId && i.runId ? (oid) => cb.undoRule!(i.ruleId, i.runId, oid) : undefined} />;
       case "notice":
+        // MCP 用到时连不上：一行带「重新授权」/「去检查连接」；授权好后可以「重新回答」这一轮
+        if (i.mcp) return <McpNoticeLine key={i.id} servers={i.mcp} canAuthorize={!!v.canManageConnections} onReanswer={canRegen && !v.running ? () => cb.regenerate(t) : undefined} />;
         return isInternalNotice(i.text) ? null : <NoticeLine key={i.id} tone={i.tone} text={i.text} who={who} />;
       case "interrupted":
         return <InterruptedItem key={i.id} text={i.text} onContinue={v.isLast && v.canContinue ? cb.continueRun : undefined} />;
@@ -766,6 +772,7 @@ export function Transcript(p: TranscriptProps) {
           canEdit={canEdit}
           canConfigure={p.canConfigure ?? canEdit}
           canAutoApprove={p.canAutoApprove}
+          canManageConnections={p.canManageConnections}
           branchOps={branchOps}
           running={p.running}
           artifacts={artifacts}

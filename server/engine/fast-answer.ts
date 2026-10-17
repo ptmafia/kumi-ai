@@ -375,6 +375,8 @@ export function noteRunOutput(workspaceId: string, runId: string, ev: { type: st
       plan.cardShownAt = now;
       const info: FastAnswerInfo = { v: 1, firstCardMs: Math.max(0, now - plan.startedAt), nextSteps: plan.nextSteps };
       emit({ workspaceId } as never, runId, FAST_ANSWER_EVENT, info);
+      // 边想边取：下一步按钮出来了，后台把它们要的数预取进实时取数缓存（server/engine/prefetch.ts，只读、有上限）
+      void import("./prefetch.ts").then((m) => m.prefetchFastNext(plan)).catch((e) => warn("预取下一步没发起", e));
     }
   } catch (e) {
     warn("记首个内容时间失败", e);
@@ -410,6 +412,8 @@ onRunFinished(async (e) => {
     ...(ms(s?.firstTextAt) !== undefined ? { firstTextMs: ms(s?.firstTextAt) } : {}),
     totalMs: Math.max(0, endedAt - startedAt),
     status: e.status,
+    // 边想边取（server/engine/prefetch.ts）：推测了几个、命中几个、实时取数复用了几次、省下多少毫秒
+    ...(await import("./prefetch.ts").then((m) => m.takePrefetchStats(e.runId)).catch(() => ({}))),
   };
   try {
     recordSpan({ workspaceId: e.workspaceId, runId: e.runId }, { parentId: rootSpanId(e.runId), name: "kumi.run.speed", attributes: attrs, startedAt, endedAt });

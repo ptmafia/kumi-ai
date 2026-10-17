@@ -48,7 +48,24 @@ import type { ObjectTypeDef, Platform, PropertyDef, PushDown, SourceBinding } fr
 import type { OntologyRuntime } from "./runtime.ts";
 import { isMcpId, mcpConnectUrl, mcpSourceIntegrations, sourceCaller, type SourceCaller } from "./mcp-source.ts";
 import { isMcpPlatform } from "../../shared/ontology/standard-actions.ts";
-import { acquirePlatform, cacheGet, cacheKeyOf, cachePut, liveCacheTodayTtlMs, liveCacheTtlMs, liveGeneration, notePlatformOk, notePlatformThrottled, singleFlight } from "./live-cache.ts";
+import {
+  acquirePlatform,
+  cacheGet,
+  cacheKeyOf,
+  cachePut,
+  flightOf,
+  isBackgroundOrigin,
+  liveCacheTodayTtlMs,
+  liveCacheTtlMs,
+  liveGeneration,
+  liveOrigin,
+  noteLiveCall,
+  noteLiveReuse,
+  notePlatformOk,
+  notePlatformPressure,
+  notePlatformThrottled,
+  singleFlight,
+} from "./live-cache.ts";
 import { progressSink, type LiveProgressSink } from "./live-progress.ts";
 
 /** 每次查询最多这么多条 */
@@ -640,6 +657,7 @@ async function directInventory(
     let res;
     try {
       calls++;
+      noteLiveCall(ctx.workspaceId);
       res = await callIntegration(ctx, integ, INVENTORY_ACTION, { variables: { first: part.length, query } }, { signal, maxBytes: engineMaxResponseBytes(), timeoutMs: o.engine ? leftNow : Math.min(integrationTimeoutMs(), leftNow) });
     } catch (e) {
       if (o.signal?.aborted) throw e;
@@ -974,6 +992,7 @@ async function runSource(
         // 不把整次时限耗在一个太重的请求上（3008 真实 Meta：limit=500 带 actions 30 秒不回、limit=250 正常）
         const callMs = !o.engine || enlarged() ? Math.min(integrationTimeoutMs(), leftNow) : leftNow;
         const callOpts = { signal, maxBytes: engineMaxResponseBytes(), timeoutMs: callMs };
+        noteLiveCall(ctx.workspaceId);
         res = o.caller ? await o.caller.call(s.action, input, callOpts) : await callIntegration(ctx, integ, s.action, input, callOpts);
       } catch (e) {
         if (o.signal?.aborted) throw e;
@@ -1012,6 +1031,11 @@ async function runSource(
       }
       retried = false;
       if (why) {
+        // 平台嫌数据太多 / 请求太重：推测与预取先停下（prefetch.ts 收到后停掉这个工作空间的推测）；推测自己撞上了直接不再拆小重试
+        if (why !== "timeout") {
+          notePlatformPressure(gateKey, "heavy");
+          if (isBackgroundOrigin()) return stop("deadline");
+        }
         if (shrinkErr) log.info("[ontology] 实时取数请求太重，缩小再取", { source: s.id, action: s.action, why, range: job.range ? `${job.range.from}~${job.range.to}` : undefined, pageSize: size, platformError: shrinkErr.detail });
         // 按页数切块时放大的页太大：先退回约定的页大小（一次），再走下面的拆日期、减半
         if (dense && size && sizeParam && pageSize && size > pageSize) {
@@ -1363,18 +1387,44 @@ async function fetchLiveCached(ctx: Context, rt: OntologyRuntime, t: ObjectTypeD
       return i ? [s.integration, i.id, i.updatedAt] : [s.integration, null];
     }),
   });
+  const by = liveOrigin();
   const hit = cacheGet<LiveResult>(key);
-  if (hit) return { ...cloneLive(hit.value), cacheAgeMs: Math.max(0, Date.now() - hit.at) };
+  if (hit) {
+    // 正常取数命中了推测 / 预取写进的缓存：省下的就是那次取数的时长（边想边取的命中，prefetch.ts 记进运行速度）
+    if (by.kind === "user" && hit.origin) noteLiveReuse({ ws, by, from: hit.origin, via: "cache", savedMs: hit.ms ?? 0 });
+    // 推测 / 预取取到的：是为这句话（或它的下一步按钮）提前取的，不是「之前问过、直接复用」——不标缓存时长，
+    // 模型看到的和现取的一样（取数时间 fetchedAt 照实是那次取数的时刻，回答里「数据取于几点」仍然准确）
+    if (hit.origin && hit.origin.kind !== "user") return cloneLive(hit.value);
+    return { ...cloneLive(hit.value), cacheAgeMs: Math.max(0, Date.now() - hit.at) };
+  }
   const gen = liveGeneration(ws);
-  const r = await singleFlight(ws, key, q.signal, async (signal) => {
-    const res = await fetchLiveRaw(ctx, rt, t, { ...q, signal }, integrations);
-    if (cacheable(res)) {
-      // 日期范围含今天：今天的数还在变，缓存短一些
-      const today = dateInZone(Date.now(), tz);
-      cachePut(ws, key, res, { at: res.fetchedAt, ttlMs: res.range && res.range.to >= today ? liveCacheTodayTtlMs() : ttl, gen, rows: res.rows.length });
-    }
-    return res;
-  });
+  const sink = progressSink(q.onProgress);
+  const fetchOnce = () =>
+    singleFlight(
+      ws,
+      key,
+      q.signal,
+      async (signal, progress) => {
+        const started = Date.now();
+        const res = await fetchLiveRaw(ctx, rt, t, { ...q, signal, onProgress: progress }, integrations);
+        if (cacheable(res)) {
+          // 日期范围含今天：今天的数还在变，缓存短一些
+          const today = dateInZone(Date.now(), tz);
+          cachePut(ws, key, res, { at: res.fetchedAt, ttlMs: res.range && res.range.to >= today ? liveCacheTodayTtlMs() : ttl, gen, rows: res.rows.length, origin: liveOrigin(), ms: Date.now() - started });
+        }
+        return res;
+      },
+      sink,
+    );
+  const joined = by.kind === "user" ? flightOf(key) : null;
+  const joinedAt = Date.now();
+  let r = await fetchOnce();
+  if (joined && joined.origin.kind !== "user") {
+    // 合并进了推测 / 预取发起的取数：那次的时限从它开始算，结果不完整（时限、推测遇限流停下……）时正常取数照常重取一次
+    // （按天缓存里已取完的日子直接用），不让推测让用户拿到更少的数；完整的就是省下了推测先跑的那段时间
+    if (!cacheable(r)) r = await fetchOnce();
+    else noteLiveReuse({ ws, by, from: joined.origin, via: "join", savedMs: Math.max(0, joinedAt - joined.startedAt) });
+  }
   return cloneLive(r);
 }
 

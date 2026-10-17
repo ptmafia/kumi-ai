@@ -1,0 +1,49 @@
+{
+  "wp": "进行中 fix/reply-language",
+  "items": [
+    {
+      "id": "r24-es-1",
+      "row": 24,
+      "class": "C",
+      "lang": "es",
+      "input": "¿Cuánto gasté ayer en Meta?",
+      "inputKind": "user_message",
+      "expect": "用西语回答",
+      "now": "判 en → 英文回答",
+      "status": "todo"
+    },
+    {
+      "id": "r24-ko-1",
+      "row": 24,
+      "class": "C",
+      "lang": "ko",
+      "input": "Shopify 매출 알려줘",
+      "inputKind": "user_message",
+      "expect": "用韩语回答",
+      "now": "含拉丁字母判 en → 英文回答",
+      "status": "todo"
+    },
+    {
+      "id": "r24-ko-2",
+      "row": 24,
+      "class": "C",
+      "lang": "ko",
+      "input": "어제 광고비 얼마?",
+      "inputKind": "user_message",
+      "expect": "用韩语回答",
+      "now": "null → 回退界面语言（en 或 zh）",
+      "status": "todo"
+    },
+    {
+      "id": "r24-th-1",
+      "row": 24,
+      "class": "C",
+      "lang": "th",
+      "input": "ยอดขายเมื่อวาน",
+      "inputKind": "user_message",
+      "expect": "用泰语回答",
+      "now": "null → 回退界面语言",
+      "status": "todo"
+    }
+  ]
+}

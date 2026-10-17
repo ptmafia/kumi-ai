@@ -31,6 +31,7 @@ import { findSegment, segmentMembers } from "./segments.ts";
 import { resolveEntity, RESOLVE_CONTEXT_MAX, type ResolveResult } from "./resolve.ts";
 import { noteMetricComputed, recordGap } from "./gaps.ts";
 import { withLiveProgress } from "./live-progress.ts";
+import { withLiveOrigin } from "./live-cache.ts";
 import { TOOL_PROGRESS_EVENT, type LiveProgressItem } from "../../shared/live-progress.ts";
 import { fetchLive, LIVE_MAX_ROWS, partialWarning, type LiveFailed, type LiveNext, type LiveSourceReport, type LiveStop } from "./live.ts";
 import { attachOwners, memberNames, ownerNameText, ownerWhereByName } from "./owners.ts";
@@ -1414,8 +1415,10 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
         const scene = sceneGate(toolContext, picked.entry.id, inputs.questions, inputs.lang);
         if (scene) return kit.textResult(scene);
       }
+      // 边想边取（server/engine/prefetch.ts）：和这次运行的推测是不是同一个需求只记账；取数按调用所在的运行记来源（命中推测时算省下的时间）
+      void import("../engine/prefetch.ts").then((m) => m.noteRealCall(toolContext.runId, "query_objects", r, params as Record<string, unknown>));
       // 实时取数的分步进度只给界面（运行事件 tool_progress，live-progress.ts）：结果文字不变
-      return withLiveProgress(await progressSend(toolContext, callId), () => span(context, { tool: "query_objects", type: t!.name, mode: modeOf(t!) }, async (s) => {
+      return withLiveOrigin({ kind: "user", runId: toolContext.runId }, async () => withLiveProgress(await progressSend(toolContext, callId), () => span(context, { tool: "query_objects", type: t!.name, mode: modeOf(t!) }, async (s) => {
         const started = Date.now();
         let out;
         try {
@@ -1426,7 +1429,7 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
         s.setAttributes({ rows: (out!.rows as unknown[]).length, ms: Date.now() - started });
         noteUse(toolContext, r, picked, t!.ontologyId, [`type:${t!.title}`]);
         return kit.textResult(out);
-      }));
+      })));
     },
   } as KumiTool<ToolContext, typeof queryParams, Record<string, never>> as never);
 
@@ -1509,8 +1512,11 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
           basisTrust = gate && "trust" in gate ? gate.trust : undefined;
         }
       }
+      // 边想边取（server/engine/prefetch.ts）：和这次运行的推测是不是同一个需求只记账；复用发生在实时取数那一层（同一个键），这里不改调用
+      const prefetch = await import("../engine/prefetch.ts");
+      void prefetch.noteRealCall(toolContext.runId, "compute_metric", r, params as Record<string, unknown>);
       // 实时取数的分步进度只给界面（运行事件 tool_progress，live-progress.ts）：结果文字、details 都不变
-      return withLiveProgress(await progressSend(toolContext, callId), () => span(context, { tool: "compute_metric", metric: params.metric }, async (s) => {
+      return withLiveOrigin({ kind: "user", runId: toolContext.runId }, async () => withLiveProgress(await progressSend(toolContext, callId), () => span(context, { tool: "compute_metric", metric: params.metric }, async (s) => {
         const started = Date.now();
         let out: Awaited<ReturnType<typeof metricResult>>;
         const trace = newMetricTrace();
@@ -1578,8 +1584,10 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
         } catch (e) {
           console.warn("[ontology] 怎么算的说明没写出来：" + (e instanceof Error ? e.message : String(e)));
         }
+        // 排名只比了有意义的样本：回答下面会有「看 N 个没有…的」，后台把它要的数预取进缓存（只读）
+        if (trust?.sample?.zeroNumerator && !toolContext.ontologyEval) prefetch.prefetchSampleNext(toolContext.runId, r, params as MetricArgs);
         return trust ? ({ ...result, details: trust } as unknown as typeof result) : result;
-      }));
+      })));
     },
   } as KumiTool<ToolContext, typeof metricParams, Record<string, never>> as never);
 

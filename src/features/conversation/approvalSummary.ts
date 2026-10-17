@@ -4,6 +4,7 @@
  * 长命令 / 源码放进 code：等宽、可滚动，超过 CODE_FOLD_LINES 行或很长时默认折叠。
  * 不认识的工具返回 null：审批卡照旧显示参数键值表。
  */
+import { standardReadOnlyPlatform } from "../../../shared/connect-first.ts";
 import { type IntegrationAction, type IntegrationConfig, type Resource } from "../../../shared/types";
 import type { AgentSavePreviewData, AppPublishPreviewData, BenchmarkSavePreviewData, OntologyActionPreviewData, OntologyEnableActionData, PreviewView } from "../../../shared/cards/types";
 import { hasUsers, type IntegrationActionBrief, type IntegrationActionField, type IntegrationActionUsers, type IntegrationSavePreviewData } from "../../../shared/integration-diff";
@@ -236,7 +237,14 @@ const BUILTIN: Record<string, (a: Record<string, unknown>, resources: Resource[]
       authFact(a.auth, a.credentialScope, a.secretHeaders),
       secretHeadersFact(a.secretHeaders),
       ...actionFacts,
-      update ? (p?.current?.status === "ready" ? t("这个集成已发布：保存后用它的 Agent 和应用马上按新的定义调用") : "") : t("新建的集成是草稿：要在集成详情里点「发布」后 Agent 和应用才能用"),
+      update
+        ? p?.current?.status === "ready"
+          ? t("这个集成已发布：保存后用它的 Agent 和应用马上按新的定义调用")
+          : ""
+        : // 按标准建的只读集成（先接后答）：填好凭据、试调用通过就自动发布，不用再点「发布」（r12）
+          standardReadOnlyPlatform((a.actions ?? []) as never)
+          ? t("按标准建的只读集成：填好凭据、试调用通过后会自动发布，Kumi 马上就能用")
+          : t("新建的集成是草稿：要在集成详情里点「发布」后 Agent 和应用才能用"),
     ].filter(Boolean);
     // 被删除 / 改名的动作还有人在用：明显提醒（确认卡上的警示框）
     const who = (u: IntegrationActionUsers) =>

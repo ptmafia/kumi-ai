@@ -22,6 +22,7 @@ import type {
   FirstAnswer,
 } from "../../../shared/ontology/answer-first.ts";
 import { Input } from "@/components/ui/input";
+import { safeExternalUrl } from "@/lib/url";
 import { setBasisConfirmed } from "@/features/cards/basisState";
 import {
   answerFirstView,
@@ -306,6 +307,14 @@ function ManualEntry({
               {error}
             </p>
           )}
+          {m.errorDetail && m.error && !formatError && (
+            <details className="text-caption text-ink-3" data-answer-first-error-detail>
+              <summary className="cursor-pointer select-none hover:text-ink-2">{t("技术细节")}</summary>
+              <p className="m-0 mt-1 break-all whitespace-pre-wrap">
+                <LinkedText text={m.errorDetail} />
+              </p>
+            </details>
+          )}
           <p id={`${id}-help`} className="m-0 text-caption text-ink-3">
             {m.help}
           </p>
@@ -322,6 +331,25 @@ function ManualEntry({
         </Button>
       </form>
     </div>
+  );
+}
+
+/** 平台原文里的链接照原样可点（不截断）；其余是纯文字 */
+function LinkedText({ text }: { text: string }) {
+  const parts = text.split(/(https?:\/\/[^\s，。、）)]+)/g);
+  return (
+    <>
+      {parts.map((x, i) => {
+        const url = i % 2 === 1 ? safeExternalUrl(x) : null;
+        return url ? (
+          <a key={i} href={url} target="_blank" rel="noopener noreferrer" className="text-accent-ink underline underline-offset-2">
+            {x}
+          </a>
+        ) : (
+          <span key={i}>{x}</span>
+        );
+      })}
+    </>
   );
 }
 

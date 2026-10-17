@@ -13,7 +13,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { isImeComposing } from "@/lib/ime";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
-import { formFieldKeys, hasOptionalMark, optionsOf, otherOptionOf, OTHER_MAX, recommendedOf, type FormError, type FormField, type FormOption, type FormSchema, type FormValue, type FormValues } from "../../shared/schema-form.ts";
+import { formFieldKeys, optionsOf, otherOptionOf, OTHER_MAX, recommendedOf, type FormError, type FormField, type FormOption, type FormSchema, type FormValue, type FormValues } from "../../shared/schema-form.ts";
 
 export type { FormSchema, FormValues, FormError, FormField } from "../../shared/schema-form.ts";
 export { defaultsOf, validateFormValues, coerceFormValues, normalizeFormSchema } from "../../shared/schema-form.ts";
@@ -167,7 +167,8 @@ function FieldRow({
         <span aria-hidden className="text-err-fg">
           *
         </span>
-      ) : hasOptionalMark(label) ? null : (
+      ) : (
+        // 「可选」只看 required（审计第 110 行）：不按标题文字认「（可选）」「(opcional)」；ask_user 的工具说明让模型不在 title 里写
         <span className="shrink-0 text-caption font-normal text-ink-3">{t("（可选）")}</span>
       )}
     </span>

@@ -7,6 +7,8 @@
  * - 否则截用户请求的第一句，去掉「请 / 帮我 / 能不能」这类客套，太长截断；很短的抱怨说不出在做什么，不当标题。
  * 只给结构，句式由界面按当前语言写（src/features/conversation/autoTask.ts）。纯函数，测试直接加载。
  */
+import { graphemeLength, graphemes, sentences, words } from "./text/segment.ts";
+import { scriptOf, type TextScript } from "./text/script.ts";
 
 /** fix：修某个对象 · build：搭建 · connect：接入数据 / 服务 · request：用户请求的那句话本身 */
 export type AutoTaskTitle = { kind: "fix" | "build" | "connect" | "continue"; target: string } | { kind: "request"; text: string };
@@ -24,9 +26,22 @@ const LEAD = /^(?:请你?|麻烦你?|劳驾|帮我们?|帮忙|你能不能|能�
 // i18n-ignore：句尾语气
 const TAIL = /(?:好吗|可以吗|行吗|谢谢|吗|呢|吧|啊|呀|一下吧|してください|してくれますか|ください|お願いします|をお願い|please|thanks|thank you)[\s.。!！?？~～]*$/i;
 
-const isCjk = (s: string) => /[぀-ヿ㐀-鿿]/.test(s);
 
-/** 用户请求的第一句，去掉客套与句尾语气；中日文最多 18 个字、其它最多 48 个字符（超了加「…」）；没有可用的字时空串 */
+/**
+ * 长短按文字系统、按字素算（审计 #106 #133；shared/text/script.ts）：汉字 / 假名一个字约一个语素；谚文音节块、泰文等的字素约半个；
+ * 其余字母按词。标题上限：汉字 / 假名 18 个字、谚文 / 泰文等 30 个字素、其余 48 个字素。
+ */
+const TITLE_MAX: Record<TextScript, number> = { dense: 18, syllabic: 30, alphabetic: 48 };
+/** 「很短」（说不出在做什么）：汉字 / 假名 ≤ 6 个字、谚文 / 泰文等 ≤ 12 个字素、其余 ≤ 3 个词 */
+function isShort(text: string): boolean {
+  const kind = scriptOf(text);
+  if (kind === "alphabetic") return words(text).length <= 3;
+  return graphemeLength(text.replace(/\s+/g, "")) <= (kind === "dense" ? 6 : 12);
+}
+// 首尾的句末 / 分句标点（Unicode Terminal_Punctuation：. , ! ? ; : 。 ， 、 ！ ？ ؟ । 等，与语言无关）
+const EDGE_PUNCT = /^[\s\p{Term}]+|[\s\p{Term}]+$/gu;
+
+/** 用户请求的第一句，去掉客套与句尾语气；按字素截到 TITLE_MAX（超了加「…」）；没有可用的字时空串 */
 export function requestPhrase(text: string): string {
   const firstLine =
     (text ?? "")
@@ -35,22 +50,23 @@ export function requestPhrase(text: string): string {
       .split("\n")
       .map((x) => x.trim())
       .find(Boolean) ?? "";
-  let s = firstLine.split(/[。！？!?；;]|\.(?:\s|$)/)[0].trim();
+  // 第一句：Intl.Segmenter 断句（「v2.1」「3.5」里的点不断，泰文、印地文等的句末也认得）
+  let s = sentences(firstLine)[0] ?? "";
   for (let prev = ""; prev !== s; ) {
     prev = s;
-    s = s.replace(LEAD, "").replace(TAIL, "").trim();
+    s = s.replace(LEAD, "").replace(TAIL, "").replace(EDGE_PUNCT, "").trim();
   }
-  s = s.replace(/^[\s,，、:：]+|[\s,，、:：.。]+$/g, "");
   if (!s) return "";
-  const max = isCjk(s) ? 18 : 48;
-  const chars = [...s];
-  if (chars.length > max) {
-    let cut = chars.slice(0, max - 1).join("");
-    // 英文按词截
-    if (!isCjk(s) && /\s/.test(cut)) cut = cut.replace(/\s+\S*$/, "");
-    s = cut + "…";
+  const kind = scriptOf(s);
+  const max = TITLE_MAX[kind];
+  const gs = graphemes(s);
+  if (gs.length > max) {
+    let cut = gs.slice(0, max - 1).join("");
+    // 写空格的文字按词截（汉字 / 假名按字截）
+    if (kind !== "dense" && /\s/.test(cut)) cut = cut.replace(/\s+\S*$/, "");
+    s = cut.replace(/[\s\p{Term}]+$/u, "") + "…";
   }
-  return isCjk(s) ? s : s.charAt(0).toUpperCase() + s.slice(1);
+  return kind === "alphabetic" ? s.charAt(0).toUpperCase() + s.slice(1) : s;
 }
 
 /**
@@ -62,8 +78,8 @@ export function autoTaskTitle(request: string | undefined, build?: { kind?: stri
   const target = build?.target?.name?.trim() ?? "";
   const text = requestPhrase(req);
   const complaint = FIX.test(req) || COMPLAINT.test(req);
-  // 很短：中日文 ≤ 6 个字、其它 ≤ 3 个词（「不显式了」「又没了」「still blank」）
-  const short = !text || (isCjk(text) ? [...text].length <= 6 : text.split(/\s+/).length <= 3);
+  // 很短（「不显式了」「又没了」「still blank」「그래도 화면이 비어 있어요」）：见 isShort
+  const short = !text || isShort(text);
   if (target && build?.active) {
     if (complaint) return { kind: "fix", target };
     return { kind: build?.kind === "integration" || build?.kind === "mcp" ? "connect" : "build", target };

@@ -2,11 +2,13 @@
  * 图的通用小工具（关系图 mapModel.ts、数据视图用；纯函数，node 测试直接加载）：估算文字宽度、按宽度截断、连线标签的底框、矩形重叠、
  * 缩放到容器（有下限）、以指针为中心缩放。
  */
+import { graphemes } from "../../../shared/text/segment.ts";
+import { WIDE } from "../../../shared/text/script.ts";
 
-/** 估算文字宽度（px，界面字号 13）：中日文字按全宽，其余按半宽 */
+/** 估算文字宽度（px，界面字号 13）：按字素量（泰文、越南文的组合符号不另占宽度，审计第 155 行）；东亚宽字与 emoji 按全宽，其余按半宽 */
 export function textWidth(s: string): number {
   let w = 0;
-  for (const ch of s) w += /[⺀-鿿가-힯＀-￯]/.test(ch) ? 13 : 7.2;
+  for (const g of graphemes(s)) w += WIDE.test(g) ? 13 : 7.2;
   return Math.ceil(w);
 }
 
@@ -53,7 +55,7 @@ export function clipText(s: string, width: number, size = 13): string {
   const w = (x: string) => (textWidth(x) * size) / 13;
   if (w(s) <= width) return s;
   let out = "";
-  for (const ch of s) {
+  for (const ch of graphemes(s)) {
     if (w(out + ch + "…") > width) break;
     out += ch;
   }

@@ -13,6 +13,8 @@ import { SearchInput } from "@/components/SearchInput";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { t } from "@/lib/i18n";
+import { graphemes } from "../../../../shared/text/segment.ts";
+import { WIDE } from "../../../../shared/text/script.ts";
 
 const MIN_COL = 100;
 const MAX_COLS = 6;
@@ -48,10 +50,10 @@ export function visibleColumns(columns: TableColumn[], width: number, selectable
   return { shown: columns.filter((c) => keep.has(c.key)), hidden: columns.filter((c) => !keep.has(c.key)) };
 }
 
-/** 文字的显示宽度（中日韩全角字按 2 个半角算） */
+/** 文字的显示宽度（按字素量：泰文、越南文的组合符号不另占宽度；东亚宽字与 emoji 按 2 个半角算，和关系图同一套，审计第 155 行） */
 const textWidth = (v: unknown): number => {
   let n = 0;
-  for (const ch of String(v ?? "")) n += /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6]/.test(ch) ? 2 : 1;
+  for (const g of graphemes(String(v ?? ""))) n += WIDE.test(g) ? 2 : 1;
   return n;
 };
 

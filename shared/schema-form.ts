@@ -496,14 +496,6 @@ export function splitPending(stored: Record<string, unknown>): { values: FormVal
   return { values: values as FormValues, pending };
 }
 
-/**
- * 字段标题自己已经写了「可选」（「（可选）」「(optional)」「（任意）」「（选填）」结尾）：界面不再加一个（第三轮走查，
- * ask_user 的「禁用词 / 品牌要求（可选）（可选）」）。工具说明也让模型不要这样写。
- */
-export function hasOptionalMark(title: string): boolean {
-  return /[（(]\s*(可选|选填|非必填|任意|optional)\s*[)）]\s*$/i.test(title);
-}
-
 /** 字段按显示顺序（x-kumi-order 在前，其余按 properties 的顺序） */
 export function formFieldKeys(schema: FormSchema): string[] {
   const keys = Object.keys(schema.properties ?? {});

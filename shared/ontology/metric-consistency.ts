@@ -14,6 +14,7 @@ import type { CardSpec } from "../cards/types.ts";
 import type { SourceLookup, StepSource } from "../cards/resolve.ts";
 import { getPointer, isCalc, isObject, isRef, matchesAny, splitRef } from "../cards/values.ts";
 import { translateTerms } from "./term-dictionary.ts";
+import { TEXT_NUMBER_SOURCE, writtenReadings } from "../locale-numbers.ts";
 
 /** 本体指标的叫法：全名、标题、同义词；口径与对照（counterpart / variantOf 用全名） */
 export type MetricVocab = {
@@ -290,7 +291,7 @@ export function platformReportedSteps(spec: CardSpec, lookup: SourceLookup, isPl
 // 名字里的数（「双 11 投放」「618 大促」的 11、618）不是指标值：不算（门槛 B08 的误报）。
 // 带千分位的数后面跟着计数单位（「5,400 分」）时整个不算，不再退回去只认开头的「5」（门槛复跑扫描的误报）。
 // 日期（2025-11-01、11/11）在匹配前抹掉（DATE_SHAPE）；只抹日期的形状，「1.5-2.0」这样的小数区间照样核对（门槛复核 10-14：不放宽到所有带 - / 的数）。
-const NUMBER = /(?<![\w.,])(?<!双\s?)(-?\d{1,3}(?:,\d{3})+(?:\.\d+)?|-?\d+(?:\.\d+)?(?!,\d))(\s*(?:%|％|万|亿|倍|x(?![a-z])))?(?!\s*[月日号年天周个条次期版点时分秒岁位家款])(?!\s*(?:投放|大促|口径|促销))(?![\w.])/g;
+const NUMBER = new RegExp(String.raw`(?<![\w.,])(?<!双\s?)(-?${TEXT_NUMBER_SOURCE})(\s*(?:%|％|万|亿|倍|x(?![a-z])))?(?!\s*[月日号年天周个条次期版点时分秒岁位家款])(?!\s*(?:投放|大促|口径|促销))(?![\w.])`, "g");
 const DATE_SHAPE = /\d{4}[-/]\d{1,2}[-/]\d{1,2}|(?<![\d.])\d{1,2}[-/]\d{1,2}(?![\d.])/g;
 const SENTENCE_END = /[。；;！？!?\n]/;
 
@@ -366,22 +367,24 @@ export function textMetricConsistency(text: string, vocab: MetricVocab[], comput
       const before = window[(m.index ?? 0) - 1] ?? "";
       if (/v/i.test(before)) continue;
       if (opts.adjacent && (seen++ > 0 || !opts.adjacent.test(window.slice(0, m.index ?? 0)))) break;
-      const raw = m[1].replace(/,/g, "");
       const unit = (m[2] ?? "").trim().replace(/^(倍|x)$/, "");
-      const decimals = raw.includes(".") ? raw.length - raw.indexOf(".") - 1 : 0;
-      let value = Number(raw);
-      let dec = decimals;
-      if (unit === "万") {
-        value *= 1e4;
-        dec = Math.max(0, decimals - 4);
-      } else if (unit === "亿") {
-        value *= 1e8;
-        dec = Math.max(0, decimals - 8);
-      }
-      if (!Number.isFinite(value)) continue;
+      // 数的写法按各地习惯认（「1.234,56」「12,5」；「1.234」= 1.234 或 1234）：任何一种读法对上都算一致
+      const rs = writtenReadings(m[1]);
+      if (!rs.length) continue;
       labeled++;
-      // 万 / 亿：显示精度按「万」的那一位算（1.2 万 ≈ 12,000 ± 500）
-      const ok = unit === "万" || unit === "亿" ? pool.some((p) => Math.abs(p - value) <= 0.5 * 10 ** -decimals * (unit === "万" ? 1e4 : 1e8) + 1e-9) : matchesAny(value, dec, pool);
+      const ok = rs.some(({ value: v0, decimals }) => {
+        let value = v0;
+        let dec = decimals;
+        if (unit === "万") {
+          value *= 1e4;
+          dec = Math.max(0, decimals - 4);
+        } else if (unit === "亿") {
+          value *= 1e8;
+          dec = Math.max(0, decimals - 8);
+        }
+        // 万 / 亿：显示精度按「万」的那一位算（1.2 万 ≈ 12,000 ± 500）
+        return unit === "万" || unit === "亿" ? pool.some((p) => Math.abs(p - value) <= 0.5 * 10 ** -decimals * (unit === "万" ? 1e4 : 1e8) + 1e-9) : matchesAny(value, dec, pool);
+      });
       if (ok) consistent++;
     }
   }

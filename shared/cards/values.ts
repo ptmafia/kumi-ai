@@ -1,6 +1,7 @@
 // 卡片「数据字段」的三种写法（spec §3.4.2）：直接写的数字、$ref 引用、$calc 计算。这里只放纯函数：
 // 识别、JSON Pointer 取值、数字字符串解析、核对容差、$calc 运算。核对流程在 resolve.ts。
 import type { CalcOp, CalcValue, RefValue } from "./types.ts";
+import { TEXT_NUMBER_SOURCE, writtenReadings } from "../locale-numbers.ts";
 
 export const MAX_CALC_DEPTH = 3;
 /** $ref 的写法：<toolCallId>#<JSON Pointer>（Pointer 为空表示整个结果） */
@@ -46,20 +47,23 @@ export function setPointer(doc: Record<string, unknown>, pointer: string, value:
 
 export const isPointer = (p: unknown): p is string => typeof p === "string" && (p === "" || /^\/(?:[^~]|~[01])*$/.test(p));
 
-const NUMBER_LIKE = /^\s*[+-]?\s*[$¥￥€£₩]?\s*(\d{1,3}(?:,\d{3})+|\d+)?(\.\d+)?\s*(%|％)?\s*$/;
+const NUMBER_LIKE = new RegExp(String.raw`^\s*([+-])?\s*(?:[$¥￥€£₩]|R\$)?\s*(${TEXT_NUMBER_SOURCE}|[.,]\d+)\s*(%|％)?\s*$`);
 
-/** 数字或数字字符串（"1,234.5"、"12.3%"、"¥38.6"）→ 数值；percent 表示原文带 %（值不换算） */
-export function parseNumberLike(v: unknown): { value: number; percent: boolean; decimals: number } | null {
+/**
+ * 数字或数字字符串（"1,234.5"、"12.3%"、"¥38.6"、"1.234,56"、"12,5 %"）→ 数值；percent 表示原文带 %（值不换算）。
+ * 各地写法都认（shared/locale-numbers.ts）；「1.234」「1,234」这种两种读法都通的按主读法（「1,234」= 1234，「1.234」= 1.234），alts 是另一种读法。
+ */
+export function parseNumberLike(v: unknown): { value: number; percent: boolean; decimals: number; alts?: number[] } | null {
   if (typeof v === "number") return Number.isFinite(v) ? { value: v, percent: false, decimals: decimalsOf(v) } : null;
   if (typeof v !== "string") return null;
   // 一个数写出来不会这么长：长串（命令输出、大段文字）不整段去试——NUMBER_LIKE 里几个相邻的 \s* 在长空白串上会回溯到卡死
   if (v.length > 64) return null;
   const m = NUMBER_LIKE.exec(v);
-  if (!m || (m[1] === undefined && m[2] === undefined)) return null;
-  const neg = /^\s*-/.test(v);
-  const num = Number((m[1] ?? "0").replace(/,/g, "") + (m[2] ?? ""));
-  if (!Number.isFinite(num)) return null;
-  return { value: neg ? -num : num, percent: !!m[3], decimals: m[2] ? m[2].length - 1 : 0 };
+  if (!m) return null;
+  const rs = writtenReadings(/^[.,]/.test(m[2]) ? `0${m[2]}` : m[2]);
+  if (!rs.length) return null;
+  const neg = m[1] === "-";
+  return { value: neg ? -rs[0].value : rs[0].value, percent: !!m[3], decimals: rs[0].decimals, ...(rs.length > 1 ? { alts: rs.slice(1).map((r) => (neg ? -r.value : r.value)) } : {}) };
 }
 
 export function decimalsOf(n: number): number {
@@ -84,17 +88,27 @@ export function matchesAny(written: number, decimals: number, pool: Iterable<num
   return false;
 }
 
+const TEXT_NUMBER_IN_TEXT = new RegExp(String.raw`(?<![\d.,])[+-]?[$¥￥€£₩]?(?:${TEXT_NUMBER_SOURCE})%?`, "g");
+
 /** 从任意值里收集数字叶子（含数字字符串）；文本按词提取 */
 export function collectNumbers(v: unknown, out: number[] = [], depth = 0): number[] {
   if (depth > 32) return out;
   if (typeof v === "number") {
     if (Number.isFinite(v)) out.push(v);
   } else if (typeof v === "string") {
+    // 文字里的数按各地写法的全部读法收（「1.234」收 1.234 和 1234）：出处池宽一点，不因写法误判没有出处
     const whole = parseNumberLike(v);
-    if (whole) out.push(whole.value);
-    else for (const m of v.matchAll(/[+-]?[$¥￥€£₩]?\d{1,3}(?:,\d{3})+(?:\.\d+)?%?|[+-]?[$¥￥€£₩]?\d+(?:\.\d+)?%?/g)) {
-      const p = parseNumberLike(m[0]);
-      if (p) out.push(p.value);
+    if (whole) out.push(whole.value, ...(whole.alts ?? []));
+    else {
+      for (const m of v.matchAll(TEXT_NUMBER_IN_TEXT)) {
+        const p = parseNumberLike(m[0]);
+        if (p) out.push(p.value, ...(p.alts ?? []));
+      }
+      // 「.」作小数、「,」作分隔的写法另收一遍：逗号分隔的原文（CSV「Meta,52000,61000」）里每个数都要收得到
+      for (const m of v.matchAll(/[+-]?[$¥￥€£₩]?\d{1,3}(?:,\d{3})+(?:\.\d+)?%?|[+-]?[$¥￥€£₩]?\d+(?:\.\d+)?%?/g)) {
+        const p = parseNumberLike(m[0]);
+        if (p) out.push(p.value);
+      }
     }
   } else if (Array.isArray(v)) for (const x of v) collectNumbers(x, out, depth + 1);
   else if (isObject(v)) for (const x of Object.values(v)) collectNumbers(x, out, depth + 1);

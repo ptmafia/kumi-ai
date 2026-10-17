@@ -10,7 +10,7 @@
 import { msg } from "../i18n/index.ts";
 import { optionMatcher, type MappingProblem } from "./build/column-map.ts";
 import type { TableProfile } from "./build/profile.ts";
-import { excelSerialDate, isBlankCell, parseBooleanLike, parseDateLike, parseNumberLike, type Cell } from "./build/values.ts";
+import { excelSerialDate, isBlankCell, parseBooleanLike, parseDateLike, parseNumberLike, type Cell, type Decimal } from "./build/values.ts";
 import type { ObjectTypeDef, PropertyDef } from "./types.ts";
 
 export type { Cell };
@@ -34,6 +34,12 @@ export type ImportFileRef =
 
 /** 列名 → 属性名；null / 空串 = 这一列不导入 */
 export type ImportMapping = Record<string, string | null>;
+
+/**
+ * 列名 → 这一列数字的小数点（「.」或「,」）：画像拿不准的列（只有「1.234」这种两种读法都通的值）由用户确认后传进来
+ * （审计 2026-10-17 第 2 项：「1.234」在德 / 西 / 葡 / 印尼的表里是一千二百三十四，读错就差 1000 倍写进库）
+ */
+export type NumberFormats = Record<string, Decimal>;
 
 /** 映射里真正要导入的（去掉不导入的列），给 checkMapping 用 */
 export const activeMapping = (m: ImportMapping): Record<string, string> => Object.fromEntries(Object.entries(m).filter((e): e is [string, string] => typeof e[1] === "string" && !!e[1].trim()));
@@ -92,16 +98,17 @@ export const isBareCnMobile = (raw: unknown): boolean => (typeof raw === "string
  * 一个单元格 → 属性值（整理脏数据，最终校验交给服务端 normalizeObject）：
  * 空白与「- / N/A / 无」当空；数字、金额、百分比（12% → 0.12）、日期、是 / 否按 build/values.ts 识别；
  * 日期列里的数字按 Excel 日期序号读；选项按值、标题、平台别名对上；多选按逗号、顿号、分号拆；标识与电话里的数字原样当文字。
+ * decimal：这一列数字的小数点（画像整列推断或用户确认的；不给时「12,5」「1.234,56」这种只有一种读法的照读，「1.234」按「.」作小数）。
  * 整理不了的原样返回（由服务端给出「要是数字」之类的错误）。
  */
-export function coerceCell(p: Pick<PropertyDef, "type" | "options">, raw: Cell | undefined, tz = "UTC"): unknown {
+export function coerceCell(p: Pick<PropertyDef, "type" | "options">, raw: Cell | undefined, tz = "UTC", decimal?: Decimal | null): unknown {
   if (isBlank(raw ?? null)) return null;
   const s = typeof raw === "string" ? raw.trim() : (raw as Cell);
   switch (p.type) {
     case "number":
     case "currency":
     case "percentage": {
-      const n = parseNumberLike(s);
+      const n = parseNumberLike(s, { decimal });
       if (!n) return s;
       // 百分比属性：写了 % 的已经是小数；金额 / 数字属性里写了 % 的保留原数
       return n.kind === "percent" && p.type !== "percentage" ? Number((n.value * 100).toPrecision(12)) : n.value;
@@ -152,14 +159,14 @@ export function coerceCell(p: Pick<PropertyDef, "type" | "options">, raw: Cell |
   }
 }
 
-/** 一行 → 属性值（按映射；没映射的列丢掉；空值不写，按「没给」处理） */
-export function convertRow(row: Record<string, Cell>, mapping: ImportMapping, props: Map<string, PropertyDef>, tz = "UTC"): Record<string, unknown> {
+/** 一行 → 属性值（按映射；没映射的列丢掉；空值不写，按「没给」处理）。decimals：每列数字的小数点 */
+export function convertRow(row: Record<string, Cell>, mapping: ImportMapping, props: Map<string, PropertyDef>, tz = "UTC", decimals: Record<string, Decimal | null | undefined> = {}): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [col, prop] of Object.entries(mapping)) {
     if (!prop) continue;
     const p = props.get(prop);
     if (!p) continue;
-    const v = coerceCell(p, row[col] ?? null, tz);
+    const v = coerceCell(p, row[col] ?? null, tz, decimals[col]);
     if (v === null || v === undefined || (Array.isArray(v) && !v.length)) continue;
     out[prop] = v;
   }

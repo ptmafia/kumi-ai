@@ -20,7 +20,10 @@ test("数字：千分位、货币符号与单位、百分比、括号负数、�
   assert.deepEqual(parseNumberLike("12.5%"), { value: 0.125, kind: "percent" });
   assert.deepEqual(parseNumberLike("１２３．５"), { value: 123.5, kind: "plain" });
   assert.deepEqual(parseNumberLike("１，２３４"), { value: 1234, kind: "thousands" });
-  for (const bad of ["", "  ", "abc", "1,23", "12,34,567", "1.234,56", "2026-11-01", "#45", null, true, "1e5x"]) assert.equal(parseNumberLike(bad as never), null, String(bad));
+  // 只有一种读法的欧式写法照读（审计 2026-10-17 第 2 项）：「1.234,56」「1,23」
+  assert.deepEqual(parseNumberLike("1.234,56"), { value: 1234.56, kind: "thousands" });
+  assert.deepEqual(parseNumberLike("1,23"), { value: 1.23, kind: "plain" });
+  for (const bad of ["", "  ", "abc", "12,34,567", "2026-11-01", "#45", null, true, "1e5x"]) assert.equal(parseNumberLike(bad as never), null, String(bad));
 });
 
 test("日期：ISO、斜杠、中文、紧凑、带时刻、月日 / 日月、Excel 序号、区间", () => {

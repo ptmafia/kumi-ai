@@ -3,7 +3,9 @@
  * 只做确定性的识别，不调模型：千分位、货币符号、百分比、括号负数、全角数字；常见日期写法；邮箱、网址、UTM、点击 ID、
  * 币种代码、时区、电话、真假。画像（profile.ts）按列汇总这些结果，映射建议（column-map.ts）用它判断类型对不对得上。
  */
+import { CURRENCY_PREFIX, CURRENCY_SUFFIX, inferDecimal, isTotalLabel, parseDecimal, type ColumnDecimal, type Decimal } from "../../locale-numbers.ts";
 
+export type { ColumnDecimal, Decimal };
 export type Cell = string | number | boolean | null;
 
 // ---------------------------------------------------------------- 空值
@@ -22,43 +24,16 @@ export type NumberLike = {
   currency?: string;
 };
 
-/** 货币符号 / 单位 → ISO 代码（¥ 有歧义：人民币和日元都写 ¥，单独出现时不定币种） */
-const CURRENCY_MARKS: [RegExp, string | null][] = [
-  [/^(?:US\$|USD)/i, "USD"],
-  [/^(?:HK\$|HKD)/i, "HKD"],
-  [/^(?:NT\$|TWD)/i, "TWD"],
-  [/^(?:S\$|SGD)/i, "SGD"],
-  [/^(?:A\$|AUD)/i, "AUD"],
-  [/^(?:C\$|CAD)/i, "CAD"],
-  [/^(?:RMB|CNY|CN¥|人民币)/i, "CNY"],
-  [/^(?:JPY|JP¥)/i, "JPY"],
-  [/^(?:EUR|€)/i, "EUR"],
-  [/^(?:GBP|£)/i, "GBP"],
-  [/^(?:KRW|₩)/i, "KRW"],
-  [/^\$/, "USD"],
-  [/^[¥￥]/, null],
-];
-const SUFFIX_MARKS: [RegExp, string | null][] = [
-  [/(?:元|块|人民币|RMB|CNY)$/i, "CNY"],
-  [/(?:円|日元|JPY)$/i, "JPY"],
-  [/(?:美元|USD)$/i, "USD"],
-  [/(?:EUR|€)$/i, "EUR"],
-  [/(?:GBP|£)$/i, "GBP"],
-  [/(?:KRW|원|₩)$/i, "KRW"],
-];
-
 /** 全角数字与符号 → 半角 */
 export const halfWidth = (s: string) =>
   s.replace(/[０-９．，－＋％（）]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0)).replace(/　/g, " ");
 
-const PLAIN = /^-?\d+(?:\.\d+)?$/;
-const THOUSANDS = /^-?\d{1,3}(?:,\d{3})+(?:\.\d+)?$/;
-
 /**
- * 「¥1,234.50」「1,234円」「-$12」「(1,234)」「12.5%」「１２３」→ 数字。认不出来返回 null。
- * 不认欧式写法（1.234,56）：中日英的周报里几乎没有，认错的代价比认不出大。
+ * 「¥1,234.50」「1,234円」「-$12」「(1,234)」「12.5%」「１２３」「1.234,56 €」「12,5 %」「R$ 1.234,56」「Rp 150.000」→ 数字。认不出来返回 null。
+ * 小数点按 shared/locale-numbers.ts：decimal 给了（整列推断的结果）就按它读；没给时只有一种读法的照读（「12,5」「1.234,56」），
+ * 两种读法的（「1.234」「1,234」）按「.」作小数读——单独一个值看不出来，表格要按整列推断后传 decimal。
  */
-export function parseNumberLike(v: Cell): NumberLike | null {
+export function parseNumberLike(v: Cell, o: { decimal?: Decimal | null } = {}): NumberLike | null {
   if (typeof v === "number") return Number.isFinite(v) ? { value: v, kind: "plain" } : null;
   if (typeof v !== "string") return null;
   let s = halfWidth(v).trim();
@@ -68,7 +43,7 @@ export function parseNumberLike(v: Cell): NumberLike | null {
   if (s.startsWith("-") || s.startsWith("−")) (negative = !negative), (s = s.slice(1).trim());
   else if (s.startsWith("+")) s = s.slice(1).trim();
   let currency: string | null | undefined;
-  for (const [re, code] of CURRENCY_MARKS) {
+  for (const [re, code] of CURRENCY_PREFIX) {
     const m = re.exec(s);
     if (m) {
       currency = code;
@@ -77,7 +52,7 @@ export function parseNumberLike(v: Cell): NumberLike | null {
     }
   }
   if (currency === undefined)
-    for (const [re, code] of SUFFIX_MARKS) {
+    for (const [re, code] of CURRENCY_SUFFIX) {
       const m = re.exec(s);
       if (m) {
         currency = code;
@@ -85,20 +60,27 @@ export function parseNumberLike(v: Cell): NumberLike | null {
         break;
       }
     }
-  if (s.startsWith("-") && currency !== undefined) (negative = !negative), (s = s.slice(1).trim());
+  if ((s.startsWith("-") || s.startsWith("−")) && currency !== undefined) (negative = !negative), (s = s.slice(1).trim());
   let percent = false;
   if (currency === undefined && s.endsWith("%")) (percent = true), (s = s.slice(0, -1).trim());
-  let kind: NumberLike["kind"];
-  if (PLAIN.test(s)) kind = "plain";
-  else if (THOUSANDS.test(s)) (kind = "thousands"), (s = s.replace(/,/g, ""));
-  else return null;
-  if (s.replace(/[-.]/g, "").length > 17) return null;
-  let value = Number(s);
-  if (!Number.isFinite(value)) return null;
+  if (!/^[\d.,' \u00a0\u202f\u2009’]+$/.test(s) || s.replace(/[^\d]/g, "").length > 17) return null;
+  const r = parseDecimal(s, o.decimal);
+  if (!r) return null;
+  let value = r.value;
   if (negative) value = -value;
   if (percent) return { value: round(value / 100), kind: "percent" };
   if (currency !== undefined) return { value, kind: "currency", ...(currency ? { currency } : {}) };
-  return { value, kind };
+  return { value, kind: r.grouped ? "thousands" : "plain" };
+}
+
+/**
+ * 一列值的小数点（shared/locale-numbers.ts inferDecimal）：数字已经是数的格子不算，只看文字形式的。
+ * 表格画像、上传导入、读表都按它读这一列。
+ */
+export function columnDecimal(values: Iterable<Cell | undefined>): ColumnDecimal {
+  const texts: string[] = [];
+  for (const v of values) if (typeof v === "string" && v.trim()) texts.push(halfWidth(v));
+  return inferDecimal(texts);
 }
 
 const round = (n: number) => Math.round(n * 1e12) / 1e12;
@@ -251,5 +233,8 @@ export function parseBooleanLike(v: Cell): boolean | null {
   return null;
 }
 
-/** 合计行的标记（任何一格写着「合计 / 总计 / 小计 / Total」） */
-export const TOTAL_LABEL = /^\s*(?:合计|总计|小计|总和|合計|総計|小計|總計|grand\s*total|sub-?total|total|sum)\s*[:：]?\s*$/i;
+/**
+ * 合计行的标记（一格整格写着「合计 / Total / 합계 / Gesamt / Total general / Totale…」，shared/locale-numbers.ts）。
+ * 只是辅助：画像按 detectTotalRows 的结构判断（数值等于其余行之和、维度列为空）认合计行，关键词写什么语言都不影响。
+ */
+export const TOTAL_LABEL = { test: (s: string) => isTotalLabel(s) };

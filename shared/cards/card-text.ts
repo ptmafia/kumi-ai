@@ -8,6 +8,7 @@
 // 纯函数：show_card（server/engine/cards/show-card.ts）与运行保护（server/engine/loop-guard.ts）共用，测试直接加载。
 import { dateInZone } from "../ontology/expr.ts";
 import { getPointer, isCalc, isRef, splitRef } from "./values.ts";
+import { TEXT_NUMBER_SOURCE, writtenReadings, type Reading } from "../locale-numbers.ts";
 import { durationUnitOf, formatDuration } from "./duration.ts";
 import type { PairFacts } from "./compare-facts.ts";
 
@@ -224,36 +225,43 @@ export function cardFactsOf(card: { type: string; title: string; data: unknown }
 
 // ---------------------------------------------------------------- 正文里的数
 
-/** 正文一段里「像数值」的数：带币种、带小数点、带百分号或「万 / 千 / k」的；日期、时间、序号、编号不算 */
-export function quantitiesIn(text: string): { value: number; percent: boolean; raw: string }[] {
+/** 正文里的一个数：value 是主读法；readings 是各地写法下的全部读法（「1.234」= 1.234 或 1234，「12,5」= 12.5），核对时任何一种对得上都算对 */
+export type TextQuantity = { value: number; percent: boolean; raw: string; readings: { value: number; decimals: number }[] };
+
+/**
+ * 正文一段里「像数值」的数：带币种、带小数、带百分号或「万 / 千 / k」的；日期、时间、序号、编号不算。
+ * 数的写法按各地习惯认（1,234.56 / 1.234,56 / 1 234,56 / 12,5 %，shared/locale-numbers.ts），不看回答是什么语言。
+ */
+export function quantitiesIn(text: string): TextQuantity[] {
   const t = text
     .replace(/\d{4}[-/.]\d{1,2}[-/.]\d{1,2}/g, " ")
     .replace(/\b\d{1,2}[/:]\d{1,2}\b/g, " ")
     .replace(/\d{6,}/g, " ");
-  const out: { value: number; percent: boolean; raw: string }[] = [];
-  const re = /([$¥￥€]|US\$|USD|CNY|JPY)?\s*(-?\d[\d,]*(?:\.\d+)?)\s*(万|千|[kK](?![a-zA-Z])|%|％)?/g;
+  const out: TextQuantity[] = [];
+  const re = new RegExp(String.raw`([$¥￥€£₩]|US\$|R\$|USD|CNY|JPY|EUR)?\s*(?<![\d.,])(-?${TEXT_NUMBER_SOURCE})\s*(万|千|[kK](?![a-zA-Z])|%|％)?`, "g");
   for (let m: RegExpExecArray | null; (m = re.exec(t)); ) {
     const [raw, cur, num, unit] = m;
-    const hasDot = num.includes(".");
-    if (!cur && !hasDot && !unit) continue;
-    let value = Number(num.replace(/,/g, ""));
-    if (!Number.isFinite(value)) continue;
-    if (unit === "万") value *= 10_000;
-    else if (unit === "千" || unit === "k" || unit === "K") value *= 1000;
-    out.push({ value, percent: unit === "%" || unit === "％", raw: raw.trim() });
+    const rs = writtenReadings(num);
+    if (!rs.length) continue;
+    // 主读法带小数（「12.5」「12,5」「1.234」）才算像数值的数（「1,234」这种整数和以前一样要带币种或单位）
+    if (!cur && !rs[0].decimals && !unit) continue;
+    const mult = unit === "万" ? 10_000 : unit === "千" || unit === "k" || unit === "K" ? 1000 : 1;
+    const readings = rs.map((r: Reading) => ({ value: r.value * mult, decimals: r.decimals }));
+    out.push({ value: readings[0].value, percent: unit === "%" || unit === "％", raw: raw.trim(), readings });
   }
   return out;
 }
 
-/** 显示精度下相等：按正文写的位数四舍五入后相等，或相对差 ≤ 0.5%（「约 560」对 561.2） */
-function closeTo(q: { value: number; percent: boolean; raw: string }, n: number, rel = 0.005): boolean {
+/** 显示精度下相等：按正文写的位数四舍五入后相等，或相对差 ≤ 0.5%（「约 560」对 561.2）；正文的数有几种读法时任何一种对上都算 */
+function closeTo(q: TextQuantity, n: number, rel = 0.005): boolean {
   const cands = q.percent ? [n, n * 100] : [n];
-  const dec = (/\.(\d+)/.exec(q.raw.replace(/[^\d.]/g, ""))?.[1].length ?? 0);
-  return cands.some((c) => {
-    if (Math.abs(Number(c.toFixed(dec)) - q.value) < 1e-9) return true;
-    const scale = Math.max(Math.abs(c), Math.abs(q.value));
-    return scale === 0 ? true : Math.abs(c - q.value) / scale <= rel;
-  });
+  return q.readings.some((r) =>
+    cands.some((c) => {
+      if (Math.abs(Number(c.toFixed(r.decimals)) - r.value) < 1e-9) return true;
+      const scale = Math.max(Math.abs(c), Math.abs(r.value));
+      return scale === 0 ? true : Math.abs(c - r.value) / scale <= rel;
+    }),
+  );
 }
 
 /** 正文切成句（换行、句号、分号；列表项各算一句） */
@@ -317,17 +325,19 @@ export function kpiTextMismatches(text: string, cards: readonly CardFacts[]): Kp
           const head = s.slice(Math.max(0, at - 4), at);
           if (/(平均|人均|均|每|新|日均|avg|average|per)\s*$/i.test(head) && !/^(平均|人均|日均|avg|average)/i.test(k.label)) continue;
           const rest = s.slice(at + k.label.length);
-          const m = /^[\s：:（(]*(?:(?:今天|今日|当前|目前|整体|全站|总体)\s*)?(?<![A-Za-z\d.\-_])(-?\d[\d,]*(?:\.\d+)?)(?![A-Za-z\d_.,])\s*(%|％)?/.exec(rest);
+          const m = KPI_NUMBER.exec(rest);
           if (!m) continue;
           const after = rest.slice(m[0].length, m[0].length + 6);
           if (/^\s*(个百分点|百分点|pp|倍|ポイント|x\b)/i.test(after)) continue;
           // 日期、时间（「10/15」「00:25」）不是指标值
           if (/^[/:月]\d/.test(rest.slice(m[0].length))) continue;
-          const q = Number(m[1].replace(/,/g, ""));
-          if (!Number.isFinite(q)) continue;
+          // 各地写法的全部读法（「45,2%」= 45.2%，「1.234」= 1.234 或 1234）：任何一种对上都算一样
+          const qs = writtenReadings(m[1]);
+          if (!qs.length) continue;
+          const q = qs[0].value;
           const pct = !!m[2];
-          const dec = /\.(\d+)/.exec(m[1])?.[1].length ?? 0;
-          const same = (a: number, b: number) => Math.abs(Number(a.toFixed(dec)) - b) < 1e-9 || (Math.max(Math.abs(a), Math.abs(b)) > 0 && Math.abs(a - b) / Math.max(Math.abs(a), Math.abs(b)) <= 0.005);
+          const sameAs = (a: number, b: number, dec: number) => Math.abs(Number(a.toFixed(dec)) - b) < 1e-9 || (Math.max(Math.abs(a), Math.abs(b)) > 0 && Math.abs(a - b) / Math.max(Math.abs(a), Math.abs(b)) <= 0.005);
+          const same = (a: number, _q: number) => qs.some((x) => sameAs(a, x.value, x.decimals));
           // 这句话说的是不是卡片那个范围：名字前面（这一段里）没有限定——渠道、活动、上一期、日期、英文名（「Meta」「Direct」「10/8」）；数后面不是对比
           // 限定常写在同一段的前一句（「看 Facebook 投放：…？跳出率 78% 说明…」）：从这一段开头看起
           const sentenceHead = (start > 0 ? para.slice(0, start) : "") + s.slice(0, at);
@@ -350,6 +360,9 @@ export function kpiTextMismatches(text: string, cards: readonly CardFacts[]): Kp
   }
   return out;
 }
+
+/** 指标名后面紧跟的数（中间只隔冒号、括号或「今天 / 整体」）：数的写法按各地习惯认 */
+const KPI_NUMBER = new RegExp(String.raw`^[\s：:（(]*(?:(?:今天|今日|当前|目前|整体|全站|总体)\s*)?(?<![A-Za-z\d.\-_])(-?${TEXT_NUMBER_SOURCE})(?![A-Za-z\d_.,])\s*(%|％)?`);
 
 // i18n-ignore：按回答文字认限定的说法（渠道、活动、页面、上一期…）
 const SCOPE_WORDS = /渠道|来源|活动|广告|页面|落地页|设备|地区|国家|城市|人群|新客|老客|从|由|上一|前一|上周|上上|昨天|昨日|前天|去年|之前|以前|对比|环比|同比|相比|其中|分别|各|每个|最高|最低/;

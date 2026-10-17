@@ -1,15 +1,17 @@
 /**
  * 读整张上传的表格（计划 M2-3；§F.2 上传导入复用）：复用 server/engine/tabular.ts 的解析与分页（只解析一次），补两件事：
  * - 编码：CSV / TSV 不一定是 UTF-8。Excel「另存为 CSV」在中文 Windows 上是 GBK、日文 Windows 上是 Shift_JIS，
- *   「Unicode 文字」是 UTF-16。按 BOM → 严格 UTF-8 → GB18030 / Shift_JIS 打分的顺序认出来，转成 UTF-8 再解析。
+ *   韩文是 CP949、西欧是 Windows-1252，「Unicode 文字」是 UTF-16。按 BOM → 严格 UTF-8 → 各候选打分认出来（server/engine/text-encoding.ts），转成 UTF-8 再解析。
  * - 整张读：一页最多 500 行、64 KB；这里按 offset 接着读，最多 maxRows 行（默认 10,000），超出标 truncated。
  * 读不了时抛 ApiError（业务语言，三语）。
  */
 import { fail } from "../../store";
 import { ZipLimitError } from "../../engine/safe-zip.ts";
+import { detectEncoding, type TextEncoding } from "../../engine/text-encoding.ts";
 import { pageOfParsed, parseTableFile, tableFormatOf, TABLE_MAX_FILE_BYTES, TABLE_MAX_ROWS, type Cell, type ParsedTableFile } from "../../engine/tabular.ts";
 
-export type TableEncoding = "utf-8" | "utf-16le" | "utf-16be" | "gb18030" | "shift_jis";
+export type TableEncoding = TextEncoding;
+export { detectEncoding };
 export type UploadedFile = { name: string; mimeType: string; bytes: Uint8Array };
 export type FullTable = {
   columns: string[];
@@ -25,38 +27,6 @@ export type FullTable = {
 };
 
 export const FULL_TABLE_MAX_ROWS = 10_000;
-
-/** 解码后不像话的程度：替换符、半角片假名（GBK 当 Shift_JIS 读时满屏都是）、私用区 */
-function badness(text: string): number {
-  let bad = 0;
-  for (const ch of text) {
-    const c = ch.codePointAt(0)!;
-    if (c === 0xfffd) bad += 10;
-    else if (c >= 0xff61 && c <= 0xff9f) bad += 2;
-    else if (c >= 0xe000 && c <= 0xf8ff) bad += 5;
-  }
-  return bad;
-}
-
-/** 认出文字文件的编码 */
-export function detectEncoding(bytes: Uint8Array): TableEncoding {
-  if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) return "utf-8";
-  if (bytes[0] === 0xff && bytes[1] === 0xfe) return "utf-16le";
-  if (bytes[0] === 0xfe && bytes[1] === 0xff) return "utf-16be";
-  try {
-    new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-    return "utf-8";
-  } catch {
-    /* 不是 UTF-8 */
-  }
-  const head = bytes.subarray(0, 64 * 1024);
-  const gb = new TextDecoder("gb18030").decode(head);
-  const sj = new TextDecoder("shift_jis").decode(head);
-  const kana = (s: string) => (s.match(/[ぁ-ゖァ-ヺ]/g) ?? []).length;
-  const g = badness(gb);
-  const j = badness(sj) - kana(sj);
-  return j < g ? "shift_jis" : "gb18030";
-}
 
 /** 文字文件 → UTF-8 字节（BOM 去掉） */
 export function toUtf8(bytes: Uint8Array, encoding: TableEncoding): Uint8Array {

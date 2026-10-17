@@ -58,7 +58,7 @@ export type ColumnSuggestion = {
  * type / options / unique / pii / empty。上传导入（§F.2）按它区分：unique / options 只影响个别行，逐行校验时拦下那几行即可，不挡整次导入。
  */
 export type MappingProblem = { column?: string; property?: string; note: BuildNote; severity?: "error" | "warn"; code?: MappingProblemCode };
-export type MappingProblemCode = "unknown_column" | "unknown_property" | "duplicate" | "required" | "type" | "options" | "unique" | "pii" | "empty";
+export type MappingProblemCode = "unknown_column" | "unknown_property" | "duplicate" | "required" | "type" | "options" | "unique" | "pii" | "empty" | "number_format";
 /** 只影响个别行的问题（逐行校验会拦下那几行）：上传导入不因它们挡住整次导入 */
 export const ROW_LEVEL_PROBLEMS: readonly MappingProblemCode[] = ["options", "unique"];
 

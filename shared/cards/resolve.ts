@@ -21,7 +21,7 @@ import type {
   TableRow,
 } from "./types.ts";
 import { MAX_CHART_POINTS, MAX_TABLE_ROWS } from "./schema.ts";
-import { calc, collectNumbers, getPointer, isCalc, isObject, isRef, matchesAny, parseNumberLike, splitRef } from "./values.ts";
+import { calc, collectNumbers, decimalsOf, getPointer, isCalc, isObject, isRef, matchesAny, parseNumberLike, splitRef } from "./values.ts";
 import { displayHint } from "./field-semantics.ts";
 
 /** 一个可以当出处的步骤：value 是结果文本按 JSON 解析后的值（解析不了为 undefined），text 是原文 */
@@ -237,7 +237,10 @@ export function resolveCard(spec: CardSpec, lookup: SourceLookup, opts: { knownU
     const n = parseNumberLike(v);
     if (!n) return { value: null, ok: false };
     direct++;
-    return { value: n.value, ok: matchesAny(n.value, n.decimals, pool()) };
+    if (matchesAny(n.value, n.decimals, pool())) return { value: n.value, ok: true };
+    // 各地写法的另一种读法（「1.234」= 1234）对得上出处：按对上的那种读法显示
+    const alt = n.alts?.find((a) => matchesAny(a, decimalsOf(a), pool()));
+    return alt !== undefined ? { value: alt, ok: true } : { value: n.value, ok: false };
   };
 
   const image = (v: unknown): ResolvedImage | undefined => {

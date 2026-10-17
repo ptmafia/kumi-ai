@@ -631,5 +631,5 @@ test("交给模型时几个都可能：列出候选并附现成的场景提问�
   fakeAnswer = { stop: "error" };
   await ask("上个月大促各渠道花得多");
   const hint = hintOf();
-  assert.match(hint, /系统没能确定是哪一个。候选：[\s\S]*年货节投放（cny）[\s\S]*黑五投放（bf）[\s\S]*先调用 ask_user 让用户选，参数可以原样用：\{"title":"先确认一下"/, hint);
+  assert.match(hint, /系统没能确定是哪一个。候选：[\s\S]*年货节投放（cny）[\s\S]*黑五投放（bf）[\s\S]*第一步就调用 ask_user 让用户选（先别 describe_ontology、先别取数），参数可以原样用：\{"title":"先确认一下"/, hint);
 });

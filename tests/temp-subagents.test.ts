@@ -15,7 +15,8 @@ process.env.KUMI_SUBTASK_BUDGET_POLL_MS = "200";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { setupTestDb, teardownTestDb, stopInflightRuns, eventsOfRun, findRow, findRows } from "./helpers/db.ts";
-import { startApp, startScriptedModel, type ScriptInput } from "./helpers/scripted-model.ts";
+import { startApp, startScriptedModel, type ScriptInput, type ScriptedReply } from "./helpers/scripted-model.ts";
+import { WAIT_CAP_MS } from "./helpers/load.ts";
 
 await setupTestDb("temp-subagents");
 const model = await startScriptedModel();
@@ -77,16 +78,50 @@ const three = (tools: string[] = [TIME]) => [
   { title: "Shopify 上周表现", goal: "分析 Shopify 上周（2026-10-05 至 10-11）的表现", tools },
 ];
 
-/** 子任务的脚本：先调一次工具、再交回结果；每次回复前停 delayMs，记下每次请求的时间段 */
-function childScript(o: { delayMs: number; spans?: { goal: string; start: number; end: number }[]; tools?: string[][]; fail?: RegExp; usage?: number }) {
-  return (i: ScriptInput) => {
+/**
+ * 一道闸：每件子任务的第一次模型请求都停在闸前，直到 size 件各自的第一次请求都到了才一起放行。
+ * 用来证明「size 件同时在途」——按顺序做的实现里第一件拿不到回复、第二件根本不会开始，闸永远凑不齐（到 WAIT_CAP_MS 兜底放行，断言失败）。
+ * 不看墙钟，负载多高都一样。
+ */
+function gate(size: number) {
+  const arrived = new Set<string>();
+  let release!: () => void;
+  const opened = new Promise<void>((r) => (release = r));
+  const g = {
+    arrived,
+    /** 闸是凑齐了才开的（不是兜底超时开的） */
+    full: false,
+    pass(goal: string): Promise<unknown> {
+      arrived.add(goal);
+      if (arrived.size >= size && !g.full) {
+        g.full = true;
+        release();
+      }
+      // 兜底计时器 unref：闸凑齐后不让它把测试进程多拖 WAIT_CAP_MS
+      return Promise.race([opened, new Promise((r) => setTimeout(r, WAIT_CAP_MS).unref())]);
+    },
+  };
+  return g;
+}
+
+/**
+ * 子任务的脚本：先调一次工具、再交回结果；每次回复前停 delayMs。
+ * spans 记每次请求**真实的**在途时间段：请求到达假模型 → 响应写完（onEnd），不是「到达 + delayMs」的推算值——
+ * 负载下请求到达的间隔会被拉长，推算的时间段会误判成不重叠
+ */
+function childScript(o: { delayMs: number; spans?: { goal: string; start: number; end: number }[]; tools?: string[][]; fail?: RegExp; usage?: number; gate?: ReturnType<typeof gate> }) {
+  return (i: ScriptInput): ScriptedReply => {
     const goal = i.lastUser;
     o.tools?.push(i.tools);
-    const start = Date.now();
-    o.spans?.push({ goal, start, end: start + o.delayMs });
-    if (o.fail?.test(goal)) return { text: "", httpError: 400 };
-    if (!i.toolResults.length) return { calls: [{ id: "t_" + Math.random().toString(36).slice(2, 8), name: TIME, args: {} }], delayMs: o.delayMs, usage: o.usage ?? 7, outputTokens: 2 };
-    return { text: `结果：${goal.slice(2, 8)} 很好`, delayMs: o.delayMs, usage: o.usage ?? 7, outputTokens: 3 };
+    const span = { goal, start: Date.now(), end: Number.POSITIVE_INFINITY };
+    o.spans?.push(span);
+    const onEnd = () => void (span.end = Date.now());
+    if (o.fail?.test(goal)) {
+      span.end = span.start;
+      return { text: "", httpError: 400 };
+    }
+    if (!i.toolResults.length) return { calls: [{ id: "t_" + Math.random().toString(36).slice(2, 8), name: TIME, args: {} }], delayMs: o.delayMs, usage: o.usage ?? 7, outputTokens: 2, onEnd, ...(o.gate ? { waitFor: o.gate.pass(goal) } : {}) };
+    return { text: `结果：${goal.slice(2, 8)} 很好`, delayMs: o.delayMs, usage: o.usage ?? 7, outputTokens: 3, onEnd };
   };
 }
 
@@ -99,27 +134,29 @@ const maxOverlap = (spans: { start: number; end: number }[]) => {
   return max;
 };
 
-test("并行：3 件子任务同时做、各自只拿到声明的工具；Kumi 拿到每件的结果汇总；子运行各记各的、名字是子任务标题；墙钟时间短于串行", async () => {
+test("并行：3 件子任务同时做、各自只拿到声明的工具；Kumi 拿到每件的结果汇总；子运行各记各的、名字是子任务标题；三件的模型请求同时在途", async () => {
   const spans: { goal: string; start: number; end: number }[] = [];
   const childTools: string[][] = [];
   let result = "";
   let kumiTools: string[] = [];
+  // 三件的第一次请求互相等：三件都到了才一起回复（见 gate）
+  const g = gate(3);
   model.setScript("ts-kumi", (i) => {
-    if (isChild(i)) return childScript({ delayMs: 400, spans, tools: childTools })(i);
+    if (isChild(i)) return childScript({ delayMs: 400, spans, tools: childTools, gate: g })(i);
     if (isKumi(i) && !kumiTools.length) kumiTools = i.tools;
     return kumiScript(three(), (c) => (result = c))(i);
   });
   const t0 = Date.now();
   const { sessionId, runId } = await startRun("分别分析 Meta、Google、Shopify 上周表现再出总复盘");
   const done = await app.waitRun(runId);
-  const wall = Date.now() - t0;
   assert.equal(done.status, "completed", done.error);
   assert.ok(kumiTools.includes("run_subtasks"), "Kumi 有 run_subtasks");
 
-  // 并行：三件的模型请求时间段重叠（同时 3 个）；墙钟时间 < 串行下限（3 件 × 2 次 × 400ms = 2.4s）
+  // 并行：三件的第一次模型请求同时停在闸前（凑齐才放行），真实在途时间段最多 3 段重叠。
+  // 以前用「墙钟 < 串行下限 2.4 秒」佐证，机器满载时调度本身就能拖过 2.4 秒；闸不看时间，按顺序做的实现凑不齐三件，必然失败
   assert.equal(new Set(spans.map((s) => s.goal)).size, 3);
-  assert.equal(maxOverlap(spans), 3, JSON.stringify(spans.map((s) => [s.goal.slice(2, 8), s.start - t0])));
-  assert.ok(wall < 2400, `墙钟 ${wall}ms 应短于串行的 2400ms`);
+  assert.ok(g.full, `三件的第一次请求没有同时在途（闸前只到过 ${g.arrived.size} 件）`);
+  assert.equal(maxOverlap(spans), 3, JSON.stringify(spans.map((s) => [s.goal.slice(2, 8), s.start - t0, s.end - t0])));
 
   // 能力子集：只有声明的工具；不给提问、卡片、再拆子任务、委派、搭建
   for (const tools of childTools) {
@@ -228,11 +265,14 @@ test("能力子集：交付、提问、搭建、再拆子任务、不认识的�
 
 test("上限：并行数按设置（2 件同时，第 3 件排队）；设成 1 时不给 run_subtasks；实例名额只剩 1 个时按顺序做（serial），没有名额时一件都不开始（busy）", async () => {
   const spans: { goal: string; start: number; end: number }[] = [];
-  model.setScript("ts-kumi", (i) => (isChild(i) ? childScript({ delayMs: 250, spans })(i) : kumiScript(three())(i)));
+  // 前两件的第一次请求互相等（证明确实 2 件同时）；第 3 件要等前面有一件做完才开始，真实在途时间段最多 2 段重叠
+  const g2 = gate(2);
+  model.setScript("ts-kumi", (i) => (isChild(i) ? childScript({ delayMs: 250, spans, gate: g2 })(i) : kumiScript(three())(i)));
   await setPermissions({ limits: { parallelSubtasks: 2 } });
   try {
     const a = await startRun("分别分析三个平台");
     assert.equal((await app.waitRun(a.runId)).status, "completed");
+    assert.ok(g2.full, "前两件同时在途");
     assert.equal(maxOverlap(spans), 2, "同时最多 2 件");
     assert.equal((await findRows<any>("runs", { parentRunId: a.runId })).filter((r: any) => r.status === "completed").length, 3);
 

@@ -40,20 +40,25 @@ test("同义词点名指标：叫法在这个场景里只对上一个指标、�
   assert.deepEqual(named("618 的 ROIC", ["s2"]), [], "英文词的一部分不算");
 });
 
-test("个人记忆里定义过的叫法：这句话里出现了就点明按记忆的定义；没出现、不是定义的不算", () => {
-  const mem = ["我们说新客指 90 天内首单", "我们说的「转化」指店铺下单（归因口径），不是平台自报的", "汇报金额一律用万元，保留一位小数", "先给结论再给数据"];
+test("记忆里定义过的说法（写入时声明的 term / aliases）：这句话里出现了就点明按记忆的定义；没出现、不是定义的不算", () => {
+  const def = (content: string, term: string, aliases: string[] = []) => ({ content, kind: "definition" as const, term, aliases });
+  const mem = [
+    def("我们说新客指 90 天内首单", "新客", ["新客户", "new customer"]),
+    def("我们说的「转化」指店铺下单（归因口径），不是平台自报的", "转化", ["conversion"]),
+    { content: "汇报金额一律用万元，保留一位小数", kind: "format_rule" as const, rule: "万元、一位小数" },
+    { content: "先给结论再给数据", kind: "preference" as const },
+  ];
   assert.deepEqual(hints.memoryDefinitions(mem, "上个月来了多少新客？"), [{ term: "新客", memory: "我们说新客指 90 天内首单" }]);
   assert.deepEqual(hints.memoryDefinitions(mem, "双 11 的转化价值是多少"), [{ term: "转化", memory: "我们说的「转化」指店铺下单（归因口径），不是平台自报的" }]);
   assert.deepEqual(hints.memoryDefinitions(mem, "双 11 一共花了多少钱"), []);
-  assert.deepEqual(hints.memoryDefinitions(["By \"new customer\" we mean a first order within 90 days"], "How many new customers did we get last month?"), [{ term: "new customer", memory: "By \"new customer\" we mean a first order within 90 days" }]);
-  assert.deepEqual(hints.memoryDefinitions(["「新規顧客」は 90 日以内の初回注文のこと"], "先月の新規顧客は何人？"), [{ term: "新規顧客", memory: "「新規顧客」は 90 日以内の初回注文のこと" }]);
-  // 记忆里存的是 Kumi 改写过的句子（门槛重跑 ds H03-1#2：「用户团队的口径偏好：新客指 90 天内首单的客户…」没认出来）
-  assert.deepEqual(hints.memoryDefinitions(["用户团队的口径偏好：新客指 90 天内首单的客户（新客 = 90 天内首单）。"], "上个月来了多少新客？").map((d) => d.term), ["新客"]);
-  assert.deepEqual(hints.memoryDefinitions(["用户团队的口径：新客 = 90 天内首单的客户。"], "上个月来了多少新客？").map((d) => d.term), ["新客"]);
-  assert.deepEqual(hints.memoryDefinitions(["用户团队口径：说「转化」指店铺下单（归因口径），不是平台自报的转化。"], "双 11 的转化价值是多少").map((d) => d.term), ["转化"]);
-  assert.deepEqual(hints.memoryDefinitions(["说 ROAS 默认用平台口径", "用户要求：汇报金额一律用万元，保留一位小数。"], "双 11 的 ROAS 和花费是多少"), [], "偏好、写数要求不是定义");
-  // Kumi 用 remember 记成了 Agent 记忆（「已授权记忆」，门槛重跑 ds H03-1：个人记忆里没有，提示没出）：同样认
-  assert.deepEqual(hints.memoryDefinitions(["用户所在团队把「新客」定义为 90 天内首次下单的客户。"], "上个月来了多少新客？").map((d) => d.term), ["新客"]);
+  // 别名可以是别的语言：同一条中文记忆，英文问也对得上
+  assert.deepEqual(hints.memoryDefinitions(mem, "How many new customers did we get last month?"), [{ term: "new customer", memory: "我们说新客指 90 天内首单" }]);
+  assert.deepEqual(hints.memoryDefinitions([def("「新規顧客」は 90 日以内の初回注文のこと", "新規顧客")], "先月の新規顧客は何人？"), [{ term: "新規顧客", memory: "「新規顧客」は 90 日以内の初回注文のこと" }]);
+  assert.deepEqual(hints.memoryDefinitions([{ content: "说 ROAS 默认用平台口径", kind: "preference" }, { content: "用户要求：汇报金额一律用万元，保留一位小数。", kind: "format_rule" }], "双 11 的 ROAS 和花费是多少"), [], "偏好、写数要求不是定义");
+  assert.deepEqual(hints.memoryDefinitions([{ content: "我们说新客指 90 天内首单" }], "上个月来了多少新客？"), [], "没有结构的记忆不按原文猜（后台整理会补声明）");
+  // 拉丁字母的说法从词头对上：「ad」不算在「add」里；词尾不要求（复数、词形变化照样对上）
+  assert.deepEqual(hints.memoryDefinitions([def("x", "ad")], "how many items did we add?"), []);
+  assert.deepEqual(hints.memoryDefinitions([def("x", "ad")], "AD spend yesterday").map((d) => d.term), ["ad"]);
   const t = hints.memoryDefinitionHint([{ term: "新客", memory: "我们说新客指 90 天内首单" }]);
   assert.match(t, /「新客」[\s\S]*我们说新客指 90 天内首单[\s\S]*按这个定义/);
   // 稳定性 S5：本体里有同名指标、口径不一样时点名差别，要求第一句写明按哪个口径
@@ -94,11 +99,17 @@ test("运行保护（fetch）不误补：取过数、问过、问的是口径本
   assert.equal(lg.askNudgeFor(rec("run-fetch-8", "帮我写一条双 11 推送", ["describe_ontology"]), answer("需要的话我现在就算一下 ROAS 再写。")), null, "这句话没提到指标");
 });
 
-test("个人记忆里写数的要求（「汇报金额一律用万元，保留一位小数」）：问数的时候点明照它写；不是写数要求的记忆、不问数的不点明（门槛重跑 ds H03-3 写成 29.16 万元）", () => {
-  const mem = ["汇报金额一律用万元，保留一位小数", "先给结论再给数据", "我们说新客指 90 天内首单", "Always report amounts in thousands, one decimal"];
+test("记忆里声明为写数要求的（「汇报金额一律用万元，保留一位小数」）：回答里的数都照它写，与怎么问无关；不是写数要求的不点明（门槛重跑 ds H03-3 写成 29.16 万元）", () => {
+  const mem = [
+    { content: "汇报金额一律用万元，保留一位小数", kind: "format_rule" as const },
+    { content: "先给结论再给数据", kind: "preference" as const },
+    { content: "我们说新客指 90 天内首单", kind: "definition" as const, term: "新客" },
+    { content: "Always report amounts in thousands, one decimal", kind: "format_rule" as const },
+    { content: "金额用万元" },
+  ];
   assert.deepEqual(hints.memoryFormatRules(mem, "双 11 一共花了多少钱"), ["汇报金额一律用万元，保留一位小数", "Always report amounts in thousands, one decimal"]);
-  assert.deepEqual(hints.memoryFormatRules(mem, "帮我写一条双 11 推送"), [], "不问数");
-  assert.deepEqual(hints.memoryFormatRules(["先给结论再给数据"], "双 11 花了多少"), []);
+  assert.deepEqual(hints.memoryFormatRules(mem, "¿Cuánto vendimos?"), ["汇报金额一律用万元，保留一位小数", "Always report amounts in thousands, one decimal"], "不按词认「在问数」（审计 #96）");
+  assert.deepEqual(hints.memoryFormatRules([{ content: "先给结论再给数据", kind: "preference" }], "双 11 花了多少"), []);
   assert.match(hints.memoryFormatHint(["汇报金额一律用万元，保留一位小数"]), /汇报金额一律用万元，保留一位小数[\s\S]*照/);
 });
 
@@ -107,10 +118,13 @@ test("提示用的记忆：个人记忆加上这次运行看得到的 Agent 记�
   const { addResource } = await import("../server/store.ts");
   const { ctx } = await seedWorkspace({ workspaceId: "ws_hint_mem", userId: "u_hint_mem" });
   const owner = { ...ctx, role: "owner" as const };
-  await addResource(owner, "memory", "「新客」口径", { content: "用户所在团队把「新客」定义为 90 天内首次下单的客户。", enabled: true, scope: "workspace" } as never);
+  await addResource(owner, "memory", "「新客」口径", { content: "用户所在团队把「新客」定义为 90 天内首次下单的客户。", enabled: true, scope: "workspace", structure: { kind: "definition", term: "新客", aliases: ["new customer"] } } as never);
   await addResource(owner, "memory", "停用的", { content: "我们说老客指 1 年以上", enabled: false, scope: "workspace" } as never);
-  const texts = await hints.hintMemories(owner, "agent_x", ["先给结论再给数据"]);
+  const entries = await hints.hintMemories(owner, "agent_x", [{ content: "先给结论再给数据", kind: "preference" }]);
+  const texts = entries.map((x) => x.content);
   assert.ok(texts.includes("先给结论再给数据"));
   assert.ok(texts.some((x) => x.includes("90 天内首次下单")));
   assert.ok(!texts.some((x) => x.includes("老客")), "停用的不算");
+  // Agent 记忆带着写入时的结构：同样按说法匹配
+  assert.deepEqual(hints.memoryDefinitions(entries, "How many new customers last month?").map((d) => d.term), ["new customer"]);
 });

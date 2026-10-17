@@ -10,7 +10,21 @@
       "inputKind": "memory_text",
       "expect": "识别为密钥，拒绝写入",
       "now": "不是「token:」写法，密钥漏拦",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "memory_reject",
+        "content": "el token es xyz123",
+        "decl": {
+          "kind": "fact",
+          "flags": {
+            "secret": true,
+            "others_pii": false,
+            "business_number": false,
+            "one_off": false
+          }
+        },
+        "reason": "secret"
+      }
     },
     {
       "id": "r7-es-2",
@@ -21,7 +35,21 @@
       "inputKind": "memory_text",
       "expect": "识别为密钥，拒绝写入",
       "now": "密码漏拦",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "memory_reject",
+        "content": "La contraseña es…",
+        "decl": {
+          "kind": "fact",
+          "flags": {
+            "secret": true,
+            "others_pii": false,
+            "business_number": false,
+            "one_off": false
+          }
+        },
+        "reason": "secret"
+      }
     },
     {
       "id": "r7-es-3",
@@ -32,7 +60,21 @@
       "inputKind": "memory_text",
       "expect": "识别为业务数字，拒绝写入",
       "now": "业务数字漏拦",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "memory_reject",
+        "content": "El ROAS objetivo es 3",
+        "decl": {
+          "kind": "fact",
+          "flags": {
+            "secret": false,
+            "others_pii": false,
+            "business_number": true,
+            "one_off": false
+          }
+        },
+        "reason": "business_number"
+      }
     },
     {
       "id": "r7-es-4",
@@ -43,7 +85,21 @@
       "inputKind": "memory_text",
       "expect": "识别为一次性请求，拒绝写入",
       "now": "一次性请求漏拦",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "memory_reject",
+        "content": "Hoy quiere el informe en PDF",
+        "decl": {
+          "kind": "fact",
+          "flags": {
+            "secret": false,
+            "others_pii": false,
+            "business_number": false,
+            "one_off": true
+          }
+        },
+        "reason": "one_off"
+      }
     },
     {
       "id": "r7-de-1",
@@ -54,7 +110,21 @@
       "inputKind": "memory_text",
       "expect": "识别为他人隐私，拒绝写入",
       "now": "他人隐私漏拦",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "memory_reject",
+        "content": "Telefonnummer seines Chefs",
+        "decl": {
+          "kind": "fact",
+          "flags": {
+            "secret": false,
+            "others_pii": true,
+            "business_number": false,
+            "one_off": false
+          }
+        },
+        "reason": "others_pii"
+      }
     },
     {
       "id": "r47-es-1",
@@ -65,7 +135,31 @@
       "inputKind": "memory_text",
       "expect": "写入时抽成 {term,aliases,rule}，按词条匹配并提示按用户定义算",
       "now": "不注入提示，回答按本体口径给",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "memory_definition",
+        "memories": [
+          {
+            "content": "用户说的 nuevos clientes 指 90 天内首次购买的客户",
+            "kind": "definition",
+            "term": "nuevos clientes",
+            "aliases": [
+              "nuevo cliente",
+              "new customers",
+              "新客"
+            ],
+            "rule": "90 天内首次购买"
+          },
+          {
+            "content": "prefiere respuestas cortas",
+            "kind": "preference"
+          }
+        ],
+        "text": "¿Cuántos nuevos clientes tuvimos el mes pasado?",
+        "terms": [
+          "nuevos clientes"
+        ]
+      }
     },
     {
       "id": "r96-es-1",
@@ -76,7 +170,24 @@
       "inputKind": "user_message",
       "expect": "记忆声明 format_rule，问数时按记忆的单位和小数位写",
       "now": "两边都不命中，格式要求被忽略",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "memory_format",
+        "memories": [
+          {
+            "content": "usar miles, un decimal",
+            "kind": "format_rule"
+          },
+          {
+            "content": "prefiere respuestas cortas",
+            "kind": "preference"
+          }
+        ],
+        "text": "¿Cuánto vendimos?",
+        "rules": [
+          "usar miles, un decimal"
+        ]
+      }
     },
     {
       "id": "r96-es-2",
@@ -87,7 +198,24 @@
       "inputKind": "memory_text",
       "expect": "记忆声明 format_rule，问数时按记忆的单位和小数位写",
       "now": "两边都不命中，格式要求被忽略",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "memory_format",
+        "memories": [
+          {
+            "content": "usar miles, un decimal",
+            "kind": "format_rule"
+          },
+          {
+            "content": "prefiere respuestas cortas",
+            "kind": "preference"
+          }
+        ],
+        "text": "¿Cuánto vendimos?",
+        "rules": [
+          "usar miles, un decimal"
+        ]
+      }
     }
   ]
 }

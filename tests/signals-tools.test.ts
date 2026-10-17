@@ -172,7 +172,7 @@ test("「上周东京为什么转化低」：compute_metric 附同期背景提�
     }
     if (n === 2) {
       found = parse(i.toolResults[1].content);
-      return { calls: [{ id: "r1", name: "remember", args: { title: "东京雨天", content: "东京下雨时转化率低" } }] };
+      return { calls: [{ id: "r1", name: "remember", args: { title: "东京雨天", content: "东京下雨时转化率低", kind: "fact", flags: { secret: false, others_pii: false, business_number: false, one_off: false } } }] };
     }
     const rain = found.entries.find((h: any) => /连续/.test(h.title));
     return { text: `可能和${rain.title}有关（[出处](${rain.source.url})）。` };

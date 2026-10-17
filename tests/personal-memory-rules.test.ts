@@ -1,9 +1,10 @@
 // 个人记忆的规则（shared/personal-memory.ts，设计 docs/superpowers/specs/2026-10-12-personal-memory-design.md §4）：
-// 哪些内容不记（密钥、个人信息、业务数字、一次性请求、别人的个人信息）、去重相似度、关键词切分、注入时的裁剪。纯函数，不碰库。
+// 哪些内容不记（格式规则：密钥、个人信息；声明的 flags：密码、别人的个人信息、业务数字、一次性请求）、去重相似度、关键词切分、注入时的裁剪。纯函数，不碰库。
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
   MEMORY_CATEGORIES,
+  NO_MEMORY_FLAGS,
   memoryRejectReason,
   memorySimilarity,
   normalizeCategory,
@@ -27,32 +28,40 @@ test("正常的偏好与角色可以记", () => {
   for (const ok of ["用户负责小红书和抖音的投放", "用户的周报喜欢用表格，先给结论", "The user prefers tables in weekly reports", "用户在做 2026 年双十一的活动复盘项目"]) assert.equal(memoryRejectReason(ok), null, ok);
 });
 
-test("像密钥、Token、密码的不记", () => {
+test("格式像密钥、Token 的不记（与语言无关的格式规则，谁写的都查）", () => {
   for (const bad of [
     "用户的 API Key 是 sk-abcdefghijklmnop1234",
     "token: ghp_ABCDEFGHIJKLMNOPQRSTUVWX12345",
-    "用户的数据库密码是 hunter2hunter2",
     "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.abcdefgh",
-    "password = P@ssw0rd!",
     "AKIAIOSFODNN7EXAMPLE 是用户的访问密钥",
+    "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.sig",
   ])
     assert.equal(memoryRejectReason(bad), "secret", bad);
 });
 
-test("个人信息（邮箱、手机号、证件号、银行卡）不记", () => {
-  for (const bad of ["用户的邮箱是 alice@example.com", "用户手机 13812345678", "身份证号 11010519491231002X", "卡号 6222021234567890123"]) assert.equal(memoryRejectReason(bad), "pii", bad);
+test("格式像个人信息的（邮箱、电话、证件号、银行卡）不记", () => {
+  for (const bad of ["用户的邮箱是 alice@example.com", "用户手机 13812345678", "身份证号 11010519491231002X", "卡号 6222021234567890123", "Su número es +34 612 345 678"]) assert.equal(memoryRejectReason(bad), "pii", bad);
 });
 
-test("别人的个人信息不记", () => {
-  for (const bad of ["用户的老板的生日是 5 月", "同事小王的手机号要保密", "她的住址在上海", "The user's manager's home address is downtown"]) assert.equal(memoryRejectReason(bad), "others_pii", bad);
-});
-
-test("本体里会变的业务数字不记（以本体为准）", () => {
-  for (const bad of ["上周小红书花费 32,000 元", "抖音 ROAS 是 3.2", "转化率 2.5%", "本月预算 ¥50000", "GMV 1.2 亿"]) assert.equal(memoryRejectReason(bad), "business_number", bad);
-});
-
-test("一次性的临时请求不记", () => {
-  for (const bad of ["帮我写本周投放周报", "这次报告先发给老板", "今天下午三点前交", "Please draft this week's report"]) assert.equal(memoryRejectReason(bad), "one_off", bad);
+test("要理解意思的（密码、别人的隐私、业务数字、一次性请求）按写入时声明的 flags 拦，不再按词认", () => {
+  const flags = (k: string) => ({ secret: false, others_pii: false, business_number: false, one_off: false, [k]: true });
+  for (const [text, k] of [
+    ["用户的数据库密码是 hunter2hunter2", "secret"],
+    ["el token es xyz123", "secret"],
+    ["同事小王的手机号要保密", "others_pii"],
+    ["Telefonnummer seines Chefs", "others_pii"],
+    ["上周小红书花费 32,000 元", "business_number"],
+    ["El ROAS objetivo es 3", "business_number"],
+    ["帮我写本周投放周报", "one_off"],
+    ["Hoy quiere el informe en PDF", "one_off"],
+  ] as const) {
+    assert.equal(memoryRejectReason(text, { agentWritten: true, flags: flags(k) }), k, text);
+    assert.equal(memoryRejectReason(text, { agentWritten: true, flags: NO_MEMORY_FLAGS }), null, `声明都为否时不按词猜：${text}`);
+  }
+  // 别人的电话（声明 others_pii）优先于格式规则的 pii
+  assert.equal(memoryRejectReason("老板的手机 13812345678", { flags: flags("others_pii") }), "others_pii");
+  // 定义里带数字的不再被当成业务数字（「高价值会员指上个月消费超过 1000 元的会员」）
+  assert.equal(memoryRejectReason("「高价值会员」指上个月消费超过 1000 元的会员", { agentWritten: true, flags: NO_MEMORY_FLAGS }), null);
 });
 
 test("空的、过长的不记", () => {

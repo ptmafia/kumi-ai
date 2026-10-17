@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { gateTraceOf, replyLanguage, REPLY_LANGS, type ReplyLang } from "../shared/eval-gate.ts";
+import { memoryDefinitionHits, memoryFormatEntries, memoryRejectReason, parseMemoryDeclaration, type MemoryEntry } from "../shared/personal-memory.ts";
 
 const DIR = new URL("./fixtures/lang-repro/", import.meta.url).pathname;
 const LANGS = new Set(["zh", "en", "ja", "ko", "es", "de", "fr", "pt-BR", "th", "vi", "id", "zh-en", "ja-en", "ko-en", "es-en", "multi"]);
@@ -28,6 +29,23 @@ const CHECKERS: Record<string, (c: Record<string, unknown>) => string[]> = {
     const t = gateTraceOf([msg("user", String(c.user)), msg("assistant", String(c.reply))] as never);
     const s = replyLanguage(t, lang)!;
     return s.pass === c.pass ? [] : [`期望 ${c.pass ? "通过" : "不通过"}，实际 ${s.pass ? "通过" : "不通过"}（${s.reason}）`];
+  },
+  // WP4 · #7：模型写记忆时声明 flags，服务端按声明拒绝（格式规则另查）；声明本身要过核对
+  memory_reject: (c) => {
+    const d = parseMemoryDeclaration(c.decl);
+    if (!d.ok) return [`声明没过核对：${d.errors.map((e) => e.field).join(",")}`];
+    const got = memoryRejectReason(String(c.content), { agentWritten: true, flags: d.decl.flags });
+    return got === c.reason ? [] : [`期望拒绝 ${c.reason}，实际 ${got ?? "写入"}`];
+  },
+  // WP4 · #47：按写入时声明的 term / aliases 认出这句话里的说法
+  memory_definition: (c) => {
+    const got = memoryDefinitionHits(c.memories as MemoryEntry[], String(c.text)).map((x) => x.term);
+    return JSON.stringify(got) === JSON.stringify(c.terms) ? [] : [`期望 ${JSON.stringify(c.terms)}，实际 ${JSON.stringify(got)}`];
+  },
+  // WP4 · #96：声明为 format_rule 的记忆，问数时照写（与怎么问无关）
+  memory_format: (c) => {
+    const got = memoryFormatEntries(c.memories as MemoryEntry[]);
+    return JSON.stringify(got) === JSON.stringify(c.rules) ? [] : [`期望 ${JSON.stringify(c.rules)}，实际 ${JSON.stringify(got)}`];
   },
 };
 

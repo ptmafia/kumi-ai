@@ -341,7 +341,7 @@ export type EmailVerificationRow = { id: string; userId: string; email: string; 
  * 一人一个工作空间一组，只给本人看。category：shared/personal-memory.ts MEMORY_CATEGORIES；origin：auto（后台整理）/ user（自己在设置里改的）/ agent（对话里说「记住」）；
  * sourceSessionId：来自哪段对话（对话删了保留记忆，界面显示「已删除的对话」）；confidence 0–100；confirmedAt：最后一次被对话确认的时间。
  */
-export type UserMemoryRow = { id: string; workspaceId: string; userId: string; content: string; category: string; sourceSessionId: string | null; origin: string; confidence: number; createdAt: number; confirmedAt: number; updatedAt: number };
+export type UserMemoryRow = { id: string; workspaceId: string; userId: string; content: string; category: string; sourceSessionId: string | null; origin: string; confidence: number; createdAt: number; confirmedAt: number; updatedAt: number; /** 迁移 1758000074400：写入时声明的结构（shared/personal-memory.ts MemoryStructure）；没有结构为 null */ kind?: string | null; structure?: string | null };
 /**
  * 对话摘要（同一迁移）：一段对话一行。upTo：整理到哪条消息（消息时间，毫秒）；version：条件更新的版本号（多实例只处理一次）；
  * noticeCount / noticeAt：这次整理改了几条记忆、还没在会话里提示过（用户下次打开这段对话时显示「已更新记忆」，看过清零）。
@@ -2007,6 +2007,8 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       createdAt: ms({ nullable: false }),
       confirmedAt: ms({ nullable: false }),
       updatedAt: ms({ nullable: false }),
+      kind: key({ nullable: true, length: 16 }),
+      structure: text({ nullable: true }),
     },
     indices: [{ name: "idx_user_memories_owner", columns: ["workspaceId", "userId", "confirmedAt"] }],
   });

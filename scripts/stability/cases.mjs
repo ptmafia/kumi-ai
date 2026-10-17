@@ -393,6 +393,9 @@ export const CASES = [
     check: (t) => (hasNum(textOf(t), 16000) ? [] : [F("数字不对", `no 16,000 in the answer: ${textOf(t).slice(0, 160)}`)]) },
   { id: "S-week-ja", cap: 1, only: true, locale: "ja", input: "先週の Meta の広告費は？", onAsk: "answer",
     check: (t, st, ctx) => { const v = expected7(ctx.fakeInfo).lastWeekMeta; return hasNum(textOf(t), v, 0.002) ? [] : [F("数字不对", `回答に先週 Meta の ${Math.round(v)} がない：${textOf(t).slice(0, 160)}`)]; } },
+  // 边想边取的速度用例（feat/ux-prefetch，only）：多出别的字、不走快速通道的问法，模型还在想时推测取数先取起来
+  { id: "S-meta-week-how", cap: 1, only: true, input: "上周 Meta 花费怎么样？", onAsk: "answer",
+    check: (t, st, ctx) => { const v = expected7(ctx.fakeInfo).lastWeekMeta; return hasNum(textOf(t), v, 0.002) ? [] : [F("数字不对", `回答里没有上周 Meta 的 ${Math.round(v)}：${textOf(t).slice(0, 160)}`)]; } },
   { id: "S-roas-month", cap: 1, only: true, input: "本月 ROAS", expect: { askFirst: ["平台口径", "归因口径"] }, failMap: { ask_first: "该问没问" } },
   // 真实复测 r9 的触发用例（only）：逐日对比后点评几天——正文里「周五 …」的数要是周五那一行的（配错行算没有出处，走重写）
   { id: "T-daypair", cap: 1, only: true, input: "用一张表对比：上周和上上周每天的 ROAS，再点评一下哪几天差别最大", onAsk: "answer", timeoutMs: 240000,

@@ -389,6 +389,7 @@ const dict: Record<string, string> = {
   "已有标识为「{slug}」的系统集成，请换一个标识": "An integration with the ID \"{slug}\" already exists. Use a different ID",
   "集成「{name}」没有动作「{action}」": "The integration \"{name}\" has no action \"{action}\"",
   "「{name}」的授权已失效，请重新连接": "The authorization for \"{name}\" has expired. Reconnect it",
+  "后台预取只能读数据，不能执行「{action}」": "Background prefetch can only read data; it cannot run \"{action}\"",
   "需要先连接「{name}」": "Connect \"{name}\" first",
   "动作「{name}」的路径不安全，已拒绝调用": "The path of action \"{name}\" is unsafe, so the call was refused",
   "缺少路径参数「{param}」": "Missing path parameter \"{param}\"",

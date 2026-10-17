@@ -267,3 +267,46 @@ export function parseFastAnswer(x: unknown): FastAnswerInfo | null {
   const steps = o.nextSteps.filter((s): s is FastNextStep => !!s && typeof s.label === "string" && typeof s.prompt === "string" && !!s.label.trim() && !!s.prompt.trim()).slice(0, 3);
   return { v: 1, firstCardMs: Math.max(0, Math.round(o.firstCardMs)), nextSteps: steps };
 }
+
+// ---------------------------------------------------------------- 边想边取：宽松识别（只用来推测要取什么，不代答）
+
+/** 宽松识别最多看这么长的话（规范化之后） */
+const LOOSE_TEXT_MAX = 200;
+// i18n-ignore：按用户的话认意图（三语）
+const RANK_INTENT = /最(?:高|低|好|差|多|少|贵|便宜)|排名|排行|前\s*\d+|后\s*\d+|哪个|哪些|哪几|(?<![a-z])(?:top|bottom|best|worst|highest|lowest|rank(?:ing)?)(?![a-z])|ランキング|一番|ワースト|ベスト|どの/;
+// i18n-ignore：同上
+const TREND_INTENT = /每天|每日|逐日|走势|趋势|(?<![a-z])(?:daily|trend|per\s+day|by\s+day|day\s+by\s+day)(?![a-z])|日別|毎日|推移/;
+// i18n-ignore：同上
+const COMPARE_INTENT = /对比|比较|环比|相比|和.{1,12}比|跟.{1,12}比|(?<![a-z])(?:vs\.?|versus|compare[ds]?|compared)(?![a-z])|比べ|前期比|と比/;
+
+/** 宽松识别的结果：说到的指标（可能几个、可能跨口径族）、唯一的时间、最多一个选项筛选，以及排名 / 走势 / 对比的意图 */
+export type LooseRecognition = { metrics: string[]; period: FastPeriod; filter?: FastOption; rank: boolean; trend: boolean; compare: boolean };
+
+/**
+ * 边想边取（server/engine/prefetch.ts）用的宽松识别：和 recognizeFastQuestion 同一套时间、指标、选项规则，但允许多出别的字
+ * （「上个月转化怎么样」「上周 ROAS 最差的 3 个活动」）。认不出唯一的时间或一个指标都没有时 null。
+ * 只决定「提前取哪些数」：推测错了只是白取（取到的数不进回答），正确性由模型真正的调用决定。
+ */
+export function recognizeLoose(text: string, catalog: FastMetricEntry[]): LooseRecognition | null {
+  const t = norm(text).trim();
+  if (!t || t.replace(/\s+/g, "").length > LOOSE_TEXT_MAX || OTHER_TIME.test(t)) return null;
+  const periodHits: (Span & { period: FastPeriod | null })[] = [];
+  for (const r of PERIOD_RULES) for (const m of t.matchAll(r.re)) periodHits.push({ from: m.index!, to: m.index! + m[0].length, period: r.period(m) });
+  const periods = new Set(periodHits.map((h) => h.period));
+  if (periods.size !== 1 || periods.has(null)) return null;
+  const period = periodHits[0].period!;
+  let hits: Hit[] = [];
+  for (const e of catalog) for (const term of e.terms) for (const s of termSpans(t, term)) if (!periodHits.some((p) => overlaps(p, s))) hits.push({ ...s, metric: e.name });
+  for (const m of t.matchAll(SPEND_VERB)) for (const e of catalog) if (e.spendVerb) hits.push({ from: m.index!, to: m.index! + m[0].length, metric: e.name });
+  hits = hits.filter((h) => !hits.some((o) => o.metric !== h.metric && inside(h, o)));
+  const metrics = [...new Set(hits.map((h) => h.metric))];
+  if (!metrics.length) return null;
+  const said = new Set(metrics);
+  const options = new Map<string, FastOption>();
+  for (const e of catalog)
+    if (said.has(e.name))
+      for (const o of e.options ?? [])
+        for (const w of new Set([o.label, o.value])) for (const s of termSpans(t, w)) if (![...hits, ...periodHits].some((x) => overlaps(x, s))) options.set(`${o.dimension}\u0000${o.value}`, o);
+  const filter = options.size === 1 ? [...options.values()][0] : undefined;
+  return { metrics, period, ...(filter ? { filter } : {}), rank: RANK_INTENT.test(t), trend: TREND_INTENT.test(t), compare: COMPARE_INTENT.test(t) };
+}

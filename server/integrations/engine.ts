@@ -22,7 +22,7 @@ import { applyConstInputs, safeActionPath, secureUrl, type CredentialEnvelope, t
 import { clientSecretOf, getCredential, markNeedsReauth, needsCredential, saveOAuthTokens, secretHeaderValues, withCredentialLock, type OAuthTokens } from "./credentials";
 import { signV4, strictUrl } from "./sigv4";
 import { parseXml } from "./xml.ts";
-import { invalidateLiveCache } from "../ontology/live-cache.ts";
+import { invalidateLiveCache, isBackgroundOrigin } from "../ontology/live-cache.ts";
 
 export type IntegrationCallResult = { status: number; ok: boolean; data: unknown; truncated: boolean };
 
@@ -376,6 +376,8 @@ export async function callIntegration(
 ): Promise<IntegrationCallResult> {
   // 写动作（暂停活动、改预算……）前后都让这个工作空间的实时取数缓存失效（server/ontology/live-cache.ts）：之后的问数重新取
   if (integration.data.actions?.find((a) => a.name === actionName)?.effect !== "write") return callOnce(ctx, integration, actionName, input, o);
+  // 推测 / 预取（server/engine/prefetch.ts）只读：在它们的调用链里一律不发写动作（兜底，正常不会走到）
+  if (isBackgroundOrigin()) fail(403, "后台预取只能读数据，不能执行「{action}」", { action: actionName }, { code: "prefetch_write_blocked" });
   invalidateLiveCache(ctx.workspaceId);
   try {
     return await callOnce(ctx, integration, actionName, input, o);

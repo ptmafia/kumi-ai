@@ -6,7 +6,62 @@
 // - 写操作后失效：任何写动作（集成的 effect: write，包括本体动作）调用前后都清掉这个工作空间的缓存，并让正在取的结果不再写入缓存。
 // - 按平台限流：同一工作空间对同一个集成同时在途的调用不超过 livePlatformConcurrency()（默认 6）；平台限流（429 / Meta 限流码）后
 //   这个集成进入退避（1、2、4、8 秒），其余调用等退避结束再发，成功一次后清零。
+// - 取数的来源（边想边取，feat/ux-prefetch，server/engine/prefetch.ts）：user = 工具 / 接口的正常取数；speculative = 模型还在想时按这句话
+//   推测提前发起的取数；prefetch = 回答下面的下一步按钮出现后在后台预取的。来源经 AsyncLocalStorage 传（withLiveOrigin），只用来：
+//   记用量（每次平台调用按来源计数）、记复用（正常取数合并进推测的取数 / 命中推测写进的缓存时通知，算命中率与省下的时间）、
+//   限流保护（推测 / 预取遇到退避中的集成直接停下，不排队；平台限流、数据量过大时通知 prefetch.ts 停掉这个工作空间的推测）。
+//   来源不进缓存键：推测取到的完整结果和正常取数的完全一样，同一个键直接复用；推测的结果不完整时正常取数照常重取（见 live.ts fetchLiveCached）。
 import { createHash } from "node:crypto";
+import { AsyncLocalStorage } from "node:async_hooks";
+import type { LiveProgressSink } from "./live-progress.ts";
+
+export type LiveOriginKind = "user" | "speculative" | "prefetch";
+/** 这次取数是谁发起的：runId 是发起它的运行（正常取数是工具调用所在的运行；接口、后台任务没有） */
+export type LiveOrigin = { kind: LiveOriginKind; runId?: string };
+const USER_ORIGIN: LiveOrigin = { kind: "user" };
+const originStore = new AsyncLocalStorage<LiveOrigin>();
+/** 当前取数的来源（没挂 = 正常取数） */
+export const liveOrigin = (): LiveOrigin => originStore.getStore() ?? USER_ORIGIN;
+/** 在这个来源下执行（里面发起的取数、平台调用都按它记） */
+export const withLiveOrigin = <T>(o: LiveOrigin, fn: () => T): T => originStore.run(o, fn);
+/** 推测 / 预取（不是用户在等的正常取数） */
+export const isBackgroundOrigin = (o: LiveOrigin = liveOrigin()) => o.kind !== "user";
+
+/** 正常取数用上了推测 / 预取的取数：合并进还在取的那次（join），或命中它写进的缓存（cache）；savedMs = 因此少等的时间 */
+export type LiveReuse = { ws: string; by: LiveOrigin; from: LiveOrigin; via: "join" | "cache"; savedMs: number };
+/** 平台在喊停：限流（rate）、数据量过大 / 请求太重（heavy） */
+export type LivePressure = { ws: string; gateKey: string; why: "rate" | "heavy"; origin: LiveOrigin };
+type Listener<T> = (e: T) => void;
+const reuseListeners = new Set<Listener<LiveReuse>>();
+const pressureListeners = new Set<Listener<LivePressure>>();
+const callListeners = new Set<Listener<{ ws: string; origin: LiveOrigin }>>();
+const fire = <T>(set: Set<Listener<T>>, e: T) => {
+  for (const f of set)
+    try {
+      f(e);
+    } catch {
+      /* 旁路通知，出错不影响取数 */
+    }
+};
+export const onLiveReuse = (f: Listener<LiveReuse>) => (reuseListeners.add(f), () => reuseListeners.delete(f));
+export const onLivePressure = (f: Listener<LivePressure>) => (pressureListeners.add(f), () => pressureListeners.delete(f));
+export const onLiveCall = (f: Listener<{ ws: string; origin: LiveOrigin }>) => (callListeners.add(f), () => callListeners.delete(f));
+/** 每发一次平台调用记一次（按来源计用量） */
+export function noteLiveCall(ws: string): void {
+  const origin = liveOrigin();
+  liveCallCounts[origin.kind]++;
+  fire(callListeners, { ws, origin });
+}
+/** 进程内按来源累计的平台调用次数（测试、诊断用；/metrics 里是 kumi_live_calls_total{origin}） */
+export const liveCallCounts: Record<LiveOriginKind, number> = { user: 0, speculative: 0, prefetch: 0 };
+/** 平台在喊停（限流、数据量过大）：gateKey 是「工作空间|集成」 */
+export function notePlatformPressure(gateKey: string, why: LivePressure["why"]): void {
+  fire(pressureListeners, { ws: gateKey.split("|")[0], gateKey, why, origin: liveOrigin() });
+}
+/** fetchLiveCached 用：正常取数用上了推测 / 预取的结果 */
+export function noteLiveReuse(e: LiveReuse): void {
+  fire(reuseListeners, e);
+}
 
 function envMs(name: string, fallback: number): number {
   const raw = process.env[name];
@@ -41,7 +96,7 @@ export function stableJson(v: unknown): string {
 
 export const cacheKeyOf = (parts: unknown) => createHash("sha256").update(stableJson(parts)).digest("base64url");
 
-type Entry = { ws: string; value: unknown; at: number; expires: number; rows: number };
+type Entry = { ws: string; value: unknown; at: number; expires: number; rows: number; origin?: LiveOrigin; ms?: number };
 const store = new Map<string, Entry>();
 let storedRows = 0;
 const drop = (key: string) => {
@@ -52,13 +107,13 @@ const drop = (key: string) => {
 };
 /** 每个工作空间的写操作代数：取数开始时记下，写入缓存时代数变了就不写（取数途中发生过写操作） */
 const generation = new Map<string, number>();
-type Flight = { ws: string; promise: Promise<unknown>; ac: AbortController; waiters: number };
+type Flight = { ws: string; promise: Promise<unknown>; ac: AbortController; waiters: number; origin: LiveOrigin; startedAt: number; sinks: Set<LiveProgressSink> };
 const inflight = new Map<string, Flight>();
 
 export const liveGeneration = (ws: string) => generation.get(ws) ?? 0;
 
-/** 命中：值与取数时刻；过期或没有时 null */
-export function cacheGet<T>(key: string, now = Date.now()): { value: T; at: number } | null {
+/** 命中：值与取数时刻（origin / ms：写进缓存的那次取数是谁发起的、取了多久）；过期或没有时 null */
+export function cacheGet<T>(key: string, now = Date.now()): { value: T; at: number; origin?: LiveOrigin; ms?: number } | null {
   const e = store.get(key);
   if (!e) return null;
   if (e.expires <= now) {
@@ -68,15 +123,15 @@ export function cacheGet<T>(key: string, now = Date.now()): { value: T; at: numb
   // 最近用过的放到最后（淘汰从最前面开始）
   store.delete(key);
   store.set(key, e);
-  return { value: e.value as T, at: e.at };
+  return { value: e.value as T, at: e.at, ...(e.origin ? { origin: e.origin } : {}), ...(e.ms !== undefined ? { ms: e.ms } : {}) };
 }
 
 /** 写入缓存；gen 是取数开始时的写操作代数（变了就不写）；rows 是这份结果的行数（算内存上限用） */
-export function cachePut(ws: string, key: string, value: unknown, o: { at: number; ttlMs: number; gen: number; rows?: number }): void {
+export function cachePut(ws: string, key: string, value: unknown, o: { at: number; ttlMs: number; gen: number; rows?: number; origin?: LiveOrigin; ms?: number }): void {
   const rows = o.rows ?? 0;
   if (o.ttlMs <= 0 || liveGeneration(ws) !== o.gen || rows > LIVE_CACHE_MAX_ROWS) return;
   drop(key);
-  store.set(key, { ws, value, at: o.at, expires: o.at + o.ttlMs, rows });
+  store.set(key, { ws, value, at: o.at, expires: o.at + o.ttlMs, rows, ...(o.origin && o.origin.kind !== "user" ? { origin: o.origin } : {}), ...(o.ms !== undefined ? { ms: o.ms } : {}) });
   storedRows += rows;
   while (store.size > MAX_ENTRIES || storedRows > LIVE_CACHE_MAX_ROWS) drop(store.keys().next().value!);
 }
@@ -94,21 +149,38 @@ export function clearLiveCache(): void {
   storedRows = 0;
   inflight.clear();
   gates.clear();
+  for (const k of Object.keys(liveCallCounts) as LiveOriginKind[]) liveCallCounts[k] = 0;
 }
 
 const abortError = () => Object.assign(new Error("aborted"), { name: "AbortError" });
 
+/** 正在取的这个键：谁发起的、什么时候开始的（没有在取时 null） */
+export function flightOf(key: string): { origin: LiveOrigin; startedAt: number } | null {
+  const f = inflight.get(key);
+  return f ? { origin: f.origin, startedAt: f.startedAt } : null;
+}
+
 /**
  * 同一个键正在取时，等同一次取数（run 拿到的 signal 只在所有等待的调用方都取消后才中止）。
  * 每个调用方各自的 signal 取消时只让它自己退出（抛它的 reason）。
+ * sink：这个调用方的分步进度（合并进别人发起的取数时也收得到；run 拿到的 progress 推给所有还在等的调用方）。
+ * 发起这次取数的来源（推测 / 预取 / 正常）按当前 liveOrigin() 记在这次取数上。
  */
-export function singleFlight<T>(ws: string, key: string, signal: AbortSignal | undefined, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
+export function singleFlight<T>(ws: string, key: string, signal: AbortSignal | undefined, run: (signal: AbortSignal, progress: LiveProgressSink) => Promise<T>, sink?: LiveProgressSink): Promise<T> {
   if (signal?.aborted) return Promise.reject(signal.reason ?? abortError());
   let f = inflight.get(key);
   if (!f) {
     const ac = new AbortController();
-    const flight: Flight = { ws, ac, waiters: 0, promise: Promise.resolve() };
-    flight.promise = run(ac.signal).finally(() => {
+    const flight: Flight = { ws, ac, waiters: 0, promise: Promise.resolve(), origin: liveOrigin(), startedAt: Date.now(), sinks: new Set() };
+    const progress: LiveProgressSink = (p) => {
+      for (const s of flight.sinks)
+        try {
+          s(p);
+        } catch {
+          /* 进度只是旁路通知 */
+        }
+    };
+    flight.promise = run(ac.signal, progress).finally(() => {
       if (inflight.get(key) === flight) inflight.delete(key);
     });
     flight.promise.catch(() => {});
@@ -117,11 +189,13 @@ export function singleFlight<T>(ws: string, key: string, signal: AbortSignal | u
   }
   const flight = f;
   flight.waiters++;
+  if (sink) flight.sinks.add(sink);
   return new Promise<T>((resolve, reject) => {
     let settled = false;
     const leave = () => {
       settled = true;
       flight.waiters--;
+      if (sink) flight.sinks.delete(sink);
       signal?.removeEventListener("abort", onAbort);
     };
     const onAbort = () => {
@@ -181,6 +255,8 @@ const sleep = (ms: number, signal?: AbortSignal) =>
 export async function acquirePlatform(key: string, signal?: AbortSignal): Promise<(() => void) | null> {
   const g = gateOf(key);
   if (signal?.aborted) return null;
+  // 推测 / 预取：这个集成在退避（刚被限流）就不发、不排队（平台在喊停时不能再加压）
+  if (isBackgroundOrigin() && g.until > Date.now()) return null;
   if (g.active >= livePlatformConcurrency()) {
     const ok = await new Promise<boolean>((resolve) => {
       const wake = () => {
@@ -220,6 +296,7 @@ export function notePlatformThrottled(key: string): number {
   const g = gateOf(key);
   g.backoff = Math.min(BACKOFF_MAX, g.backoff ? g.backoff * 2 : BACKOFF_MIN);
   g.until = Math.max(g.until, Date.now() + g.backoff);
+  notePlatformPressure(key, "rate");
   return g.backoff;
 }
 

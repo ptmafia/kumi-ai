@@ -1131,6 +1131,8 @@ async function driveOnSession(o: DurableRunInput, s: HostedSession, provider: Re
         const { planConnectFirst, connectPrefill } = await import("../connect-first.ts");
         const connect = await startupStep("connectFirst", () => planConnectFirst(rec, o.content, new Set(initial.map((t) => t.name))));
         if (connect) wm.params.patch(providerSid, { prefill: connectPrefill(connect) });
+        // 边想边取（server/engine/prefetch.ts）：模型第一轮还在想时，按这句话推测要取的数先在后台取起来（只读；不等它）
+        else void import("../prefetch.ts").then((m) => m.startSpeculation(rec, o.content, new Set(initial.map((t) => t.name)))).catch((e) => warn("推测取数没发起", e));
       }
       const sub = await startupStep("submit", () => s.submit({ content: o.content as never, runId, requestId }, prelude)).catch((e) => {
         markPlaced(false);

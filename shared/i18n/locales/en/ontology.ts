@@ -2966,5 +2966,6 @@ const dict: Record<string, string> = {
   "平台暂时出错了：请稍后再试": "The platform had a temporary error. Please try again later",
   "试调用没通过（平台返回 {status}）：请核对编号，并确认这个令牌能访问这个账户": "The test call failed (the platform returned {status}). Check the ID and make sure this token can access the account",
   "动作「{name}」要先请别人评审，一次只能对一个对象执行": "“{name}” needs a review first, so it can only run on one item at a time",
+  "分群：{title}": "Segment: {title}",
 };
 export default dict;

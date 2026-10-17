@@ -65,12 +65,16 @@ export function perspectiveLabel(p: Pick<MetricProvenance, "perspective" | "scop
 /** 出处里「还没确认的默认口径」的标记（先答后建） */
 export const DEFAULT_BASIS_TAG = msg("默认口径");
 
-/** 「ROAS · 平台口径 v1 · 实时 · 只含 Meta」；默认本体还没确认时在口径后加「默认口径」；团队维护的数据写「团队维护」；只算某个分群时加「分群：高潜活动 v2」 */
-export function metricSourceLabel(p: MetricProvenance, locale: Locale = "zh"): string {
+/**
+ * 「ROAS · 平台口径 v1 · 实时 · 只含 Meta」；默认本体还没确认时在口径后加「默认口径」；团队维护的数据写「团队维护」；只算某个分群时加「分群：高潜活动 v2」。
+ * o.versions = false：不写版本号（界面上卡片的「来源：」，乔布斯评审 P2-3——版本号只在「怎么算的」的技术细节里）；默认照写（给模型的结果不变）。
+ */
+export function metricSourceLabel(p: MetricProvenance, locale: Locale = "zh", o: { versions?: boolean } = {}): string {
+  const versions = o.versions !== false;
   const mode = p.mode === "live" ? liveSourceLabel(p.platforms, locale) : translate(locale, msg("团队维护"));
-  const segment = p.segment ? [translate(locale, msg("分群：{title} v{v}"), { title: p.segment.title, v: p.segment.v })] : [];
+  const segment = p.segment ? [versions ? translate(locale, msg("分群：{title} v{v}"), { title: p.segment.title, v: p.segment.v }) : translate(locale, msg("分群：{title}"), { title: p.segment.title })] : [];
   const basis = p.defaultBasis ? [translate(locale, DEFAULT_BASIS_TAG)] : [];
-  return [p.title, `${perspectiveLabel(p, locale)} v${p.version}`, ...basis, ...segment, mode].join(" · ");
+  return [p.title, versions ? `${perspectiveLabel(p, locale)} v${p.version}` : perspectiveLabel(p, locale), ...basis, ...segment, mode].join(" · ");
 }
 
 // ---------------------------------------------------------------- 会话里的步骤名（计划 M1-7）

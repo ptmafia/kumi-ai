@@ -82,7 +82,8 @@ test("完成后：卡片收成一行「修好了… · N 步 · 用时」，过�
   assert.equal(count(html, /data-message-actions/g), 1);
   assert.equal(count(html, />存到资产库</g), 1);
   assert.equal(count(html, />重新生成</g), 1);
-  assert.equal(count(html, />加入评估集</g), 1);
+  // 「加入评估集」收进「…」菜单（乔布斯评审）：操作行里一个「…」
+  assert.equal(count(html, /data-message-more/g), 1);
   // 回答下面不再重复写用时（在卡片上）
   assert.doesNotMatch(html, /data-run-duration/);
   // 任务标题不是步骤

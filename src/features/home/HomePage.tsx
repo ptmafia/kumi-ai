@@ -23,7 +23,7 @@ import type { ApprovalMode } from "../../../shared/approval-mode";
 import { draftKey, loadDraft, saveDraft, usePersistentDraft } from "@/features/conversation/drafts";
 import { NoModelBanner } from "@/features/settings/providers/NoModelBanner";
 import { greeting } from "./greeting";
-import { homeSuggestionsFor, routeTarget, scopeLine, suggestionView, type SuggestionView } from "./homeModel";
+import { homeSuggestionsFor, routeTarget, suggestionView, type SuggestionView } from "./homeModel";
 import { buildChip, buildIntentHint, buildOptionsFor, draftAfterCancel, KUMI_LANDING_EVENT, sessionBuildBody, takeBuildIntent, type BuildIntent } from "./kumiBuild";
 import { useBuildGate } from "./useBuildGate";
 import type { SessionBuildKind } from "../../../shared/types";
@@ -278,7 +278,6 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
   // 查看者不能发起会话：首页换成「共享给我的」（K-24）
   if (data.workspace.role === "viewer") return <SharedHome name={data.user.name} />;
 
-  const scope = scopeLine(home?.scope);
   // 新工作空间：「先让 Kumi 认识你的业务」卡是新建本体 / 接入数据的唯一主入口，「试试」只放问题（附录 A-5）
   const onboarding = !!home && !home.hasPublishedOntology && canBuild && !answerFirstShown;
   const suggestions = homeSuggestionsFor(home?.suggestions ?? [], { onboarding }).map(suggestionView);
@@ -361,12 +360,6 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
                 : undefined
             }
           />
-          {/* 输入框下的一行（效果图 01 / 02）：Kumi 按哪些本体回答（不写可用几个技能、工具，附录 A-9）；@ 了 Agent 时这一条由它回答，不写 Kumi 的 */}
-          {scope && !mentioned && (
-            <p data-home-scope className="m-0 line-clamp-2 px-1 text-caption text-ink-3" title={scope}>
-              {scope}
-            </p>
-          )}
         </div>
         {/* 首页「今天」（体验北极星 ④）：输入框下最多 3 条值得看的事，只来自后台的确定检测；没有就整块不显示 */}
         {canEdit && <TodaySection onAsk={(text) => void askNow(text)} busy={busy} />}

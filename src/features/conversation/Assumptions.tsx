@@ -46,7 +46,15 @@ export function Assumptions({ items, onAsk }: { items: AssumptionView[]; onAsk?:
                 <span className="min-w-0 flex-1 break-words" title={a.why}>
                   <b className="font-semibold text-ink">{a.value}</b>
                   {a.extra}
-                  <span className="sr-only @md/assume:not-sr-only @md/assume:text-ink-4"> · {a.why}</span>
+                  {a.keepWhy ? (
+                    // 结论的一部分（排除了哪些）：窄处单独占一行、不截断；宽处接在值后面
+                    <span data-assumption-why className="block text-caption text-ink-3 @md/assume:inline @md/assume:text-ui @md/assume:text-ink-4">
+                      <span className="hidden @md/assume:inline"> · </span>
+                      {a.why}
+                    </span>
+                  ) : (
+                    <span className="sr-only @md/assume:not-sr-only @md/assume:text-ink-4"> · {a.why}</span>
+                  )}
                 </span>
                 {canEdit && (
                   <button

@@ -227,6 +227,12 @@ fix/mcp-notice-on-use → fix/reply-language → fix/locale-numbers → fix/jobs
 - **模型可见**：是（remember 的 schema、consolidate 的提示、记忆注入的提示）。
 - **稳定性**：M1-newcust、M2-conv、M3-unit（能力 4）、T-color、能力 1；ML-memory（es、ko）。
 - **冲突**：intent-hints.ts 的这两段在 jobs-answer-text 之后才能改；不碰别的段。
+- **交付时的补充与裁定**（lang/wp4-memory，细节见 `docs/ARCHITECTURE.md`「个人记忆」的「结构声明」，对照见 `docs/product-review/stability-lang-wp4/`）：
+  - 声明也接进了 Agent 记忆的 `remember`（结构存在资源 `data.structure`），不只个人记忆；
+  - 写数要求不按 term 匹配：声明为 `format_rule` 的都给，与这句话怎么问无关（「¿Cuánto vendimos?」认不出「在问数」，按动词形态配别名不可靠）；
+  - 没有结构的旧记忆（设置页手写的、改过内容的、上线前的）由后台整理另用一次短调用补声明（`DECLARE_PROMPT`，每次最多 20 条）——和整理放在一起时模型判得粗；
+  - 演示空间 c2 的 14 条认出 13 条（「哪些活动该停了」话里没有被定义的说法，按说法匹配接不住），误认 0/26；
+  - 用户在设置页自己写的记忆没有模型声明，只查格式规则。
 
 ### WP5 卡片结构字段（P0，G2）
 

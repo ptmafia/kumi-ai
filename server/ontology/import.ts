@@ -40,8 +40,10 @@ import {
   type ConsentText,
   type ImportFileRef,
   type ImportMapping,
+  type NumberFormats,
   type PiiColumn,
 } from "../../shared/ontology/import.ts";
+import type { Decimal } from "../../shared/locale-numbers.ts";
 import { checkMapping, suggestColumnMapping, type ColumnSuggestion, type MappingProblem } from "../../shared/ontology/build/column-map.ts";
 import { profileTable, type BuildNote, type TableProfile } from "../../shared/ontology/build/profile.ts";
 import { getOntology } from "./defs.ts";
@@ -122,7 +124,35 @@ const isAuto = (t: ObjectTypeDef) => t.primaryKey.length === 1 && t.primaryKey[0
 // ---------------------------------------------------------------- 画像与映射（M2-3 的 build/：profileTable / suggestColumnMapping / checkMapping）
 
 export type ImportProblem = MappingProblem & { blocking: boolean };
-type Analysis = { profile: TableProfile; columns: ColumnSuggestion[]; notes: BuildNote[]; mapping: ImportMapping; problems: ImportProblem[]; pii: PiiColumn[]; skip: Set<number> };
+type Analysis = { profile: TableProfile; columns: ColumnSuggestion[]; notes: BuildNote[]; mapping: ImportMapping; problems: ImportProblem[]; pii: PiiColumn[]; skip: Set<number>; decimals: Record<string, Decimal | null> };
+
+const NUMERIC_TYPES = new Set(["number", "currency", "percentage"]);
+
+/**
+ * 数字列的小数点：用户确认的（numberFormats）优先，其次画像整列推断的（「1.234,56」「12,5」这一列按「,」读）。
+ * 映射到数字属性、画像又拿不准的列（只有「1.234」这种值）：挡住导入，要用户选（不猜，读错就差 1000 倍写进库）。
+ */
+function numberDecimals(tg: ImportTarget, profile: TableProfile, mapping: ImportMapping, formats: NumberFormats = {}): { decimals: Record<string, Decimal | null>; problems: MappingProblem[] } {
+  const decimals: Record<string, Decimal | null> = {};
+  const problems: MappingProblem[] = [];
+  for (const c of profile.columns) {
+    const chosen = formats[c.column];
+    if (chosen === "." || chosen === ",") decimals[c.column] = chosen;
+    else if (c.numberFormat) decimals[c.column] = c.numberFormat.decimal;
+    const prop = mapping[c.column] ? tg.ct.def.properties.find((x) => x.name === mapping[c.column] && !x.retired) : undefined;
+    if (!prop || !NUMERIC_TYPES.has(prop.type) || !c.numberFormat?.ambiguous || decimals[c.column]) continue;
+    const example = c.numberFormat.example ?? "1.234";
+    const comma = Number(example.replace(/[^\d.,]/g, "").replace(/\./g, "").replace(",", "."));
+    problems.push({
+      column: c.column,
+      property: prop.name,
+      severity: "error",
+      code: "number_format",
+      note: { message: msg("「{column}」的数字写法分不清：「{example}」是 {asDot} 还是 {asComma}？选一下这一列的小数点再导入"), params: { column: c.column, example, asDot: example.replace(/[^\d.]/g, ""), asComma: Number.isFinite(comma) ? String(comma) : example } },
+    });
+  }
+  return { decimals, problems };
+}
 
 /** 映射里空串当「不导入」；没写到的列也当不导入 */
 const cleanMapping = (columns: string[], m: ImportMapping): ImportMapping => ({ ...Object.fromEntries(columns.map((c) => [c, null])), ...Object.fromEntries(Object.entries(m).map(([k, v]) => [k, typeof v === "string" && v.trim() ? v.trim() : null])) });
@@ -131,14 +161,15 @@ const cleanMapping = (columns: string[], m: ImportMapping): ImportMapping => ({ 
  * 一份文件对一个类型：画像、映射建议（没给映射就用建议的）、映射检查、个人信息列。
  * 画像认出的敏感信息列（健康、宗教……）不管映射成什么都不导入；合计行跳过。
  */
-function analyze(tg: ImportTarget, f: LoadedFile, given?: ImportMapping): Analysis {
+function analyze(tg: ImportTarget, f: LoadedFile, given?: ImportMapping, formats?: NumberFormats): Analysis {
   const table = { columns: f.columns, rows: f.rows.slice(0, IMPORT_MAX_ROWS) };
   const profile = profileTable(table, { samples: 3, typeName: tg.ct.name });
   const suggestion = suggestColumnMapping(table, tg.ct.def, { samples: 3, profile });
   const mapping = cleanMapping(f.columns, given ?? suggestion.mapping);
   for (const c of sensitiveColumns(profile)) mapping[c] = null;
   const check = checkMapping(table, tg.ct.def, activeMapping(mapping), { profile });
-  const problems = check.problems.map((p) => ({ ...p, blocking: isBlockingProblem(p) }));
+  const nums = numberDecimals(tg, profile, mapping, formats);
+  const problems = [...check.problems, ...nums.problems].map((p) => ({ ...p, blocking: isBlockingProblem(p) }));
   // 电话列里的大陆手机号没写国家码：导入时补 +86，预览里写明（真实模型走查 10）
   const notes = [...suggestion.notes];
   for (const [col, prop] of Object.entries(mapping)) {
@@ -155,7 +186,7 @@ function analyze(tg: ImportTarget, f: LoadedFile, given?: ImportMapping): Analys
     const raw = table.rows.map((r) => r[c.column]).filter((v) => !isBlankCell(v)).slice(0, 3).map((v) => String(v).trim().slice(0, 80));
     return { ...c, samples: raw };
   });
-  return { profile, columns, notes, mapping, problems, pii: piiColumnsOf(mapping, tg.ct.def, profile), skip: new Set(profile.totalRows.map((n) => n - 1)) };
+  return { profile, columns, notes, mapping, problems, pii: piiColumnsOf(mapping, tg.ct.def, profile), skip: new Set(profile.totalRows.map((n) => n - 1)), decimals: nums.decimals };
 }
 
 // ---------------------------------------------------------------- 逐行评估（预览与执行共用）
@@ -221,7 +252,7 @@ function resolveMemberCells(value: Record<string, unknown>, props: Map<string, P
  * 评估一批行（不写库）：转换 → 规范化与字段校验 → 主键 → 已有对象（按主键）→ 验证规则。
  * seenKeys：文件里已经出现过的主键（同一主键出现两次，后一行算错误）。
  */
-async function evaluate(ctx: Context, tg: ImportTarget, mapping: ImportMapping, rows: Record<string, Cell>[], offset: number, seenKeys: Map<string, number>, skip: Set<number> = new Set()): Promise<RowEval[]> {
+async function evaluate(ctx: Context, tg: ImportTarget, mapping: ImportMapping, rows: Record<string, Cell>[], offset: number, seenKeys: Map<string, number>, skip: Set<number> = new Set(), decimals: Record<string, Decimal | null> = {}): Promise<RowEval[]> {
   const def = tg.ct.def;
   const props = new Map(activeProps(def).map((p) => [p.name, p]));
   const out: RowEval[] = [];
@@ -234,7 +265,7 @@ async function evaluate(ctx: Context, tg: ImportTarget, mapping: ImportMapping, 
       out[j] = { row: rowNo(i), action: "skip", key: null, oid: null, value: {}, errors: [], warnings: [] };
       continue;
     }
-    const value = convertRow(rows[j], mapping, props, tg.timezone);
+    const value = convertRow(rows[j], mapping, props, tg.timezone, decimals);
     const mw = resolveMemberCells(value, props, members, rowNo(i));
     if (mw.length) memberWarnings.set(i, mw);
     let key: string | null = null;
@@ -296,7 +327,8 @@ const tally = (list: RowEval[], c: ImportCounts = { create: 0, update: 0, unchan
 
 // ---------------------------------------------------------------- 预览
 
-export type ImportInput = { file: ImportFileRef; type: string; mapping?: ImportMapping; sheet?: string };
+/** numberFormats：画像拿不准小数点的列，用户选的「.」或「,」 */
+export type ImportInput = { file: ImportFileRef; type: string; mapping?: ImportMapping; sheet?: string; numberFormats?: NumberFormats };
 
 export type PiiInfo = {
   /** 要所有者同意的个人信息列（已经被同意覆盖的属性不再列，见 covered） */
@@ -379,6 +411,8 @@ function consentScopeOf(tg: ImportTarget, columns: PiiColumn[], o: { file: strin
   };
 }
 
+const usedFormats = (f: NumberFormats | undefined): f is NumberFormats => !!f && Object.keys(f).length > 0;
+
 /** 文件超过行数上限：拒绝，提示拆开 */
 function assertRowLimit(f: LoadedFile) {
   if (f.total > IMPORT_MAX_ROWS) throw new ApiError(400, msg("「{name}」有 {rows} 行，一次最多导入 {max} 行：请拆成几个文件分别导入"), { params: { name: f.name, rows: f.total, max: IMPORT_MAX_ROWS }, code: "import_too_many_rows" });
@@ -393,10 +427,10 @@ export async function previewImport(ctx: Context, input: ImportInput, o: { sessi
   const f = await readImportFile(ctx, input.file, { sheet: input.sheet, sessionId: o.sessionId });
   const tooMany = f.total > IMPORT_MAX_ROWS;
   const rows = f.rows.slice(0, IMPORT_MAX_ROWS);
-  const a = analyze(tg, f, input.mapping);
+  const a = analyze(tg, f, input.mapping, input.numberFormats);
   const mapping = a.mapping;
   const blocking = a.problems.some((x) => x.blocking);
-  const evals = blocking ? [] : await evaluate(ctx, tg, mapping, rows, 0, new Map(), a.skip);
+  const evals = blocking ? [] : await evaluate(ctx, tg, mapping, rows, 0, new Map(), a.skip, a.decimals);
   const def = tg.ct.def;
   const props = activeProps(def);
   const n = Math.min(Math.max(1, o.previewRows ?? IMPORT_PREVIEW_ROWS), 100);
@@ -421,7 +455,7 @@ export async function previewImport(ctx: Context, input: ImportInput, o: { sessi
     pii: await piiInfo(ctx, tg, a.pii, f.name, Math.min(f.total, IMPORT_MAX_ROWS), a.profile),
     tooMany,
     limits: { maxRows: IMPORT_MAX_ROWS, previewRows: n },
-    importArgs: { file: input.file, type: tg.ct.name, mapping, ...(input.sheet ? { sheet: input.sheet } : {}) },
+    importArgs: { file: input.file, type: tg.ct.name, mapping, ...(input.sheet ? { sheet: input.sheet } : {}), ...(usedFormats(input.numberFormats) ? { numberFormats: input.numberFormats } : {}) },
   };
 }
 
@@ -437,6 +471,8 @@ export type ImportRun = {
   typeTitle: string;
   file: { ref: ImportFileRef; name: string; sheet?: string };
   mapping: ImportMapping;
+  /** 用户确认的数字小数点（画像拿不准的列） */
+  numberFormats?: NumberFormats;
   rows: number;
   /** 下一批从第几行（0 起）开始：续传用 */
   cursor: number;
@@ -517,7 +553,7 @@ export async function startImport(ctx: Context, input: StartInput): Promise<Star
   const tg = await importTarget(ctx, input.type);
   const f = await readImportFile(ctx, input.file, { sheet: input.sheet, sessionId: input.sessionId });
   assertRowLimit(f);
-  const a = analyze(tg, f, input.mapping);
+  const a = analyze(tg, f, input.mapping, input.numberFormats);
   const mapping = a.mapping;
   const issues = a.problems.filter((x) => x.blocking);
   if (issues.length) throw new ApiError(400, issues[0].note.message, { params: issues[0].note.params, code: "import_mapping", details: { problems: issues } });
@@ -532,6 +568,7 @@ export async function startImport(ctx: Context, input: StartInput): Promise<Star
     typeTitle: tg.ct.def.title || tg.ct.name,
     file: { ref: input.file.kind === "attachment" ? { ...input.file, sessionId: input.file.sessionId ?? input.sessionId } : input.file, name: f.name, ...(f.sheet ? { sheet: f.sheet } : {}) },
     mapping,
+    ...(usedFormats(input.numberFormats) ? { numberFormats: input.numberFormats } : {}),
     rows: f.total,
     cursor: 0,
     counts: { create: 0, update: 0, unchanged: 0, skip: 0, error: 0 },
@@ -581,7 +618,7 @@ export async function approveImport(ctx: Context, id: string, o: { wait?: boolea
   const who = await requesterCtx(ctx.workspaceId, run.requestedBy);
   const tg = await importTarget(who, run.type);
   const f = await readImportFile(who, run.file.ref, { sheet: run.file.sheet });
-  const pii = (await splitCovered(ctx, tg, analyze(tg, f, run.mapping).pii)).uncovered;
+  const pii = (await splitCovered(ctx, tg, analyze(tg, f, run.mapping, run.numberFormats).pii)).uncovered;
   const claimed = await repo(OntoSyncRuns).update({ workspaceId: ctx.workspaceId, id, status: "pending_consent" }, { status: "running" });
   if (!claimed.affected) fail(409, "这次导入已经处理过了");
   // 等待期间这些列已经被别的同意覆盖了（例如所有者在「待处理」里同意了类型）：不再写同意记录
@@ -639,7 +676,7 @@ export async function runImport(ctx: Context, id: string): Promise<ImportRun> {
   assertRowLimit(f);
   const def = tg.ct.def;
   // 个人信息：执行时再核一次（映射或类型可能变了）——有没被同意覆盖的个人信息列就停下
-  const a = analyze(tg, f, run.mapping);
+  const a = analyze(tg, f, run.mapping, run.numberFormats);
   const pii = a.pii;
   const cov = await consentCoverage(ctx.workspaceId);
   const uncovered = pii.filter((c) => !cov.covers(tg.ct.ontologyId, def.name, c.property));
@@ -650,17 +687,17 @@ export async function runImport(ctx: Context, id: string): Promise<ImportRun> {
   }
   // 已写过的主键（续传时，前面批次的主键要算进「文件里重复」的判断）
   const seen = new Map<string, number>();
-  if (run.cursor > 0) await evaluate(ctx, tg, a.mapping, f.rows.slice(0, run.cursor), 0, seen, a.skip).catch(() => []);
+  if (run.cursor > 0) await evaluate(ctx, tg, a.mapping, f.rows.slice(0, run.cursor), 0, seen, a.skip, a.decimals).catch(() => []);
   try {
     for (let start = run.cursor; start < f.rows.length; start += IMPORT_BATCH_ROWS) {
       const batch = f.rows.slice(start, start + IMPORT_BATCH_ROWS);
-      const evals = await evaluate(ctx, tg, a.mapping, batch, start, seen, a.skip);
+      const evals = await evaluate(ctx, tg, a.mapping, batch, start, seen, a.skip, a.decimals);
       for (const e of evals) {
         if (e.action === "create" || e.action === "update") {
           try {
             if (e.action === "update" && e.oid) {
               const props = new Map(activeProps(def).map((p) => [p.name, p]));
-              const patch = convertRow(batch[e.row - 2 - start], a.mapping, props, tg.timezone);
+              const patch = convertRow(batch[e.row - 2 - start], a.mapping, props, tg.timezone, a.decimals);
               // 成员列：和评估时一样换成成员 id，对不上的不改原值
               for (const p of props.values()) if (p.type === "user" && Object.hasOwn(patch, p.name)) { if (Object.hasOwn(e.value, p.name)) patch[p.name] = e.value[p.name]; else delete patch[p.name]; }
               await updateObject(ctx, tg.rt, e.oid, patch, { via: { import: id } });

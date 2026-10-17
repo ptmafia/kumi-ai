@@ -165,7 +165,8 @@ test("4. 表格解析：CSV（引号、BOM）、TSV、XLSX（共享字符串、�
   assert.match(statsNote, /全表 1 行/);
   assert.deepEqual(csvRest, { type: "table", columns: ["渠道", "花费", "备注"], columnStats: { 花费: { count: 1, sum: 52000, avg: 52000, min: 52000, max: 52000 } }, rows: [{ 渠道: "Meta", 花费: 52000, 备注: '含,逗号 "引号"' }], totalRows: 1, offset: 0, truncated: false });
   const tsv = readTable({ name: "a.tsv", mimeType: "text/tab-separated-values", bytes: Buffer.from("a\tb\n1\t2,5\n") });
-  assert.deepEqual((tsv as any).rows, [{ a: 1, b: "2,5" }]);
+  // 「2,5」只能是「,」作小数的 2.5：整列按「,」作小数读（审计 2026-10-17 第 2 项）
+  assert.deepEqual((tsv as any).rows, [{ a: 1, b: 2.5 }]);
   const x = readTable({ name: "a.xlsx", mimeType: "application/octet-stream", bytes: xlsx([["渠道", "花费"], ["Meta", 52000], ["Google", 61000.5]]) }) as any;
   assert.deepEqual([x.columns, x.rows, x.sheet, x.sheets], [["渠道", "花费"], [{ 渠道: "Meta", 花费: 52000 }, { 渠道: "Google", 花费: 61000.5 }], "投放", ["投放", "说明"]]);
   assert.match(x.note, /其他工作表用 sheet 参数读/);

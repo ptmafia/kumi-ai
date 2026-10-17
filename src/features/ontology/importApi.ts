@@ -9,7 +9,8 @@ import type { ConsentRecord, ImportFileRef, ImportMapping, ImportPreview, Import
 
 const enc = encodeURIComponent;
 
-export type ImportBody = { file: ImportFileRef; type: string; mapping?: ImportMapping; sheet?: string };
+/** numberFormats：小数点拿不准的列，用户选的「.」或「,」 */
+export type ImportBody = { file: ImportFileRef; type: string; mapping?: ImportMapping; sheet?: string; numberFormats?: Record<string, "." | ","> };
 
 /** 上传到自己的首页附件（24 小时内有效）；导入完删掉 */
 export const uploadImportFile = (file: File, onProgress: (f: number) => void): UploadHandle => uploadAttachment("/uploads", file, onProgress);

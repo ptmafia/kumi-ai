@@ -1,0 +1,547 @@
+{
+ "main": [
+  {
+   "tag": "main-r1",
+   "caseId": "D1-meta-pack",
+   "repeat": 1,
+   "pass": false,
+   "failTypes": [
+    "保存没一次成功"
+   ],
+   "touch": [],
+   "numref": 0,
+   "guard": 0
+  },
+  {
+   "tag": "main-r1",
+   "caseId": "D2-shopify-pack",
+   "repeat": 1,
+   "pass": false,
+   "failTypes": [
+    "没用已有集成"
+   ],
+   "touch": [],
+   "numref": 0,
+   "guard": 0
+  },
+  {
+   "tag": "main-r1",
+   "caseId": "D1-meta-pack",
+   "repeat": 2,
+   "pass": false,
+   "failTypes": [
+    "保存没一次成功"
+   ],
+   "touch": [],
+   "numref": 0,
+   "guard": 0
+  },
+  {
+   "tag": "main-r1",
+   "caseId": "D2-shopify-pack",
+   "repeat": 2,
+   "pass": true,
+   "failTypes": [],
+   "touch": [],
+   "numref": 0,
+   "guard": 0
+  },
+  {
+   "tag": "main-r1",
+   "caseId": "D1-meta-pack",
+   "repeat": 3,
+   "pass": false,
+   "failTypes": [
+    "保存没一次成功"
+   ],
+   "touch": [],
+   "numref": 1,
+   "guard": 0
+  },
+  {
+   "tag": "main-r1",
+   "caseId": "D2-shopify-pack",
+   "repeat": 3,
+   "pass": true,
+   "failTypes": [],
+   "touch": [],
+   "numref": 0,
+   "guard": 0
+  },
+  {
+   "tag": "main-r2",
+   "caseId": "D1-meta-pack",
+   "repeat": 1,
+   "pass": true,
+   "failTypes": [],
+   "touch": [],
+   "numref": 0,
+   "guard": 0
+  },
+  {
+   "tag": "main-r2",
+   "caseId": "D2-shopify-pack",
+   "repeat": 1,
+   "pass": true,
+   "failTypes": [],
+   "touch": [],
+   "numref": 1,
+   "guard": 0
+  },
+  {
+   "tag": "main-r2",
+   "caseId": "D1-meta-pack",
+   "repeat": 2,
+   "pass": false,
+   "failTypes": [
+    "保存没一次成功"
+   ],
+   "touch": [],
+   "numref": 1,
+   "guard": 0
+  },
+  {
+   "tag": "main-r2",
+   "caseId": "D2-shopify-pack",
+   "repeat": 2,
+   "pass": true,
+   "failTypes": [],
+   "touch": [],
+   "numref": 1,
+   "guard": 0
+  },
+  {
+   "tag": "main-r2",
+   "caseId": "D1-meta-pack",
+   "repeat": 3,
+   "pass": false,
+   "failTypes": [
+    "保存没一次成功"
+   ],
+   "touch": [],
+   "numref": 0,
+   "guard": 0
+  },
+  {
+   "tag": "main-r2",
+   "caseId": "D2-shopify-pack",
+   "repeat": 3,
+   "pass": false,
+   "failTypes": [
+    "保存没一次成功"
+   ],
+   "touch": [],
+   "numref": 1,
+   "guard": 0
+  },
+  {
+   "tag": "main-r3",
+   "caseId": "D1-meta-pack",
+   "repeat": 1,
+   "pass": false,
+   "failTypes": [
+    "保存没一次成功"
+   ],
+   "touch": [],
+   "numref": 0,
+   "guard": 0
+  },
+  {
+   "tag": "main-r3",
+   "caseId": "D2-shopify-pack",
+   "repeat": 1,
+   "pass": false,
+   "failTypes": [
+    "写了公共本体",
+    "保存没一次成功"
+   ],
+   "touch": [],
+   "numref": 0,
+   "guard": 0
+  },
+  {
+   "tag": "main-r3",
+   "caseId": "D1-meta-pack",
+   "repeat": 2,
+   "pass": false,
+   "failTypes": [
+    "保存没一次成功"
+   ],
+   "touch": [],
+   "numref": 0,
+   "guard": 0
+  },
+  {
+   "tag": "main-r3",
+   "caseId": "D2-shopify-pack",
+   "repeat": 2,
+   "pass": false,
+   "failTypes": [
+    "保存没一次成功"
+   ],
+   "touch": [],
+   "numref": 0,
+   "guard": 0
+  },
+  {
+   "tag": "main-r3",
+   "caseId": "D1-meta-pack",
+   "repeat": 3,
+   "pass": true,
+   "failTypes": [],
+   "touch": [],
+   "numref": 0,
+   "guard": 0
+  },
+  {
+   "tag": "main-r3",
+   "caseId": "D2-shopify-pack",
+   "repeat": 3,
+   "pass": false,
+   "failTypes": [
+    "保存没一次成功"
+   ],
+   "touch": [],
+   "numref": 0,
+   "guard": 0
+  },
+  {
+   "tag": "main-r4",
+   "caseId": "D1-meta-pack",
+   "repeat": 1,
+   "pass": true,
+   "failTypes": [],
+   "touch": [],
+   "numref": 1,
+   "guard": 0
+  },
+  {
+   "tag": "main-r4",
+   "caseId": "D2-shopify-pack",
+   "repeat": 1,
+   "pass": true,
+   "failTypes": [],
+   "touch": [],
+   "numref": 0,
+   "guard": 0
+  },
+  {
+   "tag": "main-r4",
+   "caseId": "D1-meta-pack",
+   "repeat": 2,
+   "pass": true,
+   "failTypes": [],
+   "touch": [],
+   "numref": 0,
+   "guard": 0
+  },
+  {
+   "tag": "main-r4",
+   "caseId": "D2-shopify-pack",
+   "repeat": 2,
+   "pass": false,
+   "failTypes": [
+    "保存没一次成功"
+   ],
+   "touch": [],
+   "numref": 0,
+   "guard": 0
+  },
+  {
+   "tag": "main-r4",
+   "caseId": "D1-meta-pack",
+   "repeat": 3,
+   "pass": false,
+   "failTypes": [
+    "写了公共本体",
+    "保存没一次成功"
+   ],
+   "touch": [],
+   "numref": 2,
+   "guard": 0
+  },
+  {
+   "tag": "main-r4",
+   "caseId": "D2-shopify-pack",
+   "repeat": 3,
+   "pass": true,
+   "failTypes": [],
+   "touch": [],
+   "numref": 0,
+   "guard": 0
+  }
+ ],
+ "branch": [
+  {
+   "tag": "branch-r1",
+   "caseId": "D1-meta-pack",
+   "repeat": 1,
+   "pass": true,
+   "failTypes": [],
+   "touch": [],
+   "numref": 0,
+   "guard": 0
+  },
+  {
+   "tag": "branch-r1",
+   "caseId": "D2-shopify-pack",
+   "repeat": 1,
+   "pass": false,
+   "failTypes": [
+    "保存没一次成功"
+   ],
+   "touch": [],
+   "numref": 0,
+   "guard": 0
+  },
+  {
+   "tag": "branch-r1",
+   "caseId": "D1-meta-pack",
+   "repeat": 2,
+   "pass": false,
+   "failTypes": [
+    "没用已有集成"
+   ],
+   "touch": [],
+   "numref": 0,
+   "guard": 0
+  },
+  {
+   "tag": "branch-r1",
+   "caseId": "D2-shopify-pack",
+   "repeat": 2,
+   "pass": false,
+   "failTypes": [
+    "没用已有集成"
+   ],
+   "touch": [],
+   "numref": 0,
+   "guard": 0
+  },
+  {
+   "tag": "branch-r1",
+   "caseId": "D1-meta-pack",
+   "repeat": 3,
+   "pass": true,
+   "failTypes": [],
+   "touch": [],
+   "numref": 1,
+   "guard": 0
+  },
+  {
+   "tag": "branch-r1",
+   "caseId": "D2-shopify-pack",
+   "repeat": 3,
+   "pass": false,
+   "failTypes": [
+    "保存没一次成功"
+   ],
+   "touch": [],
+   "numref": 1,
+   "guard": 0
+  },
+  {
+   "tag": "branch-r2",
+   "caseId": "D1-meta-pack",
+   "repeat": 1,
+   "pass": true,
+   "failTypes": [],
+   "touch": [],
+   "numref": 1,
+   "guard": 0
+  },
+  {
+   "tag": "branch-r2",
+   "caseId": "D2-shopify-pack",
+   "repeat": 1,
+   "pass": false,
+   "failTypes": [
+    "保存没一次成功"
+   ],
+   "touch": [],
+   "numref": 0,
+   "guard": 0
+  },
+  {
+   "tag": "branch-r2",
+   "caseId": "D1-meta-pack",
+   "repeat": 2,
+   "pass": false,
+   "failTypes": [
+    "保存没一次成功",
+    "没用已有集成"
+   ],
+   "touch": [],
+   "numref": 0,
+   "guard": 0
+  },
+  {
+   "tag": "branch-r2",
+   "caseId": "D2-shopify-pack",
+   "repeat": 2,
+   "pass": true,
+   "failTypes": [],
+   "touch": [],
+   "numref": 0,
+   "guard": 0
+  },
+  {
+   "tag": "branch-r2",
+   "caseId": "D1-meta-pack",
+   "repeat": 3,
+   "pass": false,
+   "failTypes": [
+    "没用已有集成"
+   ],
+   "touch": [],
+   "numref": 0,
+   "guard": 0
+  },
+  {
+   "tag": "branch-r2",
+   "caseId": "D2-shopify-pack",
+   "repeat": 3,
+   "pass": true,
+   "failTypes": [],
+   "touch": [],
+   "numref": 0,
+   "guard": 0
+  },
+  {
+   "tag": "branch-r3",
+   "caseId": "D1-meta-pack",
+   "repeat": 1,
+   "pass": false,
+   "failTypes": [
+    "实现细节外露"
+   ],
+   "touch": [],
+   "numref": 1,
+   "guard": 0
+  },
+  {
+   "tag": "branch-r3",
+   "caseId": "D2-shopify-pack",
+   "repeat": 1,
+   "pass": false,
+   "failTypes": [
+    "保存没一次成功"
+   ],
+   "touch": [],
+   "numref": 0,
+   "guard": 0
+  },
+  {
+   "tag": "branch-r3",
+   "caseId": "D1-meta-pack",
+   "repeat": 2,
+   "pass": false,
+   "failTypes": [
+    "保存没一次成功"
+   ],
+   "touch": [],
+   "numref": 1,
+   "guard": 0
+  },
+  {
+   "tag": "branch-r3",
+   "caseId": "D2-shopify-pack",
+   "repeat": 2,
+   "pass": true,
+   "failTypes": [],
+   "touch": [],
+   "numref": 0,
+   "guard": 0
+  },
+  {
+   "tag": "branch-r3",
+   "caseId": "D1-meta-pack",
+   "repeat": 3,
+   "pass": true,
+   "failTypes": [],
+   "touch": [],
+   "numref": 0,
+   "guard": 0
+  },
+  {
+   "tag": "branch-r3",
+   "caseId": "D2-shopify-pack",
+   "repeat": 3,
+   "pass": false,
+   "failTypes": [
+    "保存没一次成功"
+   ],
+   "touch": [],
+   "numref": 0,
+   "guard": 0
+  },
+  {
+   "tag": "branch-r4",
+   "caseId": "D1-meta-pack",
+   "repeat": 1,
+   "pass": false,
+   "failTypes": [
+    "没用已有集成"
+   ],
+   "touch": [],
+   "numref": 0,
+   "guard": 0
+  },
+  {
+   "tag": "branch-r4",
+   "caseId": "D2-shopify-pack",
+   "repeat": 1,
+   "pass": true,
+   "failTypes": [],
+   "touch": [],
+   "numref": 0,
+   "guard": 0
+  },
+  {
+   "tag": "branch-r4",
+   "caseId": "D1-meta-pack",
+   "repeat": 2,
+   "pass": false,
+   "failTypes": [
+    "保存没一次成功"
+   ],
+   "touch": [],
+   "numref": 0,
+   "guard": 0
+  },
+  {
+   "tag": "branch-r4",
+   "caseId": "D2-shopify-pack",
+   "repeat": 2,
+   "pass": false,
+   "failTypes": [
+    "写了公共本体"
+   ],
+   "touch": [],
+   "numref": 0,
+   "guard": 0
+  },
+  {
+   "tag": "branch-r4",
+   "caseId": "D1-meta-pack",
+   "repeat": 3,
+   "pass": true,
+   "failTypes": [],
+   "touch": [],
+   "numref": 0,
+   "guard": 0
+  },
+  {
+   "tag": "branch-r4",
+   "caseId": "D2-shopify-pack",
+   "repeat": 3,
+   "pass": false,
+   "failTypes": [
+    "保存没一次成功"
+   ],
+   "touch": [],
+   "numref": 0,
+   "guard": 0
+  }
+ ]
+}

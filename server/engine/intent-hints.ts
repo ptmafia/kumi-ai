@@ -57,7 +57,9 @@ export async function kumiTurnHintBody(runId: string, text: string): Promise<str
     const relevant = tc.ontologyCatalog?.relevant ?? [];
     const sceneAsk = needsSceneAsk(tc, inputs.questions);
     // 问的是当下（今天、本周、最近）：用公共本体的实时数据（场景本体是某次大促的复盘）
-    if (relevant.length > 1 && !sceneAsk && nowIntent(userText) && !writeIntent(userText))
+    // 意图判断说「都不相关」（relevant 已清空）、关键词原本命中几个时同样提示（稳定性：不然「上周 ROAS 最差的 3 个」少了这句）
+    const pickedNone = !!tc.ontologyCatalog?.pick?.applied && !relevant.length && (tc.ontologyCatalog.pick.keyword?.length ?? 0) > 1;
+    if ((relevant.length > 1 || pickedNone) && !sceneAsk && nowIntent(userText) && !writeIntent(userText))
       // i18n-ignore：给模型看的提示
       parts.push("这一条问的是当下或最近一段的数（今天、本周、上周、上个月、最近）：用公共本体（core，实时数据）按用户说的时间段取数，不用问哪个大促场景；回答写明取数时间。");
     // 只有一个场景可能相关（或这次对话已经在用其中一个）：照旧提示它

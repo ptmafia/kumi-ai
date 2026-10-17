@@ -501,3 +501,24 @@ test("没有分类器（不是 global 区平台托管、也没有 OpenRouter 连
     useFake();
   }
 });
+
+test("判「都不相关」、关键词原本命中几个、问的是当下：照旧提示用公共本体的实时数据（不因为清空了相关场景而少这句）", async () => {
+  const { saveDraft, createScenario, getOntology } = await import("../server/ontology/defs.ts");
+  const { publish } = await import("../server/ontology/publish.ts");
+  for (const [name, slug] of [["黑五投放", "bf"], ["年货节投放", "cny"]]) {
+    const base = promoScenario();
+    const def = { ...base, description: `${name}的复盘。`, extends: {}, guidance: [{ name: "scope", text: `${name}只看相关的广告活动。`, triggers: ["活动复盘"] }], metrics: [{ reuse: "spend" }] };
+    const a = await createScenario(owner, { name, slug, uses: def.uses });
+    const cur = await getOntology(owner, a.id);
+    await saveDraft(owner, a.id, { definition: def as never, expectedDraftHash: cur.data.draftHash });
+    await publish(owner, a.id);
+  }
+  useFake();
+  fakeCalls = [];
+  fakeAnswer = { probs: { [NO_ONTOLOGY]: 0.95 } };
+  await ask("上周活动复盘里哪个渠道花得多");
+  assert.equal(fakeCalls.length, 1);
+  const hint = hintOf();
+  assert.match(hint, /这一条问的是当下或最近一段的数/, hint);
+  assert.doesNotMatch(hint, /可能和多个场景本体有关/);
+});

@@ -46,6 +46,8 @@ export type PickOutcome = {
 };
 export type OntologyPickState = {
   candidates: RankedEntry[];
+  /** 发起时关键词给出的相关场景（判断改了 relevant 之后，「当下的数用公共本体」这类按关键词命中几个的提示仍读它） */
+  keyword: RankedEntry[];
   /** 发起时刻（performance.now()） */
   t0: number;
   done: Promise<PickOutcome>;
@@ -134,7 +136,7 @@ export function startOntologyPick(tc: ToolContext): void {
     console.warn("[ontology] 意图判断失败，用关键词：" + (e instanceof Error ? e.message : String(e)));
     return { status: "error", durationMs: performance.now() - t0 };
   });
-  cat.pick = { candidates, t0, done };
+  cat.pick = { candidates, keyword: cat.relevant, t0, done };
   void done.then((o) => {
     if (cat.pick) cat.pick.outcome = o;
   });

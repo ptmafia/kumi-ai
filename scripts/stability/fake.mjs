@@ -3,6 +3,7 @@
 // /__ctl/writes?platform=meta、/__ctl/reset、/__ctl/refresh（按当前「今天」重建假数据，跨零点用）、/__ctl/info
 // /__ctl/scenario?name=dup|slow（真实复测 r2 的触发场景，只在单独跑 T-* 用例时打开，跑完 /__ctl/refresh 复原）：
 //   dup：加 3 个同名的 Meta 活动「品牌词 · 同名」（状态、日预算单看都分不开，两个合起来才分得开）；
+//   zero：再加 6 个花了钱、没有转化的活动（懂你：排名默认不比零转化的，feat/ux-sensible-defaults）；
 //   slow：再加 560 个长尾活动（每天一页放不下）、Meta 的 insights 每次慢 4 秒——配合服务的 ONTOLOGY_LIVE_SLOW_TIMEOUT_MS 截断出「只取到一部分」的日子
 import http from "node:http";
 const W = process.env.WT;
@@ -65,6 +66,8 @@ function scenario(name) {
       { id: "120200000000902", name: "品牌词 · 同名", status: "PAUSED", budget: 3000, spend: 300, roas: 1.1 },
       { id: "120200000000903", name: "品牌词 · 同名", status: "PAUSED", budget: 5000, spend: 600, roas: 1.6 },
     ]);
+  if (name === "zero")
+    add(Array.from({ length: 6 }, (_, i) => ({ id: String(120200000000950 + i), name: `零转化 ${String.fromCharCode(80 + i)}`, status: "ACTIVE", budget: 2000, spend: 600 + i * 90, roas: 0 })));
   if (name === "slow") {
     add(Array.from({ length: 560 }, (_, i) => ({ id: String(120200000001000 + i), name: `长尾 ${i + 1}`, status: "ACTIVE", budget: 10, spend: 5 + (i % 7), roas: 1.5 })));
     fake.delayFn.meta = (c) => (/insights/.test(String(c.path ?? "")) ? 4000 : 0);

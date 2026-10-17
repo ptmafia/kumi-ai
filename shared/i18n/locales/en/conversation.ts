@@ -794,5 +794,17 @@ const dict: Record<string, string> = {
   "先不接「{name}」": "Not connecting “{name}” for now",
   "没接上「{name}」": "Couldn't connect “{name}”",
   "还差一步：连接「{name}」": "One step left: connect “{name}”",
+        "比哪些{dimension}": "Which {dimension} to compare",
+    "排名要比哪些{dimension}？": "Which {dimension} should the ranking compare?",
+  "只比有{numerator}的": "Only those with {numerator}",
+  "包括没有{numerator}的": "Include those with no {numerator}",
+  "排名时包括没有{numerator}的{dimension}，按这个重算": "Include {dimension} with no {numerator} in the ranking and recalculate",
+  "看 {n} 个没有{numerator}的{dimension}": "See the {n} {dimension} with no {numerator}",
+  "把刚才排名时没比的、没有{numerator}的 {n} 个{dimension}列出来": "List the {n} {dimension} with no {numerator} that were left out of the ranking",
+  "{denominator} ≥ {threshold} 且有{numerator}的 {kept} 个": "{kept} with {denominator} ≥ {threshold} and some {numerator}",
+  "{n} 个没有{numerator}的": "{n} with no {numerator}",
+  "{n} 个{denominator}不到门槛的": "{n} below the {denominator} threshold",
+  "另外 {list}单独列，不混进排名": "{list} are listed separately, not ranked",
+  "其中 {ranges} 重新取过一次": "{ranges} were fetched again within this range",
 };
 export default dict;

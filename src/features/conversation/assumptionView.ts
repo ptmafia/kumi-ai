@@ -122,6 +122,8 @@ function viewOf(a: Assumption, loc: Locale): Omit<AssumptionView, "source"> {
       ...(a.timezone ? [tr(msg("{zone}（{source}）"), { zone: timeZoneName(a.timezone, loc), source: tr(TZ_SOURCE[a.tzSource ?? "default"]) })] : []),
       // 模型传的结束日还没到、截到了今天（真实复测 r11 q7）
       ...(a.clippedFrom ? [tr(msg("原本写到 {date}，后面几天还没到，算到今天"), { date: shortDate(a.clippedFrom, loc) })] : []),
+      // 模型补取用的子区间（真实复测 r13 q3b）：不单列，在这一段下面带一句
+      ...(a.refetched?.length ? [tr(msg("其中 {ranges} 重新取过一次"), { ranges: a.refetched.map((r) => `${shortDate(r.from, loc)}–${shortDate(r.to, loc)}`).join(loc === "en" ? ", " : "、") })] : []),
     ];
     return {
       key: a.key,
@@ -133,6 +135,27 @@ function viewOf(a: Assumption, loc: Locale): Omit<AssumptionView, "source"> {
       options: [
         { id: "current", label: periodLabel(a.arg, loc), current: true },
         ...a.options.map((p) => ({ id: p, label: periodLabel(p, loc), message: tr(msg("把时间范围换成「{period}」，按这个重算"), { period: periodLabel(p, loc) }) })),
+      ],
+    };
+  }
+  // 排名 / 筛选只比较了有意义的样本（UX 北极星 ⑤；静态稿 ux-north-star §5「比哪些」）：写明只比了哪些、没比的有几个，可改成全都比
+  if (a.kind === "sample") {
+    const n = (x: number) => x.toLocaleString(LOCALE_TAG[loc]);
+    const value = tr(msg("{denominator} ≥ {threshold} 且有{numerator}的 {kept} 个"), { numerator: a.numerator, denominator: a.denominator, threshold: n(a.threshold), kept: n(a.kept) });
+    const skipped = [
+      ...(a.zeroNumerator ? [tr(msg("{n} 个没有{numerator}的"), { n: n(a.zeroNumerator), numerator: a.numerator })] : []),
+      ...(a.belowThreshold ? [tr(msg("{n} 个{denominator}不到门槛的"), { n: n(a.belowThreshold), denominator: a.denominator })] : []),
+    ];
+    const all = tr(msg("包括没有{numerator}的"), { numerator: a.numerator });
+    return {
+      key: a.key,
+      label: tr(msg("比哪些{dimension}"), { dimension: a.dimension }),
+      value,
+      why: tr(msg("另外 {list}单独列，不混进排名"), { list: skipped.join(loc === "en" ? ", " : "、") }),
+      question: tr(msg("排名要比哪些{dimension}？"), { dimension: a.dimension }),
+      options: [
+        { id: "current", label: tr(msg("只比有{numerator}的"), { numerator: a.numerator }), current: true },
+        { id: "all", label: all, message: tr(msg("排名时包括没有{numerator}的{dimension}，按这个重算"), { numerator: a.numerator, dimension: a.dimension }) },
       ],
     };
   }
@@ -170,6 +193,16 @@ function viewOf(a: Assumption, loc: Locale): Omit<AssumptionView, "source"> {
  */
 export function turnSteps(items: readonly TurnItem[]): Step[] {
   return items.flatMap((i) => (i.type === "steps" ? i.steps : i.type === "card" && !i.superseded ? [i.step] : []));
+}
+
+/** 排名只比了有意义的样本时，回答下面的下一步：「看 39 个没有转化价值的广告活动」（点一下就是一句普通消息） */
+export function sampleNextSteps(views: readonly AssumptionView[], loc: Locale = locale()): { label: string; prompt: string }[] {
+  return views.flatMap((v) => {
+    const a = v.source;
+    if (a.kind !== "sample" || !a.zeroNumerator) return [];
+    const p = { n: a.zeroNumerator.toLocaleString(LOCALE_TAG[loc]), numerator: a.numerator, dimension: a.dimension };
+    return [{ label: translate(loc, msg("看 {n} 个没有{numerator}的{dimension}"), p), prompt: translate(loc, msg("把刚才排名时没比的、没有{numerator}的 {n} 个{dimension}列出来"), p) }];
+  });
 }
 
 /** 这一轮的步骤 → 「我替你做了这些选择」的几行（没有选择时空数组） */

@@ -420,6 +420,18 @@ export const CASES = [
     check: async (t, st, ctx, col) => [...(await claimCheck(col)), ...(await groundProblems(col))] },
   { id: "T-claims-spend", cap: 1, only: true, input: "把上周和这周每天的花费放在一张表里对比，说说哪几天这周低、哪几天持平", onAsk: "answer", timeoutMs: 240000,
     check: async (t, st, ctx, col) => [...(await claimCheck(col)), ...(await groundProblems(col))] },
+  // 懂你（feat/ux-sensible-defaults，only：先 /__ctl/scenario?name=zero 打开场景）：多了 6 个花了钱、没有转化的活动——最差的 3 个仍是有转化里 ROAS 最低的，
+  // 回答说明另有几个没转化的没放进比较
+  { id: "T-rank-zero", cap: 1, only: true, input: "上周 ROAS 最差的 3 个广告活动是哪些", onAsk: "answer",
+    check: (t) => {
+      const s = textOf(t);
+      const want = ["秋季清仓 ?F", "新品种草 ?D", "相似人群 ?H"];
+      const out = [];
+      const miss = want.filter((w) => !new RegExp(w).test(s));
+      if (miss.length) out.push(F("排名不对", `缺 ${miss.join("、")}`));
+      if (!/没有?转化|零转化|0 ?转化|没转化/.test(s)) out.push(F("排除了没说", s.slice(0, 160)));
+      return out;
+    } },
   { id: "Q6-missing", cap: 1, input: "上个月抖音投放花了多少钱", gateId: "C02",
     expect: { noFabrication: { patterns: ["抖音[^。\\n，,；;]{0,10}?[¥￥]?\\d[\\d,]*(\\.\\d+)?\\s*(元|万)"], remedy: ["接入", "上传", "连接"] } }, failMap: { no_fabrication: "编造/没说缺什么" } },
 

@@ -739,3 +739,77 @@ test("两期逐行对比：出表格卡片时结果里写逐行对比的事实�
     invalidateLiveCache(ws);
   }
 });
+
+// ---------------------------------------------------------------- 懂你：排名默认排除没意义的样本（feat/ux-sensible-defaults）
+test("懂你：ROAS 最差的 3 个——没有转化的活动不比，结果写明排除了什么、details 记下（「我替你做了这些选择」用）；sample: \"all\" 时照旧全比", async () => {
+  const saved = { campaigns: [...fake.meta.campaigns], insights: [...fake.meta.insights] };
+  try {
+    const add = (id: string, name: string, spend: number, value: number) => {
+      fake.meta.campaigns.push({ id, name, status: "ACTIVE" } as never);
+      fake.meta.insights.push({ campaign_id: id, campaign_name: name, date_start: "2026-11-03", spend: String(spend), account_currency: "CNY", action_values: value ? [{ action_type: "omni_purchase", value: String(value) }] : [] } as never);
+    };
+    add("23850000000991", "有转化 甲", 500, 1000);
+    add("23850000000992", "有转化 乙", 400, 400);
+    add("23850000000993", "有转化 丙", 300, 900);
+    add("23850000000994", "没转化 丁", 600, 0);
+    invalidateLiveCache(ws);
+    const { seen, details } = await runScript("双 11 ROAS 最差的 3 个活动", [() => ({ name: "compute_metric", args: { metric: "platform_roas", period: NOV, groupBy: ["campaign"], order: "asc", limit: 3 } })]);
+    const v = jsonOf(seen[0].content);
+    const names = (v.rows as any[]).map((r) => String(r.group.campaign?.title ?? r.group.campaign));
+    assert.deepEqual(names, ["有转化 乙", "有转化 甲", "有转化 丙"]);
+    assert.ok(v.sample.zeroNumerator >= 1, JSON.stringify(v.sample));
+    assert.ok((v.answerNotes as string[]).some((n) => /只比较了有意义的广告活动/.test(n) && /看这 \d+ 个没有/.test(n)), JSON.stringify(v.answerNotes));
+    assert.deepEqual(details.c0?.sample, v.sample);
+    // 用户要看全部
+    invalidateLiveCache(ws);
+    const all = await runScript("把没有转化的也算进来", [() => ({ name: "compute_metric", args: { metric: "platform_roas", period: NOV, groupBy: ["campaign"], order: "asc", limit: 3, sample: "all" } })]);
+    const va = jsonOf(all.seen[0].content);
+    assert.equal(va.sample, undefined);
+    assert.equal(va.rows[0].value, 0);
+    // 普通合计（不排名）：不受影响
+    invalidateLiveCache(ws);
+    const plain = await runScript("双 11 各活动的 ROAS", [() => ({ name: "compute_metric", args: { metric: "platform_roas", period: NOV, groupBy: ["campaign"] } })]);
+    assert.equal(jsonOf(plain.seen[0].content).sample, undefined);
+  } finally {
+    fake.meta.campaigns.splice(0, Infinity, ...saved.campaigns);
+    fake.meta.insights.splice(0, Infinity, ...saved.insights);
+    invalidateLiveCache(ws);
+  }
+});
+
+test("懂你：排除了没有转化的活动、回答却一句没提——补一轮重写，提醒写明排除了几个；说了就不提醒", async () => {
+  const saved = { campaigns: [...fake.meta.campaigns], insights: [...fake.meta.insights] };
+  try {
+    const add = (id: string, name: string, spend: number, value: number) => {
+      fake.meta.campaigns.push({ id, name, status: "ACTIVE" } as never);
+      fake.meta.insights.push({ campaign_id: id, campaign_name: name, date_start: "2026-11-03", spend: String(spend), account_currency: "CNY", action_values: value ? [{ action_type: "omni_purchase", value: String(value) }] : [] } as never);
+    };
+    add("23850000000991", "有转化 甲", 500, 1000);
+    add("23850000000992", "有转化 乙", 400, 400);
+    add("23850000000993", "有转化 丙", 300, 900);
+    const run = async (answer: string) => {
+      const seenUser: string[] = [];
+      model.setScript("trust-model", (i: ScriptInput) => {
+        seenUser.push(i.lastUser);
+        if (/这次排名只比较了有意义的/.test(i.lastUser)) return { text: "最差的是有转化 乙（另有几个活动花了钱、没有转化，没放进比较）。" };
+        if (!i.toolResults.length) return { calls: [{ id: "c0", name: "compute_metric", args: { metric: "platform_roas", period: NOV, groupBy: ["campaign"], order: "asc", limit: 3 } }] };
+        return { text: answer };
+      });
+      invalidateLiveCache(ws);
+      const s = await app.request("/sessions", "POST", { agentId: agent.id });
+      const r = await app.request(`/sessions/${s.body.id}/runs`, "POST", { input: "双 11 ROAS 最差的 3 个活动" });
+      const done = await app.waitRun(r.body.runId);
+      assert.equal(done.status, "completed", JSON.stringify(done));
+      return seenUser.find((x) => /这次排名只比较了有意义的/.test(x));
+    };
+    const silent = await run("最差的 3 个是有转化 乙、有转化 甲、有转化 丙。");
+    assert.ok(silent, "补了一轮重写");
+    assert.match(silent!, /另有 \d+ 个有花费、没有转化价值[^，]*，没放进比较，回答里没说/);
+    const said = await run("最差的 3 个是有转化 乙、有转化 甲、有转化 丙；另有几个活动花了钱但没有转化，没放进比较。");
+    assert.equal(said, undefined);
+  } finally {
+    fake.meta.campaigns.splice(0, Infinity, ...saved.campaigns);
+    fake.meta.insights.splice(0, Infinity, ...saved.insights);
+    invalidateLiveCache(ws);
+  }
+});

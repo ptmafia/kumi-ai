@@ -4,6 +4,7 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { recognizeFastQuestion, fastNextSteps, parseFastAnswer, periodPhrase, previousPhrase, termSpans, type FastMetricEntry } from "../shared/fast-answer.ts";
 
 const platform = [
@@ -153,4 +154,24 @@ test("币种重写提醒（快速通道走查里露成了用户气泡）：按�
     assert.ok(isNudgeText(t) && isRewriteNudgeText(t), t);
   }
   assert.equal(isCurrencyReminder("（提醒：这次取到的数据币种是 CNY"), false);
+});
+
+// ---------------------------------------------------------------- 真实空间配置的回归（r13）
+
+const DEMO_MEMORIES: string[] = JSON.parse(readFileSync(new URL("./fixtures/fast-answer/demo-memories.json", import.meta.url), "utf8")).memories;
+/** 真实复测里走快速通道的几句：演示空间的记忆不能让它们退回 */
+const FAST_QUESTIONS = ["今天花了多少", "上周 Meta 花费", "昨天花了多少钱", "How much did we spend yesterday?", "先週の Meta の広告費は？"];
+
+test("r13：演示空间的个人记忆不让单指标问题退回——「花费指标只有…」里的「指」是「指标」，不是在定义「花费」；真定义照旧认", async () => {
+  const { memoryDefinitions, memoryFormatRules } = await import("../server/engine/intent-hints.ts");
+  for (const q of FAST_QUESTIONS) {
+    assert.deepEqual(memoryDefinitions(DEMO_MEMORIES, q), [], q);
+    assert.deepEqual(memoryFormatRules(DEMO_MEMORIES, q), [], q);
+  }
+  assert.deepEqual(memoryDefinitions(["用户的花费指标只有「平台自报花费合计」一个口径，不再区分自有口径。"], "上周 Meta 花费"), []);
+  // 真的定义句照旧认（门槛 H03-1）
+  assert.equal(memoryDefinitions(["我们说新客指 90 天内首单"], "上个月来了多少新客？")[0]?.term, "新客");
+  assert.equal(memoryDefinitions(["说「转化」指店铺下单（归因口径），不是平台自报的"], "双 11 的转化价值是多少")[0]?.term, "转化");
+  assert.equal(memoryDefinitions(["花费指的是含税的金额"], "今天花费多少")[0]?.term, "花费");
+  assert.equal(memoryDefinitions(["花费指全部渠道加起来"], "今天花费多少")[0]?.term, "花费");
 });

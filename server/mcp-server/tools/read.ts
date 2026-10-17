@@ -294,6 +294,12 @@ export function assumptionText(lang: Locale, a: Assumption): { kind: string; tex
       text: T(lang, msg("「{term}」用了「{chosen}」"), { term: a.term, chosen: a.chosen }) + (a.why === "memory" ? T(lang, msg("（你的偏好）")) : a.why === "doc" ? T(lang, msg("（按资产里写的标准）")) : T(lang, msg("（默认口径）"))),
       alternatives: a.options,
     };
+  if (a.kind === "sample")
+    return {
+      kind: "sample",
+      text: T(lang, msg("只比较了{numerator}不为 0、{denominator}不低于 {threshold} 的 {kept} 个{dimension}，没比 {zero} 个没有{numerator}的"), { numerator: a.numerator, denominator: a.denominator, threshold: a.threshold, kept: a.kept, dimension: a.dimension, zero: a.zeroNumerator }),
+      alternatives: [T(lang, msg("包括没有{numerator}的"), { numerator: a.numerator })],
+    };
   return {
     kind: "featured",
     text: T(lang, msg("按主推记录认成了「{title}」"), { title: a.picked.map((p) => p.title).join(", ") }) + (a.record ? ` (${a.record.title})` : ""),

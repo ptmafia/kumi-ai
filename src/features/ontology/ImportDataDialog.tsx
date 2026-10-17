@@ -65,6 +65,8 @@ export function ImportDataDialog({
   const [progress, setProgress] = useState<number | null>(null);
   const [mapping, setMapping] = useState<ImportMapping | null>(null);
   const [sheet, setSheet] = useState<string | undefined>(undefined);
+  // 小数点拿不准的列（只有「1.234」这种值）：用户选的写法
+  const [numberFormats, setNumberFormats] = useState<Record<string, "." | ",">>({});
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -93,11 +95,11 @@ export function ImportDataDialog({
   }, [q]);
 
   const runPreview = useCallback(
-    async (f: { ref: ImportFileRef }, m: ImportMapping | null, s?: string) => {
+    async (f: { ref: ImportFileRef }, m: ImportMapping | null, s?: string, nf: Record<string, "." | ","> = {}) => {
       setLoading(true);
       setError("");
       try {
-        const p = await previewImport({ file: f.ref, type, ...(m ? { mapping: m } : {}), ...(s ? { sheet: s } : {}) });
+        const p = await previewImport({ file: f.ref, type, ...(m ? { mapping: m } : {}), ...(s ? { sheet: s } : {}), ...(Object.keys(nf).length ? { numberFormats: nf } : {}) });
         setPreview(p);
         if (!m) setMapping(p.mapping);
       } catch (e) {
@@ -118,9 +120,9 @@ export function ImportDataDialog({
       first.current = false;
       return;
     }
-    const h = setTimeout(() => void runPreview(file, mapping, sheet), 300);
+    const h = setTimeout(() => void runPreview(file, mapping, sheet, numberFormats), 300);
     return () => clearTimeout(h);
-  }, [mapping, sheet]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [mapping, sheet, numberFormats]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const pick = async (f: File | undefined) => {
     if (!f) return;
@@ -136,6 +138,7 @@ export function ImportDataDialog({
       setFile(next);
       first.current = true;
       setMapping(null);
+      setNumberFormats({});
       await runPreview(next, null);
     } catch (e) {
       if (!(e as { aborted?: boolean }).aborted) setError((e as Error).message);
@@ -148,6 +151,7 @@ export function ImportDataDialog({
     setFile(next);
     first.current = true;
     setMapping(null);
+    setNumberFormats({});
     await runPreview(next, null);
   };
   const reset = () => {
@@ -156,6 +160,7 @@ export function ImportDataDialog({
     setPreview(null);
     setMapping(null);
     setSheet(undefined);
+    setNumberFormats({});
     setConsent(false);
     setError("");
   };
@@ -165,7 +170,7 @@ export function ImportDataDialog({
     setBusy(true);
     setError("");
     try {
-      const r = await startImport({ file: file.ref, type, mapping, ...(sheet ? { sheet } : {}), ...(preview.pii.needsConsent && preview.pii.owner ? { consent } : {}) });
+      const r = await startImport({ file: file.ref, type, mapping, ...(sheet ? { sheet } : {}), ...(Object.keys(numberFormats).length ? { numberFormats } : {}), ...(preview.pii.needsConsent && preview.pii.owner ? { consent } : {}) });
       setResult(r);
       if (r.waiting) toast.success(t("已提交给工作空间所有者确认"));
       onImported(r.run);
@@ -328,11 +333,40 @@ export function ImportDataDialog({
                       {[...issues, ...warnIssues].map((i, k) => (
                         <li key={k} className={cn("flex items-start gap-1.5 text-caption break-words", i.blocking ? "text-err-fg" : "text-warn-fg")}>
                           <AlertTriangle aria-hidden className="mt-0.5 size-3.5 shrink-0" />
-                          {noteLine(i.note)}
+                          <span className="flex min-w-0 flex-col gap-1">
+                            {noteLine(i.note)}
+                            {/* 小数点拿不准：两种读法直接给按钮，选了就按它重新预览（不用离开对话框） */}
+                            {i.code === "number_format" && i.column && (
+                              <span className="flex flex-wrap gap-1.5" data-ontology-import-number-format={i.column}>
+                                {([".", ","] as const).map((d) => (
+                                  <Button key={d} variant="secondary" size="sm" disabled={loading} onClick={() => setNumberFormats({ ...numberFormats, [i.column!]: d })}>
+                                    {d === "." ? t("小数点是「.」（{example} = {asDot}）", { example: String(i.note.params?.example ?? ""), asDot: String(i.note.params?.asDot ?? "") }) : t("小数点是「,」（{example} = {asComma}）", { example: String(i.note.params?.example ?? ""), asComma: String(i.note.params?.asComma ?? "") })}
+                                  </Button>
+                                ))}
+                              </span>
+                            )}
+                          </span>
                         </li>
                       ))}
                     </ul>
                   )}
+                  {/* 选过的小数点写法：写明并能撤回（选错了改回去重新选） */}
+                  {Object.entries(numberFormats).map(([col, d]) => (
+                    <p key={col} className="m-0 flex flex-wrap items-center gap-1.5 text-caption text-ink-3" data-ontology-import-number-chosen={col}>
+                      {d === "." ? t("「{column}」按「.」作小数点读", { column: col }) : t("「{column}」按「,」作小数点读", { column: col })}
+                      <Button
+                        variant="link"
+                        size="sm"
+                        disabled={loading}
+                        onClick={() => {
+                          const { [col]: _drop, ...rest } = numberFormats;
+                          setNumberFormats(rest);
+                        }}
+                      >
+                        {t("重新选")}
+                      </Button>
+                    </p>
+                  ))}
                   {!issues.length && <PreviewTable preview={preview} props={mappedProps} loading={loading} />}
                 </>
               )}

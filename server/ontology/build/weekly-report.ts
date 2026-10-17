@@ -39,4 +39,4 @@ export function readWeeklyReport(file: UploadedFile, o: { sheet?: string; def?: 
   return { table, profile, ...(period ? { period } : {}), vocabulary, suggestion, notes };
 }
 
-const ENCODING_LABEL: Record<NonNullable<FullTable["encoding"]>, string> = { "utf-8": "UTF-8", "utf-16le": "UTF-16", "utf-16be": "UTF-16", gb18030: "GBK", shift_jis: "Shift_JIS" };
+const ENCODING_LABEL: Record<NonNullable<FullTable["encoding"]>, string> = { "utf-8": "UTF-8", "utf-16le": "UTF-16", "utf-16be": "UTF-16", gb18030: "GBK", shift_jis: "Shift_JIS", "euc-kr": "CP949 (EUC-KR)", "windows-1252": "Windows-1252", "windows-874": "Windows-874" };

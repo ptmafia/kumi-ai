@@ -56,7 +56,9 @@ test("千分位、币种符号、负数、括号负数、空值都认；百分�
   assert.equal(n("500元"), 500);
   assert.equal(n("12%"), null);
   assert.equal(n("2026-09-01"), null);
-  assert.equal(n("1,23"), null, "不是千分位");
+  // 「1,23」不是千分位：只能是「,」作小数的 1.23（审计 2026-10-17 第 2 项）；这一列按「.」作小数时就不是数
+  assert.equal(n("1,23"), 1.23, "「,」作小数");
+  assert.equal(numericCell("1,23", ".") , null, "按「.」作小数的列里不是数");
   assert.equal(n("待定"), null);
   assert.equal(n(0.30000000000000004), 0.3);
 });

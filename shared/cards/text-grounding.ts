@@ -5,6 +5,7 @@
 // 误报率（真实复测 r1–r7 的全部 156 段回答）：标出 5 个不同的数，都是真错（r5 q4b 自己加总的 1,370 / 376 / 122，r3 q1 往期对话里的 3,540.44，r7 q7 的差额 694.77）。
 // 纯函数：服务端运行保护（一次重写）与界面（回答下面的提醒行）共用。
 import { collectNumbers } from "./values.ts";
+import { TEXT_NUMBER_SOURCE, writtenReadings } from "../locale-numbers.ts";
 import { clauses, labelMismatch, rowsOfCard, rowsOfResult, type LabelledRow, type LabelMismatch } from "./label-pairing.ts";
 
 /** label：数在结果里有，但配错了这句话说的标签（星期几 / 日期 / 对象；真实复测 r9，shared/cards/label-pairing.ts） */
@@ -12,7 +13,8 @@ export type UngroundedNumber = { raw: string; value: number; sentence: string; l
 /** 标签配对用：带标签的行（结果与卡片）与不分行的数（合计、分子分母、用户说的数、别的工具结果里的数） */
 export type LabelPool = { rows: readonly LabelledRow[]; free: readonly number[] };
 
-type Quantity = { raw: string; value: number; percent: boolean; decimals: number; approx: boolean };
+/** value / decimals 是主读法；alts 是各地写法下的其他读法（「1.234」= 1.234 或 1234），任何一种对得上都算有出处 */
+type Quantity = { raw: string; value: number; percent: boolean; decimals: number; approx: boolean; alts?: { value: number; decimals: number }[] };
 
 /** 正文切成句（换行、句号、分号；列表项各算一句） */
 const sentences = (text: string) => text.split(/\n+|(?<=[。！？!?；;])/u).map((s) => s.trim()).filter(Boolean);
@@ -45,7 +47,8 @@ const TIME_UNIT = /^\s*(天|日|周|週|月|年|号|點|点|时|時|小时|分�
 export function quantities(text: string): Quantity[] {
   const t = scrub(text);
   const out: Quantity[] = [];
-  const re = /(?<![\d.,])(-?\d{1,3}(?:,\d{3})+(?:\.\d+)?|-?\d+(?:\.\d+)?)(\s*(?:万|千|[kK](?![a-zA-Z])|%|％))?/g;
+  // 数的写法按各地习惯认（1,234.56 / 1.234,56 / 1 234,56 / 12,5 %，shared/locale-numbers.ts）
+  const re = new RegExp(String.raw`(?<![\d.,])(-?${TEXT_NUMBER_SOURCE})(\s*(?:万|千|[kK](?![a-zA-Z])|%|％))?`, "g");
   for (let m: RegExpExecArray | null; (m = re.exec(t)); ) {
     const [raw, num, unitRaw] = m;
     const unit = unitRaw?.trim();
@@ -54,26 +57,31 @@ export function quantities(text: string): Quantity[] {
     // 「第 3」「Top 10」「No.2」这类序号
     const before = t.slice(Math.max(0, m.index - 4), m.index);
     if (/(第|前|后|Top|top|TOP|No\.?)\s*$/.test(before)) continue;
-    let value = Number(num.replace(/,/g, ""));
-    if (!Number.isFinite(value)) continue;
-    const decimals = /\.(\d+)/.exec(num)?.[1].length ?? 0;
+    const rs = writtenReadings(num);
+    if (!rs.length) continue;
+    const mult = unit === "万" ? 10_000 : unit === "千" || unit === "k" || unit === "K" ? 1000 : 1;
+    const value = rs[0].value * mult;
+    const decimals = rs[0].decimals;
+    const alts = rs.slice(1).map((r) => ({ value: r.value * mult, decimals: r.decimals }));
     const percent = unit === "%" || unit === "％";
-    if (unit === "万") value *= 10_000;
-    else if (unit === "千" || unit === "k" || unit === "K") value *= 1000;
     // 像业务数的才看：带小数、百分比、万 / 千、或 ≥ 100；四位数的年份（1900–2100，不带千分位）不算
     const big = Math.abs(value) >= 100;
     if (!decimals && !percent && !unit && !big) continue;
-    if (!decimals && !unit && !num.includes(",") && value >= 1900 && value <= 2100) continue;
+    if (!decimals && !unit && !/[,.\s'’]/.test(num) && value >= 1900 && value <= 2100) continue;
     // 「约 560」「近 3 万」「1,200 左右」：按约数比
     const approx = /(约|大约|大概|近|将近|超过|逾|~|～|≈)\s*$/.test(before) || /^\s*(左右|上下|多|余)/.test(after);
-    out.push({ raw: raw.trim(), value, percent, decimals, approx });
+    out.push({ raw: raw.trim(), value, percent, decimals, approx, ...(alts.length ? { alts } : {}) });
   }
   return out;
 }
 
-/** 按正文写的精度对得上：四舍五入后相等（差不超过末位的一半）；写成约数的相对差 ≤ 0.5%（「约 560」对 561.2） */
+/** 按正文写的精度对得上：四舍五入后相等（差不超过末位的一半）；写成约数的相对差 ≤ 0.5%（「约 560」对 561.2）。几种读法任何一种对上都算 */
 function matches(q: Quantity, n: number): boolean {
   if (!Number.isFinite(n)) return false;
+  return matchesOne(q, n) || !!q.alts?.some((a) => matchesOne({ ...q, ...a }, n));
+}
+
+function matchesOne(q: Quantity, n: number): boolean {
   // 末位的大小：写的小数位 × 单位（「1.3 万」末位是 1,000，「29 万」是 10,000）
   const unit = q.raw.includes("万") ? 10_000 : q.raw.includes("千") || /k$/i.test(q.raw) ? 1000 : 1;
   // 整百、整千的数（「约 2,600」「1,300 件左右」）按它自己的精度比：末尾几个 0 就是取整到哪一位

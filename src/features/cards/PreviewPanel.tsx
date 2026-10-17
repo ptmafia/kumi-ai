@@ -186,7 +186,8 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 /** 跳过的原因：不满足前置条件的写成句子（「只在状态不是「已暂停」时才能执行」），不露表达式 */
 function skipReason(x: { message: string; params?: Record<string, string | number> }, a: OntologyActionPreviewData): string {
   const cond = x.params?.condition;
-  if (x.message === "不满足前置条件：{condition}" && typeof cond === "string") {
+  // 前置条件不满足的那句源文案带 {condition}（server/ontology/actions.ts）
+  if (x.message.includes("{condition}") && typeof cond === "string") {
     const s = preconditionSentence(cond, (a.props ?? []) as PropLite[], locale());
     if (s) return s;
   }

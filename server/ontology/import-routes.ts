@@ -17,7 +17,7 @@ type Helpers = { send: (res: ServerResponse, data: unknown, status?: number) => 
 
 const fileRef = z.discriminatedUnion("kind", [z.object({ kind: z.literal("upload"), id: z.string().min(1).max(64) }).strict(), z.object({ kind: z.literal("asset"), id: z.string().min(1).max(64) }).strict()]);
 const mapping = z.record(z.string().max(200), z.string().max(120).nullable());
-const importBody = z.object({ file: fileRef, type: z.string().min(1).max(80), mapping: mapping.optional(), sheet: z.string().max(200).optional() }).strict();
+const importBody = z.object({ file: fileRef, type: z.string().min(1).max(80), mapping: mapping.optional(), sheet: z.string().max(200).optional(), numberFormats: z.record(z.string().max(500), z.enum([".", ","])).optional() }).strict();
 const typeBody = z.object({ ontology: z.string().min(1).max(80), type: z.string().min(1).max(80) }).strict();
 
 /** 草稿（没有就已发布）里的这个类型 */

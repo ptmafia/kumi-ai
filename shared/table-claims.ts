@@ -6,6 +6,8 @@
  * 只抓写错的，不抓措辞：按回答写的位数比（「2.55 万」「约 25,000」按写出来的精度），「一共 13 行」这类个数不核对；
  * 「小红书合计 8,000」这类说一部分（合计词前面同一分句里出现了表里的分类值）的不核对。
  */
+import { TEXT_NUMBER_SOURCE, writtenReadings } from "./locale-numbers.ts";
+
 export type TableStat = { count: number; sum: number; avg: number; min: number; max: number };
 /** 一次读表结果里的一列：source 是文件 / 资产名，categories 是表里分类列的取值（判断「说的是一部分」用） */
 export type TableFact = { source: string; column: string; totalRows: number; stat: TableStat; categories: string[] };
@@ -35,6 +37,8 @@ const APPROX = /约|大约|大概|左右|近|将近|approximately|about|around|r
 // i18n-ignore：同上（数后面跟的是个数单位：「一共 13 行」）
 const COUNT_UNIT = /^\s*(?:行|个|條|条|天|项|項|件|人|次|列|家|rows?\b|items?\b|days?\b|records?\b|entries\b)/i;
 const CLAUSE_END = /[，,。；;！？!?\n]/;
+/** 合计词后面的数（中间最多隔 10 个字）：币种可选，数的写法按各地习惯认（shared/locale-numbers.ts） */
+const CLAIM_NUMBER = new RegExp(String.raw`^([^\d\n。；;，,！？!?]{0,10}?)(?:[$¥￥€£₩]|US\$|R\$|USD|CNY|RMB|EUR)?\s*(-?${TEXT_NUMBER_SOURCE})\s*(万|千|[kK](?![a-zA-Z])|%|％)?`, "u");
 const norm = (s: string) => s.normalize("NFKC").toLowerCase().replace(/[\s「」『』"'`*_]/g, "");
 
 /** 写出来的数与候选值在写出来的精度上相等（「2.55 万」按 2 位小数的万比；约数按写出的有效数字比） */
@@ -70,7 +74,7 @@ export function totalClaimMismatch(text: string, facts: readonly TableFact[], po
     const prefix = norm(t.slice(start, at));
     if (categories.some((c) => prefix.includes(c))) continue;
     const after = t.slice(at + m[0].length, at + m[0].length + 40);
-    const q = /^([^\d\n。；;，,！？!?]{0,10}?)(?:[$¥￥€]|US\$|USD|CNY|RMB)?\s*(-?\d[\d,]*(?:\.\d+)?)\s*(万|千|[kK](?![a-zA-Z])|%|％)?/u.exec(after);
+    const q = CLAIM_NUMBER.exec(after);
     if (!q) continue;
     const [whole, gap, digits, unit] = q;
     if (unit === "%" || unit === "％" || COUNT_UNIT.test(after.slice(whole.length))) continue;
@@ -81,10 +85,13 @@ export function totalClaimMismatch(text: string, facts: readonly TableFact[], po
     const clause = norm(t.slice(start, end));
     if (!(columns.some((c) => clause.includes(norm(c))) || columns.length === 1)) continue;
     const mult = unit === "万" ? 1e4 : unit === "千" || unit === "k" || unit === "K" ? 1e3 : 1;
-    const value = Number(digits.replace(/,/g, "")) * mult;
-    if (!Number.isFinite(value)) continue;
-    const written = { value, digits, mult, approx: APPROX.test(gap) || APPROX.test(t.slice(Math.max(start, at - 4), at)) };
-    if (known.some((k) => sameAsWritten(written, k))) continue;
+    // 数的写法按各地习惯认（「25.467,00」= 25467，「1.234」= 1.234 或 1234）：任何一种读法对上都算对
+    const rs = writtenReadings(digits);
+    if (!rs.length) continue;
+    const value = rs[0].value * mult;
+    const approx = APPROX.test(gap) || APPROX.test(t.slice(Math.max(start, at - 4), at));
+    const writtens = rs.map((r) => ({ value: r.value * mult, digits: r.value.toFixed(r.decimals), mult, approx }));
+    if (known.some((k) => writtens.some((w) => sameAsWritten(w, k)))) continue;
     wrong.push({ text: t.slice(at, end).trim(), value });
   }
   return wrong.length ? { wrong } : null;

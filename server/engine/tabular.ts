@@ -4,7 +4,9 @@
 // 在主进程里同步执行、所有租户共用（安全审计 F-1 / F-2）：解压按实际字节限量，XML 用 indexOf 线性扫描（不用会回溯的正则），整体有时限。
 import { strFromU8 } from "fflate";
 import { personalColumn } from "../../shared/pii-text.ts";
+import { detectTotalRows, evidenceOf, inferDecimal, parseDecimal, resolveTableDecimals, stripNumberText, type ColumnDecimal, type Decimal } from "../../shared/locale-numbers.ts";
 import { safeUnzip } from "./safe-zip.ts";
+import { decodeText } from "./text-encoding.ts";
 
 /** 一次最多返回的行数（默认）与上限；单次结果的 JSON 字节上限 */
 export const TABLE_DEFAULT_ROWS = 200;
@@ -35,7 +37,11 @@ function deadlineOf(timeoutMs: number): Deadline {
 
 export type TableFormat = "csv" | "tsv" | "xlsx" | "json";
 export type Cell = string | number | boolean | null;
-export type ParsedTable = { columns: string[]; rows: Record<string, Cell>[]; sheet?: string; sheets?: string[] };
+/**
+ * decimals：每列文字形式的数按什么小数点读（shared/locale-numbers.ts 整列推断，拿不准的参考别的列）；
+ * ambiguous：拿不准的列（只有「1.234」这种两种读法都通的值）——不自动转换、不算统计，要问用户
+ */
+export type ParsedTable = { columns: string[]; rows: Record<string, Cell>[]; sheet?: string; sheets?: string[]; decimals?: Record<string, Decimal | null>; ambiguous?: { column: string; example: string }[] };
 
 /** 按文件名 / 类型判断是哪种表格文件；不是返回 null */
 export function tableFormatOf(f: { name: string; mimeType: string }): TableFormat | null {
@@ -48,12 +54,50 @@ export function tableFormatOf(f: { name: string; mimeType: string }): TableForma
   return null;
 }
 
-/** 单元格文字 → 值：纯数字（不带千分位、货币符号）转成数字，其余原样（"1,234"、"12%" 在核对时也认得） */
+/** 单元格文字：去掉首尾空白，空的当 null（转不转成数字按整列定，见 numberColumns） */
+function cellText(s: string): Cell {
+  const t = s.trim();
+  return t === "" ? null : t;
+}
+
+const PLAIN_NUMBER = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
+
+/** XLSX 数字格子（t="n"）里存的值：总是「.」作小数的纯数字 */
 function cellValue(s: string): Cell {
   const t = s.trim();
   if (t === "") return null;
-  if (/^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(t) && t.length <= 17) return Number(t);
-  return t;
+  return PLAIN_NUMBER.test(t) && t.length <= 17 ? Number(t) : t;
+}
+
+/**
+ * 按整列推断小数点（审计 2026-10-17 第 2 项：「1.234」在德 / 西 / 葡 / 印尼的表里是一千二百三十四），再把文字形式的数转成数字：
+ * - 「.」作小数的列（以及没有分隔符的列）：和以前一样，只转纯数字（不带千分位、货币符号；"1,234"、"12%" 原样，核对时也认得）；
+ * - 「,」作小数的列：不带币种、百分号的数（「12,5」「1.234,56」「-3.500」）都转成数字；
+ * - 拿不准的列：只转没有歧义的数，「1.234」原样留着，记进 ambiguous。
+ * convert = false 时只推断（XLSX：格子本来就分数字和文字）。
+ */
+function numberColumns(table: ParsedTable, convert: boolean): ParsedTable {
+  const raw = Object.fromEntries(table.columns.map((c) => [c, inferDecimal(table.rows.map((r) => r[c]).filter((v): v is string => typeof v === "string"))])) as Record<string, ColumnDecimal>;
+  const cols = resolveTableDecimals(raw);
+  const decimals: Record<string, Decimal | null> = {};
+  const ambiguous: { column: string; example: string }[] = [];
+  for (const c of table.columns) {
+    decimals[c] = cols[c].decimal;
+    if (cols[c].ambiguous) ambiguous.push({ column: c, example: cols[c].example ?? "" });
+  }
+  if (convert)
+    for (const r of table.rows)
+      for (const c of table.columns) {
+        const v = r[c];
+        if (typeof v !== "string") continue;
+        const d = cols[c];
+        if (d.decimal === ",") {
+          const m = /^(-|−)?\s*([\d.,' \u00a0\u202f\u2009]+)$/.exec(v);
+          const n = m ? parseDecimal(m[2], ",") : null;
+          if (n && m![2].replace(/\D/g, "").length <= 17) r[c] = m![1] ? -n.value : n.value;
+        } else if (PLAIN_NUMBER.test(v) && v.length <= 17 && !(d.ambiguous && evidenceOf(v.replace(/^-/, "")) === "ambiguous")) r[c] = Number(v);
+      }
+  return { ...table, decimals, ...(ambiguous.length ? { ambiguous } : {}) };
 }
 
 /** RFC 4180：引号包起来的字段可以有分隔符、换行、"" 转义 */
@@ -262,7 +306,7 @@ function jsonTable(v: unknown): (ParsedTable & { path: string }) | null {
 // ---------------------------------------------------------------- 入口
 
 export type TableResult =
-  | { type: "table"; columns: string[]; rows: Record<string, Cell>[]; totalRows: number; columnStats?: Record<string, ColumnStat>; statsNote?: string; valueCounts?: Record<string, Record<string, number>>; offset: number; truncated: boolean; note?: string; sheet?: string; sheets?: string[]; droppedColumns?: number }
+  | { type: "table"; columns: string[]; rows: Record<string, Cell>[]; totalRows: number; columnStats?: Record<string, ColumnStat>; statsNote?: string; totalRowsInFile?: number[]; numberFormatNote?: string; valueCounts?: Record<string, Record<string, number>>; offset: number; truncated: boolean; note?: string; sheet?: string; sheets?: string[]; droppedColumns?: number }
   | { type: "json"; value: unknown; truncated: boolean; note?: string };
 
 /**
@@ -306,13 +350,14 @@ export function parseTableFile(file: { name: string; mimeType: string; bytes: Ui
     }
     table = t;
   } else if (format === "xlsx") {
-    table = parseXlsx(file.bytes, o.sheet, o);
+    table = numberColumns(parseXlsx(file.bytes, o.sheet, o), false);
   } else {
-    const text = Buffer.from(file.bytes).toString("utf8");
+    // 编码按内容认（UTF-8 / UTF-16 / GBK / Shift_JIS / CP949 / Windows-1252…，server/engine/text-encoding.ts）
+    const text = decodeText(file.bytes);
     const tick = deadlineOf(o.timeoutMs ?? TABLE_PARSE_TIMEOUT_MS);
     const m = parseDelimited(text, format === "tsv" ? "\t" : text.split(/\r?\n/, 1)[0].split(";").length > text.split(/\r?\n/, 1)[0].split(",").length ? ";" : ",", tick);
     rawColumns = m[0]?.length ?? 0;
-    table = fromMatrix(m.map((r) => r.map(cellValue)));
+    table = numberColumns(fromMatrix(m.map((r) => r.map(cellText))), true);
   }
   return { type: "table", table, rawColumns };
 }
@@ -324,16 +369,17 @@ const COUNT_MAX_VALUES = 12;
  * 全表（不只是这一页）的分类计数：{ 列名: { 取值: 行数 } }。只算文字 / 布尔取值的列；列名像个人信息的（手机、邮箱、证件号…，
  * shared/pii-text.ts personalColumn）一律不算，免得把原值带出去。没有这样的列返回 undefined。
  */
-function valueCountsOf(table: ParsedTable): Record<string, Record<string, number>> | undefined {
-  const total = table.rows.length;
+function valueCountsOf(table: ParsedTable, totals: ReadonlySet<number> = new Set()): Record<string, Record<string, number>> | undefined {
+  const total = table.rows.length - totals.size;
   if (total < 2) return undefined;
   const out: Record<string, Record<string, number>> = {};
   for (const col of table.columns) {
     if (personalColumn(col)) continue;
     const counts = new Map<string, number>();
     let ok = true;
-    for (const r of table.rows) {
-      const v = r[col];
+    for (let i = 0; i < table.rows.length; i++) {
+      if (totals.has(i)) continue;
+      const v = table.rows[i][col];
       if (v === null || v === undefined || v === "") continue;
       if (typeof v !== "string" && typeof v !== "boolean") {
         ok = false;
@@ -357,18 +403,19 @@ function valueCountsOf(table: ParsedTable): Record<string, Record<string, number
 /** 一个数值列的全表统计：count 是参与统计的数字个数；blank 空格子数；skipped 不是数字、没算进去的格子数 */
 export type ColumnStat = { count: number; sum: number; avg: number; min: number; max: number; blank?: number; skipped?: number };
 
-/** 数字格子里认得的写法：前后的币种符号 / 「元」、千分位（每 3 位一个逗号）、负号（- / − / 括号记账写法） */
-const CURRENCY = /^(?:[¥￥$€£]|US\$|USD|CNY|RMB|JPY|EUR)\s*|\s*(?:[¥￥$€£]|元|円|USD|CNY|RMB|JPY|EUR)$/gi;
 const DECIMAL = /^(\d+)(?:\.(\d+))?$/;
-const GROUPED = /^\d{1,3}(?:,\d{3})+(?:\.\d+)?$/;
 /** 一位小数精度上限：再多的位数（浮点噪声）四舍五入掉 */
 const MAX_DECIMALS = 10;
 
 /** 精确的十进制数：digits 是去掉小数点后的整数，scale 是小数位数（value = digits / 10^scale） */
 type Dec = { digits: bigint; scale: number };
 
-/** 格子 → 精确十进制数；不是数字返回 null（日期、百分比、编号以外的文字都不算） */
-export function numericCell(v: Cell): Dec | null {
+/**
+ * 格子 → 精确十进制数；不是数字返回 null（日期、百分比、编号以外的文字都不算）。
+ * 认得前后的币种符号 / 代码（$ € ¥ R$ Rp ₫ ₩ CHF 元 円…）、各地的千分位与小数点、负号（- / − / 括号记账写法）。
+ * decimal：这一列的小数点（整列推断的结果）；不给时只有一种读法的照读，「1.234」「1,234」这种按「.」作小数。
+ */
+export function numericCell(v: Cell, decimal?: Decimal | null): Dec | null {
   if (typeof v === "number") {
     if (!Number.isFinite(v)) return null;
     // 浮点噪声（0.1 + 0.2 存成 0.30000000000000004）按 15 位有效数字收掉，再按十进制读
@@ -382,10 +429,19 @@ export function numericCell(v: Cell): Dec | null {
   if (/^\(.*\)$/.test(t)) (neg = true), (t = t.slice(1, -1).trim());
   if (/^[-−]/.test(t)) (neg = !neg), (t = t.slice(1).trim());
   else if (t.startsWith("+")) t = t.slice(1).trim();
-  t = t.replace(CURRENCY, "").trim();
-  if (/^[-−]/.test(t)) (neg = !neg), (t = t.slice(1).trim());
-  if (GROUPED.test(t)) t = t.replace(/,/g, "");
-  const m = DECIMAL.exec(t);
+  if (/^[-−]/.test(t.replace(/^\D{1,4}?\s*(?=[-−])/, ""))) {
+    // 「$-12」「€ −3,5」：币种在负号前面
+    neg = !neg;
+    t = t.replace(/[-−]/, "");
+  }
+  if (/[%％]/.test(t)) return null;
+  const core = stripNumberText(t);
+  if (core === null) return null;
+  const r = parseDecimal(core, decimal);
+  if (!r) return null;
+  // 去掉千分位、小数点统一成「.」，再按十进制精确读
+  const canon = core.replace(r.decimal === "," ? /[.' ]/g : /[,' ]/g, "").replace(",", ".");
+  const m = DECIMAL.exec(canon.startsWith(".") ? `0${canon}` : canon);
   if (!m) return null;
   let frac = (m[2] ?? "").replace(/0+$/, "");
   let digits = BigInt(m[1] + frac);
@@ -409,21 +465,25 @@ const NUMERIC_SHARE = 0.8;
  * 全表（不只是这一页）的数值列统计：{ 列名: { count, sum, avg, min, max } }。合计用十进制精确加（0.1 + 0.2 = 0.3），
  * 认得千分位、币种符号、负数；个人信息列（手机、证件号…）不算。没有数值列返回 undefined。
  */
-export function columnStatsOf(table: ParsedTable): Record<string, ColumnStat> | undefined {
+export function columnStatsOf(table: ParsedTable, totals: ReadonlySet<number> = totalRowsOf(table)): Record<string, ColumnStat> | undefined {
   if (!table.rows.length) return undefined;
   const out: Record<string, ColumnStat> = {};
+  const unsure = new Set((table.ambiguous ?? []).map((a) => a.column));
   for (const col of table.columns) {
-    if (personalColumn(col)) continue;
+    // 个人信息列不算；小数点拿不准的列不算（算出来可能差 1000 倍），结果里写明要问用户
+    if (personalColumn(col) || unsure.has(col)) continue;
     const nums: Dec[] = [];
     let blank = 0;
     let skipped = 0;
-    for (const r of table.rows) {
-      const v = r[col];
+    for (let i = 0; i < table.rows.length; i++) {
+      // 表里自带的合计行不算（不然合计翻倍）
+      if (totals.has(i)) continue;
+      const v = table.rows[i][col];
       if (v === null || v === undefined || (typeof v === "string" && v.trim() === "")) {
         blank++;
         continue;
       }
-      const d = numericCell(v);
+      const d = numericCell(v, table.decimals?.[col]);
       if (d) nums.push(d);
       else skipped++;
     }
@@ -456,13 +516,35 @@ export function columnStatsOf(table: ParsedTable): Record<string, ColumnStat> | 
   return Object.keys(out).length ? out : undefined;
 }
 
-/** 写给模型的统计说明：统计永远是全表；只读了一页时明写这一页的行加起来不是全表合计 */
-function statsNote(total: number, partial: boolean): string {
+/**
+ * 表里自带的合计行（下标）：结构判断（首行 / 末行的数等于其余行之和、维度列为空）加各语言的「合计」关键词，shared/locale-numbers.ts。
+ * 数按这一列推断的小数点读；小数点拿不准的列不参与判断。
+ */
+export function totalRowsOf(table: ParsedTable): Set<number> {
+  const unsure = new Set((table.ambiguous ?? []).map((a) => a.column));
+  const num = (c: string, v: unknown) => {
+    if (unsure.has(c) || (typeof v !== "string" && typeof v !== "number")) return null;
+    const d = numericCell(v, table.decimals?.[c]);
+    return d ? Number(d.digits) / 10 ** d.scale : null;
+  };
+  return new Set(detectTotalRows(table.columns, table.rows, num));
+}
+
+/** 写给模型的统计说明：统计永远是全表；只读了一页时明写这一页的行加起来不是全表合计；表里自带合计行、小数点拿不准的列都写明 */
+function statsNote(total: number, partial: boolean, totals: number[] = []): string {
   return (
     `columnStats 是全表 ${total} 行的数值列统计（count 个数字的 sum 合计、avg 平均、min、max；空格子和不是数字的格子不算，个数见 blank / skipped）。` +
+    (totals.length ? `第 ${totals.map((i) => i + 1).join("、")} 个数据行是表里自带的合计行（totalRowsInFile），统计没算它。` : "") +
     "回答里的合计、平均、最大、最小直接用这里的数，不要自己把行加起来" +
     (partial ? `；rows 只是其中一部分，把这些行加起来不是全表合计，说部分数时要写明是哪几行。` : "。")
   );
+}
+
+/** 小数点拿不准的列：写给模型，回答前先问用户（不猜） */
+function numberFormatNote(ambiguous: { column: string; example: string }[]): string {
+  const cols = ambiguous.map((a) => (a.example ? `「${a.column}」（例如「${a.example}」）` : `「${a.column}」`)).join("、");
+  // i18n-ignore：给模型看的说明
+  return `${cols}的数字写法分不清：「1.234」可能是 1.234，也可能是用「.」分千位的 1234，所以没有算统计。要用这一列的数时，先用 ask_user 问用户小数点是「.」还是「,」，不要自己猜。`;
 }
 
 function pageOf(table: ParsedTable, rawColumns: number, o: { offset?: number; limit?: number }): TableResult {
@@ -487,14 +569,18 @@ function pageOf(table: ParsedTable, rawColumns: number, o: { offset?: number; li
   else if (offset > 0) notes.push(`这是第 ${offset + 1}–${end} 行（共 ${total} 行）`);
   if (dropped) notes.push(`列太多，只保留了前 ${TABLE_MAX_COLUMNS} 列`);
   if (table.sheets) notes.push(`这是工作表「${table.sheet}」；其他工作表用 sheet 参数读`);
-  const counts = valueCountsOf(table);
-  const stats = columnStatsOf(table);
+  const totals = totalRowsOf(table);
+  const counts = valueCountsOf(table, totals);
+  const stats = columnStatsOf(table, totals);
+  const totalList = [...totals];
   return {
     type: "table",
     columns: table.columns,
     totalRows: total,
     // 全表的数值列统计（合计 / 平均 / 最大 / 最小）排在行前面：模型心算几十个数常加错（稳定性审查 I2：13 行合计 25467 答成 24646）
-    ...(stats ? { columnStats: stats, statsNote: statsNote(total, end - offset < total) } : {}),
+    ...(stats ? { columnStats: stats, statsNote: statsNote(total, end - offset < total, totalList) } : {}),
+    ...(totalList.length && stats ? { totalRowsInFile: totalList.map((i) => i + 1) } : {}),
+    ...(table.ambiguous ? { numberFormatNote: numberFormatNote(table.ambiguous) } : {}),
     // 全表的分类计数排在行前面：问「有几个金卡」时模型直接读数，不用自己在几十行里数（门槛 I07：deepseek 把 5 个数成 6 个）
     ...(counts ? { valueCounts: counts } : {}),
     rows,
@@ -520,12 +606,15 @@ export function inlineTableStats(file: { name: string; mimeType: string; bytes: 
     return null;
   }
   if (parsed.type !== "table") return null;
-  const stats = columnStatsOf(parsed.table);
+  const totals = totalRowsOf(parsed.table);
+  const stats = columnStatsOf(parsed.table, totals);
   if (!stats) return null;
   const total = parsed.table.rows.length;
-  const counts = valueCountsOf(parsed.table);
+  const counts = valueCountsOf(parsed.table, totals);
   const cols = Object.entries(stats).slice(0, 20).map(([c, s]) => `${c}：合计 ${s.sum}，平均 ${s.avg}，最小 ${s.min}，最大 ${s.max}（${s.count} 个数字）`);
+  // 表里自带的合计行没算进统计、小数点拿不准的列没算：写明（审计 2026-10-17 第 2 项）
+  const extra = [...(totals.size ? [`第 ${[...totals].map((i) => i + 1).join("、")} 个数据行是表里自带的合计行，没算进去`] : []), ...(parsed.table.ambiguous ? [numberFormatNote(parsed.table.ambiguous)] : [])];
   // i18n-ignore：给模型看的说明
-  const text = `（全表 ${total} 行的数值列统计——${cols.join("；")}。回答里的合计、平均直接用这些数，不要自己把行加起来）`;
+  const text = `（全表 ${total} 行的数值列统计——${cols.join("；")}。${extra.length ? `${extra.join("；")}。` : ""}回答里的合计、平均直接用这些数，不要自己把行加起来）`;
   return { text, result: { name: file.name, totalRows: total, columnStats: stats, ...(counts ? { valueCounts: counts } : {}) } };
 }

@@ -98,9 +98,14 @@ const fileRefOf = (id: string): ImportFileRef => (/^up_[a-f0-9]{20}$/.test(id) ?
 const fileParam = Type.String({ description: "要导入的文件：会话附件的 id（up_ 开头，用户在输入框里上传的），或资产库里表格文件的 id（list_import_files 列出的）" });
 const typeParam = Type.String({ description: "要导入到的对象类型（全名，list_import_files 列出的 types[].name）" });
 const mappingParam = Type.Record(Type.String(), Type.Union([Type.String(), Type.Null()]), { description: "列名 → 属性名（null 或空串 = 这一列不导入）。不传就用建议的映射" });
+const numberFormatsParam = Type.Record(Type.String(), Type.Union([Type.Literal("."), Type.Literal(",")]), {
+  description: "列名 → 这一列数字的小数点（「.」或「,」）。只在 preview_import 的 problems 里有「数字写法分不清」时传：先用 ask_user 问用户（例如「1.234」是 1.234 还是 1234），按用户的回答填，不要自己猜",
+});
 const listParams = Type.Object({});
-const previewParams = Type.Object({ file: fileParam, type: typeParam, mapping: Type.Optional(mappingParam), sheet: Type.Optional(Type.String({ description: "Excel 的工作表名（不传是第一个）" })) });
-const importParams = Type.Object({ file: fileParam, type: typeParam, mapping: mappingParam, sheet: Type.Optional(Type.String()) });
+const previewParams = Type.Object({ file: fileParam, type: typeParam, mapping: Type.Optional(mappingParam), sheet: Type.Optional(Type.String({ description: "Excel 的工作表名（不传是第一个）" })), numberFormats: Type.Optional(numberFormatsParam) });
+const importParams = Type.Object({ file: fileParam, type: typeParam, mapping: mappingParam, sheet: Type.Optional(Type.String()), numberFormats: Type.Optional(numberFormatsParam) });
+/** 参数里的 numberFormats（有才带） */
+const formatsOf = (a: { numberFormats?: Record<string, "." | ","> }) => (a.numberFormats && Object.keys(a.numberFormats).length ? { numberFormats: a.numberFormats } : {});
 type PreviewArgs = Static<typeof previewParams>;
 type ImportArgs = Static<typeof importParams>;
 
@@ -117,7 +122,7 @@ function maskedNote(cols: { column: string; level: string }[]): string {
 }
 
 /** 预览给模型看的精简版：映射、问题、前 10 行、计数、错误前 10 条、个人信息 */
-function previewForModel(p: ImportPreview, args: { file: string; type: string; sheet?: string }) {
+function previewForModel(p: ImportPreview, args: { file: string; type: string; sheet?: string; numberFormats?: Record<string, "." | ","> }) {
   const props = new Map(p.type.properties.map((x) => [x.name, x]));
   return {
     file: { id: args.file, name: p.file.name, rows: p.file.rows, columns: p.file.columns, ...(p.file.sheet ? { sheet: p.file.sheet } : {}), ...(p.file.sheets ? { sheets: p.file.sheets } : {}) },
@@ -169,10 +174,12 @@ function previewForModel(p: ImportPreview, args: { file: string; type: string; s
           },
         }
       : {}),
-    importArgs: { file: args.file, type: p.type.name, mapping: p.mapping, ...(args.sheet ? { sheet: args.sheet } : {}) },
+    importArgs: { file: args.file, type: p.type.name, mapping: p.mapping, ...(args.sheet ? { sheet: args.sheet } : {}), ...formatsOf(args) },
     next:
       p.problems.some((x) => x.blocking)
-        ? "映射有问题（problems 里 blocking 的）：改 mapping 后再预览；拿不准的请用户选哪一列对应哪个属性（ask_user）。"
+        ? p.problems.some((x) => x.blocking && x.code === "number_format")
+          ? "有列的数字写法分不清（problems 里「数字写法分不清」的）：用 ask_user 问用户这一列的小数点是「.」还是「,」（把两种读法写出来），按回答带 numberFormats 再预览；其余 blocking 的问题改 mapping。"
+          : "映射有问题（problems 里 blocking 的）：改 mapping 后再预览；拿不准的请用户选哪一列对应哪个属性（ask_user）。"
         : "把映射（低把握的标出来）、计数和出错的行用一两句话告诉用户，然后调 import_objects（参数用 importArgs，用户可以在确认卡上改对应关系）。",
   };
 }
@@ -189,6 +196,7 @@ function importPreviewView(p: ImportPreview, args: ImportArgs, owner: boolean): 
       type: { type: "string" },
       sheet: { type: "string" },
       mapping: { type: "object", properties: Object.fromEntries(columns.map((c) => [c, { anyOf: [{ type: "null" }, { type: "string", oneOf }] }])), additionalProperties: false },
+      numberFormats: { type: "object", additionalProperties: { type: "string", enum: [".", ","] } },
     },
     required: ["file", "type", "mapping"],
     additionalProperties: false,
@@ -292,7 +300,7 @@ export async function compileOntologyImportTools(tc: ToolContext, kit: OntologyT
       const p = params as PreviewArgs;
       await still(toolContext, context, p.type);
       try {
-        const pv = await previewImport(asUser(toolContext.ctx), { file: fileRefOf(p.file), type: p.type, ...(p.mapping ? { mapping: p.mapping as ImportMapping } : {}), ...(p.sheet ? { sheet: p.sheet } : {}) }, { sessionId: toolContext.sessionId });
+        const pv = await previewImport(asUser(toolContext.ctx), { file: fileRefOf(p.file), type: p.type, ...(p.mapping ? { mapping: p.mapping as ImportMapping } : {}), ...(p.sheet ? { sheet: p.sheet } : {}), ...formatsOf(p) }, { sessionId: toolContext.sessionId });
         return kit.textResult(previewForModel(pv, p));
       } catch (e) {
         if (e instanceof ApiError && e.status === 404) fail(404, "找不到文件「{file}」：用 list_import_files 看看本会话的附件和资产库里的表格", { file: p.file });
@@ -304,7 +312,7 @@ export async function compileOntologyImportTools(tc: ToolContext, kit: OntologyT
   // 确认卡：按最新的文件与定义预览一次（映射问题直接拒绝，原因交给模型）
   (tc.previews ??= new Map()).set("import_objects", async (args: unknown) => {
     const a = args as ImportArgs;
-    const pv = await previewImport(asUser(tc.ctx), { file: fileRefOf(a.file), type: a.type, mapping: a.mapping as ImportMapping, ...(a.sheet ? { sheet: a.sheet } : {}) }, { sessionId: tc.sessionId });
+    const pv = await previewImport(asUser(tc.ctx), { file: fileRefOf(a.file), type: a.type, mapping: a.mapping as ImportMapping, ...(a.sheet ? { sheet: a.sheet } : {}), ...formatsOf(a) }, { sessionId: tc.sessionId });
     const blocking = pv.problems.filter((x) => x.blocking);
     if (blocking.length || pv.tooMany) {
       throw new CallRefused(`导入不能执行：${[...blocking.map((x) => note(x.note)), ...(pv.tooMany ? [zh("文件有 {rows} 行，一次最多导入 {max} 行", { rows: pv.file.rows, max: pv.limits.maxRows })] : [])].join("；")}。改好映射（或请用户拆文件）后再调用。`);
@@ -315,7 +323,7 @@ export async function compileOntologyImportTools(tc: ToolContext, kit: OntologyT
   (tc.forced ??= new Map()).set("import_objects", async (args: unknown) => {
     try {
       const a = args as ImportArgs;
-      const pv = await previewImport(asUser(tc.ctx), { file: fileRefOf(a.file), type: a.type, mapping: a.mapping as ImportMapping }, { sessionId: tc.sessionId });
+      const pv = await previewImport(asUser(tc.ctx), { file: fileRefOf(a.file), type: a.type, mapping: a.mapping as ImportMapping, ...formatsOf(a) }, { sessionId: tc.sessionId });
       return pv.pii.needsConsent ? "这次导入含个人信息，要你确认" : null;
     } catch {
       return null;
@@ -336,8 +344,8 @@ export async function compileOntologyImportTools(tc: ToolContext, kit: OntologyT
       await still(toolContext, context, a.type);
       if (await isEvalSession(toolContext)) fail(403, "评估运行：写操作不执行。不要重试，直接说明你本来要做什么。");
       const ctx = asUser(toolContext.ctx);
-      const pv = await previewImport(ctx, { file: fileRefOf(a.file), type: a.type, mapping: a.mapping as ImportMapping, ...(a.sheet ? { sheet: a.sheet } : {}) }, { sessionId: toolContext.sessionId });
-      const started = await startImport(ctx, { file: fileRefOf(a.file), type: a.type, mapping: a.mapping as ImportMapping, ...(a.sheet ? { sheet: a.sheet } : {}), sessionId: toolContext.sessionId, consent: pv.pii.needsConsent && isConsentOwner(ctx) });
+      const pv = await previewImport(ctx, { file: fileRefOf(a.file), type: a.type, mapping: a.mapping as ImportMapping, ...(a.sheet ? { sheet: a.sheet } : {}), ...formatsOf(a) }, { sessionId: toolContext.sessionId });
+      const started = await startImport(ctx, { file: fileRefOf(a.file), type: a.type, mapping: a.mapping as ImportMapping, ...(a.sheet ? { sheet: a.sheet } : {}), ...formatsOf(a), sessionId: toolContext.sessionId, consent: pv.pii.needsConsent && isConsentOwner(ctx) });
       const run = started.waiting ? started.run : await runImport(ctx, started.run.id);
       return kit.textResult({
         importId: run.id,

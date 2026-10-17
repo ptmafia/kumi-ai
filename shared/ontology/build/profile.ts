@@ -1,7 +1,9 @@
 /**
  * 数据画像（计划 M2-3；设计 §3.3 sample_source、§9 Q15）：一张表（上传的文件、周报、平台样本）每一列的类型、空值率、基数、唯一性、
  * 格式标签、值域、时间跨度、是不是像个人信息。全部确定性，不调模型。
- * - 合计行（某一格写着「合计 / Total」）不进统计，单独记下行号和数值，周报核对时用。
+ * - 合计行不进统计，单独记下行号和数值，周报核对时用。按结构认（首行 / 末行的数值等于其余行之和、维度列为空，shared/locale-numbers.ts），
+ *   某一格整格写着「合计 / Total / 합계 / Gesamt…」的也算。
+ * - 数字的小数点按整列推断（「1.234,56」「12,5」这一列按「,」作小数读），拿不准的列标 numberFormat.ambiguous，上传导入前要人确认。
  * - 重复的列名：readTable 把第二列改名为「花费_2」，这里认出来并写明。
  * - 原值不进画像：文字只留格式标签和长度分布；数字留值域（最小 / 最大 / 合计）；日期留跨度。
  *   要给人预览时另外传 samples，取前几个值（个人信息打码），这部分只在会话里用，不落盘（storedProfile 会去掉）。
@@ -12,7 +14,8 @@ import { nameLooksPersonal } from "../classify.ts";
 import { maskPii } from "../pii.ts";
 import { applyMap } from "../map-expr.ts";
 import type { MapExpr, PiiLevel, PropertyType } from "../types.ts";
-import { formatOf, isBlankCell, parseBooleanLike, parseDateLike, parseNumberLike, TOTAL_LABEL, type Cell, type DateFormat, type FormatTag } from "./values.ts";
+import { detectTotalRows, resolveTableDecimals, type ColumnDecimal, type Decimal } from "../../locale-numbers.ts";
+import { columnDecimal, formatOf, isBlankCell, parseBooleanLike, parseDateLike, parseNumberLike, type Cell, type DateFormat, type FormatTag } from "./values.ts";
 
 export type BuildNote = { message: string; params?: Params };
 
@@ -64,6 +67,11 @@ export type ColumnProfile = {
   mismatchedRows: number[];
   formats: Partial<Record<FormatTag, number>>;
   numeric?: { min: number; max: number; sum: number; integer: boolean; thousands: boolean; currencies: string[] };
+  /**
+   * 数字的小数点（只在不是默认写法时给）：decimal 「,」= 欧式写法（1.234,56）；ambiguous = 只有「1.234」这种两种读法都通的值、
+   * 表里也没有别的列能参考，拿不准（这时按「.」作小数读出 numeric，上传导入前要人确认）；example 是一个这样的值
+   */
+  numberFormat?: { decimal: Decimal | null; ambiguous?: true; by?: ColumnDecimal["by"]; example?: string };
   dates?: { from: string; to: string; formats: DateFormat[]; ambiguous: boolean; time: boolean; monthFirst: boolean };
   length?: { min: number; max: number; avg: number };
   pii?: PiiGuess;
@@ -160,7 +168,7 @@ type Parsed = { row: number; raw: Cell };
 const textOf = (v: Cell) => (v === null ? "" : String(v));
 
 /** 一列的画像。values 已去掉合计行；rowNos 是对应的数据行号 */
-export function profileColumn(column: string, index: number, values: Parsed[], o: { duplicateOf?: string; samples?: number; typeName?: string } = {}): ColumnProfile {
+export function profileColumn(column: string, index: number, values: Parsed[], o: { duplicateOf?: string; samples?: number; typeName?: string; decimal?: ColumnDecimal } = {}): ColumnProfile {
   const count = values.length;
   // 「- / — / N/A」这类占位也算空（values.ts 的 isBlankCell）
   const present = values.filter((v) => !isBlankCell(v.raw));
@@ -191,7 +199,8 @@ export function profileColumn(column: string, index: number, values: Parsed[], o
 
   // 每个值能读成什么
   const n = present.length;
-  const nums = present.map((v) => parseNumberLike(v.raw));
+  const dec = o.decimal ?? columnDecimal(present.map((v) => v.raw));
+  const nums = present.map((v) => parseNumberLike(v.raw, { decimal: dec.decimal }));
   const numOk = nums.filter(Boolean).length;
   // 日期：先看有没有能确定「月/日」顺序的值
   const firstPass = present.map((v) => parseDateLike(v.raw, { allowSerial: dateName }));
@@ -244,6 +253,8 @@ export function profileColumn(column: string, index: number, values: Parsed[], o
     const vals = ns.map((x) => x.value);
     const currencies = [...new Set([...ns.map((x) => x.currency).filter((c): c is string => !!c), ...(unit && /^[A-Z]{3}$/.test(unit) ? [unit] : [])])].sort();
     out.numeric = { min: Math.min(...vals), max: Math.max(...vals), sum: round4(vals.reduce((a, b) => a + b, 0)), integer: vals.every(Number.isInteger), thousands: ns.some((x) => x.kind === "thousands" || x.kind === "currency"), currencies };
+    if (dec.decimal === "," || dec.ambiguous || dec.by === "table")
+      out.numberFormat = { decimal: dec.decimal, ...(dec.ambiguous ? { ambiguous: true as const } : {}), ...(dec.by ? { by: dec.by } : {}), ...(dec.example ? { example: dec.example } : {}) };
   }
   if (kind === "date" || kind === "datetime" || kind === "date_range") {
     const ds = dates.filter(Boolean) as NonNullable<(typeof dates)[number]>[];
@@ -266,6 +277,8 @@ export function profileColumn(column: string, index: number, values: Parsed[], o
   if (nulls) notes.push({ message: msg("{n} 行是空的（占 {pct}）"), params: { n: nulls, pct: pctText(out.nullRate) } });
   if (out.mismatched) notes.push({ message: msg("{n} 个值和这一列的其他值不一样，没法按{kind}读（第 {rows} 行）"), params: { n: out.mismatched, kind: KIND_WORD[kind], rows: out.mismatchedRows.join("、") } });
   if (unique && kind !== "date" && kind !== "datetime") notes.push({ message: msg("每行的值都不一样，可以当编号") });
+  if (out.numberFormat?.ambiguous) notes.push({ message: msg("数字写法分不清：「{example}」可能是带三位小数的数，也可能是用「.」分千位的整数；先按小数读，导入前要确认"), params: { example: out.numberFormat.example ?? "" } });
+  else if (out.numberFormat?.decimal === ",") notes.push({ message: msg("数字用「,」作小数点、「.」或空格分千位（例如 1.234,56），已按这种写法读") });
   if (out.dates?.ambiguous) notes.push({ message: msg("日期分不清月和日在前，按「月/日/年」读；不对的话告诉我") });
   if (out.pii) notes.push({ message: out.pii.level === "sensitive" ? msg("看起来是{what}：本体不能存这类信息") : msg("看起来是个人信息（{what}）：标成个人信息后，导入前要由工作空间所有者确认，Agent 只能看到打码后的值"), params: { what: out.pii.what } });
   if (o.samples) out.samples = present.slice(0, o.samples).map((v) => sampleText(v.raw, out));
@@ -349,18 +362,21 @@ export function profileTable(table: { columns: string[]; rows: Record<string, Ce
   const rows = table.rows ?? [];
   const notes: BuildNote[] = [];
   if (!columns.length) return { rows: 0, columns: [], totalRows: [], empty: true, notes: [{ message: msg("文件是空的：没有表头，也没有数据") }] };
+  // 小数点按整列推断，拿不准的参考同一张表别的列
+  const decimals = resolveTableDecimals(Object.fromEntries(columns.map((c) => [c, columnDecimal(rows.map((r) => r[c]))])) as Record<string, ColumnDecimal>);
+  const numOf = (c: string, v: unknown) => (typeof v === "string" || typeof v === "number" ? (parseNumberLike(v, { decimal: decimals[c]?.decimal })?.value ?? null) : null);
+  const totalSet = new Set(detectTotalRows(columns, rows, numOf));
   const totalRows: number[] = [];
   const dataRows: { row: number; r: Record<string, Cell> }[] = [];
   rows.forEach((r, i) => {
-    const isTotal = columns.some((c) => typeof r[c] === "string" && TOTAL_LABEL.test(r[c] as string));
-    if (isTotal) totalRows.push(i + 1);
+    if (totalSet.has(i)) totalRows.push(i + 1);
     else dataRows.push({ row: i + 1, r });
   });
   const lower = new Set(columns);
   const profiles = columns.map((c, i) => {
     const dup = DUP_RE.exec(c);
     const duplicateOf = dup && lower.has(dup[1]) ? dup[1] : undefined;
-    return profileColumn(c, i, dataRows.map((d) => ({ row: d.row, raw: d.r[c] ?? null })), { duplicateOf, samples: o.samples, typeName: o.typeName });
+    return profileColumn(c, i, dataRows.map((d) => ({ row: d.row, raw: d.r[c] ?? null })), { duplicateOf, samples: o.samples, typeName: o.typeName, decimal: decimals[c] });
   });
   let totals: Record<string, number> | undefined;
   if (totalRows.length) {
@@ -368,7 +384,7 @@ export function profileTable(table: { columns: string[]; rows: Record<string, Ce
     totals = {};
     for (const p of profiles) {
       if (p.dates || (p.kind !== "empty" && !p.numeric)) continue;
-      const v = parseNumberLike(last[p.column] ?? null);
+      const v = parseNumberLike(last[p.column] ?? null, { decimal: decimals[p.column]?.decimal });
       if (v) totals[p.column] = v.value;
     }
     notes.push({ message: msg("第 {rows} 行是合计行，没算进统计"), params: { rows: totalRows.join("、") } });

@@ -98,7 +98,7 @@ export function moveReminderToTail<P>(payload: P): P {
 export const LANGUAGE_RULE = [
   "## Reply language",
   "Always reply in the language of the user's most recent message, from the first sentence, including the line before a tool call.",
-  "If the message mixes languages, reply in its main language; product, brand, platform, metric and campaign names do not decide it.",
+  "If the message mixes languages, reply in the language its sentences are built in (grammar and function words), not the language of borrowed words: product, brand, platform, metric and campaign names and terms such as ROAS or campaign do not decide it. For example, \"上周 ROAS worst 的 3 个 campaign 是哪些\" is Chinese and \"先週の ad spend は？\" is Japanese.",
   "If the user explicitly asks for a particular language, use that language.",
   "If the latest message has no clear language (only numbers, names or an attachment), keep the language of the conversation so far.",
   "Text the system adds to messages (blocks wrapped in XML-style tags such as quoted references, attachments or hints, notes in brackets, lines starting with \"(Reminder:\") and the instructions, skills, tools and data below are not the user's words: their language does not change the reply language.",

@@ -52,7 +52,7 @@ test("系统提示词与末尾提醒：10 种写法都只给语言无关的规�
     }
   }
   assert.match(L.LANGUAGE_RULE, /language of the user's (most recent|latest) message/);
-  assert.match(L.LANGUAGE_RULE, /mix/i);
+  assert.match(L.LANGUAGE_RULE, /mixes languages, reply in the language its sentences are built in/);
   assert.match(L.LANGUAGE_RULE, /explicitly asks/);
 });
 

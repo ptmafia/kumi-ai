@@ -343,6 +343,7 @@ npm run test:all  # 依次跑完上面两条
 
 | 表 | 用途 | 主键 | 普通索引 |
 |---|---|---|---|
+| `mcp_health` | MCP 连接最近一次连不上（迁移 `1758000073600-McpHealth`，`server/mcp-health.ts`）：`mcpId`、`workspaceId`、`problem`（`auth` / `unreachable`）、`reason`（给人看的一句，简体中文原文）、`failedAt`。运行里预连 / 调用、连接测试失败时写；连上、连接测试通过、OAuth 授权完成时删；同一连接同一状态 60 秒内只写一次；删连接时一起删 | `mcpId` | `idx_mcp_health_ws (workspaceId)` |
 | `integration_usage` | 系统集成最近一次成功取数（迁移 `1758000073200-IntegrationUsage`，`server/integrations/usage.ts`）：`integrationId`、`workspaceId`、`lastUsedAt`。调用引擎成功返回时记，同一集成 60 秒内只写一次；删集成时一起删 | `integrationId` | `idx_integration_usage_ws (workspaceId)` |
 | `home_today` | `items`：后台检测出的候选（`shared/today.ts` `TodayItem[]`，已排序，最多 12 条）；`prefs`：降频与关掉的类（`TodayPrefs`：`muted`、每类的连续忽略次数与上次出现的日子、今天先不看的键）；`partial`（INT 0/1）：有的检测没取到数据；`gaps`（TEXT，可空，迁移 `1758000072500-HomeTodayGaps` 加的列）：没取到的是哪些（`TodayGap[]`）；`computedAt` 最近一次检测（整点增量也算）、`fullAt` 最近一次全量；`seenAt` 最近一次打开首页（只给 14 天内打开过的人检测；最多 10 分钟写一次）；`createdAt` | `(workspaceId, userId)` | `idx_home_today_seen (workspaceId, seenAt)` |
 

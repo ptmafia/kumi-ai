@@ -16,7 +16,7 @@ import { freshBuild, staleBuild } from "./buildBadge";
 import type { AttachmentRef } from "../../../shared/attachments";
 import { onAppEvent } from "@/lib/appEvents";
 import type { AgentConfig, Bootstrap, Resource, Session, SessionBuild, SessionBuildKind } from "../../../shared/types";
-import { canEdit as canConfigureRole, canRun } from "@/app/permissions";
+import { canEdit as canConfigureRole, canRun, isOwner } from "@/app/permissions";
 import { go } from "@/app/useRoute";
 import { detectArtifact, type DetectedArtifact } from "@/lib/artifact";
 import { approvalOrigin } from "./ApprovalCard";
@@ -687,6 +687,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     mentionView,
     canEdit,
     canConfigure,
+    canManageConnections: isOwner(data.workspace.role),
     // Kumi 会话的「以后自动执行」按人生效：能运行的人都能给自己勾（UX 审查 #17）；
     // 所有者关了「允许成员设置自动执行」时个人授权不生效（服务端同样不放行、不让新加），卡上不给这个勾选
     canAutoApprove: isKumiConfig(agent?.data) ? canRun(data.workspace.role) && data.assistant?.memberAutoApprove !== false : canConfigure,

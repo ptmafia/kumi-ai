@@ -546,5 +546,9 @@ const dict: Record<string, string> = {
   "还没发布：{reason}": "Not published yet: {reason}",
   "还没取过数": "No data fetched yet",
   "最近一次取数 {time}": "Last fetched {time}",
+  "授权已过期": "Authorization expired",
+  "最近一次使用时连不上（{time}）：{reason}。": "Couldn't connect when last used ({time}): {reason}.",
+  "所有者重新授权后，Kumi 就能接着用它。": "Kumi can use it again once the owner reauthorizes it.",
+  "点「重新授权」后就能接着用。": "Click \"Reauthorize\" to use it again.",
 };
 export default dict;

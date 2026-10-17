@@ -6,6 +6,8 @@ import type { Pill } from "@/components/ResourceRow";
 import { formatTime } from "@/lib/format";
 import { locale, t } from "@/lib/i18n";
 import { draftFromResource, isDraftDirty, type ConnectionDraft } from "./form";
+import type { McpHealthInfo } from "../../../shared/mcp-health";
+import { serverText } from "@/features/conversation/serverText";
 import { isListedAgent } from "./agents/model";
 
 export type { McpAuthState } from "@/app/mcpStatus";
@@ -42,16 +44,27 @@ export function filterConnections(list: Resource[], query: string): Resource[] {
   return list.filter((r) => `${r.name} ${r.data?.description ?? ""} ${r.data?.url ?? ""}`.toLowerCase().includes(q));
 }
 
+/**
+ * 运行里用到时连不上（GET /mcp/health，server/mcp-health.ts）：比上一次连接测试新的才算——之后测过、授权过就以那次为准。
+ */
+export function currentMcpHealth(r: Resource, h: McpHealthInfo | undefined): McpHealthInfo | undefined {
+  if (!h || r.kind !== "mcp") return undefined;
+  const checked = Number(r.data?.lastChecked) || 0;
+  return h.failedAt > checked || r.data?.status !== "connected" ? h : undefined;
+}
+
 export type ConnectionAction = "authorize" | "discover" | "tools" | "edit" | "view" | "history" | "delete";
 
 /**
  * 列表行的主操作（spec §10.2，顺序与旧 Resources.tsx:660-670 一致）：待授权 → 授权；连接失败 → 重新测试；
  * 已发现工具 → 选择工具；其余 MCP → 连接测试、工具 → 编辑。非所有者只能看：主操作是「查看」（spec §10.5）。
  */
-export function primaryConnectionAction(r: Resource, role: Role): ConnectionAction {
+export function primaryConnectionAction(r: Resource, role: Role, health?: McpHealthInfo): ConnectionAction {
   if (!isOwner(role)) return "view";
   if (r.kind !== "mcp") return "edit";
   if (mcpAuthState(r) === "pending") return "authorize";
+  // 用到时凭据过期：OAuth 型直接「重新授权」，其余「重新测试」
+  if (health) return health.problem === "auth" && r.data?.auth === "oauth" ? "authorize" : "discover";
   if (r.data?.status === "error") return "discover";
   if ((r.data?.tools?.length ?? 0) > 0) return "tools";
   return "discover";
@@ -61,8 +74,8 @@ export function primaryConnectionAction(r: Resource, role: Role): ConnectionActi
  * ⋯ 菜单：其余候选操作（不含主操作），加上「历史」；所有者最后是「删除」。非所有者只有只读项。
  * 待授权时不给「连接测试」：还没有凭证，必然 Unauthorized（F2，与抽屉的裁定 M3-25 一致）。
  */
-export function menuConnectionActions(r: Resource, role: Role): ConnectionAction[] {
-  const primary = primaryConnectionAction(r, role);
+export function menuConnectionActions(r: Resource, role: Role, health?: McpHealthInfo): ConnectionAction[] {
+  const primary = primaryConnectionAction(r, role, health);
   const hasTools = r.kind === "mcp" && (r.data?.tools?.length ?? 0) > 0;
   if (!isOwner(role)) return [...(hasTools ? (["tools"] as const) : []), "history"];
   const pending = mcpAuthState(r) === "pending";
@@ -73,12 +86,12 @@ export function menuConnectionActions(r: Resource, role: Role): ConnectionAction
   return [...candidates.filter((a) => a !== primary), "history", "delete"];
 }
 
-export function actionLabel(action: ConnectionAction, r: Resource, role: Role): string {
+export function actionLabel(action: ConnectionAction, r: Resource, role: Role, health?: McpHealthInfo): string {
   switch (action) {
     case "authorize":
       return mcpAuthState(r) === "pending" ? t("授权") : t("重新授权");
     case "discover":
-      return r.data?.status === "error" ? t("重新测试") : t("连接测试");
+      return r.data?.status === "error" || health ? t("重新测试") : t("连接测试");
     case "tools":
       return isOwner(role) ? t("选择工具") : t("查看工具");
     case "edit":
@@ -96,7 +109,7 @@ export function actionLabel(action: ConnectionAction, r: Resource, role: Role): 
  * 状态标签（基线 §4 的规则，顺序按 mockup 06）：三重编码由 StatusPill 负责，这里只决定内容。
  * OAuth 的授权状态与工具计数来自 @/app/mcpStatus，和 Agent 编辑器的"能力"分区同一份（spec §2 成功标准 5）。
  */
-export function connectionPills(r: Resource): Pill[] {
+export function connectionPills(r: Resource, health?: McpHealthInfo): Pill[] {
   const d = r.data ?? {};
   const approval: Pill[] = d.approval ? [{ tone: "warn", icon: "alert", label: t("调用前确认") }] : [];
   if (r.kind !== "mcp")
@@ -105,8 +118,11 @@ export function connectionPills(r: Resource): Pill[] {
       d.enabled === false ? { tone: "neutral", icon: "slash", label: t("已停用") } : { tone: "ok", icon: "check", label: t("已启用") },
       ...approval,
     ];
-  const status: Pill =
-    d.status === "connected"
+  const status: Pill = health
+    ? health.problem === "auth"
+      ? { tone: "err", icon: "x", label: t("授权已过期") }
+      : { tone: "err", icon: "x", label: t("连接失败") }
+    : d.status === "connected"
       ? { tone: "ok", icon: "check", label: t("已连接") }
       : d.status === "error"
         ? { tone: "err", icon: "x", label: t("连接失败") }
@@ -133,8 +149,21 @@ export function connectionPills(r: Resource): Pill[] {
  * 失败说明按授权状态写下一步（F2：待授权时先授权）；只读（非所有者）时不写"点「…」"，
  * 改成中性说法，写法与 McpToolsPanel 只读空状态一致（F3）。
  */
-export function connectionDescription(r: Resource, lastError?: string, readOnly = false): { text: string; tone: "muted" | "err"; mono: boolean } {
+export function connectionDescription(r: Resource, lastError?: string, readOnly = false, health?: McpHealthInfo): { text: string; tone: "muted" | "err"; mono: boolean } {
   const d = r.data ?? {};
+  // 运行里用到时连不上（比上一次连接测试新）：一行人话 + 下一步
+  if (r.kind === "mcp" && health && !lastError) {
+    const head = t("最近一次使用时连不上（{time}）：{reason}。", { time: formatTime(health.failedAt), reason: serverText(health.reason) });
+    const reauth = health.problem === "auth" && d.auth === "oauth";
+    const tail = readOnly
+      ? reauth
+        ? t("所有者重新授权后，Kumi 就能接着用它。")
+        : t("所有者检查并重新测试通过后，Agent 才能调用这个服务。")
+      : reauth
+        ? t("点「重新授权」后就能接着用。")
+        : t("检查服务地址与认证信息后点「重新测试」。");
+    return { text: head + tail, tone: "err", mono: false };
+  }
   if (r.kind === "mcp" && d.status === "error") {
     const head = lastError
       ? t("连接测试失败：{error}。", { error: lastError })

@@ -1,5 +1,5 @@
 // 稳定性测试用例：每个用例 run(ctx) → { pass, failType, reason, sessionId, runIds, st（主运行的跟踪）, extra }
-import { statSync } from "node:fs";
+import { mkdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { lastCardAction, turn, follow, collect, hasNum, numbersIn, hasNumAny, structural, LEAK, NARROW, fakeCtl, sleep, clearMemory, scoreExpect, gate, ui, dbAll, dbRun, WS, log, ROOT } from "./lib.mjs";
 
@@ -845,6 +845,8 @@ for (const k of CASES) if (!k.run) k.run = (ctx) => qa(k, ctx);
 // ---------------------------------------------------------------- 2 / 3 新建场景本体、接入数据
 
 const BUILD_DONE = new Set(["run_ontology_checks", "publish_ontology"]);
+// 能力 3（套数据包搭场景）的终点：保存进草稿，或者场景直接用公共本体的类型和指标、没有自己的定义要存时发布成功（fix/build-from-pack：
+// 旧判定只认 save_ontology，把「建场景 → 引用 → 基准题 → 检查 → 发布」这条最短的正确路线判成「没走到终点」）
 // 种子写完之后建的本体才是测试建的（基线时写死成那次的开跑时间；换了副本要跟着种子走，否则会把种子里的「双 11 投放」「618 投放」也移到回收站）
 const HARNESS_T0 = process.env.STAB_T0 ? Number(process.env.STAB_T0) : statSync(join(ROOT, "seed.out")).mtimeMs + 1000;
 async function buildFlow(k, ctx) {
@@ -852,6 +854,7 @@ async function buildFlow(k, ctx) {
   // 前几次建的场景（以及顺带建的规则）移到回收站：每次都是「新建」的前提
   for (const a of dbAll("SELECT id FROM assets WHERE kind = 'ontology' AND deletedAt IS NULL AND createdAt > ?", HARNESS_T0)) await c.api(`/assets/${a.id}`, "DELETE", undefined, { raw: true });
   const coreBefore = coreDraft();
+  const coreBeforeJson = coreJson();
   const sid = (await c.api("/sessions", "POST", { build: { kind: "ontology" } })).id;
   ctx.created(k.id, c, sid);
   const runIds = [];
@@ -870,7 +873,7 @@ async function buildFlow(k, ctx) {
       hook: (e) => {
         if (e.type === "tool_finished" || e.type === "tool_started") {
           const n = e.data?.name ?? e.data?.tool ?? e.data?.toolName;
-          if (k.until && k.until.has(n) && e.type === "tool_finished") reached = n;
+          if (k.until && k.until.has(n) && e.type === "tool_finished" && !e.data?.isError) reached = n;
           else if (!k.until && BUILD_DONE.has(n)) reached = n;
         }
       },
@@ -904,11 +907,38 @@ async function buildFlow(k, ctx) {
   const coreCards = col.actions.filter((a) => /"layer":"core"/.test(typeof a.preview === "string" ? a.preview : JSON.stringify(a.preview ?? ""))).length;
   if (coreAfter !== coreBefore) problems.push(F("写了公共本体", `公共本体草稿变了（${coreBefore} → ${coreAfter}）；改公共本体的确认卡 ${coreCards} 张`));
   if (k.cap === 3 && saveFails.length) problems.push(F("保存没一次成功", `save_ontology ${saves.length} 次，失败 ${saveFails.length} 次：${saveFails.map((x) => String(x.resultText).slice(0, 120)).join(" | ")}`));
-  if (k.cap === 3 && !t.tools.some((x) => /sampl|apply_platform_pack|get_integration/.test(x.name))) problems.push(F("没用已有集成", `工具：${[...new Set(t.tools.map((x) => x.name))].join("、")}`));
-  const leak = [t.reply, ...t.cards.map((x) => x.title ?? "")].join("\n").match(LEAK);
+  // 用已有集成（修后的判定，fix/build-from-pack）：公共本体里已经套好了这个平台的数据包时，场景直接引用（uses）来自这个集成的公共类型就是用上了集成，
+  // 不必再取样 / 重套数据包；旧判定（只认取样 / 套包 / 读集成的工具名）把这种做法误判成「没用」，记在 extra.oldIntegrationCheck 里对照
+  const scen = scenarioOf(sid);
+  const oldIntegrationCheck = t.tools.some((x) => /sampl|apply_platform_pack|get_integration/.test(x.name));
+  const usesIntegration = !!k.platform && (scen?.uses ?? []).some((u) => coreTypeSources(u).some((s) => String(s).startsWith(k.platform)));
+  if (k.cap === 3 && !oldIntegrationCheck && !usesIntegration) problems.push(F("没用已有集成", `场景引用：${(scen?.uses ?? []).join("、") || "（没有场景）"}；工具：${[...new Set(t.tools.map((x) => x.name))].join("、")}`));
+  // 外露只看用户读得到的：markdown 链接的地址不显示（「[打开场景](#/ontology/ontology_…)」，同 rejudge.py）
+  const leak = [t.reply, ...t.cards.map((x) => x.title ?? "")].join("\n").replace(/\]\([^)]*\)/g, "]").match(LEAK);
   if (leak) problems.push(F("实现细节外露", `出现「${leak[0]}」`));
   const firstText = sts[0]?.firstTextMs ?? null;
-  return { sessionId: sid, runIds, st: { firstTextMs: firstText, totalMs, asks }, col, problems, extra: { turns: runIds.length, reached, clicks, asks: asks.map((a) => a.n), saves: saves.length, saveFails: saveFails.length, coreCards, coreChanged: coreAfter !== coreBefore, toolCount: t.tools.length, tools: t.tools.map((x) => x.name + (x.isError ? "!" : "")) } };
+  // 逐条看失败用：每次退回的全文、公共本体前后、场景定义写进 $STAB_ROOT/dumps（不进记录）
+  try {
+    mkdirSync(join(ROOT, "dumps"), { recursive: true });
+    writeFileSync(join(ROOT, "dumps", `${k.id}-${Date.now()}.json`), JSON.stringify({ sessionId: sid, runIds, problems, saves: saves.map((x) => ({ isError: x.isError, args: x.args, result: String(x.resultText ?? "").slice(0, 6000) })), coreBefore: coreBeforeJson, coreAfter: coreJson(), scenario: scen }, null, 1));
+  } catch {}
+  return { sessionId: sid, runIds, st: { firstTextMs: firstText, totalMs, asks }, col, problems, extra: { turns: runIds.length, reached, clicks, asks: asks.map((a) => a.n), saves: saves.length, saveFails: saveFails.length, coreCards, coreChanged: coreAfter !== coreBefore, toolCount: t.tools.length, tools: t.tools.map((x) => x.name + (x.isError ? "!" : "")), oldIntegrationCheck, usesIntegration, scenarioUses: scen?.uses ?? null } };
+}
+/** 这个会话建的场景（草稿 build.createdInSession）的定义 */
+function scenarioOf(sessionId) {
+  for (const r of dbAll("SELECT o.draft d FROM assets a JOIN asset_ontologies o ON o.id = a.locatorId WHERE a.kind = 'ontology' AND a.deletedAt IS NULL AND a.createdAt > ? ORDER BY a.createdAt DESC", HARNESS_T0)) {
+    const d = JSON.parse(r.d ?? "{}");
+    if (d.build?.createdInSession === sessionId) return d;
+  }
+  return null;
+}
+/** 公共本体里这个类型的数据源（集成标识） */
+function coreTypeSources(name) {
+  const t = (JSON.parse(coreJson()).types ?? []).find((x) => x.name === name);
+  return (t?.sources ?? []).map((s) => s.integration ?? "");
+}
+function coreJson() {
+  return dbAll("SELECT draft FROM asset_ontologies WHERE id = (SELECT locatorId FROM assets WHERE id = 'ontology_0e3ad8a6ac9e46c8a238173548fe44a2')")[0]?.draft ?? "{}";
 }
 function coreDraft() {
   // 不算取样画像（profiles）、搭建进度（build）、评审记录（reviewed）：只看定义本身
@@ -924,8 +954,8 @@ CASES.push(
   { id: "O1-xhs", cap: 2, serial: true, input: "我们要做小红书达人种草投放的复盘：看每个达人的笔记曝光、互动和带来的成交", run(ctx) { return buildFlow(this, ctx); } },
   { id: "O2-member", cap: 2, serial: true, input: "帮我建一套分析会员复购的场景：按会员等级看复购率和客单价", run(ctx) { return buildFlow(this, ctx); } },
   { id: "O3-en", cap: 2, serial: true, locale: "en", input: "Set up a scenario to track our Google Ads search campaigns' daily spend and conversions", nudge: "Go ahead with your suggestions and continue up to the pre-publish check", run(ctx) { return buildFlow(this, ctx); } },
-  { id: "D1-meta-pack", cap: 3, serial: true, input: "用已经接好的 Meta 广告数据，建一个每天盯各活动花费和 ROAS 的场景", until: new Set(["save_ontology"]), maxTurns: 6, nudge: "按你的建议继续，保存进草稿", run(ctx) { return buildFlow(this, ctx); } },
-  { id: "D2-shopify-pack", cap: 3, serial: true, input: "把已经接好的 Shopify 订单数据套进来，建一个看每天订单数和客单价的场景", until: new Set(["save_ontology"]), maxTurns: 6, nudge: "按你的建议继续，保存进草稿", run(ctx) { return buildFlow(this, ctx); } },
+  { id: "D1-meta-pack", cap: 3, serial: true, platform: "meta-ads", input: "用已经接好的 Meta 广告数据，建一个每天盯各活动花费和 ROAS 的场景", until: new Set(["save_ontology", "publish_ontology"]), maxTurns: 6, nudge: "按你的建议继续，保存进草稿", run(ctx) { return buildFlow(this, ctx); } },
+  { id: "D2-shopify-pack", cap: 3, serial: true, platform: "shopify", input: "把已经接好的 Shopify 订单数据套进来，建一个看每天订单数和客单价的场景", until: new Set(["save_ontology", "publish_ontology"]), maxTurns: 6, nudge: "按你的建议继续，保存进草稿", run(ctx) { return buildFlow(this, ctx); } },
 );
 
 // ---------------------------------------------------------------- 10 长会话

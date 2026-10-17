@@ -311,7 +311,7 @@ export function validateDef(def: OntologyDef, opts: ValidateOptions): Issue[] {
     checkExpr(g.where, `${p0}.where`, { props: propTypes(t), links: linksScope(t), metrics: usable.map((m) => m.name), me: true, owner: !!t.owner, stock: t.name === "campaign" || t.name === "product" }, "boolean");
     for (const n of new Set(refs)) {
       const m = usable.find((x) => x.name === n);
-      if (m && !(m.dimensions ?? []).includes(g.on)) add("segment_metric_dimension", `${p0}.where`, msg("分群「{name}」用到的指标「{metric}」不能按「{type}」分组：在指标的维度里加上它"), { name: g.name, metric: m.title || m.name, type: t.title || t.name });
+      if (m && !(m.dimensions ?? []).includes(g.on)) add("segment_metric_dimension", `${p0}.where`, msg("分群「{name}」用到的指标「{metric}」不能按「{type}」分组：在指标的维度里加上它"), { name: g.name, metric: m.title || m.name, type: t.title || t.name, metricName: m.name, on: g.on });
     }
   }
 

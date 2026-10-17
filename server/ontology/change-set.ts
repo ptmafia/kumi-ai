@@ -9,12 +9,12 @@
  */
 import { ApiError, audit, type Context } from "../store";
 import { interpolate, translate, type Locale } from "../../shared/i18n/index.ts";
-import { changeOpSchema } from "../../shared/ontology/schema.ts";
+import { changeOpSchema, measureSchema, metricDefSchema } from "../../shared/ontology/schema.ts";
 import { applyChanges, ChangeApplyError, diffDefs, normalizeChange, parseOwner, splitCoreChanges } from "../../shared/ontology/diff.ts";
 import { scopedLint } from "../../shared/ontology/lint.ts";
 import { lintExpr } from "../../shared/ontology/expr.ts";
-import type { ExprCheck } from "../../shared/ontology/validate.ts";
-import { type StructureProblem, completeChange, entityDimensions, newStructureProblems, proposedTypesOf, shapeProblems, structureRefusalText, tidyChangeArg, withoutDuplicates, extensionShapeProblems } from "../../shared/ontology/structure-check.ts";
+import { validateDef, type ExprCheck } from "../../shared/ontology/validate.ts";
+import { type StructureProblem, completeChange, dimensionAccepted, dimensionsFor, entityDimensions, newStructureProblems, proposedTypesOf, shapeProblems, splitUsesLists, structureRefusalText, tidyChangeArg, withoutDuplicates, extensionShapeProblems } from "../../shared/ontology/structure-check.ts";
 import {
   changeCounts,
   changeItem,
@@ -28,9 +28,11 @@ import {
   type OntologyChangesData,
   type Proposal,
 } from "../../shared/ontology/changes.ts";
-import { CHANGE_KINDS, emptyDef, type ChangeOp, type ConstraintDef, type MetricDef, type ObjectTypeDef, type OntologyDef } from "../../shared/ontology/types.ts";
+import { CHANGE_KINDS, emptyDef, isMetricReuse, type ChangeOp, type ConstraintDef, type MetricDef, type ObjectTypeDef, type OntologyDef } from "../../shared/ontology/types.ts";
 import { coreMetricsInScope, coreTwinOf } from "../../shared/ontology/scope.ts";
-import { coreEntryOf, mergeCoreEntries, type CoreMergeConflict } from "../../shared/ontology/core-merge.ts";
+import { coreEntryOf, mergeCoreEntries, mergeFields, type CoreMergeConflict } from "../../shared/ontology/core-merge.ts";
+import { metricRefsIn, metricTitleRefs, missingCoreUses } from "../../shared/ontology/scenario-autofix.ts";
+import { parseName, type NameScope } from "../../shared/ontology/names.ts";
 import { unbackedExclusionClaim } from "../../shared/ontology/constraint-claims.ts";
 import { canonicalizeChanges } from "../../shared/ontology/change-names.ts";
 import { withCoreTitles } from "../../shared/ontology/core-titles.ts";
@@ -52,7 +54,8 @@ export type ChangeSetArgs = { target?: string; changes: unknown[]; summary?: str
 type Side = { a: LoadedAsset; before: OntologyDef; after: OntologyDef; changes: ChangeOp[]; args: number[] };
 
 export type ChangeSetPlan =
-  | { ok: false; refusal: string }
+  /** unchanged：提交的内容和草稿（或公共本体）现在一样，没有要保存的——不是写错了，save_ontology 不当成错误（fix/build-from-pack） */
+  | { ok: false; refusal: string; unchanged?: true }
   | {
       ok: true;
       target: Side & { settings: ChangeOp[]; settingArgs: number[] };
@@ -64,6 +67,8 @@ export type ChangeSetPlan =
       byArg: Map<number, ChangeOp>;
       /** 自动补上的（给模型的话） */
       filled: string[];
+      /** 自动补上、而且之后引用要照着写的（补进 uses 的类型、换成名字的指标、去掉的维度……）：保存成功的结果里告诉模型 */
+      notes: string[];
       /** 场景保存时没随场景保存的公共本体条目（稳定性 S3） */
       heldCore?: HeldCore;
       /** 场景里提交、但属于公共本体来源的设置（数据包的广告账户等，演示主线缺陷 4）：写进公共本体的设置 */
@@ -165,6 +170,7 @@ function coreConflictText(conflicts: CoreMergeConflict[]): string {
     "这批里有公共本体已经有的条目，写成了新增（op: \"add\"）——保存的话会改公共本体，影响所有场景：",
     ...lines,
     "场景直接能用公共本体里的这些条目，不用再存：从这批里去掉它们再提交。",
+    `这个场景要不同的算法（用户在口径题里选了别的）：换一个名字新建（例如「${conflicts[0]?.name ?? "x"}_scene」，title 写清口径），指标里引用新名字，公共本体不变。`,
     "只有用户明确要改公共本体里的定义时，才写 { \"op\": \"update\", ... }，value 只写要改的字段（没写的字段保持原样），并在 reason 里写用户为什么要改。",
   ].join("\n");
 }
@@ -188,9 +194,27 @@ const filtersSavedAt = (build: unknown, sessionId: string): number => Number(((b
  * 用户选了「排除 X」（「不算进效果统计」「排除测试单」）之后，改口径的这批变更（度量、指标、验证规则）里要有带 filter 的度量；
  * 没有就退回并写明改法：验证规则只在写入时检查，不会把数据排除出统计。
  */
-async function exclusionRefusal(ctx: Context, sessionId: string, draft: OntologyDef, changes: ChangeOp[]): Promise<string | null> {
+/**
+ * 这批的指标用到的度量（这批里的、草稿里的、场景能用的公共本体里的）有没有带筛选：公共本体的数据包度量本来就排除了测试单、已取消的单，
+ * 场景直接用它们时排除已经生效（fix/build-from-pack：只认「这批里有带 filter 的度量」时，复用公共度量的保存被误退）。
+ */
+export function batchUsesFilteredMeasure(changes: ChangeOp[], after: OntologyDef, core: OntologyDef | null): boolean {
+  const all = [...(after.measures ?? []), ...(core?.measures ?? [])];
+  const metricsOf = (d: OntologyDef | null) => ((d?.metrics ?? []).filter((m) => !isMetricReuse(m)) as MetricDef[]);
+  const filtered = (n: string | undefined) => !!n && all.some((m) => (m.name === n || parseName(m.name).local === parseName(n).local) && typeof m.filter === "string" && !!m.filter.trim());
+  for (const c of changes) {
+    if (c.kind !== "metric" || c.op === "remove" || !c.value || typeof c.value !== "object") continue;
+    const v = c.value as Partial<MetricDef> & { reuse?: string };
+    const def = v.reuse ? metricsOf(core).find((m) => m.name === v.reuse) : v.overrides && !v.measure && !v.numerator ? metricsOf(core).find((m) => m.name === v.overrides) : v;
+    if (def && [def.measure, def.numerator, def.denominator].some((n) => filtered(n))) return true;
+  }
+  return false;
+}
+
+async function exclusionRefusal(ctx: Context, sessionId: string, draft: OntologyDef, changes: ChangeOp[], after?: OntologyDef, core?: OntologyDef | null): Promise<string | null> {
   if (!changes.some((c) => c.kind === "measure" || c.kind === "metric" || c.kind === "constraint")) return null;
   if (changes.some(hasFilter)) return null;
+  if (after && batchUsesFilteredMeasure(changes, after, core ?? null)) return null;
   const done = filtersSavedAt(draft.build, sessionId);
   const pending = (await sessionExcludeChoices(ctx, sessionId)).filter((x) => x.at > done);
   if (!pending.length) return null;
@@ -215,6 +239,59 @@ async function choiceRefusal(ctx: Context, sessionId: string, after: OntologyDef
   if (!choices.length) return null;
   const bad = choiceMismatches(choices, after, [...names]);
   return bad.length ? choiceMismatchText(bad) : null;
+}
+
+/** 只是给人看的字段：和公共本体只差这些时，场景按公共本体的用（fix/build-from-pack） */
+const PRESENTATION_FIELDS = new Set(["title", "description", "synonyms", "evidence", "reason"]);
+
+/**
+ * 这批指标的维度（只影响「能按什么拆」，不影响数字）：对不上属性或关系的去掉；分群用到这批里的指标、指标还不能按分群的类型拆时加上
+ * （校验认才加）。直接改 part 里的变更，返回给模型的话。
+ */
+function fixBatchDimensions(def: OntologyDef, scope: NameScope, part: { c: ChangeOp; i: number }[]): { notes: string[] } {
+  const notes: string[] = [];
+  const local = (n: string) => parseName(n).local;
+  const metricOf = (n: string) => part.find((x) => x.c.kind === "metric" && x.c.op !== "remove" && !!x.c.value && typeof x.c.value === "object" && !("reuse" in (x.c.value as object)) && (x.c.name === n || local(x.c.name) === local(n)));
+  if (!part.some((x) => x.c.kind === "metric" && x.c.op !== "remove")) return { notes };
+  const dimsOf = (x: { c: ChangeOp }) => ((x.c.value as { dimensions?: unknown }).dimensions as unknown[] | undefined)?.filter((d): d is string => typeof d === "string") ?? [];
+  const setDims = (x: { c: ChangeOp }, dims: string[]) => (x.c = { ...x.c, value: { ...(x.c.value as object), dimensions: dims } });
+  let issues: { code: string; params?: Record<string, unknown> }[] = [];
+  try {
+    issues = validateDef(def, { layer: scope.layer, slug: scope.slug, core: scope.core ?? null, piiConsented: () => true });
+  } catch {
+    issues = [];
+  }
+  const bad = new Map<{ c: ChangeOp }, string[]>();
+  for (const i of issues) {
+    if (i.code !== "unknown_dimension") continue;
+    const x = metricOf(String(i.params?.name ?? ""));
+    const d = String(i.params?.dim ?? "");
+    if (x && d && dimsOf(x).includes(d)) bad.set(x, [...(bad.get(x) ?? []), d]);
+  }
+  for (const [x, ds] of bad) {
+    const m = def.metrics.find((y) => "name" in y && (y.name === x.c.name || local(y.name) === local(x.c.name))) as MetricDef | undefined;
+    const base = m ? def.measures.find((y) => y.name === (m.measure ?? m.numerator)) : undefined;
+    const can = base ? dimensionsFor(def, scope, base.on) : [];
+    setDims(x, dimsOf(x).filter((d) => !ds.includes(d)));
+    const title = String((x.c.value as { title?: unknown }).title ?? x.c.name);
+    // i18n-ignore：给模型看的话
+    notes.push(`指标「${title}」的维度 ${ds.map((d) => `「${d}」`).join("、")} 对不上属性或关系，已去掉（不影响怎么算）${can.length ? `；这个指标能按：${can.slice(0, 20).join("、")}` : ""}`);
+  }
+  for (const s of part) {
+    const v = s.c.value as { on?: unknown; where?: unknown } | undefined;
+    if (s.c.kind !== "segment" || s.c.op === "remove" || typeof v?.on !== "string" || typeof v.where !== "string") continue;
+    const on = v.on;
+    for (const r of new Set(metricRefsIn(v.where))) {
+      const x = metricOf(r);
+      if (!x || dimsOf(x).some((d) => d === on || local(d) === local(on))) continue;
+      const m = def.metrics.find((y) => "name" in y && (y.name === x.c.name || local(y.name) === local(x.c.name))) as MetricDef | undefined;
+      if (!m || !dimensionAccepted(def, scope, m, on)) continue;
+      setDims(x, [...dimsOf(x), on]);
+      // i18n-ignore：给模型看的话
+      notes.push(`分群「${s.c.name}」按「${on}」逐个看，用到的指标「${String((x.c.value as { title?: unknown }).title ?? x.c.name)}」的维度加上了「${on}」`);
+    }
+  }
+  return { notes };
 }
 
 /** 同一个退回连续出现几次，就告诉模型这是系统问题、停下来（真实模型走查 10 阻断 1：同样的两条退回交替出现 147 次） */
@@ -299,9 +376,10 @@ async function resolveSourceIntegrations(ctx: Context, submitted: { c: ChangeOp;
   return `来源要用的集成${[...new Set(bad)].map((b) => `「${b}」`).join("、")}在工作空间里不存在，没有保存（不把不存在的集成写进来源）。${list.length ? `工作空间里的集成：${list.map((r) => `「${r.name}」（标识 ${r.data!.slug}）`).join("、")}；integration 写其中一个的标识（复制来的集成标识可能不是标准的 meta-ads）。` : "工作空间里还没有集成：先接入数据（start_build，kind: \"integration\"）。"}`;
 }
 
-export async function planChangeSet(ctx: Context, args: ChangeSetArgs, o: { locale?: Locale; sessionId?: string } = {}): Promise<ChangeSetPlan> {
+export async function planChangeSet(ctx: Context, args: ChangeSetArgs, o: { locale?: Locale; sessionId?: string; quiet?: boolean } = {}): Promise<ChangeSetPlan> {
   const plan = await planChangeSetOnce(ctx, args, o);
-  return plan.ok ? plan : { ...plan, refusal: noteRefusal(o.sessionId, plan.refusal) };
+  // quiet：只是先看一眼（审批策略判断要不要出卡），不算一次退回
+  return plan.ok || plan.unchanged || o.quiet ? plan : { ...plan, refusal: noteRefusal(o.sessionId, plan.refusal) };
 }
 
 async function planChangeSetOnce(ctx: Context, args: ChangeSetArgs, o: { locale?: Locale; sessionId?: string } = {}): Promise<ChangeSetPlan> {
@@ -315,6 +393,8 @@ async function planChangeSetOnce(ctx: Context, args: ChangeSetArgs, o: { locale?
     throw e;
   }
   if (!Array.isArray(args.changes) || !args.changes.length) return { ok: false, refusal: "changes 是空的：至少给一条变更。" };
+  // 一条引用里写了一组类型：拆开（工具参数在 prepareChangeSetArgs 已拆过；直接调用时同样处理）
+  if (Array.isArray(args.changes) && args.changes.some((c) => !!c && typeof c === "object" && (c as { kind?: unknown }).kind === "uses" && Array.isArray((c as { value?: unknown }).value))) args = { ...args, changes: splitUsesLists(args.changes) };
   const skip = new Set(args.skip ?? []);
   const submitted: { c: ChangeOp; i: number }[] = [];
   // 能确定的先补上（propose_type_from_data 给过的类型、指标的时区 / 币种……），不退回（真实模型走查 8）
@@ -367,11 +447,44 @@ async function planChangeSetOnce(ctx: Context, args: ChangeSetArgs, o: { locale?
       filled.push(`中文写成了名字，换成了英文名（中文留作标题，之后引用写新名字）：${auto.renamed.map(([a, b]) => `「${a}」→ ${b}`).join("、")}`);
     }
   }
+  // 能按结构确定的引用直接改对（fix/build-from-pack：退回里最多的是「要先在 uses 里引用」「metric() 里写了标题」）：
+  // 分群条件里写成标题的指标换成名字；用到、还没引用的公共类型补进 uses（排在这批最前面，后面的条目才解析得到）
+  const notes: string[] = [];
+  let nameDraft = draft;
+  if (layer === "scenario" && corePublished) {
+    const metricChoices = [
+      ...(draft.metrics ?? []).filter((m) => !isMetricReuse(m)).map((m) => ({ name: (m as MetricDef).name, title: (m as MetricDef).title })),
+      ...submitted.filter((x) => x.c.kind === "metric" && x.c.op !== "remove" && x.c.value && typeof x.c.value === "object").map((x) => ({ name: x.c.name, title: String((x.c.value as { title?: unknown }).title ?? "") })),
+      ...(corePublished.metrics ?? []).filter((m) => !isMetricReuse(m)).map((m) => ({ name: (m as MetricDef).name, title: (m as MetricDef).title })),
+    ];
+    for (const x of submitted) {
+      const v = x.c.value as { where?: unknown } | undefined;
+      if (x.c.kind !== "segment" || x.c.op === "remove" || typeof v?.where !== "string") continue;
+      const r = metricTitleRefs(v.where, metricChoices);
+      if (!r.replaced.length) continue;
+      x.c = { ...x.c, value: { ...(x.c.value as object), where: r.expr } };
+      // i18n-ignore：给模型看的话
+      notes.push(`分群「${x.c.name}」条件里 metric() 写的是标题，已换成指标名：${r.replaced.map(([a, b]) => `「${a}」→ ${b}`).join("、")}（metric() 里写指标名）`);
+    }
+    const missing = missingCoreUses(
+      submitted.map((x) => x.c),
+      draft,
+      corePublished,
+      data.slug,
+    ).filter((_, k) => !skip.has(args.changes.length + k));
+    if (missing.length) {
+      submitted.unshift(...missing.map((t, k) => ({ c: normalizeChange({ op: "add", kind: "uses", name: t, value: t } as never), i: args.changes.length + k })));
+      nameDraft = { ...draft, uses: [...(draft.uses ?? []), ...missing] };
+      // i18n-ignore：给模型看的话
+      notes.push(`这批用到的公共类型 ${missing.map((t) => `「${(corePublished.types.find((x) => x.name === t)?.title || t)}」（${t}）`).join("、")} 已自动引用进场景（uses）`);
+    }
+  }
+  filled.push(...notes);
   // 名字统一换成草稿里存的写法（走查 11 X2：describe_ontology 给的全名、短名、引用的公共本体类型名都认；对不上的列出能写的名字）
   {
     const named = canonicalizeChanges(
       submitted.map((x) => x.c),
-      draft,
+      nameDraft,
       { layer, slug: layer === "core" ? "core" : data.slug, core: corePublished },
     );
     // i18n-ignore：给模型看的工具错误
@@ -383,12 +496,36 @@ async function planChangeSetOnce(ctx: Context, args: ChangeSetArgs, o: { locale?
     const coreDraft = ontologyData(coreAsset).draft ?? emptyDef();
     const coreIds = new Set(splitCoreChanges(submitted.map((x) => x.c), coreDraft).core);
     const merged = mergeCoreEntries(submitted.map((x) => x.c), coreDraft, (c) => coreIds.has(c));
-    if (merged.conflicts.length) return { ok: false, refusal: coreConflictText(merged.conflicts) };
+    // op: add 撞上公共本体已有（fix/build-from-pack：退回里第三多）：只差说明、同义词、名称或不认识的字段（不影响怎么算）——按公共本体的用、丢掉这一条；
+    // 指标的算法不一样——这个场景要自己的口径：存成场景口径（overrides + reason），不改公共本体；度量等算法不一样的仍退回
+    const conflicts: CoreMergeConflict[] = [];
+    for (const k of merged.conflicts) {
+      const known = new Set(Object.keys(k.kind === "metric" ? metricDefSchema.shape : k.kind === "measure" ? measureSchema.shape : {}));
+      const semantic = k.fields.filter((f) => !PRESENTATION_FIELDS.has(f) && (!known.size || known.has(f)));
+      if (!semantic.length) {
+        merged.dropped.push(k.index);
+        continue;
+      }
+      const c = submitted[k.index].c;
+      const reason = [(c.value as { reason?: unknown }).reason, c.reason, (c.value as { description?: unknown }).description].find((x): x is string => typeof x === "string" && !!x.trim());
+      if (k.kind === "metric" && reason) {
+        const existing = coreEntryOf(coreDraft, c) ?? {};
+        const v = mergeFields(existing as Record<string, unknown>, c.value as Record<string, unknown>);
+        submitted[k.index].c = normalizeChange({ op: "add", kind: "metric", name: c.name, value: { ...v, overrides: c.name, reason }, ...(c.reason ? { reason: c.reason } : {}), ...(c.evidence ? { evidence: c.evidence } : {}) } as never);
+        merged.changes[k.index] = submitted[k.index].c;
+        // i18n-ignore：给模型看的话
+        notes.push(`「${k.title}」（${k.name}）和公共本体的算法不一样（${k.fields.map((f) => FIELD_WORDS[f] ?? f).join("、")}）：存成这个场景自己的口径（只在这个场景里用，公共本体不变）`);
+        filled.push(notes.at(-1)!);
+        continue;
+      }
+      conflicts.push(k);
+    }
+    if (conflicts.length) return { ok: false, refusal: coreConflictText(conflicts) };
     if (merged.dropped.length) {
       const dropped = new Set(merged.dropped);
       const titles = merged.dropped.map((k) => `「${String(coreEntryOf(coreDraft, submitted[k].c)?.title || submitted[k].c.name)}」`).join("、");
       // 场景还看不到的公共指标（度量不在场景引用的类型上）：换成复用（{ reuse }），场景里才查得到
-      const inScope = coreMetricsInScope(draft, corePublished);
+      const inScope = coreMetricsInScope(nameDraft, corePublished);
       const reuse = merged.dropped
         .map((k) => submitted[k])
         .filter((x) => x.c.kind === "metric" && !inScope.has(x.c.name) && (corePublished?.metrics ?? []).some((m) => "name" in m && m.name === x.c.name))
@@ -396,13 +533,15 @@ async function planChangeSetOnce(ctx: Context, args: ChangeSetArgs, o: { locale?
       const kept = submitted.map((x, k) => ({ ...x, c: merged.changes[k] })).filter((_, k) => !dropped.has(k));
       submitted.splice(0, submitted.length, ...kept, ...reuse);
       // i18n-ignore：给模型看的话
-      if (!submitted.length) return { ok: false, refusal: `公共本体里已经有${titles}，和这批写的一样：场景直接能用（compute_metric / preview_metric 写这些名字），不用再存，也不会改公共本体。这批没有要保存的，继续下一步。` };
-      filled.push(`${titles}和公共本体里的一样，场景直接能用，没有重复保存`);
+      if (!submitted.length) return { ok: false, unchanged: true, refusal: `公共本体里已经有${titles}，场景直接能用（compute_metric / preview_metric 写这些名字），不用再存，也不会改公共本体。这批没有要保存的，继续下一步。` };
+      // i18n-ignore：给模型看的话
+      notes.push(`${titles}公共本体里已经有，场景直接用公共本体的定义，没有重复保存（只改说明、同义词的不随场景保存）`);
+      filled.push(notes.at(-1)!);
     } else merged.changes.forEach((c, k) => (submitted[k].c = c));
   }
   // 场景的时区、币种跟公共本体（场景建的时候抄过来，公共本体改了会同步）
   const cs = layer === "scenario" ? await coreSettings(ctx) : null;
-  const cctx = { draft, proposed: proposedTypesOf(draft.build), timezone: cs?.timezone ?? data.settings?.timezone, currency: cs?.currency ?? data.settings?.currency, batch: submitted.map((x) => x.c), core: layer === "scenario" ? corePublished : null };
+  const cctx = { draft: nameDraft, proposed: proposedTypesOf(draft.build), timezone: cs?.timezone ?? data.settings?.timezone, currency: cs?.currency ?? data.settings?.currency, batch: submitted.map((x) => x.c), core: layer === "scenario" ? corePublished : null };
   for (const x of submitted) {
     const r = completeChange(x.c, cctx);
     x.c = r.change;
@@ -483,8 +622,21 @@ async function planChangeSetOnce(ctx: Context, args: ChangeSetArgs, o: { locale?
     }
   }
 
-  const first = applyOrRefuse(draft, ownPart.map((x) => x.c), a!.name);
+  let first = applyOrRefuse(draft, ownPart.map((x) => x.c), a!.name);
   if (typeof first === "string") return { ok: false, refusal: early.length ? combinedRefusal([...early, first], [], [], filled) : first };
+  const dimScope0 = { layer, slug: layer === "core" ? "core" : data.slug, core: corePublished };
+  // 维度：只影响「能按什么拆」，不影响数字（fix/build-from-pack）——这批指标里对不上属性或关系的维度去掉并告知；
+  // 分群用到这批里的指标、指标还不能按分群的类型拆：加上这个维度（校验认才加）
+  {
+    const fixed = fixBatchDimensions(first, dimScope0, ownPart);
+    if (fixed.notes.length) {
+      notes.push(...fixed.notes);
+      filled.push(...fixed.notes);
+      const again = applyOrRefuse(draft, ownPart.map((x) => x.c), a!.name);
+      if (typeof again === "string") return { ok: false, refusal: again };
+      first = again;
+    }
+  }
   // 按单个对象拆的维度由服务端兜底：指标的度量所在类型多对一指向实体类型（合作 → 达人），维度里没有它就加上，
   // 确认卡上写明，用户可以取消（参数 noAutoDimensions，按提交的序号）
   const offDims = new Set(args.noAutoDimensions ?? []);
@@ -534,7 +686,7 @@ async function planChangeSetOnce(ctx: Context, args: ChangeSetArgs, o: { locale?
 
   // 用户在选择题里选了「排除 X」：这批改口径的变更里要有带 filter 的度量，决定才真的生效（真实模型走查 9 严重 2）
   if (o.sessionId) {
-    const exclusion = await exclusionRefusal(ctx, o.sessionId, draft, submitted.map((x) => x.c));
+    const exclusion = await exclusionRefusal(ctx, o.sessionId, draft, submitted.map((x) => x.c), after, layer === "scenario" ? corePublished : null);
     if (exclusion) return { ok: false, refusal: exclusion };
     // 用户在口径题里选的项要和这批的指标定义对得上（真实模型走查 10 严重 3）
     const mismatch = await choiceRefusal(ctx, o.sessionId, after, ownPart.map((x) => x.c));
@@ -596,7 +748,7 @@ async function planChangeSetOnce(ctx: Context, args: ChangeSetArgs, o: { locale?
   if (core) core.changes = coreItems!.changes;
   const heldCore = held.length && coreAsset ? heldCoreOf(coreAsset, held.map((x) => x.c)) : null;
   if (!own.items.length && !settingItems.length && !coreItems?.items.length && !coreSettingItems.length)
-    return { ok: false, refusal: heldCore ? heldOnlyText(heldCore) : "这些变更和草稿现在的内容一样，没有要保存的。先 get_ontology 看看草稿里已经有什么。" };
+    return heldCore ? { ok: false, refusal: heldOnlyText(heldCore) } : { ok: false, unchanged: true, refusal: "这些变更和草稿现在的内容一样，草稿里已经是这样了，不用再保存。继续下一步（要确认草稿里有什么就 get_ontology）。" };
   // 场景里引用的公共类型、公共类型的负责人：用公共本体里的标题（走查 11 G6）
   const items = [...withCoreTitles(own.items, layer === "scenario" ? corePublished : null), ...settingItems];
   const lintErrors = scopedLint(after, layer)
@@ -610,6 +762,7 @@ async function planChangeSetOnce(ctx: Context, args: ChangeSetArgs, o: { locale?
     lintErrors,
     byArg: new Map(submitted.map((x) => [x.i, x.c])),
     filled,
+    notes,
     ...(heldCore ? { heldCore } : {}),
     data: {
       ontologyId: a!.id,
@@ -674,12 +827,16 @@ async function scenarioCount(ctx: Context): Promise<number> {
   }
 }
 
-export type SaveResult = { data: OntologyChangesData; autoApplied: { v: number; count: number } | null; autoApplyError?: string; lintErrors: string[]; heldCore?: HeldCore; renamed?: string };
+export type SaveResult = { data: OntologyChangesData; autoApplied: { v: number; count: number } | null; autoApplyError?: string; lintErrors: string[]; heldCore?: HeldCore; renamed?: string; notes?: string[] };
+
+/** 提交的内容和草稿现在一样（没有要保存的）：不是错误，save_ontology 照常返回、不出确认卡（fix/build-from-pack） */
+export class UnchangedChangeSet extends Error {}
 
 /** 写进草稿（要先 planChangeSet 通过）。meta：谁提出的（搭建模式 / Agent）、在哪个会话 */
 export async function saveChangeSet(ctx: Context, args: ChangeSetArgs, meta: Omit<Proposal, "hash" | "at">, o: { locale?: Locale } = {}): Promise<SaveResult> {
   const user = asUser(ctx);
   const plan = await planChangeSetOnce(user, args, { ...o, sessionId: meta.sessionId });
+  if (!plan.ok && plan.unchanged) throw new UnchangedChangeSet(plan.refusal);
   // i18n-ignore：给模型看的工具错误
   if (!plan.ok) throw new Error(plan.refusal);
   clearRefusals(meta.sessionId);
@@ -732,5 +889,5 @@ export async function saveChangeSet(ctx: Context, args: ChangeSetArgs, meta: Omi
   const data: OntologyChangesData = { ...plan.data, groups, counts: changeCounts([...groups.flatMap((g) => g.items), ...(plan.data.split?.groups.flatMap((g) => g.items) ?? [])]), saved: autoApplied ? { autoApplied } : {} };
   delete data.skipped;
   const renamed = plan.filled.find((f) => f.startsWith("中文写成了名字"));
-  return { data, autoApplied, ...(autoApplyError ? { autoApplyError } : {}), lintErrors: plan.lintErrors, ...(plan.heldCore ? { heldCore: plan.heldCore } : {}), ...(renamed ? { renamed } : {}) };
+  return { data, autoApplied, ...(autoApplyError ? { autoApplyError } : {}), lintErrors: plan.lintErrors, ...(plan.heldCore ? { heldCore: plan.heldCore } : {}), ...(renamed ? { renamed } : {}), ...(plan.notes.length ? { notes: plan.notes } : {}) };
 }

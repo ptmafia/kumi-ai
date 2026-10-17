@@ -364,10 +364,8 @@ function shownCount(spec: Spec, lookup: Lookup): { count: number; refRows?: numb
 export function limitProblems(spec: Spec, lookup: Lookup): CardDeclaredProblem[] {
   const out: CardDeclaredProblem[] = [];
   const limit = typeof spec.limit === "number" ? spec.limit : null;
-  if (limit === null) {
-    if (typeof spec.limitQuote === "string") out.push(declaredError("missing", "limit", "limitQuote is set but limit is not: declare limit as the number of rows the user asked for."));
-    return out;
-  }
+  // 没声明 limit（只写了 limitQuote 也一样）：不核对行数，也不当成任何一个数
+  if (limit === null) return out;
   const shown = shownCount(spec, lookup);
   if (shown && shown.count !== limit && !(shown.refRows !== undefined && shown.refRows < limit && shown.count === shown.refRows))
     out.push({ ...declaredError("mismatch", "limit", `The card declares limit ${limit} but shows ${shown.count}. Show exactly ${limit} (compute with limit ${limit} if needed), or fix limit if the user asked for a different number.`), detail: { limit, shown: shown.count } });

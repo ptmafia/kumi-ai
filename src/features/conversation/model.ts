@@ -839,7 +839,7 @@ export function summarizeSteps(steps: Step[]) {
     durationMs: durations.length ? durations.reduce((a, b) => a + b, 0) : null,
     // Kumi 自己改好重试过的失败不算（retried，UX 审查 #4）：用户看到的失败只是真没做成的
     // 人在确认卡上拒绝的不算失败（乔布斯评审 P0-6 收尾）
-    failed: steps.filter((s) => s.status === "error" && !s.retried && toolFailure(s.result).kind !== "denied").length,
+    failed: steps.filter((s) => s.status === "error" && !s.retried && toolFailure(s.result).kind !== "denied" && toolFailure(s.result).kind !== "expired").length,
     /** 失败后 Kumi 自己处理了的（与底栏「N 个已自行处理」同一条规则，RunStatus.runStatusCounts） */
     recovered: steps.filter((s) => s.status === "error" && s.retried).length,
     /** 重复调用、平台直接复用了之前结果的步骤数（运行保护） */

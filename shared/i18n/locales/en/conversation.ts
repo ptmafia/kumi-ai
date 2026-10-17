@@ -828,5 +828,10 @@ const dict: Record<string, string> = {
   "{label}（{notes}）": "{label} ({notes})",
   "发送键": "Send key",
   "这条消息的设置": "Message settings",
+  "没继续：确认过期了": "Stopped: the confirmation expired",
+  "{n} 步确认过期": "{n} confirmation expired",
+  "重新提交": "Resubmit",
+  "你拒绝了": "You declined",
+  "确认过期，没有执行": "Confirmation expired, not run",
 };
 export default dict;

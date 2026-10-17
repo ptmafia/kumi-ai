@@ -127,8 +127,8 @@ export function runStatusCounts(steps: (Pick<Step, "status" | "children" | "tool
   let recovered = 0;
   flat.forEach((s, i) => {
     if (s.status === "running") running++;
-    // 人在确认卡上拒绝的不算失败
-    else if (s.status === "error" && toolFailure(s.result).kind !== "denied") {
+    // 人在确认卡上拒绝的、确认过期的（都没有执行）不算失败
+    else if (s.status === "error" && toolFailure(s.result).kind !== "denied" && toolFailure(s.result).kind !== "expired") {
       if (s.toolName && flat.slice(i + 1).some((x) => x.status === "done" && x.toolName === s.toolName)) recovered++;
       else failed++;
     }

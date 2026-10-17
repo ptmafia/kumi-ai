@@ -262,3 +262,43 @@ test("收尾：模型起的标题——集成建好但没连上写「还差一�
   );
   assert.match(other.html, /查好了/);
 });
+
+test("收尾：确认过期也是中性的——不算失败，标题「没继续：确认过期了」，回答下面给「重新提交」（与过期卡的「重新发起」同一句）", async () => {
+  const { Transcript } = await import("../src/features/conversation/Transcript.tsx");
+  const msgs = [
+    uMsg("再建一个测试集成"),
+    aMsg(null, [modelTitle, { id: "s1", name: "save_integration", args: { name: "Meta 测试" } }]),
+    rMsg("tt", "set_task_title", "ok"),
+    rMsg("s1", "save_integration", "审批超时未处理：确认卡在时限内没有人处理，这一步没有执行。", true),
+    aMsg("确认已过期，刚才的内容还没保存。"),
+  ];
+  const { card, html } = cardHtml(turnOf(msgs));
+  assert.equal(card!.failed, 0);
+  assert.equal(card!.expired, 1);
+  assert.match(html, /没继续：确认过期了/);
+  assert.match(html, /1 步确认过期/);
+  assert.doesNotMatch(html, /个失败/);
+  assert.doesNotMatch(html, /接好了 Meta 广告/);
+  assert.equal(runStatusCounts([{ status: "error", toolName: "save_integration", children: [], result: "审批超时未处理" }] as any, 0).failed, 0);
+  const page = renderToStaticMarkup(
+    h(Transcript as any, {
+      turns: buildTurns({ messages: msgs, running: false, partial: "", tools: {}, approvals: [], notices: [], error: null, label: createLabeler([] as any, new Map()) } as any),
+      agent: { id: "a", kind: "agent", name: "Kumi", data: { color: "blue", system: "kumi" } },
+      canEdit: true,
+      running: false,
+      artifacts: { sessionArtifacts: [], byId: new Map(), inText: new Map(), orphans: [] },
+      liveStepIds: new Set<string>(),
+      approvalView: () => ({ source: null, label: "", timeoutSeconds: 300 }),
+      onDecide: async () => {},
+      onReconnect: () => {},
+      onOpenArtifact: () => {},
+      onSaveMessage: () => {},
+      onAsk: () => {},
+      variant: "page",
+      runInfo: () => ({ status: "completed", durationMs: 1000, reasoningMs: 0 }),
+    }),
+  );
+  assert.match(page, /data-next-step="重新提交" title="确认过期了：请用刚才的内容重新提交「保存「Meta 测试」」，我来确认。"/);
+  assert.match(page, /确认过期，没有执行/);
+  assert.doesNotMatch(page, /data-step-outcome="final"/);
+});

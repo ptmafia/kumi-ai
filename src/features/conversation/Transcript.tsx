@@ -43,7 +43,7 @@ import { InterruptedItem, NoticeLine, PublishFailedCard, ReconnectingLine, RuleN
 import { publishFailureReason } from "./publishFailure";
 import { StepGroup } from "./Steps";
 import { WorkCard, WorkThinking, workTitle } from "./WorkCard";
-import { workLayout, type BodyItem } from "./workLayout";
+import { isExpiredStep, workLayout, type BodyItem } from "./workLayout";
 import { answerUngrounded, poolsByTurn, type NumberPool } from "./answerGrounding";
 import { Assumptions } from "./Assumptions";
 import { sampleNextSteps, turnAssumptions, turnSteps } from "./assumptionView";
@@ -360,8 +360,12 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
   const nextSteps = useMemo(() => {
     const extra = sampleNextSteps(assumptions);
     const base = v.nextSteps ?? [];
-    return [...base, ...extra.filter((x) => !base.some((b) => b.label === x.label))].slice(0, 4);
-  }, [assumptions, v.nextSteps]);
+    // 确认卡过期、后来也没再提交的那一步：给「重新提交」（与过期卡上的「重新发起」同一句话；过期卡还在这一轮里时不重复给）
+    const expired = layout.card?.expired ? layout.card.rows.flatMap((r) => r.steps).filter(isExpiredStep).at(-1) : undefined;
+    const liveExpired = t.items.some((i) => i.type === "approvals" && i.approvals.some((a) => a.expired));
+    const resubmit: FastNextStep[] = expired && !liveExpired ? [{ label: tr("重新提交"), prompt: tr("确认过期了：请用刚才的内容重新提交「{name}」，我来确认。", { name: expired.name }) }] : [];
+    return [...resubmit, ...base, ...extra.filter((x) => !base.some((b) => b.label === x.label))].slice(0, 4);
+  }, [assumptions, v.nextSteps, layout.card, t.items]);
   // 回答里在取到的结果里找不到出处的数（自己加总、估算、沿用往期对话的数；真实复测 r5 q4b）：回答下面一行提醒
   const ungrounded = useMemo(() => (t.running ? [] : answerUngrounded(layout.answerMarkdown, v.numbers)), [t.running, layout.answerMarkdown, v.numbers]);
   // 这一轮的回答者：运行保护提示的主语（UX 审查 #7）

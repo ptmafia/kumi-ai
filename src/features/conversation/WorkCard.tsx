@@ -27,7 +27,7 @@ import { firstSentence } from "./stepSummary";
 import { serverText } from "./serverText";
 import { formatElapsed, workingMs, type RunActivity } from "./runActivity";
 import { useNow } from "./RunStatus";
-import { groupSteps, isDeclinedStep, workLayout, workStepNumber, type FailureOutcome, type WorkCardModel, type WorkRow } from "./workLayout";
+import { groupSteps, isDeclinedStep, isExpiredStep, workLayout, workStepNumber, type FailureOutcome, type WorkCardModel, type WorkRow } from "./workLayout";
 import { formatDuration, formatTokens } from "@/lib/format";
 import type { Step, StepProgress, StepStatus } from "./types";
 import { announceText, progressText } from "./toolProgress";
@@ -47,7 +47,7 @@ import { runCreditsText } from "./stats";
  */
 const CONNECT_TOOLS = new Set(["save_integration", "test_integration", "save_mcp", "test_mcp"]);
 
-export function notDoneOf(card: Pick<WorkCardModel, "state" | "failed"> & { declined?: number; rows?: WorkCardModel["rows"] }, task: TaskTitle | undefined): string | null {
+export function notDoneOf(card: Pick<WorkCardModel, "state" | "failed"> & { declined?: number; expired?: number; rows?: WorkCardModel["rows"] }, task: TaskTitle | undefined): string | null {
   if (card.state !== "done") return null;
   const steps = (card.rows ?? []).flatMap((r) => r.steps.flatMap((s) => [s, ...(s.children ?? [])]));
   const declined = card.declined ?? steps.filter(isDeclinedStep).length;
@@ -56,11 +56,13 @@ export function notDoneOf(card: Pick<WorkCardModel, "state" | "failed"> & { decl
     const step = steps.filter(isDeclinedStep).at(-1);
     return step ? t("没继续：你拒绝了「{step}」", { step: step.name }) : t("没继续：你拒绝了其中一步");
   }
+  // 确认卡等到时限没人点：没有执行，不算失败（回答下面给「重新提交」，Transcript）
+  if ((card.expired ?? steps.filter(isExpiredStep).length) > 0) return t("没继续：确认过期了");
   if (card.failed > 0) {
     if (task?.undone) return task.undone;
     if (task?.declined || task?.waiting) return null;
     // 模型起的标题：接入这件事（集成的保存 / 试调用 / 集成动作）最终没做成才改写；别的个别步骤最终失败照旧只计入「N 个失败」
-    const step = steps.filter((s) => s.status === "error" && !isDeclinedStep(s) && (CONNECT_TOOLS.has(s.toolName) || !!s.integrationTool || !!s.needsConnection)).at(-1);
+    const step = steps.filter((s) => s.status === "error" && !isDeclinedStep(s) && !isExpiredStep(s) && (CONNECT_TOOLS.has(s.toolName) || !!s.integrationTool || !!s.needsConnection)).at(-1);
     if (step) return t("没做完：「{step}」没做成", { step: step.name });
   }
   // 建好了、但最后看到的集成还没连上（等人填凭据）：不写「接入了」
@@ -130,7 +132,11 @@ export const LiveAnnounceContext = createContext(false);
 const OutcomeContext = createContext<ReadonlyMap<string, FailureOutcome>>(new Map());
 
 /** 中途失败的那一步右侧写什么（中性小字）；最终没做成的写「没成功」（错误色） */
-const OUTCOME_TEXT: Record<FailureOutcome, () => string> = {
+/** 一步右侧的结局：失败后来怎样了，加上「没有执行」的两种——人拒绝了、确认过期了（中性小字，不算失败） */
+type ShownOutcome = FailureOutcome | "declined" | "expired";
+const OUTCOME_TEXT: Record<ShownOutcome, () => string> = {
+  declined: () => t("你拒绝了"),
+  expired: () => t("确认过期，没有执行"),
   retried: () => t("没成功，已重试"),
   worked_around: () => t("没成功，换了做法"),
   pending: () => t("没成功，正在处理"),
@@ -138,7 +144,7 @@ const OUTCOME_TEXT: Record<FailureOutcome, () => string> = {
 };
 
 /** 一步右侧的那一格：等你确认（警示色）、最终没做成（错误色）、中途失败（中性小字）、进行中、没做完，其余是用时 */
-function StatusText({ status, current, outcome, durationMs, total, queued }: { status: StepStatus; current: boolean; outcome?: FailureOutcome; durationMs?: number; /** 合并的一行：用时写「共 N」 */ total?: boolean; /** 临时子任务还在排队 */ queued?: boolean }) {
+function StatusText({ status, current, outcome, durationMs, total, queued }: { status: StepStatus; current: boolean; outcome?: ShownOutcome; durationMs?: number; /** 合并的一行：用时写「共 N」 */ total?: boolean; /** 临时子任务还在排队 */ queued?: boolean }) {
   const waitingFor = useContext(StepWaitingForContext);
   const base = "shrink-0 self-start whitespace-nowrap pt-px font-sans text-caption tabular-nums";
   if (queued && status === "running") return <span className={cn(base, "text-ink-4")} data-step-queued>{t("排队中")}</span>;
@@ -157,9 +163,12 @@ function StatusText({ status, current, outcome, durationMs, total, queued }: { s
 }
 
 /** 这一步的显示状态：中途失败（不是 final）的一步按完成显示，右侧写它后来怎样了 */
-function shownStatus(step: Step, outcomes: ReadonlyMap<string, FailureOutcome>): { status: StepStatus; outcome?: FailureOutcome } {
+function shownStatus(step: Step, outcomes: ReadonlyMap<string, FailureOutcome>): { status: StepStatus; outcome?: ShownOutcome } {
   if (step.status !== "error") return { status: step.status };
   const outcome = outcomes.get(step.id) ?? "final";
+  // 没有执行（人拒绝 / 确认过期）：中性，不按失败画
+  if (outcome === "final" && isDeclinedStep(step)) return { status: "done", outcome: "declined" };
+  if (outcome === "final" && isExpiredStep(step)) return { status: "done", outcome: "expired" };
   return outcome === "final" ? { status: "error", outcome } : { status: "done", outcome };
 }
 
@@ -185,7 +194,7 @@ function Line({
   text: ReactNode;
   status: StepStatus;
   current: boolean;
-  outcome?: FailureOutcome;
+  outcome?: ShownOutcome;
   reused?: boolean;
   durationMs?: number;
   total?: boolean;
@@ -522,7 +531,7 @@ export const WorkCard = memo(function WorkCard({
     </>
   ) : (
     // 收起时也看得出有没做成的步骤（只数运行结束时仍没做成的）
-    [stepsText(card.rows.length), failed ? t("{n} 个失败", { n: failed }) : "", card.declined ? t("你拒绝了 {n} 步", { n: card.declined }) : "", durationMs != null ? formatElapsed(durationMs) : ""].filter(Boolean).join(" · ")
+    [stepsText(card.rows.length), failed ? t("{n} 个失败", { n: failed }) : "", card.declined ? t("你拒绝了 {n} 步", { n: card.declined }) : "", card.expired ? t("{n} 步确认过期", { n: card.expired }) : "", durationMs != null ? formatElapsed(durationMs) : ""].filter(Boolean).join(" · ")
   );
   // 两步之间（没有进行中的一步）在想下一步：末尾一行写当前阶段（思考 / 深入思考 / 准备运行环境）
   const thinking = card.state === "running" && card.current < 0 && activity && (activity.kind === "think" || activity.kind === "reason" || activity.kind === "prepare") ? activity : null;

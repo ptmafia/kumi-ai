@@ -24,7 +24,7 @@ import { Sessions } from "../db/entities.ts";
 import { CallRefused, computeActionId } from "../engine/approval.ts";
 import { getOntology } from "./defs.ts";
 import { ACTION_LINK_MAX, actionType, executeAction, planAction, type ActionArgs, type ActionIssue, type ActionPlan, type RuntimeAction } from "./actions.ts";
-import { actionPreview, integrationActionPreview } from "./action-preview.ts";
+import { actionPreview, integrationActionPreview, type OntologyActionPreview } from "./action-preview.ts";
 import { platformName } from "./action-integration.ts";
 import { reviewRoute, submitActionReview } from "./action-review.ts";
 import { Actions } from "../db/entities.ts";
@@ -41,8 +41,14 @@ export const actionToolName = (name: string) => `onto_${name.replace(/\./g, "_")
 const asUser = (ctx: Context): Context => ({ ...ctx, trusted: false });
 const issueText = (i: ActionIssue) => interpolate(i.message, i.params);
 
-/** 工具参数：create 只有 params；update / delete 要 object；link / unlink 还要 toIds */
-function paramsSchema(a: RuntimeAction, typeTitle: string) {
+/** 一次批量最多几个对象（与关联的上限一致） */
+export const ACTION_BATCH_MAX = ACTION_LINK_MAX;
+
+/**
+ * 工具参数：create 只有 params；update / delete 要 object；link / unlink 还要 toIds。
+ * update 另可用 objects 一次对多个对象做同样的事（批量：只出一张确认卡「暂停 13 个」，逐个执行、不重试；评估的记录模式不开）
+ */
+function paramsSchema(a: RuntimeAction, typeTitle: string, o: { batch?: boolean } = {}) {
   const params = Type.Unsafe<Record<string, unknown>>({ ...(a.parameters as object), description: "动作的参数（按这个动作的定义）" });
   const object = Type.String({ description: `要操作的「${typeTitle}」的 _oid（先用 resolve_entity / query_objects 找到）` });
   const hasRequired = Array.isArray((a.parameters as { required?: unknown }).required) && ((a.parameters as { required: unknown[] }).required.length > 0);
@@ -50,7 +56,151 @@ function paramsSchema(a: RuntimeAction, typeTitle: string) {
   if (a.op === "create") return Type.Object({ params: p });
   if (a.op === "link" || a.op === "unlink")
     return Type.Object({ object, toIds: Type.Array(Type.String(), { minItems: 1, maxItems: ACTION_LINK_MAX, description: `要${a.op === "link" ? "关联" : "解除关联"}的对象的 _oid（最多 ${ACTION_LINK_MAX} 个）` }), params: Type.Optional(params) });
+  if (o.batch && a.op === "update")
+    return Type.Object({
+      object: Type.Optional(object),
+      objects: Type.Optional(
+        Type.Array(Type.String(), { minItems: 1, maxItems: ACTION_BATCH_MAX, description: `要对多个「${typeTitle}」做同样的事时用它（它们的 _oid，最多 ${ACTION_BATCH_MAX} 个），代替 object：只出一张确认卡，用户确认一次，逐个执行` }),
+      ),
+      params: p,
+    });
   return Type.Object({ object, params: p });
+}
+
+/** 这次调用是不是批量（objects）：去重后的对象编号；不是批量返回 null */
+export function batchOids(args: unknown): string[] | null {
+  const xs = (args as { objects?: unknown } | null | undefined)?.objects;
+  if (!Array.isArray(xs)) return null;
+  return [...new Set(xs.filter((x): x is string => typeof x === "string" && !!x.trim()))].slice(0, ACTION_BATCH_MAX);
+}
+const oneArgs = (args: ActionArgs, oid: string): ActionArgs => ({ object: oid, ...(args.params !== undefined ? { params: args.params } : {}) });
+
+type BatchSkip = { oid: string; title: string; reason: string; message: string; params?: Record<string, string | number> };
+type BatchPlan = { ok: { oid: string; plan: ActionPlan }[]; skipped: BatchSkip[] };
+/** 批量：逐个计划（同时最多 4 个）；不满足前置条件的（已经暂停的）跳过、写原因 */
+async function planBatch(ctx: Context, rt: OntologyRuntime, a: RuntimeAction, args: ActionArgs, oids: string[], signal?: AbortSignal): Promise<BatchPlan> {
+  const out: BatchPlan = { ok: [], skipped: [] };
+  const plans: (ActionPlan | Error)[] = new Array(oids.length);
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(4, oids.length) }, async () => {
+      while (next < oids.length) {
+        const i = next++;
+        plans[i] = await planAction(ctx, rt, a, oneArgs(args, oids[i]), signal ? { signal } : undefined).catch((e) => (e instanceof Error ? e : new Error(String(e))));
+      }
+    }),
+  );
+  oids.forEach((oid, i) => {
+    const p = plans[i];
+    if (p instanceof Error) out.skipped.push({ oid, title: oid, reason: p.message.slice(0, 200), message: p.message.slice(0, 200) });
+    else if (p.errors.length) {
+      const e = p.errors[0];
+      const params = e.params ? (Object.fromEntries(Object.entries(e.params).filter(([, v]) => typeof v === "string" || typeof v === "number")) as Record<string, string | number>) : undefined;
+      out.skipped.push({ oid, title: p.object?.title ?? oid, reason: issueText(e), message: e.message, ...(params && Object.keys(params).length ? { params } : {}) });
+    } else out.ok.push({ oid, plan: p });
+  });
+  return out;
+}
+
+/** 编号尾号（平台编号的后 4 位，同名的对象靠它分开） */
+function idTail(plan: ActionPlan): string {
+  const r = plan.before;
+  const raw = String(r?.external_id ?? r?.campaign_id ?? String(r?._key ?? "").split("|").pop() ?? "").trim();
+  return raw.length > 4 ? raw.slice(-4) : raw;
+}
+
+/** 批量确认卡：一张卡列出要做的对象（编号尾号）、跳过的（已经暂停的）和原因；可以取消勾选（/objects 可改） */
+async function previewBatch(tc: ToolContext, rt: OntologyRuntime, a: RuntimeAction, args: ActionArgs, oids: string[], schema: Record<string, unknown>): Promise<PreviewView> {
+  if (a.review?.when) throw new CallRefused(`动作「${a.title}」要先请别人评审，一次只能对一个对象调用（用 object），不能用 objects。`);
+  const bp = await planBatch(asUser(tc.ctx), rt, a, args, oids);
+  if (!bp.ok.length)
+    throw new CallRefused(
+      [`动作「${a.title}」这 ${oids.length} 个都不能执行：`, ...bp.skipped.slice(0, 10).map((x, i) => `${i + 1}. 「${x.title}」：${x.reason}`), "如实告诉用户原因（例如都已经是这个状态了），不要再调。"].join("\n"),
+    );
+  const first = bp.ok[0].plan;
+  // 集成动作：卡上写「会改 Meta 里的设置」与前置条件（与单个对象的确认卡同一份说明，取第一个对象的）
+  let base: OntologyActionPreview | null = null;
+  try {
+    const one = a.kind === "integration" && first.integrationRef ? await integrationActionPreview(asUser(tc.ctx), a, first, actionType(rt, a), schema) : actionPreview(a, first, schema);
+    base = one.data.ontologyAction as OntologyActionPreview;
+  } catch {
+    base = null;
+  }
+  const ontologyAction: OntologyActionPreview = {
+    name: a.name,
+    title: a.title,
+    op: a.op,
+    typeTitle: first.action.typeTitle,
+    object: null,
+    linksAdded: [],
+    linksRemoved: [],
+    warnings: [],
+    ...(base?.integration ? { integration: base.integration } : {}),
+    ...(base?.preconditions ? { preconditions: base.preconditions, props: base.props } : {}),
+    ...(base?.forcedNote ? { forcedNote: base.forcedNote } : {}),
+    batch: {
+      objects: bp.ok.map((x) => {
+        const tail = idTail(x.plan);
+        return { oid: x.oid, title: x.plan.object?.title ?? x.oid, ...(tail ? { tail } : {}) };
+      }),
+      skipped: bp.skipped.map((x) => ({ oid: x.oid, title: x.title, message: x.message, ...(x.params ? { params: x.params } : {}) })),
+    },
+  };
+  return { component: "diff", data: { rows: [], ontologyAction }, impact: [], editable: ["/objects"], schema, fields: {}, warnings: [] };
+}
+
+type BatchDone = { oid: string; title: string };
+/**
+ * 批量执行（确认过一次）：逐个重新计划、执行一次（集成写不重试）；不满足条件的跳过、失败的写原因、结果不明的单列（请用户到平台核对）。
+ * 每个对象的审计与单个调用一样（actionId 按 调用号:序号 算）。
+ */
+async function executeBatch(kit: OntologyToolKit, tc: ToolContext, rt: OntologyRuntime, a: RuntimeAction, tool: string, toolCallId: string, args: ActionArgs, oids: string[], signal?: AbortSignal) {
+  if (a.review?.when) fail(400, "动作「{name}」要先请别人评审，一次只能对一个对象执行", { name: a.title }, { code: "action_check" });
+  const row = await repo(Actions).findOne({ where: { workspaceId: tc.ctx.workspaceId, runId: tc.runId, toolCallId, status: "approved" }, select: { id: true } });
+  if (!row) fail(409, "这次调用没有经过确认，没有执行：请重新调用（会先请用户确认）", undefined, { code: "not_approved" });
+  const done: BatchDone[] = [];
+  const unknown: BatchDone[] = [];
+  const failed: (BatchDone & { reason: string })[] = [];
+  const skipped: (BatchDone & { reason: string })[] = [];
+  for (const [i, oid] of oids.entries()) {
+    if (signal?.aborted) {
+      skipped.push({ oid, title: oid, reason: "这次运行停了，没有执行" });
+      continue;
+    }
+    const one = oneArgs(args, oid);
+    let plan: ActionPlan;
+    try {
+      plan = await planAction(asUser(tc.ctx), rt, a, one, signal ? { signal } : undefined);
+    } catch (e) {
+      skipped.push({ oid, title: oid, reason: e instanceof Error ? e.message.slice(0, 200) : String(e) });
+      continue;
+    }
+    const title = plan.object?.title ?? oid;
+    if (plan.errors.length) {
+      skipped.push({ oid, title, reason: issueText(plan.errors[0]) });
+      continue;
+    }
+    try {
+      const out = await executeAction(asUser(tc.ctx), rt, a, plan, one, { actionId: computeActionId(tc.runId, `${toolCallId}:${i}`, tool, one), via: "agent", ...(signal ? { signal } : {}) });
+      (out.unknown ? unknown : done).push({ oid, title });
+    } catch (e) {
+      failed.push({ oid, title, reason: e instanceof ApiError ? interpolate(e.source ?? e.message, e.params) : e instanceof Error ? e.message.slice(0, 200) : String(e) });
+    }
+  }
+  const notes: string[] = [`已按用户确认对 ${oids.length} 个执行「${a.title}」：成功 ${done.length} 个`];
+  if (skipped.length) notes.push(`跳过 ${skipped.length} 个（不满足条件，例如已经是这个状态）`);
+  if (failed.length) notes.push(`失败 ${failed.length} 个（没有重试）`);
+  if (unknown.length) notes.push(`${unknown.length} 个结果不明（没收到平台确认，不要再调；请用户到平台核对）`);
+  return kit.textResult({
+    ok: failed.length === 0 && unknown.length === 0,
+    batch: true,
+    title: a.title,
+    done,
+    ...(skipped.length ? { skipped } : {}),
+    ...(failed.length ? { failed } : {}),
+    ...(unknown.length ? { unknown } : {}),
+    note: notes.join("；") + "。回答里一句话说清做成了几个、哪些没成和原因，不要逐个复述成功的名字。",
+  });
 }
 
 /** 动作在最新定义里还在、Agent 配置里还选着；返回最新运行时与动作 */
@@ -122,11 +272,12 @@ async function compileActionTool(tc: ToolContext, kit: OntologyToolKit, rt: Onto
     }
     if (!(await canEdit(tc.ctx, rt, a))) return null;
     const tool = actionToolName(name);
-    const schema = paramsSchema(a, typeTitle);
+    const schema = paramsSchema(a, typeTitle, { batch: true });
     tc.labels.set(tool, `本体动作 · ${a.title}`);
     // 要先请别人评审（review.when 为真、有别的评审人）：不出本人确认卡，执行时提交评审（P1 N4）；其余一律要确认
     tc.approvalPolicy.set(tool, async (args?: unknown) => {
       try {
+        if (batchOids(args)) return true;
         const { rt: fresh, action } = await freshAction(tc, name);
         if (!action.review?.when) return true;
         const plan = await planAction(asUser(tc.ctx), fresh, action, (args ?? {}) as ActionArgs);
@@ -140,6 +291,9 @@ async function compileActionTool(tc: ToolContext, kit: OntologyToolKit, rt: Onto
     // 确认卡：按最新定义计划一次；有 error 不发确认卡，原因交给模型
     (tc.previews ??= new Map()).set(tool, async (args: unknown) => {
       const { rt: fresh, action } = await freshAction(tc, name);
+      const oids = batchOids(args);
+      if (oids) return previewBatch(tc, fresh, action, (args ?? {}) as ActionArgs, oids, schema as unknown as Record<string, unknown>);
+      if (a.op === "update" && !(args as ActionArgs | undefined)?.object) throw new CallRefused(`动作「${action.title}」要写 object（一个对象的 _oid），或者 objects（多个对象的 _oid）。`);
       const plan = await planAction(asUser(tc.ctx), fresh, action, (args ?? {}) as ActionArgs);
       if (plan.errors.length) throw new CallRefused(refusalText(action, plan));
       const view =
@@ -162,6 +316,17 @@ async function compileActionTool(tc: ToolContext, kit: OntologyToolKit, rt: Onto
     (tc.forced ??= new Map()).set(tool, async (args: unknown) => {
       try {
         const { rt: fresh, action } = await freshAction(tc, name);
+        // 批量：集成动作照样强制确认；内部动作有 approval.when 的按第一个要确认的对象写原因
+        const oids = batchOids(args);
+        if (oids) {
+          if (action.kind === "integration") return PLATFORM_WRITE;
+          if (!action.approval?.when) return null;
+          for (const oid of oids) {
+            const p = await planAction(asUser(tc.ctx), fresh, action, oneArgs((args ?? {}) as ActionArgs, oid)).catch(() => null);
+            if (p?.forcedNote) return p.forcedNote;
+          }
+          return null;
+        }
         // 交给别的评审人（与上面的 approvalPolicy 同一判定，为 false）：执行时提交评审、由评审人把关，不出本人确认卡。
         // 审批钩子先看 forced 再看 approvalPolicy（安全审计 AI-4），这里返回说明的话评审流程会多出一张本人确认卡
         const plan = action.review?.when || (action.kind !== "integration" && action.approval?.when) ? await planAction(asUser(tc.ctx), fresh, action, (args ?? {}) as ActionArgs) : undefined;
@@ -186,6 +351,7 @@ async function compileActionTool(tc: ToolContext, kit: OntologyToolKit, rt: Onto
       a.kind === "integration"
         ? "会经集成改广告平台里的设置：每次都要用户确认；只调用一次、不会自动重试。结果不明时不要再调，请用户到平台核对。"
         : "执行前要用户确认（确认卡上有前后对比，用户可能改参数后再执行）；违反验证规则会直接拒绝并告诉你原因。执行后在回答里说明改了什么。",
+      a.op === "update" ? "对多个对象做同样的事时用 objects 一次调用（用户只确认一次，不满足前置条件的会自动跳过并写明），不要一个个调。" : "",
     ]
       .filter(Boolean)
       .join("");
@@ -200,6 +366,8 @@ async function compileActionTool(tc: ToolContext, kit: OntologyToolKit, rt: Onto
         const { rt: fresh, action } = await freshAction(toolContext, name);
         if (!(await canEdit(toolContext.ctx, fresh, action))) fail(403, "你没有编辑本体的权限，不能执行动作「{name}」", { name: action.title });
         if (await isEvalSession(toolContext)) fail(403, "评估运行：写操作不执行。不要重试，直接说明你本来要做什么。");
+        const oids = batchOids(params);
+        if (oids) return executeBatch(kit, toolContext, fresh, action, tool, toolCallId, params as ActionArgs, oids, context.abortSignal);
         const args = params as ActionArgs;
         const plan = await planAction(asUser(toolContext.ctx), fresh, action, args, { signal: context.abortSignal });
         if (plan.errors.length) fail(400, "这次没有执行：{reason}", { reason: refusalText(action, plan) }, { code: "action_check" });

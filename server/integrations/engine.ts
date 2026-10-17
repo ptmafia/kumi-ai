@@ -16,6 +16,7 @@
 // - 非 2xx：ok:false + 状态 + 截断后的平台错误，经工作空间脱敏器处理（平台可能把收到的凭据回显在错误里）。
 import type { Resource } from "../../shared/types";
 import { ApiError, audit, fail, type Context } from "../store";
+import { markIntegrationUsed } from "./usage.ts";
 import { safeFetch, safeHeaders } from "../network";
 import { invalidateWorkspaceSecrets, workspaceRedactor } from "../redact";
 import { applyConstInputs, safeActionPath, secureUrl, type CredentialEnvelope, type IntegrationAction, type IntegrationConfig } from "./schema";
@@ -374,13 +375,18 @@ export async function callIntegration(
   input: Record<string, unknown>,
   o: { signal?: AbortSignal; maxBytes?: number; timeoutMs?: number } = {},
 ): Promise<IntegrationCallResult> {
+  // 连接页的「最近一次取数」（server/integrations/usage.ts）：成功返回才记，不等写库
+  const used = (r: IntegrationCallResult) => {
+    if (r.ok) markIntegrationUsed(ctx.workspaceId, integration.id);
+    return r;
+  };
   // 写动作（暂停活动、改预算……）前后都让这个工作空间的实时取数缓存失效（server/ontology/live-cache.ts）：之后的问数重新取
-  if (integration.data.actions?.find((a) => a.name === actionName)?.effect !== "write") return callOnce(ctx, integration, actionName, input, o);
+  if (integration.data.actions?.find((a) => a.name === actionName)?.effect !== "write") return used(await callOnce(ctx, integration, actionName, input, o));
   // 推测 / 预取（server/engine/prefetch.ts）只读：在它们的调用链里一律不发写动作（兜底，正常不会走到）
   if (isBackgroundOrigin()) fail(403, "后台预取只能读数据，不能执行「{action}」", { action: actionName }, { code: "prefetch_write_blocked" });
   invalidateLiveCache(ctx.workspaceId);
   try {
-    return await callOnce(ctx, integration, actionName, input, o);
+    return used(await callOnce(ctx, integration, actionName, input, o));
   } finally {
     invalidateLiveCache(ctx.workspaceId);
   }

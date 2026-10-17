@@ -130,6 +130,8 @@ onPurge("table", async (_ctx, a) => {
 /** 系统集成：每个人的凭据随集成一起删（全空间凭据在明细行的密钥列里，随明细删） */
 onPurge("integration", async (ctx, a) => {
   await repo(IntegrationCredentials).delete({ integrationId: a.id, workspaceId: ctx.workspaceId });
+  // 连接页「最近一次取数」的记录（server/integrations/usage.ts）
+  await (await import("../integrations/usage.ts")).forgetIntegrationUsage(ctx.workspaceId, a.id);
 });
 
 /**

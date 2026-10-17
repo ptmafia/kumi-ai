@@ -27,8 +27,8 @@ export function composerLimitHint(mode: ComposerMode, value: string): string | n
 /** 输入框的提示语（没有回答者时的兜底）：与首页同一句（一致性审查附录 A-2、A.3 统一叫法表） */
 export const COMPOSER_PLACEHOLDER = t("问 Kumi…");
 
+/** 底栏的提示（空闲时不常驻「Enter 发送 · Shift+Enter 换行」：发送键在发送按钮的悬停提示与「这条消息的设置」里，乔布斯评审） */
 export const COMPOSER_HINT: Partial<Record<ComposerMode, string>> = {
-  idle: t("Enter 发送 · Shift+Enter 换行"),
   stop: t("输入内容后可以插话或排队"),
   steer: t("插话：当前这一步做完就会读到"),
 };

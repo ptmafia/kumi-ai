@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
 export const SIDEBAR_WIDTH = 252;
-export const RAIL_WIDTH = 48;
+export const RAIL_WIDTH = 64;
 /**
  * 切换后进场的那一形态：淡入并从左边滑入一点（只动 opacity / transform，门槛 M09）；带 motion-safe: 前缀，减少动态效果时直接切换。
  * 首次挂载不动（打开页面时侧栏不闪一下）。
@@ -11,7 +11,7 @@ export const SIDEBAR_ENTER = "motion-safe:animate-in motion-safe:fade-in-0 motio
 
 /**
  * 侧栏展开 / 收起（docs/ui-patterns.md「动效」）：
- * - 外框宽度在 48px 与 252px 之间直接切换，不过渡宽度（宽度过渡会让主区逐帧重排，门槛 M09 只许动 transform / opacity）；
+ * - 外框宽度在 64px 与 252px 之间直接切换，不过渡宽度（宽度过渡会让主区逐帧重排，门槛 M09 只许动 transform / opacity）；
  * - 展开的侧栏固定 252px 宽、由外框裁切，不会被挤窄——文字不折行、不挤压；
  * - 只挂当前那一形态，切换后它淡入 + 滑入（SIDEBAR_ENTER）。
  */
@@ -47,7 +47,7 @@ export function SidebarFrame({ collapsed, full, rail }: { collapsed: boolean; fu
   return (
     <div ref={frame} data-slot="sidebar-frame" className="relative h-full shrink-0 overflow-hidden bg-surface-2" style={{ width: collapsed ? RAIL_WIDTH : SIDEBAR_WIDTH }}>
       {collapsed ? (
-        <div key="rail" data-slot="sidebar-rail" className={cn("absolute inset-y-0 left-0 w-12", enter)}>
+        <div key="rail" data-slot="sidebar-rail" className={cn("absolute inset-y-0 left-0 w-16", enter)}>
           {rail}
         </div>
       ) : (

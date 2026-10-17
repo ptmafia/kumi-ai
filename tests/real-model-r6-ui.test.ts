@@ -30,16 +30,16 @@ test("5. 状态栏：失败后同一个工具又成功了 → 「已自行处理
   const step = (id: string, name: string, status: string, extra: Record<string, unknown> = {}) => ({ id, toolName: name, name, status, args: {}, children: [], ...extra }) as any;
   // 走查里的样子：读错路径失败 → 换路径读成功 → 继续做完
   const recovered = [step("a", "read", "error"), step("b", "read", "done"), step("c", "bash", "done")];
-  assert.deepEqual(runStatusCounts(recovered, 1), { running: 0, failed: 0, recovered: 1, awaiting: 1 });
+  assert.deepEqual(runStatusCounts(recovered, 1), { running: 0, failed: 0, recovered: 1, awaiting: 1, questions: 0 });
   assert.equal(recovered[0].status, "error", "步骤列表照实标失败");
   // 之后没有再成功：仍是失败；换了别的工具成功不算
-  assert.deepEqual(runStatusCounts([step("a", "read", "error"), step("b", "bash", "done")], 0), { running: 0, failed: 1, recovered: 0, awaiting: 0 });
+  assert.deepEqual(runStatusCounts([step("a", "read", "error"), step("b", "bash", "done")], 0), { running: 0, failed: 1, recovered: 0, awaiting: 0, questions: 0 });
   // 成功在失败之前：不算处理了这次失败
-  assert.deepEqual(runStatusCounts([step("b", "read", "done"), step("a", "read", "error")], 0), { running: 0, failed: 1, recovered: 0, awaiting: 0 });
+  assert.deepEqual(runStatusCounts([step("b", "read", "done"), step("a", "read", "error")], 0), { running: 0, failed: 1, recovered: 0, awaiting: 0, questions: 0 });
   // 同一工具失败两次、后来成功一次：两次都算已处理
-  assert.deepEqual(runStatusCounts([step("a", "read", "error"), step("b", "read", "error"), step("c", "read", "done")], 0), { running: 0, failed: 0, recovered: 2, awaiting: 0 });
+  assert.deepEqual(runStatusCounts([step("a", "read", "error"), step("b", "read", "error"), step("c", "read", "done")], 0), { running: 0, failed: 0, recovered: 2, awaiting: 0, questions: 0 });
   // 子 Agent 里的步骤也按同一规则（按出现顺序）
-  assert.deepEqual(runStatusCounts([step("p", "call_agent", "done", { children: [step("x", "web_fetch", "error"), step("y", "web_fetch", "done")] })], 0), { running: 0, failed: 0, recovered: 1, awaiting: 0 });
+  assert.deepEqual(runStatusCounts([step("p", "call_agent", "done", { children: [step("x", "web_fetch", "error"), step("y", "web_fetch", "done")] })], 0), { running: 0, failed: 0, recovered: 1, awaiting: 0, questions: 0 });
   // 底栏：「1 个已自行处理」灰色、不可点，不出现「失败」
   const { RunStatusBar } = await import("../src/features/conversation/RunStatus.tsx");
   const { renderToStaticMarkup } = await import("react-dom/server");
@@ -49,6 +49,6 @@ test("5. 状态栏：失败后同一个工具又成功了 → 「已自行处理
   assert.doesNotMatch(html, /个失败/);
   assert.equal((html.match(/<button/g) ?? []).length, 1, "只有「等你处理」能点");
   // 还在跑的同名工具不算成功
-  assert.deepEqual(runStatusCounts([step("a", "read", "error"), step("b", "read", "running")], 0), { running: 1, failed: 1, recovered: 0, awaiting: 0 });
+  assert.deepEqual(runStatusCounts([step("a", "read", "error"), step("b", "read", "running")], 0), { running: 1, failed: 1, recovered: 0, awaiting: 0, questions: 0 });
 });
 

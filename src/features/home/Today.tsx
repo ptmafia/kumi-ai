@@ -249,7 +249,7 @@ export function GapsNote({ gaps, partial }: { gaps: TodayGap[]; partial: boolean
   );
 }
 
-function TodayRow({ item, busy, onAct, onDismiss, onMute }: { item: TodayItem; busy: boolean; onAct: (a: TodayActionView) => void; onDismiss: () => void; onMute: () => void }) {
+export function TodayRow({ item, busy, onAct, onDismiss, onMute }: { item: TodayItem; busy: boolean; onAct: (a: TodayActionView) => void; onDismiss: () => void; onMute: () => void }) {
   const v = todayViewOf(item);
   const Icon = iconOf(item);
   const id = `today-${item.key.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 80)}`;
@@ -267,6 +267,22 @@ function TodayRow({ item, busy, onAct, onDismiss, onMute }: { item: TodayItem; b
             <p id={`${id}-detail`} className="m-0 line-clamp-2 text-caption text-ink-3 @min-[34rem]/today:line-clamp-1" title={v.detail}>
               {v.detail}
             </p>
+            {/* 规则命中的对象：标题只写几个，名字收在这里（展开看，键盘可达） */}
+            {v.list && v.list.length > 0 && (
+              <details data-today-list className="group/list text-caption text-ink-3">
+                <summary className="inline-flex cursor-pointer list-none items-center gap-0.5 rounded-xs text-accent-ink outline-none select-none focus-visible:shadow-focus [&::-webkit-details-marker]:hidden">
+                  {t("today::看名单（{n}）", { n: v.list.length })}
+                  <ChevronDown className="size-3 transition-transform duration-fast group-open/list:rotate-180" aria-hidden />
+                </summary>
+                <ul aria-label={t("today::名单")} className="m-0 mt-1 flex max-h-48 list-none flex-col gap-0.5 overflow-y-auto p-0">
+                  {v.list.map((name, i) => (
+                    <li data-today-list-item key={i} data-user-content className="break-words text-ink-2">
+                      {name}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
           </div>
           <div className="flex shrink-0 flex-wrap items-center gap-1.5">
             {v.actions.map((a) => (

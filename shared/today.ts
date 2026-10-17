@@ -9,7 +9,7 @@
  */
 import { LOCALE_TAG, msg, type Locale, type Params } from "./i18n/index.ts";
 import { collectNumbers, shownNumbers, unbackedNumbers } from "./ontology/build/number-provenance.ts";
-import { metricSourceLabel, type MetricProvenance } from "./ontology/labels.ts";
+import type { MetricProvenance } from "./ontology/labels.ts";
 
 /** 排序打平时按这个顺序（越靠前越先）；也是设置里的顺序 */
 export const TODAY_KINDS = ["connection", "stock", "rule", "pending", "goal", "anomaly"] as const;
@@ -56,7 +56,21 @@ export type TodayRoute =
 /** 检测结果（只放写句子、点按钮要用的，都是检测时确定算出来的） */
 export type TodayData =
   /** 自动规则命中：来自最近 24 小时给你的提醒（server/ontology/rules.ts 发的 ontology_rule 通知） */
-  | { kind: "rule"; ruleId: string; ontologyId: string; title: string; typeName?: string; typeTitle?: string; count: number; names: string[]; prepared?: number; action?: string; sessionId?: string; at: number }
+  | {
+      kind: "rule";
+      ruleId: string;
+      ontologyId: string;
+      title: string;
+      typeName?: string;
+      typeTitle?: string;
+      count: number;
+      /** 命中的对象（最多 RULE_NOTIFY_LIST_MAX 个，带对象编号：「准备暂停」直接按编号出一张批量确认卡，不让人找编号）；values 是规则这次算的数（「metric:<指标>@<期间>」→ 值） */
+      objects: TodayObject[];
+      prepared?: number;
+      action?: string;
+      sessionId?: string;
+      at: number;
+    }
   /** 主推商品缺货 / 库存低：按「本月主推」类记录找到商品，直接读库存（server/ontology/context/stock.ts） */
   | { kind: "stock"; ontologyId: string; product: string; handle: string; level: "out" | "low"; available: number | null; variants: number; outVariants: number; threshold: number; record: string; at: number }
   /** 指标异常：昨天与前 7 天均值比（compute_metric 同一套计算，按天分组） */
@@ -104,6 +118,9 @@ export type TodayData =
   | { kind: "pending"; reviews: { id: string; name: string }[]; prepared: { sessionId: string; title: string; count: number }[]; paused: { kind: "automation" | "rule"; id: string; title: string; ontologyId?: string }[]; at: number }
   /** 连接需要重新授权（系统集成的授权被平台拒绝 / MCP 连接出错） */
   | { kind: "connection"; items: { id: string; name: string; mcp: boolean }[]; at: number };
+
+/** 规则命中的一个对象：编号（_oid）、名字、规则这次算的数 */
+export type TodayObject = { oid: string; title: string; values?: Record<string, number | null> };
 
 export type TodayItem = { key: string; kind: TodayKind; score: number; tone: TodayTone; data: TodayData };
 
@@ -291,8 +308,16 @@ export function todayNumber(v: number, format: TodayFormat, locale: Locale, curr
 const pct = (v: number, locale: Locale) => new Intl.NumberFormat(LOCALE_TAG[locale], { style: "percent", maximumFractionDigits: 1 }).format(Math.abs(v));
 
 export type TodayActionId = "look" | "why" | "prepare_pause" | "confirm" | "review" | "reconnect" | "open" | "adjust";
-export type TodayActionView = { id: TodayActionId; label: string; primary: boolean } & ({ prompt: string } | { route: TodayRoute });
-export type TodayView = { title: string; detail: string; actions: TodayActionView[] };
+/**
+ * 点了以后在对话里接着做的那一条（首页「今天」的检测结果）：发消息时带上，服务端按它找回这一条（对象编号、数字），
+ * Kumi 不用重新找、不用问编号——look 直接给答案（server/today/brief.ts），prepare_pause 直接出一张批量确认卡
+ */
+export type TodayAsk = { key: string; intent: "look" | "prepare_pause" };
+export const TODAY_ASK_INTENTS = ["look", "prepare_pause"] as const;
+/** prompt：发给 Kumi 的那句话（用户气泡里显示的就是它，短句，不带名单）；today：带上的这一条 */
+export type TodayActionView = { id: TodayActionId; label: string; primary: boolean } & ({ prompt: string; today?: TodayAsk } | { route: TodayRoute });
+/** list：展开看的名单（规则命中的对象名，标题里不再列名字） */
+export type TodayView = { title: string; detail: string; actions: TodayActionView[]; list?: string[] };
 
 /** 「09:00」/「10/16 09:00」：同一天只写时间 */
 function whenText(at: number, now: number, locale: Locale, timeZone?: string): string {
@@ -307,11 +332,13 @@ function whenText(at: number, now: number, locale: Locale, timeZone?: string): s
 /** 「10/16」这样的日期（YYYY-MM-DD） */
 const mdText = (ymd: string, locale: Locale) => new Intl.DateTimeFormat(LOCALE_TAG[locale], { timeZone: "UTC", month: "numeric", day: "numeric" }).format(new Date(ymd + "T00:00:00Z"));
 
-/** 几个名字：「A、B 等 5 个」 */
-function namesText(names: string[], count: number, tr: Tr): string {
-  const shown = names.slice(0, 2).join(tr("、"));
-  return count > names.length || count > 2 ? tr("today::{names} 等 {n} 个", { names: shown, n: count }) : shown;
-}
+/** 指标名去掉括号里的口径（「ROAS（平台口径）」→「ROAS」）：口径只在「怎么算的」里说一次 */
+export const plainMetricTitle = (t: string): string => {
+  const m = /^(.*?)\s*[（(][^（）()]+[）)]\s*$/.exec(t);
+  return m && m[1].trim() ? m[1].trim() : t;
+};
+/** 中日文里以英数开头的指标名前面空一格：「昨天 ROAS 2.10」「昨天花费 ¥12,850」 */
+const spaced = (title: string, locale: Locale) => (locale !== "en" && /^[A-Za-z0-9]/.test(title) ? " " + title : title);
 
 /**
  * 一条怎么写、按钮做什么。tr 是翻译函数（界面传 t，服务端传 translate 绑定语言）；now / timeZone 只用来写时间。
@@ -323,19 +350,22 @@ export function todayView(item: TodayItem, o: { tr: Tr; locale: Locale; now: num
   const when = (at: number) => whenText(at, o.now, locale, o.timeZone);
   switch (d.kind) {
     case "rule": {
-      const names = d.names.length ? namesText(d.names, d.count, tr) : "";
-      const title = names
-        ? d.typeTitle
-          ? tr("today::「{title}」提醒了 {n} 个{type}：{names}", { title: d.title, n: d.count, type: d.typeTitle, names })
-          : tr("today::「{title}」提醒了：{names}", { title: d.title, names })
-        : tr("today::「{title}」有新的提醒", { title: d.title });
-      const detail = tr("today::来自自动规则 · {when}", { when: when(d.at) });
+      // 标题只写结论（几个、哪条提醒）；名字放进展开的名单（list），窄屏也不会把数字挤掉
+      const type = d.typeTitle || tr("today::对象");
+      const title = d.count ? tr("today::{n} 个{type}：{title}", { n: d.count, type, title: d.title }) : tr("today::「{title}」有新的提醒", { title: d.title });
+      const detail = tr("today::来自你的提醒 · {when}", { when: when(d.at) });
       const actions: TodayActionView[] = [];
       if (d.prepared && d.sessionId) actions.push({ id: "confirm", label: tr("today::去确认"), primary: true, route: { name: "chat", sessionId: d.sessionId } });
-      else if (d.typeName === "campaign" && d.names.length)
-        actions.push({ id: "prepare_pause", label: tr("today::准备暂停"), primary: true, prompt: tr("today::准备暂停这 {n} 个广告活动：{names}（自动规则「{title}」提醒的），先给我确认", { n: d.count, names: d.names.slice(0, 20).join(tr("、")), title: d.title }) });
-      actions.unshift({ id: "look", label: tr("today::看看"), primary: false, route: d.sessionId ? { name: "chat", sessionId: d.sessionId } : { name: "rules", ontologyId: d.ontologyId, ruleId: d.ruleId } });
-      return { title, detail, actions };
+      else if (d.typeName === "campaign" && d.objects.length)
+        actions.push({ id: "prepare_pause", label: tr("today::准备暂停"), primary: true, prompt: tr("today::准备暂停「{title}」提醒的 {n} 个{type}", { title: d.title, n: d.count, type }), today: { key: item.key, intent: "prepare_pause" } });
+      // 「看看」开一个对话直接给答案（复用这次的检测结果），不跳到规则设置；已经有会话的去会话
+      actions.unshift(
+        d.sessionId
+          ? { id: "look", label: tr("today::看看"), primary: false, route: { name: "chat", sessionId: d.sessionId } }
+          : { id: "look", label: tr("today::看看"), primary: false, prompt: tr("today::看看「{title}」提醒的 {n} 个{type}", { title: d.title, n: d.count, type }), today: { key: item.key, intent: "look" } },
+      );
+      const list = d.objects.map((x) => x.title).filter(Boolean);
+      return { title, detail, actions, ...(list.length ? { list } : {}) };
     }
     case "stock": {
       const title =
@@ -358,28 +388,30 @@ export function todayView(item: TodayItem, o: { tr: Tr; locale: Locale; now: num
       const value = todayNumber(d.value, d.format, locale, d.currency);
       const mean = todayNumber(d.mean, d.format, locale, d.currency);
       const p = pct(d.change, locale);
-      // 中日文里指标名以英数开头时（「ROAS」）前面空一格：「昨天 ROAS 2.10」「昨天花费 ¥12,850」
-      const metric = locale !== "en" && /^[A-Za-z0-9]/.test(d.metricTitle) ? " " + d.metricTitle : d.metricTitle;
+      const metric = spaced(plainMetricTitle(d.metricTitle), locale);
       const title = d.change < 0 ? tr("today::昨天{metric} {value}，比前 7 天均值 {mean} 低 {pct}", { metric, value, mean, pct: p }) : tr("today::昨天{metric} {value}，比前 7 天均值 {mean} 高 {pct}", { metric, value, mean, pct: p });
-      const detail = tr("today::{source} · {day} 与前 7 天比", { source: metricSourceLabel(d.provenance, locale), day: mdText(d.day, locale) });
+      const platforms = d.provenance?.platforms?.length ? d.provenance.platforms.join(tr("、")) : "";
+      const detail = platforms ? tr("today::{platforms} · {day} 与前 7 天比", { platforms, day: mdText(d.day, locale) }) : tr("today::{day} 与前 7 天比", { day: mdText(d.day, locale) });
       const ask = d.change < 0 ? tr("today::昨天（{day}）{metric}为什么比前 7 天均值低了 {pct}？", { day: d.day, metric: d.metricTitle, pct: p }) : tr("today::昨天（{day}）{metric}为什么比前 7 天均值高了 {pct}？", { day: d.day, metric: d.metricTitle, pct: p });
       return { title, detail, actions: [{ id: "why", label: tr("today::看原因"), primary: true, prompt: ask }] };
     }
     case "goal": {
+      // 数字放在前半句（窄屏只显示一行时也看得到），目标名放进出处行
       const actual = todayNumber(d.actual, d.format, locale, d.currency);
       const target = todayNumber(d.target, d.format, locale, d.currency);
       const projected = d.projected !== null ? todayNumber(d.projected, d.format, locale, d.currency) : "";
+      const metric = plainMetricTitle(d.metric);
       const title =
         d.status === "met"
-          ? tr("today::「{goal}」已达成：{metric} {actual}，目标 {target}", { goal: d.goal, metric: d.metric, actual, target })
+          ? tr("today::{metric} {actual}，已达成目标 {target}", { metric, actual, target })
           : d.status === "exceeded"
-            ? tr("today::「{goal}」已超出：{metric} {actual}，上限 {target}", { goal: d.goal, metric: d.metric, actual, target })
+            ? tr("today::{metric} {actual}，已超出上限 {target}", { metric, actual, target })
             : d.status === "at_risk"
-              ? tr("today::「{goal}」按现在的节奏会超出：期末约 {projected}，上限 {target}", { goal: d.goal, projected, target })
-              : tr("today::「{goal}」进度落后：{metric} 现在 {actual}，目标 {target}", { goal: d.goal, metric: d.metric, actual, target });
+              ? tr("today::{metric}期末约 {projected}，会超出上限 {target}", { metric: spaced(metric, locale).trimStart() + (locale !== "en" && /[A-Za-z0-9]$/.test(metric) ? " " : ""), projected, target })
+              : tr("today::{metric} {actual}，还没到目标 {target}", { metric, actual, target });
       const left = d.daysLeft > 0 ? tr("today::还剩 {n} 天", { n: d.daysLeft }) : tr("today::已到期");
       const pace = d.projected !== null && d.status !== "at_risk" && d.daysLeft > 0 ? tr("today::按现在的节奏期末约 {projected}", { projected }) : "";
-      const detail = [tr("today::来自「目标与 KPI」"), left, pace].filter(Boolean).join(" · ");
+      const detail = [tr("today::「{goal}」", { goal: d.goal }), left, pace].filter(Boolean).join(" · ");
       const actions: TodayActionView[] =
         d.status === "met"
           ? [{ id: "look", label: tr("today::看看"), primary: false, prompt: tr("today::「{goal}」现在进度怎么样？", { goal: d.goal }) }]
@@ -502,48 +534,41 @@ export function mergeTodayGaps(gaps: TodayGap[]): TodayGap[] {
   return out.map((x, i) => ({ x, i })).sort((a, b) => order(a.x.check) - order(b.x.check) || Number(b.x.whole) - Number(a.x.whole) || a.i - b.i).map((y) => y.x);
 }
 
-/** 每一类检测没取到时说的是什么数据 */
+/** 每一类检测没取到时说的是什么数据（人话：「库存」「关键指标」，不写「指标数据」） */
 const GAP_WHAT: Record<TodayKind, string> = {
   stock: msg("today::库存"),
-  anomaly: msg("today::指标数据"),
+  anomaly: msg("today::关键指标"),
   goal: msg("today::目标进度"),
-  rule: msg("today::自动规则提醒"),
+  rule: msg("today::提醒"),
   pending: msg("today::待处理事项"),
   connection: msg("today::连接状态"),
 };
+/** 为什么没取到（只在展开的列表里写；一行里不写原因） */
 const GAP_REASON: Record<TodayGapReason, string> = {
-  timeout: msg("today::平台超时"),
-  rate_limited: msg("today::平台限流"),
-  auth: msg("today::授权失效"),
-  error: msg("today::出错"),
+  timeout: msg("today::平台这次响应太慢"),
+  rate_limited: msg("today::平台这会儿请求太多"),
+  auth: msg("today::授权过期了，要重新连接"),
+  error: msg("today::平台这次出错了"),
 };
 
 /**
- * 写成一行（最多点名 2 项，其余写「等 N 项」；有整类没取到的写会影响哪几类提醒）与完整列表（展开 / 悬停看）。
- *   一项：「Shopify 库存这次没取到（平台超时），下一个整点会再试」；
- *   多项：「Shopify 库存（平台超时）、Meta 指标数据（平台限流）等 3 项这次没取到，「主推商品库存」这次没法提醒；下一个整点会再试」。
+ * 写成一行（最多点名 2 项，其余写「等 N 项」）与完整列表（展开 / 悬停看：每项为什么没取到、哪一类这次没法提醒）。
+ *   一项：「Shopify 库存这次没取到，下个整点再看」；
+ *   多项：「Shopify 库存、Meta 关键指标等 3 项这次没取到，下个整点再看」。
  * 没有时 line 为 null。
  */
 export function todayGapsView(gaps: TodayGap[], tr: Tr): { line: string | null; full: string[] } {
   const list = mergeTodayGaps(gaps);
   if (!list.length) return { line: null, full: [] };
   const label = (x: TodayGap) => (x.platform ? tr("today::{platform} {what}", { platform: x.platform, what: tr(GAP_WHAT[x.check]) }) : tr(GAP_WHAT[x.check]));
-  const reason = (x: TodayGap) => tr(GAP_REASON[x.reason]);
-  const kinds = [...new Set(list.filter((x) => x.whole).map((x) => x.check))];
-  const affected = kinds.length ? tr("today::{kinds}这次没法提醒", { kinds: kinds.map((k) => tr("today::「{kind}」", { kind: tr(TODAY_KIND_LABEL[k]) })).join(tr("、")) }) : "";
-  let head: string;
-  if (list.length === 1) head = tr("today::{what}这次没取到（{reason}）", { what: label(list[0]), reason: reason(list[0]) });
-  else {
-    const named = list
-      .slice(0, 2)
-      .map((x) => tr("today::{what}（{reason}）", { what: label(x), reason: reason(x) }))
-      .join(tr("、"));
-    head = list.length > 2 ? tr("today::{items}等 {n} 项这次没取到", { items: named, n: list.length }) : tr("today::{items}这次没取到", { items: named });
-  }
-  const line = affected ? tr("today::{head}，{affected}；下一个整点会再试", { head, affected }) : tr("today::{head}，下一个整点会再试", { head });
+  // 同一类、同一平台、不同原因合成一项（一行里只说「什么没取到」）
+  const names = [...new Set(list.map(label))];
+  const named = names.slice(0, 2).join(tr("、"));
+  const head = names.length > 2 ? tr("today::{items}等 {n} 项", { items: named, n: names.length }) : named;
+  const line = tr("today::{what}这次没取到，下个整点再看", { what: head });
   const full = list.map((x) => {
-    const one = tr("today::{what}：{reason}", { what: label(x), reason: reason(x) });
-    return x.whole ? tr("today::{gap} · {affected}", { gap: one, affected: tr("today::{kinds}这次没法提醒", { kinds: tr("today::「{kind}」", { kind: tr(TODAY_KIND_LABEL[x.check]) }) }) }) : one;
+    const one = tr("today::{what}：{reason}", { what: label(x), reason: tr(GAP_REASON[x.reason]) });
+    return x.whole ? tr("today::{gap}，这次没法提醒「{kind}」", { gap: one, kind: tr(TODAY_KIND_LABEL[x.check]) }) : one;
   });
   return { line, full };
 }
@@ -551,3 +576,41 @@ export function todayGapsView(gaps: TodayGap[], tr: Tr): { line: string | null; 
 /** GET /home/today/prefs：每一类关没关、现在多久出现一次 */
 export type TodayPrefsView = { kinds: { kind: TodayKind; muted: boolean; cadence: 1 | 3 | 7 }[] };
 export const todayPrefsView = (p: TodayPrefs): TodayPrefsView => ({ kinds: TODAY_KINDS.map((kind) => ({ kind, muted: p.muted.includes(kind), cadence: todayCadence(p.kinds[kind]) })) });
+
+// ---------------------------------------------------------------- 对话里问「今天」（P0-5）
+
+/**
+ * 「今天有什么要注意的 / 今天怎么样」这一类问法（中英日）：对话里先复用首页「今天」的检测结果（同一口径、同一数字），
+ * 不从头重算。只认整句是这个意思的（去掉语气词后整句匹配）；问具体指标的（「今天花了多少」「今天 ROAS 怎么样」）不算。
+ */
+const TODAY_INTENT_CJK: RegExp[] = [
+  // 中文：今天 / 今日（的）+ 有什么要注意 / 需要关注 / 值得看 / 重点 / 情况 / 怎么样 / 提醒
+  /^(今天|今日)(的)?(有(什么|啥|哪些)(事|事情|情况|问题|变化|异常|动静)?(需要|要|值得|得)?(我)?(注意|关注|留意|看|处理|跟进|知道)?(的)?(事|事情|地方|东西)?|(有什么|有啥)?(重点|要点|提醒|情况|异常|变化)|(整体|总体|大盘|投放|生意|店铺|数据)?(情况|表现)?(怎么样|如何|咋样|好吗|还好吗)|(要|需要)?(注意|关注|留意)(什么|啥|哪些)(事|地方)?)$/,
+  /^有(什么|啥|哪些)(事|事情|情况)?(需要|要|值得)(我)?(注意|关注|留意|处理)(的)?(事|事情|地方)?(今天|今日)?$/,
+  // 日文
+  /^(今日|きょう)(は|の)?(何|なに)か?(注意|気をつけ|気にし|チェック|確認|見)(する|して|る|て|た)?(べき|ておく|ておくべき)?(こと|点|ところ)?(は|が)?(ある|あります)?$/,
+  /^(今日|きょう)の(注意点|ポイント|状況|様子|ハイライト|アラート)(は)?$/,
+  /^(今日|きょう)は?(どう|どんな感じ)(だった|かな)?$/,
+];
+const TODAY_INTENT_EN: RegExp[] = [
+  /^(what|anything)( (should|do) (i|we)| (i|we) should| to| worth| that needs?)? ?(need to )?(watch|look at|pay attention to|know|check|focus on|keep an eye on|notice)( (about|on|for))? today$/,
+  /^(how (are|is) (things|everything|it|business|we) (going|doing|looking)|what'?s (important|up|new|going on)|any (alerts|issues|updates)|what needs (my )?attention) today$/,
+  /^today'?s? (highlights|priorities|alerts|summary|briefing)$/,
+];
+const TODAY_FILLER_CJK = /(请|麻烦|帮我|给我|跟我|你|我们|一下|看看|说说|讲讲|告诉我|吗|呢|吧|啊|呀|嘛|ですか|でしょうか|教えてください|教えて|ください)/g;
+const TODAY_FILLER_EN = /\b(please|can you|could you|tell me|for me|hey kumi|kumi)\b/g;
+
+export function todayIntent(text: string): boolean {
+  const t = String(text ?? "")
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[,，.。!！?？、~～:：;；"“”‘’「」…]+/g, " ")
+    .trim();
+  if (!t || t.length > 40) return false;
+  if (/[぀-ヿ一-鿿]/.test(t)) {
+    const tight = t.replace(TODAY_FILLER_CJK, "").replace(/\s+/g, "");
+    return TODAY_INTENT_CJK.some((re) => re.test(tight));
+  }
+  const en = t.replace(TODAY_FILLER_EN, " ").replace(/\s+/g, " ").trim();
+  return TODAY_INTENT_EN.some((re) => re.test(en));
+}

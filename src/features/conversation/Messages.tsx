@@ -1,7 +1,8 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import type { AgentAvatar as AvatarValue } from "../../../shared/agent-avatar.ts";
 import { formatBytes, isPreviewImage } from "../../../shared/attachments";
-import { AppWindow, BookOpen, BookmarkCheck, BookmarkPlus, CornerDownRight, Download, ListPlus, RotateCcw } from "lucide-react";
+import { AppWindow, BookOpen, BookmarkCheck, BookmarkPlus, CornerDownRight, Download, ListPlus, MoreHorizontal, RotateCcw } from "lucide-react";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { AttachmentIcon } from "./AttachmentIcon";
 import { ReferenceIcon } from "./ReferenceIcon";
@@ -512,12 +513,22 @@ export const AssistantText = memo(function AssistantText({
                 <span className={narrowLabel}>{t("重新生成")}</span>
               </button>
             )}
-            {/* 一致性审查附录 A-6：只对编辑者显示，直接写要做的事「加入评估集」（不再是「评估…」菜单；给回答打分在「Kumi 助手 → 质量」里） */}
+            {/* 「加入评估集」是开发者工具（乔布斯评审「该砍掉的」）：收进「…」菜单，只对编辑者有（一致性审查附录 A-6）；
+                给回答打分在「Kumi 助手 → 质量」里 */}
             {onAddToEvalSet && (
-              <button type="button" onClick={onAddToEvalSet} className={actionButton}>
-                <ListPlus className="size-3.5" />
-                <span className={narrowLabel}>{t("加入评估集")}</span>
-              </button>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button type="button" aria-label={t("更多操作")} title={t("更多操作")} data-message-more className={actionButton}>
+                    <MoreHorizontal className="size-3.5" />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent side="top" align="start" className="min-w-40">
+                  <DropdownMenuItem onSelect={onAddToEvalSet}>
+                    <ListPlus />
+                    {t("加入评估集")}
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             )}
           </>
         )}

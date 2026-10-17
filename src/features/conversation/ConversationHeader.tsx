@@ -192,11 +192,14 @@ function AgentIdentity({ agent, data, canEdit }: { agent: Resource<AgentConfig>;
         </div>
         {agent.data.description && <p className="m-0 text-ui text-ink-2">{agent.data.description}</p>}
         {/* Kumi 行上的技能 / 工具列表是空的（每次运行按发起人权限现算），不写「0 个技能」 */}
-        <p className="m-0 text-caption text-ink-3">
-          {agentModelLabel(agent, data.resources)}
-          {agent.data.system !== "kumi" && " · "}
-          {agent.data.system !== "kumi" && t("{skills} 个技能 · {tools} 个工具 · {mcps} 个 MCP", { skills: caps.skills, tools: caps.tools + caps.integrations, mcps: caps.mcps })}
-        </p>
+        {/* Kumi 不写模型与能力数：用哪个模型按设置现算，行上的技能 / 工具列表是空的 */}
+        {agent.data.system !== "kumi" && (
+          <p className="m-0 text-caption text-ink-3">
+            {agentModelLabel(agent, data.resources)}
+            {" · "}
+            {t("{skills} 个技能 · {tools} 个工具 · {mcps} 个 MCP", { skills: caps.skills, tools: caps.tools + caps.integrations, mcps: caps.mcps })}
+          </p>
+        )}
         {ontologyLine && <p className="m-0 text-caption text-ink-3" data-agent-ontology>{ontologyLine}</p>}
         {/* Kumi：团队说明只读（S1-5）；Kumi 不能在 Agent 编辑页改，改设置去「工作空间设置 → Kumi 助手」 */}
         {agent.data.system === "kumi" && <TeamNoteCard data={data} />}

@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 import type { Role } from "./permissions";
 import { SessionBadges } from "./SessionBadges";
 import { SessionActionItems, useSessionActions } from "./sessionActions";
-import { groupSessionsByDate, sessionBadges, sessionDisplayName, type SessionAction } from "./sessions";
+import { groupSessionsByDate, sameNameHints, sessionBadges, sessionDisplayName, type SessionAction } from "./sessions";
 import { go } from "./useRoute";
 import { buildListHint, buildListLabel, buildListTag } from "@/features/conversation/buildBadge";
 import type { Route } from "./routes";
@@ -38,6 +38,8 @@ export function SessionList({
   // 整张会话列表只占一个 Tab 位（界面扫描 I4）：↑↓ 在会话之间移动，Shift+F10 / 菜单键打开会话操作
   const ids = useMemo(() => groups.flatMap((g) => g.items.map((s) => s.id)), [groups]);
   const roving = useRovingFocus(ids, currentId);
+  // 同名的几条各带开始时间，一眼分得开（乔布斯评审 P1-10）
+  const hints = useMemo(() => sameNameHints(groups.flatMap((g) => g.items)), [groups]);
 
   return (
     <div ref={roving.container} className="flex flex-col gap-px">
@@ -61,6 +63,7 @@ export function SessionList({
               agent={agents.get(s.agentId)}
               kumi={s.agentId === data.assistant?.agentId || isKumiConfig(agents.get(s.agentId)?.data)}
               active={s.id === currentId}
+              hint={hints.get(s.id)}
               badges={sessionBadges({ ...liveOf(s), unread: s.unread }, currentId)}
               role={data.workspace.role}
               onAction={(a) => run(a, s)}
@@ -88,8 +91,11 @@ function SessionRow({
   role,
   onAction,
   roving,
+  hint,
 }: {
   session: Session;
+  /** 同名会话的区分（开始时间） */
+  hint?: string;
   agent: Resource<AgentConfig> | undefined;
   /** 这是和 Kumi 的会话（session.agentId 是本工作空间的 Kumi） */
   kumi: boolean;
@@ -123,6 +129,7 @@ function SessionRow({
   // 搭建过的会话（UX 审查 #10，与全部会话页一致）：行文字是会话名，旁边一个小标签「搭建中 / 搭建」
   const build = buildListTag(session.build);
   const agentName = kumi ? "Kumi" : (agent?.name ?? t("已删除的 Agent"));
+  const full = hint ? `${name} · ${hint}` : name;
   return (
     <div
       className={cn(
@@ -138,12 +145,17 @@ function SessionRow({
         aria-keyshortcuts="Shift+F10 ContextMenu"
         onClick={() => go({ name: "chat", sessionId: session.id })}
         aria-current={active ? "page" : undefined}
-        title={build !== null ? [`${agentName} · ${buildListLabel(session.build, name)} · ${name}`, buildListHint(session.build)].filter(Boolean).join("\n") : `${agentName} · ${name}`}
+        title={build !== null ? [`${agentName} · ${buildListLabel(session.build, name)} · ${full}`, buildListHint(session.build)].filter(Boolean).join("\n") : `${agentName} · ${full}`}
         className="flex h-8 min-w-0 flex-1 items-center gap-1.5 overflow-hidden rounded-md pr-1 pl-2 text-left outline-none focus-visible:shadow-focus"
       >
         {kumi ? <KumiMark size={16} /> : <AgentAvatar {...agentAvatarProps(agent)} gone={!agent} size="2xs" />}
         <SessionBadges badges={badges} dense>
           <span className="min-w-0 flex-1 truncate">{name}</span>
+          {hint && (
+            <span data-session-hint className="shrink-0 text-micro tabular-nums text-ink-3">
+              {hint}
+            </span>
+          )}
           {build !== null && (
             <span data-session-build className="shrink-0 rounded-full bg-surface-2 px-1.5 text-micro leading-4 text-ink-3">
               {build}

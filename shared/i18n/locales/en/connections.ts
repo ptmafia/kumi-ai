@@ -544,5 +544,7 @@ const dict: Record<string, string> = {
   "连接正常，但用「{action}」列不出任何 {setting}（返回的是空列表）：这个令牌可能还没分配 {setting}。问数前要填「{setting}」——首页或本体设置里会请你填，填好验证通过就能问。": "The connection works, but “{action}” returned no {setting} (an empty list): this token may not have been assigned any {setting} yet. You'll need to enter the “{setting}” before asking — the home page or ontology settings will ask for it, and once it's verified you can start asking.",
   "凭据已保存，试调用通过，已自动发布": "Credentials saved, test call passed — published automatically",
   "还没发布：{reason}": "Not published yet: {reason}",
+  "还没取过数": "No data fetched yet",
+  "最近一次取数 {time}": "Last fetched {time}",
 };
 export default dict;

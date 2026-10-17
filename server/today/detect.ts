@@ -25,6 +25,7 @@ import { isContextType } from "../../shared/ontology/context.ts";
 import { mergeTodayGaps, todayGapOf, type TodayData, type TodayFormat, type TodayGap, type TodayKind } from "../../shared/today.ts";
 import { sourcePlatform } from "../../shared/ontology/standard-actions.ts";
 import { platformLabel } from "../../shared/ontology/labels.ts";
+import { RULE_NOTIFY_LIST_MAX } from "../../shared/ontology/rules.ts";
 import type { AgentConfig, IntegrationConfig, Resource } from "../../shared/types.ts";
 import type { OntologyRuntime } from "../ontology/runtime.ts";
 
@@ -93,7 +94,7 @@ async function visibleIds(ctx: Context, ids: string[]): Promise<Set<string>> {
 
 // ---------------------------------------------------------------- 自动规则提醒
 
-type RuleNotice = { ruleId?: string; title?: string; typeTitle?: string; count?: number; items?: { title: string }[]; sessionId?: string; response?: { prepared?: number; action?: string; expired?: boolean } };
+type RuleNotice = { ruleId?: string; title?: string; typeTitle?: string; count?: number; items?: { oid?: string; title?: string; values?: Record<string, number | null> }[]; sessionId?: string; response?: { prepared?: number; action?: string; expired?: boolean } };
 
 export async function detectRules(ctx: Context, now: number): Promise<TodayData[]> {
   if (!ctx.userId) return [];
@@ -143,7 +144,11 @@ export async function detectRules(ctx: Context, now: number): Promise<TodayData[
       ...(typeName ? { typeName } : {}),
       ...(d.typeTitle ? { typeTitle: d.typeTitle } : {}),
       count: Number(d.count) || (d.items?.length ?? 0),
-      names: (d.items ?? []).map((x) => x.title).filter(Boolean).slice(0, 20),
+      // 对象编号连同名字、这次的数一起带上（整体指标的「metric:…」不是对象，不带）
+      objects: (d.items ?? [])
+        .filter((x) => typeof x.oid === "string" && x.oid && !x.oid.startsWith("metric:"))
+        .slice(0, RULE_NOTIFY_LIST_MAX)
+        .map((x) => ({ oid: String(x.oid), title: String(x.title ?? "") || String(x.oid), ...(x.values && typeof x.values === "object" ? { values: x.values } : {}) })),
       ...(prepared ? { prepared } : {}),
       ...(d.response?.action ? { action: d.response.action } : {}),
       ...(d.sessionId ? { sessionId: d.sessionId } : {}),

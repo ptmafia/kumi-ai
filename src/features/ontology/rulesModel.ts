@@ -2,7 +2,7 @@
  * 自动规则抽屉与概览「管理」一行（本体 P1 N7）的纯函数：分组、现状一句话、状态、本月计数、运行记录一行。
  * 没有规则时「自动规则」一行不出现（计划 §I.2）；建规则只从对话来，这里没有「新建」。
  */
-import { joinList, localeTag, t } from "@/lib/i18n";
+import { localeTag, t } from "@/lib/i18n";
 import { formatTime } from "@/lib/format";
 import { msg } from "../../../shared/i18n";
 import type { BuildNote } from "../../../shared/ontology/build/profile";
@@ -61,8 +61,13 @@ export function runLine(r: RuleRunView): string {
   if (r.status !== "ok") return t("{when} · {reason}", { when, reason: r.notes.map(noteText).join(t("rules::；")) || t("没有检查") });
   if (r.baseline) return t("{when} · 第一次检查，只记下现在符合的 {n} 个，不补发通知", { when, n: r.hits });
   if (!r.count) return t("{when} · 符合 {n} 个，没有新的", { when, n: r.hits });
-  const list = joinList(r.objects.map((o) => o.title)) + (r.more ? t("等 {n} 个", { n: r.count }) : "");
-  return t("{when} · 提醒了 {n} 个：{list}", { when, n: r.count, list });
+  // 一个数字；名单另外给（runNames，「看名单」展开），不铺名字墙
+  return t("{when} · 提醒了 {n} 个", { when, n: r.count });
+}
+
+/** 运行记录里这次提醒了谁（「看名单」展开看）：记下的名字与没记下的个数 */
+export function runNames(r: RuleRunView): { names: string[]; more: number } {
+  return { names: r.objects.map((o) => o.title).filter(Boolean), more: r.more };
 }
 
 /** 运行记录里这次做了什么（准备了 / 已执行 / 提交评审 …） */

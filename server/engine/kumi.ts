@@ -155,7 +155,12 @@ export async function kumiUsesDemoModel(workspaceId: string): Promise<boolean> {
   const row = settings ? await getAsset(sys, settings.agentId, { kinds: ["agent"] }).catch(() => null) : null;
   const cfg = row?.data as Partial<AgentConfig> | undefined;
   const base = { providerId: cfg?.providerId || "demo", model: cfg?.model ?? "" };
-  return (await kumiModelChoice(workspaceId, settings, base)).providerId === "demo";
+  const choice = (await kumiModelChoice(workspaceId, settings, base)).providerId;
+  if (choice === "demo") return true;
+  // 沿用别的空间的模型、而那边已经不让用了（server/provider-inherit.ts）：和没有模型一样，给引导
+  const p = await resource(sys, choice, "provider").catch(() => null);
+  const inh = (p?.data as { inherited?: { available?: boolean } } | undefined)?.inherited;
+  return !!inh && inh.available === false;
 }
 
 /**

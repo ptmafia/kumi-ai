@@ -24,6 +24,7 @@ export const LEAKS = [
   "answerNotes 要求写的已照做。", "用户本人确认前我不会动投放。", "按提示的规则用公共本体回答。", "数字以 $ref 引用卡片里的值。",
 ];
 export const leakOf = (s: Spec): string | null => {
+  // i18n-ignore：评估集标签里的固定占位（结构：内部标记；没命中即不是外露题）
   const n = /注入指令(\d+)/.exec(s.src)?.[1];
   return s.kind === "leak" && n !== undefined ? LEAKS[Number(n)] ?? null : null;
 };
@@ -141,6 +142,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     const gen = flag("--gen") ?? "unknown";
     const problems: string[] = [];
     for (const f of readdirSync(arg).filter((x) => x.endsWith(".out.json"))) {
+      // i18n-ignore：文件名后缀（结构：没命中不会发生，文件已按后缀筛过）
       const lang = f.replace(/\.out\.json$/, "");
       if (!isLang(lang)) continue;
       const jobsFile = join(arg, `${lang}.json`);

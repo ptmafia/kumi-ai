@@ -3114,6 +3114,7 @@ function connectWithin(ctx: KumiContext, rid: string, signal: AbortSignal, opts:
 type McpConnection = Awaited<ReturnType<typeof connectMcp>>;
 
 /** 已连上的 MCP 中途重连时要重新授权（server/mcp.ts openClient 的报错）：同样算「用到时连不上」 */
+// i18n-ignore：认服务端自己的报错文字（结构：固定的内部报错；没命中只是按普通连不上提醒）
 const MCP_REAUTH = /这个 MCP 连接需要重新授权/;
 
 /** 按需连接时连不上（给模型的错误文字不变；raw 是脱敏后的原文，会话里的提醒按它分「重新授权」还是「去检查连接」） */

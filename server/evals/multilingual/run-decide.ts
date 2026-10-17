@@ -131,6 +131,7 @@ async function jevCall(ctx: ClassifierContext, model: string, key: string): Prom
     const t0 = performance.now();
     const r = (await classify(m, ctx, { apiKey: key, maxRetries: 0, timeoutMs: 10000 } as never)) as ClassifierResult;
     const err = r.errorMessage ?? "";
+    // i18n-ignore：上游报错码（结构：没命中就不重试，直接记为失败）
     if (r.stopReason === "stop" || attempt >= 5 || !/429|rate|quota|credit|402|5\d\d|timed out/i.test(err)) return { r, ms: performance.now() - t0, usd: r.usage?.cost.total ?? 0 };
     await new Promise((x) => setTimeout(x, 60_000)); // 撞额度：约 1 分钟后再试
   }

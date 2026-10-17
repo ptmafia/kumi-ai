@@ -31,7 +31,17 @@ const DEMO_INTRO: Record<Lang, (hasSkill: boolean) => string> = {
     `現在は**デモモード**です。これは固定の流れを説明するもので、実際のモデルは呼び出していません。\n\n${hasSkill ? "必要なスキルを読み込みました。" : "スキルを追加してからもう一度試すと、Kumi が必要なときにだけ読み込む様子を確認できます。"}\n\n実際のタスクに取り組むには、「ワークスペース設定 → モデル接続」でモデル接続を追加し、テストに成功したら「Kumi で使う」を選んでください。実行には、チームへの指示、スキル、メモリが使われます。`,
 };
 
-export function demoStream(skillName?: string, metricsTool?: string): DemoStreamFn {
+/**
+ * Kumi 没有可用模型时（新空间、自己也没有别的空间可以沿用，server/provider-inherit.ts）的唯一回复（乔布斯评审 P0-2）：
+ * 不调工具、不拿示例数据凑答案；首句说清楚，只给一个下一步。门槛见 tests/gate-demo-mode.test.ts。
+ */
+const NO_MODEL: Record<Lang, string> = {
+  zh: `**Kumi 还没有可用的模型**，所以这个问题现在回答不了——我不会拿示例数据来凑。\n\n下一步：在「工作空间设置 → 模型连接」里接上一个模型（需要工作空间所有者来接），接好后再问我一次。`,
+  en: `**Kumi doesn't have a model to use yet.** So I can't answer this right now, and I won't make up sample numbers.\n\nNext step: connect a model in "Workspace settings → Model connections" (a workspace owner needs to do this), then ask me again.`,
+  ja: `**Kumi にはまだ使えるモデルがありません。**そのため、いまはこの質問に答えられません。サンプルの数値でごまかすこともしません。\n\n次にやること：「ワークスペース設定 → モデル接続」でモデルを接続してください（ワークスペースのオーナーが行います）。接続できたら、もう一度質問してください。`,
+};
+
+export function demoStream(skillName?: string, metricsTool?: string, o: { noModel?: boolean } = {}): DemoStreamFn {
   return (model, context, options) => {
     const stream = new AssistantMessageEventStream();
     void (async () => {
@@ -63,7 +73,8 @@ export function demoStream(skillName?: string, metricsTool?: string): DemoStream
             (x: any) => x.role === "toolResult" && x.toolName === name,
           );
         let call: any;
-        if (
+        if (o.noModel) call = undefined;
+        else if (
           skillName &&
           !used("load_skill") &&
           getCurrentTools(context.messages).some((x) => x.name === "load_skill")
@@ -106,7 +117,7 @@ export function demoStream(skillName?: string, metricsTool?: string): DemoStream
         );
         // 演示回复像真实模型一样用用户这句话的语言：有假名是日文，有汉字是中文，其余英文
         const lang = langOf(context.messages[lastUser]);
-        const answer = metricsResult ? DEMO_METRICS[lang] : DEMO_INTRO[lang](!!skillName);
+        const answer = o.noModel ? NO_MODEL[lang] : metricsResult ? DEMO_METRICS[lang] : DEMO_INTRO[lang](!!skillName);
         m.content = [{ type: "text", text: "" }];
         stream.push({
           type: "text_start",

@@ -55,11 +55,11 @@ test("卡片底部「来源：」按界面语言写口径，悬停看口径一�
   const d = details({ ...base, summary: "平台自报的转化价值 ÷ 花费" });
   assert.equal(d.card.sources[0].metric?.name, "platform_roas", "出处带结构化口径");
   const html = render(d);
-  assert.match(html, /来源：.*ROAS（平台口径） · 平台口径 v1 · 实时 · 含 Meta、Google Ads/);
+  assert.match(html, /来源：.*ROAS（平台口径） · 平台口径 · 实时 · 含 Meta、Google Ads/, "界面的「来源：」不写版本号（乔布斯评审 P2-3），给模型的 source 照旧带");
   assert.match(html, /title="平台自报的转化价值 ÷ 花费"/);
   // 英文、日文：同一个出处按界面语言渲染
-  assert.equal(sourceLabel(d.card.sources[0], "en"), "ROAS（平台口径） · Platform-reported v1 · Live · includes Meta, Google Ads");
-  assert.match(sourceLabel(d.card.sources[0], "ja"), /^ROAS（平台口径） · 媒体報告値 v1 · /);
+  assert.equal(sourceLabel(d.card.sources[0], "en"), "ROAS（平台口径） · Platform-reported · Live · includes Meta, Google Ads");
+  assert.match(sourceLabel(d.card.sources[0], "ja"), /^ROAS（平台口径） · 媒体報告値 · /);
   const warn = render(details({ ...base, truncated: true, currencies: ["CNY", "USD"] }));
   assert.match(warn, /ROAS（平台口径） 的数据被截断（实时查询有上限），数字偏小/);
   assert.match(warn, /ROAS（平台口径） 含多个币种（CNY、USD），按币种分别计算，没有合计/);
@@ -72,7 +72,7 @@ test("卡片底部「来源：」按界面语言写口径，悬停看口径一�
 
 test("标了自有口径指标名却引用平台自报字段：出处加「平台口径」；不是指标的出处照旧", () => {
   const d = details(undefined, true);
-  assert.equal(sourceLabel(d.card.sources[0]), "ROAS（平台口径） · 平台口径 v1 · 实时 · 含 Meta、Google Ads · 平台口径");
+  assert.equal(sourceLabel(d.card.sources[0]), "ROAS（平台口径） · 平台口径 v1 · 实时 · 含 Meta、Google Ads · 平台口径", "没有结构化口径的旧出处照原样写服务端给的标签");
   assert.equal(sourceLabel({ stepId: "x", label: "读取报表" }), "读取报表");
   assert.equal(sourceLabel({ stepId: "x", label: "读取报表", platformReported: true }), "读取报表 · 平台口径");
   assert.equal(sourceLabel({ stepId: "x", label: "Read report", platformReported: true }, "en"), "Read report · Platform-reported");

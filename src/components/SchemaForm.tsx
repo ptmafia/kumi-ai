@@ -228,6 +228,18 @@ function FieldRow({
         )}
       </div>
     ) : null;
+  // 最多选 1 项的「多选」其实是单选（互斥的选项，乔布斯评审 P1-9）：用单选，值仍是只含一项的数组
+  if (opts && f.type === "array" && f.maxItems === 1) {
+    const selected = Array.isArray(value) ? value : [];
+    return (
+      <fieldset className="m-0 flex min-w-0 flex-col gap-1.5 border-0 p-0" data-field={name}>
+        <legend className="mb-1.5 p-0">{labelEl}</legend>
+        <RadioOptions id={id} label={label} options={opts} value={typeof selected[0] === "string" ? selected[0] : ""} buttons={false} clearable={!required} readOnly={readOnly} a11y={a11y} onChange={(v) => onChange(v ? [v] : [])} />
+        {extras}
+        {help}
+      </fieldset>
+    );
+  }
   if (opts && f.type === "array") {
     const selected = Array.isArray(value) ? value : [];
     const toggle = (v: string, on: boolean) => onChange(on ? [...selected.filter((x) => x !== v), v] : selected.filter((x) => x !== v));

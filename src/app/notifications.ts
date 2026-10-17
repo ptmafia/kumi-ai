@@ -117,7 +117,12 @@ export function notificationText(n: Pick<NotificationItem, "kind" | "actorName" 
     case "automation": {
       // 按时间的自动化跑完了（server/automations/service.ts）：完成写摘要；没跑成写原因（人话，不露实现细节）
       const reason = noteText(n.data.note ?? null);
-      const summary = plainHumanText(n.data.summary ?? "").replace(/\s+/g, " ").slice(0, 120);
+      // 摘要是模型写的：时区名（「（Asia/Shanghai）」）不露出来
+      const summary = plainHumanText(n.data.summary ?? "")
+        .replace(/\s*[（(]\s*(?:[A-Z][A-Za-z_]+\/[A-Za-z_+\-/]+|UTC|GMT)\s*[）)]/g, "")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 120);
       // 完成的带上补跑说明（「之前错过的 N 次没有补跑」）
       if (n.data.status === "done") return [summary ? t("自动化「{name}」完成了：{summary}", { name, summary }) : t("自动化「{name}」完成了", { name }), reason].filter(Boolean).join(" · ");
       if (n.data.status === "missed") return reason ? t("自动化「{name}」错过了一次：{reason}", { name, reason }) : t("自动化「{name}」错过了一次", { name });

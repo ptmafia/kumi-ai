@@ -52,6 +52,7 @@ import type { SourceRef } from "../../../shared/sources.ts";
 import { workspaceModels } from "../models.ts";
 import { modelFor } from "../../runtime.ts";
 import { demoStream } from "../../demo.ts";
+import { lockedModelId } from "../../provider-inherit.ts";
 import { registerRun, runOf, type RunRecord } from "../run-context.ts";
 import { rootRunOf } from "../run-tree.ts";
 import { toolNeedsApproval, type ToolContext } from "../tools.ts";
@@ -110,6 +111,7 @@ import { cardResendRequested, repeatsAnswer } from "../../../shared/run-guard.ts
 import { explainUnavailableTools } from "../tool-unavailable.ts";
 import { startupDone, startupStep } from "../run-startup.ts";
 import { fastPrefill, noteRunOutput, planFastAnswer } from "../fast-answer.ts";
+import { noteTodayOutput } from "../today-answer.ts";
 
 const cc = BACKGROUND_CONTEXT;
 const warn = (what: string, e: unknown) => console.warn(`[durable-run] ${what}：` + (e instanceof Error ? e.message : String(e)));
@@ -151,7 +153,8 @@ function ensureDemoProvider(models: MutableModels): void {
 
 /** Agent 的模型不在工作空间目录里（连接只注册了默认模型）时补一个同连接的 Model */
 function ensureAgentModel(models: MutableModels, provider: Resource, cfg: AgentConfig): { provider: string; modelId: string } {
-  const modelId = cfg.model || provider.data.model;
+  // 沿用来的连接锁定来源的模型，Agent / 「Kumi 助手」填的别的模型忽略（安全复核 2）
+  const modelId = lockedModelId(provider, cfg.model);
   const p = models.getProvider(provider.id);
   if (p && !p.getModels().some((m) => m.id === modelId)) {
     const extra: Model<Api> = { ...(modelFor(provider, modelId, cfg.maxTokens) as Model<Api>), provider: provider.id };
@@ -538,6 +541,7 @@ async function deliver(sessionId: string, runId: string, events: KumiRunEvent[])
     if (ev.type === "context_compacted") void compactionSpan(sessionId, taskLookup).catch((e) => warn("记压缩失败", e));
     // 首张卡片 / 首段文字的时刻（运行速度 span）；快速通道的卡片显示出来时发 fast_answer
     noteRunOutput(workspaceId, runId, ev as never);
+    noteTodayOutput(workspaceId, runId, ev as never);
     if (ev.type === "queue_updated") {
       lastInbox.set(runId, (ev.data.items as { entryId: string; kind: string; text: string }[]) ?? []);
       emitQueue(workspaceId, runId);
@@ -944,6 +948,12 @@ export async function runModelFor(ctx: Context, cfg: AgentConfig): Promise<{ pro
 
 /** 演示模式的回复：按 Agent 绑定的第一个技能与指标工具（与旧 harness 的 skills[0] 同口径）；返回清理函数 */
 export async function setDemoStream(ctx: Context, cfg: AgentConfig, tc: ToolContext, providerSid: string): Promise<() => void> {
+  // Kumi 落到演示模型 = 工作空间还没有可用的模型（乔布斯评审 P0-2）：不演示技能与示例工具，只回一句人话和一个下一步（server/demo.ts NO_MODEL）。
+  // 显式选了演示模型的自建 Agent 照旧走演示流程
+  if (cfg.system === "kumi") {
+    demoConfigs.set(providerSid, demoStream(undefined, undefined, { noModel: true }) as unknown as ProviderStreams["stream"]);
+    return () => void demoConfigs.delete(providerSid);
+  }
   let metricsTool: string | undefined;
   for (const tid of cfg.toolIds ?? []) {
     const r = await resource(ctx, tid, "tool").catch(() => null);
@@ -1123,16 +1133,18 @@ async function driveOnSession(o: DurableRunInput, s: HostedSession, provider: Re
       }
     } else {
       await beforeMainSubmit?.(runId);
+      // 首页「今天」（server/engine/today-answer.ts）：问今天要注意什么、从首页「看看 / 准备暂停」点进来——头一两轮系统代答（today_brief → 卡片 / 批量暂停）
+      const { planTodayAnswer, todayPrefill } = await import("../today-answer.ts");
+      const today = await startupStep("todayAnswer", () => planTodayAnswer(rec, o.content, new Set(initial.map((t) => t.name))));
       // 先接后答（server/engine/connect-first.ts）：问到的数要的平台在空间里没有可用的集成，按确定规则直接发起接入，不交给模型决定要不要反问。
       // 先于快速通道判断（r13：本体里有花费指标、但集成已经不可用时，快速通道代算只会失败、再交给模型）
       const { planConnectFirst, connectPrefill } = await import("../connect-first.ts");
-      const connect = await startupStep("connectFirst", () => planConnectFirst(rec, o.content, new Set(initial.map((t) => t.name))));
-      if (connect) wm.params.patch(providerSid, { prefill: connectPrefill(connect) });
-      else {
-        // 单指标问数的快速通道（server/engine/fast-answer.ts）：认出来就让 provider 层代答头两轮（compute_metric → show_card），之后照常交给模型
-        const fast = await startupStep("fastAnswer", () => planFastAnswer(rec, o.content, new Set(initial.map((t) => t.name))));
-        if (fast) wm.params.patch(providerSid, { prefill: fastPrefill(fast) });
-      }
+      const connect = today ? null : await startupStep("connectFirst", () => planConnectFirst(rec, o.content, new Set(initial.map((t) => t.name))));
+      // 单指标问数的快速通道（server/engine/fast-answer.ts）：认出来就让 provider 层代答头两轮（compute_metric → show_card），之后照常交给模型
+      const fast = today || connect ? null : await startupStep("fastAnswer", () => planFastAnswer(rec, o.content, new Set(initial.map((t) => t.name))));
+      if (today) wm.params.patch(providerSid, { prefill: todayPrefill(today) });
+      else if (connect) wm.params.patch(providerSid, { prefill: connectPrefill(connect) });
+      else if (fast) wm.params.patch(providerSid, { prefill: fastPrefill(fast) });
       const sub = await startupStep("submit", () => s.submit({ content: o.content as never, runId, requestId }, prelude)).catch((e) => {
         markPlaced(false);
         throw e;

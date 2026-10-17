@@ -545,5 +545,7 @@ const dict: Record<string, string> = {
   "凭据已保存，试调用通过，已自动发布": "Credentials saved, test call passed — published automatically",
   "还没发布：{reason}": "Not published yet: {reason}",
   "草稿：填好凭据、试调用通过后会自动发布，Kumi 马上就能用。": "Draft: once the credentials are in and a test call passes it's published automatically, so Kumi can use it right away.",
+  "还没取过数": "No data fetched yet",
+  "最近一次取数 {time}": "Last fetched {time}",
 };
 export default dict;

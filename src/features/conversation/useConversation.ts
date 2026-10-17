@@ -1004,6 +1004,8 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     live,
     /** 等我处理的确认与提问数（别人发起的运行里的确认不算，安全复审 K） */
     myAwaiting: myApprovals + myQuestions,
+    /** 其中等我回答的提问数（状态行全是提问时写「等你回答」） */
+    myQuestions,
     /** 等别人确认时那个人的名字（我这边没有要处理的确认时），步骤与状态行写「等待 <名字> 确认」 */
     approvalWaitingFor,
     /** 展开给 <Transcript> */

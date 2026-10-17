@@ -325,6 +325,8 @@ type TurnViewProps = {
   nextSteps?: readonly FastNextStep[];
   /** 问到没接的平台时给的「连接 X」「上传表格」（同一份数组：来自会话详情或运行事件） */
   connectOffers?: readonly ConnectOffer[];
+  /** 这一轮走的是单指标问数的快速通道：工作卡片做完后只留一个小勾（WorkCard compact） */
+  fast?: boolean;
   reviews?: ReadonlyMap<string, SessionReview>;
   cb: TurnCallbacks;
 };
@@ -434,6 +436,7 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
             liveWaitedMs={last ? v.liveWaitedMs : 0}
             liveWaitingSince={last ? v.liveWaitingSince : null}
             notes={last && internalNotes.length ? internalNotes : undefined}
+            compact={v.fast && !multi}
           />
         );
       }
@@ -745,6 +748,7 @@ export function Transcript(p: TranscriptProps) {
           sources={info?.sources}
           nextSteps={info?.fast?.nextSteps}
           connectOffers={info?.connectOffer?.offers}
+          fast={!!info?.fast}
           agent={agent}
           bylineName={by?.name}
           bylineColor={by?.color}

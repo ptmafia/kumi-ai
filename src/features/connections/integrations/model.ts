@@ -6,7 +6,8 @@
 import type { CredentialEnvelope, IntegrationAction, IntegrationConfig, Resource } from "../../../../shared/types";
 import type { Pill } from "@/components/ResourceRow";
 import { integrationTags } from "@/features/agents/capabilities";
-import { t } from "@/lib/i18n";
+import { localeTag, t } from "@/lib/i18n";
+import { formatTime } from "@/lib/format";
 
 export type CredentialScope = IntegrationConfig["credentialScope"];
 /** GET /integrations/:id/connection 与 GET /integrations/connections 的一项（server/integrations/credentials.ts） */
@@ -19,6 +20,8 @@ export type Connection = {
   redirectUri?: string;
   /** OAuth 集成还没登记 Client ID（K-02）：所有者完成设置之前谁都连不上 */
   setupRequired?: boolean;
+  /** 最近一次成功取数（毫秒；列表接口 GET /integrations/connections 才带，server/integrations/usage.ts） */
+  lastUsedAt?: number;
   /** 定义里声明的每个额外请求头填了没有（只有是否，值永不返回） */
   headers?: Record<string, boolean>;
   /** 声明了额外请求头时才有：主认证（授权 / Token / AWS Key）本身齐了没有；connected 还要求必填请求头都填了 */
@@ -70,16 +73,28 @@ export function connectionPill(c: Connection | undefined, r?: Pick<Resource, "da
     : { tone: "neutral", icon: "slash", label: mine ? t("你未连接") : t("未连接") };
 }
 
-/** 列表行的标签：状态（草稿 / 可用）、我的连接状态、认证方式、动作数 */
+/**
+ * 列表卡片的标签（乔布斯评审 P2-9）：只留人话——还是草稿时写「草稿」，再加连接状态（取到时）。
+ * 「已发布」、认证方式（Bearer Token / API Key）、动作数、slug、API 版本都收进详情抽屉。
+ */
 export function integrationPills(r: Pick<Resource, "data">, c: Connection | undefined): Pill[] {
   const tag = integrationTags(r);
   const conn = connectionPill(c, r);
-  return [
-    tag.draft ? { tone: "neutral", icon: "clock", label: tag.statusLabel } : { tone: "ok", icon: "check", label: tag.statusLabel },
-    ...(conn ? [conn] : []),
-    { tone: "neutral", icon: null, label: tag.authLabel },
-    { tone: "neutral", icon: null, label: tag.actionsText },
-  ];
+  return [...(tag.draft ? [{ tone: "neutral" as const, icon: "clock" as const, label: tag.statusLabel }] : []), ...(conn ? [conn] : [])];
+}
+
+/**
+ * 卡片右侧（乔布斯评审 P2-9）：最近一次成功取数（server/integrations/usage.ts）。今天只写时刻，更早的写日期与时刻；
+ * 从没取过写「还没取过数」；连接状态还没取到时不写。不再按绑定的 Agent 数写「未使用」——Kumi 与本体取数从不绑定集成。
+ */
+export function integrationUsageText(c: Connection | undefined, now = Date.now()): string | undefined {
+  if (!c) return undefined;
+  if (!c.lastUsedAt) return t("还没取过数");
+  const d = new Date(c.lastUsedAt);
+  const n = new Date(now);
+  const sameDay = d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth() && d.getDate() === n.getDate();
+  const time = sameDay ? d.toLocaleTimeString(localeTag(), { hour: "2-digit", minute: "2-digit", hour12: false }) : formatTime(c.lastUsedAt, now);
+  return t("最近一次取数 {time}", { time });
 }
 
 /** 搜索：名称、slug、说明，不分大小写 */

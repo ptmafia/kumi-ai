@@ -149,7 +149,8 @@ test("一句话建规则：确认卡带一句话、试跑「过去 30 天会提�
   assert.equal(res.fired, 1);
   const notes = (await repo(Notifications).find({ where: { workspaceId: ws, userId: me, kind: "ontology_rule" } })).map((n) => JSON.parse(n.data));
   assert.equal(notes.length, 1);
-  assert.deepEqual(notes[0].items, [{ oid: oid("C"), title: NAME.C }]);
+  // 对象编号连同这次的数一起存（首页「今天」与对话复用，fix/jobs-today）
+  assert.deepEqual(notes[0].items, [{ oid: oid("C"), title: NAME.C, values: { "daysInRow:platform_roas<1.5": 3 } }]);
 
   // 抽屉：我建的一条，今天提醒 1 次；句子里能改的数字
   const ov = await app.request(`/ontology/core/rules`, "GET");

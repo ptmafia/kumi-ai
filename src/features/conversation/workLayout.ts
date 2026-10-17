@@ -42,6 +42,17 @@ import { offLanguage, plainHumanText } from "../../../shared/human-text";
 import { isInternalNotice } from "./serverText";
 import { joinList, locale, t } from "@/lib/i18n";
 import { implementationLeaks } from "../../../shared/implementation-leak";
+import { AGENT_CREATOR_NAME, APP_CREATOR_NAME, INTEGRATION_CREATOR_NAME, MCP_CREATOR_NAME, ONTOLOGY_BUILDER_NAME, SKILL_CREATOR_NAME } from "../../../shared/builtin-skills";
+
+/** 搭建用的内置技能：步骤名就是在做的事（「接入数据」「新建本体」），照常列出 */
+const BUILD_SKILLS = new Set([SKILL_CREATOR_NAME, APP_CREATOR_NAME, INTEGRATION_CREATOR_NAME, MCP_CREATOR_NAME, AGENT_CREATOR_NAME, ONTOLOGY_BUILDER_NAME]);
+/**
+ * 读技能说明（load_skill / read_skill_file）是准备，不是在做的事：过程里不列成一行（乔布斯评审 P0-5：问「今天要注意什么」，
+ * 过程里出现「Marketing dashboard」「落地页诊断」，让人怀疑它在乱跑）。没成功的照常列出；搭建用的内置技能照常列出。
+ * 原始记录仍在运行详情（StepGroup、会话 JSON）里。
+ */
+export const quietStep = (s: Pick<Step, "toolName" | "args" | "status">): boolean =>
+  (s.toolName === "load_skill" || s.toolName === "read_skill_file") && s.status !== "error" && !BUILD_SKILLS.has(String((s.args as { name?: unknown } | undefined)?.name ?? ""));
 
 export type WorkRow = {
   id: string;
@@ -389,7 +400,13 @@ export function workLayout(turn: Turn, ended?: "failed" | "stopped" | "limited")
   });
   if (superseded.length) body.push({ type: "superseded", id: `superseded-${superseded[0].id}`, cards: superseded });
 
-  const finish = (list: WorkRow[], last: boolean): WorkRow[] => {
+  const finish = (all: WorkRow[], last: boolean): WorkRow[] => {
+    // 只有读技能说明的行不列（quietStep）；过程话下面挂着的也去掉
+    const list = all.flatMap((r) => {
+      if (!r.steps.some(quietStep)) return [r];
+      const steps = r.steps.filter((x) => !quietStep(x));
+      return r.text === null && !steps.length ? [] : [{ ...r, steps }];
+    });
     for (const r of list) {
       // 过程话露了实现细节：卡片上写步骤的人话标签（「执行命令」「搜索资产」），原话收进这一行的详情
       // 还在写的一句也查（写到一半就露了的不先闪出来，稳定性反馈 I5）：还没有步骤时先写「正在处理」，写完、步骤到了再换成步骤名

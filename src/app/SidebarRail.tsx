@@ -30,7 +30,13 @@ export function RailButton({
   active = false,
   toggle = false,
   className,
+  caption,
 }: {
+  /**
+   * 图标下面的一行小字（乔布斯评审 P2-11：1024 宽收成图标栏后，第一次用的人分不清「本体 / 资产库 / 自动化」的图标）：
+   * 团队分组与「探索应用」带上，悬停提示照旧
+   */
+  caption?: string;
   label: string;
   onClick: () => void;
   children: ReactNode;
@@ -52,9 +58,15 @@ export function RailButton({
           aria-keyshortcuts={keyshortcuts}
           data-sidebar-toggle={toggle || undefined}
           onClick={onClick}
-          className={cn("relative", active && "bg-selected text-ink hover:bg-selected", className)}
+          data-rail-caption={caption ? "" : undefined}
+          className={cn("relative", caption && "h-auto w-15 flex-col gap-0.5 px-0.5 py-1", active && "bg-selected text-ink hover:bg-selected", className)}
         >
           {children}
+          {caption && (
+            <span aria-hidden className="w-full truncate text-center text-micro font-normal">
+              {caption}
+            </span>
+          )}
         </Button>
       </TooltipTrigger>
       <TooltipContent side="right">
@@ -65,10 +77,18 @@ export function RailButton({
   );
 }
 
+/** 图标栏小字：比导航名短，窄栏里一行放得下（悬停提示与读屏仍是完整的导航名） */
+const RAIL_CAPTION: Record<ReturnType<typeof teamNav>[number]["key"], () => string> = {
+  ontology: () => t("rail::本体"),
+  assets: () => t("rail::资产库"),
+  automations: () => t("rail::自动化"),
+  connections: () => t("rail::连接"),
+};
+
 const Divider = () => <span aria-hidden className="my-1 h-px w-6 shrink-0 bg-border-strong" />;
 
 /**
- * 收起后的 48px 图标栏（不是浮在主区上的按钮——浮层按钮会盖住页面自己的控件）。分组与展开的侧栏一致（feat/sidebar）：
+ * 收起后的 64px 图标栏（团队分组与「探索应用」图标下带一行小字）（不是浮在主区上的按钮——浮层按钮会盖住页面自己的控件）。分组与展开的侧栏一致（feat/sidebar）：
  * 顶部（展开、通知铃铛、新会话、搜索）→ 团队（按角色裁剪）→ 应用（固定的应用、探索应用）→ 底部账号头像（账号菜单）。「最近」的会话收起时不显示。
  * 「等你处理」与「新结果」（第四轮走查）在搜索下面各占一个按钮，只在有的时候出现：图标上一个点（等你处理琥珀、新结果墨靛，
  * 与展开时会话行的标记同色），数量写在名字和悬停提示里（「N 项等你处理」「N 个新结果」）。
@@ -99,7 +119,7 @@ export function SidebarRail({
   const openRef = appRouteRef(route);
   const temp = openRef && current && current.info.ref === openRef && !pinned.some((p) => p.ref === openRef) ? { ...current.info, pinned: false } : null;
   return (
-    <aside className="flex h-full w-12 shrink-0 flex-col items-center gap-1 overflow-y-auto bg-surface-2 py-2.5">
+    <aside className="flex h-full w-16 shrink-0 flex-col items-center gap-1 overflow-y-auto bg-surface-2 py-2.5">
       {/* 收起时只放标志（展开时是标志 + 字标） */}
       <span className="flex size-8 shrink-0 items-center justify-center">
         <KumiMark size={20} title="Kumi" />
@@ -141,7 +161,7 @@ export function SidebarRail({
       )}
       <Divider />
       {teamNav().map((item) => (
-        <RailButton key={item.key} label={item.label} active={item.active(route)} onClick={() => go(item.route)}>
+        <RailButton key={item.key} label={item.label} caption={RAIL_CAPTION[item.key]()} active={item.active(route)} onClick={() => go(item.route)}>
           <item.icon />
         </RailButton>
       ))}
@@ -156,7 +176,7 @@ export function SidebarRail({
           <MoreHorizontal />
         </RailButton>
       )}
-      <RailButton label={t("探索应用")} active={route.name === "apps"} onClick={() => go({ name: "apps", tab: "discover" })}>
+      <RailButton label={t("探索应用")} caption={t("rail::应用")} active={route.name === "apps"} onClick={() => go({ name: "apps", tab: "discover" })}>
         <Compass />
       </RailButton>
       {/* 底部是账号头像（悬停提示名字与工作空间），点开就是展开时的账号菜单，向右弹出 */}

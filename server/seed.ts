@@ -87,7 +87,12 @@ export async function createWorkspace(
   locale: Locale = "zh",
   withExample = true,
   /** plan = "internal"：平台管理员建的工作空间直接进「内部」套餐（不是平台管理员时忽略，计费 B4） */
-  o: { plan?: "internal"; /** 创建者浏览器的时区（请求头 x-time-zone）：新公共本体、自动化按它（server/workspace-timezone.ts） */ timezone?: string } = {},
+  o: {
+    plan?: "internal";
+    /** 创建者浏览器的时区（请求头 x-time-zone）：新公共本体、自动化按它（server/workspace-timezone.ts） */ timezone?: string;
+    /** 新空间沿用模型时优先看的空间（发起创建时所在的空间；只是提示，授权按所有者身份判断，server/provider-inherit.ts）。undefined = 不沿用 */
+    inheritModelFrom?: string | null;
+  } = {},
 ) {
   const tr = (s: string) => translate(locale, s);
   const wid = id("ws"),
@@ -106,7 +111,13 @@ export async function createWorkspace(
     await createInitialSubscription(null, { id: wid, createdAt }, { id: userId, email: user?.email ?? "" }, locale, o);
   });
   // Kumi 模型（计费 B1）：平台配了托管模型时建「Kumi 模型」连接并设成默认，新工作空间不用填 Key 就能真跑；没配时照旧演示模型
-  await ensureKumiConnection(ctx, { locale });
+  const managed = await ensureKumiConnection(ctx, { locale });
+  // 平台没有托管模型时：只读沿用创建者自己管着的别的空间正在用的模型（不复制 Key、不要人确认；server/provider-inherit.ts）。
+  // 一个都没有时照旧是演示模型，首页给一句人话引导
+  if (!managed && o.inheritModelFrom !== undefined) {
+    const { inheritModel } = await import("./provider-inherit.ts");
+    await inheritModel(ctx, locale, o.inheritModelFrom).catch((e) => console.warn("[workspace] 沿用模型失败：" + (e instanceof Error ? e.message : String(e))));
+  }
   // 主助手 Kumi（单一主助手设计 §3.1）：每个工作空间自带一个；不再建示例 Agent，示例技能与示例工具留作工作空间能力（Kumi 直接能用）
   await ensureKumiAgent(ctx, locale);
   if (withExample) {

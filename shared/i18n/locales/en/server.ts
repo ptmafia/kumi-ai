@@ -720,5 +720,14 @@ const dict: Record<string, string> = {
   "「{name}」的授权失效了：在上面的卡片上点「去连接」，重新填一份 {platform} 的访问令牌（或重新授权）。接好后我会直接把「{question}」答完。": "“{name}” lost its authorization: click “Connect” on the card above and enter a new {platform} access token (or authorize again). Once it's connected I'll go straight on and answer “{question}”.",
   "工作空间里已经有「{name}」，只是还没连上，我接着用它：在上面的卡片上点「去连接」，填 {platform} 的访问令牌（系统用户令牌、只读权限就够；只在集成页面里填，我看不到）。填好、试调用通过会自动发布，接好后我会直接把「{question}」答完。\n\n手上只有花费表的话，也可以先在输入框上传表格，我按表算。": "“{name}” is already in this workspace — it just isn't connected yet, so I'll use it: click “Connect” on the card above and enter your {platform} access token (a system user token with read-only access is enough; it's entered on the integration page and I never see it). Once it's in and a test call passes it's published automatically, and I'll go straight on and answer “{question}”.\n\nIf all you have is a spend sheet, you can also upload it in the message box and I'll work from that.",
   "帮我接入 {platform} 的数据": "Connect my {platform} data",
+  "沿用的模型由来源工作空间维护，不能在这里修改": "This model comes from another workspace and is managed there, so it can't be changed here",
+  "你管理的其他工作空间里还没有能沿用的模型": "None of the other workspaces you own has a model you can use here yet",
+  "这个模型是沿用别的工作空间的，不能再复制；请到来源工作空间里复制": "This model comes from another workspace and can't be copied again. Copy it from that workspace instead",
+  "「{workspace}」在用的模型": "Model from \"{workspace}\"",
+  "沿用的模型由来源工作空间维护，不能在这里新建或修改": "Models from another workspace are managed there and can't be created or changed here",
+  "audit::沿用其他工作空间的模型": "Used a model from another workspace",
+  "audit::模型被其他工作空间沿用": "Model used by another workspace",
+  "沿用的模型由来源工作空间维护，不能在这里改配置测试": "This model comes from another workspace and is managed there, so it can't be tested with changed settings here",
+  "改了服务地址或协议，请重新填写 API Key": "You changed the service address or protocol. Enter the API key again",
 };
 export default dict;

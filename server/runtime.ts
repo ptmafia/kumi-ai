@@ -145,9 +145,11 @@ export function repairTranscript(messages: any[]) {
 }
 export function modelFor(
   provider: Resource,
-  modelId: string,
+  modelId0: string,
   maxTokens: number,
 ): Model<any> {
+  // 沿用来的连接锁定来源的模型（安全复核 2，server/provider-inherit.ts lockedModelId）
+  const modelId = (provider.data as { inherited?: unknown } | undefined)?.inherited ? String(provider.data.model ?? "") : modelId0;
   if (provider.data.protocol === "kumi") {
     // 计费 B1：Kumi 模型（平台托管）——元数据取托管目录；空 = 本区域默认模型。不在本区域、上游没配 Key 的模型不能用
     const wanted = modelId || "";
@@ -488,7 +490,14 @@ export async function testProviderDraft(ctx: Context, b: { id?: string; name: st
   const data = await validateResource(ctx, "provider", b.data);
   if (data.baseUrl) await validateUrl(data.baseUrl);
   const existing = b.id ? await resource(ctx, b.id, "provider") : null;
-  const apiKey = b.secret?.trim() || (existing ? await resourceSecret(ctx, existing.id) : "");
+  // 安全复核 1：沿用别的空间的模型（server/provider-inherit.ts）不能经「先测再存」测——否则可以带上任意地址，把来源空间的 Key 发出去；
+  // 要测就用 POST /providers/:id/test（按存着的配置测）
+  if (existing && (existing.data as { inherited?: unknown } | undefined)?.inherited) fail(403, "沿用的模型由来源工作空间维护，不能在这里改配置测试");
+  // 复用已存的 Key 只限协议、地址、内置服务商都没变；任何一项变了必须填新的 Key（不能把旧 Key 发到新地址）
+  const sameTarget = (x: Record<string, unknown> | undefined) => !!x && x.protocol === data.protocol && String(x.baseUrl ?? "") === String(data.baseUrl ?? "") && String(x.builtinProvider ?? "") === String(data.builtinProvider ?? "");
+  const reuse = !b.secret?.trim() && existing && sameTarget(existing.data as Record<string, unknown>);
+  if (!b.secret?.trim() && existing && !reuse) fail(400, "改了服务地址或协议，请重新填写 API Key");
+  const apiKey = b.secret?.trim() || (reuse ? await resourceSecret(ctx, existing!.id) : "");
   if (!apiKey) fail(400, "请填写 API Key；无密钥的本地兼容服务可以填 local");
   return testProviderConfig({ ...(existing ?? { id: "provider_draft", workspaceId: ctx.workspaceId, kind: "provider", hasSecret: true, createdAt: 0, updatedAt: 0 }), name: b.name, data } as Resource, apiKey);
 }

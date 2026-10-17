@@ -65,7 +65,7 @@ test("静态渲染：加载中有两行占位（不跳动）、标题「今天�
   assert.equal((html.match(/data-slot="skeleton"/g) ?? []).length, 2);
 });
 
-test("没取到的数据：一行写明平台与原因、整类没取到写哪类没法提醒；点开是完整列表（悬停 title 同样）；没有缺口时不渲染，旧结果只有 partial 时写笼统的一句", async () => {
+test("没取到的数据：一行只说什么没取到、下个整点再看（不写「平台超时」「指标数据」这类机器话）；点开是完整列表写人话原因与哪类这次没法提醒（悬停 title 同样）；没有缺口时不渲染，旧结果只有 partial 时写笼统的一句", async () => {
   const { GapsNote } = await import("../src/features/home/Today.tsx");
   const gaps = [
     { check: "stock" as const, platform: "Shopify", reason: "timeout" as const, whole: true },
@@ -74,10 +74,11 @@ test("没取到的数据：一行写明平台与原因、整类没取到写哪�
   ];
   const html = renderToStaticMarkup(h(GapsNote, { gaps, partial: true }));
   assert.match(html, /<details data-today-gaps/);
-  assert.match(html, /Shopify 库存（平台超时）、目标进度（出错）等 3 项这次没取到，「主推商品库存」这次没法提醒；下一个整点会再试/);
+  assert.match(html, /Shopify 库存、目标进度等 3 项这次没取到，下个整点再看/);
+  assert.doesNotMatch(html, /平台超时|平台限流|指标数据|出错）/);
   assert.equal((html.match(/<li>/g) ?? []).length, 3);
-  assert.match(html, /<li>目标进度：出错<\/li>/);
-  assert.match(html, /title="Shopify 库存：平台超时 · 「主推商品库存」这次没法提醒\n目标进度：出错\nMeta 指标数据：平台限流"/);
+  assert.match(html, /<li>目标进度：平台这次出错了<\/li>/);
+  assert.match(html, /title="Shopify 库存：平台这次响应太慢，这次没法提醒「主推商品库存」\n目标进度：平台这次出错了\nMeta 关键指标：平台这会儿请求太多"/);
   assert.equal(renderToStaticMarkup(h(GapsNote, { gaps: [], partial: false })), "");
   assert.match(renderToStaticMarkup(h(GapsNote, { gaps: [], partial: true })), /有的数据这次没取到/);
 });

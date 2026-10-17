@@ -14,7 +14,7 @@ import { applyChanges, ChangeApplyError, diffDefs, normalizeChange, parseOwner, 
 import { scopedLint } from "../../shared/ontology/lint.ts";
 import { lintExpr } from "../../shared/ontology/expr.ts";
 import { validateDef, type ExprCheck } from "../../shared/ontology/validate.ts";
-import { type StructureProblem, completeChange, dimensionAccepted, dimensionsFor, entityDimensions, newStructureProblems, proposedTypesOf, shapeProblems, structureRefusalText, tidyChangeArg, withoutDuplicates, extensionShapeProblems } from "../../shared/ontology/structure-check.ts";
+import { type StructureProblem, completeChange, dimensionAccepted, dimensionsFor, entityDimensions, newStructureProblems, proposedTypesOf, shapeProblems, splitUsesLists, structureRefusalText, tidyChangeArg, withoutDuplicates, extensionShapeProblems } from "../../shared/ontology/structure-check.ts";
 import {
   changeCounts,
   changeItem,
@@ -393,6 +393,8 @@ async function planChangeSetOnce(ctx: Context, args: ChangeSetArgs, o: { locale?
     throw e;
   }
   if (!Array.isArray(args.changes) || !args.changes.length) return { ok: false, refusal: "changes 是空的：至少给一条变更。" };
+  // 一条引用里写了一组类型：拆开（工具参数在 prepareChangeSetArgs 已拆过；直接调用时同样处理）
+  if (Array.isArray(args.changes) && args.changes.some((c) => !!c && typeof c === "object" && (c as { kind?: unknown }).kind === "uses" && Array.isArray((c as { value?: unknown }).value))) args = { ...args, changes: splitUsesLists(args.changes) };
   const skip = new Set(args.skip ?? []);
   const submitted: { c: ChangeOp; i: number }[] = [];
   // 能确定的先补上（propose_type_from_data 给过的类型、指标的时区 / 币种……），不退回（真实模型走查 8）

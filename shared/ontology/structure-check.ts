@@ -184,6 +184,19 @@ export function splitExtensionBatches(changes: unknown[]): unknown[] {
   });
 }
 
+/**
+ * 一条引用（kind: uses）里写了一组类型（value: ["order", "shop"]，fix/build-from-pack 复测 ds D2：name 写成了一个不存在的名字）：
+ * 拆成每个类型一条引用，name 就是类型名。没有这种写法时原样（不改传入的数组）。
+ */
+export function splitUsesLists(changes: unknown[]): unknown[] {
+  return changes.flatMap((raw) => {
+    if (!isObj(raw) || raw.kind !== "uses" || !Array.isArray(raw.value)) return [raw];
+    const names = [...new Set((raw.value as unknown[]).filter((x): x is string => typeof x === "string" && !!x.trim()).map((x) => x.trim()))];
+    if (!names.length) return [raw];
+    return names.map((n) => ({ ...raw, name: n, value: n }));
+  });
+}
+
 /** 表达式里的 and / or / not、单个 =、<> 换成本体表达式的写法（引号里的字不动） */
 export function normalizeLogic(expr: string): string {
   const parts = expr.split(/('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")/);

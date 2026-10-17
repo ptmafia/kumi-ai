@@ -129,6 +129,11 @@ test("场景里 op: add 公共本体已有的指标、算法不同：存成这�
   assert.equal(p.data.split, undefined, "不拆成公共本体变更");
 });
 
+test("一条引用里写了一组类型（value 是数组、name 是随便起的）：拆成每个类型一条引用", async () => {
+  const p = ok(await plan([{ op: "add", kind: "uses", name: "daily_watch", value: ["store", "store_event"], reason: "按天看活动" }]));
+  assert.deepEqual([...(p.target.after.uses ?? [])].sort(), ["store", "store_event"]);
+});
+
 test("和草稿现在一样的提交：标成「没有要保存的」（unchanged），不当成错误", async () => {
   const p = ok(await plan([ownMeasure(), ownMetric()]));
   const { saveChangeSet } = await import("../server/ontology/change-set.ts");

@@ -77,12 +77,21 @@ test("只有公共本体已有的指标：退回说明场景直接能用，不�
   if (!p.ok) assert.match(p.refusal, /公共本体里已经有.*预算合计/);
 });
 
-test("op: add 撞上公共本体已有、只是说明不同：退回，写明不同之处和改法", async () => {
+test("op: add 撞上公共本体已有、只是说明不同（fix/build-from-pack）：不退回，场景按公共本体的用，这一条不随场景保存、也不改公共本体", async () => {
   const p = await planChangeSet(owner, { target: sc.id, changes: [{ op: "add", kind: "metric", name: "budget_total", value: { ...budget(), description: "所有营销活动的预算加起来（¥）" } }, ownMetric()] });
+  assert.ok(p.ok, p.ok ? "" : p.refusal);
+  if (!p.ok) return;
+  assert.equal(p.data.split, undefined);
+  assert.deepEqual(p.data.groups.flatMap((g) => g.items).map((i) => i.name), ["budget_avg"]);
+  assert.ok(p.notes.some((n) => /预算合计/.test(n)), p.notes.join("\n"));
+});
+
+test("op: add 撞上公共本体已有的度量、算法不同：退回，写明不同之处和改法", async () => {
+  const m = coreDef().measures[0] as unknown as Record<string, unknown>;
+  const p = await planChangeSet(owner, { target: sc.id, changes: [{ op: "add", kind: "measure", name: "budget_sum", value: { ...m, agg: "max" } }, ownMetric()] });
   assert.equal(p.ok, false);
   if (!p.ok) {
     assert.match(p.refusal, /预算合计/);
-    assert.match(p.refusal, /业务说明/);
     assert.match(p.refusal, /"op": "update"/);
   }
 });

@@ -2,7 +2,7 @@ import { msg, NEW_SESSION_NAME, NEW_SESSION_NAMES, translate, type Locale } from
 import { CONFIG_LIST_KINDS, agentRefIds, sessionArtifacts, useOntologyApi, withHiddenRefs, withKumiAccess } from "./store";
 import { requestLocale, requestTimeZone } from "./locale.ts";
 import { timingSafeEqual } from "node:crypto";
-import { claimHomeUploads, deleteHomeUpload, deletePendingUpload, listHomeUploads, peekHomeUploads, readHomeUpload, readUpload, saveHomeUpload, saveUpload, FILE_MAX_BYTES } from "./engine/uploads";
+import { claimHomeUploads, deleteHomeUpload, deletePendingUpload, listHomeUploads, peekHomeUploads, readHomeUpload, readUpload, saveHomeUpload, saveUpload, prefetchUploadPii, FILE_MAX_BYTES } from "./engine/uploads";
 import { removeFromScope, scopeView } from "./engine/references";
 import { REFERENCE_MAX_COUNT } from "../shared/references";
 import { hiddenAgentIdsOf, assistantSettingsOf, isKumiConfig, kumiApprovalFlags, kumiPermissionsOf, parseSessionBuild, userAutoApproveOf } from "../shared/assistant.ts";
@@ -1729,6 +1729,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         // 存成待发送，发消息时 POST runs 的 attachments 按 id 认领
         if (s.archived) fail(409, "请先取消归档再继续会话");
         const meta = await saveUpload(ctx, s.id, await uploadBody(req, url));
+        // 表格附件：先问一次哪些列是个人信息（按表头 + 形状缓存），发消息时内联打码不用再等（WP3）
+        prefetchUploadPii(ctx, s.id, meta);
         return send(res, { id: meta.id, name: meta.name, mimeType: meta.mimeType, size: meta.size }, 201);
       }
       if (method === "DELETE" && parts[2] === "uploads" && parts[3] && parts.length === 4) {

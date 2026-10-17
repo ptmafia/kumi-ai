@@ -94,6 +94,7 @@ function maskValue(s: string): string {
   const f = formatOf(s);
   if (f === "email") return String(maskPii({ pii: "contact", type: "email" }, s));
   if (f === "phone") return String(maskPii({ pii: "contact", type: "phone" }, s));
+  if (f === "national_id") return String(maskPii({ pii: "personal", type: "text" }, s));
   return s.length > 80 ? s.slice(0, 80) + "…" : s;
 }
 

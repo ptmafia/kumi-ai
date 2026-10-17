@@ -214,6 +214,14 @@ fix/mcp-notice-on-use → fix/reply-language → fix/locale-numbers → fix/jobs
 - **稳定性**：能力 3（上传建模）、能力 8；ML-upload（ko、de、pt 的上传表）。
 - **依赖**：fix/locale-numbers（values.ts）、WP1、WP2。
 - **冲突**：values.ts 先由 locale-numbers 改。
+- **交付时的补充与裁定**（lang/wp3-pii，细节见 `docs/ARCHITECTURE.md`「列的个人信息（WP3）」，对照见 `docs/product-review/stability-lang-wp3/`）：
+  - **列名词表保留作快路，不删**：本节「规则（列名词表保留作快路）」与隐私关口「原本会拦下的不能变成不拦」一致——删掉后决策服务答「不是」或没有决策服务时，中英日原来认得出的列会漏。删掉的是它「没命中 = 不是个人信息」的角色：没命中时交给决策服务与声明，决策服务没答标未判定。三处词表（profile / pii-text / classify）都改写成快路注释，lint 基线收紧 11 处。
+  - **pii_columns 默认 on**（E-decide-pii 15 种写法召回 ≥ 95%；另跑 `run-pii-tables.ts`：11 种语言各一张真实写法的上传表、两轮，个人信息列 92 / 92、误报 0 / 60）。
+  - **未判定的边界**：只在开关 on、决策服务 timeout / error / aborted / 某列没答时出现；没有分类器（unavailable）、shadow、off 不出现（和原来一样只看规则）——不然没配决策服务的部署每次导入都要同意。模型声明过（含 none）的列不算未判定。执行导入（runImport）时不因未判定挡住。
+  - **读表格时名字不打**：决策服务的 identity 分不出名字和证件号，按样本形状分——数字形状（证件号、生日）全打，名字形状不打，与原来「姓名不打」一致；本体里 identity 一律存成 personal（打码）。
+  - **范围比本节多两处**：内联进用户消息的小 CSV / TSV（原来只按整段文字打码，列名规则也没用上）按列打码后重新写成 CSV；上传表格附件时先问一次决策服务（命中缓存，不占首字）。自动应用新属性（#104）在 `autoApply` 里问决策服务（`ClassifyOptions.piiLooks`），classify 本身仍是同步的纯函数。
+  - **电话**：libphonenumber 多地区试会把金额 / 日期认成电话，加了约束（见架构文档）；原来的三种结构写法照旧算（只升）。工作空间地区由本体时区推出。
+  - **没做**：沙箱 `bash` / `read`、MCP 结果里的本地写法电话（整段文字里认电话误报太多）；集成样本字段仍只按列名与格式。
 
 ### WP4 记忆写入与定义（P0，G2）
 

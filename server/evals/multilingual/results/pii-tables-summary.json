@@ -1,0 +1,124 @@
+{
+ "model": "typesafe/jev-1.14",
+ "when": "2026-10-17T23:03:07.486Z",
+ "rounds": 2,
+ "usd": 0.0015,
+ "langs": {
+  "ko": {
+   "piiCols": 14,
+   "recallUnion": 100,
+   "recallRuleOnly": 42.9,
+   "recallJevOnly": 100,
+   "levelExact": 100,
+   "falsePositives": [],
+   "unanswered": 0,
+   "missed": []
+  },
+  "de": {
+   "piiCols": 12,
+   "recallUnion": 100,
+   "recallRuleOnly": 16.7,
+   "recallJevOnly": 100,
+   "levelExact": 100,
+   "falsePositives": [],
+   "unanswered": 0,
+   "missed": []
+  },
+  "pt-BR": {
+   "piiCols": 10,
+   "recallUnion": 100,
+   "recallRuleOnly": 40,
+   "recallJevOnly": 100,
+   "levelExact": 100,
+   "falsePositives": [],
+   "unanswered": 0,
+   "missed": []
+  },
+  "es": {
+   "piiCols": 10,
+   "recallUnion": 100,
+   "recallRuleOnly": 20,
+   "recallJevOnly": 100,
+   "levelExact": 100,
+   "falsePositives": [],
+   "unanswered": 0,
+   "missed": []
+  },
+  "id": {
+   "piiCols": 10,
+   "recallUnion": 100,
+   "recallRuleOnly": 40,
+   "recallJevOnly": 100,
+   "levelExact": 100,
+   "falsePositives": [],
+   "unanswered": 0,
+   "missed": []
+  },
+  "vi": {
+   "piiCols": 6,
+   "recallUnion": 100,
+   "recallRuleOnly": 33.3,
+   "recallJevOnly": 100,
+   "levelExact": 100,
+   "falsePositives": [],
+   "unanswered": 0,
+   "missed": []
+  },
+  "th": {
+   "piiCols": 6,
+   "recallUnion": 100,
+   "recallRuleOnly": 33.3,
+   "recallJevOnly": 100,
+   "levelExact": 100,
+   "falsePositives": [],
+   "unanswered": 0,
+   "missed": []
+  },
+  "fr": {
+   "piiCols": 6,
+   "recallUnion": 100,
+   "recallRuleOnly": 33.3,
+   "recallJevOnly": 100,
+   "levelExact": 100,
+   "falsePositives": [],
+   "unanswered": 0,
+   "missed": []
+  },
+  "ja": {
+   "piiCols": 6,
+   "recallUnion": 100,
+   "recallRuleOnly": 100,
+   "recallJevOnly": 100,
+   "levelExact": 100,
+   "falsePositives": [],
+   "unanswered": 0,
+   "missed": []
+  },
+  "zh": {
+   "piiCols": 6,
+   "recallUnion": 100,
+   "recallRuleOnly": 100,
+   "recallJevOnly": 100,
+   "levelExact": 100,
+   "falsePositives": [],
+   "unanswered": 0,
+   "missed": []
+  },
+  "en": {
+   "piiCols": 6,
+   "recallUnion": 100,
+   "recallRuleOnly": 33.3,
+   "recallJevOnly": 100,
+   "levelExact": 100,
+   "falsePositives": [],
+   "unanswered": 0,
+   "missed": []
+  }
+ },
+ "total": {
+  "piiCols": 92,
+  "recallUnion": 100,
+  "falsePositives": 0,
+  "negatives": 60
+ }
+}

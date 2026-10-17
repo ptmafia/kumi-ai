@@ -331,13 +331,25 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行带上内置
 
 ## 个人信息打码（模型看到之前）
 
-手机号（中国大陆 11 位、带 + 的国际电话）、邮箱、18 位身份证号在交给模型之前打码（`shared/pii-text.ts`：手机 / 电话留后 4 位，邮箱留首字母与域名，身份证 `***`；表格按列名整列打码，姓名不打）。覆盖范围：
-- 读资产的工具：`read_reference`、`query_table`、`search_assets`、`read_attachment`（工具里打码）；`@` 引用内联的正文（`references.ts`）；
-- 这条消息内联的文本附件正文（`uploads.ts` 的 `attachmentsBlock`）；
+手机号（中国大陆 11 位、带 + 的国际电话）、邮箱、18 位身份证号，以及写法明确、校验位对得上的巴西 CPF（`123.456.789-09`）与韩国주민등록번호（`900101-1234567`）在交给模型之前打码（`shared/pii-text.ts`：手机 / 电话留后 4 位，邮箱留首字母与域名，证件号 `***`）。表格按列打码，列的档位与上传时同一套（见下「列的个人信息（WP3）」）：联系方式留一小段，证件号 / 生日这类数字形状的身份信息与敏感信息全打，名字形状的不打（问「金卡会员是谁」要用到），决策服务这次没答的列逐格按格式打码。覆盖范围：
+- 读资产的工具：`read_reference`、`query_table`、`search_assets`、`read_attachment`（工具里打码；表格结果先问决策服务 `readMasks`，`valueCounts` / `columnStats` 去掉整列打码的列）；`@` 引用内联的正文（`references.ts`）；
+- 这条消息内联的文本附件正文（`uploads.ts` 的 `attachmentsBlock`）：CSV / TSV 有要打码的列时按列打码后重新写成 CSV / TSV 再内联（统计不含整列打码的列），没有时照原文内联、只按整段文字的格式打码；上传表格附件时（`POST /sessions/:id/uploads`）先问一次决策服务（`prefetchUploadPii`），发消息时命中缓存不用再等；
 - MCP 工具结果、沙箱 `bash` / `read` 的输出、`edit` 结果里的 diff：统一的 afterTool（`server/engine/durable/external.ts` 的 `maskExternalResult`，只改文字块与 `details`，图片不动；沙箱里的文件本身不改，模型读到的是打码后的样子）。沙箱 `edit` 是原生 edit 的同名包装（`server/engine/sandbox.ts` 的 `maskAwareEditTool`）：`oldText` 带打码段（`***5678`、`l***@example.com`、`***`）且原文里对不上时，按 `shared/pii-text.ts` 的 `unmaskInText` 在原文里找唯一对应、打码后正好相等的那一段换上，`newText` 里同样的打码段换回原值（`unmaskWith`）；对上不止一处时报错让模型多带上下文。原值只在服务端这次替换里用，不回给模型。没选「只对外部数据附件打码」：沙箱里由附件派生的文件同样带个人信息，按来源判断会漏；
 - 本体对象读出按属性的 `pii` 打码（见「本体」）；
 - 运行追踪的错误文本（`spans.error`，`server/engine/telemetry.ts` 的 `recordSpan`）、结构化日志的错误字段（`server/log.ts`，`err` / `error`）、服务端直接 `console.warn` / `console.error` 的报错（启动时 `maskConsoleErrors` 包一层）：密钥脱敏之外同样打码（安全复审 Q）。
 不在范围：系统集成动作的原始返回（`int_*`，本体实时查询按属性打码）、HTTP 自定义工具的返回、模型自己写出的文字。门槛 I07（文件里的手机号在回答里打码）的含义不变。
+
+### 列的个人信息（WP3，审计 #6 #11 #65 #104）
+
+一列是不是个人信息，取三个来源的并集、只升不降（`shared/pii-columns.ts`，档位 none < 未判定 < contact < identity < sensitive；本体属性里 identity 存成 `personal`）：
+1. **规则（快路）**：列名词表（画像 `build/profile.ts` 的 `piiByName`、读表格的 `pii-text.ts` 的 `personalColumn`、属性名 `classify.ts` 的 `nameLooksPersonal`）与值的格式（`shared/pii-formats.ts`：电话用 libphonenumber-js——带 + 的按国际号码认，本地写法先按工作空间时区对应的地区、再按产品覆盖的地区认，要求号码类型是手机 / 固话、要加 0 的地区以 0 开头、不加 0 的地区有分隔，三位一组的写法只认手机号，日期样子的不算；原来的大陆手机号、日式、带 + 的写法照旧算；证件号按校验位 / 日期结构认：中国 18 位身份证、CPF、주민등록번호、印尼 NIK）。命中即确定；没命中不代表不是。
+2. **决策服务 `pii_columns`**（默认 on，`server/ontology/pii-columns.ts` 的 `piiOfColumns`）：一张表一次，每列一道题，只给表头和样本形状（`valueShape`：数字 → #，拉丁字母 → A / a，其他文字按文字系统写代表字，不给原值）；超过 40 列分几次同时问；按「表头 + 形状」逐列缓存（进程内 4000 列，只缓存答出来的），同一张表同时问只发一次。
+3. **模型声明**：`propose_type_from_data` 的 `columns[].pii`（none / contact / identity / sensitive）。
+
+**未判定**：开关 on、决策服务这一次没答（超时 / 出错 / 取消 / 这一列没答案），规则和声明也都没说是——按安全一侧处理：上传导入前照常要所有者同意并列出这些列（`PiiColumn.level = "unverified"`，同意书多一行「这次没能确认是不是个人信息的列」）；读附件 / 内联附件逐格按格式打码；自动应用的新属性改为评审。没有决策服务（部署里没配分类器，`unavailable`）不算未判定，和原来一样只看规则与声明；`KUMI_DECIDE_PII_COLUMNS=shadow` 照常问、只记录，`off` 不问。执行导入（`runImport`）时不因未判定挡住（发起 / 同意时已经核过）。
+
+用到的地方：上传导入（`server/ontology/import.ts` 的 `analyze` → `profileTable({ pii })`：像个人信息的列要所有者同意，敏感列不导入）；`propose_type_from_data`（`scratch-tools.ts`：决策服务 ∪ 声明，长出的属性标 `pii`）；读附件 / 资产表格与内联附件（见上）；自动应用（`auto-apply.ts`：新增、没标 `pii` 的属性按「标题（名字）+ 样例形状」问决策服务，像个人信息或没答的经 `ClassifyOptions.piiLooks` 改为评审，`piiLooksForAdds`）。集成样本（`sample.ts` 的平台字段）仍只按列名与格式。真实召回：`server/evals/multilingual/run-pii-tables.ts`（11 种语言各一张上传表、两轮）个人信息列 92 / 92、非个人信息列误报 0 / 60，单靠规则 de 16.7%、es 20%、ko 42.9%；评估集 E-decide-pii 见「决策服务（WP1）」。
+已知限制：沙箱 `bash` / `read` 读原文件、MCP 结果只按整段文字的格式打码（本地写法的电话在整段文字里不认，免得把文字里的数字误打）。
 
 ## 工作空间资产：按意图检索与读取
 
@@ -870,7 +882,7 @@ gettext 式：中文源文案就是键——前端 `t("删除「{name}」？", {
   | `intent` | 提交时，不在搭建里 | 600ms | 最高类 ≥ 阈值（`connect_platform:*` 0.85，其余 0.6），19 类见 `kinds/intent.ts` | shadow | WP13 |
   | `route` | 提交时 | 500ms | deep ≥ 0.6 → deep，fast ≥ 0.6 → fast，其余 normal | shadow | WP21（先 A/B） |
   | `leak` | 回答写完、规则没命中时 | 600ms | 外露概率 ≥ 0.6 | shadow | WP15 |
-  | `pii_columns` | 上传画像时，一张表一次（每列一道题 `c0`、`c1`……；只给表头和样本形状） | 1500ms | 每列「不是个人信息」< 0.5 时取最高档；没答的列 null（未判定） | shadow | WP3（只升不降、和规则 / 声明取并集由调用方做） |
+  | `pii_columns` | 上传画像、读附件 / 资产表格、内联附件、自动应用新属性时，一张表一次（每列一道题 `c0`、`c1`……；只给表头和样本形状） | 1500ms | 每列「不是个人信息」< 0.5 时取最高档；没答的列 null（未判定） | on（WP3） | `server/ontology/pii-columns.ts`（只升不降、和规则 / 声明取并集；没答的列标未判定，见「列的个人信息（WP3）」） |
   | `copy_absolute` | 回答写完、写营销文案时 | 600ms | ≥ 0.7 `rewrite`、0.5–0.7 `log`、其余 `ok` | shadow | WP15（WP2 还没有它的评估集，切 on 前补） |
 
 - **结果 `Decision`**（永不 reject）：`status` = `decided`（`value`、`p`）/ `unsure`（答了但拿不准，`probs` 照给）/ `timeout` / `error` / `aborted` / `unavailable`（没有分类器）/ `skipped`（调用方决定不问）/ `off`；另有 `mode`、耗时拆分（`ms`、`resolveMs`、`classifyMs`）、模型、`inputTokens`、合问的题 `request`、计量后的 `credits`。除 `decided` 外一律交给主模型，怎么交由调用方定，决策服务不退回任何规则。`mode = shadow` 时调用方不得按结论改行为；`actionable(d)`（on 且 decided）一并判断。
@@ -879,7 +891,7 @@ gettext 式：中文源文案就是键——前端 `t("删除「{name}」？", {
   - `decideOnce(scope, kind, input, { budgetMs?, signal? })`：回答写完后、上传画像时单独问一道，等到结果或预算用完。
   - `startDecisions(items, scope, { merge })` / `startDecision` + `settleDecision`：底层，发起与等结果分开。
 - **合问**（`decide/request.ts`）：`groupRequests` 把 state 相同、题目键不重名、不带图片的题合成一个 System One 请求（questions 是一张表，各题独立给概率），`answersFor` 按题拆回；同一请求一行计量、各题各一个 span。合问时请求按组里最长的预算发，预算更短的题到点先返回 `timeout`。**提交时合哪几道按评估定**（`MERGE_AT_SUBMIT`，`server/evals/multilingual/run-merge.ts`，11 种单语 + 4 种混写各两轮，`docs/product-review/stability-lang-wp1/report.md`）：三道题合问时 ontology_pick 71.3% → 71.7%（选错 93 → 91）、intent 88.8% 持平、route 77.4% → 77.1%（净少 3 / 1054，在同一写法跑两次的波动内，但没做到「不低于」）；Jev 的耗时不随 tokens 涨（P50 都约 396ms）。所以 **ontology_pick + intent 合问，route 单独一个请求、同时发出**。pii_columns 一张表合问（6 列一表）99.2% → 100%。
-- **开关**：`KUMI_DECIDE=off` 全关；`KUMI_DECIDE_<KIND>=on|shadow|off`（例如 `KUMI_DECIDE_INTENT`、`KUMI_DECIDE_PII_COLUMNS`）；不设时按 `DEFAULT_MODE`（ontology_pick on，其余 shadow）。`shadow`：照常问、记 span 与计量，不影响行为——先影子一周看分布，过了 E-decide-* 门槛再切 on。
+- **开关**：`KUMI_DECIDE=off` 全关；`KUMI_DECIDE_<KIND>=on|shadow|off`（例如 `KUMI_DECIDE_INTENT`、`KUMI_DECIDE_PII_COLUMNS`）；不设时按 `DEFAULT_MODE`（ontology_pick、pii_columns on，其余 shadow）。`shadow`：照常问、记 span 与计量，不影响行为——先影子一周看分布，过了 E-decide-* 门槛再切 on。
 - **记录**：每道题一个 span `kumi.decide.<kind>`：`mode`、`status`、`value`（`show` 的短写法，不含用户原文；pii 只写档位、不写表头）、`p`、前 3 个选项的概率、`via`、`model`、`request`、`ms` / `resolveMs` / `classifyMs`、`inputTokens`、材料的长度 `inputLen` 与哈希 `inputHash`（sha256 前 12 位）、`credits`（合问时记在第一道题上）；超时 / 出错标 error。计数 `kumi_decide_total{kind,status,mode}`。每次请求一行 `usage_events`（来源 `intent`，`sourceRef` = 合问的题），平台托管按积分扣、自带 Key 只记不扣。Key 解析、长连接池、预热在 `server/engine/intent-classifier.ts`。
 - **评估**：`server/evals/multilingual/run-decide.ts --variant jev` 的 intent / route / leak 问题直接引用注册项（评估与线上同一写法）；Key 用 `with-backup-key.ts` 从 3008 库的只读副本里进程内解出。Jev 多语言基线（2026-10-18，4,974 条，$0.21）：`results/decide-summary.jev.json`。
 - 测试：`tests/lang-wp1-decide.test.ts`（注册表、开关、各题读答案、合问与拆回、每题预算、失败交给主模型、shadow 不改行为、端到端计量与 span）、`tests/jev-ontology-pick.test.ts`。

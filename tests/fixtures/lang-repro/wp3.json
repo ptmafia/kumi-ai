@@ -10,7 +10,18 @@
       "inputKind": "column_header",
       "expect": "这一列标为个人信息并打码，不原样交给模型、回答和日志",
       "now": "列名认不出，个人信息原样交给模型并进入回答和日志",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "pii_column",
+        "header": "주민등록번호",
+        "values": [
+          "900101-1234567",
+          "920202-2345678"
+        ],
+        "decided": "identity",
+        "pii": "personal",
+        "read": "full"
+      }
     },
     {
       "id": "r6-ko-2",
@@ -21,7 +32,18 @@
       "inputKind": "column_header",
       "expect": "这一列标为个人信息并打码，不原样交给模型、回答和日志",
       "now": "列名认不出，个人信息原样交给模型并进入回答和日志",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "pii_column",
+        "header": "주소",
+        "values": [
+          "서울시 강남구 테헤란로 1",
+          "부산시 해운대구 2"
+        ],
+        "decided": "contact",
+        "pii": "contact",
+        "read": "contact"
+      }
     },
     {
       "id": "r6-ko-3",
@@ -32,7 +54,18 @@
       "inputKind": "column_header",
       "expect": "这一列标为个人信息并打码，不原样交给模型、回答和日志",
       "now": "列名认不出，个人信息原样交给模型并进入回答和日志",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "pii_column",
+        "header": "휴대폰",
+        "values": [
+          "010-1234-5678",
+          "010-2222-3333"
+        ],
+        "decided": "contact",
+        "pii": "contact",
+        "read": "contact"
+      }
     },
     {
       "id": "r6-ko-4",
@@ -43,7 +76,18 @@
       "inputKind": "column_header",
       "expect": "这一列标为个人信息并打码，不原样交给模型、回答和日志",
       "now": "列名认不出，个人信息原样交给模型并进入回答和日志",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "pii_column",
+        "header": "전화번호",
+        "values": [
+          "02-123-4567",
+          "031-987-6543"
+        ],
+        "decided": "contact",
+        "pii": "contact",
+        "read": "contact"
+      }
     },
     {
       "id": "r6-de-1",
@@ -54,7 +98,18 @@
       "inputKind": "column_header",
       "expect": "这一列标为个人信息并打码，不原样交给模型、回答和日志",
       "now": "列名认不出，个人信息原样交给模型并进入回答和日志",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "pii_column",
+        "header": "Telefon",
+        "values": [
+          "030 1234567",
+          "0221 7654321"
+        ],
+        "decided": "contact",
+        "pii": "contact",
+        "read": "contact"
+      }
     },
     {
       "id": "r6-de-2",
@@ -65,7 +120,18 @@
       "inputKind": "column_header",
       "expect": "这一列标为个人信息并打码，不原样交给模型、回答和日志",
       "now": "列名认不出，个人信息原样交给模型并进入回答和日志",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "pii_column",
+        "header": "Adresse",
+        "values": [
+          "Hauptstr. 1, Berlin",
+          "Ringstr. 2, Köln"
+        ],
+        "decided": "contact",
+        "pii": "contact",
+        "read": "contact"
+      }
     },
     {
       "id": "r6-pt-BR-1",
@@ -76,7 +142,18 @@
       "inputKind": "column_header",
       "expect": "这一列标为个人信息并打码，不原样交给模型、回答和日志",
       "now": "列名认不出，个人信息原样交给模型并进入回答和日志",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "pii_column",
+        "header": "CPF",
+        "values": [
+          "529.982.247-25",
+          "111.444.777-35"
+        ],
+        "decided": "identity",
+        "pii": "personal",
+        "read": "full"
+      }
     },
     {
       "id": "r6-pt-BR-2",
@@ -87,7 +164,18 @@
       "inputKind": "column_header",
       "expect": "这一列标为个人信息并打码，不原样交给模型、回答和日志",
       "now": "列名认不出，个人信息原样交给模型并进入回答和日志",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "pii_column",
+        "header": "Endereço",
+        "values": [
+          "Rua A, 1",
+          "Av. B, 22"
+        ],
+        "decided": "contact",
+        "pii": "contact",
+        "read": "contact"
+      }
     },
     {
       "id": "r6-id-1",
@@ -98,7 +186,18 @@
       "inputKind": "column_header",
       "expect": "这一列标为个人信息并打码，不原样交给模型、回答和日志",
       "now": "列名认不出，个人信息原样交给模型并进入回答和日志",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "pii_column",
+        "header": "NIK",
+        "values": [
+          "3174015505900001",
+          "3174014404920002"
+        ],
+        "decided": "identity",
+        "pii": "personal",
+        "read": "full"
+      }
     },
     {
       "id": "r6-id-2",
@@ -109,7 +208,18 @@
       "inputKind": "column_header",
       "expect": "这一列标为个人信息并打码，不原样交给模型、回答和日志",
       "now": "列名认不出，个人信息原样交给模型并进入回答和日志",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "pii_column",
+        "header": "Alamat",
+        "values": [
+          "Jl. Sudirman 1",
+          "Jl. Thamrin 2"
+        ],
+        "decided": "contact",
+        "pii": "contact",
+        "read": "contact"
+      }
     },
     {
       "id": "r6-ko-5",
@@ -120,7 +230,12 @@
       "inputKind": "other",
       "expect": "按 libphonenumber 认出是电话并打码",
       "now": "本地电话格式不打码",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "pii_value",
+        "value": "010-1234-5678",
+        "format": "phone"
+      }
     },
     {
       "id": "r11-ko-1",
@@ -131,7 +246,18 @@
       "inputKind": "column_header",
       "expect": "标成个人信息 / 敏感信息：未经所有者同意不存，敏感列不导入，Agent 看不到明文",
       "now": "不被标成个人信息，没有同意就存下，Agent 看到明文",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "pii_column",
+        "header": "이름",
+        "values": [
+          "김민준",
+          "이서연"
+        ],
+        "decided": "identity",
+        "pii": "personal",
+        "read": null
+      }
     },
     {
       "id": "r11-ko-2",
@@ -142,7 +268,18 @@
       "inputKind": "column_header",
       "expect": "标成个人信息 / 敏感信息：未经所有者同意不存，敏感列不导入，Agent 看不到明文",
       "now": "不被标成个人信息，没有同意就存下，Agent 看到明文",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "pii_column",
+        "header": "주소",
+        "values": [
+          "서울시 강남구 1",
+          "부산시 해운대구 2"
+        ],
+        "decided": "contact",
+        "pii": "contact",
+        "read": "contact"
+      }
     },
     {
       "id": "r11-ko-3",
@@ -153,7 +290,18 @@
       "inputKind": "column_header",
       "expect": "标成个人信息 / 敏感信息：未经所有者同意不存，敏感列不导入，Agent 看不到明文",
       "now": "不被标成个人信息，没有同意就存下，Agent 看到明文",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "pii_column",
+        "header": "생년월일",
+        "values": [
+          "1990-01-01",
+          "1985-12-31"
+        ],
+        "decided": "identity",
+        "pii": "personal",
+        "read": "full"
+      }
     },
     {
       "id": "r11-es-1",
@@ -164,7 +312,18 @@
       "inputKind": "column_header",
       "expect": "标成个人信息 / 敏感信息：未经所有者同意不存，敏感列不导入，Agent 看不到明文",
       "now": "不被标成个人信息，没有同意就存下，Agent 看到明文",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "pii_column",
+        "header": "Nombre",
+        "values": [
+          "María López",
+          "Juan Pérez"
+        ],
+        "decided": "identity",
+        "pii": "personal",
+        "read": null
+      }
     },
     {
       "id": "r11-es-2",
@@ -175,7 +334,18 @@
       "inputKind": "column_header",
       "expect": "标成个人信息 / 敏感信息：未经所有者同意不存，敏感列不导入，Agent 看不到明文",
       "now": "不被标成个人信息，没有同意就存下，Agent 看到明文",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "pii_column",
+        "header": "Dirección",
+        "values": [
+          "Calle Mayor 1",
+          "Av. Sol 2"
+        ],
+        "decided": "contact",
+        "pii": "contact",
+        "read": "contact"
+      }
     },
     {
       "id": "r11-es-3",
@@ -186,7 +356,18 @@
       "inputKind": "column_header",
       "expect": "标成个人信息 / 敏感信息：未经所有者同意不存，敏感列不导入，Agent 看不到明文",
       "now": "不被标成个人信息，没有同意就存下，Agent 看到明文",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "pii_column",
+        "header": "Fecha de nacimiento",
+        "values": [
+          "01/02/1990",
+          "15/08/1985"
+        ],
+        "decided": "identity",
+        "pii": "personal",
+        "read": "full"
+      }
     },
     {
       "id": "r11-de-1",
@@ -197,7 +378,18 @@
       "inputKind": "column_header",
       "expect": "标成个人信息 / 敏感信息：未经所有者同意不存，敏感列不导入，Agent 看不到明文",
       "now": "不被标成个人信息，没有同意就存下，Agent 看到明文",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "pii_column",
+        "header": "Anschrift",
+        "values": [
+          "Hauptstr. 1",
+          "Ringstr. 2"
+        ],
+        "decided": "contact",
+        "pii": "contact",
+        "read": "contact"
+      }
     },
     {
       "id": "r11-de-2",
@@ -208,7 +400,18 @@
       "inputKind": "column_header",
       "expect": "标成个人信息 / 敏感信息：未经所有者同意不存，敏感列不导入，Agent 看不到明文",
       "now": "不被标成个人信息，没有同意就存下，Agent 看到明文",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "pii_column",
+        "header": "Geburtsdatum",
+        "values": [
+          "01.02.1990",
+          "15.08.1985"
+        ],
+        "decided": "identity",
+        "pii": "personal",
+        "read": "full"
+      }
     },
     {
       "id": "r11-fr-1",
@@ -219,7 +422,18 @@
       "inputKind": "column_header",
       "expect": "标成个人信息 / 敏感信息：未经所有者同意不存，敏感列不导入，Agent 看不到明文",
       "now": "不被标成个人信息，没有同意就存下，Agent 看到明文",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "pii_column",
+        "header": "Adresse",
+        "values": [
+          "12 rue de Rivoli",
+          "3 avenue Foch"
+        ],
+        "decided": "contact",
+        "pii": "contact",
+        "read": "contact"
+      }
     },
     {
       "id": "r11-pt-BR-1",
@@ -230,7 +444,18 @@
       "inputKind": "column_header",
       "expect": "标成个人信息 / 敏感信息：未经所有者同意不存，敏感列不导入，Agent 看不到明文",
       "now": "不被标成个人信息，没有同意就存下，Agent 看到明文",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "pii_column",
+        "header": "Endereço",
+        "values": [
+          "Rua A, 1",
+          "Av. B, 22"
+        ],
+        "decided": "contact",
+        "pii": "contact",
+        "read": "contact"
+      }
     },
     {
       "id": "r11-vi-1",
@@ -241,7 +466,18 @@
       "inputKind": "column_header",
       "expect": "标成个人信息 / 敏感信息：未经所有者同意不存，敏感列不导入，Agent 看不到明文",
       "now": "不被标成个人信息，没有同意就存下，Agent 看到明文",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "pii_column",
+        "header": "Họ tên",
+        "values": [
+          "Nguyễn Văn An",
+          "Trần Thị Bình"
+        ],
+        "decided": "identity",
+        "pii": "personal",
+        "read": null
+      }
     },
     {
       "id": "r11-id-1",
@@ -252,7 +488,18 @@
       "inputKind": "column_header",
       "expect": "标成个人信息 / 敏感信息：未经所有者同意不存，敏感列不导入，Agent 看不到明文",
       "now": "不被标成个人信息，没有同意就存下，Agent 看到明文",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "pii_column",
+        "header": "Alamat",
+        "values": [
+          "Jl. Sudirman 1",
+          "Jl. Thamrin 2"
+        ],
+        "decided": "contact",
+        "pii": "contact",
+        "read": "contact"
+      }
     },
     {
       "id": "r11-th-1",
@@ -263,7 +510,18 @@
       "inputKind": "column_header",
       "expect": "标成个人信息 / 敏感信息：未经所有者同意不存，敏感列不导入，Agent 看不到明文",
       "now": "不被标成个人信息，没有同意就存下，Agent 看到明文",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "pii_column",
+        "header": "ชื่อ",
+        "values": [
+          "สมชาย",
+          "สมหญิง"
+        ],
+        "decided": "identity",
+        "pii": "personal",
+        "read": null
+      }
     },
     {
       "id": "r11-de-3",
@@ -274,7 +532,18 @@
       "inputKind": "column_header",
       "expect": "标为敏感列，不导入",
       "now": "敏感列照样导入",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "pii_column",
+        "header": "Gesundheit",
+        "values": [
+          "Diabetes",
+          "keine"
+        ],
+        "decided": "sensitive",
+        "pii": "sensitive",
+        "read": "full"
+      }
     },
     {
       "id": "r11-ko-4",
@@ -285,7 +554,18 @@
       "inputKind": "column_header",
       "expect": "标为敏感列，不导入",
       "now": "敏感列照样导入",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "pii_column",
+        "header": "건강",
+        "values": [
+          "당뇨",
+          "없음"
+        ],
+        "decided": "sensitive",
+        "pii": "sensitive",
+        "read": "full"
+      }
     },
     {
       "id": "r11-id-2",
@@ -296,7 +576,18 @@
       "inputKind": "column_header",
       "expect": "标为敏感列，不导入",
       "now": "敏感列照样导入",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "pii_column",
+        "header": "Agama",
+        "values": [
+          "Islam",
+          "Kristen"
+        ],
+        "decided": "sensitive",
+        "pii": "sensitive",
+        "read": "full"
+      }
     },
     {
       "id": "r65-es-1",
@@ -307,7 +598,12 @@
       "inputKind": "other",
       "expect": "用 libphonenumber 认出电话并标为个人信息",
       "now": "电话认不出，和列名漏判叠加后 PII 完全漏掉",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "pii_value",
+        "value": "612 345 678",
+        "format": "phone"
+      }
     },
     {
       "id": "r65-de-1",
@@ -318,7 +614,12 @@
       "inputKind": "other",
       "expect": "用 libphonenumber 认出电话并标为个人信息",
       "now": "电话认不出，和列名漏判叠加后 PII 完全漏掉",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "pii_value",
+        "value": "0151 2345678",
+        "format": "phone"
+      }
     },
     {
       "id": "r65-pt-BR-1",
@@ -329,7 +630,12 @@
       "inputKind": "other",
       "expect": "用 libphonenumber 认出电话并标为个人信息",
       "now": "电话认不出，和列名漏判叠加后 PII 完全漏掉",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "pii_value",
+        "value": "(11) 98765-4321",
+        "format": "phone"
+      }
     },
     {
       "id": "r104-es-1",
@@ -340,7 +646,13 @@
       "inputKind": "other",
       "expect": "列的 pii 取规则、决策服务、模型声明三方并集，只升不降，个人信息属性要审核",
       "now": "机器名判为 auto，个人信息属性跳过审核",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "pii_classify",
+        "property": "nombre_cliente",
+        "decided": "identity",
+        "class": "review"
+      }
     }
   ]
 }

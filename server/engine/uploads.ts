@@ -11,7 +11,8 @@
 //   - 文本类文件（≤ 64 KB）内容直接内联进提示；
 //   - 提示里附一段 <attachments> 清单（名称 / 类型 / 大小 / 沙箱路径），前端据此显示附件、并从展示文本里剥掉。
 //   - 图片：模型连接支持图片时照旧另作为图片块发给模型（wiring.ts）；不支持时只当普通文件，不再 400。
-import { maskPersonalText } from "../../shared/pii-text.ts";
+import { maskPersonalText, maskPersonalValues, maxMask, ruleMaskOf, type ColumnMask } from "../../shared/pii-text.ts";
+import { readMasks } from "../ontology/pii-columns.ts";
 import { type ChordContext, BACKGROUND_CONTEXT } from "./agent-types.ts";
 import { copyFile, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
@@ -19,7 +20,7 @@ import { dirname, join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { dataDir, fail, type Context } from "../store";
 import type { SandboxEnv } from "./sandbox";
-import { inlineTableStats, tableFormatOf } from "./tabular";
+import { inlineTableStats, parseTableFile, tableFormatOf, type ParsedTableFile } from "./tabular";
 
 export type RunFile = { name: string; mimeType: string; data: string };
 /** pending：已上传、还没随消息发出（输入框里的附件）；发出时 claimUploads 去掉这个标记 */
@@ -389,6 +390,48 @@ const attr = (s: string | number) =>
   String(s).replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 const fmtSize = (n: number) => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
 
+/** 一格写成 CSV / TSV 的样子（有分隔符、引号、换行时加引号） */
+const csvCell = (v: unknown, sep: string) => {
+  const s = v === null || v === undefined ? "" : String(v);
+  return s.includes(sep) || /["\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+};
+
+/**
+ * 内联的表格附件（CSV / TSV）按列打码（WP3；门槛 I07）：列名规则（快路）∪ 决策服务 pii_columns（按表头 + 形状缓存，上传时已预先问过）∪
+ * 没答的列逐格按格式打码。没有要打码的列返回 null（照原文内联，只按整段文字的格式打码）。
+ */
+async function maskedInlineTable(ctx: Context, u: UploadMeta, bytes: Uint8Array): Promise<{ text: string; parsed: ParsedTableFile; masked: Set<string> } | null> {
+  const fmt = tableFormatOf(u);
+  if (fmt !== "csv" && fmt !== "tsv") return null;
+  let parsed: ParsedTableFile;
+  try {
+    parsed = parseTableFile({ name: u.name, mimeType: u.mimeType, bytes });
+  } catch {
+    return null;
+  }
+  if (parsed.type !== "table") return null;
+  const t = parsed.table;
+  const judged = (await readMasks({ ctx }, { columns: t.columns, rows: t.rows })) ?? {};
+  const masks: Record<string, ColumnMask> = {};
+  for (const c of t.columns) {
+    const m = maxMask(ruleMaskOf(c), judged[c]);
+    if (m) masks[c] = m;
+  }
+  if (!Object.keys(masks).length) return null;
+  const out = maskPersonalValues({ columns: t.columns, rows: t.rows }, { masks });
+  const sep = fmt === "tsv" ? "\t" : ",";
+  const lines = [t.columns.map((c) => csvCell(c, sep)).join(sep), ...out.rows.map((r) => t.columns.map((c) => csvCell(r[c], sep)).join(sep))];
+  return { text: lines.join("\n"), parsed, masked: new Set(Object.entries(masks).filter(([, m]) => m !== "format").map(([c]) => c)) };
+}
+
+/** 上传表格附件时先问一次决策服务（结果按表头 + 形状缓存），发消息时内联打码不用再等。不抛错 */
+export function prefetchUploadPii(ctx: Context, sessionId: string, u: UploadMeta): void {
+  if (!tableFormatOf(u) || !isTextLike(u) || u.size > INLINE_MAX_BYTES) return;
+  void readUpload(ctx, sessionId, u.id)
+    .then(({ bytes }) => maskedInlineTable(ctx, u, bytes))
+    .catch(() => {});
+}
+
 /**
  * 附件清单块（追加在用户消息正文之后）。
  *   sandboxDir 有值 = 这次运行的 Agent 能在沙箱里访问附件；lazySandbox = 沙箱还在后台打开，首次调用沙箱工具时附件才放好；
@@ -411,10 +454,12 @@ export async function attachmentsBlock(
     } else if (isTextLike(u) && u.size <= INLINE_MAX_BYTES && inlined + u.size <= INLINE_TOTAL_MAX_BYTES) {
       // 个人信息打码（手机号、邮箱、身份证号；shared/pii-text.ts）：内联进用户消息的文本附件与读资产的工具同一套，模型拿不到原值
       const { bytes } = await readUpload(ctx, sessionId, u.id);
-      body = maskPersonalText(bytes.toString("utf8"));
+      // 表格附件：有个人信息列（列名规则、决策服务 pii_columns、没答的列按格式）时按列打码后重新写成 CSV / TSV（WP3，与 read_attachment 同一套）
+      const table = await maskedInlineTable(ctx, u, bytes);
+      body = table?.text ?? maskPersonalText(bytes.toString("utf8"));
       inlined += u.size;
       // 表格附件原文内联时附全表数值列统计（稳定性审查 I2：模型自己把行加起来常加错），并交给运行保护核对回答里的合计
-      const stats = inlineTableStats({ name: u.name, mimeType: u.mimeType, bytes });
+      const stats = inlineTableStats({ name: u.name, mimeType: u.mimeType, bytes }, table ? { parsed: table.parsed, exclude: table.masked } : {});
       if (stats) {
         body += `\n${stats.text}`;
         o.onTableStats?.(stats.result);

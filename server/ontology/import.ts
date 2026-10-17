@@ -46,6 +46,8 @@ import {
 import type { Decimal } from "../../shared/locale-numbers.ts";
 import { checkMapping, suggestColumnMapping, type ColumnSuggestion, type MappingProblem } from "../../shared/ontology/build/column-map.ts";
 import { profileTable, type BuildNote, type TableProfile } from "../../shared/ontology/build/profile.ts";
+import { regionOfTimezone } from "../../shared/pii-formats.ts";
+import { tablePii } from "./pii-columns.ts";
 import { getOntology } from "./defs.ts";
 import { catalogOf, loadInstanceRuntime, type Catalog, type CatType, type InstanceRuntime } from "./catalog.ts";
 import { checkObject, insertObject, typeOrFail, updateObject } from "./objects.ts";
@@ -161,9 +163,12 @@ const cleanMapping = (columns: string[], m: ImportMapping): ImportMapping => ({ 
  * 一份文件对一个类型：画像、映射建议（没给映射就用建议的）、映射检查、个人信息列。
  * 画像认出的敏感信息列（健康、宗教……）不管映射成什么都不导入；合计行跳过。
  */
-function analyze(tg: ImportTarget, f: LoadedFile, given?: ImportMapping, formats?: NumberFormats): Analysis {
+async function analyze(ctx: Context, tg: ImportTarget, f: LoadedFile, given?: ImportMapping, formats?: NumberFormats): Promise<Analysis> {
   const table = { columns: f.columns, rows: f.rows.slice(0, IMPORT_MAX_ROWS) };
-  const profile = profileTable(table, { samples: 3, typeName: tg.ct.name });
+  // 个人信息列：规则（画像里）∪ 决策服务（这里问，按表头 + 形状缓存）；决策服务没答的列标未判定，导入前要所有者同意（WP3）
+  const pii = await tablePii({ ctx }, table);
+  const region = regionOfTimezone(tg.timezone);
+  const profile = profileTable(table, { samples: 3, typeName: tg.ct.name, pii, ...(region ? { region } : {}) });
   const suggestion = suggestColumnMapping(table, tg.ct.def, { samples: 3, profile });
   const mapping = cleanMapping(f.columns, given ?? suggestion.mapping);
   for (const c of sensitiveColumns(profile)) mapping[c] = null;
@@ -427,7 +432,7 @@ export async function previewImport(ctx: Context, input: ImportInput, o: { sessi
   const f = await readImportFile(ctx, input.file, { sheet: input.sheet, sessionId: o.sessionId });
   const tooMany = f.total > IMPORT_MAX_ROWS;
   const rows = f.rows.slice(0, IMPORT_MAX_ROWS);
-  const a = analyze(tg, f, input.mapping, input.numberFormats);
+  const a = await analyze(ctx, tg, f, input.mapping, input.numberFormats);
   const mapping = a.mapping;
   const blocking = a.problems.some((x) => x.blocking);
   const evals = blocking ? [] : await evaluate(ctx, tg, mapping, rows, 0, new Map(), a.skip, a.decimals);
@@ -553,7 +558,7 @@ export async function startImport(ctx: Context, input: StartInput): Promise<Star
   const tg = await importTarget(ctx, input.type);
   const f = await readImportFile(ctx, input.file, { sheet: input.sheet, sessionId: input.sessionId });
   assertRowLimit(f);
-  const a = analyze(tg, f, input.mapping, input.numberFormats);
+  const a = await analyze(ctx, tg, f, input.mapping, input.numberFormats);
   const mapping = a.mapping;
   const issues = a.problems.filter((x) => x.blocking);
   if (issues.length) throw new ApiError(400, issues[0].note.message, { params: issues[0].note.params, code: "import_mapping", details: { problems: issues } });
@@ -618,7 +623,7 @@ export async function approveImport(ctx: Context, id: string, o: { wait?: boolea
   const who = await requesterCtx(ctx.workspaceId, run.requestedBy);
   const tg = await importTarget(who, run.type);
   const f = await readImportFile(who, run.file.ref, { sheet: run.file.sheet });
-  const pii = (await splitCovered(ctx, tg, analyze(tg, f, run.mapping, run.numberFormats).pii)).uncovered;
+  const pii = (await splitCovered(ctx, tg, (await analyze(ctx, tg, f, run.mapping, run.numberFormats)).pii)).uncovered;
   const claimed = await repo(OntoSyncRuns).update({ workspaceId: ctx.workspaceId, id, status: "pending_consent" }, { status: "running" });
   if (!claimed.affected) fail(409, "这次导入已经处理过了");
   // 等待期间这些列已经被别的同意覆盖了（例如所有者在「待处理」里同意了类型）：不再写同意记录
@@ -675,9 +680,10 @@ export async function runImport(ctx: Context, id: string): Promise<ImportRun> {
   const f = await readImportFile(ctx, run.file.ref, { sheet: run.file.sheet });
   assertRowLimit(f);
   const def = tg.ct.def;
-  // 个人信息：执行时再核一次（映射或类型可能变了）——有没被同意覆盖的个人信息列就停下
-  const a = analyze(tg, f, run.mapping, run.numberFormats);
-  const pii = a.pii;
+  // 个人信息：执行时再核一次（映射或类型可能变了）——有没被同意覆盖的个人信息列就停下。
+  // 未判定的列不在这里挡：发起 / 同意时已经核过（那时决策服务答了才没算进去），执行时决策服务碰巧没答不该让导入中途停下
+  const a = await analyze(ctx, tg, f, run.mapping, run.numberFormats);
+  const pii = a.pii.filter((c) => c.level !== "unverified");
   const cov = await consentCoverage(ctx.workspaceId);
   const uncovered = pii.filter((c) => !cov.covers(tg.ct.ontologyId, def.name, c.property));
   if (uncovered.length) {

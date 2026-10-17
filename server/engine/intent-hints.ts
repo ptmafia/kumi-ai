@@ -21,6 +21,7 @@ import { SUBTASK_TOOL, subtaskIntent, subtaskIntentHint } from "../../shared/sub
 import { fastHint, fastPlanOf } from "./fast-answer.ts";
 import { MISSING_PLATFORMS } from "../../shared/missing-data.ts";
 import { todayHint, todayPlanOf } from "./today-answer.ts";
+import { memoryDefinitionHits, memoryFormatEntries, type MemoryEntry, type MemoryStructure } from "../../shared/personal-memory.ts";
 
 const ASK_TITLE: Record<TermLang, string> = { zh: "先确认一下", en: "A quick check first", ja: "先に確認させてください" };
 
@@ -60,11 +61,11 @@ export async function kumiTurnHintBody(runId: string, text: string): Promise<str
   if (tc.ontology && !tc.ontologyEval && !missing.length && !refs.some((r) => r.kind !== "page") && !named.length) {
     const inputs = await basisInputs(tc);
     const lang = inputs.lang;
-    // 这句话里出现了个人记忆定义过的叫法：按记忆的定义答（门槛 H03-1）
-    const memories = rec.agent.data.memoryEnabled === false ? inputs.memories : await hintMemories(tc.ctx, rec.agent.id, inputs.memories);
+    // 这句话里出现了记忆里定义过的说法（按写入时声明的 term / aliases 匹配）：按记忆的定义答（门槛 H03-1）
+    const memories = await memoryEntriesFor(tc, rec.agent);
     const defs = memoryDefinitions(memories, userText);
     if (defs.length) parts.push(memoryDefinitionHint(defs, tc.ontology));
-    // 记忆里写数的要求（单位、小数位）：问数时点明照它写（门槛 H03-3）
+    // 记忆里声明为写数要求的（单位、小数位）：回答里的数照它写（门槛 H03-3；与这句话怎么问无关）
     const formats = memoryFormatRules(memories, userText);
     if (formats.length) parts.push(memoryFormatHint(formats));
     const relevant = tc.ontologyCatalog?.relevant ?? [];
@@ -198,44 +199,39 @@ export function intentHintsByPriority(o: { build: string | null; automation: str
   return out;
 }
 
-// i18n-ignore：按个人记忆的原文认定义句。记忆多是 Kumi 改写过的句子（「用户团队的口径偏好：新客指 90 天内首单的客户」「说「转化」指店铺下单」
-// 「新客 = 90 天内首单」），定义不一定在开头：引号里的叫法在任何位置都认；不带引号的叫法要在开头、标点或「说」之后
-// 「指」后面接着成词的（指标、指数、指出、指定、指导、指示、指向、指南、指令、指针、指望）不是「X 指 Y」的定义（真实复测 r13：
-// 演示空间里「用户的花费指标只有「平台自报花费合计」一个口径」被认成在定义「花费」——快速通道因此退回，隐藏提示又让回答开头多写一句口径）
-const DEFINITIONS: RegExp[] = [
-  /[「“"『]([^「」“”"『』]{1,12})[」”"』]\s*(?:时|的时候)?\s*(?:是指|指的是|指(?![标数出定导示向南令针望])|就是|定义为|等于|=|＝)/u,
-  /(?:^|[：:，,。；;\s]|说的?|讲的?)([\p{Script=Han}A-Za-z0-9]{2,8}?)\s*(?:是指|指的是|指(?![标数出定导示向南令针望])|定义为|=|＝)/u,
-  /^(?:by|when we say)\s+["“']?([^"”',]{1,40}?)["”']?,?\s+(?:we mean|means|refers to)\b/i,
-  /^[「『"]?([^「」『』"、。は]{1,16}?)[」』"]?\s*(?:は|とは)[^。]{1,60}(?:のこと|を指す|を意味する)/u,
-];
+/**
+ * 记忆里定义过、这句话里又出现了的说法（门槛 H03-1：「新客指 90 天内首单」已注入，模型照本体口径答）。
+ * 只按写入时声明的结构匹配（kind = definition 的 term / aliases，shared/personal-memory.ts memoryDefinitionHits）：
+ * 不再从记忆原文里认「X 指 Y」——认不出别的语言（审计 #47），也会把「花费指标只有一个口径」认成定义（r13）。
+ */
+export function memoryDefinitions(memories: MemoryEntry[], text: string): { term: string; memory: string }[] {
+  return memoryDefinitionHits(memories, text);
+}
 
-/** 个人记忆里定义过、这句话里又出现了的叫法（门槛 H03-1：「新客指 90 天内首单」已注入，模型照本体口径答） */
-export function memoryDefinitions(memories: string[], text: string): { term: string; memory: string }[] {
-  const hay = String(text ?? "").normalize("NFKC").toLowerCase();
-  const out: { term: string; memory: string }[] = [];
-  for (const memory of memories) {
-    // 「我们说新客指…」开头的「我们说」会被带进叫法：取这句话里出现了的最长后缀（至少两个字）
-    const cands = DEFINITIONS.map((r) => r.exec(memory.trim())?.[1]?.trim()).filter((x): x is string => !!x);
-    let term: string | undefined;
-    for (const c of cands) {
-      for (let k = 0; k <= c.length - 2 && !term; k++) if (hay.includes(c.slice(k).normalize("NFKC").toLowerCase())) term = c.slice(k);
-      if (term) break;
-    }
-    if (!term || out.some((x) => x.term === term)) continue;
-    out.push({ term, memory });
-  }
-  return out;
+/**
+ * 这次运行看的记忆（带结构）：发起人的个人记忆，加上这次运行看得到的 Agent 记忆（Agent 关了记忆能力时只看个人记忆）。
+ * 快速通道、推测取数与隐藏提示共用，保证三处判断一致。
+ */
+export async function memoryEntriesFor(tc: { ctx: import("../store").Context }, agent: { id?: string; data: { memoryEnabled?: boolean } }): Promise<MemoryEntry[]> {
+  const { activeMemoryEntries } = await import("../memory/store.ts");
+  const personal = await activeMemoryEntries({ workspaceId: tc.ctx.workspaceId, userId: tc.ctx.userId ?? "" });
+  return agent.data.memoryEnabled === false ? personal : hintMemories(tc.ctx, agent.id, personal);
 }
 
 /**
  * 提示里看的记忆：发起人的个人记忆，加上这次运行看得到的 Agent 记忆（系统提示词「已授权记忆」那一节，server/runtime.ts agentMemories）——
  * 「记住…」时 Kumi 可能记成任一种（门槛重跑 ds H03-1：remember 写进了 Agent 记忆，个人记忆里没有，提示没出）。读失败按没有。
  */
-export async function hintMemories(ctx: import("../store").Context, agentId: string | undefined, personal: string[]): Promise<string[]> {
+export async function hintMemories(ctx: import("../store").Context, agentId: string | undefined, personal: MemoryEntry[]): Promise<MemoryEntry[]> {
   if (!agentId) return personal;
   try {
     const { agentMemories } = await import("../runtime.ts");
-    const agent = (await agentMemories(ctx, agentId)).map((m) => String((m.data as { content?: unknown }).content ?? "")).filter(Boolean);
+    const agent = (await agentMemories(ctx, agentId))
+      .map((m) => {
+        const d = m.data as { content?: unknown; structure?: MemoryStructure };
+        return { content: String(d.content ?? ""), ...(d.structure ?? {}) };
+      })
+      .filter((m) => m.content);
     return [...personal, ...agent];
   } catch {
     return personal;
@@ -269,20 +265,18 @@ function conflictingMetrics(rt: Pick<OntologyRuntime, "metrics">, term: string):
   return out.slice(0, 3);
 }
 
-// i18n-ignore：按个人记忆的原文认「写数的要求」（单位、小数位、千分位）与「问的是数」
-const FORMAT_RULE = /(万元|亿元|千元|保留.{0,3}小数|小数点后|千分位|百分比|单位)|\b(decimal|thousands|millions|in (k|m)\b|percent)|(小数点|万円|千円|単位)/i;
-const ASKS_NUMBER = /多少|几个|几成|是多少|花了|金额|花费|销售额|收入|成本|预算|ROAS|ROI|转化|占比|how (much|many)|what('s| is| was) the|spend|revenue|cost|いくら|何(人|件|個)|金額|費用|売上/i;
-
-/** 个人记忆里写数的要求（这句话问的是数时）：门槛重跑 ds H03-3「汇报金额一律用万元，保留一位小数」写成了 29.16 万元 */
-export function memoryFormatRules(memories: string[], text: string): string[] {
-  if (!ASKS_NUMBER.test(String(text ?? ""))) return [];
-  return memories.filter((m) => FORMAT_RULE.test(m));
+/**
+ * 记忆里声明为写数要求的（kind = format_rule，门槛重跑 ds H03-3「汇报金额一律用万元，保留一位小数」写成了 29.16 万元）。
+ * 回答里的数都照它写，与这句话怎么问无关（「¿Cuánto vendimos?」也一样，审计 #96）——不再按词认「在问数」。text 保留给调用方对称。
+ */
+export function memoryFormatRules(memories: MemoryEntry[], _text?: string): string[] {
+  return memoryFormatEntries(memories);
 }
 
 /** 给模型的提示：照个人记忆里写数的要求写 */
 export function memoryFormatHint(rules: string[]): string {
   // i18n-ignore：给模型看的提示
-  return `用户的记忆里有写数的要求：${rules.map((r) => `「${r}」`).join("、")}。这一条回答里的数（正文和卡片）照这个要求写：单位、小数位照做（例如要求万元、一位小数时，123,456 元写成 12.3 万元），不要沿用工具结果的原始写法。`;
+  return `用户的记忆里有写数的要求：${rules.map((r) => `「${r}」`).join("、")}。这一条回答里有这类数时（正文和卡片）照这个要求写：单位、小数位照做（例如要求万元、一位小数时，123,456 元写成 12.3 万元），不要沿用工具结果的原始写法；没有这类数就不用管。`;
 }
 
 /** 这句话里说出了完整名字的数据表 / 文件（assetHints 判「完全对上」的，用户看得到的）；对话、本体、只是字面像的不算 */

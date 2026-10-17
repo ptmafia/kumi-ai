@@ -95,7 +95,8 @@ import { computeActionId } from "./approval";
 import { runOf } from "./run-context";
 import { integrationToolName, type AgentConfig, type IntegrationConfig, type Resource, type SkillConfig } from "../../shared/types";
 import { msg, stripContext, translate } from "../../shared/i18n/index.ts";
-import { MEMORY_CATEGORIES, MEMORY_CATEGORY_LABEL, normalizeCategory } from "../../shared/personal-memory.ts";
+import { MEMORY_CATEGORIES, MEMORY_CATEGORY_LABEL, MEMORY_FLAG_KEYS, memoryRejectReason, memoryStructure, normalizeCategory, parseMemoryDeclaration, type MemoryDeclaration } from "../../shared/personal-memory.ts";
+import { DeclaredRefusal, MEMORY_KINDS } from "../../shared/declared/index.ts";
 import { callIntegration, callIntegrationAudited } from "../integrations/engine";
 import { connectionOf } from "../integrations/credentials";
 import { integrationSavePreview } from "../integrations/save-preview";
@@ -185,6 +186,8 @@ export type MemoryConfig = {
   agentId: string;
   enabled: boolean;
   source: string;
+  /** 写入时声明的结构（shared/personal-memory.ts MemoryStructure）；手动加的、旧的没有 */
+  structure?: import("../../shared/personal-memory.ts").MemoryStructure;
 };
 
 /**
@@ -717,9 +720,34 @@ const searchMemoryParams = Type.Object({ query: Type.String() });
 // 放宽成 Optional 曾经是一处未经要求的契约漂移（复审已指出并要求改回）——中文场景
 // 下用 content.slice(0, 80) 兜底标题极易在词中间硬切出没有语义边界的字符串，且一旦
 // 模型发现可以不传，大概率就不会再费心想标题，标题质量会整体下降。
+/**
+ * 写记忆时由模型声明的结构（语言无关设计 3.1「记忆」行，审计 #7 #47 #96）：kind 与 flags 必填，服务端只做确定性核对
+ * （shared/personal-memory.ts parseMemoryDeclaration）。flags 任一为真就不写；定义按 term / aliases 匹配以后的提问。字段说明用英文（设计 3.1 原则 5）。
+ */
+const memoryDeclarationParams = () => ({
+  kind: Type.Union(MEMORY_KINDS.map((k) => Type.Literal(k)), {
+    description:
+      "definition: narrows how one of the user's words / metrics is counted (\"new customer = first order within 90 days\"); format_rule: how numbers are written; preference: how they like answers or work; fact: anything else (incl. \"X has only one basis\").",
+  }),
+  term: Type.Optional(Type.String({ maxLength: 40, description: "definition: the term as the user says it" })),
+  aliases: Type.Optional(Type.Array(Type.String({ maxLength: 40 }), { maxItems: 8, description: "definition: short forms, the term in other languages, other terms it redefines" })),
+  rule: Type.Optional(Type.String({ maxLength: 200, description: "the rule, one short clause" })),
+  flags: Type.Object(Object.fromEntries(MEMORY_FLAG_KEYS.map((k) => [k, Type.Boolean()])) as Record<(typeof MEMORY_FLAG_KEYS)[number], ReturnType<typeof Type.Boolean>>, {
+    description: "true if it holds: secret = a credential; others_pii = another person's private info; business_number = a changing figure or target; one_off = only for now / this time. Any true = not saved.",
+  }),
+});
+
+/** 核对声明：不过就退回（工具结果里写清缺什么）；过了返回整理好的声明 */
+function declaredMemory(p: unknown): MemoryDeclaration {
+  const r = parseMemoryDeclaration(p);
+  if (!r.ok) throw new DeclaredRefusal(r.errors);
+  return r.decl;
+}
+
 const rememberParams = Type.Object({
   title: Type.String({ maxLength: 80 }),
   content: Type.String({ maxLength: 4000 }),
+  ...memoryDeclarationParams(),
 });
 const updateMemoryParams = Type.Object({
   id: Type.String(),
@@ -1067,6 +1095,7 @@ const personalRememberParams = (agentWrite: boolean) =>
   Type.Object({
     content: Type.String({ maxLength: 4000, description: "要记住的事，一句话，第三人称（「用户……」）" }),
     category: Type.Optional(Type.Union(MEMORY_CATEGORIES.map((c) => Type.Literal(c)), { description: "role 角色 / project 项目 / preference 偏好 / routine 常做的事 / other 其他" })),
+    ...memoryDeclarationParams(),
     title: Type.Optional(Type.String({ maxLength: 80 })),
     ...(agentWrite ? { scope: Type.Optional(Type.Union([Type.Literal("personal"), Type.Literal("agent")], { description: "personal（默认）：记到这位用户的个人记忆，他用的所有 Agent 都知道；agent：记到这个 Agent 的记忆" })) } : {}),
   });
@@ -1137,15 +1166,20 @@ async function addPersonalMemoryTools(tc: ToolContext, cfg: AgentConfig, tools: 
     label: "保存记忆",
     description:
       "用户要你记住关于他自己的长期信息（角色、在做的项目、偏好、常做的事）时保存到他的个人记忆；以后他用任何 Agent 都会知道。相似的旧记忆会被新的覆盖。" +
-      "不要保存密钥、密码、邮箱手机号这类个人信息、别人的个人信息、会变的业务数字或一次性的请求；不要把推测当成事实。" +
+      "不要保存密钥、密码、邮箱手机号这类个人信息、别人的个人信息、会变的业务数字（包括目标值，例如目标 ROAS 是多少——以本体为准）或一次性的请求；写的时候在 flags 里如实标出，不要把推测当成事实。" +
       (agentWrite && oldRemember ? "只和这个 Agent 的工作有关、不属于用户本人的事实，传 scope = agent（需要 title）。" : ""),
     parameters: rememberParamsP,
     executionMode: "sequential",
     async execute(toolCallId, params, onUpdate, toolContext, invocation, context) {
       const p = params as { content: string; category?: string; title?: string; scope?: "personal" | "agent" };
-      if (p.scope === "agent" && oldRemember) return oldRemember.execute(toolCallId, { title: p.title || p.content.slice(0, 40), content: p.content }, onUpdate, toolContext, invocation, context);
+      if (p.scope === "agent" && oldRemember) return oldRemember.execute(toolCallId, { ...(params as object), title: p.title || p.content.slice(0, 40), content: p.content }, onUpdate, toolContext, invocation, context);
+      const decl = declaredMemory(params);
       await recheck(context);
-      const w = await store.writeMemory(owner, { content: p.content, category: p.category ?? "other", sourceSessionId: tc.sessionId, origin: "agent", confidence: 90, userText: toolContext.userText }, Date.now());
+      const w = await store.writeMemory(
+        owner,
+        { content: p.content, category: p.category ?? "other", sourceSessionId: tc.sessionId, origin: "agent", confidence: 90, userText: toolContext.userText, structure: memoryStructure(decl), flags: decl.flags },
+        Date.now(),
+      );
       if (!w.ok) return { ...textResult({ saved: false, reason: w.reason, message: store.rejectMessage(w.reason) }), isError: true };
       emit(toolContext.ctx, toolContext.runId, "memory_saved", { id: w.id, name: p.content.slice(0, 40), personal: true, ...(w.action === "updated" ? { updated: true } : {}) });
       return textResult({ saved: true, scope: "personal", id: w.id, ...(w.action === "updated" ? { updated: true } : {}) });
@@ -1363,9 +1397,17 @@ export async function compileTools(
         _invocation,
         context,
       ) {
+        const decl = declaredMemory(params);
         await checkMemoryWrite(toolContext, context);
         // 记忆会显示给用户、也带进以后的对话：露了实现细节就退回改写（稳定性反馈 M5）
         refuseLeaks(toolContext, "remember", "记忆", [{ text: params.title }, { text: params.content }]);
+        // 格式规则（像密钥的串、邮箱、电话）与声明的 flags：任一不过就不写（和个人记忆同一套，shared/personal-memory.ts）
+        const reason = memoryRejectReason(`${params.title}\n${params.content}`, { flags: decl.flags });
+        if (reason) {
+          const { rejectMessage } = await import("../memory/store.ts");
+          return { ...textResult({ saved: false, reason, message: rejectMessage(reason) }), isError: true };
+        }
+        const structure = memoryStructure(decl);
         const title = params.title;
         const existing = (await memoryList(toolContext)).find((x) => x.name === title);
         if (existing) {
@@ -1373,6 +1415,7 @@ export async function compileTools(
             ...existing.data,
             content: params.content,
             enabled: true,
+            structure,
           });
           emit(toolContext.ctx, toolContext.runId, "memory_saved", {
             id: existing.id,
@@ -1383,6 +1426,7 @@ export async function compileTools(
         }
         const m = (await addResource(toolContext.ctx, "memory", title, {
           content: params.content,
+          structure,
           scope: "agent",
           agentId: toolContext.agentId,
           enabled: true,
@@ -1419,8 +1463,10 @@ export async function compileTools(
         const m = await writableMemory(toolContext, context, params.id);
         refuseLeaks(toolContext, "update_memory", "记忆", [{ text: params.title }, { text: params.content }]);
         const name = params.title || m.name;
+        // 内容改了：旧的结构（定义的说法、写数要求）不一定还对，去掉（不再按它匹配；记忆照常注入）
+        const { structure: _old, ...rest } = m.data;
         await updateResource(toolContext.ctx, m.id, name, {
-          ...m.data,
+          ...(params.content !== undefined && params.content !== m.data.content ? rest : m.data),
           content: params.content ?? m.data.content,
         });
         emit(toolContext.ctx, toolContext.runId, "memory_saved", {

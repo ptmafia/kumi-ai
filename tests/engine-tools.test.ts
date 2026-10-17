@@ -459,7 +459,7 @@ test("remember 写入后能在存储里查到（断言存储，不是断言返�
   const remember = tools.find((t) => t.name === "remember")!;
   await remember.execute(
     "tc-mem-remember",
-    { title: "用户时区偏好", content: "用户常用东京时区" },
+    { title: "用户时区偏好", content: "用户常用东京时区", kind: "fact", flags: { secret: false, others_pii: false, business_number: false, one_off: false } },
     () => {},
     baseToolContext,
     invocationStub,

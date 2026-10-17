@@ -50,15 +50,18 @@ const agentOf = async (name: string, over: Record<string, unknown> = {}) => {
 const analyst = await agentOf("投放分析");
 const writer = await agentOf("周报助手");
 
+/** 整理结果里的结构声明（语言无关设计 3.1）：flags 四个都为否 */
+const NO = { secret: false, others_pii: false, business_number: false, one_off: false };
+const decl = (kind: string, extra: Record<string, unknown> = {}, flags: Partial<typeof NO> = {}) => ({ kind, ...extra, flags: { ...NO, ...flags } });
 /** 整理用的回复（默认：三条关于你 + 摘要） */
 let consolidation: (i: ScriptInput) => string = () =>
   JSON.stringify({
     summary: "用户负责小红书和抖音的投放，讨论了投放周报的写法：用表格、先给结论。",
     keywords: ["小红书", "抖音", "投放", "周报"],
     memories: [
-      { action: "add", category: "role", content: "用户负责小红书和抖音的投放", confidence: 0.9 },
-      { action: "add", category: "preference", content: "用户的周报喜欢用表格", confidence: 0.85 },
-      { action: "add", category: "preference", content: "用户希望回答先给结论", confidence: 0.8 },
+      { action: "add", category: "role", content: "用户负责小红书和抖音的投放", confidence: 0.9, ...decl("fact") },
+      { action: "add", category: "preference", content: "用户的周报喜欢用表格", confidence: 0.85, ...decl("preference") },
+      { action: "add", category: "preference", content: "用户希望回答先给结论", confidence: 0.8, ...decl("preference") },
     ],
   });
 let chat: (i: ScriptInput) => any = () => ({ text: "好的，记下了。" });
@@ -69,12 +72,20 @@ model.setScript("mem-model", (i) => {
     return { text: consolidation(i), usage: 900, outputTokens: 180 };
   }
   if (i.system.includes("起标题")) return { text: "小红书抖音投放周报" };
+  if (i.system.startsWith("You label a user's saved memories")) {
+    declares++;
+    return { text: declaration(i) };
+  }
   return chat(i);
 });
+/** 补声明的回复（默认：输入里的每条都标成 fact） */
+let declares = 0;
+let declaration: (i: ScriptInput) => string = (i) =>
+  JSON.stringify({ declarations: textOf(i.messages[1].content).split("\n").filter(Boolean).map((l) => ({ ref: l.split(" ")[0], kind: "fact" })) });
 /** 对话用的请求（不含整理、起标题） */
 const chatBodies = () => model.bodies.filter((b) => {
   const sys = String(b.messages?.[0]?.content ?? "");
-  return !sys.startsWith("你在后台默默整理") && !sys.includes("起标题");
+  return !sys.startsWith("你在后台默默整理") && !sys.startsWith("You label a user's saved memories") && !sys.includes("起标题");
 });
 const systemOf = (b: any) => String(b.messages?.[0]?.content ?? "");
 const textOf = (c: any) => (typeof c === "string" ? c : Array.isArray(c) ? c.map((x: any) => x.text ?? "").join("") : "");
@@ -190,18 +201,20 @@ test("整理只读用户自己说的话：附件、引用、点名这些结构�
   assert.equal(C.memoryLineText("assistant", "好的"), "好的");
 });
 
-test("规则：密钥、个人信息、业务数字、一次性请求、别人的个人信息被拦下；相似的合并成一条（新的为准）", async () => {
+test("规则：格式像密钥 / 个人信息的、声明标了业务数字 / 一次性请求 / 别人隐私的、没声明的被拦下；相似的合并成一条（新的为准）", async () => {
   consolidation = () =>
     JSON.stringify({
       summary: "用户提到了一些临时信息。",
       keywords: ["临时"],
       memories: [
-        { action: "add", category: "other", content: "用户的 API Key 是 sk-abcdefghijklmnopqrstu" },
-        { action: "add", category: "other", content: "用户的邮箱是 a@example.com" },
-        { action: "add", category: "other", content: "上周小红书花费 32,000 元" },
-        { action: "add", category: "other", content: "帮我写本周周报" },
-        { action: "add", category: "other", content: "同事小王的手机号要保密" },
-        { action: "add", category: "preference", content: "用户的周报喜欢用表格展示" },
+        { action: "add", category: "other", content: "用户的 API Key 是 sk-abcdefghijklmnopqrstu", ...decl("fact") },
+        { action: "add", category: "other", content: "用户的邮箱是 a@example.com", ...decl("fact") },
+        { action: "add", category: "other", content: "上周小红书花费 32,000 元", ...decl("fact", {}, { business_number: true }) },
+        { action: "add", category: "other", content: "帮我写本周周报", ...decl("fact", {}, { one_off: true }) },
+        { action: "add", category: "other", content: "同事小王的手机号要保密", ...decl("fact", {}, { others_pii: true }) },
+        { action: "add", category: "other", content: "La contraseña del panel es Verano2024", ...decl("fact", {}, { secret: true }) },
+        { action: "add", category: "other", content: "用户没声明结构的一条" },
+        { action: "add", category: "preference", content: "用户的周报喜欢用表格展示", ...decl("preference") },
       ],
     });
   // 前面几个测试的对话也排了整理任务：同一轮会一起被认领、共用这段整理脚本，
@@ -214,7 +227,7 @@ test("规则：密钥、个人信息、业务数字、一次性请求、别人�
   const merged = rows.find((r) => r.content === "用户的周报喜欢用表格展示");
   assert.ok(merged, "相似的那条被新的说法改写");
   assert.equal(merged!.sourceSessionId, sid, "来源换成这次");
-  assert.ok(!rows.some((r) => /sk-|@|32,000|小王|写本周/.test(r.content)));
+  assert.ok(!rows.some((r) => /sk-|@|32,000|小王|写本周|Verano|没声明/.test(r.content)));
 });
 
 test("update / retire：冲突时以新的为准；被否定的淘汰", async () => {
@@ -225,7 +238,7 @@ test("update / retire：冲突时以新的为准；被否定的淘汰", async ()
       summary: "用户说现在只负责抖音，不再要先给结论。",
       keywords: ["抖音"],
       memories: [
-        { action: "update", ref: ref("小红书和抖音"), content: "用户现在只负责抖音的投放" },
+        { action: "update", ref: ref("小红书和抖音"), content: "用户现在只负责抖音的投放", ...decl("fact") },
         { action: "retire", ref: ref("先给结论") },
       ],
     });
@@ -237,14 +250,57 @@ test("update / retire：冲突时以新的为准；被否定的淘汰", async ()
   assert.ok(!rows.some((r) => r.content.includes("先给结论")));
 });
 
+test("没有结构的旧记忆（设置页里自己写的）：整理时另用一次短调用补声明，只补结构、不改内容、不算「已更新记忆」", async () => {
+  const { writeMemory } = await import("../server/memory/store.ts");
+  const ownerId = (await repo(E.Memberships).findOneByOrFail({ workspaceId: app.workspace, role: "owner" })).userId;
+  const w = await writeMemory({ workspaceId: app.workspace, userId: ownerId }, { content: "我们说新客指 90 天内首单", category: "other", origin: "user" }, Date.now());
+  assert.ok(w.ok);
+  const id = w.ok ? w.id : "";
+  assert.equal((await repo(E.UserMemories).findOneByOrFail({ id })).kind ?? null, null, "用户写的没有声明");
+  const before = declares;
+  let seen = "";
+  declaration = (i) => {
+    seen = textOf(i.messages[1].content);
+    return JSON.stringify({
+      declarations: seen.split("\n").filter(Boolean).map((l) => {
+        const [ref, ...rest] = l.split(" ");
+        return rest.join(" ").includes("新客") ? { ref, kind: "definition", term: "新客", aliases: ["new customer"], rule: "90 天内首单" } : { ref, kind: "fact" };
+      }),
+    });
+  };
+  consolidation = () => JSON.stringify({ summary: "闲聊。", keywords: ["闲聊"], memories: [] });
+  try {
+    await repo(E.ScheduledJobs).delete({ workspaceId: app.workspace, kind: C.MEMORY_JOB });
+    const sid = await talk(analyst.id, "今天天气不错");
+    await advanceAndTick();
+    assert.equal(declares, before + 1, "补声明只调一次");
+    assert.match(seen, /我们说新客指 90 天内首单/);
+    const row = await repo(E.UserMemories).findOneByOrFail({ id });
+    assert.equal(row.content, "我们说新客指 90 天内首单", "内容不动");
+    assert.equal(row.kind, "definition");
+    assert.deepEqual(JSON.parse(row.structure!), { term: "新客", aliases: ["new customer"], rule: "90 天内首单" });
+    assert.equal((await repo(E.SessionDigests).findOneByOrFail({ sessionId: sid })).noticeCount, 0, "补声明不算「已更新记忆」");
+    // 补过的不再送去补
+    seen = "";
+    await talk(analyst.id, "明天也不错");
+    await advanceAndTick();
+    assert.doesNotMatch(seen, /新客/);
+  } finally {
+    await repo(E.UserMemories).delete({ id });
+    declaration = (i) => JSON.stringify({ declarations: textOf(i.messages[1].content).split("\n").filter(Boolean).map((l) => ({ ref: l.split(" ")[0], kind: "fact" })) });
+  }
+});
+
 test("多实例只处理一次：两个实例同时整理同一段会话，只有一个提交（条件更新），记忆只写一份", async () => {
   const sid = await talk(analyst.id, "我也在做双十一的活动复盘项目");
   await repo(E.ScheduledJobs).delete({ workspaceId: app.workspace, kind: C.MEMORY_JOB, key: sid });
   let calls = 0;
-  C._setMemoryCompleterForTests(async () => async () => {
+  C._setMemoryCompleterForTests(async () => async (req) => {
+    // 只数整理本身（还有没结构的旧记忆时另有一次补声明的短调用）
+    if (req.system !== C.CONSOLIDATE_PROMPT) return { text: "{}" };
     calls++;
     await new Promise((r) => setTimeout(r, 50));
-    return { text: JSON.stringify({ summary: "双十一复盘。", keywords: ["双十一"], memories: [{ action: "add", category: "project", content: "用户在做双十一的活动复盘项目" }] }) };
+    return { text: JSON.stringify({ summary: "双十一复盘。", keywords: ["双十一"], memories: [{ action: "add", category: "project", content: "用户在做双十一的活动复盘项目", ...decl("fact") }] }) };
   });
   try {
     const ctx = { workspaceId: app.workspace, userId: "system", role: "owner" as const, system: true };
@@ -301,8 +357,11 @@ test("个性化接口：列表带来源对话；改、删；开关关了不再�
   const edit = await app.request(`/me/memory/${role.id}`, "PATCH", { content: "用户负责抖音和视频号的投放" });
   assert.equal(edit.status, 200, edit.text);
   assert.equal((await repo(E.UserMemories).findOneByOrFail({ id: role.id })).origin, "user");
-  const bad = await app.request(`/me/memory/${role.id}`, "PATCH", { content: "我的密码是 hunter2hunter2" });
+  // 用户自己改的没有模型声明：只查与语言无关的格式规则（像密钥的串、邮箱、电话）
+  const bad = await app.request(`/me/memory/${role.id}`, "PATCH", { content: "我的 key 是 sk-abcdefghijklmnop1234" });
   assert.equal(bad.status, 400);
+  // 内容改了：旧的结构清掉，等后台整理补声明
+  assert.equal((await repo(E.UserMemories).findOneByOrFail({ id: role.id })).kind ?? null, null);
   const victim = r.body.items.find((x: any) => x.category !== "role");
   assert.equal((await app.request(`/me/memory/${victim.id}`, "DELETE")).status, 200);
   assert.equal((await app.request(`/me/memory/${victim.id}`, "DELETE")).status, 404);
@@ -326,7 +385,7 @@ test("个性化接口：列表带来源对话；改、删；开关关了不再�
 test("只看得到自己的：成员的记忆，所有者（管理员）读不到；API Key、别人的会话不带个人记忆", async () => {
   const member = await app.addMember("member");
   const sid = await talk(writer.id, "我是设计师，负责活动海报", undefined, member);
-  C._setMemoryCompleterForTests(async () => async () => ({ text: JSON.stringify({ summary: "设计师。", keywords: ["海报"], memories: [{ action: "add", category: "role", content: "用户是设计师，负责活动海报" }] }) }));
+  C._setMemoryCompleterForTests(async () => async () => ({ text: JSON.stringify({ summary: "设计师。", keywords: ["海报"], memories: [{ action: "add", category: "role", content: "用户是设计师，负责活动海报", ...decl("fact") }] }) }));
   try {
     await advanceAndTick();
   } finally {
@@ -362,17 +421,23 @@ test("remember 默认写个人记忆（不需要 Agent 的「保存记忆」）�
   chat = (i) => {
     if (i.toolResults.length) return { text: "好的。" };
     step++;
-    if (step === 1) return { calls: [{ id: "c_rem", name: "remember", args: { content: "用户希望用日语回复客户邮件", category: "preference" } }] };
-    if (step === 2) return { calls: [{ id: "c_rem2", name: "remember", args: { content: "用户的密码是 hunter2hunter2" } }] };
+    if (step === 1) return { calls: [{ id: "c_rem", name: "remember", args: { content: "用户希望用日语回复客户邮件", category: "preference", ...decl("preference") } }] };
+    if (step === 2) return { calls: [{ id: "c_rem2", name: "remember", args: { content: "用户的密码是 hunter2hunter2", ...decl("fact", {}, { secret: true }) } }] };
+    if (step === 3) return { calls: [{ id: "c_rem3", name: "remember", args: { content: "用户说新客指 90 天内首单" } }] };
     return { text: "好的。" };
   };
   await talk(helper.id, "记住：给客户的邮件用日语");
   const row = (await mine()).find((r) => r.content.includes("日语"));
-  assert.ok(row, "存进了个人记忆");
+  assert.ok(row, "存进了个人记忆：" + textOf(model.bodies.at(-1).messages.filter((m: any) => m.role === "tool").at(-1)?.content));
   assert.equal(row!.origin, "agent");
   assert.equal(row!.category, "preference");
   await talk(helper.id, "记住我的密码");
   assert.ok(!(await mine()).some((r) => r.content.includes("hunter2")));
+  // 没声明 kind / flags：工具退回、写清缺什么（没声明 ≠ 没问题）
+  await talk(helper.id, "记住：新客指 90 天内首单");
+  const refused = model.bodies.at(-1).messages.filter((m: any) => m.role === "tool").at(-1);
+  assert.match(textOf(refused?.content), /kind[\s\S]*flags/, textOf(refused?.content));
+  assert.ok(!(await mine()).some((r) => r.content === "用户说新客指 90 天内首单"));
   chat = (i) => (i.toolResults.length ? { text: "已经忘掉了。" } : { calls: [{ id: "c_forget", name: "forget_memory", args: { id: row!.id } }] });
   await talk(helper.id, "忘掉我用日语回复邮件那条");
   const res = model.bodies.at(-1).messages.filter((m: any) => m.role === "tool").at(-1);

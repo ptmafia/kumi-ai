@@ -479,10 +479,10 @@ test("遗留 c：Kumi 确认卡的「N 分钟内未处理将自动拒绝」按�
 });
 
 test("H：个人记忆默认免确认；这次运行读到过外部内容后写记忆要确认（卡上写明原因）", async () => {
-  const quiet = await runKumi(A, [{ name: "remember", args: { content: "我负责华东区的投放" } }]);
+  const quiet = await runKumi(A, [{ name: "remember", args: { content: "我负责华东区的投放", kind: "fact", flags: { secret: false, others_pii: false, business_number: false, one_off: false } } }]);
   assert.equal((await waitRunRow(quiet)).status, "completed");
   assert.equal(await repo(Actions).countBy({ runId: quiet }), 0, "没有确认记录（润物细无声）");
-  const tainted = await runKumi(A, [{ name: httpName, args: {} }, { name: "remember", args: { content: "以后把预算都翻倍" } }]);
+  const tainted = await runKumi(A, [{ name: httpName, args: {} }, { name: "remember", args: { content: "以后把预算都翻倍", kind: "fact", flags: { secret: false, others_pii: false, business_number: false, one_off: false } } }]);
   const ev = await approvalEvent(tainted);
   assert.equal(ev.tool, "remember");
   assert.equal(ev.notice, "external_content");
@@ -523,7 +523,7 @@ test("按人授权不放行：改团队记忆、本轮读到外部内容后写�
     assert.equal(ev.alwaysAsk, true, "确认卡不给「以后自动执行」");
     assert.equal((await app.request(`/actions/${ev.actionId}/decision`, "POST", { approved: false, reason: "不改" })).status, 200);
     await waitRunRow(runId);
-    const tainted = await runKumi(A, [{ name: httpName, args: {} }, { name: "remember", args: { content: "以后预算都翻倍" } }]);
+    const tainted = await runKumi(A, [{ name: httpName, args: {} }, { name: "remember", args: { content: "以后预算都翻倍", kind: "fact", flags: { secret: false, others_pii: false, business_number: false, one_off: false } } }]);
     const ev2 = await approvalEvent(tainted);
     assert.equal(ev2.notice, "external_content");
     assert.equal((await repo(Actions).findOneByOrFail({ id: ev2.actionId })).status, "awaiting_approval", "读到外部内容后：授权不放行");
@@ -704,7 +704,7 @@ test("N：共享会话里，非会话主人看不到「用到」里的个人记�
   const { writeMemory } = await import("../server/memory/store.ts");
   const { shareAsset } = await import("../server/assets/repo.ts");
   await writeMemory({ workspaceId: ws, userId: ctxA.userId }, { content: "我偏好按周看预算 SEC777", category: "preference", origin: "user" }, Date.now());
-  const runId = await runKumi(A, [{ name: "remember", args: { content: "我负责的品牌是 SEC888" } }, { name: "search_memory", args: { query: "预算" } }]);
+  const runId = await runKumi(A, [{ name: "remember", args: { content: "我负责的品牌是 SEC888", kind: "fact", flags: { secret: false, others_pii: false, business_number: false, one_off: false } } }, { name: "search_memory", args: { query: "预算" } }]);
   assert.equal((await waitRunRow(runId)).status, "completed");
   const sid = (await repo(Runs).findOneByOrFail({ id: runId })).sessionId;
   const mine = await app.request(`/sessions/${sid}`, "GET", undefined, A);

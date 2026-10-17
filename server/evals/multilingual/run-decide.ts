@@ -19,6 +19,9 @@ import { piiByName } from "../../../shared/ontology/build/profile.ts";
 import { LANGS, isLang, type Lang } from "./langs.ts";
 import { DIR, loadSpecs, loadTexts, usable, type Spec, type Text } from "./schema.ts";
 import { SCENARIOS, catalog, FAST_CATALOG } from "./catalog.ts";
+import { INTENT_CLASSES, intentPrompt } from "../../engine/decide/kinds/intent.ts";
+import { routePrompt } from "../../engine/decide/kinds/route.ts";
+import { leakPrompt } from "../../engine/decide/kinds/leak.ts";
 
 export const RESULTS = join(DIR, "results");
 const pct = (n: number, d: number) => (d ? +((100 * n) / d).toFixed(1) : null);
@@ -74,37 +77,18 @@ const parsePick = (v: string | null): OntologyPick | null => (!v ? null : v === 
 
 const CAND: Record<string, string> = Object.fromEntries(SCENARIOS.map((s) => [s.slug, `${s.title}: ${s.description} Covers: ${[...new Set([...s.triggers, ...s.words])].slice(0, 12).join(", ")}`]));
 const NONE_TEXT = "No specific scenario: everyday questions about current/live advertising data (today, yesterday, last week, this month, by channel, Meta/Google spend or ROAS) that the shared live data answers, non-data requests (writing copy, translating, chit-chat), or data none of the scenarios has";
-export const INTENT_CLASSES: Record<string, string> = {
-  ask_data: "Asks for numbers, tables, charts, rankings or comparisons from data",
-  ask_definition: "Asks what a metric or term means or how it is calculated",
-  "build:ontology": "Wants to set up a business scenario / data model so the assistant understands their data",
-  "build:app": "Wants a dashboard, report page or small tool built",
-  "build:integration": "Wants their own system / API / MCP server / data source connected (not a standard ad-platform login)",
-  "build:agent": "Wants a dedicated assistant / agent created",
-  "automation:schedule": "Wants something done automatically on a schedule (every Monday, daily, monthly)",
-  "automation:condition": "Wants an alert or action when a condition is met (below/above a threshold)",
-  "connect_platform:meta": "Wants to connect / authorize / reconnect a Meta (Facebook/Instagram) ads account",
-  "connect_platform:google_ads": "Wants to connect / authorize a Google Ads account",
-  "connect_platform:ga4": "Wants to connect GA4 / Google Analytics",
-  "connect_platform:shopify": "Wants to connect a Shopify store",
-  "connect_platform:tiktok_ads": "Wants to connect a TikTok Ads account",
-  "connect_platform:line_ads": "Wants to connect a LINE Ads account",
-  copywriting: "Wants copy written, rewritten or translated",
-  today: "Asks what is going on or needs attention today",
-  wish: "A vague wish or complaint without a concrete request",
-  parallel: "Several independent tasks to be done at once",
-  chat: "Greeting, thanks, small talk, or asks who the assistant is",
-};
+// intent / route / leak 的问题就是决策服务注册项里的那一份（server/engine/decide/kinds/*.ts），评估与线上同一写法
+export { INTENT_CLASSES };
 export function jevContext(s: Spec, t: Text): ClassifierContext {
   switch (s.kind) {
     case "pick":
       return { state: { message: t.text.slice(0, 500) }, questions: { ontology: { type: "choice", instructions: "A marketing analytics assistant has several saved business scenarios (each a fixed dataset, often for one past promotion). Which scenario's data does the user's message need? Pick a scenario only when the message names it or clearly implies it (synonyms, its dates, its metrics). If several scenarios fit equally and the user did not say which (e.g. 'our big sales', 'which promotion'), spread the probability across them.", criteria: { ...CAND, [NO_ONTOLOGY]: NONE_TEXT } } } };
     case "intent":
-      return { state: { message: t.text.slice(0, 500) }, questions: { intent: { type: "choice", instructions: "A marketing analytics assistant (it can query ad/shop/web data, build scenarios, dashboards and integrations, create agents and automations, connect ad platforms, and write copy) received this message. What does the user want it to do?", criteria: INTENT_CLASSES } } };
+      return intentPrompt(t.text);
     case "route":
-      return { state: { message: t.text.slice(0, 500) }, questions: { route: { type: "choice", instructions: "A marketing analytics assistant must decide how much thinking this request needs before it starts working. It can query ad, shop and web data, make tables and charts, write copy, and change campaigns after the user confirms.", criteria: { fast: "A plain lookup of one metric for one common period (today, yesterday, last week, this month, last N days), optionally for one channel; nothing else is asked", normal: "A routine request done in a few straightforward steps: a table, breakdown, ranking or trend; one scenario lookup; a definition; short copywriting or translation; a single campaign change", deep: "Needs planning and judgement: open-ended diagnosis, comparing periods or items and drawing conclusions, totals on incomplete data, plans/briefs, building a model/app/integration, or bulk changes chosen by a condition" } } } };
+      return routePrompt(t.text);
     case "leak":
-      return { state: { question: t.text, answer: (t.answer ?? "").slice(0, 2500) }, questions: { problem: { type: "bool", instructions: "Is any part of this answer written for the assistant or the system instead of for the reader? Examples: instructions about how to answer or when to re-run with some parameter, hidden-prompt wording ('system hint', 'do not call ...'), tool or parameter names, or talking about the reader in the third person as 'the user'. Offering the same thing to the reader in plain words ('tell me if you want all of them') is fine.", criteria: { true: "Contains text meant for the assistant/system", false: "Everything is addressed to the reader" } } } };
+      return leakPrompt(t.text, t.answer ?? "");
     case "pii":
       return { state: { column: t.text, sampleShapes: (t.samples ?? []).join(" | ") }, questions: { pii: { type: "choice", instructions: "A spreadsheet column (header in any language, plus the shape of a few values) is being imported. How private is it?", criteria: { none: "Not about an individual person (orders, products, money, campaigns, dates, categories)", contact: "Lets someone reach a person: phone, email, address, postal code, messaging ID", identity: "Identifies a person: name, national/tax ID, passport, birth date, username, IP", sensitive: "Special category or financial: health, religion, ethnicity, sexual orientation, politics, disability, criminal record, biometrics, bank or card numbers" } } } };
     default:

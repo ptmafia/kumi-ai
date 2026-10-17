@@ -860,6 +860,11 @@ function fixFor(i: Issue, def: OntologyDef, scope: NameScope): string {
       return "金额指标写 currency（本体设置的币种），例如 \"CNY\"";
     case "expr": {
       // 表达式里的指标名、关系名对不上：列出能写的名字（走查 11 X2：只给通用写法，模型猜不出正确的名字）
+      if (i.message === EXPR_UNKNOWN_METRIC) {
+        // 写的是标题、而且几个指标同名（公共本体里两个「客单价」）：先列这几个，让模型按度量所在的类型挑（fix/build-from-pack）
+        const same = refChoices(def, scope, "metric").filter((c) => c.endsWith(`（${p.name}）`));
+        if (same.length > 1) return `「${p.name}」是 ${same.length} 个指标的标题：${same.join("、")}——按要看的数据挑一个，metric() 里写它的名字`;
+      }
       if (i.message === EXPR_UNKNOWN_METRIC) return `metric('指标名') 写指标名（全名、短名都行，不是标题）；能用的指标：${list(refChoices(def, scope, "metric"), 30)}`;
       if (i.message === EXPR_UNKNOWN_LINK) return unknownLinkFix(def, scope, i.path, p.name);
       // 用了这个位置没有的函数（fix/build-from-pack：current_date、shift、isNotNull、度量 filter 里的 metric()）：写清这里能用哪些

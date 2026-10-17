@@ -40,6 +40,7 @@ const coreDef = (): OntologyDef =>
     ],
     metrics: [
       { name: "event_spend", title: "活动花费", description: "门店活动一共花了多少", type: "simple", measure: "event_cost", dimensions: ["store"], grains: ["day"], timezone: "Asia/Shanghai", perspective: "ours", format: "number" },
+      { name: "event_spend_store", title: "活动花费", description: "按门店看的活动花费（和 event_spend 同名，模拟公共本体里两个同标题的指标）", type: "simple", measure: "event_cost", dimensions: ["store"], grains: ["day"], timezone: "Asia/Shanghai", perspective: "ours", format: "number" },
       { name: "event_roi", title: "投产比（活动口径）", description: "活动收入 ÷ 活动花费", type: "ratio", numerator: "event_revenue", denominator: "event_cost", dimensions: ["store"], grains: ["day"], timezone: "Asia/Shanghai", perspective: "ours", format: "ratio" },
     ],
     actions: [],
@@ -80,6 +81,16 @@ test("分群条件里 metric() 写了指标的标题（唯一）：换成指标�
   assert.ok(p.notes?.some((f) => /event_roi/.test(f)), p.notes?.join("\n"));
 });
 
+test("metric() 写的标题对上几个指标（同名）：不猜，退回列出这几个的名字", async () => {
+  const seg = { op: "add", kind: "segment", name: "big_spend", value: { name: "big_spend", title: "花费高的门店", description: "最近 7 天活动花费超过 1000 的门店", on: "store", where: "metric('活动花费') > 1000" } };
+  const p = await plan([seg]);
+  assert.equal(p.ok, false);
+  if (p.ok) return;
+  assert.match(p.refusal, /2 个指标的标题/);
+  assert.match(p.refusal, /event_spend（活动花费）/);
+  assert.match(p.refusal, /event_spend_store（活动花费）/);
+});
+
 test("指标的维度对不上属性或关系：去掉这一个维度并告知（不影响怎么算），不退回", async () => {
   const p = ok(await plan([ownMeasure(), ownMetric("watch_spend", { dimensions: ["store", "shop", "status"] })]));
   const m = p.target.after.metrics.find((x) => "name" in x && x.name === "watch_spend") as { dimensions: string[] };
@@ -112,7 +123,7 @@ test("另立口径（variantOf）没写口径名：用指标的标题，不退�
 });
 
 test("场景里 op: add 公共本体已有的指标、只是说明 / 同义词不同（或多写了不认识的字段）：按公共本体的用，丢掉这一条，不退回", async () => {
-  const m = coreDef().metrics[1] as Record<string, unknown>;
+  const m = coreDef().metrics.find((x) => "name" in x && x.name === "event_roi") as unknown as Record<string, unknown>;
   const p = ok(await plan([{ op: "add", kind: "metric", name: "event_roi", value: { ...m, description: "每花一块钱带回多少收入", synonyms: ["ROI"], evidence: { preview: "1.8" } } }, ownMeasure(), ownMetric()]));
   assert.ok(!p.data.groups.flatMap((g) => g.items).some((i) => i.name === "event_roi"));
   assert.equal(p.data.split, undefined);
@@ -120,7 +131,7 @@ test("场景里 op: add 公共本体已有的指标、只是说明 / 同义词�
 });
 
 test("场景里 op: add 公共本体已有的指标、算法不同：存成这个场景的口径（overrides + reason），不改公共本体", async () => {
-  const m = coreDef().metrics[1] as Record<string, unknown>;
+  const m = coreDef().metrics.find((x) => "name" in x && x.name === "event_roi") as unknown as Record<string, unknown>;
   const p = ok(await plan([ownMeasure(), { op: "add", kind: "metric", name: "event_roi", value: { ...m, denominator: "watch_cost" }, reason: "用户选了只算进行中的活动" }]));
   const got = p.target.after.metrics.find((x) => "name" in x && x.name === "event_roi") as { overrides?: string; reason?: string; denominator?: string };
   assert.equal(got?.overrides, "event_roi");

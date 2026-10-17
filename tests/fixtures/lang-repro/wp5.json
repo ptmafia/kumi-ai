@@ -1,0 +1,236 @@
+{
+  "wp": "WP5",
+  "items": [
+    {
+      "id": "r2-es-1",
+      "row": 2,
+      "class": "C",
+      "lang": "es",
+      "input": "5/10–11/10",
+      "inputKind": "column_header",
+      "expect": "按列声明的 period 比对，不误退回",
+      "now": "按月/日解析成 5/10–11/10，报「缺了 N 天」误退回 show_card",
+      "status": "todo"
+    },
+    {
+      "id": "r2-ko-1",
+      "row": 2,
+      "class": "B",
+      "lang": "ko",
+      "input": "지난주",
+      "inputKind": "column_header",
+      "expect": "列声明 period{from,to}，按声明与引用计算的期间比对，不从列名猜",
+      "now": "列名里的期间不核对，两列挂反不拦",
+      "status": "todo"
+    },
+    {
+      "id": "r3-es-1",
+      "row": 3,
+      "class": "B",
+      "lang": "es",
+      "input": "lunes",
+      "inputKind": "card_row",
+      "expect": "行声明 date（ISO），按声明与引用行的日期比对",
+      "now": "行名里的星期几认不出，周一挂到周二也不拦",
+      "status": "todo"
+    },
+    {
+      "id": "r3-es-2",
+      "row": 3,
+      "class": "C",
+      "lang": "es",
+      "input": "9/10",
+      "inputKind": "card_row",
+      "expect": "按行声明的 ISO date 比对，日/月写法不误退回",
+      "now": "当成 9 月 10 日，误退回",
+      "status": "todo"
+    },
+    {
+      "id": "r27-es-1",
+      "row": 27,
+      "class": "C",
+      "lang": "es",
+      "input": "Visitantes únicos",
+      "inputKind": "column_header",
+      "expect": "按声明的 field=unique_visitors 核对，不误退回",
+      "now": "visits? 命中 → 判成会话 → 误退回",
+      "status": "todo"
+    },
+    {
+      "id": "r27-ko-1",
+      "row": 27,
+      "class": "B",
+      "lang": "ko",
+      "input": "이탈률",
+      "inputKind": "column_header",
+      "expect": "列声明 field，和引用字段的语义比，不看列名正则",
+      "now": "不核对",
+      "status": "todo"
+    },
+    {
+      "id": "r31-ko-1",
+      "row": 31,
+      "class": "C",
+      "lang": "ko",
+      "input": "합계",
+      "inputKind": "card_row",
+      "expect": "行声明 role:\"total\"，合计行可以引用 total",
+      "now": "真的合计行被当成对象行退回，还要求改名成「合计」",
+      "status": "todo"
+    },
+    {
+      "id": "r31-de-1",
+      "row": 31,
+      "class": "C",
+      "lang": "de",
+      "input": "Gesamt",
+      "inputKind": "card_row",
+      "expect": "行声明 role:\"total\"，合计行可以引用 total",
+      "now": "真的合计行被当成对象行退回，还要求改名成「合计」",
+      "status": "todo"
+    },
+    {
+      "id": "r31-vi-1",
+      "row": 31,
+      "class": "C",
+      "lang": "vi",
+      "input": "Tổng",
+      "inputKind": "card_row",
+      "expect": "行声明 role:\"total\"，合计行可以引用 total",
+      "now": "真的合计行被当成对象行退回，还要求改名成「合计」",
+      "status": "todo"
+    },
+    {
+      "id": "r31-th-1",
+      "row": 31,
+      "class": "C",
+      "lang": "th",
+      "input": "รวม",
+      "inputKind": "card_row",
+      "expect": "行声明 role:\"total\"，合计行可以引用 total",
+      "now": "真的合计行被当成对象行退回，还要求改名成「合计」",
+      "status": "todo"
+    },
+    {
+      "id": "r35-ko-1",
+      "row": 35,
+      "class": "B",
+      "lang": "ko",
+      "input": "ROAS 최악 3개",
+      "inputKind": "user_message",
+      "expect": "卡片 limit 等于计算的 limit（limitQuote），不一致时重写",
+      "now": "抓不到 N，卡片给 Top 7 也不拦",
+      "status": "todo"
+    },
+    {
+      "id": "r92-ko-1",
+      "row": 92,
+      "class": "B",
+      "lang": "ko",
+      "input": "지난주 대비",
+      "inputKind": "card_label",
+      "expect": "声明 compare，副标题由服务端生成",
+      "now": "没做的对比留在副标题上不删",
+      "status": "todo"
+    },
+    {
+      "id": "r105-es-1",
+      "row": 105,
+      "class": "C",
+      "lang": "es",
+      "input": "vs. semana anterior",
+      "inputKind": "card_label",
+      "expect": "声明 compare，按声明判断有没有对比数据",
+      "now": "真有对比也把副标题误删",
+      "status": "todo"
+    },
+    {
+      "id": "r105-es-2",
+      "row": 105,
+      "class": "C",
+      "lang": "es",
+      "input": "semana_anterior",
+      "inputKind": "other",
+      "expect": "声明 compare，按声明判断有没有对比数据",
+      "now": "真有对比也把副标题误删",
+      "status": "todo"
+    },
+    {
+      "id": "r109-es-1",
+      "row": 109,
+      "class": "C",
+      "lang": "es",
+      "input": "Darse de baja",
+      "inputKind": "other",
+      "expect": "看结构（href、占位符、unsubscribeUrl）判断有没有退订链接，不误报",
+      "now": "本地语言的退订文字认不出，误报「缺退订链接」",
+      "status": "todo"
+    },
+    {
+      "id": "r109-de-1",
+      "row": 109,
+      "class": "C",
+      "lang": "de",
+      "input": "Abmelden",
+      "inputKind": "other",
+      "expect": "看结构（href、占位符、unsubscribeUrl）判断有没有退订链接，不误报",
+      "now": "本地语言的退订文字认不出，误报「缺退订链接」",
+      "status": "todo"
+    },
+    {
+      "id": "r109-fr-1",
+      "row": 109,
+      "class": "C",
+      "lang": "fr",
+      "input": "Se désinscrire",
+      "inputKind": "other",
+      "expect": "看结构（href、占位符、unsubscribeUrl）判断有没有退订链接，不误报",
+      "now": "本地语言的退订文字认不出，误报「缺退订链接」",
+      "status": "todo"
+    },
+    {
+      "id": "r109-pt-BR-1",
+      "row": 109,
+      "class": "C",
+      "lang": "pt-BR",
+      "input": "Descadastrar",
+      "inputKind": "other",
+      "expect": "看结构（href、占位符、unsubscribeUrl）判断有没有退订链接，不误报",
+      "now": "本地语言的退订文字认不出，误报「缺退订链接」",
+      "status": "todo"
+    },
+    {
+      "id": "r109-ko-1",
+      "row": 109,
+      "class": "C",
+      "lang": "ko",
+      "input": "수신거부",
+      "inputKind": "other",
+      "expect": "看结构（href、占位符、unsubscribeUrl）判断有没有退订链接，不误报",
+      "now": "本地语言的退订文字认不出，误报「缺退订链接」",
+      "status": "todo"
+    },
+    {
+      "id": "r109-vi-1",
+      "row": 109,
+      "class": "C",
+      "lang": "vi",
+      "input": "Hủy đăng ký",
+      "inputKind": "other",
+      "expect": "看结构（href、占位符、unsubscribeUrl）判断有没有退订链接，不误报",
+      "now": "本地语言的退订文字认不出，误报「缺退订链接」",
+      "status": "todo"
+    },
+    {
+      "id": "r109-id-1",
+      "row": 109,
+      "class": "C",
+      "lang": "id",
+      "input": "Berhenti berlangganan",
+      "inputKind": "other",
+      "expect": "看结构（href、占位符、unsubscribeUrl）判断有没有退订链接，不误报",
+      "now": "本地语言的退订文字认不出，误报「缺退订链接」",
+      "status": "todo"
+    }
+  ]
+}

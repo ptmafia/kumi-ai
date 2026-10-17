@@ -1,0 +1,104 @@
+{
+  "wp": "WP18",
+  "items": [
+    {
+      "id": "r74-es-1",
+      "row": 74,
+      "class": "C",
+      "lang": "es",
+      "input": "de",
+      "inputKind": "other",
+      "expect": "用 Segmenter 分词、按整词匹配，不注入无关旧对话",
+      "now": "子串匹配、停用词不认，把无关旧对话注入上下文",
+      "status": "todo"
+    },
+    {
+      "id": "r74-es-2",
+      "row": 74,
+      "class": "C",
+      "lang": "es",
+      "input": "la",
+      "inputKind": "other",
+      "expect": "用 Segmenter 分词、按整词匹配，不注入无关旧对话",
+      "now": "子串匹配、停用词不认，把无关旧对话注入上下文",
+      "status": "todo"
+    },
+    {
+      "id": "r74-es-3",
+      "row": 74,
+      "class": "C",
+      "lang": "es",
+      "input": "el",
+      "inputKind": "other",
+      "expect": "用 Segmenter 分词、按整词匹配，不注入无关旧对话",
+      "now": "子串匹配、停用词不认，把无关旧对话注入上下文",
+      "status": "todo"
+    },
+    {
+      "id": "r74-es-4",
+      "row": 74,
+      "class": "C",
+      "lang": "es",
+      "input": "que",
+      "inputKind": "other",
+      "expect": "用 Segmenter 分词、按整词匹配，不注入无关旧对话",
+      "now": "子串匹配、停用词不认，把无关旧对话注入上下文",
+      "status": "todo"
+    },
+    {
+      "id": "r74-es-5",
+      "row": 74,
+      "class": "C",
+      "lang": "es",
+      "input": "campaña",
+      "inputKind": "other",
+      "expect": "按整词切出「campaña」",
+      "now": "被切成「campa」",
+      "status": "todo"
+    },
+    {
+      "id": "r91-es-1",
+      "row": 91,
+      "class": "A",
+      "lang": "es",
+      "input": "¿por qué bajó el ROAS?",
+      "inputKind": "user_message",
+      "expect": "有背景就附条数，去掉意图判断",
+      "now": "不附提示，模型可能不查背景只凭数字解释",
+      "status": "todo"
+    },
+    {
+      "id": "r91-ko-1",
+      "row": 91,
+      "class": "A",
+      "lang": "ko",
+      "input": "왜 ROAS가 떨어졌어?",
+      "inputKind": "user_message",
+      "expect": "有背景就附条数，去掉意图判断",
+      "now": "不附提示，模型可能不查背景只凭数字解释",
+      "status": "todo"
+    },
+    {
+      "id": "r143-es-1",
+      "row": 143,
+      "class": "A",
+      "lang": "es",
+      "input": "ventas",
+      "inputKind": "tool_args",
+      "expect": "保留；工具说明让模型用英文或 id 查",
+      "now": "得到 0 个结果，模型改用目录里的 id",
+      "status": "todo"
+    },
+    {
+      "id": "r144-ko-1",
+      "row": 144,
+      "class": "A",
+      "lang": "ko",
+      "input": "공통 온톨로지",
+      "inputKind": "tool_args",
+      "expect": "只认 id / slug",
+      "now": "找不到，模型改传 core",
+      "status": "todo"
+    }
+  ]
+}

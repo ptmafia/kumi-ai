@@ -1,0 +1,280 @@
+{
+  "wp": "WP13",
+  "items": [
+    {
+      "id": "r18-es-1",
+      "row": 18,
+      "class": "C",
+      "lang": "es",
+      "input": "¿Vamos bien con la meta de ROAS?",
+      "inputKind": "user_message",
+      "expect": "识别为在问目标，不代答接入",
+      "now": "meta（目标）被当成 Meta 平台，自动建 Meta 集成进入接入模式",
+      "status": "todo"
+    },
+    {
+      "id": "r18-pt-BR-1",
+      "row": 18,
+      "class": "C",
+      "lang": "pt-BR",
+      "input": "Bati a meta de CPA?",
+      "inputKind": "user_message",
+      "expect": "识别为在问目标，不代答接入",
+      "now": "meta（目标）被当成 Meta 平台，自动建 Meta 集成进入接入模式",
+      "status": "todo"
+    },
+    {
+      "id": "r18-es-2",
+      "row": 18,
+      "class": "C",
+      "lang": "es",
+      "input": "costo por clic de Meta",
+      "inputKind": "user_message",
+      "expect": "只有 intent=connect_platform 且平台 p≥0.85 时才代答接入，其余交给主模型",
+      "now": "costo 里含 cost 就触发代答，与同类问法不一致",
+      "status": "todo"
+    },
+    {
+      "id": "r18-es-3",
+      "row": 18,
+      "class": "C",
+      "lang": "es",
+      "input": "reporte de Meta",
+      "inputKind": "user_message",
+      "expect": "只有 intent=connect_platform 且平台 p≥0.85 时才代答接入，其余交给主模型",
+      "now": "reporte 里含 report 就触发代答，与同类问法不一致",
+      "status": "todo"
+    },
+    {
+      "id": "r18-es-4",
+      "row": 18,
+      "class": "A",
+      "lang": "es",
+      "input": "¿cuánto gastamos en Meta ayer?",
+      "inputKind": "user_message",
+      "expect": "只有 intent=connect_platform 且平台 p≥0.85 时才代答接入，其余交给主模型",
+      "now": "不触发（gastamos 没命中），与上面两句不一致",
+      "status": "todo"
+    },
+    {
+      "id": "r18-en-1",
+      "row": 18,
+      "class": "B",
+      "lang": "en",
+      "input": "online sales Shopify",
+      "inputKind": "user_message",
+      "expect": "只有 intent=connect_platform 且平台 p≥0.85 时才代答接入，其余交给主模型",
+      "now": "line 命中 online，导致不触发",
+      "status": "todo"
+    },
+    {
+      "id": "r44-fr-1",
+      "row": 44,
+      "class": "B",
+      "lang": "fr",
+      "input": "Préviens-moi quand le ROAS passe sous 1",
+      "inputKind": "user_message",
+      "expect": "intent 分类出 schedule / condition，提示第一步起草自动化",
+      "now": "没有提示，模型可能只回答一次、不起草自动化",
+      "status": "todo"
+    },
+    {
+      "id": "r44-vi-1",
+      "row": 44,
+      "class": "B",
+      "lang": "vi",
+      "input": "Mỗi thứ Hai gửi cho tôi báo cáo",
+      "inputKind": "user_message",
+      "expect": "intent 分类出 schedule / condition，提示第一步起草自动化",
+      "now": "没有提示，模型可能只回答一次、不起草自动化",
+      "status": "todo"
+    },
+    {
+      "id": "r45-es-1",
+      "row": 45,
+      "class": "B",
+      "lang": "es",
+      "input": "Crea un dashboard de campañas",
+      "inputKind": "user_message",
+      "expect": "intent 分类出 build kind，提示第一步 start_build(kind)",
+      "now": "判成 null，没有强提示，Agent 被做成应用或直接写代码",
+      "status": "todo"
+    },
+    {
+      "id": "r45-de-1",
+      "row": 45,
+      "class": "B",
+      "lang": "de",
+      "input": "Erstelle einen Agenten",
+      "inputKind": "user_message",
+      "expect": "intent 分类出 build kind，提示第一步 start_build(kind)",
+      "now": "判成 null，没有强提示，Agent 被做成应用或直接写代码",
+      "status": "todo"
+    },
+    {
+      "id": "r45-ko-1",
+      "row": 45,
+      "class": "B",
+      "lang": "ko",
+      "input": "Meta 광고 대시보드 앱을 만들어줘",
+      "inputKind": "user_message",
+      "expect": "intent 分类出 build kind，提示第一步 start_build(kind)",
+      "now": "判成 null，没有强提示，Agent 被做成应用或直接写代码",
+      "status": "todo"
+    },
+    {
+      "id": "r46-ko-1",
+      "row": 46,
+      "class": "B",
+      "lang": "ko",
+      "input": "틱톡 광고 성과는?",
+      "inputKind": "user_message",
+      "expect": "常驻结构化的「已接 / 未接平台」，问到未接平台时直说缺数据并给接入办法",
+      "now": "不提示，模型可能问场景口径或给估算",
+      "status": "todo"
+    },
+    {
+      "id": "r46-th-1",
+      "row": 46,
+      "class": "B",
+      "lang": "th",
+      "input": "ผลโฆษณา LINE เป็นยังไง",
+      "inputKind": "user_message",
+      "expect": "常驻结构化的「已接 / 未接平台」，问到未接平台时直说缺数据并给接入办法",
+      "now": "不提示，模型可能问场景口径或给估算",
+      "status": "todo"
+    },
+    {
+      "id": "r53-es-1",
+      "row": 53,
+      "class": "B",
+      "lang": "es",
+      "input": "Escribe un eslogan…",
+      "inputKind": "user_message",
+      "expect": "资产打 brand_voice 标签，intent=copywriting 时附语气指南提示",
+      "now": "\\bslogan 不认 eslogan",
+      "status": "todo"
+    },
+    {
+      "id": "r53-ko-1",
+      "row": 53,
+      "class": "B",
+      "lang": "ko",
+      "input": "푸시 문구 써줘",
+      "inputKind": "user_message",
+      "expect": "资产打 brand_voice 标签，intent=copywriting 时附语气指南提示",
+      "now": "写文案时不提示品牌语气指南",
+      "status": "todo"
+    },
+    {
+      "id": "r53-pt-BR-1",
+      "row": 53,
+      "class": "B",
+      "lang": "pt-BR",
+      "input": "texto para e-mail",
+      "inputKind": "user_message",
+      "expect": "资产打 brand_voice 标签，intent=copywriting 时附语气指南提示",
+      "now": "写文案时不提示品牌语气指南",
+      "status": "todo"
+    },
+    {
+      "id": "r53-es-2",
+      "row": 53,
+      "class": "B",
+      "lang": "es",
+      "input": "Guía de estilo de marca",
+      "inputKind": "other",
+      "expect": "按 brand_voice 标签认出语气指南",
+      "now": "资产名是西语时连英文请求也不认",
+      "status": "todo"
+    },
+    {
+      "id": "r89-es-1",
+      "row": 89,
+      "class": "A",
+      "lang": "es",
+      "input": "¿Qué debo vigilar hoy?",
+      "inputKind": "user_message",
+      "expect": "today_brief 一直提供，口径与首页一致",
+      "now": "todayIntent 为 false，today_brief 工具不出现，模型重算可能与首页不一致",
+      "status": "todo"
+    },
+    {
+      "id": "r89-de-1",
+      "row": 89,
+      "class": "A",
+      "lang": "de",
+      "input": "Was ist heute wichtig?",
+      "inputKind": "user_message",
+      "expect": "today_brief 一直提供，口径与首页一致",
+      "now": "todayIntent 为 false，today_brief 工具不出现，模型重算可能与首页不一致",
+      "status": "todo"
+    },
+    {
+      "id": "r89-ko-1",
+      "row": 89,
+      "class": "A",
+      "lang": "ko",
+      "input": "오늘 주의할 점 있어?",
+      "inputKind": "user_message",
+      "expect": "today_brief 一直提供，口径与首页一致",
+      "now": "todayIntent 为 false，today_brief 工具不出现，模型重算可能与首页不一致",
+      "status": "todo"
+    },
+    {
+      "id": "r108-es-1",
+      "row": 108,
+      "class": "C",
+      "lang": "es",
+      "input": "ROAS x campaña",
+      "inputKind": "user_message",
+      "expect": "连接按钮来自结构化的「未接平台」声明或 intent，不按字面冒出",
+      "now": "单独的 x 被当成 X/Twitter，冒出「连接 X」",
+      "status": "todo"
+    },
+    {
+      "id": "r108-en-1",
+      "row": 108,
+      "class": "C",
+      "lang": "en",
+      "input": "3x ROAS",
+      "inputKind": "user_message",
+      "expect": "连接按钮来自结构化的「未接平台」声明或 intent，不按字面冒出",
+      "now": "单独的 x 被当成 X/Twitter，冒出「连接 X」",
+      "status": "todo"
+    },
+    {
+      "id": "r108-es-2",
+      "row": 108,
+      "class": "C",
+      "lang": "es",
+      "input": "meta de ROAS",
+      "inputKind": "user_message",
+      "expect": "连接按钮来自结构化的「未接平台」声明或 intent，不按字面冒出",
+      "now": "meta（目标）被当成 Meta，冒出「连接 Meta」",
+      "status": "todo"
+    },
+    {
+      "id": "r129-es-1",
+      "row": 129,
+      "class": "A",
+      "lang": "es",
+      "input": "Ojalá Kumi pudiera ver nuestros pedidos",
+      "inputKind": "user_message",
+      "expect": "intent 分类出 wish，给「想做成哪一种」的提问表单",
+      "now": "不出表单，模型自由发挥",
+      "status": "todo"
+    },
+    {
+      "id": "r130-es-1",
+      "row": 130,
+      "class": "A",
+      "lang": "es",
+      "input": "Analiza por separado Meta, Google y Shopify",
+      "inputKind": "user_message",
+      "expect": "intent 分类出 parallel，提示用 run_subtasks 并行",
+      "now": "返回 null，不拆开并行，只是慢一些",
+      "status": "todo"
+    }
+  ]
+}

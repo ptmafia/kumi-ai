@@ -1,0 +1,170 @@
+{
+  "wp": "WP12",
+  "items": [
+    {
+      "id": "r17-es-1",
+      "row": 17,
+      "class": "C",
+      "lang": "es",
+      "input": "Envíame cada lunes el informe",
+      "inputKind": "user_message",
+      "expect": "用户在确认卡上确认或带 userQuote 即放行，不看关键词",
+      "now": "搭建模式里 create_automation 被拒（「用户没有要你现在建自动化」），再说一遍照样被拒",
+      "status": "todo"
+    },
+    {
+      "id": "r17-ko-1",
+      "row": 17,
+      "class": "C",
+      "lang": "ko",
+      "input": "매주 월요일 보내줘",
+      "inputKind": "user_message",
+      "expect": "用户在确认卡上确认或带 userQuote 即放行，不看关键词",
+      "now": "搭建模式里 create_automation 被拒（「用户没有要你现在建自动化」），再说一遍照样被拒",
+      "status": "todo"
+    },
+    {
+      "id": "r17-de-1",
+      "row": 17,
+      "class": "C",
+      "lang": "de",
+      "input": "Schick mir jeden Montag…",
+      "inputKind": "user_message",
+      "expect": "用户在确认卡上确认或带 userQuote 即放行，不看关键词",
+      "now": "搭建模式里 create_automation 被拒（「用户没有要你现在建自动化」），再说一遍照样被拒",
+      "status": "todo"
+    },
+    {
+      "id": "r33-es-1",
+      "row": 33,
+      "class": "C",
+      "lang": "es",
+      "input": "Un agente que publique el informe en Slack y recuerde mis preferencias",
+      "inputKind": "user_message",
+      "expect": "按声明打开 Slack 写入和记忆写入，不打回",
+      "now": "write=false、memory=false：Slack 写入没选、记忆写入关掉，用了 Slack 还被打回",
+      "status": "todo"
+    },
+    {
+      "id": "r33-de-1",
+      "row": 33,
+      "class": "C",
+      "lang": "de",
+      "input": "CSV-Dateien",
+      "inputKind": "user_message",
+      "expect": "按模型声明的 needs 判断",
+      "now": "\\bcsv\\b 部分命中，能力判断错",
+      "status": "todo"
+    },
+    {
+      "id": "r75-es-1",
+      "row": 75,
+      "class": "C",
+      "lang": "es",
+      "input": "pedidos",
+      "inputKind": "user_message",
+      "expect": "只和能力目录 / 本体比对，或要求模型给出引用，不因换语种判残留",
+      "now": "判为残留打回，模型删掉用户要的订单内容",
+      "status": "todo"
+    },
+    {
+      "id": "r75-en-1",
+      "row": 75,
+      "class": "C",
+      "lang": "en",
+      "input": "orders",
+      "inputKind": "other",
+      "expect": "只和能力目录 / 本体比对，或要求模型给出引用，不因换语种判残留",
+      "now": "判为残留打回，模型删掉用户要的订单内容",
+      "status": "todo"
+    },
+    {
+      "id": "r83-ko-1",
+      "row": 83,
+      "class": "C",
+      "lang": "ko",
+      "input": "서울과 부산",
+      "inputKind": "user_message",
+      "expect": "region 带 userQuote，按原话核对，译名不算用户没说过",
+      "now": "模型传英文名判成用户没说过，CallRefused",
+      "status": "todo"
+    },
+    {
+      "id": "r83-de-1",
+      "row": 83,
+      "class": "C",
+      "lang": "de",
+      "input": "München",
+      "inputKind": "user_message",
+      "expect": "region 带 userQuote，按原话核对，译名不算用户没说过",
+      "now": "模型传英文名判成用户没说过，CallRefused",
+      "status": "todo"
+    },
+    {
+      "id": "r83-es-1",
+      "row": 83,
+      "class": "C",
+      "lang": "es",
+      "input": "Ciudad de México",
+      "inputKind": "user_message",
+      "expect": "region 带 userQuote，按原话核对，译名不算用户没说过",
+      "now": "模型传英文名判成用户没说过，CallRefused",
+      "status": "todo"
+    },
+    {
+      "id": "r116-ko-1",
+      "row": 116,
+      "class": "C",
+      "lang": "ko",
+      "input": "파일",
+      "inputKind": "tool_args",
+      "expect": "只认 up_* id 或枚举判断「上传文件」",
+      "now": "被当成集成名去查，报错",
+      "status": "todo"
+    },
+    {
+      "id": "r134-es-1",
+      "row": 134,
+      "class": "A",
+      "lang": "es",
+      "input": "una app llamada «Ventas»",
+      "inputKind": "user_message",
+      "expect": "从 start_build.name 取应用名",
+      "now": "取不到（也不认 « »），退回用描述截断",
+      "status": "todo"
+    },
+    {
+      "id": "r140-es-1",
+      "row": 140,
+      "class": "A",
+      "lang": "es",
+      "input": "que se llame «Ana»",
+      "inputKind": "user_message",
+      "expect": "模型声明 userGivenName + quote，用用户指定的名字",
+      "now": "认不出，用模型起的名字",
+      "status": "todo"
+    },
+    {
+      "id": "r141-es-1",
+      "row": 141,
+      "class": "A",
+      "lang": "es",
+      "input": "ventas por campaña",
+      "inputKind": "user_message",
+      "expect": "交给模型推荐本体，服务端只校验本体 id",
+      "now": "对不上中文本体术语，不推荐",
+      "status": "todo"
+    },
+    {
+      "id": "r142-es-1",
+      "row": 142,
+      "class": "A",
+      "lang": "es",
+      "input": "análisis",
+      "inputKind": "user_message",
+      "expect": "由模型选 MCP 工具，服务端校验只读",
+      "now": "被切碎，退回推荐前 15 个只读工具",
+      "status": "todo"
+    }
+  ]
+}

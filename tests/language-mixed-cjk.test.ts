@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { detectLanguage } from "../server/engine/language-reminder.ts";
 import { replyLanguage } from "../server/engine/language-reminder.ts";
-import { detectLanguage as detectReplyLanguage } from "../shared/eval-gate.ts";
+import { detectScript as detectReplyScript } from "../shared/eval-gate.ts";
 
 test("中文消息里夹片假名商品名：判中文", () => {
   assert.equal(detectLanguage("本月主推商品：[Regina Pro] スクエアトゥ 撥水加工 ショートブーツ（黑色）。"), "zh");
@@ -31,9 +31,9 @@ test("只有片假名 + 汉字、没有简体字也没有平假名：认不准�
 });
 
 test("回答语言（评估门槛）：中文回答里列日文商品名不算日文", () => {
-  assert.equal(detectReplyLanguage("主推商品「[Regina Pro] スクエアトゥ 撥水加工 ショートブーツ」现在可售 12 双，其中 23.5cm 已经缺货。"), "zh");
-  assert.equal(detectReplyLanguage("先週の ROAS は 2.1 でした。"), "ja");
-  assert.equal(detectReplyLanguage("「スクエアトゥ」の在庫は 12 足です。"), "ja");
+  assert.equal(detectReplyScript("主推商品「[Regina Pro] スクエアトゥ 撥水加工 ショートブーツ」现在可售 12 双，其中 23.5cm 已经缺货。"), "han");
+  assert.equal(detectReplyScript("先週の ROAS は 2.1 でした。"), "kana");
+  assert.equal(detectReplyScript("「スクエアトゥ」の在庫は 12 足です。"), "kana");
 });
 
 test("用户这句话的语言、起草 Agent 的语言：同一判断", async () => {

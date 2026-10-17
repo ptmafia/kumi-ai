@@ -1,0 +1,60 @@
+{
+  "wp": "WP6",
+  "items": [
+    {
+      "id": "r14-es-1",
+      "row": 14,
+      "class": "C",
+      "lang": "es",
+      "input": "unos 560",
+      "inputKind": "model_answer",
+      "expect": "改为「未绑定」检查：约数写成 |approx，天数不当业务数，欧式数字按数据推断",
+      "now": "真值 561.2，不算约数 → 误报",
+      "status": "todo"
+    },
+    {
+      "id": "r14-es-2",
+      "row": 14,
+      "class": "C",
+      "lang": "es",
+      "input": "120 días",
+      "inputKind": "model_answer",
+      "expect": "改为「未绑定」检查：约数写成 |approx，天数不当业务数，欧式数字按数据推断",
+      "now": "当成业务数核对 → 误报",
+      "status": "todo"
+    },
+    {
+      "id": "r14-es-3",
+      "row": 14,
+      "class": "C",
+      "lang": "es",
+      "input": "1.234,56",
+      "inputKind": "number",
+      "expect": "改为「未绑定」检查：约数写成 |approx，天数不当业务数，欧式数字按数据推断",
+      "now": "读成 1.234 → 误报",
+      "status": "todo"
+    },
+    {
+      "id": "r14-es-4",
+      "row": 14,
+      "class": "C",
+      "lang": "es",
+      "input": "en la conversación anterior… 3.540,44",
+      "inputKind": "model_answer",
+      "expect": "改为「未绑定」检查：约数写成 |approx，天数不当业务数，欧式数字按数据推断",
+      "now": "上一轮引用豁免不生效 → 误报",
+      "status": "todo"
+    },
+    {
+      "id": "r71-es-1",
+      "row": 71,
+      "class": "C",
+      "lang": "es",
+      "input": "excluimos 3 campañas sin conversiones",
+      "inputKind": "model_answer",
+      "expect": "排除说明由服务端渲染，不再用 said 正则判断",
+      "now": "已交代排除仍判成没说，强制重写并占掉唯一重写名额",
+      "status": "todo"
+    }
+  ]
+}

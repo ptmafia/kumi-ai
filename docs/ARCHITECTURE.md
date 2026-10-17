@@ -210,6 +210,18 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行带上内置
 - 评估运行照上限打分：达到最大轮数 / 每条用例时限直接停，不进运行保护的收尾轮（收尾轮的总结不算在上限内完成）；重复调用复用结果与提醒收尾照常生效（线上真实行为），见「运行保护」。
 - 评估集用例记下加入时的基线分数；评估集任务与基线、上一次同评估集的任务逐项对比。结果可以存成报告（页面资产）、低分结果可以加进评估集。
 - 权限：看得到 Agent 才能看它的评估；发起评估、改评估集要编辑者以上；对 Agent 有管理权限的人评估它的全部运行，看不到的会话只显示分数。
+- 门槛指标 `reply_language`（`shared/eval-gate.ts`）判的是**文字系统**（`detectScript`：汉字 / 假名 / 韩文 / 泰文 / 拉丁字母），期望语言可写 11 种（`REPLY_LANGS`：zh en ja ko es de fr pt-BR th vi id）；同为拉丁字母的几种语言之间不靠词表区分，结果带 `facts.fine = "judge"`，交给离线评委（语言无关设计 §4 #54）。
+
+### 多语言评估集（语言无关设计 §6，WP2）
+
+`server/evals/multilingual/`：标签挂在**意图规格**上（`specs.jsonl`：pick 40、intent 68、route 36、leak 36、pii 50、stab 6），各写法的文字放在 `texts.<lang>.jsonl`（11 种单语 + 中英 / 日英 / 韩英 / 西英 4 种混写，`langs.ts`）。每条文字记生成方式（`orig` 原文 / `translate` 翻译 / `native` 不给原文、只给英文说明的原生写作）、生成模型与双模型核对结果（`check`：评委 A 回译 + 判、评委 B 独立判，都说成立且结构检查通过才 `keep`）。生成产物提交进仓库，CI 不重新生成。
+
+- `gen.ts`：`legacy` 导入 jev-multilingual 的旧翻译并补原文；`jobs` 按规格算出缺哪些（leak 的注入句换成占位符 ⟦X⟧ 单独逐字翻）写成任务文件，交给生成模型；`import` 读回、还原占位符、核对必须原样保留的写法（`mustKeep`）。
+- `check.ts`：`jobs` 写出评委任务（每条带判据），`merge` 合并两个评委与结构检查（mustKeep、文字系统），`report` 写 `check-summary.json`（每种语言的保留率、两评委一致率、固定种子抽 20 条的交叉核对通过率、小数逗号占比）。
+- `run-decide.ts`：E-decide-pick / intent / route / leak / pii，`--variant rules` 跑 main 上现有的规则（离线、不花钱），`--variant jev` 跑决策服务（Key 放环境变量 `OPENROUTER_API_KEY`，脚本不读库不解密；pick 拿不准时交给主模型算端到端），按 §6.3 门槛出表到 `results/`。
+- `run-declare.ts`：E-declare，读稳定性多语言用例记下的工具参数（`extra.struct.declared`），按语言出各声明字段的遵守率。
+- E-repro：审计例句在 `tests/fixtures/lang-repro/<负责方>.json`（每条带期望行为、负责的 WP、`todo` / `must_pass`），`tests/lang-wp2-repro.test.ts` 只跑 `must_pass`，并核对负责方与设计 §4 一致。各 WP 完成时把自己的条目改成 `must_pass` 并在测试的 `CHECKERS` 里登记判法。
+- 稳定性多语言用例 ML-\*（`scripts/stability/cases.mjs`，能力 12）：6 条核心问法（今天花费、双 11 总花费、ROAS 最差 3 个活动、该问口径、暂停活动、建场景）× 15 种写法，用例 id `ML-today@ko`；问法取自评估集的 `stab:*` 规格。只用结构判分（`scripts/stability/lib.mjs` `structural`：任意地区写法的数字 `hasNumAny`、实体名、提问卡 / 确认卡事件、搭建入口、卡片核对分数、工具序列、回答与提问卡的文字系统）；拉丁字母语言之间的细分由多评委离线判（`judge-lang.mjs`），`ml-report.mjs` 出语言 × 用例表与「≥ 中文 − 5pp」门槛。基线（main f4ef952c）：`docs/product-review/stability-lang-wp2/`。
 
 ## 子 Agent 与会话分支
 

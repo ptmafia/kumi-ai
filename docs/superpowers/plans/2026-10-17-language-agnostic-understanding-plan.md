@@ -1,0 +1,542 @@
+# 与语言无关的理解与校验：工作包计划（2026-10-17）
+
+> 设计：`docs/superpowers/specs/2026-10-17-language-agnostic-understanding-design.md`（下文简称「设计」）。下文「#n」都指审计全量清单的行号。
+> 基线：main fc3fffba。每个工作包（WP）由一个子代理在独立 worktree 完成。
+
+## 0. 每个工作包的通用要求（子代理照此执行）
+
+1. **分支**：从「当时的 main」开分支，命名 `lang/wpN-<slug>`。开工前确认第 2 节的依赖已经合入 main。
+2. **提交**：只用 `git commit -m "…" -- <精确路径>`（多会话共用 index）。提交信息结尾带 `Co-Authored-By`。不 push、不 merge，由协调方合入。
+3. **测试**：
+   - 新机制先写测试（TDD）；
+   - 审计里本包负责的例句全部写成单元测试，单测文件统一叫 `tests/lang-wpN-*.test.ts`；
+   - `npm test` 只跑 sqlite 与 pg。
+4. **改了模型可见内容的包**，范围包括工具说明、参数 schema、工具结果文字、隐藏提示、重写提醒，必须做稳定性对照：
+   - **方法**同 `scripts/stability/`：3008 库的**只读备份**加门槛种子做副本，基线和修后各自独立做生产构建，用随机端口，同时跑，共用假平台；**不碰 3008，不读 .env**；
+   - **用例**用本文各包列出的；从 WP2 合入起，再加多语言用例 ML-*；
+   - **合并条件**：成功率不降（同一用例集合计），首字 P50 / P90 不超过设计 6.3 的上限；
+   - **报告**写在 `docs/product-review/stability-lang-wpN/report.md`，附原始 jsonl。
+5. **删旧规则**：新机制通过本包的门槛后，在同一个分支里删掉被替代的正则或关键词，并去掉对应的 `// i18n-ignore`。不留并存开关（决策服务的 `off` / `shadow` 除外）。
+6. **文档**：
+   - 更新 `docs/ARCHITECTURE.md` 的相关节；有改动时同步 `docs/CARDS.md`、`docs/API.md`、`.env.example`、README；
+   - 界面文案补齐 zh / en / ja；
+   - 用户可见处不出现 Jev、TypeSafe、OpenRouter 等供应商名，也不出现技术术语。
+7. **完成标准**：
+   - 本包的 E-repro 例句全部通过；
+   - 有决策服务或声明的包，相应的 E-decide-\* / E-declare 达到门槛；
+   - 稳定性报告不降；
+   - 文档已更新。
+
+## 1. 工作包列表
+
+优先级：P0 = 地基与 B 类高影响；P1 = C 类高影响与骨架；P2 = 收尾。
+
+| WP | 名称 | 优先级 | 审计行（#） | 改模型可见内容 | 依赖（含进行中分支） | 并行组 |
+|---|---|---|---|---|---|---|
+| WP0 | 声明字段规范与文字工具 | P0 | 88（并为 40 74 106 132 139 提供工具） | 否 | — | G1 |
+| WP1 | 决策服务（Jev 封装） | P0 | 为 90 18 44 45 51 52 129 130 32 6 11 提供基础 | 否（默认 shadow） | feat/jev-ontology-pick | G1 |
+| WP2 | 多语言评估集与判分 | P0 | 54 | 否 | — | G1 |
+| WP3 | 个人信息列 | P0 | 6 11 65 104 | 是 | WP0 WP1 WP2 fix/locale-numbers | G2 |
+| WP4 | 记忆写入与定义 | P0 | 7 47 96 139 | 是 | WP0 WP2 | G2 |
+| WP5 | 卡片结构字段 | P0 | 2 3 27 31 35 92 105 109 | 是 | WP0 WP2 fix/jobs-answer-text | G2 |
+| WP8 | 取数参数声明 | P0 | 10 29 59 80 81 103 112 113 128 145 146 | 是 | WP0 WP2 fix/jobs-answer-text feat/ux-prefetch | G2 |
+| WP10 | 构建表单与本体构建语义 | P0 | 12 15 16 20 28 55 63 64 68 69 87 102 111 122 123 | 是 | WP0 WP2 | G2 |
+| WP6 | 答案骨架（系统搭、模型填空） | P1 | 14 71 | 是 | WP5 fix/jobs-answer-text fix/reply-language | G3 |
+| WP9 | 场景闸改看结构 | P1 | 19 77 78 79 | 是 | WP8 feat/jev-ontology-pick | G3 |
+| WP12 | 服务端闸改原话引证 | P1 | 17 33 75 83 115 116 134 140 141 142 | 是 | WP0 WP2 | G3 |
+| WP13 | 意图判断与常驻信息 | P1 | 18 44 45 46 53 89 108 129 130 | 是 | WP1 WP2 WP9（intent-hints.ts 顺序） | G3 |
+| WP15 | 线上质量把关（含 d2） | P1 | 32 51 95 | 是 | WP1 WP2 fix/jobs-answer-text | G3 |
+| WP16 | 场景选择收尾 | P1 | 90 151 | 是 | WP1 WP2 feat/jev-ontology-pick | G3 |
+| WP11 | 上传列画像声明 | P1 | 34 66 67 84 85 86 118 119 120 121 126 152 153 156 | 是 | WP3 fix/locale-numbers | G3 |
+| WP7 | 回答核对迁移到引用 | P1 | 1 4 5 8 9 13 30 36 37 42 57 82 | 是 | WP6 WP15 | G4 |
+| WP14 | 运行保护改看结构信号 | P2 | 38 39 40 43 48 49 50 52 56 93 94 131 132 | 是 | WP6 WP13 WP15 | G4 |
+| WP17 | 本体结构标记与多语言叫法 | P2 | 41 58 60 61 99 101 114 124 138 147 150 | 是 | WP8 WP10 | G4 |
+| WP18 | 检索只作排序 | P2 | 62 74 91 100 143 144 | 是 | WP0 WP4 | G4 |
+| WP19 | 回复语言下游中性化 | P2 | 70 72 73 76 97 107 117 | 是 | fix/reply-language WP14（loop-guard 顺序） | G4 |
+| WP20 | 文字系统与显示杂项 | P2 | 98 106 110 125 127 133 135 149 155 | 少量（tool-error 文字） | WP0 | G4（随时可做） |
+| WP21 | 自动升档 A/B | P2（条件） | —（评估 b） | 是（effort） | WP1 WP2 | G4 |
+
+**同一并行组内，哪些可以同时开工**：
+
+| 组 | 可以同时开工 | 例外 |
+|---|---|---|
+| G1 | WP0、WP1、WP2 | — |
+| G2 | WP3、WP4、WP5、WP8、WP10（文件不相交） | — |
+| G3 | WP6、WP9、WP12、WP15、WP16、WP11 | WP13 要等 WP9 合入，因为两者都改 intent-hints.ts 的同一段 |
+| G4 | WP17、WP18、WP20、WP21 | WP7 → WP14 → WP19 按顺序合入（都改 loop-guard.ts，在 WP15 拆出的管线上逐项改） |
+
+**不改**：#136、#137、#148、#154。
+**进行中分支负责**：#21–#23、#25、#26 由 fix/locale-numbers 负责；#24 由 fix/reply-language 负责。
+
+## 2. 进行中分支：依赖、冲突点与合并顺序
+
+| 分支 | 状态（本文写作时） | 和本计划重叠的文件 | 影响 |
+|---|---|---|---|
+| fix/mcp-notice-on-use | 2 个提交 | server/engine/tools.ts、wiring.ts | 只在 tools.ts 的执行环境段有重叠，先合 |
+| fix/reply-language | worktree 已建、还没提交 | language-reminder.ts、loop-guard（提醒语言）、intent-hints（ASK_TITLE、basisLang）、session-title、eval-gate、agent-draft draftLanguage（可能） | WP19 只做它没覆盖的下游；开工前先 diff 它的最终范围。WP6 依赖它：骨架里「用户的语言」由模型决定 |
+| fix/locale-numbers | worktree 已建、还没提交 | shared/ontology/build/values.ts、import.ts、tabular.ts、read-table.ts、text-grounding / number-provenance 的数字解析 | WP3（values.ts formatOf）、WP11（values.ts、profile.ts）要等它合入；WP7 删除的正文数字核对，它可能刚改过。WP7 以它合入后的版本为准，删除即可 |
+| fix/jobs-answer-text | 8 个提交，未合入 | server/ontology/tools.ts（提示）、answer-text.ts（新增）、loop-guard.ts、intent-hints.ts、show-card.ts、implementation-leak.ts、metric-consistency.ts、shared/ontology/time.ts、basis.ts | **热点**。WP5、WP6、WP8、WP15 都要等它合入。WP6 以 answer-text.ts 为起点 |
+| feat/ux-prefetch | 6 个提交 | server/ontology/tools.ts、live.ts、shared/fast-answer.ts、server/engine/fast-answer.ts | WP8 要等它合入：推测取数会复用 compute_metric 的参数，新增的 periodKind / basis 等字段要进推测的取数键 |
+| feat/jev-ontology-pick | 8 个提交 | server/engine/intent-classifier.ts（新增）、server/ontology/ontology-pick.ts（新增）、scene-ask.ts、summary.ts、intent-hints.ts、kumi-scope.ts、billing | WP1 把 intent-classifier 泛化成 decide/；WP16 改它的失败策略，从「退回关键词」改成「交给主模型」；WP9 改 scene-ask.ts |
+
+**建议的合并顺序**：
+
+```
+fix/mcp-notice-on-use → fix/reply-language → fix/locale-numbers → fix/jobs-answer-text → feat/ux-prefetch → feat/jev-ontology-pick
+→ G1（WP0、WP2 可以在上面这串合并期间先做、先合；WP1 等 jev-ontology-pick）
+→ G2：WP10、WP4、WP3、WP5、WP8（文件不相交，谁先过稳定性谁先合）
+→ G3：WP15（先合，拆出质量管线）→ WP6 → WP9 → WP13；WP12、WP16、WP11 不受顺序限制
+→ G4：WP7 → WP14 → WP19；WP17、WP18、WP20、WP21 不受顺序限制
+```
+
+**热点文件归属**（每个文件同时只允许一个包在改；后合的包 rebase 后重跑测试）：
+
+| 文件 | 依次由谁改 |
+|---|---|
+| server/ontology/tools.ts | jobs-answer-text → ux-prefetch → WP8 → WP9 → WP17 |
+| server/engine/loop-guard.ts | jobs-answer-text → WP15（拆管线）→ WP6 → WP7 → WP14 → WP19 |
+| server/engine/intent-hints.ts | jobs-answer-text → jev-ontology-pick → WP8 → WP9 → WP13 → WP16 → WP19 |
+| server/engine/cards/show-card.ts、shared/cards/* | jobs-answer-text → WP5 → WP6 → WP7 |
+| shared/ontology/build/profile.ts、values.ts | locale-numbers → WP3 → WP11 |
+| shared/ontology/decisions.ts、choice-check.ts | WP10 → WP11（只改 periodRenameText） |
+| server/ontology/basis.ts | jobs-answer-text → WP8 → WP14（只改 metricMentioned） |
+
+## 3. 各工作包
+
+### WP0 声明字段规范与文字工具（P0，G1）
+
+- **范围**：
+  - 设计 3.1 的类型、校验、原因码；
+  - userQuote 匹配；ISO 区间核对；
+  - `Intl.Segmenter` 工具（断句、分词、字素计数）；
+  - `fold()`，完成 #88。
+- **文件**：
+  - 新增 `shared/declared/{types,validate,quote,period,index}.ts`、`shared/text/{segment,fold}.ts`；
+  - 改 `shared/ontology/normalize-text.ts`，改用 `fold()`；
+  - 新增 lint 脚本 `scripts/lint-i18n-ignore.mjs`：要求每处 `i18n-ignore` 注明「快路 / 结构」及没命中的后果，挂进 `npm run lint`。
+- **接口**：
+  ```ts
+  export type DeclaredError = { code: "missing" | "enum" | "iso" | "range" | "quote_not_found" | "ref_unresolved" | "mismatch"; field: string; hint: string };
+  export function verifyQuote(quote: string, userTexts: string[]): boolean;            // fold 后子串，≥2 字素
+  export function verifyIsoRange(r: { from: string; to: string }, o?: { maxDays?: number }): DeclaredError | null;
+  export function sentences(text: string, locale?: string): string[]; export function words(text: string, locale?: string): string[];
+  export function graphemeLength(s: string): number; export function fold(s: string): string;
+  ```
+- **测试**：
+  - quote 匹配覆盖 11 种语言加混写：大小写、重音、全角半角、泰文组合符号不被去掉；
+  - Segmenter 能切英文句点和泰文；
+  - #88 的 Promoción、Hà Nội、München 能对上。
+- **模型可见**：否（normalize-text 会影响 resolve_entity 的匹配结果，跑一遍 `tests/ontology-*` 即可）。
+- **稳定性**：不需要。
+- **可并行**：是。
+
+### WP1 决策服务（P0，G1）
+
+- **范围**：把 feat/jev-ontology-pick 的 `intent-classifier.ts` 和 `durable/classifier.ts` 泛化成 `server/engine/decide/`（设计 3.4）。
+  - 题的注册表；
+  - 合并请求：ontology_pick、intent、route 合成一次；
+  - 预算、并行发起、计量（来源 intent）、span `kumi.decide.<kind>`；
+  - 开关 `KUMI_DECIDE`、`KUMI_DECIDE_<KIND>=on|shadow|off`；
+  - **失败交给主模型**：通过返回值 status 交给调用方处理，本包不改调用方行为。
+  - ontology_pick 迁过来时保持现有行为不变，失败策略由 WP16 再改。
+- **文件**：
+  - 新增 `server/engine/decide/{index,request,kinds/ontology-pick,kinds/intent,kinds/route,kinds/leak,kinds/pii-columns,kinds/copy-absolute}.ts`；
+  - 改 `server/ontology/ontology-pick.ts`（改用 decide）、`server/engine/intent-classifier.ts`（只保留 Key 解析和连接池）、`server/engine/wiring.ts`；
+  - 改 `.env.example`、`docs/ARCHITECTURE.md`。
+- **接口**：见设计 3.4。每个 kind 导出：
+  ```ts
+  { id, prompt(input): ClassifierContext, read(result): Decision<V>, budgetMs, thresholds, evalSet: "server/evals/multilingual/<kind>" }
+  ```
+- **测试**：
+  - 假分类器：超时、出错、拿不准、off、shadow（shadow 不改行为，只记录）；
+  - 合并请求能按题拆回结果；
+  - 计量一行、span 字段齐全、Key 不进日志；
+  - 跑 WP2 的 E-decide-pick：合并问和分开问各跑一次，**合并后不低于分开**；不满足就改成并行的几次请求。
+- **模型可见**：否。intent、route、leak、pii、copy 默认 `shadow`；ontology_pick 维持 jev-ontology-pick 已上线的行为。
+- **稳定性**：做时延对照，能力 1 加 11，确认首字时间不变（shadow 的请求是并行的）。
+- **依赖**：feat/jev-ontology-pick 已合入。
+
+### WP2 多语言评估集与判分（P0，G1）
+
+- **范围**：设计第 6 节。
+  - 规格加两种生成方式（翻译、原生写作）、双模型核对、陷阱样本；
+  - 判分脚本 E-decide-\*、E-declare、E-repro；
+  - 稳定性多语言用例 ML-\*，用结构判分；
+  - eval-gate 的语言检查改掉（#54）。
+- **文件**：
+  - 新增 `server/evals/multilingual/{specs.jsonl,texts.*.jsonl,gen.ts,check.ts,run-decide.ts,run-declare.ts}`；
+  - 新增 `tests/fixtures/lang-repro/*.json`：审计例句，每条带期望行为与负责的 WP；
+  - 改 `scripts/stability/cases.mjs`（加 ML-\*，以 6 条核心问法 × 11 种语言起步）、`scripts/stability/lib.mjs`（结构判分）、`shared/eval-gate.ts`。
+- **E-repro 的组织方式**：每条例句标明负责的 WP，各 WP 完成时把自己那部分从 `todo` 改成 `must_pass`。CI 只跑 `must_pass` 的部分，未完成的部分不影响构建。
+- **成本**：翻译和生成预计约 $3–5，用评估专用的 OpenRouter 连接；Key 的获取方式同 eval/jev-decisions（只读备份、进程内解密），**不读 .env**。
+- **模型可见**：否。
+- **稳定性**：ML-\* 用例在 main 上先跑一次基线，作为后续各包的对照。
+- **可并行**：是。
+
+### WP3 个人信息列（P0，G2）
+
+- **范围**：#6、#11、#65、#104。
+- **改法**：
+  - 列的 `pii: none | contact | identity | sensitive` 取三方并集，只升不降：
+    1. 规则（列名词表保留作快路）；
+    2. 决策服务 `pii_columns`：每张表一次，输入是表头加样本形状（只给形状，例如 `###-####-####`、`Aaaa Aaaa`，不给原值），按「表头 + 形状」的哈希缓存；
+    3. 模型在 propose_type_from_data 里声明。
+  - 值的格式检测换成 libphonenumber-js（按工作空间区域选默认国家），并补常见证件号的校验位规则：CPF、NIK、주민등록번호。
+  - 决策服务超时或出错时，列标 `pii:"unverified"`：导入前照常出所有者同意卡，并列出这些列；read_attachment 对这些列按格式规则打码。
+  - **决策服务不能把规则判为 PII 的列降级。**
+- **文件**：shared/pii-text.ts、shared/ontology/build/profile.ts、shared/ontology/classify.ts、shared/ontology/build/values.ts（formatOf）、server/ontology/change-tools.ts（propose_type_from_data 的参数）、server/engine/tools.ts（read_attachment 的打码）、`package.json`（加 libphonenumber-js）。
+- **接口**：
+  ```ts
+  type PiiLevel = "none" | "contact" | "identity" | "sensitive" | "unverified";
+  piiOfColumns(table, { declared?, decide? }): Promise<Record<string, PiiLevel>>;
+  maxPii(a, b): PiiLevel;   // 只升
+  ```
+- **测试**：
+  - 审计里 #6、#11 的全部列名（ko / de / pt / id / vi / th / es），加上 010-1234-5678、(11) 98765-4321；
+  - 决策服务关掉、超时时的行为；
+  - E-decide-pii 达到门槛。
+- **模型可见**：是（propose_type_from_data 的参数、read_attachment 的打码结果）。
+- **稳定性**：能力 3（上传建模）、能力 8；ML-upload（ko、de、pt 的上传表）。
+- **依赖**：fix/locale-numbers（values.ts）、WP1、WP2。
+- **冲突**：values.ts 先由 locale-numbers 改。
+
+### WP4 记忆写入与定义（P0，G2）
+
+- **范围**：#7、#47、#96、#139。
+- **改法**：
+  - remember 工具和后台 consolidate 输出结构化记忆：
+    ```ts
+    { kind: "preference" | "definition" | "format_rule" | "fact",
+      term?, aliases?: string[], rule?,
+      flags: { secret, others_pii, business_number, one_off } }
+    ```
+  - 服务端：flags 任一为真就拒绝写入；格式规则（sk-、JWT、Bearer、邮箱、+ 号电话）保留；
+  - memoryDefinitions、memoryFormatRules 改为按 `term` / `aliases` 做确定性匹配（aliases 由模型写，可以是多种语言）。顺带补上评估 c2 里「X 只算 / 按…」这类漏掉的真定义；
+  - 去重相似度改用 Segmenter 分词。
+- **文件**：shared/personal-memory.ts、server/engine/tools.ts（remember）、server/memory/consolidate.ts、server/memory/store.ts（结构字段，加迁移）、server/engine/intent-hints.ts（只改 memoryDefinitions、memoryFormatRules 两段）、server/db/migrations/\*。
+- **测试**：
+  - 审计 #7 的西语、德语例句全部被拒；
+  - 演示空间 14 条真定义能被认出；
+  - 「花费指标只有一个口径」不能被误认成在定义「花费」（r13 的回归）；
+  - 泰语去重。
+- **模型可见**：是（remember 的 schema、consolidate 的提示、记忆注入的提示）。
+- **稳定性**：M1-newcust、M2-conv、M3-unit（能力 4）、T-color、能力 1；ML-memory（es、ko）。
+- **冲突**：intent-hints.ts 的这两段在 jobs-answer-text 之后才能改；不碰别的段。
+
+### WP5 卡片结构字段（P0，G2）
+
+- **范围**：#2、#3、#27、#31、#35、#92、#105、#109。
+- **show_card 的 schema 新增字段**：
+  - 列：`period{from,to}`、`field`；
+  - 行：`date`（ISO）、`role:"total"`；
+  - 卡片：`compare`、`limit`、`limitQuote`、`highlights[]`（只定义 schema，核对放在 WP7）；
+  - 邮件 / 渠道卡：`unsubscribeUrl`。
+- **服务端只核对字段**：
+  - 列期间和引用那次计算的期间一致；
+  - 行日期和引用行一致；
+  - 合计行只有 `role:"total"`；
+  - 字段语义按 `field` 判断；
+  - 行数等于 `limit`；
+  - 副标题由 `compare` 生成；
+  - 退订按结构判断。
+- 删掉 labelTime、rowWhen / WEEKDAYS、TOTAL_LABEL（卡片侧）、labelSemantic 的列名正则、topNMismatch、claimsComparison、hasComparisonData、hasUnsubscribe 的文字判断。ref-align 改为按字段对正。
+- **文件**：shared/cards/{types,schema,card-text,field-semantics,comparison-claim,ref-align,resolve}.ts、shared/channel-rules.ts、server/engine/cards/show-card.ts、src/features/cards/\*（副标题渲染）、docs/CARDS.md。
+- **测试**：#2、#3 的 es 日 / 月日期与韩文期间；#31 的 합계 / Gesamt；#27 的 Visitantes únicos；#35 的韩文 Top N；#109 的 7 种退订写法。
+- **模型可见**：是（show_card 的 schema 和说明）。
+- **稳定性**：T-daypair、T-daypair-spend、T-weekpair、T-weekdiff、T-weektotal、T-sum、Q3-rank、Q4-group、T-site-kpi；ML-card（es、de、ko）。
+- **依赖**：fix/jobs-answer-text（show-card.ts、metric-consistency）。
+
+### WP8 取数参数声明（P0，G2）
+
+- **范围**：#10、#29、#59、#80、#81、#103、#112、#113、#128、#145、#146。
+- **compute_metric / query_objects / resolve_entity 新增参数**：
+  - `periodKind`、`periodSource`、`periodQuote`；
+  - `filters.featured`、`scope`；
+  - `basis`（枚举或数组）、`part`、`threshold`、`remember`（带 userQuote）。
+- **服务端**：
+  - 删掉按原话的自动改写：weekFixed、featuredAuto、wantsAllVariants、basisFromText、BOTH、familyTerms、persistIntent、saidTime、questionThresholds；
+  - 改成**按声明执行，并确定性核对**；
+  - 口径闸改为：没有 `basis` 且族内有多个口径 → needs_choice（与语言无关）；
+  - MCP 的 basisChoice 一并改。
+- 推测取数（ux-prefetch）的取数键要包含新字段。
+- **文件**：server/ontology/tools.ts、basis.ts、notes.ts、context/retrieve.ts（saysFeatured）、metrics.ts、shared/ontology/time.ts、server/engine/prefetch.ts、server/engine/fast-answer.ts（快速通道代答时写出声明字段）、server/mcp-server/\*（basis 参数）、docs/API.md。
+- **测试**：审计例句（ko、es、de 的「上周」「主推」「所有颜色」「两个口径都要」「平台口径」）在声明正确时得到正确结果；缺声明时的退回码；E-declare 中的 period / featured / scope / basis 各项 ≥ 95%。
+- **模型可见**：是（参数 schema、工具说明、工具结果的提醒）。
+- **稳定性**：能力 1 全集，重点是 T-week、T-stock、T-color、T-colors-kpi、T-claims-roas、Q2、Q5-ambiguous、S-\*；能力 2（口径）；ML-query（11 种语言 × 「上周 / 主推 / 两个口径」）。
+- **依赖**：fix/jobs-answer-text、feat/ux-prefetch（tools.ts、prefetch.ts）。
+- **冲突**：tools.ts 热点；intent-hints.ts 中 basis 那几段。
+
+### WP10 构建表单与本体构建语义（P0，G2）
+
+- **范围**：#12、#15、#16、#20、#28、#55、#63、#64、#68、#69、#87、#102、#111、#122、#123。
+- **改法**：
+  - ask_user 的 `x-kumi-kind` 改为必填，repair 补不上就退回；
+  - 新增 `x-kumi-option-role`、`x-kumi-binds`、`x-kumi-computable`、`x-kumi-threshold`、`x-kumi-scenario`；
+  - 推荐理由放独立字段；
+  - 分群新增 `window`。
+- **服务端**：
+  - choiceMismatches 改用 metricFormula 精确比对，backedFormulas 升为主路径；
+  - number-provenance 只核对引用（previewRef、totalRows）；
+  - hasNewScenarioOption、existingScenarioMentioned、isExcludeChoice、isComboOption、isNameField 改为按角色判断；
+  - segmentPeriodRefusal 改为按 window 判断；
+  - UNCOMPUTABLE 改为按 computable 判断。
+  - 删掉对应的正则；jargonIn 只保留 snake_case 规则和中英日词表作快路。
+- **文件**：shared/ontology/decisions.ts、shared/ontology/build/{choice-check,number-provenance}.ts、server/ontology/{scenario-choice}.ts、server/ontology/build/{session-build,segment-period}.ts、shared/schema-form.ts、src/components/SchemaForm.tsx、server/engine/interactive.ts（ask_user 的 schema 说明）。
+- **测试**：#12 的西语分母反选；#20 的「새 시나리오 만들기」；#16 的韩文阈值；#69 的三种语言；#87 的 Ninguno / 둘 다 / Beide；#122 的 nombre_escenario。
+- **模型可见**：是（ask_user 和构建工具的 schema、退回提示）。
+- **稳定性**：能力 3（搭建本体、新建场景）、能力 11（多场景选择）、能力 8；ML-build（es、ko 搭场景）。
+- **冲突**：decisions.ts 由本包先改；periodRenameText 留给 WP11。
+
+### WP6 答案骨架：系统搭、模型填空（P1，G3）
+
+- **范围**：设计 3.6，#14、#71。
+- **第一步：对照实验**（结论写进报告，再定方案）：
+  - 方案 A：内联引用 `{{ref|calc|card}}`，保留流式；
+  - 方案 B：终结工具 `answer({...})`；
+  - 两种方案各跑一遍稳定性矩阵加首字时间；默认用 A，A 的引用遵守率低于 90% 才用 B。
+- **第二步：实现**（以 answer-text.ts 为起点）：
+  - 骨架组装：结论句、卡片、替你做的选择、需要你定、下一步、补充说明 ≤ 2 句；
+  - 内联引用的流式解析和渲染：和卡片同一个格式化函数，金额带币种；
+  - ungroundedNumbers 改为「未绑定」检查（按结构排除日期、序号、用户原话里的数）；
+  - 排除说明（`excluded`）由服务端渲染，删掉 silentSampleOfRun 的 said 正则；
+  - 系统提示词和工具说明改为骨架写法（**只用英文写规则**，回答语言由模型决定）。
+- **文件**：
+  - 新增 `server/engine/answer/{assemble,inline-refs,render}.ts`；
+  - 改 server/ontology/answer-text.ts、shared/cards/text-grounding.ts、server/engine/loop-guard.ts（把这几项检查接进 WP15 的管线）、server/engine/kumi.ts（提示词）、src/features/conversation/\*（渲染引用、「未核对」的占位）。
+- **测试**：引用跨流式分块时的缓存；解析失败显示占位；西语「unos 560」写成 approx；#71 的西语排除说明不再触发重写。
+- **模型可见**：**是（系统提示词、回答格式）——影响最大的一包**。
+- **稳定性**：能力 1、2、3、5、8、11 全集，加 ML-\* 全集，每侧 3 轮；另外记录 tokens 和首字时间。
+- **依赖**：WP5、fix/jobs-answer-text、fix/reply-language。
+- **冲突**：loop-guard.ts（在 WP15 之后）、show-card.ts（在 WP5 之后）。
+
+### WP9 场景闸改看结构（P1，G3）
+
+- **范围**：#19、#77、#78、#79。
+- **改法**：
+  - nowIntent 改为看 compute_metric / query_objects 的 period：相对预设就当「当下」；
+  - writeIntent 改为看调用的动作是不是 effect=write；
+  - docIntent 改为看 `basisSource:"asset"` 加本轮读过这份资产；
+  - GENERIC_PROMO 改为 ontology_pick 的 ask 分摊，加场景的 `kind:"promo"`（字段由 WP17 补齐；本包先读模板里已有的标记）。
+  - 提交时的 intent-hints 不再按原话预判场景闸。
+- **文件**：server/ontology/scene-ask.ts、server/engine/intent-hints.ts（场景那几段）、server/engine/fast-answer.ts（消费 nowIntent 的地方）、server/ontology/tools.ts（sceneGate）。
+- **测试**：「지난주 Meta ROAS」「ROAS letzte Woche」不再出场景卡；「pausa la campaña」不先问场景；「según el informe」先读资产。
+- **模型可见**：是（闸的结果、隐藏提示）。
+- **稳定性**：Q1–Q6、能力 11、TD-pause、W1–W3；ML-scene（ko、de、es）。S1 类问题不能复发。
+- **依赖**：WP8、feat/jev-ontology-pick。
+
+### WP12 服务端闸改原话引证（P1，G3）
+
+- **范围**：#17、#33、#75、#83、#115、#116、#134、#140、#141、#142。
+- **改法**：
+  - create_automation / create_rule 在搭建模式里改为：要么用户在确认卡上确认就放行，要么带 `userQuote`（`verifyQuote`）就放行；不再看关键词；
+  - region 带 userQuote；
+  - 起草 Agent 时逐项声明 `needs[{need,userQuote}]`、`userGivenName`；
+  - residueTerms 改为只和能力目录 / 本体比对；
+  - 编辑背景条目只校验 id；
+  - 上传集成只认 `up_*` 或枚举；
+  - start_build 的 `name` 取代 appNameIn；
+  - ontologyRelevant、recommendMcpTools 交给模型选，服务端校验 id 和只读。
+- **文件**：shared/automation-intent.ts（automationRefusedInBuild）、server/automations/tools.ts、server/ontology/rule-tools.ts、server/ontology/signals/{tools,providers}.ts、server/engine/agent-draft.ts、server/engine/agent-build-tools.ts、server/ontology/context/tools.ts、server/ontology/builder-tools.ts、shared/session-title.ts、server/engine/mcp-build-tools.ts。
+- **测试**：#17 的「Envíame cada lunes el informe」不再被拒；#83 的서울 / München；#33 的西语 Agent 描述；quote 不在原话里时退回 `quote_not_found`。
+- **模型可见**：是（参数和退回提示）。
+- **稳定性**：能力 5（W1–W3、TD-pause）、自动化相关用例、起草 Agent 用例；ML-gate（es、ko、de）。
+- **冲突**：agent-draft.ts 的 draftLanguage 留给 WP19。
+
+### WP13 意图判断与常驻信息（P1，G3）
+
+- **范围**：#18、#44、#45、#46、#53、#89、#108、#129、#130。
+- **决策服务 `intent` 的类别**：
+
+  | 类别 | 说明 |
+  |---|---|
+  | `ask_data` | 问数 |
+  | `ask_definition` | 问口径或定义 |
+  | `build:{ontology\|app\|integration\|agent}` | 要搭建 |
+  | `automation:{schedule\|condition}` | 要自动化 |
+  | `connect_platform:<id>` | 要接平台 |
+  | `copywriting` | 写文案 |
+  | `today` | 问今天 |
+  | `wish` | 模糊的愿望 |
+  | `parallel` | 可以拆开并行做 |
+  | `chat` | 闲聊 |
+
+- **规则**：
+  - 只有 p ≥ 每类阈值才给强提示；
+  - 拿不准时不给强提示，但常驻信息（已接 / 未接平台、能力清单）一直给；
+  - today_brief 一直提供；
+  - 先接后答的代答只在 `connect_platform` 的 p ≥ 0.85 且平台没接时触发，删掉 DATA_CUE；
+  - 连接按钮来自结构化的「未接平台」声明；
+  - 资产打 `brand_voice` 标签（WP17 的字段，本包先读名称和模板标记）。
+- **上线方式**：先 shadow 一周，看 E-decide-intent 和线上分布，再切 on。
+- **文件**：server/engine/intent-hints.ts、server/engine/build-modes.ts、shared/automation-intent.ts（automationIntent / hint 部分）、shared/connect-first.ts、server/engine/connect-first.ts、shared/today.ts、server/engine/today-answer.ts、server/engine/workspace-assets.ts、shared/subtasks.ts、server/engine/decide/kinds/intent.ts。
+- **测试**：#18 的「¿Vamos bien con la meta de ROAS?」不再代答；online 不再误命中 line；各类的多语言样本；决策服务 off 时没有强提示，但功能仍然可用。
+- **模型可见**：是（隐藏提示、工具集：today_brief 常驻）。
+- **稳定性**：Q6-missing、TD-overview、Q1-today、S-today、搭建用例（创建 Agent、看板）、能力 5；ML-intent（11 种语言 × 接平台 / 搭建 / 自动化 / 今天）。
+- **依赖**：WP1、WP2、WP9（intent-hints.ts 的顺序）。
+
+### WP15 线上质量把关，含 d2（P1，G3）
+
+- **范围**：设计 3.7，#32、#51、#95。
+- **改法**：
+  - 把 `askNudgeFor` 拆成 `server/engine/quality/` 的有序检查管线。这一步行为不变，用单测证明重构前后结论一致；
+  - 加 d2：规则没命中时，问决策服务 `leak`，≥ 0.6 就重写；先 shadow 一周，再切 on；
+  - IDENT 收窄为已知的工具名、本体标识、`$ref`、路径；
+  - 字符范围按 script 补谚文；
+  - 广告极限词：中文规则快路，加 `copy_absolute`；
+  - 每项检查写 span，管理端按天看命中率（只读面板，放在现有的运行统计页里）。
+- **文件**：
+  - 新增 `server/engine/quality/{pipeline,checks/*,telemetry}.ts`；
+  - 改 server/engine/loop-guard.ts、shared/implementation-leak.ts、管理端统计页（src/features/admin/\* 或现有运行统计）。
+- **测试**：
+  - 管线重构前后，现有 loop-guard 测试全部通过，结论一致；
+  - d2 的多语言样本；
+  - 决策服务超时时当作没问题；
+  - 重写机会只用一次。
+- **模型可见**：是（leak 的重写提醒会更常触发）。
+- **稳定性**：能力 1 全集（看误重写），加 jobs-review 的外露用例；ML-leak（es、fr、pt、en：误报擦线的那几种）。
+- **依赖**：WP1、WP2、fix/jobs-answer-text（implementation-leak.ts、loop-guard.ts）。
+- **冲突**：loop-guard.ts 的拆分必须先合，WP6 / WP7 / WP14 / WP19 都在这之后。
+
+### WP16 场景选择收尾（P1，G3）
+
+- **范围**：#90、#151。
+- **改法**：
+  - ontology_pick 拿不准、超时、出错时，**不再退回关键词**：在 `ontology_hint` 里列出候选（名称 + 英文说明），让主模型选，或出场景卡反问；
+  - 关键词只保留「名称完全命中的唯一场景」这条快路；
+  - 候选说明改成英文，名称保留原文：需要时由本体保存时的模型生成，存进条目，按本体版本缓存；
+  - ontology_pick 上线后删掉 withZhTerms。
+- **文件**：server/ontology/ontology-pick.ts、server/engine/decide/kinds/ontology-pick.ts、server/ontology/summary.ts、shared/ontology/term-dictionary.ts、server/engine/intent-hints.ts（ontology_hint）、server/ontology/kumi-scope.ts。
+- **测试**：E-decide-pick 在 11 种语言加混写上都过门槛；拿不准时的提示格式；名称命中的快路。
+- **模型可见**：是（ontology_hint）。
+- **稳定性**：能力 11（门槛 J 金标 16 条）、Q4-group、Q3-rank；ML-pick（es、ko、th：候选英文说明的收益最大）。
+- **依赖**：WP1、WP2、feat/jev-ontology-pick。
+
+### WP11 上传列画像声明（P1，G3）
+
+- **范围**：#34、#66、#67、#84、#85、#86、#118、#119、#120、#121、#126、#152、#153、#156（外加 #22 的 `totalRows` 声明，作为 locale-numbers 数值兜底之外的补充）。
+- **改法**：
+  - propose_type_from_data（overrides）声明列的 `role`（identifier / title / event_time / measure）、`timeProperty`、`periodGrain`、`currency`、`blankTokens`、`boolMap`、属性名、选项映射；
+  - 服务端用值的特征核对：唯一、全整数、等长、日期可解析、映射值都在选项里；
+  - parseDateLike 改为按整列推断，补年월일、点分、佛历、Intl 月份名；有歧义时按工作空间区域；
+  - DATE_NAME 改为看 numFmt；
+  - 货币符号表补全；
+  - column-map 的子串匹配加词边界，并以模型映射为主；
+  - periodRenameText 改为按 periodGrain 判断。
+- **文件**：shared/ontology/build/{profile,grow-type,values,column-map,choice-check}.ts、server/ontology/build/read-table.ts（numFmt）、server/ontology/change-tools.ts。
+- **测试**：#34 的 주문번호 / Bestellnummer 能当主键；#84 的 15/03/2567 和「2024년 3월 15일」；#86 的 Fecha de inicio；#120 / #121 的多语言空值和是 / 否；#156 的 Tienda 不再配到 end_date。
+- **模型可见**：是（propose_type_from_data）。
+- **稳定性**：能力 3（上传建模）；ML-upload（ko、de、pt、th、vi）。
+- **依赖**：WP3（profile.ts）、fix/locale-numbers。
+
+### WP7 回答核对迁移到引用（P1，G4）
+
+- **范围**：#1、#4、#5、#8、#9、#13、#30、#36、#37、#42、#57、#82。
+- **改法**：
+  - CALC_OPS 加 `count_where`、`rank`；
+  - 卡片 `highlights` 的核对逻辑：`{rows, relation, against}` 对照数据；
+  - 正文数字一律走 WP6 的内联引用；
+  - 原来的 count / total / measure / multiBasis / kpiText / textCard / labelPairing / currency / maskThresholds 正则核对器，改为只在骨架不覆盖的自由文本上运行，并且只有中英日规则命中时才算数（命中即确定）；
+  - 和 locale-numbers 重复的数字解析代码删掉，统一用它的解析器。
+- **文件**：shared/cards/{types,values,resolve,card-text,compare-facts,label-pairing}.ts、shared/table-claims.ts、shared/ontology/{count-claims,metric-consistency}.ts、server/ontology/grounding.ts、server/engine/quality/checks/\*。
+- **测试**：#5 的「7 de las 10」、#4 的「매출 합계」、#9 的韩文口径写反、#13 的「12,5 %」、#57 的 COP「$」——在引用路径下全部正确，自由文本路径下不误伤。
+- **模型可见**：是（calc 说明、重写提醒）。
+- **稳定性**：T-claims-roas、T-claims-spend、T-sum、T-weektotal、T-rank-zero、T-daypair、T-colors-kpi、Q3-rank；ML-claims（es、ko、de）。
+- **依赖**：WP6、WP15。
+
+### WP14 运行保护改看结构信号（P2，G4）
+
+- **范围**：#38、#39、#40、#43、#48、#49、#50、#52、#56、#93、#94、#131、#132。
+- **改法**：设计 3.3 的结构判定。
+  - saysWillAsk、saysWillUseTool 改为看骨架完整性；
+  - offeredInsteadOfFetching、metricMentioned 改为 `intent=ask_data`，且本轮只调过 LOOK_ONLY 工具，结论句里没有引用；
+  - 确认状态由服务端渲染；
+  - stripCardClaims、repeatsAnswer 改用 Segmenter；
+  - confirmsWrite 删掉文字判断；
+  - looksLikeChangeList 只留按钮规则；
+  - 其余（metaNarration、isProcessNarration、CONFIRM_ASK）保留作快路。
+- **文件**：server/engine/loop-guard.ts、server/engine/quality/checks/\*、shared/claim-text.ts、shared/run-guard.ts、server/engine/cards/show-card.ts、server/ontology/basis.ts（metricMentioned）。
+- **测试**：#48、#49 的西语、韩语例句能被结构信号兜住；#52 的西语「¿Quieres que lo calcule?」能被兜住；英文三句的回答不再整段被删。
+- **模型可见**：是（提醒触发条件）。
+- **稳定性**：能力 1、能力 5、Q5-ambiguous、T-hist；ML-guard（es、ko）。
+- **依赖**：WP6、WP13、WP15。
+
+### WP17 本体结构标记与多语言叫法（P2，G4）
+
+- **范围**：#41、#58、#60、#61、#99、#101、#114、#124、#138、#147、#150。
+- **本体新增字段**：
+  - 约束 `excludeFromStats`；
+  - 背景类型 `role`（featured / brand_voice …）；
+  - 场景 `kind:"promo"`；
+  - guidance `from/to`；
+  - 指标 `restatementDays`；
+  - 维度选项 / 指标 / 场景的多语言 `labels{lang}`：保存本体时由模型生成，至少 en，外加工作空间成员用到的语言。
+- **取数时**声明 `occasion` / 场景，按结构挂提醒。
+- **迁移**：模板与种子补齐这些字段，内置模板直接改。系统还没上线，不做向前兼容。
+- **文件**：shared/ontology/{types,lint,constraint-claims,term-dictionary}.ts、server/ontology/{notes,summary,basis}.ts、server/ontology/context/retrieve.ts、server/ontology/signals/background.ts、server/ontology/templates/\*、server/engine/fast-answer.ts（fastCatalog）。
+- **测试**：#41 的韩文排除不能保存；#58 的광군제能挂上提醒；#101 的「11.11.2026」改用结构字段；#150 的韩语、西语术语对照。
+- **模型可见**：是（本体摘要、保存工具）。
+- **稳定性**：能力 3、能力 2、Q4-group、T-stock；ML-onto（ko、es）。
+- **依赖**：WP8、WP10。
+
+### WP18 检索只作排序（P2，G4）
+
+- **范围**：#62、#74、#91、#100、#143、#144。
+- **改法**：
+  - findContext 的 about 只作加分，不作过滤；
+  - 聊天记录检索改为 Segmenter 分词、按整词匹配；自动注入的门槛提高，另加按需检索工具 `search_history`，由模型决定什么时候查；
+  - 有背景条目时总是附上条数；
+  - 背景检索、目录检索的工具说明改为「用英文或 id 查」；
+  - findEntry 只认 id / slug。
+- **文件**：server/ontology/context/{retrieve,attach}.ts、shared/personal-memory.ts（queryTokens / scoreText / topicShifted）、server/memory/inject.ts、server/ontology/signals/{background,tools}.ts、server/ontology/kumi-scope.ts、server/engine/tools.ts（search_history）。
+- **测试**：#74 的西语停用词不再注入无关对话；#62 的韩文原话仍能拿到中文条目（通过模型传的 id）；#91 的「왜」也附上背景。
+- **模型可见**：是。
+- **稳定性**：能力 1、T-hist、记忆用例；ML-retr（es、ko）。
+- **依赖**：WP0、WP4（personal-memory.ts 的顺序）。
+
+### WP19 回复语言下游中性化（P2，G4）
+
+- **范围**：#70、#72、#73、#76、#97、#107、#117。只做 fix/reply-language 没覆盖的部分，开工前先 diff 它的合入结果。
+- **改法**：
+  - ASK_TITLE、basisLang、loop-guard 提醒、会话标题提示词、draftLanguage、benchmark localeOfDef 都改为：有 zh / en / ja 对应文案就用，否则用 `unknown` 版（「用用户的语言」）；
+  - 会话标题改为结构化输出，不再需要去前缀；
+  - driftsFrom 保留。
+- **文件**：server/engine/intent-hints.ts、server/ontology/basis.ts（basisLang）、server/engine/loop-guard.ts、server/engine/session-title.ts、shared/session-title.ts、shared/agent-draft.ts、server/ontology/benchmark.ts。
+- **测试**：韩、泰、西语用户的提问卡、提醒、标题、起草的 Agent 都用用户的语言。
+- **模型可见**：是。
+- **稳定性**：能力 1、起草 Agent 用例；ML-\* 全集（用离线评委判回答语言）。
+- **依赖**：fix/reply-language、WP14（loop-guard.ts 的顺序）。
+
+### WP20 文字系统与显示杂项（P2，G4，随时可做）
+
+- **范围**：#98、#106、#110、#125、#127、#133、#135、#149、#155。
+- **改法**：
+  - 按 Unicode script 判断，不按语言判断：cjkEmphasis 加泰文等、linkVerb、estimateTokens、tool-error hasCjk；
+  - 按字素计数：autoTaskTitle、requestPhrase、textWidth（或用 measureText）；
+  - hasOptionalMark 只看 `required`；
+  - 错误归类优先读状态码。
+- **文件**：src/features/conversation/cjkEmphasis.ts、shared/auto-task-title.ts、shared/schema-form.ts、shared/ontology/readable.ts、server/ontology/summary.ts（estimateTokens）、shared/tool-error.ts、server/ontology/mcp-source.ts、src/…/graphLayout.ts。
+- **测试**：审计例句。
+- **模型可见**：少量：estimateTokens 影响摘要的降级判断，tool-error 的文字会变。
+- **稳定性**：能力 1，加大本体摘要用例；ML-ko（谚文本体）。
+- **依赖**：WP0。
+
+### WP21 自动升档 A/B（P2，条件）
+
+- **范围**：评估 b。
+- **实验设计**：
+  - 用 46 + 16 条 deep 问题，分别跑 effort none 和 medium，各跑 ≥ 2 轮；
+  - 看 claims 正确率、grounding、耗时；
+  - 达到「升档后成功率更高、耗时可接受」才接 `route`：deep ≥ 0.6 就升档，预算 500ms，超时按 normal。
+- 「表格 + 一句点评」类可以用规则补召回（只会多想，不会错）。
+- **文件**：server/engine/run-config.ts、server/engine/decide/kinds/route.ts。
+- **模型可见**：是（effort）。
+- **稳定性**：能力 1 全集、T-daypair、T-claims-\*；ML-route（11 种语言）。
+- **依赖**：WP1、WP2。
+- **结论不达标时**：不接，记进 docs/product-review。
+
+## 4. 风险提示（给协调方）
+
+1. **WP6 是影响最大的一包**，并且改动系统提示词。稳定性对照每侧至少 3 轮。若引用遵守率不达标，按设计 3.6 切到备选方案，WP7 和 WP14 的做法跟着调整。
+2. **决策服务的四道新题（intent、leak、pii、copy）都先上 shadow**。shadow 期间行为不变，但计量照记（成本可以忽略，单次 < 0.02 积分）。
+3. **WP2 的 ML-\* 基线**必须在 G2 开工前在 main 上跑出来，否则后面各包没有对照。
+4. **fix/reply-language、fix/locale-numbers 在本文写作时还没有提交**。它们的最终范围可能覆盖或改变 WP19、WP3、WP11、WP7 的部分内容。这些包开工前先 diff 合入结果，从本包范围里划掉已经做掉的。

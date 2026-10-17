@@ -1,7 +1,7 @@
 // 先接后答（fix/answer-first-real，真实复测 r11 B）：用户问到的数要某个平台的数据、而工作空间里还没有这个平台的集成时，
 // 这次运行不交给模型决定要不要反问（真实模型给了「两条路，你想走哪条？」），由服务端按确定规则直接发起接入：
 //   第 1 轮（provider 层代答，durable/generation-params.ts 的 prefill）：start_build（接入数据）——进入接入模式；
-//   第 2 轮：能确定地建出来的平台（Meta：标准只读动作 + 系统用户令牌）直接 save_integration——出集成确认卡，人点「允许」（确认）；
+//   第 2 轮：能确定地建出来的平台（Meta：标准只读动作 + 系统用户令牌）直接 save_integration——内置模板原样、只读，不出确认卡（乔布斯评审 P1-4，shared/connect-first.ts isStandardTemplateSave）；
 //   第 3 轮：一段固定的说明——停在只有人能做的那一步（卡片上「去连接」填令牌），「上传表格」只作为次要的一句，不反问。
 //   之后：人在抽屉里填令牌、发布 → 自动回到对话 → 集成卡片替用户说「接好了，接着答」→ 运行开始前按数据包默认口径生成公共本体 → 答完原问题。
 // 其余平台（Shopify 要店铺域名、Google Ads 要开发者令牌、GA4 要媒体资源、Ptengine 走 MCP 授权）：第 1 轮同样确定地进入接入，之后由模型按接入技能接着做。
@@ -12,7 +12,7 @@ import { getCurrentTools } from "@earendil-works/pi-ai";
 import type { RunRecord } from "./run-context.ts";
 import { isKumiConfig } from "../../shared/assistant.ts";
 import { splitUserContent } from "../../shared/references.ts";
-import { recognizePlatformNeed, standardIntegration } from "../../shared/connect-first.ts";
+import { CONNECT_OFFER_EVENT, mentionedPlatforms, recognizePlatformNeed, standardIntegration, type ConnectOfferInfo } from "../../shared/connect-first.ts";
 import { platformLabel } from "../../shared/ontology/labels.ts";
 import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
 import type { StandardPlatform } from "../../shared/ontology/standard-actions.ts";
@@ -38,6 +38,11 @@ export type ConnectPlan = {
   reuse?: { id: string; name: string; reauth: boolean; probe: string | null };
   locale: Locale;
   ids: { start: string; save: string };
+  /** 退出接入模式要用（拒绝 / 没接上时，乔布斯评审 P0-6） */
+  ctx: RunRecord["ctx"];
+  sessionId: string;
+  /** 这次以「先不接」收尾了：运行结束时退出接入模式，页头、侧栏不再挂「正在接入」「搭建中」 */
+  declined?: boolean;
 };
 
 const plans = new Map<string, ConnectPlan>();
@@ -56,6 +61,8 @@ export async function planConnectFirst(rec: RunRecord, content: unknown, tools: 
   try {
     const plan = await decide(rec, content, tools);
     if (plan) plans.set(rec.runId, plan);
+    // 没走先接后答（例如还点名了别的平台）：问到的平台里有没接上的，回答下面给「连接 X」「上传表格」两个按钮（乔布斯评审 P1-3）
+    else await offerConnect(rec, content).catch((e) => warn("算缺平台的按钮失败", e));
     return plan;
   } catch (e) {
     warn("判断先接后答失败，照常交给模型", e);
@@ -115,7 +122,44 @@ async function decide(rec: RunRecord, content: unknown, tools: ReadonlySet<strin
     ...(reuse ? { reuse } : {}),
     locale,
     ids: { start: callId(rec.runId, "s"), save: callId(rec.runId, "i") },
+    ctx: rec.ctx,
+    sessionId: rec.sessionId,
   };
+}
+
+/**
+ * 缺平台时的按钮：这句话在问数、点名的平台里有在空间里没有可用集成的（有数据包的按 platformSources 判断，其余看有没有名字 / 标识对得上的集成），
+ * 就发运行事件 connect_offer（会话详情 runs[].connectOffer），界面在回答下面放「连接 X」「上传表格」。不改模型看到的内容
+ */
+async function offerConnect(rec: RunRecord, content: unknown): Promise<void> {
+  const tc = rec.tc;
+  if (rec.parentRunId || tc.ontologyEval || !tc.effectiveCfg || !isKumiConfig(tc.effectiveCfg) || rec.mention?.role === "mentioned") return;
+  const { activeBuild, buildKindsFor } = await import("./build-modes.ts");
+  if (activeBuild(tc.build)) return;
+  const text = textOf(content);
+  // 本身就是在要接入（点了「连接 X」替你说的那句、或自己说「接入 X」）：不再给按钮
+  if (!text || /接入|连接|接通|接进来|connect|接続/i.test(text)) return;
+  const named = mentionedPlatforms(text);
+  if (!named.length) return;
+  const { platformSources } = await import("../ontology/packs/sources.ts");
+  const { resources } = await import("../store");
+  const integs = (await resources(rec.ctx, "integration")) as { name: string; data?: { slug?: string } }[];
+  const missing: { key: string; label: string }[] = [];
+  for (const n of named) {
+    if (n.standard) {
+      const [src] = await platformSources(rec.ctx, { platforms: [n.standard] });
+      const ok = !!src?.integration && src.integration.ready && src.integration.connected && !src.integration.missing.length && !src.integration.mismatched.length;
+      if (!ok) missing.push(n);
+    } else if (!integs.some((r) => `${r.name} ${r.data?.slug ?? ""}`.toLowerCase().includes(n.key) || r.name.includes(n.label))) missing.push(n);
+  }
+  if (!missing.length) return;
+  const { basisLang } = await import("../ontology/basis.ts");
+  const lang = await basisLang({ ...tc, userText: text });
+  const locale: Locale = lang === "en" ? "en" : lang === "ja" ? "ja" : "zh";
+  const canConnect = buildKindsFor(rec.ctx.role).includes("integration");
+  const info: ConnectOfferInfo = { v: 1, offers: missing.slice(0, 3).map((m) => ({ key: m.key, label: m.label, prompt: translate(locale, msg("帮我接入 {platform} 的数据"), { platform: m.label }), canConnect })) };
+  const { emit } = await import("../runtime.ts");
+  emit(rec.ctx, rec.runId, CONNECT_OFFER_EVENT, info);
 }
 
 type Msg = { role?: string; content?: unknown; toolCallId?: string; isError?: boolean };
@@ -182,6 +226,7 @@ export function connectPrefill(plan: ConnectPlan): (context: unknown) => Prefill
       // 确认卡上拒绝了、超时了：不再代答建集成，按确定的说法收尾；工具出别的错时交给模型处理
       const declined = t2.isError && /用户拒绝|审批超时/.test(result);
       if (t2.isError && !declined) return null;
+      if (declined) plan.declined = true;
       return { text: connectFinalText(plan, !t2.isError, String(plan.integration.name ?? plan.label)) };
     } catch (e) {
       warn("代答判断出错，照常交给模型", e);
@@ -191,7 +236,30 @@ export function connectPrefill(plan: ConnectPlan): (context: unknown) => Prefill
 }
 
 onRunFinished(async (e) => {
+  const plan = plans.get(e.runId);
   plans.delete(e.runId);
+  // 拒绝了接入：退出接入模式（不再挂「正在接入 · 结束接入」「搭建中」），乔布斯评审 P0-6
+  if (plan?.declined) {
+    await import("./build-modes.ts")
+      .then((m) => m.endBuild(plan.ctx, plan.sessionId, "ended", e.runId))
+      .catch((err) => warn("拒绝接入后退出接入模式失败", err));
+    return;
+  }
+  // 模型自己走的接入也一样：接入模式里还什么都没建（目标没有 id），这一轮人在确认卡上点了「拒绝」——就是不接了，退出接入模式
+  if (e.status !== "completed" || e.demo) return;
+  try {
+    const m = await import("./build-modes.ts");
+    const b = await m.readSessionBuild(e.workspaceId, e.sessionId);
+    if (!b?.active || (b.kind !== "integration" && b.kind !== "mcp") || b.target?.id) return;
+    const { repo } = await import("../db/data-source.ts");
+    const { Actions } = await import("../db/entities.ts");
+    const rejected = await repo(Actions).count({ where: { workspaceId: e.workspaceId, runId: e.runId, status: "rejected" } });
+    if (!rejected) return;
+    // 拒绝之后模型在这一轮里又建了（重新提交并允许）：目标就有 id 了，上面已经返回
+    await m.endBuild({ workspaceId: e.workspaceId, userId: e.userId, role: "editor" } as never, e.sessionId, "ended", e.runId);
+  } catch (err) {
+    warn("拒绝接入后退出接入模式失败", err);
+  }
 });
 /** 测试用 */
 export const _connectPlans = plans;

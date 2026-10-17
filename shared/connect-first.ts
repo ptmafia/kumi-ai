@@ -101,3 +101,74 @@ export function standardReadOnlyPlatform(actions: { name: string; method?: strin
   }
   return null;
 }
+
+/**
+ * 新建的集成是不是逐项照 Kumi 内置的标准只读模板（standardIntegration）：不传 id（新建）、地址 / 认证 / 凭据范围与模板一致、没有固定请求头和密钥请求头、
+ * 动作与模板一一对应（名字、方法、路径、参数 schema、都是只读）。是的话保存不需要确认卡（乔布斯评审 P1-4：唯一的卡点是填凭据 / 授权）；
+ * 只要有一处不同（换了地址、多了写动作、多了请求头……）就照旧出确认卡，安全不降级
+ */
+export function isStandardTemplateSave(args: unknown): boolean {
+  if (!args || typeof args !== "object") return false;
+  const a = args as Record<string, unknown>;
+  if (a.id !== undefined) return false;
+  for (const p of Object.keys(STANDARD_PLATFORMS) as StandardPlatform[]) {
+    const def = standardIntegration(p);
+    if (!def) continue;
+    if (a.slug !== def.slug || a.baseUrl !== def.baseUrl) continue;
+    if (JSON.stringify(a.auth ?? null) !== JSON.stringify(def.auth)) return false;
+    if ((a.credentialScope ?? "workspace") !== def.credentialScope) return false;
+    if (a.headers && Object.keys(a.headers as object).length) return false;
+    if (Array.isArray(a.secretHeaders) && a.secretHeaders.length) return false;
+    const acts = Array.isArray(a.actions) ? (a.actions as Record<string, unknown>[]) : [];
+    if (acts.length !== def.actions.length) return false;
+    return def.actions.every((d) => {
+      const x = acts.find((y) => y.name === d.name);
+      return !!x && x.effect === "read" && x.method === d.method && x.path === d.path && JSON.stringify(x.input ?? null) === JSON.stringify(d.input ?? null) && !x.approval && !x.query;
+    });
+  }
+  return false;
+}
+
+// ---------------------------------------------------------------- 缺平台时的按钮（乔布斯评审 P1-3）
+
+/** 回答下面「接上 X 就能一起算」卡片（运行事件 connect_offer；会话详情 runs[].connectOffer） */
+export const CONNECT_OFFER_EVENT = "connect_offer";
+/** key：平台标识；label：显示名；prompt：点「连接 X」时替用户发的那句话（按提问的语言）；canConnect：发起人能不能接入（编辑者以上） */
+export type ConnectOffer = { key: string; label: string; prompt: string; canConnect: boolean };
+export type ConnectOfferInfo = { v: 1; offers: ConnectOffer[] };
+
+export function parseConnectOffer(v: unknown): ConnectOfferInfo | null {
+  const o = v as { v?: unknown; offers?: unknown } | null;
+  if (!o || o.v !== 1 || !Array.isArray(o.offers)) return null;
+  const offers = o.offers
+    .filter((x): x is ConnectOffer => !!x && typeof x === "object" && typeof (x as ConnectOffer).key === "string" && typeof (x as ConnectOffer).label === "string" && typeof (x as ConnectOffer).prompt === "string")
+    .slice(0, 3)
+    .map((x) => ({ key: x.key, label: x.label.slice(0, 40), prompt: x.prompt.slice(0, 200), canConnect: x.canConnect === true }));
+  return offers.length ? { v: 1, offers } : null;
+}
+
+/** 没有数据包、但常被问到的平台 / 渠道：问数时点名了它们、空间里又没有它们的集成，就在回答下面给「连接 X」「上传表格」 */
+// i18n-ignore：按用户的话认平台（显示名是平台名本身）
+const OTHER_PLATFORMS: { key: string; label: string; re: RegExp }[] = [
+  { key: "tiktok", label: "TikTok", re: /tiktok|抖音广告|巨量引擎/i },
+  { key: "douyin", label: "抖音", re: /抖音(?!广告)/ },
+  { key: "xiaohongshu", label: "小红书", re: /小红书/ },
+  { key: "kuaishou", label: "快手", re: /快手/ },
+  { key: "amazon", label: "Amazon", re: /amazon|亚马逊/i },
+  { key: "linkedin", label: "LinkedIn", re: /linkedin|领英/i },
+  { key: "pinterest", label: "Pinterest", re: /pinterest/i },
+  { key: "snapchat", label: "Snapchat", re: /snapchat/i },
+  { key: "youtube", label: "YouTube", re: /youtube/i },
+  { key: "x", label: "X", re: /(^|[^a-z])(x|twitter)(?![a-z])/i },
+];
+const STANDARD_LABELS: Record<StandardPlatform, string> = { meta: "Meta", google_ads: "Google Ads", ga4: "GA4", shopify: "Shopify", ptengine: "Ptengine" };
+
+/** 问数的话里点名了哪些平台（有数据包的带 standard），不是在问数时为空 */
+export function mentionedPlatforms(text: string): { key: string; label: string; standard?: StandardPlatform }[] {
+  const t = text.trim();
+  if (!t || t.length > 400 || !DATA_CUE.test(t)) return [];
+  const out: { key: string; label: string; standard?: StandardPlatform }[] = [];
+  for (const [p, re] of PLATFORM_TERMS) if (re.test(t)) out.push({ key: p, label: STANDARD_LABELS[p], standard: p });
+  for (const o of OTHER_PLATFORMS) if (o.re.test(t)) out.push({ key: o.key, label: o.label });
+  return out;
+}

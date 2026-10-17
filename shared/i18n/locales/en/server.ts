@@ -719,5 +719,6 @@ const dict: Record<string, string> = {
   "好，先不接 {platform}。「{question}」要 {platform} 的数据：之后想接时说一声就行；手上有花费表的话，也可以在输入框上传，我按表算。": "OK, I won't connect {platform} for now. “{question}” needs {platform} data — just say when you'd like to connect it. If you have a spend sheet, you can upload it in the message box and I'll work from that.",
   "「{name}」的授权失效了：在上面的卡片上点「去连接」，重新填一份 {platform} 的访问令牌（或重新授权）。接好后我会直接把「{question}」答完。": "“{name}” lost its authorization: click “Connect” on the card above and enter a new {platform} access token (or authorize again). Once it's connected I'll go straight on and answer “{question}”.",
   "工作空间里已经有「{name}」，只是还没连上，我接着用它：在上面的卡片上点「去连接」，填 {platform} 的访问令牌（系统用户令牌、只读权限就够；只在集成页面里填，我看不到）。填好、试调用通过会自动发布，接好后我会直接把「{question}」答完。\n\n手上只有花费表的话，也可以先在输入框上传表格，我按表算。": "“{name}” is already in this workspace — it just isn't connected yet, so I'll use it: click “Connect” on the card above and enter your {platform} access token (a system user token with read-only access is enough; it's entered on the integration page and I never see it). Once it's in and a test call passes it's published automatically, and I'll go straight on and answer “{question}”.\n\nIf all you have is a spend sheet, you can also upload it in the message box and I'll work from that.",
+  "帮我接入 {platform} 的数据": "Connect my {platform} data",
 };
 export default dict;

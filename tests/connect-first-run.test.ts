@@ -1,9 +1,9 @@
 /**
  * 真实复测 r11 B（kumi-research/real-tests/r11/b，会话 session_9b6a6de18d8d4a41bdd90884474b8b71）：空间只接了模型，用户问「昨天 Meta 花了多少」，
  * 真实模型回「要补的话有两条路……你想走哪条？」——指令里那句话没起作用。现在改成确定性的（server/engine/connect-first.ts）：
- *   - 问到的数要的平台还没有集成：这次运行不问模型，系统代答——start_build（接入数据）→ save_integration（Meta 标准只读集成，出确认卡）→ 一段固定说明（去连接填令牌；上传表格只是次要的一句）；
+ *   - 问到的数要的平台还没有集成：这次运行不问模型，系统代答——start_build（接入数据）→ save_integration（Meta 标准只读集成；内置模板原样、只读，不出确认卡，乔布斯评审 P1-4）→ 一段固定说明（去连接填令牌；上传表格只是次要的一句）；
  *     这里的假模型照真实模型那样回「两条路」，验证它根本没被问到；
- *   - 确认卡上拒绝：同样确定地收尾（先不接），不反问；
+ *   - 代答里的 save_integration 万一被拒（例如改过的定义要确认）：同样确定地收尾（先不接），不反问，并退出接入模式（P0-6）；
  *   - 接好（填令牌、发布）且令牌列不出账户：卡点填编号 → 试调用验证 → 生成默认本体 → 卡片替用户说「接好了」→ 原问题答完；
  *   - 不该走的：不是问数（「Meta 是什么」）、成员（没有接入权限）、已经有集成。
  * 夹具：真实空间 B 的状态（tests/fixtures/answer-first-real/r11-workspaces.json：只有模型、公共本体 v0 且为空）。
@@ -93,16 +93,13 @@ test("认平台的规则：问数且点名一个平台才算；标准 Meta 集�
   assert.ok(def.actions.every((a) => a.effect === "read"));
 });
 
-test("缺 Meta：不问模型，直接发起接入——接入模式 → 集成确认卡 → 允许后一段固定说明（去连接填令牌、上传表格是次要的一句），不反问；接好、填账户编号后原问题答完", async () => {
+test("缺 Meta：不问模型，直接发起接入——接入模式 → 按内置模板建好（不出确认卡）→ 一段固定说明（去连接填令牌、上传表格是次要的一句），不反问；接好、填账户编号后原问题答完", async () => {
   kumiCalls.length = 0;
   const sid = (await app.request("/sessions", "POST", {})).body.id as string;
   const runId = await run(sid, FIX.wsB.question);
   const { run: r, action } = await pending(runId);
-  assert.equal(r.status, "awaiting_approval", JSON.stringify(r).slice(0, 600));
-  assert.equal(action.tool ?? action.name, action.tool ? "save_integration" : "保存系统集成");
-  assert.equal(kumiCalls.length, 0, "模型一次都没被问到（不会出现「你想走哪条」）");
-  const dec = await app.request(`/actions/${action.id}/decision`, "POST", { approved: true, reason: "" });
-  assert.equal(dec.status, 200, dec.text);
+  assert.equal(action, undefined, "内置只读模板不出「保存集成」确认卡：人只做填令牌这一个卡点");
+  assert.equal(r.status, "completed", JSON.stringify(r).slice(0, 600));
   const done = await app.waitRun(runId);
   assert.equal(done.status, "completed", JSON.stringify(done).slice(0, 600));
   assert.equal(kumiCalls.length, 0);
@@ -152,23 +149,21 @@ test("缺 Meta：不问模型，直接发起接入——接入模式 → 集成�
   assert.match(await lastAssistant(sid), /昨天 Meta 花了 640 USD/);
 });
 
-test("确认卡上拒绝建集成：同样确定地收尾（先不接、可以上传表格），不反问", async () => {
-  // 上一个用例已经建了 Meta 集成：换一个没接过的平台的说法不好造，这里删掉它重来
-  const integ = (await app.request("/resources?kind=integration")).body.find((x: { name: string }) => x.name === "Meta 广告");
-  if (integ) await app.request(`/resources/${integ.id}`, "DELETE");
-  await app.request("/resources/trash/purge", "POST", {}).catch(() => {});
-  kumiCalls.length = 0;
-  const sid = (await app.request("/sessions", "POST", {})).body.id as string;
-  const runId = await run(sid, "上周 Facebook 广告的 ROAS 是多少？");
-  const { action } = await pending(runId);
-  assert.ok(action, "删掉集成后又走先接后答、出集成确认卡");
-  await app.request(`/actions/${action.id}/decision`, "POST", { approved: false, reason: "" });
-  const done = await app.waitRun(runId);
-  assert.equal(done.status, "completed");
-  assert.equal(kumiCalls.length, 0);
-  const text = await lastAssistant(sid);
-  assert.match(text, /先不接 Meta/);
-  assert.doesNotMatch(text, /哪条/);
+test("代答的 save_integration 被拒：确定地收尾（先不接、可以上传表格），不反问，记下「拒绝了」好在运行结束时退出接入模式（P0-6）", async () => {
+  const { connectPrefill } = await import("../server/engine/connect-first.ts");
+  const plan: any = { runId: "r", input: "上周 Facebook 广告的 ROAS 是多少？", platform: "meta", label: "Meta", kind: "integration", locale: "zh", ids: { start: "s1", save: "s2" }, integration: { ...standardIntegration("meta")!, name: "Meta 广告" } };
+  const call = (id: string, name: string) => ({ role: "assistant", content: [{ type: "toolCall", id, name, arguments: {} }] });
+  const messages = [
+    { role: "user", content: plan.input },
+    call("s1", "start_build"),
+    { role: "toolResult", toolCallId: "s1", isError: false, content: [{ type: "text", text: "ok" }] },
+    call("s2", "save_integration"),
+    { role: "toolResult", toolCallId: "s2", isError: true, content: [{ type: "text", text: "用户拒绝了本次工具调用" }] },
+  ];
+  const reply = connectPrefill(plan)({ messages }) as { text: string };
+  assert.match(reply.text, /先不接 Meta/);
+  assert.doesNotMatch(reply.text, /哪条/);
+  assert.equal(plan.declined, true);
 });
 
 test("收尾的话按语言写；拒绝时的说法", async () => {

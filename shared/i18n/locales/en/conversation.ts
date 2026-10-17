@@ -788,5 +788,11 @@ const dict: Record<string, string> = {
   "确认过期了：请用刚才的内容重新提交「{name}」，我来确认。": "The confirmation expired. Please submit “{name}” again with the same content and I'll confirm it.",
   "这张确认卡已经过期或处理过了，你刚才的选择没有生效；需要的话在对话里让 Kumi 重新提交": "This confirmation has already expired or been handled, so your choice didn't take effect. Ask Kumi in the chat to submit it again if you still need it.",
   "按标准建的只读集成：填好凭据、试调用通过后会自动发布，Kumi 马上就能用": "A read-only integration built to the standard: once the credentials are in and a test call passes it's published automatically, so Kumi can use it right away",
+  "把数据接进来": "Bring the data in",
+  "连接 {name}": "Connect {name}",
+  "上传表格": "Upload a spreadsheet",
+  "先不接「{name}」": "Not connecting “{name}” for now",
+  "没接上「{name}」": "Couldn't connect “{name}”",
+  "还差一步：连接「{name}」": "One step left: connect “{name}”",
 };
 export default dict;

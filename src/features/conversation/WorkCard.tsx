@@ -16,6 +16,7 @@
  * - 当前这一步滚出视野时，输入框上方的「正在做」细条（LiveStrip.tsx）接过取数进度的读屏播报（LiveAnnounceContext），这里不再重复播。
  * 不加新的动效：高度直接切换、内容淡入（Collapse，减少动态效果时直接切换）；运行中唯一在动的仍是署名头像的呼吸。
  */
+import { toolFailure } from "../../../shared/tool-error";
 import { createContext, memo, useContext, useId, useState, type ReactNode } from "react";
 import { Check, ChevronRight, Minus, X } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -36,8 +37,26 @@ import { totalTokens } from "../../../shared/billing/credits";
 import { offLanguage, plainHumanText } from "../../../shared/human-text";
 import { runCreditsText } from "./stats";
 
+/**
+ * 「完成」里其实没做成（乔布斯评审 P0-6）：任务标题给了没做成时的说法（接入类），而这段有最终没做成的步骤——
+ * 有步骤被用户拒绝是 declined，否则 undone；标记换成中性，不打绿勾
+ */
+export function notDoneOf(card: Pick<WorkCardModel, "state" | "failed"> & { rows?: WorkCardModel["rows"] }, task: TaskTitle | undefined): string | null {
+  if (card.state !== "done") return null;
+  // 建好了、但最后看到的集成还没连上（等人填凭据）：不写「接入了」
+  if (!card.failed && task?.waiting) {
+    const last = (card.rows ?? []).flatMap((r) => r.steps).filter((s) => s.integration).at(-1);
+    return last?.integration?.connected === false ? task.waiting : null;
+  }
+  if (!card.failed || !(task?.declined || task?.undone)) return null;
+  const denied = (card.rows ?? []).some((r) => r.steps.some((s) => s.status === "error" && toolFailure(s.result).kind === "denied"));
+  return (denied ? task.declined : task.undone) ?? task.undone ?? task.declined ?? null;
+}
+
 /** 卡片标题（进行中 / 完成 / 没做完），输入框下的状态行也用它 */
-export function workTitle(card: Pick<WorkCardModel, "state" | "reason">, task: TaskTitle | undefined, who?: string): string {
+export function workTitle(card: Pick<WorkCardModel, "state" | "reason"> & { failed?: number; rows?: WorkCardModel["rows"] }, task: TaskTitle | undefined, who?: string): string {
+  const notDone = notDoneOf({ state: card.state, failed: card.failed ?? 0, rows: card.rows }, task);
+  if (notDone && !offLanguage(notDone, locale())) return notDone;
   switch (card.state) {
     case "running":
     case "waiting":
@@ -460,7 +479,7 @@ export const WorkCard = memo(function WorkCard({
   // 用户自己点开的才是「运行详情」：模型思考的耗时、平台记录只在这里出现（与原来的步骤组一致）
   const details = expanded === true;
   const listId = useId();
-  const title = summary && card.state === "done" ? summary : workTitle(card, task, who);
+  const title = summary && card.state === "done" && !notDoneOf(card, task) ? summary : workTitle(card, task, who);
   const n = workStepNumber(card);
   // 只数最终没做成的（中途失败、Kumi 已经重试 / 换了做法的不算，workLayout.failureOutcomes）
   const failed = card.failed;
@@ -494,7 +513,7 @@ export const WorkCard = memo(function WorkCard({
         data-work-toggle
         className="relative hit-area group flex max-w-full min-w-0 items-center gap-2 self-start rounded-md text-left text-body outline-none focus-visible:shadow-focus"
       >
-        <HeadMark state={card.state} />
+        <HeadMark state={notDoneOf(card, task) ? "unmet" : card.state} />
         <span data-work-title className={cn("min-w-0 truncate transition-colors duration-fast", card.state === "failed" ? "text-err-fg" : "text-ink-3 group-hover:text-ink-2")} title={title}>
           {title}
         </span>

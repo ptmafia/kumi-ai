@@ -136,6 +136,9 @@ test("kill -9：等审批时被杀，重启后审批卡仍有效，批准后工�
     const a = startChild("start", s.cfg);
     const { started: runId } = await a.next((m) => m.started);
     const card = await poll(async () => (await findRows("actions", { runId })).find((x: any) => x.status === "awaiting_approval"), "审批卡出现");
+    // 卡片的事件也要落库了再杀（用户看到了这张卡）：确认行先写库、approval_required 事件异步写入，负载高时行有了事件还没落库，
+    // 这时杀掉就只剩重启后发的那一条，下面「重新发出（第 2 条）」永远等不到——并行跑全量时偶发超时，留下的运行又让下一个用例接管到 2 个
+    await poll(async () => ((await eventsOfRun(runId, "approval_required")).some((e) => JSON.parse(e.data).actionId === card.id) ? true : undefined), "审批卡的事件落库");
     await kill9(a);
     assert.equal((await findRow("actions", { id: card.id })).status, "awaiting_approval");
     const b = await restart(s.cfg, runId);

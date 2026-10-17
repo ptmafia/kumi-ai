@@ -85,7 +85,6 @@
   "shared/claim-text.ts": 19,
   "shared/connect-first.ts": 10,
   "shared/eval-gate.ts": 1,
-  "shared/fast-answer.ts": 9,
   "shared/harness-result.ts": 5,
   "shared/human-text.ts": 1,
   "shared/implementation-leak.ts": 18,

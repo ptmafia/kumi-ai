@@ -108,7 +108,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 // ---------------------------------------------------------------- 假分类器：按请求里的每道题作答
 
 /** 每道题（questions 的键）怎么答：choice 给概率，bool 给 probability；没写的题不答 */
-type Fake = { choice?: Record<string, Record<string, number>>; bool?: Record<string, number>; delayMs?: number; stop?: "stop" | "error"; tokens?: number; throws?: boolean };
+type Fake = { choice?: Record<string, Record<string, number>>; bool?: Record<string, number>; delayMs?: number; /** 请求里有这道题（questions 的键）时按它的延迟 */ delayFor?: Record<string, number>; stop?: "stop" | "error"; tokens?: number; throws?: boolean };
 let fakeAnswer: Fake = {};
 let calls: ClassifierContext[] = [];
 function result(model: string, answers: ClassifierResult["answers"], f: Fake): ClassifierResult {
@@ -141,7 +141,8 @@ function fakeClassify(m: unknown, context: ClassifierContext, options?: { signal
         }
       resolve(result((m as { id: string }).id, answers, f));
     };
-    const t = setTimeout(done, f.delayMs ?? 0);
+    const keyed = Object.keys(context.questions).find((k) => f.delayFor?.[k] !== undefined);
+    const t = setTimeout(done, keyed ? f.delayFor![keyed] : (f.delayMs ?? 0));
     options?.signal?.addEventListener("abort", () => clearTimeout(t), { once: true });
   });
 }
@@ -284,19 +285,43 @@ test("提交时：ontology_pick + intent 一次请求、按题拆回，route 另
   assert.equal(i.probs?.ask_data, 0.9, "各选项的概率照给");
 });
 
-test("提交时：每道题按自己的预算——请求 550ms 才回时 route（500ms）超时，另两道照常用上", async () => {
+test("提交时：每道题按自己的预算——route 的请求 900ms 才回时它在 500ms 超时，合问的另两道（300ms 回）照常用上", async () => {
   calls = [];
-  fakeAnswer = { ...ALL_GOOD, delayMs: 550 };
+  fakeAnswer = { ...ALL_GOOD, delayFor: { route: 900, ontology: 300 } };
   const t0 = performance.now();
   const d = decide.decideAtSubmit(scope(), submitInput("光棍节"));
   const r = await d.get("route");
   const tr = performance.now() - t0;
   assert.equal(r.status, "timeout");
-  assert.ok(tr >= 480 && tr < 560, `route 等了 ${Math.round(tr)}ms`);
-  const p = await d.get("ontology_pick");
-  assert.equal(p.status, "decided");
+  // 下限按预算；上限只防「等到了请求回来」（负载高时事件循环会晚几十到几百毫秒）
+  assert.ok(tr >= 480 && tr < 880, `route 等了 ${Math.round(tr)}ms`);
+  assert.equal((await d.get("ontology_pick")).status, "decided");
   assert.equal((await d.get("intent")).status, "decided");
   assert.equal(calls.length, 2);
+});
+
+test("合问时预算更短的题到点先返回 timeout，结果晚到也不再改；同组的其余题照常用上", async () => {
+  calls = [];
+  fakeAnswer = { ...ALL_GOOD, delayMs: 700 };
+  const shortRoute = { ...decide.KINDS.route, budgetMs: 200 };
+  const longPick = { ...decide.KINDS.ontology_pick, budgetMs: 1500 };
+  const h = decide.startDecisions(
+    [
+      { spec: longPick, input: { message: "光棍节", candidates: CANDS } },
+      { spec: shortRoute, input: { message: "光棍节" } },
+    ],
+    scope(),
+    { merge: true },
+  );
+  assert.equal(calls.length, 0, "找分类器是异步的");
+  const r = await h.get("route")!.done;
+  assert.equal(r.status, "timeout");
+  assert.equal(r.request, "ontology_pick+route");
+  assert.ok(r.ms < 650, `route 在 ${Math.round(r.ms)}ms 返回`);
+  const p = await h.get("ontology_pick")!.done;
+  assert.equal(p.status, "decided");
+  assert.equal(calls.length, 1, "一个请求");
+  assert.equal(h.get("route")!.result?.status, "timeout", "结果晚到也不改");
 });
 
 test("提交时：都超过预算 → timeout（最多等到 600ms）；出错、抛错 → error；拿不准 → unsure（带概率）", async () => {

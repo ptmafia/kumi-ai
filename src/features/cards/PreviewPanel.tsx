@@ -91,7 +91,8 @@ function ChannelPreview({ preview, args, editing, onArgs }: { preview: PreviewVi
   const card = useMemo(() => previewCard({ component: preview.component, data }), [preview.component, data]);
   const Body = CARD_BODIES[preview.component] as ComponentType<BodyProps>;
   const [state, setState] = useState<CardActionState>({});
-  const editablePaths = preview.editable;
+  // 批量确认卡的 /objects 在名单里勾选，不在下面的输入框里
+  const editablePaths = preview.editable.filter((ptr) => ptr !== "/objects" || !isObj(preview.data.ontologyAction));
   const set = (ptr: string, v: unknown) => {
     const next = structuredClone(args);
     setPointer(next, ptr, v);
@@ -133,10 +134,10 @@ function ChannelPreview({ preview, args, editing, onArgs }: { preview: PreviewVi
           ))}
         </ul>
       )}
-      {editing && (
+      {editing && editablePaths.length > 0 && (
         <fieldset className="m-0 flex min-w-0 flex-col gap-2.5 border-0 p-0">
           <legend className="mb-1 p-0 text-caption text-ink-3">{t("只能修改下面这些内容，其余按原样执行")}</legend>
-          {editablePaths.filter((ptr) => ptr !== "/objects" || !isObj(preview.data.ontologyAction)).map((ptr) => {
+          {editablePaths.map((ptr) => {
             const value = getPointer(args, ptr);
             if (value !== undefined && value !== null && typeof value === "object") return null;
             const kind = editorKind(ptr, value);
@@ -181,6 +182,16 @@ function ChannelPreview({ preview, args, editing, onArgs }: { preview: PreviewVi
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+
+/** 跳过的原因：不满足前置条件的写成句子（「只在状态不是「已暂停」时才能执行」），不露表达式 */
+function skipReason(x: { message: string; params?: Record<string, string | number> }, a: OntologyActionPreviewData): string {
+  const cond = x.params?.condition;
+  if (x.message === "不满足前置条件：{condition}" && typeof cond === "string") {
+    const s = preconditionSentence(cond, (a.props ?? []) as PropLite[], locale());
+    if (s) return s;
+  }
+  return t(x.message, x.params);
+}
 
 /** 批量确认卡上勾选 / 取消一个对象：写回 /objects，按卡上的顺序（order）排 */
 export function toggleBatchObject(args: Record<string, unknown>, order: string[], oid: string, on: boolean): Record<string, unknown> {
@@ -227,7 +238,7 @@ function BatchObjects({ a, args, editing, onArgs }: { a: OntologyActionPreviewDa
           <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
             {b.skipped.map((x) => (
               <li key={x.oid} data-user-content className="break-words">
-                {t("{name}：{reason}", { name: x.title, reason: t(x.message, x.params) })}
+                {t("{name}：{reason}", { name: x.title, reason: skipReason(x, a) })}
               </li>
             ))}
           </ul>

@@ -69,8 +69,17 @@ test("批量确认卡：标题写动作和个数，按钮「暂停 2 个」；�
   // 修改：每行一个勾选框（默认勾上），取消勾选写回 /objects
   const editing = renderToStaticMarkup(h(PreviewPanel, { preview: batchPreview(), args: { objects: ["a"] }, editing: true, onArgs: () => {} }));
   assert.equal((editing.match(/role="checkbox"/g) ?? []).length, 2);
+  assert.doesNotMatch(editing, /只能修改下面这些内容/, "批量卡没有别的可改项时不出空的「只能修改」说明");
   assert.equal((editing.match(/aria-checked="true"/g) ?? []).length, 1, "只有还在 objects 里的勾着");
   assert.match(editing, /aria-label="暂停「春季拉新 A（…0001）」"/, "同名的靠尾号区分，读屏也念得出");
+  // 不满足前置条件的跳过原因写成句子，不露表达式（独立端口走查：「status != 'paused'」露在卡上）
+  const pre = batchPreview({
+    props: [{ name: "status", title: "状态", type: "single_select", options: [{ value: "paused", label: "已暂停" }] }],
+    batch: { objects: [{ oid: "a", title: "春季拉新 A" }], skipped: [{ oid: "k", title: "夏季促销 K", message: "不满足前置条件：{condition}", params: { condition: "status != 'paused'" } }] },
+  });
+  const preHtml = renderToStaticMarkup(h(PreviewPanel, { preview: pre, args: { objects: ["a"] }, editing: false, onArgs: () => {} }));
+  assert.match(preHtml, /夏季促销 K：只在状态不是 ?「?已暂停」?时才能执行/);
+  assert.doesNotMatch(preHtml, /status != /);
   const { toggleBatchObject } = await import("../src/features/cards/PreviewPanel.tsx");
   assert.deepEqual(toggleBatchObject({ objects: ["a", "c"] }, ["a", "c"], "c", false), { objects: ["a"] });
   assert.deepEqual(toggleBatchObject({ objects: ["a"] }, ["a", "c"], "c", true), { objects: ["a", "c"] }, "按卡上的顺序放回");

@@ -9,6 +9,7 @@
 //   （模型连接页写明，Kumi 回到「还没有模型」的引导），不会悄悄换成别的连接。
 // - 租户不能经通用接口新建、修改这种连接（store.ts validateResource、api.ts PUT），只能删除（不想再沿用时）。
 // - 新空间的脱敏清单里带上被沿用的 Key（server/redact.ts collectWorkspaceSecrets），万一出现在输出里照样遮住。
+import { In } from "typeorm";
 import { repo } from "./db/data-source.ts";
 import { Assets, Memberships, Workspaces } from "./db/entities.ts";
 import { msg, translate, type Locale } from "../shared/i18n/index.ts";
@@ -119,8 +120,8 @@ export async function inheritCandidate(userId: string, targetWorkspaceId: string
   if (!userId) return null;
   const owned = (await repo(Memberships).find({ where: { userId, role: "owner" }, select: { workspaceId: true } })).map((m) => m.workspaceId).filter((id) => id !== targetWorkspaceId);
   if (!owned.length) return null;
-  const rows = await repo(Workspaces).find({ select: { id: true, name: true, createdAt: true } });
-  const ws = rows.filter((w) => owned.includes(w.id)).sort((a, b) => (a.id === prefer ? -1 : b.id === prefer ? 1 : Number(b.createdAt) - Number(a.createdAt)));
+  const rows = await repo(Workspaces).find({ where: { id: In(owned.slice(0, 500)) }, select: { id: true, name: true, createdAt: true } });
+  const ws = rows.sort((a, b) => (a.id === prefer ? -1 : b.id === prefer ? 1 : Number(b.createdAt) - Number(a.createdAt)));
   const { resources } = await import("./store.ts");
   const { storedDefaultProviderId } = await import("./default-model.ts");
   for (const w of ws) {

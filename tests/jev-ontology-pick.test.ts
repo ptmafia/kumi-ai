@@ -219,8 +219,9 @@ test("结论怎么改 relevant；交给主模型时列哪些候选（有概率�
   assert.equal(pick.relevantFromPick({ kind: "one", slug: "nope" }, cands), null);
   assert.equal(pick.relevantFromPick({ kind: "ask", slugs: ["d11", "nope"] }, cands), null);
   assert.equal(pick.relevantFromPick(null, cands), null);
-  assert.deepEqual(pick.handoffCandidates({ probs: { d11: 0.3, p618: 0.5, points: 0.05, [NO_ONTOLOGY]: 0.15 } }, cands).map((e) => e.slug), ["p618", "d11"]);
+  assert.deepEqual(pick.handoffCandidates({ probs: { d11: 0.3, p618: 0.5, points: 0.05, [NO_ONTOLOGY]: 0.15 } }, cands).map((e) => e.slug), ["p618", "d11", "points"], "Jev 的在前，再补关键词的");
   assert.deepEqual(pick.handoffCandidates(undefined, cands).map((e) => e.slug), ["points"], "没有概率：关键词命中的");
+  assert.deepEqual(pick.handoffCandidates(undefined, cands, [cands[0], cands[1]]).map((e) => e.slug), ["d11", "p618"], "关键词一侧可以传 candidateScenes 的结果");
 });
 
 test("判断出一个：只留它（关键词一个都没命中）", async () => {
@@ -256,7 +257,7 @@ test("拿不准 → 交给主模型：不退回关键词（relevant 清空），
   assert.deepEqual(slugs(tc), []);
   assert.equal(tc.ontologyCatalog.pick.applied, false);
   assert.equal(tc.ontologyCatalog.pick.outcome.status, "unsure");
-  assert.deepEqual(tc.ontologyCatalog.pick.handoff.map((e: RankedEntry) => e.slug), ["p618"], "按概率（≥ 0.1），不是关键词的双 11");
+  assert.deepEqual(tc.ontologyCatalog.pick.handoff.map((e: RankedEntry) => e.slug), ["p618", "d11"], "按概率（≥ 0.1）的在前，再补关键词可能相关的（泛指「大促」时同类场景）");
 });
 
 test("出错 / 没有分类器 → 交给主模型，候选按关键词命中", async () => {
@@ -266,14 +267,14 @@ test("出错 / 没有分类器 → 交给主模型，候选按关键词命中", 
   await pick.settleOntologyPick(tc);
   assert.deepEqual(slugs(tc), []);
   assert.equal(tc.ontologyCatalog.pick.outcome.status, "error");
-  assert.deepEqual(tc.ontologyCatalog.pick.handoff.map((e: RankedEntry) => e.slug), ["d11"]);
+  assert.deepEqual(tc.ontologyCatalog.pick.handoff.map((e: RankedEntry) => e.slug), ["d11", "p618"], "关键词命中的双 11，加上泛指「大促」时同类的 618");
   ic._setIntentClassifierForTests(() => null);
   try {
     const tc2 = fakeTc("大促一共花了多少");
     pick.startOntologyPick(tc2);
     await pick.settleOntologyPick(tc2);
     assert.equal(tc2.ontologyCatalog.pick.outcome.status, "unavailable");
-    assert.deepEqual(tc2.ontologyCatalog.pick.handoff.map((e: RankedEntry) => e.slug), ["d11"]);
+    assert.deepEqual(tc2.ontologyCatalog.pick.handoff.map((e: RankedEntry) => e.slug), ["d11", "p618"]);
   } finally {
     useFake();
   }
@@ -289,7 +290,7 @@ test("超时：最多等到 600ms 预算，之后交给主模型", async () => {
   assert.ok(ms >= pick.PICK_BUDGET_MS - 50 && ms < pick.PICK_BUDGET_MS + 150, `等了 ${Math.round(ms)}ms`);
   assert.equal(tc.ontologyCatalog.pick.outcome.status, "timeout");
   assert.deepEqual(slugs(tc), []);
-  assert.deepEqual(tc.ontologyCatalog.pick.handoff.map((e: RankedEntry) => e.slug), ["d11"]);
+  assert.deepEqual(tc.ontologyCatalog.pick.handoff.map((e: RankedEntry) => e.slug), ["d11", "p618"]);
 });
 
 test("shadow：照常问、记下结果，但不改 relevant（照旧按关键词）", async () => {
@@ -483,7 +484,7 @@ test("端到端：几个都可能 → 隐藏提示要先 ask_user 让用户选",
   assert.match(hintOf(), /可能和多个场景本体有关[^"]*(双 11 投放（d11）|大促复盘（promo）)[^"]*(双 11 投放（d11）|大促复盘（promo）)[^"]*先用 ask_user/);
 });
 
-test("端到端：超时 → span 标 error、不计量；不用超时的结论，交给模型（没有关键词命中时不列候选）", async () => {
+test("端到端：超时 → span 标 error、不计量；不用超时的结论，交给模型：泛指「大促」时列出同类场景（这里只有大促复盘一个）", async () => {
   fakeAnswer = { probs: { promo: 0.99 }, delayMs: 3000 };
   const runId = await ask("双十一那几天各渠道的花费");
   // 双十一是双 11 投放的触发词（点名说中）：快路，不问
@@ -497,15 +498,17 @@ test("端到端：超时 → span 标 error、不计量；不用超时的结论�
   assert.match(String(spans[0].error), /超过 600ms，交给主模型/);
   assert.equal(JSON.parse(spans[0].attributes).status, "timeout");
   assert.equal((await repo(UsageEvents).find({ where: { runId: runId2, source: "intent" } })).length, 0);
-  assert.doesNotMatch(hintOf(), /大促复盘（promo）/, "没有用超时的结论");
+  const hint = hintOf();
+  assert.doesNotMatch(hint, /按整句话判断，这一条说的是/, "没有用超时的结论");
+  assert.match(hint, /系统没能确定。最可能的是：\n- 场景·大促复盘（promo）：/, hint);
 });
 
 test("端到端：拿不准 → 交给主模型：提示里列出候选让模型判断（不出关键词的提示）", async () => {
   fakeAnswer = { probs: { d11: 0.6, [NO_ONTOLOGY]: 0.4 } };
   await ask("那波活动的转化");
   const hint = hintOf();
-  assert.match(hint, /系统没能确定是哪一个。候选：\n- 场景·双 11 投放（d11）：/, hint);
-  assert.match(hint, /按整句话判断：明显是其中一个，就先 describe_ontology/);
+  assert.match(hint, /系统没能确定。最可能的是：\n- 场景·双 11 投放（d11）：/, hint);
+  assert.match(hint, /先 describe_ontology 带 ontology="d11" 看摘要/);
   assert.doesNotMatch(hint, /这一条可能相关/);
 });
 
@@ -621,4 +624,12 @@ test("候选的英文写法：第一次用原文、后台用这次运行的模�
   } finally {
     candEn._setCandidateTranslatorForTests(null);
   }
+});
+
+test("交给模型时几个都可能：列出候选并附现成的场景提问卡参数（模型自己决定问不问）", async () => {
+  useFake();
+  fakeAnswer = { stop: "error" };
+  await ask("上个月大促各渠道花得多");
+  const hint = hintOf();
+  assert.match(hint, /系统没能确定是哪一个。候选：[\s\S]*年货节投放（cny）[\s\S]*黑五投放（bf）[\s\S]*先调用 ask_user 让用户选，参数可以原样用：\{"title":"先确认一下"/, hint);
 });

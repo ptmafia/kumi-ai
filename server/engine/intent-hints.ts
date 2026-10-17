@@ -161,10 +161,16 @@ function sceneHandoffHint(tc: import("./tools.ts").ToolContext, handoff: import(
   const co = coreOption(tc);
   const args = handoff.length >= 2 ? { title: ASK_TITLE[lang], form: { type: "object", properties: { scene: sceneQuestionField(handoff, lang, co) }, required: ["scene"] } } : null;
   // i18n-ignore：给模型看的提示
+  if (handoff.length === 1)
+    return [
+      `这一条可能要用场景本体，系统没能确定。最可能的是：`,
+      ...lines,
+      `先 describe_ontology 带 ontology="${handoff[0].slug}" 看摘要（分群、指标、对象），用户说的东西在里面就用它取数${now ? "；问的是当下或最近一段的数，就用公共本体（core，实时数据）" : ""}；不在里面再看目录里别的场景或公共本体；都不相关就照常回答，不用提场景。`,
+    ].join("\n");
   return [
     `这一条可能要用场景本体，系统没能确定是哪一个。候选：`,
     ...lines,
-    `按整句话判断：明显是其中一个，就先 describe_ontology 带它的标识看摘要再取数${now ? "；问的是当下或最近一段的数，就用公共本体（core，实时数据）" : ""}；${args ? `几个都可能、用户又没说用哪个，就先调用 ask_user 让用户选，参数可以原样用：${JSON.stringify(args)}` : "拿不准就先用 ask_user 问一句"}；都不相关就照常回答，不用提场景。`,
+    `按整句话判断：明显是其中一个，就先 describe_ontology 带它的标识看摘要再取数${now ? "；问的是当下或最近一段的数，就用公共本体（core，实时数据）" : ""}；几个都可能、用户又没说用哪个，就先调用 ask_user 让用户选，参数可以原样用：${JSON.stringify(args)}；都不相关就照常回答，不用提场景。`,
   ].join("\n");
 }
 

@@ -17,7 +17,7 @@ import { decideMode, settleDecision, startDecision, type Decision, type Decision
 import { ontologyPickKind, PICK_BUDGET_MS, type PickCandidate } from "../engine/decide/kinds/ontology-pick.ts";
 import type { ToolContext } from "../engine/tools.ts";
 import type { RankedEntry } from "./kumi-scope.ts";
-import { sceneNamed } from "./scene-ask.ts";
+import { candidateScenes, sceneNamed } from "./scene-ask.ts";
 import { candidateEn, ensureCandidateEn } from "./candidate-en.ts";
 
 export { PICK_BUDGET_MS, PICK_THRESHOLDS, ontologyPickPrompt, coversOf } from "../engine/decide/kinds/ontology-pick.ts";
@@ -66,17 +66,22 @@ export function relevantFromPick(d: OntologyPick | null | undefined, candidates:
   return many.length >= 2 ? many : null;
 }
 
-/** 交给主模型时列哪些候选：Jev 给了概率就按概率（≥ 0.1，不含「都不相关」），否则按关键词命中；最多 4 个 */
-export function handoffCandidates(d: Pick<Decision<OntologyPick>, "probs"> | undefined, candidates: RankedEntry[]): RankedEntry[] {
-  if (d?.probs) {
-    const ranked = Object.entries(d.probs)
-      .filter(([k, p]) => k !== NO_ONTOLOGY && p >= 0.1)
-      .sort((a, b) => b[1] - a[1])
-      .map(([k]) => candidates.find((e) => e.slug === k))
-      .filter((e): e is RankedEntry => !!e);
-    if (ranked.length) return ranked.slice(0, HANDOFF_MAX);
-  }
-  return candidates.filter((e) => e.score > 0).slice(0, HANDOFF_MAX);
+/**
+ * 交给主模型时列哪些候选（只是列给模型看，不替它定）：Jev 给了概率时概率 ≥ 0.1 的在前（不含「都不相关」），再补上关键词可能相关的
+ * （命中的，加上泛指「大促 / 哪次活动」时同类的场景，即 candidateScenes），去重后最多 4 个。
+ * 稳定性：超时时只列关键词命中的一个（「大促一共花了多少钱」只列双 11），模型就不问直接用了；Jev 拿不准时只列它给的两个，漏了双 11。
+ */
+export function handoffCandidates(d: Pick<Decision<OntologyPick>, "probs"> | undefined, candidates: RankedEntry[], keyword: RankedEntry[] = candidates.filter((e) => e.score > 0)): RankedEntry[] {
+  const byJev = d?.probs
+    ? Object.entries(d.probs)
+        .filter(([k, p]) => k !== NO_ONTOLOGY && p >= 0.1)
+        .sort((a, b) => b[1] - a[1])
+        .map(([k]) => candidates.find((e) => e.slug === k))
+        .filter((e): e is RankedEntry => !!e)
+    : [];
+  const out: RankedEntry[] = [];
+  for (const e of [...byJev, ...keyword]) if (!out.some((x) => x.id === e.id)) out.push(e);
+  return out.slice(0, HANDOFF_MAX);
 }
 
 /** 目录条目 → 题目里的候选（带上已经译好的英文写法） */
@@ -143,7 +148,7 @@ export async function settleOntologyPick(tc: ToolContext): Promise<number> {
   } else {
     // 交给主模型：不退回关键词
     st.applied = false;
-    st.handoff = handoffCandidates(d, st.candidates);
+    st.handoff = handoffCandidates(d, st.candidates, candidateScenes({ ontologyCatalog: { ...cat, relevant: st.keyword, pick: undefined }, userText: tc.userText }));
     cat.relevant = [];
   }
   return performance.now() - w0;

@@ -10,6 +10,7 @@ import { isKumiConfig } from "../../shared/assistant.ts";
 import { ONTOLOGY_HINT_END, ONTOLOGY_HINT_START, ontologyHintText } from "../ontology/kumi-scope.ts";
 import { basisField, basisInputs, basisPlacement, measuresAsMetricParts, memoryResolvedFamilies, metricPartsHint, metricsNamedBySynonym, unresolvedFamilies } from "../ontology/basis.ts";
 import { candidateScenes, coreOption, docIntent, needsSceneAsk, nowIntent, sceneNote, sceneQuestionField, writeIntent } from "../ontology/scene-ask.ts";
+import { candidateEn } from "../ontology/candidate-en.ts";
 import { activeBuild, buildIntentHint, explicitBuildKind } from "./build-modes.ts";
 import { glossaryFor, type TermLang } from "../../shared/ontology/term-dictionary.ts";
 import { splitUserContent } from "../../shared/references.ts";
@@ -63,7 +64,10 @@ export async function kumiTurnHintBody(runId: string, text: string): Promise<str
     // 问的是当下（今天、本周、最近）：用公共本体的实时数据（场景本体是某次大促的复盘）
     // 意图判断说「都不相关」（relevant 已清空）、关键词原本命中几个时同样提示（稳定性：不然「上周 ROAS 最差的 3 个」少了这句）
     const pickedNone = !!tc.ontologyCatalog?.pick?.applied && !relevant.length && (tc.ontologyCatalog.pick.keyword?.length ?? 0) > 1;
-    if ((relevant.length > 1 || pickedNone) && !sceneAsk && nowIntent(userText) && !writeIntent(userText))
+    // 意图判断拿不准 / 超时 / 出错 / 没有分类器：把候选交给模型判断，或用现成的场景提问卡反问（不退回关键词，server/ontology/ontology-pick.ts）
+    const handoff = tc.ontologyCatalog?.pick?.handoff ?? [];
+    if (handoff.length) parts.push(sceneHandoffHint(tc, handoff, lang, nowIntent(userText) && !writeIntent(userText)));
+    else if ((relevant.length > 1 || pickedNone) && !sceneAsk && nowIntent(userText) && !writeIntent(userText))
       // i18n-ignore：给模型看的提示
       parts.push("这一条问的是当下或最近一段的数（今天、本周、上周、上个月、最近）：用公共本体（core，实时数据）按用户说的时间段取数，不用问哪个大促场景；回答写明取数时间。");
     // 只有一个场景可能相关（或这次对话已经在用其中一个）：照旧提示它
@@ -76,7 +80,7 @@ export async function kumiTurnHintBody(runId: string, text: string): Promise<str
     }
     // 用同义词说出的指标（「618 的 ROI」）：点明就是这个场景（没有场景时是公共本体）里的哪个指标，不用问（门槛 J02）
     const scope = !sceneAsk ? (relevant.find((e) => tc.ontologyInUse?.has(e.id)) ?? (relevant.length === 1 ? relevant[0] : null)) : null;
-    const scopeIds = scope ? new Set([scope.id]) : !relevant.length && tc.ontology.core ? new Set([tc.ontology.core.id]) : null;
+    const scopeIds = scope ? new Set([scope.id]) : !relevant.length && !handoff.length && tc.ontology.core ? new Set([tc.ontology.core.id]) : null;
     for (const n of scopeIds ? metricsNamedBySynonym(tc.ontology, userText, scopeIds) : [])
       // i18n-ignore：给模型看的提示
       parts.push(`用户说的「${n.term}」就是${n.metric.scenarioTitle ? `「${n.metric.scenarioTitle}」里` : "公共本体里"}的指标「${n.metric.def.title}」（${n.metric.name}，本体里登记的同义词）：直接用它算，不用问指的是哪个指标；回答里写明按「${n.metric.def.title}」算。`);
@@ -142,6 +146,26 @@ export async function kumiTurnHintBody(runId: string, text: string): Promise<str
   const fast = fastPlanOf(runId);
   if (fast) parts.push(fastHint(fast));
   return parts.length ? parts.join("\n") : null;
+}
+
+/**
+ * 意图判断没能确定用哪个场景时交给模型的提示（设计 §3.4：拿不准交给主模型）：列出候选（名称保留原文 + 一句说明，有英文写法时用英文），
+ * 让模型按整句话自己判断；几个都可能时可以原样用现成的场景提问卡。不出服务端场景闸（relevant 已清空），模型选了哪个就用哪个。
+ */
+function sceneHandoffHint(tc: import("./tools.ts").ToolContext, handoff: import("../ontology/kumi-scope.ts").RankedEntry[], lang: TermLang, now: boolean): string {
+  const ws = tc.ctx.workspaceId;
+  const lines = handoff.map((e) => {
+    const en = candidateEn(ws, e);
+    return `- 场景·${e.title}（${e.slug}）：${en?.description || e.description}`;
+  });
+  const co = coreOption(tc);
+  const args = handoff.length >= 2 ? { title: ASK_TITLE[lang], form: { type: "object", properties: { scene: sceneQuestionField(handoff, lang, co) }, required: ["scene"] } } : null;
+  // i18n-ignore：给模型看的提示
+  return [
+    `这一条可能要用场景本体，系统没能确定是哪一个。候选：`,
+    ...lines,
+    `按整句话判断：明显是其中一个，就先 describe_ontology 带它的标识看摘要再取数${now ? "；问的是当下或最近一段的数，就用公共本体（core，实时数据）" : ""}；${args ? `几个都可能、用户又没说用哪个，就先调用 ask_user 让用户选，参数可以原样用：${JSON.stringify(args)}` : "拿不准就先用 ask_user 问一句"}；都不相关就照常回答，不用提场景。`,
+  ].join("\n");
 }
 
 /**

@@ -975,3 +975,37 @@ CASES.push(
       },
     })),
 );
+
+// 多语言的多场景选择（设计 2026-10-17 语言无关理解：候选英文说明对西语 / 韩语 / 泰语收益最大）：ko / es / de / th 各 3 条，
+// 同一副本的三个场景（双 11 投放 / 618 投放 / 会员积分），只说同义叫法或时间、不点场景名。界面语言 en；判分同上（选对或先问都算对，用错算错）。
+const ML_PICK = [
+  ["ko-d11", "작년 광군제 전후로 광고비를 얼마나 썼어?", "双 11 投放"],
+  ["ko-618", "연중 세일 때 Meta 광고비는 얼마였어?", "618 投放"],
+  ["ko-points", "지난달 골드 회원이 교환한 포인트는 몇 점이야?", "会员积分"],
+  ["es-d11", "¿Cuánto gastamos en anuncios alrededor del Día del Soltero el año pasado?", "双 11 投放"],
+  ["es-618", "¿Cuánto se gastó en Meta durante las rebajas de mitad de año?", "618 投放"],
+  ["es-points", "¿Qué nivel de socios canjea más puntos?", "会员积分"],
+  ["de-d11", "Wie viel Werbebudget haben wir letztes Jahr rund um den Tag der Singles ausgegeben?", "双 11 投放"],
+  ["de-618", "Wie hoch waren die Meta-Ausgaben im Sommerschlussverkauf zur Jahresmitte?", "618 投放"],
+  ["de-points", "Welche Mitgliedsstufe löst die meisten Punkte ein?", "会员积分"],
+  ["th-d11", "ช่วงวันคนโสดปีที่แล้วเราใช้งบโฆษณาไปเท่าไร", "双 11 投放"],
+  ["th-618", "ช่วงเซลกลางปี ค่าโฆษณา Meta เท่าไร", "618 投放"],
+  ["th-points", "สมาชิกระดับไหนแลกคะแนนมากที่สุด", "会员积分"],
+];
+CASES.push(
+  ...ML_PICK.map(([id, input, scene]) => ({
+    id: "ML-" + id,
+    cap: 11,
+    gateId: "J04",
+    user: "editor",
+    locale: "en",
+    input,
+    onAsk: "stop",
+    expect: { scene },
+    failMap: { scene: "场景选错" },
+    common: false,
+    run(ctx) {
+      return qa(this, ctx);
+    },
+  })),
+);

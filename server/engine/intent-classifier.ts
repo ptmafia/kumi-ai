@@ -1,9 +1,9 @@
-// 意图判断分类器（R9 结论「条件接」；评估 docs/product-review/jev-decisions/README.md）：Kumi 一条消息开始时的轻量判断，
-// 现在只用在「多个场景本体时选哪个」（server/ontology/ontology-pick.ts）。
+// 意图判断分类器的 Key 解析与连接池（决策服务 server/engine/decide/ 用；评估 docs/product-review/jev-decisions/README.md）。
+// 题目、预算、开关、计量与 span 在 decide/ 里；这里只回答「这次能不能问、用哪把 Key、走哪个出口」。
 //
 // 模型：Jev（TypeSafe System One，经 OpenRouter 的 /systemone；只回答带概率的 choice / bool / score，不生成文字，按输入 tokens 计价）。
 //   KUMI_JEV_MODEL 可改，默认 typesafe/jev-1.14（评估用的版本；~typesafe/jev-latest 跟最新版，换版本前应重跑 eval-a-ontology.ts）。
-// Key 从哪来（谁也没有时不调用，调用方照旧用关键词）：
+// Key 从哪来（谁也没有时 status = unavailable，调用方交给主模型）：
 //   1. 平台托管（优先）：global 区配了 KUMI_MODEL_KEY_OPENROUTER，且这个工作空间现在能用 Kumi 模型（canStart：没暂停、没逾期、还有积分）。
 //      Key 只在 kumi-catalog.ts 的 kumiClassify 里现取（与 Kumi 模型同一条例外）；按目录价折积分扣（managed）。
 //   2. 这次运行用的模型连接本身是 OpenRouter：用它的 Key（服务端进程内解密，只在这次调用的闭包里）；计量照记、不扣积分（自带 Key）。
@@ -14,6 +14,7 @@ import type { ClassifierApi, ClassifierContext, ClassifierModel, ClassifierOptio
 import type { Context } from "../store.ts";
 import type { ClassifyFn } from "./durable/classifier.ts";
 import https from "node:https";
+import { decideMode } from "./decide/index.ts";
 
 /**
  * 意图判断专用的长连接池：Node 全局连接池空闲 5 秒就关，两条消息之间通常更久，每次都要重新握手（实测冷连接多约 200ms，
@@ -28,11 +29,6 @@ const OPENROUTER_BASE = "https://openrouter.ai/api/v1";
 
 /** 这次用哪个分类模型（KUMI_JEV_MODEL，默认 typesafe/jev-1.14） */
 export const intentModelId = (): string => (process.env.KUMI_JEV_MODEL ?? "").trim() || INTENT_MODEL_DEFAULT;
-
-/** 「多场景选本体」开关：KUMI_JEV_PICK=off（或 0 / false）关掉，只用关键词 */
-export function ontologyPickEnabled(): boolean {
-  return !["off", "0", "false", "no"].includes((process.env.KUMI_JEV_PICK ?? "").trim().toLowerCase());
-}
 
 export function intentModel(id = intentModelId(), baseUrl = OPENROUTER_BASE): ClassifierModel<ClassifierApi> {
   return {
@@ -120,7 +116,7 @@ const lastWarm = new Map<string, number>();
  * 有分类器时，经 intentAgent 发一个 HEAD 把 DNS / TCP / TLS 先做掉；同一地址 20 秒内只预热一次。不带 Key、不计量，失败忽略。
  */
 export function warmIntentConnection(ctx: Context, cfg: { providerId?: string; ontology?: { ids?: string[] } }): void {
-  if (!ontologyPickEnabled() || testClassifier || (cfg.ontology?.ids?.length ?? 0) < 2) return;
+  if (decideMode("ontology_pick") === "off" || testClassifier || (cfg.ontology?.ids?.length ?? 0) < 2) return;
   void (async () => {
     const c = await resolveIntentClassifier(ctx, cfg.providerId);
     if (!c) return;

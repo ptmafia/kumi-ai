@@ -34,8 +34,9 @@ let same = 0;
 for (const c of cases) if (digest(ontologyPickPrompt(c.text, entries0)) === raws.get(c.id)?.h) same++;
 
 type Gate = "named" | "score3" | "always";
-function run(gate: Gate, expand: boolean) {
-  let ok = 0, wrong = 0, asked = 0, applied = 0;
+// 拿不准时：handoff = 交给主模型（线上现行，不计对错、单列条数）；keyword = 退回关键词（早先的做法，对照用）
+function run(gate: Gate, expand: boolean, unsure: "handoff" | "keyword" = "handoff") {
+  let ok = 0, wrong = 0, asked = 0, applied = 0, handoff = 0;
   const realIds = cases.filter((c) => c.src.startsWith("real"));
   let okReal = 0;
   for (const c of cases) {
@@ -53,6 +54,9 @@ function run(gate: Gate, expand: boolean) {
         cat.relevant = next;
         cat.pick = { applied: true };
         applied++;
+      } else if (unsure === "handoff") {
+        handoff++;
+        continue;
       }
     }
     const finalRel = expand ? candidateScenes({ ontologyCatalog: cat as never, userText: c.text }) : cat.relevant;
@@ -65,7 +69,7 @@ function run(gate: Gate, expand: boolean) {
     if (!good && gate === "named" && expand && process.argv.includes("--list"))
       console.error(`${c.id} ${c.src.startsWith("real") ? "真实" : "补写"} 「${c.text}」 标注 ${c.label} → ${d.kind === "one" ? `one:${d.slug}` : d.kind === "ask" ? `ask:${d.slugs.join(",")}` : "none"}${!ask ? "（没问 Jev）" : cat.pick ? "（Jev）" : "（Jev 拿不准，关键词）"}${wrongPick(d, c.label) ? " 选错" : ""}`);
   }
-  return { acc: +(ok / cases.length * 100).toFixed(1), accReal: +(okReal / realIds.length * 100).toFixed(1), wrong, asked, applied };
+  return { acc: +(ok / cases.length * 100).toFixed(1), accReal: +(okReal / realIds.length * 100).toFixed(1), wrong, asked, applied, handoff, accOfDecided: +(ok / (cases.length - handoff) * 100).toFixed(1) };
 }
 
 const kwEval = cases.map((c) => keywordOntologyPick(entries0, c.text));
@@ -84,7 +88,8 @@ const summary = {
     return { acc: +(ok / cases.length * 100).toFixed(1), wrong };
   })(),
   jev: {
-    "gate=named（接入用）": { relevantOnly: run("named", false), withCandidateScenes: run("named", true) },
+    "gate=named（接入用，拿不准交给主模型）": { relevantOnly: run("named", false), withCandidateScenes: run("named", true) },
+    "gate=named，拿不准退回关键词（早先的做法）": { withCandidateScenes: run("named", true, "keyword") },
     "gate=score>=3": { relevantOnly: run("score3", false), withCandidateScenes: run("score3", true) },
     "gate=always": { relevantOnly: run("always", false), withCandidateScenes: run("always", true) },
   },

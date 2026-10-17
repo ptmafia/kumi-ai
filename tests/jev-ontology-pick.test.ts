@@ -93,6 +93,8 @@ const { repo } = await import("../server/db/data-source.ts");
 const { Memberships, Runs, Spans, UsageEvents } = await import("../server/db/entities.ts");
 const pick = await import("../server/ontology/ontology-pick.ts");
 const ic = await import("../server/engine/intent-classifier.ts");
+const decide = await import("../server/engine/decide/index.ts");
+const candEn = await import("../server/ontology/candidate-en.ts");
 const { rankCatalog, relevantScenarios } = await import("../server/ontology/summary.ts");
 const { NO_ONTOLOGY } = await import("../server/engine/durable/classifier.ts");
 const { creditsMilliFromCost } = await import("../shared/billing/credits.ts");
@@ -170,9 +172,10 @@ function fakeTc(text: string, o: { inUse?: string[] } = {}) {
 }
 const slugs = (tc: any) => tc.ontologyCatalog.relevant.map((e: RankedEntry) => e.slug);
 
-test("请求写法：每个候选写名称、说明与覆盖的叫法（≤ 12 个），另有「都不相关」；用户的话截到 500 字", () => {
+test("请求写法：没有英文写法时与评估 v2 相同；有英文写法时名称保留原文、说明与叫法用英文；另有「都不相关」；用户的话截到 500 字", () => {
   const many = Array.from({ length: 20 }, (_, i) => `叫法${i}`);
-  const c = pick.ontologyPickPrompt("x".repeat(800), [entry("big", "大场景", ["t1", "t2"], many)]);
+  const big = entry("big", "大场景", ["t1", "t2"], many);
+  const c = pick.ontologyPickPrompt("x".repeat(800), [big]);
   assert.equal((c.state as { message: string }).message.length, 500);
   const q = c.questions.ontology as { type: string; criteria: Record<string, string>; instructions: string };
   assert.equal(q.type, "choice");
@@ -180,15 +183,27 @@ test("请求写法：每个候选写名称、说明与覆盖的叫法（≤ 12 �
   assert.equal(q.criteria.big, `大场景: 大场景的复盘。 Covers: t1, t2, ${many.slice(0, 10).join(", ")}`, "名称与标识不算叫法；叫法最多 12 个");
   assert.match(q.criteria[NO_ONTOLOGY], /current\/live advertising data/);
   assert.match(q.instructions, /spread the probability/);
+  const en = pick.ontologyPickPrompt("hola", [{ ...big, en: { name: "Big scene", description: "Review of the big scene.", covers: ["term one", "term two"] } }]);
+  assert.equal((en.questions.ontology as { criteria: Record<string, string> }).criteria.big, "大场景 (Big scene): Review of the big scene. Covers: term one, term two");
 });
 
-test("什么时候问：点名说中唯一命中的不问；泛指、没命中、命中多个的问；候选是关键词命中的在前、最多 12 个", () => {
+test("开关：默认 on；KUMI_DECIDE=off 全关；KUMI_DECIDE_ONTOLOGY_PICK=shadow|off；兼容 KUMI_JEV_PICK=off", () => {
+  assert.equal(decide.decideMode("ontology_pick"), "on");
+  for (const [k, v, want] of [["KUMI_DECIDE", "off", "off"], ["KUMI_DECIDE_ONTOLOGY_PICK", "shadow", "shadow"], ["KUMI_DECIDE_ONTOLOGY_PICK", "off", "off"], ["KUMI_JEV_PICK", "off", "off"]] as const) {
+    process.env[k] = v;
+    assert.equal(decide.decideMode("ontology_pick"), want, `${k}=${v}`);
+    delete process.env[k];
+  }
+});
+
+test("什么时候问：点名说中唯一命中的不问（快路）；泛指、没命中、命中多个的问；候选是关键词命中的在前、最多 12 个", () => {
   const rel = (t: string) => relevantScenarios(rankCatalog(ENTRIES, { userText: t }));
   assert.equal(pick.shouldPick(rel("618 的 ROAS"), "618 的 ROAS"), false, "触发词 618 点名说中");
   assert.equal(pick.shouldPick(rel("双 11 投放花了多少"), "双 11 投放花了多少"), false, "名称说中");
   assert.equal(pick.shouldPick(rel("大促一共花了多少"), "大促一共花了多少"), true, "「大促」是泛指词，不算点名");
   assert.equal(pick.shouldPick(rel("光棍节那波怎么样"), "光棍节那波怎么样"), true, "没命中");
   assert.equal(pick.shouldPick([], "  "), false, "没有话");
+  assert.equal(pick.shouldPick(rel("618 和双11 的 ROAS"), "618 和双11 的 ROAS"), false, "命中的两个都点名说中");
   const ranked = rankCatalog([...ENTRIES, ...Array.from({ length: 15 }, (_, i) => entry(`s${i}`, `场景${i}`, [`词${i}`]))], { userText: "积分兑换量" }) as RankedEntry[];
   const cands = pick.pickCandidates(ranked);
   assert.equal(cands.length, 12);
@@ -196,17 +211,19 @@ test("什么时候问：点名说中唯一命中的不问；泛指、没命中�
   assert.ok(!cands.some((e) => e.layer === "core"), "公共本体不是候选（「都不相关」就是它）");
 });
 
-test("结论怎么改 relevant：one → 只留它；ask → 那几个；none → 空；不认识的标识 → 不改", () => {
-  const cands = [D11, P618, POINTS].map((e) => ({ ...e, score: 0 }));
+test("结论怎么改 relevant；交给主模型时列哪些候选（有概率按概率、≥ 0.1、不含「都不相关」，否则按关键词命中，最多 4 个）", () => {
+  const cands = [D11, P618, POINTS].map((e, i) => ({ ...e, score: i === 2 ? 2 : 0 }));
   assert.deepEqual(pick.relevantFromPick({ kind: "one", slug: "p618" }, cands)!.map((e) => e.slug), ["p618"]);
   assert.deepEqual(pick.relevantFromPick({ kind: "ask", slugs: ["d11", "p618"] }, cands)!.map((e) => e.slug), ["d11", "p618"]);
   assert.deepEqual(pick.relevantFromPick({ kind: "none" }, cands), []);
   assert.equal(pick.relevantFromPick({ kind: "one", slug: "nope" }, cands), null);
   assert.equal(pick.relevantFromPick({ kind: "ask", slugs: ["d11", "nope"] }, cands), null);
   assert.equal(pick.relevantFromPick(null, cands), null);
+  assert.deepEqual(pick.handoffCandidates({ probs: { d11: 0.3, p618: 0.5, points: 0.05, [NO_ONTOLOGY]: 0.15 } }, cands).map((e) => e.slug), ["p618", "d11"]);
+  assert.deepEqual(pick.handoffCandidates(undefined, cands).map((e) => e.slug), ["points"], "没有概率：关键词命中的");
 });
 
-test("命中：最高概率 ≥ 0.8 且领先 ≥ 0.1 → 只提示那一个（关键词一个都没命中）", async () => {
+test("判断出一个：只留它（关键词一个都没命中）", async () => {
   fakeCalls = [];
   fakeAnswer = { probs: { d11: 0.91, p618: 0.04, [NO_ONTOLOGY]: 0.05 } };
   const tc = fakeTc("去年光棍节那波怎么样");
@@ -216,7 +233,9 @@ test("命中：最高概率 ≥ 0.8 且领先 ≥ 0.1 → 只提示那一个（�
   assert.equal(fakeCalls.length, 1);
   assert.deepEqual(slugs(tc), ["d11"]);
   assert.equal(tc.ontologyCatalog.pick.applied, true);
-  assert.equal(tc.ontologyCatalog.pick.outcome.status, "picked");
+  assert.equal(tc.ontologyCatalog.pick.outcome.status, "decided");
+  assert.deepEqual(tc.ontologyCatalog.pick.outcome.value, { kind: "one", slug: "d11" });
+  assert.equal(tc.ontologyCatalog.pick.handoff, undefined);
 });
 
 test("几个都可能（≥ 2 个概率 ≥ 0.1）→ relevant 是那几个（提问卡让用户选）", async () => {
@@ -225,31 +244,42 @@ test("几个都可能（≥ 2 个概率 ≥ 0.1）→ relevant 是那几个（�
   pick.startOntologyPick(tc);
   await pick.settleOntologyPick(tc);
   assert.deepEqual(slugs(tc).sort(), ["d11", "p618"]);
-  assert.equal(tc.ontologyCatalog.pick.outcome.status, "ask");
+  assert.equal(tc.ontologyCatalog.pick.outcome.value.kind, "ask");
 });
 
-test("拿不准 → 照旧用关键词", async () => {
-  fakeAnswer = { probs: { d11: 0.6, [NO_ONTOLOGY]: 0.4 } };
+test("拿不准 → 交给主模型：不退回关键词（relevant 清空），候选按 Jev 的概率排", async () => {
+  fakeAnswer = { probs: { p618: 0.6, [NO_ONTOLOGY]: 0.35, d11: 0.05 } };
   const tc = fakeTc("大促一共花了多少");
-  const before = slugs(tc);
-  assert.deepEqual(before, ["d11"], "关键词：「大促」只是双 11 的触发词");
+  assert.deepEqual(slugs(tc), ["d11"], "关键词：「大促」只是双 11 的触发词");
   pick.startOntologyPick(tc);
   await pick.settleOntologyPick(tc);
-  assert.deepEqual(slugs(tc), before);
+  assert.deepEqual(slugs(tc), []);
   assert.equal(tc.ontologyCatalog.pick.applied, false);
   assert.equal(tc.ontologyCatalog.pick.outcome.status, "unsure");
+  assert.deepEqual(tc.ontologyCatalog.pick.handoff.map((e: RankedEntry) => e.slug), ["p618"], "按概率（≥ 0.1），不是关键词的双 11");
 });
 
-test("出错 → 照旧用关键词", async () => {
+test("出错 / 没有分类器 → 交给主模型，候选按关键词命中", async () => {
   fakeAnswer = { stop: "error" };
   const tc = fakeTc("大促一共花了多少");
   pick.startOntologyPick(tc);
   await pick.settleOntologyPick(tc);
-  assert.deepEqual(slugs(tc), ["d11"]);
+  assert.deepEqual(slugs(tc), []);
   assert.equal(tc.ontologyCatalog.pick.outcome.status, "error");
+  assert.deepEqual(tc.ontologyCatalog.pick.handoff.map((e: RankedEntry) => e.slug), ["d11"]);
+  ic._setIntentClassifierForTests(() => null);
+  try {
+    const tc2 = fakeTc("大促一共花了多少");
+    pick.startOntologyPick(tc2);
+    await pick.settleOntologyPick(tc2);
+    assert.equal(tc2.ontologyCatalog.pick.outcome.status, "unavailable");
+    assert.deepEqual(tc2.ontologyCatalog.pick.handoff.map((e: RankedEntry) => e.slug), ["d11"]);
+  } finally {
+    useFake();
+  }
 });
 
-test("超时：最多等到 600ms 预算，之后照旧用关键词", async () => {
+test("超时：最多等到 600ms 预算，之后交给主模型", async () => {
   fakeAnswer = { probs: { p618: 0.99 }, delayMs: 3000 };
   const tc = fakeTc("大促一共花了多少");
   const t0 = performance.now();
@@ -257,9 +287,24 @@ test("超时：最多等到 600ms 预算，之后照旧用关键词", async () =
   await pick.settleOntologyPick(tc);
   const ms = performance.now() - t0;
   assert.ok(ms >= pick.PICK_BUDGET_MS - 50 && ms < pick.PICK_BUDGET_MS + 150, `等了 ${Math.round(ms)}ms`);
-  assert.deepEqual(slugs(tc), ["d11"], "关键词结果");
-  await tc.ontologyCatalog.pick.done;
   assert.equal(tc.ontologyCatalog.pick.outcome.status, "timeout");
+  assert.deepEqual(slugs(tc), []);
+  assert.deepEqual(tc.ontologyCatalog.pick.handoff.map((e: RankedEntry) => e.slug), ["d11"]);
+});
+
+test("shadow：照常问、记下结果，但不改 relevant（照旧按关键词）", async () => {
+  process.env.KUMI_DECIDE_ONTOLOGY_PICK = "shadow";
+  try {
+    fakeAnswer = { probs: { p618: 0.95 } };
+    const tc = fakeTc("大促一共花了多少");
+    pick.startOntologyPick(tc);
+    await pick.settleOntologyPick(tc);
+    assert.equal(tc.ontologyCatalog.pick.outcome.status, "decided");
+    assert.deepEqual(slugs(tc), ["d11"], "关键词结果");
+    assert.equal(tc.ontologyCatalog.pick.handoff, undefined);
+  } finally {
+    delete process.env.KUMI_DECIDE_ONTOLOGY_PICK;
+  }
 });
 
 test("并行：发起后别的启动工作做了 350ms，判断（300ms）早已做完，提交前等的时间接近 0", async () => {
@@ -304,7 +349,7 @@ test("事件循环被同步工作占住、超过预算时：已经到达的结�
       /* 同步占住 */
     }
     await pick.settleOntologyPick(tc);
-    assert.equal(tc.ontologyCatalog.pick.outcome?.status, "picked", JSON.stringify(tc.ontologyCatalog.pick.outcome));
+    assert.equal(tc.ontologyCatalog.pick.outcome?.status, "decided", JSON.stringify(tc.ontologyCatalog.pick.outcome));
     assert.deepEqual(slugs(tc), ["d11"]);
   } finally {
     srv.close();
@@ -312,15 +357,18 @@ test("事件循环被同步工作占住、超过预算时：已经到达的结�
   }
 });
 
-test("不问的情况：开关 KUMI_JEV_PICK=off、点名说中、接着问（这次对话在用某个场景）、续跑 / 子运行（pickOntology 没开）", async () => {
+test("不问的情况：开关关着、点名说中、接着问（这次对话在用某个场景）、续跑 / 子运行（pickOntology 没开）、在搭建里", async () => {
   fakeCalls = [];
   fakeAnswer = { probs: { p618: 0.99 } };
-  process.env.KUMI_JEV_PICK = "off";
-  const off = fakeTc("大促一共花了多少");
-  pick.startOntologyPick(off);
-  await pick.settleOntologyPick(off);
-  delete process.env.KUMI_JEV_PICK;
-  assert.equal(off.ontologyCatalog.pick, undefined);
+  for (const [k, v] of [["KUMI_JEV_PICK", "off"], ["KUMI_DECIDE", "off"], ["KUMI_DECIDE_ONTOLOGY_PICK", "off"]]) {
+    process.env[k] = v;
+    const off = fakeTc("大促一共花了多少");
+    pick.startOntologyPick(off);
+    await pick.settleOntologyPick(off);
+    delete process.env[k];
+    assert.equal(off.ontologyCatalog.pick, undefined, k);
+    assert.deepEqual(slugs(off), ["d11"], "关着时照旧按关键词");
+  }
   const named = fakeTc("618 的 ROAS");
   pick.startOntologyPick(named);
   const cont = fakeTc("大促一共花了多少", { inUse: [D11.id] });
@@ -335,8 +383,9 @@ test("不问的情况：开关 KUMI_JEV_PICK=off、点名说中、接着问（�
   pick.startOntologyPick(building);
   const buildAsk = fakeTc("帮我搭一个分析大促投放的本体");
   pick.startOntologyPick(buildAsk);
-  await buildAsk.ontologyCatalog.pick?.done;
+  await pick.settleOntologyPick(buildAsk);
   assert.equal(buildAsk.ontologyCatalog.pick?.outcome?.status, "skipped");
+  assert.equal(buildAsk.ontologyCatalog.pick?.handoff, undefined, "跳过时照旧按关键词");
   assert.equal(fakeCalls.length, 0);
   // 一次运行只判断一次
   const once = fakeTc("光棍节那波");
@@ -344,7 +393,7 @@ test("不问的情况：开关 KUMI_JEV_PICK=off、点名说中、接着问（�
   const first = once.ontologyCatalog.pick;
   once.ontologyCatalog = { ...once.ontologyCatalog, pick: undefined };
   pick.startOntologyPick(once);
-  await first.done;
+  await first.handle.done;
   assert.equal(once.ontologyCatalog.pick, undefined, "重装目录后不再发起");
   assert.equal(fakeCalls.length, 1);
 });
@@ -418,12 +467,13 @@ test("端到端：判断出双 11 → 隐藏提示只写它；计量一行（来
   assert.equal(Number(ue[0].managed), 1);
   assert.equal(Number(ue[0].costMicros), Math.ceil(1630 * 0.042), "按 Jev 目录价（0.042 美元 / 百万输入 tokens）");
   assert.equal(Number(ue[0].credits), creditsMilliFromCost(Math.ceil(1630 * 0.042)), "约 0.018 积分");
-  const spans = await spansOf(runId, "kumi.intent.ontology_pick");
+  const spans = await spansOf(runId, "kumi.decide.ontology_pick");
   assert.equal(spans.length, 1);
   const attrs = JSON.parse(spans[0].attributes);
   assert.equal(spans[0].status, "ok");
-  assert.equal(attrs.status, "picked");
-  assert.equal(attrs.decision, "one:d11");
+  assert.equal(attrs.status, "decided");
+  assert.equal(attrs.value, "one:d11");
+  assert.equal(attrs.mode, "on");
   assert.ok(!JSON.stringify(spans[0]).includes("光棍节"), "span 里不写用户的话");
 });
 
@@ -433,20 +483,30 @@ test("端到端：几个都可能 → 隐藏提示要先 ask_user 让用户选",
   assert.match(hintOf(), /可能和多个场景本体有关[^"]*(双 11 投放（d11）|大促复盘（promo）)[^"]*(双 11 投放（d11）|大促复盘（promo）)[^"]*先用 ask_user/);
 });
 
-test("端到端：超时 → 隐藏提示照旧按关键词；span 标 error；不计量", async () => {
+test("端到端：超时 → span 标 error、不计量；不用超时的结论，交给模型（没有关键词命中时不列候选）", async () => {
   fakeAnswer = { probs: { promo: 0.99 }, delayMs: 3000 };
   const runId = await ask("双十一那几天各渠道的花费");
-  // 关键词：双十一是双 11 投放的触发词，但名称没说中（触发词「双十一」……点名说中时不问）——这条按触发词点名，不问
-  const spans0 = await repo(Spans).find({ where: { runId, name: "kumi.intent.ontology_pick" } });
+  // 双十一是双 11 投放的触发词（点名说中）：快路，不问
+  const spans0 = await repo(Spans).find({ where: { runId, name: "kumi.decide.ontology_pick" } });
   assert.equal(spans0.length, 0, "点名说中不问");
+  assert.match(hintOf(), /这一条可能相关：场景·双 11 投放（d11）/, "快路照旧提示它");
   const runId2 = await ask("那次大促各渠道的效果");
-  const spans = await spansOf(runId2, "kumi.intent.ontology_pick");
+  const spans = await spansOf(runId2, "kumi.decide.ontology_pick");
   assert.equal(spans.length, 1);
   assert.equal(spans[0].status, "error");
-  assert.match(String(spans[0].error), /超过 600ms/);
+  assert.match(String(spans[0].error), /超过 600ms，交给主模型/);
   assert.equal(JSON.parse(spans[0].attributes).status, "timeout");
   assert.equal((await repo(UsageEvents).find({ where: { runId: runId2, source: "intent" } })).length, 0);
-  assert.doesNotMatch(hintOf(), /大促复盘（promo）。仅供参考/, "没有用超时的结论");
+  assert.doesNotMatch(hintOf(), /大促复盘（promo）/, "没有用超时的结论");
+});
+
+test("端到端：拿不准 → 交给主模型：提示里列出候选让模型判断（不出关键词的提示）", async () => {
+  fakeAnswer = { probs: { d11: 0.6, [NO_ONTOLOGY]: 0.4 } };
+  await ask("那波活动的转化");
+  const hint = hintOf();
+  assert.match(hint, /系统没能确定是哪一个。候选：\n- 场景·双 11 投放（d11）：/, hint);
+  assert.match(hint, /按整句话判断：明显是其中一个，就先 describe_ontology/);
+  assert.doesNotMatch(hint, /这一条可能相关/);
 });
 
 test("平台托管：请求带平台 Key 发到 /systemone、模型 typesafe/jev-1.14；按积分计量；上游回显 Key 的错误不进 span / 日志 / 控制台", async () => {
@@ -472,12 +532,12 @@ test("平台托管：请求带平台 Key 发到 /systemone、模型 typesafe/jev
     assert.equal(Number(ue[0].managed), 1);
     assert.equal(ue[0].providerId, null, "平台托管不记在任何连接上");
     assert.ok(Number(ue[0].credits) > 0);
-    const spans = await spansOf(runId, "kumi.intent.ontology_pick");
+    const spans = await spansOf(runId, "kumi.decide.ontology_pick");
     assert.equal(JSON.parse(spans[0].attributes).via, "platform");
 
     upstreamMode = "echo401";
     const runId2 = await ask("那次大促各渠道的效果");
-    const spans2 = await spansOf(runId2, "kumi.intent.ontology_pick");
+    const spans2 = await spansOf(runId2, "kumi.decide.ontology_pick");
     assert.equal(spans2.length, 1);
     assert.equal(JSON.parse(spans2[0].attributes).status, "error");
     const all = JSON.stringify(await repo(Spans).find({ where: { runId: runId2 } }));
@@ -497,13 +557,13 @@ test("平台托管：请求带平台 Key 发到 /systemone、模型 typesafe/jev
   assert.ok(!printed.some((l) => l.includes(PLATFORM_KEY)), "日志 / 控制台里没有 Key");
 });
 
-test("没有分类器（不是 global 区平台托管、也没有 OpenRouter 连接）：不问，照旧关键词", async () => {
+test("没有分类器（不是 global 区平台托管、也没有 OpenRouter 连接）：不发请求、不记 span，交给主模型（不出关键词的提示）", async () => {
   ic._setIntentClassifierForTests(null);
   try {
     seenUpstream.length = 0;
     const runId = await ask("去年光棍节那波的情况");
     await sleep(200);
-    assert.equal((await repo(Spans).find({ where: { runId, name: "kumi.intent.ontology_pick" } })).length, 0, "没有分类器时不记 span（只记计数）");
+    assert.equal((await repo(Spans).find({ where: { runId, name: "kumi.decide.ontology_pick" } })).length, 0, "没有分类器时不记 span");
     assert.equal(seenUpstream.length, 0);
     assert.doesNotMatch(hintOf(), /场景·双 11 投放（d11）/);
   } finally {
@@ -516,7 +576,7 @@ test("判「都不相关」、关键词原本命中几个、问的是当下：�
   const { publish } = await import("../server/ontology/publish.ts");
   for (const [name, slug] of [["黑五投放", "bf"], ["年货节投放", "cny"]]) {
     const base = promoScenario();
-    const def = { ...base, description: `${name}的复盘。`, extends: {}, guidance: [{ name: "scope", text: `${name}只看相关的广告活动。`, triggers: ["活动复盘"] }], metrics: [{ reuse: "spend" }] };
+    const def = { ...base, description: `${name}的复盘。`, extends: {}, guidance: [{ name: "scope", text: `${name}只看相关的广告活动。`, triggers: ["大促"] }], metrics: [{ reuse: "spend" }] };
     const a = await createScenario(owner, { name, slug, uses: def.uses });
     const cur = await getOntology(owner, a.id);
     await saveDraft(owner, a.id, { definition: def as never, expectedDraftHash: cur.data.draftHash });
@@ -525,9 +585,40 @@ test("判「都不相关」、关键词原本命中几个、问的是当下：�
   useFake();
   fakeCalls = [];
   fakeAnswer = { probs: { [NO_ONTOLOGY]: 0.95 } };
-  await ask("上周活动复盘里哪个渠道花得多");
+  await ask("本周大促里哪个渠道花得多");
   assert.equal(fakeCalls.length, 1);
   const hint = hintOf();
   assert.match(hint, /这一条问的是当下或最近一段的数/, hint);
   assert.doesNotMatch(hint, /可能和多个场景本体有关/);
+});
+
+test("候选的英文写法：第一次用原文、后台用这次运行的模型连接译好；之后的请求里名称保留原文、说明与叫法用英文；交给模型时的候选说明也用英文", async () => {
+  candEn._clearCandidateEnCache();
+  const seen: string[][] = [];
+  candEn._setCandidateTranslatorForTests(async (_ctx, providerId, _model, items) => {
+    assert.ok(providerId, "用这次运行的模型连接");
+    seen.push(items.map((x) => x.slug));
+    return Object.fromEntries(items.map((x) => [x.slug, { name: x.slug === "d11" ? "Double 11 campaigns" : `EN ${x.slug}`, description: `English description of ${x.slug}.`, covers: ["english term"] }]));
+  });
+  try {
+    useFake();
+    fakeCalls = [];
+    fakeAnswer = { probs: { d11: 0.92 } };
+    await ask("去年光棍节那波的情况");
+    const first = (fakeCalls[0].questions.ontology as { criteria: Record<string, string> }).criteria.d11;
+    assert.doesNotMatch(first, /Double 11 campaigns/, "第一次照用原文");
+    for (let i = 0; i < 50 && !seen.length; i++) await sleep(20);
+    assert.ok(seen.length >= 1 && seen[0].includes("d11"), JSON.stringify(seen));
+    await sleep(50);
+    fakeCalls = [];
+    await ask("去年光棍节那波的情况");
+    const second = (fakeCalls[0].questions.ontology as { criteria: Record<string, string> }).criteria.d11;
+    assert.equal(second, "双 11 投放 (Double 11 campaigns): English description of d11. Covers: english term");
+    // 交给模型时：候选说明用英文
+    fakeAnswer = { probs: { d11: 0.6, [NO_ONTOLOGY]: 0.4 } };
+    await ask("那波活动的转化");
+    assert.match(hintOf(), /- 场景·双 11 投放（d11）：English description of d11\./);
+  } finally {
+    candEn._setCandidateTranslatorForTests(null);
+  }
 });

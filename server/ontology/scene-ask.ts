@@ -89,6 +89,8 @@ export function candidateScenes(tc: Pick<ToolContext, "ontologyCatalog"> & { use
   const relevant = cat.relevant ?? [];
   // 意图判断已经按整句话选出了场景（server/ontology/ontology-pick.ts）：照它，不再按泛指词补；它判「都不相关」时照旧补（泛指「大促」仍先问）
   if (cat.pick?.applied && relevant.length) return relevant;
+  // 交给模型判断时（意图判断拿不准）：不再按泛指词补场景、不出服务端场景闸
+  if (cat.pick?.handoff) return relevant;
   // 用户点名了某个场景（名称或标识出现在话里）才只认它；「大促」这类泛指词凑够的分不算点名（门槛 J01）
   if (relevant.some((e) => sceneNamed(e, tc.userText)) || !GENERIC_PROMO.test(tc.userText ?? "")) return relevant;
   const scen = cat.entries.filter((e) => e.layer === "scenario");

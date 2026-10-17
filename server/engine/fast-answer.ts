@@ -157,6 +157,8 @@ async function decide(rec: RunRecord, content: unknown, tools: ReadonlySet<strin
   const { nowIntent, needsSceneAsk } = await import("../ontology/scene-ask.ts");
   const relevant = tc.ontologyCatalog?.relevant ?? [];
   if (relevant.length === 1 || (relevant.length > 1 && !nowIntent(text))) return skip("scene_scope");
+  // 意图判断没能确定场景、把候选交给了模型（server/ontology/ontology-pick.ts）：问的不是当下时交给模型，不代答公共本体
+  if (tc.ontologyCatalog?.pick?.handoff?.length && !nowIntent(text)) return skip("scene_handoff");
   if ([...(tc.ontologyInUse ?? [])].some((id) => id !== core.id)) return skip("in_use");
   // 目录模式按公共本体那一套算（与 compute_metric 的 pickScope 同一个运行时）
   let rt = full;

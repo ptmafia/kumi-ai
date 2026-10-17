@@ -66,7 +66,8 @@ export function ResourceRow({
         <p className="m-0 truncate text-ui font-semibold text-ink">{name}</p>
         {/* 没有说明时不占一行（系统集成卡片只留名称与人话状态，说明收进详情：乔布斯评审 P2-9） */}
         {description.text && (
-          <p className={cn("m-0 truncate text-caption", description.tone === "err" ? "text-err-fg" : "text-ink-3", description.mono && "font-mono")} title={description.text}>
+          // 出错说明（连不上、授权过期）写的是下一步，要读得完：换行显示，不截断（窄屏 390 也看得全）
+          <p className={cn("m-0 text-caption", description.tone === "err" ? "break-words text-err-fg" : "truncate text-ink-3", description.mono && "font-mono")} title={description.text}>
             {description.text}
           </p>
         )}

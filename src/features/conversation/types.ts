@@ -1,4 +1,5 @@
 import type { MentionRef } from "../../../shared/mention";
+import type { McpNoticeServer } from "../../../shared/mcp-health";
 import type { ReferenceRef } from "../../../shared/references";
 import type { TextMsg } from "../../../shared/ontology/readable";
 import type { LiveProgressItem } from "../../../shared/live-progress";
@@ -139,7 +140,8 @@ export type LiveSubtask = {
   durationMs?: number;
 };
 
-export type LiveNotice = { id: string; tone: "info" | "warn"; text: string };
+/** mcp：MCP 服务用到时连不上（run_notice 的 data.mcp，同一运行的几条合成一行；src/features/conversation/McpNoticeLine.tsx） */
+export type LiveNotice = { id: string; tone: "info" | "warn"; text: string; mcp?: McpNoticeServer[] };
 
 /** 运行中排队的插话（harness 的 steer / followUp / nextRun 队列），来自 queue_updated 事件 */
 export type QueuedKind = "steer" | "followUp" | "nextRun";
@@ -150,7 +152,7 @@ export type TurnItem =
   /** runId：这段回复属于哪次运行（评估这次回答、加入评估集用） */
   | { type: "text"; id: string; markdown: string; streaming: boolean; tokens?: number; createdAt: number; runId?: string }
   | { type: "approvals"; id: string; approvals: PendingApproval[] }
-  | { type: "notice"; id: string; tone: "info" | "warn"; text: string }
+  | { type: "notice"; id: string; tone: "info" | "warn"; text: string; mcp?: McpNoticeServer[] }
   /** kind：send 发送失败 · run 运行失败（可用同一段输入重试）· stream 事件连接中断（应"重新连接"，不能重发输入） */
   | { type: "error"; id: string; message: string; kind?: ErrorKind }
   /** 运行被服务升级 / 重启中断（F8）：提示 + 「继续」 */

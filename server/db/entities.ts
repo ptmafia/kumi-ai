@@ -358,6 +358,12 @@ export type SystemMetaRow = { key: string; value: string; updatedAt: number };
  * 连接页卡片写「最近一次取数 11:29」，取代按 Agent 绑定数算的「未使用」（Kumi 与本体取数从不绑定集成）。
  */
 export type IntegrationUsageRow = { integrationId: string; workspaceId: string; lastUsedAt: number };
+/**
+ * MCP 服务最近一次连不上（迁移 1758000073600-McpHealth，server/mcp-health.ts）：一个 MCP 连接一行，连上了就删。
+ * problem：auth = 凭据无效或已过期（OAuth 型给「重新授权」）、unreachable = 其余连不上；reason 是给人看的那句原文（简体中文，前端翻译）。
+ * 运行在后台预连失败时只记这里（连接页卡片上显示）；会话里只在模型真的调用了它的工具、因连不上没做成时才提醒（server/engine/mcp-notice.ts）。
+ */
+export type McpHealthRow = { mcpId: string; workspaceId: string; problem: string; reason: string; failedAt: number };
 export type HomeTodayRow = { workspaceId: string; userId: string; items: string; prefs: string; partial: number; /** 没取到的数据（JSON，shared/today.ts TodayGap[]；迁移 1758000072500-HomeTodayGaps） */ gaps?: string | null; computedAt: number | null; fullAt: number | null; seenAt: number; createdAt: number };
 export type IdempotencyRow = { key: string; workspaceId: string; runId: string | null; sessionId: string | null; createdAt: number };
 /** 崩溃中断、外部结果未知的工具调用（限制 A 的 A-2）。announcedRunId：已在哪次新运行
@@ -519,6 +525,7 @@ export let UserMemories: EntitySchema<UserMemoryRow>;
 export let SessionDigests: EntitySchema<SessionDigestRow>;
 export let HomeToday: EntitySchema<HomeTodayRow>;
 export let IntegrationUsage: EntitySchema<IntegrationUsageRow>;
+export let McpHealth: EntitySchema<McpHealthRow>;
 export let SystemMeta: EntitySchema<SystemMetaRow>;
 
 /**
@@ -2020,6 +2027,17 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     },
     indices: [{ name: "idx_session_digests_owner", columns: ["workspaceId", "userId", "updatedAt"] }],
   });
+  McpHealth = new EntitySchema<McpHealthRow>({
+    name: "mcp_health",
+    columns: {
+      mcpId: key({ primary: true, length: 64 }),
+      workspaceId: key({ nullable: false, length: 64 }),
+      problem: key({ nullable: false, length: 32 }),
+      reason: text({ nullable: false }),
+      failedAt: ms({ nullable: false }),
+    },
+    indices: [{ name: "idx_mcp_health_ws", columns: ["workspaceId"] }],
+  });
   IntegrationUsage = new EntitySchema<IntegrationUsageRow>({
     name: "integration_usage",
     columns: {
@@ -2261,7 +2279,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
 
   return [Users, AuthSessions, Workspaces, Memberships, Sessions, Runs,
     Messages, Events, Actions, ApiKeys, OAuthStates, Audit, Idempotency,
-    InterruptedEffects, Spans, RunCommands, SessionMeta, SessionCommits, SessionOwners, AppInstalls, StoreListings, AppTokens, SessionReferences, SessionUiContext, McpUiResources, PublishLocks, Invites, EmailVerifications, SystemMeta, UserMemories, SessionDigests, HomeToday, IntegrationUsage,
+    InterruptedEffects, Spans, RunCommands, SessionMeta, SessionCommits, SessionOwners, AppInstalls, StoreListings, AppTokens, SessionReferences, SessionUiContext, McpUiResources, PublishLocks, Invites, EmailVerifications, SystemMeta, UserMemories, SessionDigests, HomeToday, IntegrationUsage, McpHealth,
     Assets, AssetGrants, AssetPaths, AssetLinks, Notifications, AssetVersions, BlobHolders, AssetAgents, AssetSkills, AssetTools, AssetMcps, AssetProviders, AssetMemories,
     AssetPages, AssetFiles, AssetApps, AssetMessages, AssetTables, TableRows, AssetTemplates, AppBuilds, AssetEvalsets, EvalRuns, EvalResults, EvalPolicies, AssetIntegrations, IntegrationCredentials, AssetReviews, ReviewReviewers, ReviewResponses, SessionReads,
     AssetOntologies, OntoVersions, OntoObjects, OntoLinks, OntoExtensions, OntoObjectVersions, OntoViolations,

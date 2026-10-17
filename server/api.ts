@@ -139,7 +139,7 @@ import { readSpans } from "./engine/telemetry";
 import { closeDurableSession } from "./engine/durable/kumi-run.ts";
 import { maybeGenerateTitle, provisionalTitle } from "./engine/session-title";
 import { appBuildTitle } from "../shared/session-title.ts";
-import { connectMcp } from "./mcp";
+import { discoverMcp } from "./mcp";
 import { connectionSecretOnSave } from "../shared/connection-secret.ts";
 import { maskEvent, memoryMaskFor, type MemoryMask } from "./engine/private-memory.ts";
 import { completeMcpAuthorization, hasOauthStateCookie, mcpAuthorizedAccount, oauthStateCookie, publicBaseUrl, startMcpAuthorization, takePendingAuth, type PendingAuth } from "./oauth";
@@ -679,6 +679,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         const iss = url.searchParams.get("iss") ?? undefined;
         await completeMcpAuthorization(authCtx, entry, { code, iss }, publicBaseUrl(req), oauthSignal(res));
         await audit(authCtx, "mcp.authorize.complete", entry.resourceId);
+        // 重新授权好了：「最近一次使用时凭据无效」的记录作废（连接页卡片、会话提醒随之消失；server/mcp-health.ts）
+        (await import("./mcp-health.ts")).markMcpHealthy(authCtx.workspaceId, entry.resourceId);
         platformConnected(authCtx, lang);
       } catch (e) {
         if (e instanceof OAuthIssuerMismatchError)
@@ -1465,41 +1467,14 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         return send(res, out);
       }
     }
-    if (parts[0] === "mcp" && parts[2] === "discover" && method === "POST") {
-      requireOwner(ctx);
-      const r = await resource(ctx, parts[1], "mcp");
-      try {
-        const c = await connectMcp(ctx, r.id);
-        const tools = c.tools.map((t) => ({
-          name: t.name,
-          // 会话里的步骤标题用它（「服务名 · 工具标题」）；没有就由前端按工具名排成可读的样子
-          ...(t.title ? { title: t.title } : {}),
-          description: t.description || "",
-          inputSchema: t.inputSchema,
-          annotations: t.annotations,
-          // 界面元数据（MCP Apps）：资源 URI 与可见范围，详情页标出「带界面」「只给界面用」
-          ...(t._meta?.ui ? { _meta: { ui: t._meta.ui } } : {}),
-        }));
-        await c.close();
-        const kept = (r.data.enabledTools || []).filter((n: string) =>
-          tools.some((t) => t.name === n),
-        );
-        const updated = (await updateResource(ctx, r.id, r.name, {
-          ...r.data,
-          tools,
-          enabledTools: kept,
-          status: "connected",
-          lastChecked: now(),
-        }));
-        return send(res, updated);
-      } catch (e) {
-        await updateResource(ctx, r.id, r.name, {
-          ...r.data,
-          status: "error",
-          lastChecked: now(),
-        });
-        throw e;
-      }
+    // 连接测试 / 发现工具（server/mcp.ts discoverMcp）：成功也清掉「最近一次使用时连不上」（server/mcp-health.ts），失败记一次
+    if (parts[0] === "mcp" && parts[2] === "discover" && method === "POST") return send(res, await discoverMcp(ctx, parts[1]));
+    // 本空间里最近一次连不上的 MCP 连接（连接页卡片「最近一次使用时连不上」，server/mcp-health.ts）：只读本空间的行
+    if (parts[0] === "mcp" && parts[1] === "health" && parts.length === 2 && method === "GET") {
+      const { flushMcpHealth, mcpHealthOf } = await import("./mcp-health.ts");
+      await flushMcpHealth();
+      const ids = (await resources(ctx, "mcp")).map((r) => r.id);
+      return send(res, ids.length ? await mcpHealthOf(ctx.workspaceId, ids) : {});
     }
     if (
       parts[0] === "providers" &&

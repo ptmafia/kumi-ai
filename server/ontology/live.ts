@@ -825,7 +825,7 @@ async function runSource(
   // 只有逐日取数才按天存（按整段汇总的一行算不到某一天头上）
   const dayCache = !!(needRange && pushRange && !agg && timeProp?.type === "date" && liveCacheTtlMs() > 0 && switchOn("ONTOLOGY_LIVE_DAY_CACHE"));
   // 同一个来源、同样参数的各天放在一个缓存项里（每天各自过期），不占满整次结果的缓存条目
-  const dayKey = cacheKeyOf(["liveDays", ctx.workspaceId, ctx.userId, integ.id, s.id, base, o.conds, setting0, !!o.explicitRange, curSize ?? null]);
+  const dayKey = cacheKeyOf(["liveDays2", ctx.workspaceId, ctx.userId, integ.id, s.id, base, o.conds, setting0, !!o.explicitRange, curSize ?? null]);
   type DayEntry = Record<string, { rows: LiveRow[]; expires: number }>;
   const cachedDays = new Map<string, LiveRow[]>();
   if (dayCache) {
@@ -880,6 +880,11 @@ async function runSource(
 
   /** 一块拆成几块：替换在 jobs 里、放回队列（队列按日期顺序，串行时仍从前往后取）；返回拆出来几块 */
   const split = (job: Job, span: number): number => {
+    // 这一块已经取到的行随它一起丢掉，拆出来的块从头重取：它们的编号也要从去重集合里拿掉，计数退回——
+    // 否则重取时这些行被当成重复跳过，拆出来的块照常翻完、标成取全，那几天只剩后面几页的数（真实复测 r13：9/29 花费 1,566.41，实际 10,361.74）
+    for (const r of job.rows) seen.delete(r._oid);
+    count -= job.rows.length;
+    job.rows = [];
     const parts = chunkRange(job.range!, span).map((range) => ({ range, rows: [] as LiveRow[], done: false }));
     jobs.splice(jobs.indexOf(job), 1, ...parts);
     queue.push(...parts);

@@ -179,7 +179,7 @@ const isEvent = (ty: { kind?: ObjectTypeDef["kind"] } | null | undefined) => ty?
 export function linkSentence(l: Pick<LinkDef, "title" | "cardinality">, from: { title: string; kind?: ObjectTypeDef["kind"] }, to: { title: string; kind?: ObjectTypeDef["kind"] }, lang: Locale = locale()): Phrase {
   const verb = linkVerb(l, lang);
   if (verb === null) {
-    // 英文里关系名是中日文：不拼进英文模板，按基数写不带关系名的句子
+    // 关系名的文字和界面的对不上（英文界面里的中文、中文界面里的谚文）：不拼进模板，按基数写不带关系名的句子
     const p = { from: from.title, to: to.title };
     switch (l.cardinality) {
       case "one_to_many":
@@ -206,13 +206,22 @@ export function linkSentence(l: Pick<LinkDef, "title" | "cardinality">, from: { 
 }
 
 /**
- * 关系名（动词短语）能不能拼进这个语言的句子：没写时用「对应」；英文界面里关系名含中日文时返回 null——
- * 用户写的中文动词不拼进英文模板（不出「包含 many」），改用按基数的英文说法（has many / belongs to one）。
+ * 关系名（动词短语）能不能拼进这个语言的句子：没写时用「对应」；关系名里有界面文字系统以外的字母时返回 null——
+ * 用户写的动词不拼进别的文字的模板（不出「包含 many」「每个订单포함多个商品」），改用按基数的说法（has many / 包含多个）。
+ * 按 Unicode 文字系统判断（审计 #125）：英文界面只收拉丁字母，中文界面收汉字与拉丁字母，日文界面再加假名；谚文、泰文、西里尔等都换。
  */
+const LINK_VERB_SCRIPTS: Record<Locale, RegExp> = {
+  // Script_Extensions：长音符「ー」、「々」这类几种文字共用的字也算
+  en: /\p{scx=Latin}/u,
+  zh: /[\p{scx=Han}\p{scx=Latin}]/u,
+  ja: /[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Latin}]/u,
+};
 export function linkVerb(l: Pick<LinkDef, "title">, lang: Locale = locale()): string | null {
   const v = l.title?.trim();
   if (!v) return t("对应");
-  return lang === "en" && CJK.test(v) ? null : v;
+  const fits = LINK_VERB_SCRIPTS[lang] ?? LINK_VERB_SCRIPTS.en;
+  for (const ch of v) if (/\p{L}/u.test(ch) && !fits.test(ch)) return null;
+  return v;
 }
 
 /** 连线上的短句：「包含多个」「属于一个」；英文里关系名是中文时「has many」「belongs to one」 */

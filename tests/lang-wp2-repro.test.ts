@@ -6,6 +6,19 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { gateTraceOf, replyLanguage, REPLY_LANGS, type ReplyLang } from "../shared/eval-gate.ts";
+import { createElement as h } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+import { fixCjkEmphasis, rehypeStripZwsp } from "../src/features/conversation/cjkEmphasis.ts";
+import { autoTaskTitle, requestPhrase } from "../shared/auto-task-title.ts";
+import { SchemaForm } from "../src/components/SchemaForm.tsx";
+import * as schemaForm from "../shared/schema-form.ts";
+import { linkShort } from "../shared/ontology/readable.ts";
+import { translate, type Locale } from "../shared/i18n/index.ts";
+import { graphemeLength } from "../shared/text/segment.ts";
+import { toolFailure } from "../shared/tool-error.ts";
+import { toCallResult } from "../server/ontology/mcp-source.ts";
 
 const DIR = new URL("./fixtures/lang-repro/", import.meta.url).pathname;
 const LANGS = new Set(["zh", "en", "ja", "ko", "es", "de", "fr", "pt-BR", "th", "vi", "id", "zh-en", "ja-en", "ko-en", "es-en", "multi"]);
@@ -28,6 +41,50 @@ const CHECKERS: Record<string, (c: Record<string, unknown>) => string[]> = {
     const t = gateTraceOf([msg("user", String(c.user)), msg("assistant", String(c.reply))] as never);
     const s = replyLanguage(t, lang)!;
     return s.pass === c.pass ? [] : [`期望 ${c.pass ? "通过" : "不通过"}，实际 ${s.pass ? "通过" : "不通过"}（${s.reason}）`];
+  },
+  // WP20 · #98：粗体定界符旁按文字系统插零宽空格
+  emphasis_render: (c) => {
+    const html = renderToStaticMarkup(h(ReactMarkdown, { remarkPlugins: [remarkGfm], rehypePlugins: [rehypeStripZwsp] }, fixCjkEmphasis(String(c.md))));
+    return html === c.html ? [] : [`渲染成 ${html}`];
+  },
+  // WP20 · #106：兜底标题「很短」按字素数算
+  task_title: (c) => {
+    const got = autoTaskTitle(String(c.request), c.build as never);
+    return JSON.stringify(got) === JSON.stringify(c.title) ? [] : [`标题是 ${JSON.stringify(got)}`];
+  },
+  // WP20 · #110：「可选」只看 required——非必填标一个、必填不标；不按标题文字认
+  optional_by_required: (c) => {
+    const render = (required: string[]) => renderToStaticMarkup(h(SchemaForm, { schema: { type: "object", required, properties: { f: { type: "string", title: String(c.title) } } } as never, value: {}, onChange: () => {}, idPrefix: "r" }));
+    const marks = (html: string) => html.split("（可选）").length - 1;
+    const out: string[] = [];
+    if (marks(render([])) !== 1) out.push(`非必填标了 ${marks(render([]))} 个「可选」`);
+    if (marks(render(["f"])) !== 0) out.push("必填也标了「可选」");
+    if ("hasOptionalMark" in schemaForm) out.push("还有按标题文字认「可选」的规则");
+    return out;
+  },
+  // WP20 · #125：关系名与界面文字系统对不上时换成基数说法
+  link_short: (c) => {
+    const p = linkShort({ title: String(c.title), cardinality: c.cardinality as never }, c.lang as Locale);
+    const got = translate(c.lang as Locale, p.source, p.params as Record<string, string | number>);
+    return got === c.text ? [] : [`短句是 ${got}`];
+  },
+  // WP20 · #133：标题按字素截断，客套词表照旧
+  request_phrase: (c) => {
+    const got = requestPhrase(String(c.text));
+    const out: string[] = [];
+    if (!got.startsWith(String(c.startsWith))) out.push(`开头不是 ${c.startsWith}：${got}`);
+    if (graphemeLength(got) > Number(c.maxGraphemes)) out.push(`超过 ${c.maxGraphemes} 个字素：${got}`);
+    return out;
+  },
+  // WP20 · #135：非拉丁字母写的原因照原样给人看；带错误码的按错误码说
+  tool_failure: (c) => {
+    const got = toolFailure(String(c.result));
+    return JSON.stringify(got) === JSON.stringify(c.failure) ? [] : [`归成 ${JSON.stringify(got)}`];
+  },
+  // WP20 · #149：MCP 报错先读结构化状态码
+  mcp_status: (c) => {
+    const got = toCallResult({ isError: true, content: [{ type: "text", text: String(c.text) }], structuredContent: c.structured }, 1e6).status;
+    return got === c.status ? [] : [`状态是 ${got}`];
   },
 };
 

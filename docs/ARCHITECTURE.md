@@ -833,7 +833,18 @@ gettext 式：中文源文案就是键——前端 `t("删除「{name}」？", {
   - `period.ts`：`verifyIsoRange(r, { maxDays?, field? })`（两端合法 YYYY-MM-DD、from ≤ to、天数上限；和 `shared/ontology/time.ts` 同一套日期解析）、`verifyPeriodKind(period, kind)`（this / last_week、this / last_month 必须 calendar，last_N_days 必须 rolling，today / yesterday 与具体日期两者都行）。
 - **文字工具 `shared/text/`**（前后端共用的纯函数）：
   - `fold.ts`：`fold(s)` = NFKC → 小写（ß → ss）→ 只去**拉丁字母**后面的组合符号（NFD 分解不了的 đ ø ł æ œ ı 按字形折）→ NFC → 空白合并。泰文元音 / 声调、日文浊点、谚文、西里尔 й、希腊重音不去。不做按语言的转写：「Munchen」=「München」，但「Muenchen」≠「München」——ue ↔ ü 是德语的转写规则，不是文字规则（设计 0 非目标「不给正则补新语言的词表」），这类写法交给模型声明或别名。
-  - `segment.ts`：`sentences(text, locale?)`、`words(text, locale?)`（只留词）、`graphemeLength(s)`，都走 `Intl.Segmenter`（英文句点、泰文无空格分词、中日句号、emoji 与组合字按 Unicode 规则）；没有 Segmenter 的环境退回简单规则、不抛错。
+  - `segment.ts`：`sentences(text, locale?)`、`words(text, locale?)`（只留词）、`graphemeLength(s)`、`graphemes(s)`（按字素切开，截断与逐字量宽度用），都走 `Intl.Segmenter`（英文句点、泰文无空格分词、中日句号、emoji 与组合字按 Unicode 规则）；没有 Segmenter 的环境退回简单规则、不抛错。
+  - `script.ts`（WP20）：按 Unicode 文字系统（`\p{Script=…}`）分类，不按语言——`DENSE`（汉字、假名、注音：一个字约一个语素）、`UNSPACED`（词间不写空格：DENSE 加泰、老挝、高棉、缅甸、藏文）、`SYLLABIC`（谚文音节块、泰文与印度系文字：一个字素约半个词）、`WIDE`（东亚宽字、中日韩标点、全角形式、emoji）、`hasNonLatinLetter(s)`、`scriptOf(s)`（dense / syllabic / alphabetic，按字母多数决，拉丁字母 5 个折 1 个）。
+- **文字系统与显示杂项（WP20，审计 #98 #106 #110 #125 #127 #133 #135 #149 #155）**：
+  - 粗体零宽空格（`src/features/conversation/cjkEmphasis.ts`）：定界符一侧是 `UNSPACED`、谚文或全角标点就插，泰文「**สรุป:**ยอดขาย」照常加粗。
+  - 工作卡片兜底标题（`shared/auto-task-title.ts`）：第一句用 `sentences()`（「v2.1」里的点不断），首尾去 Unicode `Terminal_Punctuation`；「很短」= dense ≤ 6 字、syllabic ≤ 12 字素、其余 ≤ 3 个词（`words()`）；标题上限 dense 18 / syllabic 30 / 其余 48 个字素，按字素截、写空格的文字按词截。客套 / 抱怨词表照旧（快路，没命中只会用原话当标题）。
+  - 表单「（可选）」（`src/components/SchemaForm.tsx`）只看 `required`；删了按标题文字认「（可选）/(optional)/（任意）」的 `hasOptionalMark`。模型别在 title 里写「可选」由 ask_user 的工具说明约束。
+  - 关系名拼句（`shared/ontology/readable.ts` `linkVerb`）：关系名里有界面文字系统以外的字母（英文界面：拉丁以外；中文：汉字与拉丁以外；日文：再加假名，按 Script_Extensions）就换成按基数的说法。
+  - 本体摘要 token 粗估（`server/ontology/summary.ts` `estimateTokens`）：东亚宽字（含谚文）每个 1，其余非拉丁字母约 2 个字符 1，其余 4 个字符 1。中文、英文的估算不变。
+  - 工具失败人话（`shared/tool-error.ts`）：`firstSentence` 在括号外的句末标点处断（句末标点按 Unicode `Sentence_Terminal`、括号按 Ps / Pe；全宽的直接断，其余后面跟空白才断），按字素截——没用 `Intl.Segmenter`：对照 3008 真实报错时它在「<!DOCTYPE」里断开、又把「。「…」」整段连上；拉丁字母以外的文字写的原因（韩、泰、俄…）照原样给人看；错误 JSON 里带状态 / 错误码（`status` / `statusCode` / `code`，数字 400–599 或 `PERMISSION_DENIED`、`RESOURCE_EXHAUSTED` 这类机器码，见 `errorStatusOf`）的按错误码说；拉丁字母写的原文分不清英文堆栈和西语人话，照旧不直接给人看。`connectionFailureView` 同样先读结构里的码。
+  - MCP 报错归类（`server/ontology/mcp-source.ts` `errorStatus`）：先读 `structuredContent` / 错误 JSON 里的码（`errorStatusOf`），没有码才按英文关键词猜（结构兜底，没命中按 400）。
+  - 标签 / 列宽估算（`src/features/ontology/graphLayout.ts` `textWidth` / `clipText`，`src/features/cards/bodies/Table.tsx` 列宽）：按字素量、按 `WIDE` 判全宽；截断不切开字素。
+  - 测试：`tests/lang-wp20-text-misc.test.ts`；审计例句 `tests/fixtures/lang-repro/wp20.json` 全部 must_pass（判法登记在 `tests/lang-wp2-repro.test.ts`）。
 - **代码约束 lint**（`npm run lint`，`scripts/lint-i18n-ignore.mjs`，`tests/lang-wp0-lint.test.ts` 也跑一遍）：server / shared / src 里按自然语言匹配的正则（去掉字符类与转义后含非 ASCII 字母、英文词的「或」、或两个英文词连写；`new RegExp("…")` 同样算）必须有 `i18n-ignore` 注释（同一行、上一行，或所在语句前的注释），写明「快路」或「结构」以及「没命中」的后果，例如 `// i18n-ignore：按用户的话认「上周」（快路：没命中只会变慢，模型照常按声明取数）`。已有的按文件计数记在 `scripts/lint-i18n-ignore.baseline.json`（2026-10-17：151 个文件、698 处）：文件里的数目超过基线就失败，少于基线只提示；各工作包删掉旧规则后 `npm run lint -- --update` 收紧。
 - 测试：`tests/lang-wp0-text.test.ts`、`tests/lang-wp0-declared.test.ts`（userQuote 覆盖 zh / en / ja / ko / es / de / fr / pt-BR / th / vi / id 与中英、日英、韩英、西英混写）、`tests/lang-wp0-normalize.test.ts`（审计 #88：resolve_entity 用「promocion verano」「Ha Noi Pop-up」「Munchen Store Opening」精确命中带重音的名字）。
 

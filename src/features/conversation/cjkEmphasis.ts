@@ -2,14 +2,20 @@
  * 中文、日文里的粗体 / 斜体（走查 12 N10）：CommonMark 的 flanking 规则下，「**规则内容：**每天」的结尾 ** 前面是全角标点、
  * 后面是汉字——不算右侧定界符，星号原样显示。这是 CommonMark 的已知 CJK 问题。
  *
- * 做法（渲染前预处理）：** / * / ~~ 一侧挨着标点、另一侧挨着文字，且其中一侧是中日韩文字或全角标点时，在标点和定界符之间插一个零宽空格（U+200B）。
+ * 泰文、老挝文、高棉文、缅甸文同样不用空格分词（「**สรุป:**ยอดขาย」），谚文的粗体也常紧贴文字，一并处理——按 Unicode 文字系统判断
+ * （shared/text/script.ts），不按语言（审计 #98）。
+ *
+ * 做法（渲染前预处理）：** / * / ~~ 一侧挨着标点、另一侧挨着文字，且其中一侧是这些文字或全角标点时，在标点和定界符之间插一个零宽空格（U+200B）。
  * 零宽空格既不是空白也不是标点：定界符两侧都「像文字」，既能开也能关。渲染后由 rehypeStripZwsp 把插进去的零宽空格删掉，复制出来的文字不带它。
  * 代码块、行内代码不动。
  */
+import { UNSPACED } from "../../../shared/text/script.ts";
+
 const ZWSP = "​";
 
-/** 中日韩文字与全角标点（汉字、假名、谚文、CJK 标点、全角形式） */
-const CJK = /[⺀-⿿　-〿぀-ヿ㄀-ㄯ㄰-㆏ㆠ-ㇿ㐀-䶿一-鿿ꥠ-꥿가-힯豈-﫿︰-﹏＀-￯]/u;
+/** 不靠空格分词的文字（汉字、假名、泰文…）、谚文、中日韩标点与全角形式：定界符旁边没有空格可借 */
+const TIGHT_EXTRA = /[\p{Script=Hangul}⺀-⿿　-〿︰-﹏＀-￯]/u;
+const isTight = (c: string) => !!c && (UNSPACED.test(c) || TIGHT_EXTRA.test(c));
 const PUNCT = /[\p{P}\p{S}]/u;
 const SPACE = /\s/u;
 
@@ -24,8 +30,9 @@ function fixText(s: string): string {
     const after = s[i + run.length] ?? "";
     // 转义的星号、行首列表符号（「* 」后面是空白）不碰
     if (before === "\\") return run;
-    const cjk = CJK.test(before) || CJK.test(after);
-    if (!cjk) return run;
+    // 再往里看一个字：「**ช่องทาง:**Meta」的「:」前是泰文（粗体里的文字），后面接拉丁字母也要插
+    const inner = isPunct(before) ? (s[i - 2] ?? "") : isPunct(after) ? (s[i + run.length + 1] ?? "") : "";
+    if (!isTight(before) && !isTight(after) && !isTight(inner)) return run;
     // 结尾：标点在前、文字在后（「：**每」）→ 标点和定界符之间插零宽空格
     if (isPunct(before) && isWordish(after)) return ZWSP + run;
     // 开头：文字在前、标点在后（「看**「」）→ 定界符和标点之间插零宽空格

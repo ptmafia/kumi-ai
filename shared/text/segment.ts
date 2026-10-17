@@ -58,6 +58,20 @@ export function words(text: string, locale?: string): string[] {
   return out;
 }
 
+/** 按字素切开（截断、逐字量宽度用：不会把泰文的元音 / 声调、emoji 的肤色、旗帜切成两半） */
+export function graphemes(s: string): string[] {
+  const str = String(s ?? "");
+  if (!str) return [];
+  const seg = segmenter("grapheme");
+  if (seg) return Array.from(seg.segment(str), (x) => x.segment);
+  const out: string[] = [];
+  for (const ch of str.normalize("NFC")) {
+    if (out.length && FALLBACK_JOINER.test(ch)) out[out.length - 1] += ch;
+    else out.push(ch);
+  }
+  return out;
+}
+
 /** 字素数：用户看到的「字」的个数（👍🏽、🇯🇵、가、é 的分解形式都算 1） */
 export function graphemeLength(s: string): number {
   const str = String(s ?? "");

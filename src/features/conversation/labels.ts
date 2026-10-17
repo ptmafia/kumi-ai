@@ -101,6 +101,8 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
     return { kind: "artifact", kindLabel: "", name: title ? t("整理成卡片：{title}", { title }) : t("整理成卡片") };
   },
   search_memory: () => ({ kind: "memory", kindLabel: t("记忆"), name: t("检索记忆") }),
+  // 首页「今天」的那一份（server/engine/today-answer.ts）：问今天要注意什么、从首页点进来时先看它
+  today_brief: () => ({ kind: "tool", kindLabel: "", name: t("看今天的提醒") }),
   // 会话里 @ 的资产：结果回来后 model.ts 再按结果换成「读取「名字」」「…：n 个结果」
   // 读取资产：@ 的内容，或（Agent 开着「读取工作空间资产」时）当前用户有权查看的任何资产
   read_reference: (a) => ({ kind: "reference", kindLabel: t("kind::资产"), name: referenceStepName("read_reference", a, undefined)! }),

@@ -799,5 +799,17 @@ const dict: Record<string, string> = {
   "{n} 个没有{numerator}的": "{numerator}がない {n} 件",
   "{n} 个{denominator}不到门槛的": "{denominator}が基準に届かない {n} 件",
   "另外 {list}单独列，不混进排名": "{list}は別に表示し、順位には入れません",
+  "你的提醒": "設定した通知",
+  "看名单": "一覧を見る",
+  "还有 {n} 个": "ほか {n} 件",
+  "{action} · {n} 个{type}": "{action} · {type} {n} 件",
+  "{verb} {n} 个": "{n} 件を{verb}",
+  "按勾选的执行": "チェックした分を実行",
+  "{name}（…{tail}）": "{name}（…{tail}）",
+  "要{verb}的{type}": "{verb}する{type}",
+  "另有 {n} 个跳过了：": "{n} 件はスキップしました：",
+  "{name}：{reason}": "{name}：{reason}",
+  "{verb}「{name}」": "「{name}」を{verb}",
+  "看今天的提醒": "今日の通知を確認",
 };
 export default dict;

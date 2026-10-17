@@ -62,7 +62,7 @@ test("状态、本月计数、运行记录一行", () => {
   assert.equal(ruleStatus(item({ muted: true })).text, "在运行 · 不再提醒你");
   assert.equal(monthText({ notified: 14, agentRuns: 6, agentCost: 1.8, actions: 0 }), "本月：提醒 14 次 · 自动分析 6 次（约 $1.80）");
   const run = (o: Partial<RuleRunView>): RuleRunView => ({ id: "x", at: Date.now(), status: "ok", hits: 2, count: 0, objects: [], more: 0, baseline: false, notes: [], error: null, recipients: 0, sessionId: null, reviewIds: [], actions: [], cost: null, ...o });
-  assert.match(runLine(run({ count: 1, objects: [{ oid: "c", title: "新品测试 C" }] })), /· 提醒了 1 个：新品测试 C$/);
+  assert.match(runLine(run({ count: 1, objects: [{ oid: "c", title: "新品测试 C" }] })), /· 提醒了 1 个$/, "名字收进「看名单」");
   assert.match(runLine(run({ baseline: true, hits: 1 })), /第一次检查，只记下现在符合的 1 个，不补发通知$/);
   assert.match(runLine(run({ status: "skipped", notes: [{ message: "今天的检查次数用完了，1 小时后再查" }] })), /今天的检查次数用完了/);
 });

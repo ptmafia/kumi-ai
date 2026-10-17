@@ -799,5 +799,17 @@ const dict: Record<string, string> = {
   "{n} 个没有{numerator}的": "{n} with no {numerator}",
   "{n} 个{denominator}不到门槛的": "{n} below the {denominator} threshold",
   "另外 {list}单独列，不混进排名": "{list} are listed separately, not ranked",
+  "你的提醒": "Your alerts",
+  "看名单": "See the list",
+  "还有 {n} 个": "{n} more",
+  "{action} · {n} 个{type}": "{action} · {n} {type}",
+  "{verb} {n} 个": "{verb} {n}",
+  "按勾选的执行": "Run for the checked ones",
+  "{name}（…{tail}）": "{name} (…{tail})",
+  "要{verb}的{type}": "{type} to {verb}",
+  "另有 {n} 个跳过了：": "{n} skipped:",
+  "{name}：{reason}": "{name}: {reason}",
+  "{verb}「{name}」": "{verb} “{name}”",
+  "看今天的提醒": "Check today’s alerts",
 };
 export default dict;

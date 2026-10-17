@@ -11,6 +11,7 @@ import { ONTOLOGY_HINT_END, ONTOLOGY_HINT_START, ontologyHintText } from "../ont
 import { basisField, basisInputs, basisPlacement, measuresAsMetricParts, memoryResolvedFamilies, metricPartsHint, metricsNamedBySynonym, unresolvedFamilies } from "../ontology/basis.ts";
 import { candidateScenes, coreOption, docIntent, needsSceneAsk, nowIntent, sceneNote, sceneQuestionField, writeIntent } from "../ontology/scene-ask.ts";
 import { candidateEn } from "../ontology/candidate-en.ts";
+import { normalizeText } from "../../shared/ontology/normalize-text.ts";
 import { activeBuild, buildIntentHint, explicitBuildKind } from "./build-modes.ts";
 import { glossaryFor, type TermLang } from "../../shared/ontology/term-dictionary.ts";
 import { splitUserContent } from "../../shared/references.ts";
@@ -154,9 +155,14 @@ export async function kumiTurnHintBody(runId: string, text: string): Promise<str
  */
 function sceneHandoffHint(tc: import("./tools.ts").ToolContext, handoff: import("../ontology/kumi-scope.ts").RankedEntry[], lang: TermLang, now: boolean): string {
   const ws = tc.ctx.workspaceId;
+  // 用户的话里原样出现的、这套场景自己的叫法（分群、指标、对象、触发词）：是事实，写给模型看，判断交给它
+  const said = normalizeText(tc.userText ?? "");
+  const saidTerms = (e: import("../ontology/kumi-scope.ts").RankedEntry) =>
+    [...new Set(e.terms.filter(([w, weight]) => weight < 3 && normalizeText(w).length >= 2 && said.includes(normalizeText(w))).map(([w]) => w))].slice(0, 3);
   const lines = handoff.map((e) => {
     const en = candidateEn(ws, e);
-    return `- 场景·${e.title}（${e.slug}）：${en?.description || e.description}`;
+    const hit = saidTerms(e);
+    return `- 场景·${e.title}（${e.slug}）：${en?.description || e.description}${hit.length ? `（用户说的${hit.map((w) => `「${w}」`).join("")}是这套场景里的叫法）` : ""}`;
   });
   const co = coreOption(tc);
   const args = handoff.length >= 2 ? { title: ASK_TITLE[lang], form: { type: "object", properties: { scene: sceneQuestionField(handoff, lang, co) }, required: ["scene"] } } : null;
@@ -165,7 +171,7 @@ function sceneHandoffHint(tc: import("./tools.ts").ToolContext, handoff: import(
     return [
       `这一条可能要用场景本体，系统没能确定。最可能的是：`,
       ...lines,
-      `先 describe_ontology 带 ontology="${handoff[0].slug}" 看摘要（分群、指标、对象）；用户说的东西（分群、指标、对象的叫法）在里面，就用这个场景回答，取数时 ontology 参数写 "${handoff[0].slug}"${now ? "；问的是当下或最近一段的数，就用公共本体（core，实时数据）" : ""}；不在里面再看目录里别的场景或公共本体；都不相关就照常回答，不用提场景。`,
+      `先 describe_ontology 带 ontology="${handoff[0].slug}" 看摘要（分群、指标、对象）；用户说的东西（分群、指标、对象的叫法）在里面，就用这个场景回答，取数时 ontology 参数写 "${handoff[0].slug}"（分群用 query_objects 的 segment）${now ? "；问的是当下或最近一段的数，就用公共本体（core，实时数据）" : ""}；不在里面再看目录里别的场景或公共本体；都不相关就照常回答，不用提场景。`,
     ].join("\n");
   return [
     `这一条可能要用场景本体，系统没能确定是哪一个。候选：`,

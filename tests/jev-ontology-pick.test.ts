@@ -509,6 +509,7 @@ test("端到端：拿不准 → 交给主模型：提示里列出候选让模型
   const hint = hintOf();
   assert.match(hint, /系统没能确定。最可能的是：\n- 场景·双 11 投放（d11）：/, hint);
   assert.match(hint, /先 describe_ontology 带 ontology="d11" 看摘要/);
+  assert.doesNotMatch(hint, /是这套场景里的叫法/, "话里没有这套场景的叫法时不写");
   assert.doesNotMatch(hint, /这一条可能相关/);
 });
 
@@ -631,5 +632,6 @@ test("交给模型时几个都可能：列出候选并附现成的场景提问�
   fakeAnswer = { stop: "error" };
   await ask("上个月大促各渠道花得多");
   const hint = hintOf();
+  assert.match(hint, /年货节投放（cny）：[^\n]*（用户说的「大促」是这套场景里的叫法）/, "话里出现了这套场景自己的叫法：写出来");
   assert.match(hint, /系统没能确定是哪一个。候选：[\s\S]*年货节投放（cny）[\s\S]*黑五投放（bf）[\s\S]*第一步就调用 ask_user 让用户选（先别 describe_ontology、先别取数），参数可以原样用：\{"title":"先确认一下"/, hint);
 });

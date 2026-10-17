@@ -297,4 +297,7 @@ test("Q6-missing：问到没接的平台，最后的回答没说清缺什么、�
   assert.equal(n?.kind, "cardText");
   assert.match(n!.content, /「抖音」还没有接入/);
   assert.equal(lg.askNudgeFor(rec("r-miss-2"), msgs("抖音的数据还没有接进来，这部分算不了；在这个对话里接入抖音，或者上传它的投放表就能补上。")), null);
+  // 已经在接入数据的搭建里：缺的平台正在补，不再要求说明
+  const building = { runId: "r-miss-3", tc: { labels: new Map([["compute_metric", "x"]]), approvalPolicy: new Map(), showCard: true, askUser: "on", build: { active: true, kind: "integration" } }, locale: "zh", missingPlatforms: ["抖音"] } as never;
+  assert.equal(lg.askNudgeFor(building, msgs("样本取到了，下一步把字段对上。")), null);
 });

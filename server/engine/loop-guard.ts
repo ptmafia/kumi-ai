@@ -879,7 +879,8 @@ export function askNudgeFor(rec: RunRecord, messages: Msg[]): AskNudge | null {
 function missingDroppedOf(rec: RunRecord, answer: string): string[] {
   const names = rec.missingPlatforms ?? [];
   if (!names.length || !answer.trim()) return [];
-  if ([...guardOf(rec).keyOf.values()].some((k) => k.split("\0")[0] === "start_build")) return [];
+  // 已经在接入 / 搭建里（这次或之前的运行开始了搭建）：缺的平台正在补，不再要求说明
+  if (rec.tc.build?.active || [...guardOf(rec).keyOf.values()].some((k) => k.split("\0")[0] === "start_build")) return [];
   return missingStated(humanText(answer), names) ? [] : names;
 }
 

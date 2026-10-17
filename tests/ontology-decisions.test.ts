@@ -15,6 +15,7 @@ import { startApp, startScriptedModel, type ScriptInput } from "./helpers/script
 const revenueField = {
   type: "string" as const,
   title: "收入按哪种算？",
+  "x-kumi-kind": "metric" as const,
   default: "net",
   "x-kumi-reason": "和你上传的周报一致",
   oneOf: [

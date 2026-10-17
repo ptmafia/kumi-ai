@@ -364,8 +364,11 @@ export type SegmentDef = {
   description?: string;
   /** 表达式（P0 expr + metric() / daysInRow() / me() / owner） */
   where: string;
-  /** metric() 不写期间时用它；默认 "last_7_days" */
-  window?: PeriodPreset;
+  /**
+   * 分群看的时间段：期间预设（metric() 不写期间时用它；默认 "last_7_days"），或 "cumulative"（全部时间累计，沿关系的 sum / count）。
+   * 条件只有累计（沿关系的汇总、没有 metric() / daysInRow()）时必须声明 "cumulative"；和 where 对不上的保存时退回（WP10，#64）
+   */
+  window?: PeriodPreset | "cumulative";
   /** 发布时由服务端算（同指标 availability） */
   availability?: { live: boolean; reason?: string; params?: Params };
 };

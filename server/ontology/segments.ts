@@ -289,7 +289,7 @@ const CMP: Record<string, (a: number, b: number) => boolean> = { "<": (a, b) => 
 async function byMetrics(c: Ctx, calls: ReturnType<typeof exprCalls>): Promise<Omit<SegmentMembers, "segment">> {
   const t = c.rt.types.get(c.seg.on)!;
   const full = (n: string) => c.seg.metrics[n] ?? n;
-  const window = c.seg.def.window ?? SEGMENT_DEFAULT_WINDOW;
+  const window = c.seg.def.window && c.seg.def.window !== "cumulative" ? c.seg.def.window : SEGMENT_DEFAULT_WINDOW;
   const titles = new Map<string, string>();
   let truncated = false;
   const range = (p: string): DateRange => resolvePeriod(p as Period, c.tz, c.now, { weekStart: c.rt.settings.weekStart });

@@ -13,7 +13,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { isImeComposing } from "@/lib/ime";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
-import { formFieldKeys, hasOptionalMark, optionsOf, otherOptionOf, OTHER_MAX, recommendedOf, type FormError, type FormField, type FormOption, type FormSchema, type FormValue, type FormValues } from "../../shared/schema-form.ts";
+import { formFieldKeys, hasOptionalMark, optionsOf, otherOptionOf, OTHER_MAX, reasonWithoutOptionEcho, recommendedOf, type FormError, type FormField, type FormOption, type FormSchema, type FormValue, type FormValues } from "../../shared/schema-form.ts";
 
 export type { FormSchema, FormValues, FormError, FormField } from "../../shared/schema-form.ts";
 export { defaultsOf, validateFormValues, coerceFormValues, normalizeFormSchema } from "../../shared/schema-form.ts";
@@ -67,20 +67,6 @@ export function focusFirstError(root: HTMLElement | null, schema: FormSchema, er
 const CHOICE_MAX = 6;
 const RADIO_MAX = 8;
 const unitText = (u?: string) => (!u ? "" : u.startsWith("currency:") ? u.slice(9) : u === "percent" ? "%" : u);
-/** 推荐理由开头已经是「推荐「X」：」「推荐 X：」时去掉（界面会自己写「推荐「X」：」） */
-export function stripRecommendPrefix(reason: string | undefined, recommended: FormOption | undefined): string | undefined {
-  if (!reason || !recommended) return reason;
-  const names = [recommended.title, recommended.const].filter((x): x is string => !!x).map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  let out = reason;
-  for (let i = 0; i < 3; i++) {
-    // i18n-ignore：用来匹配的词，不是界面文案
-    const next = out.replace(new RegExp(`^\\s*(推荐|Recommended:?|おすすめ)\\s*[「"“]?(${names.join("|")})[」"”]?\\s*[：:·,，]?\\s*`), "");
-    if (next === out) break;
-    out = next;
-  }
-  return out.trim() || reason;
-}
-
 /** 选项图片只认 https 地址（资产、会话工具结果里的图片由调用方换成地址后传进来） */
 const imageOf = (o: FormOption) => (o["x-kumi-image"] && /^https:\/\//.test(o["x-kumi-image"]) ? o["x-kumi-image"] : undefined);
 
@@ -198,8 +184,8 @@ function FieldRow({
   const opts = f.type === "array" ? optionsOf(f.items) : f.type === "string" ? optionsOf(f) : null;
   // 选择题（计划 M2-6）：推荐理由写在选项下面；「先按推荐，之后再看」
   const recommended = opts?.find((o) => o["x-kumi-recommended"] === true);
-  // 理由里已经写了「推荐「X」：」（旧会话、模型自己写的）就去掉，界面只写一次（真实模型走查 10：「推荐「X」：推荐「X」：…」）
-  const reason = stripRecommendPrefix(f.type === "string" || f.type === "array" ? f["x-kumi-reason"]?.trim() : undefined, recommended);
+  // 理由开头又写了一遍推荐项的名字（任何语言的「推荐 X：」）就去掉，界面只写一次（真实模型走查 10、审计第 111 条；只认推荐项的名字，不认「推荐」字样）
+  const reason = reasonWithoutOptionEcho(f.type === "string" || f.type === "array" ? f["x-kumi-reason"]?.trim() : undefined, recommended);
   const extras =
     reason || onPending ? (
       <div className="flex flex-col gap-1">

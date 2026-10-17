@@ -964,7 +964,7 @@ function segmentCond(e: Expr, seg: Pick<SegmentDef, "on" | "window">, cat: Reada
     // metric('m'[, 'period']) 比较 值 / 属性 / 系数 × 属性
     if (l.k === "call" && l.fn === "metric") {
       const metric = metricTitle(l.args[0]);
-      const p = l.args[1]?.k === "lit" ? String((l.args[1] as { v: unknown }).v) : seg.window || SEGMENT_DEFAULT_WINDOW;
+      const p = l.args[1]?.k === "lit" ? String((l.args[1] as { v: unknown }).v) : seg.window && seg.window !== "cumulative" ? seg.window : SEGMENT_DEFAULT_WINDOW;
       const value = valueArg(r, ty);
       if (!metric || value === null) return null;
       return P(METRIC_CMP[op], { period: periodArg(p), metric, value });

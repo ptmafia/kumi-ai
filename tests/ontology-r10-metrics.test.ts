@@ -131,13 +131,16 @@ const amountStore = choice("成本这一列怎么存", [{ const: "yuan", title: 
 const phoneHandling = choice("手机号导不进去怎么办", [{ const: "plus86", title: "自动补上 +86 再导入", description: "大陆手机号都能导进去" }, { const: "skip", title: "这一列先不导", description: "其余列照常导入" }]);
 const basis = choice("人均订单金额按哪种口径算", [{ const: "per_order", title: "按笔数算", description: "订单金额合计 ÷ 流水笔数" }, { const: "per_member", title: "按会员人数算", description: "订单金额合计 ÷ 会员人数" }]);
 
-test("严重 2：结构题、处理方式题、范围题不要求数字（标了种类或按内容认）；口径题照样要数字", () => {
-  assert.deepEqual(decisionFormProblems(formOf({ store: amountStore, phone: phoneHandling })), [], "没标种类、按内容认不出是口径题：按最宽松的规则");
+test("严重 2：结构题、处理方式题、范围题不要求数字（看声明的种类）；口径题照样要数字", () => {
+  // 没声明种类的单选题退回、要求声明（WP10，审计 #68：不再按题目文字认，认不出就成了「最宽松」）
+  const undeclared = decisionFormProblems(formOf({ store: amountStore, phone: phoneHandling })).map((x) => x.problem + x.fix);
+  assert.equal(undeclared.length, 2);
+  assert.ok(undeclared.every((x) => /没写题目种类/.test(x) && /"metric"/.test(x) && /"structure"/.test(x)), undeclared.join("\n"));
   assert.deepEqual(decisionFormProblems(formOf({ store: { ...amountStore, "x-kumi-kind": "structure" } })), []);
   assert.deepEqual(decisionFormProblems(formOf({ phone: phoneHandling }, { "x-kumi-kind": "handling" })), []);
-  const p = decisionFormProblems(formOf({ basis })).map((x) => x.problem + x.fix);
-  assert.ok(p.some((x) => /没有数字依据/.test(x)), "按内容认得出是口径题");
-  assert.ok(p.some((x) => /x-kumi-kind/.test(x)), "改法里写明：不是口径题就标种类");
+  const p = decisionFormProblems(formOf({ basis: { ...basis, "x-kumi-kind": "metric" } })).map((x) => x.problem + x.fix);
+  assert.ok(p.some((x) => /没有数字依据/.test(x)), "口径题要数字");
+  assert.ok(p.some((x) => /x-kumi-kind/.test(x)), "改法里写明：不是口径题就改种类");
   // 标成结构题就不要求数字（模型说了算）
   assert.deepEqual(decisionFormProblems(formOf({ basis: { ...basis, "x-kumi-kind": "structure" } })), []);
   // 标成口径题：哪怕题目看不出来，也要数字
@@ -150,8 +153,8 @@ test("严重 2：题目种类的判定——字段上的覆盖表单上的；第
   assert.equal(decisionKindOf(f, "b"), "structure");
   assert.equal(decisionKindOf(f, "c"), "structure", "表单标了种类：按表单的");
   const g = formOf({ b: amountStore, c: basis });
-  assert.equal(decisionKindOf(g, "b"), undefined, "看不出来：不归类（最宽松）");
-  assert.equal(decisionKindOf(g, "c"), "metric");
+  assert.equal(decisionKindOf(g, "b"), undefined, "没声明：不归类（本体构建里会被退回要求声明）");
+  assert.equal(decisionKindOf(g, "c"), undefined, "题目像口径题也不按文字猜");
   assert.equal(decisionKindOf(formOf({ c: basis }, { "x-kumi-step": 1 }), "c"), "scope");
   const bad = normalizeFormSchema({ type: "object", properties: { b: { ...amountStore, "x-kumi-kind": "money" } } });
   assert.equal(bad.ok, false);
@@ -183,10 +186,10 @@ test("严重 6：items.enum 修补成选项时带上题目文字（enumNames / �
 });
 
 test("一般：界面上推荐理由开头已经是「推荐「X」：」的去掉，只写一次", async () => {
-  const { stripRecommendPrefix } = await import("../src/components/SchemaForm.tsx");
+  const { reasonWithoutOptionEcho } = await import("../shared/schema-form.ts");
   const rec = { const: "per_order", title: "按笔数算（推荐）" };
-  assert.equal(stripRecommendPrefix("推荐「按笔数算（推荐）」：推荐「按笔数算（推荐）」：订单金额合计 ÷ 流水笔数", rec), "订单金额合计 ÷ 流水笔数");
-  assert.equal(stripRecommendPrefix("和周报一致", rec), "和周报一致");
+  assert.equal(reasonWithoutOptionEcho("推荐「按笔数算（推荐）」：推荐「按笔数算（推荐）」：订单金额合计 ÷ 流水笔数", rec), "订单金额合计 ÷ 流水笔数");
+  assert.equal(reasonWithoutOptionEcho("和周报一致", rec), "和周报一致");
 });
 
 // ── 严重 3：用户选的口径要和保存的定义对得上 ──
@@ -197,8 +200,9 @@ test("严重 3：用户选了「按会员人数算」，保存的却是 订单�
   const choices = [
     {
       question: "人均订单金额按哪种口径算",
-      picked: { const: "per_member", title: "按会员人数算", description: "订单金额合计 ÷ 会员人数。现在算不出来：要跨两个对象" },
-      others: [{ const: "per_order", title: "按笔数算（推荐）", description: "订单金额合计 ÷ 流水笔数。9 月整体 ¥396.07/笔；普通 ¥343.58" }],
+      // 选项声明了各自的分母（x-kumi-binds，WP10）：按算法比，不按「人数 / 笔数」字眼
+      picked: { const: "per_member", title: "按会员人数算", description: "订单金额合计 ÷ 会员人数。现在算不出来：要跨两个对象", binds: { on: "member_points.points_record", agg: "count_distinct", property: "member_no" } },
+      others: [{ const: "per_order", title: "按笔数算（推荐）", description: "订单金额合计 ÷ 流水笔数。9 月整体 ¥396.07/笔；普通 ¥343.58", binds: { on: "member_points.points_record", agg: "count" } }],
     },
     {
       question: "积分兑换率按哪种口径算",

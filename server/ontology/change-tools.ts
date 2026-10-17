@@ -224,7 +224,7 @@ async function segmentPreviews(tc: ToolContext, plan: Extract<ChangeSetPlan, { o
     const base: SegmentPreview = { ...(i.arg !== undefined ? { arg: i.arg } : {}), name: def.name, title: def.title, op: i.op, on: def.on, sentence: toMsg(segmentPhrase(def, { def: i.op === "remove" ? plan.target.before : plan.target.after, core })) };
     const cat = { def: plan.target.after, core };
     const knobs = i.op === "add" ? segmentKnobsPhrase(def, cat).map((k) => ({ ...k, label: toMsg(k.label) })) : [];
-    const edit = i.op === "add" ? { where: def.where, ...(knobs.length ? { knobs } : {}), ...(segmentUsesWindow(def.where) ? { window: def.window ?? SEGMENT_DEFAULT_WINDOW } : {}) } : {};
+    const edit = i.op === "add" ? { where: def.where, ...(knobs.length ? { knobs } : {}), ...(segmentUsesWindow(def.where) ? { window: def.window && def.window !== "cumulative" ? def.window : SEGMENT_DEFAULT_WINDOW } : {}) } : {};
     if (i.op !== "add") {
       const usage = await segmentUsage(tc.ctx, id, def.name);
       out.push({ ...base, ...(usage.rules || usage.apps ? { usage } : {}) });

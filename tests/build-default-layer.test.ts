@@ -70,7 +70,7 @@ test("场景还没建时 save_ontology 往公共本体写指标 / 分群：在�
 });
 
 test("新建场景时卡片说到已有的同类场景（复测 P1-2）：没有「新开一个场景」选项就退回；有就放行；不在新建场景时不管", async () => {
-  const { newScenarioChoiceRefusal, hasNewScenarioOption } = await import("../server/ontology/scenario-choice.ts");
+  const { newScenarioChoiceRefusal } = await import("../server/ontology/scenario-choice.ts");
   const { createScenario } = await import("../server/ontology/defs.ts");
   const { ctx } = await seedWorkspace({ workspaceId: "ws_dl_choice", userId: "u_dl_choice" });
   const cur = await getOntology(ctx, "core");
@@ -87,13 +87,19 @@ test("新建场景时卡片说到已有的同类场景（复测 P1-2）：没有
     form: { type: "object", properties: { extras: { type: "array", title: "这次想补哪些", items: { oneOf: [{ const: "rule", title: "一条自动提醒" }, { const: "questions", title: "再补几道基准问题" }] } } } },
   };
   const r = await newScenarioChoiceRefusal(tc, extras);
-  assert.ok(r && /新开一个场景/.test(r) && /\[走查\] Meta 投放复盘/.test(r), String(r));
+  assert.ok(r && /新开一个场景/.test(r) && /\[走查\] Meta 投放复盘/.test(r) && /new_scenario/.test(r), String(r));
+  const { listAssets } = await import("../server/assets/repo.ts");
+  const scenId = (await listAssets(ctx, { kinds: ["ontology"] })).find((a) => a.name === "[走查] Meta 投放复盘")!.id;
+  // 「新开」看选项声明的角色（WP10，审计 #20）：文字写成韩语也认
   const which = {
-    title: "接着哪一套？",
-    form: { type: "object", properties: { which: { type: "string", title: "接着哪一套", oneOf: [{ const: "old", title: "接着完善场景「[走查] Meta 投放复盘」" }, { const: "new", title: "新开一个场景「Meta 复盘 1014」", "x-kumi-recommended": true }] } } },
+    title: "어느 쪽으로 할까요?",
+    form: { type: "object", properties: { which: { type: "string", title: "接着哪一套", oneOf: [{ const: "old", title: "기존 시나리오 이어서", "x-kumi-option-role": "existing_scenario", "x-kumi-scenario": scenId }, { const: "new", title: "새 시나리오 만들기", "x-kumi-option-role": "new_scenario", "x-kumi-recommended": true }] } } },
   };
   assert.equal(await newScenarioChoiceRefusal(tc, which), null);
-  assert.equal(hasNewScenarioOption({ properties: { a: { oneOf: [{ const: "n", title: "Start a new scenario" }] } } }), true);
+  // 场景名翻译了、文字里没原样出现：选项声明了 existing_scenario 就认出说到了已有场景（审计 #55）
+  const translated = { title: "보완할 항목", form: { type: "object", properties: { which: { type: "string", title: "x", oneOf: [{ const: "old", title: "Meta 리뷰 이어서", "x-kumi-option-role": "existing_scenario", "x-kumi-scenario": scenId }, { const: "more", title: "규칙 추가" }] } } } };
+  assert.match(String(await newScenarioChoiceRefusal(tc, translated)), /new_scenario/);
+  assert.match(String(await newScenarioChoiceRefusal(tc, { title: "x", form: { type: "object", properties: { which: { type: "string", oneOf: [{ const: "old", title: "x", "x-kumi-option-role": "existing_scenario", "x-kumi-scenario": "ont_nope" }] } } } })), /对不上/);
   // 卡片没提已有场景：不管
   assert.equal(await newScenarioChoiceRefusal(tc, { title: "口径", form: { type: "object", properties: { a: { type: "string", oneOf: [{ const: "x", title: "全渠道购买" }] } } } }), null);
   // 改已有场景的对话（目标带 id）：不管

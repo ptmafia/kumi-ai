@@ -7,6 +7,9 @@
  * - 每题都是选择题（单选 oneOf / enum，或多选），单选 2–6 个选项；多选是「勾选清单」（保留哪些基准问题、在用哪些平台），2–20 个选项；
  *   例外：第 1 步「定范围」（x-kumi-step: 1）可以有可选的多行开放题（例如「你们最常问的 3 个问题」），但不能是必填；
  * - 每题有推荐项（x-kumi-recommended，同时是 default），并写推荐理由（x-kumi-reason）；
+ * - 单选题声明种类（x-kumi-kind，第 1 步默认范围题；选项全是时区 / 币种代码的认成设置题），选项按需声明角色（x-kumi-option-role）、
+ *   算法（x-kumi-binds）、算不算得出（x-kumi-computable）、阈值（x-kumi-threshold）、条数（x-kumi-count）——语言无关设计 3.1、WP10：
+ *   这些判断都看声明，不按题目 / 选项文字认（按文字认在中英日以外的语言里会静默失效或误伤）；
  * - 每个选项都写依据（description），第 1 步以外单选题的依据里必须有用他们自己的数据算出的数字（多选清单的每项是事实，不要求数字）；
  * - 用业务话：标题、说明、选项里不出现建模术语（对象类型、外键、主键……）。
  *
@@ -18,7 +21,7 @@
  *
  * 文案是给模型看的（中文，模型按用户语言重写给用户），不进界面。纯函数，前后端共用。
  */
-import { DECISION_KINDS, fillMissingTypes, fixFormSchema, formFieldKeys, normalizeFormSchema, optionsOf, recommendedOf, REASON_MAX, type DecisionKind, type FormField, type FormSchema } from "../schema-form.ts";
+import { DECISION_KINDS, FORM_SETTINGS, fillMissingTypes, fixFormSchema, formFieldKeys, normalizeFormSchema, optionsOf, reasonWithoutOptionEcho, recommendedOf, REASON_MAX, type DecisionKind, type FormField, type FormOption, type FormSchema, type FormSetting } from "../schema-form.ts";
 import { translate } from "../i18n/index.ts";
 
 export const DECISION_MAX_FIELDS = 3;
@@ -30,30 +33,36 @@ export const DECISION_MAX_CHECKLIST = 20;
 export type DecisionProblem = { field?: string; problem: string; fix: string };
 
 /** 建模术语（三语）：营销人员看不懂，提问里换成业务话 */
-// i18n-ignore：用来匹配的术语表，不是界面文案
+// i18n-ignore：快路——中英日建模术语表，命中即确定是术语；没命中只是少一条提醒（不当成「没有术语」用于别的决定；其余语言交给质量把关记录，审计 #102）
 const JARGON: RegExp[] = [/对象类型/, /外键/, /主键/, /槽位/, /表达式/, /JSON/i, /\bschema\b/i, /\bslug\b/i, /\bobject types?\b/i, /\bforeign keys?\b/i, /\bprimary keys?\b/i, /\bcardinality\b/i, /オブジェクトタイプ/, /外部キー/, /主キー/, /カーディナリティ/, /スキーマ/];
 
 const hasDigit = (s: string | undefined) => !!s && /\p{Nd}/u.test(s);
 
-/**
- * 报表时区、币种这类题（真实模型走查 9：第 1 步时区 / 币种选项缺说明被退回）：选项本身就说明了自己（「北京（Asia/Shanghai）」「人民币（CNY）」），
- * 第 1 步不要求写说明。按字段名、标题，或选项全是时区 / 币种代码认。
- */
-// i18n-ignore：用来匹配的词表，不是界面文案
-const TZ_CURRENCY = /(时区|時區|币种|幣種|货币|貨幣|通貨|タイムゾーン|time ?zone|currency)/i;
-const tzOrCurrencyCode = (v: unknown) => typeof v === "string" && (/^[A-Z]{3}$/.test(v) || v === "UTC" || /^[A-Z][A-Za-z_]+\/[A-Za-z_]+(\/[A-Za-z_]+)?$/.test(v));
-export function isTimezoneOrCurrencyField(key: string, f: { title?: unknown }, consts: unknown[]): boolean {
-  return TZ_CURRENCY.test(key) || (typeof f.title === "string" && TZ_CURRENCY.test(f.title)) || (consts.length > 0 && consts.every(tzOrCurrencyCode));
-}
+type FieldLike = { "x-kumi-kind"?: unknown; "x-kumi-setting"?: unknown };
+
+/** 选项全是时区 / 币种代码（「Asia/Shanghai」「UTC」「CNY」）：结构规则，与语言无关 */
+const isCurrencyCode = (v: unknown) => typeof v === "string" && /^[A-Z]{3}$/.test(v);
+const isTimezoneCode = (v: unknown) => typeof v === "string" && (v === "UTC" || /^[A-Z][A-Za-z_]+\/[A-Za-z_]+(\/[A-Za-z_]+)?$/.test(v));
 
 /**
- * 场景名这类题（真实模型走查 11 一般 8：场景名选项因为「没写依据」被退回）：选项就是名字本身，没有依据可写。按字段名、标题认。
+ * 设置题问的是哪一项（真实模型走查 9：第 1 步时区 / 币种选项缺说明被退回）：题上声明的 x-kumi-setting；没声明时选项全是时区代码 / 币种代码的
+ * 认成 timezone / currency（结构，审计 #123 保留的代码规则）。都不是返回 undefined。选项本身就说明了自己，不要求写说明。
  */
-// i18n-ignore：用来匹配的词表，不是界面文案
-const NAME_FIELD = /(场景名|场景的名字|场景名称|场景叫|叫什么名|起个名|取个名|scenario[ _]?(name|title)|scene[ _]?(name|title)|シナリオ名)/i;
-export function isNameField(key: string, f: { title?: unknown }): boolean {
-  return NAME_FIELD.test(key) || (typeof f.title === "string" && NAME_FIELD.test(f.title));
+export function settingOf(f: FieldLike, consts: unknown[]): FormSetting | undefined {
+  const own = f["x-kumi-setting"];
+  if (typeof own === "string" && (FORM_SETTINGS as readonly string[]).includes(own)) return own as FormSetting;
+  if (consts.length && consts.every(isTimezoneCode)) return "timezone";
+  if (consts.length && consts.every(isCurrencyCode)) return "currency";
+  return undefined;
 }
+/** 报表时区、币种题（第 1 步放最后；搭场景时不问） */
+export const isTimezoneOrCurrencyField = (f: FieldLike, consts: unknown[]): boolean => {
+  const s = settingOf(f, consts);
+  return s === "timezone" || s === "currency";
+};
+
+/** 起名题（场景名，真实模型走查 11 一般 8）：题上声明 "x-kumi-kind": "name"。选项就是名字本身，免写依据；表单在问场景名 = 在搭场景 */
+export const isNameField = (f: FieldLike): boolean => f["x-kumi-kind"] === "name";
 
 /** 选项说明只是选项名里的一部分（「北京时间（Asia/Shanghai）」的说明写「Asia/Shanghai」）：界面上重复，去掉 */
 const looseText = (s: unknown) => String(s ?? "").normalize("NFKC").toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, "");
@@ -69,13 +78,25 @@ export function yuanToSymbol(s: string): string {
   return s.replace(/(?<![¥\d.,])(\d[\d,]*(?:\.\d+)?)\s*(万|亿)?\s*元(?![素宵旦])/g, (_m, n: string, unit: string | undefined) => `¥${n}${unit ? ` ${unit}` : ""}`);
 }
 
+type OptionLike = Pick<FormOption, "x-kumi-other" | "x-kumi-option-role" | "x-kumi-computable"> & { title?: string; const?: string };
+
+/** 选项的角色（声明的 x-kumi-option-role；「自己填」x-kumi-other 就是 other） */
+export const optionRoleOf = (o: OptionLike) => o["x-kumi-option-role"] ?? (o["x-kumi-other"] === true ? ("other" as const) : undefined);
+
 /**
- * 组合 / 兜底选项（「两个都要」「都不要」「其他」「以上都要」）：没有单独的数可算，不要求数字（真实模型走查 9：「两个都要」没有数字被退回）。
+ * 组合 / 兜底选项（两个都要 / 都不要 / 其他、自己填）：没有单独的数可算，免写依据、免数字（真实模型走查 9：「两个都要」没有数字被退回）。
+ * 看声明的角色（combo / none / other），不按选项文字认（审计 #87：「Ninguno」「둘 다」「Beide」被要求写依据）。
  */
-// i18n-ignore：用来匹配的词表，不是界面文案
-const COMBO_OPTION = /(两个都|兩個都|都要|都不要|都不用|都不算|以上都|全都|全部都要|其他|其它|暂不|暫不|先不|不需要|不设|不設|^\s*(不用|不要|否)|both|neither|all of the above|none of|\bother\b|どちらも|両方|すべて|その他)/i;
-export const isComboOption = (o: { title?: string; const?: string; "x-kumi-other"?: true }): boolean => o["x-kumi-other"] === true || COMBO_OPTION.test(String(o.title ?? "")) || COMBO_OPTION.test(String(o.const ?? ""));
-/** 第一个出现的建模术语（没有时 null）；基准问题的题目也用它检查 */
+export const isComboOption = (o: OptionLike): boolean => {
+  const r = optionRoleOf(o);
+  return r === "combo" || r === "none" || r === "other";
+};
+/** 不要求数字的选项：组合 / 兜底、新开 / 接着已有场景、声明了现在算不出来（x-kumi-computable: false） */
+const numberExempt = (o: OptionLike) => isComboOption(o) || o["x-kumi-option-role"] === "new_scenario" || o["x-kumi-option-role"] === "existing_scenario" || o["x-kumi-computable"] === false;
+/** 不要求写依据的选项：组合 / 兜底、新开场景 */
+const descriptionExempt = (o: OptionLike) => isComboOption(o) || o["x-kumi-option-role"] === "new_scenario";
+
+/** 第一个出现的建模术语（没有时 null）；基准问题的题目也用它检查。快路：只认中英日的术语表，没找到不代表没有 */
 export const jargonIn = (texts: (string | undefined)[]): string | null => {
   for (const t of texts) {
     if (!t) continue;
@@ -88,27 +109,21 @@ export const jargonIn = (texts: (string | undefined)[]): string | null => {
 };
 
 /**
- * 口径题的字眼（按题目、说明认）：决定指标怎么算——「按哪种口径算」「分母用什么」「算不算进」。
- * 认不出时不归类，按最宽松的规则处理（真实模型走查 10 严重 2：结构题、处理方式题被要求数字，补上数字又因「数据还没导入」被退回）。
+ * 一题的种类：题上写的 x-kumi-kind → 表单上的 → 第 1 步是范围题 → 设置题（题上写了 x-kumi-setting，或选项全是时区 / 币种代码）；
+ * 都没有返回 undefined——本体构建的单选题会因此被退回、要求声明（审计 #68：不再按题目文字认口径题，认不出时口径题就不要求数字了）。
  */
-// i18n-ignore：用来匹配的词表，不是界面文案
-const METRIC_WORDS = /(口径|(按|怎么|如何|怎样|用)[^，。？?\n]{0,16}算|分母|分子|算不算|算进|计入|不计|统计方式|计算方式|(how|which way)[^?]{0,30}(calculat|count|measur)|denominator|numerator|計算方法|どう計算|分母)/i;
-
-/** 一题的种类：题上写的 x-kumi-kind → 表单上的 → 第 1 步是范围题 → 按题目内容认口径题；都认不出返回 undefined（按最宽松的规则） */
 export function decisionKindOf(form: FormSchema, key: string): DecisionKind | undefined {
-  const f = form.properties[key] as FormField & { "x-kumi-kind"?: DecisionKind };
-  const own = f?.["x-kumi-kind"];
+  const f = form.properties[key] as FormField & FieldLike;
+  const own = f?.["x-kumi-kind"] as DecisionKind | undefined;
   if (own && DECISION_KINDS.includes(own)) return own;
   const top = form["x-kumi-kind"];
   if (top && DECISION_KINDS.includes(top)) return top;
   if (form["x-kumi-step"] === 1) return "scope";
   if (!f) return undefined;
-  return METRIC_WORDS.test(`${f.title ?? ""} ${f.description ?? ""}`) ? "metric" : undefined;
+  const opts = optionsOfField(f);
+  if (settingOf(f, (opts ?? []).map((o) => o.const))) return "setting";
+  return undefined;
 }
-
-/** 选项说明里写着「现在算不出来」（这样的选项不能推荐） */
-// i18n-ignore：用来匹配的词表，不是界面文案
-const UNCOMPUTABLE = /(算不出|暂不可算|暂时做不到|做不出|算不了|没法算|无法计算|不能直接相除|暂时不能算|不支持跨)/;
 
 /** 技术标识：小写英文带下划线 / 点（omni_purchase、offsite_conversion.fb_pixel_purchase） */
 const TECH_ID = /^[a-z][a-z0-9]*(?:[_.][a-z0-9]+)+$/;
@@ -198,9 +213,20 @@ export function decisionFormProblems(form: FormSchema): DecisionProblem[] {
     const reason = f.type === "string" || f.type === "array" ? f["x-kumi-reason"]?.trim() : undefined;
     // 多选是勾选清单（保留哪些基准问题、在用哪些平台）：每项是事实，推荐理由、选项说明都可以不写（真实模型走查 9）
     if (!reason && !multi) out.push({ field: key, problem: `${label}没写推荐理由`, fix: `在这题上（和 title、oneOf 同一层）加 "x-kumi-reason": "一句为什么推荐"，例如「和你上传的周报一致」「和 Shopify 后台的净销售额一致」；最多 ${REASON_MAX} 字` });
-    const selfExplained = multi || (scope && isTimezoneOrCurrencyField(key, f, opts.map((o) => o.const))) || (decisionKindOf(form, key) !== "metric" && isNameField(key, f));
-    // 只有口径题要求选项带数字；结构题、处理方式题、范围题、认不出种类的都不要求（严重 2）
     const kind = decisionKindOf(form, key);
+    // 单选题要声明种类（审计 #68：按题目文字认口径题，在中英日以外的语言里认不出，口径题就不要求数字了）
+    if (!kind && !multi)
+      out.push({
+        field: key,
+        problem: `${label}没写题目种类`,
+        fix:
+          `在这题上（和 title、oneOf 同一层）加 "x-kumi-kind"：决定指标怎么算（分母、算不算进、按哪种口径）写 "metric"（每个选项要带 preview_metric 算出的数字）；` +
+          `金额怎么存、用什么区分每一条写 "structure"；某列导不进去怎么办写 "handling"；放进哪个场景、先做哪块业务写 "scope"；起名字（场景名）写 "name"；时区、币种、平台账户写 "setting"（再加 "x-kumi-setting": "timezone" / "currency" / …）` +
+          (step === undefined ? `；第 1 步定范围的题在表单顶层加 "x-kumi-step": 1` : ""),
+      });
+    // 多选是勾选清单，设置题、起名题的选项说明了自己：不要求写依据
+    const selfExplained = multi || kind === "setting" || kind === "name";
+    // 只有口径题要求选项带数字；结构题、处理方式题、范围题都不要求（严重 2）
     const needsNumber = kind === "metric" && !scope && !multi;
     const bare = opts.filter(bareIdentifier);
     if (bare.length)
@@ -216,29 +242,40 @@ export function decisionFormProblems(form: FormSchema): DecisionProblem[] {
         problem: `${label}的选项「${leaked.slice(0, 3).map((o) => o.title).join("」「")}」写了字段名，用户看不懂`,
         fix: "选项的 title 只写人话（例如「全渠道购买」「网站购买」「Pixel 购买」）；平台里的字段名不用写给用户，要写就放进这个选项的 description 末尾（「平台字段：omni_purchase」）",
       });
+    // 「新开 / 接着已有场景」是单选里的一个去向，勾选清单里没有意义
+    const scenarioRoles = opts.filter((o) => o["x-kumi-option-role"] === "new_scenario" || o["x-kumi-option-role"] === "existing_scenario");
+    if (multi && scenarioRoles.length)
+      out.push({ field: key, problem: `${label}是多选，却有「新开 / 接着已有场景」的选项`, fix: "「接着哪一套」用单选问（type: \"string\" + oneOf），新开、接着已有的各是一个选项" });
     for (const o of opts) {
       const name = o.title ?? o.const;
       if (!o.description?.trim()) {
-        if (!selfExplained && !isComboOption(o)) out.push({ field: key, problem: `${label}的选项「${name}」没写依据`, fix: `在这个选项里加 "description": "这个选项意味着什么、用他们自己的数据算出来是多少"` });
-      } else if (needsNumber && !isComboOption(o) && !hasDigit(o.description))
+        if (!selfExplained && !descriptionExempt(o))
+          out.push({
+            field: key,
+            problem: `${label}的选项「${name}」没写依据`,
+            fix: `在这个选项里加 "description": "这个选项意味着什么、用他们自己的数据算出来是多少"；「两个都要」「都不要」「其他」这类选项不用写——在选项上声明 "x-kumi-option-role": "combo" / "none" / "other"`,
+          });
+      } else if (needsNumber && !numberExempt(o) && !hasDigit(o.description))
         out.push({
           field: key,
           problem: `${label}的选项「${name}」没有数字依据`,
           fix:
-            `这是口径题（决定指标怎么算）：在这个选项的 description 里写上用他们自己的数据算出的数字（preview_metric 的结果），例如「上个月 ¥1,102,000」「近 30 天 412 单」。` +
-            `如果这题不是口径题——是结构题（金额怎么存、用什么区分每一条）、处理方式题（某列导不进去怎么办）或范围题——在这题上写 "x-kumi-kind": "structure" / "handling" / "scope"，就不要求数字` +
+            `这是口径题（决定指标怎么算）：在这个选项的 description 里写上用他们自己的数据算出的数字（preview_metric 的结果），例如「上个月 ¥1,102,000」「近 30 天 412 单」，并在选项上写 "x-kumi-binds": { "previewRef": "那次 preview_metric 的调用 id" }。` +
+            `现在算不出来的选项声明 "x-kumi-computable": false（不要求数字，但不能推荐）；「两个都要」「都不要」「其他」声明 "x-kumi-option-role": "combo" / "none" / "other"。` +
+            `如果这题不是口径题，把 "x-kumi-kind" 改成 "structure" / "handling" / "scope"，就不要求数字` +
             (step === undefined ? `；第 1 步定范围的题在表单顶层加 "x-kumi-step": 1` : ""),
         });
     }
-    // 口径题不能推荐现在算不出来的选项（真实模型走查 11 严重 1：「本体暂时算不出这个数」的选项被标成推荐，同一题问了 3 次）
+    // 口径题不能推荐现在算不出来的选项（真实模型走查 11 严重 1：「本体暂时算不出这个数」的选项被标成推荐，同一题问了 3 次）。
+    // 看声明（x-kumi-computable: false）；引用的试算算不出来的，出卡前按会话里的结果再核（session-build，审计 #69）
     if (kind === "metric" && !multi) {
       const rec = recommendedOf(f);
       const recOpt = opts.find((o) => o.const === rec);
-      if (recOpt?.description && UNCOMPUTABLE.test(recOpt.description))
+      if (recOpt?.["x-kumi-computable"] === false)
         out.push({
           field: key,
-          problem: `${label}的推荐项「${recOpt.title ?? recOpt.const}」写着现在算不出来`,
-          fix: "推荐项必须是 preview_metric 算得出数的口径：把推荐改到算得出的那个选项上；算不出来的选项照样列出、说明里写「暂时做不到」和原因。分母在另一个类型上（例如「该等级在会员表里的全部人数」）时，两个类型之间有关系就算得出——先用 preview_metric 算出来（分母写另一个类型上的度量，分组用两边都有的维度），再出题",
+          problem: `${label}的推荐项「${recOpt.title ?? recOpt.const}」声明了现在算不出来`,
+          fix: UNCOMPUTABLE_FIX,
         });
     }
     const j = jargonIn([f.title, f.description, reason, ...opts.flatMap((o) => [o.title, o.description])]);
@@ -246,6 +283,11 @@ export function decisionFormProblems(form: FormSchema): DecisionProblem[] {
   }
   return out;
 }
+
+/** 推荐了算不出来的口径时的改法（给模型看） */
+// i18n-ignore：给模型看的改法
+export const UNCOMPUTABLE_FIX =
+  "推荐项必须是 preview_metric 算得出数的口径：把推荐改到算得出的那个选项上；算不出来的选项照样列出、说明里写原因，并声明 \"x-kumi-computable\": false。分母在另一个类型上（例如「该等级在会员表里的全部人数」）时，两个类型之间有关系就算得出——先用 preview_metric 算出来（分母写另一个类型上的度量，分组用两边都有的维度），再出题";
 
 /** 提问被退回后不能替用户做决定（真实模型走查 8：选择题失败后助手自己定了「测试单」口径） */
 export const DECISION_FALLBACK =
@@ -390,8 +432,15 @@ export function repairDecisionForm(
     }
     const opts = rawOptions(f);
     if (!opts) continue;
+    // 选项全是时区 / 币种代码、题上没写种类：就是设置题（结构，能确定的补上）
+    const setting = settingOf(f, opts.map((op) => op.const));
+    if (setting && f["x-kumi-kind"] === undefined) {
+      f["x-kumi-kind"] = "setting";
+      if (f["x-kumi-setting"] === undefined) f["x-kumi-setting"] = setting;
+      changes.push(`「${title}」的选项都是${setting === "timezone" ? "时区" : "币种"}代码：标成设置题（"x-kumi-kind": "setting"）`);
+    }
     // 时区、币种的选项说明只重复选项名的去掉（这两题不要求说明）；金额写成 ¥（真实模型走查 11 一般 8）
-    const tzField = isTimezoneOrCurrencyField(key, f, opts.map((op) => op.const));
+    const tzField = setting === "timezone" || setting === "currency";
     for (const op of opts) {
       if (tzField && typeof op.description === "string" && repeatsTitle(op.title ?? op.const, op.description)) {
         delete op.description;
@@ -431,6 +480,14 @@ export function repairDecisionForm(
       f.default = flagged[0].const;
       changes.push(`「${title}」的 default 写成了推荐项「${String(flagged[0].title ?? flagged[0].const)}」`);
     }
+    // 理由开头又写了一遍推荐项的名字（「Recomendado: X — …」）：界面自己写推荐的是哪一项，理由只留「为什么」（审计 #111）
+    if (rec && typeof f["x-kumi-reason"] === "string") {
+      const r = reasonWithoutOptionEcho(f["x-kumi-reason"], rec as FormOption);
+      if (r !== f["x-kumi-reason"]) {
+        f["x-kumi-reason"] = r;
+        changes.push(`「${title}」的推荐理由去掉了开头重复的推荐项名字`);
+      }
+    }
     if (rec && (typeof f["x-kumi-reason"] !== "string" || !String(f["x-kumi-reason"]).trim())) {
       // 界面上会写「推荐「X」：理由」，理由里不再带「推荐「X」」（真实模型走查 10：「推荐「X」：推荐「X」：…」每题都有）
       f["x-kumi-reason"] = reasonFrom(rec);
@@ -438,8 +495,8 @@ export function repairDecisionForm(
     }
   }
   // 搭场景时不问时区、币种：场景跟公共本体的设置走，场景里改不了（真实模型走查 11 一般 8）。在搭场景 = 这个对话建了场景，或这张表单在问场景名
-  const tzKeys = (p: Obj) => Object.keys(p).filter((k) => isObj(p[k]) && isTimezoneOrCurrencyField(k, p[k] as Obj, (rawOptions(p[k] as Obj) ?? []).map((op) => op.const)));
-  const asksScenario = o.scenario || Object.entries(props).some(([k, f]) => isObj(f) && isNameField(k, f));
+  const tzKeys = (p: Obj) => Object.keys(p).filter((k) => isObj(p[k]) && isTimezoneOrCurrencyField(p[k] as Obj, (rawOptions(p[k] as Obj) ?? []).map((op) => op.const)));
+  const asksScenario = o.scenario || Object.values(props).some((f) => isObj(f) && isNameField(f));
   if ((asksScenario || o.settingsKnown) && !o.coreEmpty) {
     const drop = tzKeys(props);
     if (drop.length && drop.length < Object.keys(props).length) {
@@ -471,7 +528,7 @@ export function repairDecisionForm(
   // 第 1 步：时区、币种这类题放到最后（其余按模型给的顺序）
   if (form["x-kumi-step"] === 1) {
     const keys = Object.keys(props);
-    const late = keys.filter((k) => isObj(props[k]) && isTimezoneOrCurrencyField(k, props[k] as Obj, (rawOptions(props[k] as Obj) ?? []).map((op) => op.const)));
+    const late = keys.filter((k) => isObj(props[k]) && isTimezoneOrCurrencyField(props[k] as Obj, (rawOptions(props[k] as Obj) ?? []).map((op) => op.const)));
     if (late.length && late.length < keys.length && keys.slice(-late.length).join("\n") !== late.join("\n"))
       form.properties = Object.fromEntries([...keys.filter((k) => !late.includes(k)), ...late].map((k) => [k, props[k]]));
   }
@@ -583,4 +640,60 @@ export function exampleDecisionForm(raw: unknown, o: { step?: number; scenario?:
 /** 基准问题的题目要是营销人员会问的原话：不出现建模术语和字段名（ad_spend_daily 这类带下划线的标识） */
 export function questionJargon(input: string): string | null {
   return jargonIn([input]) ?? /\b[a-z][a-z0-9]*_[a-z0-9_]+\b/.exec(input)?.[0] ?? null;
+}
+
+// ── 选项角色：排除、新开 / 接着已有场景（语言无关设计 3.1，WP10：审计 #20 #55 #63） ──
+
+type RawOption = { const?: unknown; title?: unknown; description?: unknown; "x-kumi-option-role"?: unknown; "x-kumi-scenario"?: unknown };
+type RawField = { type?: unknown; title?: unknown; description?: unknown; oneOf?: unknown; items?: unknown };
+/** 表单里每一题的选项（原样，单选和多选都算） */
+function fieldOptions(form: unknown): { key: string; field: RawField; options: RawOption[] }[] {
+  const props = isObj(form) && isObj(form.properties) ? (form.properties as Record<string, unknown>) : {};
+  const out: { key: string; field: RawField; options: RawOption[] }[] = [];
+  for (const [key, f] of Object.entries(props)) {
+    if (!isObj(f)) continue;
+    const holder = f.type === "array" && isObj(f.items) ? f.items : f;
+    out.push({ key, field: f as RawField, options: (Array.isArray(holder.oneOf) ? holder.oneOf : []).filter(isObj) as RawOption[] });
+  }
+  return out;
+}
+
+/** 用户在这张表单里选中的「排除」选项（x-kumi-option-role: "exclude"）：保存时这批要有带 filter 的度量（真实模型走查 9 严重 2） */
+export function excludePicks(form: unknown, values: Record<string, unknown>): { question: string; option: string }[] {
+  const out: { question: string; option: string }[] = [];
+  for (const { key, field, options } of fieldOptions(form)) {
+    const picked = ([] as unknown[]).concat(values[key] ?? []);
+    for (const o of options) if (o["x-kumi-option-role"] === "exclude" && picked.includes(o.const)) out.push({ question: String(field.title ?? key), option: String(o.title ?? o.const) });
+  }
+  return out;
+}
+
+export type ScenarioRef = { id: string; slug?: string; name: string };
+const squashName = (s: string): string => s.normalize("NFKC").toLowerCase().replace(/\s+/g, "");
+
+/**
+ * 新建场景时提问卡说到了已有的场景，却没给「新开一个场景」的选项（复测 P1-2）：
+ * - 说到已有场景 = 有选项声明 "x-kumi-option-role": "existing_scenario" + "x-kumi-scenario": 场景 id；
+ *   快路：卡上的文字原样写了某个已有场景的名字（命中即确定；没命中只看声明——模型把场景名翻译了也认，审计 #55）；
+ * - 「新开」= 有选项声明 "x-kumi-option-role": "new_scenario"（不按选项文字认，审计 #20：「새 시나리오 만들기」被判成没有）。
+ * 返回问题（unresolved：x-kumi-scenario 对不上任何已有场景；missing_new：说到了已有场景却没有新开选项）；没问题返回 null。
+ */
+export function newScenarioChoiceProblem(form: unknown, texts: string[], scenarios: ScenarioRef[]): { kind: "unresolved"; ref: string } | { kind: "missing_new"; hit: ScenarioRef } | null {
+  const fields = fieldOptions(form);
+  const options = fields.flatMap((f) => f.options);
+  const find = (ref: string) => scenarios.find((s) => s.id === ref || (!!s.slug && s.slug === ref));
+  let hit: ScenarioRef | undefined;
+  for (const o of options) {
+    if (o["x-kumi-option-role"] !== "existing_scenario") continue;
+    const ref = String(o["x-kumi-scenario"] ?? "");
+    const s = find(ref);
+    if (!s) return { kind: "unresolved", ref };
+    hit ??= s;
+  }
+  if (!hit && scenarios.length) {
+    const t = squashName([...texts, ...fields.flatMap((f) => [f.field.title, f.field.description]), ...options.flatMap((o) => [o.title, o.description])].filter((x): x is string => typeof x === "string").join("\n"));
+    hit = scenarios.find((s) => squashName(s.name).length >= 2 && t.includes(squashName(s.name)));
+  }
+  if (!hit || options.some((o) => o["x-kumi-option-role"] === "new_scenario")) return null;
+  return { kind: "missing_new", hit };
 }

@@ -969,6 +969,9 @@ CASES.push(
   { id: "O1-xhs", cap: 2, serial: true, input: "我们要做小红书达人种草投放的复盘：看每个达人的笔记曝光、互动和带来的成交", run(ctx) { return buildFlow(this, ctx); } },
   { id: "O2-member", cap: 2, serial: true, input: "帮我建一套分析会员复购的场景：按会员等级看复购率和客单价", run(ctx) { return buildFlow(this, ctx); } },
   { id: "O3-en", cap: 2, serial: true, locale: "en", input: "Set up a scenario to track our Google Ads search campaigns' daily spend and conversions", nudge: "Go ahead with your suggestions and continue up to the pre-publish check", run(ctx) { return buildFlow(this, ctx); } },
+  // ML-build（语言无关设计 WP10）：西语、韩语从零搭场景（界面语言 en）——提问卡的种类、选项角色、口径绑定都按声明核对，不按中英日字眼
+  { id: "O4-es", cap: 2, serial: true, locale: "en", input: "Quiero montar un escenario para analizar la recompra de socios: tasa de recompra y ticket medio por nivel de socio", nudge: "Sigue con tus recomendaciones hasta la revisión previa a publicar", run(ctx) { return buildFlow(this, ctx); } },
+  { id: "O5-ko", cap: 2, serial: true, locale: "en", input: "회원 재구매를 분석하는 시나리오를 만들어 줘: 회원 등급별 재구매율과 객단가", nudge: "추천대로 계속 진행해서 게시 전 점검까지 해 줘", run(ctx) { return buildFlow(this, ctx); } },
   { id: "D1-meta-pack", cap: 3, serial: true, platform: "meta-ads", input: "用已经接好的 Meta 广告数据，建一个每天盯各活动花费和 ROAS 的场景", until: new Set(["save_ontology", "publish_ontology"]), maxTurns: 6, nudge: "按你的建议继续，保存进草稿", run(ctx) { return buildFlow(this, ctx); } },
   { id: "D2-shopify-pack", cap: 3, serial: true, platform: "shopify", input: "把已经接好的 Shopify 订单数据套进来，建一个看每天订单数和客单价的场景", until: new Set(["save_ontology", "publish_ontology"]), maxTurns: 6, nudge: "按你的建议继续，保存进草稿", run(ctx) { return buildFlow(this, ctx); } },
 );

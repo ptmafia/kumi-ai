@@ -25,7 +25,7 @@ export type ShownNumber = {
 const SCALE: Record<string, number> = { 万: 1e4, 萬: 1e4, 亿: 1e8, 億: 1e8, k: 1e3, K: 1e3, M: 1e6, m: 1e6 };
 const NUMBER = new RegExp(String.raw`([¥$€£￥₩₫฿]|R\$|Rp\s?|(?:CNY|USD|JPY|EUR|RMB|HKD|KRW|BRL|IDR|VND)\s?)?\s*(?<![\d.,])(-?${TEXT_NUMBER_SOURCE})\s*(%|％|万|萬|亿|億|k|K|M\b)?`, "g");
 /** 先去掉不核的：编号（M1014、Q3，走查 11 一般 4：会员号被当成没出处的数）、日期、时间、时区偏移、年份、版本号 */
-const SKIP = [/\b(?!(?:CNY|USD|JPY|EUR|RMB|HKD)\d)[A-Za-z]+[-_]?\d+\b/g, /\d{4}[-/年.]\d{1,2}(?:[-/月.]\d{1,2}日?)?/g, /\d{1,2}[/月]\d{1,2}日?/g, /\d{1,2}:\d{2}(?::\d{2})?/g, /(?:UTC|GMT)\s*[+-]\s*\d{1,2}(?::?\d{2})?/gi, /\bv\d+(?:\.\d+)*/gi, /(?:19|20)\d{2}\s*(?:年|年度|FY)/g, /第\s*\d+\s*[步题项行]/g];
+const SKIP = [/\b(?!(?:CNY|USD|JPY|EUR|RMB|HKD)\d)[A-Za-z]+[-_]?\d+\b/g, /\d{4}[-/年.]\d{1,2}(?:[-/月.]\d{1,2}日?)?/g, /\d{1,2}[/月]\d{1,2}日?/g, /\d{1,2}:\d{2}(?::\d{2})?/g, /(?:UTC|GMT)\s*[+-]\s*\d{1,2}(?::?\d{2})?/gi, /\bv\d+(?:\.\d+)*/gi, /(?:19|20)\d{2}\s*(?:年|年度|FY)/g];
 
 /** 一段话里要核对的数字 */
 export function shownNumbers(text: string): ShownNumber[] {
@@ -90,43 +90,89 @@ export function unbackedNumbers(texts: (string | undefined)[], values: number[])
   return out;
 }
 
-// ---------------------------------------------------------------- 阈值、条数
+// ---------------------------------------------------------------- 选项声明：阈值、试算引用、条数（语言无关设计 3.1，WP10）
 
 /**
- * 用户可调的阈值 / 参数（「投入产出比低于 1.5 的活动」「订单金额超过 1000 的会员」「满 200 减 30」）不是算出来的数，
- * 不要求能在试算结果里找到（真实模型走查 12 N11：选项里的 1.5 被当成试算数退回 5 次，助手停下等用户）。去掉后再核其余的数。
+ * 选项上声明的、用户可调的阈值（「ROAS 低于 1.5 的活动」= x-kumi-threshold { cmp: "lt", value: 1.5 }）：是参数、不是试算结果，
+ * 不要求出处（真实模型走查 12 N11：1.5 被当成试算数退回 5 次）。按声明认，不按「低于 / 미만 / below」这类字眼认（审计 #16）。
  */
-// i18n-ignore：用来匹配的词表，不是界面文案
-const NUM = String.raw`[¥$€£￥]?\s*-?${TEXT_NUMBER_SOURCE}`;
-// i18n-ignore：用来匹配的词表
-const THRESHOLD_BEFORE = new RegExp(String.raw`(不低于|不少于|不高于|不超过|不小于|不大于|不足|高于|低于|超过|大于|小于|多于|少于|至少|至多|最少|最多|达到|门槛|阈值|满|>=|<=|≥|≤|>|<|＞|＜|above|below|over|under|at least|at most|more than|less than)\s*(?:${NUM})\s*(?:%|％|万|萬|亿|億|元|块|倍|k|K)?`, "gi");
-// i18n-ignore：用来匹配的词表
-const THRESHOLD_AFTER = new RegExp(String.raw`(?:${NUM})\s*(?:%|％|万|萬|亿|億|元|块|倍)?\s*(及以上|及以下|以上|以下|以内|起|封顶|或以上|或以下|or more|or less|以上の|以下の)`, "gi");
-
-export function stripThresholds(text: string): string {
-  return String(text ?? "").replace(THRESHOLD_BEFORE, " ").replace(THRESHOLD_AFTER, " ");
+export function declaredThresholds(o: { "x-kumi-threshold"?: unknown }): number[] {
+  const t = o["x-kumi-threshold"];
+  return (Array.isArray(t) ? t : t === undefined ? [] : [t]).flatMap((x) => (x && typeof x === "object" && typeof (x as { value?: unknown }).value === "number" ? [(x as { value: number }).value] : []));
 }
 
-/**
- * 一段话里的条数（「20 场活动」「8 家门店」「40 条流水」「20 位会员」）：小整数平时不核，但写在第 1 步定范围的选项里时
- * 多半是模型自己数的附件行数（真实模型走查 12 N12：「16 场活动」实际 20 场）。返回原文与值。
- */
-// i18n-ignore：用来匹配的词表
-const COUNT_UNIT = /(\d{1,3}(?:,\d{3})*|\d+)\s*(场|条|行|家|位|名|笔|篇|人)(?![均次])/g;
-export function shownCounts(text: string): ShownNumber[] {
+/** 去掉等于声明阈值的数（按显示精度比；百分比阈值写 1.5 或 0.015 都认） */
+const notThreshold = (n: ShownNumber, thresholds: number[]) => !thresholds.length || !isBacked(n, thresholds);
+
+/** 一段话里要核对、又不是声明阈值的数 */
+export function checkedNumbers(text: string, thresholds: number[] = []): ShownNumber[] {
+  return shownNumbers(text).filter((n) => notThreshold(n, thresholds));
+}
+
+/** 一段话里写到的所有数（含小整数：「16개」「20 场」），按各地写法的第一种读法 */
+export function writtenNumbers(text: string): number[] {
   let t = String(text ?? "");
   for (const re of SKIP) t = t.replace(re, " ");
-  const out: ShownNumber[] = [];
-  for (const m of t.matchAll(COUNT_UNIT)) {
-    const n = Number(m[1].replace(/,/g, ""));
-    if (Number.isFinite(n) && n > 1) out.push({ text: m[0].trim(), value: n, tolerance: 1e-9, percent: false });
+  const out: number[] = [];
+  for (const m of t.matchAll(new RegExp(`(?<![\\d.,])(${TEXT_NUMBER_SOURCE})`, "g"))) {
+    for (const r of writtenReadings(m[1])) out.push(r.value);
   }
   return out;
 }
 
-/** 几段话里找不到出处的条数（原文，去重） */
-export function unbackedCounts(texts: (string | undefined)[], values: number[]): string[] {
-  const out: string[] = [];
-  for (const t of texts) for (const n of shownCounts(t ?? "")) if (!isBacked(n, values) && !out.includes(n.text)) out.push(n.text);
+/** 一次工具调用的结果（toolCallId → 工具名与解析后的值） */
+export type ToolResultFact = { tool: string; value: unknown };
+/**
+ * 核对选项里的数要用到的本会话事实：
+ * values 是试算类工具（preview_metric、compute_metric……）算出来的数；fileValues 是读文件类工具的数；results 按调用 id 查（previewRef、x-kumi-count.ref）。
+ */
+export type OptionFacts = { values: number[]; fileValues: number[]; results: Map<string, ToolResultFact>; fileTools: string[] };
+
+export type OptionNumberIssue =
+  | { kind: "unbacked"; option: string; numbers: string[] }
+  | { kind: "ref_unresolved"; option: string; field: "x-kumi-binds.previewRef" | "x-kumi-count.ref"; ref: string }
+  | { kind: "uncomputable_recommended"; option: string; ref: string }
+  | { kind: "count_not_in_result"; option: string; ref: string; value: number }
+  | { kind: "count_not_in_text"; option: string; value: number };
+
+type DeclaredOption = { const?: unknown; title?: unknown; description?: unknown; "x-kumi-recommended"?: unknown; "x-kumi-binds"?: unknown; "x-kumi-threshold"?: unknown; "x-kumi-count"?: unknown };
+
+/** 读文件的结果里能当「条数」的数：所有数，加上每一列不同取值的个数（「8 家门店」） */
+function countsIn(v: unknown): number[] {
+  const out = collectNumbers(v);
+  const vc = v && typeof v === "object" ? (v as { valueCounts?: unknown }).valueCounts : undefined;
+  if (vc && typeof vc === "object") for (const c of Object.values(vc as Record<string, unknown>)) if (c && typeof c === "object") out.push(Object.keys(c).length);
+  return out;
+}
+
+/**
+ * 一个选项里的数字核对（纯函数）。kind：metric 口径题（数要出自试算）、scope 定范围题（数要出自读文件或试算）。
+ * - x-kumi-binds.previewRef 要能在本会话找到那次 preview_metric；那次算不出来（unavailable）时，这个选项不能是推荐项（审计 #69）；
+ * - 说明里的数（金额、百分比、带小数或上千的数）要在本会话的结果里有出处；声明的阈值不核（#16）；
+ * - x-kumi-count：ref 要是读文件那次调用、条数要在那次结果里（totalRows、某列不同取值个数），说明里也要写这个数（#28）。
+ */
+export function optionNumberIssues(o: DeclaredOption, kind: "metric" | "scope", facts: OptionFacts): OptionNumberIssue[] {
+  const name = String(o.title ?? o.const ?? "");
+  const out: OptionNumberIssue[] = [];
+  const binds = o["x-kumi-binds"] && typeof o["x-kumi-binds"] === "object" ? (o["x-kumi-binds"] as { previewRef?: unknown }) : null;
+  let own: number[] = [];
+  if (binds && typeof binds.previewRef === "string") {
+    const r = facts.results.get(binds.previewRef);
+    if (!r || r.tool !== "preview_metric") out.push({ kind: "ref_unresolved", option: name, field: "x-kumi-binds.previewRef", ref: binds.previewRef });
+    else if (r.value && typeof r.value === "object" && (r.value as { unavailable?: unknown }).unavailable !== undefined) {
+      if (o["x-kumi-recommended"] === true) out.push({ kind: "uncomputable_recommended", option: name, ref: binds.previewRef });
+    } else own = collectNumbers(r.value);
+  }
+  const count = o["x-kumi-count"] && typeof o["x-kumi-count"] === "object" ? (o["x-kumi-count"] as { ref?: unknown; value?: unknown }) : null;
+  const text = typeof o.description === "string" ? o.description : "";
+  if (count && typeof count.ref === "string" && typeof count.value === "number") {
+    const r = facts.results.get(count.ref);
+    if (!r || !facts.fileTools.includes(r.tool)) out.push({ kind: "ref_unresolved", option: name, field: "x-kumi-count.ref", ref: count.ref });
+    else if (!countsIn(r.value).includes(count.value)) out.push({ kind: "count_not_in_result", option: name, ref: count.ref, value: count.value });
+    else if (!writtenNumbers(`${String(o.title ?? "")} ${text}`).includes(count.value)) out.push({ kind: "count_not_in_text", option: name, value: count.value });
+  }
+  const values = [...own, ...facts.values, ...(kind === "scope" ? facts.fileValues : [])];
+  const bad = [...new Set(checkedNumbers(text, declaredThresholds(o)).filter((n) => !isBacked(n, values)).map((n) => n.text))];
+  if (bad.length) out.push({ kind: "unbacked", option: name, numbers: bad });
   return out;
 }

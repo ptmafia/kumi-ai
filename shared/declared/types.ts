@@ -4,6 +4,7 @@
  * 「没声明」绝不能被当成「否」用于别的决定。各工作包把字段接进自己的工具参数 / 卡片 / 表单 schema，取值从这里引用。
  */
 import type { DateRange } from "../ontology/time.ts";
+import type { PeriodPreset } from "../ontology/time.ts";
 
 /** 退回原因码 */
 export const DECLARED_ERROR_CODES = ["missing", "enum", "iso", "range", "quote_not_found", "ref_unresolved", "mismatch"] as const;
@@ -40,8 +41,12 @@ export type Threshold = { cmp: ThresholdCmp; value: number };
 export const OPTION_ROLES = ["combo", "none", "other", "exclude", "new_scenario", "existing_scenario"] as const;
 export type OptionRole = (typeof OPTION_ROLES)[number];
 
-/** 分群的时间窗 window（WP10，#64） */
-export type SegmentWindow = { period: IsoRange | string } | "cumulative";
+/**
+ * 分群的时间窗 window（WP10，#64）：分群定义里已有的 window（metric() 不写期间时用的期间预设），再加 "cumulative"（全部时间累计）。
+ * 服务端核对 window 和 where 一致：说了期间，条件里就要有按期间算的 metric() / daysInRow()；沿关系的 sum / count 是累计，要声明 "cumulative"。
+ */
+export const SEGMENT_CUMULATIVE = "cumulative";
+export type SegmentWindow = PeriodPreset | typeof SEGMENT_CUMULATIVE;
 
 /** 上传列的角色（WP11，#34 #66 #67） */
 export const COLUMN_ROLES = ["identifier", "title", "event_time", "measure"] as const;

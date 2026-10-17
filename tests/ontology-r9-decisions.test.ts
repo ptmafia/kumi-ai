@@ -26,7 +26,7 @@ test("有 oneOf / enum 没写 type 自动补 string；多选把选项写在题�
     type: "object",
     "x-kumi-step": 6,
     properties: {
-      basis: { title: "下单转化率按哪个口径算？", default: "per_member", oneOf: [{ const: "per_member", title: "下单数 ÷ 成员数", description: "新品尝鲜群 25.2%" }, { const: "per_active", title: "下单数 ÷ 发言人数", description: "新品尝鲜群 31.0%" }] },
+      basis: { title: "下单转化率按哪个口径算？", "x-kumi-kind": "metric", default: "per_member", oneOf: [{ const: "per_member", title: "下单数 ÷ 成员数", description: "新品尝鲜群 25.2%" }, { const: "per_active", title: "下单数 ÷ 发言人数", description: "新品尝鲜群 31.0%" }] },
       keep: { type: "array", title: "保留哪些", enum: ["a", "b"], default: ["a"] },
     },
   };
@@ -55,7 +55,7 @@ test("多选的 items.enum 转成 oneOf：default 当推荐项，没有 default 
 });
 
 test("单选没写推荐理由：用推荐项的说明补一句", () => {
-  const raw = { type: "object", "x-kumi-step": 5, properties: { b: { type: "string", title: "单客成本按什么算", default: "v", oneOf: [{ const: "v", title: "按到店人数", description: "9 月 ¥12.50 / 人。和门店日报一致" }, { const: "o", title: "按成交单数", description: "9 月 ¥43.20 / 单" }] } } };
+  const raw = { type: "object", "x-kumi-step": 5, properties: { b: { type: "string", title: "单客成本按什么算", "x-kumi-kind": "metric", default: "v", oneOf: [{ const: "v", title: "按到店人数", description: "9 月 ¥12.50 / 人。和门店日报一致" }, { const: "o", title: "按成交单数", description: "9 月 ¥43.20 / 单" }] } } };
   const f = (repairDecisionForm(raw).form as any).properties.b;
   // 界面写「推荐「按到店人数」：理由」，理由里不再重复「推荐「X」」（走查 10）
   assert.equal(f["x-kumi-reason"], "9 月 ¥12.50 / 人");
@@ -78,12 +78,14 @@ test("第 1 步：时区 / 币种选项不要求说明；步骤写在每题上�
   assert.deepEqual(Object.keys(f.properties), ["scope", "data_source", "currency", "timezone"]);
   // 门槛 A07：一张提问卡 ≤ 3 题——这张 4 题的只剩「题太多」这一条（时区、币种选项不要求说明）
   assert.deepEqual(problemsOf(raw), ["一次问了 4 题，超过 3 题"]);
-  assert.ok(isTimezoneOrCurrencyField("tz", { title: "Reporting time zone" }, []));
-  assert.ok(isTimezoneOrCurrencyField("x", {}, ["Asia/Shanghai", "UTC", "America/Los_Angeles"]));
-  assert.ok(!isTimezoneOrCurrencyField("scope", { title: "这套本体主要回答什么" }, ["a", "b"]));
-  // 第 1 步以外的时区题照样要写依据
+  // 认设置题看声明（x-kumi-setting）或选项全是时区 / 币种代码（结构），不看标题字眼（WP10，审计 #123）
+  assert.ok(isTimezoneOrCurrencyField({ "x-kumi-setting": "timezone" }, ["madrid", "canarias"]));
+  assert.ok(!isTimezoneOrCurrencyField({ title: "Reporting time zone" } as never, ["a", "b"]));
+  assert.ok(isTimezoneOrCurrencyField({}, ["Asia/Shanghai", "UTC", "America/Los_Angeles"]));
+  assert.ok(!isTimezoneOrCurrencyField({}, ["a", "b"]));
+  // 第 1 步以外的时区题：选项是时区代码，修补标成设置题，同样不要求说明
   const { "x-kumi-step": _s, ...tz } = raw.properties.timezone;
-  assert.ok(problemsOf({ type: "object", properties: { timezone: tz } }, 6).some((p) => /没写依据/.test(p)));
+  assert.deepEqual(problemsOf({ type: "object", "x-kumi-accept-recommended": true, properties: { timezone: { ...tz, "x-kumi-reason": "和店铺后台一致" } } }, 6), []);
 });
 
 test("「两个都要 / 都不要 / 其他」这类组合选项不要求数字，单独的口径选项照样要", () => {
@@ -94,20 +96,23 @@ test("「两个都要 / 都不要 / 其他」这类组合选项不要求数字�
       basis: {
         type: "string",
         title: "单客成本按到店人数还是成交单数算",
+        "x-kumi-kind": "metric",
         default: "visitor",
         "x-kumi-reason": "和门店日报一致",
         oneOf: [
           { const: "visitor", title: "按到店人数", description: "9 月 ¥12.50 / 人" },
           { const: "order", title: "按成交单数", description: "9 月 ¥43.20 / 单" },
-          { const: "both", title: "两个都要", description: "两个指标都建，分开看" },
-          { const: "other", title: "其他算法", description: "告诉我你们怎么算" },
+          { const: "both", title: "两个都要", description: "两个指标都建，分开看", "x-kumi-option-role": "combo" },
+          { const: "other", title: "其他算法", description: "告诉我你们怎么算", "x-kumi-option-role": "other" },
         ],
       },
     },
   };
   assert.deepEqual(problemsOf(raw), []);
-  for (const t of ["两个都要", "都不要", "以上都要", "其他", "Both", "Neither", "どちらも"]) assert.ok(isComboOption({ title: t }), t);
-  assert.ok(!isComboOption({ title: "按成交单数" }));
+  // 组合选项看声明的角色（WP10，审计 #87），不按文字认
+  for (const r of ["combo", "none", "other"] as const) assert.ok(isComboOption({ title: "x", "x-kumi-option-role": r }), r);
+  assert.ok(isComboOption({ title: "自己填", "x-kumi-other": true }));
+  for (const t of ["两个都要", "Both", "どちらも", "按成交单数"]) assert.ok(!isComboOption({ title: t }), t);
   const noDigit = structuredClone(raw);
   noDigit.properties.basis.oneOf[1].description = "按成交单数算";
   assert.ok(problemsOf(noDigit).some((p) => /「按成交单数」没有数字依据/.test(p)));
@@ -134,10 +139,11 @@ test("回放走查 9 被退回的 15 张表单：修补后都能问出去，剩�
   }
   // 门槛 A07 以后一张卡 ≤ 3 题：题多的表单多一条「超过 3 题」（改法是按影响排序分几张卡问），不算内容问题
   const content = remaining.filter((p) => !/^一次问了 \d+ 题，超过 3 题$/.test(p));
-  for (const p of content) assert.match(p, /没有数字依据|不是选择题/, p);
+  // 走查 9 的表单都没声明题目种类（WP10 起单选题必须声明，修补补不上就退回）
+  for (const p of content) assert.match(p, /没有数字依据|不是选择题|没写题目种类/, p);
   // 缺 type、多选 enum、第 1 步时区 / 币种、组合选项、推荐理由的问题都不再出现
   assert.ok(!content.some((p) => /推荐项|推荐理由|没写依据|类型不支持|表单不对/.test(p)), content.join("\n"));
-  assert.ok(content.length <= 10, `还剩 ${content.length} 条：${content.join("；")}`);
+  assert.ok(content.filter((p) => !/没写题目种类/.test(p)).length <= 10, `还剩 ${content.length} 条：${content.join("；")}`);
 });
 
 test("form 字符串漏了最外层的 \"properties\"：补上后能解析", () => {

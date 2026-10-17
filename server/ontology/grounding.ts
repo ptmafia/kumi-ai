@@ -21,8 +21,17 @@ export function noteComputed(runId: string, result: unknown): void {
     noteComputedOn(id, result);
   }
 }
+/** 每次运行里排名 / 筛选只比较了有意义的样本的那几次（result.sample）：回答没说排除了什么时补一轮重写（懂你，feat/ux-sensible-defaults） */
+export type RunSample = { zeroNumerator: number; belowThreshold: number; kept: number; numerator: string; denominator: string; dimension: string };
+const samplesByRun = new Map<string, RunSample[]>();
+export const samplesOfRun = (runId: string): RunSample[] => samplesByRun.get(runId) ?? [];
+
 function noteComputedOn(runId: string, result: unknown): void {
   noteCurrenciesOn(runId, resultCurrencies(result));
+  if (runId && isObj(result) && isObj(result.sample) && typeof result.sample.zeroNumerator === "number") {
+    samplesByRun.set(runId, [...(samplesByRun.get(runId) ?? []), result.sample as unknown as RunSample]);
+    if (samplesByRun.size > 500) samplesByRun.delete(samplesByRun.keys().next().value as string);
+  }
   const n = metricResultNumbers(result);
   if (!runId || !n) return;
   byRun.set(runId, [...(byRun.get(runId) ?? []), n]);

@@ -776,3 +776,40 @@ test("懂你：ROAS 最差的 3 个——没有转化的活动不比，结果写
     invalidateLiveCache(ws);
   }
 });
+
+test("懂你：排除了没有转化的活动、回答却一句没提——补一轮重写，提醒写明排除了几个；说了就不提醒", async () => {
+  const saved = { campaigns: [...fake.meta.campaigns], insights: [...fake.meta.insights] };
+  try {
+    const add = (id: string, name: string, spend: number, value: number) => {
+      fake.meta.campaigns.push({ id, name, status: "ACTIVE" } as never);
+      fake.meta.insights.push({ campaign_id: id, campaign_name: name, date_start: "2026-11-03", spend: String(spend), account_currency: "CNY", action_values: value ? [{ action_type: "omni_purchase", value: String(value) }] : [] } as never);
+    };
+    add("23850000000991", "有转化 甲", 500, 1000);
+    add("23850000000992", "有转化 乙", 400, 400);
+    add("23850000000993", "有转化 丙", 300, 900);
+    const run = async (answer: string) => {
+      const seenUser: string[] = [];
+      model.setScript("trust-model", (i: ScriptInput) => {
+        seenUser.push(i.lastUser);
+        if (/这次排名只比较了有意义的/.test(i.lastUser)) return { text: "最差的是有转化 乙（另有几个活动花了钱、没有转化，没放进比较）。" };
+        if (!i.toolResults.length) return { calls: [{ id: "c0", name: "compute_metric", args: { metric: "platform_roas", period: NOV, groupBy: ["campaign"], order: "asc", limit: 3 } }] };
+        return { text: answer };
+      });
+      invalidateLiveCache(ws);
+      const s = await app.request("/sessions", "POST", { agentId: agent.id });
+      const r = await app.request(`/sessions/${s.body.id}/runs`, "POST", { input: "双 11 ROAS 最差的 3 个活动" });
+      const done = await app.waitRun(r.body.runId);
+      assert.equal(done.status, "completed", JSON.stringify(done));
+      return seenUser.find((x) => /这次排名只比较了有意义的/.test(x));
+    };
+    const silent = await run("最差的 3 个是有转化 乙、有转化 甲、有转化 丙。");
+    assert.ok(silent, "补了一轮重写");
+    assert.match(silent!, /另有 \d+ 个有花费、没有转化价值[^，]*，没放进比较，回答里没说/);
+    const said = await run("最差的 3 个是有转化 乙、有转化 甲、有转化 丙；另有几个活动花了钱但没有转化，没放进比较。");
+    assert.equal(said, undefined);
+  } finally {
+    fake.meta.campaigns.splice(0, Infinity, ...saved.campaigns);
+    fake.meta.insights.splice(0, Infinity, ...saved.insights);
+    invalidateLiveCache(ws);
+  }
+});

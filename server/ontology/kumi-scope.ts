@@ -35,6 +35,8 @@ export type KumiOntologyCatalog = {
   relevant: RankedEntry[];
   /** 已装好的单套运行时：目录条目 id → 运行时（场景的运行时带公共本体） */
   scopes: Map<string, OntologyRuntime>;
+  /** 意图判断（server/ontology/ontology-pick.ts）：发起了才有；applied = relevant 已按它的结论改过 */
+  pick?: import("./ontology-pick.ts").OntologyPickState;
 };
 
 const asUser = (ctx: Context): Context => ({ ...ctx, trusted: false });
@@ -94,6 +96,8 @@ export async function prepareKumiCatalog(tc: ToolContext, cfg: Pick<AgentConfig,
   // 接着问：本会话最近一次用的场景
   const last = recent.find((id) => entries.some((e) => e.id === id && e.layer === "scenario"));
   if (last && (!relevant.length || relevant.some((e) => e.id === last)) && (await sessionUsed(tc, last).catch(() => false))) tc.ontologyInUse.add(last);
+  // 多个场景时选哪个：关键词之上再问一次意图判断（Jev），和其余启动步骤并行，提交前才等结果（server/ontology/ontology-pick.ts）
+  (await import("./ontology-pick.ts")).startOntologyPick(tc);
   deferOntologyActions(tc);
 }
 

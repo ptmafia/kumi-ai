@@ -157,7 +157,7 @@ Claude（网页 / 桌面）：设置 → 连接器 → 添加自定义连接器�
 
 ### 稳定性测试与发布门槛
 
-- **稳定性矩阵**（`scripts/stability/`）：在 3008 库的只读副本上用真实模型把 10 类能力（问数、新建场景本体、接入数据、记忆、确认卡、插话与取消、中断恢复、意图、三语、长会话）各跑多次，和基线对比成功率与耗时（`setup.mjs` 准备环境、`stab.mjs` 跑用例、`compare3.py` 对比）。最近结果见 [docs/product-review/stability-integ-1015/report.md](docs/product-review/stability-integ-1015/report.md)。规则：每个修复修前修后跑同一套矩阵，任何能力下降不合并（[docs/product-review/2026-10-14-stability-feedback.md](docs/product-review/2026-10-14-stability-feedback.md)）。
+- **稳定性矩阵**（`scripts/stability/`）：在 3008 库的只读副本上用真实模型把 11 类能力（问数、新建场景本体、接入数据、记忆、确认卡、插话与取消、中断恢复、意图、三语、长会话、多场景选择）各跑多次，和基线对比成功率与耗时（`setup.mjs` 准备环境、`stab.mjs` 跑用例、`compare3.py` 对比）。最近结果见 [docs/product-review/stability-integ-1015/report.md](docs/product-review/stability-integ-1015/report.md)。规则：每个修复修前修后跑同一套矩阵，任何能力下降不合并（[docs/product-review/2026-10-14-stability-feedback.md](docs/product-review/2026-10-14-stability-feedback.md)）。
 - **发布门槛**（`node scripts/release-gate.mjs`）：对 HEAD 快照做生产构建，跑门槛表（`server/evals/gate.ts`）里的自动行（sqlite + pg）、走查行、性能行与真实模型行，输出报告；`--record` 追加到 [docs/product-review/release-gates.md](docs/product-review/release-gates.md)。
 
 ## 4. 配置
@@ -191,6 +191,7 @@ Claude（网页 / 桌面）：设置 → 连接器 → 添加自定义连接器�
 | `ONTOLOGY_LIVE_PRUNE_FIELDS` / `ONTOLOGY_LIVE_PAGE_CHUNKS` / `ONTOLOGY_LIVE_DIRECT_INVENTORY` / `ONTOLOGY_LIVE_DAY_CACHE` | 1 / 1 / 1 / 1 | 字段按需、按页数切块、按商品直接读库存、逐日取数按天复用的开关 |
 | `ONTOLOGY_LIVE_TIMEOUT_MS` / `ONTOLOGY_LIVE_SLOW_TIMEOUT_MS` / `ONTOLOGY_LIVE_ENGINE_MAX_ROWS` | 20000 / 60000 / 20000 | 交互查询、指标计算的时限与行数上限 |
 | `ONTOLOGY_LIVE_HEAVY_PAGE_MAX` | 100 | 实时取数请求里带转化明细（actions 等）时的每页上限，只取花费等轻字段时仍按平台上限 |
+| `KUMI_JEV_PICK` / `KUMI_JEV_MODEL` | 开 / `typesafe/jev-1.14` | 多个场景本体时用意图判断（Jev 分类模型，约 0.02 积分 / 次，用量来源「意图判断」）选该提示哪个场景、还是先问用户；Key 优先用平台的 `KUMI_MODEL_KEY_OPENROUTER`，没有时用工作空间的 OpenRouter 连接，都没有只用关键词。设 `off` 关掉 |
 | `KUMI_CONNECT_FIRST` | 开 | 设 `off` 关掉先接后答（问到没接的平台的数时，服务端不再直接发起接入，交给模型） |
 | `KUMI_ANSWER_FIRST` | 开 | 设 `off` 关掉先答后建（接好平台不自动生成默认本体、首页不出第一个数）；只给老的「先搭后答」走查与演示用 |
 | `SIGNALS_*`（见 .env.example） | 官方地址 | 外部信号来源（天气、地名、节假日、新闻）的接口地址，测试或代理时改 |

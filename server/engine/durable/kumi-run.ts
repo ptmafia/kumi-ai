@@ -1123,6 +1123,9 @@ async function driveOnSession(o: DurableRunInput, s: HostedSession, provider: Re
       }
     } else {
       await beforeMainSubmit?.(runId);
+      // 多个场景本体时的意图判断（server/ontology/ontology-pick.ts）：目录算出来时就发起了，这里才等结果、按它改相关场景
+      // （快速通道与隐藏提示都读改过的；没发起过时立即返回，最多等到 600ms 预算用完）
+      if (rec.tc.ontologyCatalog?.pick) await startupStep("ontologyPick", async () => (await import("../../ontology/ontology-pick.ts")).settleOntologyPick(rec.tc));
       // 单指标问数的快速通道（server/engine/fast-answer.ts）：认出来就让 provider 层代答头两轮（compute_metric → show_card），之后照常交给模型
       const fast = await startupStep("fastAnswer", () => planFastAnswer(rec, o.content, new Set(initial.map((t) => t.name))));
       if (fast) wm.params.patch(providerSid, { prefill: fastPrefill(fast) });

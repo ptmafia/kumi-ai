@@ -14,9 +14,10 @@ export type Channel = "none" | "stripe" | "offline";
 export type ModelTier = "economy" | "standard" | "premium" | "flagship";
 /**
  * 用量来源。本体 P1 的三处无人值守用量（计划 B12）：rule = 自动规则请 Agent 分析的会话（记在规则创建者名下），
- * compare = 变更前后对比（草稿与已发布各跑一遍受影响的基准题 + A/B 裁判），gap = 整理 Agent 答不上的叫法（评判模型提改进建议）
+ * compare = 变更前后对比（草稿与已发布各跑一遍受影响的基准题 + A/B 裁判），gap = 整理 Agent 答不上的叫法（评判模型提改进建议）；
+ * intent = 意图判断（多场景时选本体的分类器，server/engine/intent-classifier.ts）
  */
-export type UsageSource = "conversation" | "app" | "api" | "eval" | "builder" | "draft" | "title" | "sandbox" | "rule" | "compare" | "gap" | "memory" | "mcp";
+export type UsageSource = "conversation" | "app" | "api" | "eval" | "builder" | "draft" | "title" | "sandbox" | "rule" | "compare" | "gap" | "memory" | "mcp" | "intent";
 export type UsageKind = "model" | "sandbox";
 export type GrantKind = "period" | "purchase" | "trial" | "grant";
 export type LedgerReason = "usage" | "period_reset" | "purchase" | "grant" | "expire" | "upgrade" | "clawback" | "adjust";
@@ -29,7 +30,7 @@ export const REGIONS: readonly Region[] = ["cn", "global"];
 export const CURRENCIES: readonly Currency[] = ["CNY", "JPY", "USD"];
 export const PLAN_IDS: readonly PlanId[] = ["free", "starter", "pro", "enterprise", "agency_client", "internal"];
 export const MODEL_TIERS: readonly ModelTier[] = ["economy", "standard", "premium", "flagship"];
-export const USAGE_SOURCES: readonly UsageSource[] = ["conversation", "app", "api", "eval", "builder", "draft", "title", "sandbox", "rule", "compare", "gap", "memory", "mcp"];
+export const USAGE_SOURCES: readonly UsageSource[] = ["conversation", "app", "api", "eval", "builder", "draft", "title", "sandbox", "rule", "compare", "gap", "memory", "mcp", "intent"];
 export const SUBSCRIPTION_STATUSES: readonly SubscriptionStatus[] = ["trialing", "active", "pending_payment", "past_due", "canceled"];
 
 /** 1 积分 = 1000 毫积分 */

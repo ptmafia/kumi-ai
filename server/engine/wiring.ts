@@ -1092,6 +1092,8 @@ async function driveKumiRun(
     userText: (resume?.userText || runRequestSummary(request)).slice(0, USER_TEXT_MAX),
     // 主助手 Kumi：工具的门控与复核读这次运行的有效配置（server/engine/agent-cfg.ts agentCfgOf），不读行上的空列表
     ...(isKumi(agent) ? { effectiveCfg: cfg } : {}),
+    // 多个场景本体时请意图判断选哪个（server/ontology/ontology-pick.ts）：只给 Kumi 自己回答的新消息
+    ...(isKumi(agent) && !mentioned && !resume ? { pickOntology: true } : {}),
     // 重启续跑：之前读没读到过外部内容已经不知道了，按读到过算（写记忆先确认，server/engine/external-content.ts）
     ...(resume ? { externalSeen: true } : {}),
   };

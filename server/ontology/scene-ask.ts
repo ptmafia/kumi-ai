@@ -73,6 +73,12 @@ export const docIntent = (text: string | undefined): boolean => DOC_INTENT.test(
 // i18n-ignore：同上
 const GENERIC_PROMO = /大促|哪(次|个|场)(活动|大促|促销)|促销活动|\b(promotions?|big sales?|the sales?)\b|セール/i;
 
+/** 用户在话里点名了这个场景：名称、标识或一个不是泛指词的触发词（「618」算、「大促」不算）出现在话里（英日说法先换成中文叫法） */
+export function sceneNamed(e: Pick<RankedEntry, "title" | "slug" | "triggers">, userText: string | undefined): boolean {
+  const said = normalizeText(withZhTerms(userText));
+  return said.includes(normalizeText(e.title)) || said.includes(normalizeText(e.slug)) || (e.triggers ?? []).some((t) => !GENERIC_PROMO.test(t) && t.length >= 2 && said.includes(normalizeText(t)));
+}
+
 /**
  * 可能相关的场景：目录按触发词算出的那一档；只命中一个、而用户说的是泛指的「大促」「哪次活动」时，
  * 把说明或名称里同样带着这个泛指词的场景也算上（「618 投放」的说明是「618 大促的广告投放复盘」，用户问「大促」时同样相关，门槛 J01）。
@@ -81,9 +87,10 @@ export function candidateScenes(tc: Pick<ToolContext, "ontologyCatalog"> & { use
   const cat = tc.ontologyCatalog;
   if (!cat) return [];
   const relevant = cat.relevant ?? [];
+  // 意图判断已经按整句话选出了场景（server/ontology/ontology-pick.ts）：照它，不再按泛指词补；它判「都不相关」时照旧补（泛指「大促」仍先问）
+  if (cat.pick?.applied && relevant.length) return relevant;
   // 用户点名了某个场景（名称或标识出现在话里）才只认它；「大促」这类泛指词凑够的分不算点名（门槛 J01）
-  const said = normalizeText(withZhTerms(tc.userText));
-  if (relevant.some((e) => said.includes(normalizeText(e.title)) || said.includes(normalizeText(e.slug)) || (e.triggers ?? []).some((t) => !GENERIC_PROMO.test(t) && t.length >= 2 && said.includes(normalizeText(t)))) || !GENERIC_PROMO.test(tc.userText ?? "")) return relevant;
+  if (relevant.some((e) => sceneNamed(e, tc.userText)) || !GENERIC_PROMO.test(tc.userText ?? "")) return relevant;
   const scen = cat.entries.filter((e) => e.layer === "scenario");
   const promo = scen.filter((e) => /大促|促销|sale|promotion|セール/i.test(`${e.title} ${e.description ?? ""} ${e.triggers.join(" ")}`));
   const out = [...relevant];

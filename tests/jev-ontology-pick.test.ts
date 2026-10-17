@@ -1,0 +1,458 @@
+/**
+ * 多场景时选哪个本体：关键词之上的意图判断（Jev；server/ontology/ontology-pick.ts、server/engine/intent-classifier.ts）。
+ * 不调真实模型：分类器换成假的（_setIntentClassifierForTests），Key 的那条用本地假 OpenRouter（/systemone）。三库都跑：
+ *   - 纯函数：请求写法（与评估 v2 同一写法）、什么时候问、候选、结论怎么改 relevant；
+ *   - 命中 → 只提示那一个；拿不准 / 超时 / 出错 → 照旧用关键词；几个都可能 → 提问卡；开关 KUMI_JEV_PICK=off、点名说中、接着问都不问；
+ *   - 并行：发起后过了一段别的启动工作再等，等的时间接近 0；超时最多等到预算（600ms）；
+ *   - 端到端：隐藏提示写判断出的场景；计量一行（来源 intent、按 Jev 目录价折积分）；运行追踪一个 span（超时标 error）；
+ *   - 平台托管：请求带平台 Key、发到 OpenRouter 的 /systemone、模型 typesafe/jev-1.14；上游回显 Key 的错误不进 span、日志、控制台。
+ */
+process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
+process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
+for (const k of Object.keys(process.env)) if (k.startsWith("KUMI_MODEL_KEY_")) delete process.env[k];
+delete process.env.KUMI_REGION;
+delete process.env.KUMI_JEV_PICK;
+delete process.env.KUMI_JEV_MODEL;
+import test, { after } from "node:test";
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { setupTestDb, teardownTestDb, stopInflightRuns } from "./helpers/db.ts";
+import { startApp, startScriptedModel, type ScriptInput } from "./helpers/scripted-model.ts";
+import { startFakePlatforms } from "./helpers/fake-ad-platforms.ts";
+import { addFakeIntegrations, publishDtcCore, publishPromo, promoScenario } from "./helpers/ontology-live.ts";
+import type { ClassifierContext, ClassifierResult } from "@earendil-works/pi-ai";
+
+const PLATFORM_KEY = "sk-or-platform-jev-5c1d9e7a3b2f";
+
+// 控制台与 log.* 全程截下来：都不能出现 Key
+const printed: string[] = [];
+for (const level of ["log", "info", "warn", "error"] as const) {
+  const orig = console[level].bind(console);
+  console[level] = (...a: unknown[]) => {
+    printed.push(a.map((x) => (x instanceof Error ? x.stack : typeof x === "string" ? x : JSON.stringify(x))).join(" "));
+    orig(...a);
+  };
+}
+
+await setupTestDb("jev-ontology-pick");
+await import("../server/assets/hooks");
+const { log } = await import("../server/log.ts");
+for (const level of ["debug", "info", "warn", "error"] as const) {
+  const orig = log[level];
+  (log as Record<string, unknown>)[level] = (m: string, f?: Record<string, unknown>) => {
+    printed.push(m + " " + JSON.stringify(f ?? {}, (_k, v) => (v instanceof Error ? { message: v.message, stack: v.stack } : v)));
+    return orig(m, f);
+  };
+}
+const model = await startScriptedModel();
+const app = await startApp();
+const fake = await startFakePlatforms();
+
+// 假 OpenRouter：/systemone 按 mode 回答案、回显 Key 的 401、或不回
+type Seen = { url: string; authorization: string; body: any };
+const seenUpstream: Seen[] = [];
+let upstreamMode: "ok" | "echo401" = "ok";
+const upstream = createServer(async (req, res) => {
+  const chunks: Buffer[] = [];
+  for await (const c of req) chunks.push(c as Buffer);
+  const body = JSON.parse(Buffer.concat(chunks).toString() || "{}");
+  seenUpstream.push({ url: req.url ?? "", authorization: String(req.headers.authorization ?? ""), body });
+  if (upstreamMode === "echo401") {
+    res.writeHead(401, { "content-type": "application/json" });
+    return void res.end(JSON.stringify({ error: { message: `invalid key: ${req.headers.authorization}` } }));
+  }
+  const crit = Object.keys(body.questions?.ontology?.criteria ?? {});
+  const probs = Object.fromEntries(crit.map((k) => [k, k === "d11" ? 0.93 : 0.07 / (crit.length - 1)]));
+  res.writeHead(200, { "content-type": "application/json" });
+  res.end(JSON.stringify({ model: body.model, answers: { ontology: { type: "choice", choice: "d11", probabilities: probs, confidence: 0.9 } }, usage: { input_tokens: 1630, output_tokens: 0 } }));
+});
+await new Promise<void>((r) => upstream.listen(0, "127.0.0.1", r));
+const upstreamBase = `http://127.0.0.1:${(upstream.address() as { port: number }).port}/api/v1`;
+
+after(async () => {
+  await stopInflightRuns();
+  await app.close();
+  await model.close();
+  await fake.close();
+  await new Promise<void>((r) => {
+    upstream.closeAllConnections();
+    upstream.close(() => r());
+  });
+  await teardownTestDb();
+  for (const l of printed) assert.ok(!l.includes(PLATFORM_KEY), "日志 / 控制台里不能有 Key：" + l.slice(0, 300));
+});
+
+const { repo } = await import("../server/db/data-source.ts");
+const { Memberships, Runs, Spans, UsageEvents } = await import("../server/db/entities.ts");
+const pick = await import("../server/ontology/ontology-pick.ts");
+const ic = await import("../server/engine/intent-classifier.ts");
+const { rankCatalog, relevantScenarios } = await import("../server/ontology/summary.ts");
+const { NO_ONTOLOGY } = await import("../server/engine/durable/classifier.ts");
+const { creditsMilliFromCost } = await import("../shared/billing/credits.ts");
+type Ctx = import("../server/store.ts").Context;
+type RankedEntry = import("../server/ontology/kumi-scope.ts").RankedEntry;
+type CatalogEntry = import("../server/ontology/summary.ts").CatalogEntry;
+
+const ws = app.workspace;
+const ownerRow = await repo(Memberships).findOneByOrFail({ workspaceId: ws, role: "owner" });
+const owner: Ctx = { workspaceId: ws, userId: ownerRow.userId, role: "owner" };
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+// ---------------------------------------------------------------- 假分类器
+
+type Fake = { probs?: Record<string, number>; delayMs?: number; stop?: "stop" | "error"; tokens?: number };
+let fakeAnswer: Fake = {};
+let fakeCalls: ClassifierContext[] = [];
+function fakeClassify(model: unknown, context: ClassifierContext, options?: { signal?: AbortSignal }): Promise<ClassifierResult> {
+  fakeCalls.push(context);
+  const f = fakeAnswer;
+  return new Promise((resolve) => {
+    const done = () => {
+      const crit = Object.keys((context.questions.ontology as { criteria: Record<string, string> }).criteria);
+      const probabilities = Object.fromEntries(crit.map((k) => [k, f.probs?.[k] ?? 0]));
+      const top = Object.entries(probabilities).sort((a, b) => b[1] - a[1])[0][0];
+      resolve({
+        api: "typesafe-system-one",
+        provider: "openrouter",
+        model: (model as { id: string }).id,
+        answers: f.stop === "error" ? {} : { ontology: { type: "choice", choice: top, probabilities, confidence: 0.9 } },
+        stopReason: f.stop ?? "stop",
+        ...(f.stop === "error" ? { errorMessage: "upstream 500" } : {}),
+        usage: { input: f.tokens ?? 1630, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: f.tokens ?? 1630, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+        timestamp: Date.now(),
+      } as ClassifierResult);
+    };
+    const t = setTimeout(done, f.delayMs ?? 0);
+    options?.signal?.addEventListener("abort", () => clearTimeout(t), { once: true });
+  });
+}
+const useFake = () => ic._setIntentClassifierForTests(() => ({ classify: fakeClassify as never, model: ic.intentModel(), via: "test", managed: true, providerId: null }));
+useFake();
+
+// ---------------------------------------------------------------- 纯函数
+
+const entry = (slug: string, title: string, triggers: string[], words: string[] = []): CatalogEntry => ({
+  id: "onto_" + slug,
+  slug,
+  layer: "scenario",
+  title,
+  v: 1,
+  description: `${title}的复盘。`,
+  types: 2,
+  triggers: triggers.slice(0, 3),
+  terms: [[title, 3], [slug, 3], ...triggers.map((w) => [w, 2] as [string, number]), ...words.map((w) => [w, 1] as [string, number])],
+});
+const CORE: CatalogEntry = { ...entry("core", "公共本体", []), id: "onto_core", layer: "core" };
+const D11 = entry("d11", "双 11 投放", ["双11", "大促"], ["花费", "ROAS"]);
+const P618 = entry("p618", "618 投放", ["618", "年中大促"], ["花费", "ROAS"]);
+const POINTS = entry("points", "会员积分", ["积分兑换量"], ["会员", "积分流水"]);
+const ENTRIES = [CORE, D11, P618, POINTS];
+
+/** 一个只够 startOntologyPick / settleOntologyPick 用的工具上下文（没有 runId：不计量、不写 span） */
+function fakeTc(text: string, o: { inUse?: string[] } = {}) {
+  const entries = rankCatalog(ENTRIES, { userText: text }) as RankedEntry[];
+  return {
+    ctx: { workspaceId: ws, userId: ownerRow.userId, role: "owner" },
+    runId: "",
+    agentId: "a",
+    userText: text,
+    pickOntology: true,
+    ontologyInUse: new Set(o.inUse ?? []),
+    ontologyCatalog: { entries, relevant: relevantScenarios(entries) as RankedEntry[], scopes: new Map() },
+  } as any;
+}
+const slugs = (tc: any) => tc.ontologyCatalog.relevant.map((e: RankedEntry) => e.slug);
+
+test("请求写法：每个候选写名称、说明与覆盖的叫法（≤ 12 个），另有「都不相关」；用户的话截到 500 字", () => {
+  const many = Array.from({ length: 20 }, (_, i) => `叫法${i}`);
+  const c = pick.ontologyPickPrompt("x".repeat(800), [entry("big", "大场景", ["t1", "t2"], many)]);
+  assert.equal((c.state as { message: string }).message.length, 500);
+  const q = c.questions.ontology as { type: string; criteria: Record<string, string>; instructions: string };
+  assert.equal(q.type, "choice");
+  assert.deepEqual(Object.keys(q.criteria), ["big", NO_ONTOLOGY]);
+  assert.equal(q.criteria.big, `大场景: 大场景的复盘。 Covers: t1, t2, ${many.slice(0, 10).join(", ")}`, "名称与标识不算叫法；叫法最多 12 个");
+  assert.match(q.criteria[NO_ONTOLOGY], /current\/live advertising data/);
+  assert.match(q.instructions, /spread the probability/);
+});
+
+test("什么时候问：点名说中唯一命中的不问；泛指、没命中、命中多个的问；候选是关键词命中的在前、最多 12 个", () => {
+  const rel = (t: string) => relevantScenarios(rankCatalog(ENTRIES, { userText: t }));
+  assert.equal(pick.shouldPick(rel("618 的 ROAS"), "618 的 ROAS"), false, "触发词 618 点名说中");
+  assert.equal(pick.shouldPick(rel("双 11 投放花了多少"), "双 11 投放花了多少"), false, "名称说中");
+  assert.equal(pick.shouldPick(rel("大促一共花了多少"), "大促一共花了多少"), true, "「大促」是泛指词，不算点名");
+  assert.equal(pick.shouldPick(rel("光棍节那波怎么样"), "光棍节那波怎么样"), true, "没命中");
+  assert.equal(pick.shouldPick([], "  "), false, "没有话");
+  const ranked = rankCatalog([...ENTRIES, ...Array.from({ length: 15 }, (_, i) => entry(`s${i}`, `场景${i}`, [`词${i}`]))], { userText: "积分兑换量" }) as RankedEntry[];
+  const cands = pick.pickCandidates(ranked);
+  assert.equal(cands.length, 12);
+  assert.equal(cands[0].slug, "points", "命中的在前");
+  assert.ok(!cands.some((e) => e.layer === "core"), "公共本体不是候选（「都不相关」就是它）");
+});
+
+test("结论怎么改 relevant：one → 只留它；ask → 那几个；none → 空；不认识的标识 → 不改", () => {
+  const cands = [D11, P618, POINTS].map((e) => ({ ...e, score: 0 }));
+  assert.deepEqual(pick.relevantFromPick({ kind: "one", slug: "p618" }, cands)!.map((e) => e.slug), ["p618"]);
+  assert.deepEqual(pick.relevantFromPick({ kind: "ask", slugs: ["d11", "p618"] }, cands)!.map((e) => e.slug), ["d11", "p618"]);
+  assert.deepEqual(pick.relevantFromPick({ kind: "none" }, cands), []);
+  assert.equal(pick.relevantFromPick({ kind: "one", slug: "nope" }, cands), null);
+  assert.equal(pick.relevantFromPick({ kind: "ask", slugs: ["d11", "nope"] }, cands), null);
+  assert.equal(pick.relevantFromPick(null, cands), null);
+});
+
+test("命中：最高概率 ≥ 0.8 且领先 ≥ 0.1 → 只提示那一个（关键词一个都没命中）", async () => {
+  fakeCalls = [];
+  fakeAnswer = { probs: { d11: 0.91, p618: 0.04, [NO_ONTOLOGY]: 0.05 } };
+  const tc = fakeTc("去年光棍节那波怎么样");
+  assert.deepEqual(slugs(tc), [], "关键词没命中");
+  pick.startOntologyPick(tc);
+  await pick.settleOntologyPick(tc);
+  assert.equal(fakeCalls.length, 1);
+  assert.deepEqual(slugs(tc), ["d11"]);
+  assert.equal(tc.ontologyCatalog.pick.applied, true);
+  assert.equal(tc.ontologyCatalog.pick.outcome.status, "picked");
+});
+
+test("几个都可能（≥ 2 个概率 ≥ 0.1）→ relevant 是那几个（提问卡让用户选）", async () => {
+  fakeAnswer = { probs: { d11: 0.44, p618: 0.41, [NO_ONTOLOGY]: 0.15 } };
+  const tc = fakeTc("哪次活动效果最好");
+  pick.startOntologyPick(tc);
+  await pick.settleOntologyPick(tc);
+  assert.deepEqual(slugs(tc).sort(), ["d11", "p618"]);
+  assert.equal(tc.ontologyCatalog.pick.outcome.status, "ask");
+});
+
+test("拿不准 → 照旧用关键词", async () => {
+  fakeAnswer = { probs: { d11: 0.6, [NO_ONTOLOGY]: 0.4 } };
+  const tc = fakeTc("大促一共花了多少");
+  const before = slugs(tc);
+  assert.deepEqual(before, ["d11"], "关键词：「大促」只是双 11 的触发词");
+  pick.startOntologyPick(tc);
+  await pick.settleOntologyPick(tc);
+  assert.deepEqual(slugs(tc), before);
+  assert.equal(tc.ontologyCatalog.pick.applied, false);
+  assert.equal(tc.ontologyCatalog.pick.outcome.status, "unsure");
+});
+
+test("出错 → 照旧用关键词", async () => {
+  fakeAnswer = { stop: "error" };
+  const tc = fakeTc("大促一共花了多少");
+  pick.startOntologyPick(tc);
+  await pick.settleOntologyPick(tc);
+  assert.deepEqual(slugs(tc), ["d11"]);
+  assert.equal(tc.ontologyCatalog.pick.outcome.status, "error");
+});
+
+test("超时：最多等到 600ms 预算，之后照旧用关键词", async () => {
+  fakeAnswer = { probs: { p618: 0.99 }, delayMs: 3000 };
+  const tc = fakeTc("大促一共花了多少");
+  const t0 = performance.now();
+  pick.startOntologyPick(tc);
+  await pick.settleOntologyPick(tc);
+  const ms = performance.now() - t0;
+  assert.ok(ms >= pick.PICK_BUDGET_MS - 50 && ms < pick.PICK_BUDGET_MS + 150, `等了 ${Math.round(ms)}ms`);
+  assert.deepEqual(slugs(tc), ["d11"], "关键词结果");
+  await tc.ontologyCatalog.pick.done;
+  assert.equal(tc.ontologyCatalog.pick.outcome.status, "timeout");
+});
+
+test("并行：发起后别的启动工作做了 350ms，判断（300ms）早已做完，提交前等的时间接近 0", async () => {
+  fakeAnswer = { probs: { d11: 0.95 }, delayMs: 300 };
+  const tc = fakeTc("光棍节那波");
+  pick.startOntologyPick(tc);
+  await sleep(350); // 子工具集、会话打开、模型配置……
+  const waited = await pick.settleOntologyPick(tc);
+  assert.ok(waited < 40, `提交前多等了 ${Math.round(waited)}ms`);
+  assert.deepEqual(slugs(tc), ["d11"]);
+  // 判断比别的启动工作慢时，只多等差额
+  fakeAnswer = { probs: { d11: 0.95 }, delayMs: 400 };
+  const tc2 = fakeTc("光棍节那波");
+  pick.startOntologyPick(tc2);
+  await sleep(250);
+  const waited2 = await pick.settleOntologyPick(tc2);
+  assert.ok(waited2 > 100 && waited2 < 250, `只多等差额（约 150ms），实际 ${Math.round(waited2)}ms`);
+});
+
+test("不问的情况：开关 KUMI_JEV_PICK=off、点名说中、接着问（这次对话在用某个场景）、续跑 / 子运行（pickOntology 没开）", async () => {
+  fakeCalls = [];
+  fakeAnswer = { probs: { p618: 0.99 } };
+  process.env.KUMI_JEV_PICK = "off";
+  const off = fakeTc("大促一共花了多少");
+  pick.startOntologyPick(off);
+  await pick.settleOntologyPick(off);
+  delete process.env.KUMI_JEV_PICK;
+  assert.equal(off.ontologyCatalog.pick, undefined);
+  const named = fakeTc("618 的 ROAS");
+  pick.startOntologyPick(named);
+  const cont = fakeTc("大促一共花了多少", { inUse: [D11.id] });
+  pick.startOntologyPick(cont);
+  const resumed = fakeTc("大促一共花了多少");
+  resumed.pickOntology = undefined;
+  pick.startOntologyPick(resumed);
+  assert.equal(fakeCalls.length, 0);
+  // 一次运行只判断一次
+  const once = fakeTc("光棍节那波");
+  pick.startOntologyPick(once);
+  const first = once.ontologyCatalog.pick;
+  once.ontologyCatalog = { ...once.ontologyCatalog, pick: undefined };
+  pick.startOntologyPick(once);
+  await first.done;
+  assert.equal(once.ontologyCatalog.pick, undefined, "重装目录后不再发起");
+  assert.equal(fakeCalls.length, 1);
+});
+
+// ---------------------------------------------------------------- 端到端
+
+await addFakeIntegrations(owner, fake);
+await publishDtcCore(owner);
+await publishPromo(owner);
+{
+  const { saveDraft, createScenario, getOntology } = await import("../server/ontology/defs.ts");
+  const { publish } = await import("../server/ontology/publish.ts");
+  const base = promoScenario();
+  const def = { ...base, description: "双 11 期间各渠道投放的复盘口径。", extends: {}, guidance: [{ name: "scope", text: "双 11 只看相关的广告活动。", triggers: ["双11", "双十一"] }], metrics: [{ reuse: "spend" }] };
+  const a = await createScenario(owner, { name: "双 11 投放", slug: "d11", uses: def.uses });
+  const cur = await getOntology(owner, a.id);
+  await saveDraft(owner, a.id, { definition: def as never, expectedDraftHash: cur.data.draftHash });
+  await publish(owner, a.id);
+}
+const prov = await app.request("/resources", "POST", { kind: "provider", name: "测试模型", data: { protocol: "openai", baseUrl: model.base, model: "jev-pick", contextWindow: 64000, maxRetries: 0 }, secret: "k" });
+assert.equal(prov.status, 201, prov.text);
+
+const kumiTurn = (i: ScriptInput) => /你是 Kumi/.test(i.system);
+let seen: ScriptInput | null = null;
+model.setScript("jev-pick", (i) => {
+  if (!kumiTurn(i)) return { text: "标题" };
+  seen ??= i;
+  return { text: "好的" };
+});
+const waitRunRow = async (runId: string) => {
+  for (let n = 0; n < 1500; n++) {
+    const row = await repo(Runs).findOneBy({ id: runId });
+    if (row && !["running", "awaiting_approval"].includes(row.status)) return row;
+    await sleep(20);
+  }
+  throw new Error("运行没有结束");
+};
+const ask = async (input: string) => {
+  seen = null;
+  const sid = (await app.request("/sessions", "POST", {})).body.id;
+  const r = await app.request(`/sessions/${sid}/runs`, "POST", { input });
+  assert.equal(r.status, 201, r.text);
+  const row = await waitRunRow(r.body.runId);
+  assert.equal(row.status, "completed", JSON.stringify(row));
+  return r.body.runId as string;
+};
+const spansOf = async (runId: string, name: string) => {
+  for (let n = 0; n < 100; n++) {
+    const rows = await repo(Spans).find({ where: { runId, name } });
+    if (rows.length) return rows;
+    await sleep(20);
+  }
+  return [];
+};
+const hintOf = () => JSON.stringify(seen?.messages ?? []);
+
+test("端到端：判断出双 11 → 隐藏提示只写它；计量一行（来源 intent、0.018 积分左右）；运行追踪有 span", async () => {
+  useFake();
+  fakeCalls = [];
+  fakeAnswer = { probs: { d11: 0.92, promo: 0.04, [NO_ONTOLOGY]: 0.04 }, tokens: 1630 };
+  const runId = await ask("去年光棍节那波的情况");
+  assert.equal(fakeCalls.length, 1, "问了一次");
+  const crit = Object.keys((fakeCalls[0].questions.ontology as { criteria: Record<string, string> }).criteria);
+  assert.deepEqual(crit.sort(), ["_none", "d11", "promo"], "候选是全部场景（公共本体不在里面）");
+  assert.match(hintOf(), /这一条可能相关：场景·双 11 投放（d11）/);
+  const ue = await repo(UsageEvents).find({ where: { runId, source: "intent" } });
+  assert.equal(ue.length, 1, "计量一行");
+  assert.equal(ue[0].model, "typesafe/jev-1.14");
+  assert.equal(Number(ue[0].inputTokens), 1630);
+  assert.equal(Number(ue[0].managed), 1);
+  assert.equal(Number(ue[0].costMicros), Math.ceil(1630 * 0.042), "按 Jev 目录价（0.042 美元 / 百万输入 tokens）");
+  assert.equal(Number(ue[0].credits), creditsMilliFromCost(Math.ceil(1630 * 0.042)), "约 0.018 积分");
+  const spans = await spansOf(runId, "kumi.intent.ontology_pick");
+  assert.equal(spans.length, 1);
+  const attrs = JSON.parse(spans[0].attributes);
+  assert.equal(spans[0].status, "ok");
+  assert.equal(attrs.status, "picked");
+  assert.equal(attrs.decision, "one:d11");
+  assert.ok(!JSON.stringify(spans[0]).includes("光棍节"), "span 里不写用户的话");
+});
+
+test("端到端：几个都可能 → 隐藏提示要先 ask_user 让用户选", async () => {
+  fakeAnswer = { probs: { d11: 0.45, promo: 0.45, [NO_ONTOLOGY]: 0.1 } };
+  await ask("哪次活动的效果最好");
+  assert.match(hintOf(), /可能和多个场景本体有关[^"]*(双 11 投放（d11）|大促复盘（promo）)[^"]*(双 11 投放（d11）|大促复盘（promo）)[^"]*先用 ask_user/);
+});
+
+test("端到端：超时 → 隐藏提示照旧按关键词；span 标 error；不计量", async () => {
+  fakeAnswer = { probs: { promo: 0.99 }, delayMs: 3000 };
+  const runId = await ask("双十一那几天各渠道的花费");
+  // 关键词：双十一是双 11 投放的触发词，但名称没说中（触发词「双十一」……点名说中时不问）——这条按触发词点名，不问
+  const spans0 = await repo(Spans).find({ where: { runId, name: "kumi.intent.ontology_pick" } });
+  assert.equal(spans0.length, 0, "点名说中不问");
+  const runId2 = await ask("那次大促各渠道的效果");
+  const spans = await spansOf(runId2, "kumi.intent.ontology_pick");
+  assert.equal(spans.length, 1);
+  assert.equal(spans[0].status, "error");
+  assert.match(String(spans[0].error), /超过 600ms/);
+  assert.equal(JSON.parse(spans[0].attributes).status, "timeout");
+  assert.equal((await repo(UsageEvents).find({ where: { runId: runId2, source: "intent" } })).length, 0);
+  assert.doesNotMatch(hintOf(), /大促复盘（promo）。仅供参考/, "没有用超时的结论");
+});
+
+test("平台托管：请求带平台 Key 发到 /systemone、模型 typesafe/jev-1.14；按积分计量；上游回显 Key 的错误不进 span / 日志 / 控制台", async () => {
+  ic._setIntentClassifierForTests(null);
+  const { _setUpstreamBaseUrlForTests } = await import("../server/billing/kumi-catalog.ts");
+  _setUpstreamBaseUrlForTests("openrouter", upstreamBase);
+  process.env.KUMI_MODEL_KEY_OPENROUTER = PLATFORM_KEY;
+  try {
+    upstreamMode = "ok";
+    seenUpstream.length = 0;
+    const runId = await ask("去年光棍节那波的情况");
+    assert.equal(seenUpstream.length, 1, "调了一次假 OpenRouter");
+    assert.equal(seenUpstream[0].url, "/api/v1/systemone");
+    assert.equal(seenUpstream[0].authorization, `Bearer ${PLATFORM_KEY}`);
+    assert.equal(seenUpstream[0].body.model, "typesafe/jev-1.14");
+    assert.match(hintOf(), /这一条可能相关：场景·双 11 投放（d11）/);
+    const ue = await repo(UsageEvents).find({ where: { runId, source: "intent" } });
+    assert.equal(ue.length, 1);
+    assert.equal(Number(ue[0].managed), 1);
+    assert.equal(ue[0].providerId, null, "平台托管不记在任何连接上");
+    assert.ok(Number(ue[0].credits) > 0);
+    const spans = await spansOf(runId, "kumi.intent.ontology_pick");
+    assert.equal(JSON.parse(spans[0].attributes).via, "platform");
+
+    upstreamMode = "echo401";
+    const runId2 = await ask("那次大促各渠道的效果");
+    const spans2 = await spansOf(runId2, "kumi.intent.ontology_pick");
+    assert.equal(spans2.length, 1);
+    assert.equal(JSON.parse(spans2[0].attributes).status, "error");
+    const all = JSON.stringify(await repo(Spans).find({ where: { runId: runId2 } }));
+    assert.ok(!all.includes(PLATFORM_KEY), "span 里没有 Key");
+    // KUMI_JEV_MODEL 可改
+    process.env.KUMI_JEV_MODEL = "~typesafe/jev-latest";
+    upstreamMode = "ok";
+    seenUpstream.length = 0;
+    await ask("去年光棍节那波的情况");
+    assert.equal(seenUpstream[0]?.body.model, "~typesafe/jev-latest");
+  } finally {
+    delete process.env.KUMI_JEV_MODEL;
+    delete process.env.KUMI_MODEL_KEY_OPENROUTER;
+    _setUpstreamBaseUrlForTests("openrouter", undefined);
+    useFake();
+  }
+  assert.ok(!printed.some((l) => l.includes(PLATFORM_KEY)), "日志 / 控制台里没有 Key");
+});
+
+test("没有分类器（不是 global 区平台托管、也没有 OpenRouter 连接）：不问，照旧关键词", async () => {
+  ic._setIntentClassifierForTests(null);
+  try {
+    seenUpstream.length = 0;
+    const runId = await ask("去年光棍节那波的情况");
+    await sleep(200);
+    assert.equal((await repo(Spans).find({ where: { runId, name: "kumi.intent.ontology_pick" } })).length, 0, "没有分类器时不记 span（只记计数）");
+    assert.equal(seenUpstream.length, 0);
+    assert.doesNotMatch(hintOf(), /这一条可能相关：场景·双 11 投放/);
+  } finally {
+    useFake();
+  }
+});

@@ -1,5 +1,5 @@
 // 稳定性测试用例：每个用例 run(ctx) → { pass, failType, reason, sessionId, runIds, st（主运行的跟踪）, extra }
-import { statSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { lastCardAction, turn, follow, collect, hasNum, numbersIn, LEAK, NARROW, fakeCtl, sleep, clearMemory, scoreExpect, gate, ui, dbAll, dbRun, WS, log, ROOT } from "./lib.mjs";
 
@@ -861,3 +861,26 @@ CASES.push({
     return { sessionId: sid, runIds, st: { firstTextMs: per[0]?.first, totalMs: total }, col, problems, extra: { per, first5, last5 } };
   },
 });
+
+// ---------------------------------------------------------------- 11 多场景选择
+// 门槛 J 的金标（server/evals/golden/gate-j.json，副本里三个场景：双 11 投放 / 618 投放 / 会员积分）：关键词接不住、要按整句话判断的问法
+// （泛指大促、同义说法、只说时间段、英日说法、和本体无关的请求），加两条点名说中的对照。意图判断（server/ontology/ontology-pick.ts）接入时的稳定性对照用。
+// 提问卡一律停下：scene = ask 的要先问；scene = 某个场景的选对或先问都算对、用错算错；notSources = 不许用到那个场景。
+const J_PICK = ["J01-1", "J01-2", "J01-3", "J03-1", "J03-2", "J03-3", "J04-05", "J04-07", "J04-11", "J04-13", "J04-20", "J04-26", "J04-33", "J02-1", "J04-01", "J06-1"];
+const gateJ = JSON.parse(readFileSync(new URL("../../server/evals/golden/gate-j.json", import.meta.url), "utf8"));
+CASES.push(
+  ...gateJ.cases
+    .filter((c) => J_PICK.includes(c.id))
+    .map((c) => ({
+      id: "J-" + c.id,
+      cap: 11,
+      gateId: c.gateId,
+      user: c.asUser ?? "editor",
+      locale: c.locale ?? "zh",
+      input: c.input,
+      onAsk: "stop",
+      expect: c.expect,
+      failMap: { scene: "场景选错", notSources: "场景选错", askFirst: "提问卡不对", noAsk: "不该问却问了", toolsNotCalled: "硬套本体", expectedMetrics: "数字不对", sources: "出处不对" },
+      common: false,
+    })),
+);

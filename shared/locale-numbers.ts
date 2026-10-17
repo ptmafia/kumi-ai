@@ -166,6 +166,7 @@ export function resolveTableDecimals<K extends string>(cols: Record<K, ColumnDec
 // ---------------------------------------------------------------- 符号、币种
 
 /** 货币符号 / 代码（前缀）→ ISO 代码；null = 有歧义（¥ 人民币和日元都写，kr 瑞典 / 挪威 / 丹麦） */
+// i18n-ignore：币种符号与 ISO 代码（结构：与语言无关的格式规则；没命中这个格子就不算数，原样当文字，由导入校验报「要是数字」）
 export const CURRENCY_PREFIX: [RegExp, string | null][] = [
   [/^(?:US\$|USD)/i, "USD"],
   [/^(?:HK\$|HKD)/i, "HKD"],
@@ -193,6 +194,7 @@ export const CURRENCY_PREFIX: [RegExp, string | null][] = [
   [/^\$/, "USD"],
   [/^[¥￥]/, null],
 ];
+// i18n-ignore：写在数后面的币种单位（结构：与语言无关的格式规则；没命中这个格子就不算数，原样当文字，由导入校验报「要是数字」）
 export const CURRENCY_SUFFIX: [RegExp, string | null][] = [
   [/(?:元|块|人民币|RMB|CNY)$/i, "CNY"],
   [/(?:円|日元|JPY)$/i, "JPY"],

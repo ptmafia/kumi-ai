@@ -73,7 +73,7 @@ test("双 11：14 个活动人工关联，按渠道分组的平台口径 ROAS �
   assert.deepEqual(r.ontology, { id: coreId, v: 1 });
   assert.ok(r.definitionHash);
   assert.ok(r.fetchedAt);
-  assert.equal(metricSourceLabel(r.provenance), "ROAS（平台口径） · 平台口径 v1 · 实时 · 含 Meta、Google Ads");
+  assert.equal(metricSourceLabel(r.provenance), "ROAS（平台口径） · 实时 · 含 Meta、Google Ads");
   // Meta 的花费调用带上了营销活动里 8 个活动的 id
   const insights = fake.callsOf("meta").filter((c) => c.path.endsWith("/insights"));
   // 按渠道分组、不按日期：按整段日期汇总取（time_increment=all_days，复测 P2），每次调用都带上下推的筛选
@@ -111,7 +111,7 @@ test("按营销活动分组：没关联的活动单独一行「（未关联）�
   assert.deepEqual(c.sources, ["Google Ads"], "筛 google_ads 时不调 Meta");
   assert.equal(fake.callsOf("meta").filter((x) => x.path.endsWith("/insights")).length, 0);
   assert.equal(c.sourceLabel, "实时 · 只含 Google Ads");
-  assert.equal(metricSourceLabel(c.provenance), "花费 · 平台口径 v1 · 实时 · 只含 Google Ads");
+  assert.equal(metricSourceLabel(c.provenance), "花费 · 平台口径 · 实时 · 只含 Google Ads");
 
   const p = await computeMetric(ctx, rt, { metric: "platform_roas", groupBy: ["campaign.platform"], filters: { marketing_initiative: "双 11 大促" }, period: NOV });
   near(byGroup(p.rows, "campaign.platform").meta.value, 3);
@@ -231,7 +231,7 @@ test("场景绑定：复用的公共指标照常算，出处是公共本体口�
   assert.ok(b.asOf);
   assert.equal(b.sourceLabel, "团队维护");
   assert.deepEqual(b.sources, []);
-  assert.equal(metricSourceLabel(b.provenance), "营销活动预算 · 自有口径 v1 · 团队维护");
+  assert.equal(metricSourceLabel(b.provenance), "营销活动预算 · 自有口径 · 团队维护");
   const all = await computeMetric(ctx, rt, { metric: "initiative_budget", grain: "month", period: { from: "2026-11-01", to: "2026-12-31" } });
   assert.deepEqual(all.rows.map((x) => [x.group.date, x.value]), [["2026-11", 5000], ["2026-12", 3000]]);
 });

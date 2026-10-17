@@ -111,6 +111,7 @@ OAuth（`server/oauth.ts`）：`KumiOAuthProvider` 实现 pi-mcp 的 `OAuthClien
 - **复用结果**：只读工具的重复调用不再执行，直接返回之前的结果，前面加一句「这次调用与第 N 步完全相同，已直接返回之前的结果；请用已有结果继续，不要重复调用」（N = 这次运行的工具调用序号），结果 details 带 `kumiReused: { step: N }`。只读工具登记在 `ToolContext.readOnly`：`local`（内置的计算器 / 示例指标、读引用 / 附件 / 技能 / 记忆、查询数据表 `query_table`、查看集成、`describe_ontology`）运行期间结果确定，一重复就复用；`remote`（HTTP GET 自定义工具、集成的 GET 动作、MCP 声明 `readOnlyHint` 的工具、本体的 `resolve_entity` / `query_objects` / `compute_metric`）可能是在轮询，提醒过收尾之后才复用；`current_time` 这类会变的不登记。写操作、需要确认的工具从不复用（每次照常执行、照常确认），但计入重复次数。
 - **提醒收尾**：同一批调用连续两轮完全相同，或累计重复达到 3 次（一次重复可能是核对，两次可能是巧合，三次基本是在打转），从下一次请求起在上下文最后追加「你在重复同样的调用。现在根据已有结果直接给出最终回答；如果缺信息，说明缺什么」（`beforeRequest`，只改请求、不进会话记录，按用户的语言写）。
 - **强制收尾**：提醒进过一次请求之后模型又重复，进入收尾轮。
+- **照抄的模型说明、系统用语**（乔布斯评审 2026-10-17 P0-4 / P1-7）：回答和卡片（show_card）里出现写给模型的说明——「用户要看时…」「用户问的是…」「sample: "all"」「回答里写明…」「结尾给出下一步」——或「弹确认卡」这类系统用语（`shared/implementation-leak.ts` 的 `INSTRUCTION`，`implementationLeaks(…, { answer: true })`；记忆、自动化的文字不认），按外露处理：卡片当场退回，回答补一轮重写，提醒里逐句写明（`leakReminder` / `LEAK_REMINDERS`，会话里按开头 + 结尾认出来藏起）。给模型的说明本身也改成只写事实和示范句（`server/ontology/answer-text.ts`）。
 - **金额写法和数据币种对不上**（演示主线缺陷 6）：取数（compute_metric 的 `currency` / `totals[].currency` / `rows[].currency`）与取样（`sample_source` 样本里的币种列）记下这次运行的数据币种（`server/ontology/grounding.ts` 的 `noteCurrencies`）；回答里紧挨数字的币种符号、币种名或代码（¥ / 元、$ / 美元、€、£、₩、三个字母的代码）和数据币种都对不上时，与 grounding 同一种重写提醒补一轮，正文写明数据的币种（`currencyReminder`）。
 - **有进展就回到正常**（真实模型走查 10）：提醒之后一整轮没有重复、没有失败，或人做了决定（确认卡的允许 / 拒绝——`approval.ts` 调 `noteHumanDecision`；回答了提问），提醒阶段回到正常、判提醒用的重复计数（`recentRepeats`）清零；`runs.guard.repeats` 仍是整次运行的累计。人拒绝的调用结果不算失败，拒绝后改了参数再调是正常的重试（走查 10 门店：提醒过一次后隔了好几轮的一次复用，把用户要求改名后的重建场景也拦了，整轮停在「一直在重复」）。
 - **反复出同样的错**：`afterTools` 看这一轮全部工具结果（含被拦下的、参数校验没过的——它们不经过 afterTool）。同一个工具 + 同样的错误文字累计 3 次，或同一个工具连续失败 4 次（中间没成功过、没有人做决定，错误文字不同也算；这次运行里头一回见到的错误只算半次——参数换了、报的也是新错，是在换做法试，6 次各不相同的报错不收尾，真实复测 r4 q4b），提醒换做法（「同一个工具已经连续几次得到同样的错误……改不了就停下，告诉用户卡在哪」，`FAIL_REMINDERS`）；提醒进过请求后这个工具又失败 → 收尾轮（提醒「告诉用户卡在哪、需要用户做什么」）。参数每次都改、键对不上「重复」的退回循环也拦得住（走查 10 会员积分：一个校验错误退回 147 次）。工具结果怎么写（同样的退回第 3 次写明是系统问题）在 `change-set.ts`（R10-1），这里只判循环。工具抛的错在 `afterTool` 时还只是诊断（`diagnostics`），落盘时才渲染进结果文字，`kumi-run.ts` 交给运行保护时一并带上——之前错误文字全是空的，同一个工具任何 3 次失败都被当成「同样的错误」。
@@ -379,7 +380,7 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行带上内置
 | `merge.ts` | `mergeDefs` / `mergeFragment`：把数据包 / 模板的片段合并进公共本体草稿——只增不删，已有的标题、说明、指标、关系不覆盖；单选选项取并集；数据包管的来源（带 `pack` 标记）按 id 换成新版本；产出 `ChangeOp[]` |
 | `step-next.ts` | 工具结果与来源错误里结构化的「下一步」（`build_integration` / `add_actions` / `connect` / `fix_integration` / `settings` / `retry`），界面按 `kind` 出按钮 |
 | `expr.ts` / `map-expr.ts` / `template.ts` | 表达式语言、来源取值、input 模板（SQL 编译在 `server/ontology/expr-sql.ts`） |
-| `time.ts` / `where.ts` / `pii.ts` / `labels.ts` | 期间预设与按时区分桶（周从周一开始，带时刻的值用 Intl 换算、处理 DST）、日期切块；内存里的 where（写法同数据表）；个人信息打码；来源标签（「实时 · 只含 Meta」「ROAS · 平台口径 v1 · 实时 · 含 Meta、Google Ads」） |
+| `time.ts` / `where.ts` / `pii.ts` / `labels.ts` | 期间预设与按时区分桶（周从周一开始，带时刻的值用 Intl 换算、处理 DST）、日期切块；内存里的 where（写法同数据表）；个人信息打码；来源标签（「实时 · 只含 Meta」「ROAS · 平台口径 · 实时 · 含 Meta、Google Ads」，不写版本号） |
 
 **资产、草稿与发布**（`server/ontology/`，接口见 [API.md](API.md)「本体」）：
 

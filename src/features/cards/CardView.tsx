@@ -25,7 +25,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { NameDialog } from "@/components/NameDialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { joinList, t } from "@/lib/i18n";
-import { metricDrawerTarget, sourceLabel, sourceNotes, uniqueSources, type MetricDrawerTarget } from "./sources";
+import { metricDrawerTarget, sourceHint, sourceLabel, sourceNotes, uniqueSources, type MetricDrawerTarget } from "./sources";
 import { anyIncomplete, narrowSources } from "./explain";
 import { tidyLongDecimals } from "./format";
 import { ExplainPanel } from "./ExplainPanel";
@@ -292,6 +292,7 @@ function Sources({ sources, onOpen, explain }: { sources: CardSourceInfo[]; onOp
   const [before, after] = t("来源：{sources}", { sources: "\u0000" }).split("\u0000");
   const sep = joinList(["", ""]);
   const notes = sourceNotes(sources);
+  const hint = sourceHint(sources);
   const [metric, setMetric] = useState<(MetricDrawerTarget & { stepId: string }) | null>(null);
   // 数据没取全：出处这一行本身变成提醒色，不用展开也看得到（下面一行写取到多少）
   const incomplete = anyIncomplete(sources);
@@ -322,6 +323,8 @@ function Sources({ sources, onOpen, explain }: { sources: CardSourceInfo[]; onOp
           );
         })}
         {after}
+        {/* 期间含今天或昨天的实时数：来源行末尾一句灰字（乔布斯评审 P0-3，以前写在正文里） */}
+        {hint && <span data-card-source-hint> · {hint}</span>}
       </p>
       {explain && (
         <button type="button" aria-expanded={explain.open} aria-controls={explain.controls} onClick={explain.toggle} data-card-explain-toggle className="relative hit-area shrink-0 rounded-xs text-caption whitespace-nowrap text-accent-ink outline-none hover:underline focus-visible:shadow-focus">

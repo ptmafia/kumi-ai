@@ -15,12 +15,12 @@ const MAX_REFUSALS = 2;
 export type GuardText = { text: string | undefined | null; /** 数据的值（表格文字格、选项里的业务名）：只认确定是实现细节的 */ data?: boolean };
 
 /** 这次运行的核对口径 */
-export function leakContext(tc: Pick<ToolContext, "userText" | "build">): { question: string; technical: boolean } {
-  return { question: tc.userText ?? "", technical: !!tc.build?.active && tc.build.kind !== "ontology" };
+export function leakContext(tc: Pick<ToolContext, "userText" | "build">, answer = false): { question: string; technical: boolean; answer?: boolean } {
+  return { question: tc.userText ?? "", technical: !!tc.build?.active && tc.build.kind !== "ontology", ...(answer ? { answer } : {}) };
 }
 
 /** 一组给人看的文字里露出的实现细节（去重） */
-export function textLeaks(texts: GuardText[], ctx: { question: string; technical: boolean }): string[] {
+export function textLeaks(texts: GuardText[], ctx: { question: string; technical: boolean; answer?: boolean }): string[] {
   const out = new Set<string>();
   const plain = texts.filter((x) => !x.data && x.text).map((x) => x.text!).join("\n");
   const data = texts.filter((x) => x.data && x.text).map((x) => x.text!).join("\n");
@@ -33,7 +33,8 @@ export function textLeaks(texts: GuardText[], ctx: { question: string; technical
  * 有外露就抛错退回（给模型看的说明，中文）；同一运行同一工具第 3 次起放行。where：哪里的文字（「卡片」「提问卡」「任务标题」「记忆」）
  */
 export function refuseLeaks(tc: Pick<ToolContext, "runId" | "userText" | "build">, tool: string, where: string, texts: GuardText[]): void {
-  const leaks = textLeaks(texts, leakContext(tc));
+  // 卡片是回答的一部分：照抄进来的模型说明（「用户要看时…」）也认（乔布斯评审 P0-4）
+  const leaks = textLeaks(texts, leakContext(tc, tool === "show_card"));
   if (!leaks.length) return;
   const key = `${tc.runId}\0${tool}`;
   const n = refused.get(key) ?? 0;

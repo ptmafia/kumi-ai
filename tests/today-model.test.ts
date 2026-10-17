@@ -111,7 +111,7 @@ test("句子：每类一句话 + 出处行 + 一两个操作；中英日都有�
       if (locale !== "zh") assert.doesNotMatch(v.title + v.detail + v.actions.map((a) => a.label).join(""), /today::/, "语境前缀不露出");
     }
   assert.equal(view(anomaly()).title, "昨天 ROAS（平台口径） 2.10，比前 7 天均值 2.56 低 18.1%");
-  assert.match(view(anomaly()).detail, /^ROAS（平台口径） · 平台口径 v1 · 实时.*Meta · 10\/16 与前 7 天比$/);
+  assert.match(view(anomaly()).detail, /^ROAS（平台口径） · 实时.*Meta · 10\/16 与前 7 天比$/);
   assert.equal(view(stockOut).title, "主推商品「银灰跑鞋」缺货了");
   assert.equal(view(rule()).title, "「主推缺货提醒」提醒了 3 个广告活动：春季拉新 A、品牌词 B 等 3 个");
   assert.deepEqual(view(rule()).actions.map((a) => a.label), ["看看", "准备暂停"]);

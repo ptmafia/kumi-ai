@@ -166,16 +166,17 @@ test("双 11 各渠道 ROAS：resolve_entity → compute_metric → show_card，
   assert.deepEqual(m.ontology, { id: coreId, v: 1 }, "运行开始时固定的版本");
   assert.equal(m.metric.version, 1);
   assert.equal(m.metric.summary, "平台自报的转化价值 ÷ 花费；同一平台同一条记录里的两个数相除，多个平台的记录合并后再算");
-  assert.equal(m.source, "ROAS（平台口径） · 平台口径 v1 · 实时 · 含 Meta、Google Ads");
+  assert.equal(m.source, "ROAS（平台口径） · 实时 · 含 Meta、Google Ads");
   assert.deepEqual(m.rows.map((r: any) => [r.group.platform, r.value]), [["google_ads", 2], ["meta", 3]]);
-  assert.ok(m.answerNotes.some((x: string) => /回答里写明口径：ROAS（平台口径） · 平台口径 v1/.test(x)));
+  // 口径、来源在卡片上，不再要求正文复述（乔布斯评审 P0-3）
+  assert.ok(!m.answerNotes.some((x: string) => /回答里写明口径/.test(x)), JSON.stringify(m.answerNotes));
   assert.equal((await getOntology(ctx, "core")).data.v, 2, "公共本体已经是 v2");
 
   const card = resultOf(messages, "call_c");
   assert.equal(card.isError, false, textOf(card));
   assert.equal(card.details.verification.status, "verified");
   assert.deepEqual(card.details.card.data.items.map((x: any) => x.value), [2, 3, m.total.value]);
-  assert.deepEqual(card.details.card.sources.map((x: any) => ({ stepId: x.stepId, label: x.label })), [{ stepId: "call_m", label: "ROAS（平台口径） · 平台口径 v1 · 实时 · 含 Meta、Google Ads" }]);
+  assert.deepEqual(card.details.card.sources.map((x: any) => ({ stepId: x.stepId, label: x.label })), [{ stepId: "call_m", label: "ROAS（平台口径） · 实时 · 含 Meta、Google Ads" }]);
   assert.equal(card.details.card.sources[0].metric.name, "platform_roas", "出处带结构化口径（M1-8）");
 });
 
@@ -341,7 +342,8 @@ test("分群（P1 N1）：resolve_entity 命中分群 → query_objects { segmen
   const m = jsonOf(textOf(resultOf(messages, "call_m")));
   assert.equal(m.total.value, 11000, "m9 每天 1000、11 天");
   assert.deepEqual(m.provenance.segment, { name: "ungrouped", title: "未归组的活动", v });
-  assert.match(m.source, new RegExp(`分群：未归组的活动 v${v}`));
+  // 来源行写分群名，版本在 provenance 里（乔布斯评审 P2-3）
+  assert.match(m.source, /分群：未归组的活动 · /);
 });
 
 

@@ -103,7 +103,7 @@ test("卡片引用 compute_metric：出处带结构化口径，指标口径全�
   assert.equal(card.details.verification.status, "verified");
   assert.deepEqual(card.details.verification.metricConsistency, { labeled: 2, consistent: 2 });
   const src = card.details.card.sources[0];
-  assert.equal(src.label, "ROAS（平台口径） · 平台口径 v1 · 实时 · 含 Meta、Google Ads");
+  assert.equal(src.label, "ROAS（平台口径） · 实时 · 含 Meta、Google Ads");
   assert.equal(src.metric.name, "platform_roas");
   assert.equal(src.metric.perspective, "platform");
   assert.equal(src.metric.version, 1);

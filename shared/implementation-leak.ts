@@ -9,6 +9,12 @@ import { KNOWN_TOOLS } from "./tool-markup.ts";
 
 // i18n-ignore：按回答文字认
 const CORE_FIXED = /`core`|\bcore\s*v\d+\b|(公共本体|共通オントロジー|shared ontology)\s*[（(]?\s*core\b|\bcore\s*(本体|オントロジー)/i;
+/**
+ * 写给模型的说明、系统用语（乔布斯评审 P0-4、P1-7）：把用户叫作「用户」的指令句（「用户要看时…」「用户问的是…」）、工具参数写法（sample: "all"）、
+ * 「回答里写明…」「结尾给出下一步」这类对模型的要求，和「弹确认卡」。只认确定是说明的说法（回答里谈「网站用户」「新用户」不算）。
+ */
+// i18n-ignore：按回答文字认
+export const INSTRUCTION = /用户要(?:看|的话|最新|全部)[^。！？\n]{0,12}(?:时|的话)|用户(?:问的是|说的是|没说|没指定)|(?:用|写|按)\s*sample\s*[:：=]|\bsample\s*[:：=]\s*["“]?all|\bsample\.say\b|回答里(?:用一句话说明|说明一句|必须写)|(?:回答|正文)里不要写|结尾给出下一步|正文不用再提|弹(?:出)?(?:一张)?确认卡/;
 // i18n-ignore：按回答文字认
 const FIXED: RegExp[] = [
   /\btruncated\s*[:=]\s*(true|false)\b|\b(truncated|fetchedAt|asOf|groupBy|groupByTitles|sourceErrors|answerNotes|definitionHash|sourceLabel|provenance)\b/,
@@ -69,7 +75,7 @@ const isCjk = (s: string) => /[぀-ヿ㐀-鿿]/.test(s);
  * data：这是数据的值（卡片表格的文字格、选项里的业务名）——只认确定是实现细节的（工具名、内部语法、内部 id、路径、端口），
  * 不认英文标识 / core / 本体名（「summer_sale」「Core Pro」可能就是用户的活动名、产品名）。
  */
-export function implementationLeaks(text: string, o: { tools?: Iterable<string>; names?: Iterable<string>; question?: string; technical?: boolean; process?: boolean; data?: boolean } = {}): string[] {
+export function implementationLeaks(text: string, o: { tools?: Iterable<string>; names?: Iterable<string>; question?: string; technical?: boolean; process?: boolean; data?: boolean; /** 这是给用户的回答或卡片：另外认照抄进来的模型说明（INSTRUCTION；记忆、自动化的文字不认——那里写「用户说的是…」是正常的） */ answer?: boolean } = {}): string[] {
   const t = strip(text ?? "");
   if (!t.trim()) return [];
   // 用户问题里写了的词不算——只算用户自己打的字：消息末尾给模型的块（引用、附件、卡片动作、点名……里的内部 id）不算「问过」
@@ -84,6 +90,11 @@ export function implementationLeaks(text: string, o: { tools?: Iterable<string>;
   for (const r of FIXED) {
     if (o.data && r === CORE_FIXED) continue;
     const m = r.exec(t);
+    if (m) add(m[0]);
+  }
+  // 给模型的说明被照抄进回答（乔布斯评审 P0-4：「没放进这个比较（用户要看时用全部口径重算）」）、系统用语（「弹确认卡」）
+  if (o.answer) {
+    const m = INSTRUCTION.exec(t);
     if (m) add(m[0]);
   }
   if (o.data) return [...out].slice(0, 8);

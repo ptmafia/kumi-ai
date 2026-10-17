@@ -174,6 +174,7 @@ const dict: Record<string, string> = {
   "关联了 {n} 个": "Linked {n}",
   "解除了 {n} 个": "Unlinked {n}",
   "改了 {n} 项": "Changed {n}",
+  "平台数据可能还在更新": "Platform data may still be updating",
   "{metrics} 的数据被截断（实时查询有上限），数字偏小": "{metrics}: data was truncated (live queries have a limit), so the numbers are low",
   "{metric} 含多个币种（{currencies}），按币种分别计算，没有合计": "{metric} includes several currencies ({currencies}); each is computed separately with no combined total",
   "（先按推荐，之后再看）": " (recommendation for now, review later)",

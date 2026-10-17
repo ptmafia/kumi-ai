@@ -61,7 +61,8 @@ test("「我替你做了这些选择」：多一条「比哪些广告活动」�
   const v = views.find((x) => x.source.kind === "sample")!;
   assert.equal(v.label, "比哪些广告活动");
   assert.equal(v.value, "花费 ≥ 120 且有转化价值的 41 个");
-  assert.equal(v.why, "另外 39 个没有转化价值的、3 个花费不到门槛的单独列，不混进排名");
+  // 门槛写出数（乔布斯评审 P1-6：「花费不到门槛」看不出是多少）；旧记录没有币种时写数字
+  assert.equal(v.why, "另外 39 个没有转化价值的、3 个花费不到 120 的单独列，不混进排名");
   assert.deepEqual(v.options.map((o) => o.label), ["只比有转化价值的", "包括没有转化价值的"]);
   assert.equal(v.options[1].message, "排名时包括没有转化价值的广告活动，按这个重算");
   assert.deepEqual(sampleNextSteps(views, "zh"), [{ label: "看 39 个没有转化价值的广告活动", prompt: "把刚才排名时没比的、没有转化价值的 39 个广告活动列出来" }]);

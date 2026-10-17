@@ -751,6 +751,7 @@ const dict: Record<string, string> = {
   "你跳过了选择，按默认口径": "you skipped the choice, so the default definition",
   "没有指定，按默认口径": "not specified, so the default definition",
   "按资产里写的标准": "per the standard in the asset",
+  "目前只有这一种口径：平台按自己的归因规则统计": "the only definition available: counted by the platform's own attribution rules",
   "{term} 口径": "{term} definition",
   "「{term}」要按哪个口径算？": 'Which definition should "{term}" use?',
   "「{term}」改用「{label}」，按这个重算": 'Use "{label}" for "{term}" and recalculate',
@@ -797,7 +798,8 @@ const dict: Record<string, string> = {
   "把刚才排名时没比的、没有{numerator}的 {n} 个{dimension}列出来": "List the {n} {dimension} with no {numerator} that were left out of the ranking",
   "{denominator} ≥ {threshold} 且有{numerator}的 {kept} 个": "{kept} with {denominator} ≥ {threshold} and some {numerator}",
   "{n} 个没有{numerator}的": "{n} with no {numerator}",
-  "{n} 个{denominator}不到门槛的": "{n} below the {denominator} threshold",
+  "{n} 个{denominator}不到 {threshold} 的": "{n} with {denominator} under {threshold}",
+  "{n} 个没有{denominator}的": "{n} with no {denominator}",
   "另外 {list}单独列，不混进排名": "{list} are listed separately, not ranked",
 };
 export default dict;

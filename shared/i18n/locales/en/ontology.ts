@@ -2124,6 +2124,7 @@ const dict: Record<string, string> = {
   "ontology-summary::分群": "Segments",
   "分群「{segment}」圈的是{on}，不能用来查{type}": "The segment \"{segment}\" contains {on}, so it can't be used to query {type}",
   "分群：{title} v{v}": "Segment: {title} v{v}",
+  "分群：{title}": "Segment: {title}",
   "分群「{name}」": "Segment \"{name}\"",
   "segment-card::：": ": ",
   "「{name}」的阈值": "Threshold for \"{name}\"",

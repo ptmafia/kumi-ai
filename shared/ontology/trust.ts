@@ -32,10 +32,23 @@ export type TrustObject = { oid: string; title: string; type: string; detail?: R
 /**
  * 排名 / 筛选时比率指标只比较了有意义的样本（UX 北极星 ⑤）：分子为 0 的、分母不到门槛的没比。numerator / denominator / dimension 是业务名
  */
-export type TrustSample = { threshold: number; zeroNumerator: number; belowThreshold: number; kept: number; of: number; numerator: string; denominator: string; dimension: string };
+export type TrustSample = {
+  threshold: number;
+  zeroNumerator: number;
+  belowThreshold: number;
+  kept: number;
+  of: number;
+  numerator: string;
+  denominator: string;
+  dimension: string;
+  /** 分母为 0 / 没有的分组（没有花费的活动），和上面两种写进同一句（乔布斯评审 P1-6；旧记录没有） */
+  noDenominator?: number;
+  /** 分母是金额时的币种：门槛带币种写（「花费不到 US$40」；旧记录没有） */
+  currency?: string;
+};
 export type TrustFeatured = { via: "record" | "pick" | "auto" | "filter"; record?: TrustRecord; picked: TrustObject[]; alternatives: TrustObject[] };
-/** 口径族里替用户选了一个：memory 个人记忆里的偏好 · skipped 用户跳过了选择 · nobody 没人能回答 · doc 按资产里写的标准 */
-export type TrustBasis = { why: "memory" | "skipped" | "nobody" | "doc"; term: string; chosen: { name: string; label: string }; alternatives: { name: string; label: string }[] };
+/** 口径族里替用户选了一个：memory 个人记忆里的偏好 · skipped 用户跳过了选择 · nobody 没人能回答 · doc 按资产里写的标准 · only 只有这一种口径、用户没说（平台口径，乔布斯评审 P1-8：没问也要写进「我做的选择」） */
+export type TrustBasis = { why: "memory" | "skipped" | "nobody" | "doc" | "only"; term: string; chosen: { name: string; label: string }; alternatives: { name: string; label: string }[] };
 
 export type MetricTrustDetails = {
   kind: "metric_trust";

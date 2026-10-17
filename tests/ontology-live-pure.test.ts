@@ -86,13 +86,13 @@ test("打码：contact 邮箱留首字母与域名、电话只留后 4 位；per
   assert.deepEqual(maskRecord(props, { email: "bob@shop.jp", full_name: "Bob", orders: 3, _oid: "o1" }), { email: "b***@shop.jp", full_name: "***", orders: 3, _oid: "o1" });
 });
 
-test("来源标签：一个来源「只含」，多个「含」；指标出处「ROAS · 平台口径 v1 · 实时 · 只含 Meta」", () => {
+test("来源标签：一个来源「只含」，多个「含」；指标出处「ROAS · 平台口径 · 实时 · 只含 Meta」", () => {
   assert.equal(platformLabel("meta"), "Meta");
   assert.equal(platformLabel("google_ads"), "Google Ads");
   assert.equal(liveSourceLabel(["Meta"], "zh"), "实时 · 只含 Meta");
   assert.equal(liveSourceLabel(["Meta", "Google Ads"], "zh"), "实时 · 含 Meta、Google Ads");
   assert.equal(liveSourceLabel(["Meta"], "en"), "Live · Meta only");
   const prov = { title: "ROAS", perspective: "platform" as const, version: 1, scope: "core", mode: "live" as const, platforms: ["Meta"] };
-  assert.equal(metricSourceLabel(prov, "zh"), "ROAS · 平台口径 v1 · 实时 · 只含 Meta");
-  assert.equal(metricSourceLabel({ ...prov, perspective: "ours", scope: "promo", scenarioTitle: "大促复盘", mode: "stored", platforms: [] }, "zh"), "ROAS · 大促复盘口径 v1 · 团队维护");
+  assert.equal(metricSourceLabel(prov, "zh"), "ROAS · 平台口径 · 实时 · 只含 Meta");
+  assert.equal(metricSourceLabel({ ...prov, perspective: "ours", scope: "promo", scenarioTitle: "大促复盘", mode: "stored", platforms: [] }, "zh"), "ROAS · 大促复盘口径 · 团队维护");
 });

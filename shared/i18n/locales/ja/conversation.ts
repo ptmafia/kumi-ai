@@ -751,6 +751,7 @@ const dict: Record<string, string> = {
   "你跳过了选择，按默认口径": "選択がスキップされたため、デフォルトの定義",
   "没有指定，按默认口径": "指定がないため、デフォルトの定義",
   "按资产里写的标准": "アセットに書かれた基準に従って",
+  "目前只有这一种口径：平台按自己的归因规则统计": "今ある定義はこれだけです（プラットフォーム独自のアトリビューションで集計）",
   "{term} 口径": "{term} の定義",
   "「{term}」要按哪个口径算？": "「{term}」はどの定義で計算しますか？",
   "「{term}」改用「{label}」，按这个重算": "「{term}」を「{label}」に変えて計算し直して",
@@ -797,7 +798,8 @@ const dict: Record<string, string> = {
   "把刚才排名时没比的、没有{numerator}的 {n} 个{dimension}列出来": "さっきの順位で比べなかった、{numerator}がない{dimension} {n} 件を一覧にして",
   "{denominator} ≥ {threshold} 且有{numerator}的 {kept} 个": "{denominator} ≥ {threshold} で{numerator}がある {kept} 件",
   "{n} 个没有{numerator}的": "{numerator}がない {n} 件",
-  "{n} 个{denominator}不到门槛的": "{denominator}が基準に届かない {n} 件",
+  "{n} 个{denominator}不到 {threshold} 的": "{denominator}が {threshold} 未満の {n} 件",
+  "{n} 个没有{denominator}的": "{denominator}がない {n} 件",
   "另外 {list}单独列，不混进排名": "{list}は別に表示し、順位には入れません",
 };
 export default dict;

@@ -2123,6 +2123,7 @@ const dict: Record<string, string> = {
   "ontology-summary::分群": "セグメント",
   "分群「{segment}」圈的是{on}，不能用来查{type}": "セグメント「{segment}」の対象は{on}なので、{type}の検索には使えません",
   "分群：{title} v{v}": "セグメント：{title} v{v}",
+  "分群：{title}": "セグメント：{title}",
   "分群「{name}」": "セグメント「{name}」",
   "segment-card::：": "：",
   "「{name}」的阈值": "「{name}」のしきい値",

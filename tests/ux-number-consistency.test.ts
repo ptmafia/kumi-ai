@@ -55,11 +55,12 @@ const withFields = (args: any, fields: string[]) => {
   return a;
 };
 
-test("指标卡按下标引用接口结果却没声明 field：每一项都退回，列出结果里的字段与下标（语言无关设计 WP5 #27）", () => {
+test("指标卡按下标引用接口结果、没声明 field：不要求声明；服务端按引用补上字段名；按百分比显示却引用人数字段照样退回（语言无关设计 WP5 #27）", async () => {
+  const { inferFields } = await import("../shared/cards/field-semantics.ts");
   const ps = fieldProblems(spec(kpiCard.args), lookup);
-  assert.equal(ps.length, 6);
-  assert.ok(ps.every((p) => p.code === "missing" && /\.field$/.test(p.field)));
-  assert.match(ps[5].hint, /17 goal_7ccdba04-0ca2-4711-92a2-4b9272aea1b9_count/);
+  assert.deepEqual(ps.map((p) => [p.detail!.label, p.code]), [["完成下单率", "mismatch"]]);
+  const filled = inferFields(spec(kpiCard.args) as any, lookup) as any;
+  assert.deepEqual(filled.data.items.map((i: any) => i.field), ["sessions", "user_count", "page_view_count", "bounce_rate", "avg_session_duration", "goal_7ccdba04-0ca2-4711-92a2-4b9272aea1b9_count"]);
 });
 
 test("表头和单元格对齐：10b 的指标卡「完成下单率」声明了 checkout_completed 的 rate、引用的却是另一个目标的人数（下标 17）——当场退回，写明声明的字段在哪个下标", () => {

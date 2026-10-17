@@ -140,11 +140,58 @@ function rowDateAt(lookup: Lookup, stepId: string, pointer: string): { row: numb
   return isIso(date) ? { row: Number(m[1]), date, list: v.rows } : null;
 }
 
+// ---------------------------------------------------------------- 服务端从引用推声明（不让模型写能推出的东西）
+
+/**
+ * 模型没写、服务端能从引用确定性推出的声明补上（核对之后、解析卡片之前；结果进 ResolvedCard，WP6 / WP7 按它用）：
+ * - 列 / 系列 / 指标项的 period：引用全来自一次计算（含 `#/previous` 对比期）时取那次计算的期间；那次计算被别的列也引用着、
+ *   这一列只取其中几天（一次算两周再按列拆）时取这一列实际引用的那几天；几次计算混在一列、没有引用的不补。
+ * - 行的 `_date`：这一行直接引用的按天结果行都是同一天时补成那一天；各列是不同的日子（两周对比）时不补。
+ * 推不出的照旧不补，也不要求声明——「没补」不当成任何一个取值。
+ */
+export function inferDeclarations<T extends { type: string; data: Record<string, unknown> } & Spec>(spec: T, rawLookup: Lookup): T {
+  const lookup = withPrevious(rawLookup);
+  const groups = normGroups(cardGroups(spec));
+  const d = structuredClone(spec.data) as Record<string, unknown>;
+  const datesOf = (g: CardGroup) => g.refs.filter((r) => !r.inCalc).map((r) => rowDateAt(lookup, r.stepId, r.pointer)?.date).filter((x): x is string => !!x).sort();
+  const periodFor = (g: CardGroup): IsoRange | null => {
+    const steps = [...new Set(g.refs.map((r) => r.stepId))];
+    if (steps.length !== 1 || g.refs.some((r) => r.inCalc)) return null;
+    const q = stepPeriod(lookup, steps[0]);
+    if (!q) return null;
+    const mine = datesOf(g);
+    const shared = groups.some((o) => o !== g && o.refs.some((r) => r.stepId === steps[0] && !r.inCalc && (() => { const x = rowDateAt(lookup, r.stepId, r.pointer)?.date; return !!x && mine.length > 0 && (x < mine[0] || x > mine[mine.length - 1]); })()));
+    return shared && mine.length ? { from: mine[0], to: mine[mine.length - 1] } : q;
+  };
+  const target = (g: CardGroup): Record<string, unknown> | null => {
+    // i18n-ignore：cardGroups 自己生成的字段路径（结构：没命中就不补这一列）
+    const m = /^data\.(columns|series|items)\[(\d+)\](\.compare)?$/.exec(g.path);
+    if (!m) return null;
+    const list = d[m[1]];
+    const x = Array.isArray(list) ? list[Number(m[2])] : null;
+    const t = m[3] && isObject(x) ? x.compare : x;
+    return isObject(t) ? (t as Record<string, unknown>) : null;
+  };
+  for (const g of groups) {
+    if (g.period) continue;
+    const p = periodFor(g);
+    const t = p ? target(g) : null;
+    if (p && t) t.period = p;
+  }
+  if ((spec.type === "table" || spec.type === "chart") && Array.isArray(d.rows))
+    d.rows.forEach((r) => {
+      if (!isObject(r) || r[ROW_DATE_KEY] !== undefined || r[ROW_ROLE_KEY] === "total") return;
+      const ds = new Set(groups.filter((g) => g.key).flatMap((g) => refsIn(r[g.key!]).filter((x) => !x.inCalc).map(normRef).map((x) => rowDateAt(lookup, x.stepId, x.pointer)?.date).filter((x): x is string => !!x)));
+      if (ds.size === 1) (r as Record<string, unknown>)[ROW_DATE_KEY] = [...ds][0];
+    });
+  return { ...spec, data: d };
+}
+
 // ---------------------------------------------------------------- 列的期间（#2）
 
 /**
  * 每个数字列 / 系列 / 指标项声明的 period 和它引用的计算对得上：
- * - 卡片引用了两段以上不同时间的计算时，只引用一段时间的列都要声明 period（missing）；
+ * - 没声明的不要求（服务端按引用补，见 inferDeclarations）；
  * - 引用的计算期间不是声明的这段、卡片里另一次计算正好是：两列挂反了（mismatch，指出该用哪次）；
  * - 引用的几次计算合起来没覆盖声明的整段：写明缺哪几天（补算漏了开头 / 结尾）；
  * - 引用的计算比声明的长：引用合计不行（那是整段的合计），引用按天的行时这一天要在声明的期间里；
@@ -154,26 +201,14 @@ function rowDateAt(lookup: Lookup, stepId: string, pointer: string): { row: numb
 export function periodProblems(spec: Spec, rawLookup: Lookup, otherSteps: readonly string[] = []): CardDeclaredProblem[] {
   const lookup = withPrevious(rawLookup);
   const groups = normGroups(cardGroups(spec));
-  const main = periodsOfCard(groups, lookup, ["column", "series", "item"]);
-  const multi = main.size >= 2;
   const all = new Set<string>([...(spec.sources ?? []).map((s) => s.stepId), ...groups.flatMap((g) => g.refs.map((r) => r.stepId)), ...otherSteps]);
   const out: CardDeclaredProblem[] = [];
   for (const g of groups) {
     const ids = [...new Set(g.refs.map((r) => r.stepId))].filter((id) => stepPeriod(lookup, id));
     if (!ids.length) continue;
     const own = new Set(ids.map((id) => key(stepPeriod(lookup, id)!)));
-    if (!g.period) {
-      if (multi && own.size === 1 && g.kind !== "compare")
-        out.push({
-          ...declaredError(
-            "missing",
-            `${g.path}.period`,
-            `This card shows numbers from computations with different periods: ${periodList(main)}. Declare ${g.path}.period ("${g.label}") as the period this ${g.kind === "item" ? "item" : "column"} is meant to show, e.g. {"from":"YYYY-MM-DD","to":"YYYY-MM-DD"} copied from that computation's period.`,
-          ),
-          detail: { label: g.label },
-        });
-      continue;
-    }
+    // 没声明：服务端从引用推（inferDeclarations），这里不要求、不退回
+    if (!g.period) continue;
     const P = g.period;
     if (ids.every((id) => same(stepPeriod(lookup, id)!, P))) continue;
     // 差值 / 环比列（$calc 里取两段时间）：期间不是单独一段，不按声明核对（行的日期另核）

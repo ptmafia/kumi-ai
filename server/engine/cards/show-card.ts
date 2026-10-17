@@ -20,10 +20,10 @@ import { refNearMisses } from "../../../shared/cards/card-text.ts";
 import { metricVocab } from "../../ontology/tools.ts";
 import type { ToolContext } from "../tools";
 import { cardFactsOf, kpiBreakdownProblems, kpiBreakdownRefusal, rowLabelProblems, rowLabelRefusal } from "../../../shared/cards/card-text.ts";
-import { cardDeclaredRefusal, compareProblems, limitProblems, limitQuoteProblem, periodProblems, rowDateProblems, totalRowProblems } from "../../../shared/cards/declared.ts";
+import { cardDeclaredRefusal, compareProblems, inferDeclarations, limitProblems, limitQuoteProblem, periodProblems, rowDateProblems, totalRowProblems } from "../../../shared/cards/declared.ts";
 import { noteCardFacts } from "./card-facts.ts";
 import { factsText, pairFacts } from "../../../shared/cards/compare-facts.ts";
-import { fieldProblems, idNamesOf } from "../../../shared/cards/field-semantics.ts";
+import { fieldProblems, idNamesOf, inferFields } from "../../../shared/cards/field-semantics.ts";
 
 export const MAX_CARDS_PER_RUN = 8;
 
@@ -144,10 +144,8 @@ const DESCRIPTION = [
   "channel_post：{ platform, account, text, media?, link?, scheduledAt? }",
   "图片写 { assetId } 或 { url }（https，且出现在本会话的工具结果或引用里）。",
   "actions（≤4）：{ id, label（≤20，写动作本身）, kind: reply（把用户在卡片上的选择发回给你）| save（存进资产库）| review（请同事评审这张卡片，只对 compare / checklist / 渠道预览卡片有效，点了由用户选评审人）| open（target: { assetId } 或 { url }）, style?: primary, requires?: selection }。按钮不会直接执行任何操作。requires: selection 的按钮要等用户选了才能点，所以卡片必须设 select（table / compare 的 select: single 或 multi）。",
-  "Declared fields (the server checks them against the data instead of reading labels):",
-  "- period {from,to} on a table column / chart series / kpi item (and kpi compare): the period that column shows, copied from its computation's period. Required on every numeric column / item when the card shows computations of different periods.",
-  "- field on a column / item: the result field it shows. Required when you $ref a \"columns + rows\" result by column index.",
-  "- In table / chart rows: \"_date\": \"YYYY-MM-DD\" = the day the row is about (for same-weekday comparisons use the date in the first period); \"_role\": \"total\" = a total / summary row (only total rows may reference a result's total).",
+  "Card fields checked against the data (the server fills period / field / _date from your $ref; write them only when you want them checked):",
+  "- \"_role\": \"total\" in a table row = a total / summary row (only total rows may reference a result's total).",
   "- On the card: compare {from,to} = the period compared against; limit = how many items the user asked for (top / worst N).",
   `一次运行最多 ${MAX_CARDS_PER_RUN} 张卡片；同一份数据不要既出表又出图再复述。卡片里已经有的数字，回复里不要再列成表，只写结论和下一步。`,
 ].join("\n");
@@ -211,7 +209,8 @@ export function showCardTool(): KumiTool<ToolContext, typeof params, CardDetails
       const count = (shown.get(toolContext.runId) ?? 0) + 1;
       if (count > MAX_CARDS_PER_RUN) throw new Error(`这次已经展示了 ${MAX_CARDS_PER_RUN} 张卡片，把内容合并进已有卡片，或用文字说明`);
       shown.set(toolContext.runId, count);
-      const spec = parsed.spec;
+      // 模型没写、能从引用推出的声明由服务端补（期间、字段、行的日期），随卡片保存给后面的核对与界面用
+      const spec = inferFields(inferDeclarations(parsed.spec, stepSources.lookup), stepSources.lookup);
       const { card, verification } = await childSpan(
         context,
         { name: "kumi.card.verify", attributes: { toolCallId, type: spec.type } },

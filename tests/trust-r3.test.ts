@@ -57,12 +57,13 @@ test("1. q7：「上周」列声明上周、引用的却是本周那次计算（
   assert.deepEqual(periodProblems(p.spec, lookupOf("q7")), []);
 });
 
-test("1. q7 原样（两段时间、列没声明 period）：每个数字列都要声明，退回写明卡片里有哪几段时间", () => {
+test("1. q7 原样（两段时间、列没声明 period）：不要求声明、不退回；服务端按引用补上各列的期间（各列引用的那次计算）", async () => {
+  const { inferDeclarations } = await import("../shared/cards/declared.ts");
   const p = parseCardSpec(R3.q7.steps.find((s) => s.name === "show_card")!.args);
   if (!p.ok) throw new Error(p.error);
-  const ps = periodProblems(p.spec, lookupOf("q7"));
-  assert.deepEqual(ps.map((x) => [x.field, x.code]), [["data.columns[1].period", "missing"], ["data.columns[2].period", "missing"]]);
-  assert.match(ps[0].hint, /2026-10-12\.\.2026-10-16 \(call_01a1433ddd2b748c8b5a6508\)/);
+  assert.deepEqual(periodProblems(p.spec, lookupOf("q7")), []);
+  const filled = inferDeclarations(p.spec as any, lookupOf("q7")) as any;
+  assert.deepEqual(filled.data.columns.map((c: any) => c.period ?? null), [null, THIS_P, LAST_P], "「上周」列引用的是本周那次：照引用补，挂反只有模型自己声明了期间才查得出");
 });
 
 test("1. 列名写什么都不看（「10/5–10/11」写在别的列上也一样）：只按声明的期间核对", () => {

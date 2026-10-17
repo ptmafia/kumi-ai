@@ -4,7 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { parseCardSpec } from "../shared/cards/schema.ts";
-import { cardDeclaredRefusal, compareProblems, periodProblems, rowDateProblems, totalRowProblems } from "../shared/cards/declared.ts";
+import { cardDeclaredRefusal, compareProblems, inferDeclarations, periodProblems, rowDateProblems, totalRowProblems } from "../shared/cards/declared.ts";
 import { resolveCard } from "../shared/cards/resolve.ts";
 import { alignRefs } from "../shared/cards/ref-align.ts";
 import { CARD_ROW_ROLES, HIGHLIGHT_RELATIONS } from "../shared/declared/index.ts";
@@ -50,13 +50,19 @@ test("schema：取值不对就退回（_date 不是真实日期、_role 不是 t
   assert.equal(parseCardSpec({ type: "table", title: "x", limit: 0, data: { columns: [{ key: "v", label: "v", type: "number" }], rows: [] } }).ok, false);
 });
 
-test("period：只引用一段时间的卡片不要求声明；两段以上时每个数字列 / 指标项都要声明（对比值 compare.value 不算主期间）", () => {
-  const one = spec({ type: "table", title: "x", data: { columns: [{ key: "d", label: "d", type: "text" }, { key: "v", label: "v", type: "number" }], rows: [{ d: "1", v: { $ref: "a#/rows/0/value" } }] } });
-  assert.deepEqual(periodProblems(one, lookup), []);
-  const kpi = spec({ type: "kpi", title: "x", data: { items: [{ label: "Gasto", value: { $ref: "a#/total/value" }, compare: { value: { $ref: "b#/total/value" }, label: "semana anterior" } }] } });
-  assert.deepEqual(periodProblems(kpi, lookup), [], "指标卡带对比值：不要求声明");
-  const two = spec({ type: "kpi", title: "x", data: { items: [{ label: "지난주", value: { $ref: "a#/total/value" } }, { label: "지지난주", value: { $ref: "b#/total/value" } }] } });
-  assert.deepEqual(periodProblems(two, lookup).map((p) => [p.field, p.code]), [["data.items[0].period", "missing"], ["data.items[1].period", "missing"]]);
+test("period / _date 没声明：不要求、不退回；服务端从引用补（一次计算 → 它的期间；一次算两周再按列拆 → 这一列实际引用的那几天；各列同一天的行补 _date；推不出的不补）", () => {
+  const two = spec({ type: "kpi", title: "x", data: { items: [{ label: "지난주", value: { $ref: "a#/total/value" } }, { label: "지지난주", value: { $ref: "b#/total/value" } }, { label: "직접", value: 5 }] } });
+  assert.deepEqual(periodProblems(two, lookup), []);
+  const k = inferDeclarations(two as any, lookup) as any;
+  assert.deepEqual(k.data.items.map((i: any) => i.period ?? null), [LAST.period, PREV.period, null]);
+  assert.equal((two.data as any).items[0].period, undefined, "不改原来的 spec");
+  const lk = lookupOf({ c: dailyCalc("2026-09-28", 14), a: LAST });
+  const split = spec({ type: "table", title: "x", data: { columns: [{ key: "p", label: "p", type: "number" }, { key: "l", label: "l", type: "number" }, { key: "s", label: "s", type: "number" }], rows: [0, 1].map((i) => ({ p: { $ref: `c#/rows/${i}/value` }, l: { $ref: `c#/rows/${7 + i}/value` }, s: { $ref: `a#/rows/${i}/value` } })) } });
+  const t = inferDeclarations(split as any, lk) as any;
+  assert.deepEqual(t.data.columns.map((c: any) => c.period), [{ from: "2026-09-28", to: "2026-09-29" }, { from: "2026-10-05", to: "2026-10-06" }, LAST.period]);
+  assert.deepEqual(t.data.rows.map((r: any) => r._date ?? null), [null, null], "各列是不同的日子：不补");
+  const same = spec({ type: "table", title: "x", data: { columns: [{ key: "l", label: "l", type: "number" }, { key: "s", label: "s", type: "number" }], rows: [{ l: { $ref: "c#/rows/7/value" }, s: { $ref: "a#/rows/0/value" } }] } });
+  assert.equal((inferDeclarations(same as any, lk) as any).data.rows[0]._date, "2026-10-05");
 });
 
 test("period：对比值的时间比主值还晚（挂反了）→ 退回；声明的期间比引用的计算短、却引用了合计 → 退回；差值列（$calc 取两段）不按单段核对", () => {
@@ -200,9 +206,9 @@ test("界面：副标题后面按界面语言写声明的对比期间", async ()
 });
 
 test("退回文字：英文、一行一项「字段 (原因码): 修正说明」，结尾写怎么重发", () => {
-  const two = spec({ type: "kpi", title: "x", data: { items: [{ label: "a", value: { $ref: "a#/total/value" } }, { label: "b", value: { $ref: "b#/total/value" } }] } });
-  const text = cardDeclaredRefusal(periodProblems(two, lookup));
-  assert.match(text, /^Declared fields need fixing:\n- data\.items\[0\]\.period \(missing\): /);
+  const swapped = spec({ type: "kpi", title: "x", data: { items: [{ label: "a", value: { $ref: "b#/total/value" }, period: LAST.period }] } });
+  const text = cardDeclaredRefusal(periodProblems(swapped, lookup));
+  assert.match(text, /^Declared fields need fixing:\n- data\.items\[0\] \(mismatch\): /);
   assert.match(text, /call show_card again with the same title/);
 });
 

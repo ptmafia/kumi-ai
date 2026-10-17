@@ -148,7 +148,7 @@ function holderColumns(doc: unknown, at: FieldAt): { index: number; name: string
 /**
  * 卡片里列 / 指标项和引用的字段对不上的格子（KPI 的每一项、表格的每个数字列）：
  * - 声明了 field：$ref 指到的字段就是它（不是 → mismatch，写明这个字段在第几个下标）；
- * - 按下标引用「columns + 行」的结果却没声明 field → missing（列出结果里的字段与下标）；
+ * - 没声明 field 时不要求（服务端按引用补，见 inferFields）；
  * - 写成百分比的格子引用的字段是人数 / 次数 / 平均 / 时长 → mismatch（列出同一结果里的比率字段）。
  * names：这次运行里取到的编号 → 名字（转化目标 goal_id → checkout_completed），写进退回文字，让模型按名字挑
  */
@@ -177,13 +177,6 @@ export function fieldProblems(spec: { type: string; data: unknown }, lookup: Loo
         out.push({
           ...declaredError("mismatch", `${path}.field`, `"${label}" declares field ${named(declared)} but $ref ${ref.$ref} is ${named(at.name)}.` + (fix ? ` ${named(declared)} is ${fix}.` : cols.length ? ` Fields in this result (index name): ${list()}.` : ` ${named(declared)} is not in this result.`)),
           detail: { label, ref: ref.$ref, field: at.name, declared, ...(fix ? { fix } : {}) },
-        });
-        return;
-      }
-      if (!declared && at.holder !== undefined) {
-        out.push({
-          ...declaredError("missing", `${path}.field`, `"${label}" references ${ref.$ref} by column index. Declare ${path}.field as the field name this ${path.includes("items") ? "item" : "column"} shows (copied from the result's columns) so the index can be checked. Fields in this result (index name): ${list()}.`),
-          detail: { label, ref: ref.$ref, field: at.name },
         });
         return;
       }
@@ -236,4 +229,29 @@ export function displayHint(ref: unknown, lookup: Lookup, unit: string | undefin
   if (field.kinds.has("rate")) return { percent: true };
   if (field.kinds.has("duration") && field.ms) return { duration: "ms" };
   return null;
+}
+
+/**
+ * 模型没写的 field 由服务端按引用补：这一列（指标项）引用的字段名都一样时补成它（WP6 / WP7 与界面按它用）。
+ * 本体指标结果（value 等）不补，引用指到不同字段的不补。
+ */
+export function inferFields<T extends { type: string; data: Record<string, unknown> }>(spec: T, lookup: Lookup): T {
+  const doc = docOfLookup(lookup);
+  const d = structuredClone(spec.data) as Record<string, unknown>;
+  const nameOf = (refs: { $ref: string }[]): string | null => {
+    const names = new Set<string>();
+    for (const ref of refs) {
+      const { stepId, pointer } = splitRef(ref.$ref);
+      const x = doc(stepId);
+      const at = x === undefined ? null : fieldAt(x, pointer);
+      if (!at) return null;
+      names.add(at.name);
+    }
+    return names.size === 1 ? [...names][0] : null;
+  };
+  if (spec.type === "kpi" && Array.isArray(d.items))
+    for (const it of d.items) if (isObject(it) && it.field === undefined && isRef(it.value)) { const n = nameOf([it.value]); if (n) it.field = n; }
+  if (spec.type === "table" && Array.isArray(d.columns))
+    for (const c of d.columns) if (isObject(c) && c.field === undefined && NUMERIC.has(String(c.type))) { const refs = columnRefs(d.rows, String(c.key)); const n = refs.length ? nameOf(refs) : null; if (n) c.field = n; }
+  return { ...spec, data: d };
 }

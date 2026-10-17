@@ -52,6 +52,7 @@ import type { SourceRef } from "../../../shared/sources.ts";
 import { workspaceModels } from "../models.ts";
 import { modelFor } from "../../runtime.ts";
 import { demoStream } from "../../demo.ts";
+import { lockedModelId } from "../../provider-inherit.ts";
 import { registerRun, runOf, type RunRecord } from "../run-context.ts";
 import { rootRunOf } from "../run-tree.ts";
 import { toolNeedsApproval, type ToolContext } from "../tools.ts";
@@ -151,7 +152,8 @@ function ensureDemoProvider(models: MutableModels): void {
 
 /** Agent 的模型不在工作空间目录里（连接只注册了默认模型）时补一个同连接的 Model */
 function ensureAgentModel(models: MutableModels, provider: Resource, cfg: AgentConfig): { provider: string; modelId: string } {
-  const modelId = cfg.model || provider.data.model;
+  // 沿用来的连接锁定来源的模型，Agent / 「Kumi 助手」填的别的模型忽略（安全复核 2）
+  const modelId = lockedModelId(provider, cfg.model);
   const p = models.getProvider(provider.id);
   if (p && !p.getModels().some((m) => m.id === modelId)) {
     const extra: Model<Api> = { ...(modelFor(provider, modelId, cfg.maxTokens) as Model<Api>), provider: provider.id };

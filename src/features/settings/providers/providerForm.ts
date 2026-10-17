@@ -288,7 +288,7 @@ export function inheritedRow(r: Pick<Resource, "data">, o: { isDefault: boolean;
   return {
     description: ok
       ? t("沿用「{workspace}」在用的模型，Key 留在那边，这里只读", { workspace })
-      : t("「{workspace}」那边已经不让这里用了（可能换了模型或你不再是那边的所有者）。删掉它，或在提示里重新沿用。", { workspace }),
+      : t("沿用的模型已经不能在这里用了（可能那边换了模型，或授权的人不再是两边的所有者）。删掉它，或在提示里重新沿用。"),
     pills: [...(o.isDefault ? [{ tone: "ok" as const, icon: "check" as const, label: t("默认模型") }] : []), ok ? { tone: "ok" as const, icon: "check" as const, label: t("可以用") } : { tone: "warn" as const, icon: "alert" as const, label: t("用不了") }],
     menu: o.owner ? [...(o.isDefault && o.explicitDefault ? [] : (["default"] as const)), "delete" as const] : [],
   };

@@ -573,9 +573,9 @@ const dict: Record<string, string> = {
   "Kumi 还没有可用的模型，接上一个就能回答你的问题。": "Kumi doesn't have a model to use yet. Connect one and it can answer your questions.",
   "接上模型": "Connect a model",
   "这个空间在用": "In use there",
-  "「{workspace}」那边已经不让这里用了（可能换了模型或你不再是那边的所有者）。删掉它，或在提示里重新沿用。": "\"{workspace}\" no longer lets this workspace use its model (the model may have changed, or you're no longer an owner there). Delete this, or use a model again from the banner.",
   "可以用": "Available",
   "沿用「{workspace}」在用的模型，Key 留在那边，这里只读": "Uses the model \"{workspace}\" uses. The key stays there; read-only here",
   "用不了": "Unavailable",
+  "沿用的模型已经不能在这里用了（可能那边换了模型，或授权的人不再是两边的所有者）。删掉它，或在提示里重新沿用。": "This model from another workspace can no longer be used here (the model may have changed there, or the person who set it up is no longer an owner of both workspaces). Delete it, or use a model again from the banner.",
 };
 export default dict;

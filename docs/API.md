@@ -145,7 +145,7 @@
 
 | 方法 | 路径 | 用途 |
 |---|---|---|
-| POST | /providers/test | 测试还没保存的表单配置 `{ id?, name, data, secret? }`，不落库；界面的「测试并保存」先调它，通过才保存（所有者） |
+| POST | /providers/test | 测试还没保存的表单配置 `{ id?, name, data, secret? }`，不落库；界面的「测试并保存」先调它，通过才保存（所有者、登录用户，API Key 不行）。带 `id` 不带 `secret` 时只有协议、地址、内置服务商都没变才复用已存的 Key，变了 400 要求重填；`id` 是沿用来的模型时 403（改用 `POST /providers/:id/test`） |
 | POST | /providers/:id/test | 测试已保存的连接（所有者） |
 
 两个测试接口失败时回 400，`error` 是一句人话（指出该检查 API Key / 模型 ID / Base URL 哪一项，不含上游原文），`code: "provider_test_failed"`，`details: { kind, detail? }`：`kind` 为 `auth` / `quota` / `rate` / `busy` / `model` / `gateway` / `timeout` / `network` / `setting` / `status` / `unknown`；`detail` 是上游原文去掉 HTML 标签、脱敏、截到 300 字（界面「查看详情」里展开），完整原文写服务端日志（`模型连接测试失败`）。

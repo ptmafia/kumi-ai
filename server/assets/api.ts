@@ -428,6 +428,8 @@ export async function handleAssetsApi(req: IncomingMessage, res: ServerResponse,
     // meta=1：只要资产本身（页头的公开范围等），不读明细（页面正文最大 1MB）
     const metaOnly = url.searchParams.get("meta") === "1";
     const a = await getAsset(ctx, id, { includeDeleted: inTrash, ...(inTrash ? { need: "manage" as const } : {}), ...(metaOnly ? { withData: false } : {}) });
+    // 沿用别的空间的模型：不给原始引用（来源 id、授权人），给和列表一样的人话形状（安全复核 3）
+    if (!metaOnly && a.kind === "provider") a.data = await (await import("../provider-inherit.ts")).publicInheritData(ctx.workspaceId, a.data);
     h.send(res, {
       asset: await presentOne(ctx, a),
       // 模型连接的接口地址只给所有者（界面扫描 M3，与 bootstrap / GET /resources 一致）

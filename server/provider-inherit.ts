@@ -24,7 +24,8 @@ export const INHERIT_NAME = msg("「{workspace}」在用的模型");
 /** 库里存的引用（只有 id，没有地址、没有 Key） */
 export type InheritRef = { protocol: typeof INHERIT_PROTOCOL; model: ""; source: { workspaceId: string; providerId: string }; grantedBy: string };
 /** 给运行时与界面的说明（resolveInheritedProviders 把它放在 data.inherited 上） */
-export type InheritedInfo = { workspaceId: string; workspaceName: string; available: boolean };
+/** 不可用时不写来源空间名（安全复核 3）；来源 id、授权人一律不往外给 */
+export type InheritedInfo = { workspaceName?: string; available: boolean };
 
 export const isInheritRef = (d: unknown): d is InheritRef => {
   const x = d as Partial<InheritRef> | null | undefined;
@@ -36,7 +37,6 @@ export const isInheritedProvider = (r: { kind?: string; data?: unknown } | null 
 
 const sysCtx = (workspaceId: string): Context => ({ workspaceId, userId: "", role: "owner", system: true });
 const isOwnerOf = async (userId: string, workspaceId: string) => !!userId && (await repo(Memberships).existsBy({ userId, workspaceId, role: "owner" }));
-const isMemberOf = async (userId: string, workspaceId: string) => !!userId && (await repo(Memberships).existsBy({ userId, workspaceId }));
 const workspaceName = async (id: string) => (await repo(Workspaces).findOne({ where: { id }, select: { id: true, name: true } }))?.name ?? "";
 
 /** 能被沿用的连接：自带 Key 的普通连接（平台托管的「Kumi 模型」每个空间各有一条，不用沿用；沿用来的不再转手） */
@@ -49,12 +49,40 @@ const usable = (p: Resource | null | undefined): p is Resource => {
 async function sourceFor(ref: InheritRef, targetWorkspaceId: string): Promise<Resource | null> {
   if (ref.source.workspaceId === targetWorkspaceId) return null;
   if (!(await isOwnerOf(ref.grantedBy, ref.source.workspaceId))) return null;
-  if (!(await isMemberOf(ref.grantedBy, targetWorkspaceId))) return null;
+  // 安全复核 2：授权人还得是新空间的所有者——转让所有权、被降成编辑者后，别人不能继续用他另一个空间的 Key
+  if (!(await isOwnerOf(ref.grantedBy, targetWorkspaceId))) return null;
   const { getAsset } = await import("./assets/repo.ts");
   const { toResource } = await import("./store.ts");
   const a = await getAsset({ workspaceId: ref.source.workspaceId, userId: ref.grantedBy, role: "owner" }, ref.source.providerId, { kinds: ["provider"] }).catch(() => null);
   const src = a ? toResource(a) : null;
   return usable(src) ? src : null;
+}
+
+/**
+ * 沿用连接锁定来源连接的模型（安全复核 2）：Agent、「Kumi 助手」里填的别的模型一律忽略——否则编辑者可以借别人的 Key 用更贵的模型。
+ * 普通连接照旧用调用方给的（空 = 连接自己的模型）。server/runtime.ts modelFor 与 kumi-run 的 ensureAgentModel 都经过它。
+ */
+export function lockedModelId(provider: { data?: unknown }, wanted: string | undefined): string {
+  const d = provider.data as { inherited?: unknown; model?: unknown } | undefined;
+  if (d?.inherited) return String(d.model ?? "");
+  return wanted || String(d?.model ?? "");
+}
+
+/** 一键沿用的候选按「用户 + 空间」缓存 60 秒（安全复核 5：bootstrap 不每次扫一遍他管着的空间）；沿用 / 建空间后失效 */
+const CANDIDATE_TTL_MS = 60_000;
+const candidateCache = new Map<string, { at: number; value: Promise<InheritCandidate | null> }>();
+export function inheritCandidateCached(userId: string, targetWorkspaceId: string): Promise<InheritCandidate | null> {
+  const k = userId + "|" + targetWorkspaceId;
+  const hit = candidateCache.get(k);
+  if (hit && Date.now() - hit.at < CANDIDATE_TTL_MS) return hit.value;
+  if (candidateCache.size > 1000) for (const [key, v] of candidateCache) if (Date.now() - v.at >= CANDIDATE_TTL_MS) candidateCache.delete(key);
+  const value = inheritCandidate(userId, targetWorkspaceId, null).catch(() => null);
+  candidateCache.set(k, { at: Date.now(), value });
+  return value;
+}
+/** 这个用户（不传 = 全部）的候选缓存作废 */
+export function forgetInheritCandidates(userId?: string): void {
+  for (const k of [...candidateCache.keys()]) if (!userId || k.startsWith(userId + "|")) candidateCache.delete(k);
 }
 
 /** 原始引用（读库，不看权限）：这个资产不是沿用来的连接时返回 null */
@@ -76,8 +104,13 @@ export async function inheritedSecret(workspaceId: string, assetId: string): Pro
 
 /** 脱敏用：这个工作空间沿用的全部 Key（不看引用是否还有效——多遮不漏遮） */
 export async function inheritedSecretsOf(workspaceId: string): Promise<string[]> {
+  return (await inheritedSecretSources(workspaceId)).map((x) => x.key);
+}
+
+/** 同上，带来源空间（server/redact.ts 记下「谁沿用了谁」：来源换 Key 时一起刷新沿用它的空间，安全复核 4） */
+export async function inheritedSecretSources(workspaceId: string): Promise<{ key: string; sourceWorkspaceId: string }[]> {
   const rows = await repo(Assets).find({ where: { workspaceId, kind: "provider" }, select: { id: true, summary: true } });
-  const out: string[] = [];
+  const out: { key: string; sourceWorkspaceId: string }[] = [];
   const { getAsset, assetSecret } = await import("./assets/repo.ts");
   for (const r of rows) {
     if (!String(r.summary ?? "").includes(`"protocol":"${INHERIT_PROTOCOL}"`)) continue;
@@ -85,7 +118,7 @@ export async function inheritedSecretsOf(workspaceId: string): Promise<string[]>
     if (!a || !isInheritRef(a.data)) continue;
     const ref = a.data as InheritRef;
     const key = await assetSecret(sysCtx(ref.source.workspaceId), ref.source.providerId).catch(() => "");
-    if (key) out.push(key);
+    if (key) out.push({ key, sourceWorkspaceId: ref.source.workspaceId });
   }
   return out;
 }
@@ -104,10 +137,18 @@ export async function resolveInheritedProviders(list: Resource[]): Promise<Resou
     }
     const ref = r.data as InheritRef;
     const src = await sourceFor(ref, r.workspaceId);
-    const inherited: InheritedInfo = { workspaceId: ref.source.workspaceId, workspaceName: await workspaceName(ref.source.workspaceId), available: !!src };
+    const inherited: InheritedInfo = src ? { workspaceName: await workspaceName(ref.source.workspaceId), available: true } : { available: false };
     out.push({ ...r, data: src ? { ...(src.data as object), inherited } : { protocol: INHERIT_PROTOCOL, model: "", inherited }, hasSecret: !!src });
   }
   return out;
+}
+
+/** 资产接口（GET /assets/:id）给的明细：原始引用换成和列表一样的人话形状（安全复核 3） */
+export async function publicInheritData(workspaceId: string, raw: unknown): Promise<unknown> {
+  if (!isInheritRef(raw)) return raw;
+  const src = await sourceFor(raw, workspaceId);
+  const inherited: InheritedInfo = src ? { workspaceName: await workspaceName(raw.source.workspaceId), available: true } : { available: false };
+  return { protocol: INHERIT_PROTOCOL, model: "", inherited };
 }
 
 export type InheritCandidate = { workspaceId: string; workspaceName: string; providerId: string };
@@ -120,7 +161,11 @@ export async function inheritCandidate(userId: string, targetWorkspaceId: string
   if (!userId) return null;
   const owned = (await repo(Memberships).find({ where: { userId, role: "owner" }, select: { workspaceId: true } })).map((m) => m.workspaceId).filter((id) => id !== targetWorkspaceId);
   if (!owned.length) return null;
-  const rows = await repo(Workspaces).find({ where: { id: In(owned.slice(0, 500)) }, select: { id: true, name: true, createdAt: true } });
+  // 只看最近建的 50 个（安全复核 5：管着很多空间的人不至于每次扫几百个）；发起时所在的空间总在里面
+  const scan = [...new Set([...(prefer && owned.includes(prefer) ? [prefer] : []), ...owned])];
+  const rows = (await repo(Workspaces).find({ where: { id: In(scan.slice(0, 500)) }, select: { id: true, name: true, createdAt: true } }))
+    .sort((a, b) => Number(b.createdAt) - Number(a.createdAt))
+    .filter((w, i) => w.id === prefer || i < 50);
   const ws = rows.sort((a, b) => (a.id === prefer ? -1 : b.id === prefer ? 1 : Number(b.createdAt) - Number(a.createdAt)));
   const { resources } = await import("./store.ts");
   const { storedDefaultProviderId } = await import("./default-model.ts");
@@ -166,6 +211,7 @@ export async function inheritModel(ctx: Context, locale: Locale, prefer?: string
   if (created && mine) {
     const { storedDefaultProviderId, setDefaultProviderId } = await import("./default-model.ts");
     if (!pickDefaultProvider(list.filter((p) => p.id !== id && p.hasSecret), await storedDefaultProviderId(ctx.workspaceId))) await setDefaultProviderId(ctx.workspaceId, id);
+    forgetInheritCandidates(ctx.userId);
     await audit(ctx, "provider.inherit", id, { sourceWorkspaceId: cand.workspaceId, sourceId: cand.providerId });
     await audit({ ...ctx, workspaceId: cand.workspaceId }, "provider.inherited_by", cand.providerId, { targetWorkspaceId: ctx.workspaceId, targetId: id });
     const { invalidateWorkspaceSecrets } = await import("./redact.ts");

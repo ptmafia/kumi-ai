@@ -724,5 +724,7 @@ const dict: Record<string, string> = {
   "沿用的模型由来源工作空间维护，不能在这里新建或修改": "Models from another workspace are managed there and can't be created or changed here",
   "audit::沿用其他工作空间的模型": "Used a model from another workspace",
   "audit::模型被其他工作空间沿用": "Model used by another workspace",
+  "沿用的模型由来源工作空间维护，不能在这里改配置测试": "This model comes from another workspace and is managed there, so it can't be tested with changed settings here",
+  "改了服务地址或协议，请重新填写 API Key": "You changed the service address or protocol. Enter the API key again",
 };
 export default dict;

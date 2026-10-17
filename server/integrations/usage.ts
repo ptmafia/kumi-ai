@@ -10,13 +10,24 @@ import { IntegrationUsage } from "../db/entities.ts";
 import { log } from "../log.ts";
 
 const WRITE_EVERY_MS = 60_000;
+const MAX_TRACKED = 5000;
 const written = new Map<string, number>();
+
+/** 清掉已过写库间隔的去重条目；还超上限就整张清空 */
+export function pruneIntegrationUsage(now = Date.now()): void {
+  for (const [id, at] of written) if (now - at >= WRITE_EVERY_MS) written.delete(id);
+  if (written.size >= MAX_TRACKED) written.clear();
+}
+/** 内存里在去重的条目数（测试用） */
+export const integrationUsageTracked = () => written.size;
 let pending: Promise<void> = Promise.resolve();
 
 /** 记一次成功取数（不等写库完成） */
 export function markIntegrationUsed(workspaceId: string, integrationId: string, at = Date.now()): void {
   const last = written.get(integrationId) ?? 0;
   if (at - last < WRITE_EVERY_MS) return;
+  // 内存表有上限（安全复核 5）：超过就清掉已过写库间隔的条目（它们只是用来去重，清了最多多写一次库）
+  if (written.size >= MAX_TRACKED) pruneIntegrationUsage(Date.now());
   written.set(integrationId, at);
   pending = pending.then(() =>
     outsideTx(() => repo(IntegrationUsage).upsert({ integrationId, workspaceId, lastUsedAt: at }, ["integrationId"])).then(

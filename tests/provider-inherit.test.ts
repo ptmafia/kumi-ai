@@ -68,8 +68,8 @@ const cookieOf = async (userId: string) => {
 const U = await cookieOf("u_inh_u");
 const X = await cookieOf("u_inh_x");
 const LONE = await cookieOf("u_inh_lone");
-const call = async (cookie: string, path: string, method = "GET", body?: unknown, ws = A) => {
-  const r = await fetch(base + "/api" + path, { method, headers: { cookie, "x-workspace-id": ws, "content-type": "application/json", origin: base }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
+const call = async (cookie: string, path: string, method = "GET", body?: unknown, ws = A, extra: Record<string, string> = {}) => {
+  const r = await fetch(base + "/api" + path, { method, headers: { ...(cookie ? { cookie } : {}), "x-workspace-id": ws, "content-type": "application/json", origin: base, ...extra }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
   const text = await r.text();
   let json: any = null;
   try {
@@ -101,7 +101,7 @@ test("新建空间自动沿用：只读引用、库里没有 Key、设为默认�
   const p = list[0]!;
   assert.equal(p.name, "「演示 · Meta 投放盯盘」在用的模型");
   assert.equal(p.hasSecret, true);
-  assert.deepEqual((p.data as any).inherited, { workspaceId: A, workspaceName: "演示 · Meta 投放盯盘", available: true });
+  assert.deepEqual((p.data as any).inherited, { workspaceName: "演示 · Meta 投放盯盘", available: true });
   assert.equal(await storedDefaultProviderId(NEW), p.id);
   // 新空间的库里：没有密文
   const asset = await findRow("assets", { id: p.id });
@@ -131,7 +131,7 @@ test("界面拿到的是人话：没有地址、服务商、模型名（bootstra
   const boot = await call(U, "/bootstrap", "GET", undefined, NEW);
   const p = boot.body.resources.find((r: any) => r.kind === "provider" && r.data?.inherited);
   assert.ok(p);
-  assert.deepEqual(p.data, { protocol: "inherit", model: "", inherited: { workspaceId: A, workspaceName: "演示 · Meta 投放盯盘", available: true } });
+  assert.deepEqual(p.data, { protocol: "inherit", model: "", inherited: { workspaceName: "演示 · Meta 投放盯盘", available: true } });
   const one = await call(U, `/resources/${p.id}`, "GET", undefined, NEW);
   assert.equal(one.status, 200, one.text);
   for (const s of [boot.text, one.text]) {
@@ -144,7 +144,7 @@ test("越权：请求头指向自己只是编辑者的空间（别人的），�
   const ws = await newWorkspace(U, "从别人空间里建的", C);
   const list = await inheritedIn(ws);
   assert.equal(list.length, 1);
-  assert.equal((list[0]!.data as any).inherited.workspaceId, A, "只能沿用自己是所有者的空间");
+  assert.equal((list[0]!.data as any).inherited.workspaceName, "演示 · Meta 投放盯盘", "只能沿用自己是所有者的空间");
   assert.equal(await resourceSecret(ctxOf(ws), list[0]!.id), KEY);
   assert.notEqual(await resourceSecret(ctxOf(ws), list[0]!.id), OTHER_KEY);
 });
@@ -261,4 +261,131 @@ test("一键沿用（POST /providers/inherit）：所有者才行；之后 Kumi 
   const again = await call(U, "/providers/inherit", "POST", {}, W);
   assert.equal(again.body.id, r.body.id);
   assert.equal((await inheritedIn(W)).length, 1);
+});
+
+// ---------------- 独立安全复核（2026-10-17）：每条先复现再修 ----------------
+
+/** 假的「任意地址」：记下收到的 Authorization，看密钥有没有被发过去 */
+const evilSeen: string[] = [];
+const evil: Server = createServer(async (req, res) => {
+  for await (const _ of req);
+  evilSeen.push(String(req.headers.authorization ?? ""));
+  res.writeHead(401, { "content-type": "application/json" });
+  res.end("{}");
+});
+await new Promise<void>((r) => evil.listen(0, "127.0.0.1", r));
+after(() => {
+  evil.closeAllConnections();
+  evil.close();
+});
+const EVIL_URL = `http://127.0.0.1:${(evil.address() as any).port}/v1`;
+
+test("复核 1（High）：先测再存不能拿沿用连接的密钥发到任意地址；普通连接换了地址 / 协议必须带新密钥；API Key 不能调", async () => {
+  const p = (await inheritedIn(NEW))[0]!;
+  evilSeen.length = 0;
+  const viaInherit = await call(U, "/providers/test", "POST", { id: p.id, name: p.name, data: { ...providerData, baseUrl: EVIL_URL } }, NEW);
+  assert.equal(viaInherit.status, 403, viaInherit.text);
+  // 普通连接：配置没变可以复用已存的密钥；地址或协议变了没带新密钥 → 400，不发出去
+  const own = await makeProvider(U, A, "自己的连接", KEY);
+  seen.length = 0;
+  const same = await call(U, "/providers/test", "POST", { id: own, name: "自己的连接", data: providerData }, A);
+  assert.equal(same.status, 200, same.text);
+  assert.deepEqual(seen, ["Bearer " + KEY]);
+  const moved = await call(U, "/providers/test", "POST", { id: own, name: "自己的连接", data: { ...providerData, baseUrl: EVIL_URL } }, A);
+  assert.equal(moved.status, 400, moved.text);
+  const proto = await call(U, "/providers/test", "POST", { id: own, name: "自己的连接", data: { ...providerData, protocol: "anthropic", baseUrl: EVIL_URL } }, A);
+  assert.equal(proto.status, 400, proto.text);
+  assert.deepEqual(evilSeen, [], "密钥不应被发到别的地址");
+  // 所有者角色的 API Key：这个接口只对登录用户开放
+  const key = "kumi_test_pinh_" + Math.random().toString(36).slice(2);
+  await insertRow("api_keys", { id: "key_pinh", workspaceId: NEW, userId: "u_inh_u", name: "k", hash: sha(key), role: "owner", agentIds: "[]", createdAt: Date.now(), lastUsedAt: null, expiresAt: null, revokedAt: null });
+  const viaKey = await call("", "/providers/test", "POST", { id: p.id, name: p.name, data: providerData }, NEW, { authorization: `Bearer ${key}` });
+  assert.equal(viaKey.status, 403, viaKey.text);
+  assert.deepEqual(evilSeen, []);
+  assert.equal((await call(U, `/resources/${own}`, "DELETE", undefined, A)).status, 200);
+});
+
+test("复核 2a（Medium）：授权人在新空间被降成编辑者（还是成员）→ 沿用立即不可用", async () => {
+  const ws = await newWorkspace(U, "降级的空间", A);
+  const p = (await inheritedIn(ws))[0]!;
+  assert.equal(await resourceSecret(ctxOf(ws), p.id), KEY);
+  await insertRow("memberships", { workspaceId: ws, userId: "u_inh_x", role: "owner" });
+  const { repo } = await import("../server/db/data-source.ts");
+  const { Memberships } = await import("../server/db/entities.ts");
+  await repo(Memberships).update({ workspaceId: ws, userId: "u_inh_u" }, { role: "editor" });
+  assert.equal(await resourceSecret(ctxOf(ws, "u_inh_x"), p.id), "");
+  assert.equal(await kumiUsesDemoModel(ws), true);
+});
+
+test("复核 2b（Medium）：沿用连接锁定来源的模型——Agent / Kumi 设置里填的别的模型一律忽略", async () => {
+  const p = (await inheritedIn(NEW))[0]!;
+  const { modelFor } = await import("../server/runtime.ts");
+  assert.equal(modelFor(p, "openai/o3-pro", 32).id, "deepseek/deepseek-flash-latest");
+  const { lockedModelId } = await import("../server/provider-inherit.ts");
+  assert.equal(lockedModelId(p, "openai/o3-pro"), "deepseek/deepseek-flash-latest");
+  // 普通连接照旧可以换模型
+  const plain = { ...p, data: { ...providerData } };
+  assert.equal(lockedModelId(plain as any, "openai/o3-pro"), "openai/o3-pro");
+});
+
+test("复核 3（Low）：GET /assets/:id 不给原始引用（来源 id、授权人）；不可用时不写来源空间名", async () => {
+  const ws = await newWorkspace(U, "给成员看的空间", A);
+  const p = (await inheritedIn(ws))[0]!;
+  const { addMember } = await import("./helpers/apps.ts");
+  await addMember(ws, "u_inh_member", "member");
+  const M = await cookieOf("u_inh_member");
+  const r = await call(M, `/assets/${p.id}`, "GET", undefined, ws);
+  assert.equal(r.status, 200, r.text);
+  assert.deepEqual(r.body.data, { protocol: "inherit", model: "", inherited: { workspaceName: "演示 · Meta 投放盯盘", available: true } });
+  assert.ok(!r.text.includes(SRC) && !r.text.includes("grantedBy") && !r.text.includes(A), r.text);
+  const { repo } = await import("../server/db/data-source.ts");
+  const { Memberships } = await import("../server/db/entities.ts");
+  await repo(Memberships).update({ workspaceId: A, userId: "u_inh_u" }, { role: "editor" });
+  try {
+    const gone = await call(M, `/assets/${p.id}`, "GET", undefined, ws);
+    assert.deepEqual(gone.body.data, { protocol: "inherit", model: "", inherited: { available: false } });
+    const boot = await call(M, "/bootstrap", "GET", undefined, ws);
+    const row = boot.body.resources.find((x: any) => x.id === p.id);
+    assert.deepEqual(row.data, { protocol: "inherit", model: "", inherited: { available: false } });
+  } finally {
+    await repo(Memberships).update({ workspaceId: A, userId: "u_inh_u" }, { role: "owner" });
+  }
+});
+
+test("复核 4（Low）：来源换了密钥，沿用它的空间的脱敏清单立即刷新（不等 60 秒）", async () => {
+  // 不用 sk- 开头：那种按模式就会被遮，验不出清单有没有刷新
+  const NEXT = "rotatedQ7inheritKey777777";
+  const before = await workspaceRedactor(NEW);
+  assert.equal(before(`x ${KEY}`).includes(KEY), false);
+  const full = await call(U, `/resources/${SRC}`, "GET", undefined, A);
+  const put = await call(U, `/resources/${SRC}`, "PUT", { kind: "provider", name: full.body.name, data: providerData, secret: NEXT }, A);
+  assert.equal(put.status, 200, put.text);
+  try {
+    let hidden = false;
+    for (let i = 0; i < 50 && !hidden; i++) {
+      hidden = !(await workspaceRedactor(NEW))(`x ${NEXT}`).includes(NEXT);
+      if (!hidden) await new Promise((r) => setTimeout(r, 20));
+    }
+    assert.ok(hidden, "换的新密钥应在 1 秒内被沿用空间遮住");
+  } finally {
+    await call(U, `/resources/${SRC}`, "PUT", { kind: "provider", name: full.body.name, data: providerData, secret: KEY }, A);
+  }
+});
+
+test("复核 5（Low）：一键沿用的候选按用户缓存（bootstrap 不每次扫空间）、沿用后失效；集成取数记录的内存表有上限", async () => {
+  const { inheritCandidateCached, forgetInheritCandidates } = await import("../server/provider-inherit.ts");
+  const W = "ws_inh_cache";
+  await seedWorkspace({ workspaceId: W, userId: "u_inh_u", name: "缓存空间", member: false });
+  await insertRow("memberships", { workspaceId: W, userId: "u_inh_u", role: "owner" });
+  const a = await inheritCandidateCached("u_inh_u", W);
+  const b = await inheritCandidateCached("u_inh_u", W);
+  assert.ok(a && a === b, "同一个用户、同一个空间短时间内复用同一份结果");
+  forgetInheritCandidates("u_inh_u");
+  assert.notEqual(await inheritCandidateCached("u_inh_u", W), a);
+  const { markIntegrationUsed, integrationUsageTracked, pruneIntegrationUsage } = await import("../server/integrations/usage.ts");
+  const old = Date.now() - 10 * 60_000;
+  for (let i = 0; i < 3; i++) markIntegrationUsed("ws_inh_usage", `int_inh_${i}`, old);
+  assert.ok(integrationUsageTracked() >= 3);
+  pruneIntegrationUsage(Date.now());
+  assert.equal(integrationUsageTracked(), 0, "超过写库间隔的条目清掉");
 });

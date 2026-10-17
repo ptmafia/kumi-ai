@@ -902,7 +902,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       const demoModel = kumiId ? await (await import("./engine/kumi.ts")).kumiUsesDemoModel(ctx.workspaceId).catch(() => false) : false;
       // 还没有模型、而自己管着的别的空间有在用的模型：提示里给「一键沿用」（server/provider-inherit.ts），写出来自哪个空间
       const inheritFrom =
-        demoModel && ctx.role === "owner" && !ctx.apiKeyId ? ((await (await import("./provider-inherit.ts")).inheritCandidate(ctx.userId, ctx.workspaceId, null).catch(() => null))?.workspaceName ?? null) : null;
+        demoModel && ctx.role === "owner" && !ctx.apiKeyId ? ((await (await import("./provider-inherit.ts")).inheritCandidateCached(ctx.userId, ctx.workspaceId))?.workspaceName ?? null) : null;
       // @ 选择器「交给 Agent 回答」组的团队常用：Kumi 不列
       const builders = new Set(hiddenAgentIdsOf(settings));
       const { agentPicks } = await import("./recommend");
@@ -1515,6 +1515,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     }
     // 先测再存（走查 K-32）：用表单里的配置测试，不落库
     if (parts[0] === "providers" && parts[1] === "test" && parts.length === 2 && method === "POST") {
+      // 只对登录用户（安全复核 1：所有者角色的 API Key 不能拿存着的 Key 去试别的地址）
+      requireInteractive(ctx);
       requireOwner(ctx);
       const b = parse(z.object({ id: z.string().max(100).optional(), name: z.string().trim().min(1).max(80), data: z.any(), secret: z.string().max(12000).optional() }), await json(req, 150000));
       const { testProviderDraft } = await import("./runtime");

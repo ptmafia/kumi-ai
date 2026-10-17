@@ -8,7 +8,7 @@ import { inheritedRow, isInheritedResource } from "../src/features/settings/prov
 import type { Resource } from "../shared/types.ts";
 
 const p = (available: boolean): Resource =>
-  ({ id: "prv_1", workspaceId: "ws_n", kind: "provider", name: "「演示」在用的模型", data: { protocol: "inherit", model: "", inherited: { workspaceId: "ws_a", workspaceName: "演示", available } }, hasSecret: available, createdAt: 1, updatedAt: 1 }) as Resource;
+  ({ id: "prv_1", workspaceId: "ws_n", kind: "provider", name: "「演示」在用的模型", data: { protocol: "inherit", model: "", inherited: available ? { workspaceName: "演示", available } : { available } }, hasSecret: available, createdAt: 1, updatedAt: 1 }) as Resource;
 
 test("认得出沿用来的连接", () => {
   assert.equal(isInheritedResource(p(true)), true);
@@ -25,7 +25,8 @@ test("可用：说明来自哪个空间、Key 留在那边；标签只有「可�
 
 test("用不了：说清楚原因和下一步；非所有者没有操作", () => {
   const r = inheritedRow(p(false), { isDefault: false, owner: true, explicitDefault: false });
-  assert.equal(r.description, "「演示」那边已经不让这里用了（可能换了模型或你不再是那边的所有者）。删掉它，或在提示里重新沿用。");
+  assert.equal(r.description, "沿用的模型已经不能在这里用了（可能那边换了模型，或授权的人不再是两边的所有者）。删掉它，或在提示里重新沿用。");
+  assert.doesNotMatch(r.description, /演示/, "不可用时不写来源空间名");
   assert.deepEqual(r.pills.map((x) => x.label), ["用不了"]);
   assert.deepEqual(r.menu, ["default", "delete"]);
   assert.deepEqual(inheritedRow(p(true), { isDefault: false, owner: false, explicitDefault: false }).menu, []);

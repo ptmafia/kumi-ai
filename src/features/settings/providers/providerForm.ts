@@ -273,3 +273,23 @@ export function providerDeleteImpact(target: Resource, providers: Resource[], se
   if (isDefault) return [next ? t("这是工作空间的默认模型。删除后默认模型改为「{name}」。", { name: nameOf(next) }) : t("这是工作空间的默认模型。删除后没有可用的默认模型，新建 Agent 时要自己选连接。")];
   return [next ? t("Kumi 正在用它。删除后 Kumi 改用工作空间默认模型「{name}」。", { name: nameOf(next) }) : t("Kumi 正在用它。删除后没有可用的模型连接，Kumi 只能用演示模式回答。")];
 }
+
+/** 沿用别的空间的模型（server/provider-inherit.ts；乔布斯评审 P0-2）：data.inherited 有值 */
+export const isInheritedResource = (r: Pick<Resource, "kind" | "data">): boolean => r.kind === "provider" && !!(r.data as { inherited?: unknown } | undefined)?.inherited;
+
+/**
+ * 模型连接页里沿用来的那一行：人话说明来自哪个空间、Key 留在那边；不写服务商、协议、模型名；用不了时写原因与下一步。
+ * 只读：所有者能设为默认、删除（不想再沿用时），不能编辑、测试、复制。
+ */
+export function inheritedRow(r: Pick<Resource, "data">, o: { isDefault: boolean; owner: boolean; explicitDefault: boolean }): { description: string; pills: Pill[]; menu: ("default" | "delete")[] } {
+  const inh = (r.data as { inherited?: { workspaceName?: string; available?: boolean } } | undefined)?.inherited ?? {};
+  const workspace = inh.workspaceName ?? "";
+  const ok = inh.available !== false;
+  return {
+    description: ok
+      ? t("沿用「{workspace}」在用的模型，Key 留在那边，这里只读", { workspace })
+      : t("「{workspace}」那边已经不让这里用了（可能换了模型或你不再是那边的所有者）。删掉它，或在提示里重新沿用。", { workspace }),
+    pills: [...(o.isDefault ? [{ tone: "ok" as const, icon: "check" as const, label: t("默认模型") }] : []), ok ? { tone: "ok" as const, icon: "check" as const, label: t("可以用") } : { tone: "warn" as const, icon: "alert" as const, label: t("用不了") }],
+    menu: o.owner ? [...(o.isDefault && o.explicitDefault ? [] : (["default"] as const)), "delete" as const] : [],
+  };
+}

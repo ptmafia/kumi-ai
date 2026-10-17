@@ -54,6 +54,9 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   // 模型连接复制到另一个工作空间（server/provider-copy.ts）：两边各一条，只有 id、名称、带没带 API Key
   "provider.copy_out": msg("audit::把模型连接复制到其他工作空间"),
   "provider.copy_in": msg("audit::从其他工作空间复制来模型连接"),
+  // 新空间只读沿用别的空间的模型（server/provider-inherit.ts）：新空间与来源空间各一条，只有 id
+  "provider.inherit": msg("audit::沿用其他工作空间的模型"),
+  "provider.inherited_by": msg("audit::模型被其他工作空间沿用"),
   "integration.credentials.clear": msg("audit::清除系统集成凭据"),
   "integration.authorize.start": msg("audit::发起系统集成授权"),
   "integration.authorize.complete": msg("audit::完成系统集成授权"),

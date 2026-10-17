@@ -305,7 +305,7 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
           />
         )}
         <div className="flex flex-col gap-2">
-          {/* Kumi 会落到演示模型时（还没有能用的模型）：输入框上方说清楚，所有者可以就地添加或从其他工作空间复制；@ 了别的 Agent 时这一条不由 Kumi 回答 */}
+          {/* Kumi 会落到演示模型时（真没有能用的模型；新空间默认沿用创建者别的空间的模型）：输入框上方一句人话、一个下一步；@ 了别的 Agent 时这一条不由 Kumi 回答 */}
           {!mentioned && <NoModelBanner data={data} refresh={refresh} />}
           <Composer
             value={draft}

@@ -469,7 +469,7 @@ export async function handleAssetsApi(req: IncomingMessage, res: ServerResponse,
   // 已经在回收站里的，普通 DELETE 是无操作（双击、过期列表、并发两次都不会变成彻底删除）——彻底删除只经 ?purge=1（产品稳定性审查 I1）
   if (method === "DELETE") {
     const a = await getAsset(ctx, id, { need: "manage", includeDeleted: true, withData: false });
-    assertNotPlatformManaged(ctx, a);
+    assertNotPlatformManaged(ctx, a, { removing: true });
     const purge = url.searchParams.get("purge") === "1" || !TRASHABLE.has(a.kind);
     if (!purge && a.deletedAt) {
       h.send(res, { ok: true, purged: false });

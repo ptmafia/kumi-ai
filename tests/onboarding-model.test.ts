@@ -59,8 +59,8 @@ test("testSuccessText：成功提示不再是模型回复原文", () => {
   assert.equal(testSuccessText("## Summary Conversion rate dropped…"), "连接成功，模型可以正常回答");
 });
 
-test("「还没有接模型」提示：所有者的「添加模型连接」直接打开添加表单", () => {
-  assert.deepEqual(noModelBanner({ demoModel: true, role: "owner", canCopy: false })?.actions, ["add"]);
+test("「还没有可用的模型」提示：所有者的「接上模型」直接打开添加表单", () => {
+  assert.deepEqual(noModelBanner({ demoModel: true, role: "owner" })?.actions.map((a) => a.kind), ["add"]);
   assert.equal(toHash({ name: "settings", tab: "models", add: true }), "#/settings/models?add=1");
   assert.match(readFileSync(new URL("../src/features/settings/providers/NoModelBanner.tsx", import.meta.url), "utf8"), /toHash\(\{ name: "settings", tab: "models", add: true \}\)/);
 });

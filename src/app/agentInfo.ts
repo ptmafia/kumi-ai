@@ -1,12 +1,16 @@
 import type { AgentConfig, Resource } from "../../shared/types";
 import { t } from "@/lib/i18n";
 
-/** 模型标签（基线 §2）：演示模式 → "演示模型"；否则依次取 Agent 覆盖的模型名、连接的默认模型、"模型未配置"。 */
+/**
+ * 模型标签（基线 §2）：演示模式 → "演示模型"；否则写模型连接的名称（人话，不写服务商给的模型名——乔布斯评审 P0-2「界面不露供应商名」），
+ * 连接不在了写"模型未配置"。Kumi 返回空串：它用哪条连接按「Kumi 助手」设置与工作空间默认现算，行上的 providerId 不算数。
+ */
 export function agentModelLabel(agent: Resource<AgentConfig>, resources: Resource[]): string {
   const d = agent.data ?? ({} as AgentConfig);
+  if (d.system === "kumi") return "";
   if (d.providerId === "demo") return t("演示模型");
   const provider = resources.find((r) => r.kind === "provider" && r.id === d.providerId);
-  return d.model || (provider?.data as { model?: string } | undefined)?.model || t("模型未配置");
+  return provider?.name || t("模型未配置");
 }
 
 export function agentCapabilities(agent: Resource<AgentConfig>) {

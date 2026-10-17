@@ -944,6 +944,12 @@ export async function runModelFor(ctx: Context, cfg: AgentConfig): Promise<{ pro
 
 /** 演示模式的回复：按 Agent 绑定的第一个技能与指标工具（与旧 harness 的 skills[0] 同口径）；返回清理函数 */
 export async function setDemoStream(ctx: Context, cfg: AgentConfig, tc: ToolContext, providerSid: string): Promise<() => void> {
+  // Kumi 落到演示模型 = 工作空间还没有可用的模型（乔布斯评审 P0-2）：不演示技能与示例工具，只回一句人话和一个下一步（server/demo.ts NO_MODEL）。
+  // 显式选了演示模型的自建 Agent 照旧走演示流程
+  if (cfg.system === "kumi") {
+    demoConfigs.set(providerSid, demoStream(undefined, undefined, { noModel: true }) as unknown as ProviderStreams["stream"]);
+    return () => void demoConfigs.delete(providerSid);
+  }
   let metricsTool: string | undefined;
   for (const tid of cfg.toolIds ?? []) {
     const r = await resource(ctx, tid, "tool").catch(() => null);

@@ -302,6 +302,13 @@ export async function collectWorkspaceSecrets(workspaceId: string): Promise<stri
       }
     }
   }
+  // 沿用别的空间的模型（server/provider-inherit.ts）：Key 不在本空间的库里，但运行时会用到，同样要遮
+  try {
+    const { inheritedSecretsOf } = await import("./provider-inherit.ts");
+    out.push(...(await inheritedSecretsOf(workspaceId)));
+  } catch {
+    // 取不到时只靠模式兜底
+  }
   // 系统集成每个人的凭据（integration_credentials）：同样是信封
   for (const enc of await integrationCredentialSecrets(workspaceId)) {
     const raw = decrypted(enc);

@@ -306,8 +306,8 @@ export type RuleNoticeData = {
   typeTitle?: string;
   event: "enter" | "leave";
   count: number;
-  /** 最多 RULE_NOTIFY_LIST_MAX 个 */
-  items: { oid: string; title: string }[];
+  /** 最多 RULE_NOTIFY_LIST_MAX 个；values 是这次检查算出的数（「metric:<指标>@<期间>」/「daysInRow:…」→ 值），首页「今天」与对话复用它，不重算 */
+  items: { oid: string; title: string; values?: Record<string, number | null> }[];
   /** N6：有 Agent 分析 / 准备动作时的会话（只给创建者的那条带：会话是创建者的） */
   sessionId?: string;
   /** N6：这次除了通知还做了什么（只给创建者的那条带）；expired = 准备的动作过期了、没有执行 */

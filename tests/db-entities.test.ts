@@ -15,7 +15,7 @@ test("两种方言产出同样的表集合与列集合", () => {
   assert.deepEqual(shape("postgres"), sqlite);
 });
 
-test("共 100 张表", () => {
+test("共 101 张表", () => {
   // A-2 新增 interrupted_effects（15 → 16）；Phase 7 新增 spans（16 → 17）；Phase 10 新增 run_commands（17 → 18）、
   // session_meta / session_commits（18 → 20）；应用即扩展的 app_installs / app_data（20 → 22）；应用商店 store_listings（22 → 23）；应用令牌 app_tokens（23 → 24）；
   // 会话沙箱 session_sandboxes、发布锁 publish_locks（24 → 26）；成员邀请 invites（26 → 27）；系统键值 system_meta（27 → 28）；
@@ -42,7 +42,8 @@ test("共 100 张表", () => {
   // 文件正文持有人 blob_holders（迁移 1758000064000，产品稳定性审查 C1，92 → 93）
   // Kumi 作为 MCP 服务端：oauth_clients、oauth_requests、oauth_codes、oauth_grants、oauth_tokens、mcp_confirmations（迁移 1758000070000，93 → 99）
   // 首页「今天」的检测结果与偏好 home_today（迁移 1758000071500，99 → 100）
-  assert.equal(buildEntities("better-sqlite3").length, 100);
+  // 系统集成最近一次成功取数 integration_usage（迁移 1758000073200，乔布斯评审 P2-9，100 → 101）
+  assert.equal(buildEntities("better-sqlite3").length, 101);
 });
 
 test("messages 与 audit 以自增 seq 为主键，id 降为唯一列", () => {

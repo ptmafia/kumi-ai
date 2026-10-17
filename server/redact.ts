@@ -302,6 +302,17 @@ export async function collectWorkspaceSecrets(workspaceId: string): Promise<stri
       }
     }
   }
+  // 沿用别的空间的模型（server/provider-inherit.ts）：Key 不在本空间的库里，但运行时会用到，同样要遮
+  try {
+    const { inheritedSecretSources } = await import("./provider-inherit.ts");
+    for (const x of await inheritedSecretSources(workspaceId)) {
+      out.push(x.key);
+      // 记下「谁沿用了谁」：来源空间的密钥一变，沿用它的空间一起刷新（安全复核 4）
+      (inheritors.get(x.sourceWorkspaceId) ?? inheritors.set(x.sourceWorkspaceId, new Set()).get(x.sourceWorkspaceId)!).add(workspaceId);
+    }
+  } catch {
+    // 取不到时只靠模式兜底
+  }
   // 系统集成每个人的凭据（integration_credentials）：同样是信封
   for (const enc of await integrationCredentialSecrets(workspaceId)) {
     const raw = decrypted(enc);
@@ -389,8 +400,11 @@ export async function workspaceRedactor(workspaceId: string): Promise<Redactor> 
  * 不会读到提交前的旧值。省略 workspaceId
  * 表示所有已缓存的工作区。
  */
+/** 来源空间 → 沿用它的模型的空间（collectWorkspaceSecrets 加载时记下；只用来连带刷新，多记不会漏遮） */
+const inheritors = new Map<string, Set<string>>();
+
 export function invalidateWorkspaceSecrets(workspaceId?: string): void {
-  const ids = workspaceId ? [workspaceId] : [...cache.keys()];
+  const ids = workspaceId ? [workspaceId, ...(inheritors.get(workspaceId) ?? [])] : [...cache.keys()];
   for (const id of ids) {
     const e = cache.get(id);
     if (!e) continue;

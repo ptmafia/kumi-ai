@@ -1,6 +1,6 @@
 import type { Session } from "../../shared/types";
 import type { Role } from "./permissions";
-import { t } from "@/lib/i18n";
+import { localeTag, t } from "@/lib/i18n";
 import { plainTitle } from "../../shared/session-title.ts";
 import { DEBUG_SESSION_SOURCE, sessionKind } from "../../shared/session-kind.ts";
 
@@ -11,6 +11,27 @@ export const sessionDisplayName = (s: Pick<Session, "name">): string => plainTit
 export const DEBUG_PREFIX = t(DEBUG_SESSION_SOURCE);
 
 export type SessionGroup = { label: string; items: Session[] };
+
+/**
+ * 同名会话的区分（乔布斯评审 P1-10：「主推商品库存现状」「Regina Pro…」在侧栏里一模一样出现好几条）：列表里名字相同的会话
+ * 各给一个开始时间——今天的写「09:38」，更早的写「10/16 09:38」；名字不重复的不给。纯函数（now 可指定，测试用）。
+ */
+export function sameNameHints(sessions: readonly Pick<Session, "id" | "name" | "createdAt">[], now = Date.now()): Map<string, string> {
+  const count = new Map<string, number>();
+  for (const s of sessions) count.set(sessionDisplayName(s), (count.get(sessionDisplayName(s)) ?? 0) + 1);
+  const today = new Date(now);
+  today.setHours(0, 0, 0, 0);
+  const tag = localeTag();
+  const time = (at: number, seconds = false) =>
+    at >= today.getTime()
+      ? new Date(at).toLocaleTimeString(tag, { hour: "2-digit", minute: "2-digit", ...(seconds ? { second: "2-digit" } : {}), hour12: false })
+      : new Date(at).toLocaleString(tag, { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", ...(seconds ? { second: "2-digit" } : {}), hour12: false });
+  const dup = sessions.filter((s) => (count.get(sessionDisplayName(s)) ?? 0) > 1);
+  // 同名、又在同一分钟开始的：精确到秒才分得开
+  const seen = new Map<string, number>();
+  for (const s of dup) seen.set(`${sessionDisplayName(s)}\u0000${time(s.createdAt)}`, (seen.get(`${sessionDisplayName(s)}\u0000${time(s.createdAt)}`) ?? 0) + 1);
+  return new Map(dup.map((s) => [s.id, time(s.createdAt, (seen.get(`${sessionDisplayName(s)}\u0000${time(s.createdAt)}`) ?? 0) > 1)] as const));
+}
 
 export function groupSessionsByDate(sessions: Session[], now: number, limit = 30): SessionGroup[] {
   const d = new Date(now);

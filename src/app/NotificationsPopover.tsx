@@ -226,7 +226,8 @@ const RULE_ACTION_LABEL: Record<RuleNoticeAction, () => string> = { open: () => 
 /** 一条通知（纯展示，可静态渲染测试） */
 export function NotificationRow({ item, onOpen }: { item: NotificationItem; onOpen: () => void }) {
   const target = notificationTarget(item);
-  const kind = ASSET_KIND_LABEL[item.data.assetKind as AssetKind];
+  // 自动规则的提醒：来源写「你的提醒」（不写「本体」这种后台叫法）
+  const kind = item.kind === "ontology_rule" || item.kind === "ontology_rule_paused" ? t("你的提醒") : ASSET_KIND_LABEL[item.data.assetKind as AssetKind];
   // 「已删除」「无权限」只说资产：角色变化这类本来就没有去处的通知不算；现在看不到了（撤销了分享）写「无权限」，不写已删除
   const gone = !target && !!item.assetId;
   const meta = [kind, formatTime(item.createdAt), gone ? (item.unavailable === "no_access" ? t("无权限") : t("state::已删除")) : ""].filter(Boolean).join(" · ");

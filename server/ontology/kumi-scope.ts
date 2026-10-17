@@ -130,6 +130,9 @@ export function deferOntologyActions(tc: ToolContext): void {
   tc.deferred = [...(tc.deferred ?? []).filter((g) => g.family !== "ontology"), ...groups.values()];
 }
 
+/** 首页「今天」点进来的那一条（server/engine/today-answer.ts）：那套本体（和公共本体）的动作在这次运行里要能用 */
+export const activateOntologyActions = (tc: ToolContext, context: ChordContext, ids: string[]): Promise<void> => activateActions(tc, context, ids);
+
 /** 用到一套本体时激活它（和公共本体）的动作工具；没有 lane（测试里手搓的工具上下文）时什么都不做 */
 async function activateActions(tc: ToolContext, context: ChordContext, ids: string[]): Promise<void> {
   const names = (tc.deferred ?? []).filter((g) => g.family === "ontology" && ids.includes(g.key)).flatMap((g) => g.tools.map((t) => t.name)).filter((n) => tc.labels.has(n));

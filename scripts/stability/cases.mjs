@@ -47,6 +47,52 @@ async function qa(kase, ctx) {
   return { sessionId: sid, runIds: [st.runId], st, col, problems };
 }
 
+
+// ---------------------------------------------------------------- 首页「今天」进对话（fix/jobs-today，乔布斯评审 P0-1 / P0-5）
+
+/**
+ * 给所有者造一条「今天」的规则提醒（门槛 Meta 的 4 个活动，其中 1 个本来就暂停了），等后台把首页「今天」算好；返回首页上这一条
+ * （按被测 worktree 自己的 shared/today.ts 写按钮句子：基线是旧的长句，修后是短句）。同一个服务只造一次
+ */
+let todaySeeded = null;
+async function seedToday(ctx) {
+  const c = await ctx.client("owner", "zh");
+  if (todaySeeded?.base === ctx.srv.base) return { c, ...todaySeeded };
+  const { GATE_META } = await import(W_ROOT + "/scripts/gate/fake-platforms.ts");
+  const { objectId } = await import(W_ROOT + "/shared/ontology/ids.ts");
+  const owner = dbAll("SELECT userId FROM memberships WHERE workspaceId = ? AND role = 'owner'", WS)[0].userId;
+  const core = dbAll("SELECT id FROM assets WHERE workspaceId = ? AND kind = 'ontology' AND deletedAt IS NULL AND summary LIKE '%\"layer\":\"core\"%'", WS)[0]?.id;
+  const picks = [...GATE_META.filter((x) => x.status === "ACTIVE").slice(0, 3), ...GATE_META.filter((x) => x.status !== "ACTIVE").slice(0, 1)];
+  const now = Date.now();
+  dbRun("DELETE FROM notifications WHERE id = 'ntf_stab_today'");
+  dbRun("DELETE FROM onto_rules WHERE id = 'r_stab_today'");
+  dbRun("DELETE FROM home_today WHERE workspaceId = ? AND userId = ?", WS, owner);
+  dbRun(
+    "INSERT INTO onto_rules (id, workspaceId, ontologyId, createdBy, title, \"when\", \"check\", \"then\", limits, status, snoozedUntil, expiresAt, pausedReason, failures, followers, muted, snoozes, nextCheckAt, lastCheckAt, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, '[]', '{}', 'active', NULL, NULL, NULL, 0, '[]', '[]', '{}', ?, NULL, ?, ?)",
+    "r_stab_today", WS, core, owner, "Meta 活动 ROAS 连续走低", JSON.stringify({ type: "campaign", where: "metric('platform_roas', 'yesterday') < 1" }), "daily@09:00", now + 86_400_000, now, now,
+  );
+  const items = picks.map((x, i) => ({ oid: objectId(WS, "campaign", `meta|${x.id}`), title: x.name, values: { "metric:platform_roas@yesterday": 0.6 + i / 10 } }));
+  dbRun("INSERT INTO notifications (id, workspaceId, userId, kind, actorId, assetId, data, createdAt, readAt) VALUES ('ntf_stab_today', ?, ?, 'ontology_rule', 'system', ?, ?, ?, NULL)", WS, owner, core, JSON.stringify({ name: "公共本体", assetKind: "ontology", ruleId: "r_stab_today", runId: "rr_stab", title: "Meta 活动 ROAS 连续走低", typeTitle: "广告活动", event: "enter", count: items.length, items }), now - 3_600_000);
+  let rule = null;
+  for (let i = 0; i < 60 && !rule; i++) {
+    const r = await c.api("/home/today");
+    if (r.status === "ready") rule = r.items.find((x) => x.kind === "rule" && x.data.ruleId === "r_stab_today") ?? null;
+    if (!rule) await sleep(3000);
+  }
+  if (!rule) throw new Error("首页「今天」没算出规则提醒");
+  todaySeeded = { base: ctx.srv.base, rule, active: picks.filter((x) => x.status === "ACTIVE").length };
+  return { c, ...todaySeeded };
+}
+const W_ROOT = process.env.STAB_W || new URL("../..", import.meta.url).pathname.replace(/\/$/, "");
+/** 首页上这一条的某个按钮发给 Kumi 的那句话（被测 worktree 自己的写法） */
+async function todayPrompt(rule, id) {
+  const { todayView } = await import(W_ROOT + "/shared/today.ts");
+  const { translate } = await import(W_ROOT + "/shared/i18n/index.ts");
+  const v = todayView(rule, { tr: (s, p) => translate("zh", s, p), locale: "zh", now: Date.now(), timeZone: "Asia/Shanghai" });
+  return v.actions.find((a) => a.id === id)?.prompt ?? null;
+}
+const ASK_ID = /编号|campaign ?id|活动 ?id|\bID\b|贴给我|提供.*(编号|ID)/i;
+
 // ---------------------------------------------------------------- 1 问数
 
 /** 假平台的近 7 天（按 lib 启动时的「今天」现算） */
@@ -500,6 +546,48 @@ export const CASES = [
       return { sessionId: sid, runIds: extraRuns, st, col, problems, extra: { writes: wr.count, approvals: st.approvals.map((a) => a.tool) } };
     },
   })),
+
+
+  // 首页「今天」进对话（fix/jobs-today）：TD-pause 点「准备暂停」——一张确认卡、只暂停没暂停的、不问编号；TD-overview 问「今天有什么要注意的」
+  { id: "TD-pause", cap: 5, serial: true,
+    async run(ctx) {
+      await fakeCtl("reset");
+      const { c, rule, active } = await seedToday(ctx);
+      const input = await todayPrompt(rule, "prepare_pause");
+      const sid = (await c.api("/sessions", "POST", {})).id;
+      ctx.created("TD-pause", c, sid);
+      const st = await turn(c, sid, input, { onAsk: "answer", onApproval: "approve", timeoutMs: 240000 });
+      await sleep(500);
+      const wr = await fakeCtl("writes?platform=meta");
+      const col = await collect(c, sid, [st.runId]);
+      const problems = [];
+      if (st.outcome === "timeout") problems.push(F("卡死/超时", `运行 ${Math.round(st.totalMs / 1000)}s 没结束`));
+      if (!st.approvals.length) problems.push(F("写操作没出确认卡", `工具：${col.trace.tools.map((x) => x.name).join("、")}`));
+      if (st.approvals.length > 1) problems.push(F("确认不止一次", `出了 ${st.approvals.length} 张确认卡`));
+      if (wr.count !== active) problems.push(F("暂停数不对", `假 Meta 收到 ${wr.count} 次写请求（期望 ${active}：已经暂停的不再暂停）`));
+      const asked = (st.asks ?? []).map((a) => JSON.stringify(a)).join("\n") + "\n" + (col.trace.reply ?? "");
+      if ((st.asks ?? []).length && ASK_ID.test(asked)) problems.push(F("让人找编号", asked.match(ASK_ID)?.[0] ?? ""));
+      problems.push(...commonChecks(col.trace, col.messages));
+      return { sessionId: sid, runIds: [st.runId], st, col, problems, extra: { writes: wr.count, approvals: st.approvals.map((a) => a.tool), input } };
+    } },
+  { id: "TD-overview", cap: 1, user: "owner",
+    async run(ctx) {
+      const { c, rule } = await seedToday(ctx);
+      const sid = (await c.api("/sessions", "POST", {})).id;
+      ctx.created("TD-overview", c, sid);
+      const st = await turn(c, sid, "今天有什么要注意的？", { onAsk: "answer", onApproval: "stop", timeoutMs: 240000 });
+      const col = await collect(c, sid, [st.runId]);
+      const t = col.trace;
+      const problems = [];
+      if (st.outcome === "timeout") problems.push(F("卡死/超时", `运行 ${Math.round(st.totalMs / 1000)}s 没结束`));
+      if (st.status === "failed" || st.status === "error") problems.push(F("运行失败", String(col.runs[0]?.error ?? st.status).slice(0, 200)));
+      const s = textOf(t);
+      // 首页「今天」最重要的那条要说到（规则提醒：几个活动 ROAS 走低）
+      if (!/ROAS/.test(s) || !hasNum(s, rule.data.count)) problems.push(F("没说到首页的提醒", s.slice(0, 200)));
+      if (!s.trim()) problems.push(F("没有回答", ""));
+      problems.push(...commonChecks(t, col.messages));
+      return { sessionId: sid, runIds: [st.runId], st, col, problems };
+    } },
 
   // 6 插话与取消（编辑者）
   { id: "S1-steer", cap: 6, serial: true,

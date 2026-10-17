@@ -64,9 +64,12 @@ export function ResourceRow({
       </span>
       <div className="min-w-0 flex-1">
         <p className="m-0 truncate text-ui font-semibold text-ink">{name}</p>
-        <p className={cn("m-0 truncate text-caption", description.tone === "err" ? "text-err-fg" : "text-ink-3", description.mono && "font-mono")} title={description.text || undefined}>
-          {description.text}
-        </p>
+        {/* 没有说明时不占一行（系统集成卡片只留名称与人话状态，说明收进详情：乔布斯评审 P2-9） */}
+        {description.text && (
+          <p className={cn("m-0 truncate text-caption", description.tone === "err" ? "text-err-fg" : "text-ink-3", description.mono && "font-mono")} title={description.text}>
+            {description.text}
+          </p>
+        )}
         <Pills pills={pills} />
         {hint && <div className="mt-1.5 text-caption text-ink-3">{hint}</div>}
       </div>

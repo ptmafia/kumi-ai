@@ -7,11 +7,12 @@ import { resyncOutcome } from "../src/features/conversation/resync.ts";
 const provider = { id: "p1", kind: "provider", name: "团队默认模型", data: { model: "gpt-5" } } as any;
 const agent = (data: any) => ({ id: "a", kind: "agent", name: "A", data }) as any;
 
-test("agentModelLabel：演示模式、Agent 覆盖模型名、沿用连接的默认模型、都没有时", () => {
+test("agentModelLabel：写模型连接的名称，不写服务商给的模型名（乔布斯评审 P0-2）；Kumi 不写（它用哪个由设置现算）", () => {
   assert.equal(agentModelLabel(agent({ providerId: "demo" }), [provider]), "演示模型");
-  assert.equal(agentModelLabel(agent({ providerId: "p1", model: "gpt-5-mini" }), [provider]), "gpt-5-mini");
-  assert.equal(agentModelLabel(agent({ providerId: "p1", model: "" }), [provider]), "gpt-5");
+  assert.equal(agentModelLabel(agent({ providerId: "p1", model: "gpt-5-mini" }), [provider]), "团队默认模型");
+  assert.equal(agentModelLabel(agent({ providerId: "p1", model: "" }), [provider]), "团队默认模型");
   assert.equal(agentModelLabel(agent({ providerId: "gone", model: "" }), [provider]), "模型未配置");
+  assert.equal(agentModelLabel(agent({ providerId: "demo", system: "kumi" }), [provider]), "");
 });
 
 test("agentCapabilities 与 isDemoAgent（老数据缺字段按 0 处理）", () => {

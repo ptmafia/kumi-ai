@@ -26,13 +26,24 @@ export function shownColumns(columns: TableColumn[], rows: TableRow[]): TableCol
 }
 
 /**
- * 放得下几列：按宽度、最多 6 列，其余收进每行的「更多」。挑列的顺序：priority（模型给用户问到的指标标 1）→ 第一列（行的名字）→
+ * 行名那一列（「哪个活动」）：第一个文字列；没有文字列时第一列。名次、序号这类数字列排在它前面也不算。
+ */
+export function nameColumnKey(columns: readonly TableColumn[]): string | undefined {
+  return (columns.find((c) => !NUMERIC.has(c.type) && c.type !== "link") ?? columns[0])?.key;
+}
+
+/**
+ * 放得下几列：按宽度、最多 6 列，其余收进每行的「更多」。行名那一列永远留着（乔布斯评审 P1-5：390 宽下活动名被收进「更多」，
+ * 只剩 ROAS、花费两列，看不出是哪个活动）；其余挑列的顺序：priority（模型给用户问到的指标标 1，只决定数字列的去留）→ 第一列 →
  * 数字列（数字是卡片要回答的东西，真实模型走查 8：单次互动成本、粉丝数、报价被文字列挤进「更多」）→ 其余按列顺序。显示时仍按原来的列顺序。
  */
 export function visibleColumns(columns: TableColumn[], width: number, selectable: boolean): { shown: TableColumn[]; hidden: TableColumn[] } {
   const room = Math.max(1, Math.min(MAX_COLS, Math.floor((width - (selectable ? 36 : 0) - 32) / MIN_COL)));
+  const name = nameColumnKey(columns);
   const bucket = (c: TableColumn, i: number) => (i === 0 ? 0 : NUMERIC.has(c.type) ? 1 : 2);
-  const ranked = columns.map((c, i) => ({ c, i })).sort((a, b) => (a.c.priority ?? 2) - (b.c.priority ?? 2) || bucket(a.c, a.i) - bucket(b.c, b.i) || a.i - b.i);
+  const ranked = columns
+    .map((c, i) => ({ c, i }))
+    .sort((a, b) => Number(b.c.key === name) - Number(a.c.key === name) || (a.c.priority ?? 2) - (b.c.priority ?? 2) || bucket(a.c, a.i) - bucket(b.c, b.i) || a.i - b.i);
   const keep = new Set(ranked.slice(0, room).map((x) => x.c.key));
   return { shown: columns.filter((c) => keep.has(c.key)), hidden: columns.filter((c) => !keep.has(c.key)) };
 }

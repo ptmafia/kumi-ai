@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { ChevronRight, Network, PencilLine, Plus, RotateCcw, Sparkles } from "lucide-react";
+import { ChevronDown, ChevronRight, ChevronUp, Network, PencilLine, Plus, RotateCcw, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { api, post } from "@/api";
 import { go } from "@/app/useRoute";
@@ -17,7 +17,7 @@ import type { Bootstrap } from "../../../shared/types";
 import { buildOntology, loadOntology, loadOverview } from "./api";
 import { BusinessSummary } from "./BusinessSummary";
 import { useBenchmarkQuestions } from "./benchmark";
-import { COUNT, filterScenarios, scenarioCounts, summaryStatus } from "./model";
+import { COUNT, filterScenarios, listDetailsToggleLabel, scenarioCounts, summaryStatus } from "./model";
 import { LoadFailed, SectionHead, StatusLine } from "./parts";
 import { NewScenarioDialog } from "./NewScenarioDialog";
 import { TemplateDialog } from "./TemplateDialog";
@@ -38,6 +38,13 @@ export function OntologyPage({ data }: { data: Bootstrap }) {
   const [q, setQ] = useState("");
   const [scope, setScope] = useState<"all" | "mine">("all");
   const [creating, setCreating] = useState(false);
+  // 版本、未发布的修改、待处理、引用公共类型：对营销人默认收起，展开才显示（乔布斯评审 P2-10）；本机记住选择
+  const [details, setDetails] = useState(() => readDetails());
+  const toggleDetails = () =>
+    setDetails((v) => {
+      writeDetails(!v);
+      return !v;
+    });
   const [starting, setStarting] = useState(false);
   /** 新建场景本体：交给 Kumi 一步步问（搭建模式，target.layer = scenario） */
   const newScenario = () => buildOntology(t("帮我新建一个场景本体，用来分析"), { layer: "scenario" });
@@ -116,7 +123,13 @@ export function OntologyPage({ data }: { data: Bootstrap }) {
         ) : (
           <>
             {coreDetail && <BusinessSummary def={coreDetail.data.published ?? coreDetail.data.draft} published={coreDetail.data.v > 0} benchmarks={benchmarks} questionsOnly />}
-            <CoreCard core={core} />
+            <div className="-mb-3 flex justify-end">
+              <Button size="sm" variant="ghost" aria-expanded={details} onClick={toggleDetails} data-ontology-details-toggle>
+                {details ? <ChevronUp /> : <ChevronDown />}
+                {listDetailsToggleLabel({ expanded: details, pending: core.pending ?? 0, editable })}
+              </Button>
+            </div>
+            <CoreCard core={core} details={details} />
             <section aria-labelledby="ontology-scenarios" className="flex flex-col gap-3">
               <SectionHead
                 title={t("场景本体")}
@@ -180,7 +193,7 @@ export function OntologyPage({ data }: { data: Bootstrap }) {
               ) : (
                 <ul id="ontology-scenarios" aria-label={t("场景本体")} className="m-0 flex list-none flex-col rounded-lg border border-border-soft bg-surface p-0">
                   {scenarios.map((s) => (
-                    <ScenarioRow key={s.id} s={s} owner={nameOf(s.ownerId)} />
+                    <ScenarioRow key={s.id} s={s} owner={nameOf(s.ownerId)} details={details} />
                   ))}
                 </ul>
               )}
@@ -195,7 +208,23 @@ export function OntologyPage({ data }: { data: Bootstrap }) {
 }
 
 /** 公共本体卡：状态、计数、限定使用它的 Agent（有的话）；有未发布的修改时写明下一步 */
-function CoreCard({ core }: { core: OntologySummary }) {
+const DETAILS_KEY = "kumi.ontology.listDetails";
+function readDetails(): boolean {
+  try {
+    return globalThis.localStorage?.getItem(DETAILS_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+function writeDetails(v: boolean): void {
+  try {
+    globalThis.localStorage?.setItem(DETAILS_KEY, v ? "1" : "0");
+  } catch {
+    // 存不了就只在本次有效
+  }
+}
+
+function CoreCard({ core, details }: { core: OntologySummary; details: boolean }) {
   const s = summaryStatus(core);
   return (
     <section aria-label={t("公共本体")}>
@@ -211,14 +240,14 @@ function CoreCard({ core }: { core: OntologySummary }) {
         <span className="flex min-w-0 flex-1 flex-col gap-1.5">
           <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <span className="truncate text-ui font-semibold text-ink">{core.name}</span>
-            <StatusLine v={core.v} dirty={core.dirty} empty={false} />
+            {details && <StatusLine v={core.v} dirty={core.dirty} empty={false} />}
           </span>
           <span className="text-caption text-ink-3">{t("全团队共用的一份。所有来自集成的对象类型、指标和来源都在这里，各场景本体直接引用。")}</span>
           <span className="text-caption text-ink-2">
             {[COUNT.types(core.types), COUNT.metrics(core.metrics), COUNT.actions(core.actions), ...(core.agents ? [COUNT.agentsScoped(core.agents)] : [])].join(" · ")}
           </span>
-          {s.key === "draft" || s.key === "dirty" ? <span className="text-caption font-medium text-warn-fg">{t("有修改还没发布：打开公共本体，检查后发布")}</span> : null}
-          {(core.pending ?? 0) > 0 && (
+          {details && (s.key === "draft" || s.key === "dirty") ? <span className="text-caption font-medium text-warn-fg">{t("有修改还没发布：打开公共本体，检查后发布")}</span> : null}
+          {details && (core.pending ?? 0) > 0 && (
             <span data-ontology-core-pending className="text-caption font-medium text-warn-fg">
               {t("待处理 {n} 项：要人确认的修改或发现，打开公共本体处理", { n: core.pending ?? 0 })}
             </span>
@@ -230,7 +259,7 @@ function CoreCard({ core }: { core: OntologySummary }) {
   );
 }
 
-function ScenarioRow({ s, owner }: { s: OntologySummary; owner: string }) {
+function ScenarioRow({ s, owner, details }: { s: OntologySummary; owner: string; details: boolean }) {
   const st = summaryStatus(s);
   return (
     <li className="border-b border-divider last:border-b-0">
@@ -243,17 +272,19 @@ function ScenarioRow({ s, owner }: { s: OntologySummary; owner: string }) {
         <span className="flex min-w-0 flex-1 flex-col gap-1">
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span data-user-content className="min-w-0 truncate text-ui font-medium text-ink" title={s.name}>{s.name}</span>
-            <StatusLine v={s.v} dirty={s.dirty} empty={st.key === "empty"} className="hidden sm:flex" />
+            {details && <StatusLine v={s.v} dirty={s.dirty} empty={st.key === "empty"} className="hidden sm:flex" />}
           </span>
           <span data-user-content className="truncate text-caption text-ink-3" title={s.description || undefined}>
             {[owner, <span key="t" title={formatFullTime(s.updatedAt)}>{formatListTime(s.updatedAt)}</span>, s.description]
               .filter(Boolean)
               .flatMap((x, i) => (i ? [" · ", x] : [x]))}
           </span>
-          <span className="text-caption text-ink-2">{scenarioCounts(s).join(" · ")}</span>
-          <span className="sm:hidden">
-            <StatusLine v={s.v} dirty={s.dirty} empty={st.key === "empty"} />
-          </span>
+          <span className="text-caption text-ink-2">{scenarioCounts(s, { details }).join(" · ")}</span>
+          {details && (
+            <span className="sm:hidden">
+              <StatusLine v={s.v} dirty={s.dirty} empty={st.key === "empty"} />
+            </span>
+          )}
         </span>
         <ChevronRight aria-hidden className="mt-1 size-4 shrink-0 text-ink-3" />
       </button>

@@ -200,7 +200,7 @@ export function CopyProviderDialog(props: Props) {
                           <SelectGroup key={w.workspaceId}>
                             <SelectLabel className="truncate">{w.workspaceName}</SelectLabel>
                             {w.providers.map((p) => (
-                              <SelectItem key={p.id} value={sourceValue(w.workspaceId, p.id)} hint={p.model}>
+                              <SelectItem key={p.id} value={sourceValue(w.workspaceId, p.id)} hint={p.inUse ? t("这个空间在用") : undefined}>
                                 <span className="truncate">{p.name}</span>
                               </SelectItem>
                             ))}

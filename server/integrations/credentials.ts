@@ -22,6 +22,8 @@ export type Connection = {
   connected: boolean;
   scope: CredentialScope;
   expiresAt?: number;
+  /** 最近一次成功取数（毫秒；GET /integrations/connections 才带，server/integrations/usage.ts） */
+  lastUsedAt?: number;
   needsReauth?: boolean;
   setupRequired?: boolean;
   headers?: Record<string, boolean>;

@@ -77,6 +77,14 @@ async function attempt(k, r) {
     tools: res.col?.trace?.tools?.map((x) => x.name + (x.isError ? "!" : "")).slice(0, 40) ?? [],
     reply: String(res.col?.trace?.answer || res.col?.trace?.reply || "").slice(0, 700), extra: res.extra ?? null,
   };
+  // 运行保护补的轮（强制重写、提醒调用工具 / 提问、重发调用）：按 run_notice 事件数，与版本无关（WP15 起对照都看这一列）
+  try {
+    const ids = rec.runIds.length ? rec.runIds : rec.sessionId ? dbAll("SELECT id FROM runs WHERE sessionId = ?", rec.sessionId).map((x) => x.id) : [];
+    const notes = ids.length ? dbAll(`SELECT data FROM events WHERE type = 'run_notice' AND runId IN (${ids.map(() => "?").join(",")})`, ...ids).map((x) => String(x.data)) : [];
+    rec.nudges = { rewrite: notes.filter((d) => d.includes("重写回答")).length, tool: notes.filter((d) => d.includes("已提醒调用工具")).length, ask: notes.filter((d) => d.includes("已提醒提问")).length, resend: notes.filter((d) => d.includes("重发工具调用")).length };
+  } catch (e) {
+    rec.nudges = null;
+  }
   appendRun(rec);
   const u = usage();
   log(`${rec.pass ? "通过" : "失败"} ${k.id}#${r} ${model} ${Math.round(rec.totalMs / 1000)}s 首字 ${rec.firstTextMs ?? "—"} 首卡 ${rec.firstCardMs ?? "—"} in ${rec.tokens.input} | 累计 in ${u.i} cr ${u.cr} out ${u.o}${rec.pass ? "" : " | " + rec.reason.slice(0, 300)}`);

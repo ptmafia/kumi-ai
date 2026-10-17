@@ -1,0 +1,258 @@
+{
+  "wp": "进行中 fix/locale-numbers",
+  "items": [
+    {
+      "id": "r21-de-1",
+      "row": 21,
+      "class": "C",
+      "lang": "de",
+      "input": "1.234",
+      "inputKind": "number",
+      "expect": "整列推断出千分位，读成 1234",
+      "now": "读成 1.234，差 1000 倍并原样写进库",
+      "status": "todo"
+    },
+    {
+      "id": "r21-es-1",
+      "row": 21,
+      "class": "C",
+      "lang": "es",
+      "input": "1.234,56",
+      "inputKind": "number",
+      "expect": "读成 1234.56",
+      "now": "读成 null，整列变文字或导入报「要是数字」",
+      "status": "todo"
+    },
+    {
+      "id": "r21-es-2",
+      "row": 21,
+      "class": "C",
+      "lang": "es",
+      "input": "12,5 %",
+      "inputKind": "number",
+      "expect": "读成 12.5%",
+      "now": "读成 null",
+      "status": "todo"
+    },
+    {
+      "id": "r21-fr-1",
+      "row": 21,
+      "class": "C",
+      "lang": "fr",
+      "input": "1 234,56",
+      "inputKind": "number",
+      "expect": "读成 1234.56",
+      "now": "读成 null",
+      "status": "todo"
+    },
+    {
+      "id": "r21-pt-BR-1",
+      "row": 21,
+      "class": "C",
+      "lang": "pt-BR",
+      "input": "R$ 1.234,56",
+      "inputKind": "number",
+      "expect": "读成 1234.56（BRL）",
+      "now": "读成 null",
+      "status": "todo"
+    },
+    {
+      "id": "r21-id-1",
+      "row": 21,
+      "class": "C",
+      "lang": "id",
+      "input": "Rp 150.000",
+      "inputKind": "number",
+      "expect": "读成 150000（IDR）",
+      "now": "读成 null",
+      "status": "todo"
+    },
+    {
+      "id": "r21-vi-1",
+      "row": 21,
+      "class": "C",
+      "lang": "vi",
+      "input": "150.000 ₫",
+      "inputKind": "number",
+      "expect": "读成 150000（VND）",
+      "now": "读成 null",
+      "status": "todo"
+    },
+    {
+      "id": "r21-th-1",
+      "row": 21,
+      "class": "C",
+      "lang": "th",
+      "input": "฿",
+      "inputKind": "number",
+      "expect": "去掉 ฿ 后读出数值（THB）",
+      "now": "带 ฿ 的值读成 null",
+      "status": "todo"
+    },
+    {
+      "id": "r22-ko-1",
+      "row": 22,
+      "class": "C",
+      "lang": "ko",
+      "input": "합계",
+      "inputKind": "other",
+      "expect": "合计行用数值兜底识别（等于其他行之和），或模型声明 totalRows，不当数据",
+      "now": "合计行被当成数据，sum 翻倍，导入后多出一条记录",
+      "status": "todo"
+    },
+    {
+      "id": "r22-ko-2",
+      "row": 22,
+      "class": "C",
+      "lang": "ko",
+      "input": "총계",
+      "inputKind": "other",
+      "expect": "合计行用数值兜底识别（等于其他行之和），或模型声明 totalRows，不当数据",
+      "now": "合计行被当成数据，sum 翻倍，导入后多出一条记录",
+      "status": "todo"
+    },
+    {
+      "id": "r22-de-1",
+      "row": 22,
+      "class": "C",
+      "lang": "de",
+      "input": "Gesamt",
+      "inputKind": "other",
+      "expect": "合计行用数值兜底识别（等于其他行之和），或模型声明 totalRows，不当数据",
+      "now": "合计行被当成数据，sum 翻倍，导入后多出一条记录",
+      "status": "todo"
+    },
+    {
+      "id": "r22-de-2",
+      "row": 22,
+      "class": "C",
+      "lang": "de",
+      "input": "Summe",
+      "inputKind": "other",
+      "expect": "合计行用数值兜底识别（等于其他行之和），或模型声明 totalRows，不当数据",
+      "now": "合计行被当成数据，sum 翻倍，导入后多出一条记录",
+      "status": "todo"
+    },
+    {
+      "id": "r22-vi-1",
+      "row": 22,
+      "class": "C",
+      "lang": "vi",
+      "input": "Tổng cộng",
+      "inputKind": "other",
+      "expect": "合计行用数值兜底识别（等于其他行之和），或模型声明 totalRows，不当数据",
+      "now": "合计行被当成数据，sum 翻倍，导入后多出一条记录",
+      "status": "todo"
+    },
+    {
+      "id": "r22-id-1",
+      "row": 22,
+      "class": "C",
+      "lang": "id",
+      "input": "Jumlah",
+      "inputKind": "other",
+      "expect": "合计行用数值兜底识别（等于其他行之和），或模型声明 totalRows，不当数据",
+      "now": "合计行被当成数据，sum 翻倍，导入后多出一条记录",
+      "status": "todo"
+    },
+    {
+      "id": "r22-th-1",
+      "row": 22,
+      "class": "C",
+      "lang": "th",
+      "input": "รวม",
+      "inputKind": "other",
+      "expect": "合计行用数值兜底识别（等于其他行之和），或模型声明 totalRows，不当数据",
+      "now": "合计行被当成数据，sum 翻倍，导入后多出一条记录",
+      "status": "todo"
+    },
+    {
+      "id": "r22-es-1",
+      "row": 22,
+      "class": "C",
+      "lang": "es",
+      "input": "Total general",
+      "inputKind": "other",
+      "expect": "合计行用数值兜底识别（等于其他行之和），或模型声明 totalRows，不当数据",
+      "now": "合计行被当成数据，sum 翻倍，导入后多出一条记录",
+      "status": "todo"
+    },
+    {
+      "id": "r22-fr-1",
+      "row": 22,
+      "class": "C",
+      "lang": "fr",
+      "input": "Total général",
+      "inputKind": "other",
+      "expect": "合计行用数值兜底识别（等于其他行之和），或模型声明 totalRows，不当数据",
+      "now": "合计行被当成数据，sum 翻倍，导入后多出一条记录",
+      "status": "todo"
+    },
+    {
+      "id": "r23-de-1",
+      "row": 23,
+      "class": "C",
+      "lang": "de",
+      "input": "1.234",
+      "inputKind": "number",
+      "expect": "按整列推断小数点，落库为 1234",
+      "now": "「1.234」作为 1.234 落库",
+      "status": "todo"
+    },
+    {
+      "id": "r25-ko-1",
+      "row": 25,
+      "class": "C",
+      "lang": "ko",
+      "input": "매출",
+      "inputKind": "column_header",
+      "expect": "按 CP949 解出「매출」",
+      "now": "CP949 CSV 按 gb18030 解成乱码汉字",
+      "status": "todo"
+    },
+    {
+      "id": "r26-de-1",
+      "row": 26,
+      "class": "C",
+      "lang": "de",
+      "input": "1.234",
+      "inputKind": "number",
+      "expect": "读成 1234",
+      "now": "读成 1.234（差 1000 倍）",
+      "status": "todo"
+    },
+    {
+      "id": "r26-es-1",
+      "row": 26,
+      "class": "C",
+      "lang": "es",
+      "input": "1.234,56",
+      "inputKind": "number",
+      "expect": "读成 1234.56 计入合计",
+      "now": "读成 null 被排除出合计",
+      "status": "todo"
+    },
+    {
+      "id": "r26-id-1",
+      "row": 26,
+      "class": "C",
+      "lang": "id",
+      "input": "Rp 1.500.000",
+      "inputKind": "number",
+      "expect": "读成 1500000 计入合计",
+      "now": "读成 null 被排除出合计",
+      "status": "todo"
+    },
+    {
+      "id": "r26-pt-BR-1",
+      "row": 26,
+      "class": "C",
+      "lang": "pt-BR",
+      "input": "R$",
+      "inputKind": "number",
+      "expect": "去掉 R$ 后读出数值计入合计",
+      "now": "带 R$ 的值读成 null 被排除出合计",
+      "status": "todo"
+    }
+  ]
+}

@@ -1,0 +1,291 @@
+{
+  "wp": "WP7",
+  "items": [
+    {
+      "id": "r1-de-1",
+      "row": 1,
+      "class": "B",
+      "lang": "de",
+      "input": "insgesamt 528",
+      "inputKind": "model_answer",
+      "expect": "合计须写成 {{calc:sum}} 引用，服务端按算出的合计核对",
+      "now": "「合计」后的数不核对，错的合计到达用户",
+      "status": "todo"
+    },
+    {
+      "id": "r1-es-1",
+      "row": 1,
+      "class": "C",
+      "lang": "es",
+      "input": "en total 1.234,56 €",
+      "inputKind": "model_answer",
+      "expect": "按 1234.56 理解，合计正确时不重写；合计走 {{calc:sum}} 引用",
+      "now": "读成 1.234 → 误判合计不符、误重写",
+      "status": "todo"
+    },
+    {
+      "id": "r4-ko-1",
+      "row": 4,
+      "class": "B",
+      "lang": "ko",
+      "input": "매출 합계 24,646",
+      "inputKind": "model_answer",
+      "expect": "合计、平均引用 query_table / read_attachment 的统计，数不符时重写",
+      "now": "实为 25,467，不拦",
+      "status": "todo"
+    },
+    {
+      "id": "r4-es-1",
+      "row": 4,
+      "class": "C",
+      "lang": "es",
+      "input": "total de 25.467,00 €",
+      "inputKind": "model_answer",
+      "expect": "按 25467.00 理解，与表统计一致时不重写",
+      "now": "读成 25.467 → 误重写",
+      "status": "todo"
+    },
+    {
+      "id": "r5-es-1",
+      "row": 5,
+      "class": "B",
+      "lang": "es",
+      "input": "7 de las 10 campañas están por encima de 2",
+      "inputKind": "model_answer",
+      "expect": "个数用 count_where calc 由服务端数，写错时拦下",
+      "now": "「N 个在 X 以上」数错（实为 5）不拦",
+      "status": "todo"
+    },
+    {
+      "id": "r8-ko-1",
+      "row": 8,
+      "class": "B",
+      "lang": "ko",
+      "input": "전환 가치는 66만",
+      "inputKind": "model_answer",
+      "expect": "正文数字须引用 compute 结果，编造的分子 / 分母被拦下重写",
+      "now": "度量名和数字都认不出，编造的分子 / 分母直接到用户",
+      "status": "todo"
+    },
+    {
+      "id": "r8-es-1",
+      "row": 8,
+      "class": "B",
+      "lang": "es",
+      "input": "valor de conversión: 660.500 €",
+      "inputKind": "model_answer",
+      "expect": "正文数字须引用 compute 结果，编造的分子 / 分母被拦下重写",
+      "now": "度量名和数字都认不出，编造的分子 / 分母直接到用户",
+      "status": "todo"
+    },
+    {
+      "id": "r9-ko-1",
+      "row": 9,
+      "class": "B",
+      "lang": "ko",
+      "input": "플랫폼 기준 ROAS 1.9, 귀속 기준 ROAS 2.8",
+      "inputKind": "model_answer",
+      "expect": "每个数的引用自带口径，两个口径写反时拦下",
+      "now": "标签只认到 ROAS，两个口径写反不报",
+      "status": "todo"
+    },
+    {
+      "id": "r9-multi-1",
+      "row": 9,
+      "class": "B",
+      "lang": "multi",
+      "input": "2,8",
+      "inputKind": "number",
+      "expect": "按引用核对，不依赖解析欧式小数",
+      "now": "欧式小数解析不出，不核对",
+      "status": "todo"
+    },
+    {
+      "id": "r13-es-1",
+      "row": 13,
+      "class": "C",
+      "lang": "es",
+      "input": "Campaña A tuvo un CTR de 12,5 %",
+      "inputKind": "model_answer",
+      "expect": "正文引用卡片的数，12,5 % 与卡片 12.5% 对得上，不误重写",
+      "now": "读成 125%，和卡片对不上 → 误重写",
+      "status": "todo"
+    },
+    {
+      "id": "r30-ko-1",
+      "row": 30,
+      "class": "C",
+      "lang": "ko",
+      "input": "평균 세션 시간 1분 43초",
+      "inputKind": "model_answer",
+      "expect": "正文引用卡片的数，不再按文字解析单位和限定词",
+      "now": "「분」不认，拿 1 和 102871 比 → 误重写",
+      "status": "todo"
+    },
+    {
+      "id": "r30-ko-2",
+      "row": 30,
+      "class": "C",
+      "lang": "ko",
+      "input": "전환율 3.2%p 상승",
+      "inputKind": "model_answer",
+      "expect": "正文引用卡片的数，不再按文字解析单位和限定词",
+      "now": "「%p」当百分比 → 误重写",
+      "status": "todo"
+    },
+    {
+      "id": "r30-es-1",
+      "row": 30,
+      "class": "C",
+      "lang": "es",
+      "input": "Tasa de rebote: 45,2%",
+      "inputKind": "model_answer",
+      "expect": "正文引用卡片的数，不再按文字解析单位和限定词",
+      "now": "段首标签，读成 452 → 误重写",
+      "status": "todo"
+    },
+    {
+      "id": "r36-es-1",
+      "row": 36,
+      "class": "B",
+      "lang": "es",
+      "input": "Solo el viernes fue más alto que la semana pasada",
+      "inputKind": "model_answer",
+      "expect": "卡片 highlights 声明并对照数据核对，说法不符时重写",
+      "now": "不判，错句到达用户",
+      "status": "todo"
+    },
+    {
+      "id": "r37-es-1",
+      "row": 37,
+      "class": "C",
+      "lang": "es",
+      "input": "El 10/9 tuvo 2.37, por debajo del máximo 2.80",
+      "inputKind": "model_answer",
+      "expect": "数字引用自带行，配错行时拦下，跨行引用不误判",
+      "now": "「máximo」不认，2.80 是另一行的数 → 误重写",
+      "status": "todo"
+    },
+    {
+      "id": "r37-ko-1",
+      "row": 37,
+      "class": "B",
+      "lang": "ko",
+      "input": "금요일",
+      "inputKind": "model_answer",
+      "expect": "数字引用自带行，配错行时拦下，跨行引用不误判",
+      "now": "星期认不出，不判",
+      "status": "todo"
+    },
+    {
+      "id": "r42-ko-1",
+      "row": 42,
+      "class": "C",
+      "lang": "ko",
+      "input": "광고비는 11월에 3,500",
+      "inputKind": "model_answer",
+      "expect": "正文数字引用计算结果，不靠指标名匹配",
+      "now": "「11」被当成指标值 → 误重写",
+      "status": "todo"
+    },
+    {
+      "id": "r57-ko-1",
+      "row": 57,
+      "class": "B",
+      "lang": "ko",
+      "input": "66만 원",
+      "inputKind": "model_answer",
+      "expect": "金额按引用带币种渲染，币种写法按数据币种核对",
+      "now": "数据是 USD，「원」不认，不报",
+      "status": "todo"
+    },
+    {
+      "id": "r57-th-1",
+      "row": 57,
+      "class": "B",
+      "lang": "th",
+      "input": "฿",
+      "inputKind": "model_answer",
+      "expect": "金额按引用带币种渲染，币种写法按数据币种核对",
+      "now": "币种符号不认，写错币种不报",
+      "status": "todo"
+    },
+    {
+      "id": "r57-vi-1",
+      "row": 57,
+      "class": "B",
+      "lang": "vi",
+      "input": "₫",
+      "inputKind": "model_answer",
+      "expect": "金额按引用带币种渲染，币种写法按数据币种核对",
+      "now": "币种符号不认，写错币种不报",
+      "status": "todo"
+    },
+    {
+      "id": "r57-vi-2",
+      "row": 57,
+      "class": "B",
+      "lang": "vi",
+      "input": "đ",
+      "inputKind": "model_answer",
+      "expect": "金额按引用带币种渲染，币种写法按数据币种核对",
+      "now": "币种符号不认，写错币种不报",
+      "status": "todo"
+    },
+    {
+      "id": "r57-id-1",
+      "row": 57,
+      "class": "B",
+      "lang": "id",
+      "input": "Rp",
+      "inputKind": "model_answer",
+      "expect": "金额按引用带币种渲染，币种写法按数据币种核对",
+      "now": "币种符号不认，写错币种不报",
+      "status": "todo"
+    },
+    {
+      "id": "r57-es-1",
+      "row": 57,
+      "class": "C",
+      "lang": "es",
+      "input": "$1.000.000",
+      "inputKind": "model_answer",
+      "expect": "按数据币种渲染，$ 在比索场景不误判",
+      "now": "数据是 COP / ARS / CLP，$ 只对应 USD 等 → 误判写错币种并重写",
+      "status": "todo"
+    },
+    {
+      "id": "r82-ko-1",
+      "row": 82,
+      "class": "C",
+      "lang": "ko",
+      "input": "ROAS가 1.5 미만",
+      "inputKind": "model_answer",
+      "expect": "阈值来自 threshold 参数，不参与核对",
+      "now": "阈值没被遮，被当成指标值核对 → 误重写（H01-3 重现）",
+      "status": "todo"
+    },
+    {
+      "id": "r82-es-1",
+      "row": 82,
+      "class": "C",
+      "lang": "es",
+      "input": "por debajo de 1,5",
+      "inputKind": "model_answer",
+      "expect": "阈值来自 threshold 参数，不参与核对",
+      "now": "阈值没被遮，被当成指标值核对 → 误重写（H01-3 重现）",
+      "status": "todo"
+    },
+    {
+      "id": "r82-de-1",
+      "row": 82,
+      "class": "C",
+      "lang": "de",
+      "input": "unter 1.5",
+      "inputKind": "model_answer",
+      "expect": "阈值来自 threshold 参数，不参与核对",
+      "now": "阈值没被遮，被当成指标值核对 → 误重写（H01-3 重现）",
+      "status": "todo"
+    }
+  ]
+}

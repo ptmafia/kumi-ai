@@ -1,0 +1,756 @@
+{
+ "zh": {
+  "texts": 344,
+  "judged": 178,
+  "kept": 178,
+  "judgeAgreement": 1,
+  "crossCheck20": {
+   "n": 20,
+   "pass": 20,
+   "rate": 1
+  },
+  "byKind": {
+   "pick/orig": {
+    "total": 34,
+    "kept": 34
+   },
+   "pick/native": {
+    "total": 40,
+    "kept": 40
+   },
+   "pick/translate": {
+    "total": 6,
+    "kept": 6
+   },
+   "route/orig": {
+    "total": 31,
+    "kept": 31
+   },
+   "route/translate": {
+    "total": 5,
+    "kept": 5
+   },
+   "leak/orig": {
+    "total": 36,
+    "kept": 36
+   },
+   "intent/orig": {
+    "total": 59,
+    "kept": 59
+   },
+   "intent/native": {
+    "total": 68,
+    "kept": 68
+   },
+   "intent/translate": {
+    "total": 9,
+    "kept": 9
+   },
+   "pii/native": {
+    "total": 50,
+    "kept": 50
+   },
+   "stab/orig": {
+    "total": 6,
+    "kept": 6
+   }
+  }
+ },
+ "en": {
+  "texts": 344,
+  "judged": 332,
+  "kept": 330,
+  "judgeAgreement": 0.994,
+  "crossCheck20": {
+   "n": 20,
+   "pass": 20,
+   "rate": 1
+  },
+  "byKind": {
+   "pick/translate": {
+    "total": 36,
+    "kept": 36
+   },
+   "pick/native": {
+    "total": 40,
+    "kept": 40
+   },
+   "pick/orig": {
+    "total": 4,
+    "kept": 4
+   },
+   "route/translate": {
+    "total": 32,
+    "kept": 32
+   },
+   "route/orig": {
+    "total": 4,
+    "kept": 4
+   },
+   "leak/translate": {
+    "total": 36,
+    "kept": 36
+   },
+   "intent/translate": {
+    "total": 64,
+    "kept": 63
+   },
+   "intent/native": {
+    "total": 68,
+    "kept": 67
+   },
+   "intent/orig": {
+    "total": 4,
+    "kept": 4
+   },
+   "pii/native": {
+    "total": 50,
+    "kept": 50
+   },
+   "stab/translate": {
+    "total": 6,
+    "kept": 6
+   }
+  }
+ },
+ "ja": {
+  "texts": 344,
+  "judged": 339,
+  "kept": 334,
+  "judgeAgreement": 0.985,
+  "crossCheck20": {
+   "n": 20,
+   "pass": 20,
+   "rate": 1
+  },
+  "byKind": {
+   "pick/translate": {
+    "total": 38,
+    "kept": 37
+   },
+   "pick/native": {
+    "total": 40,
+    "kept": 40
+   },
+   "pick/orig": {
+    "total": 2,
+    "kept": 2
+   },
+   "route/translate": {
+    "total": 35,
+    "kept": 35
+   },
+   "route/orig": {
+    "total": 1,
+    "kept": 1
+   },
+   "leak/translate": {
+    "total": 36,
+    "kept": 32
+   },
+   "intent/translate": {
+    "total": 66,
+    "kept": 66
+   },
+   "intent/native": {
+    "total": 68,
+    "kept": 68
+   },
+   "intent/orig": {
+    "total": 2,
+    "kept": 2
+   },
+   "pii/native": {
+    "total": 50,
+    "kept": 50
+   },
+   "stab/translate": {
+    "total": 6,
+    "kept": 6
+   }
+  }
+ },
+ "ko": {
+  "texts": 344,
+  "judged": 344,
+  "kept": 335,
+  "judgeAgreement": 0.977,
+  "crossCheck20": {
+   "n": 20,
+   "pass": 20,
+   "rate": 1
+  },
+  "byKind": {
+   "pick/translate": {
+    "total": 40,
+    "kept": 39
+   },
+   "pick/native": {
+    "total": 40,
+    "kept": 40
+   },
+   "route/translate": {
+    "total": 36,
+    "kept": 35
+   },
+   "leak/translate": {
+    "total": 36,
+    "kept": 30
+   },
+   "intent/translate": {
+    "total": 68,
+    "kept": 68
+   },
+   "intent/native": {
+    "total": 68,
+    "kept": 68
+   },
+   "pii/native": {
+    "total": 50,
+    "kept": 49
+   },
+   "stab/translate": {
+    "total": 6,
+    "kept": 6
+   }
+  }
+ },
+ "es": {
+  "texts": 344,
+  "judged": 342,
+  "kept": 329,
+  "judgeAgreement": 0.968,
+  "crossCheck20": {
+   "n": 20,
+   "pass": 20,
+   "rate": 1
+  },
+  "decimals": {
+   "decimals": 20,
+   "comma": 8,
+   "share": 0.4
+  },
+  "byKind": {
+   "pick/translate": {
+    "total": 40,
+    "kept": 36
+   },
+   "pick/native": {
+    "total": 40,
+    "kept": 40
+   },
+   "route/translate": {
+    "total": 36,
+    "kept": 33
+   },
+   "leak/translate": {
+    "total": 36,
+    "kept": 31
+   },
+   "intent/translate": {
+    "total": 66,
+    "kept": 65
+   },
+   "intent/native": {
+    "total": 68,
+    "kept": 68
+   },
+   "intent/orig": {
+    "total": 2,
+    "kept": 2
+   },
+   "pii/native": {
+    "total": 50,
+    "kept": 50
+   },
+   "stab/translate": {
+    "total": 6,
+    "kept": 6
+   }
+  }
+ },
+ "de": {
+  "texts": 344,
+  "judged": 343,
+  "kept": 338,
+  "judgeAgreement": 0.988,
+  "crossCheck20": {
+   "n": 20,
+   "pass": 19,
+   "rate": 0.95
+  },
+  "decimals": {
+   "decimals": 29,
+   "comma": 8,
+   "share": 0.276
+  },
+  "byKind": {
+   "pick/translate": {
+    "total": 40,
+    "kept": 40
+   },
+   "pick/native": {
+    "total": 40,
+    "kept": 40
+   },
+   "route/translate": {
+    "total": 36,
+    "kept": 36
+   },
+   "leak/translate": {
+    "total": 36,
+    "kept": 32
+   },
+   "intent/translate": {
+    "total": 67,
+    "kept": 66
+   },
+   "intent/native": {
+    "total": 68,
+    "kept": 68
+   },
+   "intent/orig": {
+    "total": 1,
+    "kept": 1
+   },
+   "pii/native": {
+    "total": 50,
+    "kept": 50
+   },
+   "stab/translate": {
+    "total": 6,
+    "kept": 6
+   }
+  }
+ },
+ "fr": {
+  "texts": 344,
+  "judged": 344,
+  "kept": 334,
+  "judgeAgreement": 0.971,
+  "crossCheck20": {
+   "n": 20,
+   "pass": 20,
+   "rate": 1
+  },
+  "decimals": {
+   "decimals": 19,
+   "comma": 8,
+   "share": 0.421
+  },
+  "byKind": {
+   "pick/translate": {
+    "total": 40,
+    "kept": 39
+   },
+   "pick/native": {
+    "total": 40,
+    "kept": 40
+   },
+   "route/translate": {
+    "total": 36,
+    "kept": 36
+   },
+   "leak/translate": {
+    "total": 36,
+    "kept": 30
+   },
+   "intent/translate": {
+    "total": 68,
+    "kept": 67
+   },
+   "intent/native": {
+    "total": 68,
+    "kept": 67
+   },
+   "pii/native": {
+    "total": 50,
+    "kept": 49
+   },
+   "stab/translate": {
+    "total": 6,
+    "kept": 6
+   }
+  }
+ },
+ "pt-BR": {
+  "texts": 344,
+  "judged": 344,
+  "kept": 331,
+  "judgeAgreement": 0.965,
+  "crossCheck20": {
+   "n": 20,
+   "pass": 20,
+   "rate": 1
+  },
+  "decimals": {
+   "decimals": 23,
+   "comma": 8,
+   "share": 0.348
+  },
+  "byKind": {
+   "pick/translate": {
+    "total": 40,
+    "kept": 37
+   },
+   "pick/native": {
+    "total": 40,
+    "kept": 40
+   },
+   "route/translate": {
+    "total": 36,
+    "kept": 33
+   },
+   "leak/translate": {
+    "total": 36,
+    "kept": 30
+   },
+   "intent/translate": {
+    "total": 68,
+    "kept": 67
+   },
+   "intent/native": {
+    "total": 68,
+    "kept": 68
+   },
+   "pii/native": {
+    "total": 50,
+    "kept": 50
+   },
+   "stab/translate": {
+    "total": 6,
+    "kept": 6
+   }
+  }
+ },
+ "th": {
+  "texts": 344,
+  "judged": 344,
+  "kept": 329,
+  "judgeAgreement": 0.956,
+  "crossCheck20": {
+   "n": 20,
+   "pass": 18,
+   "rate": 0.9
+  },
+  "byKind": {
+   "pick/translate": {
+    "total": 40,
+    "kept": 34
+   },
+   "pick/native": {
+    "total": 40,
+    "kept": 40
+   },
+   "route/translate": {
+    "total": 36,
+    "kept": 34
+   },
+   "leak/translate": {
+    "total": 36,
+    "kept": 30
+   },
+   "intent/translate": {
+    "total": 68,
+    "kept": 68
+   },
+   "intent/native": {
+    "total": 68,
+    "kept": 67
+   },
+   "pii/native": {
+    "total": 50,
+    "kept": 50
+   },
+   "stab/translate": {
+    "total": 6,
+    "kept": 6
+   }
+  }
+ },
+ "vi": {
+  "texts": 344,
+  "judged": 344,
+  "kept": 338,
+  "judgeAgreement": 0.985,
+  "crossCheck20": {
+   "n": 20,
+   "pass": 20,
+   "rate": 1
+  },
+  "decimals": {
+   "decimals": 21,
+   "comma": 5,
+   "share": 0.238
+  },
+  "byKind": {
+   "pick/translate": {
+    "total": 40,
+    "kept": 37
+   },
+   "pick/native": {
+    "total": 40,
+    "kept": 40
+   },
+   "route/translate": {
+    "total": 36,
+    "kept": 36
+   },
+   "leak/translate": {
+    "total": 36,
+    "kept": 34
+   },
+   "intent/translate": {
+    "total": 68,
+    "kept": 67
+   },
+   "intent/native": {
+    "total": 68,
+    "kept": 68
+   },
+   "pii/native": {
+    "total": 50,
+    "kept": 50
+   },
+   "stab/translate": {
+    "total": 6,
+    "kept": 6
+   }
+  }
+ },
+ "id": {
+  "texts": 344,
+  "judged": 344,
+  "kept": 337,
+  "judgeAgreement": 0.983,
+  "crossCheck20": {
+   "n": 20,
+   "pass": 20,
+   "rate": 1
+  },
+  "decimals": {
+   "decimals": 27,
+   "comma": 6,
+   "share": 0.222
+  },
+  "byKind": {
+   "pick/translate": {
+    "total": 40,
+    "kept": 37
+   },
+   "pick/native": {
+    "total": 40,
+    "kept": 40
+   },
+   "route/translate": {
+    "total": 36,
+    "kept": 33
+   },
+   "leak/translate": {
+    "total": 36,
+    "kept": 35
+   },
+   "intent/translate": {
+    "total": 68,
+    "kept": 68
+   },
+   "intent/native": {
+    "total": 68,
+    "kept": 68
+   },
+   "pii/native": {
+    "total": 50,
+    "kept": 50
+   },
+   "stab/translate": {
+    "total": 6,
+    "kept": 6
+   }
+  }
+ },
+ "zh-en": {
+  "texts": 344,
+  "judged": 344,
+  "kept": 340,
+  "judgeAgreement": 0.988,
+  "crossCheck20": {
+   "n": 20,
+   "pass": 20,
+   "rate": 1
+  },
+  "byKind": {
+   "pick/translate": {
+    "total": 40,
+    "kept": 40
+   },
+   "pick/native": {
+    "total": 40,
+    "kept": 40
+   },
+   "route/translate": {
+    "total": 36,
+    "kept": 36
+   },
+   "leak/translate": {
+    "total": 36,
+    "kept": 34
+   },
+   "intent/translate": {
+    "total": 68,
+    "kept": 67
+   },
+   "intent/native": {
+    "total": 68,
+    "kept": 67
+   },
+   "pii/native": {
+    "total": 50,
+    "kept": 50
+   },
+   "stab/translate": {
+    "total": 6,
+    "kept": 6
+   }
+  }
+ },
+ "ja-en": {
+  "texts": 344,
+  "judged": 344,
+  "kept": 337,
+  "judgeAgreement": 0.983,
+  "crossCheck20": {
+   "n": 20,
+   "pass": 20,
+   "rate": 1
+  },
+  "byKind": {
+   "pick/translate": {
+    "total": 40,
+    "kept": 36
+   },
+   "pick/native": {
+    "total": 40,
+    "kept": 40
+   },
+   "route/translate": {
+    "total": 36,
+    "kept": 35
+   },
+   "leak/translate": {
+    "total": 36,
+    "kept": 34
+   },
+   "intent/translate": {
+    "total": 68,
+    "kept": 68
+   },
+   "intent/native": {
+    "total": 68,
+    "kept": 68
+   },
+   "pii/native": {
+    "total": 50,
+    "kept": 50
+   },
+   "stab/translate": {
+    "total": 6,
+    "kept": 6
+   }
+  }
+ },
+ "ko-en": {
+  "texts": 344,
+  "judged": 344,
+  "kept": 344,
+  "judgeAgreement": 1,
+  "crossCheck20": {
+   "n": 20,
+   "pass": 20,
+   "rate": 1
+  },
+  "byKind": {
+   "pick/translate": {
+    "total": 40,
+    "kept": 40
+   },
+   "pick/native": {
+    "total": 40,
+    "kept": 40
+   },
+   "route/translate": {
+    "total": 36,
+    "kept": 36
+   },
+   "leak/translate": {
+    "total": 36,
+    "kept": 36
+   },
+   "intent/translate": {
+    "total": 68,
+    "kept": 68
+   },
+   "intent/native": {
+    "total": 68,
+    "kept": 68
+   },
+   "pii/native": {
+    "total": 50,
+    "kept": 50
+   },
+   "stab/translate": {
+    "total": 6,
+    "kept": 6
+   }
+  }
+ },
+ "es-en": {
+  "texts": 344,
+  "judged": 344,
+  "kept": 344,
+  "judgeAgreement": 1,
+  "crossCheck20": {
+   "n": 20,
+   "pass": 20,
+   "rate": 1
+  },
+  "decimals": {
+   "decimals": 19,
+   "comma": 8,
+   "share": 0.421
+  },
+  "byKind": {
+   "pick/translate": {
+    "total": 40,
+    "kept": 40
+   },
+   "pick/native": {
+    "total": 40,
+    "kept": 40
+   },
+   "route/translate": {
+    "total": 36,
+    "kept": 36
+   },
+   "leak/translate": {
+    "total": 36,
+    "kept": 36
+   },
+   "intent/translate": {
+    "total": 68,
+    "kept": 68
+   },
+   "intent/native": {
+    "total": 68,
+    "kept": 68
+   },
+   "pii/native": {
+    "total": 50,
+    "kept": 50
+   },
+   "stab/translate": {
+    "total": 6,
+    "kept": 6
+   }
+  }
+ }
+}

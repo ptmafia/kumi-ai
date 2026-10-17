@@ -1,0 +1,38 @@
+{
+  "wp": "WP0",
+  "items": [
+    {
+      "id": "r88-es-1",
+      "row": 88,
+      "class": "C",
+      "lang": "es",
+      "input": "Promocion",
+      "inputKind": "other",
+      "expect": "折叠后与「Promoción」匹配",
+      "now": "「Promocion」≠「Promoción」",
+      "status": "todo"
+    },
+    {
+      "id": "r88-vi-1",
+      "row": 88,
+      "class": "C",
+      "lang": "vi",
+      "input": "Ha Noi",
+      "inputKind": "other",
+      "expect": "折叠后与「Hà Nội」匹配",
+      "now": "「Ha Noi」≠「Hà Nội」",
+      "status": "todo"
+    },
+    {
+      "id": "r88-de-1",
+      "row": 88,
+      "class": "C",
+      "lang": "de",
+      "input": "Muenchen",
+      "inputKind": "other",
+      "expect": "规范化后与「München」匹配",
+      "now": "「Muenchen」≠「München」",
+      "status": "todo"
+    }
+  ]
+}

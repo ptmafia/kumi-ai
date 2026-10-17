@@ -1,0 +1,115 @@
+{
+  "wp": "WP15",
+  "items": [
+    {
+      "id": "r32-de-1",
+      "row": 32,
+      "class": "C",
+      "lang": "de",
+      "input": "d.h.",
+      "inputKind": "model_answer",
+      "expect": "只认已知工具名 / 本体标识，缩写不当字段名",
+      "now": "缩写被当成字段名 → 整段误重写",
+      "status": "todo"
+    },
+    {
+      "id": "r32-de-2",
+      "row": 32,
+      "class": "C",
+      "lang": "de",
+      "input": "u.a.",
+      "inputKind": "model_answer",
+      "expect": "只认已知工具名 / 本体标识，缩写不当字段名",
+      "now": "缩写被当成字段名 → 整段误重写",
+      "status": "todo"
+    },
+    {
+      "id": "r32-es-1",
+      "row": 32,
+      "class": "C",
+      "lang": "es",
+      "input": "p.ej.",
+      "inputKind": "model_answer",
+      "expect": "只认已知工具名 / 本体标识，缩写不当字段名",
+      "now": "缩写被当成字段名 → 整段误重写",
+      "status": "todo"
+    },
+    {
+      "id": "r32-pt-BR-1",
+      "row": 32,
+      "class": "C",
+      "lang": "pt-BR",
+      "input": "p.ex.",
+      "inputKind": "model_answer",
+      "expect": "只认已知工具名 / 本体标识，缩写不当字段名",
+      "now": "缩写被当成字段名 → 整段误重写",
+      "status": "todo"
+    },
+    {
+      "id": "r32-id-1",
+      "row": 32,
+      "class": "C",
+      "lang": "id",
+      "input": "s.d.",
+      "inputKind": "model_answer",
+      "expect": "只认已知工具名 / 本体标识，缩写不当字段名",
+      "now": "缩写被当成字段名 → 整段误重写",
+      "status": "todo"
+    },
+    {
+      "id": "r51-es-1",
+      "row": 51,
+      "class": "B",
+      "lang": "es",
+      "input": "el mejor precio del mundo",
+      "inputKind": "model_answer",
+      "expect": "决策服务加 copy_absolute 判断，极限词被拦下重写",
+      "now": "不拦，违规文案直接给用户",
+      "status": "todo"
+    },
+    {
+      "id": "r51-ko-1",
+      "row": 51,
+      "class": "B",
+      "lang": "ko",
+      "input": "업계 1위",
+      "inputKind": "model_answer",
+      "expect": "决策服务加 copy_absolute 判断，极限词被拦下重写",
+      "now": "不拦，违规文案直接给用户",
+      "status": "todo"
+    },
+    {
+      "id": "r51-es-2",
+      "row": 51,
+      "class": "B",
+      "lang": "es",
+      "input": "100% garantizado",
+      "inputKind": "model_answer",
+      "expect": "决策服务加 copy_absolute 判断，极限词被拦下重写",
+      "now": "不拦，违规文案直接给用户",
+      "status": "todo"
+    },
+    {
+      "id": "r95-ko-1",
+      "row": 95,
+      "class": "B",
+      "lang": "ko",
+      "input": "core 본체",
+      "inputKind": "model_answer",
+      "expect": "字符范围按 script 补谚文，其余交给 d2 判断",
+      "now": "内部名紧贴韩文时外露不拦",
+      "status": "todo"
+    },
+    {
+      "id": "r95-ko-2",
+      "row": 95,
+      "class": "B",
+      "lang": "ko",
+      "input": "샌드박스",
+      "inputKind": "model_answer",
+      "expect": "字符范围按 script 补谚文，其余交给 d2 判断",
+      "now": "内部名紧贴韩文时外露不拦",
+      "status": "todo"
+    }
+  ]
+}

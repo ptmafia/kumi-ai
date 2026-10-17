@@ -1,0 +1,115 @@
+{
+  "wp": "WP9",
+  "items": [
+    {
+      "id": "r19-ko-1",
+      "row": 19,
+      "class": "C",
+      "lang": "ko",
+      "input": "지난주 Meta ROAS",
+      "inputKind": "user_message",
+      "expect": "期间是相对预设就当「当下」，场景闸看参数，不弹场景卡",
+      "now": "nowIntent 为 false，强制弹场景卡、取数被闸住（S1 重现）",
+      "status": "todo"
+    },
+    {
+      "id": "r19-es-1",
+      "row": 19,
+      "class": "C",
+      "lang": "es",
+      "input": "ROAS de la semana pasada",
+      "inputKind": "user_message",
+      "expect": "期间是相对预设就当「当下」，场景闸看参数，不弹场景卡",
+      "now": "nowIntent 为 false，强制弹场景卡、取数被闸住（S1 重现）",
+      "status": "todo"
+    },
+    {
+      "id": "r19-de-1",
+      "row": 19,
+      "class": "C",
+      "lang": "de",
+      "input": "ROAS letzte Woche",
+      "inputKind": "user_message",
+      "expect": "期间是相对预设就当「当下」，场景闸看参数，不弹场景卡",
+      "now": "nowIntent 为 false，强制弹场景卡、取数被闸住（S1 重现）",
+      "status": "todo"
+    },
+    {
+      "id": "r77-ko-1",
+      "row": 77,
+      "class": "C",
+      "lang": "ko",
+      "input": "광고 일시 중지해줘",
+      "inputKind": "user_message",
+      "expect": "看实际调用的动作是不是 effect=write，写操作不弹场景题",
+      "now": "先弹场景题，「动作可用」提示也不给",
+      "status": "todo"
+    },
+    {
+      "id": "r77-es-1",
+      "row": 77,
+      "class": "C",
+      "lang": "es",
+      "input": "pausa la campaña",
+      "inputKind": "user_message",
+      "expect": "看实际调用的动作是不是 effect=write，写操作不弹场景题",
+      "now": "先弹场景题，「动作可用」提示也不给",
+      "status": "todo"
+    },
+    {
+      "id": "r77-de-1",
+      "row": 77,
+      "class": "C",
+      "lang": "de",
+      "input": "Kampagne pausieren",
+      "inputKind": "user_message",
+      "expect": "看实际调用的动作是不是 effect=write，写操作不弹场景题",
+      "now": "先弹场景题，「动作可用」提示也不给",
+      "status": "todo"
+    },
+    {
+      "id": "r78-es-1",
+      "row": 78,
+      "class": "C",
+      "lang": "es",
+      "input": "según el informe, ¿cuál es el umbral?",
+      "inputKind": "user_message",
+      "expect": "声明 basisSource:\"asset\" 并核对本轮读过这份资产，不弹场景 / 口径题",
+      "now": "连弹场景题和口径题，不先读资产",
+      "status": "todo"
+    },
+    {
+      "id": "r78-ko-1",
+      "row": 78,
+      "class": "C",
+      "lang": "ko",
+      "input": "보고서에 적힌 기준",
+      "inputKind": "user_message",
+      "expect": "声明 basisSource:\"asset\" 并核对本轮读过这份资产，不弹场景 / 口径题",
+      "now": "连弹场景题和口径题，不先读资产",
+      "status": "todo"
+    },
+    {
+      "id": "r79-es-1",
+      "row": 79,
+      "class": "C",
+      "lang": "es",
+      "input": "¿cómo fueron las promociones?",
+      "inputKind": "user_message",
+      "expect": "ontology_pick 分摊 ask，场景声明 kind:\"promo\"，泛指大促时候选扩大",
+      "now": "不扩大候选，可能静默选错场景，还错误推荐「实时数据」",
+      "status": "todo"
+    },
+    {
+      "id": "r79-ko-1",
+      "row": 79,
+      "class": "C",
+      "lang": "ko",
+      "input": "프로모션 성과",
+      "inputKind": "user_message",
+      "expect": "ontology_pick 分摊 ask，场景声明 kind:\"promo\"，泛指大促时候选扩大",
+      "now": "不扩大候选，可能静默选错场景，还错误推荐「实时数据」",
+      "status": "todo"
+    }
+  ]
+}

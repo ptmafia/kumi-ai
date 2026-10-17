@@ -1,0 +1,137 @@
+{
+  "wp": "WP17",
+  "items": [
+    {
+      "id": "r41-ko-1",
+      "row": 41,
+      "class": "B",
+      "lang": "ko",
+      "input": "테스트 주문은 통계에서 제외",
+      "inputKind": "other",
+      "expect": "excludeFromStats 要求有对应的 filter，没有就拒绝保存并提示",
+      "now": "能保存，数据实际仍算进指标，页面不提示",
+      "status": "todo"
+    },
+    {
+      "id": "r58-es-1",
+      "row": 58,
+      "class": "B",
+      "lang": "es",
+      "input": "ROAS en el Día del Soltero",
+      "inputKind": "user_message",
+      "expect": "取数声明场景 / occasion，按结构附上相关提醒",
+      "now": "「双11 期间 ROAS<1 不加预算」这类警告不附带",
+      "status": "todo"
+    },
+    {
+      "id": "r58-ko-1",
+      "row": 58,
+      "class": "B",
+      "lang": "ko",
+      "input": "광군제 ROAS",
+      "inputKind": "user_message",
+      "expect": "取数声明场景 / occasion，按结构附上相关提醒",
+      "now": "「双11 期间 ROAS<1 不加预算」这类警告不附带",
+      "status": "todo"
+    },
+    {
+      "id": "r60-ko-1",
+      "row": 60,
+      "class": "B",
+      "lang": "ko",
+      "input": "이달의 주력",
+      "inputKind": "other",
+      "expect": "背景类型声明 role:\"featured\"，被认作主推类",
+      "now": "自建类型不被认作主推类，主推链路失效",
+      "status": "todo"
+    },
+    {
+      "id": "r61-ko-1",
+      "row": 61,
+      "class": "B",
+      "lang": "ko",
+      "input": "골드 회원 매출",
+      "inputKind": "user_message",
+      "expect": "维度选项带多语言 labels，提到选项却没筛选时提醒",
+      "now": "不提醒，全部会员的合计被当成金卡的数",
+      "status": "todo"
+    },
+    {
+      "id": "r61-es-1",
+      "row": 61,
+      "class": "B",
+      "lang": "es",
+      "input": "ventas de miembros oro",
+      "inputKind": "user_message",
+      "expect": "维度选项带多语言 labels，提到选项却没筛选时提醒",
+      "now": "不提醒，全部会员的合计被当成金卡的数",
+      "status": "todo"
+    },
+    {
+      "id": "r99-ko-1",
+      "row": 99,
+      "class": "B",
+      "lang": "ko",
+      "input": "블랙프라이데이 세일",
+      "inputKind": "other",
+      "expect": "场景声明 kind:\"promo\"，问促销时进入候选",
+      "now": "自建场景不算大促类，问促销时不在候选里",
+      "status": "todo"
+    },
+    {
+      "id": "r99-ko-2",
+      "row": 99,
+      "class": "B",
+      "lang": "ko",
+      "input": "프로모션",
+      "inputKind": "user_message",
+      "expect": "场景声明 kind:\"promo\"，问促销时进入候选",
+      "now": "自建场景不算大促类，问促销时不在候选里",
+      "status": "todo"
+    },
+    {
+      "id": "r101-multi-1",
+      "row": 101,
+      "class": "B",
+      "lang": "multi",
+      "input": "11.11.2026",
+      "inputKind": "date",
+      "expect": "guidance 带 from/to（ISO），大促时段进背景",
+      "now": "日期解析不出，大促时段不进背景",
+      "status": "todo"
+    },
+    {
+      "id": "r101-es-1",
+      "row": 101,
+      "class": "B",
+      "lang": "es",
+      "input": "1 de noviembre",
+      "inputKind": "date",
+      "expect": "guidance 带 from/to（ISO），大促时段进背景",
+      "now": "日期解析不出，大促时段不进背景",
+      "status": "todo"
+    },
+    {
+      "id": "r114-ko-1",
+      "row": 114,
+      "class": "C",
+      "lang": "ko",
+      "input": "광군제",
+      "inputKind": "user_message",
+      "expect": "场景带多语言 labels，认出是在说场景名",
+      "now": "没认出，模型被引导去问用户「缺这个对象」",
+      "status": "todo"
+    },
+    {
+      "id": "r138-es-1",
+      "row": 138,
+      "class": "A",
+      "lang": "es",
+      "input": "atribuido",
+      "inputKind": "other",
+      "expect": "用口径族的结构字段识别口径叫法",
+      "now": "口径标签认不出，口径定不下来就 skip 快速通道",
+      "status": "todo"
+    }
+  ]
+}

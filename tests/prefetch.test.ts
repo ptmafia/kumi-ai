@@ -81,11 +81,12 @@ beforeEach(() => {
   fake.delayMs.meta = 250;
 });
 
-async function ask(input: string, call: Record<string, unknown> | null, o: { keepCache?: boolean } = {}) {
+async function ask(input: string, call: Record<string, unknown> | Record<string, unknown>[] | null, o: { keepCache?: boolean } = {}) {
+  const list = call === null ? [] : Array.isArray(call) ? call : [call];
   model.setScript("kumi-pf", (i): ScriptedReply => {
     if (!kumiTurn(i)) return { text: "标题" };
-    if (!call || i.toolResults.length) return { text: "好" };
-    return { calls: [{ id: "m0", name: "compute_metric", args: call }], delayMs: THINK_MS };
+    if (!list.length || i.toolResults.length) return { text: "好" };
+    return { calls: list.map((args, k) => ({ id: k ? `m${k}` : "m0", name: "compute_metric", args })), delayMs: THINK_MS };
   });
   if (!o.keepCache) invalidateLiveCache(ws);
   const before = { ...liveCallCounts };
@@ -116,7 +117,7 @@ async function speedAttrs(runId: string): Promise<Record<string, any>> {
 }
 
 /** 关掉推测时同一个问题的结果（对照） */
-async function baseline(input: string, call: Record<string, unknown>) {
+async function baseline(input: string, call: Record<string, unknown> | Record<string, unknown>[]) {
   process.env.KUMI_PREFETCH = "off";
   try {
     return await ask(input, call);
@@ -133,7 +134,8 @@ test("宽松识别：允许多出别的字，认排名 / 走势 / 对比意图�
     { name: "platform_roas", terms: ["ROAS（平台口径）", "ROAS"] },
   ];
   const a = recognizeLoose("上周 Meta 花费怎么样？", catalog)!;
-  assert.deepEqual([a.metrics, a.period, a.filter?.value, a.rank, a.trend, a.compare], [["spend"], "last_week", "meta", false, false, false]);
+  assert.deepEqual([a.metrics, a.period, a.filter?.value, a.rank, a.trend, a.compare, a.assess], [["spend"], "last_week", "meta", false, false, false, true]);
+  assert.equal(recognizeLoose("上周 Meta 花费给我报一下", catalog)!.assess, false);
   const b = recognizeLoose("上周 ROAS 最差的 3 个活动", catalog)!;
   assert.deepEqual([b.metrics, b.rank], [["platform_roas"], true]);
   assert.equal(recognizeLoose("最近 7 天每天的花费走势", catalog)!.trend, true);
@@ -145,7 +147,7 @@ test("宽松识别：允许多出别的字，认排名 / 走势 / 对比意图�
 });
 
 test("推测命中：模型要的就是推测的那个，取数直接复用（正常取数不再调平台），数字与关掉推测时一致，速度 span 记命中与省下的时间", async () => {
-  const input = "上周 Meta 花费怎么样？";
+  const input = "上周 Meta 花费给我报一下";
   const base = await baseline(input, SPEND_META_WEEK);
   assert.ok(base.calls.meta > 0 && base.calls.speculative === 0, JSON.stringify(base.calls));
   const r = await ask(input, SPEND_META_WEEK);
@@ -176,10 +178,26 @@ test("推测不命中：模型要的是别的期间 → 照常取，数字与关
   assert.deepEqual(r.result.period, base.result.period);
   assert.ok(r.calls.user > 0, "模型的调用照常取：" + JSON.stringify(r.calls));
   const attrs = await speedAttrs(r.runId);
-  assert.equal(attrs.specStarted, 1);
+  assert.equal(attrs.specStarted, 2, "「怎么样」：推测和上一期比、每天的走势 " + JSON.stringify(attrs));
   assert.equal(attrs.specHits, 0);
   assert.equal(attrs.specMisses, 1);
-  assert.equal(attrs.specDiscarded, 1);
+  assert.equal(attrs.specDiscarded, 2);
+});
+
+test("「怎么样」：推测和上一期比 + 每天的走势，模型照这样算时两个都命中、正常取数不再调平台", async () => {
+  const input = "上周 Meta 花费怎么样？";
+  const calls = [
+    { ...SPEND_META_WEEK, compare: "previous_period" },
+    { ...SPEND_META_WEEK, groupBy: ["date"], grain: "day" },
+  ];
+  const base = await baseline(input, calls);
+  const r = await ask(input, calls);
+  assert.equal(r.result.total.value, base.result.total.value);
+  assert.equal(r.result.previous?.total?.value, base.result.previous?.total?.value, "上一期的数一样");
+  assert.equal(r.calls.user, 0, JSON.stringify(r.calls));
+  const attrs = await speedAttrs(r.runId);
+  assert.equal(attrs.specStarted, 2, JSON.stringify(attrs));
+  assert.equal(attrs.specHits, 2, JSON.stringify(attrs));
 });
 
 test("平台限流：推测撞上限流就停下、工作空间冷却（下一次不推测）；模型真正的调用照常取到完整的数", async () => {
@@ -301,7 +319,7 @@ test("每次运行的上限与按工作空间限流：最多推测 KUMI_PREFETCH
     const queued = prefetchMetrics({ ctx: owner, runId: "run_busy", rt, args: ["last_3_days", "last_4_days", "last_5_days"].map((period) => ({ metric: "spend", period, groupBy: ["date"], filters: { platform: "meta" } }) as never) });
     await new Promise((r) => setTimeout(r, 100));
     fake.delayMs.meta = 250;
-    const r = await ask("上周 Meta 花费怎么样？", SPEND_META_WEEK);
+    const r = await ask("上周 Meta 花费给我报一下", SPEND_META_WEEK);
     const attrs = await speedAttrs(r.runId);
     assert.equal(attrs.specStarted, 1, "预取排满时推测照常：" + JSON.stringify(attrs));
     assert.equal(attrs.specHits, 1);

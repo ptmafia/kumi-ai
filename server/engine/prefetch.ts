@@ -330,18 +330,20 @@ export async function planSpeculation(rec: RunRecord, content: unknown, tools: R
   const max = prefetchMaxPerRun();
   const out: MetricArgs[] = [];
   const common = (metric: string): MetricArgs => ({ metric, period: r.period as never, ...(r.filter ? { filters: { [r.filter.dimension]: r.filter.value } } : {}), ...(scope ? { ontology: scope } : {}) }) as MetricArgs;
-  // 先给每个指标的合计（最可能的第一步），再按意图补：排名按对象拆、走势按天、对比上一期
+  // 先给每个指标最可能的第一步，再按意图补：排名按对象拆、走势按天。
+  // 要和上一期比（「对比」，或「怎么样」——模型这时多半和上一期比、再看每天的走势）时第一步就是带对比的合计：
+  // 它取这一期的那次和单算合计是同一个取数，不必再单推合计
   const extras: MetricArgs[] = [];
   for (const n of names) {
     const m = rt.metrics.get(n);
     if (!m || !periodApplies(rt, m)) continue;
-    out.push(common(n));
+    const compare = r.compare || r.assess;
+    out.push(compare ? { ...common(n), compare: "previous_period" } : common(n));
     if (r.rank) {
       const dim = await objectDimension(rt, n);
       if (dim) extras.push({ ...common(n), groupBy: [dim] });
     }
-    if (r.trend) extras.push({ ...common(n), groupBy: ["date"] });
-    if (r.compare) extras.push({ ...common(n), compare: "previous_period" });
+    if (r.trend || (r.assess && !r.rank)) extras.push({ ...common(n), groupBy: ["date"] });
   }
   const args = [...out, ...extras].slice(0, max);
   if (!args.length) return skip(max ? "no_metric" : "max_zero");

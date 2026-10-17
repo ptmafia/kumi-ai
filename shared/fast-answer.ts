@@ -279,8 +279,11 @@ const TREND_INTENT = /每天|每日|逐日|走势|趋势|(?<![a-z])(?:daily|tren
 // i18n-ignore：同上
 const COMPARE_INTENT = /对比|比较|环比|相比|和.{1,12}比|跟.{1,12}比|(?<![a-z])(?:vs\.?|versus|compare[ds]?|compared)(?![a-z])|比べ|前期比|と比/;
 
-/** 宽松识别的结果：说到的指标（可能几个、可能跨口径族）、唯一的时间、最多一个选项筛选，以及排名 / 走势 / 对比的意图 */
-export type LooseRecognition = { metrics: string[]; period: FastPeriod; filter?: FastOption; rank: boolean; trend: boolean; compare: boolean };
+// i18n-ignore：同上（「怎么样 / 表现如何」：模型通常和上一期比、再看每天的走势）
+const ASSESS_INTENT = /怎么样|怎样|如何|表现|情况|好不好|(?<![a-z])(?:how\s+(?:is|was|are|were|did|does|do)|how's|perform(?:ance|ing)?)(?![a-z])|どう|どんな/;
+
+/** 宽松识别的结果：说到的指标（可能几个、可能跨口径族）、唯一的时间、最多一个选项筛选，以及排名 / 走势 / 对比 / 「怎么样」的意图 */
+export type LooseRecognition = { metrics: string[]; period: FastPeriod; filter?: FastOption; rank: boolean; trend: boolean; compare: boolean; assess: boolean };
 
 /**
  * 边想边取（server/engine/prefetch.ts）用的宽松识别：和 recognizeFastQuestion 同一套时间、指标、选项规则，但允许多出别的字
@@ -308,5 +311,5 @@ export function recognizeLoose(text: string, catalog: FastMetricEntry[]): LooseR
       for (const o of e.options ?? [])
         for (const w of new Set([o.label, o.value])) for (const s of termSpans(t, w)) if (![...hits, ...periodHits].some((x) => overlaps(x, s))) options.set(`${o.dimension}\u0000${o.value}`, o);
   const filter = options.size === 1 ? [...options.values()][0] : undefined;
-  return { metrics, period, ...(filter ? { filter } : {}), rank: RANK_INTENT.test(t), trend: TREND_INTENT.test(t), compare: COMPARE_INTENT.test(t) };
+  return { metrics, period, ...(filter ? { filter } : {}), rank: RANK_INTENT.test(t), trend: TREND_INTENT.test(t), compare: COMPARE_INTENT.test(t), assess: ASSESS_INTENT.test(t) };
 }

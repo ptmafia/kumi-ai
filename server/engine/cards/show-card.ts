@@ -22,6 +22,7 @@ import { metricVocab } from "../../ontology/tools.ts";
 import type { ToolContext } from "../tools";
 import { cardFactsOf, dateRefusal, kpiBreakdownProblems, kpiBreakdownRefusal, totalRowProblems, totalRowRefusal, periodLabelProblems, periodLabelRefusal, rowDateProblems, rowLabelProblems, rowLabelRefusal } from "../../../shared/cards/card-text.ts";
 import { noteCardFacts } from "./card-facts.ts";
+import { factsText, pairFacts } from "../../../shared/cards/compare-facts.ts";
 import { fieldProblems, fieldRefusal, idNamesOf } from "../../../shared/cards/field-semantics.ts";
 
 export const MAX_CARDS_PER_RUN = 8;
@@ -230,13 +231,17 @@ export function showCardTool(): KumiTool<ToolContext, typeof params, CardDetails
           return out;
         },
       );
-      const facts = cardFactsOf(card, verification.unverified);
+      // 两期逐行对比的事实（哪几天高、低、持平、只有谁、差得最多的；feat/trust-period-facts）：写进结果让模型照着写，运行保护拦写错的高低说法
+      const pairs = pairFacts(spec, card, stepSources.lookup);
+      const facts0 = cardFactsOf(card, verification.unverified);
+      const facts = pairs ? { ...(facts0 ?? { title: card.title, rows: [], columnSums: [], numbers: [] }), pairs } : facts0;
       if (facts) noteCardFacts(toolContext.runId, facts);
       // review（发起评审）只在能评审的卡片上有意义：compare、checklist、渠道预览；别的卡片上写了也不显示
       if (!isReviewableCard(card.type)) card.actions = card.actions.filter((a) => a.kind !== "review");
       const v = verification;
       if (aligned.realigned.length) card.realigned = aligned.realigned;
       const parts = [`已展示卡片「${card.title}」（${card.type}）${stepMarker(toolCallId)}`];
+      if (pairs) parts.push(factsText(pairs));
       if (aligned.realigned.length) parts.push(alignNote(aligned.realigned));
       if (v.status === "verified") parts.push(`数字核对：${v.checked} 个全部有出处`);
       else if (v.status === "degraded")

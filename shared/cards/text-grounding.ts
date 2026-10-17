@@ -117,11 +117,16 @@ export function ungroundedNumbers(text: string, pool: readonly number[], headlin
   for (const sentence of sentences(text)) {
     // 写明是之前对话里的数（「10/15 那次对话里查到的」）：按出处说清楚了，不算
     if (/(那次|之前的?|以前的?|上次|往期)(对话|聊天|会话|查询)/.test(sentence)) continue;
+    // 同一个写法在一句里出现几次（「周二 2.37 对 1.97，…，周四 2.00 对 1.97」）：按第几次出现找它所在的分句
+    const nth = new Map<string, number>();
     for (const q of quantities(sentence)) {
+      const k = nth.get(q.raw) ?? 0;
+      nth.set(q.raw, k + 1);
       if (uniq.some((n) => matches(q, n))) {
         // 结果里有这个数：再看它和这句话提到的标签是不是同一行（「周五 … 1.97」而 1.97 是周二的数）
         if (!labels?.rows.length || q.percent) continue;
-        const clause = clauses(sentence).find((c) => c.includes(q.raw)) ?? sentence;
+        const holders = clauses(sentence).filter((c) => c.includes(q.raw));
+        const clause = holders[Math.min(k, holders.length - 1)] ?? sentence;
         const label = labelMismatch(q, sentence, clause, labels.rows, labels.free, (n) => matches(q, n));
         if (label && !out.some((x) => x.raw === q.raw)) out.push({ raw: q.raw, value: q.value, sentence, label });
         continue;

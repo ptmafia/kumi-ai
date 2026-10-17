@@ -1,7 +1,7 @@
 // Jev 决策评估的公共部分：取 key（进程内解密，不打印 / 不落盘）、调用、计时、成本。
 // 运行前提：JEV_DB 指向 3008 库的只读副本（sqlite3 .backup 出来的）；JEV_KEYFILE 指向 3008 的 data/.encryption-key（只读）。
 // 只做评估，不接入运行路径。
-import { readFileSync } from "node:fs";
+import "./env.ts";
 import Database from "better-sqlite3";
 import type { ClassifierContext, ClassifierModel, ClassifierApi, ClassifierResult } from "@earendil-works/pi-ai";
 import { classify } from "@earendil-works/pi-ai/api/typesafe-system-one";
@@ -13,9 +13,6 @@ let apiKey: string | undefined;
 /** 用服务端自己的 decrypt（server/store.ts）解出 openrouter 连接的 key；只留在内存里 */
 export async function openrouterKey(): Promise<string> {
   if (apiKey) return apiKey;
-  const keyFile = process.env.JEV_KEYFILE || "/Users/nathan/Downloads/pi-agent-studio-local/data/.encryption-key";
-  process.env.KUMI_ENCRYPTION_KEY = readFileSync(keyFile).toString("base64");
-  process.env.DATA_DIR = process.env.DATA_DIR || "/tmp/jev-eval";
   const { decrypt } = await import("../../../../server/store.ts");
   delete process.env.KUMI_ENCRYPTION_KEY;
   const db = new Database(DB_PATH, { readonly: true });

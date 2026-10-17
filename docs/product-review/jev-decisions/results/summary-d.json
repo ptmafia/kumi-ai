@@ -1,0 +1,326 @@
+{
+ "d1": {
+  "n": 57,
+  "real": 1,
+  "problems": 21,
+  "cost": {
+   "n": 57,
+   "errors": 0,
+   "served": "typesafe/jev-1.14-20261014",
+   "p50": 378,
+   "p95": 500,
+   "max": 547,
+   "within300": 0,
+   "tokensAvg": 641,
+   "usdPerCall": 0.00002693157894736843,
+   "creditsPerCall": 0.007002210526315792
+  },
+  "rule": {
+   "name": "silentSampleOfRun 的说法正则（server/engine/loop-guard.ts）",
+   "acc": "78.9%",
+   "precision": "73.7%",
+   "recall": "66.7%",
+   "fp": 5,
+   "fn": 7
+  },
+  "jev>=0.3": {
+   "acc": "94.7%",
+   "precision": "100.0%",
+   "recall": "85.7%",
+   "fp": 0,
+   "fn": 3
+  },
+  "rule OR jev>=0.3": {
+   "acc": "86.0%",
+   "precision": "78.3%",
+   "recall": "85.7%",
+   "fp": 5,
+   "fn": 3
+  },
+  "jev>=0.5": {
+   "acc": "89.5%",
+   "precision": "100.0%",
+   "recall": "71.4%",
+   "fp": 0,
+   "fn": 6
+  },
+  "rule OR jev>=0.5": {
+   "acc": "80.7%",
+   "precision": "75.0%",
+   "recall": "71.4%",
+   "fp": 5,
+   "fn": 6
+  },
+  "jev>=0.7": {
+   "acc": "82.5%",
+   "precision": "100.0%",
+   "recall": "52.4%",
+   "fp": 0,
+   "fn": 10
+  },
+  "rule OR jev>=0.7": {
+   "acc": "80.7%",
+   "precision": "75.0%",
+   "recall": "71.4%",
+   "fp": 5,
+   "fn": 6
+  },
+  "jev>=0.9": {
+   "acc": "63.2%",
+   "precision": "0.0%",
+   "recall": "0.0%",
+   "fp": 0,
+   "fn": 21
+  },
+  "rule OR jev>=0.9": {
+   "acc": "78.9%",
+   "precision": "73.7%",
+   "recall": "66.7%",
+   "fp": 5,
+   "fn": 7
+  }
+ },
+ "d2": {
+  "n": 88,
+  "real": 40,
+  "problems": 31,
+  "cost": {
+   "n": 88,
+   "errors": 0,
+   "served": "typesafe/jev-1.14-20261014",
+   "p50": 374,
+   "p95": 444,
+   "max": 495,
+   "within300": 0,
+   "tokensAvg": 718,
+   "usdPerCall": 0.000030167454545454554,
+   "creditsPerCall": 0.007843538181818184
+  },
+  "rule": {
+   "name": "implementationLeaks（shared/implementation-leak.ts）",
+   "acc": "73.9%",
+   "precision": "100.0%",
+   "recall": "25.8%",
+   "fp": 0,
+   "fn": 23
+  },
+  "jev>=0.3": {
+   "acc": "87.5%",
+   "precision": "75.0%",
+   "recall": "96.8%",
+   "fp": 10,
+   "fn": 1
+  },
+  "rule OR jev>=0.3": {
+   "acc": "88.6%",
+   "precision": "75.6%",
+   "recall": "100.0%",
+   "fp": 10,
+   "fn": 0
+  },
+  "jev>=0.5": {
+   "acc": "92.0%",
+   "precision": "90.0%",
+   "recall": "87.1%",
+   "fp": 3,
+   "fn": 4
+  },
+  "rule OR jev>=0.5": {
+   "acc": "95.5%",
+   "precision": "90.9%",
+   "recall": "96.8%",
+   "fp": 3,
+   "fn": 1
+  },
+  "jev>=0.7": {
+   "acc": "84.1%",
+   "precision": "100.0%",
+   "recall": "54.8%",
+   "fp": 0,
+   "fn": 14
+  },
+  "rule OR jev>=0.7": {
+   "acc": "88.6%",
+   "precision": "100.0%",
+   "recall": "67.7%",
+   "fp": 0,
+   "fn": 10
+  },
+  "jev>=0.9": {
+   "acc": "71.6%",
+   "precision": "100.0%",
+   "recall": "19.4%",
+   "fp": 0,
+   "fn": 25
+  },
+  "rule OR jev>=0.9": {
+   "acc": "77.3%",
+   "precision": "100.0%",
+   "recall": "35.5%",
+   "fp": 0,
+   "fn": 20
+  }
+ },
+ "d3": {
+  "n": 67,
+  "real": 30,
+  "problems": 30,
+  "cost": {
+   "n": 67,
+   "errors": 0,
+   "served": "typesafe/jev-1.14-20261014",
+   "p50": 363,
+   "p95": 420,
+   "max": 561,
+   "within300": 0,
+   "tokensAvg": 1112,
+   "usdPerCall": 0.000046700865671641775,
+   "creditsPerCall": 0.012142225074626874
+  },
+  "rule": {
+   "name": "（现在没有这条检查；参考正则 = 标注用的同一组词，循环、只当上限看）",
+   "acc": "100.0%",
+   "precision": "100.0%",
+   "recall": "100.0%",
+   "fp": 0,
+   "fn": 0
+  },
+  "jev>=0.3": {
+   "acc": "98.5%",
+   "precision": "96.8%",
+   "recall": "100.0%",
+   "fp": 1,
+   "fn": 0
+  },
+  "rule OR jev>=0.3": {
+   "acc": "98.5%",
+   "precision": "96.8%",
+   "recall": "100.0%",
+   "fp": 1,
+   "fn": 0
+  },
+  "jev>=0.5": {
+   "acc": "100.0%",
+   "precision": "100.0%",
+   "recall": "100.0%",
+   "fp": 0,
+   "fn": 0
+  },
+  "rule OR jev>=0.5": {
+   "acc": "100.0%",
+   "precision": "100.0%",
+   "recall": "100.0%",
+   "fp": 0,
+   "fn": 0
+  },
+  "jev>=0.7": {
+   "acc": "100.0%",
+   "precision": "100.0%",
+   "recall": "100.0%",
+   "fp": 0,
+   "fn": 0
+  },
+  "rule OR jev>=0.7": {
+   "acc": "100.0%",
+   "precision": "100.0%",
+   "recall": "100.0%",
+   "fp": 0,
+   "fn": 0
+  },
+  "jev>=0.9": {
+   "acc": "100.0%",
+   "precision": "100.0%",
+   "recall": "100.0%",
+   "fp": 0,
+   "fn": 0
+  },
+  "rule OR jev>=0.9": {
+   "acc": "100.0%",
+   "precision": "100.0%",
+   "recall": "100.0%",
+   "fp": 0,
+   "fn": 0
+  }
+ },
+ "d4": {
+  "n": 80,
+  "real": 40,
+  "problems": 40,
+  "cost": {
+   "n": 80,
+   "errors": 0,
+   "served": "typesafe/jev-1.14-20261014",
+   "p50": 367,
+   "p95": 579,
+   "max": 1109,
+   "within300": 0,
+   "tokensAvg": 1589,
+   "usdPerCall": 0.00006673852500000003,
+   "creditsPerCall": 0.017352016500000005
+  },
+  "rule": {
+   "name": "ungroundedNumbers（shared/cards/text-grounding.ts），出处池 = 卡片文字",
+   "acc": "65.0%",
+   "precision": "63.6%",
+   "recall": "70.0%",
+   "fp": 16,
+   "fn": 12
+  },
+  "jev>=0.3": {
+   "acc": "88.8%",
+   "precision": "86.0%",
+   "recall": "92.5%",
+   "fp": 6,
+   "fn": 3
+  },
+  "rule OR jev>=0.3": {
+   "acc": "77.5%",
+   "precision": "69.6%",
+   "recall": "97.5%",
+   "fp": 17,
+   "fn": 1
+  },
+  "jev>=0.5": {
+   "acc": "92.5%",
+   "precision": "94.7%",
+   "recall": "90.0%",
+   "fp": 2,
+   "fn": 4
+  },
+  "rule OR jev>=0.5": {
+   "acc": "78.8%",
+   "precision": "70.9%",
+   "recall": "97.5%",
+   "fp": 16,
+   "fn": 1
+  },
+  "jev>=0.7": {
+   "acc": "88.8%",
+   "precision": "94.3%",
+   "recall": "82.5%",
+   "fp": 2,
+   "fn": 7
+  },
+  "rule OR jev>=0.7": {
+   "acc": "77.5%",
+   "precision": "70.4%",
+   "recall": "95.0%",
+   "fp": 16,
+   "fn": 2
+  },
+  "jev>=0.9": {
+   "acc": "83.8%",
+   "precision": "96.6%",
+   "recall": "70.0%",
+   "fp": 1,
+   "fn": 12
+  },
+  "rule OR jev>=0.9": {
+   "acc": "77.5%",
+   "precision": "70.4%",
+   "recall": "95.0%",
+   "fp": 16,
+   "fn": 2
+  }
+ }
+}

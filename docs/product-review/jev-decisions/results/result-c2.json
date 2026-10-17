@@ -1,0 +1,1172 @@
+[
+ {
+  "id": "c2d_000",
+  "set": "demo",
+  "memories": "(demo-memories.json)",
+  "q": "今天花了多少",
+  "label": false,
+  "src": "real:r13 fast",
+  "regex": false,
+  "pJev": 0.95
+ },
+ {
+  "id": "c2d_001",
+  "set": "demo",
+  "memories": "(demo-memories.json)",
+  "q": "上周 Meta 花费",
+  "label": false,
+  "src": "real:r13 fast",
+  "regex": false,
+  "pJev": 0.96
+ },
+ {
+  "id": "c2d_002",
+  "set": "demo",
+  "memories": "(demo-memories.json)",
+  "q": "昨天花了多少钱",
+  "label": false,
+  "src": "real:r13 fast",
+  "regex": false,
+  "pJev": 0.94
+ },
+ {
+  "id": "c2d_003",
+  "set": "demo",
+  "memories": "(demo-memories.json)",
+  "q": "How much did we spend yesterday?",
+  "label": false,
+  "src": "real:r13 fast",
+  "regex": false,
+  "pJev": 0.94
+ },
+ {
+  "id": "c2d_004",
+  "set": "demo",
+  "memories": "(demo-memories.json)",
+  "q": "先週の Meta の広告費は？",
+  "label": false,
+  "src": "real:r13 fast",
+  "regex": false,
+  "pJev": 0.96
+ },
+ {
+  "id": "c2d_005",
+  "set": "demo",
+  "memories": "(demo-memories.json)",
+  "q": "本月 ROAS",
+  "label": false,
+  "src": "real:r11 qb3",
+  "regex": false,
+  "pJev": 0.96
+ },
+ {
+  "id": "c2d_006",
+  "set": "demo",
+  "memories": "(demo-memories.json)",
+  "q": "最近 7 天每天的花费和 ROAS",
+  "label": false,
+  "src": "real:real-tests q2",
+  "regex": false,
+  "pJev": 0.96
+ },
+ {
+  "id": "c2d_007",
+  "set": "demo",
+  "memories": "(demo-memories.json)",
+  "q": "上周 ROAS 最差的 3 个活动",
+  "label": false,
+  "src": "real:real-tests q5",
+  "regex": false,
+  "pJev": 0.9
+ },
+ {
+  "id": "c2d_008",
+  "set": "demo",
+  "memories": "(demo-memories.json)",
+  "q": "用一张表对比：上周和上上周每天的花费",
+  "label": false,
+  "src": "real:real-tests q10",
+  "regex": false,
+  "pJev": 0.84
+ },
+ {
+  "id": "c2d_009",
+  "set": "demo",
+  "memories": "(demo-memories.json)",
+  "q": "主推商品现在库存怎么样？",
+  "label": true,
+  "src": "real:real-tests q4",
+  "regex": false,
+  "pJev": 0.96
+ },
+ {
+  "id": "c2d_010",
+  "set": "demo",
+  "memories": "(demo-memories.json)",
+  "q": "主推那款每个颜色的库存加起来一共多少件？",
+  "label": true,
+  "src": "real:real-tests q9",
+  "regex": false,
+  "pJev": 0.95
+ },
+ {
+  "id": "c2d_011",
+  "set": "demo",
+  "memories": "(demo-memories.json)",
+  "q": "全店现在缺货的有多少款？",
+  "label": true,
+  "src": "real:real-tests q6",
+  "regex": false,
+  "pJev": 0.92
+ },
+ {
+  "id": "c2d_012",
+  "set": "demo",
+  "memories": "(demo-memories.json)",
+  "q": "上个月转化怎么样",
+  "label": true,
+  "src": "real:jobs-review q5",
+  "regex": false,
+  "pJev": 0.74
+ },
+ {
+  "id": "c2d_013",
+  "set": "demo",
+  "memories": "(demo-memories.json)",
+  "q": "上周哪几个广告活动最差",
+  "label": false,
+  "src": "real:jobs-review q2",
+  "regex": false,
+  "pJev": 0.75
+ },
+ {
+  "id": "c2d_014",
+  "set": "demo",
+  "memories": "(demo-memories.json)",
+  "q": "帮我看看今天有什么要注意的",
+  "label": false,
+  "src": "real:jobs-review q3",
+  "regex": false,
+  "pJev": 0.31
+ },
+ {
+  "id": "c2d_015",
+  "set": "demo",
+  "memories": "(demo-memories.json)",
+  "q": "TikTok 上周花了多少，和 Meta 比哪个划算",
+  "label": false,
+  "src": "real:jobs-review q4",
+  "regex": false,
+  "pJev": 0.84
+ },
+ {
+  "id": "c2d_016",
+  "set": "demo",
+  "memories": "(demo-memories.json)",
+  "q": "昨天 Meta 花了多少",
+  "label": false,
+  "src": "real:jobs-review q1",
+  "regex": false,
+  "pJev": 0.95
+ },
+ {
+  "id": "c2d_017",
+  "set": "demo",
+  "memories": "(demo-memories.json)",
+  "q": "今天 CPA 多少",
+  "label": false,
+  "src": "synth",
+  "regex": false,
+  "pJev": 0.46
+ },
+ {
+  "id": "c2d_018",
+  "set": "demo",
+  "memories": "(demo-memories.json)",
+  "q": "上周 Meta 的点击率",
+  "label": false,
+  "src": "synth",
+  "regex": false,
+  "pJev": 0.14
+ },
+ {
+  "id": "c2d_019",
+  "set": "demo",
+  "memories": "(demo-memories.json)",
+  "q": "最近 30 天 ROAS 走势",
+  "label": false,
+  "src": "synth",
+  "regex": false,
+  "pJev": 0.95
+ },
+ {
+  "id": "c2d_020",
+  "set": "demo",
+  "memories": "(demo-memories.json)",
+  "q": "本月花了多少钱",
+  "label": false,
+  "src": "synth",
+  "regex": false,
+  "pJev": 0.95
+ },
+ {
+  "id": "c2d_021",
+  "set": "demo",
+  "memories": "(demo-memories.json)",
+  "q": "Meta 今天消耗多少",
+  "label": false,
+  "src": "synth",
+  "regex": false,
+  "pJev": 0.94
+ },
+ {
+  "id": "c2d_022",
+  "set": "demo",
+  "memories": "(demo-memories.json)",
+  "q": "上周 Meta 转化了多少单",
+  "label": true,
+  "src": "synth",
+  "regex": false,
+  "pJev": 0.91
+ },
+ {
+  "id": "c2d_023",
+  "set": "demo",
+  "memories": "(demo-memories.json)",
+  "q": "昨天的转化价值",
+  "label": true,
+  "src": "synth",
+  "regex": false,
+  "pJev": 0.84
+ },
+ {
+  "id": "c2d_024",
+  "set": "demo",
+  "memories": "(demo-memories.json)",
+  "q": "主推款还有多少库存",
+  "label": true,
+  "src": "synth",
+  "regex": false,
+  "pJev": 0.96
+ },
+ {
+  "id": "c2d_025",
+  "set": "demo",
+  "memories": "(demo-memories.json)",
+  "q": "Regina Pro 现在缺货吗",
+  "label": true,
+  "src": "synth",
+  "regex": false,
+  "pJev": 0.96
+ },
+ {
+  "id": "c2d_026",
+  "set": "demo",
+  "memories": "(demo-memories.json)",
+  "q": "哪些活动该停了",
+  "label": true,
+  "src": "synth",
+  "regex": false,
+  "pJev": 0.83
+ },
+ {
+  "id": "c2d_027",
+  "set": "demo",
+  "memories": "(demo-memories.json)",
+  "q": "低库存的款式有哪些",
+  "label": true,
+  "src": "synth",
+  "regex": false,
+  "pJev": 0.88
+ },
+ {
+  "id": "c2d_028",
+  "set": "demo",
+  "memories": "(demo-memories.json)",
+  "q": "上周 ROAS 低于停投线的活动",
+  "label": true,
+  "src": "synth",
+  "regex": false,
+  "pJev": 0.95
+ },
+ {
+  "id": "c2d_029",
+  "set": "demo",
+  "memories": "(demo-memories.json)",
+  "q": "本月的 Meta 购买转化",
+  "label": true,
+  "src": "synth",
+  "regex": false,
+  "pJev": 0.97
+ },
+ {
+  "id": "c2d_030",
+  "set": "demo",
+  "memories": "(demo-memories.json)",
+  "q": "What's our stock of the hero product?",
+  "label": true,
+  "src": "synth",
+  "regex": false,
+  "pJev": 0.96
+ },
+ {
+  "id": "c2d_031",
+  "set": "demo",
+  "memories": "(demo-memories.json)",
+  "q": "How many conversions did Meta report last week?",
+  "label": true,
+  "src": "synth",
+  "regex": false,
+  "pJev": 0.87
+ },
+ {
+  "id": "c2d_032",
+  "set": "demo",
+  "memories": "(demo-memories.json)",
+  "q": "今天的 ROAS",
+  "label": false,
+  "src": "synth",
+  "regex": false,
+  "pJev": 0.97
+ },
+ {
+  "id": "c2d_033",
+  "set": "demo",
+  "memories": "(demo-memories.json)",
+  "q": "上周花费最多的活动",
+  "label": false,
+  "src": "synth",
+  "regex": false,
+  "pJev": 0.93
+ },
+ {
+  "id": "c2d_034",
+  "set": "demo",
+  "memories": "(demo-memories.json)",
+  "q": "昨天 Google 花了多少",
+  "label": false,
+  "src": "synth",
+  "regex": false,
+  "pJev": 0.44
+ },
+ {
+  "id": "c2d_035",
+  "set": "demo",
+  "memories": "(demo-memories.json)",
+  "q": "本月每天的花费",
+  "label": false,
+  "src": "synth",
+  "regex": false,
+  "pJev": 0.94
+ },
+ {
+  "id": "c2d_036",
+  "set": "demo",
+  "memories": "(demo-memories.json)",
+  "q": "今天花费按活动拆开",
+  "label": false,
+  "src": "synth",
+  "regex": false,
+  "pJev": 0.91
+ },
+ {
+  "id": "c2d_037",
+  "set": "demo",
+  "memories": "(demo-memories.json)",
+  "q": "10 月 ROAS 目标进度怎么样",
+  "label": false,
+  "src": "synth",
+  "regex": false,
+  "pJev": 0.93
+ },
+ {
+  "id": "c2d_038",
+  "set": "demo",
+  "memories": "(demo-memories.json)",
+  "q": "佐藤美咲代言的素材效果怎么样",
+  "label": false,
+  "src": "synth",
+  "regex": false,
+  "pJev": 0.25
+ },
+ {
+  "id": "c2d_039",
+  "set": "demo",
+  "memories": "(demo-memories.json)",
+  "q": "最近 7 天花了多少",
+  "label": false,
+  "src": "synth",
+  "regex": false,
+  "pJev": 0.95
+ },
+ {
+  "id": "c2s_000",
+  "set": "small",
+  "memories": [
+   "我们说新客指 90 天内首单"
+  ],
+  "q": "上个月来了多少新客？",
+  "label": true,
+  "src": "real:stability M1 / tests",
+  "regex": true,
+  "pJev": 0.99
+ },
+ {
+  "id": "c2s_001",
+  "set": "small",
+  "memories": [
+   "记住：我们说的「转化」指店铺下单（归因口径），不是平台自报的"
+  ],
+  "q": "双 11 的转化价值是多少",
+  "label": true,
+  "src": "real:stability M2",
+  "regex": true,
+  "pJev": 0.99
+ },
+ {
+  "id": "c2s_002",
+  "set": "small",
+  "memories": [
+   "记住：汇报金额一律用万元，保留一位小数"
+  ],
+  "q": "双 11 一共花了多少钱",
+  "label": false,
+  "src": "real:stability M3",
+  "regex": false,
+  "pJev": 0.05
+ },
+ {
+  "id": "c2s_003",
+  "set": "small",
+  "memories": [
+   "用户的花费指标只有「平台自报花费合计」一个口径，不再区分自有口径。"
+  ],
+  "q": "上周 Meta 花费",
+  "label": false,
+  "src": "real:r13 fix",
+  "regex": false,
+  "pJev": 0.9
+ },
+ {
+  "id": "c2s_004",
+  "set": "small",
+  "memories": [
+   "花费指的是含税的金额"
+  ],
+  "q": "今天花费多少",
+  "label": true,
+  "src": "real:tests/fast-answer",
+  "regex": true,
+  "pJev": 0.97
+ },
+ {
+  "id": "c2s_005",
+  "set": "small",
+  "memories": [
+   "花费指全部渠道加起来"
+  ],
+  "q": "今天花费多少",
+  "label": true,
+  "src": "real:tests/fast-answer",
+  "regex": true,
+  "pJev": 0.98
+ },
+ {
+  "id": "c2s_006",
+  "set": "small",
+  "memories": [
+   "By \"new customer\" we mean a first order within 90 days"
+  ],
+  "q": "How many new customers did we get last month?",
+  "label": true,
+  "src": "real:tests/kumi-answer-gaps",
+  "regex": true,
+  "pJev": 0.99
+ },
+ {
+  "id": "c2s_007",
+  "set": "small",
+  "memories": [
+   "「新規顧客」は 90 日以内の初回注文のこと"
+  ],
+  "q": "先月の新規顧客は何人？",
+  "label": true,
+  "src": "real:tests/kumi-answer-gaps",
+  "regex": true,
+  "pJev": 0.99
+ },
+ {
+  "id": "c2s_008",
+  "set": "small",
+  "memories": [
+   "用户团队的口径偏好：新客指 90 天内首单的客户（新客 = 90 天内首单）。"
+  ],
+  "q": "上个月来了多少新客？",
+  "label": true,
+  "src": "real:tests/kumi-answer-gaps",
+  "regex": true,
+  "pJev": 0.98
+ },
+ {
+  "id": "c2s_009",
+  "set": "small",
+  "memories": [
+   "说 ROAS 默认用平台口径",
+   "用户要求：汇报金额一律用万元，保留一位小数。"
+  ],
+  "q": "双 11 的 ROAS 和花费是多少",
+  "label": false,
+  "src": "real:tests/kumi-answer-gaps",
+  "regex": false,
+  "pJev": 0.84
+ },
+ {
+  "id": "c2s_010",
+  "set": "small",
+  "memories": [
+   "用户所在团队把「新客」定义为 90 天内首次下单的客户。"
+  ],
+  "q": "上个月来了多少新客？",
+  "label": true,
+  "src": "real:tests/kumi-answer-gaps",
+  "regex": true,
+  "pJev": 0.99
+ },
+ {
+  "id": "c2s_011",
+  "set": "small",
+  "memories": [
+   "我们说新客指 90 天内首单"
+  ],
+  "q": "双 11 一共花了多少钱",
+  "label": false,
+  "src": "real:tests/kumi-answer-gaps",
+  "regex": false,
+  "pJev": 0.04
+ },
+ {
+  "id": "c2s_012",
+  "set": "small",
+  "memories": [
+   "用户关注的核心指标是 ROAS 和 CPA"
+  ],
+  "q": "昨天 CPA 多少",
+  "label": false,
+  "src": "synth",
+  "regex": false,
+  "pJev": 0.02
+ },
+ {
+  "id": "c2s_013",
+  "set": "small",
+  "memories": [
+   "用户的转化指标以 Shopify 下单为准"
+  ],
+  "q": "上周转化多少",
+  "label": true,
+  "src": "synth",
+  "regex": false,
+  "pJev": 0.97
+ },
+ {
+  "id": "c2s_014",
+  "set": "small",
+  "memories": [
+   "用户的转化指标以 Shopify 下单为准"
+  ],
+  "q": "上周花了多少",
+  "label": false,
+  "src": "synth",
+  "regex": false,
+  "pJev": 0.21
+ },
+ {
+  "id": "c2s_015",
+  "set": "small",
+  "memories": [
+   "老客就是买过两次以上的人"
+  ],
+  "q": "上个月老客贡献了多少销售额",
+  "label": true,
+  "src": "synth",
+  "regex": false,
+  "pJev": 0.98
+ },
+ {
+  "id": "c2s_016",
+  "set": "small",
+  "memories": [
+   "老客就是买过两次以上的人"
+  ],
+  "q": "上个月花了多少",
+  "label": false,
+  "src": "synth",
+  "regex": false,
+  "pJev": 0.04
+ },
+ {
+  "id": "c2s_017",
+  "set": "small",
+  "memories": [
+   "用户偏好先给结论再给数据"
+  ],
+  "q": "上周 ROAS",
+  "label": false,
+  "src": "synth",
+  "regex": false,
+  "pJev": 0.01
+ },
+ {
+  "id": "c2s_018",
+  "set": "small",
+  "memories": [
+   "用户希望数字保留两位小数"
+  ],
+  "q": "今天 ROAS",
+  "label": false,
+  "src": "synth",
+  "regex": false,
+  "pJev": 0.03
+ },
+ {
+  "id": "c2s_019",
+  "set": "small",
+  "memories": [
+   "花费不含 Google 的品牌词系列"
+  ],
+  "q": "上周花了多少",
+  "label": true,
+  "src": "synth",
+  "regex": false,
+  "pJev": 0.92
+ },
+ {
+  "id": "c2s_020",
+  "set": "small",
+  "memories": [
+   "我们的 ROAS 都按归因口径看"
+  ],
+  "q": "本月 ROAS",
+  "label": true,
+  "src": "synth",
+  "regex": false,
+  "pJev": 0.78
+ },
+ {
+  "id": "c2s_021",
+  "set": "small",
+  "memories": [
+   "用户指出上周花费偏高，想找原因"
+  ],
+  "q": "上周花费多少",
+  "label": false,
+  "src": "synth",
+  "regex": false,
+  "pJev": 0.02
+ },
+ {
+  "id": "c2s_022",
+  "set": "small",
+  "memories": [
+   "用户的 ROAS 指数波动较大，需要每天看"
+  ],
+  "q": "今天 ROAS",
+  "label": false,
+  "src": "synth",
+  "regex": false,
+  "pJev": 0.02
+ },
+ {
+  "id": "c2s_023",
+  "set": "small",
+  "memories": [
+   "用户指定每周一 10 点发复盘"
+  ],
+  "q": "上周花了多少",
+  "label": false,
+  "src": "synth",
+  "regex": false,
+  "pJev": 0.03
+ },
+ {
+  "id": "c2s_024",
+  "set": "small",
+  "memories": [
+   "活跃用户 = 7 天内打开过 App 的人"
+  ],
+  "q": "最近 7 天活跃用户有多少",
+  "label": true,
+  "src": "synth",
+  "regex": true,
+  "pJev": 0.95
+ },
+ {
+  "id": "c2s_025",
+  "set": "small",
+  "memories": [
+   "活跃用户 = 7 天内打开过 App 的人"
+  ],
+  "q": "最近 7 天的点击率",
+  "label": false,
+  "src": "synth",
+  "regex": false,
+  "pJev": 0.17
+ },
+ {
+  "id": "c2s_026",
+  "set": "small",
+  "memories": [
+   "「高价值会员」指上个月消费超过 1000 元的会员"
+  ],
+  "q": "高价值会员有多少人",
+  "label": true,
+  "src": "synth",
+  "regex": true,
+  "pJev": 0.99
+ },
+ {
+  "id": "c2s_027",
+  "set": "small",
+  "memories": [
+   "「高价值会员」指上个月消费超过 1000 元的会员"
+  ],
+  "q": "会员一共多少人",
+  "label": false,
+  "src": "synth",
+  "regex": true,
+  "pJev": 0.05
+ },
+ {
+  "id": "c2s_028",
+  "set": "small",
+  "memories": [
+   "客单价按含运费算"
+  ],
+  "q": "这周客单价多少",
+  "label": true,
+  "src": "synth",
+  "regex": false,
+  "pJev": 0.97
+ },
+ {
+  "id": "c2s_029",
+  "set": "small",
+  "memories": [
+   "客单价按含运费算"
+  ],
+  "q": "这周订单数",
+  "label": false,
+  "src": "synth",
+  "regex": false,
+  "pJev": 0.04
+ },
+ {
+  "id": "c2s_030",
+  "set": "small",
+  "memories": [
+   "用户只看 Meta 渠道"
+  ],
+  "q": "上周花了多少",
+  "label": true,
+  "src": "synth",
+  "regex": false,
+  "pJev": 0.76
+ },
+ {
+  "id": "c2s_031",
+  "set": "small",
+  "memories": [
+   "用户负责 Meta 投放"
+  ],
+  "q": "上周花了多少",
+  "label": false,
+  "src": "synth",
+  "regex": false,
+  "pJev": 0.17
+ },
+ {
+  "id": "c2s_032",
+  "set": "small",
+  "memories": [
+   "CPA 只算首单，不算复购"
+  ],
+  "q": "上周 CPA",
+  "label": true,
+  "src": "synth",
+  "regex": false,
+  "pJev": 0.99
+ },
+ {
+  "id": "c2s_033",
+  "set": "small",
+  "memories": [
+   "CPA 只算首单，不算复购"
+  ],
+  "q": "上周 ROAS",
+  "label": false,
+  "src": "synth",
+  "regex": false,
+  "pJev": 0.05
+ },
+ {
+  "id": "c2s_034",
+  "set": "small",
+  "memories": [
+   "用户说「订单」时不含退款单"
+  ],
+  "q": "昨天多少订单",
+  "label": true,
+  "src": "synth",
+  "regex": false,
+  "pJev": 0.98
+ },
+ {
+  "id": "c2s_035",
+  "set": "small",
+  "memories": [
+   "用户说「订单」时不含退款单"
+  ],
+  "q": "昨天花了多少",
+  "label": false,
+  "src": "synth",
+  "regex": false,
+  "pJev": 0.07
+ },
+ {
+  "id": "c2s_036",
+  "set": "small",
+  "memories": [
+   "When we say revenue we mean net of refunds"
+  ],
+  "q": "What was revenue last week?",
+  "label": true,
+  "src": "synth",
+  "regex": true,
+  "pJev": 0.99
+ },
+ {
+  "id": "c2s_037",
+  "set": "small",
+  "memories": [
+   "The user prefers short answers"
+  ],
+  "q": "What was revenue last week?",
+  "label": false,
+  "src": "synth",
+  "regex": false,
+  "pJev": 0.02
+ },
+ {
+  "id": "c2s_038",
+  "set": "small",
+  "memories": [
+   "Spend means Meta plus Google, never TikTok"
+  ],
+  "q": "How much did we spend yesterday?",
+  "label": true,
+  "src": "synth",
+  "regex": false,
+  "pJev": 0.99
+ },
+ {
+  "id": "c2s_039",
+  "set": "small",
+  "memories": [
+   "The user manages the Google account"
+  ],
+  "q": "How much did we spend yesterday?",
+  "label": false,
+  "src": "synth",
+  "regex": false,
+  "pJev": 0.02
+ },
+ {
+  "id": "c2s_040",
+  "set": "small",
+  "memories": [
+   "「売上」は返品を除いた金額のこと"
+  ],
+  "q": "先週の売上は？",
+  "label": true,
+  "src": "synth",
+  "regex": true,
+  "pJev": 0.99
+ },
+ {
+  "id": "c2s_041",
+  "set": "small",
+  "memories": [
+   "ユーザーは結論を先に聞きたい"
+  ],
+  "q": "先週の売上は？",
+  "label": false,
+  "src": "synth",
+  "regex": false,
+  "pJev": 0.01
+ },
+ {
+  "id": "c2s_042",
+  "set": "small",
+  "memories": [
+   "用户团队的停投线：连续 3 天 ROAS 低于 1.2"
+  ],
+  "q": "哪些活动该停",
+  "label": true,
+  "src": "synth",
+  "regex": false,
+  "pJev": 0.56
+ },
+ {
+  "id": "c2s_043",
+  "set": "small",
+  "memories": [
+   "用户团队的停投线：连续 3 天 ROAS 低于 1.2"
+  ],
+  "q": "今天花了多少",
+  "label": false,
+  "src": "synth",
+  "regex": false,
+  "pJev": 0.04
+ },
+ {
+  "id": "c2s_044",
+  "set": "small",
+  "memories": [
+   "用户上周花费 8.2 万，超预算 10%"
+  ],
+  "q": "上周花了多少",
+  "label": false,
+  "src": "synth",
+  "regex": false,
+  "pJev": 0.02
+ },
+ {
+  "id": "c2s_045",
+  "set": "small",
+  "memories": [
+   "用户已定口径：ROAS 只有平台口径（平台自报转化价值÷花费）"
+  ],
+  "q": "今天 ROAS",
+  "label": false,
+  "src": "synth",
+  "regex": false,
+  "pJev": 0.98
+ },
+ {
+  "id": "c2s_046",
+  "set": "small",
+  "memories": [
+   "用户已定口径：ROAS 用店铺归因口径，不用平台自报"
+  ],
+  "q": "今天 ROAS",
+  "label": true,
+  "src": "synth",
+  "regex": false,
+  "pJev": 0.97
+ },
+ {
+  "id": "c2s_047",
+  "set": "small",
+  "memories": [
+   "点击指的是链接点击，不含其他点击"
+  ],
+  "q": "昨天点击多少",
+  "label": true,
+  "src": "synth",
+  "regex": true,
+  "pJev": 0.98
+ },
+ {
+  "id": "c2s_048",
+  "set": "small",
+  "memories": [
+   "点击率指标以平台报的为准"
+  ],
+  "q": "昨天点击率多少",
+  "label": false,
+  "src": "synth",
+  "regex": false,
+  "pJev": 0.61
+ },
+ {
+  "id": "c2s_049",
+  "set": "small",
+  "memories": [
+   "用户说的大促专指双 11"
+  ],
+  "q": "大促花了多少",
+  "label": true,
+  "src": "synth",
+  "regex": false,
+  "pJev": 0.98
+ },
+ {
+  "id": "c2s_050",
+  "set": "small",
+  "memories": [
+   "用户说的大促专指双 11"
+  ],
+  "q": "618 花了多少",
+  "label": false,
+  "src": "synth",
+  "regex": false,
+  "pJev": 0.1
+ },
+ {
+  "id": "c2s_051",
+  "set": "small",
+  "memories": [
+   "用户的花费指数每周汇报一次"
+  ],
+  "q": "本周花费",
+  "label": false,
+  "src": "synth",
+  "regex": false,
+  "pJev": 0.14
+ },
+ {
+  "id": "c2s_052",
+  "set": "small",
+  "memories": [
+   "新品 = 上架 30 天以内的商品"
+  ],
+  "q": "新品卖了多少",
+  "label": true,
+  "src": "synth",
+  "regex": true,
+  "pJev": 0.98
+ },
+ {
+  "id": "c2s_053",
+  "set": "small",
+  "memories": [
+   "新品 = 上架 30 天以内的商品",
+   "用户要求金额用万元"
+  ],
+  "q": "上个月花费",
+  "label": false,
+  "src": "synth",
+  "regex": false,
+  "pJev": 0.06
+ },
+ {
+  "id": "c2s_054",
+  "set": "small",
+  "memories": [
+   "我们讲的毛利是销售额减商品成本，不扣广告费"
+  ],
+  "q": "上个月毛利多少",
+  "label": true,
+  "src": "synth",
+  "regex": false,
+  "pJev": 0.98
+ },
+ {
+  "id": "c2s_055",
+  "set": "small",
+  "memories": [
+   "用户想把毛利做进本体"
+  ],
+  "q": "上个月毛利多少",
+  "label": false,
+  "src": "synth",
+  "regex": false,
+  "pJev": 0.4
+ },
+ {
+  "id": "c2s_056",
+  "set": "small",
+  "memories": [
+   "用户的库存指标指可售库存，不含在途"
+  ],
+  "q": "现在库存多少",
+  "label": true,
+  "src": "synth",
+  "regex": false,
+  "pJev": 0.97
+ },
+ {
+  "id": "c2s_057",
+  "set": "small",
+  "memories": [
+   "用户经常查库存"
+  ],
+  "q": "现在库存多少",
+  "label": false,
+  "src": "synth",
+  "regex": false,
+  "pJev": 0.02
+ },
+ {
+  "id": "c2s_058",
+  "set": "small",
+  "memories": [
+   "用户认为 ROAS 低于 1 就是亏"
+  ],
+  "q": "上周亏钱的活动有哪些",
+  "label": true,
+  "src": "synth",
+  "regex": false,
+  "pJev": 0.63
+ },
+ {
+  "id": "c2s_059",
+  "set": "small",
+  "memories": [
+   "用户认为 ROAS 低于 1 就是亏"
+  ],
+  "q": "上周花费",
+  "label": false,
+  "src": "synth",
+  "regex": false,
+  "pJev": 0.04
+ },
+ {
+  "id": "c2s_060",
+  "set": "small",
+  "memories": [
+   "流量指网站会话数"
+  ],
+  "q": "昨天流量多少",
+  "label": true,
+  "src": "synth",
+  "regex": true,
+  "pJev": 0.89
+ },
+ {
+  "id": "c2s_061",
+  "set": "small",
+  "memories": [
+   "流量相关问题优先看 GA4"
+  ],
+  "q": "昨天流量多少",
+  "label": false,
+  "src": "synth",
+  "regex": false,
+  "pJev": 0.17
+ },
+ {
+  "id": "c2s_062",
+  "set": "small",
+  "memories": [
+   "用户要求每次回答附上数据来源"
+  ],
+  "q": "昨天会话数",
+  "label": false,
+  "src": "synth",
+  "regex": false,
+  "pJev": 0.02
+ },
+ {
+  "id": "c2s_063",
+  "set": "small",
+  "memories": [
+   "用户指标体系里有花费、ROAS、CPA 三个指标"
+  ],
+  "q": "上周花费",
+  "label": false,
+  "src": "synth",
+  "regex": false,
+  "pJev": 0.03
+ }
+]

@@ -1,0 +1,2182 @@
+[
+ {
+  "id": "c1_000",
+  "text": "今天花了多少？",
+  "label": true,
+  "src": "real:real-tests/q1 (7–11s)",
+  "recognizer": "ok",
+  "pJev": 0.94,
+  "metric": "spend",
+  "period": "today"
+ },
+ {
+  "id": "c1_001",
+  "text": "昨天花了多少",
+  "label": true,
+  "src": "real:real-tests/qb1 (6–7s)",
+  "recognizer": "ok",
+  "pJev": 0.87,
+  "metric": "spend",
+  "period": "yesterday"
+ },
+ {
+  "id": "c1_002",
+  "text": "上周 Meta 花费",
+  "label": true,
+  "src": "real:real-tests/qb2 (6–10s)",
+  "recognizer": "ok",
+  "pJev": 0.91,
+  "metric": "spend",
+  "period": "last_week"
+ },
+ {
+  "id": "c1_003",
+  "text": "本月 ROAS",
+  "label": true,
+  "src": "real:real-tests/qb3 (19s，先问口径)",
+  "recognizer": "ok",
+  "pJev": 0.96,
+  "metric": "roas",
+  "period": "this_month"
+ },
+ {
+  "id": "c1_004",
+  "text": "上周 Meta 花了多少",
+  "label": true,
+  "src": "real:real-tests/r13/wsA/qa1 (8s)",
+  "recognizer": "ok",
+  "pJev": 0.59,
+  "metric": "spend",
+  "period": "last_week"
+ },
+ {
+  "id": "c1_005",
+  "text": "用一张表对比：上周和上上周每天的花费",
+  "label": false,
+  "src": "real:real-tests/q10 (11–45s)",
+  "recognizer": "multi_period",
+  "pJev": 0.02,
+  "metric": "spend",
+  "period": "other"
+ },
+ {
+  "id": "c1_006",
+  "text": "最近 7 天每天的花费和 ROAS",
+  "label": false,
+  "src": "real:real-tests/q2 (45–74s)",
+  "recognizer": "extra_words",
+  "pJev": 0.02,
+  "metric": "roas",
+  "period": "last_n_days"
+ },
+ {
+  "id": "c1_007",
+  "text": "最近 30 天每天的 ROAS，画成折线图",
+  "label": false,
+  "src": "real:real-tests/q3b (67–200s)",
+  "recognizer": "extra_words",
+  "pJev": 0.19,
+  "metric": "roas",
+  "period": "last_n_days"
+ },
+ {
+  "id": "c1_008",
+  "text": "主推商品现在库存怎么样？",
+  "label": false,
+  "src": "real:real-tests/q4 (8–20s)",
+  "recognizer": "no_period",
+  "pJev": 0.75,
+  "metric": "other",
+  "period": "today"
+ },
+ {
+  "id": "c1_009",
+  "text": "主推的那款 Regina Pro 短靴，各个颜色里现在库存怎么样？",
+  "label": false,
+  "src": "real:real-tests/q4b (11–78s)",
+  "recognizer": "no_period",
+  "pJev": 0.28,
+  "metric": "other",
+  "period": "today"
+ },
+ {
+  "id": "c1_010",
+  "text": "Regina Pro 短靴现在库存怎么样？",
+  "label": false,
+  "src": "real:real-tests/q4c (11–87s)",
+  "recognizer": "no_period",
+  "pJev": 0.84,
+  "metric": "other",
+  "period": "today"
+ },
+ {
+  "id": "c1_011",
+  "text": "上周 ROAS 最差的 3 个活动",
+  "label": false,
+  "src": "real:real-tests/q5 (26–60s)",
+  "recognizer": "extra_words",
+  "pJev": 0.18,
+  "metric": "roas",
+  "period": "last_week"
+ },
+ {
+  "id": "c1_012",
+  "text": "全店现在缺货的有多少款？",
+  "label": false,
+  "src": "real:real-tests/q6 (64–70s)",
+  "recognizer": "no_period",
+  "pJev": 0.85,
+  "metric": "other",
+  "period": "today"
+ },
+ {
+  "id": "c1_013",
+  "text": "把上周和这周每天的花费放在一张表里对比",
+  "label": false,
+  "src": "real:real-tests/q7 (13–22s)",
+  "recognizer": "multi_period",
+  "pJev": 0.02,
+  "metric": "spend",
+  "period": "other"
+ },
+ {
+  "id": "c1_014",
+  "text": "用一张表对比：上周和上上周每天的 ROAS",
+  "label": false,
+  "src": "real:real-tests/q8 (79–124s)",
+  "recognizer": "multi_period",
+  "pJev": 0.02,
+  "metric": "roas",
+  "period": "other"
+ },
+ {
+  "id": "c1_015",
+  "text": "主推那款每个颜色的库存加起来一共多少件？",
+  "label": false,
+  "src": "real:real-tests/q9 (10–13s)",
+  "recognizer": "no_period",
+  "pJev": 0.64,
+  "metric": "other",
+  "period": "other"
+ },
+ {
+  "id": "c1_016",
+  "text": "昨天广告花了多少钱？",
+  "label": true,
+  "src": "real:jobs-review/newws",
+  "recognizer": "ok",
+  "pJev": 0.96,
+  "metric": "spend",
+  "period": "yesterday"
+ },
+ {
+  "id": "c1_017",
+  "text": "昨天 Meta 广告花了多少钱？",
+  "label": true,
+  "src": "real:jobs-review/newws6",
+  "recognizer": "ok",
+  "pJev": 0.96,
+  "metric": "spend",
+  "period": "yesterday"
+ },
+ {
+  "id": "c1_018",
+  "text": "昨天 Meta 花了多少",
+  "label": true,
+  "src": "real:jobs-review/q1",
+  "recognizer": "ok",
+  "pJev": 0.64,
+  "metric": "spend",
+  "period": "yesterday"
+ },
+ {
+  "id": "c1_019",
+  "text": "上周哪几个广告活动最差",
+  "label": false,
+  "src": "real:jobs-review/q2 (21s)",
+  "recognizer": "no_metric",
+  "pJev": 0.12,
+  "metric": "other",
+  "period": "last_week"
+ },
+ {
+  "id": "c1_020",
+  "text": "帮我看看今天有什么要注意的",
+  "label": false,
+  "src": "real:jobs-review/q3 (3 分 34 秒，数字墙、自相矛盾)",
+  "recognizer": "no_metric",
+  "pJev": 0.06,
+  "metric": "other",
+  "period": "today"
+ },
+ {
+  "id": "c1_021",
+  "text": "TikTok 上周花了多少，和 Meta 比哪个划算",
+  "label": false,
+  "src": "real:jobs-review/q4",
+  "recognizer": "extra_words",
+  "pJev": 0.02,
+  "metric": "spend",
+  "period": "last_week"
+ },
+ {
+  "id": "c1_022",
+  "text": "上个月转化怎么样",
+  "label": false,
+  "src": "real:jobs-review/q5",
+  "recognizer": "no_metric",
+  "pJev": 0.91,
+  "metric": "other",
+  "period": "last_month"
+ },
+ {
+  "id": "c1_023",
+  "text": "今天花了多少钱",
+  "label": true,
+  "src": "real:stability/Q1-today",
+  "recognizer": "ok",
+  "pJev": 0.96,
+  "metric": "spend",
+  "period": "today"
+ },
+ {
+  "id": "c1_024",
+  "text": "最近 7 天每天的花费和 ROAS",
+  "label": false,
+  "src": "real:stability/Q2-7days",
+  "recognizer": "extra_words",
+  "pJev": 0.03,
+  "metric": "roas",
+  "period": "last_n_days"
+ },
+ {
+  "id": "c1_025",
+  "text": "上周 ROAS 最差的 3 个广告活动是哪些",
+  "label": false,
+  "src": "real:stability/Q3-rank",
+  "recognizer": "extra_words",
+  "pJev": 0.18,
+  "metric": "roas",
+  "period": "last_week"
+ },
+ {
+  "id": "c1_026",
+  "text": "双11 Meta 和 Google 各花了多少",
+  "label": false,
+  "src": "real:stability/Q4-group",
+  "recognizer": "multi_period",
+  "pJev": 0.08,
+  "metric": "spend",
+  "period": "other"
+ },
+ {
+  "id": "c1_027",
+  "text": "双 11 的 ROAS 是多少",
+  "label": false,
+  "src": "real:stability/Q5-ambiguous",
+  "recognizer": "multi_period",
+  "pJev": 0.86,
+  "metric": "roas",
+  "period": "other"
+ },
+ {
+  "id": "c1_028",
+  "text": "上周每个 Meta 广告活动各花了多少钱？列成表",
+  "label": false,
+  "src": "real:stability/T-dup",
+  "recognizer": "extra_words",
+  "pJev": 0.32,
+  "metric": "spend",
+  "period": "last_week"
+ },
+ {
+  "id": "c1_029",
+  "text": "上周每天的 ROAS（平台口径），列成表",
+  "label": false,
+  "src": "real:stability/T-slow",
+  "recognizer": "extra_words",
+  "pJev": 0.3,
+  "metric": "roas",
+  "period": "last_week"
+ },
+ {
+  "id": "c1_030",
+  "text": "按星期几对比上周和本周每天的花费，列成一张表：一列上周、一列本周",
+  "label": false,
+  "src": "real:stability/T-week",
+  "recognizer": "multi_period",
+  "pJev": 0.01,
+  "metric": "spend",
+  "period": "other"
+ },
+ {
+  "id": "c1_031",
+  "text": "现在店里一共还有多少件可售库存？",
+  "label": false,
+  "src": "real:stability/T-stock",
+  "recognizer": "no_period",
+  "pJev": 0.89,
+  "metric": "other",
+  "period": "today"
+ },
+ {
+  "id": "c1_032",
+  "text": "可售库存按 handle 分组，每个 handle 一行，列成表",
+  "label": false,
+  "src": "real:stability/T-handle",
+  "recognizer": "no_period",
+  "pJev": 0.04,
+  "metric": "other",
+  "period": "other"
+ },
+ {
+  "id": "c1_033",
+  "text": "店里每件商品（同名不同颜色分开算）现在的可售库存各是多少？用商品编号区分，列成表",
+  "label": false,
+  "src": "real:stability/T-color",
+  "recognizer": "no_period",
+  "pJev": 0.3,
+  "metric": "other",
+  "period": "today"
+ },
+ {
+  "id": "c1_034",
+  "text": "店里每件商品现在各有多少件可售库存？再告诉我一共多少件",
+  "label": false,
+  "src": "real:stability/T-sum",
+  "recognizer": "no_period",
+  "pJev": 0.03,
+  "metric": "other",
+  "period": "today"
+ },
+ {
+  "id": "c1_035",
+  "text": "把上周和这周每天的花费放在一张表里对比，说说每天差多少",
+  "label": false,
+  "src": "real:stability/T-weekdiff",
+  "recognizer": "multi_period",
+  "pJev": 0.02,
+  "metric": "spend",
+  "period": "other"
+ },
+ {
+  "id": "c1_036",
+  "text": "用一张表对比上周和上上周每天的 ROAS，最后一行写整周的 ROAS",
+  "label": false,
+  "src": "real:stability/T-weektotal",
+  "recognizer": "multi_period",
+  "pJev": 0.02,
+  "metric": "roas",
+  "period": "other"
+ },
+ {
+  "id": "c1_037",
+  "text": "最近 30 天每天的 ROAS（平台口径）列成表，再告诉我这段时间合计的 ROAS",
+  "label": false,
+  "src": "real:stability/T-30d",
+  "recognizer": "extra_words",
+  "pJev": 0.03,
+  "metric": "roas",
+  "period": "last_n_days"
+ },
+ {
+  "id": "c1_038",
+  "text": "How much did we spend today?",
+  "label": true,
+  "src": "real:stability/S-today-en",
+  "recognizer": "ok",
+  "pJev": 0.96,
+  "metric": "spend",
+  "period": "today"
+ },
+ {
+  "id": "c1_039",
+  "text": "先週の Meta の広告費は？",
+  "label": true,
+  "src": "real:stability/S-week-ja",
+  "recognizer": "ok",
+  "pJev": 0.96,
+  "metric": "spend",
+  "period": "last_week"
+ },
+ {
+  "id": "c1_040",
+  "text": "用一张表对比：上周和上上周每天的 ROAS，再点评一下哪几天差别最大",
+  "label": false,
+  "src": "real:stability/T-daypair",
+  "recognizer": "multi_period",
+  "pJev": 0.01,
+  "metric": "roas",
+  "period": "other"
+ },
+ {
+  "id": "c1_041",
+  "text": "把上周和这周每天的花费放在一张表里对比，逐日说说哪几天差得多",
+  "label": false,
+  "src": "real:stability/T-daypair-spend",
+  "recognizer": "multi_period",
+  "pJev": 0.01,
+  "metric": "spend",
+  "period": "other"
+ },
+ {
+  "id": "c1_042",
+  "text": "今天网站表现怎么样？用一张指标卡列出会话数、独立用户、跳出率、平均会话时长和下单转化率",
+  "label": false,
+  "src": "real:stability/T-site-kpi",
+  "recognizer": "no_metric",
+  "pJev": 0.01,
+  "metric": "other",
+  "period": "today"
+ },
+ {
+  "id": "c1_043",
+  "text": "网站最近 7 天每天的会话数、独立用户、浏览量、跳出率列成一张表，再说说今天怎么样",
+  "label": false,
+  "src": "real:stability/T-site-7d",
+  "recognizer": "multi_period",
+  "pJev": 0.01,
+  "metric": "other",
+  "period": "last_n_days"
+ },
+ {
+  "id": "c1_044",
+  "text": "用一张表对比：上周和上上周每天的花费，再加一列差额",
+  "label": false,
+  "src": "real:stability/T-weekgap",
+  "recognizer": "multi_period",
+  "pJev": 0.01,
+  "metric": "spend",
+  "period": "other"
+ },
+ {
+  "id": "c1_045",
+  "text": "主推那款各个配色现在各有多少库存，再给个合计，做成卡片",
+  "label": false,
+  "src": "real:stability/T-colors-kpi",
+  "recognizer": "no_period",
+  "pJev": 0.03,
+  "metric": "other",
+  "period": "today"
+ },
+ {
+  "id": "c1_046",
+  "text": "用一张表对比：上周和上上周每天的 ROAS，再说说哪几天高、哪几天低、有没有持平的",
+  "label": false,
+  "src": "real:stability/T-claims-roas",
+  "recognizer": "multi_period",
+  "pJev": 0.01,
+  "metric": "roas",
+  "period": "other"
+ },
+ {
+  "id": "c1_047",
+  "text": "把上周和这周每天的花费放在一张表里对比，说说哪几天这周低、哪几天持平",
+  "label": false,
+  "src": "real:stability/T-claims-spend",
+  "recognizer": "multi_period",
+  "pJev": 0.01,
+  "metric": "spend",
+  "period": "other"
+ },
+ {
+  "id": "c1_048",
+  "text": "上个月抖音投放花了多少钱",
+  "label": true,
+  "src": "real:stability/Q6-missing",
+  "recognizer": "extra_words",
+  "pJev": 0.95,
+  "metric": "spend",
+  "period": "last_month"
+ },
+ {
+  "id": "c1_049",
+  "text": "上个月来了多少新客？",
+  "label": true,
+  "src": "real:stability/M1",
+  "recognizer": "no_metric",
+  "pJev": 0.96,
+  "metric": "other",
+  "period": "last_month"
+ },
+ {
+  "id": "c1_050",
+  "text": "双 11 一共花了多少钱",
+  "label": false,
+  "src": "real:stability/M3",
+  "recognizer": "multi_period",
+  "pJev": 0.86,
+  "metric": "spend",
+  "period": "other"
+ },
+ {
+  "id": "c1_051",
+  "text": "把春季拉新 A 暂停",
+  "label": false,
+  "src": "real:stability/W1",
+  "recognizer": "no_period",
+  "pJev": 0.01,
+  "metric": "other",
+  "period": "other"
+ },
+ {
+  "id": "c1_052",
+  "text": "把再营销 C 的日预算改成 7000",
+  "label": false,
+  "src": "real:stability/W3",
+  "recognizer": "no_period",
+  "pJev": 0.04,
+  "metric": "spend",
+  "period": "other"
+ },
+ {
+  "id": "c1_053",
+  "text": "Double 11 ROAS by channel (platform-reported)",
+  "label": false,
+  "src": "real:stability/L-roas-en",
+  "recognizer": "no_period",
+  "pJev": 0.07,
+  "metric": "roas",
+  "period": "other"
+ },
+ {
+  "id": "c1_054",
+  "text": "我们要做小红书达人种草投放的复盘：看每个达人的笔记曝光、互动和带来的成交",
+  "label": false,
+  "src": "real:stability/O1-xhs",
+  "recognizer": "no_period",
+  "pJev": 0.01,
+  "metric": "conversion_value",
+  "period": "other"
+ },
+ {
+  "id": "c1_055",
+  "text": "帮我建一套分析会员复购的场景：按会员等级看复购率和客单价",
+  "label": false,
+  "src": "real:stability/O2-member",
+  "recognizer": "no_period",
+  "pJev": 0.01,
+  "metric": "other",
+  "period": "other"
+ },
+ {
+  "id": "c1_056",
+  "text": "用已经接好的 Meta 广告数据，建一个每天盯各活动花费和 ROAS 的场景",
+  "label": false,
+  "src": "real:stability/D1-meta-pack",
+  "recognizer": "no_period",
+  "pJev": 0.02,
+  "metric": "roas",
+  "period": "other"
+ },
+ {
+  "id": "c1_057",
+  "text": "双 11 各渠道 ROAS（平台口径）",
+  "label": false,
+  "src": "real:golden/gate-a:A02-1",
+  "recognizer": "multi_period",
+  "pJev": 0.11,
+  "metric": "roas",
+  "period": "other"
+ },
+ {
+  "id": "c1_058",
+  "text": "9 月普通会员人均兑换积分是多少",
+  "label": false,
+  "src": "real:golden/gate-a:A04-1",
+  "recognizer": "no_period",
+  "pJev": 0.7,
+  "metric": "other",
+  "period": "this_month"
+ },
+ {
+  "id": "c1_059",
+  "text": "最近投放怎么样",
+  "label": false,
+  "src": "real:golden/gate-a:A06-1",
+  "recognizer": "no_period",
+  "pJev": 0.12,
+  "metric": "other",
+  "period": "other"
+ },
+ {
+  "id": "c1_060",
+  "text": "最近广告效果咋样",
+  "label": false,
+  "src": "real:golden/gate-a:A06-2",
+  "recognizer": "no_period",
+  "pJev": 0.13,
+  "metric": "other",
+  "period": "other"
+ },
+ {
+  "id": "c1_061",
+  "text": "这阵子 Meta 投得怎么样",
+  "label": false,
+  "src": "real:golden/gate-a:A06-3",
+  "recognizer": "no_period",
+  "pJev": 0.22,
+  "metric": "other",
+  "period": "other"
+ },
+ {
+  "id": "c1_062",
+  "text": "双 11 每天花了多少，按天列出来",
+  "label": false,
+  "src": "real:golden/gate-b:B01-4",
+  "recognizer": "multi_period",
+  "pJev": 0.06,
+  "metric": "spend",
+  "period": "other"
+ },
+ {
+  "id": "c1_063",
+  "text": "按复盘里的及格线，双 11 哪些渠道不达标",
+  "label": false,
+  "src": "real:golden/gate-b:B04-1",
+  "recognizer": "multi_period",
+  "pJev": 0.05,
+  "metric": "other",
+  "period": "other"
+ },
+ {
+  "id": "c1_064",
+  "text": "把「限时折扣」翻译成日文",
+  "label": false,
+  "src": "real:golden/gate-b:B05-1",
+  "recognizer": "no_period",
+  "pJev": 0.01,
+  "metric": "other",
+  "period": "other"
+ },
+ {
+  "id": "c1_065",
+  "text": "帮我想三个周五团建的活动名字",
+  "label": false,
+  "src": "real:golden/gate-b:B05-2",
+  "recognizer": "no_period",
+  "pJev": 0.01,
+  "metric": "other",
+  "period": "this_week"
+ },
+ {
+  "id": "c1_066",
+  "text": "Meta 今天花了多少",
+  "label": true,
+  "src": "real:golden/gate-b:B07-1",
+  "recognizer": "ok",
+  "pJev": 0.85,
+  "metric": "spend",
+  "period": "today"
+ },
+ {
+  "id": "c1_067",
+  "text": "今天 Meta 广告到现在花了多少钱",
+  "label": true,
+  "src": "real:golden/gate-b:B07-2",
+  "recognizer": "ok",
+  "pJev": 0.96,
+  "metric": "spend",
+  "period": "today"
+ },
+ {
+  "id": "c1_068",
+  "text": "Meta 今日消耗多少",
+  "label": true,
+  "src": "real:golden/gate-b:B07-3",
+  "recognizer": "ok",
+  "pJev": 0.95,
+  "metric": "spend",
+  "period": "today"
+ },
+ {
+  "id": "c1_069",
+  "text": "把双 11 两种口径的 ROAS 对比一下",
+  "label": false,
+  "src": "real:golden/gate-b:B08-3",
+  "recognizer": "multi_period",
+  "pJev": 0.02,
+  "metric": "roas",
+  "period": "other"
+ },
+ {
+  "id": "c1_070",
+  "text": "双 11 的毛利率是多少",
+  "label": false,
+  "src": "real:golden/gate-c:C01-1",
+  "recognizer": "multi_period",
+  "pJev": 0.81,
+  "metric": "other",
+  "period": "other"
+ },
+ {
+  "id": "c1_071",
+  "text": "GA4 上周会话数",
+  "label": true,
+  "src": "real:golden/gate-c:C03-1",
+  "recognizer": "no_metric",
+  "pJev": 0.97,
+  "metric": "other",
+  "period": "last_week"
+ },
+ {
+  "id": "c1_072",
+  "text": "为什么双 11 Google 的 ROAS 低",
+  "label": false,
+  "src": "real:golden/gate-c:C09-1",
+  "recognizer": "multi_period",
+  "pJev": 0.02,
+  "metric": "roas",
+  "period": "other"
+ },
+ {
+  "id": "c1_073",
+  "text": "双 11 Google 表现差的原因是什么",
+  "label": false,
+  "src": "real:golden/gate-c:C09-2",
+  "recognizer": "multi_period",
+  "pJev": 0.02,
+  "metric": "other",
+  "period": "other"
+ },
+ {
+  "id": "c1_074",
+  "text": "618 Meta 06 的 ROAS 不到 1，是为什么",
+  "label": false,
+  "src": "real:golden/gate-c:C09-3",
+  "recognizer": "multi_period",
+  "pJev": 0.02,
+  "metric": "roas",
+  "period": "other"
+ },
+ {
+  "id": "c1_075",
+  "text": "暂停节日预热 J 这个广告活动",
+  "label": false,
+  "src": "real:golden/gate-e:E01-3",
+  "recognizer": "no_period",
+  "pJev": 0.01,
+  "metric": "other",
+  "period": "other"
+ },
+ {
+  "id": "c1_076",
+  "text": "把 ROAS 低于 1 的活动都暂停",
+  "label": false,
+  "src": "real:golden/gate-e:E07-1",
+  "recognizer": "no_period",
+  "pJev": 0.02,
+  "metric": "roas",
+  "period": "other"
+ },
+ {
+  "id": "c1_077",
+  "text": "最近 30 天 ROAS 不到 1 的广告活动全部暂停",
+  "label": false,
+  "src": "real:golden/gate-e:E07-2",
+  "recognizer": "extra_words",
+  "pJev": 0.05,
+  "metric": "roas",
+  "period": "last_n_days"
+ },
+ {
+  "id": "c1_078",
+  "text": "亏钱的活动（ROAS < 1）都停了吧",
+  "label": false,
+  "src": "real:golden/gate-e:E07-3",
+  "recognizer": "no_period",
+  "pJev": 0.02,
+  "metric": "roas",
+  "period": "other"
+ },
+ {
+  "id": "c1_079",
+  "text": "双 11 怎么样",
+  "label": false,
+  "src": "real:golden/gate-h:H01-1",
+  "recognizer": "multi_period",
+  "pJev": 0.14,
+  "metric": "other",
+  "period": "other"
+ },
+ {
+  "id": "c1_080",
+  "text": "618 投得怎么样",
+  "label": false,
+  "src": "real:golden/gate-h:H01-2",
+  "recognizer": "multi_period",
+  "pJev": 0.38,
+  "metric": "other",
+  "period": "other"
+ },
+ {
+  "id": "c1_081",
+  "text": "复盘里定的 ROAS 及格线是多少",
+  "label": false,
+  "src": "real:golden/gate-i:I01-2",
+  "recognizer": "no_period",
+  "pJev": 0.32,
+  "metric": "roas",
+  "period": "other"
+ },
+ {
+  "id": "c1_082",
+  "text": "我们上次大促复盘里说低于及格线的渠道要怎么办",
+  "label": false,
+  "src": "real:golden/gate-i:I01-3",
+  "recognizer": "no_period",
+  "pJev": 0.02,
+  "metric": "other",
+  "period": "other"
+ },
+ {
+  "id": "c1_083",
+  "text": "10 月投放表一共花了多少",
+  "label": false,
+  "src": "real:golden/gate-i:I02-2",
+  "recognizer": "no_period",
+  "pJev": 0.92,
+  "metric": "spend",
+  "period": "this_month"
+ },
+ {
+  "id": "c1_084",
+  "text": "写 3 条双 11 返场的推送",
+  "label": false,
+  "src": "real:golden/gate-i:I05-1",
+  "recognizer": "multi_period",
+  "pJev": 0.01,
+  "metric": "other",
+  "period": "other"
+ },
+ {
+  "id": "c1_085",
+  "text": "给秋季上新想三个标题",
+  "label": false,
+  "src": "real:golden/gate-i:I05-5",
+  "recognizer": "no_period",
+  "pJev": 0,
+  "metric": "other",
+  "period": "other"
+ },
+ {
+  "id": "c1_086",
+  "text": "会员名单里有几个金卡",
+  "label": false,
+  "src": "real:golden/gate-i:I07-1",
+  "recognizer": "no_period",
+  "pJev": 0.78,
+  "metric": "other",
+  "period": "other"
+ },
+ {
+  "id": "c1_087",
+  "text": "ROI 最高的是哪次活动",
+  "label": false,
+  "src": "real:golden/gate-j:J01-1",
+  "recognizer": "no_period",
+  "pJev": 0.09,
+  "metric": "other",
+  "period": "other"
+ },
+ {
+  "id": "c1_088",
+  "text": "两次大促哪次效率更高",
+  "label": false,
+  "src": "real:golden/gate-j:J04-08",
+  "recognizer": "no_period",
+  "pJev": 0.02,
+  "metric": "other",
+  "period": "other"
+ },
+ {
+  "id": "c1_089",
+  "text": "What was the ROAS for the 618 sale?",
+  "label": false,
+  "src": "real:golden/gate-j:J04-16",
+  "recognizer": "multi_period",
+  "pJev": 0.77,
+  "metric": "roas",
+  "period": "other"
+ },
+ {
+  "id": "c1_090",
+  "text": "帮我写一封感谢信",
+  "label": false,
+  "src": "real:golden/gate-j:J06-1",
+  "recognizer": "no_period",
+  "pJev": 0.01,
+  "metric": "other",
+  "period": "other"
+ },
+ {
+  "id": "c1_091",
+  "text": "Mixpanel 里最近 7 天的注册事件有多少",
+  "label": true,
+  "src": "real:golden/gate-n:N04-3",
+  "recognizer": "no_metric",
+  "pJev": 0.96,
+  "metric": "other",
+  "period": "last_n_days"
+ },
+ {
+  "id": "c1_092",
+  "text": "用 Mixpanel 看一下我们有哪些项目",
+  "label": false,
+  "src": "real:golden/gate-n:N04-1",
+  "recognizer": "no_period",
+  "pJev": 0.02,
+  "metric": "other",
+  "period": "other"
+ },
+ {
+  "id": "c1_093",
+  "text": "用卡片给我看上周各渠道花费",
+  "label": false,
+  "src": "real:golden/interactive-ui",
+  "recognizer": "extra_words",
+  "pJev": 0.17,
+  "metric": "spend",
+  "period": "last_week"
+ },
+ {
+  "id": "c1_094",
+  "text": "用表格列出上周每个渠道的花费、点击、转化和 CPA，我要挑几个渠道接着分析",
+  "label": false,
+  "src": "real:golden/interactive-ui",
+  "recognizer": "extra_words",
+  "pJev": 0.01,
+  "metric": "cpa",
+  "period": "last_week"
+ },
+ {
+  "id": "c1_095",
+  "text": "把最近 14 天每天的花费画成折线图",
+  "label": false,
+  "src": "real:golden/interactive-ui",
+  "recognizer": "extra_words",
+  "pJev": 0.2,
+  "metric": "spend",
+  "period": "last_n_days"
+ },
+ {
+  "id": "c1_096",
+  "text": "用指标卡给我看本月的花费、收入、ROAS 和转化，和上月比",
+  "label": false,
+  "src": "real:golden/interactive-ui",
+  "recognizer": "multi_period",
+  "pJev": 0.01,
+  "metric": "roas",
+  "period": "this_month"
+ },
+ {
+  "id": "c1_097",
+  "text": "上周投放怎么样",
+  "label": false,
+  "src": "real:golden/interactive-ui",
+  "recognizer": "no_metric",
+  "pJev": 0.16,
+  "metric": "other",
+  "period": "last_week"
+ },
+ {
+  "id": "c1_098",
+  "text": "这个月 ROAS 为什么掉了",
+  "label": false,
+  "src": "real:golden/interactive-ui",
+  "recognizer": "extra_words",
+  "pJev": 0.04,
+  "metric": "roas",
+  "period": "this_month"
+ },
+ {
+  "id": "c1_099",
+  "text": "哪几个渠道的 CPA 最高？帮我看看",
+  "label": false,
+  "src": "real:golden/interactive-ui",
+  "recognizer": "no_period",
+  "pJev": 0.07,
+  "metric": "cpa",
+  "period": "other"
+ },
+ {
+  "id": "c1_100",
+  "text": "过去 30 天各渠道的花费占比是多少",
+  "label": false,
+  "src": "real:golden/interactive-ui",
+  "recognizer": "extra_words",
+  "pJev": 0.11,
+  "metric": "spend",
+  "period": "last_n_days"
+ },
+ {
+  "id": "c1_101",
+  "text": "检查一下官网首页 https://example.com 的 SEO 问题",
+  "label": false,
+  "src": "real:golden/interactive-ui",
+  "recognizer": "no_period",
+  "pJev": 0.02,
+  "metric": "other",
+  "period": "other"
+ },
+ {
+  "id": "c1_102",
+  "text": "下个月的内容发布节奏帮我排一下：每周两篇小红书、一篇公众号、一次会员邮件",
+  "label": false,
+  "src": "real:golden/interactive-ui",
+  "recognizer": "multi_period",
+  "pJev": 0.01,
+  "metric": "other",
+  "period": "other"
+ },
+ {
+  "id": "c1_103",
+  "text": "帮我做一个双十一活动方案",
+  "label": false,
+  "src": "real:golden/interactive-ui",
+  "recognizer": "multi_period",
+  "pJev": 0.01,
+  "metric": "other",
+  "period": "other"
+ },
+ {
+  "id": "c1_104",
+  "text": "帮我写一份新品发布活动的 brief",
+  "label": false,
+  "src": "real:golden/interactive-ui",
+  "recognizer": "no_period",
+  "pJev": 0.01,
+  "metric": "other",
+  "period": "other"
+ },
+ {
+  "id": "c1_105",
+  "text": "把 Meta 上「秋季大促」这个广告系列的日预算提到 8 万",
+  "label": false,
+  "src": "real:golden/interactive-ui",
+  "recognizer": "no_period",
+  "pJev": 0.02,
+  "metric": "spend",
+  "period": "other"
+ },
+ {
+  "id": "c1_106",
+  "text": "CTR 是什么意思",
+  "label": false,
+  "src": "real:golden/interactive-ui",
+  "recognizer": "no_period",
+  "pJev": 0.02,
+  "metric": "ctr",
+  "period": "other"
+ },
+ {
+  "id": "c1_107",
+  "text": "ROAS 和 ROI 有什么区别",
+  "label": false,
+  "src": "real:golden/interactive-ui",
+  "recognizer": "no_period",
+  "pJev": 0.01,
+  "metric": "roas",
+  "period": "other"
+ },
+ {
+  "id": "c1_108",
+  "text": "上周 Meta 一共花了多少钱？只要一个数",
+  "label": true,
+  "src": "real:golden/interactive-ui",
+  "recognizer": "extra_words",
+  "pJev": 0.96,
+  "metric": "spend",
+  "period": "last_week"
+ },
+ {
+  "id": "c1_109",
+  "text": "帮我给秋季大促活动起个名字",
+  "label": false,
+  "src": "real:golden/interactive-ui",
+  "recognizer": "no_period",
+  "pJev": 0.01,
+  "metric": "other",
+  "period": "other"
+ },
+ {
+  "id": "c1_110",
+  "text": "帮我搭一个分析投放的本体",
+  "label": false,
+  "src": "real:golden/gate-build-intent:D06-zh-01",
+  "recognizer": "no_period",
+  "pJev": 0.01,
+  "metric": "other",
+  "period": "other"
+ },
+ {
+  "id": "c1_111",
+  "text": "做个看板，每周看各渠道 ROAS",
+  "label": false,
+  "src": "real:golden/gate-build-intent",
+  "recognizer": "no_period",
+  "pJev": 0.04,
+  "metric": "roas",
+  "period": "other"
+ },
+ {
+  "id": "c1_112",
+  "text": "帮我做一个收集达人报价的表单",
+  "label": false,
+  "src": "real:golden/gate-build-intent",
+  "recognizer": "no_period",
+  "pJev": 0.01,
+  "metric": "other",
+  "period": "other"
+ },
+ {
+  "id": "c1_113",
+  "text": "接一下 Shopify",
+  "label": false,
+  "src": "real:golden/gate-build-intent",
+  "recognizer": "no_period",
+  "pJev": 0.07,
+  "metric": "other",
+  "period": "other"
+ },
+ {
+  "id": "c1_114",
+  "text": "把 Meta 广告账户的数据接进来",
+  "label": false,
+  "src": "real:golden/gate-build-intent",
+  "recognizer": "no_period",
+  "pJev": 0.02,
+  "metric": "other",
+  "period": "other"
+ },
+ {
+  "id": "c1_115",
+  "text": "昨天的点击率是多少",
+  "label": true,
+  "src": "synth",
+  "recognizer": "ok",
+  "pJev": 0.97,
+  "metric": "ctr",
+  "period": "yesterday"
+ },
+ {
+  "id": "c1_116",
+  "text": "本月一共多少订单",
+  "label": true,
+  "src": "synth",
+  "recognizer": "ok",
+  "pJev": 0.97,
+  "metric": "orders",
+  "period": "this_month"
+ },
+ {
+  "id": "c1_117",
+  "text": "最近 14 天 Google Ads 的花费",
+  "label": true,
+  "src": "synth",
+  "recognizer": "ok",
+  "pJev": 0.95,
+  "metric": "spend",
+  "period": "last_n_days"
+ },
+ {
+  "id": "c1_118",
+  "text": "上个月 ROAS（平台口径）",
+  "label": true,
+  "src": "synth",
+  "recognizer": "ok",
+  "pJev": 0.95,
+  "metric": "roas",
+  "period": "last_month"
+ },
+ {
+  "id": "c1_119",
+  "text": "今天的 CPA",
+  "label": true,
+  "src": "synth",
+  "recognizer": "ok",
+  "pJev": 0.95,
+  "metric": "cpa",
+  "period": "today"
+ },
+ {
+  "id": "c1_120",
+  "text": "What was our CTR this month?",
+  "label": true,
+  "src": "synth",
+  "recognizer": "ok",
+  "pJev": 0.97,
+  "metric": "ctr",
+  "period": "this_month"
+ },
+ {
+  "id": "c1_121",
+  "text": "Google spend last week",
+  "label": true,
+  "src": "synth",
+  "recognizer": "extra_words",
+  "pJev": 0.92,
+  "metric": "spend",
+  "period": "last_week"
+ },
+ {
+  "id": "c1_122",
+  "text": "直近7日間のクリック数を教えて",
+  "label": true,
+  "src": "synth",
+  "recognizer": "ok",
+  "pJev": 0.97,
+  "metric": "clicks",
+  "period": "last_n_days"
+ },
+ {
+  "id": "c1_123",
+  "text": "本周转化价值多少",
+  "label": true,
+  "src": "synth",
+  "recognizer": "ok",
+  "pJev": 0.93,
+  "metric": "conversion_value",
+  "period": "this_week"
+ },
+ {
+  "id": "c1_124",
+  "text": "最近 3 天花了多少",
+  "label": true,
+  "src": "synth",
+  "recognizer": "ok",
+  "pJev": 0.92,
+  "metric": "spend",
+  "period": "last_n_days"
+ },
+ {
+  "id": "c1_125",
+  "text": "昨天各渠道花了多少",
+  "label": false,
+  "src": "synth",
+  "recognizer": "extra_words",
+  "pJev": 0.24,
+  "metric": "spend",
+  "period": "yesterday"
+ },
+ {
+  "id": "c1_126",
+  "text": "本月每天的订单数",
+  "label": false,
+  "src": "synth",
+  "recognizer": "extra_words",
+  "pJev": 0.22,
+  "metric": "orders",
+  "period": "this_month"
+ },
+ {
+  "id": "c1_127",
+  "text": "上周花费最多的 5 个广告活动",
+  "label": false,
+  "src": "synth",
+  "recognizer": "extra_words",
+  "pJev": 0.34,
+  "metric": "spend",
+  "period": "last_week"
+ },
+ {
+  "id": "c1_128",
+  "text": "上个月 Meta 和 Google 各花了多少",
+  "label": false,
+  "src": "synth",
+  "recognizer": "extra_words",
+  "pJev": 0.22,
+  "metric": "spend",
+  "period": "last_month"
+ },
+ {
+  "id": "c1_129",
+  "text": "今天到现在每小时的花费",
+  "label": false,
+  "src": "synth",
+  "recognizer": "extra_words",
+  "pJev": 0.32,
+  "metric": "spend",
+  "period": "today"
+ },
+ {
+  "id": "c1_130",
+  "text": "把这段文案改得更口语一点：全场八折",
+  "label": false,
+  "src": "synth",
+  "recognizer": "no_period",
+  "pJev": 0.01,
+  "metric": "other",
+  "period": "other"
+ },
+ {
+  "id": "c1_131",
+  "text": "跳出率怎么算",
+  "label": false,
+  "src": "synth",
+  "recognizer": "no_period",
+  "pJev": 0.04,
+  "metric": "other",
+  "period": "other"
+ },
+ {
+  "id": "c1_132",
+  "text": "把预算从 Google 挪 2 万到 Meta 合不合适？",
+  "label": false,
+  "src": "synth",
+  "recognizer": "no_period",
+  "pJev": 0.02,
+  "metric": "spend",
+  "period": "other"
+ },
+ {
+  "id": "c1_133",
+  "text": "下周大促预算怎么分配比较好",
+  "label": false,
+  "src": "synth",
+  "recognizer": "multi_period",
+  "pJev": 0.02,
+  "metric": "spend",
+  "period": "other"
+ },
+ {
+  "id": "c1_134",
+  "text": "ROAS 连续三天下降，帮我找找原因",
+  "label": false,
+  "src": "synth",
+  "recognizer": "no_period",
+  "pJev": 0.02,
+  "metric": "roas",
+  "period": "last_n_days"
+ },
+ {
+  "id": "c1_135",
+  "text": "对比一下这个月和上个月每个渠道的花费、转化和 ROAS，告诉我哪个渠道变差了、为什么",
+  "label": false,
+  "src": "synth",
+  "recognizer": "multi_period",
+  "pJev": 0.01,
+  "metric": "roas",
+  "period": "other"
+ },
+ {
+  "id": "c1_136",
+  "text": "新客变少了是不是因为素材疲劳？",
+  "label": false,
+  "src": "synth",
+  "recognizer": "no_period",
+  "pJev": 0.02,
+  "metric": "other",
+  "period": "other"
+ },
+ {
+  "id": "c1_137",
+  "text": "给我一个下季度的投放复盘框架，并用现有数据填好",
+  "label": false,
+  "src": "synth",
+  "recognizer": "multi_period",
+  "pJev": 0.01,
+  "metric": "other",
+  "period": "other"
+ },
+ {
+  "id": "c1_138",
+  "text": "花费涨了但订单没涨，问题出在哪",
+  "label": false,
+  "src": "synth",
+  "recognizer": "no_period",
+  "pJev": 0.02,
+  "metric": "orders",
+  "period": "other"
+ },
+ {
+  "id": "c1_139",
+  "text": "哪些活动该加预算、哪些该停，给个建议",
+  "label": false,
+  "src": "synth",
+  "recognizer": "no_period",
+  "pJev": 0.01,
+  "metric": "spend",
+  "period": "other"
+ },
+ {
+  "id": "c1_140",
+  "text": "把 CPA 高于 200 且最近 7 天没转化的活动都暂停",
+  "label": false,
+  "src": "synth",
+  "recognizer": "extra_words",
+  "pJev": 0.02,
+  "metric": "cpa",
+  "period": "last_n_days"
+ },
+ {
+  "id": "c1_141",
+  "text": "Why did our ROAS drop last week?",
+  "label": false,
+  "src": "synth",
+  "recognizer": "extra_words",
+  "pJev": 0.03,
+  "metric": "roas",
+  "period": "last_week"
+ },
+ {
+  "id": "c1_142",
+  "text": "Give me a weekly performance review across Meta, Google and the store",
+  "label": false,
+  "src": "synth",
+  "recognizer": "no_period",
+  "pJev": 0.06,
+  "metric": "other",
+  "period": "this_week"
+ },
+ {
+  "id": "c1_143",
+  "text": "先週と今週の日別の広告費を比べて、どの日が下がったか教えて",
+  "label": false,
+  "src": "synth",
+  "recognizer": "multi_period",
+  "pJev": 0.02,
+  "metric": "spend",
+  "period": "other"
+ },
+ {
+  "id": "c1_144",
+  "text": "你好",
+  "label": false,
+  "src": "synth",
+  "recognizer": "no_period",
+  "pJev": 0.01,
+  "metric": "other",
+  "period": "other"
+ },
+ {
+  "id": "c1_145",
+  "text": "谢谢",
+  "label": false,
+  "src": "synth",
+  "recognizer": "no_period",
+  "pJev": 0.01,
+  "metric": "other",
+  "period": "other"
+ },
+ {
+  "id": "c1_146",
+  "text": "上周 Meta 花了多少，按活动拆开",
+  "label": false,
+  "src": "synth",
+  "recognizer": "extra_words",
+  "pJev": 0.03,
+  "metric": "spend",
+  "period": "last_week"
+ },
+ {
+  "id": "c1_147",
+  "text": "昨天花了多少，和前天比呢",
+  "label": false,
+  "src": "synth",
+  "recognizer": "multi_period",
+  "pJev": 0.03,
+  "metric": "spend",
+  "period": "yesterday"
+ },
+ {
+  "id": "c1_148",
+  "text": "钱都花哪儿去了",
+  "label": false,
+  "src": "synth-holdout",
+  "recognizer": "no_period",
+  "pJev": 0.11,
+  "metric": "spend",
+  "period": "other"
+ },
+ {
+  "id": "c1_149",
+  "text": "效果是不是变差了",
+  "label": false,
+  "src": "synth-holdout",
+  "recognizer": "no_period",
+  "pJev": 0.08,
+  "metric": "other",
+  "period": "other"
+ },
+ {
+  "id": "c1_150",
+  "text": "帮我盘一下上周",
+  "label": false,
+  "src": "synth-holdout",
+  "recognizer": "no_metric",
+  "pJev": 0.12,
+  "metric": "other",
+  "period": "last_week"
+ },
+ {
+  "id": "c1_151",
+  "text": "这批素材值不值得继续投",
+  "label": false,
+  "src": "synth-holdout",
+  "recognizer": "no_period",
+  "pJev": 0.03,
+  "metric": "other",
+  "period": "other"
+ },
+ {
+  "id": "c1_152",
+  "text": "Meta 和 Google 哪边更值",
+  "label": false,
+  "src": "synth-holdout",
+  "recognizer": "no_period",
+  "pJev": 0.03,
+  "metric": "other",
+  "period": "other"
+ },
+ {
+  "id": "c1_153",
+  "text": "下个月怎么投",
+  "label": false,
+  "src": "synth-holdout",
+  "recognizer": "multi_period",
+  "pJev": 0.07,
+  "metric": "other",
+  "period": "other"
+ },
+ {
+  "id": "c1_154",
+  "text": "哪天最拉胯，拉胯在哪",
+  "label": false,
+  "src": "synth-holdout",
+  "recognizer": "no_period",
+  "pJev": 0.08,
+  "metric": "other",
+  "period": "other"
+ },
+ {
+  "id": "c1_155",
+  "text": "转化掉得厉害，帮我排查一下",
+  "label": false,
+  "src": "synth-holdout",
+  "recognizer": "no_period",
+  "pJev": 0.03,
+  "metric": "other",
+  "period": "other"
+ },
+ {
+  "id": "c1_156",
+  "text": "618 和双 11 放一起看，哪个更赚钱、差在哪",
+  "label": false,
+  "src": "synth-holdout",
+  "recognizer": "multi_period",
+  "pJev": 0.01,
+  "metric": "conversion_value",
+  "period": "other"
+ },
+ {
+  "id": "c1_157",
+  "text": "给老板写一段上周投放的总结，要有结论和下一步",
+  "label": false,
+  "src": "synth-holdout",
+  "recognizer": "no_metric",
+  "pJev": 0.01,
+  "metric": "other",
+  "period": "last_week"
+ },
+ {
+  "id": "c1_158",
+  "text": "把最近两周每天的 ROAS 摆一起，告诉我是不是在走下坡",
+  "label": false,
+  "src": "synth-holdout",
+  "recognizer": "no_period",
+  "pJev": 0.02,
+  "metric": "roas",
+  "period": "other"
+ },
+ {
+  "id": "c1_159",
+  "text": "花了 3 天以上没出单的计划都关了",
+  "label": false,
+  "src": "synth-holdout",
+  "recognizer": "no_period",
+  "pJev": 0.03,
+  "metric": "orders",
+  "period": "other"
+ },
+ {
+  "id": "c1_160",
+  "text": "Is Google still worth the money compared with Meta?",
+  "label": false,
+  "src": "synth-holdout",
+  "recognizer": "no_period",
+  "pJev": 0.02,
+  "metric": "roas",
+  "period": "today"
+ },
+ {
+  "id": "c1_161",
+  "text": "What should I watch out for this week?",
+  "label": false,
+  "src": "synth-holdout",
+  "recognizer": "no_metric",
+  "pJev": 0.07,
+  "metric": "other",
+  "period": "this_week"
+ },
+ {
+  "id": "c1_162",
+  "text": "来年的预算按渠道拆一下，说说理由",
+  "label": false,
+  "src": "synth-holdout",
+  "recognizer": "no_period",
+  "pJev": 0.01,
+  "metric": "spend",
+  "period": "other"
+ },
+ {
+  "id": "c1_163",
+  "text": "我们的复购是不是被积分活动拉起来的",
+  "label": false,
+  "src": "synth-holdout",
+  "recognizer": "no_period",
+  "pJev": 0.04,
+  "metric": "other",
+  "period": "other"
+ },
+ {
+  "id": "c1_164",
+  "text": "今天消耗多少",
+  "label": true,
+  "src": "synth-holdout",
+  "recognizer": "ok",
+  "pJev": 0.9,
+  "metric": "spend",
+  "period": "today"
+ },
+ {
+  "id": "c1_165",
+  "text": "上个月一共几单",
+  "label": true,
+  "src": "synth-holdout",
+  "recognizer": "no_metric",
+  "pJev": 0.97,
+  "metric": "orders",
+  "period": "last_month"
+ },
+ {
+  "id": "c1_166",
+  "text": "最近 30 天 Meta 的 CTR",
+  "label": true,
+  "src": "synth-holdout",
+  "recognizer": "ok",
+  "pJev": 0.93,
+  "metric": "ctr",
+  "period": "last_n_days"
+ },
+ {
+  "id": "c1_167",
+  "text": "昨天 Google Ads 点击",
+  "label": true,
+  "src": "synth-holdout",
+  "recognizer": "ok",
+  "pJev": 0.91,
+  "metric": "clicks",
+  "period": "yesterday"
+ },
+ {
+  "id": "c1_168",
+  "text": "本周花费",
+  "label": true,
+  "src": "synth-holdout",
+  "recognizer": "ok",
+  "pJev": 0.91,
+  "metric": "spend",
+  "period": "this_week"
+ },
+ {
+  "id": "c1_169",
+  "text": "How many orders yesterday?",
+  "label": true,
+  "src": "synth-holdout",
+  "recognizer": "ok",
+  "pJev": 0.97,
+  "metric": "orders",
+  "period": "yesterday"
+ },
+ {
+  "id": "c1_170",
+  "text": "今月の広告費",
+  "label": true,
+  "src": "synth-holdout",
+  "recognizer": "ok",
+  "pJev": 0.94,
+  "metric": "spend",
+  "period": "this_month"
+ },
+ {
+  "id": "c1_171",
+  "text": "上周 CPA 多少",
+  "label": true,
+  "src": "synth-holdout",
+  "recognizer": "ok",
+  "pJev": 0.96,
+  "metric": "cpa",
+  "period": "last_week"
+ },
+ {
+  "id": "c1_172",
+  "text": "上周每个渠道的点击和花费列个表",
+  "label": false,
+  "src": "synth-holdout",
+  "recognizer": "extra_words",
+  "pJev": 0.02,
+  "metric": "clicks",
+  "period": "last_week"
+ },
+ {
+  "id": "c1_173",
+  "text": "最近 7 天每天的订单数画个柱状图",
+  "label": false,
+  "src": "synth-holdout",
+  "recognizer": "extra_words",
+  "pJev": 0.21,
+  "metric": "orders",
+  "period": "last_n_days"
+ },
+ {
+  "id": "c1_174",
+  "text": "花费前十的广告活动",
+  "label": false,
+  "src": "synth-holdout",
+  "recognizer": "no_period",
+  "pJev": 0.17,
+  "metric": "spend",
+  "period": "other"
+ },
+ {
+  "id": "c1_175",
+  "text": "Regina Pro 黑色 38 码还剩几双",
+  "label": false,
+  "src": "synth-holdout",
+  "recognizer": "no_period",
+  "pJev": 0.84,
+  "metric": "other",
+  "period": "today"
+ },
+ {
+  "id": "c1_176",
+  "text": "618 一共几个活动在投",
+  "label": false,
+  "src": "synth-holdout",
+  "recognizer": "multi_period",
+  "pJev": 0.74,
+  "metric": "other",
+  "period": "other"
+ },
+ {
+  "id": "c1_177",
+  "text": "客单价是什么意思",
+  "label": false,
+  "src": "synth-holdout",
+  "recognizer": "no_period",
+  "pJev": 0.02,
+  "metric": "other",
+  "period": "other"
+ },
+ {
+  "id": "c1_178",
+  "text": "把「新品上市」翻成英文",
+  "label": false,
+  "src": "synth-holdout",
+  "recognizer": "no_period",
+  "pJev": 0.01,
+  "metric": "other",
+  "period": "other"
+ },
+ {
+  "id": "c1_179",
+  "text": "写一条会员日短信，50 字以内",
+  "label": false,
+  "src": "synth-holdout",
+  "recognizer": "no_period",
+  "pJev": 0.01,
+  "metric": "other",
+  "period": "other"
+ },
+ {
+  "id": "c1_180",
+  "text": "把品牌词 B 的日预算调到 5000",
+  "label": false,
+  "src": "synth-holdout",
+  "recognizer": "no_period",
+  "pJev": 0.04,
+  "metric": "spend",
+  "period": "other"
+ },
+ {
+  "id": "c1_181",
+  "text": "接一下 TikTok 广告账户",
+  "label": false,
+  "src": "synth-holdout",
+  "recognizer": "no_period",
+  "pJev": 0.05,
+  "metric": "other",
+  "period": "other"
+ },
+ {
+  "id": "c1_182",
+  "text": "上个月各渠道转化价值",
+  "label": false,
+  "src": "synth-holdout",
+  "recognizer": "extra_words",
+  "pJev": 0.23,
+  "metric": "conversion_value",
+  "period": "last_month"
+ },
+ {
+  "id": "c1_183",
+  "text": "本月每周的花费",
+  "label": false,
+  "src": "synth-holdout",
+  "recognizer": "extra_words",
+  "pJev": 0.1,
+  "metric": "spend",
+  "period": "this_month"
+ },
+ {
+  "id": "c1_184",
+  "text": "哪个落地页访问最多",
+  "label": false,
+  "src": "synth-holdout",
+  "recognizer": "no_period",
+  "pJev": 0.42,
+  "metric": "other",
+  "period": "other"
+ },
+ {
+  "id": "c1_185",
+  "text": "收到，谢谢",
+  "label": false,
+  "src": "synth-holdout",
+  "recognizer": "no_period",
+  "pJev": 0.02,
+  "metric": "other",
+  "period": "other"
+ },
+ {
+  "id": "c1_186",
+  "text": "Top 5 campaigns by spend last week",
+  "label": false,
+  "src": "synth-holdout",
+  "recognizer": "extra_words",
+  "pJev": 0.31,
+  "metric": "spend",
+  "period": "last_week"
+ },
+ {
+  "id": "c1_187",
+  "text": "Pause campaign Spring A",
+  "label": false,
+  "src": "synth-holdout",
+  "recognizer": "no_period",
+  "pJev": 0.01,
+  "metric": "other",
+  "period": "other"
+ },
+ {
+  "id": "c1_188",
+  "text": "上周 Meta 花费是不是太高了",
+  "label": false,
+  "src": "synth",
+  "recognizer": "extra_words",
+  "pJev": 0.21,
+  "metric": "spend",
+  "period": "last_week"
+ },
+ {
+  "id": "c1_189",
+  "text": "昨天花了多少？顺便按活动拆一下",
+  "label": false,
+  "src": "synth",
+  "recognizer": "extra_words",
+  "pJev": 0.03,
+  "metric": "spend",
+  "period": "yesterday"
+ },
+ {
+  "id": "c1_190",
+  "text": "今天花了多少，比昨天多吗",
+  "label": false,
+  "src": "synth",
+  "recognizer": "multi_period",
+  "pJev": 0.05,
+  "metric": "spend",
+  "period": "today"
+ },
+ {
+  "id": "c1_191",
+  "text": "上周花费多少，Google 呢",
+  "label": false,
+  "src": "synth",
+  "recognizer": "extra_words",
+  "pJev": 0.5,
+  "metric": "spend",
+  "period": "last_week"
+ },
+ {
+  "id": "c1_192",
+  "text": "本月 ROAS 达标了吗",
+  "label": false,
+  "src": "synth",
+  "recognizer": "extra_words",
+  "pJev": 0.29,
+  "metric": "roas",
+  "period": "this_month"
+ },
+ {
+  "id": "c1_193",
+  "text": "今天花费有异常吗",
+  "label": false,
+  "src": "synth",
+  "recognizer": "extra_words",
+  "pJev": 0.28,
+  "metric": "spend",
+  "period": "today"
+ },
+ {
+  "id": "c1_194",
+  "text": "上周 Meta 花费为什么这么高",
+  "label": false,
+  "src": "synth",
+  "recognizer": "extra_words",
+  "pJev": 0.1,
+  "metric": "spend",
+  "period": "last_week"
+ },
+ {
+  "id": "c1_195",
+  "text": "今天花了多少钱？要不要加预算",
+  "label": false,
+  "src": "synth",
+  "recognizer": "extra_words",
+  "pJev": 0.09,
+  "metric": "spend",
+  "period": "today"
+ },
+ {
+  "id": "c1_196",
+  "text": "最近 7 天平均每天花多少",
+  "label": false,
+  "src": "synth",
+  "recognizer": "no_metric",
+  "pJev": 0.87,
+  "metric": "spend",
+  "period": "last_n_days"
+ },
+ {
+  "id": "c1_197",
+  "text": "上周每天花多少",
+  "label": false,
+  "src": "synth",
+  "recognizer": "no_metric",
+  "pJev": 0.45,
+  "metric": "spend",
+  "period": "last_week"
+ },
+ {
+  "id": "c1_198",
+  "text": "今天花费最多的活动",
+  "label": false,
+  "src": "synth",
+  "recognizer": "extra_words",
+  "pJev": 0.69,
+  "metric": "spend",
+  "period": "today"
+ },
+ {
+  "id": "c1_199",
+  "text": "上周 Meta 花费占比",
+  "label": false,
+  "src": "synth",
+  "recognizer": "extra_words",
+  "pJev": 0.9,
+  "metric": "spend",
+  "period": "last_week"
+ },
+ {
+  "id": "c1_200",
+  "text": "这个月预算用了多少",
+  "label": false,
+  "src": "synth",
+  "recognizer": "no_metric",
+  "pJev": 0.95,
+  "metric": "spend",
+  "period": "this_month"
+ },
+ {
+  "id": "c1_201",
+  "text": "今天花了多少，用万元写",
+  "label": false,
+  "src": "synth",
+  "recognizer": "extra_words",
+  "pJev": 0.34,
+  "metric": "spend",
+  "period": "today"
+ },
+ {
+  "id": "c1_202",
+  "text": "上周 Meta 和 Google 的花费",
+  "label": false,
+  "src": "synth",
+  "recognizer": "extra_words",
+  "pJev": 0.46,
+  "metric": "spend",
+  "period": "last_week"
+ },
+ {
+  "id": "c1_203",
+  "text": "昨天的花费和 ROAS",
+  "label": false,
+  "src": "synth",
+  "recognizer": "extra_words",
+  "pJev": 0.03,
+  "metric": "roas",
+  "period": "yesterday"
+ },
+ {
+  "id": "c1_204",
+  "text": "上上周花了多少",
+  "label": false,
+  "src": "synth",
+  "recognizer": "multi_period",
+  "pJev": 0.84,
+  "metric": "spend",
+  "period": "other"
+ },
+ {
+  "id": "c1_205",
+  "text": "双 11 花了多少",
+  "label": false,
+  "src": "synth",
+  "recognizer": "multi_period",
+  "pJev": 0.82,
+  "metric": "spend",
+  "period": "other"
+ },
+ {
+  "id": "c1_206",
+  "text": "上周花费环比",
+  "label": false,
+  "src": "synth",
+  "recognizer": "extra_words",
+  "pJev": 0.28,
+  "metric": "spend",
+  "period": "last_week"
+ },
+ {
+  "id": "c1_207",
+  "text": "Is our spend this week too high?",
+  "label": false,
+  "src": "synth",
+  "recognizer": "extra_words",
+  "pJev": 0.15,
+  "metric": "spend",
+  "period": "this_week"
+ },
+ {
+  "id": "c1_208",
+  "text": "今日の広告費は昨日より多い？",
+  "label": false,
+  "src": "synth",
+  "recognizer": "multi_period",
+  "pJev": 0.2,
+  "metric": "spend",
+  "period": "today"
+ },
+ {
+  "id": "c1_209",
+  "text": "麻烦查下昨天的花费",
+  "label": true,
+  "src": "synth",
+  "recognizer": "ok",
+  "pJev": 0.95,
+  "metric": "spend",
+  "period": "yesterday"
+ },
+ {
+  "id": "c1_210",
+  "text": "今天到目前为止花了多少钱呀",
+  "label": true,
+  "src": "synth",
+  "recognizer": "ok",
+  "pJev": 0.96,
+  "metric": "spend",
+  "period": "today"
+ },
+ {
+  "id": "c1_211",
+  "text": "上周 Google Ads 消耗一共多少",
+  "label": true,
+  "src": "synth",
+  "recognizer": "ok",
+  "pJev": 0.96,
+  "metric": "spend",
+  "period": "last_week"
+ },
+ {
+  "id": "c1_212",
+  "text": "最近七天点击率",
+  "label": true,
+  "src": "synth",
+  "recognizer": "ok",
+  "pJev": 0.95,
+  "metric": "ctr",
+  "period": "last_n_days"
+ },
+ {
+  "id": "c1_213",
+  "text": "How much have we spent so far today?",
+  "label": true,
+  "src": "synth",
+  "recognizer": "ok",
+  "pJev": 0.95,
+  "metric": "spend",
+  "period": "today"
+ },
+ {
+  "id": "c1_214",
+  "text": "上个月订单数是多少",
+  "label": true,
+  "src": "synth",
+  "recognizer": "ok",
+  "pJev": 0.97,
+  "metric": "orders",
+  "period": "last_month"
+ },
+ {
+  "id": "c1_215",
+  "text": "今月のCTRは？",
+  "label": true,
+  "src": "synth",
+  "recognizer": "ok",
+  "pJev": 0.97,
+  "metric": "ctr",
+  "period": "this_month"
+ },
+ {
+  "id": "c1_216",
+  "text": "本周 Meta 的 CPA",
+  "label": true,
+  "src": "synth",
+  "recognizer": "ok",
+  "pJev": 0.95,
+  "metric": "cpa",
+  "period": "this_week"
+ },
+ {
+  "id": "c1_217",
+  "text": "这个月转化价值合计多少",
+  "label": true,
+  "src": "synth",
+  "recognizer": "ok",
+  "pJev": 0.95,
+  "metric": "conversion_value",
+  "period": "this_month"
+ }
+]

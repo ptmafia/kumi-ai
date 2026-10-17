@@ -11,7 +11,7 @@ import { STANDARD_ACTIONS, STANDARD_PLATFORMS, type StandardPlatform } from "../
 
 /** 假平台只模拟走 HTTP 的四个（Ptengine 走 MCP，假服务见 tests/helpers/fake-ptengine-mcp.ts） */
 export type FakePlatform = Exclude<StandardPlatform, "ptengine">;
-export type FakeCall = { platform: FakePlatform | "token"; method: string; path: string; query: Record<string, string>; body: any };
+export type FakeCall = { platform: FakePlatform | "token"; method: string; path: string; query: Record<string, string>; body: any; /** 客户端在回复之前断开的时间（中止 / 超时） */ abortedAt?: number };
 
 /** ads：活动下的广告与创意（落地页链接、网址参数；Graph API 的字段展开 ads{creative{…}} 按原样回） */
 export type MetaCampaign = { id: string; name: string; status?: string; account_id?: string; daily_budget?: string; ads?: { data: { id?: string; creative?: Record<string, unknown> }[] } };
@@ -172,7 +172,11 @@ export async function startFakePlatforms(): Promise<FakePlatforms> {
     };
     const platform: FakePlatform | "token" | null = u.pathname === "/shopify/admin/oauth/access_token" ? "token" : u.pathname.startsWith("/meta/") ? "meta" : u.pathname.startsWith("/google/") ? "google_ads" : u.pathname.startsWith("/shopify/") ? "shopify" : u.pathname.startsWith("/ga4/") ? "ga4" : null;
     if (!platform) return json(404, { error: "not found" });
-    state.calls.push({ platform, method: req.method!, path: u.pathname, query, body });
+    const call: FakeCall = { platform, method: req.method!, path: u.pathname, query, body };
+    state.calls.push(call);
+    res.on("close", () => {
+      if (!res.writableEnded) call.abortedAt = Date.now();
+    });
 
     if (platform === "token") {
       const form = new URLSearchParams(raw);

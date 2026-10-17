@@ -23,6 +23,90 @@ function mcpFetch(url: string | URL, init?: RequestInit) {
   return safeFetch(url, { ...init, idleTimeoutMs: Number.isFinite(idle) && idle > 0 ? idle : 5 * 60_000 });
 }
 
+/** 这一次调用已被客户端取消（超时 / 运行取消），响应流被我们掐断。不带 code：pi-mcp 不会拿它当临时错误去续传这条流 */
+class McpRequestCancelled extends Error {
+  constructor() {
+    super("MCP request cancelled by client");
+  }
+}
+type JsonRpcOut = { id?: string | number | null; method?: unknown; params?: { requestId?: string | number } };
+const parseOutgoing = (body: unknown): JsonRpcOut | null => {
+  if (typeof body !== "string") return null;
+  try {
+    const m = JSON.parse(body);
+    return m && typeof m === "object" && !Array.isArray(m) ? m : null;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * 每个 MCP 客户端自己的出站 fetch（2026-10-17）：pi-mcp 的传输只在整条连接关闭时中止 fetch；单次调用超时 / 被取消时
+ * 只发 notifications/cancelled，那次 POST 的响应流（SSE）照旧开着、一直读——服务端不配合就一直占着连接，直到运行结束关客户端。
+ * 这里记下在途请求（JSON-RPC id → 掐断函数），看到客户端发出某个 id 的取消通知就掐断那一次请求：还没到响应头就中止请求，
+ * 已经在流就关掉响应流（底层连接随之断开）。其他在途调用、GET 长连接不受影响。
+ */
+function cancellableMcpFetch() {
+  const inflight = new Map<string | number, () => void>();
+  return async (url: string | URL, init?: RequestInit): Promise<Response> => {
+    const msg = parseOutgoing(init?.body);
+    const cancelled = msg?.method === "notifications/cancelled" ? msg.params?.requestId : undefined;
+    if (cancelled != null) inflight.get(cancelled)?.();
+    const id = msg && typeof msg.method === "string" && msg.id != null ? msg.id : undefined;
+    if (id === undefined) return mcpFetch(url, init);
+    const ac = new AbortController();
+    inflight.set(id, () => {
+      inflight.delete(id);
+      ac.abort(new McpRequestCancelled());
+    });
+    let res: Response;
+    try {
+      res = await mcpFetch(url, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, ac.signal]) : ac.signal });
+    } catch (e) {
+      inflight.delete(id);
+      throw e;
+    }
+    if (!res.body || !inflight.has(id)) {
+      inflight.delete(id);
+      return res;
+    }
+    const reader = res.body.getReader();
+    let controller!: ReadableStreamDefaultController<Uint8Array>;
+    let stopped = false;
+    const body = new ReadableStream<Uint8Array>({
+      start(c) {
+        controller = c;
+      },
+      async pull(c) {
+        try {
+          const { done, value } = await reader.read();
+          if (stopped) return;
+          if (done) {
+            inflight.delete(id);
+            c.close();
+          } else c.enqueue(value);
+        } catch (e) {
+          inflight.delete(id);
+          if (!stopped) c.error(e);
+        }
+      },
+      cancel(reason) {
+        stopped = true;
+        inflight.delete(id);
+        return reader.cancel(reason);
+      },
+    });
+    inflight.set(id, () => {
+      inflight.delete(id);
+      if (stopped) return;
+      stopped = true;
+      controller.error(new McpRequestCancelled());
+      void reader.cancel().catch(() => {});
+    });
+    return new Response(body, { status: res.status, statusText: res.statusText, headers: res.headers });
+  };
+}
+
 /** 外部 MCP 服务在工具调用中要信息（elicitation/create）时由谁回答：返回 MCP 的 ElicitResult */
 export type ElicitHandler = (params: { mode?: string; message?: string; requestedSchema?: unknown; [k: string]: unknown }) => Promise<{ action: "accept" | "decline" | "cancel"; content?: Record<string, unknown> }>;
 export type McpConnectOptions = { onElicit?: ElicitHandler };
@@ -48,7 +132,7 @@ async function openClient(ctx: Context, rid: string, signal?: AbortSignal, opts:
     capabilities: ui ? ({ extensions: { "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=mcp-app"] } }, elicitation: { form: {} } } as never) : {},
   });
   if (ui) client.setRequestHandler("elicitation/create", async (params) => (opts.onElicit ? await opts.onElicit(params as never) : { action: "decline" }));
-  const transport = new StreamableHttpTransport({ url: r.data.url, headers, fetch: mcpFetch, ...(authProvider ? { authProvider } : {}) });
+  const transport = new StreamableHttpTransport({ url: r.data.url, headers, fetch: cancellableMcpFetch(),...(authProvider ? { authProvider } : {}) });
   const abort = () => void client.close();
   signal?.addEventListener("abort", abort, { once: true });
   try {

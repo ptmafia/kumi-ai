@@ -35,6 +35,7 @@ const { computeMetric } = await import("../server/ontology/metrics.ts");
 const { fetchLive } = await import("../server/ontology/live.ts");
 const { resolveEntity } = await import("../server/ontology/resolve.ts");
 const { campaignStock } = await import("../server/ontology/context/stock.ts");
+const { campaignActionWarnings } = await import("../server/ontology/context/attach.ts");
 const { invalidateLiveCache } = await import("../server/ontology/live-cache.ts");
 const { objectId } = await import("../shared/ontology/ids.ts");
 
@@ -199,4 +200,16 @@ test("大店整店的数照样对（不按商品筛时才翻全店）", async ()
   // 400 件里 i % 7 == 0 的第一款缺货：58 件；Regina 草稿那件不算
   assert.equal(all.total.value, 58);
   assert.equal(all.truncated, false);
+});
+
+test("确认卡的库存提醒限时到了：返回空，底层取数跟着中止（到平台的请求在 1 秒内断开，不在后台接着跑完）", async () => {
+  fresh();
+  fake.delayFn.meta = () => 5000;
+  const t0 = Date.now();
+  assert.deepEqual(await campaignActionWarnings(ctx, rt, "pause_campaign", "anything", { timeoutMs: 300 }), []);
+  assert.ok(Date.now() - t0 < 1000, "到时就返回");
+  const metaCall = fake.callsOf("meta")[0];
+  assert.ok(metaCall, "取数已经发出");
+  for (let i = 0; i < 20 && !metaCall.abortedAt; i++) await new Promise((r) => setTimeout(r, 50));
+  assert.ok(metaCall.abortedAt && metaCall.abortedAt - t0 < 300 + 1000, "到平台的请求在限时后 1 秒内断开");
 });

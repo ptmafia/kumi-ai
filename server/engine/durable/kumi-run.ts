@@ -1123,14 +1123,15 @@ async function driveOnSession(o: DurableRunInput, s: HostedSession, provider: Re
       }
     } else {
       await beforeMainSubmit?.(runId);
-      // 单指标问数的快速通道（server/engine/fast-answer.ts）：认出来就让 provider 层代答头两轮（compute_metric → show_card），之后照常交给模型
-      const fast = await startupStep("fastAnswer", () => planFastAnswer(rec, o.content, new Set(initial.map((t) => t.name))));
-      if (fast) wm.params.patch(providerSid, { prefill: fastPrefill(fast) });
-      // 先接后答（server/engine/connect-first.ts）：问到的数要的平台还没接，按确定规则直接发起接入，不交给模型决定要不要反问
+      // 先接后答（server/engine/connect-first.ts）：问到的数要的平台在空间里没有可用的集成，按确定规则直接发起接入，不交给模型决定要不要反问。
+      // 先于快速通道判断（r13：本体里有花费指标、但集成已经不可用时，快速通道代算只会失败、再交给模型）
+      const { planConnectFirst, connectPrefill } = await import("../connect-first.ts");
+      const connect = await startupStep("connectFirst", () => planConnectFirst(rec, o.content, new Set(initial.map((t) => t.name))));
+      if (connect) wm.params.patch(providerSid, { prefill: connectPrefill(connect) });
       else {
-        const { planConnectFirst, connectPrefill } = await import("../connect-first.ts");
-        const connect = await startupStep("connectFirst", () => planConnectFirst(rec, o.content, new Set(initial.map((t) => t.name))));
-        if (connect) wm.params.patch(providerSid, { prefill: connectPrefill(connect) });
+        // 单指标问数的快速通道（server/engine/fast-answer.ts）：认出来就让 provider 层代答头两轮（compute_metric → show_card），之后照常交给模型
+        const fast = await startupStep("fastAnswer", () => planFastAnswer(rec, o.content, new Set(initial.map((t) => t.name))));
+        if (fast) wm.params.patch(providerSid, { prefill: fastPrefill(fast) });
       }
       const sub = await startupStep("submit", () => s.submit({ content: o.content as never, runId, requestId }, prelude)).catch((e) => {
         markPlaced(false);

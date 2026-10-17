@@ -31,14 +31,27 @@ export function unpublishImpact(u: { agents: number; apps: number }): string {
 }
 
 /** 详情头部的状态：徽标；能编辑时草稿给「发布」主按钮、已发布给「改回草稿」 */
-export function IntegrationStatusBar({ resource, canEdit, onPublish, onUnpublish }: { resource: Pick<Resource, "data">; canEdit: boolean; onPublish: () => void; onUnpublish: () => void }) {
+export function IntegrationStatusBar({
+  resource,
+  canEdit,
+  onPublish,
+  onUnpublish,
+  autoPublish = false,
+}: {
+  resource: Pick<Resource, "data">;
+  canEdit: boolean;
+  onPublish: () => void;
+  onUnpublish: () => void;
+  /** 从对话里接入、按标准建的只读集成（server/integrations/auto-publish.ts）：填好凭据、试调用通过会自动发布——写明，不用再找「发布」 */
+  autoPublish?: boolean;
+}) {
   const tag = integrationTags(resource);
   return (
     <div className="flex items-center gap-2 rounded-md border border-border-soft bg-surface px-3 py-2">
       <StatusPill tone={tag.draft ? "neutral" : "ok"}>
         {tag.statusLabel}
       </StatusPill>
-      <span className="min-w-0 flex-1 text-caption text-ink-3">{tag.draft ? t("草稿：Kumi、Agent 和应用还不能调用它的动作。") : t("已发布：Kumi、限定使用它的 Agent 和应用可以调用。")}</span>
+      <span className="min-w-0 flex-1 text-caption text-ink-3">{tag.draft ? (autoPublish ? t("草稿：填好凭据、试调用通过后会自动发布，Kumi 马上就能用。") : t("草稿：Kumi、Agent 和应用还不能调用它的动作。")) : t("已发布：Kumi、限定使用它的 Agent 和应用可以调用。")}</span>
       {canEdit &&
         (tag.draft ? (
           <Button size="sm" onClick={onPublish}>

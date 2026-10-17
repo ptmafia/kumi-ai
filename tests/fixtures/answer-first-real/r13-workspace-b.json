@@ -1,0 +1,142 @@
+{
+ "source": "3008 只读备份（真实复测 r13）：ws_d8046dd4e5854a78a9d81166dc4bb1f4 里上一轮先接后答留下的草稿集成「Meta 广告」（integration_5da6ddb0e13744f68f1fb036d11ac970，未连接，不含凭据）；新会话 session_2c0da004064c4483b07de8923e1a812d 的问题与自动标题",
+ "integration": {
+  "id": "integration_5da6ddb0e13744f68f1fb036d11ac970",
+  "name": "Meta 广告",
+  "data": {
+   "slug": "meta-ads",
+   "description": "读取 Meta 广告账户、广告系列与按天的花费 / 转化（本体标准读动作，只读）。用系统用户令牌（权限 ads_read）。",
+   "docsUrl": "https://developers.facebook.com/docs/marketing-api/insights",
+   "baseUrl": "https://graph.facebook.com/v26.0",
+   "auth": {
+    "type": "bearer"
+   },
+   "credentialScope": "workspace",
+   "headers": {},
+   "actions": [
+    {
+     "name": "list_ad_accounts",
+     "title": "广告账户列表",
+     "description": "列出令牌能访问的广告账户（id 带 act_ 前缀、币种、时区、状态）。翻页：把响应 paging.cursors.after 填进 after，响应里有 paging.next 才有下一页。",
+     "method": "GET",
+     "path": "/me/adaccounts",
+     "input": {
+      "type": "object",
+      "properties": {
+       "fields": {
+        "type": "string",
+        "default": "id,account_id,name,currency,timezone_name,account_status"
+       },
+       "limit": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 500,
+        "default": 100
+       },
+       "after": {
+        "type": "string"
+       }
+      }
+     },
+     "effect": "read"
+    },
+    {
+     "name": "list_campaigns",
+     "title": "广告系列列表",
+     "description": "列出一个广告账户下的广告系列。ad_account_id 带 act_ 前缀。daily_budget / lifetime_budget 是账户币种的最小单位（字符串）。翻页同 list_ad_accounts。",
+     "method": "GET",
+     "path": "/{ad_account_id}/campaigns",
+     "input": {
+      "type": "object",
+      "properties": {
+       "ad_account_id": {
+        "type": "string",
+        "pattern": "^act_[0-9]+$"
+       },
+       "fields": {
+        "type": "string",
+        "default": "id,name,status,effective_status,objective,daily_budget,lifetime_budget,start_time,stop_time,created_time,updated_time"
+       },
+       "limit": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 500,
+        "default": 100
+       },
+       "after": {
+        "type": "string"
+       },
+       "filtering": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "ad_account_id"
+      ]
+     },
+     "effect": "read"
+    },
+    {
+     "name": "get_insights",
+     "title": "广告效果报表",
+     "description": "按层级与日期取花费、展示、点击、转化。time_range 是 JSON 字符串 {\"since\":\"YYYY-MM-DD\",\"until\":\"YYYY-MM-DD\"}；time_increment=1 表示按天一行。不要把 purchase / omni_purchase / offsite_conversion.fb_pixel_purchase 相加。",
+     "method": "GET",
+     "path": "/{ad_account_id}/insights",
+     "input": {
+      "type": "object",
+      "properties": {
+       "ad_account_id": {
+        "type": "string",
+        "pattern": "^act_[0-9]+$"
+       },
+       "fields": {
+        "type": "string",
+        "default": "account_id,account_currency,campaign_id,campaign_name,date_start,date_stop,spend,impressions,clicks,actions,action_values"
+       },
+       "level": {
+        "type": "string",
+        "enum": [
+         "account",
+         "campaign",
+         "adset",
+         "ad"
+        ],
+        "default": "campaign"
+       },
+       "time_range": {
+        "type": "string"
+       },
+       "time_increment": {
+        "type": "string",
+        "default": "1"
+       },
+       "limit": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 500,
+        "default": 100
+       },
+       "after": {
+        "type": "string"
+       },
+       "filtering": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "ad_account_id",
+       "time_range"
+      ]
+     },
+     "effect": "read"
+    }
+   ],
+   "status": "draft"
+  }
+ },
+ "session": {
+  "id": "session_2c0da004064c4483b07de8923e1a812d",
+  "question": "昨天 Meta 花了多少",
+  "autoTitle": "Meta昨日股价表现"
+ }
+}

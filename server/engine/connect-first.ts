@@ -30,6 +30,12 @@ export type ConnectPlan = {
   kind: "integration" | "mcp";
   /** 能确定地建出来的集成（save_integration 的参数）；没有时第 1 轮之后交给模型 */
   integration: Record<string, unknown> | null;
+  /**
+   * 工作空间里已经有这个平台的集成、只是不能用（草稿 / 没连上 / 授权失效；r13：上一轮留下的草稿没被复用，模型又反问）：
+   * 复用它——不再建，进入接入模式（target 是它），用不带参数的读动作试调用一次出「去连接」卡（probe），停在填令牌那一步。
+   * 同平台有几个时取最近改过的那个。probe 为空（缺动作、写法不对）时第 1 轮之后交给模型按接入技能补
+   */
+  reuse?: { id: string; name: string; reauth: boolean; probe: string | null };
   locale: Locale;
   ids: { start: string; save: string };
 };
@@ -70,10 +76,31 @@ async function decide(rec: RunRecord, content: unknown, tools: ReadonlySet<strin
   if (!platform) return null;
   const kind = platform === "ptengine" ? "mcp" : "integration";
   if (!buildKindsFor(rec.ctx.role).includes(kind)) return null;
-  // 工作空间里这个平台还没有任何集成（有了、只是没连上 / 没发布的，交给集成卡片与首页的卡点）
-  const { platformSources } = await import("../ontology/packs/sources.ts");
+  // 这个平台在空间里没有可用的集成：没有集成，或者只有草稿 / 没连上 / 授权失效的（r13）
+  const { platformSources, platformCandidates } = await import("../ontology/packs/sources.ts");
   const [src] = await platformSources(rec.ctx, { platforms: [platform] });
-  if (!src || src.integration || !src.problems.some((p) => p.code === "integration_missing")) return null;
+  if (!src) return null;
+  const usable = !!src.integration && src.integration.ready && src.integration.connected && !src.integration.missing.length && !src.integration.mismatched.length;
+  if (usable) return null;
+  let reuse: ConnectPlan["reuse"];
+  if (src.integration) {
+    const { byPlatform, integrations } = await platformCandidates(rec.ctx);
+    const cands = byPlatform[platform];
+    // 能直接连的（动作齐、写法对）优先；同样的取最近改过的
+    const at = (id: string) => Number((integrations.get(id) as { updatedAt?: unknown } | undefined)?.updatedAt ?? 0);
+    const pick = [...cands].sort((a, b) => Number(a.missing.length + a.mismatched.length > 0) - Number(b.missing.length + b.mismatched.length > 0) || at(b.id) - at(a.id))[0];
+    if (!pick) return null;
+    const integ = integrations.get(pick.id)!;
+    let reauth = false;
+    let probe: string | null = null;
+    if (kind === "integration" && !pick.missing.length && !pick.mismatched.length) {
+      const { probeAction } = await import("../integrations/copy.ts");
+      probe = probeAction(integ.data)?.name ?? null;
+      const { connectionOf } = await import("../integrations/credentials.ts");
+      reauth = !!(await connectionOf(rec.ctx, integ as never).catch(() => null))?.needsReauth;
+    }
+    reuse = { id: pick.id, name: pick.name, reauth, probe };
+  } else if (!src.problems.some((p) => p.code === "integration_missing")) return null;
   const { basisLang } = await import("../ontology/basis.ts");
   const lang = await basisLang({ ...tc, userText: text });
   const locale: Locale = lang === "en" ? "en" : lang === "ja" ? "ja" : "zh";
@@ -84,7 +111,8 @@ async function decide(rec: RunRecord, content: unknown, tools: ReadonlySet<strin
     platform,
     label: platformLabel(platform, platform),
     kind,
-    integration: def as Record<string, unknown> | null,
+    integration: reuse ? null : (def as Record<string, unknown> | null),
+    ...(reuse ? { reuse } : {}),
     locale,
     ids: { start: callId(rec.runId, "s"), save: callId(rec.runId, "i") },
   };
@@ -100,6 +128,14 @@ export function connectFinalText(plan: Pick<ConnectPlan, "label" | "input" | "lo
   return approved
     ? translate(plan.locale, msg("「{name}」建好了，只差你来做一步：在上面的卡片上点「去连接」，填 {platform} 的访问令牌（系统用户令牌、只读权限就够；只在集成页面里填，我看不到）。接好后我会直接把「{question}」答完。\n\n手上只有花费表的话，也可以先在输入框上传表格，我按表算。"), p)
     : translate(plan.locale, msg("好，先不接 {platform}。「{question}」要 {platform} 的数据：之后想接时说一声就行；手上有花费表的话，也可以在输入框上传，我按表算。"), p);
+}
+
+/** 复用已有集成时的收尾（按用户的语言）：停在「去连接」填令牌 / 重新授权那一步 */
+export function connectReuseText(plan: Pick<ConnectPlan, "label" | "input" | "locale">, reuse: NonNullable<ConnectPlan["reuse"]>): string {
+  const p = { platform: plan.label, name: reuse.name, question: plan.input.trim().slice(0, 80) };
+  return reuse.reauth
+    ? translate(plan.locale, msg("「{name}」的授权失效了：在上面的卡片上点「去连接」，重新填一份 {platform} 的访问令牌（或重新授权）。接好后我会直接把「{question}」答完。"), p)
+    : translate(plan.locale, msg("工作空间里已经有「{name}」，只是还没连上，我接着用它：在上面的卡片上点「去连接」，填 {platform} 的访问令牌（系统用户令牌、只读权限就够；只在集成页面里填，我看不到）。填好、试调用通过会自动发布，接好后我会直接把「{question}」答完。\n\n手上只有花费表的话，也可以先在输入框上传表格，我按表算。"), p);
 }
 
 /**
@@ -124,10 +160,22 @@ export function connectPrefill(plan: ConnectPlan): (context: unknown) => Prefill
       if (at < 0) return null;
       const after = messages.slice(at + 1).filter((m) => m?.role === "assistant" || m?.role === "toolResult");
       const names = new Set(getCurrentTools(messages as never).map((t) => t?.name));
-      if (!after.length) return names.has("start_build") ? [{ id: plan.ids.start, name: "start_build", arguments: { kind: plan.kind, name: plan.label } }] : null;
+      const reuse = plan.reuse;
+      if (!after.length)
+        return names.has("start_build") ? [{ id: plan.ids.start, name: "start_build", arguments: { kind: plan.kind, name: reuse?.name ?? plan.label, ...(reuse ? { id: reuse.id } : {}) } }] : null;
       const [a, t, a2, t2, ...rest] = after;
       if (!a || !t || callsOf(a).length !== 1 || callsOf(a)[0].id !== plan.ids.start || t.toolCallId !== plan.ids.start) return null;
-      if (t.isError || !plan.integration) return null;
+      if (t.isError) return null;
+      if (reuse) {
+        // 复用：试调用一次（没连上时结果带 needsConnection，界面出「去连接」卡），然后停在填令牌那一步
+        if (!reuse.probe) return null;
+        if (!a2) return names.has("test_integration") ? [{ id: plan.ids.save, name: "test_integration", arguments: { id: reuse.id, action: reuse.probe } }] : null;
+        if (rest.length || !t2 || callsOf(a2).length !== 1 || callsOf(a2)[0].id !== plan.ids.save || t2.toolCallId !== plan.ids.save || t2.isError) return null;
+        // 其实已经连上了（只是草稿等）：交给模型
+        if (!/"needsConnection"\s*:\s*true/.test(msgText(t2.content))) return null;
+        return { text: connectReuseText(plan, reuse) };
+      }
+      if (!plan.integration) return null;
       if (!a2) return names.has("save_integration") ? [{ id: plan.ids.save, name: "save_integration", arguments: plan.integration }] : null;
       if (rest.length || !t2 || callsOf(a2).length !== 1 || callsOf(a2)[0].id !== plan.ids.save || t2.toolCallId !== plan.ids.save) return null;
       const result = msgText(t2.content);

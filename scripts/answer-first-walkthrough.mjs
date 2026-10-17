@@ -265,6 +265,7 @@ try {
     // 集成确认卡
     const allow = page.locator("[data-approval-allow]").first();
     await allow.waitFor({ timeout: 30000 });
+    check(/填好凭据、试调用通过后会自动发布/.test(await page.locator("[data-approval]").first().innerText()), "确认卡写明「填好凭据、试调用通过后会自动发布」");
     await shot("A3-集成确认卡");
     act("确认", "集成确认卡「允许」（建集成是写操作）");
     await allow.click();
@@ -289,6 +290,8 @@ try {
     await page.getByRole("button", { name: "去连接" }).first().click();
     const token = page.locator('section[aria-label="工作空间凭据"] input').first();
     await token.waitFor({ timeout: 15000 });
+    check(/草稿：填好凭据、试调用通过后会自动发布/.test(await page.locator("body").innerText()), "集成详情写明「填好凭据、试调用通过后会自动发布」");
+    await shot("A4-集成详情-会自动发布");
     await token.fill(JSON.parse(META.secret).token);
     act("卡点", "填 Meta 访问令牌并保存（凭据只有人有）");
     await page.getByRole("button", { name: "保存凭据" }).click();
@@ -458,6 +461,48 @@ try {
       await shot(`A8-${lang}-第一个数`);
     }
     await papi("PATCH", "/auth/locale", { locale: "zh" });
+  });
+  // ---------------------------------------------------------------- A9 已有同平台草稿（r13）：复用它，不再建、不反问；填令牌自动发布、答完
+  await step("A9 已有同平台草稿：复用、出「去连接」、填令牌自动发布、原问题答完", async () => {
+    fake.meta.accounts = undefined;
+    const w = await papi("POST", "/workspaces", { name: "[走查] 先接后答 r13" });
+    const ws = w.body?.id ?? w.body?.workspace?.id;
+    await page.evaluate((ws) => localStorage.setItem("kumi-workspace", ws), ws);
+    await page.goto(base + "/#/");
+    await page.reload();
+    await page.locator("[data-composer-root]").waitFor({ timeout: 20000 });
+    // 这个空间要能用模型：复制第一个空间的模型连接不在这次范围，直接建一个指向假模型的
+    const prov = await papi("POST", "/resources", { kind: "provider", name: "假模型", data: { protocol: "openai", baseUrl: modelBase, model: "answer-first-model", contextWindow: 64000, maxRetries: 0 }, secret: "sk" });
+    if (prov.status >= 300) throw new Error("建模型连接失败");
+    // 上一轮留下的草稿（没有凭据）
+    const d = await papi("POST", "/resources", { kind: "integration", name: "Meta 广告", data: { ...META.data, status: "draft" } });
+    if (d.status >= 300) throw new Error("建草稿失败 " + JSON.stringify(d.body).slice(0, 200));
+    await page.reload();
+    await composer().fill("昨天 Meta 广告花了多少？");
+    act("卡点", "r13 空间：输入问题并发送");
+    await page.keyboard.press("Enter");
+    await page.waitForURL(/#\/c\//, { timeout: 20000 });
+    const hash = new URL(page.url()).hash;
+    await page.getByText(/工作空间里已经有「Meta 广告」，只是还没连上，我接着用它/).first().waitFor({ timeout: 30000 });
+    check((await page.locator("[data-approval-allow]").count()) === 0, "复用草稿：不再出建集成的确认卡");
+    const body = await page.locator("main").innerText();
+    check(!/两个办法|哪条|要现在开始/.test(body), "没有反问");
+    await shot("A9-复用草稿-去连接");
+    act("卡点", "r13 空间：点「去连接」");
+    await page.getByRole("button", { name: "去连接" }).first().click();
+    const token = page.locator('section[aria-label="工作空间凭据"] input').first();
+    await token.waitFor({ timeout: 15000 });
+    check(/草稿：填好凭据、试调用通过后会自动发布/.test(await page.locator("body").innerText()), "复用的草稿：集成详情写明会自动发布");
+    await shot("A9-集成详情-会自动发布");
+    await token.fill(JSON.parse(META.secret).token);
+    act("卡点", "r13 空间：填令牌并保存");
+    await page.getByRole("button", { name: "保存凭据" }).click();
+    await page.waitForURL((u) => u.hash === hash, { timeout: 20000 });
+    await page.getByText(/接好了，请接着把刚才的问题答完/).first().waitFor({ timeout: 30000 });
+    await page.getByText(/昨天（.*）Meta 广告花了/).first().waitFor({ timeout: 60000 });
+    const title = await page.locator("header").first().innerText().catch(() => "");
+    check(!/股价/.test(title), `会话标题没有「股价」：${title.split("\n")[0]}`);
+    await shot("A9-原问题答完");
   });
 } finally {
   const firstAt = timing.firstNumberChat ?? timing.firstNumberHome;

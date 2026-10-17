@@ -13,7 +13,7 @@
   "server/engine/connect-first.ts": 1,
   "server/engine/durable/subagent.ts": 1,
   "server/engine/fast-answer.ts": 3,
-  "server/engine/loop-guard.ts": 27,
+  "server/engine/loop-guard.ts": 2,
   "server/engine/mcp-build-tools.ts": 1,
   "server/engine/model-retry.ts": 1,
   "server/engine/public-tunnel.ts": 1,

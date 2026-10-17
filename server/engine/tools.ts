@@ -88,6 +88,8 @@ import {
   redactSecrets,
 } from "../runtime";
 import { connectMcp, type McpConnectOptions } from "../mcp";
+import { markMcpFailed, markMcpHealthy } from "../mcp-health.ts";
+import { noticeMcpUnavailable } from "./mcp-notice.ts";
 import { computeActionId } from "./approval";
 import { runOf } from "./run-context";
 import { integrationToolName, type AgentConfig, type IntegrationConfig, type Resource, type SkillConfig } from "../../shared/types";
@@ -258,6 +260,11 @@ export type ToolContext = {
   sandboxReady?: Promise<void>;
   /** 沙箱没打开的原因要原样告诉模型时（积分用完：「本月积分已用完，执行服务暂停」）；其余情况用通用提示 */
   sandboxError?: string;
+  /**
+   * 模型这次真的要用沙箱、而沙箱没打开（工具因此没做成）时调用：在会话里提醒一次「执行环境暂时打不开…」（server/engine/wiring.ts）。
+   * 打开失败本身不提醒——问题用不到沙箱时不打扰人。子 Agent、子任务沿用父运行的。
+   */
+  onSandboxMissing?: () => void;
   /** Phase 9：loadSkills 从沙箱目录加载到的技能（filePath 真实），供 resources 与系统提示词使用。 */
   sandboxSkills?: import("./agent-types.ts").Skill[];
   /**
@@ -384,6 +391,7 @@ export function childToolContextFor(
     subToolsets: parent.subToolsets,
     env: parent.env,
     ...(parent.sandboxError ? { sandboxError: parent.sandboxError } : {}),
+    ...(parent.onSandboxMissing ? { onSandboxMissing: parent.onSandboxMissing } : {}),
   };
   // 父运行的沙箱还在后台打开：就绪后子 Agent 也拿到同一个
   if (parent.sandboxReady)
@@ -398,6 +406,12 @@ export function childToolContextFor(
 export async function sandboxEnvOf(tc: ToolContext): Promise<import("./sandbox").SandboxEnv | undefined> {
   if (tc.sandboxReady) await tc.sandboxReady;
   return tc.env;
+}
+/** 等沙箱；没有时提醒一次（这次调用因此做不成：preview_app、publish_app 等没有沙箱就返回错误的工具用；有退路的调用方用 sandboxEnvOf） */
+async function requiredSandboxEnv(tc: ToolContext): Promise<import("./sandbox").SandboxEnv | undefined> {
+  const env = await sandboxEnvOf(tc);
+  if (!env) tc.onSandboxMissing?.();
+  return env;
 }
 
 /** 为一个子 Agent 编译工具集；MCP 连接并入 rootTc.mcpConnections，随父运行开关。 */
@@ -2107,7 +2121,7 @@ export async function compileTools(
         }
         const files: Record<string, Uint8Array> = {};
         if (params.source_dir) {
-          const env = await sandboxEnvOf(toolContext);
+          const env = await requiredSandboxEnv(toolContext);
           if (!env) fail(400, "当前运行没有沙箱，不能用 source_dir；请改用 files 参数直接给出文件内容");
           const rootR = await env!.absolutePath(params.source_dir, context);
           if (!rootR.ok) fail(400, "沙箱路径无效：{error}", { error: rootR.error.message });
@@ -2424,7 +2438,7 @@ export async function compileTools(
       parameters: previewAppParams,
       executionMode: "sequential",
       async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
-        const env = await sandboxEnvOf(toolContext);
+        const env = await requiredSandboxEnv(toolContext);
         if (!env?.exposePort)
           return { content: [{ type: "text", text: "沙箱不可用，无法预览。" }], details: {}, isError: true } as AgentToolResult<Record<string, never>>;
         await check(toolContext, context);
@@ -2507,7 +2521,7 @@ export async function compileTools(
       parameters: publishAppParams,
       executionMode: "sequential",
       async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
-        const env = await sandboxEnvOf(toolContext);
+        const env = await requiredSandboxEnv(toolContext);
         if (!env)
           return { content: [{ type: "text", text: "沙箱不可用，无法读取要发布的文件。" }], details: {}, isError: true } as AgentToolResult<Record<string, never>>;
         await check(toolContext, context);
@@ -2647,7 +2661,7 @@ export async function compileTools(
           // i18n-ignore：给模型看的说明（工具结果）
           reentered = r.applied ? "已自动重新进入应用搭建：发布工具从下一步起可以用，改好后照下面的 next 发布新版本。" : "已自动重新进入应用搭建。";
         }
-        const env = await sandboxEnvOf(toolContext);
+        const env = await requiredSandboxEnv(toolContext);
         if (!env)
           return { content: [{ type: "text", text: "沙箱不可用，无法恢复源码。" }], details: {}, isError: true } as AgentToolResult<Record<string, never>>;
         const opened = await openProject(toolContext.ctx, env, params, context);
@@ -2689,7 +2703,7 @@ export async function compileTools(
       parameters: saveAssetParams,
       executionMode: "sequential",
       async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
-        const env = await sandboxEnvOf(toolContext);
+        const env = await requiredSandboxEnv(toolContext);
         if (!env)
           return { content: [{ type: "text", text: "沙箱不可用：执行服务没有打开成功，无法从沙箱保存文件到资产库。" }], details: {}, isError: true } as AgentToolResult<Record<string, never>>;
         await check(toolContext, context);
@@ -3097,6 +3111,16 @@ function connectWithin(ctx: KumiContext, rid: string, signal: AbortSignal, opts:
 }
 type McpConnection = Awaited<ReturnType<typeof connectMcp>>;
 
+/** 已连上的 MCP 中途重连时要重新授权（server/mcp.ts openClient 的报错）：同样算「用到时连不上」 */
+const MCP_REAUTH = /这个 MCP 连接需要重新授权/;
+
+/** 按需连接时连不上（给模型的错误文字不变；raw 是脱敏后的原文，会话里的提醒按它分「重新授权」还是「去检查连接」） */
+class McpUnavailableError extends Error {
+  constructor(message: string, readonly raw: string) {
+    super(message);
+  }
+}
+
 /** 连接上缓存的工具清单（discoverMcp 写的）覆盖了全部勾选的工具：不用先连上就能编译工具 */
 function cachedMcpTools(r: Resource<McpConfig>): McpConnection["tools"] | null {
   const tools = (r.data.tools ?? []) as McpConnection["tools"];
@@ -3109,7 +3133,8 @@ function cachedMcpTools(r: Resource<McpConfig>): McpConnection["tools"] | null {
  * 远端 MCP 握手 + 列工具每个服务要一到几秒，原来每次运行开始（还要算上每个可委派子 Agent 的 MCP，逐个串行）都等它，
  * 第一条消息要好几秒才提交进会话。现在：
  *   - 工具定义用连接上缓存的清单（发现工具时写的；不全时调用方仍按原来的方式先连上再编译）；
- *   - 主运行（tc.runId 有值）编译时就在后台开始连（与原来同时发生，只是不挡运行开始），失败时会话里给提示；
+ *   - 主运行（tc.runId 有值）编译时就在后台开始连（与原来同时发生，只是不挡运行开始）；失败时只记连接健康（server/mcp-health.ts，
+ *     连接页卡片上显示），会话里不提醒——模型这次真的调用了它的工具、因连不上没做成时才提醒（server/engine/mcp-notice.ts）；
  *     子 Agent 的工具集（runId 为空）第一次调用它的 MCP 工具时才连；
  *   - 调用时等连接；连不上就把原因作为工具错误返回，下一次调用重新连；
  *   - close() 随运行收尾（tc.mcpConnections）：还没连上的，连上后立即关掉。
@@ -3126,17 +3151,22 @@ function lazyMcpConnection(tc: ToolContext, r: Resource<McpConfig>, tools: McpCo
     if (pending) return pending;
     const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(deadlineMs), ...(tc.abortSignal ? [tc.abortSignal] : [])]);
     const p: Promise<McpConnection> = connectWithin(tc.ctx, r.id, signal, opts).then(
-      (c) => (conn = c),
+      (c) => {
+        markMcpHealthy(tc.ctx.workspaceId, r.id);
+        return (conn = c);
+      },
       (e) => {
         // 失败不缓存：下一次调用重新连
         if (pending === p) pending = undefined;
         if (closed) throw new Error("MCP 连接已关闭");
         const reason = redactSecrets(e instanceof Error ? e.message : String(e));
         console.warn(`[mcp] 连接 MCP 服务器「${r.name}」失败：` + reason);
+        // 只记连接健康（连接页卡片上显示）；会话里的提醒等模型真的调用它的工具时再发（execute 里的 noticeMcpUnavailable）
+        // 运行被停止不算服务连不上（连接截止时间到算：那是「连接超时」）
+        if (!tc.abortSignal?.aborted) markMcpFailed(tc.ctx.workspaceId, r.id, reason);
         // 给人看的原因是人话（shared/tool-error.ts connectionFailureView，稳定性反馈 M7）；原文只在日志与给模型的第二句里
         const human = connectionReason(reason);
-        if (tc.runId) emit(tc.ctx, tc.runId, "run_notice", { text: `MCP 服务「${r.name}」连接失败，本次运行无法使用它的工具：${human}` });
-        throw new Error(`MCP 服务「${r.name}」连接失败：${human}。原始信息：${reason.slice(0, 500)}`);
+        throw new McpUnavailableError(`MCP 服务「${r.name}」连接失败：${human}。原始信息：${reason.slice(0, 500)}`, reason);
       },
     );
     pending = p;
@@ -3208,15 +3238,14 @@ export async function compileAllTools(
       // 脱敏也要盖住，日志不该出现明文密钥。
       const reason = redactSecrets(e instanceof Error ? e.message : String(e));
       console.warn(`[mcp] 连接 MCP 服务器「${r.name}」失败，本次运行跳过它的全部工具：` + reason);
-      // 用户在会话里也要看到（与沙箱不可用同一种提示）；子 Agent 的工具集没有自己的 runId，只记日志
-      if (tc.runId)
-        emit(tc.ctx, tc.runId, "run_notice", {
-          text: `MCP 服务「${r.name}」连接失败，本次运行无法使用它的工具：${connectionReason(reason)}`,
-        });
+      // 只记连接健康（连接页卡片上显示），会话里不提醒：这种连接（没有缓存的工具清单）连不上时一个工具都编译不出来，
+      // 模型这次不会调用它，提醒只会打扰和它无关的问题（「提醒只在需要时」，server/mcp-health.ts）
+      if (!tc.abortSignal?.aborted) markMcpFailed(tc.ctx.workspaceId, r.id, reason);
       continue;
     }
+    if (!lazy) markMcpHealthy(tc.ctx.workspaceId, r.id);
     (tc.mcpConnections ??= []).push(connection);
-    // 主运行：后台先连上（不挡运行开始；失败时 lazyMcpConnection 发提示）
+    // 主运行：后台先连上（不挡运行开始；失败只记连接健康，模型调用它的工具时才在会话里提醒）
     if (lazy && tc.runId) void lazy.ready().catch(() => undefined);
 
     const mid = r.id;
@@ -3296,11 +3325,23 @@ export async function compileAllTools(
           // 连接断了会重连一次；只有请求没送达、或远端声明幂等的工具才会重发（见 connectMcp）
           currentCall.set(mid, _toolCallId);
           // 开了界面的服务可能在调用中向人要信息（elicitation），等人的时间不能被 45 秒的请求时限掐掉
-          const result: any = await connection.callTool(
-            { name: mt.name, arguments: params as Record<string, unknown> },
-            { signal: context.abortSignal, timeout: latest.data.uiEnabled ? 30 * 60_000 : 45000 },
-            { idempotent: !!(mt.annotations?.readOnlyHint || mt.annotations?.idempotentHint) },
-          );
+          let result: any;
+          try {
+            result = await connection.callTool(
+              { name: mt.name, arguments: params as Record<string, unknown> },
+              { signal: context.abortSignal, timeout: latest.data.uiEnabled ? 30 * 60_000 : 45000 },
+              { idempotent: !!(mt.annotations?.readOnlyHint || mt.annotations?.idempotentHint) },
+            );
+          } catch (e) {
+            // 模型真的调用了它、因连不上没做成：会话里提醒一行（同一运行同一服务一次，server/engine/mcp-notice.ts）。
+            // 给模型的错误照旧原样抛出
+            const raw = e instanceof McpUnavailableError ? e.raw : e instanceof Error && MCP_REAUTH.test(e.message) ? redactSecrets(e.message) : null;
+            if (raw !== null && !context.abortSignal?.aborted) {
+              if (!(e instanceof McpUnavailableError)) markMcpFailed(toolContext.ctx.workspaceId, mid, raw);
+              noticeMcpUnavailable(toolContext.ctx, toolContext.runId || tc.runId, { id: mid, name: latest.name, oauth: latest.data.auth === "oauth" }, raw);
+            }
+            throw e;
+          }
           if (result.isError)
             throw new Error(JSON.stringify(result.content).slice(0, 2000));
           // 模型拿 content（没有文字拿 structuredContent），_meta 只给界面；开了界面且这次运行有交互卡片时 details 记 mcp_ui

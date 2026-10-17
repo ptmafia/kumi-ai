@@ -196,7 +196,8 @@ test("metric：与 Agent 的 compute_metric 同参数结果与出处逐字相同
   assert.deepEqual({ ...appSide.provenance, fetchedAt: 0 }, { ...agentSide.provenance, fetchedAt: 0 });
   assert.equal(appSide.v, agentSide.ontology.v);
   assert.equal(appSide.answerNotes, undefined);
-  assert.match(appSide.source, /^ROAS.* · 平台口径 v1 · 实时 · 含 /);
+  // 来源行不写版本号；标题里已有「平台口径」时不重复（乔布斯评审 P2-3）
+  assert.match(appSide.source, /^ROAS（平台口径） · 实时 · 含 /);
   const en: any = await call(owner, coreApp, "ontology.metric", args, { locale: "en" });
   assert.equal(en.source, metricSourceLabel(en.provenance, "en"));
   assert.match(en.source, /Platform/);
@@ -206,9 +207,9 @@ test("metric：与 Agent 的 compute_metric 同参数结果与出处逐字相同
   assert.equal(mineOwner.total.value, d11Spend.total.value);
   const mineMember: any = await call(member, coreApp, "ontology.metric", { metric: "spend", period: NOV, mine: true });
   assert.ok(!mineMember.total.value, JSON.stringify(mineMember.total));
-  // 分群：出处带分群版本
+  // 分群：出处写分群名（版本号不进来源行，乔布斯评审 P2-3）
   const seg: any = await call(owner, coreApp, "ontology.metric", { metric: "spend", period: NOV, segment: "big_budget" });
-  assert.match(seg.source, /分群：大预算营销活动 v\d+/);
+  assert.match(seg.source, /分群：大预算营销活动 · /);
 });
 
 test("resolve：候选列表", async () => {

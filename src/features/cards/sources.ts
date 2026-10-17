@@ -40,6 +40,28 @@ export function uniqueSources(sources: CardSourceInfo[], loc: Locale = locale())
   });
 }
 
+/** 实时取的数、期间含取数那天或前一天（按指标的时区）：平台数据可能还在更新。库存这类「现在的数」不算 */
+export function recentLive(m: CardSourceInfo["metric"]): boolean {
+  const to = m?.explain?.period?.to;
+  if (!m || m.mode !== "live" || !m.fetchedAt || !to || m.explain?.current) return false;
+  let day: string;
+  try {
+    day = new Intl.DateTimeFormat("en-CA", { timeZone: m.explain?.timezone || "UTC" }).format(new Date(m.fetchedAt));
+  } catch {
+    day = new Date(m.fetchedAt).toISOString().slice(0, 10);
+  }
+  const prev = new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+  return to >= prev;
+}
+
+/**
+ * 来源行末尾的灰字（不是提醒）：期间含今天或昨天的实时数，平台还会回填，几分钟后再问可能差几分钱。
+ * 这句以前要模型写进正文（乔布斯评审 P0-3 挪到卡片来源行）。没有时 null
+ */
+export function sourceHint(sources: CardSourceInfo[], loc: Locale = locale()): string | null {
+  return sources.some((s) => recentLive(s.metric)) ? translate(loc, msg("平台数据可能还在更新")) : null;
+}
+
 /** 截断、多币种的提示（按指标去重） */
 export function sourceNotes(sources: CardSourceInfo[], loc: Locale = locale()): string[] {
   const out: string[] = [];

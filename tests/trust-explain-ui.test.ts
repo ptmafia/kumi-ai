@@ -35,7 +35,7 @@ const metric: CardSourceMetric = { name: "platform_roas", title: "ROAS（平台�
 function details(m: CardSourceMetric | undefined): CardDetails {
   const p = parseCardSpec({ type: "kpi", title: "ROAS（平台口径）· 最近 7 天", data: { items: [{ label: "ROAS", value: { $ref: "call_m#/total/value" } }] } });
   if (!p.ok) throw new Error(p.error);
-  const r = resolveCard(p.spec, (id) => (id === "call_m" ? { stepId: id, label: "ROAS（平台口径） · 平台口径 v1 · 实时 · 只含 Meta", ok: true, text: "", value: { total: { value: 2.52 } }, ...(m ? { metric: m } : {}) } : undefined));
+  const r = resolveCard(p.spec, (id) => (id === "call_m" ? { stepId: id, label: "ROAS（平台口径） · 实时 · 只含 Meta", ok: true, text: "", value: { total: { value: 2.52 } }, ...(m ? { metric: m } : {}) } : undefined));
   return { kind: "card", v: 1, ...r };
 }
 const render = (d: CardDetails) => renderToStaticMarkup(h(CardEnvContext.Provider, { value: { sessionId: "s1", onOpenStep: () => {} } }, h(CardView, { details: d })));

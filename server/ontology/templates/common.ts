@@ -112,7 +112,7 @@ export function reportingGuidance(tx: Tx, has: Record<PlatformRole, boolean>, fa
     out.push(
       at({
         name: "platform_vs_ours",
-        text: tx(msg("平台口径和自有口径并列看、不相加：各广告平台自报的转化加起来会比店铺的实际订单多。问 ROAS 时没说口径就用平台口径，并写明「平台口径」。")),
+        text: tx(msg("平台口径和自有口径并列看、不相加：各广告平台按自己的归因规则统计转化，和店铺订单口径不同。问 ROAS 时没说口径就用平台口径。")),
         triggers: ["ROAS", "口径", "转化", "订单", "回报", "attribution", "conversion", "コンバージョン"],
       }),
     );

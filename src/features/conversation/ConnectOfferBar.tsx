@@ -4,6 +4,7 @@
  *   接着由 Kumi 走接入（标准平台出「去连接」，只停在填凭据那一步）；不能接入的人（成员以下）不给这个按钮。
  * 「上传表格」：打开输入框的选文件（和「+」菜单里的「添加文件」是同一个），选好就作为附件放进输入框。
  * 只挂在最后一轮、运行结束之后；不能发消息时不显示。
+ * 按钮前面固定一行「X 的数据还没接入」（服务端认出缺哪个平台就写，不靠模型的回答里写没写；任何语言都一样，乔布斯评审跟进 Q6-missing）。
  */
 import { Plug, Upload } from "lucide-react";
 import type { ConnectOffer } from "../../../shared/connect-first";
@@ -25,6 +26,9 @@ export function ConnectOfferBar({ offers, onAsk }: { offers: readonly ConnectOff
       data-connect-offer
       className="flex min-w-0 flex-wrap items-center gap-1.5 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-base motion-safe:ease-standard"
     >
+      <span data-connect-offer-note className="min-w-0 text-ui break-words text-ink-2">
+        {t("{names} 的数据还没接入", { names: offers.map((o) => o.label).join(t("、")) })}
+      </span>
       {offers
         .filter((o) => o.canConnect)
         .map((o) => (

@@ -115,9 +115,12 @@ test("7 / 8. q3b：没取全的日子按实际结果行分：有行的写「只�
   assert.doesNotMatch(firstRow, />—</, "分子、分母两列也写「只取到一部分」");
 });
 
-test("9. 库存不按日期：给模型的说明里不写「期间含今天或昨天、平台数据可能还在更新」", async () => {
+test("9. 库存不按日期：卡片上不写「平台数据可能还在更新」（这句从给模型的说明挪到了卡片来源行，乔布斯评审 P0-3）", async () => {
   const { liveAnswerNote } = await import("../server/ontology/tools.ts");
+  const { recentLive } = await import("../src/features/cards/sources.ts");
   const now = Date.UTC(2026, 9, 16, 5, 0);
-  assert.match(liveAnswerNote(now, { from: "2026-10-16", to: "2026-10-16" }, "Asia/Shanghai"), /平台数据可能还在更新/);
-  assert.doesNotMatch(liveAnswerNote(now, { from: "2026-10-16", to: "2026-10-16" }, "Asia/Shanghai", { current: true }), /平台数据可能还在更新/);
+  assert.doesNotMatch(liveAnswerNote(now, { from: "2026-10-16", to: "2026-10-16" }, "Asia/Shanghai"), /加半句「平台数据可能还在更新」/);
+  const m = (explain: Record<string, unknown>) => ({ name: "stock_units", title: "库存", perspective: "platform", version: 1, scope: "core", mode: "live", platforms: ["Shopify"], fetchedAt: now, explain: { timezone: "Asia/Shanghai", complete: true, ...explain } }) as never;
+  assert.equal(recentLive(m({ period: { from: "2026-10-16", to: "2026-10-16" } })), true);
+  assert.equal(recentLive(m({ current: true, period: { from: "2026-10-16", to: "2026-10-16" } })), false);
 });

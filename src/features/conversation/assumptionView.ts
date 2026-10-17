@@ -7,6 +7,7 @@ import { assumptionsOf, periodIncludesToday, type Assumption, type TrustCall, ty
 import { displayName } from "../../../shared/ontology/term-dictionary.ts";
 import { msg, translate, LOCALE_TAG, type Locale } from "../../../shared/i18n/index.ts";
 import { locale } from "@/lib/i18n";
+import { amountText } from "../../../shared/number-text.ts";
 import { periodRange, shortDate, timeZoneName } from "../cards/explain";
 import type { Step, TurnItem } from "./types";
 
@@ -60,7 +61,7 @@ export function periodLabel(arg: string, loc: Locale = locale()): string {
 }
 
 const TZ_SOURCE: Record<string, string> = { metric: msg("指标定义的时区"), ontology: msg("本体设置的时区"), default: msg("没有设置时区，按 UTC") };
-const BASIS_WHY: Record<string, string> = { memory: msg("按你之前说的偏好"), skipped: msg("你跳过了选择，按默认口径"), nobody: msg("没有指定，按默认口径"), doc: msg("按资产里写的标准") };
+const BASIS_WHY: Record<string, string> = { memory: msg("按你之前说的偏好"), skipped: msg("你跳过了选择，按默认口径"), nobody: msg("没有指定，按默认口径"), doc: msg("按资产里写的标准"), only: msg("目前只有这一种口径：平台按自己的归因规则统计") };
 
 const HANDLE = /^[A-Za-z0-9][A-Za-z0-9_\-.]{2,}$/;
 /** 对象的链接名：服务端认出的 handle；旧会话没有时从 detail 里找像链接名的值 */
@@ -146,10 +147,13 @@ function viewOf(a: Assumption, loc: Locale): Omit<AssumptionView, "source"> {
   // 排名 / 筛选只比较了有意义的样本（UX 北极星 ⑤；静态稿 ux-north-star §5「比哪些」）：写明只比了哪些、没比的有几个，可改成全都比
   if (a.kind === "sample") {
     const n = (x: number) => x.toLocaleString(LOCALE_TAG[loc]);
-    const value = tr(msg("{denominator} ≥ {threshold} 且有{numerator}的 {kept} 个"), { numerator: a.numerator, denominator: a.denominator, threshold: n(a.threshold), kept: n(a.kept) });
+    // 门槛带币种（「花费 ≥ US$40」，和卡片同一个写法）；没有花费的也列上——和正文、表格脚注同一组数（乔布斯评审 P1-6）
+    const threshold = a.currency ? amountText(a.threshold, a.currency, LOCALE_TAG[loc], Number.isInteger(a.threshold) ? { digits: 0 } : {}) : n(a.threshold);
+    const value = tr(msg("{denominator} ≥ {threshold} 且有{numerator}的 {kept} 个"), { numerator: a.numerator, denominator: a.denominator, threshold, kept: n(a.kept) });
     const skipped = [
       ...(a.zeroNumerator ? [tr(msg("{n} 个没有{numerator}的"), { n: n(a.zeroNumerator), numerator: a.numerator })] : []),
-      ...(a.belowThreshold ? [tr(msg("{n} 个{denominator}不到门槛的"), { n: n(a.belowThreshold), denominator: a.denominator })] : []),
+      ...(a.belowThreshold ? [tr(msg("{n} 个{denominator}不到 {threshold} 的"), { n: n(a.belowThreshold), denominator: a.denominator, threshold })] : []),
+      ...(a.noDenominator ? [tr(msg("{n} 个没有{denominator}的"), { n: n(a.noDenominator), denominator: a.denominator })] : []),
     ];
     const all = tr(msg("包括没有{numerator}的"), { numerator: a.numerator });
     return {

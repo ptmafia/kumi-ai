@@ -426,7 +426,7 @@ test("达人营销（没有模板）：两份表格长出「达人」「合作�
   assert.equal(card.isError, false);
   assert.equal(card.details.verification.status, "verified");
   assert.equal(card.details.card.sources[0].stepId, "c_m");
-  assert.match(card.details.card.sources[0].label, /^单次互动成本 · 自有口径 v1 · 团队维护/);
+  assert.match(card.details.card.sources[0].label, /^单次互动成本 · 自有口径 · 团队维护/);
 });
 
 test("没有数据包的平台（假「小红书」）：同一个对话里用集成构建建非标准读动作 → 从样本长出类型（map、分页）→ 发布 → 实时查询", async () => {

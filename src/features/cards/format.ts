@@ -3,6 +3,7 @@
 // 绝对值大于 1.5 的按「已经是百分数」处理（模型直接写了 12.3）。
 import { locale, localeTag } from "@/lib/i18n";
 import { durationUnitOf, formatDuration } from "../../../shared/cards/duration.ts";
+import { amountText } from "../../../shared/number-text.ts";
 
 const currencyOf = (unit?: string) => (unit?.startsWith("currency:") ? unit.slice(9).toUpperCase() : null);
 
@@ -22,14 +23,8 @@ export function formatNumber(v: number | null | undefined, unit?: string, o: { c
     return new Intl.NumberFormat(tag, { style: "percent", ...(fixed ?? { maximumFractionDigits: Math.abs(ratio) < 0.1 ? 2 : 1 }) }).format(ratio);
   }
   const cur = currencyOf(unit);
-  if (cur) {
-    try {
-      return new Intl.NumberFormat(tag, { style: "currency", currency: cur, ...(fixed ?? { maximumFractionDigits: Math.abs(v) >= 1000 ? 0 : 2 }), ...(o.compact ? { notation: "compact" } : {}) }).format(v);
-    } catch {
-      /* 认不出的币种：退回数字 + 代码 */
-      return `${new Intl.NumberFormat(tag, fixed ?? { maximumFractionDigits: 2 }).format(v)} ${cur}`;
-    }
-  }
+  // 正文的金额写法（compute_metric 结果里的 text）用同一个函数：卡片和正文一字不差
+  if (cur) return amountText(v, cur, tag, o);
   const n = new Intl.NumberFormat(tag, { ...(fixed ?? { maximumFractionDigits: Math.abs(v) >= 100 ? 0 : 2 }), ...(o.compact ? { notation: "compact" } : {}) }).format(v);
   return unit ? `${n} ${unit}` : n;
 }

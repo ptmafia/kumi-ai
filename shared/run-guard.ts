@@ -1,4 +1,5 @@
 // 运行保护（server/engine/loop-guard.ts）里前后端共用的约定。
+import { INSTRUCTION } from "./implementation-leak.ts";
 
 /** 工具结果 details 里的复用标记：{ kumiReused: { step: N } } = 这次调用与第 N 步完全相同，直接复用了那次的结果 */
 export const REUSED_DETAILS_KEY = "kumiReused";
@@ -333,10 +334,26 @@ export function claimReminder(lang: "zh" | "en" | "ja", items: { claim: string; 
  * 外形与计数提醒相同（isCountReminder 一并认）
  */
 export const SAMPLE_REMINDERS: Record<"zh" | "en" | "ja", { head: string; tail: string }> = {
-  zh: { head: "（提醒：这次排名只比较了有意义的", tail: "请在回答里用一句话说明排除了什么，结尾给出下一步「看这些没有的」，别的内容不变。只输出重写后的回答。）" },
-  en: { head: "(Reminder: this ranking compared only meaningful ", tail: "Add one sentence saying what was left out, and end with the next step to see them; keep everything else. Output only the rewritten answer.)" },
-  ja: { head: "（リマインダー：今回の順位は意味のある", tail: "何を外したかを一文で書き、最後に「それらを見る」という次の一手を添えてください。ほかはそのまま、書き直した回答だけを出力してください。）" },
+  zh: { head: "（提醒：这次排名只比较了有意义的", tail: "请在回答里用一句话说明排除了什么（照结果里 sample.say 那一句写，数字不改；看它们的按钮回答下面会自动出现），别的内容不变。只输出重写后的回答。）" },
+  en: { head: "(Reminder: this ranking compared only meaningful ", tail: "Add one sentence saying what was left out (use the sample.say sentence from the result, numbers unchanged; a button to see them appears under the answer); keep everything else. Output only the rewritten answer.)" },
+  ja: { head: "（リマインダー：今回の順位は意味のある", tail: "何を外したかを一文で書いてください（結果の sample.say の文のとおり、数字は変えない。それらを見るボタンは回答の下に自動で出ます）。ほかはそのまま、書き直した回答だけを出力してください。）" },
 };
+
+/**
+ * 回答里照抄了给模型的说明或系统用语（乔布斯评审 P0-4：「用户要看时用全部口径重算」、P1-7「弹确认卡」）：和外露同一种重写，提醒里写明是哪几句。
+ * 外形与计数提醒相同（isCountReminder 一并认）
+ */
+export const LEAK_REMINDERS: Record<"zh" | "en" | "ja", { head: string; tail: string }> = {
+  zh: { head: "（提醒：回答里写了用户看不懂、也不该看到的说法：", tail: "这些是写给你的说明、工具参数或系统用语，不是给用户的话。请重写整段回答：删掉这几句（或换成业务说法），不提工具、参数和系统机制，别的内容不变。只输出重写后的回答。）" },
+  en: { head: "(Reminder: the answer contains wording the user should not see: ", tail: "These are instructions to you, tool parameters or system terms, not words for the user. Rewrite the whole answer without them (or in plain business language), do not mention tools, parameters or system mechanics, keep everything else. Output only the rewritten answer.)" },
+  ja: { head: "（リマインダー：回答にユーザーが見るべきでない言い回しがあります：", tail: "これはあなたへの指示、ツールのパラメーター、システム用語で、ユーザー向けの言葉ではありません。それを除いて（または業務の言葉に言い換えて）回答全体を書き直し、ツール・パラメーター・システムの仕組みには触れず、ほかはそのまま、書き直した回答だけを出力してください。）" },
+};
+/** 外露的重写提醒：有照抄的模型说明时逐句写明（LEAK_REMINDERS），只有实现细节时用固定的那段（TOOL_REMINDERS.leak） */
+export function leakReminder(lang: "zh" | "en" | "ja", words: string[]): string {
+  const said = words.filter((w) => INSTRUCTION.test(w));
+  if (!said.length) return TOOL_REMINDERS.leak[lang];
+  return LEAK_REMINDERS[lang].head + words.slice(0, 6).map((w) => (lang === "en" ? `"${w}"` : `「${w}」`)).join(lang === "en" ? ", " : "、") + (lang === "en" ? ". " : "。") + LEAK_REMINDERS[lang].tail;
+}
 export function sampleReminder(lang: "zh" | "en" | "ja", x: { zeroNumerator: number; belowThreshold: number; kept: number; numerator: string; denominator: string; dimension: string }): string {
   const body =
     lang === "en"
@@ -349,7 +366,7 @@ export function sampleReminder(lang: "zh" | "en" | "ja", x: { zeroNumerator: num
 /** 这段文字是不是计数 / 合计 / 出处 / 指标卡重写提醒 */
 export function isCountReminder(text: string | undefined | null): boolean {
   const t = (text ?? "").trim();
-  return !!t && [...Object.values(COUNT_REMINDERS), ...Object.values(TOTAL_REMINDERS), ...Object.values(GROUND_REMINDERS), ...Object.values(CARD_VALUE_REMINDERS), ...Object.values(CLAIM_REMINDERS), ...Object.values(SAMPLE_REMINDERS)].some((r) => t.startsWith(r.head) && t.endsWith(r.tail));
+  return !!t && [...Object.values(COUNT_REMINDERS), ...Object.values(TOTAL_REMINDERS), ...Object.values(GROUND_REMINDERS), ...Object.values(CARD_VALUE_REMINDERS), ...Object.values(CLAIM_REMINDERS), ...Object.values(SAMPLE_REMINDERS), ...Object.values(LEAK_REMINDERS)].some((r) => t.startsWith(r.head) && t.endsWith(r.tail));
 }
 
 /**

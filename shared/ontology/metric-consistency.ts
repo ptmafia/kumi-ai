@@ -83,7 +83,15 @@ const lastToken = (pointer: string) => pointer.split("/").pop() ?? "";
  * numerator / denominator（比率指标结果里的分子分母）是那个度量算出来的数——标签是同一度量的简单指标（度量和指标同名，走查 9）也算对得上。
  */
 function sameNumber(stepMetric: string, key: string, family: Set<string>, vocab: MetricVocab[], label?: string): boolean {
-  if (VALUE_KEYS.has(key)) return family.has(stepMetric);
+  if (VALUE_KEYS.has(key)) {
+    if (family.has(stepMetric)) return true;
+    // 标签里直接写了引用的那个指标的叫法（「Meta 花费」引用场景指标「花费」按 Meta 筛的结果），只是另有一个更长的叫法也对上了标签：
+    // 不算标错（乔布斯评审修正后卡片出得更多，这个误判让卡片反复重发、慢了约 4 秒：稳定性对照 jobs-answer Q4-group）
+    // 只认完整的标题（不认同义词：「ROAS（平台口径）」不能因为归因口径的同义词里有「ROAS」就算对上）
+    const sm = vocab.find((v) => v.name === stepMetric);
+    const t = sm ? metricNorm(sm.title) : "";
+    return !!label && t.length >= 2 && metricNorm(label).includes(t);
+  }
   if (key !== "numerator" && key !== "denominator") return false;
   const sm = vocab.find((v) => v.name === stepMetric);
   const measure = sm?.[key];

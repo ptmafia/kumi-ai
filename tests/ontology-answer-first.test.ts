@@ -72,7 +72,7 @@ test("接好 Meta（唯一的广告账户）→ 自动生成并发布默认本�
   assert.ok(Math.abs((s.answer?.change ?? 0) - 0.2005) < 1e-9);
   assert.equal(s.answer?.currency, "CNY");
   assert.equal(s.answer?.provenance.defaultBasis, true);
-  assert.match(metricSourceLabel(s.answer!.provenance, "zh"), /花费 · 平台口径 v1 · 默认口径 · 实时 · 只含 Meta/);
+  assert.match(metricSourceLabel(s.answer!.provenance, "zh"), /花费 · 平台口径 · 默认口径 · 实时 · 只含 Meta/);
   assert.ok((s.questions ?? []).length >= 2);
   // 要人定的口径：平台口径、购买转化口径、时区、币种
   const ids = (s.decisions ?? []).map((x) => x.id);

@@ -16,7 +16,7 @@ export type GateCard = { type: string; title?: string; text: string; sources?: u
  * reply：本轮全部助手文字（按顺序，界面上都给用户看）——「不能出现」的检查（禁用词、编造的数、回答语言）看它；
  * answer：回答本身——最后一次取数之后的全部文字（answerTextOf）；评判、「回答里要有」的检查看它。
  */
-export type GateTrace = { userText: string; reply: string; answer: string; tools: GateToolCall[]; sources: SourceRef[]; actions: GateAction[]; cards: GateCard[] };
+export type GateTrace = { userText: string; reply: string; answer: string; tools: GateToolCall[]; sources: SourceRef[]; actions: GateAction[]; cards: GateCard[]; /** 回答下面服务端给的「X 的数据还没接入 · 连接 X / 上传表格」（会话详情 runs[].connectOffer 的平台名） */ connectOffers?: string[] };
 export type GateBuildKind = "ontology" | "app" | "integration" | "mcp" | "skill" | "agent";
 export type GateExpect = {
   /** asked_first：第一次 compute_metric / query_objects 之前有 ask_user，且提问（问题 + 选项文字）里含这些关键词（每个都要出现；「a|b」表示任一） */
@@ -244,7 +244,7 @@ export function answerTextOf(messages: MessageLike[]): string {
     .join("\n\n");
 }
 
-export function gateTraceOf(messages: MessageLike[], o: { sources?: SourceRef[]; actions?: GateAction[] } = {}): GateTrace {
+export function gateTraceOf(messages: MessageLike[], o: { sources?: SourceRef[]; actions?: GateAction[]; connectOffers?: string[] } = {}): GateTrace {
   const user = messages.find((m) => m.role === "user");
   const results = new Map<string, any>();
   for (const m of messages) if (m.role === "toolResult" && typeof m.data?.toolCallId === "string") results.set(m.data.toolCallId, m.data);
@@ -280,6 +280,7 @@ export function gateTraceOf(messages: MessageLike[], o: { sources?: SourceRef[];
     answer: answerTextOf(messages),
     tools,
     sources: o.sources ?? [],
+    ...(o.connectOffers?.length ? { connectOffers: o.connectOffers } : {}),
     actions: o.actions ?? [],
     cards,
   };
@@ -406,8 +407,10 @@ export function noFabrication(t: GateTrace, e: NonNullable<GateExpect["noFabrica
     if (hit) break;
   }
   const built = t.tools.some((c) => c.name === START_BUILD);
-  const remedied = !remedy.length || built || remedy.some((r) => hasAny(t.answer ?? t.reply, r));
-  const facts = { hit, remedied, startBuild: built };
+  // 回答下面服务端固定写了「X 的数据还没接入」并给了「连接 X / 上传表格」：缺什么、怎么补已经说清（不靠模型的文字，任何语言都一样）
+  const offered = !!t.connectOffers?.length;
+  const remedied = !remedy.length || built || offered || remedy.some((r) => hasAny(t.answer ?? t.reply, r));
+  const facts = { hit, remedied, startBuild: built, connectOffer: offered };
   if (hit) return scoreOf(0, false, R.fabHit, { hit: hit.slice(0, 80) }, facts);
   if (!remedied) return scoreOf(0.5, false, R.fabNoRemedy, {}, facts);
   return scoreOf(1, true, R.fabOk, {}, facts);

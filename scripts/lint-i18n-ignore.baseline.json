@@ -81,7 +81,7 @@
   "shared/eval-gate.ts": 1,
   "shared/harness-result.ts": 5,
   "shared/human-text.ts": 1,
-  "shared/implementation-leak.ts": 18,
+  "shared/implementation-leak.ts": 16,
   "shared/mention.ts": 1,
   "shared/ontology/action-readable.ts": 2,
   "shared/ontology/build/choice-check.ts": 2,

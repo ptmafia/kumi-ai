@@ -9,7 +9,12 @@ import { NOTE_LANG } from "./lang.ts";
 
 /** 本体里的英文名（类型、属性、指标、度量）：回答里出现就是露了字段名 */
 export function ontologyNames(rec: RunRecord): string[] {
-  const rt = rec.tc.ontology as { types?: Map<string, { properties?: { name: string }[] }>; metrics?: Map<string, unknown>; measures?: Map<string, unknown> } | null | undefined;
+  return ontologyNamesOf(rec.tc.ontology);
+}
+
+/** 同上，直接给本体运行时（工具层的外露核对也用：server/engine/text-guard.ts） */
+export function ontologyNamesOf(ontology: unknown): string[] {
+  const rt = ontology as { types?: Map<string, { properties?: { name: string }[] }>; metrics?: Map<string, unknown>; measures?: Map<string, unknown> } | null | undefined;
   if (!rt) return [];
   const local = (n: string) => n.slice(n.lastIndexOf(".") + 1);
   const out: string[] = [];

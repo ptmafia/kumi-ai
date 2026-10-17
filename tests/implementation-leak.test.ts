@@ -18,7 +18,9 @@ test("走查里出现过的实现细节都能认出来", () => {
     ["应用里调 kumi.user.get() 拿到当前用户", "kumi.user.get("],
     ["per the shared ontology `core` v11", "`core`"],
   ];
-  for (const [text, want] of cases) assert.ok(implementationLeaks(text).some((x) => x.includes(want) || want.includes(x)), `${text} → ${implementationLeaks(text)}`);
+  // 英文标识只认已知的名字（#32）：这里给出本体里的名字
+  const names = ["store", "city", "marketing_initiative"];
+  for (const [text, want] of cases) assert.ok(implementationLeaks(text, { names }).some((x) => x.includes(want) || want.includes(x)), `${text} → ${implementationLeaks(text)}`);
 });
 
 test("本体英文名紧贴汉字（按community）才算；业务话、品牌名、链接、文件名、代码块不算", () => {
@@ -42,7 +44,8 @@ test("日文回答里写中文的「本体」「公共本体」算；「本体�
 
 test("接入数据 / 建应用时，在建的动作名、字段名不算外露（工具名、core、路径照样算）", () => {
   assert.deepEqual(implementationLeaks("小红书的集成建好了（读动作 list_notes）。", { technical: true }), []);
-  assert.deepEqual(implementationLeaks("小红书的集成建好了（读动作 list_notes）。"), ["list_notes"]);
+  assert.deepEqual(implementationLeaks("小红书的集成建好了（读动作 list_notes）。", { tools: ["list_notes"] }), ["list_notes"]);
+  assert.deepEqual(implementationLeaks("小红书的集成建好了（读动作 list_notes）。"), [], "没登记的英文标识不算（#32）");
   assert.ok(implementationLeaks("我用 compute_metric 试了一下", { technical: true }).includes("compute_metric"));
 });
 

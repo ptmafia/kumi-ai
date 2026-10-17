@@ -882,5 +882,8 @@ CASES.push(
       expect: c.expect,
       failMap: { scene: "场景选错", notSources: "场景选错", askFirst: "提问卡不对", noAsk: "不该问却问了", toolsNotCalled: "硬套本体", expectedMetrics: "数字不对", sources: "出处不对" },
       common: false,
+      run(ctx) {
+        return qa(this, ctx);
+      },
     })),
 );

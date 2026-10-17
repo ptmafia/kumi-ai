@@ -10,13 +10,13 @@
 //   明显是某一个（最高概率 ≥ 0.8 且比第二名高 0.1）→ 只提示它；几个都可能（≥ 2 个概率 ≥ 0.1）→ 提问卡让用户选；
 //   「都不相关」≥ 0.8 → 不提示场景（用公共本体）。不替模型做决定：describe_ontology / 取数照旧由模型按目录挑，服务端的场景闸照旧。
 // 记录：每次判断一个 span（kumi.intent.ontology_pick：用了哪个、耗时、结论；超时 / 出错标 error），一行计量（来源 intent）。
-import type { ClassifierContext } from "@earendil-works/pi-ai";
+import type { ClassifierContext, Usage } from "@earendil-works/pi-ai";
 import { classifyWithBudget, NO_ONTOLOGY, readOntologyPick, type OntologyPick } from "../engine/durable/classifier.ts";
 import type { ToolContext } from "../engine/tools.ts";
 import type { RankedEntry } from "./kumi-scope.ts";
 import type { CatalogEntry } from "./summary.ts";
 import { sceneNamed } from "./scene-ask.ts";
-import { ontologyPickEnabled } from "../engine/intent-classifier.ts";
+import { ontologyPickEnabled, type IntentClassifier } from "../engine/intent-classifier.ts";
 
 /** 从发起到出结论的预算（评估：p50 约 380ms、p95 430–520ms） */
 export const PICK_BUDGET_MS = 600;
@@ -34,6 +34,10 @@ export type PickOutcome = {
   /** 采用的结论（picked / ask / none 时有） */
   decision?: OntologyPick;
   durationMs: number;
+  /** 找 Key / 查积分用了多久（从发起算） */
+  resolveMs?: number;
+  /** 分类请求本身用了多久 */
+  classifyMs?: number;
   via?: string;
   model?: string;
   inputTokens?: number;
@@ -136,23 +140,30 @@ export function startOntologyPick(tc: ToolContext): void {
 }
 
 async function runPick(tc: ToolContext, text: string, candidates: RankedEntry[], t0: number, startedAt: number): Promise<PickOutcome> {
-  const { resolveIntentClassifier, intentCostMicros } = await import("../engine/intent-classifier.ts");
+  const { resolveIntentClassifier } = await import("../engine/intent-classifier.ts");
   const providerId = (tc.effectiveCfg as { providerId?: string } | undefined)?.providerId;
   const c = await resolveIntentClassifier(tc.ctx, providerId);
-  if (!c) return { status: "unavailable", durationMs: performance.now() - t0 };
-  const left = Math.floor(PICK_BUDGET_MS - (performance.now() - t0));
+  const resolveMs = performance.now() - t0;
+  if (!c) return { status: "unavailable", durationMs: resolveMs };
+  const left = Math.floor(PICK_BUDGET_MS - resolveMs);
   const context = ontologyPickPrompt(text, candidates);
   const r = left > 20 ? await classifyWithBudget(c.classify, c.model, context, { budgetMs: left, signal: tc.abortSignal }) : { result: null, durationMs: 0, reason: "timeout" as const };
   const durationMs = performance.now() - t0;
   const decision = r.result ? readOntologyPick(r.result, PICK_THRESHOLDS) : null;
   const status: PickStatus = r.result ? statusOf(decision) : (r.reason ?? "error");
   const usage = r.result?.usage;
-  let credits = 0;
+  const outcome: PickOutcome = { status, ...(decision ? { decision } : {}), durationMs, resolveMs, classifyMs: r.durationMs, via: c.via, model: c.model.id, ...(usage ? { inputTokens: usage.input } : {}) };
+  // 计量与 span 不挡结果：提交前只等到这里
+  void meterAndTrace(tc, c, outcome, usage, candidates.length, startedAt);
+  return outcome;
+}
+
+/** 记一行计量（来源 intent，按 Jev 目录价）再写 span；都在结果之后做，失败只记日志 */
+async function meterAndTrace(tc: ToolContext, c: IntentClassifier, o: PickOutcome, usage: Usage | undefined, candidates: number, startedAt: number): Promise<void> {
   if (usage && (usage.input || usage.output)) {
-    const { meterModelUsage } = await import("../billing/meter.ts");
-    const { runOf } = await import("../engine/run-context.ts");
+    const [{ meterModelUsage }, { runOf }, { intentCostMicros }] = await Promise.all([import("../billing/meter.ts"), import("../engine/run-context.ts"), import("../engine/intent-classifier.ts")]);
     const meter = tc.runId ? runOf(tc.runId)?.meter : undefined;
-    credits = await meterModelUsage({
+    o.credits = await meterModelUsage({
       workspaceId: tc.ctx.workspaceId,
       userId: meter?.userId ?? tc.ctx.userId ?? "",
       source: "intent",
@@ -173,9 +184,7 @@ async function runPick(tc: ToolContext, text: string, candidates: RankedEntry[],
       },
     );
   }
-  const outcome: PickOutcome = { status, ...(decision ? { decision } : {}), durationMs, via: c.via, model: c.model.id, ...(usage ? { inputTokens: usage.input } : {}), credits };
-  traceOutcome(tc, outcome, candidates.length, startedAt);
-  return outcome;
+  traceOutcome(tc, o, candidates, startedAt);
 }
 
 /** 一个 span（运行追踪里看得到）+ 计数；不写用户的话和概率以外的东西 */
@@ -197,6 +206,8 @@ function traceOutcome(tc: ToolContext, o: PickOutcome, candidates: number, start
           model: o.model ?? "",
           candidates,
           durationMs: Math.round(o.durationMs),
+          resolveMs: Math.round(o.resolveMs ?? 0),
+          classifyMs: Math.round(o.classifyMs ?? 0),
           decision: show(o.decision),
           inputTokens: o.inputTokens ?? 0,
           credits: o.credits ?? 0,

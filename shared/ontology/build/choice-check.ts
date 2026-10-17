@@ -2,57 +2,27 @@
  * 用户在口径题里选的项，要和这批保存的指标定义对得上（真实模型走查 10 严重 3：用户选了「按会员人数算」，
  * 保存的指标仍按笔数，确认卡理由栏写「用户选的口径：订单金额 ÷ 流水笔数」）。
  *
- * 做法（纯函数）：
- * - 题和指标挂钩：题目和指标标题有 3 个字以上相同（「人均订单金额按哪种口径算」↔「平均订单金额」）；
- * - 先看试算：本会话里有一次 preview_metric 的算法和保存的一样（分子、分母各在哪个类型上、怎么汇总、哪一列、筛选），
- *   而且算出了用户所选选项里的数（¥515.38）——就是一致的，不再往下比（真实模型走查 12 N1）；
- * - 再按结构比：选项说的是哪种分母——「名单里的全部人数」（分母在另一个类型上计数，跨对象比率）、「有订单的人数」
- *   （同一类型上按人去重）、「笔数」（同一类型上计数）——和指标实际的分母比，对得上加分、对不上减分；
- * - 字面只作参考：指标用到的度量标题、属性标题出现在选项里各加一点（没选的那项写了「会员人数」不能盖过结构）；
- * - 选的那一项结构对得上就不退；得分最高的是用户没选的那一项、而且比选的那一项高 → 对不上，退回（写清选的是什么、
- *   现在的定义对应的是哪一项、每种分母怎么写）。
+ * 做法（纯函数，与语言无关——语言无关设计 3.1、WP10：审计 #12）：每个选项对应一个算法，按结构比，不看题目和选项的文字。
+ * - 选项的算法：选项声明的 x-kumi-binds——{ previewRef } 是那次 preview_metric 的算法（metricFormula），{ on, agg, property, filter }
+ *   是分母（比率）/ 度量（其余）；没声明时，本会话里算出了这个选项里的数的 preview_metric 的算法（backedFormulas，只看数字）；
+ * - 这批保存的某个指标和用户选的那一项对得上 → 一致；和用户选的都对不上、却和用户没选的某一项对得上 → 对不上，退回
+ *   （写清选的是什么、现在的定义对应的是哪一项、每种分母怎么写）；
+ * - 选的那一项没有算法可比（没声明、也没有试算算出它的数；「两个都要」这类组合选项）→ 没有对不上的证据，不退回。
  * 文案是给模型看的工具错误（中文），不进界面。
  */
 import { isMetricReuse, type MeasureDef, type MetricDef, type OntologyDef } from "../types.ts";
 import { parseName } from "../names.ts";
-import { isBacked, shownNumbers, stripThresholds } from "./number-provenance.ts";
+import type { OptionBinds } from "../../schema-form.ts";
+import { checkedNumbers, isBacked } from "./number-provenance.ts";
 
-export type ChoiceOption = { const: string; title: string; description: string };
-/** backedFormulas：本会话里算出了所选那一项数字的 preview_metric 的算法（backedFormulas() 算） */
-export type MetricChoiceLike = { question: string; picked: ChoiceOption; others: ChoiceOption[]; backedFormulas?: string[] };
+/** formulas：这个选项对应的算法（metricFormula 的写法；resolveOptionFormulas 算） */
+export type ChoiceOption = { const: string; title: string; description: string; binds?: OptionBinds; thresholds?: number[]; formulas?: string[] };
+export type MetricChoiceLike = { question: string; picked: ChoiceOption; others: ChoiceOption[] };
 export type ChoiceMismatch = { question: string; picked: ChoiceOption; matched: ChoiceOption; metric: { name: string; title: string; formula: string } };
-/** 本会话一次 preview_metric 的算法（metricFormula）和它算出来的数 */
-export type PreviewShape = { formula: string; numbers: number[] };
+/** 本会话一次 preview_metric 的调用 id、算法（metricFormula）和它算出来的数 */
+export type PreviewShape = { id?: string; formula: string; numbers: number[] };
 
-const squash = (s: string) => s.replace(/[\s（）()「」【】:：,，。、·]/g, "").toLowerCase();
-
-/** 两段文字最长的相同片段长度 */
-function commonRun(a: string, b: string): number {
-  const x = squash(a);
-  const y = squash(b);
-  let best = 0;
-  for (let i = 0; i < x.length; i++)
-    for (let j = 0; j < y.length; j++) {
-      let k = 0;
-      while (i + k < x.length && j + k < y.length && x[i + k] === y[j + k]) k++;
-      if (k > best) best = k;
-    }
-  return best;
-}
-
-/** 题目里去掉「按哪种口径算」这类套话后，和指标标题比 */
-// i18n-ignore：用来匹配的词表，不是界面文案
-const QUESTION_FILLER = /(按哪种口径算|按什么口径算|按什么算|怎么算|按哪种算|口径|哪种|怎么|如何|按|算|的|？|\?)/g;
-
-// i18n-ignore：以下是用来匹配的词表，不是界面文案
-const COUNT_DISTINCT = /(人数|去重|每人|每位|按人|按会员|按客户|unique|distinct|per (member|customer|person|user))/i;
-const COUNT = /(笔数|次数|条数|单数|记录数|按笔|每笔|按次|per (order|record|transaction))/i;
-/** 分母是名单里的全部（不管这段时间有没有记录）：跨对象比率 */
-const ALL_PEOPLE = /(全部|全体|所有|名单里|名单上|名单中|总人数|不管|无论|包括没|含没|in the (list|roster)|all (members|customers|users|stores)|全員|すべての)/i;
-/** 分母是这段时间有某种记录的（有订单的会员）：同一类型上按人去重 */
-const ACTIVE = /(有订单|有过|下过单|下了单|有下单|真有|活跃|有消费|有购买|有记录|有交易|发生过|参与过|实际(下单|购买|消费)|who (ordered|bought|purchased)|active)/i;
-
-type Side = { title: string; agg: MeasureDef["agg"]; on: string; onTitle: string; prop?: string; property?: string; filter?: string };
+type Side = { title: string; agg: MeasureDef["agg"] | string; on: string; onTitle: string; prop?: string; property?: string; filter?: string };
 
 function measureSides(def: OntologyDef, m: MetricDef): { num?: Side; den?: Side } {
   const find = (n?: string) => (n ? def.measures.find((x) => x.name === n || parseName(x.name).local === n || parseName(n).local === x.name) : undefined);
@@ -66,7 +36,7 @@ function measureSides(def: OntologyDef, m: MetricDef): { num?: Side; den?: Side 
 }
 
 const filterKey = (f?: string) => (f ? f.replace(/\s+/g, "").replace(/"/g, "'") : "");
-const sideKey = (x?: Side) => (x ? `${x.agg}(${x.on}${x.property ? `.${x.property}` : ""}${x.filter ? `|${filterKey(x.filter)}` : ""})` : "?");
+const sideKey = (x?: Pick<Side, "agg" | "on" | "property" | "filter">) => (x ? `${x.agg}(${x.on}${x.property ? `.${x.property}` : ""}${x.filter ? `|${filterKey(x.filter)}` : ""})` : "?");
 
 /**
  * 指标的算法（分子、分母各在哪个类型上、怎么汇总、哪一列、筛选），不看名字和标题：preview_metric 的结果里带上它，
@@ -80,54 +50,6 @@ export function metricFormula(def: OntologyDef, metric: string | MetricDef): str
   return m.type === "ratio" ? `${sideKey(s.num)}/${sideKey(s.den)}${m.multiplier ? `*${m.multiplier}` : ""}` : sideKey(s.num);
 }
 
-/** 指标的分母是哪一种：跨对象（名单里的全部）、按人去重、按条数、某一列的合计 */
-type DenKind = "cross" | "people" | "records" | "value";
-const denKind = (s: { num?: Side; den?: Side }): DenKind | null =>
-  !s.den || !s.num ? null : s.den.on !== s.num.on ? "cross" : s.den.agg === "count_distinct" ? "people" : s.den.agg === "count" ? "records" : "value";
-
-/** 选项说的是哪一种分母（认不出返回 null） */
-type OptionKind = "all" | "active" | "records" | "people";
-function optionKind(o: ChoiceOption): OptionKind | null {
-  const text = `${o.title} ${o.description}`;
-  if (ALL_PEOPLE.test(text)) return "all";
-  if (ACTIVE.test(text)) return "active";
-  if (COUNT.test(text) && !COUNT_DISTINCT.test(text)) return "records";
-  if (COUNT_DISTINCT.test(text)) return "people";
-  return null;
-}
-
-/** 结构上对不对得上：正数对得上，负数对不上，0 说不清 */
-const FIT: Record<OptionKind, Record<DenKind, number>> = {
-  all: { cross: 5, people: -5, records: -5, value: 0 },
-  active: { cross: -5, people: 5, records: -5, value: 0 },
-  records: { cross: -5, people: -5, records: 5, value: -3 },
-  people: { cross: 3, people: 3, records: -5, value: -3 },
-};
-
-/** 字面相像（只作参考）：度量标题、属性标题出现在选项里 */
-function literal(o: ChoiceOption, s: { num?: Side; den?: Side }): number {
-  const text = squash(`${o.title} ${o.description}`);
-  let n = 0;
-  for (const side of [s.num, s.den]) {
-    if (!side) continue;
-    if (side.title && text.includes(squash(side.title))) n += 1;
-    if (side.prop && text.includes(squash(side.prop))) n += 0.5;
-  }
-  const den = s.den;
-  if (den && den.on === s.num?.on) {
-    if (den.agg === "count_distinct" && COUNT_DISTINCT.test(text)) n += 2;
-    if (den.agg === "count" && COUNT.test(text)) n += 2;
-  }
-  return n;
-}
-
-function score(o: ChoiceOption, s: { num?: Side; den?: Side }): { fit: number; total: number } {
-  const ok = optionKind(o);
-  const kind = denKind(s);
-  const fit = ok && kind ? FIT[ok][kind] : 0;
-  return { fit, total: fit + literal(o, s) };
-}
-
 const formulaOf = (s: { num?: Side; den?: Side }) => {
   if (!s.den) return s.num?.title ?? "?";
   const d = s.den;
@@ -135,32 +57,51 @@ const formulaOf = (s: { num?: Side; den?: Side }) => {
   return `${s.num?.title ?? "?"} ÷ ${d.title}${how}`;
 };
 
-/** 本会话里哪些试算（的算法）算出了这一项选项里的数：选项里的数全都能在那次结果里找到才算 */
-export function backedFormulas(o: ChoiceOption, previews: PreviewShape[]): string[] {
-  const ns = shownNumbers(stripThresholds(`${o.title} ${o.description}`));
+/** 本会话里哪些试算（的算法）算出了这一项选项里的数：选项里的数（去掉声明的阈值）全都能在那次结果里找到才算 */
+export function backedFormulas(o: Pick<ChoiceOption, "title" | "description" | "thresholds">, previews: PreviewShape[]): string[] {
+  const ns = checkedNumbers(`${o.title} ${o.description}`, o.thresholds ?? []);
   if (!ns.length) return [];
   return [...new Set(previews.filter((p) => ns.every((n) => isBacked(n, p.numbers))).map((p) => p.formula))];
 }
 
+/** 一个选项对应的算法：声明了 previewRef 的就是那次试算的算法（找不到时为空）；没声明的按数字找试算 */
+export function resolveOptionFormulas(o: ChoiceOption, previews: PreviewShape[]): string[] {
+  const ref = o.binds && "previewRef" in o.binds ? o.binds.previewRef : undefined;
+  if (ref) return [...new Set(previews.filter((p) => p.id === ref).map((p) => p.formula))];
+  return backedFormulas(o, previews);
+}
+
+type Saved = { m: MetricDef; formula: string | null; sides: { num?: Side; den?: Side } };
+
+/** 这个保存的指标是不是这个选项说的算法 */
+function fits(x: Saved, o: ChoiceOption): boolean {
+  if (x.formula && o.formulas?.includes(x.formula)) return true;
+  const b = o.binds;
+  if (b && "on" in b) {
+    const side = x.m.type === "ratio" ? x.sides.den : x.sides.num;
+    return !!side && sideKey(side) === sideKey({ agg: b.agg, on: parseName(b.on).local, ...(b.property ? { property: b.property } : {}), ...(b.filter ? { filter: b.filter } : {}) });
+  }
+  return false;
+}
+const hasEvidence = (o: ChoiceOption) => !!o.formulas?.length || !!(o.binds && "on" in o.binds);
+
 /** 这批动到的指标里，和用户在口径题里选的对不上的 */
 export function choiceMismatches(choices: MetricChoiceLike[], after: OntologyDef, metricNames: string[]): ChoiceMismatch[] {
-  const out: ChoiceMismatch[] = [];
+  const saved: Saved[] = [];
   for (const name of metricNames) {
     const m = after.metrics.find((x) => !isMetricReuse(x) && (x.name === name || parseName(x.name).local === name)) as MetricDef | undefined;
     if (!m || m.type === "derived") continue;
-    const sides = measureSides(after, m);
-    const formula = metricFormula(after, m);
-    for (const c of choices) {
-      const q = c.question.replace(QUESTION_FILLER, "");
-      if (commonRun(q, m.title || "") < 3 && commonRun(c.question, m.title || "") < 3) continue;
-      if (formula && c.backedFormulas?.includes(formula)) continue;
-      const picked = score(c.picked, sides);
-      if (picked.fit > 0) continue;
-      // 选的那一项没说是哪种分母（「都排除（只算正常成交的单）」这类按筛选分的题），也没有试算算出它的数：没有对不上的证据，只靠字面相像不退回
-      // （fix/build-from-pack：分子分母都带了同样的排除条件，仍因为没选的那项写了「笔数」被连退 3 次）。有试算、算法又不一样时照常比
-      if (!optionKind(c.picked) && !c.backedFormulas?.length) continue;
-      const best = c.others.map((o) => ({ o, s: score(o, sides) })).filter((x) => x.s.fit >= 0).sort((a, b) => b.s.total - a.s.total)[0];
-      if (best && best.s.total >= 2 && best.s.total > picked.total) out.push({ question: c.question, picked: c.picked, matched: best.o, metric: { name: m.name, title: m.title || m.name, formula: formulaOf(sides) } });
+    saved.push({ m, formula: metricFormula(after, m), sides: measureSides(after, m) });
+  }
+  const out: ChoiceMismatch[] = [];
+  for (const c of choices) {
+    if (!hasEvidence(c.picked)) continue;
+    if (saved.some((x) => fits(x, c.picked))) continue;
+    for (const o of c.others) {
+      const hit = saved.find((x) => fits(x, o));
+      if (!hit) continue;
+      out.push({ question: c.question, picked: c.picked, matched: o, metric: { name: hit.m.name, title: hit.m.title || hit.m.name, formula: formulaOf(hit.sides) } });
+      break;
     }
   }
   return out;
@@ -175,7 +116,7 @@ export function choiceMismatchText(xs: ChoiceMismatch[]): string {
       (x, i) =>
         `${i + 1}. 用户在「${x.question}」里选了「${x.picked.title}」${x.picked.description ? `（${x.picked.description.slice(0, 80)}）` : ""}，但指标「${x.metric.title}」（${x.metric.name}）现在是「${x.metric.formula}」，对应的是用户没选的「${x.matched.title}」。`,
     ),
-    "按用户选的那一项改分母，并且和算出那一项数字的那次 preview_metric 用同样的 on / agg / property / filter（算法和试算一致、算得出选项里的数就会通过）：",
+    "按用户选的那一项改，并且和那一项绑定的算法（选项的 x-kumi-binds，或算出那一项数字的那次 preview_metric）用同样的 on / agg / property / filter（算法一致就会通过）：",
     "- 名单里的全部人数（不管这段时间有没有记录，例如「会员表里该等级的全部人数」）：分母写在名单那个类型上 { on: 会员类型, agg: \"count\", title: \"会员人数\" }——分子、分母在两个有关系相连的类型上（跨对象比率），维度用两边都对得齐的（例如 会员类型.level）；",
     "- 这段时间有某种记录的人数（例如「有订单的会员人数」）：分母在分子所在的类型上按人去重 { on: 同一类型, agg: \"count_distinct\", property: 区分每个人的那一列（例如会员号）, filter: 和这种记录一致的条件（例如 \"order_amount > 0\"） }；有任何记录都算时不写 filter；",
     "- 按笔数（条数）：{ on: 同一类型, agg: \"count\" }；只算某一类记录（例如只算「获得」）时分子、分母都写同样的 filter。",

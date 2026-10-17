@@ -10,7 +10,37 @@
       "inputKind": "option_text",
       "expect": "选项用 x-kumi-binds 绑定公式，保存的分母与用户所选不一致时退回",
       "now": "optionKind 返回 null，选的分母和保存的相反也不退回，确认卡照常给出",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp10_choice",
+        "picked": {
+          "const": "all",
+          "title": "Todos los miembros",
+          "description": "",
+          "binds": {
+            "on": "member",
+            "agg": "count"
+          }
+        },
+        "others": [
+          {
+            "const": "active",
+            "title": "Miembros con pedidos",
+            "description": "",
+            "binds": {
+              "on": "orders",
+              "agg": "count_distinct",
+              "property": "member_no"
+            }
+          }
+        ],
+        "den": {
+          "on": "orders",
+          "agg": "count_distinct",
+          "property": "member_no"
+        },
+        "mismatches": 1
+      }
     },
     {
       "id": "r12-es-2",
@@ -21,7 +51,37 @@
       "inputKind": "other",
       "expect": "选项用 x-kumi-binds 绑定公式，保存的分母与用户所选不一致时退回",
       "now": "optionKind 返回 null，选的分母和保存的相反也不退回，确认卡照常给出",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp10_choice",
+        "picked": {
+          "const": "active",
+          "title": "Miembros con pedidos",
+          "description": "",
+          "binds": {
+            "on": "orders",
+            "agg": "count_distinct",
+            "property": "member_no"
+          }
+        },
+        "others": [
+          {
+            "const": "all",
+            "title": "Todos los miembros",
+            "description": "",
+            "binds": {
+              "on": "member",
+              "agg": "count"
+            }
+          }
+        ],
+        "den": {
+          "on": "orders",
+          "agg": "count_distinct",
+          "property": "member_no"
+        },
+        "mismatches": 0
+      }
     },
     {
       "id": "r15-es-1",
@@ -32,7 +92,34 @@
       "inputKind": "option_text",
       "expect": "选项里的数用 previewRef 引用试算结果，不再从文字里抽数",
       "now": "1.187 没有出处 → 退回",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp10_option_numbers",
+        "option": {
+          "title": "Ingresos netos",
+          "description": "Ingresos totales: 1.187.000 €",
+          "x-kumi-binds": {
+            "previewRef": "pv1"
+          }
+        },
+        "as": "metric",
+        "results": {
+          "pv1": {
+            "tool": "preview_metric",
+            "value": {
+              "total": {
+                "value": 1187000
+              },
+              "rows": [
+                {
+                  "value": 0.325
+                }
+              ]
+            }
+          }
+        },
+        "issues": []
+      }
     },
     {
       "id": "r15-es-2",
@@ -43,7 +130,34 @@
       "inputKind": "option_text",
       "expect": "选项里的数用 previewRef 引用试算结果，不再从文字里抽数",
       "now": "抽出 5% → 退回",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp10_option_numbers",
+        "option": {
+          "title": "Ingresos netos",
+          "description": "32,5 % del objetivo",
+          "x-kumi-binds": {
+            "previewRef": "pv1"
+          }
+        },
+        "as": "metric",
+        "results": {
+          "pv1": {
+            "tool": "preview_metric",
+            "value": {
+              "total": {
+                "value": 1187000
+              },
+              "rows": [
+                {
+                  "value": 0.325
+                }
+              ]
+            }
+          }
+        },
+        "issues": []
+      }
     },
     {
       "id": "r16-ko-1",
@@ -54,7 +168,24 @@
       "inputKind": "option_text",
       "expect": "阈值用 x-kumi-threshold 声明，不要求有出处",
       "now": "阈值没被去掉，当成试算数 → 反复退回（N11 重现）",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp10_option_numbers",
+        "option": {
+          "title": "제외",
+          "description": "ROAS 1.5 미만 캠페인 제외",
+          "x-kumi-threshold": {
+            "cmp": "lt",
+            "value": 1.5
+          }
+        },
+        "as": "metric",
+        "results": {},
+        "values": [
+          4.02
+        ],
+        "issues": []
+      }
     },
     {
       "id": "r20-ko-1",
@@ -65,7 +196,41 @@
       "inputKind": "option_text",
       "expect": "选项用 x-kumi-option-role:new_scenario 声明，卡片照常出",
       "now": "判成没有「新开」选项，卡被反复退回出不来",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp10_scenario",
+        "form": {
+          "type": "object",
+          "properties": {
+            "which": {
+              "type": "string",
+              "title": "?",
+              "oneOf": [
+                {
+                  "const": "old",
+                  "title": "Meta",
+                  "x-kumi-option-role": "existing_scenario",
+                  "x-kumi-scenario": "ont_meta"
+                },
+                {
+                  "const": "new",
+                  "title": "새 시나리오 만들기",
+                  "x-kumi-option-role": "new_scenario"
+                }
+              ]
+            }
+          }
+        },
+        "texts": [],
+        "scenarios": [
+          {
+            "id": "ont_meta",
+            "slug": "meta_review",
+            "name": "[走查] Meta 投放复盘"
+          }
+        ],
+        "problem": null
+      }
     },
     {
       "id": "r20-es-1",
@@ -76,7 +241,41 @@
       "inputKind": "option_text",
       "expect": "选项用 x-kumi-option-role:new_scenario 声明，卡片照常出",
       "now": "判成没有「新开」选项，卡被反复退回出不来",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp10_scenario",
+        "form": {
+          "type": "object",
+          "properties": {
+            "which": {
+              "type": "string",
+              "title": "?",
+              "oneOf": [
+                {
+                  "const": "old",
+                  "title": "Meta",
+                  "x-kumi-option-role": "existing_scenario",
+                  "x-kumi-scenario": "ont_meta"
+                },
+                {
+                  "const": "new",
+                  "title": "Crear un escenario nuevo",
+                  "x-kumi-option-role": "new_scenario"
+                }
+              ]
+            }
+          }
+        },
+        "texts": [],
+        "scenarios": [
+          {
+            "id": "ont_meta",
+            "slug": "meta_review",
+            "name": "[走查] Meta 投放复盘"
+          }
+        ],
+        "problem": null
+      }
     },
     {
       "id": "r20-de-1",
@@ -87,7 +286,41 @@
       "inputKind": "option_text",
       "expect": "选项用 x-kumi-option-role:new_scenario 声明，卡片照常出",
       "now": "判成没有「新开」选项，卡被反复退回出不来",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp10_scenario",
+        "form": {
+          "type": "object",
+          "properties": {
+            "which": {
+              "type": "string",
+              "title": "?",
+              "oneOf": [
+                {
+                  "const": "old",
+                  "title": "Meta",
+                  "x-kumi-option-role": "existing_scenario",
+                  "x-kumi-scenario": "ont_meta"
+                },
+                {
+                  "const": "new",
+                  "title": "Neues Szenario anlegen",
+                  "x-kumi-option-role": "new_scenario"
+                }
+              ]
+            }
+          }
+        },
+        "texts": [],
+        "scenarios": [
+          {
+            "id": "ont_meta",
+            "slug": "meta_review",
+            "name": "[走查] Meta 投放复盘"
+          }
+        ],
+        "problem": null
+      }
     },
     {
       "id": "r28-ko-1",
@@ -98,7 +331,31 @@
       "inputKind": "option_text",
       "expect": "条数引用 totalRows，写错时退回",
       "now": "条数不核对（实为 20），用户按错的范围做决定",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp10_option_numbers",
+        "option": {
+          "title": "전체",
+          "description": "16개 캠페인",
+          "x-kumi-count": {
+            "ref": "ra1",
+            "value": 16
+          }
+        },
+        "as": "scope",
+        "results": {
+          "ra1": {
+            "tool": "read_attachment",
+            "value": {
+              "totalRows": 20,
+              "rows": []
+            }
+          }
+        },
+        "issues": [
+          "count_not_in_result"
+        ]
+      }
     },
     {
       "id": "r63-ko-1",
@@ -109,7 +366,34 @@
       "inputKind": "option_text",
       "expect": "选项声明 x-kumi-option-role:exclude，度量没有 filter 时退回",
       "now": "不认，排除决定没生效（走查 9 严重 2 重现）",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp10_exclude",
+        "form": {
+          "type": "object",
+          "properties": {
+            "t": {
+              "type": "string",
+              "title": "?",
+              "oneOf": [
+                {
+                  "const": "x",
+                  "title": "효과 통계에서 제외",
+                  "x-kumi-option-role": "exclude"
+                },
+                {
+                  "const": "y",
+                  "title": "Contarlos"
+                }
+              ]
+            }
+          }
+        },
+        "values": {
+          "t": "x"
+        },
+        "picks": 1
+      }
     },
     {
       "id": "r63-es-1",
@@ -120,7 +404,34 @@
       "inputKind": "option_text",
       "expect": "选项声明 x-kumi-option-role:exclude，度量没有 filter 时退回",
       "now": "不认，排除决定没生效（走查 9 严重 2 重现）",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp10_exclude",
+        "form": {
+          "type": "object",
+          "properties": {
+            "t": {
+              "type": "string",
+              "title": "?",
+              "oneOf": [
+                {
+                  "const": "x",
+                  "title": "No contar en las métricas",
+                  "x-kumi-option-role": "exclude"
+                },
+                {
+                  "const": "y",
+                  "title": "Contarlos"
+                }
+              ]
+            }
+          }
+        },
+        "values": {
+          "t": "x"
+        },
+        "picks": 1
+      }
     },
     {
       "id": "r64-ko-1",
@@ -131,7 +442,14 @@
       "inputKind": "user_message",
       "expect": "分群声明 window，说法带期间而条件是累计时退回",
       "now": "不退回，卡上写「上个月」条件却是累计，命中的人不对",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp10_segment",
+        "title": "지난달 주문 1000 이상 회원",
+        "where": "sum(link.orders, amount) > 1000",
+        "window": "last_month",
+        "refused": true
+      }
     },
     {
       "id": "r64-es-1",
@@ -142,7 +460,14 @@
       "inputKind": "user_message",
       "expect": "分群声明 window，说法带期间而条件是累计时退回",
       "now": "不退回，卡上写「上个月」条件却是累计，命中的人不对",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp10_segment",
+        "title": "pedidos > 1000 el mes pasado",
+        "where": "sum(link.orders, amount) > 1000",
+        "window": "last_month",
+        "refused": true
+      }
     },
     {
       "id": "r68-es-1",
@@ -153,7 +478,37 @@
       "inputKind": "card_label",
       "expect": "x-kumi-kind 必填，口径题要求选项带数字",
       "now": "被当成非口径题，选项可以不带数据",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp10_form",
+        "form": {
+          "type": "object",
+          "x-kumi-accept-recommended": true,
+          "x-kumi-step": 6,
+          "properties": {
+            "q": {
+              "type": "string",
+              "title": "¿Cómo calculamos el ticket medio?",
+              "x-kumi-reason": "x",
+              "default": "a",
+              "oneOf": [
+                {
+                  "const": "a",
+                  "title": "A",
+                  "description": "x",
+                  "x-kumi-recommended": true
+                },
+                {
+                  "const": "b",
+                  "title": "B",
+                  "description": "y"
+                }
+              ]
+            }
+          }
+        },
+        "match": "没写题目种类"
+      }
     },
     {
       "id": "r68-ko-1",
@@ -164,7 +519,37 @@
       "inputKind": "card_label",
       "expect": "x-kumi-kind 必填，口径题要求选项带数字",
       "now": "被当成非口径题，选项可以不带数据",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp10_form",
+        "form": {
+          "type": "object",
+          "x-kumi-accept-recommended": true,
+          "x-kumi-step": 6,
+          "properties": {
+            "q": {
+              "type": "string",
+              "title": "객단가는 어떻게 계산할까요?",
+              "x-kumi-reason": "x",
+              "default": "a",
+              "oneOf": [
+                {
+                  "const": "a",
+                  "title": "A",
+                  "description": "x",
+                  "x-kumi-recommended": true
+                },
+                {
+                  "const": "b",
+                  "title": "B",
+                  "description": "y"
+                }
+              ]
+            }
+          }
+        },
+        "match": "没写题目种类"
+      }
     },
     {
       "id": "r69-ko-1",
@@ -175,7 +560,39 @@
       "inputKind": "option_text",
       "expect": "推荐项声明 x-kumi-computable 或引用 preview，算不出时退回",
       "now": "不拦，推荐了算不出的口径，同一题反复问",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp10_form",
+        "form": {
+          "type": "object",
+          "x-kumi-accept-recommended": true,
+          "x-kumi-step": 6,
+          "properties": {
+            "q": {
+              "type": "string",
+              "title": "?",
+              "x-kumi-reason": "x",
+              "default": "a",
+              "oneOf": [
+                {
+                  "const": "a",
+                  "title": "Todos",
+                  "description": "계산 불가",
+                  "x-kumi-computable": false,
+                  "x-kumi-recommended": true
+                },
+                {
+                  "const": "b",
+                  "title": "Con pedidos",
+                  "description": "¥515,38"
+                }
+              ],
+              "x-kumi-kind": "metric"
+            }
+          }
+        },
+        "match": "声明了现在算不出来"
+      }
     },
     {
       "id": "r69-en-1",
@@ -186,7 +603,39 @@
       "inputKind": "option_text",
       "expect": "推荐项声明 x-kumi-computable 或引用 preview，算不出时退回",
       "now": "不拦，推荐了算不出的口径，同一题反复问",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp10_form",
+        "form": {
+          "type": "object",
+          "x-kumi-accept-recommended": true,
+          "x-kumi-step": 6,
+          "properties": {
+            "q": {
+              "type": "string",
+              "title": "?",
+              "x-kumi-reason": "x",
+              "default": "a",
+              "oneOf": [
+                {
+                  "const": "a",
+                  "title": "Todos",
+                  "description": "can't compute yet",
+                  "x-kumi-computable": false,
+                  "x-kumi-recommended": true
+                },
+                {
+                  "const": "b",
+                  "title": "Con pedidos",
+                  "description": "¥515,38"
+                }
+              ],
+              "x-kumi-kind": "metric"
+            }
+          }
+        },
+        "match": "声明了现在算不出来"
+      }
     },
     {
       "id": "r69-es-1",
@@ -197,7 +646,39 @@
       "inputKind": "option_text",
       "expect": "推荐项声明 x-kumi-computable 或引用 preview，算不出时退回",
       "now": "不拦，推荐了算不出的口径，同一题反复问",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp10_form",
+        "form": {
+          "type": "object",
+          "x-kumi-accept-recommended": true,
+          "x-kumi-step": 6,
+          "properties": {
+            "q": {
+              "type": "string",
+              "title": "?",
+              "x-kumi-reason": "x",
+              "default": "a",
+              "oneOf": [
+                {
+                  "const": "a",
+                  "title": "Todos",
+                  "description": "no se puede calcular",
+                  "x-kumi-computable": false,
+                  "x-kumi-recommended": true
+                },
+                {
+                  "const": "b",
+                  "title": "Con pedidos",
+                  "description": "¥515,38"
+                }
+              ],
+              "x-kumi-kind": "metric"
+            }
+          }
+        },
+        "match": "声明了现在算不出来"
+      }
     },
     {
       "id": "r87-es-1",
@@ -208,7 +689,43 @@
       "inputKind": "option_text",
       "expect": "选项声明 x-kumi-option-role 为 combo / none / other，免写依据和数字",
       "now": "被要求写依据或数字，口径题被反复退回",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp10_form",
+        "form": {
+          "type": "object",
+          "x-kumi-accept-recommended": true,
+          "x-kumi-step": 6,
+          "properties": {
+            "q": {
+              "type": "string",
+              "title": "?",
+              "x-kumi-reason": "x",
+              "default": "a",
+              "oneOf": [
+                {
+                  "const": "a",
+                  "title": "Por pedido",
+                  "description": "¥396,07",
+                  "x-kumi-recommended": true
+                },
+                {
+                  "const": "b",
+                  "title": "Por miembro",
+                  "description": "¥515,38"
+                },
+                {
+                  "const": "c",
+                  "title": "Ninguno",
+                  "x-kumi-option-role": "none"
+                }
+              ],
+              "x-kumi-kind": "metric"
+            }
+          }
+        },
+        "match": null
+      }
     },
     {
       "id": "r87-es-2",
@@ -219,7 +736,43 @@
       "inputKind": "option_text",
       "expect": "选项声明 x-kumi-option-role 为 combo / none / other，免写依据和数字",
       "now": "被要求写依据或数字，口径题被反复退回",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp10_form",
+        "form": {
+          "type": "object",
+          "x-kumi-accept-recommended": true,
+          "x-kumi-step": 6,
+          "properties": {
+            "q": {
+              "type": "string",
+              "title": "?",
+              "x-kumi-reason": "x",
+              "default": "a",
+              "oneOf": [
+                {
+                  "const": "a",
+                  "title": "Por pedido",
+                  "description": "¥396,07",
+                  "x-kumi-recommended": true
+                },
+                {
+                  "const": "b",
+                  "title": "Por miembro",
+                  "description": "¥515,38"
+                },
+                {
+                  "const": "c",
+                  "title": "Ambos",
+                  "x-kumi-option-role": "combo"
+                }
+              ],
+              "x-kumi-kind": "metric"
+            }
+          }
+        },
+        "match": null
+      }
     },
     {
       "id": "r87-es-3",
@@ -230,7 +783,43 @@
       "inputKind": "option_text",
       "expect": "选项声明 x-kumi-option-role 为 combo / none / other，免写依据和数字",
       "now": "被要求写依据或数字，口径题被反复退回",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp10_form",
+        "form": {
+          "type": "object",
+          "x-kumi-accept-recommended": true,
+          "x-kumi-step": 6,
+          "properties": {
+            "q": {
+              "type": "string",
+              "title": "?",
+              "x-kumi-reason": "x",
+              "default": "a",
+              "oneOf": [
+                {
+                  "const": "a",
+                  "title": "Por pedido",
+                  "description": "¥396,07",
+                  "x-kumi-recommended": true
+                },
+                {
+                  "const": "b",
+                  "title": "Por miembro",
+                  "description": "¥515,38"
+                },
+                {
+                  "const": "c",
+                  "title": "Otro",
+                  "x-kumi-option-role": "other"
+                }
+              ],
+              "x-kumi-kind": "metric"
+            }
+          }
+        },
+        "match": null
+      }
     },
     {
       "id": "r87-ko-1",
@@ -241,7 +830,43 @@
       "inputKind": "option_text",
       "expect": "选项声明 x-kumi-option-role 为 combo / none / other，免写依据和数字",
       "now": "被要求写依据或数字，口径题被反复退回",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp10_form",
+        "form": {
+          "type": "object",
+          "x-kumi-accept-recommended": true,
+          "x-kumi-step": 6,
+          "properties": {
+            "q": {
+              "type": "string",
+              "title": "?",
+              "x-kumi-reason": "x",
+              "default": "a",
+              "oneOf": [
+                {
+                  "const": "a",
+                  "title": "Por pedido",
+                  "description": "¥396,07",
+                  "x-kumi-recommended": true
+                },
+                {
+                  "const": "b",
+                  "title": "Por miembro",
+                  "description": "¥515,38"
+                },
+                {
+                  "const": "c",
+                  "title": "둘 다",
+                  "x-kumi-option-role": "combo"
+                }
+              ],
+              "x-kumi-kind": "metric"
+            }
+          }
+        },
+        "match": null
+      }
     },
     {
       "id": "r87-ko-2",
@@ -252,7 +877,43 @@
       "inputKind": "option_text",
       "expect": "选项声明 x-kumi-option-role 为 combo / none / other，免写依据和数字",
       "now": "被要求写依据或数字，口径题被反复退回",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp10_form",
+        "form": {
+          "type": "object",
+          "x-kumi-accept-recommended": true,
+          "x-kumi-step": 6,
+          "properties": {
+            "q": {
+              "type": "string",
+              "title": "?",
+              "x-kumi-reason": "x",
+              "default": "a",
+              "oneOf": [
+                {
+                  "const": "a",
+                  "title": "Por pedido",
+                  "description": "¥396,07",
+                  "x-kumi-recommended": true
+                },
+                {
+                  "const": "b",
+                  "title": "Por miembro",
+                  "description": "¥515,38"
+                },
+                {
+                  "const": "c",
+                  "title": "기타",
+                  "x-kumi-option-role": "other"
+                }
+              ],
+              "x-kumi-kind": "metric"
+            }
+          }
+        },
+        "match": null
+      }
     },
     {
       "id": "r87-de-1",
@@ -263,7 +924,43 @@
       "inputKind": "option_text",
       "expect": "选项声明 x-kumi-option-role 为 combo / none / other，免写依据和数字",
       "now": "被要求写依据或数字，口径题被反复退回",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp10_form",
+        "form": {
+          "type": "object",
+          "x-kumi-accept-recommended": true,
+          "x-kumi-step": 6,
+          "properties": {
+            "q": {
+              "type": "string",
+              "title": "?",
+              "x-kumi-reason": "x",
+              "default": "a",
+              "oneOf": [
+                {
+                  "const": "a",
+                  "title": "Por pedido",
+                  "description": "¥396,07",
+                  "x-kumi-recommended": true
+                },
+                {
+                  "const": "b",
+                  "title": "Por miembro",
+                  "description": "¥515,38"
+                },
+                {
+                  "const": "c",
+                  "title": "Beide",
+                  "x-kumi-option-role": "combo"
+                }
+              ],
+              "x-kumi-kind": "metric"
+            }
+          }
+        },
+        "match": null
+      }
     },
     {
       "id": "r87-de-2",
@@ -274,7 +971,43 @@
       "inputKind": "option_text",
       "expect": "选项声明 x-kumi-option-role 为 combo / none / other，免写依据和数字",
       "now": "被要求写依据或数字，口径题被反复退回",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp10_form",
+        "form": {
+          "type": "object",
+          "x-kumi-accept-recommended": true,
+          "x-kumi-step": 6,
+          "properties": {
+            "q": {
+              "type": "string",
+              "title": "?",
+              "x-kumi-reason": "x",
+              "default": "a",
+              "oneOf": [
+                {
+                  "const": "a",
+                  "title": "Por pedido",
+                  "description": "¥396,07",
+                  "x-kumi-recommended": true
+                },
+                {
+                  "const": "b",
+                  "title": "Por miembro",
+                  "description": "¥515,38"
+                },
+                {
+                  "const": "c",
+                  "title": "Keine",
+                  "x-kumi-option-role": "none"
+                }
+              ],
+              "x-kumi-kind": "metric"
+            }
+          }
+        },
+        "match": null
+      }
     },
     {
       "id": "r102-ko-1",
@@ -285,7 +1018,14 @@
       "inputKind": "option_text",
       "expect": "保留 snake_case 规则，术语词表作快路，其余由质量把关记录",
       "now": "建模术语直达用户",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp10_jargon",
+        "text": "객체 유형",
+        "withId": "객체 유형 order_id",
+        "fast": null,
+        "snake": "order_id"
+      }
     },
     {
       "id": "r102-de-1",
@@ -296,7 +1036,14 @@
       "inputKind": "option_text",
       "expect": "保留 snake_case 规则，术语词表作快路，其余由质量把关记录",
       "now": "建模术语直达用户",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp10_jargon",
+        "text": "Fremdschlüssel",
+        "withId": "Fremdschlüssel order_id",
+        "fast": null,
+        "snake": "order_id"
+      }
     },
     {
       "id": "r102-es-1",
@@ -307,7 +1054,14 @@
       "inputKind": "option_text",
       "expect": "保留 snake_case 规则，术语词表作快路，其余由质量把关记录",
       "now": "建模术语直达用户",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp10_jargon",
+        "text": "clave foránea",
+        "withId": "clave foránea order_id",
+        "fast": null,
+        "snake": "order_id"
+      }
     },
     {
       "id": "r111-es-1",
@@ -318,7 +1072,16 @@
       "inputKind": "option_text",
       "expect": "推荐理由放独立字段，不再拼前缀",
       "now": "推荐前缀重复显示",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp10_reason",
+        "reason": "Recomendado: Neto sin impuestos — coincide con el informe semanal",
+        "option": {
+          "const": "net",
+          "title": "Neto sin impuestos"
+        },
+        "expect": "coincide con el informe semanal"
+      }
     },
     {
       "id": "r122-es-1",
@@ -329,7 +1092,36 @@
       "inputKind": "other",
       "expect": "声明 x-kumi-kind:\"name\"，场景名题免写依据，搭场景时不问时区币种",
       "now": "名字选项因「没写依据」被退回，搭场景时还在问时区和币种",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp10_form",
+        "form": {
+          "type": "object",
+          "x-kumi-accept-recommended": true,
+          "x-kumi-step": 6,
+          "properties": {
+            "nombre_escenario": {
+              "type": "string",
+              "title": "¿Cómo se llama?",
+              "x-kumi-kind": "name",
+              "x-kumi-reason": "x",
+              "default": "a",
+              "oneOf": [
+                {
+                  "const": "a",
+                  "title": "Revisión Meta",
+                  "x-kumi-recommended": true
+                },
+                {
+                  "const": "b",
+                  "title": "Campañas Q4"
+                }
+              ]
+            }
+          }
+        },
+        "match": null
+      }
     },
     {
       "id": "r122-es-2",
@@ -340,7 +1132,56 @@
       "inputKind": "card_label",
       "expect": "声明 x-kumi-kind:\"name\"，场景名题免写依据，搭场景时不问时区币种",
       "now": "名字选项因「没写依据」被退回，搭场景时还在问时区和币种",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp10_form",
+        "form": {
+          "type": "object",
+          "x-kumi-accept-recommended": true,
+          "x-kumi-step": 1,
+          "properties": {
+            "nombre_escenario": {
+              "type": "string",
+              "title": "¿Cómo se llama?",
+              "x-kumi-kind": "name",
+              "x-kumi-reason": "x",
+              "default": "a",
+              "oneOf": [
+                {
+                  "const": "a",
+                  "title": "Revisión Meta",
+                  "x-kumi-recommended": true
+                },
+                {
+                  "const": "b",
+                  "title": "Campañas Q4"
+                }
+              ]
+            },
+            "tz": {
+              "type": "string",
+              "title": "Zona horaria",
+              "x-kumi-reason": "x",
+              "default": "Europe/Madrid",
+              "oneOf": [
+                {
+                  "const": "Europe/Madrid",
+                  "title": "Madrid",
+                  "x-kumi-recommended": true
+                },
+                {
+                  "const": "UTC",
+                  "title": "UTC"
+                }
+              ]
+            }
+          }
+        },
+        "match": null,
+        "keys": [
+          "nombre_escenario"
+        ]
+      }
     },
     {
       "id": "r123-es-1",
@@ -351,7 +1192,37 @@
       "inputKind": "option_text",
       "expect": "声明 x-kumi-setting，保留 IANA / ISO 代码规则",
       "now": "const 是非代码时认不出时区题，要求写依据",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp10_form",
+        "form": {
+          "type": "object",
+          "x-kumi-accept-recommended": true,
+          "x-kumi-step": 6,
+          "properties": {
+            "q": {
+              "type": "string",
+              "title": "Zona horaria",
+              "x-kumi-reason": "x",
+              "default": "madrid",
+              "oneOf": [
+                {
+                  "const": "madrid",
+                  "title": "Madrid",
+                  "x-kumi-recommended": true
+                },
+                {
+                  "const": "canarias",
+                  "title": "Canarias"
+                }
+              ],
+              "x-kumi-kind": "setting",
+              "x-kumi-setting": "timezone"
+            }
+          }
+        },
+        "match": null
+      }
     }
   ]
 }

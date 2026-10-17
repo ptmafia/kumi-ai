@@ -83,11 +83,15 @@ test("没有推荐项的改法照他们自己的选项写；default 不是选项
   assert.match(bad.find((x) => /没有推荐项/.test(x.problem))!.fix, /default "both" 不是这题的选项/);
 });
 
-test("没写步骤、口径题的选项没有数字：改法提示第 1 步加 x-kumi-step: 1、不是口径题就标种类", () => {
-  // 走查 10：只有口径题要求数字；「范围」这类看不出是口径题的不要求（按最宽松的规则）
-  const p = decisionFormProblems({ type: "object", "x-kumi-accept-recommended": true, properties: { scope: { type: "string", title: "收入按哪种口径算", default: "a", "x-kumi-reason": "x", oneOf: [{ const: "a", title: "A", description: "只看名单", "x-kumi-recommended": true }, { const: "b", title: "B", description: "2 个" }] } } } as FormSchema);
+test("没写步骤、口径题的选项没有数字：改法提示第 1 步加 x-kumi-step: 1、不是口径题就改种类", () => {
+  // 走查 10：只有口径题要求数字（种类看声明，WP10）
+  const p = decisionFormProblems({ type: "object", "x-kumi-accept-recommended": true, properties: { scope: { type: "string", title: "收入按哪种口径算", "x-kumi-kind": "metric", default: "a", "x-kumi-reason": "x", oneOf: [{ const: "a", title: "A", description: "只看名单", "x-kumi-recommended": true }, { const: "b", title: "B", description: "2 个" }] } } } as FormSchema);
   assert.match(p.map((x) => x.fix).join(), /加 "x-kumi-step": 1/);
-  assert.match(p.map((x) => x.fix).join(), /"x-kumi-kind": "structure"/);
+  assert.match(p.map((x) => x.fix).join(), /"x-kumi-kind" 改成 "structure"/);
+  // 没声明种类：退回要求声明，改法同样提示第 1 步
+  const q = decisionFormProblems({ type: "object", "x-kumi-accept-recommended": true, properties: { scope: { type: "string", title: "收入按哪种口径算", default: "a", "x-kumi-reason": "x", oneOf: [{ const: "a", title: "A", description: "只看名单", "x-kumi-recommended": true }, { const: "b", title: "B", description: "2 个" }] } } } as FormSchema);
+  assert.match(q.map((x) => x.problem).join(), /没写题目种类/);
+  assert.match(q.map((x) => x.fix).join(), /加 "x-kumi-step": 1/);
 });
 
 /** 第 8 步：15 道基准问题整批勾选 */

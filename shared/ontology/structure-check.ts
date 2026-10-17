@@ -574,7 +574,7 @@ const HINT: Record<string, string> = {
   "segments.title": "给人看的名字，例如「高潜活动」",
   "segments.on": "分的是哪个类型：类型名（不是标题），例如 \"campaign\"",
   "segments.where": "条件表达式，例如 \"metric('platform_roas') > 3 && metric('spend') > 10000\"（metric 不写期间时按 window）",
-  "segments.window": `metric() 不写期间时看的时间段，只能写其中一个：${PERIOD_PRESETS.map((p) => `"${p}"`).join(" / ")}；不写默认最近 7 天（别的天数写进条件：metric('spend', 'last_3_days')）`,
+  "segments.window": `分群看的时间段：期间预设 ${PERIOD_PRESETS.map((p) => `"${p}"`).join(" / ")}（metric() 不写期间时用它；不写默认最近 7 天，别的天数写进条件：metric('spend', 'last_3_days')），或 "cumulative"（全部时间累计：条件只有沿关系的 sum / count 时必须写它）`,
   "segments.description": "一句营销人员看得懂的话（300 字以内）",
   "actions.kind": "\"internal\"",
   "actions.op": "\"create\" / \"update\" / \"delete\" / \"link\" / \"unlink\"",

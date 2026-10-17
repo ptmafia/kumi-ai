@@ -136,7 +136,7 @@ test("A 会员积分：带关系的指标一次存进去；+86 导入；处理�
       type: "object",
       "x-kumi-step": 3,
       properties: {
-        phone: { type: "string", title: "会员名单里的手机号怎么导", default: "plus86", oneOf: [{ const: "plus86", title: "按中国大陆号码补上 +86 导入", description: "导入预览里会写明", "x-kumi-recommended": true }, { const: "skip", title: "这一列先不导", description: "其余列照常导入" }] },
+        phone: { type: "string", title: "会员名单里的手机号怎么导", "x-kumi-kind": "handling", default: "plus86", oneOf: [{ const: "plus86", title: "按中国大陆号码补上 +86 导入", description: "导入预览里会写明", "x-kumi-recommended": true }, { const: "skip", title: "这一列先不导", description: "其余列照常导入" }] },
       },
     },
   };
@@ -179,11 +179,12 @@ test("A 会员积分：带关系的指标一次存进去；+86 导入；处理�
         basis: {
           type: "string",
           title: "人均订单金额按哪种口径算",
+          "x-kumi-kind": "metric",
           default: "per_order",
           "x-kumi-reason": "和门店日报一致",
           oneOf: [
-            { const: "per_order", title: "按笔数算", description: `订单金额合计 ÷ 获得笔数，9 月 ${money(perOrder)}`, "x-kumi-recommended": true },
-            { const: "per_member", title: "按会员人数算", description: `订单金额合计 ÷ 会员人数，9 月 ${money(perMember)}` },
+            { const: "per_order", title: "按笔数算", description: `订单金额合计 ÷ 获得笔数，9 月 ${money(perOrder)}`, "x-kumi-recommended": true, "x-kumi-binds": { previewRef: "a_pv_order" } },
+            { const: "per_member", title: "按会员人数算", description: `订单金额合计 ÷ 会员人数，9 月 ${money(perMember)}`, "x-kumi-binds": { previewRef: "a_pv_member" } },
           ],
         },
       },

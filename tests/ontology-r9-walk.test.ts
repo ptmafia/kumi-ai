@@ -222,7 +222,7 @@ test("A 门店活动：先建场景；门店没保存也能算覆盖率；选项
       type: "object",
       "x-kumi-step": 5,
       properties: {
-        basis: { type: "string", title: "按什么算投入产出", default: "roi", oneOf: [{ const: "roi", title: "成交金额 ÷ 活动费用", description: desc, "x-kumi-recommended": true }, { const: "both", title: "两个都要", description: "投入产出比和成交金额都建" }] },
+        basis: { type: "string", title: "按什么算投入产出", "x-kumi-kind": "metric", default: "roi", oneOf: [{ const: "roi", title: "成交金额 ÷ 活动费用", description: desc, "x-kumi-recommended": true }, { const: "both", title: "两个都要", description: "投入产出比和成交金额都建", "x-kumi-option-role": "combo" }] },
       },
     },
   });
@@ -248,7 +248,7 @@ test("A 门店活动：先建场景；门店没保存也能算覆盖率；选项
   d = await drive(runId, { a_ask: { basis: "roi" } });
   assert.equal(d.run.status, "completed", d.run.error);
   assert.equal(seen.a_im2.status, "done", JSON.stringify(seen.a_im2).slice(0, 300));
-  assert.match(errors.a_ask_bad, /选项里这些数字在本会话的试算结果里找不到：¥1,187,000/);
+  assert.match(errors.a_ask_bad, /选项「成交金额 ÷ 活动费用」里的 ¥1,187,000 在本会话的结果里找不到出处/);
   assert.ok(d.asked.includes("a_ask") && !d.asked.includes("a_ask_bad"), "数字出自试算的那张问出去了");
   // 基准问题：进场景自己的一套；追加不覆盖；同一句话是改那一道
   assert.equal(seen.a_b1.ontology.id, scenarioA);
@@ -330,7 +330,7 @@ test("B B2B 线索：另一个会话、另一个场景，进度互不覆盖；�
           type: "object",
           "x-kumi-step": 5,
           properties: {
-            test_rows: { type: "string", title: "「星河科技」这类测试线索算不算进转化统计", default: "exclude", oneOf: [{ const: "exclude", title: "排除测试线索（不算进转化统计，记录保留）", description: `9 月 ${r.b_pm_clean.total.value} 条`, "x-kumi-recommended": true }, { const: "keep", title: "都算", description: `9 月 ${r.b_pm_all.total.value} 条` }] },
+            test_rows: { type: "string", title: "「星河科技」这类测试线索算不算进转化统计", "x-kumi-kind": "metric", default: "exclude", oneOf: [{ const: "exclude", title: "排除测试线索（不算进转化统计，记录保留）", description: `9 月 ${r.b_pm_clean.total.value} 条`, "x-kumi-recommended": true, "x-kumi-option-role": "exclude" }, { const: "keep", title: "都算", description: `9 月 ${r.b_pm_all.total.value} 条` }] },
           },
         },
       }),
@@ -373,7 +373,7 @@ test("C 私域社群：「本周」列没有日期要提示；数据没导入不
     () =>
       call("c_ask", "ask_user", {
         title: "下单转化率怎么算",
-        form: { type: "object", "x-kumi-step": 5, properties: { basis: { type: "string", title: "按什么算", default: "member", oneOf: [{ const: "member", title: "下单数 ÷ 成员数", description: "新品尝鲜群 25.2%", "x-kumi-recommended": true }, { const: "active", title: "下单数 ÷ 发言数", description: "新品尝鲜群 3.1%" }] } } },
+        form: { type: "object", "x-kumi-step": 5, properties: { basis: { type: "string", title: "按什么算", "x-kumi-kind": "metric", default: "member", oneOf: [{ const: "member", title: "下单数 ÷ 成员数", description: "新品尝鲜群 25.2%", "x-kumi-recommended": true }, { const: "active", title: "下单数 ÷ 发言数", description: "新品尝鲜群 3.1%" }] } } },
       }),
     () => call("c_pm1", "preview_metric", { metric: { name: "conv", type: "ratio", numerator: { on: "community.group", agg: "sum", property: "weekly_orders", title: "下单数" } }, period: "this_month" }),
     () => call("c_pm2", "preview_metric", { metric: { name: "orders", type: "simple", measure: { on: "community.group", agg: "sum", property: "weekly_orders", title: "下单数" } }, period: "this_month", groupBy: ["community.group"] }),

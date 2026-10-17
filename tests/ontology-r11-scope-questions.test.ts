@@ -23,6 +23,8 @@ const scopeForm = () => ({
     scenario_name: {
       type: "string",
       title: "这个场景叫什么",
+      // 起名题看声明（WP10，审计 #122），不按「场景叫什么」字眼认
+      "x-kumi-kind": "name",
       default: "member_points",
       "x-kumi-reason": "和你说的业务一致",
       oneOf: [

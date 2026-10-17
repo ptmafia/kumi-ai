@@ -11,12 +11,13 @@ import type { Context } from "../../store";
 import { repo } from "../../db/data-source.ts";
 import { Actions, Runs } from "../../db/entities.ts";
 import { splitPending, type FormSchema } from "../../../shared/schema-form.ts";
-import { decisionKindOf } from "../../../shared/ontology/decisions.ts";
+import { decisionKindOf, excludePicks, isComboOption, UNCOMPUTABLE_FIX } from "../../../shared/ontology/decisions.ts";
+import type { OptionBinds } from "../../../shared/schema-form.ts";
 import { listAssets } from "../../assets/repo";
 import { ontologyData } from "../defs.ts";
 import { sessionToolResults } from "../../engine/cards/sources.ts";
-import { collectNumbers, stripThresholds, unbackedCounts, unbackedNumbers } from "../../../shared/ontology/build/number-provenance.ts";
-import { backedFormulas, type PreviewShape } from "../../../shared/ontology/build/choice-check.ts";
+import { collectNumbers, declaredThresholds, optionNumberIssues, unbackedNumbers, type OptionFacts, type OptionNumberIssue } from "../../../shared/ontology/build/number-provenance.ts";
+import { resolveOptionFormulas, type ChoiceOption, type MetricChoiceLike, type PreviewShape } from "../../../shared/ontology/build/choice-check.ts";
 import { msg, translate, type Locale } from "../../../shared/i18n/index.ts";
 import type { ToolContext } from "../../engine/tools.ts";
 
@@ -76,63 +77,102 @@ export async function sessionNumbers(tc: ToolContext, context?: ChordContext, to
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => !!v && typeof v === "object" && !Array.isArray(v);
 
-/** 一张提问表单里某一种题（口径题 metric、范围题 scope）的选项说明文字；结构题、处理方式题、认不出种类的不核数字（真实模型走查 10 严重 2） */
-function optionTexts(form: Obj, kind: "metric" | "scope"): string[] {
-  const out: string[] = [];
+/** 一张提问表单里某一种题（口径题 metric、范围题 scope）的选项；结构题、处理方式题等不核数字（真实模型走查 10 严重 2） */
+function optionsOfKind(form: Obj, kind: "metric" | "scope"): Obj[] {
+  const out: Obj[] = [];
   for (const [key, f] of Object.entries(isObj(form.properties) ? form.properties : {})) {
     if (!isObj(f)) continue;
     if (decisionKindOf(form as unknown as FormSchema, key) !== kind) continue;
     const holder = f.type === "array" && isObj(f.items) ? f.items : f;
-    for (const o of Array.isArray(holder.oneOf) ? holder.oneOf : []) if (isObj(o) && typeof o.description === "string") out.push(o.description);
+    for (const o of Array.isArray(holder.oneOf) ? holder.oneOf : []) if (isObj(o)) out.push(o);
   }
   return out;
+}
+
+/** 选项核对要用的本会话事实：试算类、读文件类工具的数，和按调用 id 查的结果（previewRef、x-kumi-count.ref） */
+async function optionFacts(tc: ToolContext, context: ChordContext | undefined, withFiles: boolean): Promise<OptionFacts> {
+  const tools = [...NUMBER_SOURCES, ...FILE_SOURCES, "preview_metric"];
+  const rows = await sessionToolResults(tc, tools, context).catch(() => []);
+  const values: number[] = [];
+  const fileValues: number[] = [];
+  const results = new Map<string, { tool: string; value: unknown }>();
+  for (const r of rows) {
+    results.set(r.toolCallId, { tool: r.tool, value: r.value });
+    if (NUMBER_SOURCES.includes(r.tool)) collectNumbers(r.value, values);
+    else if (withFiles && FILE_SOURCES.includes(r.tool)) collectNumbers(r.value, fileValues);
+  }
+  return { values, fileValues, results, fileTools: FILE_SOURCES };
+}
+
+/** 选项核对的问题 → 给模型的话（一条一行） */
+function issueLines(issues: OptionNumberIssue[]): string[] {
+  // i18n-ignore：以下是给模型看的工具错误
+  return issues.map((x) => {
+    switch (x.kind) {
+      case "unbacked":
+        return `选项「${x.option}」里的 ${x.numbers.slice(0, 6).join("、")} 在本会话的结果里找不到出处`;
+      case "ref_unresolved":
+        return `选项「${x.option}」的 ${x.field} 写的 ${JSON.stringify(x.ref)} 不是本会话里${x.field === "x-kumi-count.ref" ? "读文件（read_attachment 等）" : " preview_metric"}的调用 id`;
+      case "uncomputable_recommended":
+        return `推荐项「${x.option}」引用的那次 preview_metric（${x.ref}）算不出来：${UNCOMPUTABLE_FIX}`;
+      case "count_not_in_result":
+        return `选项「${x.option}」声明的条数 ${x.value} 不在那次读文件的结果（${x.ref}）里：用结果里的 totalRows（或某一列不同取值的个数）`;
+      case "count_not_in_text":
+        return `选项「${x.option}」声明了条数 ${x.value}，说明里却没写这个数：说明里写的条数要和声明的一样`;
+    }
+  });
 }
 
 /**
  * 搭建模式的口径题（第 1 步定范围以外）里的数字核对（给模型的退回说明；没问题时 null）。结构题、处理方式题、范围题不核：
  * 两条规则（口径题要数字、数据没导入不能出带数字的题）只对口径题，不会互相把出路堵死。
  * - 这个会话从文件长出的类型还没导入数据：不能出带数字的口径题，先请用户发布、导入；
- * - 选项说明里的数字在本会话的试算结果里找不到：退回，写明是哪几个数、怎么改。
+ * - 选项说明里的数字在本会话的试算结果里找不到、x-kumi-binds 引用的试算不存在或算不出来却被推荐：退回，写明是哪几处、怎么改。
+ * 用户可调的阈值（「ROAS 低于 1.5」）声明在 x-kumi-threshold，不核（真实模型走查 12 N11，审计 #16）。
  */
 export async function decisionNumberRefusal(tc: ToolContext, context: ChordContext | undefined, form: Obj): Promise<string | null> {
   const scope = await scopeNumberRefusal(tc, context, form);
   if (scope) return scope;
   if (form["x-kumi-step"] === 1) return null;
-  // 用户可调的阈值（「低于 1.5 的活动」）是参数、不是试算结果，不核（真实模型走查 12 N11）
-  const texts = optionTexts(form, "metric").map(stripThresholds);
-  const values = await sessionNumbers(tc, context);
-  const bad = unbackedNumbers(texts, values);
+  const options = optionsOfKind(form, "metric");
+  if (!options.length) return null;
+  const facts = await optionFacts(tc, context, false);
+  const issues = options.flatMap((o) => optionNumberIssues(o, "metric", facts));
   const pending = await sessionPendingImports(tc.ctx, tc.sessionId);
+  const texts = options.map((o) => (typeof o.description === "string" ? o.description : ""));
   // i18n-ignore：以下是给模型看的工具错误
   // 有还没导入的数据：选项里的数对不上试算、或者这个会话还没试算过（数只能是心算的），就先发布、导入
-  if (pending.length && (bad.length || (!values.length && texts.some((t) => /\d/.test(t)))))
+  if (pending.length && (issues.some((x) => x.kind === "unbacked") || (!facts.values.length && texts.some((t) => /\d/.test(t)))))
     return [
       `「${[...new Set(pending.map((p) => p.title))].join("」「")}」的数据还没导入：现在还不能出带数字的口径题，选项里的数要等数据导入后用 preview_metric 算。`,
       "先请用户发布（发布由用户在本体页点）、再按 get_ontology 的 pendingImports 导入数据（用原来的文件，不用重新上传），然后 preview_metric 算出每个选项的数，再出这道题。",
       "不要自己读文件心算，也不要先出一道没有数字的口径题让用户凭感觉选。",
     ].join("\n");
-  if (!bad.length) return null;
+  if (!issues.length) return null;
   return [
-    `选项里这些数字在本会话的试算结果里找不到：${bad.slice(0, 10).join("、")}。选择题里的数字只能出自 preview_metric（用户靠它们做决定，算错了会选错口径）。`,
-    "改法：按每个选项的口径调一次 preview_metric（要按销售、门店拆就带 groupBy，要排除某些行就在度量里写 filter），把结果里的数原样写进选项说明（可以四舍五入，但不要自己加减）；",
-    "现在算不出来的选项就写明原因、不写数字。",
+    "选择题里的数字只能出自 preview_metric（用户靠它们做决定，算错了会选错口径）。这张卡还不行：",
+    ...issueLines(issues).map((l) => `- ${l}`),
+    "改法：按每个选项的口径调一次 preview_metric（要按销售、门店拆就带 groupBy，要排除某些行就在度量里写 filter），把结果里的数原样写进选项说明（可以四舍五入，但不要自己加减），并在选项上写 \"x-kumi-binds\": { \"previewRef\": \"那次 preview_metric 的调用 id\" }；",
+    "选项里用户可调的阈值（「ROAS 低于 1.5」「订单金额超过 1000」）不是算出来的数：在那个选项上声明 \"x-kumi-threshold\": { \"cmp\": \"lt\", \"value\": 1.5 }；现在算不出来的选项写明原因、不写数字，并声明 \"x-kumi-computable\": false。",
   ].join("\n");
 }
 
 /**
  * 第 1 步定范围（范围题）的选项里写的数：不要求出自试算（数据多半还没导入），但要出自读文件的结果——附件贴在消息里，
- * 模型自己数行数、心算单客成本会数错（真实模型走查 12 N12：「16 场活动」实际 20 场）。条数（「20 场」「8 家」）也核。
+ * 模型自己数行数、心算单客成本会数错（真实模型走查 12 N12：「16 场活动」实际 20 场）。条数声明在 x-kumi-count（审计 #28）。
  */
 async function scopeNumberRefusal(tc: ToolContext, context: ChordContext | undefined, form: Obj): Promise<string | null> {
-  const texts = optionTexts(form, "scope").map(stripThresholds);
-  if (!texts.some((t) => /\d/.test(t))) return null;
-  const values = await sessionNumbers(tc, context, [...NUMBER_SOURCES, ...FILE_SOURCES]);
-  const bad = [...unbackedCounts(texts, values), ...unbackedNumbers(texts, values)];
-  if (!bad.length) return null;
+  const options = optionsOfKind(form, "scope");
+  const declared = options.some((o) => o["x-kumi-count"] !== undefined);
+  if (!declared && !options.some((o) => typeof o.description === "string" && /\d/.test(o.description))) return null;
+  const facts = await optionFacts(tc, context, true);
+  const issues = options.flatMap((o) => optionNumberIssues(o, "scope", facts));
+  if (!issues.length) return null;
   // i18n-ignore：给模型看的工具错误
   return [
-    `定范围的选项里这些数没有出处：${[...new Set(bad)].slice(0, 10).join("、")}。附件虽然贴在消息里，也不要自己数行数、自己算——数错了用户会按错的范围做决定。`,
-    "改法：要写有多少行（多少场活动、多少家门店），先调 read_attachment 读那份附件，用结果里的 totalRows；单客成本、转化率这类要算的数等数据导入后用 preview_metric 算，放到后面的口径题里。定范围的选项也可以不写数字。",
+    "定范围的选项里这些数没有出处——附件虽然贴在消息里，也不要自己数行数、自己算，数错了用户会按错的范围做决定：",
+    ...issueLines(issues).map((l) => `- ${l}`),
+    "改法：要写有多少行（多少场活动、多少家门店），先调 read_attachment 读那份附件，用结果里的 totalRows，并在选项上声明 \"x-kumi-count\": { \"ref\": \"那次 read_attachment 的调用 id\", \"value\": 条数 }；单客成本、转化率这类要算的数等数据导入后用 preview_metric 算，放到后面的口径题里。定范围的选项也可以不写数字。",
   ].join("\n");
 }
 
@@ -166,98 +206,86 @@ export async function markUnverifiedPreviews(tc: ToolContext, changes: unknown[]
 
 // ---------------------------------------------------------------- 用户选了「排除 X」
 
-/** 选项像「排除 / 不算进统计」（不含「不排除」「都算」） */
-// i18n-ignore：用来匹配的词表，不是界面文案
-const EXCLUDE = /(排除|剔除|去掉|不算进|不计入|不算在|不纳入|除外|exclude|leave out|除く|除外)/i;
-// i18n-ignore：用来匹配的词表
-const NOT_EXCLUDE = /(不排除|不剔除|不去掉|都算|全部算|都计入|include (them|all)|含める)/i;
-export const isExcludeChoice = (text: string): boolean => EXCLUDE.test(text) && !NOT_EXCLUDE.test(text);
-
 export type ExcludeChoice = { question: string; option: string; at: number };
 
-/**
- * 这个会话里用户在搭建模式的选择题里选了「排除 X」的（真实模型走查 9 严重 2：用户选「不算进效果统计」，模型却写成录入时提醒的验证规则，
- * 度量没加 filter，决定没生效）。按回答时间先后。
- */
-export async function sessionExcludeChoices(ctx: Context, sessionId: string): Promise<ExcludeChoice[]> {
+/** 这个会话里回答过的提问（表单 + 回答 + 时间） */
+async function answeredQuestions(ctx: Context, sessionId: string): Promise<{ form: Obj; values: Record<string, unknown>; at: number }[]> {
   const runs = await repo(Runs).find({ where: { workspaceId: ctx.workspaceId, sessionId }, select: { id: true } });
   if (!runs.length) return [];
   const rows = await repo(Actions).find({ where: { workspaceId: ctx.workspaceId, runId: In(runs.map((r) => r.id)), kind: "question", status: "answered" }, select: { id: true, args: true, answer: true, updatedAt: true } });
-  const out: ExcludeChoice[] = [];
+  const out: { form: Obj; values: Record<string, unknown>; at: number }[] = [];
   for (const r of rows) {
-    let q: { form?: { properties?: Record<string, Record<string, unknown>> } };
-    let values: Record<string, unknown>;
     try {
-      q = JSON.parse(r.args || "{}");
-      values = splitPending(JSON.parse(r.answer || "{}")).values;
+      const form = (JSON.parse(r.args || "{}") as { form?: Obj }).form ?? {};
+      if (isObj(form.properties)) out.push({ form, values: splitPending(JSON.parse(r.answer || "{}")).values, at: Number(r.updatedAt) });
     } catch {
       continue;
     }
-    for (const [key, f] of Object.entries(q.form?.properties ?? {})) {
-      const holder = (f.type === "array" && f.items && typeof f.items === "object" ? f.items : f) as { oneOf?: { const: string; title?: string; description?: string }[] };
-      const picked = ([] as unknown[]).concat(values[key] ?? []);
-      for (const o of holder.oneOf ?? [])
-        if (picked.includes(o.const) && isExcludeChoice(`${o.title ?? ""} ${o.const}`)) out.push({ question: String(f.title ?? key), option: String(o.title ?? o.const), at: Number(r.updatedAt) });
-    }
   }
+  return out;
+}
+
+/**
+ * 这个会话里用户在搭建模式的选择题里选了「排除 X」的（真实模型走查 9 严重 2：用户选「不算进效果统计」，模型却写成录入时提醒的验证规则，
+ * 度量没加 filter，决定没生效）。按选项声明的角色认（x-kumi-option-role: "exclude"，审计 #63：不按选项文字认）。按回答时间先后。
+ */
+export async function sessionExcludeChoices(ctx: Context, sessionId: string): Promise<ExcludeChoice[]> {
+  const out: ExcludeChoice[] = [];
+  for (const q of await answeredQuestions(ctx, sessionId)) for (const x of excludePicks(q.form, q.values)) out.push({ ...x, at: q.at });
   return out.sort((a, b) => a.at - b.at);
 }
 
 // ---------------------------------------------------------------- 用户在口径题里选了哪一项
 
-export type MetricChoice = {
-  question: string;
-  picked: { const: string; title: string; description: string };
-  others: { const: string; title: string; description: string }[];
-  at: number;
-  /** 本会话里算出了所选那一项数字的 preview_metric 的算法（保存时算法一样就是一致的，真实模型走查 12 N1） */
-  backedFormulas: string[];
-};
+export type MetricChoice = MetricChoiceLike & { at: number };
 
-/** 本会话 preview_metric 的算法（结果里的 formula）和算出来的数 */
+/** 本会话 preview_metric 的调用 id、算法（结果里的 formula）和算出来的数 */
 export async function sessionPreviewShapes(ctx: Context, sessionId: string): Promise<PreviewShape[]> {
   const results = await sessionToolResults({ ctx, sessionId } as ToolContext, ["preview_metric"]).catch(() => []);
   return results.flatMap((r) => {
     const v = r.value as { formula?: unknown } | null;
-    return v && typeof v.formula === "string" ? [{ formula: v.formula, numbers: collectNumbers(v) }] : [];
+    return v && typeof v.formula === "string" ? [{ id: r.toolCallId, formula: v.formula, numbers: collectNumbers(v) }] : [];
   });
 }
 
 /**
- * 这个会话里用户在搭建模式的口径题（x-kumi-kind: metric，或按题目内容认出的）里选的项（真实模型走查 10 严重 3：
+ * 这个会话里用户在搭建模式的口径题（x-kumi-kind: metric）里选的项（真实模型走查 10 严重 3：
  * 用户选了「按会员人数算」，保存的指标仍按笔数，理由栏写「用户选的口径：订单金额 ÷ 流水笔数」）。同一题答过多次只留最后一次。
+ * 每个选项带上它对应的算法（x-kumi-binds，或算出了它的数的那次试算，resolveOptionFormulas），保存时按算法比。
  */
 export async function sessionMetricChoices(ctx: Context, sessionId: string): Promise<MetricChoice[]> {
-  const runs = await repo(Runs).find({ where: { workspaceId: ctx.workspaceId, sessionId }, select: { id: true } });
-  if (!runs.length) return [];
-  const rows = await repo(Actions).find({ where: { workspaceId: ctx.workspaceId, runId: In(runs.map((r) => r.id)), kind: "question", status: "answered" }, select: { id: true, args: true, answer: true, updatedAt: true } });
   const byQuestion = new Map<string, MetricChoice>();
-  for (const r of rows) {
-    let form: Obj;
-    let values: Record<string, unknown>;
-    try {
-      form = (JSON.parse(r.args || "{}") as { form?: Obj }).form ?? {};
-      values = splitPending(JSON.parse(r.answer || "{}")).values;
-    } catch {
-      continue;
-    }
-    if (!isObj(form.properties)) continue;
-    for (const [key, f] of Object.entries(form.properties)) {
+  for (const { form, values, at } of await answeredQuestions(ctx, sessionId)) {
+    for (const [key, f] of Object.entries(form.properties as Obj)) {
       if (!isObj(f) || f.type === "array" || !Array.isArray(f.oneOf)) continue;
       if (decisionKindOf(form as unknown as FormSchema, key) !== "metric") continue;
-      const opts = (f.oneOf as unknown[]).filter(isObj).map((o) => ({ const: String(o.const), title: String(o.title ?? o.const), description: typeof o.description === "string" ? o.description : "" }));
+      const opts: ChoiceOption[] = (f.oneOf as unknown[]).filter(isObj).map((o) => ({
+        const: String(o.const),
+        title: String(o.title ?? o.const),
+        description: typeof o.description === "string" ? o.description : "",
+        ...(isObj(o["x-kumi-binds"]) ? { binds: o["x-kumi-binds"] as OptionBinds } : {}),
+        thresholds: declaredThresholds(o),
+        // 组合 / 兜底选项（两个都要……）、算不出来的：没有一个算法可比
+        ...(isComboOption(o as never) || o["x-kumi-computable"] === false ? { formulas: [] as string[] } : {}),
+      }));
       const picked = opts.find((o) => o.const === values[key]);
       if (!picked) continue;
       const question = String(f.title ?? key);
-      const at = Number(r.updatedAt);
       const prev = byQuestion.get(question);
-      if (!prev || prev.at <= at) byQuestion.set(question, { question, picked, others: opts.filter((o) => o !== picked), at, backedFormulas: [] });
+      if (!prev || prev.at <= at) byQuestion.set(question, { question, picked, others: opts.filter((o) => o !== picked), at });
     }
   }
   const out = [...byQuestion.values()].sort((a, b) => a.at - b.at);
   if (out.length) {
     const previews = await sessionPreviewShapes(ctx, sessionId);
-    for (const c of out) c.backedFormulas = backedFormulas(c.picked, previews);
+    for (const c of out)
+      for (const o of [c.picked, ...c.others]) {
+        if (o.formulas) {
+          delete o.binds;
+          continue;
+        }
+        o.formulas = resolveOptionFormulas(o, previews);
+      }
   }
   return out;
 }

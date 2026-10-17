@@ -20,6 +20,11 @@ import { graphemeLength } from "../shared/text/segment.ts";
 import { toolFailure } from "../shared/tool-error.ts";
 import { toCallResult } from "../server/ontology/mcp-source.ts";
 import { memoryDefinitionHits, memoryFormatEntries, memoryRejectReason, parseMemoryDeclaration, type MemoryEntry } from "../shared/personal-memory.ts";
+import { normalizeFormSchema, reasonWithoutOptionEcho } from "../shared/schema-form.ts";
+import { decisionFormProblems, excludePicks, jargonIn, newScenarioChoiceProblem, questionJargon, repairDecisionForm } from "../shared/ontology/decisions.ts";
+import { optionNumberIssues } from "../shared/ontology/build/number-provenance.ts";
+import { choiceMismatches } from "../shared/ontology/build/choice-check.ts";
+import { segmentPeriodRefusal } from "../server/ontology/build/segment-period.ts";
 
 const DIR = new URL("./fixtures/lang-repro/", import.meta.url).pathname;
 const LANGS = new Set(["zh", "en", "ja", "ko", "es", "de", "fr", "pt-BR", "th", "vi", "id", "zh-en", "ja-en", "ko-en", "es-en", "multi"]);
@@ -103,6 +108,62 @@ const CHECKERS: Record<string, (c: Record<string, unknown>) => string[]> = {
   memory_format: (c) => {
     const got = memoryFormatEntries(c.memories as MemoryEntry[]);
     return JSON.stringify(got) === JSON.stringify(c.rules) ? [] : [`期望 ${JSON.stringify(c.rules)}，实际 ${JSON.stringify(got)}`];
+  },
+  // WP10 · #68 #69 #87 #122 #123：本体构建的提问表单看声明（x-kumi-kind / option-role / computable / setting）。match = 期望出现的问题（null = 没问题）
+  wp10_form: (c) => {
+    const r = normalizeFormSchema(repairDecisionForm(c.form, {}).form);
+    if (!r.ok) return [`表单不合规：${r.error.hint ?? r.error.message}`];
+    const p = decisionFormProblems(r.schema).map((x) => x.problem);
+    const out: string[] = [];
+    if (c.match === null && p.length) out.push(`期望没有问题，实际：${p.join("；")}`);
+    if (typeof c.match === "string" && !p.some((x) => x.includes(c.match as string))) out.push(`期望有「${c.match}」，实际：${p.join("；") || "没有问题"}`);
+    if (Array.isArray(c.keys) && JSON.stringify(Object.keys(r.schema.properties)) !== JSON.stringify(c.keys)) out.push(`期望留下 ${JSON.stringify(c.keys)}，实际 ${JSON.stringify(Object.keys(r.schema.properties))}`);
+    return out;
+  },
+  // WP10 · #15 #16 #28 #69：选项里的数按引用（previewRef、x-kumi-count）与声明的阈值核对
+  wp10_option_numbers: (c) => {
+    const facts = { values: (c.values as number[]) ?? [], fileValues: [], results: new Map(Object.entries(c.results as Record<string, { tool: string; value: unknown }>)), fileTools: ["read_attachment"] };
+    const got = optionNumberIssues(c.option as never, c.as as "metric" | "scope", facts).map((x) => x.kind);
+    return JSON.stringify(got) === JSON.stringify(c.issues) ? [] : [`期望 ${JSON.stringify(c.issues)}，实际 ${JSON.stringify(got)}`];
+  },
+  // WP10 · #20 #55：新开 / 接着已有场景看 x-kumi-option-role
+  wp10_scenario: (c) => {
+    const p = newScenarioChoiceProblem(c.form, c.texts as string[], c.scenarios as never);
+    return (p?.kind ?? null) === c.problem ? [] : [`期望 ${String(c.problem)}，实际 ${String(p?.kind ?? null)}`];
+  },
+  // WP10 · #63：用户选的「排除」看 x-kumi-option-role: exclude
+  wp10_exclude: (c) => {
+    const n = excludePicks(c.form, c.values as Record<string, unknown>).length;
+    return n === c.picks ? [] : [`期望 ${String(c.picks)} 个排除决定，实际 ${n}`];
+  },
+  // WP10 · #64：分群的 window 和条件一致
+  wp10_segment: (c) => {
+    const def = { types: [], links: [], constraints: [], guidance: [], measures: [], metrics: [], actions: [], segments: [{ name: "s", title: c.title, on: "member", where: c.where, ...(c.window ? { window: c.window } : {}) }] };
+    const r = segmentPeriodRefusal(def as never, [{ op: "add", kind: "segment", name: "s" }] as never);
+    return !!r === c.refused ? [] : [`期望${c.refused ? "退回" : "通过"}，实际${r ? `退回：${r}` : "通过"}`];
+  },
+  // WP10 · #12：口径题选的分母和保存的指标按算法比（x-kumi-binds）
+  wp10_choice: (c) => {
+    const def = {
+      types: [{ name: "orders", title: "o", properties: [{ name: "amount", title: "a" }, { name: "member_no", title: "m" }] }, { name: "member", title: "m", properties: [] }],
+      links: [], constraints: [], guidance: [], actions: [],
+      measures: [{ name: "amount_total", on: "orders", agg: "sum", property: "amount", title: "t" }, { name: "den", ...(c.den as object), title: "d" }],
+      metrics: [{ name: "avg_ticket", title: "Ticket medio", type: "ratio", numerator: "amount_total", denominator: "den", dimensions: [] }],
+    };
+    const n = choiceMismatches([{ question: "q", picked: c.picked as never, others: c.others as never }], def as never, ["avg_ticket"]).length;
+    return n === c.mismatches ? [] : [`期望 ${String(c.mismatches)} 处对不上，实际 ${n}`];
+  },
+  // WP10 · #102：snake_case 规则与语言无关；术语表只是中英日快路
+  wp10_jargon: (c) => {
+    const out: string[] = [];
+    if (jargonIn([c.text as string]) !== c.fast) out.push(`快路期望 ${String(c.fast)}，实际 ${String(jargonIn([c.text as string]))}`);
+    if (questionJargon(c.withId as string) !== c.snake) out.push(`snake_case 期望 ${String(c.snake)}，实际 ${String(questionJargon(c.withId as string))}`);
+    return out;
+  },
+  // WP10 · #111：推荐理由只留「为什么」
+  wp10_reason: (c) => {
+    const r = reasonWithoutOptionEcho(c.reason as string, c.option as never);
+    return r === c.expect ? [] : [`期望「${String(c.expect)}」，实际「${String(r)}」`];
   },
 };
 

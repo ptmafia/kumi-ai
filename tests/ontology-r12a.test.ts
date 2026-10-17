@@ -12,8 +12,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { setupTestDb, teardownTestDb, stopInflightRuns } from "./helpers/db.ts";
 import { startApp, startScriptedModel, type ScriptInput } from "./helpers/scripted-model.ts";
-import { backedFormulas, choiceMismatches, choiceMismatchText, metricFormula } from "../shared/ontology/build/choice-check.ts";
-import { collectNumbers, stripThresholds, unbackedCounts, unbackedNumbers } from "../shared/ontology/build/number-provenance.ts";
+import { backedFormulas, choiceMismatches, choiceMismatchText, metricFormula, resolveOptionFormulas } from "../shared/ontology/build/choice-check.ts";
+import { checkedNumbers, collectNumbers, optionNumberIssues, unbackedNumbers } from "../shared/ontology/build/number-provenance.ts";
 import type { OntologyDef } from "../shared/ontology/types.ts";
 
 await setupTestDb("ontology-r12a");
@@ -213,8 +213,8 @@ const metricQuestion = (all: any, active: any) => ({
         "x-kumi-kind": "metric",
         default: "all_members",
         oneOf: [
-          { const: "all_members", title: "订单金额合计 ÷ 会员名单里的全部人数", description: `分母算会员名单里的全部人（不管 9 月有没有下单）：整体 ${money(all.total.value)}/人（普通 ${money(byGroup(all.rows, level)["普通"].value)}）。`, "x-kumi-recommended": true },
-          { const: "active_only", title: "订单金额合计 ÷ 有订单的会员人数", description: `分母只算 9 月真有过订单的会员：整体 ${money(active.total.value)}/人（普通 ${money(byGroup(active.rows, level)["普通"].value)}）。` },
+          { const: "all_members", title: "订单金额合计 ÷ 会员名单里的全部人数", description: `分母算会员名单里的全部人（不管 9 月有没有下单）：整体 ${money(all.total.value)}/人（普通 ${money(byGroup(all.rows, level)["普通"].value)}）。`, "x-kumi-recommended": true, "x-kumi-binds": { previewRef: "n1_pv_all" } },
+          { const: "active_only", title: "订单金额合计 ÷ 有订单的会员人数", description: `分母只算 9 月真有过订单的会员：整体 ${money(active.total.value)}/人（普通 ${money(byGroup(active.rows, level)["普通"].value)}）。`, "x-kumi-binds": { previewRef: "n1_pv_active" } },
         ],
       },
       low_roi: {
@@ -224,7 +224,7 @@ const metricQuestion = (all: any, active: any) => ({
         default: "all",
         oneOf: [
           { const: "all", title: "全部都算", description: `整体 ${money(all.total.value)}/人`, "x-kumi-recommended": true },
-          { const: "exclude_small", title: "排除订单金额低于 1.5 元的流水", description: `排除后普通 ${money(byGroup(active.rows, level)["普通"].value)}/人` },
+          { const: "exclude_small", title: "排除订单金额低于 1.5 元的流水", description: `排除订单金额低于 1.5 元的流水后普通 ${money(byGroup(active.rows, level)["普通"].value)}/人`, "x-kumi-threshold": { cmp: "lt", value: 1.5 } },
         ],
       },
     },
@@ -269,7 +269,8 @@ test("N1 / N11：选「会员名单里的全部人数」、保存跨对象比率
   const { sessionMetricChoices } = await import("../server/ontology/build/session-build.ts");
   const choices = await sessionMetricChoices(owner as never, s);
   const basis = choices.find((c) => c.question === "人均订单金额按哪种口径算");
-  assert.deepEqual(basis?.backedFormulas, [seen.n1_pv_all.formula], JSON.stringify(choices));
+  assert.deepEqual(basis?.picked.formulas, [seen.n1_pv_all.formula], JSON.stringify(choices));
+  assert.deepEqual(basis?.others[0].formulas, [seen.n1_pv_active.formula], "没选的那一项也带上它绑定的那次试算的算法");
 });
 
 test("N12：第 1 步写「16 场」这类没读过文件的条数被退回、写明用 read_attachment；读过附件、按 totalRows 写就通过", async () => {
@@ -286,7 +287,7 @@ test("N12：第 1 步写「16 场」这类没读过文件的条数被退回、�
           title: "这套本体主要回答什么",
           default: "points",
           oneOf: [
-            { const: "points", title: "各等级会员的积分兑换率", description: `你传的流水里有 ${n} 条记录，够算兑换率`, "x-kumi-recommended": true },
+            { const: "points", title: "各等级会员的积分兑换率", description: `你传的流水里有 ${n} 条记录，够算兑换率`, "x-kumi-recommended": true, "x-kumi-count": { ref: "n12_read", value: n } },
             { const: "growth", title: "会员增长", description: "重点放在会员本身" },
           ],
         },
@@ -301,7 +302,8 @@ test("N12：第 1 步写「16 场」这类没读过文件的条数被退回、�
   ];
   const r = await drive(await send(s, "我们做会员积分", [file]), { n12_ok: { scope: "points" } });
   assert.equal(r.run.status, "completed", r.run.error);
-  assert.match(errors.n12_bad, /定范围的选项里这些数没有出处：16 条/, errors.n12_bad);
+  assert.match(errors.n12_bad, /定范围的选项里这些数没有出处/, errors.n12_bad);
+  assert.match(errors.n12_bad, /x-kumi-count\.ref/, "还没读文件：引用对不上");
   assert.match(errors.n12_bad, /read_attachment/);
   assert.equal(seen.n12_read.totalRows, 40, errors.n12_read);
   assert.ok(!seen.n12_ok.raw, errors.n12_ok);
@@ -316,12 +318,15 @@ const REAL_CHOICE = {
     const: "all_members",
     title: "订单金额合计 ÷ 会员名单里的全部人数",
     description: "分母算会员名单里的全部 20 人（不管 9 月有没有下单）：整体 ¥594.10/人（普通 ¥515.38、金卡 ¥505.00、银卡 ¥690.71）。",
+    // WP10：选项声明分母（x-kumi-binds），不靠「全部 / 有订单」字眼
+    binds: { on: "member_points_12.member", agg: "count" },
   },
   others: [
     {
       const: "active_only",
       title: "订单金额合计 ÷ 有订单的会员人数",
       description: "分母只算 9 月真有过订单的会员：整体 ¥698.94/人（普通 ¥687.17、金卡 ¥631.25、银卡 ¥967.00）。",
+      binds: { on: "member_points_12.points_record", agg: "count_distinct", property: "member_no" },
     },
   ],
 };
@@ -390,26 +395,32 @@ test("N1：本会话里同样算法的试算算出了所选选项的数——就
     picked: { const: "a", title: "方案一", description: "整体 ¥594.10/人（普通 ¥515.38、金卡 ¥505.00、银卡 ¥690.71）" },
     others: [{ const: "b", title: "方案二：订单金额合计 ÷ 会员人数", description: "整体 ¥698.94/人（普通 ¥687.17）" }],
   };
-  const shapes = [{ formula, numbers: collectNumbers(preview) }, other];
+  const shapes = [{ id: "pv_all", formula, numbers: collectNumbers(preview) }, { id: "pv_active", ...other }];
   assert.deepEqual(backedFormulas(choice.picked, shapes), [formula]);
-  assert.deepEqual(choiceMismatches([{ ...choice, backedFormulas: backedFormulas(choice.picked, shapes) }], def, ["avg_order_amount_per_member"]), []);
-  // 同一题，保存的算法和算出所选数字的试算不一样：照常按结构 / 字面比
+  const resolved = { ...choice, picked: { ...choice.picked, formulas: resolveOptionFormulas(choice.picked, shapes) }, others: choice.others.map((o) => ({ ...o, formulas: resolveOptionFormulas(o, shapes) })) };
+  assert.deepEqual(choiceMismatches([resolved], def, ["avg_order_amount_per_member"]), []);
+  // 同一题，保存的算法是没选的那一项的试算：退回
   const distinct = realDef({ on: "member_points_12.points_record", agg: "count_distinct", property: "member_no" });
-  assert.equal(choiceMismatches([{ ...choice, backedFormulas: backedFormulas(choice.picked, shapes) }], distinct, ["avg_order_amount_per_member"]).length, 1);
+  assert.equal(choiceMismatches([resolved], distinct, ["avg_order_amount_per_member"]).length, 1);
+  // 声明了 previewRef：按那次试算的算法，不再按数字找
+  assert.deepEqual(resolveOptionFormulas({ ...choice.picked, binds: { previewRef: "pv_active" } }, shapes), [other.formula]);
 });
 
 // ---------------------------------------------------------------- 纯函数：N11 阈值、N12 条数
 
-test("N11：选项里用户可调的阈值（低于 1.5、超过 1000、满 200）不当成试算数；算出来的数照常核", () => {
+test("N11：选项里用户可调的阈值（低于 1.5、超过 1000）声明在 x-kumi-threshold 就不当成试算数；算出来的数照常核", () => {
   const text = "把 9 月投入产出比低于 1.5 的 4 场活动排除后，整体投入产出比从 4.02 升到 5.87";
-  assert.deepEqual(unbackedNumbers([text], [4.02, 5.87]), ["1.5"], "不去掉阈值时 1.5 被当成没出处的数（走查 12 shot 055）");
-  assert.deepEqual(unbackedNumbers([stripThresholds(text)], [4.02, 5.87]), []);
-  assert.deepEqual(unbackedNumbers([stripThresholds("累计订单金额超过 ¥1,000 的会员 6 位，满 200 元以上的订单 ¥3,456")], [3456]), []);
-  assert.deepEqual(unbackedNumbers([stripThresholds("投入产出比低于 1.5 的活动整体 ¥75.7/人")], [4.02]), ["¥75.7"], "阈值以外算出来的数照常核");
+  assert.deepEqual(unbackedNumbers([text], [4.02, 5.87]), ["1.5"], "不声明阈值时 1.5 被当成没出处的数（走查 12 shot 055）");
+  const unbacked = (t: string, thresholds: number[], values: number[]) => checkedNumbers(t, thresholds).filter((n) => unbackedNumbers([n.text], values).length > 0).map((n) => n.text);
+  assert.deepEqual(unbacked(text, [1.5], [4.02, 5.87]), []);
+  assert.deepEqual(unbacked("累计订单金额超过 ¥1,000 的会员 6 位，满 200 元以上的订单 ¥3,456", [1000, 200], [3456]), []);
+  assert.deepEqual(unbacked("投入产出比低于 1.5 的活动整体 ¥75.7/人", [1.5], [4.02]), ["¥75.7"], "阈值以外算出来的数照常核");
 });
 
-test("N12：定范围选项里的条数（16 场活动、8 家门店）要出自读文件的结果", () => {
+test("N12：定范围选项里的条数（16 场活动）声明 x-kumi-count，要等于读文件的结果", () => {
+  const facts = { values: [], fileValues: [8, 20], results: new Map([["ra", { tool: "read_attachment", value: { totalRows: 20, valueCounts: { store: Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`s${i}`, 1])) } } }]]), fileTools: ["read_attachment"] };
   const text = "你传的两份表里已经有 8 家门店、16 场活动，够算单客成本、到店转化率和投入产出";
-  assert.deepEqual(unbackedCounts([text], [8, 20]), ["16 场"]);
-  assert.deepEqual(unbackedCounts(["8 家门店、20 场活动，单客成本 ¥18.82/人"], [8, 20]), []);
+  assert.deepEqual(optionNumberIssues({ title: "x", description: text, "x-kumi-count": { ref: "ra", value: 16 } }, "scope", facts).map((x) => x.kind), ["count_not_in_result"]);
+  assert.deepEqual(optionNumberIssues({ title: "x", description: "8 家门店、20 场活动，单客成本 ¥18.82/人", "x-kumi-count": { ref: "ra", value: 20 } }, "scope", { ...facts, fileValues: [8, 20, 18.82] }), []);
+  assert.deepEqual(optionNumberIssues({ title: "x", description: "8 家门店", "x-kumi-count": { ref: "ra", value: 8 } }, "scope", facts), [], "某一列不同取值的个数也算");
 });

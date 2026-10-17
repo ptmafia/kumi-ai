@@ -179,7 +179,7 @@ export const segmentSchema = z.object({
   on: nonEmpty,
   description: z.string().max(SEGMENT_DESCRIPTION_MAX).optional(),
   where: nonEmpty,
-  window: z.enum(PERIOD_PRESETS).optional(),
+  window: z.enum([...PERIOD_PRESETS, "cumulative"]).optional(),
   availability: z.object({ live: z.boolean(), reason: str.optional(), params: z.record(z.string(), z.union([z.string(), z.number()])).optional() }).optional(),
 });
 export const measureSchema = z.object({ name: nonEmpty, on: nonEmpty, agg: z.enum(AGGS), property: str.optional(), filter: str.optional(), time: str.optional(), title: nonEmpty, description: str.optional() });

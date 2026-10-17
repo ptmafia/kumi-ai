@@ -301,18 +301,19 @@ test("严重 6：「排除对不上会员名单的流水」写死编号被退回
 
 test("严重 4：分群说法写「上个月」、条件却是累计被退回；沿外键汇总算得出命中（6 位，含 M1014）；卡上句子按条件写「累计」；改门槛当场重算；全部生效时不叫用户去待处理", async () => {
   const where = `sum(link.${linkShort}, ${amount}) > 1000`;
-  const seg = (description: string) => ({ op: "add", kind: "segment", name: "high_value", value: { name: "high_value", title: "高价值会员", on: memberType, description, where }, evidence: { preview: "累计订单金额超过 1000 元的会员 6 位（M1014 ¥2,288、M1002 ¥2,859、M1003 ¥1,337、M1004 ¥1,398、M1005 ¥2,068、M1006 ¥1,259）" } });
+  // 看分群声明的 window（WP10，审计 #64），不看说明里写的「上个月」
+  const seg = (description: string, window?: string) => ({ op: "add", kind: "segment", name: "high_value", value: { name: "high_value", title: "高价值会员", on: memberType, description, where, ...(window ? { window } : {}) }, evidence: { preview: "累计订单金额超过 1000 元的会员 6 位（M1014 ¥2,288、M1002 ¥2,859、M1003 ¥1,337、M1004 ¥1,398、M1005 ¥2,068、M1006 ¥1,259）" } });
   steps = [
     () => call("g_pv", "preview_metric", { ontology: scenario, metric: { name: "amt_all", title: "订单金额", type: "simple", measure: { on, agg: "sum", property: amount, title: "订单金额" } }, period: { from: "2026-01-01", to: "2026-12-31" }, groupBy: [memberType] }),
-    () => call("g_bad", "save_ontology", { target: scenario, changes: [seg("上个月订单金额超过 1000 的会员")] }),
-    () => call("g_ok", "save_ontology", { target: scenario, changes: [seg("累计订单金额超过 1000 元的会员，做重点维护")] }),
+    () => call("g_bad", "save_ontology", { target: scenario, changes: [seg("上个月订单金额超过 1000 的会员", "last_month")] }),
+    () => call("g_ok", "save_ontology", { target: scenario, changes: [seg("累计订单金额超过 1000 元的会员，做重点维护", "cumulative")] }),
     () => ({ text: "好了" }),
   ];
   const s4 = (await app.request("/sessions", "POST", { build: { kind: "ontology" } })).body.id;
   const r = await drive(await send(s4, "把订单金额超过 1000 的会员定义为高价值会员"));
   assert.equal(r.run.status, "completed", r.run.error);
   assert.ok(seen.g_pv?.rows?.length, errors.g_pv);
-  assert.match(errors.g_bad, /写了「上个月」.*没有期间/s);
+  assert.match(errors.g_bad, /window 是 "last_month".*没有期间/s);
   assert.ok(!seen.g_ok.raw, errors.g_ok);
   // 一般 4：预览里的会员号、门槛不是「没出处的数」，金额出自本会话的 preview_metric
   assert.doesNotMatch(seen.g_ok.next, /未核对/, seen.g_ok.next);

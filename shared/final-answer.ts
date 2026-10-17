@@ -29,7 +29,12 @@ export const PRESENT_TOOLS: ReadonlySet<string> = new Set([
 export const isFetchTool = (name: string): boolean => !PRESENT_TOOLS.has(name);
 
 /** 任务标题的参数：doing「正在修「图谱浏览器」」、done「修好了「图谱浏览器」」 */
-export type TaskTitle = { doing: string; done?: string };
+/**
+ * declined / undone：接入类兜底标题在「这件事没做成」时的说法（乔布斯评审 P0-6：拒绝了接入，标题却写「接入了『Meta』」并打勾）——
+ * 有步骤被拒绝时用 declined（「先不接「X」」），有最终没做成的步骤时用 undone（「没接上「X」」），标记换成中性
+ */
+/** declined / undone / waiting：接入类任务没接成时的照实说法（拒绝了 / 没接上 / 建好了但还等人填凭据），见 src/features/conversation/WorkCard.tsx notDoneOf */
+export type TaskTitle = { doing: string; done?: string; declined?: string; undone?: string; waiting?: string };
 
 const clip = (s: string, max = 60) => (s.length > max ? s.slice(0, max - 1) + "…" : s);
 

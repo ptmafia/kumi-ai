@@ -12,7 +12,7 @@ export function autoTaskText(a: AutoTaskTitle): TaskTitle {
     case "build":
       return { doing: t("正在搭建「{name}」", { name: a.target }), done: t("搭建了「{name}」", { name: a.target }) };
     case "connect":
-      return { doing: t("正在接入「{name}」", { name: a.target }), done: t("接入了「{name}」", { name: a.target }) };
+      return { doing: t("正在接入「{name}」", { name: a.target }), done: t("接入了「{name}」", { name: a.target }), declined: t("先不接「{name}」", { name: a.target }), undone: t("没接上「{name}」", { name: a.target }), waiting: t("还差一步：连接「{name}」", { name: a.target }) };
     case "continue":
       return { doing: t("正在接着改「{name}」", { name: a.target }), done: t("改好了「{name}」", { name: a.target }) };
     case "request":

@@ -104,19 +104,12 @@ test("先接后答进来的集成：填好令牌、试调用通过就自动发�
   let run: any;
   for (let n = 0; n < 300; n++) {
     run = (await app.request(`/runs/${r.body.runId}`, "GET", undefined, as as never)).body;
-    if (run.status === "awaiting_approval") break;
-    await new Promise((res) => setTimeout(res, 20));
-  }
-  const action = (run.actions ?? []).find((a: { status: string }) => a.status === "awaiting_approval");
-  assert.ok(action, JSON.stringify(run).slice(0, 400));
-  // 确认卡上写明：填好令牌、连上后自动发布（不再说「要在集成详情里点发布」）
-  assert.match(JSON.stringify(action.preview ?? {}) + JSON.stringify(action), /save_integration|保存系统集成/);
-  assert.equal((await app.request(`/actions/${action.id}/decision`, "POST", { approved: true, reason: "" }, as as never)).status, 200);
-  for (let n = 0; n < 300; n++) {
-    run = (await app.request(`/runs/${r.body.runId}`, "GET", undefined, as as never)).body;
     if (run.status !== "running" && run.status !== "awaiting_approval") break;
     await new Promise((res) => setTimeout(res, 20));
   }
+  // 内置只读模板不出「保存集成」确认卡（乔布斯评审 P1-4）：人只做填令牌这一个卡点
+  assert.equal(run.status, "completed", JSON.stringify(run).slice(0, 400));
+  assert.ok(!(run.actions ?? []).some((a: { status: string }) => a.status === "awaiting_approval"));
   const list = (await app.request("/resources?kind=integration", "GET", undefined, as as never)).body;
   const integ = list.find((x: { name: string }) => x.name === "Meta 广告");
   const full = (await app.request(`/resources/${integ.id}`, "GET", undefined, as as never)).body;

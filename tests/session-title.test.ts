@@ -108,3 +108,16 @@ test("标题不丢字（走查 8：「从零搭建达人营销本体」变成「
   assert.match(titlePromptFor("en"), /original wording/i);
   assert.match(titlePromptFor("ja"), /原文/);
 });
+
+test("真实复测 r13：「昨天 Meta 花了多少」被起成「Meta昨日股价表现」——标题加了原文没有的金融说法时不用它，保留临时标题；提示词写明 Meta 等是广告平台、「花了多少」是广告花费", async () => {
+  const { driftsFrom, titlePromptFor } = await import("../server/engine/session-title.ts");
+  const id = await newSession(liveAgent.id, "昨天 Meta 花了多少");
+  await maybeGenerateTitle(ctx, id, liveAgent.id, "昨天 Meta 花了多少", "昨天 Meta 花了多少", { complete: async () => "Meta昨日股价表现" });
+  assert.equal(await nameOf(id), "昨天 Meta 花了多少");
+  assert.equal(driftsFrom("Meta 股价走势", "Meta 股价最近怎么样"), false, "原文就问股价时照用");
+  assert.equal(driftsFrom("Meta 昨日广告花费", "昨天 Meta 花了多少"), false);
+  assert.equal(driftsFrom("Meta stock performance", "How much did we spend on Meta yesterday?"), true);
+  assert.match(titlePromptFor("zh"), /广告花费/);
+  assert.match(titlePromptFor("en"), /ad spend/);
+  assert.match(titlePromptFor("ja"), /広告費/);
+});

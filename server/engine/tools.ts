@@ -1854,6 +1854,12 @@ export async function compileTools(
     }
   }
   tools.push(...compileOntologyTools(tc, { check, markReadOnly, markIdempotent, textResult }));
+  // 首页「今天」的那一份（Kumi 自己的对话，server/engine/today-answer.ts）：问今天要注意什么、从首页点进来时复用，不从头重算
+  {
+    const { compileTodayTool } = await import("./today-answer.ts");
+    const t = await compileTodayTool(tc, { check, markReadOnly, markIdempotent, textResult });
+    if (t) tools.push(t);
+  }
   // 应用构建（P1 N8）：能做应用、没绑定本体的 Agent，工作空间有已发布本体时多一个只读的 describe_ontology（全部已发布本体，按运行者的权限裁剪）
   if (!tc.ontology && !tc.ontologyEval && switchOn(memoryCfg as AgentConfig, "appCreator")) {
     try {

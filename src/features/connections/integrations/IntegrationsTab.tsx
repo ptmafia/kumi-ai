@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { del } from "@/api";
 import type { Bootstrap, Resource } from "../../../../shared/types";
 import { canEdit as canEditRole, isOwner } from "@/app/permissions";
-import { agentsUsing, inUseReason, usageText } from "@/app/usage";
+import { agentsUsing, inUseReason } from "@/app/usage";
 import { go, replaceRoute } from "@/app/useRoute";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { EmptyState } from "@/components/EmptyState";
@@ -19,7 +19,7 @@ import { IntegrationDrawer } from "./IntegrationDrawer";
 import { scopedAgents } from "./scoped";
 import { useHiddenAgentIds } from "@/app/hiddenAgents";
 import { useFullResource } from "@/lib/useFullResource";
-import { configOf, copyTargets, filterIntegrations, integrationAbilities, integrationPills, primaryIntegrationAction } from "./model";
+import { configOf, copyTargets, filterIntegrations, integrationAbilities, integrationPills, integrationUsageText, primaryIntegrationAction } from "./model";
 
 /** Sheet 的退场动画时长（同 ConnectionsTab） */
 const DRAWER_EXIT_MS = 180;
@@ -122,7 +122,6 @@ export function IntegrationsTab({ data, refresh, routeId, initialQuery = "", bac
       ) : (
         <ul aria-label={t("系统集成")} className="mx-4 md:mx-8 mt-0 mb-6 list-none overflow-hidden rounded-lg border border-border-soft bg-surface p-0">
           {list.map((r) => {
-            const d = configOf(r);
             const c = conns.map[r.id];
             const primary = primaryIntegrationAction(r, c, owner);
             const can = integrationAbilities(r, role);
@@ -131,9 +130,11 @@ export function IntegrationsTab({ data, refresh, routeId, initialQuery = "", bac
                 key={r.id}
                 icon={<Cable />}
                 name={r.name}
-                description={{ text: [d.slug, d.description].filter(Boolean).join(" · ") || t("暂无描述"), tone: "muted", mono: false }}
+                // 卡片只留「Meta · 已连接 · 最近一次取数 11:29」（乔布斯评审 P2-9）：slug、说明里的 API 版本、认证方式、动作数都在详情里
+                description={{ text: "", tone: "muted", mono: false }}
                 pills={integrationPills(r, c)}
-                usage={usageText(agentsUsing(r, data.resources).length)}
+                // 不按绑定的 Agent 数写「未使用」：Kumi 与本体取数直接用集成、从不绑定（server/integrations/usage.ts）
+                usage={integrationUsageText(c)}
                 primary={{ label: primary === "connect" ? t("连接") : t("查看"), onClick: () => open(r.id), strong: primary === "connect" }}
                 menu={[
                   { key: "open", label: t("查看"), onSelect: () => open(r.id) },

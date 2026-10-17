@@ -20,12 +20,10 @@ const dict: Record<string, string> = {
   "有什么想弄清的，直接问 Kumi。": "Anything you want to figure out? Just ask Kumi.",
   "问 Kumi…": "Ask Kumi…",
   "试试": "Try",
-  "试试 · 按你的本体和最近在做的事": "Try · based on your ontologies and recent work",
   "新建本体": "New ontology",
   "接入数据": "Connect data",
   "帮我建一套投放分析的本体，看各渠道花了多少、回报多少": "Help me build an ontology for ad performance: how much each channel spends and what it returns",
   "上传文件": "Upload a file",
-  "本体 · {name}": "Ontology · {name}",
   "接着做：{name}": "Continue: {name}",
   "接着最近的会话": "From a recent conversation",
   "「{title}」最近有没有触发？": "Has \"{title}\" been triggered lately?",
@@ -96,8 +94,6 @@ const dict: Record<string, string> = {
   "你是查看者，可以浏览会话和本体": "You're a viewer: you can browse conversations and ontologies",
   "看本体": "View ontologies",
   "「试试」没能加载：{error}": "Couldn't load suggestions: {error}",
-  "会按本体{names}回答": "Kumi answers using ontology {names}",
-  "会按{names}等 {n} 套本体回答": "Kumi answers using {names} and {n} ontologies in total",
   "新建 Agent": "New agent",
   "告诉 Kumi 这个 Agent 做什么、给谁用，它会一步步问你": "Tell Kumi what this agent should do and who it's for — it will walk you through it",
   "修改 Agent「{name}」": "Change agent “{name}”",
@@ -129,5 +125,6 @@ const dict: Record<string, string> = {
   "验证并使用": "Verify and use",
   "还不能问数的平台": "Platforms you can't ask about yet",
   "{platform} 还不能问数：": "{platform} isn't ready for questions yet: ",
+  "试试 · 按你的数据和最近在做的事": "Try · based on your data and recent work",
 };
 export default dict;

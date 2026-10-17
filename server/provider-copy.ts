@@ -42,8 +42,11 @@ export type CopyProviderResult = {
 };
 /** 复制对话框打开时列给用户看的：会带走哪几类凭据（只有类别） */
 export type ProviderCopyPreview = { credentials: { kinds: "api_key"[] } };
-/** 「从其他工作空间复制」的候选：调用者是所有者的其他工作空间里可以复制的模型连接（没有 Key、没有地址） */
-export type ProviderCopySource = { workspaceId: string; workspaceName: string; providers: { id: string; name: string; model: string; hasSecret: boolean }[] };
+/**
+ * 「从其他工作空间复制」的候选：调用者是所有者的其他工作空间里可以复制的模型连接。
+ * 只有名称、是不是那边正在用的（inUse）、有没有 Key——没有地址、没有 Key，也不给服务商 / 模型名（界面不露供应商名，乔布斯评审 P0-2）。
+ */
+export type ProviderCopySource = { workspaceId: string; workspaceName: string; providers: { id: string; name: string; inUse: boolean; hasSecret: boolean }[] };
 
 const isManaged = (p: Resource) => (p.data as { protocol?: string } | undefined)?.protocol === "kumi";
 
@@ -51,6 +54,8 @@ const isManaged = (p: Resource) => (p.data as { protocol?: string } | undefined)
 async function sourceOf(ctx: Context, sourceId: string): Promise<Resource> {
   const src = await resource(ctx, sourceId, "provider");
   if (isManaged(src)) fail(400, "Kumi 模型由平台提供，每个工作空间都有，不用复制");
+  // 沿用来的模型（server/provider-inherit.ts）不能转手复制：Key 属于来源空间
+  if ((src.data as { inherited?: unknown } | undefined)?.inherited) fail(400, "这个模型是沿用别的工作空间的，不能再复制；请到来源工作空间里复制");
   return src;
 }
 
@@ -70,19 +75,37 @@ export async function providerCopySources(ctx: Context): Promise<ProviderCopySou
   requireInteractive(ctx);
   requireOwner(ctx);
   const owned = await repo(Memberships).find({ where: { userId: ctx.userId, role: "owner" }, select: { workspaceId: true } });
-  const out: ProviderCopySource[] = [];
+  const all: (ProviderCopySource & { keys: string[]; created: number[] })[] = [];
+  const { resources } = await import("./store");
+  const { storedDefaultProviderId } = await import("./default-model.ts");
+  const { pickDefaultProvider } = await import("../shared/default-model.ts");
   for (const m of owned) {
     if (m.workspaceId === ctx.workspaceId) continue;
     const ws = await repo(Workspaces).findOne({ where: { id: m.workspaceId }, select: { id: true, name: true } });
     if (!ws) continue;
     const src: Context = { workspaceId: ws.id, userId: ctx.userId, role: "owner" };
-    const { resources } = await import("./store");
-    const providers = (await resources(src, "provider"))
-      .filter((p) => !isManaged(p))
-      .map((p) => ({ id: p.id, name: p.name, model: String((p.data as { model?: unknown } | undefined)?.model ?? ""), hasSecret: !!p.hasSecret }));
-    if (providers.length) out.push({ workspaceId: ws.id, workspaceName: ws.name, providers });
+    const list = await resources(src, "provider");
+    const def = pickDefaultProvider(list, await storedDefaultProviderId(ws.id));
+    const kept = list.filter((p) => !isManaged(p) && !(p.data as { inherited?: unknown } | undefined)?.inherited);
+    // 去重用：名称 + 协议 + 地址 + 模型一样的（复制出去的副本）只列一次
+    const keys = kept.map((p) => JSON.stringify([p.name, (p.data as any)?.protocol, (p.data as any)?.baseUrl, (p.data as any)?.model]));
+    const providers = kept.map((p) => ({ id: p.id, name: p.name, inUse: def?.id === p.id, hasSecret: !!p.hasSecret }));
+    if (providers.length) all.push({ workspaceId: ws.id, workspaceName: ws.name, providers, keys, created: kept.map((p) => p.createdAt) });
   }
-  return out.sort((a, b) => a.workspaceName.localeCompare(b.workspaceName));
+  // 一样的几条留哪一条：那边在用的优先，其次最早建的（原件，而不是复制出去的副本）
+  const keep = new Map<string, { id: string; inUse: boolean; at: number }>();
+  for (const w of all)
+    w.providers.forEach((p, i) => {
+      const k = w.keys[i]!;
+      const cur = keep.get(k);
+      const at = w.created[i]!;
+      if (!cur || (p.inUse && !cur.inUse) || (p.inUse === cur.inUse && at < cur.at)) keep.set(k, { id: p.id, inUse: p.inUse, at });
+    });
+  const ids = new Set([...keep.values()].map((x) => x.id));
+  return all
+    .map((w) => ({ workspaceId: w.workspaceId, workspaceName: w.workspaceName, providers: w.providers.filter((p) => ids.has(p.id)) }))
+    .filter((w) => w.providers.length)
+    .sort((a, b) => a.workspaceName.localeCompare(b.workspaceName));
 }
 
 /** 上游的错误像是 Key 不对 / 没权限 */

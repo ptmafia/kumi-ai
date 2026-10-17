@@ -105,14 +105,14 @@ export function ReasoningLine({ ms }: { ms: number }) {
   );
 }
 
-export type RunCounts = { running: number; failed: number; awaiting: number; /** 失败后又自己处理了（同一个工具之后成功了）的步骤 */ recovered?: number };
+export type RunCounts = { running: number; failed: number; awaiting: number; /** 失败后又自己处理了（同一个工具之后成功了）的步骤 */ recovered?: number; /** awaiting 里有几项是提问（其余是确认）：全是提问时写「等你回答」 */ questions?: number };
 
 /**
  * 这次运行的步骤里有几个在跑、几个失败（含子 Agent 的步骤，按出现顺序）；awaiting 是等你处理的确认与提问数。
  * 第六轮走查：模型读错一次路径、换个路径读成功后接着做完，底栏却一直挂着「1 个失败」。
  * 规则：失败的步骤之后**同一个工具**有成功的步骤 → 算「已自行处理」（recovered），不算失败；步骤列表里它照样标失败。
  */
-export function runStatusCounts(steps: Pick<Step, "status" | "children" | "toolName">[], awaiting: number): Required<RunCounts> {
+export function runStatusCounts(steps: Pick<Step, "status" | "children" | "toolName">[], awaiting: number, questions = 0): Required<RunCounts> {
   const flat: Pick<Step, "status" | "toolName">[] = [];
   const walk = (list: Pick<Step, "status" | "children" | "toolName">[]) => {
     for (const s of list) {
@@ -131,7 +131,18 @@ export function runStatusCounts(steps: Pick<Step, "status" | "children" | "toolN
       else failed++;
     }
   });
-  return { running, failed, recovered, awaiting };
+  return { running, failed, recovered, awaiting, questions: Math.min(questions, awaiting) };
+}
+
+/**
+ * 停下来等你时状态行写什么（乔布斯评审 P1-9：提问卡标题是「需要你回答」，底栏却写「等你确认」）：全是提问写「等你回答」，
+ * 全是确认写「等你确认」，两样都有写「N 项等你处理」。
+ */
+export function awaitingText(c: Pick<RunCounts, "awaiting" | "questions">): string {
+  const q = c.questions ?? 0;
+  if (q > 0 && q >= c.awaiting) return c.awaiting === 1 ? t("等你回答") : t("{n} 项等你回答", { n: c.awaiting });
+  if (q === 0) return c.awaiting === 1 ? t("等你确认") : t("{n} 项等你确认", { n: c.awaiting });
+  return t("{n} 项等你处理", { n: c.awaiting });
 }
 
 /** 最后一轮的全部步骤（运行中的就是这一轮） */
@@ -205,7 +216,7 @@ export function RunStatusBar({
     // 待处理的确认与提问一起算（交互卡片 §15：文案统一为「N 项等你处理」），点了滚到最早的一项
     counts.awaiting > 0 &&
       (waiting || !running
-        ? { key: "awaiting", text: counts.awaiting === 1 ? t("等你确认") : t("{n} 项等你确认", { n: counts.awaiting }), short: counts.awaiting === 1 ? t("等你确认") : t("{n} 项等你确认", { n: counts.awaiting }), cls: "text-warn-fg", go: () => jump(scrollRoot, "[data-approval],[data-question]") }
+        ? { key: "awaiting", text: awaitingText(counts), short: awaitingText(counts), cls: "text-warn-fg", go: () => jump(scrollRoot, "[data-approval],[data-question]") }
         : { key: "awaiting", text: t("{n} 项等你处理", { n: counts.awaiting }), short: t("{n} 项待处理", { n: counts.awaiting }), cls: "text-warn-fg", go: () => jump(scrollRoot, "[data-approval],[data-question]") }),
   ].filter((x): x is Exclude<typeof x, false> => !!x);
   const full = [...(waiting && elapsed ? [t("运行中 · {time}", { time: elapsed })] : []), ...parts.map((p) => p.text), ...(waited ? [waited] : [])].join(" · ");

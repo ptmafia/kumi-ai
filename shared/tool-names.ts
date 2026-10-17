@@ -26,6 +26,7 @@ export const BUILTIN_TOOL_NAMES: ReadonlySet<string> = new Set([
   "ask_user",
   "show_card",
   "search_memory",
+  "today_brief",
   "read_reference",
   "search_assets",
   "read_attachment",

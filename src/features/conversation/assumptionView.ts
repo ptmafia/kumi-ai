@@ -22,6 +22,11 @@ export type AssumptionView = {
   extra?: string;
   /** 为什么这样选（半句来源）：「本体设置的时区」「按「本月主推」记录」 */
   why: string;
+  /**
+   * why 是结论的一部分、窄处也要看得到（「另外 39 个没有转化价值的单独列」——乔布斯评审 P1-5）：单独占一行、不截断；
+   * 其余的 why 只是来源，窄于 28rem 时只给读屏与悬停
+   */
+  keepWhy?: true;
   /** 改的时候问什么 */
   question: string;
   options: AssumptionOption[];
@@ -123,6 +128,8 @@ function viewOf(a: Assumption, loc: Locale): Omit<AssumptionView, "source"> {
       ...(a.timezone ? [tr(msg("{zone}（{source}）"), { zone: timeZoneName(a.timezone, loc), source: tr(TZ_SOURCE[a.tzSource ?? "default"]) })] : []),
       // 模型传的结束日还没到、截到了今天（真实复测 r11 q7）
       ...(a.clippedFrom ? [tr(msg("原本写到 {date}，后面几天还没到，算到今天"), { date: shortDate(a.clippedFrom, loc) })] : []),
+      // 模型补取用的子区间（真实复测 r13 q3b）：不单列，在这一段下面带一句
+      ...(a.refetched?.length ? [tr(msg("其中 {ranges} 重新取过一次"), { ranges: a.refetched.map((r) => `${shortDate(r.from, loc)}–${shortDate(r.to, loc)}`).join(loc === "en" ? ", " : "、") })] : []),
     ];
     return {
       key: a.key,
@@ -154,6 +161,7 @@ function viewOf(a: Assumption, loc: Locale): Omit<AssumptionView, "source"> {
       label: tr(msg("比哪些{dimension}"), { dimension: a.dimension }),
       value,
       why: tr(msg("另外 {list}单独列，不混进排名"), { list: skipped.join(loc === "en" ? ", " : "、") }),
+      keepWhy: true,
       question: tr(msg("排名要比哪些{dimension}？"), { dimension: a.dimension }),
       options: [
         { id: "current", label: tr(msg("只比有{numerator}的"), { numerator: a.numerator }), current: true },

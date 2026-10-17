@@ -59,19 +59,21 @@ export function columnDigits(values: unknown[], type: string, unit?: string): nu
 }
 
 /**
- * 一张表里各数字列的小数位：先按列算，再让类型和单位相同的几列取最多的那个（「上周」「本周」两列对比，一列取整、一列两位读起来像两种数）
+ * 一张表里各数字列的小数位：先按列算，再让类型和单位相同的几列取最多的那个（「上周」「本周」两列对比，一列取整、一列两位读起来像两种数）。
+ * 不带单位的整数列（名次、次数、件数）不跟着别的数字列拉成小数（乔布斯评审 P0-7：名次和 ROAS 都是无单位的 number，名次显示成「1.00 2.00」）。
  */
 export function tableDigits(columns: readonly { key: string; type: string; unit?: string }[], rows: readonly Record<string, unknown>[], numeric: (type: string) => boolean): Map<string, number | undefined> {
   const own = new Map(columns.filter((c) => numeric(c.type)).map((c) => [c.key, columnDigits(rows.map((r) => r[c.key]), c.type, c.unit)] as const));
   const group = (c: { type: string; unit?: string }) => `${c.type}|${c.unit ?? ""}`;
+  const counting = (c: { key: string; type: string; unit?: string }) => c.type === "number" && !c.unit && own.get(c.key) === 0;
   const most = new Map<string, number>();
   for (const c of columns) {
     const d = own.get(c.key);
-    if (d !== undefined) most.set(group(c), Math.max(most.get(group(c)) ?? 0, d));
+    if (d !== undefined && !counting(c)) most.set(group(c), Math.max(most.get(group(c)) ?? 0, d));
   }
   return new Map([...own].map(([k, d]) => {
     const c = columns.find((x) => x.key === k)!;
-    return [k, d === undefined ? undefined : most.get(group(c))];
+    return [k, d === undefined ? undefined : counting(c) ? 0 : (most.get(group(c)) ?? d)];
   }));
 }
 

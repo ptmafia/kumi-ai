@@ -6,6 +6,7 @@
  */
 import { standardReadOnlyPlatform } from "../../../shared/connect-first.ts";
 import { type IntegrationAction, type IntegrationConfig, type Resource } from "../../../shared/types";
+import { batchVerb } from "../cards/bodies/ontologyActionModel";
 import type { AgentSavePreviewData, AppPublishPreviewData, BenchmarkSavePreviewData, OntologyActionPreviewData, OntologyEnableActionData, PreviewView } from "../../../shared/cards/types";
 import { hasUsers, type IntegrationActionBrief, type IntegrationActionField, type IntegrationActionUsers, type IntegrationSavePreviewData } from "../../../shared/integration-diff";
 import { msg } from "../../../shared/i18n/index.ts";
@@ -382,6 +383,12 @@ export function summarizeApproval(tool: string | undefined, args: unknown, resou
   // 本体动作（server/ontology/action-preview.ts）：前后对比、关联的对象、提醒在预览面板里，这里写动作名与对象（subject：标题下面一行）
   if (tool.startsWith("onto_")) {
     const o = isObj(preview?.data?.ontologyAction) ? (preview!.data.ontologyAction as Partial<OntologyActionPreviewData>) : null;
+    // 批量（objects）：一张卡「暂停 13 个」；按钮写动词 + 个数，修改（取消勾选）后写「按勾选的执行」
+    if (o?.batch) {
+      const n = o.batch.objects.length;
+      const verb = batchVerb(str(o.title), str(o.typeTitle));
+      return { title: t("{action} · {n} 个{type}", { action: str(o.title) || tool.slice(5), n, type: str(o.typeTitle) }), facts: [], code: [], confirm: t("{verb} {n} 个", { verb, n }), confirmEdited: t("按勾选的执行") };
+    }
     const subject = o?.object ? t("对象：{type}「{title}」", { type: str(o.typeTitle), title: str(o.object.title) }) : o?.op === "create" ? t("新建一个{type}", { type: str(o.typeTitle) }) : "";
     return { title: t("本体动作 · {name}", { name: str(o?.title) || tool.slice(5) }), facts: [], code: [], ...(subject ? { subject } : {}) };
   }

@@ -226,5 +226,10 @@ const dict: Record<string, string> = {
   "资产搜索失败，请稍后重试": "Asset search failed. Try again later.",
   "layer::公共本体": "Shared ontology",
   "layer::场景本体": "Scenario ontology",
+  "rail::应用": "Apps",
+  "rail::本体": "Ontology",
+  "rail::资产库": "Library",
+  "rail::自动化": "Automate",
+  "rail::连接": "Connect",
 };
 export default dict;

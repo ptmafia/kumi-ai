@@ -67,14 +67,17 @@ export const DEFAULT_BASIS_TAG = msg("默认口径");
 
 /**
  * 「ROAS · 平台口径 · 实时 · 只含 Meta」；默认本体还没确认时在口径后加「默认口径」；团队维护的数据写「团队维护」；只算某个分群时加「分群：高潜活动」。
- * 版本号（口径 v1、分群 v2）不写——普通人看不懂，只放进「怎么算的」的技术细节（乔布斯评审 P2-3）；标题里已经写了口径（「ROAS（平台口径）」）就不再重复。
+ * 版本号（口径 v1、分群 v2）默认不写——普通人看不懂，只放进「怎么算的」的技术细节；给模型的结果也不写，免得回答里念出来（乔布斯评审 P2-3 / P0-3）。
+ * o.versions = true 时照旧写版本号。标题里已经写了口径（「ROAS（平台口径）」）就不再重复。
  */
-export function metricSourceLabel(p: MetricProvenance, locale: Locale = "zh"): string {
+export function metricSourceLabel(p: MetricProvenance, locale: Locale = "zh", o: { versions?: boolean } = {}): string {
+  const versions = o.versions === true;
   const mode = p.mode === "live" ? liveSourceLabel(p.platforms, locale) : translate(locale, msg("团队维护"));
-  const segment = p.segment ? [translate(locale, msg("分群：{title}"), { title: p.segment.title })] : [];
+  const segment = p.segment ? [versions ? translate(locale, msg("分群：{title} v{v}"), { title: p.segment.title, v: p.segment.v }) : translate(locale, msg("分群：{title}"), { title: p.segment.title })] : [];
   const basis = p.defaultBasis ? [translate(locale, DEFAULT_BASIS_TAG)] : [];
   const persp = perspectiveLabel(p, locale);
-  return [p.title, ...(p.title.includes(persp) ? [] : [persp]), ...basis, ...segment, mode].join(" · ");
+  const perspective = versions ? [`${persp} v${p.version}`] : p.title.includes(persp) ? [] : [persp];
+  return [p.title, ...perspective, ...basis, ...segment, mode].join(" · ");
 }
 
 // ---------------------------------------------------------------- 会话里的步骤名（计划 M1-7）

@@ -436,8 +436,13 @@ export const WorkCard = memo(function WorkCard({
   notes,
   defaultExpanded,
   summary,
+  compact = false,
 }: {
   card: WorkCardModel;
+  /**
+   * 单指标问数的快速通道（乔布斯评审 P2-5）：做完后标题行只留一个小勾和「1 步 · 3 秒」，不把用户的问题再念一遍（标题给读屏与悬停）
+   */
+  compact?: boolean;
   /** 多段时这一段做了什么：做完了（done）时用它当标题；在做、没做完时照旧按状态写 */
   summary?: string;
   task?: TaskTitle;
@@ -461,13 +466,14 @@ export const WorkCard = memo(function WorkCard({
   const details = expanded === true;
   const listId = useId();
   const title = summary && card.state === "done" ? summary : workTitle(card, task, who);
+  const quiet = compact && card.state === "done" && !card.failed;
   const n = workStepNumber(card);
   // 只数最终没做成的（中途失败、Kumi 已经重试 / 换了做法的不算，workLayout.failureOutcomes）
   const failed = card.failed;
   const waitText = activity?.kind === "question" ? activity.text : card.state === "waiting" ? (activity?.text ?? t("等待你确认")) : null;
   const meta = live ? (
     <>
-      {t("第 {n} 步", { n })}
+      {card.rows.length ? t("第 {n} 步", { n }) : t("正在处理")}
       {waitText ? (
         <span className="text-warn-fg"> · {waitText}</span>
       ) : liveStartedAt ? (
@@ -483,6 +489,8 @@ export const WorkCard = memo(function WorkCard({
   );
   // 两步之间（没有进行中的一步）在想下一步：末尾一行写当前阶段（思考 / 深入思考 / 准备运行环境）
   const thinking = card.state === "running" && card.current < 0 && activity && (activity.kind === "think" || activity.kind === "reason" || activity.kind === "prepare") ? activity : null;
+  // 步骤都是不列出的准备（读技能说明，workLayout.quietStep）、已经做完：不出这一块
+  if (!card.rows.length && !live) return null;
   return (
     <OutcomeContext.Provider value={card.outcomes}>
     <div data-work-card data-work-state={card.state} className="flex min-w-0 flex-col">
@@ -495,11 +503,11 @@ export const WorkCard = memo(function WorkCard({
         className="relative hit-area group flex max-w-full min-w-0 items-center gap-2 self-start rounded-md text-left text-body outline-none focus-visible:shadow-focus"
       >
         <HeadMark state={card.state} />
-        <span data-work-title className={cn("min-w-0 truncate transition-colors duration-fast", card.state === "failed" ? "text-err-fg" : "text-ink-3 group-hover:text-ink-2")} title={title}>
+        <span data-work-title data-work-quiet={quiet || undefined} className={cn("min-w-0 truncate transition-colors duration-fast", quiet && !open ? "sr-only" : card.state === "failed" ? "text-err-fg" : "text-ink-3 group-hover:text-ink-2")} title={title}>
           {title}
         </span>
-        <span data-work-meta className="shrink-0 whitespace-nowrap text-ui tabular-nums text-ink-4">
-          {"· "}
+        <span data-work-meta className="shrink-0 whitespace-nowrap text-ui tabular-nums text-ink-4" title={quiet ? title : undefined}>
+          {quiet && !open ? "" : "· "}
           {meta}
         </span>
         <ChevronRight aria-hidden className={cn("size-3.5 shrink-0 text-ink-4 transition-transform duration-fast", open && "rotate-90")} />

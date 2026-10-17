@@ -2124,7 +2124,6 @@ const dict: Record<string, string> = {
   "ontology-summary::分群": "Segments",
   "分群「{segment}」圈的是{on}，不能用来查{type}": "The segment \"{segment}\" contains {on}, so it can't be used to query {type}",
   "分群：{title} v{v}": "Segment: {title} v{v}",
-  "分群：{title}": "Segment: {title}",
   "分群「{name}」": "Segment \"{name}\"",
   "segment-card::：": ": ",
   "「{name}」的阈值": "Threshold for \"{name}\"",
@@ -2485,7 +2484,7 @@ const dict: Record<string, string> = {
   "{title}（负责人 {owner}）": "{title} (owner: {owner})",
   "{when} · 第一次检查，只记下现在符合的 {n} 个，不补发通知": "{when} · First check: noted the {n} already matching, no alerts sent for them",
   "{when} · 符合 {n} 个，没有新的": "{when} · {n} matching, nothing new",
-  "{when} · 提醒了 {n} 个：{list}": "{when} · Alerted {n}: {list}",
+  "{when} · 提醒了 {n} 个": "{when} · Alerted {n}",
   "1 条已暂停": "1 paused",
   "1 条在运行": "1 running",
   "rules::；": "; ",
@@ -2966,5 +2965,10 @@ const dict: Record<string, string> = {
   "平台暂时限流了：请过几分钟再试": "The platform is rate-limiting requests right now. Try again in a few minutes",
   "平台暂时出错了：请稍后再试": "The platform had a temporary error. Please try again later",
   "试调用没通过（平台返回 {status}）：请核对编号，并确认这个令牌能访问这个账户": "The test call failed (the platform returned {status}). Check the ID and make sure this token can access the account",
+  "动作「{name}」要先请别人评审，一次只能对一个对象执行": "“{name}” needs a review first, so it can only run on one item at a time",
+  "分群：{title}": "Segment: {title}",
+  "收起版本与发布状态": "Hide versions and publishing status",
+  "显示版本与发布状态": "Show versions and publishing status",
+  "显示版本与发布状态（{n} 项待处理）": "Show versions and publishing status ({n} to review)",
 };
 export default dict;

@@ -10,6 +10,9 @@ import type { BodyProps } from "./bodies/props";
 import { formatDateText, formatNumber } from "./format";
 import { warningText } from "./warnings";
 import { Input } from "@/components/ui/input";
+import { Checkbox } from "@/components/ui/checkbox";
+import { cn } from "@/lib/utils";
+import { batchVerb } from "./bodies/ontologyActionModel";
 import { OntologyPublishPreview, type OntologyPublishPreviewData } from "@/features/ontology/PublishInChat";
 import { Textarea } from "@/components/ui/textarea";
 import { joinList, locale, t } from "@/lib/i18n";
@@ -88,7 +91,8 @@ function ChannelPreview({ preview, args, editing, onArgs }: { preview: PreviewVi
   const card = useMemo(() => previewCard({ component: preview.component, data }), [preview.component, data]);
   const Body = CARD_BODIES[preview.component] as ComponentType<BodyProps>;
   const [state, setState] = useState<CardActionState>({});
-  const editablePaths = preview.editable;
+  // 批量确认卡的 /objects 在名单里勾选，不在下面的输入框里
+  const editablePaths = preview.editable.filter((ptr) => ptr !== "/objects" || !isObj(preview.data.ontologyAction));
   const set = (ptr: string, v: unknown) => {
     const next = structuredClone(args);
     setPointer(next, ptr, v);
@@ -115,6 +119,9 @@ function ChannelPreview({ preview, args, editing, onArgs }: { preview: PreviewVi
           <Body card={card} degraded={false} state={state} setState={setState} readOnly warnAt={warnLookup(card.warnings)} />
         </div>
       )}
+      {isObj(preview.data.ontologyAction) && (preview.data.ontologyAction as OntologyActionPreviewData).batch && (
+        <BatchObjects a={preview.data.ontologyAction as OntologyActionPreviewData} args={args} editing={editing} onArgs={onArgs} />
+      )}
       {isObj(preview.data.ontologyAction) && <OntologyActionNotes a={preview.data.ontologyAction as OntologyActionPreviewData} />}
       {isObj(preview.data.ontologyImport) && <ImportApprovalNotes data={preview.data.ontologyImport as ImportApprovalData} args={args} />}
       {card.warnings.length > 0 && (
@@ -127,7 +134,7 @@ function ChannelPreview({ preview, args, editing, onArgs }: { preview: PreviewVi
           ))}
         </ul>
       )}
-      {editing && (
+      {editing && editablePaths.length > 0 && (
         <fieldset className="m-0 flex min-w-0 flex-col gap-2.5 border-0 p-0">
           <legend className="mb-1 p-0 text-caption text-ink-3">{t("只能修改下面这些内容，其余按原样执行")}</legend>
           {editablePaths.map((ptr) => {
@@ -175,6 +182,72 @@ function ChannelPreview({ preview, args, editing, onArgs }: { preview: PreviewVi
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+
+/** 跳过的原因：不满足前置条件的写成句子（「只在状态不是「已暂停」时才能执行」），不露表达式 */
+function skipReason(x: { message: string; params?: Record<string, string | number> }, a: OntologyActionPreviewData): string {
+  const cond = x.params?.condition;
+  // 前置条件不满足的那句源文案带 {condition}（server/ontology/actions.ts）
+  if (x.message.includes("{condition}") && typeof cond === "string") {
+    const s = preconditionSentence(cond, (a.props ?? []) as PropLite[], locale());
+    if (s) return s;
+  }
+  return t(x.message, x.params);
+}
+
+/** 批量确认卡上勾选 / 取消一个对象：写回 /objects，按卡上的顺序（order）排 */
+export function toggleBatchObject(args: Record<string, unknown>, order: string[], oid: string, on: boolean): Record<string, unknown> {
+  const cur = new Set(Array.isArray(args.objects) ? (args.objects as string[]) : order);
+  if (on) cur.add(oid);
+  else cur.delete(oid);
+  return { ...args, objects: order.filter((x) => cur.has(x)) };
+}
+
+/**
+ * 批量确认卡（一次对多个对象做同样的事）：要做的对象（名字 + 编号尾号：同名的靠它分开），跳过的（已经是这个状态了）与原因。
+ * 修改时每行一个勾选框（默认全勾），取消勾选写回参数 objects；至少留一个（全取消就点「拒绝」）
+ */
+function BatchObjects({ a, args, editing, onArgs }: { a: OntologyActionPreviewData; args: Record<string, unknown>; editing: boolean; onArgs: (next: Record<string, unknown>) => void }) {
+  const b = a.batch!;
+  const order = b.objects.map((x) => x.oid);
+  const chosen = new Set(Array.isArray(args.objects) ? (args.objects as string[]) : order);
+  const verb = batchVerb(a.title, a.typeTitle);
+  const name = (x: { title: string; tail?: string }) => (x.tail ? t("{name}（…{tail}）", { name: x.title, tail: x.tail }) : x.title);
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5">
+      <ul data-batch-objects aria-label={t("要{verb}的{type}", { verb, type: a.typeTitle })} className="m-0 flex max-h-64 list-none flex-col gap-1 overflow-y-auto rounded-md border border-warn-border bg-surface p-2.5">
+        {b.objects.map((x) => (
+          <li data-batch-object key={x.oid} className="flex min-w-0 items-start gap-2 text-ui text-ink">
+            {editing && (
+              <Checkbox
+                className="mt-0.5"
+                checked={chosen.has(x.oid)}
+                disabled={chosen.has(x.oid) && chosen.size <= 1}
+                aria-label={t("{verb}「{name}」", { verb, name: name(x) })}
+                onCheckedChange={(v) => onArgs(toggleBatchObject(args, order, x.oid, v === true))}
+              />
+            )}
+            <span data-user-content className={cn("min-w-0 flex-1 break-words", editing && !chosen.has(x.oid) && "text-ink-4 line-through")}>
+              {x.title}
+            </span>
+            {x.tail && <span className="shrink-0 text-caption text-ink-3 tabular-nums">…{x.tail}</span>}
+          </li>
+        ))}
+      </ul>
+      {b.skipped.length > 0 && (
+        <div className="flex min-w-0 flex-col gap-0.5 text-caption text-ink-3">
+          <p className="m-0">{t("另有 {n} 个跳过了：", { n: b.skipped.length })}</p>
+          <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
+            {b.skipped.map((x) => (
+              <li key={x.oid} data-user-content className="break-words">
+                {t("{name}：{reason}", { name: x.title, reason: skipReason(x, a) })}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
 
 /** 下拉里「空」的值（Radix Select 不能用空串） */
 const NONE = "__none__";

@@ -18,6 +18,7 @@ import { automationHintPlan } from "../../shared/automation-intent.ts";
 import { SUBTASK_TOOL, subtaskIntent, subtaskIntentHint } from "../../shared/subtasks.ts";
 import { fastHint, fastPlanOf } from "./fast-answer.ts";
 import { MISSING_PLATFORMS } from "../../shared/missing-data.ts";
+import { todayHint, todayPlanOf } from "./today-answer.ts";
 
 const ASK_TITLE: Record<TermLang, string> = { zh: "先确认一下", en: "A quick check first", ja: "先に確認させてください" };
 
@@ -26,6 +27,9 @@ export async function kumiTurnHintBody(runId: string, text: string): Promise<str
   const rec = runOf(runId);
   if (!rec || rec.parentRunId) return null;
   const tc = rec.tc;
+  // 首页「今天」（server/engine/today-answer.ts）：系统已经先做了 today_brief，只给这一段提示（不再提示先问场景 / 口径）
+  const today = todayPlanOf(runId);
+  if (today) return todayHint(today);
   const userText = tc.userText ?? text;
   const parts: string[] = [];
   const kumi = !!tc.effectiveCfg && isKumiConfig(tc.effectiveCfg) && rec.mention?.role !== "mentioned";

@@ -307,8 +307,9 @@ test("与新建同一套校验：源里的地址是内网（库里被改坏）�
   assert.equal((await copy(src, B)).status, 400);
 });
 
-test("「从其他工作空间复制」的候选：只列自己是所有者的其他空间，只有名称、模型名、有没有 Key", async () => {
-  await make({ name: "候选模型" });
+test("「从其他工作空间复制」的候选：只列自己是所有者的其他空间，只有名称、是不是那边在用的、有没有 Key（不给服务商 / 模型名）；完全一样的连接只列一次", async () => {
+  const cand = await make({ name: "候选模型" });
+  assert.equal((await copy(cand, B)).status, 201);
   const r = await call(OWNER, "/providers/copy-sources", "GET", undefined, B3);
   assert.equal(r.status, 200, r.text);
   const ids = r.body.map((w: any) => w.workspaceId);
@@ -317,9 +318,13 @@ test("「从其他工作空间复制」的候选：只列自己是所有者的�
   assert.ok(!ids.includes(C) && !ids.includes(D), "不含不是所有者的空间");
   const a = r.body.find((w: any) => w.workspaceId === A);
   const p = a.providers.find((x: any) => x.name === "候选模型");
-  assert.deepEqual(Object.keys(p).sort(), ["hasSecret", "id", "model", "name"]);
+  assert.deepEqual(Object.keys(p).sort(), ["hasSecret", "id", "inUse", "name"]);
+  assert.ok(!r.text.includes("gpt-test"), "不带模型名");
   noSecret(r.text, "候选");
   assert.ok(!r.text.includes(MODEL_URL), "不带地址");
+  // 同名、同模型、同地址的连接（例如复制出去的副本）跨空间只列一次
+  const names = r.body.flatMap((w: any) => w.providers.map((x: any) => x.name));
+  assert.equal(names.filter((n: string) => n === "候选模型").length, 1);
   // 在当前空间不是所有者：不给候选
   assert.equal((await call(EDITOR, "/providers/copy-sources", "GET", undefined, A)).status, 403);
 });

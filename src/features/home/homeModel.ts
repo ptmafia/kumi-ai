@@ -1,10 +1,11 @@
 /**
- * 首页「问 Kumi」（单一主助手计划 S1-3，设计 §4.1，效果图 01 / 02 / 11）的纯函数：谁来回答、输入框下的一行、「试试」每条怎么显示。
+ * 首页「问 Kumi」（单一主助手计划 S1-3，设计 §4.1，效果图 01 / 02 / 11）的纯函数：谁来回答、「试试」每条怎么显示。
+ * 输入框下不再写「会按本体『…』回答」、「试试」不再写「本体 · 公共本体」（乔布斯评审「该砍掉的」：术语，用户不需要知道按哪套本体答）。
  * 没有 Agent 选择器：会话都属于 Kumi；要某个 Agent 回答就 @ 它（这一条由它回答，会话仍属于 Kumi）。
  */
 import type { AgentConfig, Resource } from "../../../shared/types";
-import type { HomeScope, HomeStarter, HomeSuggestion } from "../../../shared/home-suggestions.ts";
-import { locale, t } from "@/lib/i18n";
+import type { HomeStarter, HomeSuggestion } from "../../../shared/home-suggestions.ts";
+import { t } from "@/lib/i18n";
 
 type Agent = Resource<AgentConfig>;
 
@@ -20,26 +21,6 @@ export function routeTarget(agentId: string | undefined, o: { kumiId?: string; m
   return { kind: "kumi" };
 }
 
-/** 本体名加引号：「DTC 投放」（英文用 “…”） */
-const quoted = (names: string[]) => names.map((n) => t("「{name}」", { name: n })).join(locale() === "en" ? ", " : "");
-
-/**
- * 输入框下的一行（效果图 02）：「会按本体「DTC 投放」「达人营销」回答」。本体多于 2 个只写前两个和总数（「会按「A」「B」等 4 套本体回答」）；没有本体时 null。
- * 不再写「可用 2 个系统集成、6 个技能、2 个工具」（一致性审查附录 A-9：露出实现细节，用户要的是「按什么回答」，不是 Kumi 手里有几样东西）。
- */
-export function scopeLine(scope: HomeScope | null | undefined): string | null {
-  if (!scope) return null;
-  const names = scope.ontologies.map((o) => o.name);
-  const onto =
-    names.length === 0
-      ? null
-      : names.length <= 2
-        ? t("会按本体{names}回答", { names: quoted(names) })
-        : // 「等 4 个回答」读起来像「4 个回答」（UX 审查 #28）：写成「等 4 套本体」
-          t("会按{names}等 {n} 套本体回答", { names: quoted(names.slice(0, 2)), n: names.length });
-  return onto;
-}
-
 /**
  * 「试试」里放哪些（一致性审查附录 A-5：同一屏只留一处主入口）：新工作空间显示「先让 Kumi 认识你的业务」卡（新建本体 / 接入数据）时，
  * 「试试」只放问题，不再放同样指向新建本体、接入数据的两条起步建议。
@@ -52,7 +33,7 @@ export function homeSuggestionsFor(list: readonly HomeSuggestion[], o: { onboard
 export type SuggestionView = {
   key: string;
   text: string;
-  /** 第二行的来源：本体 · X / 接着最近的会话 / 你建的自动规则 / 新建本体 / 上传文件 / 接入数据 / 常见问题 */
+  /** 第二行的来源：接着最近的会话 / 你建的自动规则 / 新建本体 / 上传文件 / 接入数据 / 常见问题；按本体出的问题没有（空串，不显示第二行） */
   source: string;
   icon: "ontology" | "session" | "rule" | "upload" | "connect" | "about";
   /** prompt：填进输入框；session：打开那个会话；upload：填进输入框并打开选文件 */
@@ -70,7 +51,7 @@ const STARTER_TEXT: Record<HomeStarter, () => { text: string; source: string }> 
 export function suggestionView(s: HomeSuggestion): SuggestionView {
   switch (s.kind) {
     case "ontology":
-      return { key: `o:${s.ontologyId}:${s.text}`, text: s.text, source: t("本体 · {name}", { name: s.ontologyName }), icon: "ontology", action: { kind: "prompt", text: s.text } };
+      return { key: `o:${s.ontologyId}:${s.text}`, text: s.text, source: "", icon: "ontology", action: { kind: "prompt", text: s.text } };
     case "session":
       return { key: `s:${s.sessionId}`, text: t("接着做：{name}", { name: s.name }), source: t("接着最近的会话"), icon: "session", action: { kind: "session", sessionId: s.sessionId } };
     case "rule": {

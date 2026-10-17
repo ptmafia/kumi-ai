@@ -20,7 +20,8 @@ const metricTitle = (m: NonNullable<CardSourceInfo["metric"]>, loc: Locale) => (
 
 export function sourceLabel(s: CardSourceInfo, loc: Locale = locale()): string {
   // 默认口径确认过了：确认前算的卡片也不再写「默认口径」（确认不改定义，数是一样的）
-  if (s.metric) return metricSourceLabel({ ...s.metric, title: metricTitle(s.metric, loc), ...(s.metric.defaultBasis && basisConfirmed() ? { defaultBasis: undefined } : {}) }, loc);
+  // 版本号不上卡片（乔布斯评审 P2-3）：只在「怎么算的」的技术细节里
+  if (s.metric) return metricSourceLabel({ ...s.metric, title: metricTitle(s.metric, loc), ...(s.metric.defaultBasis && basisConfirmed() ? { defaultBasis: undefined } : {}) }, loc, { versions: false });
   // 工具步骤名是服务端存的中文（「查询对象」）：按界面语言翻，字典里没有的原样
   // 本体动作的标签是「本体动作 · 动作名」（server/ontology/action-tools.ts）：框架文字按界面语言，动作名原样
   const action = s.label.startsWith(ACTION_PREFIX) ? s.label.slice(ACTION_PREFIX.length) : null;

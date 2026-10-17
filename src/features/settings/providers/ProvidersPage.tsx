@@ -20,7 +20,7 @@ import { ResourceRow } from "@/components/ResourceRow";
 import { Button } from "@/components/ui/button";
 import { SettingsHeader } from "../SettingsHeader";
 import { ProviderDrawer } from "./ProviderDrawer";
-import { providerDeleteImpact, providerPills, testFailureText, testSuccessText } from "./providerForm";
+import { inheritedRow, isInheritedResource, providerDeleteImpact, providerPills, testFailureText, testSuccessText } from "./providerForm";
 import { isKumiProvider } from "@/features/agents/runtime";
 import type { KumiModelOption } from "../../../../shared/billing/models.ts";
 
@@ -188,13 +188,42 @@ export function ProvidersPage({ data, refresh, openAdd }: { data: Bootstrap; ref
               />
             );
           })}
-          {providers.filter((p) => !isKumiProvider(p)).map((p) => (
+          {/* 沿用别的空间的模型（server/provider-inherit.ts）：只读，人话说明来自哪里；只能设为默认、删除 */}
+          {providers.filter(isInheritedResource).map((p) => {
+            const row = inheritedRow(p, { isDefault: p.id === defaultProvider?.id, owner, explicitDefault: data.settings.defaultProviderId === p.id });
+            return (
+              <ResourceRow
+                key={p.id}
+                icon={<KIND_ICON.provider />}
+                name={p.name}
+                description={{ text: row.description, tone: "muted", mono: false }}
+                pills={row.pills}
+                usage={providerUsageText(p, data.resources, p.id === kumiProviderId)}
+                primary={null}
+                menu={row.menu.map((k) =>
+                  k === "default"
+                    ? { key: "default", label: t("设为默认模型"), onSelect: () => void makeDefault(p) }
+                    : {
+                        key: "delete",
+                        label: t("删除"),
+                        destructive: true,
+                        onSelect: () => {
+                          shown.current = p;
+                          setDeleting(p);
+                        },
+                      },
+                )}
+                menuLabel={t("更多操作 · {name}", { name: p.name })}
+              />
+            );
+          })}
+          {providers.filter((p) => !isKumiProvider(p)).filter((p) => !isInheritedResource(p)).map((p) => (
             <ResourceRow
               key={p.id}
               icon={<KIND_ICON.provider />}
               name={p.name}
-              // 接口地址只给所有者看（非所有者拿到的数据里没有它，界面扫描 M3）
-              description={{ text: [p.data?.model, p.data?.baseUrl].filter(Boolean).join(" · "), tone: "muted", mono: true }}
+              // 列表只写连接名与人话状态：服务商给的模型名、接口地址收进详情（乔布斯评审 P0-2「界面不露供应商名」；地址本来就只给所有者，界面扫描 M3）
+              description={{ text: "", tone: "muted", mono: true }}
               pills={[...(p.id === defaultProvider?.id ? [{ tone: "ok" as const, icon: "check" as const, label: t("默认模型") }] : []), ...providerPills(p, { withProtocol: false })]}
               usage={providerUsageText(p, data.resources, p.id === kumiProviderId)}
               primary={

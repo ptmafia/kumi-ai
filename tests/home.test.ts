@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { greeting } from "../src/features/home/greeting.ts";
-import { homeSuggestionsFor, routeTarget, scopeLine, suggestionView } from "../src/features/home/homeModel.ts";
+import { homeSuggestionsFor, routeTarget, suggestionView } from "../src/features/home/homeModel.ts";
 import { buildPrefill } from "../src/features/home/kumiBuild.ts";
 import { composeSuggestions } from "../shared/home-suggestions.ts";
 
@@ -27,14 +27,6 @@ test("routeTarget：没给或是 Kumi → 问 Kumi；能 @ 的 → 预先 @ 它�
   assert.deepEqual(routeTarget("draft_or_gone", o), { kind: "kumi" }, "草稿、看不到、删了的不预选，也不当会话的 Agent");
 });
 
-test("scopeLine：只写按本体「…」回答，不写可用几个技能、工具（一致性审查附录 A-9）；多于 2 个本体写总数；没有本体时 null", () => {
-  assert.equal(scopeLine({ ontologies: [{ id: "o1", name: "DTC 投放" }, { id: "o2", name: "达人营销" }], integrations: 2, skills: 6, tools: 0 }), "会按本体「DTC 投放」「达人营销」回答");
-  assert.equal(scopeLine({ ontologies: [], integrations: 0, skills: 6, tools: 2 }), null);
-  assert.equal(scopeLine({ ontologies: [{ id: "a", name: "A" }, { id: "b", name: "B" }, { id: "c", name: "C" }], integrations: 0, skills: 0, tools: 0 }), "会按「A」「B」等 3 套本体回答", "UX 审查 #28");
-  assert.equal(scopeLine({ ontologies: [], integrations: 0, skills: 0, tools: 0 }), null);
-  assert.equal(scopeLine(null), null);
-});
-
 test("composeSuggestions：有已发布本体时 基准问题（各本体轮流，≤2）→ 接着最近的会话 → 你建的自动规则 → 再用基准问题补满 4 条", () => {
   const ontologies = [
     { ontologyId: "o1", ontologyName: "DTC 投放", questions: ["双 11 各渠道 ROAS（平台口径）", "上周花费多少", "退款率"] },
@@ -54,9 +46,9 @@ test("composeSuggestions：还没有已发布的本体（新用户）——新�
   assert.deepEqual(withSession.map((s) => s.kind), ["starter", "session", "starter", "starter"]);
 });
 
-test("suggestionView：每条写来源；会话打开原会话，上传文件同时打开选文件，其余填进输入框", () => {
+test("suggestionView：有来源的写来源（按本体出的问题不写「本体 · X」，乔布斯评审 2026-10-17）；会话打开原会话，上传文件同时打开选文件，其余填进输入框", () => {
   const o = suggestionView({ kind: "ontology", text: "双 11 各渠道 ROAS", ontologyId: "o1", ontologyName: "DTC 投放" });
-  assert.equal(o.source, "本体 · DTC 投放");
+  assert.equal(o.source, "");
   assert.deepEqual(o.action, { kind: "prompt", text: "双 11 各渠道 ROAS" });
   const s = suggestionView({ kind: "session", sessionId: "s1", name: "10 月投放复盘" });
   assert.equal(s.text, "接着做：10 月投放复盘");

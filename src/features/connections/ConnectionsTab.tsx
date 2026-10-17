@@ -214,7 +214,8 @@ export function ConnectionsTab({ kind, data, refresh, routeId }: { kind: ConnKin
                     </>
                   )
                 }
-                usage={usageText(agentsUsing(r, data.resources).length)}
+                // 没有 Agent 绑定时不写「未使用」：Kumi 直接用工作空间里的 MCP 与工具（同技能页 UX 审查 #12；乔布斯评审 P2-9）
+                usage={((n) => (n ? usageText(n) : undefined))(agentsUsing(r, data.resources).length)}
                 primary={{
                   label: actionLabel(primary, r, role),
                   onClick: () => run(primary, r),

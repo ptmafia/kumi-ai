@@ -29,7 +29,7 @@ const anomaly = (over: Partial<Extract<TodayData, { kind: "anomaly" }>> = {}): T
   todayItem({ kind: "anomaly", ontologyId: "o1", metric: "platform_roas", metricTitle: "ROAS（平台口径）", day: "2026-10-16", value: 2.1, mean: 2.5629, change: -0.1806, changePct: 18.06, z: -3.1, baseDays: 7, format: "ratio", better: "up", provenance: PROV, at: NOW, ...over });
 const stockOut = todayItem({ kind: "stock", ontologyId: "o1", product: "银灰跑鞋", handle: "runner-grey", level: "out", available: 0, variants: 4, outVariants: 4, threshold: 5, record: "10 月主推", at: NOW });
 const stockLow = todayItem({ kind: "stock", ontologyId: "o1", product: "真丝连衣裙", handle: "silk-dress", level: "low", available: 3, variants: 2, outVariants: 0, threshold: 5, record: "10 月主推", at: NOW });
-const rule = (prepared?: number) => todayItem({ kind: "rule", ruleId: "r1", ontologyId: "o1", title: "主推缺货提醒", typeName: "campaign", typeTitle: "广告活动", count: 3, names: ["春季拉新 A", "品牌词 B", "再营销 C"], ...(prepared ? { prepared, sessionId: "s1" } : {}), at: NOW - 3600_000 });
+const rule = (prepared?: number) => todayItem({ kind: "rule", ruleId: "r1", ontologyId: "o1", title: "主推缺货提醒", typeName: "campaign", typeTitle: "广告活动", count: 3, objects: [{ oid: "o_a", title: "春季拉新 A" }, { oid: "o_b", title: "品牌词 B" }, { oid: "o_c", title: "再营销 C" }], ...(prepared ? { prepared, sessionId: "s1" } : {}), at: NOW - 3600_000 });
 const goal = (status: "behind" | "exceeded" | "met" | "at_risk", o: Partial<Extract<TodayData, { kind: "goal" }>> = {}) =>
   todayItem({ kind: "goal", ontologyId: "o1", goal: "10 月 ROAS", metric: "ROAS（平台口径）", status, direction: "at_least", target: 2.5, actual: 2.67, projected: null, daysLeft: 14, format: "ratio", at: NOW, ...o });
 const pending = todayItem({ kind: "pending", reviews: [{ id: "rv1", name: "暂停春季拉新 A" }], prepared: [], paused: [], at: NOW });
@@ -110,13 +110,19 @@ test("句子：每类一句话 + 出处行 + 一两个操作；中英日都有�
       assert.deepEqual(todayUnbacked(it, { tr: tr(locale), locale, now: NOW, timeZone: "Asia/Shanghai" }), [], `${it.kind} ${locale}: ${v.title} / ${v.detail}`);
       if (locale !== "zh") assert.doesNotMatch(v.title + v.detail + v.actions.map((a) => a.label).join(""), /today::/, "语境前缀不露出");
     }
-  assert.equal(view(anomaly()).title, "昨天 ROAS（平台口径） 2.10，比前 7 天均值 2.56 低 18.1%");
-  assert.match(view(anomaly()).detail, /^ROAS（平台口径） · 实时.*Meta · 10\/16 与前 7 天比$/);
+  // 口径只在「怎么算的」里说一次；出处行不写版本号
+  assert.equal(view(anomaly()).title, "昨天 ROAS 2.10，比前 7 天均值 2.56 低 18.1%");
+  assert.equal(view(anomaly()).detail, "Meta · 10/16 与前 7 天比");
   assert.equal(view(stockOut).title, "主推商品「银灰跑鞋」缺货了");
-  assert.equal(view(rule()).title, "「主推缺货提醒」提醒了 3 个广告活动：春季拉新 A、品牌词 B 等 3 个");
+  // 标题只写结论，名字进展开的名单
+  assert.equal(view(rule()).title, "3 个广告活动：主推缺货提醒");
+  assert.deepEqual(view(rule()).list, ["春季拉新 A", "品牌词 B", "再营销 C"]);
+  assert.equal(view(rule()).detail, "来自你的提醒 · 08:30");
   assert.deepEqual(view(rule()).actions.map((a) => a.label), ["看看", "准备暂停"]);
   assert.deepEqual(view(rule(2)).actions.map((a) => [a.label, "route" in a ? a.route : null]), [["看看", { name: "chat", sessionId: "s1" }], ["去确认", { name: "chat", sessionId: "s1" }]]);
-  assert.equal(view(goal("met")).title, "「10 月 ROAS」已达成：ROAS（平台口径） 2.67，目标 2.50");
+  // 数字在前半句，目标名在出处行
+  assert.equal(view(goal("met")).title, "ROAS 2.67，已达成目标 2.50");
+  assert.equal(view(goal("met")).detail, "「10 月 ROAS」 · 还剩 14 天");
   assert.equal(view(pending).title, "「暂停春季拉新 A」在等你评审");
   assert.equal(view(anomaly(), "en").title.startsWith("Yesterday"), true, view(anomaly(), "en").title);
 });

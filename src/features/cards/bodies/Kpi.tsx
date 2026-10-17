@@ -4,9 +4,21 @@ import { formatChange, formatNumber } from "../format";
 import { cn } from "@/lib/utils";
 import { t } from "@/lib/i18n";
 
+const norm = (s: string) => s.replace(/[\s（）()]/g, "").toLowerCase();
+/**
+ * 只有一项、标签就是卡片标题（或标题「花费 · Meta」的第一段）时不再重复写标签（乔布斯评审 P2-2：「花费 · Meta」下面 KPI 又写「花费」）；
+ * 标签仍给读屏。
+ */
+export function kpiLabelRedundant(items: readonly { label: string }[], title: string | undefined): boolean {
+  if (items.length !== 1 || !title) return false;
+  const label = norm(items[0].label);
+  return !!label && (norm(title) === label || norm(title.split(/\s*[·・|｜]\s*/)[0] ?? "") === label);
+}
+
 /** 指标卡：1–6 项，有对比时算变化率并按 goodWhen 着色（颜色之外带箭头，不只靠颜色）。降级时显示成「标签：值」列表。 */
 export function KpiBody({ card, degraded }: BodyProps<"kpi">) {
   const items = card.data.items;
+  const quiet = kpiLabelRedundant(items, card.title);
   if (degraded)
     return (
       <dl className="m-0 grid grid-cols-[minmax(0,max-content)_minmax(0,1fr)] gap-x-4 gap-y-1 text-ui">
@@ -29,7 +41,7 @@ export function KpiBody({ card, degraded }: BodyProps<"kpi">) {
         const Icon = change === null || change === 0 ? Minus : change > 0 ? ArrowUpRight : ArrowDownRight;
         return (
           <li key={k} className="flex min-w-0 flex-col gap-1 rounded-md bg-surface-2 px-3 py-2.5">
-            <span className="break-words text-caption text-ink-3">{i.label}</span>
+            <span data-kpi-label className={quiet ? "sr-only" : "break-words text-caption text-ink-3"}>{i.label}</span>
             <span className="break-all text-title-sm font-semibold text-ink tabular-nums">{formatNumber(i.value, i.unit)}</span>
             {i.compare && (
               <span className="flex flex-wrap items-center gap-x-1 text-caption text-ink-3">

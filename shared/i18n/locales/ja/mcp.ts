@@ -151,5 +151,7 @@ const dict: Record<string, string> = {
   "（默认口径）": "（既定の基準）",
   "，前 {n} 个合计 {total}": "、上位 {n} 件の合計 {total}",
   "，合计 {total}": "、合計 {total}",
+  "包括没有{numerator}的": "{numerator}がないものも含める",
+  "只比较了{numerator}不为 0、{denominator}不低于 {threshold} 的 {kept} 个{dimension}，没比 {zero} 个没有{numerator}的": "{numerator}が 0 でなく{denominator}が {threshold} 以上の{dimension} {kept} 件だけを比べ、{numerator}がない {zero} 件は比べていません",
 };
 export default dict;

@@ -788,5 +788,16 @@ const dict: Record<string, string> = {
   "确认过期了：请用刚才的内容重新提交「{name}」，我来确认。": "The confirmation expired. Please submit “{name}” again with the same content and I'll confirm it.",
   "这张确认卡已经过期或处理过了，你刚才的选择没有生效；需要的话在对话里让 Kumi 重新提交": "This confirmation has already expired or been handled, so your choice didn't take effect. Ask Kumi in the chat to submit it again if you still need it.",
   "按标准建的只读集成：填好凭据、试调用通过后会自动发布，Kumi 马上就能用": "A read-only integration built to the standard: once the credentials are in and a test call passes it's published automatically, so Kumi can use it right away",
+        "比哪些{dimension}": "Which {dimension} to compare",
+    "排名要比哪些{dimension}？": "Which {dimension} should the ranking compare?",
+  "只比有{numerator}的": "Only those with {numerator}",
+  "包括没有{numerator}的": "Include those with no {numerator}",
+  "排名时包括没有{numerator}的{dimension}，按这个重算": "Include {dimension} with no {numerator} in the ranking and recalculate",
+  "看 {n} 个没有{numerator}的{dimension}": "See the {n} {dimension} with no {numerator}",
+  "把刚才排名时没比的、没有{numerator}的 {n} 个{dimension}列出来": "List the {n} {dimension} with no {numerator} that were left out of the ranking",
+  "{denominator} ≥ {threshold} 且有{numerator}的 {kept} 个": "{kept} with {denominator} ≥ {threshold} and some {numerator}",
+  "{n} 个没有{numerator}的": "{n} with no {numerator}",
+  "{n} 个{denominator}不到门槛的": "{n} below the {denominator} threshold",
+  "另外 {list}单独列，不混进排名": "{list} are listed separately, not ranked",
 };
 export default dict;

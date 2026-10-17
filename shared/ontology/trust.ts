@@ -29,6 +29,10 @@ export type TrustObject = { oid: string; title: string; type: string; detail?: R
  * 按主推记录认的对象：record = resolve_entity 直接按记录给出；pick = 同名几件里按记录选了一件；
  * auto = 用户问主推、compute_metric 没加筛选，自动换成主推那件；filter = 筛选写的是主推记录，换成它关联的对象
  */
+/**
+ * 排名 / 筛选时比率指标只比较了有意义的样本（UX 北极星 ⑤）：分子为 0 的、分母不到门槛的没比。numerator / denominator / dimension 是业务名
+ */
+export type TrustSample = { threshold: number; zeroNumerator: number; belowThreshold: number; kept: number; of: number; numerator: string; denominator: string; dimension: string };
 export type TrustFeatured = { via: "record" | "pick" | "auto" | "filter"; record?: TrustRecord; picked: TrustObject[]; alternatives: TrustObject[] };
 /** 口径族里替用户选了一个：memory 个人记忆里的偏好 · skipped 用户跳过了选择 · nobody 没人能回答 · doc 按资产里写的标准 */
 export type TrustBasis = { why: "memory" | "skipped" | "nobody" | "doc"; term: string; chosen: { name: string; label: string }; alternatives: { name: string; label: string }[] };
@@ -55,6 +59,7 @@ export type MetricTrustDetails = {
   /** 这次的筛选（维度标题 + 原始值；对象编号在出处里换成名字） */
   filters?: { key: string; title: string; values: string[] }[];
   featured?: TrustFeatured;
+  sample?: TrustSample;
   basis?: TrustBasis;
 };
 export type ResolveTrustDetails = { kind: "resolve_trust"; v: 1; featured: TrustFeatured };
@@ -241,7 +246,9 @@ export const periodIncludesToday = (arg: string): boolean | null => (/^last_\d+_
 export type Assumption =
   | { kind: "basis"; key: string; term: string; chosen: string; why: TrustBasis["why"]; options: string[] }
   | { kind: "period"; key: string; arg: string; from: string; to: string; timezone?: string; tzSource?: MetricTrustDetails["period"]["tzSource"]; weekStart?: "monday" | "sunday"; weekFixed?: true; /** 含不含今天（按取数时间在时区里的「今天」算；算不出时界面按预设推） */ includesToday?: boolean; /** 原本写到哪天、截到了今天 */ clippedFrom?: string; options: string[] }
-  | { kind: "featured"; key: string; picked: TrustObject[]; record?: TrustRecord; via: TrustFeatured["via"]; options: TrustObject[] };
+  | { kind: "featured"; key: string; picked: TrustObject[]; record?: TrustRecord; via: TrustFeatured["via"]; options: TrustObject[] }
+  /** 排名 / 筛选只比较了有意义的样本：没比的有几个、为什么；可改成「包括没有{分子}的」 */
+  | ({ kind: "sample"; key: string } & TrustSample);
 
 /** 一次工具调用（界面上的步骤）：结果是模型看到的那段文字（开头可能有 [step:…]），details 只给界面 */
 export type TrustCall = { /** 工具调用编号（卡片 $ref 引用它） */ id?: string; tool: string; args: Record<string, unknown>; result?: string; details?: unknown; ok: boolean };
@@ -318,6 +325,7 @@ export function assumptionsOf(calls: TrustCall[]): Assumption[] {
   const basis: Assumption[] = [];
   const featured: Assumption[] = [];
   const period: Assumption[] = [];
+  const sample: Assumption[] = [];
   const seen = new Set<string>();
   const add = (list: Assumption[], a: Assumption) => {
     if (seen.has(a.key)) return;
@@ -327,6 +335,7 @@ export function assumptionsOf(calls: TrustCall[]): Assumption[] {
   for (const { c, trust, value } of metrics) {
     if (!trust || !value) continue;
     if (trust.basis) add(basis, { kind: "basis", key: `basis:${trust.basis.term}:${trust.basis.chosen.name}`, term: trust.basis.term, chosen: trust.basis.chosen.label, why: trust.basis.why, options: trust.basis.alternatives.map((a) => a.label) });
+    if (trust.sample) add(sample, { kind: "sample", key: `sample:${trust.sample.dimension}:${trust.sample.threshold}:${trust.sample.zeroNumerator}:${trust.sample.belowThreshold}`, ...trust.sample });
     if (trust.featured?.picked.length) {
       const f = trust.featured;
       add(featured, { kind: "featured", key: `featured:${f.picked.map((p) => p.oid).join(",")}`, picked: f.picked, ...(f.record ? { record: f.record } : {}), via: f.via, options: f.alternatives });
@@ -369,5 +378,5 @@ export function assumptionsOf(calls: TrustCall[]): Assumption[] {
     if (!f.picked.length || !f.picked.some((p) => used.has(p.oid))) continue;
     add(featured, { kind: "featured", key: `featured:${f.picked.map((p) => p.oid).join(",")}`, picked: f.picked, ...(f.record ? { record: f.record } : {}), via: f.via, options: f.alternatives });
   }
-  return [...basis, ...featured, ...period].slice(0, ASSUMPTIONS_MAX);
+  return [...basis, ...featured, ...sample, ...period].slice(0, ASSUMPTIONS_MAX);
 }

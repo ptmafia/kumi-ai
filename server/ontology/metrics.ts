@@ -109,6 +109,31 @@ export function rankRows(
   if (out.topTotal && top[0].currency) out.topTotal.currency = top[0].currency;
   return out;
 }
+
+/**
+ * 排名 / 筛选时比率指标只比较有意义的样本（UX 北极星 ⑤「懂你」，feat/ux-sensible-defaults）：「上周 ROAS 最差的 3 个」给出的是 39 个零转化活动里花费
+ * 最多的 3 个（r8 q5）。分子为 0（花了钱、没有转化）的单独成组不参与比较；分母太小的（不到这次各分组分母中位数的 20%）也不比——一两块钱的活动
+ * ROAS 不说明问题。门槛按这次的数据分布确定性地算，写进结果和「我替你做了这些选择」。剩下的不够 need 个、或没有可排除的：不改（返回 null）。
+ */
+export type SampleRule = { threshold: number; zeroNumerator: number; belowThreshold: number; kept: number; of: number };
+export function meaningfulSample(rows: MetricRow[], need: number): { rows: MetricRow[]; rule: SampleRule } | null {
+  const valued = rows.filter((r) => typeof r.numerator === "number" && typeof r.denominator === "number" && r.denominator > 0 && r.value !== null && r.value !== undefined);
+  if (valued.length < 2) return null;
+  const dens = valued.map((r) => r.denominator as number).sort((a, b) => a - b);
+  const mid = dens.length % 2 ? dens[(dens.length - 1) / 2] : (dens[dens.length / 2 - 1] + dens[dens.length / 2]) / 2;
+  const raw = mid * 0.2;
+  // 门槛取整到好读的位数（≥ 10 取整数，否则两位小数）
+  const threshold = raw >= 10 ? Math.round(raw) : Math.round(raw * 100) / 100;
+  const zero = valued.filter((r) => r.numerator === 0);
+  const low = valued.filter((r) => r.numerator !== 0 && (r.denominator as number) < threshold);
+  if (!zero.length && !low.length) return null;
+  const out = new Set([...zero, ...low]);
+  const kept = valued.filter((r) => !out.has(r));
+  if (kept.length < Math.max(1, need)) return null;
+  const empty = rows.filter((r) => !valued.includes(r));
+  return { rows: [...kept, ...empty], rule: { threshold, zeroNumerator: zero.length, belowThreshold: low.length, kept: kept.length, of: valued.length } };
+}
+
 export type Note = { message: string; params?: Params };
 
 export type MetricResult = {

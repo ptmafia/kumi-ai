@@ -151,5 +151,7 @@ const dict: Record<string, string> = {
   "（默认口径）": " (default definition)",
   "，前 {n} 个合计 {total}": ", top {n} total {total}",
   "，合计 {total}": ", total {total}",
+  "包括没有{numerator}的": "Include those with no {numerator}",
+  "只比较了{numerator}不为 0、{denominator}不低于 {threshold} 的 {kept} 个{dimension}，没比 {zero} 个没有{numerator}的": "Compared only the {kept} {dimension} with {numerator} above 0 and {denominator} of at least {threshold}; left out {zero} with no {numerator}",
 };
 export default dict;

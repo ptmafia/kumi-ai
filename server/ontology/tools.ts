@@ -26,7 +26,7 @@ import { inLocale, ownerSentences, say, segmentSentence } from "../../shared/ont
 import { catalogOf } from "./catalog.ts";
 import { metricTrustOf, newMetricTrace, periodApplies, resolveTrustOf, type MetricResultTrace } from "./trust.ts";
 import type { ResolveTrustDetails } from "../../shared/ontology/trust.ts";
-import { computeMetric, contextFilters, declaredDimension, dimensionHow, dimensionTitle, findMetric, rankOptions, rankRows, resolveDimension, type MetricResult, type MetricTotal, type RankTies } from "./metrics.ts";
+import { computeMetric, contextFilters, declaredDimension, dimensionHow, dimensionTitle, findMetric, meaningfulSample, rankOptions, rankRows, resolveDimension, type MetricResult, type MetricRow, type MetricTotal, type RankTies, type SampleRule } from "./metrics.ts";
 import { findSegment, segmentMembers } from "./segments.ts";
 import { resolveEntity, RESOLVE_CONTEXT_MAX, type ResolveResult } from "./resolve.ts";
 import { noteMetricComputed, recordGap } from "./gaps.ts";
@@ -432,6 +432,7 @@ const metricParams = Type.Object({
     }),
   ),
   limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100, description: "排名只要前几个（配合 order；「最差的 3 个」写 3）：rows 只留前 N 个、带名次 rank，并给这 N 个的合计 topTotal" })),
+  sample: Type.Optional(Type.Literal("all", { description: "比率指标排名 / 筛选时默认只比较有意义的分组（分子不为 0、分母够量，结果的 sample 写明排除了什么）；用户要看全部（包括没有转化的）时写 \"all\"" })),
 });
 
 // ---------------------------------------------------------------- describe_ontology
@@ -769,6 +770,8 @@ export type MetricArgs = {
   /** 排名：按值排序（asc 最差 / 最少在前）；limit 只留前 N 个并给合计 topTotal */
   order?: "asc" | "desc";
   limit?: number;
+  /** 排名 / 筛选时比率指标默认只比较有意义的样本（分子不为 0、分母够量）；"all" = 全部都比（用户要看没有转化的） */
+  sample?: "all";
 };
 
 const HAVING: Record<string, (a: number, b: number) => boolean> = { ">": (a, b) => a > b, ">=": (a, b) => a >= b, "<": (a, b) => a < b, "<=": (a, b) => a <= b };
@@ -876,6 +879,15 @@ export async function metricResult(ctx: Context, rt: OntologyRuntime, params: Me
   if (o.trace?.compute.featured && !o.trace.featured) o.trace.featured = { via: "filter", ...o.trace.compute.featured, alternatives: [] };
   // 列名单（谁超过 1000）：服务端按值筛、从高到低排，模型照着列（走查 11 严重 4：从 20 行里自己挑，漏了 M1014 ¥1,009）
   const having = params.having && HAVING[params.having.op] && Number.isFinite(params.having.value) && params.groupBy?.length ? params.having : null;
+  const order = params.groupBy?.length ? (params.order ?? (params.limit ? "desc" : undefined)) : undefined;
+  const limit = order && params.limit && Number.isFinite(params.limit) ? Math.min(100, Math.max(1, Math.floor(params.limit))) : undefined;
+  // 排名 / 筛选：比率指标只比较有意义的样本（UX 北极星 ⑤：「ROAS 最差的 3 个」给的是 39 个零转化活动里花费最多的 3 个）。
+  // 分子为 0 的、分母不到中位数 20% 的不比，排除了什么写进结果、选择块（可改成「包括没有转化的」）；普通合计不受影响
+  const sample = (order || having) && params.sample !== "all" ? sampleOf(rt, res, params.groupBy ?? [], limit ?? 1) : null;
+  if (sample) {
+    res.rows = sample.rows;
+    if (o.trace) o.trace.sample = sample.info;
+  }
   if (having) {
     const all = res.rows.length;
     res.rows = res.rows.filter((r) => r.value !== null && HAVING[having.op](r.value, having.value)).sort((a, b) => (b.value ?? 0) - (a.value ?? 0));
@@ -884,8 +896,6 @@ export async function metricResult(ctx: Context, rt: OntologyRuntime, params: Me
   // 分组结果按值从高到低的名单、问题里的阈值上下各几个（门槛 H01-2：模型自己数「几个在 2 以上」数错）；按时间拆的不排
   const valueRanks = params.groupBy?.length && !params.grain ? valueRanking(res.rows, questionThresholds(o.userText ?? "")) : null;
   // 排名（「上周 ROAS 最差的 3 个活动」）：服务端排好、给名次与前 N 个的合计，模型不用自己挑、自己加
-  const order = params.groupBy?.length ? (params.order ?? (params.limit ? "desc" : undefined)) : undefined;
-  const limit = order && params.limit && Number.isFinite(params.limit) ? Math.min(100, Math.max(1, Math.floor(params.limit))) : undefined;
   let ranking: { order: "asc" | "desc"; limit?: number; of: number; unranked: number; ties?: RankTies } | null = null;
   let topTotal: MetricTotal | undefined;
   if (order) {
@@ -906,7 +916,9 @@ export async function metricResult(ctx: Context, rt: OntologyRuntime, params: Me
     metric: { ...rest.metric, ...(synonyms.length ? { synonyms } : {}) },
     source: metricSourceLabel(res.provenance, o.locale ?? "zh"),
     ...(valueRanks ?? {}),
+    ...(sample ? { sample: sample.info } : {}),
     answerNotes: [
+      ...(sample ? [sampleNote(sample.info)] : []),
       ...(featuredAuto ? [zh("用户问的是主推商品：已按今天生效的主推记录只算那件商品（filters 见 warnings 里的说明），不是全店；回答写明是哪件、按哪条记录定的")] : []),
       ...metricAnswerNotes(res),
       ...incompleteDayNotes(res),
@@ -937,6 +949,29 @@ export async function metricResult(ctx: Context, rt: OntologyRuntime, params: Me
     ...(currencyWarning ? { currencyWarning: inLang(currencyWarning.message, currencyWarning.params) } : {}),
     ...(sourceErrors?.length ? { sourceErrors: sourceErrors.map((x) => ({ source: x.source, code: x.code, message: inLang(x.message, x.params), ...(x.next ? { next: x.next } : {}) })) } : {}),
   };
+}
+
+/** 排名 / 筛选时排除了什么（结果的 sample，「我替你做了这些选择」也用） */
+export type SampleInfo = SampleRule & { numerator: string; denominator: string; dimension: string };
+
+function sampleOf(rt: OntologyRuntime, res: MetricResult, groupBy: string[], need: number): { rows: MetricRow[]; info: SampleInfo } | null {
+  const m = rt.metrics.get(res.metric.name);
+  const def = m?.def as { type?: string; numerator?: string; denominator?: string } | undefined;
+  if (!m || def?.type !== "ratio" || !def.numerator || !def.denominator || !groupBy.length || groupBy.includes("date")) return null;
+  const s = meaningfulSample(res.rows, need);
+  if (!s) return null;
+  const num = measureOf(rt, m, def.numerator);
+  const den = measureOf(rt, m, def.denominator);
+  const dimension = num ? dimensionTitle(rt, num.onType, groupBy[0]) : groupBy[0];
+  return { rows: s.rows, info: { ...s.rule, numerator: num?.title || def.numerator, denominator: den?.title || def.denominator, dimension } };
+}
+
+function sampleNote(x: SampleInfo): string {
+  const low = x.belowThreshold ? zh("、{n} 个{den}不到 {t}", { n: x.belowThreshold, den: x.denominator, t: x.threshold }) : "";
+  return zh(
+    "只比较了有意义的{dim}：{num}不为 0、{den}不低于 {t}（这次各{dim}{den}中位数的 20%）的 {kept} 个（共 {of} 个有{den}的）。没比的：{zero} 个{dim}花了{den}但{num}为 0{low}。回答里用一句话说明排除了什么（例如「另有 {zero} 个{dim}有{den}、没有{num}，没放进比较」），结尾给出下一步「看这 {zero} 个没有{num}的{dim}」；用户要看时用 sample: \"all\" 重算",
+    { dim: x.dimension, num: x.numerator, den: x.denominator, t: x.threshold, kept: x.kept, of: x.of, zero: x.zeroNumerator, low },
+  );
 }
 
 /** 选项的叫法在这句话里出现了没有：纯英文 / 数字按整词（「Meta」不认「Metadata」），其余按子串；至少两个字 */

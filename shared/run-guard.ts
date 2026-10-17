@@ -328,10 +328,28 @@ export function claimReminder(lang: "zh" | "en" | "ja", items: { claim: string; 
   const one = (x: { claim: string; fact: string }) => (lang === "en" ? `"${x.claim}" — actually: ${x.fact}` : lang === "ja" ? `「${x.claim}」——実際：${x.fact}` : `「${x.claim}」——实际：${x.fact}`);
   return CLAIM_REMINDERS[lang].head + items.slice(0, 5).map(one).join(lang === "en" ? "; " : "；") + (lang === "en" ? ". " : "。") + CLAIM_REMINDERS[lang].tail;
 }
+/**
+ * 排名 / 筛选只比较了有意义的样本，回答却没说排除了什么（懂你，feat/ux-sensible-defaults：排除之后不能静默）：补一轮重写。
+ * 外形与计数提醒相同（isCountReminder 一并认）
+ */
+export const SAMPLE_REMINDERS: Record<"zh" | "en" | "ja", { head: string; tail: string }> = {
+  zh: { head: "（提醒：这次排名只比较了有意义的", tail: "请在回答里用一句话说明排除了什么，结尾给出下一步「看这些没有的」，别的内容不变。只输出重写后的回答。）" },
+  en: { head: "(Reminder: this ranking compared only meaningful ", tail: "Add one sentence saying what was left out, and end with the next step to see them; keep everything else. Output only the rewritten answer.)" },
+  ja: { head: "（リマインダー：今回の順位は意味のある", tail: "何を外したかを一文で書き、最後に「それらを見る」という次の一手を添えてください。ほかはそのまま、書き直した回答だけを出力してください。）" },
+};
+export function sampleReminder(lang: "zh" | "en" | "ja", x: { zeroNumerator: number; belowThreshold: number; kept: number; numerator: string; denominator: string; dimension: string }): string {
+  const body =
+    lang === "en"
+      ? `${x.dimension} (${x.kept}); ${x.zeroNumerator} with ${x.denominator} but no ${x.numerator} were left out${x.belowThreshold ? `, and ${x.belowThreshold} below the ${x.denominator} threshold` : ""}, but the answer does not say so. `
+      : lang === "ja"
+        ? `${x.dimension}（${x.kept} 件）だけを比べ、${x.denominator}があって${x.numerator}がない ${x.zeroNumerator} 件${x.belowThreshold ? `と${x.denominator}が基準に届かない ${x.belowThreshold} 件` : ""}を外しましたが、回答に書かれていません。`
+        : `${x.dimension}（${x.kept} 个），另有 ${x.zeroNumerator} 个有${x.denominator}、没有${x.numerator}${x.belowThreshold ? `，${x.belowThreshold} 个${x.denominator}不到门槛` : ""}，没放进比较，回答里没说。`;
+  return SAMPLE_REMINDERS[lang].head + body + SAMPLE_REMINDERS[lang].tail;
+}
 /** 这段文字是不是计数 / 合计 / 出处 / 指标卡重写提醒 */
 export function isCountReminder(text: string | undefined | null): boolean {
   const t = (text ?? "").trim();
-  return !!t && [...Object.values(COUNT_REMINDERS), ...Object.values(TOTAL_REMINDERS), ...Object.values(GROUND_REMINDERS), ...Object.values(CARD_VALUE_REMINDERS), ...Object.values(CLAIM_REMINDERS)].some((r) => t.startsWith(r.head) && t.endsWith(r.tail));
+  return !!t && [...Object.values(COUNT_REMINDERS), ...Object.values(TOTAL_REMINDERS), ...Object.values(GROUND_REMINDERS), ...Object.values(CARD_VALUE_REMINDERS), ...Object.values(CLAIM_REMINDERS), ...Object.values(SAMPLE_REMINDERS)].some((r) => t.startsWith(r.head) && t.endsWith(r.tail));
 }
 
 /**

@@ -16,6 +16,7 @@
  * - 当前这一步滚出视野时，输入框上方的「正在做」细条（LiveStrip.tsx）接过取数进度的读屏播报（LiveAnnounceContext），这里不再重复播。
  * 不加新的动效：高度直接切换、内容淡入（Collapse，减少动态效果时直接切换）；运行中唯一在动的仍是署名头像的呼吸。
  */
+import { toolFailure } from "../../../shared/tool-error";
 import { createContext, memo, useContext, useId, useState, type ReactNode } from "react";
 import { Check, ChevronRight, Minus, X } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -26,7 +27,7 @@ import { firstSentence } from "./stepSummary";
 import { serverText } from "./serverText";
 import { formatElapsed, workingMs, type RunActivity } from "./runActivity";
 import { useNow } from "./RunStatus";
-import { groupSteps, workLayout, workStepNumber, type FailureOutcome, type WorkCardModel, type WorkRow } from "./workLayout";
+import { groupSteps, isDeclinedStep, isExpiredStep, workLayout, workStepNumber, type FailureOutcome, type WorkCardModel, type WorkRow } from "./workLayout";
 import { formatDuration, formatTokens } from "@/lib/format";
 import type { Step, StepProgress, StepStatus } from "./types";
 import { announceText, progressText } from "./toolProgress";
@@ -36,8 +37,45 @@ import { totalTokens } from "../../../shared/billing/credits";
 import { offLanguage, plainHumanText } from "../../../shared/human-text";
 import { runCreditsText } from "./stats";
 
+/**
+ * 「完成」里其实没做成（乔布斯评审 P0-6）：标题照实写、标记换成中性（不打绿勾）。按先后看：
+ *   - 有步骤被人在确认卡上拒绝（后来也没再做）：接入类兜底标题给「先不接「X」」，模型自己起的标题（set_task_title）也不当完成——
+ *     写「没继续：你拒绝了「<那一步>」」；
+ *   - 有最终没做成的步骤：「没接上「X」」/「没做完：<那一步>没做成」；
+ *   - 都做成了、但最后看到的集成还没连上（等人填凭据）：「还差一步：连接「X」」（模型起的标题按集成名写）。
+ * 拒绝的步骤不算失败（不进「N 个失败」），见 workLayout.isDeclinedStep。
+ */
+const CONNECT_TOOLS = new Set(["save_integration", "test_integration", "save_mcp", "test_mcp"]);
+
+export function notDoneOf(card: Pick<WorkCardModel, "state" | "failed"> & { declined?: number; expired?: number; rows?: WorkCardModel["rows"] }, task: TaskTitle | undefined): string | null {
+  if (card.state !== "done") return null;
+  const steps = (card.rows ?? []).flatMap((r) => r.steps.flatMap((s) => [s, ...(s.children ?? [])]));
+  const declined = card.declined ?? steps.filter(isDeclinedStep).length;
+  if (declined > 0) {
+    if (task?.declined) return task.declined;
+    const step = steps.filter(isDeclinedStep).at(-1);
+    return step ? t("没继续：你拒绝了「{step}」", { step: step.name }) : t("没继续：你拒绝了其中一步");
+  }
+  // 确认卡等到时限没人点：没有执行，不算失败（回答下面给「重新提交」，Transcript）
+  if ((card.expired ?? steps.filter(isExpiredStep).length) > 0) return t("没继续：确认过期了");
+  if (card.failed > 0) {
+    if (task?.undone) return task.undone;
+    if (task?.declined || task?.waiting) return null;
+    // 模型起的标题：接入这件事（集成的保存 / 试调用 / 集成动作）最终没做成才改写；别的个别步骤最终失败照旧只计入「N 个失败」
+    const step = steps.filter((s) => s.status === "error" && !isDeclinedStep(s) && !isExpiredStep(s) && (CONNECT_TOOLS.has(s.toolName) || !!s.integrationTool || !!s.needsConnection)).at(-1);
+    if (step) return t("没做完：「{step}」没做成", { step: step.name });
+  }
+  // 建好了、但最后看到的集成还没连上（等人填凭据）：不写「接入了」
+  if (card.failed > 0 && !task?.waiting) return null;
+  const last = steps.filter((s) => s.integration).at(-1);
+  if (last?.integration?.connected === false) return task?.waiting ?? t("还差一步：连接「{name}」", { name: last.integration.name });
+  return null;
+}
+
 /** 卡片标题（进行中 / 完成 / 没做完），输入框下的状态行也用它 */
-export function workTitle(card: Pick<WorkCardModel, "state" | "reason">, task: TaskTitle | undefined, who?: string): string {
+export function workTitle(card: Pick<WorkCardModel, "state" | "reason"> & { failed?: number; rows?: WorkCardModel["rows"] }, task: TaskTitle | undefined, who?: string): string {
+  const notDone = notDoneOf({ state: card.state, failed: card.failed ?? 0, rows: card.rows }, task);
+  if (notDone && !offLanguage(notDone, locale())) return notDone;
   switch (card.state) {
     case "running":
     case "waiting":
@@ -94,7 +132,11 @@ export const LiveAnnounceContext = createContext(false);
 const OutcomeContext = createContext<ReadonlyMap<string, FailureOutcome>>(new Map());
 
 /** 中途失败的那一步右侧写什么（中性小字）；最终没做成的写「没成功」（错误色） */
-const OUTCOME_TEXT: Record<FailureOutcome, () => string> = {
+/** 一步右侧的结局：失败后来怎样了，加上「没有执行」的两种——人拒绝了、确认过期了（中性小字，不算失败） */
+type ShownOutcome = FailureOutcome | "declined" | "expired";
+const OUTCOME_TEXT: Record<ShownOutcome, () => string> = {
+  declined: () => t("你拒绝了"),
+  expired: () => t("确认过期，没有执行"),
   retried: () => t("没成功，已重试"),
   worked_around: () => t("没成功，换了做法"),
   pending: () => t("没成功，正在处理"),
@@ -102,7 +144,7 @@ const OUTCOME_TEXT: Record<FailureOutcome, () => string> = {
 };
 
 /** 一步右侧的那一格：等你确认（警示色）、最终没做成（错误色）、中途失败（中性小字）、进行中、没做完，其余是用时 */
-function StatusText({ status, current, outcome, durationMs, total, queued }: { status: StepStatus; current: boolean; outcome?: FailureOutcome; durationMs?: number; /** 合并的一行：用时写「共 N」 */ total?: boolean; /** 临时子任务还在排队 */ queued?: boolean }) {
+function StatusText({ status, current, outcome, durationMs, total, queued }: { status: StepStatus; current: boolean; outcome?: ShownOutcome; durationMs?: number; /** 合并的一行：用时写「共 N」 */ total?: boolean; /** 临时子任务还在排队 */ queued?: boolean }) {
   const waitingFor = useContext(StepWaitingForContext);
   const base = "shrink-0 self-start whitespace-nowrap pt-px font-sans text-caption tabular-nums";
   if (queued && status === "running") return <span className={cn(base, "text-ink-4")} data-step-queued>{t("排队中")}</span>;
@@ -121,9 +163,12 @@ function StatusText({ status, current, outcome, durationMs, total, queued }: { s
 }
 
 /** 这一步的显示状态：中途失败（不是 final）的一步按完成显示，右侧写它后来怎样了 */
-function shownStatus(step: Step, outcomes: ReadonlyMap<string, FailureOutcome>): { status: StepStatus; outcome?: FailureOutcome } {
+function shownStatus(step: Step, outcomes: ReadonlyMap<string, FailureOutcome>): { status: StepStatus; outcome?: ShownOutcome } {
   if (step.status !== "error") return { status: step.status };
   const outcome = outcomes.get(step.id) ?? "final";
+  // 没有执行（人拒绝 / 确认过期）：中性，不按失败画
+  if (outcome === "final" && isDeclinedStep(step)) return { status: "done", outcome: "declined" };
+  if (outcome === "final" && isExpiredStep(step)) return { status: "done", outcome: "expired" };
   return outcome === "final" ? { status: "error", outcome } : { status: "done", outcome };
 }
 
@@ -149,7 +194,7 @@ function Line({
   text: ReactNode;
   status: StepStatus;
   current: boolean;
-  outcome?: FailureOutcome;
+  outcome?: ShownOutcome;
   reused?: boolean;
   durationMs?: number;
   total?: boolean;
@@ -465,8 +510,9 @@ export const WorkCard = memo(function WorkCard({
   // 用户自己点开的才是「运行详情」：模型思考的耗时、平台记录只在这里出现（与原来的步骤组一致）
   const details = expanded === true;
   const listId = useId();
-  const title = summary && card.state === "done" ? summary : workTitle(card, task, who);
-  const quiet = compact && card.state === "done" && !card.failed;
+  const notDone = notDoneOf(card, task);
+  const title = summary && card.state === "done" && !notDone ? summary : workTitle(card, task, who);
+  const quiet = compact && card.state === "done" && !card.failed && !notDone;
   const n = workStepNumber(card);
   // 只数最终没做成的（中途失败、Kumi 已经重试 / 换了做法的不算，workLayout.failureOutcomes）
   const failed = card.failed;
@@ -485,7 +531,7 @@ export const WorkCard = memo(function WorkCard({
     </>
   ) : (
     // 收起时也看得出有没做成的步骤（只数运行结束时仍没做成的）
-    [stepsText(card.rows.length), failed ? t("{n} 个失败", { n: failed }) : "", durationMs != null ? formatElapsed(durationMs) : ""].filter(Boolean).join(" · ")
+    [stepsText(card.rows.length), failed ? t("{n} 个失败", { n: failed }) : "", card.declined ? t("你拒绝了 {n} 步", { n: card.declined }) : "", card.expired ? t("{n} 步确认过期", { n: card.expired }) : "", durationMs != null ? formatElapsed(durationMs) : ""].filter(Boolean).join(" · ")
   );
   // 两步之间（没有进行中的一步）在想下一步：末尾一行写当前阶段（思考 / 深入思考 / 准备运行环境）
   const thinking = card.state === "running" && card.current < 0 && activity && (activity.kind === "think" || activity.kind === "reason" || activity.kind === "prepare") ? activity : null;
@@ -502,7 +548,7 @@ export const WorkCard = memo(function WorkCard({
         data-work-toggle
         className="relative hit-area group flex max-w-full min-w-0 items-center gap-2 self-start rounded-md text-left text-body outline-none focus-visible:shadow-focus"
       >
-        <HeadMark state={card.state} />
+        <HeadMark state={notDone ? "unmet" : card.state} />
         <span data-work-title data-work-quiet={quiet || undefined} className={cn("min-w-0 truncate transition-colors duration-fast", quiet && !open ? "sr-only" : card.state === "failed" ? "text-err-fg" : "text-ink-3 group-hover:text-ink-2")} title={title}>
           {title}
         </span>

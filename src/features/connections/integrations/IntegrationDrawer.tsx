@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { standardReadOnlyPlatform } from "../../../../shared/connect-first.ts";
 import { ArrowLeft, ArrowUpRight, Copy, MessagesSquare, MoreHorizontal } from "lucide-react";
 import { toast } from "sonner";
 import { api, put } from "@/api";
@@ -214,7 +215,14 @@ export function IntegrationDrawer({
             {BACK_LABEL[backLabelKey(back)]()}
           </Button>
         )}
-        <IntegrationStatusBar resource={resource} canEdit={can.edit} onPublish={() => setPublishMode("publish")} onUnpublish={() => setPublishMode("unpublish")} />
+        <IntegrationStatusBar
+          resource={resource}
+          canEdit={can.edit}
+          onPublish={() => setPublishMode("publish")}
+          onUnpublish={() => setPublishMode("unpublish")}
+          // 从对话里点「去连接」来的、按标准建的只读集成：填好凭据会自动发布（r13：确认写明，不再让人找「发布」）
+          autoPublish={!!back && backLabelKey(back) === "chat" && !!standardReadOnlyPlatform((d.actions ?? []) as never)}
+        />
         <Tabs value={tab} onValueChange={(v) => setTab(v as IntegrationDrawerTab)} className="mt-3">
           <TabsList aria-label={t("详情分页")} className="-mx-5 mb-4 px-3">
             <TabsTrigger value="overview">{t("概览")}</TabsTrigger>

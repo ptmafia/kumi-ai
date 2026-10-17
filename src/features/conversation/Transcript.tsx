@@ -43,7 +43,7 @@ import { InterruptedItem, NoticeLine, PublishFailedCard, ReconnectingLine, RuleN
 import { publishFailureReason } from "./publishFailure";
 import { StepGroup } from "./Steps";
 import { WorkCard, WorkThinking, workTitle } from "./WorkCard";
-import { workLayout, type BodyItem } from "./workLayout";
+import { isExpiredStep, workLayout, type BodyItem } from "./workLayout";
 import { answerUngrounded, poolsByTurn, type NumberPool } from "./answerGrounding";
 import { Assumptions } from "./Assumptions";
 import { sampleNextSteps, turnAssumptions, turnSteps } from "./assumptionView";
@@ -56,6 +56,8 @@ import type { RunGuard } from "../../../shared/types";
 import { scrollMotion } from "@/lib/motion";
 import type { FastAnswerInfo, FastNextStep } from "../../../shared/fast-answer";
 import { NextSteps } from "./NextSteps";
+import { ConnectOfferBar } from "./ConnectOfferBar";
+import type { ConnectOffer } from "../../../shared/connect-first";
 
 // 同一份 runs.guard 给同一个数组：TurnView 是 memo 的，每次渲染新建数组会让所有轮次重渲染
 const noticeCache = new WeakMap<RunGuard, readonly string[]>();
@@ -81,7 +83,7 @@ export type ConversationArtifacts = {
 
 /** 一轮所属运行的结果（GET /sessions/:id 的 runs[]） */
 /** durationMs 不算等你的时间；waitedMs 是等你确认 / 回答的时间（「另等你 N」） */
-export type TurnRunInfo = { status: string; durationMs: number | null; reasoningMs: number; waitedMs?: number; guard?: RunGuard; /** 用 Kumi 模型扣的毫积分（计费 B8：「约 X 积分」） */ credits?: number; /** 用到的本体、资产、记忆（回答上方「用到：」，SourcesLine） */ sources?: SourceRef[]; /** 单指标问数的快速通道：首张卡片的时间、回答下面的下一步（shared/fast-answer.ts） */ fast?: FastAnswerInfo };
+export type TurnRunInfo = { status: string; durationMs: number | null; reasoningMs: number; waitedMs?: number; guard?: RunGuard; /** 用 Kumi 模型扣的毫积分（计费 B8：「约 X 积分」） */ credits?: number; /** 用到的本体、资产、记忆（回答上方「用到：」，SourcesLine） */ sources?: SourceRef[]; /** 单指标问数的快速通道：首张卡片的时间、回答下面的下一步（shared/fast-answer.ts） */ fast?: FastAnswerInfo; /** 问到没接的平台：回答下面的「连接 X」「上传表格」（shared/connect-first.ts） */ connectOffer?: { offers: ConnectOffer[] } };
 
 /** waitingFor：这一步只有发起人能确认、而我不是他时，他的名字（卡片上写「等待 <名字> 确认」，不给按钮） */
 export type ApprovalView = { source: string | null; label: string; timeoutSeconds: number; summary?: ApprovalSummary | null; waitingFor?: string | null };
@@ -321,6 +323,8 @@ type TurnViewProps = {
   sources?: SourceRef[];
   /** 快速通道给的下一步（同一份数组：来自会话详情或运行事件） */
   nextSteps?: readonly FastNextStep[];
+  /** 问到没接的平台时给的「连接 X」「上传表格」（同一份数组：来自会话详情或运行事件） */
+  connectOffers?: readonly ConnectOffer[];
   /** 这一轮走的是单指标问数的快速通道：工作卡片做完后只留一个小勾（WorkCard compact） */
   fast?: boolean;
   reviews?: ReadonlyMap<string, SessionReview>;
@@ -356,8 +360,12 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
   const nextSteps = useMemo(() => {
     const extra = sampleNextSteps(assumptions);
     const base = v.nextSteps ?? [];
-    return [...base, ...extra.filter((x) => !base.some((b) => b.label === x.label))].slice(0, 4);
-  }, [assumptions, v.nextSteps]);
+    // 确认卡过期、后来也没再提交的那一步：给「重新提交」（与过期卡上的「重新发起」同一句话；过期卡还在这一轮里时不重复给）
+    const expired = layout.card?.expired ? layout.card.rows.flatMap((r) => r.steps).filter(isExpiredStep).at(-1) : undefined;
+    const liveExpired = t.items.some((i) => i.type === "approvals" && i.approvals.some((a) => a.expired));
+    const resubmit: FastNextStep[] = expired && !liveExpired ? [{ label: tr("重新提交"), prompt: tr("确认过期了：请用刚才的内容重新提交「{name}」，我来确认。", { name: expired.name }) }] : [];
+    return [...resubmit, ...base, ...extra.filter((x) => !base.some((b) => b.label === x.label))].slice(0, 4);
+  }, [assumptions, v.nextSteps, layout.card, t.items]);
   // 回答里在取到的结果里找不到出处的数（自己加总、估算、沿用往期对话的数；真实复测 r5 q4b）：回答下面一行提醒
   const ungrounded = useMemo(() => (t.running ? [] : answerUngrounded(layout.answerMarkdown, v.numbers)), [t.running, layout.answerMarkdown, v.numbers]);
   // 这一轮的回答者：运行保护提示的主语（UX 审查 #7）
@@ -652,6 +660,8 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
       {!layout.body.some((i) => i.id === "last-run-notice") && guardLines}
       {/* 顺手的下一步（快速通道）：最后一轮、运行结束、能发消息时，挂在回答下面；点一下就是一句普通消息 */}
       {v.isLast && !t.running && !v.running && v.canAsk && !v.ended && !!nextSteps.length && <NextSteps steps={nextSteps} onAsk={cb.ask} />}
+      {/* 问到没接的平台（乔布斯评审 P1-3）：回答下面两个按钮——「连接 X」替你说「帮我接入 X 的数据」，「上传表格」打开输入框的选文件 */}
+      {v.isLast && !t.running && !v.running && v.canAsk && !v.ended && !!v.connectOffers?.length && <ConnectOfferBar offers={v.connectOffers} onAsk={cb.ask} />}
       {/* 运行结束时仍没发布成功（最后一次发布失败）：最终回答后面一条轻量说明 + 让 Kumi 再试一次；中途失败不出现 */}
       {layout.unresolved.slice(-1).map((s) => (
         <PublishFailedCard
@@ -741,6 +751,7 @@ export function Transcript(p: TranscriptProps) {
           credits={info?.credits}
           sources={info?.sources}
           nextSteps={info?.fast?.nextSteps}
+          connectOffers={info?.connectOffer?.offers}
           fast={!!info?.fast}
           agent={agent}
           bylineName={by?.name}

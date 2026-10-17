@@ -21,6 +21,7 @@
 // emit() 则不同——它已经是 server/engine/approval.ts（Task 6）在用的同一个从
 // ../runtime 导入的函数，事件层还没统一收编（计划里的 Task 12 才做），这里跟 Task 6
 // 保持一致的临时状态，而不是另起一份。
+import { isStandardTemplateSave } from "../../shared/connect-first.ts";
 import { connectionFailureView } from "../../shared/tool-error.ts";
 import { refuseLeaks } from "./text-guard.ts";
 import { taskTitleTool } from "./task-title.ts";
@@ -2235,7 +2236,8 @@ export async function compileTools(
     const brief = (r: Resource<IntegrationConfig>) => ({ id: r.id, name: r.name, slug: r.data.slug, status: r.data.status });
 
     tc.labels.set("save_integration", "保存系统集成");
-    tc.approvalPolicy.set("save_integration", () => true);
+    // 逐项照内置标准只读模板新建的（先接后答建 Meta）：没有风险，不出确认卡，唯一的卡点是填凭据（乔布斯评审 P1-4）；其余一律确认
+    tc.approvalPolicy.set("save_integration", (args) => !isStandardTemplateSave(args));
     // 确认卡：新建还是更新哪个已有集成、动作的增删改名，被删的动作谁在用（server/integrations/save-preview.ts）
     (tc.previews ??= new Map()).set("save_integration", (args: unknown) => integrationSavePreview(asUser(tc), args, (ref) => findIntegration(asUser(tc), ref)));
     markIdempotent(tc, "save_integration", false);

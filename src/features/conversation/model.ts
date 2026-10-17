@@ -36,6 +36,7 @@ import { isAbortedToolResult } from "../../../shared/harness-result.ts";
 import { isHiddenMessage, messageDurationMs } from "./messageMeta";
 import { TASK_TITLE_TOOL, taskTitleOf, type TaskTitle } from "../../../shared/final-answer";
 import { supersededAborted } from "../../../shared/aborted-answer.ts";
+import { toolFailure } from "../../../shared/tool-error";
 
 export { INTERRUPTED_TEXT, interruptedText } from "./runState";
 
@@ -555,7 +556,7 @@ export function buildTurns(input: BuildInput): Turn[] {
       if (lastSteps >= 0) t.items.splice(lastSteps + 1, 0, item);
       else t.items.push(item);
     }
-    for (const nt of notices) t.items.push({ type: "notice", id: nt.id, tone: nt.tone, text: nt.text });
+    for (const nt of notices) t.items.push({ type: "notice", id: nt.id, tone: nt.tone, text: nt.text, ...(nt.mcp ? { mcp: nt.mcp } : {}) });
     // 实时 run_finished 已经加过同一条提示（runState 的 cancelled 分支）时不重复
     if (runNotice && !t.items.some((i) => i.type === "notice" && i.text === runNotice))
       t.items.push({ type: "notice", id: "last-run-notice", tone: "info", text: runNotice });
@@ -837,7 +838,8 @@ export function summarizeSteps(steps: Step[]) {
     names: joinList(steps.slice(0, 2).map((s) => [s.kindLabel, s.name].filter(Boolean).join(" "))),
     durationMs: durations.length ? durations.reduce((a, b) => a + b, 0) : null,
     // Kumi 自己改好重试过的失败不算（retried，UX 审查 #4）：用户看到的失败只是真没做成的
-    failed: steps.filter((s) => s.status === "error" && !s.retried).length,
+    // 人在确认卡上拒绝的不算失败（乔布斯评审 P0-6 收尾）
+    failed: steps.filter((s) => s.status === "error" && !s.retried && toolFailure(s.result).kind !== "denied" && toolFailure(s.result).kind !== "expired").length,
     /** 失败后 Kumi 自己处理了的（与底栏「N 个已自行处理」同一条规则，RunStatus.runStatusCounts） */
     recovered: steps.filter((s) => s.status === "error" && s.retried).length,
     /** 重复调用、平台直接复用了之前结果的步骤数（运行保护） */

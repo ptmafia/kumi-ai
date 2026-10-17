@@ -318,10 +318,9 @@ export async function answerFirst(ctx: Context, locale: Locale, o: { ensure?: bo
     const r = await ensureDefault(ctx, c, o.picks ?? {}, locale);
     choices = r.choices;
     blocked = r.blocked;
-    if (r.published) {
-      created = r.published;
-      snap = (await snapshot(ctx)) ?? c;
-    }
+    if (r.published) created = r.published;
+    // 并发的另一次（接好平台后的后台生成）已经发了：重读库里的状态，不按旧快照报「还没生成」（pg 下偶发）
+    if (r.published || r.conflict) snap = (await snapshot(ctx)) ?? c;
   }
   const sources = await platformSources(ctx, { settings: snap.values, locale });
   // 没走生成（只读查看、不能发布的人）时也照实写出接了但用不了的平台
@@ -340,7 +339,7 @@ export async function answerFirst(ctx: Context, locale: Locale, o: { ensure?: bo
 }
 
 /** 生成并发布默认本体（调用方已判断 eligible、能发布）。要人选的设置先返回候选，选好的平台照样先发 */
-async function ensureDefault(ctx: Context, c: CoreSnapshot, picks: Record<string, string>, locale: Locale): Promise<{ choices: AnswerFirstChoice[]; blocked: AnswerFirstBlock[]; published?: { v: number; created: boolean } }> {
+async function ensureDefault(ctx: Context, c: CoreSnapshot, picks: Record<string, string>, locale: Locale): Promise<{ choices: AnswerFirstChoice[]; blocked: AnswerFirstBlock[]; published?: { v: number; created: boolean }; conflict?: boolean }> {
   const values = { ...c.values };
   const sources = await platformSources(ctx, { settings: values, locale });
   const choices: AnswerFirstChoice[] = [];
@@ -374,7 +373,7 @@ async function ensureDefault(ctx: Context, c: CoreSnapshot, picks: Record<string
     // 并发的另一次已经发了（conflict）：按库里的状态给；发布检查拦下：写明卡在哪里，不悄悄吞掉
     const code = (e as { code?: string }).code;
     log.warn("先答后建：默认本体没有发布", { err: e instanceof Error ? e.message : String(e), code });
-    if (code === "conflict") return { choices, blocked };
+    if (code === "conflict") return { choices, blocked, conflict: true };
     const problems = ((e as { details?: { problems?: { message?: string; params?: Record<string, string | number> }[] } }).details?.problems ?? []).map((p) => translate(locale, p.message ?? "", p.params));
     const why = problems.length ? problems.slice(0, 3).join("；") : e instanceof ApiError ? e.localized(locale) : e instanceof Error ? e.message : String(e);
     for (const p of platforms) blocked.push({ platform: p, label: platformLabel(p, p), message: translate(locale, msg("按默认口径生成本体没通过检查：{why}"), { why }) });

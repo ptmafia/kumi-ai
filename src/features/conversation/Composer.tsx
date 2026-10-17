@@ -741,6 +741,7 @@ export function Composer(p: Props) {
         {p.onAttach && (
           <input
             ref={fileInput}
+            data-composer-file
             type="file"
             multiple
             className="hidden"

@@ -5,6 +5,8 @@
 // 服务都跑在测试进程里：子进程被 kill -9 之后，调用次数仍在这里数得清。
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { Context } from "../../server/store.ts";
+// 等第 n 次请求 / 调用的上限只是兜底（条件满足立刻返回）：以前 15 秒，机器满载、子进程现编译时会误报
+import { WAIT_CAP_MS } from "./load.ts";
 
 export type ChatReply = { type: "text"; text: string } | { type: "tool"; args?: Record<string, unknown> } | { type: "hang" };
 export type ChatRequest = { n: number; body: any; lastRole: string; lastText: string };
@@ -53,7 +55,7 @@ export async function startScriptedChat(reply: (req: ChatRequest) => ChatReply) 
     base: "http://127.0.0.1:" + (server.address() as any).port,
     requests,
     /** 等到收到第 n 次请求 */
-    async waitFor(n: number, timeoutMs = 15_000): Promise<ChatRequest> {
+    async waitFor(n: number, timeoutMs = WAIT_CAP_MS): Promise<ChatRequest> {
       const deadline = Date.now() + timeoutMs;
       while (requests.length < n) {
         if (Date.now() > deadline) throw new Error(`等第 ${n} 次模型请求超时（已收到 ${requests.length} 次）`);
@@ -96,7 +98,7 @@ export async function startCountingTool() {
     url: "http://127.0.0.1:" + (server.address() as any).port + "/tool",
     calls: () => calls,
     setHang: (v: boolean) => void (hang = v),
-    async waitFor(n: number, timeoutMs = 15_000): Promise<void> {
+    async waitFor(n: number, timeoutMs = WAIT_CAP_MS): Promise<void> {
       const deadline = Date.now() + timeoutMs;
       while (calls < n) {
         if (Date.now() > deadline) throw new Error(`等第 ${n} 次工具调用超时（已收到 ${calls} 次）`);

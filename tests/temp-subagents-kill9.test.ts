@@ -2,6 +2,8 @@
 // run_subtasks（durableReplay "safe"）重跑，按任务拥有的子会话找回同一批子 conversation、按 memo 找回同一批子运行号，
 // 做完的那件直接拿回结果（不再请求模型），没做完的那件重发请求后做完；子任务只交一次、子运行不重复、用量不重复。
 // 子进程夹具与 tests/durable-subagent-kill9.test.ts 相同（tests/fixtures/durable-crash-child.ts）。sqlite 与 pg（TEST_DB=pg）都跑。
+// 所有等待都是等条件（子进程输出的一行、模型收到的请求、数据库里的行），上限 WAIT_CAP_MS 只是兜底：
+// 机器满载时子进程用 tsx 现编译整个服务端可能要一两分钟，以前固定 60 秒会误报
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
 import test, { after } from "node:test";
@@ -11,6 +13,7 @@ import { createServer, type ServerResponse } from "node:http";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { setupTestDb, teardownTestDb, seedWorkspace, findRow, findRows, insertRow, eventsOfRun } from "./helpers/db.ts";
+import { WAIT_CAP_MS, waitUntil } from "./helpers/load.ts";
 
 await setupTestDb("temp-subagents-kill9");
 const children: ChildProcess[] = [];
@@ -65,7 +68,7 @@ async function startChat(reply: (r: Req) => { text: string } | { call: { name: s
   return {
     base: "http://127.0.0.1:" + (server.address() as any).port,
     requests,
-    async waitFor(pred: (r: Req) => boolean, timeoutMs = 60_000) {
+    async waitFor(pred: (r: Req) => boolean, timeoutMs = WAIT_CAP_MS) {
       const deadline = Date.now() + timeoutMs;
       while (!requests.some(pred)) {
         if (Date.now() > deadline) throw new Error("等模型请求超时：" + JSON.stringify(requests.map((r) => [r.who, r.lastRole])));
@@ -103,7 +106,7 @@ function startChild(mode: "start" | "restart", cfg: Record<string, unknown>): Ch
     proc,
     exited,
     stderr: () => err,
-    async next(pred, timeoutMs = 60_000) {
+    async next(pred, timeoutMs = WAIT_CAP_MS) {
       const deadline = Date.now() + timeoutMs;
       for (;;) {
         const hit = lines.find(pred);
@@ -161,11 +164,10 @@ test("kill -9：一件子任务做完、另一件做到一半时被杀，重启�
     await chat.waitFor((r) => r.who === "B");
     // 甲做完、乙在途
     let rows: any[] = [];
-    for (let n = 0; n < 200; n++) {
+    await waitUntil(async () => {
       rows = await findRows<any>("runs", { parentRunId: runId });
-      if (rows.length === 2 && rows.some((x) => x.status === "completed")) break;
-      await new Promise((r) => setTimeout(r, 50));
-    }
+      return rows.length === 2 && rows.some((x) => x.status === "completed") ? true : undefined;
+    }, () => "甲做完、乙在途：" + JSON.stringify(rows.map((x) => [x.id, x.status])));
     assert.equal(rows.length, 2, JSON.stringify(rows.map((x) => [x.id, x.status])));
     const doneA = rows.find((x) => x.status === "completed");
     const runningB = rows.find((x) => x.status === "running");
@@ -178,7 +180,7 @@ test("kill -9：一件子任务做完、另一件做到一半时被杀，重启�
     const b = startChild("restart", { ...cfg, runId });
     const r = await b.next((m) => "resumed" in m);
     assert.equal(r.resumed, 1, "启动接管接上了父运行");
-    await b.next((m) => m.settled === runId, 90_000);
+    await b.next((m) => m.settled === runId);
     assert.equal(await b.exited, 0, b.stderr().slice(-3000));
 
     const parent = await findRow<any>("runs", { id: runId });

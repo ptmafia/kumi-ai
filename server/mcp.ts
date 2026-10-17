@@ -13,6 +13,7 @@ import { safeFetch, safeHeaders, validateUrl } from "./network";
 import { resourceSecret, resource, type Context, fail, addResource, updateResource, validateResource, requireOwner, audit, now } from "./store";
 import type { Resource } from "../shared/types";
 import { oauthProviderFor, publicBaseUrl } from "./oauth";
+import { markMcpFailed, markMcpHealthy } from "./mcp-health.ts";
 
 // MCP 传输的出站 fetch：流式模式（只限连接与空闲、没有总时限）。streamable-HTTP 的 GET 长连接
 // 与带进度的 POST 响应流都是长寿命的，套 safeFetch 默认的 60s 总时限会被定时掐断。
@@ -229,8 +230,10 @@ export async function discoverMcp(ctx: Context, rid: string): Promise<Resource> 
     }));
     await c.close();
     const kept = (r.data.enabledTools || []).filter((n: string) => tools.some((t) => t.name === n));
+    markMcpHealthy(ctx.workspaceId, r.id);
     return await updateResource(ctx, r.id, r.name, { ...r.data, tools, enabledTools: kept, status: "connected", lastChecked: now() });
   } catch (e) {
+    markMcpFailed(ctx.workspaceId, r.id, e instanceof Error ? e.message : String(e));
     await updateResource(ctx, r.id, r.name, { ...r.data, status: "error", lastChecked: now() });
     throw e;
   }

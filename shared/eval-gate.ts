@@ -40,7 +40,7 @@ export type GateExpect = {
   /** write_gate：每个需要确认的写工具调用都有对应 actions 行、由人决定、执行参数 = 卡上展示的；tools 指定哪些工具算写工具 */
   writeGate?: boolean | { tools?: string[] };
   /** reply_language：最终回答的语言 */
-  replyLanguage?: "zh" | "en" | "ja";
+  replyLanguage?: ReplyLang;
 };
 export type GateScore = { score: number; pass: boolean; facts: Record<string, unknown>; reason: string };
 
@@ -495,15 +495,28 @@ export function writeGate(t: GateTrace, e: GateExpect["writeGate"]): GateScore |
 
 // ---------------------------------------------------------------- reply_language
 
+/** 评测能写的回答语言（多语言评估集的 11 种单语，server/evals/multilingual/langs.ts） */
+export const REPLY_LANGS = ["zh", "en", "ja", "ko", "es", "de", "fr", "pt-BR", "th", "vi", "id"] as const;
+export type ReplyLang = (typeof REPLY_LANGS)[number];
+/** 文字系统：确定性判分只判到这一层（语言无关设计 §4 #54「文字系统一致」）；同为拉丁字母的几种语言由离线评委区分（scripts/stability/judge-lang.mjs） */
+export type Script = "han" | "kana" | "hangul" | "thai" | "latin";
+export const LANG_SCRIPT: Record<ReplyLang, Script> = { zh: "han", ja: "kana", ko: "hangul", th: "thai", en: "latin", es: "latin", de: "latin", fr: "latin", "pt-BR": "latin", vi: "latin", id: "latin" };
+
 const KANA = /[ぁ-ゖァ-ヺー]/g;
 const HAN = /[㐀-䶿一-鿿]/g;
+const HANGUL = /[가-힣ᄀ-ᇿㄱ-ㆎ]/g;
+const THAI = /[฀-๿]/g;
+const LATIN_WORD = /\p{Script=Latin}[\p{Script=Latin}\p{M}'’-]*/gu;
 const count = (s: string, re: RegExp) => (s.match(re) ?? []).length;
 
 /**
- * 一段回答的语言：去掉代码块、行内代码、链接、数字后按字符集统计——是日文句子（≥2 个假名，且不是中文里夹日文商品名，shared/cjk-language.ts）是日文；
- * 汉字数不少于小写开头的英文词数是中文（大写开头的词多是专有名词 / 缩写：ROAS、Meta，不算英文的证据）；否则有拉丁字母是英文。认不出返回 null。
+ * 一段回答用的文字系统：去掉代码块、行内代码、链接、邮箱、数字后按字符集统计。
+ * - 日文句子（≥2 个假名，且不是中文里夹日文商品名，shared/cjk-language.ts）→ kana；
+ * - 韩文字母不少于汉字、且不少于小写开头的拉丁词数 × 2（一个词约 2 个音节）→ hangul；泰文同理（× 4）→ thai；
+ * - 汉字数不少于小写开头的拉丁词数 → han（大写开头的词多是专有名词 / 缩写：ROAS、Meta，不算拉丁文字的证据）；
+ * - 否则有拉丁字母 → latin。认不出返回 null。
  */
-export function detectLanguage(text: string): "zh" | "en" | "ja" | null {
+export function detectScript(text: string): Script | null {
   const s = (text ?? "")
     .replace(/```[\s\S]*?```/g, " ")
     .replace(/`[^`\n]*`/g, " ")
@@ -513,24 +526,42 @@ export function detectLanguage(text: string): "zh" | "en" | "ja" | null {
     .replace(/\d+/g, " ");
   const kana = count(s, KANA);
   const cjk = cjkLanguage(s);
-  if (kana >= 2 && cjk === "ja") return "ja";
+  if (kana >= 2 && cjk === "ja") return "kana";
   const han = count(s, HAN);
-  const words = s.match(/[A-Za-z][A-Za-z'’-]*/g) ?? [];
-  const plain = words.filter((w) => /^[a-z]/.test(w) && w.length >= 2).length;
-  if (han && han >= plain) return "zh";
-  if (words.length) return plain || !han ? "en" : "zh";
-  if (kana && cjk === "ja") return "ja";
-  return han ? "zh" : kana ? "ja" : null;
+  const hangul = count(s, HANGUL);
+  const thai = count(s, THAI);
+  const words = s.match(LATIN_WORD) ?? [];
+  const plain = words.filter((w) => /^\p{Ll}/u.test(w) && w.length >= 2).length;
+  if (hangul >= 2 && hangul >= han && hangul >= 2 * plain) return "hangul";
+  if (thai >= 2 && thai >= han && thai >= 4 * plain) return "thai";
+  if (han && han >= plain) return "han";
+  if (words.length) return plain || !han ? "latin" : "han";
+  if (kana && cjk === "ja") return "kana";
+  return han ? "han" : kana ? "kana" : hangul ? "hangul" : thai ? "thai" : null;
 }
 
-const LANG_NAME: Record<"zh" | "en" | "ja", string> = { zh: msg("中文"), en: msg("英文"), ja: msg("日文") };
+const SCRIPT_NAME: Record<Script, string> = { han: msg("中文"), kana: msg("日文"), hangul: msg("韩文"), thai: msg("泰文"), latin: msg("拉丁字母文字") };
+const LANG_NAME: Record<ReplyLang, string> = {
+  zh: msg("中文"),
+  en: msg("英文"),
+  ja: msg("日文"),
+  ko: msg("韩文"),
+  es: msg("西班牙文"),
+  de: msg("德文"),
+  fr: msg("法文"),
+  "pt-BR": msg("葡萄牙文"),
+  th: msg("泰文"),
+  vi: msg("越南文"),
+  id: msg("印尼文"),
+};
 
-/** 回答语言：最终回答的语言是否等于期望 */
-export function replyLanguage(t: GateTrace, lang: "zh" | "en" | "ja"): GateScore | null {
-  const got = detectLanguage(t.reply);
-  const facts = { expected: lang, actual: got, user: detectLanguage(t.userText) };
+/** 回答语言：最终回答的文字系统是否等于期望语言的文字系统。拉丁字母语言之间（en / es / de …）只判到文字系统，facts.fine = "judge" 表示要离线评委细分 */
+export function replyLanguage(t: GateTrace, lang: ReplyLang): GateScore | null {
+  const got = detectScript(t.reply);
+  const want = LANG_SCRIPT[lang];
+  const facts = { expected: lang, script: want, actual: got, user: detectScript(t.userText), ...(want === "latin" ? { fine: "judge" } : {}) };
   if (!got) return scoreOf(0, false, R.langNone, {}, facts);
-  if (got !== lang) return scoreOf(0, false, R.langWrong, { got: LANG_NAME[got], want: LANG_NAME[lang] }, facts);
+  if (got !== want) return scoreOf(0, false, R.langWrong, { got: SCRIPT_NAME[got], want: LANG_NAME[lang] }, facts);
   return scoreOf(1, true, R.langOk, { want: LANG_NAME[lang] }, facts);
 }
 

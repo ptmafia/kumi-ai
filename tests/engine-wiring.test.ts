@@ -2668,7 +2668,8 @@ test("实例标识：运行行写入本实例的 instanceId 与 heartbeatAt", as
   assert.ok(Number(row.heartbeatAt) > 0);
 });
 
-test("终审 I7：执行服务不可达时，开了沙箱工具的 Agent 运行仍 completed，并发出 run_notice 提示", async () => {
+// 「提醒只在需要时」：这一轮只回答文字、没用到沙箱，不再提示（用到沙箱时才提示，见 tests/sandbox-notice-on-use.test.ts）
+test("终审 I7：执行服务不可达时，开了沙箱工具的 Agent 运行仍 completed；没用到沙箱时不提示", async () => {
   Object.assign(process.env, { CF_SANDBOX_URL: "http://127.0.0.1:9/", CF_SANDBOX_TOKEN: "t" });
   try {
     const provider = await makeProvider(chatFixtureBase + "/v1");
@@ -2678,10 +2679,7 @@ test("终审 I7：执行服务不可达时，开了沙箱工具的 Agent 运行�
     const row = await waitForRunSettled(r.runId);
     assert.equal(row.status, "completed", JSON.stringify(row));
     const notice = (await eventsOfRun(r.runId)).find((e) => e.type === "run_notice");
-    assert.ok(notice, "应有 run_notice");
-    assert.match(JSON.parse(notice!.data).text, /执行环境暂时打不开/);
-    // 稳定性反馈 I11：执行服务的原始报错不进给人看的提示（只写日志）
-    assert.doesNotMatch(JSON.parse(notice!.data).text, /127\.0\.0\.1|ECONNREFUSED|fetch failed|HTTP/);
+    assert.equal(notice, undefined, "没用到沙箱，不提示");
   } finally {
     delete process.env.CF_SANDBOX_URL;
     delete process.env.CF_SANDBOX_TOKEN;

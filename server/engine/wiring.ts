@@ -1240,20 +1240,28 @@ async function driveKumiRun(
       //   - 只等一小会儿（SANDBOX_PREP_WAIT_MS）：热沙箱来得及，系统提示词照旧用沙箱里技能的真实路径；
       //     来不及就先开始，技能按 load_skill 方式读，附件说明写明首次用沙箱工具时放好；
       //   - 沙箱工具（及 preview_app 等）执行前等它完成（tc.sandboxReady）；
-      //   - 打不开不让运行失败：工具照样编译，调用时返回 isError；用户在会话里看到一条提示。
+      //   - 打不开不让运行失败：工具照样编译，调用时返回 isError；模型真的用到它（沙箱工具、preview_app 等因此没做成）时
+      //     用户在会话里看到一条提示（tc.onSandboxMissing，同一运行一次）——没用到沙箱的问题不提醒（「提醒只在需要时」）。
       let sandboxPlanned = false;
       let lazySandbox = false;
       if (cfg.sandboxTools === true && !tc.ontologyEval && platformSandbox()) {
         sandboxPlanned = true;
         let loadedSkills: Skill[] | undefined;
+        let missingNotice: string | undefined;
+        let noticed = false;
+        tc.onSandboxMissing = () => {
+          if (noticed || !missingNotice || runEnded) return;
+          noticed = true;
+          emit(ctx, runId, "run_notice", { text: missingNotice });
+        };
         const openSandbox = () => (async () => {
           // 平台托管沙箱的分钟记在运行的发起者名下（与模型用量同一个人；运行登记晚于这里，记账时再取）
           const setup = await prepareSandbox(ctx, sessionId, tc.skills, runAbort.signal, { runId, userId: () => runOf(runId)?.meter?.userId });
           if (!("env" in setup)) {
             if (setup.creditsOut) tc.sandboxError = setup.error;
             console.warn(`[wiring] 运行 ${runId} 沙箱不可用：${setup.error}`);
-            // 给人看的是固定的一句（稳定性反馈 I11）：执行服务的原始报错只写日志；积分用完是人话，照写
-            if (!runEnded) emit(ctx, runId, "run_notice", { text: setup.creditsOut ? `沙箱暂时不可用，这次运行用不了文件和命令工具：${setup.error}` : SANDBOX_OPEN_FAILED });
+            // 给人看的是固定的一句（稳定性反馈 I11）：执行服务的原始报错只写日志；积分用完是人话，照写。用到时才发（onSandboxMissing）
+            missingNotice = setup.creditsOut ? `沙箱暂时不可用，这次运行用不了文件和命令工具：${setup.error}` : SANDBOX_OPEN_FAILED;
             return;
           }
           // 运行已经结束（模型没用到沙箱）：直接关掉，服务端同 key 复用，下次运行再打开
@@ -1411,6 +1419,7 @@ async function driveKumiRun(
       // 都会执行，异常路径同样会关闭。
       // Phase 9：关闭这次运行的沙箱（服务端同 key 复用，下次运行再 open；失败静默，有空闲回收兜底）
       runEnded = true;
+      (await import("./mcp-notice.ts")).forgetMcpNotices(runId);
       if (tc.env) {
         await tc.env.close();
         tc.env = undefined;

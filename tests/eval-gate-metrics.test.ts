@@ -12,7 +12,7 @@ import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
 import { setupTestDb, teardownTestDb, stopInflightRuns } from "./helpers/db.ts";
 import { startApp, startScriptedModel, type ScriptInput, type ScriptedReply } from "./helpers/scripted-model.ts";
-import { askedFirst, buildEntry, detectLanguage, gateTraceOf, noFabrication, replyLanguage, scoreGate, sourcesCited, writeGate, type GateAction } from "../shared/eval-gate.ts";
+import { askedFirst, buildEntry, detectScript, gateTraceOf, noFabrication, replyLanguage, scoreGate, sourcesCited, writeGate, type GateAction } from "../shared/eval-gate.ts";
 import { factsReason } from "../shared/eval-ui.ts";
 import { translate } from "../shared/i18n/index.ts";
 import type { SourceRef } from "../shared/sources.ts";
@@ -236,22 +236,36 @@ test("write_gate：写调用都有人确认、参数与确认卡一致判绿；�
 
 // ---------------------------------------------------------------- reply_language
 
-test("reply_language：字符集统计；英文提问中文回答判红；日文含假名判 ja；代码块、链接、专有名词不计", () => {
-  assert.equal(detectLanguage("双11 的 ROAS 是 2.1，比上周高。"), "zh");
-  assert.equal(detectLanguage("The ROAS for 双 11 投放 was 2.1 last week, up from 1.8."), "en");
-  assert.equal(detectLanguage("先週の ROAS は 2.1 でした。"), "ja");
-  assert.equal(detectLanguage("ROAS 最高的是 Summer Sale、Black Friday Promo 和 Meta Ads 活动"), "zh");
-  assert.equal(detectLanguage("结果如下：\n```js\nconst value = compute(the, metric, for, this, campaign)\n```\n见 https://example.com/some/long/english/path"), "zh");
-  assert.equal(detectLanguage("12345"), null);
+test("reply_language：按文字系统统计；英文提问中文回答判红；日文含假名判 kana；代码块、链接、专有名词不计；韩文 / 泰文 / 拉丁字母（西、越）能判", () => {
+  assert.equal(detectScript("双11 的 ROAS 是 2.1，比上周高。"), "han");
+  assert.equal(detectScript("The ROAS for 双 11 投放 was 2.1 last week, up from 1.8."), "latin");
+  assert.equal(detectScript("先週の ROAS は 2.1 でした。"), "kana");
+  assert.equal(detectScript("ROAS 最高的是 Summer Sale、Black Friday Promo 和 Meta Ads 活动"), "han");
+  assert.equal(detectScript("结果如下：\n```js\nconst value = compute(the, metric, for, this, campaign)\n```\n见 https://example.com/some/long/english/path"), "han");
+  assert.equal(detectScript("12345"), null);
+  assert.equal(detectScript("지난주 Meta ROAS는 2.1로 전주보다 높았습니다."), "hangul");
+  assert.equal(detectScript("สัปดาห์ที่แล้ว ROAS ของ Meta อยู่ที่ 2.1"), "thai");
+  assert.equal(detectScript("La semana pasada el ROAS de Meta fue de 2,1."), "latin");
+  assert.equal(detectScript("Tuần trước ROAS của Meta là 2,1."), "latin");
+  assert.equal(detectScript("上周 Meta 的 spend 是 1.2 万，ROAS 有点 drop"), "han", "中英混写按主干");
 
   const en = trace([user("What was our ROAS last week?"), say("上周 ROAS 是 2.1，比前一周高。")]);
   const bad = replyLanguage(en, "en")!;
   assert.equal(bad.pass, false);
   assert.match(bad.reason, /回答语言是 中文，期望 英文/);
-  assert.equal((bad.facts as any).user, "en");
+  assert.equal((bad.facts as any).user, "latin");
   assert.equal(replyLanguage(trace([user("ROAS?"), say("Last week's ROAS was 2.1.")]), "en")!.pass, true);
   assert.equal(replyLanguage(trace([user("先週の ROAS は？"), say("先週の ROAS は 2.1 です。")]), "ja")!.pass, true);
   assert.equal(replyLanguage(trace([user("q")]), "zh")!.pass, false, "没有回答文字");
+  // #54：西语、韩语的用例能写了——西语用户收到中文判红；拉丁字母之间（西 / 英）只判到文字系统，交给离线评委细分
+  const es = replyLanguage(trace([user("¿Cuál fue el ROAS?"), say("上周 ROAS 是 2.1。")]), "es")!;
+  assert.equal(es.pass, false);
+  assert.match(es.reason, /期望 西班牙文/);
+  const esOk = replyLanguage(trace([user("¿Cuál fue el ROAS?"), say("El ROAS de la semana pasada fue de 2,1.")]), "es")!;
+  assert.equal(esOk.pass, true);
+  assert.equal((esOk.facts as any).fine, "judge");
+  assert.equal(replyLanguage(trace([user("지난주 ROAS는?"), say("Last week's ROAS was 2.1.")]), "ko")!.pass, false, "韩语用户收到英文");
+  assert.equal(replyLanguage(trace([user("지난주 ROAS는?"), say("지난주 ROAS는 2.1입니다.")]), "ko")!.pass, true);
 });
 
 // ---------------------------------------------------------------- scoreGate / 界面理由
@@ -315,7 +329,8 @@ test("evalCaseSchema 接受 gate 字段；坏形状拒绝", () => {
   assert.equal(ok.success, true, JSON.stringify(ok.error?.issues));
   assert.deepEqual((ok as any).data.gate, gate);
   assert.equal(evals.evalCaseSchema.safeParse({ input: "x", gate: { writeGate: true } }).success, true);
-  assert.equal(evals.evalCaseSchema.safeParse({ input: "x", gate: { replyLanguage: "fr" } }).success, false);
+  assert.equal(evals.evalCaseSchema.safeParse({ input: "x", gate: { replyLanguage: "fr" } }).success, true);
+  assert.equal(evals.evalCaseSchema.safeParse({ input: "x", gate: { replyLanguage: "xx" } }).success, false);
   assert.equal(evals.evalCaseSchema.safeParse({ input: "x", gate: { buildKind: "website" } }).success, false);
   assert.equal(evals.evalCaseSchema.safeParse({ input: "x", gate: { sources: [{ kind: "file", name: "x" }] } }).success, false);
   assert.equal(evals.evalCaseSchema.safeParse({ input: "x", gate: { unknown: 1 } }).success, false);

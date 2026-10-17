@@ -14,6 +14,7 @@ import { t } from "@/lib/i18n";
 import { announcementOf, createTickers, formatElapsed, nextPhaseStart, HINT_LONG_MS, queueHint, reasonedText, TIMER_AFTER_MS, waitedText, waitHint, workingMs, type PhaseStart, type RunActivity } from "./runActivity";
 import type { Step, TurnItem } from "./types";
 import { scrollMotion } from "@/lib/motion";
+import { toolFailure } from "../../../shared/tool-error";
 
 const tickers = createTickers();
 
@@ -112,9 +113,9 @@ export type RunCounts = { running: number; failed: number; awaiting: number; /**
  * 第六轮走查：模型读错一次路径、换个路径读成功后接着做完，底栏却一直挂着「1 个失败」。
  * 规则：失败的步骤之后**同一个工具**有成功的步骤 → 算「已自行处理」（recovered），不算失败；步骤列表里它照样标失败。
  */
-export function runStatusCounts(steps: Pick<Step, "status" | "children" | "toolName">[], awaiting: number, questions = 0): Required<RunCounts> {
-  const flat: Pick<Step, "status" | "toolName">[] = [];
-  const walk = (list: Pick<Step, "status" | "children" | "toolName">[]) => {
+export function runStatusCounts(steps: (Pick<Step, "status" | "children" | "toolName"> & { result?: string })[], awaiting: number, questions = 0): Required<RunCounts> {
+  const flat: (Pick<Step, "status" | "toolName"> & { result?: string })[] = [];
+  const walk = (list: (Pick<Step, "status" | "children" | "toolName"> & { result?: string })[]) => {
     for (const s of list) {
       flat.push(s);
       walk(s.children ?? []);
@@ -126,7 +127,8 @@ export function runStatusCounts(steps: Pick<Step, "status" | "children" | "toolN
   let recovered = 0;
   flat.forEach((s, i) => {
     if (s.status === "running") running++;
-    else if (s.status === "error") {
+    // 人在确认卡上拒绝的、确认过期的（都没有执行）不算失败
+    else if (s.status === "error" && toolFailure(s.result).kind !== "denied" && toolFailure(s.result).kind !== "expired") {
       if (s.toolName && flat.slice(i + 1).some((x) => x.status === "done" && x.toolName === s.toolName)) recovered++;
       else failed++;
     }

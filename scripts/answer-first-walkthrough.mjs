@@ -2,11 +2,13 @@
 // （不碰 3008、不读 .env）+ 按 Kumi 工具回话的假模型 + 假 Meta（tests/helpers/fake-ad-platforms.ts）。从注册开始，全程走界面：
 //   A1 注册（第一个账号）；A2 接模型（设置 → 模型连接，填地址、模型 ID、API Key）；
 //   A3 首页直接问「昨天 Meta 广告花了多少？」——还没接 Meta（真实复测 r11 B）：服务端确定地发起接入（不问模型，不会反问「走哪条」）→
-//      集成确认卡「允许」→ 一段固定说明（去连接填令牌；上传表格只是次要的一句）；
+//      按内置只读模板建好（不出「保存集成」确认卡，乔布斯评审 P1-4）→ 一段固定说明（去连接填令牌；上传表格只是次要的一句）；
 //   A4 卡片「去连接」→ 抽屉里填访问令牌、保存 → 试调用通过就自动发布（r12：不再多点一次「发布」）→ 接好后自动回到对话 → 令牌列不出广告账户（r11 A）：卡片上出卡点填编号 →
 //      试调用验证通过 → 按 Meta 数据包的默认口径生成公共本体 → 卡片替用户说「接好了」→ Kumi 把「昨天花了多少」答完（出处「默认口径」）；
 //   A5 回首页：第一个数卡（昨天花费）+ 接着问 + 口径提示（看看 / 确认）→ 点「确认」→ 提示收起；
 //   A6 多个广告账户：另一个工作空间里首屏让人选一次（一次点选就生成）；
+//   A7 确认卡过期 → 重新发起 → 拒绝：卡片标题写「先不接」，不是绿色的「接入了」（P0-6）；
+//   A10 问到没接的平台（TikTok）：回答下面「连接 TikTok」「上传表格」两个按钮（P1-3），点「上传表格」打开选文件；
 //   A8 复制来的 Meta 集成、令牌列不出广告账户（r11 A 的空间）：首页出卡点 → 填错的编号试调用没通过、写明原因 → 填对的 → 马上出第一个数。
 // 记录：从打开注册页到第一个真实的数出现的用时、每一次「人要动手」（卡点 / 确认 / 多余），420 与 1280 两种宽度截图，中英日三语看首页那一屏。
 // 用法：npm run build && node --import tsx scripts/answer-first-walkthrough.mjs（环境变量：CHROME_PATH、WALK_OUT；WALK_FAIL_FAST=1 第一个失败就停）
@@ -116,14 +118,16 @@ function decide(j) {
   }
   // A7：确认卡过期——再建一个集成（出确认卡，不点，等它过期）；「重新提交」时再出一张
   if (/再建一个测试集成|重新提交/.test(user)) {
-    if (!tools.includes("save_integration") && !has("start_build")) return call("start_build", { kind: "integration" });
+    if (!tools.includes("save_integration") && !has("start_build")) return call("start_build", { kind: "integration", name: "Meta 测试" });
     if (!has("save_integration")) {
       const { status: _s, ...def } = META.data;
       return call("save_integration", { name: "Meta 测试", ...def, slug: "meta-ads-test" });
     }
     const r = String(resultOf("save_integration") ?? "");
-    return say(/审批超时未处理/.test(r) ? "确认已过期，刚才的内容还没保存。要的话说一声，我重新提交，会再出一张确认卡。" : "建好了。");
+    return say(/审批超时未处理/.test(r) ? "确认已过期，刚才的内容还没保存。要的话说一声，我重新提交，会再出一张确认卡。" : /用户拒绝/.test(r) ? "好，先不建。" : "建好了。");
   }
+  // A10：问到没接的平台——照新的提示词，一句话说缺什么（按钮由界面给）
+  if (/TikTok/.test(user) && /花了多少/.test(user)) return say("TikTok 的数据还没接进来，这个数现在算不了。");
   return say("好的。");
 }
 const model = createHttp((req, res) => {
@@ -262,15 +266,13 @@ try {
     await page.keyboard.press("Enter");
     await page.waitForURL(/#\/c\//, { timeout: 20000 });
     chatHash = new URL(page.url()).hash;
-    // 集成确认卡
-    const allow = page.locator("[data-approval-allow]").first();
-    await allow.waitFor({ timeout: 30000 });
-    await shot("A3-集成确认卡");
-    act("确认", "集成确认卡「允许」（建集成是写操作）");
-    await allow.click();
+    // 内置只读模板：不出「保存集成」确认卡，直接到「去连接」（P1-4）
     await page.getByRole("button", { name: "去连接" }).first().waitFor({ timeout: 30000 });
     await page.getByText(/建好了，只差你来做一步/).first().waitFor({ timeout: 30000 });
+    check((await page.locator("[data-approval-allow]").count()) === 0, "没有「保存集成」确认卡（只剩填凭据这一个卡点）");
     const body = await page.locator("main").innerText();
+    check(!/graph\.facebook\.com|https?:\/\//.test(body), "对话里看不到平台地址等技术细节");
+    check(/还差一步：连接「Meta」/.test(body) && !/接入了「Meta」/.test(body), "还没连上时卡片写「还差一步」，不写「接入了」");
     check(!/哪条|二选一|要不要/.test(body), "没有反问「走哪条」");
     check(/上传表格/.test(body), "上传表格只作为次要的一句");
     check(trace.filter((x) => /昨天 Meta 广告花了多少/.test(x)).length === 0 || !modelTexts.some((x) => /两条路|哪条/.test(x)), "这一轮没问模型");
@@ -289,6 +291,8 @@ try {
     await page.getByRole("button", { name: "去连接" }).first().click();
     const token = page.locator('section[aria-label="工作空间凭据"] input').first();
     await token.waitFor({ timeout: 15000 });
+    check(/草稿：填好凭据、试调用通过后会自动发布/.test(await page.locator("body").innerText()), "集成详情写明「填好凭据、试调用通过后会自动发布」");
+    await shot("A4-集成详情-会自动发布");
     await token.fill(JSON.parse(META.secret).token);
     act("卡点", "填 Meta 访问令牌并保存（凭据只有人有）");
     await page.getByRole("button", { name: "保存凭据" }).click();
@@ -417,6 +421,17 @@ try {
     await page.locator("[data-approval-allow]").first().waitFor({ timeout: 30000 });
     check(true, "「重新发起」后又出了一张确认卡");
     await shot("A7-重新发起后");
+    // P0-6：这次点「拒绝」——卡片照实写「先不接」，不是绿色的「接入了」
+    await page.locator("[data-approval]").first().getByRole("button", { name: "拒绝" }).click();
+    await page.getByText(/好，先不建/).first().waitFor({ timeout: 30000 });
+    const main = await page.locator("main").innerText();
+    check(/先不接「Meta 测试」/.test(main), "拒绝后卡片标题是「先不接「Meta 测试」」");
+    check(!/接入了「Meta 测试」/.test(main), "不再写「接入了」");
+    const lastCard = await page.locator("[data-work-card]").last().innerText();
+    check(/你拒绝了 1 步/.test(lastCard) && !/个失败/.test(lastCard), `拒绝不算失败：${lastCard.split("\n")[0]}`);
+    await page.getByText(/正在接入/).first().waitFor({ state: "detached", timeout: 15000 }).catch(() => {});
+    check(!/正在接入/.test(await page.locator("body").innerText()), "拒绝后顶栏不再挂「正在接入」");
+    await shot("A7-拒绝后");
   });
   // ---------------------------------------------------------------- A8 复制来的 Meta 集成、列不出广告账户（r11 A）
   await step("A8 复制来的集成列不出账户：首页卡点填编号，错的写明原因，对的马上出数", async () => {
@@ -458,6 +473,65 @@ try {
       await shot(`A8-${lang}-第一个数`);
     }
     await papi("PATCH", "/auth/locale", { locale: "zh" });
+  });
+  // ---------------------------------------------------------------- A9 已有同平台草稿（r13）：复用它，不再建、不反问；填令牌自动发布、答完
+  await step("A9 已有同平台草稿：复用、出「去连接」、填令牌自动发布、原问题答完", async () => {
+    fake.meta.accounts = undefined;
+    const w = await papi("POST", "/workspaces", { name: "[走查] 先接后答 r13" });
+    const ws = w.body?.id ?? w.body?.workspace?.id;
+    await page.evaluate((ws) => localStorage.setItem("kumi-workspace", ws), ws);
+    await page.goto(base + "/#/");
+    await page.reload();
+    await page.locator("[data-composer-root]").waitFor({ timeout: 20000 });
+    // 这个空间要能用模型：复制第一个空间的模型连接不在这次范围，直接建一个指向假模型的
+    const prov = await papi("POST", "/resources", { kind: "provider", name: "假模型", data: { protocol: "openai", baseUrl: modelBase, model: "answer-first-model", contextWindow: 64000, maxRetries: 0 }, secret: "sk" });
+    if (prov.status >= 300) throw new Error("建模型连接失败");
+    // 上一轮留下的草稿（没有凭据）
+    const d = await papi("POST", "/resources", { kind: "integration", name: "Meta 广告", data: { ...META.data, status: "draft" } });
+    if (d.status >= 300) throw new Error("建草稿失败 " + JSON.stringify(d.body).slice(0, 200));
+    await page.reload();
+    await composer().fill("昨天 Meta 广告花了多少？");
+    act("卡点", "r13 空间：输入问题并发送");
+    await page.keyboard.press("Enter");
+    await page.waitForURL(/#\/c\//, { timeout: 20000 });
+    const hash = new URL(page.url()).hash;
+    await page.getByText(/工作空间里已经有「Meta 广告」，只是还没连上，我接着用它/).first().waitFor({ timeout: 30000 });
+    check((await page.locator("[data-approval-allow]").count()) === 0, "复用草稿：不再出建集成的确认卡");
+    const body = await page.locator("main").innerText();
+    check(!/两个办法|哪条|要现在开始/.test(body), "没有反问");
+    await shot("A9-复用草稿-去连接");
+    act("卡点", "r13 空间：点「去连接」");
+    await page.getByRole("button", { name: "去连接" }).first().click();
+    const token = page.locator('section[aria-label="工作空间凭据"] input').first();
+    await token.waitFor({ timeout: 15000 });
+    check(/草稿：填好凭据、试调用通过后会自动发布/.test(await page.locator("body").innerText()), "复用的草稿：集成详情写明会自动发布");
+    await shot("A9-集成详情-会自动发布");
+    await token.fill(JSON.parse(META.secret).token);
+    act("卡点", "r13 空间：填令牌并保存");
+    await page.getByRole("button", { name: "保存凭据" }).click();
+    await page.waitForURL((u) => u.hash === hash, { timeout: 20000 });
+    await page.getByText(/接好了，请接着把刚才的问题答完/).first().waitFor({ timeout: 30000 });
+    await page.getByText(/昨天（.*）Meta 广告花了/).first().waitFor({ timeout: 60000 });
+    const title = await page.locator("header").first().innerText().catch(() => "");
+    check(!/股价/.test(title), `会话标题没有「股价」：${title.split("\n")[0]}`);
+    await shot("A9-原问题答完");
+  });
+  // ---------------------------------------------------------------- A10 问到没接的平台：回答下面两个按钮（P1-3）
+  await step("A10 问 TikTok：回答下面「连接 TikTok」「上传表格」", async () => {
+    await page.goto(base + "/#/");
+    await page.reload();
+    await page.locator("[data-composer-root]").waitFor({ timeout: 20000 });
+    await composer().fill("上周 TikTok 花了多少？");
+    await page.keyboard.press("Enter");
+    await page.waitForURL(/#\/c\//, { timeout: 20000 });
+    const bar = page.locator("[data-connect-offer]").first();
+    await bar.waitFor({ timeout: 30000 });
+    const txt = await bar.innerText();
+    check(/连接 TikTok/.test(txt) && /上传表格/.test(txt), `回答下面两个按钮：${txt.replace(/\s+/g, " ")}`);
+    check(!/要走哪条/.test(await page.locator("main").innerText()), "没有「要走哪条？」");
+    await shot("A10-连接或上传");
+    const [chooser] = await Promise.all([page.waitForEvent("filechooser", { timeout: 5000 }), page.locator("[data-connect-offer-upload]").first().click()]);
+    check(!!chooser, "「上传表格」打开选文件");
   });
 } finally {
   const firstAt = timing.firstNumberChat ?? timing.firstNumberHome;

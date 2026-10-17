@@ -1,0 +1,269 @@
+{
+  "wp": "WP8",
+  "items": [
+    {
+      "id": "r10-ko-1",
+      "row": 10,
+      "class": "B",
+      "lang": "ko",
+      "input": "이번 달 주력 상품 매출",
+      "inputKind": "user_message",
+      "expect": "取数时声明 filters.featured:true，按主推商品筛选",
+      "now": "不换筛选，全店合计被当成主推商品的数",
+      "status": "todo"
+    },
+    {
+      "id": "r10-es-1",
+      "row": 10,
+      "class": "B",
+      "lang": "es",
+      "input": "ventas del producto estrella",
+      "inputKind": "user_message",
+      "expect": "取数时声明 filters.featured:true，按主推商品筛选",
+      "now": "不换筛选，全店合计被当成主推商品的数",
+      "status": "todo"
+    },
+    {
+      "id": "r10-de-1",
+      "row": 10,
+      "class": "B",
+      "lang": "de",
+      "input": "Umsatz unseres Hauptprodukts",
+      "inputKind": "user_message",
+      "expect": "取数时声明 filters.featured:true，按主推商品筛选",
+      "now": "不换筛选，全店合计被当成主推商品的数",
+      "status": "todo"
+    },
+    {
+      "id": "r29-ko-1",
+      "row": 29,
+      "class": "B",
+      "lang": "ko",
+      "input": "모든 색상 재고 합계",
+      "inputKind": "user_message",
+      "expect": "取数声明 scope:\"all_variants\"，同名几件都算上",
+      "now": "只算主推那一件，库存少报（r8 q9 重现）",
+      "status": "todo"
+    },
+    {
+      "id": "r29-es-1",
+      "row": 29,
+      "class": "B",
+      "lang": "es",
+      "input": "stock de todos los colores",
+      "inputKind": "user_message",
+      "expect": "取数声明 scope:\"all_variants\"，同名几件都算上",
+      "now": "只算主推那一件，库存少报（r8 q9 重现）",
+      "status": "todo"
+    },
+    {
+      "id": "r29-de-1",
+      "row": 29,
+      "class": "B",
+      "lang": "de",
+      "input": "Bestand aller Farben zusammen",
+      "inputKind": "user_message",
+      "expect": "取数声明 scope:\"all_variants\"，同名几件都算上",
+      "now": "只算主推那一件，库存少报（r8 q9 重现）",
+      "status": "todo"
+    },
+    {
+      "id": "r59-ko-1",
+      "row": 59,
+      "class": "B",
+      "lang": "ko",
+      "input": "지난주",
+      "inputKind": "user_message",
+      "expect": "模型声明 periodKind（自然周），服务端不再改期间",
+      "now": "不纠正，报的是滚动 7 天的数",
+      "status": "todo"
+    },
+    {
+      "id": "r59-es-1",
+      "row": 59,
+      "class": "B",
+      "lang": "es",
+      "input": "la semana pasada",
+      "inputKind": "user_message",
+      "expect": "模型声明 periodKind（自然周），服务端不再改期间",
+      "now": "不纠正，报的是滚动 7 天的数",
+      "status": "todo"
+    },
+    {
+      "id": "r59-de-1",
+      "row": 59,
+      "class": "B",
+      "lang": "de",
+      "input": "letzte Woche",
+      "inputKind": "user_message",
+      "expect": "模型声明 periodKind（自然周），服务端不再改期间",
+      "now": "不纠正，报的是滚动 7 天的数",
+      "status": "todo"
+    },
+    {
+      "id": "r80-ko-1",
+      "row": 80,
+      "class": "C",
+      "lang": "ko",
+      "input": "플랫폼 기준 ROAS",
+      "inputKind": "user_message",
+      "expect": "口径用 basis 枚举声明，指明了口径不再弹口径卡",
+      "now": "判成没指明口径，多问一次",
+      "status": "todo"
+    },
+    {
+      "id": "r80-es-1",
+      "row": 80,
+      "class": "C",
+      "lang": "es",
+      "input": "ROAS según la plataforma",
+      "inputKind": "user_message",
+      "expect": "口径用 basis 枚举声明，指明了口径不再弹口径卡",
+      "now": "判成没指明口径，多问一次",
+      "status": "todo"
+    },
+    {
+      "id": "r80-de-1",
+      "row": 80,
+      "class": "C",
+      "lang": "de",
+      "input": "ROAS laut Plattform",
+      "inputKind": "user_message",
+      "expect": "口径用 basis 枚举声明，指明了口径不再弹口径卡",
+      "now": "判成没指明口径，多问一次",
+      "status": "todo"
+    },
+    {
+      "id": "r80-es-2",
+      "row": 80,
+      "class": "C",
+      "lang": "es",
+      "input": "basis:\"plataforma\"",
+      "inputKind": "tool_args",
+      "expect": "枚举映射到平台口径，不返回 needs_choice",
+      "now": "外部 MCP 客户端得到 needs_choice",
+      "status": "todo"
+    },
+    {
+      "id": "r81-ko-1",
+      "row": 81,
+      "class": "C",
+      "lang": "ko",
+      "input": "전환 가치는 얼마?",
+      "inputKind": "user_message",
+      "expect": "模型声明 part，提示用 compute_metric 算比率取分子",
+      "now": "没有提示，模型去查明细自己加总（H03-2 重现）",
+      "status": "todo"
+    },
+    {
+      "id": "r81-en-1",
+      "row": 81,
+      "class": "C",
+      "lang": "en",
+      "input": "conversion value?",
+      "inputKind": "user_message",
+      "expect": "模型声明 part，提示用 compute_metric 算比率取分子",
+      "now": "没有提示，模型去查明细自己加总（H03-2 重现）",
+      "status": "todo"
+    },
+    {
+      "id": "r103-ko-1",
+      "row": 103,
+      "class": "B",
+      "lang": "ko",
+      "input": "최근 30일",
+      "inputKind": "user_message",
+      "expect": "模型声明 periodQuote，用户原话写进「替你做的选择」",
+      "now": "用户的说法不出现在选择说明里",
+      "status": "todo"
+    },
+    {
+      "id": "r112-ko-1",
+      "row": 112,
+      "class": "C",
+      "lang": "ko",
+      "input": "두 기준 모두",
+      "inputKind": "user_message",
+      "expect": "口径声明 basis 数组，两个口径都要时不弹卡",
+      "now": "不认，照样弹口径卡",
+      "status": "todo"
+    },
+    {
+      "id": "r112-es-1",
+      "row": 112,
+      "class": "C",
+      "lang": "es",
+      "input": "ambos criterios",
+      "inputKind": "user_message",
+      "expect": "口径声明 basis 数组，两个口径都要时不弹卡",
+      "now": "不认，照样弹口径卡",
+      "status": "todo"
+    },
+    {
+      "id": "r112-de-1",
+      "row": 112,
+      "class": "C",
+      "lang": "de",
+      "input": "beide Definitionen",
+      "inputKind": "user_message",
+      "expect": "口径声明 basis 数组，两个口径都要时不弹卡",
+      "now": "不认，照样弹口径卡",
+      "status": "todo"
+    },
+    {
+      "id": "r113-ko-1",
+      "row": 113,
+      "class": "C",
+      "lang": "ko",
+      "input": "지난주 매출 0이야?",
+      "inputKind": "user_message",
+      "expect": "声明 periodSource，用户说了时间就不提醒「多半是时段不对」",
+      "now": "判成没说时间，模型被告知别报 0，真实的 0 被掩盖",
+      "status": "todo"
+    },
+    {
+      "id": "r128-ko-1",
+      "row": 128,
+      "class": "A",
+      "lang": "ko",
+      "input": "ROAS 2 이상인 캠페인",
+      "inputKind": "user_message",
+      "expect": "阈值走 threshold 参数，结果附上阈值上下的个数",
+      "now": "不附 thresholdCounts，模型要自己数",
+      "status": "todo"
+    },
+    {
+      "id": "r145-ko-1",
+      "row": 145,
+      "class": "A",
+      "lang": "ko",
+      "input": "앞으로 항상 플랫폼 기준",
+      "inputKind": "user_message",
+      "expect": "模型声明 remember:true + userQuote，把口径写进个人记忆",
+      "now": "不写记忆，下次再问",
+      "status": "todo"
+    },
+    {
+      "id": "r145-es-1",
+      "row": 145,
+      "class": "A",
+      "lang": "es",
+      "input": "de ahora en adelante",
+      "inputKind": "user_message",
+      "expect": "模型声明 remember:true + userQuote，把口径写进个人记忆",
+      "now": "不写记忆，下次再问",
+      "status": "todo"
+    },
+    {
+      "id": "r146-ko-1",
+      "row": 146,
+      "class": "A",
+      "lang": "ko",
+      "input": "1인당 주문 금额",
+      "inputKind": "user_message",
+      "expect": "并进 basis 声明，预先提示先问或按记忆偏好算",
+      "now": "没有预先提示，模型可能多问一次",
+      "status": "todo"
+    }
+  ]
+}

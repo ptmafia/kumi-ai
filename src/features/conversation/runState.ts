@@ -12,10 +12,12 @@ import type { ChatMessage } from "../../../shared/types";
 import { parseSources, type SourceRef } from "../../../shared/sources";
 import { TASK_TITLE_EVENT, parseAutoTaskTitle, type AutoTaskTitle } from "../../../shared/auto-task-title";
 import { FAST_ANSWER_EVENT, parseFastAnswer, type FastAnswerInfo } from "../../../shared/fast-answer";
+import { CONNECT_OFFER_EVENT, parseConnectOffer, type ConnectOfferInfo } from "../../../shared/connect-first";
 import type { ErrorKind, LiveNotice, LiveSubtask, LiveTool, PendingApproval, PendingQuestion, QueuedItem } from "./types";
 import { joinList, locale, t } from "@/lib/i18n";
 import { isHiddenMessage } from "./messageMeta";
 import { TOOL_PROGRESS_EVENT, parseToolProgress } from "../../../shared/live-progress";
+import { parseMcpNotice, type McpNoticeServer } from "../../../shared/mcp-health";
 
 export type RunEvent = { id: number; type: string; data: any; createdAt: number };
 
@@ -94,6 +96,8 @@ export type LiveState = {
   liveTasks: Record<string, AutoTaskTitle>;
   /** 本页面实时收到的快速通道记录（fast_answer 事件：首张卡片的时间、回答下面的下一步）：runId → 记录 */
   liveFast: Record<string, FastAnswerInfo>;
+  /** 本页面实时收到的「连接 X / 上传表格」（connect_offer 事件：问到没接的平台）：runId → 记录 */
+  liveOffers: Record<string, ConnectOfferInfo>;
   /** 这次运行里临时子任务（run_subtasks）的开始 / 结束：子运行号 → 状态（model.ts 画「同时做 N 件事」下面的每一行） */
   subtasks: Record<string, LiveSubtask>;
   /** 排队中（名额满了，server/engine/run-queue.ts）：前面还有几个、从什么时候开始排；开始（run_started）或结束后为 null */
@@ -155,6 +159,7 @@ export const initialLive = (messages: ChatMessage[], runId: string | null): Live
   liveSources: null,
   liveTasks: {},
   liveFast: {},
+  liveOffers: {},
   subtasks: {},
   queued: null,
 });
@@ -215,6 +220,16 @@ export function liveReducer(s: LiveState, a: LiveAction): LiveState {
 
 function addNotice(s: LiveState, id: string, tone: LiveNotice["tone"], text: string): LiveState {
   return s.notices.some((n) => n.id === id) ? s : { ...s, notices: [...s.notices, { id, tone, text }] };
+}
+/** MCP 用到时连不上：并进这次运行已有的那一行（同一服务只记一次；回放同一事件不重复） */
+function addMcpNotice(s: LiveState, m: McpNoticeServer, text: string): LiveState {
+  const i = s.notices.findIndex((n) => n.mcp);
+  if (i < 0) return { ...s, notices: [...s.notices, { id: "notice-mcp", tone: "warn", text, mcp: [m] }] };
+  const cur = s.notices[i];
+  if (cur.mcp!.some((x) => x.id === m.id)) return s;
+  const notices = [...s.notices];
+  notices[i] = { ...cur, mcp: [...cur.mcp!, m] };
+  return { ...s, notices };
 }
 
 function reduceEvent(s: LiveState, e: RunEvent): LiveState {
@@ -359,14 +374,22 @@ function reduceEvent(s: LiveState, e: RunEvent): LiveState {
       const fast = parseFastAnswer(d);
       return fast && s.runId ? { ...s, liveFast: { ...s.liveFast, [s.runId]: fast } } : s;
     }
+    case CONNECT_OFFER_EVENT: {
+      const offer = parseConnectOffer(d);
+      return offer && s.runId ? { ...s, liveOffers: { ...s.liveOffers, [s.runId]: offer } } : s;
+    }
     case "queue_updated":
       return { ...s, queue: Array.isArray(d.items) ? (d.items as QueuedItem[]) : [] };
     case "context_compacted":
     case "context_trimmed":
       return s.notices.some((n) => n.text === COMPACTED) ? s : { ...s, notices: [...s.notices, { id: `notice-${e.id}`, tone: "info", text: COMPACTED }] };
-    case "run_notice":
+    case "run_notice": {
+      // MCP 服务用到时连不上（server/engine/mcp-notice.ts）：同一运行的几个服务合成一行
+      const mcp = parseMcpNotice(d.mcp);
+      if (mcp) return addMcpNotice(s, mcp, String(d.text ?? ""));
       // 服务端的运行期提示（Phase 9：沙箱不可用等）：一条提示条，不是错误
       return addNotice(s, `notice-${e.id}`, d.tone === "info" ? "info" : "warn", String(d.text ?? ""));
+    }
     case "interrupted_effects": {
       const labels = joinList((d.interrupted ?? []).map((x: { label: string }) => (locale() === "en" ? `"${x.label}"` : `「${x.label}」`)));
       const text = d.message || t("上次运行执行{labels}时服务中断，结果未知", { labels });

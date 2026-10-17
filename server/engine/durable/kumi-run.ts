@@ -1133,19 +1133,20 @@ async function driveOnSession(o: DurableRunInput, s: HostedSession, provider: Re
       }
     } else {
       await beforeMainSubmit?.(runId);
-      // 单指标问数的快速通道（server/engine/fast-answer.ts）：认出来就让 provider 层代答头两轮（compute_metric → show_card），之后照常交给模型
       // 首页「今天」（server/engine/today-answer.ts）：问今天要注意什么、从首页「看看 / 准备暂停」点进来——头一两轮系统代答（today_brief → 卡片 / 批量暂停）
       const { planTodayAnswer, todayPrefill } = await import("../today-answer.ts");
       const today = await startupStep("todayAnswer", () => planTodayAnswer(rec, o.content, new Set(initial.map((t) => t.name))));
-      const fast = today ? null : await startupStep("fastAnswer", () => planFastAnswer(rec, o.content, new Set(initial.map((t) => t.name))));
+      // 先接后答（server/engine/connect-first.ts）：问到的数要的平台在空间里没有可用的集成，按确定规则直接发起接入，不交给模型决定要不要反问。
+      // 先于快速通道判断（r13：本体里有花费指标、但集成已经不可用时，快速通道代算只会失败、再交给模型）
+      const { planConnectFirst, connectPrefill } = await import("../connect-first.ts");
+      const connect = today ? null : await startupStep("connectFirst", () => planConnectFirst(rec, o.content, new Set(initial.map((t) => t.name))));
+      // 单指标问数的快速通道（server/engine/fast-answer.ts）：认出来就让 provider 层代答头两轮（compute_metric → show_card），之后照常交给模型
+      const fast = today || connect ? null : await startupStep("fastAnswer", () => planFastAnswer(rec, o.content, new Set(initial.map((t) => t.name))));
       if (today) wm.params.patch(providerSid, { prefill: todayPrefill(today) });
+      else if (connect) wm.params.patch(providerSid, { prefill: connectPrefill(connect) });
       else if (fast) wm.params.patch(providerSid, { prefill: fastPrefill(fast) });
-      // 先接后答（server/engine/connect-first.ts）：问到的数要的平台还没接，按确定规则直接发起接入，不交给模型决定要不要反问
-      else {
-        const { planConnectFirst, connectPrefill } = await import("../connect-first.ts");
-        const connect = await startupStep("connectFirst", () => planConnectFirst(rec, o.content, new Set(initial.map((t) => t.name))));
-        if (connect) wm.params.patch(providerSid, { prefill: connectPrefill(connect) });
-      }
+      // 边想边取（server/engine/prefetch.ts）：上面都没代答时，模型第一轮还在想，按这句话推测要取的数先在后台取起来（只读；不等它）
+      else void import("../prefetch.ts").then((m) => m.startSpeculation(rec, o.content, new Set(initial.map((t) => t.name)))).catch((e) => warn("推测取数没发起", e));
       const sub = await startupStep("submit", () => s.submit({ content: o.content as never, runId, requestId }, prelude)).catch((e) => {
         markPlaced(false);
         throw e;

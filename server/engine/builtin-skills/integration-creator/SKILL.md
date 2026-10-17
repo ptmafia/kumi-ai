@@ -3,7 +3,7 @@ name: integration-creator
 description: 创建或完善系统集成（连接外部平台的 HTTP 接口，例如 Google Sheets、Meta 广告、Google Ads、Shopify、GA4、Slack、GitHub、Notion）。当用户要求"连上某个平台 / 接入某个 API / 让 Agent 能读写某个系统 / 给某个集成加动作、改参数"时使用。用 save_integration 保存后，请用户在界面里填凭据或授权，再用 test_integration 逐个试调动作；用户在界面里发布后，Kumi 就能用它（每个动作是一个工具），应用里也能调用。
 metadata:
   builtin: "true"
-  version: "1.14"
+  version: "1.15"
 ---
 
 # 接入数据：创建系统集成
@@ -12,7 +12,7 @@ metadata:
 
 可用的工具：
 
-- `save_integration`：新建或更新集成。传 `id` 就是更新已有的（每次保存都留版本历史）。需要用户确认。
+- `save_integration`：新建或更新集成。传 `id` 就是更新已有的（每次保存都留版本历史）。需要用户确认；新建时按下文「本体标准读动作」原样建、只读的标准集成（Meta 等）不用确认，用户只需要填凭据。
 - `get_integration`：按 `id` 或 `slug` 读出定义与连接状态（不含任何凭据）。改已有集成时先读它。
 - `test_integration`：用当前用户的凭据调一个动作，返回 HTTP 状态和响应样本（最多约 8 KB）。写操作需要用户确认。还没连接时返回 `needsConnection: true` 和连接链接。
 

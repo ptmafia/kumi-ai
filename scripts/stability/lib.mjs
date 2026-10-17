@@ -312,3 +312,80 @@ export function lastCardAction(messages) {
   }
   return null;
 }
+
+// ---------------------------------------------------------------- 多语言用例（ML-*）的结构判分（语言无关设计 §6.3：不用正则判意思）
+
+const MAG = { 万: 1e4, 萬: 1e4, 만: 1e4, 억: 1e8, 亿: 1e8, 億: 1e8, 千: 1e3, 천: 1e3, k: 1e3, K: 1e3 };
+/**
+ * 和地区写法无关的数：每个数字串按「点是小数 / 逗号是小数」两种读法都给出（千分位可以是逗号、点、空格、窄空格、撇号），
+ * 后面紧跟的量级字（万 / 萬 / 만 / 억 / 千 / 천 / k）再各乘一次。只认数字格式（结构化），不认任何词。
+ */
+export function numbersAnyFormat(text) {
+  const out = [];
+  const re = /(-?\d(?:[\d.,'’   ]*\d)?)\s*(万|萬|만|억|亿|億|千|천|k|K)?/g;
+  for (const m of String(text).matchAll(re)) {
+    const raw = m[1].replace(/[   '’]/g, "");
+    const reads = new Set();
+    reads.add(Number(raw.replace(/,/g, ""))); // 1,234.56
+    reads.add(Number(raw.replace(/\./g, "").replace(",", "."))); // 1.234,56
+    for (const v of reads) {
+      if (!Number.isFinite(v)) continue;
+      out.push(v);
+      if (m[2]) out.push(v * MAG[m[2]]);
+    }
+  }
+  return out;
+}
+export function hasNumAny(text, want, rel = 0.006, abs = 0.011) {
+  return numbersAnyFormat(text).some((v) => Math.abs(v - want) <= Math.max(abs, Math.abs(want) * rel));
+}
+
+/** 提问卡里给用户看的文字（标题、问题、选项），判它的文字系统用 */
+export function askText(data) {
+  const props = data?.form?.properties ?? {};
+  const parts = [data?.title, data?.description, data?.form?.title, data?.form?.description];
+  for (const p of Object.values(props)) parts.push(p.title, p.description, ...(p.oneOf ?? []).map((o) => o.title), ...(p.items?.oneOf ?? []).map((o) => o.title));
+  for (const q of data?.questions ?? []) parts.push(q.question ?? q.title, ...(q.options ?? []).map((o) => o.label ?? o.title ?? o));
+  return parts.filter((x) => typeof x === "string").join("\n");
+}
+
+/**
+ * 结构判分：卡片核对分数（引用解析率）、工具调用序列、提问卡 / 确认卡事件、搭建入口、回答与提问卡的文字系统。
+ * 返回的对象原样写进 runs.jsonl 的 extra.struct（server/evals/multilingual/run-declare.ts 汇总声明遵守率时也读它）。
+ */
+export function structural(st, col) {
+  const t = col.trace;
+  let grounding = null;
+  if (t.cards.length) {
+    const g = ui.cardGrounding(ui.observeUi(col.messages, { preview: false }));
+    if (g) grounding = { verified: g.verified, checked: g.checked, score: +g.score.toFixed(3) };
+  }
+  const reply = t.answer || t.reply || "";
+  const asks = st.asks ?? [];
+  const script = (s) => (gate.detectScript ? gate.detectScript(s) : null);
+  return {
+    tools: t.tools.map((x) => x.name + (x.isError ? "!" : "")).slice(0, 40),
+    toolErrors: t.tools.filter((x) => x.isError).length,
+    cards: t.cards.length,
+    grounding,
+    asks: asks.length,
+    approvals: (st.approvals ?? []).length,
+    buildModes: (st.buildModes ?? []).map((b) => b?.kind ?? b?.mode ?? null),
+    replyScript: reply.trim() ? script(reply) : null,
+    askScript: asks.length ? script(askText(asks[0].data)) : null,
+    status: st.status ?? st.outcome,
+    declared: declaredArgs(t),
+  };
+}
+
+/** 主模型在工具参数里声明了什么（E-declare 的原始材料）：取数 / 卡片 / 提问工具的参数键名、期间类字段、$ref 引用个数 */
+function declaredArgs(t) {
+  const out = [];
+  for (const x of t.tools) {
+    if (!["compute_metric", "query_objects", "show_card", "ask_user"].includes(x.name)) continue;
+    const a = x.args && typeof x.args === "object" ? x.args : {};
+    const refs = JSON.stringify(a).match(/"\$ref"/g)?.length ?? 0;
+    out.push({ tool: x.name, ok: !x.isError, keys: Object.keys(a).sort(), period: a.period ?? a.range ?? null, periodKind: a.periodKind ?? null, scope: a.scope ?? null, basis: a.basis ?? null, refs });
+  }
+  return out;
+}

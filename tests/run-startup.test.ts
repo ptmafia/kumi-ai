@@ -1,7 +1,7 @@
 /**
  * 运行启动性能（docs/ARCHITECTURE.md「运行启动」）：第一条消息提交进会话之前不等远端 MCP。
  *   - 连接上缓存了工具清单的 MCP：按缓存编译工具，不先连；主运行在后台连，子 Agent 的第一次调用时才连；
- *   - 连不上：主运行会话里给提示，调用时作为工具错误返回；
+ *   - 连不上：调用时作为工具错误返回，这时才在会话里提醒（同一服务一次）；
  *   - 缓存不全：照旧先连上再编译；
  *   - 启动打点（server/engine/run-startup.ts）：各阶段记开始时刻与耗时。
  * 性能断言用宽阈值：挂住的 MCP（不回 initialize）不能把运行开始拖到连接截止时间。
@@ -140,7 +140,7 @@ test("子 Agent 的工具集（没有 runId）：编译时不连，第一次调�
   for (const c of tc.mcpConnections || []) await c.close();
 });
 
-test("缓存的 MCP 连不上：主运行会话里给提示，调用时作为工具错误返回", async () => {
+test("缓存的 MCP 连不上：调用时作为工具错误返回，并在会话里提醒", async () => {
   const mcp = await makeMcp("http://127.0.0.1:1/mcp");
   const tc = await makeTc([mcp]);
   const tools = await quiet(() => compileAllTools(tc));

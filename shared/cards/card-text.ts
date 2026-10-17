@@ -238,7 +238,7 @@ export function quantitiesIn(text: string): TextQuantity[] {
     .replace(/\b\d{1,2}[/:]\d{1,2}\b/g, " ")
     .replace(/\d{6,}/g, " ");
   const out: TextQuantity[] = [];
-  const re = new RegExp(String.raw`([$¥￥€£₩]|US\$|R\$|USD|CNY|JPY|EUR)?\s*(-?${TEXT_NUMBER_SOURCE})\s*(万|千|[kK](?![a-zA-Z])|%|％)?`, "g");
+  const re = new RegExp(String.raw`([$¥￥€£₩]|US\$|R\$|USD|CNY|JPY|EUR)?\s*(?<![\d.,])(-?${TEXT_NUMBER_SOURCE})\s*(万|千|[kK](?![a-zA-Z])|%|％)?`, "g");
   for (let m: RegExpExecArray | null; (m = re.exec(t)); ) {
     const [raw, cur, num, unit] = m;
     const rs = writtenReadings(num);

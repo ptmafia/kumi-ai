@@ -163,8 +163,8 @@ test("1. 重放首页上传 CSV 的会话：读完附件后只送回「\\n\\n」
   assert.equal(done.status, "completed", done.error);
   assert.match(textOf(bodies[0].messages.find((m: any) => m.role === "user")), /<attachments>[\s\S]*walk-channels\.csv/, "附件块随第一条消息发出");
   assert.equal(bodies.length, 4, "读附件 → 空回复 → 提醒后重发 show_card → 收尾");
-  const lang = "zh";
-  assert.ok(textOf(bodies[2].messages.at(-1)).includes(TOOL_REMINDERS.swallowed[lang]), "提醒是最后一条（中文）");
+  const lang = "en";
+  assert.ok(textOf(bodies[2].messages.at(-1)).includes(TOOL_REMINDERS.swallowed[lang]), "提醒是最后一条（中性英文，fix/reply-language）");
   assert.equal(stripReminder(TOOL_REMINDERS.swallowed[lang]), "", "假模型剥得掉");
   assert.deepEqual(await guardOf(runId), { repeats: 0, reused: 0, reminded: false, toolNudged: "swallowed" });
   assert.deepEqual(await notices(runId), [NOTICE_SWALLOWED]);
@@ -183,8 +183,8 @@ test("1. 说要出卡片却没调 show_card（输出 tokens 正常）：补一�
   const { done, runId, bodies } = await run(analyst.id, "继续，按刚才读到的数据出 KPI 卡片。");
   assert.equal(done.status, "completed", done.error);
   assert.equal(bodies.length, 3);
-  assert.ok(textOf(bodies[1].messages.at(-1)).includes(TOOL_REMINDERS.intent.zh));
-  assert.equal(stripReminder(TOOL_REMINDERS.intent.zh), "");
+  assert.ok(textOf(bodies[1].messages.at(-1)).includes(TOOL_REMINDERS.intent.en));
+  assert.equal(stripReminder(TOOL_REMINDERS.intent.en), "");
   assert.deepEqual(await guardOf(runId), { repeats: 0, reused: 0, reminded: false, toolNudged: "intent" });
   assert.deepEqual(await notices(runId), [NOTICE_TOOL]);
 });
@@ -213,7 +213,7 @@ test("1. 每次运行最多提醒一次（与「说要提问」共用这一次�
   const g = await guardOf(twice.runId);
   assert.equal(g.askNudged, true);
   assert.equal(g.toolNudged, undefined);
-  assert.ok(twice.bodies[1].messages.some((m: any) => textOf(m).includes(ASK_REMINDERS.zh)));
+  assert.ok(twice.bodies[1].messages.some((m: any) => textOf(m).includes(ASK_REMINDERS.en)));
 });
 
 test("1. 不补提醒：真的调了工具、正常的文字回答、没有 show_card 时说卡片、Solo 里正常回答", async () => {
@@ -270,7 +270,7 @@ test("2. 起草提示词：工具调用的措辞模板、各条规则里引号�
   for (const ok of ["需要时调用指标计算器；拿到结果后直接给出结论。", "用 Google Sheets 存周报，GA4 的 sessions 指标照抄。", "必要なときに指標計算器を呼び出します。"]) assert.equal(englishTemplatePhrase(ok), null, ok);
 });
 
-test("2. 中文 / 日文起草混进英文模板句：带原因重试；最后一次仍混进来也替换成起草语言，交回的指令里没有英文模板句", async () => {
+test("2. 中文 / 日文起草混进英文模板句：带原因重试；最后一次仍混进来就照收（不按猜测的语言替换）", async () => {
   for (const [lang, mixed, desc] of [
     ["zh", MIXED_ZH, "每周一汇总上周的营销指标，和前一周对比，写成一页周报。"],
     ["ja", MIXED_JA, "毎週月曜に先週のマーケティング指標をまとめて、前週と比較した 1 ページの週報を作ってください。"],
@@ -288,14 +288,12 @@ test("2. 中文 / 日文起草混进英文模板句：带原因重试；最后�
     assert.equal(n, 2, lang + "：重试了一次");
     assert.match(reasons[0], /English template wording/, "重试原因写明");
     assert.equal(englishTemplatePhrase(r.body.draft.prompt), null, r.body.draft.prompt);
-    // 三次都混进来：最后一次照收，但模板句换成起草语言
+    // 三次都混进来：最后一次照收（fix/reply-language：服务端不再按猜测的语言把模板句换成中文 / 日文）
     resetDraftLimits();
     script = () => draftCall(mixed, lang === "ja" ? "週報アシスタント" : undefined);
     const last = await app.request("/agents/draft", "POST", { description: desc });
     assert.equal(last.status, 200, last.text);
-    assert.equal(englishTemplatePhrase(last.body.draft.prompt), null, last.body.draft.prompt);
-    assert.doesNotMatch(last.body.draft.prompt, /when needed|give the answer directly/i);
-    assert.match(last.body.draft.prompt, lang === "zh" ? /需要时调用指标计算器/ : /必要なときに指標計算器を呼び出し/);
+    assert.equal(last.body.draft.prompt, mixed.trim(), "最后一次照收，不改写");
   }
   void calculator;
 });

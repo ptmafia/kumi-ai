@@ -131,11 +131,14 @@ test("3. q7：金额一列有一个带分就整列两位（10,953.06 不再显�
   assert.equal(d.get("n"), 0, "类型不同的列各算各的");
 });
 
-test("1. 结果后面接着运行保护补的一句（「（提醒：用户在用中文…）」）：照样按结构收各行的数与标签", () => {
-  const text = `[step:c0]\n${JSON.stringify({ rows: [{ group: { date: "2026-11-06" }, value: 1960.25 }, { group: { date: "2026-11-07" }, value: 2060.25 }], total: { value: 4020.5 } })}\n（提醒：用户在用中文。从第一句起用中文回复。）`;
-  const n = numberPool([{ role: "tool", tool: "compute_metric", text }]);
-  assert.equal(n.rows?.length, 2);
-  const got = ungroundedNumbers("周五花了 2,060.25 元。", n.pool, n.heads, { rows: n.rows ?? [], free: n.free ?? [] });
-  assert.deepEqual(got.map((x) => x.raw), ["2,060.25"]);
-  assert.ok(got[0].label);
+test("1. 结果后面接着补的一句提醒（旧的「（提醒：用户在用中文…）」与现在语言无关的「(Reminder: …)」）：照样按结构收各行的数与标签", async () => {
+  const { LANGUAGE_REMINDER } = await import("../server/engine/language-reminder.ts");
+  for (const tail of ["（提醒：用户在用中文。从第一句起用中文回复。）", LANGUAGE_REMINDER]) {
+    const text = `[step:c0]\n${JSON.stringify({ rows: [{ group: { date: "2026-11-06" }, value: 1960.25 }, { group: { date: "2026-11-07" }, value: 2060.25 }], total: { value: 4020.5 } })}\n${tail}`;
+    const n = numberPool([{ role: "tool", tool: "compute_metric", text }]);
+    assert.equal(n.rows?.length, 2, tail);
+    const got = ungroundedNumbers("周五花了 2,060.25 元。", n.pool, n.heads, { rows: n.rows ?? [], free: n.free ?? [] });
+    assert.deepEqual(got.map((x) => x.raw), ["2,060.25"]);
+    assert.ok(got[0].label);
+  }
 });

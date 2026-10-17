@@ -6,7 +6,7 @@ import { In } from "typeorm";
 import { repo } from "../db/data-source.ts";
 import { AssetGrants, AssetMessages, Assets, Memberships, Sessions, Users, Workspaces } from "../db/entities.ts";
 import { hiddenAgentIdsOf, isKumiConfig } from "../../shared/assistant.ts";
-import { detectTextLocale, NEW_SESSION_NAMES } from "../../shared/i18n/index.ts";
+import { NEW_SESSION_NAMES } from "../../shared/i18n/index.ts";
 import { audit, fail, parse, requireEdit, requireRun, transaction, type Context } from "../store";
 import { lockTree } from "./paths";
 import { ASSET_KINDS, stripInlineMarkdown, type AssetKind } from "./codecs";
@@ -53,14 +53,14 @@ export function ymd(t: number): string {
 }
 
 /**
- * 存消息的默认名字：「会话标题（YYYY/MM/DD）」（日文评审 #3：不用正文前 60 字）；英文标题用半角括号。
+ * 存消息的默认名字：「会话标题（YYYY/MM/DD）」（日文评审 #3：不用正文前 60 字）；标题里没有中日文字时用半角括号（只看排版，不判断语言）。
  * 会话还没有名字（仍是「新会话」）时退回正文第一行。
  */
 export function messageAssetName(sessionName: string, content: string, at: number): string {
   const title = (sessionName || "").trim();
   if (!title || NEW_SESSION_NAMES.includes(title)) return plainTitle(content);
   const date = ymd(at);
-  return Array.from(title).slice(0, 180).join("") + (detectTextLocale(title) === "en" ? ` (${date})` : `（${date}）`);
+  return Array.from(title).slice(0, 180).join("") + (/[\u3040-\u30ff\u3400-\u9fff]/.test(title) ? `（${date}）` : ` (${date})`);
 }
 
 /** 「清空回收站」的范围：调用者自己的、在 before（打开确认框时）之前进回收站的。别人放进回收站的内容

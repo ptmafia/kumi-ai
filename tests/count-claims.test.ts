@@ -74,8 +74,8 @@ test("运行保护：计数对不上这次的分组结果时补一轮重写（co
   g.noteComputed("run-count-ok", result618);
   const n = lg.askNudgeFor(rec("run-count-bad"), answer("618 整体投得不错：ROAS 2.34。10 个活动里 7 个在 2 以上，有 3 个偏弱。"));
   assert.equal(n?.kind, "count");
-  assert.match(n!.content, /≥ 2 的 5 个/);
-  assert.match(n!.content, /< 2 的 5 个/);
+  assert.match(n!.content, /5 at ≥ 2/, "中性英文的提醒（fix/reply-language）");
+  assert.match(n!.content, /5 at < 2/);
   assert.ok(rs.isNudgeText(n!.content), "会话里不显示这条提醒");
   assert.ok(rs.isRewriteNudgeText(n!.content), "重写后的回答替换被重写的那条");
   assert.equal(lg.askNudgeFor(rec("run-count-ok"), answer("618 整体投得不错：ROAS 2.34。10 个活动里 5 个在 2 以上，5 个不到 2。")), null);
@@ -104,5 +104,5 @@ test("计数说法写在出卡片之前的那段文字里（结论 → show_card
   lg.noteAnswerMessage(r2, "toolResult", { toolName: "show_card", content: [] } as never);
   const n = lg.askNudgeFor(r2, answer("需要我再往下看吗？"));
   assert.equal(n?.kind, "count", "出卡片之前那段文字里的计数也核对");
-  assert.match(n!.content, /< 1\.5 的 3 个/);
+  assert.match(n!.content, /3 at < 1\.5/);
 });

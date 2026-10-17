@@ -1,7 +1,7 @@
 // 脚本化的假模型（OpenAI 兼容的流式 /v1/chat/completions）：按模型名挂一段脚本，脚本看到这一轮的请求
 // （最后一条用户消息、之后的工具结果、可用的工具名）决定回文字还是调工具。交互卡片、预览、提问的集成测试共用。
 import { createServer, type Server } from "node:http";
-import { LANGUAGE_REMINDERS } from "../../server/engine/language-reminder.ts";
+import { LANGUAGE_REMINDER } from "../../server/engine/language-reminder.ts";
 import { ASK_REMINDERS, CREDITS_REMINDERS, FAIL_REMINDERS, LOOP_REMINDERS, TOOL_REMINDERS } from "../../shared/run-guard.ts";
 
 export type ScriptedCall = { id: string; name: string | ((tools: string[]) => string | undefined); args: unknown };
@@ -38,7 +38,7 @@ export type Script = (input: ScriptInput) => ScriptedReply;
  * 每次请求末尾的回复语言提醒（server/engine/language-reminder.ts，只在请求里）与运行保护的提醒（server/engine/loop-guard.ts）：
  * 脚本看到的文本里去掉，免得每个测试都要处理它
  */
-const ALL_REMINDERS = [...Object.values(LANGUAGE_REMINDERS), ...Object.values(LOOP_REMINDERS).flatMap((x) => Object.values(x)), ...Object.values(FAIL_REMINDERS).flatMap((x) => Object.values(x)), ...Object.values(ASK_REMINDERS), ...Object.values(TOOL_REMINDERS).flatMap((x) => Object.values(x)), ...Object.values(CREDITS_REMINDERS)];
+const ALL_REMINDERS = [LANGUAGE_REMINDER, ...Object.values(LOOP_REMINDERS).flatMap((x) => Object.values(x)), ...Object.values(FAIL_REMINDERS).flatMap((x) => Object.values(x)), ...Object.values(ASK_REMINDERS), ...Object.values(TOOL_REMINDERS).flatMap((x) => Object.values(x)), ...Object.values(CREDITS_REMINDERS)];
 export const stripReminder = (text: string): string => {
   for (const r of ALL_REMINDERS) text = text.split("\n" + r).join("").split(r).join("");
   return text;

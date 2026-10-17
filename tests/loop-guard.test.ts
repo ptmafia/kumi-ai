@@ -118,16 +118,16 @@ test("同一批只读调用连续重复：复用之前的结果（不再执行�
   const reused = results.filter((m) => m.data.details?.kumiReused);
   assert.equal(reused.length, 12);
   assert.deepEqual(reused.slice(0, 6).map((m) => m.data.details.kumiReused.step), [1, 2, 3, 4, 5, 6]);
-  assert.match(reused[0].content, /这次调用与第 1 步完全相同，已直接返回之前的结果；请用已有结果继续，不要重复调用/);
+  assert.match(reused[0].content, /This call is identical to step 1, so the earlier result is returned as is\. Continue with the results you have; do not repeat the call/);
   assert.match(reused[0].content, /"result": 40/, "复用的是第 1 步的结果");
   // 请求：第 3 次带提醒，第 4 次（收尾轮）tool_choice none、输出上限收紧、带收尾提醒
   const bodies = bodiesSince(before).filter((b) => !String(b.messages?.[0]?.content ?? "").includes("会话标题"));
   const req = bodies.filter((b) => b.tools?.length);
-  assert.ok(lastToolText(req[2]).includes(LOOP_REMINDERS.remind.zh), "第 3 次请求带提醒");
-  assert.ok(!lastToolText(req[1]).includes(LOOP_REMINDERS.remind.zh), "第 2 次请求还没有提醒");
+  assert.ok(lastToolText(req[2]).includes(LOOP_REMINDERS.remind.en), "第 3 次请求带提醒");
+  assert.ok(!lastToolText(req[1]).includes(LOOP_REMINDERS.remind.en), "第 2 次请求还没有提醒");
   const final = req.find((b) => b.tool_choice === "none");
   assert.ok(final, "收尾轮 tool_choice none");
-  assert.ok(lastToolText(final).includes(LOOP_REMINDERS.finalLoop.zh));
+  assert.ok(lastToolText(final).includes(LOOP_REMINDERS.finalLoop.en));
   assert.ok((final.max_tokens ?? final.max_completion_tokens) <= 4096);
   assert.equal(stripReminder(lastToolText(final)).includes("提醒："), false, "stripReminder 去得掉");
   assert.deepEqual(await notices(runId), [NOTICE_REMIND, NOTICE_FINAL_LOOP]);
@@ -151,7 +151,7 @@ test("收尾轮里模型仍调工具：拦下不执行，按「一直重复」�
   const run = await runRow(runId);
   assert.equal(run.guard.wrapUp, "loop");
   assert.equal(run.guard.summarized, false);
-  const blocked = (await toolResults(sessionId)).filter((m) => m.data.isError && m.content.includes("已达到运行上限，工具不再执行"));
+  const blocked = (await toolResults(sessionId)).filter((m) => m.data.isError && m.content.includes("The run limit has been reached and tools are no longer executed"));
   assert.equal(blocked.length, 6, "收尾轮的 6 个调用都被拦下");
 });
 
@@ -168,7 +168,7 @@ test("达到最大轮数：再给一轮不带工具的收尾，给出总结 → 
   assert.deepEqual(run.guard, { repeats: 0, reused: 0, reminded: false, wrapUp: "max_turns", summarized: true });
   assert.equal(run.turns, 4, "3 轮 + 收尾轮");
   const final = bodiesSince(before).find((b) => b.tool_choice === "none");
-  assert.ok(final && lastToolText(final).includes(LOOP_REMINDERS.finalLimit.zh));
+  assert.ok(final && lastToolText(final).includes(LOOP_REMINDERS.finalLimit.en));
   assert.deepEqual(await notices(runId), [NOTICE_FINAL_TURNS]);
 });
 

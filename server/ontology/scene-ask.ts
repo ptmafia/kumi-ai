@@ -1,7 +1,7 @@
 // 多个场景都相关时先问用户（发布门槛 J01 / J04；设计 §1.5 J 类）。
 //
 // Kumi 的目录模式（server/ontology/kumi-scope.ts）按触发词算出「这句话可能相关的场景」。多于一个、用户没点名（名称没直接说中）、
-// 这次对话还没用过其中哪一个、本会话也没在提问卡上选过时：先用 ask_user 让用户选——单选，选项是场景名（按用户的语言，
+// 这次对话还没用过其中哪一个、本会话也没在提问卡上选过时：先用 ask_user 让用户选——单选，选项是场景名（按界面语言，
 // 保留原名）加一句说明，另有「都看（对比）」。两处落实：一条消息开始时的隐藏提示带上现成的表单（sceneQuestionField）；
 // compute_metric / query_objects 的服务端闸（sceneGate）：没选就不在这几个场景上取数，返回同一张表单。
 import { normalizeText } from "../../shared/ontology/normalize-text.ts";
@@ -100,12 +100,12 @@ export function needsSceneAsk(tc: Pick<ToolContext, "ontologyCatalog" | "ontolog
   return relevant;
 }
 
-/** 给模型的说明（中文；表单按用户的语言） */
+/** 给模型的说明（中文；表单按界面语言） */
 export const sceneNote = (relevant: RankedEntry[], core = false): string =>
   `这一条可能和多个场景本体有关：${relevant
     .slice(0, 4)
     .map((e) => `场景·${e.title}（${e.slug}）`)
-    .join("、")}。用户没说用哪个：先用 ask_user 让用户选（title 与 form 原样用，选项已按用户的语言写好），选了再取数；选「都看」就各算一遍并排列出${core ? "；选「最近的实时数据」（值 core）就用公共本体（core）取数，按用户问的时间段算" : ""}。不要自己挑一个，也不要几个场景都算完再问。`;
+    .join("、")}。用户没说用哪个：先用 ask_user 让用户选（title 与 form 原样用，选项已按用户的界面语言写好），选了再取数；选「都看」就各算一遍并排列出${core ? "；选「最近的实时数据」（值 core）就用公共本体（core）取数，按用户问的时间段算" : ""}。不要自己挑一个，也不要几个场景都算完再问。`;
 
 /** 场景题要不要带「最近的实时数据（公共本体）」、要不要推荐它：有公共本体就带；问的不是泛指的大促 / 活动时推荐 */
 export function coreOption(tc: Pick<ToolContext, "ontology"> & { userText?: string }): { core: boolean; recommendCore: boolean } {

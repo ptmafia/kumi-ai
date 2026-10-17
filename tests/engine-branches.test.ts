@@ -107,7 +107,7 @@ const texts = async (sessionId: string) => (await readSessionDetail(ctx, session
 const userNode = async (sessionId: string, text: string) => (await sessionTree(ctx, sessionId)).nodes.find((n) => n.lane === "main" && n.role === "user" && n.preview === text)!;
 /** 模型最后一次（非旁路）请求里看到的对话文字（不含系统提示词、隐藏提示） */
 const lastSeen = (chat: { seen: Req[] }) =>
-  chat.seen.at(-1)!.messages.filter((m) => m.role === "user" || m.role === "assistant").map((m) => textOf(m.content).split("（提醒：")[0]).filter((t) => /^(第|回复|分支|继续)/.test(t));
+  chat.seen.at(-1)!.messages.filter((m) => m.role === "user" || m.role === "assistant").map((m) => textOf(m.content).split(/（提醒：|\(Reminder:/)[0]).filter((t) => /^(第|回复|分支|继续)/.test(t));
 
 test("编辑重发 / 重新生成：fork 出兄弟分支；切回旧分支主转录恢复；页头轮数口径", async () => {
   const chat = await chatServer();

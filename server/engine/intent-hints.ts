@@ -11,7 +11,7 @@ import { ONTOLOGY_HINT_END, ONTOLOGY_HINT_START, ontologyHintText } from "../ont
 import { basisField, basisInputs, basisPlacement, measuresAsMetricParts, memoryResolvedFamilies, metricPartsHint, metricsNamedBySynonym, unresolvedFamilies } from "../ontology/basis.ts";
 import { candidateScenes, coreOption, docIntent, needsSceneAsk, nowIntent, sceneNote, sceneQuestionField, writeIntent } from "../ontology/scene-ask.ts";
 import { activeBuild, buildIntentHint, explicitBuildKind } from "./build-modes.ts";
-import { glossaryFor, type TermLang } from "../../shared/ontology/term-dictionary.ts";
+import { foreignReplyNamesNote, glossaryFor, type TermLang } from "../../shared/ontology/term-dictionary.ts";
 import { splitUserContent } from "../../shared/references.ts";
 import { assetHints } from "./workspace-assets.ts";
 import { automationHintPlan } from "../../shared/automation-intent.ts";
@@ -103,7 +103,7 @@ export async function kumiTurnHintBody(runId: string, text: string): Promise<str
         .filter(Boolean)
         .join("\n");
       // i18n-ignore：同上
-      parts.push(`${why}\n第一步就调用 ask_user，参数原样用（选项已经按用户的语言写好）：${JSON.stringify(args)}`);
+      parts.push(`${why}\n第一步就调用 ask_user，参数原样用（选项已经按用户的界面语言写好）：${JSON.stringify(args)}`);
     }
   }
   // 改在投广告（暂停、改预算）：用公共本体的实时对象与动作，直接调写工具、由系统弹确认卡（门槛 E01 / E07）
@@ -112,14 +112,14 @@ export async function kumiTurnHintBody(runId: string, text: string): Promise<str
     parts.push(
       "这一条是改广告平台上当前在投活动的写操作：在公共本体（core，实时数据）上找对象、算条件（要按指标筛就用 compute_metric 按活动分组加 having），不要问用哪个大促场景；找到对象后直接调用对应的本体动作工具（onto_ 开头，每个对象各调一次），系统会弹确认卡，用户确认后才执行。不要用文字或卡片按钮代替确认卡。",
     );
-  // 英文 / 日文提问：本体里的中文名（指标、口径、类型）按词典给一张对照表，回答里用译名（门槛 K05）
+  // 本体里的中文名（指标、口径、类型）：回答不是中文时写成回答的语言（门槛 K05）。不猜用户的语言（fix/reply-language）：
+  // 说明本身语言无关；界面语言是英文 / 日文时附上词典里的参考译名（中文界面只给一句说明，不加长每条消息）
   if (tc.ontology && !tc.ontologyEval) {
     const { basisLang } = await import("../ontology/basis.ts");
     const lang = await basisLang(tc);
     const rt = tc.ontology;
     const g = glossaryFor([...[...rt.metrics.values()].map((m) => m.def.title), ...[...rt.types.values()].flatMap((t) => [t.title, ...t.properties.map((p) => p.title ?? "")]), ...rt.scenarios.map((x) => x.title)], lang);
-    // i18n-ignore：给模型看的提示
-    if (g.length) parts.push(`用户用${lang === "en" ? "英文" : "日文"}提问：本体里的中文名在回答和卡片里一律写译名，不要夹中文（${g.slice(0, 30).map(([z, t]) => `${z} → ${t}`).join("；")}）。`);
+    parts.push(foreignReplyNamesNote(g.slice(0, 30), lang));
   }
   // 自动化（shared/automation-intent.ts）：「每周一 10 点把复盘发给我」→ create_automation；「低于 1 就提醒我」→ create_rule。
   // 只在这次运行有自动化工具时（Kumi 自己的顶层对话；自动化自己的会话、评估里没有）；命中时不再给搭建的提示（两者不叠加）

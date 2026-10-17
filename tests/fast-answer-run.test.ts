@@ -64,7 +64,7 @@ assert.equal(p.status, 201, p.text);
 const kumiTurn = (i: ScriptInput) => /你是 Kumi/.test(i.system);
 const jsonOf = (c: string) => JSON.parse(c.slice(c.indexOf("{")));
 
-async function ask(input: string, script: (i: ScriptInput, n: number) => ReturnType<Parameters<typeof model.setScript>[1]>) {
+async function ask(input: string, script: (i: ScriptInput, n: number) => ReturnType<Parameters<typeof model.setScript>[1]>, locale?: "zh" | "en" | "ja") {
   const seen: ScriptInput[] = [];
   model.setScript("kumi-fast", (i) => {
     if (!kumiTurn(i)) return { text: "标题" };
@@ -73,7 +73,7 @@ async function ask(input: string, script: (i: ScriptInput, n: number) => ReturnT
   });
   invalidateLiveCache(ws);
   const sid = (await app.request("/sessions", "POST", {})).body.id as string;
-  const r = await app.request(`/sessions/${sid}/runs`, "POST", { input });
+  const r = await app.request(`/sessions/${sid}/runs`, "POST", { input }, locale ? { headers: { "x-locale": locale } } : undefined);
   assert.equal(r.status, 201, r.text);
   const done = await app.waitRun(r.body.runId);
   assert.equal(done.status, "completed", JSON.stringify(done).slice(0, 600));
@@ -145,7 +145,7 @@ test("认出来的单指标问题：头两轮系统代答（compute_metric → s
 test("正文数字核对照常生效：回答里写了结果里没有的数，照样被要求重写", async () => {
   const r = await ask("今天花了多少", (i, n) => (n === 0 ? { text: "今天花了 123,456.78，比平时多。" } : { text: "今天的花费见卡片。" }));
   assert.equal(r.seen[0].toolResults.length, 2, "走了快速通道");
-  const nudged = r.seen.slice(1).some((s) => s.lastUser.includes(GROUND_REMINDERS.zh.head.slice(0, 12)) || JSON.stringify(s.messages).includes(GROUND_REMINDERS.zh.head.slice(0, 12)));
+  const nudged = r.seen.slice(1).some((s) => s.lastUser.includes(GROUND_REMINDERS.en.head.slice(0, 12)) || JSON.stringify(s.messages).includes(GROUND_REMINDERS.en.head.slice(0, 12)));
   assert.ok(nudged, "被要求按结果重写：" + r.seen.map((s) => s.lastUser.slice(0, 80)).join(" | "));
 });
 
@@ -162,8 +162,8 @@ test("有歧义的退回原路径：ROAS 两个口径要先问、几个指标、
   assert.equal(jsonOf(said.seen[0].toolResults[0].content).metric.name, "platform_roas");
 });
 
-test("英文、日文的问法：卡片与下一步按提问的语言", async () => {
-  const en = await ask("How much did we spend yesterday?", () => ({ text: "Here it is." }));
+test("英文、日文界面：卡片与下一步按界面语言（服务端渲染给人看的文字不猜输入语言，fix/reply-language）", async () => {
+  const en = await ask("How much did we spend yesterday?", () => ({ text: "Here it is." }), "en");
   assert.equal(en.seen[0].toolResults.length, 2);
   const enCard = en.messages.find((m) => m.role === "toolResult" && m.data?.toolName === "show_card").data.details.card;
   assert.match(enCard.subtitle, /^Yesterday · \d+\/\d+$/);
@@ -171,7 +171,7 @@ test("英文、日文的问法：卡片与下一步按提问的语言", async ()
   assert.doesNotMatch(enCard.title, /[一-鿿]/, enCard.title);
   const enRun = en.detail.runs.find((r: any) => r.id === en.runId);
   assert.ok(enRun.fast.nextSteps.some((s: any) => s.label === "Last 7 days trend"), JSON.stringify(enRun.fast));
-  const ja = await ask("先週の広告費は？", () => ({ text: "こちらです。" }));
+  const ja = await ask("先週の広告費は？", () => ({ text: "こちらです。" }), "ja");
   assert.equal(ja.seen[0].toolResults.length, 2);
   const jaRun = ja.detail.runs.find((r: any) => r.id === ja.runId);
   assert.ok(jaRun.fast.nextSteps.some((s: any) => s.label === "日別の推移"), JSON.stringify(jaRun.fast));

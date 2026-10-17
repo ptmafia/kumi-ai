@@ -109,7 +109,7 @@ async function decide(rec: RunRecord, content: unknown, tools: ReadonlySet<strin
     reuse = { id: pick.id, name: pick.name, reauth, probe };
   } else if (!src.problems.some((p) => p.code === "integration_missing")) return null;
   const { basisLang } = await import("../ontology/basis.ts");
-  const lang = await basisLang({ ...tc, userText: text });
+  const lang = await basisLang(tc);
   const locale: Locale = lang === "en" ? "en" : lang === "ja" ? "ja" : "zh";
   const def = kind === "integration" ? standardIntegration(platform) : null;
   return {
@@ -154,7 +154,7 @@ async function offerConnect(rec: RunRecord, content: unknown): Promise<void> {
   }
   if (!missing.length) return;
   const { basisLang } = await import("../ontology/basis.ts");
-  const lang = await basisLang({ ...tc, userText: text });
+  const lang = await basisLang(tc);
   const locale: Locale = lang === "en" ? "en" : lang === "ja" ? "ja" : "zh";
   const canConnect = buildKindsFor(rec.ctx.role).includes("integration");
   const info: ConnectOfferInfo = { v: 1, offers: missing.slice(0, 3).map((m) => ({ key: m.key, label: m.label, prompt: cjkTight(translate(locale, msg("帮我接入 {platform} 的数据"), { platform: m.label })), canConnect })) };
@@ -169,7 +169,7 @@ type Msg = { role?: string; content?: unknown; toolCallId?: string; isError?: bo
 const msgText = (c: unknown): string => (typeof c === "string" ? c : Array.isArray(c) ? c.map((b: { type?: string; text?: string }) => (b?.type === "text" ? (b.text ?? "") : "")).join("") : "");
 const callsOf = (m: Msg): { id?: string; name?: string }[] => (m.role === "assistant" && Array.isArray(m.content) ? (m.content as { type?: string; id?: string; name?: string }[]).filter((b) => b?.type === "toolCall") : []);
 
-/** 收尾那段话（按用户的语言）：停在人要做的那一步；「上传表格」只作为次要的一句 */
+/** 收尾那段话（按界面语言）：停在人要做的那一步；「上传表格」只作为次要的一句 */
 export function connectFinalText(plan: Pick<ConnectPlan, "label" | "input" | "locale">, approved: boolean, name: string): string {
   const p = { platform: plan.label, name, question: plan.input.trim().slice(0, 80) };
   return approved
@@ -177,7 +177,7 @@ export function connectFinalText(plan: Pick<ConnectPlan, "label" | "input" | "lo
     : translate(plan.locale, msg("好，先不接 {platform}。「{question}」要 {platform} 的数据：之后想接时说一声就行；手上有花费表的话，也可以在输入框上传，我按表算。"), p);
 }
 
-/** 复用已有集成时的收尾（按用户的语言）：停在「去连接」填令牌 / 重新授权那一步 */
+/** 复用已有集成时的收尾（按界面语言）：停在「去连接」填令牌 / 重新授权那一步 */
 export function connectReuseText(plan: Pick<ConnectPlan, "label" | "input" | "locale">, reuse: NonNullable<ConnectPlan["reuse"]>): string {
   const p = { platform: plan.label, name: reuse.name, question: plan.input.trim().slice(0, 80) };
   return reuse.reauth

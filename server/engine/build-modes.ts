@@ -43,7 +43,7 @@ export type BuildMode = {
   total?: number;
 };
 
-// i18n-ignore：给模型看的搭建做法（正文中文；回复语言由 server/engine/language-reminder.ts 按用户的语言提醒，与 KUMI_PROMPT 一致）
+// i18n-ignore：给模型看的搭建做法（正文中文；回复语言由 server/engine/language-reminder.ts 的语言无关规则交给模型，与 KUMI_PROMPT 一致）
 const ONTOLOGY_PROMPT =
   "帮营销团队搭建和完善本体——业务里有哪些东西、怎么连、指标怎么算——让大家问数时用同一套口径。\n" +
   "- 按内置技能 ontology-builder 做，一步一步来，每步开始前用 update_build_progress 记进度（页头按它显示「第 N/5 步」）。\n" +
@@ -544,7 +544,7 @@ export function buildIntentHint(text: string, o: { role?: Context["role"]; build
   if (!kind) {
     const q = wishQuestion(text, o.lang ?? "zh", buildKindsFor(o.role));
     // i18n-ignore：给模型看的提示
-    return q ? `这一条像是想让 Kumi 多一种能力，但没说要做成什么：第一步用 ask_user 问一次（参数原样用，选项已按用户的语言写好，不要加 default），用户选了就调 start_build 进入那一种；用户跳过时不要替他选、不进入搭建；不要先去查数据或给替代做法。参数：${JSON.stringify(q)}` : null;
+    return q ? `这一条像是想让 Kumi 多一种能力，但没说要做成什么：第一步用 ask_user 问一次（参数原样用，选项已按用户的界面语言写好，不要加 default），用户选了就调 start_build 进入那一种；用户跳过时不要替他选、不进入搭建；不要先去查数据或给替代做法。参数：${JSON.stringify(q)}` : null;
   }
   // i18n-ignore：给模型看的提示
   if (!buildKindsFor(o.role).includes(kind))

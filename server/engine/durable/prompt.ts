@@ -40,8 +40,7 @@ import { hiddenOwnerHook } from "./hidden-owner.ts";
 import { ontologyCatalog, ontologySummary } from "../../ontology/summary.ts";
 import { personalMemoryPrompt } from "../../memory/inject.ts";
 import { NO_ONE_TO_ANSWER_PROMPT } from "../interactive.ts";
-import { localizeSkillDirectory } from "../skills-resources.ts";
-import { appendToLastMessage, LANGUAGE_REMINDERS, messagesLanguage, systemPreamble, type ReplyLanguage } from "../language-reminder.ts";
+import { appendToLastMessage, LANGUAGE_REMINDER, systemPreamble } from "../language-reminder.ts";
 import { resource, type Context } from "../../store.ts";
 import { isKumiConfig, kumiDelegateDirectory } from "../../../shared/assistant.ts";
 import { buildModeSectionText } from "../build-modes.ts";
@@ -239,42 +238,29 @@ export function kumiPromptSections(sessionId: string): PromptSection[] {
 // ---------------------------------------------------------------- 回复语言与今天的日期（每次请求）
 //
 // 与旧运行时同一布局（server/engine/language-reminder.ts 的 createLanguageReminderHook）：系统提示词最前面是回复语言规则 +
-// 今天的日期（systemPreamble），技能目录的框架文字换成这条消息的语言（localizeSkillDirectory），最后一条消息末尾是回复语言提醒。
+// 今天的日期（systemPreamble），最后一条消息末尾是回复语言提醒。规则与提醒语言无关（不猜用户的语言，交给模型看用户的话）。
 // durable 的 request.messages 开头就是 pi.system 条目重放出的 role:"system" 消息（content + sections，pi-ai 先 content 后
-// sections 拼成系统提示词），beforeRequest 复制这条消息改它的 content / skills 段——只改这次请求，不入记录。section 本身
-// 不带日期和语言（技能目录 section 恒为中文框架），同一天、同一语言前缀不变，缓存照样命中。
+// sections 拼成系统提示词），beforeRequest 复制这条消息改它的 content——只改这次请求，不入记录。section 本身不带日期，
+// 同一天前缀不变，缓存照样命中。
 
 const plainText = (c: unknown): string =>
   typeof c === "string" ? c : Array.isArray(c) ? c.map((b: { type?: string; text?: string }) => (b?.type === "text" ? (b.text ?? "") : "")).join("") : "";
-
-/**
- * 这次请求的回复语言：按最后一条用户说的话判断，判断不出用 fallback（发送人的界面语言）。onYield 续轮写进记录的提醒
- * （运行保护的固定文字，记录里是一条普通用户消息）不是用户的话，跳过——否则英文用户被中文提醒带成中文规则。
- */
-export function requestLanguage(messages: readonly Message[], fallback: ReplyLanguage | null): ReplyLanguage | null {
-  const said = messages.filter((m) => !(m.role === "user" && isNudgeText(plainText(m.content))));
-  return messagesLanguage(said as unknown as { role?: string; content?: unknown }[], fallback);
-}
 
 type SystemMsg = { role: "system"; content?: unknown; sections?: Record<string, string | null>; timestamp?: number };
 const isSystem = (m: unknown): m is SystemMsg => (m as { role?: string })?.role === "system";
 
 /**
- * 系统提示词前面加 preamble、技能目录框架换成 lang：第一条 system 消息的 content 前面接上 preamble（原有 content 接在后面；
- * content 为空时 pi-ai 用「\n\n」把它与各 section 连起来，所以去掉 preamble 末尾的空行），每条 system 消息的 skills 段本地化。
- * 没有 system 消息时在最前面插一条。
+ * 系统提示词前面加 preamble：第一条 system 消息的 content 前面接上 preamble（原有 content 接在后面；content 为空时 pi-ai
+ * 用「\n\n」把它与各 section 连起来，所以去掉 preamble 末尾的空行）。没有 system 消息时在最前面插一条。
  */
-export function withSystemPreamble(messages: readonly Message[], preamble: string, lang: ReplyLanguage): Message[] {
+export function withSystemPreamble(messages: readonly Message[], preamble: string): Message[] {
   const first = messages.findIndex(isSystem);
-  const out = messages.map((m, i) => {
-    if (!isSystem(m)) return m;
-    const skills = m.sections?.skills;
-    const sections = typeof skills === "string" ? { ...m.sections, skills: localizeSkillDirectory(skills, lang) } : m.sections;
-    if (i !== first) return sections === m.sections ? m : ({ ...m, sections } as unknown as Message);
-    const content = plainText(m.content);
-    return { ...m, sections, content: content ? preamble + content : preamble.trimEnd() } as unknown as Message;
+  if (first < 0) return [{ role: "system", content: preamble.trimEnd(), timestamp: 0 } as unknown as Message, ...messages];
+  return messages.map((m, i) => {
+    if (i !== first) return m;
+    const content = plainText((m as SystemMsg).content);
+    return { ...m, content: content ? preamble + content : preamble.trimEnd() } as unknown as Message;
   });
-  return first >= 0 ? out : [{ role: "system", content: preamble.trimEnd(), timestamp: 0 } as unknown as Message, ...out];
 }
 
 /**
@@ -292,17 +278,16 @@ export function appendRequestTail(messages: readonly Message[], text: string): M
 }
 
 /**
- * beforeRequest：按最后一条用户消息判断回复语言（判断不出用发送人的界面语言）；系统提示词最前面加回复语言规则与今天的日期
- * （按发送人的时区）、技能目录框架换成这个语言，最后一条消息末尾加回复语言提醒。只影响这次请求，不入记录。
+ * beforeRequest：系统提示词最前面加回复语言规则与今天的日期（按发送人的时区），最后一条消息末尾加回复语言提醒（都语言无关）。
+ * 只影响这次请求，不入记录。
  */
 export function kumiLanguageHook(sessionId: string, now: () => Date = () => new Date()): HookRegistration {
   return hook(GenerationTask, {
     beforeRequest(request, api) {
       try {
         const rec = currentRun(sessionId, api.conversationId);
-        const lang = requestLanguage(request.messages, rec?.locale ?? null);
-        const withPreamble = withSystemPreamble(request.messages, systemPreamble(lang, now(), rec?.timeZone), lang ?? "en");
-        return { messages: appendRequestTail(withPreamble, LANGUAGE_REMINDERS[lang ?? "unknown"]) };
+        const withPreamble = withSystemPreamble(request.messages, systemPreamble(now(), rec?.timeZone));
+        return { messages: appendRequestTail(withPreamble, LANGUAGE_REMINDER) };
       } catch (e) {
         warn("回复语言提醒生成失败，本轮不加", e);
         return undefined;
@@ -313,6 +298,6 @@ export function kumiLanguageHook(sessionId: string, now: () => Date = () => new 
 
 /** 系统提示词扩展：section + 语言钩子（宿主按会话装这一个，不再装 kumiPromptExtension 的 about-you） */
 export function kumiSystemPromptExtension(sessionId: string, now?: () => Date): Extension {
-  // 先去掉不属于这次发起人的隐藏提示（hidden-owner.ts），再按剩下的判断回复语言
+  // 先去掉不属于这次发起人的隐藏提示（hidden-owner.ts），再加回复语言规则与提醒
   return defineExtension({ name: KUMI_SYSTEM_PROMPT, sections: kumiPromptSections(sessionId), hooks: [hiddenOwnerHook(sessionId), kumiLanguageHook(sessionId, now)] });
 }

@@ -10,7 +10,6 @@
 //   3. 没有 session_meta：sessions.storagePath 为空（从没写过 JSONL / 旧 db 正文）且 messages 表没有它的行
 //      （不是只在 messages 表的老会话）→ 按 durable 处理（还没跑过运行，读出来是空）；否则是还没迁移的旧格式
 //      （启动迁移失败留下的，durable/migrate-sessions.ts；DurableDbStorage.create 前会再补迁一次）。
-import { cjkLanguage } from "../../../shared/cjk-language.ts";
 import { isFetchTool } from "../../../shared/final-answer.ts";
 import { isClaimRewriteText, isNudgeText, isRewriteNudgeText } from "./run-state.ts";
 import { metaNarration, stripCardClaims } from "../../../shared/claim-text.ts";
@@ -220,7 +219,6 @@ export function supersededEntries(entries: readonly EntryRecord[]): Map<string, 
   // 「声称有确认卡」的重写提醒之前的那段回答：重写稿带元叙述（「我上一条说」）时不用重写稿，改为保留它、只删那一句（真实复测 2026-10-16）
   let claimOrig: { id: string; calls: boolean; text: string }[] | null = null;
   let resend = false;
-  let lang: string | null = null;
   for (const e of entries) {
     const m = displayMessage(e);
     if (e.kind === "pi.assistant") {
@@ -237,7 +235,7 @@ export function supersededEntries(entries: readonly EntryRecord[]): Map<string, 
       // 同一段回答里结论又原样写了一遍：前一遍的文字不显示（shared/run-guard.ts repeatsAnswer；带调用的只去掉文字）
       for (const x of segment) if (!out.has(x.id) && repeatsAnswer(x.text, text)) out.set(x.id, x.calls ? "text" : "all");
       segment.push({ id: String(e.id), calls: Array.isArray(m?.content) && m.content.some((b: any) => b?.type === "toolCall"), text });
-      if ((resend && resendNarration(m)) || wrongLanguageNarration(m, lang)) out.set(String(e.id), "text");
+      if (resend && resendNarration(m)) out.set(String(e.id), "text");
     } else if (e.kind === "pi.tool-result") {
       // 展示 / 提问 / 收尾 / 任务标题（PRESENT_TOOLS）不算取数，不打断这段回答（shared/final-answer.ts，与工作卡片同一口径）
       if (!m?.toolName || isFetchTool(m.toolName)) segment = [];
@@ -245,7 +243,6 @@ export function supersededEntries(entries: readonly EntryRecord[]): Map<string, 
     } else if (e.kind === "pi.user") {
       claimOrig = isClaimRewriteText(entryText(m)) ? [...segment] : null;
       if (isRewriteNudgeText(entryText(m))) for (const x of segment) out.set(x.id, x.calls ? "text" : "all");
-      else if (!isNudgeText(entryText(m))) lang = utteranceLanguage(entryText(m)) ?? lang;
       segment = [];
       resend = false;
     }
@@ -263,34 +260,6 @@ export function resendNarration(message: any): boolean {
   if (!blocks.some((b) => b?.type === "toolCall" && b.name === "show_card")) return false;
   const text = blocks.filter((b) => b?.type === "text" && typeof b.text === "string").map((b) => b.text).join("\n");
   return isProcessNarration(text);
-}
-
-/**
- * 调用工具前的那句说明用了别的语言（2026-10-14 走查：中文用户第一句收到「I'll start by getting into ontology-building mode…」）：
- * 带工具调用、文字不长（≤ 240 字）、而且整句是另一种语言——中文 / 日文用户收到一句没有汉字假名的英文，或英文用户收到一句以汉字为主的话。
- * 这句话不显示（调用照旧）；会话详情按它藏（supersededEntries），运行中由 kumi-run.ts 发 message_hidden { textOnly }。
- */
-export function wrongLanguageNarration(message: any, lang: string | null | undefined): boolean {
-  if (!lang) return false;
-  const blocks: any[] = Array.isArray(message?.content) ? message.content : [];
-  if (!blocks.some((b) => b?.type === "toolCall")) return false;
-  const text = blocks.filter((b) => b?.type === "text" && typeof b.text === "string").map((b) => b.text).join("\n").trim();
-  if (!text || text.length > 240) return false;
-  const cjk = (text.match(/[\u3040-\u30ff\u3400-\u9fff]/g) ?? []).length;
-  const latin = (text.match(/[A-Za-z]/g) ?? []).length;
-  if (lang === "zh" || lang === "ja") return cjk === 0 && latin >= 8;
-  return lang === "en" && cjk >= 2 && cjk >= latin;
-}
-
-/** 用户这句话的语言（与回复语言提醒同一判断：日文句子是日文（中文里夹的日文商品名不算，shared/cjk-language.ts），汉字为主是中文，否则有字母是英文） */
-export function utteranceLanguage(text: string): "zh" | "en" | "ja" | null {
-  const cjk = cjkLanguage(text);
-  if (cjk === "ja") return "ja";
-  if (cjk === "mixed") return null;
-  const han = (text.match(/[\u4e00-\u9fff]/g) ?? []).length;
-  const latin = (text.match(/[A-Za-z]/g) ?? []).length;
-  if (han > 0 && (han >= 2 || latin < 20)) return "zh";
-  return latin > 0 ? "en" : null;
 }
 
 /** 删掉一条助手消息里声称有确认卡的那句（重写稿带元叙述、不用它时，原回答这样显示） */

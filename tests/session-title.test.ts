@@ -79,13 +79,13 @@ test("maybeGenerateTitle：演示模式不调用模型", async () => {
   assert.equal(await nameOf(id), "原名");
 });
 
-test("标题按输入的语言：英文截到 40 个字符、不在单词中间断开；提示词跟着语言", async () => {
-  const { titlePromptFor } = await import("../server/engine/session-title.ts");
-  assert.equal(sanitizeTitle("Title: Diagnose the landing page conversion funnel drop this week.", "en"), "Diagnose the landing page conversion…");
-  assert.equal(sanitizeTitle("ランディングページの転換率診断", "ja"), "ランディングページの転換率診断");
-  assert.match(titlePromptFor("en"), /title/i);
-  assert.match(titlePromptFor("ja"), /タイトル/);
-  assert.match(titlePromptFor("zh"), /标题/);
+test("标题的语言交给模型（一份语言无关的提示词，不按字符猜，fix/reply-language）；长度按标题自己的文字：没有汉字假名的截到 40 个字符、不在单词中间断开", async () => {
+  const { titlePrompt } = await import("../server/engine/session-title.ts");
+  assert.equal(sanitizeTitle("Title: Diagnose the landing page conversion funnel drop this week."), "Diagnose the landing page conversion…");
+  assert.equal(sanitizeTitle("ランディングページの転換率診断"), "ランディングページの転換率診断");
+  assert.equal(sanitizeTitle("Diagnóstico de conversión de la landing"), "Diagnóstico de conversión de la landing");
+  assert.match(titlePrompt(), /in the language of the user's message/);
+  assert.doesNotMatch(titlePrompt(), /in (Simplified Chinese|English|Japanese)\b/);
 });
 
 test("provisionalTitle / clipTitle：短的原样；超长在词组边界截断加「…」，总长不超过上限", async () => {
@@ -100,24 +100,21 @@ test("provisionalTitle / clipTitle：短的原样；超长在词组边界截断�
 });
 
 test("标题不丢字（走查 8：「从零搭建达人营销本体」变成「零搭建…」）：清洗不删开头的字；起标题不要随机性、提示词要求沿用原文的词", async () => {
-  const { titlePromptFor, TITLE_STREAM_OPTIONS } = await import("../server/engine/session-title.ts");
+  const { titlePrompt, TITLE_STREAM_OPTIONS } = await import("../server/engine/session-title.ts");
   for (const raw of ["从零搭建达人营销本体", "「从零搭建达人营销本体」", "**从零搭建达人营销本体**", "标题：从零搭建达人营销本体。"]) assert.equal(sanitizeTitle(raw), "从零搭建达人营销本体");
   assert.equal(TITLE_STREAM_OPTIONS.temperature, 0);
   assert.equal(TITLE_STREAM_OPTIONS.maxTokens, 32);
-  assert.match(titlePromptFor("zh"), /沿用原文/);
-  assert.match(titlePromptFor("en"), /original wording/i);
-  assert.match(titlePromptFor("ja"), /原文/);
+  assert.match(titlePrompt(), /original wording/i);
+  assert.match(titlePrompt(), /从零搭建」 must not become 「零搭建/);
 });
 
 test("真实复测 r13：「昨天 Meta 花了多少」被起成「Meta昨日股价表现」——标题加了原文没有的金融说法时不用它，保留临时标题；提示词写明 Meta 等是广告平台、「花了多少」是广告花费", async () => {
-  const { driftsFrom, titlePromptFor } = await import("../server/engine/session-title.ts");
+  const { driftsFrom, titlePrompt } = await import("../server/engine/session-title.ts");
   const id = await newSession(liveAgent.id, "昨天 Meta 花了多少");
   await maybeGenerateTitle(ctx, id, liveAgent.id, "昨天 Meta 花了多少", "昨天 Meta 花了多少", { complete: async () => "Meta昨日股价表现" });
   assert.equal(await nameOf(id), "昨天 Meta 花了多少");
   assert.equal(driftsFrom("Meta 股价走势", "Meta 股价最近怎么样"), false, "原文就问股价时照用");
   assert.equal(driftsFrom("Meta 昨日广告花费", "昨天 Meta 花了多少"), false);
   assert.equal(driftsFrom("Meta stock performance", "How much did we spend on Meta yesterday?"), true);
-  assert.match(titlePromptFor("zh"), /广告花费/);
-  assert.match(titlePromptFor("en"), /ad spend/);
-  assert.match(titlePromptFor("ja"), /広告費/);
+  assert.match(titlePrompt(), /mean ad spend \(not stock price or market value\)/);
 });

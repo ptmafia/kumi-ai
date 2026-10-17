@@ -68,13 +68,13 @@ model.setScript("mem-model", (i) => {
     consolidations++;
     return { text: consolidation(i), usage: 900, outputTokens: 180 };
   }
-  if (i.system.includes("起标题")) return { text: "小红书抖音投放周报" };
+  if (i.system.includes("write titles")) return { text: "小红书抖音投放周报" };
   return chat(i);
 });
 /** 对话用的请求（不含整理、起标题） */
 const chatBodies = () => model.bodies.filter((b) => {
   const sys = String(b.messages?.[0]?.content ?? "");
-  return !sys.startsWith("你在后台默默整理") && !sys.includes("起标题");
+  return !sys.startsWith("你在后台默默整理") && !sys.includes("write titles");
 });
 const systemOf = (b: any) => String(b.messages?.[0]?.content ?? "");
 const textOf = (c: any) => (typeof c === "string" ? c : Array.isArray(c) ? c.map((x: any) => x.text ?? "").join("") : "");
@@ -166,10 +166,10 @@ test("另一个 Agent 的新对话：系统提示词里有「关于你」，第�
   assert.ok(!JSON.stringify(detail.messages.filter((m: any) => m.role !== "custom")).includes("往期对话参考"));
 });
 
-test("回复语言判断跳过往期对话参考（内容可能是别的语言）", async () => {
-  const { messagesLanguage } = await import("../server/engine/language-reminder.ts");
-  const msgs = [{ role: "user", content: "Write this week's report please" }, { role: "user", content: "<chat_history>\n1. 「小红书周报」：用户负责小红书\n</chat_history>" }];
-  assert.equal(messagesLanguage(msgs), "en");
+test("往期对话参考（<chat_history>，内容可能是别的语言）不是用户的话：回复语言规则写明系统加的标签块不决定回复语言（fix/reply-language）", async () => {
+  const { LANGUAGE_RULE } = await import("../server/engine/language-reminder.ts");
+  assert.match(LANGUAGE_RULE, /Text the system adds to messages \(blocks wrapped in XML-style tags/);
+  assert.match(LANGUAGE_RULE, /their language does not change the reply language/);
 });
 
 test("后续轮次：话题没变不再取；话题明显变了再取一次", async () => {

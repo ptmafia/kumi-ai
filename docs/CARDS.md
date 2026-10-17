@@ -298,8 +298,8 @@ ask_user({
 - **用户已经说过的信息，作为字段默认值预填，并在说明里标「来自你的消息」**（第六轮走查：用户消息里说了「5 万元」，表单的预算还是空的）：`default` 写用户给的值，字段 `description` 写「来自你的消息」（用用户的语言）。关键数字也一样——是用户给的，不是模型猜的。写在 `ask_user` 的工具说明、kumi-cards §6 与 campaign-brief §1 里（测试只能测说明里有这条，测不了模型照不照做：`tests/real-model-r6.test.ts`）。
 - 字段的 `title` 只写字段名：没放进 `required` 的字段界面自己标「（可选）」，工具说明让模型不要在标题里写「可选」；标题已经以「（可选）」「(optional)」「（任意）」「（选填）」结尾时界面也不再加一个（`shared/schema-form.ts` 的 `hasOptionalMark`）。
 - 金额与币种只用一种写法（campaign-brief 技能）：知道币种就写在金额字段的 `x-kumi-unit` 上、不再问币种；不知道就加一个「币种」字段，这时金额字段不设 `x-kumi-unit`。
-- **说要问却没问**（第五轮真实模型走查：deepseek-flash 回「我先问清几个信息 / 我用一张表单问齐」就结束了这一轮，用户什么都没拿到）：运行就要结束时（durable 的 `onYield`），最后一条助手消息没有工具调用、这次运行有人能回答（`ask_user` 可用且不是评估的记录模式）、文字明确说了要问 / 要填表 / 要确认几件事（中英日的说法，保守判断：说的是「不需要再确认」、正文里已经直接列了两个以上问号的问题都不算，`saysWillAsk`），平台给这次运行续一轮：一条隐藏消息（`role: "custom"`、`display: false`，会话与排队里都不显示）「（提醒：你说要先问清信息，请现在调用 ask_user 提问；如果不需要问，直接给出答案。）」，按用户的语言写。每次运行最多一次；记进 `runs.guard.askNudged` 与提示行「已提醒提问：Agent 说要先问清信息，但没有发出问题」（重新打开会话时补上）。Solo、API Key、应用、评估、关了交互卡片的运行不补。kumi-cards 与 campaign-brief 技能也写明「说要问，就在同一轮里调用 `ask_user`」。实现见 docs/ARCHITECTURE.md「运行保护」。
-- **说要出卡片却没出 / 调用没送达**（第七轮真实模型走查：首页上传 CSV 后，deepseek-flash 读完附件连续 3 次说「下面用一张 KPI 卡片…」就结束，卡片一直没出来；这几条回复的输出 tokens 是送回文字的几十到几百倍——卡片调用生成了，但上游服务商没有送回来）：运行就要结束时，最后一条助手消息没有工具调用，且（a）输出 tokens 远多于送回的内容，或（b）文字明确说了接下来要出卡片 / 要调用某个可用的工具，平台续一轮隐藏提醒（a：「…工具调用没有送达…请现在重新发出」；b：「你说接下来要出卡片或调用工具…现在就调用它」），按用户的语言写。与「说要问」合计每次运行最多一次；记进 `runs.guard.toolNudged` 与提示行「已请 Agent 重发工具调用：模型生成的调用没有送达，服务商只返回了文字」/「已提醒调用工具：Agent 说要出卡片或调用工具，但这一轮没有调用」。kumi-cards 技能也写明「说要出卡片，就在同一轮里调用 `show_card`」。
+- **说要问却没问**（第五轮真实模型走查：deepseek-flash 回「我先问清几个信息 / 我用一张表单问齐」就结束了这一轮，用户什么都没拿到）：运行就要结束时（durable 的 `onYield`），最后一条助手消息没有工具调用、这次运行有人能回答（`ask_user` 可用且不是评估的记录模式）、文字明确说了要问 / 要填表 / 要确认几件事（中英日的说法，保守判断：说的是「不需要再确认」、正文里已经直接列了两个以上问号的问题都不算，`saysWillAsk`），平台给这次运行续一轮：一条隐藏消息（`role: "custom"`、`display: false`，会话与排队里都不显示）「(Reminder: you said you would ask for some details first. Call ask_user now…)」，中性英文、写明按用户的语言回答（见「回复语言」）。每次运行最多一次；记进 `runs.guard.askNudged` 与提示行「已提醒提问：Agent 说要先问清信息，但没有发出问题」（重新打开会话时补上）。Solo、API Key、应用、评估、关了交互卡片的运行不补。kumi-cards 与 campaign-brief 技能也写明「说要问，就在同一轮里调用 `ask_user`」。实现见 docs/ARCHITECTURE.md「运行保护」。
+- **说要出卡片却没出 / 调用没送达**（第七轮真实模型走查：首页上传 CSV 后，deepseek-flash 读完附件连续 3 次说「下面用一张 KPI 卡片…」就结束，卡片一直没出来；这几条回复的输出 tokens 是送回文字的几十到几百倍——卡片调用生成了，但上游服务商没有送回来）：运行就要结束时，最后一条助手消息没有工具调用，且（a）输出 tokens 远多于送回的内容，或（b）文字明确说了接下来要出卡片 / 要调用某个可用的工具，平台续一轮隐藏提醒（a：「…the tool call … did not arrive… Send that tool call again now」；b：「you said you would show a card or call a tool next… Make the call now」），中性英文、写明按用户的语言回答（见「回复语言」）。与「说要问」合计每次运行最多一次；记进 `runs.guard.toolNudged` 与提示行「已请 Agent 重发工具调用：模型生成的调用没有送达，服务商只返回了文字」/「已提醒调用工具：Agent 说要出卡片或调用工具，但这一轮没有调用」。kumi-cards 技能也写明「说要出卡片，就在同一轮里调用 `show_card`」。
 - **日期按今天**：系统提示词开头写了今天的日期与用户的时区（见下面「回复语言」一节），日期字段的默认值从它推。**裁定**：不在服务端校验日期默认值（例如「早于今天一年以上就要求改」）——复盘、同比这类表单本来就该填过去的日期，误判多；第五轮的问题是 11 个月前的日期，一年的门槛也拦不住；根因是模型不知道今天几号，注入日期后已解决。
 - 哪些运行有它：会话与调试运行有；会话的确认方式是「全自动」或 Agent 开了 Solo（委派链顶层的也算）时没有；API Key、应用、外部调用发起的运行没有，系统提示词里要求「按最合理的假设继续，并在最终回复里列出我做的假设」；评估运行是记录模式（工具在，调用立即返回 `reason: "eval"`，用来评「该不该问」）。
 - 接口：`POST /actions/:id/answer`，`{ values, pending? }` 或 `{ skipped: true }`（见 API.md）。
@@ -373,13 +373,21 @@ Agent 的「交互卡片」开着（默认）时自动带上五个内置技能�
 
 ### 回复语言
 
-系统提示词的运行约束里写了「用用户使用的语言回复」，但对有的模型（deepseek）不够。durable 的 `beforeRequest` 钩子（`server/engine/durable/prompt.ts`，规则在 `server/engine/language-reminder.ts`）在每次请求模型前（包括一条消息之后的第一次请求），把一句短提醒追加到上下文最后一条消息（用户消息或工具结果）末尾，按最后一条用户消息的语言写：「（提醒：用户在用中文。从第一句起用中文回复，调用工具前的那句说明也用中文。）」/ English / 日本語。只改这次请求，不进会话记录，不到 100 字。
+**回复语言交给模型，服务端不猜**（fix/reply-language，2026-10-17）。原先服务端按字符判断用户的语言（有假名是日文、有汉字是中文、有拉丁字母是英文），再在系统提示词与每次请求末尾写「用户在用 X」——西语 / 德语 / 法语 / 葡语 / 越南语 / 印尼语都被判成英文、被明确要求用英文回答（「¿Cuánto gasté ayer en Meta?」得到英文回答）；带品牌名的韩语（「Shopify 매출 알려줘」）被判成英文；纯韩语 / 泰语退回界面语言（中文界面就用中文答）。我们没法确定用户用的是什么语言，所以不再猜：
 
-- 判断语言时去掉给模型的块：引用、附件、卡片动作、点名（`<mention>`，里面是中文的「这一条由「X」回答」）、技能正文（`<skill>…</skill>`，只看后面的补充要求）。模板按展开后的文字判断。
-- 判断不出（只写了数字、只发了附件）时按发送人的界面语言（`POST /sessions/:id/runs` 请求的 `x-locale`，记在运行注册表里）；连界面语言也没有（应用、API 发起）才用一句不指定语言的提醒。
-- 第三轮真实模型走查（2026-10-09）：第一次请求里提醒在、语言也对，但 deepseek 调用工具前写的那句（回复的第一句）仍是英文——第一轮没有它自己先前的中文回复可跟。提醒里因此点明「调用工具前的那句说明也用 X」。`tests/real-model-r3.test.ts` 用脚本化的模型断言：中 / 英 / 日的第一条，以及第一条带 @ 引用、附件、模板、技能、点名时，第一次请求最后都是对应语言的提醒。
-- 第五轮真实模型走查：第一句又是英文（「I'll load the campaign brief skill first…」）。查下来：末尾的提醒在，但系统提示词从头到尾没有一句用户语言写的规则，而技能目录的框架文字是当时运行时自带的英文（「The following skills provide specialized instructions…」），模型调用 `load_skill` 前那句跟着英文走了。现在同一个钩子还改系统提示词：**最前面**加一节用户语言写的「回复语言」（`LANGUAGE_RULES`：「## 回复语言\n用户在用中文。从第一句起全部用中文回复，调用工具前的那句说明也用中文；下面的说明、技能或工具里有英文，也照样用中文回复。」/ English / 日本語），技能目录换成 Kumi 自己的格式（仍是 `<available_skills>`），框架文字与读取方式按用户语言（`server/engine/skills-resources.ts` 的 `SKILL_DIRECTORY_FRAME`、`SKILL_LOAD_HINTS`、`SANDBOX_SKILL_HINTS`）。`tests/real-model-r5.test.ts` 断言中英日第一次请求的系统提示词以对应语言的规则开头、末尾有同一语言的提醒、技能目录框架是同一语言、没有英文框架。
-- 同一节后面是**今天的日期**（第五轮：提问卡里的日期默认成了 2025 年，今天是 2026 年）：「## 今天\n今天是 2026年10月9日星期五（2026-10-09），用户所在时区 Asia/Shanghai。……」，按用户语言写（`Intl.DateTimeFormat` 的完整日期 + ISO 日期）。日期取服务器时钟，时区取浏览器每个请求带的 `x-time-zone`（IANA 名，记在运行注册表、子 Agent 沿用），没有或不认识时用服务器时区。
+- durable 的 `beforeRequest` 钩子（`server/engine/durable/prompt.ts`，文字在 `server/engine/language-reminder.ts`）在系统提示词**最前面**加一节语言无关的英文规则（`LANGUAGE_RULE`）：「## Reply language」——始终用用户最近一条消息的语言回答，从第一句起、调用工具前的那句也算；混合语言时用主要语言（商品、品牌、平台、指标、活动名不算）；用户明确要求某种语言时照办；最近一条看不出语言（只有数字、名字或附件）时沿用对话里一直用的语言；系统加进消息的块（引用、附件、提示这些 XML 标签块、括号里的说明、「(Reminder:」开头的提醒）和下面的说明、技能、工具、数据都不是用户的话，它们的语言不决定回复语言。
+- 每次请求模型前（包括一条消息之后的第一次请求），把同一句语言无关的短提醒（`LANGUAGE_REMINDER`：「(Reminder: reply in the language of the user's latest message from the first line, even before a tool call.)」）追加到上下文最后一条消息（用户消息或工具结果）末尾。只改这次请求，不进会话记录。不管用户写的是哪种语言、带了什么块，系统提示词与提醒逐字相同（同一天提示缓存照样命中）。
+- 回复语言**不限于界面的中英日三种**：界面语言只决定服务端渲染给人看的文字（见下）。现在没有「回答语言」这项设置；以后加了，按设置写进规则。
+- 历史：第三轮真实模型走查（2026-10-09）deepseek 调用工具前写的那句（回复的第一句）换了语言，所以规则与提醒都点明「调用工具前的那句说明也算」；第五轮系统提示词里没有回复语言规则、技能目录框架是英文，第一句跟着英文走了，所以规则放在系统提示词最前面，技能目录用 Kumi 自己的框架（`server/engine/skills-resources.ts` 的 `SKILL_DIRECTORY_FRAME`，与 Agent 指令同为中文；不再按猜测的语言换掉）。
+- 同一节后面是**今天的日期**（第五轮：提问卡里的日期默认成了 2025 年，今天是 2026 年）：「## Today\nToday is Friday, October 9, 2026 (2026-10-09); the user's time zone is Asia/Shanghai. ……」，英文写（给模型看，不随用户语言变）。日期取服务器时钟，时区取浏览器每个请求带的 `x-time-zone`（IANA 名，记在运行注册表、子 Agent 沿用），没有或不认识时用服务器时区。
+
+**给模型的其他提醒**也不按猜测的语言挑：运行保护（`server/engine/loop-guard.ts`）的收尾、换做法、补提问 / 补调用、正文重写（计数、合计、出处、指标卡、高低说法、样本、币种）提醒，以及收尾轮里被拦下的调用的结果、复用结果的说明，一律用 `shared/run-guard.ts` 里的英文那一份，每句末尾写明「Write in the user's language, not the language of this reminder.」；中文 / 日文那几份只留着认出旧会话记录里的提醒。本体里的中文名（门槛 K05）：每条消息的隐藏提示与 `describe_ontology` 的结果写「回答不是中文时，不要在给用户看的文字里引用中文原名，写成回答的语言」（`foreignReplyNamesNote`），界面语言是英文 / 日文时附上词典里的参考译名、`compute_metric` 的结果附上 `display`（卡片出处按 `display.lang` 与界面语言对上才用它）。
+
+**服务端渲染给人看的文字按界面语言**（发送人选的 locale，`POST /sessions/:id/runs` 请求的 `x-locale`，记在运行注册表里；应用、API 发起时是中文），不看输入是什么字：口径 / 场景提问卡的标题与选项（`server/ontology/basis.ts` 的 `basisLang`）、写进个人记忆的口径偏好、「连接 X」「上传表格」按钮与先接后答的收尾话（`server/engine/connect-first.ts`）、快速通道的卡片标题与下一步、演示模式的回复（`server/demo.ts`）。起草 Agent（`server/engine/agent-draft.ts`）：目录与服务端补的理由按界面语言，起草内容由模型跟着描述的语言写（描述看不出语言时用界面语言），不再按字符判断描述的语言、也不再按它退回重试。自动起会话名（`server/engine/session-title.ts`）只有一份语言无关的提示词（标题用用户这句话的语言写），长度按标题自己的文字截（有汉字假名韩文时 16 个字，否则 40 个字符）。会话详情也不再按猜测的语言藏「调用工具前的那句说明」。
+
+仍按字符判断语言、但不决定给用户看的语言的只有两处：评估门槛的回答语言指标（`shared/eval-gate.ts` 的 `reply_language`，评估作者写了期望语言，只给评估打分）、背景信息条目的语言（`shared/ontology/context.ts` 的 `textLang`，用户说「删日文版」时找对条目）。
+
+`tests/reply-language.test.ts`：西 / 德 / 法 / 葡 / 越 / 印尼 / 韩（含品牌名）/ 泰 / 中英混写 / 日英混写的提问，在中 / 英 / 日 / 无界面语言下，系统提示词与提醒逐字相同、不出现指定语言的指令；收尾提醒都是同一段中性英文；口径提问卡等按界面语言。稳定性与多语言真实模型对照见 `docs/product-review/stability-reply-language/`。
 
 ### 技能脚本
 
@@ -395,7 +403,7 @@ Agent 的「交互卡片」开着（默认）时自动带上五个内置技能�
 | `shared/reviews.ts`、`server/engine/reviews.ts`、`server/engine/cards/start-review.ts`、`src/features/reviews/` | 评审单：评审项、提交校验、汇总、`<review_result>`；服务（发起、提交、关闭、写回会话、过期扫描）；`start_review` 与它的确认卡预览；评审页、发起对话框、评审结论卡、状态条 |
 | `server/engine/tabular.ts`、`server/engine/attachments-read.ts` | 表格文件解析（CSV / TSV / XLSX / JSON）、`read_attachment` |
 | `shared/tool-args.ts` | 所有工具共用的参数容错（字符串化的对象 / 数组） |
-| `server/engine/language-reminder.ts` | 每次请求：系统提示词开头的回复语言规则与今天的日期、技能目录框架文字按用户语言、末尾的回复语言提醒 |
+| `server/engine/language-reminder.ts` | 每次请求：系统提示词开头语言无关的回复语言规则与今天的日期、末尾同一句回复语言提醒（不猜用户的语言） |
 | `server/engine/human-wait.ts` | 等人处理：确认与提问共用的暂停、跨实例轮询、超时、提醒、取消解除 |
 | `server/engine/tool-hooks.ts` | `after_tool`：步骤标记、修改后执行的说明 |
 | `src/features/cards/` | 卡片外壳、11 种正文、SVG 图表、注册表（type → 组件、工具名 → 卡片）、确认卡预览、提问卡（`SchemaForm`） |

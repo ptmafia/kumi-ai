@@ -13,7 +13,7 @@ import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { setupTestDb, teardownTestDb, stopInflightRuns, eventsOfRun, findRow, updateRows } from "./helpers/db.ts";
 import { startApp, startScriptedModel, stripReminder, type ScriptInput } from "./helpers/scripted-model.ts";
-import { LANGUAGE_REMINDERS, LANGUAGE_RULES, todaySection } from "../server/engine/language-reminder.ts";
+import { LANGUAGE_REMINDER, LANGUAGE_RULE, todaySection } from "../server/engine/language-reminder.ts";
 import { ASK_REMINDERS, LOOP_REMINDERS, NOTICE_ASK, guardNotices } from "../shared/run-guard.ts";
 import { SKILL_DIRECTORY_FRAME } from "../server/engine/skills-resources.ts";
 
@@ -99,8 +99,8 @@ test("1. 说要提问却没调 ask_user：补一轮隐藏的提醒，模型再�
   assert.equal(bodies.length, 2, "原来那一轮 + 提醒之后的一轮");
   assert.equal(nudged(bodies[0]), false);
   assert.equal(nudged(bodies[1]), true, "第二次请求带提醒");
-  assert.ok(textOf(bodies[1].messages.at(-1)).includes(ASK_REMINDERS.zh), "提醒是最后一条（中文用户用中文提醒）");
-  assert.equal(stripReminder(ASK_REMINDERS.zh), "", "假模型剥得掉");
+  assert.ok(textOf(bodies[1].messages.at(-1)).includes(ASK_REMINDERS.en), "提醒是最后一条（中性英文，fix/reply-language）");
+  assert.equal(stripReminder(ASK_REMINDERS.en), "", "假模型剥得掉");
   assert.deepEqual(await guardOf(runId), { repeats: 0, reused: 0, reminded: false, askNudged: true });
   assert.deepEqual(await notices(runId), [NOTICE_ASK]);
   assert.deepEqual(guardNotices({ askNudged: true }), [NOTICE_ASK], "重新打开会话时按 runs.guard 补上提示");
@@ -108,10 +108,10 @@ test("1. 说要提问却没调 ask_user：补一轮隐藏的提醒，模型再�
   const d = await app.request(`/sessions/${sessionId}`);
   const msgs = d.body.messages as any[];
   assert.equal(msgs.filter((m) => m.role === "user").length, 1);
-  assert.ok(!JSON.stringify(msgs).includes(ASK_REMINDERS.zh), "提醒不进会话显示");
+  assert.ok(!JSON.stringify(msgs).includes(ASK_REMINDERS.en), "提醒不进会话显示");
   assert.match(msgs.filter((m) => m.role === "assistant").at(-1).content, /不需要问了/);
   // 排队提示里也看不到它
-  for (const e of await eventsOfRun(runId, "queue_updated")) assert.ok(!e.data.includes(ASK_REMINDERS.zh));
+  for (const e of await eventsOfRun(runId, "queue_updated")) assert.ok(!e.data.includes(ASK_REMINDERS.en));
 });
 
 test("1. 提醒之后模型调用了 ask_user：提问卡出现，运行等人回答", async () => {
@@ -153,46 +153,37 @@ test("1. 不补提醒：调了工具、文字里已经问了、Solo（没人回�
 
 // ---------------------------------------------------------------- 2
 
-test("2. 第一次请求：系统提示词最前面是用户语言写的回复语言规则，末尾有同一语言的提醒；技能目录的框架文字也换成用户的语言", async () => {
+test("2. 第一次请求：系统提示词最前面是语言无关的回复语言规则，末尾是同一句提醒；技能目录是 Kumi 自己的框架（不按猜测的语言换）", async () => {
   script = () => ({ text: "ok" });
-  for (const [input, lang] of [
-    ["策划一个 5 万元的小红书新客首单活动，11 月上旬做。", "zh"],
-    ["Plan a Black Friday campaign with a 50k budget.", "en"],
-    ["11 月上旬のキャンペーンを企画して", "ja"],
-  ] as const) {
+  for (const input of ["策划一个 5 万元的小红书新客首单活动，11 月上旬做。", "Plan a Black Friday campaign with a 50k budget.", "11 月上旬のキャンペーンを企画して", "Planifica una campaña de Black Friday con 50 mil de presupuesto."]) {
     const { bodies } = await run(planner.id, input);
     const sys = system(bodies[0]);
-    assert.ok(sys.startsWith(LANGUAGE_RULES[lang]), `${lang}：系统提示词开头是回复语言规则，实际：${sys.slice(0, 80)}`);
-    assert.ok(textOf(bodies[0].messages.at(-1)).endsWith(LANGUAGE_REMINDERS[lang]), `${lang}：末尾的提醒`);
+    assert.ok(sys.startsWith(LANGUAGE_RULE), `${input}：系统提示词开头是回复语言规则，实际：${sys.slice(0, 80)}`);
+    assert.ok(textOf(bodies[0].messages.at(-1)).endsWith(LANGUAGE_REMINDER), `${input}：末尾的提醒`);
     // 交互卡片开着：有内置技能的目录
-    assert.ok(sys.includes(SKILL_DIRECTORY_FRAME[lang]), `${lang}：技能目录的框架文字`);
+    assert.ok(sys.includes(SKILL_DIRECTORY_FRAME), `${input}：技能目录的框架文字`);
     assert.ok(!sys.includes("The following skills provide specialized instructions"), "不再有 harness 自带的英文框架");
-    for (const other of ["zh", "en", "ja"] as const) if (other !== lang) assert.ok(!sys.includes(SKILL_DIRECTORY_FRAME[other]), `${lang}：不该有 ${other} 的框架`);
     assert.match(sys, /<available_skills>[\s\S]*<name>kumi-cards<\/name>/);
   }
 });
 
 // ---------------------------------------------------------------- 3
 
-test("3. 系统提示词里有今天的日期（按用户的时区与语言）；时区不认识时用服务器时区", async () => {
+test("3. 系统提示词里有今天的日期（按用户的时区，英文写，不随用户语言变）；时区不认识时用服务器时区", async () => {
   script = () => ({ text: "ok" });
   const iso = (tz: string) => new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
-  for (const tz of ["Pacific/Kiritimati", "Pacific/Pago_Pago", "Asia/Shanghai"]) {
+  for (const tz of ["Pacific/Kiritimati", "Pacific/Pago_Pago", "Asia/Shanghai", "America/New_York"]) {
     const { bodies } = await run(planner.id, "11 月上旬做个活动", { headers: { "x-time-zone": tz } });
-    const sys = system(bodies[0]);
-    assert.ok(sys.includes(`（${iso(tz)}），用户所在时区 ${tz}`), `${tz}：${sys.slice(0, 300)}`);
-    assert.ok(sys.includes("## 今天\n今天是 "), "中文写");
+    assert.match(system(bodies[0]), new RegExp(`## Today\\nToday is \\w+day, .*\\(${iso(tz)}\\); the user's time zone is ${tz.replace("/", "\\/")}`), tz);
   }
-  const en = await run(planner.id, "Plan a campaign for early November", { headers: { "x-time-zone": "America/New_York" } });
-  assert.match(system(en.bodies[0]), new RegExp(`## Today\\nToday is \\w+day, .*\\(${iso("America/New_York")}\\); the user's time zone is America/New_York`));
   const bad = await run(planner.id, "11 月上旬做个活动", { headers: { "x-time-zone": "Not/AZone" } });
   const serverTz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  assert.ok(system(bad.bodies[0]).includes(`用户所在时区 ${serverTz}`), "不认识的时区用服务器时区");
+  assert.ok(system(bad.bodies[0]).includes(`the user's time zone is ${serverTz}`), "不认识的时区用服务器时区");
   // 纯函数：同一时刻在不同时区可能是不同的日子
   const at = new Date("2026-10-09T20:00:00Z");
-  assert.match(todaySection("zh", at, "Asia/Tokyo"), /2026年10月10日星期六（2026-10-10）/);
-  assert.match(todaySection("ja", at, "America/Los_Angeles"), /2026年10月9日金曜日（2026-10-09）/);
-  assert.match(todaySection("en", at, "UTC"), /Friday, October 9, 2026 \(2026-10-09\)/);
+  assert.match(todaySection(at, "Asia/Tokyo"), /Saturday, October 10, 2026 \(2026-10-10\)/);
+  assert.match(todaySection(at, "America/Los_Angeles"), /Friday, October 9, 2026 \(2026-10-09\)/);
+  assert.match(todaySection(at, "UTC"), /Friday, October 9, 2026 \(2026-10-09\)/);
 });
 
 // ---------------------------------------------------------------- 4

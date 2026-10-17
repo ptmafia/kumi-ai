@@ -16,7 +16,7 @@ after(async () => {
 });
 const { sha, addResource } = await import("../server/store");
 const { defaultAgent } = await import("../shared/types");
-const { translate, NEW_SESSION_NAMES, detectTextLocale } = await import("../shared/i18n/index.ts");
+const { translate, NEW_SESSION_NAMES } = await import("../shared/i18n/index.ts");
 const ws = "ws_i18n_def";
 const { ctx } = await seedWorkspace({ workspaceId: ws, userId: "u_i18n", name: "I" });
 await insertRow("auth_sessions", { token: sha("tok_i18n"), userId: "u_i18n", expiresAt: Date.now() + 3600_000 });
@@ -32,7 +32,4 @@ test("新会话按请求语言命名；三种语言的「新会话」都认", as
   const s = await r.json();
   assert.equal(s.name, "New conversation");
   assert.ok(NEW_SESSION_NAMES.includes(s.name));
-  assert.equal(detectTextLocale("こんにちは"), "ja");
-  assert.equal(detectTextLocale("你好"), "zh");
-  assert.equal(detectTextLocale("hello"), "en");
 });

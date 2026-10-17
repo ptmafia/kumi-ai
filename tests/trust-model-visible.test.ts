@@ -444,7 +444,7 @@ test("真实复测 r5 q4b：回答里有自己加总出来、结果里找不到�
   let computed = "";
   model.setScript("trust-model", (i: ScriptInput) => {
     seenUser.push(i.lastUser);
-    if (/找不到出处/.test(i.lastUser)) return { text: "黑色 2,583 件，黑红 1,341 件（可售库存 · 自有口径 v1）。" };
+    if (/cannot be found in any result fetched in this run/.test(i.lastUser)) return { text: "黑色 2,583 件，黑红 1,341 件（可售库存 · 自有口径 v1）。" };
     if (!i.toolResults.length) return { calls: [{ id: "c0", name: "compute_metric", args: { metric: "stock_units", period: "today", groupBy: ["product"], filters: { handle: { in: ["boots-reginapro-black", "boots-reginapro-blackrubyred"] } } } }] };
     computed = i.toolResults[0].content;
     return { text: "黑色 2,583 件，黑红 1,370 件（可售库存 · 自有口径 v1）。" };
@@ -462,7 +462,7 @@ test("真实复测 r5 q4b：回答里有自己加总出来、结果里找不到�
     if (/"total"/.test(computed)) break;
   }
   assert.match(computed, /"total"/, `取数没成功：${computed.slice(0, 200)}`);
-  const reminder = seenUser.find((x) => /找不到出处/.test(x));
+  const reminder = seenUser.find((x) => /cannot be found in any result fetched in this run/.test(x));
   assert.ok(reminder, "补了一轮重写提醒");
   assert.match(reminder!, /1,370/);
   assert.doesNotMatch(reminder!, /2,583/);
@@ -528,7 +528,7 @@ test("真实复测 r7 q7：正文数字的重写后又冒出新的找不到出�
   let n = 0;
   model.setScript("trust-model", (i: ScriptInput) => {
     seenUser.push(i.lastUser);
-    if (/找不到出处/.test(i.lastUser)) return { text: ++n === 1 ? "黑色 2,583 件，黑红 1,350 件（可售库存 · 自有口径 v1）。" : "黑色 2,583 件，黑红 1,341 件（可售库存 · 自有口径 v1）。" };
+    if (/cannot be found in any result fetched in this run/.test(i.lastUser)) return { text: ++n === 1 ? "黑色 2,583 件，黑红 1,350 件（可售库存 · 自有口径 v1）。" : "黑色 2,583 件，黑红 1,341 件（可售库存 · 自有口径 v1）。" };
     if (!i.toolResults.length) return { calls: [{ id: "c0", name: "compute_metric", args: { metric: "stock_units", period: "today", groupBy: ["product"], filters: { handle: { in: ["boots-reginapro-black", "boots-reginapro-blackrubyred"] } } } }] };
     return { text: "黑色 2,583 件，黑红 1,370 件（可售库存 · 自有口径 v1）。" };
   });
@@ -537,7 +537,7 @@ test("真实复测 r7 q7：正文数字的重写后又冒出新的找不到出�
   const r = await app.request(`/sessions/${s.body.id}/runs`, "POST", { input: "主推那款 Regina Pro 各个颜色现在库存多少？" });
   const done = await app.waitRun(r.body.runId);
   assert.equal(done.status, "completed", JSON.stringify(done));
-  const reminders = seenUser.filter((x) => /找不到出处/.test(x));
+  const reminders = seenUser.filter((x) => /cannot be found in any result fetched in this run/.test(x));
   assert.equal(reminders.length, 2, "两次重写");
   assert.match(reminders[0], /1,370/);
   assert.match(reminders[1], /1,350/);
@@ -613,7 +613,7 @@ test("真实复测 r9 q8：正文「周五 X」而 X 是周六的数——补一
     let wrong = "";
     model.setScript("trust-model", (i: ScriptInput) => {
       seenUser.push(i.lastUser);
-      if (/找不到出处/.test(i.lastUser)) return { text: "好的，已按每天的结果重写。" };
+      if (/cannot be found in any result fetched in this run/.test(i.lastUser)) return { text: "好的，已按每天的结果重写。" };
       if (!i.toolResults.length) return { calls: [{ id: "c0", name: "compute_metric", args: { metric: "spend", period: NOV, groupBy: ["date"], grain: "day" } }] };
       const rows = jsonOf(i.toolResults[0].content).rows as { group: { date: string }; value: number }[];
       const of = (date: string) => rows.find((r) => r.group.date === date)!;
@@ -627,10 +627,10 @@ test("真实复测 r9 q8：正文「周五 X」而 X 是周六的数——补一
     const r = await app.request(`/sessions/${s.body.id}/runs`, "POST", { input: "双 11 前后每天的花费" });
     const done = await app.waitRun(r.body.runId);
     assert.equal(done.status, "completed", JSON.stringify(done));
-    const reminder = seenUser.find((x) => /找不到出处/.test(x));
+    const reminder = seenUser.find((x) => /cannot be found in any result fetched in this run/.test(x));
     assert.ok(reminder, "补了一轮重写");
     assert.ok(reminder!.includes(wrong), reminder);
-    assert.match(reminder!, /其中这些数配错了行：[\d,.]+ 是 11\/7（周六）的数，不是这句话说的那一行：11\/6（周五） 是 [\d,.]+/);
+    assert.match(reminder!, /Some of these are paired with the wrong row: [\d,.]+ is the number for Sat 11\/7, not for the row this sentence talks about: Fri 11\/6 is [\d,.]+/);
   } finally {
     fake.meta.campaigns.splice(0, Infinity, ...saved.campaigns);
     fake.meta.insights.splice(0, Infinity, ...saved.insights);
@@ -703,7 +703,7 @@ test("两期逐行对比：出表格卡片时结果里写逐行对比的事实�
     let cardResult = "";
     model.setScript("trust-model", (i: ScriptInput) => {
       seenUser.push(i.lastUser);
-      if (/逐行对比对不上/.test(i.lastUser)) return { text: "本周一、周三比上周低，周二比上周高。" };
+      if (/contradict the card's row-by-row comparison/.test(i.lastUser)) return { text: "本周一、周三比上周低，周二比上周高。" };
       const n = i.toolResults.length;
       if (n === 0) return { calls: [{ id: "c0", name: "compute_metric", args: { metric: "spend", period: { from: "2026-11-02", to: "2026-11-04" }, groupBy: ["date"], grain: "day" } }] };
       if (n === 1) return { calls: [{ id: "c1", name: "compute_metric", args: { metric: "spend", period: { from: "2026-11-09", to: "2026-11-11" }, groupBy: ["date"], grain: "day" } }] };
@@ -730,9 +730,9 @@ test("两期逐行对比：出表格卡片时结果里写逐行对比的事实�
     const done = await app.waitRun(r.body.runId);
     assert.equal(done.status, "completed", JSON.stringify(done));
     assert.match(cardResult, /逐行对比（「上周」对「本周」，相差 5% 以内算持平）：高于的有 周一、周三；低于的有 周二/);
-    const reminder = seenUser.find((x) => /逐行对比对不上/.test(x));
+    const reminder = seenUser.find((x) => /contradict the card's row-by-row comparison/.test(x));
     assert.ok(reminder, "补了一轮重写");
-    assert.match(reminder!, /「周一、周二、周三都低于上周」——实际：周二 实际更高/);
+    assert.match(reminder!, /"周一、周二、周三都低于上周" — actually: 周二 实际更高/);
   } finally {
     fake.meta.campaigns.splice(0, Infinity, ...saved.campaigns);
     fake.meta.insights.splice(0, Infinity, ...saved.insights);
@@ -791,7 +791,7 @@ test("懂你：排除了没有转化的活动、回答却一句没提——补�
       const seenUser: string[] = [];
       model.setScript("trust-model", (i: ScriptInput) => {
         seenUser.push(i.lastUser);
-        if (/这次排名只比较了有意义的/.test(i.lastUser)) return { text: "最差的是有转化 乙（另有几个活动花了钱、没有转化，没放进比较）。" };
+        if (/this ranking compared only meaningful/.test(i.lastUser)) return { text: "最差的是有转化 乙（另有几个活动花了钱、没有转化，没放进比较）。" };
         if (!i.toolResults.length) return { calls: [{ id: "c0", name: "compute_metric", args: { metric: "platform_roas", period: NOV, groupBy: ["campaign"], order: "asc", limit: 3 } }] };
         return { text: answer };
       });
@@ -800,11 +800,11 @@ test("懂你：排除了没有转化的活动、回答却一句没提——补�
       const r = await app.request(`/sessions/${s.body.id}/runs`, "POST", { input: "双 11 ROAS 最差的 3 个活动" });
       const done = await app.waitRun(r.body.runId);
       assert.equal(done.status, "completed", JSON.stringify(done));
-      return seenUser.find((x) => /这次排名只比较了有意义的/.test(x));
+      return seenUser.find((x) => /this ranking compared only meaningful/.test(x));
     };
     const silent = await run("最差的 3 个是有转化 乙、有转化 甲、有转化 丙。");
     assert.ok(silent, "补了一轮重写");
-    assert.match(silent!, /另有 \d+ 个有花费、没有转化价值[^，]*，没放进比较，回答里没说/);
+    assert.match(silent!, /\d+ with 花费 but no 转化价值[^ ]* were left out[^.]*, but the answer does not say so/);
     const said = await run("最差的 3 个是有转化 乙、有转化 甲、有转化 丙；另有几个活动花了钱但没有转化，没放进比较。");
     assert.equal(said, undefined);
   } finally {

@@ -286,7 +286,7 @@ test("回答说「下面这张确认卡」这一轮却没出卡：运行保护�
   const rec = { runId: "r-phantom", tc: { labels: new Map([["edit_context", "x"]]), approvalPolicy: new Map([["edit_context", () => true]]), showCard: true, askUser: "on" }, locale: "zh" } as never;
   const n = lg.askNudgeFor(rec, [{ role: "user", content: "把日文那条删掉" }, { role: "assistant", content: [{ type: "text", text: "好的，下面这张确认卡里列出来要删的旧条目，你确认就行。" }], stopReason: "stop" }] as never);
   assert.equal(n?.kind, "phantomCard");
-  assert.match(n!.content, /这一轮没有发出要确认的调用/);
+  assert.match(n!.content, /this turn made no call that needs confirmation/, "中性英文的提醒（fix/reply-language）");
   const { isRewriteNudgeText } = await import("../server/engine/durable/run-state.ts");
   assert.ok(isRewriteNudgeText(n!.content), "重写后替换掉说了假卡片的那段回答");
   const { guardNotices, NOTICE_REWRITE } = await import("../shared/run-guard.ts");

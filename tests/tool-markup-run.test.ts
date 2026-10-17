@@ -43,7 +43,7 @@ test("流出来的调用标记：text_delta 与会话里都看不到；运行保
   model.setScript("kumi-markup", (i) => {
     if (!kumiTurn(i)) return { text: "标题" };
     turns.push(i);
-    const nudged = i.messages.some((m) => textOf(m).includes(TOOL_REMINDERS.markup.zh));
+    const nudged = i.messages.some((m) => textOf(m).includes(TOOL_REMINDERS.markup.en));
     if (!nudged)
       return {
         text: "好，我先查一下记忆。\n",
@@ -70,14 +70,14 @@ test("流出来的调用标记：text_delta 与会话里都看不到；运行保
   assert.doesNotMatch(streamed, /function_calls|invoke|parameter|<\//, streamed);
 
   assert.equal(turns.length, 3, "标记回答 → 提醒后真正调用 → 收尾");
-  assert.ok(textOf(turns[1].messages.at(-1)).includes(TOOL_REMINDERS.markup.zh), "提醒在最后一条");
+  assert.ok(textOf(turns[1].messages.at(-1)).includes(TOOL_REMINDERS.markup.en), "提醒在最后一条");
   const guard = JSON.parse((await findRow<any>("runs", { id: runId })).guard);
   assert.equal(guard.toolNudged, "markup");
   assert.deepEqual((await eventsOfRun(runId, "run_notice")).map((e) => JSON.parse(e.data).text), [NOTICE_SWALLOWED]);
 
   // 会话里（前端按历史消息重建）：回答里没有标记，提醒也不显示
   const msgs = (await app.request(`/sessions/${sid}`)).body.messages as any[];
-  assert.ok(!JSON.stringify(msgs).includes(TOOL_REMINDERS.markup.zh), "提醒不进会话显示");
+  assert.ok(!JSON.stringify(msgs).includes(TOOL_REMINDERS.markup.en), "提醒不进会话显示");
   const label = (name: string) => ({ kind: "tool" as const, kindLabel: "工具", name });
   const built = buildTurns({ messages: msgs, running: false, partial: "", tools: {}, approvals: [], notices: [], error: null, label: label as any } as any);
   const shown = built.flatMap((t) => t.items).filter((i: any) => i.type === "text").map((i: any) => i.markdown).join("\n");
@@ -90,7 +90,7 @@ test("只剩尾巴的参数残片（Ontology Atlas 会话原文 `app\" string=\"
   model.setScript("kumi-markup", (i) => {
     if (!kumiTurn(i)) return { text: "标题" };
     turns.push(i);
-    const nudged = i.messages.some((m) => textOf(m).includes(TOOL_REMINDERS.markup.zh));
+    const nudged = i.messages.some((m) => textOf(m).includes(TOOL_REMINDERS.markup.en));
     if (!nudged)
       return {
         text: "沙箱回收了，我先恢复源码。\n",

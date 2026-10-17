@@ -29,7 +29,7 @@ const { registerRun } = await import("../server/engine/run-context.ts");
 const { setActiveRun } = await import("../server/engine/durable/run-state.ts");
 const { personalMemoryPrompt } = await import("../server/memory/inject.ts");
 const { NO_ONE_TO_ANSWER_PROMPT } = await import("../server/engine/interactive.ts");
-const { LANGUAGE_REMINDERS, LANGUAGE_RULES } = await import("../server/engine/language-reminder.ts");
+const { LANGUAGE_REMINDER, LANGUAGE_RULE } = await import("../server/engine/language-reminder.ts");
 const P = await import("../server/engine/durable/prompt.ts");
 const piAi = await import("@earendil-works/pi-ai");
 const { getCurrentSystemPrompt } = await import("@earendil-works/pi-ai/utils/transcript");
@@ -153,15 +153,13 @@ test("appendRequestTail：末尾是系统 section 更新时追加在它前面的
   assert.equal(out2[2].role, "user");
 });
 
-test("requestLanguage：onYield 续轮写进记录的提醒（中文固定文字）不算用户的话，英文用户仍是英文", async () => {
+test("onYield 续轮写进记录的提醒（英文固定文字，是一条用户消息）不是用户的话：回复语言规则写明系统提醒的语言不决定回复语言", async () => {
   const { TOOL_REMINDERS } = await import("../shared/run-guard.ts");
-  const u = (text: string) => ({ role: "user", content: [{ type: "text", text }], timestamp: 1 }) as unknown as Message;
-  const asst = { role: "assistant", content: [{ type: "text", text: "Let me build the KPI card now." }], timestamp: 2 } as unknown as Message;
-  assert.equal(P.requestLanguage([u("Show me a KPI card of total spend."), asst, u(TOOL_REMINDERS.intent.zh)], "zh"), "en");
-  assert.equal(P.requestLanguage([u(TOOL_REMINDERS.intent.zh)], "ja"), "ja", "只有提醒时用界面语言");
+  assert.match(LANGUAGE_RULE, /lines starting with "\(Reminder:"/);
+  assert.match(TOOL_REMINDERS.intent.en, /Write in the user's language, not the language of this reminder\.\)$/);
 });
 
-test("Solo：有 Solo 一节、没有「没有人能回答问题」；技能目录 section 恒为中文框架（按消息语言换在 beforeRequest）", async () => {
+test("Solo：有 Solo 一节、没有「没有人能回答问题」；技能目录 section 恒为中文框架（不按猜测的语言换）", async () => {
   const sessionId = "ses_prompt_solo";
   const soloAgent = (await addResource(ctx, "agent", "Solo", { ...baseCfg(), soloMode: true, skillIds: [skill.id] })) as Resource<AgentConfig>;
   const done = startRun({ sessionId, agent: soloAgent, tc: { noOneToAnswer: true }, rec: { locale: "en" } });
@@ -214,20 +212,19 @@ test("没有当前运行时每节都是 undefined；出错不抛（只是这一�
   }
 });
 
-test("withSystemPreamble：规则与日期接在第一条 system 消息最前面；每条 system 消息的技能目录框架换语言；没有 system 时插一条", () => {
+test("withSystemPreamble：规则与日期接在第一条 system 消息最前面；技能目录不按语言换（原样）；没有 system 时插一条", () => {
   const skills = "## 可用技能\n下面这些技能是做特定任务的详细说明。任务和某个技能的描述对得上时，先读它的全文再做。技能文件里的相对路径按技能目录（SKILL.md 所在的目录）解析。\n\n<available_skills>\n</available_skills>\n读取技能全文请调用 load_skill(name)；技能包内引用文件请调用 read_skill_file(name, path)。";
   const head = { role: "system", content: "", sections: { "agent-instructions": "你是 A", skills }, timestamp: 0 } as unknown as Message;
   const user = { role: "user", content: "hi", timestamp: 1 } as unknown as Message;
   const patch = { role: "system", content: "", sections: { skills }, timestamp: 2 } as unknown as Message;
-  const out = P.withSystemPreamble([head, user, patch], "PRE\n\n", "en");
+  const out = P.withSystemPreamble([head, user, patch], "PRE\n\n");
   assert.equal(getCurrentSystemPrompt(out as never).split("\n\n")[0], "PRE");
-  assert.match(getCurrentSystemPrompt(out as never), /^PRE\n\n你是 A\n\n## Available skills/);
-  assert.match(((out[2] as unknown as { sections: { skills: string } }).sections.skills), /^## Available skills/);
+  assert.match(getCurrentSystemPrompt(out as never), /^PRE\n\n你是 A\n\n## 可用技能/);
+  assert.equal(out[2], patch, "后面的 system 消息原样");
   assert.equal(out[1], user);
-  assert.equal(((head as unknown as { sections: { skills: string } }).sections.skills), skills, "原消息不改");
-  const withContent = P.withSystemPreamble([{ ...head, content: "BASE" } as unknown as Message], "PRE\n\n", "zh");
+  const withContent = P.withSystemPreamble([{ ...head, content: "BASE" } as unknown as Message], "PRE\n\n");
   assert.match(getCurrentSystemPrompt(withContent as never), /^PRE\n\nBASE\n\n你是 A\n\n## 可用技能/);
-  const none = P.withSystemPreamble([user], "PRE\n\n", "zh");
+  const none = P.withSystemPreamble([user], "PRE\n\n");
   assert.equal(none.length, 2);
   assert.equal(getCurrentSystemPrompt(none as never), "PRE");
 });
@@ -257,21 +254,21 @@ test("真实 Harness（faux）：section 进系统提示词；beforeRequest 在�
     }
     assert.equal(seen.length, 2);
     const text = (m: Message) => (typeof m.content === "string" ? m.content : (m.content as { type: string; text?: string }[]).map((b) => (b.type === "text" ? b.text : "")).join(""));
-    // 系统提示词：最前面是回复语言规则与今天（用户语言是中文，判断出来的优先于界面语言；日期按东京），之后是各 section
-    assert.ok(seen[0].system.startsWith(LANGUAGE_RULES.zh));
-    assert.match(seen[0].system, /^## 回复语言\n[\s\S]*\n## 今天\n[^\n]*2026-10-14[^\n]*\n\n你是测试助手。/);
+    // 系统提示词：最前面是语言无关的回复语言规则与今天（日期按东京），之后是各 section
+    assert.ok(seen[0].system.startsWith(LANGUAGE_RULE));
+    assert.match(seen[0].system, /^## Reply language\n[\s\S]*\n## Today\n[^\n]*2026-10-14[^\n]*\n\n你是测试助手。/);
     assert.match(seen[0].system, /## 运行约束/);
     assert.match(seen[0].system, /<name>campaign-brief<\/name>/);
     // 末尾：只有回复语言提醒
     const last = text(seen[0].messages.at(-1)!);
-    assert.equal(last, "你好" + LANGUAGE_REMINDERS.zh);
+    assert.equal(last, "你好" + LANGUAGE_REMINDER);
     // 第二次请求：上一条用户消息里没有尾巴（不入记录），只有最后一条有
     const users = seen[1].messages.filter((m) => m.role === "user").map(text);
     assert.equal(users[0], "你好");
-    assert.ok(users[1].startsWith("再问一句") && users[1].includes(LANGUAGE_REMINDERS.zh));
+    assert.ok(users[1].startsWith("再问一句") && users[1].includes(LANGUAGE_REMINDER));
     // 记录里没有尾巴
     const entries = (await root.entries({}, 1000, undefined, cc)).items;
-    assert.doesNotMatch(JSON.stringify(entries), /## 今天|回复语言/);
+    assert.doesNotMatch(JSON.stringify(entries), /## Today|## Reply language/);
     await harness.close(cc);
   } finally {
     done();

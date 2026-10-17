@@ -93,6 +93,17 @@ export function glossaryFor(texts: string[], lang: TermLang): [string, string][]
   return out;
 }
 
+/**
+ * 给模型的说明：本体里的名字是中文，回答不是中文时不要在给用户看的文字里引用中文原名（门槛 K05）。语言无关（fix/reply-language）：
+ * 不判断用户用的是什么语言，写成「回答不是中文时……」，由模型按自己回答的语言照办；pairs 是界面语言（英文 / 日文）的参考译名。
+ */
+// i18n-ignore：给模型看的说明
+export function foreignReplyNamesNote(pairs: [string, string][], refLang: TermLang): string {
+  const base = "Names in this workspace's ontology (metrics, bases, types, properties, scenarios) are written in Chinese. When your reply is not in Chinese, do not quote these Chinese names anywhere the user sees them (the answer, the line before a tool call, cards): write them in the language of your reply.";
+  if (!pairs.length) return base;
+  return `${base} ${refLang === "ja" ? "Japanese" : "English"} names for reference: ${pairs.map(([z, t]) => `${z} → ${t}`).join("; ")}.`;
+}
+
 /** 英日说法 → 本体里常见的中文叫法（只用来给目录排序、判断哪个场景相关；门槛 J04 的英日题）。中文的「光棍节」不在这里：中文叫法对不上要先问（门槛 C04） */
 const TO_ZH: [RegExp, string][] = [
   [/double ?11|singles'? ?day|独身の日|双11/i, "双 11"],

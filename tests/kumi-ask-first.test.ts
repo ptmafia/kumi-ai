@@ -170,7 +170,7 @@ test("多场景先问：选项保留场景原名（英日加译名）、有「�
   assert.equal(scene.needsSceneAsk({ ...(tc as object), askUser: "off" } as never, []), null, "没人能回答时不问");
 });
 
-async function start(input: string, as?: { cookie: string }, sessionId?: string) {
+async function start(input: string, as?: { cookie?: string; headers?: Record<string, string> }, sessionId?: string) {
   const sid = sessionId ?? (await app.request("/sessions", "POST", {}, as)).body.id;
   const r = await app.request(`/sessions/${sid}/runs`, "POST", { input }, as);
   assert.equal(r.status, 201, r.text);
@@ -251,7 +251,7 @@ test("口径：个人记忆里有偏好时，隐藏提示直接点明按记忆�
   await repo(UserMemories).delete({ workspaceId: ws, userId: owner.userId });
 });
 
-test("口径闸：跳过 → 按默认口径算并写明「你没指定」；说了「两种都要」不问；英文提问的表单是英文", async () => {
+test("口径闸：跳过 → 按默认口径算并写明「你没指定」；说了「两种都要」不问；英文界面的表单是英文（按界面语言，不猜输入语言）", async () => {
   await repo(UserMemories).delete({ workspaceId: ws, userId: owner.userId });
   const seen: ScriptInput[] = [];
   let step = 0;
@@ -297,7 +297,7 @@ test("口径闸：跳过 → 按默认口径算并写明「你没指定」；说
     seen.push(i);
     return { text: "ok" };
   });
-  const en = await start("What was our ROAS last week?");
+  const en = await start("What was our ROAS last week?", { headers: { "x-locale": "en" } });
   await app.waitRun(en.runId);
   const hint = JSON.stringify(seen[0].messages);
   assert.match(hint, /platform-reported basis/);
@@ -383,7 +383,7 @@ test("说「请确认是否暂停」却没调写工具：补一轮提醒直接�
   const rec = { runId: "r-confirm", tc: { labels: new Map([["onto_pause_campaign", "x"]]), approvalPolicy: new Map([["onto_pause_campaign", () => true]]), showCard: true, askUser: "on" }, locale: "zh" } as never;
   const n = lg.askNudgeFor(rec, [{ role: "user", content: "暂停春季拉新 A" }, { role: "assistant", content: [{ type: "text", text: "找到了。请确认是否暂停这个活动，确认后我就去执行。" }], stopReason: "stop" }] as never);
   assert.equal(n?.kind, "confirm");
-  assert.match(n!.content, /直接调用对应的写工具/);
+  assert.match(n!.content, /Call the write tool now/, "运行保护的提醒是中性英文（fix/reply-language）");
 });
 
 test("模糊说法：给现成的提问（六种搭建、推荐按关键词猜的那种但不预选、按用户的语言）；反例和明确说法不给；成员不给", async () => {
@@ -512,7 +512,7 @@ test("说出数据表的名字（没有 @）：按点名处理——不问场景
 
 // 门槛最终跑表（K05-3 两个模型都红）：日文提问时 describe_ontology 只给中文名，模型在取数前的说明里写「指標「花费」」。
 // describe_ontology 的结果按用户的语言附上中文名 → 译名的对照，写明给用户看的文字（含取数前的说明）一律用译名；中文提问不附。
-test("日文 / 英文提问：describe_ontology 的结果附中文名 → 译名对照，说明里也要用译名；中文提问不附", async () => {
+test("日文 / 英文界面：describe_ontology 的结果附中文名 → 译名对照，说明语言无关（回答不是中文时用译名）；中文界面不附", async () => {
   const results: string[] = [];
   model.setScript("kumi-ask", (i) => {
     if (!kumiTurn(i)) return { text: "标题" };
@@ -522,10 +522,11 @@ test("日文 / 英文提问：describe_ontology 的结果附中文名 → 译名
     }
     return { calls: [{ id: "d1", name: "describe_ontology", args: { metric: "spend" } }] };
   });
-  const ja = await start("チャネル別の広告費を見せて");
+  const ja = await start("チャネル別の広告費を見せて", { headers: { "x-locale": "ja" } });
   await app.waitRun(ja.runId);
   assert.match(results[0], /花费 → 広告費/);
-  assert.match(results[0], /取数前/);
+  assert.match(results[0], /the line before a tool call/);
+  assert.match(results[0], /When your reply is not in Chinese/);
   results.length = 0;
   const zh = await start("各渠道花费多少");
   await app.waitRun(zh.runId);

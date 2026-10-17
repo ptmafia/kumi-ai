@@ -115,27 +115,21 @@ test("2. show_card 说明：不知道单位就不设 unit，unit 里不写说明
 
 // ---------------------------------------------------------------- 3
 
-test("3. 回复语言：每次请求模型时上下文最后都有一句按用户语言写的提醒（含工具结果之后的那次），不进会话记录", async () => {
-  const { detectLanguage, LANGUAGE_REMINDERS } = await import("../server/engine/language-reminder.ts");
-  assert.equal(detectLanguage("帮我看看上周的数据"), "zh");
-  assert.equal(detectLanguage("先週のデータを見せて"), "ja");
-  assert.equal(detectLanguage("Show me last week's numbers"), "en");
-  assert.equal(detectLanguage("看看 dashboard 的 CTR"), "zh");
-  assert.equal(detectLanguage("Summarize this\n\n<references>\n<ref>中文资料</ref>\n</references>"), "en");
+test("3. 回复语言：每次请求模型时上下文最后都有同一句语言无关的提醒（含工具结果之后的那次），不进会话记录", async () => {
+  const { LANGUAGE_REMINDER } = await import("../server/engine/language-reminder.ts");
   // 一次工具调用 + 一次回复 = 两次请求
   script = (i) => (i.toolResults.length ? { text: "好" } : { calls: [{ id: "call_lang_card", name: "show_card", args: { type: "checklist", title: "x", data: { items: [{ id: "a", text: "a" }] } } }] });
-  for (const [input, lang] of [["帮我看看上周的数据", "zh"], ["Show me last week's numbers", "en"], ["先週のデータを見せて", "ja"]] as const) {
+  for (const input of ["帮我看看上周的数据", "Show me last week's numbers", "先週のデータを見せて", "¿Cuánto gasté ayer en Meta?", "Shopify 매출 알려줘"]) {
     const { bodies: all, detail } = await run(input);
     // 只看 Agent 运行的请求（带工具定义）；自动起会话名的请求不算
     const bodies = all.filter((b) => b.tools?.length);
     assert.equal(bodies.length, 2);
     for (const b of bodies) {
       const last = b.messages.at(-1);
-      assert.match(JSON.stringify(last.content), new RegExp(LANGUAGE_REMINDERS[lang].replace(/[()（）.]/g, "\\$&")), `${lang}：${JSON.stringify(last)}`);
+      assert.match(JSON.stringify(last.content), new RegExp(LANGUAGE_REMINDER.replace(/[()（）.]/g, "\\$&")), `${input}：${JSON.stringify(last)}`);
       // 提醒只有最后一条消息里有一句
-      assert.equal(JSON.stringify(b.messages).split(LANGUAGE_REMINDERS[lang]).length - 1, 1);
+      assert.equal(JSON.stringify(b.messages).split(LANGUAGE_REMINDER).length - 1, 1);
     }
-    assert.ok(LANGUAGE_REMINDERS[lang].length <= 100);
     assert.doesNotMatch(JSON.stringify(detail.messages), /提醒：|Reminder:|リマインダー/);
   }
 });

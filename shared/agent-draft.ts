@@ -1,7 +1,6 @@
 // 新建 Agent 的起草（docs/superpowers/specs/2026-10-09-agent-create-design.md §3）：前后端共用的类型与「允许用的能力」规则。
 // 起草服务（server/engine/agent-draft.ts）按它给模型列能力目录；新建页摘要卡的「+ 添加」按它从 bootstrap 里算可选项——
 // 两边是同一个集合，模型推荐不出卡片上加不了的东西。
-import { cjkLanguage, hasSimplifiedOnly } from "./cjk-language.ts";
 import { msg, type Locale } from "./i18n/index.ts";
 import { isBuiltinSkillRecord } from "./builtin-skills.ts";
 
@@ -166,6 +165,7 @@ export type AgentDraftResult = {
   dropped: number;
   /** 模型要开、但描述里没有对应需要，被服务端关掉的权限（例如 ["sandboxTools"]） */
   clamped: string[];
+  /** 发起人的界面语言：目录、服务端补的理由按它写；起草内容的语言由模型跟着描述写（fix/reply-language，不再按字符猜） */
   lang: Locale;
   provider: { id: string; name: string };
 };
@@ -174,28 +174,3 @@ export type AgentDraftRequest = { description: string; refine?: string; previous
 export const DRAFT_DESCRIPTION_MAX = 2000;
 export const DRAFT_REFINE_MAX = 200;
 
-/**
- * 起草用什么语言：日文句子是日文（中文里夹的日文商品名不算），有汉字是中文，成句的拉丁字母（≥ 3 个词）是英文；太短、认不出时跟界面语言。
- * 补充要求只在描述认不出时参与判断。
- */
-export function draftLanguage(description: string, uiLocale: Locale, refine = ""): Locale {
-  const pick = (text: string): Locale | null => {
-    const cjk = cjkLanguage(text);
-    if (cjk === "ja") return "ja";
-    if (cjk === "zh") return uiLocale === "ja" && !hasSimplifiedOnly(text) ? "ja" : "zh";
-    if (cjk === "mixed") return uiLocale === "en" ? "zh" : uiLocale;
-    const words = text.match(/[A-Za-z]{2,}/g) ?? [];
-    return words.length >= 3 ? "en" : null;
-  };
-  return pick(description) ?? pick(refine) ?? uiLocale;
-}
-
-/** 一段文字是不是这种语言写的（起草的校验：不对就重试）。只看汉字、假名与拉丁字母的比例，产品名夹在里面不算错 */
-export function matchesLanguage(text: string, lang: Locale): boolean {
-  const han = (text.match(/[一-鿿]/g) ?? []).length;
-  const kana = (text.match(/[぀-ヿ]/g) ?? []).length;
-  const latin = (text.match(/[A-Za-z]/g) ?? []).length;
-  if (lang === "ja") return kana > 0 && kana + han >= latin * 0.2;
-  if (lang === "zh") return han > 0 && kana <= han * 0.05 && han >= latin * 0.15;
-  return latin > 0 && han + kana <= latin * 0.1;
-}

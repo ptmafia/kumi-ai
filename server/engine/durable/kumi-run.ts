@@ -105,7 +105,7 @@ import { kumiSystemPromptExtension } from "./prompt.ts";
 import { subagentTasksExtension } from "./subagent-tasks.ts";
 import { kumiExternalContentExtension } from "./external.ts";
 import { compactionSpan, kumiTelemetryExtension, toolSpan, traceApproval, type TaskLookup } from "./telemetry.ts";
-import { resendNarration, withoutCardClaims, wrongLanguageNarration } from "./read.ts";
+import { resendNarration, withoutCardClaims } from "./read.ts";
 import { metaNarration, stripCardClaims } from "../../../shared/claim-text.ts";
 import { cardResendRequested, repeatsAnswer } from "../../../shared/run-guard.ts";
 import { explainUnavailableTools } from "../tool-unavailable.ts";
@@ -513,7 +513,7 @@ async function deliver(sessionId: string, runId: string, events: KumiRunEvent[])
         }
         answerOf.set(runId, [...(answerOf.get(runId) ?? []), { id: String(ev.data.id), calls, text, saved: ev.data as Record<string, unknown> }]);
         // 运行保护要求重发卡片后，重发前只有过程话的那段文字当场去掉（卡片照旧；会话详情由 supersededEntries 同样处理，门槛 H01）
-        if ((cardResendOf.has(runId) && resendNarration(msg)) || wrongLanguageNarration(msg, runOf(runId)?.guard?.lang)) emit(ctx, runId, "message_hidden", { id: String(ev.data.id), textOnly: true });
+        if (cardResendOf.has(runId) && resendNarration(msg)) emit(ctx, runId, "message_hidden", { id: String(ev.data.id), textOnly: true });
       } else {
         // 展示 / 提问 / 收尾 / 任务标题不算取数（shared/final-answer.ts，与工作卡片同一口径）
         if (!(ev.data.role === "toolResult" && msg?.toolName && !isFetchTool(msg.toolName))) answerOf.delete(runId);
@@ -946,12 +946,12 @@ export async function runModelFor(ctx: Context, cfg: AgentConfig): Promise<{ pro
   return { provider, wm, model };
 }
 
-/** 演示模式的回复：按 Agent 绑定的第一个技能与指标工具（与旧 harness 的 skills[0] 同口径）；返回清理函数 */
-export async function setDemoStream(ctx: Context, cfg: AgentConfig, tc: ToolContext, providerSid: string): Promise<() => void> {
+/** 演示模式的回复：按 Agent 绑定的第一个技能与指标工具（与旧 harness 的 skills[0] 同口径），文字按发送人的界面语言；返回清理函数 */
+export async function setDemoStream(ctx: Context, cfg: AgentConfig, tc: ToolContext, providerSid: string, locale?: RunRecord["locale"]): Promise<() => void> {
   // Kumi 落到演示模型 = 工作空间还没有可用的模型（乔布斯评审 P0-2）：不演示技能与示例工具，只回一句人话和一个下一步（server/demo.ts NO_MODEL）。
   // 显式选了演示模型的自建 Agent 照旧走演示流程
   if (cfg.system === "kumi") {
-    demoConfigs.set(providerSid, demoStream(undefined, undefined, { noModel: true }) as unknown as ProviderStreams["stream"]);
+    demoConfigs.set(providerSid, demoStream(undefined, undefined, { noModel: true, locale }) as unknown as ProviderStreams["stream"]);
     return () => void demoConfigs.delete(providerSid);
   }
   let metricsTool: string | undefined;
@@ -960,7 +960,7 @@ export async function setDemoStream(ctx: Context, cfg: AgentConfig, tc: ToolCont
     if (r?.data.builtin === "metrics_demo") metricsTool = "tool_" + tid.slice(-12);
   }
   const firstSkill = tc.skills.find((x) => (cfg.skillIds ?? [])[0] === x.id)?.name;
-  demoConfigs.set(providerSid, demoStream(firstSkill, metricsTool) as unknown as ProviderStreams["stream"]);
+  demoConfigs.set(providerSid, demoStream(firstSkill, metricsTool, { locale }) as unknown as ProviderStreams["stream"]);
   return () => void demoConfigs.delete(providerSid);
 }
 
@@ -1025,7 +1025,7 @@ async function driveOnSession(o: DurableRunInput, s: HostedSession, provider: Re
   // R5：生成参数与计量登记在 provider sessionId 上（provider 层并参数、Kumi 模型过积分闸、每次尝试计一次）
   const providerSid = await startupStep("providerSid", () => s.root.commit(async (tx) => (await tx.doc(ProviderDoc, s.root.id)).sessionId, cc));
   // 演示流按 Agent 绑定的第一个技能（与旧 harness 的 skills[0] 同口径：只看 cfg.skillIds，不含内置 / 临时技能）
-  if (!provider) await setDemoStream(ctx, cfg, tc, providerSid);
+  if (!provider) await setDemoStream(ctx, cfg, tc, providerSid, o.locale);
   const rec: RunRecord = {
     runId,
     ctx,

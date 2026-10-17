@@ -20,6 +20,7 @@ import { createServer, type Server } from "node:http";
 import { fileURLToPath } from "node:url";
 import { findRow, findRows, seedWorkspace, setupTestDb, teardownTestDb, updateRows } from "./helpers/db.ts";
 import { startScriptedChat, startCountingTool, seedCrashScenario } from "./helpers/durable-crash.ts";
+import { WAIT_CAP_MS, waitUntil } from "./helpers/load.ts";
 
 await setupTestDb("billing-idempotent");
 
@@ -232,7 +233,7 @@ function startChild(mode: "start" | "restart", cfg: Record<string, unknown>) {
     proc,
     exited,
     stderr: () => err,
-    async next(pred: (m: any) => boolean, timeoutMs = 60_000) {
+    async next(pred: (m: any) => boolean, timeoutMs = WAIT_CAP_MS) {
       const deadline = Date.now() + timeoutMs;
       for (;;) {
         const hit = lines.find(pred);
@@ -256,9 +257,10 @@ test("L02：运行中 kill -9、重启续跑——已完成的响应不记第二
     hang = true;
     const a = startChild("start", cfg);
     const { started: runId } = await a.next((m) => m.started);
-    await chat.waitFor(2, 60_000);
+    // 等条件不等时长（上限 WAIT_CAP_MS 只是兜底）：满载时子进程现编译、第 2 次请求到达都可能远超以前的 60 秒 / 5 秒
+    await chat.waitFor(2);
     // 第 1 次的计量是异步写的：等它落库再杀
-    for (let i = 0; i < 100 && (await findRows<any>("usage_events", { runId })).length < 1; i++) await new Promise((r) => setTimeout(r, 50));
+    await waitUntil(async () => ((await findRows<any>("usage_events", { runId })).length >= 1 ? true : undefined), "第 1 次响应的计量落库");
     a.proc.kill("SIGKILL");
     await a.exited;
     hang = false;

@@ -33,6 +33,10 @@ before(async () => {
   await setupTestDb("billing-admin");
   const { handleApi } = await import("../server/api.ts");
   app = createServer((req, res) => void handleApi(req, res));
+  // 与生产一致（server/index.ts 的 KEEP_ALIVE_TIMEOUT_MS 默认 65 秒，同 tests/helpers/scripted-model.ts 的 startApp）：空闲连接由客户端（fetch 约 4 秒）先关。
+  // Node 默认 5 秒时，满载下两次请求之间隔了几秒（前一条用例同步渲染设置页）会复用到服务端刚关掉的连接，报 fetch failed / ECONNRESET
+  app.keepAliveTimeout = 65_000;
+  app.headersTimeout = 66_000;
   await new Promise<void>((r) => app.listen(0, "127.0.0.1", r));
   base = "http://127.0.0.1:" + (app.address() as any).port;
   clock = await import("../server/billing/clock.ts");

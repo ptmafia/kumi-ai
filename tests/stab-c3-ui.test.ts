@@ -13,7 +13,10 @@ const { buttonVariants } = await import("../src/components/ui/button.tsx");
 const { cn } = await import("../src/lib/utils.ts");
 
 const boot = (recentSessions: any[]) => ({ recentSessions, activeSessions: [], agentRuns7d: {}, resources: [], workspace: { id: "w", name: "工作空间", role: "owner" } }) as any;
-const session = (id: string) => ({ id, agentId: "a", name: "会话 " + id, archived: 0, createdAt: 1, updatedAt: Date.now(), activeRun: null }) as any;
+// 同一个时间戳：列表按 updatedAt 排序，以前每条各取一次 Date.now()，满载时几条跨过毫秒边界就换了顺序（s2 排到最前），
+// Tab 位断言跟着错位。现在三条同一时刻，顺序就是传入顺序；「正在看的那条是 Tab 位」这一性质不变
+const NOW = Date.now();
+const session = (id: string) => ({ id, agentId: "a", name: "会话 " + id, archived: 0, createdAt: 1, updatedAt: NOW, activeRun: null }) as any;
 const noop = async () => {};
 /** 按开标签顺序列出 tabindex（没写的记 null） */
 const tabStops = (html: string, attr: string) => [...html.matchAll(new RegExp(`<[^>]*${attr}[^>]*>`, "g"))].map((m) => m[0].match(/tabindex="(-?\d+)"/)?.[1] ?? null);

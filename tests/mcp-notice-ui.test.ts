@@ -38,22 +38,22 @@ test("多个服务连不上合成一行；同一服务只记一次；普通提�
 });
 
 test("一行文字：OAuth 过期 / 连不上带原因 / 多个合并；非所有者提示找所有者", () => {
-  assert.equal(mcpNoticeText([A], true), "「Ptengine」 的授权已过期，这次没能用上它。");
-  assert.equal(mcpNoticeText([B], true), "「Shopify」 连不上，这次没能用上它（连接超时，请稍后重试）。");
-  assert.equal(mcpNoticeText([A, B], true), "「Ptengine」、「Shopify」 连不上，这次没能用上它们。");
+  assert.equal(mcpNoticeText([A], true), "「Ptengine」的授权已过期，这次没能用上它。");
+  assert.equal(mcpNoticeText([B], true), "「Shopify」连不上，这次没能用上它（连接超时，请稍后重试）。");
+  assert.equal(mcpNoticeText([A, B], true), "「Ptengine」、「Shopify」连不上，这次没能用上它们。");
   assert.match(mcpNoticeText([A], false), /请工作空间所有者重新授权。$/);
   assert.doesNotMatch(mcpNoticeText([B], false), /所有者/);
 });
 
 test("按钮：所有者对 OAuth 过期的给「重新授权「X」」，其余给「去检查连接」；非所有者只有「去检查连接」", () => {
   const owner = renderToStaticMarkup(h(McpNoticeLine, { servers: [A, B], canAuthorize: true }));
-  assert.match(owner, /重新授权 「Ptengine」/);
+  assert.match(owner, /重新授权「Ptengine」/);
   assert.match(owner, /去检查连接/);
-  assert.doesNotMatch(owner, /重新授权 「Shopify」/);
+  assert.doesNotMatch(owner, /重新授权「Shopify」/);
   const onlyA = renderToStaticMarkup(h(McpNoticeLine, { servers: [A], canAuthorize: true }));
   assert.doesNotMatch(onlyA, /去检查连接/, "能就地处理时不再给第二个按钮");
   const member = renderToStaticMarkup(h(McpNoticeLine, { servers: [A], canAuthorize: false }));
-  assert.doesNotMatch(member, /重新授权 「/);
+  assert.doesNotMatch(member, /重新授权「/);
   assert.match(member, /去检查连接/);
   assert.match(member, /data-mcp-notice="pending"/);
 });
@@ -68,7 +68,10 @@ test("连接页：用到时凭据过期（比上次连接测试新）→ 标签�
   assert.equal(connectionPills(r, h0)[0].label, "授权已过期");
   const d = connectionDescription(r, undefined, false, h0);
   assert.equal(d.tone, "err");
-  assert.match(d.text, /^最近一次使用时连不上（.+）：凭据无效或已过期，请重新授权。点「重新授权」后就能接着用。$/);
+  assert.match(d.text, /^最近一次使用时授权已过期（.+）。点「重新授权」后就能接着用。$/);
+  // 从没授权完成过（待授权）：按钮是「授权」，说明跟着写「授权」
+  assert.match(connectionDescription(mcp({}), undefined, false, h0).text, /点「重新授权」/);
+  assert.match(connectionDescription({ ...mcp(), hasSecret: false }, undefined, false, h0).text, /点「授权」后就能接着用。$/);
   const p = primaryConnectionAction(r, "owner", h0);
   assert.equal(p, "authorize");
   assert.equal(actionLabel(p, r, "owner", h0), "重新授权");
@@ -87,5 +90,5 @@ test("连接页：非 OAuth 连不上 → 「连接失败」、主按钮「重�
   const p = primaryConnectionAction(r, "owner", h0);
   assert.equal(p, "discover");
   assert.equal(actionLabel(p, r, "owner", h0), "重新测试");
-  assert.match(connectionDescription(r, undefined, false, h0).text, /连接超时，请稍后重试。检查服务地址与认证信息后点「重新测试」。$/);
+  assert.match(connectionDescription(r, undefined, false, h0).text, /^最近一次使用时连不上（.+）：连接超时，请稍后重试。处理好后点「重新测试」。$/);
 });

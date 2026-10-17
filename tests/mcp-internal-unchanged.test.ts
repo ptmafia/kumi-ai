@@ -46,7 +46,9 @@ test("生成 Kumi 模型可见内容的源文件与 main 逐字一致（只在 M
   try {
     branch = execFileSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd: root, encoding: "utf8" }).trim();
   } catch {}
-  if (!/mcp/i.test(branch)) return t.skip(`当前分支 ${branch || "未知"} 不是 MCP 分支`);
+  // 只认 MCP 服务端的分支（feat/mcp-server 一类）：fix/mcp-notice-on-use 这种改外部 MCP 连接提醒的分支名里也有 mcp，
+  // 但它不是「Kumi 作为 MCP 服务端」，按稳定性规则正常改这些文件（给模型的文字不变由各自的测试锁住）
+  if (!/mcp-server/i.test(branch)) return t.skip(`当前分支 ${branch || "未知"} 不是 MCP 服务端分支`);
   let base = "";
   try {
     base = execFileSync("git", ["merge-base", "HEAD", "main"], { cwd: root, encoding: "utf8" }).trim();

@@ -13,11 +13,11 @@ const quote = (name: string) => (locale() === "en" ? `"${name}"` : `「${name}�
 /** 这一行的文字（纯函数，node 测试直接加载）：pending 是还没处理好的服务；canAuthorize = 当前用户能重新授权（工作空间所有者） */
 export function mcpNoticeText(pending: McpNoticeServer[], canAuthorize: boolean): string {
   if (!pending.length) return "";
-  const ownerTail = !canAuthorize && pending.some((s) => s.reauth) ? " " + t("请工作空间所有者重新授权。") : "";
-  if (pending.length > 1) return t("{names} 连不上，这次没能用上它们。", { names: joinList(pending.map((s) => quote(s.name))) }) + ownerTail;
+  const ownerTail = !canAuthorize && pending.some((s) => s.reauth) ? (locale() === "en" ? " " : "") + t("请工作空间所有者重新授权。") : "";
+  if (pending.length > 1) return t("{names}连不上，这次没能用上它们。", { names: joinList(pending.map((s) => quote(s.name))) }) + ownerTail;
   const [s] = pending;
-  if (s.reauth) return t("{name} 的授权已过期，这次没能用上它。", { name: quote(s.name) }) + ownerTail;
-  return s.reason ? t("{name} 连不上，这次没能用上它（{reason}）。", { name: quote(s.name), reason: serverText(s.reason) }) : t("{name} 连不上，这次没能用上它。", { name: quote(s.name) });
+  if (s.reauth) return t("{name}的授权已过期，这次没能用上它。", { name: quote(s.name) }) + ownerTail;
+  return s.reason ? t("{name}连不上，这次没能用上它（{reason}）。", { name: quote(s.name), reason: serverText(s.reason) }) : t("{name}连不上，这次没能用上它。", { name: quote(s.name) });
 }
 
 /**
@@ -51,7 +51,7 @@ export function McpNoticeLine({ servers, canAuthorize, onReanswer }: { servers: 
     return (
       <div role="status" data-mcp-notice="resolved" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-border-soft bg-surface px-3 py-2 text-ui text-ink-2">
         <CheckCircle2 aria-hidden className="size-4 shrink-0 text-ok-fg" />
-        <span className="min-w-0 flex-1 break-words">{t("已重新授权 {names}。", { names: joinList(fixed.map((s) => quote(s.name))) })}</span>
+        <span className="min-w-0 flex-1 break-words">{t("已重新授权{names}。", { names: joinList(fixed.map((s) => quote(s.name))) })}</span>
         {onReanswer && (
           <Button size="sm" variant="secondary" onClick={onReanswer}>
             {t("重新回答")}
@@ -76,7 +76,7 @@ export function McpNoticeLine({ servers, canAuthorize, onReanswer }: { servers: 
       <span className="ml-auto flex flex-wrap items-center gap-2">
         {reauthable.map((s) => (
           <Button key={s.id} size="sm" disabled={busy === s.id} onClick={() => void authorize(s)}>
-            {t("重新授权 {name}", { name: quote(s.name) })}
+            {t("重新授权{name}", { name: quote(s.name) })}
           </Button>
         ))}
         {needsCheck && (

@@ -153,15 +153,17 @@ export function connectionDescription(r: Resource, lastError?: string, readOnly 
   const d = r.data ?? {};
   // 运行里用到时连不上（比上一次连接测试新）：一行人话 + 下一步
   if (r.kind === "mcp" && health && !lastError) {
-    const head = t("最近一次使用时连不上（{time}）：{reason}。", { time: formatTime(health.failedAt), reason: serverText(health.reason) });
     const reauth = health.problem === "auth" && d.auth === "oauth";
+    const time = formatTime(health.failedAt);
+    // 原因已经写了下一步（「…请重新授权」「…请检查地址」）：OAuth 过期只写事实，按钮就是下一步；其余写原因 + 处理好后重新测试
+    const head = reauth ? t("最近一次使用时授权已过期（{time}）。", { time }) : t("最近一次使用时连不上（{time}）：{reason}。", { time, reason: serverText(health.reason) });
     const tail = readOnly
       ? reauth
         ? t("所有者重新授权后，Kumi 就能接着用它。")
         : t("所有者检查并重新测试通过后，Agent 才能调用这个服务。")
       : reauth
-        ? t("点「重新授权」后就能接着用。")
-        : t("检查服务地址与认证信息后点「重新测试」。");
+        ? t("点「{action}」后就能接着用。", { action: mcpAuthState(r) === "pending" ? t("授权") : t("重新授权") })
+        : t("处理好后点「重新测试」。");
     return { text: head + tail, tone: "err", mono: false };
   }
   if (r.kind === "mcp" && d.status === "error") {

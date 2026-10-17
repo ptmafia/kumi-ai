@@ -549,6 +549,8 @@ const dict: Record<string, string> = {
   "授权已过期": "Authorization expired",
   "最近一次使用时连不上（{time}）：{reason}。": "Couldn't connect when last used ({time}): {reason}.",
   "所有者重新授权后，Kumi 就能接着用它。": "Kumi can use it again once the owner reauthorizes it.",
-  "点「重新授权」后就能接着用。": "Click \"Reauthorize\" to use it again.",
+  "点「{action}」后就能接着用。": "Click \"{action}\" to use it again.",
+  "最近一次使用时授权已过期（{time}）。": "Authorization had expired when last used ({time}).",
+  "处理好后点「重新测试」。": "Once fixed, click \"Retest\".",
 };
 export default dict;

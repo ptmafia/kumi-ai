@@ -52,8 +52,8 @@ test("系统提示词与末尾提醒：10 种写法都只给语言无关的规�
     }
   }
   assert.match(L.LANGUAGE_RULE, /language of the user's (most recent|latest) message/);
-  assert.match(L.LANGUAGE_RULE, /mixes languages, reply in the language its sentences are built in/);
-  assert.match(L.LANGUAGE_RULE, /explicitly asks/);
+  assert.match(L.LANGUAGE_RULE, /mixes languages, use the language its grammar is written in/);
+  assert.match(L.LANGUAGE_RULE, /If the user asks for a language, use it/);
 });
 
 test("durable：beforeRequest 同样不按输入挑语言（requestLanguage 已去掉）", async () => {

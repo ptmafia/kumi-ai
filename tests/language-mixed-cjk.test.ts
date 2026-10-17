@@ -8,8 +8,8 @@ import { LANGUAGE_RULE, LANGUAGE_REMINDER } from "../server/engine/language-remi
 import { detectScript as detectReplyScript } from "../shared/eval-gate.ts";
 
 test("中文消息里夹日文商品名：规则写明混合时用主要语言、商品名不算（交给模型，不再由服务端判断）", () => {
-  assert.match(LANGUAGE_RULE, /mixes languages, reply in the language its sentences are built in \(grammar and function words\)/);
-  assert.match(LANGUAGE_RULE, /product, brand, platform, metric and campaign names and terms such as ROAS or campaign do not decide it/);
+  assert.match(LANGUAGE_RULE, /mixes languages, use the language its grammar is written in/);
+  assert.match(LANGUAGE_RULE, /names and terms \(products, brands, platforms, metrics, campaigns, ROAS\) do not count/);
   assert.match(LANGUAGE_REMINDER, /language of the user's latest message/);
 });
 

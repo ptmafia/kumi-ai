@@ -168,8 +168,8 @@ test("另一个 Agent 的新对话：系统提示词里有「关于你」，第�
 
 test("往期对话参考（<chat_history>，内容可能是别的语言）不是用户的话：回复语言规则写明系统加的标签块不决定回复语言（fix/reply-language）", async () => {
   const { LANGUAGE_RULE } = await import("../server/engine/language-reminder.ts");
-  assert.match(LANGUAGE_RULE, /Text the system adds to messages \(blocks wrapped in XML-style tags/);
-  assert.match(LANGUAGE_RULE, /their language does not change the reply language/);
+  assert.match(LANGUAGE_RULE, /System-added text \(tagged blocks/);
+  assert.match(LANGUAGE_RULE, /do not change the reply language/);
 });
 
 test("后续轮次：话题没变不再取；话题明显变了再取一次", async () => {

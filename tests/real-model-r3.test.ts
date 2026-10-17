@@ -105,8 +105,8 @@ test("3. 提醒写明调用工具前的那句说明也算（语言无关的一�
 
 test("3. 点名块、技能正文、引用 / 附件 / 卡片动作块不是用户的话：回复语言规则写明系统加的标签块不决定回复语言", async () => {
   const { LANGUAGE_RULE } = await import("../server/engine/language-reminder.ts");
-  assert.match(LANGUAGE_RULE, /Text the system adds to messages \(blocks wrapped in XML-style tags/);
-  assert.match(LANGUAGE_RULE, /no clear language \(only numbers, names or an attachment\), keep the language of the conversation so far/);
+  assert.match(LANGUAGE_RULE, /System-added text \(tagged blocks/);
+  assert.match(LANGUAGE_RULE, /no clear language \(only numbers, names or an attachment\), keep the conversation's language/);
 });
 
 test("3. 第一次请求就带提醒：中 / 英 / 日 / 西的纯文字第一条", async () => {

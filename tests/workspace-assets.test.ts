@@ -314,7 +314,7 @@ test("assetHints：按名称（不管有没有空格）与描述匹配，限权�
 });
 
 test("「可能相关的资产」提示写在用户消息后面（是中文）：回复语言规则写明系统加的标签块不是用户的话（服务端不再猜语言，fix/reply-language）", () => {
-  assert.match(LANGUAGE_RULE, /blocks wrapped in XML-style tags such as quoted references, attachments or hints/);
+  assert.match(LANGUAGE_RULE, /System-added text \(tagged blocks/);
   assert.match(LANGUAGE_RULE, /not the user's words/);
 });
 

@@ -192,7 +192,7 @@ Claude（网页 / 桌面）：设置 → 连接器 → 添加自定义连接器�
 | `ONTOLOGY_LIVE_TIMEOUT_MS` / `ONTOLOGY_LIVE_SLOW_TIMEOUT_MS` / `ONTOLOGY_LIVE_ENGINE_MAX_ROWS` | 20000 / 60000 / 20000 | 交互查询、指标计算的时限与行数上限 |
 | `ONTOLOGY_LIVE_HEAVY_PAGE_MAX` | 100 | 实时取数请求里带转化明细（actions 等）时的每页上限，只取花费等轻字段时仍按平台上限 |
 | `KUMI_PREFETCH` | 开 | 设 `off` 关掉边想边取（模型还在想时按这句话推测要取的数先取、下一步按钮出现后在后台预取）；只读、按来源单独计量 |
-| `KUMI_PREFETCH_MAX_PER_RUN` / `_WS_CONCURRENCY` / `_WS_PER_MIN` / `_COOLDOWN_MS` / `_TASK_MAX_MS` | 3 / 2 / 20 / 60000 / 90000 | 边想边取的上限：每次运行推测几个、每个工作空间同时几个 / 每分钟几个后台任务、平台限流后冷却多久、单个任务最长多久 |
+| `KUMI_PREFETCH_MAX_PER_RUN` / `_WS_CONCURRENCY` / `_WS_PER_MIN` / `_COOLDOWN_MS` / `_TASK_MAX_MS` | 3 / 2 / 20 / 60000 / 90000 | 边想边取的上限：每次运行推测几个、每个工作空间同时几个 / 每分钟几个推测（预取另算同样的数）、平台限流后冷却多久、单个任务最长多久 |
 | `KUMI_CONNECT_FIRST` | 开 | 设 `off` 关掉先接后答（问到没接的平台的数时，服务端不再直接发起接入，交给模型） |
 | `KUMI_ANSWER_FIRST` | 开 | 设 `off` 关掉先答后建（接好平台不自动生成默认本体、首页不出第一个数）；只给老的「先搭后答」走查与演示用 |
 | `SIGNALS_*`（见 .env.example） | 官方地址 | 外部信号来源（天气、地名、节假日、新闻）的接口地址，测试或代理时改 |

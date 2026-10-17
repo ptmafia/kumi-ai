@@ -396,6 +396,28 @@ export const CASES = [
   // 边想边取的速度用例（feat/ux-prefetch，only）：多出别的字、不走快速通道的问法，模型还在想时推测取数先取起来
   { id: "S-meta-week-how", cap: 1, only: true, input: "上周 Meta 花费怎么样？", onAsk: "answer",
     check: (t, st, ctx) => { const v = expected7(ctx.fakeInfo).lastWeekMeta; return hasNum(textOf(t), v, 0.002) ? [] : [F("数字不对", `回答里没有上周 Meta 的 ${Math.round(v)}：${textOf(t).slice(0, 160)}`)]; } },
+  // 点下一步（feat/ux-prefetch，only）：先问「上周 Meta 花费」（快速通道，卡片下面有下一步），再像用户点按钮一样发第一个下一步；
+  // 记的是点下去那一轮的时间（下一步要的数在后台已预取进缓存）
+  { id: "S-next-click", cap: 1, only: true,
+    async run(ctx) {
+      const c = await ctx.client("editor", "zh");
+      const sid = (await c.api("/sessions", "POST", {})).id;
+      ctx.created("S-next-click", c, sid);
+      const st1 = await turn(c, sid, "上周 Meta 花费", { onAsk: "answer" });
+      const detail = await c.api(`/sessions/${sid}`, "GET");
+      const step = detail.runs?.find((r) => r.id === st1.runId)?.fast?.nextSteps?.[0];
+      const problems = [];
+      if (!step) return { sessionId: sid, runIds: [st1.runId], st: st1, problems: [F("没有下一步", "快速通道没给下一步")] };
+      // 用户看完回答再点：等一会儿（预取在这段时间里跑）
+      await sleep(4000);
+      const st = await turn(c, sid, step.prompt, { onAsk: "answer" });
+      const col = await collect(c, sid, [st.runId]);
+      if (st.outcome === "timeout") problems.push(F("卡死/超时", "运行没结束"));
+      const v = expected7(ctx.fakeInfo).lastWeekMeta;
+      if (!col.trace.tools?.some((x) => x.name === "compute_metric")) problems.push(F("没有取数", "点下一步那一轮没有算"));
+      problems.push(...commonChecks(col.trace, col.messages));
+      return { sessionId: sid, runIds: [st1.runId, st.runId], st, col, problems, extra: { step: step.label, lastWeekMeta: Math.round(v) } };
+    } },
   { id: "S-roas-month", cap: 1, only: true, input: "本月 ROAS", expect: { askFirst: ["平台口径", "归因口径"] }, failMap: { ask_first: "该问没问" } },
   // 真实复测 r9 的触发用例（only）：逐日对比后点评几天——正文里「周五 …」的数要是周五那一行的（配错行算没有出处，走重写）
   { id: "T-daypair", cap: 1, only: true, input: "用一张表对比：上周和上上周每天的 ROAS，再点评一下哪几天差别最大", onAsk: "answer", timeoutMs: 240000,

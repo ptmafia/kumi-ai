@@ -292,6 +292,24 @@ test("每次运行的上限与按工作空间限流：最多推测 KUMI_PREFETCH
   } finally {
     delete process.env.KUMI_PREFETCH_MAX_PER_RUN;
   }
+  // 预取排满了（同时 2 个、每分钟上限用完）也不挡推测：推测是用户正在等的这句话，两类分开算
+  process.env.KUMI_PREFETCH_WS_PER_MIN = "2";
+  try {
+    _prefetch.reset();
+    fake.delayMs.meta = 1500;
+    const rt = await loadRuntime(owner, { ids: [coreId] });
+    const queued = prefetchMetrics({ ctx: owner, runId: "run_busy", rt, args: ["last_3_days", "last_4_days", "last_5_days"].map((period) => ({ metric: "spend", period, groupBy: ["date"], filters: { platform: "meta" } }) as never) });
+    await new Promise((r) => setTimeout(r, 100));
+    fake.delayMs.meta = 250;
+    const r = await ask("上周 Meta 花费怎么样？", SPEND_META_WEEK);
+    const attrs = await speedAttrs(r.runId);
+    assert.equal(attrs.specStarted, 1, "预取排满时推测照常：" + JSON.stringify(attrs));
+    assert.equal(attrs.specHits, 1);
+    await queued;
+    await _prefetch.settled();
+  } finally {
+    delete process.env.KUMI_PREFETCH_WS_PER_MIN;
+  }
   process.env.KUMI_PREFETCH_WS_PER_MIN = "2";
   try {
     _prefetch.reset();
@@ -302,5 +320,37 @@ test("每次运行的上限与按工作空间限流：最多推测 KUMI_PREFETCH
     await _prefetch.settled();
   } finally {
     delete process.env.KUMI_PREFETCH_WS_PER_MIN;
+  }
+});
+
+test("按平台限流的名额：推测 / 预取最多占一半，排队时正常取数排在前面", async () => {
+  const { acquirePlatform, platformGateState } = await import("../server/ontology/live-cache.ts");
+  const key = "ws_gate|integ_gate";
+  process.env.ONTOLOGY_LIVE_PLATFORM_CONCURRENCY = "4";
+  try {
+    const bg = (kind: "speculative" | "prefetch") => withLiveOrigin({ kind }, () => acquirePlatform(key));
+    const b1 = (await bg("prefetch"))!;
+    const b2 = (await bg("speculative"))!;
+    let b3done = false;
+    const b3 = bg("prefetch").then((r) => ((b3done = true), r));
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(b3done, false, "后台已占 2 个（一半）：第 3 个后台排队");
+    const u1 = (await acquirePlatform(key))!;
+    const u2 = (await acquirePlatform(key))!;
+    assert.equal(platformGateState(key).active, 4, "正常取数照样拿到剩下的名额");
+    let u3done = false;
+    const u3 = acquirePlatform(key).then((r) => ((u3done = true), r));
+    await new Promise((r) => setTimeout(r, 20));
+    b1();
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(u3done, true, "空出的名额先给后来排队的正常取数");
+    assert.equal(b3done, false);
+    u1();
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(b3done, true, "再空出来才轮到后台");
+    for (const f of [b2, u2, (await u3)!, (await b3)!]) f();
+    assert.equal(platformGateState(key).active, 0);
+  } finally {
+    delete process.env.ONTOLOGY_LIVE_PLATFORM_CONCURRENCY;
   }
 });

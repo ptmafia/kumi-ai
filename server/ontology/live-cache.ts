@@ -5,7 +5,7 @@
 // - 同查询合并（single-flight）：同一个键正在取时，后来的调用等同一次取数；某个调用方取消只让它自己退出，全部取消才真正中止取数。
 // - 写操作后失效：任何写动作（集成的 effect: write，包括本体动作）调用前后都清掉这个工作空间的缓存，并让正在取的结果不再写入缓存。
 // - 按平台限流：同一工作空间对同一个集成同时在途的调用不超过 livePlatformConcurrency()（默认 6）；平台限流（429 / Meta 限流码）后
-//   这个集成进入退避（1、2、4、8 秒），其余调用等退避结束再发，成功一次后清零。
+//   这个集成进入退避（1、2、4、8 秒），其余调用等退避结束再发，成功一次后清零。推测 / 预取最多占一半名额、排队时排在正常取数后面。
 // - 取数的来源（边想边取，feat/ux-prefetch，server/engine/prefetch.ts）：user = 工具 / 接口的正常取数；speculative = 模型还在想时按这句话
 //   推测提前发起的取数；prefetch = 回答下面的下一步按钮出现后在后台预取的。来源经 AsyncLocalStorage 传（withLiveOrigin），只用来：
 //   记用量（每次平台调用按来源计数）、记复用（正常取数合并进推测的取数 / 命中推测写进的缓存时通知，算命中率与省下的时间）、
@@ -225,13 +225,32 @@ export function singleFlight<T>(ws: string, key: string, signal: AbortSignal | u
 
 // ---------------------------------------------------------------- 按平台限流
 
-type Gate = { active: number; queue: (() => void)[]; until: number; backoff: number };
+/** 排队等名额的调用：bg = 推测 / 预取（排在正常取数后面，最多占一半名额） */
+type Waiter = { wake: () => void; bg: boolean };
+type Gate = { active: number; bg: number; queue: Waiter[]; until: number; backoff: number };
 const gates = new Map<string, Gate>();
 const gateOf = (key: string): Gate => {
   let g = gates.get(key);
-  if (!g) gates.set(key, (g = { active: 0, queue: [], until: 0, backoff: 0 }));
+  if (!g) gates.set(key, (g = { active: 0, bg: 0, queue: [], until: 0, backoff: 0 }));
   return g;
 };
+/** 推测 / 预取最多同时占几个名额：一半（至少 1 个），其余留给用户在等的正常取数 */
+const bgCap = () => Math.max(1, Math.floor(livePlatformConcurrency() / 2));
+const canTake = (g: Gate, bg: boolean) => g.active < livePlatformConcurrency() && (!bg || g.bg < bgCap());
+/** 有空名额就按顺序交给排队的（正常取数在前；推测 / 预取到了上限就跳过，等下一个空位） */
+function pump(g: Gate): void {
+  for (let i = 0; i < g.queue.length && g.active < livePlatformConcurrency(); ) {
+    const w = g.queue[i];
+    if (!canTake(g, w.bg)) {
+      i++;
+      continue;
+    }
+    g.queue.splice(i, 1);
+    g.active++;
+    if (w.bg) g.bg++;
+    w.wake();
+  }
+}
 /** 退避的起点与上限（毫秒） */
 const BACKOFF_MIN = 1000;
 const BACKOFF_MAX = 8000;
@@ -255,32 +274,41 @@ const sleep = (ms: number, signal?: AbortSignal) =>
 export async function acquirePlatform(key: string, signal?: AbortSignal): Promise<(() => void) | null> {
   const g = gateOf(key);
   if (signal?.aborted) return null;
+  const bg = isBackgroundOrigin();
   // 推测 / 预取：这个集成在退避（刚被限流）就不发、不排队（平台在喊停时不能再加压）
-  if (isBackgroundOrigin() && g.until > Date.now()) return null;
-  if (g.active >= livePlatformConcurrency()) {
+  if (bg && g.until > Date.now()) return null;
+  if (canTake(g, bg) && !g.queue.some((w) => !w.bg || bg)) {
+    g.active++;
+    if (bg) g.bg++;
+  } else {
     const ok = await new Promise<boolean>((resolve) => {
-      const wake = () => {
-        signal?.removeEventListener("abort", cancel);
-        resolve(true);
+      const w: Waiter = {
+        bg,
+        wake: () => {
+          signal?.removeEventListener("abort", cancel);
+          resolve(true);
+        },
       };
       const cancel = () => {
-        const i = g.queue.indexOf(wake);
+        const i = g.queue.indexOf(w);
         if (i >= 0) g.queue.splice(i, 1);
         resolve(false);
       };
-      g.queue.push(wake);
+      // 正常取数排在所有推测 / 预取前面（用户在等的先发）
+      const at = bg ? -1 : g.queue.findIndex((x) => x.bg);
+      if (at < 0) g.queue.push(w);
+      else g.queue.splice(at, 0, w);
       signal?.addEventListener("abort", cancel, { once: true });
     });
     if (!ok) return null;
-  } else g.active++;
-  // 名额交接时 active 不变（release 里直接交给排队的下一个）
+  }
   let released = false;
   const release = () => {
     if (released) return;
     released = true;
-    const next = g.queue.shift();
-    if (next) next();
-    else g.active--;
+    g.active--;
+    if (bg) g.bg--;
+    pump(g);
   };
   const wait = g.until - Date.now();
   if (wait > 0) await sleep(wait, signal);

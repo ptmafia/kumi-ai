@@ -70,13 +70,14 @@ type RunStats = { speculated: number; /** 排进来的预取个数 */ prefetched
 const active = new Set<Task>();
 /** 排队等空位的预取（取消时一起取消） */
 const waiting = new Set<{ ws: string; runId: string; cancelled: boolean }>();
-const inWs = (ws: string) => [...active].filter((t) => t.ws === ws).length;
+/** 同一工作空间、同一类（推测 / 预取各自算：预取排满了也不挡推测——推测是用户正在等的这句话）在跑的后台任务数 */
+const inWs = (ws: string, kind: Kind) => [...active].filter((t) => t.ws === ws && t.kind === kind).length;
 /** 运行号 → 这次运行发起的推测（运行结束后留到 kumi.run.speed 记完） */
 const specsByRun = new Map<string, Task[]>();
 const stats = new Map<string, RunStats>();
 /** 工作空间 → 冷却到什么时候（平台限流 / 数据量过大之后不推测） */
 const cooling = new Map<string, number>();
-/** 工作空间 → 最近一分钟发起的后台任务时刻 */
+/** 工作空间|推测或预取 → 最近一分钟发起的后台任务时刻 */
 const recent = new Map<string, number[]>();
 
 const statsOf = (runId: string): RunStats => {
@@ -154,26 +155,27 @@ async function launch(o: Launch): Promise<Task | null> {
   // 同一个工作空间、同一个人、同一个需求已在跑：不重复发起
   for (const t of active) if (t.ws === ws && t.user === user && t.key === key) return t.runId === o.runId && t.kind === o.kind ? t : null;
   // 同一工作空间同时在跑的后台任务有上限：推测要赶在模型之前，满了就不推测；预取排队等空位（可取消，最多等一个任务的时长）
-  if (inWs(ws) >= wsConcurrency()) {
+  if (inWs(ws, o.kind) >= wsConcurrency()) {
     if (o.kind === "speculative") return (s.stopped ??= "ws_concurrency"), null;
     const w = { ws, runId: o.runId, cancelled: false };
     waiting.add(w);
     try {
       const until = Date.now() + taskMaxMs();
-      while (inWs(ws) >= wsConcurrency() && !w.cancelled && Date.now() < until) await Promise.race([...active].filter((t) => t.ws === ws).map((t) => t.promise));
+      while (inWs(ws, o.kind) >= wsConcurrency() && !w.cancelled && Date.now() < until) await Promise.race([...active].filter((t) => t.ws === ws && t.kind === o.kind).map((t) => t.promise));
     } finally {
       waiting.delete(w);
     }
-    if (w.cancelled || inWs(ws) >= wsConcurrency() || coolingDown(ws) || !prefetchEnabled()) return null;
+    if (w.cancelled || inWs(ws, o.kind) >= wsConcurrency() || coolingDown(ws) || !prefetchEnabled()) return null;
     for (const t of active) if (t.ws === ws && t.user === user && t.key === key) return null;
   }
-  const times = (recent.get(ws) ?? []).filter((x) => x > now - 60_000);
+  const rk = `${ws}|${o.kind}`;
+  const times = (recent.get(rk) ?? []).filter((x) => x > now - 60_000);
   if (times.length >= wsPerMinute()) {
-    recent.set(ws, times);
+    recent.set(rk, times);
     return (s.stopped ??= "ws_rate"), null;
   }
   times.push(now);
-  recent.set(ws, times);
+  recent.set(rk, times);
   const ac = new AbortController();
   const task: Task = { kind: o.kind, ws, user, runId: o.runId, key, args: o.args, ac, startedAt: now, promise: Promise.resolve() };
   active.add(task);
@@ -378,8 +380,9 @@ export async function startSpeculation(rec: RunRecord, content: unknown, tools: 
 export async function noteRealCall(runId: string, tool: "compute_metric" | "query_objects", rt: OntologyRuntime, params: Record<string, unknown>): Promise<boolean> {
   try {
     const specs = specsByRun.get(runId);
-    if (!specs?.length) return false;
-    const key = tool === "compute_metric" ? await demandKey(rt, params as MetricArgs) : null;
+    // 推测的都是 compute_metric：明细查询不算命中也不算没命中（它要是用到同一个取数，实时取数那一层照样复用、记进 liveReused）
+    if (!specs?.length || tool !== "compute_metric") return false;
+    const key = await demandKey(rt, params as MetricArgs);
     const t = key ? specs.find((x) => x.key === key) : undefined;
     const s = statsOf(runId);
     if (t) {

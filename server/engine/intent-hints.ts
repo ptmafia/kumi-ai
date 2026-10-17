@@ -44,12 +44,16 @@ export async function kumiTurnHintBody(runId: string, text: string): Promise<str
   if (named.length) parts.push(`用户说的是工作空间里的${named.map((r) => `「${r.name}」（${r.kind === "table" ? "数据表" : "文件"}，id: ${r.id}）`).join("、")}：就用它回答（数据表用 query_table 查，排序、汇总都在查询里做；文件用 read_reference），不要问用哪个场景或口径，也不要用 compute_metric / query_objects 去本体取同样的数；回答里写明出处是这份资产。`);
   // 问到还没接入的平台（抖音、小红书……）：先说清缺什么、怎么补，不要先问场景或口径（门槛 C02）
   const missing = await missingPlatforms(tc, userText);
-  // 记进这次运行：最后的回答里没说清缺什么、怎么补时，运行保护补一轮重写（server/engine/loop-guard.ts）
+  // 记进这次运行，回答下面由服务端固定写一行「X 的数据还没接入」并给「连接 X / 上传表格」（不检查模型写了什么）
   rec.missingPlatforms = missing.length ? missing : undefined;
+  if (missing.length) {
+    const { offerMissingPlatforms } = await import("./connect-first.ts");
+    await offerMissingPlatforms(rec, missing, userText).catch((e) => console.warn("[intent-hints] 缺平台的按钮没发出：" + (e instanceof Error ? e.message : String(e))));
+  }
   // i18n-ignore：给模型看的提示
   if (missing.length)
     parts.push(
-      `用户问到的${missing.map((m) => `「${m}」`).join("、")}还没有接入（工作空间里没有它的系统集成）：不要问场景或口径，也不要给估算；第一句就直说这部分没有数据、缺的是哪个平台的数据，并给出怎么补——在这个对话里接入数据（start_build，接入数据），或上传它的数据表；能用现有数据回答的部分照常算并写明。缺什么、怎么补要写在最后给用户的回答里（取数之前写的话会收进进度，用户看不到）。`,
+      `用户问到的${missing.map((m) => `「${m}」`).join("、")}还没有接入（工作空间里没有它的系统集成）：不要问场景或口径，也不要给估算；第一句就直说这部分没有数据、缺的是哪个平台的数据，并给出怎么补——在这个对话里接入数据（start_build，接入数据），或上传它的数据表；能用现有数据回答的部分照常算并写明。回答里说明这部分没有数据（取数之前写的话会收进进度，用户看不到）；回答下面会自动出现「连接 / 上传表格」按钮。`,
     );
   if (tc.ontology && !tc.ontologyEval && !missing.length && !refs.some((r) => r.kind !== "page") && !named.length) {
     const inputs = await basisInputs(tc);

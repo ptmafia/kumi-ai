@@ -232,7 +232,9 @@ export async function runAttempt(kase, ctx) {
     tokens.cacheWrite += r.body?.cacheWriteTokens ?? 0;
     tokens.output += r.body?.outputTokens ?? 0;
   }
-  const trace = ctx.gate.gateTraceOf(messages, { sources, actions });
+  // 回答下面服务端给的「X 的数据还没接入 · 连接 X / 上传表格」（缺平台时缺什么、怎么补由界面说，不靠模型的文字）
+  const connectOffers = (detail.runs ?? []).filter((r) => runIds.has(r.id)).flatMap((r) => (r.connectOffer?.offers ?? []).map((o) => o.label));
+  const trace = ctx.gate.gateTraceOf(messages, { sources, actions, connectOffers });
   const checks = scoreExpect(kase, { trace, messages, detail, runs, actions, ctx, writesBefore, tokens });
   // 评判模型（C09、H01 的 correctness）：用评估框架按运行记录打分（POST /evals/runs kind=records，工作空间的评判模型），确定性部分没过就不再花评判的钱
   if (kase.expect?.judge && checks.every((x) => x.pass) && agentId) checks.push(await judgeRun(c, agentId, runs.at(-1).runId, kase.expect.judge));

@@ -1,6 +1,5 @@
 // 运行保护（server/engine/loop-guard.ts）里前后端共用的约定。
 import { INSTRUCTION } from "./implementation-leak.ts";
-import { MISSING_REMINDERS } from "./missing-data.ts";
 
 /** 工具结果 details 里的复用标记：{ kumiReused: { step: N } } = 这次调用与第 N 步完全相同，直接复用了那次的结果 */
 export const REUSED_DETAILS_KEY = "kumiReused";
@@ -367,7 +366,7 @@ export function sampleReminder(lang: "zh" | "en" | "ja", x: { zeroNumerator: num
 /** 这段文字是不是计数 / 合计 / 出处 / 指标卡重写提醒 */
 export function isCountReminder(text: string | undefined | null): boolean {
   const t = (text ?? "").trim();
-  return !!t && [...Object.values(COUNT_REMINDERS), ...Object.values(TOTAL_REMINDERS), ...Object.values(GROUND_REMINDERS), ...Object.values(CARD_VALUE_REMINDERS), ...Object.values(CLAIM_REMINDERS), ...Object.values(SAMPLE_REMINDERS), ...Object.values(LEAK_REMINDERS), ...Object.values(MISSING_REMINDERS)].some((r) => t.startsWith(r.head) && t.endsWith(r.tail));
+  return !!t && [...Object.values(COUNT_REMINDERS), ...Object.values(TOTAL_REMINDERS), ...Object.values(GROUND_REMINDERS), ...Object.values(CARD_VALUE_REMINDERS), ...Object.values(CLAIM_REMINDERS), ...Object.values(SAMPLE_REMINDERS), ...Object.values(LEAK_REMINDERS)].some((r) => t.startsWith(r.head) && t.endsWith(r.tail));
 }
 
 /**

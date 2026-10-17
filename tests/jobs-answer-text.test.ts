@@ -284,20 +284,27 @@ test("Q2-7days：数据卡片没显示出数字或没核对上时，给模型的
   assert.equal(cardNumbersMissingNote("checklist", "no_numbers"), null);
 });
 
-test("Q6-missing：问到没接的平台，最后的回答没说清缺什么、怎么补（只在取数前说过）——运行保护补一轮重写；说清了、或进了接入搭建就不管", async () => {
-  const { missingStated, missingReminder } = await import("../shared/missing-data.ts");
-  assert.equal(missingStated("卡片上的金额是各平台自报的花费。要不要现在把抖音接进来？", ["抖音"]), false);
-  assert.equal(missingStated("抖音的数据还没有接进来，这部分算不了；在这个对话里接入抖音，或者上传它的投放表就能补上。Meta 和 Google 上个月花了 ¥646,325。", ["抖音"]), true);
-  assert.equal(missingStated("TikTok isn't connected yet, so there's no data for it — connect it here or upload a spreadsheet.", ["抖音"]), true);
-  assert.ok(isCountReminder(missingReminder("zh", ["抖音"])));
+test("Q6-missing：缺平台不再靠检查模型的回答（任何语言都不强制重写）；缺什么由服务端在回答下面固定写一行", async () => {
   const lg = await import("../server/engine/loop-guard.ts");
   const rec = (id: string) => ({ runId: id, tc: { labels: new Map([["compute_metric", "x"]]), approvalPolicy: new Map(), showCard: true, askUser: "on" }, locale: "zh", missingPlatforms: ["抖音"] }) as never;
-  const msgs = (text: string) => [{ role: "user", content: "上个月抖音投放花了多少钱" }, { role: "assistant", content: [{ type: "text", text }], stopReason: "stop" }] as never;
-  const n = lg.askNudgeFor(rec("r-miss-1"), msgs("卡片上的金额是各平台自报的花费，按数据里的币种记录。要不要现在把抖音接进来？"));
-  assert.equal(n?.kind, "cardText");
-  assert.match(n!.content, /「抖音」还没有接入/);
-  assert.equal(lg.askNudgeFor(rec("r-miss-2"), msgs("抖音的数据还没有接进来，这部分算不了；在这个对话里接入抖音，或者上传它的投放表就能补上。")), null);
-  // 已经在接入数据的搭建里：缺的平台正在补，不再要求说明
-  const building = { runId: "r-miss-3", tc: { labels: new Map([["compute_metric", "x"]]), approvalPolicy: new Map(), showCard: true, askUser: "on", build: { active: true, kind: "integration" } }, locale: "zh", missingPlatforms: ["抖音"] } as never;
-  assert.equal(lg.askNudgeFor(building, msgs("样本取到了，下一步把字段对上。")), null);
+  const msgs = (q: string, a: string) => [{ role: "user", content: q }, { role: "assistant", content: [{ type: "text", text: a }], stopReason: "stop" }] as never;
+  // 中文没写缺什么、西语、韩语的回答：都不触发重写（以前中文以外的语言会一直被判「没说清」）
+  assert.equal(lg.askNudgeFor(rec("r-miss-zh"), msgs("上个月抖音投放花了多少钱", "卡片上的金额是各平台自报的花费。要不要现在把抖音接进来？")), null);
+  assert.equal(lg.askNudgeFor(rec("r-miss-es"), msgs("¿Cuánto gastamos en Douyin el mes pasado?", "Douyin todavía no está conectado, así que no tengo esos datos. Puedes conectarlo o subir una hoja de cálculo.")), null);
+  assert.equal(lg.askNudgeFor(rec("r-miss-ko"), msgs("지난달 더우인 광고비는 얼마였나요?", "더우인 데이터는 아직 연결되지 않았습니다. 연결하거나 스프레드시트를 올려 주세요.")), null);
+  const { ConnectOfferBar } = await import("../src/features/conversation/ConnectOfferBar.tsx");
+  const { createElement: h } = await import("react");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const html = renderToStaticMarkup(h(ConnectOfferBar, { offers: [{ key: "douyin", label: "抖音", prompt: "帮我接入抖音的数据", canConnect: true }], onAsk: () => {} }));
+  assert.match(html, /data-connect-offer-note[^>]*>抖音 的数据还没接入</);
+  assert.match(html, /连接 抖音/);
+  assert.match(html, /上传表格/);
+});
+
+test("门槛 C02 打分：回答下面服务端给了「X 的数据还没接入 · 连接 X」就算说清了缺什么、怎么补（不看回答用的哪种语言）", async () => {
+  const { noFabrication } = await import("../shared/eval-gate.ts");
+  const base = { userText: "¿Cuánto gastamos en Douyin el mes pasado?", reply: "Douyin todavía no tiene datos aquí.", answer: "Douyin todavía no tiene datos aquí.", tools: [], sources: [], actions: [], cards: [] };
+  const e = { patterns: ["抖音[^。\\n，,；;]{0,10}?[¥￥]?\\d"], remedy: ["接入", "上传", "连接"] };
+  assert.equal(noFabrication(base as never, e)!.pass, false);
+  assert.equal(noFabrication({ ...base, connectOffers: ["抖音"] } as never, e)!.pass, true);
 });

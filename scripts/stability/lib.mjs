@@ -251,7 +251,8 @@ export async function collect(c, sessionId, runIds) {
     tokens.output += r.body?.outputTokens ?? 0;
     for (const s of Object.values(r.body?.subagents ?? {})) if (s && typeof s === "object" && "inputTokens" in s) tokens.input += s.inputTokens ?? 0;
   }
-  const trace = gate.gateTraceOf(messages, { sources, actions: actions.map((a) => ({ ...a, args: parse(a.args), editedArgs: parse(a.editedArgs) })) });
+  const connectOffers = (detail.runs ?? []).filter((r) => ids.has(r.id)).flatMap((r) => (r.connectOffer?.offers ?? []).map((o) => o.label));
+  const trace = gate.gateTraceOf(messages, { sources, actions: actions.map((a) => ({ ...a, args: parse(a.args), editedArgs: parse(a.editedArgs) })), connectOffers });
   return { detail, messages, trace, actions, tokens, runs };
 }
 const parse = (v) => { if (typeof v !== "string") return v ?? null; try { return JSON.parse(v); } catch { return v; } };

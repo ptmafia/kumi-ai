@@ -787,6 +787,7 @@ const dict: Record<string, string> = {
   "按标准建的只读集成：填好凭据、试调用通过后会自动发布，Kumi 马上就能用": "A read-only integration built to the standard: once the credentials are in and a test call passes it's published automatically, so Kumi can use it right away",
   "把数据接进来": "Bring the data in",
   "连接 {name}": "Connect {name}",
+  "{names} 的数据还没接入": "{names} data isn't connected yet",
   "上传表格": "Upload a spreadsheet",
   "先不接「{name}」": "Not connecting “{name}” for now",
   "没接上「{name}」": "Couldn't connect “{name}”",

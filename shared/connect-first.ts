@@ -23,6 +23,9 @@ const OTHER_BRANDS = /google|谷歌|グーグル|tiktok|抖音|小红书|快手|
 // i18n-ignore：按用户的话认问数
 const DATA_CUE = /花|消耗|费用|成本|多少|几个|几单|几次|ROAS|CPA|CPC|CTR|转化|点击|曝光|展示|预算|订单|销售|卖了|营收|收入|访问|流量|访客|跳出|数据|报表|表现|效果|趋势|对比|排名|最差|最好|spend|cost|how\s+(much|many)|clicks?|impressions?|conversions?|revenue|sales|orders?|traffic|sessions?|visits?|performance|report|いくら|何件|費用|広告費|売上|注文|クリック|表示|訪問|効果|レポート/i;
 
+/** 这句话是在问数（和 mentionedPlatforms 同一条：只点名平台、不问数的不给「连接 X」） */
+export const asksForData = (text: string) => text.trim().length <= 400 && DATA_CUE.test(text);
+
 /** 这句话要哪个平台的数据（问数、而且点名了一个平台）；认不出、或点名了不止一个平台时 null */
 export function recognizePlatformNeed(text: string): StandardPlatform | null {
   const t = text.trim();

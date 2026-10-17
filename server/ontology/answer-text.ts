@@ -126,7 +126,7 @@ export function onlyBasisTrust(rt: OntologyRuntime, name: string, userText: stri
   if (!m || m.def.perspective !== "platform") return undefined;
   const plain = plainMetricTitle(rt, name);
   if (!plain || plain === m.def.title) return undefined;
-  // i18n-ignore：按用户的话认口径（三语）
+  // i18n-ignore：按用户的话认「说了口径」（快路：没命中只是在「我替你做了这些选择」多写一行替用户选的口径，不影响数字和回答）
   if (/平台|口径|platform|プラットフォーム|媒体/i.test(userText ?? "")) return undefined;
   return { why: "only", term: plain, chosen: { name, label: m.def.title }, alternatives: [] };
 }

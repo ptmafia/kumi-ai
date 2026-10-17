@@ -141,6 +141,19 @@ test("没声明 _date：差值 $calc 取的那天和这一行自己的格子不�
   assert.deepEqual(rowDateProblems(card(6), lookup).map((p) => [p.field, p.detail!.suggest]), [["data.rows[0].d", 5]]);
 });
 
+test("compute_metric 带对比期（结果的 previous）：#/previous/… 与按天行的 /previous 按对比期认——compare、列的期间、行的日期都对得上；挂反照样退回", () => {
+  const withPrev = { ...LAST, rows: LAST.rows.map((r, i) => ({ ...r, previous: 50 + i })), previous: { period: PREV.period, total: { value: 350 } } };
+  const lk = lookupOf({ m: withPrev });
+  const kpi = spec({ type: "kpi", title: "x", compare: PREV.period, data: { items: [{ label: "Sitzungen", value: { $ref: "m#/total/value" }, compare: { value: { $ref: "m#/previous/total/value" }, label: "Vortag" } }] } });
+  assert.deepEqual(compareProblems(kpi, lk), []);
+  assert.deepEqual(periodProblems(kpi, lk), []);
+  const table = (a: string, b: string) =>
+    spec({ type: "table", title: "x", data: { columns: [{ key: "a", label: "a", type: "number", period: LAST.period }, { key: "b", label: "b", type: "number", period: PREV.period }], rows: [{ _date: "2026-10-06", a: { $ref: `m#/rows/1/${a}` }, b: { $ref: `m#/rows/1/${b}` } }] } });
+  assert.deepEqual(periodProblems(table("value", "previous"), lk), []);
+  assert.deepEqual(rowDateProblems(table("value", "previous"), lk), []);
+  assert.equal(periodProblems(table("previous", "value"), lk).length, 2);
+});
+
 test("界面：副标题后面按界面语言写声明的对比期间", async () => {
   const { subtitleText } = await import("../src/features/cards/CardView.tsx");
   const { setLocaleInPlace: setLocale } = await import("../src/lib/i18n.ts");

@@ -46,6 +46,33 @@ function refsIn(v: unknown, out: Ref[] = [], inCalc = false, depth = 0): Ref[] {
   return out;
 }
 
+// ---- compute_metric 带 compare 时的对比期（结果的 previous: { period, total }，按天时每行的 previous）：当成另一次「计算」，
+// 编号写成 <stepId>#/previous，期间是 previous.period，按天的行日期按在期间里的位置对过去
+const PREV_SUFFIX = "#/previous";
+// i18n-ignore：JSON 指针里结果的对比期字段名（结构：没命中就按本期认）
+const PREV_TOP = /^\/previous(\/|$)/;
+// i18n-ignore：同上（结构）。没命中的后果同上
+const PREV_ROW = /^(\/rows\/\d+)\/previous$/;
+function normRef(r: Ref): Ref {
+  if (PREV_TOP.test(r.pointer)) return { ...r, stepId: r.stepId + PREV_SUFFIX };
+  const m = PREV_ROW.exec(r.pointer);
+  return m ? { ...r, stepId: r.stepId + PREV_SUFFIX, pointer: m[1] } : r;
+}
+function withPrevious(lookup: Lookup): Lookup {
+  return (id) => {
+    if (!id.endsWith(PREV_SUFFIX)) return lookup(id);
+    const s = lookup(id.slice(0, -PREV_SUFFIX.length));
+    const v = s?.ok && isObject(s.value) ? s.value : null;
+    const cur = v ? rangeOf(v.period) : null;
+    const prev = v && isObject(v.previous) ? rangeOf(v.previous.period) : null;
+    if (!v || !prev) return undefined;
+    const shift = (d: unknown) => (cur && isIso(d) ? ymdOf(dayNum(prev.from) + (dayNum(d) - dayNum(cur.from))) : undefined);
+    const rows = Array.isArray(v.rows) ? v.rows.map((r) => (isObject(r) && isObject(r.group) ? { ...r, group: { ...r.group, date: shift(r.group.date) } } : r)) : undefined;
+    return { ok: true, value: { period: prev, grain: v.grain, groupBy: v.groupBy, ...(rows ? { rows } : {}) } };
+  };
+}
+const normGroups = (gs: CardGroup[]): CardGroup[] => gs.map((g) => ({ ...g, refs: g.refs.map(normRef) }));
+
 const NUMERIC = new Set(["number", "currency", "percent"]);
 
 /** 卡片里的「列」：表格的数字列、图表的系列、指标卡的一项与它的对比值。kind=compare 是指标项的 compare.value（对比期，不算主期间） */
@@ -124,8 +151,9 @@ function rowDateAt(lookup: Lookup, stepId: string, pointer: string): { row: numb
  * - 指标项的对比值（compare.value）比主值的时间还晚：两个挂反了。
  * otherSteps：这一轮别的取数结果的编号（找「正好是这段时间」的那次计算用）
  */
-export function periodProblems(spec: Spec, lookup: Lookup, otherSteps: readonly string[] = []): CardDeclaredProblem[] {
-  const groups = cardGroups(spec);
+export function periodProblems(spec: Spec, rawLookup: Lookup, otherSteps: readonly string[] = []): CardDeclaredProblem[] {
+  const lookup = withPrevious(rawLookup);
+  const groups = normGroups(cardGroups(spec));
   const main = periodsOfCard(groups, lookup, ["column", "series", "item"]);
   const multi = main.size >= 2;
   const all = new Set<string>([...(spec.sources ?? []).map((s) => s.stepId), ...groups.flatMap((g) => g.refs.map((r) => r.stepId)), ...otherSteps]);
@@ -211,8 +239,9 @@ const onlyPeriod = (g: CardGroup, lookup: Lookup): IsoRange | null => {
  * - $calc 里引用的计算如果这一行也直接引用了：取的要是同一天（r10 q8 差值引用成了周日）。
  * 对不上就退回，写明各格子是哪天、让模型声明 `_date`。各格子一起错开、互相对得上的（行名写错）只有声明了 `_date` 才能查出来。
  */
-export function rowDateProblems(spec: Spec, lookup: Lookup): CardDeclaredProblem[] {
+export function rowDateProblems(spec: Spec, rawLookup: Lookup): CardDeclaredProblem[] {
   if ((spec.type !== "table" && spec.type !== "chart") || !isObject(spec.data)) return [];
+  const lookup = withPrevious(rawLookup);
   const d = spec.data;
   const rows = Array.isArray(d.rows) ? d.rows : [];
   const groups = cardGroups(spec).filter((g) => g.key);
@@ -223,7 +252,7 @@ export function rowDateProblems(spec: Spec, lookup: Lookup): CardDeclaredProblem
     if (!isObject(r)) return;
     if (r[ROW_ROLE_KEY] === "total") return;
     const D = isIso(r[ROW_DATE_KEY]) ? (r[ROW_DATE_KEY] as string) : (dateCols.map((k) => r[k]).find(isIso) as string | undefined);
-    const cells = groups.flatMap((g) => refsIn(r[g.key!]).map((ref) => ({ g, ref, at: rowDateAt(lookup, ref.stepId, ref.pointer) }))).filter((x) => x.at);
+    const cells = groups.flatMap((g) => refsIn(r[g.key!]).map(normRef).map((ref) => ({ g, ref, at: rowDateAt(lookup, ref.stepId, ref.pointer) }))).filter((x) => x.at);
     if (!cells.length) return;
     if (!D) {
       out.push(...rowConsistencyProblems(i, cells, lookup));
@@ -392,12 +421,13 @@ export function limitQuoteProblem(spec: Spec, userTexts: readonly string[]): Car
  * 声明了 compare（对比的是哪段时间）：卡片里要真有这段时间的数——引用了期间正好是它的计算。副标题的「对比 …」由界面按声明写，
  * 不再从副标题文字里认「对比 / vs」、从列名里认「上周 / change」。
  */
-export function compareProblems(spec: Spec, lookup: Lookup): CardDeclaredProblem[] {
+export function compareProblems(spec: Spec, rawLookup: Lookup): CardDeclaredProblem[] {
   const c = rangeOf(spec.compare);
   if (!c) return [];
-  const groups = cardGroups(spec);
+  const lookup = withPrevious(rawLookup);
+  const groups = normGroups(cardGroups(spec));
   // 卡片引用的计算与 sources 写的出处（直接写数时）：有一次的期间和对比期间有重叠就算有这段时间的数（一次算两周、再按列拆的也算）
-  const ids = new Set<string>([...groups.flatMap((g) => g.refs.map((r) => r.stepId)), ...(spec.sources ?? []).map((x) => x.stepId)]);
+  const ids = new Set<string>([...groups.flatMap((g) => g.refs.map((r) => r.stepId)), ...(spec.sources ?? []).flatMap((x) => [x.stepId, x.stepId + PREV_SUFFIX])]);
   const periods = [...ids].map((id) => stepPeriod(lookup, id)).filter((p): p is IsoRange => !!p);
   if (periods.some((p) => p.from <= c.to && p.to >= c.from)) return [];
   const seen = periodsOfCard(groups, lookup, ["column", "series", "item", "compare"]);

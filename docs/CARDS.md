@@ -106,7 +106,7 @@ Value 有三种写法：
 | `limit`、`limitQuote` | 卡片 | 列出的个数（表格 / 图表的行，不含合计行；指标卡的项）等于 `limit`，引用的排名结果本来不到 N 行时等于结果行数。`limitQuote`（可选）按 `verifyQuote` 核对是不是本会话用户说过的话、写了阿拉伯数字时其中有没有 N，**只记在 span 上、不退回**（稳定性对照里模型常写成译文或改写，退回只多一轮；`limitQuoteProblem`） |
 | `highlights[]` | 卡片 | `{ rows, column?, relation: highest\|lowest\|above\|below\|equal\|increase\|decrease\|only, against?: { rows?, column?, value? } }`；WP5 只定义结构、随卡片保存（`ResolvedCard.highlights`），对照数据的核对在 WP7 |
 
-`data` 里写了卡片级的 `compare` / `limit` / `limitQuote` / `highlights` 时自动挪到外层（`prepareCardArgs`）。问题一次全部退回，英文、一行一项：`Declared fields need fixing:` / `- data.columns[1].period (missing): …` / `- data.rows[0].lastweek (mismatch): Row 0 is 2026-10-05, but … Use rows/0 (…)`，结尾写「用同一个标题重发」。编号抄成相邻调用的自动对正（`ref-align.ts`）按列声明的 `period` 与 `field`（指标名）筛候选。
+引用 `compute_metric` 带对比期的结果时（`compare: "previous_period"`，结果里的 `previous: { period, total }`、按天时每行的 `previous`），`#/previous/…` 与 `/rows/N/previous` 按对比期认：期间是 `previous.period`，行的日期按在期间里的位置对过去。`data` 里写了卡片级的 `compare` / `limit` / `limitQuote` / `highlights` 时自动挪到外层（`prepareCardArgs`）。问题一次全部退回，英文、一行一项：`Declared fields need fixing:` / `- data.columns[1].period (missing): …` / `- data.rows[0].lastweek (mismatch): Row 0 is 2026-10-05, but … Use rows/0 (…)`，结尾写「用同一个标题重发」。编号抄成相邻调用的自动对正（`ref-align.ts`）按列声明的 `period` 与 `field`（指标名）筛候选。
 
 ### 数据文件与纯文本怎么当出处
 

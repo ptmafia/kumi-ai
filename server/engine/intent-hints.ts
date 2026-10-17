@@ -113,13 +113,14 @@ export async function kumiTurnHintBody(runId: string, text: string): Promise<str
       "这一条是改广告平台上当前在投活动的写操作：在公共本体（core，实时数据）上找对象、算条件（要按指标筛就用 compute_metric 按活动分组加 having），不要问用哪个大促场景；找到对象后直接调用对应的本体动作工具（onto_ 开头，每个对象各调一次），系统会弹确认卡，用户确认后才执行。不要用文字或卡片按钮代替确认卡。",
     );
   // 本体里的中文名（指标、口径、类型）：回答不是中文时写成回答的语言（门槛 K05）。不猜用户的语言（fix/reply-language）：
-  // 说明本身语言无关；界面语言是英文 / 日文时附上词典里的参考译名（中文界面只给一句说明，不加长每条消息）
+  // 说明本身语言无关；界面语言是英文 / 日文时附上词典里的参考译名（中文界面只给一句说明，不加长每条消息）。
+  // 在搭建里（新建本体 / 应用……）没有参考译名时不给这一句：用户正在定义这些名字，不是在看回答（与改动前中文界面在搭建里的提示一致）
   if (tc.ontology && !tc.ontologyEval) {
     const { basisLang } = await import("../ontology/basis.ts");
     const lang = await basisLang(tc);
     const rt = tc.ontology;
     const g = glossaryFor([...[...rt.metrics.values()].map((m) => m.def.title), ...[...rt.types.values()].flatMap((t) => [t.title, ...t.properties.map((p) => p.title ?? "")]), ...rt.scenarios.map((x) => x.title)], lang);
-    parts.push(foreignReplyNamesNote(g.slice(0, 30), lang));
+    if (g.length || !activeBuild(tc.build)) parts.push(foreignReplyNamesNote(g.slice(0, 30), lang));
   }
   // 自动化（shared/automation-intent.ts）：「每周一 10 点把复盘发给我」→ create_automation；「低于 1 就提醒我」→ create_rule。
   // 只在这次运行有自动化工具时（Kumi 自己的顶层对话；自动化自己的会话、评估里没有）；命中时不再给搭建的提示（两者不叠加）

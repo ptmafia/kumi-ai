@@ -28,7 +28,7 @@ const COVERS_MAX = 12;
 /** 用户的话最多带多少字 */
 const MESSAGE_MAX = 500;
 
-export type PickStatus = "picked" | "ask" | "none" | "unsure" | "timeout" | "error" | "aborted" | "unavailable";
+export type PickStatus = "picked" | "ask" | "none" | "unsure" | "timeout" | "error" | "aborted" | "unavailable" | "skipped";
 export type PickOutcome = {
   status: PickStatus;
   /** 采用的结论（picked / ask / none 时有） */
@@ -125,6 +125,8 @@ export function startOntologyPick(tc: ToolContext): void {
   tc.pickOntology = false;
   if (!ontologyPickEnabled()) return;
   const text = tc.userText ?? "";
+  // 在搭建里（新建本体、接数据……）：选场景用不上，不多等
+  if (tc.build?.active) return;
   // 这次对话已经在用某个场景（接着问）：照旧，不重新选
   if ([...(tc.ontologyInUse ?? [])].some((id) => cat.entries.some((e) => e.id === id && e.layer === "scenario"))) return;
   if (!shouldPick(cat.relevant, text)) return;
@@ -143,6 +145,9 @@ export function startOntologyPick(tc: ToolContext): void {
 }
 
 async function runPick(tc: ToolContext, text: string, candidates: RankedEntry[], t0: number, startedAt: number): Promise<PickOutcome> {
+  // 明确要搭建的一句话（「帮我建一个……场景」）：同上（稳定性：搭建用例的首字多等了一次判断）
+  const { explicitBuildKind } = await import("../engine/build-modes.ts");
+  if (explicitBuildKind(text)) return { status: "skipped", durationMs: performance.now() - t0 };
   const { resolveIntentClassifier } = await import("../engine/intent-classifier.ts");
   const providerId = (tc.effectiveCfg as { providerId?: string } | undefined)?.providerId;
   const c = await resolveIntentClassifier(tc.ctx, providerId);

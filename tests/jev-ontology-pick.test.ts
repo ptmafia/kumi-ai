@@ -329,6 +329,15 @@ test("不问的情况：开关 KUMI_JEV_PICK=off、点名说中、接着问（�
   resumed.pickOntology = undefined;
   pick.startOntologyPick(resumed);
   assert.equal(fakeCalls.length, 0);
+  // 在搭建里、或这句话明确要搭建：选场景用不上，不问
+  const building = fakeTc("大促一共花了多少");
+  building.build = { kind: "ontology", active: true };
+  pick.startOntologyPick(building);
+  const buildAsk = fakeTc("帮我搭一个分析大促投放的本体");
+  pick.startOntologyPick(buildAsk);
+  await buildAsk.ontologyCatalog.pick?.done;
+  assert.equal(buildAsk.ontologyCatalog.pick?.outcome?.status, "skipped");
+  assert.equal(fakeCalls.length, 0);
   // 一次运行只判断一次
   const once = fakeTc("光棍节那波");
   pick.startOntologyPick(once);

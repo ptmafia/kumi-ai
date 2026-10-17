@@ -11,7 +11,7 @@ const ctx = {
   },
 };
 for (const model of (process.argv[2] || "~typesafe/jev-latest,typesafe/jev-1.14,typesafe/jev-1.13").split(",")) {
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < Number(process.argv[3] || 4); i++) {
     const c = await jev(ctx, { model });
     console.log(JSON.stringify({ requested: model, served: c.servedModel, ms: Math.round(c.ms), stop: c.result.stopReason, err: c.result.errorMessage?.slice(0, 300), tokens: c.inputTokens, usd: c.usd, credits: c.credits, answers: c.result.answers }));
   }

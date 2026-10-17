@@ -249,3 +249,27 @@ test("运行保护：最终回答照抄了「用户要看时…」——补一�
   const ok = lg.askNudgeFor(rec("r-instr2"), [{ role: "user", content: "上周哪几个广告活动最差" }, { role: "assistant", content: [{ type: "text", text: "上周最差的是秋季清仓 F，ROAS 0.6。另有 39 个广告活动有花费、没有转化价值，都没放进比较。" }], stopReason: "stop" }] as never);
   assert.equal(ok, null);
 });
+
+test("卡片指标口径：「Meta 花费」引用场景指标「花费」按 Meta 筛的结果——标签里有它的完整标题，不算标错（不再反复重发）；口径族照旧严格", async () => {
+  const { cardMetricConsistency } = await import("../shared/ontology/metric-consistency.ts");
+  const { parseCardSpec } = await import("../shared/cards/schema.ts");
+  const vocab = [
+    { name: "spend", title: "花费", perspective: "platform" as const },
+    { name: "meta_spend", title: "Meta 花费", perspective: "platform" as const },
+    { name: "double11.d11_spend", title: "花费", perspective: "platform" as const },
+    { name: "platform_roas", title: "ROAS（平台口径）", perspective: "platform" as const, counterpart: "attributed_roas" },
+    { name: "attributed_roas", title: "ROAS（归因口径）", synonyms: ["ROAS"], perspective: "ours" as const },
+  ];
+  const step = (id: string, name: string, title: string, value: number) => ({ stepId: id, label: "x", ok: true, text: "", value: { metric: { name, title }, rows: [], total: { value } }, metric: { name, title, perspective: "platform", version: 1, scope: "core", mode: "live", platforms: ["Meta"] } });
+  const steps: Record<string, any> = { d: step("d", "double11.d11_spend", "花费", 194400), a: step("a", "attributed_roas", "ROAS（归因口径）", 1.6) };
+  const spec = (items: unknown[]) => {
+    const p = parseCardSpec({ type: "kpi", title: "x", data: { items } });
+    if (!p.ok) throw new Error(p.error);
+    return p.spec;
+  };
+  assert.deepEqual(cardMetricConsistency(spec([{ label: "Meta 花费", value: { $ref: "d#/total/value" } }]), (id) => steps[id], vocab as never), { labeled: 1, consistent: 1 });
+  // 标签写的是 ROAS、引用的是花费：仍然算标错（标签里没有引用指标的完整标题）
+  assert.deepEqual(cardMetricConsistency(spec([{ label: "ROAS（平台口径）", value: { $ref: "d#/total/value" } }]), (id) => steps[id], vocab as never), { labeled: 1, consistent: 0 });
+  // 标签「ROAS」只对上归因口径的同义词、引用的是花费：同样算标错（只认完整标题，不认同义词）
+  assert.deepEqual(cardMetricConsistency(spec([{ label: "ROAS", value: { $ref: "d#/total/value" } }]), (id) => steps[id], vocab as never), { labeled: 1, consistent: 0 });
+});

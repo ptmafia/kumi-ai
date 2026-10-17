@@ -99,7 +99,7 @@ const fileParam = Type.String({ description: "要导入的文件：会话附件�
 const typeParam = Type.String({ description: "要导入到的对象类型（全名，list_import_files 列出的 types[].name）" });
 const mappingParam = Type.Record(Type.String(), Type.Union([Type.String(), Type.Null()]), { description: "列名 → 属性名（null 或空串 = 这一列不导入）。不传就用建议的映射" });
 const numberFormatsParam = Type.Record(Type.String(), Type.Union([Type.Literal("."), Type.Literal(",")]), {
-  description: "列名 → 这一列数字的小数点（「.」或「,」）。只在 preview_import 的 problems 里有「数字写法分不清」时传：先用 ask_user 问用户（例如「1.234」是 1.234 还是 1234），按用户的回答填，不要自己猜",
+  description: "列名 → 小数点（「.」或「,」）。只在 problems 里有 number_format 时按用户的回答传",
 });
 const listParams = Type.Object({});
 const previewParams = Type.Object({ file: fileParam, type: typeParam, mapping: Type.Optional(mappingParam), sheet: Type.Optional(Type.String({ description: "Excel 的工作表名（不传是第一个）" })), numberFormats: Type.Optional(numberFormatsParam) });

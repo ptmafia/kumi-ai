@@ -799,5 +799,6 @@ const dict: Record<string, string> = {
   "{n} 个没有{numerator}的": "{numerator}がない {n} 件",
   "{n} 个{denominator}不到门槛的": "{denominator}が基準に届かない {n} 件",
   "另外 {list}单独列，不混进排名": "{list}は別に表示し、順位には入れません",
+  "其中 {ranges} 重新取过一次": "このうち {ranges} は取り直しました",
 };
 export default dict;

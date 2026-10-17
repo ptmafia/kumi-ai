@@ -799,5 +799,6 @@ const dict: Record<string, string> = {
   "{n} 个没有{numerator}的": "{n} with no {numerator}",
   "{n} 个{denominator}不到门槛的": "{n} below the {denominator} threshold",
   "另外 {list}单独列，不混进排名": "{list} are listed separately, not ranked",
+  "其中 {ranges} 重新取过一次": "{ranges} were fetched again within this range",
 };
 export default dict;

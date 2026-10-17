@@ -122,6 +122,8 @@ function viewOf(a: Assumption, loc: Locale): Omit<AssumptionView, "source"> {
       ...(a.timezone ? [tr(msg("{zone}（{source}）"), { zone: timeZoneName(a.timezone, loc), source: tr(TZ_SOURCE[a.tzSource ?? "default"]) })] : []),
       // 模型传的结束日还没到、截到了今天（真实复测 r11 q7）
       ...(a.clippedFrom ? [tr(msg("原本写到 {date}，后面几天还没到，算到今天"), { date: shortDate(a.clippedFrom, loc) })] : []),
+      // 模型补取用的子区间（真实复测 r13 q3b）：不单列，在这一段下面带一句
+      ...(a.refetched?.length ? [tr(msg("其中 {ranges} 重新取过一次"), { ranges: a.refetched.map((r) => `${shortDate(r.from, loc)}–${shortDate(r.to, loc)}`).join(loc === "en" ? ", " : "、") })] : []),
     ];
     return {
       key: a.key,

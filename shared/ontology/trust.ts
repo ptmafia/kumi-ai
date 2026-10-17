@@ -245,10 +245,33 @@ export const periodIncludesToday = (arg: string): boolean | null => (/^last_\d+_
 
 export type Assumption =
   | { kind: "basis"; key: string; term: string; chosen: string; why: TrustBasis["why"]; options: string[] }
-  | { kind: "period"; key: string; arg: string; from: string; to: string; timezone?: string; tzSource?: MetricTrustDetails["period"]["tzSource"]; weekStart?: "monday" | "sunday"; weekFixed?: true; /** 含不含今天（按取数时间在时区里的「今天」算；算不出时界面按预设推） */ includesToday?: boolean; /** 原本写到哪天、截到了今天 */ clippedFrom?: string; options: string[] }
+  | { kind: "period"; key: string; arg: string; from: string; to: string; timezone?: string; tzSource?: MetricTrustDetails["period"]["tzSource"]; weekStart?: "monday" | "sunday"; weekFixed?: true; /** 含不含今天（按取数时间在时区里的「今天」算；算不出时界面按预设推） */ includesToday?: boolean; /** 原本写到哪天、截到了今天 */ clippedFrom?: string; /** 这一段里模型又补取过的子区间（不另列） */ refetched?: { from: string; to: string }[]; options: string[] }
   | { kind: "featured"; key: string; picked: TrustObject[]; record?: TrustRecord; via: TrustFeatured["via"]; options: TrustObject[] }
   /** 排名 / 筛选只比较了有意义的样本：没比的有几个、为什么；可改成「包括没有{分子}的」 */
   | ({ kind: "sample"; key: string } & TrustSample);
+
+/**
+ * 模型补取用的子区间（真实复测 r13 q3b：「最近 30 天」9/17–10/16 没取全，又补取了 9/25–10/16、10/7–10/16，选择块把这两段也写成「按『最近 30 天』」）：
+ * 同一个说法、同一个时区、完全落在已经列出的另一段里的，不单列，记到那一段的 refetched 下（界面写「其中 … 重新取过一次」）
+ */
+function mergeRefetched(list: Assumption[]): Assumption[] {
+  const periods = list.filter((a): a is Extract<Assumption, { kind: "period" }> => a.kind === "period");
+  const inside = (x: { from: string; to: string }, y: { from: string; to: string }) => y.from <= x.from && x.to <= y.to && (y.from !== x.from || y.to !== x.to);
+  const out: Assumption[] = [];
+  for (const a of list) {
+    if (a.kind !== "period") {
+      out.push(a);
+      continue;
+    }
+    const host = periods.find((y) => y !== a && y.arg === a.arg && (y.timezone ?? "") === (a.timezone ?? "") && inside(a, y) && !periods.some((z) => z !== y && inside(y, z) && z.arg === y.arg));
+    if (!host) {
+      out.push(a);
+      continue;
+    }
+    host.refetched = [...(host.refetched ?? []), { from: a.from, to: a.to }];
+  }
+  return out;
+}
 
 /** 一次工具调用（界面上的步骤）：结果是模型看到的那段文字（开头可能有 [step:…]），details 只给界面 */
 export type TrustCall = { /** 工具调用编号（卡片 $ref 引用它） */ id?: string; tool: string; args: Record<string, unknown>; result?: string; details?: unknown; ok: boolean };
@@ -378,5 +401,5 @@ export function assumptionsOf(calls: TrustCall[]): Assumption[] {
     if (!f.picked.length || !f.picked.some((p) => used.has(p.oid))) continue;
     add(featured, { kind: "featured", key: `featured:${f.picked.map((p) => p.oid).join(",")}`, picked: f.picked, ...(f.record ? { record: f.record } : {}), via: f.via, options: f.alternatives });
   }
-  return [...basis, ...featured, ...sample, ...period].slice(0, ASSUMPTIONS_MAX);
+  return [...basis, ...featured, ...sample, ...mergeRefetched(period)].slice(0, ASSUMPTIONS_MAX);
 }

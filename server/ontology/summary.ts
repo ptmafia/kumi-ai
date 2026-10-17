@@ -234,7 +234,7 @@ export type CatalogEntry = {
   types: number;
   /** 目录里展示的触发词（最多 3 个） */
   triggers: string[];
-  /** 匹配用户的话用的词：[词, 权重]（名称 3、触发词 2、类型 / 指标的标题与同义词 1） */
+  /** 匹配用户的话用的词：[词, 权重]（名称 3、触发词 2、类型 / 指标 / 分群的标题与同义词 1） */
   terms: [string, number][];
 };
 
@@ -247,13 +247,15 @@ export function catalogEntries(rt: OntologyRuntime | null | undefined): CatalogE
     const explicit = [...(def.guidance ?? []).flatMap((g) => g.triggers ?? []), ...(def.constraints ?? []).flatMap((c) => c.triggers ?? [])];
     const metricWords = (def.metrics ?? []).flatMap((m) => ("reuse" in m ? [] : [(m as { title?: string }).title ?? "", ...((m as { synonyms?: string[] }).synonyms ?? [])]));
     const typeWords = (def.types ?? []).flatMap((t) => [t.title, ...(t.synonyms ?? [])]);
+    // 分群的叫法（「高潜活动」只在分群里定义）：同样按 1 分算（意图判断的候选说明也带上，评估 a 项的主要漏判）
+    const segmentWords = (def.segments ?? []).flatMap((g) => [g.title, ...(g.synonyms ?? [])]);
     const uniq = (xs: string[]) => [...new Set(xs.map((x) => x.trim()).filter(Boolean))];
     const triggers = uniq([...explicit, ...(def.metrics ?? []).flatMap((m) => (m as { synonyms?: string[] }).synonyms ?? []), ...(def.types ?? []).flatMap((t) => t.synonyms ?? [])]).slice(0, 3);
     const terms: [string, number][] = [
       [u.title, 3],
       ...(u.layer === "scenario" ? ([[u.slug, 3]] as [string, number][]) : []),
       ...uniq(explicit).map((w) => [w, 2] as [string, number]),
-      ...uniq([...metricWords, ...typeWords]).map((w) => [w, 1] as [string, number]),
+      ...uniq([...segmentWords, ...metricWords, ...typeWords]).map((w) => [w, 1] as [string, number]),
     ];
     return {
       id: u.id,

@@ -390,7 +390,8 @@ const spansOf = async (runId: string, name: string) => {
   }
   return [];
 };
-const hintOf = () => JSON.stringify(seen?.messages ?? []);
+/** 请求里的 <ontology_hint> 块（没有时空串） */
+const hintOf = () => /<ontology_hint>[\s\S]*?<\/ontology_hint>/.exec(JSON.stringify(seen?.messages ?? []).replace(/\\n/g, "\n").replace(/\\"/g, '"'))?.[0] ?? "";
 
 test("端到端：判断出双 11 → 隐藏提示只写它；计量一行（来源 intent、0.018 积分左右）；运行追踪有 span", async () => {
   useFake();
@@ -400,7 +401,7 @@ test("端到端：判断出双 11 → 隐藏提示只写它；计量一行（来
   assert.equal(fakeCalls.length, 1, "问了一次");
   const crit = Object.keys((fakeCalls[0].questions.ontology as { criteria: Record<string, string> }).criteria);
   assert.deepEqual(crit.sort(), ["_none", "d11", "promo"], "候选是全部场景（公共本体不在里面）");
-  assert.match(hintOf(), /这一条可能相关：场景·双 11 投放（d11）/);
+  assert.match(hintOf(), /按整句话判断，这一条说的是：场景·双 11 投放（d11）。先 describe_ontology 带 ontology="d11" 看摘要再取数，不用再看别的场景/);
   const ue = await repo(UsageEvents).find({ where: { runId, source: "intent" } });
   assert.equal(ue.length, 1, "计量一行");
   assert.equal(ue[0].model, "typesafe/jev-1.14");
@@ -456,7 +457,7 @@ test("平台托管：请求带平台 Key 发到 /systemone、模型 typesafe/jev
     assert.equal(seenUpstream[0].url, "/api/v1/systemone");
     assert.equal(seenUpstream[0].authorization, `Bearer ${PLATFORM_KEY}`);
     assert.equal(seenUpstream[0].body.model, "typesafe/jev-1.14");
-    assert.match(hintOf(), /这一条可能相关：场景·双 11 投放（d11）/);
+    assert.match(hintOf(), /按整句话判断，这一条说的是：场景·双 11 投放（d11）/);
     const ue = await repo(UsageEvents).find({ where: { runId, source: "intent" } });
     assert.equal(ue.length, 1);
     assert.equal(Number(ue[0].managed), 1);
@@ -495,7 +496,7 @@ test("没有分类器（不是 global 区平台托管、也没有 OpenRouter 连
     await sleep(200);
     assert.equal((await repo(Spans).find({ where: { runId, name: "kumi.intent.ontology_pick" } })).length, 0, "没有分类器时不记 span（只记计数）");
     assert.equal(seenUpstream.length, 0);
-    assert.doesNotMatch(hintOf(), /这一条可能相关：场景·双 11 投放/);
+    assert.doesNotMatch(hintOf(), /场景·双 11 投放（d11）/);
   } finally {
     useFake();
   }

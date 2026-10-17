@@ -96,6 +96,7 @@ export function ontologyPickPrompt(message: string, candidates: Pick<CatalogEntr
 /** 结论 → 新的 relevant（null = 不改，照旧用关键词） */
 export function relevantFromPick(d: OntologyPick | null, candidates: RankedEntry[]): RankedEntry[] | null {
   if (!d) return null;
+  // 「都不相关」也推翻关键词只命中一个的情况（试过「只命中一个时照旧」：重放准确 91.5% → 90.2%、选错 6 → 8，不采用）
   if (d.kind === "none") return [];
   const bySlug = (s: string) => candidates.find((e) => e.slug === s);
   if (d.kind === "one") {

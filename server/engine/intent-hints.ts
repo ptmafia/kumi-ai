@@ -63,7 +63,9 @@ export async function kumiTurnHintBody(runId: string, text: string): Promise<str
     // 只有一个场景可能相关（或这次对话已经在用其中一个）：照旧提示它
     else if (!sceneAsk && relevant.length) {
       const one = relevant.find((e) => tc.ontologyInUse?.has(e.id)) ?? (relevant.length === 1 ? relevant[0] : null);
-      const t = one ? ontologyHintText([one]) : null;
+      // 意图判断选出的就是它（不是这次对话在用的那个）时，提示写得更确定（server/ontology/ontology-pick.ts）
+      const picked = !!tc.ontologyCatalog?.pick?.applied && relevant.length === 1 && one === relevant[0];
+      const t = one ? ontologyHintText([one], { picked }) : null;
       if (t) parts.push(t.replace(ONTOLOGY_HINT_START, "").replace(ONTOLOGY_HINT_END, "").replace("（系统附上的提示，不是用户说的话。）", "").trim());
     }
     // 用同义词说出的指标（「618 的 ROI」）：点明就是这个场景（没有场景时是公共本体）里的哪个指标，不用问（门槛 J02）

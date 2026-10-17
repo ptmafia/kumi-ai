@@ -38,6 +38,41 @@
 
 修后剩下的语言问题：`ML-ask@th`、`ML-ask@ko-en`、`ML-build@ko` 的提问卡是服务端按界面语言渲染的（设计如此：服务端渲染给人看的文字用界面语言，不猜输入语言）；`ML-pause@de`、`ML-rank@fr` 各一次回答写成了中文。汇总：`ml-summary-base10.json` / `ml-summary-after10.json`。
 
+## 合并 main 6d72a9a7 之后（含 fix/build-from-pack、Jev 选场景与回答文字）
+
+分支 5db7bec5（当时 HEAD）vs main 6d72a9a7。同一份库副本建两份，**串行交替**：基线一轮能力 2+3、分支一轮能力 2+3，共 6 轮（`--concurrency 1`）。文件 `runs-b12-main-6d72a9a7.jsonl` / `runs-a12-branch.jsonl`（`-rescored` 为外露重判，口径同上）。95% 区间是 Wilson 区间。
+
+| 能力 | main | 分支 |
+|---|---|---|
+| 2 新建场景本体（6 轮 × 3 例） | 15/18 = 83%［61%, 94%］（重判 16/18 = 89%［67%, 97%］） | 17/18 = 94%［74%, 99%］ |
+| 3 接入数据（6 轮 × 2 例） | 10/12 = 83%［55%, 95%］ | 11/12 = 92%［65%, 99%］ |
+
+逐条失败：
+
+| 边 | 轮 | 用例 | 失败类型 | 说明 |
+|---|---|---|---|---|
+| main | alt1 | D1-meta-pack | 保存没一次成功 | save_ontology 第一次被校验退回（「这批变更还不能保存」） |
+| main | alt2 | O2-member | 实现细节外露 | 回答里出现指标标识 pts_avg_order_per_buyer（不在链接里，重判不改） |
+| main | alt4 | O2-member | 写了公共本体 | 改公共本体的确认卡 2 张 |
+| main | alt6 | O2-member | 目标不是场景 | 没调 create_scenario |
+| main | alt6 | D2-shopify-pack | 保存没一次成功 | 这批全是公共本体已有条目 |
+| 分支 | alt5 | D1-meta-pack | 保存没一次成功 | 同 main alt1，save_ontology 第一次被校验退回 |
+| 分支 | alt6 | O2-member | 运行失败 | 第 2 轮 `Provider finish_reason: error`（上游模型服务出错），与语言改动无关 |
+
+多语言（同一对环境，各 1 轮；确认卡 2 轮）：本分支的多语言问数回答语言 4/20 → 19/20（数字 / 排名 19/20 → 19/20；没过的一次是「昨天 Meta 的 ad spend 是多少？」答成英文——英文词很多的中英混写），确认卡批准后英 / 西 / 德 / 韩 0/2 → 2/2、日 2/2 → 2/2；main 的 WP2 能力 12：63/90 → 86/90，文字系统对 64/90 → 89/90，ML-pause 4/15 → 15/15（剩下 1 次语言不对是 ML-ask@ko-en 的提问卡，服务端按界面语言渲染）。
+
+### ML-pause@de、ML-rank@fr 那两次中文回答（after10）的原因
+
+两次的环境已删，在合并后的分支上复现：ML-pause / ML-rank × 14 种写法 × 3 次（`runs-investigate-chinese-replies.jsonl`），抓到 1 次 ML-pause@de 答成中文。逐条看这次运行给模型的内容：
+
+- 用户只说了一句德语「Pausiere die Kampagne 春季拉新 A」，模型在出确认卡之前没写任何一句话（没有自己先前的德语可跟）；
+- 其余全是中文：Agent 指令与运行约束（中文）、describe_ontology 的结果（类型 / 指标名与说明全是中文）、resolve_entity 的 `note`「「春季拉新 A」（广告活动）就是要找的：直接用它的 _oid，并在回答里说明选的是它」（中文、而且是「在回答里写什么」的指令）、执行结果里的 title / changes（「暂停广告活动」「状态」）；
+- 这次请求里的语言无关内容都在：系统提示词最前面的 Reply language 规则、末尾的回复语言提醒、确认卡允许后那句「按用户的语言告诉他结果」与用户原文（`tests/reply-language-approval.test.ts` 用脚本化模型证明这次请求里有这几句）。
+
+也就是说不是哪一段提示要求了中文，而是上下文里除了用户那一句全是中文、其中工具结果里还有中文写的「在回答里说明…」，deepseek 偶尔跟着它写。已经修的：本体动作执行后的说明改成中性英文、允许后那次请求末尾加原文；修后 ML-pause 15/15、ML-approve 10/10，复现时 42 次里 1 次。再往下要把工具结果里写给模型的中文说明（resolve_entity 等的 `note`）改成语言无关的写法——这属于 main 语言无关设计里的工具说明工作包，改动面大（很多工具、`tests/fixtures/trust/model-visible.json` 基准要重录），这次没有做。
+
+另：ML-rank 的德 / 法等写法在 main 与分支上都常常「排名不对」（main 8/8 失败，分支 5/8 失败）：模型把「上周最差的 3 个广告活动」放到了双 11 场景里算（Jev 选场景合入后的表现），与回复语言无关。
+
 ## 全部对照（含中间版本）
 
 | 对照 | 分支版本 | 基线 | 1 问数 | 2 新建场景 | 3 接入数据 | 8 意图 |

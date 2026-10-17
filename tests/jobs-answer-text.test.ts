@@ -34,6 +34,15 @@ test("系统提示词：不再要求正文写口径名、取数时间、「平�
   assert.match(KUMI_PROMPT, /正文不复述/);
 });
 
+test("本体摘要的规则：不再要求回答写口径版本、本体版本（「平台口径 v1」「场景·双 11 投放 v3」）", async () => {
+  const { summaryRules } = await import("../server/ontology/summary.ts");
+  const rules = summaryRules(null).join("\n");
+  assert.doesNotMatch(rules, /回答里写明用的是哪个口径和版本/);
+  assert.match(rules, /正文不复述/);
+  const src = (await import("node:fs")).readFileSync(new URL("../server/ontology/summary.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(src, /回答里写明用的是哪个本体和版本/);
+});
+
 test("liveAnswerNote：只要求出卡片，不再让模型写「截至 … 实时查询」「平台数据可能还在更新」", () => {
   const at = Date.UTC(2026, 9, 17, 3, 22);
   for (const period of [{ from: "2026-10-16", to: "2026-10-16" }, { from: "2026-10-05", to: "2026-10-11" }]) {

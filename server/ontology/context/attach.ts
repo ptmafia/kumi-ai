@@ -16,8 +16,24 @@ const WHY = /为什么|为啥|原因|怎么回事|掉了|下降|下滑|变差|�
 
 type MetricOut = { metric: { name: string }; rows: { group: Record<string, unknown> }[]; answerNotes: string[] } & Record<string, unknown>;
 
-const withTimeout = <T>(p: Promise<T>, ms: number): Promise<T | null> =>
-  Promise.race([p, new Promise<null>((r) => setTimeout(() => r(null), ms).unref?.())]).catch(() => null);
+/**
+ * 限时：到时返回 null。run 拿到的 signal 在到时（或调用方取消）时中止——到时后底层取数（实时取数 / 集成调用）跟着中止、
+ * 释放到平台的连接，而不是在后台接着跑完（2026-10-17）
+ */
+const withTimeout = <T>(run: (signal: AbortSignal) => Promise<T>, ms: number, outer?: AbortSignal): Promise<T | null> => {
+  const ac = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((r) => {
+    timer = setTimeout(() => {
+      r(null);
+      ac.abort(Object.assign(new Error("timeout"), { name: "TimeoutError" }));
+    }, ms);
+    timer.unref?.();
+  });
+  return Promise.race([run(outer ? AbortSignal.any([outer, ac.signal]) : ac.signal), late])
+    .catch(() => null)
+    .finally(() => clearTimeout(timer));
+};
 
 /** 结果里出现的广告活动（按分组值；筛选写了活动名称的也算）→ 编号与名称 */
 async function campaignsOf(ctx: Context, rt: OntologyRuntime, out: MetricOut, filters: Record<string, unknown> | undefined, signal?: AbortSignal) {
@@ -54,14 +70,15 @@ export async function attachContext(ctx: Context, rt: OntologyRuntime, out: Metr
   const [stock, bgNote] = await Promise.all([
     byCampaign && stockReady(rt) && rt.types.has("campaign")
       ? withTimeout(
-          (async () => {
-            const cs = await campaignsOf(ctx, rt, out, o.filters, o.signal);
-            return cs.length ? campaignStock(ctx, rt, cs, { signal: o.signal }) : null;
-          })(),
+          async (signal) => {
+            const cs = await campaignsOf(ctx, rt, out, o.filters, signal);
+            return cs.length ? campaignStock(ctx, rt, cs, { signal }) : null;
+          },
           ms,
+          o.signal,
         )
       : Promise.resolve(null),
-    why && period ? withTimeout(backgroundMetricNote(ctx as never, rt, period), ms) : Promise.resolve(null),
+    why && period ? withTimeout(() => backgroundMetricNote(ctx as never, rt, period), ms) : Promise.resolve(null),
   ]);
   const lines = (stock?.items ?? []).map((s) => stockSentence(s, stock!.threshold)).filter((x): x is string => !!x);
   if (lines.length) {
@@ -83,13 +100,14 @@ export async function campaignActionWarnings(ctx: Context, rt: OntologyRuntime, 
   const local = action.split(".").pop() ?? action;
   if (!["pause_campaign", "resume_campaign", "adjust_campaign_budget"].includes(local) || !stockReady(rt) || !rt.types.has("campaign")) return [];
   const got = await withTimeout(
-    (async () => {
-      const live = await fetchLive(ctx, rt, "campaign", { signal: o.signal });
+    async (signal) => {
+      const live = await fetchLive(ctx, rt, "campaign", { signal });
       const c = live.rows.find((x) => String(x._oid) === objectId);
       if (!c) return null;
-      return campaignStock(ctx, rt, [{ oid: objectId, id: c.external_id ? String(c.external_id) : null, name: String(c.name ?? "") }], { signal: o.signal });
-    })(),
+      return campaignStock(ctx, rt, [{ oid: objectId, id: c.external_id ? String(c.external_id) : null, name: String(c.name ?? "") }], { signal });
+    },
     o.timeoutMs ?? ATTACH_TIMEOUT_MS,
+    o.signal,
   );
   const item = got?.items[0];
   const bad = (item?.products ?? []).filter((p) => p.level === "out" || p.level === "low");

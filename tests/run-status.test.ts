@@ -129,7 +129,8 @@ test("标记已读：查看者可以；没有权限的人 403 / 404", async () =
 });
 
 test("推理：reasoning_started / reasoning_finished 带时长，到正文开始就停表；runs[].reasoningMs 累计", async () => {
-  script = () => ({ reasoning: "先想一想", reasoningDelayMs: 300, text: "想好了", chunks: [{ text: "，继续说", delayMs: 400 }] });
+  script = () => ({ reasoning: "先想一想", reasoningDelayMs: 300, text: "想好了", chunks: [{ text: "，继续说", delayMs: 4000 }] });
+  // 正文第二段晚 4 秒才到：没在正文开始时停表的实现至少 4.3 秒；上限留 3 秒余量，高负载下也不误报
   const sid = await newSession();
   const runId = await start(sid, "需要推理");
   await app.waitRun(runId);
@@ -139,12 +140,12 @@ test("推理：reasoning_started / reasoning_finished 带时长，到正文开�
   assert.equal(fin.length, 1);
   const data = typeof fin[0].data === "string" ? JSON.parse(fin[0].data) : fin[0].data;
   assert.ok(data.ms >= 250, `ms=${data.ms}`);
-  assert.ok(data.ms < 650, `正文开始就停表，不算正文输出的时间：ms=${data.ms}`);
+  assert.ok(data.ms < 3000, `正文开始就停表，不算正文输出的时间：ms=${data.ms}`);
   assert.equal(data.totalMs, data.ms);
   const s = await app.request(`/sessions/${sid}`);
   const run = (s.body.runs as any[]).find((r) => r.id === runId);
   assert.equal(typeof run.reasoningMs, "number");
-  assert.ok(run.reasoningMs >= 250 && run.reasoningMs < 650, `reasoningMs=${run.reasoningMs}`);
+  assert.ok(run.reasoningMs >= 250 && run.reasoningMs < 3000, `reasoningMs=${run.reasoningMs}`);
 });
 
 test("没有推理的运行：reasoningMs 是 0，没有推理事件", async () => {

@@ -14,7 +14,6 @@ import { AgentOption, ReferencePickerView } from "../src/features/conversation/R
 import { AssistantText } from "../src/features/conversation/Messages.tsx";
 import { SchemaForm } from "../src/components/SchemaForm.tsx";
 import { shownColumns } from "../src/features/cards/bodies/Table.tsx";
-import { hasOptionalMark } from "../shared/schema-form.ts";
 import { translate } from "../shared/i18n/index.ts";
 
 const noop = () => {};
@@ -56,13 +55,15 @@ test("4. 表格：每行都空的列不显示；没有行时照常显示表头",
   assert.deepEqual(shownColumns(cols, [{}]).map((c) => c.key), ["channel", "spend", "cpa"]);
 });
 
-test("5. 字段标题已经写了「（可选）」「(optional)」「（任意）」：界面不再加一个", () => {
-  for (const title of ["禁用词 / 品牌要求（可选）", "Notes (optional)", "備考（任意）", "备注 (可选)", "Notes (Optional) "]) assert.equal(hasOptionalMark(title), true, title);
-  for (const title of ["禁用词", "可选的渠道", "Optional notes"]) assert.equal(hasOptionalMark(title), false, title);
-  const schema = { type: "object", properties: { words: { type: "string", title: "禁用词 / 品牌要求（可选）" }, target: { type: "string", title: "目标人群" } } } as any;
+test("5. 「可选」只看 required（审计 #110，语言无关设计 WP20）：非必填字段各标一个，必填的标 *；不按标题文字认（工具说明让模型别在 title 里写）", async () => {
+  const schema = { type: "object", required: ["target"], properties: { words: { type: "string", title: "禁用词 / 品牌要求" }, target: { type: "string", title: "目标人群" }, brand: { type: "string", title: "Marca" } } } as any;
   const html = renderToStaticMarkup(h(SchemaForm, { schema, value: {}, onChange: noop, idPrefix: "f" }));
-  assert.equal(html.split("（可选）").length - 1, 2, "两个非必填字段各一个：自己写了的那个不再加");
-  assert.match(html, /目标人群<\/span><span[^>]*>（可选）/);
+  assert.equal(html.split("（可选）").length - 1, 2, "两个非必填字段各一个");
+  assert.match(html, /禁用词 \/ 品牌要求<\/span><span[^>]*>（可选）/);
+  assert.match(html, /目标人群<\/span><span[^>]*>\*/);
+  const { readFileSync } = await import("node:fs");
+  const askUser = readFileSync(new URL("../server/engine/cards/ask-user.ts", import.meta.url), "utf8");
+  assert.match(askUser, /title 里不要写「可选」/, "ask_user 的工具说明让模型不在 title 里写「可选」");
 });
 
 test("7. @ 选择器：有能点名的 Agent 时类型筛选有「Agent」；选了它只列 Agent，不列资产", () => {

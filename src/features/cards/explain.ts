@@ -187,7 +187,8 @@ export function dataText(m: Metric, loc: Locale = locale(), now = Date.now()): {
     parts.push(m.platforms.length ? translate(loc, msg("实时从 {platforms} 取"), { platforms: list(m.platforms, loc) }) : translate(loc, msg("实时取")));
     // 复用了短期缓存时只说「N 秒前取的」，不再同时写取数时刻（一种说法）
     const age = m.explain?.cacheAgeSeconds;
-    if (age !== undefined && age > 0) parts.push(translate(loc, msg("{n} 秒前取的，2 分钟内同样的问题直接复用"), { n: age }));
+    // 只说多久前取的，不讲缓存策略（乔布斯评审 P2-4）
+    if (age !== undefined && age > 0) parts.push(age < 60 ? translate(loc, msg("{n} 秒前取的"), { n: age }) : translate(loc, msg("{n} 分钟前取的"), { n: Math.floor(age / 60) }));
     else if (m.fetchedAt) parts.push(translate(loc, msg("{time} 取的"), { time: clock(m.fetchedAt, loc, now) }));
   } else {
     parts.push(translate(loc, msg("团队维护的数据")));

@@ -287,10 +287,11 @@ const dict: Record<string, string> = {
   "取全了": "complete",
   "这次取数没取全，卡片只用了其中取全的 {days}": "this fetch was incomplete; the card only uses its complete days, {days}",
   "这次取数没取全，卡片只用了其中取全的那几行": "this fetch was incomplete; the card only uses its complete rows",
-  "{n} 秒前取的，2 分钟内同样的问题直接复用": "fetched {n} seconds ago; the same question within 2 minutes reuses it",
   "技术细节：指标 {name}": "Technical details: metric {name}",
   "口径 v{v}": "definition v{v}",
   "「{name}」授权好了，请接着做完刚才的事。": "“{name}” is authorized. Please carry on with what you were doing.",
   "已经告诉 Kumi 接着做。": "Kumi has been told to carry on.",
+  "{n} 秒前取的": "fetched {n} seconds ago",
+  "{n} 分钟前取的": "fetched {n} min ago",
 };
 export default dict;

@@ -2965,5 +2965,6 @@ const dict: Record<string, string> = {
   "平台暂时限流了：请过几分钟再试": "The platform is rate-limiting requests right now. Try again in a few minutes",
   "平台暂时出错了：请稍后再试": "The platform had a temporary error. Please try again later",
   "试调用没通过（平台返回 {status}）：请核对编号，并确认这个令牌能访问这个账户": "The test call failed (the platform returned {status}). Check the ID and make sure this token can access the account",
+  "分群：{title}": "Segment: {title}",
 };
 export default dict;

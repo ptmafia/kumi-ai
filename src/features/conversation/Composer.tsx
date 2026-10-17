@@ -1,6 +1,6 @@
 import { formatBytes, isPreviewImage } from "../../../shared/attachments";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ArrowLeftRight, ArrowUp, AtSign, BookOpen, BookPlus, Bot, Brain, Check, ChevronDown, Compass, Hammer, ChevronUp, CircleAlert, CornerDownLeft, FileText, Network, Paperclip, Pencil, Plug, Plus, RotateCw, ShieldCheck, Square, X, type LucideIcon } from "lucide-react";
+import { ArrowLeftRight, ArrowUp, AtSign, BookOpen, BookPlus, Bot, Brain, Check, ChevronDown, ChevronLeft, ChevronRight, Compass, Hammer, ChevronUp, CircleAlert, CornerDownLeft, FileText, Network, Paperclip, Pencil, Plug, Plus, RotateCw, ShieldCheck, SlidersHorizontal, Square, X, type LucideIcon } from "lucide-react";
 import type { AgentConfig } from "../../../shared/types";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
@@ -19,7 +19,7 @@ import { useConfirm } from "@/components/useConfirm";
 import { defaultsOf, validateFormValues, type FormError, type FormValues } from "../../../shared/schema-form.ts";
 import { TemplateParamsForm } from "./TemplateParamsForm";
 import { cn } from "@/lib/utils";
-import { COMPOSER_HINT, SEND_KEY_STORAGE, composerLimitHint, parseSendKey, pasteIntent, pickerPlacement, sendHint, shouldSubmitOnKey, type ComposerMode, type SendKey } from "./composerMode";
+import { COMPOSER_HINT, SEND_KEY_STORAGE, composerLimitHint, modKeyLabel, parseSendKey, pasteIntent, pickerPlacement, sendHint, shouldSubmitOnKey, type ComposerMode, type SendKey } from "./composerMode";
 import { isImeComposing } from "@/lib/ime";
 import { readStorage, writeStorage } from "@/lib/storage";
 import { lockedCommandOf, selectedCommand, slashAt, splitArgs, type SlashCommand } from "./slash";
@@ -116,6 +116,22 @@ type Props = {
     chip?: { label: string; title?: string; /** 入口带来的搭建对象（写进 data- 属性，走查与测试读它；意图不再存本地存储） */ target?: { id?: string; name?: string; layer?: string } };
   };
 };
+/**
+ * 菜单就地换一层（「+ → 创建」「这条消息的设置 → 思考等级」）：换完把焦点放到新一层的第一项（方向键接着能用）。
+ * 不用侧弹的子菜单——窄屏（390）上侧弹会出到屏幕外。
+ */
+function openView<V>(set: (v: V) => void, v: V, content: { current: HTMLElement | null }) {
+  set(v);
+  // 进一组单选：焦点落在当前选中的那项（改一下最快）；回到上一层或没有选中项：第一项
+  requestAnimationFrame(() => {
+    const box = content.current;
+    (box?.querySelector<HTMLElement>('[role="menuitemradio"][aria-checked="true"]:not([data-disabled])') ?? box?.querySelector<HTMLElement>('[role^="menuitem"]:not([data-disabled]):not([data-menu-back])') ?? box?.querySelector<HTMLElement>('[role^="menuitem"]'))?.focus();
+  });
+}
+
+/** 「+」里直接列出的搭建：接入数据（营销人最常用）；其余收进「创建」 */
+const PRIMARY_BUILDS: ReadonlySet<string> = new Set(["integration"]);
+
 /** 「让 Kumi 搭」每种搭建的图标：与侧栏、首页「试试」、连接与能力里同一个对象的图标一致（本体 / 接入数据 / 应用 / 技能 / MCP） */
 const BUILD_ICON: Record<string, LucideIcon> = { ontology: Network, integration: ArrowLeftRight, app: Compass, skill: BookPlus, agent: Bot, mcp: Plug };
 const buildIcon = (id: string): LucideIcon => BUILD_ICON[id] ?? Hammer;
@@ -237,11 +253,9 @@ export function Composer(p: Props) {
   }
   const announce = announced.text;
   const [sendKey, setSendKey] = useState<SendKey>(() => parseSendKey(readStorage(SEND_KEY_STORAGE)));
-  const toggleSendKey = () => {
-    const next: SendKey = sendKey === "enter" ? "mod-enter" : "enter";
+  const chooseSendKey = (next: SendKey) => {
     setSendKey(next);
     writeStorage(SEND_KEY_STORAGE, next);
-    ref.current?.focus();
   };
   const commands = p.commands ?? [];
   // 选定的命令显示成输入框上方的标签，输入框里只编辑补充文本；草稿本身仍是「/名字 补充」（发送逻辑不变）
@@ -349,14 +363,31 @@ export function Composer(p: Props) {
   const locked = p.mode === "idle" ? lockedCommandOf(p.value, commands) : null;
   const enable = locked ? p.enableCommand?.(locked) : undefined;
   const tooLong = limitHint !== null || blocker !== null || locked !== null;
-  // 空闲时的默认提示写明当前发送键，点它切换（日文评审 #41）
-  const sendKeyHint = !limitHint && !blocker && p.hint === undefined && p.mode === "idle";
-  const hint = limitHint ?? blocker ?? (p.hint === undefined ? (p.mode === "idle" ? sendHint(sendKey) : COMPOSER_HINT[p.mode]) : p.hint);
+  // 空闲时不再常驻「Enter 发送 · Shift+Enter 换行」（乔布斯评审）：发送键写在发送按钮的悬停提示里，切换在「这条消息的设置」里
+  const hint = limitHint ?? blocker ?? (p.hint === undefined ? COMPOSER_HINT[p.mode] : p.hint);
   const status = !limitHint && !blocker ? p.status : null;
   const hasSkills = commands.some((c) => c.kind === "skill");
   const hasTemplates = commands.some((c) => c.kind === "template");
   const buildOptions = p.build?.options ?? [];
   const buildChosen = p.build?.value ? (buildOptions.find((o) => o.id === p.build!.value) ?? null) : null;
+  // 「+」里直接列出的搭建（接入数据，营销人最常用）与收进「创建」的其余几种
+  const createOptions = buildOptions.filter((o) => !PRIMARY_BUILDS.has(o.id));
+  const createChosen = buildChosen && !PRIMARY_BUILDS.has(buildChosen.id) ? buildChosen : null;
+  // 「+」菜单当前这一层：根 / 「创建」（就地换内容，不侧弹）
+  const [plusView, setPlusView] = useState<"root" | "create">("root");
+  const plusContent = useRef<HTMLDivElement>(null);
+  // 已选的再点一次 = 取消（与标签的 × 一样）；读屏按勾选项读出「已选」
+  const buildItem = (o: { id: string; label: string }) => {
+    const on = p.build!.value === o.id;
+    const Icon = buildIcon(o.id);
+    return (
+      <DropdownMenuItem key={o.id} data-build-option={o.id} role="menuitemcheckbox" aria-checked={on} onSelect={() => p.build!.onChange(on ? null : o.id)}>
+        <Icon />
+        <span className="flex-1">{o.label}</span>
+        {on && <Check className="size-3.5 text-ink-3" aria-hidden />}
+      </DropdownMenuItem>
+    );
+  };
   // 「+」的名字写全里面有什么：有「让 Kumi 搭」时也写上（读屏与悬停）
   const plusLabel = buildOptions.length ? t("添加附件、引用资产、使用技能，或让 Kumi 搭") : t("添加附件、引用资产、使用技能或模板");
   const plusMenu = !!p.onAttach || !!p.onAddReference || commands.length > 0 || canAskOther || buildOptions.length > 0;
@@ -615,13 +646,23 @@ export function Composer(p: Props) {
       <div data-composer-bar className="mt-2 grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-1 gap-y-1">
         <div className="flex min-w-0 items-center gap-1">
         {plusMenu && (
-          <DropdownMenu>
+          <DropdownMenu onOpenChange={(o) => !o && setPlusView("root")}>
             <DropdownMenuTrigger asChild>
               <Button variant="ghost" size="icon-sm" aria-label={plusLabel} title={plusLabel} disabled={readonly}>
                 <Plus />
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent side="top" align="start" className="min-w-56"
+            <DropdownMenuContent ref={plusContent} side="top" align="start" collisionPadding={8} className="min-w-56"
+              onKeyDown={(e) => {
+                // ← 回到上一层；→ 进「创建」
+                if (e.key === "ArrowLeft" && plusView !== "root") {
+                  e.preventDefault();
+                  openView(setPlusView, "root", plusContent);
+                } else if (e.key === "ArrowRight" && plusView === "root" && (e.target as HTMLElement).hasAttribute?.("data-build-group")) {
+                  e.preventDefault();
+                  openView(setPlusView, "create", plusContent);
+                }
+              }}
               onCloseAutoFocus={(e) => {
                 // 选了「引用资产 / 使用技能」时由选择列表接管焦点；什么都没选（Esc、点外面）时回到输入框，不落到 <body>（设计走查 D-01）
                 e.preventDefault();
@@ -631,18 +672,25 @@ export function Composer(p: Props) {
                 });
               }}
             >
+              {plusView === "create" ? (
+                // 「创建」就地换成这一组（不用侧弹的子菜单：窄屏上侧弹会出到屏幕外）；第一项回到上一层
+                <>
+                  <DropdownMenuItem data-menu-back onSelect={(e) => { e.preventDefault(); openView(setPlusView, "root", plusContent); }}>
+                    <ChevronLeft />
+                    <span className="flex-1">{t("创建")}</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuLabel className="text-micro font-medium text-ink-3">{t("让 Kumi 搭")}</DropdownMenuLabel>
+                  {createOptions.map((o) => buildItem(o))}
+                </>
+              ) : (
+                <>
+              {/* 常用的营销能力在前（乔布斯评审「该砍掉的」）：上传、引用资产、接入数据；新建本体 / 应用 / 技能 / Agent、接入 MCP 收进「创建」 */}
               {p.onAttach && (
                 <DropdownMenuItem disabled={!canAttach} onSelect={() => fileInput.current?.click()}>
                   <Paperclip />
                   <span className="flex-1">{t("上传附件")}</span>
                   <span className="text-micro text-ink-3">{t("也可以粘贴或拖进来")}</span>
-                </DropdownMenuItem>
-              )}
-              {mention && mention.options.length > 0 && (
-                <DropdownMenuItem disabled={!canAskOther} title={mention.locked ?? undefined} onSelect={() => setPopup({ type: "agent" })}>
-                  <Bot />
-                  <span className="flex-1">{t("请其他 Agent 回答")}</span>
-                  <kbd className="font-sans text-micro text-ink-3">@</kbd>
                 </DropdownMenuItem>
               )}
               {p.onAddReference && (
@@ -652,6 +700,7 @@ export function Composer(p: Props) {
                   <kbd className="font-sans text-micro text-ink-3">@</kbd>
                 </DropdownMenuItem>
               )}
+              {buildOptions.filter((o) => PRIMARY_BUILDS.has(o.id)).map((o) => buildItem(o))}
               {hasSkills && (
                 <DropdownMenuItem disabled={!canCommand} onSelect={() => setPopup({ type: "slash", inline: false, kind: "skill" })}>
                   <BookOpen />
@@ -666,22 +715,24 @@ export function Composer(p: Props) {
                   <kbd className="font-sans text-micro text-ink-3">/</kbd>
                 </DropdownMenuItem>
               )}
-              {buildOptions.length > 0 && (
-                <>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuLabel className="text-micro font-medium text-ink-3">{t("让 Kumi 搭")}</DropdownMenuLabel>
-                  {buildOptions.map((o) => {
-                    const on = p.build!.value === o.id;
-                    const Icon = buildIcon(o.id);
-                    // 已选的再点一次 = 取消（与标签的 × 一样）；读屏按勾选项读出「已选」
-                    return (
-                      <DropdownMenuItem key={o.id} data-build-option={o.id} role="menuitemcheckbox" aria-checked={on} onSelect={() => p.build!.onChange(on ? null : o.id)}>
-                        <Icon />
-                        <span className="flex-1">{o.label}</span>
-                        {on && <Check className="size-3.5 text-ink-3" aria-hidden />}
+              {mention && mention.options.length > 0 && (
+                <DropdownMenuItem disabled={!canAskOther} title={mention.locked ?? undefined} onSelect={() => setPopup({ type: "agent" })}>
+                  <Bot />
+                  <span className="flex-1">{t("请其他 Agent 回答")}</span>
+                  <kbd className="font-sans text-micro text-ink-3">@</kbd>
+                </DropdownMenuItem>
+              )}
+                  {createOptions.length > 0 && (
+                    <>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem data-build-group aria-haspopup="menu" onSelect={(e) => { e.preventDefault(); openView(setPlusView, "create", plusContent); }}>
+                        <Hammer />
+                        <span className="flex-1">{t("创建")}</span>
+                        {createChosen && <span className="max-w-28 truncate text-micro text-ink-3">{createChosen.label}</span>}
+                        <ChevronRight className="size-3.5 text-ink-3" aria-hidden />
                       </DropdownMenuItem>
-                    );
-                  })}
+                    </>
+                  )}
                 </>
               )}
             </DropdownMenuContent>
@@ -700,8 +751,7 @@ export function Composer(p: Props) {
             }}
           />
         )}
-        {p.reasoning && <ReasoningControl {...p.reasoning} disabled={readonly} />}
-        {p.approval && <ApprovalControl {...p.approval} disabled={readonly} />}
+        <ComposerSettings reasoning={p.reasoning} approval={p.approval} sendKey={sendKey} onSendKey={chooseSendKey} disabled={readonly} />
         </div>
         {status ? (
           <div data-composer-status className="flex min-w-0 justify-end pl-2 @max-[519px]:col-span-full @max-[519px]:row-start-2 @max-[519px]:justify-start @max-[519px]:pl-0">
@@ -709,27 +759,17 @@ export function Composer(p: Props) {
           </div>
         ) : (
           <div className="flex min-w-0 justify-end pl-2">
-        {hint &&
-          (sendKeyHint ? (
-            <button
-              type="button"
-              onClick={toggleSendKey}
-              title={t("点击切换发送键")}
-              className="relative hit-area hidden min-w-0 shrink rounded-xs px-1 text-left text-caption text-ink-3 outline-none hover:bg-hover hover:text-ink-2 focus-visible:shadow-focus @min-[560px]:flex"
-            >
-              <span className="min-w-0 truncate">{hint}</span>
-            </button>
-          ) : (
-            <span className={cn("min-w-0 shrink truncate text-caption", limitHint || attachments.some((x) => x.status === "error") ? "text-err-fg" : "text-ink-3")} title={hint}>
-              {hint}
-            </span>
-          ))}
+        {hint && (
+          <span className={cn("min-w-0 shrink truncate text-caption", limitHint || attachments.some((x) => x.status === "error") ? "text-err-fg" : "text-ink-3")} title={hint}>
+            {hint}
+          </span>
+        )}
           </div>
         )}
         {/* 回到最新、发送 / 停止键不收缩：状态再长也不能把它们挤出输入框 */}
         <span className="col-start-3 row-start-1 flex shrink-0 items-center gap-1">
           {p.trailing}
-          <PrimaryAction {...p} tooLong={tooLong} onSend={send} />
+          <PrimaryAction {...p} tooLong={tooLong} onSend={send} sendKeyTitle={t("发送（{keys}）", { keys: sendHint(sendKey) })} />
         </span>
       </div>
     </div>
@@ -740,109 +780,198 @@ export function Composer(p: Props) {
 /** 底栏按钮的外观：小号、文字在窄处隐藏只留图标 */
 const BAR_BUTTON = "h-7 min-w-0 shrink-0 gap-1 rounded-md px-1.5 text-caption font-normal text-ink-2 hover:text-ink";
 
-function ReasoningControl({ value, agentLevel, onChange, disabled }: NonNullable<Props["reasoning"]> & { disabled?: boolean }) {
-  const level = value ?? agentLevel;
-  const overridden = value !== null && value !== agentLevel;
-  const label = t("思考：{level}", { level: REASONING_LABEL[level] });
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button
-          variant="ghost"
-          size="sm"
-          disabled={disabled}
-          data-reasoning={overridden ? "override" : "agent"}
-          aria-label={overridden ? t("思考等级：{level}（只对这一条消息生效）", { level: REASONING_LABEL[level] }) : label}
-          title={overridden ? t("只对这一条消息生效，发送后恢复默认设置") : t("思考等级：越高想得越久、回答越慢、费用越高；只对这一条消息生效")}
-          className={cn(BAR_BUTTON, overridden && "bg-accent-soft text-accent-ink hover:text-accent-ink")}
-        >
-          <Brain className="size-3.5" />
-          <span className="hidden truncate @min-[440px]:inline">{label}</span>
-          <ChevronDown className="size-3 text-ink-3" />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent side="top" align="start" className="w-64">
-        <DropdownMenuLabel>{t("思考等级 · 只对这一条消息生效")}</DropdownMenuLabel>
-        <p className="m-0 px-2 pb-1.5 text-caption text-ink-3">{t("越高想得越久、回答越慢、费用越高。")}</p>
-        <DropdownMenuRadioGroup value={value ?? "__agent"} onValueChange={(v) => onChange(v === "__agent" ? null : (v as ReasoningLevel))}>
-          <DropdownMenuRadioItem value="__agent">{t("跟随默认设置（{level}）", { level: REASONING_LABEL[agentLevel] })}</DropdownMenuRadioItem>
-          <DropdownMenuSeparator />
-          {REASONING_OPTIONS.map((o) => (
-            <DropdownMenuRadioItem key={o.value} value={o.value}>
-              {o.label}
-            </DropdownMenuRadioItem>
-          ))}
-        </DropdownMenuRadioGroup>
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
+/**
+ * 这条消息的设置（乔布斯评审「该砍掉的」：「思考：关闭」「始终询问」两个芯片、「Enter 发送 · Shift+Enter 换行」不再常驻底栏）：
+ * 一个小的设置按钮，点开是思考等级（只对这一条消息生效）、确认方式（作用于这个会话）、发送键三组单选，能力与控制权都在。
+ * 默认值时按钮只是一个图标；改过思考等级（这一条）时按钮带上「思考：高」，自动运行时警示色带「自动运行」与一句后果——不点开也看得出不是默认。
+ */
+export function composerSettingsSummary(o: { reasoning?: Props["reasoning"]; approval?: Props["approval"]; sendKey: SendKey; mac?: boolean }): {
+  /** 按钮名（读屏、悬停）：当前的几项设置 */
+  label: string;
+  /** 不是默认、要常显在按钮上的：改过的思考等级、自动运行 */
+  badges: { key: "reasoning" | "solo"; text: string }[];
+} {
+  const parts: string[] = [];
+  const badges: { key: "reasoning" | "solo"; text: string }[] = [];
+  if (o.reasoning) {
+    const level = o.reasoning.value ?? o.reasoning.agentLevel;
+    parts.push(t("思考：{level}", { level: REASONING_LABEL[level] }));
+    if (o.reasoning.value !== null && o.reasoning.value !== o.reasoning.agentLevel) badges.push({ key: "reasoning", text: t("思考：{level}", { level: REASONING_LABEL[level] }) });
+  }
+  if (o.approval) {
+    const { shown } = approvalChoices(o.approval.value, o.approval.sandbox ?? true, o.approval.cap);
+    parts.push(APPROVAL_MODE_LABEL[shown]);
+    if (shown === "solo") badges.push({ key: "solo", text: APPROVAL_MODE_LABEL.solo });
+  }
+  parts.push(o.sendKey === "enter" ? t("Enter 发送") : t("{mod}+Enter 发送", { mod: modKeyLabel(o.mac) }));
+  // 补充说明（悬停、读屏）：改过的思考等级只对这一条生效；没有权限时确认方式只读
+  const notes = [
+    ...(badges.some((b) => b.key === "reasoning") ? [t("只对这一条消息生效，发送后恢复默认设置")] : []),
+    ...(o.approval && !o.approval.canChange ? [t("只有能编辑这个 Agent 的人能改")] : []),
+  ];
+  const label = t("这条消息的设置：{items}", { items: parts.join(" · ") });
+  return { label: notes.length ? t("{label}（{notes}）", { label, notes: notes.join(t("；")) }) : label, badges };
 }
 
-function ApprovalControl({ value, canChange, onChange, disabled, note, sandbox = true, cap }: NonNullable<Props["approval"]> & { disabled?: boolean }) {
-  const { options, shown } = approvalChoices(value, sandbox, cap);
-  // 上限挡掉了更宽松的档位：菜单底部说明一行（谁设的、在哪改），不让人以为功能没了
-  const capped = !!cap && cap !== "solo";
-  const current = APPROVAL_MODES.find((m) => m.value === shown) ?? APPROVAL_MODES[0];
-  const readOnlyNote = t("只有能编辑这个 Agent 的人能改");
-  const heading = t("确认方式 · 作用于这个会话");
+function ComposerSettings({
+  reasoning,
+  approval,
+  sendKey,
+  onSendKey,
+  disabled,
+}: {
+  reasoning?: Props["reasoning"];
+  approval?: Props["approval"];
+  sendKey: SendKey;
+  onSendKey: (k: SendKey) => void;
+  disabled?: boolean;
+}) {
+  const { label, badges } = composerSettingsSummary({ reasoning, approval, sendKey });
+  const [view, setView] = useState<"root" | "reasoning" | "approval" | "send-key">("root");
+  const content = useRef<HTMLDivElement>(null);
+  const solo = badges.some((b) => b.key === "solo");
+  const thinking = badges.find((b) => b.key === "reasoning");
+  const soloNoteId = useId();
   // 换成自动运行会让这个会话里的写操作都不再问人：先说清楚再换；收紧（换回始终询问）直接生效
   const [confirmEl, ask] = useConfirm();
-  const soloNoteId = useId();
-  const pick = (v: ApprovalMode) => {
-    // 和实际存的值比（没有执行环境工具时「重要操作时询问」显示成「始终询问」，点「始终询问」照样存成 ask）
-    if (v === value) return;
-    if (v !== "solo") return onChange?.(v);
+  const choices = approval ? approvalChoices(approval.value, approval.sandbox ?? true, approval.cap) : null;
+  // 上限挡掉了更宽松的档位：菜单底部说明一行（谁设的、在哪改），不让人以为功能没了
+  const capped = !!approval?.cap && approval.cap !== "solo";
+  const pickApproval = (v: ApprovalMode) => {
+    if (!approval || v === approval.value) return;
+    if (v !== "solo") return approval.onChange?.(v);
     ask({
       title: t("切换到自动运行？"),
       description: t("这个会话里会直接执行所有操作，包括写入外部系统、发出消息，不再先问你；每一步都会留记录。随时可以换回来。"),
       confirmLabel: t("切换到自动运行"),
       tone: "primary",
-      onConfirm: async () => onChange?.("solo"),
+      onConfirm: async () => approval.onChange?.("solo"),
     });
   };
   return (
     <>
       {confirmEl}
-      <DropdownMenu>
+      <DropdownMenu onOpenChange={(o) => !o && setView("root")}>
         <DropdownMenuTrigger asChild>
           <Button
             variant="ghost"
             size="sm"
             disabled={disabled}
-            data-approval-mode={shown}
-            aria-label={canChange ? t("确认方式：{mode}", { mode: current.label }) : t("确认方式：{mode}（只有能编辑这个 Agent 的人能改）", { mode: current.label })}
-            title={note ?? (canChange ? heading : readOnlyNote)}
-            aria-describedby={shown === "solo" ? soloNoteId : undefined}
-            className={cn(BAR_BUTTON, shown === "solo" && "bg-warn-bg text-warn-fg hover:bg-warn-bg hover:text-warn-fg")}
+            data-composer-settings
+            data-reasoning={reasoning ? (thinking ? "override" : "agent") : undefined}
+            data-approval-mode={choices?.shown}
+            aria-label={label}
+            title={label}
+            aria-describedby={solo ? soloNoteId : undefined}
+            className={cn(
+              BAR_BUTTON,
+              !badges.length && "w-7 justify-center px-0",
+              solo ? "bg-warn-bg text-warn-fg hover:bg-warn-bg hover:text-warn-fg" : thinking && "bg-accent-soft text-accent-ink hover:text-accent-ink",
+            )}
           >
-            <ShieldCheck className="size-3.5" />
-            {/* 窄处保留短标签（一致性审查附录 A-22：只剩图标时看不出是什么） */}
-            <span className="truncate @min-[520px]:hidden">{APPROVAL_SHORT[shown]()}</span>
-            <span className="hidden truncate @min-[520px]:inline">{current.label}</span>
-            <ChevronDown className="size-3 text-ink-3" />
+            <SlidersHorizontal className="size-3.5" />
+            {badges.length > 0 && <span className="truncate">{badges.map((b) => b.text).join(" · ")}</span>}
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent side="top" align="start" className="w-80">
-          <DropdownMenuLabel>{canChange ? heading : t("确认方式 · 作用于这个会话（只有能编辑这个 Agent 的人能改）")}</DropdownMenuLabel>
-          <DropdownMenuRadioGroup value={shown} onValueChange={(v) => pick(v as ApprovalMode)}>
-            {options.map((m) => (
-              <DropdownMenuRadioItem key={m.value} value={m.value} disabled={!canChange}>
-                <span className="flex flex-col">
-                  <span className="font-medium">{m.label}</span>
-                  <span className="text-caption text-ink-3">{m.description}</span>
-                </span>
-              </DropdownMenuRadioItem>
-            ))}
-          </DropdownMenuRadioGroup>
-          {capped && (
-            <p data-approval-cap className="m-0 px-2 pb-1.5 pt-1 text-caption text-ink-3">
-              {t("更宽松的确认方式由工作空间所有者在「Kumi 助手 → 权限与执行」里开放")}
-            </p>
+        {/* 根上三行（思考等级 / 确认方式 / 发送键，右边写当前值），点一行就地换成那一组单选与说明；第一项回到上一层。
+            菜单本身矮，靠近窗口顶部时也不会被截掉；不侧弹，窄屏上不出屏 */}
+        <DropdownMenuContent
+          ref={content}
+          side="top"
+          align="start"
+          collisionPadding={8}
+          className={view === "approval" ? "w-[min(20rem,calc(100vw-1rem))]" : "w-64"}
+          // ← 回到上一层（与侧弹子菜单的习惯一致）
+          onKeyDown={(e) => {
+            if (e.key === "ArrowLeft" && view !== "root") {
+              e.preventDefault();
+              openView(setView, "root", content);
+            }
+          }}
+        >
+          {view !== "root" && (
+            <>
+              <DropdownMenuItem data-menu-back onSelect={(e) => { e.preventDefault(); openView(setView, "root", content); }}>
+                <ChevronLeft />
+                <span className="flex-1">{t("这条消息的设置")}</span>
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+            </>
+          )}
+          {view === "root" && (
+            <>
+              {reasoning && (
+                <DropdownMenuItem data-settings-item="reasoning" aria-haspopup="menu" onSelect={(e) => { e.preventDefault(); openView(setView, "reasoning", content); }}>
+                  <Brain />
+                  <span className="flex-1">{t("思考等级")}</span>
+                  <span className={cn("max-w-28 truncate text-caption", thinking ? "text-accent-ink" : "text-ink-3")}>{REASONING_LABEL[reasoning.value ?? reasoning.agentLevel]}</span>
+                  <ChevronRight className="size-3.5 text-ink-3" aria-hidden />
+                </DropdownMenuItem>
+              )}
+              {approval && choices && (
+                <DropdownMenuItem data-settings-item="approval" aria-haspopup="menu" onSelect={(e) => { e.preventDefault(); openView(setView, "approval", content); }}>
+                  <ShieldCheck />
+                  <span className="flex-1">{t("确认方式")}</span>
+                  <span className={cn("max-w-28 truncate text-caption", solo ? "text-warn-fg" : "text-ink-3")}>{APPROVAL_MODE_LABEL[choices.shown]}</span>
+                  <ChevronRight className="size-3.5 text-ink-3" aria-hidden />
+                </DropdownMenuItem>
+              )}
+              <DropdownMenuItem data-settings-item="send-key" aria-haspopup="menu" onSelect={(e) => { e.preventDefault(); openView(setView, "send-key", content); }}>
+                <CornerDownLeft />
+                <span className="flex-1">{t("发送键")}</span>
+                <span className="max-w-28 truncate text-caption text-ink-3">{sendKey === "enter" ? "Enter" : `${modKeyLabel()}+Enter`}</span>
+                <ChevronRight className="size-3.5 text-ink-3" aria-hidden />
+              </DropdownMenuItem>
+            </>
+          )}
+          {view === "reasoning" && reasoning && (
+            <>
+              <DropdownMenuLabel>{t("思考等级 · 只对这一条消息生效")}</DropdownMenuLabel>
+              <p className="m-0 px-2 pb-1.5 text-caption text-ink-3">{t("越高想得越久、回答越慢、费用越高。")}</p>
+              <DropdownMenuRadioGroup value={reasoning.value ?? "__agent"} onValueChange={(v) => reasoning.onChange(v === "__agent" ? null : (v as ReasoningLevel))}>
+                <DropdownMenuRadioItem value="__agent">{t("跟随默认设置（{level}）", { level: REASONING_LABEL[reasoning.agentLevel] })}</DropdownMenuRadioItem>
+                {REASONING_OPTIONS.map((o) => (
+                  <DropdownMenuRadioItem key={o.value} value={o.value}>
+                    {o.label}
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </>
+          )}
+          {view === "approval" && approval && choices && (
+            <>
+              <DropdownMenuLabel>{approval.canChange ? t("确认方式 · 作用于这个会话") : t("确认方式 · 作用于这个会话（只有能编辑这个 Agent 的人能改）")}</DropdownMenuLabel>
+              {approval.note && <p className="m-0 px-2 pb-1.5 text-caption text-ink-3">{approval.note}</p>}
+              <DropdownMenuRadioGroup value={choices.shown} onValueChange={(v) => pickApproval(v as ApprovalMode)}>
+                {choices.options.map((m) => (
+                  <DropdownMenuRadioItem key={m.value} value={m.value} disabled={!approval.canChange}>
+                    <span className="flex flex-col">
+                      <span className="font-medium">{m.label}</span>
+                      <span className="text-caption text-ink-3">{m.description}</span>
+                    </span>
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+              {capped && (
+                <p data-approval-cap className="m-0 px-2 pb-1.5 pt-1 text-caption text-ink-3">
+                  {t("更宽松的确认方式由工作空间所有者在「Kumi 助手 → 权限与执行」里开放")}
+                </p>
+              )}
+            </>
+          )}
+          {view === "send-key" && (
+            <>
+              <DropdownMenuLabel>{t("发送键 · 这台设备上的所有输入框")}</DropdownMenuLabel>
+              <DropdownMenuRadioGroup value={sendKey} onValueChange={(v) => onSendKey(v as SendKey)}>
+                <DropdownMenuRadioItem value="enter">{sendHint("enter")}</DropdownMenuRadioItem>
+                <DropdownMenuRadioItem value="mod-enter">{sendHint("mod-enter")}</DropdownMenuRadioItem>
+              </DropdownMenuRadioGroup>
+            </>
           )}
         </DropdownMenuContent>
       </DropdownMenu>
-      {/* 自动运行（多半是 Agent 的默认）：警示色 + 一句后果，不用点开菜单也知道写操作不会先问人（r7 走查）；窄处只留给读屏 */}
-      {shown === "solo" && (
+      {/* 自动运行：警示色 + 一句后果，不用点开也知道写操作不会先问人（r7 走查）；窄处只留给读屏 */}
+      {solo && (
         <span id={soloNoteId} data-approval-note className="sr-only text-caption text-warn-fg @min-[600px]:not-sr-only @min-[600px]:min-w-0 @min-[600px]:shrink @min-[600px]:truncate">
           {t("写操作不会先问你")}
         </span>
@@ -851,7 +980,7 @@ function ApprovalControl({ value, canChange, onChange, disabled, note, sandbox =
   );
 }
 
-function PrimaryAction(p: Props & { tooLong: boolean }) {
+function PrimaryAction(p: Props & { tooLong: boolean; /** 发送按钮的悬停提示：当前发送键 */ sendKeyTitle?: string }) {
   switch (p.mode) {
     case "idle":
       return p.sendLabel ? (
@@ -860,7 +989,7 @@ function PrimaryAction(p: Props & { tooLong: boolean }) {
           {p.sendLabel}
         </Button>
       ) : (
-        <Button variant="primary" size="icon" aria-label={t("发送")} disabled={!p.value.trim() || p.tooLong} onClick={p.onSend}>
+        <Button variant="primary" size="icon" aria-label={t("发送")} title={p.sendKeyTitle} disabled={!p.value.trim() || p.tooLong} onClick={p.onSend}>
           <ArrowUp />
         </Button>
       );

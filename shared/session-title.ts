@@ -12,10 +12,16 @@ export function clipTitle(text: string, max: number): string {
   const chars = Array.from(t);
   if (chars.length <= max) return t;
   const room = chars.slice(0, max - 1);
+  // 按字截会不会切开一个英文词 / 数字：不会时（截在中日文中间）空格不算断开点，只认标点——
+  // 「Regina Pro 短靴各颜色库存件数」不能在 Pro 后面的空格处截成「Regina Pro…」，把要紧的中文全丢掉（乔布斯评审 P1-10）
+  const word = /[\p{L}\p{N}]/u;
+  const cjk = /[぀-ヿ㐀-鿿豈-﫿]/u;
+  const splitsWord = (a: string | undefined, b: string | undefined) => !!a && !!b && word.test(a) && word.test(b) && !cjk.test(a) && !cjk.test(b);
+  const spaceBreaks = splitsWord(room.at(-1), chars[room.length]);
   // 在后半段里找最后一个断开点；找不到（一整段没有标点的中日文、超长单词）就按字截断
   let cut = room.length;
   for (let i = room.length - 1; i >= Math.floor(max / 2); i--) {
-    if (BREAK_AFTER.test(room[i])) {
+    if (BREAK_AFTER.test(room[i]) && (spaceBreaks || !/\s/.test(room[i]))) {
       cut = i + 1;
       break;
     }

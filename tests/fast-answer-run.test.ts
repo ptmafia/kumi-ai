@@ -177,6 +177,23 @@ test("英文、日文的问法：卡片与下一步按提问的语言", async ()
   assert.ok(jaRun.fast.nextSteps.some((s: any) => s.label === "日別の推移"), JSON.stringify(jaRun.fast));
 });
 
+test("真实空间配置的回归（r13）：发起人带着演示空间的 84 条个人记忆，这几句照样走快速通道，隐藏提示里没有把「花费」当成记忆里定义过的叫法", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { UserMemories } = await import("../server/db/entities.ts");
+  const memories: string[] = JSON.parse(readFileSync(new URL("./fixtures/fast-answer/demo-memories.json", import.meta.url), "utf8")).memories;
+  const now = Date.now();
+  await repo(UserMemories).insert(memories.map((content, i) => ({ id: `um_r13_${i}`, workspaceId: ws, userId: owner.userId!, content, category: "fact", sourceSessionId: null, origin: "auto", confidence: 80, createdAt: now - i, confirmedAt: now - i, updatedAt: now - i })) as never);
+  try {
+    for (const q of ["今天花了多少", "上周 Meta 花费", "昨天花了多少钱", "How much did we spend yesterday?", "先週の Meta の広告費は？"]) {
+      const r = await ask(q, () => ({ text: "好" }));
+      assert.equal(r.seen[0].toolResults.length, 2, `${q}：要走快速通道`);
+      assert.doesNotMatch(JSON.stringify(r.seen[0].messages), /用户的记忆里定义过「花费」/, q);
+    }
+  } finally {
+    await repo(UserMemories).delete({ workspaceId: ws, userId: owner.userId! });
+  }
+});
+
 test("关掉开关（KUMI_FAST_ANSWER=off）：照原路径", async () => {
   process.env.KUMI_FAST_ANSWER = "off";
   try {

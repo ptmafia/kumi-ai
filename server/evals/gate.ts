@@ -208,7 +208,7 @@ const IW = w("scripts/interaction-walkthrough.mjs");
 const SOURCES: Record<string, GateSource[]> = {
   A05: [t("tests/ontology-r12a.test.ts", "N7：「有订单的会员人数」不写 filter 时，把只兑换、没下单的人也算进分母——结果里提醒并给 filter 写法；写上 filter 普通会员 ¥824.60")],
   A07: [t("tests/gate-build-questions.test.ts", "A07：")],
-  A08: [t("tests/ontology-r12a.test.ts", "N1 / N11：选「会员名单里的全部人数」、保存跨对象比率一次通过；选项里的阈值 1.5 不被当成试算数退回", "N11：选项里用户可调的阈值（低于 1.5、超过 1000、满 200）不当成试算数；算出来的数照常核")],
+  A08: [t("tests/ontology-r12a.test.ts", "N1 / N11：选「会员名单里的全部人数」、保存跨对象比率一次通过；选项里的阈值 1.5 不被当成试算数退回", "N11：选项里用户可调的阈值（低于 1.5、超过 1000）声明在 x-kumi-threshold 就不当成试算数；算出来的数照常核")],
   A09: [t("tests/ontology-r11-scope-questions.test.ts", "表单在问场景名：时区、币种两题自动去掉；场景名选项不写说明也不退回"), t("tests/gate-build-questions.test.ts", "A09：")],
   B01: [REAL, w("scripts/ontology-walkthrough.mjs", "14 会话属于 Kumi；回答上方「用到：」写本体与版本")],
   B03: [w("scripts/app-ui-walkthrough.mjs", "应用读本体：Agent 会话里同一个指标的卡片——数字与「来源：」和应用页逐字相同", { CARDS_WALK_SECTIONS: "onto" }), t("tests/apps-ontology-capability.test.ts", "metric：与 Agent 的 compute_metric 同参数结果与出处逐字相同；按界面语言写出处；mine")],

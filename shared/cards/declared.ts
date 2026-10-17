@@ -247,6 +247,14 @@ export function rowDateProblems(spec: Spec, rawLookup: Lookup): CardDeclaredProb
   const groups = cardGroups(spec).filter((g) => g.key);
   const declared = groups.map((g) => g.period).filter((p): p is IsoRange => !!p);
   const dateCols = spec.type === "table" && Array.isArray(d.columns) ? d.columns.filter((c) => isObject(c) && c.type === "date" && typeof c.key === "string").map((c) => String((c as { key: string }).key)) : [];
+  // 列没声明期间时，这一列实际引用的那几天（最早到最晚）就是它的范围：一次算两周、按列拆开时，「上上周」那一列只覆盖前一周，
+  // 不能拿整次计算的两周去要求每一格都是这一行的那天（稳定性对照 T-daypair）
+  const spanOfCol = new Map<CardGroup, IsoRange>();
+  for (const g of groups) {
+    if (g.period) continue;
+    const ds = rows.flatMap((r) => (isObject(r) && r[ROW_ROLE_KEY] !== "total" ? refsIn(r[g.key!]).filter((x) => !x.inCalc).map(normRef).map((x) => rowDateAt(lookup, x.stepId, x.pointer)?.date).filter((x): x is string => !!x) : [])).sort();
+    if (ds.length) spanOfCol.set(g, { from: ds[0], to: ds[ds.length - 1] });
+  }
   const out: CardDeclaredProblem[] = [];
   rows.forEach((r, i) => {
     if (!isObject(r)) return;
@@ -260,7 +268,7 @@ export function rowDateProblems(spec: Spec, rawLookup: Lookup): CardDeclaredProb
     }
     for (const { g, ref, at } of cells) {
       const q = stepPeriod(lookup, ref.stepId);
-      const span = !ref.inCalc && g.period ? g.period : q;
+      const span = !ref.inCalc ? (g.period ?? spanOfCol.get(g) ?? q) : q;
       if (!span || !at) continue;
       const p0 = declared.find((p) => within(D, p)) ?? null;
       const shifted = p0 ? ymdOf(dayNum(span.from) + (dayNum(D) - dayNum(p0.from))) : null;

@@ -104,6 +104,21 @@ test("_date：一次算两周再按列拆、差额列也声明了期间——$ca
   assert.equal(rowDateProblems(card(2), lk).length, 1);
 });
 
+test("_date：一次算两周再按列拆、列没声明期间（卡片只引用一次计算，不要求）——每列按它实际引用的那几天当范围，行声明的是后一周的日期也不误退回（稳定性对照 T-daypair）", () => {
+  const lk = lookupOf({ c: dailyCalc("2026-10-05", 14) });
+  const card = (prevRow: number) =>
+    spec({
+      type: "table",
+      title: "x",
+      data: {
+        columns: [{ key: "prev", label: "ROAS（上上周）", type: "number" }, { key: "last", label: "ROAS（上周）", type: "number" }],
+        rows: [0, 1, 2].map((k) => ({ _date: `2026-10-1${2 + k}`, prev: { $ref: `c#/rows/${k === 1 ? prevRow : k}/value` }, last: { $ref: `c#/rows/${7 + k}/value` } })),
+      },
+    });
+  assert.deepEqual(rowDateProblems(card(1), lk), []);
+  assert.deepEqual(rowDateProblems(card(2), lk).map((p) => [p.detail!.row, p.detail!.column]), [[1, "ROAS（上上周）"]]);
+});
+
 test("_date：两列声明了期间时按在期间里的位置对位（月对月也对：10/10 对 9/10），不只按星期", () => {
   const oct = dailyCalc("2026-10-01", 31);
   const sep = dailyCalc("2026-09-01", 30);

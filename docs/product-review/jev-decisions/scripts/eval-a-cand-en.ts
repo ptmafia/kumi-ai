@@ -27,8 +27,9 @@ const cands = (en: boolean | "both"): PickCandidate[] =>
 
 const cases = CASES_A.map(([text, label, src], i) => ({ id: `a${String(i).padStart(3, "0")}`, text, label, src }));
 const byId = new Map(cases.map((c) => [c.id, c]));
-const sampleIds = [...new Set(readFileSync("/tmp/jev-ml/results/rows.jsonl", "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)).filter((r) => r.variant === "orig" && r.task === "a").map((r) => r.id as string))];
 const tr = readFileSync(R("ml-translations-a.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as { id: string; lang: string; question: string });
+// 40 条抽样（多语言实测 sample.ts）：译文里每种语言都是同一批 id
+const sampleIds = [...new Set(tr.filter((t) => t.lang === "es").map((t) => t.id))];
 
 type Alt = { kind: "one"; slug: string } | { kind: "ask"; slugs: string[] } | { kind: "none" };
 const alts = (label: string): Alt[] => label.split("|").map((a) => (a === "none" ? { kind: "none" } : a.startsWith("one:") ? { kind: "one", slug: a.slice(4) } : { kind: "ask", slugs: a.slice(4).split(",") }));

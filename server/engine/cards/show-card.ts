@@ -20,7 +20,7 @@ import { refNearMisses } from "../../../shared/cards/card-text.ts";
 import { metricVocab } from "../../ontology/tools.ts";
 import type { ToolContext } from "../tools";
 import { cardFactsOf, kpiBreakdownProblems, kpiBreakdownRefusal, rowLabelProblems, rowLabelRefusal } from "../../../shared/cards/card-text.ts";
-import { cardDeclaredRefusal, compareProblems, limitProblems, periodProblems, rowDateProblems, totalRowProblems } from "../../../shared/cards/declared.ts";
+import { cardDeclaredRefusal, compareProblems, limitProblems, limitQuoteProblem, periodProblems, rowDateProblems, totalRowProblems } from "../../../shared/cards/declared.ts";
 import { noteCardFacts } from "./card-facts.ts";
 import { factsText, pairFacts } from "../../../shared/cards/compare-facts.ts";
 import { fieldProblems, idNamesOf } from "../../../shared/cards/field-semantics.ts";
@@ -147,8 +147,8 @@ const DESCRIPTION = [
   "Declared fields (the server checks them against the data instead of reading labels):",
   "- period {from,to} on a table column / chart series / kpi item (and kpi compare): the period that column shows, copied from its computation's period. Required on every numeric column / item when the card shows computations of different periods.",
   "- field on a column / item: the result field it shows. Required when you $ref a \"columns + rows\" result by column index.",
-  "- In table / chart rows: \"_date\": \"YYYY-MM-DD\" = the day the row is about (required when rows show daily results from several computations; for same-weekday comparisons use the date in the first period); \"_role\": \"total\" = a total / summary row (only total rows may reference a result's total).",
-  "- On the card: compare {from,to} = the period compared against; limit = how many items the user asked for (top / worst N), limitQuote = the user's words for it.",
+  "- In table / chart rows: \"_date\": \"YYYY-MM-DD\" = the day the row is about (for same-weekday comparisons use the date in the first period); \"_role\": \"total\" = a total / summary row (only total rows may reference a result's total).",
+  "- On the card: compare {from,to} = the period compared against; limit = how many items the user asked for (top / worst N).",
   `一次运行最多 ${MAX_CARDS_PER_RUN} 张卡片；同一份数据不要既出表又出图再复述。卡片里已经有的数字，回复里不要再列成表，只写结论和下一步。`,
 ].join("\n");
 
@@ -198,10 +198,12 @@ export function showCardTool(): KumiTool<ToolContext, typeof params, CardDetails
         ...rowDateProblems(parsed.spec, stepSources.lookup),
         ...totalRowProblems(parsed.spec, stepSources.lookup),
         ...fieldProblems(parsed.spec, stepSources.lookup, idNamesOf(stepSources.values())),
-        ...limitProblems(parsed.spec, stepSources.lookup, parsed.spec.limitQuote !== undefined ? stepSources.userTexts() : null),
+        ...limitProblems(parsed.spec, stepSources.lookup),
         ...compareProblems(parsed.spec, stepSources.lookup),
       ];
       if (declared.length) throw new Error(cardDeclaredRefusal(declared));
+      // limitQuote 对不上用户的话：只记在 span 上，不退回（见 limitQuoteProblem）
+      const quoteBad = limitQuoteProblem(parsed.spec, stepSources.userTexts());
       // 卡片上给人看的文字（标题、副标题、列名、文字格）露了实现细节：当场退回改写（工具层，不占运行保护的提醒名额；稳定性反馈 I1）
       refuseLeaks(toolContext, SHOW_CARD, "卡片", cardTexts(parsed.spec));
       // 标题、副标题、列名、系列名是纯文字：去掉 Markdown 记号与当文字写出的标记（「**ROAS** 走势」→「ROAS 走势」）
@@ -232,7 +234,7 @@ export function showCardTool(): KumiTool<ToolContext, typeof params, CardDetails
             const platformSteps = platformReportedSteps(spec, lookup, isPlatform);
             for (const s of out.card.sources) if (platformSteps.includes(s.stepId) && !s.metric) s.platformReported = true;
           }
-          span.setAttributes({ status: out.verification.status, checked: out.verification.checked, unverified: out.verification.unverified.length, invalidSources: out.verification.invalidSources.length });
+          span.setAttributes({ status: out.verification.status, checked: out.verification.checked, unverified: out.verification.unverified.length, invalidSources: out.verification.invalidSources.length, ...(quoteBad ? { limitQuote: quoteBad.code } : {}) });
           return out;
         },
       );

@@ -113,6 +113,34 @@ test("compare：声明了对比期间、卡片里真有那段时间的数 → �
   assert.match(compareProblems(none, lookup)[0].hint, /no number on this card comes from a computation of that period/);
 });
 
+test("compare：一次算了两周再按列拆、或直接写数（sources 写了那次计算）也算有对比期间的数；卡片级的声明写进 data 里时挪到外层", async () => {
+  const two = { c: dailyCalc("2026-09-28", 14), b: PREV };
+  const split = spec({ type: "table", title: "x", compare: PREV.period, data: { columns: [{ key: "x", label: "x", type: "number", period: LAST.period }, { key: "y", label: "y", type: "number", period: PREV.period }], rows: [{ x: { $ref: "c#/rows/7/value" }, y: { $ref: "c#/rows/0/value" } }] } });
+  assert.deepEqual(compareProblems(split, lookupOf(two)), []);
+  const typed = spec({ type: "kpi", title: "x", compare: PREV.period, sources: [{ stepId: "b" }], data: { items: [{ label: "x", value: 100 }] } });
+  assert.deepEqual(compareProblems(typed, lookupOf(two)), []);
+  const { prepareCardArgs } = await import("../shared/cards/schema.ts");
+  const moved = prepareCardArgs({ type: "table", title: "x", data: { limit: 3, limitQuote: "3 개", compare: PREV.period, columns: [{ key: "v", label: "v", type: "number" }], rows: [] } }) as Record<string, any>;
+  assert.equal(moved.limit, 3);
+  assert.deepEqual(moved.compare, PREV.period);
+  assert.ok(!("limit" in moved.data) && !("compare" in moved.data));
+  assert.ok(parseCardSpec(moved).ok);
+});
+
+test("没声明 _date：差值 $calc 取的那天和这一行自己的格子不是同一天 → 退回（结构，不用知道这一行该是哪天）", () => {
+  const card = (k: number) =>
+    spec({
+      type: "table",
+      title: "x",
+      data: {
+        columns: [{ key: "a", label: "Semana pasada", type: "number", period: LAST.period }, { key: "b", label: "Semana anterior", type: "number", period: PREV.period }, { key: "d", label: "Δ", type: "number" }],
+        rows: [{ a: { $ref: "a#/rows/5/value" }, b: { $ref: "b#/rows/5/value" }, d: { $calc: { op: "diff", args: [{ $ref: "a#/rows/5/value" }, { $ref: `b#/rows/${k}/value` }] } } }],
+      },
+    });
+  assert.deepEqual(rowDateProblems(card(5), lookup), []);
+  assert.deepEqual(rowDateProblems(card(6), lookup).map((p) => [p.field, p.detail!.suggest]), [["data.rows[0].d", 5]]);
+});
+
 test("界面：副标题后面按界面语言写声明的对比期间", async () => {
   const { subtitleText } = await import("../src/features/cards/CardView.tsx");
   const { setLocaleInPlace: setLocale } = await import("../src/lib/i18n.ts");

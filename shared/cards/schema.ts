@@ -416,6 +416,16 @@ export function prepareCardArgs(raw: unknown): unknown {
   if (!isObject(v)) return v;
   const out: Record<string, unknown> = { ...v };
   if (typeof out.data === "string") out.data = parseJsonString("data", out.data);
+  // 卡片级的声明写进了 data 里（「data：不认识的字段：limit、limitQuote」，稳定性对照 WP5）：挪到外层
+  if (isObject(out.data))
+    for (const k of ["compare", "limit", "limitQuote", "highlights"]) {
+      const d = out.data as Record<string, unknown>;
+      if (k in d && !(k in out)) {
+        out[k] = d[k];
+        const { [k]: _moved, ...rest } = d;
+        out.data = rest;
+      }
+    }
   for (const k of ["sources", "actions"]) if (typeof out[k] === "string") out[k] = parseJsonString(k, out[k] as string, "array");
   return out;
 }

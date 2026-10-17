@@ -89,10 +89,17 @@ test("q8 行的日期：「周一」（_date 10/5）引用的是补算结果的 
   assert.match(text, /don't cover 2026-10-05/);
 });
 
-test("q8 原样（没声明日期）：两次计算的按天结果放进同一张表，每行都要声明 _date", () => {
-  const ps = rowDateProblems(spec(finalCard().args), lookupOf("q8"));
-  assert.equal(ps.length, 7);
-  assert.ok(ps.every((p) => p.code === "missing" && /_date$/.test(p.field)));
+test("q8 没声明 _date、两列声明了期间：按结构核对同一行各格子是不是同一天——补算那一列错开了一天，退回并让模型声明 _date", () => {
+  const args = structuredClone(finalCard().args);
+  for (const c of args.data.columns) if (c.key === "lastweek") c.period = LAST_P;
+  else if (c.key === "prevweek") c.period = PREV_P;
+  const ps = rowDateProblems(spec(args), lookupOf("q8"));
+  assert.deepEqual(ps.map((p) => p.detail!.row), [0, 1, 2, 3, 4, 5]);
+  assert.ok(ps.every((p) => p.code === "mismatch" && /Declare data\.rows\[\d\]\._date/.test(p.hint)));
+  assert.match(ps[0].hint, /in "上周（10\/5–10\/11）" it is 2026-10-06, but in "上上周（9\/28–10\/4）" its \$ref points to call_01a143d80594729bbfdf019c#\/rows\/0 \(2026-09-28\)/);
+  // 列没声明期间（只看结构的话不知道各列是哪段）：不判断；卡片引用两段时间时会先因为缺 period 退回
+  assert.deepEqual(rowDateProblems(spec(finalCard().args), lookupOf("q8")), []);
+  assert.equal(periodProblems(spec(finalCard().args), lookupOf("q8")).filter((p) => p.code === "missing").length, 2);
 });
 
 test("q8 列的期间：「上周」声明 10/5–10/11、引用的补算从 10/6 开始，缺了 10/5；「上上周」声明 9/28–10/4、引用的计算覆盖了整段（而且更长），不报", () => {

@@ -2,7 +2,7 @@
 // 每个判法用审计例句的原文当列名 / 行名 / 用户原话 / 链接文字，造一张卡片走 show_card 同一套核对（shared/cards/declared.ts、
 // field-semantics.ts、channel-rules.ts），返回问题（空数组 = 通过）。核对只看声明与数据，例句的语言不应影响结果。
 import { parseCardSpec } from "../shared/cards/schema.ts";
-import { compareProblems, limitProblems, periodProblems, rowDateProblems, totalRowProblems } from "../shared/cards/declared.ts";
+import { compareProblems, limitProblems, limitQuoteProblem, periodProblems, rowDateProblems, totalRowProblems } from "../shared/cards/declared.ts";
 import { fieldProblems } from "../shared/cards/field-semantics.ts";
 import { resolveCard, type StepSource } from "../shared/cards/resolve.ts";
 import { channelWarnings } from "../shared/channel-rules.ts";
@@ -53,11 +53,12 @@ export const WP5_CHECKERS: Record<string, (c: C) => string[]> = {
     const card = spec({ type: "kpi", title: "x", data: { items: [{ label: c.input, value: { $ref: `m#/rows/0/${idx}` }, field: c.field, ...(c.percent ? { unit: "percent" } : {}) }] } });
     return expectOk(fieldProblems(card, lookupOf(steps) as never), c.ref === c.field ? "ok" : "mismatch");
   },
-  /** #35：用户原话是例句（「ROAS 최악 3개」），卡片声明 limit；行数不等于 limit 时退回，limitQuote 要在用户的话里 */
+  /** #35：用户原话是例句（「ROAS 최악 3개」），卡片声明 limit；行数不等于 limit 时退回；limitQuote 在用户的话里（只核对、不退回） */
   card_limit: (c) => {
     const steps = { r: { rows: Array.from({ length: 10 }, (_, i) => ({ group: { campaign: `c${i}` }, value: i })) } };
     const card = (n: number) => spec({ type: "table", title: "x", limit: c.limit, limitQuote: c.quote, data: { columns: [{ key: "c", label: "c", type: "text" }, { key: "v", label: "ROAS", type: "number" }], rows: Array.from({ length: n }, (_, i) => ({ c: `c${i}`, v: { $ref: `r#/rows/${i}/value` } })) } });
-    return [...expectOk(limitProblems(card(c.limit), lookupOf(steps), [c.input]), "ok"), ...expectOk(limitProblems(card(c.shown), lookupOf(steps), [c.input]), "mismatch")];
+    const quote = limitQuoteProblem(card(c.limit), [c.input]);
+    return [...expectOk(limitProblems(card(c.limit), lookupOf(steps)), "ok"), ...expectOk(limitProblems(card(c.shown), lookupOf(steps)), "mismatch"), ...(quote ? [`limitQuote 对不上用户的话：${quote.code}`] : [])];
   },
   /** #92 #105：副标题 / 列名是例句（「지난주 대비」「vs. semana anterior」「semana_anterior」）：对比按声明的 compare 判断，副标题原样保留 */
   card_compare: (c) => {

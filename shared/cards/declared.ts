@@ -203,7 +203,10 @@ const onlyPeriod = (g: CardGroup, lookup: Lookup): IsoRange | null => {
  * - 格子所在的列声明了期间、这一天在里面：就是这一天；不在里面（「10/10」这一行的「上上周」列）：按在期间里的位置对位
  *   （声明的期间里有一段包含这一天时），否则按星期几对位；
  * - $calc 里的引用（差值、环比）可以是这一天，或按上面的办法对位的那一天。
- * 几次计算的按天结果放进同一张卡片时（两周逐日对比、补算），引用按天结果的每一行都要声明 `_date`（missing）。
+ * 没声明 `_date` 的行照样按结构核对同一行里各格子是不是同一天（不需要知道这一行「应该」是哪天）：
+ * - 两列都声明了期间、引用不同的计算：两个格子在各自期间里的位置要相同（r5 q8 补算错开一天、ML-card@de 把 11/1 配给 10/29）；
+ * - $calc 里引用的计算如果这一行也直接引用了：取的要是同一天（r10 q8 差值引用成了周日）。
+ * 对不上就退回，写明各格子是哪天、让模型声明 `_date`。各格子一起错开、互相对得上的（行名写错）只有声明了 `_date` 才能查出来。
  */
 export function rowDateProblems(spec: Spec, lookup: Lookup): CardDeclaredProblem[] {
   if ((spec.type !== "table" && spec.type !== "chart") || !isObject(spec.data)) return [];
@@ -212,12 +215,6 @@ export function rowDateProblems(spec: Spec, lookup: Lookup): CardDeclaredProblem
   const groups = cardGroups(spec).filter((g) => g.key);
   const declared = groups.map((g) => g.period).filter((p): p is IsoRange => !!p);
   const dateCols = spec.type === "table" && Array.isArray(d.columns) ? d.columns.filter((c) => isObject(c) && c.type === "date" && typeof c.key === "string").map((c) => String((c as { key: string }).key)) : [];
-  // 引用按天结果的步骤：两个以上时每行都要声明日期
-  const datedSteps = new Set<string>();
-  rows.forEach((r) => {
-    if (!isObject(r)) return;
-    for (const g of groups) for (const ref of refsIn(r[g.key!])) if (rowDateAt(lookup, ref.stepId, ref.pointer)) datedSteps.add(ref.stepId);
-  });
   const out: CardDeclaredProblem[] = [];
   rows.forEach((r, i) => {
     if (!isObject(r)) return;
@@ -226,7 +223,7 @@ export function rowDateProblems(spec: Spec, lookup: Lookup): CardDeclaredProblem
     const cells = groups.flatMap((g) => refsIn(r[g.key!]).map((ref) => ({ g, ref, at: rowDateAt(lookup, ref.stepId, ref.pointer) }))).filter((x) => x.at);
     if (!cells.length) return;
     if (!D) {
-      if (datedSteps.size >= 2) out.push({ ...declaredError("missing", `data.rows[${i}].${ROW_DATE_KEY}`, `Rows here show daily results from several computations (${[...datedSteps].join(", ")}). Declare data.rows[${i}].${ROW_DATE_KEY} as the date this row is about (YYYY-MM-DD; for a same-weekday comparison use the date in the first period).`), detail: { row: i } });
+      out.push(...rowConsistencyProblems(i, cells, lookup));
       return;
     }
     for (const { g, ref, at } of cells) {
@@ -252,6 +249,42 @@ export function rowDateProblems(spec: Spec, lookup: Lookup): CardDeclaredProblem
       });
     }
   });
+  return out;
+}
+
+type DatedCell = { g: CardGroup; ref: Ref; at: { row: number; date: string; list: unknown[] } | null };
+const offsetIn = (date: string, p: IsoRange) => dayNum(date) - dayNum(p.from);
+
+/** 没声明 `_date` 的一行：各格子是不是同一天（见 rowDateProblems 的说明） */
+function rowConsistencyProblems(i: number, cells: DatedCell[], lookup: Lookup): CardDeclaredProblem[] {
+  const direct = cells.filter((c) => !c.ref.inCalc && c.at);
+  const out: CardDeclaredProblem[] = [];
+  const say = (c: DatedCell, other: DatedCell, why: string, expected?: string) => {
+    const suggest = expected ? c.at!.list.findIndex((x) => isObject(x) && isObject(x.group) && x.group.date === expected) : -1;
+    out.push({
+      ...declaredError(
+        "mismatch",
+        `data.rows[${i}].${c.g.key}`,
+        `Row ${i}: in "${other.g.label}" it is ${other.at!.date}, but in "${c.g.label}"${c.ref.inCalc ? " (inside $calc)" : ""} its $ref points to ${c.ref.stepId}#/rows/${c.at!.row} (${c.at!.date}) — ${why}.` +
+          (expected ? (suggest >= 0 ? ` If the row is ${other.at!.date}, use rows/${suggest} (${expected}).` : ` If the row is ${other.at!.date}, it should be ${expected}, which ${c.ref.stepId} doesn't have.`) : "") +
+          ` Declare data.rows[${i}].${ROW_DATE_KEY} (YYYY-MM-DD) for the day this row is about and reference that day in every column.`,
+      ),
+      detail: { row: i, column: c.g.label, stepId: c.ref.stepId, refRow: c.at!.row, refDate: c.at!.date, against: other.at!.date, ...(expected ? { expected } : {}), ...(suggest >= 0 ? { suggest } : {}), ...(c.ref.inCalc ? { inCalc: true } : {}) },
+    });
+  };
+  // 两列都声明了期间、引用不同的计算：在各自期间里的位置要相同
+  const anchor = direct.find((c) => c.g.period);
+  if (anchor)
+    for (const c of direct) {
+      if (c === anchor || !c.g.period || c.ref.stepId === anchor.ref.stepId) continue;
+      const want = ymdOf(dayNum(c.g.period.from) + offsetIn(anchor.at!.date, anchor.g.period!));
+      if (c.at!.date !== want) say(c, anchor, `not the same position in their declared periods`, within(want, c.g.period) ? want : undefined);
+    }
+  // $calc 里的引用：这一行直接引用了同一次计算时，取的要是同一天
+  for (const c of cells.filter((x) => x.ref.inCalc && x.at)) {
+    const same = direct.filter((x) => x.ref.stepId === c.ref.stepId);
+    if (same.length && !same.some((x) => x.at!.date === c.at!.date)) say(c, same[0], `the $calc uses a different day than the row's own cell`, same[0].at!.date);
+  }
   return out;
 }
 
@@ -323,10 +356,9 @@ function shownCount(spec: Spec, lookup: Lookup): { count: number; refRows?: numb
 }
 
 /**
- * 声明了 limit：卡片列出的个数要等于它（引用的排名结果不到 N 行时等于结果的行数）；limitQuote 要是用户这轮说过的话，
- * 话里写了阿拉伯数字时其中要有 N（「최악 3개」「worst 3」；写成文字的「three」不核对数）。
+ * 声明了 limit：卡片列出的个数要等于它（引用的排名结果不到 N 行时等于结果的行数）。limitQuote 的核对见 limitQuoteProblem（不退回）。
  */
-export function limitProblems(spec: Spec, lookup: Lookup, userTexts: readonly string[] | null): CardDeclaredProblem[] {
+export function limitProblems(spec: Spec, lookup: Lookup): CardDeclaredProblem[] {
   const out: CardDeclaredProblem[] = [];
   const limit = typeof spec.limit === "number" ? spec.limit : null;
   if (limit === null) {
@@ -336,15 +368,21 @@ export function limitProblems(spec: Spec, lookup: Lookup, userTexts: readonly st
   const shown = shownCount(spec, lookup);
   if (shown && shown.count !== limit && !(shown.refRows !== undefined && shown.refRows < limit && shown.count === shown.refRows))
     out.push({ ...declaredError("mismatch", "limit", `The card declares limit ${limit} but shows ${shown.count}. Show exactly ${limit} (compute with limit ${limit} if needed), or fix limit if the user asked for a different number.`), detail: { limit, shown: shown.count } });
-  if (typeof spec.limitQuote === "string") {
-    if (userTexts) {
-      const q = checkQuote("limitQuote", spec.limitQuote, [...userTexts]);
-      if (q) out.push(q);
-    }
-    const nums = (spec.limitQuote.normalize("NFKC").match(/\d+/g) ?? []).map(Number);
-    if (nums.length && !nums.includes(limit)) out.push(declaredError("mismatch", "limitQuote", `limitQuote "${spec.limitQuote}" says ${nums.join(" / ")}, but limit is ${limit}.`));
-  }
   return out;
+}
+
+/**
+ * limitQuote（用户说 N 的原话）对不对得上：要在本会话用户的话里（verifyQuote），写了阿拉伯数字时其中要有 limit。
+ * 只给记录 / 后续包用，不退回卡片——稳定性对照里模型常写成译文或改写（「4 个广告活动」「the 3 campaigns with worst ROAS」），
+ * 退回只多一轮、行数照样按 limit 核对。返回第一处问题，对得上或没写时 null。
+ */
+export function limitQuoteProblem(spec: Spec, userTexts: readonly string[]): CardDeclaredProblem | null {
+  if (typeof spec.limitQuote !== "string") return null;
+  const q = checkQuote("limitQuote", spec.limitQuote, [...userTexts]);
+  if (q) return q;
+  const limit = typeof spec.limit === "number" ? spec.limit : null;
+  const nums = (spec.limitQuote.normalize("NFKC").match(/\d+/g) ?? []).map(Number);
+  return limit !== null && nums.length && !nums.includes(limit) ? declaredError("mismatch", "limitQuote", `limitQuote "${spec.limitQuote}" says ${nums.join(" / ")}, but limit is ${limit}.`) : null;
 }
 
 // ---------------------------------------------------------------- 对比（#92 #105）
@@ -357,9 +395,12 @@ export function compareProblems(spec: Spec, lookup: Lookup): CardDeclaredProblem
   const c = rangeOf(spec.compare);
   if (!c) return [];
   const groups = cardGroups(spec);
-  const periods = periodsOfCard(groups, lookup, ["column", "series", "item", "compare"]);
-  if (periods.has(key(c))) return [];
-  return [declaredError("mismatch", "compare", `compare declares ${key(c)} but no number on this card comes from a computation of that period${periods.size ? ` (the card references ${periodList(periods)})` : ""}. Compute ${key(c)} and reference it, or drop compare.`)];
+  // 卡片引用的计算与 sources 写的出处（直接写数时）：有一次的期间和对比期间有重叠就算有这段时间的数（一次算两周、再按列拆的也算）
+  const ids = new Set<string>([...groups.flatMap((g) => g.refs.map((r) => r.stepId)), ...(spec.sources ?? []).map((x) => x.stepId)]);
+  const periods = [...ids].map((id) => stepPeriod(lookup, id)).filter((p): p is IsoRange => !!p);
+  if (periods.some((p) => p.from <= c.to && p.to >= c.from)) return [];
+  const seen = periodsOfCard(groups, lookup, ["column", "series", "item", "compare"]);
+  return [declaredError("mismatch", "compare", `compare declares ${key(c)} but no number on this card comes from a computation of that period${seen.size ? ` (the card references ${periodList(seen)})` : ""}. Compute ${key(c)} and reference it, or drop compare.`)];
 }
 
 /** 一次退回全部（给模型看，英文）：「Declared fields need fixing: …」+ 怎么重发 */

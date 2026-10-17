@@ -64,7 +64,7 @@ test("合计要是算出来的数或卡片某列的合计", () => {
 });
 
 test("问最差的 3 个、卡片列了 7 个：按卡片声明的 limit 核对（语言无关设计 WP5 #35，不再按问题和标题的文字认）", async () => {
-  const { limitProblems } = await import("../shared/cards/declared.ts");
+  const { limitProblems, limitQuoteProblem } = await import("../shared/cards/declared.ts");
   const { parseCardSpec } = await import("../shared/cards/schema.ts");
   const rows = (n: number) => Array.from({ length: n }, (_, i) => ({ c: `c${i}`, v: i }));
   const card = (n: number, extra: Record<string, unknown> = {}) => {
@@ -73,20 +73,24 @@ test("问最差的 3 个、卡片列了 7 个：按卡片声明的 limit 核对�
     return p.spec;
   };
   const none = () => undefined;
-  assert.deepEqual(limitProblems(card(7), none, null).map((p) => p.code), ["mismatch"]);
-  assert.deepEqual(limitProblems(card(3), none, null), [], "标题写什么都不看");
+  assert.deepEqual(limitProblems(card(7), none).map((p) => p.code), ["mismatch"]);
+  assert.deepEqual(limitProblems(card(3), none), [], "标题写什么都不看");
   // 合计行不算一个
   const p = parseCardSpec({ type: "table", title: "x", limit: 2, data: { columns: [{ key: "c", label: "活动", type: "text" }, { key: "v", label: "ROAS", type: "number" }], rows: [...rows(2), { c: "合计", _role: "total", v: 1 }] } });
   assert.ok(p.ok);
-  assert.deepEqual(limitProblems((p as any).spec, none, null), []);
-  // 用户原话：要在用户的话里，写了数字时要是这个数
-  assert.deepEqual(limitProblems(card(3, { limitQuote: "最差的 3 个" }), none, ["上周 ROAS 最差的 3 个活动是哪些？"]), []);
-  assert.deepEqual(limitProblems(card(3, { limitQuote: "最差的 5 个" }), none, ["上周 ROAS 最差的 3 个活动是哪些？"]).map((x) => [x.field, x.code]), [["limitQuote", "quote_not_found"], ["limitQuote", "mismatch"]]);
-  assert.deepEqual(limitProblems(card(3, { limitQuote: "worst three" }), none, ["Which are the worst three campaigns?"]), [], "写成文字的数不核对数");
+  assert.deepEqual(limitProblems((p as any).spec, none), []);
+  // 用户原话（只核对、不退回卡片）：要在用户的话里，写了数字时要是这个数
+  const ask = ["上周 ROAS 最差的 3 个活动是哪些？"];
+  assert.equal(limitQuoteProblem(card(3, { limitQuote: "最差的 3 个" }), ask), null);
+  assert.equal(limitQuoteProblem(card(3, { limitQuote: "最差的 5 个" }), ask)?.code, "quote_not_found");
+  assert.equal(limitQuoteProblem(card(3, { limitQuote: "最差的 3 个" }), ["最差的 3 个，再看看最差的 5 个"]), null);
+  assert.equal(limitQuoteProblem(card(3, { limitQuote: "最差的 5 个" }), ["最差的 3 个，再看看最差的 5 个"])?.code, "mismatch");
+  assert.equal(limitQuoteProblem(card(3, { limitQuote: "worst three" }), ["Which are the worst three campaigns?"]), null, "写成文字的数不核对数");
+  assert.deepEqual(limitProblems(card(3, { limitQuote: "完全不是用户说的" }), none), [], "limitQuote 对不上不退回卡片");
   // 没声明 limit：不核对（没声明不当成任何一个数）
   const p2 = parseCardSpec({ type: "table", title: "Top 7", data: { columns: [{ key: "c", label: "活动", type: "text" }], rows: rows(7) } });
   assert.ok(p2.ok);
-  assert.deepEqual(limitProblems((p2 as any).spec, none, null), []);
+  assert.deepEqual(limitProblems((p2 as any).spec, none), []);
 });
 
 test("数值识别：日期、时间、长编号不算", () => {

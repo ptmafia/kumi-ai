@@ -833,5 +833,14 @@ const dict: Record<string, string> = {
   "重新提交": "Resubmit",
   "你拒绝了": "You declined",
   "确认过期，没有执行": "Confirmation expired, not run",
+  "请工作空间所有者重新授权。": "Ask the workspace owner to reauthorize it.",
+  "{names}连不上，这次没能用上它们。": "Couldn't reach {names}, so they weren't used this time.",
+  "{name}的授权已过期，这次没能用上它。": "The authorization for {name} has expired, so it wasn't used this time.",
+  "{name}连不上，这次没能用上它（{reason}）。": "Couldn't reach {name}, so it wasn't used this time ({reason}).",
+  "{name}连不上，这次没能用上它。": "Couldn't reach {name}, so it wasn't used this time.",
+  "已重新授权{names}。": "{names} reauthorized.",
+  "重新回答": "Answer again",
+  "重新授权{name}": "Reauthorize {name}",
+  "去检查连接": "Check the connection",
 };
 export default dict;

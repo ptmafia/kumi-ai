@@ -1,6 +1,7 @@
 // 脚本化的假模型（OpenAI 兼容的流式 /v1/chat/completions）：按模型名挂一段脚本，脚本看到这一轮的请求
 // （最后一条用户消息、之后的工具结果、可用的工具名）决定回文字还是调工具。交互卡片、预览、提问的集成测试共用。
 import { createServer, type Server } from "node:http";
+import { WAIT_CAP_MS } from "./load.ts";
 import { LANGUAGE_REMINDERS } from "../../server/engine/language-reminder.ts";
 import { ASK_REMINDERS, CREDITS_REMINDERS, FAIL_REMINDERS, LOOP_REMINDERS, TOOL_REMINDERS } from "../../shared/run-guard.ts";
 
@@ -17,6 +18,8 @@ export type ScriptedReply = ({ text: string } | { calls: ScriptedCall[]; text?: 
   /** 不回内容，直接回这个 HTTP 状态（模拟服务商报错，例如 400 请求不合法） */ httpError?: number;
   /** 推理块之后、正文 / 工具调用之前等多久（毫秒）：让推理时长可测 */ reasoningDelayMs?: number;
   /** 正文之后再分几段流出（每段先等 delayMs）：模拟逐段输出 */ chunks?: { text: string; delayMs: number }[];
+  /** 发出响应头之后、第一个分片之前先等它：测试用来让几次请求互相等（证明它们同时在途），不依赖墙钟 */ waitFor?: Promise<unknown>;
+  /** 这次响应写完（res.end）时调用：测试用来记真实的在途时间段 */ onEnd?: () => void;
 };
 export type ScriptInput = {
   /** 最后一条用户消息的文本 */
@@ -102,8 +105,11 @@ export async function startScriptedModel() {
     const reply: ScriptedReply = script ? script(input) : { text: "（没有脚本）" };
     if (reply.httpError) return void res.writeHead(reply.httpError, { "Content-Type": "application/json" }).end(JSON.stringify({ error: { message: "scripted error", type: "invalid_request_error" } }));
     res.writeHead(200, { "Content-Type": "text/event-stream" });
+    let gone = false;
+    res.on("close", () => (gone = true));
     const chunk = (delta: unknown, finish: string | null = null) =>
       res.write(`data: ${JSON.stringify({ id: "chatcmpl-scripted", object: "chat.completion.chunk", created: 1, model: body.model, choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`);
+    if (reply.waitFor) await reply.waitFor;
     if (reply.delayMs) await sleep(reply.delayMs);
     chunk({ role: "assistant" });
     if (reply.reasoning) chunk({ reasoning_content: reply.reasoning });
@@ -119,6 +125,8 @@ export async function startScriptedModel() {
     } else {
       chunk({ content: reply.text });
       for (const c of reply.chunks ?? []) {
+        // 客户端已断开（例如调用方到时中止）：不再空等剩下的分片，免得计时器把测试进程拖住
+        if (gone) break;
         await sleep(c.delayMs);
         chunk({ content: c.text });
       }
@@ -129,6 +137,7 @@ export async function startScriptedModel() {
     const details = cached ? { prompt_tokens_details: { cached_tokens: reply.cacheRead ?? 0, cache_write_tokens: reply.cacheWrite ?? 0 } } : {};
     res.write(`data: ${JSON.stringify({ id: "chatcmpl-scripted", object: "chat.completion.chunk", created: 1, model: body.model, choices: [], usage: { prompt_tokens: promptTokens, completion_tokens: reply.outputTokens ?? 3, total_tokens: promptTokens + (reply.outputTokens ?? 3), ...details } })}\n\n`);
     res.end("data: [DONE]\n\n");
+    reply.onEnd?.();
   });
   /** Anthropic 协议：同一份脚本，输入按 Anthropic 的消息形状换算；请求体先按真实服务的规则校验 */
   function anthropic(body: any, res: import("node:http").ServerResponse) {
@@ -236,14 +245,19 @@ export async function startApp() {
   if (setup.status !== 200) throw new Error("setup 失败：" + (await setup.text()));
   cookie = setup.headers.get("set-cookie")!.split(";")[0];
   workspace = (await request("/bootstrap")).body.workspace.id;
-  const waitRun = async (runId: string, done = (r: any) => !["running", "awaiting_approval"].includes(r.status)) => {
-    for (let n = 0; n < 600; n++) {
+  // 等条件，不数轮次：以前是 600 轮 × 20ms（约 12 秒加请求耗时），机器满载时运行本身慢几倍就会误报；
+  // 现在条件一满足立刻返回，上限 WAIT_CAP_MS（tests/helpers/load.ts）只是兜底
+  const waitRun = async (runId: string, done = (r: any) => !["running", "awaiting_approval"].includes(r.status), capMs = WAIT_CAP_MS) => {
+    const deadline = Date.now() + capMs;
+    let last: any;
+    for (;;) {
       const r = await request("/runs/" + runId);
       if (r.status !== 200) throw new Error(r.text);
       if (done(r.body)) return r.body;
+      last = r.body;
+      if (Date.now() > deadline) throw new Error(`运行没有到达预期状态（${capMs}ms 内）：${last?.status}`);
       await new Promise((res) => setTimeout(res, 20));
     }
-    throw new Error("运行没有到达预期状态");
   };
   /** 加一个成员（邀请链接流程）：返回能传给 request(…, as) 的登录态 */
   const addMember = async (role: "member" | "editor" | "viewer" | "admin", label = role) => {

@@ -1145,6 +1145,8 @@ async function driveOnSession(o: DurableRunInput, s: HostedSession, provider: Re
       if (today) wm.params.patch(providerSid, { prefill: todayPrefill(today) });
       else if (connect) wm.params.patch(providerSid, { prefill: connectPrefill(connect) });
       else if (fast) wm.params.patch(providerSid, { prefill: fastPrefill(fast) });
+      // 边想边取（server/engine/prefetch.ts）：上面都没代答时，模型第一轮还在想，按这句话推测要取的数先在后台取起来（只读；不等它）
+      else void import("../prefetch.ts").then((m) => m.startSpeculation(rec, o.content, new Set(initial.map((t) => t.name)))).catch((e) => warn("推测取数没发起", e));
       const sub = await startupStep("submit", () => s.submit({ content: o.content as never, runId, requestId }, prelude)).catch((e) => {
         markPlaced(false);
         throw e;

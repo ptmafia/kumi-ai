@@ -4,7 +4,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { openKumiBuild } from "@/features/home/openKumi";
 import { KIND_ICON } from "@/features/assets/assetIcon";
 import { toast } from "sonner";
-import { del } from "@/api";
+import { api, del } from "@/api";
 import type { Bootstrap, Resource } from "../../../shared/types";
 import { isOwner } from "@/app/permissions";
 import { agentsUsing, inUseReason, usageText } from "@/app/usage";
@@ -20,6 +20,7 @@ import {
   actionLabel,
   connectionDescription,
   connectionPills,
+  currentMcpHealth,
   filterConnections,
   menuConnectionActions,
   oauthHint,
@@ -29,6 +30,35 @@ import {
 } from "./model";
 import { useConnectionActions } from "./useConnectionActions";
 import { t } from "@/lib/i18n";
+import { useOAuthDone } from "./integrations/api";
+import type { McpHealthInfo } from "../../../shared/mcp-health";
+
+/**
+ * MCP 连接在运行里用到时连不上的记录（GET /mcp/health，server/mcp-health.ts）：打开页面、列表刷新、回到页面、授权完成时再取。
+ * 取不到时当作没有（不挡列表）。
+ */
+function useMcpHealth(enabled: boolean, version: unknown): Record<string, McpHealthInfo> {
+  const [health, setHealth] = useState<Record<string, McpHealthInfo>>({});
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    if (!enabled) return;
+    let live = true;
+    api<Record<string, McpHealthInfo>>("/mcp/health")
+      .then((h) => live && setHealth(h ?? {}))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [enabled, version, tick]);
+  useEffect(() => {
+    if (!enabled) return;
+    const onVisible = () => document.visibilityState === "visible" && setTick((n) => n + 1);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [enabled]);
+  useOAuthDone((m) => m.kind === "mcp" && setTick((n) => n + 1));
+  return health;
+}
 
 
 /** Sheet 的退场动画时长（src/components/ui/sheet.tsx 的 duration-base（180ms））。F5：抽屉关闭后先播完动画再卸载。 */
@@ -80,6 +110,8 @@ export function ConnectionsTab({ kind, data, refresh, routeId }: { kind: ConnKin
   // 当前抽屉有没有未保存的内容（ConnectionDrawer 的 onDirtyChange 报上来）：列表行的连接测试返回时据此决定能不能切过去（F1）
   const drawerDirty = useRef(false);
   const all = data.resources.filter((r) => r.kind === kind);
+  // 列表（资源）变了就重取：连接测试、授权后 refresh() 换了 data.resources
+  const health = useMcpHealth(kind === "mcp", data.resources);
   const list = filterConnections(all, query);
   const drawerResource = slot?.id ? (data.resources.find((r) => r.id === slot.id) ?? null) : null;
 
@@ -186,7 +218,8 @@ export function ConnectionsTab({ kind, data, refresh, routeId }: { kind: ConnKin
       ) : (
         <ul aria-label={kind === "mcp" ? t("MCP 服务") : t("工具")} className="mx-4 md:mx-8 mt-0 mb-6 list-none overflow-hidden rounded-lg border border-border-soft bg-surface p-0">
           {list.map((r) => {
-            const primary = primaryConnectionAction(r, role);
+            const h = currentMcpHealth(r, health[r.id]);
+            const primary = primaryConnectionAction(r, role, h);
             // 这一行有任何进行中的动作（包括从 ⋯ 点的）：主按钮禁用并转圈（F1.5、F7）
             const busy = (actions.busy[r.id]?.length ?? 0) > 0;
             const hint = oauthHint(r, !!actions.authStarted[r.id], role);
@@ -196,8 +229,8 @@ export function ConnectionsTab({ kind, data, refresh, routeId }: { kind: ConnKin
                 key={r.id}
                 icon={createElement(KIND_ICON[kind])}
                 name={r.name}
-                description={connectionDescription(r, actions.lastError[r.id], !owner)}
-                pills={connectionPills(r)}
+                description={connectionDescription(r, actions.lastError[r.id], !owner, h)}
+                pills={connectionPills(r, h)}
                 hint={
                   hint && (
                     <>
@@ -217,14 +250,14 @@ export function ConnectionsTab({ kind, data, refresh, routeId }: { kind: ConnKin
                 // 没有 Agent 绑定时不写「未使用」：Kumi 直接用工作空间里的 MCP 与工具（同技能页 UX 审查 #12；乔布斯评审 P2-9）
                 usage={((n) => (n ? usageText(n) : undefined))(agentsUsing(r, data.resources).length)}
                 primary={{
-                  label: actionLabel(primary, r, role),
+                  label: actionLabel(primary, r, role, h),
                   onClick: () => run(primary, r),
                   busy,
                   strong: primary === "authorize",
                 }}
-                menu={menuConnectionActions(r, role).map((a) => ({
+                menu={menuConnectionActions(r, role, h).map((a) => ({
                   key: a,
-                  label: actionLabel(a, r, role),
+                  label: actionLabel(a, r, role, h),
                   onSelect: () => run(a, r),
                   destructive: a === "delete",
                   disabled: busy && (a === "discover" || a === "authorize"),

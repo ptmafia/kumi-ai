@@ -1,0 +1,38 @@
+{
+  "wp": "WP16",
+  "items": [
+    {
+      "id": "r90-ko-1",
+      "row": 90,
+      "class": "C",
+      "lang": "ko",
+      "input": "광군제 Meta ROAS",
+      "inputKind": "user_message",
+      "expect": "ontology_pick 选场景，拿不准时把候选交给主模型，不弹多余的场景题",
+      "now": "点名的场景拿不到分，双 11 和 618 打平，弹场景题",
+      "status": "todo"
+    },
+    {
+      "id": "r151-ko-1",
+      "row": 151,
+      "class": "A",
+      "lang": "ko",
+      "input": "더블 11",
+      "inputKind": "user_message",
+      "expect": "ontology_pick 上线后删掉 TO_ZH，场景由 ontology_pick 选",
+      "now": "不加分，靠 classifier 模型路径兜底",
+      "status": "todo"
+    },
+    {
+      "id": "r151-es-1",
+      "row": 151,
+      "class": "A",
+      "lang": "es",
+      "input": "Doble 11",
+      "inputKind": "user_message",
+      "expect": "ontology_pick 上线后删掉 TO_ZH，场景由 ontology_pick 选",
+      "now": "不加分，靠 classifier 模型路径兜底",
+      "status": "todo"
+    }
+  ]
+}

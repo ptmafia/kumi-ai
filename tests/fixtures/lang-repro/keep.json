@@ -1,0 +1,49 @@
+{
+  "wp": "不改",
+  "items": [
+    {
+      "id": "r137-es-1",
+      "row": 137,
+      "class": "A",
+      "lang": "es",
+      "input": "¿Cuánto gastamos ayer en Meta?",
+      "inputKind": "user_message",
+      "expect": "保留规则：不走快速通道、交给普通模型路径，不误代答",
+      "now": "返回 no_period，skip",
+      "status": "todo"
+    },
+    {
+      "id": "r137-ko-1",
+      "row": 137,
+      "class": "A",
+      "lang": "ko",
+      "input": "어제 광고비 얼마?",
+      "inputKind": "user_message",
+      "expect": "保留规则：不走快速通道、交给普通模型路径，不误代答",
+      "now": "返回 no_period，skip",
+      "status": "todo"
+    },
+    {
+      "id": "r137-de-1",
+      "row": 137,
+      "class": "A",
+      "lang": "de",
+      "input": "Meta spend today bitte",
+      "inputKind": "user_message",
+      "expect": "保留规则：不走快速通道、交给普通模型路径，不误代答",
+      "now": "返回 extra_words「bitte」，skip",
+      "status": "todo"
+    },
+    {
+      "id": "r148-ko-1",
+      "row": 148,
+      "class": "A",
+      "lang": "ko",
+      "input": "경쟁사 가격",
+      "inputKind": "other",
+      "expect": "保留规则",
+      "now": "不建议模板，缺「毛利 ROAS」等",
+      "status": "todo"
+    }
+  ]
+}

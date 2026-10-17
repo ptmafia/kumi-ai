@@ -1,0 +1,38 @@
+{
+  "wp": "WP19",
+  "items": [
+    {
+      "id": "r97-ko-1",
+      "row": 97,
+      "class": "B",
+      "lang": "ko",
+      "input": "Meta 주가",
+      "inputKind": "other",
+      "expect": "标题里出现原文没有的「股价」等说法时丢弃（规则快路 + 提示词约束）",
+      "now": "照样写进标题",
+      "status": "todo"
+    },
+    {
+      "id": "r97-de-1",
+      "row": 97,
+      "class": "B",
+      "lang": "de",
+      "input": "Aktienkurs von Meta",
+      "inputKind": "other",
+      "expect": "标题里出现原文没有的「股价」等说法时丢弃（规则快路 + 提示词约束）",
+      "now": "照样写进标题",
+      "status": "todo"
+    },
+    {
+      "id": "r107-es-1",
+      "row": 107,
+      "class": "C",
+      "lang": "es",
+      "input": "Título: Gasto de Meta",
+      "inputKind": "other",
+      "expect": "标题改为结构化输出，不带「标题：」前缀",
+      "now": "前缀原样留在标题里",
+      "status": "todo"
+    }
+  ]
+}

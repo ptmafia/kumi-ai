@@ -197,7 +197,8 @@
 | GET | /skills/:id/content?path=… | 读技能文件文本 |
 | GET | /skills/:id/file?path=… | 下载技能文件 |
 | GET | /skills/:id/download | 下载完整技能 ZIP |
-| POST | /mcp/:id/discover | 连接 MCP、发现工具（所有者） |
+| POST | /mcp/:id/discover | 连接 MCP、发现工具（所有者）；成功清掉 / 失败写入这个连接的 `mcp_health` |
+| GET | /mcp/health | 本空间里最近一次连不上的 MCP 连接：`{ [mcpId]: { problem: "auth" \| "unreachable", reason, failedAt } }`（连上了就没有这一项；只给本空间、调用者看得到的连接） |
 | POST | /mcp/:id/authorize | 发起 MCP OAuth，返回授权地址（所有者）；可带 `{ returnTo }`（站内 `#/…`，回调页「回到 Kumi」回到这里） |
 | GET | /mcp/oauth/callback | MCP OAuth 回调；结果是回调页（server/oauth-page.ts） |
 

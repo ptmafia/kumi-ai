@@ -192,6 +192,29 @@ test("compute_metric 带对比期（结果的 previous）：#/previous/… 与�
   assert.equal(periodProblems(table("previous", "value"), lk).length, 2);
 });
 
+test("声明写法不对不退回：期间写成字符串能认就改成 { from, to }、认不出（last_week / 上周）就去掉；_date 不是日期、_role 不是 total 的去掉；按日期分组的日期不当对象名", async () => {
+  const { prepareCardArgs } = await import("../shared/cards/schema.ts");
+  const raw = {
+    type: "table",
+    title: "x",
+    compare: "上周",
+    data: {
+      columns: [{ key: "a", label: "a", type: "number", period: "2026-10-05..2026-10-11" }, { key: "b", label: "b", type: "number", period: "last_week" }, { key: "c", label: "c", type: "number", period: "2026-10-18" }],
+      rows: [{ a: 1, b: 2, c: 3, _date: "10/5", _role: "item" }, { a: 1, b: 2, c: 3, _role: "total" }],
+    },
+  };
+  const p = parseCardSpec(prepareCardArgs(raw));
+  assert.ok(p.ok, p.ok ? "" : p.error);
+  const d = (p as any).spec.data;
+  assert.deepEqual(d.columns.map((c: any) => c.period ?? null), [LAST.period, null, { from: "2026-10-18", to: "2026-10-18" }]);
+  assert.equal((p as any).spec.compare, undefined);
+  assert.deepEqual(Object.keys(d.rows[0]).sort(), ["a", "b", "c"]);
+  assert.equal(d.rows[1]._role, "total");
+  const { rowLabelProblems } = await import("../shared/cards/card-text.ts");
+  const card = spec({ type: "table", title: "x", data: { columns: [{ key: "d", label: "d", type: "text" }, { key: "v", label: "v", type: "number" }], rows: [{ d: "10-12 / 10-05", v: { $ref: "a#/rows/0/value" } }] } });
+  assert.deepEqual(rowLabelProblems(card, lookup), []);
+});
+
 test("界面：副标题后面按界面语言写声明的对比期间", async () => {
   const { subtitleText } = await import("../src/features/cards/CardView.tsx");
   const { setLocaleInPlace: setLocale } = await import("../src/lib/i18n.ts");

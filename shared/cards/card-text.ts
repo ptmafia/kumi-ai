@@ -24,7 +24,9 @@ function rowTitles(row: unknown): string[] {
     if (typeof v === "string" && v.trim()) out.push(v);
     else if (isObj(v) && typeof v.title === "string" && v.title.trim()) out.push(v.title);
   };
-  if (isObj(row.group)) for (const v of Object.values(row.group)) take(v);
+  // 按日期分组的日期不当对象名：哪一行是哪天按日期核对（shared/cards/declared.ts 的 rowDateProblems），
+  // 行名里写了「10-05（周一）」「10-12 / 10-05」不再被当成挂错了对象（稳定性对照 WP5 第 8–10 轮）
+  if (isObj(row.group)) for (const [k, v] of Object.entries(row.group)) if (k !== "date") take(v);
   take(row.title);
   take(row.name);
   return out;

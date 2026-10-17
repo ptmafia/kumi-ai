@@ -427,5 +427,45 @@ export function prepareCardArgs(raw: unknown): unknown {
       }
     }
   for (const k of ["sources", "actions"]) if (typeof out[k] === "string") out[k] = parseJsonString(k, out[k] as string, "array");
+  lenientDeclarations(out);
   return out;
+}
+
+/** 「2026-10-05..2026-10-11」「2026-10-05 to 2026-10-11」「2026-10-18」这类写成字符串的期间 → { from, to }；认不出 null */
+function isoRangeOf(v: unknown): { from: string; to: string } | null {
+  if (isObject(v)) return typeof v.from === "string" && typeof v.to === "string" && isYmd(v.from) && isYmd(v.to) && v.from <= v.to ? { from: v.from, to: v.to } : null;
+  if (typeof v !== "string") return null;
+  // 结构：只认 ISO 日期（YYYY-MM-DD）本身，两个日期之间写什么都行
+  const ds = v.match(/\d{4}-\d{2}-\d{2}/g) ?? [];
+  const [from, to] = ds.length === 1 ? [ds[0], ds[0]] : ds.length === 2 ? ds : [];
+  return from && to && isYmd(from) && isYmd(to) && from <= to ? { from, to } : null;
+}
+
+/**
+ * 声明字段写法不对时宽容处理，不为它退回一轮（服务端能从引用补，见 shared/cards/declared.ts 的 inferDeclarations）：
+ * 期间写成字符串的能认就改成 { from, to }、认不出（「last_week」「上周」）就去掉；行里 `_date` 不是 YYYY-MM-DD、`_role` 不是 total 的去掉。
+ * 就地改 raw（prepareCardArgs 的副本）
+ */
+function lenientDeclarations(out: Record<string, unknown>): void {
+  const fixPeriod = (o: Record<string, unknown>, k: string) => {
+    if (!(k in o)) return;
+    const r = isoRangeOf(o[k]);
+    if (r) o[k] = r;
+    else delete o[k];
+  };
+  fixPeriod(out, "compare");
+  const d = isObject(out.data) ? (out.data as Record<string, unknown>) : null;
+  if (!d) return;
+  for (const list of [d.columns, d.series, d.items])
+    for (const c of Array.isArray(list) ? list : []) {
+      if (!isObject(c)) continue;
+      fixPeriod(c, "period");
+      if (isObject(c.compare)) fixPeriod(c.compare, "period");
+      if ("field" in c && (typeof c.field !== "string" || !c.field)) delete c.field;
+    }
+  for (const r of Array.isArray(d.rows) ? d.rows : []) {
+    if (!isObject(r)) continue;
+    if (ROW_DATE_KEY in r && !(typeof r[ROW_DATE_KEY] === "string" && isYmd(r[ROW_DATE_KEY]))) delete r[ROW_DATE_KEY];
+    if (ROW_ROLE_KEY in r && !(CARD_ROW_ROLES as readonly unknown[]).includes(r[ROW_ROLE_KEY])) delete r[ROW_ROLE_KEY];
+  }
 }

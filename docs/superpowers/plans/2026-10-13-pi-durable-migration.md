@@ -361,6 +361,40 @@
   - 成本估算（上表的数字就是这项测试打印出来的）。
 - 命令：`node --import tsx --test tests/durable-classifier.test.ts`（纯函数，不碰数据库，sqlite / pg 结果相同）。
 
+### R9 补充：用真实 Jev 实测（2026-10-17，分支 eval/jev-decisions）
+
+详细数据、脚本和标注规则见 `docs/product-review/jev-decisions/README.md`。这次用的模型是 OpenRouter 上的 `typesafe/jev-1.14-20261014`，key 是用户自己的 openrouter 连接。
+
+**本体选择的门槛检查**：12 个候选场景，153 条标注，其中 113 条是真实问法。
+
+| 门槛 | 结果 | 是否达到 |
+|---|---|---|
+| 准确率比关键词高 ≥ 10 个百分点 | Jev 85.0%，关键词 54.9%，高 30 个百分点 | 达到 |
+| 选错不多于关键词 | Jev 4 次（调阈值后 1 次），关键词 18 次 | 达到 |
+| p95 < 300 ms | p95 434–519 ms，偶有数秒的长尾；没有一次低于 300 ms | **没达到** |
+
+- 准确率要靠 v2 提示：每个候选的说明里写上指标 / 类型叫法和时间段。原来 `ontologyPickContext` 的写法（v1）只有 68.6%，选错 10 次。
+- 结论从「条件用」细化为**条件接**：
+  - 预算改成约 600 ms，在 `submit` 前并行发起；
+  - 候选 ≤ 12 个，说明按 v2 写；
+  - 阈值 pick 0.8 / margin 0.1 / ask 0.1；
+  - 拿不准、超时、出错一律退回关键词。
+- 延迟大部分花在 OpenRouter 和 TypeSafe 的服务端（被拒的请求往返就约 230 ms），换部署位置省不下多少。TypeSafe 直连没测。
+
+**其余用途**：
+- 回答校验里的「写给模型的指令外露」**建议接**：规则 OR Jev 的召回从 25.8% 提到 96.8%，而且不在首字时间的关键路径上。
+- 智能路由（要不要升档）**条件接**：留出集上 deep 精确率 100%、召回 94%。前提是先在主模型上 A/B，证明升档确实有用。
+- 快速通道识别、记忆定义判断、复述来源、数字一致、自动批准门：**不接**。理由见 README。
+- 用户明确不考虑中国区。关键词和规则仍然保留，作用只是 Jev 超时、出错、拿不准时的兜底。
+
+### R9 接入：本体选择（2026-10-17，分支 feat/jev-ontology-pick）
+
+- 按上面的条件接入：目录模式、关键词命中的场景不是都被点名说中时问 Jev（`typesafe/jev-1.14`，`KUMI_JEV_MODEL` 可改），候选 ≤ 12、v2 写法（说明改英文、名称保留原文）、阈值 0.8 / 0.1 / 0.1、预算 600ms；只改 `ontology_hint` 用的相关场景。按语言无关理解设计（2026-10-17）：拿不准、超时、出错、没有分类器时**交给主模型**（提示里列候选），不再退回关键词；封装成决策服务 `server/engine/decide/`，开关 `KUMI_DECIDE_ONTOLOGY_PICK=on|shadow|off`（`KUMI_DECIDE=off`、`KUMI_JEV_PICK=off` 也关）。
+- 预算从 300ms 改为 600ms；R9 第 (c) 条「只在 global 区」按用户决定不再区分（平台托管只在 global 区有 Key，其余用工作空间自己的 OpenRouter 连接）。
+- 平台托管分类器 provider：`kumi-catalog.ts` 的 `kumiClassify`（`KUMI_MODEL_KEY_OPENROUTER`），没有时用运行的 / 工作空间的 OpenRouter 连接；计量来源 `intent`（「意图判断」）。
+- 接入时补的两处：分群的叫法进候选说明（评估里的主要漏判「高潜活动」）；冷连接与启动时事件循环被占住造成的假超时（专用长连接 + 预热 + 预算到点先让出事件循环）。
+- 数据：`docs/product-review/jev-decisions/README.md`「a 项接入」、`docs/product-review/stability-jev-pick/report.md`。
+
 ---
 
 ## 附：原型批验证记录（2026-10-13）

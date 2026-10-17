@@ -18,6 +18,7 @@ import { actionObjectSchema, actionSchema, constraintSchema, groupingRuleSchema,
 import { validateDef, type ValidateOptions } from "./validate.ts";
 import { scopedLint } from "./lint.ts";
 import { inferFormat } from "./upgrade.ts";
+import { PERIOD_PRESETS } from "./time.ts";
 import { findType, parseName, refChoices, type NameScope } from "./names.ts";
 import { CHANGE_KINDS as KINDS, isMetricReuse, type ChangeOp, type MetricDef, type ObjectTypeDef, type OntologyDef } from "./types.ts";
 import type { Issue } from "./issues.ts";
@@ -180,6 +181,19 @@ export function splitExtensionBatches(changes: unknown[]): unknown[] {
     const { properties: _p, ...rest } = raw.value;
     void rest;
     return props.map((p) => ({ ...raw, name: typeof p.name === "string" && p.name ? p.name : raw.name, value: p }));
+  });
+}
+
+/**
+ * 一条引用（kind: uses）里写了一组类型（value: ["order", "shop"]，fix/build-from-pack 复测 ds D2：name 写成了一个不存在的名字）：
+ * 拆成每个类型一条引用，name 就是类型名。没有这种写法时原样（不改传入的数组）。
+ */
+export function splitUsesLists(changes: unknown[]): unknown[] {
+  return changes.flatMap((raw) => {
+    if (!isObj(raw) || raw.kind !== "uses" || !Array.isArray(raw.value)) return [raw];
+    const names = [...new Set((raw.value as unknown[]).filter((x): x is string => typeof x === "string" && !!x.trim()).map((x) => x.trim()))];
+    if (!names.length) return [raw];
+    return names.map((n) => ({ ...raw, name: n, value: n }));
   });
 }
 
@@ -390,6 +404,10 @@ export function completeChange(c: ChangeOp, ctx: CompleteContext): { change: Cha
     if (v.variantOf && (typeof v.variantLabel !== "string" || !v.variantLabel.trim()) && paren) {
       v.variantLabel = paren;
       filled.push(`指标「${c.name}」的口径名 variantLabel（标题括号里的「${paren}」）`);
+    } else if (v.variantOf && (typeof v.variantLabel !== "string" || !v.variantLabel.trim()) && typeof v.title === "string" && v.title.trim()) {
+      // 标题没有括号：口径名就用标题（fix/build-from-pack：退回里「要写口径标签」的都已经有标题，确认卡上能改）
+      v.variantLabel = v.title.trim();
+      filled.push(`指标「${c.name}」的口径名 variantLabel（用标题「${v.variantLabel}」）`);
     }
   }
   // 指标的 type 按写了哪些字段定：measure → simple，numerator + denominator → ratio，expr → derived
@@ -556,7 +574,7 @@ const HINT: Record<string, string> = {
   "segments.title": "给人看的名字，例如「高潜活动」",
   "segments.on": "分的是哪个类型：类型名（不是标题），例如 \"campaign\"",
   "segments.where": "条件表达式，例如 \"metric('platform_roas') > 3 && metric('spend') > 10000\"（metric 不写期间时按 window）",
-  "segments.window": "metric() 不写期间时看的时间段：\"last_7_days\" 这类预设，不写默认最近 7 天",
+  "segments.window": `metric() 不写期间时看的时间段，只能写其中一个：${PERIOD_PRESETS.map((p) => `"${p}"`).join(" / ")}；不写默认最近 7 天（别的天数写进条件：metric('spend', 'last_3_days')）`,
   "segments.description": "一句营销人员看得懂的话（300 字以内）",
   "actions.kind": "\"internal\"",
   "actions.op": "\"create\" / \"update\" / \"delete\" / \"link\" / \"unlink\"",
@@ -761,6 +779,21 @@ export function dimensionsFor(def: OntologyDef, scope: NameScope, typeName: stri
 const EXPR_UNKNOWN_METRIC = "第 {pos} 个字符：没有指标「{name}」";
 const EXPR_UNKNOWN_LINK = "第 {pos} 个字符：当前对象类型没有关系「{name}」";
 
+/** expr.ts 里「不认识的函数」「这里不能用 X()」的源文案 */
+const EXPR_UNKNOWN_FN = "第 {pos} 个字符：不认识的函数「{fn}」";
+const EXPR_NOT_HERE_FN = "第 {pos} 个字符：这里不能用 {fn}()";
+/** 各位置能用的函数（与 expr.ts 的 FNS / SEGMENT_FNS 一致） */
+const BASE_FNS = "len(x)、lower(x)、contains(x, '词')、startsWith(x, '词')、today()、now()、daysBetween(a, b)、coalesce(a, b)、abs(x)";
+/** 表达式用了这个位置没有的函数：按位置（度量 filter / 分群 where / 验证规则 check / 派生指标 expr）写清能用什么、要的意思该写在哪 */
+function exprFnFix(path: string, fn: string | undefined): string {
+  const head = path.split(".")[0];
+  const field = path.split(".").at(-1);
+  if (head === "segments") return `分群条件能用属性、一跳关系、${BASE_FNS}，以及 metric('指标名', '期间')、daysInRow('指标名', '<', 1)、me()（活动 / 商品还能用 stock()）；按天比较（环比、和昨天比）写不进分群，问数时直接算`;
+  if (head === "metrics" && field === "expr") return "派生指标的 expr 只能用指标名和 + - * /（例如 \"platform_conversion_value / spend\"）；环比、和昨天比这类按时间比较的不用建指标，问数时直接算（compute_metric 的 compare）";
+  const metricHint = fn === "metric" || fn === "daysInRow" ? "按指标筛（ROAS 低于 1、花费超过 1 万）不能写在这里：建一个分群（kind: \"segment\"，on 写要筛的类型，where: \"metric('platform_roas') < 1\"）；" : "";
+  return `${metricHint}「今天」写 today()；按天比较（环比、和昨天比）不用写进定义，问数时直接算。这里只能按这一行自己的属性写条件：属性名、比较（== != < > <= >=）、&& || !、in [...]、+ - * /，函数只有 ${BASE_FNS}；例如 "status == 'ACTIVE'"`;
+}
+
 /** 没有具体改法时的占位（退回文案里不写出来） */
 const GENERIC_FIX = "按这句改";
 
@@ -827,9 +860,23 @@ function fixFor(i: Issue, def: OntologyDef, scope: NameScope): string {
       return "金额指标写 currency（本体设置的币种），例如 \"CNY\"";
     case "expr": {
       // 表达式里的指标名、关系名对不上：列出能写的名字（走查 11 X2：只给通用写法，模型猜不出正确的名字）
+      if (i.message === EXPR_UNKNOWN_METRIC) {
+        // 写的是标题、而且几个指标同名（公共本体里两个「客单价」）：先列这几个，让模型按度量所在的类型挑（fix/build-from-pack）
+        const same = refChoices(def, scope, "metric").filter((c) => c.endsWith(`（${p.name}）`));
+        if (same.length > 1) return `「${p.name}」是 ${same.length} 个指标的标题：${same.join("、")}——按要看的数据挑一个，metric() 里写它的名字`;
+      }
       if (i.message === EXPR_UNKNOWN_METRIC) return `metric('指标名') 写指标名（全名、短名都行，不是标题）；能用的指标：${list(refChoices(def, scope, "metric"), 30)}`;
       if (i.message === EXPR_UNKNOWN_LINK) return unknownLinkFix(def, scope, i.path, p.name);
+      // 用了这个位置没有的函数（fix/build-from-pack：current_date、shift、isNotNull、度量 filter 里的 metric()）：写清这里能用哪些
+      if (i.message === EXPR_UNKNOWN_FN || i.message === EXPR_NOT_HERE_FN) return exprFnFix(i.path, p.fn);
       return "表达式只能用属性名、比较（== != < > <= >=）、&& || !、in [...]、+ - * /；例如 \"cost >= 0\"";
+    }
+    case "segment_metric_dimension": {
+      const own = (def.metrics ?? []).some((m) => !isMetricReuse(m) && m.name === p.metricName);
+      if (own) return `在指标「${p.metricName}」的 dimensions 里加上 "${p.on}"，和分群放在同一批提交`;
+      const m = ((scope.core?.metrics ?? []).find((x) => !isMetricReuse(x) && x.name === p.metricName) as MetricDef | undefined) ?? undefined;
+      const types = (m?.dimensions ?? []).filter((d) => !d.includes(".") && (scope.core?.types ?? []).some((t) => t.name === d));
+      return `「${p.metric}」是公共指标，不要为了分群去改它的维度。${types.length ? `它能按 ${types.map((t) => `"${t}"`).join("、")} 逐个看：分群的 on 改成其中一个` : "它不能按单个对象逐个看：换一个能按这个类型拆的指标"}，或者这个分群先不建（用户没要求分群时不用建）`;
     }
     case "bad_name":
       return "名字用英文小写字母开头，只含小写字母、数字和下划线（例如 cost_per_engagement）；中文写在 title";

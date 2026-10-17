@@ -1133,6 +1133,9 @@ async function driveOnSession(o: DurableRunInput, s: HostedSession, provider: Re
       }
     } else {
       await beforeMainSubmit?.(runId);
+      // 多个场景本体时的意图判断（server/ontology/ontology-pick.ts）：目录算出来时就发起了，这里才等结果、按它改相关场景
+      // （快速通道与隐藏提示都读改过的；没发起过时立即返回，最多等到 600ms 预算用完）
+      if (rec.tc.ontologyCatalog?.pick) await startupStep("ontologyPick", async () => (await import("../../ontology/ontology-pick.ts")).settleOntologyPick(rec.tc));
       // 首页「今天」（server/engine/today-answer.ts）：问今天要注意什么、从首页「看看 / 准备暂停」点进来——头一两轮系统代答（today_brief → 卡片 / 批量暂停）
       const { planTodayAnswer, todayPrefill } = await import("../today-answer.ts");
       const today = await startupStep("todayAnswer", () => planTodayAnswer(rec, o.content, new Set(initial.map((t) => t.name))));

@@ -177,11 +177,12 @@ const metric = {
   explain: { cacheAgeSeconds: 19, complete: true, timezone: "Asia/Shanghai" },
 } as any;
 
-test("P2-3 卡片「来源：」不写版本号（版本只在技术细节里）；给模型的出处照旧带版本", () => {
+test("P2-3 卡片「来源：」不写版本号（版本只在技术细节里）；给模型的出处也不带版本（fix/jobs-answer-text：免得回答里念出「平台口径 v1」），要版本时 versions: true", () => {
   const label = sourceLabel({ label: "计算指标", metric } as any, "zh");
   assert.doesNotMatch(label, /v\d/);
   assert.match(label, /花费 · 平台口径/);
-  assert.match(metricSourceLabel(metric, "zh"), /平台口径 v1/, "默认（服务端、给模型）不变");
+  assert.doesNotMatch(metricSourceLabel(metric, "zh"), /v\d/, "默认（服务端、给模型）也不写版本");
+  assert.match(metricSourceLabel(metric, "zh", { versions: true }), /平台口径 v1/);
   assert.match(techLine(metric, "zh"), /口径 v1 · 本体 v13/);
 });
 

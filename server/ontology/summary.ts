@@ -171,7 +171,7 @@ export function summaryRules(rt: OntologyRuntime | null, o: { reportGaps?: boole
   return [
     msg("数字一律用 compute_metric 算，不要自己加减乘除，也不要用平台自报的字段代替本体里的指标；卡片里的数字用 $ref 引用 compute_metric 的结果。"),
     msg("用户提到具体的营销活动、广告活动、客户、订单时，先用 resolve_entity 找到对象（context 传用户的原话）；coverage 为 full 时直接用第一个候选，并在回答里说明选的是哪个；partial 时用 ask_user 让用户选，不要猜；none 时照实说没找到。"),
-    msg("平台口径和自有口径不要混在一起比较；回答里写明用的是哪个口径和版本（例如「平台口径 v1」）。"),
+    msg("平台口径和自有口径不要混在一起比较；同一个指标的两种口径同时出现时，数字前写明各是哪种口径（不写版本号）；只用了一种时，口径和版本写在卡片上，正文不复述。"),
     msg("指标暂不可算、结果被截断、按币种分行、来源没连接时，照工具结果里的说明如实告诉用户，并给出下一步。"),
     msg("类型的属性、指标的完整口径、验证规则用 describe_ontology 查。"),
     msg("回答里提到类型、属性、维度、指标时用标题（例如「发布日期」「达人 · 平台」），不用英文名或字段名（publish_date、influencer.platform）；工具结果里的 title、propertyTitle、timeTitle、dimensionTitles、groupByTitles 就是标题。"),
@@ -234,7 +234,7 @@ export type CatalogEntry = {
   types: number;
   /** 目录里展示的触发词（最多 3 个） */
   triggers: string[];
-  /** 匹配用户的话用的词：[词, 权重]（名称 3、触发词 2、类型 / 指标的标题与同义词 1） */
+  /** 匹配用户的话用的词：[词, 权重]（名称 3、触发词 2、类型 / 指标 / 分群的标题与同义词 1） */
   terms: [string, number][];
 };
 
@@ -247,13 +247,15 @@ export function catalogEntries(rt: OntologyRuntime | null | undefined): CatalogE
     const explicit = [...(def.guidance ?? []).flatMap((g) => g.triggers ?? []), ...(def.constraints ?? []).flatMap((c) => c.triggers ?? [])];
     const metricWords = (def.metrics ?? []).flatMap((m) => ("reuse" in m ? [] : [(m as { title?: string }).title ?? "", ...((m as { synonyms?: string[] }).synonyms ?? [])]));
     const typeWords = (def.types ?? []).flatMap((t) => [t.title, ...(t.synonyms ?? [])]);
+    // 分群的叫法（「高潜活动」只在分群里定义）：同样按 1 分算（意图判断的候选说明也带上，评估 a 项的主要漏判）
+    const segmentWords = (def.segments ?? []).flatMap((g) => [g.title, ...(g.synonyms ?? [])]);
     const uniq = (xs: string[]) => [...new Set(xs.map((x) => x.trim()).filter(Boolean))];
     const triggers = uniq([...explicit, ...(def.metrics ?? []).flatMap((m) => (m as { synonyms?: string[] }).synonyms ?? []), ...(def.types ?? []).flatMap((t) => t.synonyms ?? [])]).slice(0, 3);
     const terms: [string, number][] = [
       [u.title, 3],
       ...(u.layer === "scenario" ? ([[u.slug, 3]] as [string, number][]) : []),
       ...uniq(explicit).map((w) => [w, 2] as [string, number]),
-      ...uniq([...metricWords, ...typeWords]).map((w) => [w, 1] as [string, number]),
+      ...uniq([...segmentWords, ...metricWords, ...typeWords]).map((w) => [w, 1] as [string, number]),
     ];
     return {
       id: u.id,
@@ -351,7 +353,7 @@ export function ontologyCatalog(ranked: CatalogEntry[], lang: Locale = "zh", o: 
     msg("这里只有目录。回答业务数据前，先用 describe_ontology 带 ontology（写上面的标识）取那一套的摘要（类型、指标、口径），再取数；目录里没列出的用 describe_ontology 带 query 找。"),
     msg("多个场景本体都可能相关、用户又没说用哪个时，先用 ask_user 让用户选（单选，每个选项写场景名和一句说明），不要自己猜。"),
     msg("同一次对话里用过不止一套本体时，query_objects、compute_metric、resolve_entity 都要写 ontology 参数。"),
-    msg("回答里写明用的是哪个本体和版本（例如「场景·双 11 投放 v3」）。"),
+    msg("用的是哪个本体、哪个版本卡片上会写，正文不复述；用的是场景本体时说清是哪次活动（例如「双 11 投放」），不写版本号。"),
     ...summaryRules(o.rt ?? null, o),
   ].map((r) => `- ${tr(r)}`);
   out.push(`## ${tr(msg("ontology-summary::规则"))}`, ...rules, "</ontology_catalog>");

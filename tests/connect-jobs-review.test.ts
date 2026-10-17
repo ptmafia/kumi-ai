@@ -128,6 +128,12 @@ test("P1-3 问到没接的平台：回答下面给「连接 TikTok」「上传�
   const chat = await start("TikTok 是什么平台");
   assert.equal((await app.request(`/sessions/${chat.sid}`)).body.runs.find((r: { id: string }) => r.id === chat.runId).connectOffer, undefined);
 
+  // 只在隐藏提示的平台表里、没有数据包的平台（微博）：服务端同样补上「连接 微博」，界面固定写一行「微博 的数据还没接入」（不靠模型写）
+  const wb = await start("上周微博投放花了多少");
+  const owb = (await app.request(`/sessions/${wb.sid}`)).body.runs.find((r: { id: string }) => r.id === wb.runId).connectOffer;
+  assert.deepEqual(owb?.offers.map((o: { label: string }) => o.label), ["微博"], JSON.stringify(owb));
+  assert.equal(owb.offers[0].prompt, "帮我接入微博的数据");
+
   // 成员不能接入：只给「上传表格」
   const member = await app.addMember("member");
   const m = await start("上周 TikTok 花了多少", member);
@@ -152,6 +158,7 @@ test("P1-3 认平台与解析：只在问数时认；最多三个；坏数据丢
 test("P1-3 界面：两个按钮；不能接入时只有上传表格", async () => {
   const { ConnectOfferBar } = await import("../src/features/conversation/ConnectOfferBar.tsx");
   const html = renderToStaticMarkup(h(ConnectOfferBar, { offers: [{ key: "tiktok", label: "TikTok", prompt: "帮我接入 TikTok 的数据", canConnect: true }], onAsk: () => {} }));
+  assert.match(html, /TikTok 的数据还没接入/);
   assert.match(html, /连接 TikTok/);
   assert.match(html, /上传表格/);
   assert.match(html, /data-connect-offer-platform="tiktok"/);

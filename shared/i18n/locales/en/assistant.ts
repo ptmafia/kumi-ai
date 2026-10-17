@@ -100,7 +100,7 @@ const dict: Record<string, string> = {
     "When several scenario ontologies could apply and the user hasn't said which, ask with ask_user first (single choice; each option gives the scenario name and one line of description). Don't guess.",
   "同一次对话里用过不止一套本体时，query_objects、compute_metric、resolve_entity 都要写 ontology 参数。":
     "Once more than one ontology has been used in this conversation, always pass the ontology parameter to query_objects, compute_metric and resolve_entity.",
-  "回答里写明用的是哪个本体和版本（例如「场景·双 11 投放 v3」）。": 'State which ontology and version you used (for example "Scenario · Singles\' Day ads v3").',
+  "用的是哪个本体、哪个版本卡片上会写，正文不复述；用的是场景本体时说清是哪次活动（例如「双 11 投放」），不写版本号。": "Which ontology and version you used is shown on the card, so don't repeat it in the text; when you used a scenario ontology, say which campaign it covers (for example \"Singles' Day ads\"), without the version number.",
   "没有本体「{name}」。ontology 参数写目录里的标识，可以用的有：{list}；目录里没有的用 describe_ontology 带 query 找":
     'There is no ontology "{name}". Use an id from the catalog for ontology. Available: {list}. For ones not in the catalog, use describe_ontology with query',
   "这次对话用过不止一套本体（{list}）：请在 ontology 参数里指明用哪个本体":

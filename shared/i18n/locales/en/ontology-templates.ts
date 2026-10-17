@@ -38,8 +38,8 @@ const dict: Record<string, string> = {
   "修改营销活动的预算。Agent 调用前会先给你确认。": "Changes an initiative's budget. The agent asks you to confirm first.",
   "新预算": "New budget",
   "金额不换算币种：不同币种的金额分开列，不加在一起。": "Amounts aren't converted: amounts in different currencies are listed separately, never added together.",
-  "平台口径和自有口径并列看、不相加：各广告平台自报的转化加起来会比店铺的实际订单多。问 ROAS 时没说口径就用平台口径，并写明「平台口径」。":
-    "Show platform-reported and our-definition figures side by side, never added: conversions reported by each ad platform add up to more than the store's actual orders. When someone asks for ROAS without a definition, use platform-reported and say so.",
+  "平台口径和自有口径并列看、不相加：各广告平台按自己的归因规则统计转化，和店铺订单口径不同。问 ROAS 时没说口径就用平台口径。":
+    "Show platform-reported and our-definition figures side by side, never added: each ad platform counts conversions by its own attribution rules, which differ from how the store counts orders. When someone asks for ROAS without a definition, use platform-reported.",
   "净销售额": "Net sales",
   "有效订单的商品金额合计（扣了折扣，不含运费和税）；不含测试单和取消单，已退款的金额没有扣掉。":
     "Total item amount of valid orders (after discounts, excluding shipping and tax); excludes test and canceled orders, and refunds aren't deducted.",

@@ -31,7 +31,7 @@ import { runOf } from "../engine/run-context";
 import { CallRefused } from "../engine/approval";
 import { checkScenarioInput, createScenario, getOntology, ontologyData } from "./defs.ts";
 import { consentCoverage } from "./consents.ts";
-import { heldCoreNote, planChangeSet, saveChangeSet, type ChangeSetArgs, type ChangeSetPlan, type HeldCore } from "./change-set.ts";
+import { heldCoreNote, planChangeSet, saveChangeSet, UnchangedChangeSet, type ChangeSetArgs, type ChangeSetPlan, type HeldCore } from "./change-set.ts";
 import { approveConfirmedChanges, canPublishOntology, changeKey, changesCard } from "./change-review.ts";
 import { markUnverifiedPreviews, sessionScenario } from "./build/session-build.ts";
 import { sessionToolResults } from "../engine/cards/sources.ts";
@@ -47,7 +47,7 @@ import type { OntologyToolKit } from "./tools.ts";
 import type { ToolContext } from "../engine/tools.ts";
 import { isDefaultCoreName } from "../../shared/ontology/core-titles.ts";
 import { prepareJsonArgs } from "../../shared/tool-args.ts";
-import { liftInlineMeasures, splitExtensionBatches, tidyChangeArg } from "../../shared/ontology/structure-check.ts";
+import { liftInlineMeasures, splitExtensionBatches, splitUsesLists, tidyChangeArg } from "../../shared/ontology/structure-check.ts";
 
 export const ONTOLOGY_CHANGE_LABELS = {
   save_ontology: "保存本体变更",
@@ -112,7 +112,7 @@ export function prepareChangeSetArgs(raw: unknown): unknown {
   const v = prepareJsonArgs(changeSetParams, raw);
   if (!v || typeof v !== "object" || Array.isArray(v) || !Array.isArray((v as { changes?: unknown }).changes)) return v;
   // 指标里直接写的度量定义提出来成同一批的度量（确认卡与执行看到的就是提出来之后的样子）
-  return { ...(v as object), changes: splitExtensionBatches(liftInlineMeasures(((v as { changes: unknown[] }).changes).map((c, i) => tidyChangeArg(c, i).value))) };
+  return { ...(v as object), changes: splitUsesLists(splitExtensionBatches(liftInlineMeasures(((v as { changes: unknown[] }).changes).map((c, i) => tidyChangeArg(c, i).value)))) };
 }
 export const changeSetParams = Type.Object({
   target: Type.Optional(Type.String({ description: "本体 id（ontology_…）；不传 = 公共本体。场景里改到公共本体的条目不随场景保存，要改公共本体就不传 target 单独提交（单独确认）" })),
@@ -178,6 +178,16 @@ export async function changesPreview(tc: ToolContext, raw: unknown, via: "assist
   // 搭建模式：运行者能发布这个本体（拆进公共本体的部分要能发布公共本体）时，确认就是评审（§3.3「同一张卡，不叠加」）
   const confirmApproves = via === "assistant" && items.some((i) => i.mustReview && i.classification !== "owner") && (await canPublishOntology(asUser(tc.ctx), plan.target.a.id)) && (!plan.core || (await canPublishOntology(asUser(tc.ctx), plan.core.a.id)));
   return { component: "ontology_changes", data: { ...plan.data, skipped: args.skip ?? [], ...(segments.length ? { segments } : {}), ...(owners.length ? { owners } : {}), ...(confirmApproves ? { confirmApproves: true } : {}) } as unknown as Record<string, unknown>, impact: [], editable, schema: changeSetParams as unknown as Record<string, unknown>, fields: {}, warnings: [] };
+}
+
+/** 这次 save_ontology 提交的内容是不是和草稿现在一样（没有要保存的）：是的话不用确认卡 */
+async function unchangedChangeSet(tc: ToolContext, raw: unknown): Promise<boolean> {
+  const prepared = prepareChangeSetArgs(raw) as ChangeSetArgs;
+  if (!prepared || !Array.isArray(prepared.changes) || !prepared.changes.length) return false;
+  if (await pendingScenarioCoreRefusal(tc, prepared)) return false;
+  const { previewNotes: _n, ...args } = await withCheckedPreviews(tc, prepared);
+  const plan = await planChangeSet(asUser(tc.ctx), args, { locale: localeOf(tc), sessionId: tc.sessionId, quiet: true });
+  return !plan.ok && !!plan.unchanged;
 }
 
 /** 同一批提交里的设置（还没保存）：预览按它们算，模板带着广告账户时不再报「本体设置里还没填」（走查 walk-final3） */
@@ -374,7 +384,7 @@ async function dropForeignPreviews(tc: ToolContext, changes: unknown[], context?
 }
 
 /** 结果里给模型看的话 */
-function resultForModel(d: OntologyChangesData, extra: { autoApplied: { v: number; count: number } | null; autoApplyError?: string; lintErrors: string[]; sole?: string | null; heldCore?: HeldCore; renamed?: string }) {
+function resultForModel(d: OntologyChangesData, extra: { autoApplied: { v: number; count: number } | null; autoApplyError?: string; lintErrors: string[]; sole?: string | null; heldCore?: HeldCore; renamed?: string; notes?: string[] }) {
   const all = [...d.groups, ...(d.split?.groups ?? [])].flatMap((g) => g.items);
   const line = (i: ChangeItem) => `${i.owner ? `${i.owner} · ` : ""}${i.title}`;
   // 拆进公共本体的条目在公共本体的「待处理」里处理（下面单独写），这里只说本体自己的
@@ -411,6 +421,8 @@ function resultForModel(d: OntologyChangesData, extra: { autoApplied: { v: numbe
   if (extra.heldCore) next.push(heldCoreNote(extra.heldCore));
   // 中文名换成了英文名：之后引用写新名字
   if (extra.renamed) next.push(extra.renamed + "。");
+  // 服务端按结构改对的写法（补进 uses、标题换成名字、去掉对不上的维度……）：之后引用照着写（fix/build-from-pack）
+  if (extra.notes?.length) next.push(`已自动处理（之后照这个写）：${extra.notes.join("；")}。`);
   const dims = all.filter((i) => i.autoDimensions?.some((d) => !d.off));
   if (dims.length) next.push(`这些指标自动加上了按单个对象拆的维度（${dims.map((i) => `${i.title}：${i.autoDimensions!.filter((d) => !d.off).map((d) => d.title).join("、")}`).join("；")}），用户能按单个对象问（「哪个达人最贵」）。`);
   if (extra.lintErrors.length) next.push(`草稿还有结构问题（发布前要改）：${extra.lintErrors.slice(0, 10).join("；")}`);
@@ -457,10 +469,15 @@ async function execChangeSet(t: ToolContext, p: ChangeSetParams, via: "assistant
   if (pendingRefusal) throw new Error(pendingRefusal);
   const checked = await withCheckedPreviews(t, p, context);
   const { previewNotes, ...args } = checked;
-  const saved = await saveChangeSet(asUser(t.ctx), args as ChangeSetArgs, { by: t.ctx.userId, via, sessionId: t.sessionId }, { locale }).catch((e: unknown) => {
+  let saved: Awaited<ReturnType<typeof saveChangeSet>>;
+  try {
+    saved = await saveChangeSet(asUser(t.ctx), args as ChangeSetArgs, { by: t.ctx.userId, via, sessionId: t.sessionId }, { locale });
+  } catch (e) {
+    // 和草稿现在一样、没有要保存的：照常返回（不是错误，也不出卡片），模型接着往下做（fix/build-from-pack）
+    if (e instanceof UnchangedChangeSet) return { content: [{ type: "text" as const, text: JSON.stringify({ saved: false, unchanged: true, next: e.message }) }] };
     // i18n-ignore：给模型看的工具错误
     throw via === "agent" && e instanceof Error && !(e instanceof ApiError) ? new Error(agentRefusal(e.message)) : e;
-  });
+  }
   // 搭建模式里能发布的人点了允许：这批必须评审的条目直接记为评审通过（确认卡就是评审，§3.3「同一张卡，不叠加」）
   let r = saved;
   const who = via === "assistant" ? await confirmer(t, toolCallId) : null;
@@ -493,7 +510,8 @@ async function execChangeSet(t: ToolContext, p: ChangeSetParams, via: "assistant
 /** 搭建模式的写入工具（save_ontology / create_scenario / show_ontology_changes）：compileOntologyBuilderTools 里接上 */
 export function compileOntologyChangeTools(tc: ToolContext, kit: OntologyToolKit): KumiTool<ToolContext>[] {
   for (const [k, v] of Object.entries(ONTOLOGY_CHANGE_LABELS)) if (k !== "propose_ontology_changes") tc.labels.set(k, v);
-  tc.approvalPolicy.set("save_ontology", () => true);
+  // 提交的内容和草稿现在一样（没有要保存的）：不出确认卡，直接执行（执行时返回「不用再保存」，不是错误；fix/build-from-pack）
+  tc.approvalPolicy.set("save_ontology", async (args?: unknown) => !(await unchangedChangeSet(tc, args).catch(() => false)));
   tc.approvalPolicy.set("create_scenario", () => true);
   tc.approvalPolicy.set("show_ontology_changes", () => false);
   kit.markIdempotent(tc, "save_ontology", false);

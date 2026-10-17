@@ -39,6 +39,11 @@ export type MeterInput = {
   at?: number;
   /** 幂等键（门槛表 L03，迁移 1758000059050）：同一个键只记一行、只扣一次；运行外的调用不给 */
   meterKey?: string | null;
+  /**
+   * 调用方已知的成本（微美元）：不在 Kumi 模型目录、价目表里没有的模型（意图判断的分类器，server/engine/intent-classifier.ts）
+   * 按调用方给的目录价算，不查 model_prices
+   */
+  costMicros?: number;
 };
 
 // ---------------- 价目表 ----------------
@@ -179,7 +184,7 @@ async function meterOnce(m: MeterInput, key: string | null): Promise<{ eventId: 
   await ensurePrices();
   const at = m.at ?? billingNow();
   const usage = { input: tokens(m.usage.input), output: tokens(m.usage.output), cacheRead: tokens(m.usage.cacheRead), cacheWrite: tokens(m.usage.cacheWrite) };
-  const cost = m.model ? costMicros(m.model, usage, at) : 0;
+  const cost = m.costMicros !== undefined ? Math.max(0, Math.ceil(m.costMicros)) : m.model ? costMicros(m.model, usage, at) : 0;
   const credits = m.managed ? creditsMilliFromCost(cost) : 0;
   const eventId = id("ue");
   let out = false;

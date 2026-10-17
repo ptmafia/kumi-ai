@@ -156,6 +156,9 @@ export function choiceMismatches(choices: MetricChoiceLike[], after: OntologyDef
       if (formula && c.backedFormulas?.includes(formula)) continue;
       const picked = score(c.picked, sides);
       if (picked.fit > 0) continue;
+      // 选的那一项没说是哪种分母（「都排除（只算正常成交的单）」这类按筛选分的题），也没有试算算出它的数：没有对不上的证据，只靠字面相像不退回
+      // （fix/build-from-pack：分子分母都带了同样的排除条件，仍因为没选的那项写了「笔数」被连退 3 次）。有试算、算法又不一样时照常比
+      if (!optionKind(c.picked) && !c.backedFormulas?.length) continue;
       const best = c.others.map((o) => ({ o, s: score(o, sides) })).filter((x) => x.s.fit >= 0).sort((a, b) => b.s.total - a.s.total)[0];
       if (best && best.s.total >= 2 && best.s.total > picked.total) out.push({ question: c.question, picked: c.picked, matched: best.o, metric: { name: m.name, title: m.title || m.name, formula: formulaOf(sides) } });
     }

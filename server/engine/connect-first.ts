@@ -12,7 +12,7 @@ import { getCurrentTools } from "@earendil-works/pi-ai";
 import type { RunRecord } from "./run-context.ts";
 import { isKumiConfig } from "../../shared/assistant.ts";
 import { splitUserContent } from "../../shared/references.ts";
-import { CONNECT_OFFER_EVENT, mentionedPlatforms, recognizePlatformNeed, standardIntegration, type ConnectOfferInfo } from "../../shared/connect-first.ts";
+import { asksForData, CONNECT_OFFER_EVENT, mentionedPlatforms, recognizePlatformNeed, standardIntegration, type ConnectOfferInfo } from "../../shared/connect-first.ts";
 import { platformLabel } from "../../shared/ontology/labels.ts";
 import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
 import type { StandardPlatform } from "../../shared/ontology/standard-actions.ts";
@@ -138,7 +138,7 @@ async function offerConnect(rec: RunRecord, content: unknown): Promise<void> {
   if (activeBuild(tc.build)) return;
   const text = textOf(content);
   // 本身就是在要接入（点了「连接 X」替你说的那句、或自己说「接入 X」）：不再给按钮
-  if (!text || /接入|连接|接通|接进来|connect|接続/i.test(text)) return;
+  if (!text || ASKS_TO_CONNECT.test(text)) return;
   const named = mentionedPlatforms(text);
   if (!named.length) return;
   const { platformSources } = await import("../ontology/packs/sources.ts");
@@ -158,6 +158,39 @@ async function offerConnect(rec: RunRecord, content: unknown): Promise<void> {
   const locale: Locale = lang === "en" ? "en" : lang === "ja" ? "ja" : "zh";
   const canConnect = buildKindsFor(rec.ctx.role).includes("integration");
   const info: ConnectOfferInfo = { v: 1, offers: missing.slice(0, 3).map((m) => ({ key: m.key, label: m.label, prompt: cjkTight(translate(locale, msg("帮我接入 {platform} 的数据"), { platform: m.label })), canConnect })) };
+  rec.connectOffer = info;
+  const { emit } = await import("../runtime.ts");
+  emit(rec.ctx, rec.runId, CONNECT_OFFER_EVENT, info);
+}
+
+/** 这句话本身就是在要接入（「连接 X」替你说的那句是 msg 源文案「帮我接入 {platform} 的数据」的译文） */
+// i18n-ignore：按用户的话认「要接入」（快路：没命中只是回答下面多一行「X 的数据还没接入」和按钮，不影响回答）
+const ASKS_TO_CONNECT = /接入|连接|接通|接进来|connect|接続/i;
+
+/**
+ * 隐藏提示认出的「问到、但空间里没有集成」的平台（server/engine/intent-hints.ts 的 missingPlatforms）：并进这次运行的「连接 X / 上传表格」，
+ * 界面在回答下面写固定的一行「X 的数据还没接入」（不靠检查模型写没写，任何语言都一样；乔布斯评审跟进 Q6-missing）。
+ * offerConnect 已经给过同一个平台（按平台名认，「抖音」与「TikTok」算同一个）就不再加；在搭建里、子运行里不给
+ */
+export async function offerMissingPlatforms(rec: RunRecord, names: string[], text: string): Promise<void> {
+  const tc = rec.tc;
+  if (!names.length || !text || !asksForData(text) || ASKS_TO_CONNECT.test(text) || rec.parentRunId || tc.ontologyEval || rec.mention?.role === "mentioned") return;
+  const { activeBuild, buildKindsFor } = await import("./build-modes.ts");
+  if (activeBuild(tc.build)) return;
+  const { MISSING_PLATFORMS } = await import("../../shared/missing-data.ts");
+  const prev = rec.connectOffer?.offers ?? [];
+  const same = (name: string, label: string) => label === name || !!MISSING_PLATFORMS.find(([n]) => n === name)?.[1].test(label);
+  const add = names.filter((n) => !prev.some((o) => same(n, o.label)));
+  if (!add.length) return;
+  const { basisLang } = await import("../ontology/basis.ts");
+  const lang = await basisLang(tc);
+  const locale: Locale = lang === "en" ? "en" : lang === "ja" ? "ja" : "zh";
+  const canConnect = buildKindsFor(rec.ctx.role).includes("integration");
+  const info: ConnectOfferInfo = {
+    v: 1,
+    offers: [...prev, ...add.map((n) => ({ key: `missing:${n}`, label: n, prompt: cjkTight(translate(locale, msg("帮我接入 {platform} 的数据"), { platform: n })), canConnect }))].slice(0, 3),
+  };
+  rec.connectOffer = info;
   const { emit } = await import("../runtime.ts");
   emit(rec.ctx, rec.runId, CONNECT_OFFER_EVENT, info);
 }

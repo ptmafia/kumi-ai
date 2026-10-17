@@ -1,5 +1,5 @@
 #!/usr/bin/env python3 -I
-# 多语言问数（能力 11，fix/reply-language）的对照表：python3 -I lang_compare.py <基线 runs.jsonl> <修后 runs.jsonl>
+# 多语言问数（能力 13，早期记录是能力 11；fix/reply-language）的对照表：python3 -I lang_compare.py <基线 runs.jsonl> <修后 runs.jsonl>
 #  - 每种写法：回答语言对的次数、数字（排名）对的次数、两样都对的次数，基线与修后并排
 #  - 失败类型：「回答语言不对」「数字不对」「排名不对」以外的（卡死、运行失败、实现细节外露……）单列
 import json, sys, collections
@@ -11,7 +11,7 @@ LANG_FAIL = "回答语言不对"
 NUM_FAIL = {"数字不对", "排名不对"}
 
 def load(p):
-    return [r for r in (json.loads(l) for l in open(p)) if r.get("cap") == 11]
+    return [r for r in (json.loads(l) for l in open(p)) if r.get("cap") in (11, 13) and str(r.get("caseId", "")).startswith("ML-")]
 APPROVE_FAIL = {"写操作没出确认卡", "批准后写入次数不对"}
 
 def stat(rows):

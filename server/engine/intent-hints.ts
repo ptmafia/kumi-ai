@@ -10,6 +10,8 @@ import { isKumiConfig } from "../../shared/assistant.ts";
 import { ONTOLOGY_HINT_END, ONTOLOGY_HINT_START, ontologyHintText } from "../ontology/kumi-scope.ts";
 import { basisField, basisInputs, basisPlacement, measuresAsMetricParts, memoryResolvedFamilies, metricPartsHint, metricsNamedBySynonym, unresolvedFamilies } from "../ontology/basis.ts";
 import { candidateScenes, coreOption, docIntent, needsSceneAsk, nowIntent, sceneNote, sceneQuestionField, writeIntent } from "../ontology/scene-ask.ts";
+import { candidateEn } from "../ontology/candidate-en.ts";
+import { normalizeText } from "../../shared/ontology/normalize-text.ts";
 import { activeBuild, buildIntentHint, explicitBuildKind } from "./build-modes.ts";
 import { foreignReplyNamesNote, glossaryFor, type TermLang } from "../../shared/ontology/term-dictionary.ts";
 import { splitUserContent } from "../../shared/references.ts";
@@ -17,6 +19,7 @@ import { assetHints } from "./workspace-assets.ts";
 import { automationHintPlan } from "../../shared/automation-intent.ts";
 import { SUBTASK_TOOL, subtaskIntent, subtaskIntentHint } from "../../shared/subtasks.ts";
 import { fastHint, fastPlanOf } from "./fast-answer.ts";
+import { MISSING_PLATFORMS } from "../../shared/missing-data.ts";
 import { todayHint, todayPlanOf } from "./today-answer.ts";
 
 const ASK_TITLE: Record<TermLang, string> = { zh: "先确认一下", en: "A quick check first", ja: "先に確認させてください" };
@@ -43,10 +46,16 @@ export async function kumiTurnHintBody(runId: string, text: string): Promise<str
   if (named.length) parts.push(`用户说的是工作空间里的${named.map((r) => `「${r.name}」（${r.kind === "table" ? "数据表" : "文件"}，id: ${r.id}）`).join("、")}：就用它回答（数据表用 query_table 查，排序、汇总都在查询里做；文件用 read_reference），不要问用哪个场景或口径，也不要用 compute_metric / query_objects 去本体取同样的数；回答里写明出处是这份资产。`);
   // 问到还没接入的平台（抖音、小红书……）：先说清缺什么、怎么补，不要先问场景或口径（门槛 C02）
   const missing = await missingPlatforms(tc, userText);
+  // 记进这次运行，回答下面由服务端固定写一行「X 的数据还没接入」并给「连接 X / 上传表格」（不检查模型写了什么）
+  rec.missingPlatforms = missing.length ? missing : undefined;
+  if (missing.length) {
+    const { offerMissingPlatforms } = await import("./connect-first.ts");
+    await offerMissingPlatforms(rec, missing, userText).catch((e) => console.warn("[intent-hints] 缺平台的按钮没发出：" + (e instanceof Error ? e.message : String(e))));
+  }
   // i18n-ignore：给模型看的提示
   if (missing.length)
     parts.push(
-      `用户问到的${missing.map((m) => `「${m}」`).join("、")}还没有接入（工作空间里没有它的系统集成）：不要问场景或口径，也不要给估算；第一句就直说这部分没有数据、缺的是哪个平台的数据，并给出怎么补——在这个对话里接入数据（start_build，接入数据），或上传它的数据表；能用现有数据回答的部分照常算并写明。`,
+      `用户问到的${missing.map((m) => `「${m}」`).join("、")}还没有接入（工作空间里没有它的系统集成）：不要问场景或口径，也不要给估算；第一句就直说这部分没有数据、缺的是哪个平台的数据，并给出怎么补——在这个对话里接入数据（start_build，接入数据），或上传它的数据表；能用现有数据回答的部分照常算并写明。回答里说明这部分没有数据（取数之前写的话会收进进度，用户看不到）；回答下面会自动出现「连接 / 上传表格」按钮。`,
     );
   if (tc.ontology && !tc.ontologyEval && !missing.length && !refs.some((r) => r.kind !== "page") && !named.length) {
     const inputs = await basisInputs(tc);
@@ -61,18 +70,25 @@ export async function kumiTurnHintBody(runId: string, text: string): Promise<str
     const relevant = tc.ontologyCatalog?.relevant ?? [];
     const sceneAsk = needsSceneAsk(tc, inputs.questions);
     // 问的是当下（今天、本周、最近）：用公共本体的实时数据（场景本体是某次大促的复盘）
-    if (relevant.length > 1 && !sceneAsk && nowIntent(userText) && !writeIntent(userText))
+    // 意图判断说「都不相关」（relevant 已清空）、关键词原本命中几个时同样提示（稳定性：不然「上周 ROAS 最差的 3 个」少了这句）
+    const pickedNone = !!tc.ontologyCatalog?.pick?.applied && !relevant.length && (tc.ontologyCatalog.pick.keyword?.length ?? 0) > 1;
+    // 意图判断拿不准 / 超时 / 出错 / 没有分类器：把候选交给模型判断，或用现成的场景提问卡反问（不退回关键词，server/ontology/ontology-pick.ts）
+    const handoff = tc.ontologyCatalog?.pick?.handoff ?? [];
+    if (handoff.length) parts.push(sceneHandoffHint(tc, handoff, lang, nowIntent(userText) && !writeIntent(userText)));
+    else if ((relevant.length > 1 || pickedNone) && !sceneAsk && nowIntent(userText) && !writeIntent(userText))
       // i18n-ignore：给模型看的提示
-      parts.push("这一条问的是当下或最近一段的数（今天、本周、上周、上个月、最近）：用公共本体（core，实时数据）按用户说的时间段取数，不用问哪个大促场景；回答写明取数时间。");
+      parts.push("这一条问的是当下或最近一段的数（今天、本周、上周、上个月、最近）：用公共本体（core，实时数据）按用户说的时间段取数，不用问哪个大促场景（取数时间卡片上会写，正文不用复述）。");
     // 只有一个场景可能相关（或这次对话已经在用其中一个）：照旧提示它
     else if (!sceneAsk && relevant.length) {
       const one = relevant.find((e) => tc.ontologyInUse?.has(e.id)) ?? (relevant.length === 1 ? relevant[0] : null);
-      const t = one ? ontologyHintText([one]) : null;
+      // 意图判断选出的就是它（不是这次对话在用的那个）时，提示写得更确定（server/ontology/ontology-pick.ts）
+      const picked = !!tc.ontologyCatalog?.pick?.applied && relevant.length === 1 && one === relevant[0];
+      const t = one ? ontologyHintText([one], { picked }) : null;
       if (t) parts.push(t.replace(ONTOLOGY_HINT_START, "").replace(ONTOLOGY_HINT_END, "").replace("（系统附上的提示，不是用户说的话。）", "").trim());
     }
     // 用同义词说出的指标（「618 的 ROI」）：点明就是这个场景（没有场景时是公共本体）里的哪个指标，不用问（门槛 J02）
     const scope = !sceneAsk ? (relevant.find((e) => tc.ontologyInUse?.has(e.id)) ?? (relevant.length === 1 ? relevant[0] : null)) : null;
-    const scopeIds = scope ? new Set([scope.id]) : !relevant.length && tc.ontology.core ? new Set([tc.ontology.core.id]) : null;
+    const scopeIds = scope ? new Set([scope.id]) : !relevant.length && !handoff.length && tc.ontology.core ? new Set([tc.ontology.core.id]) : null;
     for (const n of scopeIds ? metricsNamedBySynonym(tc.ontology, userText, scopeIds) : [])
       // i18n-ignore：给模型看的提示
       parts.push(`用户说的「${n.term}」就是${n.metric.scenarioTitle ? `「${n.metric.scenarioTitle}」里` : "公共本体里"}的指标「${n.metric.def.title}」（${n.metric.name}，本体里登记的同义词）：直接用它算，不用问指的是哪个指标；回答里写明按「${n.metric.def.title}」算。`);
@@ -139,6 +155,37 @@ export async function kumiTurnHintBody(runId: string, text: string): Promise<str
   const fast = fastPlanOf(runId);
   if (fast) parts.push(fastHint(fast));
   return parts.length ? parts.join("\n") : null;
+}
+
+/**
+ * 意图判断没能确定用哪个场景时交给模型的提示（设计 §3.4：拿不准交给主模型）：列出候选（名称保留原文 + 一句说明，有英文写法时用英文），
+ * 让模型按整句话自己判断；几个都可能时可以原样用现成的场景提问卡。不出服务端场景闸（relevant 已清空），模型选了哪个就用哪个。
+ */
+function sceneHandoffHint(tc: import("./tools.ts").ToolContext, handoff: import("../ontology/kumi-scope.ts").RankedEntry[], lang: TermLang, now: boolean): string {
+  const ws = tc.ctx.workspaceId;
+  // 用户的话里原样出现的、这套场景自己的叫法（分群、指标、对象、触发词）：是事实，写给模型看，判断交给它
+  const said = normalizeText(tc.userText ?? "");
+  const saidTerms = (e: import("../ontology/kumi-scope.ts").RankedEntry) =>
+    [...new Set(e.terms.filter(([w, weight]) => weight < 3 && normalizeText(w).length >= 2 && said.includes(normalizeText(w))).map(([w]) => w))].slice(0, 3);
+  const lines = handoff.map((e) => {
+    const en = candidateEn(ws, e);
+    const hit = saidTerms(e);
+    return `- 场景·${e.title}（${e.slug}）：${en?.description || e.description}${hit.length ? `（用户说的${hit.map((w) => `「${w}」`).join("")}是这套场景里的叫法）` : ""}`;
+  });
+  const co = coreOption(tc);
+  const args = handoff.length >= 2 ? { title: ASK_TITLE[lang], form: { type: "object", properties: { scene: sceneQuestionField(handoff, lang, co) }, required: ["scene"] } } : null;
+  // i18n-ignore：给模型看的提示
+  if (handoff.length === 1)
+    return [
+      `这一条可能要用场景本体，系统没能确定。最可能的是：`,
+      ...lines,
+      `先 describe_ontology 带 ontology="${handoff[0].slug}" 看摘要（分群、指标、对象）；用户说的东西（分群、指标、对象的叫法）在里面，就用这个场景回答，取数时 ontology 参数写 "${handoff[0].slug}"（分群用 query_objects 的 segment）${now ? "；问的是当下或最近一段的数，就用公共本体（core，实时数据）" : ""}；不在里面再看目录里别的场景或公共本体；都不相关就照常回答，不用提场景。`,
+    ].join("\n");
+  return [
+    `这一条可能要用场景本体，系统没能确定是哪一个。候选：`,
+    ...lines,
+    `按整句话判断：用户没点名、几个都可能（泛指「大促」「哪次活动」「我们的促销」）时，第一步就调用 ask_user 让用户选（先别 describe_ontology、先别取数），参数可以原样用：${JSON.stringify(args)}；整句话明确只指向其中一个时，才直接 describe_ontology 带它的标识看摘要再取数${now ? "；问的是当下或最近一段的数，就用公共本体（core，实时数据）" : ""}；都不相关就照常回答，不用提场景。`,
+  ].join("\n");
 }
 
 /**
@@ -259,20 +306,8 @@ export function kumiTurnHint(runId: string): (text: string) => Promise<string | 
   };
 }
 
-/** 常见广告 / 电商平台的叫法（三语）：用户提到、工作空间里却没有它的系统集成时算「没接」 */
-// i18n-ignore：平台名
-const PLATFORMS: [string, RegExp][] = [
-  ["抖音", /抖音|douyin|tiktok|ティックトック/i],
-  ["小红书", /小红书|xiaohongshu|rednote/i],
-  ["快手", /快手|kuaishou/i],
-  ["LINE 広告", /line ?広告|line ?广告|line ads/i],
-  ["微博", /微博|weibo/i],
-  ["B 站", /b ?站|bilibili/i],
-  ["Pinterest", /pinterest/i],
-  ["Snapchat", /snapchat/i],
-  ["LinkedIn", /linkedin/i],
-  ["Amazon Ads", /amazon ads|亚马逊广告/i],
-];
+/** 常见广告 / 电商平台的叫法（三语）：shared/missing-data.ts（运行保护核对最后的回答也用它） */
+const PLATFORMS = MISSING_PLATFORMS;
 
 /** 这句话提到、但发起人看得到的系统集成里没有的平台（按发起人本人的权限查，不用运行内部的免检身份：别人的私有集成不算接了） */
 export async function missingPlatforms(tc: { ctx: import("../store").Context }, text: string): Promise<string[]> {

@@ -305,9 +305,12 @@ export function basisPlacement(phrase: string): string {
   return `回答第一句先给结论，把「${phrase}」放进这一句的括注（例如「上周 ROAS 2.3（${phrase}）」）或紧跟的第二句；不要拿口径说明开头`;
 }
 
-/** 只有一个口径的指标：回答里写明用的是哪个口径 */
+/**
+ * 只有一个口径的指标：直接算。口径写在卡片的来源行和「怎么算的」里，正文不复述（乔布斯评审 2026-10-17 P0-3：
+ * 以前要求「回答里写明用的是这个口径」，正文就成了「（花费 · 平台口径 v1 · 实时 · 只含 Meta …）」的元数据朗读）
+ */
 export function singleBasisNote(m: RuntimeMetric, lang: TermLang): string {
-  return `这个指标只有一个口径「${displayName(m.def.title, lang)}」：直接算，回答里写明用的是这个口径`;
+  return `这个指标只有一个口径「${displayName(m.def.title, lang)}」：直接算（口径卡片上会写，正文不用复述）`;
 }
 
 /** 写进个人记忆的那句偏好（按界面语言） */

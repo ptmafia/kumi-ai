@@ -94,6 +94,8 @@ export type SafeFetchInit = RequestInit & {
   idleTimeoutMs?: number;
   /** 请求正文上限，默认 2MB（LLM 长上下文按调用放宽）。 */
   maxBodyBytes?: number;
+  /** 连接池（默认 Node 全局的，空闲 5 秒就关）：要延迟敏感、调用稀疏的出站（意图判断）传自己的长连接池 */
+  agent?: http.Agent;
 };
 // DNS resolution is checked once and pinned into the socket lookup. Redirects are never followed.
 export async function safeFetch(
@@ -149,6 +151,8 @@ export async function safeFetch(
         method: init.method || request?.method || "GET",
         headers: Object.fromEntries(headers.entries()),
         signal,
+        // 连接池只在协议对得上时用（https 的池给不了 http 地址，例如本地假服务）
+        ...(init.agent && (init.agent instanceof https.Agent) === (url.protocol === "https:") ? { agent: init.agent } : {}),
         lookup: ((_h: any, opts: any, cb: any) => {
           if (typeof opts === "function") {
             cb = opts;

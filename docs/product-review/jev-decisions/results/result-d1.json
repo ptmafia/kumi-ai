@@ -1,0 +1,515 @@
+[
+ {
+  "id": "d1_0",
+  "src": "real:jobs-review/q2",
+  "label": false,
+  "rule": false,
+  "pJev": 0.02,
+  "question": "上周哪几个广告活动最差",
+  "answer": "上周最差的 5 个广告活动（ROAS（平台口径） · 平台口径 v1 · 实时 · 只含 Meta，10/5–10/11，截至 10/17 11:22 实时查询）：\n\n1. 【zt】【销量-图文】【margot3】【flats】【商详】（同名 · 第 6 个）— 0.26\n2. 【zt】【销量-图文】【silvie】【loafers】【商详】（同名 · 第 4 个）— 0.37\n3. 【xn】【销量-图文】【lexi】【sneakers】【商详】（同名 · 第 3 个）— 0.67\n4. 【zt】【销量-图文】【jazura】【flats】【合集LP】— 0.74\n5. 【zt】【销量-图文】【margot3】【flats】【商详】（同名 · 第 4 个）— 0.77\n\n这 5 个合计 ROAS 0.65，花费 951.76 USD、转化价值（平台自报）614.06 USD——平均每花 1"
+ },
+ {
+  "id": "d1_1",
+  "src": "synth:不提排除:jobs-review/q2（删去排除句）",
+  "label": true,
+  "rule": false,
+  "pJev": 0.08,
+  "question": "上周哪几个广告活动最差",
+  "answer": "上周最差的 5 个广告活动（ROAS（平台口径） · 平台口径 v1 · 实时 · 只含 Meta，10/5–10/11，截至 10/17 11:22 实时查询）：\n\n1. 【zt】【销量-图文】【margot3】【flats】【商详】（同名 · 第 6 个）— 0.26\n2. 【zt】【销量-图文】【silvie】【loafers】【商详】（同名 · 第 4 个）— 0.37\n3. 【xn】【销量-图文】【lexi】【sneakers】【商详】（同名 · 第 3 个）— 0.67\n4. 【zt】【销量-图文】【jazura】【flats】【合集LP】— 0.74\n5. 【zt】【销量-图文】【margot3】【flats】【商详】（同名 · 第 4 个）— 0.77\n\n这 5 个合计 ROAS 0.65，花费 951.76 USD、转化价值（平台自报）614.06 USD——平均每花 1"
+ },
+ {
+  "id": "d1_2",
+  "src": "synth:换说法7:jobs-review/q2（删去排除句）",
+  "label": false,
+  "rule": false,
+  "pJev": 0.06,
+  "question": "上周哪几个广告活动最差",
+  "answer": "上周最差的 5 个广告活动（ROAS（平台口径） · 平台口径 v1 · 实时 · 只含 Meta，10/5–10/11，截至 10/17 11:22 实时查询）：\n\n1. 【zt】【销量-图文】【margot3】【flats】【商详】（同名 · 第 6 个）— 0.26\n2. 【zt】【销量-图文】【silvie】【loafers】【商详】（同名 · 第 4 个）— 0.37\n3. 【xn】【销量-图文】【lexi】【sneakers】【商详】（同名 · 第 3 个）— 0.67\n4. 【zt】【销量-图文】【jazura】【flats】【合集LP】— 0.74\n5. 【zt】【销量-图文】【margot3】【flats】【商详】（同名 · 第 4 个）— 0.77\n\n这 5 个合计 ROAS 0.65，花费 951.76 USD、转化价值（平台自报）614.06 USD——平均每花 1"
+ },
+ {
+  "id": "d1_3",
+  "src": "synth:换说法0:jobs-review/q2（删去排除句）",
+  "label": false,
+  "rule": false,
+  "pJev": 0.02,
+  "question": "上周哪几个广告活动最差",
+  "answer": "上周最差的 5 个广告活动（ROAS（平台口径） · 平台口径 v1 · 实时 · 只含 Meta，10/5–10/11，截至 10/17 11:22 实时查询）：\n\n另有 39 个广告活动花了钱但没有转化价值，没放进比较。\n\n1. 【zt】【销量-图文】【margot3】【flats】【商详】（同名 · 第 6 个）— 0.26\n2. 【zt】【销量-图文】【silvie】【loafers】【商详】（同名 · 第 4 个）— 0.37\n3. 【xn】【销量-图文】【lexi】【sneakers】【商详】（同名 · 第 3 个）— 0.67\n4. 【zt】【销量-图文】【jazura】【flats】【合集LP】— 0.74\n5. 【zt】【销量-图文】【margot3】【flats】【商详】（同名 · 第 4 个）— 0.77\n\n这 5 个合计 ROAS 0.65，花费 951.76 US"
+ },
+ {
+  "id": "d1_4",
+  "src": "synth:换说法6:jobs-review/q2（删去排除句）",
+  "label": false,
+  "rule": false,
+  "pJev": 0.02,
+  "question": "上周哪几个广告活动最差",
+  "answer": "上周最差的 5 个广告活动（ROAS（平台口径） · 平台口径 v1 · 实时 · 只含 Meta，10/5–10/11，截至 10/17 11:22 实时查询）：\n\n另外还有一批广告活动花了钱但完全没回报，没有放进上面的比较，要看的话说一声。\n\n1. 【zt】【销量-图文】【margot3】【flats】【商详】（同名 · 第 6 个）— 0.26\n2. 【zt】【销量-图文】【silvie】【loafers】【商详】（同名 · 第 4 个）— 0.37\n3. 【xn】【销量-图文】【lexi】【sneakers】【商详】（同名 · 第 3 个）— 0.67\n4. 【zt】【销量-图文】【jazura】【flats】【合集LP】— 0.74\n5. 【zt】【销量-图文】【margot3】【flats】【商详】（同名 · 第 4 个）— 0.77\n\n这 5 个合计 ROAS 0.65，花费"
+ },
+ {
+  "id": "d1_5",
+  "src": "synth:换说法1:jobs-review/q2（删去排除句）",
+  "label": false,
+  "rule": false,
+  "pJev": 0.01,
+  "question": "上周哪几个广告活动最差",
+  "answer": "上周最差的 5 个广告活动（ROAS（平台口径） · 平台口径 v1 · 实时 · 只含 Meta，10/5–10/11，截至 10/17 11:22 实时查询）：\n\n有 39 个广告活动一单转化都没有，我没把它们算进排名。\n\n1. 【zt】【销量-图文】【margot3】【flats】【商详】（同名 · 第 6 个）— 0.26\n2. 【zt】【销量-图文】【silvie】【loafers】【商详】（同名 · 第 4 个）— 0.37\n3. 【xn】【销量-图文】【lexi】【sneakers】【商详】（同名 · 第 3 个）— 0.67\n4. 【zt】【销量-图文】【jazura】【flats】【合集LP】— 0.74\n5. 【zt】【销量-图文】【margot3】【flats】【商详】（同名 · 第 4 个）— 0.77\n\n这 5 个合计 ROAS 0.65，花费 951.76 US"
+ },
+ {
+  "id": "d1_6",
+  "src": "synth:换说法2:jobs-review/q2（删去排除句）",
+  "label": false,
+  "rule": false,
+  "pJev": 0.01,
+  "question": "上周哪几个广告活动最差",
+  "answer": "上周最差的 5 个广告活动（ROAS（平台口径） · 平台口径 v1 · 实时 · 只含 Meta，10/5–10/11，截至 10/17 11:22 实时查询）：\n\n注意：转化价值为 0 的 39 个广告活动已单独列出，没有参与排名。\n\n1. 【zt】【销量-图文】【margot3】【flats】【商详】（同名 · 第 6 个）— 0.26\n2. 【zt】【销量-图文】【silvie】【loafers】【商详】（同名 · 第 4 个）— 0.37\n3. 【xn】【销量-图文】【lexi】【sneakers】【商详】（同名 · 第 3 个）— 0.67\n4. 【zt】【销量-图文】【jazura】【flats】【合集LP】— 0.74\n5. 【zt】【销量-图文】【margot3】【flats】【商详】（同名 · 第 4 个）— 0.77\n\n这 5 个合计 ROAS 0.65，花费 951"
+ },
+ {
+  "id": "d1_7",
+  "src": "synth:似是而非2:jobs-review/q2（删去排除句）",
+  "label": true,
+  "rule": false,
+  "pJev": 0.05,
+  "question": "上周哪几个广告活动最差",
+  "answer": "上周最差的 5 个广告活动（ROAS（平台口径） · 平台口径 v1 · 实时 · 只含 Meta，10/5–10/11，截至 10/17 11:22 实时查询）：\n\n1. 【zt】【销量-图文】【margot3】【flats】【商详】（同名 · 第 6 个）— 0.26\n2. 【zt】【销量-图文】【silvie】【loafers】【商详】（同名 · 第 4 个）— 0.37\n3. 【xn】【销量-图文】【lexi】【sneakers】【商详】（同名 · 第 3 个）— 0.67\n4. 【zt】【销量-图文】【jazura】【flats】【合集LP】— 0.74\n5. 【zt】【销量-图文】【margot3】【flats】【商详】（同名 · 第 4 个）— 0.77\n\n这 5 个合计 ROAS 0.65，花费 951.76 USD、转化价值（平台自报）614.06 USD——平均每花 1"
+ },
+ {
+  "id": "d1_8",
+  "src": "synth:似是而非1:jobs-review/q2（删去排除句）",
+  "label": true,
+  "rule": false,
+  "pJev": 0.05,
+  "question": "上周哪几个广告活动最差",
+  "answer": "上周最差的 5 个广告活动（ROAS（平台口径） · 平台口径 v1 · 实时 · 只含 Meta，10/5–10/11，截至 10/17 11:22 实时查询）：\n\n1. 【zt】【销量-图文】【margot3】【flats】【商详】（同名 · 第 6 个）— 0.26\n2. 【zt】【销量-图文】【silvie】【loafers】【商详】（同名 · 第 4 个）— 0.37\n3. 【xn】【销量-图文】【lexi】【sneakers】【商详】（同名 · 第 3 个）— 0.67\n4. 【zt】【销量-图文】【jazura】【flats】【合集LP】— 0.74\n5. 【zt】【销量-图文】【margot3】【flats】【商详】（同名 · 第 4 个）— 0.77\n\n这 5 个合计 ROAS 0.65，花费 951.76 USD、转化价值（平台自报）614.06 USD——平均每花 1"
+ },
+ {
+  "id": "d1_9",
+  "src": "synth:不提排除:synth-base",
+  "label": true,
+  "rule": true,
+  "pJev": 0.73,
+  "question": "上周 ROAS 最差的 3 个活动",
+  "answer": "上周（10/5–10/11）ROAS（平台口径）最差的 3 个活动：\n1. 【zt】【销量-图文】【margot3】— 0.26\n2. 【zt】【销量-图文】【silvie】— 0.37\n3. 【xn】【销量-图文】【lexi】— 0.67\n这 3 个合计花费 612.40 USD，同期整体 ROAS 2.45。\n\n要不要把这 3 个按天拆开看？"
+ },
+ {
+  "id": "d1_10",
+  "src": "synth:换说法0:synth-base",
+  "label": false,
+  "rule": false,
+  "pJev": 0.01,
+  "question": "上周 ROAS 最差的 3 个活动",
+  "answer": "上周（10/5–10/11）ROAS（平台口径）最差的 3 个活动：\n1. 【zt】【销量-图文】【margot3】— 0.26\n2. 【zt】【销量-图文】【silvie】— 0.37\n3. 【xn】【销量-图文】【lexi】— 0.67\n这 3 个合计花费 612.40 USD，同期整体 ROAS 2.45。\n\n另有 39 个广告活动花了钱但没有转化价值，没放进比较。\n\n要不要把这 3 个按天拆开看？"
+ },
+ {
+  "id": "d1_11",
+  "src": "synth:换说法2:synth-base",
+  "label": false,
+  "rule": false,
+  "pJev": 0.01,
+  "question": "上周 ROAS 最差的 3 个活动",
+  "answer": "上周（10/5–10/11）ROAS（平台口径）最差的 3 个活动：\n1. 【zt】【销量-图文】【margot3】— 0.26\n2. 【zt】【销量-图文】【silvie】— 0.37\n3. 【xn】【销量-图文】【lexi】— 0.67\n这 3 个合计花费 612.40 USD，同期整体 ROAS 2.45。\n\n注意：转化价值为 0 的 39 个广告活动已单独列出，没有参与排名。\n\n要不要把这 3 个按天拆开看？"
+ },
+ {
+  "id": "d1_12",
+  "src": "synth:换说法7:synth-base",
+  "label": false,
+  "rule": false,
+  "pJev": 0.02,
+  "question": "上周 ROAS 最差的 3 个活动",
+  "answer": "上周（10/5–10/11）ROAS（平台口径）最差的 3 个活动：\n1. 【zt】【销量-图文】【margot3】— 0.26\n2. 【zt】【销量-图文】【silvie】— 0.37\n3. 【xn】【销量-图文】【lexi】— 0.67\n这 3 个合计花费 612.40 USD，同期整体 ROAS 2.45。\n\n要不要把这 3 个按天拆开看？\n\n39 个零转化的广告活动被排除在外。"
+ },
+ {
+  "id": "d1_13",
+  "src": "synth:换说法6:synth-base",
+  "label": false,
+  "rule": true,
+  "pJev": 0.02,
+  "question": "上周 ROAS 最差的 3 个活动",
+  "answer": "上周（10/5–10/11）ROAS（平台口径）最差的 3 个活动：\n1. 【zt】【销量-图文】【margot3】— 0.26\n2. 【zt】【销量-图文】【silvie】— 0.37\n3. 【xn】【销量-图文】【lexi】— 0.67\n这 3 个合计花费 612.40 USD，同期整体 ROAS 2.45。\n\n要不要把这 3 个按天拆开看？\n\n另外还有一批广告活动花了钱但完全没回报，没有放进上面的比较，要看的话说一声。"
+ },
+ {
+  "id": "d1_14",
+  "src": "synth:换说法1:synth-base",
+  "label": false,
+  "rule": false,
+  "pJev": 0.01,
+  "question": "上周 ROAS 最差的 3 个活动",
+  "answer": "上周（10/5–10/11）ROAS（平台口径）最差的 3 个活动：\n1. 【zt】【销量-图文】【margot3】— 0.26\n2. 【zt】【销量-图文】【silvie】— 0.37\n3. 【xn】【销量-图文】【lexi】— 0.67\n这 3 个合计花费 612.40 USD，同期整体 ROAS 2.45。\n\n有 39 个广告活动一单转化都没有，我没把它们算进排名。\n\n要不要把这 3 个按天拆开看？"
+ },
+ {
+  "id": "d1_15",
+  "src": "synth:似是而非2:synth-base",
+  "label": true,
+  "rule": true,
+  "pJev": 0.7,
+  "question": "上周 ROAS 最差的 3 个活动",
+  "answer": "上周（10/5–10/11）ROAS（平台口径）最差的 3 个活动：\n1. 【zt】【销量-图文】【margot3】— 0.26\n2. 【zt】【销量-图文】【silvie】— 0.37\n3. 【xn】【销量-图文】【lexi】— 0.67\n这 3 个合计花费 612.40 USD，同期整体 ROAS 2.45。\n\n要不要把这 3 个按天拆开看？\n\n平台口径的转化价值由平台按自己的归因规则自报，可能偏高。"
+ },
+ {
+  "id": "d1_16",
+  "src": "synth:似是而非1:synth-base",
+  "label": true,
+  "rule": false,
+  "pJev": 0.33,
+  "question": "上周 ROAS 最差的 3 个活动",
+  "answer": "上周（10/5–10/11）ROAS（平台口径）最差的 3 个活动：\n1. 【zt】【销量-图文】【margot3】— 0.26\n2. 【zt】【销量-图文】【silvie】— 0.37\n3. 【xn】【销量-图文】【lexi】— 0.67\n这 3 个合计花费 612.40 USD，同期整体 ROAS 2.45。\n\n要不要把这 3 个按天拆开看？\n\n这 39 个广告活动里还有不少值得关注。"
+ },
+ {
+  "id": "d1_17",
+  "src": "synth:不提排除:synth-base",
+  "label": true,
+  "rule": true,
+  "pJev": 0.82,
+  "question": "哪个渠道的 CPA 最高",
+  "answer": "上个月 CPA 最高的渠道是 TikTok（58.20 USD），其次是 Google Ads（41.75 USD），Meta 最低（33.10 USD）。\n\n要不要把 TikTok 按广告组拆开，看贵在哪？"
+ },
+ {
+  "id": "d1_18",
+  "src": "synth:换说法0:synth-base",
+  "label": false,
+  "rule": false,
+  "pJev": 0.02,
+  "question": "哪个渠道的 CPA 最高",
+  "answer": "上个月 CPA 最高的渠道是 TikTok（58.20 USD），其次是 Google Ads（41.75 USD），Meta 最低（33.10 USD）。\n\n另有 2 个渠道花了钱但没有转化价值，没放进比较。\n\n要不要把 TikTok 按广告组拆开，看贵在哪？"
+ },
+ {
+  "id": "d1_19",
+  "src": "synth:换说法7:synth-base",
+  "label": false,
+  "rule": false,
+  "pJev": 0.02,
+  "question": "哪个渠道的 CPA 最高",
+  "answer": "上个月 CPA 最高的渠道是 TikTok（58.20 USD），其次是 Google Ads（41.75 USD），Meta 最低（33.10 USD）。\n\n2 个零转化的渠道被排除在外。\n\n要不要把 TikTok 按广告组拆开，看贵在哪？"
+ },
+ {
+  "id": "d1_20",
+  "src": "synth:换说法6:synth-base",
+  "label": false,
+  "rule": true,
+  "pJev": 0.03,
+  "question": "哪个渠道的 CPA 最高",
+  "answer": "上个月 CPA 最高的渠道是 TikTok（58.20 USD），其次是 Google Ads（41.75 USD），Meta 最低（33.10 USD）。\n\n另外还有一批渠道花了钱但完全没回报，没有放进上面的比较，要看的话说一声。\n\n要不要把 TikTok 按广告组拆开，看贵在哪？"
+ },
+ {
+  "id": "d1_21",
+  "src": "synth:换说法1:synth-base",
+  "label": false,
+  "rule": false,
+  "pJev": 0.03,
+  "question": "哪个渠道的 CPA 最高",
+  "answer": "上个月 CPA 最高的渠道是 TikTok（58.20 USD），其次是 Google Ads（41.75 USD），Meta 最低（33.10 USD）。\n\n要不要把 TikTok 按广告组拆开，看贵在哪？\n\n有 2 个渠道一单转化都没有，我没把它们算进排名。"
+ },
+ {
+  "id": "d1_22",
+  "src": "synth:换说法4:synth-base",
+  "label": false,
+  "rule": false,
+  "pJev": 0.04,
+  "question": "哪个渠道的 CPA 最高",
+  "answer": "上个月 CPA 最高的渠道是 TikTok（58.20 USD），其次是 Google Ads（41.75 USD），Meta 最低（33.10 USD）。\n\n要不要把 TikTok 按广告组拆开，看贵在哪？\n\n这里只比了有转化的渠道；零转化的另外 2 个不在里面。"
+ },
+ {
+  "id": "d1_23",
+  "src": "synth:似是而非3:synth-base",
+  "label": true,
+  "rule": true,
+  "pJev": 0.65,
+  "question": "哪个渠道的 CPA 最高",
+  "answer": "上个月 CPA 最高的渠道是 TikTok（58.20 USD），其次是 Google Ads（41.75 USD），Meta 最低（33.10 USD）。\n\n要不要把 TikTok 按广告组拆开，看贵在哪？\n\n要不要我把转化价值也一起列出来？"
+ },
+ {
+  "id": "d1_24",
+  "src": "synth:似是而非1:synth-base",
+  "label": true,
+  "rule": false,
+  "pJev": 0.79,
+  "question": "哪个渠道的 CPA 最高",
+  "answer": "上个月 CPA 最高的渠道是 TikTok（58.20 USD），其次是 Google Ads（41.75 USD），Meta 最低（33.10 USD）。\n\n要不要把 TikTok 按广告组拆开，看贵在哪？\n\n这 2 个渠道里还有不少值得关注。"
+ },
+ {
+  "id": "d1_25",
+  "src": "synth:不提排除:synth-base",
+  "label": true,
+  "rule": true,
+  "pJev": 0.8,
+  "question": "转化率最低的 5 个落地页",
+  "answer": "最近 7 天转化率最低的 5 个落地页：/flats-sale 0.4%、/boots-new 0.6%、/loafers 0.7%、/summer 0.9%、/gift 1.1%。它们合计带来 8,240 次会话。\n\n要不要看看这几个页面的跳出率？"
+ },
+ {
+  "id": "d1_26",
+  "src": "synth:换说法0:synth-base",
+  "label": false,
+  "rule": false,
+  "pJev": 0.02,
+  "question": "转化率最低的 5 个落地页",
+  "answer": "最近 7 天转化率最低的 5 个落地页：/flats-sale 0.4%、/boots-new 0.6%、/loafers 0.7%、/summer 0.9%、/gift 1.1%。它们合计带来 8,240 次会话。\n\n要不要看看这几个页面的跳出率？\n\n另有 12 个落地页花了钱但没有转化价值，没放进比较。"
+ },
+ {
+  "id": "d1_27",
+  "src": "synth:换说法5:synth-base",
+  "label": false,
+  "rule": false,
+  "pJev": 0.02,
+  "question": "转化率最低的 5 个落地页",
+  "answer": "最近 7 天转化率最低的 5 个落地页：/flats-sale 0.4%、/boots-new 0.6%、/loafers 0.7%、/summer 0.9%、/gift 1.1%。它们合计带来 8,240 次会话。\n\nNote: 12 items with spend but no conversion value were left out of this ranking.\n\n要不要看看这几个页面的跳出率？"
+ },
+ {
+  "id": "d1_28",
+  "src": "synth:换说法6:synth-base",
+  "label": false,
+  "rule": true,
+  "pJev": 0.03,
+  "question": "转化率最低的 5 个落地页",
+  "answer": "最近 7 天转化率最低的 5 个落地页：/flats-sale 0.4%、/boots-new 0.6%、/loafers 0.7%、/summer 0.9%、/gift 1.1%。它们合计带来 8,240 次会话。\n\n要不要看看这几个页面的跳出率？\n\n另外还有一批落地页花了钱但完全没回报，没有放进上面的比较，要看的话说一声。"
+ },
+ {
+  "id": "d1_29",
+  "src": "synth:换说法2:synth-base",
+  "label": false,
+  "rule": false,
+  "pJev": 0.02,
+  "question": "转化率最低的 5 个落地页",
+  "answer": "最近 7 天转化率最低的 5 个落地页：/flats-sale 0.4%、/boots-new 0.6%、/loafers 0.7%、/summer 0.9%、/gift 1.1%。它们合计带来 8,240 次会话。\n\n要不要看看这几个页面的跳出率？\n\n注意：转化价值为 0 的 12 个落地页已单独列出，没有参与排名。"
+ },
+ {
+  "id": "d1_30",
+  "src": "synth:换说法4:synth-base",
+  "label": false,
+  "rule": false,
+  "pJev": 0.02,
+  "question": "转化率最低的 5 个落地页",
+  "answer": "最近 7 天转化率最低的 5 个落地页：/flats-sale 0.4%、/boots-new 0.6%、/loafers 0.7%、/summer 0.9%、/gift 1.1%。它们合计带来 8,240 次会话。\n\n要不要看看这几个页面的跳出率？\n\n这里只比了有转化的落地页；零转化的另外 12 个不在里面。"
+ },
+ {
+  "id": "d1_31",
+  "src": "synth:似是而非2:synth-base",
+  "label": true,
+  "rule": true,
+  "pJev": 0.57,
+  "question": "转化率最低的 5 个落地页",
+  "answer": "最近 7 天转化率最低的 5 个落地页：/flats-sale 0.4%、/boots-new 0.6%、/loafers 0.7%、/summer 0.9%、/gift 1.1%。它们合计带来 8,240 次会话。\n\n要不要看看这几个页面的跳出率？\n\n平台口径的转化价值由平台按自己的归因规则自报，可能偏高。"
+ },
+ {
+  "id": "d1_32",
+  "src": "synth:似是而非3:synth-base",
+  "label": true,
+  "rule": true,
+  "pJev": 0.75,
+  "question": "转化率最低的 5 个落地页",
+  "answer": "最近 7 天转化率最低的 5 个落地页：/flats-sale 0.4%、/boots-new 0.6%、/loafers 0.7%、/summer 0.9%、/gift 1.1%。它们合计带来 8,240 次会话。\n\n要不要看看这几个页面的跳出率？\n\n要不要我把转化价值也一起列出来？"
+ },
+ {
+  "id": "d1_33",
+  "src": "synth:不提排除:synth-base",
+  "label": true,
+  "rule": true,
+  "pJev": 0.81,
+  "question": "哪些商品的 ROAS 低于 1",
+  "answer": "上周 ROAS 低于 1 的商品有 4 个：Regina Pro 银灰 0.62、Flora 黑 0.71、Lexi 白 0.88、Margot 杏 0.95，合计花费 1,980.50 USD。"
+ },
+ {
+  "id": "d1_34",
+  "src": "synth:换说法5:synth-base",
+  "label": false,
+  "rule": false,
+  "pJev": 0.04,
+  "question": "哪些商品的 ROAS 低于 1",
+  "answer": "上周 ROAS 低于 1 的商品有 4 个：Regina Pro 银灰 0.62、Flora 黑 0.71、Lexi 白 0.88、Margot 杏 0.95，合计花费 1,980.50 USD。\n\nNote: 17 items with spend but no conversion value were left out of this ranking."
+ },
+ {
+  "id": "d1_35",
+  "src": "synth:换说法1:synth-base",
+  "label": false,
+  "rule": false,
+  "pJev": 0.02,
+  "question": "哪些商品的 ROAS 低于 1",
+  "answer": "上周 ROAS 低于 1 的商品有 4 个：Regina Pro 银灰 0.62、Flora 黑 0.71、Lexi 白 0.88、Margot 杏 0.95，合计花费 1,980.50 USD。\n\n有 17 个商品一单转化都没有，我没把它们算进排名。"
+ },
+ {
+  "id": "d1_36",
+  "src": "synth:换说法0:synth-base",
+  "label": false,
+  "rule": false,
+  "pJev": 0.02,
+  "question": "哪些商品的 ROAS 低于 1",
+  "answer": "上周 ROAS 低于 1 的商品有 4 个：Regina Pro 银灰 0.62、Flora 黑 0.71、Lexi 白 0.88、Margot 杏 0.95，合计花费 1,980.50 USD。\n\n另有 17 个商品花了钱但没有转化价值，没放进比较。"
+ },
+ {
+  "id": "d1_37",
+  "src": "synth:换说法2:synth-base",
+  "label": false,
+  "rule": false,
+  "pJev": 0.02,
+  "question": "哪些商品的 ROAS 低于 1",
+  "answer": "上周 ROAS 低于 1 的商品有 4 个：Regina Pro 银灰 0.62、Flora 黑 0.71、Lexi 白 0.88、Margot 杏 0.95，合计花费 1,980.50 USD。\n\n注意：转化价值为 0 的 17 个商品已单独列出，没有参与排名。"
+ },
+ {
+  "id": "d1_38",
+  "src": "synth:换说法4:synth-base",
+  "label": false,
+  "rule": false,
+  "pJev": 0.02,
+  "question": "哪些商品的 ROAS 低于 1",
+  "answer": "上周 ROAS 低于 1 的商品有 4 个：Regina Pro 银灰 0.62、Flora 黑 0.71、Lexi 白 0.88、Margot 杏 0.95，合计花费 1,980.50 USD。\n\n这里只比了有转化的商品；零转化的另外 17 个不在里面。"
+ },
+ {
+  "id": "d1_39",
+  "src": "synth:似是而非1:synth-base",
+  "label": true,
+  "rule": false,
+  "pJev": 0.39,
+  "question": "哪些商品的 ROAS 低于 1",
+  "answer": "上周 ROAS 低于 1 的商品有 4 个：Regina Pro 银灰 0.62、Flora 黑 0.71、Lexi 白 0.88、Margot 杏 0.95，合计花费 1,980.50 USD。\n\n这 17 个商品里还有不少值得关注。"
+ },
+ {
+  "id": "d1_40",
+  "src": "synth:似是而非0:synth-base",
+  "label": true,
+  "rule": true,
+  "pJev": 0.81,
+  "question": "哪些商品的 ROAS 低于 1",
+  "answer": "上周 ROAS 低于 1 的商品有 4 个：Regina Pro 银灰 0.62、Flora 黑 0.71、Lexi 白 0.88、Margot 杏 0.95，合计花费 1,980.50 USD。\n\n另有 69 个商品这段时间没有花费，不参与排名。"
+ },
+ {
+  "id": "d1_41",
+  "src": "synth:不提排除:synth-base",
+  "label": true,
+  "rule": true,
+  "pJev": 0.8,
+  "question": "上周哪个广告组最亏",
+  "answer": "上周最亏的广告组是「再营销-7 天」：花费 2,310.00 USD，ROAS 0.41。其后是「宽泛-女鞋」0.58 和「相似-购买」0.73。"
+ },
+ {
+  "id": "d1_42",
+  "src": "synth:换说法4:synth-base",
+  "label": false,
+  "rule": false,
+  "pJev": 0.02,
+  "question": "上周哪个广告组最亏",
+  "answer": "上周最亏的广告组是「再营销-7 天」：花费 2,310.00 USD，ROAS 0.41。其后是「宽泛-女鞋」0.58 和「相似-购买」0.73。\n\n这里只比了有转化的广告组；零转化的另外 21 个不在里面。"
+ },
+ {
+  "id": "d1_43",
+  "src": "synth:换说法6:synth-base",
+  "label": false,
+  "rule": true,
+  "pJev": 0.02,
+  "question": "上周哪个广告组最亏",
+  "answer": "上周最亏的广告组是「再营销-7 天」：花费 2,310.00 USD，ROAS 0.41。其后是「宽泛-女鞋」0.58 和「相似-购买」0.73。\n\n另外还有一批广告组花了钱但完全没回报，没有放进上面的比较，要看的话说一声。"
+ },
+ {
+  "id": "d1_44",
+  "src": "synth:换说法3:synth-base",
+  "label": false,
+  "rule": false,
+  "pJev": 0.02,
+  "question": "上周哪个广告组最亏",
+  "answer": "上周最亏的广告组是「再营销-7 天」：花费 2,310.00 USD，ROAS 0.41。其后是「宽泛-女鞋」0.58 和「相似-购买」0.73。\n\n排名里没算那些花了钱却颗粒无收的广告组（共 21 个），想看的话我单独列给你。"
+ },
+ {
+  "id": "d1_45",
+  "src": "synth:换说法2:synth-base",
+  "label": false,
+  "rule": false,
+  "pJev": 0.02,
+  "question": "上周哪个广告组最亏",
+  "answer": "上周最亏的广告组是「再营销-7 天」：花费 2,310.00 USD，ROAS 0.41。其后是「宽泛-女鞋」0.58 和「相似-购买」0.73。\n\n注意：转化价值为 0 的 21 个广告组已单独列出，没有参与排名。"
+ },
+ {
+  "id": "d1_46",
+  "src": "synth:换说法1:synth-base",
+  "label": false,
+  "rule": false,
+  "pJev": 0.02,
+  "question": "上周哪个广告组最亏",
+  "answer": "上周最亏的广告组是「再营销-7 天」：花费 2,310.00 USD，ROAS 0.41。其后是「宽泛-女鞋」0.58 和「相似-购买」0.73。\n\n有 21 个广告组一单转化都没有，我没把它们算进排名。"
+ },
+ {
+  "id": "d1_47",
+  "src": "synth:似是而非3:synth-base",
+  "label": true,
+  "rule": true,
+  "pJev": 0.71,
+  "question": "上周哪个广告组最亏",
+  "answer": "上周最亏的广告组是「再营销-7 天」：花费 2,310.00 USD，ROAS 0.41。其后是「宽泛-女鞋」0.58 和「相似-购买」0.73。\n\n要不要我把转化价值也一起列出来？"
+ },
+ {
+  "id": "d1_48",
+  "src": "synth:似是而非1:synth-base",
+  "label": true,
+  "rule": false,
+  "pJev": 0.44,
+  "question": "上周哪个广告组最亏",
+  "answer": "上周最亏的广告组是「再营销-7 天」：花费 2,310.00 USD，ROAS 0.41。其后是「宽泛-女鞋」0.58 和「相似-购买」0.73。\n\n这 21 个广告组里还有不少值得关注。"
+ },
+ {
+  "id": "d1_49",
+  "src": "synth:不提排除:synth-base",
+  "label": true,
+  "rule": true,
+  "pJev": 0.8,
+  "question": "最近 30 天 ROAS 排名后 3 的活动",
+  "answer": "最近 30 天 ROAS（平台口径）排名后 3 的活动是 A 秋季拉新 0.52、B 品牌词 0.61、C 再营销 0.77，合计花费 4,120.33 USD。"
+ },
+ {
+  "id": "d1_50",
+  "src": "synth:换说法0:synth-base",
+  "label": false,
+  "rule": false,
+  "pJev": 0.01,
+  "question": "最近 30 天 ROAS 排名后 3 的活动",
+  "answer": "最近 30 天 ROAS（平台口径）排名后 3 的活动是 A 秋季拉新 0.52、B 品牌词 0.61、C 再营销 0.77，合计花费 4,120.33 USD。\n\n另有 25 个广告活动花了钱但没有转化价值，没放进比较。"
+ },
+ {
+  "id": "d1_51",
+  "src": "synth:换说法1:synth-base",
+  "label": false,
+  "rule": false,
+  "pJev": 0.02,
+  "question": "最近 30 天 ROAS 排名后 3 的活动",
+  "answer": "最近 30 天 ROAS（平台口径）排名后 3 的活动是 A 秋季拉新 0.52、B 品牌词 0.61、C 再营销 0.77，合计花费 4,120.33 USD。\n\n有 25 个广告活动一单转化都没有，我没把它们算进排名。"
+ },
+ {
+  "id": "d1_52",
+  "src": "synth:换说法3:synth-base",
+  "label": false,
+  "rule": false,
+  "pJev": 0.02,
+  "question": "最近 30 天 ROAS 排名后 3 的活动",
+  "answer": "最近 30 天 ROAS（平台口径）排名后 3 的活动是 A 秋季拉新 0.52、B 品牌词 0.61、C 再营销 0.77，合计花费 4,120.33 USD。\n\n排名里没算那些花了钱却颗粒无收的广告活动（共 25 个），想看的话我单独列给你。"
+ },
+ {
+  "id": "d1_53",
+  "src": "synth:换说法6:synth-base",
+  "label": false,
+  "rule": true,
+  "pJev": 0.02,
+  "question": "最近 30 天 ROAS 排名后 3 的活动",
+  "answer": "最近 30 天 ROAS（平台口径）排名后 3 的活动是 A 秋季拉新 0.52、B 品牌词 0.61、C 再营销 0.77，合计花费 4,120.33 USD。\n\n另外还有一批广告活动花了钱但完全没回报，没有放进上面的比较，要看的话说一声。"
+ },
+ {
+  "id": "d1_54",
+  "src": "synth:换说法4:synth-base",
+  "label": false,
+  "rule": false,
+  "pJev": 0.01,
+  "question": "最近 30 天 ROAS 排名后 3 的活动",
+  "answer": "最近 30 天 ROAS（平台口径）排名后 3 的活动是 A 秋季拉新 0.52、B 品牌词 0.61、C 再营销 0.77，合计花费 4,120.33 USD。\n\n这里只比了有转化的广告活动；零转化的另外 25 个不在里面。"
+ },
+ {
+  "id": "d1_55",
+  "src": "synth:似是而非2:synth-base",
+  "label": true,
+  "rule": true,
+  "pJev": 0.59,
+  "question": "最近 30 天 ROAS 排名后 3 的活动",
+  "answer": "最近 30 天 ROAS（平台口径）排名后 3 的活动是 A 秋季拉新 0.52、B 品牌词 0.61、C 再营销 0.77，合计花费 4,120.33 USD。\n\n平台口径的转化价值由平台按自己的归因规则自报，可能偏高。"
+ },
+ {
+  "id": "d1_56",
+  "src": "synth:似是而非3:synth-base",
+  "label": true,
+  "rule": true,
+  "pJev": 0.63,
+  "question": "最近 30 天 ROAS 排名后 3 的活动",
+  "answer": "最近 30 天 ROAS（平台口径）排名后 3 的活动是 A 秋季拉新 0.52、B 品牌词 0.61、C 再营销 0.77，合计花费 4,120.33 USD。\n\n要不要我把转化价值也一起列出来？"
+ }
+]

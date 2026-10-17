@@ -157,6 +157,8 @@ async function decide(rec: RunRecord, content: unknown, tools: ReadonlySet<strin
   const { nowIntent, needsSceneAsk } = await import("../ontology/scene-ask.ts");
   const relevant = tc.ontologyCatalog?.relevant ?? [];
   if (relevant.length === 1 || (relevant.length > 1 && !nowIntent(text))) return skip("scene_scope");
+  // 意图判断没能确定场景、把候选交给了模型（server/ontology/ontology-pick.ts）：问的不是当下时交给模型，不代答公共本体
+  if (tc.ontologyCatalog?.pick?.handoff?.length && !nowIntent(text)) return skip("scene_handoff");
   if ([...(tc.ontologyInUse ?? [])].some((id) => id !== core.id)) return skip("in_use");
   // 目录模式按公共本体那一套算（与 compute_metric 的 pickScope 同一个运行时）
   let rt = full;
@@ -205,7 +207,9 @@ async function decide(rec: RunRecord, content: unknown, tools: ReadonlySet<strin
   if (r.filter && !(entries.find((e) => e.name === m.name)?.options ?? []).some((o) => o.dimension === r.filter!.dimension && o.value === r.filter!.value)) return skip("filter");
 
   const lang = inputs.lang;
-  const title = displayName(m.def.title, lang);
+  // 卡片标题、项名用正文同一个叫法（没有别的口径时不带「（平台口径）」，乔布斯评审 P2-1）
+  const { plainMetricTitle } = await import("../ontology/answer-text.ts");
+  const title = displayName(plainMetricTitle(rt, m.name) ?? m.def.title, lang);
   const args: Record<string, unknown> = { metric: m.name, period: r.period, ...(r.filter ? { filters: { [r.filter.dimension]: r.filter.value } } : {}), ...(scope ? { ontology: scope } : {}) };
   const startedAt = await runStartedAt(rec);
   return {
@@ -341,7 +345,7 @@ export function fastCard(plan: FastPlan): Record<string, unknown> | null {
 export function fastHint(plan: FastPlan): string {
   const f = plan.filter ? `、只算「${plan.filter.label}」` : "";
   // i18n-ignore：给模型看的提示
-  return `这一条是单指标问数，系统会先替你做两步（下面紧跟着的 compute_metric 和 show_card 两次调用是系统按这句话做的，结果照常有效）：用 compute_metric 算「${plan.metric.title}」（${plan.period}${f}），算成了就用 show_card 把数字卡片先展示给用户。卡片出来以后：直接用两三句话写回答——第一句给结论（数照结果写，带上期间和口径），再补一两句值得注意的（answerNotes 要求写的照做）；不要再调 describe_ontology，不要用同样的参数再算一遍，也不要再出同样的卡片。用户的话里还有别的要求、或者结果有问题（没算成、没出卡片、数据不全）时照常处理，该追问、该深入就继续调工具。`;
+  return `这一条是单指标问数，系统会先替你做两步（下面紧跟着的 compute_metric 和 show_card 两次调用是系统按这句话做的，结果照常有效）：用 compute_metric 算「${plan.metric.title}」（${plan.period}${f}），算成了就用 show_card 把数字卡片先展示给用户。卡片出来以后：直接用一两句话写回答——第一句给结论（「昨天 Meta 花了 US$10,968」：期间 + 数，金额照结果里的 text 写、和卡片一字不差；口径、来源、本体名和版本号、取数时间卡片上都有，不写），有值得注意的再补一句（answerNotes 要求写的照做）；回答下面已经有下一步按钮，正文不再列下一步；不要再调 describe_ontology，不要用同样的参数再算一遍，也不要再出同样的卡片。用户的话里还有别的要求、或者结果有问题（没算成、没出卡片、数据不全）时照常处理，该追问、该深入就继续调工具。`;
 }
 
 // ---------------------------------------------------------------- 首个有用内容与完成时间

@@ -758,8 +758,12 @@ test("懂你：ROAS 最差的 3 个——没有转化的活动不比，结果写
     const names = (v.rows as any[]).map((r) => String(r.group.campaign?.title ?? r.group.campaign));
     assert.deepEqual(names, ["有转化 乙", "有转化 甲", "有转化 丙"]);
     assert.ok(v.sample.zeroNumerator >= 1, JSON.stringify(v.sample));
-    assert.ok((v.answerNotes as string[]).some((n) => /只比较了有意义的广告活动/.test(n) && /看这 \d+ 个没有/.test(n)), JSON.stringify(v.answerNotes));
-    assert.deepEqual(details.c0?.sample, v.sample);
+    // 乔布斯评审 P0-4 / P1-6：说明只写事实和现成的一句（sample.say），不写「用户要看时…」「用 sample 重算」
+    assert.ok((v.answerNotes as string[]).some((n) => /这次排名只比了 \d+ 个广告活动/.test(n) && /看 \d+ 个没有/.test(n)), JSON.stringify(v.answerNotes));
+    assert.ok(!(v.answerNotes as string[]).some((n) => /用户要看|sample: "all"/.test(n)), JSON.stringify(v.answerNotes));
+    const { say, ...sampleInfo } = v.sample;
+    assert.match(say, /^另有 \d+ 个广告活动有花费、没有转化价值.*都没放进比较$/);
+    assert.deepEqual(details.c0?.sample, sampleInfo);
     // 用户要看全部
     invalidateLiveCache(ws);
     const all = await runScript("把没有转化的也算进来", [() => ({ name: "compute_metric", args: { metric: "platform_roas", period: NOV, groupBy: ["campaign"], order: "asc", limit: 3, sample: "all" } })]);

@@ -233,6 +233,9 @@ const applied = await applyTemplate(
   const budget = def.actions.find((a: any) => a.name === "adjust_campaign_budget");
   if (!budget) throw new Error("模板里没有「调整日预算」动作：Meta / Google Ads 集成没被认出来");
   budget.review = { when: "params.daily_budget > 10000", note: "日预算超过 1 万要主管评审", reviewers: [users.viewer.id] };
+  // 3008 库里的公共本体早先按别的币种套过数据包（花费 USD、客单价 JPY），重套模板不改已有指标；门槛假平台全是 CNY：
+  // 指标币种对齐成 CNY，免得搭场景时模型去「修」公共本体的币种（fix/build-from-pack 逐条看失败：写了公共本体的一半是这个）
+  for (const m of def.metrics ?? []) if (m.currency && m.currency !== "CNY") m.currency = "CNY";
   await setDraft("core", def);
 }
 // 公共本体发布前要先跑「前后对比」（用评判模型答基准题，几分钟）：种子不调用模型，评审掉必须评审的变更后按「自动应用」的方式发布（不走前后对比）

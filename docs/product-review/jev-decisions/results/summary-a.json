@@ -1,0 +1,105 @@
+{
+ "n": 153,
+ "real": 113,
+ "keyword": {
+  "acc": "54.9%",
+  "wrong": 18,
+  "accReal": "56.6%"
+ },
+ "v1": {
+  "cost": {
+   "n": 153,
+   "errors": 0,
+   "served": "typesafe/jev-1.14-20261014",
+   "p50": 379,
+   "p95": 434,
+   "max": 2046,
+   "within300": 0,
+   "tokensAvg": 1086,
+   "usdPerCall": 0.00004561529411764709,
+   "creditsPerCall": 0.011859976470588228
+  },
+  "default": {
+   "th": {
+    "pick": 0.7,
+    "margin": 0.3,
+    "ask": 0.2
+   },
+   "jevOnly": {
+    "acc": "68.6%",
+    "wrong": 10,
+    "abstain": 29
+   },
+   "withKeywordFallback": {
+    "acc": "75.2%",
+    "wrong": 12,
+    "accReal": "75.2%"
+   }
+  },
+  "tuned": {
+   "th": {
+    "pick": 0.4,
+    "margin": 0.2,
+    "ask": 0.1
+   },
+   "jevOnly": {
+    "acc": "80.4%",
+    "wrong": 11,
+    "abstain": 7
+   },
+   "withKeywordFallback": {
+    "acc": "82.4%",
+    "wrong": 12,
+    "accReal": "83.2%"
+   }
+  }
+ },
+ "v2": {
+  "cost": {
+   "n": 153,
+   "errors": 0,
+   "served": "typesafe/jev-1.14-20261014",
+   "p50": 393,
+   "p95": 1739,
+   "max": 8894,
+   "within300": 0,
+   "tokensAvg": 1632,
+   "usdPerCall": 0.00006854729411764709,
+   "creditsPerCall": 0.01782229647058824
+  },
+  "default": {
+   "th": {
+    "pick": 0.7,
+    "margin": 0.3,
+    "ask": 0.2
+   },
+   "jevOnly": {
+    "acc": "85.0%",
+    "wrong": 4,
+    "abstain": 9
+   },
+   "withKeywordFallback": {
+    "acc": "86.3%",
+    "wrong": 8,
+    "accReal": "84.1%"
+   }
+  },
+  "tuned": {
+   "th": {
+    "pick": 0.8,
+    "margin": 0.1,
+    "ask": 0.1
+   },
+   "jevOnly": {
+    "acc": "83.7%",
+    "wrong": 1,
+    "abstain": 16
+   },
+   "withKeywordFallback": {
+    "acc": "86.9%",
+    "wrong": 8,
+    "accReal": "85.0%"
+   }
+  }
+ }
+}

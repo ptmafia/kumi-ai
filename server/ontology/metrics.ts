@@ -115,15 +115,27 @@ export function rankRows(
  * 最多的 3 个（r8 q5）。分子为 0（花了钱、没有转化）的单独成组不参与比较；分母太小的（不到这次各分组分母中位数的 20%）也不比——一两块钱的活动
  * ROAS 不说明问题。门槛按这次的数据分布确定性地算，写进结果和「我替你做了这些选择」。剩下的不够 need 个、或没有可排除的：不改（返回 null）。
  */
-export type SampleRule = { threshold: number; zeroNumerator: number; belowThreshold: number; kept: number; of: number };
+export type SampleRule = { threshold: number; zeroNumerator: number; belowThreshold: number; kept: number; of: number; /** 分母为 0 / 没有的分组（没有花费的活动）：本来就排不了名，和上面两种一起写进同一句说明（乔布斯评审 P1-6） */ noDenominator: number };
+
+/**
+ * 门槛取成人看得懂的整数（乔布斯评审 P1-6：「≥ 8.52」看起来像随机数）：≥ 10 留两位有效数字（40.3 → 40、1,234 → 1,200），
+ * 1–10 取整（8.52 → 9），不到 1 留两位有效数字（0.523 → 0.52）
+ */
+export function niceThreshold(raw: number): number {
+  if (!(raw > 0)) return 0;
+  if (raw >= 10) {
+    const p = 10 ** (Math.floor(Math.log10(raw)) - 1);
+    return Math.round(raw / p) * p;
+  }
+  if (raw >= 1) return Math.round(raw);
+  return Number(raw.toPrecision(2));
+}
 export function meaningfulSample(rows: MetricRow[], need: number): { rows: MetricRow[]; rule: SampleRule } | null {
   const valued = rows.filter((r) => typeof r.numerator === "number" && typeof r.denominator === "number" && r.denominator > 0 && r.value !== null && r.value !== undefined);
   if (valued.length < 2) return null;
   const dens = valued.map((r) => r.denominator as number).sort((a, b) => a - b);
   const mid = dens.length % 2 ? dens[(dens.length - 1) / 2] : (dens[dens.length / 2 - 1] + dens[dens.length / 2]) / 2;
-  const raw = mid * 0.2;
-  // 门槛取整到好读的位数（≥ 10 取整数，否则两位小数）
-  const threshold = raw >= 10 ? Math.round(raw) : Math.round(raw * 100) / 100;
+  const threshold = niceThreshold(mid * 0.2);
   const zero = valued.filter((r) => r.numerator === 0);
   const low = valued.filter((r) => r.numerator !== 0 && (r.denominator as number) < threshold);
   if (!zero.length && !low.length) return null;
@@ -131,7 +143,8 @@ export function meaningfulSample(rows: MetricRow[], need: number): { rows: Metri
   const kept = valued.filter((r) => !out.has(r));
   if (kept.length < Math.max(1, need)) return null;
   const empty = rows.filter((r) => !valued.includes(r));
-  return { rows: [...kept, ...empty], rule: { threshold, zeroNumerator: zero.length, belowThreshold: low.length, kept: kept.length, of: valued.length } };
+  const noDenominator = empty.filter((r) => !(typeof r.denominator === "number" && r.denominator > 0) && !r.incomplete).length;
+  return { rows: [...kept, ...empty], rule: { threshold, zeroNumerator: zero.length, belowThreshold: low.length, kept: kept.length, of: valued.length, noDenominator } };
 }
 
 export type Note = { message: string; params?: Params };

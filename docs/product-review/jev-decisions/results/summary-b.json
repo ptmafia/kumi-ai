@@ -1,0 +1,649 @@
+{
+ "cost": {
+  "n": 188,
+  "errors": 0,
+  "served": "typesafe/jev-1.14-20261014",
+  "p50": 455,
+  "p95": 1294,
+  "max": 4600,
+  "within300": 0,
+  "tokensAvg": 568,
+  "usdPerCall": 0.000023853765957446836,
+  "creditsPerCall": 0.006201979148936171
+ },
+ "main": {
+  "n": 148,
+  "real": 115,
+  "labels": {
+   "fast": 26,
+   "normal": 76,
+   "deep": 46
+  },
+  "current_fastRules_noDeep": {
+   "acc": "66.9%",
+   "deepPrecision": "0.0%",
+   "deepRecall": "0.0%",
+   "deepFalseAlarms": 0,
+   "harmful": 0,
+   "confusion": {
+    "fast": {
+     "fast": 23,
+     "normal": 3
+    },
+    "normal": {
+     "normal": 76
+    },
+    "deep": {
+     "normal": 46
+    }
+   }
+  },
+  "keywordRule": {
+   "acc": "88.5%",
+   "deepPrecision": "83.3%",
+   "deepRecall": "87.0%",
+   "deepFalseAlarms": 8,
+   "harmful": 0,
+   "confusion": {
+    "fast": {
+     "fast": 23,
+     "normal": 3
+    },
+    "normal": {
+     "normal": 68,
+     "deep": 8
+    },
+    "deep": {
+     "deep": 40,
+     "normal": 6
+    }
+   }
+  },
+  "jev_route3way": {
+   "acc": "75.7%",
+   "deepPrecision": "84.4%",
+   "deepRecall": "82.6%",
+   "deepFalseAlarms": 7,
+   "harmful": 0,
+   "confusion": {
+    "fast": {
+     "fast": 26
+    },
+    "normal": {
+     "normal": 48,
+     "fast": 21,
+     "deep": 7
+    },
+    "deep": {
+     "deep": 38,
+     "normal": 8
+    }
+   }
+  },
+  "rulesFast+jevRoute_deep>=0.3": {
+   "acc": "87.8%",
+   "deepPrecision": "79.2%",
+   "deepRecall": "91.3%",
+   "deepFalseAlarms": 11,
+   "harmful": 0,
+   "confusion": {
+    "fast": {
+     "fast": 23,
+     "normal": 3
+    },
+    "normal": {
+     "normal": 65,
+     "deep": 11
+    },
+    "deep": {
+     "deep": 42,
+     "normal": 4
+    }
+   }
+  },
+  "rulesFast+jevBool>=0.3": {
+   "acc": "54.7%",
+   "deepPrecision": "40.5%",
+   "deepRecall": "97.8%",
+   "deepFalseAlarms": 66,
+   "harmful": 0,
+   "confusion": {
+    "fast": {
+     "fast": 23,
+     "deep": 3
+    },
+    "normal": {
+     "deep": 63,
+     "normal": 13
+    },
+    "deep": {
+     "deep": 45,
+     "normal": 1
+    }
+   }
+  },
+  "rulesFast+jevRoute_deep>=0.4": {
+   "acc": "87.8%",
+   "deepPrecision": "83.0%",
+   "deepRecall": "84.8%",
+   "deepFalseAlarms": 8,
+   "harmful": 0,
+   "confusion": {
+    "fast": {
+     "fast": 23,
+     "normal": 3
+    },
+    "normal": {
+     "normal": 68,
+     "deep": 8
+    },
+    "deep": {
+     "deep": 39,
+     "normal": 7
+    }
+   }
+  },
+  "rulesFast+jevBool>=0.4": {
+   "acc": "59.5%",
+   "deepPrecision": "43.1%",
+   "deepRecall": "95.7%",
+   "deepFalseAlarms": 58,
+   "harmful": 0,
+   "confusion": {
+    "fast": {
+     "fast": 23,
+     "deep": 3
+    },
+    "normal": {
+     "deep": 55,
+     "normal": 21
+    },
+    "deep": {
+     "deep": 44,
+     "normal": 2
+    }
+   }
+  },
+  "rulesFast+jevRoute_deep>=0.5": {
+   "acc": "87.8%",
+   "deepPrecision": "86.0%",
+   "deepRecall": "80.4%",
+   "deepFalseAlarms": 6,
+   "harmful": 0,
+   "confusion": {
+    "fast": {
+     "fast": 23,
+     "normal": 3
+    },
+    "normal": {
+     "normal": 70,
+     "deep": 6
+    },
+    "deep": {
+     "deep": 37,
+     "normal": 9
+    }
+   }
+  },
+  "rulesFast+jevBool>=0.5": {
+   "acc": "65.5%",
+   "deepPrecision": "47.3%",
+   "deepRecall": "93.5%",
+   "deepFalseAlarms": 48,
+   "harmful": 0,
+   "confusion": {
+    "fast": {
+     "fast": 23,
+     "deep": 3
+    },
+    "normal": {
+     "normal": 31,
+     "deep": 45
+    },
+    "deep": {
+     "deep": 43,
+     "normal": 3
+    }
+   }
+  },
+  "rulesFast+jevRoute_deep>=0.6": {
+   "acc": "87.8%",
+   "deepPrecision": "87.8%",
+   "deepRecall": "78.3%",
+   "deepFalseAlarms": 5,
+   "harmful": 0,
+   "confusion": {
+    "fast": {
+     "fast": 23,
+     "normal": 3
+    },
+    "normal": {
+     "normal": 71,
+     "deep": 5
+    },
+    "deep": {
+     "deep": 36,
+     "normal": 10
+    }
+   }
+  },
+  "rulesFast+jevBool>=0.6": {
+   "acc": "73.6%",
+   "deepPrecision": "56.1%",
+   "deepRecall": "80.4%",
+   "deepFalseAlarms": 29,
+   "harmful": 0,
+   "confusion": {
+    "fast": {
+     "fast": 23,
+     "normal": 1,
+     "deep": 2
+    },
+    "normal": {
+     "normal": 49,
+     "deep": 27
+    },
+    "deep": {
+     "normal": 9,
+     "deep": 37
+    }
+   }
+  },
+  "rulesFast+jevRoute_deep>=0.7": {
+   "acc": "87.2%",
+   "deepPrecision": "91.7%",
+   "deepRecall": "71.7%",
+   "deepFalseAlarms": 3,
+   "harmful": 0,
+   "confusion": {
+    "fast": {
+     "fast": 23,
+     "normal": 3
+    },
+    "normal": {
+     "normal": 73,
+     "deep": 3
+    },
+    "deep": {
+     "deep": 33,
+     "normal": 13
+    }
+   }
+  },
+  "rulesFast+jevBool>=0.7": {
+   "acc": "80.4%",
+   "deepPrecision": "68.8%",
+   "deepRecall": "71.7%",
+   "deepFalseAlarms": 15,
+   "harmful": 0,
+   "confusion": {
+    "fast": {
+     "fast": 23,
+     "normal": 1,
+     "deep": 2
+    },
+    "normal": {
+     "normal": 63,
+     "deep": 13
+    },
+    "deep": {
+     "normal": 13,
+     "deep": 33
+    }
+   }
+  },
+  "rulesFast+jevRoute_deep>=0.8": {
+   "acc": "84.5%",
+   "deepPrecision": "96.4%",
+   "deepRecall": "58.7%",
+   "deepFalseAlarms": 1,
+   "harmful": 0,
+   "confusion": {
+    "fast": {
+     "fast": 23,
+     "normal": 3
+    },
+    "normal": {
+     "normal": 75,
+     "deep": 1
+    },
+    "deep": {
+     "deep": 27,
+     "normal": 19
+    }
+   }
+  },
+  "rulesFast+jevBool>=0.8": {
+   "acc": "76.4%",
+   "deepPrecision": "71.0%",
+   "deepRecall": "47.8%",
+   "deepFalseAlarms": 9,
+   "harmful": 0,
+   "confusion": {
+    "fast": {
+     "fast": 23,
+     "normal": 2,
+     "deep": 1
+    },
+    "normal": {
+     "normal": 68,
+     "deep": 8
+    },
+    "deep": {
+     "normal": 24,
+     "deep": 22
+    }
+   }
+  }
+ },
+ "holdout": {
+  "n": 40,
+  "real": 0,
+  "labels": {
+   "fast": 8,
+   "normal": 16,
+   "deep": 16
+  },
+  "current_fastRules_noDeep": {
+   "acc": "57.5%",
+   "deepPrecision": "0.0%",
+   "deepRecall": "0.0%",
+   "deepFalseAlarms": 0,
+   "harmful": 0,
+   "confusion": {
+    "deep": {
+     "normal": 16
+    },
+    "fast": {
+     "fast": 7,
+     "normal": 1
+    },
+    "normal": {
+     "normal": 16
+    }
+   }
+  },
+  "keywordRule": {
+   "acc": "57.5%",
+   "deepPrecision": "0.0%",
+   "deepRecall": "0.0%",
+   "deepFalseAlarms": 0,
+   "harmful": 0,
+   "confusion": {
+    "deep": {
+     "normal": 16
+    },
+    "fast": {
+     "fast": 7,
+     "normal": 1
+    },
+    "normal": {
+     "normal": 16
+    }
+   }
+  },
+  "jev_route3way": {
+   "acc": "87.5%",
+   "deepPrecision": "100.0%",
+   "deepRecall": "93.8%",
+   "deepFalseAlarms": 0,
+   "harmful": 0,
+   "confusion": {
+    "deep": {
+     "deep": 15,
+     "normal": 1
+    },
+    "fast": {
+     "fast": 8
+    },
+    "normal": {
+     "normal": 12,
+     "fast": 4
+    }
+   }
+  },
+  "rulesFast+jevRoute_deep>=0.3": {
+   "acc": "97.5%",
+   "deepPrecision": "100.0%",
+   "deepRecall": "100.0%",
+   "deepFalseAlarms": 0,
+   "harmful": 0,
+   "confusion": {
+    "deep": {
+     "deep": 16
+    },
+    "fast": {
+     "fast": 7,
+     "normal": 1
+    },
+    "normal": {
+     "normal": 16
+    }
+   }
+  },
+  "rulesFast+jevBool>=0.3": {
+   "acc": "70.0%",
+   "deepPrecision": "57.7%",
+   "deepRecall": "93.8%",
+   "deepFalseAlarms": 11,
+   "harmful": 0,
+   "confusion": {
+    "deep": {
+     "deep": 15,
+     "normal": 1
+    },
+    "fast": {
+     "fast": 7,
+     "deep": 1
+    },
+    "normal": {
+     "deep": 10,
+     "normal": 6
+    }
+   }
+  },
+  "rulesFast+jevRoute_deep>=0.4": {
+   "acc": "95.0%",
+   "deepPrecision": "100.0%",
+   "deepRecall": "93.8%",
+   "deepFalseAlarms": 0,
+   "harmful": 0,
+   "confusion": {
+    "deep": {
+     "deep": 15,
+     "normal": 1
+    },
+    "fast": {
+     "fast": 7,
+     "normal": 1
+    },
+    "normal": {
+     "normal": 16
+    }
+   }
+  },
+  "rulesFast+jevBool>=0.4": {
+   "acc": "75.0%",
+   "deepPrecision": "62.5%",
+   "deepRecall": "93.8%",
+   "deepFalseAlarms": 9,
+   "harmful": 0,
+   "confusion": {
+    "deep": {
+     "deep": 15,
+     "normal": 1
+    },
+    "fast": {
+     "fast": 7,
+     "deep": 1
+    },
+    "normal": {
+     "normal": 8,
+     "deep": 8
+    }
+   }
+  },
+  "rulesFast+jevRoute_deep>=0.5": {
+   "acc": "95.0%",
+   "deepPrecision": "100.0%",
+   "deepRecall": "93.8%",
+   "deepFalseAlarms": 0,
+   "harmful": 0,
+   "confusion": {
+    "deep": {
+     "deep": 15,
+     "normal": 1
+    },
+    "fast": {
+     "fast": 7,
+     "normal": 1
+    },
+    "normal": {
+     "normal": 16
+    }
+   }
+  },
+  "rulesFast+jevBool>=0.5": {
+   "acc": "77.5%",
+   "deepPrecision": "68.2%",
+   "deepRecall": "93.8%",
+   "deepFalseAlarms": 7,
+   "harmful": 0,
+   "confusion": {
+    "deep": {
+     "deep": 15,
+     "normal": 1
+    },
+    "fast": {
+     "fast": 7,
+     "normal": 1
+    },
+    "normal": {
+     "normal": 9,
+     "deep": 7
+    }
+   }
+  },
+  "rulesFast+jevRoute_deep>=0.6": {
+   "acc": "95.0%",
+   "deepPrecision": "100.0%",
+   "deepRecall": "93.8%",
+   "deepFalseAlarms": 0,
+   "harmful": 0,
+   "confusion": {
+    "deep": {
+     "deep": 15,
+     "normal": 1
+    },
+    "fast": {
+     "fast": 7,
+     "normal": 1
+    },
+    "normal": {
+     "normal": 16
+    }
+   }
+  },
+  "rulesFast+jevBool>=0.6": {
+   "acc": "75.0%",
+   "deepPrecision": "76.9%",
+   "deepRecall": "62.5%",
+   "deepFalseAlarms": 3,
+   "harmful": 0,
+   "confusion": {
+    "deep": {
+     "normal": 6,
+     "deep": 10
+    },
+    "fast": {
+     "fast": 7,
+     "normal": 1
+    },
+    "normal": {
+     "normal": 13,
+     "deep": 3
+    }
+   }
+  },
+  "rulesFast+jevRoute_deep>=0.7": {
+   "acc": "95.0%",
+   "deepPrecision": "100.0%",
+   "deepRecall": "93.8%",
+   "deepFalseAlarms": 0,
+   "harmful": 0,
+   "confusion": {
+    "deep": {
+     "deep": 15,
+     "normal": 1
+    },
+    "fast": {
+     "fast": 7,
+     "normal": 1
+    },
+    "normal": {
+     "normal": 16
+    }
+   }
+  },
+  "rulesFast+jevBool>=0.7": {
+   "acc": "82.5%",
+   "deepPrecision": "100.0%",
+   "deepRecall": "62.5%",
+   "deepFalseAlarms": 0,
+   "harmful": 0,
+   "confusion": {
+    "deep": {
+     "normal": 6,
+     "deep": 10
+    },
+    "fast": {
+     "fast": 7,
+     "normal": 1
+    },
+    "normal": {
+     "normal": 16
+    }
+   }
+  },
+  "rulesFast+jevRoute_deep>=0.8": {
+   "acc": "85.0%",
+   "deepPrecision": "100.0%",
+   "deepRecall": "68.8%",
+   "deepFalseAlarms": 0,
+   "harmful": 0,
+   "confusion": {
+    "deep": {
+     "deep": 11,
+     "normal": 5
+    },
+    "fast": {
+     "fast": 7,
+     "normal": 1
+    },
+    "normal": {
+     "normal": 16
+    }
+   }
+  },
+  "rulesFast+jevBool>=0.8": {
+   "acc": "80.0%",
+   "deepPrecision": "100.0%",
+   "deepRecall": "56.3%",
+   "deepFalseAlarms": 0,
+   "harmful": 0,
+   "confusion": {
+    "deep": {
+     "normal": 7,
+     "deep": 9
+    },
+    "fast": {
+     "fast": 7,
+     "normal": 1
+    },
+    "normal": {
+     "normal": 16
+    }
+   }
+  }
+ }
+}

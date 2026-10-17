@@ -473,11 +473,11 @@ test("文案里有绝对化用语（全网最低、史上最）补一轮重写",
   assert.equal(ok, null);
 });
 
-test("回答的写法：结论永远在第一句——不以过程旁白、范围或口径说明开头，口径与范围放括注或第二句（门槛 H01 / A03）", async () => {
+test("回答的写法：结论永远在第一句——不以过程旁白、范围或口径说明开头；口径与来源在卡片上，正文不复述（门槛 H01 / A03；乔布斯评审 P0-3）", async () => {
   const { KUMI_PROMPT } = await import("../server/engine/kumi.ts");
   assert.match(KUMI_PROMPT, /第一句就是结论/);
   assert.match(KUMI_PROMPT, /不要以过程/);
-  assert.match(KUMI_PROMPT, /括注或紧跟的第二句/);
+  assert.match(KUMI_PROMPT, /正文不复述/);
 });
 
 // 门槛最终跑表（ds I02-1 / I02-3）：用户直接说出数据表的名字（「10 月投放表里花费前 5 的活动」，没有 @），隐藏提示照样让模型

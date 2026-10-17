@@ -1,0 +1,236 @@
+{
+ "orig40 cand-en+name": {
+  "n": 40,
+  "acc": "75.0%",
+  "wrong": 2,
+  "handoff": 6,
+  "cost": {
+   "n": 40,
+   "errors": 0,
+   "served": "typesafe/jev-1.14-20261014",
+   "p50": 415,
+   "p95": 550,
+   "max": 587,
+   "within300": 0,
+   "tokensAvg": 1356,
+   "usdPerCall": 0.00005694990000000002,
+   "creditsPerCall": 0.014806974000000004
+  }
+ },
+ "es cand-en+name": {
+  "n": 40,
+  "acc": "75.0%",
+  "wrong": 1,
+  "handoff": 6,
+  "cost": {
+   "n": 40,
+   "errors": 0,
+   "served": "typesafe/jev-1.14-20261014",
+   "p50": 396,
+   "p95": 565,
+   "max": 581,
+   "within300": 0,
+   "tokensAvg": 1359,
+   "usdPerCall": 0.00005709794999999997,
+   "creditsPerCall": 0.014845467000000001
+  }
+ },
+ "ko cand-en+name": {
+  "n": 40,
+  "acc": "75.0%",
+  "wrong": 1,
+  "handoff": 7,
+  "cost": {
+   "n": 40,
+   "errors": 0,
+   "served": "typesafe/jev-1.14-20261014",
+   "p50": 391,
+   "p95": 438,
+   "max": 440,
+   "within300": 0,
+   "tokensAvg": 1359,
+   "usdPerCall": 0.00005707169999999999,
+   "creditsPerCall": 0.014838641999999999
+  }
+ },
+ "th cand-en+name": {
+  "n": 40,
+  "acc": "77.5%",
+  "wrong": 1,
+  "handoff": 6,
+  "cost": {
+   "n": 40,
+   "errors": 0,
+   "served": "typesafe/jev-1.14-20261014",
+   "p50": 391,
+   "p95": 429,
+   "max": 454,
+   "within300": 0,
+   "tokensAvg": 1386,
+   "usdPerCall": 0.0000582141,
+   "creditsPerCall": 0.015135666000000006
+  }
+ },
+ "de cand-en+name": {
+  "n": 40,
+  "acc": "80.0%",
+  "wrong": 1,
+  "handoff": 6,
+  "cost": {
+   "n": 40,
+   "errors": 0,
+   "served": "typesafe/jev-1.14-20261014",
+   "p50": 385,
+   "p95": 435,
+   "max": 446,
+   "within300": 0,
+   "tokensAvg": 1359,
+   "usdPerCall": 0.00005708429999999999,
+   "creditsPerCall": 0.014841917999999999
+  }
+ },
+ "orig153 cand-en+name": {
+  "n": 153,
+  "acc": "83.0%",
+  "wrong": 3,
+  "handoff": 14,
+  "cost": {
+   "n": 153,
+   "errors": 0,
+   "served": "typesafe/jev-1.14-20261014",
+   "p50": 396,
+   "p95": 450,
+   "max": 687,
+   "within300": 0,
+   "tokensAvg": 1355,
+   "usdPerCall": 0.00005691329411764707,
+   "creditsPerCall": 0.014797456470588239
+  }
+ },
+ "orig153 cand-zh(v2, 对照)": {
+  "n": 153,
+  "acc": "84.3%",
+  "wrong": 1,
+  "handoff": 15,
+  "cost": {
+   "n": 153,
+   "errors": 0,
+   "served": "typesafe/jev-1.14-20261014",
+   "p50": 376,
+   "p95": 430,
+   "max": 627,
+   "within300": 0,
+   "tokensAvg": 1632,
+   "usdPerCall": 0.00006854729411764707,
+   "creditsPerCall": 0.01782229647058823
+  }
+ },
+ "orig153 cand-en+name+原文叫法": {
+  "n": 153,
+  "acc": "84.3%",
+  "wrong": 1,
+  "handoff": 12,
+  "cost": {
+   "n": 153,
+   "errors": 0,
+   "served": "typesafe/jev-1.14-20261014",
+   "p50": 383,
+   "p95": 444,
+   "max": 905,
+   "within300": 0,
+   "tokensAvg": 1937,
+   "usdPerCall": 0.00008135729411764696,
+   "creditsPerCall": 0.021152896470588232
+  }
+ },
+ "orig40 cand-en+name+原文叫法": {
+  "n": 40,
+  "acc": "80.0%",
+  "wrong": 1,
+  "handoff": 4,
+  "cost": {
+   "n": 40,
+   "errors": 0,
+   "served": "typesafe/jev-1.14-20261014",
+   "p50": 386,
+   "p95": 441,
+   "max": 441,
+   "within300": 0,
+   "tokensAvg": 1938,
+   "usdPerCall": 0.00008139390000000003,
+   "creditsPerCall": 0.021162414000000004
+  }
+ },
+ "es cand-en+name+原文叫法": {
+  "n": 40,
+  "acc": "75.0%",
+  "wrong": 1,
+  "handoff": 7,
+  "cost": {
+   "n": 40,
+   "errors": 0,
+   "served": "typesafe/jev-1.14-20261014",
+   "p50": 393,
+   "p95": 448,
+   "max": 456,
+   "within300": 0,
+   "tokensAvg": 1941,
+   "usdPerCall": 0.00008154195000000005,
+   "creditsPerCall": 0.021200907
+  }
+ },
+ "ko cand-en+name+原文叫法": {
+  "n": 40,
+  "acc": "70.0%",
+  "wrong": 2,
+  "handoff": 9,
+  "cost": {
+   "n": 40,
+   "errors": 0,
+   "served": "typesafe/jev-1.14-20261014",
+   "p50": 392,
+   "p95": 451,
+   "max": 452,
+   "within300": 0,
+   "tokensAvg": 1941,
+   "usdPerCall": 0.00008151570000000003,
+   "creditsPerCall": 0.02119408200000001
+  }
+ },
+ "th cand-en+name+原文叫法": {
+  "n": 40,
+  "acc": "70.0%",
+  "wrong": 2,
+  "handoff": 8,
+  "cost": {
+   "n": 40,
+   "errors": 0,
+   "served": "typesafe/jev-1.14-20261014",
+   "p50": 389,
+   "p95": 475,
+   "max": 563,
+   "within300": 0,
+   "tokensAvg": 1968,
+   "usdPerCall": 0.00008265810000000003,
+   "creditsPerCall": 0.021491106000000006
+  }
+ },
+ "de cand-en+name+原文叫法": {
+  "n": 40,
+  "acc": "77.5%",
+  "wrong": 1,
+  "handoff": 7,
+  "cost": {
+   "n": 40,
+   "errors": 0,
+   "served": "typesafe/jev-1.14-20261014",
+   "p50": 391,
+   "p95": 431,
+   "max": 433,
+   "within300": 0,
+   "tokensAvg": 1941,
+   "usdPerCall": 0.00008152830000000004,
+   "creditsPerCall": 0.021197358000000006
+  }
+ }
+}

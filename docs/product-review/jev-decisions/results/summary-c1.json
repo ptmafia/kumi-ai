@@ -1,0 +1,112 @@
+{
+ "n": 218,
+ "real": 115,
+ "positives": 46,
+ "cost": {
+  "n": 218,
+  "errors": 0,
+  "served": "typesafe/jev-1.14-20261014",
+  "p50": 370,
+  "p95": 853,
+  "max": 2518,
+  "within300": 0,
+  "tokensAvg": 676,
+  "usdPerCall": 0.000028403174311926607,
+  "creditsPerCall": 0.00738482532110092
+ },
+ "recognizer": {
+  "acc": "96.8%",
+  "precision": "100.0%",
+  "recall": "84.8%",
+  "fp": 0,
+  "fn": 7
+ },
+ "jev>=0.5": {
+  "acc": "89.9%",
+  "precision": "67.6%",
+  "recall": "100.0%",
+  "fp": 22,
+  "fn": 0
+ },
+ "recognizer AND jev>=0.5 (veto)": {
+  "acc": "96.8%",
+  "precision": "100.0%",
+  "recall": "84.8%",
+  "fp": 0,
+  "fn": 7
+ },
+ "recognizer OR jev>=0.5 (extend)": {
+  "acc": "89.9%",
+  "precision": "67.6%",
+  "recall": "100.0%",
+  "fp": 22,
+  "fn": 0
+ },
+ "jev>=0.7": {
+  "acc": "90.4%",
+  "precision": "69.8%",
+  "recall": "95.7%",
+  "fp": 19,
+  "fn": 2
+ },
+ "recognizer AND jev>=0.7 (veto)": {
+  "acc": "95.9%",
+  "precision": "100.0%",
+  "recall": "80.4%",
+  "fp": 0,
+  "fn": 9
+ },
+ "recognizer OR jev>=0.7 (extend)": {
+  "acc": "91.3%",
+  "precision": "70.8%",
+  "recall": "100.0%",
+  "fp": 19,
+  "fn": 0
+ },
+ "jev>=0.8": {
+  "acc": "92.7%",
+  "precision": "75.9%",
+  "recall": "95.7%",
+  "fp": 14,
+  "fn": 2
+ },
+ "recognizer AND jev>=0.8 (veto)": {
+  "acc": "95.9%",
+  "precision": "100.0%",
+  "recall": "80.4%",
+  "fp": 0,
+  "fn": 9
+ },
+ "recognizer OR jev>=0.8 (extend)": {
+  "acc": "93.6%",
+  "precision": "76.7%",
+  "recall": "100.0%",
+  "fp": 14,
+  "fn": 0
+ },
+ "jev>=0.9": {
+  "acc": "96.3%",
+  "precision": "91.3%",
+  "recall": "91.3%",
+  "fp": 4,
+  "fn": 4
+ },
+ "recognizer AND jev>=0.9 (veto)": {
+  "acc": "95.0%",
+  "precision": "100.0%",
+  "recall": "76.1%",
+  "fp": 0,
+  "fn": 11
+ },
+ "recognizer OR jev>=0.9 (extend)": {
+  "acc": "98.2%",
+  "precision": "92.0%",
+  "recall": "100.0%",
+  "fp": 4,
+  "fn": 0
+ },
+ "slotsOnPositives": {
+  "n": 46,
+  "periodCorrect": "100.0%"
+ }
+}

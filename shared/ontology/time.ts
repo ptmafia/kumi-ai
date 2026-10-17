@@ -68,9 +68,16 @@ export function chunkRange(r: DateRange, days: number): DateRange[] {
   return out;
 }
 
-/** 紧挨着之前、同样长度的一期 */
+/**
+ * 紧挨着之前的一期。正好是一个整月（上个月、9/1–9/30）时对上一个整月（乔布斯评审 P1-8：「上个月」9 月对比的是 8/2–8/31，
+ * 不是 8 月）；其余同样长度往前推（11/1–11/11 对 10/21–10/31）。
+ */
 export function previousPeriod(r: DateRange): DateRange {
   const n = rangeDays(r);
+  if (n >= 28 && r.from.endsWith("-01") && r.to.slice(0, 7) === r.from.slice(0, 7) && addDays(r.to, 1).endsWith("-01")) {
+    const prevEnd = addDays(r.from, -1);
+    return { from: `${prevEnd.slice(0, 7)}-01`, to: prevEnd };
+  }
   return { from: addDays(r.from, -n), to: addDays(r.from, -1) };
 }
 

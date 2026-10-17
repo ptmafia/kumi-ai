@@ -35,6 +35,8 @@ export type KumiOntologyCatalog = {
   relevant: RankedEntry[];
   /** 已装好的单套运行时：目录条目 id → 运行时（场景的运行时带公共本体） */
   scopes: Map<string, OntologyRuntime>;
+  /** 意图判断（server/ontology/ontology-pick.ts）：发起了才有；applied = relevant 已按它的结论改过 */
+  pick?: import("./ontology-pick.ts").OntologyPickState;
 };
 
 const asUser = (ctx: Context): Context => ({ ...ctx, trusted: false });
@@ -94,6 +96,8 @@ export async function prepareKumiCatalog(tc: ToolContext, cfg: Pick<AgentConfig,
   // 接着问：本会话最近一次用的场景
   const last = recent.find((id) => entries.some((e) => e.id === id && e.layer === "scenario"));
   if (last && (!relevant.length || relevant.some((e) => e.id === last)) && (await sessionUsed(tc, last).catch(() => false))) tc.ontologyInUse.add(last);
+  // 多个场景时选哪个：关键词之上再问一次意图判断（Jev），和其余启动步骤并行，提交前才等结果（server/ontology/ontology-pick.ts）
+  (await import("./ontology-pick.ts")).startOntologyPick(tc);
   deferOntologyActions(tc);
 }
 
@@ -255,12 +259,15 @@ export const ONTOLOGY_HINT_START = "<ontology_hint>";
 export const ONTOLOGY_HINT_END = "</ontology_hint>";
 
 /** 提示正文（没有可能相关的场景时 null）。模型仍自己决定，提示只是参考 */
-export function ontologyHintText(relevant: CatalogEntry[]): string | null {
+export function ontologyHintText(relevant: CatalogEntry[], o: { picked?: boolean } = {}): string | null {
   if (!relevant.length) return null;
   const names = relevant.slice(0, 4).map((e) => `场景·${e.title}（${e.slug}）`);
   // i18n-ignore：给模型看的提示
   const body =
-    relevant.length === 1
+    relevant.length === 1 && o.picked
+      ? // 意图判断按整句话选出了这一个（server/ontology/ontology-pick.ts）：比触发词命中更确定
+        `（系统附上的提示，不是用户说的话。）按整句话判断，这一条说的是：${names[0]}。先 describe_ontology 带 ontology="${relevant[0].slug}" 看摘要再取数，不用再看别的场景；用户另有所指时照用户说的。`
+      : relevant.length === 1
       ? `（系统附上的提示，不是用户说的话。）这一条可能相关：${names[0]}。仅供参考：要用它就先 describe_ontology 带 ontology="${relevant[0].slug}" 看摘要再取数。`
       : `（系统附上的提示，不是用户说的话。）这一条可能和多个场景本体有关：${names.join("、")}。用户没说用哪个时，先用 ask_user 让用户选（单选，每个选项写场景名和一句说明），不要自己猜。`;
   return `${ONTOLOGY_HINT_START}\n${body}\n${ONTOLOGY_HINT_END}`;

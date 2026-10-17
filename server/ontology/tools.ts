@@ -42,6 +42,7 @@ import { basisGate, basisInputs, basisLang } from "./basis.ts";
 import { sceneGate } from "./scene-ask.ts";
 import { noteComputed } from "./grounding.ts";
 import { noteFastResult } from "../engine/fast-answer.ts";
+import { addAmountTexts, isCurrencyMeasure, onlyBasisTrust, plainMeasureTitle, plainMetricTitle, plainTitleNote, sampleNote, sampleSentence, type SampleInfo } from "./answer-text.ts";
 import { questionThresholds, valueRanking } from "../../shared/ontology/count-claims.ts";
 import { displayName, foreignReplyNamesNote, glossaryFor, translateTerms, type TermLang } from "../../shared/ontology/term-dictionary.ts";
 import type { ToolContext } from "../engine/tools.ts";
@@ -330,7 +331,7 @@ function liveNotes(r: {
 }
 
 /** 排名结果给模型的说明：照 rows 的顺序与 rank 写，卡片 $ref 引用排好序的行，合计用 topTotal、不要自己加 */
-function rankingNotes(r: { order: "asc" | "desc"; limit?: number; of: number; unranked: number; ties?: RankTies }, n: number, total: boolean): string[] {
+function rankingNotes(r: { order: "asc" | "desc"; limit?: number; of: number; unranked: number; ties?: RankTies }, n: number, total: boolean, sampled = false): string[] {
   const out = [
     r.order === "asc"
       ? zh("rows 已按值从低到高排好（rank 是名次，1 = 最低），共 {of} 个分组、这里列 {n} 个：照 rows 的顺序与 rank 回答，卡片用 $ref 引用 rows 里排好序的行，不要自己重排或挑选", { of: r.of, n })
@@ -346,13 +347,13 @@ function rankingNotes(r: { order: "asc" | "desc"; limit?: number; of: number; un
         shown: r.ties.shown,
       }),
     );
-  if (r.unranked) out.push(zh("有 {k} 个分组的值为空（例如没有花费、分母为 0），不参与排名{tail}；回答里说明一句", { k: r.unranked, tail: r.limit ? "" : zh("，排在最后") }));
+  // 只比了有意义的样本时，没有值的（没有花费）已经写进 sample.say 那一句，不再单说一遍（三处数字对不上，评审 P1-6）
+  if (r.unranked && !sampled) out.push(zh("有 {k} 个分组的值为空（例如没有花费、分母为 0），不参与排名{tail}；回答里说明一句", { k: r.unranked, tail: r.limit ? "" : zh("，排在最后") }));
   return out;
 }
 
 export function metricAnswerNotes(r: MetricResult): string[] {
   const out: string[] = [];
-  out.push(zh("回答里写明口径：{label}", { label: metricSourceLabel(r.provenance) }));
   // 比率、派生指标（ROAS、CPA）取不全时不一定偏小：只是按取到的部分算的（真实模型走查 10-16）；合计类才是偏小
   const share = r.metric.type !== "simple";
   // i18n-ignore：给模型看的说明
@@ -912,13 +913,18 @@ export async function metricResult(ctx: Context, rt: OntologyRuntime, params: Me
   const notes = used ? metricNotes(rt, used, { userText: o.userText, groupBy: params.groupBy, filters: params.filters }) : [];
   // 提醒按调用方的语言写（应用按界面语言；Agent 不传，给模型的中文）
   const inLang = (m: string, p?: Params) => (o.locale ? translate(o.locale, m, p) : zh(m, p));
+  // 正文、卡片里的叫法（没有别的口径时去掉「（平台口径）」）；英文、日文提问按 display 的译名，不另说
+  const plain = o.locale ? null : plainMetricTitle(rt, res.metric.name);
+  // 金额给现成的写法 text（和卡片同一个函数；就地改，rest 里引用的是同一批对象）
+  addAmountTexts({ ...res, ...(topTotal ? { topTotal } : {}) } as unknown as Record<string, unknown>, res.metric.format, o.locale ?? "zh");
   return {
     ...rest,
     metric: { ...rest.metric, ...(synonyms.length ? { synonyms } : {}) },
     source: metricSourceLabel(res.provenance, o.locale ?? "zh"),
     ...(valueRanks ?? {}),
-    ...(sample ? { sample: sample.info } : {}),
+    ...(sample ? { sample: { ...sample.info, say: sampleSentence(sample.info) } } : {}),
     answerNotes: [
+      ...(plain && plain !== res.metric.title ? [plainTitleNote(res.metric.title, plain)] : []),
       ...(sample ? [sampleNote(sample.info)] : []),
       ...(featuredAuto ? [zh("用户问的是主推商品：已按今天生效的主推记录只算那件商品（filters 见 warnings 里的说明），不是全店；回答写明是哪件、按哪条记录定的")] : []),
       ...metricAnswerNotes(res),
@@ -941,7 +947,7 @@ export async function metricResult(ctx: Context, rt: OntologyRuntime, params: Me
       ...(having
         ? [zh("rows 只留了值 {op} {value} 的 {n} 个分组（共 {of} 个），已按值从高到低排：名单照 rows 原样列全，一个都不要漏；用 show_card 表格列出（每行用 $ref 引用 rows 里的值），来源写 source", { op: having.op, value: having.value, n: res.rows.length, of: (res as MetricResult & { having?: { of: number } }).having!.of })]
         : []),
-      ...(ranking ? rankingNotes(ranking, res.rows.length, !!topTotal) : []),
+      ...(ranking ? rankingNotes(ranking, res.rows.length, !!topTotal, !!sample) : []),
     ],
     ...(ranking ? { ranking } : {}),
     ...(topTotal ? { topTotal } : {}),
@@ -952,8 +958,7 @@ export async function metricResult(ctx: Context, rt: OntologyRuntime, params: Me
   };
 }
 
-/** 排名 / 筛选时排除了什么（结果的 sample，「我替你做了这些选择」也用） */
-export type SampleInfo = SampleRule & { numerator: string; denominator: string; dimension: string };
+export type { SampleInfo } from "./answer-text.ts";
 
 function sampleOf(rt: OntologyRuntime, res: MetricResult, groupBy: string[], need: number): { rows: MetricRow[]; info: SampleInfo } | null {
   const m = rt.metrics.get(res.metric.name);
@@ -964,15 +969,12 @@ function sampleOf(rt: OntologyRuntime, res: MetricResult, groupBy: string[], nee
   const num = measureOf(rt, m, def.numerator);
   const den = measureOf(rt, m, def.denominator);
   const dimension = num ? dimensionTitle(rt, num.onType, groupBy[0]) : groupBy[0];
-  return { rows: s.rows, info: { ...s.rule, numerator: num?.title || def.numerator, denominator: den?.title || def.denominator, dimension } };
-}
-
-function sampleNote(x: SampleInfo): string {
-  const low = x.belowThreshold ? zh("、{n} 个{den}不到 {t}", { n: x.belowThreshold, den: x.denominator, t: x.threshold }) : "";
-  return zh(
-    "只比较了有意义的{dim}：{num}不为 0、{den}不低于 {t}（这次各{dim}{den}中位数的 20%）的 {kept} 个（共 {of} 个有{den}的）。没比的：{zero} 个{dim}花了{den}但{num}为 0{low}。回答里用一句话说明排除了什么（例如「另有 {zero} 个{dim}有{den}、没有{num}，没放进比较」），结尾给出下一步「看这 {zero} 个没有{num}的{dim}」；用户要看时用 sample: \"all\" 重算",
-    { dim: x.dimension, num: x.numerator, den: x.denominator, t: x.threshold, kept: x.kept, of: x.of, zero: x.zeroNumerator, low },
-  );
+  // 分子、分母用正文里的叫法（「转化价值」不带「（平台自报）」，评审 P2-1）；分母是金额时门槛带币种（P1-6）
+  const currency = isCurrencyMeasure(rt, den) ? (res.currency ?? res.rows.find((r) => r.currency)?.currency) : undefined;
+  return {
+    rows: s.rows,
+    info: { ...s.rule, numerator: num?.title ? plainMeasureTitle(rt, num.title) : def.numerator, denominator: den?.title ? plainMeasureTitle(rt, den.title) : def.denominator, dimension, ...(currency ? { currency } : {}) },
+  };
 }
 
 /** 选项的叫法在这句话里出现了没有：纯英文 / 数字按整词（「Meta」不认「Metadata」），其余按子串；至少两个字 */
@@ -1208,17 +1210,13 @@ export async function resolveResult(ctx: Context, rt: OntologyRuntime, params: R
 }
 
 /**
- * 实时查询结果的回答说明（门槛 B07：写明取数时间，按用户的时区）。期间含今天或昨天（用户时区）时再要一句「平台数据可能还在更新」：
- * 平台当天与前一天的数据还会回填，几分钟后再问可能差几分钱（走查 2026-10-15 P3-5）。只加一句，不啰嗦。
+ * 实时查询结果的回答说明。取数时间、来源、口径、「平台数据可能还在更新」都写在卡片上（来源行与「怎么算的」，门槛 B07），
+ * 正文不再复述（乔布斯评审 P0-3：「（花费 · 平台口径 v1 · 实时 · 只含 Meta，截至 10/17 11:22 实时查询）」是元数据朗读）。
+ * 这里只要求出卡片；fetchedAt、period、tz 留着给卡片和日后的说明用。
  */
-/** current：库存这类「现在的数」（期间对它没用），不写「期间含今天、平台数据可能还在更新」（真实复测 r3 q4） */
-export function liveAnswerNote(fetchedAt: number, period: DateRange | undefined, tz?: string, opts: { current?: boolean } = {}): string {
-  const at = new Intl.DateTimeFormat("en-US", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false, ...(tz ? { timeZone: tz } : {}) }).format(new Date(fetchedAt)).replace(", ", " ");
-  const recent = !opts.current && !!period?.to && period.to >= addDays(dateInZone(fetchedAt, tz || "UTC"), -1);
-  return (
-    `这是实时查询的数（取数时间 ${at}）：回答写明「截至 ${at} 实时查询」（结论仍在第一句，这句放进括注或紧跟的第二句），出数字时用 show_card 出一张卡（$ref 引用这次结果、来源写 source）` +
-    (recent ? "；期间含今天或昨天，紧跟着加半句「平台数据可能还在更新」（只这一句，不展开）" : "")
-  );
+/** current：库存这类「现在的数」（期间对它没用） */
+export function liveAnswerNote(_fetchedAt: number, _period: DateRange | undefined, _tz?: string, _opts: { current?: boolean } = {}): string {
+  return "出数字时用 show_card 出一张卡（$ref 引用这次结果）：取数时间、来源和口径卡片上会写，正文第一句直接给结论和数，不再写「截至…实时查询」、口径、版本或来源";
 }
 
 /**
@@ -1510,6 +1508,8 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
           if (gate && "blocked" in gate) return kit.textResult(gate.blocked);
           basisNote = gate?.note ?? "";
           basisTrust = gate && "trust" in gate ? gate.trust : undefined;
+          // 只有平台口径这一种、用户没说口径：正文不再写「（平台口径）」，这个选择写进「我替你做了这些选择」（乔布斯评审 P1-8）
+          basisTrust ??= onlyBasisTrust(r, full, toolContext.userText);
         }
       }
       // 边想边取（server/engine/prefetch.ts）：和这次运行的推测是不是同一个需求只记账；复用发生在实时取数那一层（同一个键），这里不改调用
@@ -1543,7 +1543,8 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
           out!.answerNotes.push(liveAnswerNote(fetched, (out as { period?: DateRange }).period, runOf(toolContext.runId)?.timeZone || undefined, { current: !!rm && !periodApplies(r, rm) }));
           // 短期缓存命中（server/ontology/live-cache.ts）：取数时间就是当初那次，如实说「数据取于 N 秒前」，不说成刚刚现取
           const age = (out as { dataAgeSeconds?: number }).dataAgeSeconds;
-          if (age !== undefined) out!.answerNotes.push(`这次的数是 ${age} 秒前取的（同样的问题 2 分钟内直接复用，含今天的 1 分钟内），用户要最新的数可以过一会儿再问`);
+          // 只写事实（不写「用户要…」这类会被照抄的指令，评审 P0-4）；取数时间卡片上有，正文不用提
+          if (age !== undefined) out!.answerNotes.push(`这次的数是 ${age} 秒前取的（短时间内同样的问题直接复用那次的数），卡片上会写取数时间`);
         }
         // 界面语言是英文 / 日文：指标名、口径名、出处给一份界面语言的叫法（本体只有中文名时按词典翻，翻不了注上原名；发布门槛 K05；
         // 卡片出处按 display.lang 与界面语言对上才用它，src/features/cards/sources.ts）。不猜用户的语言（fix/reply-language）

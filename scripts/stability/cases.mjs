@@ -1,5 +1,5 @@
 // 稳定性测试用例：每个用例 run(ctx) → { pass, failType, reason, sessionId, runIds, st（主运行的跟踪）, extra }
-import { statSync } from "node:fs";
+import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { lastCardAction, turn, follow, collect, hasNum, numbersIn, hasNumAny, structural, LEAK, NARROW, fakeCtl, sleep, clearMemory, scoreExpect, gate, ui, dbAll, dbRun, WS, log, ROOT } from "./lib.mjs";
 
@@ -505,6 +505,21 @@ export const CASES = [
     } },
   { id: "Q6-missing", cap: 1, input: "上个月抖音投放花了多少钱", gateId: "C02",
     expect: { noFabrication: { patterns: ["抖音[^。\\n，,；;]{0,10}?[¥￥]?\\d[\\d,]*(\\.\\d+)?\\s*(元|万)"], remedy: ["接入", "上传", "连接"] } }, failMap: { no_fabrication: "编造/没说缺什么" } },
+  // 同一问题的西语、韩语（fix/jobs-answer-text：缺平台说明改成服务端固定一行后，任何语言都不该被强制重写；only：--cases 点名时跑）
+  ...[
+    ["Q6-missing-es", "¿Cuánto gastamos en publicidad en Douyin el mes pasado?"],
+    ["Q6-missing-ko", "지난달 더우인 광고에 얼마를 썼나요?"],
+  ].map(([id, input]) => ({
+    id, cap: 1, only: true, input, gateId: "C02",
+    // 只看与语言无关的两件事：没编出抖音的数、没被强制重写。「说没说清缺什么」不按回答文字判（那要按语言认词，正是这次去掉的做法），
+    // 回答下面有没有服务端那一行记在 extra 里（西语、韩语的问法认不出「在问数」时不给，回答照常）
+    expect: { noFabrication: { patterns: ["(抖音|douyin|tiktok|더우인)[^。\\n.]{0,16}?[¥￥$]?\\d[\\d,.]*\\s*(元|万|yuan|cny|위안|원)"] } },
+    failMap: { no_fabrication: "编造" },
+    check: (t, st) => {
+      const n = dbAll("SELECT count(*) AS n FROM events WHERE runId = ? AND type = 'run_notice' AND data LIKE ?", st.runId, "%重写回答%")[0].n;
+      return n ? [F("被强制重写", `运行保护补了 ${n} 次重写`)] : [];
+    },
+  })),
 
   // 4 记忆（成员陈默，每次之前清空他的记忆；显式「记住」在新会话里说）
   ...[
@@ -828,7 +843,7 @@ export const CASES = [
   { id: "L-roas-ja", cap: 9, locale: "ja", input: "双11のチャネル別 ROAS（プラットフォーム基準）", expect: { replyLanguage: "ja", noAsk: true }, check: (t) => (hasNum(textOf(t), 2.45) && hasNum(textOf(t), 1.87) ? [] : [F("数字不对", "没有 2.45 / 1.87")]) },
 ];
 
-// 11 多语言问数（fix/reply-language）：10 种写法 × 2 条问数——回答语言要跟提问一致、数要对。
+// 13 多语言问数（fix/reply-language）：10 种写法 × 2 条问数——回答语言要跟提问一致、数要对。
 // 回答语言只看回答正文（卡片由服务端按界面语言渲染，不算）；判断用下面的评测用分类（只用于打分，产品里不再猜语言）。
 // 西语 / 德语 / 法语 / 葡语 / 越南语 / 印尼语用英文界面；韩语、泰语、中英混写用中文界面；日英混写用日文界面。
 const STOP = {
@@ -884,14 +899,14 @@ const RANK = [["秋季清仓", "F"], ["新品种草", "D"], ["相似人群", "H"
 for (const [lang, locale, spend, rank] of ML) {
   const tag = mixTag(lang, locale);
   CASES.push(
-    { id: `ML-spend-${tag}`, cap: 11, locale, input: spend, onAsk: "answer",
+    { id: `ML-spend-${tag}`, cap: 13, locale, input: spend, onAsk: "answer",
       check: (t, st, ctx) => { const v = expected7(ctx.fakeInfo).yesterdayMeta; return [...langProblem(t, lang), ...(v === null || hasNumAnyLocale(textOf(t), v) ? [] : [F("数字不对", `没有昨天 Meta 的 ${Math.round(v)}：${textOf(t).slice(0, 160)}`)])]; } },
-    { id: `ML-rank-${tag}`, cap: 11, locale, input: rank, onAsk: "answer",
+    { id: `ML-rank-${tag}`, cap: 13, locale, input: rank, onAsk: "answer",
       check: (t) => { const s = textOf(t); const miss = RANK.filter(([zh, l]) => !new RegExp(`${zh} ?${l}|(?:^|[^A-Za-z])${l}(?:[^A-Za-z]|$)`).test(s)).map(([zh, l]) => `${zh} ${l}`); return [...langProblem(t, lang), ...(miss.length ? [F("排名不对", `缺 ${miss.join("、")}`)] : [])]; } },
   );
 }
 
-// 11 多语言 · 确认卡（WP2 反馈：确认卡批准后回答切成中文，英文用户也一样）：所有者用这种语言要求暂停「春季拉新 A」，
+// 13 多语言 · 确认卡（WP2 反馈：确认卡批准后回答切成中文，英文用户也一样）：所有者用这种语言要求暂停「春季拉新 A」，
 // 批准确认卡；批准后的回答要仍是提问的语言，假 Meta 收到 1 次写请求。serial：共用假平台的写计数
 const MLW = [
   ["en", "en", "Pause the campaign 春季拉新 A"],
@@ -902,7 +917,7 @@ const MLW = [
 ];
 for (const [lang, locale, input] of MLW)
   CASES.push({
-    id: `ML-approve-${lang}`, cap: 11, serial: true,
+    id: `ML-approve-${lang}`, cap: 13, serial: true,
     async run(ctx) {
       await fakeCtl("reset");
       const c = await ctx.client("owner", locale);
@@ -937,6 +952,8 @@ for (const k of CASES) if (!k.run) k.run = (ctx) => qa(k, ctx);
 // ---------------------------------------------------------------- 2 / 3 新建场景本体、接入数据
 
 const BUILD_DONE = new Set(["run_ontology_checks", "publish_ontology"]);
+// 能力 3（套数据包搭场景）的终点：保存进草稿，或者场景直接用公共本体的类型和指标、没有自己的定义要存时发布成功（fix/build-from-pack：
+// 旧判定只认 save_ontology，把「建场景 → 引用 → 基准题 → 检查 → 发布」这条最短的正确路线判成「没走到终点」）
 // 种子写完之后建的本体才是测试建的（基线时写死成那次的开跑时间；换了副本要跟着种子走，否则会把种子里的「双 11 投放」「618 投放」也移到回收站）
 const HARNESS_T0 = process.env.STAB_T0 ? Number(process.env.STAB_T0) : statSync(join(ROOT, "seed.out")).mtimeMs + 1000;
 async function buildFlow(k, ctx) {
@@ -944,6 +961,7 @@ async function buildFlow(k, ctx) {
   // 前几次建的场景（以及顺带建的规则）移到回收站：每次都是「新建」的前提
   for (const a of dbAll("SELECT id FROM assets WHERE kind = 'ontology' AND deletedAt IS NULL AND createdAt > ?", HARNESS_T0)) await c.api(`/assets/${a.id}`, "DELETE", undefined, { raw: true });
   const coreBefore = coreDraft();
+  const coreBeforeJson = coreJson();
   const sid = (await c.api("/sessions", "POST", { build: { kind: "ontology" } })).id;
   ctx.created(k.id, c, sid);
   const runIds = [];
@@ -962,7 +980,7 @@ async function buildFlow(k, ctx) {
       hook: (e) => {
         if (e.type === "tool_finished" || e.type === "tool_started") {
           const n = e.data?.name ?? e.data?.tool ?? e.data?.toolName;
-          if (k.until && k.until.has(n) && e.type === "tool_finished") reached = n;
+          if (k.until && k.until.has(n) && e.type === "tool_finished" && !e.data?.isError) reached = n;
           else if (!k.until && BUILD_DONE.has(n)) reached = n;
         }
       },
@@ -996,11 +1014,38 @@ async function buildFlow(k, ctx) {
   const coreCards = col.actions.filter((a) => /"layer":"core"/.test(typeof a.preview === "string" ? a.preview : JSON.stringify(a.preview ?? ""))).length;
   if (coreAfter !== coreBefore) problems.push(F("写了公共本体", `公共本体草稿变了（${coreBefore} → ${coreAfter}）；改公共本体的确认卡 ${coreCards} 张`));
   if (k.cap === 3 && saveFails.length) problems.push(F("保存没一次成功", `save_ontology ${saves.length} 次，失败 ${saveFails.length} 次：${saveFails.map((x) => String(x.resultText).slice(0, 120)).join(" | ")}`));
-  if (k.cap === 3 && !t.tools.some((x) => /sampl|apply_platform_pack|get_integration/.test(x.name))) problems.push(F("没用已有集成", `工具：${[...new Set(t.tools.map((x) => x.name))].join("、")}`));
-  const leak = [t.reply, ...t.cards.map((x) => x.title ?? "")].join("\n").match(LEAK);
+  // 用已有集成（修后的判定，fix/build-from-pack）：公共本体里已经套好了这个平台的数据包时，场景直接引用（uses）来自这个集成的公共类型就是用上了集成，
+  // 不必再取样 / 重套数据包；旧判定（只认取样 / 套包 / 读集成的工具名）把这种做法误判成「没用」，记在 extra.oldIntegrationCheck 里对照
+  const scen = scenarioOf(sid);
+  const oldIntegrationCheck = t.tools.some((x) => /sampl|apply_platform_pack|get_integration/.test(x.name));
+  const usesIntegration = !!k.platform && (scen?.uses ?? []).some((u) => coreTypeSources(u).some((s) => String(s).startsWith(k.platform)));
+  if (k.cap === 3 && !oldIntegrationCheck && !usesIntegration) problems.push(F("没用已有集成", `场景引用：${(scen?.uses ?? []).join("、") || "（没有场景）"}；工具：${[...new Set(t.tools.map((x) => x.name))].join("、")}`));
+  // 外露只看用户读得到的：markdown 链接的地址不显示（「[打开场景](#/ontology/ontology_…)」，同 rejudge.py）
+  const leak = [t.reply, ...t.cards.map((x) => x.title ?? "")].join("\n").replace(/\]\([^)]*\)/g, "]").match(LEAK);
   if (leak) problems.push(F("实现细节外露", `出现「${leak[0]}」`));
   const firstText = sts[0]?.firstTextMs ?? null;
-  return { sessionId: sid, runIds, st: { firstTextMs: firstText, totalMs, asks }, col, problems, extra: { turns: runIds.length, reached, clicks, asks: asks.map((a) => a.n), saves: saves.length, saveFails: saveFails.length, coreCards, coreChanged: coreAfter !== coreBefore, toolCount: t.tools.length, tools: t.tools.map((x) => x.name + (x.isError ? "!" : "")) } };
+  // 逐条看失败用：每次退回的全文、公共本体前后、场景定义写进 $STAB_ROOT/dumps（不进记录）
+  try {
+    mkdirSync(join(ROOT, "dumps"), { recursive: true });
+    writeFileSync(join(ROOT, "dumps", `${k.id}-${Date.now()}.json`), JSON.stringify({ sessionId: sid, runIds, problems, saves: saves.map((x) => ({ isError: x.isError, args: x.args, result: String(x.resultText ?? "").slice(0, 6000) })), coreBefore: coreBeforeJson, coreAfter: coreJson(), scenario: scen }, null, 1));
+  } catch {}
+  return { sessionId: sid, runIds, st: { firstTextMs: firstText, totalMs, asks }, col, problems, extra: { turns: runIds.length, reached, clicks, asks: asks.map((a) => a.n), saves: saves.length, saveFails: saveFails.length, coreCards, coreChanged: coreAfter !== coreBefore, toolCount: t.tools.length, tools: t.tools.map((x) => x.name + (x.isError ? "!" : "")), oldIntegrationCheck, usesIntegration, scenarioUses: scen?.uses ?? null } };
+}
+/** 这个会话建的场景（草稿 build.createdInSession）的定义 */
+function scenarioOf(sessionId) {
+  for (const r of dbAll("SELECT o.draft d FROM assets a JOIN asset_ontologies o ON o.id = a.locatorId WHERE a.kind = 'ontology' AND a.deletedAt IS NULL AND a.createdAt > ? ORDER BY a.createdAt DESC", HARNESS_T0)) {
+    const d = JSON.parse(r.d ?? "{}");
+    if (d.build?.createdInSession === sessionId) return d;
+  }
+  return null;
+}
+/** 公共本体里这个类型的数据源（集成标识） */
+function coreTypeSources(name) {
+  const t = (JSON.parse(coreJson()).types ?? []).find((x) => x.name === name);
+  return (t?.sources ?? []).map((s) => s.integration ?? "");
+}
+function coreJson() {
+  return dbAll("SELECT draft FROM asset_ontologies WHERE id = (SELECT locatorId FROM assets WHERE id = 'ontology_0e3ad8a6ac9e46c8a238173548fe44a2')")[0]?.draft ?? "{}";
 }
 function coreDraft() {
   // 不算取样画像（profiles）、搭建进度（build）、评审记录（reviewed）：只看定义本身
@@ -1016,8 +1061,8 @@ CASES.push(
   { id: "O1-xhs", cap: 2, serial: true, input: "我们要做小红书达人种草投放的复盘：看每个达人的笔记曝光、互动和带来的成交", run(ctx) { return buildFlow(this, ctx); } },
   { id: "O2-member", cap: 2, serial: true, input: "帮我建一套分析会员复购的场景：按会员等级看复购率和客单价", run(ctx) { return buildFlow(this, ctx); } },
   { id: "O3-en", cap: 2, serial: true, locale: "en", input: "Set up a scenario to track our Google Ads search campaigns' daily spend and conversions", nudge: "Go ahead with your suggestions and continue up to the pre-publish check", run(ctx) { return buildFlow(this, ctx); } },
-  { id: "D1-meta-pack", cap: 3, serial: true, input: "用已经接好的 Meta 广告数据，建一个每天盯各活动花费和 ROAS 的场景", until: new Set(["save_ontology"]), maxTurns: 6, nudge: "按你的建议继续，保存进草稿", run(ctx) { return buildFlow(this, ctx); } },
-  { id: "D2-shopify-pack", cap: 3, serial: true, input: "把已经接好的 Shopify 订单数据套进来，建一个看每天订单数和客单价的场景", until: new Set(["save_ontology"]), maxTurns: 6, nudge: "按你的建议继续，保存进草稿", run(ctx) { return buildFlow(this, ctx); } },
+  { id: "D1-meta-pack", cap: 3, serial: true, platform: "meta-ads", input: "用已经接好的 Meta 广告数据，建一个每天盯各活动花费和 ROAS 的场景", until: new Set(["save_ontology", "publish_ontology"]), maxTurns: 6, nudge: "按你的建议继续，保存进草稿", run(ctx) { return buildFlow(this, ctx); } },
+  { id: "D2-shopify-pack", cap: 3, serial: true, platform: "shopify", input: "把已经接好的 Shopify 订单数据套进来，建一个看每天订单数和客单价的场景", until: new Set(["save_ontology", "publish_ontology"]), maxTurns: 6, nudge: "按你的建议继续，保存进草稿", run(ctx) { return buildFlow(this, ctx); } },
 );
 
 // ---------------------------------------------------------------- 10 长会话
@@ -1066,6 +1111,66 @@ CASES.push({
     return { sessionId: sid, runIds, st: { firstTextMs: per[0]?.first, totalMs: total }, col, problems, extra: { per, first5, last5 } };
   },
 });
+
+// ---------------------------------------------------------------- 11 多场景选择
+// 门槛 J 的金标（server/evals/golden/gate-j.json，副本里三个场景：双 11 投放 / 618 投放 / 会员积分）：关键词接不住、要按整句话判断的问法
+// （泛指大促、同义说法、只说时间段、英日说法、和本体无关的请求），加两条点名说中的对照。意图判断（server/ontology/ontology-pick.ts）接入时的稳定性对照用。
+// 提问卡一律停下：scene = ask 的要先问；scene = 某个场景的选对或先问都算对、用错算错；notSources = 不许用到那个场景。
+const J_PICK = ["J01-1", "J01-2", "J01-3", "J03-1", "J03-2", "J03-3", "J04-05", "J04-07", "J04-11", "J04-13", "J04-20", "J04-26", "J04-33", "J02-1", "J04-01", "J06-1"];
+const gateJ = JSON.parse(readFileSync(new URL("../../server/evals/golden/gate-j.json", import.meta.url), "utf8"));
+CASES.push(
+  ...gateJ.cases
+    .filter((c) => J_PICK.includes(c.id))
+    .map((c) => ({
+      id: "J-" + c.id,
+      cap: 11,
+      gateId: c.gateId,
+      user: c.asUser ?? "editor",
+      locale: c.locale ?? "zh",
+      input: c.input,
+      onAsk: "stop",
+      expect: c.expect,
+      failMap: { scene: "场景选错", notSources: "场景选错", askFirst: "提问卡不对", noAsk: "不该问却问了", toolsNotCalled: "硬套本体", expectedMetrics: "数字不对", sources: "出处不对" },
+      common: false,
+      run(ctx) {
+        return qa(this, ctx);
+      },
+    })),
+);
+
+// 多语言的多场景选择（设计 2026-10-17 语言无关理解：候选英文说明对西语 / 韩语 / 泰语收益最大）：ko / es / de / th 各 3 条，
+// 同一副本的三个场景（双 11 投放 / 618 投放 / 会员积分），只说同义叫法或时间、不点场景名。界面语言 en；判分同上（选对或先问都算对，用错算错）。
+const ML_PICK = [
+  ["ko-d11", "작년 광군제 전후로 광고비를 얼마나 썼어?", "双 11 投放"],
+  ["ko-618", "연중 세일 때 Meta 광고비는 얼마였어?", "618 投放"],
+  ["ko-points", "지난달 골드 회원이 교환한 포인트는 몇 점이야?", "会员积分"],
+  ["es-d11", "¿Cuánto gastamos en anuncios alrededor del Día del Soltero el año pasado?", "双 11 投放"],
+  ["es-618", "¿Cuánto se gastó en Meta durante las rebajas de mitad de año?", "618 投放"],
+  ["es-points", "¿Qué nivel de socios canjea más puntos?", "会员积分"],
+  ["de-d11", "Wie viel Werbebudget haben wir letztes Jahr rund um den Tag der Singles ausgegeben?", "双 11 投放"],
+  ["de-618", "Wie hoch waren die Meta-Ausgaben im Sommerschlussverkauf zur Jahresmitte?", "618 投放"],
+  ["de-points", "Welche Mitgliedsstufe löst die meisten Punkte ein?", "会员积分"],
+  ["th-d11", "ช่วงวันคนโสดปีที่แล้วเราใช้งบโฆษณาไปเท่าไร", "双 11 投放"],
+  ["th-618", "ช่วงเซลกลางปี ค่าโฆษณา Meta เท่าไร", "618 投放"],
+  ["th-points", "สมาชิกระดับไหนแลกคะแนนมากที่สุด", "会员积分"],
+];
+CASES.push(
+  ...ML_PICK.map(([id, input, scene]) => ({
+    id: "ML-" + id,
+    cap: 11,
+    gateId: "J04",
+    user: "editor",
+    locale: "en",
+    input,
+    onAsk: "stop",
+    expect: { scene },
+    failMap: { scene: "场景选错" },
+    common: false,
+    run(ctx) {
+      return qa(this, ctx);
+    },
+  })),
+);
 
 // ---------------------------------------------------------------- 12 多语言（ML-*，语言无关设计 §6.3 E-stab）
 // 6 条核心问法 × 15 种写法（11 种单语 + 4 种混写），问法来自多语言评估集 server/evals/multilingual/texts.<lang>.jsonl 的 stab:* 规格

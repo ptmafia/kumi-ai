@@ -21,6 +21,7 @@
 import { sessionPreview } from "../../shared/session-preview.ts";
 import { type Skill, formatPromptTemplateInvocation, formatSkillInvocation } from "./agent-types.ts";
 import { isKumi, resolveKumiConfig } from "./kumi.ts";
+import { warmIntentConnection } from "./intent-classifier.ts";
 import { activeBuild, expireIdleBuild, pauseBuild, readSessionBuild, resumeBuild, withBuildFlags, writeSessionBuild } from "./build-modes.ts";
 import { parseSessionBuild } from "../../shared/assistant.ts";
 import { providerSupportsImages } from "../billing/kumi-catalog.ts";
@@ -493,6 +494,8 @@ async function startRun(
   if (!mentioned && isKumi(loadedAgent)) {
     if (ctx.apiKeyId && !ctx.agentScope?.includes(loadedAgent.id)) fail(403, "这个 API Key 没有勾选 Kumi");
     resolved = { ...loadedAgent, data: await startupStep("resolveKumiConfig", () => resolveKumiConfig(ctx, loadedAgent, { ensureDefaultOntology: true })) };
+    // 多场景时的意图判断（server/ontology/ontology-pick.ts）：先把到分类器的连接热起来，目录算出来时发请求不用再握手
+    warmIntentConnection(ctx, resolved.data);
     // 搭建模式（server/engine/build-modes.ts）：空闲 24 小时的先退出；进行中的按模式打开有效配置里的搭建开关（首轮就有搭建工具）
     let build = parseSessionBuild((session as { build?: string | null }).build ?? null);
     const idle = expireIdleBuild(build, Number(session.updatedAt) || 0, Date.now());
@@ -1092,6 +1095,8 @@ async function driveKumiRun(
     userText: (resume?.userText || runRequestSummary(request)).slice(0, USER_TEXT_MAX),
     // 主助手 Kumi：工具的门控与复核读这次运行的有效配置（server/engine/agent-cfg.ts agentCfgOf），不读行上的空列表
     ...(isKumi(agent) ? { effectiveCfg: cfg } : {}),
+    // 多个场景本体时请意图判断选哪个（server/ontology/ontology-pick.ts）：只给 Kumi 自己回答的新消息
+    ...(isKumi(agent) && !mentioned && !resume ? { pickOntology: true } : {}),
     // 重启续跑：之前读没读到过外部内容已经不知道了，按读到过算（写记忆先确认，server/engine/external-content.ts）
     ...(resume ? { externalSeen: true } : {}),
   };

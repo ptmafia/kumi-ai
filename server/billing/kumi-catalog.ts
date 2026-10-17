@@ -5,7 +5,7 @@
 //   - 上游 Key 只从平台环境变量 KUMI_MODEL_KEY_<UPSTREAM> 读，只在发请求的那一刻（kumiStream 闭包里）现取现用；
 //   - 不进资源、不进 Model 对象、不进 pi-ai 的认证结果（Models.getAuth 拿到的只是占位串），也就不会被序列化或写进日志；
 //   - 出站照旧走 llmFetch（受控网络出口），外层照旧包 withMandatoryReasoningRetry。
-import type { Api, Model } from "@earendil-works/pi-ai";
+import type { Api, ClassifierApi, ClassifierContext, ClassifierModel, ClassifierOptions, ClassifierResult, Model } from "@earendil-works/pi-ai";
 import { builtinProviders } from "@earendil-works/pi-ai/providers/all";
 import { stream as openaiStream, streamSimple as openaiStreamSimple } from "@earendil-works/pi-ai/api/openai-completions";
 import { stream as anthropicStream, streamSimple as anthropicStreamSimple } from "@earendil-works/pi-ai/api/anthropic-messages";
@@ -174,4 +174,29 @@ export function kumiStream(kind: "stream" | "streamSimple"): StreamImpl {
     const { apiKey: _ignored, ...rest } = options ?? {};
     return IMPL[m.api][kind](upstream, context, { ...rest, apiKey: upstreamKey(m.upstream) || undefined, fetch: llmFetch as typeof fetch });
   });
+}
+
+// ---------------------------------------------------------------- 意图判断分类器（平台托管）
+
+/**
+ * 平台托管的意图判断分类器（Jev，经 OpenRouter；server/engine/intent-classifier.ts）能不能用：global 区、配了 OpenRouter 的平台 Key。
+ * 与 Kumi 模型同一条硬约束 2 例外：Key 只在 kumiClassify 里现取，不进 Model 对象、不进日志。
+ */
+export function managedClassifierAvailable(region: Region = billingRegion()): boolean {
+  return region === "global" && !!upstreamKey("openrouter");
+}
+
+/** 平台托管分类器的地址（OpenRouter；测试里可换成本地假服务） */
+export const managedClassifierBaseUrl = (): string => upstreamBaseUrl("openrouter");
+
+/** 平台托管分类器的调用：OpenRouter 的 System One 协议，Key 现取 KUMI_MODEL_KEY_OPENROUTER，出站走 llmFetch；调用方传的 apiKey / fetch 一律不用 */
+export async function kumiClassify(model: ClassifierModel<ClassifierApi>, context: ClassifierContext, options: ClassifierOptions = {}): Promise<ClassifierResult> {
+  const { classify } = await import("@earendil-works/pi-ai/api/typesafe-system-one");
+  const key = upstreamKey("openrouter");
+  const { apiKey: _ignored, fetch: _fetch, ...rest } = options;
+  const { intentAgent } = await import("../engine/intent-classifier.ts");
+  const f = ((u: string, init: RequestInit) => llmFetch(u, { ...(init as object), agent: intentAgent })) as typeof fetch;
+  const r = await classify({ ...model, api: "typesafe-system-one", baseUrl: upstreamBaseUrl("openrouter") }, context, { ...rest, apiKey: key || undefined, fetch: f });
+  if (r.errorMessage && key) r.errorMessage = r.errorMessage.split(key).join("[redacted]");
+  return r;
 }

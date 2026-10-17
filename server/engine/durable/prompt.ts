@@ -31,7 +31,7 @@
 // 在 beforeRequest 里改这次请求：规则与日期放系统提示词最前面、提醒追加在最后一条消息末尾（与旧运行时同一布局，不入记录）。
 import { defineExtension, hook, section, GenerationTask, type Extension, type HookRegistration, type PromptSection } from "@earendil-works/pi-durable";
 import type { Message } from "@earendil-works/pi-ai";
-import { awaitRun, currentRun, isNudgeText, signalOf } from "./run-state.ts";
+import { awaitRun, currentRun, signalOf } from "./run-state.ts";
 import type { RunRecord } from "../run-context.ts";
 import { agentMemories, systemPromptParts, type SystemPromptPartKey } from "../../runtime.ts";
 import { builtinSkillsFor, INTERACTIVE_SKILL_NAMES } from "../builtin-skills.ts";

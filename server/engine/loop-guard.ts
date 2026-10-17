@@ -45,7 +45,7 @@ import { rootRunOf } from "./run-tree";
 import { emit } from "../runtime";
 import { inc } from "../metrics";
 import { defaultAgent, RUN_LIMITS, type RunGuard } from "../../shared/types";
-import { ASK_REMINDERS, cardValueReminder, claimReminder, sampleReminder, countReminder, CREDITS_REMINDERS, currencyReminder, isCountReminder, isCurrencyReminder, totalReminder, CREDITS_STOP_REASON, FAIL_REMINDERS, FINAL_BLOCK_TEXT, groundReminder, isFinalBlockText, LOOP_REMINDERS, LOOP_STOP_REASON, MAX_TURNS_REASON, NOTICE_ASK, NOTICE_FINAL_CREDITS, NOTICE_FINAL_LOOP, NOTICE_FINAL_TIME, NOTICE_FINAL_TURNS, NOTICE_REMIND, NOTICE_REMIND_FAIL, NOTICE_REWRITE, NOTICE_SWALLOWED, NOTICE_TOOL, REUSED_DETAILS_KEY, TIME_LIMIT_REASON, TOOL_REMINDERS } from "../../shared/run-guard.ts";
+import { ASK_REMINDERS, cardValueReminder, claimReminder, sampleReminder, countReminder, CREDITS_REMINDERS, currencyReminder, isCountReminder, isCurrencyReminder, totalReminder, CREDITS_STOP_REASON, FAIL_REMINDERS, FINAL_BLOCK_TEXT, groundReminder, isFinalBlockText, LOOP_REMINDERS, LOOP_STOP_REASON, stripLanguageAnchor, withLanguageAnchor, MAX_TURNS_REASON, NOTICE_ASK, NOTICE_FINAL_CREDITS, NOTICE_FINAL_LOOP, NOTICE_FINAL_TIME, NOTICE_FINAL_TURNS, NOTICE_REMIND, NOTICE_REMIND_FAIL, NOTICE_REWRITE, NOTICE_SWALLOWED, NOTICE_TOOL, REUSED_DETAILS_KEY, TIME_LIMIT_REASON, TOOL_REMINDERS } from "../../shared/run-guard.ts";
 import { hasToolMarkup } from "../../shared/tool-markup.ts";
 import { claimsConfirmCard, claimsPendingConfirm } from "../../shared/claim-text.ts";
 export { claimsConfirmCard, claimsPendingConfirm, metaNarration, stripCardClaims } from "../../shared/claim-text.ts";
@@ -394,7 +394,7 @@ export function createLoopGuardTransform(): HookHandler<"transform_context"> {
       st.remindSeen = true;
       note = (st.remindKind === "fail" ? FAIL_REMINDERS.remind : LOOP_REMINDERS.remind)[NOTE_LANG];
     }
-    return { messages: appendToLastMessage(event.messages as { role?: string; content?: unknown }[], note) as typeof event.messages };
+    return { messages: appendToLastMessage(event.messages as { role?: string; content?: unknown }[], withLanguageAnchor(note, st.question)) as typeof event.messages };
   };
 }
 
@@ -722,7 +722,7 @@ export function userQuestion(messages: { role?: string; content?: unknown }[]): 
     const m = messages[i];
     if (m?.role !== "user") continue;
     const t = plain(m.content).trim();
-    if (!t || /^<(asset_hints|chat_history|ontology_hint)>/.test(t) || REMINDER_TEXTS.has(t) || isCountReminder(t) || isCurrencyReminder(t)) continue;
+    if (!t || /^<(asset_hints|chat_history|ontology_hint)>/.test(t) || REMINDER_TEXTS.has(stripLanguageAnchor(t).trim()) || isCountReminder(t) || isCurrencyReminder(t)) continue;
     return t.slice(0, 2000);
   }
   return undefined;
@@ -811,7 +811,7 @@ export function askNudgeFor(rec: RunRecord, messages: Msg[]): AskNudge | null {
     const raws = items.map((x) => x.raw);
     if (!groundAllowed(st, raws)) return null;
     st.groundRaws = [...new Set([...(st.groundRaws ?? []), ...raws])];
-    return { kind: "ungrounded", content: groundReminderOf(items) };
+    return { kind: "ungrounded", content: withLanguageAnchor(groundReminderOf(items), st.question) };
   }
   let kind: AskNudge["kind"] | null = null;
   let money: { data: string[]; wrong: string[] } | null = null;
@@ -862,7 +862,8 @@ export function askNudgeFor(rec: RunRecord, messages: Msg[]): AskNudge | null {
   else if (!kind && canWrapUp(rec) && tools.has("compute_metric") && offeredInsteadOfFetching(rec, text)) kind = "fetch";
   if (!kind) return null;
   const lang = NOTE_LANG;
-  return { kind, content: kind === "ask" ? ASK_REMINDERS[lang] : kind === "count" ? countReminder(lang, counted!) : kind === "total" ? totalReminder(lang, totals!) : kind === "ungrounded" ? groundReminderOf(groundItems) : kind === "cardText" && kpiBad.length ? cardValueReminder(lang, kpiProblemsOfRun(rec.runId, answer, lang)) : kind === "cardText" && claimBad.length ? claimReminder(lang, claimBad) : kind === "cardText" && sampleBad ? sampleReminder(lang, sampleBad) : money ? currencyReminder(lang, money) : TOOL_REMINDERS[kind][lang] };
+  const content = kind === "ask" ? ASK_REMINDERS[lang] : kind === "count" ? countReminder(lang, counted!) : kind === "total" ? totalReminder(lang, totals!) : kind === "ungrounded" ? groundReminderOf(groundItems) : kind === "cardText" && kpiBad.length ? cardValueReminder(lang, kpiProblemsOfRun(rec.runId, answer, lang)) : kind === "cardText" && claimBad.length ? claimReminder(lang, claimBad) : kind === "cardText" && sampleBad ? sampleReminder(lang, sampleBad) : money ? currencyReminder(lang, money) : TOOL_REMINDERS[kind][lang];
+  return { kind, content: withLanguageAnchor(content, st.question) };
 }
 
 // ---------------------------------------------------------------- 问的是数，却只说明了口径（门槛 A02-4）

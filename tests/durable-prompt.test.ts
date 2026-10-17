@@ -156,7 +156,7 @@ test("appendRequestTail：末尾是系统 section 更新时追加在它前面的
 test("onYield 续轮写进记录的提醒（英文固定文字，是一条用户消息）不是用户的话：回复语言规则写明系统提醒的语言不决定回复语言", async () => {
   const { TOOL_REMINDERS } = await import("../shared/run-guard.ts");
   assert.match(LANGUAGE_RULE, /lines starting with "\(Reminder:"/);
-  assert.match(TOOL_REMINDERS.intent.en, /Write in the user's language, not the language of this reminder\.\)$/);
+  assert.match(TOOL_REMINDERS.intent.en, /Write in the user's language \(the language of their own messages and of your earlier answer\), not the language of this reminder or of the data\.\)$/);
 });
 
 test("Solo：有 Solo 一节、没有「没有人能回答问题」；技能目录 section 恒为中文框架（不按猜测的语言换）", async () => {

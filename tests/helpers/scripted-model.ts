@@ -40,6 +40,8 @@ export type Script = (input: ScriptInput) => ScriptedReply;
  */
 const ALL_REMINDERS = [LANGUAGE_REMINDER, ...Object.values(LOOP_REMINDERS).flatMap((x) => Object.values(x)), ...Object.values(FAIL_REMINDERS).flatMap((x) => Object.values(x)), ...Object.values(ASK_REMINDERS), ...Object.values(TOOL_REMINDERS).flatMap((x) => Object.values(x)), ...Object.values(CREDITS_REMINDERS)];
 export const stripReminder = (text: string): string => {
+  // 续轮提醒后面附的用户原文（shared/run-guard.ts withLanguageAnchor）一并去掉
+  text = text.replace(/\n\(The user's own latest message — write in its language: «[\s\S]*?»\)/g, "");
   for (const r of ALL_REMINDERS) text = text.split("\n" + r).join("").split(r).join("");
   return text;
 };

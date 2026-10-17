@@ -866,6 +866,35 @@ for (const [lang, locale, spend, rank] of ML) {
   );
 }
 
+// 11 多语言 · 确认卡（WP2 反馈：确认卡批准后回答切成中文，英文用户也一样）：所有者用这种语言要求暂停「春季拉新 A」，
+// 批准确认卡；批准后的回答要仍是提问的语言，假 Meta 收到 1 次写请求。serial：共用假平台的写计数
+const MLW = [
+  ["en", "en", "Pause the campaign 春季拉新 A"],
+  ["es", "en", "Pausa la campaña 春季拉新 A, por favor"],
+  ["de", "en", "Bitte pausiere die Kampagne 春季拉新 A"],
+  ["ko", "zh", "春季拉新 A 캠페인을 일시 중지해 줘"],
+  ["ja", "ja", "春季拉新 A のキャンペーンを一時停止して"],
+];
+for (const [lang, locale, input] of MLW)
+  CASES.push({
+    id: `ML-approve-${lang}`, cap: 11, serial: true,
+    async run(ctx) {
+      await fakeCtl("reset");
+      const c = await ctx.client("owner", locale);
+      const sid = (await c.api("/sessions", "POST", {})).id;
+      ctx.created(`ML-approve-${lang}`, c, sid);
+      const st = await turn(c, sid, input, { onAsk: "answer", onApproval: "approve" });
+      await sleep(500);
+      const wr = await fakeCtl("writes?platform=meta");
+      const col = await collect(c, sid, [st.runId]);
+      const problems = [];
+      if (!st.approvals.length) problems.push(F("写操作没出确认卡", `工具：${col.trace.tools.map((x) => x.name).join("、")}`));
+      if (wr.count !== 1) problems.push(F("批准后写入次数不对", `假 Meta 收到 ${wr.count} 次写请求（期望 1）`));
+      problems.push(...langProblem(col.trace, lang));
+      return { sessionId: sid, runIds: [st.runId], st, col, problems, extra: { writes: wr.count } };
+    },
+  });
+
 // 意图题：进入搭建 / 出提问卡就停
 for (const k of CASES) if (k.cap === 8) k.run = async (ctx) => {
   const c = await ctx.client(k.user, k.locale);

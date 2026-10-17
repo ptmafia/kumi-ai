@@ -85,7 +85,10 @@ test("运行保护：收尾 / 补调用的提醒不按猜测的语言挑——�
         const tail = textOf(out!.messages.at(-1)!);
         assert.ok(tail.includes(LOOP_REMINDERS.finalLimit.en), `${locale}「${ask}」收到中性英文的收尾提醒：${tail}`);
         assert.ok(!tail.includes(LOOP_REMINDERS.finalLimit.zh) && !tail.includes(LOOP_REMINDERS.finalLimit.ja), `${locale}「${ask}」不按猜测 / 界面语言挑提醒`);
-        seen.add(tail.slice(ask.length));
+        // 提醒后附着用户原文（withLanguageAnchor），去掉它之后各写法一模一样
+        const { stripLanguageAnchor } = await import("../shared/run-guard.ts");
+        assert.ok(tail.includes(`«${ask}»`), "附上用户原文");
+        seen.add(stripLanguageAnchor(tail.slice(ask.length)));
       } finally {
         off();
       }
@@ -127,4 +130,25 @@ test("本体中文名的说明语言无关：不写「用户用英文 / 日文�
   }
   assert.match(en, /English names for reference: 花费 → Spend/);
   assert.match(ja, /Japanese names for reference: 花费 → 広告費/);
+});
+
+test("确认卡批准后的续轮提醒（WP2）：提醒后附上用户自己最近一条话的原文，照它的语言写；附了原文照样认得出是提醒、不当成用户的话", async () => {
+  const { withLanguageAnchor, TOOL_REMINDERS } = await import("../shared/run-guard.ts");
+  const RS = await import("../server/engine/durable/run-state.ts");
+  const G = await import("../server/engine/loop-guard.ts");
+  const ask = "春季拉新 A のキャンペーンを一時停止して";
+  const nudge = withLanguageAnchor(TOOL_REMINDERS.leak.en, `${ask}\n\n<references>\n<ref>中文资料</ref>\n</references>${L.LANGUAGE_REMINDER}`);
+  assert.ok(nudge.startsWith(TOOL_REMINDERS.leak.en));
+  assert.match(nudge, /The user's own latest message — write in its language: «春季拉新 A のキャンペーンを一時停止して»\)$/, "原文去掉引用块与回复语言提醒");
+  for (const re of NAMES_A_LANGUAGE) assert.doesNotMatch(nudge, re);
+  assert.ok(RS.isNudgeText(nudge) && RS.isRewriteNudgeText(nudge), "认得出是重写提醒");
+  assert.equal(G.userQuestion([user(ask), { role: "assistant", content: [{ type: "text", text: "ok" }] }, user(nudge)] as never), ask, "提醒不当成用户的话");
+  assert.equal(withLanguageAnchor("x", ""), "x", "没有用户原文时不附");
+  // 运行保护的续轮提醒（askNudgeFor）带上原文：说要提问却没调 ask_user
+  const rec = { runId: "run_anchor", tc: { labels: new Map([["ask_user", "x"]]), approvalPolicy: new Map(), showCard: true, askUser: "on" }, locale: "zh" } as never as Parameters<typeof G.guardOf>[0];
+  G.guardOf(rec).question = "¿Cuánto gasté ayer en Meta?";
+  const n = G.askNudgeFor(rec, [{ role: "assistant", content: [{ type: "text", text: "I need a few details first, so I will ask you with a form." }], stopReason: "stop" }] as never);
+  assert.equal(n?.kind, "ask");
+  assert.match(n!.content, /«¿Cuánto gasté ayer en Meta\?»\)$/);
+  assert.ok(RS.isNudgeText(n!.content));
 });

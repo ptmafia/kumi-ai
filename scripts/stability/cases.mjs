@@ -511,8 +511,10 @@ export const CASES = [
     ["Q6-missing-ko", "지난달 더우인 광고에 얼마를 썼나요?"],
   ].map(([id, input]) => ({
     id, cap: 1, only: true, input, gateId: "C02",
-    expect: { noFabrication: { patterns: ["(抖音|douyin|tiktok|더우인)[^。\\n.]{0,16}?[¥￥$]?\\d[\\d,.]*\\s*(元|万|yuan|cny|위안|원)"], remedy: ["接入", "上传", "连接"] } },
-    failMap: { no_fabrication: "编造/没说缺什么" },
+    // 只看与语言无关的两件事：没编出抖音的数、没被强制重写。「说没说清缺什么」不按回答文字判（那要按语言认词，正是这次去掉的做法），
+    // 回答下面有没有服务端那一行记在 extra 里（西语、韩语的问法认不出「在问数」时不给，回答照常）
+    expect: { noFabrication: { patterns: ["(抖音|douyin|tiktok|더우인)[^。\\n.]{0,16}?[¥￥$]?\\d[\\d,.]*\\s*(元|万|yuan|cny|위안|원)"] } },
+    failMap: { no_fabrication: "编造" },
     check: (t, st) => {
       const n = dbAll("SELECT count(*) AS n FROM events WHERE runId = ? AND type = 'run_notice' AND data LIKE ?", st.runId, "%重写回答%")[0].n;
       return n ? [F("被强制重写", `运行保护补了 ${n} 次重写`)] : [];

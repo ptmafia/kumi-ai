@@ -87,6 +87,23 @@ test("period：引用一次更长计算里落在声明期间里的那几天，�
   assert.deepEqual(rowDateProblems(card, lk), []);
 });
 
+test("_date：一次算两周再按列拆、差额列也声明了期间——$calc 里两项各取两周里对位的那天，不误退回（稳定性对照 T-weekdiff）；取错一天照样退回", () => {
+  const lk = lookupOf({ c: dailyCalc("2026-10-05", 14) });
+  const THIS = { from: "2026-10-12", to: "2026-10-18" };
+  const card = (prevRow: number) =>
+    spec({
+      type: "table",
+      title: "x",
+      data: {
+        columns: [{ key: "last", label: "上周", type: "number", period: LAST.period }, { key: "this", label: "这周", type: "number", period: THIS }, { key: "diff", label: "差额", type: "number", period: THIS }],
+        rows: [{ _date: "2026-10-06", last: { $ref: "c#/rows/1/value" }, this: { $ref: "c#/rows/8/value" }, diff: { $calc: { op: "diff", args: [{ $ref: "c#/rows/8/value" }, { $ref: `c#/rows/${prevRow}/value` }] } } }],
+      },
+    });
+  assert.deepEqual(rowDateProblems(card(1), lk), []);
+  assert.deepEqual(periodProblems(card(1), lk), []);
+  assert.equal(rowDateProblems(card(2), lk).length, 1);
+});
+
 test("_date：两列声明了期间时按在期间里的位置对位（月对月也对：10/10 对 9/10），不只按星期", () => {
   const oct = dailyCalc("2026-10-01", 31);
   const sep = dailyCalc("2026-09-01", 30);

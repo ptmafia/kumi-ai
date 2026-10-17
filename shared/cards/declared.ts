@@ -266,7 +266,13 @@ export function rowDateProblems(spec: Spec, rawLookup: Lookup): CardDeclaredProb
       const shifted = p0 ? ymdOf(dayNum(span.from) + (dayNum(D) - dayNum(p0.from))) : null;
       const aligned = shifted && within(shifted, span) ? shifted : null;
       const sameDow = (x: string) => dowOf(x) === dowOf(D);
-      const fits = ref.inCalc ? at.date === D || (aligned ? at.date === aligned : sameDow(at.date)) : within(D, span) ? at.date === D : aligned ? at.date === aligned : sameDow(at.date);
+      // $calc 里的引用（差值、环比）取的可以是这一天，或这一天在卡片任何一列声明的期间里对位的那天（一次算两周、按列拆开时两项来自同一次计算）
+      const calcOk = () => {
+        if (at.date === D) return true;
+        if (!p0) return sameDow(at.date);
+        return declared.some((p) => at.date === ymdOf(dayNum(p.from) + (dayNum(D) - dayNum(p0.from))));
+      };
+      const fits = ref.inCalc ? calcOk() : within(D, span) ? at.date === D : aligned ? at.date === aligned : sameDow(at.date);
       if (fits) continue;
       const expected = !ref.inCalc && within(D, span) ? D : aligned ?? daysOf(span).find(sameDow);
       const suggest = expected ? at.list.findIndex((x) => isObject(x) && isObject(x.group) && x.group.date === expected) : -1;

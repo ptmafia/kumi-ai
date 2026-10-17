@@ -222,6 +222,7 @@ Claude（网页 / 桌面）：设置 → 连接器 → 添加自定义连接器�
 npm test            # sqlite 全量测试
 npm run test:pg     # PostgreSQL
 npm run check       # 类型检查
+npm run lint        # 按自然语言匹配的正则要写明「快路 / 结构」与没命中的后果（scripts/lint-i18n-ignore.mjs）
 npm run build
 npm run smoke
 npm run walkthrough # 浏览器走查（不读 .env）

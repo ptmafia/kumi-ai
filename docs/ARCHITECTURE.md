@@ -375,7 +375,7 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行带上内置
 | `ids.ts` / `hash.ts` | 对象 key（主键分量 encodeURIComponent 后用「\|」连接，超长取哈希）与确定性 `_oid`；同构 sha256 / base32 |
 | `names.ts` | 场景前缀、`resolveName`（场景先找自己的，再找 `uses` 里的公共类型） |
 | `rules.ts` / `gaps.ts` / `compare.ts` | P1 的契约：自动规则（`RuleWhen` / `RuleThen` / `RuleView`、默认值与上限常量、`ruleSentence`）、改进建议（`GapKind`、`GapProposal`、门槛常量、`gapKey`）、变更前后（`CaseSide`、`CompareRecord`、`judgeCase` / `compareGate` / `compareLine`）。规则是挂在本体下的运行时记录（`onto_rules`），不进定义、不出版本 |
-| `normalize-text.ts` | 比较用的规范化文本（NFKC、小写、中文数字转阿拉伯数字、去空白标点），实体解析、缺口的键、别名共用；`server/ontology/resolve.ts` 再导出 |
+| `normalize-text.ts` | 比较用的规范化文本（先 `fold()`：NFKC、大小写折叠、只对拉丁字母去重音——「Promocion」=「Promoción」、「Ha Noi」=「Hà Nội」；再中文数字转阿拉伯数字、去空白标点），实体解析、缺口的键、别名共用；`server/ontology/resolve.ts` 再导出 |
 | `standard-actions.ts` | 标准读动作表（Meta / Google Ads / Shopify / GA4；Ptengine 的 MCP 读工具，method `MCP`），数据包与集成构建的唯一出处；`mcpPlatformOf`（MCP 连接是哪个平台）、`mcpWriteRef`（走 MCP 的平台的写类工具绑定 `ptengine.<工具名>`） |
 | `context.ts` | 背景信息：`ObjectTypeDef.context`（`ContextSpec`：种类 fact / strategy / goal / mapping、用途、时间属性、关联、录入方式、同步来源、维护人、目标字段）、检索与引用的统一形状（`ContextQuery` → `ContextEntry`，外部事件共用）、`checkContextSpec`（`validateDef` 调用） |
 | `merge.ts` | `mergeDefs` / `mergeFragment`：把数据包 / 模板的片段合并进公共本体草稿——只增不删，已有的标题、说明、指标、关系不覆盖；单选选项取并集；数据包管的来源（带 `pack` 标记）按 id 换成新版本；产出 `ChangeOp[]` |
@@ -787,6 +787,21 @@ gettext 式：中文源文案就是键——前端 `t("删除「{name}」？", {
 服务端写进运行记录的固定句子（中断原因、排队提示）保持中文原文，前端显示时翻译（`src/features/conversation/serverText.ts`）。
 存进会话、卡片的句子不按运行语言拼好：确认卡上的分群 / 负责人块、自动规则的句子与能改的数字、自动规则写进会话的说明存成结构 `TextMsg = { message, params }`（`shared/ontology/readable.ts`：参数里字符串、数字是用户内容，嵌套的 `{ message, params }` 是我们写的半句话；`segmentPhrase`、`rulePhrase`、`ruleKnobsPhrase`、`toMsg` / `msgSay`），界面用 `SayMsg` 按界面语言显示，切换语言后跟着变；给模型看的文字仍按运行（创建者）语言。确认卡标题与「等你确认」通知里的工具名：认得的工具用界面上的步骤名（`localApprovalLabel`），本体动作「本体动作 · 动作名」与评审卡「动作「对象」」在界面上重拼（`localizeServerCard`、卡片出处 `sourceLabel`）。
 新增文案：照写中文并包进 `t()`，在两个语言的字典里补上译文；`tests/i18n.test.ts` 会检查缺译、多余的键、占位符与漏包的中文，`node --import tsx scripts/i18n-report.ts <路径>` 列出某个目录的缺口，`node scripts/i18n-walkthrough.mjs` 三种语言各走一遍界面。
+
+## 与语言无关的理解：声明字段与文字工具
+
+设计 `docs/superpowers/specs/2026-10-17-language-agnostic-understanding-design.md`，计划同目录 `plans/2026-10-17-language-agnostic-understanding-plan.md`。「本质确定」的判断（期间、口径、范围、哪一列是编号、用户说没说过）不按措辞猜：模型在已有的工具参数 / 卡片 / 表单 schema 里**声明字段**，服务端确定性核对；缺了必要声明就由工具退回原因码，「没声明」绝不当成「否」用于别的决定。WP0 建地基，各工作包往里接。
+
+- **声明字段规范 `shared/declared/`**（`index.ts` 统一导出）：
+  - `types.ts`：原因码 `DECLARED_ERROR_CODES`（`missing` / `enum` / `iso` / `range` / `quote_not_found` / `ref_unresolved` / `mismatch`）与 `DeclaredError = { code, field, hint }`；设计 3.1 字段目录的封闭取值：`PERIOD_KINDS`（calendar / rolling）、`PERIOD_SOURCES`、`SCOPES`（single / all_variants）、`METRIC_PARTS`、`BASIS_SOURCES`、`THRESHOLD_CMPS` 与 `Threshold`、`OPTION_ROLES`、`SegmentWindow`、`COLUMN_ROLES`、`DECLARED_PII_LEVELS`（模型可声明的四档；服务端的「未判定」不由模型声明）、`MEMORY_KINDS` 与 `MemoryFlags`、`MIN_QUOTE_GRAPHEMES = 2`。
+  - `validate.ts`：`checkRequired`、`checkEnum`（`optional` 时没写不算错）、`isOneOf`、`checkThreshold`、`checkRef`、`firstError`；退回 `declaredRefusalText`（一行一项「字段 (原因码): 修正说明」）、`DeclaredRefusal`（`Error` 子类，带 `errors`）、`refuseDeclared(errs)`（有错就抛）——和 show_card / ask_user 的退回同一套：工具里抛错，文字进工具结果。修正说明一律英文（给模型看的字段说明不随用户语言变）。取值类型不对按 `missing` 退回。
+  - `quote.ts`：`verifyQuote(quote, userTexts)`——两边 `fold()` 后，片段是**某一条**用户消息的子串（不跨消息拼）、至少 2 个字素；只核对「用户说过」，不核对片段到取值的翻译（「서울」→ Seoul 交给模型，确认卡上看得到）。`checkQuote(field, quote, userTexts)` 出 `missing` / `quote_not_found`。`userTexts` 由调用方给：本会话用户消息原文，不含 Kumi 注入的块。
+  - `period.ts`：`verifyIsoRange(r, { maxDays?, field? })`（两端合法 YYYY-MM-DD、from ≤ to、天数上限；和 `shared/ontology/time.ts` 同一套日期解析）、`verifyPeriodKind(period, kind)`（this / last_week、this / last_month 必须 calendar，last_N_days 必须 rolling，today / yesterday 与具体日期两者都行）。
+- **文字工具 `shared/text/`**（前后端共用的纯函数）：
+  - `fold.ts`：`fold(s)` = NFKC → 小写（ß → ss）→ 只去**拉丁字母**后面的组合符号（NFD 分解不了的 đ ø ł æ œ ı 按字形折）→ NFC → 空白合并。泰文元音 / 声调、日文浊点、谚文、西里尔 й、希腊重音不去。不做按语言的转写：「Munchen」=「München」，但「Muenchen」≠「München」——ue ↔ ü 是德语的转写规则，不是文字规则（设计 0 非目标「不给正则补新语言的词表」），这类写法交给模型声明或别名。
+  - `segment.ts`：`sentences(text, locale?)`、`words(text, locale?)`（只留词）、`graphemeLength(s)`，都走 `Intl.Segmenter`（英文句点、泰文无空格分词、中日句号、emoji 与组合字按 Unicode 规则）；没有 Segmenter 的环境退回简单规则、不抛错。
+- **代码约束 lint**（`npm run lint`，`scripts/lint-i18n-ignore.mjs`，`tests/lang-wp0-lint.test.ts` 也跑一遍）：server / shared / src 里按自然语言匹配的正则（去掉字符类与转义后含非 ASCII 字母、英文词的「或」、或两个英文词连写；`new RegExp("…")` 同样算）必须有 `i18n-ignore` 注释（同一行、上一行，或所在语句前的注释），写明「快路」或「结构」以及「没命中」的后果，例如 `// i18n-ignore：按用户的话认「上周」（快路：没命中只会变慢，模型照常按声明取数）`。已有的按文件计数记在 `scripts/lint-i18n-ignore.baseline.json`（2026-10-17：151 个文件、698 处）：文件里的数目超过基线就失败，少于基线只提示；各工作包删掉旧规则后 `npm run lint -- --update` 收紧。
+- 测试：`tests/lang-wp0-text.test.ts`、`tests/lang-wp0-declared.test.ts`（userQuote 覆盖 zh / en / ja / ko / es / de / fr / pt-BR / th / vi / id 与中英、日英、韩英、西英混写）、`tests/lang-wp0-normalize.test.ts`（审计 #88：resolve_entity 用「promocion verano」「Ha Noi Pop-up」「Munchen Store Opening」精确命中带重音的名字）。
 
 ## 持久化对象
 

@@ -129,6 +129,11 @@ fix/mcp-notice-on-use → fix/reply-language → fix/locale-numbers → fix/jobs
 - **模型可见**：否（normalize-text 会影响 resolve_entity 的匹配结果，跑一遍 `tests/ontology-*` 即可）。
 - **稳定性**：不需要。
 - **可并行**：是。
+- **交付时的补充与裁定**（lang/wp0-declared，细节见 `docs/ARCHITECTURE.md`「与语言无关的理解」）：
+  - 接口在上面的签名之外多了：`verifyIsoRange` 的 `o.field`（字段路径，默认 `period`）；`checkQuote(field, quote, userTexts)`、`verifyPeriodKind(period, kind, field?)`、`checkRequired` / `checkEnum` / `isOneOf` / `checkThreshold` / `checkRef` / `firstError` / `declaredError`；退回 `declaredRefusalText` / `DeclaredRefusal` / `refuseDeclared`；设计 3.1 字段目录的取值常量与类型（`PERIOD_KINDS`、`SCOPES`、`THRESHOLD_CMPS`、`OPTION_ROLES`、`COLUMN_ROLES`、`DECLARED_PII_LEVELS`、`MEMORY_KINDS` 等）。后续包从 `shared/declared/index.ts` 引用，不各自再定义。
+  - `hint` 一律英文（设计 3.1 原则 5）；取值类型不对（数写成字符串）按 `missing` 退回。
+  - `fold()` 不做按语言的转写：「Munchen」=「München」，「Muenchen」≠「München」（德语 ue ↔ ü 是语言规则，设计 0 非目标）。
+  - lint 由 WP0 做（设计 1.2 原写 WP2）；没有现成的 `npm run lint`，新增了这个脚本。只查「按自然语言匹配的正则」（不是所有 i18n-ignore——大多数 i18n-ignore 标的是给模型看的中文提示，不是规则）；已有 698 处按文件计数进 `scripts/lint-i18n-ignore.baseline.json`，只许减少。
 
 ### WP1 决策服务（P0，G1）
 

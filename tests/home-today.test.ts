@@ -276,7 +276,11 @@ test("自动规则提醒：最近 24 小时给我的提醒（最新一条），�
   // 只提醒、没准备动作：广告活动给「准备暂停」（进对话出确认卡）
   const plain = todayView(todayItem({ ...got[0], prepared: undefined, sessionId: undefined }), { tr: (s, p) => translate("zh", s, p), locale: "zh", now });
   assert.deepEqual(plain.actions.map((a) => a.label), ["看看", "准备暂停"]);
-  assert.match((plain.actions[1] as any).prompt, /准备暂停这 2 个广告活动：春季拉新 A、品牌词 B/);
+  // 发给 Kumi 的是一句短话（不带名单），名单与对象编号随消息带上（today：这一条的键）
+  assert.equal((plain.actions[1] as any).prompt, "准备暂停「主推缺货提醒」提醒的 2 个广告活动");
+  assert.deepEqual((plain.actions[1] as any).today, { key: todayItem({ ...got[0], prepared: undefined, sessionId: undefined }).key, intent: "prepare_pause" });
+  // 对象编号连同名字一起存下来
+  assert.deepEqual(got[0].objects.map((x: any) => [x.oid, x.title]), [["a", "春季拉新 A"], ["b", "品牌词 B"]]);
   // 成员只看到给他的那条（规则 r_today_2）
   assert.deepEqual(((await D.detectRules(member, now)) as any[]).map((x) => x.ruleId), ["r_today_2"]);
 });

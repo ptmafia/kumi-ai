@@ -1216,9 +1216,14 @@ async function recipientsOf(rule: RuleRecord, fired: RuleFired[], asset: LoadedA
   return { byUser: out, redirected };
 }
 
+/** 通知里存的数：保留 4 位小数，最多 6 个 */
+const roundValues = (v: Record<string, number | null>): Record<string, number | null> =>
+  Object.fromEntries(Object.entries(v).slice(0, 6).map(([k, x]) => [k, typeof x === "number" &&Number.isFinite(x) ? Math.round(x * 1e4) / 1e4 : null]));
+
 /** 一条通知；同一规则同一收件人 1 小时内还没读的合并（照评审回复的合并写法） */
 async function notifyFired(rule: RuleRecord, userId: string, items: RuleFired[], asset: LoadedAsset, runId: string, hits: Hits, event: "enter" | "leave", now: number, extra: Pick<RuleNoticeData, "sessionId" | "response"> = {}): Promise<void> {
-  const list = items.map((f) => ({ oid: f.oid, title: f.title }));
+  // 对象编号与这次的数一起存（首页「今天」的「准备暂停」按编号出确认卡、「看看」直接用这次的数，不再让人找编号、不重算）
+  const list = items.map((f) => ({ oid: f.oid, title: f.title, ...(f.values && Object.keys(f.values).length ? { values: roundValues(f.values) } : {}) }));
   // 通知的 createdAt 是墙上时间（notify 写的），合并窗口也按墙上时间算
   const wall = Date.now();
   try {

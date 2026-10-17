@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { BellOff, BellRing, ChevronRight, MoreHorizontal, Pencil } from "lucide-react";
+import { BellOff, BellRing, ChevronDown, ChevronRight, MoreHorizontal, Pencil } from "lucide-react";
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Drawer } from "@/components/Drawer";
@@ -16,7 +16,7 @@ import type { RuleListItem, RuleRunView, RulesOverview } from "../../../shared/o
 import { deleteRule, loadRuleRuns, loadRules, openRuleEditor, patchRule, ruleCommand, type RulePatch } from "./api";
 import { LoadFailed, ManageRow } from "./parts";
 import { RunAsNotice } from "@/features/automations/RunAsNotice";
-import { groupRules, monthText, ruleStatus, rulesRowStatus, RULES_TITLE, runActionText, runLine } from "./rulesModel";
+import { groupRules, monthText, ruleStatus, rulesRowStatus, RULES_TITLE, runActionText, runLine, runNames } from "./rulesModel";
 
 const SNOOZE_DAYS = 7;
 
@@ -206,6 +206,7 @@ function RuleDetail({ rule: r, busy, onSave }: { rule: RuleListItem; busy: boole
             {runs.map((x) => (
               <li key={x.id} className="flex min-w-0 flex-col gap-0.5 text-caption break-words text-ink-2">
                 <span data-user-content>{runLine(x)}</span>
+                {x.count > 0 && x.objects.length > 0 && <RuleRunNames run={x} />}
                 {x.actions.map((a, i) => (
                   <span key={i} data-user-content className="pl-3 text-ink-3">
                     {runActionText(a)}
@@ -231,6 +232,27 @@ function RuleDetail({ rule: r, busy, onSave }: { rule: RuleListItem; busy: boole
         )}
       </section>
     </div>
+  );
+}
+
+/** 运行记录里这次提醒了谁：收起来，「看名单」展开（键盘可达） */
+export function RuleRunNames({ run }: { run: RuleRunView }) {
+  const { names, more } = runNames(run);
+  return (
+    <details data-rule-run-names className="group/names pl-3 text-caption text-ink-3">
+      <summary className="inline-flex cursor-pointer list-none items-center gap-0.5 rounded-xs text-accent-ink outline-none select-none focus-visible:shadow-focus [&::-webkit-details-marker]:hidden">
+        {t("看名单")}
+        <ChevronDown className="size-3 transition-transform duration-fast group-open/names:rotate-180" aria-hidden />
+      </summary>
+      <ul className="m-0 mt-1 flex list-none flex-col gap-0.5 p-0">
+        {names.map((n, i) => (
+          <li key={i} data-user-content className="break-words text-ink-2">
+            {n}
+          </li>
+        ))}
+        {more > 0 && <li>{t("还有 {n} 个", { n: more })}</li>}
+      </ul>
+    </details>
   );
 }
 

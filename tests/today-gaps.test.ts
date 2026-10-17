@@ -23,14 +23,15 @@ test("认出平台与原因：超时 / 限流 / 授权失效 / 其他出错；�
   assert.equal(todayGapOf("anomaly", { source: "Meta", code: "platform_error", detail: { status: 504, timeout: true } }).reason, "timeout");
 });
 
-test("一项：「Shopify 库存这次没取到（平台超时）」；整类取不到再写会影响哪一类提醒", () => {
+test("一项：一行只说「Shopify 库存这次没取到，下个整点再看」（不写「平台超时」这类机器话）；原因与会影响哪一类提醒在展开的列表里", () => {
   const v = todayGapsView([g({ check: "stock", platform: "Shopify", reason: "timeout" })], tr("zh"));
-  assert.equal(v.line, "Shopify 库存这次没取到（平台超时），下一个整点会再试");
+  assert.equal(v.line, "Shopify 库存这次没取到，下个整点再看");
+  assert.deepEqual(v.full, ["Shopify 库存：平台这次响应太慢"]);
   const whole = todayGapsView([g({ check: "stock", platform: "Shopify", reason: "timeout", whole: true })], tr("zh"));
-  assert.equal(whole.line, "Shopify 库存这次没取到（平台超时），「主推商品库存」这次没法提醒；下一个整点会再试");
-  assert.deepEqual(whole.full, ["Shopify 库存：平台超时 · 「主推商品库存」这次没法提醒"]);
+  assert.equal(whole.line, "Shopify 库存这次没取到，下个整点再看");
+  assert.deepEqual(whole.full, ["Shopify 库存：平台这次响应太慢，这次没法提醒「主推商品库存」"]);
   // 没有平台
-  assert.equal(todayGapsView([g({ check: "goal" })], tr("zh")).line, "目标进度这次没取到（出错），下一个整点会再试");
+  assert.equal(todayGapsView([g({ check: "goal" })], tr("zh")).line, "目标进度这次没取到，下个整点再看");
 });
 
 test("多项合成一行：最多点名 2 个，其余写「等 N 项」；同一类同一平台同一原因只算一次；完整列表一条不少", () => {
@@ -42,10 +43,10 @@ test("多项合成一行：最多点名 2 个，其余写「等 N 项」；同�
   ];
   const v = todayGapsView(gaps, tr("zh"));
   // 按提醒的先后（库存 → 目标 → 异常）点名：最要紧的先说
-  assert.equal(v.line, "Shopify 库存（平台超时）、Meta 目标进度（平台限流）等 3 项这次没取到，「主推商品库存」、「目标进度」这次没法提醒；下一个整点会再试");
-  assert.deepEqual(v.full, ["Shopify 库存：平台超时 · 「主推商品库存」这次没法提醒", "Meta 目标进度：平台限流 · 「目标进度」这次没法提醒", "Meta 指标数据：平台限流"]);
+  assert.equal(v.line, "Shopify 库存、Meta 目标进度等 3 项这次没取到，下个整点再看");
+  assert.deepEqual(v.full, ["Shopify 库存：平台这次响应太慢，这次没法提醒「主推商品库存」", "Meta 目标进度：平台这会儿请求太多，这次没法提醒「目标进度」", "Meta 关键指标：平台这会儿请求太多"]);
   const two = todayGapsView(gaps.slice(0, 2), tr("zh"));
-  assert.equal(two.line, "Shopify 库存（平台超时）、Meta 指标数据（平台限流）这次没取到，「主推商品库存」这次没法提醒；下一个整点会再试");
+  assert.equal(two.line, "Shopify 库存、Meta 关键指标这次没取到，下个整点再看");
   assert.equal(todayGapsView([], tr("zh")).line, null);
 });
 

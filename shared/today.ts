@@ -448,9 +448,105 @@ export type TodayResponse = {
   computedAt: number | null;
   /** 有的数据这次没取到（平台限流、超时），下一次整点会再试 */
   partial: boolean;
+  /** 没取到的是哪些（哪一类、哪个平台、为什么；整类都没取到时 whole）；界面按 todayGapsView 写成一行 */
+  gaps: TodayGap[];
   /** 有没有可看的东西（有已发布的本体，或有过检测结果）；没有时首页不显示这一块 */
   hasData: boolean;
 };
+
+// ---------------------------------------------------------------- 没取到的数据（fix/today-partial）
+
+/** 一项没取到的：哪一类检测、哪个平台（认不出为 null）、为什么、这一类是不是整个都没取到（那这一类的提醒这次不会出现） */
+export type TodayGapReason = "timeout" | "rate_limited" | "auth" | "error";
+export type TodayGap = { check: TodayKind; platform: string | null; reason: TodayGapReason; whole: boolean };
+
+/** 来源名里认平台（显示名照写） */
+const PLATFORMS: [RegExp, string][] = [
+  [/shopify/i, "Shopify"],
+  [/google\s*ads|google_ads/i, "Google Ads"],
+  [/\bga4\b|google analytics/i, "GA4"],
+  [/ptengine/i, "Ptengine"],
+  [/\bmeta\b|facebook|instagram/i, "Meta"],
+];
+const platformIn = (s: string): string | null => PLATFORMS.find(([re]) => re.test(s))?.[1] ?? null;
+
+/**
+ * 检测里的一个错误 → 一项没取到的：错误可以是来源报告（{ source, code, status?, detail? }，compute_metric 的 sourceErrors）、
+ * 「来源名：错误码」的字符串（库存取数），或者异常。原因：超时（超时 / 中止）> 限流（rate_limited / 429）> 授权（auth_failed / not_connected / 401 / 403）> 出错。
+ */
+export function todayGapOf(check: TodayKind, e: unknown, o: { whole?: boolean; platform?: string | null } = {}): TodayGap {
+  const r = e && typeof e === "object" && !(e instanceof Error) ? (e as { source?: unknown; code?: unknown; status?: unknown; message?: unknown; detail?: { status?: unknown; timeout?: unknown } }) : null;
+  const text = r ? [r.source, r.code, r.message].map((x) => String(x ?? "")).join(" ") : e instanceof Error ? `${e.name} ${e.message}` : String(e ?? "");
+  const status = Number(r?.status ?? r?.detail?.status) || 0;
+  const reason: TodayGapReason =
+    r?.detail?.timeout === true || status === 504 || /timeout|timed out|aborted|abort|unreachable|HTTP 50[24]\b|超时|中止|タイムアウト/i.test(text)
+      ? "timeout"
+      : /rate_limited|rate limit|too many|限流/i.test(text) || status === 429
+        ? "rate_limited"
+        : /auth_failed|not_connected|unauthori|forbidden|授权/i.test(text) || status === 401 || status === 403
+          ? "auth"
+          : "error";
+  const platform = (r && typeof r.source === "string" ? platformIn(r.source) : null) ?? platformIn(text) ?? o.platform ?? null;
+  return { check, platform, reason, whole: !!o.whole };
+}
+
+/** 同一类、同一平台、同一原因只留一项（有一项是整类没取到就算整类）；按提醒的先后排（库存在目标、异常前面），同一类里整类没取到的在前 */
+export function mergeTodayGaps(gaps: TodayGap[]): TodayGap[] {
+  const out: TodayGap[] = [];
+  for (const x of gaps) {
+    const hit = out.find((y) => y.check === x.check && y.platform === x.platform && y.reason === x.reason);
+    if (hit) hit.whole ||= x.whole;
+    else out.push({ ...x });
+  }
+  const order = (k: TodayKind) => TODAY_KINDS.indexOf(k);
+  return out.map((x, i) => ({ x, i })).sort((a, b) => order(a.x.check) - order(b.x.check) || Number(b.x.whole) - Number(a.x.whole) || a.i - b.i).map((y) => y.x);
+}
+
+/** 每一类检测没取到时说的是什么数据 */
+const GAP_WHAT: Record<TodayKind, string> = {
+  stock: msg("today::库存"),
+  anomaly: msg("today::指标数据"),
+  goal: msg("today::目标进度"),
+  rule: msg("today::自动规则提醒"),
+  pending: msg("today::待处理事项"),
+  connection: msg("today::连接状态"),
+};
+const GAP_REASON: Record<TodayGapReason, string> = {
+  timeout: msg("today::平台超时"),
+  rate_limited: msg("today::平台限流"),
+  auth: msg("today::授权失效"),
+  error: msg("today::出错"),
+};
+
+/**
+ * 写成一行（最多点名 2 项，其余写「等 N 项」；有整类没取到的写会影响哪几类提醒）与完整列表（展开 / 悬停看）。
+ *   一项：「Shopify 库存这次没取到（平台超时），下一个整点会再试」；
+ *   多项：「Shopify 库存（平台超时）、Meta 指标数据（平台限流）等 3 项这次没取到，「主推商品库存」这次没法提醒；下一个整点会再试」。
+ * 没有时 line 为 null。
+ */
+export function todayGapsView(gaps: TodayGap[], tr: Tr): { line: string | null; full: string[] } {
+  const list = mergeTodayGaps(gaps);
+  if (!list.length) return { line: null, full: [] };
+  const label = (x: TodayGap) => (x.platform ? tr("today::{platform} {what}", { platform: x.platform, what: tr(GAP_WHAT[x.check]) }) : tr(GAP_WHAT[x.check]));
+  const reason = (x: TodayGap) => tr(GAP_REASON[x.reason]);
+  const kinds = [...new Set(list.filter((x) => x.whole).map((x) => x.check))];
+  const affected = kinds.length ? tr("today::{kinds}这次没法提醒", { kinds: kinds.map((k) => tr("today::「{kind}」", { kind: tr(TODAY_KIND_LABEL[k]) })).join(tr("、")) }) : "";
+  let head: string;
+  if (list.length === 1) head = tr("today::{what}这次没取到（{reason}）", { what: label(list[0]), reason: reason(list[0]) });
+  else {
+    const named = list
+      .slice(0, 2)
+      .map((x) => tr("today::{what}（{reason}）", { what: label(x), reason: reason(x) }))
+      .join(tr("、"));
+    head = list.length > 2 ? tr("today::{items}等 {n} 项这次没取到", { items: named, n: list.length }) : tr("today::{items}这次没取到", { items: named });
+  }
+  const line = affected ? tr("today::{head}，{affected}；下一个整点会再试", { head, affected }) : tr("today::{head}，下一个整点会再试", { head });
+  const full = list.map((x) => {
+    const one = tr("today::{what}：{reason}", { what: label(x), reason: reason(x) });
+    return x.whole ? tr("today::{gap} · {affected}", { gap: one, affected: tr("today::{kinds}这次没法提醒", { kinds: tr("today::「{kind}」", { kind: tr(TODAY_KIND_LABEL[x.check]) }) }) }) : one;
+  });
+  return { line, full };
+}
 
 /** GET /home/today/prefs：每一类关没关、现在多久出现一次 */
 export type TodayPrefsView = { kinds: { kind: TodayKind; muted: boolean; cadence: 1 | 3 | 7 }[] };

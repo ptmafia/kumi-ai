@@ -3,7 +3,7 @@
 //   - recognizePlatformNeed：这句话点名了哪个有数据包的平台、而且是在问数（不是问「Meta 是什么」）；
 //   - standardIntegration：能确定地建出来的标准集成（只读标准动作 + 认证方式），现在是 Meta（系统用户令牌，bearer）。
 // 其余平台（Shopify 要店铺域名、Google Ads 要开发者令牌、Ptengine 走 MCP 授权）也确定地进入「接入数据」，由模型按接入技能接着做。
-import { STANDARD_ACTIONS, STANDARD_PLATFORMS, type StandardPlatform } from "./ontology/standard-actions.ts";
+import { checkStandardActions, STANDARD_ACTIONS, STANDARD_PLATFORMS, type StandardPlatform } from "./ontology/standard-actions.ts";
 
 /** 平台的叫法（按整词认，三语都写平台名本身） */
 const PLATFORM_TERMS: [StandardPlatform, RegExp][] = [
@@ -83,4 +83,21 @@ export function standardIntegration(platform: StandardPlatform): StandardIntegra
     headers: {},
     actions,
   };
+}
+
+/**
+ * 这组动作是不是某个平台按标准建的只读集成：全是读、没有写动作，而且这个平台的标准读动作都有、写法对（checkStandardActions）。
+ * 对话里接入时 Kumi 按标准建的这类集成，填好凭据、试调用通过就自动发布（真实复测 r12：填完令牌还要再点「发布」，卡点变成两次）。
+ * 是的话返回平台，否则 null
+ */
+export function standardReadOnlyPlatform(actions: { name: string; method?: string; path?: string; effect?: string; input?: unknown }[]): StandardPlatform | null {
+  if (!actions.length || actions.some((a) => a.effect !== "read")) return null;
+  for (const p of Object.keys(STANDARD_PLATFORMS) as StandardPlatform[]) {
+    if (STANDARD_PLATFORMS[p].transport === "mcp") continue;
+    const specs = STANDARD_ACTIONS.filter((a) => a.platform === p);
+    if (!specs.length || !actions.some((a) => specs.some((x) => x.name === a.name))) continue;
+    const chk = checkStandardActions(p, actions as never);
+    if (!chk.missing.length && !chk.mismatched.length) return p;
+  }
+  return null;
 }

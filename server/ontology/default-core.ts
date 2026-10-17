@@ -75,13 +75,13 @@ export function normalizeManual(value: string, how?: "meta_act"): string {
  * 人填的设置值先用一次只读试调用验证：数据包里用到这个设置的来源（例如 Meta 的广告活动列表 list_campaigns），按这个值、页大小 1 调一次。
  * 通过返回 null；没通过返回给人看的原因（按语言）
  */
-async function verifyManual(ctx: Context, platform: StandardPlatform, key: string, value: string, values: Record<string, string>, locale: Locale): Promise<string | null> {
+async function verifyManual(ctx: Context, platform: StandardPlatform, key: string, value: string, values: Record<string, string>, locale: Locale): Promise<{ error: string; detail?: string } | null> {
   const { renderInput } = await import("../../shared/ontology/template.ts");
   const pack = packOf(platform);
   const { byPlatform, integrations } = await platformCandidates(ctx);
   const cand = byPlatform[platform].find((c) => c.ready) ?? byPlatform[platform][0];
   const integ = cand ? integrations.get(cand.id) : undefined;
-  if (!integ) return translate(locale, msg("还没有能用的 {platform} 集成"), { platform: platformLabel(platform, platform) });
+  if (!integ) return { error: translate(locale, msg("还没有能用的 {platform} 集成"), { platform: platformLabel(platform, platform) }) };
   const frag = pack.fragment({ integration: integ.data.slug, settings: { ...values, [key]: value } });
   const ref = `{{setting.${key}}}`;
   const src = frag.types.flatMap((t) => t.sources ?? []).find((x) => JSON.stringify(x.input ?? {}).includes(ref) && !/\{\{range\./.test(JSON.stringify(x.input ?? {})));
@@ -95,14 +95,12 @@ async function verifyManual(ctx: Context, platform: StandardPlatform, key: strin
   try {
     const res = await callSource(ctx, integ, src.action, input, { maxBytes: engineMaxResponseBytes() });
     if (res.ok) return null;
-    const detail = (res.data as { error?: { message?: unknown } } | undefined)?.error?.message;
-    return translate(locale, msg("用「{value}」试调用没通过（平台返回 {status}{detail}）：请核对编号，并确认这个令牌能访问这个账户"), {
-      value,
-      status: res.status,
-      detail: typeof detail === "string" && detail ? `：${detail.slice(0, 160)}` : "",
-    });
+    // 平台的错误按错误码写成人话（r12：英文原文夹在提示里、链接被截断）；原文完整收进技术细节
+    const { accountCheckError } = await import("../../shared/ontology/platform-errors.ts");
+    const v = accountCheckError(platform, res.status, res.data);
+    return { error: translate(locale, msg("「{value}」没通过验证：{reason}"), { value, reason: translate(locale, v.key, v.params) }), ...(v.detail ? { detail: v.detail } : {}) };
   } catch (e) {
-    return translate(locale, msg("用「{value}」试调用没通过：{error}"), { value, error: e instanceof ApiError ? e.localized(locale) : e instanceof Error ? e.message : String(e) });
+    return { error: translate(locale, msg("「{value}」没通过验证：{reason}"), { value, reason: e instanceof ApiError ? e.localized(locale) : translate(locale, msg("暂时连不上平台，请稍后再试")) }), ...(e instanceof Error && !(e instanceof ApiError) ? { detail: e.message } : {}) };
   }
 }
 
@@ -138,7 +136,7 @@ async function resolveSettings(ctx: Context, platform: StandardPlatform, values:
       for (const [k, v] of Object.entries(o.also ?? {})) if (!values[k]?.trim()) values[k] = v;
     };
     const base: AnswerFirstChoice = { key: s.key, platform, label, title: translate(locale, s.title), options: opts };
-    const manualChoice = (extra: { error?: string; value?: string } = {}): Resolved =>
+    const manualChoice = (extra: { error?: string; errorDetail?: string; value?: string } = {}): Resolved =>
       s.manual
         ? {
             ok: false,
@@ -163,7 +161,7 @@ async function resolveSettings(ctx: Context, platform: StandardPlatform, values:
       const v = normalizeManual(pick, s.manual.normalize);
       if (!new RegExp(s.manual.pattern).test(v)) return manualChoice({ value: pick, error: translate(locale, msg("格式不对：要写成 {example} 这样"), { example: s.manual.example }) });
       const bad = await verifyManual(ctx, platform, s.key, v, values, locale);
-      if (bad) return manualChoice({ value: v, error: bad });
+      if (bad) return manualChoice({ value: v, error: bad.error, ...(bad.detail ? { errorDetail: bad.detail } : {}) });
       values[s.key] = v;
     } else if (opts.length === 1) take(opts[0]);
     else if (!opts.length) return manualChoice();

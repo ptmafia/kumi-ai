@@ -120,7 +120,8 @@ export function mentionedKeys(text: string, o: { allowRanges?: boolean; ranged?:
     }
     out.add(dates[i].key);
   }
-  for (const m of t.matchAll(/(?:周|星期|礼拜|週)([日天一二三四五六])/g)) out.add(`wd:${WD_ZH[m[1]]}`);
+  // 「本周一路走低」「这周一样」里的「周一」不是星期一
+  for (const m of t.matchAll(/(?:周|星期|礼拜|週)([日天一二三四五六])(?<!(?:周|週)一(?=[路样直定般共半次]))/g)) out.add(`wd:${WD_ZH[m[1]]}`);
   for (const m of t.matchAll(/([日月火水木金土])曜/g)) out.add(`wd:${WD_JA[m[1]]}`);
   for (const m of t.matchAll(/\b(sun|mon|tue|wed|thu|fri|sat)(?:day|sday|nesday|urday|rsday)?\b\.?/gi)) out.add(`wd:${WD_EN.indexOf(m[1].toLowerCase())}`);
   if (/周末|週末|weekend/i.test(t)) {
@@ -193,7 +194,10 @@ export function labelMismatch(
   // 约数、带万 / 千的数、门槛（「跌破 2.4」「2.5 以上」）、数的范围（「2.34–2.83」「13,070.16 / 13,180.71」）：不是某一行的值
   if (q.approx || /[万千kK]/.test(q.raw) || nearThreshold(clause, q.raw)) return null;
   const ranged = new Set<string>();
-  const said = mentionedKeys(sentence, { ranged });
+  // 这个数所在的分句自己写了标签（「周二 2.37 对 1.97，…，周四 2.00 对 1.97」一句列了七天）：只按这一分句的标签对——整句的标签合起来几乎什么数都放得过
+  //（真实复测 r12 q8：「周四 2.00 对 1.97」的 1.97 是周二的数，因为同一句里也写了周二，没拦住）。分句里没有标签时按整句
+  const own = mentionedKeys(clause, { ranged });
+  const said = own.size ? own : mentionedKeys(sentence, { ranged });
   if (!said.size) return null;
   for (const k of ranged) said.add(k);
   const hit = (r: LabelledRow) => r.values.some(same);
@@ -209,7 +213,7 @@ export function labelMismatch(
   const saidKinds = new Set([...said].map(kind));
   if (!actual.every((r) => r.keys.some((k) => saidKinds.has(kind(k))))) return null;
   // 该看的行：这个数前面最近提到的那个标签（「周五 10,948.14 vs 13,070.16」→ 周五）；找不到时用这句话提到的全部标签
-  const near = nearestKeys(sentence, q.raw);
+  const near = own.size ? nearestKeys(clause, q.raw) : nearestKeys(sentence, q.raw);
   const expected0 = near.size ? rows.filter((r) => !r.card && r.keys.some((k) => near.has(k))) : [];
   const expected = expected0.length ? expected0 : rows.filter((r) => !r.card && saidRow(r));
   if (!expected.length) return null;

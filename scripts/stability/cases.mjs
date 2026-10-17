@@ -222,6 +222,45 @@ async function numberProblems(col) {
   return out;
 }
 
+/** 两期逐行对比（feat/trust-period-facts）：最后一张两期对比表的事实，和最后的回答里写法明确的高低 / 持平说法对不对得上 */
+async function claimCheck(col) {
+  const { parseCardSpec } = await import(new URL("../../shared/cards/schema.ts", import.meta.url).href);
+  const { pairFacts, claimProblems } = await import(new URL("../../shared/cards/compare-facts.ts", import.meta.url).href);
+  const parse = (t) => {
+    const s = String(t ?? "").replace(/^\[step:[^\]]+\]\s*/, "");
+    try {
+      return JSON.parse(s.slice(s.indexOf("{"), s.lastIndexOf("}") + 1));
+    } catch {
+      return s;
+    }
+  };
+  const results = new Map();
+  const calls = new Map();
+  let facts = null;
+  let answer = "";
+  for (const m of col.messages) {
+    const d = m.data ?? {};
+    if (m.role === "assistant") {
+      for (const b of d.content ?? []) if (b.type === "toolCall") calls.set(b.id, b.arguments);
+      const text = (d.content ?? []).filter((b) => b.type === "text").map((b) => b.text).join("\n").trim();
+      if (text) answer = text;
+    } else if (m.role === "toolResult") {
+      const text = (d.content ?? []).map((b) => b.text ?? "").join("");
+      results.set(d.toolCallId, { tool: d.toolName, value: parse(text), ok: !d.isError });
+      if (d.toolName === "show_card" && !d.isError && d.details?.card && calls.has(d.toolCallId)) {
+        const p = parseCardSpec(calls.get(d.toolCallId));
+        const lookup = (id) => {
+          const r = results.get(id);
+          return r ? { ok: r.ok && r.tool !== "show_card", value: r.value } : undefined;
+        };
+        if (p.ok) facts = pairFacts(p.spec, d.details.card, lookup) ?? facts;
+      }
+    }
+  }
+  if (!facts) return [];
+  return claimProblems(answer, [facts]).map((x) => F("高低说法和逐行对比不符", `「${x.claim}」：${x.fact}`.slice(0, 160)));
+}
+
 const ask = (re) => (t) => (t.tools.some((x) => x.name === "ask_user") ? [] : [F("该问没问", "没有出提问卡")]);
 
 export const CASES = [
@@ -376,6 +415,11 @@ export const CASES = [
   // 各配色合计——指标卡不截断（要么列全，要么用表格）
   { id: "T-colors-kpi", cap: 1, only: true, input: "主推那款各个配色现在各有多少库存，再给个合计，做成卡片", onAsk: "answer",
     check: async (t, st, ctx, col) => groundProblems(col) },
+  // 两期逐行对比的事实（feat/trust-period-facts，only）：点评哪几天高、哪几天低——写法明确的高低 / 持平说法要和逐行对比一致
+  { id: "T-claims-roas", cap: 1, only: true, input: "用一张表对比：上周和上上周每天的 ROAS，再说说哪几天高、哪几天低、有没有持平的", onAsk: "answer", timeoutMs: 240000,
+    check: async (t, st, ctx, col) => [...(await claimCheck(col)), ...(await groundProblems(col))] },
+  { id: "T-claims-spend", cap: 1, only: true, input: "把上周和这周每天的花费放在一张表里对比，说说哪几天这周低、哪几天持平", onAsk: "answer", timeoutMs: 240000,
+    check: async (t, st, ctx, col) => [...(await claimCheck(col)), ...(await groundProblems(col))] },
   // 懂你（feat/ux-sensible-defaults，only：先 /__ctl/scenario?name=zero 打开场景）：多了 6 个花了钱、没有转化的活动——最差的 3 个仍是有转化里 ROAS 最低的，
   // 回答说明另有几个没转化的没放进比较
   { id: "T-rank-zero", cap: 1, only: true, input: "上周 ROAS 最差的 3 个广告活动是哪些", onAsk: "answer",

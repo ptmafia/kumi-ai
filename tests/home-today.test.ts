@@ -198,7 +198,57 @@ test("前 7 天波动大时昨天的变化不算异常；平台报错时这一�
     got = await D.detectData(owner, clock);
     assert.ok(!got.items.some((x) => x.kind === "anomaly"));
     assert.equal(got.partial, true);
+    // 写明哪一类、哪个平台没取到：Meta 的指标数据、目标进度都整类没取到；库存（Shopify）照常
+    const gaps = got.gaps.map((x) => `${x.check}|${x.platform}|${x.reason}|${x.whole}`).sort();
+    // 指标异常里还有 Shopify 的指标算出来了：这一类不算整个没取到
+    assert.ok(gaps.includes("anomaly|Meta|error|false"), gaps.join(" ; "));
+    assert.ok(gaps.includes("goal|Meta|error|true"), gaps.join(" ; "));
+    assert.ok(!gaps.some((x) => x.startsWith("stock|")), gaps.join(" ; "));
+    assert.ok(got.items.some((x) => x.kind === "stock"), "库存不受 Meta 影响");
   } finally {
+    fake.reset();
+  }
+});
+
+test("没取到的写明平台与原因：Shopify 网关超时 → 「Shopify 库存」整类没取到（主推库存这次没法提醒）；Meta 限流 → Meta 指标数据；存进表、接口带出、整点增量沿用", async () => {
+  fake.fail.shopify = { status: 504 };
+  fake.fail.meta = { status: 429, match: (c) => /insights/.test(c.path) && /"since":"2026-10-09"/.test(String(c.query.time_range ?? "")) };
+  try {
+    const got = await D.detectData(owner, clock);
+    const stock = got.gaps.find((x) => x.check === "stock");
+    assert.deepEqual(stock, { check: "stock", platform: "Shopify", reason: "timeout", whole: true }, JSON.stringify({ gaps: got.gaps, items: got.items.map((x) => x.kind), errors: got.errors }));
+    assert.ok(!got.items.some((x) => x.kind === "stock"));
+    assert.ok(got.gaps.some((x) => x.check === "anomaly" && x.platform === "Meta" && x.reason === "rate_limited"), JSON.stringify(got.gaps));
+    // Shopify 的指标（订单金额等）也没取到；ROAS、花费限流 → 指标数据整类没取到
+    assert.ok(got.gaps.every((x) => x.check !== "anomaly" || x.whole), JSON.stringify(got.gaps));
+    // 存进表、接口带出
+    await T.refreshUser(owner, { now: clock, full: true });
+    const r = await T.todayFor(owner, { now: clock });
+    assert.equal(r.partial, true);
+    assert.ok(r.gaps.some((x) => x.check === "stock" && x.platform === "Shopify" && x.reason === "timeout" && x.whole), JSON.stringify(r.gaps));
+    // 整点增量：全量那几类的缺口照留（下一次全量才重新算）
+    fake.reset();
+    await T.refreshUser(owner, { now: clock + HOUR, full: false });
+    const inc = await T.todayFor(owner, { now: clock + HOUR });
+    assert.ok(inc.gaps.some((x) => x.check === "stock"), JSON.stringify(inc.gaps));
+    // 下一次全量取到了：缺口消失
+    await T.refreshUser(owner, { now: clock + 2 * HOUR, full: true });
+    const ok = await T.todayFor(owner, { now: clock + 2 * HOUR });
+    assert.deepEqual([ok.partial, ok.gaps], [false, []]);
+  } finally {
+    fake.reset();
+  }
+});
+
+test("Shopify 只是慢（款式超时、商品退回取到了）：库存照常提醒，只记一项「Shopify 库存」超时、不算整类没取到", async () => {
+  process.env.INTEGRATION_TIMEOUT_MS = "300";
+  fake.delayMs.shopify = 1500;
+  try {
+    const got = await D.detectData(owner, clock);
+    assert.ok(got.items.some((x) => x.kind === "stock"), "库存照常");
+    assert.deepEqual(got.gaps.filter((x) => x.check === "stock"), [{ check: "stock", platform: "Shopify", reason: "timeout", whole: false }]);
+  } finally {
+    process.env.INTEGRATION_TIMEOUT_MS = "5000";
     fake.reset();
   }
 });

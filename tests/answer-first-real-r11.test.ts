@@ -73,7 +73,9 @@ test("广告账户列表为空：不再停在 ready——首屏出卡点「填�
     // 格式对、但令牌访问不了这个账户：试调用没通过，写明原因，不生成
     const denied = await answerFirst(A.ctx, "zh", { ensure: true, picks: { meta_account_id: "act_99999999" } });
     assert.equal(denied.state, "choose");
-    assert.match(denied.choices![0].manual!.error!, /试调用没通过（平台返回 400/);
+    // 平台的错误写成人话（r12），原文进技术细节
+    assert.match(denied.choices![0].manual!.error!, /「act_99999999」没通过验证：找不到这个广告账户/);
+    assert.match(denied.choices![0].manual!.errorDetail!, /HTTP 400/);
     assert.equal(denied.choices![0].manual!.value, "act_99999999", "填的值留着改");
     assert.equal((await getOntology(A.ctx, "core")).data.v, 0);
 

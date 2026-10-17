@@ -289,10 +289,16 @@ export function IntegrationCredentials({
   const save = async (formScope: CredentialScope, fields: CredentialField[], values: Partial<Record<CredentialField, string>>) => {
     let saved = false;
     await run(`save-${formScope}`, async () => {
-      const c = await put<Connection>(`/integrations/${resource.id}/credentials`, { scope: formScope, credentials: credentialEnvelope(fields, values) });
-      if (formScope === scope) onConnection(c);
+      const c = await put<Connection & { autoPublished?: true; autoPublishNote?: string }>(`/integrations/${resource.id}/credentials`, { scope: formScope, credentials: credentialEnvelope(fields, values) });
+      const { autoPublished, autoPublishNote, ...conn } = c;
+      if (formScope === scope) onConnection(conn);
       await refresh().catch(() => {});
-      toast.success(formScope === "user" ? t("已连接你的账号") : t("凭据已保存"));
+      // 对话里按标准接入的只读集成：试调用通过就自动发布了（不用再点「发布」）；没通过时写明原因
+      if (autoPublished) toast.success(t("凭据已保存，试调用通过，已自动发布"));
+      else {
+        toast.success(formScope === "user" ? t("已连接你的账号") : t("凭据已保存"));
+        if (autoPublishNote) toast.error(t("还没发布：{reason}", { reason: autoPublishNote }));
+      }
       saved = true;
     });
     return saved;

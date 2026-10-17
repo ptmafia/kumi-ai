@@ -3,7 +3,7 @@
 //   A1 注册（第一个账号）；A2 接模型（设置 → 模型连接，填地址、模型 ID、API Key）；
 //   A3 首页直接问「昨天 Meta 广告花了多少？」——还没接 Meta（真实复测 r11 B）：服务端确定地发起接入（不问模型，不会反问「走哪条」）→
 //      集成确认卡「允许」→ 一段固定说明（去连接填令牌；上传表格只是次要的一句）；
-//   A4 卡片「去连接」→ 抽屉里填访问令牌、保存 → 发布 → 接好后自动回到对话 → 令牌列不出广告账户（r11 A）：卡片上出卡点填编号 →
+//   A4 卡片「去连接」→ 抽屉里填访问令牌、保存 → 试调用通过就自动发布（r12：不再多点一次「发布」）→ 接好后自动回到对话 → 令牌列不出广告账户（r11 A）：卡片上出卡点填编号 →
 //      试调用验证通过 → 按 Meta 数据包的默认口径生成公共本体 → 卡片替用户说「接好了」→ Kumi 把「昨天花了多少」答完（出处「默认口径」）；
 //   A5 回首页：第一个数卡（昨天花费）+ 接着问 + 口径提示（看看 / 确认）→ 点「确认」→ 提示收起；
 //   A6 多个广告账户：另一个工作空间里首屏让人选一次（一次点选就生成）；
@@ -292,11 +292,9 @@ try {
     await token.fill(JSON.parse(META.secret).token);
     act("卡点", "填 Meta 访问令牌并保存（凭据只有人有）");
     await page.getByRole("button", { name: "保存凭据" }).click();
-    await page.waitForTimeout(800);
-    await shot("A4-连接好了-待发布");
-    act("确认", "发布集成（让 Kumi 能用它）");
-    await page.getByRole("button", { name: "发布", exact: true }).first().click();
-    await page.locator('[role="alertdialog"], [role="dialog"]').last().getByRole("button", { name: "发布", exact: true }).click();
+    // r12：按标准建的只读集成填好令牌、试调用通过就自动发布，不用再点「发布」
+    await page.getByText("凭据已保存，试调用通过，已自动发布").first().waitFor({ timeout: 20000 });
+    await shot("A4-填好令牌-自动发布");
     // 接好后自动回到对话（不用点「回到对话」）；令牌列不出广告账户：卡片上出卡点填编号
     await page.waitForURL((u) => u.hash === chatHash, { timeout: 20000 });
     const manual = page.locator("[data-answer-first-manual-input]").first();
@@ -437,11 +435,17 @@ try {
     await manual.waitFor({ timeout: 30000 });
     check((await page.locator("[data-home-onboarding]").count()) === 0, "不再停在「接上平台，马上就能问」");
     await shot("A8-首页卡点填编号");
+    // 真实复测 r12 的原样错误：令牌没有这个账户的权限（#200，带一个长链接）
+    fake.fail.meta = { status: 403, match: (c) => c.path.includes("/act_99999/"), body: { error: { message: "(#200) Ad account owner has NOT grant ads_management or ads_read permission, refer to https://developers.facebook.com/docs/marketing-api/get-started/authorization", type: "OAuthException", code: 200 } } };
     await manual.fill("act_99999");
     act("卡点", "填广告账户编号（填错了一次）");
     await page.locator("[data-answer-first-manual-submit]").first().click();
-    await page.getByText(/试调用没通过/).first().waitFor({ timeout: 30000 });
+    await page.getByText(/没通过验证/).first().waitFor({ timeout: 30000 });
+    const err = await page.locator("[data-answer-first-manual] [role=alert]").first().innerText();
+    check(!/Unknown path|Ad account owner|https?:/.test(err), `错误写成人话：${err}`);
+    await page.locator("[data-answer-first-error-detail] summary").first().click();
     await shot("A8-编号没通过验证");
+    fake.reset();
     await manual.fill(FAKE_IDS.metaAccount.slice(4));
     act("卡点", "改成正确的编号（只写数字）");
     await page.locator("[data-answer-first-manual-submit]").first().click();

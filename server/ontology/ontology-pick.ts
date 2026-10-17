@@ -147,7 +147,12 @@ async function runPick(tc: ToolContext, text: string, candidates: RankedEntry[],
   if (!c) return { status: "unavailable", durationMs: resolveMs };
   const left = Math.floor(PICK_BUDGET_MS - resolveMs);
   const context = ontologyPickPrompt(text, candidates);
-  const r = left > 20 ? await classifyWithBudget(c.classify, c.model, context, { budgetMs: left, signal: tc.abortSignal }) : { result: null, durationMs: 0, reason: "timeout" as const };
+  // 预算到点时先让已经到达的响应处理完再放弃（budgetTimer），预算本身交给它；classifyWithBudget 的时限只作兜底
+  const budget = budgetTimer(left);
+  const signal = tc.abortSignal ? AbortSignal.any([tc.abortSignal, budget.signal]) : budget.signal;
+  const r0 = left > 20 ? await classifyWithBudget(c.classify, c.model, context, { budgetMs: left + 1000, signal }) : { result: null, durationMs: 0, reason: "timeout" as const };
+  budget.clear();
+  const r = budget.signal.aborted && !tc.abortSignal?.aborted && !r0.result ? { ...r0, reason: "timeout" as const } : r0;
   const durationMs = performance.now() - t0;
   const decision = r.result ? readOntologyPick(r.result, PICK_THRESHOLDS) : null;
   const status: PickStatus = r.result ? statusOf(decision) : (r.reason ?? "error");
@@ -185,6 +190,18 @@ async function meterAndTrace(tc: ToolContext, c: IntentClassifier, o: PickOutcom
     );
   }
   traceOutcome(tc, o, candidates, startedAt);
+}
+
+/**
+ * 预算计时：到点后不立刻放弃，先让出两轮事件循环（setImmediate 在 I/O 之后跑）。启动时编译工具等同步工作会把事件循环占住几百毫秒，
+ * 期间到达的分类响应排在 I/O 阶段，而到期的计时器先跑——直接按计时器放弃，会把已经到了的结果扔掉（稳定性实测：先这样时 37/59 次「超时」）。
+ */
+export function budgetTimer(ms: number): { signal: AbortSignal; clear: () => void; fired: Promise<void> } {
+  const ctrl = new AbortController();
+  let done!: () => void;
+  const fired = new Promise<void>((r) => (done = r));
+  const t = setTimeout(() => setImmediate(() => setImmediate(() => (ctrl.abort(), done()))), Math.max(0, ms));
+  return { signal: ctrl.signal, clear: () => clearTimeout(t), fired };
 }
 
 /** 一个 span（运行追踪里看得到）+ 计数；不写用户的话和概率以外的东西 */
@@ -231,9 +248,9 @@ export async function settleOntologyPick(tc: ToolContext): Promise<number> {
   const w0 = performance.now();
   // 判断本身已按预算收尾；这里再兜一层（解析 Key、查积分卡住时也不多等）
   const left = Math.max(0, PICK_BUDGET_MS + 50 - (w0 - st.t0));
-  let timer: NodeJS.Timeout | undefined;
-  const outcome = await Promise.race([st.done, new Promise<null>((r) => (timer = setTimeout(() => r(null), left)))]);
-  clearTimeout(timer);
+  const guard = budgetTimer(left);
+  const outcome = await Promise.race([st.done, guard.fired.then(() => null)]);
+  guard.clear();
   const next = outcome?.decision ? relevantFromPick(outcome.decision, st.candidates) : null;
   st.applied = !!next;
   if (next) cat.relevant = next;

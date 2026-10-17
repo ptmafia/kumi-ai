@@ -13,6 +13,13 @@
 import type { ClassifierApi, ClassifierContext, ClassifierModel, ClassifierOptions, ClassifierResult } from "@earendil-works/pi-ai";
 import type { Context } from "../store.ts";
 import type { ClassifyFn } from "./durable/classifier.ts";
+import https from "node:https";
+
+/**
+ * 意图判断专用的长连接池：Node 全局连接池空闲 5 秒就关，两条消息之间通常更久，每次都要重新握手（实测冷连接多约 200ms，
+ * 评估 p50 380ms → 线上 570ms、过半超 600ms 预算）。这里空闲 60 秒才关，再配合运行开始时的预热（warmIntentConnection）。
+ */
+export const intentAgent = new https.Agent({ keepAlive: true, keepAliveMsecs: 15_000, timeout: 60_000, maxSockets: 16, scheduling: "lifo" });
 
 export const INTENT_MODEL_DEFAULT = "typesafe/jev-1.14";
 /** Jev 的目录价（美元 / 百万输入 tokens；输出免费），与 pi-ai 内置 OpenRouter 目录的 ~typesafe/jev-latest 一致 */
@@ -62,7 +69,8 @@ function connectionClassify(key: string): ClassifyFn {
   return async (model, context, options) => {
     const [{ classify }, { llmFetch }] = await Promise.all([import("@earendil-works/pi-ai/api/typesafe-system-one"), import("../network.ts")]);
     const { apiKey: _ignored, fetch: _fetch, ...rest } = (options ?? {}) as ClassifierOptions;
-    const r: ClassifierResult = await classify({ ...model, api: "typesafe-system-one" } as ClassifierModel<"typesafe-system-one">, context as ClassifierContext, { ...rest, apiKey: key, fetch: llmFetch as typeof fetch });
+    const f = ((u: string, init: RequestInit) => llmFetch(u, { ...(init as object), agent: intentAgent })) as typeof fetch;
+    const r: ClassifierResult = await classify({ ...model, api: "typesafe-system-one" } as ClassifierModel<"typesafe-system-one">, context as ClassifierContext, { ...rest, apiKey: key, fetch: f });
     if (r.errorMessage) r.errorMessage = r.errorMessage.split(key).join("[redacted]");
     return r;
   };
@@ -78,14 +86,14 @@ const openrouterBase = (data: { baseUrl?: unknown } | undefined) => String(data?
 export async function resolveIntentClassifier(ctx: Context, runProviderId?: string | null): Promise<IntentClassifier | null> {
   if (testClassifier) return testClassifier(ctx);
   const id = intentModelId();
-  const { managedClassifierAvailable, kumiClassify } = await import("../billing/kumi-catalog.ts");
+  const { managedClassifierAvailable, managedClassifierBaseUrl, kumiClassify } = await import("../billing/kumi-catalog.ts");
   if (managedClassifierAvailable()) {
     const { canStart } = await import("../billing/credits.ts");
     const ok = await canStart(ctx, { managed: true }).then(
       () => true,
       () => false,
     );
-    if (ok) return { classify: kumiClassify, model: intentModel(id), via: "platform", managed: true, providerId: null };
+    if (ok) return { classify: kumiClassify, model: intentModel(id, managedClassifierBaseUrl()), via: "platform", managed: true, providerId: null };
   }
   const { resource, resources, resourceSecret } = await import("../store.ts");
   const trusted = { ...ctx, trusted: true };
@@ -104,6 +112,26 @@ export async function resolveIntentClassifier(ctx: Context, runProviderId?: stri
     if (key) return { classify: connectionClassify(key), model: intentModel(id, openrouterBase(p.data)), via: "connection", managed: false, providerId: p.id };
   }
   return null;
+}
+
+const lastWarm = new Map<string, number>();
+/**
+ * 运行开始时预热到分类器的连接（wiring 在 resolveKumiConfig 之后调用，和其余启动步骤并行）：看得到的本体至少两套（可能进目录模式）、
+ * 有分类器时，经 intentAgent 发一个 HEAD 把 DNS / TCP / TLS 先做掉；同一地址 20 秒内只预热一次。不带 Key、不计量，失败忽略。
+ */
+export function warmIntentConnection(ctx: Context, cfg: { providerId?: string; ontology?: { ids?: string[] } }): void {
+  if (!ontologyPickEnabled() || testClassifier || (cfg.ontology?.ids?.length ?? 0) < 2) return;
+  void (async () => {
+    const c = await resolveIntentClassifier(ctx, cfg.providerId);
+    if (!c) return;
+    const origin = new URL(c.model.baseUrl).origin;
+    const now = Date.now();
+    if (now - (lastWarm.get(origin) ?? 0) < 20_000) return;
+    lastWarm.set(origin, now);
+    const { llmFetch } = await import("../network.ts");
+    const res = await llmFetch(origin + "/api/v1", { method: "HEAD", agent: intentAgent, timeoutMs: 3000 });
+    await res.arrayBuffer().catch(() => undefined);
+  })().catch(() => undefined);
 }
 
 /** 一次分类的成本（微美元，向上取整）：Jev 只按输入 tokens 计价 */

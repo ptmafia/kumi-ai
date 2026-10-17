@@ -52,7 +52,14 @@ const fake = await startFakePlatforms();
 type Seen = { url: string; authorization: string; body: any };
 const seenUpstream: Seen[] = [];
 let upstreamMode: "ok" | "echo401" = "ok";
+/** 运行开始时的连接预热（HEAD，不带 Key） */
+const warmups: { url: string; authorization: string }[] = [];
 const upstream = createServer(async (req, res) => {
+  if (req.method === "HEAD") {
+    warmups.push({ url: req.url ?? "", authorization: String(req.headers.authorization ?? "") });
+    res.writeHead(404);
+    return void res.end();
+  }
   const chunks: Buffer[] = [];
   for await (const c of req) chunks.push(c as Buffer);
   const body = JSON.parse(Buffer.concat(chunks).toString() || "{}");
@@ -272,6 +279,39 @@ test("并行：发起后别的启动工作做了 350ms，判断（300ms）早已
   assert.ok(waited2 > 100 && waited2 < 250, `只多等差额（约 150ms），实际 ${Math.round(waited2)}ms`);
 });
 
+test("事件循环被同步工作占住、超过预算时：已经到达的结果照样用上（不按先到期的计时器扔掉）", async () => {
+  // 一个真实的本地 HTTP 服务 300ms 后回答；发起后同步占住事件循环 750ms（模拟启动时编译工具）
+  const srv = createServer((_req, res) => setTimeout(() => res.end(JSON.stringify({ p: 0.95 })), 300));
+  await new Promise<void>((r) => srv.listen(0, "127.0.0.1", r));
+  const url = `http://127.0.0.1:${(srv.address() as { port: number }).port}/`;
+  ic._setIntentClassifierForTests(() => ({
+    classify: (async (model: { id: string }, context: ClassifierContext, options?: { signal?: AbortSignal }) => {
+      const body = await (await fetch(url, { signal: options?.signal })).json();
+      const crit = Object.keys((context.questions.ontology as { criteria: Record<string, string> }).criteria);
+      return { api: "typesafe-system-one", provider: "openrouter", model: model.id, answers: { ontology: { type: "choice", choice: "d11", probabilities: Object.fromEntries(crit.map((k) => [k, k === "d11" ? body.p : 0.01])), confidence: 0.9 } }, stopReason: "stop", timestamp: Date.now() };
+    }) as never,
+    model: ic.intentModel(),
+    via: "test",
+    managed: true,
+    providerId: null,
+  }));
+  try {
+    const tc = fakeTc("光棍节那波");
+    pick.startOntologyPick(tc);
+    await sleep(20); // 请求已经发出去
+    const until = performance.now() + 750;
+    while (performance.now() < until) {
+      /* 同步占住 */
+    }
+    await pick.settleOntologyPick(tc);
+    assert.equal(tc.ontologyCatalog.pick.outcome?.status, "picked", JSON.stringify(tc.ontologyCatalog.pick.outcome));
+    assert.deepEqual(slugs(tc), ["d11"]);
+  } finally {
+    srv.close();
+    useFake();
+  }
+});
+
 test("不问的情况：开关 KUMI_JEV_PICK=off、点名说中、接着问（这次对话在用某个场景）、续跑 / 子运行（pickOntology 没开）", async () => {
   fakeCalls = [];
   fakeAnswer = { probs: { p618: 0.99 } };
@@ -407,8 +447,12 @@ test("平台托管：请求带平台 Key 发到 /systemone、模型 typesafe/jev
   try {
     upstreamMode = "ok";
     seenUpstream.length = 0;
+    warmups.length = 0;
     const runId = await ask("去年光棍节那波的情况");
     assert.equal(seenUpstream.length, 1, "调了一次假 OpenRouter");
+    assert.equal(warmups.length, 1, "运行开始时预热了一次连接");
+    assert.equal(warmups[0].url, "/api/v1");
+    assert.equal(warmups[0].authorization, "", "预热不带 Key");
     assert.equal(seenUpstream[0].url, "/api/v1/systemone");
     assert.equal(seenUpstream[0].authorization, `Bearer ${PLATFORM_KEY}`);
     assert.equal(seenUpstream[0].body.model, "typesafe/jev-1.14");

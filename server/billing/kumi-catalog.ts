@@ -186,12 +186,17 @@ export function managedClassifierAvailable(region: Region = billingRegion()): bo
   return region === "global" && !!upstreamKey("openrouter");
 }
 
+/** 平台托管分类器的地址（OpenRouter；测试里可换成本地假服务） */
+export const managedClassifierBaseUrl = (): string => upstreamBaseUrl("openrouter");
+
 /** 平台托管分类器的调用：OpenRouter 的 System One 协议，Key 现取 KUMI_MODEL_KEY_OPENROUTER，出站走 llmFetch；调用方传的 apiKey / fetch 一律不用 */
 export async function kumiClassify(model: ClassifierModel<ClassifierApi>, context: ClassifierContext, options: ClassifierOptions = {}): Promise<ClassifierResult> {
   const { classify } = await import("@earendil-works/pi-ai/api/typesafe-system-one");
   const key = upstreamKey("openrouter");
   const { apiKey: _ignored, fetch: _fetch, ...rest } = options;
-  const r = await classify({ ...model, api: "typesafe-system-one", baseUrl: upstreamBaseUrl("openrouter") }, context, { ...rest, apiKey: key || undefined, fetch: llmFetch as typeof fetch });
+  const { intentAgent } = await import("../engine/intent-classifier.ts");
+  const f = ((u: string, init: RequestInit) => llmFetch(u, { ...(init as object), agent: intentAgent })) as typeof fetch;
+  const r = await classify({ ...model, api: "typesafe-system-one", baseUrl: upstreamBaseUrl("openrouter") }, context, { ...rest, apiKey: key || undefined, fetch: f });
   if (r.errorMessage && key) r.errorMessage = r.errorMessage.split(key).join("[redacted]");
   return r;
 }

@@ -387,6 +387,14 @@
 - 快速通道识别、记忆定义判断、复述来源、数字一致、自动批准门：**不接**。理由见 README。
 - 用户明确不考虑中国区。关键词和规则仍然保留，作用只是 Jev 超时、出错、拿不准时的兜底。
 
+### R9 接入：本体选择（2026-10-17，分支 feat/jev-ontology-pick）
+
+- 按上面的条件接入：目录模式、关键词不是「点名说中的唯一命中」时问 Jev（`typesafe/jev-1.14`，`KUMI_JEV_MODEL` 可改），候选 ≤ 12、v2 写法、阈值 0.8 / 0.1 / 0.1、预算 600ms；拿不准、超时、出错、没有分类器都退回关键词；只改 `ontology_hint` 用的相关场景。`KUMI_JEV_PICK=off` 关掉。
+- 预算从 300ms 改为 600ms；R9 第 (c) 条「只在 global 区」按用户决定不再区分（平台托管只在 global 区有 Key，其余用工作空间自己的 OpenRouter 连接）。
+- 平台托管分类器 provider：`kumi-catalog.ts` 的 `kumiClassify`（`KUMI_MODEL_KEY_OPENROUTER`），没有时用运行的 / 工作空间的 OpenRouter 连接；计量来源 `intent`（「意图判断」）。
+- 接入时补的两处：分群的叫法进候选说明（评估里的主要漏判「高潜活动」）；冷连接与启动时事件循环被占住造成的假超时（专用长连接 + 预热 + 预算到点先让出事件循环）。
+- 数据：`docs/product-review/jev-decisions/README.md`「a 项接入」、`docs/product-review/stability-jev-pick/report.md`。
+
 ---
 
 ## 附：原型批验证记录（2026-10-13）

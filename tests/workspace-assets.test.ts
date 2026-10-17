@@ -5,13 +5,14 @@
  *   - 安全：成员搜不到、读不到别人的私有页面与私人对话；查看者只能读不能写；子 Agent 继承发起者的权限；
  *   - 开关：AgentConfig.workspaceAssets = false 时回到只读 @ 的行为；
  *   - 按意图提示：每轮用户消息按名称、描述找前 5 条，作为隐藏消息写在用户消息后面；没有命中不写；
- *   - 规模：1 万个资产时单次检索小于 300ms（sqlite）。
+ *   - 规模：1 万个资产时单次检索小于 300ms（sqlite；PERF=1 时严格断言，平时放宽 10 倍，取 5 次中位数）。
  */
 import { type ToolInvocation } from "../server/engine/agent-types.ts";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { setupTestDb, teardownTestDb, seedWorkspace, insertRow } from "./helpers/db.ts";
+import { PERF, perfBudget, median, timeRuns } from "./helpers/load.ts";
 
 await setupTestDb("workspace-assets");
 // 假模型在本机端口上
@@ -438,7 +439,10 @@ test("规模：1 万个资产时，search_assets 与按意图提示单次都在�
   for (let i = 0; i < paths.length; i += 400) await repo(AssetPaths).insert(paths.slice(i, i + 400));
   for (let i = 0; i < pages.length; i += 200) await repo(AssetPages).insert(pages.slice(i, i + 200));
 
-  const budget = process.env.TEST_DB ? 1500 : 300;
+  // 单次预算（sqlite 300ms / pg 1500ms）只在 PERF=1 时严格断言；平时放宽 10 倍（perfBudget）。每项跑 5 次取中位数。
+  // 理由：满载机器上单次查询被调度拖慢几倍是常态（实测整条用例从 0.8 秒拖到 6 秒），绝对 300ms 只会误报；
+  // 这条用例要抓的是规模退化——全表扫描正文、逐行查权限（N+1）在 1 万个资产时是秒级到十秒级，放宽 10 倍后的上限照样拦得住。
+  const budget = perfBudget(process.env.TEST_DB ? 1500 : 300);
   const timings: Record<string, number> = {};
   for (const [who, ctx] of [["owner", o2], ["member", m2]] as const) {
     await wa.searchAssets(ctx, { query: "预算" }); // 预热
@@ -449,12 +453,11 @@ test("规模：1 万个资产时，search_assets 与按意图提示单次都在�
       ["search 空", () => wa.searchAssets(ctx, { query: "" })],
       ["hints", () => wa.assetHints(ctx, "上次那份会议纪要 1234 里说的预算是多少，品牌方案也看一下")],
     ] as const) {
-      const s = performance.now();
-      const r: any = await fn();
-      const ms = performance.now() - s;
+      let r: any;
+      const ms = median(await timeRuns(5, async () => (r = await fn())));
       timings[`${who} ${label}`] = Math.round(ms);
       assert.ok(Array.isArray(r) || Array.isArray(r.results));
-      assert.ok(ms < (label === "search 翻页" ? budget * 2 : budget), `${who} ${label}：${Math.round(ms)}ms，预算 ${budget}ms`);
+      assert.ok(ms < (label === "search 翻页" ? budget * 2 : budget), `${who} ${label}：中位数 ${Math.round(ms)}ms，预算 ${budget}ms${PERF ? "（PERF=1 严格）" : "（平时放宽 10 倍；PERF=1 严格）"}`);
     }
   }
   // 成员看不到所有者的私有页面

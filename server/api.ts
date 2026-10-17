@@ -409,6 +409,9 @@ async function listConfigResources(ctx: Context) {
  * 对他们没有用处）。只在给界面的出口（bootstrap、GET /resources、GET /resources/:id）去掉；运行时读连接走 resource()，不受影响。
  */
 function withoutProviderEndpoint<T extends { kind: string; data?: unknown }>(ctx: Context, r: T): T {
+  // 沿用来的模型（server/provider-inherit.ts）：地址、服务商、模型名都是来源空间的事，界面上谁都不给，只给「来自哪个空间」
+  const inh = r.kind === "provider" ? (r.data as { inherited?: unknown } | undefined)?.inherited : undefined;
+  if (inh) return { ...r, data: { protocol: "inherit", model: "", inherited: inh } };
   if (r.kind !== "provider" || ctx.role === "owner" || ctx.system || !r.data || typeof r.data !== "object" || !("baseUrl" in (r.data as object))) return r;
   const { baseUrl: _b, ...data } = r.data as Record<string, unknown>;
   return { ...r, data };
@@ -788,7 +791,9 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         z.object({ name: z.string().trim().min(1).max(60), plan: z.literal("internal").optional() }),
         await json(req, 5000),
       );
-      return send(res, (await createWorkspace(user.id, body.name, requestLocale(req), true, { ...(body.plan ? { plan: body.plan } : {}), timezone: requestTimeZone(req) })), 201);
+      // 新空间沿用创建者别的空间正在用的模型（server/provider-inherit.ts）：发起时所在的空间优先（只是提示，授权在里面按所有者身份判断）
+      const prefer = String(req.headers["x-workspace-id"] ?? "").slice(0, 80) || null;
+      return send(res, (await createWorkspace(user.id, body.name, requestLocale(req), true, { ...(body.plan ? { plan: body.plan } : {}), timezone: requestTimeZone(req), inheritModelFrom: prefer })), 201);
     }
     // 删除工作空间（server/workspace-delete.ts）：只有所有者、请求体 confirmName 与工作空间名完全一致；有运行在跑时 409。
     // 按路径里的 id 判定，不看 x-workspace-id；API Key 不能删（先校验 Key：无效的回 401，有效的回 403）
@@ -895,6 +900,9 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       const settings = await workspaceData(ctx);
       // Kumi 现在会不会落到演示模型（首页与对话输入框上方的「还没有接模型」提示；与运行时同一个选择顺序）
       const demoModel = kumiId ? await (await import("./engine/kumi.ts")).kumiUsesDemoModel(ctx.workspaceId).catch(() => false) : false;
+      // 还没有模型、而自己管着的别的空间有在用的模型：提示里给「一键沿用」（server/provider-inherit.ts），写出来自哪个空间
+      const inheritFrom =
+        demoModel && ctx.role === "owner" && !ctx.apiKeyId ? ((await (await import("./provider-inherit.ts")).inheritCandidateCached(ctx.userId, ctx.workspaceId))?.workspaceName ?? null) : null;
       // @ 选择器「交给 Agent 回答」组的团队常用：Kumi 不列
       const builders = new Set(hiddenAgentIdsOf(settings));
       const { agentPicks } = await import("./recommend");
@@ -910,7 +918,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           ? (() => {
               const a = assistantSettingsOf(settings);
               const p = kumiPermissionsOf(a?.permissions);
-              return { assistant: { agentId: kumiId, canEdit: ctx.role === "owner", version: a?.version ?? 1, approval: p.approval, autoApprove: userAutoApproveOf(a, ctx.userId), memberAutoApprove: p.memberAutoApprove, demoModel } };
+              return { assistant: { agentId: kumiId, canEdit: ctx.role === "owner", version: a?.version ?? 1, approval: p.approval, autoApprove: userAutoApproveOf(a, ctx.userId), memberAutoApprove: p.memberAutoApprove, demoModel, ...(inheritFrom ? { inheritFrom } : {}) } };
             })()
           : {}),
         recentSessions: recent.items,
@@ -1185,6 +1193,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         if (old) requireAppAuthor(ctx, old);
         // 「Kumi 模型」连接由平台维护（计费 B1）：在地址检查等之前拒绝，不把租户给的地址拿去解析
         if (old?.kind === "provider" && old.data?.protocol === "kumi") fail(403, "Kumi 模型由平台提供，不能新建或修改");
+        if (old?.kind === "provider" && old.data?.inherited) fail(403, "沿用的模型由来源工作空间维护，不能在这里修改");
         // 应用资产只能经发布产生（publish_app / 资产库「发布为应用」），不能手工建
         if (b.kind === "artifact" && (b.data as { format?: string })?.format === "app" && !old) fail(400, "应用只能通过发布创建");
         // 应用资产经通用接口只能改名称与描述；地址、脚本名、作者、manifest 等由发布 / 分享 / 下线接口维护
@@ -1334,7 +1343,12 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     // 当前用户对本空间看得到的每个集成的连接状态（列表、Agent 编辑页一次取齐）：规则同 GET /integrations/:id/connection
     if (parts[0] === "integrations" && parts[1] === "connections" && parts.length === 2 && method === "GET") {
       const { connectionsOf } = await import("./integrations/credentials");
-      return send(res, await connectionsOf(ctx, (await resources(ctx, "integration")) as Resource<IntegrationConfig>[]));
+      const list = (await resources(ctx, "integration")) as Resource<IntegrationConfig>[];
+      const conns = await connectionsOf(ctx, list);
+      // 每一项带最近一次成功取数的时间（连接页卡片「最近一次取数 11:29」，server/integrations/usage.ts）
+      const last = await (await import("./integrations/usage.ts")).integrationLastUsed(ctx.workspaceId, list.map((i) => i.id));
+      for (const [id, at] of last) if (conns[id]) conns[id] = { ...conns[id]!, lastUsedAt: at };
+      return send(res, conns);
     }
     // 额外密钥请求头（逐个合并，空串清除）：只能由登录用户在界面里设；审计只记头名，不记值
     if (parts[0] === "integrations" && parts[1] && parts[2] === "credentials" && parts[3] === "headers" && parts.length === 4 && method === "PUT") {
@@ -1501,10 +1515,21 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     }
     // 先测再存（走查 K-32）：用表单里的配置测试，不落库
     if (parts[0] === "providers" && parts[1] === "test" && parts.length === 2 && method === "POST") {
+      // 只对登录用户（安全复核 1：所有者角色的 API Key 不能拿存着的 Key 去试别的地址）
+      requireInteractive(ctx);
       requireOwner(ctx);
       const b = parse(z.object({ id: z.string().max(100).optional(), name: z.string().trim().min(1).max(80), data: z.any(), secret: z.string().max(12000).optional() }), await json(req, 150000));
       const { testProviderDraft } = await import("./runtime");
       return send(res, await testProviderDraft(ctx, b));
+    }
+    // 沿用自己别的空间正在用的模型（server/provider-inherit.ts）：「还没有模型」提示里的一键沿用；所有者、登录用户；只读引用，不复制 Key
+    if (parts[0] === "providers" && parts[1] === "inherit" && parts.length === 2 && method === "POST") {
+      requireInteractive(ctx);
+      requireOwner(ctx);
+      const { inheritModel } = await import("./provider-inherit.ts");
+      const r = await inheritModel(ctx, requestLocale(req));
+      if (!r) fail(404, "你管理的其他工作空间里还没有能沿用的模型");
+      return send(res, { id: r!.id, name: r!.name }, 201);
     }
     // 复制模型连接到调用者管理的另一个工作空间（server/provider-copy.ts）：两边都要是所有者；API Key 服务端重新加密，不进响应、日志、审计
     if (parts[0] === "providers" && parts[1] === "copy-sources" && parts.length === 2 && method === "GET") {

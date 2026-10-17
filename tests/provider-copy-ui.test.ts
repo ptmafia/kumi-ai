@@ -26,9 +26,9 @@ test("来源下拉的值：工作空间 + 连接，能拆回来；只有一个�
   assert.deepEqual(parseSourceValue(v), { workspaceId: "ws_a", providerId: "prv_1" });
   assert.equal(parseSourceValue(""), null);
   assert.equal(parseSourceValue("ws_a/"), null);
-  const one = [{ workspaceId: "ws_a", workspaceName: "A", providers: [{ id: "p1", name: "x", model: "m", hasSecret: true }] }];
+  const one = [{ workspaceId: "ws_a", workspaceName: "A", providers: [{ id: "p1", name: "x", inUse: true, hasSecret: true }] }];
   assert.equal(onlySource(one), "ws_a/p1");
-  assert.equal(onlySource([...one, { workspaceId: "ws_b", workspaceName: "B", providers: [{ id: "p2", name: "y", model: "m", hasSecret: true }] }]), "");
+  assert.equal(onlySource([...one, { workspaceId: "ws_b", workspaceName: "B", providers: [{ id: "p2", name: "y", inUse: false, hasSecret: true }] }]), "");
   assert.equal(onlySource([]), "");
 });
 

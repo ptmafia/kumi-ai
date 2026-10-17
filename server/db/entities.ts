@@ -353,6 +353,11 @@ export type SystemMetaRow = { key: string; value: string; updatedAt: number };
  * prefs 是降频与关掉的类（TodayPrefs）；computedAt 最近一次检测（整点增量也算）、fullAt 最近一次全量（含取平台数据的检测）；
  * seenAt 最近一次打开首页（14 天没打开就不再检测）；partial = 1 表示有的检测这次没取到数据。
  */
+/**
+ * 系统集成最近一次成功取数（迁移 1758000073200-IntegrationUsage，server/integrations/usage.ts；乔布斯评审 P2-9）：一个集成一行。
+ * 连接页卡片写「最近一次取数 11:29」，取代按 Agent 绑定数算的「未使用」（Kumi 与本体取数从不绑定集成）。
+ */
+export type IntegrationUsageRow = { integrationId: string; workspaceId: string; lastUsedAt: number };
 export type HomeTodayRow = { workspaceId: string; userId: string; items: string; prefs: string; partial: number; /** 没取到的数据（JSON，shared/today.ts TodayGap[]；迁移 1758000072500-HomeTodayGaps） */ gaps?: string | null; computedAt: number | null; fullAt: number | null; seenAt: number; createdAt: number };
 export type IdempotencyRow = { key: string; workspaceId: string; runId: string | null; sessionId: string | null; createdAt: number };
 /** 崩溃中断、外部结果未知的工具调用（限制 A 的 A-2）。announcedRunId：已在哪次新运行
@@ -513,6 +518,7 @@ export let EmailVerifications: EntitySchema<EmailVerificationRow>;
 export let UserMemories: EntitySchema<UserMemoryRow>;
 export let SessionDigests: EntitySchema<SessionDigestRow>;
 export let HomeToday: EntitySchema<HomeTodayRow>;
+export let IntegrationUsage: EntitySchema<IntegrationUsageRow>;
 export let SystemMeta: EntitySchema<SystemMetaRow>;
 
 /**
@@ -2014,6 +2020,15 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     },
     indices: [{ name: "idx_session_digests_owner", columns: ["workspaceId", "userId", "updatedAt"] }],
   });
+  IntegrationUsage = new EntitySchema<IntegrationUsageRow>({
+    name: "integration_usage",
+    columns: {
+      integrationId: key({ primary: true, length: 64 }),
+      workspaceId: key({ nullable: false, length: 64 }),
+      lastUsedAt: ms({ nullable: false }),
+    },
+    indices: [{ name: "idx_integration_usage_ws", columns: ["workspaceId"] }],
+  });
   HomeToday = new EntitySchema<HomeTodayRow>({
     name: "home_today",
     columns: {
@@ -2246,7 +2261,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
 
   return [Users, AuthSessions, Workspaces, Memberships, Sessions, Runs,
     Messages, Events, Actions, ApiKeys, OAuthStates, Audit, Idempotency,
-    InterruptedEffects, Spans, RunCommands, SessionMeta, SessionCommits, SessionOwners, AppInstalls, StoreListings, AppTokens, SessionReferences, SessionUiContext, McpUiResources, PublishLocks, Invites, EmailVerifications, SystemMeta, UserMemories, SessionDigests, HomeToday,
+    InterruptedEffects, Spans, RunCommands, SessionMeta, SessionCommits, SessionOwners, AppInstalls, StoreListings, AppTokens, SessionReferences, SessionUiContext, McpUiResources, PublishLocks, Invites, EmailVerifications, SystemMeta, UserMemories, SessionDigests, HomeToday, IntegrationUsage,
     Assets, AssetGrants, AssetPaths, AssetLinks, Notifications, AssetVersions, BlobHolders, AssetAgents, AssetSkills, AssetTools, AssetMcps, AssetProviders, AssetMemories,
     AssetPages, AssetFiles, AssetApps, AssetMessages, AssetTables, TableRows, AssetTemplates, AppBuilds, AssetEvalsets, EvalRuns, EvalResults, EvalPolicies, AssetIntegrations, IntegrationCredentials, AssetReviews, ReviewReviewers, ReviewResponses, SessionReads,
     AssetOntologies, OntoVersions, OntoObjects, OntoLinks, OntoExtensions, OntoObjectVersions, OntoViolations,

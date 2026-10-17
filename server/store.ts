@@ -243,7 +243,9 @@ export async function resource(ctx: Context, rid: string, kind?: Kind, o: { incl
  * 「Kumi 模型」连接的可选模型按这个工作空间的套餐标 allowed / requires（计费 B4 / B11：免费版只有经济档，免费邮箱试用到标准档）。
  * toResource 是同步的、不知道套餐，列出与读取资源的地方（resources()、resource()、bootstrap）都过一遍这里；没有 Kumi 连接时不查库。
  */
-export async function withKumiAccess(ctx: Context, list: Resource[]): Promise<Resource[]> {
+export async function withKumiAccess(ctx: Context, list0: Resource[]): Promise<Resource[]> {
+  // 沿用来的模型连接（server/provider-inherit.ts）也在这里解析：resource()、resources()、bootstrap 都经过这一处
+  const list = list0.some((r) => r.kind === "provider") ? await (await import("./provider-inherit.ts")).resolveInheritedProviders(list0) : list0;
   const isKumi = (r: Resource) => r.kind === "provider" && (r.data as { protocol?: string } | undefined)?.protocol === "kumi" && Array.isArray((r.data as { models?: unknown }).models);
   if (!list.some(isKumi)) return list;
   const { modelTierAccess } = await import("./billing/credits.ts");
@@ -303,6 +305,9 @@ export async function resources(ctx: Context, kind?: Kind, o: { includeHidden?: 
   return withKumiAccess(ctx, list.map(toResource));
 }
 export async function resourceSecret(ctx: Context, rid: string): Promise<string> {
+  // 沿用来的模型连接（server/provider-inherit.ts）：新空间里没有 Key，引用还有效时按来源现取
+  const a = await getAsset(ctx, rid, { withData: false });
+  if (a.kind === "provider" && (a.summary as { protocol?: unknown } | undefined)?.protocol === "inherit") return (await import("./provider-inherit.ts")).inheritedSecret(ctx.workspaceId, rid);
   return assetSecret(ctx, rid);
 }
 export async function addResource(
@@ -750,6 +755,9 @@ export async function validateResource(ctx: Context, kind: Kind, input: any, bou
   else if (kind === "provider") {
     // 「Kumi 模型」由平台提供（计费 B1，硬约束 2 的例外）：租户不能新建这种连接，也不能把别的连接改成它
     if ((input as { protocol?: unknown } | null)?.protocol === "kumi") fail(403, "Kumi 模型由平台提供，不能新建或修改");
+    // 沿用别的空间的模型（server/provider-inherit.ts）只能由系统按所有者身份建：通用接口不能新建或改成它（否则可以指向别人的连接）
+    const inp = input as { protocol?: unknown; inherited?: unknown } | null;
+    if (inp?.protocol === "inherit" || inp?.inherited) fail(403, "沿用的模型由来源工作空间维护，不能在这里新建或修改");
     data = parse(providerSchema, input);
   }
   else if (kind === "memory") {

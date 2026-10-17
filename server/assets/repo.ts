@@ -599,8 +599,10 @@ export function onPurge(kind: AssetKind, hook: PurgeHook) {
  * 「Kumi 模型」连接（计费 B1；硬约束 2 的例外）由平台维护：租户不能改内容、设密钥、改名、移动、分享、删除。
  * 系统维护（ctx.system：建连接、保留期清理）不受限。按资产摘要里的 protocol 判断，不用读明细。
  */
-export function assertNotPlatformManaged(ctx: Context, a: Pick<AssetMeta, "kind" | "summary">): void {
+export function assertNotPlatformManaged(ctx: Context, a: Pick<AssetMeta, "kind" | "summary">, o: { removing?: boolean } = {}): void {
   if (!ctx.system && a.kind === "provider" && (a.summary as { protocol?: unknown } | undefined)?.protocol === "kumi") fail(403, "Kumi 模型由平台提供，不能修改或删除");
+  // 沿用别的空间的模型（server/provider-inherit.ts）：只读引用，不能改内容、改名、分享；不想再沿用时可以删
+  if (!ctx.system && !o.removing && a.kind === "provider" && (a.summary as { protocol?: unknown } | undefined)?.protocol === "inherit") fail(403, "沿用的模型由来源工作空间维护，不能在这里修改");
   // 主助手 Kumi（单一主助手设计 §3.1）：工作空间自带，不能删、改名、改配置、改权限、移动；在「Kumi 助手」设置里调整
   if (!ctx.system && a.kind === "agent" && (a.summary as { system?: unknown } | undefined)?.system === "kumi") fail(403, "Kumi 是工作空间自带的助手，在「工作空间设置 → Kumi 助手」里调整");
 }
@@ -634,7 +636,7 @@ export async function trashAsset(ctx: Context, id: string): Promise<void> {
   const a = await getAsset(ctx, id, { need: "manage", withData: false, includeDeleted: true });
   if (a.deletedAt) return;
   assertAppAuthor(ctx, a);
-  assertNotPlatformManaged(ctx, a);
+  assertNotPlatformManaged(ctx, a, { removing: true });
   // 目录结构锁内算「目录里有什么、谁能删」：期间不会有内容被移进 / 移出这个目录
   await transaction(async () => {
     await lockTree(ctx.workspaceId);
@@ -714,7 +716,7 @@ function assertNoStuck(ctx: Context, inside: AssetRow[], perms: Map<string, Leve
 export async function purgeAsset(ctx: Context, id: string): Promise<void> {
   const a = await getAsset(ctx, id, { need: "manage", includeDeleted: true });
   assertAppAuthor(ctx, a);
-  assertNotPlatformManaged(ctx, a);
+  assertNotPlatformManaged(ctx, a, { removing: true });
   const all = a.kind === "folder" ? await descendantRows(ctx, a.id, true) : [];
   // 之前单独移进回收站的（删除时间与目录这一批不同）不属于这次删除：连同它下面的内容放回根目录、留在回收站，
   // 之后还能单独恢复或彻底删除（产品稳定性审查 M3）。同一批进回收站的时间戳相同（trashAsset），目录没进回收站时一批也没有

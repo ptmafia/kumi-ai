@@ -80,8 +80,18 @@ export function filterScenarios(list: OntologySummary[], o: { q: string; mine: b
 }
 
 /** 场景一行的计数：引用公共本体 N 个类型 · 类型 / 指标 / 动作 ·（有的话）N 个 Agent 限定使用 */
-export function scenarioCounts(s: Pick<OntologySummary, "uses" | "types" | "metrics" | "actions" | "agents">): string[] {
-  return [COUNT.usesCore(s.uses), COUNT.types(s.types), COUNT.metrics(s.metrics), COUNT.actions(s.actions), ...(s.agents ? [COUNT.agentsScoped(s.agents)] : [])];
+/** 场景卡上的计数。「引用 N 个公共类型」对营销人太重（乔布斯评审 P2-10），只在展开「版本与发布状态」时写（details） */
+export function scenarioCounts(s: Pick<OntologySummary, "uses" | "types" | "metrics" | "actions" | "agents">, o: { details?: boolean } = {}): string[] {
+  return [...(o.details ? [COUNT.usesCore(s.uses)] : []), COUNT.types(s.types), COUNT.metrics(s.metrics), COUNT.actions(s.actions), ...(s.agents ? [COUNT.agentsScoped(s.agents)] : [])];
+}
+
+/**
+ * 本体列表的「版本与发布状态」开关（乔布斯评审 P2-10）：版本号、未发布的修改、待处理、引用公共类型对营销人默认收起，展开才显示。
+ * 收起时、能编辑的人有待处理的事：把数写在开关上，不至于错过。
+ */
+export function listDetailsToggleLabel(o: { expanded: boolean; pending: number; editable: boolean }): string {
+  if (o.expanded) return t("收起版本与发布状态");
+  return o.editable && o.pending > 0 ? t("显示版本与发布状态（{n} 项待处理）", { n: o.pending }) : t("显示版本与发布状态");
 }
 
 // ── 场景标识 ──

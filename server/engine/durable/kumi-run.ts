@@ -52,6 +52,7 @@ import type { SourceRef } from "../../../shared/sources.ts";
 import { workspaceModels } from "../models.ts";
 import { modelFor } from "../../runtime.ts";
 import { demoStream } from "../../demo.ts";
+import { lockedModelId } from "../../provider-inherit.ts";
 import { registerRun, runOf, type RunRecord } from "../run-context.ts";
 import { rootRunOf } from "../run-tree.ts";
 import { toolNeedsApproval, type ToolContext } from "../tools.ts";
@@ -152,7 +153,8 @@ function ensureDemoProvider(models: MutableModels): void {
 
 /** Agent 的模型不在工作空间目录里（连接只注册了默认模型）时补一个同连接的 Model */
 function ensureAgentModel(models: MutableModels, provider: Resource, cfg: AgentConfig): { provider: string; modelId: string } {
-  const modelId = cfg.model || provider.data.model;
+  // 沿用来的连接锁定来源的模型，Agent / 「Kumi 助手」填的别的模型忽略（安全复核 2）
+  const modelId = lockedModelId(provider, cfg.model);
   const p = models.getProvider(provider.id);
   if (p && !p.getModels().some((m) => m.id === modelId)) {
     const extra: Model<Api> = { ...(modelFor(provider, modelId, cfg.maxTokens) as Model<Api>), provider: provider.id };
@@ -946,6 +948,12 @@ export async function runModelFor(ctx: Context, cfg: AgentConfig): Promise<{ pro
 
 /** 演示模式的回复：按 Agent 绑定的第一个技能与指标工具（与旧 harness 的 skills[0] 同口径）；返回清理函数 */
 export async function setDemoStream(ctx: Context, cfg: AgentConfig, tc: ToolContext, providerSid: string): Promise<() => void> {
+  // Kumi 落到演示模型 = 工作空间还没有可用的模型（乔布斯评审 P0-2）：不演示技能与示例工具，只回一句人话和一个下一步（server/demo.ts NO_MODEL）。
+  // 显式选了演示模型的自建 Agent 照旧走演示流程
+  if (cfg.system === "kumi") {
+    demoConfigs.set(providerSid, demoStream(undefined, undefined, { noModel: true }) as unknown as ProviderStreams["stream"]);
+    return () => void demoConfigs.delete(providerSid);
+  }
   let metricsTool: string | undefined;
   for (const tid of cfg.toolIds ?? []) {
     const r = await resource(ctx, tid, "tool").catch(() => null);

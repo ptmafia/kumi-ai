@@ -18,6 +18,7 @@ import {
   inputTemplate,
   integrationAbilities,
   integrationPills,
+  integrationUsageText,
   mergeConnections,
   needsApproval,
   parseTestInput,
@@ -56,16 +57,26 @@ test("connectionState / connectionPill：未取到不显示；需要重新授权
   assert.equal(connectionPill({ connected: false, scope: "user", needsReauth: true })!.label, "需要重新授权");
 });
 
-test("integrationPills：状态（草稿 / 已发布）、连接状态（取到时）、认证方式、动作数", () => {
+test("integrationPills（卡片，乔布斯评审 P2-9）：只留人话状态——草稿时写「草稿」、连接状态（取到时）；已发布、认证方式、动作数收进详情", () => {
   const r = integration({ status: "ready", actions: [{ name: "a" }, { name: "b" }] });
-  assert.deepEqual(
-    integrationPills(r, undefined).map((p) => p.label),
-    ["已发布", "API Key", "2 个动作"],
-  );
+  assert.deepEqual(integrationPills(r, undefined).map((p) => p.label), []);
+  assert.deepEqual(integrationPills(r, { connected: true, scope: "workspace" }).map((p) => p.label), ["已连接"]);
   assert.deepEqual(
     integrationPills(integration({ auth: { type: "oauth2" }, credentialScope: "user" }), { connected: false, scope: "user" }).map((p) => p.label),
-    ["草稿", "你未连接", "OAuth 2.0", "0 个动作"],
+    ["草稿", "你未连接"],
   );
+  const labels = integrationPills(integration({ auth: { type: "bearer" }, status: "ready" }), { connected: true, scope: "workspace" }).map((p) => p.label).join(" ");
+  assert.doesNotMatch(labels, /Bearer|Token|API Key|动作|已发布/);
+});
+
+test("integrationUsageText：最近一次取数（今天只写时刻，更早写日期）；从没取过写「还没取过数」；连接状态还没取到时不写", () => {
+  const now = new Date(2026, 9, 17, 15, 0).getTime();
+  assert.equal(integrationUsageText(undefined, now), undefined);
+  assert.equal(integrationUsageText({ connected: true, scope: "workspace" }, now), "还没取过数");
+  const today = new Date(2026, 9, 17, 11, 29).getTime();
+  assert.match(integrationUsageText({ connected: true, scope: "workspace", lastUsedAt: today }, now)!, /^最近一次取数 11:29$/);
+  const earlier = new Date(2026, 9, 15, 9, 5).getTime();
+  assert.match(integrationUsageText({ connected: true, scope: "workspace", lastUsedAt: earlier }, now)!, /^最近一次取数 10\/15 09:05$/);
 });
 
 test("filterIntegrations：名称、slug、说明，不分大小写", () => {

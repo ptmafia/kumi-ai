@@ -19,6 +19,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { safeExternalUrl } from "@/lib/url";
 import { t } from "@/lib/i18n";
 import { HistoryPanel } from "../HistoryPanel";
+import { integrationTags } from "@/features/agents/capabilities";
 import { buildIntegration } from "./api";
 import { IntegrationActionList, IntegrationTestPanel } from "./IntegrationActions";
 import { IntegrationCredentials } from "./IntegrationCredentials";
@@ -229,6 +230,9 @@ export function IntegrationDrawer({
               <div className="flex flex-col gap-1">
                 <p className="m-0 text-caption text-ink-3">
                   <code className="font-mono">{d.slug}</code>
+                  {" · "}
+                  {/* 认证方式从列表卡片挪到这里（乔布斯评审 P2-9：卡片只留人话状态） */}
+                  {integrationTags(resource).authLabel}
                   {" · "}
                   <code className="font-mono">{d.baseUrl}</code>
                 </p>

@@ -175,6 +175,90 @@ test("P0-6 拒绝 / 没接上：卡片标题照实写，不是「接入了」", 
   const saved = (connected: boolean) => ({ steps: [{ status: "done", result: "{}", integration: { id: "i", name: "Meta 广告", status: "draft", connected } }] }) as never;
   assert.equal(workTitle({ state: "done", reason: null, failed: 0, rows: [saved(false)] }, task), "还差一步：连接「Meta」");
   assert.equal(workTitle({ state: "done", reason: null, failed: 0, rows: [saved(true)] }, task), "接入了「Meta」");
-  // 别的任务（没有 declined / undone）不受影响
-  assert.equal(notDoneOf(denied, { doing: "正在修", done: "修好了" }), null);
+  // 模型自己起的标题（没有 declined / undone）：拒绝了也不显示成完成
+  assert.equal(notDoneOf({ ...denied, rows: [{ steps: [{ status: "error", result: "用户拒绝了本次工具调用", name: "保存系统集成" }] }] as never }, { doing: "正在修", done: "修好了" }), "没继续：你拒绝了「保存系统集成」");
+});
+
+// ---------------------------------------------------------------- 收尾：拒绝不算失败；模型自己起了标题时状态也照实写
+const { buildTurns } = await import("../src/features/conversation/model.ts");
+const { createLabeler } = await import("../src/features/conversation/labels.ts");
+const { workLayout } = await import("../src/features/conversation/workLayout.ts");
+const { WorkCard } = await import("../src/features/conversation/WorkCard.tsx");
+const { runStatusCounts } = await import("../src/features/conversation/RunStatus.tsx");
+let seqT = 0;
+const atT = () => 1_700_000_000_000 + ++seqT * 1000;
+const uMsg = (text: string): any => ({ id: `u${++seqT}`, role: "user", content: text, data: { role: "user", content: [{ type: "text", text }] }, runId: "r1", createdAt: atT() });
+const aMsg = (text: string | null, calls: { id: string; name: string; args?: any }[] = []): any => ({
+  id: `a${++seqT}`,
+  role: "assistant",
+  content: text ?? "",
+  data: { role: "assistant", content: [...(text ? [{ type: "text", text }] : []), ...calls.map((c) => ({ type: "toolCall", id: c.id, name: c.name, arguments: c.args ?? {} }))], timestamp: atT() },
+  runId: "r1",
+  createdAt: atT(),
+});
+const rMsg = (id: string, name: string, text: string, isError = false): any => ({ id: `t-${id}`, role: "toolResult", content: text, data: { role: "toolResult", toolCallId: id, toolName: name, content: [{ type: "text", text }], isError, timestamp: atT(), durationMs: 500 }, runId: "r1", createdAt: atT() });
+const turnOf = (messages: any[]) => buildTurns({ messages, running: false, partial: "", tools: {}, approvals: [], notices: [], error: null, label: createLabeler([] as any, new Map()) } as any).at(-1)!;
+const cardHtml = (turn: any) => {
+  const { card } = workLayout(turn);
+  return { card, html: renderToStaticMarkup(h(WorkCard as any, { card, task: turn.task, durationMs: 1000 })) };
+};
+const modelTitle = { id: "tt", name: "set_task_title", args: { doing: "正在接入 Meta 广告", done: "接好了 Meta 广告" } };
+
+test("收尾：拒绝不计为失败——卡片写「你拒绝了 1 步」、不写「N 个失败」；模型起的标题也不显示成完成", () => {
+  const turn = turnOf([
+    uMsg("帮我把 Meta 广告接进来"),
+    aMsg(null, [modelTitle, { id: "s1", name: "save_integration", args: { name: "Meta 广告" } }]),
+    rMsg("tt", "set_task_title", "ok"),
+    rMsg("s1", "save_integration", "用户拒绝了本次工具调用", true),
+    aMsg("好，先不建。"),
+  ]);
+  const { card, html } = cardHtml(turn);
+  assert.equal(card!.failed, 0);
+  assert.equal(card!.declined, 1);
+  assert.match(html, /你拒绝了 1 步/);
+  assert.doesNotMatch(html, /个失败/);
+  assert.match(html, /没继续：你拒绝了「/);
+  assert.doesNotMatch(html, /接好了 Meta 广告/);
+  // 底栏的计数也不算它
+  assert.equal(runStatusCounts([{ status: "error", toolName: "save_integration", children: [], result: "用户拒绝了本次工具调用" }] as any, 0).failed, 0);
+});
+
+test("收尾：模型起的标题——集成建好但没连上写「还差一步」；接入步骤最终失败写「没做完」；别的步骤失败照旧只计数", () => {
+  const saved = JSON.stringify({ saved: true, id: "integration_1", name: "Meta 广告", status: "draft", connected: false });
+  const waiting = cardHtml(
+    turnOf([
+      uMsg("帮我把 Meta 广告接进来"),
+      aMsg(null, [modelTitle, { id: "s1", name: "save_integration", args: { name: "Meta 广告" } }]),
+      rMsg("tt", "set_task_title", "ok"),
+      rMsg("s1", "save_integration", saved),
+      aMsg("建好了，去连接填令牌。"),
+    ]),
+  );
+  assert.match(waiting.html, /还差一步：连接「Meta 广告」/);
+  assert.doesNotMatch(waiting.html, /接好了 Meta 广告/);
+
+  const failed = cardHtml(
+    turnOf([
+      uMsg("帮我把 Meta 广告接进来"),
+      aMsg(null, [modelTitle, { id: "s1", name: "save_integration", args: { name: "Meta 广告" } }]),
+      rMsg("tt", "set_task_title", "ok"),
+      rMsg("s1", "save_integration", "集成定义有问题：baseUrl 必须是 https", true),
+      aMsg("没建成。"),
+    ]),
+  );
+  assert.equal(failed.card!.failed, 1);
+  assert.match(failed.html, /没做完：「/);
+  assert.match(failed.html, /1 个失败/);
+
+  // 不是接入的步骤最终失败：照旧用模型的标题，只计入「N 个失败」
+  const other = cardHtml(
+    turnOf([
+      uMsg("查一下"),
+      aMsg(null, [{ id: "tt", name: "set_task_title", args: { doing: "正在查", done: "查好了" } }, { id: "b1", name: "web_fetch", args: { url: "https://example.com" } }]),
+      rMsg("tt", "set_task_title", "ok"),
+      rMsg("b1", "web_fetch", "网页打不开", true),
+      aMsg("网页打不开，先按已有的说。"),
+    ]),
+  );
+  assert.match(other.html, /查好了/);
 });

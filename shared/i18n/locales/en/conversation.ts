@@ -806,5 +806,9 @@ const dict: Record<string, string> = {
   "{n} 个{denominator}不到门槛的": "{n} below the {denominator} threshold",
   "另外 {list}单独列，不混进排名": "{list} are listed separately, not ranked",
   "其中 {ranges} 重新取过一次": "{ranges} were fetched again within this range",
+  "没继续：你拒绝了「{step}」": "Stopped: you declined “{step}”",
+  "没继续：你拒绝了其中一步": "Stopped: you declined a step",
+  "没做完：「{step}」没做成": "Not finished: “{step}” didn't succeed",
+  "你拒绝了 {n} 步": "you declined {n}",
 };
 export default dict;

@@ -27,7 +27,7 @@ import { firstSentence } from "./stepSummary";
 import { serverText } from "./serverText";
 import { formatElapsed, workingMs, type RunActivity } from "./runActivity";
 import { useNow } from "./RunStatus";
-import { groupSteps, workLayout, workStepNumber, type FailureOutcome, type WorkCardModel, type WorkRow } from "./workLayout";
+import { groupSteps, isDeclinedStep, workLayout, workStepNumber, type FailureOutcome, type WorkCardModel, type WorkRow } from "./workLayout";
 import { formatDuration, formatTokens } from "@/lib/format";
 import type { Step, StepProgress, StepStatus } from "./types";
 import { announceText, progressText } from "./toolProgress";
@@ -38,19 +38,36 @@ import { offLanguage, plainHumanText } from "../../../shared/human-text";
 import { runCreditsText } from "./stats";
 
 /**
- * 「完成」里其实没做成（乔布斯评审 P0-6）：任务标题给了没做成时的说法（接入类），而这段有最终没做成的步骤——
- * 有步骤被用户拒绝是 declined，否则 undone；标记换成中性，不打绿勾
+ * 「完成」里其实没做成（乔布斯评审 P0-6）：标题照实写、标记换成中性（不打绿勾）。按先后看：
+ *   - 有步骤被人在确认卡上拒绝（后来也没再做）：接入类兜底标题给「先不接「X」」，模型自己起的标题（set_task_title）也不当完成——
+ *     写「没继续：你拒绝了「<那一步>」」；
+ *   - 有最终没做成的步骤：「没接上「X」」/「没做完：<那一步>没做成」；
+ *   - 都做成了、但最后看到的集成还没连上（等人填凭据）：「还差一步：连接「X」」（模型起的标题按集成名写）。
+ * 拒绝的步骤不算失败（不进「N 个失败」），见 workLayout.isDeclinedStep。
  */
-export function notDoneOf(card: Pick<WorkCardModel, "state" | "failed"> & { rows?: WorkCardModel["rows"] }, task: TaskTitle | undefined): string | null {
+const CONNECT_TOOLS = new Set(["save_integration", "test_integration", "save_mcp", "test_mcp"]);
+
+export function notDoneOf(card: Pick<WorkCardModel, "state" | "failed"> & { declined?: number; rows?: WorkCardModel["rows"] }, task: TaskTitle | undefined): string | null {
   if (card.state !== "done") return null;
-  // 建好了、但最后看到的集成还没连上（等人填凭据）：不写「接入了」
-  if (!card.failed && task?.waiting) {
-    const last = (card.rows ?? []).flatMap((r) => r.steps).filter((s) => s.integration).at(-1);
-    return last?.integration?.connected === false ? task.waiting : null;
+  const steps = (card.rows ?? []).flatMap((r) => r.steps.flatMap((s) => [s, ...(s.children ?? [])]));
+  const declined = card.declined ?? steps.filter(isDeclinedStep).length;
+  if (declined > 0) {
+    if (task?.declined) return task.declined;
+    const step = steps.filter(isDeclinedStep).at(-1);
+    return step ? t("没继续：你拒绝了「{step}」", { step: step.name }) : t("没继续：你拒绝了其中一步");
   }
-  if (!card.failed || !(task?.declined || task?.undone)) return null;
-  const denied = (card.rows ?? []).some((r) => r.steps.some((s) => s.status === "error" && toolFailure(s.result).kind === "denied"));
-  return (denied ? task.declined : task.undone) ?? task.undone ?? task.declined ?? null;
+  if (card.failed > 0) {
+    if (task?.undone) return task.undone;
+    if (task?.declined || task?.waiting) return null;
+    // 模型起的标题：接入这件事（集成的保存 / 试调用 / 集成动作）最终没做成才改写；别的个别步骤最终失败照旧只计入「N 个失败」
+    const step = steps.filter((s) => s.status === "error" && !isDeclinedStep(s) && (CONNECT_TOOLS.has(s.toolName) || !!s.integrationTool || !!s.needsConnection)).at(-1);
+    if (step) return t("没做完：「{step}」没做成", { step: step.name });
+  }
+  // 建好了、但最后看到的集成还没连上（等人填凭据）：不写「接入了」
+  if (card.failed > 0 && !task?.waiting) return null;
+  const last = steps.filter((s) => s.integration).at(-1);
+  if (last?.integration?.connected === false) return task?.waiting ?? t("还差一步：连接「{name}」", { name: last.integration.name });
+  return null;
 }
 
 /** 卡片标题（进行中 / 完成 / 没做完），输入框下的状态行也用它 */
@@ -498,7 +515,7 @@ export const WorkCard = memo(function WorkCard({
     </>
   ) : (
     // 收起时也看得出有没做成的步骤（只数运行结束时仍没做成的）
-    [stepsText(card.rows.length), failed ? t("{n} 个失败", { n: failed }) : "", durationMs != null ? formatElapsed(durationMs) : ""].filter(Boolean).join(" · ")
+    [stepsText(card.rows.length), failed ? t("{n} 个失败", { n: failed }) : "", card.declined ? t("你拒绝了 {n} 步", { n: card.declined }) : "", durationMs != null ? formatElapsed(durationMs) : ""].filter(Boolean).join(" · ")
   );
   // 两步之间（没有进行中的一步）在想下一步：末尾一行写当前阶段（思考 / 深入思考 / 准备运行环境）
   const thinking = card.state === "running" && card.current < 0 && activity && (activity.kind === "think" || activity.kind === "reason" || activity.kind === "prepare") ? activity : null;

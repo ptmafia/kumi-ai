@@ -37,6 +37,7 @@
  */
 import type { Step, StepProgress, StepStatus, Turn, TurnItem } from "./types";
 import { isFetchTool } from "../../../shared/final-answer";
+import { toolFailure } from "../../../shared/tool-error";
 import { offLanguage, plainHumanText } from "../../../shared/human-text";
 import { isInternalNotice } from "./serverText";
 import { joinList, locale, t } from "@/lib/i18n";
@@ -86,8 +87,10 @@ export type WorkCardModel = {
   reason: string | null;
   /** 失败的步骤（含子步骤）后来怎样了，按步骤 id */
   outcomes: ReadonlyMap<string, FailureOutcome>;
-  /** 最终没做成的步骤数（收起时「N 个失败」只数这些） */
+  /** 最终没做成的步骤数（收起时「N 个失败」只数这些；人拒绝的不算） */
   failed: number;
+  /** 人在确认卡上拒绝、后来也没再做的步骤数（收起时「你拒绝了 N 步」） */
+  declined?: number;
 };
 
 /** 一段工作卡片（按先后分段，见头部「分段」） */
@@ -175,16 +178,23 @@ export function failureOutcomes(steps: readonly Step[], running: boolean): Map<s
   return out;
 }
 
-/** 最终没做成的步骤（含子步骤）有几个 */
+/** 这一步是人在确认卡上拒绝的（不是出错）：不算失败，单独数「你拒绝了 N 步」（乔布斯评审 P0-6 收尾） */
+export const isDeclinedStep = (s: Pick<Step, "status" | "result">): boolean => s.status === "error" && toolFailure(s.result).kind === "denied";
+
+/** 最终没做成的步骤（含子步骤）有几个；拒绝的不算 */
 const finalCount = (steps: readonly Step[], outcomes: ReadonlyMap<string, FailureOutcome>): number =>
-  steps.reduce((n, s) => n + (s.status === "error" && outcomes.get(s.id) === "final" ? 1 : 0) + finalCount(s.children, outcomes), 0);
+  steps.reduce((n, s) => n + (s.status === "error" && !isDeclinedStep(s) && outcomes.get(s.id) === "final" ? 1 : 0) + finalCount(s.children, outcomes), 0);
+/** 最终被拒绝、后来也没再做成的步骤（含子步骤）有几个 */
+const declinedCount = (steps: readonly Step[], outcomes: ReadonlyMap<string, FailureOutcome>): number =>
+  steps.reduce((n, s) => n + (isDeclinedStep(s) && outcomes.get(s.id) !== "retried" ? 1 : 0) + declinedCount(s.children, outcomes), 0);
 
 function rowStatus(steps: Step[], outcomes: ReadonlyMap<string, FailureOutcome>): StepStatus {
   if (steps.some((s) => s.status === "running" || s.children.some((c) => c.status === "running"))) return "running";
   if (steps.some((s) => s.status === "awaiting" || s.children.some((c) => c.status === "awaiting"))) return "awaiting";
   // 只有最终没做成的才让这一行算失败；中途失败、Kumi 已经处理了的照常是完成
   if (finalCount(steps, outcomes) > 0) return "error";
-  if (steps.some((s) => s.status === "stopped")) return "stopped";
+  // 拒绝了的：中性的「没有执行」，不用错误色
+  if (steps.some((s) => s.status === "stopped") || declinedCount(steps, outcomes) > 0) return "stopped";
   return "done";
 }
 
@@ -413,6 +423,7 @@ export function workLayout(turn: Turn, ended?: "failed" | "stopped" | "limited")
   if (state === "unmet") reason = unresolved.at(-1)!.name;
   const shownReason = state === "failed" || state === "stopped" || state === "unmet" ? reason : null;
   const failedIn = (list: WorkRow[]) => list.reduce((n, r) => n + finalCount(r.steps, outcomes), 0);
+  const declinedIn = (list: WorkRow[]) => list.reduce((n, r) => n + declinedCount(r.steps, outcomes), 0);
   // 运行中、最后一段之后已经出了分段块、下一段还没开始（卡片刚出来，Kumi 在想下一步）：最后一段也算做完了，在想下一步写在那个块下面（Transcript）
   const pending = running && broke;
   const segments: WorkSegment[] = segs.map((list, k) => {
@@ -420,7 +431,7 @@ export function workLayout(turn: Turn, ended?: "failed" | "stopped" | "limited")
     // 前面的段：下一段开始时就做完了（收成一行摘要）；还有在跑 / 等你的步骤时照实写
     const st: WorkState = last ? state : list.some((r) => r.status === "running") ? "running" : list.some((r) => r.status === "awaiting") ? "waiting" : "done";
     const d = sumDuration(list.flatMap((r) => r.steps));
-    return { id: k ? `work-${turn.id}-${k}` : `work-${turn.id}`, rows: list, current: currentOf(list), state: st, reason: last ? shownReason : null, outcomes, failed: failedIn(list), summary: segmentSummary(list), ...(d !== undefined ? { durationMs: d } : {}) };
+    return { id: k ? `work-${turn.id}-${k}` : `work-${turn.id}`, rows: list, current: currentOf(list), state: st, reason: last ? shownReason : null, outcomes, failed: failedIn(list), declined: declinedIn(list), summary: segmentSummary(list), ...(d !== undefined ? { durationMs: d } : {}) };
   });
 
   // 最终回答：正文里的文字项（不在写的）。取数之后的那些优先；没有时退回正文里最后一段
@@ -439,7 +450,7 @@ export function workLayout(turn: Turn, ended?: "failed" | "stopped" | "limited")
   const offset = allRows.length - lastSeg.rows.length;
   return {
     // 全轮的合计（旧调用方、MessageBoundary 的原文）；界面按 segments 一段一段画
-    card: { rows: allRows, current: lastSeg.current >= 0 ? offset + lastSeg.current : currentOf(allRows), state, reason: shownReason, outcomes, failed: failedIn(allRows) },
+    card: { rows: allRows, current: lastSeg.current >= 0 ? offset + lastSeg.current : currentOf(allRows), state, reason: shownReason, outcomes, failed: failedIn(allRows), declined: declinedIn(allRows) },
     segments,
     pending,
     body,

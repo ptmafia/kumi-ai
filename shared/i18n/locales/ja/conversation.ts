@@ -806,5 +806,9 @@ const dict: Record<string, string> = {
   "{n} 个{denominator}不到门槛的": "{denominator}が基準に届かない {n} 件",
   "另外 {list}单独列，不混进排名": "{list}は別に表示し、順位には入れません",
   "其中 {ranges} 重新取过一次": "このうち {ranges} は取り直しました",
+  "没继续：你拒绝了「{step}」": "中止：「{step}」を拒否しました",
+  "没继续：你拒绝了其中一步": "中止：手順の一つを拒否しました",
+  "没做完：「{step}」没做成": "未完了：「{step}」ができませんでした",
+  "你拒绝了 {n} 步": "{n} 件を拒否",
 };
 export default dict;

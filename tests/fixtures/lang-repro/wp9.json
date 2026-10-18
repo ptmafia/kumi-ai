@@ -10,7 +10,12 @@
       "inputKind": "user_message",
       "expect": "期间是相对预设就当「当下」，场景闸看参数，不弹场景卡",
       "now": "nowIntent 为 false，强制弹场景卡、取数被闸住（S1 重现）",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp9_relative_period",
+        "input": "지난주 Meta ROAS",
+        "period": "last_week"
+      }
     },
     {
       "id": "r19-es-1",
@@ -21,7 +26,12 @@
       "inputKind": "user_message",
       "expect": "期间是相对预设就当「当下」，场景闸看参数，不弹场景卡",
       "now": "nowIntent 为 false，强制弹场景卡、取数被闸住（S1 重现）",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp9_relative_period",
+        "input": "ROAS de la semana pasada",
+        "period": "last_week"
+      }
     },
     {
       "id": "r19-de-1",
@@ -32,7 +42,12 @@
       "inputKind": "user_message",
       "expect": "期间是相对预设就当「当下」，场景闸看参数，不弹场景卡",
       "now": "nowIntent 为 false，强制弹场景卡、取数被闸住（S1 重现）",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp9_relative_period",
+        "input": "ROAS letzte Woche",
+        "period": "last_week"
+      }
     },
     {
       "id": "r77-ko-1",
@@ -43,7 +58,11 @@
       "inputKind": "user_message",
       "expect": "看实际调用的动作是不是 effect=write，写操作不弹场景题",
       "now": "先弹场景题，「动作可用」提示也不给",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp9_write",
+        "input": "광고 일시 중지해줘"
+      }
     },
     {
       "id": "r77-es-1",
@@ -54,7 +73,11 @@
       "inputKind": "user_message",
       "expect": "看实际调用的动作是不是 effect=write，写操作不弹场景题",
       "now": "先弹场景题，「动作可用」提示也不给",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp9_write",
+        "input": "pausa la campaña"
+      }
     },
     {
       "id": "r77-de-1",
@@ -65,7 +88,11 @@
       "inputKind": "user_message",
       "expect": "看实际调用的动作是不是 effect=write，写操作不弹场景题",
       "now": "先弹场景题，「动作可用」提示也不给",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp9_write",
+        "input": "Kampagne pausieren"
+      }
     },
     {
       "id": "r78-es-1",
@@ -76,7 +103,11 @@
       "inputKind": "user_message",
       "expect": "声明 basisSource:\"asset\" 并核对本轮读过这份资产，不弹场景 / 口径题",
       "now": "连弹场景题和口径题，不先读资产",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp9_asset",
+        "input": "según el informe, ¿cuál es el umbral?"
+      }
     },
     {
       "id": "r78-ko-1",
@@ -87,7 +118,11 @@
       "inputKind": "user_message",
       "expect": "声明 basisSource:\"asset\" 并核对本轮读过这份资产，不弹场景 / 口径题",
       "now": "连弹场景题和口径题，不先读资产",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp9_asset",
+        "input": "보고서에 적힌 기준"
+      }
     },
     {
       "id": "r79-es-1",
@@ -98,7 +133,11 @@
       "inputKind": "user_message",
       "expect": "ontology_pick 分摊 ask，场景声明 kind:\"promo\"，泛指大促时候选扩大",
       "now": "不扩大候选，可能静默选错场景，还错误推荐「实时数据」",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp9_promo",
+        "input": "¿cómo fueron las promociones?"
+      }
     },
     {
       "id": "r79-ko-1",
@@ -109,7 +148,11 @@
       "inputKind": "user_message",
       "expect": "ontology_pick 分摊 ask，场景声明 kind:\"promo\"，泛指大促时候选扩大",
       "now": "不扩大候选，可能静默选错场景，还错误推荐「实时数据」",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp9_promo",
+        "input": "프로모션 성과"
+      }
     }
   ]
 }

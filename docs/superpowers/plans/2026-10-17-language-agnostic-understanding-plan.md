@@ -368,6 +368,13 @@ fix/mcp-notice-on-use → fix/reply-language → fix/locale-numbers → fix/jobs
 - **模型可见**：是（闸的结果、隐藏提示）。
 - **稳定性**：Q1–Q6、能力 11、TD-pause、W1–W3；ML-scene（ko、de、es）。S1 类问题不能复发。
 - **依赖**：WP8、feat/jev-ontology-pick。
+- **交付时的补充与裁定**（lang/wp9-scene-gate，细节见 `docs/ARCHITECTURE.md`「与语言无关的理解」的 WP9 一条，对照见 `docs/product-review/stability-lang-wp9/`）：
+  - `basisSource: "asset"` + `assetId` 合成一个字段 `basisAsset`（资产 id；有它就是按资产算，模型少写一项，与 WP8「能推出的不让模型写」一致）。读过的资产由 durable `afterTool` 记进 `RunRecord.assetsRead`，没读过退回 `ref_unresolved`。
+  - writeIntent 没有换成「开头看 effect=write」（提交时还没有调用）：开头不再预判，场景闸只在场景上取数时拦，动作工具上没有场景闸；原来只给中英日的「写操作」隐藏提示改写进集成动作工具的说明（`LIVE_WRITE_NOTE`）。推测取数不再按原话跳过写操作。
+  - 一条消息开始时只有 Jev 判定 ask 才强制先问；只有关键词（Jev 关着 / 影子）也交给模型（与 Jev 拿不准同一段提示），不再强制先问。
+  - GENERIC_PROMO 与 candidateScenes 的大促词表（#99 的同一条正则）一并删掉：点名 / 扩候选按目录内容认独有或共有的叫法；Jev ask 时按 `kind: "promo"`（目录条目字段，本体里声明了才有；WP17 补 schema，现在先认模板标识 `promo`）扩。
+  - 多语言基线 ML-rank 的病因：德 / 法 / 西等语言 Jev 常超时（约 600ms 的预算线上）→ 交给模型的提示只有原话命中中英日「当下」才写「用公共本体」；同时口径卡按全部本体出，写着「ROAS（双 11 投放）」，把模型带进双 11 取上周的数。修法：提示里的规则不再看原话；场景没定时口径只看公共本体（`basisScopeIds`）；场景上按相对期间算出空结果时提醒换公共本体。Jev 的预算不在本包改。
+  - 场景提问卡的「最近的实时数据」不再标推荐；几个场景都被点名（各自独有的触发词）时不再先问。
 
 ### WP12 服务端闸改原话引证（P1，G3）
 

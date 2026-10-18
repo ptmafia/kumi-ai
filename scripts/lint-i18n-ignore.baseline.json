@@ -47,7 +47,6 @@
   "server/ontology/notes.ts": 5,
   "server/ontology/packs/index.ts": 5,
   "server/ontology/publish.ts": 1,
-  "server/ontology/scene-ask.ts": 6,
   "server/ontology/signals/background.ts": 1,
   "server/ontology/signals/providers.ts": 1,
   "server/ontology/signals/tools.ts": 1,

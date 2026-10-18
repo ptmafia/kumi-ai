@@ -241,6 +241,8 @@ export type CatalogEntry = {
   triggers: string[];
   /** 匹配用户的话用的词：[词, 权重]（名称 3、触发词 2、类型 / 指标 / 分群的标题与同义词 1） */
   terms: [string, number][];
+  /** 场景的种类：promo = 某次促销活动的复盘（本体里声明了才有；泛指「大促」时候选扩大，server/ontology/scene-ask.ts） */
+  kind?: "promo";
 };
 
 /** 运行时 → 目录条目（只列绑定的单元：绑定了公共本体时有它，加上全部场景） */
@@ -272,6 +274,7 @@ export function catalogEntries(rt: OntologyRuntime | null | undefined): CatalogE
       types: (def.types?.length ?? 0) + (u.layer === "scenario" ? (def.uses?.length ?? 0) : 0),
       triggers,
       terms,
+      ...((def as { kind?: unknown }).kind === "promo" ? { kind: "promo" as const } : {}),
     };
   });
 }

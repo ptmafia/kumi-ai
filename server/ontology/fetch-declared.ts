@@ -102,6 +102,16 @@ export function fetchDeclaredErrors(p: { period?: Period | unknown; periodKind?:
   return out;
 }
 
+/**
+ * basisAsset（审计 #78）：用户问的是某份工作空间资产里写的标准（「según el informe」「보고서에 적힌 기준」），模型声明按哪份资产算。
+ * 只核对这次运行确实读过它（read_reference / query_table 成功）；没读过退回，先读再算。通过返回 null。
+ */
+export function checkBasisAsset(assetId: unknown, read: ReadonlySet<string> | undefined): DeclaredError | null {
+  if (typeof assetId !== "string" || !assetId.trim()) return declaredError("missing", "basisAsset", "basisAsset is the id of the workspace asset whose standard the user asks about.");
+  if (!read?.has(assetId.trim())) return declaredError("ref_unresolved", "basisAsset", `Asset ${assetId.trim()} was not read in this run: read it first (read_reference, or query_table for a table), then compute with the basis it states.`);
+  return null;
+}
+
 /** 阈值的比较 */
 export function meetsThreshold(v: number, t: Threshold): boolean {
   switch (t.cmp) {

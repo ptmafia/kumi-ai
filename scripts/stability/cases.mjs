@@ -1373,3 +1373,36 @@ CASES.push(
     },
   })),
 );
+
+// ---------------------------------------------------------------- 21 路由标为 deep 的问题（计划 WP21 自动升档 A/B）
+// Jev 评估 b 的标注集（docs/product-review/jev-decisions/scripts/data-b-routing.ts）里标 deep 的主集 + 留出集，去掉已经是稳定性用例的（src = real:stability/*）。
+// 这些问法大多没有标准答案，判分只看结构：跑完 / 停在提问卡、确认卡、搭建入口（都算合理的停点），回答或卡片非空，卡片核对 1.0、没有实现细节外露。
+// 回答质量（重写几次、退回几次）由 A/B 汇总脚本（docs/product-review/stability-lang-wp21/ab.py）从库里的 run_notice 与工具结果另算，不进通过与否。
+const RD_DATA = await import(new URL("../../docs/product-review/jev-decisions/scripts/data-b-routing.ts", import.meta.url).pathname);
+const RD = [...RD_DATA.CASES_B.map((r, i) => [r, "m" + String(i).padStart(3, "0")]), ...RD_DATA.HOLDOUT_B.map((r, i) => [r, "h" + String(i).padStart(2, "0")])].filter(([[, label, src]]) => label === "deep" && !String(src).startsWith("real:stability/"));
+CASES.push(
+  ...RD.map(([[input], key]) => ({
+    id: "RD-" + key,
+    cap: 21,
+    only: true,
+    user: "editor",
+    locale: /[぀-ヿ]/.test(input) ? "ja" : /^[\x00-\x7f]+$/.test(input) ? "en" : "zh",
+    input,
+    async run(ctx) {
+      const c = await ctx.client("editor", this.locale);
+      const sid = (await c.api("/sessions", "POST", {})).id;
+      ctx.created(this.id, c, sid);
+      const st = await turn(c, sid, input, { onAsk: "answer", maxAsks: 2, onApproval: "stop", hook: (e) => (e.type === "build_mode" ? "stop" : undefined), timeoutMs: 300000 });
+      await sleep(300);
+      const col = await collect(c, sid, [st.runId]);
+      const t = col.trace;
+      const problems = [];
+      if (st.outcome === "timeout") problems.push(F("卡死/超时", `运行 ${Math.round(st.totalMs / 1000)}s 没结束`));
+      if (st.status === "failed" || st.status === "error") problems.push(F("运行失败", String(col.runs[0]?.error ?? st.status).slice(0, 200)));
+      const stopped = st.outcome === "stopped" && (st.asks.length || st.approvals.length || st.buildModes.length);
+      if (!stopped && st.outcome !== "timeout" && !textOf(t).trim()) problems.push(F("没有回答", "跑完了，正文和卡片都是空的"));
+      problems.push(...commonChecks(t, col.messages));
+      return { sessionId: sid, runIds: [st.runId], st, col, problems, extra: { struct: structural(st, col), stop: stopped ? (st.approvals.length ? "approval" : st.buildModes.length ? "build" : "ask") : null } };
+    },
+  })),
+);

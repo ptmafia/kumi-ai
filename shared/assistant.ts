@@ -50,8 +50,11 @@ export function assistantSettingsOf(settings: unknown): AssistantSettings | null
 /** 这个人自己的「以后自动执行」（UX 审查 #17：授权按人生效，只对他自己发起的 Kumi 运行） */
 export const userAutoApproveOf = (s: Pick<AssistantSettings, "userAutoApprove"> | null | undefined, userId: string): string[] => [...(s?.userAutoApprove?.[userId] ?? [])];
 
+/** Kumi 思考等级的「自动」（WP21，默认）：有效配置里换成 reasoningLevel off + reasoningAuto（server/engine/kumi.ts） */
+export const KUMI_REASONING_AUTO = "auto";
+
 /** 「权限与执行」的默认值（2026-10-13 更正）：每次确认、运行代码跟平台、委派全部已发布 Agent、运行上限取最大；
- * 等待确认超时与 Agent 的 approvalTimeoutSeconds 同一字段、同一范围（30 秒～1 小时，默认 30 分钟） */
+ * 等待确认超时与 Agent 的 approvalTimeoutSeconds 同一字段、同一范围（30 秒～1 小时，默认 30 分钟）；思考等级默认「自动」（WP21） */
 export const DEFAULT_KUMI_PERMISSIONS: KumiPermissions = {
   approval: "ask",
   autoApprove: [],
@@ -62,13 +65,14 @@ export const DEFAULT_KUMI_PERMISSIONS: KumiPermissions = {
   workspaceAssets: true,
   memoryWrite: true,
   delegate: { mode: "all", agentIds: [] },
-  limits: { maxTurns: RUN_LIMITS.maxTurns.max, timeoutSeconds: RUN_LIMITS.timeoutSeconds.max, approvalTimeoutSeconds: 1800, reasoningLevel: "off", parallelSubtasks: SUBTASK_PARALLEL.default },
+  limits: { maxTurns: RUN_LIMITS.maxTurns.max, timeoutSeconds: RUN_LIMITS.timeoutSeconds.max, approvalTimeoutSeconds: 1800, reasoningLevel: KUMI_REASONING_AUTO, parallelSubtasks: SUBTASK_PARALLEL.default },
 };
 /** 等待确认超时（秒）的范围：与 Agent 的 approvalTimeoutSeconds 一致（server/store.ts agentSchema） */
 export const KUMI_APPROVAL_TIMEOUT = { min: 30, max: 3600 } as const;
 /** 默认确认方式 → 有效配置里的 Solo / 代码执行前确认两个开关（shared/approval-mode.ts effectiveApprovalMode 反推回同一个值） */
 export const kumiApprovalFlags = (approval: KumiPermissions["approval"]): { soloMode: boolean; sandboxConfirm: boolean } => ({ soloMode: approval === "solo", sandboxConfirm: approval === "ask" });
-const REASONING = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+/** Kumi 的思考等级可以多选一个「自动」（WP21）：Kumi 按问题决定——决策服务判成「要多想」的升一档（server/engine/run-config.ts autoEffortLevel），其余不思考 */
+const REASONING = [KUMI_REASONING_AUTO, "off", "minimal", "low", "medium", "high", "xhigh", "max"];
 
 /** 设置里的权限（任意输入）→ 规范化的 KumiPermissions：缺的、坏的用默认值，数字夹到允许范围 */
 export function kumiPermissionsOf(raw: unknown): KumiPermissions {

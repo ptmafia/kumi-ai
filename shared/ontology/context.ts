@@ -31,8 +31,16 @@ export type ContextSync = { integration: string; action: string; input?: Record<
 /** 目标（kind = goal）：哪些属性写指标、目标值、方向（at_least / at_most），以及按渠道 / 活动 / 品类的范围 */
 export type ContextGoal = { metric: string; target: string; direction?: string; channel?: string; campaign?: string; category?: string };
 
+/**
+ * 一类背景信息在 Kumi 里的角色（结构标记；审计 #60）：featured = 「主推」类（本月主推、活动主推商品……），
+ * 「主推商品」的取数、库存提醒按它找记录。内置模板自带角色（templateRole）；自建的一类由 define_context_type 声明，不按名字认
+ */
+export const CONTEXT_ROLES = ["featured"] as const;
+export type ContextRole = (typeof CONTEXT_ROLES)[number];
+
 export type ContextSpec = {
   kind: ContextKind;
+  role?: ContextRole;
   /** 内置示例模板的 id（server/ontology/context/templates.ts）；用户新加的一类不写 */
   template?: string;
   usage: string;
@@ -54,6 +62,11 @@ export const CONTEXT_RELATES_MAX = 6;
 export const CONTEXT_ENTRIES_MAX = 20;
 
 export const isContextType = (t: Pick<ObjectTypeDef, "context" | "origin"> | null | undefined): boolean => !!t?.context && t.origin === "native";
+
+/** 内置模板自带的角色（按模板建、又没写 role 的也算；模板 id 是结构，不是叫法） */
+const TEMPLATE_ROLE: Record<string, ContextRole> = { monthly_featured: "featured", campaign_featured_product: "featured" };
+/** 一类背景信息的角色：声明的 role，没写时按内置模板；自建的一类不按名字、标题猜（审计 #60） */
+export const contextRole = (c: Pick<ContextSpec, "role" | "template"> | null | undefined): ContextRole | undefined => c?.role ?? (c?.template ? TEMPLATE_ROLE[c.template] : undefined);
 
 // ---------------------------------------------------------------- 检索与引用（与外部事件共用）
 

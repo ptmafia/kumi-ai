@@ -52,7 +52,7 @@ const store = {
     { name: "event_date", title: "日期", type: "date", required: true, description: "日期" },
   ],
 };
-const def0 = { types: [store], links: [], constraints: [], guidance: [{ name: "d11", on: "store_event", text: `这里的「秋季大促」指 ${addDays(today, -10)} 至 ${addDays(today, -4)}。`, triggers: ["大促"] }], measures: [], metrics: [], actions: [] };
+const def0 = { types: [store], links: [], constraints: [], guidance: [{ name: "d11", on: "store_event", text: `这里的「秋季大促」指 ${addDays(today, -10)} 至 ${addDays(today, -4)}。`, triggers: ["大促"], from: addDays(today, -10), to: addDays(today, -4) }], measures: [], metrics: [], actions: [] };
 await saveDraft(ctx, "core", { definition: def0 as never, expectedDraftHash: (await getOntology(ctx, "core")).data.draftHash });
 await publish(ctx, "core", { kind: "auto_apply" } as never);
 const pendingDraft = { ...def0, description: "草稿里还没发布的说明" };

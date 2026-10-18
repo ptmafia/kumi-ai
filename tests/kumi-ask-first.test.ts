@@ -415,8 +415,9 @@ test("没接的平台：问到抖音时提示先说缺什么、怎么补（接�
 });
 
 test("泛指「大促」时把说明里同样是大促的场景都算上；问资产里写的标准不问场景和口径", () => {
-  const e = (id: string, title: string, description: string, score: number) => ({ id, slug: id, title, description, layer: "scenario", v: 1, types: 2, triggers: [], terms: [], score });
-  const entries = [e("d11", "双 11 投放", "2025 年双 11 大促的广告投放复盘。", 2), e("p618", "618 投放", "2026 年 618 大促的广告投放复盘。", 0), e("pts", "会员积分", "会员积分的发放与兑换。", 0)];
+  // 大促类按结构标记 kind: "promo" 认（审计 #99），不看说明里的「大促」
+  const e = (id: string, title: string, description: string, score: number, kind?: "promo") => ({ id, slug: id, title, description, layer: "scenario", v: 1, types: 2, triggers: [], terms: [], score, ...(kind ? { kind } : {}) });
+  const entries = [e("d11", "双 11 投放", "2025 年双 11 大促的广告投放复盘。", 2, "promo"), e("p618", "618 投放", "2026 年 618 大促的广告投放复盘。", 0, "promo"), e("pts", "会员积分", "会员积分的发放与兑换（大促期间加倍）。", 0)];
   const tc = (userText: string) => ({ ontologyCatalog: { entries, relevant: [entries[0]], scopes: new Map() }, ontologyInUse: new Set(), askUser: "on", userText }) as never;
   assert.deepEqual(scene.candidateScenes(tc("大促一共花了多少钱")).map((x) => x.id), ["d11", "p618"]);
   assert.ok(scene.needsSceneAsk(tc("哪个大促的 ROAS 最好"), []));
@@ -426,7 +427,7 @@ test("泛指「大促」时把说明里同样是大促的场景都算上；问�
 });
 
 test("「哪个大促的 ROAS 最好」触发词凑够分也不算点名，两个大促都问；英日说法按中文叫法认场景", () => {
-  const e = (id: string, title: string, description: string, score: number, triggers: string[] = []) => ({ id, slug: id, title, description, layer: "scenario", v: 1, types: 2, triggers, terms: [], score });
+  const e = (id: string, title: string, description: string, score: number, triggers: string[] = []) => ({ id, slug: id, title, description, layer: "scenario", v: 1, types: 2, triggers, terms: [], score, kind: "promo" });
   const entries = [e("double11", "双 11 投放", "2025 年双 11 大促的广告投放复盘。", 3, ["双 11", "双11", "大促"]), e("promo618", "618 投放", "2026 年 618 大促的广告投放复盘。", 0, ["618"])];
   const tc = (userText: string) => ({ ontologyCatalog: { entries, relevant: [entries[0]], scopes: new Map() }, ontologyInUse: new Set(), askUser: "on", userText }) as never;
   assert.deepEqual(scene.candidateScenes(tc("哪个大促的 ROAS 最好")).map((x) => x.id), ["double11", "promo618"]);

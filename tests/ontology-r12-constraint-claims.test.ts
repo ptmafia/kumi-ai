@@ -8,7 +8,7 @@ import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { setupTestDb, teardownTestDb, seedWorkspace } from "./helpers/db.ts";
 import { baseDef } from "./helpers/ontology-changes.ts";
-import { claimsExclusion, unbackedExclusionClaim } from "../shared/ontology/constraint-claims.ts";
+import { unbackedExclusionClaim } from "../shared/ontology/constraint-claims.ts";
 import { ConstraintsTab } from "../src/features/ontology/tabs/ConstraintsTab.tsx";
 import type { ConstraintDef, OntologyDef } from "../shared/ontology/types.ts";
 
@@ -20,6 +20,8 @@ const testRows: ConstraintDef = {
   severity: "warn",
   description: "录入合作记录时，如果达人昵称是「路人甲」「小白测试号」这类测试号，会提醒你这条不算进效果统计，防止把成本算歪。",
   message: "「路人甲」「小白测试号」这类测试单不算进效果统计（单次互动成本、千次曝光成本、费用合计都不含），避免把成本算歪；它们仍留在合作记录里，需要时单独看。",
+  // 本意是「不算进统计」：由写规则的模型声明（审计 #41），不按说明文字认
+  excludeFromStats: true,
 } as ConstraintDef;
 const unmatchedKept: ConstraintDef = {
   name: "unmatched_kept",
@@ -30,26 +32,22 @@ const unmatchedKept: ConstraintDef = {
   message: "对不上达人名单的合作保留在记录里，按达人分组时不出现、归到「未关联」；按活动或整体汇总时仍算进去。",
 } as ConstraintDef;
 
-test("claimsExclusion：「不算进统计」算；「不会把数据排除出统计」「仍算进去」不算", () => {
-  assert.equal(claimsExclusion(testRows.message), true);
-  assert.equal(claimsExclusion(unmatchedKept.message), false);
-  assert.equal(claimsExclusion("录入或导入数据时检查是否合规；可以设成拦下或只提醒。不会把数据排除出统计。"), false);
-});
-
-test("unbackedExclusionClaim：度量没有筛选时说法没落地；作用类型上有带筛选的度量就算落地", () => {
+test("unbackedExclusionClaim：声明了 excludeFromStats、度量没有筛选时说法没落地；有带筛选的度量就算落地；没声明不按文字认", () => {
   const def = baseDef();
   assert.equal(unbackedExclusionClaim(testRows, def), true);
   assert.equal(unbackedExclusionClaim(unmatchedKept, def), false);
   const filtered = baseDef();
   filtered.measures[0] = { ...filtered.measures[0], filter: "!(name in ['路人甲','小白测试号'])" } as never;
   assert.equal(unbackedExclusionClaim(testRows, filtered), false);
+  // 说明文字写着「不算进统计」、却没声明：不再按文字认（声明由模型负责，任何语言一样）
+  assert.equal(unbackedExclusionClaim({ ...testRows, excludeFromStats: undefined }, def), false);
 });
 
 const marks = { types: new Map(), links: new Map(), constraints: new Map(), guidance: new Map(), metrics: new Map(), measures: new Map(), actions: new Map(), properties: new Map() };
 const render = (def: OntologyDef, canEdit: boolean) =>
   renderToStaticMarkup(h(ConstraintsTab, { def, core: null, marks, typeTitle: (n: string) => n, ontologyRef: "core", ontologyName: "公共本体", canEdit, published: false, onOpenObject: () => {} } as never));
 
-test("规则与指令页：说「不算进统计」而度量没有筛选的规则下写明仍算进指标；页签说明不变", () => {
+test("规则与指令页：标了「不算进统计」而度量没有筛选的规则下写明仍算进指标；页签说明不变", () => {
   const def = { ...baseDef(), constraints: [testRows, unmatchedKept] } as OntologyDef;
   const html = render(def, true);
   assert.match(html, /不会把数据排除出统计/);
@@ -70,11 +68,12 @@ const { ctx } = await seedWorkspace({ workspaceId: "ws_r12_claims", userId: "u_r
 const core0 = await getOntology(ctx, "core");
 await saveDraft(ctx, "core", { definition: baseDef(), expectedDraftHash: core0.data.draftHash });
 
-test("新写的验证规则说「不算进统计」、度量没有筛选：退回；带上度量筛选一起提交就能保存", async () => {
+test("新写的验证规则标了「不算进统计」、度量没有筛选：退回；带上度量筛选一起提交就能保存", async () => {
   const bad = await planChangeSet(ctx, { changes: [{ op: "add", kind: "constraint", name: testRows.name, value: testRows }] });
   assert.equal(bad.ok, false);
   if (!bad.ok) {
     assert.match(bad.refusal, /不会把数据排除出统计/);
+    assert.match(bad.refusal, /excludeFromStats/);
     assert.match(bad.refusal, /filter/);
   }
   const m = baseDef().measures[0];

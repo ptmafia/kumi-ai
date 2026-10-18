@@ -8,7 +8,7 @@
 import type { Context } from "../../store";
 import { addDays, resolvePeriod, type DateRange, type Period } from "../../../shared/ontology/time.ts";
 import { dateInZone } from "../../../shared/ontology/expr.ts";
-import { CONTEXT_ENTRIES_MAX, CONTEXT_SOURCE_PROP, isContextType, overlaps, textLang, type ContextEntry, type ContextQuery, type ContextWhy } from "../../../shared/ontology/context.ts";
+import { CONTEXT_ENTRIES_MAX, CONTEXT_SOURCE_PROP, contextRole, isContextType, overlaps, textLang, type ContextEntry, type ContextQuery, type ContextWhy } from "../../../shared/ontology/context.ts";
 import { maskRecord } from "../../../shared/ontology/pii.ts";
 import { pickName } from "../rt-names.ts";
 import { computeMetric, findMetric } from "../metrics.ts";
@@ -384,9 +384,6 @@ export function contextPeriod(rt: OntologyRuntime, p: Period | undefined, now = 
   return resolvePeriod(p, rt.settings.timezone || "UTC", now, { weekStart: rt.settings.weekStart });
 }
 
-/** 「主推」类背景信息类型的叫法（类型名 / 标题 / 同义词；按本体结构标记认留给 WP17）。不用来认用户的话 */
-const FEATURED = /主推|主打|推し|イチオシ|featured|hero product/i;
-
 /**
  * 同名候选分不出时，看团队记下的背景信息（本月主推、活动主推商品……，关联到这个类型、今天还在生效的）写的是哪一件：
  * 记录里写了某个候选的编号 / 链接名（「…（ブラック、リンク名 boots-reginapro-black）」）就选它。只在 resolve_entity 声明了 featured: true 时调用
@@ -431,13 +428,11 @@ export async function featuredPick(
   return { oid, cite, parts: partsOf.get(oid)! };
 }
 
-/** 「主推」类的背景信息类型：名字 / 标题 / 同义词里有「主推」等，或按「本月主推」「活动主推商品」模板建的 */
+/** 「主推」类的背景信息类型：结构标记 role: "featured"（自建的一类由 define_context_type 声明；按「本月主推」「活动主推商品」模板建的自带）。不按名字认（审计 #60） */
 export function featuredTypes(rt: OntologyRuntime): RuntimeType[] {
   return [...rt.types.values()].filter((t) => {
     const c = t.context;
-    if (!isContextType(t) || !c || (c.kind !== "fact" && c.kind !== "mapping")) return false;
-    if (c.template === "monthly_featured" || c.template === "campaign_featured_product") return true;
-    return [t.name, t.title, ...(t.synonyms ?? [])].some((w) => FEATURED.test(String(w ?? "")));
+    return isContextType(t) && !!c && (c.kind === "fact" || c.kind === "mapping") && contextRole(c) === "featured";
   });
 }
 

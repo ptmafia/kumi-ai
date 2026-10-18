@@ -207,6 +207,7 @@ const defineParams = Type.Object({
   description: Type.Optional(Type.String({ description: "一句话说明这类信息是什么" })),
   usage: Type.Optional(Type.String({ description: "Kumi 什么时候用它（例如「解释转化为什么变了时，看那几天竞品有没有调价」）" })),
   kind: Type.Optional(Type.Union([Type.Literal("fact"), Type.Literal("strategy"), Type.Literal("goal"), Type.Literal("mapping")], { description: "fact 事实与事件（默认）/ strategy 策略原则 / goal 目标 / mapping 对照表" })),
+  role: Type.Optional(Type.Literal("featured", { description: "featured: records which products are the featured / hero ones (any language, e.g. 이달의 주력); omit otherwise" })),
   fields: Type.Optional(Type.Array(fieldParam, { description: "字段（不含「来源」，会自动加）", maxItems: 15 })),
   titleField: Type.Optional(Type.String({ description: "哪个字段当标题（默认第一个）" })),
   timeFrom: Type.Optional(Type.String({ description: "哪个日期字段是开始（或发生）日期" })),
@@ -282,6 +283,7 @@ async function defineChanges(tc: ToolContext, a: DefineArgs): Promise<{ changes:
     if (missing.length) throw new CallRefused(`关联的对象类型 ${missing.map((r) => r.type).join("、")} 在公共本体里没有：去掉这几项，或换成已有的类型（${pub.types.filter((t) => !t.context).map((t) => `${t.title}（${t.name}）`).join("、")}）。`);
     const ctx: ContextSpec = {
       kind: a.kind ?? "fact",
+      ...(a.role === "featured" ? { role: "featured" as const } : {}),
       usage: a.usage!.trim(),
       ...(a.timeFrom ? { time: { from: a.timeFrom, ...(a.timeTo ? { to: a.timeTo } : {}) } } : {}),
       ...(relates.length ? { relates } : {}),

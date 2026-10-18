@@ -16,6 +16,8 @@ export type ContextTemplate = {
   usage: string;
   synonyms: string[];
   kind: ContextSpec["kind"];
+  /** 在 Kumi 里的角色（结构标记，审计 #60）：「主推」类写 featured */
+  role?: ContextSpec["role"];
   titleProperty: string;
   properties: (tx: Tx) => PropertyDef[];
   time?: ContextSpec["time"];
@@ -78,6 +80,7 @@ export const CONTEXT_TEMPLATES: ContextTemplate[] = [
     usage: msg("回答「该推什么」「为什么这个商品花费多」时引用；主推商品缺货时提醒。"),
     synonyms: ["本月主推", "主推", "主推款", "featured", "hero product", "今月の推し"],
     kind: "fact",
+    role: "featured",
     titleProperty: "product",
     properties: (tx) => [
       prop(tx, "product", "text", msg("商品"), msg("主推的商品名称（或商品链接名）。"), { required: true }),
@@ -99,6 +102,7 @@ export const CONTEXT_TEMPLATES: ContextTemplate[] = [
     usage: msg("看广告活动的主推商品有没有货时用：先按落地页对，对不上的按这张表。"),
     synonyms: ["活动主推商品", "活动对应商品", "campaign product", "キャンペーン商品"],
     kind: "mapping",
+    role: "featured",
     titleProperty: "campaign",
     properties: (tx) => [
       prop(tx, "campaign", "text", msg("广告活动"), msg("广告活动的名称（或编号）。"), { required: true }),
@@ -242,6 +246,7 @@ export function contextTypeFromTemplate(tpl: ContextTemplate, o: { locale?: Loca
     properties: [...tpl.properties(tx), sourceProp(tx)],
     context: {
       kind: tpl.kind,
+      ...(tpl.role ? { role: tpl.role } : {}),
       template: tpl.id,
       usage: tx(tpl.usage),
       ...(tpl.time ? { time: tpl.time } : {}),

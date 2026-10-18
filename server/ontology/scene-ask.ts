@@ -94,7 +94,8 @@ export function candidateScenes(tc: Pick<ToolContext, "ontologyCatalog"> & { use
   // 用户点名了某个场景（名称或标识出现在话里）才只认它；「大促」这类泛指词凑够的分不算点名（门槛 J01）
   if (relevant.some((e) => sceneNamed(e, tc.userText)) || !GENERIC_PROMO.test(tc.userText ?? "")) return relevant;
   const scen = cat.entries.filter((e) => e.layer === "scenario");
-  const promo = scen.filter((e) => /大促|促销|sale|promotion|セール/i.test(`${e.title} ${e.description ?? ""} ${e.triggers.join(" ")}`));
+  // 大促类的场景按结构标记认（kind: "promo"，审计 #99），不看名称、说明里的字
+  const promo = scen.filter((e) => e.kind === "promo");
   const out = [...relevant];
   for (const e of promo) if (!out.some((x) => x.id === e.id)) out.push(e);
   return out;

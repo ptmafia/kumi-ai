@@ -8,6 +8,13 @@ import type { GuidanceDef } from "./types.ts";
 
 type Phrase = { source: string; params: Record<string, string | number> };
 
+/** 一条 AI 指令管的时段（结构字段 from / to，审计 #101；只写一头时按那一天）；没写返回 null。不从说明文字里认日期 */
+export function guidancePeriod(g: Pick<GuidanceDef, "from" | "to">): { from: string; to: string } | null {
+  const from = g.from || g.to;
+  const to = g.to || g.from;
+  return from && to ? { from, to } : null;
+}
+
 /** 触发词列成「『退款』『净额』」（英文 "refund", "net"）；空时 "" */
 export function triggerWords(triggers: string[] | undefined, lang: Locale): string {
   const ws = (triggers ?? []).map((w) => w.trim()).filter(Boolean);

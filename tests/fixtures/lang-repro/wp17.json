@@ -10,7 +10,14 @@
       "inputKind": "other",
       "expect": "excludeFromStats 要求有对应的 filter，没有就拒绝保存并提示",
       "now": "能保存，数据实际仍算进指标，页面不提示",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp17_exclusion",
+        "message": "테스트 주문은 통계에서 제외",
+        "excludeFromStats": true,
+        "filtered": false,
+        "refused": true
+      }
     },
     {
       "id": "r58-es-1",
@@ -21,7 +28,29 @@
       "inputKind": "user_message",
       "expect": "取数声明场景 / occasion，按结构附上相关提醒",
       "now": "「双11 期间 ROAS<1 不加预算」这类警告不附带",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp17_notes",
+        "user": "ROAS en el Día del Soltero",
+        "triggers": [
+          "双11"
+        ],
+        "labels": {
+          "trigger:双11": {
+            "en": [
+              "Singles' Day",
+              "Double 11"
+            ],
+            "es": [
+              "Día del Soltero"
+            ],
+            "ko": [
+              "광군제"
+            ]
+          }
+        },
+        "attached": true
+      }
     },
     {
       "id": "r58-ko-1",
@@ -32,7 +61,21 @@
       "inputKind": "user_message",
       "expect": "取数声明场景 / occasion，按结构附上相关提醒",
       "now": "「双11 期间 ROAS<1 不加预算」这类警告不附带",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp17_notes",
+        "user": "광군제 ROAS",
+        "triggers": [
+          "双11"
+        ],
+        "from": "2026-11-01",
+        "to": "2026-11-11",
+        "period": {
+          "from": "2026-11-01",
+          "to": "2026-11-11"
+        },
+        "attached": true
+      }
     },
     {
       "id": "r60-ko-1",
@@ -43,7 +86,13 @@
       "inputKind": "other",
       "expect": "背景类型声明 role:\"featured\"，被认作主推类",
       "now": "自建类型不被认作主推类，主推链路失效",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp17_featured",
+        "title": "이달의 주력",
+        "role": "featured",
+        "featured": true
+      }
     },
     {
       "id": "r61-ko-1",
@@ -54,7 +103,50 @@
       "inputKind": "user_message",
       "expect": "维度选项带多语言 labels，提到选项却没筛选时提醒",
       "now": "不提醒，全部会员的合计被当成金卡的数",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp17_option",
+        "user": "골드 회원 매출",
+        "options": [
+          {
+            "value": "regular",
+            "label": "普通"
+          },
+          {
+            "value": "silver",
+            "label": "银卡"
+          },
+          {
+            "value": "gold",
+            "label": "金卡"
+          }
+        ],
+        "labels": {
+          "gold": {
+            "en": [
+              "Gold"
+            ],
+            "ko": [
+              "골드"
+            ],
+            "es": [
+              "oro"
+            ]
+          },
+          "silver": {
+            "en": [
+              "Silver"
+            ],
+            "ko": [
+              "실버"
+            ],
+            "es": [
+              "plata"
+            ]
+          }
+        },
+        "named": "gold"
+      }
     },
     {
       "id": "r61-es-1",
@@ -65,7 +157,50 @@
       "inputKind": "user_message",
       "expect": "维度选项带多语言 labels，提到选项却没筛选时提醒",
       "now": "不提醒，全部会员的合计被当成金卡的数",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp17_option",
+        "user": "ventas de miembros oro",
+        "options": [
+          {
+            "value": "regular",
+            "label": "普通"
+          },
+          {
+            "value": "silver",
+            "label": "银卡"
+          },
+          {
+            "value": "gold",
+            "label": "金卡"
+          }
+        ],
+        "labels": {
+          "gold": {
+            "en": [
+              "Gold"
+            ],
+            "ko": [
+              "골드"
+            ],
+            "es": [
+              "oro"
+            ]
+          },
+          "silver": {
+            "en": [
+              "Silver"
+            ],
+            "ko": [
+              "실버"
+            ],
+            "es": [
+              "plata"
+            ]
+          }
+        },
+        "named": "gold"
+      }
     },
     {
       "id": "r99-ko-1",
@@ -76,7 +211,25 @@
       "inputKind": "other",
       "expect": "场景声明 kind:\"promo\"，问促销时进入候选",
       "now": "自建场景不算大促类，问促销时不在候选里",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp17_promo_kind",
+        "generic": "大促一共花了多少",
+        "scenarios": [
+          {
+            "slug": "bf_sale",
+            "title": "블랙프라이데이 세일",
+            "kind": "promo"
+          },
+          {
+            "slug": "crm",
+            "title": "会员运营 sale 复盘"
+          }
+        ],
+        "candidates": [
+          "bf_sale"
+        ]
+      }
     },
     {
       "id": "r99-ko-2",
@@ -87,7 +240,32 @@
       "inputKind": "user_message",
       "expect": "场景声明 kind:\"promo\"，问促销时进入候选",
       "now": "自建场景不算大促类，问促销时不在候选里",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp17_promo_kind",
+        "generic": "大促一共花了多少",
+        "scenarios": [
+          {
+            "slug": "bf_sale",
+            "title": "블랙프라이데이 세일",
+            "kind": "promo"
+          },
+          {
+            "slug": "d11",
+            "title": "双 11 投放",
+            "kind": "promo"
+          },
+          {
+            "slug": "points",
+            "title": "会员积分"
+          }
+        ],
+        "candidates": [
+          "bf_sale",
+          "d11"
+        ]
+      },
+      "note": "用户这句「프로모션」是不是泛指大促由 WP9（#79，ontology_pick 的 ask 分摊）判断；WP17 负责「哪些场景算大促类」：按 kind 认，场景名的语言不影响"
     },
     {
       "id": "r101-multi-1",
@@ -98,7 +276,23 @@
       "inputKind": "date",
       "expect": "guidance 带 from/to（ISO），大促时段进背景",
       "now": "日期解析不出，大促时段不进背景",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp17_guidance_period",
+        "text": "Singles' Day: 11.11.2026, ROAS<1 → no budget increase",
+        "from": "2026-11-11",
+        "to": "2026-11-11",
+        "range": {
+          "from": "2026-11-01",
+          "to": "2026-11-30"
+        },
+        "periods": [
+          [
+            "2026-11-11",
+            "2026-11-11"
+          ]
+        ]
+      }
     },
     {
       "id": "r101-es-1",
@@ -109,7 +303,23 @@
       "inputKind": "date",
       "expect": "guidance 带 from/to（ISO），大促时段进背景",
       "now": "日期解析不出，大促时段不进背景",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp17_guidance_period",
+        "text": "Promoción del 1 de noviembre al 11 de noviembre",
+        "from": "2026-11-01",
+        "to": "2026-11-11",
+        "range": {
+          "from": "2026-11-05",
+          "to": "2026-11-06"
+        },
+        "periods": [
+          [
+            "2026-11-01",
+            "2026-11-11"
+          ]
+        ]
+      }
     },
     {
       "id": "r114-ko-1",
@@ -120,7 +330,26 @@
       "inputKind": "user_message",
       "expect": "场景带多语言 labels，认出是在说场景名",
       "now": "没认出，模型被引导去问用户「缺这个对象」",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp17_scenario_named",
+        "title": "双 11 投放",
+        "text": "광군제",
+        "labels": {
+          "en": [
+            "Singles' Day campaigns",
+            "Singles' Day"
+          ],
+          "ko": [
+            "광군제 캠페인",
+            "광군제"
+          ],
+          "es": [
+            "Día del Soltero"
+          ]
+        },
+        "named": "double11"
+      }
     },
     {
       "id": "r138-es-1",
@@ -131,7 +360,26 @@
       "inputKind": "other",
       "expect": "用口径族的结构字段识别口径叫法",
       "now": "口径标签认不出，口径定不下来就 skip 快速通道",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp17_basis_label",
+        "text": "roas atribuido de la semana pasada",
+        "variants": [
+          {
+            "name": "roas_plataforma",
+            "label": "plataforma",
+            "title": "ROAS (plataforma)",
+            "perspective": "platform"
+          },
+          {
+            "name": "roas_atribuido",
+            "label": "atribuido",
+            "title": "ROAS (atribuido)",
+            "perspective": "ours"
+          }
+        ],
+        "metric": "roas_atribuido"
+      }
     }
   ]
 }

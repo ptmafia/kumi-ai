@@ -54,6 +54,8 @@ const TERMS: [string, string, string][] = [
 
 const SORTED = [...TERMS].sort((a, b) => b[0].length - a[0].length);
 
+/** 给模型的对照里，本体自己的叫法最多补几条 */
+export const GLOSSARY_OWN_MAX = 12;
 /** 本体里的名字 → 某种语言的叫法（本体保存后由模型生成）；lang 可以是任何语言 */
 export type TermDict = { lang: string; pairs: [string, string][] };
 const dictPairs = (dict: TermDict | undefined, lang: string): [string, string][] =>
@@ -103,9 +105,17 @@ export function glossaryFor(texts: string[], lang: TermLang | string, dict?: Ter
   if (lang === "zh") return [];
   const hay = texts.join("\n");
   const out: [string, string][] = [];
-  for (const [from, to] of dictPairs(dict, lang)) if (hay.includes(from) && !out.some(([z]) => z.includes(from))) out.push([from, to]);
-  if (!staticLang(lang)) return out;
-  for (const [zh, en, ja] of SORTED) if (hay.includes(zh) && !out.some(([z]) => z.includes(zh))) out.push([zh, lang === "en" ? en : ja]);
+  // 词表先（营销常用词与场景名，调用方按条数截断时留着它们），再补本体自己的叫法里词表没有的
+  if (staticLang(lang)) for (const [zh, en, ja] of SORTED) if (hay.includes(zh) && !out.some(([z]) => z.includes(zh))) out.push([zh, lang === "en" ? en : ja]);
+  // 本体的叫法最多补 GLOSSARY_OWN_MAX 条（长名字优先；对照只是参考，太长反而把重点淹掉）
+  let own = 0;
+  for (const [from, to] of dictPairs(dict, lang)) {
+    if (own >= GLOSSARY_OWN_MAX) break;
+    if (hay.includes(from) && !out.some(([z]) => z.includes(from) || from.includes(z))) {
+      out.push([from, to]);
+      own++;
+    }
+  }
   return out;
 }
 

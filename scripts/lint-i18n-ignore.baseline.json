@@ -95,7 +95,6 @@
   "shared/ontology/metric-consistency.ts": 1,
   "shared/ontology/platform-errors.ts": 1,
   "shared/ontology/structure-check.ts": 6,
-  "shared/ontology/term-dictionary.ts": 5,
   "shared/ontology/validate.ts": 3,
   "shared/references.ts": 1,
   "shared/run-error.ts": 13,

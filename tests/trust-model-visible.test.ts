@@ -668,7 +668,8 @@ test("真实复测 r10 q10：卡片引用的编号抄成了设置任务标题那
       },
     }),
   ]);
-  assert.match(seen[2].content, /已按声明的期间自动对正：c0 → c1（「花费 11\/1–11\/11」）/);
+  // 给模型看的说明写短编号（c0 → s1，c1 → s2，feat/card-speed）；卡片里记的是真实调用号
+  assert.match(seen[2].content, /已按声明的期间自动对正：s1 → s2（「花费 11\/1–11\/11」）/);
   assert.match(seen[2].content, /数字核对：\d+ 个全部有出处/);
   const card = details.c2?.card;
   assert.deepEqual(card?.realigned?.map((r: any) => [r.from, r.to]), [["c0", "c1"]]);

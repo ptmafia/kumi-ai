@@ -15,6 +15,7 @@ import { cardTexts, refuseLeaks } from "../text-guard.ts";
 import { plainHumanText } from "../../../shared/human-text.ts";
 import { stepSourcesFor, SHOW_CARD } from "./sources";
 import { alignNote, alignRefs, alignRefusal } from "../../../shared/cards/ref-align.ts";
+import { canonicalRefs } from "../../../shared/cards/step-refs.ts";
 import { cardMetricConsistency, platformFieldsOf, platformReportedSteps } from "../../../shared/ontology/metric-consistency.ts";
 import { refNearMisses } from "../../../shared/cards/card-text.ts";
 import { metricVocab } from "../../ontology/tools.ts";
@@ -126,7 +127,7 @@ const params = Type.Object({
 // i18n-ignore：以下是给模型看的工具说明（中文，与其他内置工具一致）
 const DESCRIPTION = [
   "在会话里用卡片展示结构化信息：要人查看、比较、选择、确认的数据、多个版本、问题清单。简单结论直接写文字，不要为一两个数字做卡片；关键结论仍写在回复里，结论只写一遍：调用 show_card 之前已经写了结论，卡片之后不要再重复，只补卡片之外的要点（卡片之前没写，就在卡片之后写）。",
-  "每个工具结果开头有一行 [step:<id>]。卡片里的数字必须来自工具结果：用 { \"$ref\": \"<id>#/JSON Pointer\" } 引用，派生指标（CTR、ROAS、CPA、环比）用 { \"$calc\": { \"op\": \"ratio\", \"args\": [值, 值] } }（op：sum / avg / min / max / ratio / diff / pct_change / share），不要自己算好再写；直接写的数字要在 sources 引用的结果里找得到。找不到出处的数字会让整张卡片改用文字显示。",
+  "每个工具结果开头有一行 [step:<id>]（<id> 是短编号，如 s3）。卡片里的数字必须来自工具结果：用 { \"$ref\": \"<id>#/JSON Pointer\" } 引用，派生指标（CTR、ROAS、CPA、环比）用 { \"$calc\": { \"op\": \"ratio\", \"args\": [值, 值] } }（op：sum / avg / min / max / ratio / diff / pct_change / share），不要自己算好再写；直接写的数字要在 sources 引用的结果里找得到。找不到出处的数字会让整张卡片改用文字显示。",
   "sources 的 stepId 只能取工具结果开头 [step:…] 里的 id，不能用 show_card 自己的 id 或附件 id（写了卡片的 id 会被忽略）。用户上传的数据文件（CSV / TSV / XLSX / JSON）本身不算出处：附件先用 read_attachment 读成行（引用的资产用 read_reference），再用 $ref 引用那次结果里的值，例如 { \"$ref\": \"<id>#/rows/3/revenue\" }。",
   "页面、正文这类纯文本结果没法用 $ref 指进去：把原文里的数字直接写进 $calc 的参数，例如 { \"$calc\": { \"op\": \"sum\", \"args\": [52000, 61000] } }，并在 sources 里写上那次结果的 id；每个数字都要在原文里出现过。",
   "data 直接传对象，不要先转成 JSON 字符串。",
@@ -173,6 +174,8 @@ export function showCardTool(): KumiTool<ToolContext, typeof params, CardDetails
       // i18n-ignore：给模型看的工具错误
       if (confirmsWrite(parsed.spec)) throw new Error(WRITE_BUTTON_REFUSAL);
       const stepSources = await stepSourcesFor(toolContext, context);
+      // 短步骤编号（[step:s3]）先换回真实调用号：核对、保存、审计都按真实调用号（feat/card-speed）
+      parsed.spec = canonicalRefs(parsed.spec, stepSources.canonical);
       // 引用的编号抄成了相邻的另一次调用（不是取数结果）：这一轮只有一次取数能和列名的期间、指标对上时自动对正，有歧义就退回、
       // 写明每次计算的完整编号（真实复测 r10 q10：上周那一列引用了 set_task_title，退回 7 次没改对）
       const aligned = alignRefs(parsed.spec, stepSources.steps());

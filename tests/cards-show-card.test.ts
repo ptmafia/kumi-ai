@@ -79,15 +79,15 @@ test("核对通过：$ref / $calc 引用前一步的结果；结果文本带 [st
   };
   const { run: done, messages } = await run(agent.id, "上周投放怎么样");
   assert.equal(done.status, "completed", done.error);
-  // 模型在第二轮看到的第一个工具结果带着 [step:call_m1]
+  // 模型在第二轮看到的第一个工具结果带着短步骤编号 [step:s1]（feat/card-speed；卡片引用写真实调用号 call_m1 也照样认）
   const second = model.bodies.at(-2);
   const toolMsg = second.messages.find((m: any) => m.role === "tool" && m.tool_call_id === "call_m1");
-  assert.match(JSON.stringify(toolMsg.content), /\[step:call_m1\]/);
+  assert.match(JSON.stringify(toolMsg.content), /\[step:s1\]/);
   const metricsResult = resultOf(messages, "call_m1");
-  assert.equal(textOf(metricsResult)[0], "[step:call_m1]");
+  assert.equal(textOf(metricsResult)[0], "[step:s1]");
   const card = resultOf(messages, "call_c1");
   assert.equal(card.isError, false);
-  assert.match(textOf(card).join("\n"), /^已展示卡片「近 7 天」（kpi）\[step:call_c1\]；数字核对：3 个全部有出处/);
+  assert.match(textOf(card).join("\n"), /^已展示卡片「近 7 天」（kpi）\[step:s2\]；数字核对：3 个全部有出处/);
   assert.equal(card.details.kind, "card");
   assert.equal(card.details.verification.status, "verified");
   assert.deepEqual(card.details.card.data.items.map((x: any) => x.value), [12000, 300 / 12000]);

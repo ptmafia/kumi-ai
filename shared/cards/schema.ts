@@ -41,7 +41,7 @@ export function valueError(v: unknown): string | null {
   if (isObject(v) && "$ref" in v) {
     const extra = Object.keys(v).filter((k) => k !== "$ref");
     if (extra.length) return `$ref 旁边不能有别的字段：${extra.join("、")}`;
-    return typeof v.$ref === "string" && REF_PATTERN.test(v.$ref) ? null : "$ref 要写成 <toolCallId>#<JSON Pointer>，例如 call_abc#/data/rows/0/spend";
+    return typeof v.$ref === "string" && REF_PATTERN.test(v.$ref) ? null : "$ref 要写成 <toolCallId>#<JSON Pointer>，例如 s3#/rows/0/spend";
   }
   if (isCalc(v)) {
     const c = v.$calc as Record<string, unknown>;
@@ -132,7 +132,7 @@ const rows = (max: number) =>
       return;
     }
     const r = rowsRef.safeParse(v);
-    if (!r.success) ctx.addIssue({ code: "custom", message: "rows 要是行数组，或 { \"$ref\": \"call_x#/rows\", \"map\": { 列: \"/字段\" } }" });
+    if (!r.success) ctx.addIssue({ code: "custom", message: "rows 要是行数组，或 { \"$ref\": \"s3#/rows\", \"map\": { 列: \"/字段\" } }" });
   });
 const imageError = (v: unknown): string | null => {
   if (isObject(v) && Object.keys(v).length === 1 && typeof v.assetId === "string" && v.assetId.length > 0 && v.assetId.length <= 64) return null;

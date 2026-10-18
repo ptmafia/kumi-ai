@@ -1,7 +1,7 @@
 // 多个场景本体时选哪个（设计 docs/superpowers/specs/2026-10-17-language-agnostic-understanding-design.md §3.4 的 ontology_pick；
 // 评估 docs/product-review/jev-decisions/README.md 的 a 项）。题目本身在决策服务里（server/engine/decide/kinds/ontology-pick.ts），这里决定什么时候问、结果怎么用。
 //
-// 快路（不问）：关键词命中的场景都被用户点名说中（sceneNamed：名称、标识或非泛指的触发词）——命中即确定，照旧按关键词提示。
+// 快路（不问）：关键词命中的场景都被用户点名说中（sceneNamed：名称、标识或别的场景里没有的触发词）——命中即确定，照旧按关键词提示。
 // 什么时候问：Kumi 的目录模式（场景多于一个）、新发的一条消息（不是续跑、子运行、被 @ 的 Agent）、不在搭建里、这句话不是明确要搭建、
 //   这次对话还没在用某个场景。候选最多 12 个（关键词命中的在前，再按目录顺序），说明用英文、名称保留原文（server/ontology/candidate-en.ts）。
 // 什么时候发：目录一算出来（compileTools 里 prepareKumiCatalog 之后）就和提交时的 intent 合成一次请求发出（route 另一个请求同时发；server/engine/decide/submit.ts），
@@ -48,10 +48,11 @@ export function pickCandidates(entries: RankedEntry[]): RankedEntry[] {
   return [...new Set([...hits, ...scen])].slice(0, PICK_MAX_CANDIDATES);
 }
 
-/** 要不要问：关键词命中的场景都被用户点名说中了（一个或几个，「渠道 3 号和渠道 5 号」）时不问（快路：命中即确定） */
-export function shouldPick(relevant: Pick<RankedEntry, "title" | "slug" | "triggers">[], userText: string | undefined): boolean {
+/** 要不要问：关键词命中的场景都被用户点名说中了（一个或几个，「渠道 3 号和渠道 5 号」）时不问（快路：命中即确定）。entries：目录里的全部场景（认独有的触发词） */
+export function shouldPick(relevant: Pick<RankedEntry, "id" | "title" | "slug" | "triggers">[], userText: string | undefined, entries: readonly RankedEntry[] = []): boolean {
   if (!(userText ?? "").trim()) return false;
-  return !(relevant.length >= 1 && relevant.every((e) => sceneNamed(e, userText)));
+  const scen = entries.filter((e) => e.layer === "scenario");
+  return !(relevant.length >= 1 && relevant.every((e) => sceneNamed(e, userText, scen)));
 }
 
 /** 结论 → 新的 relevant（null = 结论里的标识对不上候选，按拿不准处理） */
@@ -69,7 +70,7 @@ export function relevantFromPick(d: OntologyPick | null | undefined, candidates:
 
 /**
  * 交给主模型时列哪些候选（只是列给模型看，不替它定）：Jev 给了概率时概率 ≥ 0.1 的在前（不含「都不相关」），再补上关键词可能相关的
- * （命中的，加上泛指「大促 / 哪次活动」时同类的场景，即 candidateScenes），去重后最多 4 个。
+ * （命中的，加上命中的叫法别的场景里也有时同样写着它的场景，即 candidateScenes），去重后最多 4 个。
  * 稳定性：超时时只列关键词命中的一个（「大促一共花了多少钱」只列双 11），模型就不问直接用了；Jev 拿不准时只列它给的两个，漏了双 11。
  */
 export function handoffCandidates(d: Pick<Decision<OntologyPick>, "probs"> | undefined, candidates: RankedEntry[], keyword: RankedEntry[] = candidates.filter((e) => e.score > 0)): RankedEntry[] {
@@ -109,7 +110,7 @@ export function ontologyPickRequest(tc: ToolContext): OntologyPickRequest | null
   if (tc.build?.active) return null;
   // 这次对话已经在用某个场景（接着问）：照旧，不重新选
   if ([...(tc.ontologyInUse ?? [])].some((id) => cat.entries.some((e) => e.id === id && e.layer === "scenario"))) return null;
-  if (!shouldPick(cat.relevant, text)) return null;
+  if (!shouldPick(cat.relevant, text, cat.entries)) return null;
   const candidates = pickCandidates(cat.entries);
   if (candidates.length < 2) return null;
   const ws = tc.ctx.workspaceId;

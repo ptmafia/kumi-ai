@@ -1,5 +1,5 @@
 // Kumi 一条消息开始时的隐藏提示（发布门槛 A / D / J 类的「轻量前置判断」；不用分类器，R9 结论）：
-//   - 场景：只有一个场景可能相关时提示它；多于一个、用户没点名时给现成的提问表单（server/ontology/scene-ask.ts）；
+//   - 场景：只有一个场景可能相关时提示它；意图判断判定几个都可能时给现成的提问表单；系统没能确定时把候选交给模型判断（server/ontology/scene-ask.ts）；
 //   - 口径：这句话提到了有多个口径的指标、又没指明口径时，把口径字段并进同一张提问表单（server/ontology/basis.ts）；
 //   - 搭建：命中明确的搭建说法时提示第一步调 start_build（没有权限时提示直接说明，server/engine/build-modes.ts）。
 // 都放在一个 <ontology_hint> 块里（语言判断、记录里的隐藏类型都按这个块认，见 language-reminder.ts 的 MODEL_BLOCKS）。
@@ -9,7 +9,7 @@ import type { OntologyRuntime } from "../ontology/runtime.ts";
 import { isKumiConfig } from "../../shared/assistant.ts";
 import { ONTOLOGY_HINT_END, ONTOLOGY_HINT_START, ontologyHintText } from "../ontology/kumi-scope.ts";
 import { basisField, basisInputs, basisPlacement, measuresAsMetricParts, memoryResolvedFamilies, metricPartsHint, metricsNamedBySynonym, unresolvedFamilies } from "../ontology/basis.ts";
-import { candidateScenes, coreOption, docIntent, needsSceneAsk, nowIntent, sceneNote, sceneQuestionField, writeIntent } from "../ontology/scene-ask.ts";
+import { basisScopeIds, coreOption, needsSceneAsk, sceneNote, sceneQuestionField, submitSceneAsk } from "../ontology/scene-ask.ts";
 import { candidateEn } from "../ontology/candidate-en.ts";
 import { normalizeText } from "../../shared/ontology/normalize-text.ts";
 import { activeBuild, buildIntentHint, explicitBuildKind } from "./build-modes.ts";
@@ -42,7 +42,7 @@ export async function kumiTurnHintBody(runId: string, text: string): Promise<str
   // i18n-ignore：给模型看的提示
   if (refs.length) parts.push(`用户 @ 了${refs.map((r) => `「${r.name}」`).join("、")}：就用它回答（数据表用 query_table，文件、页面用 read_reference），不要再用 compute_metric / query_objects 去本体取同样的数；回答里写明出处是这份资产。`);
   // 没有 @、但说出了数据表 / 文件的完整名字（「10 月投放表里花费前 5 的活动」）：同样按点名处理，不问场景和口径（门槛 I02）
-  const named = refs.length || writeIntent(userText) ? [] : await namedDataAssets(tc.ctx, userText);
+  const named = refs.length ? [] : await namedDataAssets(tc.ctx, userText);
   // i18n-ignore：给模型看的提示
   if (named.length) parts.push(`用户说的是工作空间里的${named.map((r) => `「${r.name}」（${r.kind === "table" ? "数据表" : "文件"}，id: ${r.id}）`).join("、")}：就用它回答（数据表用 query_table 查，排序、汇总都在查询里做；文件用 read_reference），不要问用哪个场景或口径，也不要用 compute_metric / query_objects 去本体取同样的数；回答里写明出处是这份资产。`);
   // 问到还没接入的平台（抖音、小红书……）：先说清缺什么、怎么补，不要先问场景或口径（门槛 C02）
@@ -69,16 +69,23 @@ export async function kumiTurnHintBody(runId: string, text: string): Promise<str
     const formats = memoryFormatRules(memories, userText);
     if (formats.length) parts.push(memoryFormatHint(formats));
     const relevant = tc.ontologyCatalog?.relevant ?? [];
-    const sceneAsk = needsSceneAsk(tc, inputs.questions);
-    // 问的是当下（今天、本周、最近）：用公共本体的实时数据（场景本体是某次大促的复盘）
-    // 意图判断说「都不相关」（relevant 已清空）、关键词原本命中几个时同样提示（稳定性：不然「上周 ROAS 最差的 3 个」少了这句）
-    const pickedNone = !!tc.ontologyCatalog?.pick?.applied && !relevant.length && (tc.ontologyCatalog.pick.keyword?.length ?? 0) > 1;
-    // 意图判断拿不准 / 超时 / 出错 / 没有分类器：把候选交给模型判断，或用现成的场景提问卡反问（不退回关键词，server/ontology/ontology-pick.ts）
+    // 单指标问数的快速通道已经按公共本体代答（问法只有相对今天的期间 + 指标，server/engine/fast-answer.ts）：不再提示先问场景
+    const fast = fastPlanOf(runId);
+    // 意图判断按整句话判定「几个都可能」：先问（compute_metric / query_objects 的服务端闸同样会拦）
+    const sceneAsk = fast ? null : submitSceneAsk(tc, inputs.questions);
+    // 意图判断拿不准 / 超时 / 出错：把候选交给模型判断，或用现成的场景提问卡反问（不退回关键词，server/ontology/ontology-pick.ts）
     const handoff = tc.ontologyCatalog?.pick?.handoff ?? [];
-    if (handoff.length) parts.push(sceneHandoffHint(tc, handoff, lang, nowIntent(userText) && !writeIntent(userText)));
-    else if ((relevant.length > 1 || pickedNone) && !sceneAsk && nowIntent(userText) && !writeIntent(userText))
+    // 只有关键词（意图判断关着 / 影子模式）、命中几个：同样交给模型判断——问的是不是当下、是不是改在投广告、是不是资产里的标准，不按原话猜（审计 #19 #77 #78）
+    const keywordChoice = fast || sceneAsk || handoff.length || tc.ontologyCatalog?.pick?.applied ? null : needsSceneAsk(tc, inputs.questions);
+    // 意图判断说「都不相关」（relevant 已清空）、关键词原本命中几个；或快速通道已代答：提示用公共本体（稳定性：不然「上周 ROAS 最差的 3 个」少了这句）
+    const pickedNone = !!tc.ontologyCatalog?.pick?.applied && !relevant.length && (tc.ontologyCatalog.pick.keyword?.length ?? 0) > 1;
+    if (fast && (relevant.length > 1 || handoff.length || pickedNone))
       // i18n-ignore：给模型看的提示
-      parts.push("这一条问的是当下或最近一段的数（今天、本周、上周、上个月、最近）：用公共本体（core，实时数据）按用户说的时间段取数，不用问哪个大促场景（取数时间卡片上会写，正文不用复述）。");
+      parts.push("这一条问的是当下或最近一段的数：用公共本体（core，实时数据）按用户说的时间段取数，不用问哪个大促场景（取数时间卡片上会写，正文不用复述）。");
+    else if (handoff.length || keywordChoice) parts.push(sceneHandoffHint(tc, handoff.length ? handoff : keywordChoice!, lang));
+    else if (pickedNone)
+      // i18n-ignore：给模型看的提示
+      parts.push("按整句话判断，这一条不用场景本体：要取数就用公共本体（core，实时数据）按用户说的时间段算，不用问哪个大促场景（取数时间卡片上会写，正文不用复述）。");
     // 只有一个场景可能相关（或这次对话已经在用其中一个）：照旧提示它
     else if (!sceneAsk && relevant.length) {
       const one = relevant.find((e) => tc.ontologyInUse?.has(e.id)) ?? (relevant.length === 1 ? relevant[0] : null);
@@ -96,12 +103,11 @@ export async function kumiTurnHintBody(runId: string, text: string): Promise<str
     // 问的是比率指标的分子 / 分母（「转化价值」）：点明算哪个指标、取 numerator / denominator（门槛重跑 ds H03-2）
     const partsAsked = measuresAsMetricParts(tc.ontology, userText, scopeIds ?? undefined);
     if (partsAsked.length) parts.push(metricPartsHint(partsAsked));
-    const cands = candidateScenes(tc);
-    const ids = cands.length ? new Set([...cands.map((e) => e.id), ...(tc.ontology.core ? [tc.ontology.core.id] : [])]) : undefined;
-    // 问的是资产里写的东西：先读资产（资产里多半写明了口径），不问口径
-    const families = docIntent(userText) ? [] : unresolvedFamilies(tc.ontology, userText, inputs, ids);
+    // 口径看哪几套本体：场景还没定时只看公共本体（不然口径卡上的「ROAS（双 11 投放）」会把模型带到那个场景，多语言基线 ML-rank）
+    const ids = basisScopeIds(tc);
+    const families = unresolvedFamilies(tc.ontology, userText, inputs, ids);
     // 个人记忆里有口径偏好：点明按它算、不要再问（门槛 A03；只靠系统提示词里的记忆一行时，模型查到两个口径会自己出提问卡）
-    const remembered = docIntent(userText) ? [] : memoryResolvedFamilies(tc.ontology, userText, inputs, ids);
+    const remembered = memoryResolvedFamilies(tc.ontology, userText, inputs, ids);
     for (const r of remembered)
       // i18n-ignore：给模型看的提示
       parts.push(`「${r.family.term}」有 ${r.family.variants.length} 个口径（${r.family.variants.map((v) => v.label).join(" / ")}），用户的个人记忆里有偏好「${r.memory}」：直接按「${r.label}」算，不要再问口径，也不要几个口径都算；${basisPlacement(`按${r.label}，你之前说过默认用它`)}。`);
@@ -114,7 +120,7 @@ export async function kumiTurnHintBody(runId: string, text: string): Promise<str
       const why = [
         sceneAsk ? sceneNote(sceneAsk, coreOption(tc).core) : "",
         families.length
-          ? `${families.map((f) => `「${f.term}」有 ${f.variants.length} 个口径（${f.variants.map((v) => `${v.label} = ${v.name}`).join(" / ")}）`).join("；")}，用户没选过、记忆里也没有偏好：用户这句话已指明口径时直接算（basis + basisQuote），否则先问再算，不要几个口径都算，也不要自己挑。用户跳过时按默认口径（${families.map((f) => f.variants.find((v) => v.name === f.fallback)?.label).join("、")}）算，${basisPlacement("按…，你没指定")}。`
+          ? `${families.map((f) => `「${f.term}」有 ${f.variants.length} 个口径（${f.variants.map((v) => `${v.label} = ${v.name}`).join(" / ")}）`).join("；")}，用户没选过、记忆里也没有偏好：用户这句话已指明口径时直接算（basis + basisQuote），问的是工作空间资产（报告、复盘、文档）里写的标准时先读那份资产、按它写的口径算（compute_metric 写 basisAsset），否则先问再算，不要几个口径都算，也不要自己挑。用户跳过时按默认口径（${families.map((f) => f.variants.find((v) => v.name === f.fallback)?.label).join("、")}）算，${basisPlacement("按…，你没指定")}。`
           : "",
       ]
         .filter(Boolean)
@@ -123,12 +129,7 @@ export async function kumiTurnHintBody(runId: string, text: string): Promise<str
       parts.push(`${why}\n第一步就调用 ask_user，参数原样用（选项已经按用户的界面语言写好）：${JSON.stringify(args)}`);
     }
   }
-  // 改在投广告（暂停、改预算）：用公共本体的实时对象与动作，直接调写工具、由系统弹确认卡（门槛 E01 / E07）
-  if (tc.ontology && !tc.ontologyEval && writeIntent(userText) && [...tc.ontology.actions.keys()].length)
-    // i18n-ignore：给模型看的提示
-    parts.push(
-      "这一条是改广告平台上当前在投活动的写操作：在公共本体（core，实时数据）上找对象、算条件（要按指标筛就用 compute_metric 按活动分组加 having），不要问用哪个大促场景；找到对象后直接调用对应的本体动作工具（onto_ 开头，每个对象各调一次），系统会弹确认卡，用户确认后才执行。不要用文字或卡片按钮代替确认卡。",
-    );
+  // 改在投广告（暂停、改预算）：说明写在本体动作工具上（server/ontology/action-tools.ts LIVE_WRITE_NOTE），任何语言都一样，不按原话认写操作（审计 #77）
   // 本体里的中文名（指标、口径、类型）：回答不是中文时写成回答的语言（门槛 K05）。不猜用户的语言（fix/reply-language）：
   // 说明本身语言无关；界面语言是英文 / 日文时附上词典里的参考译名（中文界面只给一句说明，不加长每条消息）。
   // 在搭建里（新建本体 / 应用……）没有参考译名时不给这一句：用户正在定义这些名字，不是在看回答（与改动前中文界面在搭建里的提示一致）
@@ -153,21 +154,22 @@ export async function kumiTurnHintBody(runId: string, text: string): Promise<str
   const sub = kumi && tc.labels.has(SUBTASK_TOOL) ? subtaskIntent(userText) : null;
   parts.push(...intentHintsByPriority({ build, automation: plan.automation, subtask: sub ? subtaskIntentHint(sub) : null }));
   // 单指标问数的快速通道：头两轮由系统代答（server/engine/fast-answer.ts），说明一下、接着直接写简短说明
-  const fast = fastPlanOf(runId);
-  if (fast) parts.push(fastHint(fast));
+  const fastPlan = fastPlanOf(runId);
+  if (fastPlan) parts.push(fastHint(fastPlan));
   return parts.length ? parts.join("\n") : null;
 }
 
 /**
- * 意图判断没能确定用哪个场景时交给模型的提示（设计 §3.4：拿不准交给主模型）：列出候选（名称保留原文 + 一句说明，有英文写法时用英文），
- * 让模型按整句话自己判断；几个都可能时可以原样用现成的场景提问卡。不出服务端场景闸（relevant 已清空），模型选了哪个就用哪个。
+ * 系统没能确定用哪个场景时交给模型的提示（设计 §3.4：拿不准交给主模型）：意图判断拿不准 / 超时 / 出错，或只有关键词命中几个时。
+ * 列出候选（名称保留原文 + 一句说明，有英文写法时用英文），让模型按整句话自己判断（用户用什么语言都一样）：相对今天的期间、改在投广告用公共本体，
+ * 资产里写的标准先读资产，几个都可能时可以原样用现成的场景提问卡。模型在场景上取数时还有服务端场景闸（看调用的期间与声明，不看原话）。
  */
-function sceneHandoffHint(tc: import("./tools.ts").ToolContext, handoff: import("../ontology/kumi-scope.ts").RankedEntry[], lang: TermLang, now: boolean): string {
+export function sceneHandoffHint(tc: import("./tools.ts").ToolContext, handoff: import("../ontology/kumi-scope.ts").RankedEntry[], lang: TermLang): string {
   const ws = tc.ctx.workspaceId;
   // 用户的话里原样出现的、这套场景自己的叫法（分群、指标、对象、触发词）：是事实，写给模型看，判断交给它
   const said = normalizeText(tc.userText ?? "");
   const saidTerms = (e: import("../ontology/kumi-scope.ts").RankedEntry) =>
-    [...new Set(e.terms.filter(([w, weight]) => weight < 3 && normalizeText(w).length >= 2 && said.includes(normalizeText(w))).map(([w]) => w))].slice(0, 3);
+    [...new Set((e.terms ?? []).filter(([w, weight]) => weight < 3 && normalizeText(w).length >= 2 && said.includes(normalizeText(w))).map(([w]) => w))].slice(0, 3);
   const lines = handoff.map((e) => {
     const en = candidateEn(ws, e);
     const hit = saidTerms(e);
@@ -175,17 +177,23 @@ function sceneHandoffHint(tc: import("./tools.ts").ToolContext, handoff: import(
   });
   const co = coreOption(tc);
   const args = handoff.length >= 2 ? { title: ASK_TITLE[lang], form: { type: "object", properties: { scene: sceneQuestionField(handoff, lang, co) }, required: ["scene"] } } : null;
+  // 不按原话判断「当下」「写操作」「资产」：规则写给模型，任何语言由模型判断
   // i18n-ignore：给模型看的提示
+  const live = co.core ? "场景本体是某次活动的固定数据（日期见说明）：用户问的是相对今天的一段时间（今天、昨天、本周、上周、上个月、最近 N 天这类说法，任何语言），或要改在投广告（暂停、改预算），就用公共本体（core，实时数据），不用问场景；" : "";
+  // i18n-ignore：同上
+  const doc = "问的是工作空间资产（报告、复盘、文档）里写的东西时先读那份资产；";
+  // i18n-ignore：同上
   if (handoff.length === 1)
     return [
       `这一条可能要用场景本体，系统没能确定。最可能的是：`,
       ...lines,
-      `先 describe_ontology 带 ontology="${handoff[0].slug}" 看摘要（分群、指标、对象）；用户说的东西（分群、指标、对象的叫法）在里面，就用这个场景回答，取数时 ontology 参数写 "${handoff[0].slug}"（分群用 query_objects 的 segment）${now ? "；问的是当下或最近一段的数，就用公共本体（core，实时数据）" : ""}；不在里面再看目录里别的场景或公共本体；都不相关就照常回答，不用提场景。`,
+      `${live}${doc}否则先 describe_ontology 带 ontology="${handoff[0].slug}" 看摘要（分群、指标、对象）；用户说的东西（分群、指标、对象的叫法）在里面，就用这个场景回答，取数时 ontology 参数写 "${handoff[0].slug}"（分群用 query_objects 的 segment）；不在里面再看目录里别的场景或公共本体；都不相关就照常回答，不用提场景。`,
     ].join("\n");
+  // i18n-ignore：同上
   return [
     `这一条可能要用场景本体，系统没能确定是哪一个。候选：`,
     ...lines,
-    `按整句话判断：用户没点名、几个都可能（泛指「大促」「哪次活动」「我们的促销」）时，第一步就调用 ask_user 让用户选（先别 describe_ontology、先别取数），参数可以原样用：${JSON.stringify(args)}；整句话明确只指向其中一个时，才直接 describe_ontology 带它的标识看摘要再取数${now ? "；问的是当下或最近一段的数，就用公共本体（core，实时数据）" : ""}；都不相关就照常回答，不用提场景。`,
+    `按整句话判断：${live}${doc}整句话明确只指向其中一个时，直接 describe_ontology 带它的标识看摘要再取数；用户没点名、几个都可能（泛指大促、哪次活动、我们的促销）时，第一步就调用 ask_user 让用户选（先别 describe_ontology、先别取数），参数可以原样用：${JSON.stringify(args)}；都不相关就照常回答，不用提场景。`,
   ].join("\n");
 }
 

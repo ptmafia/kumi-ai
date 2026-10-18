@@ -80,7 +80,7 @@ import { moveReminderToTail } from "../language-reminder.ts";
 import { createAssetHintsBeforeRun } from "../workspace-assets.ts";
 import { createChatHistoryBeforeRun } from "../../memory/inject.ts";
 import { kumiTurnHint } from "../intent-hints.ts";
-import { turnSources } from "../sources.ts";
+import { sourcesFromTool, turnSources } from "../sources.ts";
 import { createUiContextBeforeRun, uiContextFor } from "../ui/context.ts";
 import { UI_CONTEXT_BLOCK_START } from "../../../shared/ui-context.ts";
 import { DurableHost, SessionBusyError, type HostedSession, type HostedSubmission, type KeepLoadedTools, type SessionUse } from "./host.ts";
@@ -199,6 +199,10 @@ function guardExtension(sessionId: string): Extension {
           //（真实复测 r4 q4b：错误文字全是空的，按 handle、product_id 换着试的 6 次不同报错被当成「同样的错误」，第 5 次就收尾了）
           const diags = (result.diagnostics ?? []).map((d) => ({ type: "text" as const, text: `[${d.severity}] ${d.message}` }));
           rec.durable?.turnResults.push({ toolCallId: call.id, toolName: call.name, isError: !!result.isError, content: [...(result.content ?? []), ...diags] });
+          // 读过的资产（compute_metric 的 basisAsset 按它核对，审计 #78）
+          if (!result.isError)
+            for (const ref of sourcesFromTool(call.name, (call.arguments ?? {}) as Record<string, unknown>, result.content ?? []))
+              if (ref.kind === "asset") (rec.assetsRead ??= new Set()).add(ref.id);
           return undefined;
         },
       }),

@@ -277,7 +277,7 @@ export type SpeculationPlan = { rt: OntologyRuntime; args: MetricArgs[]; userTex
 
 /**
  * 这句话要推测哪些计算（只读、不写库；不推测时 { skip }）。和快速通道同一批前置判断：会先问场景 / 口径、记忆里有定义、
- * @ 了资产、写操作、在搭建里都不推测（模型不会马上取数，推测只会白占平台配额）。
+ * @ 了资产、在搭建里都不推测（模型不会马上取数，推测只会白占平台配额）。写操作不按原话认（审计 #77）：认出期间 + 指标的写操作（「把今天 ROAS 低于 1 的暂停」）照样推测，模型多半要先算这个数。
  */
 export async function planSpeculation(rec: RunRecord, content: unknown, tools: ReadonlySet<string>): Promise<SpeculationPlan | { skip: string }> {
   const skip = (why: string) => ({ skip: why });
@@ -290,11 +290,11 @@ export async function planSpeculation(rec: RunRecord, content: unknown, tools: R
   if (text === null || !text.trim() || (tc.userText !== undefined && tc.userText.trim() !== text.trim())) return skip("text");
   if (splitUserContent(text).refs.length) return skip("refs");
   const scene = await import("../ontology/scene-ask.ts");
-  if (scene.writeIntent(text)) return skip("write");
   const core = tc.ontology.core;
   if (!core) return skip("no_core");
+  // 只有一个场景相关时交给模型；几个都相关时下面按意图判断的结论（要先问就不推测）；问法认出的期间都是相对今天的（当下，审计 #19）
   const relevant = tc.ontologyCatalog?.relevant ?? [];
-  if (relevant.length === 1 || (relevant.length > 1 && !scene.nowIntent(text))) return skip("scene_scope");
+  if (relevant.length === 1) return skip("scene_scope");
   if ([...(tc.ontologyInUse ?? [])].some((id) => id !== core.id)) return skip("in_use");
   const base = await coreRuntime(rec);
   if (!base) return skip("no_core_entry");
@@ -305,9 +305,8 @@ export async function planSpeculation(rec: RunRecord, content: unknown, tools: R
   if (!r) return skip("recognize");
   const basis = await import("../ontology/basis.ts");
   const inputs = await basis.basisInputs(tc);
-  if (scene.needsSceneAsk({ ...tc, userText: text }, inputs.questions)) return skip("scene_ask");
-  const cands = scene.candidateScenes({ ...tc, userText: text });
-  const ids = cands.length ? new Set([...cands.map((e) => e.id), core.id]) : undefined;
+  if (scene.submitSceneAsk({ ...tc, userText: text }, inputs.questions)) return skip("scene_ask");
+  const ids = scene.basisScopeIds({ ...tc, userText: text });
   // 口径：这句话里原样说了族里恰好一个口径（快路，和快速通道同一个认法）就推测那个；会话的选择、个人记忆也能定；都定不了的族要先问，不推测
   const { fastBasisOf } = await import("./fast-answer.ts");
   const saidBasis = new Map<string, string>();
@@ -316,7 +315,7 @@ export async function planSpeculation(rec: RunRecord, content: unknown, tools: R
     const hit = fam && !saidBasis.has(fam.key) ? fastBasisOf(text, fam, rt) : null;
     if (fam && hit) saidBasis.set(fam.key, hit.metric);
   }
-  if (!scene.docIntent(text) && basis.unresolvedFamilies(tc.ontology, text, inputs, ids, new Set(saidBasis.values())).length) return skip("basis_ask");
+  if (basis.unresolvedFamilies(tc.ontology, text, inputs, ids, new Set(saidBasis.values())).length) return skip("basis_ask");
   const hints = await import("./intent-hints.ts");
   if (hints.memoryDefinitions(await hints.memoryEntriesFor(tc, rec.agent), text).length) return skip("memory");
   if ((await hints.missingPlatforms(tc, text)).length) return skip("missing_platform");

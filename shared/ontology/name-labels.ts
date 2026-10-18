@@ -108,6 +108,8 @@ export function cleanLabels(raw: unknown, refs: Set<string>, langs: readonly str
   return out;
 }
 
+/** 编好的整词正则（叫法多，每次取数都要比几百次） */
+const WORD_RE = new Map<string, RegExp>();
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /**
  * 一个叫法在这句话里出现了没有：只由拉丁字母、数字、空格、常见标点组成的按词首认（fold 后比：大小写、重音不论；「refund」认「refunds」，「sale」不认「wholesale」），
@@ -116,7 +118,18 @@ const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 export function nameIn(name: string, text: string, o: { /** 拉丁字母的叫法要整词（「Meta」不认「Metadata」） */ whole?: boolean } = {}): boolean {
   const raw = fold(name).trim();
   if (normalizeText(name).length < 2) return false;
-  if (/^[\p{Script=Latin}\p{N}\s.'’&+-]+$/u.test(raw)) return new RegExp(`(?<![\\p{L}\\p{N}])${esc(raw).replace(/\s+/g, "\\s*")}${o.whole ? "(?![\\p{L}\\p{N}])" : ""}`, "u").test(fold(text));
+  if (/^[\p{Script=Latin}\p{N}\s.'’&+-]+$/u.test(raw)) {
+    const hay = fold(text);
+    if (!hay.includes(raw[0])) return false;
+    const key = `${o.whole ? 1 : 0}\u0000${raw}`;
+    let re = WORD_RE.get(key);
+    if (!re) {
+      re = new RegExp(`(?<![\\p{L}\\p{N}])${esc(raw).replace(/\s+/g, "\\s*")}${o.whole ? "(?![\\p{L}\\p{N}])" : ""}`, "u");
+      if (WORD_RE.size > 5000) WORD_RE.clear();
+      WORD_RE.set(key, re);
+    }
+    return re.test(hay);
+  }
   return normalizeText(text).includes(normalizeText(name));
 }
 

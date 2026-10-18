@@ -59,6 +59,8 @@ const norm = (s: string) => String(s ?? "").normalize("NFKC").toLowerCase();
 export function termSpans(hay: string, term: string): Span[] {
   const t = norm(term).trim();
   if ([...t.replace(/\s+/g, "")].length < 2) return [];
+  // 快筛：第一个字都不在话里就不用编正则（叫法多了以后——本体的各语言叫法——识别仍是毫秒级）
+  if (!hay.includes([...t][0])) return [];
   let body: string;
   if (ASCII_WORD.test(t)) body = t.split(/\s+/).map(esc).join("\\s*");
   else body = [...t.replace(/\s+/g, "")].map(esc).join("\\s*");

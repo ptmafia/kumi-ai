@@ -2,7 +2,7 @@
  * Kumi 的「接入 MCP」搭建模式（单一主助手批 2 追加项 N2）。脚本化模型、Kumi 会话、本机假 MCP 服务：
  *   - POST /sessions { build: { kind: "mcp" } }：首轮有 save_mcp / list_mcp_tools / enable_mcp_tools；日常问答没有；
  *   - save_mcp 走确认、建出 MCP 连接（地址与授权方式），会话 build.target 是这个连接；同一地址再存是更新、不重复建；
- *   - list_mcp_tools 列出工具（只读 / 写，不列只给界面用的）与推荐（只读、与目标相关的）；enable_mcp_tools 走确认、enabledTools 正确；
+ *   - list_mcp_tools 列出工具（只读 / 写，不列只给界面用的）与推荐（只读的；相关性交给模型）；enable_mcp_tools 走确认、enabledTools 正确；
  *     下一次运行 Kumi 的有效配置带上这个 MCP；
  *   - OAuth 服务：save_mcp / list_mcp_tools 返回 needsAuthorization（会话里挂授权卡），授权卡用的接口返回授权地址；
  *   - 运行中 start_build("mcp") 后下一轮就有这些工具；非所有者调用时直接说明只有所有者能接入（不弹确认）。
@@ -10,6 +10,7 @@
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
 import test, { after } from "node:test";
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import http from "node:http";
 import { setupTestDb, teardownTestDb, stopInflightRuns } from "./helpers/db.ts";
@@ -120,10 +121,10 @@ test("接入 MCP：save_mcp 确认后建连接 → list_mcp_tools 列工具与�
       const n = i.toolResults.length;
       if (n === 0) return { calls: [{ id: "m1", name: "save_mcp", args: { name: "图表服务", url: ui.url, auth: "none", description: "画指标图" } }] };
       const saved = resultOf(i, 0);
-      if (n === 1) return { calls: [{ id: "m2", name: "list_mcp_tools", args: { id: saved.mcp.id, goal: "画指标折线图" } }] };
+      if (n === 1) return { calls: [{ id: "m2", name: "list_mcp_tools", args: { id: saved.mcp.id } }] };
       if (n === 2) {
         listed = resultOf(i, 1);
-        return { calls: [{ id: "m3", name: "enable_mcp_tools", args: { id: saved.mcp.id, tools: listed.recommended } }] };
+        return { calls: [{ id: "m3", name: "enable_mcp_tools", args: { id: saved.mcp.id, tools: ["show_chart"] } }] };
       }
       return { text: "接好了" };
     }
@@ -143,13 +144,13 @@ test("接入 MCP：save_mcp 确认后建连接 → list_mcp_tools 列工具与�
   assert.equal(saved.created, true);
   assert.equal(saved.mcp.url, ui.url);
   assert.equal(saved.mcp.auth, "none");
-  // 工具清单：只读 / 写；只给界面用的不列；推荐只读、与目标相关的
+  // 工具清单：只读 / 写；只给界面用的不列；默认推荐只读的（相关性交给模型）
   const names = listed.tools.map((x: any) => x.name);
   assert.ok(names.includes("show_chart") && names.includes("save_note"), names.join(","));
   assert.ok(!names.includes("list_points"), "只给界面用的工具不列");
   assert.equal(listed.tools.find((x: any) => x.name === "show_chart").access, "read");
   assert.equal(listed.tools.find((x: any) => x.name === "save_note").access, "write");
-  assert.deepEqual(listed.recommended, ["show_chart"], "有与目标相关的只读工具时只推荐它们");
+  assert.deepEqual(listed.recommended, ["show_chart", "only_structured", "ask_name"], "默认推荐全部只读工具（和目标相关的由模型挑：这里模型只启用 show_chart）");
   assert.ok(!listed.recommended.includes("save_note"));
   // 连接：地址、授权方式、已连接、启用的工具
   const r = await app.request(`/resources/${saved.mcp.id}`);
@@ -264,7 +265,7 @@ test("运行中 start_build(mcp) 后下一轮就有接入工具；非所有者�
   for (const t of MCP_TOOLS) assert.ok(!turns[1].tools.includes(t), `编辑者不该有 ${t}`);
 });
 
-test("推荐（纯函数）：只读优先；没有目标时推荐全部只读；与目标相关的写操作放进 optional", async () => {
+test("推荐（纯函数）：默认推荐全部只读（不含只给服务界面用的）；写操作不默认推荐；相关性交给模型（不再按目标切词）", async () => {
   const { recommendMcpTools } = await import("../server/engine/mcp-build-tools.ts");
   const tools = [
     { name: "search_pages", description: "Search pages", annotations: { readOnlyHint: true } },
@@ -273,9 +274,7 @@ test("推荐（纯函数）：只读优先；没有目标时推荐全部只读�
     { name: "delete_page", description: "Delete a page", annotations: { destructiveHint: true } },
     { name: "widget_data", annotations: { readOnlyHint: true }, _meta: { ui: { visibility: ["app"] } } },
   ];
-  assert.deepEqual(recommendMcpTools(tools), { recommended: ["search_pages", "get_page"], optional: [] });
-  const r = recommendMcpTools(tools, "search notion pages and create page");
-  assert.equal(r.recommended[0], "search_pages");
-  assert.ok(r.optional.includes("create_page"));
-  assert.ok(!r.recommended.includes("widget_data"));
+  assert.deepEqual(recommendMcpTools(tools), { recommended: ["search_pages", "get_page"] });
+  const src = readFileSync(new URL("../server/engine/mcp-build-tools.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(src, /goalTerms|params\.goal/);
 });

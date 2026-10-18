@@ -601,7 +601,7 @@ const startParams = Type.Object({
   kind: Type.Union([Type.Literal("ontology"), Type.Literal("app"), Type.Literal("integration"), Type.Literal("mcp"), Type.Literal("skill"), Type.Literal("agent")], {
     description: "搭建什么：ontology = 本体，app = 应用，integration = 接入外部平台的数据（系统集成），mcp = 接入 MCP 服务，skill = 把一套做法写成技能，agent = 新建或修改一个专用 Agent",
   }),
-  name: Type.Optional(Type.String({ description: "搭建对象的名字：本体写业务名（例如「DTC 投放」「双 11 复盘」，不要写「公共本体」这种泛称），应用写应用名，接入写平台名，Agent 写 Agent 名。知道就写，页头、会话名和会话列表显示它" })),
+  name: Type.Optional(Type.String({ description: "搭建对象的名字：本体写业务名（例如「DTC 投放」「双 11 复盘」，不要写「公共本体」这种泛称），应用写应用名，接入写平台名，Agent 写 Agent 名。用户给了名字（任何语言、带不带引号，例如「una app llamada «Ventas»」）就原样写用户的名字。知道就写，页头、会话名和会话列表显示它" })),
   id: Type.Optional(Type.String({ description: "改已有的本体 / 应用 / 集成 / Agent 时，它的 id" })),
   layer: Type.Optional(
     Type.Union([Type.Literal("core"), Type.Literal("scenario")], {

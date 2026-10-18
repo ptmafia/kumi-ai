@@ -189,7 +189,8 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行带上内置
 - 结构化输出：pi-ai 的工具定义（TypeBox）`submit_agent_draft`；OpenAI 兼容与 Anthropic 协议强制调用（`tool_choice`），服务商拒绝强制时去掉强制再试；正文里的 JSON 也接受。
 - 只推荐允许用的：服务端按 `shared/agent-draft.ts` 的 `allowedCapabilities`（当前用户看得到的技能、启用的工具、正常的 MCP、已发布的集成、已发布的其他 Agent、两个可推荐的内置能力）给模型列编号目录，模型只交编号，服务端对回 id，越界的过滤；前端「+ 添加」用同一个函数从 bootstrap 算。schema 里没有权限、运行限制类字段。
 - 校验与重试：zod 宽进（类型对就收），结构不对、指令过短、语言不对（`draftLanguage` / `matchesLanguage`）带原因重试，最多 3 次；越界、超长、重复的过滤不重试。
-- 真实模型走查 9：描述里指定了名字（叫「…」、named "…"、「…」という名前）时原样用（`requestedName`），不让模型改；本体的目录项带上它覆盖的内容（`withOntologyTerms`：已发布定义里的类型、指标标题和同义词），只在描述提到这些内容（或本体名、「口径」「本体」）时推荐，而且放进「可以再加」不默认勾（`ontologyRelevant`），无关的模型选了也丢掉；指令里出现描述、选中 / 可以再加的能力、本体都没提的模板时代说法（ROAS、订单、Google Analytics、Shopify，`residueTerms`）或要求每次先确认一串事（「先确认三件事」，`confirmFirst`）→ 带原因重试，建议里的这类平台也去掉；提示词里的示例不再用 DTC 平台。
+- 真实模型走查 9（WP12 后按声明）：描述里指定了名字时，起草模型照抄进 `userGivenName`，服务端核对它确实出现在描述里（`userGivenName()`，任何语言、任何引号）才原样用；本体的目录项带上它覆盖的内容（`withOntologyTerms`：已发布定义里的类型、指标标题和同义词），由模型判断相关才推荐，服务端只核对目录编号，推荐的放进「可以再加」不默认勾；指令里出现描述、选中 / 可以再加的能力、本体都没提的模板时代系统名（Google Analytics、Shopify，`residueTerms`；「订单 / ROAS」这类会被翻译的说法不再比）或要求每次先确认一串事（「先确认三件事」，`confirmFirst`）→ 带原因重试，建议里的这类平台也去掉；提示词里的示例不再用 DTC 平台。
+- 需要声明（WP12）：会写的能力和五个权限开关要描述里有对应需要。起草模型逐项声明 `needs[{ need, userQuote }]`（write / delegate / memory / files / skill / integration / app），`userQuote` 是描述里要求这件事的原话，服务端用 `verifyQuote` 核对（`declaredNeeds`）；没声明或原话对不上的按「没要求」处理（会写的挪进「可以再加」、权限关掉并记进 `clamped`，这是默认只读的安全值）。不再按「写进 / 发到 / remember / CSV…」这类词认。
 - 提示注入：用户文字放在 `<request>` / `<refine>` / `<previous>` 里（同名标签转义），系统提示词写明它是数据；真正的保证是服务端的编号对回与 schema。
 - 审计 `agent.draft`（次数、token、费用、模型、语言，不记描述原文）、指标 `kumi_agent_drafts_total{outcome}`、内存窗口限频（每人每分钟 6 次、每个工作空间每天 300 次；多实例时每个实例各算各的）。
 
@@ -877,6 +878,16 @@ gettext 式：中文源文案就是键——前端 `t("删除「{name}」？", {
   - `resolve_entity`：`featured: true`（或限定的类型就是主推记录）才按主推记录给对象 / 在同名里按记录选；`scope: "all_variants"` 才给同名全部几件。`query_objects`：`periodKind` 可选，写了就核对。
   - 快速通道仍按快路认（原样说了族里恰好一个口径 `fastBasisOf`），代答的 `compute_metric` 由服务端写出 `periodKind` / `periodQuote` / `basis` / `basisQuote`（模型不多写）。推测取数的键（`demandKey`）按声明后的实际取数：指标是声明的那个口径、筛选含 featured、`scope`；`periodKind` / `periodQuote` / `part` / `threshold` 不改变取数，不进键（照样命中）。预取下一步不带上一次的期间声明。
   - MCP `kumi_compute_metric` 的 `basis`：needs_choice 选项的 metric / value、口径全名或 platform / ours（字符串或数组）；按意思写的（「plataforma」）返回 `invalid_basis` 并列出能写的值，不当成没指明再问。
+
+- **服务端闸改原话引证（WP12，审计 #17 #33 #75 #83 #115 #116 #134 #140 #141 #142）**：服务端不再按关键词判断用户有没有要求某件事，改为模型在工具参数里给出 `userQuote`（用户原话片段），服务端用 `shared/declared/quote.ts` 的 `verifyQuote` / `checkQuote` 确定性核对（与语言无关），不通过退回 `missing` / `quote_not_found`。「用户说过的话」由 `server/engine/user-quote.ts` 的 `sessionUserTexts` 给（这次运行的输入与插话、这个对话最近的用户消息、提问卡上的回答）。
+  - 搭建里建自动化 / 规则：`create_automation` / `create_rule` 多一个 `userQuote`，搭建中（会话 build 激活）必须带、且核对通过才出确认卡（`automationRefusedInBuild`）；删掉按「发给 / 提醒 / send / 知らせ」认的 `ASKED`，搭建时的自动化补充提示合成一句（用户明确要了搭完再建、userQuote 照抄原话，没要就不建）。
+  - 外部信号的地区：`setup_external_signals.regions` 改成 `[{ name, userQuote }]`，用户说过没有看原话（`regionsFromUser`），删掉按中日地名表互译的 `regionMentioned`（地名表只留给 Meta 定向 / 之前设置的比对和地名解析）。
+  - 起草 Agent：`needs[{need,userQuote}]`、`userGivenName`，见「新建 Agent 与起草」；本体推荐交给模型，服务端只核对编号（删 `ontologyRelevant`、`ONTOLOGY_INTENT`）；残留只比系统名。
+  - 编辑背景条目（`edit_context`）只核对 id，`title` 只用来显示、不必填；确认卡写这个 id 对应条目的真实标题和语言。
+  - `score_links` 只认上传附件 id（`up_…`，`isUploadRef`）；别的名字照集成查，查不到（`integration_missing`）时附上「上传的表格用 propose_type_from_data 的 linkTo」（`linkSourceFailure`），删掉按「file / 表格 / 文件」认的正则。
+  - 应用名：删掉 `appNameIn`（按句式从描述里认），会话名用对话框里填的名字或描述的短标题，之后由 `start_build` 的 `name` / `publish_app` 的名字改。
+  - MCP 工具：`list_mcp_tools` 去掉 `goal` 与切词打分，默认推荐全部只读工具，和目标相关的由模型从列表里挑；启用时服务端核对工具名。
+  - E-repro `tests/fixtures/lang-repro/wp12.json`（判法在 `tests/lang-wp12-checkers.ts`），单测 `tests/lang-wp12-quote-gates.test.ts`。
 
 ### 决策服务（WP1）
 

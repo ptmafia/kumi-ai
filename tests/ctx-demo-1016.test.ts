@@ -229,18 +229,16 @@ test("按时间查：没填日期的条目当长期有效照样给（why standin
   assert.ok(found.answerNotes.some((n: string) => /returned.*notReturned.*不等于没有/.test(n)), JSON.stringify(found.answerNotes));
 });
 
-test("edit_context 要写条目标题核对：id 和标题对不上（把中文版的 id 当成日文版）不出卡，退回写明这个 id 实际是哪一条；对上了卡上标出语言", async () => {
+test("edit_context 只核对 id（WP12 #115：标题可能被翻成用户的语言，不拿它比）：确认卡写这个 id 对应条目的真实标题和语言，选错了用户看得到", async () => {
   const rows = await live("season_theme");
   const zh = rows.find((x) => x.theme === "城市通勤的轻松感")!;
   const ja = rows.find((x) => x.theme === "都会の通勤をもっと軽やかに")!;
   const r = await kumi("把日文旧版删掉", [
-    call("e0", "edit_context", { changes: [{ id: zh.id, title: "都会の通勤をもっと軽やかに", delete: true }] }),
-    call("e1", "edit_context", { changes: [{ id: ja.id, title: "都会の通勤をもっと軽やかに", delete: true }] }),
+    call("e0", "edit_context", { changes: [{ id: zh.id, title: "도시 출퇴근을 더 가볍게", delete: true }] }),
+    call("e1", "edit_context", { changes: [{ id: ja.id, delete: true }] }),
   ], { approve: false });
-  const e0 = resultText(r.messages, "e0");
-  assert.match(e0, /没出确认卡：第 1 条的 id 是「城市通勤的轻松感」（中文），不是「都会の通勤をもっと軽やかに」/);
-  assert.equal(r.previews.length, 1);
-  assert.deepEqual(r.previews[0].preview.data.rows.map((x: any) => x.label), ["「都会の通勤をもっと軽やかに」（日文） · 删除"]);
+  assert.equal(r.previews.length, 2);
+  assert.deepEqual(r.previews.map((p: any) => p.preview.data.rows.map((x: any) => x.label)), [["「城市通勤的轻松感」（中文） · 删除"], ["「都会の通勤をもっと軽やかに」（日文） · 删除"]]);
 });
 
 test("条目的语言提示：中文版标题里夹着片假名商品名也是 zh（不能「有假名就是日文」）；日文版写 ja；分不出来的标 mixed", async () => {

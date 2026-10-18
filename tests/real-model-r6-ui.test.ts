@@ -1,18 +1,16 @@
 /** 第六轮真实模型走查的界面与纯函数部分：3. 创建应用的会话名；5. 运行状态栏的「已自行处理」。脚本模型部分见 real-model-r6.test.ts。 */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { appBuildTitle, appNameIn, APP_BUILD_TITLE_MAX } from "../shared/session-title.ts";
+import { readFileSync } from "node:fs";
+import * as sessionTitle from "../shared/session-title.ts";
+const { appBuildTitle, APP_BUILD_TITLE_MAX } = sessionTitle;
 
 // ---------------------------------------------------------------- 3. 会话名
 
-test("3. 创建应用的会话名：描述里明说的应用名（中 / 英 / 日）优先，否则按词组截到 24 字", () => {
-  assert.equal(appNameIn("应用名叫「走查 6 · 活动报名表」。活动报名表：填写姓名、邮箱"), "走查 6 · 活动报名表");
-  assert.equal(appNameIn("做一个报销工具，名字叫《报销助手》，要有审批"), "报销助手");
-  assert.equal(appNameIn("应用名：活动报名，填写姓名和邮箱"), "活动报名");
-  assert.equal(appNameIn('Build an app called "Event Signup" with a form for name and email'), "Event Signup");
-  assert.equal(appNameIn("アプリ名は「イベント受付」です。名前とメールを入力するフォーム"), "イベント受付");
-  assert.equal(appNameIn("做一个工具，「导出」按钮把名单存成 CSV"), null, "引号里的按钮名不算应用名");
-  assert.equal(appNameIn("做一个活动报名表，填写姓名、邮箱"), null);
+test("3. 创建应用的会话名：对话框里填的应用名优先，否则按词组截到 24 字；描述里说的应用名不按句式认，由 start_build 的 name 给（WP12 #134）", () => {
+  assert.ok(!("appNameIn" in sessionTitle), "不再按句式从描述里认应用名");
+  assert.equal(appBuildTitle("una app llamada «Ventas» para registrar pedidos", "Ventas"), "Ventas", "start_build / 对话框给的名字");
+  assert.match(readFileSync(new URL("../server/engine/apps/builds.ts", import.meta.url), "utf8"), /b\.target\?\.name \|\|/, "「制作中」的名字先用搭建目标（start_build 的 name）");
   assert.equal(appBuildTitle("随便描述", "  报名  助手 "), "报名 助手", "对话框里填的应用名优先");
   const zh = appBuildTitle("活动报名表：填写姓名、邮箱、场次，同一邮箱同一场次不能重复报名，顶部按场次统计人数");
   assert.ok(Array.from(zh).length <= APP_BUILD_TITLE_MAX && zh.endsWith("…"), zh);

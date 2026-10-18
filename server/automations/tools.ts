@@ -17,6 +17,7 @@ import { checkDraft, createAutomation, recordOf, runAsChangeOf, updateAutomation
 import { Automations } from "../db/entities.ts";
 import { isKumiConfig } from "../../shared/assistant.ts";
 import { automationRefusedInBuild } from "../../shared/automation-intent.ts";
+import { sessionUserTexts } from "../engine/user-quote.ts";
 import type { OntologyToolKit } from "../ontology/tools.ts";
 import type { ToolContext } from "../engine/tools.ts";
 
@@ -50,7 +51,7 @@ const fields = {
   writes: Type.Optional(Type.Boolean({ description: "要求里会不会改平台里的设置（暂停活动、调预算…）。只出报告写 false。运行时改设置一律停下等用户确认" })),
   ends_on: Type.Optional(Type.String({ description: "有效期到哪天（YYYY-MM-DD，工作空间时区）；不写 = 一直有效" })),
 };
-const createParams = Type.Object(fields);
+const createParams = Type.Object({ ...fields, userQuote: Type.Optional(Type.String({ maxLength: 400, description: "The user's own words asking for this, copied exactly from their message in their language (not translated or paraphrased, at least 2 characters). Required while a build is in progress (start_build): without it, or if the words are not in the user's messages, no card is shown." })) });
 const updateParams = Type.Object({
   automation: Type.String({ description: "要改的自动化：id 或名字" }),
   title: Type.Optional(fields.title),
@@ -125,10 +126,13 @@ export async function compileAutomationTools(tc: ToolContext, kit: OntologyToolK
   }
   const previews = (tc.previews ??= new Map());
   previews.set("create_automation", async (raw: unknown) => {
-    // 搭建里、用户没明确要定时发：不出卡，让模型回到搭建（演示主线缺陷 1）
-    const refused = automationRefusedInBuild(tc.userText ?? "", tc.build?.active ? tc.build.kind : null);
-    if (refused) throw new CallRefused(refused);
-    return card(tc.ctx, "create", draftOf((raw ?? {}) as CreateArgs));
+    const a = (raw ?? {}) as CreateArgs;
+    // 搭建里：用户的原话（userQuote）核对不过就不出卡，让模型回到搭建（演示主线缺陷 1；WP12 #17 不再按关键词认）
+    if (tc.build?.active) {
+      const refused = automationRefusedInBuild(a.userQuote, await sessionUserTexts(tc), tc.build.kind);
+      if (refused) throw new CallRefused(refused.message);
+    }
+    return card(tc.ctx, "create", draftOf(a));
   });
   previews.set("update_automation", async (raw: unknown) => {
     const a = (raw ?? {}) as UpdateArgs;
@@ -157,7 +161,7 @@ export async function compileAutomationTools(tc: ToolContext, kit: OntologyToolK
         "到点 Kumi 以用户的身份做 instruction 里写的事（读数、分析、写报告），结果发给 recipients，save_to_library 时同时存到资产库。" +
         "要用户确认：确认卡写清时间、每次做什么、发给谁、会不会改投放；确认后才建。" +
         "条件满足才提醒的（「ROAS 低于 1 就提醒我」「预算花到 90% 告诉我」）不用它，用 create_rule。用户只是问「自动化是什么」时不要调用。" +
-        "用户没要求定时做时不要主动调用：搭本体、搭场景、做应用时说的「每天盯…」是说它要看什么，搭完在结尾提一句可以让它每天自动检查就够。" +
+        "用户没要求定时做时不要主动调用：搭本体、搭场景、做应用时说的「每天盯…」是说它要看什么，搭完在结尾提一句可以让它每天自动检查就够；搭建中用户明确要了才调，userQuote 照抄用户提这个要求的原话。" +
         "参数不合法时不会出卡，按返回的原因改好再调。建好后告诉用户：在侧栏「自动化」里能看到、暂停、立刻运行一次。",
       parameters: createParams,
       executionMode: "sequential",

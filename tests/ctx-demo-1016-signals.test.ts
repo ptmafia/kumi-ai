@@ -53,12 +53,11 @@ const def = {
 await saveDraft(ctx, "core", { definition: def as never, expectedDraftHash: (await getOntology(ctx, "core")).data.draftHash });
 await publish(ctx, "core", { kind: "auto_apply" } as never);
 
-test("地名写法：东京 / 東京 / Tokyo 对成同一座城市；用户的话里出现任一写法都算说过", () => {
+test("地名写法：东京 / 東京 / Tokyo 对成同一座城市（和 Meta 定向、之前的设置比）；用户说过没有看 userQuote 原话（WP12 #83）", () => {
   assert.equal(providers.regionKey("东京"), providers.regionKey("東京"));
   assert.equal(providers.regionKey("Tokyo"), "tokyo");
-  assert.ok(providers.regionMentioned("Tokyo", ["接入日本东京的天气"]));
-  assert.ok(providers.regionMentioned("東京", ["接入日本东京的天气"]));
-  assert.ok(!providers.regionMentioned("大阪", ["接入日本东京的天气"]));
+  const said = tools.regionsFromUser([{ name: "Tokyo", userQuote: "东京" }, { name: "東京", userQuote: "东京" }, { name: "大阪" }, { name: "Osaka", userQuote: "大阪" }], ["接入日本东京的天气"]);
+  assert.deepEqual([...said], ["Tokyo", "東京"]);
 });
 
 test("天气取到了但没有值得注意的（大阪不下雨）：status ok、写明「取到了…没有值得注意的天气」，模型看到的是「取到了」；新闻同一链接在两个关注词里都搜到：只记一次，并写明少了几条、为什么", async () => {
@@ -95,10 +94,10 @@ model.setScript("sig-demo", (i) => (/你是 Kumi/.test(i.system) ? script(i) : {
 test("用户只说了日本 / 东京，模型自己加了京都：不出确认卡（之前设置过的大阪算已有的），退回写明「用户没说过」、要先问；只写东京就出卡", async () => {
   let refused = "";
   script = (i) => {
-    if (!i.toolResults.length) return { calls: [{ id: "s1", name: "setup_external_signals", args: { sources: ["weather", "holidays"], regions: ["东京", "京都"], keywords: [] } }] };
+    if (!i.toolResults.length) return { calls: [{ id: "s1", name: "setup_external_signals", args: { sources: ["weather", "holidays"], regions: [{ name: "Tokyo", userQuote: "东京" }, { name: "京都" }], keywords: [] } }] };
     if (i.toolResults.length === 1) {
       refused = i.toolResults[0].content;
-      return { calls: [{ id: "s2", name: "setup_external_signals", args: { sources: ["weather", "holidays"], regions: ["東京"], keywords: [] } }] };
+      return { calls: [{ id: "s2", name: "setup_external_signals", args: { sources: ["weather", "holidays"], regions: [{ name: "東京", userQuote: "东京" }], keywords: [] } }] };
     }
     return { text: "好了。" };
   };
@@ -107,7 +106,7 @@ test("用户只说了日本 / 东京，模型自己加了京都：不出确认�
   assert.equal(r.status, 201, r.text);
   const w = await app.waitRun(r.body.runId, (x: any) => x.status !== "running");
   assert.equal(w.status, "awaiting_approval", w.error);
-  assert.match(refused, /没出确认卡：地区「京都」用户没说过/);
+  assert.match(refused, /没出确认卡：地区「京都」找不到用户说过它的原话/);
   assert.match(refused, /ask_user/);
   assert.equal(w.actions.length, 1, "只出了一张卡（第二次）");
   assert.deepEqual(w.actions[0].preview.data.regions, ["東京"]);

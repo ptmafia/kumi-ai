@@ -59,7 +59,7 @@ const signals = await startFakeSignals({ today, rainStart: addDays(LAST_WEEK.fro
 
 const SETUP_ASK = "把东京的天气、日本的节假日和スニーカー相关的热点接进来";
 const WHY_ASK = "上周东京地区活动为什么转化低？";
-const SETUP_ARGS = { sources: ["weather", "holidays", "news"], regions: ["东京"], keywords: ["スニーカー"], time: "07:30" };
+const SETUP_ARGS = { sources: ["weather", "holidays", "news"], regions: [{ name: "东京", userQuote: "东京" }], keywords: ["スニーカー"], time: "07:30" };
 const seen = { setup: null, collect: null, metric: null, found: null, collectTools: [] };
 const model = await startScriptedModel();
 model.setScript("kumi-walk", (i) => {

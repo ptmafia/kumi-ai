@@ -12,6 +12,8 @@
 import { hasTranslation, msg, stripContext, translate, type Locale, type Params } from "../../i18n/index.ts";
 import { nameLooksPersonal } from "../classify.ts";
 import { maskPii } from "../pii.ts";
+import { maskByFormat } from "../../pii-text.ts";
+import { columnPiiOf, isPersonal, ontologyPiiOf, piiRank, type ColumnPii } from "../../pii-columns.ts";
 import { applyMap } from "../map-expr.ts";
 import type { MapExpr, PiiLevel, PropertyType } from "../types.ts";
 import { detectTotalRows, resolveTableDecimals, type ColumnDecimal, type Decimal } from "../../locale-numbers.ts";
@@ -41,8 +43,8 @@ export type ValueKind = "empty" | "number" | "currency" | "percent" | "date" | "
 
 export type PiiGuess = {
   level: Exclude<PiiLevel, "none">;
-  /** 按列名、按值，还是两者都像 */
-  by: "name" | "values" | "both";
+  /** 按列名、按值、两者都像，还是决策服务 / 模型声明判的（judged，规则没认出或认得比它低） */
+  by: "name" | "values" | "both" | "judged";
   /** 像哪一类（给人看）：邮箱 / 电话 / 姓名 / 地址 / 生日… */
   what: string;
 };
@@ -75,6 +77,11 @@ export type ColumnProfile = {
   dates?: { from: string; to: string; formats: DateFormat[]; ambiguous: boolean; time: boolean; monthFirst: boolean };
   length?: { min: number; max: number; avg: number };
   pii?: PiiGuess;
+  /**
+   * 没能确认是不是个人信息（规则没认出、模型没声明，决策服务这一次没答）：按安全一侧处理——导入前要所有者同意并列出这一列，
+   * 读附件时逐格按格式打码。pii 有值时不会有它
+   */
+  piiUnverified?: true;
   /** 重复的列名：原来叫什么 */
   duplicateOf?: string;
   /** 列名里写的单位（「花费（元）」→ CNY；「点击率 %」→ %） */
@@ -142,6 +149,7 @@ const isMoneyName = (column: string) => MONEY_NAME.test(column) && !COUNT_NAME.t
 
 // ---------------------------------------------------------------- 个人信息
 
+// i18n-ignore：按列名认个人信息（快路：命中即确定，只升；没命中交给决策服务 pii_columns 与模型声明，决策服务没答的列标未判定、导入前要所有者同意）
 const PII_NAME_RULES: [RegExp, PiiGuess["level"], string][] = [
   [/(健康|病历|病歴|诊断|診断|疾病|宗教|信仰|政治|性取向|民族|障害|health|diagnos|religio|ethnic|sexual)/i, "sensitive", msg("build::健康、宗教等敏感信息")],
   [/(邮箱|邮件|郵件|電子郵件|メール|e-?mail)/i, "contact", msg("build::邮箱")],
@@ -154,12 +162,18 @@ const PII_NAME_RULES: [RegExp, PiiGuess["level"], string][] = [
   [/(性别|性別|gender)/i, "personal", msg("build::性别")],
 ];
 
-/** 按列名猜个人信息（typeName：类型是「人」时裸的 name 也算） */
+/**
+ * 按列名猜个人信息（typeName：类型是「人」时裸的 name 也算）。快路：命中即确定是个人信息；没命中不代表不是——
+ * 由决策服务 pii_columns 与模型声明补上（shared/pii-columns.ts 三方取并集、只升不降，没答的列标未判定）。
+ */
 export function piiByName(header: string, typeName = ""): Omit<PiiGuess, "by"> | null {
   for (const [re, level, what] of PII_NAME_RULES) if (re.test(header)) return { level, what };
   if (nameLooksPersonal(header.replace(/\s+/g, "_"), typeName)) return { level: "personal", what: msg("build::姓名") };
   return null;
 }
+
+const JUDGED_WHAT: Record<"contact" | "identity" | "sensitive", string> = { contact: msg("build::联系方式"), identity: msg("build::身份信息"), sensitive: msg("build::健康、宗教等敏感信息") };
+const columnPiiRank = (l: PiiGuess["level"] | undefined) => piiRank(l ? columnPiiOf(l) : "none");
 
 // ---------------------------------------------------------------- 画像
 
@@ -168,7 +182,7 @@ type Parsed = { row: number; raw: Cell };
 const textOf = (v: Cell) => (v === null ? "" : String(v));
 
 /** 一列的画像。values 已去掉合计行；rowNos 是对应的数据行号 */
-export function profileColumn(column: string, index: number, values: Parsed[], o: { duplicateOf?: string; samples?: number; typeName?: string; decimal?: ColumnDecimal } = {}): ColumnProfile {
+export function profileColumn(column: string, index: number, values: Parsed[], o: { duplicateOf?: string; samples?: number; typeName?: string; decimal?: ColumnDecimal; pii?: ColumnPii; region?: string } = {}): ColumnProfile {
   const count = values.length;
   // 「- / — / N/A」这类占位也算空（values.ts 的 isBlankCell）
   const present = values.filter((v) => !isBlankCell(v.raw));
@@ -209,7 +223,11 @@ export function profileColumn(column: string, index: number, values: Parsed[], o
   const strongDates = dates.filter((d) => d && (dateName || (d.format !== "compact" && d.format !== "excel_serial"))).length;
   const bools = present.map((v) => (typeof v.raw === "number" ? null : parseBooleanLike(v.raw)));
   const boolOk = bools.filter((b) => b !== null).length;
-  const fmts = present.map((v) => (typeof v.raw === "number" && Number.isInteger(v.raw) ? (formatOf(String(v.raw)) === "phone" ? "phone" : null) : formatOf(v.raw)));
+  const fmtOfNumber = (x: number) => {
+    const f = formatOf(String(x), { region: o.region });
+    return f === "phone" || f === "national_id" ? f : null;
+  };
+  const fmts = present.map((v) => (typeof v.raw === "number" && Number.isInteger(v.raw) ? fmtOfNumber(v.raw) : formatOf(v.raw, { region: o.region })));
   for (const f of fmts) if (f) base.formats[f] = (base.formats[f] ?? 0) + 1;
   const fmtCount = (...fs: FormatTag[]) => fmts.filter((f) => f && fs.includes(f)).length;
 
@@ -268,8 +286,13 @@ export function profileColumn(column: string, index: number, values: Parsed[], o
   // 个人信息：列名或值像（先认个人信息再定属性类型：人名不当「编号」，真实模型走查 9）
   const byName = piiByName(column, o.typeName);
   const valueShare = fmtCount("email", "phone") / n;
-  const byValues: Omit<PiiGuess, "by"> | null = valueShare >= 0.3 ? { level: "contact", what: fmtCount("email") >= fmtCount("phone") ? msg("build::邮箱") : msg("build::电话") } : null;
-  if (byName || byValues) out.pii = { ...(byName ?? byValues)!, by: byName && byValues ? "both" : byName ? "name" : "values" };
+  const byValues: Omit<PiiGuess, "by"> | null =
+    fmtCount("national_id") / n >= 0.3 ? { level: "personal", what: msg("build::证件号") } : valueShare >= 0.3 ? { level: "contact", what: fmtCount("email") >= fmtCount("phone") ? msg("build::邮箱") : msg("build::电话") } : null;
+  const byRule = byName && byValues && columnPiiRank(byValues.level) > columnPiiRank(byName.level) ? byValues : (byName ?? byValues);
+  if (byRule) out.pii = { ...byRule, by: byName && byValues ? "both" : byName ? "name" : "values" };
+  // 决策服务 / 模型声明（只升不降）：比规则认得高才换；都没说是、决策服务又没答 → 未判定
+  if (isPersonal(o.pii) && piiRank(o.pii) > columnPiiRank(out.pii?.level)) out.pii = { level: ontologyPiiOf(o.pii) as PiiGuess["level"], by: "judged", what: JUDGED_WHAT[o.pii] };
+  else if (o.pii === "unverified" && !out.pii) out.piiUnverified = true;
   out.propertyType = propertyTypeOf(out);
 
   // 说明
@@ -281,6 +304,7 @@ export function profileColumn(column: string, index: number, values: Parsed[], o
   else if (out.numberFormat?.decimal === ",") notes.push({ message: msg("数字用「,」作小数点、「.」或空格分千位（例如 1.234,56），已按这种写法读") });
   if (out.dates?.ambiguous) notes.push({ message: msg("日期分不清月和日在前，按「月/日/年」读；不对的话告诉我") });
   if (out.pii) notes.push({ message: out.pii.level === "sensitive" ? msg("看起来是{what}：本体不能存这类信息") : msg("看起来是个人信息（{what}）：标成个人信息后，导入前要由工作空间所有者确认，Agent 只能看到打码后的值"), params: { what: out.pii.what } });
+  else if (out.piiUnverified) notes.push({ message: msg("这次没能确认这一列是不是个人信息：导入前要由工作空间所有者确认") });
   if (o.samples) out.samples = present.slice(0, o.samples).map((v) => sampleText(v.raw, out));
   return out;
 }
@@ -347,6 +371,7 @@ function propertyTypeOf(c: ColumnProfile): PropertyType | null {
 
 function sampleText(v: Cell, c: ColumnProfile): string {
   const s = textOf(v).trim().slice(0, 80);
+  if (c.piiUnverified) return String(maskByFormat(s));
   if (!c.pii) return s;
   return String(maskPii({ pii: c.pii.level === "contact" ? "contact" : "personal", type: c.kind === "email" ? "email" : c.kind === "phone" ? "phone" : "text" }, s));
 }
@@ -357,7 +382,7 @@ const DUP_RE = /^(.*)_(\d+)$/;
  * 一张表的画像。table 是 readTable 的结果（{ columns, rows }）或任何同形状的对象。
  * 合计行不进统计；samples 给了就每列附前 N 个值（打码），只在会话里用。
  */
-export function profileTable(table: { columns: string[]; rows: Record<string, Cell>[] }, o: { samples?: number; typeName?: string } = {}): TableProfile {
+export function profileTable(table: { columns: string[]; rows: Record<string, Cell>[] }, o: { samples?: number; typeName?: string; /** 决策服务 / 模型声明的档位（列名 → 档位；只升不降），server/ontology/pii-columns.ts */ pii?: Record<string, ColumnPii>; /** 工作空间所在地区（电话按它先认） */ region?: string } = {}): TableProfile {
   const columns = table.columns ?? [];
   const rows = table.rows ?? [];
   const notes: BuildNote[] = [];
@@ -376,7 +401,7 @@ export function profileTable(table: { columns: string[]; rows: Record<string, Ce
   const profiles = columns.map((c, i) => {
     const dup = DUP_RE.exec(c);
     const duplicateOf = dup && lower.has(dup[1]) ? dup[1] : undefined;
-    return profileColumn(c, i, dataRows.map((d) => ({ row: d.row, raw: d.r[c] ?? null })), { duplicateOf, samples: o.samples, typeName: o.typeName, decimal: decimals[c] });
+    return profileColumn(c, i, dataRows.map((d) => ({ row: d.row, raw: d.r[c] ?? null })), { duplicateOf, samples: o.samples, typeName: o.typeName, decimal: decimals[c], ...(o.pii?.[c] ? { pii: o.pii[c] } : {}), ...(o.region ? { region: o.region } : {}) });
   });
   let totals: Record<string, number> | undefined;
   if (totalRows.length) {

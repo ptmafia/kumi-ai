@@ -48,6 +48,8 @@ export type ColumnSuggestion = {
   /** 这一列对建议属性的问题（类型、重复、个人信息、选项） */
   conflicts: BuildNote[];
   pii?: PiiGuess;
+  /** 这次没能确认是不是个人信息（画像的 piiUnverified）：导入前要所有者同意 */
+  piiUnverified?: true;
   /** 画像的说明（类型、空值、合计行……） */
   notes: BuildNote[];
   samples?: string[];
@@ -365,8 +367,8 @@ function piiNote(column: string, what: string, cand: MappingCandidate | undefine
 }
 
 /** 像个人信息、但建议对到的属性没标个人信息的列：导入后按原样保存、Agent 能看到原值（场景引用公共类型时先问用户要不要标，走查 11 S5） */
-export function unmarkedPiiColumns(table: Table, target: Pick<ObjectTypeDef, "name" | "properties" | "primaryKey">): { column: string; property: string; title: string }[] {
-  const s = suggestColumnMapping(table, target);
+export function unmarkedPiiColumns(table: Table, target: Pick<ObjectTypeDef, "name" | "properties" | "primaryKey">, o: { profile?: TableProfile } = {}): { column: string; property: string; title: string }[] {
+  const s = suggestColumnMapping(table, target, o.profile ? { profile: o.profile } : {});
   return s.piiColumns.flatMap((c) => {
     const col = c.column;
     if (c.level === "sensitive" || !col) return [];
@@ -419,6 +421,7 @@ export function suggestColumnMapping(
       score: chosen?.score ?? 0,
       conflicts,
       ...(c.pii ? { pii: c.pii } : {}),
+      ...(c.piiUnverified ? { piiUnverified: true as const } : {}),
       notes: c.notes,
       ...(c.samples ? { samples: c.samples } : {}),
     };

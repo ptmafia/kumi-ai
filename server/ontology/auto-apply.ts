@@ -24,6 +24,7 @@ import { definitionHash } from "../../shared/ontology/version.ts";
 import { emptyDef, type ChangeClass, type ChangeOp, type OntologyDef } from "../../shared/ontology/types.ts";
 import { lockOntology, ontologyData, resolveOntologyId, writeOntology } from "./defs.ts";
 import { publishDefinition } from "./publish.ts";
+import { addKey, piiLooksForAdds } from "./pii-columns.ts";
 
 export type AutoApplyResult =
   | { status: "applied"; v: number; changes: (ChangeOp & { class: ChangeClass })[] }
@@ -75,7 +76,9 @@ export async function autoApply(ctx: Context, ref: string, changes: ChangeOp[], 
   const a = await getAsset(ctx, id, { need: "edit", kinds: ["ontology"] });
   const data = ontologyData(a);
   const published = data.published;
-  const classified = changes.map((c) => ({ ...c, class: classifyChange(c, published, data.layer) }));
+  // 新加的属性：决策服务另外判像个人信息、或这次没能确认的，不自动应用（WP3 #104；只升不降，规则认出的 classify 自己挡）
+  const looks = await piiLooksForAdds({ ctx }, changes);
+  const classified = changes.map((c) => ({ ...c, class: classifyChange(c, published, data.layer, looks.size ? { piiLooks: (t, p) => looks.has(addKey(t, p)) } : {}) }));
   const allAuto = !!published && (o.approved === true ? classified.every((c) => c.class !== "owner") : classified.every((c) => c.class === "auto"));
   const on = data.settings?.autoApply !== false;
   if (!allAuto || !on || o.force === "pending") {

@@ -433,6 +433,7 @@ function MappingTable({ preview, mapping, options, onChange }: { preview: Import
                 </Select>
                 {needsCheck(c, value) && <StatusPill tone="warn">{t("import::请核对")}</StatusPill>}
                 {c.pii && <StatusPill tone="info">{t("import::像个人信息")}</StatusPill>}
+                {!c.pii && c.piiUnverified && <StatusPill tone="info">{t("import::没能确认")}</StatusPill>}
               </div>
             </li>
           );

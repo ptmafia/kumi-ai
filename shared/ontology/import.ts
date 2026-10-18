@@ -179,8 +179,11 @@ export type PiiColumn = {
   column: string;
   property: string;
   propertyTitle: string;
-  /** contact / personal：属性标了个人信息（Agent 只看到打码后的值）；looks：属性没标，但画像判断这一列像个人信息（会按原样保存） */
-  level: "contact" | "personal" | "looks";
+  /**
+   * contact / personal：属性标了个人信息（Agent 只看到打码后的值）；looks：属性没标，但画像判断这一列像个人信息（会按原样保存）；
+   * unverified：属性没标，这次没能确认这一列是不是个人信息（决策服务没答，按安全一侧要所有者同意；会按原样保存）
+   */
+  level: "contact" | "personal" | "looks" | "unverified";
 };
 
 /** 要导入的列里哪些是个人信息（映射了的才算；没映射的不保存，不需要同意）。画像用 build/profile.ts 的 pii 判断 */
@@ -194,6 +197,7 @@ export function piiColumnsOf(mapping: ImportMapping, t: Pick<ObjectTypeDef, "pro
     const prof = profile.columns.find((x) => x.column === col);
     if (p.pii === "contact" || p.pii === "personal") out.push({ column: col, property: p.name, propertyTitle: p.title || p.name, level: p.pii });
     else if (prof?.pii && prof.pii.level !== "sensitive") out.push({ column: col, property: p.name, propertyTitle: p.title || p.name, level: "looks" });
+    else if (prof?.piiUnverified) out.push({ column: col, property: p.name, propertyTitle: p.title || p.name, level: "unverified" });
   }
   return out;
 }
@@ -222,13 +226,15 @@ export type ConsentText = { key: string; params?: Record<string, string | number
 export function consentText(s: ConsentScope, columns: PiiColumn[], ontologyTitle: string): ConsentText {
   // 列名和属性名一样时不画箭头（走查 12：「姓名」→「姓名」）
   const pair = (c: PiiColumn) => (c.column === c.propertyTitle ? `「${c.column}」` : `「${c.column}」→「${c.propertyTitle}」`);
-  const masked = columns.filter((c) => c.level !== "looks").map(pair);
+  const masked = columns.filter((c) => c.level === "contact" || c.level === "personal").map(pair);
   const looks = columns.filter((c) => c.level === "looks").map(pair);
+  const unsure = columns.filter((c) => c.level === "unverified").map(pair);
   const out: ConsentText = [];
   if (s.kind === "upload_import") out.push({ key: msg("把文件「{file}」的 {rows} 行导入「{type}」"), params: { file: s.file ?? "", rows: s.rows ?? 0, type: s.typeTitle } });
   else out.push({ key: msg("允许「{type}」保存个人信息"), params: { type: s.typeTitle } });
   if (masked.length) out.push({ key: msg("含个人信息的列：{list}"), params: { list: masked.join("、") } });
   if (looks.length) out.push({ key: msg("看起来像个人信息、但对应的属性没标成个人信息的列：{list}。这些值会按原样保存，Agent 能看到原值；要打码，请先在类型里把属性标成个人信息"), params: { list: looks.join("、") } });
+  if (unsure.length) out.push({ key: msg("这次没能确认是不是个人信息的列：{list}。这些值会按原样保存，Agent 能看到原值；是个人信息的话，请先在类型里把属性标成个人信息"), params: { list: unsure.join("、") } });
   out.push({ key: msg("存在哪里：Kumi 的数据库，本体「{ontology}」里的「{type}」"), params: { ontology: ontologyTitle, type: s.typeTitle } });
   // 只有「看起来像、但属性没标」的列时这些值按原样保存、Agent 能看到原值：不能再写「只显示打码后的值」（走查 11 S5）
   if (masked.length) {

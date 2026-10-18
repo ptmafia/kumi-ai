@@ -1,0 +1,8 @@
+[{"checkId":"*","action":"checked","n":674},
+{"checkId":"card_text","action":"hit","n":11},
+{"checkId":"confirm","action":"hit","n":4},
+{"checkId":"currency","action":"hit","n":4},
+{"checkId":"leak_judged","action":"failed","n":62},
+{"checkId":"leak_judged","action":"miss","n":571},
+{"checkId":"ungrounded","action":"hit","n":4},
+{"checkId":"ungrounded_retry","action":"hit","n":2}]

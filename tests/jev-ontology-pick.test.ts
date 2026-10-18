@@ -490,7 +490,7 @@ test("端到端：几个都可能 → 隐藏提示要先 ask_user 让用户选",
   assert.match(hintOf(), /可能和多个场景本体有关[^"]*(双 11 投放（d11）|大促复盘（promo）)[^"]*(双 11 投放（d11）|大促复盘（promo）)[^"]*先用 ask_user/);
 });
 
-test("端到端：超时 → span 标 error、不计量；不用超时的结论，交给模型；关键词一个都没命中时不按词表补候选（目录在系统提示词里）", async () => {
+test("端到端：超时 → span 标 error、不计量；不用超时的结论，交给模型；关键词一个都没命中、场景只有几个时都列给模型（不按词表补）", async () => {
   fakeAnswer = { probs: { promo: 0.99 }, delayMs: 3000 };
   const runId = await ask("双十一那几天各渠道的花费");
   // 双十一是双 11 投放的触发词（点名说中）：快路，不问
@@ -506,8 +506,8 @@ test("端到端：超时 → span 标 error、不计量；不用超时的结论�
   assert.equal((await repo(UsageEvents).find({ where: { runId: runId2, source: "intent" } })).length, 0);
   const hint = hintOf();
   assert.doesNotMatch(hint, /按整句话判断，这一条说的是/, "没有用超时的结论");
-  // 原来按「大促 / 促销 / sale」词表把大促复盘补成候选（审计 #79）：词表删了，关键词没命中就不列，模型看系统提示词里的目录
-  assert.doesNotMatch(hint, /系统没能确定/, hint);
+  // 原来按「大促 / 促销 / sale」词表只把大促复盘补成候选（审计 #79）：词表删了；Jev 没给候选、关键词没命中、场景不多时都列，由模型按整句话判断
+  assert.match(hint, /系统没能确定是哪一个。候选：[\s\S]*大促复盘（promo）[\s\S]*双 11 投放（d11）|系统没能确定是哪一个。候选：[\s\S]*双 11 投放（d11）[\s\S]*大促复盘（promo）/, hint);
 });
 
 test("端到端：拿不准 → 交给主模型：提示里列出候选让模型判断（不出关键词的提示）", async () => {

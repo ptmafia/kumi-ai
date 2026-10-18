@@ -155,6 +155,9 @@ export async function settleOntologyPick(tc: ToolContext): Promise<number> {
     // 交给主模型：不退回关键词
     st.applied = false;
     st.handoff = handoffCandidates(d, st.candidates, candidateScenes({ ontologyCatalog: { ...cat, relevant: st.keyword, pick: undefined }, userText: tc.userText }));
+    // 问了但超时 / 出错（没有任何判断）、关键词也没命中、场景只有几个：都列给模型判断（不按词表补，WP9；稳定性 J04-26「Total spend across our promotions」）。
+    // 没有分类器的工作空间不列（每条消息都会多一段候选）
+    if (!st.handoff.length && (d.status === "timeout" || d.status === "error") && st.candidates.length <= HANDOFF_MAX) st.handoff = [...st.candidates];
     cat.relevant = [];
   }
   return performance.now() - w0;

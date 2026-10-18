@@ -10,7 +10,7 @@ import {
   normalizeCategory,
   pickForPrompt,
   queryTokens,
-  scoreText,
+  rankHistory,
   topicShifted,
 } from "../shared/personal-memory.ts";
 
@@ -76,14 +76,14 @@ test("相似度：同一件事换个说法算重复，不同的事不算", () =>
   assert.equal(memorySimilarity("", "x"), 0);
 });
 
-test("关键词：中文切成词对、去掉虚词，英文按词；打分看命中几个", () => {
+test("检索词：按整词切（中文按词典、英文按词），单字不当检索词；排序看对上几个整词", () => {
   const q = queryTokens("帮我写本周投放周报");
   assert.ok(q.includes("投放") && q.includes("周报"), q.join(","));
-  assert.ok(!q.some((t) => t.includes("我")), "虚字不进关键词");
+  assert.ok(!q.some((t) => t.includes("我")), "单字不进检索词");
   assert.ok(queryTokens("Draft the weekly ROAS report").includes("weekly"));
-  assert.ok(!queryTokens("Draft the weekly report").includes("the"));
-  assert.ok(scoreText(q, "小红书和抖音投放的周报：先给结论，用表格") >= 2);
-  assert.equal(scoreText(q, "整理客户名单"), 0);
+  const r = rankHistory("帮我写本周投放周报", [{ id: "a", text: "整理客户名单" }, { id: "b", text: "小红书和抖音投放的周报：先给结论，用表格" }]);
+  assert.deepEqual(r.map((h) => h.id), ["b", "a"]);
+  assert.ok(r[0].matched.length >= 2 && r[1].matched.length === 0);
 });
 
 test("话题变化：新一句与之前说的几乎没有共同关键词才算", () => {

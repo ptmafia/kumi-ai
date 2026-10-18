@@ -1,8 +1,10 @@
 // 新对话自动带上（设计 docs/superpowers/specs/2026-10-12-personal-memory-design.md §5）：Agent 不用调工具就能用上。
 //   a) 「关于你」：每次模型请求的系统提示词里一节（server/engine/harness.ts 的 systemPrompt 追加），按类别与新近度裁剪到约 600 tokens；
-//   b) 参考聊天记录：新会话第一条消息时，用这条消息在本人往期对话的摘要里检索，取最相关的 3 段，作为一条隐藏消息
-//      （role: custom, display: false：会话里不显示，存进会话、重放与换模型后模型仍看得到）附在用户消息后面；
-//      之后的轮次在话题明显变了时再取一次。检索在 ChatHistoryRetriever 接口后面（现在是关键词，以后换语义检索）。
+//   b) 参考聊天记录：新会话第一条消息时，用这条消息在本人往期对话的摘要里检索，把握大的（有区分度的整词至少对上 2 个，
+//      shared/personal-memory.ts historyAutoPicks）最多 3 段作为一条隐藏消息（role: custom, display: false：会话里不显示，
+//      存进会话、重放与换模型后模型仍看得到）附在用户消息后面；之后的轮次在话题明显变了时再取一次。
+//      把握不大的不自动带：模型需要时用 search_history 自己查（结果只排序、不过滤，由模型判断哪段相关；语言无关设计 #74）。
+//      检索在 ChatHistoryRetriever 接口后面（现在是整词 + 逆文档频率排序，以后换语义检索）。
 // 只对「本人在自己的真实会话里」生效：API Key、应用发起、评估、调试会话、自动规则的会话都不带。
 import { type AgentMessage, type HookHandler } from "../engine/agent-types.ts";
 import { In, IsNull } from "typeorm";
@@ -11,7 +13,7 @@ import { Assets, Runs, SessionDigests, Sessions } from "../db/entities.ts";
 import type { Context } from "../store";
 import { runOf, type RunRecord } from "../engine/run-context";
 import { recentUserTexts } from "../engine/durable/read.ts";
-import { MEMORY_CATEGORY_LABEL, pickForPrompt, queryTokens, scoreText, topicShifted, normalizeCategory } from "../../shared/personal-memory.ts";
+import { HISTORY_AUTO_MIN_SCORE, HISTORY_AUTO_MIN_TERMS, MEMORY_CATEGORY_LABEL, pickForPrompt, rankHistory, topicShifted, normalizeCategory } from "../../shared/personal-memory.ts";
 import { memoryActive, ownMemories } from "./store";
 import { stripContext } from "../../shared/i18n/index.ts";
 import { splitUserContent } from "../../shared/references.ts";
@@ -78,30 +80,33 @@ export async function personalMemoryPrompt(runId: string | undefined): Promise<s
 
 // ---------------------------------------------------------------- b) 参考聊天记录
 
-export type ChatHistoryHit = { sessionId: string; title: string; at: number; summary: string; score: number };
-/** 往期对话的检索：现在是关键词匹配摘要（keywordRetriever），以后换语义检索只要换掉这个实现 */
+/** score = 排序分；matched = 对上的词；distinct / distinctScore = 其中有区分度的词与分量（自动注入看它；别的检索实现可以不给，只看 score） */
+export type ChatHistoryHit = { sessionId: string; title: string; at: number; summary: string; score: number; matched?: string[]; distinct?: string[]; distinctScore?: number };
+/** 往期对话的检索：按相关程度排序返回前 limit 段（**不过滤**：对不上的按新近排在后面）。现在是整词匹配摘要（keywordRetriever），以后换语义检索只要换掉这个实现 */
 export interface ChatHistoryRetriever {
   search(q: { workspaceId: string; userId: string; text: string; excludeSessionId: string; limit: number }): Promise<ChatHistoryHit[]>;
 }
 
-/** 关键词检索：本人最近 300 段有摘要的对话，标题 + 摘要 + 关键词里命中的关键词数打分，至少命中 2 个（关键词少于 2 个时 1 个） */
+/** 整词检索：本人最近 300 段有摘要的对话（新的在前），标题 + 摘要 + 关键词按整词与逆文档频率打分排序（shared/personal-memory.ts rankHistory） */
 export const keywordRetriever: ChatHistoryRetriever = {
   async search({ workspaceId, userId, text, excludeSessionId, limit }) {
-    const tokens = queryTokens(text);
-    if (!tokens.length) return [];
     const digests = (await repo(SessionDigests).find({ where: { workspaceId, userId }, order: { updatedAt: "DESC" }, take: 300 })).filter((d) => d.summary && d.sessionId !== excludeSessionId);
     if (!digests.length) return [];
     const ids = digests.map((d) => d.sessionId);
     const sessions = new Map((await repo(Sessions).find({ where: { id: In(ids), workspaceId }, select: { id: true, name: true, createdBy: true } })).filter((s) => s.createdBy === userId).map((s) => [s.id, s.name]));
     // 回收站里的对话不再参考
     const live = new Set((await repo(Assets).find({ where: { id: In(ids), workspaceId, deletedAt: IsNull() }, select: { id: true } })).map((a) => a.id));
-    const min = Math.min(2, tokens.length);
-    return digests
-      .filter((d) => sessions.has(d.sessionId) && live.has(d.sessionId))
-      .map((d) => ({ sessionId: d.sessionId, title: sessions.get(d.sessionId)!, at: Number(d.updatedAt), summary: d.summary, score: scoreText(tokens, `${sessions.get(d.sessionId)} ${d.summary} ${d.keywords}`) }))
-      .filter((h) => h.score >= min)
-      .sort((a, b) => b.score - a.score || b.at - a.at)
-      .slice(0, limit);
+    const docs = digests.filter((d) => sessions.has(d.sessionId) && live.has(d.sessionId));
+    const byId = new Map(docs.map((d) => [d.sessionId, d]));
+    return rankHistory(
+      text,
+      docs.map((d) => ({ id: d.sessionId, text: `${sessions.get(d.sessionId)} ${d.summary} ${d.keywords ?? ""}` })),
+    )
+      .slice(0, limit)
+      .map((h) => {
+        const d = byId.get(h.id)!;
+        return { sessionId: d.sessionId, title: sessions.get(d.sessionId)!, at: Number(d.updatedAt), summary: d.summary, score: h.score, matched: h.matched, distinct: h.distinct, distinctScore: h.distinctScore };
+      });
   },
 };
 let retriever: ChatHistoryRetriever = keywordRetriever;
@@ -112,6 +117,10 @@ export function setChatHistoryRetriever(r: ChatHistoryRetriever | undefined): vo
 
 export const CHAT_HISTORY_MESSAGE_TYPE = "kumi.chat_history";
 export const CHAT_HISTORY_LIMIT = 3;
+/** search_history 一次最多给几段 */
+export const SEARCH_HISTORY_LIMIT = 5;
+/** 自动注入的把握：有区分度的词至少对上 2 个、分量够（别的检索实现没给 distinct 时只看 score） */
+export const autoInjectable = (h: ChatHistoryHit): boolean => (h.distinct ? h.distinct.length >= HISTORY_AUTO_MIN_TERMS && (h.distinctScore ?? 0) >= HISTORY_AUTO_MIN_SCORE : h.score >= HISTORY_AUTO_MIN_SCORE);
 /** 块标记：回复语言判断跳过它（server/engine/language-reminder.ts），每次请求挪到所属用户消息前面（server/engine/workspace-assets.ts 的 createAssetHintsTransform） */
 export const CHAT_HISTORY_START = "<chat_history>";
 export const CHAT_HISTORY_END = "</chat_history>";
@@ -159,8 +168,19 @@ export async function chatHistoryFor(rec: Pick<RunRecord, "runId" | "ctx" | "ses
     const earlier = users.slice(-6);
     if (!topicShifted(text, earlier)) return null;
   }
-  const hits = await retriever.search({ workspaceId: rec.ctx.workspaceId, userId: rec.ctx.userId, text, excludeSessionId: rec.sessionId, limit: CHAT_HISTORY_LIMIT });
+  const hits = (await retriever.search({ workspaceId: rec.ctx.workspaceId, userId: rec.ctx.userId, text, excludeSessionId: rec.sessionId, limit: CHAT_HISTORY_LIMIT })).filter(autoInjectable);
   return hits.length ? chatHistoryText(hits) : null;
+}
+
+/** 本人有没有可查的往期对话摘要（没有就不装 search_history，首轮工具不多一个） */
+export async function hasChatHistory(ctx: Context): Promise<boolean> {
+  return !!(await repo(SessionDigests).findOne({ where: { workspaceId: ctx.workspaceId, userId: ctx.userId }, select: { sessionId: true } }));
+}
+
+/** search_history：模型按需查本人的往期对话（只排序不过滤：对不上的按新近排在后面，matched 写对上了哪些词） */
+export async function searchHistory(rec: Pick<RunRecord, "ctx" | "sessionId">, query: string, limit = SEARCH_HISTORY_LIMIT) {
+  const hits = await retriever.search({ workspaceId: rec.ctx.workspaceId, userId: rec.ctx.userId, text: query, excludeSessionId: rec.sessionId, limit: Math.max(1, Math.min(limit, SEARCH_HISTORY_LIMIT)) });
+  return hits.map((h) => ({ title: h.title, date: dateOf(h.at), summary: h.summary, matched: h.matched ?? [] }));
 }
 
 /** before_run：需要时把参考聊天记录作为一条隐藏消息附在这次的用户消息后面；出错不影响运行 */

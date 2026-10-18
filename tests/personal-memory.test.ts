@@ -195,6 +195,36 @@ test("后续轮次：话题没变不再取；话题明显变了再取一次", as
   assert.equal(refs(chatBodies()[n1]), 2, "话题变了再取一次");
 });
 
+test("search_history（语言无关设计 #74）：模型按需查往期对话；只排序不过滤——换一种语言查、一个词都对不上也给出最近的几段", async () => {
+  let step = 0;
+  chat = (i) => {
+    if (i.toolResults.length) return { text: "找到了。" };
+    step++;
+    return { calls: [{ id: `c_hist${step}`, name: "search_history", args: { query: step === 1 ? "投放 周报" : "지난번 주간 보고서" } }] };
+  };
+  const helper = await agentOf("往期助手", { memoryEnabled: true });
+  try {
+    const before = chatBodies().length;
+    await talk(helper.id, "上次那份周报怎么写的？");
+    const first = chatBodies()[before];
+    assert.ok((first.tools ?? []).some((x: any) => x.function?.name === "search_history"), "参考聊天记录开着：有 search_history");
+    const res = (b: any) => {
+      const t = textOf(b.messages.filter((m: any) => m.role === "tool").at(-1)?.content);
+      return JSON.parse(t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1));
+    };
+    const hit = res(model.bodies.at(-1));
+    assert.ok(hit.results.length >= 1);
+    assert.equal(hit.results[0].title, "小红书抖音投放周报");
+    assert.ok(hit.results[0].matched.includes("投放"), JSON.stringify(hit.results[0]));
+    await talk(helper.id, "지난번 주간 보고서 어떻게 썼지?");
+    const ko = res(model.bodies.at(-1));
+    assert.ok(ko.results.length >= 1, "对不上也给出候选，由模型判断");
+    assert.deepEqual(ko.results[0].matched, []);
+  } finally {
+    chat = () => ({ text: "好的，记下了。" });
+  }
+});
+
 test("整理只读用户自己说的话：附件、引用、点名这些结构化块去掉", () => {
   const content = '我负责抖音投放\n\n<references>\n<ref id="page_1" kind="page" name="客户名单"/>\n</references>\n\n<attachments>\n<file id="up_0123456789abcdef0123" name="名单.xlsx" type="application/vnd.ms-excel" size="10"/>\n</attachments>';
   assert.equal(C.memoryLineText("user", content), "我负责抖音投放");
@@ -411,7 +441,7 @@ test("Agent 关了记忆能力：不多出记忆工具（「关于你」照样�
   await talk(writer.id, "随便聊聊");
   const req = chatBodies()[before];
   const names = (req.tools ?? []).map((x: any) => x.function?.name);
-  assert.ok(!names.includes("remember") && !names.includes("search_memory"), names.join(","));
+  assert.ok(!names.includes("remember") && !names.includes("search_memory") && !names.includes("search_history"), names.join(","));
   assert.match(systemOf(req), /关于用户/);
 });
 

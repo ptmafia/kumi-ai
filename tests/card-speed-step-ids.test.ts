@@ -14,6 +14,31 @@ import { _stepIdTables, assignStepId, forgetStepIds, longStepId, shortenStepIds 
 import { setupTestDb, teardownTestDb, stopInflightRuns } from "./helpers/db.ts";
 import { startApp, startScriptedModel, type ScriptInput } from "./helpers/scripted-model.ts";
 
+// ---------------------------------------------------------------- 端到端
+
+await setupTestDb("card-speed-step-ids");
+const model = await startScriptedModel();
+const app = await startApp();
+after(async () => {
+  await stopInflightRuns();
+  await app.close();
+  await model.close();
+  await teardownTestDb();
+});
+
+const created = async (kind: string, name: string, data: unknown, secret?: string) => {
+  const r = await app.request("/resources", "POST", { kind, name, data, ...(secret ? { secret } : {}) });
+  assert.equal(r.status, 201, r.text);
+  return r.body;
+};
+const provider = await created("provider", "Scripted", { protocol: "openai", baseUrl: model.base, model: "steps-model", contextWindow: 16000, maxRetries: 0 }, "k");
+const metrics = await created("tool", "示例营销指标", { description: "示例指标", type: "builtin", builtin: "metrics_demo", url: "", method: "POST", schema: { type: "object", properties: { period: { type: "string" } } }, headers: {}, approval: false, enabled: true });
+const agent = await created("agent", "投放分析", { prompt: "你是投放分析助手", providerId: provider.id, model: "steps-model", toolIds: [metrics.id], memoryEnabled: false, status: "draft" });
+const metricsTool = (tools: string[]) => tools.find((t) => t.startsWith("tool_"));
+const { shortenHistoryArgs } = await import("../server/engine/durable/extensions.ts");
+let script: (i: ScriptInput) => any = () => ({ text: "好的" });
+model.setScript("steps-model", (i) => script(i));
+
 test("短编号的写法、结果里的标记、真实调用号换成短编号", () => {
   assert.ok(isShortStepId("s1") && isShortStepId("s123"));
   assert.ok(!isShortStepId("s0") && !isShortStepId("s") && !isShortStepId("call_01") && !isShortStepId("S3"));
@@ -78,7 +103,6 @@ test("编号表：按先后分配、同一调用拿回同一个；首次分配�
 });
 
 test("历史里的调用参数换成短编号（系统代写的卡片也一样），没有编号的消息原样；每次换法相同", async () => {
-  const { shortenHistoryArgs } = await import("../server/engine/durable/extensions.ts");
   const pairs = new Map([["call_kf123m", "s1"]]);
   const shorten = (t: string) => shortenIds(t, pairs);
   const messages = [
@@ -97,29 +121,7 @@ test("历史里的调用参数换成短编号（系统代写的卡片也一样�
   assert.deepEqual(shortenHistoryArgs(messages, shorten), out);
 });
 
-// ---------------------------------------------------------------- 端到端
-
-await setupTestDb("card-speed-step-ids");
-const model = await startScriptedModel();
-const app = await startApp();
-after(async () => {
-  await stopInflightRuns();
-  await app.close();
-  await model.close();
-  await teardownTestDb();
-});
-
-const created = async (kind: string, name: string, data: unknown, secret?: string) => {
-  const r = await app.request("/resources", "POST", { kind, name, data, ...(secret ? { secret } : {}) });
-  assert.equal(r.status, 201, r.text);
-  return r.body;
-};
-const provider = await created("provider", "Scripted", { protocol: "openai", baseUrl: model.base, model: "steps-model", contextWindow: 16000, maxRetries: 0 }, "k");
-const metrics = await created("tool", "示例营销指标", { description: "示例指标", type: "builtin", builtin: "metrics_demo", url: "", method: "POST", schema: { type: "object", properties: { period: { type: "string" } } }, headers: {}, approval: false, enabled: true });
-const agent = await created("agent", "投放分析", { prompt: "你是投放分析助手", providerId: provider.id, model: "steps-model", toolIds: [metrics.id], memoryEnabled: false, status: "draft" });
-const metricsTool = (tools: string[]) => tools.find((t) => t.startsWith("tool_"));
-let script: (i: ScriptInput) => any = () => ({ text: "好的" });
-model.setScript("steps-model", (i) => script(i));
+// ---------------------------------------------------------------- 端到端（服务）
 
 async function run(input: string, sessionId?: string) {
   const sid = sessionId ?? (await app.request("/sessions", "POST", { agentId: agent.id })).body.id;

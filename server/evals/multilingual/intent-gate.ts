@@ -3,8 +3,8 @@
 //   - 一般的类：金标里有这一类就算对（金标可以有几个都对的写法，a|b）；
 //   - wish（问一次「想做成哪一种」，选项是几种搭建）：金标是 wish，或是某种搭建 / 自动化，都算对——模糊的搭建愿望先问一次是对的
 //     （稳定性能力 8「问一下也算对」）；闲聊、问数判成 wish 算错。
-// 输入是 run-decide.ts --variant jev 的逐条结果（results/decide-jev.jsonl：argmax 与它的概率）；阈值改了不用重跑 Jev，提问改了要重跑。
-// 用法：npx tsx server/evals/multilingual/intent-gate.ts [results/decide-jev.jsonl]
+// 输入是 run-decide.ts --variant jev 的逐条结果（results/decide-jev-wp13.jsonl：argmax 与它的概率；WP13 改写提问后只重评了 intent）；阈值改了不用重跑 Jev，提问改了要重跑。
+// 用法：npx tsx server/evals/multilingual/intent-gate.ts [results/decide-jev-wp13.jsonl]
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { intentThreshold } from "../../engine/decide/kinds/intent.ts";
@@ -53,7 +53,7 @@ export function intentGate(rows: IntentRow[], threshold: (cls: string) => number
   });
 }
 
-export const loadIntentRows = (file = join(DIR, "results", "decide-jev.jsonl")): IntentRow[] =>
+export const loadIntentRows = (file = join(DIR, "results", "decide-jev-wp13.jsonl")): IntentRow[] =>
   readFileSync(file, "utf8")
     .split("\n")
     .filter((l) => l.includes('"kind":"intent"'))

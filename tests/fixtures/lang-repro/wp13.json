@@ -184,8 +184,16 @@
       "inputKind": "user_message",
       "expect": "intent 分类出 build kind，提示第一步 start_build(kind)",
       "now": "判成 null，没有强提示，Agent 被做成应用或直接写代码",
-      "status": "todo",
-      "note": "build:app 过不了 E-decide-intent 门槛（会把「建一个每天盯花费的场景」判成应用，ML-build 误入应用的病因），阈值 OFF；改写意图判断的提问并重评后再开"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp13_hint",
+        "intent": {
+          "value": "build:app",
+          "p": 0.95
+        },
+        "build": "app",
+        "input": "Crea un dashboard de campañas"
+      }
     },
     {
       "id": "r45-de-1",
@@ -196,8 +204,16 @@
       "inputKind": "user_message",
       "expect": "intent 分类出 build kind，提示第一步 start_build(kind)",
       "now": "判成 null，没有强提示，Agent 被做成应用或直接写代码",
-      "status": "todo",
-      "note": "build:* 暂时只走中英日快路 + 模型（协调方裁定）；改写后的提问见 kinds/intent.ts INTENT_CLASSES_NEXT，能跑真实意图判断时重评再开"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp13_hint",
+        "intent": {
+          "value": "build:agent",
+          "p": 0.9
+        },
+        "build": "agent",
+        "input": "Erstelle einen Agenten"
+      }
     },
     {
       "id": "r45-ko-1",
@@ -208,8 +224,16 @@
       "inputKind": "user_message",
       "expect": "intent 分类出 build kind，提示第一步 start_build(kind)",
       "now": "判成 null，没有强提示，Agent 被做成应用或直接写代码",
-      "status": "todo",
-      "note": "同 r45-es-1"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp13_hint",
+        "intent": {
+          "value": "build:app",
+          "p": 0.95
+        },
+        "build": "app",
+        "input": "Meta 광고 대시보드 앱을 만들어줘"
+      }
     },
     {
       "id": "r46-ko-1",

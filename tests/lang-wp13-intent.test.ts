@@ -64,16 +64,17 @@ const say = async (input: string) => {
 
 // ---------------------------------------------------------------- 评估门槛（离线：读 Jev 的逐条结果，按线上的阈值与用法判）
 
-test("E-decide-intent：每类按阈值判出来的，每种写法的精确率都过门槛（connect_platform ≥ 98%，其余 ≥ 90%）；build:app、chat 不判", () => {
+test("E-decide-intent：每类按阈值判出来的，每种写法的精确率都过门槛（connect_platform ≥ 98%，其余 ≥ 90%）；chat 不判", () => {
   const gates = intentGate(loadIntentRows());
   const bad = gates.filter((g) => !g.pass).map((g) => `${g.cls}：${g.worst?.lang} ${g.worst?.ok}/${g.worst?.n}`);
   assert.deepEqual(bad, []);
-  assert.equal(INTENT_THRESHOLDS["build:app"], OFF);
   assert.equal(INTENT_THRESHOLDS.chat, OFF);
   assert.equal(intentThreshold("connect_platform:meta"), 0.85);
   // 门槛不是靠什么都不判换来的：代答、搭建、自动化、写文案、今天这几类在评估集里都判出了大半
   const by = new Map(gates.map((g) => [g.cls, g]));
-  for (const c of ["build:agent", "build:app", "build:ontology", "build:integration"]) assert.equal(intentThreshold(c), OFF, `${c} 暂时只走快路 + 模型`);
+  // 改写提问后（WP13）搭建几类精确率 100%，「建一个每天盯花费的场景」判成 build:ontology（原来判成应用 / 自动化）
+  assert.ok(by.get("build:ontology")!.recall.hit / by.get("build:ontology")!.recall.gold >= 0.7, JSON.stringify(by.get("build:ontology")));
+  for (const s of loadIntentRows().filter((r) => r.spec === "intent:i16")) assert.ok(s.pred === "build:ontology" || (s.p ?? 0) < intentThreshold(String(s.pred)), `${s.lang} 判成 ${s.pred}`);
   for (const c of ["connect_platform:meta", "ask_data", "automation:condition", "copywriting", "today", "parallel"]) assert.ok(by.get(c)!.recall.hit / by.get(c)!.recall.gold >= 0.3, `${c} 召回 ${JSON.stringify(by.get(c)!.recall)}`);
 });
 
@@ -138,9 +139,12 @@ test("韩语 / 西语问到没接的平台：回答下面给「X 的数据还没
   assert.doesNotMatch(w.hint, /用户问到的「抖音」还没有接入/);
 });
 
-test("意图判断判出自动化 / 今天 / 愿望 / 子任务：给第一步的强提示（任何语言）；搭建暂时只走快路 + 模型；today_brief 一直在（审计 #44 #89 #129 #130）", async () => {
+test("意图判断判出搭建 / 自动化 / 今天 / 愿望 / 子任务：给第一步的强提示（任何语言）；today_brief 一直在（审计 #44 #45 #89 #129 #130）", async () => {
   intent.set("Erstelle einen Agenten", { "build:agent": 0.97 });
-  assert.doesNotMatch((await say("Erstelle einen Agenten")).hint, /start_build（kind/, "build:* 不判");
+  assert.match((await say("Erstelle einen Agenten")).hint, /start_build（kind: \\"agent\\"）/);
+  const es = "Con los datos de Meta Ads que ya conectamos, arma un escenario para seguir cada día el gasto y el ROAS de cada campaña";
+  intent.set(es, { "build:ontology": 0.96 });
+  assert.match((await say(es)).hint, /start_build（kind: \\"ontology\\"）/, "ML-build：场景是本体，不是应用 / 自动化 / 接入");
   intent.set("Préviens-moi quand le ROAS passe sous 1", { "automation:condition": 0.93 });
   assert.match((await say("Préviens-moi quand le ROAS passe sous 1")).hint, /create_rule/);
   intent.set("¿Qué debo vigilar hoy?", { today: 0.9 });

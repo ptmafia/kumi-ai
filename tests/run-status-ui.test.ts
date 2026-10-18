@@ -145,13 +145,31 @@ test("标签标题规则：等你处理与新结果合在一个括号里；只�
   assert.equal(unreadForTitle(b, null), 2);
 });
 
-test("卡片占位：与卡片同一个外壳，标题先出来，按类型的固定高度静态骨架", () => {
+test("卡片占位：与卡片同一个外壳，标题先出来，静态骨架（图表按图的高度，没有结构的按类型的固定高度）；aria-busy", () => {
   const html = renderToStaticMarkup(h(CardPlaceholder, { stepId: "c1", args: { type: "chart", title: "本周 PV 趋势" } }));
   assert.match(html, /data-step-id="c1"/);
+  assert.match(html, /aria-busy="true"/);
   assert.match(html, /本周 PV 趋势/);
-  assert.match(html, /height:264px/);
+  assert.match(html, /height:240px/);
+  assert.match(html, /数字核对后显示/);
   assert.doesNotMatch(html, /animate-pulse/);
+  assert.match(renderToStaticMarkup(h(CardPlaceholder, { stepId: "c2", args: { type: "email", title: "邮件" } })), /height:360px/);
+  assert.doesNotMatch(renderToStaticMarkup(h(CardPlaceholder, { stepId: "c2", args: { type: "email", title: "邮件" } })), /数字核对后显示/, "没有数字的卡片不写核对");
   assert.equal(cardPlaceholderHeight("nope"), 200);
+});
+
+test("卡片骨架：表格先出列名与行名，数字位是灰条（参数里的数字、引用都不显示）；指标卡出指标名", () => {
+  const args = { type: "table", title: "Top 3", subtitle: "上周", data: { columns: [{ key: "n", label: "商品", type: "text" }, { key: "r", label: "收入", type: "currency" }], rows: [{ n: "A 款", r: 98765 }, { n: "B 款", r: { $ref: "s1#/rows/1/r" } }] } };
+  const html = renderToStaticMarkup(h(CardPlaceholder, { stepId: "c3", args }));
+  assert.match(html, /商品/);
+  assert.match(html, /A 款/);
+  assert.match(html, /B 款/);
+  assert.match(html, /上周/);
+  assert.doesNotMatch(html, /98765|98,765|\$ref/);
+  assert.equal((html.match(/data-skeleton-value/g) ?? []).length, 2);
+  const kpi = renderToStaticMarkup(h(CardPlaceholder, { stepId: "c4", args: { type: "kpi", title: "近 7 天", data: { items: [{ label: "花费", value: 1234 }] } } }));
+  assert.match(kpi, /花费/);
+  assert.doesNotMatch(kpi, /1234|1,234/);
 });
 
 test("发送瞬间的署名：上一次运行的回答者清掉，这一条按自己的点名（没有就是主 Agent）", () => {

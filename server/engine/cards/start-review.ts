@@ -8,6 +8,7 @@ import { In } from "typeorm";
 import { repo } from "../../db/data-source.ts";
 import { Memberships, Users } from "../../db/entities.ts";
 import { findCard } from "./actions";
+import { canonicalStepId } from "./sources";
 import { startReview } from "../reviews";
 import { REVIEW_DEFAULT_DUE_MS, REVIEWERS_MAX, isReviewableCard } from "../../../shared/reviews.ts";
 import type { PreviewView } from "../../../shared/cards/types.ts";
@@ -33,6 +34,9 @@ const DESCRIPTION = [
 
 type Member = { id: string; name: string; email: string };
 
+/** 模型写的卡片编号（短编号 s4 或真实调用号）→ 真实调用号（评审单、会话里的步骤都按真实调用号） */
+const cardStepId = async (tc: ToolContext, id: unknown) => (typeof id === "string" && id ? canonicalStepId(tc, id).catch(() => id) : String(id ?? ""));
+
 /**
  * 发起评审前的检查（按卡片类型登记）：返回一句话就不发起评审、不弹确认卡，把这句话作为工具错误交给模型。
  * 本体变更清单：工作空间里只有运行者自己能发布这个本体时，评审没人可找——请用户在「待处理」里直接通过（真实模型走查 9 严重 5，server/ontology/change-review.ts）。
@@ -56,7 +60,7 @@ export async function reviewBlocked(tc: ToolContext, raw: unknown): Promise<stri
   const args = (raw ?? {}) as Args;
   let card: { type: string; title: string; data?: unknown };
   try {
-    card = (await findCard(tc.ctx, tc.sessionId, args.stepId)).details.card as { type: string; title: string; data?: unknown };
+    card = (await findCard(tc.ctx, tc.sessionId, await cardStepId(tc, args.stepId))).details.card as { type: string; title: string; data?: unknown };
   } catch (e) {
     // 只有「确实没有这张卡片」（findCard 的 400）才在确认前拦；读库出错之类的临时错误照常走确认卡，执行时再查（不能因此跳过确认）
     if ((e as { status?: number }).status !== 400) return null;
@@ -100,7 +104,7 @@ export async function startReviewPreview(tc: ToolContext, raw: unknown): Promise
   const args = (raw ?? {}) as Args;
   let card: { type: string; title: string } = { type: "", title: args.stepId };
   try {
-    card = (await findCard(tc.ctx, tc.sessionId, args.stepId)).details.card;
+    card = (await findCard(tc.ctx, tc.sessionId, await cardStepId(tc, args.stepId))).details.card;
   } catch {
     /* 卡片找不到：执行时会报错，预览照样给出 */
   }
@@ -140,7 +144,7 @@ export function startReviewTool(): KumiTool<ToolContext, typeof params> {
       if (!found.length) throw new Error("还没有选评审人：请用户在确认卡里选好评审人后再发起");
       // 卡片类型、截止时间在 reviewBlocked 里查过（确认前）；确认卡里改过的截止时间同样过了一遍（执行用的是改后的参数）
       const dueAt = p.dueAt ? Date.parse(p.dueAt) : undefined;
-      const review = await startReview(tc.ctx, { sessionId: tc.sessionId, stepId: p.stepId, reviewers: found.map((m) => ({ userId: m.id, required: true })), dueAt: dueAt ?? Date.now() + REVIEW_DEFAULT_DUE_MS, instructions: p.instructions ?? "" }, "tool");
+      const review = await startReview(tc.ctx, { sessionId: tc.sessionId, stepId: await cardStepId(tc, p.stepId), reviewers: found.map((m) => ({ userId: m.id, required: true })), dueAt: dueAt ?? Date.now() + REVIEW_DEFAULT_DUE_MS, instructions: p.instructions ?? "" }, "tool");
       const out = {
         started: true,
         reviewId: review.id,

@@ -27,6 +27,7 @@ import { SUBTASK_TOOL } from "../../../shared/subtasks";
 import { joinList, locale, t } from "@/lib/i18n";
 import { isOntologyActionTool, isOntologyStepTool, ontologyStepName } from "../../../shared/ontology/labels.ts";
 import { isEditNote, isStepMarker } from "../../../shared/step-marker";
+import { skeletonArgs, type CardSkeleton } from "../../../shared/cards/skeleton";
 import { REVIEW_RESULT_TYPE, stripReviewResultBlock } from "../../../shared/reviews";
 import { RULE_NOTE_TYPE, type RuleNoteDetails } from "../../../shared/ontology/rules";
 import { SUBAGENT_REPORT_TYPE, type SubagentReportDetails } from "../../../shared/subagent-report";
@@ -74,6 +75,8 @@ export type BuildInput = {
   subtasks?: Record<string, LiveSubtask>;
   /** 模型没调 set_task_title 的运行：服务端给的兜底标题（runId → 已按当前语言写好的标题，autoTask.ts）；模型给了的以模型为准 */
   autoTasks?: ReadonlyMap<string, TaskTitle>;
+  /** 还在生成的卡片的骨架（runState 的 cardDrafts，card_partial 事件）：调用还没落库时，在最后一轮的流式文字后面先放一张骨架卡片 */
+  cardDrafts?: Record<string, CardSkeleton>;
 };
 
 const SKIP_ARG_KEYS = new Set(["content", "draftId", "more"]);
@@ -571,6 +574,12 @@ export function buildTurns(input: BuildInput): Turn[] {
     // 最后一轮已经有错误项（assistant 的 stopReason:error，或者刚才的实时错误）时不补
     if (runError && !t.items.some((i) => i.type === "error")) t.items.push({ type: "error", id: "last-run-error", message: runError, kind: "run" });
   }
+  // 还在生成的卡片（调用还没落库）：在流式文字后面放一个在跑的 show_card 步骤，参数是骨架；落库后消息里的同一个调用接手（同一个 key，位置不跳）
+  if (running)
+    for (const [callId, sk] of Object.entries(input.cardDrafts ?? {})) {
+      if (stepById.has(callId)) continue;
+      current().items.push({ type: "card", id: `card-${callId}`, step: makeStep(callId, SHOW_CARD, skeletonArgs(sk), label) });
+    }
   if (running) current().running = true;
   markRetried(turns);
   splitCardSteps(turns);

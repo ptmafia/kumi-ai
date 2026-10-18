@@ -412,6 +412,7 @@ export const AssistantText = memo(function AssistantText({
   onRegenerate,
   onAddToEvalSet,
   actions = true,
+  reserveActions = true,
   copyText,
 }: {
   markdown: string;
@@ -437,6 +438,8 @@ export const AssistantText = memo(function AssistantText({
   actions?: boolean;
   /** 「复制」复制的内容：最终回答分几段（卡片前后）时是合起来的全文；不给就是这一段 */
   copyText?: string;
+  /** 流式中给操作行占位（默认）；后面已经跟着内容（卡片骨架）时不占 */
+  reserveActions?: boolean;
 }) {
   const chunks = useRef(newChunkState());
   const [stalled, setStalled] = useState(false);
@@ -466,7 +469,7 @@ export const AssistantText = memo(function AssistantText({
           回复本身窄于 36rem 时按钮只留图标（文字留给读屏）、token 数收进时间的悬停提示：第三轮之后行里多了「用时」，420px 宽时「存到资产库」被淡出裁掉、
           「重新生成」「评估…」只能靠滑动（滚动条是藏起来的，鼠标几乎发现不了）——第七轮真实模型走查。
           固定高度、流式中就占好位置（看不见、不可点）：完成那一刻下面的内容不跳（docs/ui-patterns.md「运行中与等待」） */}
-      {(actions || streaming) && <div
+      {(actions || streaming) && (!streaming || reserveActions) && <div
         data-message-actions={streaming ? "reserved" : true}
         aria-hidden={streaming || undefined}
         inert={streaming}

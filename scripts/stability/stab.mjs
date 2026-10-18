@@ -49,6 +49,21 @@ const ctx = {
 const since = Date.now();
 const usage = () => dbAll("SELECT coalesce(sum(inputTokens),0) i, coalesce(sum(cacheReadTokens),0) cr, coalesce(sum(outputTokens),0) o, count(*) n FROM usage_events WHERE at >= ?", since)[0];
 
+function showCards(messages) {
+  if (!Array.isArray(messages)) return [];
+  const out = [];
+  const byId = new Map();
+  for (const m of messages) {
+    const blocks = Array.isArray(m?.data?.content) ? m.data.content : [];
+    if (m.role === "assistant") for (const b of blocks) if (b?.type === "toolCall" && b.name === "show_card") { const c = { id: b.id, args: JSON.stringify(b.arguments ?? {}) }; byId.set(b.id, c); out.push(c); }
+    if (m.role === "toolResult" && m.data?.toolName === "show_card") {
+      const c = byId.get(m.data.toolCallId);
+      if (c) { c.isError = !!m.data.isError; c.result = blocks.filter((b) => b?.type === "text").map((b) => b.text).join("\n").slice(0, 600); c.status = m.data.details?.verification?.status ?? null; }
+    }
+  }
+  return out;
+}
+
 async function attempt(k, r) {
   // 同一用例前几次建的会话移到回收站（门槛 runner 的做法）
   const prev = created.get(k.id) ?? [];
@@ -71,7 +86,9 @@ async function attempt(k, r) {
   const rec = {
     at: new Date().toISOString(), tag, cap: k.cap, caseId: k.id, model, repeat: r, pass: !p.length,
     failTypes: [...new Set(p.map((x) => x.type))], reason: p.map((x) => `${x.type}：${x.msg}`).join("；").slice(0, 1200),
-    firstTextMs: res.st?.firstTextMs ?? null, firstCardMs: res.st?.firstCardMs ?? null, totalMs: res.st?.totalMs ?? Date.now() - t0, wallMs: Date.now() - t0,
+    firstTextMs: res.st?.firstTextMs ?? null, firstCardMs: res.st?.firstCardMs ?? null, firstCardVisibleMs: res.st?.firstCardVisibleMs ?? null,
+    // 每次 show_card：参数原文（离线数卡片参数 token）、是否被退回、结果开头一段（退回种类）——feat/card-speed
+    cards: showCards(res.col?.messages), totalMs: res.st?.totalMs ?? Date.now() - t0, wallMs: Date.now() - t0,
     tokens: { input: (tokens.input ?? 0) + (res.tokensExtra?.input ?? 0), cacheRead: (tokens.cacheRead ?? 0) + (res.tokensExtra?.cacheRead ?? 0), output: (tokens.output ?? 0) + (res.tokensExtra?.output ?? 0) },
     sessionId: res.sessionId ?? null, runIds: res.runIds ?? [], asks: (res.st?.asks ?? []).map((a) => a.n),
     tools: res.col?.trace?.tools?.map((x) => x.name + (x.isError ? "!" : "")).slice(0, 40) ?? [],

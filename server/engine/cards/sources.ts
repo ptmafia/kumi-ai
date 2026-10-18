@@ -11,7 +11,7 @@ import type { CardSourceMetric } from "../../../shared/cards/types.ts";
 import { metricExplainOf, objectTitles, type MetricExplain } from "../../../shared/ontology/trust.ts";
 import { objectFacts } from "../../ontology/trust.ts";
 import type { OntologyRuntime } from "../../ontology/runtime.ts";
-import { resultText } from "../../../shared/step-marker.ts";
+import { markerIdOf, resultText } from "../../../shared/step-marker.ts";
 import { durableConversationEntries, durableRootEntries, entryMessage } from "../durable/read.ts";
 import { laneConversation } from "../durable/lanes.ts";
 
@@ -114,12 +114,15 @@ function oidTitles(results: Map<string, ToolResultEntry>, rt?: OntologyRuntime |
 export async function stepSourcesFor(
   tc: ToolContext,
   context: ChordContext,
-): Promise<{ lookup: (stepId: string) => StepSource | undefined; knownUrls: Set<string>; values: () => unknown[]; steps: () => { stepId: string; tool?: string; ok: boolean; value: unknown }[]; userTexts: () => string[] }> {
-  const { results, knownUrls, userTexts } = await gather(tc);
+): Promise<{ lookup: (stepId: string) => StepSource | undefined; canonical: (stepId: string) => string; knownUrls: Set<string>; values: () => unknown[]; steps: () => { stepId: string; tool?: string; ok: boolean; value: unknown }[]; userTexts: () => string[] }> {
+  const { results, knownUrls, userTexts, aliases } = await gather(tc);
+  // 短步骤编号（[step:s3]，shared/step-marker.ts）→ 真实调用号；认不出的原样（长编号照样能用）
+  const canonical = (stepId: string) => (results.has(stepId) ? stepId : (aliases.get(stepId) ?? stepId));
   // 子 Agent 的工具名只登记在它自己的工具集里
   const titleOf = oidTitles(results, tc.ontology);
   const labelOf = (name: string) => tc.labels.get(name) ?? [...(tc.subToolsets?.values() ?? [])].map((s) => s.tc.labels.get(name)).find(Boolean) ?? name;
-  const lookup = (stepId: string): StepSource | undefined => {
+  const lookup = (id: string): StepSource | undefined => {
+    const stepId = canonical(id);
     const r = results.get(stepId);
     if (!r) return undefined;
     const text = resultText(r.content);
@@ -144,7 +147,7 @@ export async function stepSourcesFor(
   // 这一轮的全部步骤（卡片引用的编号抄错时自动对正用：shared/cards/ref-align.ts）
   const steps = () => [...results.entries()].filter(([, r]) => r.toolName !== SHOW_CARD).map(([stepId, r]) => ({ stepId, tool: r.toolName, ok: !r.isError, value: parse(resultText(r.content)) }));
   // 这次运行开始的那句话（还没落进会话正文时也算）+ 会话里用户说过的话
-  return { lookup, knownUrls, values, steps, userTexts: () => [...(tc.userText ? [tc.userText] : []), ...userTexts] };
+  return { lookup, canonical, knownUrls, values, steps, userTexts: () => [...(tc.userText ? [tc.userText] : []), ...userTexts] };
 }
 
 /**
@@ -156,8 +159,10 @@ export async function sessionToolResults(tc: ToolContext, tools: string[], conte
   return [...results.values()].filter((r) => !r.isError && tools.includes(r.toolName)).map((r) => ({ toolCallId: r.toolCallId, tool: r.toolName, value: parse(resultText(r.content)) }));
 }
 
-async function gather(tc: ToolContext): Promise<{ results: Map<string, ToolResultEntry>; knownUrls: Set<string>; userTexts: string[] }> {
+async function gather(tc: ToolContext): Promise<{ results: Map<string, ToolResultEntry>; knownUrls: Set<string>; userTexts: string[]; aliases: Map<string, string> }> {
   const results = new Map<string, ToolResultEntry>();
+  /** 步骤标记里的短编号 → 真实调用号 */
+  const aliases = new Map<string, string>();
   const knownUrls = new Set<string>();
   /** 本会话主对话里用户说的话（卡片声明的 limitQuote 这类用户原话片段按它核对；子 Agent 收到的委派说明不算） */
   const userTexts: string[] = [];
@@ -167,6 +172,9 @@ async function gather(tc: ToolContext): Promise<{ results: Map<string, ToolResul
       if (!m) continue;
       if (m.role === "toolResult" && typeof m.toolCallId === "string") {
         results.set(m.toolCallId, { toolCallId: m.toolCallId, toolName: m.toolName ?? "", isError: !!m.isError, content: Array.isArray(m.content) ? m.content : [], ...(m.details !== undefined ? { details: m.details } : {}) });
+        // show_card 的编号写在结果那句话里（「已展示卡片「…」（table）[step:s4]」），别的写在开头独立的一块
+        const marker = markerIdOf(m.content) ?? (m.toolName === SHOW_CARD ? /\[step:([^\]\s]{1,200})\]/.exec(resultText(m.content))?.[1] : undefined);
+        if (marker && marker !== m.toolCallId) aliases.set(marker, m.toolCallId);
         if (!m.isError) for (const u of resultText(m.content).match(URL_RE) ?? []) knownUrls.add(u);
       } else if (m.role === "user") {
         const text = typeof m.content === "string" ? m.content : Array.isArray(m.content) ? m.content.map((b: any) => (b?.type === "text" ? b.text : "")).join("\n") : "";
@@ -184,5 +192,11 @@ async function gather(tc: ToolContext): Promise<{ results: Map<string, ToolResul
     const convs = (await descendantLanes(tc)).map(laneConversation).filter((c): c is number => c !== undefined);
     for (const entries of (await durableConversationEntries(address, convs).catch(() => new Map())).values()) take(pick(entries));
   }
-  return { results, knownUrls, userTexts };
+  return { results, knownUrls, userTexts, aliases };
+}
+
+/** 模型写的步骤编号（短编号或真实调用号）→ 真实调用号；本会话里找不到时原样（start_review 等按编号找卡片的工具用） */
+export async function canonicalStepId(tc: ToolContext, id: string): Promise<string> {
+  const { results, aliases } = await gather(tc);
+  return results.has(id) ? id : (aliases.get(id) ?? id);
 }

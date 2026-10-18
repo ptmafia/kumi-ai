@@ -23,6 +23,17 @@ function commonChecks(t, messages) {
   return out;
 }
 
+/** 按调用号或结果开头的步骤编号（[step:s3]，feat/card-speed 的短编号）找工具调用：卡片 $ref 写哪种都认 */
+function toolsById(tools) {
+  const m = new Map();
+  for (const x of tools) {
+    if (x.id) m.set(x.id, x);
+    const s = /^\s*\[step:([^\]\s]+)\]/.exec(x.resultText ?? "")?.[1];
+    if (s && !m.has(s)) m.set(s, x);
+  }
+  return m;
+}
+
 function textOf(t) {
   return [t.answer || t.reply, ...t.cards.map((c) => c.text)].join("\n");
 }
@@ -120,7 +131,7 @@ function expected7(info) {
 function weekColumnProblems(t) {
   const card = [...t.tools].reverse().find((x) => x.name === "show_card" && !x.isError && x.args?.type === "table");
   if (!card) return [F("没出表格", "没有成功的表格卡片")];
-  const byId = new Map(t.tools.filter((x) => x.id).map((x) => [x.id, x]));
+  const byId = toolsById(t.tools);
   const resultOf = (id) => { const r = byId.get(id)?.resultText ?? ""; try { return JSON.parse(r.slice(r.indexOf("{"))); } catch { return null; } };
   const DAY = 86_400_000;
   const mondayOf = (v, back) => {
@@ -174,7 +185,7 @@ const WEEKDAY = { 周一: 1, 周二: 2, 周三: 3, 周四: 4, 周五: 5, 周六:
 function weekdayRowProblems(t) {
   const card = [...t.tools].reverse().find((x) => x.name === "show_card" && !x.isError && x.args?.type === "table");
   if (!card) return [F("没出表格", "没有成功的表格卡片")];
-  const byId = new Map(t.tools.filter((x) => x.id).map((x) => [x.id, x]));
+  const byId = toolsById(t.tools);
   const resultOf = (id) => { const r = byId.get(id)?.resultText ?? ""; try { return JSON.parse(r.slice(r.indexOf("{"))); } catch { return null; } };
   let checked = 0;
   const out = [];

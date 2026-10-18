@@ -2,6 +2,7 @@
 // 服务端（show_card、来源核对、预览）与前端（卡片组件、确认卡）共用同一份。
 
 import type { OntologyChangesData } from "../ontology/changes.ts";
+import type { CardRowRole, HighlightRelation, IsoRange } from "../declared/index.ts";
 
 /** show_card 能画的卡片类型（模型写的） */
 export const SHOW_CARD_TYPES = ["kpi", "table", "chart", "compare", "checklist", "timeline", "diff", "meta_ad", "google_ad", "email", "channel_post"] as const;
@@ -63,6 +64,20 @@ export type CardAction = {
 
 export type CardSource = { stepId: string; label?: string };
 
+/**
+ * 卡片上的结构声明（语言无关设计 3.1，WP5）：模型声明、服务端确定性核对，不按列名 / 行名 / 副标题的文字猜。
+ * - 列（表格列、图表系列、指标卡一项）：`period` 这一列的数是哪段时间（照抄所引用计算的 period）；`field` 这一列显示结果里的哪个字段（按下标引用「columns + 行」结果时必填）。
+ * - 行（表格 / 图表的行对象里的保留键）：`_date` 这一行是哪一天（YYYY-MM-DD）；`_role: "total"` 合计 / 汇总行。
+ * - 卡片：`compare` 对比的是哪段时间（副标题里的「对比 …」由界面按它写）；`limit` 卡片要列几个（Top N）与 `limitQuote` 用户原话；
+ *   `highlights` 卡片要强调的说法（只定义结构，核对在 WP7）。
+ */
+export type DeclaredColumn = { period?: IsoRange; field?: string };
+/** 表格 / 图表行里的保留键（不是列） */
+export const ROW_DATE_KEY = "_date";
+export const ROW_ROLE_KEY = "_role";
+export type CardHighlight = { rows: number[]; column?: string; relation: HighlightRelation; against?: { rows?: number[]; column?: string; value?: Value } };
+export type { CardRowRole };
+
 /** show_card 的参数（模型写的） */
 export type CardSpec = {
   type: CardType;
@@ -72,6 +87,14 @@ export type CardSpec = {
   sources?: CardSource[];
   actions?: CardAction[];
   note?: string;
+  /** 对比的是哪段时间（ISO）：副标题的「对比 …」由界面按它写，服务端核对卡片确实引用了这段时间的计算 */
+  compare?: IsoRange;
+  /** 卡片要列几个（Top N）：行数（不含 `_role: "total"`）要等于它 */
+  limit?: number;
+  /** 用户说 N 的原话片段（可选）：要在用户这轮的话里找得到 */
+  limitQuote?: string;
+  /** 卡片要强调的说法（结构见 CardHighlight；核对在 WP7） */
+  highlights?: CardHighlight[];
 };
 
 /** 渠道规则的一条提示：level=warn 超出建议值（卡片照样显示，标出来） */
@@ -97,9 +120,9 @@ export type ChannelRule =
 
 // ---- 核对后的卡片（details.card） ----------------------------------------------------------
 
-export type KpiItem = { label: string; value: number | null; unit?: string; compare?: { value: number | null; label: string }; goodWhen?: "up" | "down" };
+export type KpiItem = { label: string; value: number | null; unit?: string; compare?: { value: number | null; label: string; period?: IsoRange }; goodWhen?: "up" | "down" } & DeclaredColumn;
 export type TableColumnType = "text" | "number" | "currency" | "percent" | "date" | "link";
-export type TableColumn = { key: string; label: string; type: TableColumnType; priority?: 1 | 2 | 3; unit?: string };
+export type TableColumn = { key: string; label: string; type: TableColumnType; priority?: 1 | 2 | 3; unit?: string } & DeclaredColumn;
 export type TableRow = Record<string, string | number | null>;
 export type ChartKind = "line" | "bar" | "stacked_bar" | "donut";
 export type CompareItem = { id: string; title: string; body: string; image?: ResolvedImage; meta?: { label: string; value: string }[]; tags?: string[] };
@@ -114,7 +137,7 @@ export type DiffRow = { label: string; before: number | string | null; after: nu
 export type CardData = {
   kpi: { items: KpiItem[] };
   table: { columns: TableColumn[]; rows: TableRow[]; select?: "none" | "single" | "multi" };
-  chart: { kind: ChartKind; x: { key: string; label: string; type: "category" | "time" }; series: { key: string; label: string; /** 这个系列自己的单位（和图表的 unit 不同时写，例如花费是金额、ROAS 是倍数）；量级差得多时它画在右轴上 */ unit?: string }[]; rows: TableRow[]; unit?: string };
+  chart: { kind: ChartKind; x: { key: string; label: string; type: "category" | "time" }; series: ({ key: string; label: string; /** 这个系列自己的单位（和图表的 unit 不同时写，例如花费是金额、ROAS 是倍数）；量级差得多时它画在右轴上 */ unit?: string } & DeclaredColumn)[]; rows: TableRow[]; unit?: string };
   compare: { items: CompareItem[]; select?: "single" | "multi"; score?: "none" | "stars" };
   checklist: { items: ChecklistItem[] };
   timeline: { items: TimelineItem[] };
@@ -140,7 +163,7 @@ export type CardData = {
     path2?: string;
     sitelinks?: { text: string; url: string; description1?: string; description2?: string }[];
   };
-  email: { fromName: string; fromAddress: string; subject: string; preheader?: string; html?: string; text?: string; recipients?: number | null; sendAt?: string };
+  email: { fromName: string; fromAddress: string; subject: string; preheader?: string; html?: string; text?: string; recipients?: number | null; sendAt?: string; /** 退订链接（地址或发送平台的占位符）：写了就不再提示「没有退订链接」 */ unsubscribeUrl?: string };
   channel_post: { platform: string; account: string; avatar?: ResolvedImage; text: string; media?: ResolvedImage[]; link?: string; scheduledAt?: string };
   ontology_changes: OntologyChangesData;
   ontology_action: OntologyActionCardData;
@@ -177,6 +200,12 @@ export type ResolvedCard<T extends CardType = CardType> = {
   /** 引用的编号抄错了、服务端按期间自动对正过（真实复测 r10 q10；审计用：from → to） */
   realigned?: { from: string; to: string; label?: string; why: "period" | "only" }[];
   subtitle?: string;
+  /** 声明的对比期间：界面在副标题后面写「对比 10/5–10/11」 */
+  compare?: IsoRange;
+  /** 声明的 Top N */
+  limit?: number;
+  /** 声明的强调说法（WP7 核对） */
+  highlights?: CardHighlight[];
   data: CardData[T];
   /** 出处：模型写的 sources 加上 $ref 引用到的步骤，带上工具的显示名 */
   sources: CardSourceInfo[];

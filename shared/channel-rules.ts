@@ -31,9 +31,25 @@ export function googleWidth(s: string): number {
 
 const chars = (s: string) => [...s].length;
 
-/** 退订链接 / 占位：英文、中文、日文的字样，以及常见发送平台的占位符 */
-const UNSUBSCRIBE = /unsubscribe|退订|退訂|取消订阅|配信停止|配信解除|購読解除|\{\{\s*[^}]*unsub[^}]*\}\}|\*\|UNSUB\|\*|<%\s*asm_[a-z_]*unsubscribe[a-z_]*\s*%>|\[unsubscribe\]/i;
-export const hasUnsubscribe = (s: string | undefined) => !!s && UNSUBSCRIBE.test(s);
+/**
+ * 退订链接按结构认（语言无关设计 3.2，审计 #109）：不看链接文字是哪种语言（「Darse de baja」「Abmelden」「수신거부」都一样），只看
+ * - 发送平台的退订占位符：{{unsubscribe_url}}、*|UNSUB|*、<%asm_group_unsubscribe_raw_url%>、[unsubscribe]、List-Unsubscribe；
+ * - 链接地址：<a href> 或纯文本里的 http(s) 地址，地址里带 unsub / opt-out（地址是结构，不是给人看的文字）。
+ * 邮件卡片声明了 unsubscribeUrl 时直接算有（见 channelWarnings）。
+ */
+// i18n-ignore：发送平台的退订占位符与链接地址里的路径（结构：没命中只多一条「没有退订链接」的提示，模型可声明 unsubscribeUrl）
+const UNSUB_TOKEN = /\{\{\s*[^}]*unsub[^}]*\}\}|\*\|UNSUB\|\*|<%\s*asm_[a-z_]*unsubscribe[a-z_]*\s*%>|\[unsubscribe\]|list-unsubscribe/i;
+// i18n-ignore：同上（结构）。没命中的后果同上
+const UNSUB_URL = /unsub|opt-?out/i;
+const HREF = /<a\b[^>]*\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi;
+const URL_IN_TEXT = /\b(?:https?:\/\/|mailto:)[^\s<>"')]+/gi;
+export function hasUnsubscribe(s: string | undefined): boolean {
+  if (!s) return false;
+  if (UNSUB_TOKEN.test(s)) return true;
+  for (const m of s.matchAll(HREF)) if (UNSUB_URL.test(m[1] ?? m[2] ?? m[3] ?? "")) return true;
+  for (const m of s.matchAll(URL_IN_TEXT)) if (UNSUB_URL.test(m[0])) return true;
+  return false;
+}
 
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 
@@ -55,7 +71,7 @@ export function channelWarnings(component: string, data: Record<string, unknown>
   } else if (component === "email") {
     over("subject", "email_subject_length", 60, chars(str(data.subject)));
     if (str(data.preheader)) over("preheader", "email_preheader_length", 90, chars(str(data.preheader)));
-    if (!hasUnsubscribe(str(data.html)) && !hasUnsubscribe(str(data.text))) out.push({ path: str(data.html) ? "html" : "text", rule: "email_unsubscribe_missing" });
+    if (!str(data.unsubscribeUrl).trim() && !hasUnsubscribe(str(data.html)) && !hasUnsubscribe(str(data.text))) out.push({ path: str(data.html) ? "html" : "text", rule: "email_unsubscribe_missing" });
   }
   return out;
 }
@@ -63,7 +79,7 @@ export function channelWarnings(component: string, data: Record<string, unknown>
 /** 给模型看的一句话（中文，show_card 的结果里用） */
 export function warningText(w: ChannelWarning): string {
   // i18n-ignore：给模型看的说明，不是界面文案
-  if (w.rule === "email_unsubscribe_missing") return "邮件里没有找到退订链接";
+  if (w.rule === "email_unsubscribe_missing") return "No unsubscribe link found in the email (an <a href> to the unsubscribe page, or the sending platform's placeholder such as {{unsubscribe_url}}); if it has one, declare it in data.unsubscribeUrl";
   // i18n-ignore：同上
   return `${w.path} 超出建议长度（${w.actual}/${w.max}）`;
 }

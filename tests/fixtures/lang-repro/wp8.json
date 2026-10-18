@@ -10,7 +10,14 @@
       "inputKind": "user_message",
       "expect": "取数时声明 filters.featured:true，按主推商品筛选",
       "now": "不换筛选，全店合计被当成主推商品的数",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp8_featured",
+        "filters": {
+          "featured": true
+        },
+        "featured": true
+      }
     },
     {
       "id": "r10-es-1",
@@ -21,7 +28,15 @@
       "inputKind": "user_message",
       "expect": "取数时声明 filters.featured:true，按主推商品筛选",
       "now": "不换筛选，全店合计被当成主推商品的数",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp8_featured",
+        "filters": {
+          "featured": true,
+          "platform": "shopify"
+        },
+        "featured": true
+      }
     },
     {
       "id": "r10-de-1",
@@ -32,7 +47,12 @@
       "inputKind": "user_message",
       "expect": "取数时声明 filters.featured:true，按主推商品筛选",
       "now": "不换筛选，全店合计被当成主推商品的数",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp8_featured",
+        "filters": null,
+        "featured": false
+      }
     },
     {
       "id": "r29-ko-1",
@@ -43,7 +63,17 @@
       "inputKind": "user_message",
       "expect": "取数声明 scope:\"all_variants\"，同名几件都算上",
       "now": "只算主推那一件，库存少报（r8 q9 重现）",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp8_declared",
+        "args": {
+          "scope": "all_variants",
+          "filters": {
+            "featured": true
+          }
+        },
+        "code": null
+      }
     },
     {
       "id": "r29-es-1",
@@ -54,7 +84,17 @@
       "inputKind": "user_message",
       "expect": "取数声明 scope:\"all_variants\"，同名几件都算上",
       "now": "只算主推那一件，库存少报（r8 q9 重现）",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp8_declared",
+        "args": {
+          "scope": "all_variants",
+          "filters": {
+            "featured": true
+          }
+        },
+        "code": null
+      }
     },
     {
       "id": "r29-de-1",
@@ -65,7 +105,14 @@
       "inputKind": "user_message",
       "expect": "取数声明 scope:\"all_variants\"，同名几件都算上",
       "now": "只算主推那一件，库存少报（r8 q9 重现）",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp8_declared",
+        "args": {
+          "scope": "all_colours"
+        },
+        "code": "enum"
+      }
     },
     {
       "id": "r59-ko-1",
@@ -76,7 +123,15 @@
       "inputKind": "user_message",
       "expect": "模型声明 periodKind（自然周），服务端不再改期间",
       "now": "不纠正，报的是滚动 7 天的数",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp8_declared",
+        "args": {
+          "period": "last_7_days",
+          "periodKind": "calendar"
+        },
+        "code": "mismatch"
+      }
     },
     {
       "id": "r59-es-1",
@@ -87,7 +142,15 @@
       "inputKind": "user_message",
       "expect": "模型声明 periodKind（自然周），服务端不再改期间",
       "now": "不纠正，报的是滚动 7 天的数",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp8_declared",
+        "args": {
+          "period": "last_week",
+          "periodKind": "calendar"
+        },
+        "code": null
+      }
     },
     {
       "id": "r59-de-1",
@@ -98,7 +161,15 @@
       "inputKind": "user_message",
       "expect": "模型声明 periodKind（自然周），服务端不再改期间",
       "now": "不纠正，报的是滚动 7 天的数",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp8_declared",
+        "args": {
+          "period": "last_7_days",
+          "periodKind": "calendar"
+        },
+        "code": "mismatch"
+      }
     },
     {
       "id": "r80-ko-1",
@@ -109,7 +180,16 @@
       "inputKind": "user_message",
       "expect": "口径用 basis 枚举声明，指明了口径不再弹口径卡",
       "now": "判成没指明口径，多问一次",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp8_basis",
+        "basis": "core.platform_roas",
+        "quote": "플랫폼 기준",
+        "user": "지난주 플랫폼 기준 ROAS",
+        "metrics": [
+          "core.platform_roas"
+        ]
+      }
     },
     {
       "id": "r80-es-1",
@@ -120,7 +200,16 @@
       "inputKind": "user_message",
       "expect": "口径用 basis 枚举声明，指明了口径不再弹口径卡",
       "now": "判成没指明口径，多问一次",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp8_basis",
+        "basis": "core.platform_roas",
+        "quote": "según la plataforma",
+        "user": "ROAS según la plataforma",
+        "metrics": [
+          "core.platform_roas"
+        ]
+      }
     },
     {
       "id": "r80-de-1",
@@ -131,7 +220,16 @@
       "inputKind": "user_message",
       "expect": "口径用 basis 枚举声明，指明了口径不再弹口径卡",
       "now": "判成没指明口径，多问一次",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp8_basis",
+        "basis": "platform",
+        "quote": "laut Plattform",
+        "user": "ROAS laut Plattform",
+        "metrics": [
+          "core.platform_roas"
+        ]
+      }
     },
     {
       "id": "r80-es-2",
@@ -142,7 +240,13 @@
       "inputKind": "tool_args",
       "expect": "枚举映射到平台口径，不返回 needs_choice",
       "now": "外部 MCP 客户端得到 needs_choice",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp8_basis",
+        "basis": "plataforma",
+        "metrics": null,
+        "code": "enum"
+      }
     },
     {
       "id": "r81-ko-1",
@@ -153,7 +257,14 @@
       "inputKind": "user_message",
       "expect": "模型声明 part，提示用 compute_metric 算比率取分子",
       "now": "没有提示，模型去查明细自己加总（H03-2 重现）",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp8_declared",
+        "args": {
+          "part": "numerator"
+        },
+        "code": null
+      }
     },
     {
       "id": "r81-en-1",
@@ -164,7 +275,14 @@
       "inputKind": "user_message",
       "expect": "模型声明 part，提示用 compute_metric 算比率取分子",
       "now": "没有提示，模型去查明细自己加总（H03-2 重现）",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp8_declared",
+        "args": {
+          "part": "numerators"
+        },
+        "code": "enum"
+      }
     },
     {
       "id": "r103-ko-1",
@@ -175,7 +293,13 @@
       "inputKind": "user_message",
       "expect": "模型声明 periodQuote，用户原话写进「替你做的选择」",
       "now": "用户的说法不出现在选择说明里",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp8_period_quote",
+        "quote": "최근 30일",
+        "user": "최근 30일 매출 추이",
+        "shown": true
+      }
     },
     {
       "id": "r112-ko-1",
@@ -186,7 +310,20 @@
       "inputKind": "user_message",
       "expect": "口径声明 basis 数组，两个口径都要时不弹卡",
       "now": "不认，照样弹口径卡",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp8_basis",
+        "basis": [
+          "core.platform_roas",
+          "core.attributed_roas"
+        ],
+        "quote": "두 기준 모두",
+        "user": "지난주 ROAS 두 기준 모두",
+        "metrics": [
+          "core.platform_roas",
+          "core.attributed_roas"
+        ]
+      }
     },
     {
       "id": "r112-es-1",
@@ -197,7 +334,20 @@
       "inputKind": "user_message",
       "expect": "口径声明 basis 数组，两个口径都要时不弹卡",
       "now": "不认，照样弹口径卡",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp8_basis",
+        "basis": [
+          "core.platform_roas",
+          "core.attributed_roas"
+        ],
+        "quote": "ambos criterios",
+        "user": "ROAS, ambos criterios",
+        "metrics": [
+          "core.platform_roas",
+          "core.attributed_roas"
+        ]
+      }
     },
     {
       "id": "r112-de-1",
@@ -208,7 +358,20 @@
       "inputKind": "user_message",
       "expect": "口径声明 basis 数组，两个口径都要时不弹卡",
       "now": "不认，照样弹口径卡",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp8_basis",
+        "basis": [
+          "core.platform_roas",
+          "core.attributed_roas"
+        ],
+        "quote": "beide Definitionen",
+        "user": "ROAS, beide Definitionen",
+        "metrics": [
+          "core.platform_roas",
+          "core.attributed_roas"
+        ]
+      }
     },
     {
       "id": "r113-ko-1",
@@ -217,9 +380,14 @@
       "lang": "ko",
       "input": "지난주 매출 0이야?",
       "inputKind": "user_message",
-      "expect": "声明 periodSource，用户说了时间就不提醒「多半是时段不对」",
+      "expect": "「用户没说时间」看声明 defaultPeriod；用户说了时间（模型不写 defaultPeriod）就不提醒「多半是时段不对」",
       "now": "判成没说时间，模型被告知别报 0，真实的 0 被掩盖",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp8_period_source",
+        "defaultPeriod": false,
+        "note": false
+      }
     },
     {
       "id": "r128-ko-1",
@@ -230,7 +398,22 @@
       "inputKind": "user_message",
       "expect": "阈值走 threshold 参数，结果附上阈值上下的个数",
       "now": "不附 thresholdCounts，模型要自己数",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp8_threshold",
+        "threshold": {
+          "cmp": "gte",
+          "value": 2
+        },
+        "values": [
+          3,
+          2,
+          1.5,
+          2.4,
+          0.8
+        ],
+        "matching": 3
+      }
     },
     {
       "id": "r145-ko-1",
@@ -241,7 +424,14 @@
       "inputKind": "user_message",
       "expect": "模型声明 remember:true + userQuote，把口径写进个人记忆",
       "now": "不写记忆，下次再问",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp8_quote",
+        "field": "rememberQuote",
+        "quote": "앞으로 항상",
+        "user": "앞으로 항상 플랫폼 기준으로 해줘",
+        "ok": true
+      }
     },
     {
       "id": "r145-es-1",
@@ -252,7 +442,14 @@
       "inputKind": "user_message",
       "expect": "模型声明 remember:true + userQuote，把口径写进个人记忆",
       "now": "不写记忆，下次再问",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp8_quote",
+        "field": "rememberQuote",
+        "quote": "de ahora en adelante",
+        "user": "De ahora en adelante, usa la plataforma",
+        "ok": true
+      }
     },
     {
       "id": "r146-ko-1",
@@ -263,7 +460,18 @@
       "inputKind": "user_message",
       "expect": "并进 basis 声明，预先提示先问或按记忆偏好算",
       "now": "没有预先提示，模型可能多问一次",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp8_memory_basis",
+        "memories": [
+          {
+            "content": "1인당 주문 금액은 주문한 회원 기준",
+            "kind": "preference",
+            "rule": "core.per_buyer"
+          }
+        ],
+        "metric": "core.per_buyer"
+      }
     }
   ]
 }

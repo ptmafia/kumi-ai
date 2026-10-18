@@ -4,13 +4,14 @@
 // （「ROAS（平台口径）」「ROAS（归因口径）」），或有共同的同义词（都叫「人均订单金额」）。暂不可算的不算一个口径。
 //
 // 用户问到这个族、却没指明用哪个口径时，必须先用 ask_user 问一次（单选，选项是各口径名 + 一句说明，按界面语言写）：
-//   - 「指明了」：这句话里说了某个口径（「平台口径」「归因 ROAS」「platform」），或说「两种口径都要」；
+//   - 「指明了」：模型在 compute_metric 里声明了 basis（用户说了某个口径或「两种都要」，任何语言），并带上用户原话 basisQuote；
 //     本会话之前的提问卡选过（会话偏好，从 actions 表里读，重启也在）；个人记忆里有「说 ROAS 默认用平台口径」这类偏好。
 //   - 用户在卡片上跳过：按默认口径算（平台口径优先，否则族里第一个），回答写明「按X（你没指定）」（结论在第一句，口径放括注或第二句，basisPlacement）。
 //   - 没人能回答（API、应用、评估）：同样按默认口径算并写明。
 // 两处落实：一条消息开始时的隐藏提示（basisHintText，模型在算之前就拿到现成的提问表单）；compute_metric 的服务端闸
 // （basisGate：没指明就不算，返回同一张表单）。用户在卡片上选了以后，记成会话偏好（只管这个会话）；
-// 用户明确说了「以后都按这个」才写进个人记忆（persistIntent，稳定性 S1）。
+// 用户明确要以后都这样（compute_metric 声明 remember + rememberQuote）才写进个人记忆（稳定性 S1）。
+// 「指明了」由模型声明（basis，任何语言；服务端核对取值在族内、basisQuote 在用户原话里），服务端不再从用户的话里认口径（审计 #80 #112 #145 #146）。
 import { In } from "typeorm";
 import { repo } from "../db/data-source.ts";
 import { Actions, Runs } from "../db/entities.ts";
@@ -19,6 +20,12 @@ import { displayName, translateTerms, type TermLang } from "../../shared/ontolog
 import { measureOf, type OntologyRuntime, type RuntimeMetric } from "./runtime.ts";
 import type { ToolContext } from "../engine/tools.ts";
 import type { TrustBasis } from "../../shared/ontology/trust.ts";
+import { fold } from "../../shared/text/fold.ts";
+import { declaredError, type DeclaredError } from "../../shared/declared/index.ts";
+import type { MemoryEntry } from "../../shared/personal-memory.ts";
+
+/** 记忆：带结构的条目，或只有内容（测试、旧调用） */
+export type MemoryLike = MemoryEntry | string;
 
 export type BasisVariant = {
   /** 指标全名 */
@@ -96,7 +103,10 @@ export function familyOf(rt: OntologyRuntime, metricName: string): BasisFamily |
   return basisFamilies(rt).find((f) => f.variants.some((v) => v.name === metricName)) ?? null;
 }
 
-/** 族的叫法（规范化）：主干标题、共同的同义词 */
+/**
+ * 族的叫法（规范化）：主干标题、共同的同义词。只用作快路（隐藏提示要不要先附上口径提问卡、快速通道 / 推测取数要不要跳过）：
+ * 叫法没出现在用户的话里只会少一个提示、多一轮，compute_metric 的口径闸按指标名照样先问；不用于判断「用户指明了哪个口径」。
+ */
 export function familyTerms(rt: OntologyRuntime, f: BasisFamily): string[] {
   const ms = f.variants.map((v) => rt.metrics.get(v.name)).filter((m): m is RuntimeMetric => !!m);
   const out = new Set<string>([norm(f.term), ...ms.map((m) => norm(baseTitle(m.def.title)))]);
@@ -105,53 +115,60 @@ export function familyTerms(rt: OntologyRuntime, f: BasisFamily): string[] {
   return [...out].filter((x) => x.length >= 2);
 }
 
-/** 「人均兑换积分」也认「平均每人兑换了多少积分」「每人平均…」：人均类叫法拆成「人均」+ 头两个字 + 末两个字（门槛 A04） */
-function perCapitaHit(terms: string[], hay: string): boolean {
-  if (!/人均|平均每人|每人平均|每人/.test(hay)) return false;
-  return terms.some((t) => {
-    if (!t.startsWith("人均") || t.length < 6) return false;
-    const rest = t.slice(2);
-    return hay.includes(rest.slice(0, 2)) && hay.includes(rest.slice(-2));
-  });
-}
-
-/** 一个口径自己的叫法（规范化）：口径名、全名、标题、只属于它的同义词，加上口径名的英日写法与常见说法 */
-function variantForms(rt: OntologyRuntime, f: BasisFamily, v: BasisVariant): string[] {
+/** 一个口径在本体里的名字（规范化）：口径名、全名、短名、标题、只属于它的同义词、口径名的词典译名。认我们自己渲染的提问卡与记忆里的偏好用 */
+function variantNames(rt: OntologyRuntime, f: BasisFamily, v: BasisVariant): string[] {
   const others = f.variants.filter((x) => x.name !== v.name).map((x) => rt.metrics.get(x.name));
   const theirs = new Set(others.flatMap((m) => (m ? [m.def.title, ...(m.def.synonyms ?? [])] : [])).map(norm));
   const m = rt.metrics.get(v.name);
   const own = (m?.def.synonyms ?? []).filter((s) => !theirs.has(norm(s)));
-  const extra: string[] = [];
-  // 「按平台看」「by platform」「プラットフォーム別」说的是渠道分组，不是口径：只认带口径意思的说法
-  if (/平台/.test(v.label)) extra.push("platform roas", "platform-reported", "platform basis", "プラットフォーム基準", "媒体基準", "平台 ROAS");
-  if (/归因/.test(v.label)) extra.push("attribut", "アトリビューション", "帰属", "归因 ROAS");
-  if (/自有|我方/.test(v.label)) extra.push("ourown", "自社");
-  return [v.label, v.title, v.name.split(".").pop() ?? v.name, translateTerms(v.label, "en"), translateTerms(v.label, "ja"), ...own, ...extra].map(norm).filter((x) => x.length >= 2);
+  return [v.label, v.title, v.name, v.name.split(".").pop() ?? v.name, translateTerms(v.label, "en"), translateTerms(v.label, "ja"), ...own].map(norm).filter((x) => x.length >= 2);
 }
 
-/** 「两种口径都要」这类说法 */
-const BOTH = /(两|二|2|兩)\s*(种|个|套|種|個|つ)|都(给|要|看|算|列)|并排|分别|both|side[- ]by[- ]side|each basis|両方|それぞれ/i;
-const BASIS_WORD = /口径|口徑|basis|bases|definition|基準|定義/i;
-
-/** 这段文字指明了哪些口径（全名）；「都要」返回全部；没指明返回空数组 */
-export function basisFromText(rt: OntologyRuntime, f: BasisFamily, text: string | undefined): string[] {
-  const raw = text ?? "";
-  const hay = norm(raw);
-  if (!hay) return [];
-  const hit = f.variants.filter((v) => variantForms(rt, f, v).some((x) => hay.includes(x))).map((v) => v.name);
-  if (hit.length) return hit;
-  if (BOTH.test(raw) && BASIS_WORD.test(raw)) return f.variants.map((v) => v.name);
-  return [];
+/**
+ * compute_metric 的 basis 取值 → 口径全名（确定性：全名、短名、口径名、标题、perspective 取值完全相同，比较前 fold）。
+ * perspective（platform / ours）只在族里只有一个这样的口径时算。对不上返回 null——不按意思猜（「plataforma」不认）。
+ */
+export function basisVariantOf(f: BasisFamily, value: unknown): string | null {
+  if (typeof value !== "string" || !value.trim()) return null;
+  const want = fold(value);
+  const hit = f.variants.find((v) => [v.name, v.name.split(".").pop() ?? v.name, v.label, v.title].some((x) => fold(x) === want));
+  if (hit) return hit.name;
+  const byView = f.variants.filter((v) => v.perspective === want);
+  return byView.length === 1 ? byView[0].name : null;
 }
 
-/** 个人记忆里的口径偏好：同时提到这个族的叫法和某一个口径 */
-export function basisFromMemories(rt: OntologyRuntime, f: BasisFamily, memories: string[]): { metric: string; memory: string } | null {
+/** 声明的 basis（一个或数组）→ 口径全名；有一个对不上就退回（列出能写的全名） */
+export function declaredBasis(f: BasisFamily, basis: unknown, field = "basis"): { metrics: string[] } | DeclaredError {
+  const list = Array.isArray(basis) ? basis : [basis];
+  if (!list.length) return declaredError("missing", field, `Declare ${field}: one of ${f.variants.map((v) => v.name).join(", ")}, or an array of them.`);
+  const out: string[] = [];
+  for (const x of list) {
+    const n = basisVariantOf(f, x);
+    if (!n) return declaredError("enum", field, `${field} must be one of ${f.variants.map((v) => `"${v.name}"`).join(", ")} (the metric's bases), or an array of them for several bases.`);
+    if (!out.includes(n)) out.push(n);
+  }
+  return { metrics: out };
+}
+
+/**
+ * 个人记忆里的口径偏好：先看写入时的结构（kind = preference、rule 写的是族里某个口径的全名，口径闸记住偏好时就这样写）；
+ * 没有结构的（设置页手写、旧记忆）退回看内容里同时出现族的叫法和某一个口径的名字（快路：认不出只会多问一次）
+ */
+export function basisFromMemories(rt: OntologyRuntime, f: BasisFamily, memories: MemoryLike[]): { metric: string; memory: string } | null {
+  for (const raw of memories) {
+    const m = typeof raw === "string" ? { content: raw } : raw;
+    if (m.kind === "preference" && m.rule) {
+      const n = basisVariantOf(f, m.rule);
+      if (n) return { metric: n, memory: m.content };
+    }
+  }
   const terms = familyTerms(rt, f);
-  for (const mem of memories) {
-    const hay = norm(mem);
+  for (const raw of memories) {
+    const m = typeof raw === "string" ? { content: raw } : raw;
+    const hay = norm(m.content);
     if (!terms.some((t) => hay.includes(t))) continue;
-    const hit = f.variants.filter((v) => variantForms(rt, f, v).some((x) => hay.includes(x)));
-    if (hit.length === 1) return { metric: hit[0].name, memory: mem };
+    const hit = f.variants.filter((v) => variantNames(rt, f, v).some((x) => hay.includes(x)));
+    if (hit.length === 1) return { metric: hit[0].name, memory: m.content };
   }
   return null;
 }
@@ -195,7 +212,7 @@ function optionTitles(form: unknown): Map<string, string> {
 export function basisFromQuestions(rt: OntologyRuntime, f: BasisFamily, qs: AskedQuestion[]): { kind: "answered"; metric: string } | { kind: "skipped" } | null {
   for (const q of [...qs].reverse()) {
     const formText = norm(JSON.stringify(q.form ?? {}));
-    const about = f.variants.filter((v) => formText.includes(norm(v.name)) || variantForms(rt, f, v).slice(0, 1).some((x) => formText.includes(x)));
+    const about = f.variants.filter((v) => formText.includes(norm(v.name)) || (norm(v.label).length >= 2 && formText.includes(norm(v.label))));
     if (about.length < 2) continue;
     if (q.status === "skipped") return { kind: "skipped" };
     const titles = optionTitles(q.form);
@@ -203,7 +220,7 @@ export function basisFromQuestions(rt: OntologyRuntime, f: BasisFamily, qs: Aske
       .flatMap((v) => (Array.isArray(v) ? v : [v]))
       .map((v) => `${String(v)} ${titles.get(String(v)) ?? ""}`)
       .join(" ");
-    const hit = f.variants.filter((v) => norm(picked).includes(norm(v.name)) || variantForms(rt, f, v).some((x) => norm(picked).includes(x)));
+    const hit = f.variants.filter((v) => norm(picked).includes(norm(v.name)) || variantNames(rt, f, v).some((x) => norm(picked).includes(x)));
     if (hit.length === 1) return { kind: "answered", metric: hit[0].name };
     if (hit.length > 1) return { kind: "answered", metric: hit[0].name };
   }
@@ -211,16 +228,18 @@ export function basisFromQuestions(rt: OntologyRuntime, f: BasisFamily, qs: Aske
 }
 
 export type BasisResolution =
-  | { kind: "said"; metrics: string[] }
+  | { kind: "declared"; metrics: string[] }
   | { kind: "answered"; metric: string }
   | { kind: "memory"; metric: string; memory: string }
   | { kind: "skipped"; metric: string }
   | { kind: "nobody"; metric: string };
 
-/** 这个族这次能不能直接算：用户这句话 → 本会话的提问卡 → 个人记忆；都没有返回 null（要先问） */
-export function resolveBasis(rt: OntologyRuntime, f: BasisFamily, o: { text?: string; questions: AskedQuestion[]; memories: string[]; nobody?: boolean }): BasisResolution | null {
-  const said = basisFromText(rt, f, o.text);
-  if (said.length) return { kind: "said", metrics: said };
+/**
+ * 这个族这次能不能直接算：模型在 compute_metric 里声明的 basis（审计 #80 #112，与语言无关）→ 本会话的提问卡 → 个人记忆；都没有返回 null（要先问）。
+ * 不读用户这句话：用户指明了口径（任何语言）由模型写进 basis，服务端只核对取值在族内（basisGate 另核对 basisQuote）。
+ */
+export function resolveBasis(rt: OntologyRuntime, f: BasisFamily, o: { declared?: string[]; questions: AskedQuestion[]; memories: MemoryLike[]; nobody?: boolean }): BasisResolution | null {
+  if (o.declared?.length) return { kind: "declared", metrics: o.declared };
   const q = basisFromQuestions(rt, f, o.questions);
   if (q?.kind === "answered") return q;
   if (q?.kind === "skipped") return { kind: "skipped", metric: f.fallback };
@@ -282,7 +301,7 @@ export function blockedNote(f: BasisFamily): string {
 export function resolvedNote(f: BasisFamily, r: BasisResolution, metric: string, lang: TermLang, remembered?: string | null): string {
   const l = label(f, metric, lang);
   switch (r.kind) {
-    case "said":
+    case "declared":
       return r.metrics.length > 1
         ? `用户要几个口径并列：用一张卡片（两列或两项，每个数字用 $ref 引用各自口径的 compute_metric 结果），每个数字旁边写它的口径名（${r.metrics.map((n) => label(f, n, lang)).join(" / ")}）。回答文字里只写各口径的值和谁高谁低；不要写分子分母（转化价值、花费）、差额、百分比差距这类拼出来或自己算的数，口径的算法用文字说`
         : `用户指明了口径：回答里写明用的是「${l}」${remembered ? `；用户要以后都这样，已记成偏好（个人记忆「${remembered}」），回答末尾用一句话告诉用户、不对可以在个性化里改` : ""}`;
@@ -333,42 +352,32 @@ export async function basisLang(tc: Pick<ToolContext, "runId">): Promise<TermLan
   return ((runOf(tc.runId)?.locale as TermLang | undefined) ?? "zh") as TermLang;
 }
 
-/** 发起人自己的个人记忆（开关关着就是空的） */
-async function ownMemoryTexts(tc: Pick<ToolContext, "ctx">): Promise<string[]> {
+/** 发起人自己的个人记忆（带写入时的结构；开关关着就是空的） */
+async function ownMemoryEntries(tc: Pick<ToolContext, "ctx">): Promise<MemoryEntry[]> {
   if (!tc.ctx.userId) return [];
-  try {
-    const { memoryActive, ownMemories } = await import("../memory/store.ts");
-    const o = { workspaceId: tc.ctx.workspaceId, userId: tc.ctx.userId };
-    if (!(await memoryActive(o)).memory) return [];
-    return (await ownMemories(o)).map((m) => m.content);
-  } catch {
-    return [];
-  }
+  const { activeMemoryEntries } = await import("../memory/store.ts");
+  return activeMemoryEntries({ workspaceId: tc.ctx.workspaceId, userId: tc.ctx.userId });
 }
 
-export type BasisInputs = { questions: AskedQuestion[]; memories: string[]; nobody: boolean; lang: TermLang };
+export type BasisInputs = { questions: AskedQuestion[]; memories: MemoryLike[]; nobody: boolean; lang: TermLang };
 
 export async function basisInputs(tc: ToolContext): Promise<BasisInputs> {
   const questions = await sessionQuestions(tc.ctx.workspaceId, tc.sessionId).catch(() => [] as AskedQuestion[]);
-  return { questions, memories: await ownMemoryTexts(tc), nobody: tc.askUser !== "on" || !!tc.noOneToAnswer, lang: await basisLang(tc) };
+  return { questions, memories: await ownMemoryEntries(tc), nobody: tc.askUser !== "on" || !!tc.noOneToAnswer, lang: await basisLang(tc) };
 }
 
-/** 用户明确要求以后都这样（「以后都按平台口径」「默认用…」「from now on」「今後は」）：只有这时才把口径写成长期偏好 */
-// i18n-ignore：按用户的话认意图（三语）
-const PERSIST_INTENT = /(以后|今后|往后|从今往后)[^。？?！!]{0,12}(都|一律|默认|统一|就按|就用)|默认(用|按|都)|都按这个|记住|\b(from now on|going forward|by default|always use|remember)\b|今後|これから(は|も)|デフォルトで|いつも|覚えて/i;
-export const persistIntent = (text: string | undefined): boolean => PERSIST_INTENT.test(text ?? "");
-
 /**
- * 用户选了 / 说了口径、并明确要以后都这样：个人记忆开着、还没有同样的偏好时写一条（来源是这个会话）。返回写进去的那句；没写返回 null。
+ * 记住口径（compute_metric 声明 remember: true + rememberQuote，审计 #145）：个人记忆开着、还没有同样的偏好时写一条（来源是这个会话；
+ * 结构写 preference + rule = 口径全名，下次按结构认，不按文字）。返回写进去的那句；没写返回 null。
  */
-export async function rememberBasis(tc: ToolContext, rt: OntologyRuntime, f: BasisFamily, metric: string, lang: TermLang, memories: string[]): Promise<string | null> {
+export async function rememberBasis(tc: ToolContext, rt: OntologyRuntime, f: BasisFamily, metric: string, lang: TermLang, memories: MemoryLike[]): Promise<string | null> {
   if (!tc.ctx.userId || basisFromMemories(rt, f, memories)?.metric === metric) return null;
   try {
     const { memoryActive, writeMemory } = await import("../memory/store.ts");
     const o = { workspaceId: tc.ctx.workspaceId, userId: tc.ctx.userId };
     if (!(await memoryActive(o)).memory) return null;
     const content = basisMemoryText(f, metric, lang);
-    const r = await writeMemory(o, { content, category: "preference", sourceSessionId: tc.sessionId, origin: "agent", confidence: 100 }, Date.now());
+    const r = await writeMemory(o, { content, category: "preference", sourceSessionId: tc.sessionId, origin: "agent", confidence: 100, structure: { kind: "preference", term: f.term, rule: metric } }, Date.now());
     return r.ok ? content : null;
   } catch (e) {
     console.warn("[ontology] 口径偏好写进个人记忆失败：" + (e instanceof Error ? e.message : String(e)));
@@ -377,7 +386,15 @@ export async function rememberBasis(tc: ToolContext, rt: OntologyRuntime, f: Bas
 }
 
 /** trust：替用户选了口径（按记忆里的偏好、用户跳过、没人能回答、按资产里的标准）——只给界面的「我替你做了这些选择」 */
-export type BasisGate = { blocked: { needsBasis: true; term: string; question: { title: string; form: Record<string, unknown> }; note: string } } | { note: string; trust?: TrustBasis };
+export type BasisGate =
+  | { blocked: { needsBasis: true; term: string; question: { title: string; form: Record<string, unknown> }; note: string } }
+  /** 声明没通过（basis 不在族内、metric 不在声明的口径里、basisQuote 不在用户的话里）：工具退回原因码 */
+  | { refused: DeclaredError[] }
+  /** metric：这次按哪个口径算（声明了一个口径时就是它） */
+  | { note: string; trust?: TrustBasis; metric?: string };
+
+/** compute_metric 里和口径有关的声明（审计 #80 #112 #145） */
+export type BasisDeclared = { basis?: unknown; basisQuote?: unknown; remember?: unknown; rememberQuote?: unknown };
 
 /** 族里替用户选了 metric 这个口径：选中的与其余能换的口径（口径名） */
 function basisTrust(f: BasisFamily, metric: string, why: TrustBasis["why"]): TrustBasis | undefined {
@@ -387,15 +404,43 @@ function basisTrust(f: BasisFamily, metric: string, why: TrustBasis["why"]): Tru
 }
 
 /**
- * compute_metric 的口径闸：这个指标有多个口径、用户没指明时不算，返回现成的提问；能算时返回写进 answerNotes 的一句。
- * 用户在卡片上选了的，记进个人记忆（会话偏好本身就是 actions 表里那张卡，不另存）。
+ * compute_metric 的口径闸（与语言无关）：这个指标有多个口径时——
+ *   - 声明了 basis：取值要在族内、metric 要是其中之一；和本会话提问卡的选择 / 跳过、个人记忆里的偏好、「没人能回答」时的默认口径一致的直接算，
+ *     否则要有 basisQuote（用户原话里指明口径的那几个字，fold 后是用户消息的子串）——模型不能替用户挑口径；
+ *   - 没声明：本会话的提问卡、个人记忆能定就按它；都不能定就不算，返回现成的提问（needs_choice）。「没声明」不当成「用户没指明」以外的任何事。
+ * remember: true 只在这次是用户自己定的口径（声明 + 原话，或提问卡上选的）、rememberQuote 对得上时才写进个人记忆。
  */
-export async function basisGate(tc: ToolContext, rt: OntologyRuntime, metricName: string, inputs?: BasisInputs): Promise<BasisGate> {
+export async function basisGate(tc: ToolContext, rt: OntologyRuntime, metricName: string, inputs?: BasisInputs, decl: BasisDeclared = {}): Promise<BasisGate> {
   const m = rt.metrics.get(metricName);
   const f = familyOf(rt, metricName);
   const i = inputs ?? (await basisInputs(tc));
   if (!f) return { note: m ? singleBasisNote(m, i.lang) : "" };
-  const r = resolveBasis(rt, f, { text: tc.userText, questions: i.questions, memories: i.memories, nobody: i.nobody });
+  const { heard } = await import("./fetch-declared.ts");
+  let declared: string[] | undefined;
+  if (decl.basis !== undefined && decl.basis !== null && !(Array.isArray(decl.basis) && !decl.basis.length)) {
+    const d = declaredBasis(f, decl.basis);
+    if ("code" in d) return { refused: [d] };
+    // 声明了一个口径：就按它算（metric 写的是族里别的口径或族的叫法时也一样）；几个口径并列时 metric 要是其中之一（每个口径各调一次）
+    if (d.metrics.length === 1) metricName = d.metrics[0];
+    else if (!d.metrics.includes(metricName))
+      return { refused: [declaredError("mismatch", "metric", `metric is ${metricName}, which is not in basis (${d.metrics.join(", ")}). For several bases call compute_metric once per basis, with metric set to each.`)] };
+    // 和用户已经定下的一致（提问卡上选的 / 跳过、记忆里的偏好、没人能回答时的默认）不要原话；否则要用户原话里指明口径的那几个字
+    const settled = resolveBasis(rt, f, { questions: i.questions, memories: i.memories, nobody: i.nobody });
+    const backed = !!settled && settled.kind !== "declared" && d.metrics.length === 1 && d.metrics[0] === settled.metric;
+    if (!backed) {
+      const bad = await heard(tc, "basisQuote", decl.basisQuote);
+      if (bad)
+        return {
+          refused: [
+            bad.code === "missing"
+              ? declaredError("missing", "basisQuote", "basis is set but the user has not picked a basis in this conversation: copy the words in the user's message that name the basis (their language) into basisQuote. If the user did not name one, omit basis — the server will ask them.")
+              : bad,
+          ],
+        };
+    }
+    declared = d.metrics;
+  }
+  const r = resolveBasis(rt, f, { ...(declared ? { declared } : {}), questions: i.questions, memories: i.memories, nobody: i.nobody });
   if (!r) {
     // 问的是资产里写的标准（「按复盘里的及格线」）：资产里一般写明了口径，照资产的口径算，不再问（门槛 B04 / I01）
     const { docIntent } = await import("./scene-ask.ts");
@@ -406,11 +451,23 @@ export async function basisGate(tc: ToolContext, rt: OntologyRuntime, metricName
     }
     return { blocked: { needsBasis: true, term: f.term, question: basisQuestion([f], i.lang), note: blockedNote(f) } };
   }
-  // 卡片上的选择只管这一次（会话里接着问也按它）；用户明确说了「以后都按这个」才写进个人记忆（稳定性 S1：一次性选择被写成长期偏好）
-  const chosen = r.kind === "answered" ? r.metric : r.kind === "said" && r.metrics.length === 1 ? r.metrics[0] : null;
-  const remembered = chosen === metricName && persistIntent(tc.userText) ? await rememberBasis(tc, rt, f, metricName, i.lang, i.memories) : null;
+  // 卡片上的选择只管这一次（会话里接着问也按它）；用户明确要以后都这样（remember + rememberQuote）才写进个人记忆（稳定性 S1：一次性选择被写成长期偏好）
+  const chosen = r.kind === "answered" ? r.metric : r.kind === "declared" && r.metrics.length === 1 ? r.metrics[0] : null;
+  let remembered: string | null = null;
+  let rememberNote = "";
+  if (decl.remember === true && chosen === metricName) {
+    const bad = await heard(tc, "rememberQuote", decl.rememberQuote);
+    if (bad) rememberNote = `（没有记成偏好：${bad.hint}）`;
+    else remembered = await rememberBasis(tc, rt, f, metricName, i.lang, i.memories);
+  }
   const trust = r.kind === "memory" || r.kind === "skipped" || r.kind === "nobody" ? basisTrust(f, metricName, r.kind) : undefined;
-  return { note: resolvedNote(f, r, metricName, i.lang, remembered), ...(trust ? { trust } : {}) };
+  const metric = r.kind === "declared" ? metricName : r.metric;
+  return { note: resolvedNote(f, r, metricName, i.lang, remembered) + rememberNote, ...(trust ? { trust } : {}), metric };
+}
+
+/** 这句话里说到了这个族的叫法（快路：本体里的叫法原样出现；没出现只会少一个提示，口径闸照样按指标名先问） */
+function familySaid(rt: OntologyRuntime, f: BasisFamily, hay: string): boolean {
+  return familyTerms(rt, f).some((t) => hay.includes(t));
 }
 
 /**
@@ -422,21 +479,22 @@ export function memoryResolvedFamilies(rt: OntologyRuntime, text: string, inputs
   if (!hay) return [];
   return basisFamilies(rt).flatMap((f) => {
     if (ontologyIds && !ontologyIds.has(f.ontologyId)) return [];
-    const terms = familyTerms(rt, f);
-    if (!terms.some((t) => hay.includes(t)) && !perCapitaHit(terms, hay)) return [];
-    const r = resolveBasis(rt, f, { text, ...inputs });
+    if (!familySaid(rt, f, hay)) return [];
+    const r = resolveBasis(rt, f, inputs);
     return r?.kind === "memory" ? [{ family: f, label: f.variants.find((v) => v.name === r.metric)?.label ?? r.metric, memory: r.memory }] : [];
   });
 }
 
-/** 这句话提到、但没指明口径的族（用户的话里出现了族的叫法） */
-export function unresolvedFamilies(rt: OntologyRuntime, text: string, inputs: Omit<BasisInputs, "lang">, ontologyIds?: Set<string>): BasisFamily[] {
+/**
+ * 这句话提到、本会话的提问卡和个人记忆都定不了口径的族：隐藏提示附上现成的提问卡，并说明用户已经指明口径时直接声明 basis。
+ * 不判断用户这句话有没有指明口径（任何语言都由模型判断、写进 basis）；except 里的口径（指标全名：快速通道 / 推测取数自己认出的）所在的族不算。
+ */
+export function unresolvedFamilies(rt: OntologyRuntime, text: string, inputs: Omit<BasisInputs, "lang">, ontologyIds?: Set<string>, except?: Set<string>): BasisFamily[] {
   const hay = norm(text);
   if (!hay) return [];
   return basisFamilies(rt).filter((f) => {
-    if (ontologyIds && !ontologyIds.has(f.ontologyId)) return false;
-    const terms = familyTerms(rt, f);
-    return (terms.some((t) => hay.includes(t)) || perCapitaHit(terms, hay)) && !resolveBasis(rt, f, { text, ...inputs });
+    if ((ontologyIds && !ontologyIds.has(f.ontologyId)) || f.variants.some((v) => except?.has(v.name))) return false;
+    return familySaid(rt, f, hay) && !resolveBasis(rt, f, inputs);
   });
 }
 
@@ -484,8 +542,9 @@ export function metricMentioned(rt: OntologyRuntime | null | undefined, text: st
 
 /**
  * 问的是比率指标的分子 / 分母（「转化价值」「花费」本身不是指标，只是 ROAS 的分子 / 分母）：门槛重跑 ds H03-2「双 11 的转化价值是多少」
- * 找不到转化价值指标，绕去查明细、开沙箱求和。返回这句话里提到的度量（去掉括注的叫法）、它是哪个比率指标的分子还是分母；
+ * 找不到转化价值指标，绕去查明细、开沙箱求和。返回这句话里提到的度量（去掉括注的叫法，或它的词典译名）、它是哪个比率指标的分子还是分母；
  * 叫法本身就是某个指标（标题主干或同义词）的不算。最多 4 个。
+ * 只作快路提示（审计 #81）：认不出（叫法是别的语言）时模型照样可以在 compute_metric 里声明 part 取分子 / 分母，服务端按声明给。
  */
 export function measuresAsMetricParts(rt: OntologyRuntime, text: string, ontologyIds?: Set<string>): { measure: string; metric: string; metricName: string; part: "numerator" | "denominator" }[] {
   if (!text?.trim()) return [];
@@ -501,17 +560,19 @@ export function measuresAsMetricParts(rt: OntologyRuntime, text: string, ontolog
       const ms = name ? measureOf(rt, m, name) : null;
       const title = String((ms as { title?: string } | null)?.title ?? "");
       const short = baseTitle(title);
-      if (!short || metricWords.has(norm(short)) || !termIn(short, text) || out.some((x) => x.measure === title)) continue;
+      if (!short || metricWords.has(norm(short)) || out.some((x) => x.measure === title)) continue;
+      const names = [...new Set([short, translateTerms(short, "en"), translateTerms(short, "ja")])];
+      if (!names.some((x) => x && termIn(x, text))) continue;
       out.push({ measure: title, metric: m.def.title, metricName: m.name, part });
     }
   }
   return out.slice(0, 4);
 }
 
-/** 给模型的提示：分子 / 分母用 compute_metric 算比率指标，取结果里的 numerator / denominator */
+/** 给模型的提示：分子 / 分母用 compute_metric 算比率指标并声明 part，结果的 part 就是它 */
 export function metricPartsHint(parts: { measure: string; metric: string; metricName: string; part: "numerator" | "denominator" }[]): string {
   // i18n-ignore：给模型看的提示
   return parts
-    .map((p) => `「${p.measure}」不是单独的指标，是「${p.metric}」（${p.metricName}）的${p.part === "numerator" ? "分子" : "分母"}：用 compute_metric 算「${p.metric}」，结果里的 ${p.part}（total.${p.part}、rows[].${p.part}）就是它，直接用这个数回答；不要去查明细自己加总。`)
+    .map((p) => `「${p.measure}」不是单独的指标，是「${p.metric}」（${p.metricName}）的${p.part === "numerator" ? "分子" : "分母"}：用 compute_metric 算「${p.metric}」并写 part: "${p.part}"，结果里的 part.value（卡片 $ref 写 #/part/value）就是它，直接用这个数回答；不要去查明细自己加总。`)
     .join("\n");
 }

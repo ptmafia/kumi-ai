@@ -78,7 +78,7 @@ const red = { oid: "obbbbbbbbbbbbbbbbbbbb", title: "[Regina Pro] ブーツ", typ
 test("3. 按记录认出（这一轮没有同名几件）：「改」先只给全店，点开时按名字去取同名几件（lazy）；取到后选项是「链接名 · 状态 · N 件」；「范围」里商品带链接名", () => {
   const steps = [
     step({ toolName: "resolve_entity", args: { text: "主推商品" }, result: "[step:c0]\n{}", details: { kind: "resolve_trust", v: 1, featured: { via: "record", record: { title: "x", type: "本月主推" }, picked: [black], alternatives: [] } } }),
-    step({ toolName: "compute_metric", args: { metric: "stock_units", period: "today", filters: { product: black.oid } }, result: "[step:c1]\n" + JSON.stringify({ metric: { name: "stock_units" }, period: { from: "2026-10-16", to: "2026-10-16" }, rows: [] }), details: { kind: "metric_trust", v: 1, period: { arg: "today", applies: false, weekStart: "monday", tzSource: "metric" } } }),
+    step({ toolName: "compute_metric", args: { metric: "stock_units", periodKind: "calendar", period: "today", filters: { product: black.oid } }, result: "[step:c1]\n" + JSON.stringify({ metric: { name: "stock_units" }, period: { from: "2026-10-16", to: "2026-10-16" }, rows: [] }), details: { kind: "metric_trust", v: 1, period: { arg: "today", applies: false, weekStart: "monday", tzSource: "metric" } } }),
   ];
   const [a] = turnAssumptions(steps, "zh");
   assert.deepEqual(a.lazy, { type: "product", title: black.title, oid: black.oid });

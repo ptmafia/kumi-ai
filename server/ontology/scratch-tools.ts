@@ -20,6 +20,8 @@ import { proposedTypesOf } from "../../shared/ontology/structure-check.ts";
 import { growType, linkTargetFromTable, suggestPaging, type LinkTarget } from "../../shared/ontology/build/grow-type.ts";
 import { noteText, profileTable, storedProfile, type BuildNote } from "../../shared/ontology/build/profile.ts";
 import { unmarkedPiiColumns } from "../../shared/ontology/build/column-map.ts";
+import { DECLARED_PII_LEVELS } from "../../shared/declared/types.ts";
+import { tablePii } from "./pii-columns.ts";
 import type { Cell } from "../../shared/ontology/build/values.ts";
 import type { ImportFileRef } from "../../shared/ontology/import.ts";
 import { repo } from "../db/data-source.ts";
@@ -143,6 +145,12 @@ const columnParam = Type.Object({
   title: Type.Optional(Type.String({ maxLength: 80, description: "给人看的名字，例如「粉丝数」" })),
   description: Type.Optional(Type.String({ maxLength: 500, description: "业务说明（一句营销人员看得懂的话）" })),
   skip: Type.Optional(Type.Boolean({ description: "这一列不要" })),
+  pii: Type.Optional(
+    Type.Union(
+      DECLARED_PII_LEVELS.map((l) => Type.Literal(l)),
+      { description: "这一列是不是个人信息（看列名和值，什么语言都一样判）：contact 能联系到人（电话、邮箱、地址、邮编）/ identity 能认出是谁（姓名、证件号、生日、账号）/ sensitive 健康、宗教、民族、银行卡等 / none 不是。只会往严里算" },
+    ),
+  ),
 });
 const proposeParams = Type.Object({
   file: Type.Optional(Type.String({ description: "上传的表格：会话附件的 id（up_ 开头），或资产库里表格文件的 id（list_import_files 列出的）" })),
@@ -219,7 +227,10 @@ async function propose(p: Static<typeof proposeParams>, t: ToolContext, context:
       if (e instanceof ApiError && e.status === 404) fail(404, "找不到文件「{file}」：用 list_import_files 看看本会话的附件和资产库里的表格", { file: p.file });
       throw e;
     }
-    const g = growType({ ...common, table: { columns: f.columns, rows: f.rows }, sourceLabel: f.name, origin: "native" });
+    // 个人信息列：决策服务按表头 + 形状判（只升不降，和列名规则、columns[].pii 取更严的）；没答的列标未判定
+    const declared = Object.fromEntries((p.columns ?? []).filter((c) => c.pii).map((c) => [c.column, c.pii]));
+    const pii = await tablePii({ ctx: t.ctx, runId: t.runId, signal: context.abortSignal }, { columns: f.columns, rows: f.rows }, declared);
+    const g = growType({ ...common, table: { columns: f.columns, rows: f.rows }, sourceLabel: f.name, origin: "native", pii });
     // 公共本体里已经有别的业务、这份数据又和它们对不上：新业务先建场景（走查 9 阻断 2）
     if (data.layer === "core" && !p.intoCore) {
       const others = otherBusinessTypes(draft, t.sessionId);
@@ -240,7 +251,7 @@ async function propose(p: Static<typeof proposeParams>, t: ToolContext, context:
       if (twin) {
         const used = (draft.uses ?? []).includes(twin.name);
         // 像个人信息、但公共类型里对应属性没标的列：导入后按原样保存、Agent 能看到原值——先问用户要不要标，不能说「只看打码值」（走查 11 S5）
-        const unmarked = unmarkedPiiColumns({ columns: f.columns, rows: f.rows }, twin);
+        const unmarked = unmarkedPiiColumns({ columns: f.columns, rows: f.rows }, twin, { profile: profileTable({ columns: f.columns, rows: f.rows }, { typeName: twin.name, pii }) });
         const shell = (name: string) => {
           const { synonyms: _s, description: _d, ...rest } = twin.properties.find((x) => x.name === name)!;
           return rest;
@@ -286,7 +297,7 @@ async function propose(p: Static<typeof proposeParams>, t: ToolContext, context:
     await writeBuildMeta(t.ctx, a.id, (d) => {
       const raw = (d.build as Record<string, unknown> | undefined) ?? {};
       const imports = [...scratchImportsOf(raw).filter((x) => x.type !== typeName), { type: typeName, title: p.title.trim(), file: p.file!, fileName: f.name, ...(sheet ? { sheet } : {}), mapping: g.mapping, at: Date.now(), sessionId: t.sessionId }].slice(-20);
-      return { build: { ...raw, scratch: { ...((raw.scratch as Record<string, unknown>) ?? {}), imports, proposed: withProposed(raw, g.type) } }, profiles: { ...(d.profiles ?? {}), [`file:${f.name}`]: storedProfile(profileTable({ columns: f.columns, rows: f.rows }), `file:${f.name}`) as unknown as Record<string, unknown> } };
+      return { build: { ...raw, scratch: { ...((raw.scratch as Record<string, unknown>) ?? {}), imports, proposed: withProposed(raw, g.type) } }, profiles: { ...(d.profiles ?? {}), [`file:${f.name}`]: storedProfile(profileTable({ columns: f.columns, rows: f.rows }, { pii }), `file:${f.name}`) as unknown as Record<string, unknown> } };
     });
     return resultOf(g, say, {
       file: { id: p.file, name: f.name, rows: f.total, ...(sheet ? { sheet } : {}) },

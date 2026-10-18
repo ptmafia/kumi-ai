@@ -6,7 +6,7 @@
 //   intent         这句话要助手做什么（提交时；默认 shadow，WP13 接）
 //   route          要想多深（提交时；默认 shadow，WP21 A/B 后接）
 //   leak           回答里有没有写给系统的话（回答写完后；默认 shadow，WP15 接）
-//   pii_columns    上传的表哪些列是个人信息（上传画像时；默认 shadow，WP3 接）
+//   pii_columns    上传的表哪些列是个人信息（上传画像、读附件、自动应用新属性时；默认 on，行为见 server/ontology/pii-columns.ts）
 //   copy_absolute  营销文案里的绝对化用语（回答写完后；默认 shadow，WP15 接）
 //
 // 调用方拿到的是 Decision（永不 reject）：
@@ -50,8 +50,8 @@ export type SubmitKind = (typeof SUBMIT_KINDS)[number];
 export type DecideMode = "on" | "shadow" | "off";
 export type DecideStatus = "decided" | "unsure" | "timeout" | "error" | "aborted" | "unavailable" | "off" | "skipped";
 
-/** 不设开关时每道题的模式：ontology_pick 已上线（on），其余先 shadow 看分布，过了评估门槛再切 on */
-export const DEFAULT_MODE: Record<DecisionKind, DecideMode> = { ontology_pick: "on", intent: "shadow", route: "shadow", leak: "shadow", pii_columns: "shadow", copy_absolute: "shadow" };
+/** 不设开关时每道题的模式：ontology_pick、pii_columns 已上线（on；pii 召回 15 种写法都 ≥ 95%，只升不降），其余先 shadow 看分布，过了评估门槛再切 on */
+export const DEFAULT_MODE: Record<DecisionKind, DecideMode> = { ontology_pick: "on", intent: "shadow", route: "shadow", leak: "shadow", pii_columns: "on", copy_absolute: "shadow" };
 /**
  * 提交时哪几道题合成一次请求。评估（server/evals/multilingual/run-merge.ts，11 种语言 + 4 种混写，两轮；
  * docs/product-review/stability-lang-wp1/report.md）：三道题合问时 ontology_pick 71.3% → 71.7%（选错 93 → 91）、intent 88.8% 持平、

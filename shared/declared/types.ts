@@ -61,5 +61,12 @@ export type MemoryKind = (typeof MEMORY_KINDS)[number];
 /** 任一为真就拒绝写入 */
 export type MemoryFlags = { secret: boolean; others_pii: boolean; business_number: boolean; one_off: boolean };
 
+/** show_card 表格 / 图表行的角色 `_role`（WP5，#31）：合计 / 汇总行（只有它能引用结果的 total） */
+export const CARD_ROW_ROLES = ["total"] as const;
+export type CardRowRole = (typeof CARD_ROW_ROLES)[number];
+/** show_card 的 highlights[].relation（WP5 只定义 schema；对照数据的核对在 WP7，#36 #37） */
+export const HIGHLIGHT_RELATIONS = ["highest", "lowest", "above", "below", "equal", "increase", "decrease", "only"] as const;
+export type HighlightRelation = (typeof HIGHLIGHT_RELATIONS)[number];
+
 /** 用户原话片段至少几个字素（设计 3.1「userQuote 匹配」第 2 条） */
 export const MIN_QUOTE_GRAPHEMES = 2;

@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { gateTraceOf, replyLanguage, REPLY_LANGS, type ReplyLang } from "../shared/eval-gate.ts";
+import { WP5_CHECKERS } from "./lang-wp5-checkers.ts";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import ReactMarkdown from "react-markdown";
@@ -19,6 +20,14 @@ import { translate, type Locale } from "../shared/i18n/index.ts";
 import { graphemeLength } from "../shared/text/segment.ts";
 import { toolFailure } from "../shared/tool-error.ts";
 import { toCallResult } from "../server/ontology/mcp-source.ts";
+import { profileTable } from "../shared/ontology/build/profile.ts";
+import { formatOf } from "../shared/ontology/build/values.ts";
+import { sensitiveColumns } from "../shared/ontology/import.ts";
+import { maskPii } from "../shared/ontology/pii.ts";
+import { classifyChange } from "../shared/ontology/classify.ts";
+import type { ChangeOp, PiiLevel } from "../shared/ontology/types.ts";
+import { columnShapes, maxPii, readMaskOf, type ColumnPii } from "../shared/pii-columns.ts";
+import { maskByFormat, maskPersonalValues } from "../shared/pii-text.ts";
 import { memoryDefinitionHits, memoryFormatEntries, memoryRejectReason, parseMemoryDeclaration, type MemoryEntry } from "../shared/personal-memory.ts";
 import { normalizeFormSchema, reasonWithoutOptionEcho } from "../shared/schema-form.ts";
 import { decisionFormProblems, excludePicks, jargonIn, newScenarioChoiceProblem, questionJargon, repairDecisionForm } from "../shared/ontology/decisions.ts";
@@ -26,6 +35,22 @@ import { optionNumberIssues } from "../shared/ontology/build/number-provenance.t
 import { choiceMismatches } from "../shared/ontology/build/choice-check.ts";
 import { implementationLeaks } from "../shared/implementation-leak.ts";
 import { segmentPeriodRefusal } from "../server/ontology/build/segment-period.ts";
+import { fetchDeclaredErrors, periodSourceOf, splitFeatured } from "../server/ontology/fetch-declared.ts";
+import { basisFromMemories, declaredBasis, familyOf } from "../server/ontology/basis.ts";
+import { checkQuote, verifyQuote } from "../shared/declared/index.ts";
+import { valueRanking } from "../shared/ontology/count-claims.ts";
+import { periodMismatchNote } from "../server/ontology/notes.ts";
+
+/** WP8 的口径族（与 tests/lang-wp8-fetch.test.ts 同一套合成运行时） */
+const wp8Metric = (name: string, title: string, o: Record<string, unknown> = {}) => [name, { name, ontologyId: "core", scope: "core", v: 1, definitionHash: "h", def: { name, title, synonyms: [], description: "", perspective: "ours", type: "simple", ...o } }] as const;
+const wp8Rt = {
+  metrics: new Map<string, any>([
+    wp8Metric("core.platform_roas", "ROAS（平台口径）", { synonyms: ["ROAS"], perspective: "platform" }),
+    wp8Metric("core.attributed_roas", "ROAS（归因口径）", { synonyms: ["ROAS"], counterpart: "platform_roas" }),
+    wp8Metric("core.per_buyer", "人均订单金额（÷ 有订单的会员人数）", { synonyms: ["人均订单金额"] }),
+    wp8Metric("core.per_member", "人均订单金额（÷ 全部会员人数）", { synonyms: ["人均订单金额"] }),
+  ]),
+} as never;
 
 const DIR = new URL("./fixtures/lang-repro/", import.meta.url).pathname;
 const LANGS = new Set(["zh", "en", "ja", "ko", "es", "de", "fr", "pt-BR", "th", "vi", "id", "zh-en", "ja-en", "ko-en", "es-en", "multi"]);
@@ -49,6 +74,8 @@ const CHECKERS: Record<string, (c: Record<string, unknown>) => string[] | Promis
     const s = replyLanguage(t, lang)!;
     return s.pass === c.pass ? [] : [`期望 ${c.pass ? "通过" : "不通过"}，实际 ${s.pass ? "通过" : "不通过"}（${s.reason}）`];
   },
+  // WP5 · #2 #3 #27 #31 #35 #92 #105 #109：卡片结构字段（period / _date / _role / field / limit / compare / 退订按结构）
+  ...WP5_CHECKERS,
   // WP20 · #98：粗体定界符旁按文字系统插零宽空格
   emphasis_render: (c) => {
     const html = renderToStaticMarkup(h(ReactMarkdown, { remarkPlugins: [remarkGfm], rehypePlugins: [rehypeStripZwsp] }, fixCjkEmphasis(String(c.md))));
@@ -180,10 +207,97 @@ const CHECKERS: Record<string, (c: Record<string, unknown>) => string[] | Promis
     if (n?.kind !== c.nudge || n?.check !== c.checkId) out.push(`期望 ${String(c.nudge)}（${String(c.checkId)}），实际 ${n ? `${n.kind}（${n.check}）` : "不重写"}`);
     return out;
   },
+  // WP8 · #10：主推看声明的 filters.featured，不看原话
+  wp8_featured: (c) => {
+    const got = splitFeatured((c.filters ?? undefined) as Record<string, unknown> | undefined, () => false).featured;
+    return got === c.featured ? [] : [`期望 featured=${String(c.featured)}，实际 ${String(got)}`];
+  },
+  // WP8 · #29 #59 #81：取数声明的确定性核对（code = 期望的原因码，null = 通过）
+  wp8_declared: (c) => {
+    const errs = fetchDeclaredErrors(c.args as never);
+    const got = errs[0]?.code ?? null;
+    return got === c.code ? [] : [`期望 ${String(c.code)}，实际 ${String(got)}（${errs.map((e) => e.hint).join("；")}）`];
+  },
+  // WP8 · #80 #112：basis 声明确定性对上族里的口径（数组 = 都要），basisQuote 是用户原话；按意思写的（plataforma）退回
+  wp8_basis: (c) => {
+    const f = familyOf(wp8Rt, "core.platform_roas")!;
+    const d = declaredBasis(f, c.basis);
+    const out: string[] = [];
+    if (c.metrics === null) return "code" in d && d.code === c.code ? [] : [`期望退回 ${String(c.code)}，实际 ${JSON.stringify(d)}`];
+    if ("code" in d) return [`期望通过，实际 ${d.hint}`];
+    if (JSON.stringify(d.metrics) !== JSON.stringify(c.metrics)) out.push(`期望 ${JSON.stringify(c.metrics)}，实际 ${JSON.stringify(d.metrics)}`);
+    const q = checkQuote("basisQuote", c.quote, [String(c.user)]);
+    if (q) out.push(`basisQuote 没对上：${q.hint}`);
+    return out;
+  },
+  // WP8 · #103：periodQuote 对得上用户原话才写进「我替你做了这些选择」
+  wp8_period_quote: (c) => (verifyQuote(String(c.quote), [String(c.user)]) === c.shown ? [] : [`期望 ${c.shown ? "对上" : "对不上"}`]),
+  // WP8 · #113：只有声明了 defaultPeriod（用户没说时间）才在算出 0 时提醒「时段不对」
+  wp8_period_source: (c) => {
+    const zero = { total: { value: 0 }, rows: [], period: { from: "2026-10-06", to: "2026-10-12" } };
+    const note = periodMismatchNote(null as never, null as never, zero, periodSourceOf(c.defaultPeriod));
+    return !!note === c.note ? [] : [`期望${c.note ? "" : "不"}提醒，实际 ${String(note)}`];
+  },
+  // WP8 · #128：声明的阈值给满足的个数
+  wp8_threshold: (c) => {
+    const rows = (c.values as number[]).map((v, i) => ({ group: { c: `c${i}` }, value: v }));
+    const got = valueRanking(rows, [c.threshold as never])?.thresholdCounts?.[0]?.matching;
+    return got === c.matching ? [] : [`期望 ${String(c.matching)}，实际 ${String(got)}`];
+  },
+  // WP8 · #145：remember 的原话核对（任何语言，原文子串）
+  wp8_quote: (c) => {
+    const bad = checkQuote(String(c.field), c.quote, [String(c.user)]);
+    return !bad === c.ok ? [] : [`期望${c.ok ? "通过" : "退回"}，实际 ${bad?.hint ?? "通过"}`];
+  },
+  // WP8 · #146：记忆里的口径偏好按结构（preference + rule）认，不按中文叫法拆字
+  wp8_memory_basis: (c) => {
+    const f = familyOf(wp8Rt, String(c.metric))!;
+    const got = basisFromMemories(wp8Rt, f, c.memories as never)?.metric ?? null;
+    return got === c.metric ? [] : [`期望 ${String(c.metric)}，实际 ${String(got)}`];
+  },
   // WP10 · #111：推荐理由只留「为什么」
   wp10_reason: (c) => {
     const r = reasonWithoutOptionEcho(c.reason as string, c.option as never);
     return r === c.expect ? [] : [`期望「${String(c.expect)}」，实际「${String(r)}」`];
+  },
+  // WP3 · #6 #11：列的 pii = 规则 ∪ 决策服务 ∪ 声明（只升不降）。decided 是决策服务对这一列的结论（真实召回见 E-decide-pii）；
+  // 判：画像标成个人信息（本体属性打码）、敏感列不导入、读附件时按列打码（名字形状的身份信息不打）
+  pii_column: (c) => {
+    const header = String(c.header);
+    const values = (c.values as string[]) ?? [];
+    const decided = c.decided as ColumnPii;
+    const profile = profileTable({ columns: [header], rows: values.map((v) => ({ [header]: v })) }, { pii: { [header]: decided } });
+    const col = profile.columns[0];
+    const out: string[] = [];
+    if (col.pii?.level !== c.pii) out.push(`画像标成 ${col.pii?.level ?? "不是个人信息"}，期望 ${c.pii}`);
+    if (c.pii === "sensitive" && !sensitiveColumns(profile).includes(header)) out.push("敏感列没被跳过");
+    if (c.pii && c.pii !== "sensitive" && values.some((v) => maskPii({ pii: c.pii as PiiLevel, type: "text" }, v) === v)) out.push("本体属性打码后还是原值");
+    if ("read" in c) {
+      const m = readMaskOf(decided, columnShapes(values));
+      if (m !== c.read) out.push(`读附件时的打法是 ${m}，期望 ${c.read}`);
+      const masked = maskPersonalValues({ columns: [header], rows: values.map((v) => ({ [header]: v })) }, m ? { masks: { [header]: m } } : {}) as { rows: Record<string, unknown>[] };
+      if (c.read && masked.rows.some((r, i) => r[header] === values[i])) out.push("读附件时还是原值");
+    }
+    return out;
+  },
+  // WP3 · #6 #65：值按 libphonenumber / 校验位认，列名认不出也标个人信息并打码
+  pii_value: (c) => {
+    const v = String(c.value);
+    const out: string[] = [];
+    if (formatOf(v) !== c.format) out.push(`格式标签是 ${formatOf(v)}，期望 ${c.format}`);
+    const profile = profileTable({ columns: ["col"], rows: [v, v, v].map((x) => ({ col: x })) });
+    if (!profile.columns[0].pii) out.push("列名认不出时没按值标成个人信息");
+    if (maskByFormat(v) === v) out.push("按格式打码后还是原值");
+    if (maskPersonalValues({ columns: ["col"], rows: [{ col: v }] }, { masks: { col: "format" } }).rows[0].col === v) out.push("未判定的列里没打码");
+    return out;
+  },
+  // WP3 · #104：规则认不出的新属性，决策服务判像个人信息（或没答）→ 不自动应用，改为评审
+  pii_classify: (c) => {
+    const p = { name: String(c.property), title: String(c.title ?? c.property), type: "text" };
+    const change = { id: "x", op: "add", kind: "property", group: "structure", type: "customer", name: p.name, value: p } as unknown as ChangeOp;
+    const looks = maxPii(null, c.decided as ColumnPii) !== "none";
+    const got = classifyChange(change, null, "core", { piiLooks: () => looks });
+    return got === c.class ? [] : [`归成 ${got}，期望 ${c.class}`];
   },
 };
 

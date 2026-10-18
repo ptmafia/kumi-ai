@@ -26,7 +26,7 @@ import { NameDialog } from "@/components/NameDialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { joinList, t } from "@/lib/i18n";
 import { metricDrawerTarget, sourceHint, sourceLabel, sourceNotes, uniqueSources, type MetricDrawerTarget } from "./sources";
-import { anyIncomplete, narrowSources } from "./explain";
+import { anyIncomplete, narrowSources, shortDate } from "./explain";
 import { tidyLongDecimals } from "./format";
 import { ExplainPanel } from "./ExplainPanel";
 import { CardCellGapsContext, CardGapsContext, gapLine, gapsOf } from "./gaps";
@@ -70,6 +70,22 @@ const NO_CELL_GAPS: Readonly<Record<string, "partial" | "missing">> = {};
  * 表格有没核对上的格子时卡片顶上那句：整列都没有出处的列界面上藏起来了（全是空），要照实说「这一列没显示」，
  * 不能说「已在格子上标出」（真实复测 r2 q7：整列被去掉，顶上却写已在格子上标出）
  */
+/**
+ * 声明的对比期间（show_card 的 compare，语言无关设计 WP5，审计第 92、105 条）写成副标题的一段：「对比 10/5–10/11」。
+ * 副标题里不再按文字认「对比 / vs」，对比说法只由这里按界面语言写
+ */
+export function compareText(compare: { from: string; to: string } | undefined): string | null {
+  if (!compare) return null;
+  const range = compare.from === compare.to ? shortDate(compare.from) : `${shortDate(compare.from)}–${shortDate(compare.to)}`;
+  return t("对比 {range}", { range });
+}
+
+/** 副标题：模型写的那段 + 按声明写的对比 */
+export function subtitleText(card: Pick<CardDetails["card"], "subtitle" | "compare">): string | null {
+  const parts = [card.subtitle ? tidyLongDecimals(card.subtitle) : "", compareText(card.compare) ?? ""].filter(Boolean);
+  return parts.length ? parts.join(" · ") : null;
+}
+
 export function partialNote(card: CardDetails["card"], unverified: readonly string[]): string {
   const d = card.data as { columns?: { key: string; label: string }[]; rows?: unknown[] };
   const n = Array.isArray(d.rows) ? d.rows.length : 0;
@@ -162,9 +178,9 @@ export function CardView({ details, onAction, onSave, saved, onRequestReview }: 
       <header className="flex items-start gap-2 px-4 pt-3">
         <div data-content className="flex min-w-0 flex-1 flex-col">
           <h3 className="m-0 text-ui font-semibold break-words text-ink">{card.title}</h3>
-          {card.subtitle && (
+          {subtitleText(card) && (
             <p data-user-content className="m-0 text-caption break-words text-ink-3">
-              {tidyLongDecimals(card.subtitle)}
+              {subtitleText(card)}
             </p>
           )}
         </div>

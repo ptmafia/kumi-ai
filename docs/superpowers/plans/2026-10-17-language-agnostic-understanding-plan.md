@@ -214,6 +214,14 @@ fix/mcp-notice-on-use → fix/reply-language → fix/locale-numbers → fix/jobs
 - **稳定性**：能力 3（上传建模）、能力 8；ML-upload（ko、de、pt 的上传表）。
 - **依赖**：fix/locale-numbers（values.ts）、WP1、WP2。
 - **冲突**：values.ts 先由 locale-numbers 改。
+- **交付时的补充与裁定**（lang/wp3-pii，细节见 `docs/ARCHITECTURE.md`「列的个人信息（WP3）」，对照见 `docs/product-review/stability-lang-wp3/`）：
+  - **列名词表保留作快路，不删**：本节「规则（列名词表保留作快路）」与隐私关口「原本会拦下的不能变成不拦」一致——删掉后决策服务答「不是」或没有决策服务时，中英日原来认得出的列会漏。删掉的是它「没命中 = 不是个人信息」的角色：没命中时交给决策服务与声明，决策服务没答标未判定。三处词表（profile / pii-text / classify）都改写成快路注释，lint 基线收紧 11 处。
+  - **pii_columns 默认 on**（E-decide-pii 15 种写法召回 ≥ 95%；另跑 `run-pii-tables.ts`：11 种语言各一张真实写法的上传表、两轮，个人信息列 92 / 92、误报 0 / 60）。
+  - **未判定的边界**：只在开关 on、决策服务 timeout / error / aborted / 某列没答时出现；没有分类器（unavailable）、shadow、off 不出现（和原来一样只看规则）——不然没配决策服务的部署每次导入都要同意。模型声明过（含 none）的列不算未判定。执行导入（runImport）时不因未判定挡住。
+  - **读表格时名字不打**：决策服务的 identity 分不出名字和证件号，按样本形状分——数字形状（证件号、生日）全打，名字形状不打，与原来「姓名不打」一致；本体里 identity 一律存成 personal（打码）。
+  - **范围比本节多两处**：内联进用户消息的小 CSV / TSV（原来只按整段文字打码，列名规则也没用上）按列打码后重新写成 CSV；上传表格附件时先问一次决策服务（命中缓存，不占首字）。自动应用新属性（#104）在 `autoApply` 里问决策服务（`ClassifyOptions.piiLooks`），classify 本身仍是同步的纯函数。
+  - **电话**：libphonenumber 多地区试会把金额 / 日期认成电话，加了约束（见架构文档）；原来的三种结构写法照旧算（只升）。工作空间地区由本体时区推出。
+  - **没做**：沙箱 `bash` / `read`、MCP 结果里的本地写法电话（整段文字里认电话误报太多）；集成样本字段仍只按列名与格式。
 
 ### WP4 记忆写入与定义（P0，G2）
 
@@ -266,6 +274,14 @@ fix/mcp-notice-on-use → fix/reply-language → fix/locale-numbers → fix/jobs
 - **模型可见**：是（show_card 的 schema 和说明）。
 - **稳定性**：T-daypair、T-daypair-spend、T-weekpair、T-weekdiff、T-weektotal、T-sum、Q3-rank、Q4-group、T-site-kpi；ML-card（es、de、ko）。
 - **依赖**：fix/jobs-answer-text（show-card.ts、metric-consistency）。
+- **交付时的补充与裁定**（lang/wp5-card-fields，细节见 `docs/CARDS.md` §3「结构声明」）：
+  - 行的声明写成行对象里的保留键 `_date` / `_role`（不叫 `date` / `role`：常见的列 key 就叫 `date`，会撞）；列 key 不能用这两个名字。日期列（`type: "date"`）里写的 YYYY-MM-DD 也算这一行的日期。
+  - 接口：核对都在新文件 `shared/cards/declared.ts`（`periodProblems` / `rowDateProblems` / `totalRowProblems` / `limitProblems` / `compareProblems` / `cardDeclaredRefusal`，以及 WP6 / WP7 可复用的 `cardGroups`、`stepPeriod`），字段对齐在 `field-semantics.ts` 的 `fieldProblems`；问题统一是 WP0 的 `DeclaredError`（加 `detail`），show_card 一次退回全部（英文，`declaredRefusalText` 同一格式）。取值常量 `CARD_ROW_ROLES`、`HIGHLIGHT_RELATIONS` 加在 `shared/declared/types.ts`。`highlights[]` 的结构：`{ rows, column?, relation, against?: { rows?, column?, value? } }`，随 `ResolvedCard.highlights` 保存，WP7 核对。
+  - 合并前（协调方要求，北极星「快」）：能从引用确定性推出的声明不要模型写——period / field / `_date` 没写时由服务端按引用补，不再有「必须声明」的退回（原先两处：两段时间时每个数字列要 `period`、按下标引用要 `field`）。代价：两列挂反、下标数错只在模型自己声明时才查得出（推出来的值和引用一致，查不出错）；结构性的核对（同一行各格子同一天、`$calc` 与本行格子同一天、对象行引用合计、行数 = limit、对比值比主值晚）照旧。早先的版本：`_date` 起初也设成必填（几次计算的按天结果同表时），第一轮稳定性对照里它占了退回的大头（22 次退回里 42 项），改为可选：没声明时按结构核对同一行各格子是不是同一天（两列都声明了期间时比位置、`$calc` 与这一行自己的格子比），对不上才退回要 `_date`；剩下「各格子一起错开、行名写错」只有声明了 `_date` 才查得出。`limitQuote` 只核对、不退回（模型常写成译文或改写）。其余声明是可选的，没写就不核对、不当成任何取值。
+  - `_date` 对位：列声明了期间、这一天不在里面时按在期间里的位置对位（月对月也对），列没声明期间时按星期几对位（和原来行名是日期时的做法一致）。
+  - `compare` 是对比期间 `{from,to}`；副标题的「对比 …」由界面按它写（zh / en / ja），副标题文字不再删改。`unsubscribeUrl` 只加在邮件卡片上（社媒帖子没有退订）。
+  - 运行保护里的 Top N 重写（`topNMismatch`）删掉，不在 WP5 的热点文件里，但只是去掉一个条件，和 WP15 拆管线不冲突。
+  - 字段形态（`fieldSemantic`）保留：它看的是接口字段名（`bounce_rate`），属于结构；列名那一套（`labelSemantic` 与中英日词表）删掉。
 
 ### WP8 取数参数声明（P0，G2）
 
@@ -286,6 +302,14 @@ fix/mcp-notice-on-use → fix/reply-language → fix/locale-numbers → fix/jobs
 - **稳定性**：能力 1 全集，重点是 T-week、T-stock、T-color、T-colors-kpi、T-claims-roas、Q2、Q5-ambiguous、S-\*；能力 2（口径）；ML-query（11 种语言 × 「上周 / 主推 / 两个口径」）。
 - **依赖**：fix/jobs-answer-text、feat/ux-prefetch（tools.ts、prefetch.ts）。
 - **冲突**：tools.ts 热点；intent-hints.ts 中 basis 那几段。
+- **交付时的补充与裁定**（lang/wp8-fetch-params，细节见 `docs/ARCHITECTURE.md`「与语言无关的理解」的 WP8 一条，对照见 `docs/product-review/stability-lang-wp8/`）：
+  - 能由服务端从参数确定推出的不让模型写（协调方 2026-10-18 裁定，速度优先）：`periodKind` 不在 schema 里（预设就是性质，内部调用写了照样核对）；`periodQuote` 只在传具体日期时写；`periodSource` 换成 `defaultPeriod: true`，只在模型自己补默认期间时写——没写按用户说了时间处理，不拿「没声明」去提醒「时段不对」。快速通道代答只写 basis / basisQuote。`remember` 并进 `rememberQuote`（写了就是要记住）。新参数说明压到一句。
+  - `basis` 之外加了 `basisQuote`：声明的口径和本会话提问卡的选择 / 跳过、记忆偏好、没人能回答时的默认不一致时必须有用户原话——不然模型能绕过口径闸替用户挑口径。
+  - `familyTerms`（本体里的叫法在话里出现）保留作隐藏提示与快速通道的快路：没命中只是少一个提示，口径闸照样按指标名先问；`perCapitaHit`（中文拆字）删掉。`measuresAsMetricParts` 同样保留作快路，加了词典译名，提示改成让模型写 `part`。
+  - `scope: all_variants` 在 compute_metric 上只和 `filters.featured` 一起用（别的情况由 resolve_entity 声明 scope 给全同名几件）；query_objects 不接 featured（先 resolve_entity 再按 _oid 查）。
+  - resolve_entity 声明 featured、而 text 就是那件商品的名字时，照常按名称找、同名几件里按主推记录选（结果带其余同名几件，可换）。
+  - `unscopedOptionNote`（#61）、`featuredTypes` 的「主推」类型词（#60）不在本包，留给 WP17；`docIntent`（#78 basisSource）留给 WP9。
+  - E-declare：run-declare.ts 的 featured 只数顶层键，`filters.featured` 计不进去；可选字段（scope、featured）的「声明率」按全部调用算没有意义，报告里只列 basis。periodKind 不再由模型写，E-declare 不计。
 
 ### WP10 构建表单与本体构建语义（P0，G2）
 

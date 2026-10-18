@@ -2,7 +2,7 @@
 // 正文数字的出处、计数、合计。都只认确定写出来的数和说法：对不上才重写，认不出就不判断（不会因为用户的语言被强制重写）。
 // WP7 把这里的正则核对器换成内联引用（{{ref:…}}），只在骨架不覆盖的自由文本上保留。
 import { computedOfRun, computedPool, countMismatchOfRun, currencyMismatch, measureMismatch, multiBasisMismatch, totalMismatchOfRun } from "../../../ontology/grounding.ts";
-import { kpiDisplay, kpiTextMismatches, textCardMismatch, topNMismatch, totalMismatch } from "../../../../shared/cards/card-text.ts";
+import { kpiDisplay, kpiTextMismatches, textCardMismatch, totalMismatch } from "../../../../shared/cards/card-text.ts";
 import { cardFactsOfRun } from "../../cards/card-facts.ts";
 import { humanText } from "../../../../shared/human-text.ts";
 import { ungroundedNumbers, type UngroundedNumber } from "../../../../shared/cards/text-grounding.ts";
@@ -29,11 +29,12 @@ export function claimProblemsOfRun(runId: string, text: string): { claim: string
   return pairs.length ? claimProblems(humanText(text), pairs) : [];
 }
 
-/** 正文和这次运行的卡片对不上（对象的数、缺数的行、合计、问几个给几个）：shared/cards/card-text.ts */
-export function cardTextProblem(runId: string, text: string, question?: string): boolean {
+/** 正文和这次运行的卡片对不上（对象的数、缺数的行、合计）：shared/cards/card-text.ts */
+export function cardTextProblem(runId: string, text: string): boolean {
   const cards = cardFactsOfRun(runId);
   if (!cards.length) return false;
-  return !!(textCardMismatch(text, cards) || totalMismatch(text, cards, computedPool(runId)) || (question && topNMismatch(question, cards)));
+  // Top N（用户问几个、卡片列了几个）改由卡片声明的 limit 在 show_card 里核对（语言无关设计 WP5 #35），这里不再按问题的文字认
+  return !!(textCardMismatch(text, cards) || totalMismatch(text, cards, computedPool(runId)));
 }
 
 /** 正文里明显没有出处的数（带每个数的详情；配错了标签的写明那一行该是多少）；这次没取过数时不判断 */
@@ -91,13 +92,13 @@ export const cardValueCheck: QualityCheck = {
   },
 };
 
-/** 卡片对象的数、合计、问几个给几个：看这次回答的整段文字（结论常写在出卡片之前） */
+/** 卡片对象的数、合计：看这次回答的整段文字（结论常写在出卡片之前） */
 export const cardTextCheck: QualityCheck = {
   id: "card_text",
   severity: "rewrite",
   via: "rule",
   needsWrapUp: true,
-  run: (x) => (cardTextProblem(x.rec.runId, x.answer, x.question) ? { kind: "cardText", content: TOOL_REMINDERS.cardText[NOTE_LANG] } : null),
+  run: (x) => (cardTextProblem(x.rec.runId, x.answer) ? { kind: "cardText", content: TOOL_REMINDERS.cardText[NOTE_LANG] } : null),
 };
 
 /** 写法明确的高低 / 持平说法和卡片的逐行对比对不上（「周三、周四、周五都低于上周」其实本周五更高；feat/trust-period-facts） */

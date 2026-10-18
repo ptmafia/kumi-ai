@@ -176,8 +176,8 @@ test("注册表：六道题齐全、预算与阈值按设计 §3.4、每道题�
   assert.deepEqual(decide.KINDS.copy_absolute.thresholds, { rewrite: 0.7, log: 0.5 });
 });
 
-test("开关：默认 ontology_pick on、其余 shadow；KUMI_DECIDE_<KIND>=on|shadow|off；KUMI_DECIDE=off 全关", () => {
-  for (const k of decide.DECISION_KINDS) assert.equal(decide.decideMode(k), k === "ontology_pick" ? "on" : "shadow", k);
+test("开关：默认 ontology_pick、pii_columns on（WP3）、其余 shadow；KUMI_DECIDE_<KIND>=on|shadow|off；KUMI_DECIDE=off 全关", () => {
+  for (const k of decide.DECISION_KINDS) assert.equal(decide.decideMode(k), k === "ontology_pick" || k === "pii_columns" ? "on" : "shadow", k);
   process.env.KUMI_DECIDE_INTENT = "on";
   process.env.KUMI_DECIDE_PII_COLUMNS = "off";
   process.env.KUMI_DECIDE_ONTOLOGY_PICK = "shadow";

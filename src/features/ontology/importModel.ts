@@ -21,7 +21,7 @@ export type RowAction = "create" | "update" | "unchanged" | "skip" | "error";
 export type ImportCounts = Record<RowAction, number>;
 export type RowError = { row: number; message: string; params?: Record<string, string | number>; column?: string };
 export type ConsentLine = { key: string; params?: Record<string, string | number> };
-export type PiiColumn = { column: string; property: string; propertyTitle: string; level: "contact" | "personal" | "looks" };
+export type PiiColumn = { column: string; property: string; propertyTitle: string; level: "contact" | "personal" | "looks" | "unverified" };
 
 export type ImportPreview = {
   file: { name: string; sheet?: string; sheets?: string[]; rows: number; columns: string[] };

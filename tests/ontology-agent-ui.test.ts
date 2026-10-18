@@ -80,7 +80,7 @@ test("步骤名：参数阶段与结果阶段", () => {
 test("会话里的步骤：类型「本体」、参数不重复显示、展开后的一句话就是步骤名", () => {
   const label = createLabeler(resources);
   assert.deepEqual(label("compute_metric", { metric: "spend" }), { kind: "ontology", kindLabel: "本体", name: "计算指标" });
-  assert.equal(argsSummary("compute_metric", { metric: "spend", period: "last_7_days" }), "");
+  assert.equal(argsSummary("compute_metric", { metric: "spend", periodKind: "rolling", period: "last_7_days" }), "");
   assert.equal(stepSummary({ name: "计算了 花费（平台口径 v1） · 按渠道", status: "done", result: "{}", toolName: "compute_metric" }), "计算了 花费（平台口径 v1） · 按渠道");
 });
 

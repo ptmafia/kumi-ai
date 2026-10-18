@@ -44,10 +44,14 @@ test("邮件：主题 ≤ 60、预览文本 ≤ 90；HTML 与纯文本都找不�
     { path: "html", rule: "email_unsubscribe_missing" },
   ]);
   assert.deepEqual(channelWarnings("email", { subject: "ok", html: '<a href="{{unsubscribe}}">x</a>' }), []);
-  for (const s of ["Unsubscribe here", "点此退订", "配信停止はこちら", "{{ unsubscribe_url }}", "*|UNSUB|*", "<%asm_group_unsubscribe_raw_url%>", "[unsubscribe]"])
+  // 按结构认（语言无关设计 #109）：平台占位符、链接地址；链接文字是哪种语言都不看
+  for (const s of ["{{ unsubscribe_url }}", "*|UNSUB|*", "<%asm_group_unsubscribe_raw_url%>", "[unsubscribe]", '<a href="https://x.example/unsubscribe?id=1">点此退订</a>', "<a href='https://x.example/opt-out'>配信停止はこちら</a>", "Abmelden: https://x.example/unsub/9"])
     assert.equal(hasUnsubscribe(s), true, s);
-  assert.equal(hasUnsubscribe("<p>hello</p>"), false);
-  assert.deepEqual(channelWarnings("email", { subject: "ok", text: "退订请回复 TD" }), [], "纯文本里有也算");
+  // 只有文字、没有链接或占位符：不算（以前按中英日词认，别的语言永远误报）
+  for (const s of ["<p>hello</p>", "Unsubscribe here", "点此退订", "Darse de baja"]) assert.equal(hasUnsubscribe(s), false, s);
+  assert.deepEqual(channelWarnings("email", { subject: "ok", text: "Abmelden: https://shop.example/unsub?u=1" }), [], "纯文本里的退订地址也算");
+  // 邮件声明了退订地址：不提示
+  assert.deepEqual(channelWarnings("email", { subject: "ok", html: '<a href="https://shop.example/baja">Darse de baja</a>', unsubscribeUrl: "https://shop.example/baja" }), []);
 });
 
 test("其他组件没有渠道规则", () => {

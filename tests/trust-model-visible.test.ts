@@ -111,14 +111,14 @@ const oidOf = (prev: { content: string }[]) => jsonOf(prev[0].content).candidate
 const NOV = { from: "2026-11-01", to: "2026-11-11" };
 const SEP = { from: "2026-09-01", to: "2026-09-30" };
 
-/** 固定的几组调用：主推（按记录直接给出）、同名按主推记录选、没加筛选自动按主推、按天的 ROAS、相对日期 + 分组 */
+/** 固定的几组调用：主推（按记录直接给出）、同名按主推记录选、声明 featured 按主推、按天的 ROAS、相对日期 + 分组 */
 const SCRIPTS: { name: string; input: string; steps: Step[] }[] = [
   {
     name: "featured-resolve-stock-card",
     input: "主推商品现在库存怎么样？",
     steps: [
-      () => ({ name: "resolve_entity", args: { text: "主推商品", context: "主推商品现在库存怎么样？" } }),
-      (prev) => ({ name: "compute_metric", args: { metric: "stock_units", period: SEP, filters: { product: oidOf(prev) } } }),
+      () => ({ name: "resolve_entity", args: { text: "主推商品", featured: true, context: "主推商品现在库存怎么样？" } }),
+      (prev) => ({ name: "compute_metric", args: { metric: "stock_units", periodKind: "calendar", period: SEP, filters: { product: oidOf(prev) } } }),
       () => ({ name: "show_card", args: { type: "kpi", title: "主推商品可售库存", data: { items: [{ label: "可售库存", value: { $ref: "c1#/total/value" } }] }, sources: [{ stepId: "c1" }] } }),
     ],
   },
@@ -126,20 +126,20 @@ const SCRIPTS: { name: string; input: string; steps: Step[] }[] = [
     name: "same-name-featured-pick",
     input: `主推商品「${REGINA}」现在库存怎么样？`,
     steps: [
-      () => ({ name: "resolve_entity", args: { text: REGINA, type: "product", context: `主推商品「${REGINA}」现在库存怎么样？` } }),
-      (prev) => ({ name: "compute_metric", args: { metric: "stock_units", period: SEP, filters: { product: oidOf(prev) } } }),
+      () => ({ name: "resolve_entity", args: { text: REGINA, type: "product", featured: true, context: `主推商品「${REGINA}」现在库存怎么样？` } }),
+      (prev) => ({ name: "compute_metric", args: { metric: "stock_units", periodKind: "calendar", period: SEP, filters: { product: oidOf(prev) } } }),
     ],
   },
   {
     name: "featured-auto",
     input: "主推商品现在缺货的有几款？",
-    steps: [() => ({ name: "compute_metric", args: { metric: "out_of_stock_variants", period: SEP } })],
+    steps: [() => ({ name: "compute_metric", args: { metric: "out_of_stock_variants", periodKind: "calendar", period: SEP, filters: { featured: true } } })],
   },
   {
     name: "roas-by-day-chart",
     input: "双 11 期间每天的 ROAS",
     steps: [
-      () => ({ name: "compute_metric", args: { metric: "platform_roas", period: NOV, groupBy: ["date"], grain: "day" } }),
+      () => ({ name: "compute_metric", args: { metric: "platform_roas", periodKind: "calendar", period: NOV, groupBy: ["date"], grain: "day" } }),
       () => ({
         name: "show_card",
         args: { type: "chart", title: "双 11 每天 ROAS", data: { kind: "line", x: { key: "date", label: "日期", type: "time" }, series: [{ key: "roas", label: "ROAS" }], rows: { $ref: "c0#/rows", map: { date: "/group/date", roas: "/value" } } }, sources: [{ stepId: "c0" }] },
@@ -149,7 +149,7 @@ const SCRIPTS: { name: string; input: string; steps: Step[] }[] = [
   {
     name: "relative-period-grouped",
     input: "最近 7 天各广告活动的花费",
-    steps: [() => ({ name: "compute_metric", args: { metric: "spend", period: "last_7_days", groupBy: ["campaign"] } })],
+    steps: [() => ({ name: "compute_metric", args: { metric: "spend", periodKind: "rolling", period: "last_7_days", periodQuote: "最近 7 天", groupBy: ["campaign"] } })],
   },
 ];
 
@@ -250,11 +250,11 @@ test("同名几件按主推记录选了一件：details 列出其余同名的几
   );
 });
 
-test("用户问主推、compute_metric 没加筛选：details 写自动按主推那件算（auto）", async () => {
+test("compute_metric 声明 filters.featured: true：details 写按主推记录换成那件（filter）", async () => {
   const s = script("featured-auto");
   const { details } = await runScript(s.input, s.steps);
   const f = details.c0?.featured;
-  assert.equal(f?.via, "auto", JSON.stringify(details.c0));
+  assert.equal(f?.via, "filter", JSON.stringify(details.c0));
   assert.equal(f.picked[0].title, REGINA);
   assert.equal(f.record.type, "本月主推");
 });
@@ -305,7 +305,7 @@ test("按记录认出黑色那件后点「改」：GET /ontology/same-name 只�
 test("同名几件里按记录选了黑色、按它算库存出卡：「怎么算的」的范围里商品带链接名，看得出是哪件", async () => {
   const { seen, details } = await runScript(`主推商品「${REGINA}」现在库存怎么样？`, [
     () => ({ name: "resolve_entity", args: { text: REGINA, type: "product", context: `主推商品「${REGINA}」现在库存怎么样？` } }),
-    (prev) => ({ name: "compute_metric", args: { metric: "stock_units", period: SEP, filters: { product: oidOf(prev) } } }),
+    (prev) => ({ name: "compute_metric", args: { metric: "stock_units", periodKind: "calendar", period: SEP, filters: { product: oidOf(prev) } } }),
     () => ({ name: "show_card", args: { type: "kpi", title: "主推商品可售库存", data: { items: [{ label: "可售库存", value: { $ref: "c1#/total/value" } }] }, sources: [{ stepId: "c1" }] } }),
   ]);
   assert.equal(seen.length, 3);
@@ -344,24 +344,28 @@ test("真实复测 r2：同名的 3 个 Meta 活动按活动分组——状态�
 });
 
 test("真实复测 r3 q7：上周、本周两列引用挂反——show_card 当场退回，写明每一列该引用哪次计算；改对后重发通过核对", async () => {
-  const table = (last: string, cur: string) => ({
-    name: "show_card",
-    args: {
-      type: "table",
-      title: "上周与本周每日花费",
-      data: { columns: [{ key: "d", label: "星期", type: "text" }, { key: "last", label: "上周", type: "currency" }, { key: "this", label: "本周", type: "currency" }], rows: [{ d: "周一", last: { $ref: `${last}#/rows/0/value` }, this: { $ref: `${cur}#/rows/0/value` } }] },
-      sources: [{ stepId: "c0" }, { stepId: "c1" }],
-    },
-  });
+  // 模型按列的意思声明期间（上周 = c1 那次的期间、本周 = c0 那次的期间）、这一行是哪一天（语言无关设计 WP5：不再从列名「上周 / 本周」猜）
+  const table = (last: string, cur: string) => (prev: { id: string; content: string }[]) => {
+    const period = (id: string) => jsonOf(prev.find((x) => x.id === id)!.content).period;
+    return {
+      name: "show_card",
+      args: {
+        type: "table",
+        title: "上周与本周每日花费",
+        data: { columns: [{ key: "d", label: "星期", type: "text" }, { key: "last", label: "上周", type: "currency", period: period("c1") }, { key: "this", label: "本周", type: "currency", period: period("c0") }], rows: [{ d: "周一", _date: period("c1").from, last: { $ref: `${last}#/rows/0/value` }, this: { $ref: `${cur}#/rows/0/value` } }] },
+        sources: [{ stepId: "c0" }, { stepId: "c1" }],
+      },
+    };
+  };
   const { seen } = await runScript("按星期几对比上周和本周每天的花费", [
     () => ({ name: "compute_metric", args: { metric: "spend", period: "this_week", groupBy: ["date"], grain: "day" } }),
     () => ({ name: "compute_metric", args: { metric: "spend", period: "last_week", groupBy: ["date"], grain: "day" } }),
-    () => table("c0", "c1"),
-    () => table("c1", "c0"),
+    table("c0", "c1"),
+    table("c1", "c0"),
   ]);
-  assert.match(seen[2].content, /列名写的时间和引用的那次计算的期间对不上/);
-  assert.match(seen[2].content, /「上周」这一列引用的是 c0（期间 [\d/–]+），应该引用 c1/);
-  assert.match(seen[2].content, /「本周」这一列引用的是 c1（期间 [\d/–]+），应该引用 c0/);
+  assert.match(seen[2].content, /Declared fields need fixing/);
+  assert.match(seen[2].content, /data\.rows\[0\]\.last \(mismatch\): "上周" declares period [\d-]+\.\.[\d-]+ but row 0's \$ref c0#\/rows\/0\/value is (a value for )?[\d.-]+\. c1 is [\d.-]+ — reference that computation/);
+  assert.match(seen[2].content, /data\.rows\[0\]\.this \(mismatch\): "本周" declares period [\d-]+\.\.[\d-]+ but row 0's \$ref c1#\/rows\/0\/value is (a value for )?[\d.-]+\. c0 is [\d.-]+ — reference that computation/);
   assert.match(seen[3].content, /已展示卡片「上周与本周每日花费」/);
 });
 
@@ -399,8 +403,8 @@ test("真实复测 r4 q4b：真不能分的维度报错时，可选维度附上�
 test("真实复测 r4 q4b：模型连续换参数试、每次都是新的报错——不算重复、不收尾，后面照常算数出卡", async () => {
   const bad = ["color", "colour", "size", "material", "style", "season"];
   const { seen } = await runScript("主推的那款 Regina Pro 短靴，各个颜色里现在库存怎么样？", [
-    ...bad.map((g) => () => ({ name: "compute_metric", args: { metric: "stock_units", period: "today", groupBy: [g] } })),
-    () => ({ name: "compute_metric", args: { metric: "stock_units", period: "today", groupBy: ["product"], filters: { handle: { in: ACTIVE_REGINA } } } }),
+    ...bad.map((g) => () => ({ name: "compute_metric", args: { metric: "stock_units", periodKind: "calendar", period: "today", groupBy: [g] } })),
+    () => ({ name: "compute_metric", args: { metric: "stock_units", periodKind: "calendar", period: "today", groupBy: ["product"], filters: { handle: { in: ACTIVE_REGINA } } } }),
     () => ({ name: "show_card", args: { type: "kpi", title: "Regina Pro 各配色可售库存", data: { items: [{ label: "可售库存", value: { $ref: "c6#/total/value" } }] }, sources: [{ stepId: "c6" }] } }),
   ]);
   assert.equal(seen.length, 8, seen.map((s) => s.content.slice(0, 60)).join("\n"));
@@ -431,7 +435,7 @@ test("真实复测 r5 q4b：按「商品名称」分组把同名的几件合成�
 
 test("真实复测 r5 q4b：卡片有没出处的数，下一张只把那一列删掉——结果里提醒问题没解决，要改成引用正确的计算", async () => {
   const { seen } = await runScript("主推的那款 Regina Pro 短靴，各个颜色里现在库存怎么样？", [
-    () => ({ name: "compute_metric", args: { metric: "stock_units", period: "today", groupBy: ["product_title"] } }),
+    () => ({ name: "compute_metric", args: { metric: "stock_units", periodKind: "calendar", period: "today", groupBy: ["product_title"] } }),
     () => ({ name: "show_card", args: { type: "table", title: "各配色可售库存", data: { columns: [{ key: "c", label: "配色", type: "text" }, { key: "n", label: "可售库存", type: "number" }], rows: [{ c: "黑色", n: 2583 }, { c: "黑红", n: 1370 }] }, sources: [{ stepId: "c0" }] } }),
     () => ({ name: "show_card", args: { type: "table", title: "各配色库存现状", data: { columns: [{ key: "c", label: "配色", type: "text" }, { key: "t", label: "最紧尺码", type: "text" }], rows: [{ c: "黑色", t: "22cm" }, { c: "黑红", t: "23cm" }] } } }),
   ]);
@@ -445,7 +449,7 @@ test("真实复测 r5 q4b：回答里有自己加总出来、结果里找不到�
   model.setScript("trust-model", (i: ScriptInput) => {
     seenUser.push(i.lastUser);
     if (/cannot be found in any result fetched in this run/.test(i.lastUser)) return { text: "黑色 2,583 件，黑红 1,341 件（可售库存 · 自有口径 v1）。" };
-    if (!i.toolResults.length) return { calls: [{ id: "c0", name: "compute_metric", args: { metric: "stock_units", period: "today", groupBy: ["product"], filters: { handle: { in: ["boots-reginapro-black", "boots-reginapro-blackrubyred"] } } } }] };
+    if (!i.toolResults.length) return { calls: [{ id: "c0", name: "compute_metric", args: { metric: "stock_units", periodKind: "calendar", period: "today", groupBy: ["product"], filters: { handle: { in: ["boots-reginapro-black", "boots-reginapro-blackrubyred"] } } } }] };
     computed = i.toolResults[0].content;
     return { text: "黑色 2,583 件，黑红 1,370 件（可售库存 · 自有口径 v1）。" };
   });
@@ -474,14 +478,14 @@ test("真实复测 r5 q4b：回答里有自己加总出来、结果里找不到�
 // ---------------------------------------------------------------- 真实复测 r6 q9：「主推那款每个颜色的库存加起来」
 // 用户这句话没说「每个颜色 / 加起来」时（说了的见下面 r8）：照旧只给主推那件，说明里提醒同名可能还有别的几件
 test("真实复测 r6 q9：resolve_entity 按主推记录（写了链接名）认出一件：说明里写同名可能还有其他颜色，问各颜色 / 加起来时先按名称找全、按商品分组", async () => {
-  const { seen } = await runScript("主推那款的库存一共多少件？", [() => ({ name: "resolve_entity", args: { text: "主推商品", context: "主推那款的库存一共多少件？" } })]);
+  const { seen } = await runScript("主推那款的库存一共多少件？", [() => ({ name: "resolve_entity", args: { text: "主推商品", featured: true, context: "主推那款的库存一共多少件？" } })]);
   const note = jsonOf(seen[0].content).note as string;
   assert.match(note, /直接用它的 _oid 算/);
   assert.match(note, /同名的可能还有其他几件（例如别的颜色）：用户问「每个颜色 \/ 所有颜色 \/ 每一件 \/ 加起来」时，先用 resolve_entity 按名称「\[Regina Pro\][^」]*」把同名的几件找全，再按「product」分组算/);
 });
 
 test("真实复测 r6 q9：同名几件里按主推记录选了一件（这时同名的几件都在手上）：说明里列出其余几件和它们的 _oid，问各颜色时按商品分组算合计", async () => {
-  const { seen } = await runScript(`主推的「${REGINA}」还有多少件？`, [() => ({ name: "resolve_entity", args: { text: REGINA, type: "product", context: `主推的「${REGINA}」还有多少件？` } })]);
+  const { seen } = await runScript(`主推的「${REGINA}」还有多少件？`, [() => ({ name: "resolve_entity", args: { text: REGINA, type: "product", featured: true, context: `主推的「${REGINA}」还有多少件？` } })]);
   const v = jsonOf(seen[0].content);
   const others = (v.candidates as any[]).slice(1).filter((c) => c.exact);
   assert.ok(others.length >= 2, JSON.stringify(v.candidates.map((c: any) => c.detail)));
@@ -529,7 +533,7 @@ test("真实复测 r7 q7：正文数字的重写后又冒出新的找不到出�
   model.setScript("trust-model", (i: ScriptInput) => {
     seenUser.push(i.lastUser);
     if (/cannot be found in any result fetched in this run/.test(i.lastUser)) return { text: ++n === 1 ? "黑色 2,583 件，黑红 1,350 件（可售库存 · 自有口径 v1）。" : "黑色 2,583 件，黑红 1,341 件（可售库存 · 自有口径 v1）。" };
-    if (!i.toolResults.length) return { calls: [{ id: "c0", name: "compute_metric", args: { metric: "stock_units", period: "today", groupBy: ["product"], filters: { handle: { in: ["boots-reginapro-black", "boots-reginapro-blackrubyred"] } } } }] };
+    if (!i.toolResults.length) return { calls: [{ id: "c0", name: "compute_metric", args: { metric: "stock_units", periodKind: "calendar", period: "today", groupBy: ["product"], filters: { handle: { in: ["boots-reginapro-black", "boots-reginapro-blackrubyred"] } } } }] };
     return { text: "黑色 2,583 件，黑红 1,370 件（可售库存 · 自有口径 v1）。" };
   });
   invalidateLiveCache(ws);
@@ -547,7 +551,7 @@ test("真实复测 r7 q7：正文数字的重写后又冒出新的找不到出�
 });
 
 test("真实复测 r7 q7：本周只算到今天——说明里写后面几天「还没到」，不是没取到", async () => {
-  const { seen } = await runScript("本周每天花了多少？", [() => ({ name: "compute_metric", args: { metric: "spend", period: "this_week", groupBy: ["date"], grain: "day" } })]);
+  const { seen } = await runScript("本周每天花了多少？", [() => ({ name: "compute_metric", args: { metric: "spend", periodKind: "calendar", period: "this_week", groupBy: ["date"], grain: "day" } })]);
   const v = jsonOf(seen[0].content);
   const notes = (v.answerNotes as string[]).join("\n");
   const sevenDays = Math.round((Date.parse(v.period.to) - Date.parse(v.period.from)) / 86_400_000) + 1 === 7;
@@ -561,9 +565,9 @@ const sameNameOids = async () => {
   return ["boots-reginapro-black", "boots-reginapro-blackrubyred", "boots-reginapro-brown", "boots-reginapro-richgreygreen"].map((h) => objectId(ws, "product", h));
 };
 
-test("真实复测 r8 q9：用户问「每个颜色的库存加起来」、resolve_entity 按主推记录认出一件——这一轮的范围直接给同名的全部几件，说明写按商品分组、filters 写这几件", async () => {
-  const q = "主推那款每个颜色的库存加起来一共多少件？";
-  const { seen, details } = await runScript(q, [() => ({ name: "resolve_entity", args: { text: "主推商品", context: q } })]);
+test("真实复测 r8 q9：用户要各颜色合计（声明 scope: all_variants，任何语言）、resolve_entity 按主推记录认出一件——范围直接给同名的全部几件，说明写按商品分组、filters 写这几件", async () => {
+  const q = "모든 색상 재고 합계 (주력 상품)";
+  const { seen, details } = await runScript(q, [() => ({ name: "resolve_entity", args: { text: "주력 상품", featured: true, scope: "all_variants", context: q } })]);
   const v = jsonOf(seen[0].content);
   const oids = await sameNameOids();
   assert.deepEqual(new Set((v.candidates as any[]).map((c) => c._oid)), new Set(oids));
@@ -575,31 +579,31 @@ test("真实复测 r8 q9：用户问「每个颜色的库存加起来」、resol
   assert.ok(details.c0, "details 照旧记了按哪条记录认的");
 });
 
-test("真实复测 r8 q9：按名称找同名几件、用户问各颜色合计——范围同样是全部几件；只问主推那件（「一共多少件」）时不变", async () => {
-  const q = `主推的「${REGINA}」每个颜色加起来多少件？`;
-  const { seen } = await runScript(q, [() => ({ name: "resolve_entity", args: { text: REGINA, type: "product", context: q } })]);
+test("真实复测 r8 q9：按名称找同名几件、声明了各颜色合计——范围同样是全部几件；没声明 scope（只问主推那件）时不变；用户原话里的「每个颜色」不再起作用", async () => {
+  const q = `stock de todos los colores del producto estrella「${REGINA}」`;
+  const { seen } = await runScript(q, [() => ({ name: "resolve_entity", args: { text: REGINA, type: "product", featured: true, scope: "all_variants", context: q } })]);
   const v = jsonOf(seen[0].content);
   assert.equal(v.scope, "same_name");
   assert.match(v.note, /范围是同名的全部 4 件/);
-  const plain = await runScript("主推那款一共多少件？", [() => ({ name: "resolve_entity", args: { text: "主推商品", context: "主推那款一共多少件？" } })]);
+  const plain = await runScript("主推那款每个颜色加起来一共多少件？", [() => ({ name: "resolve_entity", args: { text: "主推商品", featured: true, context: "主推那款每个颜色加起来一共多少件？" } })]);
   const pv = jsonOf(plain.seen[0].content);
   assert.equal(pv.scope, undefined);
   assert.equal(pv.candidates.length, 1);
 });
 
-test("真实复测 r8 q3b：用户说「最近 30 天」、模型传了换算好的具体日期——details 记下按「最近 30 天」换算的，「我替你做了这些选择」里列出来", async () => {
+test("真实复测 r8 q3b / 审计 #103：用户说「최근 30일」、模型传了换算好的具体日期并声明 periodQuote——details 记下用户原话，「我替你做了这些选择」照它写", async () => {
   const { resolvePeriod } = await import("../shared/ontology/time.ts");
   const p = resolvePeriod("last_30_days", "Asia/Shanghai");
-  const q = "最近 30 天每天的 ROAS 是多少？";
-  const { seen, details } = await runScript(q, [() => ({ name: "compute_metric", args: { metric: "platform_roas", period: { from: p.from, to: p.to }, groupBy: ["date"], grain: "day" } })]);
+  const q = "최근 30일 매일 ROAS는?";
+  const { seen, details } = await runScript(q, [() => ({ name: "compute_metric", args: { metric: "platform_roas", period: { from: p.from, to: p.to }, periodKind: "rolling", periodQuote: "최근 30일", groupBy: ["date"], grain: "day" } })]);
   const d = details.c0;
-  assert.equal(d?.period?.saidAs, "last_30_days", JSON.stringify(d?.period));
-  const periods = assumptionsOf([{ id: "c0", tool: "compute_metric", args: { metric: "platform_roas", period: { from: p.from, to: p.to } }, result: seen[0].content, details: d, ok: true }] as never).filter((a: any) => a.kind === "period") as any[];
+  assert.equal(d?.period?.quote, "최근 30일", JSON.stringify(d?.period));
+  const periods = assumptionsOf([{ id: "c0", tool: "compute_metric", args: { metric: "platform_roas", periodKind: "calendar", period: { from: p.from, to: p.to } }, result: seen[0].content, details: d, ok: true }] as never).filter((a: any) => a.kind === "period") as any[];
   assert.equal(periods.length, 1);
-  assert.equal(periods[0].arg, "last_30_days");
-  // 用户没说相对期间：不记
-  const plain = await runScript("9 月每天的 ROAS 是多少？", [() => ({ name: "compute_metric", args: { metric: "platform_roas", period: SEP, groupBy: ["date"], grain: "day" } })]);
-  assert.equal(plain.details.c0?.period?.saidAs, undefined);
+  assert.equal(periods[0].quote, "최근 30일");
+  // 没声明用户的说法：不记
+  const plain = await runScript("9 月每天的 ROAS 是多少？", [() => ({ name: "compute_metric", args: { metric: "platform_roas", periodKind: "calendar", period: SEP, groupBy: ["date"], grain: "day" } })]);
+  assert.equal(plain.details.c0?.period?.quote, undefined);
 });
 
 // ---------------------------------------------------------------- 真实复测 r9
@@ -614,7 +618,7 @@ test("真实复测 r9 q8：正文「周五 X」而 X 是周六的数——补一
     model.setScript("trust-model", (i: ScriptInput) => {
       seenUser.push(i.lastUser);
       if (/cannot be found in any result fetched in this run/.test(i.lastUser)) return { text: "好的，已按每天的结果重写。" };
-      if (!i.toolResults.length) return { calls: [{ id: "c0", name: "compute_metric", args: { metric: "spend", period: NOV, groupBy: ["date"], grain: "day" } }] };
+      if (!i.toolResults.length) return { calls: [{ id: "c0", name: "compute_metric", args: { metric: "spend", periodKind: "calendar", period: NOV, groupBy: ["date"], grain: "day" } }] };
       const rows = jsonOf(i.toolResults[0].content).rows as { group: { date: string }; value: number }[];
       const of = (date: string) => rows.find((r) => r.group.date === date)!;
       const fmt = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -638,33 +642,32 @@ test("真实复测 r9 q8：正文「周五 X」而 X 是周六的数——补一
   }
 });
 
-test("真实复测 r9 q8 / q10：用户说「上周和上上周」、模型传了上上周的日期，或两周合成一段——details 记下按哪种说法换算的", async () => {
-  const { relativeRangeOf } = await import("../shared/ontology/time.ts");
+test("真实复测 r9 q8 / q10：用户说「上周和上上周」、模型传了具体日期——details 记下用户原话里说时间的字（periodQuote，任何语言）；对不上用户的话不记", async () => {
   const q = "用一张表对比：上周和上上周每天的花费";
-  const wbl = relativeRangeOf("week_before_last", "Asia/Shanghai", Date.now(), { weekStart: "monday" })!;
-  const lw = relativeRangeOf("last_week", "Asia/Shanghai", Date.now(), { weekStart: "monday" })!;
-  const one = await runScript(q, [() => ({ name: "compute_metric", args: { metric: "spend", period: wbl, groupBy: ["date"], grain: "day" } })]);
-  assert.equal(one.details.c0?.period?.saidAs, "week_before_last", JSON.stringify(one.details.c0?.period));
-  const both = await runScript(q, [() => ({ name: "compute_metric", args: { metric: "spend", period: { from: wbl.from, to: lw.to }, groupBy: ["date"], grain: "day" } })]);
-  assert.equal(both.details.c0?.period?.saidAs, "week_before_last+last_week");
+  const wbl = { from: "2026-10-05", to: "2026-10-11" };
+  const one = await runScript(q, [() => ({ name: "compute_metric", args: { metric: "spend", period: wbl, periodKind: "calendar", periodQuote: "上上周", groupBy: ["date"], grain: "day" } })]);
+  assert.equal(one.details.c0?.period?.quote, "上上周", JSON.stringify(one.details.c0?.period));
+  const both = await runScript(q, [() => ({ name: "compute_metric", args: { metric: "spend", period: wbl, periodKind: "calendar", periodQuote: "the last two weeks", groupBy: ["date"], grain: "day" } })]);
+  assert.equal(both.details.c0?.period?.quote, undefined, "翻译 / 改写不算用户原话");
 });
+
 
 // ---------------------------------------------------------------- 真实复测 r10
 test("真实复测 r10 q10：卡片引用的编号抄成了设置任务标题那一步——这一轮只有一次计算和列名的期间对得上，服务端自动对正，卡片核对通过、结果里写明", async () => {
   const { seen, details } = await runScript("双 11 每天花了多少，列成表", [
     () => ({ name: "set_task_title", args: { doing: "正在查每天花费", done: "查好了每天花费" } }),
-    () => ({ name: "compute_metric", args: { metric: "spend", period: NOV, groupBy: ["date"], grain: "day" } }),
+    () => ({ name: "compute_metric", args: { metric: "spend", periodKind: "calendar", period: NOV, groupBy: ["date"], grain: "day" } }),
     () => ({
       name: "show_card",
       args: {
         type: "table",
         title: "双 11 每天花费",
-        data: { columns: [{ key: "d", label: "日期", type: "text" }, { key: "v", label: "花费 11/1–11/11", type: "currency" }], rows: [0, 1, 2].map((i) => ({ d: `11/${i + 1}`, v: { $ref: `c0#/rows/${i}/value` } })) },
+        data: { columns: [{ key: "d", label: "日期", type: "text" }, { key: "v", label: "花费 11/1–11/11", type: "currency", period: NOV }], rows: [0, 1, 2].map((i) => ({ d: `11/${i + 1}`, v: { $ref: `c0#/rows/${i}/value` } })) },
         sources: [{ stepId: "c0" }],
       },
     }),
   ]);
-  assert.match(seen[2].content, /已按列名的期间自动对正：c0 → c1（「花费 11\/1–11\/11」）/);
+  assert.match(seen[2].content, /已按声明的期间自动对正：c0 → c1（「花费 11\/1–11\/11」）/);
   assert.match(seen[2].content, /数字核对：\d+ 个全部有出处/);
   const card = details.c2?.card;
   assert.deepEqual(card?.realigned?.map((r: any) => [r.from, r.to]), [["c0", "c1"]]);
@@ -675,7 +678,7 @@ test("真实复测 r10 q10：卡片引用的编号抄成了设置任务标题那
 test("真实复测 r11 q7：具体日期的结束日在今天之后——截到今天，结果说明写明，details 记下原本写到哪天", async () => {
   const { resolvePeriod, addDays } = await import("../shared/ontology/time.ts");
   const today = resolvePeriod("today", "Asia/Shanghai").to;
-  const { seen, details } = await runScript("本周每天花了多少？", [() => ({ name: "compute_metric", args: { metric: "spend", period: { from: addDays(today, -2), to: addDays(today, 3) }, groupBy: ["date"], grain: "day" } })]);
+  const { seen, details } = await runScript("本周每天花了多少？", [() => ({ name: "compute_metric", args: { metric: "spend", periodKind: "calendar", period: { from: addDays(today, -2), to: addDays(today, 3) }, groupBy: ["date"], grain: "day" } })]);
   const v = jsonOf(seen[0].content);
   assert.equal(v.period.to, today);
   assert.equal(details.c0?.period?.clippedFrom, addDays(today, 3));
@@ -683,7 +686,7 @@ test("真实复测 r11 q7：具体日期的结束日在今天之后——截到�
 });
 
 test("真实复测 r11：「范围」里的筛选值写业务名——平台选项 meta 写成 Meta", async () => {
-  const { details } = await runScript("9 月 Meta 花了多少？", [() => ({ name: "compute_metric", args: { metric: "spend", period: SEP, filters: { platform: "meta" } } })]);
+  const { details } = await runScript("9 月 Meta 花了多少？", [() => ({ name: "compute_metric", args: { metric: "spend", periodKind: "calendar", period: SEP, filters: { platform: "meta" } } })]);
   const f = (details.c0?.filters ?? []) as { key: string; values: string[] }[];
   const platform = f.find((x) => x.key === "platform");
   assert.ok(platform, JSON.stringify(f));
@@ -705,8 +708,8 @@ test("两期逐行对比：出表格卡片时结果里写逐行对比的事实�
       seenUser.push(i.lastUser);
       if (/contradict the card's row-by-row comparison/.test(i.lastUser)) return { text: "本周一、周三比上周低，周二比上周高。" };
       const n = i.toolResults.length;
-      if (n === 0) return { calls: [{ id: "c0", name: "compute_metric", args: { metric: "spend", period: { from: "2026-11-02", to: "2026-11-04" }, groupBy: ["date"], grain: "day" } }] };
-      if (n === 1) return { calls: [{ id: "c1", name: "compute_metric", args: { metric: "spend", period: { from: "2026-11-09", to: "2026-11-11" }, groupBy: ["date"], grain: "day" } }] };
+      if (n === 0) return { calls: [{ id: "c0", name: "compute_metric", args: { metric: "spend", periodKind: "calendar", period: { from: "2026-11-02", to: "2026-11-04" }, groupBy: ["date"], grain: "day" } }] };
+      if (n === 1) return { calls: [{ id: "c1", name: "compute_metric", args: { metric: "spend", periodKind: "calendar", period: { from: "2026-11-09", to: "2026-11-11" }, groupBy: ["date"], grain: "day" } }] };
       if (n === 2)
         return {
           calls: [
@@ -716,7 +719,10 @@ test("两期逐行对比：出表格卡片时结果里写逐行对比的事实�
               args: {
                 type: "table",
                 title: "上周与本周每天花费",
-                data: { columns: [{ key: "d", label: "星期", type: "text" }, { key: "last", label: "上周", type: "currency" }, { key: "this", label: "本周", type: "currency" }], rows: ["周一", "周二", "周三"].map((d, k) => ({ d, last: { $ref: `c0#/rows/${k}/value` }, this: { $ref: `c1#/rows/${k}/value` } })) },
+                data: {
+                  columns: [{ key: "d", label: "星期", type: "text" }, { key: "last", label: "上周", type: "currency", period: { from: "2026-11-02", to: "2026-11-04" } }, { key: "this", label: "本周", type: "currency", period: { from: "2026-11-09", to: "2026-11-11" } }],
+                  rows: ["周一", "周二", "周三"].map((d, k) => ({ d, _date: `2026-11-0${2 + k}`, last: { $ref: `c0#/rows/${k}/value` }, this: { $ref: `c1#/rows/${k}/value` } })),
+                },
                 sources: [{ stepId: "c0" }, { stepId: "c1" }],
               },
             },
@@ -753,7 +759,7 @@ test("懂你：ROAS 最差的 3 个——没有转化的活动不比，结果写
     add("23850000000993", "有转化 丙", 300, 900);
     add("23850000000994", "没转化 丁", 600, 0);
     invalidateLiveCache(ws);
-    const { seen, details } = await runScript("双 11 ROAS 最差的 3 个活动", [() => ({ name: "compute_metric", args: { metric: "platform_roas", period: NOV, groupBy: ["campaign"], order: "asc", limit: 3 } })]);
+    const { seen, details } = await runScript("双 11 ROAS 最差的 3 个活动", [() => ({ name: "compute_metric", args: { metric: "platform_roas", periodKind: "calendar", period: NOV, groupBy: ["campaign"], order: "asc", limit: 3 } })]);
     const v = jsonOf(seen[0].content);
     const names = (v.rows as any[]).map((r) => String(r.group.campaign?.title ?? r.group.campaign));
     assert.deepEqual(names, ["有转化 乙", "有转化 甲", "有转化 丙"]);
@@ -766,13 +772,13 @@ test("懂你：ROAS 最差的 3 个——没有转化的活动不比，结果写
     assert.deepEqual(details.c0?.sample, sampleInfo);
     // 用户要看全部
     invalidateLiveCache(ws);
-    const all = await runScript("把没有转化的也算进来", [() => ({ name: "compute_metric", args: { metric: "platform_roas", period: NOV, groupBy: ["campaign"], order: "asc", limit: 3, sample: "all" } })]);
+    const all = await runScript("把没有转化的也算进来", [() => ({ name: "compute_metric", args: { metric: "platform_roas", periodKind: "calendar", period: NOV, groupBy: ["campaign"], order: "asc", limit: 3, sample: "all" } })]);
     const va = jsonOf(all.seen[0].content);
     assert.equal(va.sample, undefined);
     assert.equal(va.rows[0].value, 0);
     // 普通合计（不排名）：不受影响
     invalidateLiveCache(ws);
-    const plain = await runScript("双 11 各活动的 ROAS", [() => ({ name: "compute_metric", args: { metric: "platform_roas", period: NOV, groupBy: ["campaign"] } })]);
+    const plain = await runScript("双 11 各活动的 ROAS", [() => ({ name: "compute_metric", args: { metric: "platform_roas", periodKind: "calendar", period: NOV, groupBy: ["campaign"] } })]);
     assert.equal(jsonOf(plain.seen[0].content).sample, undefined);
   } finally {
     fake.meta.campaigns.splice(0, Infinity, ...saved.campaigns);
@@ -796,7 +802,7 @@ test("懂你：排除了没有转化的活动——不按回答的字眼强制�
       model.setScript("trust-model", (i: ScriptInput) => {
         seenUser.push(i.lastUser);
         if (/this ranking compared only meaningful/.test(i.lastUser)) return { text: "最差的是有转化 乙（另有几个活动花了钱、没有转化，没放进比较）。" };
-        if (!i.toolResults.length) return { calls: [{ id: "c0", name: "compute_metric", args: { metric: "platform_roas", period: NOV, groupBy: ["campaign"], order: "asc", limit: 3 } }] };
+        if (!i.toolResults.length) return { calls: [{ id: "c0", name: "compute_metric", args: { metric: "platform_roas", periodKind: "calendar", period: NOV, groupBy: ["campaign"], order: "asc", limit: 3 } }] };
         return { text: answer };
       });
       invalidateLiveCache(ws);

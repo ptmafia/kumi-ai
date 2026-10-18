@@ -332,13 +332,25 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行带上内置
 
 ## 个人信息打码（模型看到之前）
 
-手机号（中国大陆 11 位、带 + 的国际电话）、邮箱、18 位身份证号在交给模型之前打码（`shared/pii-text.ts`：手机 / 电话留后 4 位，邮箱留首字母与域名，身份证 `***`；表格按列名整列打码，姓名不打）。覆盖范围：
-- 读资产的工具：`read_reference`、`query_table`、`search_assets`、`read_attachment`（工具里打码）；`@` 引用内联的正文（`references.ts`）；
-- 这条消息内联的文本附件正文（`uploads.ts` 的 `attachmentsBlock`）；
+手机号（中国大陆 11 位、带 + 的国际电话）、邮箱、18 位身份证号，以及写法明确、校验位对得上的巴西 CPF（`123.456.789-09`）与韩国주민등록번호（`900101-1234567`）在交给模型之前打码（`shared/pii-text.ts`：手机 / 电话留后 4 位，邮箱留首字母与域名，证件号 `***`）。表格按列打码，列的档位与上传时同一套（见下「列的个人信息（WP3）」）：联系方式留一小段，证件号 / 生日这类数字形状的身份信息与敏感信息全打，名字形状的不打（问「金卡会员是谁」要用到），决策服务这次没答的列逐格按格式打码。覆盖范围：
+- 读资产的工具：`read_reference`、`query_table`、`search_assets`、`read_attachment`（工具里打码；表格结果先问决策服务 `readMasks`，`valueCounts` / `columnStats` 去掉整列打码的列）；`@` 引用内联的正文（`references.ts`）；
+- 这条消息内联的文本附件正文（`uploads.ts` 的 `attachmentsBlock`）：CSV / TSV 有要打码的列时按列打码后重新写成 CSV / TSV 再内联（统计不含整列打码的列），没有时照原文内联、只按整段文字的格式打码；表格附件一保存就先问一次决策服务（`prefetchUploadPii`：会话里预上传 `POST /sessions/:id/uploads`、首页 `POST /uploads`、随消息发的 `files` 和运行准备同时发），内联时多半命中缓存；
 - MCP 工具结果、沙箱 `bash` / `read` 的输出、`edit` 结果里的 diff：统一的 afterTool（`server/engine/durable/external.ts` 的 `maskExternalResult`，只改文字块与 `details`，图片不动；沙箱里的文件本身不改，模型读到的是打码后的样子）。沙箱 `edit` 是原生 edit 的同名包装（`server/engine/sandbox.ts` 的 `maskAwareEditTool`）：`oldText` 带打码段（`***5678`、`l***@example.com`、`***`）且原文里对不上时，按 `shared/pii-text.ts` 的 `unmaskInText` 在原文里找唯一对应、打码后正好相等的那一段换上，`newText` 里同样的打码段换回原值（`unmaskWith`）；对上不止一处时报错让模型多带上下文。原值只在服务端这次替换里用，不回给模型。没选「只对外部数据附件打码」：沙箱里由附件派生的文件同样带个人信息，按来源判断会漏；
 - 本体对象读出按属性的 `pii` 打码（见「本体」）；
 - 运行追踪的错误文本（`spans.error`，`server/engine/telemetry.ts` 的 `recordSpan`）、结构化日志的错误字段（`server/log.ts`，`err` / `error`）、服务端直接 `console.warn` / `console.error` 的报错（启动时 `maskConsoleErrors` 包一层）：密钥脱敏之外同样打码（安全复审 Q）。
 不在范围：系统集成动作的原始返回（`int_*`，本体实时查询按属性打码）、HTTP 自定义工具的返回、模型自己写出的文字。门槛 I07（文件里的手机号在回答里打码）的含义不变。
+
+### 列的个人信息（WP3，审计 #6 #11 #65 #104）
+
+一列是不是个人信息，取三个来源的并集、只升不降（`shared/pii-columns.ts`，档位 none < 未判定 < contact < identity < sensitive；本体属性里 identity 存成 `personal`）：
+1. **规则（快路）**：列名词表（画像 `build/profile.ts` 的 `piiByName`、读表格的 `pii-text.ts` 的 `personalColumn`、属性名 `classify.ts` 的 `nameLooksPersonal`）与值的格式（`shared/pii-formats.ts`：电话用 libphonenumber-js——带 + 的按国际号码认，本地写法先按工作空间时区对应的地区、再按产品覆盖的地区认，要求号码类型是手机 / 固话、要加 0 的地区以 0 开头、不加 0 的地区有分隔，三位一组的写法只认手机号，日期样子的不算；原来的大陆手机号、日式、带 + 的写法照旧算；证件号按校验位 / 日期结构认：中国 18 位身份证、CPF、주민등록번호、印尼 NIK）。命中即确定；没命中不代表不是。
+2. **决策服务 `pii_columns`**（默认 on，`server/ontology/pii-columns.ts` 的 `piiOfColumns`）：一张表一次，每列一道题，只给表头和样本形状（`valueShape`：数字 → #，拉丁字母 → A / a，其他文字按文字系统写代表字，不给原值）；超过 40 列分几次同时问；按「表头 + 形状」逐列缓存（进程内 4000 列，只缓存答出来的），同一张表同时问只发一次。
+3. **模型声明**：`propose_type_from_data` 的 `columns[].pii`（none / contact / identity / sensitive）。
+
+**未判定**：开关 on、决策服务这一次没答（超时 / 出错 / 取消 / 这一列没答案），规则和声明也都没说是——按安全一侧处理：上传导入前照常要所有者同意并列出这些列（`PiiColumn.level = "unverified"`，同意书多一行「这次没能确认是不是个人信息的列」）；读附件 / 内联附件逐格按格式打码；自动应用的新属性改为评审。没有决策服务（部署里没配分类器，`unavailable`）不算未判定，和原来一样只看规则与声明；`KUMI_DECIDE_PII_COLUMNS=shadow` 照常问、只记录，`off` 不问。执行导入（`runImport`）时不因未判定挡住（发起 / 同意时已经核过）。
+
+用到的地方：上传导入（`server/ontology/import.ts` 的 `analyze` → `profileTable({ pii })`：像个人信息的列要所有者同意，敏感列不导入）；`propose_type_from_data`（`scratch-tools.ts`：决策服务 ∪ 声明，长出的属性标 `pii`）；读附件 / 资产表格与内联附件（见上）；自动应用（`auto-apply.ts`：新增、没标 `pii` 的属性按「标题（名字）+ 样例形状」问决策服务，像个人信息或没答的经 `ClassifyOptions.piiLooks` 改为评审，`piiLooksForAdds`）。集成样本（`sample.ts` 的平台字段）仍只按列名与格式。真实召回：`server/evals/multilingual/run-pii-tables.ts`（11 种语言各一张上传表、两轮）个人信息列 92 / 92、非个人信息列误报 0 / 60，单靠规则 de 16.7%、es 20%、ko 42.9%；评估集 E-decide-pii 见「决策服务（WP1）」。
+已知限制：沙箱 `bash` / `read` 读原文件、MCP 结果只按整段文字的格式打码（本地写法的电话在整段文字里不认，免得把文字里的数字误打）。
 
 ## 工作空间资产：按意图检索与读取
 
@@ -856,8 +868,16 @@ gettext 式：中文源文案就是键——前端 `t("删除「{name}」？", {
   - 口径题的选择与保存（`shared/ontology/build/choice-check.ts`）：每个选项对应算法——`x-kumi-binds.previewRef` → 那次试算的 `metricFormula`，`{ on, agg, property, filter }` → 分母（比率）/ 度量的结构键，都没有时按数字找算出了它的试算（`backedFormulas`）。这批保存的指标没有一个和用户选的对上、却有一个和没选的某项对上，才退回；选的那项没有算法可比（组合选项、没声明也没试算）不退。不再按题目和指标标题的公共片段把题和指标挂钩。
   - 分群（`server/ontology/build/segment-period.ts`）：`window` 加 `"cumulative"`（`SegmentDef.window`、zod schema 同步；运行时取 metric() 默认期间时 cumulative 当没写）。条件只有沿关系的汇总、没有 `metric()` / `daysInRow()` 时必须声明 `cumulative`；声明了期间预设而条件是累计、或条件不含任何时间部分，退回；`cumulative` 却有不写期间的 `metric()` 也退回。不看标题里写的「上个月」。
   - 测试：`tests/lang-wp10-forms.test.ts`；审计例句 `tests/fixtures/lang-repro/wp10.json` 全部 `must_pass`（判法登记在 `tests/lang-wp2-repro.test.ts` 的 `wp10_*`）。
+- **卡片结构字段（WP5，审计 #2 #3 #27 #31 #35 #92 #105 #109）**：show_card 的列 / 系列 / 指标项声明 `period`（这一列是哪段时间）与 `field`（显示结果里的哪个字段），行带保留键 `_date`（这一行是哪一天）与 `_role: "total"`（合计行），卡片声明 `compare`（对比期间）、`limit` + `limitQuote`（Top N 与用户原话）、`highlights[]`（只定义结构，核对在 WP7），邮件卡片声明 `unsubscribeUrl`。核对在 `shared/cards/declared.ts`（`periodProblems`、`rowDateProblems`、`totalRowProblems`、`limitProblems`、`compareProblems`，`cardGroups` 给 WP6 / WP7 复用）与 `field-semantics.ts`（`fieldProblems`），问题都是 `DeclaredError`（加 `detail`），show_card 用 `cardDeclaredRefusal` 一次退回全部。能从引用确定性推出的声明不要模型写：period / field / `_date` 没写时由服务端补（`inferDeclarations`、`inferFields`，核对之后、解析卡片之前，补上的随卡片保存），推不出的不补也不要求；模型写了的才按声明核对。行没声明 `_date` 时按结构核对同一行各格子是不是同一天（两列都声明了期间时比在期间里的位置，`$calc` 和这一行自己的格子比），对不上才退回要 `_date`。`limitQuote` 只核对、不退回（`limitQuoteProblem`，记在 span）。副标题的「对比 …」由界面按 `ResolvedCard.compare` 写（`src/features/cards/CardView.tsx` 的 `subtitleText`），副标题文字不再删改。退订链接按结构认（平台占位符、`<a href>` / 地址里的 unsub / opt-out、`unsubscribeUrl`）。删掉的按文字规则：card-text 的 `labelTime` / `WORDS` / `rowWhen` / `WEEKDAYS` / `TOTAL_LABEL` / `topNMismatch`（运行保护的 Top N 重写一并去掉），field-semantics 的 `labelSemantic` 与列名词表，`comparison-claim.ts` 整个文件，channel-rules 的「退订 / 配信停止」词表；ref-align 按声明的期间与 field 自动对正。细节见 [CARDS.md](CARDS.md) §3「结构声明」。
 - 测试：`tests/lang-wp0-text.test.ts`、`tests/lang-wp0-declared.test.ts`（userQuote 覆盖 zh / en / ja / ko / es / de / fr / pt-BR / th / vi / id 与中英、日英、韩英、西英混写）、`tests/lang-wp0-normalize.test.ts`（审计 #88：resolve_entity 用「promocion verano」「Ha Noi Pop-up」「Munchen Store Opening」精确命中带重音的名字）。
 - **WP4 记忆写入与定义**：记忆的 `kind` / term / aliases / rule / flags 由模型在写入时声明，替掉了按中英日关键词认密码、别人隐私、业务数字、一次性请求的正则，以及从原文认「X 指 Y」、按词认「在问数」的正则（`intent-hints.ts` 的 DEFINITIONS / FORMAT_RULE / ASKS_NUMBER）；见「个人记忆」的「结构声明」。E-repro `tests/fixtures/lang-repro/wp4.json`（判法 `memory_reject` / `memory_definition` / `memory_format`），单测 `tests/lang-wp4-memory.test.ts`；稳定性 ML-memdef / ML-memunit / ML-memsecret / ML-memnum（es、ko，`scripts/stability/cases.mjs` 能力 4）。
+- **WP8 取数参数声明（审计 #10 #29 #59 #80 #81 #103 #112 #113 #128 #145 #146）**：取数时「用户说的是哪种期间、是不是主推那件、要不要同名几件、要分子还是分母、阈值、哪个口径、要不要记住」由模型在工具参数里声明，服务端确定性核对、按声明执行（`server/ontology/fetch-declared.ts`、`basis.ts`）；不再从用户原话里认（`weekWordOf` / weekFixed、`saysFeatured` / featuredAuto、`wantsAllVariants`、`basisFromText` / `BOTH` / `variantForms` 的词表、`persistIntent`、`perCapitaHit`、`saidTime`、`questionThresholds`、`relativePhrasesOf` / `saidAsOf` 已删）。
+  - `compute_metric`：预设期间的性质（自然周 / 滚动）与「用户说没说时间」由服务端从预设推出，模型不写（北极星：快）。`periodKind` 不在 schema 里，内部调用写了照样核对（和预设不一致退回 `mismatch`，服务端不再按原话改期间）；`periodQuote` 只在传具体日期时写（用户原话里说那段时间的字，对得上才写进「我替你做了这些选择」，不退回）；`defaultPeriod: true` 只在模型自己补默认期间时写，这时算出 0 才提醒「多半是时段不对」（没写按用户说了时间处理）。`filters.featured: true`（按今天生效的主推记录换成那件；本体里没有对得上的主推记录退回 `ref_unresolved`，不悄悄算全店；类型上真有 featured 属性时照常当筛选）、`scope: "all_variants"`（配 featured：同名几件都算上；不配 featured 退回）、`part`（numerator / denominator：结果多一项 `part { name, title, value, currency }`，卡片引用 `#/part/value`；不是比率退回）、`threshold { cmp, value }`（`thresholdCounts` 多 `cmp` / `matching`）、`basis`（字符串数组：族内口径全名 / 口径名 / platform·ours，几个 = 并列；schema 只用数组，anyOf 会让部分上游按 schema 约束生成时报 500）+ `basisQuote`、`rememberQuote`（写了就是要以后都按这个口径）。新参数说明都压到一句（compute_metric 的工具定义比 main 多约 250 tokens）。
+  - 口径闸 `basisGate`：多口径的指标，声明了 basis 要在族内；和本会话提问卡的选择 / 跳过、记忆里的偏好、没人能回答时的默认一致的直接算，否则要 `basisQuote` 对得上用户原话（模型不能替用户挑口径；没写退回 `missing`、对不上 `quote_not_found`）；没声明就看提问卡与记忆，都定不了返回现成的提问。`remember` 只在这次是用户定的口径、`rememberQuote` 对得上时写进个人记忆（结构 `preference` + `rule` = 口径全名，下次按结构认）。记忆偏好：先按结构认，没结构的旧记忆按本体里的叫法认（快路）。
+  - 隐藏提示：话里出现族的叫法（`familyTerms`，本体词汇的快路——没命中只是少一个提示，口径闸照样按指标名先问）时附上提问卡，并说明用户已指明口径（任何语言）就直接写 basis / basisQuote；比率的分子 / 分母提示（`measuresAsMetricParts`，快路，含词典译名）改成让模型写 `part`。
+  - `resolve_entity`：`featured: true`（或限定的类型就是主推记录）才按主推记录给对象 / 在同名里按记录选；`scope: "all_variants"` 才给同名全部几件。`query_objects`：`periodKind` 可选，写了就核对。
+  - 快速通道仍按快路认（原样说了族里恰好一个口径 `fastBasisOf`），代答的 `compute_metric` 由服务端写出 `periodKind` / `periodQuote` / `basis` / `basisQuote`（模型不多写）。推测取数的键（`demandKey`）按声明后的实际取数：指标是声明的那个口径、筛选含 featured、`scope`；`periodKind` / `periodQuote` / `part` / `threshold` 不改变取数，不进键（照样命中）。预取下一步不带上一次的期间声明。
+  - MCP `kumi_compute_metric` 的 `basis`：needs_choice 选项的 metric / value、口径全名或 platform / ours（字符串或数组）；按意思写的（「plataforma」）返回 `invalid_basis` 并列出能写的值，不当成没指明再问。
 
 ### 决策服务（WP1）
 
@@ -871,7 +891,7 @@ gettext 式：中文源文案就是键——前端 `t("删除「{name}」？", {
   | `intent` | 提交时，不在搭建里 | 600ms | 最高类 ≥ 阈值（`connect_platform:*` 0.85，其余 0.6），19 类见 `kinds/intent.ts` | shadow | WP13 |
   | `route` | 提交时 | 500ms | deep ≥ 0.6 → deep，fast ≥ 0.6 → fast，其余 normal | shadow | WP21（先 A/B） |
   | `leak` | 回答写完、规则没命中时 | 600ms | 外露概率 ≥ 0.6 | shadow | 已接（WP15「线上质量把关」的 `leak_judged`） |
-  | `pii_columns` | 上传画像时，一张表一次（每列一道题 `c0`、`c1`……；只给表头和样本形状） | 1500ms | 每列「不是个人信息」< 0.5 时取最高档；没答的列 null（未判定） | shadow | WP3（只升不降、和规则 / 声明取并集由调用方做） |
+  | `pii_columns` | 上传画像、读附件 / 资产表格、内联附件、自动应用新属性时，一张表一次（每列一道题 `c0`、`c1`……；只给表头和样本形状） | 1500ms | 每列「不是个人信息」< 0.5 时取最高档；没答的列 null（未判定） | on（WP3） | `server/ontology/pii-columns.ts`（只升不降、和规则 / 声明取并集；没答的列标未判定，见「列的个人信息（WP3）」） |
   | `copy_absolute` | 回答写完、写营销文案时 | 600ms | ≥ 0.7 `rewrite`、0.5–0.7 `log`、其余 `ok` | shadow | 已接（WP15 的 `copy_judged`；WP2 补正式评估集前不切 on） |
 
 - **结果 `Decision`**（永不 reject）：`status` = `decided`（`value`、`p`）/ `unsure`（答了但拿不准，`probs` 照给）/ `timeout` / `error` / `aborted` / `unavailable`（没有分类器）/ `skipped`（调用方决定不问）/ `off`；另有 `mode`、耗时拆分（`ms`、`resolveMs`、`classifyMs`）、模型、`inputTokens`、合问的题 `request`、计量后的 `credits`。除 `decided` 外一律交给主模型，怎么交由调用方定，决策服务不退回任何规则。`mode = shadow` 时调用方不得按结论改行为；`actionable(d)`（on 且 decided）一并判断。
@@ -880,7 +900,7 @@ gettext 式：中文源文案就是键——前端 `t("删除「{name}」？", {
   - `decideOnce(scope, kind, input, { budgetMs?, signal? })`：回答写完后、上传画像时单独问一道，等到结果或预算用完。
   - `startDecisions(items, scope, { merge })` / `startDecision` + `settleDecision`：底层，发起与等结果分开。
 - **合问**（`decide/request.ts`）：`groupRequests` 把 state 相同、题目键不重名、不带图片的题合成一个 System One 请求（questions 是一张表，各题独立给概率），`answersFor` 按题拆回；同一请求一行计量、各题各一个 span。合问时请求按组里最长的预算发，预算更短的题到点先返回 `timeout`。**提交时合哪几道按评估定**（`MERGE_AT_SUBMIT`，`server/evals/multilingual/run-merge.ts`，11 种单语 + 4 种混写各两轮，`docs/product-review/stability-lang-wp1/report.md`）：三道题合问时 ontology_pick 71.3% → 71.7%（选错 93 → 91）、intent 88.8% 持平、route 77.4% → 77.1%（净少 3 / 1054，在同一写法跑两次的波动内，但没做到「不低于」）；Jev 的耗时不随 tokens 涨（P50 都约 396ms）。所以 **ontology_pick + intent 合问，route 单独一个请求、同时发出**。pii_columns 一张表合问（6 列一表）99.2% → 100%。
-- **开关**：`KUMI_DECIDE=off` 全关；`KUMI_DECIDE_<KIND>=on|shadow|off`（例如 `KUMI_DECIDE_INTENT`、`KUMI_DECIDE_PII_COLUMNS`）；不设时按 `DEFAULT_MODE`（ontology_pick on，其余 shadow）。`shadow`：照常问、记 span 与计量，不影响行为——先影子一周看分布，过了 E-decide-* 门槛再切 on。
+- **开关**：`KUMI_DECIDE=off` 全关；`KUMI_DECIDE_<KIND>=on|shadow|off`（例如 `KUMI_DECIDE_INTENT`、`KUMI_DECIDE_PII_COLUMNS`）；不设时按 `DEFAULT_MODE`（ontology_pick、pii_columns on，其余 shadow）。`shadow`：照常问、记 span 与计量，不影响行为——先影子一周看分布，过了 E-decide-* 门槛再切 on。
 - **记录**：每道题一个 span `kumi.decide.<kind>`：`mode`、`status`、`value`（`show` 的短写法，不含用户原文；pii 只写档位、不写表头）、`p`、前 3 个选项的概率、`via`、`model`、`request`、`ms` / `resolveMs` / `classifyMs`、`inputTokens`、材料的长度 `inputLen` 与哈希 `inputHash`（sha256 前 12 位）、`credits`（合问时记在第一道题上）；超时 / 出错标 error。计数 `kumi_decide_total{kind,status,mode}`。每次请求一行 `usage_events`（来源 `intent`，`sourceRef` = 合问的题），平台托管按积分扣、自带 Key 只记不扣。Key 解析、长连接池、预热在 `server/engine/intent-classifier.ts`。
 - **评估**：`server/evals/multilingual/run-decide.ts --variant jev` 的 intent / route / leak 问题直接引用注册项（评估与线上同一写法）；Key 用 `with-backup-key.ts` 从 3008 库的只读副本里进程内解出。Jev 多语言基线（2026-10-18，4,974 条，$0.21）：`results/decide-summary.jev.json`。
 - 测试：`tests/lang-wp1-decide.test.ts`（注册表、开关、各题读答案、合问与拆回、每题预算、失败交给主模型、shadow 不改行为、端到端计量与 span）、`tests/jev-ontology-pick.test.ts`。
@@ -968,7 +988,7 @@ gettext 式：中文源文案就是键——前端 `t("删除「{name}」？", {
 ## 稳定性批 A（2026-10-15，docs/product-review/stability-after-stab-a/report.md）
 
 - **「上周」类问题用公共本体的实时数据**（`server/ontology/scene-ask.ts`）：`nowIntent` 除了今天 / 本周 / 最近，也认相对今天往回数的时段（上周、上个月、前天、近 N 天、last week、last month、先週、先月、過去 N 日）；「去年」和话里泛指大促 / 活动的（「上个月的大促」）不算。多个场景可能相关时的场景题，有公共本体就多一项「最近的实时数据（公共本体）」（值 `core`），问的不是泛指大促时标推荐。
-- **口径卡只管这一次**（`server/ontology/basis.ts`）：在口径卡上选的口径记成会话偏好（同一会话接着问不再问），不再写进个人记忆；用户明确说「以后都按…」「默认用…」「记住…」「from now on」「今後は」（`persistIntent`）时才写。
+- **口径卡只管这一次**（`server/ontology/basis.ts`）：在口径卡上选的口径记成会话偏好（同一会话接着问不再问），不再写进个人记忆；用户明确要以后都这样时，由模型在 `compute_metric` 声明 `remember: true` + `rememberQuote`（任何语言，WP8）才写。
 - **场景保存不顺带改公共本体**（`server/ontology/change-set.ts`）：场景的 `save_ontology` / `propose_ontology_changes` 里改到公共本体已有条目的（按字段合并后仍和公共本体不同的）不随场景保存、不出现在场景的确认卡上（卡上一句「另有 N 条改的是公共本体…没放进这张卡」，`data.heldCore`）；结果里给模型照抄的完整写法（`heldCoreNote`），只有用户明确要改公共本体时才不传 `target` 单独提交——那是一张单独的确认卡，卡尾写「改公共本体（会影响所有场景）」、卡头写会影响几个场景（`data.affectsScenarios`），审计记在公共本体名下；用户拒绝它时场景的改动照常保存。全是公共本体条目的一批直接退回并给同样的写法。
 - **拒绝后不重提**（`server/engine/approval.ts`）：同一轮里（顶层运行与它派出的子任务 / 子 Agent，`runFamily` 按 `runs.parentRunId` 找，重启后也认得——子任务转发的确认卡被拒绝后，Kumi 自己或别的子任务再提同样的调用也拦下），用户（人，不是超时 / 运行终止 / Solo）拒绝过同工具、同参数（`normalizedArgs`：键排序、字符串去首尾空白、去掉值为空的键 null / {} / []）的调用，再调时直接拦下、不出卡，告诉模型不要重试、向用户说明或先问换做法；参数改了、换了工具、新的一次运行照常出卡。
 - **时段说明跨语言**（`server/ontology/notes.ts`）：相关提醒的触发词另按多语写法匹配（Double 11 / Double Eleven / 11.11 / Singles' Day / 独身の日 / ダブルイレブン → 双 11；618 / 6.18 / mid-year sale / 年中セール → 618；Black Friday / ブラックフライデー → 黑五），触发词本身也按词典的英日译名认。用户没说时间、模型自己挑的期间算出 0 / 没有数据时，`compute_metric` 的 `answerNotes` 多一句「多半是时段不对，不是没有数据」，附上这个指标所在类型上写了日期的说明。

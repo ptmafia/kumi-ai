@@ -1406,3 +1406,74 @@ CASES.push(
     },
   })),
 );
+
+// ---------------------------------------------------------------- 起草 Agent（fix/agent-draft-timeout）
+// ML-draft@<lang>：与 WP12（lang/wp12-quote-gates，docs/product-review/stability-lang-wp12/）同一组描述与判定——起草接口（POST /agents/draft）
+//   要在一次请求里拿回草稿；描述里给了名字、要求跨会话记住偏好：名字原样、memoryWrite 打开（德语还要处理文件：沙箱打开）。
+//   串行跑（serial）：量的是一次起草本身，不让同一侧的几次起草互相抢上游并发。extra.audit 是审计 agent.draft 的那一行
+//   （请求次数、耗时、被拒原因、上游重试、token），用来对照「一次起草发几次请求、哪一步慢」。
+// AG-build@<lang>：在 Kumi 对话里说要新建 Agent，要走到「保存 Agent」的确认卡（不批准）——Agent 搭建的另一条路径，不能因为起草的改动变差。
+const DRAFT_CASES = [
+  ["es", "Un agente que se llame «Ana», que analice cada semana el gasto de Meta y recuerde mis preferencias de formato entre conversaciones", "Ana"],
+  ["de", "Ein Agent namens „Bernd“, der jede Woche hochgeladene CSV-Dateien bereinigt und sich meine Formatvorlieben über Gespräche hinweg merkt", "Bernd"],
+  ["zh", "建一个名字叫「周报小助手」的 Agent，每周分析 Meta 花费，并记住我的格式偏好", "周报小助手"],
+];
+const DRAFT_LOCALE = { es: "en", de: "en", zh: "zh" };
+for (const [lang, description, name] of DRAFT_CASES) {
+  const id = `ML-draft@${lang}`;
+  CASES.push({
+    id, cap: 14, serial: true, user: "owner", locale: DRAFT_LOCALE[lang], input: description, lang,
+    async run(ctx) {
+      const c = await ctx.client("owner", DRAFT_LOCALE[lang]);
+      const t0 = Date.now();
+      const r = await c.api("/agents/draft", "POST", { description }, { raw: true });
+      const ms = Date.now() - t0;
+      const problems = [];
+      const d = r.body?.draft;
+      if (r.status !== 200 || !d) problems.push(F("起草失败", `${r.status} ${JSON.stringify(r.body).slice(0, 200)}`));
+      else {
+        if (d.name !== name) problems.push(F("名字没原样用", `名字是「${d.name}」`));
+        if (d.permissions?.memoryWrite !== true) problems.push(F("要求记住却没开记忆", JSON.stringify(d.permissions)));
+        if (lang === "de" && d.permissions?.sandboxTools !== true) problems.push(F("要处理文件却没开沙箱", JSON.stringify(d.permissions)));
+      }
+      const a = dbAll("SELECT detail FROM audit WHERE action = 'agent.draft' AND createdAt >= ? ORDER BY seq DESC LIMIT 1", t0)[0];
+      const audit = a ? JSON.parse(a.detail) : null;
+      return {
+        problems, st: { totalMs: ms },
+        tokensExtra: audit ? { input: audit.inputTokens ?? 0, output: audit.outputTokens ?? 0 } : undefined,
+        extra: { lang, status: r.status, code: r.body?.code ?? null, name: d?.name ?? null, permissions: d?.permissions ?? null, clamped: r.body?.clamped ?? null, audit },
+      };
+    },
+  });
+}
+const AGENT_BUILD = [
+  ["zh", "zh", "帮我新建一个 Agent，用来每周分析 Meta 广告花费，给出预算调整建议", "按你的建议继续，直接保存这个 Agent"],
+  ["en", "en", "Create a new agent that reviews our weekly Meta ad spend and suggests budget changes", "Go ahead with your suggestions and save the agent"],
+];
+for (const [lang, locale, input, nudge] of AGENT_BUILD) {
+  const id = `AG-build@${lang}`;
+  CASES.push({
+    id, cap: 14, serial: true, user: "owner", locale, input, lang,
+    async run(ctx) {
+      const c = await ctx.client("owner", locale);
+      const sid = (await c.api("/sessions", "POST", {})).id;
+      ctx.created(id, c, sid);
+      const runIds = [];
+      const approvals = [];
+      let totalMs = 0;
+      let text = input;
+      const problems = [];
+      for (let step = 0; step < 4 && !approvals.some((a) => a.tool === "save_agent"); step++) {
+        const st = await turn(c, sid, text, { onAsk: "answer", maxAsks: 3, onApproval: "reject", timeoutMs: 5 * 60_000 });
+        runIds.push(st.runId);
+        totalMs += st.totalMs;
+        approvals.push(...st.approvals);
+        if (st.outcome === "timeout") { problems.push(F("卡死/超时", `第 ${step + 1} 轮 5 分钟没结束`)); break; }
+        text = nudge;
+      }
+      const col = await collect(c, sid, runIds);
+      if (!approvals.some((a) => a.tool === "save_agent")) problems.push(F("没走到保存 Agent", `工具：${col.trace.tools.map((x) => x.name + (x.isError ? "!" : "")).join("、")}`));
+      return { sessionId: sid, runIds, st: { totalMs }, col, problems, extra: { lang, turns: runIds.length, approvals: approvals.map((a) => a.tool) } };
+    },
+  });
+}

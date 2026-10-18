@@ -125,6 +125,28 @@ test("上一稿只是措辞不合规则：下一次只改指令（改稿工具�
   assert.deepEqual(a.rejections, ["absolute"]);
 });
 
+test("改过一次仍因同一原因被退回（模型改不掉）：不再发第三次，直接交这一稿", async () => {
+  reset();
+  replies = [() => call(D.DRAFT_TOOL, zhDraft(ABSOLUTE)), () => call(D.REVISE_TOOL, { instructions: ABSOLUTE }), () => call(D.REVISE_TOOL, { instructions: GOOD })];
+  const r = await draft();
+  assert.equal(r.status, 200, r.text);
+  assert.equal(seen.length, 2, "同一个原因第二次出现就交稿");
+  assert.equal(r.body.draft.prompt, ABSOLUTE.trim());
+  const a = await lastAudit();
+  assert.equal(a.lenient, "repeat");
+  assert.deepEqual(a.rejections, ["absolute", "absolute"]);
+});
+
+test("改过一次、换了别的原因被退回：还会再改（原因不同说明模型在改）", async () => {
+  reset();
+  const OTHER = GOOD.replace("先问清活动目标", "开始前先确认以下三件事：活动目标");
+  replies = [() => call(D.DRAFT_TOOL, zhDraft(ABSOLUTE)), () => call(D.REVISE_TOOL, { instructions: OTHER }), () => call(D.REVISE_TOOL, { instructions: GOOD })];
+  const r = await draft();
+  assert.equal(r.status, 200, r.text);
+  assert.equal(seen.length, 3);
+  assert.equal(r.body.draft.prompt, GOOD);
+});
+
 test("上游慢、到了总时限：手里有能交的稿就交它（200），不白白失败", async () => {
   reset({ budget: 1500 });
   replies = [() => call(D.DRAFT_TOOL, zhDraft(ABSOLUTE)), () => ({ ...call(D.REVISE_TOOL, { instructions: GOOD }), delayMs: 5000 })];

@@ -7,7 +7,7 @@
  * - 校验：结构不对、指令太短、语言不对 → 带上原因重试，最多 3 次；越界的（目录外的能力、超长、重复、非单个表情……）过滤不重试。
  * - 时限与重试（fix/agent-draft-timeout）：一次起草有总时限（AGENT_DRAFT_BUDGET_MS，默认 100 秒）。上游暂时不可用（429 / 5xx / 网关并发上限 /
  *   连接断开）指数退避后重发，不占 3 次尝试；上一稿结构对、只是被措辞 / 一致性规则退回时，下一次只改指令（revise_agent_instructions），
- *   不再整份重写；到点或上游一直不可用时手里有能交的稿就交它（审计 lenient），一稿都没有才 504 draft_timeout / 502 draft_failed。
+ *   不再整份重写，同一原因改不掉就不再改；到点或上游一直不可用时手里有能交的稿就交它（审计 lenient），一稿都没有才 504 draft_timeout / 502 draft_failed。
  * - 默认只推荐只读能力（第四轮真实模型走查后）：会写入外部系统或交出工作的（CapabilityOption.writes）描述里没提到对应需要时，
  *   服务端把它们从推荐挪进「可以再加」（optional，显示但不选）；保存到资产库、记忆不再默认开，场景需要时由模型推荐。
  * - 指令与能力一致：指令里提到的能力名不在选中的能力里、提到没接入的系统、用了「所有数字都用 X 核算」这类绝对说法 →
@@ -1076,6 +1076,9 @@ export async function draftAgent(ctx: Context, req: AgentDraftRequest, uiLocale:
       return deliver(normalize(raw, attempts < MAX_ATTEMPTS), revisions ? { revised: true } : {});
     } catch (e) {
       if (!(e instanceof DraftRejected)) throw e;
+      // 改过一次、被退回的原因一字不差：模型改不掉（例如用户要分析的平台正好和一个会写的集成同名，指令里绕不开这个名字），
+      // 再改一次也是同样的结果——不再等，直接交这一稿（第三次本来也是照收）
+      const repeated = revising && e.message === reason;
       reason = e.message;
       rejections.push(e.code);
       lastError = "";
@@ -1089,6 +1092,7 @@ export async function draftAgent(ctx: Context, req: AgentDraftRequest, uiLocale:
           previous = null;
         }
       }
+      if (repeated && fallback) return deliver(fallback, { lenient: "repeat", revised: true });
     }
   }
   // 用户自己取消（关页面 / 点取消）：不交稿

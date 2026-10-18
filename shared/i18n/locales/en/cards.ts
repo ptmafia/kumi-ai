@@ -94,6 +94,7 @@ const dict: Record<string, string> = {
   "描述 {actual} 个字，超过建议的 {max} 个字": "Description is {actual} characters, over the recommended {max}",
   "主题 {actual} 个字，超过 {max} 个字可能显示不全": "Subject is {actual} characters; over {max} it may be cut off",
   "预览文本 {actual} 个字，超过建议的 {max} 个字": "Preview text is {actual} characters, over the recommended {max}",
+  "对比 {range}": "vs {range}",
   "没有找到退订链接": "No unsubscribe link found",
   "图片地址无效": "Invalid image URL",
   "这个会话里没有这张图片": "This image isn't part of this conversation",

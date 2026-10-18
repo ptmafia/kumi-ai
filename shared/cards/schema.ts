@@ -2,7 +2,9 @@
 // 结构之外的数据核对（数字有没有出处）在 resolve.ts。
 import { parseJsonString } from "../tool-args.ts";
 import { z } from "zod";
-import { CALC_OPS, SHOW_CARD_TYPES, META_CTAS, type CardSpec } from "./types.ts";
+import { CALC_OPS, SHOW_CARD_TYPES, META_CTAS, ROW_DATE_KEY, ROW_ROLE_KEY, type CardSpec } from "./types.ts";
+import { CARD_ROW_ROLES, HIGHLIGHT_RELATIONS, verifyIsoRange } from "../declared/index.ts";
+import { isYmd } from "../ontology/time.ts";
 import { CALC_ARITY, MAX_CALC_DEPTH, REF_PATTERN, calcDepth, isCalc, isObject, isPointer, parseNumberLike } from "./values.ts";
 
 export const MAX_CARD_DATA_BYTES = 64 * 1024;
@@ -71,6 +73,47 @@ const cell = z.unknown().superRefine((v, ctx) => {
   const e = valueError(v);
   if (e) ctx.addIssue({ code: "custom", message: e });
 });
+// ---- 声明字段（语言无关设计 3.1，WP5）：期间、字段、行的日期与角色、对比、Top N。说明写英文（给模型看，不随用户语言变）
+/** ISO 区间 { from, to }（YYYY-MM-DD，含两端） */
+const isoRange = z
+  .object({ from: z.string(), to: z.string() })
+  .strict()
+  .superRefine((r, ctx) => {
+    const e = verifyIsoRange(r);
+    if (e) ctx.addIssue({ code: "custom", message: e.hint });
+  });
+/** 列 / 系列 / 指标项显示的是结果里的哪个字段（字段名照抄结果里的写法） */
+const fieldName = z.string().min(1).max(120);
+/** 行里的保留键：`_date` 是 YYYY-MM-DD，`_role` 只能是 total */
+function rowMetaError(k: string, v: unknown): string | null {
+  if (k === ROW_DATE_KEY) return typeof v === "string" && isYmd(v) ? null : `${ROW_DATE_KEY} must be the row's date written YYYY-MM-DD`;
+  if (k === ROW_ROLE_KEY) return typeof v === "string" && (CARD_ROW_ROLES as readonly string[]).includes(v) ? null : `${ROW_ROLE_KEY} can only be ${CARD_ROW_ROLES.map((x) => JSON.stringify(x)).join(" / ")}`;
+  return null;
+}
+const notRowMeta = (k: string) => k !== ROW_DATE_KEY && k !== ROW_ROLE_KEY;
+/** 发送平台的退订占位符（{{unsubscribe_url}}、*|UNSUB|*、<%asm_group_unsubscribe_raw_url%>、[unsubscribe]）：结构，不看文字 */
+export const UNSUBSCRIBE_PLACEHOLDER = /\{\{\s*[^}]+\}\}|\*\|[A-Z_:]+\|\*|<%\s*[a-z_]+\s*%>|\[[a-z_]+\]/i;
+const unsubscribeUrl = z
+  .string()
+  .min(1)
+  .max(2048)
+  .refine((u) => {
+    if (UNSUBSCRIBE_PLACEHOLDER.test(u)) return true;
+    try {
+      return ["https:", "http:", "mailto:"].includes(new URL(u).protocol);
+    } catch {
+      return false;
+    }
+  }, "unsubscribeUrl must be a link (https / mailto) or the sending platform's placeholder, e.g. {{unsubscribe_url}}");
+const highlight = z
+  .object({
+    rows: z.array(z.number().int().min(0).max(MAX_TABLE_ROWS)).min(1).max(20),
+    column: s(40).optional(),
+    relation: z.enum(HIGHLIGHT_RELATIONS),
+    against: z.object({ rows: z.array(z.number().int().min(0).max(MAX_TABLE_ROWS)).max(20).optional(), column: s(40).optional(), value: valueSchema.optional() }).strict().optional(),
+  })
+  .strict();
+
 const rowsRef = z.object({ $ref: z.string().regex(REF_PATTERN, "$ref 要写成 <toolCallId>#<JSON Pointer>"), map: z.record(z.string().refine(isPointer, "map 的值要是 JSON Pointer（以 / 开头）")).optional() }).strict();
 const rows = (max: number) =>
   z.unknown().superRefine((v, ctx) => {
@@ -79,6 +122,9 @@ const rows = (max: number) =>
       v.forEach((row, i) => {
         if (!isObject(row)) return void ctx.addIssue({ code: "custom", path: [i], message: "每一行要是对象" });
         for (const [k, x] of Object.entries(row)) {
+          const meta = rowMetaError(k, x);
+          if (meta) return void ctx.addIssue({ code: "custom", path: [i, k], message: meta });
+          if (!notRowMeta(k)) continue;
           const r = cell.safeParse(x);
           if (!r.success) ctx.addIssue({ code: "custom", path: [i, k], message: r.error.issues[0].message });
         }
@@ -124,8 +170,10 @@ export const CARD_DATA_SCHEMAS = {
               label: s(40),
               value: valueSchema,
               unit,
-              compare: z.object({ value: valueSchema, label: s(40) }).strict().optional(),
+              compare: z.object({ value: valueSchema, label: s(40), period: isoRange.optional() }).strict().optional(),
               goodWhen: z.enum(["up", "down"]).optional(),
+              period: isoRange.optional(),
+              field: fieldName.optional(),
             })
             .strict(),
         )
@@ -139,11 +187,13 @@ export const CARD_DATA_SCHEMAS = {
         .array(
           z
             .object({
-              key: s(40).min(1),
+              key: s(40).min(1).refine(notRowMeta, `${ROW_DATE_KEY} / ${ROW_ROLE_KEY} are reserved row keys, not column keys`),
               label: s(40),
               type: z.enum(["text", "number", "currency", "percent", "date", "link"]),
               priority: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),
               unit,
+              period: isoRange.optional(),
+              field: fieldName.optional(),
             })
             .strict(),
         )
@@ -159,7 +209,7 @@ export const CARD_DATA_SCHEMAS = {
       kind: z.enum(["line", "bar", "stacked_bar", "donut"]),
       x: z.object({ key: s(40).min(1), label: s(40), type: z.enum(["category", "time"]) }).strict(),
       series: z
-        .array(z.object({ key: s(40).min(1), label: s(40), unit: unit }).strict())
+        .array(z.object({ key: s(40).min(1).refine(notRowMeta, `${ROW_DATE_KEY} / ${ROW_ROLE_KEY} are reserved row keys, not series keys`), label: s(40), unit: unit, period: isoRange.optional(), field: fieldName.optional() }).strict())
         .min(1)
         .max(8)
         .superRefine(unique((c) => c.key, "系列 key")),
@@ -243,6 +293,7 @@ export const CARD_DATA_SCHEMAS = {
       text: s(100_000).optional(),
       recipients: valueSchema.optional(),
       sendAt: s(40).optional(),
+      unsubscribeUrl: unsubscribeUrl.optional(),
     })
     .strict(),
   channel_post: z
@@ -279,6 +330,10 @@ const cardSpecSchema = z
     sources: z.array(z.object({ stepId: z.string().min(1).max(200), label: s(80).optional() }).strict()).max(10).optional(),
     actions: z.array(action).max(4).superRefine(unique((a) => a.id, "动作 id")).optional(),
     note: s(300).optional(),
+    compare: isoRange.optional(),
+    limit: z.number().int().min(1).max(MAX_TABLE_ROWS).optional(),
+    limitQuote: s(200).min(1).optional(),
+    highlights: z.array(highlight).max(8).optional(),
   })
   .strict();
 
@@ -361,6 +416,56 @@ export function prepareCardArgs(raw: unknown): unknown {
   if (!isObject(v)) return v;
   const out: Record<string, unknown> = { ...v };
   if (typeof out.data === "string") out.data = parseJsonString("data", out.data);
+  // 卡片级的声明写进了 data 里（「data：不认识的字段：limit、limitQuote」，稳定性对照 WP5）：挪到外层
+  if (isObject(out.data))
+    for (const k of ["compare", "limit", "limitQuote", "highlights"]) {
+      const d = out.data as Record<string, unknown>;
+      if (k in d && !(k in out)) {
+        out[k] = d[k];
+        const { [k]: _moved, ...rest } = d;
+        out.data = rest;
+      }
+    }
   for (const k of ["sources", "actions"]) if (typeof out[k] === "string") out[k] = parseJsonString(k, out[k] as string, "array");
+  lenientDeclarations(out);
   return out;
+}
+
+/** 「2026-10-05..2026-10-11」「2026-10-05 to 2026-10-11」「2026-10-18」这类写成字符串的期间 → { from, to }；认不出 null */
+function isoRangeOf(v: unknown): { from: string; to: string } | null {
+  if (isObject(v)) return typeof v.from === "string" && typeof v.to === "string" && isYmd(v.from) && isYmd(v.to) && v.from <= v.to ? { from: v.from, to: v.to } : null;
+  if (typeof v !== "string") return null;
+  // 结构：只认 ISO 日期（YYYY-MM-DD）本身，两个日期之间写什么都行
+  const ds = v.match(/\d{4}-\d{2}-\d{2}/g) ?? [];
+  const [from, to] = ds.length === 1 ? [ds[0], ds[0]] : ds.length === 2 ? ds : [];
+  return from && to && isYmd(from) && isYmd(to) && from <= to ? { from, to } : null;
+}
+
+/**
+ * 声明字段写法不对时宽容处理，不为它退回一轮（服务端能从引用补，见 shared/cards/declared.ts 的 inferDeclarations）：
+ * 期间写成字符串的能认就改成 { from, to }、认不出（「last_week」「上周」）就去掉；行里 `_date` 不是 YYYY-MM-DD、`_role` 不是 total 的去掉。
+ * 就地改 raw（prepareCardArgs 的副本）
+ */
+function lenientDeclarations(out: Record<string, unknown>): void {
+  const fixPeriod = (o: Record<string, unknown>, k: string) => {
+    if (!(k in o)) return;
+    const r = isoRangeOf(o[k]);
+    if (r) o[k] = r;
+    else delete o[k];
+  };
+  fixPeriod(out, "compare");
+  const d = isObject(out.data) ? (out.data as Record<string, unknown>) : null;
+  if (!d) return;
+  for (const list of [d.columns, d.series, d.items])
+    for (const c of Array.isArray(list) ? list : []) {
+      if (!isObject(c)) continue;
+      fixPeriod(c, "period");
+      if (isObject(c.compare)) fixPeriod(c.compare, "period");
+      if ("field" in c && (typeof c.field !== "string" || !c.field)) delete c.field;
+    }
+  for (const r of Array.isArray(d.rows) ? d.rows : []) {
+    if (!isObject(r)) continue;
+    if (ROW_DATE_KEY in r && !(typeof r[ROW_DATE_KEY] === "string" && isYmd(r[ROW_DATE_KEY]))) delete r[ROW_DATE_KEY];
+    if (ROW_ROLE_KEY in r && !(CARD_ROW_ROLES as readonly unknown[]).includes(r[ROW_ROLE_KEY])) delete r[ROW_ROLE_KEY];
+  }
 }

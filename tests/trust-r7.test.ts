@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { parseCardSpec } from "../shared/cards/schema.ts";
 import { resolveCard, type StepSource } from "../shared/cards/resolve.ts";
-import { totalRowProblems, totalRowRefusal } from "../shared/cards/card-text.ts";
+import { cardDeclaredRefusal, totalRowProblems } from "../shared/cards/declared.ts";
 import { assumptionsOf, type TrustCall } from "../shared/ontology/trust.ts";
 import { implementationLeaks } from "../shared/implementation-leak.ts";
 
@@ -30,16 +30,16 @@ const spec = (args: unknown) => {
 const STOCK = "call_01a1446fa30572e8aeee0095";
 const cards = (q: string) => R7[q].steps.filter((s) => s.name === "show_card" && !s.isError);
 
-test("1. q4b：「灰绿 · 草稿」那一行的可售库存引用了 #/total/value（全店合计 4,688）——退回，写明这一行该引用它自己那一行、不是合计", () => {
+test("1. q4b：「灰绿 · 草稿」那一行的可售库存引用了 #/total/value（全店合计 4,688）——退回，写明这一行没声明是合计行、该引用它自己那一行", () => {
   const ps = totalRowProblems(spec(cards("q4b").at(-1)!.args), lookupOf("q4b"));
   assert.equal(ps.length, 1);
-  assert.equal(ps[0].label, "灰绿（richgreygreen）");
-  assert.equal(ps[0].stepId, STOCK);
-  assert.equal(ps[0].pointer, "/total/value");
-  assert.equal(ps[0].suggest, null, "这次结果里没有灰绿那一行");
-  assert.match(totalRowRefusal(ps), /第 7 行「灰绿（richgreygreen）」的「可售库存（件）」引用的是 .*#\/total\/value（这次结果的合计）/);
-  // 合计行引用 total 照常
-  const ok = spec({ type: "table", title: "x", data: { columns: [{ key: "c", label: "配色", type: "text" }, { key: "n", label: "库存", type: "number" }], rows: [{ c: "合计", n: { $ref: `${STOCK}#/total/value` } }] } });
+  assert.equal(ps[0].detail!.row, 6);
+  assert.equal(ps[0].detail!.stepId, STOCK);
+  assert.equal(ps[0].detail!.pointer, "/total/value");
+  assert.equal(ps[0].code, "mismatch");
+  assert.match(cardDeclaredRefusal(ps), /data\.rows\[6\]\.\w+ \(mismatch\): Row 6 references call_01a1446fa30572e8aeee0095#\/total\/value .*add "_role": "total"/);
+  // 声明了合计行（_role: "total"）的引用 total 照常；行名写什么都不看
+  const ok = spec({ type: "table", title: "x", data: { columns: [{ key: "c", label: "配色", type: "text" }, { key: "n", label: "库存", type: "number" }], rows: [{ c: "Gesamt", _role: "total", n: { $ref: `${STOCK}#/total/value` } }] } });
   assert.deepEqual(totalRowProblems(ok, lookupOf("q4b")), []);
 });
 

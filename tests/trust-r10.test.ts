@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { parseCardSpec } from "../shared/cards/schema.ts";
 import { resolveCard, type StepSource } from "../shared/cards/resolve.ts";
-import { dateRefusal, rowDateProblems } from "../shared/cards/card-text.ts";
+import { cardDeclaredRefusal, rowDateProblems } from "../shared/cards/declared.ts";
 import { alignNote, alignRefs, alignRefusal, type AlignStep } from "../shared/cards/ref-align.ts";
 import { assumptionsOf, type TrustCall } from "../shared/ontology/trust.ts";
 
@@ -33,23 +33,25 @@ const spec = (args: unknown) => {
   return p.spec;
 };
 
-test("1. q8：差值 $calc 里把上上周那一项引用成了 rows/6（周日）——按行名逐格核对时 $calc 里的引用也核对，当场退回，写明该引用 rows/5", () => {
+test("1. q8：差值 $calc 里把上上周那一项引用成了 rows/6（周日）——按这一行的日期（日期列写的 2026-10-10）逐格核对时 $calc 里的引用也核对，当场退回，写明该引用 rows/5", () => {
   const card = R10.q8.steps.find((s) => s.name === "show_card")!;
   const ps = rowDateProblems(spec(card.args), lookupOf("q8"));
   assert.equal(ps.length, 1, JSON.stringify(ps));
-  assert.equal(ps[0].label, "周六");
-  assert.equal(ps[0].refRow, 6);
-  assert.equal(ps[0].suggest, 5);
-  assert.equal(ps[0].inCalc, true);
-  assert.match(dateRefusal([], ps), /第 6 行「周六」在「差异（上周−上上周）」这一列的 \$calc 里引用的是 call_01a1461e04bf744eb377015c#\/rows\/6（10\/4，周日），应该引用 rows\/5（10\/3）/);
+  assert.equal(ps[0].detail!.row, 5);
+  assert.equal(ps[0].detail!.refRow, 6);
+  assert.equal(ps[0].detail!.suggest, 5);
+  assert.equal(ps[0].detail!.inCalc, true);
+  assert.match(cardDeclaredRefusal(ps), /Row 5 is 2026-10-10, but in "差异（上周−上上周）" \(inside \$calc\) its \$ref points to call_01a1461e04bf744eb377015c#\/rows\/6 \(2026-10-04\)\. Use rows\/5 \(2026-10-03\)/);
   // 改对后通过
   const fixed = structuredClone(card.args);
   fixed.data.rows[5].diff.$calc.args[1].$ref = fixed.data.rows[5].diff.$calc.args[1].$ref.replace("/rows/6/", "/rows/5/");
   assert.deepEqual(rowDateProblems(spec(fixed), lookupOf("q8")), []);
 });
 
-test("2. q10：上周那一列引用的是 set_task_title——这一轮只有一次取数和列名的期间（上周 10/5–10/11）对得上，服务端自动对正，$calc 里的同一个编号一起改", () => {
-  const card = R10.q10.steps.find((s) => s.name === "show_card")!;
+test("2. q10：上周那一列引用的是 set_task_title——这一轮只有一次取数和这一列声明的期间（10/5–10/11）对得上，服务端自动对正，$calc 里的同一个编号一起改", () => {
+  const card = structuredClone(R10.q10.steps.find((s) => s.name === "show_card")!);
+  card.args.data.columns[1].period = { from: "2026-10-05", to: "2026-10-11" };
+  card.args.data.columns[2].period = { from: "2026-09-28", to: "2026-10-04" };
   const { spec: aligned, realigned, ambiguous } = alignRefs(spec(card.args), stepsOf("q10"));
   assert.deepEqual(ambiguous, []);
   assert.deepEqual(realigned.map((r) => [r.from, r.to, r.why]), [["call_01a1461f6aa877ca92d71825", "call_01a1461f6b17719caadd8ba6", "period"]]);
@@ -57,13 +59,12 @@ test("2. q10：上周那一列引用的是 set_task_title——这一轮只有�
   const { verification } = resolveCard(aligned, lookupOf("q10"));
   assert.deepEqual(verification.unverified, []);
   assert.equal(verification.status, "verified");
-  assert.match(alignNote(realigned), /已按列名的期间自动对正：call_01a1461f6aa877ca92d71825 → call_01a1461f6b17719caadd8ba6（「上周 10\/5–10\/11（USD）」）/);
+  assert.match(alignNote(realigned), /已按声明的期间自动对正：call_01a1461f6aa877ca92d71825 → call_01a1461f6b17719caadd8ba6（「上周 10\/5–10\/11（USD）」）/);
 });
 
-test("2. 列名没写期间、候选不止一个：有歧义不猜，退回文字直接给出每次计算的完整编号和期间", () => {
+test("2. 列没声明期间、候选不止一个：有歧义不猜，退回文字直接给出每次计算的完整编号和期间", () => {
   const card = structuredClone(R10.q10.steps.find((s) => s.name === "show_card")!.args);
-  for (const c of card.data.columns) c.label = c.label.replace(/上上周|上周|\d+\/\d+–\d+\/\d+/g, "").trim() || c.key;
-  // 两列都去掉期间后，抄错的那一列只能在两次计算里猜
+  // 列名写什么都不看：没声明期间时，抄错的那一列只能在两次计算里猜
   const { realigned, ambiguous } = alignRefs(spec(card), stepsOf("q10"));
   // 另一列已经引用着上上周那次：不换成它，只剩上周那次
   assert.deepEqual(realigned.map((r) => [r.to, r.why]), [["call_01a1461f6b17719caadd8ba6", "only"]]);
@@ -142,7 +143,7 @@ test("r11 q7：「本周」传成了 10/12–10/18（结束日在今天之后）
   assert.match(v[0].why, /原本写到 10\/18，后面几天还没到，算到今天/);
 });
 
-test("行名写的是上周的日期（「10/10」）、上上周那一列放同一个星期几的那天：按星期对位，不当成挂错日期退回；真挂错了照样退回", () => {
+test("行声明的是上周的日期（_date 10/10）、上上周那一列放同一个星期几的那天：没声明列的期间时按星期对位，不当成挂错日期退回；真挂错了照样退回", () => {
   const card = structuredClone(R10.q8.steps.find((s) => s.name === "show_card")!.args);
   const lastWeek = ["10/5", "10/6", "10/7", "10/8", "10/9", "10/10", "10/11"];
   card.data.columns = card.data.columns.filter((c: any) => !["weekday", "last_week_day", "prev_week_day"].includes(c.key));
@@ -152,24 +153,24 @@ test("行名写的是上周的日期（「10/10」）、上上周那一列放同
     void weekday;
     void last_week_day;
     void prev_week_day;
-    return { day: lastWeek[i], ...rest };
+    return { day: lastWeek[i], _date: `2026-10-${String(5 + i).padStart(2, "0")}`, ...rest };
   });
   const ps = rowDateProblems(spec(card), lookupOf("q8"));
   // 只剩周六那一行差值里的 rows/6（10/4 周日），按星期对位应该是 rows/5（10/3 周六）
-  assert.deepEqual(ps.map((p) => [p.label, p.refRow, p.suggest, !!p.inCalc]), [["10/10", 6, 5, true]]);
+  assert.deepEqual(ps.map((p) => [p.detail!.row, p.detail!.refRow, p.detail!.suggest, !!p.detail!.inCalc]), [[5, 6, 5, true]]);
 });
 
-test("差值的两项来自同一次计算、跨两周取同一个星期几（「10/10」= 10/10 − 10/3）：不退回；星期对不上的照样退回", () => {
+test("差值的两项来自同一次计算、跨两周取同一个星期几（_date 10/10：10/10 − 10/3）：不退回；星期对不上的照样退回", () => {
   const days = Array.from({ length: 14 }, (_, i) => new Date(Date.UTC(2026, 9, 3 + i)).toISOString().slice(0, 10));
   const value = { period: { from: days[0], to: days[13] }, grain: "day", rows: days.map((d, i) => ({ group: { date: d }, value: 100 + i })) };
   const lookup = (id: string) => (id === "c1" ? { ok: true, value } : undefined);
   const card = (prevRow: number) => ({
     type: "table",
     title: "差额",
-    data: { columns: [{ key: "d", label: "日期", type: "text" }, { key: "diff", label: "差额", type: "number" }], rows: [{ d: "10/10", diff: { $calc: { op: "diff", args: [{ $ref: "c1#/rows/7/value" }, { $ref: `c1#/rows/${prevRow}/value` }] } } }] },
+    data: { columns: [{ key: "d", label: "日期", type: "text" }, { key: "diff", label: "差额", type: "number" }], rows: [{ d: "10/10", _date: "2026-10-10", diff: { $calc: { op: "diff", args: [{ $ref: "c1#/rows/7/value" }, { $ref: `c1#/rows/${prevRow}/value` }] } } }] },
   });
   assert.deepEqual(rowDateProblems(spec(card(0)), lookup as never), []);
   const bad = rowDateProblems(spec(card(1)), lookup as never);
   assert.equal(bad.length, 1);
-  assert.equal(bad[0].refRow, 1);
+  assert.equal(bad[0].detail!.refRow, 1);
 });

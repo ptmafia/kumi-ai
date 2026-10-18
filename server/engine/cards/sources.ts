@@ -114,8 +114,8 @@ function oidTitles(results: Map<string, ToolResultEntry>, rt?: OntologyRuntime |
 export async function stepSourcesFor(
   tc: ToolContext,
   context: ChordContext,
-): Promise<{ lookup: (stepId: string) => StepSource | undefined; knownUrls: Set<string>; values: () => unknown[]; steps: () => { stepId: string; tool?: string; ok: boolean; value: unknown }[] }> {
-  const { results, knownUrls } = await gather(tc);
+): Promise<{ lookup: (stepId: string) => StepSource | undefined; knownUrls: Set<string>; values: () => unknown[]; steps: () => { stepId: string; tool?: string; ok: boolean; value: unknown }[]; userTexts: () => string[] }> {
+  const { results, knownUrls, userTexts } = await gather(tc);
   // 子 Agent 的工具名只登记在它自己的工具集里
   const titleOf = oidTitles(results, tc.ontology);
   const labelOf = (name: string) => tc.labels.get(name) ?? [...(tc.subToolsets?.values() ?? [])].map((s) => s.tc.labels.get(name)).find(Boolean) ?? name;
@@ -143,7 +143,8 @@ export async function stepSourcesFor(
   const values = () => [...results.values()].filter((r) => !r.isError && r.toolName !== SHOW_CARD).map((r) => parse(resultText(r.content)));
   // 这一轮的全部步骤（卡片引用的编号抄错时自动对正用：shared/cards/ref-align.ts）
   const steps = () => [...results.entries()].filter(([, r]) => r.toolName !== SHOW_CARD).map(([stepId, r]) => ({ stepId, tool: r.toolName, ok: !r.isError, value: parse(resultText(r.content)) }));
-  return { lookup, knownUrls, values, steps };
+  // 这次运行开始的那句话（还没落进会话正文时也算）+ 会话里用户说过的话
+  return { lookup, knownUrls, values, steps, userTexts: () => [...(tc.userText ? [tc.userText] : []), ...userTexts] };
 }
 
 /**
@@ -155,10 +156,12 @@ export async function sessionToolResults(tc: ToolContext, tools: string[], conte
   return [...results.values()].filter((r) => !r.isError && tools.includes(r.toolName)).map((r) => ({ toolCallId: r.toolCallId, tool: r.toolName, value: parse(resultText(r.content)) }));
 }
 
-async function gather(tc: ToolContext): Promise<{ results: Map<string, ToolResultEntry>; knownUrls: Set<string> }> {
+async function gather(tc: ToolContext): Promise<{ results: Map<string, ToolResultEntry>; knownUrls: Set<string>; userTexts: string[] }> {
   const results = new Map<string, ToolResultEntry>();
   const knownUrls = new Set<string>();
-  const take = (entries: any[]) => {
+  /** 本会话主对话里用户说的话（卡片声明的 limitQuote 这类用户原话片段按它核对；子 Agent 收到的委派说明不算） */
+  const userTexts: string[] = [];
+  const take = (entries: any[], root = false) => {
     for (const e of entries) {
       const m = e?.message;
       if (!m) continue;
@@ -168,17 +171,18 @@ async function gather(tc: ToolContext): Promise<{ results: Map<string, ToolResul
       } else if (m.role === "user") {
         const text = typeof m.content === "string" ? m.content : Array.isArray(m.content) ? m.content.map((b: any) => (b?.type === "text" ? b.text : "")).join("\n") : "";
         for (const u of text.match(URL_RE) ?? []) knownUrls.add(u);
+        if (root && text.trim()) userTexts.push(text);
       }
     }
   };
   const address = { workspaceId: tc.ctx.workspaceId, sessionId: tc.sessionId };
   const pick = (entries: { kind: string }[]) =>
     entries.filter((e) => e.kind === "pi.user" || e.kind === "pi.tool-result").map((e) => ({ message: entryMessage(e as never) }));
-  take(pick(await durableRootEntries(address).catch(() => [])));
+  take(pick(await durableRootEntries(address).catch(() => [])), true);
   // 子 Agent（call_agent）：这次顶层运行派生的子运行所在的 conversation（runs.lane = conv:<号>）
   if (tc.runId) {
     const convs = (await descendantLanes(tc)).map(laneConversation).filter((c): c is number => c !== undefined);
     for (const entries of (await durableConversationEntries(address, convs).catch(() => new Map())).values()) take(pick(entries));
   }
-  return { results, knownUrls };
+  return { results, knownUrls, userTexts };
 }

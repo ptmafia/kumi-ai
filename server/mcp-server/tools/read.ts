@@ -88,7 +88,7 @@ const describeOntology: McpTool = {
     type: "object",
     properties: {
       ontology: ontologyParam,
-      query: { type: "string", maxLength: 80, description: "Keyword to find an ontology (without ontology) or items inside it (with ontology)" },
+      query: { type: "string", maxLength: 80, description: "Keyword to find an ontology (without ontology) or items inside it (with ontology). Use English, the ontology id, or the wording shown in the catalog; results are matched against that wording" },
       type: { type: "string", maxLength: 120, description: "Object type name/title to describe" },
       metric: { type: "string", maxLength: 120, description: "Metric name/title to describe" },
       page: { type: "integer", minimum: 1, maximum: 50 },

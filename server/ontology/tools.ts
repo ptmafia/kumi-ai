@@ -51,7 +51,7 @@ import { displayName, foreignReplyNamesNote, glossaryFor, translateTerms, type T
 import type { ToolContext } from "../engine/tools.ts";
 import type { MetricVocab } from "../../shared/ontology/metric-consistency.ts";
 import { nextTrailer, uniqueNexts } from "../../shared/ontology/step-next.ts";
-import { entryView, noteOntologyUse, ontologySummaryForScope, pickScope, searchCatalog, useScope, type KumiOntologyCatalog } from "./kumi-scope.ts";
+import { CATALOG_QUERY_DESCRIPTION, entryView, noteOntologyUse, ontologySummaryForScope, pickScope, searchCatalog, useScope, type KumiOntologyCatalog } from "./kumi-scope.ts";
 
 /** compileTools 里的私有工具函数（避免 server/engine/tools.ts ↔ 本文件循环引用） */
 export type OntologyToolKit = {
@@ -1321,10 +1321,10 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
   }
   // 主助手 Kumi 的目录模式（server/ontology/kumi-scope.ts）：四个读工具多一个 ontology 参数，describe_ontology 还能按 query 找本体
   const catalog = !!tc.ontologyCatalog;
-  const ontologyParam = Type.Optional(Type.String({ maxLength: 120, description: "用哪一套本体：目录里的标识（例如 promo）、名称或 id。这次对话只用过一套时可以不写；用过不止一套时必须写" }));
+  const ontologyParam = Type.Optional(Type.String({ maxLength: 120, description: "用哪一套本体：目录里的标识（例如 promo；公共本体是 core）或 id，不认名称。这次对话只用过一套时可以不写；用过不止一套时必须写" }));
   const withOntology = <T extends { properties: Record<string, unknown> }>(schema: T): T => (catalog ? (Type.Object({ ...schema.properties, ontology: ontologyParam } as never) as unknown as T) : schema);
   const dParams = catalog
-    ? Type.Object({ ...describeParams.properties, ontology: ontologyParam, query: Type.Optional(Type.String({ maxLength: 80, description: "按关键词找本体（名称、说明、触发词、类型与指标的叫法），目录里没列出的用它找；只返回匹配的本体，不带细节" })) })
+    ? Type.Object({ ...describeParams.properties, ontology: ontologyParam, query: Type.Optional(Type.String({ maxLength: 80, description: CATALOG_QUERY_DESCRIPTION })) })
     : describeParams;
   /** 这次调用用哪个运行时：目录模式按 ontology 参数 / 在用的那一套（并记进在用、激活动作）；否则就是绑定的运行时 */
   const pickedScope = async (t: ToolContext, context: ChordContext, want: string | undefined, name: string | undefined) => {
@@ -1632,7 +1632,7 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
         if (!toolContext.ontologyEval) {
           try {
             const { attachContext } = await import("./context/attach.ts");
-            await attachContext(asUser(toolContext.ctx), r, out! as never, { filters: params.filters as Record<string, unknown> | undefined, groupBy: params.groupBy, userText: toolContext.userText, signal: context.abortSignal });
+            await attachContext(asUser(toolContext.ctx), r, out! as never, { filters: params.filters as Record<string, unknown> | undefined, groupBy: params.groupBy, signal: context.abortSignal });
           } catch (e) {
             console.warn("[ontology] 附带背景失败：" + (e instanceof Error ? e.message : String(e)));
           }

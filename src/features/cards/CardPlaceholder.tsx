@@ -2,7 +2,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { cardSkeleton, type CardSkeleton } from "../../../shared/cards/skeleton";
-import { columnWidths, visibleColumns } from "./bodies/Table";
+import { SHORT_COL, columnNeeds, columnWidths, visibleColumns } from "./bodies/Table";
 import type { TableColumn } from "../../../shared/cards/types";
 import { CHART_HEIGHT } from "./charts/Chart";
 import { useWidth } from "./useWidth";
@@ -47,6 +47,8 @@ function TableSkeleton({ sk }: { sk: CardSkeleton }) {
   const rows: Record<string, string>[] = sk.rows?.length ? sk.rows : Array.from({ length: GUESS_ROWS }, () => ({}));
   const { shown, hidden } = visibleColumns(columns, width, false);
   const widths = columnWidths(shown, rows as never, width - (hidden.length ? 64 : 0));
+  // 与表格同一条规则：短的文字列（渠道、状态）不换行
+  const short = new Set(columnNeeds(shown, rows as never).flatMap((n, k) => (n <= SHORT_COL && shown[k].type !== "link" && !NUMERIC.has(shown[k].type) ? [shown[k].key] : [])));
   return (
     <div ref={ref} className="flex min-w-0 flex-col gap-2">
       <table className="w-full table-fixed border-collapse text-ui">
@@ -70,11 +72,16 @@ function TableSkeleton({ sk }: { sk: CardSkeleton }) {
           {rows.map((r, i) => (
             <tr key={i} className="border-b border-divider align-top">
               {shown.map((c) => (
-                <td key={c.key} className={cn("px-2 py-1.5 break-words text-ink", NUMERIC.has(c.type) && "text-right")}>
+                <td key={c.key} className={cn("px-2 py-1.5 break-words text-ink", NUMERIC.has(c.type) && "text-right", short.has(c.key) && "whitespace-nowrap")}>
                   {r[c.key] ?? <Bar className={NUMERIC.has(c.type) ? "w-12" : "w-3/4"} />}
                 </td>
               ))}
-              {hidden.length > 0 && <td className="py-1.5" />}
+              {/* 放不下的列收进「更多」：留出按钮的高度，卡片出来时行高不变 */}
+              {hidden.length > 0 && (
+                <td className="py-1 text-right">
+                  <span aria-hidden className="block h-7" />
+                </td>
+              )}
             </tr>
           ))}
         </tbody>

@@ -30,6 +30,7 @@
 // | message_start（assistant）   | assistant_started {}，随后按内容补 text_delta / reasoning_* | [D-1]；失败且无内容时不发 [D-2] |
 // | message_start（其他角色）    | —                                                        | 用户 / 工具结果消息在 message_end 时落 message_saved |
 // | message_update               | text_delta { delta }、reasoning_started {}、reasoning_finished { ms, totalMs } | 按重建的内容块补差额；thinking 块出现 = 开始推理，正文 / 工具调用块出现 = 推理结束 |
+// | message_update（show_card）  | card_partial { callId, card }                            | 生成中的卡片骨架（shared/cards/skeleton.ts，不带数字）；结构变了立刻发、文字变化限频 CARD_PARTIAL_INTERVAL_MS |
 // | message_end（可见条目）      | message_saved { id, role, content, data, runId, createdAt } + 新增 durationMs | 可见条目：pi.user / pi.assistant / pi.tool-result（visibleKinds 可改）；pi.system、pi.reset、kumi.hidden 等不发 |
 // | message_end（pi.compaction） | context_compacted { reason, message }                   | 摘要条目产出 = 压缩完成；reason 取最近一次 compaction_start |
 // | tool_execution_start         | tool_started { callId, name, args }                      | name 经 labelFor 换成可读标签 |

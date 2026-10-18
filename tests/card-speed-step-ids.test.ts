@@ -77,6 +77,26 @@ test("编号表：按先后分配、同一调用拿回同一个；首次分配�
   assert.equal(_stepIdTables.has(sid), false);
 });
 
+test("历史里的调用参数换成短编号（系统代写的卡片也一样），没有编号的消息原样；每次换法相同", async () => {
+  const { shortenHistoryArgs } = await import("../server/engine/durable/extensions.ts");
+  const pairs = new Map([["call_kf123m", "s1"]]);
+  const shorten = (t: string) => shortenIds(t, pairs);
+  const messages = [
+    { role: "user", content: "上周花费" },
+    { role: "assistant", content: [{ type: "toolCall", id: "call_kf123m", name: "compute_metric", arguments: { metric: "spend" } }, { type: "toolCall", id: "call_kf123c", name: "show_card", arguments: { type: "kpi", data: { items: [{ value: { $ref: "call_kf123m#/total/value" } }] }, sources: [{ stepId: "call_kf123m" }] } }] },
+    { role: "toolResult", content: [{ type: "text", text: "[step:s1]" }] },
+  ];
+  const out = shortenHistoryArgs(messages, shorten)!;
+  const card = (out[1].content as any[])[1];
+  assert.equal(card.arguments.data.items[0].value.$ref, "s1#/total/value");
+  assert.equal(card.arguments.sources[0].stepId, "s1");
+  assert.equal((out[1].content as any[])[0].id, "call_kf123m", "调用号本身不改（与结果配对）");
+  assert.equal(out[0], messages[0]);
+  assert.equal(out[2], messages[2]);
+  assert.equal(shortenHistoryArgs([messages[0]], shorten), null);
+  assert.deepEqual(shortenHistoryArgs(messages, shorten), out);
+});
+
 // ---------------------------------------------------------------- 端到端
 
 await setupTestDb("card-speed-step-ids");

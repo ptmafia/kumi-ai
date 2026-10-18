@@ -200,7 +200,35 @@ export type StepIdPort = {
   assign(callId: string, memo: (candidate: string) => Promise<string>): Promise<string>;
   /** 给模型看的文字里的真实调用号换成短编号 */
   shorten(text: string): string;
+  /** 编号表就绪（本进程还没分配过时先从会话记录还原） */
+  ready(): Promise<void>;
 };
+
+type Msg = { role?: string; content?: unknown };
+/**
+ * 历史里的调用参数换成短编号（每次请求现算，不改记录）：系统代写的卡片（快速通道）、以前用真实调用号写的卡片 / 评审，参数里的
+ * 「call_…#/rows」在模型看来和结果开头的 [step:s3] 是两套编号——混着看会自己拼出一个不存在的长编号（稳定性对照 S-next-click）。
+ * 换法每次相同，前缀稳定
+ */
+export function shortenHistoryArgs<M extends Msg>(messages: readonly M[], shorten: (text: string) => string): readonly M[] | null {
+  let changed = false;
+  const out = messages.map((m) => {
+    if (m.role !== "assistant" || !Array.isArray(m.content)) return m;
+    let touched = false;
+    const content = (m.content as { type?: string; arguments?: unknown }[]).map((b) => {
+      if (b?.type !== "toolCall" || !b.arguments || typeof b.arguments !== "object") return b;
+      const raw = JSON.stringify(b.arguments);
+      const next = shorten(raw);
+      if (next === raw) return b;
+      touched = true;
+      return { ...b, arguments: JSON.parse(next) };
+    });
+    if (!touched) return m;
+    changed = true;
+    return { ...m, content };
+  });
+  return changed ? out : null;
+}
 
 /** 结果里的文本块逐个换编号；没有变化时原样返回 */
 function shortenContent(result: ToolExecutionResult, shorten: (text: string) => string): ToolExecutionResult {
@@ -238,6 +266,22 @@ export function kumiSourcesExtension(steps?: StepIdPort): Extension {
           return { ...result, content: [{ type: "text" as const, text: stepMarker(id) }, ...(result.content ?? [])] };
         },
       }),
+      ...(steps
+        ? [
+            hook(GenerationTask, {
+              async beforeRequest(request: { readonly messages: readonly Msg[] }) {
+                try {
+                  await steps.ready();
+                  const messages = shortenHistoryArgs(request.messages, steps.shorten);
+                  return messages ? ({ messages } as never) : undefined;
+                } catch (e) {
+                  warn("历史调用参数换短编号失败", e);
+                  return undefined;
+                }
+              },
+            }),
+          ]
+        : []),
     ],
   });
 }

@@ -50,6 +50,11 @@ async function ready(sessionId: string, existing: ExistingResults): Promise<Tabl
   return t;
 }
 
+/** 编号表已经从会话记录还原好（给模型的历史换编号之前调用：本进程还没分配过时先还原） */
+export async function stepIdsReady(sessionId: string, existing: ExistingResults): Promise<void> {
+  await ready(sessionId, existing);
+}
+
 /**
  * 给一次成功的工具调用分配短编号（已经有的直接返回）。memo：同一工具任务的首写者胜（崩溃重跑拿回第一次的编号）
  */

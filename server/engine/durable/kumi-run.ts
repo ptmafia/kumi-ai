@@ -106,7 +106,7 @@ import { subagentTasksExtension } from "./subagent-tasks.ts";
 import { kumiExternalContentExtension } from "./external.ts";
 import { compactionSpan, kumiTelemetryExtension, toolSpan, traceApproval, type TaskLookup } from "./telemetry.ts";
 import { allToolResults, resendNarration, withoutCardClaims } from "./read.ts";
-import { assignStepId, forgetStepIds, shortenStepIds } from "../step-ids.ts";
+import { assignStepId, forgetStepIds, shortenStepIds, stepIdsReady } from "../step-ids.ts";
 import type { StepIdPort } from "./extensions.ts";
 import { metaNarration, stripCardClaims } from "../../../shared/claim-text.ts";
 import { cardResendRequested, repeatsAnswer } from "../../../shared/run-guard.ts";
@@ -367,6 +367,7 @@ function stepIdPort(sessionId: string): StepIdPort {
   return {
     assign: (callId, memo) => assignStepId(sessionId, callId, existing, memo),
     shorten: (text) => shortenStepIds(sessionId, text),
+    ready: () => stepIdsReady(sessionId, existing),
   };
 }
 

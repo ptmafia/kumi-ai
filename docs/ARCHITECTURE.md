@@ -333,7 +333,7 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行带上内置
 
 手机号（中国大陆 11 位、带 + 的国际电话）、邮箱、18 位身份证号，以及写法明确、校验位对得上的巴西 CPF（`123.456.789-09`）与韩国주민등록번호（`900101-1234567`）在交给模型之前打码（`shared/pii-text.ts`：手机 / 电话留后 4 位，邮箱留首字母与域名，证件号 `***`）。表格按列打码，列的档位与上传时同一套（见下「列的个人信息（WP3）」）：联系方式留一小段，证件号 / 生日这类数字形状的身份信息与敏感信息全打，名字形状的不打（问「金卡会员是谁」要用到），决策服务这次没答的列逐格按格式打码。覆盖范围：
 - 读资产的工具：`read_reference`、`query_table`、`search_assets`、`read_attachment`（工具里打码；表格结果先问决策服务 `readMasks`，`valueCounts` / `columnStats` 去掉整列打码的列）；`@` 引用内联的正文（`references.ts`）；
-- 这条消息内联的文本附件正文（`uploads.ts` 的 `attachmentsBlock`）：CSV / TSV 有要打码的列时按列打码后重新写成 CSV / TSV 再内联（统计不含整列打码的列），没有时照原文内联、只按整段文字的格式打码；上传表格附件时（`POST /sessions/:id/uploads`）先问一次决策服务（`prefetchUploadPii`），发消息时命中缓存不用再等；
+- 这条消息内联的文本附件正文（`uploads.ts` 的 `attachmentsBlock`）：CSV / TSV 有要打码的列时按列打码后重新写成 CSV / TSV 再内联（统计不含整列打码的列），没有时照原文内联、只按整段文字的格式打码；表格附件一保存就先问一次决策服务（`prefetchUploadPii`：会话里预上传 `POST /sessions/:id/uploads`、首页 `POST /uploads`、随消息发的 `files` 和运行准备同时发），内联时多半命中缓存；
 - MCP 工具结果、沙箱 `bash` / `read` 的输出、`edit` 结果里的 diff：统一的 afterTool（`server/engine/durable/external.ts` 的 `maskExternalResult`，只改文字块与 `details`，图片不动；沙箱里的文件本身不改，模型读到的是打码后的样子）。沙箱 `edit` 是原生 edit 的同名包装（`server/engine/sandbox.ts` 的 `maskAwareEditTool`）：`oldText` 带打码段（`***5678`、`l***@example.com`、`***`）且原文里对不上时，按 `shared/pii-text.ts` 的 `unmaskInText` 在原文里找唯一对应、打码后正好相等的那一段换上，`newText` 里同样的打码段换回原值（`unmaskWith`）；对上不止一处时报错让模型多带上下文。原值只在服务端这次替换里用，不回给模型。没选「只对外部数据附件打码」：沙箱里由附件派生的文件同样带个人信息，按来源判断会漏；
 - 本体对象读出按属性的 `pii` 打码（见「本体」）；
 - 运行追踪的错误文本（`spans.error`，`server/engine/telemetry.ts` 的 `recordSpan`）、结构化日志的错误字段（`server/log.ts`，`err` / `error`）、服务端直接 `console.warn` / `console.error` 的报错（启动时 `maskConsoleErrors` 包一层）：密钥脱敏之外同样打码（安全复审 Q）。

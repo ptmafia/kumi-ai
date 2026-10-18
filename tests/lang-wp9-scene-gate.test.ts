@@ -14,6 +14,8 @@ delete process.env.KUMI_REGION;
 delete process.env.KUMI_JEV_PICK;
 process.env.KUMI_DECIDE_INTENT = "off";
 process.env.KUMI_DECIDE_ROUTE = "off";
+// 回答写完后的 d2（WP15）也会问一次 leak；这里的假分类器只认选场景那道题
+process.env.KUMI_DECIDE_LEAK = "off";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { setupTestDb, teardownTestDb, stopInflightRuns } from "./helpers/db.ts";

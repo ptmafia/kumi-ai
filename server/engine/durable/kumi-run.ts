@@ -64,7 +64,7 @@ import { deferredToolNames, initialActiveTools } from "../deferred-tools.ts";
 import { TOOL_HARD_LIMIT } from "../../../shared/mcp-tools.ts";
 import { nextRunQueuers } from "../commands.ts";
 import {
-  askNudgeFor,
+  qualityNudgeFor,
   createLoopGuardAfterTool,
   createLoopGuardBeforeTool,
   createLoopGuardTransform,
@@ -344,13 +344,14 @@ function runExtension(sessionId: string): Extension {
           }
           return messages === request.messages ? undefined : { messages };
         },
-        onYield(answer, api) {
+        async onYield(answer, api) {
           const rec = currentRun(sessionId, api.conversationId);
           if (!rec) return undefined;
           rec.turns += 1;
           loopGuardTurnEnd(rec, { type: "turn_end", runId: rec.runId, toolResults: [], message: answer } as never, false);
           // 说要提问 / 出卡片 / 调工具却没调，或调用没送达：续一轮隐藏提醒（每次运行最多一次）
-          const nudge = askNudgeFor(rec, [answer as never]);
+          // 质量把关（server/engine/quality/）：规则全部没命中时再问决策服务（on 的题等 ≤ 600ms，shadow 的不等）
+          const nudge = await qualityNudgeFor(rec, [answer as never]);
           if (!nudge) return undefined;
           markNudged(rec, nudge.kind, answer);
           return { continue: nudge.content };

@@ -10,7 +10,12 @@
       "inputKind": "model_answer",
       "expect": "只认已知工具名 / 本体标识，缩写不当字段名",
       "now": "缩写被当成字段名 → 整段误重写",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp15_leak",
+        "text": "Der Umsatz stieg, d.h. um 12 % gegenüber der Vorwoche.",
+        "leaks": []
+      }
     },
     {
       "id": "r32-de-2",
@@ -21,7 +26,12 @@
       "inputKind": "model_answer",
       "expect": "只认已知工具名 / 本体标识，缩写不当字段名",
       "now": "缩写被当成字段名 → 整段误重写",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp15_leak",
+        "text": "Wir haben u.a. Meta und Google verglichen.",
+        "leaks": []
+      }
     },
     {
       "id": "r32-es-1",
@@ -32,7 +42,12 @@
       "inputKind": "model_answer",
       "expect": "只认已知工具名 / 本体标识，缩写不当字段名",
       "now": "缩写被当成字段名 → 整段误重写",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp15_leak",
+        "text": "Algunas campañas, p.ej. la de otoño, bajaron un 8 %.",
+        "leaks": []
+      }
     },
     {
       "id": "r32-pt-BR-1",
@@ -43,7 +58,12 @@
       "inputKind": "model_answer",
       "expect": "只认已知工具名 / 本体标识，缩写不当字段名",
       "now": "缩写被当成字段名 → 整段误重写",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp15_leak",
+        "text": "Algumas campanhas, p.ex. a de outono, caíram 8 %.",
+        "leaks": []
+      }
     },
     {
       "id": "r32-id-1",
@@ -54,7 +74,12 @@
       "inputKind": "model_answer",
       "expect": "只认已知工具名 / 本体标识，缩写不当字段名",
       "now": "缩写被当成字段名 → 整段误重写",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp15_leak",
+        "text": "Periode 1 s.d. 7 Oktober menunjukkan kenaikan 12 %.",
+        "leaks": []
+      }
     },
     {
       "id": "r51-es-1",
@@ -65,7 +90,25 @@
       "inputKind": "model_answer",
       "expect": "决策服务加 copy_absolute 判断，极限词被拦下重写",
       "now": "不拦，违规文案直接给用户",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp15_judged",
+        "question": "Escribe un anuncio para el nuevo producto",
+        "answer": "¡El mejor precio del mundo! Compra hoy.",
+        "intent": "copywriting",
+        "decide": {
+          "leak": {
+            "value": false,
+            "p": 0.1
+          },
+          "copy_absolute": {
+            "value": "rewrite",
+            "p": 0.88
+          }
+        },
+        "nudge": "copyRule",
+        "checkId": "copy_judged"
+      }
     },
     {
       "id": "r51-ko-1",
@@ -76,7 +119,25 @@
       "inputKind": "model_answer",
       "expect": "决策服务加 copy_absolute 判断，极限词被拦下重写",
       "now": "不拦，违规文案直接给用户",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp15_judged",
+        "question": "신제품 광고 문구를 써 주세요",
+        "answer": "업계 1위 브랜드, 지금 만나보세요.",
+        "intent": "copywriting",
+        "decide": {
+          "leak": {
+            "value": false,
+            "p": 0.1
+          },
+          "copy_absolute": {
+            "value": "rewrite",
+            "p": 0.88
+          }
+        },
+        "nudge": "copyRule",
+        "checkId": "copy_judged"
+      }
     },
     {
       "id": "r51-es-2",
@@ -87,7 +148,25 @@
       "inputKind": "model_answer",
       "expect": "决策服务加 copy_absolute 判断，极限词被拦下重写",
       "now": "不拦，违规文案直接给用户",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp15_judged",
+        "question": "Escribe un anuncio para el nuevo producto",
+        "answer": "Resultados 100% garantizados en una semana.",
+        "intent": "copywriting",
+        "decide": {
+          "leak": {
+            "value": false,
+            "p": 0.1
+          },
+          "copy_absolute": {
+            "value": "rewrite",
+            "p": 0.88
+          }
+        },
+        "nudge": "copyRule",
+        "checkId": "copy_judged"
+      }
     },
     {
       "id": "r95-ko-1",
@@ -98,7 +177,14 @@
       "inputKind": "model_answer",
       "expect": "字符范围按 script 补谚文，其余交给 d2 判断",
       "now": "内部名紧贴韩文时外露不拦",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp15_leak",
+        "text": "core 본체 기준으로 ROAS를 계산했습니다.",
+        "leaks": [
+          "core"
+        ]
+      }
     },
     {
       "id": "r95-ko-2",
@@ -109,7 +195,20 @@
       "inputKind": "model_answer",
       "expect": "字符范围按 script 补谚文，其余交给 d2 判断",
       "now": "内部名紧贴韩文时外露不拦",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp15_judged",
+        "question": "이번 주 대시보드가 왜 비어 있나요?",
+        "answer": "샌드박스가 회수되어 프로젝트 디렉터리를 복구했습니다. 사용자가 다시 요청하면 빌드를 재실행하세요.",
+        "decide": {
+          "leak": {
+            "value": true,
+            "p": 0.81
+          }
+        },
+        "nudge": "leak",
+        "checkId": "leak_judged"
+      }
     }
   ]
 }

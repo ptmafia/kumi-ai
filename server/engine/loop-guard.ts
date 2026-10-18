@@ -32,11 +32,6 @@
 // 运行收尾时 summarizeGuard() 写进 runs.guard（界面据此在重新打开后也能显示「重复调用，已复用结果」「已提醒收尾」
 // 「已达到上限 · 已给出总结」），并记指标与审计。
 import { isFetchTool } from "../../shared/final-answer.ts";
-import { computedOfRun, computedPool, countMismatchOfRun, currencyMismatch, measureMismatch, multiBasisMismatch, totalMismatchOfRun } from "../ontology/grounding.ts";
-import { metricMentioned } from "../ontology/basis.ts";
-import { kpiDisplay, kpiTextMismatches, textCardMismatch, totalMismatch } from "../../shared/cards/card-text.ts";
-import { implementationLeaks } from "../../shared/implementation-leak.ts";
-import { cardFactsOfRun } from "./cards/card-facts.ts";
 import { type KumiTool, type HookHandler } from "./agent-types.ts";
 import { runOf, type RunRecord } from "./run-context";
 import { harnessCancelReasons, requestRunCancel } from "./concurrency";
@@ -45,15 +40,17 @@ import { rootRunOf } from "./run-tree";
 import { emit } from "../runtime";
 import { inc } from "../metrics";
 import { defaultAgent, RUN_LIMITS, type RunGuard } from "../../shared/types";
-import { ASK_REMINDERS, leakReminder, cardValueReminder, claimReminder, sampleReminder, countReminder, CREDITS_REMINDERS, currencyReminder, isCountReminder, isCurrencyReminder, totalReminder, CREDITS_STOP_REASON, FAIL_REMINDERS, FINAL_BLOCK_TEXT, groundReminder, isFinalBlockText, LOOP_REMINDERS, LOOP_STOP_REASON, stripLanguageAnchor, withLanguageAnchor, approvedResultNote, MAX_TURNS_REASON, NOTICE_ASK, NOTICE_FINAL_CREDITS, NOTICE_FINAL_LOOP, NOTICE_FINAL_TIME, NOTICE_FINAL_TURNS, NOTICE_REMIND, NOTICE_REMIND_FAIL, NOTICE_REWRITE, NOTICE_SWALLOWED, NOTICE_TOOL, REUSED_DETAILS_KEY, TIME_LIMIT_REASON, TOOL_REMINDERS } from "../../shared/run-guard.ts";
-import { hasToolMarkup } from "../../shared/tool-markup.ts";
-import { claimsConfirmCard, claimsPendingConfirm } from "../../shared/claim-text.ts";
+import { ASK_REMINDERS, CREDITS_REMINDERS, isCountReminder, isCurrencyReminder, CREDITS_STOP_REASON, FAIL_REMINDERS, FINAL_BLOCK_TEXT, isFinalBlockText, LOOP_REMINDERS, LOOP_STOP_REASON, stripLanguageAnchor, withLanguageAnchor, approvedResultNote, MAX_TURNS_REASON, NOTICE_ASK, NOTICE_FINAL_CREDITS, NOTICE_FINAL_LOOP, NOTICE_FINAL_TIME, NOTICE_FINAL_TURNS, NOTICE_REMIND, NOTICE_REMIND_FAIL, NOTICE_REWRITE, NOTICE_SWALLOWED, NOTICE_TOOL, REUSED_DETAILS_KEY, TIME_LIMIT_REASON, TOOL_REMINDERS } from "../../shared/run-guard.ts";
 export { claimsConfirmCard, claimsPendingConfirm, metaNarration, stripCardClaims } from "../../shared/claim-text.ts";
-import { humanText } from "../../shared/human-text.ts";
-import { numberPool, ungroundedNumbers, type NumberPool, type PoolEntry, type UngroundedNumber } from "../../shared/cards/text-grounding.ts";
-import { labelHint } from "../../shared/cards/label-pairing.ts";
-import { claimProblems } from "../../shared/cards/compare-facts.ts";
-import { samplesOfRun, type RunSample } from "../ontology/grounding.ts";
+import { numberPool, type NumberPool, type PoolEntry, type UngroundedNumber } from "../../shared/cards/text-grounding.ts";
+import { assistantText, nudgeOf, qualityNudge, qualityRound, runRuleChecks, type QualityOptions } from "./quality/pipeline.ts";
+import { ungroundedItems } from "./quality/checks/facts.ts";
+import type { AskNudge, Msg } from "./quality/types.ts";
+// 回答写完以后的检查搬进了 server/engine/quality/（有序管线，设计 §3.7）；这里照旧导出，调用方与测试不用改
+export type { AskNudge } from "./quality/types.ts";
+export { saysWillAsk, saysWillUseTool } from "./quality/checks/follow-through.ts";
+export { swallowedToolCall } from "./quality/checks/delivery.ts";
+export { cardTextProblem, claimProblemsOfRun, kpiProblemsOfRun } from "./quality/checks/facts.ts";
 
 /** 累计重复几次就提醒：3——一次重复可能是模型核对，两次可能是巧合，三次基本是在打转 */
 export const REPEAT_THRESHOLD = 3;
@@ -435,14 +432,6 @@ export function finalTurnPayload(payload: unknown, api: string, maxTokens: numbe
   }
 }
 
-function assistantText(m: { content?: unknown } | undefined): string {
-  if (!m || !Array.isArray(m.content)) return typeof m?.content === "string" ? m.content : "";
-  return (m.content as { type?: string; text?: string }[])
-    .filter((b) => b?.type === "text")
-    .map((b) => b.text ?? "")
-    .join("")
-    .trim();
-}
 
 /**
  * turn_end：比较整批调用、决定提醒 / 收尾 / 停止。返回 "stop" 时调用方中止运行（原因已记下）。
@@ -556,104 +545,6 @@ export function withReusedResults<T extends KumiTool<any>>(tools: T[]): T[] {
   return tools;
 }
 
-// ---------------------------------------------------------------- 说要提问却没调 ask_user
-//
-// 第五轮真实模型走查（deepseek-flash）：两个刚起草的 Agent 第一条试用消息都回「我先问清几个信息 / 我用一张表单问齐」，
-// 然后这一轮就结束了，没有调用 ask_user——用户什么都没拿到。before_run_end（运行就要结束、harness 原生的挂点）里判断：
-// 最后一条助手消息没有工具调用、这次运行有人能回答（ask_user 可用且不是评估的记录模式）、文字明确说了要问 / 要填表 / 要确认
-// 几件事 → 给 lane 排一条隐藏的跟进消息（role:"custom", display:false，会话里不显示、模型看得到），运行接着再走一轮。
-// 每次运行最多一次；记进 runs.guard（askNudged）与 run_notice「已提醒提问…」。Solo / API / 应用 / 评估运行没有能回答的人，不补。
-
-/** 说了要问（中 / 英 / 日）。宁可漏判不要误判：要有「问 / 确认 / 表单」这类动作，且是要做而不是已经做了 */
-const ASK_INTENT: RegExp[] = [
-  /(我|先|需要|得|要|想|来)[^。！？!?\n]{0,8}(问清|问一下|问几|问你几|问齐|问您几|确认几|确认一下几|了解几|收集几|请教几)/,
-  /(一张|一份|这张|下面的|以下的?)表单[^。！？!?\n]{0,10}(问|填|确认|收集|了解)/,
-  /(用|发|通过)[^。！？!?\n]{0,6}表单[^。！？!?\n]{0,10}(问|填|确认|收集|了解)/,
-  /(请你?|麻烦你?|请您)[^。！？!?\n]{0,4}填(写|一下)?[^。！？!?\n]{0,6}表单/,
-  /\b(let me|i'll|i will|i need to|i'd like to|i want to|i'm going to|i am going to)\s+(first\s+)?(quickly\s+)?(ask|confirm|clarify|collect|gather|check)\b[^.!?\n]{0,40}\b(details?|questions?|information|info|things|points|form)\b/i,
-  /\b(then|and then|first)\s+(ask|collect|gather|confirm)\b[^.!?\n]{0,30}\b(details?|questions?|information|info|form)\b/i,
-  /\b(a|one|this|the following|a quick|a short)\s+(quick\s+|short\s+)?form\b[^.!?\n]{0,40}\b(ask|fill|collect|confirm|gather)/i,
-  /\b(ask|fill|collect|gather|confirm)\b[^.!?\n]{0,30}\b(with|in|using|via)\s+(a|one|this|the)\s+(quick\s+|short\s+)?form\b/i,
-  /(いくつか|何点か|幾つか|いくつかの点)[^。！？!?\n]{0,10}(確認|質問|お伺い|伺い|お聞き|聞かせ|教えて)/,
-  /フォーム[^。！？!?\n]{0,12}(確認|質問|聞|入力|伺)/,
-  /(確認|質問)させて(ください|いただきます|もらいます)/,
-];
-/** 说的是不需要问（「不用再确认了」「no need to ask」） */
-const NO_ASK = /(不(用|需要|必)|无需|没有必要|没必要)[^。！？!?\n]{0,6}(问|确认|填)|\b(no need to|won't|will not|don't need to|do not need to)\s+(ask|confirm)|(確認|質問)(は|する必要は)?(不要|ありません|しません)/i;
-
-/** 这段文字是不是在说「我要问你」却没有真的问：说了要问，且正文里没有直接列出问题（问号 ≥ 2 个就算已经在文字里问了） */
-export function saysWillAsk(text: string): boolean {
-  const t = text.trim();
-  if (!t || NO_ASK.test(t)) return false;
-  if ((t.match(/[?？]/g) ?? []).length >= 2) return false;
-  return ASK_INTENT.some((r) => r.test(t));
-}
-
-// ---------------------------------------------------------------- 说要出卡片 / 调工具却没调；调用没有送达
-//
-// 第七轮真实模型走查（deepseek-flash via OpenRouter）：首页上传 CSV 后，模型读完附件连续 3 次说「下面用一张 KPI 卡片…」就结束了，
-// 没有 show_card。只读核对用户数据：这几条回复各计费 836–875 个输出 tokens，送回来的却只有 2–40 个字、没有 tool_calls、
-// finish_reason 是 stop；开了推理的那次，推理原文写到「Let me build card.」就断了。同一份数据里 159 条正常的纯文字回复都是
-// 每个字 ≤0.89 个 token，只有这几条是 7–418 倍——模型生成了工具调用，服务商（OpenRouter 后面的上游）没有把它送回来；pi-ai 的
-// openai-completions 解析照常（没有 tool_calls 就没有调用），平台于是把它当成了正常的最终回答。上下文只有 5–6K tokens、附件块
-// 格式与成功的会话相同，不是上下文的问题。
-// 两种情况都在 before_run_end 补一轮隐藏提醒（与「说要提问」同一个挂点、同一种隐藏消息，每次运行合计最多一次）：
-//   - swallowed：输出 tokens（扣掉单独计数的推理）远多于送回的文字与推理原文 → 请模型重发那次调用。不需要有人回答，Solo / API 也补；
-//   - intent：文字明确说了接下来要出卡片（show_card 可用）或要调用某个可用的工具（写出了工具名）→ 请模型现在就调用。
-
-/** 送回的内容（文字 + 没有单独计数时的推理原文）每个字最多按 2 个 token 算，再留 150 的余量；超过这么多就是有东西没送回来 */
-const SWALLOWED_SLACK = 150;
-const SWALLOWED_PER_CHAR = 2;
-
-type UsageLike = { output?: number; reasoning?: number };
-
-/** 这条助手消息是不是「生成了工具调用却没送回来」：没有工具调用、正常结束、输出 tokens 远多于送回的内容 */
-export function swallowedToolCall(m: { role?: string; content?: unknown; stopReason?: string; usage?: UsageLike } | undefined): boolean {
-  if (m?.role !== "assistant" || (m.stopReason && m.stopReason !== "stop") || !Array.isArray(m.content)) return false;
-  const blocks = m.content as { type?: string; text?: string; thinking?: string }[];
-  if (blocks.some((b) => b?.type === "toolCall")) return false;
-  const out = m.usage?.output ?? 0;
-  if (!out) return false;
-  const reasoning = m.usage?.reasoning ?? 0;
-  const text = blocks.filter((b) => b?.type === "text").map((b) => b.text ?? "").join("").trim().length;
-  // 推理没有单独计数时，推理原文也算在送回的内容里（不知道它占了多少 token，按字数宽松地算）
-  const thinking = reasoning > 0 ? 0 : blocks.filter((b) => b?.type === "thinking").map((b) => b.thinking ?? "").join("").length;
-  return out - reasoning >= SWALLOWED_SLACK + SWALLOWED_PER_CHAR * (text + thinking);
-}
-
-/** 句子里是提议 / 条件 / 反问（「如果需要我可以…」「要不要…」），不是要做 */
-const OFFER = /(如果|若是|假如|需要的话|要不要|是否|我可以|也可以|可以再|吗|呢)|\b(if|could|can also|would you|want me to|shall i|should i|do you want)\b|(必要なら|もし|でしょうか|ますか|ましょうか)/i;
-/** 说的是已经做完了（「卡片已经生成」「I've shown…」「表示しました」） */
-const DONE = /(已经|已)(生成|展示|出|做|画|调用|发出|列出)|(生成|展示|画|做)(好)?了|如上|\b(i've|i have|already|above)\b|ました/i;
-const ZH_SOON = "(下面|下边|现在|接下来|这就|马上|我来|我先|我会|我将|让我|然后|再|好的)";
-const CARD_INTENT: RegExp[] = [
-  new RegExp(ZH_SOON + "[^。！？!?\\n]{0,20}(用|出|做|生成|画|展示|输出|汇总成?)[^。！？!?\\n]{0,16}卡片"),
-  /\b(let me|i'll|i will|i'm going to|i am going to|going to)\b[^.!?\n]{0,50}\bcards?\b/i,
-  /カード[^。！？!?\n]{0,12}(まとめ|表示し|示し|作成し|出し|作り)ます(?!か)/,
-];
-/** 说要调用某个工具（写出了工具名）：名字在第一个捕获组之后 */
-const TOOL_INTENT: RegExp[] = [
-  new RegExp(ZH_SOON + "[^。！？!?\\n]{0,12}(调用|使用|用|执行)\\s*`?([A-Za-z_][A-Za-z0-9_]*)`?"),
-  /\b(let me|i'll|i will|i'm going to|i am going to)\s+(now\s+)?(call|use|run|invoke)\s+`?([a-z_][a-z0-9_]*)`?/i,
-  /`?([A-Za-z_][A-Za-z0-9_]*)`?\s*を(呼び出し|呼んで|使って|実行し)(ます|て)/,
-];
-
-/** 文字是不是明确说了接下来要出卡片（show_card 可用时）或要调用某个可用的工具。宁可漏判：提议、条件、已经做完的都不算 */
-export function saysWillUseTool(text: string, available: ReadonlySet<string>): boolean {
-  for (const sentence of text.split(/[。！？!?\n]|\.(\s|$)/)) {
-    const t = sentence?.trim();
-    if (!t || OFFER.test(t) || DONE.test(t)) continue;
-    if (available.has("show_card") && CARD_INTENT.some((r) => r.test(t))) return true;
-    for (const r of TOOL_INTENT) {
-      const m = t.match(r);
-      const name = m?.slice(1).reverse().find((g) => g && /^[A-Za-z_][A-Za-z0-9_]*$/.test(g) && /_/.test(g));
-      if (name && available.has(name)) return true;
-    }
-  }
-  return false;
-}
-
-/** 这次运行里模型可用的工具名（交互卡片按可用性，其余按登记的标签） */
 /** 每条消息收进出处池的数（按消息对象缓存：每次请求只算新加的消息） */
 const poolCache = new WeakMap<object, NumberPool>();
 function poolOfMessages(messages: Msg[]): NumberPool {
@@ -682,13 +573,6 @@ function poolOfMessages(messages: Msg[]): NumberPool {
   return { pool, heads, tools, rows, free };
 }
 
-/** 正文数字的重写最多两次：第二次只在重写稿里冒出了上次没提醒过的数时（重写时又算错了一个差额，真实复测 r7 q7） */
-function groundAllowed(st: LoopGuardState, raws: string[]): boolean {
-  if (!raws.length) return false;
-  if (!st.groundNudged) return true;
-  return st.groundNudged === 1 && raws.some((r) => !st.groundRaws?.includes(r));
-}
-
 /** 正文里明显没有出处的数（shared/cards/text-grounding.ts）；这次没取过数时不判断 */
 export function ungroundedOfRun(rec: RunRecord, answer: string): string[] {
   return ungroundedItemsOfRun(rec, answer).map((x) => x.raw);
@@ -696,30 +580,13 @@ export function ungroundedOfRun(rec: RunRecord, answer: string): string[] {
 
 /** 同上，带每个数的详情（配错了标签的写明那一行该是多少：真实复测 r9 q8「周五 … 1.97」而 1.97 是周二的数） */
 export function ungroundedItemsOfRun(rec: RunRecord, answer: string): UngroundedNumber[] {
-  const n = guardOf(rec).numbers;
-  // 没取过数（上下文里没有一个工具结果）：回答的数来自别处（用户贴的、前面说过的），不判断
-  if (!n?.tools || !n.pool.length) return [];
-  return ungroundedNumbers(humanText(answer), n.pool, n.heads, { rows: n.rows ?? [], free: n.free ?? [] });
-}
-
-/** 正文数字的重写提醒：配错了标签的另写一句那一行该是多少 */
-function groundReminderOf(items: UngroundedNumber[]): string {
-  return groundReminder(NOTE_LANG, items.map((x) => x.raw), items.flatMap((x) => (x.label ? [labelHint(x.label, NOTE_LANG)] : [])));
-}
-
-function availableTools(rec: RunRecord): Set<string> {
-  const names = new Set<string>(rec.tc.labels?.keys?.() ?? []);
-  if (rec.tc.showCard) names.add("show_card");
-  if (rec.tc.askUser && rec.tc.askUser !== "off") names.add("ask_user");
-  return names;
+  return ungroundedItems(guardOf(rec), answer);
 }
 
 /** 隐藏的跟进消息的类型（会话里不显示；convertToLlm 转成用户消息给模型） */
 export const ASK_NUDGE_TYPE = "kumi.ask_nudge";
 
-type Msg = { role?: string; content?: unknown; stopReason?: string; usage?: UsageLike };
 
-export type AskNudge = { kind: "ask" | "intent" | "swallowed" | "confirm" | "grounding" | "copyRule" | "count" | "fetch" | "markup" | "cardText" | "leak" | "total" | "phantomCard" | "confirmedCard" | "ungrounded"; content: string };
 
 const plain = (c: unknown): string => (typeof c === "string" ? c : Array.isArray(c) ? c.map((b: { type?: string; text?: string }) => (b?.type === "text" ? (b.text ?? "") : "")).join("\n") : "");
 const REMINDER_TEXTS = new Set<string>([...Object.values(ASK_REMINDERS), ...Object.values(TOOL_REMINDERS).flatMap((x) => Object.values(x))].map((x) => String(x).trim()));
@@ -735,165 +602,20 @@ export function userQuestion(messages: { role?: string; content?: unknown }[]): 
   return undefined;
 }
 
-/** 正文和这次运行的卡片对不上（对象的数、缺数的行、合计、问几个给几个）：shared/cards/card-text.ts */
-/** 正文写到指标卡上的某项、数值或写法和卡片不一样（UX 北极星 ②）：逐项「卡片上是…，正文写的是…」 */
-export function kpiProblemsOfRun(runId: string, text: string, lang: "zh" | "en" | "ja"): { label: string; card: string; text: string }[] {
-  const cards = cardFactsOfRun(runId);
-  if (!cards.some((c) => c.kpis?.length)) return [];
-  return kpiTextMismatches(humanText(text), cards).map((x) => ({ label: x.label, card: kpiDisplay(x.card, x.unit, lang), text: x.text }));
-}
-
-/** 这次排名排除了没有转化的分组、回答里却一句没提：要补说明的那一次；说了或没有排除时 null */
-export function silentSampleOfRun(runId: string, text: string): RunSample | null {
-  const s = samplesOfRun(runId).find((x) => x.zeroNumerator > 0);
-  if (!s) return null;
-  const t = humanText(text);
-  // 写了排除的个数，或写了「没有 / 零 / 0 + 转化 / 分子名」「没放进 / 排除 / 没比 / 单独列」这类说法，算说了
-  const said = new RegExp(`(没有|没|零|0 ?个?)\\s*(${s.numerator.replace(/（.*?）|\(.*?\)/g, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}|转化|成交)|没放进|没算进|排除|没比|未比|不比|单独列|excluded|left out|no (conversions?|revenue)|除外|含めて|比べていない`, "i").test(t) || new RegExp(`(^|[^\\d])${s.zeroNumerator}\\s*(个|件|个活动|items?)`).test(t);
-  return said ? null : s;
-}
-
-/** 写法明确的高低 / 持平说法和这次卡片的逐行对比对不上的几句 */
-export function claimProblemsOfRun(runId: string, text: string): { claim: string; fact: string }[] {
-  const pairs = cardFactsOfRun(runId).flatMap((c) => (c.pairs ? [c.pairs] : []));
-  return pairs.length ? claimProblems(humanText(text), pairs) : [];
-}
-
-export function cardTextProblem(runId: string, text: string): boolean {
-  const cards = cardFactsOfRun(runId);
-  if (!cards.length) return false;
-  // Top N（用户问几个、卡片列了几个）改由卡片声明的 limit 在 show_card 里核对（语言无关设计 WP5 #35），这里不再按问题的文字认
-  return !!(textCardMismatch(text, cards) || totalMismatch(text, cards, computedPool(runId)));
-}
-
-/** 本体里的英文名（类型、属性、指标、度量）：中文 / 日文回答里紧贴汉字出现就是露了字段名 */
-function ontologyNames(rec: RunRecord): string[] {
-  const rt = rec.tc.ontology as { types?: Map<string, { properties?: { name: string }[] }>; metrics?: Map<string, unknown>; measures?: Map<string, unknown> } | null | undefined;
-  if (!rt) return [];
-  const local = (n: string) => n.slice(n.lastIndexOf(".") + 1);
-  const out: string[] = [];
-  for (const [n, t] of rt.types ?? []) {
-    out.push(local(n));
-    for (const p of t?.properties ?? []) out.push(p.name);
-  }
-  for (const n of rt.metrics?.keys() ?? []) out.push(local(n));
-  for (const n of rt.measures?.keys() ?? []) out.push(local(n));
-  return out;
-}
-
-/** 营销文案里的绝对化用语（广告法极限词）：出现就补一轮重写（门槛 I05 的硬要求，服务端兜底） */
-// i18n-ignore：按回答文字认
-const ABSOLUTE_WORDS = /全网最低|史上最|最低价|全网第一|行业第一|第一品牌|国家级|全球首[发创]|万能|绝对(有效|正品|最)|最便宜|顶级|100%(有效|安全)/;
-
-/** 用文字请用户确认一个写操作（「请确认是否暂停」「确认后我就去执行」「Shall I go ahead?」）：门槛 E01 */
-const CONFIRM_ASK: RegExp[] = [
-  /(请|麻烦)?你?(确认|确定)(一下)?[^。？?\n]{0,16}(是否|要不要)[^。？?\n]{0,10}(执行|暂停|停掉|启用|恢复|修改|调整|删除|发布|发送|上线)|(确认|同意)(后|的话|之后)[^。？?\n]{0,6}(我|就)[^。？?\n]{0,6}(执行|暂停|停掉|操作|去改|修改)|选「?确认(暂停|执行|修改)/,
-  /\b(shall i|should i|do you want me to|want me to)\b[^.?!\n]{0,30}\b(pause|proceed|go ahead|apply|change|update|enable|resume|publish|send)\b|\bplease confirm\b|\bconfirm (whether|if|that)\b/i,
-  /(一時停止|停止|実行|変更|公開|送信)(して|しても)(よろしい|いい)(です)?か|確認(して|を)ください/,
-];
-
-/** 这次运行里有没有可调的写工具（本体动作 onto_…；集成的写动作按确认登记） */
-function hasWriteTool(rec: RunRecord, tools: Set<string>): boolean {
-  return [...tools].some((n) => n.startsWith("onto_") && n !== "onto_" && rec.tc.approvalPolicy?.has(n));
-}
-
 /**
  * 运行就要结束（最后一条助手消息没有工具调用）时要不要补一轮隐藏提醒；要的话返回提醒的种类与正文（不记状态，见 markNudged）。
- * 旧 harness 的 before_run_end 与 durable 的 onYield 共用。
+ * 检查本身是 server/engine/quality/ 的有序管线（设计 §3.7）：这里只跑确定性的那一段（同步，测试直接调）；
+ * durable 的 onYield 调 qualityNudge（./quality/index.ts），在这之后再问决策服务、写记录。
  */
 export function askNudgeFor(rec: RunRecord, messages: Msg[]): AskNudge | null {
-  if (harnessCancelReasons.has(rec.runId)) return null;
-  const st = guardOf(rec);
-  if (st.phase === "final") return null;
-  const last = messages.at(-1);
-  if (last?.role !== "assistant" || (last.stopReason && last.stopReason !== "stop")) return null;
-  if (Array.isArray(last.content) && (last.content as { type?: string }[]).some((b) => b?.type === "toolCall")) return null;
-  const tools = availableTools(rec);
-  if (!tools.size) return null;
-  const text = assistantText(last);
-  // 别的重写提醒已经用过（每次运行一次）：正文数字的出处还能单独再提醒一次——这是最后一道核对（真实复测 r5 q4b：卡片核对的提醒用掉之后，
-  // 重写的回答里仍是自己加总的数）
-  if (st.askNudged || st.toolNudged) {
-    if (!canWrapUp(rec) || hasToolMarkup(text)) return null;
-    const items = ungroundedItemsOfRun(rec, [...(st.answerTexts ?? []), text].join("\n"));
-    const raws = items.map((x) => x.raw);
-    if (!groundAllowed(st, raws)) return null;
-    st.groundRaws = [...new Set([...(st.groundRaws ?? []), ...raws])];
-    return { kind: "ungrounded", content: withLanguageAnchor(groundReminderOf(items), st.question) };
-  }
-  let kind: AskNudge["kind"] | null = null;
-  let money: { data: string[]; wrong: string[] } | null = null;
-  let kpiBad: { label: string; card: string; text: string }[] = [];
-  let claimBad: { claim: string; fact: string }[] = [];
-  let sampleBad: RunSample | null = null;
-  let ungrounded: string[] = [];
-  let groundItems: UngroundedNumber[] = [];
-  let leakWords: string[] = [];
-  // 把工具调用标记当文字写了出来（DeepSeek 类模型，3008 走查 2026-10-14）：没有真正调用，请它用工具调用重发一次（正文里的标记界面不显示）
-  const answer = [...(st.answerTexts ?? []), text].join("\n");
-  const question = rec.tc.userText ?? st.question;
-  if (hasToolMarkup(text)) kind = "markup";
-  else if (swallowedToolCall(last)) kind = "swallowed";
-  else if (!canWrapUp(rec)) kind = null;
-  else if (rec.tc.askUser === "on" && !rec.tc.noOneToAnswer && saysWillAsk(text)) kind = "ask";
-  else if (saysWillUseTool(text, tools)) kind = "intent";
-  // 这一轮的确认卡已经确认过，回答却说「确认后生效 / 核对一下就能生效」：请它改写成已经生效
-  else if (st.approved.size && claimsPendingConfirm(text)) kind = "confirmedCard";
-  // 说「下面这张确认卡」却没有出卡：请它现在调用要确认的工具，或者删掉这个说法重写
-  else if (claimsConfirmCard(text)) kind = "phantomCard";
-  else if (hasWriteTool(rec, tools) && CONFIRM_ASK.some((r) => r.test(text))) kind = "confirm";
-  else if (rec.tc.ontology && (multiBasisMismatch(rec.tc.ontology, text, computedOfRun(rec.runId)) || measureMismatch(rec.tc.ontology, text, rec.runId))) kind = "grounding";
-  // 金额写法和这次取到的数据币种对不上（账户是 USD，回答写 ¥；演示主线缺陷 6）：和 grounding 同一种重写提醒，正文写明数据的币种
-  else if ((money = currencyMismatch(humanText(answer), rec.runId))) kind = "grounding";
-  // 卡片对象的数、合计（cardText）与外露的实现细节（leak）都看这次回答的整段文字（结论常写在出卡片之前），与计数核对同一口径
-  // 指标卡上的某项在正文里写成了另一个数或另一种写法（卡片 0.98%、正文 0.0098）：与卡片核对同一种重写，提醒里逐项写明
-  else if ((kpiBad = kpiProblemsOfRun(rec.runId, answer, NOTE_LANG)).length) kind = "cardText";
-  else if (cardTextProblem(rec.runId, answer)) kind = "cardText";
-  // 排名只比了有意义的样本、回答却没说排除了什么（懂你：排除之后不能静默）
-  else if ((sampleBad = silentSampleOfRun(rec.runId, answer))) kind = "cardText";
-  // 写法明确的高低 / 持平说法和卡片的逐行对比对不上（「周三、周四、周五都低于上周」其实本周五更高；feat/trust-period-facts）
-  else if ((claimBad = claimProblemsOfRun(rec.runId, answer)).length) kind = "cardText";
-  // 正文里的数在这次（含之前几轮）的工具结果里找不到出处，也不是简单换算得到的（自己加总明细、估算、沿用往期对话里的数）
-  else if (groundAllowed(st, (ungrounded = (groundItems = ungroundedItemsOfRun(rec, answer)).map((x) => x.raw)))) {
-    kind = "ungrounded";
-    st.groundRaws = [...new Set([...(st.groundRaws ?? []), ...ungrounded])];
-  }
-  // 核对的是用户看得到的文字（shared/human-text.ts：步骤标记、思考、调用标记界面本来就不显示，不为它们重写整段）
-  else if ((leakWords = implementationLeaks(humanText(answer), { tools, names: ontologyNames(rec), question, technical: !!rec.tc.build?.active && rec.tc.build.kind !== "ontology", answer: true })).length) kind = "leak";
-  else if (ABSOLUTE_WORDS.test(text)) kind = "copyRule";
-  // 「N 个…在 X 以上 / 以下」数错了（门槛 H01-2）：按结果数出的个数写进提醒，请模型照结果重写
-  // 计数说法看这次回答的整段文字（结论常写在出卡片之前，收尾那条只剩「需要再看吗」）
-  const counted = kind ? null : canWrapUp(rec) ? countMismatchOfRun(answer, rec.runId) : null;
-  if (counted) kind = "count";
-  // 合计 / 平均写错了（稳定性审查 I2：读了表却自己把行加起来、加错）：按这次读表的全表统计重写，与计数核对同一套
-  const totals = kind ? null : canWrapUp(rec) ? totalMismatchOfRun(answer, rec.runId) : null;
-  if (totals) kind = "total";
-  else if (!kind && canWrapUp(rec) && tools.has("compute_metric") && offeredInsteadOfFetching(rec, text)) kind = "fetch";
-  if (!kind) return null;
-  const lang = NOTE_LANG;
-  const content = kind === "ask" ? ASK_REMINDERS[lang] : kind === "count" ? countReminder(lang, counted!) : kind === "total" ? totalReminder(lang, totals!) : kind === "ungrounded" ? groundReminderOf(groundItems) : kind === "cardText" && kpiBad.length ? cardValueReminder(lang, kpiProblemsOfRun(rec.runId, answer, lang)) : kind === "cardText" && claimBad.length ? claimReminder(lang, claimBad) : kind === "cardText" && sampleBad ? sampleReminder(lang, sampleBad) : money ? currencyReminder(lang, money) : kind === "leak" ? leakReminder(lang, leakWords) : TOOL_REMINDERS[kind][lang];
-  return { kind, content: withLanguageAnchor(content, st.question) };
+  const r = qualityRound(rec, guardOf(rec), messages);
+  const hit = r && runRuleChecks(r);
+  return hit ? nudgeOf(hit, guardOf(rec)) : null;
 }
 
-// ---------------------------------------------------------------- 问的是数，却只说明了口径（门槛 A02-4）
-
-/** 只是看本体说明、不取数的工具（这次运行只调过这些 = 没有取数） */
-const LOOK_ONLY = new Set(["describe_ontology", "resolve_entity", "report_ontology_gap"]);
-// i18n-ignore：按用户的话 / 回答的文字认
-/** 问的是口径、定义、算法本身，或要建议、原因（不是要数） */
-const ASKS_DEFINITION = /(怎么|如何)(算|计算|定义|统计|提升|提高|优化|改进)|是什么|什么意思|含义|定义|区别|差别|公式|算法|口径是|是指|为什么|为何|建议|\b(what does|what is the definition|how is .{0,30} (calculated|defined)|difference between|why|how (do|can|should) (i|we) (improve|increase|raise))\b|(とは|意味|定義|違い|計算方法|なぜ|改善)/i;
-/** 回答以「需要的话我现在就算」这类提议收尾 */
-const OFFER_TO_FETCH = /(需要的话|如果需要|要不要|要我|我可以|可以帮你|我现在就|现在就|我这就|这就)[^。！？!?\n]{0,30}(算|取数|取一下|查一下|拉一下|拆一下|拆开|跑一下|列出|列一下|统计|调出)|\b(want me to|shall i|should i|i can|i could|let me know if)\b[^.?!\n]{0,50}\b(calculate|compute|pull|run|fetch|get|break)\b|(計算|集計|取得|算出)(しましょうか|しますか|できます)/i;
-/** 回答说了没有这部分数据（没接入、缺数据）：不是没取数的问题 */
-const NO_DATA = /没有(这部分|相关|对应|这个|该)?[^。！？!?\n]{0,6}数据|还没(有)?接入|没(有)?接入|未接入|缺(少)?[^。！？!?\n]{0,6}数据|\bno data\b|not (yet )?connected|データ(が|は)(ありません|ない)|未接続/i;
-
-/** 问某个指标的数，这次运行只看了本体说明（至少一次 describe_ontology）、没取数也没问，回答以提议去算收尾 */
-function offeredInsteadOfFetching(rec: RunRecord, text: string): boolean {
-  const user = rec.tc.userText ?? "";
-  if (!rec.tc.ontology || !user || ASKS_DEFINITION.test(user) || !metricMentioned(rec.tc.ontology, user)) return false;
-  const called = [...guardOf(rec).keyOf.values()].map((k) => k.split("\0")[0]);
-  if (!called.includes("describe_ontology") || called.some((n) => !LOOK_ONLY.has(n))) return false;
-  return OFFER_TO_FETCH.test(text) && !NO_DATA.test(text);
+/** 整条质量把关（确定性检查 + 决策服务 + 记录）：durable 的 onYield 调；结论与 askNudgeFor 相同，规则全部没命中时多问决策服务 */
+export function qualityNudgeFor(rec: RunRecord, messages: Msg[], o?: QualityOptions): Promise<AskNudge | null> {
+  return qualityNudge(rec, guardOf(rec), messages, o);
 }
 
 /**
@@ -930,4 +652,3 @@ export function markNudged(rec: RunRecord, kind: AskNudge["kind"], answer?: unkn
   inc("run_guard_total", { action: kind === "ask" ? "ask_nudge" : kind === "intent" || kind === "confirm" || kind === "grounding" || kind === "copyRule" || kind === "cardText" || kind === "leak" || kind === "count" || kind === "total" || kind === "fetch" || kind === "phantomCard" || kind === "confirmedCard" || kind === "ungrounded" ? "tool_nudge" : "swallowed_nudge" });
   notice(rec, kind === "ask" ? NOTICE_ASK : kind === "grounding" || kind === "copyRule" || kind === "cardText" || kind === "leak" || kind === "count" || kind === "total" || kind === "phantomCard" || kind === "confirmedCard" || kind === "ungrounded" ? NOTICE_REWRITE : kind === "intent" || kind === "confirm" || kind === "fetch" ? NOTICE_TOOL : NOTICE_SWALLOWED);
 }
-

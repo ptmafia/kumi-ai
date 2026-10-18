@@ -5,6 +5,7 @@
 // 同一次运行、同一个工具退回两次后放行（宁可放过，不卡死：数据本身就带这种词时不至于反复退回）。
 // 用户这次的问题里写了的词不算；搭建应用 / 技能 / 集成时英文标识是在建的东西本身，只拦工具名、内部语法、内部 id、路径、端口。
 import { implementationLeaks } from "../../shared/implementation-leak.ts";
+import { ontologyNamesOf } from "./quality/checks/leak.ts";
 import type { ToolContext } from "./tools";
 import { onRunFinished } from "./run-hooks";
 
@@ -14,13 +15,16 @@ const MAX_REFUSALS = 2;
 
 export type GuardText = { text: string | undefined | null; /** 数据的值（表格文字格、选项里的业务名）：只认确定是实现细节的 */ data?: boolean };
 
+export type LeakContext = { question: string; technical: boolean; answer?: boolean; /** 本体里的英文名：英文标识只在是已知名字时才算外露（#32） */ names?: string[] };
+
 /** 这次运行的核对口径 */
-export function leakContext(tc: Pick<ToolContext, "userText" | "build">, answer = false): { question: string; technical: boolean; answer?: boolean } {
-  return { question: tc.userText ?? "", technical: !!tc.build?.active && tc.build.kind !== "ontology", ...(answer ? { answer } : {}) };
+export function leakContext(tc: Pick<ToolContext, "userText" | "build"> & { ontology?: unknown }, answer = false): LeakContext {
+  const names = ontologyNamesOf(tc.ontology);
+  return { question: tc.userText ?? "", technical: !!tc.build?.active && tc.build.kind !== "ontology", ...(answer ? { answer } : {}), ...(names.length ? { names } : {}) };
 }
 
 /** 一组给人看的文字里露出的实现细节（去重） */
-export function textLeaks(texts: GuardText[], ctx: { question: string; technical: boolean; answer?: boolean }): string[] {
+export function textLeaks(texts: GuardText[], ctx: LeakContext): string[] {
   const out = new Set<string>();
   const plain = texts.filter((x) => !x.data && x.text).map((x) => x.text!).join("\n");
   const data = texts.filter((x) => x.data && x.text).map((x) => x.text!).join("\n");
@@ -32,9 +36,11 @@ export function textLeaks(texts: GuardText[], ctx: { question: string; technical
 /**
  * 有外露就抛错退回（给模型看的说明，中文）；同一运行同一工具第 3 次起放行。where：哪里的文字（「卡片」「提问卡」「任务标题」「记忆」）
  */
-export function refuseLeaks(tc: Pick<ToolContext, "runId" | "userText" | "build">, tool: string, where: string, texts: GuardText[]): void {
+export function refuseLeaks(tc: Pick<ToolContext, "runId" | "userText" | "build" | "ontology">, tool: string, where: string, texts: GuardText[], /** 这张卡自己的标识（表单的字段键、表格的列键）：原样写进给人看的文字就是外露（#32 只认已知的名字） */ ownNames: Iterable<string> = []): void {
   // 卡片是回答的一部分：照抄进来的模型说明（「用户要看时…」）也认（乔布斯评审 P0-4）
-  const leaks = textLeaks(texts, leakContext(tc, tool === "show_card"));
+  const ctx = leakContext(tc, tool === "show_card");
+  const own = [...ownNames];
+  const leaks = textLeaks(texts, own.length ? { ...ctx, names: [...(ctx.names ?? []), ...own] } : ctx);
   if (!leaks.length) return;
   const key = `${tc.runId}\0${tool}`;
   const n = refused.get(key) ?? 0;

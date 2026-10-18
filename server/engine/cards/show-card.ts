@@ -203,7 +203,7 @@ export function showCardTool(): KumiTool<ToolContext, typeof params, CardDetails
       // limitQuote 对不上用户的话：只记在 span 上，不退回（见 limitQuoteProblem）
       const quoteBad = limitQuoteProblem(parsed.spec, stepSources.userTexts());
       // 卡片上给人看的文字（标题、副标题、列名、文字格）露了实现细节：当场退回改写（工具层，不占运行保护的提醒名额；稳定性反馈 I1）
-      refuseLeaks(toolContext, SHOW_CARD, "卡片", cardTexts(parsed.spec));
+      refuseLeaks(toolContext, SHOW_CARD, "卡片", cardTexts(parsed.spec), columnKeys(parsed.spec.data));
       // 标题、副标题、列名、系列名是纯文字：去掉 Markdown 记号与当文字写出的标记（「**ROAS** 走势」→「ROAS 走势」）
       plainCardLabels(parsed.spec);
       const count = (shown.get(toolContext.runId) ?? 0) + 1;
@@ -318,4 +318,10 @@ function plainCardLabels(spec: { title: string; subtitle?: string; data: Record<
   for (const c of Array.isArray(d.columns) ? d.columns : []) if (c && typeof c === "object") c.label = plain(c.label);
   for (const c of Array.isArray(d.series) ? d.series : []) if (c && typeof c === "object") c.label = plain(c.label);
   if (d.x && typeof d.x === "object") d.x.label = plain(d.x.label);
+}
+
+/** 表格的列键（列名写成列键就是露了字段名；#32 只认已知的名字） */
+function columnKeys(data: unknown): string[] {
+  const cols = (data as { columns?: { key?: unknown }[] } | null | undefined)?.columns;
+  return Array.isArray(cols) ? cols.flatMap((c) => (typeof c?.key === "string" ? [c.key] : [])) : [];
 }

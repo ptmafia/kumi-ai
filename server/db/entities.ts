@@ -357,6 +357,11 @@ export type SystemMetaRow = { key: string; value: string; updatedAt: number };
  * 系统集成最近一次成功取数（迁移 1758000073200-IntegrationUsage，server/integrations/usage.ts；乔布斯评审 P2-9）：一个集成一行。
  * 连接页卡片写「最近一次取数 11:29」，取代按 Agent 绑定数算的「未使用」（Kumi 与本体取数从不绑定集成）。
  */
+/**
+ * 质量把关按天的命中计数（迁移 1758000075200-QualityDaily，server/engine/quality/telemetry.ts；设计 §3.7「记录」）：
+ * 一天 × 一项检查 × 一种结果一行（checkId "*" 的 checked 是这天查过的回答数，做命中率的分母）。平台级，不分工作空间、不含任何原文。
+ */
+export type QualityDailyRow = { day: string; checkId: string; action: string; n: number };
 export type IntegrationUsageRow = { integrationId: string; workspaceId: string; lastUsedAt: number };
 /**
  * MCP 服务最近一次连不上（迁移 1758000073600-McpHealth，server/mcp-health.ts）：一个 MCP 连接一行，连上了就删。
@@ -525,6 +530,7 @@ export let UserMemories: EntitySchema<UserMemoryRow>;
 export let SessionDigests: EntitySchema<SessionDigestRow>;
 export let HomeToday: EntitySchema<HomeTodayRow>;
 export let IntegrationUsage: EntitySchema<IntegrationUsageRow>;
+export let QualityDaily: EntitySchema<QualityDailyRow>;
 export let McpHealth: EntitySchema<McpHealthRow>;
 export let SystemMeta: EntitySchema<SystemMetaRow>;
 
@@ -2040,6 +2046,15 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     },
     indices: [{ name: "idx_mcp_health_ws", columns: ["workspaceId"] }],
   });
+  QualityDaily = new EntitySchema<QualityDailyRow>({
+    name: "quality_daily",
+    columns: {
+      day: key({ primary: true, length: 10 }),
+      checkId: key({ primary: true, length: 64 }),
+      action: key({ primary: true, length: 16 }),
+      n: int({ nullable: false, default: 0 }),
+    },
+  });
   IntegrationUsage = new EntitySchema<IntegrationUsageRow>({
     name: "integration_usage",
     columns: {
@@ -2281,7 +2296,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
 
   return [Users, AuthSessions, Workspaces, Memberships, Sessions, Runs,
     Messages, Events, Actions, ApiKeys, OAuthStates, Audit, Idempotency,
-    InterruptedEffects, Spans, RunCommands, SessionMeta, SessionCommits, SessionOwners, AppInstalls, StoreListings, AppTokens, SessionReferences, SessionUiContext, McpUiResources, PublishLocks, Invites, EmailVerifications, SystemMeta, UserMemories, SessionDigests, HomeToday, IntegrationUsage, McpHealth,
+    InterruptedEffects, Spans, RunCommands, SessionMeta, SessionCommits, SessionOwners, AppInstalls, StoreListings, AppTokens, SessionReferences, SessionUiContext, McpUiResources, PublishLocks, Invites, EmailVerifications, SystemMeta, UserMemories, SessionDigests, HomeToday, IntegrationUsage, QualityDaily, McpHealth,
     Assets, AssetGrants, AssetPaths, AssetLinks, Notifications, AssetVersions, BlobHolders, AssetAgents, AssetSkills, AssetTools, AssetMcps, AssetProviders, AssetMemories,
     AssetPages, AssetFiles, AssetApps, AssetMessages, AssetTables, TableRows, AssetTemplates, AppBuilds, AssetEvalsets, EvalRuns, EvalResults, EvalPolicies, AssetIntegrations, IntegrationCredentials, AssetReviews, ReviewReviewers, ReviewResponses, SessionReads,
     AssetOntologies, OntoVersions, OntoObjects, OntoLinks, OntoExtensions, OntoObjectVersions, OntoViolations,

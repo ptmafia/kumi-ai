@@ -5,6 +5,9 @@
  * - 结构化输出：pi-ai 的工具定义（TypeBox）声明 submit_agent_draft，OpenAI 兼容 / Anthropic 协议强制调用它；服务商不接受强制时
  *   去掉强制再试一次（不算重试）。模型没调工具、在正文里给 JSON 也接受。
  * - 校验：结构不对、指令太短、语言不对 → 带上原因重试，最多 3 次；越界的（目录外的能力、超长、重复、非单个表情……）过滤不重试。
+ * - 时限与重试（fix/agent-draft-timeout）：一次起草有总时限（AGENT_DRAFT_BUDGET_MS，默认 100 秒）。上游暂时不可用（429 / 5xx / 网关并发上限 /
+ *   连接断开）指数退避后重发，不占 3 次尝试；上一稿结构对、只是被措辞 / 一致性规则退回时，下一次只改指令（revise_agent_instructions），
+ *   不再整份重写；到点或上游一直不可用时手里有能交的稿就交它（审计 lenient），一稿都没有才 504 draft_timeout / 502 draft_failed。
  * - 默认只推荐只读能力（第四轮真实模型走查后）：会写入外部系统或交出工作的（CapabilityOption.writes）描述里没提到对应需要时，
  *   服务端把它们从推荐挪进「可以再加」（optional，显示但不选）；保存到资产库、记忆不再默认开，场景需要时由模型推荐。
  * - 指令与能力一致：指令里提到的能力名不在选中的能力里、提到没接入的系统、用了「所有数字都用 X 核算」这类绝对说法 →
@@ -92,7 +95,7 @@ function take(key: string, max: number, ms: number): boolean {
 export const resetDraftLimits = () => windows.clear();
 
 /**
- * 最近 24 小时的起草次数（计费 B4）：usage_events 里 source = draft 的行。一次起草最多调 3 次模型，同一次起草的行 sourceRef 相同，
+ * 最近 24 小时的起草次数（计费 B4）：usage_events 里 source = draft 的行。一次起草可能调几次模型（重试、改稿），同一次起草的行 sourceRef 相同，
  * 按 sourceRef 去重（没有 sourceRef 的行各算一次）。
  */
 async function draftsToday(workspaceId: string): Promise<number> {
@@ -212,6 +215,21 @@ export function userPrompt(req: AgentDraftRequest, retryReason?: string): string
   return parts.join("\n\n");
 }
 
+/**
+ * 改稿请求（fix/agent-draft-timeout）：上一稿的结构是对的、只是指令与能力不一致 / 措辞不合规则时，不再让模型把整份草稿重写一遍
+ * （名称、开场问题、模板、评估用例……一份完整草稿要上千个输出 token，慢的模型一次就要半分钟），只交改过的指令和能力编号。
+ * 上一稿放进 JSON 字符串里（模型写的，可能带着用户的原话），其余字段服务端沿用上一稿。
+ */
+export function revisionPrompt(req: AgentDraftRequest, previous: { instructions: string; capabilities: unknown }, reason: string): string {
+  const parts = [`<request>\n${fence(req.description.trim())}\n</request>`];
+  if (req.refine?.trim()) parts.push(`<refine>\n${fence(req.refine.trim())}\n</refine>`);
+  parts.push(
+    `Your previous submission (JSON): ${JSON.stringify({ instructions: previous.instructions, capabilities: previous.capabilities })}`,
+    `It was rejected: ${reason}. Everything else in that draft is kept. Call ${REVISE_TOOL} exactly once with the corrected instructions (the whole text, following the rules) and, only if the picked capabilities change, the full corrected capabilities list. Do not write anything else.`,
+  );
+  return parts.join("\n\n");
+}
+
 // ---- 输出 schema（给模型的 TypeBox）与服务端校验（zod，宽进：类型对就收，越界在 normalize 里过滤）
 export const draftTool: Tool = {
   name: DRAFT_TOOL,
@@ -254,6 +272,18 @@ const reasoningField = Type.Object({ level: Type.Union([Type.Literal("off"), Typ
 export const draftToolFor = (supportsReasoning: boolean): Tool =>
   supportsReasoning ? { ...draftTool, parameters: Type.Object({ ...(draftTool.parameters as any).properties, reasoning: Type.Optional(reasoningField) }) } : draftTool;
 
+/** 改稿只交指令与（变了的）能力：输出从整份草稿缩到一段指令（revisionPrompt） */
+export const REVISE_TOOL = "revise_agent_instructions";
+export const reviseTool: Tool = {
+  name: REVISE_TOOL,
+  description: "Submit corrected instructions for the drafted agent.",
+  parameters: Type.Object({
+    instructions: Type.String({ description: "The agent's corrected system prompt (the whole text)" }),
+    capabilities: Type.Optional(Type.Array(Type.Object({ handle: Type.String({ description: 'Catalog handle such as "S1"' }), reason: Type.String() }), { description: "Only when the picked capabilities change: the full corrected list" })),
+  }),
+};
+const revisionSchema = z.object({ instructions: z.string(), capabilities: z.array(z.unknown()).optional().nullable() });
+
 const rawSchema = z.object({
   name: z.string(),
   description: z.string().default(""),
@@ -288,8 +318,8 @@ const rawSchema = z.object({
 });
 
 /** 模型回复里取出提交的参数：先找 submit_agent_draft 工具调用，没有就从正文里取 JSON（去掉代码块围栏，取第一个 { 到最后一个 }） */
-export function extractSubmission(content: { type: string; name?: string; arguments?: unknown; text?: string }[]): unknown {
-  const call = content.find((c) => c.type === "toolCall" && c.name === DRAFT_TOOL);
+export function extractSubmission(content: { type: string; name?: string; arguments?: unknown; text?: string }[], toolName: string = DRAFT_TOOL): unknown {
+  const call = content.find((c) => c.type === "toolCall" && c.name === toolName);
   if (call) return call.arguments;
   const text = content
     .filter((c) => c.type === "text")
@@ -816,16 +846,70 @@ function toolChoiceForm(provider: Resource, api: string | undefined): ToolChoice
   if (protocol === "openai" || protocol === "openrouter" || api === "openai-completions") return "openai";
   return null;
 }
-const forcedChoice = (form: ToolChoiceForm) =>
-  form === "anthropic" ? { type: "tool", name: DRAFT_TOOL } : form === "openai" ? { type: "function", function: { name: DRAFT_TOOL } } : undefined;
+const forcedChoice = (form: ToolChoiceForm, name: string) =>
+  form === "anthropic" ? { type: "tool", name } : form === "openai" ? { type: "function", function: { name } } : undefined;
 /** 服务商不接受强制指定工具（部分推理模型、本地兼容服务）的报错 */
 const toolChoiceRefused = (message: string) => /tool_choice|tool choice|toolchoice/i.test(message);
 
-/** meterRef：这一次起草的标识（计费 B2 计量的 sourceRef；一次起草最多调 3 次模型，几行同一个 sourceRef） */
+// ---- 时限与上游重试（fix/agent-draft-timeout）
+/**
+ * 一次起草的总时限（AGENT_DRAFT_BUDGET_MS，默认 100 秒）：所有模型请求、上游退避都在这里面。到点时手里有能用的稿（结构对、只差措辞规则）
+ * 就交它（卡片上可以改），一稿都没有才 504 draft_timeout。用户关页面 / 点取消（请求连接断开）才是 499。
+ */
+export const draftBudgetMs = () => Math.max(1000, Number(process.env.AGENT_DRAFT_BUDGET_MS) || 100_000);
+/** 上游暂时不可用（429 / 5xx / 网关并发上限 / 连接断开）时的退避基数（AGENT_DRAFT_RETRY_BASE_MS，默认 1 秒）：1、2、4、8 秒封顶，带抖动 */
+const retryBaseMs = () => Math.max(1, Number(process.env.AGENT_DRAFT_RETRY_BASE_MS) || 1000);
+/** 一次起草里上游重试最多几次（另受总时限约束） */
+export const UPSTREAM_RETRIES_MAX = 6;
+/** 还没量到一次请求要多久时，按这个估「剩下的时间还够不够再发一次」 */
+const ATTEMPT_ESTIMATE_MS = 15_000;
+
+const TRANSIENT_STATUS = new Set([408, 409, 425, 429, 500, 502, 503, 504, 520, 522, 524, 529]);
+/** 错误体里表示「稍后再试」的类型 / 代码（Anthropic 与 OpenAI 兼容服务、常见网关） */
+const TRANSIENT_KINDS = new Set(["rate_limit_error", "overloaded_error", "api_error", "timeout_error", "server_error", "rate_limit_exceeded", "gateway_concurrency_limit", "concurrency_limit_exceeded", "service_unavailable", "insufficient_capacity"]);
+/** 连接层的错误（没拿到上游的响应） */
+const NETWORK_ERRORS = ["fetch failed", "ECONNRESET", "ECONNREFUSED", "ETIMEDOUT", "EPIPE", "socket hang up", "UND_ERR", "terminated", "other side closed"];
+
+/** 模型调用的报错是不是「上游暂时不可用、过一会儿再试能好」：按 HTTP 状态码、错误体的 type / code 与连接错误认，不看报错文字的意思 */
+export function transientUpstreamError(message: string): boolean {
+  const m = message.trim();
+  // 结构：报错开头的三位 HTTP 状态码（没命中再看错误体与连接错误）
+  const status = /^(\d{3})\b/.exec(m);
+  if (status && TRANSIENT_STATUS.has(Number(status[1]))) return true;
+  const start = m.indexOf("{");
+  if (start >= 0) {
+    try {
+      const body = JSON.parse(m.slice(start, m.lastIndexOf("}") + 1));
+      const err = body?.error && typeof body.error === "object" ? body.error : body;
+      for (const v of [err?.type, err?.code, err?.status, body?.type === "error" ? undefined : body?.type])
+        if ((typeof v === "string" && TRANSIENT_KINDS.has(v)) || (typeof v === "number" && TRANSIENT_STATUS.has(v))) return true;
+    } catch {
+      // 不是 JSON：按连接错误认
+    }
+  }
+  return NETWORK_ERRORS.some((s) => m.includes(s));
+}
+
+/** 第 n 次（从 0 起）上游重试前等多久：指数退避、8 倍基数封顶、减去至多 25% 的抖动 */
+export const upstreamBackoffMs = (n: number) => Math.round(Math.min(retryBaseMs() * 2 ** n, retryBaseMs() * 8) * (1 - Math.random() * 0.25));
+
+const sleep = (ms: number, signal: AbortSignal) =>
+  new Promise<void>((resolve) => {
+    if (signal.aborted) return resolve();
+    const t = setTimeout(done, ms);
+    function done() {
+      clearTimeout(t);
+      signal.removeEventListener("abort", done);
+      resolve();
+    }
+    signal.addEventListener("abort", done, { once: true });
+  });
+
+/** meterRef：这一次起草的标识（计费 B2 计量的 sourceRef；一次起草的几次请求共用一个 sourceRef） */
 async function callModel(ctx: Context, meterRef: string, provider: Resource, apiKey: string, system: string, user: string, force: boolean, signal: AbortSignal, tool: Tool) {
   const model = modelFor(provider, "", 6000);
   const form = toolChoiceForm(provider, (model as { api?: string }).api);
-  const choice = force ? forcedChoice(form) : undefined;
+  const choice = force ? forcedChoice(form, tool.name) : undefined;
   // 计量（计费 B2）：每次起草请求记一行，记在触发的人名下，source = draft
   const result = await meteredStream(provider, { workspaceId: ctx.workspaceId, userId: ctx.userId, source: "draft", sourceRef: meterRef })(
     model as any,
@@ -836,7 +920,8 @@ async function callModel(ctx: Context, meterRef: string, provider: Resource, api
       signal,
       fetch: safeFetch as typeof fetch,
       ...streamOptionsFor(provider, {}),
-      maxRetries: 1,
+      // 上游重试由起草自己按总时限做（下面的 draftAgent）：SDK 层不再各自重试，免得两层叠起来超时
+      maxRetries: 0,
       ...(choice ? { toolChoice: choice as any } : {}),
     },
   ).result();
@@ -878,28 +963,69 @@ export async function draftAgent(ctx: Context, req: AgentDraftRequest, uiLocale:
   // 今天的日期与用户的时区：与运行的系统提示词同一个口径（todaySection），开场问题 / 模板 / 测试用例里的日期据此写（第七轮走查：起草出了「6/2-6/8」）
   const system = systemPrompt(lang, catalog, { reasoning: supportsReasoning, today: todaySection(o.now ?? new Date(), o.timeZone) });
   const tool = draftToolFor(supportsReasoning);
+  const request = [req.description, req.refine ?? ""].join("\n");
+  const normalize = (raw: unknown, strict: boolean) => normalizeSubmission(raw, catalog, lang, { request, strict, appReady, supportsReasoning });
 
   const usage: Usage = { input: 0, output: 0, cost: 0 };
   const meterRef = id("draft");
   const startedAt = Date.now();
+  const budget = draftBudgetMs();
+  const deadline = startedAt + budget;
   /** 每次被拒的原因类别（审计里量重试是被哪条规则触发的） */
   const rejections: string[] = [];
   let attempts = 0;
+  let requests = 0;
+  let upstreamRetries = 0;
+  let revisions = 0;
   let force = true;
   let reason: string | undefined;
   let lastError = "";
-  const signal = o.signal ? AbortSignal.any([o.signal, AbortSignal.timeout(120_000)]) : AbortSignal.timeout(120_000);
+  /** 上一稿：结构对、被措辞 / 一致性规则退回的模型提交——下一次只改指令（revisionPrompt），到点时按它交稿 */
+  let previous: Record<string, unknown> | null = null;
+  /** 手里能交的稿：上一稿按「只查硬性规则」整理过的结果 */
+  let fallback: ReturnType<typeof normalizeSubmission> | null = null;
+  /** 量到的一次完整起草、一次改稿各要多久（估剩下的时间还够不够再发一次） */
+  let fullMs = 0;
+  let reviseMs = 0;
+  const timeout = AbortSignal.timeout(budget);
+  const signal = o.signal ? AbortSignal.any([o.signal, timeout]) : timeout;
   const finish = async (outcome: "ok" | "failed", extra: Record<string, unknown> = {}) => {
     inc("agent_drafts_total", { outcome });
-    await audit(ctx, "agent.draft", provider!.id, { outcome, attempts, ms: Date.now() - startedAt, rejections, inputTokens: usage.input, outputTokens: usage.output, cost: Number(usage.cost.toFixed(6)), model: provider!.data.model, lang, ...extra });
+    await audit(ctx, "agent.draft", provider!.id, { outcome, attempts, requests, upstreamRetries, revisions, ms: Date.now() - startedAt, rejections, inputTokens: usage.input, outputTokens: usage.output, cost: Number(usage.cost.toFixed(6)), model: provider!.data.model, lang, ...extra });
   };
+  const deliver = async (out: ReturnType<typeof normalizeSubmission>, extra: Record<string, unknown> = {}) => {
+    const d = out.draft;
+    await finish("ok", { dropped: out.dropped, clamped: out.clamped, autoPicked: out.autoPicked, soft: out.soft, templates: d.templates.length, evalCases: d.evalCases.length, runTier: d.runLimit.tier, reasoning: d.reasoning?.level ?? null, ...extra });
+    const { autoPicked: _a, soft: _s, ...proposal } = out;
+    return { ...proposal, lang, provider: { id: provider!.id, name: provider!.name } };
+  };
+  const remaining = () => deadline - Date.now();
+
   while (attempts < MAX_ATTEMPTS) {
+    const revising = !!previous && !!reason;
+    // 剩下的时间不够再发一次、手里又有能交的稿：先交它（卡片上可以改），不赌下一次赶在时限前回来
+    const estimate = revising ? reviseMs || (fullMs ? fullMs / 2 : ATTEMPT_ESTIMATE_MS) : fullMs || ATTEMPT_ESTIMATE_MS;
+    if (fallback && remaining() < estimate) return deliver(fallback, { lenient: "budget" });
     attempts++;
+    requests++;
+    const t0 = Date.now();
     let r;
     try {
-      r = await callModel(ctx, meterRef, provider!, apiKey, system, userPrompt(req, reason), force, signal, tool);
+      r = revising
+        ? await callModel(ctx, meterRef, provider!, apiKey, system, revisionPrompt(req, { instructions: String(previous!.instructions ?? ""), capabilities: previous!.capabilities ?? [] }, reason!), force, signal, reviseTool)
+        : await callModel(ctx, meterRef, provider!, apiKey, system, userPrompt(req, reason), force, signal, tool);
     } catch (e) {
-      lastError = (e as Error)?.message ?? String(e);
+      lastError = signal.aborted ? "aborted" : ((e as Error)?.message ?? String(e));
+      if (lastError !== "aborted" && transientUpstreamError(lastError) && upstreamRetries < UPSTREAM_RETRIES_MAX) {
+        const wait = upstreamBackoffMs(upstreamRetries);
+        if (remaining() > wait + Math.min(estimate, ATTEMPT_ESTIMATE_MS)) {
+          upstreamRetries++;
+          attempts--;
+          await sleep(wait, signal);
+          if (!signal.aborted) continue;
+          lastError = "aborted";
+        }
+      }
       break;
     }
     const { result, forced } = r;
@@ -918,24 +1044,62 @@ export async function draftAgent(ctx: Context, req: AgentDraftRequest, uiLocale:
         attempts--;
         continue;
       }
+      // 上游暂时不可用（429 / 5xx / 网关并发上限）：指数退避后再发，不算一次重试；退避后剩下的时间不够发一次就不再等
+      if (transientUpstreamError(lastError) && upstreamRetries < UPSTREAM_RETRIES_MAX) {
+        const wait = upstreamBackoffMs(upstreamRetries);
+        if (remaining() > wait + Math.min(estimate, ATTEMPT_ESTIMATE_MS)) {
+          upstreamRetries++;
+          attempts--;
+          await sleep(wait, signal);
+          if (!signal.aborted) continue;
+          lastError = "aborted";
+        }
+      }
       break;
+    }
+    if (revising) reviseMs = Date.now() - t0;
+    else fullMs = Date.now() - t0;
+    // 改稿：只换指令（和变了的能力），其余沿用上一稿；交回来的不像改稿（缺指令）就当这一稿不合格，下一次仍然改稿
+    let raw: unknown = extractSubmission(result.content as any[], revising ? REVISE_TOOL : DRAFT_TOOL);
+    if (revising) {
+      revisions++;
+      const rev = revisionSchema.safeParse(raw ?? extractSubmission(result.content as any[]));
+      raw = rev.success ? { ...previous!, instructions: rev.data.instructions, ...(rev.data.capabilities ? { capabilities: rev.data.capabilities } : {}) } : undefined;
+      if (!rev.success) {
+        rejections.push("revision_schema");
+        lastError = "";
+        continue;
+      }
     }
     try {
       // 最后一次尝试只查硬性规则：指令与能力不一致、措辞问题照收（卡片上可以改）
-      const out = normalizeSubmission(extractSubmission(result.content as any[]), catalog, lang, { request: [req.description, req.refine ?? ""].join("\n"), strict: attempts < MAX_ATTEMPTS, appReady, supportsReasoning });
-      const d = out.draft;
-      await finish("ok", { dropped: out.dropped, clamped: out.clamped, autoPicked: out.autoPicked, soft: out.soft, templates: d.templates.length, evalCases: d.evalCases.length, runTier: d.runLimit.tier, reasoning: d.reasoning?.level ?? null });
-      const { autoPicked: _a, soft: _s, ...proposal } = out;
-      return { ...proposal, lang, provider: { id: provider!.id, name: provider!.name } };
+      return deliver(normalize(raw, attempts < MAX_ATTEMPTS), revisions ? { revised: true } : {});
     } catch (e) {
       if (!(e instanceof DraftRejected)) throw e;
       reason = e.message;
       rejections.push(e.code);
       lastError = "";
+      // 结构对（只是措辞 / 一致性不合规则）：记下它，下一次只改指令；到点时按它交稿
+      if (rawSchema.safeParse(raw).success) {
+        previous = raw as Record<string, unknown>;
+        try {
+          fallback = normalize(raw, false);
+        } catch {
+          // 硬性规则也不过（名字为空、指令太短）：不能交，下一次重写整份
+          previous = null;
+        }
+      }
     }
   }
-  await finish("failed");
-  if (lastError === "aborted") fail(499, "已取消起草");
-  if (lastError) fail(502, "模型调用失败：{message}", { message: clip(lastError, 300) }, { code: "draft_failed" });
+  // 用户自己取消（关页面 / 点取消）：不交稿
+  if (o.signal?.aborted) {
+    await finish("failed", { aborted: "client" });
+    fail(499, "已取消起草");
+  }
+  // 到点、上游一直不可用、或几次都不合格：手里有能交的稿就交它
+  if (fallback) return deliver(fallback, { lenient: lastError === "aborted" ? "timeout" : lastError ? "upstream" : "attempts" });
+  await finish("failed", lastError === "aborted" ? { aborted: "timeout" } : {});
+  if (lastError === "aborted") fail(504, "起草超时了，请再试一次，或手动填写", undefined, { code: "draft_timeout" });
+  if (lastError) fail(502, "模型调用失败：{message}", { message: clip(lastError, 300) }, { code: "draft_failed", ...(transientUpstreamError(lastError) ? { details: { retryable: true } } : {}) });
   fail(502, "模型没有按要求返回结果，请换一种说法再试，或手动填写", undefined, { code: "draft_failed" });
 }

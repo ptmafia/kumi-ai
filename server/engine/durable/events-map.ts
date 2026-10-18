@@ -59,6 +59,12 @@ import type { AgentEvent, EntryRecord, SnapshotEvent, SubmissionId } from "@eare
 import { createStreamRedactor, type Redactor } from "../../redact.ts";
 import { createToolMarkupStream } from "../../../shared/tool-markup.ts";
 import type { SourceRef } from "../../../shared/sources.ts";
+import { cardSkeleton, skeletonKey, type CardSkeleton } from "../../../shared/cards/skeleton.ts";
+
+/** 卡片骨架事件（feat/card-speed）：show_card 的参数还在生成时先给界面骨架（shared/cards/skeleton.ts，不带数字） */
+export const CARD_PARTIAL_EVENT = "card_partial";
+/** 同一张卡片两次骨架事件之间至少隔多久（结构变了——出现、多了一列 / 一行 / 一项——不受限） */
+export const CARD_PARTIAL_INTERVAL_MS = 250;
 
 /** 映射出的一条 Kumi 运行事件（写 events 表时 data 序列化成 JSON） */
 export type KumiRunEvent = { type: string; data: Record<string, unknown> };
@@ -98,7 +104,18 @@ export const DEFAULT_VISIBLE_KINDS = ["pi.user", "pi.assistant", "pi.tool-result
 export const CONTEXT_COMPACTED_MESSAGE = "较早的对话已压缩成摘要并保留在系统提示词中，原始会话不受影响。";
 
 type Msg = { role: string; content?: unknown; stopReason?: string; timestamp?: number; durationMs?: number; display?: boolean; toolCallId?: string; isError?: boolean; details?: unknown };
-type Block = { type: string; text?: string; thinking?: string };
+type Block = { type: string; text?: string; thinking?: string; id?: string; name?: string; arguments?: unknown };
+
+/** 部分参数里 path 指向的字符串追加 delta（toolcall_delta）；沿路复制，不改 durable 的对象 */
+function appendAt(root: unknown, path: readonly (string | number)[], delta: string): unknown {
+  if (!path.length) return (typeof root === "string" ? root : "") + delta;
+  const [k, ...rest] = path;
+  const base: any = Array.isArray(root) ? [...root] : root && typeof root === "object" ? { ...(root as object) } : typeof k === "number" ? [] : {};
+  base[k as never] = appendAt(base[k as never], rest, delta);
+  return base;
+}
+/** 骨架的结构（出现、列 / 行 / 项 / 系列的个数）：变了就立刻发，不等间隔 */
+const shapeOf = (s: CardSkeleton) => [s.type, s.columns?.length ?? 0, s.rows?.length ?? 0, s.items?.length ?? 0, s.series?.length ?? 0, s.rowsRef ? 1 : 0].join("|");
 
 /** 消息纯文本（与 events.ts / session-read.ts 的 messageText 同一口径） */
 function messageText(m: Msg): string {
@@ -160,6 +177,26 @@ export function createDurableEventMapper(o: DurableEventMapperOptions): DurableE
   };
 
   /** 当前回答的内容块有了变化：推理起止、补发文字差额（按块序） */
+  /** 每张生成中的卡片上一次发出的骨架：调用号 → 内容 / 结构 / 时刻 */
+  const cardsSent = new Map<string, { key: string; shape: string; at: number }>();
+  const cardPartials = (blocks: Block[]) => {
+    for (const b of blocks) {
+      if (b?.type !== "toolCall" || b.name !== "show_card" || !b.id) continue;
+      const sk = cardSkeleton(b.arguments);
+      if (!sk) continue;
+      const key = skeletonKey(sk);
+      const prev = cardsSent.get(b.id);
+      if (prev?.key === key) continue;
+      const shape = shapeOf(sk);
+      const at = clock();
+      if (prev && prev.shape === shape && at - prev.at < CARD_PARTIAL_INTERVAL_MS) continue;
+      cardsSent.set(b.id, { key, shape, at });
+      // 卡片前面那段文字已经写完：先把缓冲里的文字发出去，界面上文字在卡片前面
+      deltas.flush();
+      push(CARD_PARTIAL_EVENT, { callId: b.id, card: hide(sk) });
+    }
+  };
+
   const sync = () => {
     if (!current) return;
     const { blocks, sent } = current;
@@ -182,6 +219,7 @@ export function createDurableEventMapper(o: DurableEventMapperOptions): DurableE
       if (text.length > prev.length && text.startsWith(prev)) deltas.push(text.slice(prev.length));
       sent.set(i, text);
     });
+    cardPartials(blocks);
   };
 
   const startAnswer = (m: Msg) => {
@@ -201,7 +239,11 @@ export function createDurableEventMapper(o: DurableEventMapperOptions): DurableE
       else if (c.type === "text_start" || c.type === "thinking_start" || c.type === "toolcall_start" || c.type === "block") current.blocks[i] = { ...c.block };
       else if (c.type === "text_delta") current.blocks[i] = { ...(current.blocks[i] ?? { type: "text" }), text: (current.blocks[i]?.text ?? "") + c.delta };
       else if (c.type === "thinking_delta") current.blocks[i] = { ...(current.blocks[i] ?? { type: "thinking" }), thinking: (current.blocks[i]?.thinking ?? "") + c.delta };
-      // toolcall_delta：参数增量，旧运行时也不展示
+      // toolcall_delta：参数里某个字符串的增量。只有 show_card 用得上（卡片骨架），别的工具旧运行时也不展示
+      else if (c.type === "toolcall_delta") {
+        const b = current.blocks[i];
+        if (b?.type === "toolCall" && b.name === "show_card") current.blocks[i] = { ...b, arguments: appendAt(b.arguments, c.path ?? [], String(c.delta ?? "")) };
+      }
     }
     sync();
   };

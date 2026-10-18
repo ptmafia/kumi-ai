@@ -351,7 +351,8 @@ export function fastHint(plan: FastPlan): string {
 
 // ---------------------------------------------------------------- 首个有用内容与完成时间
 
-type Speed = { startedAt: number; firstCardAt?: number; firstTextAt?: number };
+/** firstCardVisibleAt：首个看得见的卡片元素（卡片骨架 card_partial、在跑的 show_card 步骤的占位、或卡片本身，取最早的；feat/card-speed） */
+type Speed = { startedAt: number; firstCardAt?: number; firstTextAt?: number; firstCardVisibleAt?: number };
 const speeds = new Map<string, Speed>();
 
 /**
@@ -371,10 +372,13 @@ export function noteRunOutput(workspaceId: string, runId: string, ev: { type: st
     }
     const now = Date.now();
     if (ev.type === "text_delta" && !s.firstTextAt && String(ev.data.delta ?? "").trim()) s.firstTextAt = now;
+    if (ev.type === "card_partial") s.firstCardVisibleAt ??= now;
+    if (ev.type === "tool_started" && (ev.data.name === "show_card" || ev.data.name === rec.tc?.labels?.get("show_card"))) s.firstCardVisibleAt ??= now;
     if (ev.type !== "message_saved" || ev.data.role !== "toolResult") return;
     const d = ev.data.data as { toolName?: string; toolCallId?: string; isError?: boolean; details?: { kind?: string } } | undefined;
     if (d?.toolName !== "show_card" || d.isError || d.details?.kind !== "card") return;
     s.firstCardAt ??= now;
+    s.firstCardVisibleAt ??= now;
     const plan = plans.get(runId);
     if (plan && d.toolCallId === plan.ids.card && !plan.cardShownAt) {
       plan.cardShownAt = now;
@@ -415,6 +419,7 @@ onRunFinished(async (e) => {
     ...(plan ? { fastCard: !!plan.cardShownAt, ...(plan.stopped ? { fastStopped: plan.stopped } : {}), metric: plan.metric.name, period: plan.period } : {}),
     ...(ms(s?.firstCardAt) !== undefined ? { firstCardMs: ms(s?.firstCardAt) } : {}),
     ...(ms(s?.firstTextAt) !== undefined ? { firstTextMs: ms(s?.firstTextAt) } : {}),
+    ...(ms(s?.firstCardVisibleAt) !== undefined ? { firstCardVisibleMs: ms(s?.firstCardVisibleAt) } : {}),
     totalMs: Math.max(0, endedAt - startedAt),
     status: e.status,
     // 边想边取（server/engine/prefetch.ts）：推测了几个、命中几个、实时取数复用了几次、省下多少毫秒

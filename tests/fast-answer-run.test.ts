@@ -138,6 +138,8 @@ test("认出来的单指标问题：头两轮系统代答（compute_metric → s
   assert.equal(attrs.fast, true);
   assert.equal(attrs.fastCard, true);
   assert.ok(attrs.firstCardMs <= attrs.totalMs, JSON.stringify(attrs));
+  // 首个看得见的卡片元素（骨架 / 占位 / 卡片本身取最早的，feat/card-speed）不晚于首张完整卡片
+  assert.ok(typeof attrs.firstCardVisibleMs === "number" && attrs.firstCardVisibleMs <= attrs.firstCardMs, JSON.stringify(attrs));
   const slowSpan = await speedSpan(slow.runId);
   assert.equal(JSON.parse(slowSpan!.attributes).fast, false, "原路径也记速度");
 });

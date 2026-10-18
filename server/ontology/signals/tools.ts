@@ -307,19 +307,11 @@ export async function compileSignalTools(tc: ToolContext, kit: OntologyToolKit):
   return tools;
 }
 
-/** 用户在问原因（为什么高 / 低、怎么回事）：compute_metric 才附同期背景提示 */
-// i18n-ignore：按用户的话认问法（三语）
-const WHY = /为什么|为何|原因|怎么回事|怎么会|why|reason|cause|なぜ|どうして|原因|理由/i;
-export const asksWhy = (text: string) => WHY.test(text);
-
-/** compute_metric 的「同期背景」提示：这段时间有背景信息时，告诉模型问原因时去查（只数条数，不读内容） */
-export async function backgroundMetricNote(ctx: ToolContext["ctx"], rt: OntologyRuntime, period: { from: string; to: string }): Promise<string | null> {
-  if (!hasBackground(rt)) return null;
+/** compute_metric 的背景条数（语言无关设计 #91）：这段时间各类外部事件等背景有几条（只数条数，不读内容）；提示文字见 shared/ontology/context.ts contextCountNote */
+export async function backgroundCounts(ctx: ToolContext["ctx"], rt: OntologyRuntime, period: { from: string; to: string }): Promise<{ type: string; title: string; count: number }[]> {
+  if (!hasBackground(rt)) return [];
   const { countBackground } = await import("./background.ts");
-  const counts = await countBackground({ ...ctx, trusted: false }, rt as unknown as InstanceRuntime, period);
-  if (!counts.length) return null;
-  const list = counts.map((c) => `${c.title} ${c.count} 条`).join("、");
-  return `同期（${period.from} 至 ${period.to}）有背景信息：${list}。用户在问原因：用 find_context 按这段时间、地区（region）和相关活动查（团队记的背景和外部事件一起），引用时写出处链接；查不到就只按数字回答，不要推测外部因素`;
+  return countBackground({ ...ctx, trusted: false }, rt as unknown as InstanceRuntime, period);
 }
 
 export const _test = { collectView, card, backgroundTypes };

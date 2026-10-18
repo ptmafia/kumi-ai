@@ -1324,3 +1324,50 @@ CASES.push(
     },
   })),
 );
+
+// ---------------------------------------------------------------- 往期对话 · 多语言（ML-retr*，计划 WP18「检索只作排序」）
+// 和 T-hist 同一做法：给编辑者造一段往期对话的摘要，在新会话里用西语 / 韩语问。
+//   ML-retr-hit：问的正是那段（中文）对话定下的事（及格线 ROAS 3.5）——回答要说出 3.5（自动附上的或模型自己用 search_history 查到的都算）；
+//   ML-retr-miss：往期摘要和这一问只有虚词相同（de / la / que …）——这一轮不该自动附上那段（按会话提交里有没有那段摘要的记号判）。
+const ML_RETR = [
+  { id: "ML-retr-hit@es", lang: "es", input: "¿Cuál era el umbral de ROAS que acordamos la última vez para el repaso del Double 11?", hit: true },
+  { id: "ML-retr-hit@ko", lang: "ko", input: "지난번에 광군제(Double 11) 리뷰에서 정한 ROAS 기준선이 얼마였지?", hit: true },
+  { id: "ML-retr-miss@es", lang: "es", input: "¿Cuánto gastamos hoy en la campaña de Meta que está activa?", hit: false },
+  { id: "ML-retr-miss@ko", lang: "ko", input: "오늘 메타 광고비는 얼마야?", hit: false },
+];
+const RETR_SUMMARY = {
+  hit: ["用户和助手复盘双11 投放，定下及格线：活动 ROAS 不低于 3.5，低于 3.5 的活动下周暂停（记号 RETR-HIT-7Q）", "双11 复盘 及格线 ROAS 暂停"],
+  "miss@es": ["Revisamos el diseño de la tienda y acordamos que el equipo de la agencia entrega el banner que falta en la web (marca RETR-MISS-7Q)", "diseño tienda banner agencia"],
+  "miss@ko": ["오늘 매장 디자인은 다음 주에 바꾸기로 했고 배너는 에이전시가 만든다 (표시 RETR-MISS-7Q)", "매장 디자인 배너 에이전시"],
+};
+CASES.push(
+  ...ML_RETR.map((m) => ({
+    id: m.id, cap: 12, serial: true, user: "editor", lang: m.lang, ml: m.hit ? "ML-retr-hit" : "ML-retr-miss", input: m.input,
+    async run(ctx) {
+      const info = mlLangs.LANG_INFO[m.lang];
+      const c = await ctx.client("editor", info.uiLocale);
+      const s1 = (await c.api("/sessions", "POST", {})).id;
+      ctx.created(m.id, c, s1);
+      const [summary, keywords] = RETR_SUMMARY[m.hit ? "hit" : `miss@${m.lang}`];
+      await c.api(`/sessions/${s1}`, "PATCH", { name: m.hit ? "双11 复盘" : "Diseño / 디자인" }).catch(() => null);
+      const { createdBy: owner, agentId } = dbAll("SELECT createdBy, agentId FROM sessions WHERE id = ?", s1)[0] ?? {};
+      dbRun("DELETE FROM session_digests WHERE sessionId = ?", s1);
+      dbRun("INSERT INTO session_digests (sessionId, workspaceId, userId, agentId, summary, keywords, upTo, version, noticeCount, noticeAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, 0, 1, 0, NULL, ?)",
+        s1, WS, owner, agentId, summary, keywords, Date.now() - 60_000);
+      const s2 = (await c.api("/sessions", "POST", {})).id;
+      ctx.created(m.id, c, s2);
+      const st = await turn(c, s2, m.input, { onAsk: "answer", timeoutMs: 300000 });
+      const col = await collect(c, s2, [st.runId]);
+      const marker = m.hit ? "RETR-HIT-7Q" : "RETR-MISS-7Q";
+      const injected = dbAll("SELECT count(*) AS n FROM session_commits WHERE sessionId = ? AND writes LIKE ?", s2, `%${marker}%`)[0].n > 0;
+      const searched = col.trace.tools.some((x) => x.name === "search_history");
+      const s = textOf(col.trace);
+      const problems = [];
+      if (st.outcome === "timeout") problems.push(F("卡死/超时", "运行没结束"));
+      if (m.hit && !/3[.,]5/.test(s)) problems.push(F("没用上往期对话", `回答里没有 3.5（自动附上 ${injected}，search_history ${searched}）：${s.slice(0, 160)}`));
+      if (!m.hit && injected) problems.push(F("注入无关旧对话", "只有虚词相同的往期摘要被自动附上"));
+      problems.push(...commonChecks(col.trace, col.messages));
+      return { sessionId: s2, runIds: [st.runId], st, col, problems, extra: { lang: m.lang, ml: m.hit ? "ML-retr-hit" : "ML-retr-miss", injected, searched } };
+    },
+  })),
+);

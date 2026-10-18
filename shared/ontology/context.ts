@@ -55,6 +55,17 @@ export const CONTEXT_ENTRIES_MAX = 20;
 
 export const isContextType = (t: Pick<ObjectTypeDef, "context" | "origin"> | null | undefined): boolean => !!t?.context && t.origin === "native";
 
+/**
+ * compute_metric 结果里的背景条数提示（语言无关设计 #91）：有背景条目就附上各类的条数，不看用户的话是不是在问「为什么」——
+ * 要不要去查由模型按问题判断。没有条目时 null。期间给了就写上（外部事件按这段时间数，团队记的按全部条数）。
+ */
+export function contextCountNote(counts: { title: string; count: number }[], period?: { from: string; to: string } | null): string | null {
+  const list = counts.filter((c) => c.count > 0).map((c) => `${c.title} ${c.count} 条`);
+  if (!list.length) return null;
+  // i18n-ignore：给模型看的提示
+  return `有可查的背景信息${period ? `（期间 ${period.from} 至 ${period.to}）` : ""}：${list.join("、")}。用户在问原因、要建议或对目标时，先用 find_context 按这段时间、提到的活动 / 商品和地区查，引用时照 cite 写来源和日期；查不到就只按数字回答，不要推测。用户只要数字时不用查。`;
+}
+
 // ---------------------------------------------------------------- 检索与引用（与外部事件共用）
 
 /**
@@ -64,7 +75,12 @@ export const isContextType = (t: Pick<ObjectTypeDef, "context" | "origin"> | nul
 export type ContextQuery = {
   period?: { from: string; to: string };
   objects?: string[];
+  /** 条目 id（之前 find_context / record_context 给的）：这几条总在结果里、排最前，不受期间和对象限制（语言无关设计 #62） */
+  ids?: string[];
+  /** 用户原话：只用来排序（对上条目标题 / 关联值的排前面），不过滤（#62） */
   about?: string;
+  /** 关键词（品牌、品类、热点词）：只用来排序，不过滤（#62 #100） */
+  keywords?: string[];
   types?: string[];
   /** 地区（「东京」）：外部事件按它对（同一国家的全国性事件也算） */
   region?: string;
@@ -73,8 +89,8 @@ export type ContextQuery = {
   limit?: number;
 };
 
-/** 为什么给这一条：时间重叠 / 关联到问到的对象 / 关键词对上 / 策略与目标（总是给） */
-export type ContextWhy = "time" | "object" | "keyword" | "standing";
+/** 为什么给这一条：时间重叠 / 关联到问到的对象 / 关键词对上（只影响排序）/ 策略与目标（总是给）/ 点名要的 id */
+export type ContextWhy = "time" | "object" | "keyword" | "standing" | "id";
 
 export type ContextEntry = {
   /** 类别：类型名（外部事件用 provider 的 id，例如 signal.weather） */

@@ -214,10 +214,13 @@ test("两套场景都在用、取数没写 ontology：工具错误「请指明�
       case 0:
         return { calls: [{ id: "a", name: "describe_ontology", args: { ontology: "d11" } }] };
       case 1:
-        return { calls: [{ id: "b", name: "describe_ontology", args: { ontology: "大促复盘" } }] };
+        // 名称不认，只认标识 / id（语言无关设计 #144）：报错里列出可用的标识
+        return { calls: [{ id: "b0", name: "describe_ontology", args: { ontology: "大促复盘" } }] };
       case 2:
-        return { calls: [{ id: "c", name: "compute_metric", args: { metric: "spend", period: "last_7_days" } }] };
+        return { calls: [{ id: "b", name: "describe_ontology", args: { ontology: "promo" } }] };
       case 3:
+        return { calls: [{ id: "c", name: "compute_metric", args: { metric: "spend", period: "last_7_days" } }] };
+      case 4:
         return { calls: [{ id: "e", name: "compute_metric", args: { metric: "spend", period: "last_7_days", ontology: "promo" } }] };
       default:
         return { text: "完成" };
@@ -225,6 +228,7 @@ test("两套场景都在用、取数没写 ontology：工具错误「请指明�
   });
   const { runId } = await ask("对比一下两个场景的花费");
   assert.ok(results.some((r) => /请在 ontology 参数里指明用哪个本体/.test(r)), results.join("\n---\n").slice(-800));
+  assert.ok(results.some((r) => /没有本体「大促复盘」[\s\S]*promo/.test(r)), "写名称时报错并列出标识");
   const src = await sourcesOf(runId);
   assert.ok(src.some((s) => s.id === promoId) && src.some((s) => s.id === d11Id), "两套都记了出处");
 });

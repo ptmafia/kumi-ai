@@ -206,6 +206,7 @@ const dict: Record<string, string> = {
   "查看技能的参考说明": "Read skill reference notes",
   "记忆": "Memory",
   "检索记忆": "Search memory",
+  "查往期对话": "Search past conversations",
   "保存「{name}」": "Save \"{name}\"",
   "保存记忆": "Save memories",
   "更新「{name}」": "Update \"{name}\"",

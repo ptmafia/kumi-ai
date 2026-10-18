@@ -139,18 +139,19 @@ async function activateActions(tc: ToolContext, context: ChordContext, ids: stri
   await activateDeferred(tc, context, names).catch((e) => console.warn("[ontology] 激活本体动作失败：" + (e instanceof Error ? e.message : String(e))));
 }
 
-/** 目录里找一套：id、标识、名称（规范化后相等）都认；「core」「公共本体」是公共本体 */
+/**
+ * 目录里找一套：只认 id 与标识（slug，不分大小写；公共本体的标识是 core）。名称不认——名称可以是任何语言、会改名，
+ * 认不出时报错里列出可用的标识，模型照着改（语言无关设计 #144）。
+ */
 export function findEntry(entries: CatalogEntry[], want: string): CatalogEntry | undefined {
   const w = want.trim();
   if (!w) return undefined;
-  const n = normalizeText(w);
-  return (
-    entries.find((e) => e.id === w) ??
-    entries.find((e) => e.slug.toLowerCase() === w.toLowerCase()) ??
-    entries.find((e) => normalizeText(e.title) === n) ??
-    (n === normalizeText("公共本体") ? entries.find((e) => e.layer === "core") : undefined)
-  );
+  return entries.find((e) => e.id === w) ?? entries.find((e) => e.slug.toLowerCase() === w.toLowerCase());
 }
+
+/** describe_ontology 的 query 参数说明（模型可见；#143：目录检索按目录里的写法对，让模型用英文或标识查） */
+// i18n-ignore：给模型看的参数说明
+export const CATALOG_QUERY_DESCRIPTION = "按关键词找本体（名称、标识、说明、触发词、类型与指标的叫法），目录里没列出的用它找；只返回匹配的本体，不带细节。关键词用英文、本体的标识，或目录里出现过的原文写法（用户用别的语言说时先换成这些写法）";
 
 /** describe_ontology(query)：按关键词找本体（名称、标识、说明、触发词、类型与指标的叫法），最多 10 个 */
 export function searchCatalog(entries: CatalogEntry[], query: string): CatalogEntry[] {

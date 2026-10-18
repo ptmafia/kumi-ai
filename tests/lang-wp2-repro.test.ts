@@ -7,6 +7,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { gateTraceOf, replyLanguage, REPLY_LANGS, type ReplyLang } from "../shared/eval-gate.ts";
 import { WP5_CHECKERS } from "./lang-wp5-checkers.ts";
+import { WP18_CHECKERS } from "./lang-wp18-checkers.ts";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import ReactMarkdown from "react-markdown";
@@ -51,6 +52,8 @@ const CHECKERS: Record<string, (c: Record<string, unknown>) => string[]> = {
   },
   // WP5 · #2 #3 #27 #31 #35 #92 #105 #109：卡片结构字段（period / _date / _role / field / limit / compare / 退订按结构）
   ...WP5_CHECKERS,
+  // WP18 · #74 #91 #143 #144：检索只作排序（往期对话自动注入的门槛、整词切分、背景条数、目录只认 id / 标识）
+  ...WP18_CHECKERS,
   // WP20 · #98：粗体定界符旁按文字系统插零宽空格
   emphasis_render: (c) => {
     const html = renderToStaticMarkup(h(ReactMarkdown, { remarkPlugins: [remarkGfm], rehypePlugins: [rehypeStripZwsp] }, fixCjkEmphasis(String(c.md))));

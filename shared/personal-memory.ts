@@ -2,7 +2,7 @@
 //   - 类别：角色 / 项目 / 偏好 / 常做的事 / 其他；
 //   - 不记的内容（后台整理与 remember 工具都过这一道）：格式像密钥、邮箱、电话、证件号、卡号的（规则）；模型声明为密钥、别人的个人信息、
 //     会变的业务数字（以本体为准）、一次性请求的（flags，见下方「写入时的结构声明」）；
-//   - 去重相似度（按 Intl.Segmenter 分词）、关键词切分与打分（参考聊天记录的关键词检索）、话题变化、注入时的裁剪。
+//   - 去重相似度（按 Intl.Segmenter 分词）、检索词切分与排序（参考聊天记录、search_history；只排序不过滤）、话题变化、注入时的裁剪。
 import { msg } from "./i18n/index.ts";
 import { MEMORY_KINDS, checkEnum, declaredError, type DeclaredError, type MemoryFlags, type MemoryKind } from "./declared/index.ts";
 import { fold } from "./text/fold.ts";
@@ -179,8 +179,8 @@ const SPACED_START = /^[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}\p{Sc
 const ALPHABETIC = /^[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}\p{N}]+$/u;
 const WORD_CHAR = /[\p{L}\p{M}\p{N}]/u;
 
-/** 说法 name 在（已 fold 的）text 里出现了没有 */
-function saysTerm(text: string, name: string): boolean {
+/** 说法 name 在（已 fold 的）text 里出现了没有（search_memory 的排序也用它：字母文字从词头对、短词整词对，中日泰文按子串） */
+export function saysTerm(text: string, name: string): boolean {
   const n = fold(name);
   const len = graphemeLength(n);
   if (len < 2) return false;
@@ -223,34 +223,77 @@ export function sameDefinedTerm(a: Partial<MemoryStructure> | null | undefined, 
   return [...names(a)].some((n) => y.has(n));
 }
 
-// ---------------------------------------------------------------- 切分与相似度
+// ---------------------------------------------------------------- 检索词与排序（语言无关设计 §4 #74：检索只作排序）
+//
+// 检索词 = Intl.Segmenter 切出的整词（shared/text/segment.ts words），fold 后比较（大小写、全半角、拉丁字母的重音）；少于 2 个字素的词不当检索词
+// （中日文的单字虚词、韩文的 왜、西语的 y）。不再按语言列虚词表：一个词在这位用户的往期对话里出现得越普遍，分量越轻（逆文档频率），
+// de / la / el / que、的 / 了这类词自然就不起作用。对上要整词相同：「campa」不对上「campaña」，「de」不对上「diseño」。
 
-// i18n-ignore：虚字（含它们的字对不当关键词）
-const STOP_CHARS = new Set([..."我你您他她它们的了吗呢吧啊呀是在和与及或也都就还要把被让给请帮这那个一些么什怎样么得地着过很再又并对向从为可以能会想用"]);
-const STOP_WORDS = new Set(["the", "a", "an", "and", "or", "to", "of", "in", "on", "for", "with", "is", "are", "be", "me", "my", "i", "you", "your", "it", "this", "that", "please", "can", "could", "help", "user", "users", "about"]);
-
-/** 正文 → 关键词：中文 / 日文连续的字切成字对（去掉含虚字的），英文、数字按词（至少 2 个字符，去掉常用虚词） */
+/** 正文 → 检索词（去重，按出现顺序；最多 40 个） */
 export function queryTokens(text: string): string[] {
-  const s = String(text ?? "").toLowerCase();
   const out = new Set<string>();
-  for (const w of s.match(/[a-z0-9][a-z0-9_.-]*/g) ?? []) if (w.length >= 2 && !STOP_WORDS.has(w)) out.add(w);
-  for (const run of s.match(/[぀-ヿ㐀-鿿]+/g) ?? []) {
-    const chars = [...run];
-    for (let i = 0; i + 1 < chars.length; i++) {
-      if (STOP_CHARS.has(chars[i]) || STOP_CHARS.has(chars[i + 1])) continue;
-      out.add(chars[i] + chars[i + 1]);
-    }
+  for (const w of words(fold(text))) {
+    if (graphemeLength(w) < 2) continue;
+    out.add(w);
+    if (out.size >= 40) break;
   }
   return [...out];
 }
 
-/** 一段文字命中了几个关键词 */
-export function scoreText(tokens: string[], hay: string): number {
-  const h = String(hay ?? "").toLowerCase();
-  let n = 0;
-  for (const t of tokens) if (h.includes(t)) n++;
-  return n;
+/**
+ * 往期对话自动注入的门槛：有区分度的词至少对上 2 个、分量合计至少 2.5。有区分度 = 逆文档频率 ≥ 1（只在少数几段里出现），
+ * 且字母文字（拉丁、西里尔、希腊）的词至少 4 个字母——往期对话还少、看不出哪些词到处都有时，靠它挡住 de / la / the / que 这类短虚词
+ * （按文字系统的规则，不按语言列词表；中日韩泰文的词本来就短，2 个字素起算）。
+ */
+export const HISTORY_DISTINCT_IDF = 1;
+/** 算逆文档频率时至少按这么多段算（往期对话很少时，没出现的段当作不含这个词） */
+export const HISTORY_MIN_CORPUS = 8;
+const ALPHABETIC_WORD = /^[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}\p{N}\p{M}'’]+$/u;
+const distinctive = (t: string) => graphemeLength(t) >= (ALPHABETIC_WORD.test(t) ? 4 : 2);
+export const HISTORY_AUTO_MIN_TERMS = 2;
+export const HISTORY_AUTO_MIN_SCORE = 2.5;
+
+export type HistoryDoc = { id: string; text: string };
+/** 排序结果：score = 对上的词的分量之和（排序用）；matched = 对上的词；distinct = 其中有区分度的（自动注入看它） */
+export type RankedHistory = { id: string; score: number; matched: string[]; distinct: string[]; distinctScore: number };
+
+const docTokens = new Map<string, Set<string>>();
+/** 一段文字的整词集合（同一段文字反复检索时缓存，最多 2,000 段） */
+function tokenSet(text: string): Set<string> {
+  const hit = docTokens.get(text);
+  if (hit) return hit;
+  const s = new Set(words(fold(text.slice(0, 4000))).filter((w) => graphemeLength(w) >= 2));
+  if (docTokens.size >= 2000) docTokens.delete(docTokens.keys().next().value!);
+  docTokens.set(text, s);
+  return s;
 }
+
+/**
+ * 按检索词给每一段排序（**不过滤**：全部候选都在结果里，对不上的得 0 分，按原来的顺序排在后面——调用方先按新近排好）。
+ * 词的分量 = ln((N + 1) / (df + 0.5))（N = 候选段数，至少按 HISTORY_MIN_CORPUS 算；df = 含这个词的段数）：每段都有的词分量很轻。
+ */
+export function rankHistory(query: string, docs: HistoryDoc[]): RankedHistory[] {
+  const q = queryTokens(query);
+  const sets = docs.map((d) => tokenSet(d.text));
+  const n = Math.max(docs.length, HISTORY_MIN_CORPUS);
+  const idf = new Map(q.map((t) => [t, Math.log((n + 1) / (sets.filter((s) => s.has(t)).length + 0.5))]));
+  return docs
+    .map((d, i) => {
+      const matched = q.filter((t) => sets[i].has(t));
+      const distinct = matched.filter((t) => idf.get(t)! >= HISTORY_DISTINCT_IDF && distinctive(t));
+      const sum = (ts: string[]) => Math.round(ts.reduce((a, t) => a + Math.max(0, idf.get(t)!), 0) * 1000) / 1000;
+      return { id: d.id, score: sum(matched), matched, distinct, distinctScore: sum(distinct), i };
+    })
+    .sort((a, b) => b.score - a.score || a.i - b.i)
+    .map(({ i: _i, ...h }) => h);
+}
+
+/** 自动注入（不等模型开口就附上）只带把握大的：有区分度的词至少对上 2 个、分量够 */
+export function historyAutoPicks<T extends Pick<RankedHistory, "distinct" | "distinctScore">>(ranked: T[]): T[] {
+  return ranked.filter((h) => h.distinct.length >= HISTORY_AUTO_MIN_TERMS && h.distinctScore >= HISTORY_AUTO_MIN_SCORE);
+}
+
+// ---------------------------------------------------------------- 相似度
 
 // 去重用的词：Intl.Segmenter 分词（泰文、中日文按词典切，审计 #139），fold 后比较；
 // 「用户」「user」是每条记忆都有的主语，不算相同之处
@@ -268,13 +311,16 @@ export function memorySimilarity(a: string, b: string): number {
 }
 export const SAME_MEMORY = 0.6;
 
-/** 话题明显变了：新一句有足够多的关键词，且和之前说过的几乎不重合（参考聊天记录在后续轮次再取一次的时机） */
+/**
+ * 话题明显变了：新一句有足够多的检索词，且和之前说过的几乎不重合（参考聊天记录在后续轮次再取一次的时机）。
+ * 重合按词长（字素数）加权：短词（各种语言的虚词大多很短）分量轻，不用按语言列虚词表。
+ */
 export function topicShifted(message: string, earlier: string[]): boolean {
   const q = queryTokens(message);
   if (q.length < 4) return false;
-  const before = earlier.join("\n");
-  const hit = scoreText(q, before);
-  return hit / q.length < 0.15;
+  const before = tokenSet(earlier.join("\n"));
+  const len = (ts: string[]) => ts.reduce((a, t) => a + graphemeLength(t), 0);
+  return len(q.filter((t) => before.has(t))) / len(q) < 0.15;
 }
 
 // ---------------------------------------------------------------- 注入裁剪

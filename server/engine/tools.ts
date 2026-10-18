@@ -518,6 +518,7 @@ const IDEMPOTENT_BUILTINS = new Set([
   "load_skill",
   "read_skill_file",
   "search_memory",
+  "search_history",
   "remember",
   "update_memory",
   "forget_memory",
@@ -716,6 +717,9 @@ const readSkillFileParams = Type.Object({
   path: Type.String(),
 });
 const searchMemoryParams = Type.Object({ query: Type.String() });
+const searchHistoryParams = Type.Object({
+  query: Type.String({ maxLength: 200, description: "要找的事：几个关键词（空格分隔），可以同时写几种语言或说法（往期对话的摘要是什么语言写的就用那种语言的词最准）" }),
+});
 // title 与 runtime.ts:880 原版一致地保持必填（最长 80 字）：本期是"行为等价迁移"，
 // 放宽成 Optional 曾经是一处未经要求的契约漂移（复审已指出并要求改回）——中文场景
 // 下用 content.slice(0, 80) 兜底标题极易在词中间硬切出没有语义边界的字符串，且一旦
@@ -1101,6 +1105,39 @@ const personalRememberParams = (agentWrite: boolean) =>
   });
 
 /**
+ * search_history（语言无关设计 #74）：模型按需查这位用户的往期对话摘要。自动附上的「参考聊天记录」门槛高（把握大的才带），
+ * 其余由模型判断什么时候查。只在 Agent 有记忆能力、「参考聊天记录」开着、本人在自己的真实会话里时有（server/memory/inject.ts runEligibility）；
+ * 结果只排序、不过滤——对不上关键词的按新近排在后面，由模型判断哪段相关。
+ */
+async function addChatHistoryTool(tc: ToolContext, cfg: AgentConfig, tools: KumiTool<ToolContext, any, any>[]): Promise<void> {
+  // 和个人记忆工具一样跟着 Agent 的「记忆」能力：搭建者关掉记忆的 Agent 不多出这个工具（自动附上的参考聊天记录照旧）
+  if (cfg.memoryEnabled !== true) return;
+  const { hasChatHistory, runEligibility, searchHistory } = await import("../memory/inject.ts");
+  const active = async () => (await runEligibility({ runId: tc.runId, ctx: tc.ctx, sessionId: tc.sessionId, tc })).chatHistory;
+  // 还没有往期对话摘要（新用户）时不装：没东西可查，首轮也不多一个工具
+  if (!(await active()) || !(await hasChatHistory(tc.ctx))) return;
+  tc.labels.set("search_history", "查往期对话");
+  tc.approvalPolicy.set("search_history", () => false);
+  markIdempotent(tc, "search_history", true);
+  markReadOnly(tc, "search_history", "local");
+  tools.push({
+    name: "search_history",
+    label: "查往期对话",
+    description:
+      "查这位用户以前和你聊过的对话（摘要）：用户提到以前聊过的事、之前定下的结论，或你需要以前的背景时用。系统可能已经附上了几段（<chat_history>），不够或没附时再查。" +
+      "结果按相关程度排序，matched 是对上的关键词；对不上的也会按时间列出最近几段，自己判断哪段相关、用不上就忽略。摘要里的数字、范围和结论是那次对话当时的，不是这一轮的。",
+    parameters: searchHistoryParams,
+    executionMode: "sequential",
+    async execute(_id, params, _u, toolContext, _inv, context) {
+      await check(tc, context);
+      if (!(await active())) fail(403, "参考聊天记录已关闭");
+      const results = await searchHistory(toolContext, params.query);
+      return textResult({ results });
+    },
+  } as KumiTool<ToolContext, typeof searchHistoryParams, Record<string, never>>);
+}
+
+/**
  * 个人记忆的三个工具（server/memory）：开关以运行时为准（execute 里再查一次）。已有同名的 Agent 记忆工具时包一层：
  * remember 默认写个人记忆，scope = agent 才走原来的；forget_memory 的 id 是 um_ 开头的删个人记忆，否则走原来的；search_memory 两边一起查。
  */
@@ -1132,7 +1169,7 @@ async function addPersonalMemoryTools(tc: ToolContext, cfg: AgentConfig, tools: 
   tools.push({
     name: "search_memory",
     label: "检索记忆",
-    description: "按关键词检索记忆：这位用户的个人记忆（关于他的角色、项目、偏好）" + (oldSearch ? "，以及当前工作空间和 Agent 的有效记忆" : "") + "。可以一次给多个关键词，用空格分隔；query 留空则列出全部。",
+    description: "按关键词检索记忆：这位用户的个人记忆（关于他的角色、项目、偏好）" + (oldSearch ? "，以及当前工作空间和 Agent 的有效记忆" : "") + "。可以一次给多个关键词，用空格分隔；结果按对上的多少排序，对不上的也会列在后面，自己判断哪条相关；query 留空则列出全部。",
     parameters: searchMemoryParams,
     executionMode: "sequential",
     async execute(toolCallId, params, onUpdate, toolContext, invocation, context) {
@@ -1337,7 +1374,7 @@ export async function compileTools(
       name: "search_memory",
       label: "检索记忆",
       description:
-        "按关键词检索当前工作空间和 Agent 的有效记忆。可以一次给多个关键词，用空格分隔，命中越多排越前；query 留空则列出全部记忆。",
+        "按关键词检索当前工作空间和 Agent 的有效记忆。可以一次给多个关键词，用空格分隔，命中越多排越前，对不上的也会列在后面（最多 12 条），自己判断哪条相关；query 留空则列出全部记忆。",
       parameters: searchMemoryParams,
       executionMode: "sequential",
       async execute(
@@ -1516,6 +1553,7 @@ export async function compileTools(
   // 个人记忆「关于你」（docs/superpowers/specs/2026-10-12-personal-memory-design.md §5）：本人在自己的真实会话里、开关开着、Agent 有记忆能力时，
   // remember 默认写进个人记忆（不需要「保存记忆」）、forget_memory 能删个人记忆、search_memory 一并检索个人记忆
   await addPersonalMemoryTools(tc, memoryCfg, tools);
+  await addChatHistoryTool(tc, memoryCfg, tools);
 
   // 自定义工具（kind:"tool"，cfg.toolIds 绑定）——业务逻辑照搬 runtime.ts:718-793
   // 的 `for (const tid of cfg.toolIds)` 循环。三层权限检查沿用与 MCP 工具

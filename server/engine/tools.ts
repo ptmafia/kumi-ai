@@ -1563,7 +1563,10 @@ export async function compileTools(
   // 个人记忆「关于你」（docs/superpowers/specs/2026-10-12-personal-memory-design.md §5）：本人在自己的真实会话里、开关开着、Agent 有记忆能力时，
   // remember 默认写进个人记忆（不需要「保存记忆」）、forget_memory 能删个人记忆、search_memory 一并检索个人记忆
   await addPersonalMemoryTools(tc, memoryCfg, tools);
-  await addChatHistoryTool(tc, memoryCfg, tools);
+  // search_history 是否装配因人而异（有没有往期摘要）：先编好，放到工具列表最后（见 return 前），不打乱前面工具的顺序，
+  // 有、没有往期摘要的人共用更长的提示词前缀（模型侧前缀缓存）
+  const historyTools: KumiTool<ToolContext, any, any>[] = [];
+  await addChatHistoryTool(tc, memoryCfg, historyTools);
 
   // 自定义工具（kind:"tool"，cfg.toolIds 绑定）——业务逻辑照搬 runtime.ts:718-793
   // 的 `for (const tid of cfg.toolIds)` 循环。三层权限检查沿用与 MCP 工具
@@ -3134,6 +3137,8 @@ export async function compileTools(
     markIdempotent(tc, TASK_TITLE_TOOL, true);
     tools.push(taskTitleTool() as unknown as KumiTool<ToolContext>);
   }
+
+  tools.push(...historyTools);
 
   // 主助手 Kumi：集成动作改为按需加载（load_integration），首轮不激活；在这里做是为了搭建模式切换后重编译（applyBuildTools）时一并更新
   return kumiRun ? deferIntegrationTools(tc, tools, integrationGroups, check) : tools;

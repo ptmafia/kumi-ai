@@ -169,8 +169,8 @@ test("注册表：六道题齐全、预算与阈值按设计 §3.4、每道题�
     assert.match(spec.evalSet, /^server\/evals\/multilingual\//, k);
     assert.ok(Object.keys(spec.thresholds).length > 0, k);
   }
-  // margin 0.65：WP16 按 E-decide-pick 调（第二个候选也有 ≥ 0.15 时按「几个都可能」）
-  assert.deepEqual(decide.KINDS.ontology_pick.thresholds, { pick: 0.8, margin: 0.65, ask: 0.1 });
+  // margin 0.8：WP16 按 E-decide-pick 调（领先不到 0.8 时按「几个都可能」）
+  assert.deepEqual(decide.KINDS.ontology_pick.thresholds, { pick: 0.8, margin: 0.8, ask: 0.1 });
   assert.equal(decide.KINDS.route.thresholds.deep, 0.6);
   assert.equal(decide.KINDS.leak.thresholds.leak, 0.6);
   assert.equal(decide.KINDS.intent.thresholds.connect_platform, 0.85);

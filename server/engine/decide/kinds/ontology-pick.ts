@@ -2,7 +2,7 @@
 // 选项：候选场景的标识（最多 12 个）+ 「都不相关」（NO_ONTOLOGY）。每个候选写「名称（英文名）: 英文说明 Covers: 英文叫法」：
 //   名称保留原文（用户多半照原名说）；说明与叫法用英文（server/ontology/candidate-en.ts 按本体版本生成并缓存）——
 //   西语 / 韩语问法上，候选英文比候选中文从 67.5% 回到 77.5%。还没有英文时用原文（与评估 v2 逐字节相同）。
-// 读答案：最高概率 ≥ 0.8 且领先 ≥ 0.65 → one；≥ 2 个概率 ≥ 0.1 → ask；「都不相关」≥ 0.8 → none；其余拿不准（交给主模型）。
+// 读答案：最高概率 ≥ 0.8 且领先 ≥ 0.8 → one；≥ 2 个概率 ≥ 0.1 → ask；「都不相关」≥ 0.8 → none；其余拿不准（交给主模型）。
 import type { ClassifierContext, ClassifierResult } from "@earendil-works/pi-ai";
 import { NO_ONTOLOGY, readOntologyPick, type OntologyPick } from "../../durable/classifier.ts";
 import type { DecisionKindSpec } from "../index.ts";
@@ -12,8 +12,11 @@ import type { DecisionKindSpec } from "../index.ts";
  * 600ms 时约四成超时、交给主模型后「연중 세일」这类问法选不出场景。等待和其余启动步骤并行，只在它们先做完时多等差额。
  */
 export const PICK_BUDGET_MS = 900;
-/** margin 0.65（WP16）：第二个候选也有 ≥ 0.15 时不算选定，按「几个都可能」处理——两个场景都有同一个叫法时（会员积分 / 会员复购都有「人均订单金额」）不再选错 */
-export const PICK_THRESHOLDS = { pick: 0.8, margin: 0.65, ask: 0.1 } as const;
+/**
+ * margin 0.8（WP16）：最高的要领先第二个 0.8 才算选定，否则按「几个都可能」（≥ 2 个 ≥ 0.1）或拿不准处理——两个场景都有同一类叫法时
+ * （会员积分 / 会员复购都按会员等级看订单金额）不再选错。评估（15 种写法）：0.1 → 0.8 平均 87.7% → 91.4%，选错超过 2 次的语言 12 → 0（选错比不问更糟）。
+ */
+export const PICK_THRESHOLDS = { pick: 0.8, margin: 0.8, ask: 0.1 } as const;
 /** 每个候选最多写几个叫法 */
 export const COVERS_MAX = 12;
 /** 用户的话最多带多少字 */

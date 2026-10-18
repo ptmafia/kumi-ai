@@ -41,15 +41,15 @@ test("模型回的叫法 JSON：前后有说明文字、末尾多了一个右括
   assert.throws(() => parseModelJson('{"scenario":'));
 });
 
-test("题目写法：泛指促销平摊、持续数据也答最近一段、「都不相关」不收泛指促销；阈值 0.8 / 0.65 / 0.1；预算 900ms", () => {
+test("题目写法：泛指促销平摊、持续数据也答最近一段、「都不相关」不收泛指促销；阈值 0.8 / 0.8 / 0.1；预算 900ms", () => {
   assert.match(PICK_INSTRUCTIONS, /spread the probability evenly across all the promotion scenarios instead of choosing 'no specific scenario'/);
   assert.match(PICK_INSTRUCTIONS, /also answers questions about recent periods in that area/);
   assert.match(NONE_CRITERION, /Not for questions about past promotions or sales events in general/);
-  assert.deepEqual(PICK_THRESHOLDS, { pick: 0.8, margin: 0.65, ask: 0.1 });
+  assert.deepEqual(PICK_THRESHOLDS, { pick: 0.8, margin: 0.8, ask: 0.1 });
   assert.equal(PICK_BUDGET_MS, 900);
   const r = (probabilities: Record<string, number>) => ({ stopReason: "stop", answers: { ontology: { type: "choice", choice: "", probabilities, confidence: 1 } } }) as never;
-  // 两个场景都有同一个叫法（会员积分 / 会员复购）：第二个也有 0.15 以上时按「几个都可能」，不再选错
-  assert.deepEqual(readOntologyPick(r({ member_repurchase: 0.81, points: 0.18, [NO_ONTOLOGY]: 0.01 }), PICK_THRESHOLDS), { kind: "ask", slugs: ["member_repurchase", "points"] });
+  // 两个场景都有同一类叫法（会员积分 / 会员复购）：领先不到 0.8 时按「几个都可能」，不再选错
+  assert.deepEqual(readOntologyPick(r({ member_repurchase: 0.86, points: 0.12, [NO_ONTOLOGY]: 0.02 }), PICK_THRESHOLDS), { kind: "ask", slugs: ["member_repurchase", "points"] });
   assert.deepEqual(readOntologyPick(r({ promo618: 0.97, double11: 0.02 }), PICK_THRESHOLDS), { kind: "one", slug: "promo618" });
   // J04-26「Total spend across our promotions」：平摊到几个促销场景 → 先问
   assert.deepEqual(readOntologyPick(r({ double11: 0.44, promo618: 0.43, [NO_ONTOLOGY]: 0.07 }), PICK_THRESHOLDS), { kind: "ask", slugs: ["double11", "promo618"] });

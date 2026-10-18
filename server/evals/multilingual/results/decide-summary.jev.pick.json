@@ -1,15 +1,15 @@
 {
  "variant": "jev",
  "cand": "en",
- "when": "2026-10-18T17:42:09.764Z",
+ "when": "2026-10-18T23:34:56.573Z",
  "n": 1174,
- "usd": 0.0787,
+ "usd": 0.0749,
  "langs": {
   "zh": {
    "pick": {
     "n": 80,
     "acc": 92.5,
-    "undecided": 1,
+    "undecided": 2,
     "wrong": 2,
     "e2e": 92.5,
     "gate": {
@@ -23,9 +23,9 @@
   "en": {
    "pick": {
     "n": 80,
-    "acc": 92.5,
-    "undecided": 2,
-    "wrong": 2,
+    "acc": 91.3,
+    "undecided": 4,
+    "wrong": 1,
     "e2e": 92.5,
     "gate": {
      "acc70": true,
@@ -38,10 +38,10 @@
   "ja": {
    "pick": {
     "n": 79,
-    "acc": 92.4,
-    "undecided": 3,
+    "acc": 91.1,
+    "undecided": 5,
     "wrong": 0,
-    "e2e": 93.7,
+    "e2e": 91.1,
     "gate": {
      "acc70": true,
      "dropVsOrig10": true,
@@ -54,7 +54,7 @@
    "pick": {
     "n": 79,
     "acc": 92.4,
-    "undecided": 4,
+    "undecided": 3,
     "wrong": 0,
     "e2e": 93.7,
     "gate": {
@@ -68,10 +68,10 @@
   "es": {
    "pick": {
     "n": 76,
-    "acc": 96.1,
-    "undecided": 1,
+    "acc": 92.1,
+    "undecided": 3,
     "wrong": 0,
-    "e2e": 96.1,
+    "e2e": 93.4,
     "gate": {
      "acc70": true,
      "dropVsOrig10": true,
@@ -83,10 +83,10 @@
   "de": {
    "pick": {
     "n": 80,
-    "acc": 91.3,
-    "undecided": 4,
-    "wrong": 1,
-    "e2e": 92.5,
+    "acc": 92.5,
+    "undecided": 3,
+    "wrong": 0,
+    "e2e": 93.8,
     "gate": {
      "acc70": true,
      "dropVsOrig10": true,
@@ -98,10 +98,10 @@
   "fr": {
    "pick": {
     "n": 79,
-    "acc": 92.4,
+    "acc": 93.7,
     "undecided": 3,
-    "wrong": 2,
-    "e2e": 92.4,
+    "wrong": 0,
+    "e2e": 93.7,
     "gate": {
      "acc70": true,
      "dropVsOrig10": true,
@@ -113,10 +113,10 @@
   "pt-BR": {
    "pick": {
     "n": 77,
-    "acc": 93.5,
-    "undecided": 3,
-    "wrong": 1,
-    "e2e": 93.5,
+    "acc": 92.2,
+    "undecided": 2,
+    "wrong": 0,
+    "e2e": 92.2,
     "gate": {
      "acc70": true,
      "dropVsOrig10": true,
@@ -128,10 +128,10 @@
   "th": {
    "pick": {
     "n": 74,
-    "acc": 85.1,
-    "undecided": 5,
-    "wrong": 0,
-    "e2e": 86.5,
+    "acc": 86.5,
+    "undecided": 3,
+    "wrong": 2,
+    "e2e": 89.2,
     "gate": {
      "acc70": true,
      "dropVsOrig10": true,
@@ -143,10 +143,10 @@
   "vi": {
    "pick": {
     "n": 77,
-    "acc": 90.9,
-    "undecided": 3,
+    "acc": 89.6,
+    "undecided": 4,
     "wrong": 1,
-    "e2e": 93.5,
+    "e2e": 90.9,
     "gate": {
      "acc70": true,
      "dropVsOrig10": true,
@@ -159,9 +159,9 @@
    "pick": {
     "n": 77,
     "acc": 89.6,
-    "undecided": 5,
+    "undecided": 6,
     "wrong": 0,
-    "e2e": 89.6,
+    "e2e": 92.2,
     "gate": {
      "acc70": true,
      "dropVsOrig10": true,
@@ -173,10 +173,10 @@
   "zh-en": {
    "pick": {
     "n": 80,
-    "acc": 91.3,
-    "undecided": 3,
+    "acc": 87.5,
+    "undecided": 4,
     "wrong": 1,
-    "e2e": 92.5,
+    "e2e": 87.5,
     "gate": {
      "acc70": true,
      "dropVsOrig10": true,
@@ -188,10 +188,10 @@
   "ja-en": {
    "pick": {
     "n": 76,
-    "acc": 97.4,
-    "undecided": 2,
+    "acc": 93.4,
+    "undecided": 4,
     "wrong": 0,
-    "e2e": 97.4,
+    "e2e": 93.4,
     "gate": {
      "acc70": true,
      "dropVsOrig10": true,
@@ -203,10 +203,10 @@
   "ko-en": {
    "pick": {
     "n": 80,
-    "acc": 95,
-    "undecided": 4,
+    "acc": 90,
+    "undecided": 7,
     "wrong": 0,
-    "e2e": 95,
+    "e2e": 92.5,
     "gate": {
      "acc70": true,
      "dropVsOrig10": true,
@@ -218,10 +218,10 @@
   "es-en": {
    "pick": {
     "n": 80,
-    "acc": 96.3,
-    "undecided": 1,
+    "acc": 91.3,
+    "undecided": 3,
     "wrong": 0,
-    "e2e": 97.5,
+    "e2e": 91.3,
     "gate": {
      "acc70": true,
      "dropVsOrig10": true,

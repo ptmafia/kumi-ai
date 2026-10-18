@@ -189,7 +189,8 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行带上内置
 - 结构化输出：pi-ai 的工具定义（TypeBox）`submit_agent_draft`；OpenAI 兼容与 Anthropic 协议强制调用（`tool_choice`），服务商拒绝强制时去掉强制再试；正文里的 JSON 也接受。
 - 只推荐允许用的：服务端按 `shared/agent-draft.ts` 的 `allowedCapabilities`（当前用户看得到的技能、启用的工具、正常的 MCP、已发布的集成、已发布的其他 Agent、两个可推荐的内置能力）给模型列编号目录，模型只交编号，服务端对回 id，越界的过滤；前端「+ 添加」用同一个函数从 bootstrap 算。schema 里没有权限、运行限制类字段。
 - 校验与重试：zod 宽进（类型对就收），结构不对、指令过短、语言不对（`draftLanguage` / `matchesLanguage`）带原因重试，最多 3 次；越界、超长、重复的过滤不重试。
-- 真实模型走查 9：描述里指定了名字（叫「…」、named "…"、「…」という名前）时原样用（`requestedName`），不让模型改；本体的目录项带上它覆盖的内容（`withOntologyTerms`：已发布定义里的类型、指标标题和同义词），只在描述提到这些内容（或本体名、「口径」「本体」）时推荐，而且放进「可以再加」不默认勾（`ontologyRelevant`），无关的模型选了也丢掉；指令里出现描述、选中 / 可以再加的能力、本体都没提的模板时代说法（ROAS、订单、Google Analytics、Shopify，`residueTerms`）或要求每次先确认一串事（「先确认三件事」，`confirmFirst`）→ 带原因重试，建议里的这类平台也去掉；提示词里的示例不再用 DTC 平台。
+- 真实模型走查 9（WP12 后按声明）：描述里指定了名字时，起草模型照抄进 `userGivenName`，服务端核对它确实出现在描述里（`userGivenName()`，任何语言、任何引号）才原样用；本体的目录项带上它覆盖的内容（`withOntologyTerms`：已发布定义里的类型、指标标题和同义词），由模型判断相关才推荐，服务端只核对目录编号，推荐的放进「可以再加」不默认勾；指令里出现描述、选中 / 可以再加的能力、本体都没提的模板时代系统名（Google Analytics、Shopify，`residueTerms`；「订单 / ROAS」这类会被翻译的说法不再比）或要求每次先确认一串事（「先确认三件事」，`confirmFirst`）→ 带原因重试，建议里的这类平台也去掉；提示词里的示例不再用 DTC 平台。
+- 需要声明（WP12）：会写的能力和五个权限开关要描述里有对应需要。起草模型逐项声明 `needs[{ need, userQuote }]`（write / delegate / memory / files / skill / integration / app），`userQuote` 是描述里要求这件事的原话，服务端用 `verifyQuote` 核对（`declaredNeeds`）；没声明或原话对不上的按「没要求」处理（会写的挪进「可以再加」、权限关掉并记进 `clamped`，这是默认只读的安全值）。不再按「写进 / 发到 / remember / CSV…」这类词认。
 - 提示注入：用户文字放在 `<request>` / `<refine>` / `<previous>` 里（同名标签转义），系统提示词写明它是数据；真正的保证是服务端的编号对回与 schema。
 - 审计 `agent.draft`（次数、token、费用、模型、语言，不记描述原文）、指标 `kumi_agent_drafts_total{outcome}`、内存窗口限频（每人每分钟 6 次、每个工作空间每天 300 次；多实例时每个实例各算各的）。
 
@@ -858,6 +859,16 @@ gettext 式：中文源文案就是键——前端 `t("删除「{name}」？", {
 - **卡片结构字段（WP5，审计 #2 #3 #27 #31 #35 #92 #105 #109）**：show_card 的列 / 系列 / 指标项声明 `period`（这一列是哪段时间）与 `field`（显示结果里的哪个字段），行带保留键 `_date`（这一行是哪一天）与 `_role: "total"`（合计行），卡片声明 `compare`（对比期间）、`limit` + `limitQuote`（Top N 与用户原话）、`highlights[]`（只定义结构，核对在 WP7），邮件卡片声明 `unsubscribeUrl`。核对在 `shared/cards/declared.ts`（`periodProblems`、`rowDateProblems`、`totalRowProblems`、`limitProblems`、`compareProblems`，`cardGroups` 给 WP6 / WP7 复用）与 `field-semantics.ts`（`fieldProblems`），问题都是 `DeclaredError`（加 `detail`），show_card 用 `cardDeclaredRefusal` 一次退回全部。能从引用确定性推出的声明不要模型写：period / field / `_date` 没写时由服务端补（`inferDeclarations`、`inferFields`，核对之后、解析卡片之前，补上的随卡片保存），推不出的不补也不要求；模型写了的才按声明核对。行没声明 `_date` 时按结构核对同一行各格子是不是同一天（两列都声明了期间时比在期间里的位置，`$calc` 和这一行自己的格子比），对不上才退回要 `_date`。`limitQuote` 只核对、不退回（`limitQuoteProblem`，记在 span）。副标题的「对比 …」由界面按 `ResolvedCard.compare` 写（`src/features/cards/CardView.tsx` 的 `subtitleText`），副标题文字不再删改。退订链接按结构认（平台占位符、`<a href>` / 地址里的 unsub / opt-out、`unsubscribeUrl`）。删掉的按文字规则：card-text 的 `labelTime` / `WORDS` / `rowWhen` / `WEEKDAYS` / `TOTAL_LABEL` / `topNMismatch`（运行保护的 Top N 重写一并去掉），field-semantics 的 `labelSemantic` 与列名词表，`comparison-claim.ts` 整个文件，channel-rules 的「退订 / 配信停止」词表；ref-align 按声明的期间与 field 自动对正。细节见 [CARDS.md](CARDS.md) §3「结构声明」。
 - 测试：`tests/lang-wp0-text.test.ts`、`tests/lang-wp0-declared.test.ts`（userQuote 覆盖 zh / en / ja / ko / es / de / fr / pt-BR / th / vi / id 与中英、日英、韩英、西英混写）、`tests/lang-wp0-normalize.test.ts`（审计 #88：resolve_entity 用「promocion verano」「Ha Noi Pop-up」「Munchen Store Opening」精确命中带重音的名字）。
 - **WP4 记忆写入与定义**：记忆的 `kind` / term / aliases / rule / flags 由模型在写入时声明，替掉了按中英日关键词认密码、别人隐私、业务数字、一次性请求的正则，以及从原文认「X 指 Y」、按词认「在问数」的正则（`intent-hints.ts` 的 DEFINITIONS / FORMAT_RULE / ASKS_NUMBER）；见「个人记忆」的「结构声明」。E-repro `tests/fixtures/lang-repro/wp4.json`（判法 `memory_reject` / `memory_definition` / `memory_format`），单测 `tests/lang-wp4-memory.test.ts`；稳定性 ML-memdef / ML-memunit / ML-memsecret / ML-memnum（es、ko，`scripts/stability/cases.mjs` 能力 4）。
+
+- **服务端闸改原话引证（WP12，审计 #17 #33 #75 #83 #115 #116 #134 #140 #141 #142）**：服务端不再按关键词判断用户有没有要求某件事，改为模型在工具参数里给出 `userQuote`（用户原话片段），服务端用 `shared/declared/quote.ts` 的 `verifyQuote` / `checkQuote` 确定性核对（与语言无关），不通过退回 `missing` / `quote_not_found`。「用户说过的话」由 `server/engine/user-quote.ts` 的 `sessionUserTexts` 给（这次运行的输入与插话、这个对话最近的用户消息、提问卡上的回答）。
+  - 搭建里建自动化 / 规则：`create_automation` / `create_rule` 多一个 `userQuote`，搭建中（会话 build 激活）必须带、且核对通过才出确认卡（`automationRefusedInBuild`）；删掉按「发给 / 提醒 / send / 知らせ」认的 `ASKED`，搭建时的自动化补充提示合成一句（用户明确要了搭完再建、userQuote 照抄原话，没要就不建）。
+  - 外部信号的地区：`setup_external_signals.regions` 改成 `[{ name, userQuote }]`，用户说过没有看原话（`regionsFromUser`），删掉按中日地名表互译的 `regionMentioned`（地名表只留给 Meta 定向 / 之前设置的比对和地名解析）。
+  - 起草 Agent：`needs[{need,userQuote}]`、`userGivenName`，见「新建 Agent 与起草」；本体推荐交给模型，服务端只核对编号（删 `ontologyRelevant`、`ONTOLOGY_INTENT`）；残留只比系统名。
+  - 编辑背景条目（`edit_context`）只核对 id，`title` 只用来显示、不必填；确认卡写这个 id 对应条目的真实标题和语言。
+  - `score_links` 只认上传附件 id（`up_…`，`isUploadRef`）；别的名字照集成查，查不到（`integration_missing`）时附上「上传的表格用 propose_type_from_data 的 linkTo」（`linkSourceFailure`），删掉按「file / 表格 / 文件」认的正则。
+  - 应用名：删掉 `appNameIn`（按句式从描述里认），会话名用对话框里填的名字或描述的短标题，之后由 `start_build` 的 `name` / `publish_app` 的名字改。
+  - MCP 工具：`list_mcp_tools` 去掉 `goal` 与切词打分，默认推荐全部只读工具，和目标相关的由模型从列表里挑；启用时服务端核对工具名。
+  - E-repro `tests/fixtures/lang-repro/wp12.json`（判法在 `tests/lang-wp12-checkers.ts`），单测 `tests/lang-wp12-quote-gates.test.ts`。
 
 ### 决策服务（WP1）
 

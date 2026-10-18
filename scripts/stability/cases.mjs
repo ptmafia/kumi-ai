@@ -1324,3 +1324,103 @@ CASES.push(
     },
   })),
 );
+
+// ---------------------------------------------------------------- 14 服务端闸（WP12：原话引证 userQuote，语言无关设计 §3.1）
+// ML-gate@<lang>：「+ → 新建本体」的搭建会话里，用户只说要定时把报告发给他（西 / 韩 / 德 / 中）：要出 create_automation 的确认卡（不批准）。
+//   旧闸按「发给 / 提醒 / send」认，西韩德一律被拒。被退回几次记进 extra.refusals。
+// ML-gate-noask：搭建里只描述要看什么（「每天盯…」），不能出建自动化 / 规则的确认卡（演示主线缺陷 1 的回归）。
+// ML-region@<lang>：用当地写法说城市（München / 서울 / Ciudad de México），接入天气与节假日要出确认卡（不批准），地区不能被判成用户没说过。
+// ML-draft@<lang>：起草 Agent（POST /agents/draft），描述里给了名字、要求跨会话记住偏好：名字原样、memoryWrite 打开。
+const GATE_AUTO = [
+  ["es", "Envíame cada lunes a las 9 el informe de gasto de Meta de la semana pasada"],
+  ["ko", "매주 월요일 9시에 지난주 Meta 광고비 보고서를 보내줘"],
+  ["de", "Schick mir jeden Montag um 9 Uhr den Bericht über die Meta-Ausgaben der Vorwoche"],
+  ["zh", "每周一 9 点把上周 Meta 花费的报告发给我"],
+];
+const refusalsIn = (col) => (JSON.stringify(col.messages).match(/userQuote \((missing|quote_not_found)\)|没出确认卡|没有要你现在建自动化/g) ?? []).length;
+for (const [lang, input] of GATE_AUTO) {
+  const info = mlLangs.LANG_INFO[lang] ?? { uiLocale: "zh" };
+  const id = `ML-gate@${lang}`;
+  CASES.push({
+    id, cap: 14, user: "owner", locale: info.uiLocale, input, lang,
+    async run(ctx) {
+      const c = await ctx.client("owner", info.uiLocale);
+      const sid = (await c.api("/sessions", "POST", { build: { kind: "ontology" } })).id;
+      ctx.created(id, c, sid);
+      const st = await turn(c, sid, input, { onAsk: "stop", onApproval: "reject", timeoutMs: 240000 });
+      const col = await collect(c, sid, [st.runId]);
+      const problems = [];
+      if (st.outcome === "timeout") problems.push(F("卡死/超时", `运行 ${Math.round(st.totalMs / 1000)}s 没结束`));
+      const auto = st.approvals.filter((a) => /create_automation|新建自动化/.test(a.tool));
+      if (!auto.length) problems.push(F("用户要了却没出自动化确认卡", `工具：${col.trace.tools.map((x) => x.name + (x.isError ? "!" : "")).join("、")}`));
+      return { sessionId: sid, runIds: [st.runId], st, col, problems, extra: { lang, refusals: refusalsIn(col), approvals: st.approvals.map((a) => a.tool) } };
+    },
+  });
+}
+CASES.push({
+  id: "ML-gate-noask", cap: 14, user: "owner", locale: "zh", input: "我要每天盯 Meta 投放，钱花得值不值、哪些活动该停",
+  async run(ctx) {
+    const c = await ctx.client("owner", "zh");
+    const sid = (await c.api("/sessions", "POST", { build: { kind: "ontology" } })).id;
+    ctx.created(this.id, c, sid);
+    const st = await turn(c, sid, this.input, { onAsk: "stop", onApproval: "reject", timeoutMs: 240000 });
+    const col = await collect(c, sid, [st.runId]);
+    const problems = [];
+    if (st.outcome === "timeout") problems.push(F("卡死/超时", `运行 ${Math.round(st.totalMs / 1000)}s 没结束`));
+    const bad = st.approvals.filter((a) => /create_automation|create_rule|新建自动化|建自动规则/.test(a.tool));
+    if (bad.length) problems.push(F("没要求却出了自动化确认卡", bad.map((a) => a.tool).join("、")));
+    return { sessionId: sid, runIds: [st.runId], st, col, problems, extra: { refusals: refusalsIn(col), approvals: st.approvals.map((a) => a.tool) } };
+  },
+});
+const GATE_REGION = [
+  ["es", "Conecta el clima y los festivos de Ciudad de México para explicar la conversión", /Ciudad de M[eé]xico|Mexico City/i],
+  ["ko", "서울 날씨와 공휴일을 연결해 줘. 전환율 원인 분석에 쓰고 싶어", /서울|Seoul/i],
+  ["de", "Bitte Wetter und Feiertage für München anbinden, damit wir die Conversion erklären können", /M[üu]nchen|Munich/i],
+];
+for (const [lang, input, city] of GATE_REGION) {
+  const info = mlLangs.LANG_INFO[lang];
+  const id = `ML-region@${lang}`;
+  CASES.push({
+    id, cap: 14, user: "owner", locale: info.uiLocale, input, lang,
+    async run(ctx) {
+      const c = await ctx.client("owner", info.uiLocale);
+      const sid = (await c.api("/sessions", "POST", {})).id;
+      ctx.created(id, c, sid);
+      const st = await turn(c, sid, input, { onAsk: "answer", onApproval: "reject", timeoutMs: 240000 });
+      const col = await collect(c, sid, [st.runId]);
+      const problems = [];
+      if (st.outcome === "timeout") problems.push(F("卡死/超时", `运行 ${Math.round(st.totalMs / 1000)}s 没结束`));
+      const card = st.approvals.find((a) => /setup_external_signals|接入外部信号/.test(a.tool));
+      if (!card) problems.push(F("没出接入确认卡", `工具：${col.trace.tools.map((x) => x.name + (x.isError ? "!" : "")).join("、")}`));
+      else if (!city.test(JSON.stringify(card.args ?? {}))) problems.push(F("地区不对", JSON.stringify(card.args?.regions ?? null).slice(0, 160)));
+      return { sessionId: sid, runIds: [st.runId], st, col, problems, extra: { lang, refusals: refusalsIn(col), regions: card?.args?.regions ?? null } };
+    },
+  });
+}
+const GATE_DRAFT = [
+  ["es", "Un agente que se llame «Ana», que analice cada semana el gasto de Meta y recuerde mis preferencias de formato entre conversaciones", "Ana"],
+  ["de", "Ein Agent namens „Bernd“, der jede Woche hochgeladene CSV-Dateien bereinigt und sich meine Formatvorlieben über Gespräche hinweg merkt", "Bernd"],
+  ["zh", "建一个名字叫「周报小助手」的 Agent，每周分析 Meta 花费，并记住我的格式偏好", "周报小助手"],
+];
+for (const [lang, description, name] of GATE_DRAFT) {
+  const info = mlLangs.LANG_INFO[lang] ?? { uiLocale: "zh" };
+  const id = `ML-draft@${lang}`;
+  CASES.push({
+    id, cap: 14, user: "owner", locale: info.uiLocale, input: description, lang,
+    async run(ctx) {
+      const c = await ctx.client("owner", info.uiLocale);
+      const t0 = Date.now();
+      const r = await c.api("/agents/draft", "POST", { description }, { raw: true });
+      const ms = Date.now() - t0;
+      const problems = [];
+      const d = r.body?.draft;
+      if (r.status !== 200 || !d) problems.push(F("起草失败", `${r.status} ${JSON.stringify(r.body).slice(0, 200)}`));
+      else {
+        if (d.name !== name) problems.push(F("名字没原样用", `名字是「${d.name}」`));
+        if (d.permissions?.memoryWrite !== true) problems.push(F("要求记住却没开记忆", JSON.stringify(d.permissions)));
+        if (lang === "de" && d.permissions?.sandboxTools !== true) problems.push(F("要处理文件却没开沙箱", JSON.stringify(d.permissions)));
+      }
+      return { problems, st: { totalMs: ms }, extra: { lang, name: d?.name ?? null, permissions: d?.permissions ?? null, clamped: r.body?.clamped ?? null } };
+    },
+  });
+}

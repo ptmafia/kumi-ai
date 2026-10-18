@@ -1406,7 +1406,8 @@ for (const [lang, description, name] of GATE_DRAFT) {
   const info = mlLangs.LANG_INFO[lang] ?? { uiLocale: "zh" };
   const id = `ML-draft@${lang}`;
   CASES.push({
-    id, cap: 14, user: "owner", locale: info.uiLocale, input: description, lang,
+    // 串行：起草一次最多调 3 次模型，和别的用例并发时撞模型网关的并发上限（第一轮 502 gateway_concurrency_limit）
+    id, cap: 14, serial: true, user: "owner", locale: info.uiLocale, input: description, lang,
     async run(ctx) {
       const c = await ctx.client("owner", info.uiLocale);
       const t0 = Date.now();

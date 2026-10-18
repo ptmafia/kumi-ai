@@ -4,8 +4,8 @@ import type { MigrationInterface, QueryRunner } from "typeorm";
  * 质量把关按天的命中计数（server/engine/quality/telemetry.ts；设计 §3.7）：一张表 quality_daily，主键（day, checkId, action）。
  * 写法同 1758000073200-IntegrationUsage：建表前查存在，可重复执行。只写 sqlite 与 pg。
  */
-export class QualityDaily1758000075000 implements MigrationInterface {
-  name = "QualityDaily1758000075000";
+export class QualityDaily1758000075200 implements MigrationInterface {
+  name = "QualityDaily1758000075200";
 
   public async up(q: QueryRunner): Promise<void> {
     const d = q.connection.options.type;

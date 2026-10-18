@@ -640,10 +640,11 @@ test("终审：查看者调创建接口是 403；发起失败不留空会话", a
   assert.equal(await countRows("sessions"), before, "失败后会话被清掉");
 });
 
-test("第六轮走查：创建应用的会话名——给了应用名用应用名，否则是 ≤ 24 字的短标题", async () => {
+test("第六轮走查：创建应用的会话名——给了应用名用应用名，否则是 ≤ 24 字的短标题（描述里说的名字不按句式认，由 start_build / publish_app 的名字改，WP12 #134）", async () => {
   const long = "活动报名表：填写姓名、邮箱、场次，同一邮箱同一场次不能重复报名，顶部按场次统计人数，还要报名名单分页和撤销";
+  const { appBuildTitle } = await import("../shared/session-title.ts");
   const cases: [Record<string, unknown>, string][] = [
-    [{ description: `应用名叫「走查 6 · 活动报名表」。${long}` }, "走查 6 · 活动报名表"],
+    [{ description: `应用名叫「走查 6 · 活动报名表」。${long}` }, appBuildTitle(`应用名叫「走查 6 · 活动报名表」。${long}`)],
     [{ description: long, name: "活动报名" }, "活动报名"],
   ];
   for (const [body, want] of cases) {

@@ -44,7 +44,7 @@ test("共 103 张表", () => {
   // 首页「今天」的检测结果与偏好 home_today（迁移 1758000071500，99 → 100）
   // 系统集成最近一次成功取数 integration_usage（迁移 1758000073200，乔布斯评审 P2-9，100 → 101）
   // MCP 服务最近一次连不上 mcp_health（迁移 1758000073600，101 → 102）
-  // 质量把关按天的计数 quality_daily（迁移 1758000075000，WP15，102 → 103）
+  // 质量把关按天的计数 quality_daily（迁移 1758000075200，WP15，102 → 103）
   assert.equal(buildEntities("better-sqlite3").length, 103);
 });
 

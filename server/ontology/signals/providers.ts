@@ -123,16 +123,6 @@ export function regionKey(name: string): string {
   return (CITY_ALIASES[q] ?? JA_CITY_ALIASES[q] ?? q).toLowerCase();
 }
 
-/** 这个地名（任何一种写法）在这些话里出现过没有 */
-export function regionMentioned(name: string, texts: string[]): boolean {
-  const key = regionKey(name);
-  if (!key) return false;
-  const forms = new Set([name.trim().toLowerCase(), key]);
-  for (const [k, v] of [...Object.entries(CITY_ALIASES), ...Object.entries(JA_CITY_ALIASES)]) if (v.toLowerCase() === key) forms.add(k.toLowerCase());
-  const all = texts.join("\n").toLowerCase();
-  return [...forms].some((f) => f.length >= 2 && all.includes(f));
-}
-
 /** 国家代码 → 按语言的国家名（不访问网络） */
 export function countryName(code: string, language = "zh"): string {
   try {

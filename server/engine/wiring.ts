@@ -233,6 +233,8 @@ export type RunRequest = (
 ) & {
   /** 这一条消息的推理深度（覆盖 Agent 的设置）；runWithHarness 换算成实际生效值写回这里 */
   reasoningLevel?: ReasoningLevel;
+  /** 这次运行可以按决策服务自动升档（WP21）：Kumi 思考等级「自动」、这条消息没指定档位、模型连接支持推理时 runWithHarness 打开 */
+  reasoningAuto?: boolean;
   /** 发送人的界面语言：判断不出这条消息的语言（只有数字、只发了附件）时，回复语言提醒按它写 */
   locale?: Locale;
   /** 发送人的时区（IANA 名）：系统提示词里「今天」按它算 */
@@ -604,6 +606,8 @@ async function startRun(
   // （会话发送接口、API Key、应用调 Agent 都带着 code 返回）。自带 Key 不拦
   await canStartWithProvider(ctx, provider, cfg.model);
   // 这次运行实际生效的推理深度（消息里指定的只覆盖这一次；driveKumiRun 据此对齐 lane 的设置）
+  // 自动升档（WP21）：用户在这条消息里指定了档位就按用户的；设置里选了具体档位（含「关闭」）时 cfg.reasoningAuto 为假
+  request.reasoningAuto = !!cfg.reasoningAuto && request.reasoningLevel === undefined && !!provider?.data.supportsReasoning;
   request.reasoningLevel = effectiveReasoningLevel(provider, cfg, request.reasoningLevel);
   // 附件存盘（预检都过了才落盘；base64 不再随请求对象在内存里流转）
   const persistFiles = async () => {
@@ -1386,6 +1390,7 @@ async function driveKumiRun(
           // 编辑重发 / 重新生成（收尾批 E1）：navigateTo 是 fork 点（branches.ts 的 resendFrom 算好的），在会话锁内、预检之后 fork
           ...(request.kind === "prompt" && request.navigateTo !== undefined ? { forkAt: request.navigateTo } : {}),
           reasoningLevel: request.reasoningLevel ?? "off",
+          ...(request.reasoningAuto && !resume ? { reasoningAuto: true } : {}),
           compaction: await startupStep("compaction", async () => compactionForRun(await agentContextWindow(ctx, agent), await contextFloor(ctx, participants))),
           ...(meter ? { meter } : {}),
           ...(mention ? { mention } : {}),

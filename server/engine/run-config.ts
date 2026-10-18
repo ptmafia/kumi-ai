@@ -1,8 +1,11 @@
 // 一次运行的请求选项与审批上下文（原 harness.ts 里与运行时无关、durable 仍要用的部分；收尾批 E3 删除旧 harness 时迁来）。
 //   - runStreamConfig：按「这次运行的 Agent」与它的模型连接算请求选项（缓存保留、重试次数、请求头）与整轮重试策略，
 //     server/engine/durable/kumi-run.ts 写进会话设置（settings.stream / settings.retry）；
-//   - approvalInfoFromRegistry：审批钩子（approval.ts createApprovalHook）按运行号从运行登记（run-context.ts）取 ctx / Agent / 判定。
+//   - approvalInfoFromRegistry：审批钩子（approval.ts createApprovalHook）按运行号从运行登记（run-context.ts）取 ctx / Agent / 判定；
+//   - autoEffortLevel：Kumi 思考等级「自动」时，按决策服务的 route 结论定这次运行升不升档（WP21）。
 import type { RetryPolicy } from "@earendil-works/pi-ai";
+import type { Decision } from "./decide/index.ts";
+import type { Route } from "./decide/kinds/route.ts";
 import { streamOptionsFor } from "../runtime";
 import type { ApprovalRunInfo } from "./approval";
 import { runOf } from "./run-context";
@@ -74,4 +77,16 @@ export function runStreamConfig(
     thinkingLevel: raw.reasoning,
     retry: runRetryPolicy(providerResource.data.maxRetries),
   };
+}
+
+/**
+ * 自动升档（计划 WP21，A/B 见 docs/product-review/stability-lang-wp21/report.md）：Kumi 的思考等级是「自动」时，
+ * 决策服务的 route 题判成 deep（≥ 0.6）的运行升到这一档，其余照旧不思考。用 low：deepseek-flash 没有 medium（会被抬成 high），
+ * A/B 里 deep 类问题 low 与 high 的成功率相近、都明显高于不思考，low 的首字等待短得多。
+ */
+export const AUTO_DEEP_LEVEL = "low" as const;
+
+/** route 的结论 → 这次运行要不要升档：只有开关 on、判出来（decided）、而且是 deep 才升；shadow / off / 超时 / 拿不准 / 出错都按原档（null） */
+export function autoEffortLevel(d: Decision<Route> | undefined): typeof AUTO_DEEP_LEVEL | null {
+  return d?.mode === "on" && d.status === "decided" && d.value === "deep" ? AUTO_DEEP_LEVEL : null;
 }

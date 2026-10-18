@@ -1,6 +1,6 @@
 /**
  * WP1 决策服务（server/engine/decide/；设计 §3.4）。不调真实模型：分类器换成假的（_setIntentClassifierForTests）。三库都跑。
- *   - 注册表：六道题、预算、阈值、评估集、默认模式（ontology_pick on，其余 shadow）、开关；
+ *   - 注册表：六道题、预算、阈值、评估集、默认模式（ontology_pick、route on，其余 shadow）、开关；
  *   - 读答案：intent 每类阈值（connect_platform 0.85）、route deep ≥ 0.6、leak ≥ 0.6、copy 0.7 / 0.5、pii 每列 ≥ 0.5（没答的列 = 未判定）；
  *   - 合问：同一份 state 的题合成一次请求、按题拆回；state 不同 / 键重名 → 各自请求；提交时按评估结论 ontology_pick + intent 合问、route 单独一个请求同时发；
  *   - 失败交给主模型：超时（每道题按自己的预算）、出错、拿不准、没有分类器、off、skipped；shadow 照常问、actionable 为假；
@@ -176,8 +176,8 @@ test("注册表：六道题齐全、预算与阈值按设计 §3.4、每道题�
   assert.deepEqual(decide.KINDS.copy_absolute.thresholds, { rewrite: 0.7, log: 0.5 });
 });
 
-test("开关：默认 ontology_pick、pii_columns on（WP3）、其余 shadow；KUMI_DECIDE_<KIND>=on|shadow|off；KUMI_DECIDE=off 全关", () => {
-  for (const k of decide.DECISION_KINDS) assert.equal(decide.decideMode(k), k === "ontology_pick" || k === "pii_columns" ? "on" : "shadow", k);
+test("开关：默认 ontology_pick、pii_columns（WP3）、route（WP21）on，其余 shadow；KUMI_DECIDE_<KIND>=on|shadow|off；KUMI_DECIDE=off 全关", () => {
+  for (const k of decide.DECISION_KINDS) assert.equal(decide.decideMode(k), k === "ontology_pick" || k === "pii_columns" || k === "route" ? "on" : "shadow", k);
   process.env.KUMI_DECIDE_INTENT = "on";
   process.env.KUMI_DECIDE_PII_COLUMNS = "off";
   process.env.KUMI_DECIDE_ONTOLOGY_PICK = "shadow";
@@ -258,7 +258,7 @@ test("合问：同一份 state、键不重名的题合成一个请求；state �
   assert.equal(copyAbsoluteKind.prompt({ copy: "全网最低价" }).questions.absolute.type, "bool");
 });
 
-test("提交时：ontology_pick + intent 一次请求、按题拆回，route 另一个请求同时发；ontology_pick on 可以用，intent / route shadow 只记录（actionable 为假）", async () => {
+test("提交时：ontology_pick + intent 一次请求、按题拆回，route 另一个请求同时发；ontology_pick / route on 可以用（route 自 WP21 起），intent shadow 只记录（actionable 为假）", async () => {
   calls = [];
   fakeAnswer = ALL_GOOD;
   const d = decide.decideAtSubmit(scope(), submitInput("去年光棍节那波，深入分析一下"));
@@ -280,8 +280,9 @@ test("提交时：ontology_pick + intent 一次请求、按题拆回，route 另
   assert.equal(i.request, "ontology_pick+intent");
   assert.equal(r.request, "route");
   assert.deepEqual([...decide.MERGE_AT_SUBMIT], ["ontology_pick", "intent"]);
-  assert.ok(decide.actionable(p));
-  assert.ok(!decide.actionable(i) && !decide.actionable(r), "shadow 不能用来改行为");
+  assert.ok(decide.actionable(p) && decide.actionable(r));
+  assert.equal(r.mode, "on");
+  assert.ok(!decide.actionable(i), "shadow 不能用来改行为");
   assert.equal(i.probs?.ask_data, 0.9, "各选项的概率照给");
 });
 
@@ -498,7 +499,7 @@ test("端到端：Kumi 的一条新消息 → 两个请求（ontology_pick+inten
   assert.ok(!JSON.stringify(spans).includes("光棍节"), "span 里不写用户的话");
 });
 
-test("端到端：intent / route 是 shadow，结论不改行为——隐藏提示与 intent / route 关掉时逐字相同", async () => {
+test("端到端：intent（shadow）与 route 的结论都不改隐藏提示——与 intent / route 关掉时逐字相同（route 只管思考等级，见 lang-wp21-auto-effort）", async () => {
   const hints: string[] = [];
   model.setScript("wp1-decide", (i) => {
     if (kumiTurn(i)) hints.push(JSON.stringify(i.messages).replace(/"id":"[^"]*"|\d{4}-\d{2}-\d{2}T[\d:.]+Z|run_[0-9a-z]+|ses_[0-9a-z]+/g, ""));

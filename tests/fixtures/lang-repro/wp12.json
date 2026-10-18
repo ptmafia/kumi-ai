@@ -10,7 +10,15 @@
       "inputKind": "user_message",
       "expect": "用户在确认卡上确认或带 userQuote 即放行，不看关键词",
       "now": "搭建模式里 create_automation 被拒（「用户没有要你现在建自动化」），再说一遍照样被拒",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp12_build_gate",
+        "quote": "Envíame cada lunes el informe",
+        "wrongQuote": "Send me the report every Monday",
+        "texts": [
+          "Envíame cada lunes el informe"
+        ]
+      }
     },
     {
       "id": "r17-ko-1",
@@ -21,7 +29,15 @@
       "inputKind": "user_message",
       "expect": "用户在确认卡上确认或带 userQuote 即放行，不看关键词",
       "now": "搭建模式里 create_automation 被拒（「用户没有要你现在建自动化」），再说一遍照样被拒",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp12_build_gate",
+        "quote": "매주 월요일 보내줘",
+        "wrongQuote": "every Monday",
+        "texts": [
+          "매주 월요일 보내줘"
+        ]
+      }
     },
     {
       "id": "r17-de-1",
@@ -32,7 +48,15 @@
       "inputKind": "user_message",
       "expect": "用户在确认卡上确认或带 userQuote 即放行，不看关键词",
       "now": "搭建模式里 create_automation 被拒（「用户没有要你现在建自动化」），再说一遍照样被拒",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp12_build_gate",
+        "quote": "Schick mir jeden Montag",
+        "wrongQuote": "Send me every Monday",
+        "texts": [
+          "Schick mir jeden Montag…"
+        ]
+      }
     },
     {
       "id": "r33-es-1",
@@ -43,7 +67,32 @@
       "inputKind": "user_message",
       "expect": "按声明打开 Slack 写入和记忆写入，不打回",
       "now": "write=false、memory=false：Slack 写入没选、记忆写入关掉，用了 Slack 还被打回",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp12_draft_needs",
+        "request": "Un agente que publique el informe en Slack y recuerde mis preferencias",
+        "needs": [
+          {
+            "need": "write",
+            "userQuote": "publique el informe en Slack"
+          },
+          {
+            "need": "memory",
+            "userQuote": "recuerde mis preferencias"
+          }
+        ],
+        "expect": {
+          "write": true,
+          "memory": true,
+          "files": false
+        },
+        "permissions": {
+          "memoryWrite": true
+        },
+        "permissionsExpect": {
+          "memoryWrite": true
+        }
+      }
     },
     {
       "id": "r33-de-1",
@@ -54,7 +103,27 @@
       "inputKind": "user_message",
       "expect": "按模型声明的 needs 判断",
       "now": "\\bcsv\\b 部分命中，能力判断错",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp12_draft_needs",
+        "request": "Ein Agent, der jede Woche die CSV-Dateien bereinigt",
+        "needs": [
+          {
+            "need": "files",
+            "userQuote": "CSV-Dateien"
+          }
+        ],
+        "expect": {
+          "files": true,
+          "write": false
+        },
+        "permissions": {
+          "sandboxTools": true
+        },
+        "permissionsExpect": {
+          "sandboxTools": true
+        }
+      }
     },
     {
       "id": "r75-es-1",
@@ -65,7 +134,12 @@
       "inputKind": "user_message",
       "expect": "只和能力目录 / 本体比对，或要求模型给出引用，不因换语种判残留",
       "now": "判为残留打回，模型删掉用户要的订单内容",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp12_residue",
+        "prompt": "Analyze the orders by campaign and report the ROAS of each one.",
+        "context": "Un agente que analice los pedidos por campaña"
+      }
     },
     {
       "id": "r75-en-1",
@@ -76,7 +150,12 @@
       "inputKind": "other",
       "expect": "只和能力目录 / 本体比对，或要求模型给出引用，不因换语种判残留",
       "now": "判为残留打回，模型删掉用户要的订单内容",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp12_residue",
+        "prompt": "Revisa los pedidos (orders) de cada campaña.",
+        "context": "An agent that reviews orders by campaign"
+      }
     },
     {
       "id": "r83-ko-1",
@@ -87,7 +166,23 @@
       "inputKind": "user_message",
       "expect": "region 带 userQuote，按原话核对，译名不算用户没说过",
       "now": "模型传英文名判成用户没说过，CallRefused",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp12_region",
+        "regions": [
+          {
+            "name": "Seoul",
+            "userQuote": "서울"
+          },
+          {
+            "name": "Busan",
+            "userQuote": "부산"
+          }
+        ],
+        "texts": [
+          "서울과 부산에서 광고해요. 날씨를 연결해 주세요"
+        ]
+      }
     },
     {
       "id": "r83-de-1",
@@ -98,7 +193,19 @@
       "inputKind": "user_message",
       "expect": "region 带 userQuote，按原话核对，译名不算用户没说过",
       "now": "模型传英文名判成用户没说过，CallRefused",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp12_region",
+        "regions": [
+          {
+            "name": "Munich",
+            "userQuote": "München"
+          }
+        ],
+        "texts": [
+          "Wir werben in München, bitte das Wetter anbinden"
+        ]
+      }
     },
     {
       "id": "r83-es-1",
@@ -109,7 +216,33 @@
       "inputKind": "user_message",
       "expect": "region 带 userQuote，按原话核对，译名不算用户没说过",
       "now": "模型传英文名判成用户没说过，CallRefused",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp12_region",
+        "regions": [
+          {
+            "name": "Mexico City",
+            "userQuote": "Ciudad de México"
+          }
+        ],
+        "texts": [
+          "Anunciamos en Ciudad de México"
+        ]
+      }
+    },
+    {
+      "id": "r115-ko-1",
+      "row": 115,
+      "class": "C",
+      "lang": "ko",
+      "input": "도시 출퇴근을 더 가볍게",
+      "inputKind": "tool_args",
+      "expect": "只校验 id；标题用作展示",
+      "now": "模型把中文条目标题翻成韩文写进 title，被误判选错 id、退回",
+      "status": "must_pass",
+      "check": {
+        "kind": "wp12_context_id"
+      }
     },
     {
       "id": "r116-ko-1",
@@ -120,7 +253,12 @@
       "inputKind": "tool_args",
       "expect": "只认 up_* id 或枚举判断「上传文件」",
       "now": "被当成集成名去查，报错",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp12_upload_ref",
+        "integration": "파일",
+        "uploadId": "up_0123456789abcdef0123"
+      }
     },
     {
       "id": "r134-es-1",
@@ -131,7 +269,12 @@
       "inputKind": "user_message",
       "expect": "从 start_build.name 取应用名",
       "now": "取不到（也不认 « »），退回用描述截断",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp12_app_name",
+        "description": "una app llamada «Ventas» para registrar pedidos",
+        "name": "Ventas"
+      }
     },
     {
       "id": "r140-es-1",
@@ -142,7 +285,12 @@
       "inputKind": "user_message",
       "expect": "模型声明 userGivenName + quote，用用户指定的名字",
       "now": "认不出，用模型起的名字",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp12_agent_name",
+        "request": "Un agente que se llame «Ana» y analice campañas",
+        "name": "Ana"
+      }
     },
     {
       "id": "r141-es-1",
@@ -153,7 +301,11 @@
       "inputKind": "user_message",
       "expect": "交给模型推荐本体，服务端只校验本体 id",
       "now": "对不上中文本体术语，不推荐",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp12_ontology_pick",
+        "request": "Un agente para analizar ventas por campaña"
+      }
     },
     {
       "id": "r142-es-1",
@@ -164,7 +316,32 @@
       "inputKind": "user_message",
       "expect": "由模型选 MCP 工具，服务端校验只读",
       "now": "被切碎，退回推荐前 15 个只读工具",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp12_mcp_tools",
+        "tools": [
+          {
+            "name": "run_report",
+            "description": "Ejecuta un análisis",
+            "annotations": {
+              "readOnlyHint": true
+            }
+          },
+          {
+            "name": "list_sites",
+            "annotations": {
+              "readOnlyHint": true
+            }
+          },
+          {
+            "name": "delete_site"
+          }
+        ],
+        "recommended": [
+          "run_report",
+          "list_sites"
+        ]
+      }
     }
   ]
 }

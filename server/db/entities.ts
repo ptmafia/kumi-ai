@@ -358,7 +358,7 @@ export type SystemMetaRow = { key: string; value: string; updatedAt: number };
  * 连接页卡片写「最近一次取数 11:29」，取代按 Agent 绑定数算的「未使用」（Kumi 与本体取数从不绑定集成）。
  */
 /**
- * 质量把关按天的命中计数（迁移 1758000075000-QualityDaily，server/engine/quality/telemetry.ts；设计 §3.7「记录」）：
+ * 质量把关按天的命中计数（迁移 1758000075200-QualityDaily，server/engine/quality/telemetry.ts；设计 §3.7「记录」）：
  * 一天 × 一项检查 × 一种结果一行（checkId "*" 的 checked 是这天查过的回答数，做命中率的分母）。平台级，不分工作空间、不含任何原文。
  */
 export type QualityDailyRow = { day: string; checkId: string; action: string; n: number };

@@ -146,11 +146,14 @@ export function RunLimitInput({ field, value, onChange, onBlur, error, readOnly,
   );
 }
 
-/** 思考等级：模型不支持时 hint 写明 */
-export function ReasoningPick({ value, onChange, hint, readOnly }: { value: string; onChange: (v: AgentConfig["reasoningLevel"]) => void; hint: string | null; readOnly: boolean }) {
+/** 思考等级：模型不支持时 hint 写明。auto：Kumi 多一个「自动」（WP21，按问题决定要不要多想；选了具体档位就每次按它） */
+export function ReasoningPick({ value, onChange, hint, readOnly, auto = false }: { value: string; onChange: (v: AgentConfig["reasoningLevel"]) => void; hint: string | null; readOnly: boolean; auto?: boolean }) {
+  const help = auto
+    ? t("选「自动」时，Kumi 按问题决定：对比、诊断、做方案这类要多想的先想一想再答，简单的直接答。选具体档位就每次都按它。")
+    : t("回答前想得多深。越高越周全，但回答更慢、花费更多；会话里可以只对某一条消息调高。");
   return (
-    <FormField field="reasoningLevel" label={FIELD_LABEL.reasoningLevel} help={hint ?? t("回答前想得多深。越高越周全，但回答更慢、花费更多；会话里可以只对某一条消息调高。")}>
-      {(a) => <Pick label={FIELD_LABEL.reasoningLevel} value={value} onChange={(v) => onChange(v as AgentConfig["reasoningLevel"])} options={REASONING_OPTIONS} {...a} {...readOnlyGuard(readOnly)} />}
+    <FormField field="reasoningLevel" label={FIELD_LABEL.reasoningLevel} help={hint ?? help}>
+      {(a) => <Pick label={FIELD_LABEL.reasoningLevel} value={value} onChange={(v) => onChange(v as AgentConfig["reasoningLevel"])} options={auto ? [{ value: "auto", label: t("reasoning::自动") }, ...REASONING_OPTIONS] : REASONING_OPTIONS} {...a} {...readOnlyGuard(readOnly)} />}
     </FormField>
   );
 }

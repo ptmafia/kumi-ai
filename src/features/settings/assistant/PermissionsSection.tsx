@@ -146,7 +146,7 @@ export function PermissionsSection({ data, view, draft, onChange }: { data: Boot
           <RunLimitInput field="maxTurns" value={p.limits.maxTurns} onChange={(v) => setLimit("maxTurns", v)} error={limitError("maxTurns", p.limits.maxTurns)} readOnly={readOnly} />
           <RunLimitInput field="timeoutSeconds" value={p.limits.timeoutSeconds} onChange={(v) => setLimit("timeoutSeconds", v)} error={limitError("timeoutSeconds", p.limits.timeoutSeconds)} readOnly={readOnly} />
           <RunLimitInput field="approvalTimeoutSeconds" value={p.limits.approvalTimeoutSeconds} onChange={(v) => setLimit("approvalTimeoutSeconds", v)} error={limitError("approvalTimeoutSeconds", p.limits.approvalTimeoutSeconds)} readOnly={readOnly} />
-          <ReasoningPick value={p.limits.reasoningLevel} onChange={(v) => setLimit("reasoningLevel", v)} hint={hint} readOnly={readOnly} />
+          <ReasoningPick auto value={p.limits.reasoningLevel} onChange={(v) => setLimit("reasoningLevel", v)} hint={hint} readOnly={readOnly} />
           <FormField field="parallelSubtasks" label={t("并行子任务")} help={t("一件事能拆成几件相互独立的（例如几个平台分别分析）时，Kumi 最多同时做几件。选「不并行」就按顺序一件件做。")}>
             {(a) => (
               <Pick

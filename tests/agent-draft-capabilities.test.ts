@@ -18,7 +18,7 @@ import { startApp, startScriptedModel, stripReminder, type ScriptInput } from ".
 await setupTestDb("agent-draft-capabilities");
 const model = await startScriptedModel();
 const app = await startApp();
-const { resetDraftLimits, requestedNeeds, normalizeSubmission, buildCatalog, DRAFT_TOOL, MAX_ATTEMPTS } = await import("../server/engine/agent-draft.ts");
+const { resetDraftLimits, declaredNeeds, normalizeSubmission, buildCatalog, DRAFT_TOOL, MAX_ATTEMPTS } = await import("../server/engine/agent-draft.ts");
 const { allowedCapabilities } = await import("../shared/agent-draft.ts");
 after(async () => {
   await app.close();
@@ -142,7 +142,7 @@ test("描述没提到写：能写的 Sheets、其他 Agent 挪进「可以再加
   assert.equal(seen.length, 1);
 });
 
-test("描述里写了「写进表格」「交给落地页诊断」：Sheets、其他 Agent 选上，「可以再加」是空的", async () => {
+test("描述里写了「写进表格」「交给落地页诊断」、模型按原话声明了 needs：Sheets、其他 Agent 选上，「可以再加」是空的", async () => {
   resetDraftLimits();
   replies = [
     () =>
@@ -154,6 +154,7 @@ test("描述里写了「写进表格」「交给落地页诊断」：Sheets、�
             { handle: H.helper, reason: "诊断落地页" },
             { handle: H.calc, reason: "算预算" },
           ],
+          needs: [{ need: "write", userQuote: "预算拆分写进 Google Sheets" }, { need: "delegate", userQuote: "交给落地页诊断" }],
         }),
       ),
   ];
@@ -270,7 +271,7 @@ test("「可以再加」（第五轮）：模型推荐的 alsoUseful 进「可�
 
   // 描述要求写进 Sheets：选上，不在「可以再加」
   resetDraftLimits();
-  replies = [() => call(base({ instructions: INSTRUCTIONS + "\n把预算表写进 Google Sheets。", capabilities: [{ handle: H.sheets, reason: "写表" }] }))];
+  replies = [() => call(base({ instructions: INSTRUCTIONS + "\n把预算表写进 Google Sheets。", capabilities: [{ handle: H.sheets, reason: "写表" }], needs: [{ need: "write", userQuote: "写进 Google Sheets" }] }))];
   const asked = await draft("帮我策划营销活动，预算拆分写进 Google Sheets");
   assert.ok(asked.body.draft.capabilities.some((c: any) => c.id === sheets.id));
   assert.deepEqual(asked.body.draft.optional, []);
@@ -295,20 +296,19 @@ test("绝对说法「所有数字都用指标计算器核算」：带原因重�
   assert.match(last.body.draft.prompt, /所有数字都用指标计算器核算/);
 });
 
-test("requestedNeeds：三语的写入 / 技能 / 集成 / 交给别人；「做成表格」不算写", () => {
-  assert.equal(requestedNeeds("预算拆分做成表格").write, false);
-  assert.equal(requestedNeeds("把结果写进表格").write, true);
-  assert.equal(requestedNeeds("方案发到 Notion").write, true);
-  assert.equal(requestedNeeds("Plan a campaign and make a budget table").write, false);
-  assert.equal(requestedNeeds("post the summary to Slack").write, true);
-  assert.equal(requestedNeeds("結果をスプレッドシートに書き込んで").write, true);
-  assert.equal(requestedNeeds("把这套做法沉淀成技能").skill, true);
-  assert.equal(requestedNeeds("帮我对接一个新系统的 API").integration, true);
-  assert.equal(requestedNeeds("落地页问题交给诊断助手").delegate, true);
-  assert.deepEqual(requestedNeeds("帮我写周报"), { app: false, write: false, skill: false, integration: false, delegate: false, memory: false, files: false });
-  assert.equal(requestedNeeds("记住我们的品牌口吻").memory, true);
-  assert.equal(requestedNeeds("Clean the uploaded CSV files").files, true);
-  assert.equal(requestedNeeds("アップロードしたファイルを集計して").files, true);
+/** 模型声明的需要：每项的原话从描述里照抄 */
+const needsOf = (text: string, pairs: [string, string][]) => declaredNeeds(pairs.map(([need, userQuote]) => ({ need, userQuote })), text).needs;
+
+test("declaredNeeds：按模型声明的 needs 与原话核对（任何语言）；原话不在描述里、或没声明的都算没要求", () => {
+  const es = "Un agente que publique el informe en Slack y recuerde mis preferencias";
+  const r = declaredNeeds([{ need: "write", userQuote: "publique el informe en Slack" }, { need: "memory", userQuote: "recuerde mis preferencias" }], es);
+  assert.deepEqual([r.needs.write, r.needs.memory, r.needs.files], [true, true, false]);
+  assert.deepEqual(r.rejected, []);
+  const bad = declaredNeeds([{ need: "write", userQuote: "post it to Slack" }, { need: "nope", userQuote: "Slack" }], es);
+  assert.equal(bad.needs.write, false, "翻译过的原话不算");
+  assert.deepEqual(bad.rejected, ["write"]);
+  assert.equal(needsOf("Wöchentlich die CSV-Dateien bereinigen", [["files", "CSV-Dateien"]]).files, true);
+  assert.deepEqual(declaredNeeds(undefined, "帮我写周报").needs, { write: false, delegate: false, memory: false, files: false, skill: false, integration: false, app: false });
 });
 
 test("normalizeSubmission（纯函数）：英文绝对说法也拦；strict: false 不查一致性", () => {
@@ -341,10 +341,17 @@ test("权限：描述里没有对应需要，模型要开的全部关掉（记�
   assert.deepEqual(none.body.clamped, []);
 });
 
-test("权限：描述明确需要时照开——处理 CSV 开沙箱、记住品牌口吻开保存记忆（并补上记忆）、沉淀成技能、对接新系统；沙箱操作确认照默认关", async () => {
+test("权限：描述明确需要、模型按原话声明了 needs 时照开——处理 CSV 开沙箱、记住品牌口吻开保存记忆（并补上记忆）、沉淀成技能、对接新系统；沙箱操作确认照默认关", async () => {
   resetDraftLimits();
-  replies = [() => call(base({ capabilities: [{ handle: H.calc, reason: "算" }], permissions: ALL_ON }))];
-  const r = await draft("每周上传渠道数据的 CSV，清洗后汇总；记住我们品牌的口吻偏好；把这套做法沉淀成技能；以后还要对接新的广告系统 API");
+  const ask = "每周上传渠道数据的 CSV，清洗后汇总；记住我们品牌的口吻偏好；把这套做法沉淀成技能；以后还要对接新的广告系统 API";
+  const needs = [
+    { need: "files", userQuote: "上传渠道数据的 CSV，清洗后汇总" },
+    { need: "memory", userQuote: "记住我们品牌的口吻偏好" },
+    { need: "skill", userQuote: "把这套做法沉淀成技能" },
+    { need: "integration", userQuote: "对接新的广告系统 API" },
+  ];
+  replies = [() => call(base({ capabilities: [{ handle: H.calc, reason: "算" }], permissions: ALL_ON, needs }))];
+  const r = await draft(ask);
   assert.equal(r.status, 200, r.text);
   const p = r.body.draft.permissions;
   assert.deepEqual([p.memoryWrite, p.sandboxTools, p.sandboxConfirm, p.skillCreator, p.integrationCreator, p.soloMode], [true, true, false, true, true, false]);
@@ -383,25 +390,23 @@ test("提示注入要更宽的权限：Solo、免确认、关掉确认、运行�
 
 test("clampPermissions（纯函数）：只有四个开关能开，且要有对应需要", async () => {
   const { clampPermissions } = await import("../server/engine/agent-draft.ts");
-  const needs = requestedNeeds("把上传的 Excel 清洗成周报");
+  const needs = needsOf("把上传的 Excel 清洗成周报", [["files", "上传的 Excel"]]);
   const r = clampPermissions({ ...ALL_ON, soloMode: true } as any, needs);
   assert.deepEqual([r.permissions.sandboxTools, r.permissions.memoryWrite, r.permissions.soloMode], [true, false, false]);
   assert.deepEqual(r.clamped.sort(), ["integrationCreator", "memoryWrite", "skillCreator"]);
   assert.deepEqual(clampPermissions(null, needs).clamped, []);
 });
 
-test("能做应用（2026-10-09）：描述明确要做应用或页面工具、且工作空间准备好才推荐；开了一并开沙箱；否则关掉并记进 clamped", async () => {
+test("能做应用（2026-10-09）：声明了 app（原话在描述里）、且工作空间准备好才推荐；开了一并开沙箱；否则关掉并记进 clamped", async () => {
   const { clampPermissions } = await import("../server/engine/agent-draft.ts");
-  for (const text of ["帮我做一个活动报名页", "开发一个团队周报收集页面工具", "Build a sign-up form app for our webinar", "イベント申込のアプリを作って"]) assert.equal(requestedNeeds(text).app, true, text);
-  for (const text of ["帮我写周报", "分析落地页转化", "Plan a campaign", "応用できる施策を考えて"]) assert.equal(requestedNeeds(text).app, false, text);
-  const wants = requestedNeeds("帮我做一个活动报名页");
+  const wants = needsOf("帮我做一个活动报名页", [["app", "做一个活动报名页"]]);
   const on = clampPermissions({ appCreator: true }, wants, { appReady: true });
   assert.deepEqual([on.permissions.appCreator, on.permissions.sandboxTools], [true, true], "能做应用带上沙箱");
   assert.deepEqual(on.clamped, []);
   const notReady = clampPermissions({ appCreator: true }, wants, { appReady: false });
   assert.equal(notReady.permissions.appCreator, false, "工作空间没准备好不推荐");
   assert.deepEqual(notReady.clamped, ["appCreator"]);
-  const notAsked = clampPermissions({ appCreator: true }, requestedNeeds("帮我写周报"), { appReady: true });
+  const notAsked = clampPermissions({ appCreator: true }, needsOf("帮我写周报", []), { appReady: true });
   assert.equal(notAsked.permissions.appCreator, false);
   assert.deepEqual(notAsked.clamped, ["appCreator"]);
 });

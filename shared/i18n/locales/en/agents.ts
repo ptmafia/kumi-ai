@@ -291,6 +291,8 @@ const dict: Record<string, string> = {
   "开启自动运行": "Turn on auto-run",
   "一般留空，用模型连接里设好的模型。同一个连接下想换另一个模型时，填服务商给的模型名称。": "Usually left blank to use the model set in the model connection. To use a different model on the same connection, enter the provider's model name.",
   "回答前想得多深。越高越周全，但回答更慢、花费更多；会话里可以只对某一条消息调高。": "How deeply it thinks before answering. Higher is more thorough, but answers are slower and cost more; in a conversation you can raise it for a single message.",
+  "选「自动」时，Kumi 按问题决定：对比、诊断、做方案这类要多想的先想一想再答，简单的直接答。选具体档位就每次都按它。": "With Auto, Kumi decides per question: comparisons, diagnoses and plans get some thinking first, simple questions are answered right away. Pick a specific level to always use it.",
+  "reasoning::自动": "Auto",
   "思考等级不是「关闭」时，部分模型会忽略温度。": "When the thinking level isn't \"Off\", some models ignore temperature.",
   "告诉 Agent 它负责做什么、怎么做；每次会话都会带上。": "Tell the agent what it's responsible for and how to work. Used in every conversation.",
   "指令": "Instructions",

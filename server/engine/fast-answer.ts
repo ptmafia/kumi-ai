@@ -175,12 +175,11 @@ async function decide(rec: RunRecord, content: unknown, tools: ReadonlySet<strin
   const full = tc.ontology;
   const core = full.core;
   if (!core) return skip("no_core");
-  // 场景：没有相关的场景，或几个都相关、问的是当下（照提示的规则用公共本体）；只有一个相关、或这次对话在用某个场景时交给模型
-  const { nowIntent, needsSceneAsk } = await import("../ontology/scene-ask.ts");
+  // 场景：只有一个相关、意图判断判定几个都可能（要先问）、或这次对话在用某个场景时交给模型。
+  // 其余（没有相关的、只有关键词命中几个、意图判断拿不准）照常认：快速通道只认「相对今天的期间 + 指标」这种问法，说的就是当下，用公共本体（审计 #19：不按原话猜当下）
+  const { submitSceneAsk } = await import("../ontology/scene-ask.ts");
   const relevant = tc.ontologyCatalog?.relevant ?? [];
-  if (relevant.length === 1 || (relevant.length > 1 && !nowIntent(text))) return skip("scene_scope");
-  // 意图判断没能确定场景、把候选交给了模型（server/ontology/ontology-pick.ts）：问的不是当下时交给模型，不代答公共本体
-  if (tc.ontologyCatalog?.pick?.handoff?.length && !nowIntent(text)) return skip("scene_handoff");
+  if (relevant.length === 1) return skip("scene_scope");
   if ([...(tc.ontologyInUse ?? [])].some((id) => id !== core.id)) return skip("in_use");
   // 目录模式按公共本体那一套算（与 compute_metric 的 pickScope 同一个运行时）
   let rt = full;
@@ -199,7 +198,7 @@ async function decide(rec: RunRecord, content: unknown, tools: ReadonlySet<strin
 
   const basis = await import("../ontology/basis.ts");
   const inputs = await basis.basisInputs(tc);
-  if (needsSceneAsk({ ...tc, userText: text }, inputs.questions)) return skip("scene_ask");
+  if (submitSceneAsk({ ...tc, userText: text }, inputs.questions)) return skip("scene_ask");
   // 指标：一个、不在口径族里；或同一族、话里原样说了其中一个口径（快路认，代答时写进 basis / basisQuote），或本会话的选择、个人记忆定了一个口径
   let name: string | null = null;
   let said: { metric: string; quote: string } | null = null;
@@ -214,10 +213,9 @@ async function decide(rec: RunRecord, content: unknown, tools: ReadonlySet<strin
     else if (res?.kind === "answered" || res?.kind === "memory") name = res.metric;
   }
   // 隐藏提示会要求先问口径（与 intent-hints.ts 同一个判断：候选场景 + 公共本体，没有候选时看全部）：照原路径先问；快路自己认出口径的那个族不算
-  const { candidateScenes, docIntent } = await import("../ontology/scene-ask.ts");
-  const cands = candidateScenes({ ...tc, userText: text });
-  const ids = cands.length ? new Set([...cands.map((e) => e.id), core.id]) : undefined;
-  if (!docIntent(text) && basis.unresolvedFamilies(full, text, inputs, ids, said ? new Set([said.metric]) : undefined).length) return skip("basis_ask");
+  const { basisScopeIds } = await import("../ontology/scene-ask.ts");
+  const ids = basisScopeIds({ ...tc, userText: text });
+  if (basis.unresolvedFamilies(full, text, inputs, ids, said ? new Set([said.metric]) : undefined).length) return skip("basis_ask");
   // 个人记忆里定义过这句话里的叫法、或有写数的要求：按记忆答要模型拿主意
   // （按写入时声明的结构判断：定义的说法出现在这句话里，或有写数要求——系统代答的模板不会换单位）
   const { memoryEntriesFor, memoryDefinitions, memoryFormatRules } = await import("./intent-hints.ts");

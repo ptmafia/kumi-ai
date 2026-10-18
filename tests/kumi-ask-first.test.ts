@@ -349,15 +349,12 @@ test("卡片按钮不能代替写操作的确认卡；只展示改动前后（�
   assert.ok(!confirmsWrite({ title: "选一个方案", actions: [{ kind: "reply", label: "确认方案" }] }), "不是写操作的确认照常");
 });
 
-test("改在投广告的说法：不问场景；资产提示认名字主干与「复盘里」，写推送带上语气指南", async () => {
-  assert.ok(scene.writeIntent("把 ROAS 低于 1 的活动都暂停"));
-  assert.ok(scene.writeIntent("再营销 C 先停一下"));
-  assert.ok(scene.writeIntent("Pause the campaigns with ROAS below 1"));
-  assert.ok(!scene.writeIntent("双 11 的 ROAS 是多少"));
-  assert.ok(scene.nowIntent("Meta 今日消耗多少") && scene.nowIntent("How much did Meta spend today?") && !scene.nowIntent("双 11 的 ROAS 是多少"));
-  assert.equal(scene.needsSceneAsk({ ontologyCatalog: { relevant: [{ id: "a", slug: "x", title: "X" }, { id: "b", slug: "y", title: "Y" }] }, ontologyInUse: new Set(), askUser: "on", userText: "Meta 今日消耗多少" } as never, []), null, "问当下不问场景");
+test("改在投广告：动作工具上写明用实时数据、不问场景（审计 #77，不按原话认写操作）；资产提示认名字主干与「复盘里」，写推送带上语气指南", async () => {
+  const { LIVE_WRITE_NOTE } = await import("../server/ontology/action-tools.ts");
+  assert.match(LIVE_WRITE_NOTE, /公共本体[\s\S]*不用问用哪个大促场景[\s\S]*确认卡/);
+  // 只有关键词命中几个时，一条消息开始时不预判（不管说的是不是写操作）：交给模型；服务端闸只在场景上取数时拦
   const rel = [{ id: "a", slug: "x", title: "X", layer: "scenario" }, { id: "b", slug: "y", title: "Y", layer: "scenario" }] as never[];
-  assert.equal(scene.needsSceneAsk({ ontologyCatalog: { relevant: rel }, ontologyInUse: new Set(), askUser: "on", userText: "ROAS 低于 1 的都暂停" } as never, []), null);
+  assert.equal(scene.submitSceneAsk({ ontologyCatalog: { relevant: rel, entries: rel }, ontologyInUse: new Set(), askUser: "on", userText: "ROAS 低于 1 的都暂停" } as never, []), null);
   const wa = await import("../server/engine/workspace-assets.ts");
   const { createAsset } = await import("../server/assets/repo.ts");
   const page = (name: string, content: string) => createAsset(owner, "page", name, { content, description: "" }, { parentId: null });
@@ -414,15 +411,14 @@ test("没接的平台：问到抖音时提示先说缺什么、怎么补（接�
   assert.equal(JSON.stringify(basis.basisQuestion(basis.basisFamilies(rt), "en")).match(/[一-鿿]/), null, "英文表单没有中文残留");
 });
 
-test("泛指「大促」时把说明里同样是大促的场景都算上；问资产里写的标准不问场景和口径", () => {
-  const e = (id: string, title: string, description: string, score: number) => ({ id, slug: id, title, description, layer: "scenario", v: 1, types: 2, triggers: [], terms: [], score });
-  const entries = [e("d11", "双 11 投放", "2025 年双 11 大促的广告投放复盘。", 2), e("p618", "618 投放", "2026 年 618 大促的广告投放复盘。", 0), e("pts", "会员积分", "会员积分的发放与兑换。", 0)];
+test("泛指「大促」时把说明里同样写着它的场景都算上（按目录内容，不按词表）；声明按读过的资产里的标准算时不问场景", () => {
+  const e = (id: string, title: string, description: string, score: number, terms: [string, number][] = []) => ({ id, slug: id, title, description, layer: "scenario", v: 1, types: 2, triggers: [], terms, score });
+  const entries = [e("d11", "双 11 投放", "2025 年双 11 大促的广告投放复盘。", 2, [["大促", 2]]), e("p618", "618 投放", "2026 年 618 大促的广告投放复盘。", 0), e("pts", "会员积分", "会员积分的发放与兑换。", 0)];
   const tc = (userText: string) => ({ ontologyCatalog: { entries, relevant: [entries[0]], scopes: new Map() }, ontologyInUse: new Set(), askUser: "on", userText }) as never;
   assert.deepEqual(scene.candidateScenes(tc("大促一共花了多少钱")).map((x) => x.id), ["d11", "p618"]);
   assert.ok(scene.needsSceneAsk(tc("哪个大促的 ROAS 最好"), []));
-  assert.deepEqual(scene.candidateScenes(tc("双 11 一共花了多少")).map((x) => x.id), ["d11"], "没有泛指词照旧");
-  assert.ok(scene.docIntent("复盘里定的 ROAS 及格线是多少"));
-  assert.equal(scene.needsSceneAsk(tc("按复盘里定的及格线看，大促哪些渠道不达标"), []), null);
+  assert.deepEqual(scene.candidateScenes(tc("双 11 一共花了多少")).map((x) => x.id), ["d11"], "说了名称照旧");
+  assert.equal(scene.needsSceneAsk(tc("按复盘里定的及格线看，大促哪些渠道不达标"), [], { asset: true }), null, "按资产里的标准算：不问场景");
 });
 
 test("「哪个大促的 ROAS 最好」触发词凑够分也不算点名，两个大促都问；英日说法按中文叫法认场景", () => {
@@ -534,35 +530,30 @@ test("日文 / 英文界面：describe_ontology 的结果附中文名 → 译名
 
 // ---------------------------------------------------------------- 稳定性 S1：「上周 ROAS 最差 3 个」被当成大促复盘去问场景
 
-test("稳定性 S1：上周 / 上个月 / 近 7 天 / last week / 先週 算当下（不问场景）；去年、泛指大促、没有时间的说法不算", () => {
-  for (const s of ["上周 ROAS 最差的 3 个广告活动是哪些", "上个月花了多少", "上月的 CPA", "前天的转化", "近 7 天的花费", "过去 30 天的 ROAS", "What was our ROAS last week?", "spend in the last 7 days", "Show me last month", "先週の ROAS", "先月の広告費", "過去 7 日の売上"])
-    assert.equal(scene.nowIntent(s), true, s);
-  for (const s of ["去年双 11 的 ROAS", "上个月的大促 ROAS 怎么样", "哪个大促的 ROAS 最好", "双 11 一共花了多少", "ROAS 的口径是什么", "Double 11 total spend", "上周的促销活动效果"])
-    assert.equal(scene.nowIntent(s), false, s);
+test("稳定性 S1：取数的期间是相对今天的预设（last_week、last_month、last_7_days、today）算当下，不问场景；具体日期、没给期间照旧问（看参数，不看原话）", () => {
   const rel = [
     { id: "a", slug: "double11", title: "双 11 投放", description: "", layer: "scenario", v: 3, types: 2, triggers: [], terms: [], score: 1 },
     { id: "b", slug: "promo618", title: "618 投放", description: "", layer: "scenario", v: 1, types: 2, triggers: [], terms: [], score: 1 },
   ] as never[];
   const tc = (userText: string) => ({ ontologyCatalog: { entries: rel, relevant: rel }, ontologyInUse: new Set<string>(), askUser: "on", userText }) as never;
-  assert.equal(scene.needsSceneAsk(tc("上周 ROAS 最差的 3 个广告活动是哪些"), []), null, "上周：不问场景");
-  assert.ok(scene.needsSceneAsk(tc("ROAS 最差的 3 个广告活动是哪些"), []), "不该变：没说时间照旧问");
-  assert.ok(scene.needsSceneAsk(tc("上个月的大促 ROAS 怎么样"), []), "不该变：泛指大促照旧问");
+  for (const period of ["last_week", "last_month", "last_7_days", "today", "this_month", "last_30_days"])
+    for (const s of ["上周 ROAS 最差的 3 个广告活动是哪些", "지난주 ROAS가 가장 낮은 캠페인 3개", "Welche 3 Kampagnen hatten letzte Woche den schlechtesten ROAS?"])
+      assert.equal(scene.needsSceneAsk(tc(s), [], { period }), null, `${period} ${s}`);
+  assert.ok(scene.needsSceneAsk(tc("上周 ROAS 最差的 3 个广告活动是哪些"), [], { period: { from: "2025-11-01", to: "2025-11-11" } }), "具体日期照旧问");
+  assert.ok(scene.needsSceneAsk(tc("ROAS 最差的 3 个广告活动是哪些"), []), "没给期间照旧问");
 });
 
-test("稳定性 S1：场景题有公共本体时第一项是「最近的实时数据（公共本体）」，不是问大促时标推荐；没有公共本体不加；三语", () => {
+test("稳定性 S1：场景题有公共本体时第一项是「最近的实时数据（公共本体）」（不标推荐：系统不猜问的是哪段时间）；没有公共本体不加；三语", () => {
   const rel = [
     { id: "a", slug: "double11", title: "双 11 投放", description: "", layer: "scenario", v: 3, types: 2, triggers: [], terms: [], score: 1 },
     { id: "b", slug: "promo618", title: "618 投放", description: "", layer: "scenario", v: 1, types: 2, triggers: [], terms: [], score: 1 },
   ] as never[];
-  const zh = scene.sceneQuestionField(rel, "zh", scene.coreOption({ ontology: { core: { id: "c" } }, userText: "ROAS 最差的 3 个活动" } as never)) as any;
+  const zh = scene.sceneQuestionField(rel, "zh", scene.coreOption({ ontology: { core: { id: "c" } } } as never)) as any;
   assert.equal(zh.oneOf[0].const, scene.SCENE_CORE);
   assert.match(zh.oneOf[0].title, /实时数据[\s\S]*公共本体/);
-  assert.equal(zh.oneOf[0]["x-kumi-recommended"], true);
+  assert.equal(zh.oneOf[0]["x-kumi-recommended"], undefined);
   assert.deepEqual(zh.oneOf.slice(1).map((o: any) => o.const), ["double11", "promo618", scene.SCENE_ALL], "场景与「都看」照旧");
-  const promo = scene.sceneQuestionField(rel, "zh", scene.coreOption({ ontology: { core: { id: "c" } }, userText: "哪个大促的 ROAS 最好" } as never)) as any;
-  assert.equal(promo.oneOf[0].const, scene.SCENE_CORE);
-  assert.equal(promo.oneOf[0]["x-kumi-recommended"], undefined, "问大促时不推荐实时数据");
-  const none = scene.sceneQuestionField(rel, "zh", scene.coreOption({ ontology: { core: null }, userText: "ROAS" } as never)) as any;
+  const none = scene.sceneQuestionField(rel, "zh", scene.coreOption({ ontology: { core: null } } as never)) as any;
   assert.ok(!none.oneOf.some((o: any) => o.const === scene.SCENE_CORE), "没有公共本体不加");
   assert.match(JSON.stringify(scene.sceneQuestionField(rel, "en", { core: true })), /Latest live data/);
   assert.match(JSON.stringify(scene.sceneQuestionField(rel, "ja", { core: true })), /リアルタイム/);

@@ -394,7 +394,7 @@ export type BasisGate =
   | { note: string; trust?: TrustBasis; metric?: string };
 
 /** compute_metric 里和口径有关的声明（审计 #80 #112 #145） */
-export type BasisDeclared = { basis?: unknown; basisQuote?: unknown; remember?: unknown; rememberQuote?: unknown };
+export type BasisDeclared = { basis?: unknown; basisQuote?: unknown; remember?: unknown; rememberQuote?: unknown; /** 声明了按读过的资产里写的标准算（basisAsset，已核对读过；审计 #78） */ asset?: boolean };
 
 /** 族里替用户选了 metric 这个口径：选中的与其余能换的口径（口径名） */
 function basisTrust(f: BasisFamily, metric: string, why: TrustBasis["why"]): TrustBasis | undefined {
@@ -426,7 +426,8 @@ export async function basisGate(tc: ToolContext, rt: OntologyRuntime, metricName
       return { refused: [declaredError("mismatch", "metric", `metric is ${metricName}, which is not in basis (${d.metrics.join(", ")}). For several bases call compute_metric once per basis, with metric set to each.`)] };
     // 和用户已经定下的一致（提问卡上选的 / 跳过、记忆里的偏好、没人能回答时的默认）不要原话；否则要用户原话里指明口径的那几个字
     const settled = resolveBasis(rt, f, { questions: i.questions, memories: i.memories, nobody: i.nobody });
-    const backed = !!settled && settled.kind !== "declared" && d.metrics.length === 1 && d.metrics[0] === settled.metric;
+    // 按读过的资产里写的口径算：口径来自资产，不是用户的原话
+    const backed = decl.asset === true || (!!settled && settled.kind !== "declared" && d.metrics.length === 1 && d.metrics[0] === settled.metric);
     if (!backed) {
       const bad = await heard(tc, "basisQuote", decl.basisQuote);
       if (bad)
@@ -442,10 +443,9 @@ export async function basisGate(tc: ToolContext, rt: OntologyRuntime, metricName
   }
   const r = resolveBasis(rt, f, { ...(declared ? { declared } : {}), questions: i.questions, memories: i.memories, nobody: i.nobody });
   if (!r) {
-    // 问的是资产里写的标准（「按复盘里的及格线」）：资产里一般写明了口径，照资产的口径算，不再问（门槛 B04 / I01）
-    const { docIntent } = await import("./scene-ask.ts");
+    // 问的是资产里写的标准（「按复盘里的及格线」）：模型声明了 basisAsset（读过那份资产），资产里一般写明了口径，照资产的口径算，不再问（门槛 B04 / I01；审计 #78）
     // i18n-ignore：给模型看的说明
-    if (docIntent(tc.userText)) {
+    if (decl.asset === true) {
       const trust = basisTrust(f, metricName, "doc");
       return { note: `用户问的是资产里写的标准：按资产里写明的口径算（资产没写就按「${f.variants.find((v) => v.name === f.fallback)?.label}」并写明）`, ...(trust ? { trust } : {}) };
     }

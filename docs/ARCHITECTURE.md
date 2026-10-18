@@ -777,7 +777,7 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行带上内置
 
 **接入的工作卡片照实写**（P0-6；`src/features/conversation/WorkCard.tsx` `notDoneOf`，`autoTask.ts` 的 connect 兜底标题）：接入类任务的标题除了「正在接入 / 接入了」，还有「先不接「X」」（这一轮有被拒绝的步骤）、「没接上「X」」（有失败的步骤）、「还差一步：连接「X」」（建好了，但最后看到的集成还没连上，等人填凭据）；这几种的图标是「—」，不是绿色的 ✓。人在确认卡上拒绝的步骤不算失败（`workLayout.isDeclinedStep`）：不进「N 个失败」、底栏计数与步骤摘要，收起时写「你拒绝了 N 步」。确认卡等到时限没人点（确认过期）同样是中性的：不算失败，标题「没继续：确认过期了」，收起时写「N 步确认过期」，步骤右侧写「确认过期，没有执行」，回答下面给「重新提交」（与过期卡上「重新发起」替你说的同一句；过期卡还在这一轮里时不重复给）。模型自己用 `set_task_title` 起了标题时也不显示成完成：有拒绝写「没继续：你拒绝了「<那一步>」」，接入步骤（集成的保存 / 试调用 / 动作）最终没做成写「没做完：「<那一步>」没做成」，集成建好但没连上写「还差一步：连接「<集成名>」」；别的个别步骤最终失败照旧只计入「N 个失败」。模型自己走的接入，接入模式里还什么都没建（目标没有 id）、这一轮人在确认卡上点了「拒绝」——运行结束时退出接入模式（outcome `ended`），顶栏不再挂「正在接入 · 结束接入」、侧栏不再「搭建中」。
 
-**问到没接的平台：两个按钮**（P1-3；`server/engine/connect-first.ts` `offerConnect`，`shared/connect-first.ts` `mentionedPlatforms`，`src/features/conversation/ConnectOfferBar.tsx`）：没走先接后答、这句话在问数、点名的平台（有数据包的五个，加 TikTok、抖音、小红书、快手、Amazon、LinkedIn、Pinterest、Snapchat、YouTube、X）在空间里没有可用的集成（有数据包的看 `platformSources`，其余看有没有名字 / 标识对得上的集成）——发运行事件 `connect_offer`（会话详情 `runs[].connectOffer`，最多三个），回答下面放「连接 X」（替你说「帮我接入 X 的数据」，按提问的语言；成员 / 查看者不给）和「上传表格」（打开输入框的选文件）。本身就在说接入（接入 / 连接 / connect）时不给。Kumi 指令里缺数据那条相应改成：能先答的先答，一句话说缺哪个平台的数据，不再列办法、不问「要走哪条」。按钮前面固定一行「X 的数据还没接入」（界面语言），由服务端认出缺哪个平台就写，不检查模型的回答里写没写（任何语言都一样；fix/jobs-answer-text）。隐藏提示认出的、不在上面名单里的平台（微博、B 站、LINE 広告…，`shared/missing-data.ts` 的 `MISSING_PLATFORMS`）在运行的第一轮由 `offerMissingPlatforms` 并进同一个 `connect_offer`（同一平台只给一次，「抖音」与「TikTok」算同一个；不是问数、本身在说接入、在搭建里时不给）。
+**问到没接的平台：两个按钮**（P1-3；WP13 起 `server/engine/connect-first.ts` `offerMissing`、`shared/platform-names.ts` `namedPlatforms`、`server/engine/platform-status.ts`，`src/features/conversation/ConnectOfferBar.tsx`）：这句话按专名点名了的平台（`PLATFORM_NAMES`：有数据包的五个，加 TikTok、抖音、小红书、快手、微博、B 站、LINE 広告、Amazon Ads、LinkedIn、Pinterest、Snapchat、YouTube、X；拉丁字母写法与中日韩泰音译，例如 더우인、틱톡；同时是普通词的 meta / x / line 只认 Meta / X / LINE 这种专名写法，「la meta de ROAS」「3x ROAS」「online」不算）在空间里没有可用的集成（有数据包的看数据包，其余看有没有名字 / 标识 / 说明写着它的集成，按发起人本人的权限）——由隐藏提示那一步（`intent-hints.ts`）发运行事件 `connect_offer`（会话详情 `runs[].connectOffer`，最多三个），回答下面固定一行「X 的数据还没接入」（界面语言）+「连接 X」（替你说「帮我接入 X 的数据」；成员 / 查看者不给）+「上传表格」。**是不是在要数不再按中英日的词认**：意图判断判成问定义、闲聊、写文案、搭建、愿望、要接平台时不给（`notAskingData`），拿不准 / 超时 / 关着时照给（只多一行和按钮，回答照常）；本身就在说接入（接入 / 连接 / connect / 接続，快路）、在搭建里、先接后答的运行里不给。不检查模型的回答里写没写。
 
 **首页**（`AnswerFirst`，在问候语和输入框之间；不涉及「今天」）：要选账户 → 一张候选列表（点一下就生成）；默认口径已生效 → 「Meta 接好了，现在就能问」+ 第一个数卡（昨天的花费，对比前一天，出处行与「怎么算的」同对话里的卡片；广告花费 → 订单金额 → 网站访问次数里第一个有的指标；指标名按看的人的语言写）+ 2–3 个接着问（点一下就发出）+ 口径提示（两条要定的口径 +「确认后全团队都按这个算」，「看看」展开全部并给「改设置」，「确认」）+「让 Kumi 帮你完善本体」。取不到数时写原因，不挡别的。在显示时不再叠「接上平台，马上就能问」新用户卡。
 
@@ -896,6 +896,16 @@ gettext 式：中文源文案就是键——前端 `t("删除「{name}」？", {
   - MCP 工具：`list_mcp_tools` 去掉 `goal` 与切词打分，默认推荐全部只读工具，和目标相关的由模型从列表里挑；启用时服务端核对工具名。
   - E-repro `tests/fixtures/lang-repro/wp12.json`（判法在 `tests/lang-wp12-checkers.ts`），单测 `tests/lang-wp12-quote-gates.test.ts`。
 
+- **WP13 意图判断与常驻信息（审计 #18 #44 #45 #46 #53 #89 #108 #129 #130）**：意图判断 `intent` 默认 on，接进行为（`server/engine/decide/submit.ts` `submitIntent`：开关 on 且过了这一类的阈值才算结论；系统已代答头几轮的运行——快速通道、先接后答、首页「今天」——只看已经到了的结果，不为它多等，其余运行在提交前等，和 route 同一时刻发起）：
+  - 阈值逐类按 E-decide-intent 调（`kinds/intent.ts` `INTENT_THRESHOLDS`，门槛核对 `server/evals/multilingual/intent-gate.ts`，每种写法都要过：connect_platform ≥ 98%，其余 ≥ 90%）：connect_platform 0.85、ask_data / ask_definition 0.9、automation:schedule 0.95、build:ontology 0.7、wish 0.8（按用法判：模糊的搭建愿望先问一次算对），其余 0.6；**build:app 与 chat 不判**（build:app 在 0.9 以上仍把「建一个每天盯花费和 ROAS 的场景」判成应用——正是 ML-build 误入应用的那句；改写提问并重跑评估之前不开）。
+  - 先接后答（#18）只看 `connect_platform:<标准平台>` ≥ 0.85（`shared/connect-first.ts` `connectFirstPlatform`）；删掉 `DATA_CUE` / `asksForData` / `recognizePlatformNeed` / `OTHER_BRANDS`。只问数（「昨天 Meta 花了多少」）不再代答，交给主模型（常驻信息写着没接，回答下面给「连接 Meta」）；点「连接 X」替你说的那句会判成要接。只有点名了没接好的标准平台（宽松写法，含小写 meta，`looselyNamedStandard`）的运行才等意图判断。收尾的话不再引用「原问题」。
+  - 常驻的「已接 / 未接平台」（#46，`server/engine/platform-status.ts`）：Kumi 自己的对话、不在搭建里时每条消息的隐藏提示都带一行接入状态与「问到没接的平台怎么答」；提交时的判断发起时就开始查（一次运行一次）。
+  - 强提示（#44 #45 #129 #130 #89）：中英日的明确说法仍是快路（`explicitBuildKind`、`automationIntent`、`subtaskIntent`、`WISH`），没命中时按意图判断（`intent-hints.ts` `intentKindsOf`）：build:agent / integration / ontology → 第一步 start_build；要接一个还没接的平台 → start_build（integration，带平台名）；automation:* → create_automation / create_rule；parallel → run_subtasks；wish → 现成的「想做成哪一种」提问卡（推荐各搭建类里概率最高的）；today → 先调 today_brief。意图判断关着或拿不准时没有强提示，工具说明照样在。
+  - `today_brief` 一直提供（#89，不再按原话决定给不给）；系统先代答的「今天」快路（`todayIntent` 的固定问法、首页按钮）照旧。唯一的例外是首轮工具数上限（单一主助手设计：Kumi 首轮 ≤ 40，`KUMI_FIRST_ROUND_TOOLS`）：已经满了、这句话又不是「今天」的快路时，这一次先撤它（`TODAY_OPTIONAL`，`compileTools` 最后）。
+  - 写文案（#53）：`assetHints` 的语气指南提示在中英日说法之外也认意图判断的 copywriting（`copyIntent`）；按资产标记认语气指南要等 WP17 的 `brand_voice` 字段（E-repro r53-es-2 仍是 todo）。
+  - `start_build` 的工具说明补了一句（放系统提示词会超出 40 个本体时 8,000 tokens 的上限）：任何语言里的「场景」（scenario、escenario、시나리오……）都是场景本体，建一个每天看数的场景也是 ontology，不是应用、自动化或接入数据（ML-build）。
+  - E-repro `tests/fixtures/lang-repro/wp13.json`（判法 `tests/lang-wp13-checkers.ts`；r45-es-1 / r45-ko-1 等 build:app 开了再转 must_pass），单测 `tests/lang-wp13-intent.test.ts`，假意图判断 `tests/helpers/fake-intent.ts`。
+
 ### 决策服务（WP1）
 
 `server/engine/decide/`（设计 §3.4）：在主模型之前或之外要做的轻量判断交给 Jev（只做选择题、判断题和打分，不生成文字；固定 `typesafe/jev-1.14`，换版本前重跑 `server/evals/multilingual` 的全量 E-decide-*）。不用在零容错的决定上（自动批准、隐私降级、拒绝用户的明确操作）。界面上只叫「意图判断」。
@@ -905,7 +915,7 @@ gettext 式：中文源文案就是键——前端 `t("删除「{name}」？", {
   | 题 | 什么时候问 | 预算 | 读答案 | 默认 | 接进行为 |
   |---|---|---|---|---|---|
   | `ontology_pick` | 提交时 | 600ms | pick 0.8 / margin 0.1 / ask 0.1 | on | 已接（`server/ontology/ontology-pick.ts`；失败策略 WP16 改） |
-  | `intent` | 提交时，不在搭建里 | 600ms | 最高类 ≥ 阈值（`connect_platform:*` 0.85，其余 0.6），19 类见 `kinds/intent.ts` | shadow | WP13 |
+  | `intent` | 提交时，不在搭建里 | 600ms | 最高类 ≥ 这一类的阈值（`kinds/intent.ts` `INTENT_THRESHOLDS`，WP13 按评估集逐类调；build:app、chat 不判），19 类 | on | WP13 |
   | `route` | 提交时 | 500ms | deep ≥ 0.6 → deep，fast ≥ 0.6 → fast，其余 normal | on | WP21：Kumi 思考等级「自动」时 deep 的运行升到 low（`run-config.ts autoEffortLevel`，提交前在 `durable/kumi-run.ts applyAutoEffort` 等结果；快速通道 / 今天 / 先接后答代答的运行不等；用户在这条消息里选了档位、或设置里选了具体档位时不自动）；span `kumi.run.effort`、计数 `auto_effort_total`。A/B 见 `docs/product-review/stability-lang-wp21/report.md` |
   | `leak` | 回答写完、规则没命中时 | 600ms | 外露概率 ≥ 0.6 | shadow | WP15 |
   | `pii_columns` | 上传画像、读附件 / 资产表格、内联附件、自动应用新属性时，一张表一次（每列一道题 `c0`、`c1`……；只给表头和样本形状） | 1500ms | 每列「不是个人信息」< 0.5 时取最高档；没答的列 null（未判定） | on（WP3） | `server/ontology/pii-columns.ts`（只升不降、和规则 / 声明取并集；没答的列标未判定，见「列的个人信息（WP3）」） |

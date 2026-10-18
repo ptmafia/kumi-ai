@@ -1,5 +1,6 @@
 /**
- * 自动化的意图（设计 docs/superpowers/specs/2026-10-15-automations-design.md §对话里新建）：按用户的话认出两种（三语），
+ * 自动化的意图（设计 docs/superpowers/specs/2026-10-15-automations-design.md §对话里新建）：按用户的话认出两种（三语，快路：没命中只是少一句提示；
+ * 别的语言由意图判断的 automation:schedule / condition 认，server/engine/intent-hints.ts intentKindsOf，WP13），
  * 服务端据此在这条消息前加一句提示（server/engine/intent-hints.ts），让 Kumi 起草并出确认卡，不只回答。
  *   - schedule：「每天 / 每周一 / 每月 1 号…帮我做 X」「每周一 10 点把上周复盘发给我」→ create_automation；
  *   - condition：「…低于 1 就提醒我」「预算花到 90% 时告诉我」→ 本体的 create_rule（「每天 9 点盯…」只是检查时间）；
@@ -67,8 +68,9 @@ function buildThenAutomation(kind: AutomationIntent): string {
  * 搭建的强提示照常给，自动化只补一句「Agent 建好后要定时运行再建自动化」（按时间时）或不给（按条件时）；没提 Agent 时照旧走自动化。
  * 返回 automation = 要给的自动化提示（null = 不给），build = 要不要再给搭建的提示。
  */
-export function automationHintPlan(text: string, o: { explicitBuild: string | null; activeBuild?: string | null; hasRuleTools: boolean }): { automation: string | null; build: boolean } {
-  const kind = automationIntent(text);
+export function automationHintPlan(text: string, o: { kind?: AutomationIntent | null; explicitBuild: string | null; activeBuild?: string | null; hasRuleTools: boolean }): { automation: string | null; build: boolean } {
+  // kind：调用方按快路（automationIntent，中英日）或意图判断（automation:schedule / condition，WP13 审计 #44）算好的；不给时按快路
+  const kind = o.kind === undefined ? automationIntent(text) : o.kind;
   // 用户已经用「+」选了搭建（会话 build 激活，演示主线缺陷 1）：以它为准——话里没有「新建 / 搭」也是在描述要搭的东西，
   // 「每天盯…」说的是它要看什么；用户明确要定时发 / 提醒时搭完再建，否则只在结尾建议
   if (o.activeBuild) {

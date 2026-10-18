@@ -520,10 +520,13 @@ const KIND_OPTIONS: Record<"zh" | "en" | "ja", Record<SessionBuildKind, string>>
 };
 const KIND_Q: Record<"zh" | "en" | "ja", string> = { zh: "想把它做成哪一种？", en: "What should I set up for this?", ja: "どの形で用意しますか？" };
 
-/** 模糊说法的现成提问（没命中或用户不能搭建时 null） */
-export function wishQuestion(text: string, lang: "zh" | "en" | "ja", kinds: SessionBuildKind[]): { title: string; form: Record<string, unknown> } | null {
-  if (!kinds.length || !WISH.test(text) || explicitBuildKind(text)) return null;
-  const guess = GUESS.find(([k, re]) => kinds.includes(k) && re.test(text))?.[0];
+/**
+ * 模糊说法的现成提问（没命中或用户不能搭建时 null）。中英日的愿望说法是快路（WISH）；别的语言由意图判断判出 wish（o.wish，WP13 审计 #129），
+ * 推荐的那一种：快路按词猜（GUESS），意图判断时取各搭建类里概率最高的那个（o.wish.recommend）
+ */
+export function wishQuestion(text: string, lang: "zh" | "en" | "ja", kinds: SessionBuildKind[], o: { wish?: { recommend?: SessionBuildKind } | null } = {}): { title: string; form: Record<string, unknown> } | null {
+  if (!kinds.length || explicitBuildKind(text) || !(WISH.test(text) || o.wish)) return null;
+  const guess = GUESS.find(([k, re]) => kinds.includes(k) && re.test(text))?.[0] ?? (o.wish?.recommend && kinds.includes(o.wish.recommend) ? o.wish.recommend : undefined);
   const order: SessionBuildKind[] = ["app", "integration", "mcp", "ontology", "skill", "agent"];
   const opts = (guess ? [guess, ...order.filter((k) => k !== guess)] : order).filter((k) => kinds.includes(k));
   return {
@@ -537,12 +540,16 @@ export function wishQuestion(text: string, lang: "zh" | "en" | "ja", kinds: Sess
   };
 }
 
-/** 一条消息开始时的强提示（命中明确的搭建说法、且用户能进这种搭建时）；不在日常问答（已经在搭建里）时不给 */
-export function buildIntentHint(text: string, o: { role?: Context["role"]; build?: SessionBuild | null; lang?: "zh" | "en" | "ja" }): string | null {
+/**
+ * 一条消息开始时的强提示（明确要搭建、且用户能进这种搭建时）；已经在搭建里时不给。
+ * o.kind：要进的搭建（调用方按快路 explicitBuildKind 或意图判断算好，server/engine/intent-hints.ts intentKindsOf；不给时按快路算）；
+ * o.name：搭建对象的名字（要接的平台）；o.wish：意图判断判出模糊的愿望
+ */
+export function buildIntentHint(text: string, o: { role?: Context["role"]; build?: SessionBuild | null; lang?: "zh" | "en" | "ja"; kind?: SessionBuildKind | null; name?: string; wish?: { recommend?: SessionBuildKind } | null }): string | null {
   if (activeBuild(o.build)) return null;
-  const kind = explicitBuildKind(text);
+  const kind = o.kind === undefined ? explicitBuildKind(text) : o.kind;
   if (!kind) {
-    const q = wishQuestion(text, o.lang ?? "zh", buildKindsFor(o.role));
+    const q = wishQuestion(text, o.lang ?? "zh", buildKindsFor(o.role), { wish: o.wish });
     // i18n-ignore：给模型看的提示
     return q ? `这一条像是想让 Kumi 多一种能力，但没说要做成什么：第一步用 ask_user 问一次（参数原样用，选项已按用户的界面语言写好，不要加 default），用户选了就调 start_build 进入那一种；用户跳过时不要替他选、不进入搭建；不要先去查数据或给替代做法。参数：${JSON.stringify(q)}` : null;
   }
@@ -550,7 +557,7 @@ export function buildIntentHint(text: string, o: { role?: Context["role"]; build
   if (!buildKindsFor(o.role).includes(kind))
     return `这一条是搭建请求（${KIND_TITLES[kind]}），但这个用户没有权限进这种搭建：不要调 start_build，直接说明要请${kind === "mcp" ? "工作空间所有者" : "编辑者或工作空间所有者"}来做。`;
   // i18n-ignore：给模型看的提示
-  return `这一条是明确的搭建请求（${KIND_TITLES[kind]}）：第一步就调用 start_build（kind: "${kind}"），不要先 load_skill、写代码、查数据或问别的。`;
+  return `这一条是明确的搭建请求（${KIND_TITLES[kind]}）：第一步就调用 start_build（kind: "${kind}"${o.name ? `, name: "${o.name}"` : ""}），不要先 load_skill、写代码、查数据或问别的。`;
 }
 
 /**
@@ -627,7 +634,7 @@ export const START_BUILD_DESCRIPTION =
   "app = 看板、仪表盘、报表页、表单、小工具、给别人点的页面（「做个看板」「Make a dashboard」「フォームを作って」）；" +
   "integration = 把广告、电商、分析平台的数据接进来做数据源（Shopify、Meta 广告、Google Ads、GA4、TikTok / 抖音、LINE 広告：「接一下 Shopify」「Pull in our Google Ads data」）；" +
   "mcp = 让 Kumi 在对话里用外部工具或文档服务（Notion、飞书文档、Slack、HubSpot、Backlog：「连上我们的 Notion」「Hook up our Notion」「Notion を接続して」），即使已有同名系统集成也是 mcp；" +
-  "ontology = 新建或完善本体、类型、分组、口径（「帮我搭个本体」「让 Kumi 懂我们的活动怎么分组」）；" +
+  "ontology = 新建或完善本体、类型、分组、口径（「帮我搭个本体」「让 Kumi 懂我们的活动怎么分组」）；任何语言里的「场景」（scenario、escenario、시나리오……）都是场景本体，建一个每天看数的场景也是 ontology，不是应用、自动化或接入数据；" +
   "skill = 把一套步骤 / 做法存下来以后照做（「把复盘做法存成技能」「From now on always do it this way」）；" +
   "agent = 新建或修改一个专用 Agent / 智能体 / 助手，以后 @ 它、让 Kumi 交给它（「帮我建一个 Agent，专门分析客户行为」「Create an agent for weekly ad reports」「エージェントを作って」），用户说 Agent 就进 agent，不要改成应用或技能。" +
   "只表达愿望、没说要做什么时先用 ask_user 问一次（选项写这几种搭建的名字）；问概念、问数、用已经接好的东西、写文案、出一张图都不调它。";

@@ -3435,7 +3435,17 @@ export async function compileAllTools(
   }
   // 工具总数超过安全上限（shared/mcp-tools.ts）时 MCP 工具改为按需加载：加 load_mcp_tools，MCP 工具留在工具表里但首轮不激活。
   // 主助手 Kumi 一律按需加载 MCP 工具与集成动作（单一主助手设计 §3.5）
-  const out = deferMcpTools(tc, tools, mcpMeta, check, isKumiConfig(tc.effectiveCfg) ? { force: true } : {});
+  let out = deferMcpTools(tc, tools, mcpMeta, check, isKumiConfig(tc.effectiveCfg) ? { force: true } : {});
+  // today_brief 一直提供（WP13），但首轮工具数有上限（单一主助手设计：Kumi 首轮 ≤ 40）：已经满了、这句话又不是「今天」的快路时这一次先撤它
+  {
+    const { TODAY_OPTIONAL } = await import("./today-answer.ts");
+    const { initialActiveTools } = await import("./deferred-tools.ts");
+    if (out.some((t) => (t as unknown as Record<symbol, boolean>)[TODAY_OPTIONAL]) && initialActiveTools(out, tc).length > KUMI_FIRST_ROUND_TOOLS)
+    {
+      out = out.filter((t) => !(t as unknown as Record<symbol, boolean>)[TODAY_OPTIONAL]);
+      tc.labels.delete("today_brief");
+    }
+  }
   // 运行保护：判定为重复的只读调用直接返回之前的结果（server/engine/loop-guard.ts）
   return withReusedResults(withJsonArgs(out));
 }
@@ -3446,6 +3456,9 @@ export async function compileAllTools(
  * 上一次编译有、这次没有的撤掉，新出现的（按需加载的除外）加上，下一次请求生效（durable configure({ tools })，与 load_mcp_tools
  * 同一机制）。新开关带来的内置技能（ontology-builder 等）一并加进这次运行可用的技能。没有 durable 把手（单测手搓的运行）时返回 false。
  */
+/** Kumi 首轮工具数的上限（单一主助手设计 §10：40 个本体、10 个集成时首轮 ≤ 40） */
+export const KUMI_FIRST_ROUND_TOOLS = 40;
+
 export async function applyBuildTools(tc: ToolContext): Promise<boolean> {
   const d = runOf(tc.runId)?.durable;
   if (!d?.swapTools) return false;

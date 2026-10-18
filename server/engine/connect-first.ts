@@ -1,18 +1,24 @@
-// 先接后答（fix/answer-first-real，真实复测 r11 B）：用户问到的数要某个平台的数据、而工作空间里还没有这个平台的集成时，
-// 这次运行不交给模型决定要不要反问（真实模型给了「两条路，你想走哪条？」），由服务端按确定规则直接发起接入：
+// 先接后答（fix/answer-first-real，真实复测 r11 B）：用户要接某个平台、而工作空间里还没有这个平台可用的集成时，
+// 这次运行不交给模型决定要不要反问（真实模型给了「两条路，你想走哪条？」），由服务端按确定规则直接发起接入。
+// 要不要走只看意图判断（WP13，审计 #18）：判成 connect_platform:<平台>、概率 ≥ 0.85（shared/connect-first.ts connectFirstPlatform）；
+// 不再按词认「在问数」——「¿Vamos bien con la meta de ROAS?」的 meta 是目标。只问数（「昨天 Meta 花了多少」）不代答，交给主模型：
+// 常驻信息里写着 Meta 没接（server/engine/platform-status.ts），回答下面服务端给「连接 Meta / 上传表格」（offerMissing）。
 //   第 1 轮（provider 层代答，durable/generation-params.ts 的 prefill）：start_build（接入数据）——进入接入模式；
 //   第 2 轮：能确定地建出来的平台（Meta：标准只读动作 + 系统用户令牌）直接 save_integration——内置模板原样、只读，不出确认卡（乔布斯评审 P1-4，shared/connect-first.ts isStandardTemplateSave）；
 //   第 3 轮：一段固定的说明——停在只有人能做的那一步（卡片上「去连接」填令牌），「上传表格」只作为次要的一句，不反问。
 //   之后：人在抽屉里填令牌、发布 → 自动回到对话 → 集成卡片替用户说「接好了，接着答」→ 运行开始前按数据包默认口径生成公共本体 → 答完原问题。
 // 其余平台（Shopify 要店铺域名、Google Ads 要开发者令牌、GA4 要媒体资源、Ptengine 走 MCP 授权）：第 1 轮同样确定地进入接入，之后由模型按接入技能接着做。
-// 不走的情况：不是 Kumi 的顶层对话、在搭建里、@ 了 Agent、带附件或引用、没有接入权限（成员 / 查看者）、平台已经有集成（没连上的由集成卡片 / 首页处理）。
+// 不走的情况：不是 Kumi 的顶层对话、在搭建里、@ 了 Agent、带附件或引用、没有接入权限（成员 / 查看者）、平台已经接好。
+// 只在这句话点名了没接好的标准平台时才等意图判断（宽松写法，含小写的 meta：只决定等不等，结论不看它），别的运行不为它多等。
 // 关掉：KUMI_CONNECT_FIRST=off。
 import { createHash } from "node:crypto";
 import { getCurrentTools } from "@earendil-works/pi-ai";
 import type { RunRecord } from "./run-context.ts";
 import { isKumiConfig } from "../../shared/assistant.ts";
 import { splitUserContent } from "../../shared/references.ts";
-import { asksForData, CONNECT_OFFER_EVENT, mentionedPlatforms, recognizePlatformNeed, standardIntegration, type ConnectOfferInfo } from "../../shared/connect-first.ts";
+import { CONNECT_OFFER_EVENT, connectFirstPlatform, standardIntegration, type ConnectOfferInfo } from "../../shared/connect-first.ts";
+import { looselyNamedStandard, type PlatformName } from "../../shared/platform-names.ts";
+import type { IntentNow } from "./decide/submit.ts";
 import { platformLabel } from "../../shared/ontology/labels.ts";
 import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
 import type { StandardPlatform } from "../../shared/ontology/standard-actions.ts";
@@ -61,8 +67,6 @@ export async function planConnectFirst(rec: RunRecord, content: unknown, tools: 
   try {
     const plan = await decide(rec, content, tools);
     if (plan) plans.set(rec.runId, plan);
-    // 没走先接后答（例如还点名了别的平台）：问到的平台里有没接上的，回答下面给「连接 X」「上传表格」两个按钮（乔布斯评审 P1-3）
-    else await offerConnect(rec, content).catch((e) => warn("算缺平台的按钮失败", e));
     return plan;
   } catch (e) {
     warn("判断先接后答失败，照常交给模型", e);
@@ -79,8 +83,15 @@ async function decide(rec: RunRecord, content: unknown, tools: ReadonlySet<strin
   if (activeBuild(tc.build)) return null;
   const text = textOf(content);
   if (text === null || !text.trim() || splitUserContent(text).refs.length) return null;
-  const platform = recognizePlatformNeed(text);
-  if (!platform) return null;
+  // 点名了没接好的标准平台才等意图判断（宽松写法只决定等不等）；要不要代答、接哪个只看意图判断
+  const named = looselyNamedStandard(text);
+  if (!named.length) return null;
+  const { platformStatus } = await import("./platform-status.ts");
+  const missing = new Set((await platformStatus(tc)).missing.map((p) => p.standard).filter(Boolean));
+  if (!named.some((p) => missing.has(p))) return null;
+  const { submitIntent } = await import("./decide/submit.ts");
+  const platform = connectFirstPlatform(await submitIntent(tc));
+  if (!platform || !missing.has(platform)) return null;
   const kind = platform === "ptengine" ? "mcp" : "integration";
   if (!buildKindsFor(rec.ctx.role).includes(kind)) return null;
   // 这个平台在空间里没有可用的集成：没有集成，或者只有草稿 / 没连上 / 授权失效的（r13）
@@ -127,60 +138,27 @@ async function decide(rec: RunRecord, content: unknown, tools: ReadonlySet<strin
   };
 }
 
-/**
- * 缺平台时的按钮：这句话在问数、点名的平台里有在空间里没有可用集成的（有数据包的按 platformSources 判断，其余看有没有名字 / 标识对得上的集成），
- * 就发运行事件 connect_offer（会话详情 runs[].connectOffer），界面在回答下面放「连接 X」「上传表格」。不改模型看到的内容
- */
-async function offerConnect(rec: RunRecord, content: unknown): Promise<void> {
-  const tc = rec.tc;
-  if (rec.parentRunId || tc.ontologyEval || !tc.effectiveCfg || !isKumiConfig(tc.effectiveCfg) || rec.mention?.role === "mentioned") return;
-  const { activeBuild, buildKindsFor } = await import("./build-modes.ts");
-  if (activeBuild(tc.build)) return;
-  const text = textOf(content);
-  // 本身就是在要接入（点了「连接 X」替你说的那句、或自己说「接入 X」）：不再给按钮
-  if (!text || ASKS_TO_CONNECT.test(text)) return;
-  const named = mentionedPlatforms(text);
-  if (!named.length) return;
-  const { platformSources } = await import("../ontology/packs/sources.ts");
-  const { resources } = await import("../store");
-  const integs = (await resources(rec.ctx, "integration")) as { name: string; data?: { slug?: string } }[];
-  const missing: { key: string; label: string }[] = [];
-  for (const n of named) {
-    if (n.standard) {
-      const [src] = await platformSources(rec.ctx, { platforms: [n.standard] });
-      const ok = !!src?.integration && src.integration.ready && src.integration.connected && !src.integration.missing.length && !src.integration.mismatched.length;
-      if (!ok) missing.push(n);
-    } else if (!integs.some((r) => `${r.name} ${r.data?.slug ?? ""}`.toLowerCase().includes(n.key) || r.name.includes(n.label))) missing.push(n);
-  }
-  if (!missing.length) return;
-  const { basisLang } = await import("../ontology/basis.ts");
-  const lang = await basisLang(tc);
-  const locale: Locale = lang === "en" ? "en" : lang === "ja" ? "ja" : "zh";
-  const canConnect = buildKindsFor(rec.ctx.role).includes("integration");
-  const info: ConnectOfferInfo = { v: 1, offers: missing.slice(0, 3).map((m) => ({ key: m.key, label: m.label, prompt: cjkTight(translate(locale, msg("帮我接入 {platform} 的数据"), { platform: m.label })), canConnect })) };
-  rec.connectOffer = info;
-  const { emit } = await import("../runtime.ts");
-  emit(rec.ctx, rec.runId, CONNECT_OFFER_EVENT, info);
-}
-
 /** 这句话本身就是在要接入（「连接 X」替你说的那句是 msg 源文案「帮我接入 {platform} 的数据」的译文） */
-// i18n-ignore：按用户的话认「要接入」（快路：没命中只是回答下面多一行「X 的数据还没接入」和按钮，不影响回答）
+// i18n-ignore：按用户的话认「要接入」（快路：没命中只是回答下面多一行「X 的数据还没接入」和按钮，不影响回答；别的语言由意图判断的 connect_platform 认）
 const ASKS_TO_CONNECT = /接入|连接|接通|接进来|connect|接続/i;
 
+/** 意图判断判成这些类时不是在要数：不给「X 的数据还没接入」那一行与按钮 */
+export const notAskingData = (intent: IntentNow | null): boolean =>
+  !!intent && (["ask_definition", "chat", "copywriting", "wish"].includes(intent.value) || intent.value.startsWith("build:") || intent.value.startsWith("connect_platform:"));
+
 /**
- * 隐藏提示认出的「问到、但空间里没有集成」的平台（server/engine/intent-hints.ts 的 missingPlatforms）：并进这次运行的「连接 X / 上传表格」，
- * 界面在回答下面写固定的一行「X 的数据还没接入」（不靠检查模型写没写，任何语言都一样；乔布斯评审跟进 Q6-missing）。
- * offerConnect 已经给过同一个平台（按平台名认，「抖音」与「TikTok」算同一个）就不再加；在搭建里、子运行里不给
+ * 问到、但空间里没接好的平台（隐藏提示按专名认出、再和常驻的接入状态对过，server/engine/intent-hints.ts）：回答下面服务端固定写一行
+ * 「X 的数据还没接入」、给「连接 X / 上传表格」（运行事件 connect_offer，会话详情 runs[].connectOffer；乔布斯评审 P1-3、跟进 Q6-missing）。
+ * 要不要给看意图判断（任何语言一样，WP13）：判成问定义、闲聊、写文案、搭建、愿望、要接平台时不给；拿不准时照给（只是多一行和按钮，回答照常）。
+ * 不靠检查模型写没写；在搭建里、子运行里、先接后答的运行里、本身就在说「接入 X」时不给。成员 / 查看者只有「上传表格」
  */
-export async function offerMissingPlatforms(rec: RunRecord, names: string[], text: string): Promise<void> {
+export async function offerMissing(rec: RunRecord, platforms: PlatformName[], text: string, intent: IntentNow | null): Promise<void> {
   const tc = rec.tc;
-  if (!names.length || !text || !asksForData(text) || ASKS_TO_CONNECT.test(text) || rec.parentRunId || tc.ontologyEval || rec.mention?.role === "mentioned") return;
+  if (!platforms.length || !text || ASKS_TO_CONNECT.test(text) || notAskingData(intent) || rec.parentRunId || tc.ontologyEval || rec.mention?.role === "mentioned" || plans.has(rec.runId)) return;
   const { activeBuild, buildKindsFor } = await import("./build-modes.ts");
   if (activeBuild(tc.build)) return;
-  const { MISSING_PLATFORMS } = await import("../../shared/missing-data.ts");
   const prev = rec.connectOffer?.offers ?? [];
-  const same = (name: string, label: string) => label === name || !!MISSING_PLATFORMS.find(([n]) => n === name)?.[1].test(label);
-  const add = names.filter((n) => !prev.some((o) => same(n, o.label)));
+  const add = platforms.filter((p) => !prev.some((o) => o.key === p.key));
   if (!add.length) return;
   const { basisLang } = await import("../ontology/basis.ts");
   const lang = await basisLang(tc);
@@ -188,7 +166,7 @@ export async function offerMissingPlatforms(rec: RunRecord, names: string[], tex
   const canConnect = buildKindsFor(rec.ctx.role).includes("integration");
   const info: ConnectOfferInfo = {
     v: 1,
-    offers: [...prev, ...add.map((n) => ({ key: `missing:${n}`, label: n, prompt: cjkTight(translate(locale, msg("帮我接入 {platform} 的数据"), { platform: n })), canConnect }))].slice(0, 3),
+    offers: [...prev, ...add.map((p) => ({ key: p.key, label: p.label, prompt: cjkTight(translate(locale, msg("帮我接入 {platform} 的数据"), { platform: p.label })), canConnect }))].slice(0, 3),
   };
   rec.connectOffer = info;
   const { emit } = await import("../runtime.ts");
@@ -204,18 +182,18 @@ const callsOf = (m: Msg): { id?: string; name?: string }[] => (m.role === "assis
 
 /** 收尾那段话（按界面语言）：停在人要做的那一步；「上传表格」只作为次要的一句 */
 export function connectFinalText(plan: Pick<ConnectPlan, "label" | "input" | "locale">, approved: boolean, name: string): string {
-  const p = { platform: plan.label, name, question: plan.input.trim().slice(0, 80) };
+  const p = { platform: plan.label, name };
   return approved
-    ? translate(plan.locale, msg("「{name}」建好了，只差你来做一步：在上面的卡片上点「去连接」，填 {platform} 的访问令牌（系统用户令牌、只读权限就够；只在集成页面里填，我看不到）。接好后我会直接把「{question}」答完。\n\n手上只有花费表的话，也可以先在输入框上传表格，我按表算。"), p)
-    : translate(plan.locale, msg("好，先不接 {platform}。「{question}」要 {platform} 的数据：之后想接时说一声就行；手上有花费表的话，也可以在输入框上传，我按表算。"), p);
+    ? translate(plan.locale, msg("「{name}」建好了，只差你来做一步：在上面的卡片上点「去连接」，填 {platform} 的访问令牌（系统用户令牌、只读权限就够；只在集成页面里填，我看不到）。接好后就能直接问 {platform} 的数了。\n\n手上只有花费表的话，也可以先在输入框上传表格，我按表算。"), p)
+    : translate(plan.locale, msg("好，先不接 {platform}。之后想接时说一声就行；手上有花费表的话，也可以在输入框上传，我按表算。"), p);
 }
 
 /** 复用已有集成时的收尾（按界面语言）：停在「去连接」填令牌 / 重新授权那一步 */
 export function connectReuseText(plan: Pick<ConnectPlan, "label" | "input" | "locale">, reuse: NonNullable<ConnectPlan["reuse"]>): string {
-  const p = { platform: plan.label, name: reuse.name, question: plan.input.trim().slice(0, 80) };
+  const p = { platform: plan.label, name: reuse.name };
   return reuse.reauth
-    ? translate(plan.locale, msg("「{name}」的授权失效了：在上面的卡片上点「去连接」，重新填一份 {platform} 的访问令牌（或重新授权）。接好后我会直接把「{question}」答完。"), p)
-    : translate(plan.locale, msg("工作空间里已经有「{name}」，只是还没连上，我接着用它：在上面的卡片上点「去连接」，填 {platform} 的访问令牌（系统用户令牌、只读权限就够；只在集成页面里填，我看不到）。填好、试调用通过会自动发布，接好后我会直接把「{question}」答完。\n\n手上只有花费表的话，也可以先在输入框上传表格，我按表算。"), p);
+    ? translate(plan.locale, msg("「{name}」的授权失效了：在上面的卡片上点「去连接」，重新填一份 {platform} 的访问令牌（或重新授权）。接好后就能接着问 {platform} 的数了。"), p)
+    : translate(plan.locale, msg("工作空间里已经有「{name}」，只是还没连上，我接着用它：在上面的卡片上点「去连接」，填 {platform} 的访问令牌（系统用户令牌、只读权限就够；只在集成页面里填，我看不到）。填好、试调用通过会自动发布，接好后就能直接问 {platform} 的数了。\n\n手上只有花费表的话，也可以先在输入框上传表格，我按表算。"), p);
 }
 
 /**

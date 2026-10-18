@@ -232,7 +232,10 @@ export function todayHint(plan: TodayPlan): string {
 
 // ---------------------------------------------------------------- 工具
 
-/** 这次运行用不用得上「今天」：用户的话是「今天要注意什么」这类问法，或是首页「今天」按钮发的那句话 */
+/**
+ * 这句话是不是「今天」的快路：中英日的固定问法（todayIntent），或首页「今天」按钮发的那句话（todayAskOf）。
+ * 快路没命中时 today_brief 照样提供，只在首轮工具已经满了（KUMI_FIRST_ROUND_TOOLS）时让位（server/engine/tools.ts compileTools）
+ */
 export async function todayRelevant(tc: Pick<ToolContext, "ctx" | "userText">): Promise<boolean> {
   const text = String(tc.userText ?? "").trim();
   if (!text) return false;
@@ -245,20 +248,25 @@ export async function todayRelevant(tc: Pick<ToolContext, "ctx" | "userText">): 
   }
 }
 
+/** today_brief 是不是这次的「可让位」工具（快路没命中）：首轮工具满了时先撤它 */
+export const TODAY_OPTIONAL = Symbol("today_optional");
+
 const params = Type.Object({ key: Type.Optional(Type.String({ maxLength: 400, description: "只看「今天」的某一条（首页点进来时系统会给）；不给就是首页显示的那几条" })) });
 
 /**
- * Kumi 自己的顶层对话里的 today_brief（只读、幂等）。只在这句话用得上时才有：问「今天有什么要注意的」（todayIntent），
- * 或者是首页「今天」某个按钮发的那句话（todayAskOf）——别的问法不多一个工具（首轮工具数与模型看到的东西都不变）
+ * Kumi 自己的顶层对话里的 today_brief（只读、幂等）。一直提供（WP13，审计 #89）：问「今天有什么要注意」可以是任何语言（「¿Qué debo vigilar hoy?」），
+ * 按原话认不全；工具一直在，模型按整句话自己决定用不用，答出来的和首页同一口径。系统先代答的快路（todayIntent 的中英日固定问法、首页按钮的那句话）照旧。
+ * 例外：首轮工具数有上限（单一主助手设计：≤ 40），已经满了而快路又没命中时这一次不给（标 TODAY_OPTIONAL，compileTools 最后撤）
  */
 export async function compileTodayTool(tc: ToolContext, kit: OntologyToolKit): Promise<KumiTool<ToolContext> | null> {
   if (!tc.effectiveCfg || !isKumiConfig(tc.effectiveCfg) || tc.ontologyEval || !tc.ctx.userId || tc.ctx.apiKeyId || tc.ctx.role === "viewer") return null;
-  if (process.env.KUMI_TODAY_ANSWER === "off" || !(await todayRelevant(tc))) return null;
+  if (process.env.KUMI_TODAY_ANSWER === "off") return null;
+  const optional = !(await todayRelevant(tc));
   tc.labels.set(TODAY_TOOL, TODAY_TOOL_LABEL);
   tc.approvalPolicy.set(TODAY_TOOL, () => false);
   kit.markIdempotent(tc, TODAY_TOOL, true);
   kit.markReadOnly(tc, TODAY_TOOL, "local");
-  return {
+  const tool = {
     name: TODAY_TOOL,
     label: TODAY_TOOL_LABEL,
     description:
@@ -292,4 +300,6 @@ export async function compileTodayTool(tc: ToolContext, kit: OntologyToolKit): P
       return kit.textResult(out);
     },
   } as unknown as KumiTool<ToolContext>;
+  if (optional) (tool as unknown as Record<symbol, boolean>)[TODAY_OPTIONAL] = true;
+  return tool;
 }

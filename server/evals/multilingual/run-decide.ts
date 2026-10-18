@@ -1,6 +1,6 @@
 // E-decide-*（设计 §6.3）：在多语言评估集上判「决策」的准确率，按语言 × 题型出表，并对照上线门槛。
 //   rules：现在 main 上的确定性规则（离线、不花钱）——pick = keywordOntologyPick（rankCatalog + relevantScenarios），
-//          intent = recognizePlatformNeed（先接后答）+ automationIntent（只覆盖 connect_platform / automation 两类），
+//          intent = automationIntent（中英日快路，只覆盖 automation 两类；先接后答原来的 recognizePlatformNeed 已由 WP13 删掉，接平台只看 Jev），
 //          route = recognizeFastQuestion（其余都按 normal，现在从不升档），leak = implementationLeaks，pii = piiByName；
 //   jev：决策服务（typesafe/jev-1.14，经 OpenRouter）。Key 由运行的人放进环境变量 OPENROUTER_API_KEY（本脚本不读库、不解密、不打印）；
 //        pick 拿不准时交给主模型（--main-model，默认 ~deepseek/deepseek-flash-latest）从候选里选，算端到端正确率。
@@ -13,7 +13,6 @@ import type { ClassifierContext, ClassifierResult } from "@earendil-works/pi-ai"
 import { keywordOntologyPick, readOntologyPick, NO_ONTOLOGY, type OntologyPick } from "../../engine/durable/classifier.ts";
 import { recognizeFastQuestion } from "../../../shared/fast-answer.ts";
 import { implementationLeaks } from "../../../shared/implementation-leak.ts";
-import { recognizePlatformNeed } from "../../../shared/connect-first.ts";
 import { automationIntent } from "../../../shared/automation-intent.ts";
 import { piiByName } from "../../../shared/ontology/build/profile.ts";
 import { LANGS, isLang, type Lang } from "./langs.ts";
@@ -54,8 +53,6 @@ export function ruleDecision(s: Spec, t: Text): string | null {
       return d.kind === "none" ? "none" : d.kind === "one" ? `one:${d.slug}` : `ask:${d.slugs.join(",")}`;
     }
     case "intent": {
-      const p = recognizePlatformNeed(t.text);
-      if (p) return `connect_platform:${p}`;
       const a = automationIntent(t.text);
       return a ? `automation:${a}` : null; // 其余类别 main 上没有规则：记「没判」
     }

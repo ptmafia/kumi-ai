@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { setupTestDb, teardownTestDb, stopInflightRuns } from "./helpers/db.ts";
 import { startApp, startScriptedModel } from "./helpers/scripted-model.ts";
 import { startFakePlatforms, FAKE_IDS } from "./helpers/fake-ad-platforms.ts";
+import { useFakeIntent } from "./helpers/fake-intent.ts";
 
 await setupTestDb("answer-first-polish");
 await import("../server/assets/hooks");
@@ -22,6 +23,9 @@ after(async () => {
   await fake.close();
   await teardownTestDb();
 });
+// 先接后答只在意图判断判成「要接这个平台」时走（WP13）：点「连接 Meta」替用户说的那句
+const intent = await useFakeIntent();
+intent.set("帮我接入 Meta 的数据", { "connect_platform:meta": 0.96 });
 const { accountCheckError } = await import("../shared/ontology/platform-errors.ts");
 const { standardReadOnlyPlatform } = await import("../shared/connect-first.ts");
 const { translate } = await import("../shared/i18n/index.ts");
@@ -99,7 +103,7 @@ test("先接后答进来的集成：填好令牌、试调用通过就自动发�
   const pb = await app.request("/resources", "POST", { kind: "provider", name: "m", data: { protocol: "openai", baseUrl: model.base, model: "kumi-pl", contextWindow: 64000, maxRetries: 0 }, secret: "k" }, as as never);
   assert.equal(pb.status, 201, pb.text);
   const sid = (await app.request("/sessions", "POST", {}, as as never)).body.id as string;
-  const r = await app.request(`/sessions/${sid}/runs`, "POST", { input: "昨天 Meta 花了多少" }, as as never);
+  const r = await app.request(`/sessions/${sid}/runs`, "POST", { input: "帮我接入 Meta 的数据" }, as as never);
   assert.equal(r.status, 201, r.text);
   let run: any;
   for (let n = 0; n < 300; n++) {

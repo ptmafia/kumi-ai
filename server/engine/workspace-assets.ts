@@ -375,11 +375,16 @@ const asciiOnly = (s: string) => /^[\x00-\x7f]*$/.test(s);
 
 export type AssetHint = { id: string; kind: string; name: string; /** exact：名字或去掉扩展名的名字出现在话里，提示写明先读它；fuzzy：只对上名字末尾的词（「复盘里」），提示先 search_assets 核对 */ strong?: "exact" | "fuzzy" };
 
-/** 写对外文案（标语、标题、推送、短信、邮件）：先找品牌语气指南这类资产照着写（门槛 I05；主线 2026-10-14 定：标语、标题也算） */
-// i18n-ignore：按用户的话认意图（三语）
+/**
+ * 写对外文案（标语、标题、推送、短信、邮件）：先找品牌语气指南这类资产照着写（门槛 I05；主线 2026-10-14 定：标语、标题也算）。
+ * 中英日的说法是快路；别的语言（「Escribe un eslogan」「푸시 문구 써줘」）由意图判断的 copywriting 认（WP13 审计 #53，o.copywriting）
+ */
+// i18n-ignore：按用户的话认意图（三语；快路：没命中只是少提示一份语气指南，意图判断判出 copywriting 时照样提示，系统提示词也要求写文案前先找）
 const COPY_INTENT = /推送|短信|文案|标语|口号|标题|邮件文案|营销邮件|\bpush (notification|message)s?\b|\bsms\b|\b(email |ad )?copy\b|\bslogan|\bheadlines?\b|\btaglines?\b|プッシュ|ショートメッセージ|メール文|コピー|キャッチ|見出し/i;
-// i18n-ignore：按资产名认语气指南
+// i18n-ignore：按资产名认语气指南（快路：没命中只是少提示一份，系统提示词要求写文案前先用 search_assets 找；按资产标记认由 WP17 的 brand_voice 字段做）
 const VOICE_NAME = /语气|品牌调性|风格指南|写作规范|tone|voice|トーン|ボイス/i;
+/** 这句话是不是要写对外文案：中英日说法（快路），或意图判断判出 copywriting */
+export const copyIntent = (message: string, copywriting?: boolean): boolean => !!copywriting || COPY_INTENT.test(message);
 /** 去掉文件扩展名（「会员名单.csv」→「会员名单」） */
 const stem = (n: string) => n.replace(/\.[a-z0-9]{2,5}$/i, "");
 
@@ -389,7 +394,7 @@ const stem = (n: string) => n.replace(/\.[a-z0-9]{2,5}$/i, "");
  *   - 描述：和消息有两个以上相同的四字组（一段五个字以上的相同说法）。
  * 名称命中排在描述命中前面，同分按更新时间。数据库里先用二字组 / 四字组 LIKE 筛出候选，再在这里算覆盖率。
  */
-export async function assetHints(ctx: Context, message: string, o: { excludeIds?: string[] } = {}): Promise<AssetHint[]> {
+export async function assetHints(ctx: Context, message: string, o: { excludeIds?: string[]; copywriting?: boolean } = {}): Promise<AssetHint[]> {
   const text = Array.from(normalize(message)).slice(0, 300).join("");
   const grams = gramsOf(text, 2).slice(0, HINT_GRAMS_MAX);
   const quads = gramsOf(text, 4).slice(0, HINT_DESC_GRAMS_MAX);
@@ -437,7 +442,7 @@ export async function assetHints(ctx: Context, message: string, o: { excludeIds?
     if (s) scored.push({ a, s });
   }
   // 写推送、短信这类对外文案：把品牌语气指南一并提示（名字里不一定有用户说的字）
-  if (COPY_INTENT.test(message)) {
+  if (copyIntent(message, o.copywriting)) {
     const vq = scopedBase(user, { kinds: [...WORKSPACE_KINDS] });
     if (o.excludeIds?.length) vq.andWhere("a.id NOT IN (:...exclude)", { exclude: o.excludeIds });
     for (const a of await vq.orderBy("a.updatedAt", "DESC").take(200).getMany()) if (VOICE_NAME.test(a.name) && !scored.some((x) => x.a.id === a.id)) scored.push({ a, s: 1.8 });
@@ -500,7 +505,11 @@ export function createAssetHintsBeforeRun(): HookHandler<"before_run"> {
     if (!text) return undefined;
     const { scopeRows } = await import("./references");
     const scoped = (await scopeRows(rec.ctx, rec.sessionId)).map((r) => r.assetId);
-    const hints = await assetHints(rec.ctx, text, { excludeIds: [rec.sessionId, ...scoped].filter(Boolean) });
+    // 意图判断判出写文案（任何语言）时一并提示语气指南；系统已经代答头几轮的运行不为它多等（server/engine/decide/submit.ts）
+    const { submitIntent } = await import("./decide/submit.ts");
+    const [{ fastPlanOf }, { connectPlanOf }, { todayPlanOf }] = await Promise.all([import("./fast-answer.ts"), import("./connect-first.ts"), import("./today-answer.ts")]);
+    const intent = await submitIntent(rec.tc, { wait: !fastPlanOf(rec.runId) && !connectPlanOf(rec.runId) && !todayPlanOf(rec.runId) });
+    const hints = await assetHints(rec.ctx, text, { excludeIds: [rec.sessionId, ...scoped].filter(Boolean), copywriting: intent?.value === "copywriting" });
     const block = assetHintsText(hints);
     if (!block) return undefined;
     return { messages: [{ role: "custom", customType: ASSET_HINTS_MESSAGE_TYPE, content: block, display: false, timestamp: Date.now() } as AgentMessage] };

@@ -9,6 +9,7 @@ import { gateTraceOf, replyLanguage, REPLY_LANGS, type ReplyLang } from "../shar
 import { WP5_CHECKERS } from "./lang-wp5-checkers.ts";
 import { WP12_CHECKERS } from "./lang-wp12-checkers.ts";
 import { WP9_CHECKERS } from "./lang-wp9-checkers.ts";
+import { WP13_CHECKERS } from "./lang-wp13-checkers.ts";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import ReactMarkdown from "react-markdown";
@@ -66,7 +67,7 @@ const all = files.flatMap((f) => {
 
 /** 各 WP 的判法：返回问题（空数组 = 通过） */
 const msg = (role: "user" | "assistant", text: string) => ({ role, runId: "r", data: { role, content: [{ type: "text", text }] } });
-const CHECKERS: Record<string, (c: Record<string, unknown>) => string[]> = {
+const CHECKERS: Record<string, (c: Record<string, unknown>) => string[] | Promise<string[]>> = {
   // WP2 · #54：评测的回答语言按文字系统判；拉丁字母语言之间交给离线评委
   reply_script: (c) => {
     const lang = c.lang as ReplyLang;
@@ -81,6 +82,8 @@ const CHECKERS: Record<string, (c: Record<string, unknown>) => string[]> = {
   ...WP12_CHECKERS,
   // WP9 · #19 #77 #78 #79：场景闸看结构（期间预设、意图判断的结论、basisAsset、场景 kind）
   ...WP9_CHECKERS,
+  // WP13 · #18 #44 #45 #46 #53 #89 #108 #129 #130：意图判断的结论、平台的专名写法、常驻的接入状态、today_brief 一直提供
+  ...WP13_CHECKERS,
   // WP20 · #98：粗体定界符旁按文字系统插零宽空格
   emphasis_render: (c) => {
     const html = renderToStaticMarkup(h(ReactMarkdown, { remarkPlugins: [remarkGfm], rehypePlugins: [rehypeStripZwsp] }, fixCjkEmphasis(String(c.md))));
@@ -319,6 +322,6 @@ test("E-repro 例句挂在设计 §4 指定的负责方名下", () => {
 });
 
 for (const it of all.filter((x) => x.status === "must_pass"))
-  test(`E-repro ${it.wp} #${it.row} ${it.id}（${it.lang}）：${it.expect}`, () => {
-    assert.deepEqual(CHECKERS[it.check!.kind](it.check!), []);
+  test(`E-repro ${it.wp} #${it.row} ${it.id}（${it.lang}）：${it.expect}`, async () => {
+    assert.deepEqual(await CHECKERS[it.check!.kind](it.check!), []);
   });

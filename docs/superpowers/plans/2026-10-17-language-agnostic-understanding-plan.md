@@ -425,6 +425,14 @@ fix/mcp-notice-on-use → fix/reply-language → fix/locale-numbers → fix/jobs
 - **模型可见**：是（隐藏提示、工具集：today_brief 常驻）。
 - **稳定性**：Q6-missing、TD-overview、Q1-today、S-today、搭建用例（创建 Agent、看板）、能力 5；ML-intent（11 种语言 × 接平台 / 搭建 / 自动化 / 今天）。
 - **依赖**：WP1、WP2、WP9（intent-hints.ts 的顺序）。
+- **交付时的补充与裁定**（lang/wp13-intent，细节见 `docs/ARCHITECTURE.md`「与语言无关的理解」的 WP13 一条）：
+  - **没有先 shadow 一周**：intent 默认直接 on，代替「看一周线上分布」的是离线门槛——阈值逐类按 E-decide-intent 已有的 Jev 逐条结果（`results/decide-jev.jsonl`，与线上同一份提问）调到每种写法都过门槛，`server/evals/multilingual/intent-gate.ts` 按线上读法与用法判、`tests/lang-wp13-intent.test.ts` 核对。阈值：connect_platform 0.85、ask_data / ask_definition 0.9、automation:schedule 0.95、build:ontology 0.7、wish 0.8，其余 0.6。
+  - **build:app、chat 不判**（阈值 OFF）：build:app 在 0.9 以上仍把 ML-build 那句（建一个每天盯花费和 ROAS 的场景）判成应用，开了会把场景搭建带进应用；E-repro r45-es-1、r45-ko-1 因此仍是 todo。要开得先改写提问（把「场景」写进 build:ontology 的说明）并重跑 E-decide-intent——本包没能重跑（拿评估 Key 被权限拦下）。
+  - **只问数不再代答接入**：按计划「只在 connect_platform ≥ 0.85 且平台没接时触发」，「昨天 Meta 花了多少」（Meta 没接）交给主模型，回答下面给「连接 Meta」；点了替你说的那句判成要接，再代答接入。收尾的话不再引用原问题。
+  - **缺平台的那一行**：平台按专名认（`shared/platform-names.ts`，合并了原 `MISSING_PLATFORMS`、`PLATFORM_TERMS`、`OTHER_PLATFORMS`，补了韩泰日音译），同时是普通词的 meta / x / line 只认专名写法；是不是在要数看意图判断，拿不准照给。
+  - **today_brief 常驻与首轮 40 个工具的上限冲突**：40 个本体、10 个集成的工作空间里加上它首轮是 41 个（单一主助手设计的验收 ≤ 40）。裁定：上限优先——已经满了、又不是「今天」的快路时这一次先撤它，其余情况一直提供。
+  - **brand_voice**：本包只把「写文案」改成也认意图判断；按资产标记认语气指南等 WP17 的字段（r53-es-2 仍是 todo）。
+  - **稳定性对照没做**：起对照环境要从 3008 库只读备份里带上加密密钥，被权限拦下（见交付汇报）；模型可见的改动（常驻接入状态一行、强提示、today_brief 常驻、搭建一节「场景」一句、先接后答收尾的话）合入前要由协调方补跑。
 
 ### WP15 线上质量把关，含 d2（P1，G3）
 

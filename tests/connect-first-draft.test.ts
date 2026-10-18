@@ -1,7 +1,8 @@
 /**
  * 真实复测 r13（main 5645b865，会话 session_2c0da004064c4483b07de8923e1a812d）：空间 B 里已经有上一轮先接后答留下的草稿集成「Meta 广告」（未连接），
  * 新会话问「昨天 Meta 花了多少」——先接后答只认「没有任何集成」，没命中；交给模型后又反问「两个办法选一个…」，没复用草稿、没出「去连接」。
- * 现在：这个平台在空间里没有**可用**的集成（没有集成，或只有草稿 / 没连上 / 授权失效）都命中——
+ * 现在：用户要接这个平台（意图判断 connect_platform:meta ≥ 0.85，WP13；只问数「昨天 Meta 花了多少」不代答，交给主模型）、
+ * 而它在空间里没有**可用**的集成（没有集成，或只有草稿 / 没连上 / 授权失效）都命中——
  *   - 有可复用的草稿：不再建（不出集成确认卡），进入接入模式（target 是它），试调用一次出「去连接」卡，停在填令牌那一步；
  *   - 填好令牌：试调用通过就自动发布、退出接入模式；接好后原问题答完；
  *   - 同平台有几个草稿：取最近改过的那个；
@@ -17,6 +18,7 @@ import { join } from "node:path";
 import { setupTestDb, teardownTestDb, stopInflightRuns } from "./helpers/db.ts";
 import { startApp, startScriptedModel, type ScriptInput } from "./helpers/scripted-model.ts";
 import { startFakePlatforms } from "./helpers/fake-ad-platforms.ts";
+import { useFakeIntent } from "./helpers/fake-intent.ts";
 
 await setupTestDb("connect-first-draft");
 await import("../server/assets/hooks");
@@ -30,6 +32,10 @@ after(async () => {
   await fake.close();
   await teardownTestDb();
 });
+const intent = await useFakeIntent();
+const CONNECT = "帮我把 Meta 广告接上";
+intent.set(CONNECT, { "connect_platform:meta": 0.95, "build:integration": 0.05 });
+intent.set("昨天 Meta 花了多少", { ask_data: 0.98, "connect_platform:meta": 0.02 });
 const FIX = JSON.parse(readFileSync(join(import.meta.dirname, "fixtures/answer-first-real/r13-workspace-b.json"), "utf8"));
 const ymd = (offsetDays: number) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(Date.now() + offsetDays * 86_400_000));
 fake.meta.campaigns.splice(0, Infinity, { id: "238500000501", name: "秋季拉新", status: "ACTIVE" });
@@ -80,7 +86,12 @@ test("夹具是真实空间 B 的草稿：Meta 广告、草稿、标准三个读
 test("已有同平台草稿（没连上）：命中先接后答、复用它——不再建、不出确认卡，出「去连接」，停在填令牌；填好自动发布、原问题答完", async () => {
   const id = await draft();
   kumiCalls.length = 0;
-  const { sid, done } = await ask(FIX.session.question);
+  // 只问数：不代答（交给主模型；常驻信息写着 Meta 没接）
+  kumiCalls.length = 0;
+  await ask(FIX.session.question);
+  assert.ok(kumiCalls.length > 0, "只问数时交给主模型");
+  kumiCalls.length = 0;
+  const { sid, done } = await ask(CONNECT);
   assert.equal(done.status, "completed", JSON.stringify(done).slice(0, 500));
   assert.equal(kumiCalls.length, 0, "模型没被问到，不会反问");
   assert.equal((await integrations()).length, 1, "没有再建一个");
@@ -124,7 +135,7 @@ test("同平台有几个草稿：复用最近改过的那个", async () => {
   const full = (await app.request(`/resources/${newer}`)).body;
   await app.request(`/resources/${newer}`, "PUT", { kind: "integration", name: full.name, data: { ...full.data, description: "改过" } });
   kumiCalls.length = 0;
-  const { sid } = await ask("昨天 Meta 花了多少");
+  const { sid } = await ask(CONNECT);
   assert.equal(kumiCalls.length, 0);
   assert.equal((await app.request(`/sessions/${sid}`)).body.session.build?.target?.id, newer);
   assert.match(await lastAssistant(sid), /「Meta 广告 \(2\)」/);

@@ -1,42 +1,20 @@
-// 先接后答（fix/answer-first-real，真实复测 r11 B）的纯函数：用户问到要某个平台数据的数、而工作空间里还没有这个平台的集成时，
+// 先接后答（fix/answer-first-real，真实复测 r11 B）的纯函数：用户要接某个有数据包的平台、而工作空间里还没有这个平台可用的集成时，
 // 服务端按确定规则直接发起接入（server/engine/connect-first.ts），不靠模型自己决定要不要反问「你想走哪条」。
-//   - recognizePlatformNeed：这句话点名了哪个有数据包的平台、而且是在问数（不是问「Meta 是什么」）；
+//   - connectFirstPlatform：要不要代答接入只看意图判断（WP13，审计 #18）：判成 connect_platform:<平台>、概率 ≥ 0.85 才算；
+//     不再按词认「在问数」「点名了哪个平台」——西语「¿Vamos bien con la meta de ROAS?」的 meta 是目标，不是 Meta；拿不准就交给主模型
+//     （常驻信息里写着哪些平台没接，server/engine/platform-status.ts）；
 //   - standardIntegration：能确定地建出来的标准集成（只读标准动作 + 认证方式），现在是 Meta（系统用户令牌，bearer）。
 // 其余平台（Shopify 要店铺域名、Google Ads 要开发者令牌、Ptengine 走 MCP 授权）也确定地进入「接入数据」，由模型按接入技能接着做。
 import { checkStandardActions, STANDARD_ACTIONS, STANDARD_PLATFORMS, type StandardPlatform } from "./ontology/standard-actions.ts";
+import { platformOfIntent } from "./platform-names.ts";
 
-/** 平台的叫法（按整词认，三语都写平台名本身） */
-const PLATFORM_TERMS: [StandardPlatform, RegExp][] = [
-  // i18n-ignore：按用户的话认平台
-  ["meta", /(^|[^a-z])(meta|facebook|fb|instagram)(?![a-z])|脸书|メタ広告/i],
-  ["google_ads", /google\s*ads|谷歌广告|グーグル広告/i],
-  ["ga4", /(^|[^a-z])ga4(?![a-z0-9])|google\s*analytics/i],
-  ["shopify", /shopify/i],
-  ["ptengine", /ptengine/i],
-];
+/** 代答接入要的把握（意图判断 connect_platform 的阈值，server/engine/decide/kinds/intent.ts；这里再守一道） */
+export const CONNECT_FIRST_MIN_P = 0.85;
 
-/** 别的平台 / 渠道的叫法：同一句里还提到它们时不算「只要一个平台」 */
-// i18n-ignore：按用户的话认平台
-const OTHER_BRANDS = /google|谷歌|グーグル|tiktok|抖音|小红书|快手|微信|淘宝|天猫|京东|拼多多|amazon|亚马逊|bing|yahoo|twitter|(^|[^a-z])x(?![a-z])|linkedin|pinterest|snapchat|youtube|line(?![a-z])|ga4|shopify|ptengine|meta|facebook|instagram/i;
-
-/** 问数的说法：花了多少、ROAS、订单、访问……（只点名平台、不问数的不算） */
-// i18n-ignore：按用户的话认问数
-const DATA_CUE = /花|消耗|费用|成本|多少|几个|几单|几次|ROAS|CPA|CPC|CTR|转化|点击|曝光|展示|预算|订单|销售|卖了|营收|收入|访问|流量|访客|跳出|数据|报表|表现|效果|趋势|对比|排名|最差|最好|spend|cost|how\s+(much|many)|clicks?|impressions?|conversions?|revenue|sales|orders?|traffic|sessions?|visits?|performance|report|いくら|何件|費用|広告費|売上|注文|クリック|表示|訪問|効果|レポート/i;
-
-/** 这句话是在问数（和 mentionedPlatforms 同一条：只点名平台、不问数的不给「连接 X」） */
-export const asksForData = (text: string) => text.trim().length <= 400 && DATA_CUE.test(text);
-
-/** 这句话要哪个平台的数据（问数、而且点名了一个平台）；认不出、或点名了不止一个平台时 null */
-export function recognizePlatformNeed(text: string): StandardPlatform | null {
-  const t = text.trim();
-  if (!t || t.length > 400 || !DATA_CUE.test(t)) return null;
-  const hits = PLATFORM_TERMS.filter(([, re]) => re.test(t)).map(([p]) => p);
-  if (hits.length !== 1) return null;
-  // 还提到了别的平台（「Meta 和 Google」「Meta、抖音」）：不止一个平台的事交给模型
-  const own = PLATFORM_TERMS.find(([p]) => p === hits[0])![1];
-  const rest = t.replace(new RegExp(own.source, "gi"), " ");
-  if (OTHER_BRANDS.test(rest)) return null;
-  return hits[0];
+/** 意图判断的结论是「要接这个标准平台」时返回平台；不是、拿不准、不是标准平台（TikTok、LINE）时 null */
+export function connectFirstPlatform(intent: { value: string; p: number } | null | undefined): StandardPlatform | null {
+  if (!intent || intent.p < CONNECT_FIRST_MIN_P) return null;
+  return platformOfIntent(intent.value)?.standard ?? null;
 }
 
 /** 标准动作的显示名与说明（建集成时写进动作；与 integration-creator 参考文件 meta.md 一致） */
@@ -148,30 +126,4 @@ export function parseConnectOffer(v: unknown): ConnectOfferInfo | null {
     .slice(0, 3)
     .map((x) => ({ key: x.key, label: x.label.slice(0, 40), prompt: x.prompt.slice(0, 200), canConnect: x.canConnect === true }));
   return offers.length ? { v: 1, offers } : null;
-}
-
-/** 没有数据包、但常被问到的平台 / 渠道：问数时点名了它们、空间里又没有它们的集成，就在回答下面给「连接 X」「上传表格」 */
-// i18n-ignore：按用户的话认平台（显示名是平台名本身）
-const OTHER_PLATFORMS: { key: string; label: string; re: RegExp }[] = [
-  { key: "tiktok", label: "TikTok", re: /tiktok|抖音广告|巨量引擎/i },
-  { key: "douyin", label: "抖音", re: /抖音(?!广告)/ },
-  { key: "xiaohongshu", label: "小红书", re: /小红书/ },
-  { key: "kuaishou", label: "快手", re: /快手/ },
-  { key: "amazon", label: "Amazon", re: /amazon|亚马逊/i },
-  { key: "linkedin", label: "LinkedIn", re: /linkedin|领英/i },
-  { key: "pinterest", label: "Pinterest", re: /pinterest/i },
-  { key: "snapchat", label: "Snapchat", re: /snapchat/i },
-  { key: "youtube", label: "YouTube", re: /youtube/i },
-  { key: "x", label: "X", re: /(^|[^a-z])(x|twitter)(?![a-z])/i },
-];
-const STANDARD_LABELS: Record<StandardPlatform, string> = { meta: "Meta", google_ads: "Google Ads", ga4: "GA4", shopify: "Shopify", ptengine: "Ptengine" };
-
-/** 问数的话里点名了哪些平台（有数据包的带 standard），不是在问数时为空 */
-export function mentionedPlatforms(text: string): { key: string; label: string; standard?: StandardPlatform }[] {
-  const t = text.trim();
-  if (!t || t.length > 400 || !DATA_CUE.test(t)) return [];
-  const out: { key: string; label: string; standard?: StandardPlatform }[] = [];
-  for (const [p, re] of PLATFORM_TERMS) if (re.test(t)) out.push({ key: p, label: STANDARD_LABELS[p], standard: p });
-  for (const o of OTHER_PLATFORMS) if (o.re.test(t)) out.push({ key: o.key, label: o.label });
-  return out;
 }

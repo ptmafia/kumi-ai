@@ -1,11 +1,12 @@
 /**
  * 真实复测 r11 B（kumi-research/real-tests/r11/b，会话 session_9b6a6de18d8d4a41bdd90884474b8b71）：空间只接了模型，用户问「昨天 Meta 花了多少」，
  * 真实模型回「要补的话有两条路……你想走哪条？」——指令里那句话没起作用。现在改成确定性的（server/engine/connect-first.ts）：
- *   - 问到的数要的平台还没有集成：这次运行不问模型，系统代答——start_build（接入数据）→ save_integration（Meta 标准只读集成；内置模板原样、只读，不出确认卡，乔布斯评审 P1-4）→ 一段固定说明（去连接填令牌；上传表格只是次要的一句）；
+ *   - 只问数（「昨天 Meta 花了多少」）不代答（WP13：西语「meta」是目标，不按词认）：交给模型，常驻信息写着 Meta 没接，回答下面服务端给「连接 Meta」；
+ *   - 用户要接这个平台（点了「连接 Meta」替他说的那句，意图判断 connect_platform:meta ≥ 0.85）、平台还没有可用的集成：这次运行不问模型，系统代答——start_build（接入数据）→ save_integration（Meta 标准只读集成；内置模板原样、只读，不出确认卡，乔布斯评审 P1-4）→ 一段固定说明（去连接填令牌；上传表格只是次要的一句）；
  *     这里的假模型照真实模型那样回「两条路」，验证它根本没被问到；
  *   - 代答里的 save_integration 万一被拒（例如改过的定义要确认）：同样确定地收尾（先不接），不反问，并退出接入模式（P0-6）；
  *   - 接好（填令牌、发布）且令牌列不出账户：卡点填编号 → 试调用验证 → 生成默认本体 → 卡片替用户说「接好了」→ 原问题答完；
- *   - 不该走的：不是问数（「Meta 是什么」）、成员（没有接入权限）、已经有集成。
+ *   - 不该走的：没判成要接（「Meta 是什么」、意图判断拿不准）、成员（没有接入权限）、已经有集成。
  * 夹具：真实空间 B 的状态（tests/fixtures/answer-first-real/r11-workspaces.json：只有模型、公共本体 v0 且为空）。
  */
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
@@ -17,6 +18,7 @@ import { join } from "node:path";
 import { setupTestDb, teardownTestDb, stopInflightRuns } from "./helpers/db.ts";
 import { startApp, startScriptedModel, type ScriptInput } from "./helpers/scripted-model.ts";
 import { startFakePlatforms, FAKE_IDS } from "./helpers/fake-ad-platforms.ts";
+import { useFakeIntent } from "./helpers/fake-intent.ts";
 
 await setupTestDb("connect-first-run");
 await import("../server/assets/hooks");
@@ -31,7 +33,16 @@ after(async () => {
   await teardownTestDb();
 });
 const FIX = JSON.parse(readFileSync(join(import.meta.dirname, "fixtures/answer-first-real/r11-workspaces.json"), "utf8"));
-const { recognizePlatformNeed, standardIntegration } = await import("../shared/connect-first.ts");
+const { connectFirstPlatform, standardIntegration } = await import("../shared/connect-first.ts");
+const { namedPlatforms } = await import("../shared/platform-names.ts");
+const intent = await useFakeIntent();
+// 点「连接 Meta」替用户说的那句（connect_offer 的 prompt）
+const CONNECT = "帮我接入 Meta 的数据";
+intent.set(CONNECT, { "connect_platform:meta": 0.96, "build:integration": 0.04 });
+intent.set(FIX_QUESTION(), { ask_data: 0.99 });
+function FIX_QUESTION() {
+  return "昨天 Meta 花了多少";
+}
 const ws = app.workspace;
 await app.request("/settings/timezone", "PUT", { timezone: FIX.wsB.core.settings.timezone });
 const p = await app.request("/resources", "POST", { kind: "provider", name: "openrouter-claude", data: { protocol: "openai", baseUrl: model.base, model: "kumi-cf", contextWindow: 64000, maxRetries: 0 }, secret: "k" });
@@ -75,17 +86,16 @@ test("夹具：真实空间 B 只接了模型，公共本体 v0、为空", () =>
   assert.equal(FIX.wsB.question, "昨天 Meta 花了多少");
 });
 
-test("认平台的规则：问数且点名一个平台才算；标准 Meta 集成是只读标准动作 + 系统用户令牌", () => {
-  assert.equal(recognizePlatformNeed("昨天 Meta 花了多少"), "meta");
-  assert.equal(recognizePlatformNeed("How much did we spend on Facebook yesterday?"), "meta");
-  assert.equal(recognizePlatformNeed("昨日の Meta 広告費はいくら？"), "meta");
-  assert.equal(recognizePlatformNeed("上周 Shopify 卖了多少"), "shopify");
-  assert.equal(recognizePlatformNeed("Meta 是什么"), null, "不是问数");
-  assert.equal(recognizePlatformNeed("Meta 和 Shopify 上周各花了多少"), null, "两个平台交给模型");
-  assert.equal(recognizePlatformNeed("metadata 是什么意思，花了多少"), null, "整词才算");
-  assert.equal(recognizePlatformNeed("分别处理 Meta 和 Google 上 ROAS 低于 1 的广告"), null, "还提到别的平台");
-  assert.equal(recognizePlatformNeed("Meta 和抖音各花了多少"), null);
-  assert.equal(recognizePlatformNeed("上周 Google Ads 花了多少"), "google_ads");
+test("要不要代答只看意图判断：connect_platform:<标准平台> 且 p ≥ 0.85；点名平台的词只认专名写法；标准 Meta 集成是只读标准动作 + 系统用户令牌", () => {
+  assert.equal(connectFirstPlatform({ value: "connect_platform:meta", p: 0.96 }), "meta");
+  assert.equal(connectFirstPlatform({ value: "connect_platform:shopify", p: 0.9 }), "shopify");
+  assert.equal(connectFirstPlatform({ value: "connect_platform:meta", p: 0.8 }), null, "不到 0.85");
+  assert.equal(connectFirstPlatform({ value: "ask_data", p: 0.99 }), null, "只问数不代答");
+  assert.equal(connectFirstPlatform({ value: "connect_platform:tiktok_ads", p: 0.99 }), null, "没有数据包的平台交给模型");
+  assert.equal(connectFirstPlatform(null), null, "拿不准 / 关着：交给模型");
+  assert.deepEqual(namedPlatforms("昨天 Meta 花了多少").map((p) => p.key), ["meta"]);
+  assert.deepEqual(namedPlatforms("¿Vamos bien con la meta de ROAS?"), [], "西语的 meta 是目标");
+  assert.deepEqual(namedPlatforms("metadata 是什么意思").map((p) => p.key), [], "整词才算");
   const def = standardIntegration("meta")!;
   assert.equal(def.slug, "meta-ads");
   assert.deepEqual(def.auth, { type: "bearer" });
@@ -96,7 +106,16 @@ test("认平台的规则：问数且点名一个平台才算；标准 Meta 集�
 test("缺 Meta：不问模型，直接发起接入——接入模式 → 按内置模板建好（不出确认卡）→ 一段固定说明（去连接填令牌、上传表格是次要的一句），不反问；接好、填账户编号后原问题答完", async () => {
   kumiCalls.length = 0;
   const sid = (await app.request("/sessions", "POST", {})).body.id as string;
-  const runId = await run(sid, FIX.wsB.question);
+  // 先问数：交给模型（不代答），回答下面给「连接 Meta」
+  const ask0 = await run(sid, FIX.wsB.question);
+  await app.waitRun(ask0);
+  assert.ok(kumiCalls.length > 0, "只问数时交给模型");
+  const offer = (await app.request(`/sessions/${sid}`)).body.runs.find((x: { id: string }) => x.id === ask0).connectOffer;
+  assert.equal(offer?.offers?.[0]?.prompt, CONNECT, JSON.stringify(offer));
+  assert.match(JSON.stringify(kumiCalls[0].messages), /还没接：[^。]*Meta/, "常驻信息里写着 Meta 没接");
+  // 点「连接 Meta」：系统代答接入
+  kumiCalls.length = 0;
+  const runId = await run(sid, CONNECT);
   const { run: r, action } = await pending(runId);
   assert.equal(action, undefined, "内置只读模板不出「保存集成」确认卡：人只做填令牌这一个卡点");
   assert.equal(r.status, "completed", JSON.stringify(r).slice(0, 600));
@@ -106,7 +125,7 @@ test("缺 Meta：不问模型，直接发起接入——接入模式 → 按内�
   const text = await lastAssistant(sid);
   assert.match(text, /「Meta 广告」建好了/);
   assert.match(text, /去连接/);
-  assert.match(text, /昨天 Meta 花了多少/);
+  assert.match(text, /接好后就能直接问 Meta 的数了/);
   assert.match(text, /上传表格/);
   assert.doesNotMatch(text, /哪条|二选一|要不要/);
   // 集成按标准建好（草稿，等人填令牌、发布），会话在接入模式里

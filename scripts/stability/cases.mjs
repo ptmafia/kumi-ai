@@ -1514,7 +1514,10 @@ for (const [lang, description, name] of GATE_DRAFT) {
         if (d.permissions?.memoryWrite !== true) problems.push(F("要求记住却没开记忆", JSON.stringify(d.permissions)));
         if (lang === "de" && d.permissions?.sandboxTools !== true) problems.push(F("要处理文件却没开沙箱", JSON.stringify(d.permissions)));
       }
-      return { problems, st: { totalMs: ms }, extra: { lang, name: d?.name ?? null, permissions: d?.permissions ?? null, clamped: r.body?.clamped ?? null } };
+      // 审计 agent.draft 那一行（请求次数、上游重试、改稿、到点交稿、token）：对照「一次起草发几次请求、哪一步慢」（fix/agent-draft-timeout）
+      const a = dbAll("SELECT detail FROM audit WHERE action = 'agent.draft' AND createdAt >= ? ORDER BY seq DESC LIMIT 1", t0)[0];
+      const audit = a ? JSON.parse(a.detail) : null;
+      return { problems, st: { totalMs: ms }, tokensExtra: audit ? { input: audit.inputTokens ?? 0, output: audit.outputTokens ?? 0 } : undefined, extra: { lang, status: r.status, code: r.body?.code ?? null, name: d?.name ?? null, permissions: d?.permissions ?? null, clamped: r.body?.clamped ?? null, audit } };
     },
   });
 }
@@ -1566,3 +1569,37 @@ CASES.push(
     },
   })),
 );
+
+// ---------------------------------------------------------------- Agent 搭建（fix/agent-draft-timeout）
+// AG-build@<lang>：在 Kumi 对话里说要新建 Agent，要走到「保存 Agent」的确认卡（不批准）——Agent 搭建的另一条路径，不能因为起草的改动变差。
+const AGENT_BUILD = [
+  ["zh", "zh", "帮我新建一个 Agent，用来每周分析 Meta 广告花费，给出预算调整建议", "按你的建议继续，直接保存这个 Agent"],
+  ["en", "en", "Create a new agent that reviews our weekly Meta ad spend and suggests budget changes", "Go ahead with your suggestions and save the agent"],
+];
+for (const [lang, locale, input, nudge] of AGENT_BUILD) {
+  const id = `AG-build@${lang}`;
+  CASES.push({
+    id, cap: 14, serial: true, user: "owner", locale, input, lang,
+    async run(ctx) {
+      const c = await ctx.client("owner", locale);
+      const sid = (await c.api("/sessions", "POST", {})).id;
+      ctx.created(id, c, sid);
+      const runIds = [];
+      const approvals = [];
+      let totalMs = 0;
+      let text = input;
+      const problems = [];
+      for (let step = 0; step < 4 && !approvals.some((a) => a.tool === "save_agent"); step++) {
+        const st = await turn(c, sid, text, { onAsk: "answer", maxAsks: 3, onApproval: "reject", timeoutMs: 5 * 60_000 });
+        runIds.push(st.runId);
+        totalMs += st.totalMs;
+        approvals.push(...st.approvals);
+        if (st.outcome === "timeout") { problems.push(F("卡死/超时", `第 ${step + 1} 轮 5 分钟没结束`)); break; }
+        text = nudge;
+      }
+      const col = await collect(c, sid, runIds);
+      if (!approvals.some((a) => a.tool === "save_agent")) problems.push(F("没走到保存 Agent", `工具：${col.trace.tools.map((x) => x.name + (x.isError ? "!" : "")).join("、")}`));
+      return { sessionId: sid, runIds, st: { totalMs }, col, problems, extra: { lang, turns: runIds.length, approvals: approvals.map((a) => a.tool) } };
+    },
+  });
+}

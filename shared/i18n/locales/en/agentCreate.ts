@@ -108,6 +108,7 @@ const dict: Record<string, string> = {
   "起草太频繁，请稍后重试": "Too many drafts. Try again later",
   "这个工作空间今天的起草次数已用完，明天再试，或手动填写": "This workspace has used up today's drafts. Try again tomorrow, or fill it in manually",
   "默认模型连接没有 API Key，请联系工作空间所有者": "The default model connection has no API key. Contact the workspace owner",
+  "起草超时了，请再试一次，或手动填写": "Drafting took too long. Try again, or fill it in manually",
   "已取消起草": "Drafting canceled",
   "模型调用失败：{message}": "Couldn't call the model: {message}",
   "模型没有按要求返回结果，请换一种说法再试，或手动填写": "The model didn't return a usable result. Rephrase and try again, or fill it in manually",

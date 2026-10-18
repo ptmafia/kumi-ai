@@ -92,7 +92,24 @@ export function labelIn(set: LabelSet | undefined, lang: string): string | undef
 }
 
 /** 模型返回的叫法清洗：只留认得的条目与语言、字符串、每种语言最多 LABELS_PER_LANG 个、每个最多 60 字 */
-export function cleanLabels(raw: unknown, refs: Set<string>, langs: readonly string[]): Record<string, LabelSet> {
+/**
+ * 模型回的 JSON（第一个 { 到最后一个 }）；末尾多了右括号时（实测长回复偶尔多一个）逐个去掉再读，最多 3 个。读不出来抛错（这一批照用原文、之后再补）
+ */
+export function parseModelJson(text: string): Record<string, unknown> {
+  let body = text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1);
+  for (let i = 0; ; i++) {
+    try {
+      return JSON.parse(body) as Record<string, unknown>;
+    } catch (e) {
+      if (i >= 3 || !body.endsWith("}}")) throw e;
+      body = body.slice(0, -1);
+    }
+  }
+}
+
+/** o.max：每个叫法最多几个字（默认 60；场景说明的英文一句用更长的上限，WP16：截到 60 字会丢掉活动日期） */
+export function cleanLabels(raw: unknown, refs: Set<string>, langs: readonly string[], o: { max?: number } = {}): Record<string, LabelSet> {
+  const max = o.max ?? 60;
   const out: Record<string, LabelSet> = {};
   if (!raw || typeof raw !== "object") return out;
   for (const [ref, v] of Object.entries(raw as Record<string, unknown>)) {
@@ -100,7 +117,7 @@ export function cleanLabels(raw: unknown, refs: Set<string>, langs: readonly str
     const set: LabelSet = {};
     for (const lang of langs) {
       const x = (v as Record<string, unknown>)[lang];
-      const list = (Array.isArray(x) ? x : typeof x === "string" ? [x] : []).filter((s): s is string => typeof s === "string").map((s) => s.trim().slice(0, 60)).filter(Boolean);
+      const list = (Array.isArray(x) ? x : typeof x === "string" ? [x] : []).filter((s): s is string => typeof s === "string").map((s) => s.trim().slice(0, max)).filter(Boolean);
       if (list.length) set[lang] = [...new Set(list)].slice(0, LABELS_PER_LANG);
     }
     if (Object.keys(set).length) out[ref] = set;

@@ -6,8 +6,8 @@
 // 用法：DATA_DIR=<3008 库只读副本> npx tsx server/evals/multilingual/with-backup-key.ts server/evals/multilingual/gen-pick-en.ts [--model ~deepseek/deepseek-flash-latest]
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { SYSTEM } from "../../ontology/name-labels.ts";
-import { cleanLabels, DESCRIBE_REF, LABEL_LANGS, sourceKey, type OntologyLabels } from "../../../shared/ontology/name-labels.ts";
+import { DESCRIBE_MAX, SYSTEM } from "../../ontology/name-labels.ts";
+import { cleanLabels, parseModelJson, DESCRIBE_REF, LABEL_LANGS, sourceKey, type OntologyLabels } from "../../../shared/ontology/name-labels.ts";
 import { SCENARIOS } from "./catalog.ts";
 import { DIR } from "./schema.ts";
 
@@ -24,27 +24,31 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   if (!key) throw new Error("要在环境变量 OPENROUTER_API_KEY 里放评估用的 OpenRouter Key（用 with-backup-key.ts 跑）");
   const i = process.argv.indexOf("--model");
   const model = i >= 0 ? process.argv[i + 1] : "~deepseek/deepseek-flash-latest";
+  const ask = async (items: Item[]): Promise<Record<string, unknown>> => {
+    const payload = { languages: LABEL_LANGS, items: Object.fromEntries(items.map((x) => [x.ref, x.text])) };
+    const body = { model, temperature: 0, max_tokens: 8000, reasoning: { enabled: false }, messages: [{ role: "system", content: SYSTEM }, { role: "user", content: JSON.stringify(payload) }] };
+    for (let attempt = 0; ; attempt++) {
+      const res = await fetch("https://openrouter.ai/api/v1/chat/completions", { method: "POST", headers: { authorization: `Bearer ${key}`, "content-type": "application/json" }, body: JSON.stringify(body) });
+      const j = res.ok ? ((await res.json()) as { choices?: { finish_reason?: string; message?: { content?: string } }[] }) : null;
+      const text = String(j?.choices?.[0]?.message?.content ?? "");
+      try {
+        return parseModelJson(text);
+      } catch {
+        console.error(`第 ${attempt + 1} 次没解析出来：${res.status} ${j?.choices?.[0]?.finish_reason ?? ""} ${text.length} 字`);
+        if (attempt >= 4) throw new Error(`模型没给出能解析的叫法（${res.status}）`);
+        await new Promise((r) => setTimeout(r, res.ok ? 2000 : 60_000));
+      }
+    }
+  };
   const out: Record<string, OntologyLabels> = {};
   for (const s of SCENARIOS) {
     const items = labelItemsOf(s);
-    const payload = { languages: LABEL_LANGS, items: Object.fromEntries(items.map((x) => [x.ref, x.text])) };
-    const body = { model, temperature: 0, max_tokens: 8000, messages: [{ role: "system", content: SYSTEM }, { role: "user", content: JSON.stringify(payload) }] };
-    for (let attempt = 0; ; attempt++) {
-      const res = await fetch("https://openrouter.ai/api/v1/chat/completions", { method: "POST", headers: { authorization: `Bearer ${key}`, "content-type": "application/json" }, body: JSON.stringify(body) });
-      if (!res.ok) {
-        if (attempt < 5) {
-          await new Promise((r) => setTimeout(r, 60_000));
-          continue;
-        }
-        throw new Error(`模型调用失败：${res.status}`);
-      }
-      const text = String(((await res.json()) as { choices?: { message?: { content?: string } }[] }).choices?.[0]?.message?.content ?? "");
-      const raw = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1));
-      const full = cleanLabels(raw, new Set(items.filter((x) => !x.enOnly).map((x) => x.ref)), LABEL_LANGS);
-      const en = cleanLabels(raw, new Set(items.filter((x) => x.enOnly).map((x) => x.ref)), ["en"]);
-      out[s.slug] = { langs: [...LABEL_LANGS], at: Date.now(), items: { ...full, ...en }, src: Object.fromEntries(items.map((x) => [x.ref, sourceKey(x)])) };
-      break;
-    }
+    const raw: Record<string, unknown> = {};
+    // 同线上：一次最多 25 条
+    for (let k = 0; k < items.length; k += 25) Object.assign(raw, await ask(items.slice(k, k + 25)));
+    const full = cleanLabels(raw, new Set(items.filter((x) => !x.enOnly).map((x) => x.ref)), LABEL_LANGS);
+    const en = cleanLabels(raw, new Set(items.filter((x) => x.enOnly).map((x) => x.ref)), ["en"], { max: DESCRIBE_MAX });
+    out[s.slug] = { langs: [...LABEL_LANGS], at: Date.now(), items: { ...full, ...en }, src: Object.fromEntries(items.map((x) => [x.ref, sourceKey(x)])) };
   }
   writeFileSync(PICK_LABELS_FILE, JSON.stringify({ model, items: out }, null, 1) + "\n");
   console.log(`${Object.keys(out).length}/${SCENARIOS.length} 个场景 → ${PICK_LABELS_FILE}`);

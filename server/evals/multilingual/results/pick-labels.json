@@ -1,0 +1,5890 @@
+{
+ "model": "~deepseek/deepseek-flash-latest",
+ "items": {
+  "double11": {
+   "langs": [
+    "en",
+    "zh",
+    "ja",
+    "ko",
+    "es",
+    "de",
+    "fr",
+    "pt",
+    "th",
+    "vi",
+    "id"
+   ],
+   "at": 1792365550259,
+   "items": {
+    "scenario": {
+     "en": [
+      "Double 11",
+      "Singles' Day",
+      "Double 11 campaigns"
+     ],
+     "zh": [
+      "双 11",
+      "双十一",
+      "双 11 投放"
+     ],
+     "ja": [
+      "独身の日",
+      "ダブル11",
+      "双11キャンペーン"
+     ],
+     "ko": [
+      "광군제",
+      "쌍11",
+      "광군제 캠페인"
+     ],
+     "es": [
+      "Día del Soltero",
+      "Double 11",
+      "campañas del Día del Soltero"
+     ],
+     "de": [
+      "Singles' Day",
+      "Double 11",
+      "Singles' Day Kampagnen"
+     ],
+     "fr": [
+      "Singles' Day",
+      "Double 11",
+      "campagnes Singles' Day"
+     ],
+     "pt": [
+      "Dia do Solteiro",
+      "Double 11",
+      "campanhas do Dia do Solteiro"
+     ],
+     "th": [
+      "วันคนโสด",
+      "Double 11",
+      "แคมเปญวันคนโสด"
+     ],
+     "vi": [
+      "Ngày Độc Thân",
+      "Double 11",
+      "chiến dịch Ngày Độc Thân"
+     ],
+     "id": [
+      "Hari Lajang",
+      "Double 11",
+      "kampanye Hari Lajang"
+     ]
+    },
+    "trigger:双 11": {
+     "en": [
+      "Double 11",
+      "Singles' Day"
+     ],
+     "zh": [
+      "双 11",
+      "双十一"
+     ],
+     "ja": [
+      "独身の日",
+      "ダブル11"
+     ],
+     "ko": [
+      "광군제",
+      "쌍11"
+     ],
+     "es": [
+      "Día del Soltero",
+      "Double 11"
+     ],
+     "de": [
+      "Singles' Day",
+      "Double 11"
+     ],
+     "fr": [
+      "Singles' Day",
+      "Double 11"
+     ],
+     "pt": [
+      "Dia do Solteiro",
+      "Double 11"
+     ],
+     "th": [
+      "วันคนโสด",
+      "Double 11"
+     ],
+     "vi": [
+      "Ngày Độc Thân",
+      "Double 11"
+     ],
+     "id": [
+      "Hari Lajang",
+      "Double 11"
+     ]
+    },
+    "trigger:双11": {
+     "en": [
+      "Double 11",
+      "Singles' Day"
+     ],
+     "zh": [
+      "双11",
+      "双十一"
+     ],
+     "ja": [
+      "独身の日",
+      "ダブル11"
+     ],
+     "ko": [
+      "광군제",
+      "쌍11"
+     ],
+     "es": [
+      "Día del Soltero",
+      "Double 11"
+     ],
+     "de": [
+      "Singles' Day",
+      "Double 11"
+     ],
+     "fr": [
+      "Singles' Day",
+      "Double 11"
+     ],
+     "pt": [
+      "Dia do Solteiro",
+      "Double 11"
+     ],
+     "th": [
+      "วันคนโสด",
+      "Double 11"
+     ],
+     "vi": [
+      "Ngày Độc Thân",
+      "Double 11"
+     ],
+     "id": [
+      "Hari Lajang",
+      "Double 11"
+     ]
+    },
+    "trigger:大促": {
+     "en": [
+      "major sale",
+      "big promotion"
+     ],
+     "zh": [
+      "大促",
+      "大促销"
+     ],
+     "ja": [
+      "大型セール",
+      "ビッグセール"
+     ],
+     "ko": [
+      "대형 세일",
+      "빅 세일"
+     ],
+     "es": [
+      "gran promoción",
+      "gran venta"
+     ],
+     "de": [
+      "große Aktion",
+      "großer Sale"
+     ],
+     "fr": [
+      "grande promotion",
+      "grande vente"
+     ],
+     "pt": [
+      "grande promoção",
+      "grande venda"
+     ],
+     "th": [
+      "โปรโมชันใหญ่",
+      "แคมเปญใหญ่"
+     ],
+     "vi": [
+      "khuyến mãi lớn",
+      "đợt sale lớn"
+     ],
+     "id": [
+      "promosi besar",
+      "obral besar"
+     ]
+    },
+    "term:双 11 广告活动": {
+     "en": [
+      "Double 11 campaign",
+      "Singles' Day campaign"
+     ],
+     "zh": [
+      "双 11 广告活动",
+      "双十一广告活动"
+     ],
+     "ja": [
+      "独身の日キャンペーン",
+      "ダブル11キャンペーン"
+     ],
+     "ko": [
+      "광군제 캠페인",
+      "쌍11 캠페인"
+     ],
+     "es": [
+      "campaña del Día del Soltero",
+      "campaña Double 11"
+     ],
+     "de": [
+      "Singles' Day Kampagne",
+      "Double 11 Kampagne"
+     ],
+     "fr": [
+      "campagne Singles' Day",
+      "campagne Double 11"
+     ],
+     "pt": [
+      "campanha do Dia do Solteiro",
+      "campanha Double 11"
+     ],
+     "th": [
+      "แคมเปญวันคนโสด",
+      "แคมเปญ Double 11"
+     ],
+     "vi": [
+      "chiến dịch Ngày Độc Thân",
+      "chiến dịch Double 11"
+     ],
+     "id": [
+      "kampanye Hari Lajang",
+      "kampanye Double 11"
+     ]
+    },
+    "term:双 11 活动": {
+     "en": [
+      "Double 11 campaign",
+      "Singles' Day campaign"
+     ],
+     "zh": [
+      "双 11 活动",
+      "双十一活动"
+     ],
+     "ja": [
+      "独身の日キャンペーン",
+      "ダブル11キャンペーン"
+     ],
+     "ko": [
+      "광군제 캠페인",
+      "쌍11 캠페인"
+     ],
+     "es": [
+      "campaña del Día del Soltero",
+      "campaña Double 11"
+     ],
+     "de": [
+      "Singles' Day Kampagne",
+      "Double 11 Kampagne"
+     ],
+     "fr": [
+      "campagne Singles' Day",
+      "campagne Double 11"
+     ],
+     "pt": [
+      "campanha do Dia do Solteiro",
+      "campanha Double 11"
+     ],
+     "th": [
+      "แคมเปญวันคนโสด",
+      "แคมเปญ Double 11"
+     ],
+     "vi": [
+      "chiến dịch Ngày Độc Thân",
+      "chiến dịch Double 11"
+     ],
+     "id": [
+      "kampanye Hari Lajang",
+      "kampanye Double 11"
+     ]
+    },
+    "term:大促广告活动": {
+     "en": [
+      "major sale campaign",
+      "big promotion campaign"
+     ],
+     "zh": [
+      "大促广告活动",
+      "大促活动"
+     ],
+     "ja": [
+      "大型セールキャンペーン",
+      "ビッグセールキャンペーン"
+     ],
+     "ko": [
+      "대형 세일 캠페인",
+      "빅 세일 캠페인"
+     ],
+     "es": [
+      "campaña de gran promoción",
+      "campaña de gran venta"
+     ],
+     "de": [
+      "Große-Aktion-Kampagne",
+      "Großer-Sale-Kampagne"
+     ],
+     "fr": [
+      "campagne de grande promotion",
+      "campagne de grande vente"
+     ],
+     "pt": [
+      "campanha de grande promoção",
+      "campanha de grande venda"
+     ],
+     "th": [
+      "แคมเปญโปรโมชันใหญ่",
+      "แคมเปญแคมเปญใหญ่"
+     ],
+     "vi": [
+      "chiến dịch khuyến mãi lớn",
+      "chiến dịch sale lớn"
+     ],
+     "id": [
+      "kampanye promosi besar",
+      "kampanye obral besar"
+     ]
+    },
+    "term:活动": {
+     "en": [
+      "campaign"
+     ],
+     "zh": [
+      "活动"
+     ],
+     "ja": [
+      "キャンペーン"
+     ],
+     "ko": [
+      "캠페인"
+     ],
+     "es": [
+      "campaña"
+     ],
+     "de": [
+      "Kampagne"
+     ],
+     "fr": [
+      "campagne"
+     ],
+     "pt": [
+      "campanha"
+     ],
+     "th": [
+      "แคมเปญ"
+     ],
+     "vi": [
+      "chiến dịch"
+     ],
+     "id": [
+      "kampanye"
+     ]
+    },
+    "term:双 11 每日投放": {
+     "en": [
+      "Double 11 daily delivery",
+      "Singles' Day daily delivery"
+     ],
+     "zh": [
+      "双 11 每日投放",
+      "双十一每日投放"
+     ],
+     "ja": [
+      "独身の日デイリー配信",
+      "ダブル11デイリー配信"
+     ],
+     "ko": [
+      "광군제 일일 집행",
+      "쌍11 일일 집행"
+     ],
+     "es": [
+      "entrega diaria del Día del Soltero",
+      "entrega diaria Double 11"
+     ],
+     "de": [
+      "Singles' Day Tagesauslieferung",
+      "Double 11 Tagesauslieferung"
+     ],
+     "fr": [
+      "diffusion quotidienne Singles' Day",
+      "diffusion quotidienne Double 11"
+     ],
+     "pt": [
+      "veiculação diária do Dia do Solteiro",
+      "veiculação diária Double 11"
+     ],
+     "th": [
+      "การส่งมอบรายวันวันคนโสด",
+      "การส่งมอบรายวัน Double 11"
+     ],
+     "vi": [
+      "phân phối hàng ngày Ngày Độc Thân",
+      "phân phối hàng ngày Double 11"
+     ],
+     "id": [
+      "pengiriman harian Hari Lajang",
+      "pengiriman harian Double 11"
+     ]
+    },
+    "term:每日花费": {
+     "en": [
+      "daily spend",
+      "daily cost"
+     ],
+     "zh": [
+      "每日花费",
+      "每日消耗"
+     ],
+     "ja": [
+      "日次費用",
+      "日次コスト"
+     ],
+     "ko": [
+      "일일 비용",
+      "일일 지출"
+     ],
+     "es": [
+      "gasto diario",
+      "costo diario"
+     ],
+     "de": [
+      "Tagesausgaben",
+      "tägliche Kosten"
+     ],
+     "fr": [
+      "dépenses quotidiennes",
+      "coût quotidien"
+     ],
+     "pt": [
+      "gasto diário",
+      "custo diário"
+     ],
+     "th": [
+      "ค่าใช้จ่ายรายวัน",
+      "ต้นทุนรายวัน"
+     ],
+     "vi": [
+      "chi phí hàng ngày",
+      "chi tiêu hàng ngày"
+     ],
+     "id": [
+      "belanja harian",
+      "biaya harian"
+     ]
+    },
+    "term:投放数据": {
+     "en": [
+      "delivery data",
+      "campaign data"
+     ],
+     "zh": [
+      "投放数据",
+      "投放报表"
+     ],
+     "ja": [
+      "配信データ",
+      "配信実績"
+     ],
+     "ko": [
+      "집행 데이터",
+      "집행 실적"
+     ],
+     "es": [
+      "datos de entrega",
+      "datos de campaña"
+     ],
+     "de": [
+      "Auslieferungsdaten",
+      "Kampagnendaten"
+     ],
+     "fr": [
+      "données de diffusion",
+      "données de campagne"
+     ],
+     "pt": [
+      "dados de veiculação",
+      "dados de campanha"
+     ],
+     "th": [
+      "ข้อมูลการส่งมอบ",
+      "ข้อมูลแคมเปญ"
+     ],
+     "vi": [
+      "dữ liệu phân phối",
+      "dữ liệu chiến dịch"
+     ],
+     "id": [
+      "data pengiriman",
+      "data kampanye"
+     ]
+    },
+    "term:花费": {
+     "en": [
+      "spend",
+      "cost"
+     ],
+     "zh": [
+      "花费",
+      "消耗"
+     ],
+     "ja": [
+      "費用",
+      "コスト"
+     ],
+     "ko": [
+      "비용",
+      "지출"
+     ],
+     "es": [
+      "gasto",
+      "costo"
+     ],
+     "de": [
+      "Ausgaben",
+      "Kosten"
+     ],
+     "fr": [
+      "dépenses",
+      "coût"
+     ],
+     "pt": [
+      "gasto",
+      "custo"
+     ],
+     "th": [
+      "ค่าใช้จ่าย",
+      "ต้นทุน"
+     ],
+     "vi": [
+      "chi phí",
+      "chi tiêu"
+     ],
+     "id": [
+      "belanja",
+      "biaya"
+     ]
+    },
+    "term:广告花费": {
+     "en": [
+      "ad spend",
+      "advertising cost"
+     ],
+     "zh": [
+      "广告花费",
+      "广告消耗"
+     ],
+     "ja": [
+      "広告費用",
+      "広告コスト"
+     ],
+     "ko": [
+      "광고비",
+      "광고 지출"
+     ],
+     "es": [
+      "gasto publicitario",
+      "costo de publicidad"
+     ],
+     "de": [
+      "Werbeausgaben",
+      "Anzeigenkosten"
+     ],
+     "fr": [
+      "dépenses publicitaires",
+      "coût publicitaire"
+     ],
+     "pt": [
+      "gasto com anúncios",
+      "custo de publicidade"
+     ],
+     "th": [
+      "ค่าใช้จ่ายโฆษณา",
+      "ต้นทุนโฆษณา"
+     ],
+     "vi": [
+      "chi phí quảng cáo",
+      "chi tiêu quảng cáo"
+     ],
+     "id": [
+      "belanja iklan",
+      "biaya iklan"
+     ]
+    },
+    "term:消耗": {
+     "en": [
+      "spend",
+      "consumption"
+     ],
+     "zh": [
+      "消耗",
+      "花费"
+     ],
+     "ja": [
+      "消化額",
+      "コスト"
+     ],
+     "ko": [
+      "소진액",
+      "지출"
+     ],
+     "es": [
+      "gasto",
+      "consumo"
+     ],
+     "de": [
+      "Ausgaben",
+      "Verbrauch"
+     ],
+     "fr": [
+      "dépenses",
+      "consommation"
+     ],
+     "pt": [
+      "gasto",
+      "consumo"
+     ],
+     "th": [
+      "ค่าใช้จ่าย",
+      "การใช้จ่าย"
+     ],
+     "vi": [
+      "chi tiêu",
+      "tiêu hao"
+     ],
+     "id": [
+      "belanja",
+      "konsumsi"
+     ]
+    },
+    "term:ROAS（平台口径）": {
+     "en": [
+      "ROAS (platform)",
+      "platform ROAS"
+     ],
+     "zh": [
+      "ROAS（平台口径）",
+      "平台 ROAS"
+     ],
+     "ja": [
+      "ROAS（プラットフォーム基準）",
+      "プラットフォーム ROAS"
+     ],
+     "ko": [
+      "ROAS(플랫폼 기준)",
+      "플랫폼 ROAS"
+     ],
+     "es": [
+      "ROAS (plataforma)",
+      "ROAS de plataforma"
+     ],
+     "de": [
+      "ROAS (Plattform)",
+      "Plattform-ROAS"
+     ],
+     "fr": [
+      "ROAS (plateforme)",
+      "ROAS plateforme"
+     ],
+     "pt": [
+      "ROAS (plataforma)",
+      "ROAS da plataforma"
+     ],
+     "th": [
+      "ROAS (แพลตฟอร์ม)",
+      "ROAS แพลตฟอร์ม"
+     ],
+     "vi": [
+      "ROAS (nền tảng)",
+      "ROAS nền tảng"
+     ],
+     "id": [
+      "ROAS (platform)",
+      "ROAS platform"
+     ]
+    },
+    "term:ROAS": {
+     "en": [
+      "ROAS"
+     ],
+     "zh": [
+      "ROAS"
+     ],
+     "ja": [
+      "ROAS"
+     ],
+     "ko": [
+      "ROAS"
+     ],
+     "es": [
+      "ROAS"
+     ],
+     "de": [
+      "ROAS"
+     ],
+     "fr": [
+      "ROAS"
+     ],
+     "pt": [
+      "ROAS"
+     ],
+     "th": [
+      "ROAS"
+     ],
+     "vi": [
+      "ROAS"
+     ],
+     "id": [
+      "ROAS"
+     ]
+    },
+    "term:ROI": {
+     "en": [
+      "ROI"
+     ],
+     "zh": [
+      "ROI"
+     ],
+     "ja": [
+      "ROI"
+     ],
+     "ko": [
+      "ROI"
+     ],
+     "es": [
+      "ROI"
+     ],
+     "de": [
+      "ROI"
+     ],
+     "fr": [
+      "ROI"
+     ],
+     "pt": [
+      "ROI"
+     ],
+     "th": [
+      "ROI"
+     ],
+     "vi": [
+      "ROI"
+     ],
+     "id": [
+      "ROI"
+     ]
+    },
+    "term:投产比": {
+     "en": [
+      "ROAS",
+      "return on ad spend"
+     ],
+     "zh": [
+      "投产比",
+      "ROAS"
+     ],
+     "ja": [
+      "ROAS",
+      "広告費用対効果"
+     ],
+     "ko": [
+      "ROAS",
+      "광고 수익률"
+     ],
+     "es": [
+      "ROAS",
+      "retorno de la inversión publicitaria"
+     ],
+     "de": [
+      "ROAS",
+      "Werberendite"
+     ],
+     "fr": [
+      "ROAS",
+      "retour sur dépenses publicitaires"
+     ],
+     "pt": [
+      "ROAS",
+      "retorno sobre gasto com anúncios"
+     ],
+     "th": [
+      "ROAS",
+      "ผลตอบแทนจากค่าโฆษณา"
+     ],
+     "vi": [
+      "ROAS",
+      "lợi tức chi phí quảng cáo"
+     ],
+     "id": [
+      "ROAS",
+      "pengembalian belanja iklan"
+     ]
+    },
+    "term:广告支出回报": {
+     "en": [
+      "return on ad spend",
+      "ROAS"
+     ],
+     "zh": [
+      "广告支出回报",
+      "ROAS"
+     ],
+     "ja": [
+      "広告費用対効果",
+      "ROAS"
+     ],
+     "ko": [
+      "광고 지출 수익률",
+      "ROAS"
+     ],
+     "es": [
+      "retorno del gasto publicitario",
+      "ROAS"
+     ],
+     "de": [
+      "Werbeausgabenrendite",
+      "ROAS"
+     ],
+     "fr": [
+      "retour sur dépenses publicitaires",
+      "ROAS"
+     ],
+     "pt": [
+      "retorno sobre gasto com anúncios",
+      "ROAS"
+     ],
+     "th": [
+      "ผลตอบแทนจากค่าใช้จ่ายโฆษณา",
+      "ROAS"
+     ],
+     "vi": [
+      "lợi tức chi phí quảng cáo",
+      "ROAS"
+     ],
+     "id": [
+      "pengembalian belanja iklan",
+      "ROAS"
+     ]
+    },
+    "term:平台 ROAS": {
+     "en": [
+      "platform ROAS",
+      "ROAS (platform)"
+     ],
+     "zh": [
+      "平台 ROAS",
+      "ROAS（平台口径）"
+     ],
+     "ja": [
+      "プラットフォーム ROAS",
+      "ROAS（プラットフォーム基準）"
+     ],
+     "ko": [
+      "플랫폼 ROAS",
+      "ROAS(플랫폼 기준)"
+     ],
+     "es": [
+      "ROAS de plataforma",
+      "ROAS (plataforma)"
+     ],
+     "de": [
+      "Plattform-ROAS",
+      "ROAS (Plattform)"
+     ],
+     "fr": [
+      "ROAS plateforme",
+      "ROAS (plateforme)"
+     ],
+     "pt": [
+      "ROAS da plataforma",
+      "ROAS (plataforma)"
+     ],
+     "th": [
+      "ROAS แพลตฟอร์ม",
+      "ROAS (แพลตฟอร์ม)"
+     ],
+     "vi": [
+      "ROAS nền tảng",
+      "ROAS (nền tảng)"
+     ],
+     "id": [
+      "ROAS platform",
+      "ROAS (platform)"
+     ]
+    },
+    "term:ROAS（归因口径）": {
+     "en": [
+      "ROAS (attribution)",
+      "attribution ROAS"
+     ],
+     "zh": [
+      "ROAS（归因口径）",
+      "归因 ROAS"
+     ],
+     "ja": [
+      "ROAS（アトリビューション基準）",
+      "アトリビューション ROAS"
+     ],
+     "ko": [
+      "ROAS(어트리뷰션 기준)",
+      "어트리뷰션 ROAS"
+     ],
+     "es": [
+      "ROAS (atribución)",
+      "ROAS de atribución"
+     ],
+     "de": [
+      "ROAS (Attribution)",
+      "Attributions-ROAS"
+     ],
+     "fr": [
+      "ROAS (attribution)",
+      "ROAS d'attribution"
+     ],
+     "pt": [
+      "ROAS (atribuição)",
+      "ROAS de atribuição"
+     ],
+     "th": [
+      "ROAS (การระบุแหล่งที่มา)",
+      "ROAS การระบุแหล่งที่มา"
+     ],
+     "vi": [
+      "ROAS (phân bổ)",
+      "ROAS phân bổ"
+     ],
+     "id": [
+      "ROAS (atribusi)",
+      "ROAS atribusi"
+     ]
+    },
+    "term:归因 ROAS": {
+     "en": [
+      "attribution ROAS",
+      "ROAS (attribution)"
+     ],
+     "zh": [
+      "归因 ROAS",
+      "ROAS（归因口径）"
+     ],
+     "ja": [
+      "アトリビューション ROAS",
+      "ROAS（アトリビューション基準）"
+     ],
+     "ko": [
+      "어트리뷰션 ROAS",
+      "ROAS(어트리뷰션 기준)"
+     ],
+     "es": [
+      "ROAS de atribución",
+      "ROAS (atribución)"
+     ],
+     "de": [
+      "Attributions-ROAS",
+      "ROAS (Attribution)"
+     ],
+     "fr": [
+      "ROAS d'attribution",
+      "ROAS (attribution)"
+     ],
+     "pt": [
+      "ROAS de atribuição",
+      "ROAS (atribuição)"
+     ],
+     "th": [
+      "ROAS การระบุแหล่งที่มา",
+      "ROAS (การระบุแหล่งที่มา)"
+     ],
+     "vi": [
+      "ROAS phân bổ",
+      "ROAS (phân bổ)"
+     ],
+     "id": [
+      "ROAS atribusi",
+      "ROAS (atribusi)"
+     ]
+    },
+    "term:店铺口径 ROAS": {
+     "en": [
+      "store ROAS",
+      "shop-level ROAS"
+     ],
+     "zh": [
+      "店铺口径 ROAS",
+      "店铺 ROAS"
+     ],
+     "ja": [
+      "ストア基準 ROAS",
+      "店舗 ROAS"
+     ],
+     "ko": [
+      "스토어 기준 ROAS",
+      "스토어 ROAS"
+     ],
+     "es": [
+      "ROAS de tienda",
+      "ROAS a nivel de tienda"
+     ],
+     "de": [
+      "Shop-ROAS",
+      "Store-ROAS"
+     ],
+     "fr": [
+      "ROAS boutique",
+      "ROAS au niveau de la boutique"
+     ],
+     "pt": [
+      "ROAS da loja",
+      "ROAS no nível da loja"
+     ],
+     "th": [
+      "ROAS ร้านค้า",
+      "ROAS ระดับร้านค้า"
+     ],
+     "vi": [
+      "ROAS cửa hàng",
+      "ROAS cấp cửa hàng"
+     ],
+     "id": [
+      "ROAS toko",
+      "ROAS tingkat toko"
+     ]
+    },
+    "describe:scenario": {
+     "en": [
+      "A recap of ad delivery for the 2025 Double 11 major sale (11/1–11/11)."
+     ]
+    }
+   },
+   "src": {
+    "scenario": "双 11 投放",
+    "trigger:双 11": "双 11",
+    "trigger:双11": "双11",
+    "trigger:大促": "大促",
+    "term:双 11 广告活动": "双 11 广告活动",
+    "term:双 11 活动": "双 11 活动",
+    "term:大促广告活动": "大促广告活动",
+    "term:活动": "活动",
+    "term:双 11 每日投放": "双 11 每日投放",
+    "term:每日花费": "每日花费",
+    "term:投放数据": "投放数据",
+    "term:花费": "花费",
+    "term:广告花费": "广告花费",
+    "term:消耗": "消耗",
+    "term:ROAS（平台口径）": "ROAS（平台口径）",
+    "term:ROAS": "ROAS",
+    "term:ROI": "ROI",
+    "term:投产比": "投产比",
+    "term:广告支出回报": "广告支出回报",
+    "term:平台 ROAS": "平台 ROAS",
+    "term:ROAS（归因口径）": "ROAS（归因口径）",
+    "term:归因 ROAS": "归因 ROAS",
+    "term:店铺口径 ROAS": "店铺口径 ROAS",
+    "describe:scenario": "2025 年双 11 大促（11/1–11/11）的广告投放复盘。"
+   }
+  },
+  "promo618": {
+   "langs": [
+    "en",
+    "zh",
+    "ja",
+    "ko",
+    "es",
+    "de",
+    "fr",
+    "pt",
+    "th",
+    "vi",
+    "id"
+   ],
+   "at": 1792365555235,
+   "items": {
+    "scenario": {
+     "en": [
+      "618 campaigns",
+      "618"
+     ],
+     "zh": [
+      "618 投放",
+      "618"
+     ],
+     "ja": [
+      "618 投放",
+      "618"
+     ],
+     "ko": [
+      "618 投放",
+      "618"
+     ],
+     "es": [
+      "618 投放",
+      "618"
+     ],
+     "de": [
+      "618 投放",
+      "618"
+     ],
+     "fr": [
+      "618 投放",
+      "618"
+     ],
+     "pt": [
+      "618 投放",
+      "618"
+     ],
+     "th": [
+      "618 投放",
+      "618"
+     ],
+     "vi": [
+      "618 投放",
+      "618"
+     ],
+     "id": [
+      "618 投放",
+      "618"
+     ]
+    },
+    "trigger:618": {
+     "en": [
+      "618"
+     ],
+     "zh": [
+      "618"
+     ],
+     "ja": [
+      "618"
+     ],
+     "ko": [
+      "618"
+     ],
+     "es": [
+      "618"
+     ],
+     "de": [
+      "618"
+     ],
+     "fr": [
+      "618"
+     ],
+     "pt": [
+      "618"
+     ],
+     "th": [
+      "618"
+     ],
+     "vi": [
+      "618"
+     ],
+     "id": [
+      "618"
+     ]
+    },
+    "trigger:年中大促": {
+     "en": [
+      "Mid-Year Sale"
+     ],
+     "zh": [
+      "年中大促"
+     ],
+     "ja": [
+      "年中大促"
+     ],
+     "ko": [
+      "중간 세일"
+     ],
+     "es": [
+      "Mid-Year Sale"
+     ],
+     "de": [
+      "Mid-Year Sale"
+     ],
+     "fr": [
+      "Mid-Year Sale"
+     ],
+     "pt": [
+      "Mid-Year Sale"
+     ],
+     "th": [
+      "Mid-Year Sale"
+     ],
+     "vi": [
+      "Mid-Year Sale"
+     ],
+     "id": [
+      "Mid-Year Sale"
+     ]
+    },
+    "term:618 广告活动": {
+     "en": [
+      "618 campaigns"
+     ],
+     "zh": [
+      "618 广告活动"
+     ],
+     "ja": [
+      "618 広告キャンペーン"
+     ],
+     "ko": [
+      "618 광고 캠페인"
+     ],
+     "es": [
+      "campañas 618"
+     ],
+     "de": [
+      "618-Kampagnen"
+     ],
+     "fr": [
+      "campagnes 618"
+     ],
+     "pt": [
+      "campanhas 618"
+     ],
+     "th": [
+      "แคมเปญ 618"
+     ],
+     "vi": [
+      "chiến dịch 618"
+     ],
+     "id": [
+      "kampanye 618"
+     ]
+    },
+    "term:618 活动": {
+     "en": [
+      "618 campaigns"
+     ],
+     "zh": [
+      "618 活动"
+     ],
+     "ja": [
+      "618 キャンペーン"
+     ],
+     "ko": [
+      "618 캠페인"
+     ],
+     "es": [
+      "campañas 618"
+     ],
+     "de": [
+      "618-Kampagnen"
+     ],
+     "fr": [
+      "campagnes 618"
+     ],
+     "pt": [
+      "campanhas 618"
+     ],
+     "th": [
+      "แคมเปญ 618"
+     ],
+     "vi": [
+      "chiến dịch 618"
+     ],
+     "id": [
+      "kampanye 618"
+     ]
+    },
+    "term:618 大促广告活动": {
+     "en": [
+      "618 sale campaigns"
+     ],
+     "zh": [
+      "618 大促广告活动"
+     ],
+     "ja": [
+      "618 セール広告キャンペーン"
+     ],
+     "ko": [
+      "618 세일 광고 캠페인"
+     ],
+     "es": [
+      "campañas de ventas 618"
+     ],
+     "de": [
+      "618-Sale-Kampagnen"
+     ],
+     "fr": [
+      "campagnes de soldes 618"
+     ],
+     "pt": [
+      "campanhas de vendas 618"
+     ],
+     "th": [
+      "แคมเปญโฆษณา 618"
+     ],
+     "vi": [
+      "chiến dịch khuyến mãi 618"
+     ],
+     "id": [
+      "kampanye iklan 618"
+     ]
+    },
+    "term:活动": {
+     "en": [
+      "campaigns"
+     ],
+     "zh": [
+      "活动"
+     ],
+     "ja": [
+      "キャンペーン"
+     ],
+     "ko": [
+      "캠페인"
+     ],
+     "es": [
+      "campañas"
+     ],
+     "de": [
+      "Kampagnen"
+     ],
+     "fr": [
+      "campagnes"
+     ],
+     "pt": [
+      "campanhas"
+     ],
+     "th": [
+      "แคมเปญ"
+     ],
+     "vi": [
+      "chiến dịch"
+     ],
+     "id": [
+      "kampanye"
+     ]
+    },
+    "term:618 每日投放": {
+     "en": [
+      "618 daily delivery"
+     ],
+     "zh": [
+      "618 每日投放"
+     ],
+     "ja": [
+      "618 日次配信"
+     ],
+     "ko": [
+      "618 일일 집행"
+     ],
+     "es": [
+      "entrega diaria 618"
+     ],
+     "de": [
+      "618 tägliche Auslieferung"
+     ],
+     "fr": [
+      "diffusion quotidienne 618"
+     ],
+     "pt": [
+      "entrega diária 618"
+     ],
+     "th": [
+      "การส่งมอบรายวัน 618"
+     ],
+     "vi": [
+      "phân phối hàng ngày 618"
+     ],
+     "id": [
+      "pengiriman harian 618"
+     ]
+    },
+    "term:每日花费": {
+     "en": [
+      "daily spend"
+     ],
+     "zh": [
+      "每日花费"
+     ],
+     "ja": [
+      "日次費用"
+     ],
+     "ko": [
+      "일일 비용"
+     ],
+     "es": [
+      "gasto diario"
+     ],
+     "de": [
+      "tägliche Ausgaben"
+     ],
+     "fr": [
+      "dépenses quotidiennes"
+     ],
+     "pt": [
+      "gasto diário"
+     ],
+     "th": [
+      "ค่าใช้จ่ายรายวัน"
+     ],
+     "vi": [
+      "chi phí hàng ngày"
+     ],
+     "id": [
+      "belanja harian"
+     ]
+    },
+    "term:投放数据": {
+     "en": [
+      "delivery data"
+     ],
+     "zh": [
+      "投放数据"
+     ],
+     "ja": [
+      "配信データ"
+     ],
+     "ko": [
+      "집행 데이터"
+     ],
+     "es": [
+      "datos de entrega"
+     ],
+     "de": [
+      "Auslieferungsdaten"
+     ],
+     "fr": [
+      "données de diffusion"
+     ],
+     "pt": [
+      "dados de entrega"
+     ],
+     "th": [
+      "ข้อมูลการส่งมอบ"
+     ],
+     "vi": [
+      "dữ liệu phân phối"
+     ],
+     "id": [
+      "data pengiriman"
+     ]
+    },
+    "term:花费": {
+     "en": [
+      "spend"
+     ],
+     "zh": [
+      "花费"
+     ],
+     "ja": [
+      "費用"
+     ],
+     "ko": [
+      "비용"
+     ],
+     "es": [
+      "gasto"
+     ],
+     "de": [
+      "Ausgaben"
+     ],
+     "fr": [
+      "dépenses"
+     ],
+     "pt": [
+      "gasto"
+     ],
+     "th": [
+      "ค่าใช้จ่าย"
+     ],
+     "vi": [
+      "chi phí"
+     ],
+     "id": [
+      "belanja"
+     ]
+    },
+    "term:广告花费": {
+     "en": [
+      "ad spend"
+     ],
+     "zh": [
+      "广告花费"
+     ],
+     "ja": [
+      "広告費用"
+     ],
+     "ko": [
+      "광고 비용"
+     ],
+     "es": [
+      "gasto publicitario"
+     ],
+     "de": [
+      "Werbeausgaben"
+     ],
+     "fr": [
+      "dépenses publicitaires"
+     ],
+     "pt": [
+      "gasto com anúncios"
+     ],
+     "th": [
+      "ค่าใช้จ่ายโฆษณา"
+     ],
+     "vi": [
+      "chi phí quảng cáo"
+     ],
+     "id": [
+      "belanja iklan"
+     ]
+    },
+    "term:消耗": {
+     "en": [
+      "spend"
+     ],
+     "zh": [
+      "消耗"
+     ],
+     "ja": [
+      "消化額"
+     ],
+     "ko": [
+      "소진액"
+     ],
+     "es": [
+      "consumo"
+     ],
+     "de": [
+      "Verbrauch"
+     ],
+     "fr": [
+      "consommation"
+     ],
+     "pt": [
+      "consumo"
+     ],
+     "th": [
+      "การใช้จ่าย"
+     ],
+     "vi": [
+      "chi tiêu"
+     ],
+     "id": [
+      "konsumsi"
+     ]
+    },
+    "term:ROAS（平台口径）": {
+     "en": [
+      "ROAS (platform)"
+     ],
+     "zh": [
+      "ROAS（平台口径）"
+     ],
+     "ja": [
+      "ROAS（プラットフォーム基準）"
+     ],
+     "ko": [
+      "ROAS(플랫폼 기준)"
+     ],
+     "es": [
+      "ROAS (plataforma)"
+     ],
+     "de": [
+      "ROAS (Plattform)"
+     ],
+     "fr": [
+      "ROAS (plateforme)"
+     ],
+     "pt": [
+      "ROAS (plataforma)"
+     ],
+     "th": [
+      "ROAS (แพลตฟอร์ม)"
+     ],
+     "vi": [
+      "ROAS (nền tảng)"
+     ],
+     "id": [
+      "ROAS (platform)"
+     ]
+    },
+    "term:ROAS": {
+     "en": [
+      "ROAS"
+     ],
+     "zh": [
+      "ROAS"
+     ],
+     "ja": [
+      "ROAS"
+     ],
+     "ko": [
+      "ROAS"
+     ],
+     "es": [
+      "ROAS"
+     ],
+     "de": [
+      "ROAS"
+     ],
+     "fr": [
+      "ROAS"
+     ],
+     "pt": [
+      "ROAS"
+     ],
+     "th": [
+      "ROAS"
+     ],
+     "vi": [
+      "ROAS"
+     ],
+     "id": [
+      "ROAS"
+     ]
+    },
+    "term:ROI": {
+     "en": [
+      "ROI"
+     ],
+     "zh": [
+      "ROI"
+     ],
+     "ja": [
+      "ROI"
+     ],
+     "ko": [
+      "ROI"
+     ],
+     "es": [
+      "ROI"
+     ],
+     "de": [
+      "ROI"
+     ],
+     "fr": [
+      "ROI"
+     ],
+     "pt": [
+      "ROI"
+     ],
+     "th": [
+      "ROI"
+     ],
+     "vi": [
+      "ROI"
+     ],
+     "id": [
+      "ROI"
+     ]
+    },
+    "term:投产比": {
+     "en": [
+      "ROAS"
+     ],
+     "zh": [
+      "投产比"
+     ],
+     "ja": [
+      "ROAS"
+     ],
+     "ko": [
+      "ROAS"
+     ],
+     "es": [
+      "ROAS"
+     ],
+     "de": [
+      "ROAS"
+     ],
+     "fr": [
+      "ROAS"
+     ],
+     "pt": [
+      "ROAS"
+     ],
+     "th": [
+      "ROAS"
+     ],
+     "vi": [
+      "ROAS"
+     ],
+     "id": [
+      "ROAS"
+     ]
+    },
+    "term:广告支出回报": {
+     "en": [
+      "return on ad spend"
+     ],
+     "zh": [
+      "广告支出回报"
+     ],
+     "ja": [
+      "広告費用対効果"
+     ],
+     "ko": [
+      "광고 지출 수익률"
+     ],
+     "es": [
+      "retorno de la inversión publicitaria"
+     ],
+     "de": [
+      "Return on Ad Spend"
+     ],
+     "fr": [
+      "retour sur dépenses publicitaires"
+     ],
+     "pt": [
+      "retorno sobre gastos com anúncios"
+     ],
+     "th": [
+      "ผลตอบแทนจากค่าโฆษณา"
+     ],
+     "vi": [
+      "lợi tức chi phí quảng cáo"
+     ],
+     "id": [
+      "pengembalian belanja iklan"
+     ]
+    },
+    "term:平台 ROAS": {
+     "en": [
+      "platform ROAS"
+     ],
+     "zh": [
+      "平台 ROAS"
+     ],
+     "ja": [
+      "プラットフォーム ROAS"
+     ],
+     "ko": [
+      "플랫폼 ROAS"
+     ],
+     "es": [
+      "ROAS de plataforma"
+     ],
+     "de": [
+      "Plattform-ROAS"
+     ],
+     "fr": [
+      "ROAS plateforme"
+     ],
+     "pt": [
+      "ROAS da plataforma"
+     ],
+     "th": [
+      "ROAS แพลตฟอร์ม"
+     ],
+     "vi": [
+      "ROAS nền tảng"
+     ],
+     "id": [
+      "ROAS platform"
+     ]
+    },
+    "describe:scenario": {
+     "en": [
+      "Ad delivery recap for the 2026 618 sale (June 1–18): spend and ROAS (platform) for 10 campaigns."
+     ]
+    }
+   },
+   "src": {
+    "scenario": "618 投放",
+    "trigger:618": "618",
+    "trigger:年中大促": "年中大促",
+    "term:618 广告活动": "618 广告活动",
+    "term:618 活动": "618 活动",
+    "term:618 大促广告活动": "618 大促广告活动",
+    "term:活动": "活动",
+    "term:618 每日投放": "618 每日投放",
+    "term:每日花费": "每日花费",
+    "term:投放数据": "投放数据",
+    "term:花费": "花费",
+    "term:广告花费": "广告花费",
+    "term:消耗": "消耗",
+    "term:ROAS（平台口径）": "ROAS（平台口径）",
+    "term:ROAS": "ROAS",
+    "term:ROI": "ROI",
+    "term:投产比": "投产比",
+    "term:广告支出回报": "广告支出回报",
+    "term:平台 ROAS": "平台 ROAS",
+    "describe:scenario": "2026 年 618 大促（6 月 1 日至 18 日）的广告投放复盘：10 个广告活动的花费与 ROAS（平台口径）。"
+   }
+  },
+  "points": {
+   "langs": [
+    "en",
+    "zh",
+    "ja",
+    "ko",
+    "es",
+    "de",
+    "fr",
+    "pt",
+    "th",
+    "vi",
+    "id"
+   ],
+   "at": 1792365566525,
+   "items": {
+    "scenario": {
+     "en": [
+      "Member Points",
+      "Loyalty Points",
+      "Points Program"
+     ],
+     "zh": [
+      "会员积分",
+      "积分",
+      "会员积分体系"
+     ],
+     "ja": [
+      "会員ポイント",
+      "ポイント",
+      "会員ポイントプログラム"
+     ],
+     "ko": [
+      "회원 포인트",
+      "포인트",
+      "멤버십 포인트"
+     ],
+     "es": [
+      "Puntos de Miembro",
+      "Puntos de Fidelidad",
+      "Puntos"
+     ],
+     "de": [
+      "Mitgliedspunkte",
+      "Treuepunkte",
+      "Punkte"
+     ],
+     "fr": [
+      "Points de Membre",
+      "Points de Fidélité",
+      "Points"
+     ],
+     "pt": [
+      "Pontos de Membro",
+      "Pontos de Fidelidade",
+      "Pontos"
+     ],
+     "th": [
+      "คะแนนสมาชิก",
+      "คะแนน",
+      "โปรแกรมคะแนน"
+     ],
+     "vi": [
+      "Điểm Thành Viên",
+      "Điểm Thưởng",
+      "Điểm"
+     ],
+     "id": [
+      "Poin Anggota",
+      "Poin Loyalitas",
+      "Poin"
+     ]
+    },
+    "trigger:积分兑换量": {
+     "en": [
+      "Points Redemption Volume",
+      "Points Redeemed",
+      "Redemption Volume"
+     ],
+     "zh": [
+      "积分兑换量",
+      "兑换量",
+      "积分兑换"
+     ],
+     "ja": [
+      "ポイント交換量",
+      "交換量",
+      "ポイント利用量"
+     ],
+     "ko": [
+      "포인트 교환량",
+      "교환량",
+      "포인트 사용량"
+     ],
+     "es": [
+      "Volumen de Canje de Puntos",
+      "Puntos Canjeados",
+      "Volumen de Canje"
+     ],
+     "de": [
+      "Punkte-Einlösevolumen",
+      "Eingelöste Punkte",
+      "Einlösevolumen"
+     ],
+     "fr": [
+      "Volume d'Échange de Points",
+      "Points Échangés",
+      "Volume d'Échange"
+     ],
+     "pt": [
+      "Volume de Resgate de Pontos",
+      "Pontos Resgatados",
+      "Volume de Resgate"
+     ],
+     "th": [
+      "ปริมาณการแลกคะแนน",
+      "คะแนนที่แลก",
+      "ปริมาณการแลก"
+     ],
+     "vi": [
+      "Khối Lượng Đổi Điểm",
+      "Điểm Đã Đổi",
+      "Khối Lượng Đổi"
+     ],
+     "id": [
+      "Volume Penukaran Poin",
+      "Poin Ditukar",
+      "Volume Penukaran"
+     ]
+    },
+    "trigger:人均订单金额": {
+     "en": [
+      "Average Order Value per Member",
+      "AOV per Member",
+      "Average Order Amount per Member"
+     ],
+     "zh": [
+      "人均订单金额",
+      "人均订单额",
+      "会员人均订单金额"
+     ],
+     "ja": [
+      "会員あたり平均注文金額",
+      "平均注文金額",
+      "一人あたり注文金額"
+     ],
+     "ko": [
+      "회원당 평균 주문 금액",
+      "평균 주문 금액",
+      "1인당 주문 금액"
+     ],
+     "es": [
+      "Valor Promedio de Pedido por Miembro",
+      "AOV por Miembro",
+      "Importe Promedio de Pedido por Miembro"
+     ],
+     "de": [
+      "Durchschnittlicher Bestellwert pro Mitglied",
+      "AOV pro Mitglied",
+      "Durchschnittlicher Bestellbetrag pro Mitglied"
+     ],
+     "fr": [
+      "Valeur Moyenne de Commande par Membre",
+      "AOV par Membre",
+      "Montant Moyen de Commande par Membre"
+     ],
+     "pt": [
+      "Valor Médio de Pedido por Membro",
+      "AOV por Membro"
+     ],
+     "th": [
+      "มูลค่าคำสั่งซื้อเฉลี่ยต่อสมาชิก",
+      "AOV ต่อสมาชิก",
+      "ยอดคำสั่งซื้อเฉลี่ยต่อสมาชิก"
+     ],
+     "vi": [
+      "Giá Trị Đơn Hàng Trung Bình trên Thành Viên",
+      "AOV trên Thành Viên",
+      "Số Tiền Đơn Hàng Trung Bình trên Thành Viên"
+     ],
+     "id": [
+      "Nilai Pesanan Rata-rata per Anggota",
+      "AOV per Anggota",
+      "Jumlah Pesanan Rata-rata per Anggota"
+     ]
+    },
+    "trigger:人均消费": {
+     "en": [
+      "Average Spend per Member",
+      "Average Spend",
+      "Spend per Member"
+     ],
+     "zh": [
+      "人均消费",
+      "人均消费额",
+      "会员人均消费"
+     ],
+     "ja": [
+      "会員あたり平均消費額",
+      "平均消費額",
+      "一人あたり消費額"
+     ],
+     "ko": [
+      "회원당 평균 소비",
+      "평균 소비",
+      "1인당 소비"
+     ],
+     "es": [
+      "Gasto Promedio por Miembro",
+      "Gasto Promedio",
+      "Gasto por Miembro"
+     ],
+     "de": [
+      "Durchschnittlicher Umsatz pro Mitglied",
+      "Durchschnittlicher Umsatz",
+      "Umsatz pro Mitglied"
+     ],
+     "fr": [
+      "Dépense Moyenne par Membre",
+      "Dépense Moyenne",
+      "Dépense par Membre"
+     ],
+     "pt": [
+      "Gasto Médio por Membro",
+      "Gasto Médio",
+      "Gasto por Membro"
+     ],
+     "th": [
+      "ค่าใช้จ่ายเฉลี่ยต่อสมาชิก",
+      "ค่าใช้จ่ายเฉลี่ย",
+      "ค่าใช้จ่ายต่อสมาชิก"
+     ],
+     "vi": [
+      "Chi Tiêu Trung Bình trên Thành Viên",
+      "Chi Tiêu Trung Bình",
+      "Chi Tiêu trên Thành Viên"
+     ],
+     "id": [
+      "Pengeluaran Rata-rata per Anggota",
+      "Pengeluaran Rata-rata",
+      "Pengeluaran per Anggota"
+     ]
+    },
+    "term:会员": {
+     "en": [
+      "Member",
+      "Members",
+      "Membership"
+     ],
+     "zh": [
+      "会员",
+      "会员用户",
+      "会员身份"
+     ],
+     "ja": [
+      "会員",
+      "メンバー",
+      "会員資格"
+     ],
+     "ko": [
+      "회원",
+      "멤버",
+      "회원 자격"
+     ],
+     "es": [
+      "Miembro",
+      "Miembros",
+      "Membresía"
+     ],
+     "de": [
+      "Mitglied",
+      "Mitglieder",
+      "Mitgliedschaft"
+     ],
+     "fr": [
+      "Membre",
+      "Membres",
+      "Adhésion"
+     ],
+     "pt": [
+      "Membro",
+      "Membros",
+      "Associação"
+     ],
+     "th": [
+      "สมาชิก",
+      "สมาชิกภาพ",
+      "ผู้เป็นสมาชิก"
+     ],
+     "vi": [
+      "Thành Viên",
+      "Hội Viên",
+      "Tư Cách Thành Viên"
+     ],
+     "id": [
+      "Anggota",
+      "Member",
+      "Keanggotaan"
+     ]
+    },
+    "term:会员名单": {
+     "en": [
+      "Member List",
+      "Members List",
+      "List of Members"
+     ],
+     "zh": [
+      "会员名单",
+      "会员列表",
+      "会员清单"
+     ],
+     "ja": [
+      "会員リスト",
+      "会員名簿",
+      "メンバーリスト"
+     ],
+     "ko": [
+      "회원 목록",
+      "회원 명단",
+      "멤버 리스트"
+     ],
+     "es": [
+      "Lista de Miembros",
+      "Listado de Miembros",
+      "Lista de Socios"
+     ],
+     "de": [
+      "Mitgliederliste",
+      "Liste der Mitglieder",
+      "Mitgliederverzeichnis"
+     ],
+     "fr": [
+      "Liste des Membres",
+      "Liste de Membres",
+      "Répertoire des Membres"
+     ],
+     "pt": [
+      "Lista de Membros",
+      "Lista de Associados",
+      "Relação de Membros"
+     ],
+     "th": [
+      "รายชื่อสมาชิก",
+      "รายการสมาชิก",
+      "ลิสต์สมาชิก"
+     ],
+     "vi": [
+      "Danh Sách Thành Viên",
+      "Danh Sách Hội Viên",
+      "Danh Sách Member"
+     ],
+     "id": [
+      "Daftar Anggota",
+      "List Anggota",
+      "Daftar Member"
+     ]
+    },
+    "term:用户": {
+     "en": [
+      "User",
+      "Users",
+      "Customer"
+     ],
+     "zh": [
+      "用户",
+      "用户数",
+      "客户"
+     ],
+     "ja": [
+      "ユーザー",
+      "ユーザ",
+      "顧客"
+     ],
+     "ko": [
+      "사용자",
+      "유저",
+      "고객"
+     ],
+     "es": [
+      "Usuario",
+      "Usuarios",
+      "Cliente"
+     ],
+     "de": [
+      "Benutzer",
+      "Nutzer",
+      "Kunde"
+     ],
+     "fr": [
+      "Utilisateur",
+      "Utilisateurs",
+      "Client"
+     ],
+     "pt": [
+      "Usuário",
+      "Usuários",
+      "Cliente"
+     ],
+     "th": [
+      "ผู้ใช้",
+      "ยูสเซอร์",
+      "ลูกค้า"
+     ],
+     "vi": [
+      "Người Dùng",
+      "User",
+      "Khách Hàng"
+     ],
+     "id": [
+      "Pengguna",
+      "User",
+      "Pelanggan"
+     ]
+    },
+    "term:积分流水": {
+     "en": [
+      "Points Transaction History",
+      "Points Ledger",
+      "Points Transactions"
+     ],
+     "zh": [
+      "积分流水",
+      "积分交易记录",
+      "积分明细"
+     ],
+     "ja": [
+      "ポイント取引履歴",
+      "ポイント履歴",
+      "ポイント明細"
+     ],
+     "ko": [
+      "포인트 거래 내역",
+      "포인트 내역",
+      "포인트 원장"
+     ],
+     "es": [
+      "Historial de Transacciones de Puntos",
+      "Registro de Puntos",
+      "Transacciones de Puntos"
+     ],
+     "de": [
+      "Punkte-Transaktionsverlauf",
+      "Punktejournal",
+      "Punkte-Transaktionen"
+     ],
+     "fr": [
+      "Historique des Transactions de Points",
+      "Journal des Points",
+      "Transactions de Points"
+     ],
+     "pt": [
+      "Histórico de Transações de Pontos",
+      "Extrato de Pontos",
+      "Transações de Pontos"
+     ],
+     "th": [
+      "ประวัติธุรกรรมคะแนน",
+      "รายการคะแนน",
+      "ธุรกรรมคะแนน"
+     ],
+     "vi": [
+      "Lịch Sử Giao Dịch Điểm",
+      "Sổ Điểm",
+      "Giao Dịch Điểm"
+     ],
+     "id": [
+      "Riwayat Transaksi Poin",
+      "Buku Besar Poin",
+      "Transaksi Poin"
+     ]
+    },
+    "term:积分记录": {
+     "en": [
+      "Points Record",
+      "Points Records",
+      "Points History"
+     ],
+     "zh": [
+      "积分记录",
+      "积分明细",
+      "积分历史"
+     ],
+     "ja": [
+      "ポイント記録",
+      "ポイント履歴",
+      "ポイント明細"
+     ],
+     "ko": [
+      "포인트 기록",
+      "포인트 내역",
+      "포인트 히스토리"
+     ],
+     "es": [
+      "Registro de Puntos",
+      "Registros de Puntos",
+      "Historial de Puntos"
+     ],
+     "de": [
+      "Punkteaufzeichnung",
+      "Punkteaufzeichnungen",
+      "Punkteverlauf"
+     ],
+     "fr": [
+      "Enregistrement de Points",
+      "Enregistrements de Points",
+      "Historique des Points"
+     ],
+     "pt": [
+      "Registro de Pontos",
+      "Registros de Pontos",
+      "Histórico de Pontos"
+     ],
+     "th": [
+      "บันทึกคะแนน",
+      "ประวัติคะแนน",
+      "รายการคะแนน"
+     ],
+     "vi": [
+      "Bản Ghi Điểm",
+      "Lịch Sử Điểm",
+      "Nhật Ký Điểm"
+     ],
+     "id": [
+      "Catatan Poin",
+      "Riwayat Poin",
+      "Rekaman Poin"
+     ]
+    },
+    "term:兑换积分合计": {
+     "en": [
+      "Total Redeemed Points",
+      "Total Points Redeemed",
+      "Redeemed Points Total"
+     ],
+     "zh": [
+      "兑换积分合计",
+      "兑换积分总额",
+      "总兑换积分"
+     ],
+     "ja": [
+      "交換ポイント合計",
+      "合計交換ポイント",
+      "ポイント交換合計"
+     ],
+     "ko": [
+      "교환 포인트 합계",
+      "총 교환 포인트",
+      "포인트 교환 합계"
+     ],
+     "es": [
+      "Total de Puntos Canjeados",
+      "Puntos Canjeados Totales",
+      "Total Puntos Canjeados"
+     ],
+     "de": [
+      "Gesamt eingelöste Punkte",
+      "Eingelöste Punkte gesamt",
+      "Summe eingelöster Punkte"
+     ],
+     "fr": [
+      "Total des Points Échangés",
+      "Points Échangés Totaux",
+      "Total Points Échangés"
+     ],
+     "pt": [
+      "Total de Pontos Resgatados",
+      "Pontos Resgatados Totais",
+      "Total Pontos Resgatados"
+     ],
+     "th": [
+      "คะแนนที่แลกทั้งหมด",
+      "รวมคะแนนที่แลก",
+      "ยอดรวมคะแนนที่แลก"
+     ],
+     "vi": [
+      "Tổng Điểm Đã Đổi",
+      "Tổng Số Điểm Đã Đổi",
+      "Điểm Đã Đổi Tổng Cộng"
+     ],
+     "id": [
+      "Total Poin Ditukar",
+      "Jumlah Poin Ditukar",
+      "Total Penukaran Poin"
+     ]
+    },
+    "term:人均订单金额（÷ 有订单的会员人数）": {
+     "en": [
+      "Average Order Value per Member (÷ Members with Orders)",
+      "AOV per Member (÷ Members with Orders)",
+      "Average Order Amount per Member (÷ Members with Orders)"
+     ],
+     "zh": [
+      "人均订单金额（÷ 有订单的会员人数）",
+      "人均订单额（÷ 有订单的会员人数）",
+      "会员人均订单金额（÷ 有订单的会员人数）"
+     ],
+     "ja": [
+      "会員あたり平均注文金額（÷ 注文のある会員数）",
+      "平均注文金額（÷ 注文のある会員数）",
+      "一人あたり注文金額（÷ 注文のある会員数）"
+     ],
+     "ko": [
+      "회원당 평균 주문 금액（÷ 주문이 있는 회원 수）",
+      "평균 주문 금액（÷ 주문이 있는 회원 수）",
+      "1인당 주문 금액（÷ 주문이 있는 회원 수）"
+     ],
+     "es": [
+      "Valor Promedio de Pedido por Miembro (÷ Miembros con Pedidos",
+      "AOV por Miembro (÷ Miembros con Pedidos)",
+      "Importe Promedio de Pedido por Miembro (÷ Miembros con Pedid"
+     ],
+     "de": [
+      "Durchschnittlicher Bestellwert pro Mitglied (÷ Mitglieder mi",
+      "AOV pro Mitglied (÷ Mitglieder mit Bestellungen)",
+      "Durchschnittlicher Bestellbetrag pro Mitglied (÷ Mitglieder "
+     ],
+     "fr": [
+      "Valeur Moyenne de Commande par Membre (÷ Membres avec Comman",
+      "AOV par Membre (÷ Membres avec Commandes)",
+      "Montant Moyen de Commande par Membre (÷ Membres avec Command"
+     ],
+     "pt": [
+      "Valor Médio de Pedido por Membro (÷ Membros com Pedidos)",
+      "AOV por Membro (÷ Membros com Pedidos)"
+     ],
+     "th": [
+      "มูลค่าคำสั่งซื้อเฉลี่ยต่อสมาชิก (÷ สมาชิกที่มีคำสั่งซื้อ)",
+      "AOV ต่อสมาชิก (÷ สมาชิกที่มีคำสั่งซื้อ)",
+      "ยอดคำสั่งซื้อเฉลี่ยต่อสมาชิก (÷ สมาชิกที่มีคำสั่งซื้อ)"
+     ],
+     "vi": [
+      "Giá Trị Đơn Hàng Trung Bình trên Thành Viên (÷ Thành Viên có",
+      "AOV trên Thành Viên (÷ Thành Viên có Đơn Hàng)",
+      "Số Tiền Đơn Hàng Trung Bình trên Thành Viên (÷ Thành Viên có"
+     ],
+     "id": [
+      "Nilai Pesanan Rata-rata per Anggota (÷ Anggota dengan Pesana",
+      "AOV per Anggota (÷ Anggota dengan Pesanan)",
+      "Jumlah Pesanan Rata-rata per Anggota (÷ Anggota dengan Pesan"
+     ]
+    },
+    "term:人均兑换积分（÷ 有兑换的会员人数）": {
+     "en": [
+      "Average Redeemed Points per Member (÷ Members with Redemptio",
+      "Average Points Redeemed per Member (÷ Members with Redemptio",
+      "Redeemed Points per Member (÷ Members with Redemptions)"
+     ],
+     "zh": [
+      "人均兑换积分（÷ 有兑换的会员人数）",
+      "人均兑换积分额（÷ 有兑换的会员人数）",
+      "会员人均兑换积分（÷ 有兑换的会员人数）"
+     ],
+     "ja": [
+      "会員あたり平均交換ポイント（÷ 交換のある会員数）",
+      "平均交換ポイント（÷ 交換のある会員数）",
+      "一人あたり交換ポイント（÷ 交換のある会員数）"
+     ],
+     "ko": [
+      "회원당 평균 교환 포인트（÷ 교환한 회원 수）",
+      "평균 교환 포인트（÷ 교환한 회원 수）",
+      "1인당 교환 포인트（÷ 교환한 회원 수）"
+     ],
+     "es": [
+      "Puntos Canjeados Promedio por Miembro (÷ Miembros con Canjes",
+      "Promedio de Puntos Canjeados por Miembro (÷ Miembros con Can",
+      "Puntos Canjeados por Miembro (÷ Miembros con Canjes)"
+     ],
+     "de": [
+      "Durchschnittlich eingelöste Punkte pro Mitglied (÷ Mitgliede",
+      "Durchschnittliche eingelöste Punkte pro Mitglied (÷ Mitglied",
+      "Eingelöste Punkte pro Mitglied (÷ Mitglieder mit Einlösungen"
+     ],
+     "fr": [
+      "Points Échangés Moyens par Membre (÷ Membres avec Échanges)",
+      "Moyenne des Points Échangés par Membre (÷ Membres avec Échan",
+      "Points Échangés par Membre (÷ Membres avec Échanges)"
+     ],
+     "pt": [
+      "Pontos Resgatados Médios por Membro (÷ Membros com Resgates)",
+      "Média de Pontos Resgatados por Membro (÷ Membros com Resgate",
+      "Pontos Resgatados por Membro (÷ Membros com Resgates)"
+     ],
+     "th": [
+      "คะแนนที่แลกเฉลี่ยต่อสมาชิก (÷ สมาชิกที่มีการแลก)",
+      "คะแนนแลกเฉลี่ยต่อสมาชิก (÷ สมาชิกที่มีการแลก)",
+      "คะแนนที่แลกต่อสมาชิก (÷ สมาชิกที่มีการแลก)"
+     ],
+     "vi": [
+      "Điểm Đã Đổi Trung Bình trên Thành Viên (÷ Thành Viên có Đổi)",
+      "Điểm Đổi Trung Bình trên Thành Viên (÷ Thành Viên có Đổi)",
+      "Điểm Đã Đổi trên Thành Viên (÷ Thành Viên có Đổi)"
+     ],
+     "id": [
+      "Poin Ditukar Rata-rata per Anggota (÷ Anggota dengan Penukar",
+      "Rata-rata Poin Ditukar per Anggota (÷ Anggota dengan Penukar",
+      "Poin Ditukar per Anggota (÷ Anggota dengan Penukaran)"
+     ]
+    },
+    "term:人均兑换积分": {
+     "en": [
+      "Average Redeemed Points per Member",
+      "Average Points Redeemed per Member",
+      "Redeemed Points per Member"
+     ],
+     "zh": [
+      "人均兑换积分",
+      "人均兑换积分额",
+      "会员人均兑换积分"
+     ],
+     "ja": [
+      "会員あたり平均交換ポイント",
+      "平均交換ポイント",
+      "一人あたり交換ポイント"
+     ],
+     "ko": [
+      "회원당 평균 교환 포인트",
+      "평균 교환 포인트",
+      "1인당 교환 포인트"
+     ],
+     "es": [
+      "Puntos Canjeados Promedio por Miembro",
+      "Promedio de Puntos Canjeados por Miembro",
+      "Puntos Canjeados por Miembro"
+     ],
+     "de": [
+      "Durchschnittlich eingelöste Punkte pro Mitglied",
+      "Durchschnittliche eingelöste Punkte pro Mitglied",
+      "Eingelöste Punkte pro Mitglied"
+     ],
+     "fr": [
+      "Points Échangés Moyens par Membre",
+      "Moyenne des Points Échangés par Membre",
+      "Points Échangés par Membre"
+     ],
+     "pt": [
+      "Pontos Resgatados Médios por Membro",
+      "Média de Pontos Resgatados por Membro",
+      "Pontos Resgatados por Membro"
+     ],
+     "th": [
+      "คะแนนที่แลกเฉลี่ยต่อสมาชิก",
+      "คะแนนแลกเฉลี่ยต่อสมาชิก",
+      "คะแนนที่แลกต่อสมาชิก"
+     ],
+     "vi": [
+      "Điểm Đã Đổi Trung Bình trên Thành Viên",
+      "Điểm Đổi Trung Bình trên Thành Viên",
+      "Điểm Đã Đổi trên Thành Viên"
+     ],
+     "id": [
+      "Poin Ditukar Rata-rata per Anggota",
+      "Rata-rata Poin Ditukar per Anggota",
+      "Poin Ditukar per Anggota"
+     ]
+    },
+    "term:人均兑换": {
+     "en": [
+      "Average Redemption per Member",
+      "Redemption per Member",
+      "Average Redemptions per Member"
+     ],
+     "zh": [
+      "人均兑换",
+      "人均兑换量",
+      "会员人均兑换"
+     ],
+     "ja": [
+      "会員あたり平均交換",
+      "平均交換",
+      "一人あたり交換"
+     ],
+     "ko": [
+      "회원당 평균 교환",
+      "평균 교환",
+      "1인당 교환"
+     ],
+     "es": [
+      "Canje Promedio por Miembro",
+      "Canje por Miembro",
+      "Canjes Promedio por Miembro"
+     ],
+     "de": [
+      "Durchschnittliche Einlösung pro Mitglied",
+      "Einlösung pro Mitglied",
+      "Durchschnittliche Einlösungen pro Mitglied"
+     ],
+     "fr": [
+      "Échange Moyen par Membre",
+      "Échange par Membre",
+      "Échanges Moyens par Membre"
+     ],
+     "pt": [
+      "Resgate Médio por Membro",
+      "Resgate por Membro",
+      "Resgates Médios por Membro"
+     ],
+     "th": [
+      "การแลกเฉลี่ยต่อสมาชิก",
+      "การแลกต่อสมาชิก",
+      "จำนวนแลกเฉลี่ยต่อสมาชิก"
+     ],
+     "vi": [
+      "Đổi Trung Bình trên Thành Viên",
+      "Đổi trên Thành Viên",
+      "Số Lần Đổi Trung Bình trên Thành Viên"
+     ],
+     "id": [
+      "Penukaran Rata-rata per Anggota",
+      "Penukaran per Anggota",
+      "Rata-rata Penukaran per Anggota"
+     ]
+    },
+    "describe:scenario": {
+     "en": [
+      "Member points earning and redemption, and order amounts for members at each tier."
+     ]
+    }
+   },
+   "src": {
+    "scenario": "会员积分",
+    "trigger:积分兑换量": "积分兑换量",
+    "trigger:人均订单金额": "人均订单金额",
+    "trigger:人均消费": "人均消费",
+    "term:会员": "会员",
+    "term:会员名单": "会员名单",
+    "term:用户": "用户",
+    "term:积分流水": "积分流水",
+    "term:积分记录": "积分记录",
+    "term:兑换积分合计": "兑换积分合计",
+    "term:人均订单金额（÷ 有订单的会员人数）": "人均订单金额（÷ 有订单的会员人数）",
+    "term:人均兑换积分（÷ 有兑换的会员人数）": "人均兑换积分（÷ 有兑换的会员人数）",
+    "term:人均兑换积分": "人均兑换积分",
+    "term:人均兑换": "人均兑换",
+    "describe:scenario": "会员积分的获得与兑换、各等级会员的订单金额。"
+   }
+  },
+  "xhs_kol": {
+   "langs": [
+    "en",
+    "zh",
+    "ja",
+    "ko",
+    "es",
+    "de",
+    "fr",
+    "pt",
+    "th",
+    "vi",
+    "id"
+   ],
+   "at": 1792365571517,
+   "items": {
+    "scenario": {
+     "en": [
+      "Xiaohongshu influencer seeding",
+      "Xiaohongshu KOL seeding",
+      "Xiaohongshu creator seeding"
+     ],
+     "zh": [
+      "小红书达人种草",
+      "小红书种草",
+      "达人种草"
+     ],
+     "ja": [
+      "小紅書インフルエンサーシーディング",
+      "小紅書KOLシーディング",
+      "小紅書クリエイターシーディング"
+     ],
+     "ko": [
+      "샤오홍슈 인플루언서 시딩",
+      "샤오홍슈 KOL 시딩",
+      "샤오홍슈 크리에이터 시딩"
+     ],
+     "es": [
+      "seeding de influencers en Xiaohongshu",
+      "seeding de KOL en Xiaohongshu",
+      "seeding de creadores en Xiaohongshu"
+     ],
+     "de": [
+      "Xiaohongshu-Influencer-Seeding",
+      "Xiaohongshu-KOL-Seeding",
+      "Xiaohongshu-Creator-Seeding"
+     ],
+     "fr": [
+      "seeding d'influenceurs sur Xiaohongshu",
+      "seeding de KOL sur Xiaohongshu",
+      "seeding de créateurs sur Xiaohongshu"
+     ],
+     "pt": [
+      "seeding de influenciadores no Xiaohongshu",
+      "seeding de KOL no Xiaohongshu",
+      "seeding de criadores no Xiaohongshu"
+     ],
+     "th": [
+      "การทำ seeding โดยอินฟลูเอนเซอร์บน Xiaohongshu",
+      "การทำ seeding โดย KOL บน Xiaohongshu",
+      "การทำ seeding โดยครีเอเตอร์บน Xiaohongshu"
+     ],
+     "vi": [
+      "seeding influencer trên Xiaohongshu",
+      "seeding KOL trên Xiaohongshu",
+      "seeding creator trên Xiaohongshu"
+     ],
+     "id": [
+      "seeding influencer di Xiaohongshu",
+      "seeding KOL di Xiaohongshu",
+      "seeding kreator di Xiaohongshu"
+     ]
+    },
+    "trigger:小红书": {
+     "en": [
+      "Xiaohongshu",
+      "RED",
+      "Little Red Book"
+     ],
+     "zh": [
+      "小红书"
+     ],
+     "ja": [
+      "小紅書",
+      "RED",
+      "リトルレッドブック"
+     ],
+     "ko": [
+      "샤오홍슈",
+      "RED",
+      "리틀 레드 북"
+     ],
+     "es": [
+      "Xiaohongshu",
+      "RED",
+      "Little Red Book"
+     ],
+     "de": [
+      "Xiaohongshu",
+      "RED",
+      "Little Red Book"
+     ],
+     "fr": [
+      "Xiaohongshu",
+      "RED",
+      "Little Red Book"
+     ],
+     "pt": [
+      "Xiaohongshu",
+      "RED",
+      "Little Red Book"
+     ],
+     "th": [
+      "Xiaohongshu",
+      "RED",
+      "Little Red Book"
+     ],
+     "vi": [
+      "Xiaohongshu",
+      "RED",
+      "Little Red Book"
+     ],
+     "id": [
+      "Xiaohongshu",
+      "RED",
+      "Little Red Book"
+     ]
+    },
+    "trigger:达人": {
+     "en": [
+      "influencer",
+      "KOL",
+      "creator"
+     ],
+     "zh": [
+      "达人",
+      "KOL",
+      "创作者"
+     ],
+     "ja": [
+      "インフルエンサー",
+      "KOL",
+      "クリエイター"
+     ],
+     "ko": [
+      "인플루언서",
+      "KOL",
+      "크리에이터"
+     ],
+     "es": [
+      "influencer",
+      "KOL",
+      "creador"
+     ],
+     "de": [
+      "Influencer",
+      "KOL",
+      "Creator"
+     ],
+     "fr": [
+      "influenceur",
+      "KOL",
+      "créateur"
+     ],
+     "pt": [
+      "influenciador",
+      "KOL",
+      "criador"
+     ],
+     "th": [
+      "อินฟลูเอนเซอร์",
+      "KOL",
+      "ครีเอเตอร์"
+     ],
+     "vi": [
+      "influencer",
+      "KOL",
+      "creator"
+     ],
+     "id": [
+      "influencer",
+      "KOL",
+      "kreator"
+     ]
+    },
+    "trigger:种草": {
+     "en": [
+      "seeding",
+      "product seeding",
+      "recommendation seeding"
+     ],
+     "zh": [
+      "种草",
+      "产品种草",
+      "推荐种草"
+     ],
+     "ja": [
+      "シーディング",
+      "製品シーディング",
+      "おすすめシーディング"
+     ],
+     "ko": [
+      "시딩",
+      "제품 시딩",
+      "추천 시딩"
+     ],
+     "es": [
+      "seeding",
+      "seeding de producto",
+      "seeding de recomendación"
+     ],
+     "de": [
+      "Seeding",
+      "Produkt-Seeding",
+      "Empfehlungs-Seeding"
+     ],
+     "fr": [
+      "seeding",
+      "seeding de produit",
+      "seeding de recommandation"
+     ],
+     "pt": [
+      "seeding",
+      "seeding de produto",
+      "seeding de recomendação"
+     ],
+     "th": [
+      "seeding",
+      "การ seeding สินค้า",
+      "การ seeding แนะนำ"
+     ],
+     "vi": [
+      "seeding",
+      "seeding sản phẩm",
+      "seeding giới thiệu"
+     ],
+     "id": [
+      "seeding",
+      "seeding produk",
+      "seeding rekomendasi"
+     ]
+    },
+    "term:博主": {
+     "en": [
+      "blogger",
+      "influencer",
+      "creator"
+     ],
+     "zh": [
+      "博主",
+      "达人",
+      "创作者"
+     ],
+     "ja": [
+      "ブロガー",
+      "インフルエンサー",
+      "クリエイター"
+     ],
+     "ko": [
+      "블로거",
+      "인플루언서",
+      "크리에이터"
+     ],
+     "es": [
+      "blogger",
+      "influencer",
+      "creador"
+     ],
+     "de": [
+      "Blogger",
+      "Influencer",
+      "Creator"
+     ],
+     "fr": [
+      "blogueur",
+      "influenceur",
+      "créateur"
+     ],
+     "pt": [
+      "blogueiro",
+      "influenciador",
+      "criador"
+     ],
+     "th": [
+      "บล็อกเกอร์",
+      "อินฟลูเอนเซอร์",
+      "ครีเอเตอร์"
+     ],
+     "vi": [
+      "blogger",
+      "influencer",
+      "creator"
+     ],
+     "id": [
+      "blogger",
+      "influencer",
+      "kreator"
+     ]
+    },
+    "term:笔记": {
+     "en": [
+      "note",
+      "post",
+      "article"
+     ],
+     "zh": [
+      "笔记",
+      "帖子",
+      "文章"
+     ],
+     "ja": [
+      "ノート",
+      "投稿",
+      "記事"
+     ],
+     "ko": [
+      "노트",
+      "게시물",
+      "아티클"
+     ],
+     "es": [
+      "nota",
+      "publicación",
+      "artículo"
+     ],
+     "de": [
+      "Notiz",
+      "Beitrag",
+      "Artikel"
+     ],
+     "fr": [
+      "note",
+      "publication",
+      "article"
+     ],
+     "pt": [
+      "nota",
+      "publicação",
+      "artigo"
+     ],
+     "th": [
+      "โน้ต",
+      "โพสต์",
+      "บทความ"
+     ],
+     "vi": [
+      "ghi chú",
+      "bài đăng",
+      "bài viết"
+     ],
+     "id": [
+      "catatan",
+      "postingan",
+      "artikel"
+     ]
+    },
+    "term:曝光": {
+     "en": [
+      "impression",
+      "exposure",
+      "reach"
+     ],
+     "zh": [
+      "曝光",
+      "曝光量",
+      "触达"
+     ],
+     "ja": [
+      "インプレッション",
+      "露出",
+      "リーチ"
+     ],
+     "ko": [
+      "노출",
+      "임프레션",
+      "도달"
+     ],
+     "es": [
+      "impresión",
+      "exposición",
+      "alcance"
+     ],
+     "de": [
+      "Impression",
+      "Exposure",
+      "Reichweite"
+     ],
+     "fr": [
+      "impression",
+      "exposition",
+      "portée"
+     ],
+     "pt": [
+      "impressão",
+      "exposição",
+      "alcance"
+     ],
+     "th": [
+      "การแสดงผล",
+      "การเปิดรับ",
+      "การเข้าถึง"
+     ],
+     "vi": [
+      "hiển thị",
+      "tiếp xúc",
+      "tiếp cận"
+     ],
+     "id": [
+      "impresi",
+      "eksposur",
+      "jangkauan"
+     ]
+    },
+    "term:互动": {
+     "en": [
+      "engagement",
+      "interaction",
+      "interactions"
+     ],
+     "zh": [
+      "互动",
+      "互动量",
+      "交互"
+     ],
+     "ja": [
+      "エンゲージメント",
+      "インタラクション",
+      "交流"
+     ],
+     "ko": [
+      "참여",
+      "인게이지먼트",
+      "상호작용"
+     ],
+     "es": [
+      "engagement",
+      "interacción",
+      "interacciones"
+     ],
+     "de": [
+      "Engagement",
+      "Interaktion",
+      "Interaktionen"
+     ],
+     "fr": [
+      "engagement",
+      "interaction",
+      "interactions"
+     ],
+     "pt": [
+      "engajamento",
+      "interação",
+      "interações"
+     ],
+     "th": [
+      "การมีส่วนร่วม",
+      "การโต้ตอบ",
+      "การปฏิสัมพันธ์"
+     ],
+     "vi": [
+      "tương tác"
+     ],
+     "id": [
+      "engagement",
+      "interaksi"
+     ]
+    },
+    "term:成交": {
+     "en": [
+      "conversion",
+      "sale",
+      "transaction"
+     ],
+     "zh": [
+      "成交",
+      "转化",
+      "交易"
+     ],
+     "ja": [
+      "コンバージョン",
+      "成約",
+      "取引"
+     ],
+     "ko": [
+      "전환",
+      "판매",
+      "거래"
+     ],
+     "es": [
+      "conversión",
+      "venta",
+      "transacción"
+     ],
+     "de": [
+      "Conversion",
+      "Verkauf",
+      "Transaktion"
+     ],
+     "fr": [
+      "conversion",
+      "vente",
+      "transaction"
+     ],
+     "pt": [
+      "conversão",
+      "venda",
+      "transação"
+     ],
+     "th": [
+      "การแปลง",
+      "การขาย",
+      "ธุรกรรม"
+     ],
+     "vi": [
+      "chuyển đổi",
+      "bán hàng",
+      "giao dịch"
+     ],
+     "id": [
+      "konversi",
+      "penjualan",
+      "transaksi"
+     ]
+    },
+    "describe:scenario": {
+     "en": [
+      "Recap of Xiaohongshu influencer seeding campaign: each influencer's note impressions, engagement, and resulting conversions."
+     ]
+    }
+   },
+   "src": {
+    "scenario": "小红书达人种草",
+    "trigger:小红书": "小红书",
+    "trigger:达人": "达人",
+    "trigger:种草": "种草",
+    "term:博主": "博主",
+    "term:笔记": "笔记",
+    "term:曝光": "曝光",
+    "term:互动": "互动",
+    "term:成交": "成交",
+    "describe:scenario": "小红书达人种草投放的复盘：每个达人的笔记曝光、互动和带来的成交。"
+   }
+  },
+  "member_repurchase": {
+   "langs": [
+    "en",
+    "zh",
+    "ja",
+    "ko",
+    "es",
+    "de",
+    "fr",
+    "pt",
+    "th",
+    "vi",
+    "id"
+   ],
+   "at": 1792365575215,
+   "items": {
+    "scenario": {
+     "en": [
+      "Member repurchase",
+      "Member repeat purchase"
+     ],
+     "zh": [
+      "会员复购"
+     ],
+     "ja": [
+      "会員リピート購入",
+      "会員再購入"
+     ],
+     "ko": [
+      "회원 재구매"
+     ],
+     "es": [
+      "Recompra de miembros",
+      "Recompra de socios"
+     ],
+     "de": [
+      "Mitglieder-Wiederkauf",
+      "Mitglieder-Nachkauf"
+     ],
+     "fr": [
+      "Rachat des membres",
+      "Réachat des membres"
+     ],
+     "pt": [
+      "Recompra de membros"
+     ],
+     "th": [
+      "การซื้อซ้ำของสมาชิก"
+     ],
+     "vi": [
+      "Mua lại của thành viên"
+     ],
+     "id": [
+      "Pembelian ulang anggota"
+     ]
+    },
+    "trigger:复购": {
+     "en": [
+      "Repurchase",
+      "Repeat purchase"
+     ],
+     "zh": [
+      "复购"
+     ],
+     "ja": [
+      "リピート購入",
+      "再購入"
+     ],
+     "ko": [
+      "재구매"
+     ],
+     "es": [
+      "Recompra"
+     ],
+     "de": [
+      "Wiederkauf",
+      "Nachkauf"
+     ],
+     "fr": [
+      "Rachat",
+      "Réachat"
+     ],
+     "pt": [
+      "Recompra"
+     ],
+     "th": [
+      "การซื้อซ้ำ"
+     ],
+     "vi": [
+      "Mua lại"
+     ],
+     "id": [
+      "Pembelian ulang"
+     ]
+    },
+    "trigger:回购": {
+     "en": [
+      "Buyback",
+      "Repurchase"
+     ],
+     "zh": [
+      "回购"
+     ],
+     "ja": [
+      "買い戻し",
+      "再購入"
+     ],
+     "ko": [
+      "재구매",
+      "환매"
+     ],
+     "es": [
+      "Recompra"
+     ],
+     "de": [
+      "Rückkauf"
+     ],
+     "fr": [
+      "Rachat"
+     ],
+     "pt": [
+      "Recompra"
+     ],
+     "th": [
+      "การซื้อคืน"
+     ],
+     "vi": [
+      "Mua lại"
+     ],
+     "id": [
+      "Pembelian kembali"
+     ]
+    },
+    "trigger:老客": {
+     "en": [
+      "Existing customer",
+      "Returning customer"
+     ],
+     "zh": [
+      "老客"
+     ],
+     "ja": [
+      "既存顧客",
+      "リピーター"
+     ],
+     "ko": [
+      "기존 고객",
+      "재방문 고객"
+     ],
+     "es": [
+      "Cliente existente",
+      "Cliente recurrente"
+     ],
+     "de": [
+      "Bestandskunde",
+      "Wiederkäufer"
+     ],
+     "fr": [
+      "Client existant",
+      "Client fidèle"
+     ],
+     "pt": [
+      "Cliente existente",
+      "Cliente recorrente"
+     ],
+     "th": [
+      "ลูกค้าเดิม",
+      "ลูกค้าประจำ"
+     ],
+     "vi": [
+      "Khách hàng cũ",
+      "Khách hàng quay lại"
+     ],
+     "id": [
+      "Pelanggan lama",
+      "Pelanggan tetap"
+     ]
+    },
+    "term:会员订单": {
+     "en": [
+      "Member order",
+      "Membership order"
+     ],
+     "zh": [
+      "会员订单"
+     ],
+     "ja": [
+      "会員注文"
+     ],
+     "ko": [
+      "회원 주문"
+     ],
+     "es": [
+      "Pedido de miembro",
+      "Pedido de socio"
+     ],
+     "de": [
+      "Mitgliederbestellung"
+     ],
+     "fr": [
+      "Commande de membre"
+     ],
+     "pt": [
+      "Pedido de membro"
+     ],
+     "th": [
+      "คำสั่งซื้อสมาชิก"
+     ],
+     "vi": [
+      "Đơn hàng thành viên"
+     ],
+     "id": [
+      "Pesanan anggota"
+     ]
+    },
+    "term:复购率": {
+     "en": [
+      "Repurchase rate",
+      "Repeat purchase rate"
+     ],
+     "zh": [
+      "复购率"
+     ],
+     "ja": [
+      "リピート率",
+      "再購入率"
+     ],
+     "ko": [
+      "재구매율"
+     ],
+     "es": [
+      "Tasa de recompra"
+     ],
+     "de": [
+      "Wiederkaufrate",
+      "Nachkaufrate"
+     ],
+     "fr": [
+      "Taux de rachat",
+      "Taux de réachat"
+     ],
+     "pt": [
+      "Taxa de recompra"
+     ],
+     "th": [
+      "อัตราการซื้อซ้ำ"
+     ],
+     "vi": [
+      "Tỷ lệ mua lại"
+     ],
+     "id": [
+      "Tingkat pembelian ulang"
+     ]
+    },
+    "term:客单价": {
+     "en": [
+      "Average order value",
+      "AOV"
+     ],
+     "zh": [
+      "客单价"
+     ],
+     "ja": [
+      "客単価"
+     ],
+     "ko": [
+      "객단가"
+     ],
+     "es": [
+      "Valor medio del pedido",
+      "Ticket medio"
+     ],
+     "de": [
+      "Durchschnittlicher Bestellwert"
+     ],
+     "fr": [
+      "Panier moyen",
+      "Valeur moyenne de commande"
+     ],
+     "pt": [
+      "Ticket médio",
+      "Valor médio do pedido"
+     ],
+     "th": [
+      "มูลค่าคำสั่งซื้อเฉลี่ย"
+     ],
+     "vi": [
+      "Giá trị đơn hàng trung bình"
+     ],
+     "id": [
+      "Nilai pesanan rata-rata"
+     ]
+    },
+    "term:会员等级": {
+     "en": [
+      "Member tier",
+      "Membership level"
+     ],
+     "zh": [
+      "会员等级"
+     ],
+     "ja": [
+      "会員ランク",
+      "会員レベル"
+     ],
+     "ko": [
+      "회원 등급"
+     ],
+     "es": [
+      "Nivel de miembro",
+      "Nivel de socio"
+     ],
+     "de": [
+      "Mitgliederstufe",
+      "Mitgliederlevel"
+     ],
+     "fr": [
+      "Niveau de membre"
+     ],
+     "pt": [
+      "Nível de membro"
+     ],
+     "th": [
+      "ระดับสมาชิก"
+     ],
+     "vi": [
+      "Cấp độ thành viên"
+     ],
+     "id": [
+      "Tingkat anggota"
+     ]
+    },
+    "describe:scenario": {
+     "en": [
+      "View repurchase rate and average order value by member tier."
+     ]
+    }
+   },
+   "src": {
+    "scenario": "会员复购",
+    "trigger:复购": "复购",
+    "trigger:回购": "回购",
+    "trigger:老客": "老客",
+    "term:会员订单": "会员订单",
+    "term:复购率": "复购率",
+    "term:客单价": "客单价",
+    "term:会员等级": "会员等级",
+    "describe:scenario": "按会员等级看复购率和客单价。"
+   }
+  },
+  "google_search": {
+   "langs": [
+    "en",
+    "zh",
+    "ja",
+    "ko",
+    "es",
+    "de",
+    "fr",
+    "pt",
+    "th",
+    "vi",
+    "id"
+   ],
+   "at": 1792365578384,
+   "items": {
+    "scenario": {
+     "en": [
+      "Google Search Ads",
+      "Search Ads"
+     ],
+     "zh": [
+      "Google 搜索广告",
+      "搜索广告"
+     ],
+     "ja": [
+      "Google 検索広告",
+      "検索広告"
+     ],
+     "ko": [
+      "Google 검색 광고",
+      "검색 광고"
+     ],
+     "es": [
+      "Google Search Ads",
+      "Anuncios de búsqueda de Google"
+     ],
+     "de": [
+      "Google Search Ads",
+      "Google Suchanzeigen"
+     ],
+     "fr": [
+      "Google Search Ads",
+      "Annonces Google Search"
+     ],
+     "pt": [
+      "Google Search Ads",
+      "Anúncios de pesquisa do Google"
+     ],
+     "th": [
+      "Google Search Ads",
+      "โฆษณาค้นหา Google"
+     ],
+     "vi": [
+      "Google Search Ads",
+      "Quảng cáo tìm kiếm Google"
+     ],
+     "id": [
+      "Google Search Ads",
+      "Iklan Penelusuran Google"
+     ]
+    },
+    "trigger:搜索广告": {
+     "en": [
+      "Search Ads"
+     ],
+     "zh": [
+      "搜索广告"
+     ],
+     "ja": [
+      "検索広告"
+     ],
+     "ko": [
+      "검색 광고"
+     ],
+     "es": [
+      "Anuncios de búsqueda"
+     ],
+     "de": [
+      "Suchanzeigen"
+     ],
+     "fr": [
+      "Annonces Search"
+     ],
+     "pt": [
+      "Anúncios de pesquisa"
+     ],
+     "th": [
+      "โฆษณาค้นหา"
+     ],
+     "vi": [
+      "Quảng cáo tìm kiếm"
+     ],
+     "id": [
+      "Iklan Penelusuran"
+     ]
+    },
+    "trigger:关键词": {
+     "en": [
+      "Keyword"
+     ],
+     "zh": [
+      "关键词"
+     ],
+     "ja": [
+      "キーワード"
+     ],
+     "ko": [
+      "키워드"
+     ],
+     "es": [
+      "Palabra clave"
+     ],
+     "de": [
+      "Keyword"
+     ],
+     "fr": [
+      "Mot clé"
+     ],
+     "pt": [
+      "Palavra-chave"
+     ],
+     "th": [
+      "คีย์เวิร์ด"
+     ],
+     "vi": [
+      "Từ khóa"
+     ],
+     "id": [
+      "Kata kunci"
+     ]
+    },
+    "term:搜索广告系列": {
+     "en": [
+      "Search campaign"
+     ],
+     "zh": [
+      "搜索广告系列"
+     ],
+     "ja": [
+      "検索キャンペーン"
+     ],
+     "ko": [
+      "검색 캠페인"
+     ],
+     "es": [
+      "Campaña de búsqueda"
+     ],
+     "de": [
+      "Suchkampagne"
+     ],
+     "fr": [
+      "Campagne Search"
+     ],
+     "pt": [
+      "Campanha de pesquisa"
+     ],
+     "th": [
+      "แคมเปญค้นหา"
+     ],
+     "vi": [
+      "Chiến dịch tìm kiếm"
+     ],
+     "id": [
+      "Kampanye Penelusuran"
+     ]
+    },
+    "term:花费": {
+     "en": [
+      "Cost"
+     ],
+     "zh": [
+      "花费"
+     ],
+     "ja": [
+      "費用"
+     ],
+     "ko": [
+      "비용"
+     ],
+     "es": [
+      "Costo"
+     ],
+     "de": [
+      "Kosten"
+     ],
+     "fr": [
+      "Coût"
+     ],
+     "pt": [
+      "Custo"
+     ],
+     "th": [
+      "ค่าใช้จ่าย"
+     ],
+     "vi": [
+      "Chi phí"
+     ],
+     "id": [
+      "Biaya"
+     ]
+    },
+    "term:转化": {
+     "en": [
+      "Conversion"
+     ],
+     "zh": [
+      "转化"
+     ],
+     "ja": [
+      "コンバージョン"
+     ],
+     "ko": [
+      "전환"
+     ],
+     "es": [
+      "Conversión"
+     ],
+     "de": [
+      "Conversion"
+     ],
+     "fr": [
+      "Conversion"
+     ],
+     "pt": [
+      "Conversão"
+     ],
+     "th": [
+      "Conversion"
+     ],
+     "vi": [
+      "Chuyển đổi"
+     ],
+     "id": [
+      "Konversi"
+     ]
+    },
+    "term:CPA": {
+     "en": [
+      "CPA"
+     ],
+     "zh": [
+      "CPA"
+     ],
+     "ja": [
+      "CPA"
+     ],
+     "ko": [
+      "CPA"
+     ],
+     "es": [
+      "CPA"
+     ],
+     "de": [
+      "CPA"
+     ],
+     "fr": [
+      "CPA"
+     ],
+     "pt": [
+      "CPA"
+     ],
+     "th": [
+      "CPA"
+     ],
+     "vi": [
+      "CPA"
+     ],
+     "id": [
+      "CPA"
+     ]
+    },
+    "term:点击": {
+     "en": [
+      "Click"
+     ],
+     "zh": [
+      "点击"
+     ],
+     "ja": [
+      "クリック"
+     ],
+     "ko": [
+      "클릭"
+     ],
+     "es": [
+      "Clic"
+     ],
+     "de": [
+      "Klick"
+     ],
+     "fr": [
+      "Clic"
+     ],
+     "pt": [
+      "Clique"
+     ],
+     "th": [
+      "คลิก"
+     ],
+     "vi": [
+      "Nhấp"
+     ],
+     "id": [
+      "Klik"
+     ]
+    },
+    "describe:scenario": {
+     "en": [
+      "Google Ads search campaigns' daily cost, conversions, and keyword performance."
+     ]
+    }
+   },
+   "src": {
+    "scenario": "Google 搜索广告",
+    "trigger:搜索广告": "搜索广告",
+    "trigger:关键词": "关键词",
+    "term:搜索广告系列": "搜索广告系列",
+    "term:花费": "花费",
+    "term:转化": "转化",
+    "term:CPA": "CPA",
+    "term:点击": "点击",
+    "describe:scenario": "Google Ads 搜索广告系列每天的花费、转化和关键词表现。"
+   }
+  },
+  "shopify_orders": {
+   "langs": [
+    "en",
+    "zh",
+    "ja",
+    "ko",
+    "es",
+    "de",
+    "fr",
+    "pt",
+    "th",
+    "vi",
+    "id"
+   ],
+   "at": 1792365580752,
+   "items": {
+    "scenario": {
+     "en": [
+      "Store orders"
+     ],
+     "zh": [
+      "店铺订单"
+     ],
+     "ja": [
+      "ストア注文"
+     ],
+     "ko": [
+      "스토어 주문"
+     ],
+     "es": [
+      "Pedidos de la tienda"
+     ],
+     "de": [
+      "Shop-Bestellungen"
+     ],
+     "fr": [
+      "Commandes de la boutique"
+     ],
+     "pt": [
+      "Pedidos da loja"
+     ],
+     "th": [
+      "คำสั่งซื้อของร้านค้า"
+     ],
+     "vi": [
+      "Đơn hàng cửa hàng"
+     ],
+     "id": [
+      "Pesanan toko"
+     ]
+    },
+    "trigger:订单": {
+     "en": [
+      "Orders"
+     ],
+     "zh": [
+      "订单"
+     ],
+     "ja": [
+      "注文"
+     ],
+     "ko": [
+      "주문"
+     ],
+     "es": [
+      "Pedidos"
+     ],
+     "de": [
+      "Bestellungen"
+     ],
+     "fr": [
+      "Commandes"
+     ],
+     "pt": [
+      "Pedidos"
+     ],
+     "th": [
+      "คำสั่งซื้อ"
+     ],
+     "vi": [
+      "Đơn hàng"
+     ],
+     "id": [
+      "Pesanan"
+     ]
+    },
+    "trigger:客单价": {
+     "en": [
+      "Average order value",
+      "AOV"
+     ],
+     "zh": [
+      "客单价"
+     ],
+     "ja": [
+      "平均注文単価",
+      "客単価"
+     ],
+     "ko": [
+      "평균 주문 금액",
+      "객단가"
+     ],
+     "es": [
+      "Valor medio del pedido",
+      "Ticket medio"
+     ],
+     "de": [
+      "Durchschnittlicher Bestellwert",
+      "Bestellwert"
+     ],
+     "fr": [
+      "Panier moyen",
+      "Valeur moyenne des commandes"
+     ],
+     "pt": [
+      "Valor médio do pedido",
+      "Ticket médio"
+     ],
+     "th": [
+      "มูลค่าคำสั่งซื้อเฉลี่ย"
+     ],
+     "vi": [
+      "Giá trị đơn hàng trung bình"
+     ],
+     "id": [
+      "Nilai pesanan rata-rata"
+     ]
+    },
+    "trigger:GMV": {
+     "en": [
+      "GMV"
+     ],
+     "zh": [
+      "GMV"
+     ],
+     "ja": [
+      "GMV"
+     ],
+     "ko": [
+      "GMV"
+     ],
+     "es": [
+      "GMV"
+     ],
+     "de": [
+      "GMV"
+     ],
+     "fr": [
+      "GMV"
+     ],
+     "pt": [
+      "GMV"
+     ],
+     "th": [
+      "GMV"
+     ],
+     "vi": [
+      "GMV"
+     ],
+     "id": [
+      "GMV"
+     ]
+    },
+    "term:订单数": {
+     "en": [
+      "Order count",
+      "Number of orders"
+     ],
+     "zh": [
+      "订单数"
+     ],
+     "ja": [
+      "注文数"
+     ],
+     "ko": [
+      "주문 수"
+     ],
+     "es": [
+      "Número de pedidos"
+     ],
+     "de": [
+      "Anzahl der Bestellungen",
+      "Bestellanzahl"
+     ],
+     "fr": [
+      "Nombre de commandes"
+     ],
+     "pt": [
+      "Número de pedidos"
+     ],
+     "th": [
+      "จำนวนคำสั่งซื้อ"
+     ],
+     "vi": [
+      "Số lượng đơn hàng"
+     ],
+     "id": [
+      "Jumlah pesanan"
+     ]
+    },
+    "term:销售额": {
+     "en": [
+      "Sales",
+      "Revenue"
+     ],
+     "zh": [
+      "销售额"
+     ],
+     "ja": [
+      "売上高",
+      "売上"
+     ],
+     "ko": [
+      "매출액",
+      "매출"
+     ],
+     "es": [
+      "Ventas",
+      "Ingresos"
+     ],
+     "de": [
+      "Umsatz",
+      "Verkäufe"
+     ],
+     "fr": [
+      "Ventes",
+      "Chiffre d'affaires"
+     ],
+     "pt": [
+      "Vendas",
+      "Receita"
+     ],
+     "th": [
+      "ยอดขาย"
+     ],
+     "vi": [
+      "Doanh số",
+      "Doanh thu"
+     ],
+     "id": [
+      "Penjualan",
+      "Pendapatan"
+     ]
+    },
+    "describe:scenario": {
+     "en": [
+      "The daily order count, average order value, and sales of a Shopify store."
+     ]
+    }
+   },
+   "src": {
+    "scenario": "店铺订单",
+    "trigger:订单": "订单",
+    "trigger:客单价": "客单价",
+    "trigger:GMV": "GMV",
+    "term:订单数": "订单数",
+    "term:销售额": "销售额",
+    "describe:scenario": "Shopify 店铺每天的订单数、客单价和销售额。"
+   }
+  },
+  "inventory": {
+   "langs": [
+    "en",
+    "zh",
+    "ja",
+    "ko",
+    "es",
+    "de",
+    "fr",
+    "pt",
+    "th",
+    "vi",
+    "id"
+   ],
+   "at": 1792365583885,
+   "items": {
+    "scenario": {
+     "en": [
+      "Inventory"
+     ],
+     "zh": [
+      "库存"
+     ],
+     "ja": [
+      "在庫"
+     ],
+     "ko": [
+      "재고"
+     ],
+     "es": [
+      "Inventario"
+     ],
+     "de": [
+      "Bestand"
+     ],
+     "fr": [
+      "Stock"
+     ],
+     "pt": [
+      "Estoque"
+     ],
+     "th": [
+      "สินค้าคงคลัง"
+     ],
+     "vi": [
+      "Tồn kho"
+     ],
+     "id": [
+      "Inventaris"
+     ]
+    },
+    "trigger:库存": {
+     "en": [
+      "Inventory"
+     ],
+     "zh": [
+      "库存"
+     ],
+     "ja": [
+      "在庫"
+     ],
+     "ko": [
+      "재고"
+     ],
+     "es": [
+      "Inventario"
+     ],
+     "de": [
+      "Bestand"
+     ],
+     "fr": [
+      "Stock"
+     ],
+     "pt": [
+      "Estoque"
+     ],
+     "th": [
+      "สินค้าคงคลัง"
+     ],
+     "vi": [
+      "Tồn kho"
+     ],
+     "id": [
+      "Inventaris"
+     ]
+    },
+    "trigger:缺货": {
+     "en": [
+      "Out of stock"
+     ],
+     "zh": [
+      "缺货"
+     ],
+     "ja": [
+      "在庫切れ"
+     ],
+     "ko": [
+      "품절"
+     ],
+     "es": [
+      "Agotado"
+     ],
+     "de": [
+      "Nicht auf Lager"
+     ],
+     "fr": [
+      "Rupture de stock"
+     ],
+     "pt": [
+      "Esgotado"
+     ],
+     "th": [
+      "สินค้าหมด"
+     ],
+     "vi": [
+      "Hết hàng"
+     ],
+     "id": [
+      "Stok habis"
+     ]
+    },
+    "trigger:SKU": {
+     "en": [
+      "SKU"
+     ],
+     "zh": [
+      "SKU"
+     ],
+     "ja": [
+      "SKU"
+     ],
+     "ko": [
+      "SKU"
+     ],
+     "es": [
+      "SKU"
+     ],
+     "de": [
+      "SKU"
+     ],
+     "fr": [
+      "SKU"
+     ],
+     "pt": [
+      "SKU"
+     ],
+     "th": [
+      "SKU"
+     ],
+     "vi": [
+      "SKU"
+     ],
+     "id": [
+      "SKU"
+     ]
+    },
+    "term:商品": {
+     "en": [
+      "Product"
+     ],
+     "zh": [
+      "商品"
+     ],
+     "ja": [
+      "商品"
+     ],
+     "ko": [
+      "상품"
+     ],
+     "es": [
+      "Producto"
+     ],
+     "de": [
+      "Produkt"
+     ],
+     "fr": [
+      "Produit"
+     ],
+     "pt": [
+      "Produto"
+     ],
+     "th": [
+      "สินค้า"
+     ],
+     "vi": [
+      "Sản phẩm"
+     ],
+     "id": [
+      "Produk"
+     ]
+    },
+    "term:配色": {
+     "en": [
+      "Colorway"
+     ],
+     "zh": [
+      "配色"
+     ],
+     "ja": [
+      "カラー"
+     ],
+     "ko": [
+      "컬러"
+     ],
+     "es": [
+      "Color"
+     ],
+     "de": [
+      "Farbe"
+     ],
+     "fr": [
+      "Couleur"
+     ],
+     "pt": [
+      "Cor"
+     ],
+     "th": [
+      "สี"
+     ],
+     "vi": [
+      "Màu"
+     ],
+     "id": [
+      "Warna"
+     ]
+    },
+    "term:可售库存": {
+     "en": [
+      "Available inventory"
+     ],
+     "zh": [
+      "可售库存"
+     ],
+     "ja": [
+      "販売可能在庫"
+     ],
+     "ko": [
+      "판매 가능 재고"
+     ],
+     "es": [
+      "Inventario disponible"
+     ],
+     "de": [
+      "Verfügbarer Bestand"
+     ],
+     "fr": [
+      "Stock disponible"
+     ],
+     "pt": [
+      "Estoque disponível"
+     ],
+     "th": [
+      "สินค้าคงคลังที่พร้อมขาย"
+     ],
+     "vi": [
+      "Tồn kho khả dụng"
+     ],
+     "id": [
+      "Inventaris tersedia"
+     ]
+    },
+    "describe:scenario": {
+     "en": [
+      "Available inventory and out-of-stock status for each product and colorway."
+     ]
+    }
+   },
+   "src": {
+    "scenario": "库存",
+    "trigger:库存": "库存",
+    "trigger:缺货": "缺货",
+    "trigger:SKU": "SKU",
+    "term:商品": "商品",
+    "term:配色": "配色",
+    "term:可售库存": "可售库存",
+    "describe:scenario": "各商品、各配色的可售库存与缺货情况。"
+   }
+  },
+  "live_commerce": {
+   "langs": [
+    "en",
+    "zh",
+    "ja",
+    "ko",
+    "es",
+    "de",
+    "fr",
+    "pt",
+    "th",
+    "vi",
+    "id"
+   ],
+   "at": 1792365587259,
+   "items": {
+    "scenario": {
+     "en": [
+      "Live commerce",
+      "Livestream selling"
+     ],
+     "zh": [
+      "直播带货"
+     ],
+     "ja": [
+      "ライブコマース",
+      "ライブ配信販売"
+     ],
+     "ko": [
+      "라이브 커머스",
+      "라이브 방송 판매"
+     ],
+     "es": [
+      "Comercio en vivo",
+      "Ventas en directo"
+     ],
+     "de": [
+      "Live-Commerce",
+      "Livestream-Verkauf"
+     ],
+     "fr": [
+      "Commerce en direct",
+      "Vente en livestream"
+     ],
+     "pt": [
+      "Comércio ao vivo",
+      "Vendas em live"
+     ],
+     "th": [
+      "ไลฟ์คอมเมิร์ซ",
+      "ขายผ่านไลฟ์"
+     ],
+     "vi": [
+      "Thương mại trực tiếp",
+      "Bán hàng qua livestream"
+     ],
+     "id": [
+      "Live commerce",
+      "Penjualan lewat siaran langsung"
+     ]
+    },
+    "trigger:直播": {
+     "en": [
+      "Livestream",
+      "Live"
+     ],
+     "zh": [
+      "直播"
+     ],
+     "ja": [
+      "ライブ配信",
+      "ライブ"
+     ],
+     "ko": [
+      "라이브 방송",
+      "라이브"
+     ],
+     "es": [
+      "Transmisión en vivo",
+      "Directo"
+     ],
+     "de": [
+      "Livestream",
+      "Live"
+     ],
+     "fr": [
+      "Livestream",
+      "Direct"
+     ],
+     "pt": [
+      "Transmissão ao vivo",
+      "Live"
+     ],
+     "th": [
+      "ไลฟ์สด",
+      "ไลฟ์"
+     ],
+     "vi": [
+      "Livestream",
+      "Phát trực tiếp"
+     ],
+     "id": [
+      "Siaran langsung",
+      "Live"
+     ]
+    },
+    "trigger:主播": {
+     "en": [
+      "Host",
+      "Streamer"
+     ],
+     "zh": [
+      "主播"
+     ],
+     "ja": [
+      "配信者",
+      "ホスト"
+     ],
+     "ko": [
+      "호스트",
+      "스트리머"
+     ],
+     "es": [
+      "Presentador",
+      "Streamer"
+     ],
+     "de": [
+      "Host",
+      "Streamer"
+     ],
+     "fr": [
+      "Animateur",
+      "Streamer"
+     ],
+     "pt": [
+      "Apresentador",
+      "Streamer"
+     ],
+     "th": [
+      "โฮสต์",
+      "สตรีมเมอร์"
+     ],
+     "vi": [
+      "Host",
+      "Streamer"
+     ],
+     "id": [
+      "Host",
+      "Streamer"
+     ]
+    },
+    "trigger:坑位费": {
+     "en": [
+      "Slot fee",
+      "Listing fee"
+     ],
+     "zh": [
+      "坑位费"
+     ],
+     "ja": [
+      "枠代",
+      "掲載料"
+     ],
+     "ko": [
+      "슬롯 비용",
+      "노출 수수료"
+     ],
+     "es": [
+      "Tarifa de espacio",
+      "Cuota de listado"
+     ],
+     "de": [
+      "Slot-Gebühr",
+      "Listen-Gebühr"
+     ],
+     "fr": [
+      "Frais d'emplacement",
+      "Frais de référencement"
+     ],
+     "pt": [
+      "Taxa de espaço",
+      "Taxa de listagem"
+     ],
+     "th": [
+      "ค่าสล็อต",
+      "ค่าลงสินค้า"
+     ],
+     "vi": [
+      "Phí vị trí",
+      "Phí niêm yết"
+     ],
+     "id": [
+      "Biaya slot",
+      "Biaya listing"
+     ]
+    },
+    "term:直播间": {
+     "en": [
+      "Livestream room",
+      "Live room"
+     ],
+     "zh": [
+      "直播间"
+     ],
+     "ja": [
+      "ライブ配信ルーム",
+      "ライブルーム"
+     ],
+     "ko": [
+      "라이브 방송룸",
+      "라이브룸"
+     ],
+     "es": [
+      "Sala de transmisión en vivo",
+      "Sala en vivo"
+     ],
+     "de": [
+      "Livestream-Raum",
+      "Live-Raum"
+     ],
+     "fr": [
+      "Salle de livestream",
+      "Salle live"
+     ],
+     "pt": [
+      "Sala de transmissão ao vivo",
+      "Sala ao vivo"
+     ],
+     "th": [
+      "ห้องไลฟ์สด",
+      "ห้องไลฟ์"
+     ],
+     "vi": [
+      "Phòng livestream",
+      "Phòng live"
+     ],
+     "id": [
+      "Ruang siaran langsung",
+      "Ruang live"
+     ]
+    },
+    "term:GMV": {
+     "en": [
+      "GMV"
+     ],
+     "zh": [
+      "GMV"
+     ],
+     "ja": [
+      "GMV"
+     ],
+     "ko": [
+      "GMV"
+     ],
+     "es": [
+      "GMV"
+     ],
+     "de": [
+      "GMV"
+     ],
+     "fr": [
+      "GMV"
+     ],
+     "pt": [
+      "GMV"
+     ],
+     "th": [
+      "GMV"
+     ],
+     "vi": [
+      "GMV"
+     ],
+     "id": [
+      "GMV"
+     ]
+    },
+    "term:订单数": {
+     "en": [
+      "Order count",
+      "Number of orders"
+     ],
+     "zh": [
+      "订单数"
+     ],
+     "ja": [
+      "注文数"
+     ],
+     "ko": [
+      "주문 수"
+     ],
+     "es": [
+      "Número de pedidos",
+      "Cantidad de pedidos"
+     ],
+     "de": [
+      "Bestellanzahl",
+      "Anzahl der Bestellungen"
+     ],
+     "fr": [
+      "Nombre de commandes"
+     ],
+     "pt": [
+      "Número de pedidos",
+      "Quantidade de pedidos"
+     ],
+     "th": [
+      "จำนวนคำสั่งซื้อ"
+     ],
+     "vi": [
+      "Số đơn hàng"
+     ],
+     "id": [
+      "Jumlah pesanan"
+     ]
+    },
+    "describe:scenario": {
+     "en": [
+      "GMV, slot fees, and orders for each host in Douyin livestream rooms."
+     ]
+    }
+   },
+   "src": {
+    "scenario": "直播带货",
+    "trigger:直播": "直播",
+    "trigger:主播": "主播",
+    "trigger:坑位费": "坑位费",
+    "term:直播间": "直播间",
+    "term:GMV": "GMV",
+    "term:订单数": "订单数",
+    "describe:scenario": "抖音直播间各主播的带货 GMV、坑位费和订单。"
+   }
+  },
+  "site_traffic": {
+   "langs": [
+    "en",
+    "zh",
+    "ja",
+    "ko",
+    "es",
+    "de",
+    "fr",
+    "pt",
+    "th",
+    "vi",
+    "id"
+   ],
+   "at": 1792365589850,
+   "items": {
+    "scenario": {
+     "en": [
+      "Website Visits",
+      "Website Traffic"
+     ],
+     "zh": [
+      "网站访问",
+      "网站流量"
+     ],
+     "ja": [
+      "ウェブサイト訪問",
+      "サイトトラフィック"
+     ],
+     "ko": [
+      "웹사이트 방문",
+      "사이트 트래픽"
+     ],
+     "es": [
+      "Visitas al sitio web",
+      "Tráfico web"
+     ],
+     "de": [
+      "Website-Besuche",
+      "Website-Traffic"
+     ],
+     "fr": [
+      "Visites du site web",
+      "Trafic web"
+     ],
+     "pt": [
+      "Visitas ao site",
+      "Tráfego do site"
+     ],
+     "th": [
+      "การเข้าชมเว็บไซต์",
+      "ทราฟฟิกเว็บไซต์"
+     ],
+     "vi": [
+      "Lượt truy cập trang web",
+      "Lưu lượng truy cập web"
+     ],
+     "id": [
+      "Kunjungan Situs Web",
+      "Lalu Lintas Situs Web"
+     ]
+    },
+    "trigger:网站": {
+     "en": [
+      "Website"
+     ],
+     "zh": [
+      "网站"
+     ],
+     "ja": [
+      "ウェブサイト"
+     ],
+     "ko": [
+      "웹사이트"
+     ],
+     "es": [
+      "Sitio web"
+     ],
+     "de": [
+      "Website"
+     ],
+     "fr": [
+      "Site web"
+     ],
+     "pt": [
+      "Site"
+     ],
+     "th": [
+      "เว็บไซต์"
+     ],
+     "vi": [
+      "Trang web"
+     ],
+     "id": [
+      "Situs web"
+     ]
+    },
+    "trigger:落地页": {
+     "en": [
+      "Landing Page"
+     ],
+     "zh": [
+      "落地页"
+     ],
+     "ja": [
+      "ランディングページ"
+     ],
+     "ko": [
+      "랜딩 페이지"
+     ],
+     "es": [
+      "Página de destino"
+     ],
+     "de": [
+      "Landingpage"
+     ],
+     "fr": [
+      "Page de destination"
+     ],
+     "pt": [
+      "Página de destino"
+     ],
+     "th": [
+      "หน้าแลนดิ้ง"
+     ],
+     "vi": [
+      "Trang đích"
+     ],
+     "id": [
+      "Halaman landing"
+     ]
+    },
+    "trigger:跳出率": {
+     "en": [
+      "Bounce Rate"
+     ],
+     "zh": [
+      "跳出率"
+     ],
+     "ja": [
+      "直帰率"
+     ],
+     "ko": [
+      "이탈률"
+     ],
+     "es": [
+      "Tasa de rebote"
+     ],
+     "de": [
+      "Absprungrate"
+     ],
+     "fr": [
+      "Taux de rebond"
+     ],
+     "pt": [
+      "Taxa de rejeição"
+     ],
+     "th": [
+      "อัตราการตีกลับ"
+     ],
+     "vi": [
+      "Tỷ lệ thoát"
+     ],
+     "id": [
+      "Tingkat pentalan"
+     ]
+    },
+    "term:会话数": {
+     "en": [
+      "Sessions"
+     ],
+     "zh": [
+      "会话数"
+     ],
+     "ja": [
+      "セッション数"
+     ],
+     "ko": [
+      "세션 수"
+     ],
+     "es": [
+      "Sesiones"
+     ],
+     "de": [
+      "Sitzungen"
+     ],
+     "fr": [
+      "Sessions"
+     ],
+     "pt": [
+      "Sessões"
+     ],
+     "th": [
+      "จำนวนเซสชัน"
+     ],
+     "vi": [
+      "Số phiên"
+     ],
+     "id": [
+      "Sesi"
+     ]
+    },
+    "term:独立用户": {
+     "en": [
+      "Unique Users"
+     ],
+     "zh": [
+      "独立用户"
+     ],
+     "ja": [
+      "ユニークユーザー数"
+     ],
+     "ko": [
+      "순 사용자 수"
+     ],
+     "es": [
+      "Usuarios únicos"
+     ],
+     "de": [
+      "Eindeutige Nutzer"
+     ],
+     "fr": [
+      "Utilisateurs uniques"
+     ],
+     "pt": [
+      "Usuários únicos"
+     ],
+     "th": [
+      "ผู้ใช้ที่ไม่ซ้ำ"
+     ],
+     "vi": [
+      "Người dùng duy nhất"
+     ],
+     "id": [
+      "Pengguna unik"
+     ]
+    },
+    "term:浏览量": {
+     "en": [
+      "Pageviews"
+     ],
+     "zh": [
+      "浏览量"
+     ],
+     "ja": [
+      "ページビュー数"
+     ],
+     "ko": [
+      "페이지뷰 수"
+     ],
+     "es": [
+      "Vistas de página"
+     ],
+     "de": [
+      "Seitenaufrufe"
+     ],
+     "fr": [
+      "Pages vues"
+     ],
+     "pt": [
+      "Visualizações de página"
+     ],
+     "th": [
+      "จำนวนการดูหน้าเว็บ"
+     ],
+     "vi": [
+      "Lượt xem trang"
+     ],
+     "id": [
+      "Tampilan halaman"
+     ]
+    },
+    "describe:scenario": {
+     "en": [
+      "Sessions, unique users, bounce rate, and landing pages for the official website."
+     ]
+    }
+   },
+   "src": {
+    "scenario": "网站访问",
+    "trigger:网站": "网站",
+    "trigger:落地页": "落地页",
+    "trigger:跳出率": "跳出率",
+    "term:会话数": "会话数",
+    "term:独立用户": "独立用户",
+    "term:浏览量": "浏览量",
+    "describe:scenario": "官网的会话数、独立用户、跳出率与落地页。"
+   }
+  },
+  "customer_service": {
+   "langs": [
+    "en",
+    "zh",
+    "ja",
+    "ko",
+    "es",
+    "de",
+    "fr",
+    "pt",
+    "th",
+    "vi",
+    "id"
+   ],
+   "at": 1792365592238,
+   "items": {
+    "scenario": {
+     "en": [
+      "Customer service tickets",
+      "Customer service"
+     ],
+     "zh": [
+      "客服工单",
+      "客服"
+     ],
+     "ja": [
+      "カスタマーサポートチケット",
+      "客服チケット"
+     ],
+     "ko": [
+      "고객 서비스 티켓",
+      "고객 지원 티켓"
+     ],
+     "es": [
+      "Tickets de atención al cliente",
+      "Atención al cliente"
+     ],
+     "de": [
+      "Kundenservice-Tickets",
+      "Kundenservice"
+     ],
+     "fr": [
+      "Tickets de service client",
+      "Service client"
+     ],
+     "pt": [
+      "Tickets de atendimento ao cliente",
+      "Atendimento ao cliente"
+     ],
+     "th": [
+      "ตั๋วบริการลูกค้า",
+      "บริการลูกค้า"
+     ],
+     "vi": [
+      "Phiếu dịch vụ khách hàng",
+      "Dịch vụ khách hàng"
+     ],
+     "id": [
+      "Tiket layanan pelanggan",
+      "Layanan pelanggan"
+     ]
+    },
+    "trigger:客服": {
+     "en": [
+      "Customer service"
+     ],
+     "zh": [
+      "客服"
+     ],
+     "ja": [
+      "カスタマーサポート",
+      "客服"
+     ],
+     "ko": [
+      "고객 서비스",
+      "고객 지원"
+     ],
+     "es": [
+      "Atención al cliente"
+     ],
+     "de": [
+      "Kundenservice"
+     ],
+     "fr": [
+      "Service client"
+     ],
+     "pt": [
+      "Atendimento ao cliente"
+     ],
+     "th": [
+      "บริการลูกค้า"
+     ],
+     "vi": [
+      "Dịch vụ khách hàng"
+     ],
+     "id": [
+      "Layanan pelanggan"
+     ]
+    },
+    "trigger:工单": {
+     "en": [
+      "Ticket"
+     ],
+     "zh": [
+      "工单"
+     ],
+     "ja": [
+      "チケット"
+     ],
+     "ko": [
+      "티켓"
+     ],
+     "es": [
+      "Ticket"
+     ],
+     "de": [
+      "Ticket"
+     ],
+     "fr": [
+      "Ticket"
+     ],
+     "pt": [
+      "Ticket"
+     ],
+     "th": [
+      "ตั๋ว"
+     ],
+     "vi": [
+      "Phiếu"
+     ],
+     "id": [
+      "Tiket"
+     ]
+    },
+    "trigger:差评": {
+     "en": [
+      "Negative review"
+     ],
+     "zh": [
+      "差评"
+     ],
+     "ja": [
+      "低評価レビュー",
+      "悪いレビュー"
+     ],
+     "ko": [
+      "부정 리뷰",
+      "나쁜 리뷰"
+     ],
+     "es": [
+      "Reseña negativa"
+     ],
+     "de": [
+      "Negative Bewertung"
+     ],
+     "fr": [
+      "Avis négatif"
+     ],
+     "pt": [
+      "Avaliação negativa"
+     ],
+     "th": [
+      "รีวิวเชิงลบ"
+     ],
+     "vi": [
+      "Đánh giá tiêu cực"
+     ],
+     "id": [
+      "Ulasan negatif"
+     ]
+    },
+    "term:工单量": {
+     "en": [
+      "Ticket volume"
+     ],
+     "zh": [
+      "工单量"
+     ],
+     "ja": [
+      "チケット数",
+      "チケット量"
+     ],
+     "ko": [
+      "티켓 수",
+      "티켓량"
+     ],
+     "es": [
+      "Volumen de tickets"
+     ],
+     "de": [
+      "Ticketvolumen"
+     ],
+     "fr": [
+      "Volume de tickets"
+     ],
+     "pt": [
+      "Volume de tickets"
+     ],
+     "th": [
+      "ปริมาณตั๋ว"
+     ],
+     "vi": [
+      "Số lượng phiếu"
+     ],
+     "id": [
+      "Volume tiket"
+     ]
+    },
+    "term:响应时长": {
+     "en": [
+      "Response time"
+     ],
+     "zh": [
+      "响应时长"
+     ],
+     "ja": [
+      "応答時間",
+      "レスポンス時間"
+     ],
+     "ko": [
+      "응답 시간",
+      "응답 소요 시간"
+     ],
+     "es": [
+      "Tiempo de respuesta"
+     ],
+     "de": [
+      "Antwortzeit"
+     ],
+     "fr": [
+      "Temps de réponse"
+     ],
+     "pt": [
+      "Tempo de resposta"
+     ],
+     "th": [
+      "เวลาตอบสนอง"
+     ],
+     "vi": [
+      "Thời gian phản hồi"
+     ],
+     "id": [
+      "Waktu respons"
+     ]
+    },
+    "describe:scenario": {
+     "en": [
+      "Customer service ticket volume, first response time, and negative review reasons."
+     ]
+    }
+   },
+   "src": {
+    "scenario": "客服工单",
+    "trigger:客服": "客服",
+    "trigger:工单": "工单",
+    "trigger:差评": "差评",
+    "term:工单量": "工单量",
+    "term:响应时长": "响应时长",
+    "describe:scenario": "客服工单量、首次响应时长和差评原因。"
+   }
+  },
+  "blackfriday": {
+   "langs": [
+    "en",
+    "zh",
+    "ja",
+    "ko",
+    "es",
+    "de",
+    "fr",
+    "pt",
+    "th",
+    "vi",
+    "id"
+   ],
+   "at": 1792365596506,
+   "items": {
+    "scenario": {
+     "en": [
+      "Black Friday overseas campaigns",
+      "Black Friday"
+     ],
+     "zh": [
+      "黑五海外投放",
+      "黑五"
+     ],
+     "ja": [
+      "ブラックフライデー海外配信",
+      "ブラックフライデー"
+     ],
+     "ko": [
+      "블랙프라이데이 해외 캠페인",
+      "블랙프라이데이"
+     ],
+     "es": [
+      "campañas de Black Friday en el extranjero",
+      "Black Friday"
+     ],
+     "de": [
+      "Black Friday Auslandskampagnen",
+      "Black Friday"
+     ],
+     "fr": [
+      "campagnes Black Friday à l'étranger",
+      "Black Friday"
+     ],
+     "pt": [
+      "campanhas de Black Friday no exterior",
+      "Black Friday"
+     ],
+     "th": [
+      "แคมเปญ Black Friday ต่างประเทศ",
+      "Black Friday"
+     ],
+     "vi": [
+      "chiến dịch Black Friday ở nước ngoài",
+      "Black Friday"
+     ],
+     "id": [
+      "kampanye Black Friday luar negeri",
+      "Black Friday"
+     ]
+    },
+    "trigger:黑五": {
+     "en": [
+      "Black Friday"
+     ],
+     "zh": [
+      "黑五"
+     ],
+     "ja": [
+      "ブラックフライデー"
+     ],
+     "ko": [
+      "블랙프라이데이"
+     ],
+     "es": [
+      "Black Friday"
+     ],
+     "de": [
+      "Black Friday"
+     ],
+     "fr": [
+      "Black Friday"
+     ],
+     "pt": [
+      "Black Friday"
+     ],
+     "th": [
+      "Black Friday"
+     ],
+     "vi": [
+      "Black Friday"
+     ],
+     "id": [
+      "Black Friday"
+     ]
+    },
+    "trigger:Black Friday": {
+     "en": [
+      "Black Friday"
+     ],
+     "zh": [
+      "黑五"
+     ],
+     "ja": [
+      "ブラックフライデー"
+     ],
+     "ko": [
+      "블랙프라이데이"
+     ],
+     "es": [
+      "Black Friday"
+     ],
+     "de": [
+      "Black Friday"
+     ],
+     "fr": [
+      "Black Friday"
+     ],
+     "pt": [
+      "Black Friday"
+     ],
+     "th": [
+      "Black Friday"
+     ],
+     "vi": [
+      "Black Friday"
+     ],
+     "id": [
+      "Black Friday"
+     ]
+    },
+    "trigger:海外大促": {
+     "en": [
+      "overseas major sale",
+      "overseas promotion"
+     ],
+     "zh": [
+      "海外大促"
+     ],
+     "ja": [
+      "海外大型セール",
+      "海外プロモーション"
+     ],
+     "ko": [
+      "해외 대형 세일",
+      "해외 프로모션"
+     ],
+     "es": [
+      "gran promoción internacional",
+      "promoción internacional"
+     ],
+     "de": [
+      "große Auslandsaktion",
+      "Auslandsaktion"
+     ],
+     "fr": [
+      "grande promotion à l'étranger",
+      "promotion à l'étranger"
+     ],
+     "pt": [
+      "grande promoção no exterior",
+      "promoção no exterior"
+     ],
+     "th": [
+      "โปรโมชันใหญ่ต่างประเทศ",
+      "โปรโมชันต่างประเทศ"
+     ],
+     "vi": [
+      "đại khuyến mãi nước ngoài",
+      "khuyến mãi nước ngoài"
+     ],
+     "id": [
+      "promo besar luar negeri",
+      "promo luar negeri"
+     ]
+    },
+    "term:黑五广告活动": {
+     "en": [
+      "Black Friday campaign"
+     ],
+     "zh": [
+      "黑五广告活动"
+     ],
+     "ja": [
+      "ブラックフライデー広告キャンペーン"
+     ],
+     "ko": [
+      "블랙프라이데이 광고 캠페인"
+     ],
+     "es": [
+      "campaña de Black Friday"
+     ],
+     "de": [
+      "Black Friday Kampagne"
+     ],
+     "fr": [
+      "campagne Black Friday"
+     ],
+     "pt": [
+      "campanha de Black Friday"
+     ],
+     "th": [
+      "แคมเปญโฆษณา Black Friday"
+     ],
+     "vi": [
+      "chiến dịch quảng cáo Black Friday"
+     ],
+     "id": [
+      "kampanye iklan Black Friday"
+     ]
+    },
+    "term:活动": {
+     "en": [
+      "campaign"
+     ],
+     "zh": [
+      "活动"
+     ],
+     "ja": [
+      "キャンペーン"
+     ],
+     "ko": [
+      "캠페인"
+     ],
+     "es": [
+      "campaña"
+     ],
+     "de": [
+      "Kampagne"
+     ],
+     "fr": [
+      "campagne"
+     ],
+     "pt": [
+      "campanha"
+     ],
+     "th": [
+      "แคมเปญ"
+     ],
+     "vi": [
+      "chiến dịch"
+     ],
+     "id": [
+      "kampanye"
+     ]
+    },
+    "term:花费": {
+     "en": [
+      "spend"
+     ],
+     "zh": [
+      "花费"
+     ],
+     "ja": [
+      "費用",
+      "支出"
+     ],
+     "ko": [
+      "비용",
+      "지출"
+     ],
+     "es": [
+      "gasto"
+     ],
+     "de": [
+      "Ausgaben"
+     ],
+     "fr": [
+      "dépenses"
+     ],
+     "pt": [
+      "gasto"
+     ],
+     "th": [
+      "ค่าใช้จ่าย"
+     ],
+     "vi": [
+      "chi phí"
+     ],
+     "id": [
+      "biaya"
+     ]
+    },
+    "term:广告花费": {
+     "en": [
+      "ad spend"
+     ],
+     "zh": [
+      "广告花费"
+     ],
+     "ja": [
+      "広告費用",
+      "広告支出"
+     ],
+     "ko": [
+      "광고비",
+      "광고 지출"
+     ],
+     "es": [
+      "gasto publicitario"
+     ],
+     "de": [
+      "Werbeausgaben"
+     ],
+     "fr": [
+      "dépenses publicitaires"
+     ],
+     "pt": [
+      "gasto com anúncios"
+     ],
+     "th": [
+      "ค่าใช้จ่ายโฆษณา"
+     ],
+     "vi": [
+      "chi phí quảng cáo"
+     ],
+     "id": [
+      "biaya iklan"
+     ]
+    },
+    "term:消耗": {
+     "en": [
+      "spend"
+     ],
+     "zh": [
+      "消耗"
+     ],
+     "ja": [
+      "消化額",
+      "消費"
+     ],
+     "ko": [
+      "소진액",
+      "소비"
+     ],
+     "es": [
+      "consumo"
+     ],
+     "de": [
+      "Verbrauch"
+     ],
+     "fr": [
+      "consommation"
+     ],
+     "pt": [
+      "consumo"
+     ],
+     "th": [
+      "การใช้จ่าย"
+     ],
+     "vi": [
+      "tiêu thụ"
+     ],
+     "id": [
+      "konsumsi"
+     ]
+    },
+    "term:ROAS（平台口径）": {
+     "en": [
+      "ROAS (platform)"
+     ],
+     "zh": [
+      "ROAS（平台口径）"
+     ],
+     "ja": [
+      "ROAS（プラットフォーム基準）"
+     ],
+     "ko": [
+      "ROAS(플랫폼 기준)"
+     ],
+     "es": [
+      "ROAS (plataforma)"
+     ],
+     "de": [
+      "ROAS (Plattform)"
+     ],
+     "fr": [
+      "ROAS (plateforme)"
+     ],
+     "pt": [
+      "ROAS (plataforma)"
+     ],
+     "th": [
+      "ROAS (แพลตฟอร์ม)"
+     ],
+     "vi": [
+      "ROAS (nền tảng)"
+     ],
+     "id": [
+      "ROAS (platform)"
+     ]
+    },
+    "term:ROAS": {
+     "en": [
+      "ROAS"
+     ],
+     "zh": [
+      "ROAS"
+     ],
+     "ja": [
+      "ROAS"
+     ],
+     "ko": [
+      "ROAS"
+     ],
+     "es": [
+      "ROAS"
+     ],
+     "de": [
+      "ROAS"
+     ],
+     "fr": [
+      "ROAS"
+     ],
+     "pt": [
+      "ROAS"
+     ],
+     "th": [
+      "ROAS"
+     ],
+     "vi": [
+      "ROAS"
+     ],
+     "id": [
+      "ROAS"
+     ]
+    },
+    "term:ROI": {
+     "en": [
+      "ROI"
+     ],
+     "zh": [
+      "ROI"
+     ],
+     "ja": [
+      "ROI"
+     ],
+     "ko": [
+      "ROI"
+     ],
+     "es": [
+      "ROI"
+     ],
+     "de": [
+      "ROI"
+     ],
+     "fr": [
+      "ROI"
+     ],
+     "pt": [
+      "ROI"
+     ],
+     "th": [
+      "ROI"
+     ],
+     "vi": [
+      "ROI"
+     ],
+     "id": [
+      "ROI"
+     ]
+    },
+    "term:投产比": {
+     "en": [
+      "ROAS"
+     ],
+     "zh": [
+      "投产比"
+     ],
+     "ja": [
+      "投資収益率",
+      "ROAS"
+     ],
+     "ko": [
+      "투자수익률",
+      "ROAS"
+     ],
+     "es": [
+      "ROAS"
+     ],
+     "de": [
+      "ROAS"
+     ],
+     "fr": [
+      "ROAS"
+     ],
+     "pt": [
+      "ROAS"
+     ],
+     "th": [
+      "ROAS"
+     ],
+     "vi": [
+      "ROAS"
+     ],
+     "id": [
+      "ROAS"
+     ]
+    },
+    "term:广告支出回报": {
+     "en": [
+      "return on ad spend",
+      "ROAS"
+     ],
+     "zh": [
+      "广告支出回报"
+     ],
+     "ja": [
+      "広告支出収益率",
+      "ROAS"
+     ],
+     "ko": [
+      "광고 지출 수익률",
+      "ROAS"
+     ],
+     "es": [
+      "retorno de la inversión publicitaria",
+      "ROAS"
+     ],
+     "de": [
+      "Return on Ad Spend",
+      "ROAS"
+     ],
+     "fr": [
+      "retour sur dépenses publicitaires",
+      "ROAS"
+     ],
+     "pt": [
+      "retorno sobre gasto com anúncios",
+      "ROAS"
+     ],
+     "th": [
+      "ผลตอบแทนจากค่าโฆษณา",
+      "ROAS"
+     ],
+     "vi": [
+      "lợi tức chi phí quảng cáo",
+      "ROAS"
+     ],
+     "id": [
+      "pengembalian belanja iklan",
+      "ROAS"
+     ]
+    },
+    "term:平台 ROAS": {
+     "en": [
+      "platform ROAS"
+     ],
+     "zh": [
+      "平台 ROAS"
+     ],
+     "ja": [
+      "プラットフォーム ROAS"
+     ],
+     "ko": [
+      "플랫폼 ROAS"
+     ],
+     "es": [
+      "ROAS de plataforma"
+     ],
+     "de": [
+      "Plattform-ROAS"
+     ],
+     "fr": [
+      "ROAS de la plateforme"
+     ],
+     "pt": [
+      "ROAS da plataforma"
+     ],
+     "th": [
+      "ROAS แพลตฟอร์ม"
+     ],
+     "vi": [
+      "ROAS nền tảng"
+     ],
+     "id": [
+      "ROAS platform"
+     ]
+    },
+    "describe:scenario": {
+     "en": [
+      "2025 Black Friday (around 11/28) overseas site Meta and Google campaign recap."
+     ]
+    }
+   },
+   "src": {
+    "scenario": "黑五海外投放",
+    "trigger:黑五": "黑五",
+    "trigger:Black Friday": "Black Friday",
+    "trigger:海外大促": "海外大促",
+    "term:黑五广告活动": "黑五广告活动",
+    "term:活动": "活动",
+    "term:花费": "花费",
+    "term:广告花费": "广告花费",
+    "term:消耗": "消耗",
+    "term:ROAS（平台口径）": "ROAS（平台口径）",
+    "term:ROAS": "ROAS",
+    "term:ROI": "ROI",
+    "term:投产比": "投产比",
+    "term:广告支出回报": "广告支出回报",
+    "term:平台 ROAS": "平台 ROAS",
+    "describe:scenario": "2025 年黑五（Black Friday，11/28 前后）海外站 Meta 与 Google 投放复盘。"
+   }
+  }
+ }
+}

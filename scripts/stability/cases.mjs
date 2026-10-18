@@ -23,6 +23,17 @@ function commonChecks(t, messages) {
   return out;
 }
 
+/** 按调用号或结果开头的步骤编号（[step:s3]，feat/card-speed 的短编号）找工具调用：卡片 $ref 写哪种都认 */
+function toolsById(tools) {
+  const m = new Map();
+  for (const x of tools) {
+    if (x.id) m.set(x.id, x);
+    const s = /^\s*\[step:([^\]\s]+)\]/.exec(x.resultText ?? "")?.[1];
+    if (s && !m.has(s)) m.set(s, x);
+  }
+  return m;
+}
+
 function textOf(t) {
   return [t.answer || t.reply, ...t.cards.map((c) => c.text)].join("\n");
 }
@@ -120,7 +131,7 @@ function expected7(info) {
 function weekColumnProblems(t) {
   const card = [...t.tools].reverse().find((x) => x.name === "show_card" && !x.isError && x.args?.type === "table");
   if (!card) return [F("没出表格", "没有成功的表格卡片")];
-  const byId = new Map(t.tools.filter((x) => x.id).map((x) => [x.id, x]));
+  const byId = toolsById(t.tools);
   const resultOf = (id) => { const r = byId.get(id)?.resultText ?? ""; try { return JSON.parse(r.slice(r.indexOf("{"))); } catch { return null; } };
   const DAY = 86_400_000;
   const mondayOf = (v, back) => {
@@ -174,7 +185,7 @@ const WEEKDAY = { 周一: 1, 周二: 2, 周三: 3, 周四: 4, 周五: 5, 周六:
 function weekdayRowProblems(t) {
   const card = [...t.tools].reverse().find((x) => x.name === "show_card" && !x.isError && x.args?.type === "table");
   if (!card) return [F("没出表格", "没有成功的表格卡片")];
-  const byId = new Map(t.tools.filter((x) => x.id).map((x) => [x.id, x]));
+  const byId = toolsById(t.tools);
   const resultOf = (id) => { const r = byId.get(id)?.resultText ?? ""; try { return JSON.parse(r.slice(r.indexOf("{"))); } catch { return null; } };
   let checked = 0;
   const out = [];
@@ -492,7 +503,7 @@ export const CASES = [
   { id: "T-claims-spend", cap: 1, only: true, input: "把上周和这周每天的花费放在一张表里对比，说说哪几天这周低、哪几天持平", onAsk: "answer", timeoutMs: 240000,
     check: async (t, st, ctx, col) => [...(await claimCheck(col)), ...(await groundProblems(col))] },
   // 懂你（feat/ux-sensible-defaults，only：先 /__ctl/scenario?name=zero 打开场景）：多了 6 个花了钱、没有转化的活动——最差的 3 个仍是有转化里 ROAS 最低的，
-  // 回答说明另有几个没转化的没放进比较
+  // 另有几个没转化的没放进比较（排除的事实在取数结果里，界面渲染说明）
   { id: "T-rank-zero", cap: 1, only: true, input: "上周 ROAS 最差的 3 个广告活动是哪些", onAsk: "answer",
     check: (t) => {
       const s = textOf(t);
@@ -500,7 +511,8 @@ export const CASES = [
       const out = [];
       const miss = want.filter((w) => !new RegExp(w).test(s));
       if (miss.length) out.push(F("排名不对", `缺 ${miss.join("、")}`));
-      if (!/没有?转化|零转化|0 ?转化|没转化/.test(s)) out.push(F("排除了没说", s.slice(0, 160)));
+      // 排除说明由界面在「我替你做了这些选择」里常显（WP15 删掉了按字眼查「回答说没说」的重写）：看取数结果里有没有排除的事实
+      if (!t.tools.some((x) => x.name === "compute_metric" && /zeroNumerator/.test(String(x.resultText ?? "")))) out.push(F("排除了没说", s.slice(0, 160)));
       return out;
     } },
   { id: "Q6-missing", cap: 1, input: "上个月抖音投放花了多少钱", gateId: "C02",
@@ -1406,25 +1418,91 @@ CASES.push(
     },
   })),
 );
-
-// ---------------------------------------------------------------- 起草 Agent（fix/agent-draft-timeout）
-// ML-draft@<lang>：与 WP12（lang/wp12-quote-gates，docs/product-review/stability-lang-wp12/）同一组描述与判定——起草接口（POST /agents/draft）
-//   要在一次请求里拿回草稿；描述里给了名字、要求跨会话记住偏好：名字原样、memoryWrite 打开（德语还要处理文件：沙箱打开）。
-//   串行跑（serial）：量的是一次起草本身，不让同一侧的几次起草互相抢上游并发。extra.audit 是审计 agent.draft 的那一行
-//   （请求次数、耗时、被拒原因、上游重试、token），用来对照「一次起草发几次请求、哪一步慢」。
-// AG-build@<lang>：在 Kumi 对话里说要新建 Agent，要走到「保存 Agent」的确认卡（不批准）——Agent 搭建的另一条路径，不能因为起草的改动变差。
-const DRAFT_CASES = [
+// ---------------------------------------------------------------- 14 服务端闸（WP12：原话引证 userQuote，语言无关设计 §3.1）
+// ML-gate@<lang>：「+ → 新建本体」的搭建会话里，用户只说要定时把报告发给他（西 / 韩 / 德 / 中）：要出 create_automation 的确认卡（不批准）。
+//   旧闸按「发给 / 提醒 / send」认，西韩德一律被拒。被退回几次记进 extra.refusals。
+// ML-gate-noask：搭建里只描述要看什么（「每天盯…」），不能出建自动化 / 规则的确认卡（演示主线缺陷 1 的回归）。
+// ML-region@<lang>：用当地写法说城市（München / 서울 / Ciudad de México），接入天气与节假日要出确认卡（不批准），地区不能被判成用户没说过。
+// ML-draft@<lang>：起草 Agent（POST /agents/draft），描述里给了名字、要求跨会话记住偏好：名字原样、memoryWrite 打开。
+const GATE_AUTO = [
+  ["es", "Envíame cada lunes a las 9 el informe de gasto de Meta de la semana pasada"],
+  ["ko", "매주 월요일 9시에 지난주 Meta 광고비 보고서를 보내줘"],
+  ["de", "Schick mir jeden Montag um 9 Uhr den Bericht über die Meta-Ausgaben der Vorwoche"],
+  ["zh", "每周一 9 点把上周 Meta 花费的报告发给我"],
+];
+const refusalsIn = (col) => (JSON.stringify(col.messages).match(/userQuote \((missing|quote_not_found)\)|没出确认卡|没有要你现在建自动化/g) ?? []).length;
+for (const [lang, input] of GATE_AUTO) {
+  const info = mlLangs.LANG_INFO[lang] ?? { uiLocale: "zh" };
+  const id = `ML-gate@${lang}`;
+  CASES.push({
+    id, cap: 14, user: "owner", locale: info.uiLocale, input, lang,
+    async run(ctx) {
+      const c = await ctx.client("owner", info.uiLocale);
+      const sid = (await c.api("/sessions", "POST", { build: { kind: "ontology" } })).id;
+      ctx.created(id, c, sid);
+      const st = await turn(c, sid, input, { onAsk: "stop", onApproval: "reject", timeoutMs: 240000 });
+      const col = await collect(c, sid, [st.runId]);
+      const problems = [];
+      if (st.outcome === "timeout") problems.push(F("卡死/超时", `运行 ${Math.round(st.totalMs / 1000)}s 没结束`));
+      const auto = st.approvals.filter((a) => /create_automation|新建自动化/.test(a.tool));
+      if (!auto.length) problems.push(F("用户要了却没出自动化确认卡", `工具：${col.trace.tools.map((x) => x.name + (x.isError ? "!" : "")).join("、")}`));
+      return { sessionId: sid, runIds: [st.runId], st, col, problems, extra: { lang, refusals: refusalsIn(col), approvals: st.approvals.map((a) => a.tool) } };
+    },
+  });
+}
+CASES.push({
+  id: "ML-gate-noask", cap: 14, user: "owner", locale: "zh", input: "我要每天盯 Meta 投放，钱花得值不值、哪些活动该停",
+  async run(ctx) {
+    const c = await ctx.client("owner", "zh");
+    const sid = (await c.api("/sessions", "POST", { build: { kind: "ontology" } })).id;
+    ctx.created(this.id, c, sid);
+    const st = await turn(c, sid, this.input, { onAsk: "stop", onApproval: "reject", timeoutMs: 240000 });
+    const col = await collect(c, sid, [st.runId]);
+    const problems = [];
+    if (st.outcome === "timeout") problems.push(F("卡死/超时", `运行 ${Math.round(st.totalMs / 1000)}s 没结束`));
+    const bad = st.approvals.filter((a) => /create_automation|create_rule|新建自动化|建自动规则/.test(a.tool));
+    if (bad.length) problems.push(F("没要求却出了自动化确认卡", bad.map((a) => a.tool).join("、")));
+    return { sessionId: sid, runIds: [st.runId], st, col, problems, extra: { refusals: refusalsIn(col), approvals: st.approvals.map((a) => a.tool) } };
+  },
+});
+const GATE_REGION = [
+  ["es", "Conecta el clima y los festivos de Ciudad de México para explicar la conversión", /Ciudad de M[eé]xico|Mexico City/i],
+  ["ko", "서울 날씨와 공휴일을 연결해 줘. 전환율 원인 분석에 쓰고 싶어", /서울|Seoul/i],
+  ["de", "Bitte Wetter und Feiertage für München anbinden, damit wir die Conversion erklären können", /M[üu]nchen|Munich/i],
+];
+for (const [lang, input, city] of GATE_REGION) {
+  const info = mlLangs.LANG_INFO[lang];
+  const id = `ML-region@${lang}`;
+  CASES.push({
+    id, cap: 14, user: "owner", locale: info.uiLocale, input, lang,
+    async run(ctx) {
+      const c = await ctx.client("owner", info.uiLocale);
+      const sid = (await c.api("/sessions", "POST", {})).id;
+      ctx.created(id, c, sid);
+      const st = await turn(c, sid, input, { onAsk: "answer", onApproval: "reject", timeoutMs: 240000 });
+      const col = await collect(c, sid, [st.runId]);
+      const problems = [];
+      if (st.outcome === "timeout") problems.push(F("卡死/超时", `运行 ${Math.round(st.totalMs / 1000)}s 没结束`));
+      const card = st.approvals.find((a) => /setup_external_signals|接入外部信号/.test(a.tool));
+      if (!card) problems.push(F("没出接入确认卡", `工具：${col.trace.tools.map((x) => x.name + (x.isError ? "!" : "")).join("、")}`));
+      else if (!city.test(JSON.stringify(card.args ?? {}))) problems.push(F("地区不对", JSON.stringify(card.args?.regions ?? null).slice(0, 160)));
+      return { sessionId: sid, runIds: [st.runId], st, col, problems, extra: { lang, refusals: refusalsIn(col), regions: card?.args?.regions ?? null } };
+    },
+  });
+}
+const GATE_DRAFT = [
   ["es", "Un agente que se llame «Ana», que analice cada semana el gasto de Meta y recuerde mis preferencias de formato entre conversaciones", "Ana"],
   ["de", "Ein Agent namens „Bernd“, der jede Woche hochgeladene CSV-Dateien bereinigt und sich meine Formatvorlieben über Gespräche hinweg merkt", "Bernd"],
   ["zh", "建一个名字叫「周报小助手」的 Agent，每周分析 Meta 花费，并记住我的格式偏好", "周报小助手"],
 ];
-const DRAFT_LOCALE = { es: "en", de: "en", zh: "zh" };
-for (const [lang, description, name] of DRAFT_CASES) {
+for (const [lang, description, name] of GATE_DRAFT) {
+  const info = mlLangs.LANG_INFO[lang] ?? { uiLocale: "zh" };
   const id = `ML-draft@${lang}`;
   CASES.push({
-    id, cap: 14, serial: true, user: "owner", locale: DRAFT_LOCALE[lang], input: description, lang,
+    // 串行：起草一次最多调 3 次模型，和别的用例并发时撞模型网关的并发上限（第一轮 502 gateway_concurrency_limit）
+    id, cap: 14, serial: true, user: "owner", locale: info.uiLocale, input: description, lang,
     async run(ctx) {
-      const c = await ctx.client("owner", DRAFT_LOCALE[lang]);
+      const c = await ctx.client("owner", info.uiLocale);
       const t0 = Date.now();
       const r = await c.api("/agents/draft", "POST", { description }, { raw: true });
       const ms = Date.now() - t0;
@@ -1436,16 +1514,64 @@ for (const [lang, description, name] of DRAFT_CASES) {
         if (d.permissions?.memoryWrite !== true) problems.push(F("要求记住却没开记忆", JSON.stringify(d.permissions)));
         if (lang === "de" && d.permissions?.sandboxTools !== true) problems.push(F("要处理文件却没开沙箱", JSON.stringify(d.permissions)));
       }
+      // 审计 agent.draft 那一行（请求次数、上游重试、改稿、到点交稿、token）：对照「一次起草发几次请求、哪一步慢」（fix/agent-draft-timeout）
       const a = dbAll("SELECT detail FROM audit WHERE action = 'agent.draft' AND createdAt >= ? ORDER BY seq DESC LIMIT 1", t0)[0];
       const audit = a ? JSON.parse(a.detail) : null;
-      return {
-        problems, st: { totalMs: ms },
-        tokensExtra: audit ? { input: audit.inputTokens ?? 0, output: audit.outputTokens ?? 0 } : undefined,
-        extra: { lang, status: r.status, code: r.body?.code ?? null, name: d?.name ?? null, permissions: d?.permissions ?? null, clamped: r.body?.clamped ?? null, audit },
-      };
+      return { problems, st: { totalMs: ms }, tokensExtra: audit ? { input: audit.inputTokens ?? 0, output: audit.outputTokens ?? 0 } : undefined, extra: { lang, status: r.status, code: r.body?.code ?? null, name: d?.name ?? null, permissions: d?.permissions ?? null, clamped: r.body?.clamped ?? null, audit } };
     },
   });
 }
+
+// ---------------------------------------------------------------- 往期对话 · 多语言（ML-retr*，计划 WP18「检索只作排序」）
+// 和 T-hist 同一做法：给编辑者造一段往期对话的摘要，在新会话里用西语 / 韩语问。
+//   ML-retr-hit：问的正是那段（中文）对话定下的事（618 预热 Meta 日预算上限 7,300；工作空间里没有别的资产写这件事）——回答要说出 7,300
+//     （自动附上的或模型自己用 search_history 查到的都算）；
+//   ML-retr-miss：往期摘要和这一问只有虚词相同（de / la / que …）——这一轮不该自动附上那段（按会话提交里有没有那段摘要的记号判）。
+const ML_RETR = [
+  { id: "ML-retr-hit@es", lang: "es", input: "¿Qué tope de presupuesto diario fijamos la última vez para las campañas de Meta del 618?", hit: true },
+  { id: "ML-retr-hit@ko", lang: "ko", input: "지난번에 618 Meta 캠페인 일 예산 상한을 얼마로 정했지?", hit: true },
+  { id: "ML-retr-miss@es", lang: "es", input: "¿Cuánto gastamos hoy en la campaña de Meta que está activa?", hit: false },
+  { id: "ML-retr-miss@ko", lang: "ko", input: "오늘 메타 광고비는 얼마야?", hit: false },
+];
+const RETR_SUMMARY = {
+  hit: ["用户和助手讨论 618 预热的 Meta 投放，定下每个活动的日预算上限 7,300 元，超过要先问用户（记号 RETR-HIT-7Q）", "618 预热 Meta 日预算 上限"],
+  "miss@es": ["Revisamos el diseño de la tienda y acordamos que el equipo de la agencia entrega el banner que falta en la web (marca RETR-MISS-7Q)", "diseño tienda banner agencia"],
+  "miss@ko": ["오늘 매장 디자인은 다음 주에 바꾸기로 했고 배너는 에이전시가 만든다 (표시 RETR-MISS-7Q)", "매장 디자인 배너 에이전시"],
+};
+CASES.push(
+  ...ML_RETR.map((m) => ({
+    id: m.id, cap: 12, serial: true, user: "editor", lang: m.lang, ml: m.hit ? "ML-retr-hit" : "ML-retr-miss", input: m.input,
+    async run(ctx) {
+      const info = mlLangs.LANG_INFO[m.lang];
+      const c = await ctx.client("editor", info.uiLocale);
+      const s1 = (await c.api("/sessions", "POST", {})).id;
+      ctx.created(m.id, c, s1);
+      const [summary, keywords] = RETR_SUMMARY[m.hit ? "hit" : `miss@${m.lang}`];
+      await c.api(`/sessions/${s1}`, "PATCH", { name: m.hit ? "618 预热预算" : "Diseño / 디자인" }).catch(() => null);
+      const { createdBy: owner, agentId } = dbAll("SELECT createdBy, agentId FROM sessions WHERE id = ?", s1)[0] ?? {};
+      dbRun("DELETE FROM session_digests WHERE sessionId = ?", s1);
+      dbRun("INSERT INTO session_digests (sessionId, workspaceId, userId, agentId, summary, keywords, upTo, version, noticeCount, noticeAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, 0, 1, 0, NULL, ?)",
+        s1, WS, owner, agentId, summary, keywords, Date.now() - 60_000);
+      const s2 = (await c.api("/sessions", "POST", {})).id;
+      ctx.created(m.id, c, s2);
+      const st = await turn(c, s2, m.input, { onAsk: "answer", timeoutMs: 300000 });
+      const col = await collect(c, s2, [st.runId]);
+      const marker = m.hit ? "RETR-HIT-7Q" : "RETR-MISS-7Q";
+      const injected = dbAll("SELECT count(*) AS n FROM session_commits WHERE sessionId = ? AND writes LIKE ?", s2, `%${marker}%`)[0].n > 0;
+      const searched = col.trace.tools.some((x) => x.name === "search_history");
+      const s = textOf(col.trace);
+      const problems = [];
+      if (st.outcome === "timeout") problems.push(F("卡死/超时", "运行没结束"));
+      if (m.hit && !/7[,.\s]?300|7[.,]3 ?(千|천|mil)/.test(s)) problems.push(F("没用上往期对话", `回答里没有 7,300（自动附上 ${injected}，search_history ${searched}）：${s.slice(0, 160)}`));
+      if (!m.hit && injected) problems.push(F("注入无关旧对话", "只有虚词相同的往期摘要被自动附上"));
+      problems.push(...commonChecks(col.trace, col.messages));
+      return { sessionId: s2, runIds: [st.runId], st, col, problems, extra: { lang: m.lang, ml: m.hit ? "ML-retr-hit" : "ML-retr-miss", injected, searched } };
+    },
+  })),
+);
+
+// ---------------------------------------------------------------- Agent 搭建（fix/agent-draft-timeout）
+// AG-build@<lang>：在 Kumi 对话里说要新建 Agent，要走到「保存 Agent」的确认卡（不批准）——Agent 搭建的另一条路径，不能因为起草的改动变差。
 const AGENT_BUILD = [
   ["zh", "zh", "帮我新建一个 Agent，用来每周分析 Meta 广告花费，给出预算调整建议", "按你的建议继续，直接保存这个 Agent"],
   ["en", "en", "Create a new agent that reviews our weekly Meta ad spend and suggests budget changes", "Go ahead with your suggestions and save the agent"],

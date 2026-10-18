@@ -12,17 +12,19 @@
 //
 // 接口（给对话检索、compute_metric 的「同期背景」提示、以后的通用背景信息机制共用）：
 //   backgroundTypes(rt)                         → 能当背景信息的类型与角色
-//   searchBackground(ctx, rt, q)                → 按时间（重叠）、地区、关键词 / 关联检索，命中带出处与匹配原因
+//   searchBackground(ctx, rt, q)                → 按时间（重叠）、地区检索，关键词 / 关联只排序（不过滤），结果带出处与匹配原因
 //   countBackground(ctx, rt, range)             → 一段时间里各类型有几条（同期提示用，便宜）
 //   upsertBackground(ctx, rt, type, events)     → 采集结果按角色写进任意背景信息类型（按来源链接 / 事件编号去重，同一件事只更新）
 //   promoPeriods(rt, range)                     → 本体里写了日期的时段说明（大促）与这段时间重叠的，和节假日一起给
 import { msg, translate, type Locale } from "../../../shared/i18n/index.ts";
 import { keyOf, objectId } from "../../../shared/ontology/ids.ts";
 import type { GuidanceDef, ObjectTypeDef, PropertyDef } from "../../../shared/ontology/types.ts";
+import { guidancePeriod } from "../../../shared/ontology/guidance-sentence.ts";
 import { catalogOf, type InstanceRuntime } from "../catalog.ts";
 import { getObject, insertObject, queryObjects, countObjects, updateObject } from "../objects.ts";
 import type { Context } from "../../store";
 import { maskExternal, type SignalEvent } from "./events.ts";
+import { fold } from "../../../shared/text/fold.ts";
 
 export const EXTERNAL_EVENT_TYPE = "external_event";
 export const EXTERNAL_EVENT_GUIDANCE = "external_event_citation";
@@ -185,7 +187,7 @@ export type BackgroundQuery = {
   region?: string;
   /** 地区所在的国家（代码与名字，例如 ["JP", "日本"]；外部信号设置里的投放地区会带上）：地区写的是国家的全国性事件也算 */
   countries?: string[];
-  /** 关键词 / 关联：活动名、商品、品类、品牌（任一出现在标题、摘要、关键词、关联里就算） */
+  /** 关键词 / 关联：活动名、商品、品类、品牌（出现在标题、摘要、关键词、关联里的排前面；**只排序，不过滤**，语言无关设计 #100） */
   keywords?: string[];
   /** 只看哪些类别（kind 字段的取值，例如 weather / holiday / hot_topic） */
   kinds?: string[];
@@ -223,7 +225,7 @@ const day = (v: unknown, tz: string): string | null => {
   if (typeof v === "number" && Number.isFinite(v)) return new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(v));
   return null;
 };
-const norm = (s: string) => s.toLowerCase().replace(/\s+/g, "");
+const norm = (s: string) => fold(s).replace(/\s+/g, "");
 
 function pickTypes(rt: InstanceRuntime, want?: string[]): BackgroundType[] {
   const all = backgroundTypes(rt);
@@ -279,8 +281,8 @@ export async function searchBackground(ctx: Context, rt: InstanceRuntime, q: Bac
           score += 2 * got.length;
         }
       }
-      // 给了地区或关键词：至少对上一样才算；都没给：这段时间的全部
-      if ((region || words.length) && !match.region && !match.keywords) continue;
+      // 给了地区：地区（结构字段）要对上（同城或同一国家的全国性事件）；关键词只加分排序，对不上的照样在候选里
+      if (region && !match.region) continue;
       const url = r.sourceUrl ? str(row[r.sourceUrl]) : null;
       hits.push({
         type: t.name,
@@ -401,19 +403,16 @@ export async function upsertBackground(ctx: Context, rt: InstanceRuntime, typeNa
 
 // ---------------------------------------------------------------- 时段说明（大促）
 
-const DATE_RE = /(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})日?/g;
-
-/** 本体（公共本体与场景）里写了日期的时段说明，与这段时间重叠的（例如「双 11 指 2026-11-01 至 2026-11-11」） */
+/** 本体（公共本体与场景）里写了时段（from / to）的说明，与这段时间重叠的（例如「双 11」2026-11-01 至 2026-11-11） */
 export function promoPeriods(rt: InstanceRuntime, range: { from: string; to: string }): { name: string; text: string; from: string; to: string }[] {
   const out: { name: string; text: string; from: string; to: string }[] = [];
   const units = [...(rt.core ? [rt.core.def] : []), ...rt.scenarios.map((s) => s.def)];
   for (const def of units)
     for (const g of def.guidance ?? []) {
       if (g.name === EXTERNAL_EVENT_GUIDANCE) continue;
-      const dates = [...g.text.matchAll(DATE_RE)].map((m) => `${m[1]}-${m[2].padStart(2, "0")}-${m[3].padStart(2, "0")}`).filter((d) => !Number.isNaN(Date.parse(d)));
-      if (!dates.length) continue;
-      const from = dates[0];
-      const to = dates[1] ?? dates[0];
+      const p = guidancePeriod(g);
+      if (!p) continue;
+      const { from, to } = p;
       if (to < range.from || from > range.to) continue;
       out.push({ name: g.name, text: g.text.slice(0, 300), from, to });
     }

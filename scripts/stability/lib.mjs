@@ -130,7 +130,7 @@ export const questionCount = (data) => Object.keys(data?.form?.properties ?? {})
 
 /**
  * 发一条消息并跟到结束。o：{ onAsk: "stop"|"skip"|"answer", pick, onApproval: "stop"|"approve"|"reject", hook(e, st) → "stop"|"go"|undefined, timeoutMs, srv }
- * 返回 { runId, outcome, status, firstTextMs, firstCardMs, firstEventMs, totalMs, asks:[{n, title}], approvals:[{tool}], events:[types] }
+ * 返回 { runId, outcome, status, firstTextMs, firstCardMs, firstCardVisibleMs, firstEventMs, totalMs, asks:[{n, title}], approvals:[{tool}], events:[types] }
  */
 export async function turn(c, sessionId, input, o = {}) {
   const t0 = Date.now();
@@ -141,7 +141,7 @@ export async function turn(c, sessionId, input, o = {}) {
 }
 
 export async function follow(c, runId, t0, o = {}) {
-  const st = { runId, t0, firstTextMs: null, firstCardMs: null, firstEventMs: null, asks: [], approvals: [], events: [], buildModes: [], outcome: null, status: null, errors: [] };
+  const st = { runId, t0, firstTextMs: null, firstCardMs: null, firstCardVisibleMs: null, firstEventMs: null, asks: [], approvals: [], events: [], buildModes: [], outcome: null, status: null, errors: [] };
   const deadline = Date.now() + (o.timeoutMs ?? 8 * 60_000);
   let after = 0;
   const handle = async (e) => {
@@ -150,6 +150,9 @@ export async function follow(c, runId, t0, o = {}) {
     if (e.type === "text_delta" && st.firstTextMs == null && String(e.data?.delta ?? "").trim()) st.firstTextMs = Date.now() - t0;
     // 首张卡片（首个有用内容，快速通道的目标是 3 秒内）：show_card 成功的结果到了
     if (e.type === "message_saved" && st.firstCardMs == null && e.data?.role === "toolResult" && e.data?.data?.toolName === "show_card" && !e.data?.data?.isError && e.data?.data?.details?.kind === "card") st.firstCardMs = Date.now() - t0;
+    // 首个看得见的卡片元素（feat/card-speed）：卡片骨架（card_partial）、show_card 步骤开始时的占位（改动前就有）或卡片本身，取最早的
+    const showCardStart = e.type === "tool_started" && (e.data?.name === "show_card" || e.data?.name === "展示卡片" || (e.data?.args && typeof e.data.args.type === "string" && typeof e.data.args.title === "string" && e.data.args.data));
+    if (st.firstCardVisibleMs == null && (e.type === "card_partial" || showCardStart || st.firstCardMs != null)) st.firstCardVisibleMs = Date.now() - t0;
     if (e.type === "build_mode") st.buildModes.push(e.data);
     if (o.hook) {
       const v = await o.hook(e, st);

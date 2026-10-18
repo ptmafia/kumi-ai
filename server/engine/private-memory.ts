@@ -6,10 +6,10 @@ import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
 import type { SourceRef } from "../../shared/sources.ts";
 
 export const PRIVATE_MEMORY_TEXT = msg("个人记忆（仅会话主人可见）");
-/** search_memory 在事件里的名字（tool_started / tool_finished 的 name 是标签） */
-const SEARCH_MEMORY = new Set(["search_memory", "检索记忆"]);
+/** search_memory、search_history（往期对话摘要）在事件里的名字（tool_started / tool_finished 的 name 是标签）：结果对别人遮住 */
+const SEARCH_MEMORY = new Set(["search_memory", "检索记忆", "search_history", "查往期对话"]);
 /** 参数里带着记忆内容的工具（原名与标签）：调用参数（内容、标题、检索词）对别人也遮住——步骤行「记住「…」」就是按参数写的 */
-const MEMORY_TOOLS = new Set(["search_memory", "检索记忆", "remember", "保存记忆", "update_memory", "更新记忆", "forget_memory", "删除记忆", "停用记忆"]);
+const MEMORY_TOOLS = new Set(["search_memory", "检索记忆", "search_history", "查往期对话", "remember", "保存记忆", "update_memory", "更新记忆", "forget_memory", "删除记忆", "停用记忆"]);
 const maskArgs = (args: unknown, m: MemoryMask): unknown => {
   if (!args || typeof args !== "object") return args;
   const out: Record<string, unknown> = { ...(args as Record<string, unknown>) };

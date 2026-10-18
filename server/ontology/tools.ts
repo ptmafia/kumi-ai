@@ -38,20 +38,22 @@ import { attachOwners, memberNames, ownerNameText, ownerWhereByName } from "./ow
 import { countObjects, queryObjects } from "./objects.ts";
 import { traverse } from "./traverse.ts";
 import { metricNotes, periodMismatchNote, queryNotes } from "./notes.ts";
+import { namesWith, optionLabels, scenarioLabels, termDict } from "./name-labels.ts";
+import { nameIn } from "../../shared/ontology/name-labels.ts";
 import { basisGate, basisInputs, basisLang, familyOf } from "./basis.ts";
-import { sceneGate } from "./scene-ask.ts";
+import { relativePeriod, sceneGate } from "./scene-ask.ts";
 import { noteComputed } from "./grounding.ts";
 import { noteFastResult } from "../engine/fast-answer.ts";
 import { addAmountTexts, isCurrencyMeasure, onlyBasisTrust, plainMeasureTitle, plainMetricTitle, plainTitleNote, sampleNote, sampleSentence, type SampleInfo } from "./answer-text.ts";
 import { valueRanking } from "../../shared/ontology/count-claims.ts";
 import { fold } from "../../shared/text/fold.ts";
-import { fetchDeclaredErrors, heardPeriod, meetsThreshold, periodSourceOf, splitFeatured, type FetchDeclared } from "./fetch-declared.ts";
+import { checkBasisAsset, fetchDeclaredErrors, heardPeriod, meetsThreshold, periodSourceOf, splitFeatured, type FetchDeclared } from "./fetch-declared.ts";
 import { DeclaredRefusal, declaredError, SCOPES, METRIC_PARTS, THRESHOLD_CMPS, type DeclaredError } from "../../shared/declared/index.ts";
 import { displayName, foreignReplyNamesNote, glossaryFor, translateTerms, type TermLang } from "../../shared/ontology/term-dictionary.ts";
 import type { ToolContext } from "../engine/tools.ts";
 import type { MetricVocab } from "../../shared/ontology/metric-consistency.ts";
 import { nextTrailer, uniqueNexts } from "../../shared/ontology/step-next.ts";
-import { entryView, noteOntologyUse, ontologySummaryForScope, pickScope, searchCatalog, useScope, type KumiOntologyCatalog } from "./kumi-scope.ts";
+import { CATALOG_QUERY_DESCRIPTION, entryView, noteOntologyUse, ontologySummaryForScope, pickScope, searchCatalog, useScope, type KumiOntologyCatalog } from "./kumi-scope.ts";
 
 /** compileTools 里的私有工具函数（避免 server/engine/tools.ts ↔ 本文件循环引用） */
 export type OntologyToolKit = {
@@ -85,7 +87,7 @@ async function withGlossary(tc: ToolContext, out: unknown): Promise<unknown> {
   if (tc.ontologyEval) return out;
   const lang = await basisLang(tc);
   if (lang === "zh") return out;
-  const g = glossaryFor([typeof out === "string" ? out : JSON.stringify(out)], lang).slice(0, 40);
+  const g = glossaryFor([typeof out === "string" ? out : JSON.stringify(out)], lang, tc.ontology ? termDict(tc.ontology, lang) : undefined).slice(0, 40);
   if (!g.length) return out;
   const note = foreignReplyNamesNote(g, lang);
   return typeof out === "string" ? `${out}\n\n${note}` : out && typeof out === "object" && !Array.isArray(out) ? { ...(out as Record<string, unknown>), languageNote: note } : out;
@@ -128,6 +130,8 @@ export const ONTOLOGY_RESULT_BYTES = 64 * 1024;
 
 const asUser = (ctx: Context): Context => ({ ...ctx, trusted: false });
 const zh = (message: string, params?: Params) => interpolate(message, params);
+/** 指标结果里一个数都没有（全是空或 0） */
+const emptyResult = (r: { rows?: { value: number | null }[]; total?: { value: number | null } }): boolean => !(r.rows ?? []).some((x) => x.value !== null && x.value !== 0) && (r.total?.value == null || r.total.value === 0);
 /** report_ontology_gap 的结果说明（给模型看）：不用特意提「记下了」；本体里确实没有的先说缺什么、怎么补（门槛 C05） */
 export const REPORT_GAP_NOTE = zh("已记下。照常回答用户，不用特意提「记下了」这件事；问到的东西本体里确实没有（不只是叫法不同）时，回答或提问之前先说缺什么、怎么补（接入数据或上传表格）");
 
@@ -459,6 +463,7 @@ const metricParams = Type.Object({
     Type.Array(Type.String(), { description: "Only if user named it: basis full names" }),
   ),
   basisQuote: Type.Optional(Type.String({ description: "User's words naming basis" })),
+  basisAsset: Type.Optional(Type.String({ description: "User asks for a standard written in this asset (id, read it this run)" })),
   rememberQuote: Type.Optional(Type.String({ description: "User's words asking to keep it from now on" })),
 });
 
@@ -943,7 +948,7 @@ export async function metricResult(ctx: Context, rt: OntologyRuntime, params: Me
   // 同义词：评估「指标口径一致」认回答里的叫法用
   const synonyms = rt.metrics.get(res.metric.name)?.def.synonyms ?? [];
   const used = rt.metrics.get(res.metric.name);
-  const notes = used ? metricNotes(rt, used, { userText: o.userText, groupBy: params.groupBy, filters: params.filters }) : [];
+  const notes = used ? metricNotes(rt, used, { userText: o.userText, groupBy: params.groupBy, filters: params.filters, period: res.period }) : [];
   // 提醒按调用方的语言写（应用按界面语言；Agent 不传，给模型的中文）
   const inLang = (m: string, p?: Params) => (o.locale ? translate(o.locale, m, p) : zh(m, p));
   // 正文、卡片里的叫法（没有别的口径时去掉「（平台口径）」）；英文、日文提问按 display 的译名，不另说
@@ -1023,17 +1028,10 @@ function sampleOf(rt: OntologyRuntime, res: MetricResult, groupBy: string[], nee
   };
 }
 
-/** 选项的叫法在这句话里出现了没有：纯英文 / 数字按整词（「Meta」不认「Metadata」），其余按子串；至少两个字 */
-function optionNamed(label: string, text: string): boolean {
-  const t = label.trim();
-  if (t.length < 2) return false;
-  if (/^[A-Za-z0-9 ._-]+$/.test(t)) return new RegExp(`(^|[^A-Za-z0-9])${t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s*")}(?![A-Za-z0-9])`, "i").test(text);
-  return text.includes(t);
-}
-
 /**
  * 问的是某个维度选项（「Meta」「金卡」），这次却没按那个维度筛选或分组：数字是全部的合计（门槛重跑 ds H01-3：「双 11 Meta 表现如何」
  * 只算了全部 20 个活动，回答当成了 Meta 的数）。返回给模型的说明；没有这种情况返回 null。
+ * 选项按原名和本体保存后生成的多语言叫法认（「골드 회원」「miembros oro」之于「金卡」，审计 #61；server/ontology/name-labels.ts）。
  */
 export function unscopedOptionNote(rt: OntologyRuntime, metricName: string, params: Pick<MetricArgs, "groupBy" | "filters">, userText: string | undefined): string | null {
   const m = rt.metrics.get(metricName);
@@ -1050,7 +1048,9 @@ export function unscopedOptionNote(rt: OntologyRuntime, metricName: string, para
     const d = resolveDimension(rt, typeName, dim);
     const prop = d && (d.kind === "prop" || d.kind === "path") ? d.prop : null;
     const options = (prop as { options?: { value: string; label?: string }[] } | null)?.options ?? [];
-    const hit = options.find((o) => optionNamed(o.label ?? o.value, text) || optionNamed(o.value, text));
+    const owner = d?.kind === "path" ? d.target.name : typeName;
+    // 选项的叫法在这句话里出现了没有：拉丁字母的按整词（「Meta」不认「Metadata」），其余按子串；至少两个字
+    const hit = options.find((o) => namesWith([o.label ?? o.value, o.value], prop ? optionLabels(rt, owner, prop.name, o.value) : undefined).some((w) => nameIn(w, text, { whole: true })));
     if (hit)
       return zh("用户问的是「{label}」（{dim}），这次没有按它筛选或分组，数字是全部的合计：要「{label}」的数就加 filters（{\"{dim}\": \"{value}\"}）或按它 groupBy 重算，不要把全部的合计当成「{label}」的", {
         label: hit.label ?? hit.value,
@@ -1068,13 +1068,14 @@ const GENERIC_SCENE_WORDS = /^(投放|大促|活动|复盘|促销|营销|场景|
 
 /**
  * 没找到对象、说的却是某个场景本体自己的名字（「双 11」之于「双 11 投放」、场景标识 double11）：不是缺对象，不该叫模型去问用户（门槛 A03）。
- * 名字相同，或场景名去掉「投放 / 大促 / 活动 / 复盘 / 促销」这类后缀后相同。
+ * 名字（原名或本体保存后生成的多语言叫法：「광군제」之于「双 11 投放」，审计 #114）相同，或场景名去掉「投放 / 大促 / 活动 / 复盘 / 促销」这类后缀后相同。
  */
 export function scenarioNamed(rt: OntologyRuntime, text: string): { slug: string; title: string } | null {
   const t = normalizeText(text);
   if (t.length < 2 || GENERIC_SCENE_WORDS.test(t)) return null;
   const hit = rt.scenarios.find((s) => {
     const title = normalizeText(s.title);
+    if (namesWith([], scenarioLabels(s)).some((x) => normalizeText(x) === t)) return true;
     return title === t || normalizeText(s.slug) === t || (title.startsWith(t) && /^(投放|大促|活动|复盘|促销|营销|campaign|promo)$/.test(title.slice(t.length)));
   });
   return hit ? { slug: hit.slug, title: hit.title } : null;
@@ -1318,10 +1319,10 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
   }
   // 主助手 Kumi 的目录模式（server/ontology/kumi-scope.ts）：四个读工具多一个 ontology 参数，describe_ontology 还能按 query 找本体
   const catalog = !!tc.ontologyCatalog;
-  const ontologyParam = Type.Optional(Type.String({ maxLength: 120, description: "用哪一套本体：目录里的标识（例如 promo）、名称或 id。这次对话只用过一套时可以不写；用过不止一套时必须写" }));
+  const ontologyParam = Type.Optional(Type.String({ maxLength: 120, description: "用哪一套本体：目录里的标识（例如 promo；公共本体是 core）或 id，不认名称。这次对话只用过一套时可以不写；用过不止一套时必须写" }));
   const withOntology = <T extends { properties: Record<string, unknown> }>(schema: T): T => (catalog ? (Type.Object({ ...schema.properties, ontology: ontologyParam } as never) as unknown as T) : schema);
   const dParams = catalog
-    ? Type.Object({ ...describeParams.properties, ontology: ontologyParam, query: Type.Optional(Type.String({ maxLength: 80, description: "按关键词找本体（名称、说明、触发词、类型与指标的叫法），目录里没列出的用它找；只返回匹配的本体，不带细节" })) })
+    ? Type.Object({ ...describeParams.properties, ontology: ontologyParam, query: Type.Optional(Type.String({ maxLength: 80, description: CATALOG_QUERY_DESCRIPTION })) })
     : describeParams;
   /** 这次调用用哪个运行时：目录模式按 ontology 参数 / 在用的那一套（并记进在用、激活动作）；否则就是绑定的运行时 */
   const pickedScope = async (t: ToolContext, context: ChordContext, want: string | undefined, name: string | undefined) => {
@@ -1449,7 +1450,8 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
       // 多个场景都相关、用户没选：先问场景（发布门槛 J 类）；查的是公共本体的类型时不拦
       if (picked && !toolContext.ontologyEval && t?.ontologyId !== toolContext.ontology?.core?.id) {
         const inputs = await basisInputs(toolContext);
-        const scene = sceneGate(toolContext, picked.entry.id, inputs.questions, inputs.lang);
+        // 看这次调用的结构：期间是相对今天的预设就是「当下」，不拦（审计 #19）
+        const scene = sceneGate(toolContext, picked.entry.id, inputs.questions, inputs.lang, { period: params.period });
         if (scene) return kit.textResult(scene);
       }
       // 边想边取（server/engine/prefetch.ts）：和这次运行的推测是不是同一个需求只记账；取数按调用所在的运行记来源（命中推测时算省下的时间）
@@ -1539,6 +1541,13 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
           /* 不是全名（口径名、perspective）：口径闸按族核对 */
         }
       }
+      // 按资产里写的标准算（审计 #78）：声明的资产要是这次运行确实读过的，不然退回（先读再算）
+      const basisAsset = (params as { basisAsset?: unknown }).basisAsset;
+      if (basisAsset !== undefined) {
+        const { runOf } = await import("../engine/run-context.ts");
+        const bad = checkBasisAsset(basisAsset, runOf(toolContext.runId)?.assetsRead);
+        if (bad) throw new DeclaredRefusal([bad]);
+      }
       // 口径闸（发布门槛 A 类）：这个指标有多个口径、用户没指明时不算，先问（server/ontology/basis.ts）
       let basisNote = "";
       let basisTrust: import("../../shared/ontology/trust.ts").TrustBasis | undefined;
@@ -1546,8 +1555,8 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
       if (!toolContext.ontologyEval) {
         const inputs = await basisInputs(toolContext);
         lang = inputs.lang;
-        // 多个场景都相关、用户没选：先问场景（server/ontology/scene-ask.ts，发布门槛 J 类）
-        const scene = picked && ontologyId !== toolContext.ontology?.core?.id ? sceneGate(toolContext, picked.entry.id, inputs.questions, lang) : null;
+        // 多个场景都相关、用户没选：先问场景（server/ontology/scene-ask.ts，发布门槛 J 类）；看这次调用的期间与资产声明，不看原话
+        const scene = picked && ontologyId !== toolContext.ontology?.core?.id ? sceneGate(toolContext, picked.entry.id, inputs.questions, lang, { period: params.period, asset: basisAsset !== undefined }) : null;
         if (scene) return kit.textResult(scene);
         let full: string | undefined;
         try {
@@ -1557,7 +1566,7 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
         }
         if (full) {
           const p = params as typeof params & { basisQuote?: unknown; rememberQuote?: unknown; remember?: unknown };
-          const gate = await basisGate(toolContext, r, full, inputs, { basis: p.basis, basisQuote: p.basisQuote, remember: p.remember === true || (typeof p.rememberQuote === "string" && !!p.rememberQuote.trim()), rememberQuote: p.rememberQuote }).catch((e) => {
+          const gate = await basisGate(toolContext, r, full, inputs, { basis: p.basis, basisQuote: p.basisQuote, remember: p.remember === true || (typeof p.rememberQuote === "string" && !!p.rememberQuote.trim()), rememberQuote: p.rememberQuote, asset: basisAsset !== undefined }).catch((e) => {
             console.warn("[ontology] 口径判断失败，照常算：" + (e instanceof Error ? e.message : String(e)));
             return null;
           });
@@ -1590,6 +1599,9 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
           const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
           out!.answerNotes.push(zh("期间写到了 {asked}，后面的日子还没到、没有数：只算到今天 {today}；回答和卡片里按算到今天写，不要说成整段", { asked: md(clippedFrom), today: md(String((out as { period?: DateRange }).period?.to ?? "")) }));
         }
+        // 在场景本体上按相对今天的期间算出来什么都没有（场景是某次活动的固定数据）：说的多半是当下，提醒换公共本体（多语言基线 ML-rank；看结构，不看原话）
+        if (picked?.entry.layer === "scenario" && toolContext.ontology?.core && relativePeriod(params.period) && emptyResult(out!))
+          out!.answerNotes.unshift(zh("「{title}」是某次活动的固定数据，这段时间（{from} 至 {to}）里没有数：用户问的是相对今天的一段时间，就用公共本体（ontology 写 \"core\"，实时数据）重算，不要把「没有数据」当结论", { title: picked.entry.title, from: String((out as { period?: DateRange }).period?.from ?? ""), to: String((out as { period?: DateRange }).period?.to ?? "") }));
         // 记下这次运行算出的数：回答结束时核对多口径数字（server/ontology/grounding.ts，门槛 B08）
         noteComputed(toolContext.runId, out!);
         // 单指标问数的快速通道按这次结果出卡片（server/engine/fast-answer.ts；只认它自己给出的那次调用）
@@ -1608,8 +1620,10 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
         // 界面语言是英文 / 日文：指标名、口径名、出处给一份界面语言的叫法（本体只有中文名时按词典翻，翻不了注上原名；发布门槛 K05；
         // 卡片出处按 display.lang 与界面语言对上才用它，src/features/cards/sources.ts）。不猜用户的语言（fix/reply-language）
         if (lang !== "zh") {
-          const display = { title: displayName(out!.metric.title ?? out!.metric.name, lang), lang };
-          out = { ...out!, display, source: translateTerms(out!.source, lang) } as typeof out;
+          // 本体保存后生成的叫法优先（审计 #150），词表补位
+          const dict = termDict(r, lang);
+          const display = { title: displayName(out!.metric.title ?? out!.metric.name, lang, dict), lang };
+          out = { ...out!, display, source: translateTerms(out!.source, lang, dict) } as typeof out;
           // i18n-ignore：给模型看的说明
           out!.answerNotes.unshift(`Metric, basis and channel names: display and source give them in ${lang === "ja" ? "Japanese" : "English"} ("${display.title}"). When your reply is not in Chinese, write these names in the language of your reply (use these as reference), and do not use the Chinese metric or basis names in the answer or cards`);
         }
@@ -1618,7 +1632,7 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
         if (!toolContext.ontologyEval) {
           try {
             const { attachContext } = await import("./context/attach.ts");
-            await attachContext(asUser(toolContext.ctx), r, out! as never, { filters: params.filters as Record<string, unknown> | undefined, groupBy: params.groupBy, userText: toolContext.userText, signal: context.abortSignal });
+            await attachContext(asUser(toolContext.ctx), r, out! as never, { filters: params.filters as Record<string, unknown> | undefined, groupBy: params.groupBy, signal: context.abortSignal });
           } catch (e) {
             console.warn("[ontology] 附带背景失败：" + (e instanceof Error ? e.message : String(e)));
           }

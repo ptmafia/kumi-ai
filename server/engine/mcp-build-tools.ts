@@ -4,7 +4,7 @@
 //   - save_mcp：建或改一个 MCP 连接（要用户确认）。规则与连接页同一套（server/mcp.ts saveMcpConnection：只有所有者能建、
 //     地址过出站检查、请求头不放认证信息……）。不在对话里收密钥：要密钥的请用户到 MCP 连接页面填；要 OAuth 的返回 needsAuthorization，
 //     会话里挂授权卡（src/features/cards/McpAuthorizeCard.tsx），用户点「去授权」在新窗口完成，回来说「好了」。
-//   - list_mcp_tools：连上服务列出工具（只读 / 写），并给出推荐启用的工具（只读优先、与用户目标相关的在前）。
+//   - list_mcp_tools：连上服务列出工具（只读 / 写），默认推荐只读的；和用户目标相关的由模型挑。
 //     与连接页「连接测试」同一个发现（server/mcp.ts discoverMcp），发现到的清单写进连接。
 //   - enable_mcp_tools：保存启用的工具（要用户确认）。保存后 Kumi 从下一条消息起就能用（resolveKumiConfig 按发起人看得到、选了工具的 MCP 算）。
 // 一律以运行用户本人的权限操作（去掉运行内部的 trusted）。页头「正在接入 X」：save / enable 后 setBuildTarget。
@@ -47,7 +47,6 @@ const saveParams = Type.Object({
 });
 const listParams = Type.Object({
   id: Type.String({ description: "MCP 连接的 id（save_mcp 的结果里有）" }),
-  goal: Type.Optional(Type.String({ description: "用户想用这个服务做什么（一句话），用来挑推荐的工具" })),
 });
 const enableParams = Type.Object({
   id: Type.String({ description: "MCP 连接的 id" }),
@@ -72,38 +71,13 @@ type ToolInfo = { name: string; title?: string; description?: string; annotation
 /** 只给 MCP 服务自带界面用的工具（visibility 不含 model）：模型调不到，不推荐也不列 */
 const appOnly = (t: ToolInfo) => Array.isArray(t._meta?.ui?.visibility) && !t._meta!.ui!.visibility!.includes("model");
 
-/** 目标里的词：拉丁字母词（≥ 3 个字母）与汉字 / 假名的两字组 */
-function goalTerms(goal: string): string[] {
-  const out = new Set<string>();
-  for (const w of goal.toLowerCase().match(/[a-z0-9]{3,}/g) ?? []) out.add(w);
-  for (const run of goal.match(/[぀-ヿ一-鿿]+/g) ?? []) {
-    if (run.length === 1) out.add(run);
-    for (let i = 0; i + 2 <= run.length; i++) out.add(run.slice(i, i + 2));
-  }
-  return [...out];
-}
-
 /**
- * 推荐启用哪些工具（纯函数）：只读的优先；给了目标时与目标相关的在前，有相关的只读工具就只推荐它们；
- * 写操作不默认推荐，与目标相关的写操作列在 optional 里，由用户决定要不要开。
+ * 默认推荐启用哪些工具（纯函数）：只读的（最多 15 个，按服务列出的顺序）；写操作不默认推荐。
+ * 和用户目标相关不相关由模型按工具说明判断（WP12 #142：以前按目标里的词切碎匹配，西语、韩语切不出词）；
+ * 服务端只核对启用的工具名确实是这个服务的、每个工具是只读还是会改数据照服务的声明标出来。
  */
-export function recommendMcpTools(tools: ToolInfo[], goal?: string): { recommended: string[]; optional: string[] } {
-  const terms = goal ? goalTerms(goal) : [];
-  const score = (t: ToolInfo) => {
-    if (!terms.length) return 0;
-    const hay = `${t.name.replace(/[_-]+/g, " ")} ${t.title ?? ""} ${t.description ?? ""}`.toLowerCase();
-    return terms.filter((w) => hay.includes(w)).length;
-  };
-  const usable = tools.filter((t) => !appOnly(t)).map((t) => ({ t, s: score(t), ro: t.annotations?.readOnlyHint === true }));
-  const reads = usable.filter((x) => x.ro).sort((a, b) => b.s - a.s);
-  const related = reads.filter((x) => x.s > 0);
-  const recommended = (related.length ? related : reads).slice(0, 15).map((x) => x.t.name);
-  const optional = usable
-    .filter((x) => !x.ro && x.s > 0)
-    .sort((a, b) => b.s - a.s)
-    .slice(0, 10)
-    .map((x) => x.t.name);
-  return { recommended, optional };
+export function recommendMcpTools(tools: ToolInfo[]): { recommended: string[] } {
+  return { recommended: tools.filter((t) => !appOnly(t) && t.annotations?.readOnlyHint === true).slice(0, 15).map((t) => t.name) };
 }
 
 const brief = (r: Resource) => ({ id: r.id, name: r.name, url: String(r.data?.url ?? ""), auth: String(r.data?.auth ?? "bearer") });
@@ -195,7 +169,7 @@ export function compileMcpBuildTools(tc: ToolContext, kit: McpBuildToolKit): Kum
     name: "list_mcp_tools",
     label: MCP_BUILD_TOOL_LABELS.list_mcp_tools,
     description:
-      "连上 MCP 服务，列出它的工具（名称、说明、只读还是会改数据），并给出推荐启用的工具（只读优先、和用户目标相关的在前）。" +
+      "连上 MCP 服务，列出它的工具（名称、说明、只读还是会改数据），并给出默认推荐启用的只读工具。按用户想用它做什么，从列表里挑相关的（只读的先开）。" +
       "还没授权 / 没填密钥时返回 needsAuthorization / needsSecret，不算出错。",
     parameters: listParams,
     executionMode: "sequential",
@@ -217,7 +191,7 @@ export function compileMcpBuildTools(tc: ToolContext, kit: McpBuildToolKit): Kum
         throw e;
       }
       const tools = ((found.data?.tools ?? []) as ToolInfo[]).filter((x) => !appOnly(x));
-      const { recommended, optional } = recommendMcpTools(tools, params.goal);
+      const { recommended } = recommendMcpTools(tools);
       return kit.textResult({
         mcp: brief(found),
         count: tools.length,
@@ -229,9 +203,8 @@ export function compileMcpBuildTools(tc: ToolContext, kit: McpBuildToolKit): Kum
         })),
         enabled: found.data?.enabledTools ?? [],
         recommended,
-        optional,
         next:
-          "用一两句话说明推荐哪些、为什么（只读的先开；会改外部数据的工具说清楚它会改什么，用户要了再开）。" +
+          "按用户想用这个服务做什么，从 tools 里挑相关的推荐（recommended 是全部只读工具，用户目标只涉及其中一部分时只推荐相关的）；用一两句话说明推荐哪些、为什么（只读的先开；access 是 write 的工具会改外部数据，说清楚它会改什么，用户要了再开）。" +
           "工具多时用 ask_user 给一个多选，推荐项写在前面并标出「推荐」；用户选定后用 enable_mcp_tools 保存。",
       });
     },

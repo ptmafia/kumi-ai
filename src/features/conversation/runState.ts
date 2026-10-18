@@ -18,6 +18,10 @@ import { joinList, locale, t } from "@/lib/i18n";
 import { isHiddenMessage } from "./messageMeta";
 import { TOOL_PROGRESS_EVENT, parseToolProgress } from "../../../shared/live-progress";
 import { parseMcpNotice, type McpNoticeServer } from "../../../shared/mcp-health";
+import { parseSkeleton, type CardSkeleton } from "../../../shared/cards/skeleton";
+
+/** 卡片骨架事件（server/engine/durable/events-map.ts 的 CARD_PARTIAL_EVENT） */
+export const CARD_PARTIAL_EVENT = "card_partial";
 
 export type RunEvent = { id: number; type: string; data: any; createdAt: number };
 
@@ -102,6 +106,8 @@ export type LiveState = {
   subtasks: Record<string, LiveSubtask>;
   /** 排队中（名额满了，server/engine/run-queue.ts）：前面还有几个、从什么时候开始排；开始（run_started）或结束后为 null */
   queued: { position: number; since: number } | null;
+  /** 还在生成的卡片的骨架（card_partial 事件，feat/card-speed）：调用号 → 骨架（不带数字）；调用落库后由步骤接手，运行结束清空 */
+  cardDrafts: Record<string, CardSkeleton>;
 };
 
 export type LiveAction =
@@ -162,6 +168,7 @@ export const initialLive = (messages: ChatMessage[], runId: string | null): Live
   liveOffers: {},
   subtasks: {},
   queued: null,
+  cardDrafts: {},
 });
 
 const COMPACTED = t("较早的对话已压缩为摘要");
@@ -198,7 +205,7 @@ export function liveReducer(s: LiveState, a: LiveAction): LiveState {
       // 上一次运行的回答者也清掉：发送瞬间就画出的署名按这一条的点名（没有就是主 Agent），不能沿用上一次的
       return { ...s, liveSources: null, pendingUser: a.input, pendingAttachments: a.attachments?.length ? a.attachments : null, pendingReferences: a.references?.length ? a.references : null, lastReferences: a.references?.length ? a.references : null, pendingMention: a.mention ?? null, lastMention: a.mention ?? null, runAgent: null, error: null, errorKind: null, notices: [], interrupted: null, phase: null, runStartedAt: Date.now(), waitedMs: 0, waitingSince: null, reasoning: null, reasoningMs: 0, finishedStatus: null, finishedGuard: null };
     case "sent":
-      return { ...s, queued: a.queued !== undefined ? { position: a.queued, since: Date.now() } : null, runId: a.runId, running: true, runAgent: s.pendingMention ? { runId: a.runId, agentId: s.pendingMention.id, agentName: s.pendingMention.name, mentioned: true } : null, partial: "", tools: {}, subtasks: {}, approvals: [], questions: [], notices: [], queue: [], runStartedAt: s.runStartedAt ?? Date.now(), waitedMs: 0, waitingSince: null, reasoning: null, reasoningMs: 0, error: null, errorKind: null, lastInput: a.input, cursor: 0, epoch: s.epoch + 1, reconnecting: false, interrupted: null, replay: false };
+      return { ...s, queued: a.queued !== undefined ? { position: a.queued, since: Date.now() } : null, runId: a.runId, running: true, runAgent: s.pendingMention ? { runId: a.runId, agentId: s.pendingMention.id, agentName: s.pendingMention.name, mentioned: true } : null, partial: "", tools: {}, subtasks: {}, cardDrafts: {}, approvals: [], questions: [], notices: [], queue: [], runStartedAt: s.runStartedAt ?? Date.now(), waitedMs: 0, waitingSince: null, reasoning: null, reasoningMs: 0, error: null, errorKind: null, lastInput: a.input, cursor: 0, epoch: s.epoch + 1, reconnecting: false, interrupted: null, replay: false };
     case "sendFailed":
       return { ...s, running: false, error: a.message, errorKind: "send", lastInput: a.input };
     case "sendBlocked":
@@ -263,6 +270,11 @@ function reduceEvent(s: LiveState, e: RunEvent): LiveState {
       };
     case "assistant_started":
       return { ...s, partial: "" };
+    case CARD_PARTIAL_EVENT: {
+      // 服务端已经去掉了数字（shared/cards/skeleton.ts）；这里再过一遍，只认骨架的形状。运行已经结束的（事件晚到、重放）不再加
+      const sk = typeof d.callId === "string" && s.running ? parseSkeleton(d.card) : null;
+      return sk ? { ...s, cardDrafts: { ...s.cardDrafts, [d.callId]: sk } } : s;
+    }
     case "text_delta":
       return { ...s, partial: s.partial + (d.delta ?? "") };
     case "message_saved": {
@@ -397,7 +409,7 @@ function reduceEvent(s: LiveState, e: RunEvent): LiveState {
     }
     case "run_finished": {
       // 过期的确认卡运行结束后照样留着（重新打开会话、重放事件也一样），直到下一次运行开始
-      const base = { ...s, queued: null, running: false, waitingSince: null, partial: "", approvals: s.approvals.filter((x) => x.expired), questions: [] as PendingQuestion[], pendingUser: null, pendingAttachments: null, pendingReferences: null, pendingMention: null, phase: null, reasoning: null, finishedStatus: typeof d.status === "string" ? d.status : null, finishedGuard: d.guard && typeof d.guard === "object" ? d.guard : null, queue: [] as QueuedItem[], reconnecting: false };
+      const base = { ...s, cardDrafts: {}, queued: null, running: false, waitingSince: null, partial: "", approvals: s.approvals.filter((x) => x.expired), questions: [] as PendingQuestion[], pendingUser: null, pendingAttachments: null, pendingReferences: null, pendingMention: null, phase: null, reasoning: null, finishedStatus: typeof d.status === "string" ? d.status : null, finishedGuard: d.guard && typeof d.guard === "object" ? d.guard : null, queue: [] as QueuedItem[], reconnecting: false };
       if (d.status === "cancelled") return addNotice(base, `notice-${e.id}`, "info", d.error || t("已停止运行"));
       if (d.status === "interrupted") return { ...base, interrupted: interruptedText(d.error) };
       return { ...base, error: d.error || null, errorKind: d.error ? "run" : null };

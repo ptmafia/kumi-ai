@@ -257,6 +257,24 @@ test("find_context：活动展开成主推商品（落地页），按期间（�
   assert.deepEqual(all.types.map((x) => x.title).sort(), ["代言人", "竞品价格"].sort());
 });
 
+test("find_context 检索只作排序（语言无关设计 #62）：用户换成韩文 / 西语问，原话和关键词对不上也不过滤；传 id 的条目总给、排最前", async () => {
+  const rt = await rtNow();
+  const period = { from: "2026-11-05", to: "2026-11-11" };
+  const base = await findContext(ctx, rt, { period }, { now: clock });
+  const ko = await findContext(ctx, rt, { period, about: "지난주 ROAS가 왜 떨어졌어?", keywords: ["모델", "경쟁사"] }, { now: clock });
+  assert.deepEqual(ko.entries.map((e) => e.id).sort(), base.entries.map((e) => e.id).sort(), "原话、关键词对不上：条目一条不少");
+  assert.ok(!ko.types.some((x) => x.unrelated), "不再记成「和关键词无关」");
+  // 关键词对上的排前面（B 品牌那条写着「风衣」）
+  const es = await findContext(ctx, rt, { period, keywords: ["风衣"] }, { now: clock });
+  assert.equal(es.entries.filter((e) => e.kind !== "strategy" && e.kind !== "goal")[0]?.title, "B 品牌");
+  // 点名 id：期间外的代言档期（林夏 10/1–11/5 之外换一段时间）照样给，排最前
+  const lin = base.entries.find((e) => e.title === "林夏") ?? (await findContext(ctx, rt, {}, { now: clock })).entries.find((e) => e.title === "林夏");
+  assert.ok(lin, "有林夏这一条");
+  const byId = await findContext(ctx, rt, { period: { from: "2026-03-01", to: "2026-03-07" }, ids: [lin!.id], about: "린샤 모델 일정" }, { now: clock });
+  assert.equal(byId.entries[0]?.id, lin!.id);
+  assert.ok(byId.entries[0].why.includes("id"));
+});
+
 test("对照表：落地页不是商品页的活动（m3 落在活动页）按「活动主推商品」对上真丝连衣裙（低库存）", async () => {
   await kumi("建活动主推商品对照表，双11 Meta m3 推真丝连衣裙", [call("d3", "define_context_type", { template: "campaign_featured_product" }), call("r3", "record_context", { type: "campaign_featured_product", entries: [{ campaign: "双11 Meta m3", product: "真丝连衣裙" }] })]);
   const r = await findContext(ctx, await rtNow(), { objects: ["双11 Meta m3"] }, { now: clock });
@@ -328,6 +346,16 @@ test("compute_metric 按活动看 ROAS：结果附带主推商品缺货 / 库存
   // 系统提示词：背景信息的规则、工具都在
   assert.match(lastInput!.system, /find_context/);
   assert.ok(["define_context_type", "record_context", "sync_context", "find_context"].every((x) => lastInput!.tools.includes(x)), lastInput!.tools.join(","));
+});
+
+test("compute_metric 的背景条数与用户怎么问无关（语言无关设计 #91）：西语、韩语、不问原因都附上各类条数", async () => {
+  for (const [i, q] of ["¿por qué bajó el ROAS?", "왜 ROAS가 떨어졌어?", "双11 各 Meta 活动的 ROAS"].entries()) {
+    const r = await kumi(q, [call(`n${i}`, "compute_metric", { metric: "platform_roas", period: { from: "2026-11-01", to: "2026-11-11" } })]);
+    const out = jsonOf(resultText(r.messages, `n${i}`));
+    const note = out.answerNotes.find((n: string) => n.startsWith("有可查的背景信息"));
+    assert.ok(note, `${q}：${JSON.stringify(out.answerNotes)}`);
+    assert.match(note, /代言人 \d+ 条/);
+  }
 });
 
 test("暂停活动的确认卡：对应商品缺货时提醒「暂停能避免没货还在花钱」", async () => {

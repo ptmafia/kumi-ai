@@ -179,9 +179,9 @@ function coreConflictText(conflicts: CoreMergeConflict[]): string {
 function exclusionClaimText(cs: ConstraintDef[]): string {
   // i18n-ignore：给模型看的工具错误
   return [
-    `验证规则 ${cs.map((c) => `「${c.title || c.name}」`).join("、")} 的说明或提示写着这些数据「不算进统计」，但验证规则只在录入、导入数据时检查（拦下或提醒），不会把数据排除出统计——这些数据现在仍算进指标，这么写会误导用户。`,
+    `验证规则 ${cs.map((c) => `「${c.title || c.name}」`).join("、")} 声明了 excludeFromStats（这些数据不算进统计），但验证规则只在录入、导入数据时检查（拦下或提醒），不会把数据排除出统计——作用类型上没有带筛选的度量，这些数据现在仍算进指标。`,
     "二选一：① 用户要的是统计时排除：给要用到的度量写 filter（例如 \"!(display_name in ['路人甲', '小白测试号'])\"），和这条一起提交，先用 preview_metric 对比排除前后的数字；",
-    "② 只是录入时提醒：把说明和提示改成实际行为，例如「录入时提醒你这是测试单；它仍算进统计，需要排除时请让助手给度量加筛选」。",
+    "② 只是录入时提醒：去掉 excludeFromStats，把说明和提示改成实际行为，例如「录入时提醒你这是测试单；它仍算进统计，需要排除时请让助手给度量加筛选」。",
   ].join("\n");
 }
 
@@ -675,7 +675,7 @@ async function planChangeSetOnce(ctx: Context, args: ChangeSetArgs, o: { locale?
   );
   if (early.length || missing.length || structure.length) return { ok: false, refusal: combinedRefusal(early, structure, missing, filled) };
 
-  // 验证规则说「不算进统计」而度量没有筛选（走查 12 N15）：验证规则只在录入时检查，说法做不到
+  // 验证规则声明了「不算进统计」（excludeFromStats，审计 #41）而度量没有筛选（走查 12 N15）：验证规则只在录入时检查，说法做不到
   const claimed = (part: { c: ChangeOp }[], def: OntologyDef, coreDef: OntologyDef | null) =>
     part
       .filter((x) => x.c.kind === "constraint" && x.c.op !== "remove")

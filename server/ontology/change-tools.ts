@@ -127,6 +127,7 @@ const scenarioParams = Type.Object({
   slug: Type.String({ maxLength: 24, description: "场景标识：小写字母开头，只含小写字母、数字和下划线，2–24 个字，例如 promo" }),
   description: Type.String({ minLength: 1, maxLength: 2000, description: "这个场景用来回答什么问题（一两句业务话）" }),
   uses: Type.Optional(Type.Array(Type.String(), { maxItems: 200, description: "引用的公共本体类型（已发布的）" })),
+  kind: Type.Optional(Type.Literal("promo", { description: "promo: a sale / promotion scenario (Singles' Day, Black Friday, 블랙프라이데이 세일…); omit otherwise" })),
 });
 const showParams = Type.Object({ id: Type.Optional(Type.String({ description: "本体 id；不传 = 公共本体" })) });
 
@@ -566,7 +567,7 @@ export function compileOntologyChangeTools(tc: ToolContext, kit: OntologyToolKit
       executionMode: "sequential",
       async execute(_id: string, p: Static<typeof scenarioParams>, _u: unknown, t: ToolContext, _inv: unknown, context: ChordContext) {
         await still(t, context);
-        const a = await createScenario(asUser(t.ctx), { name: p.name, slug: p.slug, description: p.description, uses: p.uses }, localeOf(t));
+        const a = await createScenario(asUser(t.ctx), { name: p.name, slug: p.slug, description: p.description, uses: p.uses, ...(p.kind === "promo" ? { kind: "promo" as const } : {}) }, localeOf(t));
         // 记下是哪个会话建的：这个会话的进度、基准问题、从文件长出的类型默认写进它（走查 9 阻断 2）
         await writeBuildMeta(t.ctx, a.id, (d) => ({ build: { ...((d.build as Record<string, unknown>) ?? {}), createdInSession: t.sessionId } as OntologyDef["build"] }));
         // 会话目标换成这个场景（页头、之后不带 id 的工具都按它）；场景建好之前记在会话上的进度并进场景草稿（走查 10/14 P0-3）

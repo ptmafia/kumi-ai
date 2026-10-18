@@ -52,7 +52,7 @@ const store = {
     { name: "event_date", title: "日期", type: "date", required: true, description: "日期" },
   ],
 };
-const def0 = { types: [store], links: [], constraints: [], guidance: [{ name: "d11", on: "store_event", text: `这里的「秋季大促」指 ${addDays(today, -10)} 至 ${addDays(today, -4)}。`, triggers: ["大促"] }], measures: [], metrics: [], actions: [] };
+const def0 = { types: [store], links: [], constraints: [], guidance: [{ name: "d11", on: "store_event", text: `这里的「秋季大促」指 ${addDays(today, -10)} 至 ${addDays(today, -4)}。`, triggers: ["大促"], from: addDays(today, -10), to: addDays(today, -4) }], measures: [], metrics: [], actions: [] };
 await saveDraft(ctx, "core", { definition: def0 as never, expectedDraftHash: (await getOntology(ctx, "core")).data.draftHash });
 await publish(ctx, "core", { kind: "auto_apply" } as never);
 const pendingDraft = { ...def0, description: "草稿里还没发布的说明" };
@@ -244,9 +244,12 @@ test("检索：时间重叠 + 地区（同国家的节假日也算）+ 关键词
   // 大阪：没有大阪的天气事件，只有全国性的节假日
   const osaka = await bg.searchBackground({ ...ctx, trusted: false } as any, rt, { ...range, region: "大阪", countries: ["JP", "日本"] });
   assert.ok(osaka.hits.every((h) => h.kind !== "weather"));
-  // 关键词
+  // 关键词只排序不过滤（语言无关设计 #100）：对上的排最前，没对上的这段时间的事件照样在后面
   const kw = await bg.searchBackground({ ...ctx, trusted: false } as any, rt, { ...range, keywords: ["スニーカー"] });
-  assert.ok(kw.hits.length >= 1 && kw.hits.every((h) => h.match.keywords?.includes("スニーカー")));
+  assert.ok(kw.hits[0]?.match.keywords?.includes("スニーカー"), JSON.stringify(kw.hits.map((h) => h.title)));
+  assert.ok(kw.hits.some((h) => !h.match.keywords), "对不上关键词的不过滤掉");
+  const firstMiss = kw.hits.findIndex((h) => !h.match.keywords);
+  assert.ok(kw.hits.slice(firstMiss).every((h) => !h.match.keywords), "对上的都排在前面");
   // 范围外：没有
   const none = await bg.searchBackground({ ...ctx, trusted: false } as any, rt, { from: "2020-01-01", to: "2020-01-31", region: "东京" });
   assert.equal(none.hits.length, 0);

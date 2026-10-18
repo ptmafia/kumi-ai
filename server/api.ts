@@ -866,6 +866,13 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     if (parts[0] === "ontology" && (await handleOntologyApi(req, res, ctx, parts, method!, url, { send, json }))) return;
     // 自动化：按时间的 + 本体自动规则的统一列表与操作（server/automations/routes.ts）
     if (parts[0] === "automations" && (await (await import("./automations/routes.ts")).handleAutomationsApi(req, res, ctx, parts, method!, requestLocale(req), { send, json }))) return;
+    // 平台管理 · 回答质量：质量把关每项检查按天的命中次数（只读；server/engine/quality/telemetry.ts，设计 §3.7）
+    if (parts[0] === "admin" && parts[1] === "quality" && parts.length === 2 && method === "GET") {
+      const { requirePlatformAdminFor } = await import("./platform-admin.ts");
+      await requirePlatformAdminFor(ctx);
+      const { qualityDaily } = await import("./engine/quality/telemetry.ts");
+      return send(res, await qualityDaily(Number(url.searchParams.get("days")) || 14));
+    }
     // 计费：套餐与账单、用量、平台管理「订阅」（server/billing/routes.ts，计费计划 §A.8）
     if (isBillingPath(parts) && (await handleBillingApi(req, res, ctx, parts, method!, url, { send, json }))) return;
     // 首页「试试」与输入框下的一行（单一主助手设计 §4.1）：按已有本体、最近的会话、自建的自动规则就地拼，不调模型

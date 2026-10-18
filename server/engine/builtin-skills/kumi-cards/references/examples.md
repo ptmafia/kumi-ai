@@ -1,6 +1,6 @@
 # 卡片范例
 
-## 投放日报顶部的 KPI（数据来自 call_report）
+## 投放日报顶部的 KPI（数据来自 s1）
 
 ```json
 {
@@ -9,10 +9,10 @@
   "subtitle": "10/1–10/7 · 对比前 7 天 · CNY",
   "data": {
     "items": [
-      { "label": "花费", "value": { "$ref": "call_report#/totals/spend" }, "unit": "currency:CNY", "compare": { "value": { "$ref": "call_report#/previous/spend" }, "label": "前 7 天" }, "goodWhen": "down" },
-      { "label": "转化", "value": { "$ref": "call_report#/totals/conversions" }, "compare": { "value": { "$ref": "call_report#/previous/conversions" }, "label": "前 7 天" }, "goodWhen": "up" },
-      { "label": "CPA", "value": { "$calc": { "op": "ratio", "args": [{ "$ref": "call_report#/totals/spend" }, { "$ref": "call_report#/totals/conversions" }] } }, "unit": "currency:CNY", "goodWhen": "down" },
-      { "label": "ROAS", "value": { "$calc": { "op": "ratio", "args": [{ "$ref": "call_report#/totals/revenue" }, { "$ref": "call_report#/totals/spend" }] } } }
+      { "label": "花费", "value": { "$ref": "s1#/totals/spend" }, "unit": "currency:CNY", "compare": { "value": { "$ref": "s1#/previous/spend" }, "label": "前 7 天" }, "goodWhen": "down" },
+      { "label": "转化", "value": { "$ref": "s1#/totals/conversions" }, "compare": { "value": { "$ref": "s1#/previous/conversions" }, "label": "前 7 天" }, "goodWhen": "up" },
+      { "label": "CPA", "value": { "$calc": { "op": "ratio", "args": [{ "$ref": "s1#/totals/spend" }, { "$ref": "s1#/totals/conversions" }] } }, "unit": "currency:CNY", "goodWhen": "down" },
+      { "label": "ROAS", "value": { "$calc": { "op": "ratio", "args": [{ "$ref": "s1#/totals/revenue" }, { "$ref": "s1#/totals/spend" }] } } }
     ]
   }
 }

@@ -20,6 +20,7 @@ import { runOf } from "../engine/run-context";
 import { schedulerNow } from "../engine/scheduler.ts";
 import { CallRefused } from "../engine/approval";
 import { automationRefusedInBuild } from "../../shared/automation-intent.ts";
+import { sessionUserTexts } from "../engine/user-quote.ts";
 import { boundAgents, getOntology, ontologyData, resolveOntologyId } from "./defs.ts";
 import { emptyDef, type OntologyDef } from "../../shared/ontology/types.ts";
 import { unitOf, type OntologyRuntime } from "./runtime.ts";
@@ -104,6 +105,7 @@ const createParams = Type.Object({
   when: whenSchema,
   then: Type.Optional(thenSchema),
   ...ruleFields,
+  userQuote: Type.Optional(Type.String({ maxLength: 400, description: "The user's own words asking for this, copied exactly from their message in their language (not translated or paraphrased, at least 2 characters). Required while a build is in progress (start_build): without it, or if the words are not in the user's messages, no card is shown." })),
 });
 const updateParams = Type.Object({
   id: Type.String({ description: "规则 id（list_rules 查）" }),
@@ -260,10 +262,12 @@ export async function compileOntologyRuleTools(tc: ToolContext, kit: OntologyToo
 
   const previews = (tc.previews ??= new Map());
   previews.set("create_rule", async (raw: unknown, context?: ChordContext): Promise<PreviewView> => {
-    // 搭建里、用户没明确要条件提醒：不出卡，让模型回到搭建（演示主线缺陷 1）
-    const refused = automationRefusedInBuild(tc.userText ?? "", tc.build?.active ? tc.build.kind : null);
-    if (refused) throw new CallRefused(refused);
     const a = (raw ?? {}) as CreateArgs;
+    // 搭建里：用户的原话（userQuote）核对不过就不出卡，让模型回到搭建（演示主线缺陷 1；WP12 #17 不再按关键词认）
+    if (tc.build?.active) {
+      const refused = automationRefusedInBuild(a.userQuote, await sessionUserTexts(tc), tc.build.kind);
+      if (refused) throw new CallRefused(refused.message);
+    }
     const p = await prepare(tc, a);
     const previous = previousCard(tc.sessionId, p.ontologyId, p.draft.when);
     const view = await rulePreview(tc.ctx, { op: "create", ontologyId: p.ontologyId, ontologyName: p.ontologyName, draft: p.draft, createdBy: tc.ctx.userId, level: p.checked.level, tz: p.checked.tz, rt: p.checked.rt, locale: localeOf(tc), agentName: p.agentName, ...(p.agent ? { agentOption: p.agent } : {}), sessionId: tc.sessionId, signal: context?.abortSignal, ...(previous ? { previous } : {}), onFixable: refuseFixable });

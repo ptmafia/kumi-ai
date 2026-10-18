@@ -3,13 +3,14 @@
 // - 有触发词的：规范化后（normalizeText）任一触发词出现在规范化后的 haystack 里才给；没有触发词的说明用到就给；
 // - 全局说明（没有 on、没有 metric）不在这里给：系统提示词的 <ontology> 摘要里已经有；
 // - 排序：挂在指标上 > 挂在类型上；同级按名字；最多 NOTES_MAX 条。确定性：同样的输入永远同样的输出。
-import { normalizeText } from "../../shared/ontology/normalize-text.ts";
-import { displayName } from "../../shared/ontology/term-dictionary.ts";
+import { nameIn } from "../../shared/ontology/name-labels.ts";
+import { namesWith, triggerLabels } from "./name-labels.ts";
 import type { PeriodSource } from "../../shared/declared/index.ts";
 import { scopedName } from "../../shared/ontology/names.ts";
 import { NOTES_MAX } from "../../shared/ontology/types.ts";
 import type { OntologyRuntime, RuntimeMetric, RuntimeUnit } from "./runtime.ts";
 import { baseMeasures, resolveDimension } from "./metrics.ts";
+import { guidancePeriod } from "../../shared/ontology/guidance-sentence.ts";
 
 export type OntologyNote = { name: string; text: string };
 
@@ -23,32 +24,20 @@ function fullName(u: RuntimeUnit, n: string, has: (full: string) => boolean): st
 const units = (rt: OntologyRuntime): RuntimeUnit[] => [...(rt.core ? [rt.core] : []), ...rt.scenarios];
 
 /**
- * 大促 / 时段的常见多语写法 → 本体里常写的中文触发词（稳定性 S6：英文问「Double 11」时「双 11」的时段说明不触发，按近 90 天算出 0）。
- * 只用来匹配相关提醒的触发词，不影响场景的选择（场景选择用 term-dictionary 的 withZhTerms，中文「光棍节」那边有意不认，门槛 C04）。
+ * 这次取数用到的单元、期间（审计 #58：「ROAS en el Día del Soltero」「광군제 ROAS」时「双 11 期间 ROAS<1 不加预算」不附带）——按结构挂提醒，不靠把用户的话翻成中文：
+ * - 触发词按原文和本体保存后生成的多语言叫法认（server/ontology/name-labels.ts）；
+ * - 写了时段（from / to）的说明：取数的期间和它重叠就给，不看触发词；
+ * - 取数用的是某个场景的指标（声明了场景，或场景复用的公共指标）：这个场景的说明不看触发词就给。
  */
-// i18n-ignore：按用户的话认说法（三语）
-const NOTE_ALIASES: [RegExp, string[]][] = [
-  [/double[\s-]*(11|eleven)|singles'?\s*day|\b11[./-]11\b|独身の日|ダブルイレブン|光棍节|双十一|双11/i, ["双 11", "双11", "大促"]],
-  [/\b618\b|\b6[./-]18\b|mid-?year (sale|shopping festival)|年中セール|年中の(大型)?セール/i, ["618", "年中大促", "大促"]],
-  [/black\s*friday|ブラックフライデー|黑五|黑色星期五/i, ["黑五", "黑色星期五", "大促"]],
-  [/\b(big|mega|major) sales?\b|\bpromotions?\b|大型セール|セール期間/i, ["大促"]],
-];
-/** 用户的话里认得的多语说法补上中文叫法（追加在后面）；中文原样 */
-export function withNoteAliases(text: string): string {
-  const extra = NOTE_ALIASES.filter(([re]) => re.test(text)).flatMap(([, zh]) => zh);
-  return extra.length ? `${text}\n${[...new Set(extra)].join(" ")}` : text;
-}
+export type NoteScope = { metric?: string; types: string[]; haystack: string; period?: { from: string; to: string }; scenarioIds?: Set<string> };
 
-export function notesFor(rt: OntologyRuntime, o: { metric?: string; types: string[]; haystack: string }): OntologyNote[] {
-  const hay = normalizeText(withNoteAliases(o.haystack));
+export function notesFor(rt: OntologyRuntime, o: NoteScope): OntologyNote[] {
   const types = new Set(o.types);
-  // 触发词本身也按词典的英日译名认（本体里写的是中文叫法，用户用英日问）
-  const hit = (triggers: string[] | undefined) => (triggers ?? []).some((t) =>
-    [t, displayName(t, "en"), displayName(t, "ja")].some((x) => {
-      const w = normalizeText(x);
-      return !!w && hay.includes(w);
-    }),
-  );
+  const hit = (u: RuntimeUnit, triggers: string[] | undefined) => (triggers ?? []).some((t) => namesWith([t], triggerLabels(u, t)).some((w) => nameIn(w, o.haystack)));
+  const inPeriod = (g: { from?: string; to?: string }) => {
+    const p = o.period ? guidancePeriod(g) : null;
+    return !!p && p.from <= o.period!.to && p.to >= o.period!.from;
+  };
   const hasType = (n: string) => rt.types.has(n);
   const hasMetric = (n: string) => rt.metrics.has(n);
   const found: (OntologyNote & { level: number })[] = [];
@@ -58,11 +47,11 @@ export function notesFor(rt: OntologyRuntime, o: { metric?: string; types: strin
       if (!g.on && !g.metric) continue;
       const level = g.metric && o.metric && fullName(u, g.metric, hasMetric) === o.metric ? 0 : g.on && types.has(fullName(u, g.on, hasType)) ? 1 : -1;
       if (level < 0) continue;
-      if (g.triggers?.length && !hit(g.triggers)) continue;
+      if (g.triggers?.length && !hit(u, g.triggers) && !inPeriod(g) && !o.scenarioIds?.has(u.id)) continue;
       found.push({ level, name: prefix + g.name, text: g.text.trim() });
     }
     for (const c of u.def.constraints ?? []) {
-      if (c.severity !== "warn" || !c.triggers?.length || !types.has(fullName(u, c.on, hasType)) || !hit(c.triggers)) continue;
+      if (c.severity !== "warn" || !c.triggers?.length || !types.has(fullName(u, c.on, hasType)) || !(hit(u, c.triggers) || o.scenarioIds?.has(u.id))) continue;
       const desc = c.description?.trim();
       found.push({ level: 1, name: prefix + c.name, text: c.message.trim() + (desc ? `（${desc}）` : "") });
     }
@@ -87,8 +76,11 @@ export const USER_TEXT_MAX = 2000;
 
 const hayOf = (parts: (string | undefined)[]) => parts.filter(Boolean).join("\n");
 
-/** compute_metric 的相关提醒：指标本身 + 度量所在的类型；haystack = 用户输入 + 指标标题 + 分组的标题 + 筛选值 */
-export function metricNotes(rt: OntologyRuntime, m: RuntimeMetric, p: { userText?: string; groupBy?: string[]; filters?: Record<string, unknown> }): OntologyNote[] {
+/**
+ * compute_metric 的相关提醒：指标本身 + 度量所在的类型；haystack = 用户输入 + 指标标题 + 分组的标题 + 筛选值；
+ * period = 这次算的期间（和说明的时段重叠就给）；指标属于某个场景（或是场景复用的公共指标）时，那个场景的说明不看触发词
+ */
+export function metricNotes(rt: OntologyRuntime, m: RuntimeMetric, p: { userText?: string; groupBy?: string[]; filters?: Record<string, unknown>; period?: { from: string; to: string } }): OntologyNote[] {
   const types = [...new Set(baseMeasures(rt, m).flatMap((x) => (x ? [x.onType] : [])))];
   const dims = (p.groupBy ?? []).flatMap((g) => {
     const d = types.length ? resolveDimension(rt, types[0], g) : null;
@@ -96,7 +88,8 @@ export function metricNotes(rt: OntologyRuntime, m: RuntimeMetric, p: { userText
     if (d.kind === "prop") return [g, d.prop.title];
     return [g, d.target.title, d.kind === "path" ? (d.prop?.title ?? "") : ""];
   });
-  return notesFor(rt, { metric: m.name, types, haystack: hayOf([p.userText, m.def.title, ...dims, ...valuesText(p.filters)]) });
+  const scenarioIds = new Set(rt.scenarios.filter((u) => u.id === m.ontologyId || (m.reusedBy ?? []).includes(u.slug)).map((u) => u.id));
+  return notesFor(rt, { metric: m.name, types, haystack: hayOf([p.userText, m.def.title, ...dims, ...valuesText(p.filters)]), ...(p.period ? { period: p.period } : {}), ...(scenarioIds.size ? { scenarioIds } : {}) });
 }
 
 /** query_objects 的相关提醒：查询的类型；haystack = 用户输入 + 类型标题 + 筛选值 */
@@ -118,7 +111,9 @@ export function periodMismatchNote(rt: OntologyRuntime, m: RuntimeMetric, r: { t
     for (const g of u.def.guidance ?? []) {
       const on = g.on ? fullName(u, g.on, (n) => rt.types.has(n)) : undefined;
       const mine = (on && types.has(on)) || (g.metric && fullName(u, g.metric, (n) => rt.metrics.has(n)) === m.name);
-      if (mine && /\d{4}-\d{2}-\d{2}|\d{1,2}\s*月\s*\d{1,2}|\d{1,2}-\d{1,2}/.test(g.text)) dated.push(g.text.trim());
+      // 写了时段（结构字段 from / to，审计 #101）的说明：附上时段，不从文字里认日期
+      const p = mine ? guidancePeriod(g) : null;
+      if (p) dated.push(`${g.text.trim()}（${p.from === p.to ? p.from : `${p.from} 至 ${p.to}`}）`);
     }
   // i18n-ignore：给模型看的说明
   return (

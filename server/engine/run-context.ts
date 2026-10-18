@@ -54,6 +54,8 @@ export type RunRecord = {
   assistantBase?: number;
   /** durable 轨道：provider 层计量按价目表算出的参考成本（微美元）累计；连接上没填单价时 runs.cost 用它 */
   meterCostMicros?: number;
+  /** 这次运行成功读过的工作空间资产（read_reference / query_table，durable 的 afterTool 记下）：compute_metric 的 basisAsset 按它核对（审计 #78） */
+  assetsRead?: Set<string>;
   /** 运行登记的时间（判断「结束搭建」是不是这次运行中途点的，server/engine/tool-unavailable.ts） */
   startedAt?: number;
   /** 这次运行在 durable 宿主里的把手（server/engine/durable/kumi-run.ts）；只登记不跑的运行（单测手搓）没有 */

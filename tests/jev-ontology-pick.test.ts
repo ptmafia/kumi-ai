@@ -24,6 +24,8 @@ import { startApp, startScriptedModel, type ScriptInput } from "./helpers/script
 import { startFakePlatforms } from "./helpers/fake-ad-platforms.ts";
 import { addFakeIntegrations, publishDtcCore, publishPromo, promoScenario } from "./helpers/ontology-live.ts";
 import type { ClassifierContext, ClassifierResult } from "@earendil-works/pi-ai";
+// 回答写完后质量把关的 d2（WP15）每条回答都会在后台问一次 leak（shadow 不等结果）；本文件按次数数请求，关掉它（d2 见 tests/lang-wp15-d2.test.ts）
+process.env.KUMI_DECIDE_LEAK = "off";
 
 const PLATFORM_KEY = "sk-or-platform-jev-5c1d9e7a3b2f";
 
@@ -156,8 +158,9 @@ const entry = (slug: string, title: string, triggers: string[], words: string[] 
   terms: [[title, 3], [slug, 3], ...triggers.map((w) => [w, 2] as [string, number]), ...words.map((w) => [w, 1] as [string, number])],
 });
 const CORE: CatalogEntry = { ...entry("core", "公共本体", []), id: "onto_core", layer: "core" };
-const D11 = entry("d11", "双 11 投放", ["双11", "大促"], ["花费", "ROAS"]);
-const P618 = entry("p618", "618 投放", ["618", "年中大促"], ["花费", "ROAS"]);
+// 大促类场景：结构标记 kind: "promo"（审计 #99），泛指「大促」时进候选
+const D11: CatalogEntry = { ...entry("d11", "双 11 投放", ["双11", "大促"], ["花费", "ROAS"]), kind: "promo" };
+const P618: CatalogEntry = { ...entry("p618", "618 投放", ["618", "年中大促"], ["花费", "ROAS"]), kind: "promo" };
 const POINTS = entry("points", "会员积分", ["积分兑换量"], ["会员", "积分流水"]);
 const ENTRIES = [CORE, D11, P618, POINTS];
 
@@ -201,13 +204,15 @@ test("开关：默认 on；KUMI_DECIDE=off 全关；KUMI_DECIDE_ONTOLOGY_PICK=sh
 });
 
 test("什么时候问：点名说中唯一命中的不问（快路）；泛指、没命中、命中多个的问；候选是关键词命中的在前、最多 12 个", () => {
+  const all = rankCatalog(ENTRIES, {}) as RankedEntry[];
   const rel = (t: string) => relevantScenarios(rankCatalog(ENTRIES, { userText: t }));
-  assert.equal(pick.shouldPick(rel("618 的 ROAS"), "618 的 ROAS"), false, "触发词 618 点名说中");
-  assert.equal(pick.shouldPick(rel("双 11 投放花了多少"), "双 11 投放花了多少"), false, "名称说中");
-  assert.equal(pick.shouldPick(rel("大促一共花了多少"), "大促一共花了多少"), true, "「大促」是泛指词，不算点名");
-  assert.equal(pick.shouldPick(rel("光棍节那波怎么样"), "光棍节那波怎么样"), true, "没命中");
-  assert.equal(pick.shouldPick([], "  "), false, "没有话");
-  assert.equal(pick.shouldPick(rel("618 和双11 的 ROAS"), "618 和双11 的 ROAS"), false, "命中的两个都点名说中");
+  const should = (t: string) => pick.shouldPick(rel(t), t, all);
+  assert.equal(should("618 的 ROAS"), false, "触发词 618 点名说中");
+  assert.equal(should("双 11 投放花了多少"), false, "名称说中");
+  assert.equal(should("大促一共花了多少"), true, "「大促」别的场景里也有（年中大促），不算点名");
+  assert.equal(should("光棍节那波怎么样"), true, "没命中");
+  assert.equal(pick.shouldPick([], "  ", all), false, "没有话");
+  assert.equal(should("618 和双11 的 ROAS"), false, "命中的两个都点名说中");
   const ranked = rankCatalog([...ENTRIES, ...Array.from({ length: 15 }, (_, i) => entry(`s${i}`, `场景${i}`, [`词${i}`]))], { userText: "积分兑换量" }) as RankedEntry[];
   const cands = pick.pickCandidates(ranked);
   assert.equal(cands.length, 12);
@@ -412,7 +417,8 @@ await publishPromo(owner);
   const { saveDraft, createScenario, getOntology } = await import("../server/ontology/defs.ts");
   const { publish } = await import("../server/ontology/publish.ts");
   const base = promoScenario();
-  const def = { ...base, description: "双 11 期间各渠道投放的复盘口径。", extends: {}, guidance: [{ name: "scope", text: "双 11 只看相关的广告活动。", triggers: ["双11", "双十一"] }], metrics: [{ reuse: "spend" }] };
+  // 这个场景没标成大促类（kind 不写）：泛指「大促」时只有标了 kind: "promo" 的「大促复盘」作为同类补进来（审计 #99）
+  const def = { ...base, kind: undefined, description: "双 11 期间各渠道投放的复盘口径。", extends: {}, guidance: [{ name: "scope", text: "双 11 只看相关的广告活动。", triggers: ["双11", "双十一"] }], metrics: [{ reuse: "spend" }] };
   const a = await createScenario(owner, { name: "双 11 投放", slug: "d11", uses: def.uses });
   const cur = await getOntology(owner, a.id);
   await saveDraft(owner, a.id, { definition: def as never, expectedDraftHash: cur.data.draftHash });
@@ -488,7 +494,7 @@ test("端到端：几个都可能 → 隐藏提示要先 ask_user 让用户选",
   assert.match(hintOf(), /可能和多个场景本体有关[^"]*(双 11 投放（d11）|大促复盘（promo）)[^"]*(双 11 投放（d11）|大促复盘（promo）)[^"]*先用 ask_user/);
 });
 
-test("端到端：超时 → span 标 error、不计量；不用超时的结论，交给模型：泛指「大促」时列出同类场景（这里只有大促复盘一个）", async () => {
+test("端到端：超时 → span 标 error、不计量；不用超时的结论，交给模型；关键词一个都没命中、场景只有几个时都列给模型（不按词表补）", async () => {
   fakeAnswer = { probs: { promo: 0.99 }, delayMs: 3000 };
   const runId = await ask("双十一那几天各渠道的花费");
   // 双十一是双 11 投放的触发词（点名说中）：快路，不问
@@ -504,7 +510,8 @@ test("端到端：超时 → span 标 error、不计量；不用超时的结论�
   assert.equal((await repo(UsageEvents).find({ where: { runId: runId2, source: "intent" } })).length, 0);
   const hint = hintOf();
   assert.doesNotMatch(hint, /按整句话判断，这一条说的是/, "没有用超时的结论");
-  assert.match(hint, /系统没能确定。最可能的是：\n- 场景·大促复盘（promo）：/, hint);
+  // 原来按「大促 / 促销 / sale」词表只把大促复盘补成候选（审计 #79）：词表删了；Jev 没给候选、关键词没命中、场景不多时都列，由模型按整句话判断
+  assert.match(hint, /系统没能确定是哪一个。候选：[\s\S]*大促复盘（promo）[\s\S]*双 11 投放（d11）|系统没能确定是哪一个。候选：[\s\S]*双 11 投放（d11）[\s\S]*大促复盘（promo）/, hint);
 });
 
 test("端到端：拿不准 → 交给主模型：提示里列出候选让模型判断（不出关键词的提示）", async () => {
@@ -579,7 +586,7 @@ test("没有分类器（不是 global 区平台托管、也没有 OpenRouter 连
   }
 });
 
-test("判「都不相关」、关键词原本命中几个、问的是当下：照旧提示用公共本体的实时数据（不因为清空了相关场景而少这句）", async () => {
+test("判「都不相关」、关键词原本命中几个：提示用公共本体的实时数据（不因为清空了相关场景而少这句；不再按原话认「当下」）", async () => {
   const { saveDraft, createScenario, getOntology } = await import("../server/ontology/defs.ts");
   const { publish } = await import("../server/ontology/publish.ts");
   for (const [name, slug] of [["黑五投放", "bf"], ["年货节投放", "cny"]]) {
@@ -596,7 +603,7 @@ test("判「都不相关」、关键词原本命中几个、问的是当下：�
   await ask("本周大促里哪个渠道花得多");
   assert.equal(fakeCalls.length, 1);
   const hint = hintOf();
-  assert.match(hint, /这一条问的是当下或最近一段的数/, hint);
+  assert.match(hint, /按整句话判断，这一条不用场景本体：要取数就用公共本体/, hint);
   assert.doesNotMatch(hint, /可能和多个场景本体有关/);
 });
 

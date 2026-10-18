@@ -1,7 +1,7 @@
 // 外部信号的对话入口（server/ontology/signals/tools.ts，脚本化假模型 + 假外部来源）：
 // - 「接入天气和节假日」→ setup_external_signals 出确认卡（写明会访问的外部来源、地区、关键词、每天几点采集），允许后才接；
 // - 按时间的自动化自己的会话里 collect_external_signals 不等人确认；对话里「现在去看看有没有相关热点」要确认；
-// - 「上周东京为什么转化低」：compute_metric 附同期背景提示 → find_context（背景信息的唯一入口）按时间 / 地区查到连续降雨与节假日，带出处、标明外部内容；
+// - 「上周东京为什么转化低」：compute_metric 附背景条数 → find_context（背景信息的唯一入口）按时间 / 地区查到连续降雨与节假日，带出处、标明外部内容；
 // - 读到外部内容后写记忆要确认（防提示注入）。sqlite / pg 都跑。
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
@@ -91,7 +91,7 @@ async function start(input: string) {
 }
 const parse = (c: string) => JSON.parse(c.replace(/^\[step:[^\]]*\]\s*/, ""));
 const waiting = (runId: string) => app.waitRun(runId, (r) => r.status !== "running");
-const SETUP = { sources: ["weather", "holidays", "news"], regions: ["东京"], keywords: ["スニーカー"], time: "07:30" };
+const SETUP = { sources: ["weather", "holidays", "news"], regions: [{ name: "东京", userQuote: "东京" }], keywords: ["スニーカー"], time: "07:30" };
 const RANGE = { from: addDays(today, -10), to: addDays(today, -4) };
 
 test("没接入时：有接入工具、没有采集工具；「接入天气和节假日」出确认卡（会访问的外部来源、地区、关键词、每天几点），允许后接通并先采一次", async () => {
@@ -181,8 +181,8 @@ test("「上周东京为什么转化低」：compute_metric 附同期背景提�
   const w = await waiting(runId);
   // 背景信息只有一个入口：find_context（外部事件也在里面），没有 find_background_info
   assert.ok(tools.includes("find_context") && !tools.includes("find_background_info") && tools.includes("collect_external_signals"), tools.join(","));
-  assert.ok(metricOut.answerNotes.some((n: string) => /同期（.*）有背景信息：外部事件 \d+ 条/.test(n) && /find_context/.test(n)), JSON.stringify(metricOut.answerNotes));
-  assert.equal(metricOut.answerNotes.filter((n: string) => /find_context/.test(n)).length, 1, "问原因的提示只有一条");
+  assert.ok(metricOut.answerNotes.some((n: string) => /有可查的背景信息（期间 .*）：外部事件 \d+ 条/.test(n) && /find_context/.test(n)), JSON.stringify(metricOut.answerNotes));
+  assert.equal(metricOut.answerNotes.filter((n: string) => /find_context/.test(n)).length, 1, "背景条数的提示只有一条");
   const signals = found.entries.filter((h: any) => h.kind === "signal");
   const kinds = new Set(signals.map((h: any) => h.fields.kind));
   assert.ok(kinds.has("weather") && kinds.has("holiday"), JSON.stringify(found.entries.map((h: any) => h.title)));
@@ -222,7 +222,7 @@ test("对话里「现在去看看有没有相关热点」：要确认（卡上�
   assert.equal((await queryObjects(ctx, rt, "external_event", { limit: 200 })).rows.length, before);
 });
 
-test("只问数（没问原因）：compute_metric 不附同期背景提示", async () => {
+test("只问数（没问原因）：背景条数照样附上——与用户怎么问无关，要不要查由模型判断（语言无关设计 #91）", async () => {
   let metricOut: any = null;
   script = (i) => {
     if (!i.toolResults.length) return { calls: [{ id: "m2", name: "compute_metric", args: { metric: "cvr", periodKind: "calendar", period: RANGE } }] };
@@ -232,5 +232,5 @@ test("只问数（没问原因）：compute_metric 不附同期背景提示", as
   const { runId } = await start("东京这段时间的转化率是多少");
   const done = await app.waitRun(runId);
   assert.equal(done.status, "completed", done.error);
-  assert.ok(metricOut && !metricOut.answerNotes.some((n: string) => /同期（/.test(n)), JSON.stringify(metricOut?.answerNotes));
+  assert.ok(metricOut && metricOut.answerNotes.some((n: string) => /有可查的背景信息/.test(n) && /只要数字时不用查/.test(n)), JSON.stringify(metricOut?.answerNotes));
 });

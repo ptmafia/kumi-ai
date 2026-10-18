@@ -193,3 +193,31 @@ test("哪些上游报错算暂时的：按状态码、错误体的 type / code�
     assert.equal(D.transientUpstreamError(m), true, m);
   for (const m of ['400 {"error":{"message":"bad","type":"invalid_request_error"}}', '401 {"error":{"type":"authentication_error"}}', "Request was aborted", ""]) assert.equal(D.transientUpstreamError(m), false, m);
 });
+
+test("起草用 Kumi 助手的模型连接（与对话一致），费用与审计记在它上面；没配时退回工作空间默认模型", async () => {
+  reset();
+  const kumiSeen: ScriptInput[] = [];
+  model.setScript("kumi-gw", (i) => {
+    kumiSeen.push(i);
+    return call(D.DRAFT_TOOL, zhDraft());
+  });
+  const kumiConn = await created("provider", "Kumi 连接", { protocol: "openai", baseUrl: model.base, model: "kumi-gw", contextWindow: 64000, maxRetries: 0 }, "sk-test");
+  const put = await app.request("/settings/assistant", "PUT", { providerId: kumiConn.id });
+  assert.equal(put.status, 200, put.text);
+  const r = await draft();
+  assert.equal(r.status, 200, r.text);
+  assert.equal(kumiSeen.length, 1, "请求发到 Kumi 助手的连接");
+  assert.equal(seen.length, 0, "工作空间默认模型没被调用");
+  assert.equal(r.body.provider.id, kumiConn.id);
+  const entry = ((await app.request("/audit?action=agent.draft")).body.entries ?? [])[0];
+  assert.equal(entry.target, kumiConn.id);
+  assert.equal(entry.detail.providerSource, "assistant");
+  assert.equal(entry.detail.providerName, "Kumi 连接");
+
+  assert.equal((await app.request("/settings/assistant", "PUT", { providerId: null })).status, 200);
+  reset();
+  const back = await draft();
+  assert.equal(back.status, 200, back.text);
+  assert.equal(seen.length, 1, "没配 Kumi 助手连接：退回工作空间默认模型");
+  assert.equal((await lastAudit()).providerSource, "workspace_default");
+});

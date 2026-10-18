@@ -40,8 +40,9 @@ test("提醒按用户的语言写明数据币种；提示词与取样工具接�
   assert.match(currencyReminder("ja", { data: ["USD"], wrong: ["¥"] }), /USD/);
   const kumi = readFileSync(new URL("../server/engine/kumi.ts", import.meta.url), "utf8");
   assert.match(kumi, /金额按数据里的币种写/);
-  const guard = readFileSync(new URL("../server/engine/loop-guard.ts", import.meta.url), "utf8");
-  assert.match(guard, /currencyMismatch\(humanText\(answer\), rec\.runId\)/);
+  // 运行保护的币种核对（质量把关管线的一项检查，server/engine/quality/checks/facts.ts）
+  const guard = readFileSync(new URL("../server/engine/quality/checks/facts.ts", import.meta.url), "utf8");
+  assert.match(guard, /currencyMismatch\(humanText\(x\.answer\), x\.rec\.runId\)/);
   const builder = readFileSync(new URL("../server/ontology/builder-tools.ts", import.meta.url), "utf8");
   assert.match(builder, /noteCurrencies\(t\.runId, currencies\)/);
 });

@@ -33,15 +33,16 @@ test("冗余属性：标题一样，或每个来源都取自同一个字段", ()
   assert.deepEqual(w[0].params, { type: "每日广告花费", a: "spend", b: "amount" });
 });
 
-test("指标缺回补窗口说明：广告平台 / GA4 的指标没提「之后还会变」就提醒；写了就不提醒", () => {
+test("指标缺回补窗口：广告平台 / GA4 的指标没写 restatementDays 就提醒；写了（0 也算）就不提醒；说明文字怎么写都不算（审计 #124）", () => {
   const d = dtcCore();
+  for (const m of d.metrics) if ("name" in m) delete m.restatementDays;
   const w = codes(d, "lint_no_backfill_note");
   assert.equal(w.length, 1);
   assert.equal(w[0].severity, "warn");
   assert.equal(w[0].params?.names, "花费 · 转化价值（平台自报） · ROAS（平台口径） · ROAS");
-  d.guidance.push({ name: "backfill", text: "Meta、Google Ads 最近 7 天的花费和转化之后还会变（平台回补），回答最近几天的数时要提醒。" });
+  // 韩文、西语写的回补说明以前一直报警告；现在只看字段
+  for (const m of d.metrics) if ("name" in m) m.description += "（최근 며칠 숫자는 나중에 바뀔 수 있음）";
+  assert.equal(codes(d, "lint_no_backfill_note").length, 1, "说明文字不算");
+  for (const m of d.metrics) if ("name" in m) m.restatementDays = m.name === "spend" ? 0 : 28;
   assert.deepEqual(codes(d, "lint_no_backfill_note"), []);
-  const d3 = dtcCore();
-  for (const m of d3.metrics) if ("name" in m) m.description += "（最近几天的数字之后还会变）";
-  assert.deepEqual(codes(d3, "lint_no_backfill_note"), []);
 });

@@ -26,3 +26,34 @@ export function resultText(content: unknown): string {
     .join("\n")
     .trim();
 }
+
+// ---------------------------------------------------------------- 短步骤编号（feat/card-speed，OpenUI 调研第 1 项）
+// 给模型看的编号不用真实调用号（call_01a11b99… 这类 30 多个字符，卡片里每个 $ref 都要抄一遍，也容易抄成相邻的另一次），
+// 改用一个会话内按工具结果先后分配的短编号 s1、s2…：唯一、稳定（写在结果开头的步骤标记里，重启后从会话记录还原），
+// 能映射回真实调用号（server/engine/step-ids.ts）。卡片、评审收到的编号先换回真实调用号再核对、保存，审计和界面照旧用真实调用号；
+// 长编号作为输入照样认。
+
+const SHORT = /^s[1-9]\d{0,6}$/;
+/** 短步骤编号的写法（s1、s23） */
+export const isShortStepId = (id: unknown): id is string => typeof id === "string" && SHORT.test(id);
+export const shortStepId = (n: number) => `s${n}`;
+/** 短编号的序号（s12 → 12）；不是短编号时 0 */
+export const shortStepNumber = (id: string): number => (isShortStepId(id) ? Number(id.slice(1)) : 0);
+
+/** 一条工具结果开头的步骤标记里的编号（只认独立的文本块 [step:x]）；没有时 undefined */
+export function markerIdOf(content: unknown): string | undefined {
+  if (!Array.isArray(content)) return undefined;
+  for (const b of content as Block[]) if (b && b.type === "text" && isStepMarker(b.text)) return String(b.text).trim().slice(6, -1);
+  return undefined;
+}
+
+/**
+ * 文字里出现的真实调用号换成短编号（给模型看的说明、退回原因：卡片按真实调用号核对，模型看到的是它认识的短编号）。
+ * pairs：真实调用号 → 短编号。只换完整的编号（前后不是字母、数字、_、-），长的先换
+ */
+export function shortenIds(text: string, pairs: Iterable<readonly [string, string]>): string {
+  let out = text;
+  const list = [...pairs].filter(([long, short]) => long && long !== short && out.includes(long)).sort((a, b) => b[0].length - a[0].length);
+  for (const [long, short] of list) out = out.replace(new RegExp(`(?<![A-Za-z0-9_-])${long.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![A-Za-z0-9_-])`, "g"), short);
+  return out;
+}

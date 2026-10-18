@@ -10,7 +10,34 @@
       "inputKind": "other",
       "expect": "用 Segmenter 分词、按整词匹配，不注入无关旧对话",
       "now": "子串匹配、停用词不认，把无关旧对话注入上下文",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "history_auto",
+        "query": "Dame el resumen de ventas de la semana",
+        "docs": [
+          {
+            "id": "d1",
+            "text": "Revisamos el presupuesto de la tienda y acordamos que el equipo de diseño entrega el banner nuevo"
+          },
+          {
+            "id": "d2",
+            "text": "Análisis de la tasa de rebote que subió en el blog; el formulario de contacto tarda en cargar"
+          },
+          {
+            "id": "d3",
+            "text": "Plan de la newsletter de octubre: el asunto que mejor abre es el corto"
+          },
+          {
+            "id": "d4",
+            "text": "Reunión de la agencia sobre el contrato que vence en diciembre"
+          },
+          {
+            "id": "d5",
+            "text": "Lista de la compra de material para el evento que organizamos en Madrid"
+          }
+        ],
+        "auto": []
+      }
     },
     {
       "id": "r74-es-2",
@@ -21,7 +48,34 @@
       "inputKind": "other",
       "expect": "用 Segmenter 分词、按整词匹配，不注入无关旧对话",
       "now": "子串匹配、停用词不认，把无关旧对话注入上下文",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "history_auto",
+        "query": "¿Cómo va la conversión de la campaña en Instagram?",
+        "docs": [
+          {
+            "id": "d1",
+            "text": "Revisamos el presupuesto de la tienda y acordamos que el equipo de diseño entrega el banner nuevo"
+          },
+          {
+            "id": "d2",
+            "text": "Análisis de la tasa de rebote que subió en el blog; el formulario de contacto tarda en cargar"
+          },
+          {
+            "id": "d3",
+            "text": "Plan de la newsletter de octubre: el asunto que mejor abre es el corto"
+          },
+          {
+            "id": "d4",
+            "text": "Reunión de la agencia sobre el contrato que vence en diciembre"
+          },
+          {
+            "id": "d5",
+            "text": "Lista de la compra de material para el evento que organizamos en Madrid"
+          }
+        ],
+        "auto": []
+      }
     },
     {
       "id": "r74-es-3",
@@ -32,7 +86,34 @@
       "inputKind": "other",
       "expect": "用 Segmenter 分词、按整词匹配，不注入无关旧对话",
       "now": "子串匹配、停用词不认，把无关旧对话注入上下文",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "history_auto",
+        "query": "¿Cuál fue el ROAS el mes pasado?",
+        "docs": [
+          {
+            "id": "d1",
+            "text": "Revisamos el presupuesto de la tienda y acordamos que el equipo de diseño entrega el banner nuevo"
+          },
+          {
+            "id": "d2",
+            "text": "Análisis de la tasa de rebote que subió en el blog; el formulario de contacto tarda en cargar"
+          },
+          {
+            "id": "d3",
+            "text": "Plan de la newsletter de octubre: el asunto que mejor abre es el corto"
+          },
+          {
+            "id": "d4",
+            "text": "Reunión de la agencia sobre el contrato que vence en diciembre"
+          },
+          {
+            "id": "d5",
+            "text": "Lista de la compra de material para el evento que organizamos en Madrid"
+          }
+        ],
+        "auto": []
+      }
     },
     {
       "id": "r74-es-4",
@@ -43,7 +124,34 @@
       "inputKind": "other",
       "expect": "用 Segmenter 分词、按整词匹配，不注入无关旧对话",
       "now": "子串匹配、停用词不认，把无关旧对话注入上下文",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "history_auto",
+        "query": "Explícame qué productos son los que más venden",
+        "docs": [
+          {
+            "id": "d1",
+            "text": "Revisamos el presupuesto de la tienda y acordamos que el equipo de diseño entrega el banner nuevo"
+          },
+          {
+            "id": "d2",
+            "text": "Análisis de la tasa de rebote que subió en el blog; el formulario de contacto tarda en cargar"
+          },
+          {
+            "id": "d3",
+            "text": "Plan de la newsletter de octubre: el asunto que mejor abre es el corto"
+          },
+          {
+            "id": "d4",
+            "text": "Reunión de la agencia sobre el contrato que vence en diciembre"
+          },
+          {
+            "id": "d5",
+            "text": "Lista de la compra de material para el evento que organizamos en Madrid"
+          }
+        ],
+        "auto": []
+      }
     },
     {
       "id": "r74-es-5",
@@ -54,7 +162,19 @@
       "inputKind": "other",
       "expect": "按整词切出「campaña」",
       "now": "被切成「campa」",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "history_tokens",
+        "text": "Resultados de la campaña de verano",
+        "has": [
+          "campana",
+          "verano"
+        ],
+        "not": [
+          "campa"
+        ],
+        "notMatch": "El campamento y el campanario"
+      }
     },
     {
       "id": "r91-es-1",
@@ -65,7 +185,24 @@
       "inputKind": "user_message",
       "expect": "有背景就附条数，去掉意图判断",
       "now": "不附提示，模型可能不查背景只凭数字解释",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "context_count_note",
+        "counts": [
+          {
+            "title": "Eventos externos",
+            "count": 3
+          }
+        ],
+        "period": {
+          "from": "2026-11-01",
+          "to": "2026-11-07"
+        },
+        "contains": [
+          "Eventos externos 3",
+          "find_context"
+        ]
+      }
     },
     {
       "id": "r91-ko-1",
@@ -76,7 +213,29 @@
       "inputKind": "user_message",
       "expect": "有背景就附条数，去掉意图判断",
       "now": "不附提示，模型可能不查背景只凭数字解释",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "context_count_note",
+        "counts": [
+          {
+            "title": "외부 이벤트",
+            "count": 2
+          },
+          {
+            "title": "代言人",
+            "count": 1
+          }
+        ],
+        "period": {
+          "from": "2026-11-01",
+          "to": "2026-11-07"
+        },
+        "contains": [
+          "외부 이벤트 2",
+          "代言人 1",
+          "find_context"
+        ]
+      }
     },
     {
       "id": "r143-es-1",
@@ -87,7 +246,16 @@
       "inputKind": "tool_args",
       "expect": "保留；工具说明让模型用英文或 id 查",
       "now": "得到 0 个结果，模型改用目录里的 id",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "catalog_query",
+        "query": "ventas",
+        "hits": [],
+        "english": "sales",
+        "englishHits": [
+          "promo"
+        ]
+      }
     },
     {
       "id": "r144-ko-1",
@@ -98,7 +266,21 @@
       "inputKind": "tool_args",
       "expect": "只认 id / slug",
       "now": "找不到，模型改传 core",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "catalog_entry",
+        "want": "공통 온톨로지",
+        "ok": {
+          "core": "core",
+          "ont_promo": "promo",
+          "promo": "promo",
+          "ont_core": "core"
+        },
+        "names": [
+          "公共本体",
+          "大促复盘"
+        ]
+      }
     }
   ]
 }

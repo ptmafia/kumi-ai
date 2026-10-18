@@ -110,10 +110,18 @@ test("Agent 暂停 Meta 活动：免确认名单、Solo 也要确认；确认卡
   fake.reset();
   const agent = await created("agent", "投放助手", { prompt: "你是投放助手", providerId: provider.id, model: "int-model", memoryEnabled: false, status: "draft", soloMode: true, autoApprove: ["onto_pause_campaign"], ontology: { ids: [coreId], actions: ACTIONS } });
   const oid = metaOid("m1");
-  script = (i) => (i.toolResults.length === 0 ? { calls: [{ id: "c_p", name: "onto_pause_campaign", args: { object: oid } }] } : { text: "已暂停。" });
+  let defs: any[] = [];
+  script = (i) => {
+    defs = i.toolDefs;
+    return i.toolResults.length === 0 ? { calls: [{ id: "c_p", name: "onto_pause_campaign", args: { object: oid } }] } : { text: "已暂停。" };
+  };
   const { sessionId, runId } = await start(agent.id, "把 m1 停了");
   const w = await waiting(runId);
   assert.equal(w.status, "awaiting_approval", "集成动作每次都要人确认：Solo、免确认名单都不放行");
+  // 改在投广告的说明写在动作工具上（任何语言都一样，审计 #77）：用实时数据、不问场景、由系统弹确认卡
+  const { LIVE_WRITE_NOTE } = await import("../server/ontology/action-tools.ts");
+  const pause = defs.find((t: any) => (t.function?.name ?? t.name) === "onto_pause_campaign");
+  assert.ok(String(pause?.function?.description ?? pause?.description).includes(LIVE_WRITE_NOTE), JSON.stringify(pause).slice(0, 300));
   const p = w.actions[0].preview;
   assert.equal(w.actions[0].name, "本体动作 · 暂停广告活动");
   assert.deepEqual(p.data.ontologyAction.integration, { platform: "meta", name: "Meta Ads", standard: "meta.update_campaign_status" });

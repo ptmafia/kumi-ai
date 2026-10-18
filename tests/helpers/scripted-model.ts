@@ -5,7 +5,8 @@ import { WAIT_CAP_MS } from "./load.ts";
 import { LANGUAGE_REMINDER } from "../../server/engine/language-reminder.ts";
 import { APPROVED_RESULT_NOTE, ASK_REMINDERS, CREDITS_REMINDERS, FAIL_REMINDERS, LOOP_REMINDERS, TOOL_REMINDERS } from "../../shared/run-guard.ts";
 
-export type ScriptedCall = { id: string; name: string | ((tools: string[]) => string | undefined); args: unknown };
+/** argsChunks：参数分几段流出（每段之间等 argsDelayMs）——模拟模型一个 token 一个 token 地写参数（卡片流式骨架，feat/card-speed） */
+export type ScriptedCall = { id: string; name: string | ((tools: string[]) => string | undefined); args: unknown; argsChunks?: number; argsDelayMs?: number };
 /** reasoning：OpenAI 兼容协议下先流一段 reasoning_content（推理块），用来验证跨服务商切换时的历史转换 */
 /** calls 可以同时带 text：先流文字再发调用（同一条回复里先写一段话再调工具） */
 export type ScriptedReply = ({ text: string } | { calls: ScriptedCall[]; text?: string; /** 先流文字、停这么久再发调用（毫秒）：模拟「写完一句过程话再动手」，工作卡片走查截进行中用 */ callsDelayMs?: number }) & {
@@ -123,10 +124,19 @@ export async function startScriptedModel() {
     if ("calls" in reply) {
       if (reply.text) chunk({ content: reply.text });
       if (reply.callsDelayMs) await sleep(reply.callsDelayMs);
-      reply.calls.forEach((c, index) => {
+      for (const [index, c] of reply.calls.entries()) {
         const name = typeof c.name === "function" ? c.name(input.tools) : c.name;
-        chunk({ tool_calls: [{ index, id: c.id, type: "function", function: { name, arguments: typeof c.args === "string" ? c.args : JSON.stringify(c.args) } }] });
-      });
+        const args = typeof c.args === "string" ? c.args : JSON.stringify(c.args);
+        if (!c.argsChunks || c.argsChunks < 2) {
+          chunk({ tool_calls: [{ index, id: c.id, type: "function", function: { name, arguments: args } }] });
+          continue;
+        }
+        const size = Math.ceil(args.length / c.argsChunks);
+        for (let i = 0; i < args.length && !gone; i += size) {
+          chunk({ tool_calls: [{ index, ...(i === 0 ? { id: c.id, type: "function" } : {}), function: { ...(i === 0 ? { name } : {}), arguments: args.slice(i, i + size) } }] });
+          if (c.argsDelayMs) await sleep(c.argsDelayMs);
+        }
+      }
       chunk({}, "tool_calls");
     } else {
       chunk({ content: reply.text });

@@ -31,8 +31,16 @@ export type ContextSync = { integration: string; action: string; input?: Record<
 /** 目标（kind = goal）：哪些属性写指标、目标值、方向（at_least / at_most），以及按渠道 / 活动 / 品类的范围 */
 export type ContextGoal = { metric: string; target: string; direction?: string; channel?: string; campaign?: string; category?: string };
 
+/**
+ * 一类背景信息在 Kumi 里的角色（结构标记；审计 #60）：featured = 「主推」类（本月主推、活动主推商品……），
+ * 「主推商品」的取数、库存提醒按它找记录。内置模板自带角色（templateRole）；自建的一类由 define_context_type 声明，不按名字认
+ */
+export const CONTEXT_ROLES = ["featured"] as const;
+export type ContextRole = (typeof CONTEXT_ROLES)[number];
+
 export type ContextSpec = {
   kind: ContextKind;
+  role?: ContextRole;
   /** 内置示例模板的 id（server/ontology/context/templates.ts）；用户新加的一类不写 */
   template?: string;
   usage: string;
@@ -55,6 +63,21 @@ export const CONTEXT_ENTRIES_MAX = 20;
 
 export const isContextType = (t: Pick<ObjectTypeDef, "context" | "origin"> | null | undefined): boolean => !!t?.context && t.origin === "native";
 
+/**
+ * compute_metric 结果里的背景条数提示（语言无关设计 #91）：有背景条目就附上各类的条数，不看用户的话是不是在问「为什么」——
+ * 要不要去查由模型按问题判断。没有条目时 null。期间给了就写上（外部事件按这段时间数，团队记的按全部条数）。
+ */
+export function contextCountNote(counts: { title: string; count: number }[], period?: { from: string; to: string } | null): string | null {
+  const list = counts.filter((c) => c.count > 0).map((c) => `${c.title} ${c.count} 条`);
+  if (!list.length) return null;
+  // i18n-ignore：给模型看的提示
+  return `有可查的背景信息${period ? `（期间 ${period.from} 至 ${period.to}）` : ""}：${list.join("、")}。问原因、要建议或对目标时先用 find_context 查（引用照 cite），查不到不要推测；只要数字时不用查。`;
+}
+/** 内置模板自带的角色（按模板建、又没写 role 的也算；模板 id 是结构，不是叫法） */
+const TEMPLATE_ROLE: Record<string, ContextRole> = { monthly_featured: "featured", campaign_featured_product: "featured" };
+/** 一类背景信息的角色：声明的 role，没写时按内置模板；自建的一类不按名字、标题猜（审计 #60） */
+export const contextRole = (c: Pick<ContextSpec, "role" | "template"> | null | undefined): ContextRole | undefined => c?.role ?? (c?.template ? TEMPLATE_ROLE[c.template] : undefined);
+
 // ---------------------------------------------------------------- 检索与引用（与外部事件共用）
 
 /**
@@ -64,7 +87,12 @@ export const isContextType = (t: Pick<ObjectTypeDef, "context" | "origin"> | nul
 export type ContextQuery = {
   period?: { from: string; to: string };
   objects?: string[];
+  /** 条目 id（之前 find_context / record_context 给的）：这几条总在结果里、排最前，不受期间和对象限制（语言无关设计 #62） */
+  ids?: string[];
+  /** 用户原话：只用来排序（对上条目标题 / 关联值的排前面），不过滤（#62） */
   about?: string;
+  /** 关键词（品牌、品类、热点词）：只用来排序，不过滤（#62 #100） */
+  keywords?: string[];
   types?: string[];
   /** 地区（「东京」）：外部事件按它对（同一国家的全国性事件也算） */
   region?: string;
@@ -73,8 +101,8 @@ export type ContextQuery = {
   limit?: number;
 };
 
-/** 为什么给这一条：时间重叠 / 关联到问到的对象 / 关键词对上 / 策略与目标（总是给） */
-export type ContextWhy = "time" | "object" | "keyword" | "standing";
+/** 为什么给这一条：时间重叠 / 关联到问到的对象 / 关键词对上（只影响排序）/ 策略与目标（总是给）/ 点名要的 id */
+export type ContextWhy = "time" | "object" | "keyword" | "standing" | "id";
 
 export type ContextEntry = {
   /** 类别：类型名（外部事件用 provider 的 id，例如 signal.weather） */

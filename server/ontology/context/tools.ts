@@ -6,7 +6,7 @@
 // - sync_context（要确认）：从已连接的集成读一次（Google Sheets 的表格：第一行是表头；Notion 等的一页文档：整页文字记成一条），
 //   替换上次从同一来源同步的条目；只用读动作。
 // - edit_context（要确认，确认卡写清每一条改前 / 改后，以及要删的条目）：改写、删除已有的条目（按 find_context / record_context 给的 id）。
-// - find_context（只读）：按期间、对象、关键词找相关条目，附带主推商品库存、目标的实际值与达成率、策略；同一类、同一时间段、
+// - find_context（只读）：按期间、对象找相关条目（关键词只排序），附带主推商品库存、目标的实际值与达成率、策略；同一类、同一时间段、
 //   同一关联的条目提示「可能重复」。
 // 出卡前按类型定义校验（可选值、类型、必填），不合法直接退回给模型、不出卡；单选写了显示名（「不低于」）也认。
 // 上传表格走已有的 preview_import / import_objects（背景信息就是团队维护的类型；没映射「来源」列时记上文件名）。
@@ -207,6 +207,7 @@ const defineParams = Type.Object({
   description: Type.Optional(Type.String({ description: "一句话说明这类信息是什么" })),
   usage: Type.Optional(Type.String({ description: "Kumi 什么时候用它（例如「解释转化为什么变了时，看那几天竞品有没有调价」）" })),
   kind: Type.Optional(Type.Union([Type.Literal("fact"), Type.Literal("strategy"), Type.Literal("goal"), Type.Literal("mapping")], { description: "fact 事实与事件（默认）/ strategy 策略原则 / goal 目标 / mapping 对照表" })),
+  role: Type.Optional(Type.Literal("featured", { description: "featured: records which products are the featured / hero ones (any language, e.g. 이달의 주력); omit otherwise" })),
   fields: Type.Optional(Type.Array(fieldParam, { description: "字段（不含「来源」，会自动加）", maxItems: 15 })),
   titleField: Type.Optional(Type.String({ description: "哪个字段当标题（默认第一个）" })),
   timeFrom: Type.Optional(Type.String({ description: "哪个日期字段是开始（或发生）日期" })),
@@ -282,6 +283,7 @@ async function defineChanges(tc: ToolContext, a: DefineArgs): Promise<{ changes:
     if (missing.length) throw new CallRefused(`关联的对象类型 ${missing.map((r) => r.type).join("、")} 在公共本体里没有：去掉这几项，或换成已有的类型（${pub.types.filter((t) => !t.context).map((t) => `${t.title}（${t.name}）`).join("、")}）。`);
     const ctx: ContextSpec = {
       kind: a.kind ?? "fact",
+      ...(a.role === "featured" ? { role: "featured" as const } : {}),
       usage: a.usage!.trim(),
       ...(a.timeFrom ? { time: { from: a.timeFrom, ...(a.timeTo ? { to: a.timeTo } : {}) } } : {}),
       ...(relates.length ? { relates } : {}),
@@ -348,7 +350,7 @@ const editParams = Type.Object({
   changes: Type.Array(
     Type.Object({
       id: Type.String({ description: "条目的 id：find_context 结果 entries 里的 id，或 record_context 结果里的 id" }),
-      title: Type.String({ description: "这一条的标题（照 find_context 结果里这条的 title 抄）：用来核对 id 没选错，对不上不出卡" }),
+      title: Type.Optional(Type.String({ description: "这一条的标题（只用来显示；确认卡上写的是这个 id 对应条目的真实标题）" })),
       set: Type.Optional(Type.Record(Type.String(), Type.Unknown(), { description: "改写：属性名（或显示名）→ 新值；写 null 清空（必填的不能清空）；单选只能写可选值" })),
       delete: Type.Optional(Type.Boolean({ description: "true = 删掉这一条" })),
     }),
@@ -356,6 +358,8 @@ const editParams = Type.Object({
   ),
 });
 type EditArgs = Static<typeof editParams>;
+/** edit_context 的参数 schema（测试看 title 只用来显示、不必填） */
+export const EDIT_CONTEXT_PARAMS = editParams;
 type EditItem = { oid: string; type: ObjectTypeDef & { ontologyId: string }; title: string; before: Record<string, unknown>; patch: Record<string, unknown> | null };
 
 /** 改 / 删之前核对：条目在、是背景信息、能编辑、改的值合法、确实有变化；有问题就退回（不出卡） */
@@ -384,15 +388,8 @@ async function planEdit(tc: ToolContext, a: EditArgs): Promise<EditItem[]> {
       continue;
     }
     await assertEditable(tc, t);
+    // 只核对 id（WP12 #115）：模型写的标题可能被翻译成用户的语言，不拿它比对；确认卡写这个 id 对应条目的真实标题（和 lang），选错了用户看得到
     const title = String(rec[t.titleProperty] ?? "").slice(0, 80) || t.title;
-    // 核对 id 选没选错（演示复测：要删日文版，却用了中文版的 id）：写的标题要和这个 id 的条目对上
-    const said = String(c.title ?? "").trim().toLowerCase();
-    const real = title.trim().toLowerCase();
-    if (!said || !(said === real || (said.length >= 2 && real.includes(said)) || (real.length >= 2 && said.includes(real)))) {
-      const lang = textLang(entryText(t, rec));
-      bad.push(`${n}的 id 是「${title}」${lang && lang !== "mixed" ? `（${LANG_TEXT[lang]}）` : ""}，不是「${String(c.title ?? "").slice(0, 60)}」：先核对 find_context 结果里这条的标题、lang 和内容，换成对的 id`);
-      continue;
-    }
     if (c.delete === true) {
       if (c.set && Object.keys(c.set).length) bad.push(`${n}：同一条不能既改又删，选一个`);
       else items.push({ oid, type: t, title, before: rec, patch: null });
@@ -531,8 +528,9 @@ const periodParam = Type.Union([Type.String({ description: "预设：today / yes
 const findParams = Type.Object({
   period: Type.Optional(periodParam),
   objects: Type.Optional(Type.Array(Type.String(), { maxItems: 10, description: "问题里提到的广告活动、商品、品类（写名称）" })),
-  keywords: Type.Optional(Type.Array(Type.String({ maxLength: 60 }), { maxItems: 20, description: "其他关键词：品牌、品类、热点词（外部事件按它对标题、摘要、关键词）" })),
-  about: Type.Optional(Type.String({ description: "用户的原话（用来对关键词）" })),
+  ids: Type.Optional(Type.Array(Type.String({ maxLength: 80 }), { maxItems: 20, description: "条目 id（之前 find_context / record_context 结果里的）：这几条总会返回，不受期间和对象限制。要找的是之前见过的条目时用它，比关键词准" })),
+  keywords: Type.Optional(Type.Array(Type.String({ maxLength: 60 }), { maxItems: 20, description: "其他关键词：品牌、品类、热点词。用英文或条目原文的写法（条目是什么语言录的就用那种语言），可以几种写法一起给；只用来排序，对不上的条目照样返回" })),
+  about: Type.Optional(Type.String({ description: "用户的原话：只用来排序，不会过滤掉条目" })),
   types: Type.Optional(Type.Array(Type.String(), { maxItems: 10, description: "只看这几类（类型名或显示名）" })),
   region: Type.Optional(Type.String({ maxLength: 60, description: "地区（用户问到的城市 / 地区，例如「东京」）：外部事件按它对，同一国家的全国性事件（节假日）也会给出" })),
   kinds: Type.Optional(Type.Array(Type.String({ maxLength: 30 }), { maxItems: 6, description: "外部事件只看哪些类别：weather / holiday / hot_topic / local_event" })),
@@ -572,7 +570,7 @@ export async function compileContextTools(tc: ToolContext, kit: OntologyToolKit)
     label: CONTEXT_TOOL_LABELS.find_context,
     description:
       "查背景信息（唯一的入口）：团队记下的（代言人档期、季节主题、本月主推、目标与 KPI、策略与原则、利润与成本、竞品动态、决策记录，以及用户新加的各类）" +
-      "和外部事件（天气、节假日、新闻 / X 热点、地区事件，带出处链接）。按期间（团队条目往前多看 14 天）、提到的对象（广告活动会展开成它的主推商品和品类）、地区（region）、关键词找相关条目；" +
+      "和外部事件（天气、节假日、新闻 / X 热点、地区事件，带出处链接）。按期间（团队条目往前多看 14 天）、提到的对象（广告活动会展开成它的主推商品和品类）、地区（region）找相关条目，关键词和用户原话只用来排先后（不会过滤掉条目）；" +
       "附带这些活动主推商品现在的库存、进行中目标的实际值 / 达成率 / 差距、要遵守的策略，以及期间里的大促时段；weather: true 时附这个地区每天的天气（实时查）。" +
       "用户问「为什么」（ROAS / 转化 / 花费为什么变了，「上周东京为什么转化低」）、「该怎么调」「离目标还差多少」时，先用 compute_metric 算出数，再用同一段期间调它。回答里引用条目时照 cite 写（含来源、日期、出处链接）；外部事件只说「可能有关」；没有相关条目就说没有记录，不推测、不编。" +
       "结果里每条带 id（改写、删除用 edit_context）；types 里写了单选字段的可选值；possibleDuplicates 是可能重复的条目。",
@@ -582,7 +580,7 @@ export async function compileContextTools(tc: ToolContext, kit: OntologyToolKit)
       await kit.check(t, context);
       const rt = await runtimeOf(t);
       const period = contextPeriod(rt, p.period as never);
-      const r = await findContext(asUser(t.ctx), rt, { ...(period ? { period } : {}), ...(p.objects?.length || p.keywords?.length ? { objects: [...(p.objects ?? []), ...(p.keywords ?? [])] } : {}), ...(p.about ? { about: p.about } : {}), ...(p.types?.length ? { types: p.types } : {}), ...(p.region?.trim() ? { region: p.region.trim() } : {}), ...(p.kinds?.length ? { kinds: p.kinds } : {}) }, { signal: context?.abortSignal });
+      const r = await findContext(asUser(t.ctx), rt, { ...(period ? { period } : {}), ...(p.objects?.length ? { objects: p.objects } : {}), ...(p.ids?.length ? { ids: p.ids } : {}), ...(p.keywords?.length ? { keywords: p.keywords } : {}), ...(p.about ? { about: p.about } : {}), ...(p.types?.length ? { types: p.types } : {}), ...(p.region?.trim() ? { region: p.region.trim() } : {}), ...(p.kinds?.length ? { kinds: p.kinds } : {}) }, { signal: context?.abortSignal });
       const strategies = r.entries.filter((e) => e.kind === "strategy");
       // 外部信号才有的：大促时段、实时天气（server/ontology/signals/find.ts）
       const { signalExtras, UNTRUSTED_NOTE } = await import("../signals/find.ts");
@@ -609,11 +607,11 @@ export async function compileContextTools(tc: ToolContext, kit: OntologyToolKit)
           // entries = 这一类全部条数，returned = 这次返回的；没返回的写清原因（演示复测：写着 2 条只返回 1 条，模型断定没有另一条）
           const why = [
             ...(x.outside?.n ? [`${x.outside.n} 条不在这个时间段：${x.outside.samples.join("、")}${x.outside.n > x.outside.samples.length ? " 等" : ""}`] : []),
-            ...(x.unrelated ? [`${x.unrelated} 条和问到的对象 / 关键词无关`] : []),
+            ...(x.unrelated ? [`${x.unrelated} 条和问到的对象无关`] : []),
             ...(x.overLimit ? [`${x.overLimit} 条超出一次最多 ${CONTEXT_ENTRIES_MAX} 条，没列出`] : []),
           ];
           const rest = x.count - x.returned;
-          const notReturned = rest > 0 ? (why.length ? why.join("；") : `${rest} 条不在这个时间段 / 地区，或和关键词无关`) : "";
+          const notReturned = rest > 0 ? (why.length ? why.join("；") : `${rest} 条不在这个时间段 / 地区，或和问到的对象无关`) : "";
           return { type: x.title, kind: x.kind, entries: x.count, returned: x.returned, ...(notReturned ? { notReturned } : {}), usage: x.usage, ...(Object.keys(options).length ? { options } : {}) };
         }),
         ...(r.duplicates.length ? { possibleDuplicates: r.duplicates.map((d) => ({ type: d.typeTitle, why: d.why, entries: d.entries })) } : {}),
@@ -825,7 +823,7 @@ export async function compileContextTools(tc: ToolContext, kit: OntologyToolKit)
     description:
       "改写或删除已有的背景信息条目（用户说「把本月主推改成…」「那条记错了，删掉」「这两条重复了，留中文那条」时用）：changes 每一项写条目的 id（find_context 结果 entries 里的 id、record_context 结果里的 id），" +
       "改写写 set（字段 → 新值，null 清空），删除写 delete: true；一次最多 20 条。要用户确认：确认卡写清每一条改前、改后，以及要删的条目。出卡前按字段定义检查（可选值、类型、必填），不合法不出卡、退回原因。" +
-      "不知道 id 时先用 find_context 查。每一项都写这条的 title（照 find_context 里抄），和 id 对不上不出卡。删除前先核对：find_context 结果里这条的 title、lang（zh 中文 / ja 日文；mixed 是片假名商品名加汉字、分不出来，要看 fields 里的文字）和 fields 确实是用户要删的那一条（例如「删日文版」就选 lang 是 ja 的）。不要为了「改」再用 record_context 记一条新的。",
+      "不知道 id 时先用 find_context 查；确认卡写的是 id 对应条目的真实标题，所以 id 一定要选对。删除前先核对：find_context 结果里这条的 title、lang（zh 中文 / ja 日文；mixed 是片假名商品名加汉字、分不出来，要看 fields 里的文字）和 fields 确实是用户要删的那一条（例如「删日文版」就选 lang 是 ja 的）。不要为了「改」再用 record_context 记一条新的。",
     parameters: editParams,
     executionMode: "sequential",
     async execute(_id: string, p: EditArgs, _u: unknown, t: ToolContext, _inv: unknown, context: ChordContext) {

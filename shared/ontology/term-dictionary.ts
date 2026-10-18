@@ -1,5 +1,7 @@
 /**
  * 本体常用叫法的三语词典（发布门槛 K 类：日文 / 英文回答里不夹中文口径名）。
+ * 本体自己的名字优先用本体保存后生成的多语言叫法（TermDict，任何语言；server/ontology/name-labels.ts 的 termDict，审计 #150），
+ * 这张中英日小词表只在叫法还没生成、或名字不是本体里的时候补位。
  *
  * 本体里的类型、指标、口径名多数只有中文（团队自己起的名字）。给英文 / 日文用户看的地方（提问卡选项、compute_metric 结果里的
  * 显示名、出处标签）按这张表换成对应语言；表里没有的词原样保留——调用方再在旁边注上原名（「会员积分（会员积分）」不重复写）。
@@ -51,11 +53,22 @@ const TERMS: [string, string, string][] = [
 ];
 
 const SORTED = [...TERMS].sort((a, b) => b[0].length - a[0].length);
+
+/** 给模型的对照里，本体自己的叫法最多补几条 */
+export const GLOSSARY_OWN_MAX = 12;
+/** 本体里的名字 → 某种语言的叫法（本体保存后由模型生成）；lang 可以是任何语言 */
+export type TermDict = { lang: string; pairs: [string, string][] };
+const dictPairs = (dict: TermDict | undefined, lang: string): [string, string][] =>
+  dict && dict.lang === lang ? [...dict.pairs].filter(([a, b]) => a && b && a !== b).sort((a, b) => b[0].length - a[0].length) : [];
+const staticLang = (lang: string): lang is TermLang => lang === "zh" || lang === "en" || lang === "ja";
 const HAN = /[㐀-鿿]/;
 
-/** 一个中文叫法的译名；表里没有返回 null */
-export function termIn(zh: string, lang: TermLang): string | null {
+/** 一个中文叫法的译名（先看本体的叫法，再看词表）；都没有返回 null */
+export function termIn(zh: string, lang: TermLang | string, dict?: TermDict): string | null {
+  const own = dictPairs(dict, lang).find(([a]) => a === zh.trim());
+  if (own) return own[1];
   if (lang === "zh") return zh;
+  if (!staticLang(lang)) return null;
   const hit = TERMS.find((t) => t[0] === zh.trim());
   return hit ? (lang === "en" ? hit[1] : hit[2]) : null;
 }
@@ -64,18 +77,21 @@ export function termIn(zh: string, lang: TermLang): string | null {
  * 把一段文字里认得的中文叫法换成 lang（长词优先，整词替换）。英文把全角括号、间隔号换成半角。
  * zh 原样返回。
  */
-export function translateTerms(text: string, lang: TermLang): string {
-  if (lang === "zh" || !text) return text;
+export function translateTerms(text: string, lang: TermLang | string, dict?: TermDict): string {
+  if (!text) return text;
   let out = text;
+  // 本体自己的名字先换（整名，长的先），再用词表补
+  for (const [from, to] of dictPairs(dict, lang)) if (out.includes(from)) out = out.split(from).join(to);
+  if (lang === "zh" || !staticLang(lang)) return out;
   for (const [zh, en, ja] of SORTED) if (out.includes(zh)) out = out.split(zh).join(lang === "en" ? en : ja);
   if (lang === "en") out = out.replace(/（/g, " (").replace(/）/g, ")").replace(/：/g, ": ").replace(/，/g, ", ").replace(/ +/g, " ").trim();
   return out;
 }
 
 /** 显示名：翻得出来就用译名；还带着中文（词典里没有）时在后面注上原名，让用户对得上本体里的叫法 */
-export function displayName(zh: string, lang: TermLang): string {
-  if (lang === "zh") return zh;
-  const t = translateTerms(zh, lang);
+export function displayName(zh: string, lang: TermLang | string, dict?: TermDict): string {
+  if (lang === "zh" && !dictPairs(dict, lang).length) return zh;
+  const t = translateTerms(zh, lang, dict);
   if (t === zh) return zh;
   // 英文里还剩中文：词典没认全，注上原名；日文本来就有汉字，换过就算翻了
   return lang === "en" && HAN.test(t) ? `${t} (${zh})` : t;
@@ -85,11 +101,21 @@ export function displayName(zh: string, lang: TermLang): string {
 export const hasHan = (s: string): boolean => HAN.test(s);
 
 /** 一段文字里出现的、词典认得的中文叫法 → 译名（给模型的对照表；长词优先、去重） */
-export function glossaryFor(texts: string[], lang: TermLang): [string, string][] {
+export function glossaryFor(texts: string[], lang: TermLang | string, dict?: TermDict): [string, string][] {
   if (lang === "zh") return [];
   const hay = texts.join("\n");
   const out: [string, string][] = [];
-  for (const [zh, en, ja] of SORTED) if (hay.includes(zh) && !out.some(([z]) => z.includes(zh))) out.push([zh, lang === "en" ? en : ja]);
+  // 词表先（营销常用词与场景名，调用方按条数截断时留着它们），再补本体自己的叫法里词表没有的
+  if (staticLang(lang)) for (const [zh, en, ja] of SORTED) if (hay.includes(zh) && !out.some(([z]) => z.includes(zh))) out.push([zh, lang === "en" ? en : ja]);
+  // 本体的叫法最多补 GLOSSARY_OWN_MAX 条（长名字优先；对照只是参考，太长反而把重点淹掉）
+  let own = 0;
+  for (const [from, to] of dictPairs(dict, lang)) {
+    if (own >= GLOSSARY_OWN_MAX) break;
+    if (hay.includes(from) && !out.some(([z]) => z.includes(from) || from.includes(z))) {
+      out.push([from, to]);
+      own++;
+    }
+  }
   return out;
 }
 

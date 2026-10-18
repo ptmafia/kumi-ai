@@ -15,6 +15,7 @@
    - **方法**同 `scripts/stability/`：3008 库的**只读备份**加门槛种子做副本，基线和修后各自独立做生产构建，用随机端口，同时跑，共用假平台；**不碰 3008，不读 .env**；
    - **用例**用本文各包列出的；从 WP2 合入起，再加多语言用例 ML-*；
    - **合并条件**：成功率不降（同一用例集合计），首字 P50 / P90 不超过设计 6.3 的上限；
+   - **首字测法**（WP18 查因后补充）：上游缓存热度会让改了提示词 / 工具说明的一侧天然吃亏（只差一个空格的 A/A 对照首字 P50 就 +767 ms）。比首字时同时跑一个 A/A 对照（基线加一个无意义空格），以「修后 − A/A」判断；或用同一首个请求在两侧交替重放、同缓存状态比较；
    - **报告**写在 `docs/product-review/stability-lang-wpN/report.md`，附原始 jsonl。
 5. **删旧规则**：新机制通过本包的门槛后，在同一个分支里删掉被替代的正则或关键词，并去掉对应的 `// i18n-ignore`。不留并存开关（决策服务的 `off` / `shadow` 除外）。
 6. **文档**：
@@ -368,6 +369,13 @@ fix/mcp-notice-on-use → fix/reply-language → fix/locale-numbers → fix/jobs
 - **模型可见**：是（闸的结果、隐藏提示）。
 - **稳定性**：Q1–Q6、能力 11、TD-pause、W1–W3；ML-scene（ko、de、es）。S1 类问题不能复发。
 - **依赖**：WP8、feat/jev-ontology-pick。
+- **交付时的补充与裁定**（lang/wp9-scene-gate，细节见 `docs/ARCHITECTURE.md`「与语言无关的理解」的 WP9 一条，对照见 `docs/product-review/stability-lang-wp9/`）：
+  - `basisSource: "asset"` + `assetId` 合成一个字段 `basisAsset`（资产 id；有它就是按资产算，模型少写一项，与 WP8「能推出的不让模型写」一致）。读过的资产由 durable `afterTool` 记进 `RunRecord.assetsRead`，没读过退回 `ref_unresolved`。
+  - writeIntent 没有换成「开头看 effect=write」（提交时还没有调用）：开头不再预判，场景闸只在场景上取数时拦，动作工具上没有场景闸；原来只给中英日的「写操作」隐藏提示改写进集成动作工具的说明（`LIVE_WRITE_NOTE`）。推测取数不再按原话跳过写操作。
+  - 一条消息开始时只有 Jev 判定 ask 才强制先问；只有关键词（Jev 关着 / 影子）也交给模型（与 Jev 拿不准同一段提示），不再强制先问。
+  - GENERIC_PROMO 与 candidateScenes 的大促词表（#99 的同一条正则）一并删掉：点名 / 扩候选按目录内容认独有或共有的叫法；Jev ask 时按 `kind: "promo"`（目录条目字段，本体里声明了才有；WP17 补 schema，现在先认模板标识 `promo`）扩。
+  - 多语言基线 ML-rank 的病因：德 / 法 / 西等语言 Jev 常超时（约 600ms 的预算线上）→ 交给模型的提示只有原话命中中英日「当下」才写「用公共本体」；同时口径卡按全部本体出，写着「ROAS（双 11 投放）」，把模型带进双 11 取上周的数。修法：提示里的规则不再看原话；场景没定时口径只看公共本体（`basisScopeIds`）；场景上按相对期间算出空结果时提醒换公共本体。Jev 的预算不在本包改。
+  - 场景提问卡的「最近的实时数据」不再标推荐；几个场景都被点名（各自独有的触发词）时不再先问。
 
 ### WP12 服务端闸改原话引证（P1，G3）
 
@@ -441,6 +449,15 @@ fix/mcp-notice-on-use → fix/reply-language → fix/locale-numbers → fix/jobs
 - **稳定性**：能力 1 全集（看误重写），加 jobs-review 的外露用例；ML-leak（es、fr、pt、en：误报擦线的那几种）。
 - **依赖**：WP1、WP2、fix/jobs-answer-text（implementation-leak.ts、loop-guard.ts）。
 - **冲突**：loop-guard.ts 的拆分必须先合，WP6 / WP7 / WP14 / WP19 都在这之后。
+- **交付时的补充与裁定**（lang/wp15-quality，细节见 `docs/ARCHITECTURE.md`「线上质量把关（WP15）」，对照见 `docs/product-review/stability-lang-wp15/report.md`）：
+  - **管线**：`server/engine/quality/{types,pipeline,telemetry}.ts` + `checks/{delivery,follow-through,facts,leak,copy,judged}.ts`。确定性检查的顺序与拆分前逐项相同（`RULE_CHECKS`，未按设计 §3.7 的表重排——重排会改行为，留给接手的包按需调整）；补轮机会用过后只剩 `RETRY_CHECKS`（`ungrounded_retry`）。后续包改 loop-guard 的「回答写完以后」部分，一律改这里的注册项。
+  - **接口**：`askNudgeFor` 保留（同步，只跑确定性检查）；durable 的 `onYield` 改调 `qualityNudgeFor`（async）。决策服务那一段只在确定性检查全部没命中、补轮机会还在时问；两题同时发出，`on` 的等、`shadow` 的不等。演示模型的运行不问。
+  - **d2 裁定：默认留在 shadow**。真实 Jev 评估（`run-quality.ts`，两轮）线上组合在 15 种写法上准确率 90–100%，但 fr 干净回答误报 3 / 2 次（门槛 ≤ 2，p 在 0.60–0.68 之间）；阈值 0.65 时 15 种写法全过，作为候选，等「回答质量」页一周的分布再定。稳定性对照里 shadow 判断 195 条回答、「本来会命中」0 条，超时 14%。
+  - **copy_absolute**：手写 11 种语言 88 条两轮全对，但不是 WP2 的正式评估集，留 shadow；只在提交时意图判断为 `copywriting` 时问（意图是 shadow 也用它决定「问不问」，不改行为）。
+  - **#32 的副作用**：英文标识只认已知的名字后，工具层核对（show_card / ask_user / 任务标题 / 子任务标题 / 记忆）也一样——另外认卡片自己的列键、表单的字段键（原样写进标题就是外露）。没登记过的 snake_case（`summer_sale`、`list_notes`）不再拦，交给 d2。
+  - **删掉的旧规则**：`sample` 检查（按中英日字眼认「回答说了排除几个」，非中英日回答必被重写；排除说明本来就在「我替你做了这些选择」常显）、`NOT_IDENT` / `DOMAIN`；稳定性用例 T-rank-zero 改看取数结果里的排除事实。
+  - **「运行统计页」**：仓库里没有现成的运行统计页，面板放在「平台管理 → 回答质量」（`#/quality`，只给平台管理员）。
+  - **#95**：谚文按 `\p{Script=Hangul}` 补进「不用空格分词的文字系统」；r95-ko-2「샌드박스」这类译成本地语言的系统用语交给 d2（E-repro 用给定判定验证接线）。
 
 ### WP16 场景选择收尾（P1，G3）
 

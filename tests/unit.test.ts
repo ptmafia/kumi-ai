@@ -208,8 +208,8 @@ test("searchMemories 单关键词仍按子串工作", () => {
   );
 });
 
-test("searchMemories 完全无关的查询返回空", () => {
-  assert.deepEqual(searchMemories([LPO, BUDGET], "服务器宕机 磁盘扩容"), []);
+test("searchMemories 只排序不过滤：完全无关的查询也按原顺序给出候选（语言无关设计 WP18）", () => {
+  assert.deepEqual(searchMemories([LPO, BUDGET], "服务器宕机 磁盘扩容").map((m) => m.name), [LPO.name, BUDGET.name]);
 });
 
 test("searchMemories 空查询返回全部，方便模型先看有什么", () => {

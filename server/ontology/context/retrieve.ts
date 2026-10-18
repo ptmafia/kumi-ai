@@ -2,14 +2,16 @@
 // 外部事件（feat/ctx-signals：天气、节假日、热点）通过 registerContextProvider 接进同一个接口。
 // - 时间：条目的生效期间和问题的期间（往前多看 14 天：档期刚结束、竞品刚降价都算）有重叠；
 // - 关联：条目关联的商品 / 活动 / 品类和问题里提到的对象对得上（活动会先展开成它的主推商品和品类）；
-// - 关键词：条目的标题或关联值出现在问题里；
+// - 关键词：条目的标题或关联值出现在用户原话里、或关键词出现在条目里——**只加分排序，不过滤**（语言无关设计 #62：用户换一种语言问，条目照样给）；
+// - id：模型传了条目 id（之前查到的）就总给、排最前，不受期间和对象限制；
 // - 策略、进行中的目标：总是给（给建议必须符合策略；目标给出实际值、达成率和差距）。
 // 只读；每条都带来源（对话录入 / 上传的文件 / 同步的表格或页面）和录入时间，Kumi 引用时照写，没有条目就不说。
 import type { Context } from "../../store";
 import { addDays, resolvePeriod, type DateRange, type Period } from "../../../shared/ontology/time.ts";
 import { dateInZone } from "../../../shared/ontology/expr.ts";
-import { CONTEXT_ENTRIES_MAX, CONTEXT_SOURCE_PROP, isContextType, overlaps, textLang, type ContextEntry, type ContextQuery, type ContextWhy } from "../../../shared/ontology/context.ts";
+import { CONTEXT_ENTRIES_MAX, CONTEXT_SOURCE_PROP, contextRole, isContextType, overlaps, textLang, type ContextEntry, type ContextQuery, type ContextWhy } from "../../../shared/ontology/context.ts";
 import { maskRecord } from "../../../shared/ontology/pii.ts";
+import { fold } from "../../../shared/text/fold.ts";
 import { pickName } from "../rt-names.ts";
 import { computeMetric, findMetric } from "../metrics.ts";
 import { queryObjects } from "../objects.ts";
@@ -79,7 +81,7 @@ export type ContextResult = {
   duplicates: { type: string; typeTitle: string; why: string; entries: { id: string; title: string }[] }[];
 };
 
-const norm = (s: unknown) => String(s ?? "").trim().toLowerCase();
+const norm = (s: unknown) => fold(String(s ?? ""));
 const ymd = (v: unknown): string | null => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : null);
 const LOOKBACK_DAYS = 14;
 const ROWS_PER_TYPE = 500;
@@ -224,7 +226,10 @@ export async function findContext(ctx: Context, rt: OntologyRuntime, q: ContextQ
     : all;
   const expanded = await expandObjects(ctx, rt, q.objects ?? [], o);
   errors.push(...expanded.errors);
-  const about = norm(q.about);
+  // 用户原话、关键词：fold 后比较（大小写、全半角、重音），只用来加分
+  const about = fold(q.about ?? "");
+  const keywords = [...new Set((q.keywords ?? []).map(fold).filter((k) => k.length >= 2))];
+  const ids = new Set((q.ids ?? []).map((x) => String(x).trim()).filter(Boolean));
   const entries: (ContextEntry & { score: number; sortDate: string })[] = [];
   const types: ContextResult["types"] = [];
   const goals: GoalProgress[] = [];
@@ -260,14 +265,19 @@ export async function findContext(ctx: Context, rt: OntologyRuntime, q: ContextQ
       const relVals = (c.relates ?? []).flatMap((x) => splitNames(r[x.property]));
       const title = String(r[t.titleProperty] ?? "");
       const why: ContextWhy[] = [];
+      const asked = ids.has(String(r._oid));
+      if (asked) why.push("id");
       if (relVals.length && matches(relVals, expanded.names)) why.push("object");
-      if (about && [title, ...relVals].some((v) => norm(v).length >= 2 && about.includes(norm(v)))) why.push("keyword");
+      const said = (about && [title, ...relVals].some((v) => fold(v).length >= 2 && about.includes(fold(v)))) || (keywords.length && keywords.some((k) => fold([title, ...relVals, ...Object.values(r).filter((x) => typeof x === "string")].join(" ")).includes(k)));
+      if (said) why.push("keyword");
       const standing = c.kind === "strategy" || c.kind === "goal";
       // 策略：还在生效（或问的期间里生效）就给；目标：期间和问题（没给就是今天）重叠
       const activeNow = !c.time || ((!from || from <= (period?.to ?? today)) && (!to || to >= (period?.from ?? today)));
       // 有时间字段、却一个日期都没填：当长期有效（演示复测：日文版季节主题没填起止日期，按时间查就漏了）
       const undated = !!c.time && !from && !to;
-      if (standing) {
+      if (asked) {
+        // 点名要的条目：不按期间、对象筛
+      } else if (standing) {
         if (!activeNow) {
           outsideOf(r, from, to);
           continue;
@@ -279,13 +289,15 @@ export async function findContext(ctx: Context, rt: OntologyRuntime, q: ContextQ
           continue;
         }
         if (window && c.time && (from || to)) why.push("time");
-        const narrowed = (q.objects?.length ?? 0) > 0 || !!about;
-        // 问到了具体对象：只给对得上的，和没有关联的（例如全局的竞品动态）
-        if (narrowed && !why.includes("object") && !why.includes("keyword") && relVals.length) {
+        // 问到了具体对象（关联结构）：只给对得上的，和没有关联的（例如全局的竞品动态）。用户原话、关键词不收窄（#62）
+        const narrowed = (q.objects?.length ?? 0) > 0;
+        if (narrowed && !why.includes("object") && relVals.length) {
           unrelated();
           continue;
         }
         if (undated && !why.length) why.push("standing");
+        // 没有时间字段的一类（长期有效的事实）：总在候选里，关键词只决定先后
+        if (!c.time && !why.length) why.push("standing");
         if (!why.length && !narrowed && !window) why.push("time");
       }
       if (!why.length) {
@@ -314,7 +326,7 @@ export async function findContext(ctx: Context, rt: OntologyRuntime, q: ContextQ
           return lang ? { lang } : {};
         })(),
         cite: `「${title}」（${t.title || t.name}${when ? `，${when}` : ""}；来源：${label}${at ? `，${fmtDate(dateInZone(at, tz))} 录入` : ""}）`,
-        score: (why.includes("object") ? 4 : 0) + (why.includes("keyword") ? 2 : 0) + (why.includes("time") ? 1 : 0) + (standing ? 3 : 0),
+        score: (asked ? 10 : 0) + (why.includes("object") ? 4 : 0) + (why.includes("keyword") ? 2 : 0) + (why.includes("time") ? 1 : 0) + (standing ? 3 : 0),
         sortDate: span.to || from || "",
       });
       // 目标逐条实时算实际值：一次最多算 GOALS_MAX 条（再多的只列条目，不算）
@@ -329,7 +341,7 @@ export async function findContext(ctx: Context, rt: OntologyRuntime, q: ContextQ
   let signalSettings: unknown = null;
   {
     const { signalEntries } = await import("../signals/find.ts");
-    const names = [...new Set([...(q.objects ?? []), ...expanded.names])].filter((x) => x.trim().length >= 2);
+    const names = [...new Set([...(q.objects ?? []), ...(q.keywords ?? []), ...expanded.names])].filter((x) => x.trim().length >= 2);
     const got = await signalEntries(ctx, rt, q, { names, today, limit: CONTEXT_ENTRIES_MAX }).catch((e) => {
       errors.push(e instanceof Error ? e.message : String(e));
       return null;
@@ -384,9 +396,6 @@ export function contextPeriod(rt: OntologyRuntime, p: Period | undefined, now = 
   return resolvePeriod(p, rt.settings.timezone || "UTC", now, { weekStart: rt.settings.weekStart });
 }
 
-/** 「主推」类背景信息类型的叫法（类型名 / 标题 / 同义词；按本体结构标记认留给 WP17）。不用来认用户的话 */
-const FEATURED = /主推|主打|推し|イチオシ|featured|hero product/i;
-
 /**
  * 同名候选分不出时，看团队记下的背景信息（本月主推、活动主推商品……，关联到这个类型、今天还在生效的）写的是哪一件：
  * 记录里写了某个候选的编号 / 链接名（「…（ブラック、リンク名 boots-reginapro-black）」）就选它。只在 resolve_entity 声明了 featured: true 时调用
@@ -431,13 +440,11 @@ export async function featuredPick(
   return { oid, cite, parts: partsOf.get(oid)! };
 }
 
-/** 「主推」类的背景信息类型：名字 / 标题 / 同义词里有「主推」等，或按「本月主推」「活动主推商品」模板建的 */
+/** 「主推」类的背景信息类型：结构标记 role: "featured"（自建的一类由 define_context_type 声明；按「本月主推」「活动主推商品」模板建的自带）。不按名字认（审计 #60） */
 export function featuredTypes(rt: OntologyRuntime): RuntimeType[] {
   return [...rt.types.values()].filter((t) => {
     const c = t.context;
-    if (!isContextType(t) || !c || (c.kind !== "fact" && c.kind !== "mapping")) return false;
-    if (c.template === "monthly_featured" || c.template === "campaign_featured_product") return true;
-    return [t.name, t.title, ...(t.synonyms ?? [])].some((w) => FEATURED.test(String(w ?? "")));
+    return isContextType(t) && !!c && (c.kind === "fact" || c.kind === "mapping") && contextRole(c) === "featured";
   });
 }
 

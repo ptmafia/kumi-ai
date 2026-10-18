@@ -18,7 +18,7 @@ import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
 import { ChangeApplyError, applyChanges, applySettingChanges, diffDefs, normalizeChange } from "../../shared/ontology/diff.ts";
 import { isValidSlug, scopedName } from "../../shared/ontology/names.ts";
 import { changeOpSchema, parseDef, parseSettings } from "../../shared/ontology/schema.ts";
-import { emptyDef, isMetricReuse, type ChangeOp, type Layer, type OntologyAssetData, type OntologyDef, type OntologySettings } from "../../shared/ontology/types.ts";
+import { emptyDef, isMetricReuse, type ChangeOp, type Layer, type OntologyAssetData, type OntologyDef, type OntologySettings, type ScenarioKind } from "../../shared/ontology/types.ts";
 import { validTimezone } from "../../shared/ontology/validate.ts";
 import { definitionHash } from "../../shared/ontology/version.ts";
 import { parseStoredDef } from "../../shared/ontology/upgrade.ts";
@@ -527,7 +527,8 @@ export async function patchOntology(ctx: Context, ref: string, p: OntologyPatch)
   return getAsset(ctx, id, { kinds: ["ontology"] });
 }
 
-export type ScenarioInput = { name: string; slug: string; description?: string; uses?: string[] };
+/** kind：场景的种类（结构标记，审计 #99）：promo = 大促 / 促销类 */
+export type ScenarioInput = { name: string; slug: string; description?: string; uses?: string[]; kind?: ScenarioKind };
 
 /** 新建场景：标识工作空间内唯一（唯一索引兜底）；uses 只能引用公共本体已发布的类型 */
 /**
@@ -561,7 +562,7 @@ export async function createScenario(ctx: Context, input: ScenarioInput, locale:
   const uses = [...new Set(input.uses ?? [])];
   await ensureCore(ctx, locale);
   await checkScenarioInput(ctx, input);
-  const draft: OntologyDef = { ...emptyDef(), uses };
+  const draft: OntologyDef = { ...emptyDef(), uses, ...(input.kind ? { kind: input.kind } : {}) };
   // 场景用公共本体的时区、币种（不是默认的 UTC / USD；走查 10 严重 7）
   const cs = await coreSettings(ctx);
   let created: LoadedAsset;

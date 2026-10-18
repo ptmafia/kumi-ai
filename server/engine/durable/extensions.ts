@@ -191,17 +191,97 @@ function withSources(tool: ToolRegistration): ToolRegistration {
   };
 }
 
-export function kumiSourcesExtension(): Extension {
+/**
+ * 短步骤编号（server/engine/step-ids.ts）：给了就用 [step:s<N>]，结果正文里的真实调用号换成短编号；
+ * 不给（测试里单独装扩展时）照旧用真实调用号
+ */
+export type StepIdPort = {
+  /** 这次调用的短编号；memo 是同一工具任务的首写者胜 */
+  assign(callId: string, memo: (candidate: string) => Promise<string>): Promise<string>;
+  /** 给模型看的文字里的真实调用号换成短编号 */
+  shorten(text: string): string;
+  /** 编号表就绪（本进程还没分配过时先从会话记录还原） */
+  ready(): Promise<void>;
+};
+
+type Msg = { role?: string; content?: unknown };
+/**
+ * 历史里的调用参数换成短编号（每次请求现算，不改记录）：系统代写的卡片（快速通道）、以前用真实调用号写的卡片 / 评审，参数里的
+ * 「call_…#/rows」在模型看来和结果开头的 [step:s3] 是两套编号——混着看会自己拼出一个不存在的长编号（稳定性对照 S-next-click）。
+ * 换法每次相同，前缀稳定
+ */
+export function shortenHistoryArgs<M extends Msg>(messages: readonly M[], shorten: (text: string) => string): readonly M[] | null {
+  let changed = false;
+  const out = messages.map((m) => {
+    if (m.role !== "assistant" || !Array.isArray(m.content)) return m;
+    let touched = false;
+    const content = (m.content as { type?: string; arguments?: unknown }[]).map((b) => {
+      if (b?.type !== "toolCall" || !b.arguments || typeof b.arguments !== "object") return b;
+      const raw = JSON.stringify(b.arguments);
+      const next = shorten(raw);
+      if (next === raw) return b;
+      touched = true;
+      return { ...b, arguments: JSON.parse(next) };
+    });
+    if (!touched) return m;
+    changed = true;
+    return { ...m, content };
+  });
+  return changed ? out : null;
+}
+
+/** 结果里的文本块逐个换编号；没有变化时原样返回 */
+function shortenContent(result: ToolExecutionResult, shorten: (text: string) => string): ToolExecutionResult {
+  let changed = false;
+  const content = (result.content ?? []).map((b) => {
+    if (b?.type !== "text" || typeof b.text !== "string" || b.text.length > 200_000) return b;
+    const text = shorten(b.text);
+    if (text === b.text) return b;
+    changed = true;
+    return { ...b, text };
+  });
+  return changed ? { ...result, content } : result;
+}
+
+export function kumiSourcesExtension(steps?: StepIdPort): Extension {
   return defineExtension({
     name: KUMI_SOURCES,
     wraps: SOURCE_TOOLS.map((name) => wrapTool({ name } as ToolRegistration, withSources)),
     hooks: [
       hook(ToolTask, {
-        afterTool(call: ToolCall, result: ToolExecutionResult) {
-          if (result.isError || call.name === "show_card") return undefined;
-          return { ...result, content: [{ type: "text" as const, text: stepMarker(call.id) }, ...(result.content ?? [])] };
+        async afterTool(call: ToolCall, result: ToolExecutionResult, api: HookApi, context: Context) {
+          if (!steps) {
+            if (result.isError || call.name === "show_card") return undefined;
+            return { ...result, content: [{ type: "text" as const, text: stepMarker(call.id) }, ...(result.content ?? [])] };
+          }
+          // 出错的结果没有编号；退回原因里提到的调用号换成模型认识的短编号
+          if (result.isError) {
+            const out = shortenContent(result, steps.shorten);
+            return out === result ? undefined : out;
+          }
+          const id = await steps.assign(call.id, (candidate) => api.memo<string>("kumi.step-id", candidate, context));
+          // show_card 的结果自己写了 [step:<调用号>]（评审要用），对正说明里也写着调用号：换成短编号（这次的编号刚登记过）。
+          // 取数这类工具的结果是数据，不改（数据里的文字可能碰巧和某个调用号一样）
+          if (call.name === "show_card") return shortenContent(result, (t) => steps.shorten(t).split(stepMarker(call.id)).join(stepMarker(id)));
+          return { ...result, content: [{ type: "text" as const, text: stepMarker(id) }, ...(result.content ?? [])] };
         },
       }),
+      ...(steps
+        ? [
+            hook(GenerationTask, {
+              async beforeRequest(request: { readonly messages: readonly Msg[] }) {
+                try {
+                  await steps.ready();
+                  const messages = shortenHistoryArgs(request.messages, steps.shorten);
+                  return messages ? ({ messages } as never) : undefined;
+                } catch (e) {
+                  warn("历史调用参数换短编号失败", e);
+                  return undefined;
+                }
+              },
+            }),
+          ]
+        : []),
     ],
   });
 }

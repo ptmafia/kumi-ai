@@ -54,39 +54,13 @@ export const provisionalTitle = (input: string) => clipTitle(plainTitle(input), 
 /** 「创建应用」会话的标题上限（按字）：比普通临时标题（32）短，侧栏与「制作中」列表一眼看完 */
 export const APP_BUILD_TITLE_MAX = 24;
 
-/** 描述里明说的应用名：「应用名叫「X」」「名字是《X》」「app called "X"」「アプリ名は「X」」；也认不带引号的「应用名：X」 */
-const Q_OPEN = "[「『“\"《]";
-const Q_BODY = "([^」』”\"》\\n]{1,60})";
-const Q_CLOSE = "[」』”\"》]";
-const quoted = (lead: string) => new RegExp(`${lead}\\s*${Q_OPEN}${Q_BODY}${Q_CLOSE}`, "iu");
-const APP_NAME_PATTERNS: RegExp[] = [
-  // 应用名叫「X」、应用的名字是「X」、app name: "X"、アプリ名は「X」
-  quoted("(?:应用|應用|app|application|アプリ|ツール|工具)\\s*(?:的|の)?\\s*(?:名字|名称|名稱|名前|name|名)\\s*(?:叫做|叫|是|为|為|は|：|:|is|=)?"),
-  // 应用叫「X」、an app called "X"
-  quoted("(?:应用|應用|app|application|アプリ|工具)\\s*(?:叫做|叫|名为|名為|called|named)"),
-  // 取名「X」、命名为「X」、名前は「X」
-  quoted("(?:取名|起名|命名为|命名為|名字叫|名字是|名前は)\\s*(?:为|：|:)?"),
-  /「([^」\n]{1,60})」\s*という(?:名前の)?アプリ/u,
-  // 不带引号：应用名：X（到标点为止）
-  /(?:应用名|應用名|应用名称|应用名字|アプリ名|app name)\s*(?:叫做|叫|是|为|は)?\s*[：:]\s*([^，。,.;；\n「」]{1,40})/iu,
-];
-
-export function appNameIn(description: string): string | null {
-  const head = (description || "").slice(0, 2000);
-  for (const re of APP_NAME_PATTERNS) {
-    const m = re.exec(head);
-    const name = m?.[1]?.replace(/\s+/g, " ").trim();
-    if (name) return name;
-  }
-  return null;
-}
-
 /**
- * 「创建应用」会话的名字：用户给了应用名（对话框里填的，或描述里明说的）就用应用名；
- * 否则是描述的短标题——第一行去掉 Markdown 符号、按词组边界截到 24 字（与普通临时标题同一套截断规则）。
+ * 「创建应用」会话的名字：用户给了应用名（对话框里填的）就用应用名；否则是描述的短标题——第一行去掉 Markdown 符号、
+ * 按词组边界截到 24 字（与普通临时标题同一套截断规则）。描述里说的应用名不再按句式认（WP12 #134：西语「una app llamada «Ventas»」认不出），
+ * 由 Kumi 调 start_build 时写进 name（会话名、「制作中」跟着它改，build-modes.ts nameBuildSession）。
  */
 export function appBuildTitle(description: string, name?: string | null): string {
-  const given = (name ?? "").replace(/\s+/g, " ").trim() || appNameIn(description);
+  const given = (name ?? "").replace(/\s+/g, " ").trim();
   if (given) return clipTitle(given, 40);
   const first = (description || "").split("\n").find((l) => l.trim()) ?? "";
   return clipTitle(plainTitle(first), APP_BUILD_TITLE_MAX);

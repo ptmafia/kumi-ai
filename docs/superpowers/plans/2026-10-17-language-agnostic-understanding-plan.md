@@ -295,14 +295,13 @@ fix/mcp-notice-on-use → fix/reply-language → fix/locale-numbers → fix/jobs
 - **依赖**：fix/jobs-answer-text、feat/ux-prefetch（tools.ts、prefetch.ts）。
 - **冲突**：tools.ts 热点；intent-hints.ts 中 basis 那几段。
 - **交付时的补充与裁定**（lang/wp8-fetch-params，细节见 `docs/ARCHITECTURE.md`「与语言无关的理解」的 WP8 一条，对照见 `docs/product-review/stability-lang-wp8/`）：
-  - `periodSource` 不单独声明：由 `periodQuote`（用户原话里说时间的字）推出——写了就是用户说的，没写就是模型补的默认期间（北极星：能从声明推出的不让模型多写）。`periodQuote` 对不上用户的话时只是不写进「我替你做了这些选择」，不退回（不影响数字）。
-  - `periodKind` 在 compute_metric 的 schema 里必填（harness 校验）；内部调用（应用 API、推测、测试直调）没写时按预设推，不退回。
-  - `basis` 之外加了 `basisQuote`：声明的口径和本会话提问卡的选择 / 跳过、记忆偏好、没人能回答时的默认不一致时必须有用户原话——不然模型能绕过口径闸替用户挑口径。`remember` 配 `rememberQuote`。
+  - 能由服务端从参数确定推出的不让模型写（协调方 2026-10-18 裁定，速度优先）：`periodKind` 不在 schema 里（预设就是性质，内部调用写了照样核对）；`periodQuote` 只在传具体日期时写；`periodSource` 换成 `defaultPeriod: true`，只在模型自己补默认期间时写——没写按用户说了时间处理，不拿「没声明」去提醒「时段不对」。快速通道代答只写 basis / basisQuote。`remember` 并进 `rememberQuote`（写了就是要记住）。新参数说明压到一句。
+  - `basis` 之外加了 `basisQuote`：声明的口径和本会话提问卡的选择 / 跳过、记忆偏好、没人能回答时的默认不一致时必须有用户原话——不然模型能绕过口径闸替用户挑口径。
   - `familyTerms`（本体里的叫法在话里出现）保留作隐藏提示与快速通道的快路：没命中只是少一个提示，口径闸照样按指标名先问；`perCapitaHit`（中文拆字）删掉。`measuresAsMetricParts` 同样保留作快路，加了词典译名，提示改成让模型写 `part`。
   - `scope: all_variants` 在 compute_metric 上只和 `filters.featured` 一起用（别的情况由 resolve_entity 声明 scope 给全同名几件）；query_objects 不接 featured（先 resolve_entity 再按 _oid 查）。
   - resolve_entity 声明 featured、而 text 就是那件商品的名字时，照常按名称找、同名几件里按主推记录选（结果带其余同名几件，可换）。
   - `unscopedOptionNote`（#61）、`featuredTypes` 的「主推」类型词（#60）不在本包，留给 WP17；`docIntent`（#78 basisSource）留给 WP9。
-  - E-declare：run-declare.ts 的 featured 只数顶层键，`filters.featured` 计不进去；可选字段（scope、featured）的「声明率」按全部调用算没有意义，报告里只列 periodKind / basis。
+  - E-declare：run-declare.ts 的 featured 只数顶层键，`filters.featured` 计不进去；可选字段（scope、featured）的「声明率」按全部调用算没有意义，报告里只列 basis。periodKind 不再由模型写，E-declare 不计。
 
 ### WP10 构建表单与本体构建语义（P0，G2）
 

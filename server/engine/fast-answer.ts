@@ -234,13 +234,10 @@ async function decide(rec: RunRecord, content: unknown, tools: ReadonlySet<strin
   // 卡片标题、项名用正文同一个叫法（没有别的口径时不带「（平台口径）」，乔布斯评审 P2-1）
   const { plainMetricTitle } = await import("../ontology/answer-text.ts");
   const title = displayName(plainMetricTitle(rt, m.name) ?? m.def.title, lang);
-  // 代答的调用和模型自己调用一样写声明字段（服务端从识别结果确定写出，模型不用多写）：期间性质与用户的说法、认出的口径与原话
-  const { periodKindOfPreset } = await import("../ontology/fetch-declared.ts");
+  // 代答的调用写认出的口径与原话（和模型声明走同一道口径闸）；期间是预设，性质与说法由服务端按预设推
   const args: Record<string, unknown> = {
     metric: m.name,
     period: r.period,
-    periodKind: periodKindOfPreset(r.period) ?? "calendar",
-    periodQuote: r.periodText,
     ...(said ? { basis: [said.metric], basisQuote: said.quote } : {}),
     ...(r.filter ? { filters: { [r.filter.dimension]: r.filter.value } } : {}),
     ...(scope ? { ontology: scope } : {}),

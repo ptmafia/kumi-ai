@@ -46,7 +46,7 @@ import { addAmountTexts, isCurrencyMeasure, onlyBasisTrust, plainMeasureTitle, p
 import { valueRanking } from "../../shared/ontology/count-claims.ts";
 import { fold } from "../../shared/text/fold.ts";
 import { fetchDeclaredErrors, heardPeriod, meetsThreshold, periodSourceOf, splitFeatured, type FetchDeclared } from "./fetch-declared.ts";
-import { DeclaredRefusal, declaredError, PERIOD_KINDS, SCOPES, METRIC_PARTS, THRESHOLD_CMPS, type DeclaredError } from "../../shared/declared/index.ts";
+import { DeclaredRefusal, declaredError, SCOPES, METRIC_PARTS, THRESHOLD_CMPS, type DeclaredError } from "../../shared/declared/index.ts";
 import { displayName, foreignReplyNamesNote, glossaryFor, translateTerms, type TermLang } from "../../shared/ontology/term-dictionary.ts";
 import type { ToolContext } from "../engine/tools.ts";
 import type { MetricVocab } from "../../shared/ontology/metric-consistency.ts";
@@ -381,15 +381,16 @@ export function metricAnswerNotes(r: MetricResult): string[] {
 // ---------------------------------------------------------------- 参数
 
 const periodSchema = Type.Unsafe<Period>({
-  description: '期间：{ "from": "YYYY-MM-DD", "to": "YYYY-MM-DD" }（含两端，按本体时区），或预设 today / yesterday / last_7_days / last_14_days / last_30_days / last_90_days / this_week / last_week / this_month / last_month。用户说「上周」（任何语言：last week、지난주、la semana pasada、letzte Woche）用 last_week（上一个自然周，按本体的一周起始日），说「最近 7 天」才用 last_7_days',
+  description: '期间：{ "from": "YYYY-MM-DD", "to": "YYYY-MM-DD" }（含两端，按本体时区），或预设 today / yesterday / last_7_days / last_14_days / last_30_days / last_90_days / this_week / last_week / this_month / last_month。用户说「上周」用 last_week（上一个自然周，按本体的一周起始日），说「最近 7 天」才用 last_7_days',
   anyOf: [{ type: "string" }, { type: "object", properties: { from: { type: "string" }, to: { type: "string" } }, required: ["from", "to"] }],
 });
-/** 期间的声明字段（WP8：compute_metric 必填 periodKind；query_objects 可选） */
-const periodKindSchema = Type.Union(
-  PERIOD_KINDS.map((k) => Type.Literal(k)),
-  { description: "What the user's time words mean: calendar = a calendar week / month (\"last week\", \"this month\" in any language: last_week, this_month); rolling = the last N days. Checked against period." },
-);
-const periodQuoteSchema = Type.String({ maxLength: 60, description: "The user's own words for the time range, copied in their language (e.g. \"지난주\", \"últimos 30 días\"). Omit when the user named no time and you chose a default period." });
+/**
+ * 期间的声明（WP8）：预设期间的性质（自然周 / 滚动）与「用户说没说时间」都由服务端从预设推出，模型不写。
+ * 模型只在传具体日期时写 periodQuote（用户原话里说那段时间的字），自己补默认期间时写 defaultPeriod（取数为 0 时才提醒「多半是时段不对」）。
+ */
+const enumOf = <T extends string>(values: readonly T[], description?: string) => Type.Unsafe<T>({ type: "string", enum: [...values], ...(description ? { description } : {}) });
+const periodQuoteSchema = Type.String({ description: "With {from,to}: user's words for it" });
+const defaultPeriodSchema = Type.Boolean({ description: "User named no time" });
 const whereSchema = Type.Unsafe<Record<string, unknown>>({
   type: "object",
   description: '条件，全部是「且」：{ "属性": 值 }（等于）或 { "属性": { "eq" | "ne" | "gt" | "gte" | "lt" | "lte" | "contains" | "in" | "empty": 值 } }。类型有负责人时可以按负责人筛：{ "owner": "me" }（用户自己负责的，同 owner == me()）、{ "owner": "成员名字或邮箱" }、{ "owner": null }（还没有负责人）',
@@ -408,14 +409,13 @@ const resolveParams = Type.Object({
   type: Type.Optional(Type.String({ description: "限定对象类型（不写时按文字里的类型词或全部类型找）" })),
   limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 20, description: "最多几个候选，默认 5" })),
   context: Type.Optional(Type.String({ description: `用户的原话（最多 ${RESOLVE_CONTEXT_MAX} 字），用来分辨同名对象，例如「Meta 上的品牌词花了多少」` })),
-  featured: Type.Optional(Type.Boolean({ description: "true when the user means the featured / hero item the team recorded (主推商品, producto estrella, 주력 상품, Hauptprodukt — any language): returns the item from the featured records." })),
-  scope: Type.Optional(Type.Union(SCOPES.map((k) => Type.Literal(k)), { description: "all_variants when the user wants every same-name item together (each / all colours, all variants, in total — any language); otherwise omit." })),
+  featured: Type.Optional(Type.Boolean({ description: "User means the featured item" })),
+  scope: Type.Optional(enumOf(SCOPES, "all_variants: all same-name items")),
 });
 const queryParams = Type.Object({
   type: Type.String({ description: "对象类型名" }),
   where: Type.Optional(whereSchema),
   period: Type.Optional(periodSchema),
-  periodKind: Type.Optional(periodKindSchema),
   sort: Type.Optional(Type.String({ description: "排序属性，降序在前面加 -" })),
   limit: Type.Optional(Type.Integer({ minimum: 1, maximum: QUERY_MAX_LIMIT, description: `一页几行，默认 ${QUERY_DEFAULT_LIMIT}` })),
   cursor: Type.Optional(Type.String({ description: "上一页结果里的 nextCursor（只有团队维护的类型能翻页）" })),
@@ -428,12 +428,12 @@ const queryParams = Type.Object({
 const metricParams = Type.Object({
   metric: Type.String({ description: "指标名（也可以写标题或同义词）" }),
   period: periodSchema,
-  periodKind: periodKindSchema,
   periodQuote: Type.Optional(periodQuoteSchema),
+  defaultPeriod: Type.Optional(defaultPeriodSchema),
   groupBy: Type.Optional(Type.Array(Type.String(), { maxItems: 3, description: "按哪些维度分组（指标的「可按」里列出的，例如 platform、campaign、marketing_initiative、date）" })),
   grain: Type.Optional(Type.Union([Type.Literal("day"), Type.Literal("week"), Type.Literal("month")], { description: "按 date 分组时的粒度" })),
   filters: Type.Optional(
-    Type.Unsafe<Record<string, unknown>>({ type: "object", additionalProperties: true, description: '筛选：{ "platform": "meta" }，{ "marketing_initiative": "<resolve_entity 给的 _oid>" }，{ "segment": "<分群名>" }（只算这个分群里的对象），或对度量类型属性的条件。{ "featured": true }：只算团队记下的主推那件（用户说主推 / producto estrella / 주력 상품 / Hauptprodukt，任何语言）；不写就是全店' }),
+    Type.Unsafe<Record<string, unknown>>({ type: "object", additionalProperties: true, description: '筛选：{ "platform": "meta" }，{ "marketing_initiative": "<resolve_entity 给的 _oid>" }，{ "segment": "<分群名>" }（只算这个分群里的对象），或对度量类型属性的条件；{ "featured": true } = 主推那件（任何语言）' }),
   ),
   compare: Type.Optional(Type.Union([Type.Literal("previous_period"), Type.Literal("counterpart")], { description: "和上一期比，或和对照口径（counterpart）比" })),
   having: Type.Optional(
@@ -449,22 +449,17 @@ const metricParams = Type.Object({
   ),
   limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100, description: "排名只要前几个（配合 order；「最差的 3 个」写 3）：rows 只留前 N 个、带名次 rank，并给这 N 个的合计 topTotal" })),
   sample: Type.Optional(Type.Literal("all", { description: "比率指标排名 / 筛选时默认只比较有意义的分组（分子不为 0、分母够量，结果的 sample 写明排除了什么）；用户要看全部（包括没有转化的）时写 \"all\"" })),
-  scope: Type.Optional(Type.Union(SCOPES.map((k) => Type.Literal(k)), { description: "With filters.featured: all_variants counts every same-name item of the featured one together (each / all colours, in total — any language)." })),
-  part: Type.Optional(Type.Union(METRIC_PARTS.map((k) => Type.Literal(k)), { description: "The user asks for a ratio metric's numerator or denominator itself (e.g. the conversion value or spend behind ROAS): compute the ratio with part; the result's part.value is that number." })),
+  scope: Type.Optional(enumOf(SCOPES, "all_variants: all same-name items")),
+  part: Type.Optional(enumOf(METRIC_PARTS, "Ratio part → part.value")),
   threshold: Type.Optional(
-    Type.Object({ cmp: Type.Union(THRESHOLD_CMPS.map((k) => Type.Literal(k))), value: Type.Number() }, { description: "A threshold the user named for counting groups (\"ROAS 2 이상\": { cmp: \"gte\", value: 2 }): thresholdCounts in the result says how many meet it. To keep only those groups use having." }),
+    Type.Object({ cmp: enumOf(THRESHOLD_CMPS), value: Type.Number() }, { description: "Count groups meeting it" }),
   ),
   basis: Type.Optional(
     // 只用最简单的 schema 形状（字符串数组）：模型服务商按 schema 约束生成时，anyOf（字符串或数组）会让一些上游直接报 500
-    Type.Array(Type.String(), {
-      minItems: 1,
-      maxItems: 4,
-      description: "Only for a metric with several bases, when the user named one (any language) or wants several: [the basis metric's full name], or several full names (then call once per basis, metric set to each). Omit if the user didn't say — the server asks them.",
-    }),
+    Type.Array(Type.String(), { description: "Only if user named it: basis full names" }),
   ),
-  basisQuote: Type.Optional(Type.String({ maxLength: 60, description: "With basis: the user's own words naming the basis, copied in their language (e.g. \"플랫폼 기준\", \"ambos criterios\"). Not needed when the user picked it on the question card." })),
-  remember: Type.Optional(Type.Boolean({ description: "true when the user asked to use this basis from now on: save it as their preference (with rememberQuote)." })),
-  rememberQuote: Type.Optional(Type.String({ maxLength: 80, description: "With remember: the user's own words asking for it from now on, copied in their language." })),
+  basisQuote: Type.Optional(Type.String({ description: "User's words naming basis" })),
+  rememberQuote: Type.Optional(Type.String({ description: "User's words asking to keep it from now on" })),
 });
 
 // ---------------------------------------------------------------- describe_ontology
@@ -980,7 +975,7 @@ export async function metricResult(ctx: Context, rt: OntologyRuntime, params: Me
           ]
         : []),
       ...futureDaysNote(params.period, res.period),
-      ...[unscopedOptionNote(rt, res.metric.name, params, o.userText), used && periodApplies(rt, used) ? periodMismatchNote(rt, used, res, periodSourceOf(params.periodQuote)) : null].filter((x): x is string => !!x),
+      ...[unscopedOptionNote(rt, res.metric.name, params, o.userText), used && periodApplies(rt, used) ? periodMismatchNote(rt, used, res, periodSourceOf(params.defaultPeriod)) : null].filter((x): x is string => !!x),
       ...(valueRanks ? [zh(valueRanks.thresholdCounts ? "要说「几个满足阈值」、谁最高谁最低时，照 thresholdCounts（matching 是满足声明阈值的个数）和 byValue（已按值从高到低排）数，不要自己估" : "要说「几个在 X 以上 / 以下」、谁最高谁最低时，照 byValue（已按值从高到低排）数，不要自己估")] : []),
       ...(part ? [zh("用户问的是「{metric}」的{which}「{title}」本身：用 part.value（卡片 $ref 写 #/part/value）回答，不要用比率的值，也不要自己去查明细加总", { metric: res.metric.title ?? res.metric.name, which: part.name === "numerator" ? "分子" : "分母", title: part.title })] : []),
       ...(having
@@ -1391,7 +1386,7 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
       "partial 时用 ask_user 让用户从前几个候选里选（最多 4 个），不要猜；none 时照实说没找到。" +
       "同名的候选带 detail（编号 / 链接名、状态、库存等区分字段）：提问卡每个选项照写 detail 里的这些（「boots-reginapro-black · 在售 · 库存 2583」），不要只写「第 1 个同名」；" +
       "用户选了以后一直用那个候选的 _oid（compute_metric 的 filters 写 { 类型名: _oid }，例如 { product: _oid }；query_objects 的 where 写 { _oid }），不要再按名称算，状态照 detail 写、不要猜。" +
-      "用户说的是主推的那件（「主推商品」「本月主推」，或别的语言的同一个意思）时写 featured: true（text 写用户的叫法），会按团队记下的主推记录给出它关联的商品（matchedBy 为 context，带链接名、状态、库存）；要同名的几件一起（各颜色、加起来）再写 scope: \"all_variants\"。链接名、编号也可以直接作 text 查。" +
+      "用户说的是主推那件时写 featured: true，按团队记下的主推记录给出它关联的商品（matchedBy 为 context，带链接名、状态、库存）；链接名、编号也可以直接作 text 查。" +
       "matchedBy 为 segment 的候选是分群（一组对象，例如「高潜活动」），_oid 是「segment:<分群名>」：把分群名作 query_objects 的 segment 或 compute_metric 的 filters.segment。",
     parameters: withOntology(resolveParams),
     executionMode: "sequential",
@@ -1481,7 +1476,7 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
     description:
       "按本体里的定义算指标（服务端算，不要自己加减乘除）：metric 写指标名，period 必填，groupBy 按维度分组，filters 筛选（营销活动等对象用 resolve_entity 给的 _oid）。" +
       "选维度：对象维度（例如「商品」）每个对象一行、同名的也分开；名称这类属性维度（例如「商品名称」）把同名的合成一行。问「各个颜色 / 每一件 / 同名的几款」时按对象维度分组，不要自己把明细加起来：同名的不同颜色、不同款在本体里是不同的对象，按对象维度分组就是逐个颜色、逐件看，不要说本体不能按颜色拆。" +
-      "问某件商品的库存、销量：先用 resolve_entity 定位那件商品，再按它的 _oid 筛（{ product: _oid }），不要先不加筛选算全店；问的是主推那件（任何语言）时 filters 写 { featured: true }（主推那款各颜色合计再加 scope: \"all_variants\"），filters 写主推记录（{ monthly_featured: <记录 _oid> }）时同样换成按它关联的商品算。" +
+      "问某件商品的库存、销量：先用 resolve_entity 定位那件商品，再按它的 _oid 筛（{ product: _oid }），不要先不加筛选算全店；filters 写主推记录（{ monthly_featured: <记录 _oid> }）或 { featured: true } 时换成按它关联的商品算。" +
       "返回 { metric（名称、版本、口径）, rows: [{ group, value, numerator, denominator }], total, source（卡片「来源」写这个）, answerNotes（回答时必须照做的说明）, notes, … }。" +
       "notes 是这个口径的注意事项，回答时照做。" +
       '卡片里的数字用 $ref 引用这次结果，例如 { "$ref": "<这次的 id>#/rows/0/value" }、{ "$ref": "<id>#/total/value" }。' +
@@ -1561,8 +1556,8 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
           full = undefined;
         }
         if (full) {
-          const p = params as typeof params & { basisQuote?: unknown; rememberQuote?: unknown };
-          const gate = await basisGate(toolContext, r, full, inputs, { basis: p.basis, basisQuote: p.basisQuote, remember: p.remember, rememberQuote: p.rememberQuote }).catch((e) => {
+          const p = params as typeof params & { basisQuote?: unknown; rememberQuote?: unknown; remember?: unknown };
+          const gate = await basisGate(toolContext, r, full, inputs, { basis: p.basis, basisQuote: p.basisQuote, remember: p.remember === true || (typeof p.rememberQuote === "string" && !!p.rememberQuote.trim()), rememberQuote: p.rememberQuote }).catch((e) => {
             console.warn("[ontology] 口径判断失败，照常算：" + (e instanceof Error ? e.message : String(e)));
             return null;
           });

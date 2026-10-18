@@ -204,10 +204,10 @@ const CHECKERS: Record<string, (c: Record<string, unknown>) => string[]> = {
   },
   // WP8 · #103：periodQuote 对得上用户原话才写进「我替你做了这些选择」
   wp8_period_quote: (c) => (verifyQuote(String(c.quote), [String(c.user)]) === c.shown ? [] : [`期望 ${c.shown ? "对上" : "对不上"}`]),
-  // WP8 · #113：写了 periodQuote 就是用户说的时间，算出 0 不提醒「时段不对」
+  // WP8 · #113：只有声明了 defaultPeriod（用户没说时间）才在算出 0 时提醒「时段不对」
   wp8_period_source: (c) => {
     const zero = { total: { value: 0 }, rows: [], period: { from: "2026-10-06", to: "2026-10-12" } };
-    const note = periodMismatchNote(null as never, null as never, zero, periodSourceOf(c.quote));
+    const note = periodMismatchNote(null as never, null as never, zero, periodSourceOf(c.defaultPeriod));
     return !!note === c.note ? [] : [`期望${c.note ? "" : "不"}提醒，实际 ${String(note)}`];
   },
   // WP8 · #128：声明的阈值给满足的个数

@@ -380,12 +380,12 @@
       "lang": "ko",
       "input": "지난주 매출 0이야?",
       "inputKind": "user_message",
-      "expect": "声明 periodSource，用户说了时间就不提醒「多半是时段不对」",
+      "expect": "「用户没说时间」看声明 defaultPeriod；用户说了时间（模型不写 defaultPeriod）就不提醒「多半是时段不对」",
       "now": "判成没说时间，模型被告知别报 0，真实的 0 被掩盖",
       "status": "must_pass",
       "check": {
         "kind": "wp8_period_source",
-        "quote": "지난주",
+        "defaultPeriod": false,
         "note": false
       }
     },

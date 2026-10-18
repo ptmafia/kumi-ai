@@ -104,7 +104,7 @@ export async function kumiTurnHintBody(runId: string, text: string): Promise<str
     const remembered = docIntent(userText) ? [] : memoryResolvedFamilies(tc.ontology, userText, inputs, ids);
     for (const r of remembered)
       // i18n-ignore：给模型看的提示
-      parts.push(`「${r.family.term}」有 ${r.family.variants.length} 个口径（${r.family.variants.map((v) => v.label).join(" / ")}），用户的个人记忆里有偏好「${r.memory}」：直接按「${r.label}」算，不要再问口径，也不要几个口径都算；${basisPlacement(`按${r.label}，你之前说过默认用它`)}。这句话里用户另外指明了口径时以这句话为准（compute_metric 写 basis 和 basisQuote）。`);
+      parts.push(`「${r.family.term}」有 ${r.family.variants.length} 个口径（${r.family.variants.map((v) => v.label).join(" / ")}），用户的个人记忆里有偏好「${r.memory}」：直接按「${r.label}」算，不要再问口径，也不要几个口径都算；${basisPlacement(`按${r.label}，你之前说过默认用它`)}。`);
     if (sceneAsk || families.length) {
       const properties: Record<string, unknown> = {};
       if (sceneAsk) properties.scene = sceneQuestionField(sceneAsk, lang, coreOption(tc));
@@ -114,13 +114,13 @@ export async function kumiTurnHintBody(runId: string, text: string): Promise<str
       const why = [
         sceneAsk ? sceneNote(sceneAsk, coreOption(tc).core) : "",
         families.length
-          ? `${families.map((f) => `「${f.term}」有 ${f.variants.length} 个口径（${f.variants.map((v) => `${v.label} = ${v.name}`).join(" / ")}）`).join("；")}，会话里没选过、个人记忆里也没有偏好。用户这句话（任何语言）已经指明了口径、或说几个口径都要时，不用问：compute_metric 直接写 basis（[口径的全名]；几个都要就写几个，每个口径各调一次）和 basisQuote（用户原话里说口径的那几个字，照原文抄）。没指明就先问再算，不要几个口径都算，也不要自己挑；用户跳过时按默认口径（${families.map((f) => f.variants.find((v) => v.name === f.fallback)?.label).join("、")}）算，${basisPlacement("按…，你没指定")}。`
+          ? `${families.map((f) => `「${f.term}」有 ${f.variants.length} 个口径（${f.variants.map((v) => `${v.label} = ${v.name}`).join(" / ")}）`).join("；")}，用户没选过、记忆里也没有偏好：用户这句话已指明口径时直接算（basis + basisQuote），否则先问再算，不要几个口径都算，也不要自己挑。用户跳过时按默认口径（${families.map((f) => f.variants.find((v) => v.name === f.fallback)?.label).join("、")}）算，${basisPlacement("按…，你没指定")}。`
           : "",
       ]
         .filter(Boolean)
         .join("\n");
       // i18n-ignore：同上
-      parts.push(`${why}\n${families.length && !sceneAsk ? "要问时" : ""}第一步就调用 ask_user，参数原样用（选项已经按用户的界面语言写好）：${JSON.stringify(args)}`);
+      parts.push(`${why}\n第一步就调用 ask_user，参数原样用（选项已经按用户的界面语言写好）：${JSON.stringify(args)}`);
     }
   }
   // 改在投广告（暂停、改预算）：用公共本体的实时对象与动作，直接调写工具、由系统弹确认卡（门槛 E01 / E07）

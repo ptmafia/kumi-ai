@@ -107,7 +107,7 @@ export function queryNotes(rt: OntologyRuntime, type: string, p: { userText?: st
 /**
  * 稳定性 S6：用户没说时间、模型自己挑的期间算出 0 / 没有数据——多半是时段不对，不是真的没数据（例如大促复盘的数据只在大促那几天）。
  * 给模型一句提醒，附上这个指标所在类型上写了日期的说明（不管触发词有没有命中）。有数、或期间是用户说的时返回 null。
- * 「用户说了时间」看声明（compute_metric 写了 periodQuote = 用户原话里说时间的字，source 为 user），不按原话认（审计 #113：「지난주 매출 0이야?」被当成没说时间，真实的 0 被掩盖）。
+ * 「用户没说时间」看声明（compute_metric 写了 defaultPeriod: true，source 为 default），不按原话认（审计 #113：「지난주 매출 0이야?」被当成没说时间，真实的 0 被掩盖）。
  */
 export function periodMismatchNote(rt: OntologyRuntime, m: RuntimeMetric, r: { total: { value: number | null }; rows: { value: number | null }[]; period: { from: string; to: string } }, source: PeriodSource): string | null {
   const empty = !r.rows.some((x) => x.value !== null && x.value !== 0) && (r.total.value === null || r.total.value === 0);

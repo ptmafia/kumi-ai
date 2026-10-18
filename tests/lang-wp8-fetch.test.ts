@@ -63,10 +63,10 @@ test("#59 periodKind：用户说「上周」（지난주 / la semana pasada / le
   assert.equal(periodKindOfPreset("this_month"), "calendar");
 });
 
-test("#113 periodSource 由 periodQuote 推出：写了用户说时间的字（지난주）就是用户说的，算出 0 不提醒「多半是时段不对」；没写才提醒", () => {
-  assert.equal(periodSourceOf("지난주"), "user");
-  assert.equal(periodSourceOf(undefined), "default");
-  assert.equal(periodSourceOf("  "), "default");
+test("#113 「用户没说时间」只看声明 defaultPeriod：没写（「지난주 매출 0이야?」）按用户说了时间处理，算出 0 不提醒「多半是时段不对」；写了 true 才提醒", () => {
+  assert.equal(periodSourceOf(undefined), "user");
+  assert.equal(periodSourceOf(false), "user");
+  assert.equal(periodSourceOf(true), "default");
   const zero = { total: { value: 0 }, rows: [], period: { from: "2026-10-06", to: "2026-10-12" } };
   assert.equal(periodMismatchNote(null as never, null as never, zero, "user"), null, "用户说了时间：真实的 0 不被掩盖");
   const m = { name: "core.platform_roas", def: { type: "simple" } } as never;

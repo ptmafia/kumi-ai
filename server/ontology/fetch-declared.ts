@@ -3,9 +3,10 @@
 // 不再从用户原话里认「上周」「主推」「所有颜色」「2 以上」——那些正则只认中英日（weekFixed、featuredAuto、wantsAllVariants、
 // saidTime、questionThresholds、relativePhrasesOf 已删）。口径（basis / basisQuote / remember）的核对在 basis.ts 的 basisGate。
 //
-// 能由服务端从参数确定推出的不让模型多写（北极星：快）：
-//   - periodKind 没写时按预设推（last_week 是 calendar、last_N_days 是 rolling），写了就核对和预设一致；
-//   - periodSource 不单独声明：写了 periodQuote（用户原话里说时间的那几个字）就是用户说的，没写就是模型补的默认期间。
+// 能由服务端从参数确定推出的不让模型写（北极星：快）：
+//   - periodKind 不在 schema 里：预设本身就是性质（last_week 是自然周、last_N_days 是滚动），内部调用写了照样核对；
+//   - periodQuote 只在模型传具体日期时写（预设期间的说法界面按预设写）；
+//   - 「用户没说时间」只在模型自己补默认期间时写 defaultPeriod: true。
 import type { Period } from "../../shared/ontology/time.ts";
 import { checkEnum, checkQuote, checkThreshold, declaredError, isOneOf, METRIC_PARTS, PERIOD_KINDS, SCOPES, verifyPeriodKind, verifyQuote, type DeclaredError, type MetricPart, type PeriodKind, type PeriodSource, type Scope, type Threshold } from "../../shared/declared/index.ts";
 import type { ToolContext } from "../engine/tools.ts";
@@ -14,8 +15,10 @@ import type { ToolContext } from "../engine/tools.ts";
 export type FetchDeclared = {
   /** 用户说的期间是自然周 / 月（calendar）还是滚动 N 天（rolling） */
   periodKind?: PeriodKind;
-  /** 用户原话里说时间的那几个字（「지난주」「最近 30 天」）；没写 = 期间是模型补的默认值 */
+  /** 模型传具体日期时，用户原话里说那段时间的字（「최근 30일」）：写进「我替你做了这些选择」 */
   periodQuote?: string;
+  /** 用户没说时间、期间是模型自己补的：算出 0 时提醒「多半是时段不对」 */
+  defaultPeriod?: boolean;
   /** 同名的几件（各颜色、各款）都算，还是只算一件 */
   scope?: Scope;
   /** 比率指标只要分子 / 分母 */
@@ -37,8 +40,8 @@ export function periodKindOfPreset(period: unknown): PeriodKind | null {
 /** 这次期间的性质：声明了就用声明的，没声明按预设推（具体日期、今天 / 昨天推不出时 null） */
 export const periodKindOf = (period: unknown, declared: unknown): PeriodKind | null => (isOneOf(declared, PERIOD_KINDS) ? declared : periodKindOfPreset(period));
 
-/** 期间是用户说的（写了 periodQuote）还是模型补的默认值 */
-export const periodSourceOf = (quote: unknown): PeriodSource => (typeof quote === "string" && quote.trim() ? "user" : "default");
+/** 期间是不是模型自己补的默认值：只有模型写了 defaultPeriod: true 才算（没写按用户说了时间处理，不拿「没声明」去提醒「时段不对」） */
+export const periodSourceOf = (defaultPeriod: unknown): PeriodSource => (defaultPeriod === true ? "default" : "user");
 
 /** 这次运行的输入、运行中的插话、本会话最近 20 条用户消息（userQuote 匹配用；读不到的按没有） */
 async function userTexts(tc: Pick<ToolContext, "ctx" | "runId" | "userText" | "sessionId">): Promise<string[]> {

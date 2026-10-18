@@ -193,7 +193,8 @@ Claude（网页 / 桌面）：设置 → 连接器 → 添加自定义连接器�
 | `ONTOLOGY_LIVE_TIMEOUT_MS` / `ONTOLOGY_LIVE_SLOW_TIMEOUT_MS` / `ONTOLOGY_LIVE_ENGINE_MAX_ROWS` | 20000 / 60000 / 20000 | 交互查询、指标计算的时限与行数上限 |
 | `ONTOLOGY_LIVE_HEAVY_PAGE_MAX` | 100 | 实时取数请求里带转化明细（actions 等）时的每页上限，只取花费等轻字段时仍按平台上限 |
 | `KUMI_DECIDE_ONTOLOGY_PICK` / `KUMI_JEV_MODEL` | `on` / `typesafe/jev-1.14` | 多个场景本体时用意图判断（Jev 分类模型，用量来源「意图判断」）选该提示哪个场景、还是先问用户；拿不准、超时、没有 Key 时把候选交给 Kumi 自己判断。Key 优先用平台的 `KUMI_MODEL_KEY_OPENROUTER`，没有时用工作空间的 OpenRouter 连接。`shadow` 只记录不生效，`off`（或 `KUMI_DECIDE=off`、`KUMI_JEV_PICK=off`）关掉 |
-| `KUMI_DECIDE_INTENT` / `KUMI_DECIDE_ROUTE` / `KUMI_DECIDE_LEAK` / `KUMI_DECIDE_PII_COLUMNS` / `KUMI_DECIDE_COPY_ABSOLUTE` | `shadow` | 意图判断的其余几道题（这句话要做什么、要想多深——提交时每条消息合计约 0.03 积分；回答里有没有写给系统的话、上传的表哪些列是个人信息、文案里的绝对化用语）。默认只记录不生效，过了多语言评估门槛再切 `on`；`off` 不问 |
+| `KUMI_DECIDE_ROUTE` | `on` | 要想多深（提交时单独一个请求，约 0.006 积分）：Kumi 的思考等级是「自动」（默认）时，判成「要多想」（对比后下结论、诊断、做方案……）的消息这一次升到「低」，其余不思考；500ms 内没判出来就按不思考。`shadow` 只记录、`off` 不问（都等于一直不思考）。A/B 结论见 `docs/product-review/stability-lang-wp21/report.md` |
+| `KUMI_DECIDE_INTENT` / `KUMI_DECIDE_LEAK` / `KUMI_DECIDE_PII_COLUMNS` / `KUMI_DECIDE_COPY_ABSOLUTE` | `shadow` | 意图判断的其余几道题（这句话要做什么——提交时和选本体合成一次请求；回答里有没有写给系统的话、上传的表哪些列是个人信息、文案里的绝对化用语）。默认只记录不生效，过了多语言评估门槛再切 `on`；`off` 不问 |
 | `KUMI_PREFETCH` | 开 | 设 `off` 关掉边想边取（模型还在想时按这句话推测要取的数先取、下一步按钮出现后在后台预取）；只读、按来源单独计量 |
 | `KUMI_PREFETCH_MAX_PER_RUN` / `_WS_CONCURRENCY` / `_WS_PER_MIN` / `_COOLDOWN_MS` / `_TASK_MAX_MS` | 3 / 2 / 20 / 60000 / 90000 | 边想边取的上限：每次运行推测几个、每个工作空间同时几个 / 每分钟几个推测（预取另算同样的数）、平台限流后冷却多久、单个任务最长多久 |
 | `KUMI_CONNECT_FIRST` | 开 | 设 `off` 关掉先接后答（问到没接的平台的数时，服务端不再直接发起接入，交给模型） |

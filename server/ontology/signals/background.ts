@@ -19,6 +19,7 @@
 import { msg, translate, type Locale } from "../../../shared/i18n/index.ts";
 import { keyOf, objectId } from "../../../shared/ontology/ids.ts";
 import type { GuidanceDef, ObjectTypeDef, PropertyDef } from "../../../shared/ontology/types.ts";
+import { guidancePeriod } from "../../../shared/ontology/guidance-sentence.ts";
 import { catalogOf, type InstanceRuntime } from "../catalog.ts";
 import { getObject, insertObject, queryObjects, countObjects, updateObject } from "../objects.ts";
 import type { Context } from "../../store";
@@ -402,19 +403,16 @@ export async function upsertBackground(ctx: Context, rt: InstanceRuntime, typeNa
 
 // ---------------------------------------------------------------- 时段说明（大促）
 
-const DATE_RE = /(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})日?/g;
-
-/** 本体（公共本体与场景）里写了日期的时段说明，与这段时间重叠的（例如「双 11 指 2026-11-01 至 2026-11-11」） */
+/** 本体（公共本体与场景）里写了时段（from / to）的说明，与这段时间重叠的（例如「双 11」2026-11-01 至 2026-11-11） */
 export function promoPeriods(rt: InstanceRuntime, range: { from: string; to: string }): { name: string; text: string; from: string; to: string }[] {
   const out: { name: string; text: string; from: string; to: string }[] = [];
   const units = [...(rt.core ? [rt.core.def] : []), ...rt.scenarios.map((s) => s.def)];
   for (const def of units)
     for (const g of def.guidance ?? []) {
       if (g.name === EXTERNAL_EVENT_GUIDANCE) continue;
-      const dates = [...g.text.matchAll(DATE_RE)].map((m) => `${m[1]}-${m[2].padStart(2, "0")}-${m[3].padStart(2, "0")}`).filter((d) => !Number.isNaN(Date.parse(d)));
-      if (!dates.length) continue;
-      const from = dates[0];
-      const to = dates[1] ?? dates[0];
+      const p = guidancePeriod(g);
+      if (!p) continue;
+      const { from, to } = p;
       if (to < range.from || from > range.to) continue;
       out.push({ name: g.name, text: g.text.slice(0, 300), from, to });
     }

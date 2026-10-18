@@ -129,30 +129,52 @@ test("说明的句子（三语）：作用在哪里 + 有触发词时加半句�
   assert.equal(say("ja", triggersPhrase(["返金"], "ja")!), "『返金』について聞かれたらエージェントに注意を促します");
 });
 
-// ── 稳定性 S6：英文问「Double 11」时「双 11」的时段说明不触发，按近 90 天算出 0 ──
+// ── 稳定性 S6 / 审计 #58：别的语言问「双 11」时，「双 11」的时段说明照样附上——按结构（叫法、时段、场景），不按中英日词表 ──
 
-test("稳定性 S6：时段说明的触发词按多语写法认——Double 11、11.11、Singles' Day、独身の日、618、6.18；不该认的不认", async () => {
-  const { withNoteAliases } = await import("../server/ontology/notes.ts");
+const labelled = (items: Record<string, Record<string, string[]>>) => ({ langs: ["en", "ko", "es", "ja"], at: 1, items, src: {} });
+
+test("审计 #58：触发词按本体保存后生成的多语言叫法认（Singles' Day、광군제、Día del Soltero、独身の日）；不该认的不认", () => {
   const rt = rtOf(withNotes([
-    { name: "d11_period", on: "ad_spend_daily", text: "这里的「双 11」指 2025-11-01 至 2025-11-11。", triggers: ["双 11", "双11", "大促"] },
-    { name: "p618_period", on: "ad_spend_daily", text: "这里的「618」指 2026-06-01 至 2026-06-18。", triggers: ["618", "年中大促"] },
+    { name: "d11_period", on: "ad_spend_daily", text: "双 11 期间 ROAS<1 不加预算。", triggers: ["双 11", "大促"] },
+    { name: "p618_period", on: "ad_spend_daily", text: "这里的「618」指 2026 年 618 大促。", triggers: ["618", "年中大促"] },
   ]));
+  rt.core!.labels = labelled({
+    "trigger:双 11": { en: ["Singles' Day", "Double 11"], ko: ["광군제"], es: ["Día del Soltero"], ja: ["独身の日"] },
+    "trigger:大促": { en: ["big sale"], ko: ["대형 세일"] },
+    "trigger:年中大促": { en: ["mid-year sale"], ja: ["年中セール"] },
+  });
   const hit = (s: string) => names(notesFor(rt, { types: ["ad_spend_daily"], haystack: s }));
-  for (const s of ["What was the total ad spend for Double 11?", "Spend during 11.11", "Singles' Day ROAS", "Double Eleven spend", "独身の日の広告費は？", "ダブルイレブンの売上"]) assert.deepEqual(hit(s), ["d11_period"], s);
-  for (const s of ["618 spend", "spend for the 6.18 sale", "年中セールの広告費"]) assert.ok(hit(s).includes("p618_period"), s);
-  for (const s of ["What was the total ad spend last week?", "spend on 2025-11-12", "Top 11 campaigns", "1111 orders"]) assert.deepEqual(hit(s), [], `不该认：${s}`);
-  assert.equal(withNoteAliases("双 11 的花费"), "双 11 的花费", "中文照旧");
+  for (const s of ["광군제 ROAS", "ROAS en el Día del Soltero", "roas en el dia del soltero", "What was the total ad spend for Double 11?", "Singles' Day ROAS", "独身の日の広告費は？"]) assert.deepEqual(hit(s), ["d11_period"], s);
+  for (const s of ["618 spend", "年中セールの広告費"]) assert.ok(hit(s).includes("p618_period"), s);
+  for (const s of ["What was the total ad spend last week?", "wholesale report", "지난주 ROAS"]) assert.deepEqual(hit(s), [], `不该认：${s}`);
+});
+
+test("审计 #58 / #101：写了时段（from / to）的说明，取数期间和它重叠就给（不看触发词、不看原话的语言）；不重叠不给", () => {
+  const rt = rtOf(withNotes([{ name: "d11_rule", on: "ad_spend_daily", text: "双 11 期间 ROAS<1 不加预算。", triggers: ["双 11"], from: "2025-11-01", to: "2025-11-11" }]));
+  const at = (from: string, to: string) => names(notesFor(rt, { types: ["ad_spend_daily"], haystack: "ROAS", period: { from, to } }));
+  assert.deepEqual(at("2025-11-10", "2025-11-20"), ["d11_rule"]);
+  assert.deepEqual(at("2025-11-12", "2025-11-30"), []);
+  assert.deepEqual(names(notesFor(rt, { types: ["ad_spend_daily"], haystack: "ROAS" })), [], "没给期间时照旧看触发词");
+});
+
+test("审计 #58：取数用的是某个场景的指标（声明了场景）时，那个场景的说明不看触发词就给；公共本体的照旧看触发词", () => {
+  const sc = scenarioDef();
+  sc.guidance = [{ name: "promo_rule", on: sc.types[0].name, text: "大促期间 ROAS<1 不加预算。", triggers: ["双 11"] }];
+  const rt = rtOf(withNotes([{ name: "core_rule", on: "ad_spend_daily", text: "退款 7 天后回写", triggers: ["退款"] }]), sc);
+  const scen = rt.scenarios[0];
+  assert.deepEqual(names(notesFor(rt, { types: [sc.types[0].name, "ad_spend_daily"], haystack: "광군제 ROAS", scenarioIds: new Set([scen.id]) })), ["big_promo.promo_rule"]);
+  assert.deepEqual(names(notesFor(rt, { types: [sc.types[0].name, "ad_spend_daily"], haystack: "광군제 ROAS" })), [], "没声明场景、叫法也没生成：不给");
 });
 
 test("稳定性 S6：用户没说时间、按模型自己挑的期间算出 0 时提醒是时段不对（附上写了日期的说明）；有数、或期间是用户说的（periodQuote，审计 #113）时不提醒", async () => {
   const { periodMismatchNote } = await import("../server/ontology/notes.ts");
-  const rt = rtOf(withNotes([{ name: "d11_period", on: "ad_spend_daily", text: "这里的「双 11」指 2025-11-01 至 2025-11-11。", triggers: ["双 11"] }, { name: "plain", on: "ad_spend_daily", text: "花费含税" }]));
+  const rt = rtOf(withNotes([{ name: "d11_period", on: "ad_spend_daily", text: "这里的「双 11」指 2025 年双 11 大促。", triggers: ["双 11"], from: "2025-11-01", to: "2025-11-11" }, { name: "plain", on: "ad_spend_daily", text: "花费含税 2025-11-01" }]));
   rt.measures.set("spend", { name: "spend", onType: "ad_spend_daily", agg: "sum", property: "spend" } as never);
   const m = rt.metrics.get("spend_total")!;
   const zero = { total: { value: 0 }, rows: [], period: { from: "2026-07-16", to: "2026-10-14" } };
   const note = periodMismatchNote(rt, m, zero, "default");
   assert.match(note ?? "", /时段不对，不是没有数据[\s\S]*2025-11-01 至 2025-11-11/);
-  assert.doesNotMatch(note ?? "", /花费含税/, "只附写了日期的说明");
+  assert.doesNotMatch(note ?? "", /花费含税/, "只附写了时段（from / to）的说明，不从文字里认日期（审计 #101）");
   assert.equal(periodMismatchNote(rt, m, { ...zero, total: { value: 291600 } }, "default"), null, "有数不提醒");
   assert.equal(periodMismatchNote(rt, m, zero, "user"), null, "用户说了时间（compute_metric 写了 periodQuote，任何语言）：0 就是那段时间的结果");
   assert.match(periodMismatchNote(rtOf(withNotes([])), m, zero, "default") ?? "", /先确认这份数据覆盖哪段时间/, "没有写日期的说明时给通用改法");

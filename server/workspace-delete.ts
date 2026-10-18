@@ -85,6 +85,7 @@ export const NOT_WORKSPACE_DATA: Record<string, string> = {
   email_verifications: "邮箱验证",
   system_meta: "系统元数据",
   model_prices: "平台价目",
+  quality_daily: "平台级的质量把关计数（不含原文、不分工作空间）",
   billing_catalog: "平台套餐目录",
   publish_locks: "应用发布的短期锁（带过期时间）",
   store_listings: "应用商店的上架快照：平台级，源应用删了照常可用（server/engine/apps/store.ts）",

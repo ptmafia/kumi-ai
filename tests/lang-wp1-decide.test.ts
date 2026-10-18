@@ -443,13 +443,21 @@ const waitRunRow = async (runId: string) => {
   }
   throw new Error("运行没有结束");
 };
+// 回答写完后质量把关的 d2（WP15，tests/lang-wp15-d2.test.ts）每条回答都会再问一次 leak；端到端用例只数提交时的请求，跑的时候关掉它
 const ask = async (input: string) => {
-  const sid = (await app.request("/sessions", "POST", {})).body.id;
-  const r = await app.request(`/sessions/${sid}/runs`, "POST", { input });
-  assert.equal(r.status, 201, r.text);
-  const row = await waitRunRow(r.body.runId);
-  assert.equal(row.status, "completed", JSON.stringify(row));
-  return r.body.runId as string;
+  const prev = process.env.KUMI_DECIDE_LEAK;
+  process.env.KUMI_DECIDE_LEAK = "off";
+  try {
+    const sid = (await app.request("/sessions", "POST", {})).body.id;
+    const r = await app.request(`/sessions/${sid}/runs`, "POST", { input });
+    assert.equal(r.status, 201, r.text);
+    const row = await waitRunRow(r.body.runId);
+    assert.equal(row.status, "completed", JSON.stringify(row));
+    return r.body.runId as string;
+  } finally {
+    if (prev === undefined) delete process.env.KUMI_DECIDE_LEAK;
+    else process.env.KUMI_DECIDE_LEAK = prev;
+  }
 };
 const spansOf = async (runId: string, prefix: string, n: number) => {
   for (let i = 0; i < 150; i++) {

@@ -13,6 +13,7 @@ import { findType, isValidName, isValidSlug, parseName, resolveName, resolveRef,
 import { SLOT_LIMITS, slotDemand, slotKindOf } from "./slots.ts";
 import { AUTO_KEY, REVIEWER_ROLES, SYSTEM_PROPS, isMetricReuse, metricKey, type Layer, type MetricDef, type ObjectTypeDef, type OntologyDef, type PropertyDef } from "./types.ts";
 import { identifiersIn } from "./version.ts";
+import { isYmd } from "./time.ts";
 import { coreMetricsInScope } from "./scope.ts";
 
 export const EXPR_MAX = 1000;
@@ -245,6 +246,9 @@ export function validateDef(def: OntologyDef, opts: ValidateOptions): Issue[] {
     checkName(g.name, p0);
     if (g.text.length > GUIDANCE_MAX) add("guidance_long", p0, msg("AI 指令「{name}」不能超过 {n} 个字"), { name: g.name, n: GUIDANCE_MAX });
     if (g.on && !typeOf(g.on)) unknownType(g.on, `${p0}.on`);
+    // 时段（审计 #101）：真实的日期，开始不晚于结束；只写一头时按那一天
+    const bad = [g.from, g.to].some((d) => d !== undefined && !isYmd(d));
+    if (bad || (g.from && g.to && g.from > g.to)) add("guidance_period", p0, msg("AI 指令「{name}」的时段要写真实的日期（YYYY-MM-DD），开始不晚于结束"), { name: g.name });
   }
   checkDuplicates((def.groupingRules ?? []).map((g) => g.name), "groupingRules");
   for (const g of def.groupingRules ?? []) {

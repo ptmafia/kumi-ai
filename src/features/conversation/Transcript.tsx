@@ -529,6 +529,8 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
             <AssistantText
               markdown={i.markdown}
               streaming={i.streaming}
+              // 流式文字后面已经有卡片骨架（feat/card-speed）：这段不是最后一段，不给操作行占位——否则调用落库、文字定稿时卡片往上跳一行
+              reserveActions={!(i.streaming && t.items.some((x) => x.type === "card" && t.items.indexOf(x) > t.items.indexOf(i)))}
               tokens={i.tokens}
               createdAt={i.createdAt}
               showTokens={canEdit}

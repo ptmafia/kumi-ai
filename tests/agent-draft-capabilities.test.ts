@@ -277,7 +277,7 @@ test("「可以再加」（第五轮）：模型推荐的 alsoUseful 进「可�
   assert.deepEqual(asked.body.draft.optional, []);
 });
 
-test("绝对说法「所有数字都用指标计算器核算」：带原因重试；三次都这样，最后一次照收", async () => {
+test("绝对说法「所有数字都用指标计算器核算」：带原因重试；改过一次还是同一句，就照收这一稿（不再发第三次）", async () => {
   resetDraftLimits();
   seen.length = 0;
   const bad = () => call(base({ instructions: INSTRUCTIONS + "\n所有数字都用指标计算器核算。", capabilities: [{ handle: H.calc, reason: "算" }] }));
@@ -291,8 +291,9 @@ test("绝对说法「所有数字都用指标计算器核算」：带原因重�
   seen.length = 0;
   replies = [bad, bad, bad];
   const last = await draft("帮我策划营销活动");
-  assert.equal(last.status, 200, "最后一次只查硬性规则：措辞问题照收，卡片上可以改");
-  assert.equal(seen.length, MAX_ATTEMPTS);
+  assert.equal(last.status, 200, "措辞问题照收，卡片上可以改");
+  // fix/agent-draft-timeout：改稿后被退回的原因一字不差，说明模型改不掉，第三次也是照收——不再白等一次
+  assert.equal(seen.length, MAX_ATTEMPTS - 1);
   assert.match(last.body.draft.prompt, /所有数字都用指标计算器核算/);
 });
 

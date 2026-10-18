@@ -36,8 +36,8 @@ metadata:
 
 卡片里的数字只能来自工具结果，否则整张卡片会降级成文字。
 
-1. 先用工具拿数据。每个工具结果开头有一行 `[step:<id>]`，`<id>` 就是这次调用的 id。
-2. 用 `{ "$ref": "<id>#/JSON Pointer" }` 引用具体的值，例如 `{ "$ref": "call_abc#/data/rows/0/spend" }`。
+1. 先用工具拿数据。每个工具结果开头有一行 `[step:<id>]`，`<id>` 是这次调用的短编号（如 `s3`）。
+2. 用 `{ "$ref": "<id>#/JSON Pointer" }` 引用具体的值，例如 `{ "$ref": "s3#/rows/0/spend" }`。
 3. 派生指标一律用 `$calc`，不要自己算好再写：
    - CTR：`{ "$calc": { "op": "ratio", "args": [点击, 展示] } }`（结果是比例，`unit: "percent"` 会显示成百分数）
    - CPA：`ratio(花费, 转化)`；ROAS：`ratio(收入, 花费)`；环比：`pct_change(本期, 上期)`；占比：`share(这一项, 全部…)`

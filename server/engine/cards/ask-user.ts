@@ -321,7 +321,7 @@ export function askUserTool(): KumiTool<ToolContext, typeof params, QuestionDeta
       }
       // 提问卡上给人看的文字露了实现细节（所有场景，稳定性反馈 I2）：当场退回改写（工具层，不占运行保护的提醒名额）
       const { questionTexts, refuseLeaks } = await import("../text-guard.ts");
-      refuseLeaks(tc, ASK_USER, "提问卡", questionTexts({ title: p.title, description: p.description && builder ? stripTechIds(p.description).text : p.description, form: norm.schema }));
+      refuseLeaks(tc, ASK_USER, "提问卡", questionTexts({ title: p.title, description: p.description && builder ? stripTechIds(p.description).text : p.description, form: norm.schema }), Object.keys((norm.schema as { properties?: Record<string, unknown> }).properties ?? {}));
       rejections.delete(tc);
       lastOrders.delete(tc);
       // 搭建的提问：说明里括号带的字段名去掉（复测 P1-3；选项里的挪进选项说明，repairDecisionForm）

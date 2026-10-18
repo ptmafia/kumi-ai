@@ -543,7 +543,7 @@ test("外露核对覆盖子任务：标题里写了字段名时退回改写，�
     }
     if (!isKumi(i)) return { text: "标题" };
     if (!i.toolResults.length)
-      return { calls: [{ id: "c_leak", name: "run_subtasks", args: { tasks: [{ title: "按 store.city 看", goal: "用 compute_metric 算 Meta 上周花费", tools: [TIME] }, { title: "Google", goal: "看 Google 上周", tools: [TIME] }] } }] };
+      return { calls: [{ id: "c_leak", name: "run_subtasks", args: { tasks: [{ title: "按 compute_metric 的结果看", goal: "用 compute_metric 算 Meta 上周花费", tools: [TIME] }, { title: "Google", goal: "看 Google 上周", tools: [TIME] }] } }] };
     results.push(i.toolResults.at(-1)!);
     if (i.toolResults.length === 1)
       return { calls: [{ id: "c_ok", name: "run_subtasks", args: { tasks: [{ title: "按城市看 Meta", goal: "用 compute_metric 算 Meta 上周（2026-10-05 至 10-11）的花费", tools: [TIME] }, { title: "Google", goal: "看 Google 上周", tools: [TIME] }] } }] };
@@ -553,7 +553,8 @@ test("外露核对覆盖子任务：标题里写了字段名时退回改写，�
   const done = await app.waitRun(runId);
   assert.equal(done.status, "completed", done.error);
   assert.match(results[0].content, /用户看不懂的说法/, "第一次退回：" + results[0].content.slice(0, 200));
-  assert.match(results[0].content, /store\.city/);
+  // 标题里的工具名（#32 起英文标识只认已知的名字：工具名、本体名）
+  assert.match(results[0].content, /「compute_metric」/);
   assert.equal(childGoals.length, 2, "退回的那次没有派，改好后两件都派了：" + JSON.stringify(childGoals));
   assert.ok(childGoals.some((g) => /compute_metric 算 Meta 上周（2026-10-05/.test(g)), "目标里的工具名照留");
   const kids = await findRows<any>("runs", { parentRunId: runId });

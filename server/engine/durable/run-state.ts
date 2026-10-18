@@ -108,7 +108,7 @@ export function isNudgeText(text: string | undefined | null): boolean {
 }
 
 /** 要求重写整段回答的提醒（绝对化用语、多口径数字没跟对口径）：重写后的回答替换它前面那条回答（会话里不显示被替换的，门槛 H01） */
-const REWRITE_TEXTS = new Set<string>([TOOL_REMINDERS.copyRule, TOOL_REMINDERS.grounding, TOOL_REMINDERS.cardText, TOOL_REMINDERS.leak, TOOL_REMINDERS.phantomCard, TOOL_REMINDERS.confirmedCard].flatMap((x) => Object.values(x)).map((t) => String(t).trim()));
+const REWRITE_TEXTS = new Set<string>([TOOL_REMINDERS.copyRule, TOOL_REMINDERS.grounding, TOOL_REMINDERS.cardText, TOOL_REMINDERS.leak, TOOL_REMINDERS.leakJudged, TOOL_REMINDERS.phantomCard, TOOL_REMINDERS.confirmedCard].flatMap((x) => Object.values(x)).map((t) => String(t).trim()));
 /** 「声称有确认卡 / 还要确认」的重写提醒（phantomCard、confirmedCard）：重写稿要是还带元叙述（「我上一条说」），保留原回答、只删那一句 */
 const CLAIM_REWRITE_TEXTS = new Set<string>([TOOL_REMINDERS.phantomCard, TOOL_REMINDERS.confirmedCard].flatMap((x) => Object.values(x)).map((t) => String(t).trim()));
 export function isClaimRewriteText(text: string | undefined | null): boolean {

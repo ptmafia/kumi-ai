@@ -17,9 +17,10 @@ import { PublishPage } from "./PublishPage";
 import { SharingPage } from "./SharingPage";
 import { StorePage } from "@/features/apps/StorePage";
 import { SubscriptionsPage } from "@/features/billing/admin/SubscriptionsPage";
+import { AnswerQualityPage } from "@/features/settings/quality/AnswerQualityPage";
 import { UsagePage } from "@/features/billing/UsagePage";
 import { BillingPage } from "@/features/billing/BillingPage";
-import { paneLabel, resolveSettingsTab, settingsSections, SETTINGS_LABEL, type SettingsPane } from "./nav";
+import { isPlatformPane, paneLabel, resolveSettingsTab, settingsSections, SETTINGS_LABEL, type SettingsPane } from "./nav";
 import { Lock } from "lucide-react";
 import type { EvalTab, SettingsTab } from "@/app/routes";
 
@@ -34,14 +35,14 @@ export function SettingsPage({ tab, add, quality, data, refresh, focusWorkspace 
   const admin = !!data.isPlatformAdmin;
   const sections = settingsSections(role, admin);
   // 平台管理的分区（商店管理、订阅）不按工作空间角色收口
-  const shown: SettingsPane = tab === "store" || tab === "subscriptions" ? tab : resolveSettingsTab(tab, role);
+  const shown: SettingsPane = isPlatformPane(tab) ? tab : resolveSettingsTab(tab, role);
   // 刚才被挡下的子页：换成「模型连接」后在页顶说明；换到别的分区就不再显示
   const [blockedFrom, setBlockedFrom] = useState<SettingsTab | null>(null);
   // 换过去的那一页：路由落到它时说明还在；之后从别处（⌘K、链接）去了别的分区就收起，不留一句过时的「已为你打开…」
   const redirectedTo = useRef<SettingsPane | null>(null);
   useEffect(() => {
-    if (shown !== tab && shown !== "store" && shown !== "subscriptions") {
-      if (tab !== "store" && tab !== "subscriptions") setBlockedFrom(tab);
+    if (shown !== tab && !isPlatformPane(shown)) {
+      if (!isPlatformPane(tab)) setBlockedFrom(tab);
       redirectedTo.current = shown;
       replaceRoute({ name: "settings", tab: shown });
     } else if (redirectedTo.current && tab !== redirectedTo.current) {
@@ -62,6 +63,7 @@ export function SettingsPage({ tab, add, quality, data, refresh, focusWorkspace 
     setBlockedFrom(null);
     if (p === "store") go({ name: "store" });
     else if (p === "subscriptions") go({ name: "subscriptions" });
+    else if (p === "quality") go({ name: "quality" });
     else go({ name: "settings", tab: p });
   };
 
@@ -103,7 +105,7 @@ export function SettingsPage({ tab, add, quality, data, refresh, focusWorkspace 
             </span>
           </p>
         )}
-        {!isOwner(role) && shown !== "store" && shown !== "subscriptions" && shown !== "personalization" && shown !== "assistant" && shown !== "connected-apps" && (
+        {!isOwner(role) && !isPlatformPane(shown) && shown !== "personalization" && shown !== "assistant" && shown !== "connected-apps" && (
           <PermissionNote className="mx-4 mt-6 md:mx-8">
             {/* 编辑者在「用量」里看整个工作空间，成员与查看者只看自己的（计费 B8） */}
             {role === "editor"
@@ -115,6 +117,8 @@ export function SettingsPage({ tab, add, quality, data, refresh, focusWorkspace 
           <StorePage isPlatformAdmin={admin} />
         ) : shown === "subscriptions" ? (
           <SubscriptionsPage isPlatformAdmin={admin} focusWorkspace={focusWorkspace} />
+        ) : shown === "quality" ? (
+          <AnswerQualityPage isPlatformAdmin={admin} />
         ) : shown === "assistant" ? (
           <AssistantPage data={data} refresh={refresh} quality={quality} />
         ) : shown === "models" ? (

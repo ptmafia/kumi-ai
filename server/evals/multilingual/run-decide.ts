@@ -107,7 +107,7 @@ export function readJev(s: Spec, r: ClassifierResult): { pred: string | null; p:
   return { pred: q?.choice ?? null, p: q?.probabilities?.[q?.choice] ?? 0 };
 }
 
-async function jevCall(ctx: ClassifierContext, model: string, key: string): Promise<{ r: ClassifierResult; ms: number; usd: number }> {
+export async function jevCall(ctx: ClassifierContext, model: string, key: string): Promise<{ r: ClassifierResult; ms: number; usd: number }> {
   const { classify } = await import("@earendil-works/pi-ai/api/typesafe-system-one");
   const m = { type: "classifier", id: model, name: model, api: "typesafe-system-one", provider: "openrouter", baseUrl: "https://openrouter.ai/api/v1", input: ["text"], cost: { input: 0.042, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 32000 } as never;
   for (let attempt = 0; ; attempt++) {

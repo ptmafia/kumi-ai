@@ -457,6 +457,15 @@ fix/mcp-notice-on-use → fix/reply-language → fix/locale-numbers → fix/jobs
 - **稳定性**：能力 1 全集（看误重写），加 jobs-review 的外露用例；ML-leak（es、fr、pt、en：误报擦线的那几种）。
 - **依赖**：WP1、WP2、fix/jobs-answer-text（implementation-leak.ts、loop-guard.ts）。
 - **冲突**：loop-guard.ts 的拆分必须先合，WP6 / WP7 / WP14 / WP19 都在这之后。
+- **交付时的补充与裁定**（lang/wp15-quality，细节见 `docs/ARCHITECTURE.md`「线上质量把关（WP15）」，对照见 `docs/product-review/stability-lang-wp15/report.md`）：
+  - **管线**：`server/engine/quality/{types,pipeline,telemetry}.ts` + `checks/{delivery,follow-through,facts,leak,copy,judged}.ts`。确定性检查的顺序与拆分前逐项相同（`RULE_CHECKS`，未按设计 §3.7 的表重排——重排会改行为，留给接手的包按需调整）；补轮机会用过后只剩 `RETRY_CHECKS`（`ungrounded_retry`）。后续包改 loop-guard 的「回答写完以后」部分，一律改这里的注册项。
+  - **接口**：`askNudgeFor` 保留（同步，只跑确定性检查）；durable 的 `onYield` 改调 `qualityNudgeFor`（async）。决策服务那一段只在确定性检查全部没命中、补轮机会还在时问；两题同时发出，`on` 的等、`shadow` 的不等。演示模型的运行不问。
+  - **d2 裁定：默认留在 shadow**。真实 Jev 评估（`run-quality.ts`，两轮）线上组合在 15 种写法上准确率 90–100%，但 fr 干净回答误报 3 / 2 次（门槛 ≤ 2，p 在 0.60–0.68 之间）；阈值 0.65 时 15 种写法全过，作为候选，等「回答质量」页一周的分布再定。稳定性对照里 shadow 判断 195 条回答、「本来会命中」0 条，超时 14%。
+  - **copy_absolute**：手写 11 种语言 88 条两轮全对，但不是 WP2 的正式评估集，留 shadow；只在提交时意图判断为 `copywriting` 时问（意图是 shadow 也用它决定「问不问」，不改行为）。
+  - **#32 的副作用**：英文标识只认已知的名字后，工具层核对（show_card / ask_user / 任务标题 / 子任务标题 / 记忆）也一样——另外认卡片自己的列键、表单的字段键（原样写进标题就是外露）。没登记过的 snake_case（`summer_sale`、`list_notes`）不再拦，交给 d2。
+  - **删掉的旧规则**：`sample` 检查（按中英日字眼认「回答说了排除几个」，非中英日回答必被重写；排除说明本来就在「我替你做了这些选择」常显）、`NOT_IDENT` / `DOMAIN`；稳定性用例 T-rank-zero 改看取数结果里的排除事实。
+  - **「运行统计页」**：仓库里没有现成的运行统计页，面板放在「平台管理 → 回答质量」（`#/quality`，只给平台管理员）。
+  - **#95**：谚文按 `\p{Script=Hangul}` 补进「不用空格分词的文字系统」；r95-ko-2「샌드박스」这类译成本地语言的系统用语交给 d2（E-repro 用给定判定验证接线）。
 
 ### WP16 场景选择收尾（P1，G3）
 

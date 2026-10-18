@@ -38,6 +38,8 @@ import { attachOwners, memberNames, ownerNameText, ownerWhereByName } from "./ow
 import { countObjects, queryObjects } from "./objects.ts";
 import { traverse } from "./traverse.ts";
 import { metricNotes, periodMismatchNote, queryNotes } from "./notes.ts";
+import { namesWith, optionLabels, scenarioLabels, termDict } from "./name-labels.ts";
+import { nameIn } from "../../shared/ontology/name-labels.ts";
 import { basisGate, basisInputs, basisLang, familyOf } from "./basis.ts";
 import { relativePeriod, sceneGate } from "./scene-ask.ts";
 import { noteComputed } from "./grounding.ts";
@@ -85,7 +87,7 @@ async function withGlossary(tc: ToolContext, out: unknown): Promise<unknown> {
   if (tc.ontologyEval) return out;
   const lang = await basisLang(tc);
   if (lang === "zh") return out;
-  const g = glossaryFor([typeof out === "string" ? out : JSON.stringify(out)], lang).slice(0, 40);
+  const g = glossaryFor([typeof out === "string" ? out : JSON.stringify(out)], lang, tc.ontology ? termDict(tc.ontology, lang) : undefined).slice(0, 40);
   if (!g.length) return out;
   const note = foreignReplyNamesNote(g, lang);
   return typeof out === "string" ? `${out}\n\n${note}` : out && typeof out === "object" && !Array.isArray(out) ? { ...(out as Record<string, unknown>), languageNote: note } : out;
@@ -946,7 +948,7 @@ export async function metricResult(ctx: Context, rt: OntologyRuntime, params: Me
   // 同义词：评估「指标口径一致」认回答里的叫法用
   const synonyms = rt.metrics.get(res.metric.name)?.def.synonyms ?? [];
   const used = rt.metrics.get(res.metric.name);
-  const notes = used ? metricNotes(rt, used, { userText: o.userText, groupBy: params.groupBy, filters: params.filters }) : [];
+  const notes = used ? metricNotes(rt, used, { userText: o.userText, groupBy: params.groupBy, filters: params.filters, period: res.period }) : [];
   // 提醒按调用方的语言写（应用按界面语言；Agent 不传，给模型的中文）
   const inLang = (m: string, p?: Params) => (o.locale ? translate(o.locale, m, p) : zh(m, p));
   // 正文、卡片里的叫法（没有别的口径时去掉「（平台口径）」）；英文、日文提问按 display 的译名，不另说
@@ -1026,17 +1028,10 @@ function sampleOf(rt: OntologyRuntime, res: MetricResult, groupBy: string[], nee
   };
 }
 
-/** 选项的叫法在这句话里出现了没有：纯英文 / 数字按整词（「Meta」不认「Metadata」），其余按子串；至少两个字 */
-function optionNamed(label: string, text: string): boolean {
-  const t = label.trim();
-  if (t.length < 2) return false;
-  if (/^[A-Za-z0-9 ._-]+$/.test(t)) return new RegExp(`(^|[^A-Za-z0-9])${t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s*")}(?![A-Za-z0-9])`, "i").test(text);
-  return text.includes(t);
-}
-
 /**
  * 问的是某个维度选项（「Meta」「金卡」），这次却没按那个维度筛选或分组：数字是全部的合计（门槛重跑 ds H01-3：「双 11 Meta 表现如何」
  * 只算了全部 20 个活动，回答当成了 Meta 的数）。返回给模型的说明；没有这种情况返回 null。
+ * 选项按原名和本体保存后生成的多语言叫法认（「골드 회원」「miembros oro」之于「金卡」，审计 #61；server/ontology/name-labels.ts）。
  */
 export function unscopedOptionNote(rt: OntologyRuntime, metricName: string, params: Pick<MetricArgs, "groupBy" | "filters">, userText: string | undefined): string | null {
   const m = rt.metrics.get(metricName);
@@ -1053,7 +1048,9 @@ export function unscopedOptionNote(rt: OntologyRuntime, metricName: string, para
     const d = resolveDimension(rt, typeName, dim);
     const prop = d && (d.kind === "prop" || d.kind === "path") ? d.prop : null;
     const options = (prop as { options?: { value: string; label?: string }[] } | null)?.options ?? [];
-    const hit = options.find((o) => optionNamed(o.label ?? o.value, text) || optionNamed(o.value, text));
+    const owner = d?.kind === "path" ? d.target.name : typeName;
+    // 选项的叫法在这句话里出现了没有：拉丁字母的按整词（「Meta」不认「Metadata」），其余按子串；至少两个字
+    const hit = options.find((o) => namesWith([o.label ?? o.value, o.value], prop ? optionLabels(rt, owner, prop.name, o.value) : undefined).some((w) => nameIn(w, text, { whole: true })));
     if (hit)
       return zh("用户问的是「{label}」（{dim}），这次没有按它筛选或分组，数字是全部的合计：要「{label}」的数就加 filters（{\"{dim}\": \"{value}\"}）或按它 groupBy 重算，不要把全部的合计当成「{label}」的", {
         label: hit.label ?? hit.value,
@@ -1071,13 +1068,14 @@ const GENERIC_SCENE_WORDS = /^(投放|大促|活动|复盘|促销|营销|场景|
 
 /**
  * 没找到对象、说的却是某个场景本体自己的名字（「双 11」之于「双 11 投放」、场景标识 double11）：不是缺对象，不该叫模型去问用户（门槛 A03）。
- * 名字相同，或场景名去掉「投放 / 大促 / 活动 / 复盘 / 促销」这类后缀后相同。
+ * 名字（原名或本体保存后生成的多语言叫法：「광군제」之于「双 11 投放」，审计 #114）相同，或场景名去掉「投放 / 大促 / 活动 / 复盘 / 促销」这类后缀后相同。
  */
 export function scenarioNamed(rt: OntologyRuntime, text: string): { slug: string; title: string } | null {
   const t = normalizeText(text);
   if (t.length < 2 || GENERIC_SCENE_WORDS.test(t)) return null;
   const hit = rt.scenarios.find((s) => {
     const title = normalizeText(s.title);
+    if (namesWith([], scenarioLabels(s)).some((x) => normalizeText(x) === t)) return true;
     return title === t || normalizeText(s.slug) === t || (title.startsWith(t) && /^(投放|大促|活动|复盘|促销|营销|campaign|promo)$/.test(title.slice(t.length)));
   });
   return hit ? { slug: hit.slug, title: hit.title } : null;
@@ -1622,8 +1620,10 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
         // 界面语言是英文 / 日文：指标名、口径名、出处给一份界面语言的叫法（本体只有中文名时按词典翻，翻不了注上原名；发布门槛 K05；
         // 卡片出处按 display.lang 与界面语言对上才用它，src/features/cards/sources.ts）。不猜用户的语言（fix/reply-language）
         if (lang !== "zh") {
-          const display = { title: displayName(out!.metric.title ?? out!.metric.name, lang), lang };
-          out = { ...out!, display, source: translateTerms(out!.source, lang) } as typeof out;
+          // 本体保存后生成的叫法优先（审计 #150），词表补位
+          const dict = termDict(r, lang);
+          const display = { title: displayName(out!.metric.title ?? out!.metric.name, lang, dict), lang };
+          out = { ...out!, display, source: translateTerms(out!.source, lang, dict) } as typeof out;
           // i18n-ignore：给模型看的说明
           out!.answerNotes.unshift(`Metric, basis and channel names: display and source give them in ${lang === "ja" ? "Japanese" : "English"} ("${display.title}"). When your reply is not in Chinese, write these names in the language of your reply (use these as reference), and do not use the Chinese metric or basis names in the answer or cards`);
         }

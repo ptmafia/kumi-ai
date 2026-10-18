@@ -132,11 +132,11 @@ export function ConstraintsTab({
                       )}
                       <ViolationLine v={counts?.get(c.name)} loading={published && counts === null} published={published} onOpen={(v) => setOpen({ c: v, message: x.sentence })} />
                       {unbackedExclusionClaim(c, def, core) && (
-                        // 说明写「不算进统计」，度量却没有筛选（走查 12 N15）：写清实际行为，和上面的页签说明一致
+                        // 标了「不算进统计」（excludeFromStats），度量却没有筛选（走查 12 N15；审计 #41）：写清实际行为，和上面的页签说明一致
                         <div role="note" data-ontology-constraint-claim={c.name} className="flex flex-col items-start gap-1.5">
-                          <span className="text-caption text-warn-fg">{t("说明里写着「不算进统计」，但验证规则只在录入、导入时检查：这些数据现在仍算进指标。")}</span>
+                          <span className="text-caption text-warn-fg">{t("这条规则标了「不算进统计」，但验证规则只在录入、导入时检查：这些数据现在仍算进指标。")}</span>
                           {canEdit && (
-                            <Button size="sm" variant="secondary" onClick={() => fixWithKumi(t("修正本体「{name}」（{id}）里的验证规则「{constraint}」：说明写着这些数据不算进统计，但用到的度量没有筛选，数据仍算进指标。如果本意是统计时排除，给用到的度量加筛选条件，并把说明改成实际行为；如果只是录入时提醒，把说明和提示改成「仍算进统计」。", { name: ontologyName, id: ontologyRef, constraint: x.sentence }))} data-ontology-constraint-claim-fix={c.name}>
+                            <Button size="sm" variant="secondary" onClick={() => fixWithKumi(t("修正本体「{name}」（{id}）里的验证规则「{constraint}」：它标了这些数据不算进统计，但用到的度量没有筛选，数据仍算进指标。如果本意是统计时排除，给用到的度量加筛选条件，并把说明改成实际行为；如果只是录入时提醒，去掉「不算进统计」的标记，把说明和提示改成「仍算进统计」。", { name: ontologyName, id: ontologyRef, constraint: x.sentence }))} data-ontology-constraint-claim-fix={c.name}>
                               <Sparkles />
                               {t("交给 Kumi 修正")}
                             </Button>

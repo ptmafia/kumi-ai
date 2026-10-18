@@ -434,6 +434,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
         label,
         subRuns: detail?.subRuns,
         subtasks: live.subtasks,
+        cardDrafts: live.cardDrafts,
         autoTasks,
       }))),
     [live, label, lastRun, detail?.subRuns, approvals, autoTasks],

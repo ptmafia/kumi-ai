@@ -23,6 +23,17 @@ function commonChecks(t, messages) {
   return out;
 }
 
+/** 按调用号或结果开头的步骤编号（[step:s3]，feat/card-speed 的短编号）找工具调用：卡片 $ref 写哪种都认 */
+function toolsById(tools) {
+  const m = new Map();
+  for (const x of tools) {
+    if (x.id) m.set(x.id, x);
+    const s = /^\s*\[step:([^\]\s]+)\]/.exec(x.resultText ?? "")?.[1];
+    if (s && !m.has(s)) m.set(s, x);
+  }
+  return m;
+}
+
 function textOf(t) {
   return [t.answer || t.reply, ...t.cards.map((c) => c.text)].join("\n");
 }
@@ -120,7 +131,7 @@ function expected7(info) {
 function weekColumnProblems(t) {
   const card = [...t.tools].reverse().find((x) => x.name === "show_card" && !x.isError && x.args?.type === "table");
   if (!card) return [F("没出表格", "没有成功的表格卡片")];
-  const byId = new Map(t.tools.filter((x) => x.id).map((x) => [x.id, x]));
+  const byId = toolsById(t.tools);
   const resultOf = (id) => { const r = byId.get(id)?.resultText ?? ""; try { return JSON.parse(r.slice(r.indexOf("{"))); } catch { return null; } };
   const DAY = 86_400_000;
   const mondayOf = (v, back) => {
@@ -174,7 +185,7 @@ const WEEKDAY = { 周一: 1, 周二: 2, 周三: 3, 周四: 4, 周五: 5, 周六:
 function weekdayRowProblems(t) {
   const card = [...t.tools].reverse().find((x) => x.name === "show_card" && !x.isError && x.args?.type === "table");
   if (!card) return [F("没出表格", "没有成功的表格卡片")];
-  const byId = new Map(t.tools.filter((x) => x.id).map((x) => [x.id, x]));
+  const byId = toolsById(t.tools);
   const resultOf = (id) => { const r = byId.get(id)?.resultText ?? ""; try { return JSON.parse(r.slice(r.indexOf("{"))); } catch { return null; } };
   let checked = 0;
   const out = [];
@@ -492,7 +503,7 @@ export const CASES = [
   { id: "T-claims-spend", cap: 1, only: true, input: "把上周和这周每天的花费放在一张表里对比，说说哪几天这周低、哪几天持平", onAsk: "answer", timeoutMs: 240000,
     check: async (t, st, ctx, col) => [...(await claimCheck(col)), ...(await groundProblems(col))] },
   // 懂你（feat/ux-sensible-defaults，only：先 /__ctl/scenario?name=zero 打开场景）：多了 6 个花了钱、没有转化的活动——最差的 3 个仍是有转化里 ROAS 最低的，
-  // 回答说明另有几个没转化的没放进比较
+  // 另有几个没转化的没放进比较（排除的事实在取数结果里，界面渲染说明）
   { id: "T-rank-zero", cap: 1, only: true, input: "上周 ROAS 最差的 3 个广告活动是哪些", onAsk: "answer",
     check: (t) => {
       const s = textOf(t);
@@ -500,7 +511,8 @@ export const CASES = [
       const out = [];
       const miss = want.filter((w) => !new RegExp(w).test(s));
       if (miss.length) out.push(F("排名不对", `缺 ${miss.join("、")}`));
-      if (!/没有?转化|零转化|0 ?转化|没转化/.test(s)) out.push(F("排除了没说", s.slice(0, 160)));
+      // 排除说明由界面在「我替你做了这些选择」里常显（WP15 删掉了按字眼查「回答说没说」的重写）：看取数结果里有没有排除的事实
+      if (!t.tools.some((x) => x.name === "compute_metric" && /zeroNumerator/.test(String(x.resultText ?? "")))) out.push(F("排除了没说", s.slice(0, 160)));
       return out;
     } },
   { id: "Q6-missing", cap: 1, input: "上个月抖音投放花了多少钱", gateId: "C02",
@@ -1515,7 +1527,10 @@ for (const [lang, description, name] of GATE_DRAFT) {
         if (d.permissions?.memoryWrite !== true) problems.push(F("要求记住却没开记忆", JSON.stringify(d.permissions)));
         if (lang === "de" && d.permissions?.sandboxTools !== true) problems.push(F("要处理文件却没开沙箱", JSON.stringify(d.permissions)));
       }
-      return { problems, st: { totalMs: ms }, extra: { lang, name: d?.name ?? null, permissions: d?.permissions ?? null, clamped: r.body?.clamped ?? null } };
+      // 审计 agent.draft 那一行（请求次数、上游重试、改稿、到点交稿、token）：对照「一次起草发几次请求、哪一步慢」（fix/agent-draft-timeout）
+      const a = dbAll("SELECT detail FROM audit WHERE action = 'agent.draft' AND createdAt >= ? ORDER BY seq DESC LIMIT 1", t0)[0];
+      const audit = a ? JSON.parse(a.detail) : null;
+      return { problems, st: { totalMs: ms }, tokensExtra: audit ? { input: audit.inputTokens ?? 0, output: audit.outputTokens ?? 0 } : undefined, extra: { lang, status: r.status, code: r.body?.code ?? null, name: d?.name ?? null, permissions: d?.permissions ?? null, clamped: r.body?.clamped ?? null, audit } };
     },
   });
 }
@@ -1567,3 +1582,37 @@ CASES.push(
     },
   })),
 );
+
+// ---------------------------------------------------------------- Agent 搭建（fix/agent-draft-timeout）
+// AG-build@<lang>：在 Kumi 对话里说要新建 Agent，要走到「保存 Agent」的确认卡（不批准）——Agent 搭建的另一条路径，不能因为起草的改动变差。
+const AGENT_BUILD = [
+  ["zh", "zh", "帮我新建一个 Agent，用来每周分析 Meta 广告花费，给出预算调整建议", "按你的建议继续，直接保存这个 Agent"],
+  ["en", "en", "Create a new agent that reviews our weekly Meta ad spend and suggests budget changes", "Go ahead with your suggestions and save the agent"],
+];
+for (const [lang, locale, input, nudge] of AGENT_BUILD) {
+  const id = `AG-build@${lang}`;
+  CASES.push({
+    id, cap: 14, serial: true, user: "owner", locale, input, lang,
+    async run(ctx) {
+      const c = await ctx.client("owner", locale);
+      const sid = (await c.api("/sessions", "POST", {})).id;
+      ctx.created(id, c, sid);
+      const runIds = [];
+      const approvals = [];
+      let totalMs = 0;
+      let text = input;
+      const problems = [];
+      for (let step = 0; step < 4 && !approvals.some((a) => a.tool === "save_agent"); step++) {
+        const st = await turn(c, sid, text, { onAsk: "answer", maxAsks: 3, onApproval: "reject", timeoutMs: 5 * 60_000 });
+        runIds.push(st.runId);
+        totalMs += st.totalMs;
+        approvals.push(...st.approvals);
+        if (st.outcome === "timeout") { problems.push(F("卡死/超时", `第 ${step + 1} 轮 5 分钟没结束`)); break; }
+        text = nudge;
+      }
+      const col = await collect(c, sid, runIds);
+      if (!approvals.some((a) => a.tool === "save_agent")) problems.push(F("没走到保存 Agent", `工具：${col.trace.tools.map((x) => x.name + (x.isError ? "!" : "")).join("、")}`));
+      return { sessionId: sid, runIds, st: { totalMs }, col, problems, extra: { lang, turns: runIds.length, approvals: approvals.map((a) => a.tool) } };
+    },
+  });
+}

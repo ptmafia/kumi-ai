@@ -96,6 +96,11 @@ test("认出来的单指标问题：头两轮系统代答（compute_metric → s
   const fast = await ask("上周 Meta 花费", () => ({ text: fastText }));
   const first = fast.seen[0];
   assert.equal(first.toolResults.length, 2, "模型第一次被问到时，系统已经算好、出了卡片");
+  // 系统代写的卡片参数在模型看来也是短步骤编号（feat/card-speed：和结果开头的 [step:s1] 同一套，模型不会自己拼长编号）
+  const cardCall = first.messages.flatMap((m: any) => m.tool_calls ?? []).find((c: any) => c.function?.name === "show_card");
+  assert.ok(cardCall, "历史里有系统代写的卡片调用");
+  assert.match(cardCall.function.arguments, /"s\d+#\//);
+  assert.doesNotMatch(cardCall.function.arguments, /call_kf/);
   const computed = jsonOf(first.toolResults[0].content);
   assert.equal(computed.metric.name, "spend");
   assert.equal(computed.period.from <= computed.period.to, true);
@@ -138,6 +143,8 @@ test("认出来的单指标问题：头两轮系统代答（compute_metric → s
   assert.equal(attrs.fast, true);
   assert.equal(attrs.fastCard, true);
   assert.ok(attrs.firstCardMs <= attrs.totalMs, JSON.stringify(attrs));
+  // 首个看得见的卡片元素（骨架 / 占位 / 卡片本身取最早的，feat/card-speed）不晚于首张完整卡片
+  assert.ok(typeof attrs.firstCardVisibleMs === "number" && attrs.firstCardVisibleMs <= attrs.firstCardMs, JSON.stringify(attrs));
   const slowSpan = await speedSpan(slow.runId);
   assert.equal(JSON.parse(slowSpan!.attributes).fast, false, "原路径也记速度");
 });

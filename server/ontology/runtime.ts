@@ -8,6 +8,7 @@
 import { getOntology, ontologyData, coreRow } from "./defs.ts";
 import { publishedVersion } from "./runtime-cache.ts";
 import { finalizeDefinition } from "./publish.ts";
+import type { StoredCandidateEn } from "./candidate-en.ts";
 import { catalogOf } from "./catalog.ts";
 import { repo } from "../db/data-source.ts";
 import { AssetOntologies } from "../db/entities.ts";
@@ -18,7 +19,8 @@ import { resolveName, scopedName, type NameScope } from "../../shared/ontology/n
 import { coreMetricsInScope } from "../../shared/ontology/scope.ts";
 import { isMetricReuse, type SegmentDef, type ActionDef, type Layer, type LinkDef, type MeasureDef, type MetricDef, type ObjectTypeDef, type OntologyDef, type OntologySettings } from "../../shared/ontology/types.ts";
 
-export type RuntimeUnit = { id: string; layer: Layer; slug: string; title: string; v: number; def: OntologyDef; definitionHash: string };
+/** candidateEn：这一版存着的候选英文写法（场景；server/ontology/candidate-en.ts，还没生成是 undefined） */
+export type RuntimeUnit = { id: string; layer: Layer; slug: string; title: string; v: number; def: OntologyDef; definitionHash: string; candidateEn?: StoredCandidateEn | null };
 export type RuntimeType = ObjectTypeDef & { ontologyId: string };
 export type RuntimeLink = LinkDef & { ontologyId: string; /** 全名 */ fromType: string; toType: string };
 export type RuntimeMeasure = MeasureDef & { ontologyId: string; /** 全名 */ fullName: string; onType: string };
@@ -68,7 +70,7 @@ export type OntologyRuntime = {
 
 const DEFAULT_SETTINGS: OntologySettings = { autoApply: true, values: {}, timezone: "UTC", currency: "USD" };
 
-type Loaded = { id: string; name: string; layer: Layer; slug: string; v: number; def: OntologyDef; hash: string; settings: OntologySettings };
+type Loaded = { id: string; name: string; layer: Layer; slug: string; v: number; def: OntologyDef; hash: string; settings: OntologySettings; candidateEn?: StoredCandidateEn | null };
 
 /** 试算用：按本体 id（公共本体也可以用 "core"）替换库里的草稿（计划 M2-3 previewMetric） */
 type DraftOverrides = Record<string, OntologyDef>;
@@ -96,7 +98,7 @@ async function loadUnit(ctx: Context, id: string, draft: boolean, coreDef: Ontol
   if (!d.v) return "unpublished";
   const pub = await publishedVersion(ctx.workspaceId, a.id, d.v);
   if (!pub) return "unpublished";
-  return { id: a.id, name: a.name, layer: d.layer, slug: d.slug, v: d.v, def: pub.def, hash: pub.definitionHash, settings };
+  return { id: a.id, name: a.name, layer: d.layer, slug: d.slug, v: d.v, def: pub.def, hash: pub.definitionHash, settings, candidateEn: pub.candidateEn };
 }
 
 /** 公共本体按场景依赖读（不判权限）：已发布版本；draft 时用草稿 */
@@ -161,7 +163,7 @@ export async function loadRuntime(ctx: Context, binding: { ids: string[]; action
   if (!core && loaded.length) core = await coreForScenarios(ctx, draft, o.drafts, o.settings);
   loaded.sort((a, b) => a.slug.localeCompare(b.slug));
 
-  const unit = (l: Loaded): RuntimeUnit => ({ id: l.id, layer: l.layer, slug: l.slug, title: l.name, v: l.v, def: l.def, definitionHash: l.hash });
+  const unit = (l: Loaded): RuntimeUnit => ({ id: l.id, layer: l.layer, slug: l.slug, title: l.name, v: l.v, def: l.def, definitionHash: l.hash, ...(l.candidateEn ? { candidateEn: l.candidateEn } : {}) });
   const rt: OntologyRuntime = {
     core: core ? ({ ...unit(core), layer: "core" } as OntologyRuntime["core"]) : null,
     scenarios: loaded.map((l) => ({ ...unit(l), layer: "scenario" }) as RuntimeUnit & { layer: "scenario" }),

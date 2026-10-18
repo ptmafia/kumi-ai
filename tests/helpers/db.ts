@@ -53,6 +53,9 @@ export async function setupTestDb(label: string): Promise<void> {
   // 实时取数的短期缓存（server/ontology/live-cache.ts）默认关：测试会在两次查询之间改假平台的数据。
   // 要验缓存的测试自己设 ONTOLOGY_LIVE_CACHE_TTL_MS（tests/ontology-live-speed.test.ts）
   process.env.ONTOLOGY_LIVE_CACHE_TTL_MS ??= "0";
+  // 场景发布后在后台译候选英文写法（server/ontology/candidate-en.ts）默认关：会多一次模型调用，打乱按次数核对的测试。
+  // 要验的测试换上假翻译（_setCandidateTranslatorForTests，换了就照做）
+  process.env.KUMI_CANDIDATE_EN ??= "off";
   const url = testDbUrl();
   if (url) process.env.DATABASE_URL = url;
   // sqlite：testDbUrl 已保证 DATABASE_URL 未设置或是 file:，删掉它让 sqlite 落进临时 DATA_DIR

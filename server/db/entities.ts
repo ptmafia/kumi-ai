@@ -175,7 +175,8 @@ export type OntologyDetailRow = {
   settings: string;
   publishedAt: number | null;
 };
-export type OntoVersionRow = { id: string; workspaceId: string; ontologyId: string; v: number; definition: string; definitionHash: string; changes: string; metricVersions: string; kind: string; publishedBy: string; publishedAt: number };
+/** candidateEn：场景候选的英文写法（JSON，server/ontology/candidate-en.ts；没生成是 null） */
+export type OntoVersionRow = { id: string; workspaceId: string; ontologyId: string; v: number; definition: string; definitionHash: string; changes: string; metricVersions: string; kind: string; publishedBy: string; publishedAt: number; candidateEn?: string | null };
 export type OntoObjectRow = {
   id: string;
   workspaceId: string;
@@ -997,6 +998,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       kind: key({ nullable: false, length: 16 }),
       publishedBy: key({ nullable: false, length: 64 }),
       publishedAt: ms({ nullable: false }),
+      candidateEn: text({ nullable: true }),
     },
     indices: [{ name: "uq_onto_versions_v", columns: ["workspaceId", "ontologyId", "v"], unique: true }],
   });

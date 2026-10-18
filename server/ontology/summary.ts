@@ -7,7 +7,8 @@
 import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
 import { perspectiveLabel } from "../../shared/ontology/labels.ts";
 import { segmentSentence } from "../../shared/ontology/readable.ts";
-import type { OntologyRuntime, RuntimeMetric, RuntimeType } from "./runtime.ts";
+import type { OntologyRuntime, RuntimeMetric, RuntimeType, RuntimeUnit } from "./runtime.ts";
+import type { StoredCandidateEn } from "./candidate-en.ts";
 import { isDefaultCoreName } from "../../shared/ontology/core-titles.ts";
 import { normalizeText } from "../../shared/ontology/normalize-text.ts";
 
@@ -243,40 +244,45 @@ export type CatalogEntry = {
   terms: [string, number][];
   /** 场景的种类：promo = 某次促销活动的复盘（本体里声明了才有；泛指「大促」时候选扩大，server/ontology/scene-ask.ts） */
   kind?: "promo";
+  /** 这一版存着的候选英文写法（意图判断用；内容摘要对得上才用，server/ontology/candidate-en.ts） */
+  en?: StoredCandidateEn;
 };
 
 /** 运行时 → 目录条目（只列绑定的单元：绑定了公共本体时有它，加上全部场景） */
 export function catalogEntries(rt: OntologyRuntime | null | undefined): CatalogEntry[] {
   if (!rt) return [];
-  const units = [...(rt.core && rt.coreBound ? [rt.core] : []), ...rt.scenarios];
-  return units.map((u) => {
-    const def = u.def;
-    const explicit = [...(def.guidance ?? []).flatMap((g) => g.triggers ?? []), ...(def.constraints ?? []).flatMap((c) => c.triggers ?? [])];
-    const metricWords = (def.metrics ?? []).flatMap((m) => ("reuse" in m ? [] : [(m as { title?: string }).title ?? "", ...((m as { synonyms?: string[] }).synonyms ?? [])]));
-    const typeWords = (def.types ?? []).flatMap((t) => [t.title, ...(t.synonyms ?? [])]);
-    // 分群的叫法（「高潜活动」只在分群里定义）：同样按 1 分算（意图判断的候选说明也带上，评估 a 项的主要漏判）
-    const segmentWords = (def.segments ?? []).flatMap((g) => [g.title, ...(g.synonyms ?? [])]);
-    const uniq = (xs: string[]) => [...new Set(xs.map((x) => x.trim()).filter(Boolean))];
-    const triggers = uniq([...explicit, ...(def.metrics ?? []).flatMap((m) => (m as { synonyms?: string[] }).synonyms ?? []), ...(def.types ?? []).flatMap((t) => t.synonyms ?? [])]).slice(0, 3);
-    const terms: [string, number][] = [
-      [u.title, 3],
-      ...(u.layer === "scenario" ? ([[u.slug, 3]] as [string, number][]) : []),
-      ...uniq(explicit).map((w) => [w, 2] as [string, number]),
-      ...uniq([...segmentWords, ...metricWords, ...typeWords]).map((w) => [w, 1] as [string, number]),
-    ];
-    return {
-      id: u.id,
-      slug: u.layer === "core" ? "core" : u.slug,
-      layer: u.layer,
-      title: u.title,
-      v: u.v,
-      description: firstSentence(def.description),
-      types: (def.types?.length ?? 0) + (u.layer === "scenario" ? (def.uses?.length ?? 0) : 0),
-      triggers,
-      terms,
-      ...((def as { kind?: unknown }).kind === "promo" ? { kind: "promo" as const } : {}),
-    };
-  });
+  return [...(rt.core && rt.coreBound ? [rt.core] : []), ...rt.scenarios].map(catalogEntryOf);
+}
+
+/** 一个单元 → 目录条目（发布后生成候选英文写法时也用它，server/ontology/candidate-en.ts） */
+export function catalogEntryOf(u: Pick<RuntimeUnit, "id" | "layer" | "slug" | "title" | "v" | "def" | "candidateEn">): CatalogEntry {
+  const def = u.def;
+  const explicit = [...(def.guidance ?? []).flatMap((g) => g.triggers ?? []), ...(def.constraints ?? []).flatMap((c) => c.triggers ?? [])];
+  const metricWords = (def.metrics ?? []).flatMap((m) => ("reuse" in m ? [] : [(m as { title?: string }).title ?? "", ...((m as { synonyms?: string[] }).synonyms ?? [])]));
+  const typeWords = (def.types ?? []).flatMap((t) => [t.title, ...(t.synonyms ?? [])]);
+  // 分群的叫法（「高潜活动」只在分群里定义）：同样按 1 分算（意图判断的候选说明也带上，评估 a 项的主要漏判）
+  const segmentWords = (def.segments ?? []).flatMap((g) => [g.title, ...(g.synonyms ?? [])]);
+  const uniq = (xs: string[]) => [...new Set(xs.map((x) => x.trim()).filter(Boolean))];
+  const triggers = uniq([...explicit, ...(def.metrics ?? []).flatMap((m) => (m as { synonyms?: string[] }).synonyms ?? []), ...(def.types ?? []).flatMap((t) => t.synonyms ?? [])]).slice(0, 3);
+  const terms: [string, number][] = [
+    [u.title, 3],
+    ...(u.layer === "scenario" ? ([[u.slug, 3]] as [string, number][]) : []),
+    ...uniq(explicit).map((w) => [w, 2] as [string, number]),
+    ...uniq([...segmentWords, ...metricWords, ...typeWords]).map((w) => [w, 1] as [string, number]),
+  ];
+  return {
+    id: u.id,
+    slug: u.layer === "core" ? "core" : u.slug,
+    layer: u.layer,
+    title: u.title,
+    v: u.v,
+    description: firstSentence(def.description),
+    types: (def.types?.length ?? 0) + (u.layer === "scenario" ? (def.uses?.length ?? 0) : 0),
+    triggers,
+    terms,
+    ...((def as { kind?: unknown }).kind === "promo" ? { kind: "promo" as const } : {}),
+    ...(u.layer === "scenario" && u.candidateEn ? { en: u.candidateEn } : {}),
+  };
 }
 
 /** 用户这句话命中这套本体的得分（规范化后包含；不到 2 个字的词不算，免得「单」「量」这类误中） */

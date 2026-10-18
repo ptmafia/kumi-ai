@@ -63,7 +63,7 @@ export function contextCountNote(counts: { title: string; count: number }[], per
   const list = counts.filter((c) => c.count > 0).map((c) => `${c.title} ${c.count} 条`);
   if (!list.length) return null;
   // i18n-ignore：给模型看的提示
-  return `有可查的背景信息${period ? `（期间 ${period.from} 至 ${period.to}）` : ""}：${list.join("、")}。用户在问原因、要建议或对目标时，先用 find_context 按这段时间、提到的活动 / 商品和地区查，引用时照 cite 写来源和日期；查不到就只按数字回答，不要推测。用户只要数字时不用查。`;
+  return `有可查的背景信息${period ? `（期间 ${period.from} 至 ${period.to}）` : ""}：${list.join("、")}。问原因、要建议或对目标时先用 find_context 查（引用照 cite），查不到不要推测；只要数字时不用查。`;
 }
 
 // ---------------------------------------------------------------- 检索与引用（与外部事件共用）

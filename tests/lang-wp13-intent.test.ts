@@ -1,7 +1,7 @@
 /**
  * WP13 意图判断与常驻信息（计划 docs/superpowers/plans/2026-10-17-language-agnostic-understanding-plan.md WP13，审计 #18 #44 #45 #46 #53 #89 #108 #129 #130）：
  *   - 意图判断 intent 默认 on；每类阈值按 E-decide-intent（results/decide-jev.jsonl）调到每种写法都过门槛，过不了的类（build:app、chat）不判；
- *   - 先接后答只看 connect_platform:<平台> ≥ 0.85（「¿Vamos bien con la meta de ROAS?」不再代答接入）；
+ *   - 先接后答看意图判断：问数 + 按专名点名了没接好的标准平台，或 connect_platform ≥ 0.85（「¿Vamos bien con la meta de ROAS?」不再代答接入）；
  *   - 常驻的「已接 / 未接平台」每条消息都带；问到没接的平台（按专名认，任何语言写法）时回答下面服务端给「X 的数据还没接入 · 连接 X」，
  *     要不要给看意图判断（判成问定义、写文案时不给；拿不准照给），不再按中英日的词认「在问数」；
  *   - 搭建 / 自动化 / 子任务 / 今天 / 愿望的强提示：中英日快路，没命中时看意图判断；意图判断关着时没有强提示，但功能照常（today_brief 一直在）。
@@ -73,7 +73,8 @@ test("E-decide-intent：每类按阈值判出来的，每种写法的精确率�
   assert.equal(intentThreshold("connect_platform:meta"), 0.85);
   // 门槛不是靠什么都不判换来的：代答、搭建、自动化、写文案、今天这几类在评估集里都判出了大半
   const by = new Map(gates.map((g) => [g.cls, g]));
-  for (const c of ["connect_platform:meta", "build:agent", "automation:condition", "copywriting", "today", "parallel"]) assert.ok(by.get(c)!.recall.hit / by.get(c)!.recall.gold >= 0.3, `${c} 召回 ${JSON.stringify(by.get(c)!.recall)}`);
+  for (const c of ["build:agent", "build:app", "build:ontology", "build:integration"]) assert.equal(intentThreshold(c), OFF, `${c} 暂时只走快路 + 模型`);
+  for (const c of ["connect_platform:meta", "ask_data", "automation:condition", "copywriting", "today", "parallel"]) assert.ok(by.get(c)!.recall.hit / by.get(c)!.recall.gold >= 0.3, `${c} 召回 ${JSON.stringify(by.get(c)!.recall)}`);
 });
 
 // ---------------------------------------------------------------- 平台的专名写法
@@ -137,9 +138,9 @@ test("韩语 / 西语问到没接的平台：回答下面给「X 的数据还没
   assert.doesNotMatch(w.hint, /用户问到的「抖音」还没有接入/);
 });
 
-test("意图判断判出搭建 / 自动化 / 今天 / 愿望 / 子任务：给第一步的强提示（任何语言）；today_brief 一直在（审计 #44 #45 #89 #129 #130）", async () => {
+test("意图判断判出自动化 / 今天 / 愿望 / 子任务：给第一步的强提示（任何语言）；搭建暂时只走快路 + 模型；today_brief 一直在（审计 #44 #89 #129 #130）", async () => {
   intent.set("Erstelle einen Agenten", { "build:agent": 0.97 });
-  assert.match((await say("Erstelle einen Agenten")).hint, /start_build（kind: \\"agent\\"）/);
+  assert.doesNotMatch((await say("Erstelle einen Agenten")).hint, /start_build（kind/, "build:* 不判");
   intent.set("Préviens-moi quand le ROAS passe sous 1", { "automation:condition": 0.93 });
   assert.match((await say("Préviens-moi quand le ROAS passe sous 1")).hint, /create_rule/);
   intent.set("¿Qué debo vigilar hoy?", { today: 0.9 });

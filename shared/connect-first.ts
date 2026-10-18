@@ -1,20 +1,28 @@
-// 先接后答（fix/answer-first-real，真实复测 r11 B）的纯函数：用户要接某个有数据包的平台、而工作空间里还没有这个平台可用的集成时，
-// 服务端按确定规则直接发起接入（server/engine/connect-first.ts），不靠模型自己决定要不要反问「你想走哪条」。
-//   - connectFirstPlatform：要不要代答接入只看意图判断（WP13，审计 #18）：判成 connect_platform:<平台>、概率 ≥ 0.85 才算；
-//     不再按词认「在问数」「点名了哪个平台」——西语「¿Vamos bien con la meta de ROAS?」的 meta 是目标，不是 Meta；拿不准就交给主模型
-//     （常驻信息里写着哪些平台没接，server/engine/platform-status.ts）；
+// 先接后答（fix/answer-first-real，真实复测 r11 B）的纯函数：用户要某个有数据包的平台的数据（或要接它）、而工作空间里还没有这个平台可用的集成时，
+// 服务端按确定规则直接发起接入（server/engine/connect-first.ts），不靠模型自己决定要不要反问「你想走哪条」——需要啥就在对话里接通啥，人只做填令牌这个卡点。
+//   - connectFirstPlatform（WP13，审计 #18）：两种情况走，都要意图判断有把握（过这一类的阈值，server/engine/decide/kinds/intent.ts）：
+//       问数（ask_data）——平台按专名点名（shared/platform-names.ts：只点名了一个平台、是标准平台；「¿Vamos bien con la meta de ROAS?」的 meta 是目标，不算点名）；
+//       要接平台（connect_platform:<平台> ≥ 0.85）——平台就是意图判断给的那个。
+//     不再按中英日的词认「在问数」（DATA_CUE 已删）。意图判断拿不准、超时、关着时不代答：交给主模型（常驻信息写着哪些平台没接），回答下面照样给「连接 X」；
 //   - standardIntegration：能确定地建出来的标准集成（只读标准动作 + 认证方式），现在是 Meta（系统用户令牌，bearer）。
 // 其余平台（Shopify 要店铺域名、Google Ads 要开发者令牌、Ptengine 走 MCP 授权）也确定地进入「接入数据」，由模型按接入技能接着做。
 import { checkStandardActions, STANDARD_ACTIONS, STANDARD_PLATFORMS, type StandardPlatform } from "./ontology/standard-actions.ts";
-import { platformOfIntent } from "./platform-names.ts";
+import { namedPlatforms, platformOfIntent } from "./platform-names.ts";
 
-/** 代答接入要的把握（意图判断 connect_platform 的阈值，server/engine/decide/kinds/intent.ts；这里再守一道） */
+/** 要接平台时代答接入要的把握（意图判断 connect_platform 的阈值；这里再守一道） */
 export const CONNECT_FIRST_MIN_P = 0.85;
 
-/** 意图判断的结论是「要接这个标准平台」时返回平台；不是、拿不准、不是标准平台（TikTok、LINE）时 null */
-export function connectFirstPlatform(intent: { value: string; p: number } | null | undefined): StandardPlatform | null {
-  if (!intent || intent.p < CONNECT_FIRST_MIN_P) return null;
-  return platformOfIntent(intent.value)?.standard ?? null;
+/** 要不要代答接入、接哪个：asked = data（问到它的数）/ connect（要接它）；不走时 null。平台没不没接由调用方查 */
+export function connectFirstPlatform(intent: { value: string; p: number } | null | undefined, text: string): { platform: StandardPlatform; asked: "data" | "connect" } | null {
+  if (!intent) return null;
+  if (intent.value === "ask_data") {
+    const named = namedPlatforms(text);
+    // 只点名了一个平台、而且是有数据包的平台；几个平台的事交给模型
+    return named.length === 1 && named[0].standard ? { platform: named[0].standard, asked: "data" } : null;
+  }
+  if (intent.p < CONNECT_FIRST_MIN_P) return null;
+  const p = platformOfIntent(intent.value)?.standard;
+  return p ? { platform: p, asked: "connect" } : null;
 }
 
 /** 标准动作的显示名与说明（建集成时写进动作；与 integration-creator 参考文件 meta.md 一致） */

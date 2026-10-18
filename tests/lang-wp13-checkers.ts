@@ -16,13 +16,14 @@ const keys = (text: string) => namedPlatforms(text).map((p) => p.key);
 const allMissing = PLATFORM_NAMES;
 
 export const WP13_CHECKERS: Record<string, (c: C) => string[] | Promise<string[]>> = {
-  /** #18：先接后答只看意图判断（connect_platform:<平台> 且 p ≥ 0.85）；没有结论时不代答，点名的词本身不算 */
+  /** #18：先接后答看意图判断（问数 + 按专名点名了一个标准平台，或 connect_platform ≥ 0.85）；没有结论时不代答，普通词的 meta 不算点名 */
   wp13_connect: (c) => {
     const out: string[] = [];
-    const got = connectFirstPlatform(c.intent ?? null);
+    const input = String(c.input);
+    const got = connectFirstPlatform(c.intent ?? null, input)?.platform ?? null;
     if (got !== (c.platform ?? null)) out.push(`意图 ${JSON.stringify(c.intent)} 下代答 ${String(got)}，期望 ${String(c.platform ?? null)}`);
-    if (connectFirstPlatform(null)) out.push("没有意图判断也代答了");
-    if (connectFirstPlatform({ value: "connect_platform:meta", p: 0.84 })) out.push("p < 0.85 也代答了");
+    if (connectFirstPlatform(null, input)) out.push("没有意图判断也代答了");
+    if (connectFirstPlatform({ value: "connect_platform:meta", p: 0.84 }, input)) out.push("p < 0.85 也代答了");
     if (c.named && JSON.stringify(keys(String(c.input))) !== JSON.stringify(c.named)) out.push(`点名的平台是 ${JSON.stringify(keys(String(c.input)))}，期望 ${JSON.stringify(c.named)}`);
     return out;
   },

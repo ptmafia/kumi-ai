@@ -7,6 +7,7 @@
 // 只用核对通过（keep）的文字和原文。结果写进 results/decide-<variant>.json（逐条）与 results/decide-summary.<variant>.json（汇总 + 门槛）。
 // 用法：npx tsx server/evals/multilingual/run-decide.ts --variant rules [--langs ko,es] [--kinds pick,leak]
 //       OPENROUTER_API_KEY=… npx tsx server/evals/multilingual/run-decide.ts --variant jev [--model typesafe/jev-1.14]
+//       改写中的 intent 提问：… --variant jev-next --kinds intent --intent-prompt next，再 npx tsx server/evals/multilingual/intent-gate.ts results/decide-jev-next.jsonl
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ClassifierContext, ClassifierResult } from "@earendil-works/pi-ai";
@@ -81,7 +82,8 @@ export function jevContext(s: Spec, t: Text): ClassifierContext {
     case "pick":
       return { state: { message: t.text.slice(0, 500) }, questions: { ontology: { type: "choice", instructions: "A marketing analytics assistant has several saved business scenarios (each a fixed dataset, often for one past promotion). Which scenario's data does the user's message need? Pick a scenario only when the message names it or clearly implies it (synonyms, its dates, its metrics). If several scenarios fit equally and the user did not say which (e.g. 'our big sales', 'which promotion'), spread the probability across them.", criteria: { ...CAND, [NO_ONTOLOGY]: NONE_TEXT } } } };
     case "intent":
-      return intentPrompt(t.text);
+      // --intent-prompt next：评估改写中的提问（kinds/intent.ts INTENT_CLASSES_NEXT，还没上线）
+      return intentPrompt(t.text, { next: process.argv.includes("--intent-prompt") && process.argv[process.argv.indexOf("--intent-prompt") + 1] === "next" });
     case "route":
       return routePrompt(t.text);
     case "leak":

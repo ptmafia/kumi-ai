@@ -1,8 +1,8 @@
 // 先接后答（fix/answer-first-real，真实复测 r11 B）：用户要接某个平台、而工作空间里还没有这个平台可用的集成时，
 // 这次运行不交给模型决定要不要反问（真实模型给了「两条路，你想走哪条？」），由服务端按确定规则直接发起接入。
-// 要不要走只看意图判断（WP13，审计 #18）：判成 connect_platform:<平台>、概率 ≥ 0.85（shared/connect-first.ts connectFirstPlatform）；
-// 不再按词认「在问数」——「¿Vamos bien con la meta de ROAS?」的 meta 是目标。只问数（「昨天 Meta 花了多少」）不代答，交给主模型：
-// 常驻信息里写着 Meta 没接（server/engine/platform-status.ts），回答下面服务端给「连接 Meta / 上传表格」（offerMissing）。
+// 要不要走看意图判断（WP13，审计 #18，shared/connect-first.ts connectFirstPlatform）：问数且按专名点名了一个没接好的标准平台（「昨天 Meta 花了多少」），
+// 或判成要接这个平台（connect_platform ≥ 0.85）。不再按词认「在问数」——「¿Vamos bien con la meta de ROAS?」的 meta 是目标、不算点名。
+// 意图判断拿不准 / 超时 / 关着：不代答，交给主模型（常驻信息里写着没接，server/engine/platform-status.ts），回答下面服务端照样给「连接 X / 上传表格」（offerMissing）。
 //   第 1 轮（provider 层代答，durable/generation-params.ts 的 prefill）：start_build（接入数据）——进入接入模式；
 //   第 2 轮：能确定地建出来的平台（Meta：标准只读动作 + 系统用户令牌）直接 save_integration——内置模板原样、只读，不出确认卡（乔布斯评审 P1-4，shared/connect-first.ts isStandardTemplateSave）；
 //   第 3 轮：一段固定的说明——停在只有人能做的那一步（卡片上「去连接」填令牌），「上传表格」只作为次要的一句，不反问。
@@ -30,6 +30,8 @@ const warn = (what: string, e: unknown) => console.warn(`[connect-first] ${what}
 export type ConnectPlan = {
   runId: string;
   input: string;
+  /** data：问到这个平台的数（收尾说接好后把这句答完）；connect：要接这个平台（收尾说接好后就能问） */
+  asked?: "data" | "connect";
   platform: StandardPlatform;
   label: string;
   /** start_build 的种类：Ptengine 走 MCP，其余是系统集成 */
@@ -90,8 +92,9 @@ async function decide(rec: RunRecord, content: unknown, tools: ReadonlySet<strin
   const missing = new Set((await platformStatus(tc)).missing.map((p) => p.standard).filter(Boolean));
   if (!named.some((p) => missing.has(p))) return null;
   const { submitIntent } = await import("./decide/submit.ts");
-  const platform = connectFirstPlatform(await submitIntent(tc));
-  if (!platform || !missing.has(platform)) return null;
+  const want = connectFirstPlatform(await submitIntent(tc), text);
+  if (!want || !missing.has(want.platform)) return null;
+  const platform = want.platform;
   const kind = platform === "ptengine" ? "mcp" : "integration";
   if (!buildKindsFor(rec.ctx.role).includes(kind)) return null;
   // 这个平台在空间里没有可用的集成：没有集成，或者只有草稿 / 没连上 / 授权失效的（r13）
@@ -126,6 +129,7 @@ async function decide(rec: RunRecord, content: unknown, tools: ReadonlySet<strin
   return {
     runId: rec.runId,
     input: text,
+    asked: want.asked,
     platform,
     label: platformLabel(platform, platform),
     kind,
@@ -180,20 +184,28 @@ type Msg = { role?: string; content?: unknown; toolCallId?: string; isError?: bo
 const msgText = (c: unknown): string => (typeof c === "string" ? c : Array.isArray(c) ? c.map((b: { type?: string; text?: string }) => (b?.type === "text" ? (b.text ?? "") : "")).join("") : "");
 const callsOf = (m: Msg): { id?: string; name?: string }[] => (m.role === "assistant" && Array.isArray(m.content) ? (m.content as { type?: string; id?: string; name?: string }[]).filter((b) => b?.type === "toolCall") : []);
 
-/** 收尾那段话（按界面语言）：停在人要做的那一步；「上传表格」只作为次要的一句 */
-export function connectFinalText(plan: Pick<ConnectPlan, "label" | "input" | "locale">, approved: boolean, name: string): string {
-  const p = { platform: plan.label, name };
+/** 收尾那段话（按界面语言）：停在人要做的那一步；「上传表格」只作为次要的一句。问数时说接好后把原问题答完，要接时说接好后就能问 */
+export function connectFinalText(plan: Pick<ConnectPlan, "label" | "input" | "locale" | "asked">, approved: boolean, name: string): string {
+  const p = { platform: plan.label, name, question: plan.input.trim().slice(0, 80) };
+  if (plan.asked === "connect")
+    return approved
+      ? translate(plan.locale, msg("「{name}」建好了，只差你来做一步：在上面的卡片上点「去连接」，填 {platform} 的访问令牌（系统用户令牌、只读权限就够；只在集成页面里填，我看不到）。接好后就能直接问 {platform} 的数了。\n\n手上只有花费表的话，也可以先在输入框上传表格，我按表算。"), p)
+      : translate(plan.locale, msg("好，先不接 {platform}。之后想接时说一声就行；手上有花费表的话，也可以在输入框上传，我按表算。"), p);
   return approved
-    ? translate(plan.locale, msg("「{name}」建好了，只差你来做一步：在上面的卡片上点「去连接」，填 {platform} 的访问令牌（系统用户令牌、只读权限就够；只在集成页面里填，我看不到）。接好后就能直接问 {platform} 的数了。\n\n手上只有花费表的话，也可以先在输入框上传表格，我按表算。"), p)
-    : translate(plan.locale, msg("好，先不接 {platform}。之后想接时说一声就行；手上有花费表的话，也可以在输入框上传，我按表算。"), p);
+    ? translate(plan.locale, msg("「{name}」建好了，只差你来做一步：在上面的卡片上点「去连接」，填 {platform} 的访问令牌（系统用户令牌、只读权限就够；只在集成页面里填，我看不到）。接好后我会直接把「{question}」答完。\n\n手上只有花费表的话，也可以先在输入框上传表格，我按表算。"), p)
+    : translate(plan.locale, msg("好，先不接 {platform}。「{question}」要 {platform} 的数据：之后想接时说一声就行；手上有花费表的话，也可以在输入框上传，我按表算。"), p);
 }
 
 /** 复用已有集成时的收尾（按界面语言）：停在「去连接」填令牌 / 重新授权那一步 */
-export function connectReuseText(plan: Pick<ConnectPlan, "label" | "input" | "locale">, reuse: NonNullable<ConnectPlan["reuse"]>): string {
-  const p = { platform: plan.label, name: reuse.name };
+export function connectReuseText(plan: Pick<ConnectPlan, "label" | "input" | "locale" | "asked">, reuse: NonNullable<ConnectPlan["reuse"]>): string {
+  const p = { platform: plan.label, name: reuse.name, question: plan.input.trim().slice(0, 80) };
+  if (plan.asked === "connect")
+    return reuse.reauth
+      ? translate(plan.locale, msg("「{name}」的授权失效了：在上面的卡片上点「去连接」，重新填一份 {platform} 的访问令牌（或重新授权）。接好后就能接着问 {platform} 的数了。"), p)
+      : translate(plan.locale, msg("工作空间里已经有「{name}」，只是还没连上，我接着用它：在上面的卡片上点「去连接」，填 {platform} 的访问令牌（系统用户令牌、只读权限就够；只在集成页面里填，我看不到）。填好、试调用通过会自动发布，接好后就能直接问 {platform} 的数了。\n\n手上只有花费表的话，也可以先在输入框上传表格，我按表算。"), p);
   return reuse.reauth
-    ? translate(plan.locale, msg("「{name}」的授权失效了：在上面的卡片上点「去连接」，重新填一份 {platform} 的访问令牌（或重新授权）。接好后就能接着问 {platform} 的数了。"), p)
-    : translate(plan.locale, msg("工作空间里已经有「{name}」，只是还没连上，我接着用它：在上面的卡片上点「去连接」，填 {platform} 的访问令牌（系统用户令牌、只读权限就够；只在集成页面里填，我看不到）。填好、试调用通过会自动发布，接好后就能直接问 {platform} 的数了。\n\n手上只有花费表的话，也可以先在输入框上传表格，我按表算。"), p);
+    ? translate(plan.locale, msg("「{name}」的授权失效了：在上面的卡片上点「去连接」，重新填一份 {platform} 的访问令牌（或重新授权）。接好后我会直接把「{question}」答完。"), p)
+    : translate(plan.locale, msg("工作空间里已经有「{name}」，只是还没连上，我接着用它：在上面的卡片上点「去连接」，填 {platform} 的访问令牌（系统用户令牌、只读权限就够；只在集成页面里填，我看不到）。填好、试调用通过会自动发布，接好后我会直接把「{question}」答完。\n\n手上只有花费表的话，也可以先在输入框上传表格，我按表算。"), p);
 }
 
 /**

@@ -43,9 +43,10 @@ export const OFF = Number.POSITIVE_INFINITY;
  *   - connect_platform 0.85：0.8 时「Meta」一个词会被判成要接 Meta（i64），0.85 起 176/176；
  *   - ask_data / ask_definition 0.9：0.6 时「分别看三个平台再各给建议」判成问数、「ROAS」一个词判成问定义；
  *   - automation:schedule 0.95：再低就把「建一个每天盯花费的场景」判成定时自动化（i16、i18，稳定性 ML-build 的病因之一）；
- *   - build:ontology 0.7；wish 0.8（问一次做成哪一种：模糊的搭建愿望也算对，闲聊不算）；
- *   - build:app、chat：OFF。build:app 把「建一个每天盯花费和 ROAS 的场景」判成应用（0.9 以上仍有 3 次，就是 ML-build 误入应用），
- *     开了会把场景搭建带进应用；chat 把「今天怎么样」判成闲聊，又没有用处。
+ *   - wish 0.8（问一次做成哪一种：模糊的搭建愿望也算对，闲聊不算）；
+ *   - build:*、chat：OFF。build:app 把「建一个每天盯花费和 ROAS 的场景」判成应用（0.9 以上仍有 3 次，就是 ML-build 误入应用），
+ *     build:ontology 召回只有 9/120；协调方裁定（WP13）：搭建先只走中英日快路 + 主模型，按 INTENT_CLASSES_NEXT 改写提问、
+ *     能跑真实意图判断时重评（run-decide.ts --intent-prompt next）再开。chat 把「今天怎么样」判成闲聊，又没有用处。
  */
 export const INTENT_THRESHOLDS: Record<string, number> = {
   default: 0.6,
@@ -53,8 +54,10 @@ export const INTENT_THRESHOLDS: Record<string, number> = {
   ask_data: 0.9,
   ask_definition: 0.9,
   "automation:schedule": 0.95,
-  "build:ontology": 0.7,
+  "build:ontology": OFF,
   "build:app": OFF,
+  "build:agent": OFF,
+  "build:integration": OFF,
   chat: OFF,
   wish: 0.8,
 };
@@ -62,8 +65,23 @@ export const intentThreshold = (c: string): number => INTENT_THRESHOLDS[c] ?? IN
 
 export type IntentInput = { message: string };
 
-export function intentPrompt(message: string): ClassifierContext {
-  return { state: { message: message.slice(0, MESSAGE_MAX) }, questions: { intent: { type: "choice", instructions: INTENT_INSTRUCTIONS, criteria: INTENT_CLASSES } } };
+/**
+ * 改写中的提问（还没上线，只给评估用：run-decide.ts --intent-prompt next）。病因：「建一个每天盯花费和 ROAS 的场景」被判成应用 / 定时自动化，
+ * 「场景」在别的语言里（escenario、Szenario、시나리오……）是这个产品的专门说法——场景本体，不是界面。改法：build:ontology 写明「场景」任何语言都算、
+ * 每天看数也算；build:app 只在说了要一个界面（看板、页面、表单、小工具）时；automation:schedule 只在要助手自己定时去做并发结果时；
+ * build:integration 不含「用已经接好的数据」。类别名不变，阈值重评后再定。
+ */
+export const INTENT_CLASSES_NEXT: Record<string, string> = {
+  ...INTENT_CLASSES,
+  "build:ontology":
+    "Wants a scenario (in any language: scenario, escenario, Szenario, scénario, cenário, シナリオ, 시나리오, 场景…) or an ontology / data model set up, so the assistant understands a business area — its objects, groupings and metric definitions. Still this class when the scenario is meant for watching numbers every day, and when it uses data that is already connected",
+  "build:app": "Wants a user interface built that people open and click: a dashboard, report page, form or small tool. Only when they ask for such a screen; a 'scenario' is not an app",
+  "automation:schedule": "Wants the assistant itself to do a task on a schedule and deliver the result (e.g. 'send me the report every Monday'); not when building a scenario or dashboard that shows daily numbers",
+  "build:integration": "Wants their own system / API / MCP server / data source connected (not a standard ad-platform login, and not just using data that is already connected)",
+};
+
+export function intentPrompt(message: string, o: { next?: boolean } = {}): ClassifierContext {
+  return { state: { message: message.slice(0, MESSAGE_MAX) }, questions: { intent: { type: "choice", instructions: INTENT_INSTRUCTIONS, criteria: o.next ? INTENT_CLASSES_NEXT : INTENT_CLASSES } } };
 }
 
 export function readIntent(result: ClassifierResult): { value: IntentClass; p: number } | null {

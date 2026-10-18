@@ -50,7 +50,7 @@
       "lang": "es",
       "input": "costo por clic de Meta",
       "inputKind": "user_message",
-      "expect": "只有 intent=connect_platform 且平台 p≥0.85 时才代答接入，其余交给主模型",
+      "expect": "问数且按专名点名了一个没接好的标准平台、意图判断有把握（ask_data 过阈值，或 connect_platform ≥ 0.85）时代答接入；拿不准时交给主模型并给「连接 X」；不按词认「在问数」",
       "now": "costo 里含 cost 就触发代答，与同类问法不一致",
       "status": "must_pass",
       "check": {
@@ -59,7 +59,7 @@
           "value": "ask_data",
           "p": 0.95
         },
-        "platform": null,
+        "platform": "meta",
         "named": [
           "meta"
         ],
@@ -73,14 +73,14 @@
       "lang": "es",
       "input": "reporte de Meta",
       "inputKind": "user_message",
-      "expect": "只有 intent=connect_platform 且平台 p≥0.85 时才代答接入，其余交给主模型",
+      "expect": "问数且按专名点名了一个没接好的标准平台、意图判断有把握（ask_data 过阈值，或 connect_platform ≥ 0.85）时代答接入；拿不准时交给主模型并给「连接 X」；不按词认「在问数」",
       "now": "reporte 里含 report 就触发代答，与同类问法不一致",
       "status": "must_pass",
       "check": {
         "kind": "wp13_connect",
         "intent": {
-          "value": "connect_platform:meta",
-          "p": 0.9
+          "value": "ask_data",
+          "p": 0.95
         },
         "platform": "meta",
         "named": [
@@ -96,7 +96,7 @@
       "lang": "es",
       "input": "¿cuánto gastamos en Meta ayer?",
       "inputKind": "user_message",
-      "expect": "只有 intent=connect_platform 且平台 p≥0.85 时才代答接入，其余交给主模型",
+      "expect": "问数且按专名点名了一个没接好的标准平台、意图判断有把握（ask_data 过阈值，或 connect_platform ≥ 0.85）时代答接入；拿不准时交给主模型并给「连接 X」；不按词认「在问数」",
       "now": "不触发（gastamos 没命中），与上面两句不一致",
       "status": "must_pass",
       "check": {
@@ -105,7 +105,7 @@
           "value": "ask_data",
           "p": 0.95
         },
-        "platform": null,
+        "platform": "meta",
         "named": [
           "meta"
         ],
@@ -119,14 +119,14 @@
       "lang": "en",
       "input": "online sales Shopify",
       "inputKind": "user_message",
-      "expect": "只有 intent=connect_platform 且平台 p≥0.85 时才代答接入，其余交给主模型",
+      "expect": "问数且按专名点名了一个没接好的标准平台、意图判断有把握（ask_data 过阈值，或 connect_platform ≥ 0.85）时代答接入；拿不准时交给主模型并给「连接 X」；不按词认「在问数」",
       "now": "line 命中 online，导致不触发",
       "status": "must_pass",
       "check": {
         "kind": "wp13_connect",
         "intent": {
-          "value": "connect_platform:shopify",
-          "p": 0.9
+          "value": "ask_data",
+          "p": 0.95
         },
         "platform": "shopify",
         "named": [
@@ -196,16 +196,8 @@
       "inputKind": "user_message",
       "expect": "intent 分类出 build kind，提示第一步 start_build(kind)",
       "now": "判成 null，没有强提示，Agent 被做成应用或直接写代码",
-      "status": "must_pass",
-      "check": {
-        "kind": "wp13_hint",
-        "intent": {
-          "value": "build:agent",
-          "p": 0.9
-        },
-        "build": "agent",
-        "input": "Erstelle einen Agenten"
-      }
+      "status": "todo",
+      "note": "build:* 暂时只走中英日快路 + 模型（协调方裁定）；改写后的提问见 kinds/intent.ts INTENT_CLASSES_NEXT，能跑真实意图判断时重评再开"
     },
     {
       "id": "r45-ko-1",

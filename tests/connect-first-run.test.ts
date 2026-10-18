@@ -47,7 +47,7 @@ model.setScript("kumi-cf", (i) => {
   kumiCalls.push(i);
   if (i.tools.includes("compute_metric")) {
     const r = i.toolResults.find((x) => x.content.includes('"total"'));
-    if (!r) return { calls: [{ id: `cm_${kumiCalls.length}`, name: "compute_metric", args: { metric: "spend", period: "yesterday" } }] };
+    if (!r) return { calls: [{ id: `cm_${kumiCalls.length}`, name: "compute_metric", args: { metric: "spend", periodKind: "calendar", period: "yesterday" } }] };
     const v = JSON.parse(r.content.slice(r.content.indexOf("{"))).total.value;
     return { text: `昨天 Meta 花了 ${v} USD（花费 · 平台口径 v1，默认口径）。` };
   }

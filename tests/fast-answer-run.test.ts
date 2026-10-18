@@ -104,7 +104,7 @@ test("认出来的单指标问题：头两轮系统代答（compute_metric → s
 
   // 原路径：模型自己用同样的参数调 compute_metric
   const slow = await ask("上周 Meta 的花费是多少？用一个数回答，不用卡片", (i) =>
-    i.toolResults.length ? { text: "好" } : { calls: [{ id: "m0", name: "compute_metric", args: { metric: "spend", period: "last_week", filters: { platform: "meta" } } }] },
+    i.toolResults.length ? { text: "好" } : { calls: [{ id: "m0", name: "compute_metric", args: { metric: "spend", periodKind: "calendar", period: "last_week", filters: { platform: "meta" } } }] },
   );
   assert.equal(slow.seen[0].toolResults.length, 0, "原路径没有代答");
   const base = jsonOf(slow.seen.at(-1)!.toolResults[0].content);

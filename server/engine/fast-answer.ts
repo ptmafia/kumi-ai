@@ -21,7 +21,7 @@ import { isKumiConfig } from "../../shared/assistant.ts";
 import { platformLabel } from "../../shared/ontology/labels.ts";
 import { splitUserContent } from "../../shared/references.ts";
 import { displayName, termIn, translateTerms, type TermLang } from "../../shared/ontology/term-dictionary.ts";
-import { dateSpan, FAST_ANSWER_EVENT, fastNextSteps, periodPhrase, recognizeFastQuestion, type FastAnswerInfo, type FastMetricEntry, type FastNextStep, type FastOption, type FastPeriod } from "../../shared/fast-answer.ts";
+import { dateSpan, FAST_ANSWER_EVENT, fastNextSteps, periodPhrase, recognizeFastQuestion, termSpans, type FastAnswerInfo, type FastMetricEntry, type FastNextStep, type FastOption, type FastPeriod } from "../../shared/fast-answer.ts";
 import type { OntologyRuntime, RuntimeMetric } from "../ontology/runtime.ts";
 
 const warn = (what: string, e: unknown) => console.warn(`[fast-answer] ${what}：` + (e instanceof Error ? e.message : String(e)));
@@ -72,16 +72,38 @@ const available = (m: RuntimeMetric) => !(m.def.availability && m.def.availabili
 const PAREN = /^(.*?)[（(]([^（）()]+)[）)]\s*$/;
 const baseTitle = (t: string) => (PAREN.exec(t)?.[1] ?? t).trim();
 
-/** 口径的叫法（原样，不规范化：识别规则自己按整词 / 逐字认）：口径名、全名与英日写法，加上「平台口径」「归因口径」的常见说法（与 basis.ts 的 variantForms 同一批） */
-function qualifierTerms(label: string, title: string): string[] {
+/** 一个口径自己的叫法（原样，不规范化：识别规则自己按整词 / 逐字认）：口径名、全名与英日写法，加上「平台口径」「归因口径」的常见说法 */
+function ownQualifierTerms(label: string, title: string): string[] {
   const out = [label, title, translateTerms(label, "en"), translateTerms(label, "ja")];
   // i18n-ignore：按用户的话认口径（三语）
-  if (/平台/.test(label)) out.push("platform-reported", "platform reported", "platform basis", "プラットフォーム基準", "媒体基準");
+  if (/平台/.test(label)) out.push("平台 ROAS", "platform roas", "platform-reported", "platform reported", "platform basis", "プラットフォーム基準", "媒体基準");
   // i18n-ignore：同上
-  if (/归因/.test(label)) out.push("attributed", "attribution", "アトリビューション");
-  // i18n-ignore：同上
-  out.push("口径", "basis", "基準");
+  if (/归因/.test(label)) out.push("归因 ROAS", "attributed", "attribution", "アトリビューション", "帰属");
   return out.filter((x) => !!x && x.trim().length >= 2);
+}
+
+/** 口径族的全部叫法（识别时这些字算这句话的一部分）：各口径自己的叫法，加上「口径」这类泛称 */
+function qualifierTerms(label: string, title: string): string[] {
+  // i18n-ignore：按用户的话认口径（三语）（快路：没命中只会变慢，交给模型照常做）
+  return [...ownQualifierTerms(label, title), "口径", "basis", "基準"];
+}
+
+/**
+ * 快速通道 / 推测取数自己认口径（快路，审计 #80 的「快速通道仍按快路保留」）：这句话里原样出现了族里恰好一个口径自己的叫法（「平台口径」「platform-reported」）时，
+ * 返回那个口径和说到它的那几个字（代答的 compute_metric 写进 basis / basisQuote，和模型声明走同一道口径闸）。认不出返回 null——交给模型声明或先问，不当成「没指明」。
+ */
+export function fastBasisOf(text: string, fam: { variants: { name: string; label: string; title: string }[] }, rt?: Pick<OntologyRuntime, "metrics">): { metric: string; quote: string } | null {
+  const t = String(text ?? "").normalize("NFKC").toLowerCase();
+  const hits: { metric: string; quote: string }[] = [];
+  // 只属于这个口径的同义词（「平台 ROAS」「归因 ROAS」）也算它自己的叫法；几个口径共有的（「ROAS」）不算
+  const syn = (name: string) => (rt?.metrics.get(name)?.def.synonyms ?? []) as string[];
+  const shared = new Set(fam.variants.flatMap((v) => fam.variants.filter((o) => o.name !== v.name).flatMap((o) => syn(o.name))).map((x) => x.trim().toLowerCase()));
+  for (const v of fam.variants) {
+    const own = syn(v.name).filter((x) => !shared.has(x.trim().toLowerCase()));
+    const span = [...ownQualifierTerms(v.label, v.title), ...own].flatMap((q) => termSpans(t, q))[0];
+    if (span) hits.push({ metric: v.name, quote: t.slice(span.from, span.to) });
+  }
+  return hits.length === 1 ? hits[0] : null;
 }
 
 /** 公共本体的指标目录（给识别规则）：叫法 = 标题、标题主干、同义词、译名；口径的叫法；能筛的单选维度选项 */
@@ -178,28 +200,29 @@ async function decide(rec: RunRecord, content: unknown, tools: ReadonlySet<strin
   const basis = await import("../ontology/basis.ts");
   const inputs = await basis.basisInputs(tc);
   if (needsSceneAsk({ ...tc, userText: text }, inputs.questions)) return skip("scene_ask");
-  // 隐藏提示会要求先问口径（与 intent-hints.ts 同一个判断：候选场景 + 公共本体，没有候选时看全部）：照原路径先问
-  const { candidateScenes, docIntent } = await import("../ontology/scene-ask.ts");
-  const cands = candidateScenes({ ...tc, userText: text });
-  const ids = cands.length ? new Set([...cands.map((e) => e.id), core.id]) : undefined;
-  if (!docIntent(text) && basis.unresolvedFamilies(full, text, inputs, ids).length) return skip("basis_ask");
-  // 个人记忆里定义过这句话里的叫法、或有写数的要求：按记忆答要模型拿主意
-  // （按写入时声明的结构判断：定义的说法出现在这句话里，或有写数要求——系统代答的模板不会换单位）
-  const { memoryEntriesFor, memoryDefinitions, memoryFormatRules } = await import("./intent-hints.ts");
-  const memories = await memoryEntriesFor(tc, rec.agent);
-  if (memoryDefinitions(memories, text).length || memoryFormatRules(memories, text).length) return skip("memory");
-
-  // 指标：一个、不在口径族里；或同一族、话里（或本会话的选择、个人记忆）定了一个口径
+  // 指标：一个、不在口径族里；或同一族、话里原样说了其中一个口径（快路认，代答时写进 basis / basisQuote），或本会话的选择、个人记忆定了一个口径
   let name: string | null = null;
+  let said: { metric: string; quote: string } | null = null;
   const fams = new Set(r.metrics.map((n) => basis.familyOf(rt, n)?.key ?? `one:${n}`));
   if (fams.size !== 1) return skip("families");
   const fam = basis.familyOf(rt, r.metrics[0]);
   if (!fam) name = r.metrics.length === 1 ? r.metrics[0] : null;
   else {
-    const res = basis.resolveBasis(rt, fam, { text, questions: inputs.questions, memories: inputs.memories });
-    if (res?.kind === "said" && res.metrics.length === 1) name = res.metrics[0];
+    said = fastBasisOf(text, fam, rt);
+    const res = said ? null : basis.resolveBasis(rt, fam, { questions: inputs.questions, memories: inputs.memories });
+    if (said) name = said.metric;
     else if (res?.kind === "answered" || res?.kind === "memory") name = res.metric;
   }
+  // 隐藏提示会要求先问口径（与 intent-hints.ts 同一个判断：候选场景 + 公共本体，没有候选时看全部）：照原路径先问；快路自己认出口径的那个族不算
+  const { candidateScenes, docIntent } = await import("../ontology/scene-ask.ts");
+  const cands = candidateScenes({ ...tc, userText: text });
+  const ids = cands.length ? new Set([...cands.map((e) => e.id), core.id]) : undefined;
+  if (!docIntent(text) && basis.unresolvedFamilies(full, text, inputs, ids, said ? new Set([said.metric]) : undefined).length) return skip("basis_ask");
+  // 个人记忆里定义过这句话里的叫法、或有写数的要求：按记忆答要模型拿主意
+  // （按写入时声明的结构判断：定义的说法出现在这句话里，或有写数要求——系统代答的模板不会换单位）
+  const { memoryEntriesFor, memoryDefinitions, memoryFormatRules } = await import("./intent-hints.ts");
+  const memories = await memoryEntriesFor(tc, rec.agent);
+  if (memoryDefinitions(memories, text).length || memoryFormatRules(memories, text).length) return skip("memory");
   const m = name ? metrics.get(name) : undefined;
   if (!m) return skip("ambiguous_metric");
   const { periodApplies } = await import("../ontology/trust.ts");
@@ -211,7 +234,17 @@ async function decide(rec: RunRecord, content: unknown, tools: ReadonlySet<strin
   // 卡片标题、项名用正文同一个叫法（没有别的口径时不带「（平台口径）」，乔布斯评审 P2-1）
   const { plainMetricTitle } = await import("../ontology/answer-text.ts");
   const title = displayName(plainMetricTitle(rt, m.name) ?? m.def.title, lang);
-  const args: Record<string, unknown> = { metric: m.name, period: r.period, ...(r.filter ? { filters: { [r.filter.dimension]: r.filter.value } } : {}), ...(scope ? { ontology: scope } : {}) };
+  // 代答的调用和模型自己调用一样写声明字段（服务端从识别结果确定写出，模型不用多写）：期间性质与用户的说法、认出的口径与原话
+  const { periodKindOfPreset } = await import("../ontology/fetch-declared.ts");
+  const args: Record<string, unknown> = {
+    metric: m.name,
+    period: r.period,
+    periodKind: periodKindOfPreset(r.period) ?? "calendar",
+    periodQuote: r.periodText,
+    ...(said ? { basis: said.metric, basisQuote: said.quote } : {}),
+    ...(r.filter ? { filters: { [r.filter.dimension]: r.filter.value } } : {}),
+    ...(scope ? { ontology: scope } : {}),
+  };
   const startedAt = await runStartedAt(rec);
   return {
     runId: rec.runId,

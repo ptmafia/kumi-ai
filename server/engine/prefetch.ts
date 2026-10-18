@@ -119,17 +119,22 @@ export const coolingDown = (ws: string, now = Date.now()) => (cooling.get(ws) ??
 
 // ---------------------------------------------------------------- 同一个需求的键
 
-/** 这次计算在数据上要的是什么：指标全名、解析后的日期、筛选、是否按天、对比（分组到对象、排序、条数不影响取数） */
-export async function demandKey(rt: OntologyRuntime, args: Pick<MetricArgs, "metric" | "period" | "filters" | "groupBy" | "grain" | "compare">): Promise<string | null> {
+/**
+ * 这次计算在数据上要的是什么：指标全名（声明了一个口径 basis 时就是那个口径）、解析后的日期、筛选（含声明的 featured）、同名几件都算（scope）、
+ * 是否按天、对比。分组到对象、排序、条数、期间性质与用户的说法（periodKind / periodQuote）、分子分母（part）、阈值（threshold）不影响取数，不进键——
+ * 模型写了这些声明时仍命中按同一份数据做的推测。
+ */
+export async function demandKey(rt: OntologyRuntime, args: Pick<MetricArgs, "metric" | "period" | "filters" | "groupBy" | "grain" | "compare" | "scope"> & { basis?: unknown }): Promise<string | null> {
   try {
     const { findMetric } = await import("../ontology/metrics.ts");
-    const m = findMetric(rt, args.metric);
+    const one = typeof args.basis === "string" ? (() => { try { return findMetric(rt, args.basis as string); } catch { return null; } })() : null;
+    const m = one ?? findMetric(rt, args.metric);
     let period = args.period as unknown;
     if (typeof period === "string" && period.trim().startsWith("{")) period = JSON.parse(period);
     const tz = m.def.timezone || rt.settings.timezone || "UTC";
     const range = resolvePeriod(period as never, tz, Date.now(), { weekStart: rt.settings.weekStart });
     const byDay = !!args.grain || (args.groupBy ?? []).includes("date");
-    return stableJson({ m: m.name, from: range.from, to: range.to, f: args.filters ?? {}, d: byDay, c: args.compare ?? null });
+    return stableJson({ m: m.name, from: range.from, to: range.to, f: args.filters ?? {}, d: byDay, c: args.compare ?? null, ...(args.scope === "all_variants" ? { s: args.scope } : {}) });
   } catch {
     return null;
   }
@@ -302,7 +307,15 @@ export async function planSpeculation(rec: RunRecord, content: unknown, tools: R
   if (scene.needsSceneAsk({ ...tc, userText: text }, inputs.questions)) return skip("scene_ask");
   const cands = scene.candidateScenes({ ...tc, userText: text });
   const ids = cands.length ? new Set([...cands.map((e) => e.id), core.id]) : undefined;
-  if (!scene.docIntent(text) && basis.unresolvedFamilies(tc.ontology, text, inputs, ids).length) return skip("basis_ask");
+  // 口径：这句话里原样说了族里恰好一个口径（快路，和快速通道同一个认法）就推测那个；会话的选择、个人记忆也能定；都定不了的族要先问，不推测
+  const { fastBasisOf } = await import("./fast-answer.ts");
+  const saidBasis = new Map<string, string>();
+  for (const n of r.metrics) {
+    const fam = basis.familyOf(rt, n);
+    const hit = fam && !saidBasis.has(fam.key) ? fastBasisOf(text, fam, rt) : null;
+    if (fam && hit) saidBasis.set(fam.key, hit.metric);
+  }
+  if (!scene.docIntent(text) && basis.unresolvedFamilies(tc.ontology, text, inputs, ids, new Set(saidBasis.values())).length) return skip("basis_ask");
   const hints = await import("./intent-hints.ts");
   if (hints.memoryDefinitions(await hints.memoryEntriesFor(tc, rec.agent), text).length) return skip("memory");
   if ((await hints.missingPlatforms(tc, text)).length) return skip("missing_platform");
@@ -320,9 +333,13 @@ export async function planSpeculation(rec: RunRecord, content: unknown, tools: R
       names.push(n);
       continue;
     }
-    const res = basis.resolveBasis(rt, fam, { text, questions: inputs.questions, memories: inputs.memories });
-    if (res?.kind === "said" && res.metrics.length === 1) names.push(res.metrics[0]);
-    else if (res?.kind === "answered" || res?.kind === "memory") names.push(res.metric);
+    const said = saidBasis.get(fam.key);
+    if (said) {
+      names.push(said);
+      continue;
+    }
+    const res = basis.resolveBasis(rt, fam, { questions: inputs.questions, memories: inputs.memories });
+    if (res?.kind === "answered" || res?.kind === "memory") names.push(res.metric);
   }
   if (!names.length) return skip("ambiguous_metric");
   const { periodApplies } = await import("../ontology/trust.ts");
@@ -409,7 +426,8 @@ export async function prefetchFastNext(plan: { runId: string; args: Record<strin
     if (!rec) return 0;
     const base = await coreRuntime(rec);
     if (!base) return 0;
-    const args = plan.args as unknown as MetricArgs;
+    // 代答时写的声明（期间性质、用户的说法、口径原话）只管那一次；下一步可能换期间（「最近 7 天每天」），不带上，免得和新期间对不上被退回
+    const { periodKind: _k, periodQuote: _q, basisQuote: _b, ...args } = plan.args as unknown as MetricArgs & { basisQuote?: unknown };
     const steps: MetricArgs[] = [];
     const dim = await objectDimension(base.rt, String(args.metric));
     if (dim && dim !== plan.filter?.dimension) steps.push({ ...args, groupBy: [dim] });

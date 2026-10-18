@@ -181,16 +181,18 @@ test(
 );
 
 test(
-  "复测 P1-5：用户说「上周」、模型传了 last_7_days → 按上一个自然周算并写明日期；用户说「最近 7 天」时照旧；排名截断处并列时 answerNotes 要求说明并列",
+  "复测 P1-5 / 审计 #59：「上周」由模型声明 periodKind: calendar——传了 last_7_days 就退回（服务端不再按原话改期间）；last_week 按自然周算并写明日期；滚动 7 天照旧；排名截断处并列时 answerNotes 要求说明并列",
   withEnv({}, async () => {
     const { resolvePeriod } = await import("../shared/ontology/time.ts");
     const tz = rt.settings.timezone || "UTC";
     const week = resolvePeriod("last_week", tz);
-    const out: any = await metricResult(ctx, rt, { metric: "platform_roas", period: "last_7_days", groupBy: ["campaign"], order: "asc", limit: 3 } as any, { userText: "上周 ROAS 最差的 3 个活动是哪些？" });
+    await assert.rejects(metricResult(ctx, rt, { metric: "platform_roas", period: "last_7_days", periodKind: "calendar", groupBy: ["campaign"], order: "asc", limit: 3 } as any, { userText: "지난주 ROAS가 가장 낮은 캠페인 3개" }), /periodKind \(mismatch\)[\s\S]*last_week/);
+    const out: any = await metricResult(ctx, rt, { metric: "platform_roas", period: "last_week", periodKind: "calendar", groupBy: ["campaign"], order: "asc", limit: 3 } as any, { userText: "지난주 ROAS가 가장 낮은 캠페인 3개" });
     assert.deepEqual(out.period, week, "按自然周");
-    assert.ok(out.answerNotes.some((n: string) => n.includes("自然周") && n.includes(week.from) && n.includes("已从最近 7 天改成上一个自然周")), out.answerNotes.join("\n"));
-    const rolling: any = await metricResult(ctx, rt, { metric: "platform_roas", period: "last_7_days" } as any, { userText: "上周到现在，最近 7 天的 ROAS" });
-    assert.deepEqual(rolling.period, resolvePeriod("last_7_days", tz), "说了最近 7 天就按滚动 7 天");
+    assert.ok(out.answerNotes.some((n: string) => n.includes("自然周") && n.includes(week.from)), out.answerNotes.join("\n"));
+    // 原话里写了「上周」、模型传了最近 7 天（没声明 periodKind）：照模型传的算，不再猜
+    const rolling: any = await metricResult(ctx, rt, { metric: "platform_roas", period: "last_7_days" } as any, { userText: "上周 ROAS 最差的 3 个活动是哪些？" });
+    assert.deepEqual(rolling.period, resolvePeriod("last_7_days", tz), "不按原话改期间");
   }),
 );
 

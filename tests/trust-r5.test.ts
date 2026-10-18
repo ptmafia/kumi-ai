@@ -89,7 +89,7 @@ test("q8 行的日期写对了（引用对上日期的行）：不报；行名�
   const args = structuredClone(finalCard().args);
   const days = ["2026-10-05", "2026-10-06", "2026-10-07", "2026-10-08", "2026-10-09", "2026-10-10", "2026-10-11"];
   // 改成引用一次覆盖整周的计算：按日期对上的行
-  const full: Step = { id: "full", name: "compute_metric", args: {}, text: JSON.stringify({ ...json(R5.q8.steps.find((s) => s.id === PATCH)!.text), period: { from: "2026-10-05", to: "2026-10-11" }, rows: days.map((d) => ({ group: { date: d }, value: 2 })) }) };
+  const full: Step = { id: "full", name: "compute_metric", args: {}, text: JSON.stringify({ ...json(R5.q8.steps.find((s) => s.id === PATCH)!.text), periodKind: "calendar", period: { from: "2026-10-05", to: "2026-10-11" }, rows: days.map((d) => ({ group: { date: d }, value: 2 })) }) };
   args.data.rows.forEach((r: any, i: number) => (r.lastweek = { $ref: `full#/rows/${i}/value` }));
   const lookup = (id: string) => (id === "full" ? { stepId: id, label: "", tool: "compute_metric", ok: true, value: json(full.text), text: full.text! } : lookupOf("q8")(id));
   assert.deepEqual(rowDateProblems(spec(args), lookup), []);

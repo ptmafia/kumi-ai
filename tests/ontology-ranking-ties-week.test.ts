@@ -4,7 +4,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { rankRows } from "../server/ontology/metrics.ts";
-import { resolvePeriod, weekWordOf } from "../shared/ontology/time.ts";
+import { resolvePeriod } from "../shared/ontology/time.ts";
+import { fetchDeclaredErrors } from "../server/ontology/fetch-declared.ts";
 
 test("rankRows：截断处有并列时给出 ties（一共几个、列了几个、从第几名起）；同值按分母（花费）从大到小", () => {
   const rows = [
@@ -41,8 +42,9 @@ test("resolvePeriod：上周 = 上一个自然周（默认周一起，可设周�
   assert.deepEqual(resolvePeriod("last_week", "Asia/Shanghai", Date.parse("2026-10-11T20:00:00Z")), { from: "2026-10-05", to: "2026-10-11" });
 });
 
-test("weekWordOf：认得「上周 / 本周」（三语），「最近 7 天」不算", () => {
-  for (const t of ["上周 ROAS 最差的 3 个活动是哪些？", "上个星期花了多少", "What was spend last week?", "先週の ROAS は？"]) assert.equal(weekWordOf(t), "last_week", t);
-  for (const t of ["本周花了多少", "this week so far", "今週の売上"]) assert.equal(weekWordOf(t), "this_week", t);
-  for (const t of ["最近 7 天每天的花费", "过去一周", "last 7 days"]) assert.equal(weekWordOf(t), null, t);
+test("「上周」：模型声明 periodKind（calendar）就要传 last_week，传了 last_7_days 退回；不再从原话里认「上周」（审计 #59）", () => {
+  assert.equal(fetchDeclaredErrors({ period: "last_7_days", periodKind: "calendar" })[0]?.code, "mismatch");
+  assert.deepEqual(fetchDeclaredErrors({ period: "last_week", periodKind: "calendar" }), []);
+  assert.deepEqual(fetchDeclaredErrors({ period: "last_7_days", periodKind: "rolling" }), []);
 });
+

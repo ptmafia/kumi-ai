@@ -123,14 +123,15 @@ test("比较里的阈值不是指标值（「ROAS（平台口径）连续低于 
   assert.equal(g.maskThresholds("ROAS（平台口径）2.45，花费 194,400"), "ROAS（平台口径）2.45，花费 194,400", "不是比较的数照旧");
 });
 
-test("compute_metric 的分组结果附按值从高到低的名单（byValue），问题里写了阈值时附阈值上下各几个（门槛 H01-2）；按时间拆的不排", async () => {
+test("compute_metric 的分组结果附按值从高到低的名单（byValue），声明了阈值（threshold）时附满足的个数与阈值上下各几个（门槛 H01-2；审计 #128 不再从问题文字里抽）；按时间拆的不排", async () => {
   const { metricResult } = await import("../server/ontology/tools.ts");
-  const r = (await metricResult(ctx, rt, { metric: "roas", groupBy: ["campaign"], period }, { userText: "ROAS 2.5 以上的活动有几个" })) as any;
+  const r = (await metricResult(ctx, rt, { metric: "roas", groupBy: ["campaign"], period, threshold: { cmp: "gte", value: 2.5 } }, { userText: "ROAS 2.5 이상인 캠페인은 몇 개?" })) as any;
   assert.deepEqual(r.byValue, [{ group: "Meta 1", value: 3 }, { group: "Google 1", value: 2 }]);
-  assert.deepEqual(r.thresholdCounts, [{ threshold: 2.5, atOrAbove: 1, below: 1 }]);
-  assert.ok(r.answerNotes.some((n: string) => n.includes("byValue")));
-  const plain = (await metricResult(ctx, rt, { metric: "roas", groupBy: ["campaign"], period }, { userText: "各活动 ROAS" })) as any;
-  assert.equal(plain.thresholdCounts, undefined, "问题里没有阈值");
+  assert.deepEqual(r.thresholdCounts, [{ threshold: 2.5, cmp: "gte", matching: 1, atOrAbove: 1, below: 1 }]);
+  assert.ok(r.answerNotes.some((n: string) => n.includes("thresholdCounts")));
+  const plain = (await metricResult(ctx, rt, { metric: "roas", groupBy: ["campaign"], period }, { userText: "ROAS 2.5 以上的活动有几个" })) as any;
+  assert.equal(plain.thresholdCounts, undefined, "没声明阈值：不从问题文字里抽");
+  assert.ok(plain.answerNotes.some((n: string) => n.includes("byValue")));
   assert.equal(plain.byValue.length, 2);
   const daily = (await metricResult(ctx, rt, { metric: "roas", groupBy: ["campaign"], grain: "day", period }, {})) as any;
   assert.equal(daily.byValue, undefined);
@@ -154,5 +155,19 @@ test("问的是比率指标的分子 / 分母（「转化价值」不是单独�
   assert.deepEqual(basis.measuresAsMetricParts(rt, "双 11 一共花费多少").map((p) => [p.measure, p.part]), [["花费", "denominator"]]);
   assert.deepEqual(basis.measuresAsMetricParts(rt, "双 11 的 ROAS 是多少"), [], "问的就是指标");
   const hint = basis.metricPartsHint(parts);
-  assert.match(hint, /「转化价值（平台口径）」[\s\S]*「ROAS」[\s\S]*numerator/);
+  assert.match(hint, /「转化价值（平台口径）」[\s\S]*「ROAS」[\s\S]*part: "numerator"[\s\S]*#\/part\/value/);
+  // 审计 #81：度量叫法的词典译名也认（快路）；别的语言认不出时模型照样声明 part
+  assert.deepEqual(basis.measuresAsMetricParts(rt, "conversion value for Double 11?").map((p) => [p.measure, p.part]), [["转化价值（平台口径）", "numerator"]]);
+  assert.deepEqual(basis.measuresAsMetricParts(rt, "더블 11 전환 가치는 얼마?"), []);
+});
+
+test("审计 #81：compute_metric 声明 part 取比率的分子 / 分母本身（「전환 가치는 얼마?」）：结果的 part.value 就是那一项", async () => {
+  const { metricResult } = await import("../server/ontology/tools.ts");
+  const r = (await metricResult(ctx, rt, { metric: "roas", period, part: "numerator" }, { userText: "전환 가치는 얼마?" })) as any;
+  assert.equal(r.part.name, "numerator");
+  assert.equal(r.part.value, r.total.numerator);
+  assert.match(r.part.title, /转化价值/);
+  assert.ok(r.answerNotes.some((n: string) => n.includes("#/part/value")));
+  const den = (await metricResult(ctx, rt, { metric: "roas", period, part: "denominator" }, {})) as any;
+  assert.equal(den.part.value, den.total.denominator);
 });

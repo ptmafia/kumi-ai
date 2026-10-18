@@ -266,7 +266,7 @@ test("严重 6：基准题评估用构建助手跑（没绑定本体），comput
   bench.setBenchmarkAgentResolver(async () => agentId);
   try {
     await bench.saveBenchmarkQuestions(owner as never, scenario, [{ id: "q_avg", input: "普通会员 9 月人均订单金额是多少", ontologyRefs: { types: [], metrics: ["avg_per_level_member"] }, expectedMetrics: [{ metric: "人均订单金额", period: "2026-09", value: 515.38 }] }]);
-    steps = [() => call("e_cm", "compute_metric", { metric: "人均订单金额", period: SEPT, filters: { [level]: "普通" } }), () => ({ text: "普通会员 9 月人均订单金额 ¥515.38" })];
+    steps = [() => call("e_cm", "compute_metric", { metric: "人均订单金额", periodKind: "calendar", period: SEPT, filters: { [level]: "普通" } }), () => ({ text: "普通会员 9 月人均订单金额 ¥515.38" })];
     const { evalRunId } = await bench.runBenchmark(owner as never, scenario, { draft: false });
     await evals._drainEvals(120_000);
     const row = await repo(EvalResults).findOneBy({ evalRunId });

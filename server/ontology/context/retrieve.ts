@@ -384,22 +384,22 @@ export function contextPeriod(rt: OntologyRuntime, p: Period | undefined, now = 
   return resolvePeriod(p, rt.settings.timezone || "UTC", now, { weekStart: rt.settings.weekStart });
 }
 
-/** 用户在说「主推」的那件（主推商品、主推款……）：同名候选要按团队记下的主推记录定 */
+/** 「主推」类背景信息类型的叫法（类型名 / 标题 / 同义词；按本体结构标记认留给 WP17）。不用来认用户的话 */
 const FEATURED = /主推|主打|推し|イチオシ|featured|hero product/i;
 
 /**
  * 同名候选分不出时，看团队记下的背景信息（本月主推、活动主推商品……，关联到这个类型、今天还在生效的）写的是哪一件：
- * 记录里写了某个候选的编号 / 链接名（「…（ブラック、リンク名 boots-reginapro-black）」）就选它。用户的话里提到「主推」才用。
+ * 记录里写了某个候选的编号 / 链接名（「…（ブラック、リンク名 boots-reginapro-black）」）就选它。只在 resolve_entity 声明了 featured: true 时调用
+ * （用户说的是主推那件，任何语言由模型声明；不再从原话里认「主推」，审计 #10）。
  * 只有一件对得上时返回它和引用；对不上、对上好几件都返回 null（照旧让用户选）
  */
 export async function featuredPick(
   ctx: Context,
   rt: OntologyRuntime,
   candidates: { _oid: string; type: string; title: string; detail?: Record<string, unknown> }[],
-  said: string,
   o: { now?: number } = {},
 ): Promise<{ oid: string; cite: string; parts: TrustRecord } | null> {
-  if (!FEATURED.test(said) || candidates.length < 2) return null;
+  if (candidates.length < 2) return null;
   const type = candidates[0].type;
   if (candidates.some((c) => c.type !== type)) return null;
   const tz = rt.settings.timezone || "UTC";
@@ -440,9 +440,6 @@ export function featuredTypes(rt: OntologyRuntime): RuntimeType[] {
     return [t.name, t.title, ...(t.synonyms ?? [])].some((w) => FEATURED.test(String(w ?? "")));
   });
 }
-
-/** 用户的话在说「主推」那件 */
-export const saysFeatured = (s: string) => FEATURED.test(s);
 
 /** 一条主推记录指向的对象 */
 /** parts：记录的业务字段（给界面写「按「本月主推」记录」，feat/trust-explain；不进给模型的结果） */

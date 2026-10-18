@@ -121,7 +121,7 @@ test("双 11 各渠道 ROAS：resolve_entity → compute_metric → show_card，
         await saveDraft(ctx, "core", { definition: def, expectedDraftHash: cur.data.draftHash });
         await publish(ctx, "core");
       })();
-      return { calls: [{ id: "call_m", name: "compute_metric", args: { metric: "platform_roas", groupBy: ["platform"], filters: { marketing_initiative: d11Oid }, period: NOV } }], delayMs: 300 };
+      return { calls: [{ id: "call_m", name: "compute_metric", args: { metric: "platform_roas", groupBy: ["platform"], filters: { marketing_initiative: d11Oid }, periodKind: "calendar", period: NOV } }], delayMs: 300 };
     }
     if (i.toolResults.length === 2)
       return {
@@ -183,7 +183,7 @@ test("双 11 各渠道 ROAS：resolve_entity → compute_metric → show_card，
 test("暂不可算：自有口径 ROAS 返回原因与可改用的平台口径；describe_ontology 给完整口径", async () => {
   const agent = await agentOf("公共本体助手", { ids: [coreId], actions: [] });
   script = (i) => {
-    if (!i.toolResults.length) return { calls: [{ id: "call_u", name: "compute_metric", args: { metric: "roas", period: NOV } }] };
+    if (!i.toolResults.length) return { calls: [{ id: "call_u", name: "compute_metric", args: { metric: "roas", periodKind: "calendar", period: NOV } }] };
     if (i.toolResults.length === 1) return { calls: [{ id: "call_d", name: "describe_ontology", args: { metric: "roas" } }] };
     if (i.toolResults.length === 2) return { calls: [{ id: "call_t", name: "describe_ontology", args: { type: "campaign" } }] };
     return { text: "自有口径 ROAS 现在算不了。" };
@@ -293,7 +293,7 @@ test("相关提醒（P1 E3）：compute_metric / query_objects 结果按用到�
   await publish(ctx, "core");
   const agent = await agentOf("提醒助手", { ids: [coreId], actions: [] });
   script = (i) => {
-    if (!i.toolResults.length) return { calls: [{ id: "call_m", name: "compute_metric", args: { metric: "platform_roas", period: NOV } }] };
+    if (!i.toolResults.length) return { calls: [{ id: "call_m", name: "compute_metric", args: { metric: "platform_roas", periodKind: "calendar", period: NOV } }] };
     if (i.toolResults.length === 1) return { calls: [{ id: "call_q", name: "query_objects", args: { type: "campaign", where: { platform: "meta" }, select: ["name"] } }] };
     if (i.toolResults.length === 2) return { calls: [{ id: "call_i", name: "query_objects", args: { type: "marketing_initiative" } }] };
     return { text: "好" };
@@ -327,7 +327,7 @@ test("分群（P1 N1）：resolve_entity 命中分群 → query_objects { segmen
       return { calls: [{ id: "call_r", name: "resolve_entity", args: { text: "未归组的活动" } }] };
     }
     if (i.toolResults.length === 1) return { calls: [{ id: "call_q", name: "query_objects", args: { type: "campaign", segment: "ungrouped", select: ["name"] } }] };
-    if (i.toolResults.length === 2) return { calls: [{ id: "call_m", name: "compute_metric", args: { metric: "spend", period: NOV, filters: { segment: "ungrouped" } } }] };
+    if (i.toolResults.length === 2) return { calls: [{ id: "call_m", name: "compute_metric", args: { metric: "spend", periodKind: "calendar", period: NOV, filters: { segment: "ungrouped" } } }] };
     return { text: "好" };
   };
   const { messages, run: done } = await run(agent.id, "未归组的活动花了多少");

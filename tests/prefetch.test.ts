@@ -86,7 +86,9 @@ async function ask(input: string, call: Record<string, unknown> | Record<string,
   model.setScript("kumi-pf", (i): ScriptedReply => {
     if (!kumiTurn(i)) return { text: "标题" };
     if (!list.length || i.toolResults.length) return { text: "好" };
-    return { calls: list.map((args, k) => ({ id: k ? `m${k}` : "m0", name: "compute_metric", args })), delayMs: THINK_MS };
+    // periodKind 是 compute_metric 的必填声明（WP8）：按期间写（last_N_days 是 rolling，其余 calendar）
+    const kind = (p: unknown) => (typeof p === "string" && /^last_\d+_days$/.test(p) ? "rolling" : "calendar");
+    return { calls: list.map((args, k) => ({ id: k ? `m${k}` : "m0", name: "compute_metric", args: { periodKind: kind(args.period), ...args } })), delayMs: THINK_MS };
   });
   if (!o.keepCache) invalidateLiveCache(ws);
   const before = { ...liveCallCounts };

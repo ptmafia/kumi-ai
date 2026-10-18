@@ -158,8 +158,9 @@ const entry = (slug: string, title: string, triggers: string[], words: string[] 
   terms: [[title, 3], [slug, 3], ...triggers.map((w) => [w, 2] as [string, number]), ...words.map((w) => [w, 1] as [string, number])],
 });
 const CORE: CatalogEntry = { ...entry("core", "公共本体", []), id: "onto_core", layer: "core" };
-const D11 = entry("d11", "双 11 投放", ["双11", "大促"], ["花费", "ROAS"]);
-const P618 = entry("p618", "618 投放", ["618", "年中大促"], ["花费", "ROAS"]);
+// 大促类场景：结构标记 kind: "promo"（审计 #99），泛指「大促」时进候选
+const D11: CatalogEntry = { ...entry("d11", "双 11 投放", ["双11", "大促"], ["花费", "ROAS"]), kind: "promo" };
+const P618: CatalogEntry = { ...entry("p618", "618 投放", ["618", "年中大促"], ["花费", "ROAS"]), kind: "promo" };
 const POINTS = entry("points", "会员积分", ["积分兑换量"], ["会员", "积分流水"]);
 const ENTRIES = [CORE, D11, P618, POINTS];
 
@@ -416,7 +417,8 @@ await publishPromo(owner);
   const { saveDraft, createScenario, getOntology } = await import("../server/ontology/defs.ts");
   const { publish } = await import("../server/ontology/publish.ts");
   const base = promoScenario();
-  const def = { ...base, description: "双 11 期间各渠道投放的复盘口径。", extends: {}, guidance: [{ name: "scope", text: "双 11 只看相关的广告活动。", triggers: ["双11", "双十一"] }], metrics: [{ reuse: "spend" }] };
+  // 这个场景没标成大促类（kind 不写）：泛指「大促」时只有标了 kind: "promo" 的「大促复盘」作为同类补进来（审计 #99）
+  const def = { ...base, kind: undefined, description: "双 11 期间各渠道投放的复盘口径。", extends: {}, guidance: [{ name: "scope", text: "双 11 只看相关的广告活动。", triggers: ["双11", "双十一"] }], metrics: [{ reuse: "spend" }] };
   const a = await createScenario(owner, { name: "双 11 投放", slug: "d11", uses: def.uses });
   const cur = await getOntology(owner, a.id);
   await saveDraft(owner, a.id, { definition: def as never, expectedDraftHash: cur.data.draftHash });

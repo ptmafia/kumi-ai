@@ -17,6 +17,7 @@ import { repo } from "../db/data-source.ts";
 import { Actions, Runs } from "../db/entities.ts";
 import { normalizeText } from "../../shared/ontology/normalize-text.ts";
 import { displayName, translateTerms, type TermLang } from "../../shared/ontology/term-dictionary.ts";
+import { metricLabels, namesWith } from "./name-labels.ts";
 import { measureOf, type OntologyRuntime, type RuntimeMetric } from "./runtime.ts";
 import type { ToolContext } from "../engine/tools.ts";
 import type { TrustBasis } from "../../shared/ontology/trust.ts";
@@ -513,13 +514,14 @@ function termIn(term: string, text: string): boolean {
  * 用户用本体登记的同义词（标题里没有的叫法）说出的指标（门槛 J02：「618 的 ROI」——ROI 是 618「ROAS（平台口径）」的同义词，
  * 本体大时摘要只列名字、看不到同义词，模型以为没有这个指标就出提问卡）。只看给定的几套本体；一个叫法只对上一个能算的指标、
  * 且这个指标没有别的口径（有就交给口径先问）时才算点名。
+ * 同义词含本体保存后生成的多语言叫法（韩文、西语……没登记成同义词的也认，审计 #147；server/ontology/name-labels.ts）。
  */
 export function metricsNamedBySynonym(rt: OntologyRuntime, text: string, ontologyIds: Set<string>): { term: string; metric: RuntimeMetric }[] {
   if (!text?.trim()) return [];
   const byTerm = new Map<string, RuntimeMetric[]>();
   for (const m of rt.metrics.values()) {
     if (!ontologyIds.has(m.ontologyId) || !available(m)) continue;
-    for (const s of m.def.synonyms ?? []) {
+    for (const s of namesWith(m.def.synonyms ?? [], metricLabels(rt, m))) {
       if (norm(m.def.title).includes(norm(s)) || !termIn(s, text)) continue;
       const k = s.trim();
       if (!(byTerm.get(k) ?? []).includes(m)) byTerm.set(k, [...(byTerm.get(k) ?? []), m]);

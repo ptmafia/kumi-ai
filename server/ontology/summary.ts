@@ -10,6 +10,7 @@ import { segmentSentence } from "../../shared/ontology/readable.ts";
 import type { OntologyRuntime, RuntimeMetric, RuntimeType } from "./runtime.ts";
 import { isDefaultCoreName } from "../../shared/ontology/core-titles.ts";
 import { normalizeText } from "../../shared/ontology/normalize-text.ts";
+import type { ScenarioKind } from "../../shared/ontology/types.ts";
 
 export const SUMMARY_TOKEN_BUDGET = 3000;
 
@@ -237,12 +238,12 @@ export type CatalogEntry = {
   description: string;
   /** 类型数（场景：自己的 + 用到的公共类型） */
   types: number;
+  /** 场景的种类（结构标记，审计 #99）：promo = 某次促销活动的复盘（泛指「大促」时候选扩大，server/ontology/scene-ask.ts） */
+  kind?: ScenarioKind;
   /** 目录里展示的触发词（最多 3 个） */
   triggers: string[];
   /** 匹配用户的话用的词：[词, 权重]（名称 3、触发词 2、类型 / 指标 / 分群的标题与同义词 1） */
   terms: [string, number][];
-  /** 场景的种类：promo = 某次促销活动的复盘（本体里声明了才有；泛指「大促」时候选扩大，server/ontology/scene-ask.ts） */
-  kind?: "promo";
 };
 
 /** 运行时 → 目录条目（只列绑定的单元：绑定了公共本体时有它，加上全部场景） */
@@ -272,9 +273,9 @@ export function catalogEntries(rt: OntologyRuntime | null | undefined): CatalogE
       v: u.v,
       description: firstSentence(def.description),
       types: (def.types?.length ?? 0) + (u.layer === "scenario" ? (def.uses?.length ?? 0) : 0),
+      ...(u.layer === "scenario" && def.kind ? { kind: def.kind } : {}),
       triggers,
       terms,
-      ...((def as { kind?: unknown }).kind === "promo" ? { kind: "promo" as const } : {}),
     };
   });
 }

@@ -42,6 +42,7 @@
 
   不要写 `scale`、`factor` 这类字段（会被退回）；度量本身不能乘。
 - `timezone` / `currency` 不写时按本体设置补上。
+- `restatementDays`：数据来自广告平台或 GA4、最近几天的数之后还会变（平台回补）时写回补天数（Meta 转化 28、Google Ads 转化 30、GA4 2；不回补写 0）。发布检查只看这个字段，不看说明文字。
 
 ## 验证规则（kind: "constraint"）
 
@@ -52,7 +53,8 @@
   "value": { "name": "cost_not_negative", "on": "collaboration", "check": "cost >= 0", "severity": "error", "message": "合作费用不能是负数", "description": "录入合作记录时费用不能是负数，防止填错。" } }
 ```
 
-- 只有这几个字段：`name`、`on`、`check`（表达式）、`severity`（`error` 拒绝写入 / `warn` 只提醒）、`message`、`description`。
+- 只有这几个字段：`name`、`on`、`check`（表达式）、`severity`（`error` 拒绝写入 / `warn` 只提醒）、`message`、`description`，以及可选的 `triggers`、`excludeFromStats`。
+- `excludeFromStats: true`：这条规则的本意是「这些数据不算进统计」（任何语言说的都一样，按意思判断）。同一批里要有作用在同一类型上、带 `filter` 的度量，否则退回；只在录入时提醒的不写。
 - `type: "exclusion"`、`target`、`condition` 这类写法不支持，会被拒绝。要在指标里排除测试单，用度量的 `filter`（见上）。
 - `check` 要引用属性；`"true"`、`"1 == 1"` 这种永远成立的会被拒绝。只是想说明一件事（「对不上的会归到未关联」）写进关系或类型的说明。
 - 用户在选择题里选了「排除 X」之后，改口径的那一批变更里**必须**有带 `filter` 的度量，否则整批退回。描述效果前先 `preview_metric` 算包含 / 不包含（同一期间），把对比写进 `evidence.preview`。

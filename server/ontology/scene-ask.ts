@@ -56,8 +56,8 @@ export function sceneAsked(relevant: RankedEntry[], questions: AskedQuestion[]):
 /** 取数的期间是相对今天的预设（today、yesterday、this / last_week、this / last_month、last_N_days）：说的是当下或最近一段，用公共本体的实时数据（审计 #19） */
 export const relativePeriod = (period: unknown): boolean => isPeriodName(period);
 
-/** 场景是某次促销活动的复盘（kind: "promo"；字段由本体补齐前先认模板里的标记：行业模板「大促复盘」的标识 promo） */
-export const isPromoScene = (e: Pick<RankedEntry, "slug"> & { kind?: string }): boolean => e.kind === "promo" || e.slug === "promo";
+/** 场景是某次促销活动的复盘：按结构标记 kind: "promo" 认（审计 #99；新建场景时声明，内置模板「大促复盘」与门槛种子自带），不看标识、名称里的字 */
+export const isPromoScene = (e: { kind?: string }): boolean => e.kind === "promo";
 
 type SceneLike = Pick<RankedEntry, "id" | "title" | "slug" | "triggers"> & Partial<Pick<RankedEntry, "layer" | "description" | "terms">>;
 

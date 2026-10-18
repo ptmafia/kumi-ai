@@ -23,6 +23,7 @@ import { splitUserContent } from "../../shared/references.ts";
 import { displayName, termIn, translateTerms, type TermLang } from "../../shared/ontology/term-dictionary.ts";
 import { dateSpan, FAST_ANSWER_EVENT, fastNextSteps, periodPhrase, recognizeFastQuestion, termSpans, type FastAnswerInfo, type FastMetricEntry, type FastNextStep, type FastOption, type FastPeriod } from "../../shared/fast-answer.ts";
 import type { OntologyRuntime, RuntimeMetric } from "../ontology/runtime.ts";
+import { labelNames, metricLabels, optionLabels, variantLabels } from "../../shared/ontology/name-labels.ts";
 
 const warn = (what: string, e: unknown) => console.warn(`[fast-answer] ${what}：` + (e instanceof Error ? e.message : String(e)));
 
@@ -72,38 +73,67 @@ const available = (m: RuntimeMetric) => !(m.def.availability && m.def.availabili
 const PAREN = /^(.*?)[（(]([^（）()]+)[）)]\s*$/;
 const baseTitle = (t: string) => (PAREN.exec(t)?.[1] ?? t).trim();
 
-/** 一个口径自己的叫法（原样，不规范化：识别规则自己按整词 / 逐字认）：口径名、全名与英日写法，加上「平台口径」「归因口径」的常见说法 */
-function ownQualifierTerms(label: string, title: string): string[] {
-  const out = [label, title, translateTerms(label, "en"), translateTerms(label, "ja")];
-  // i18n-ignore：按用户的话认口径（三语）
-  if (/平台/.test(label)) out.push("平台 ROAS", "platform roas", "platform-reported", "platform reported", "platform basis", "プラットフォーム基準", "媒体基準");
-  // i18n-ignore：同上
-  if (/归因/.test(label)) out.push("归因 ROAS", "attributed", "attribution", "アトリビューション", "帰属");
+/** 口径的一个变体（族里的一个指标）：口径名、全名、视角（结构字段）、本体保存后生成的各语言叫法 */
+type QualifierVariant = { name: string; label: string; title: string; perspective?: string };
+
+/**
+ * 一个口径自己的叫法（原样，不规范化：识别规则自己按整词 / 逐字认）：口径名、全名与英日写法、本体保存后生成的各语言叫法（口径名与全名，
+ * 审计 #138：西语本体的「atribuido」、韩文问法），加上视角（perspective，结构字段）是平台自报时「平台口径」的常见说法。不再对口径名用正文正则猜是哪种口径
+ */
+function ownQualifierTerms(v: QualifierVariant, rt?: Pick<OntologyRuntime, "core" | "scenarios" | "metrics">): string[] {
+  const m = rt?.metrics.get(v.name);
+  const own = m ? [...labelNames(variantLabels(rt!, m)), ...labelNames(metricLabels(rt!, m))] : [];
+  const out = [v.label, v.title, translateTerms(v.label, "en"), translateTerms(v.label, "ja"), ...own];
+  // i18n-ignore：视角 platform 的常见说法（三语）
+  if (v.perspective === "platform") out.push("平台 ROAS", "platform roas", "platform-reported", "platform reported", "platform basis", "プラットフォーム基準", "媒体基準");
   return out.filter((x) => !!x && x.trim().length >= 2);
 }
 
 /** 口径族的全部叫法（识别时这些字算这句话的一部分）：各口径自己的叫法，加上「口径」这类泛称 */
-function qualifierTerms(label: string, title: string): string[] {
+function qualifierTerms(v: QualifierVariant, rt?: Pick<OntologyRuntime, "core" | "scenarios" | "metrics">): string[] {
   // i18n-ignore：按用户的话认口径（三语）（快路：没命中只会变慢，交给模型照常做）
-  return [...ownQualifierTerms(label, title), "口径", "basis", "基準"];
+  return [...ownQualifierTerms(v, rt), "口径", "basis", "基準"];
 }
 
 /**
  * 快速通道 / 推测取数自己认口径（快路，审计 #80 的「快速通道仍按快路保留」）：这句话里原样出现了族里恰好一个口径自己的叫法（「平台口径」「platform-reported」）时，
  * 返回那个口径和说到它的那几个字（代答的 compute_metric 写进 basis / basisQuote，和模型声明走同一道口径闸）。认不出返回 null——交给模型声明或先问，不当成「没指明」。
  */
-export function fastBasisOf(text: string, fam: { variants: { name: string; label: string; title: string }[] }, rt?: Pick<OntologyRuntime, "metrics">): { metric: string; quote: string } | null {
+export function fastBasisOf(text: string, fam: { variants: QualifierVariant[] }, rt?: Pick<OntologyRuntime, "core" | "scenarios" | "metrics">): { metric: string; quote: string } | null {
   const t = String(text ?? "").normalize("NFKC").toLowerCase();
   const hits: { metric: string; quote: string }[] = [];
   // 只属于这个口径的同义词（「平台 ROAS」「归因 ROAS」）也算它自己的叫法；几个口径共有的（「ROAS」）不算
   const syn = (name: string) => (rt?.metrics.get(name)?.def.synonyms ?? []) as string[];
-  const shared = new Set(fam.variants.flatMap((v) => fam.variants.filter((o) => o.name !== v.name).flatMap((o) => syn(o.name))).map((x) => x.trim().toLowerCase()));
+  // 叫法（含各语言叫法）几个口径都有的（「ROAS」「ROI」）不算哪一个口径自己的
+  const termsOf = (v: QualifierVariant) => [...ownQualifierTerms(v, rt), ...syn(v.name)].map((x) => x.trim()).filter(Boolean);
+  const count = new Map<string, number>();
+  for (const v of fam.variants) for (const x of new Set(termsOf(v).map((y) => y.toLowerCase()))) count.set(x, (count.get(x) ?? 0) + 1);
   for (const v of fam.variants) {
-    const own = syn(v.name).filter((x) => !shared.has(x.trim().toLowerCase()));
-    const span = [...ownQualifierTerms(v.label, v.title), ...own].flatMap((q) => termSpans(t, q))[0];
+    const span = termsOf(v).filter((x) => (count.get(x.toLowerCase()) ?? 0) < 2).flatMap((q) => termSpans(t, q))[0];
     if (span) hits.push({ metric: v.name, quote: t.slice(span.from, span.to) });
   }
   return hits.length === 1 ? hits[0] : null;
+}
+
+/** 金额属性上的求和度量 */
+function currencyMeasure(rt: OntologyRuntime, measure: { onType: string; agg: string; property?: string } | null | undefined): boolean {
+  if (!measure || measure.agg !== "sum" || !measure.property) return false;
+  return rt.types.get(measure.onType)?.properties.find((p) => p.name === measure.property)?.type === "currency";
+}
+
+/** 花钱类指标（结构）：简单指标，度量是金额求和，而且是某个比率指标（格式 ratio，分子也是金额：ROAS = 转化价值 ÷ 花费）的分母 */
+function isSpendMetric(rt: OntologyRuntime, m: RuntimeMetric, measureOfSync: typeof import("../ontology/runtime.ts").measureOf): boolean {
+  const def = m.def as { type?: string; measure?: string };
+  if (def.type !== "simple" || !def.measure) return false;
+  const mine = measureOfSync(rt, m, def.measure);
+  if (!mine || !currencyMeasure(rt, mine)) return false;
+  for (const r of rt.metrics.values()) {
+    const d = r.def as { type?: string; format?: string; numerator?: string; denominator?: string };
+    if (d.type !== "ratio" || d.format !== "ratio" || !d.numerator || !d.denominator || r.ontologyId !== m.ontologyId) continue;
+    const den = measureOfSync(rt, r, d.denominator);
+    if (den?.fullName === mine.fullName && currencyMeasure(rt, measureOfSync(rt, r, d.numerator))) return true;
+  }
+  return false;
 }
 
 /** 公共本体的指标目录（给识别规则）：叫法 = 标题、标题主干、同义词、译名；口径的叫法；能筛的单选维度选项 */
@@ -118,23 +148,29 @@ export async function fastCatalog(rt: OntologyRuntime, ontologyId: string): Prom
     if (m.ontologyId !== ontologyId || !available(m)) continue;
     metrics.set(m.name, m);
     const base = baseTitle(m.def.title);
-    const terms = new Set<string>([m.def.title, base, ...(m.def.synonyms ?? [])]);
+    // 本体保存后生成的各语言叫法也算这个指标的叫法（审计 #138 / #150）
+    const terms = new Set<string>([m.def.title, base, ...(m.def.synonyms ?? []), ...labelNames(metricLabels(rt, m))]);
     for (const lang of ["en", "ja"] as const) {
       const t = termIn(base, lang) ?? translateTerms(base, lang);
       if (t && t !== base) terms.add(t);
     }
     const f = families.find((x) => x.variants.some((v) => v.name === m.name));
-    const qualifiers = f ? [...new Set(f.variants.flatMap((v) => qualifierTerms(v.label, v.title)))] : [];
+    const qualifiers = f ? [...new Set(f.variants.flatMap((v) => qualifierTerms(v, rt)))] : [];
     const def = m.def as { measure?: string; numerator?: string; dimensions?: string[] };
     const onType = measureOf(rt, m, (def.measure ?? def.numerator)!)?.onType;
     const options: FastOption[] = [];
     for (const dim of onType ? (def.dimensions ?? []) : []) {
       const d = resolveDimension(rt, onType!, dim);
       const prop = d && (d.kind === "prop" || d.kind === "path") ? d.prop : null;
-      for (const o of ((prop as { options?: { value: string; label?: string }[] } | null)?.options ?? [])) options.push({ dimension: dim, value: o.value, label: o.label || platformLabel(o.value, o.value) });
+      const owner = d?.kind === "path" ? d.target.name : onType!;
+      for (const o of ((prop as { options?: { value: string; label?: string }[] } | null)?.options ?? [])) {
+        options.push({ dimension: dim, value: o.value, label: o.label || platformLabel(o.value, o.value) });
+        // 选项的各语言叫法（「골드」之于「金卡」）：同一个选项多写几个叫法，识别时都认
+        for (const alt of labelNames(prop ? optionLabels(rt, owner, prop.name, o.value) : undefined)) options.push({ dimension: dim, value: o.value, label: alt });
+      }
     }
-    // 花钱类：标题主干是「花费」或同义词里有 spend / 広告費
-    const spendVerb = base === "花费" || (m.def.synonyms ?? []).some((s) => /^(ad )?spend$|^広告費$|^广告花费$/i.test(s.trim()));
+    // 花钱类（「花了 / spent / 使った」也算说到它）：按结构认（审计 #138）——它的度量是某个比率指标（ROAS 这类，格式 ratio、分子是金额）的分母，不看标题、同义词的字
+    const spendVerb = isSpendMetric(rt, m, measureOf);
     entries.push({ name: m.name, terms: [...terms], ...(qualifiers.length ? { qualifiers } : {}), ...(spendVerb ? { spendVerb } : {}), ...(options.length ? { options } : {}) });
   }
   return { entries, metrics };

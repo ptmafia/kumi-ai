@@ -148,7 +148,9 @@ test("#79：意图判断判定几个都可能、其中有促销复盘（kind: pr
   // Jev 把概率分摊在黑五和会员积分上（泛指「프로모션」）：年货节同是促销复盘，一起列；积分不是
   assert.deepEqual(scene.candidateScenes(tcOf("프로모션 성과", [bf, POINTS], { applied: true, entries })).map((e) => e.slug), ["bf", "points", "cny"]);
   assert.deepEqual(scene.candidateScenes(tcOf("¿cómo fueron las promociones?", [bf], { applied: true, entries })).map((e) => e.slug), ["bf"], "判定了一个：照它");
-  assert.ok(scene.isPromoScene({ slug: "promo" }), "行业模板的「大促复盘」（标识 promo）");
+  // 促销复盘只按结构标记 kind 认（WP17 #99：模板「大促复盘」与门槛种子自带 kind，不再认标识 promo）
+  assert.ok(scene.isPromoScene({ kind: "promo" }));
+  assert.equal(scene.isPromoScene({ slug: "promo" } as never), false);
   // 只有关键词：「大促」两个场景的说明里都有 → 不算点名、两个都列；「双11」只有双 11 有 → 点名
   const all = [D11, P618, POINTS];
   assert.equal(scene.sceneNamed(D11, "大促一共花了多少", all), false);

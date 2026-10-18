@@ -884,7 +884,7 @@ gettext 式：中文源文案就是键——前端 `t("删除「{name}」？", {
   - 一条消息开始时（`intent-hints.ts`）：只有意图判断按整句话判定「几个都可能」（Jev 的 ask，任何语言）才要求先问场景（`submitSceneAsk`）；意图判断拿不准 / 超时 / 出错，或只有关键词命中几个（意图判断关着、影子模式）时，都交给模型（`sceneHandoffHint`）：列出候选与现成的场景提问卡，规则写给模型——相对今天的期间、改在投广告用公共本体，资产里写的标准先读资产，几个都可能才问。判「都不相关」时一律提示用公共本体（不再要求原话命中中英日的「当下」）。快速通道已代答（问法只有相对期间 + 指标）时不提示先问场景。
   - 口径看哪几套本体（`basisScopeIds`，隐藏提示、快速通道、推测取数共用）：场景已定（在用、只剩一个、意图判断给出的几个）时加上场景；场景还没定时只看公共本体——多语言基线 ML-rank 的「上周最差的 3 个」（德 / 法 / 西……）原来在意图判断超时后口径卡写着「ROAS（双 11 投放）」，把模型带进双 11 去取上周的数。
   - `basisAsset`（`compute_metric`，资产 id）：用户问的是工作空间资产里写的标准时由模型声明；服务端只核对这次运行确实读过它（durable `afterTool` 记下 `read_reference` / `query_table` 成功读过的资产，`RunRecord.assetsRead`），没读过退回 `ref_unresolved`（先读再算）；读过就不问场景、口径没定时按资产写的口径算（「我替你做了这些选择」记为按资产），声明的 basis 不要 `basisQuote`。设计里的 `basisSource: "asset"` + `assetId` 合成这一个字段（有它就是按资产算，模型少写一项）。
-  - 场景点名（`sceneNamed`，快路：说中就不问意图判断）：名称、标识，或**别的场景里没有**的触发词（按目录内容认：「大促」在两个大促的说明里都有就不算点名，「双11」只有双 11 有就算）。只有关键词时，命中的叫法别的场景里也有（「大促」「ROAS」），同样写着它的场景一起算候选；有独有叫法命中就只认命中的。意图判断判定「几个都可能」、其中有促销复盘时，其余促销复盘（目录条目 `kind: "promo"`：本体声明了才有，字段由 WP17 补齐；模板「大促复盘」的标识 `promo` 先按这个认）一起列。关键词一个都没命中、意图判断超时 / 出错（没有任何判断）时不按词表补：场景不超过 4 个就都列给模型判断，多了不列（目录在系统提示词里）；没有分类器的工作空间不列。
+  - 场景点名（`sceneNamed`，快路：说中就不问意图判断）：名称、标识，或**别的场景里没有**的触发词（按目录内容认：「大促」在两个大促的说明里都有就不算点名，「双11」只有双 11 有就算）。只有关键词时，命中的叫法别的场景里也有（「大促」「ROAS」），同样写着它的场景一起算候选；有独有叫法命中就只认命中的。意图判断判定「几个都可能」、其中有促销复盘时，其余促销复盘（目录条目 `kind: "promo"`，WP17 的结构标记：`create_scenario` 声明，模板「大促复盘」与门槛种子自带；不按标识、名称认）一起列。关键词一个都没命中、意图判断超时 / 出错（没有任何判断）时不按词表补：场景不超过 4 个就都列给模型判断，多了不列（目录在系统提示词里）；没有分类器的工作空间不列。
   - 改在投广告的说明（用实时数据、不问场景、由系统弹确认卡）写在集成动作工具的说明上（`action-tools.ts` `LIVE_WRITE_NOTE`），任何语言都一样；推测取数不再按原话跳过写操作。场景提问卡的「最近的实时数据（公共本体）」不再标推荐（出卡时系统不知道问的是哪段时间）。
 
 - **服务端闸改原话引证（WP12，审计 #17 #33 #75 #83 #115 #116 #134 #140 #141 #142）**：服务端不再按关键词判断用户有没有要求某件事，改为模型在工具参数里给出 `userQuote`（用户原话片段），服务端用 `shared/declared/quote.ts` 的 `verifyQuote` / `checkQuote` 确定性核对（与语言无关），不通过退回 `missing` / `quote_not_found`。「用户说过的话」由 `server/engine/user-quote.ts` 的 `sessionUserTexts` 给（这次运行的输入与插话、这个对话最近的用户消息、提问卡上的回答）。
@@ -896,6 +896,13 @@ gettext 式：中文源文案就是键——前端 `t("删除「{name}」？", {
   - 应用名：删掉 `appNameIn`（按句式从描述里认），会话名用对话框里填的名字或描述的短标题，之后由 `start_build` 的 `name` / `publish_app` 的名字改。
   - MCP 工具：`list_mcp_tools` 去掉 `goal` 与切词打分，默认推荐全部只读工具，和目标相关的由模型从列表里挑；启用时服务端核对工具名。
   - E-repro `tests/fixtures/lang-repro/wp12.json`（判法在 `tests/lang-wp12-checkers.ts`），单测 `tests/lang-wp12-quote-gates.test.ts`。
+
+- **WP17 本体结构标记与多语言叫法（审计 #41 #58 #60 #61 #99 #101 #114 #124 #138 #147 #150）**：本体里要被识别的语义用结构字段表达，不再按名字、说明里的中英日词认；本体里的名字发布后由模型译成多种语言、按版本存，认用户的话的快路按「原名 + 各语言叫法」认。
+  - 结构字段（`shared/ontology/types.ts`、`schema.ts`；搭建技能 `ontology-builder` 写明）：验证规则 `excludeFromStats`（本意「不算进统计」，作用类型上要有带筛选的度量，否则保存退回、规则页写明实际行为；`claimsExclusion` 的文字正则已删）；背景信息类型 `context.role: "featured"`（`define_context_type` 的 `role` 参数，内置「本月主推」「活动主推商品」模板自带；`featuredTypes` 不再按名字认）；场景 `kind: "promo"`（`create_scenario` 的 `kind` 参数、DTC 模板「大促复盘」与门槛种子自带；泛指大促时补候选按它，不按场景名里的「大促 / sale」）；AI 指令 `from` / `to`（ISO 日期，`validateDef` 查真实日期与先后；`promoPeriods`、算出 0 时的时段提醒都只看它，`DATE_RE` 与按文字认日期已删）；指标 `restatementDays`（回补天数，0 = 不回补；Meta / Google Ads 的平台转化类 30、花费 / 曝光 / 点击 1、GA4 2；lint `lint_no_backfill_note` 只看它，`BACKFILL_WORDS` 已删）。
+  - 取数时的相关提醒（`server/ontology/notes.ts`）：触发词按原文与各语言叫法认（`NOTE_ALIASES` / `withNoteAliases` 与词典英日译名已删）；写了时段的说明在取数期间重叠时给（不看触发词）；指标属于某个场景（或是场景复用的公共指标）时，那个场景的说明不看触发词。不新增「occasion」参数：场景已由 `ontology` / 指标所在的场景声明，时段由期间表达（首字速度优先）。
+  - 多语言叫法（`server/ontology/name-labels.ts` 生成与存取，`shared/ontology/name-labels.ts` 条目与查找）：条目是指标标题与同义词、口径名、类型标题、单选选项（个人信息属性除外）、触发词、场景名，外加场景说明的英文一句（`describe:scenario`，给 WP16 的场景候选用，`candidate-en.ts` 收尾时改读它）。语言是产品支持的 11 种（`LABEL_LANGS`，不猜工作空间用什么语言）。发布事务提交后在后台用 Kumi 助手的模型连接（没有时用工作空间默认模型连接）生成，存进 `onto_versions.labels`（迁移 `1758000075700-OntologyLabels`）；同一进程一次只生成一套，上游限流 / 暂时不可用时重试 3 次；原文没变的条目沿用（这一版已存的、再看上一版），只译新的；一批都没译出来不存，没译全的标 `incomplete`；发布时没生成成的、没译全的由之后装运行时补（同一进程同一版本 10 分钟内只试一次）。计量来源 intent、`sourceRef` `ontology.labels`。`KUMI_ONTOLOGY_LABELS=off` 关掉（测试默认关，换假翻译 `_setLabelTranslatorForTests`）。没生成好之前照用原文，判断照常交给模型声明。
+  - 用到叫法的快路：维度选项提到却没筛选的提醒（`unscopedOptionNote`，拉丁字母按整词）、resolve 没找到时认场景名（`scenarioNamed`）、同义词点名指标（`metricsNamedBySynonym`）、快速通道的指标 / 选项 / 口径叫法（`fastCatalog`、`fastBasisOf`：平台口径的常见说法按视角 `perspective`，不再对口径名用 `/平台/` `/归因/` 正则；花钱类按结构认——是 ROAS 这类比率的分母，不看同义词）、给模型的译名（`term-dictionary` 的 `TermDict`：`compute_metric` 的 `display`、`describe_ontology` 的对照先用本体的叫法，任何语言，中英日小词表补位）。
+  - E-repro `tests/fixtures/lang-repro/wp17.json`（判法见 `tests/lang-wp17-checkers.ts`），集成测试 `tests/lang-wp17-onto-markers.test.ts`。
 
 ### 决策服务（WP1）
 

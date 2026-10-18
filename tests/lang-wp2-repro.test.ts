@@ -10,6 +10,7 @@ import { WP5_CHECKERS } from "./lang-wp5-checkers.ts";
 import { WP12_CHECKERS } from "./lang-wp12-checkers.ts";
 import { WP9_CHECKERS } from "./lang-wp9-checkers.ts";
 import { WP18_CHECKERS } from "./lang-wp18-checkers.ts";
+import { WP17_CHECKERS } from "./lang-wp17-checkers.ts";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import ReactMarkdown from "react-markdown";
@@ -85,6 +86,8 @@ const CHECKERS: Record<string, (c: Record<string, unknown>) => string[] | Promis
   ...WP9_CHECKERS,
   // WP18 · #74 #91 #143 #144：检索只作排序（往期对话自动注入的门槛、整词切分、背景条数、目录只认 id / 标识）
   ...WP18_CHECKERS,
+  // WP17 · #41 #58 #60 #61 #99 #101 #114 #138：本体结构标记（excludeFromStats、role、kind、from/to、perspective）与多语言叫法
+  ...WP17_CHECKERS,
   // WP20 · #98：粗体定界符旁按文字系统插零宽空格
   emphasis_render: (c) => {
     const html = renderToStaticMarkup(h(ReactMarkdown, { remarkPlugins: [remarkGfm], rehypePlugins: [rehypeStripZwsp] }, fixCjkEmphasis(String(c.md))));

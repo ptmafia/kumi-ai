@@ -104,10 +104,12 @@ export function fastBasisOf(text: string, fam: { variants: QualifierVariant[] },
   const hits: { metric: string; quote: string }[] = [];
   // 只属于这个口径的同义词（「平台 ROAS」「归因 ROAS」）也算它自己的叫法；几个口径共有的（「ROAS」）不算
   const syn = (name: string) => (rt?.metrics.get(name)?.def.synonyms ?? []) as string[];
-  const shared = new Set(fam.variants.flatMap((v) => fam.variants.filter((o) => o.name !== v.name).flatMap((o) => syn(o.name))).map((x) => x.trim().toLowerCase()));
+  // 叫法（含各语言叫法）几个口径都有的（「ROAS」「ROI」）不算哪一个口径自己的
+  const termsOf = (v: QualifierVariant) => [...ownQualifierTerms(v, rt), ...syn(v.name)].map((x) => x.trim()).filter(Boolean);
+  const count = new Map<string, number>();
+  for (const v of fam.variants) for (const x of new Set(termsOf(v).map((y) => y.toLowerCase()))) count.set(x, (count.get(x) ?? 0) + 1);
   for (const v of fam.variants) {
-    const own = syn(v.name).filter((x) => !shared.has(x.trim().toLowerCase()));
-    const span = [...ownQualifierTerms(v, rt), ...own].flatMap((q) => termSpans(t, q))[0];
+    const span = termsOf(v).filter((x) => (count.get(x.toLowerCase()) ?? 0) < 2).flatMap((q) => termSpans(t, q))[0];
     if (span) hits.push({ metric: v.name, quote: t.slice(span.from, span.to) });
   }
   return hits.length === 1 ? hits[0] : null;

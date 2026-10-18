@@ -1,6 +1,6 @@
 // 本体的多语言叫法：生成、按版本存取、运行时查（语言无关设计 3.1「本体」行；计划 WP17）。条目与匹配见 shared/ontology/name-labels.ts。
 //
-// 什么时候生成：本体发布后（onPublished，事务提交后在后台跑），用工作空间的默认模型连接把这一版的名字译成 LABEL_LANGS 里的语言，
+// 什么时候生成：本体发布后（onPublished，事务提交后在后台跑），用 Kumi 助手的模型连接（没有时用工作空间默认模型连接）把这一版的名字译成 LABEL_LANGS 里的语言，
 //   存进 onto_versions.labels；原文没变的条目沿用上一版的叫法，只译新的、改过的。发布时没有可用的模型连接（或生成失败）时，
 //   之后第一次装运行时再补（同一进程里同一版本只试一次）。没生成好之前照用原文——快路少认几种说法，模型照常声明。
 //   计量记来源 intent（sourceRef ontology.labels）。和场景候选的英文说明（server/ontology/candidate-en.ts，WP16 收尾时改读这里）同一种做法。
@@ -15,7 +15,7 @@ import type { OntologyDef } from "../../shared/ontology/types.ts";
 export type { LabelSet, OntologyLabels } from "../../shared/ontology/name-labels.ts";
 
 /** 一次请模型译多少个条目 */
-const CHUNK = 40;
+const CHUNK = 25;
 export { DESCRIBE_REF };
 
 export type LabelItem = LabelSource & { /** 只要英文（场景说明） */ enOnly?: boolean };
@@ -155,10 +155,14 @@ const SYSTEM =
   "Items whose id starts with \"describe:\" are one sentence: return only {\"en\": [\"<the sentence in English>\"]}. " +
   'Output only JSON: {"<id>": {"<lang>": ["..."]}}.';
 
-/** 默认翻译：工作空间默认模型连接（没有可用的连接返回 null） */
+/** 默认翻译：Kumi 助手用的模型连接（「Kumi 助手」里选的），没有时用工作空间默认模型连接；都没有返回 null */
 async function defaultTranslator(ctx: Context): Promise<LabelTranslator | null> {
-  const { workspaceDefaultProvider } = await import("../default-model.ts");
-  const provider = await workspaceDefaultProvider({ ...ctx, trusted: true }).catch(() => undefined);
+  const [{ workspaceDefaultProvider }, { assistantSettings }, { resource }] = await Promise.all([import("../default-model.ts"), import("../engine/kumi.ts"), import("../store.ts")]);
+  const sys = { ...ctx, trusted: true };
+  const chosen = await assistantSettings(ctx.workspaceId).catch(() => null);
+  const own = chosen?.providerId ? await resource(sys, chosen.providerId, "provider").catch(() => null) : null;
+  const provider = own ?? (await workspaceDefaultProvider(sys).catch(() => undefined));
+  const modelId = own ? (chosen?.model ?? "") : "";
   if (!provider || provider.id === "demo") return null;
   return async (c, items, langs) => {
     const [{ resourceSecret, now }, { modelFor, streamOptionsFor }, { meteredStream }, { canStartWithProvider }, { safeFetch }] = await Promise.all([
@@ -172,7 +176,7 @@ async function defaultTranslator(ctx: Context): Promise<LabelTranslator | null> 
     if (!apiKey && provider.data?.protocol !== "kumi") throw new Error("模型连接没有 API Key");
     await canStartWithProvider(c, provider, undefined);
     const maxTokens = 8000;
-    const m = modelFor(provider, "", maxTokens);
+    const m = modelFor(provider, modelId, maxTokens);
     const payload = { languages: langs, items: Object.fromEntries(items.map((x) => [x.ref, x.text])) };
     const result = await meteredStream(provider, { workspaceId: c.workspaceId, userId: c.userId ?? "", source: "intent", sourceRef: "ontology.labels", agentId: null })(
       m as never,

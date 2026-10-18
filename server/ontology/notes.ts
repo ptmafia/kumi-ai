@@ -24,7 +24,7 @@ const units = (rt: OntologyRuntime): RuntimeUnit[] => [...(rt.core ? [rt.core] :
 
 /**
  * 大促 / 时段的常见多语写法 → 本体里常写的中文触发词（稳定性 S6：英文问「Double 11」时「双 11」的时段说明不触发，按近 90 天算出 0）。
- * 只用来匹配相关提醒的触发词，不影响场景的选择（场景选择用 term-dictionary 的 withZhTerms，中文「光棍节」那边有意不认，门槛 C04）。
+ * 只用来匹配相关提醒的触发词，不影响场景的选择（场景选择由意图判断按整句话做，server/ontology/ontology-pick.ts）。
  */
 // i18n-ignore：按用户的话认说法（三语）
 const NOTE_ALIASES: [RegExp, string[]][] = [

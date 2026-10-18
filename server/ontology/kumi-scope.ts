@@ -10,7 +10,6 @@
 //   - 本体动作工具按需激活：编译照旧，但只有用到那一套时才 setActiveTools 加进来（与 load_mcp_tools 同一机制），首轮工具数不随本体数增长；
 //   - before_run 钩子按触发词插一行隐藏提示（createOntologyIntentHint）：一个场景命中时提示它；多个命中时提示先 ask_user 让用户选。
 // 每次用到一套本体，记进 tc.ontologyInUse 并记出处（server/engine/sources.ts）。
-import { withZhTerms } from "../../shared/ontology/term-dictionary.ts";
 import { type AgentMessage, type ChordContext, type HookHandler } from "../engine/agent-types.ts";
 import { In, IsNull } from "typeorm";
 import { repo } from "../db/data-source.ts";
@@ -88,8 +87,8 @@ export async function prepareKumiCatalog(tc: ToolContext, cfg: Pick<AgentConfig,
   } catch (e) {
     console.warn("[ontology] 读最近用过的本体失败，目录按名称排：" + (e instanceof Error ? e.message : String(e)));
   }
-  // 英日提问也按中文叫法打分（「Singles' Day」→「双 11」，门槛 J04）
-  const entries = rankCatalog(catalogEntries(rt), { userText: withZhTerms(tc.userText), recent });
+  // 关键词只按目录里写的叫法打分（不再按英日词表换成中文叫法：别的语言、别的说法由意图判断按整句话选，审计 #151）
+  const entries = rankCatalog(catalogEntries(rt), { userText: tc.userText, recent });
   const relevant = relevantScenarios(entries);
   tc.ontologyCatalog = { entries, relevant, scopes: new Map() };
   tc.ontologyInUse ??= new Set();

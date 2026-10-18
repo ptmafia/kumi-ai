@@ -9,7 +9,7 @@
 //     声明了按某份资产里写的标准算（basisAsset，本轮确实读过）不拦；改在投广告是本体动作（effect=write），动作上没有场景闸。
 import { normalizeText } from "../../shared/ontology/normalize-text.ts";
 import { isPeriodName } from "../../shared/ontology/time.ts";
-import { displayName, translateTerms, withZhTerms, type TermLang } from "../../shared/ontology/term-dictionary.ts";
+import { displayName, translateTerms, type TermLang } from "../../shared/ontology/term-dictionary.ts";
 import type { AskedQuestion } from "./basis.ts";
 import type { RankedEntry } from "./kumi-scope.ts";
 import type { ToolContext } from "../engine/tools.ts";
@@ -69,10 +69,10 @@ function sharedWord(word: string, e: SceneLike, all: readonly SceneLike[]): bool
 
 /**
  * 用户在话里点名了这个场景（快路：命中即确定，没命中只是多问一次意图判断）：名称、标识，或这个场景独有的触发词出现在话里
- * （英日说法先换成中文叫法）。触发词在别的场景里也出现（「大促」）就不算点名——按目录的内容认，不按词表认（审计 #79）。
+ * （只认目录里写的叫法，别的语言由意图判断按整句话选）。触发词在别的场景里也出现（「大促」）就不算点名——按目录的内容认，不按词表认（审计 #79）。
  */
 export function sceneNamed(e: SceneLike, userText: string | undefined, all: readonly SceneLike[]): boolean {
-  const said = normalizeText(withZhTerms(userText));
+  const said = normalizeText(userText ?? "");
   if (!said) return false;
   if (said.includes(normalizeText(e.title)) || said.includes(normalizeText(e.slug))) return true;
   return (e.triggers ?? []).some((t) => t.length >= 2 && said.includes(normalizeText(t)) && !sharedWord(t, e, all));
@@ -97,7 +97,7 @@ export function candidateScenes(tc: Pick<ToolContext, "ontologyCatalog"> & { use
   }
   if (cat.pick?.handoff) return relevant;
   if (!relevant.length) return relevant;
-  const said = normalizeText(withZhTerms(tc.userText));
+  const said = normalizeText(tc.userText ?? "");
   const hit = (e: RankedEntry) => [...(e.triggers ?? []), ...(e.terms ?? []).map(([w]) => w)].filter((w) => normalizeText(w).length >= 2 && said.includes(normalizeText(w)));
   if (relevant.some((e) => sceneNamed(e, tc.userText, scen) || hit(e).some((w) => !sharedWord(w, e, scen)))) return relevant;
   const words = [...new Set(relevant.flatMap(hit))].map(normalizeText);

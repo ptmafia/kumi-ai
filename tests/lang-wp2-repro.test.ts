@@ -9,6 +9,7 @@ import { gateTraceOf, replyLanguage, REPLY_LANGS, type ReplyLang } from "../shar
 import { WP5_CHECKERS } from "./lang-wp5-checkers.ts";
 import { WP12_CHECKERS } from "./lang-wp12-checkers.ts";
 import { WP9_CHECKERS } from "./lang-wp9-checkers.ts";
+import { WP16_CHECKERS } from "./lang-wp16-checkers.ts";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import ReactMarkdown from "react-markdown";
@@ -81,6 +82,8 @@ const CHECKERS: Record<string, (c: Record<string, unknown>) => string[]> = {
   ...WP12_CHECKERS,
   // WP9 · #19 #77 #78 #79：场景闸看结构（期间预设、意图判断的结论、basisAsset、场景 kind）
   ...WP9_CHECKERS,
+  // WP16 · #90 #151：场景选择拿不准交给主模型、删掉英日→中文词表
+  ...WP16_CHECKERS,
   // WP20 · #98：粗体定界符旁按文字系统插零宽空格
   emphasis_render: (c) => {
     const html = renderToStaticMarkup(h(ReactMarkdown, { remarkPlugins: [remarkGfm], rehypePlugins: [rehypeStripZwsp] }, fixCjkEmphasis(String(c.md))));

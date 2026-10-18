@@ -1,21 +1,21 @@
 {
  "variant": "jev",
  "cand": "orig",
- "when": "2026-10-18T17:44:33.924Z",
+ "when": "2026-10-18T23:37:36.989Z",
  "n": 1174,
- "usd": 0.0925,
+ "usd": 0.0883,
  "langs": {
   "zh": {
    "pick": {
     "n": 80,
-    "acc": 92.5,
-    "undecided": 2,
-    "wrong": 4,
-    "e2e": 93.8,
+    "acc": 90,
+    "undecided": 4,
+    "wrong": 2,
+    "e2e": 92.5,
     "gate": {
      "acc70": true,
      "dropVsOrig10": true,
-     "wrongLe2": false,
+     "wrongLe2": true,
      "e2e85": true
     }
    }
@@ -23,9 +23,9 @@
   "en": {
    "pick": {
     "n": 80,
-    "acc": 91.3,
+    "acc": 92.5,
     "undecided": 3,
-    "wrong": 1,
+    "wrong": 0,
     "e2e": 92.5,
     "gate": {
      "acc70": true,
@@ -38,10 +38,10 @@
   "ja": {
    "pick": {
     "n": 79,
-    "acc": 91.1,
-    "undecided": 4,
+    "acc": 88.6,
+    "undecided": 6,
     "wrong": 0,
-    "e2e": 91.1,
+    "e2e": 89.9,
     "gate": {
      "acc70": true,
      "dropVsOrig10": true,
@@ -54,8 +54,8 @@
    "pick": {
     "n": 79,
     "acc": 88.6,
-    "undecided": 4,
-    "wrong": 1,
+    "undecided": 7,
+    "wrong": 0,
     "e2e": 89.9,
     "gate": {
      "acc70": true,
@@ -68,10 +68,10 @@
   "es": {
    "pick": {
     "n": 76,
-    "acc": 90.8,
+    "acc": 92.1,
     "undecided": 2,
-    "wrong": 1,
-    "e2e": 90.8,
+    "wrong": 0,
+    "e2e": 92.1,
     "gate": {
      "acc70": true,
      "dropVsOrig10": true,
@@ -83,10 +83,10 @@
   "de": {
    "pick": {
     "n": 80,
-    "acc": 90,
-    "undecided": 5,
+    "acc": 87.5,
+    "undecided": 7,
     "wrong": 0,
-    "e2e": 90,
+    "e2e": 88.8,
     "gate": {
      "acc70": true,
      "dropVsOrig10": true,
@@ -98,14 +98,14 @@
   "fr": {
    "pick": {
     "n": 79,
-    "acc": 86.1,
-    "undecided": 4,
-    "wrong": 4,
-    "e2e": 88.6,
+    "acc": 91.1,
+    "undecided": 2,
+    "wrong": 1,
+    "e2e": 91.1,
     "gate": {
      "acc70": true,
      "dropVsOrig10": true,
-     "wrongLe2": false,
+     "wrongLe2": true,
      "e2e85": true
     }
    }
@@ -114,9 +114,9 @@
    "pick": {
     "n": 77,
     "acc": 88.3,
-    "undecided": 5,
+    "undecided": 4,
     "wrong": 1,
-    "e2e": 90.9,
+    "e2e": 89.6,
     "gate": {
      "acc70": true,
      "dropVsOrig10": true,
@@ -128,13 +128,13 @@
   "th": {
    "pick": {
     "n": 74,
-    "acc": 82.4,
-    "undecided": 7,
-    "wrong": 1,
-    "e2e": 86.5,
+    "acc": 85.1,
+    "undecided": 6,
+    "wrong": 0,
+    "e2e": 89.2,
     "gate": {
      "acc70": true,
-     "dropVsOrig10": false,
+     "dropVsOrig10": true,
      "wrongLe2": true,
      "e2e85": true
     }
@@ -144,8 +144,8 @@
    "pick": {
     "n": 77,
     "acc": 89.6,
-    "undecided": 3,
-    "wrong": 1,
+    "undecided": 4,
+    "wrong": 0,
     "e2e": 90.9,
     "gate": {
      "acc70": true,
@@ -158,10 +158,10 @@
   "id": {
    "pick": {
     "n": 77,
-    "acc": 89.6,
-    "undecided": 4,
-    "wrong": 1,
-    "e2e": 92.2,
+    "acc": 87,
+    "undecided": 6,
+    "wrong": 0,
+    "e2e": 90.9,
     "gate": {
      "acc70": true,
      "dropVsOrig10": true,
@@ -173,14 +173,14 @@
   "zh-en": {
    "pick": {
     "n": 80,
-    "acc": 91.3,
-    "undecided": 2,
-    "wrong": 3,
-    "e2e": 93.8,
+    "acc": 83.8,
+    "undecided": 9,
+    "wrong": 0,
+    "e2e": 86.3,
     "gate": {
      "acc70": true,
      "dropVsOrig10": true,
-     "wrongLe2": false,
+     "wrongLe2": true,
      "e2e85": true
     }
    }
@@ -188,10 +188,10 @@
   "ja-en": {
    "pick": {
     "n": 76,
-    "acc": 93.4,
-    "undecided": 3,
+    "acc": 92.1,
+    "undecided": 4,
     "wrong": 0,
-    "e2e": 93.4,
+    "e2e": 92.1,
     "gate": {
      "acc70": true,
      "dropVsOrig10": true,
@@ -205,7 +205,7 @@
     "n": 80,
     "acc": 87.5,
     "undecided": 7,
-    "wrong": 1,
+    "wrong": 0,
     "e2e": 88.8,
     "gate": {
      "acc70": true,
@@ -218,10 +218,10 @@
   "es-en": {
    "pick": {
     "n": 80,
-    "acc": 91.3,
-    "undecided": 5,
+    "acc": 90,
+    "undecided": 6,
     "wrong": 0,
-    "e2e": 93.8,
+    "e2e": 91.3,
     "gate": {
      "acc70": true,
      "dropVsOrig10": true,

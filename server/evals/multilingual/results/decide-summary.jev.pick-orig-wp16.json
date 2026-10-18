@@ -1,0 +1,234 @@
+{
+ "variant": "jev",
+ "cand": "orig",
+ "when": "2026-10-18T17:44:33.924Z",
+ "n": 1174,
+ "usd": 0.0925,
+ "langs": {
+  "zh": {
+   "pick": {
+    "n": 80,
+    "acc": 92.5,
+    "undecided": 2,
+    "wrong": 4,
+    "e2e": 93.8,
+    "gate": {
+     "acc70": true,
+     "dropVsOrig10": true,
+     "wrongLe2": false,
+     "e2e85": true
+    }
+   }
+  },
+  "en": {
+   "pick": {
+    "n": 80,
+    "acc": 91.3,
+    "undecided": 3,
+    "wrong": 1,
+    "e2e": 92.5,
+    "gate": {
+     "acc70": true,
+     "dropVsOrig10": true,
+     "wrongLe2": true,
+     "e2e85": true
+    }
+   }
+  },
+  "ja": {
+   "pick": {
+    "n": 79,
+    "acc": 91.1,
+    "undecided": 4,
+    "wrong": 0,
+    "e2e": 91.1,
+    "gate": {
+     "acc70": true,
+     "dropVsOrig10": true,
+     "wrongLe2": true,
+     "e2e85": true
+    }
+   }
+  },
+  "ko": {
+   "pick": {
+    "n": 79,
+    "acc": 88.6,
+    "undecided": 4,
+    "wrong": 1,
+    "e2e": 89.9,
+    "gate": {
+     "acc70": true,
+     "dropVsOrig10": true,
+     "wrongLe2": true,
+     "e2e85": true
+    }
+   }
+  },
+  "es": {
+   "pick": {
+    "n": 76,
+    "acc": 90.8,
+    "undecided": 2,
+    "wrong": 1,
+    "e2e": 90.8,
+    "gate": {
+     "acc70": true,
+     "dropVsOrig10": true,
+     "wrongLe2": true,
+     "e2e85": true
+    }
+   }
+  },
+  "de": {
+   "pick": {
+    "n": 80,
+    "acc": 90,
+    "undecided": 5,
+    "wrong": 0,
+    "e2e": 90,
+    "gate": {
+     "acc70": true,
+     "dropVsOrig10": true,
+     "wrongLe2": true,
+     "e2e85": true
+    }
+   }
+  },
+  "fr": {
+   "pick": {
+    "n": 79,
+    "acc": 86.1,
+    "undecided": 4,
+    "wrong": 4,
+    "e2e": 88.6,
+    "gate": {
+     "acc70": true,
+     "dropVsOrig10": true,
+     "wrongLe2": false,
+     "e2e85": true
+    }
+   }
+  },
+  "pt-BR": {
+   "pick": {
+    "n": 77,
+    "acc": 88.3,
+    "undecided": 5,
+    "wrong": 1,
+    "e2e": 90.9,
+    "gate": {
+     "acc70": true,
+     "dropVsOrig10": true,
+     "wrongLe2": true,
+     "e2e85": true
+    }
+   }
+  },
+  "th": {
+   "pick": {
+    "n": 74,
+    "acc": 82.4,
+    "undecided": 7,
+    "wrong": 1,
+    "e2e": 86.5,
+    "gate": {
+     "acc70": true,
+     "dropVsOrig10": false,
+     "wrongLe2": true,
+     "e2e85": true
+    }
+   }
+  },
+  "vi": {
+   "pick": {
+    "n": 77,
+    "acc": 89.6,
+    "undecided": 3,
+    "wrong": 1,
+    "e2e": 90.9,
+    "gate": {
+     "acc70": true,
+     "dropVsOrig10": true,
+     "wrongLe2": true,
+     "e2e85": true
+    }
+   }
+  },
+  "id": {
+   "pick": {
+    "n": 77,
+    "acc": 89.6,
+    "undecided": 4,
+    "wrong": 1,
+    "e2e": 92.2,
+    "gate": {
+     "acc70": true,
+     "dropVsOrig10": true,
+     "wrongLe2": true,
+     "e2e85": true
+    }
+   }
+  },
+  "zh-en": {
+   "pick": {
+    "n": 80,
+    "acc": 91.3,
+    "undecided": 2,
+    "wrong": 3,
+    "e2e": 93.8,
+    "gate": {
+     "acc70": true,
+     "dropVsOrig10": true,
+     "wrongLe2": false,
+     "e2e85": true
+    }
+   }
+  },
+  "ja-en": {
+   "pick": {
+    "n": 76,
+    "acc": 93.4,
+    "undecided": 3,
+    "wrong": 0,
+    "e2e": 93.4,
+    "gate": {
+     "acc70": true,
+     "dropVsOrig10": true,
+     "wrongLe2": true,
+     "e2e85": true
+    }
+   }
+  },
+  "ko-en": {
+   "pick": {
+    "n": 80,
+    "acc": 87.5,
+    "undecided": 7,
+    "wrong": 1,
+    "e2e": 88.8,
+    "gate": {
+     "acc70": true,
+     "dropVsOrig10": true,
+     "wrongLe2": true,
+     "e2e85": true
+    }
+   }
+  },
+  "es-en": {
+   "pick": {
+    "n": 80,
+    "acc": 91.3,
+    "undecided": 5,
+    "wrong": 0,
+    "e2e": 93.8,
+    "gate": {
+     "acc70": true,
+     "dropVsOrig10": true,
+     "wrongLe2": true,
+     "e2e85": true
+    }
+   }
+  }
+ }
+}

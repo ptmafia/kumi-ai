@@ -185,8 +185,9 @@ test("请求写法：没有英文写法时与评估 v2 相同；有英文写法�
   assert.equal(q.type, "choice");
   assert.deepEqual(Object.keys(q.criteria), ["big", NO_ONTOLOGY]);
   assert.equal(q.criteria.big, `大场景: 大场景的复盘。 Covers: t1, t2, ${many.slice(0, 10).join(", ")}`, "名称与标识不算叫法；叫法最多 12 个");
-  assert.match(q.criteria[NO_ONTOLOGY], /current\/live advertising data/);
-  assert.match(q.instructions, /spread the probability/);
+  assert.match(q.criteria[NO_ONTOLOGY], /shared live advertising data for a recent period/);
+  assert.match(q.criteria[NO_ONTOLOGY], /Not for questions about past promotions or sales events in general/);
+  assert.match(q.instructions, /spread the probability evenly across all the promotion scenarios/);
   const en = pick.ontologyPickPrompt("hola", [{ ...big, en: { name: "Big scene", description: "Review of the big scene.", covers: ["term one", "term two"] } }]);
   assert.equal((en.questions.ontology as { criteria: Record<string, string> }).criteria.big, "大场景 (Big scene): Review of the big scene. Covers: term one, term two");
 });
@@ -637,7 +638,7 @@ test("候选的英文写法：场景发布后译好、按版本存进 onto_versi
     const v1 = await republish("双 11 只看相关的广告活动（第二版）。");
     const stored = await storedAt(v1);
     assert.ok(stored, "发布后存下了英文写法");
-    assert.deepEqual(stored!.en, { name: "Double 11 campaigns", description: "English description of d11.", covers: ["english term", "english term"] }, "清洗：空的叫法去掉");
+    assert.deepEqual(stored!.en, { name: "Double 11 campaigns", description: "English description of d11.", covers: ["english term"] }, "清洗：重复、空的叫法去掉");
     assert.ok(seen.some((s) => s.includes("d11")));
     // 2. 重启：已发布定义的缓存清空，从库里读出来——第一条消息的请求里就是英文（名称保留原文）
     clearRuntimeCache();
@@ -645,7 +646,7 @@ test("候选的英文写法：场景发布后译好、按版本存进 onto_versi
     fakeCalls = [];
     fakeAnswer = { probs: { d11: 0.92 } };
     await ask("去年光棍节那波的情况");
-    assert.equal((fakeCalls[0].questions.ontology as { criteria: Record<string, string> }).criteria.d11, "双 11 投放 (Double 11 campaigns): English description of d11. Covers: english term, english term");
+    assert.equal((fakeCalls[0].questions.ontology as { criteria: Record<string, string> }).criteria.d11, "双 11 投放 (Double 11 campaigns): English description of d11. Covers: english term");
     // 3. 下一版只改了 AI 指令的正文（名称、说明、叫法都没变）：沿用上一版的，不再调模型
     const before = seen.length;
     const v2 = await republish("双 11 只看相关的广告活动（第三版）。");

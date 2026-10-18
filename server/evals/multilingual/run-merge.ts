@@ -13,7 +13,7 @@ import type { ClassifierContext, ClassifierResult } from "@earendil-works/pi-ai"
 import { LANGS, isLang, type Lang } from "./langs.ts";
 import { loadSpecs, loadTexts, usable, type Spec, type Text } from "./schema.ts";
 import { catalog } from "./catalog.ts";
-import { RESULTS, jevContext, readJev, pickCorrect, pickWrong, intentCorrect } from "./run-decide.ts";
+import { RESULTS, jevContext, readJev, pickCorrect, pickWrong, intentCorrect, pickCandidatesFor } from "./run-decide.ts";
 import { ontologyPickPrompt } from "../../engine/decide/kinds/ontology-pick.ts";
 import { intentPrompt } from "../../engine/decide/kinds/intent.ts";
 import { routePrompt } from "../../engine/decide/kinds/route.ts";
@@ -37,7 +37,8 @@ async function call(ctx: ClassifierContext, key: string): Promise<{ r: Classifie
   }
 }
 
-const candidates = catalog().map((e) => ({ slug: e.slug, title: e.title, description: e.description, terms: e.terms }));
+// 候选与线上同形：带上发布后生成的英文写法（WP16，results/pick-candidates-en.json）
+const candidates = pickCandidatesFor(true);
 /** 线上合问的写法：三道题问同一句话 */
 export function mergedContext(text: string): ClassifierContext {
   const groups = groupRequests(

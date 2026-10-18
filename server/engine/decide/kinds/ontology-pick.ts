@@ -2,13 +2,14 @@
 // 选项：候选场景的标识（最多 12 个）+ 「都不相关」（NO_ONTOLOGY）。每个候选写「名称（英文名）: 英文说明 Covers: 英文叫法」：
 //   名称保留原文（用户多半照原名说）；说明与叫法用英文（server/ontology/candidate-en.ts 按本体版本生成并缓存）——
 //   西语 / 韩语问法上，候选英文比候选中文从 67.5% 回到 77.5%。还没有英文时用原文（与评估 v2 逐字节相同）。
-// 读答案：最高概率 ≥ 0.8 且领先 ≥ 0.1 → one；≥ 2 个概率 ≥ 0.1 → ask；「都不相关」≥ 0.8 → none；其余拿不准（交给主模型）。
+// 读答案：最高概率 ≥ 0.8 且领先 ≥ 0.65 → one；≥ 2 个概率 ≥ 0.1 → ask；「都不相关」≥ 0.8 → none；其余拿不准（交给主模型）。
 import type { ClassifierContext, ClassifierResult } from "@earendil-works/pi-ai";
 import { NO_ONTOLOGY, readOntologyPick, type OntologyPick } from "../../durable/classifier.ts";
 import type { DecisionKindSpec } from "../index.ts";
 
 export const PICK_BUDGET_MS = 600;
-export const PICK_THRESHOLDS = { pick: 0.8, margin: 0.1, ask: 0.1 } as const;
+/** margin 0.65（WP16）：第二个候选也有 ≥ 0.15 时不算选定，按「几个都可能」处理——两个场景都有同一个叫法时（会员积分 / 会员复购都有「人均订单金额」）不再选错 */
+export const PICK_THRESHOLDS = { pick: 0.8, margin: 0.65, ask: 0.1 } as const;
 /** 每个候选最多写几个叫法 */
 export const COVERS_MAX = 12;
 /** 用户的话最多带多少字 */
@@ -32,10 +33,14 @@ export function candidateLine(c: PickCandidate): string {
   return `${name}: ${c.en?.description || c.description} Covers: ${covers.join(", ")}`;
 }
 
+// 写法（WP16，server/evals/multilingual/run-pick-variants.ts 的 a 变体；15 种写法 1,174 条：平均 76.1% → 91.5%）：
+//   - 说清场景多是「某次活动」、也有「一块持续的数据」（搜索广告、店铺订单…），后者也回答这块数据最近一段的问题（「搜索广告上周的 CPA」以前多判拿不准）；
+//   - 泛指促销（比较几次、「哪次促销」「大促期间」「across our promotions」）时把概率平摊到各促销场景，不选「都不相关」（J04-26：以前「都不相关」0.9）；
+//   - 「都不相关」只指全部广告最近一段的实时数据、非数据请求、没有的数据，并写明不用于泛指促销。
 export const NONE_CRITERION =
-  "No specific scenario: everyday questions about current/live advertising data (today, yesterday, last week, this month, by channel, Meta/Google spend or ROAS) that the shared live data answers, non-data requests (writing copy, translating, chit-chat), or data none of the scenarios has";
+  "No specific scenario: everyday questions about the shared live advertising data for a recent period across all ads (today, yesterday, last week, this month, by channel, Meta/Google spend or ROAS) that no scenario covers specifically, non-data requests (writing copy, translating, chit-chat), or data none of the scenarios has. Not for questions about past promotions or sales events in general";
 export const PICK_INSTRUCTIONS =
-  "A marketing analytics assistant has several saved business scenarios (each a fixed dataset, often for one past promotion). Which scenario's data does the user's message need? Pick a scenario only when the message names it or clearly implies it (synonyms, its dates, its metrics). If several scenarios fit equally and the user did not say which (e.g. 'our big sales', 'which promotion'), spread the probability across them.";
+  "A marketing analytics assistant has saved business scenarios. Each is a fixed dataset: most cover one past promotion or campaign event, some track one ongoing area (search ads, store orders, inventory...). Which scenario's data does the user's message need? Choose a scenario when the message names it or clearly points to it through its synonyms, dates, segments or metrics; a scenario that tracks an ongoing area also answers questions about recent periods in that area. When the message asks about promotions or sales events in general (comparing them, 'which promotion', 'our big sales', 'during the promotions', 'across our promotions') without naming one, spread the probability evenly across all the promotion scenarios instead of choosing 'no specific scenario'.";
 
 export function ontologyPickPrompt(message: string, candidates: PickCandidate[]): ClassifierContext {
   const criteria: Record<string, string> = {};

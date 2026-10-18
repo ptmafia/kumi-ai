@@ -135,10 +135,10 @@ export function _resetCandidateEnSchedule(): void {
 }
 
 const clip = (s: unknown, n: number) => (typeof s === "string" && s.trim() ? s.trim().slice(0, n) : undefined);
-/** 模型返回的一条清洗：名称 ≤ 80 字、说明 ≤ 300 字、叫法最多 12 个各 ≤ 60 字；名称和说明都没有时返回 undefined */
+/** 模型返回的一条清洗：名称 ≤ 80 字、说明 ≤ 300 字、叫法去重后最多 12 个各 ≤ 60 字；名称和说明都没有时返回 undefined */
 export function cleanEn(en: CandidateEn | undefined): CandidateEn | undefined {
   if (!en || typeof en !== "object") return undefined;
-  const covers = Array.isArray(en.covers) ? en.covers.map((x) => clip(x, 60)).filter((x): x is string => !!x).slice(0, 12) : undefined;
+  const covers = Array.isArray(en.covers) ? [...new Set(en.covers.map((x) => clip(x, 60)).filter((x): x is string => !!x))].slice(0, 12) : undefined;
   const name = clip(en.name, 80);
   const description = clip(en.description, 300);
   if (!name && !description) return undefined;

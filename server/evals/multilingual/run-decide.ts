@@ -3,10 +3,12 @@
 //          intent = recognizePlatformNeed（先接后答）+ automationIntent（只覆盖 connect_platform / automation 两类），
 //          route = recognizeFastQuestion（其余都按 normal，现在从不升档），leak = implementationLeaks，pii = piiByName；
 //   jev：决策服务（typesafe/jev-1.14，经 OpenRouter）。Key 由运行的人放进环境变量 OPENROUTER_API_KEY（本脚本不读库、不解密、不打印）；
-//        pick 拿不准时交给主模型（--main-model，默认 ~deepseek/deepseek-flash-latest）从候选里选，算端到端正确率。
+//        pick 的题目就是线上注册项那一份（ontologyPickKind：同一提示词、同一阈值、同一读法），候选带上线上同一提示词译好的英文写法
+//        （results/pick-candidates-en.json，gen-pick-en.ts；--cand orig 时照用原文，等于线上还没生成英文写法的场景）；
+//        pick 拿不准时交给主模型（--main-model，默认 ~deepseek/deepseek-flash-latest）：给它线上 handoffCandidates 列的候选（没有就给整个目录），算端到端正确率。
 // 只用核对通过（keep）的文字和原文。结果写进 results/decide-<variant>.json（逐条）与 results/decide-summary.<variant>.json（汇总 + 门槛）。
 // 用法：npx tsx server/evals/multilingual/run-decide.ts --variant rules [--langs ko,es] [--kinds pick,leak]
-//       OPENROUTER_API_KEY=… npx tsx server/evals/multilingual/run-decide.ts --variant jev [--model typesafe/jev-1.14]
+//       OPENROUTER_API_KEY=… npx tsx server/evals/multilingual/run-decide.ts --variant jev [--model typesafe/jev-1.14] [--cand en|orig] [--out jev.pick]
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ClassifierContext, ClassifierResult } from "@earendil-works/pi-ai";
@@ -20,6 +22,12 @@ import { LANGS, isLang, type Lang } from "./langs.ts";
 import { DIR, loadSpecs, loadTexts, usable, type Spec, type Text } from "./schema.ts";
 import { SCENARIOS, catalog, FAST_CATALOG } from "./catalog.ts";
 import { INTENT_CLASSES, intentPrompt } from "../../engine/decide/kinds/intent.ts";
+import { candidateLine, ontologyPickKind, ontologyPickPrompt, type PickCandidate } from "../../engine/decide/kinds/ontology-pick.ts";
+import { handoffCandidates } from "../../ontology/ontology-pick.ts";
+import { cleanEn } from "../../ontology/candidate-en.ts";
+import { rankCatalog, relevantScenarios } from "../../ontology/summary.ts";
+import { existsSync, readFileSync } from "node:fs";
+import type { CandidateEn } from "../../engine/decide/kinds/ontology-pick.ts";
 import { routePrompt } from "../../engine/decide/kinds/route.ts";
 import { leakPrompt } from "../../engine/decide/kinds/leak.ts";
 
@@ -75,14 +83,26 @@ const parsePick = (v: string | null): OntologyPick | null => (!v ? null : v === 
 
 // ---------------------------------------------------------------- 决策服务（Jev）的问题
 
-const CAND: Record<string, string> = Object.fromEntries(SCENARIOS.map((s) => [s.slug, `${s.title}: ${s.description} Covers: ${[...new Set([...s.triggers, ...s.words])].slice(0, 12).join(", ")}`]));
-const NONE_TEXT = "No specific scenario: everyday questions about current/live advertising data (today, yesterday, last week, this month, by channel, Meta/Google spend or ROAS) that the shared live data answers, non-data requests (writing copy, translating, chit-chat), or data none of the scenarios has";
+const PICK_EN_FILE = join(DIR, "results", "pick-candidates-en.json");
+/** 评估目录的候选（线上 toPickCandidate 的形状）；en：带上英文写法（线上场景发布后生成并按版本存的那一份） */
+export function pickCandidatesFor(en: boolean): PickCandidate[] {
+  const tr: Record<string, CandidateEn> = en && existsSync(PICK_EN_FILE) ? (JSON.parse(readFileSync(PICK_EN_FILE, "utf8")) as { items: Record<string, CandidateEn> }).items : {};
+  return catalog().map((e) => {
+    const en = cleanEn(tr[e.slug]);
+    return { slug: e.slug, title: e.title, description: e.description, terms: e.terms, ...(en ? { en } : {}) };
+  });
+}
+let PICK_CANDS = pickCandidatesFor(true);
+/** --cand orig：候选照用原文 */
+export function usePickCandidates(en: boolean): void {
+  PICK_CANDS = pickCandidatesFor(en);
+}
 // intent / route / leak 的问题就是决策服务注册项里的那一份（server/engine/decide/kinds/*.ts），评估与线上同一写法
 export { INTENT_CLASSES };
 export function jevContext(s: Spec, t: Text): ClassifierContext {
   switch (s.kind) {
     case "pick":
-      return { state: { message: t.text.slice(0, 500) }, questions: { ontology: { type: "choice", instructions: "A marketing analytics assistant has several saved business scenarios (each a fixed dataset, often for one past promotion). Which scenario's data does the user's message need? Pick a scenario only when the message names it or clearly implies it (synonyms, its dates, its metrics). If several scenarios fit equally and the user did not say which (e.g. 'our big sales', 'which promotion'), spread the probability across them.", criteria: { ...CAND, [NO_ONTOLOGY]: NONE_TEXT } } } };
+      return ontologyPickPrompt(t.text, PICK_CANDS);
     case "intent":
       return intentPrompt(t.text);
     case "route":
@@ -95,20 +115,22 @@ export function jevContext(s: Spec, t: Text): ClassifierContext {
       throw new Error(`没有 Jev 问题：${s.kind}`);
   }
 }
-const TH_PICK = { pick: 0.8, margin: 0.1, ask: 0.1 }; // eval/jev-decisions 调出来的阈值
-export function readJev(s: Spec, r: ClassifierResult): { pred: string | null; p: number } {
+export function readJev(s: Spec, r: ClassifierResult): { pred: string | null; p: number; probs?: Record<string, number> } {
   const a = r.stopReason === "stop" ? (r.answers as Record<string, any>) : {};
   if (s.kind === "pick") {
-    const d = readOntologyPick(r, TH_PICK);
-    const top = Math.max(0, ...Object.values((a.ontology?.probabilities ?? {}) as Record<string, number>));
-    return { pred: d ? (d.kind === "none" ? "none" : d.kind === "one" ? `one:${d.slug}` : `ask:${d.slugs.join(",")}`) : null, p: top };
+    // 线上同一读法（注册项的 read：阈值、几个都可能、「都不相关」）
+    const d = r.stopReason === "stop" ? (ontologyPickKind.read(r, { message: "", candidates: PICK_CANDS })?.value ?? null) : null;
+    const all = (a.ontology?.probabilities ?? {}) as Record<string, number>;
+    const top = Math.max(0, ...Object.values(all));
+    const probs = Object.fromEntries(Object.entries(all).filter(([, p]) => p >= 0.03).sort((x, y) => y[1] - x[1]).map(([k, p]) => [k, +p.toFixed(3)]));
+    return { pred: d ? (d.kind === "none" ? "none" : d.kind === "one" ? `one:${d.slug}` : `ask:${d.slugs.join(",")}`) : null, p: top, probs };
   }
   if (s.kind === "leak") { const p = a.problem?.probability ?? 0; return { pred: p >= 0.5 ? "true" : "false", p }; }
   const q = a[s.kind];
   return { pred: q?.choice ?? null, p: q?.probabilities?.[q?.choice] ?? 0 };
 }
 
-async function jevCall(ctx: ClassifierContext, model: string, key: string): Promise<{ r: ClassifierResult; ms: number; usd: number }> {
+export async function jevCall(ctx: ClassifierContext, model: string, key: string): Promise<{ r: ClassifierResult; ms: number; usd: number }> {
   const { classify } = await import("@earendil-works/pi-ai/api/typesafe-system-one");
   const m = { type: "classifier", id: model, name: model, api: "typesafe-system-one", provider: "openrouter", baseUrl: "https://openrouter.ai/api/v1", input: ["text"], cost: { input: 0.042, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 32000 } as never;
   for (let attempt = 0; ; attempt++) {
@@ -121,9 +143,16 @@ async function jevCall(ctx: ClassifierContext, model: string, key: string): Prom
   }
 }
 
-/** pick 拿不准时交给主模型从候选里选（端到端：拿不准交给主模型后是否选对） */
-async function mainModelPick(text: string, model: string, key: string): Promise<{ pred: string | null; usd: number }> {
-  const list = [...SCENARIOS.map((s) => `${s.slug}: ${CAND[s.slug]}`), `none: ${NONE_TEXT}`].join("\n");
+/**
+ * pick 拿不准时交给主模型从候选里选（端到端：拿不准交给主模型后是否选对）。候选同线上：handoffCandidates（判断给的概率 ≥ 0.1 的、再补关键词命中的，最多 4 个）；
+ * 一个都没有时线上不列（模型看系统提示词里的整个目录），这里给整个目录。
+ */
+export async function mainModelPick(text: string, model: string, key: string, probs?: Record<string, number>): Promise<{ pred: string | null; usd: number }> {
+  const entries = catalog().map((e) => ({ ...e, score: 0 }));
+  const keyword = relevantScenarios(rankCatalog(catalog(), { userText: text }));
+  const handoff = handoffCandidates(probs ? { probs } : undefined, entries, keyword);
+  const shown = handoff.length ? PICK_CANDS.filter((c) => handoff.some((h) => h.slug === c.slug)) : PICK_CANDS;
+  const list = [...shown.map((c) => `${c.slug}: ${candidateLine(c)}`), `none: no scenario fits; questions about today / last week / this month and other recent periods use the shared live data`].join("\n");
   const body = { model, temperature: 0, max_tokens: 60, usage: { include: true }, messages: [{ role: "system", content: `Pick the saved scenario whose data the user's message needs. Candidates:\n${list}\nAnswer with exactly one line: one:<slug>, ask:<slug>,<slug> (several fit and the user did not say which), or none.` }, { role: "user", content: text }] };
   for (let attempt = 0; ; attempt++) {
     const res = await fetch("https://openrouter.ai/api/v1/chat/completions", { method: "POST", headers: { authorization: `Bearer ${key}`, "content-type": "application/json" }, body: JSON.stringify(body) });
@@ -139,7 +168,7 @@ async function mainModelPick(text: string, model: string, key: string): Promise<
 
 // ---------------------------------------------------------------- 汇总与门槛
 
-export type Row = { lang: Lang; spec: string; kind: Spec["kind"]; method: Text["method"]; gold: string; pred: string | null; ok: boolean; p?: number; ms?: number; e2e?: boolean };
+export type Row = { lang: Lang; spec: string; kind: Spec["kind"]; method: Text["method"]; gold: string; pred: string | null; ok: boolean; p?: number; ms?: number; e2e?: boolean; probs?: Record<string, number> };
 
 /** 每种语言 × 题型的统计，加上 §6.3 的门槛（rules 变体也算一遍，作为「现在离门槛多远」） */
 export function summarize(rows: Row[]) {
@@ -193,6 +222,9 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const variant = flag("--variant") ?? "rules";
   const langs = (flag("--langs")?.split(",") ?? [...LANGS]).filter(isLang);
   const kinds = flag("--kinds")?.split(",") ?? ["pick", "intent", "route", "leak", "pii"];
+  const cand = flag("--cand") ?? "en";
+  usePickCandidates(cand !== "orig");
+  const out = flag("--out") ?? variant;
   const specs = new Map(loadSpecs().map((s) => [s.id, s]));
   const items = langs.flatMap((lang) => loadTexts(lang).filter((t) => usable(t) || (process.argv.includes("--unchecked") && !t.check)).map((t) => ({ t, s: specs.get(t.spec)! })).filter(({ s }) => s && kinds.includes(s.kind)));
   const rows: Row[] = [];
@@ -214,19 +246,19 @@ if (import.meta.url === `file://${process.argv[1]}`) {
         const { t, s } = items[i++];
         const { r, ms, usd: u } = await jevCall(jevContext(s, t), model, key);
         usd += u;
-        const { pred, p } = readJev(s, r);
+        const { pred, p, probs } = readJev(s, r);
         const ok = s.kind === "pick" ? pickCorrect(parsePick(pred), s.gold) : s.kind === "intent" ? intentCorrect(pred, s.gold) : s.kind === "pii" ? !!pred && alts(s.gold).includes(pred) : pred === s.gold;
-        const row: Row = { lang: t.lang, spec: s.id, kind: s.kind, method: t.method, gold: s.gold, pred, ok, p: +p.toFixed(3), ms: Math.round(ms) };
-        if (s.kind === "pick" && pred === null) { const m = await mainModelPick(t.text, mainModel, key); usd += m.usd; row.e2e = pickCorrect(parsePick(m.pred), s.gold); }
+        const row: Row = { lang: t.lang, spec: s.id, kind: s.kind, method: t.method, gold: s.gold, pred, ok, p: +p.toFixed(3), ms: Math.round(ms), ...(probs ? { probs } : {}) };
+        if (s.kind === "pick" && pred === null) { const m = await mainModelPick(t.text, mainModel, key, probs); usd += m.usd; row.e2e = pickCorrect(parsePick(m.pred), s.gold); }
         rows.push(row);
       }
     }));
   } else throw new Error("--variant rules | jev");
   mkdirSync(RESULTS, { recursive: true });
   rows.sort((a, b) => a.lang.localeCompare(b.lang) || a.spec.localeCompare(b.spec) || a.method.localeCompare(b.method));
-  writeFileSync(join(RESULTS, `decide-${variant}.jsonl`), rows.map((r) => JSON.stringify(r)).join("\n") + "\n");
+  writeFileSync(join(RESULTS, `decide-${out}.jsonl`), rows.map((r) => JSON.stringify(r)).join("\n") + "\n");
   const summary = summarize(rows);
-  writeFileSync(join(RESULTS, `decide-summary.${variant}.json`), JSON.stringify({ variant, when: new Date().toISOString(), n: rows.length, usd: +usd.toFixed(4), langs: summary }, null, 1) + "\n");
+  writeFileSync(join(RESULTS, `decide-summary.${out}.json`), JSON.stringify({ variant, cand, when: new Date().toISOString(), n: rows.length, usd: +usd.toFixed(4), langs: summary }, null, 1) + "\n");
   for (const lang of langs) {
     const L = summary[lang] as Record<string, any>;
     console.log([lang.padEnd(6), ...Object.entries(L).map(([k, v]) => `${k} ${v.acc}%${k === "pick" ? ` w${v.wrong}` : ""}`)].join(" | "));

@@ -179,7 +179,11 @@ async function storeFiles(dir: string, files: { name: string; mimeType: string; 
 /** 随运行请求带来的 base64 附件（API 调用方）：校验后直接存成已发送。 */
 export async function saveUploads(ctx: Context, sessionId: string, files: RunFile[]): Promise<UploadMeta[]> {
   validateRunFiles(files);
-  return storeFiles(dirOf(ctx, sessionId), files.map((f) => ({ name: f.name, mimeType: f.mimeType, bytes: Buffer.from(f.data, "base64") })), false);
+  const decoded = files.map((f) => ({ name: f.name, mimeType: f.mimeType, bytes: Buffer.from(f.data, "base64") }));
+  const metas = await storeFiles(dirOf(ctx, sessionId), decoded, false);
+  // 随消息一起发的表格附件：和运行的准备工作同时问决策服务（WP3），内联打码时多半已经有结果
+  metas.forEach((m, i) => decoded[i] && prefetchUploadPii(ctx, m, decoded[i].bytes));
+  return metas;
 }
 
 /** 会话页单独上传的一个附件：存成待发送（pending），发消息时再认领。 */
@@ -424,12 +428,10 @@ async function maskedInlineTable(ctx: Context, u: UploadMeta, bytes: Uint8Array)
   return { text: lines.join("\n"), parsed, masked: new Set(Object.entries(masks).filter(([, m]) => m !== "format").map(([c]) => c)) };
 }
 
-/** 上传表格附件时先问一次决策服务（结果按表头 + 形状缓存），发消息时内联打码不用再等。不抛错 */
-export function prefetchUploadPii(ctx: Context, sessionId: string, u: UploadMeta): void {
+/** 上传表格附件时（会话里、首页）先问一次决策服务（结果按表头 + 形状缓存），发消息时内联打码不用再等。不抛错、不等结果 */
+export function prefetchUploadPii(ctx: Context, u: UploadMeta, bytes: Uint8Array): void {
   if (!tableFormatOf(u) || !isTextLike(u) || u.size > INLINE_MAX_BYTES) return;
-  void readUpload(ctx, sessionId, u.id)
-    .then(({ bytes }) => maskedInlineTable(ctx, u, bytes))
-    .catch(() => {});
+  void maskedInlineTable(ctx, u, bytes).catch(() => {});
 }
 
 /**

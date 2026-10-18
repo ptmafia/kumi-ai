@@ -344,24 +344,28 @@ test("真实复测 r2：同名的 3 个 Meta 活动按活动分组——状态�
 });
 
 test("真实复测 r3 q7：上周、本周两列引用挂反——show_card 当场退回，写明每一列该引用哪次计算；改对后重发通过核对", async () => {
-  const table = (last: string, cur: string) => ({
-    name: "show_card",
-    args: {
-      type: "table",
-      title: "上周与本周每日花费",
-      data: { columns: [{ key: "d", label: "星期", type: "text" }, { key: "last", label: "上周", type: "currency" }, { key: "this", label: "本周", type: "currency" }], rows: [{ d: "周一", last: { $ref: `${last}#/rows/0/value` }, this: { $ref: `${cur}#/rows/0/value` } }] },
-      sources: [{ stepId: "c0" }, { stepId: "c1" }],
-    },
-  });
+  // 模型按列的意思声明期间（上周 = c1 那次的期间、本周 = c0 那次的期间）、这一行是哪一天（语言无关设计 WP5：不再从列名「上周 / 本周」猜）
+  const table = (last: string, cur: string) => (prev: { id: string; content: string }[]) => {
+    const period = (id: string) => jsonOf(prev.find((x) => x.id === id)!.content).period;
+    return {
+      name: "show_card",
+      args: {
+        type: "table",
+        title: "上周与本周每日花费",
+        data: { columns: [{ key: "d", label: "星期", type: "text" }, { key: "last", label: "上周", type: "currency", period: period("c1") }, { key: "this", label: "本周", type: "currency", period: period("c0") }], rows: [{ d: "周一", _date: period("c1").from, last: { $ref: `${last}#/rows/0/value` }, this: { $ref: `${cur}#/rows/0/value` } }] },
+        sources: [{ stepId: "c0" }, { stepId: "c1" }],
+      },
+    };
+  };
   const { seen } = await runScript("按星期几对比上周和本周每天的花费", [
-    () => ({ name: "compute_metric", args: { metric: "spend", periodKind: "calendar", period: "this_week", groupBy: ["date"], grain: "day" } }),
-    () => ({ name: "compute_metric", args: { metric: "spend", periodKind: "calendar", period: "last_week", groupBy: ["date"], grain: "day" } }),
-    () => table("c0", "c1"),
-    () => table("c1", "c0"),
+    () => ({ name: "compute_metric", args: { metric: "spend", period: "this_week", groupBy: ["date"], grain: "day" } }),
+    () => ({ name: "compute_metric", args: { metric: "spend", period: "last_week", groupBy: ["date"], grain: "day" } }),
+    table("c0", "c1"),
+    table("c1", "c0"),
   ]);
-  assert.match(seen[2].content, /列名写的时间和引用的那次计算的期间对不上/);
-  assert.match(seen[2].content, /「上周」这一列引用的是 c0（期间 [\d/–]+），应该引用 c1/);
-  assert.match(seen[2].content, /「本周」这一列引用的是 c1（期间 [\d/–]+），应该引用 c0/);
+  assert.match(seen[2].content, /Declared fields need fixing/);
+  assert.match(seen[2].content, /data\.rows\[0\]\.last \(mismatch\): "上周" declares period [\d-]+\.\.[\d-]+ but row 0's \$ref c0#\/rows\/0\/value is (a value for )?[\d.-]+\. c1 is [\d.-]+ — reference that computation/);
+  assert.match(seen[2].content, /data\.rows\[0\]\.this \(mismatch\): "本周" declares period [\d-]+\.\.[\d-]+ but row 0's \$ref c1#\/rows\/0\/value is (a value for )?[\d.-]+\. c0 is [\d.-]+ — reference that computation/);
   assert.match(seen[3].content, /已展示卡片「上周与本周每日花费」/);
 });
 
@@ -658,12 +662,12 @@ test("真实复测 r10 q10：卡片引用的编号抄成了设置任务标题那
       args: {
         type: "table",
         title: "双 11 每天花费",
-        data: { columns: [{ key: "d", label: "日期", type: "text" }, { key: "v", label: "花费 11/1–11/11", type: "currency" }], rows: [0, 1, 2].map((i) => ({ d: `11/${i + 1}`, v: { $ref: `c0#/rows/${i}/value` } })) },
+        data: { columns: [{ key: "d", label: "日期", type: "text" }, { key: "v", label: "花费 11/1–11/11", type: "currency", period: NOV }], rows: [0, 1, 2].map((i) => ({ d: `11/${i + 1}`, v: { $ref: `c0#/rows/${i}/value` } })) },
         sources: [{ stepId: "c0" }],
       },
     }),
   ]);
-  assert.match(seen[2].content, /已按列名的期间自动对正：c0 → c1（「花费 11\/1–11\/11」）/);
+  assert.match(seen[2].content, /已按声明的期间自动对正：c0 → c1（「花费 11\/1–11\/11」）/);
   assert.match(seen[2].content, /数字核对：\d+ 个全部有出处/);
   const card = details.c2?.card;
   assert.deepEqual(card?.realigned?.map((r: any) => [r.from, r.to]), [["c0", "c1"]]);
@@ -715,7 +719,10 @@ test("两期逐行对比：出表格卡片时结果里写逐行对比的事实�
               args: {
                 type: "table",
                 title: "上周与本周每天花费",
-                data: { columns: [{ key: "d", label: "星期", type: "text" }, { key: "last", label: "上周", type: "currency" }, { key: "this", label: "本周", type: "currency" }], rows: ["周一", "周二", "周三"].map((d, k) => ({ d, last: { $ref: `c0#/rows/${k}/value` }, this: { $ref: `c1#/rows/${k}/value` } })) },
+                data: {
+                  columns: [{ key: "d", label: "星期", type: "text" }, { key: "last", label: "上周", type: "currency", period: { from: "2026-11-02", to: "2026-11-04" } }, { key: "this", label: "本周", type: "currency", period: { from: "2026-11-09", to: "2026-11-11" } }],
+                  rows: ["周一", "周二", "周三"].map((d, k) => ({ d, _date: `2026-11-0${2 + k}`, last: { $ref: `c0#/rows/${k}/value` }, this: { $ref: `c1#/rows/${k}/value` } })),
+                },
                 sources: [{ stepId: "c0" }, { stepId: "c1" }],
               },
             },

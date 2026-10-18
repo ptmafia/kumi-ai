@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { periodLabelProblems } from "../shared/cards/card-text.ts";
+import { periodProblems } from "../shared/cards/declared.ts";
 import { parseCardSpec } from "../shared/cards/schema.ts";
 import type { StepSource } from "../shared/cards/resolve.ts";
 import { assumptionsOf, metricExplainOf, type TrustCall } from "../shared/ontology/trust.ts";
@@ -27,13 +27,26 @@ const cards = (q: string) =>
 const THIS_WEEK = "call_01a1433ddd2b748c8b5a6508";
 const LAST_WEEK = "call_01a1433dddc57036b9443096";
 
-test("1. q7：列标题写「上周」，引用的却是本周那次计算（反之亦然）——按列核对期间，指出该用哪次", () => {
-  const ps = periodLabelProblems(cards("q7")[0], lookupOf("q7"));
-  const byCol = Object.fromEntries(ps.map((p) => [p.label, [p.stepId, p.suggest]]));
+const THIS_P = { from: "2026-10-12", to: "2026-10-16" };
+const LAST_P = { from: "2026-10-05", to: "2026-10-11" };
+/** 模型按列的意思声明 period（语言无关设计 WP5：不再从列名「上周 / 本周」猜） */
+const declare = (args: any, periods: Record<string, { from: string; to: string }>) => {
+  const a = structuredClone(args);
+  for (const c of a.data.columns) if (periods[c.key]) c.period = periods[c.key];
+  return a;
+};
+
+test("1. q7：「上周」列声明上周、引用的却是本周那次计算（反之亦然）——按声明的期间核对，指出该用哪次", () => {
+  const args = declare(R3.q7.steps.find((s) => s.name === "show_card")!.args, { last: LAST_P, this: THIS_P });
+  const p0 = parseCardSpec(args);
+  if (!p0.ok) throw new Error(p0.error);
+  const ps = periodProblems(p0.spec, lookupOf("q7"));
+  const byCol = Object.fromEntries(ps.map((p) => [p.detail!.label, [p.detail!.stepId, p.detail!.suggest]]));
   assert.deepEqual(byCol["上周"], [THIS_WEEK, LAST_WEEK]);
   assert.deepEqual(byCol["本周"], [LAST_WEEK, THIS_WEEK]);
+  assert.ok(ps.every((p) => p.code === "mismatch"));
   // 列写对了：不报
-  const fixed = structuredClone(R3.q7.steps.find((s) => s.name === "show_card")!.args);
+  const fixed = structuredClone(args);
   for (const r of fixed.data.rows) {
     const a = r.last, b = r.this;
     r.last = b;
@@ -41,15 +54,24 @@ test("1. q7：列标题写「上周」，引用的却是本周那次计算（反
   }
   const p = parseCardSpec(fixed);
   if (!p.ok) throw new Error(p.error);
-  assert.deepEqual(periodLabelProblems(p.spec, lookupOf("q7")), []);
+  assert.deepEqual(periodProblems(p.spec, lookupOf("q7")), []);
 });
 
-test("1. 列标题写了具体日期（「上周（10/5–10/11）」）也按日期核对", () => {
-  const p = parseCardSpec({ type: "table", title: "x", data: { columns: [{ key: "d", label: "星期", type: "text" }, { key: "a", label: "10/5–10/11", type: "currency" }, { key: "b", label: "10/12–10/16", type: "currency" }], rows: [{ d: "周一", a: { $ref: `${THIS_WEEK}#/rows/0/value` }, b: { $ref: `${LAST_WEEK}#/rows/0/value` } }] } });
+test("1. q7 原样（两段时间、列没声明 period）：不要求声明、不退回；服务端按引用补上各列的期间（各列引用的那次计算）", async () => {
+  const { inferDeclarations } = await import("../shared/cards/declared.ts");
+  const p = parseCardSpec(R3.q7.steps.find((s) => s.name === "show_card")!.args);
   if (!p.ok) throw new Error(p.error);
-  const ps = periodLabelProblems(p.spec, lookupOf("q7"));
+  assert.deepEqual(periodProblems(p.spec, lookupOf("q7")), []);
+  const filled = inferDeclarations(p.spec as any, lookupOf("q7")) as any;
+  assert.deepEqual(filled.data.columns.map((c: any) => c.period ?? null), [null, THIS_P, LAST_P], "「上周」列引用的是本周那次：照引用补，挂反只有模型自己声明了期间才查得出");
+});
+
+test("1. 列名写什么都不看（「10/5–10/11」写在别的列上也一样）：只按声明的期间核对", () => {
+  const p = parseCardSpec({ type: "table", title: "x", data: { columns: [{ key: "d", label: "星期", type: "text" }, { key: "a", label: "10/5–10/11", type: "currency", period: LAST_P }, { key: "b", label: "10/12–10/16", type: "currency", period: THIS_P }], rows: [{ d: "周一", _date: "2026-10-05", a: { $ref: `${THIS_WEEK}#/rows/0/value` }, b: { $ref: `${LAST_WEEK}#/rows/0/value` } }] } });
+  if (!p.ok) throw new Error(p.error);
+  const ps = periodProblems(p.spec, lookupOf("q7"));
   assert.deepEqual(
-    ps.map((x) => [x.label, x.suggest]),
+    ps.map((x) => [x.detail!.label, x.detail!.suggest]),
     [
       ["10/5–10/11", LAST_WEEK],
       ["10/12–10/16", THIS_WEEK],

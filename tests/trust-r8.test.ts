@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { parseCardSpec } from "../shared/cards/schema.ts";
 import type { StepSource } from "../shared/cards/resolve.ts";
-import { totalRowProblems, totalRowRefusal } from "../shared/cards/card-text.ts";
+import { totalRowProblems } from "../shared/cards/declared.ts";
 import { assumptionsOf, type TrustCall } from "../shared/ontology/trust.ts";
 
 
@@ -35,15 +35,16 @@ test("1. q8：「整周」那一行的两周 ROAS 都引用 total、引用的结
   assert.deepEqual(totalRowProblems(spec(card.args), lookupOf(R8, "q8")), []);
 });
 
-test("1. 汇总行的说法：整周 / 汇总 / 总计 / 小计 / 平均 / 均值 / Total / Avg / 合計 都认；按对象分组时对象行引用合计照旧退回（r7 q4b），退回文字给出可行的写法", () => {
+test("1. 汇总行按声明认（_role: \"total\"）：行名是哪种语言都一样；没声明的对象行引用合计照旧退回（r7 q4b），退回文字给出可行的写法", () => {
   const q4b = R7.q4b.steps.filter((s) => s.name === "show_card" && !s.isError).at(-1)!;
   const ps = totalRowProblems(spec(q4b.args), lookupOf(R7, "q4b"));
   assert.equal(ps.length, 1, "灰绿那一行照旧退回");
-  assert.match(totalRowRefusal(ps), /把行名写成「合计」/);
+  assert.match(ps[0].hint, /add "_role": "total"/);
   const STOCK = "call_01a1446fa30572e8aeee0095";
-  for (const label of ["整周", "汇总", "总计", "小计", "平均", "均值", "全部", "Total", "Avg", "合計", "本周合计"]) {
-    const s = spec({ type: "table", title: "x", data: { columns: [{ key: "c", label: "配色", type: "text" }, { key: "n", label: "库存", type: "number" }], rows: [{ c: label, n: { $ref: `${STOCK}#/total/value` } }] } });
-    assert.deepEqual(totalRowProblems(s, lookupOf(R7, "q4b")), [], label);
+  const card = (label: string, total: boolean) => spec({ type: "table", title: "x", data: { columns: [{ key: "c", label: "配色", type: "text" }, { key: "n", label: "库存", type: "number" }], rows: [{ c: label, ...(total ? { _role: "total" } : {}), n: { $ref: `${STOCK}#/total/value` } }] } });
+  for (const label of ["整周", "汇总", "合计", "Total", "Avg", "合計", "합계", "Gesamt", "Tổng", "รวม", "Total semanal"]) {
+    assert.deepEqual(totalRowProblems(card(label, true), lookupOf(R7, "q4b")), [], label);
+    assert.equal(totalRowProblems(card(label, false), lookupOf(R7, "q4b")).length, 1, `${label} 没声明`);
   }
 });
 

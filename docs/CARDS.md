@@ -23,12 +23,21 @@ show_card({
 })
 ```
 
-每个工具结果开头有一行 `[step:<toolCallId>]`（会话界面不显示），`sources[].stepId` 与 `$ref` 用的就是它。一次运行最多 8 张卡片。卡片规格与核对结果存在工具结果的 `details`（随会话保存，刷新、分享、导出都在）；模型只拿到一句摘要，例如：
+每个工具结果开头有一行 `[step:<id>]`（会话界面不显示），`sources[].stepId` 与 `$ref` 用的就是它。`<id>` 是**短步骤编号** `s1`、`s2`…（feat/card-speed）：一个会话内按工具结果先后分配，主分支、各分支、子 Agent 共用一套号，唯一、稳定（写在结果开头的标记里，重启后从会话记录还原，`server/engine/step-ids.ts`）。`show_card` / `start_review` 收到短编号先换回真实调用号（`shared/cards/step-refs.ts`，按会话记录里的步骤标记认），再核对、保存——卡片 `details` 里的出处、评审单、审计都是真实调用号；真实调用号作为输入照样认。给模型看的卡片结果与退回原因里的调用号也换成短编号。比起 30 多个字符的 `call_01…`，卡片参数少约 20% 的 token，也少了「抄成相邻的另一次调用」这类错（OpenUI 调研，`docs/product-review/openui-eval/`）。一次运行最多 8 张卡片。卡片规格与核对结果存在工具结果的 `details`（随会话保存，刷新、分享、导出都在）；模型只拿到一句摘要，例如：
 
 ```
-已展示卡片「近 7 天投放」（kpi）[step:call_x]；数字核对：3 个全部有出处
-已展示卡片「…」（kpi）[step:call_x]；数字核对：1 个数字没有找到出处，已改用文字显示：data/items/1/value。部分数字未核对，请用同一个标题、用 $ref 重新调用 show_card（引用工具结果里的值，或在 sources 里补上出处），新卡片会替换这张
+已展示卡片「近 7 天投放」（kpi）[step:s4]；数字核对：3 个全部有出处
+已展示卡片「…」（kpi）[step:s4]；数字核对：1 个数字没有找到出处，已改用文字显示：data/items/1/value。部分数字未核对，请用同一个标题、用 $ref 重新调用 show_card（引用工具结果里的值，或在 sources 里补上出处），新卡片会替换这张
 ```
+
+### 流式骨架（feat/card-speed）
+
+模型写 `show_card` 参数要几秒到十几秒（两周逐日表约 1500 token）。这期间界面先显示卡片骨架，数字等核对通过再一次填上：
+
+- **骨架只有文字、不带数字**（`shared/cards/skeleton.ts` 的 `cardSkeleton`，服务端与界面同一个函数）：类型、标题、副标题、表格列名与文字列（行名、直接写的日期）、图表横轴与系列名、指标卡 / 变更对比的项名。数字、`$ref`、`$calc` 一律不带——被退回的卡片（约 5%）不会先露出数字再撤回。
+- **服务端**：pi-ai 在 `toolcall_delta` 里给出部分解析的参数，`server/engine/durable/events-map.ts` 对 `show_card` 的调用重建参数，发 `card_partial { callId, card: 骨架 }`：骨架有类型和标题才发；结构变了（出现、多了一列 / 一行 / 一项）立刻发，只是文字变了每张卡片最多每 250 ms 一次；发之前先把前面那段文字发完。别的工具不发。
+- **界面**：`card_partial` 进运行状态 `cardDrafts`；调用还没落库时，转录在流式文字后面放一个在跑的 `show_card` 步骤（参数就是骨架）；调用落库后消息里的同一个调用接手（同一个 key `card-<callId>`，位置不跳），工具在跑时也按完整参数画同一个骨架（`src/features/cards/CardPlaceholder.tsx`）。骨架与卡片同一个外壳和行高：表头、行名照写，数字位是静态灰条；底栏写「数字核对后显示」占住来源那一行；整张 `aria-busy`，读屏等卡片出来再读。核对通过后原地换成卡片；被退回的那次收起（同一轮里改好重发的卡片照常出来）；运行结束清空。
+- **度量**：`kumi.run.speed` span 新增 `firstCardVisibleMs`（首个看得见的卡片元素：骨架、在跑的卡片步骤或卡片本身，取最早的），与 `firstCardMs`（首张核对完的卡片）并列；稳定性脚本的 jsonl 同名字段，另记每次 `show_card` 的参数原文与是否退回（`cards`）。
 
 结构不对时是工具错误，原因写清字段路径（`data.items：至少 1 项`），模型改了再调。字符串化的 JSON、多包一层 `{ "card": … }` 会被自动纠正；字符串不是合法 JSON 时报「data 是字符串且不是合法 JSON（第 N 个字符附近），请直接传对象」（`sources` / `actions` 是「……请直接传数组」）。所有工具都是同一种处理（`shared/tool-args.ts`）：`ask_user` 的 `form`、集成 / 应用 / MCP / 自定义工具里只接受对象或数组的参数、整份参数被写成字符串，都按 schema 解析回来，不合法就这样报错，不再交给 schema 报「must be object」。`ask_user` 的 `form` 另外先做保守修复（见 §4b「表单容错」）。
 

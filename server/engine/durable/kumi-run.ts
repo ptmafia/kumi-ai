@@ -64,7 +64,7 @@ import { deferredToolNames, initialActiveTools } from "../deferred-tools.ts";
 import { TOOL_HARD_LIMIT } from "../../../shared/mcp-tools.ts";
 import { nextRunQueuers } from "../commands.ts";
 import {
-  askNudgeFor,
+  qualityNudgeFor,
   createLoopGuardAfterTool,
   createLoopGuardBeforeTool,
   createLoopGuardTransform,
@@ -105,7 +105,9 @@ import { kumiSystemPromptExtension } from "./prompt.ts";
 import { subagentTasksExtension } from "./subagent-tasks.ts";
 import { kumiExternalContentExtension } from "./external.ts";
 import { compactionSpan, kumiTelemetryExtension, toolSpan, traceApproval, type TaskLookup } from "./telemetry.ts";
-import { resendNarration, withoutCardClaims } from "./read.ts";
+import { allToolResults, resendNarration, withoutCardClaims } from "./read.ts";
+import { assignStepId, forgetStepIds, shortenStepIds, stepIdsReady } from "../step-ids.ts";
+import type { StepIdPort } from "./extensions.ts";
 import { metaNarration, stripCardClaims } from "../../../shared/claim-text.ts";
 import { cardResendRequested, repeatsAnswer } from "../../../shared/run-guard.ts";
 import { explainUnavailableTools } from "../tool-unavailable.ts";
@@ -344,13 +346,14 @@ function runExtension(sessionId: string): Extension {
           }
           return messages === request.messages ? undefined : { messages };
         },
-        onYield(answer, api) {
+        async onYield(answer, api) {
           const rec = currentRun(sessionId, api.conversationId);
           if (!rec) return undefined;
           rec.turns += 1;
           loopGuardTurnEnd(rec, { type: "turn_end", runId: rec.runId, toolResults: [], message: answer } as never, false);
           // 说要提问 / 出卡片 / 调工具却没调，或调用没送达：续一轮隐藏提醒（每次运行最多一次）
-          const nudge = askNudgeFor(rec, [answer as never]);
+          // 质量把关（server/engine/quality/）：规则全部没命中时再问决策服务（on 的题等 ≤ 600ms，shadow 的不等）
+          const nudge = await qualityNudgeFor(rec, [answer as never]);
           if (!nudge) return undefined;
           markNudged(rec, nudge.kind, answer);
           return { continue: nudge.content };
@@ -358,6 +361,19 @@ function runExtension(sessionId: string): Extension {
       }),
     ],
   });
+}
+
+/** 短步骤编号（server/engine/step-ids.ts）：编号表按会话；本进程第一次分配时从会话记录还原 */
+function stepIdPort(sessionId: string): StepIdPort {
+  const existing = async () => {
+    const workspaceId = workspaceOf.get(sessionId);
+    return workspaceId ? allToolResults({ workspaceId, sessionId }) : [];
+  };
+  return {
+    assign: (callId, memo) => assignStepId(sessionId, callId, existing, memo),
+    shorten: (text) => shortenStepIds(sessionId, text),
+    ready: () => stepIdsReady(sessionId, existing),
+  };
 }
 
 /** 一个会话的扩展（按安装顺序）；kumi-tools 先放空的，每次运行 install 同名替换 */
@@ -371,7 +387,7 @@ export function sessionExtensions(sessionId: string, promptExtensions: Extension
     // 外部内容：记下读到过（之后写记忆要确认，安全复审 H）；排在改动说明、[step] 之前，处理的是工具的原始结果
     kumiExternalContentExtension(sessionId),
     editNoteExtension(sessionId),
-    kumiSourcesExtension(),
+    kumiSourcesExtension(stepIdPort(sessionId)),
     stepFirstExtension(),
     ...promptExtensions,
     runExtension(sessionId),
@@ -462,6 +478,7 @@ export function noteToolTask(sessionId: string, callId: string, taskId: TaskId):
 /** 会话关闭：清掉它在本模块进程内表里的项（工作空间、装着的工具、钉住的工具、没取走的工具任务号） */
 function forgetSession(sessionId: string): void {
   workspaceOf.delete(sessionId);
+  forgetStepIds(sessionId);
   sessionTools.delete(sessionId);
   pinned.delete(sessionId);
   const prefix = `${sessionId}\0`;

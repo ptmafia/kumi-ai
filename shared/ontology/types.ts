@@ -224,11 +224,17 @@ export type LinkDef = {
   description?: string;
 };
 
-/** title：给人看的名字（可选；没有时界面显示「（未命名验证规则）」）；triggers：用户的话里出现这些词时，工具结果带上这条验证规则（P1 §A.7） */
-export type ConstraintDef = { name: string; title?: string; on: string; check: string; severity: "error" | "warn"; message: string; description?: string; triggers?: string[] };
+/**
+ * title：给人看的名字（可选；没有时界面显示「（未命名验证规则）」）；triggers：用户的话里出现这些词时，工具结果带上这条验证规则（P1 §A.7）。
+ * excludeFromStats：这条规则的本意是「这些数据不算进统计」（结构标记，任何语言由写规则的模型声明；审计 #41）——验证规则只在录入时检查，
+ * 作用类型上要有带筛选的度量才真的排除，没有就退回保存、规则页写明实际行为（shared/ontology/constraint-claims.ts）
+ */
+export type ConstraintDef = { name: string; title?: string; on: string; check: string; severity: "error" | "warn"; message: string; description?: string; triggers?: string[]; excludeFromStats?: boolean };
 /** text ≤ 1000；metric：挂在指标上；triggers：用户的话里出现这些词时，工具结果带上这条说明（P1 §A.7）；
+ *  from / to：说明管的时段（ISO 日期，例如大促 2026-11-01 至 2026-11-11；审计 #101）——取数的期间和它重叠时随结果给出、大促时段进背景，
+ *  不再从说明文字里认日期；
  *  legacy = 读取时从旧写法的验证规则转来、还没处理（发布检查提示，不挡发布；shared/ontology/upgrade.ts） */
-export type GuidanceDef = { name: string; text: string; on?: string; metric?: string; triggers?: string[]; legacy?: boolean };
+export type GuidanceDef = { name: string; text: string; on?: string; metric?: string; triggers?: string[]; from?: string; to?: string; legacy?: boolean };
 /** 触发词：每条说明 / 验证规则最多几个、每个最多几个字；一次工具结果最多带几条 notes */
 export const TRIGGERS_MAX = 8;
 export const TRIGGER_LEN_MAX = 20;
@@ -293,6 +299,8 @@ export type MetricDef = {
   reason?: string;
   /** 场景口径覆盖公共指标，必须写 reason */
   overrides?: string;
+  /** 平台回补窗口：最近这么多天的数之后还会变（0 = 不回补；审计 #124，lint 只看这个字段，不看说明文字） */
+  restatementDays?: number;
   /** 发布时由服务端维护（version.ts） */
   version?: number;
   /** 发布时由服务端算 */
@@ -385,8 +393,14 @@ export type SourceProfile = Record<string, unknown>;
 /** 构建进度（M2 定细节） */
 export type BuildProgress = Record<string, unknown>;
 
+/** 场景的种类（结构标记；审计 #99）：promo = 大促 / 促销类，用户泛指「大促」「促销」时进候选 */
+export const SCENARIO_KINDS = ["promo"] as const;
+export type ScenarioKind = (typeof SCENARIO_KINDS)[number];
+
 export type OntologyDef = {
   description?: string;
+  /** 只在场景：场景的种类（新建场景时声明，内置模板直接写） */
+  kind?: ScenarioKind;
   types: ObjectTypeDef[];
   links: LinkDef[];
   constraints: ConstraintDef[];

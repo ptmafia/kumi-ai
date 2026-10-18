@@ -148,6 +148,24 @@ export async function durableConversationEntries(address: DurableStoreAddress, c
 }
 
 /**
+ * 会话里全部 conversation（主分支、各分支、子 Agent）的工具结果消息：短步骤编号（server/engine/step-ids.ts）重启后从这里还原。
+ * 存储不存在时为空
+ */
+export async function allToolResults(address: DurableStoreAddress): Promise<{ toolCallId: string; content: unknown }[]> {
+  return withDurableReader(address, async (s) => {
+    if (!s) return [];
+    const out: { toolCallId: string; content: unknown }[] = [];
+    const convs = await scanAll((cursor) => s.scanConversations({}, PAGE, cursor, cc));
+    for (const c of convs)
+      for (const e of await conversationEntries(s, c.id)) {
+        const m = entryMessage(e);
+        if (m?.role === "toolResult" && typeof m.toolCallId === "string") out.push({ toolCallId: m.toolCallId, content: m.content });
+      }
+    return out;
+  });
+}
+
+/**
  * 主分支（kumi.branch 记的当前 conversation，没有记录时是根 conversation，收尾批 E1）的全部条目（含 fork 继承的历史）；
  * 存储不存在时为空。会话详情、卡片出处都读它。
  */

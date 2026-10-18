@@ -23,6 +23,17 @@ function commonChecks(t, messages) {
   return out;
 }
 
+/** 按调用号或结果开头的步骤编号（[step:s3]，feat/card-speed 的短编号）找工具调用：卡片 $ref 写哪种都认 */
+function toolsById(tools) {
+  const m = new Map();
+  for (const x of tools) {
+    if (x.id) m.set(x.id, x);
+    const s = /^\s*\[step:([^\]\s]+)\]/.exec(x.resultText ?? "")?.[1];
+    if (s && !m.has(s)) m.set(s, x);
+  }
+  return m;
+}
+
 function textOf(t) {
   return [t.answer || t.reply, ...t.cards.map((c) => c.text)].join("\n");
 }
@@ -120,7 +131,7 @@ function expected7(info) {
 function weekColumnProblems(t) {
   const card = [...t.tools].reverse().find((x) => x.name === "show_card" && !x.isError && x.args?.type === "table");
   if (!card) return [F("没出表格", "没有成功的表格卡片")];
-  const byId = new Map(t.tools.filter((x) => x.id).map((x) => [x.id, x]));
+  const byId = toolsById(t.tools);
   const resultOf = (id) => { const r = byId.get(id)?.resultText ?? ""; try { return JSON.parse(r.slice(r.indexOf("{"))); } catch { return null; } };
   const DAY = 86_400_000;
   const mondayOf = (v, back) => {
@@ -174,7 +185,7 @@ const WEEKDAY = { 周一: 1, 周二: 2, 周三: 3, 周四: 4, 周五: 5, 周六:
 function weekdayRowProblems(t) {
   const card = [...t.tools].reverse().find((x) => x.name === "show_card" && !x.isError && x.args?.type === "table");
   if (!card) return [F("没出表格", "没有成功的表格卡片")];
-  const byId = new Map(t.tools.filter((x) => x.id).map((x) => [x.id, x]));
+  const byId = toolsById(t.tools);
   const resultOf = (id) => { const r = byId.get(id)?.resultText ?? ""; try { return JSON.parse(r.slice(r.indexOf("{"))); } catch { return null; } };
   let checked = 0;
   const out = [];
@@ -492,7 +503,7 @@ export const CASES = [
   { id: "T-claims-spend", cap: 1, only: true, input: "把上周和这周每天的花费放在一张表里对比，说说哪几天这周低、哪几天持平", onAsk: "answer", timeoutMs: 240000,
     check: async (t, st, ctx, col) => [...(await claimCheck(col)), ...(await groundProblems(col))] },
   // 懂你（feat/ux-sensible-defaults，only：先 /__ctl/scenario?name=zero 打开场景）：多了 6 个花了钱、没有转化的活动——最差的 3 个仍是有转化里 ROAS 最低的，
-  // 回答说明另有几个没转化的没放进比较
+  // 另有几个没转化的没放进比较（排除的事实在取数结果里，界面渲染说明）
   { id: "T-rank-zero", cap: 1, only: true, input: "上周 ROAS 最差的 3 个广告活动是哪些", onAsk: "answer",
     check: (t) => {
       const s = textOf(t);
@@ -500,7 +511,8 @@ export const CASES = [
       const out = [];
       const miss = want.filter((w) => !new RegExp(w).test(s));
       if (miss.length) out.push(F("排名不对", `缺 ${miss.join("、")}`));
-      if (!/没有?转化|零转化|0 ?转化|没转化/.test(s)) out.push(F("排除了没说", s.slice(0, 160)));
+      // 排除说明由界面在「我替你做了这些选择」里常显（WP15 删掉了按字眼查「回答说没说」的重写）：看取数结果里有没有排除的事实
+      if (!t.tools.some((x) => x.name === "compute_metric" && /zeroNumerator/.test(String(x.resultText ?? "")))) out.push(F("排除了没说", s.slice(0, 160)));
       return out;
     } },
   { id: "Q6-missing", cap: 1, input: "上个月抖音投放花了多少钱", gateId: "C02",

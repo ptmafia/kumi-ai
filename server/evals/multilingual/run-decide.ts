@@ -4,7 +4,7 @@
 //          route = recognizeFastQuestion（其余都按 normal，现在从不升档），leak = implementationLeaks，pii = piiByName；
 //   jev：决策服务（typesafe/jev-1.14，经 OpenRouter）。Key 由运行的人放进环境变量 OPENROUTER_API_KEY（本脚本不读库、不解密、不打印）；
 //        pick 的题目就是线上注册项那一份（ontologyPickKind：同一提示词、同一阈值、同一读法），候选带上线上同一提示词译好的英文写法
-//        （results/pick-candidates-en.json，gen-pick-en.ts；--cand orig 时照用原文，等于线上还没生成英文写法的场景）；
+//        （从 results/pick-labels.json 的多语言叫法里取，gen-pick-en.ts；--cand orig 时照用原文，等于线上还没生成叫法的场景）；
 //        pick 拿不准时交给主模型（--main-model，默认 ~deepseek/deepseek-flash-latest）：给它线上 handoffCandidates 列的候选（没有就给整个目录），算端到端正确率。
 // 只用核对通过（keep）的文字和原文。结果写进 results/decide-<variant>.json（逐条）与 results/decide-summary.<variant>.json（汇总 + 门槛）。
 // 用法：npx tsx server/evals/multilingual/run-decide.ts --variant rules [--langs ko,es] [--kinds pick,leak]
@@ -24,10 +24,10 @@ import { SCENARIOS, catalog, FAST_CATALOG } from "./catalog.ts";
 import { INTENT_CLASSES, intentPrompt } from "../../engine/decide/kinds/intent.ts";
 import { candidateLine, ontologyPickKind, ontologyPickPrompt, type PickCandidate } from "../../engine/decide/kinds/ontology-pick.ts";
 import { handoffCandidates } from "../../ontology/ontology-pick.ts";
-import { cleanEn } from "../../ontology/candidate-en.ts";
+import { candidateEn } from "../../ontology/candidate-en.ts";
+import type { OntologyLabels } from "../../../shared/ontology/name-labels.ts";
 import { rankCatalog, relevantScenarios } from "../../ontology/summary.ts";
 import { existsSync, readFileSync } from "node:fs";
-import type { CandidateEn } from "../../engine/decide/kinds/ontology-pick.ts";
 import { routePrompt } from "../../engine/decide/kinds/route.ts";
 import { leakPrompt } from "../../engine/decide/kinds/leak.ts";
 
@@ -83,13 +83,16 @@ const parsePick = (v: string | null): OntologyPick | null => (!v ? null : v === 
 
 // ---------------------------------------------------------------- 决策服务（Jev）的问题
 
-const PICK_EN_FILE = join(DIR, "results", "pick-candidates-en.json");
-/** 评估目录的候选（线上 toPickCandidate 的形状）；en：带上英文写法（线上场景发布后生成并按版本存的那一份） */
+const PICK_LABELS_FILE = join(DIR, "results", "pick-labels.json");
+/**
+ * 评估目录的候选（线上 toPickCandidate 的形状）；en：带上英文写法——从每个场景那一版的多语言叫法里取（results/pick-labels.json，gen-pick-en.ts 按线上同一提示词生成；
+ * 读法同线上 server/ontology/candidate-en.ts）
+ */
 export function pickCandidatesFor(en: boolean): PickCandidate[] {
-  const tr: Record<string, CandidateEn> = en && existsSync(PICK_EN_FILE) ? (JSON.parse(readFileSync(PICK_EN_FILE, "utf8")) as { items: Record<string, CandidateEn> }).items : {};
+  const labels: Record<string, OntologyLabels> = en && existsSync(PICK_LABELS_FILE) ? (JSON.parse(readFileSync(PICK_LABELS_FILE, "utf8")) as { items: Record<string, OntologyLabels> }).items : {};
   return catalog().map((e) => {
-    const en = cleanEn(tr[e.slug]);
-    return { slug: e.slug, title: e.title, description: e.description, terms: e.terms, ...(en ? { en } : {}) };
+    const tr = labels[e.slug] ? candidateEn("", { terms: e.terms, labels: labels[e.slug] }) : undefined;
+    return { slug: e.slug, title: e.title, description: e.description, terms: e.terms, ...(tr ? { en: tr } : {}) };
   });
 }
 let PICK_CANDS = pickCandidatesFor(true);

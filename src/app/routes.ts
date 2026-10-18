@@ -66,6 +66,8 @@ export type Route =
     }
   | { name: "apps"; tab: AppTab }
   | { name: "store" }
+  /** 平台管理 · 回答质量（质量把关按天的命中率，只读） */
+  | { name: "quality" }
   /** 平台管理 · 订阅（计费 B9，只有平台管理员能进；页面带着设置的左侧导航） */
   | { name: "subscriptions"; /** 打开这个工作空间的抽屉（平台管理员收到的计费通知点开） */ ws?: string }
   /** 评估任务、评估集的详情页（列表在「Kumi 助手 → 质量」；旧地址 #/evals… 解析成那里） */
@@ -147,6 +149,8 @@ export function toHash(r: Route): string {
       return r.tab === "discover" ? "#/apps" : `#/apps/${r.tab}`;
     case "store":
       return "#/store";
+    case "quality":
+      return "#/quality";
     case "subscriptions":
       return r.ws ? `#/subscriptions?ws=${e(r.ws)}` : "#/subscriptions";
     case "evalRun":
@@ -299,6 +303,8 @@ function parse(raw: string): Route {
     }
     case "store":
       return { name: "store" };
+    case "quality":
+      return { name: "quality" };
     case "subscriptions": {
       const ws = new URLSearchParams(query).get("ws");
       return ws ? { name: "subscriptions", ws } : { name: "subscriptions" };

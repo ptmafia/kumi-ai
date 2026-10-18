@@ -5,13 +5,23 @@
 import { repo } from "../db/data-source.ts";
 import { AssetOntologies, Assets, OntoVersions } from "../db/entities.ts";
 import type { OntologyDef } from "../../shared/ontology/types.ts";
+import type { OntologyLabels } from "../../shared/ontology/name-labels.ts";
 import { parseStoredDef } from "../../shared/ontology/upgrade.ts";
-import { parseStoredCandidateEn, type StoredCandidateEn } from "./candidate-en.ts";
 
 export const RUNTIME_CACHE_MAX = 64;
 
-/** candidateEn：这一版场景的候选英文写法（发布后在后台生成，server/ontology/candidate-en.ts；还没有是 null） */
-export type PublishedVersion = { ontologyId: string; v: number; def: OntologyDef; definitionHash: string; publishedAt: number; candidateEn: StoredCandidateEn | null };
+/** labels：这一版的多语言叫法（发布后在后台生成，server/ontology/name-labels.ts；还没有是 null） */
+export type PublishedVersion = { ontologyId: string; v: number; def: OntologyDef; definitionHash: string; publishedAt: number; labels: OntologyLabels | null };
+
+const parseLabels = (s: string | null | undefined): OntologyLabels | null => {
+  if (!s) return null;
+  try {
+    const v = JSON.parse(s) as OntologyLabels;
+    return v && typeof v === "object" && v.items ? v : null;
+  } catch {
+    return null;
+  }
+};
 
 const cache = new Map<string, PublishedVersion>();
 const keyOf = (workspaceId: string, ontologyId: string, v: number) => `${workspaceId}\n${ontologyId}\n${v}`;
@@ -27,7 +37,7 @@ export async function publishedVersion(workspaceId: string, ontologyId: string, 
   }
   const row = await repo(OntoVersions).findOne({ where: { workspaceId, ontologyId, v } });
   if (!row) return null;
-  const entry: PublishedVersion = { ontologyId, v, def: parseStoredDef(row.definition), definitionHash: row.definitionHash, publishedAt: Number(row.publishedAt), candidateEn: parseStoredCandidateEn(row.candidateEn) };
+  const entry: PublishedVersion = { ontologyId, v, def: parseStoredDef(row.definition), definitionHash: row.definitionHash, publishedAt: Number(row.publishedAt), labels: parseLabels(row.labels) };
   cache.set(k, entry);
   while (cache.size > RUNTIME_CACHE_MAX) cache.delete(cache.keys().next().value!);
   return entry;
@@ -42,10 +52,10 @@ export async function currentPublished(workspaceId: string, ontologyId: string):
   return v > 0 ? publishedVersion(workspaceId, ontologyId, v) : null;
 }
 
-/** 候选英文写法生成好了：更新缓存里的那一版（定义不变） */
-export function setCachedCandidateEn(workspaceId: string, ontologyId: string, v: number, en: StoredCandidateEn): void {
+/** 叫法生成好了：更新缓存里的那一版（定义不变，只补叫法） */
+export function setCachedLabels(workspaceId: string, ontologyId: string, v: number, labels: OntologyLabels): void {
   const hit = cache.get(keyOf(workspaceId, ontologyId, v));
-  if (hit) hit.candidateEn = en;
+  if (hit) hit.labels = labels;
 }
 
 /** 测试用 */

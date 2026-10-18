@@ -158,23 +158,21 @@ export function lintDef(def: OntologyDef): Issue[] {
       }
   }
 
-  // 12. 指标缺回补窗口说明：Meta、Google Ads、GA4 最近几天的数字之后还会变（归因回补、数据处理延迟），
-  //     说明里没提的话，Agent 回答「昨天」时不会提醒
+  // 12. 指标缺回补窗口：Meta、Google Ads、GA4 最近几天的数字之后还会变（归因回补、数据处理延迟）。
+  //     看结构字段 restatementDays（不回补写 0），不看说明文字用什么语言、怎么写（审计 #124）
   const RESTATING = new Set(["meta", "google_ads", "ga4"]);
-  const BACKFILL_WORDS = /(回补|回溯|还会变|会变化|会更新|会修正|restat|backfill|retroactiv|change later|遡及|変動|確定前|あとで変わ)/i;
   const typePlatforms = (name: string | undefined) => {
     const t = types.find((x) => x.name === name || local(x.name) === name);
     return (t?.sources ?? []).map((s) => sourcePlatform(s));
   };
-  const guidanceText = (def.guidance ?? []).map((g) => g.text ?? "").join("\n");
   const restating = metrics.filter((m) => {
+    if (typeof m.restatementDays === "number") return false;
     const ms = [m.measure, m.numerator, m.denominator].filter(Boolean).map((n) => measures.find((x) => x.name === n || x.name === local(n!)));
     const platforms = ms.flatMap((x) => typePlatforms(x?.on));
-    if (!platforms.some((p) => RESTATING.has(p))) return false;
-    return !BACKFILL_WORDS.test(m.description ?? "") && !BACKFILL_WORDS.test(guidanceText);
+    return platforms.some((p) => RESTATING.has(p));
   });
   if (restating.length)
-    warn("lint_no_backfill_note", "metrics", msg("{n} 个指标的数据来自广告平台或 GA4，最近几天的数字之后还会变（平台回补）：{names}。在指标说明或 AI 指令里写一句，Agent 回答最近几天的数时才会提醒"), { n: restating.length, names: listed(restating) });
+    warn("lint_no_backfill_note", "metrics", msg("{n} 个指标的数据来自广告平台或 GA4，最近几天的数字之后还会变（平台回补）：{names}。请 Kumi 给这些指标写上回补天数（不回补写 0）"), { n: restating.length, names: listed(restating) });
   return out;
 }
 

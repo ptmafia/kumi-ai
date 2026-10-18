@@ -50,12 +50,14 @@ const PROCESS_CJK = /沙箱|沙盒|容器|项目目录|源码目录|工作目录
 // i18n-ignore：按过程话文字认
 const PROCESS_PATH = /(?<![\w/.])(?:\/(?:tmp|home|usr|var|etc|opt|root|mnt|srv|workspace|app|src|dist|build|public)\b(?:\/[\w.-]+)*|~\/[\w.-]+(?:\/[\w.-]+)*|\.{1,2}\/[\w.-]+(?:\/[\w.-]+)*|[\w-]+(?:\/[\w.-]+)*\/[\w-]+\.(?:tsx?|jsx?|mjs|cjs|json|css|html?|vue|svelte|py|sh|ya?ml|toml|lock|sql|env)\b)|(?<![A-Za-z])tmp(?![A-Za-z])/;
 
-/** 中文 / 日文回答里单独出现的 core */
+/** 汉字 / 假名 / 谚文的回答里单独出现的 core（按 Unicode 文字系统认，不按语言；#95） */
 const CORE_CJK = /(^|[^A-Za-z])core([^A-Za-z]|$)/i;
-/** 字段名 / 英文标识：store.city、marketing_initiative、kumi.ontology.metric（文件名、域名、版本号不算） */
+/**
+ * 英文标识的写法：store.city、marketing_initiative、kumi.ontology.metric（文件名、域名、版本号不算）。
+ * 只是候选：认定外露要它是已知的名字（#32：工具名、本体里的名字、内部命名空间 kumi.），
+ * 不然「d.h.」「p.ej.」这类缩写、用户自己的活动名「summer_sale」都会被当成字段名，整段误重写。
+ */
 const IDENT = /(?<![\w./@-])([a-z][a-z0-9]*(?:[._][a-z][a-z0-9]*)+)(?![\w(@-]|\.(?:md|csv|xlsx?|json|png|jpe?g|pdf|tsv|txt|html?|js|ts)\b)/g;
-const NOT_IDENT = /^(e\.g|i\.e|etc|utm_[a-z_]+|vs)$/i;
-const DOMAIN = /\.(com|cn|jp|io|net|org|app|dev|co|ai|me|tv)$/i;
 
 function strip(text: string): string {
   return text
@@ -65,7 +67,9 @@ function strip(text: string): string {
     .replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g, " ");
 }
 
-const isCjk = (s: string) => /[぀-ヿ㐀-鿿]/.test(s);
+/** 不用空格分词的文字系统（汉字、假名、谚文）：英文名紧贴它们出现才像是露了字段名 */
+const CJK = "\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Hangul}";
+const isCjk = (s: string) => new RegExp(`[${CJK}]`, "u").test(s);
 
 /**
  * 正文里露出的实现细节（去重后的原词，最多 8 个）；没有返回 []。
@@ -111,16 +115,18 @@ export function implementationLeaks(text: string, o: { tools?: Iterable<string>;
   }
   if (cjk && CORE_CJK.test(t.replace(/[A-Za-z]+core|core[A-Za-z]+/gi, " "))) add("core");
   // 接入数据、建应用 / 技能、接 MCP 时，动作名、字段名就是用户在建的东西（「读动作 list_notes」），不算外露
-  if (!o.technical) for (const m of t.matchAll(IDENT)) {
-    const w = m[1];
-    if (NOT_IDENT.test(w) || DOMAIN.test(w) || /^\d/.test(w)) continue;
-    add(w);
-  }
+  const known = new Set([...(o.names ?? [])].filter((n) => /^[a-z][a-z0-9_]{2,}$/.test(n)));
+  if (!o.technical)
+    for (const m of t.matchAll(IDENT)) {
+      const w = m[1];
+      const last = w.slice(w.lastIndexOf(".") + 1);
+      if (tools.has(w) || known.has(w) || w.startsWith("kumi.") || (w.includes(".") && known.has(last))) add(w);
+    }
   if (cjk) {
-    const names = new Set([...(o.names ?? [])].filter((n) => /^[a-z][a-z0-9_]{2,}$/.test(n)));
-    for (const m of t.matchAll(/(?<=[぀-ヿ㐀-鿿])([a-z][a-z0-9_]{2,})|([a-z][a-z0-9_]{2,})(?=[぀-ヿ㐀-鿿])/g)) {
+    const near = new RegExp(`(?<=[${CJK}])([a-z][a-z0-9_]{2,})|([a-z][a-z0-9_]{2,})(?=[${CJK}])`, "gu");
+    for (const m of t.matchAll(near)) {
       const w = m[1] ?? m[2];
-      if (names.has(w)) add(w);
+      if (known.has(w)) add(w);
     }
   }
   return [...out].slice(0, 8);

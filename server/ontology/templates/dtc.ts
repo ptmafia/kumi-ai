@@ -57,6 +57,8 @@ export const dtcTemplate: MarketingTemplate = {
       def.metrics.push(
         metric(tx, o, {
           name: "roas",
+          // 花费当天还在涨（回补窗口，审计 #124）
+          restatementDays: 1,
           title: msg("ROAS（自有口径）"),
           synonyms: ["我方 ROAS", "真实 ROAS", "our ROAS", "自社 ROAS"],
           description: msg("店铺订单按顾客最后一次访问带的活动参数（UTM）归到广告活动后，净销售额 ÷ 花费。要先同意存储数据才能算（之后提供），现在先看平台口径。"),
@@ -88,6 +90,7 @@ export const dtcTemplate: MarketingTemplate = {
       ];
       return {
         ...emptyDef(),
+        kind: "promo",
         description: tx(msg("按营销活动复盘大促：各渠道花了多少、ROAS（平台口径）多少、目标完成得怎么样。")),
         uses: ["marketing_initiative", "campaign", "ad_spend_daily", ...(has("order") ? ["order"] : [])],
         types: [

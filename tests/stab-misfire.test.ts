@@ -49,7 +49,9 @@ test("卡片：数据的值（活动名、产品名）不拦；列名、标题�
   const card = { type: "table", title: "活动花费", data: { columns: [{ key: "name", label: "活动", type: "text" }], rows: [{ name: "summer_sale_2026" }, { name: "Core Pro" }, { name: "spring.launch" }] } };
   assert.deepEqual(textLeaks(cardTexts(card), { question: "", technical: false }), []);
   const bad = { ...card, data: { ...card.data, columns: [{ key: "name", label: "campaign_name", type: "text" }] } };
-  assert.deepEqual(textLeaks(cardTexts(bad), { question: "", technical: false }), ["campaign_name"]);
+  // 只认本体里登记过的英文名（#32）：campaign_name 是本体属性时拦，不是时（可能是用户的叫法）不拦
+  assert.deepEqual(textLeaks(cardTexts(bad), { question: "", technical: false, names: ["campaign_name"] }), ["campaign_name"]);
+  assert.deepEqual(textLeaks(cardTexts(bad), { question: "", technical: false }), []);
   // 渠道预览（营销文案本身）只看标题
   assert.deepEqual(textLeaks(cardTexts({ type: "email", title: "上新邮件", data: { subject: "store.city 限时", text: "landing_page" } }), { question: "", technical: false }), []);
 });
@@ -58,8 +60,8 @@ test("提问卡：选项名是业务名按数据的值；字段说明里的英�
   const form = { type: "object", properties: { basis: { type: "string", title: "按哪个口径", description: "口径会写进本体", oneOf: [{ const: "a", title: "summer_sale 活动" }, { const: "b", title: "全部" }] } } };
   assert.deepEqual(textLeaks(questionTexts({ title: "确认口径", form }), { question: "", technical: false }), []);
   const bad = { ...form, properties: { basis: { ...form.properties.basis, description: "写进 marketing_initiative 字段" } } };
-  assert.deepEqual(textLeaks(questionTexts({ title: "确认口径", form: bad }), { question: "", technical: false }), ["marketing_initiative"]);
-  assert.deepEqual(textLeaks(questionTexts({ title: "确认口径", form: bad }), { question: "marketing_initiative 要不要拆开", technical: false }), []);
+  assert.deepEqual(textLeaks(questionTexts({ title: "确认口径", form: bad }), { question: "", technical: false, names: ["marketing_initiative"] }), ["marketing_initiative"]);
+  assert.deepEqual(textLeaks(questionTexts({ title: "确认口径", form: bad }), { question: "marketing_initiative 要不要拆开", technical: false, names: ["marketing_initiative"] }), []);
 });
 
 test("记忆：用户自己说过的词能记；Agent 自己写的实现细节不记；用户在设置页写的不查", () => {

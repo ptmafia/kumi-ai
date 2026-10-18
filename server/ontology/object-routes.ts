@@ -23,8 +23,6 @@ import { link, linkOrFail, linksOf, unlink } from "./links.ts";
 import { columnTypeOf } from "./target.ts";
 import { segmentMembersCached, segmentWhere } from "./segments.ts";
 import "./instance-hooks.ts";
-// 场景发布后生成候选英文写法（注册发布后钩子）
-import "./candidate-en.ts";
 
 type Helpers = { send: (res: ServerResponse, data: unknown, status?: number) => void; json: (req: IncomingMessage, max?: number) => Promise<any> };
 

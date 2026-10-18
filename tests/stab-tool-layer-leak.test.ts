@@ -49,15 +49,18 @@ const textOf = (data: any) => unwrapToolError((data?.content ?? []).filter((b: a
 const dataOf = (e: any) => (typeof e.data === "string" ? JSON.parse(e.data) : e.data);
 const notices = async (runId: string) => (await eventsOfRun(runId)).filter((e: any) => e.type === "run_notice").map((e: any) => dataOf(e).text);
 
-const tableCard = (over: { label?: string; cell?: string; title?: string } = {}) => ({
-  type: "table",
-  title: over.title ?? "渠道花费",
-  data: { columns: [{ key: "ch", label: over.label ?? "渠道", type: "text" }, { key: "note", label: "备注", type: "text" }], rows: [{ ch: "Meta", note: over.cell ?? "表现稳定" }] },
-});
+const tableCard = (over: { label?: string; cell?: string; title?: string; key?: string } = {}) => {
+  const k = over.key ?? "ch";
+  return {
+    type: "table",
+    title: over.title ?? "渠道花费",
+    data: { columns: [{ key: k, label: over.label ?? "渠道", type: "text" }, { key: "note", label: "备注", type: "text" }], rows: [{ [k]: "Meta", note: over.cell ?? "表现稳定" }] },
+  };
+};
 
 test("show_card：列名是字段名、文字格是内部 id → 当场退回（第一句人话、不重复那些词），改好再调就出卡片；不发「重写回答」提醒", async () => {
   script = (i) => {
-    if (!i.toolResults.length) return { calls: [{ id: "c1", name: "show_card", args: tableCard({ label: "store.city", cell: "artifact_8c347125ae6341bd9d1c64f173bb78bf" }) }] };
+    if (!i.toolResults.length) return { calls: [{ id: "c1", name: "show_card", args: tableCard({ key: "store_city", label: "store_city", cell: "artifact_8c347125ae6341bd9d1c64f173bb78bf" }) }] };
     if (i.toolResults.length === 1) return { calls: [{ id: "c2", name: "show_card", args: tableCard() }] };
     return { text: "Meta 表现稳定。" };
   };
@@ -67,7 +70,8 @@ test("show_card：列名是字段名、文字格是内部 id → 当场退回（
   assert.equal(first.isError, true);
   const t1 = textOf(first);
   assert.match(t1, /^卡片里有用户看不懂的说法，已退回改写。/);
-  assert.match(t1, /store\.city/);
+  // 列名写成了它自己的列键（#32：英文标识只认已知的名字——列键、本体名、工具名）
+  assert.match(t1, /store_city/);
   assert.match(t1, /artifact_8c347125ae63/);
   const second = resultOf(messages, "c2");
   assert.notEqual(second.isError, true, textOf(second));

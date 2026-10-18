@@ -19,6 +19,8 @@ const { kumiHost, closeKumiHost } = await import("../server/engine/durable/kumi-
 const { durableRootEntries, displayMessage, isVisibleEntry } = await import("../server/engine/durable/read");
 import type { Context } from "../server/store";
 import type { AgentConfig } from "../shared/types";
+// 回答写完后质量把关的 d2（WP15）每条回答都会在后台问一次 leak（shadow 不等结果）；本文件按次数数请求，关掉它（d2 见 tests/lang-wp15-d2.test.ts）
+process.env.KUMI_DECIDE_LEAK = "off";
 
 const workspaceId = "ws_engine_harness_fixture";
 await seedWorkspace({ workspaceId, userId: "u_harness_fixture", name: "Kumi Harness Fixture" });

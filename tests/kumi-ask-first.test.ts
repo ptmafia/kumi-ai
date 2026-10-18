@@ -422,7 +422,7 @@ test("泛指「大促」时把说明里同样写着它的场景都算上（按�
 });
 
 test("「哪个大促的 ROAS 最好」触发词凑够分也不算点名，两个大促都问", () => {
-  const e = (id: string, title: string, description: string, score: number, triggers: string[] = []) => ({ id, slug: id, title, description, layer: "scenario", v: 1, types: 2, triggers, terms: [], score });
+  const e = (id: string, title: string, description: string, score: number, triggers: string[] = []) => ({ id, slug: id, title, description, layer: "scenario", v: 1, types: 2, triggers, terms: [], score, kind: "promo" });
   const entries = [e("double11", "双 11 投放", "2025 年双 11 大促的广告投放复盘。", 3, ["双 11", "双11", "大促"]), e("promo618", "618 投放", "2026 年 618 大促的广告投放复盘。", 0, ["618"])];
   const tc = (userText: string) => ({ ontologyCatalog: { entries, relevant: [entries[0]], scopes: new Map() }, ontologyInUse: new Set(), askUser: "on", userText }) as never;
   assert.deepEqual(scene.candidateScenes(tc("哪个大促的 ROAS 最好")).map((x) => x.id), ["double11", "promo618"]);

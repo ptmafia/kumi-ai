@@ -5,10 +5,10 @@ import { z } from "zod";
 import { msg } from "../i18n/index.ts";
 import { COLUMN_TYPES, FILTER_OPS } from "../tables.ts";
 import { issue, type Issue } from "./issues.ts";
-import { ACTION_KINDS, AGGS, CHANGE_KINDS, EXTRA_PROPERTY_TYPES, OWNER_FROM, PII_LEVELS, PLATFORMS, SEGMENT_DESCRIPTION_MAX, TRIGGER_LEN_MAX, TRIGGERS_MAX, type ChangeSet, type OntologyDef, type OntologySettings } from "./types.ts";
+import { ACTION_KINDS, AGGS, CHANGE_KINDS, EXTRA_PROPERTY_TYPES, OWNER_FROM, PII_LEVELS, PLATFORMS, SCENARIO_KINDS, SEGMENT_DESCRIPTION_MAX, TRIGGER_LEN_MAX, TRIGGERS_MAX, type ChangeSet, type OntologyDef, type OntologySettings } from "./types.ts";
 import { PERIOD_PRESETS } from "./time.ts";
 import { GAP_KINDS } from "./gaps.ts";
-import { CONTEXT_FEEDS, CONTEXT_KINDS, CONTEXT_RELATES_MAX, CONTEXT_USAGE_MAX, RELATE_MATCH } from "./context.ts";
+import { CONTEXT_FEEDS, CONTEXT_KINDS, CONTEXT_RELATES_MAX, CONTEXT_ROLES, CONTEXT_USAGE_MAX, RELATE_MATCH } from "./context.ts";
 
 const str = z.string();
 const nonEmpty = z.string().min(1);
@@ -113,6 +113,7 @@ export const ownerSchema = z.object({
 /** 背景信息（shared/ontology/context.ts） */
 export const contextSchema = z.object({
   kind: z.enum(CONTEXT_KINDS),
+  role: z.enum(CONTEXT_ROLES).optional(),
   template: str.optional(),
   usage: z.string().trim().min(1).max(CONTEXT_USAGE_MAX),
   time: z.object({ from: nonEmpty, to: str.optional() }).optional(),
@@ -162,8 +163,10 @@ export const linkSchema = z.object({
 
 /** 触发词（P1 §A.7）：最多 TRIGGERS_MAX 个，每个 1–TRIGGER_LEN_MAX 字 */
 const triggersSchema = z.array(z.string().trim().min(1).max(TRIGGER_LEN_MAX)).max(TRIGGERS_MAX);
-export const constraintSchema = z.object({ name: nonEmpty, title: str.optional(), on: nonEmpty, check: nonEmpty, severity: z.enum(["error", "warn"]), message: nonEmpty, description: str.optional(), triggers: triggersSchema.optional() });
-export const guidanceSchema = z.object({ name: nonEmpty, text: nonEmpty, on: str.optional(), metric: str.optional(), triggers: triggersSchema.optional(), legacy: z.boolean().optional() });
+export const constraintSchema = z.object({ name: nonEmpty, title: str.optional(), on: nonEmpty, check: nonEmpty, severity: z.enum(["error", "warn"]), message: nonEmpty, description: str.optional(), triggers: triggersSchema.optional(), excludeFromStats: z.boolean().optional() });
+/** ISO 日期（YYYY-MM-DD）；是不是真的日期、from ≤ to 由 validate.ts 查 */
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+export const guidanceSchema = z.object({ name: nonEmpty, text: nonEmpty, on: str.optional(), metric: str.optional(), triggers: triggersSchema.optional(), from: isoDate.optional(), to: isoDate.optional(), legacy: z.boolean().optional() });
 export const groupingRuleSchema = z.object({
   name: nonEmpty,
   title: z.string().trim().max(120).optional(),
@@ -208,6 +211,7 @@ export const metricDefSchema = z.object({
   variantLabel: str.optional(),
   reason: str.optional(),
   overrides: str.optional(),
+  restatementDays: z.number().int().min(0).max(90).optional(),
   version: z.number().int().positive().optional(),
   availability: z.object({ live: z.boolean(), reason: str.optional() }).optional(),
 });
@@ -242,6 +246,7 @@ export const actionSchema = actionObjectSchema.superRefine((a, c) => {
 
 export const ontologyDefSchema = z.object({
   description: str.optional(),
+  kind: z.enum(SCENARIO_KINDS).optional(),
   types: z.array(typeSchema).default([]),
   links: z.array(linkSchema).default([]),
   constraints: z.array(constraintSchema).default([]),

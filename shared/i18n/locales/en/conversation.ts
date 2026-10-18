@@ -432,6 +432,7 @@ const dict: Record<string, string> = {
   "读取「{name}」：第 {from}–{to} 行（共 {total} 行）": "Read \"{name}\": rows {from}–{to} of {total}",
   "读取「{name}」：{total} 行": "Read \"{name}\": {total} rows",
   "正在生成卡片…": "Creating the card…",
+  "数字核对后显示": "Numbers appear once checked",
   "正在加载会话…": "Loading the conversation…",
   "用时 {time}": "took {time}",
   "没能完成": "Couldn't finish",

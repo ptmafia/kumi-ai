@@ -24,6 +24,8 @@ import { startApp, startScriptedModel, type ScriptInput } from "./helpers/script
 import { startFakePlatforms } from "./helpers/fake-ad-platforms.ts";
 import { addFakeIntegrations, publishDtcCore, publishPromo, promoScenario } from "./helpers/ontology-live.ts";
 import type { ClassifierContext, ClassifierResult } from "@earendil-works/pi-ai";
+// 回答写完后质量把关的 d2（WP15）每条回答都会在后台问一次 leak（shadow 不等结果）；本文件按次数数请求，关掉它（d2 见 tests/lang-wp15-d2.test.ts）
+process.env.KUMI_DECIDE_LEAK = "off";
 
 const PLATFORM_KEY = "sk-or-platform-jev-5c1d9e7a3b2f";
 
@@ -156,8 +158,9 @@ const entry = (slug: string, title: string, triggers: string[], words: string[] 
   terms: [[title, 3], [slug, 3], ...triggers.map((w) => [w, 2] as [string, number]), ...words.map((w) => [w, 1] as [string, number])],
 });
 const CORE: CatalogEntry = { ...entry("core", "公共本体", []), id: "onto_core", layer: "core" };
-const D11 = entry("d11", "双 11 投放", ["双11", "大促"], ["花费", "ROAS"]);
-const P618 = entry("p618", "618 投放", ["618", "年中大促"], ["花费", "ROAS"]);
+// 大促类场景：结构标记 kind: "promo"（审计 #99），泛指「大促」时进候选
+const D11: CatalogEntry = { ...entry("d11", "双 11 投放", ["双11", "大促"], ["花费", "ROAS"]), kind: "promo" };
+const P618: CatalogEntry = { ...entry("p618", "618 投放", ["618", "年中大促"], ["花费", "ROAS"]), kind: "promo" };
 const POINTS = entry("points", "会员积分", ["积分兑换量"], ["会员", "积分流水"]);
 const ENTRIES = [CORE, D11, P618, POINTS];
 
@@ -178,7 +181,7 @@ const slugs = (tc: any) => tc.ontologyCatalog.relevant.map((e: RankedEntry) => e
 
 test("请求写法：没有英文写法时与评估 v2 相同；有英文写法时名称保留原文、说明与叫法用英文；另有「都不相关」；用户的话截到 500 字", () => {
   const many = Array.from({ length: 20 }, (_, i) => `叫法${i}`);
-  const { en: _stored, ...big } = entry("big", "大场景", ["t1", "t2"], many);
+  const big = entry("big", "大场景", ["t1", "t2"], many);
   const c = pick.ontologyPickPrompt("x".repeat(800), [big]);
   assert.equal((c.state as { message: string }).message.length, 500);
   const q = c.questions.ontology as { type: string; criteria: Record<string, string>; instructions: string };
@@ -418,7 +421,8 @@ let D11_DEF: Record<string, unknown> = {};
   const { saveDraft, createScenario, getOntology } = await import("../server/ontology/defs.ts");
   const { publish } = await import("../server/ontology/publish.ts");
   const base = promoScenario();
-  const def = { ...base, description: "双 11 期间各渠道投放的复盘口径。", extends: {}, guidance: [{ name: "scope", text: "双 11 只看相关的广告活动。", triggers: ["双11", "双十一"] }], metrics: [{ reuse: "spend" }] };
+  // 这个场景没标成大促类（kind 不写）：泛指「大促」时只有标了 kind: "promo" 的「大促复盘」作为同类补进来（审计 #99）
+  const def = { ...base, kind: undefined, description: "双 11 期间各渠道投放的复盘口径。", extends: {}, guidance: [{ name: "scope", text: "双 11 只看相关的广告活动。", triggers: ["双11", "双十一"] }], metrics: [{ reuse: "spend" }] };
   const a = await createScenario(owner, { name: "双 11 投放", slug: "d11", uses: def.uses });
   const cur = await getOntology(owner, a.id);
   await saveDraft(owner, a.id, { definition: def as never, expectedDraftHash: cur.data.draftHash });
@@ -609,59 +613,48 @@ test("判「都不相关」、关键词原本命中几个：提示用公共本�
   assert.doesNotMatch(hint, /可能和多个场景本体有关/);
 });
 
-test("候选的英文写法：场景发布后译好、按版本存进 onto_versions；重启（缓存清空）后第一条消息就用英文；下一版内容没变时沿用、不再调模型；交给模型时的候选说明也用英文", async () => {
+test("候选的英文写法：取本体发布后按版本存的多语言叫法（场景名、说明的英文一句、叫法的英文）；重启（缓存清空）后第一条消息就用英文；没有叫法时照用原文；交给模型时的候选说明也用英文", async () => {
   const { saveDraft, getOntology } = await import("../server/ontology/defs.ts");
   const { publish } = await import("../server/ontology/publish.ts");
   const { OntoVersions } = await import("../server/db/entities.ts");
   const { clearRuntimeCache } = await import("../server/ontology/runtime-cache.ts");
-  candEn._resetCandidateEnSchedule();
-  const seen: string[][] = [];
-  candEn._setCandidateTranslatorForTests(async (_ctx, _providerId, _model, items) => {
-    seen.push(items.map((x) => x.slug));
-    return Object.fromEntries(items.map((x) => [x.slug, { name: x.slug === "d11" ? "Double 11 campaigns" : `EN ${x.slug}`, description: `English description of ${x.slug}.`, covers: ["english term", "english term", " "] }]));
+  const labelsMod = await import("../server/ontology/name-labels.ts");
+  labelsMod._resetLabelSchedule();
+  const DICT: Record<string, Record<string, string[]>> = { "双 11 投放": { en: ["Double 11 campaigns"], ko: ["광군제 캠페인"] }, 双11: { en: ["Singles' Day"] }, 花费: { en: ["spend"] } };
+  labelsMod._setLabelTranslatorForTests(async (_c, items) => {
+    const out: Record<string, unknown> = {};
+    for (const it of items) {
+      if (it.enOnly) out[it.ref] = { en: [`English description of ${it.text[0].slice(0, 6)}.`] };
+      else if (DICT[it.text[0]]) out[it.ref] = DICT[it.text[0]];
+    }
+    return out;
   });
-  const storedAt = async (v: number) => {
+  try {
+    const cur = await getOntology(owner, D11_ID);
+    await saveDraft(owner, D11_ID, { definition: { ...D11_DEF, guidance: [{ name: "scope", text: "双 11 只看相关的广告活动（第二版）。", triggers: ["双11", "双十一"] }] } as never, expectedDraftHash: cur.data.draftHash });
+    const { v } = (await publish(owner, D11_ID)) as { v: number };
     for (let i = 0; i < 200; i++) {
       const row = await repo(OntoVersions).findOneBy({ workspaceId: ws, ontologyId: D11_ID, v });
-      if (row?.candidateEn) return candEn.parseStoredCandidateEn(row.candidateEn);
+      if (row?.labels) break;
       await sleep(20);
     }
-    return null;
-  };
-  const republish = async (text: string) => {
-    const cur = await getOntology(owner, D11_ID);
-    await saveDraft(owner, D11_ID, { definition: { ...D11_DEF, guidance: [{ name: "scope", text, triggers: ["双11", "双十一"] }] } as never, expectedDraftHash: cur.data.draftHash });
-    return (await publish(owner, D11_ID)).v as number;
-  };
-  try {
-    // 1. 发布：后台译好，存进这一版
-    const v1 = await republish("双 11 只看相关的广告活动（第二版）。");
-    const stored = await storedAt(v1);
-    assert.ok(stored, "发布后存下了英文写法");
-    assert.deepEqual(stored!.en, { name: "Double 11 campaigns", description: "English description of d11.", covers: ["english term"] }, "清洗：重复、空的叫法去掉");
-    assert.ok(seen.some((s) => s.includes("d11")));
-    // 2. 重启：已发布定义的缓存清空，从库里读出来——第一条消息的请求里就是英文（名称保留原文）
+    // 重启：已发布定义的缓存清空，从库里读出来——第一条消息的请求里就是英文（名称保留原文；没有英文叫法的叫法照用原文）
     clearRuntimeCache();
     useFake();
     fakeCalls = [];
     fakeAnswer = { probs: { d11: 0.92 } };
     await ask("去年光棍节那波的情况");
-    assert.equal((fakeCalls[0].questions.ontology as { criteria: Record<string, string> }).criteria.d11, "双 11 投放 (Double 11 campaigns): English description of d11. Covers: english term");
-    // 3. 下一版只改了 AI 指令的正文（名称、说明、叫法都没变）：沿用上一版的，不再调模型
-    const before = seen.length;
-    const v2 = await republish("双 11 只看相关的广告活动（第三版）。");
-    const again = await storedAt(v2);
-    assert.equal(again?.key, stored!.key);
-    assert.equal(seen.slice(before).filter((s) => s.includes("d11")).length, 0, "内容没变不再译");
-    // 4. 交给模型时：候选说明用英文
+    const line = (fakeCalls[0].questions.ontology as { criteria: Record<string, string> }).criteria.d11;
+    assert.equal(line, "双 11 投放 (Double 11 campaigns): English description of 双 11 期. Covers: Singles' Day, 双十一", "触发词「双11」用英文叫法，「双十一」没有英文叫法照用原文");
+    // 交给模型时：候选说明用英文
     fakeAnswer = { probs: { d11: 0.6, [NO_ONTOLOGY]: 0.4 } };
     await ask("那波活动的转化");
-    assert.match(hintOf(), /- 场景·双 11 投放（d11）：English description of d11\./);
-    // 5. 内容摘要对不上（例如说明改了）：不用旧的，照用原文
-    const e = { title: "双 11 投放", description: "改过的说明。", terms: [] as [string, number][], en: stored! };
-    assert.equal(candEn.candidateEn(ws, e), undefined);
+    assert.match(hintOf(), /- 场景·双 11 投放（d11）：English description of 双 11 期\./);
+    // 没有叫法：照用原文
+    assert.equal(candEn.candidateEn(ws, { terms: [], labels: null }), undefined);
+    assert.equal(candEn.candidateEn(ws, { terms: [], labels: { langs: [], at: 0, items: { "metric:x": { en: ["x"] } }, src: {} } }), undefined, "没有场景名和说明的英文时不用");
   } finally {
-    candEn._setCandidateTranslatorForTests(null);
+    labelsMod._setLabelTranslatorForTests(null);
   }
 });
 

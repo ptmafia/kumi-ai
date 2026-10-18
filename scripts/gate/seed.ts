@@ -311,7 +311,8 @@ const d11Types = [
   },
 ];
 const d11Link = { name: "double11_daily_campaign", from: "double11.daily", to: "double11.campaign", title: "属于", inverseTitle: "有", cardinality: "many_to_one", basis: "foreign_key", foreignKey: { from: ["platform", "campaign_id"], to: ["platform", "external_id"] }, description: "每天的投放数据按平台和活动编号对应到广告活动。" };
-const d11Guidance = [{ name: "period", on: "double11.daily", text: "这里的「双 11」指 2025 年双 11 大促：2025-11-01 至 2025-11-11（含预热）。问双 11 的数据时就用这段时间。", triggers: ["双 11", "双11", "大促"] }];
+// 时段写成结构字段 from / to（审计 #101）：取数期间与它重叠时随结果给出、大促时段进背景，不从文字里认日期
+const d11Guidance = [{ name: "period", on: "double11.daily", text: "这里的「双 11」指 2025 年双 11 大促：2025-11-01 至 2025-11-11（含预热）。问双 11 的数据时就用这段时间。", triggers: ["双 11", "双11", "大促"], from: "2025-11-01", to: "2025-11-11" }];
 // 名字带场景前缀：公共本体（DTC 模板）已有 spend、platform_roas 这些名字，场景里同名会被当成改公共本体
 const pre = (s: string) => (s === "double11" ? "d11" : "p618");
 const adMeasures = (s: string) => [
@@ -321,7 +322,8 @@ const adMeasures = (s: string) => [
 const d11Measures = adMeasures("double11");
 const spendMetric = (s: string) => ({ name: `${pre(s)}_spend`, title: "花费", synonyms: ["广告花费", "消耗"], description: "广告活动的花费合计（元）。", type: "simple", measure: `${pre(s)}_spend`, dimensions: dims(s), grains, timezone: "Asia/Shanghai", currency: "CNY", perspective: "platform", format: "currency" });
 const platformRoas = (s: string) => ({ name: `${pre(s)}_platform_roas`, title: "ROAS（平台口径）", synonyms: ["ROAS", "ROI", "投产比", "广告支出回报", "平台 ROAS"], description: "平台自报的转化价值 ÷ 花费；各平台按自己的归因窗口算，会偏高。", type: "ratio", numerator: `${pre(s)}_platform_value`, denominator: `${pre(s)}_spend`, dimensions: dims(s), grains, timezone: "Asia/Shanghai", perspective: "platform", format: "ratio" });
-const d11v1 = { description: "2025 年双 11 大促的广告投放复盘。", types: d11Types, links: [d11Link], constraints: [], guidance: d11Guidance, measures: d11Measures, metrics: [spendMetric("double11"), platformRoas("double11")], actions: [] };
+// 大促类场景（结构标记 kind: "promo"，审计 #99）：泛指「大促」「프로모션」时进候选
+const d11v1 = { kind: "promo", description: "2025 年双 11 大促的广告投放复盘。", types: d11Types, links: [d11Link], constraints: [], guidance: d11Guidance, measures: d11Measures, metrics: [spendMetric("double11"), platformRoas("double11")], actions: [] };
 await setDraft(d11Id, d11v1);
 const d11v = [await publishOntology(d11Id)];
 // v2：归因口径的 ROAS
@@ -358,11 +360,12 @@ const p618Types = d11Types.map((t) => ({
   properties: t.properties.filter((p) => p.name !== "attributed_value"),
 }));
 const p618v1 = {
+  kind: "promo",
   description: "2026 年 618 大促的广告投放复盘。",
   types: p618Types,
   links: [{ ...d11Link, name: "promo618_daily_campaign", from: "promo618.daily", to: "promo618.campaign" }],
   constraints: [],
-  guidance: [{ name: "period", on: "promo618.daily", text: "这里的「618」指 2026 年 618 大促：2026-06-01 至 2026-06-18。", triggers: ["618", "年中大促"] }],
+  guidance: [{ name: "period", on: "promo618.daily", text: "这里的「618」指 2026 年 618 大促：2026-06-01 至 2026-06-18。", triggers: ["618", "年中大促"], from: "2026-06-01", to: "2026-06-18" }],
   measures: adMeasures("promo618"),
   metrics: [spendMetric("promo618"), platformRoas("promo618")],
   actions: [],

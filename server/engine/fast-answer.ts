@@ -241,7 +241,7 @@ async function decide(rec: RunRecord, content: unknown, tools: ReadonlySet<strin
     period: r.period,
     periodKind: periodKindOfPreset(r.period) ?? "calendar",
     periodQuote: r.periodText,
-    ...(said ? { basis: said.metric, basisQuote: said.quote } : {}),
+    ...(said ? { basis: [said.metric], basisQuote: said.quote } : {}),
     ...(r.filter ? { filters: { [r.filter.dimension]: r.filter.value } } : {}),
     ...(scope ? { ontology: scope } : {}),
   };

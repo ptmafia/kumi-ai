@@ -455,12 +455,15 @@ const metricParams = Type.Object({
     Type.Object({ cmp: Type.Union(THRESHOLD_CMPS.map((k) => Type.Literal(k))), value: Type.Number() }, { description: "A threshold the user named for counting groups (\"ROAS 2 이상\": { cmp: \"gte\", value: 2 }): thresholdCounts in the result says how many meet it. To keep only those groups use having." }),
   ),
   basis: Type.Optional(
-    Type.Union([Type.String(), Type.Array(Type.String(), { minItems: 1, maxItems: 4 })], {
-      description: "Only for a metric with several bases, when the user named one (any language) or wants several: the basis metric's full name, or an array of full names (then call once per basis, metric set to each). Omit if the user didn't say — the server asks them.",
+    // 只用最简单的 schema 形状（字符串数组）：模型服务商按 schema 约束生成时，anyOf（字符串或数组）会让一些上游直接报 500
+    Type.Array(Type.String(), {
+      minItems: 1,
+      maxItems: 4,
+      description: "Only for a metric with several bases, when the user named one (any language) or wants several: [the basis metric's full name], or several full names (then call once per basis, metric set to each). Omit if the user didn't say — the server asks them.",
     }),
   ),
   basisQuote: Type.Optional(Type.String({ maxLength: 60, description: "With basis: the user's own words naming the basis, copied in their language (e.g. \"플랫폼 기준\", \"ambos criterios\"). Not needed when the user picked it on the question card." })),
-  remember: Type.Optional(Type.Literal(true, { description: "The user asked to use this basis from now on: save it as their preference (with rememberQuote)." })),
+  remember: Type.Optional(Type.Boolean({ description: "true when the user asked to use this basis from now on: save it as their preference (with rememberQuote)." })),
   rememberQuote: Type.Optional(Type.String({ maxLength: 80, description: "With remember: the user's own words asking for it from now on, copied in their language." })),
 });
 
@@ -1526,9 +1529,10 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
         }
       }
       // 声明了一个口径（basis 写的是全名）：按它算——metric 写的是族的叫法、或族里别的口径时也一样（审计 #80）
-      if (typeof params.basis === "string") {
+      const one = typeof params.basis === "string" ? params.basis : Array.isArray(params.basis) && params.basis.length === 1 && typeof params.basis[0] === "string" ? params.basis[0] : undefined;
+      if (one) {
         try {
-          const b = findMetric(r, params.basis).name;
+          const b = findMetric(r, one).name;
           let m: string | undefined;
           try {
             m = findMetric(r, params.metric).name;

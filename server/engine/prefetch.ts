@@ -127,7 +127,8 @@ export const coolingDown = (ws: string, now = Date.now()) => (cooling.get(ws) ??
 export async function demandKey(rt: OntologyRuntime, args: Pick<MetricArgs, "metric" | "period" | "filters" | "groupBy" | "grain" | "compare" | "scope"> & { basis?: unknown }): Promise<string | null> {
   try {
     const { findMetric } = await import("../ontology/metrics.ts");
-    const one = typeof args.basis === "string" ? (() => { try { return findMetric(rt, args.basis as string); } catch { return null; } })() : null;
+    const b = typeof args.basis === "string" ? args.basis : Array.isArray(args.basis) && args.basis.length === 1 ? args.basis[0] : undefined;
+    const one = typeof b === "string" ? (() => { try { return findMetric(rt, b); } catch { return null; } })() : null;
     const m = one ?? findMetric(rt, args.metric);
     let period = args.period as unknown;
     if (typeof period === "string" && period.trim().startsWith("{")) period = JSON.parse(period);

@@ -201,7 +201,7 @@ test("口径闸：没指明 → compute_metric 不算、给现成的提问，隐
   assert.equal(blocked.needsBasis, true);
   assert.deepEqual(blocked.question.form.properties.basis.oneOf.map((o: any) => o.title), ["平台口径", "归因口径"]);
   const act = run.actions.find((a: any) => a.kind === "question");
-  assert.equal((await app.request(`/actions/${act.id}/answer`, "POST", { values: { basis: "attributed_roas" } })).status, 200);
+  assert.equal((await app.request(`/actions/${act.id}/answer`, "POST", { values: { basis: ["attributed_roas"] } })).status, 200);
   const done = await app.waitRun(runId);
   assert.equal(done.status, "completed", JSON.stringify(done));
   const computed = jsonOf(seen.at(-1)!.toolResults.at(-1)!.content);
@@ -586,7 +586,7 @@ test("稳定性 S1 / 审计 #145：口径卡单次选择不写记忆；声明 re
     await app.waitRun(runId);
     return seen.at(-1)!.toolResults.at(-1)!.content;
   };
-  const ko = jsonOf(await call("앞으로 항상 귀속 기준으로, 지난주 ROAS는?", { basis: "attributed_roas", basisQuote: "귀속 기준", remember: true, rememberQuote: "앞으로 항상" }));
+  const ko = jsonOf(await call("앞으로 항상 귀속 기준으로, 지난주 ROAS는?", { basis: ["attributed_roas"], basisQuote: "귀속 기준", remember: true, rememberQuote: "앞으로 항상" }));
   assert.equal(ko.metric.name, "attributed_roas");
   assert.match(ko.answerNotes.join("\n"), /已记成偏好/);
   const mems = await repo(UserMemories).find({ where: { workspaceId: ws, userId: owner.userId } });
@@ -596,19 +596,19 @@ test("稳定性 S1 / 审计 #145：口径卡单次选择不写记忆；声明 re
   assert.equal(jsonOf(again).metric?.name, "attributed_roas", again.slice(0, 300));
   await repo(UserMemories).delete({ workspaceId: ws, userId: owner.userId });
   // 只说了口径、没说以后（没有 remember）：不写
-  const once = jsonOf(await call("ROAS de la semana pasada según la plataforma", { basis: "platform_roas", basisQuote: "según la plataforma" }));
+  const once = jsonOf(await call("ROAS de la semana pasada según la plataforma", { basis: ["platform_roas"], basisQuote: "según la plataforma" }));
   assert.doesNotMatch(once.answerNotes.join("\n"), /已记成/);
   // remember 的原话对不上用户的话：照算，不写
-  const fake = jsonOf(await call("ROAS de la semana pasada según la plataforma", { basis: "platform_roas", basisQuote: "según la plataforma", remember: true, rememberQuote: "from now on" }));
+  const fake = jsonOf(await call("ROAS de la semana pasada según la plataforma", { basis: ["platform_roas"], basisQuote: "según la plataforma", remember: true, rememberQuote: "from now on" }));
   assert.match(fake.answerNotes.join("\n"), /没有记成偏好/);
   assert.equal((await repo(UserMemories).find({ where: { workspaceId: ws, userId: owner.userId } })).length, 0);
   // 声明了 basis 却没有用户原话（模型替用户挑口径）：退回
-  const picked = await call("지난주 ROAS", { basis: "platform_roas" });
+  const picked = await call("지난주 ROAS", { basis: ["platform_roas"] });
   assert.match(picked, /basisQuote \(missing\)/);
-  const wrong = await call("지난주 ROAS", { basis: "platform_roas", basisQuote: "platform basis" });
+  const wrong = await call("지난주 ROAS", { basis: ["platform_roas"], basisQuote: "platform basis" });
   assert.match(wrong, /basisQuote \(quote_not_found\)/);
   // 声明了上周是自然周、却传了最近 7 天：退回（服务端不再改期间）
-  const week = await call("지난주 플랫폼 기준 ROAS", { period: "last_7_days", periodKind: "calendar", basis: "platform_roas", basisQuote: "플랫폼 기준" });
+  const week = await call("지난주 플랫폼 기준 ROAS", { period: "last_7_days", periodKind: "calendar", basis: ["platform_roas"], basisQuote: "플랫폼 기준" });
   assert.match(week, /periodKind \(mismatch\)[\s\S]*last_week/);
 });
 

@@ -243,13 +243,13 @@ export function queryTokens(text: string): string[] {
 /**
  * 往期对话自动注入的门槛：有区分度的词至少对上 2 个、分量合计至少 2.5。有区分度 = 逆文档频率 ≥ 1（只在少数几段里出现），
  * 且字母文字（拉丁、西里尔、希腊）的词至少 4 个字母——往期对话还少、看不出哪些词到处都有时，靠它挡住 de / la / the / que 这类短虚词
- * （按文字系统的规则，不按语言列词表；中日韩泰文的词本来就短，2 个字素起算）。
+ * （按文字系统的规则，不按语言列词表；中日韩泰文的词本来就短，2 个字素起算；纯数字「11」「618」不是虚词，2 位起算）。
  */
 export const HISTORY_DISTINCT_IDF = 1;
 /** 算逆文档频率时至少按这么多段算（往期对话很少时，没出现的段当作不含这个词） */
 export const HISTORY_MIN_CORPUS = 8;
 const ALPHABETIC_WORD = /^[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}\p{N}\p{M}'’]+$/u;
-const distinctive = (t: string) => graphemeLength(t) >= (ALPHABETIC_WORD.test(t) ? 4 : 2);
+const distinctive = (t: string) => graphemeLength(t) >= (/^\p{N}+$/u.test(t) || !ALPHABETIC_WORD.test(t) ? 2 : 4);
 export const HISTORY_AUTO_MIN_TERMS = 2;
 export const HISTORY_AUTO_MIN_SCORE = 2.5;
 

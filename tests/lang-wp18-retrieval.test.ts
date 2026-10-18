@@ -57,6 +57,12 @@ test("#74 自动注入：两个以上有区分度的整词对上才带；虚词�
   assert.deepEqual(historyAutoPicks(rankHistory("帮我写本周投放周报", ZH)).map((h) => h.id), ["z1"]);
 });
 
+test("#74 自动注入：换一种语言问，两边都写着的数字与英文名（11、ROAS）照样对得上；数字 2 位起算", () => {
+  const d = [{ id: "h", text: "双11 复盘 用户和助手复盘双11 投放，定下及格线：活动 ROAS 不低于 3.5，低于 3.5 的活动下周暂停 双11 复盘 及格线 ROAS 暂停" }];
+  assert.deepEqual(historyAutoPicks(rankHistory("지난번에 광군제(Double 11) 리뷰에서 정한 ROAS 기준선이 얼마였지?", d)).map((h) => h.id), ["h"]);
+  assert.deepEqual(historyAutoPicks(rankHistory("¿Cuál era el umbral de ROAS que acordamos la última vez para el repaso del Double 11?", d)).map((h) => h.id), ["h"]);
+});
+
 test("#74 话题变化按整词重合算", () => {
   assert.equal(topicShifted("再把抖音的部分展开", ["帮我写本周小红书和抖音的投放周报"]), false);
   assert.equal(topicShifted("另外，帮我看看下个月招聘计划怎么排", ["帮我写本周小红书和抖音的投放周报"]), true);

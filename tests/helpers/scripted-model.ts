@@ -17,6 +17,7 @@ export type ScriptedReply = ({ text: string } | { calls: ScriptedCall[]; text?: 
    * Anthropic 报 cache_read_input_tokens / cache_creation_input_tokens。不给时请求体与以前完全一样 */ cacheRead?: number; cacheWrite?: number;
   /** 第一个分片之前等多久（毫秒）：模拟模型首字慢 */ delayMs?: number;
   /** 不回内容，直接回这个 HTTP 状态（模拟服务商报错，例如 400 请求不合法） */ httpError?: number;
+  /** httpError 的响应体（默认 invalid_request_error）：模拟网关的 429 并发上限、503 暂时不可用 */ httpErrorBody?: unknown;
   /** 推理块之后、正文 / 工具调用之前等多久（毫秒）：让推理时长可测 */ reasoningDelayMs?: number;
   /** 正文之后再分几段流出（每段先等 delayMs）：模拟逐段输出 */ chunks?: { text: string; delayMs: number }[];
   /** 发出响应头之后、第一个分片之前先等它：测试用来让几次请求互相等（证明它们同时在途），不依赖墙钟 */ waitFor?: Promise<unknown>;
@@ -106,7 +107,10 @@ export async function startScriptedModel() {
     };
     const script = scripts.get(body.model);
     const reply: ScriptedReply = script ? script(input) : { text: "（没有脚本）" };
-    if (reply.httpError) return void res.writeHead(reply.httpError, { "Content-Type": "application/json" }).end(JSON.stringify({ error: { message: "scripted error", type: "invalid_request_error" } }));
+    if (reply.httpError) {
+      if (reply.delayMs) await sleep(reply.delayMs);
+      return void res.writeHead(reply.httpError, { "Content-Type": "application/json" }).end(JSON.stringify(reply.httpErrorBody ?? { error: { message: "scripted error", type: "invalid_request_error" } }));
+    }
     res.writeHead(200, { "Content-Type": "text/event-stream" });
     let gone = false;
     res.on("close", () => (gone = true));

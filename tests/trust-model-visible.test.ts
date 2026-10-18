@@ -781,7 +781,7 @@ test("懂你：ROAS 最差的 3 个——没有转化的活动不比，结果写
   }
 });
 
-test("懂你：排除了没有转化的活动、回答却一句没提——补一轮重写，提醒写明排除了几个；说了就不提醒", async () => {
+test("懂你：排除了没有转化的活动——不按回答的字眼强制重写（WP15：中英日以外的回答必被误判）；排除说明由「我替你做了这些选择」常显", async () => {
   const saved = { campaigns: [...fake.meta.campaigns], insights: [...fake.meta.insights] };
   try {
     const add = (id: string, name: string, spend: number, value: number) => {
@@ -806,11 +806,8 @@ test("懂你：排除了没有转化的活动、回答却一句没提——补�
       assert.equal(done.status, "completed", JSON.stringify(done));
       return seenUser.find((x) => /this ranking compared only meaningful/.test(x));
     };
-    const silent = await run("最差的 3 个是有转化 乙、有转化 甲、有转化 丙。");
-    assert.ok(silent, "补了一轮重写");
-    assert.match(silent!, /\d+ with 花费 but no 转化价值[^ ]* were left out[^.]*, but the answer does not say so/);
-    const said = await run("最差的 3 个是有转化 乙、有转化 甲、有转化 丙；另有几个活动花了钱但没有转化，没放进比较。");
-    assert.equal(said, undefined);
+    assert.equal(await run("最差的 3 个是有转化 乙、有转化 甲、有转化 丙。"), undefined, "没提排除也不补重写");
+    assert.equal(await run("Los 3 peores son Con conversión B, A y C."), undefined, "西语回答不被强制重写");
   } finally {
     fake.meta.campaigns.splice(0, Infinity, ...saved.campaigns);
     fake.meta.insights.splice(0, Infinity, ...saved.insights);

@@ -24,6 +24,8 @@ import { startApp, startScriptedModel, type ScriptInput } from "./helpers/script
 import { startFakePlatforms } from "./helpers/fake-ad-platforms.ts";
 import { addFakeIntegrations, publishDtcCore, publishPromo, promoScenario } from "./helpers/ontology-live.ts";
 import type { ClassifierContext, ClassifierResult } from "@earendil-works/pi-ai";
+// 回答写完后质量把关的 d2（WP15）每条回答都会在后台问一次 leak（shadow 不等结果）；本文件按次数数请求，关掉它（d2 见 tests/lang-wp15-d2.test.ts）
+process.env.KUMI_DECIDE_LEAK = "off";
 
 const PLATFORM_KEY = "sk-or-platform-jev-5c1d9e7a3b2f";
 

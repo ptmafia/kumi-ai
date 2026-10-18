@@ -136,10 +136,16 @@ export async function qualityNudge(rec: RunRecord, st: LoopGuardState, messages:
     recordChecked(rec, null, true);
     return null;
   }
+  // 演示模型的运行不发任何网络请求（也不问决策服务）
+  const providerId = (rec.tc.effectiveCfg as { providerId?: string } | undefined)?.providerId ?? (rec.agent?.data as { providerId?: string } | undefined)?.providerId ?? null;
+  if (providerId === "demo") {
+    recordChecked(rec, null, false);
+    return null;
+  }
   const d = o.decide && o.mode ? null : await import("../decide/index.ts");
   const decide: Decider = o.decide ?? (d!.decideOnce as Decider);
   const modeOf = o.mode ?? d!.decideMode;
-  const scope: DecideScope = { ctx: rec.ctx, runId: rec.runId, agentId: rec.agent?.id ?? null, providerId: (rec.tc.effectiveCfg as { providerId?: string } | undefined)?.providerId ?? null, ...(rec.tc.abortSignal ? { signal: rec.tc.abortSignal } : {}) };
+  const scope: DecideScope = { ctx: rec.ctx, runId: rec.runId, agentId: rec.agent?.id ?? null, providerId, ...(rec.tc.abortSignal ? { signal: rec.tc.abortSignal } : {}) };
   const asked = JUDGED_CHECKS.flatMap((check) => {
     const mode = modeOf(check.kind);
     if (mode === "off" || !check.applies(r.input)) return [];

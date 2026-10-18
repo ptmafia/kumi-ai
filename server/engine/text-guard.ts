@@ -36,9 +36,11 @@ export function textLeaks(texts: GuardText[], ctx: LeakContext): string[] {
 /**
  * 有外露就抛错退回（给模型看的说明，中文）；同一运行同一工具第 3 次起放行。where：哪里的文字（「卡片」「提问卡」「任务标题」「记忆」）
  */
-export function refuseLeaks(tc: Pick<ToolContext, "runId" | "userText" | "build" | "ontology">, tool: string, where: string, texts: GuardText[]): void {
+export function refuseLeaks(tc: Pick<ToolContext, "runId" | "userText" | "build" | "ontology">, tool: string, where: string, texts: GuardText[], /** 这张卡自己的标识（表单的字段键、表格的列键）：原样写进给人看的文字就是外露（#32 只认已知的名字） */ ownNames: Iterable<string> = []): void {
   // 卡片是回答的一部分：照抄进来的模型说明（「用户要看时…」）也认（乔布斯评审 P0-4）
-  const leaks = textLeaks(texts, leakContext(tc, tool === "show_card"));
+  const ctx = leakContext(tc, tool === "show_card");
+  const own = [...ownNames];
+  const leaks = textLeaks(texts, own.length ? { ...ctx, names: [...(ctx.names ?? []), ...own] } : ctx);
   if (!leaks.length) return;
   const key = `${tc.runId}\0${tool}`;
   const n = refused.get(key) ?? 0;

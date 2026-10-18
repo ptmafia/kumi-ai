@@ -86,7 +86,7 @@ const sampleSteps = () => {
   const sample = { threshold: 40, zeroNumerator: 39, belowThreshold: 3, kept: 133, of: 175, numerator: "转化价值", denominator: "花费", dimension: "广告活动" };
   const value = { metric: { name: "platform_roas" }, period: { from: "2026-10-05", to: "2026-10-11" }, timezone: "Asia/Shanghai", rows: [], total: { value: 2 } };
   const details = { kind: "metric_trust", v: 1, period: { arg: "last_week", applies: true, weekStart: "monday", tzSource: "metric" }, sample };
-  return [{ id: "c1", toolName: "compute_metric", name: "计算了 ROAS", args: { metric: "platform_roas", period: "last_week", order: "asc", limit: 5 }, status: "done", children: [], result: JSON.stringify(value), details }] as any[];
+  return [{ id: "c1", toolName: "compute_metric", name: "计算了 ROAS", args: { metric: "platform_roas", periodKind: "calendar", period: "last_week", order: "asc", limit: 5 }, status: "done", children: [], result: JSON.stringify(value), details }] as any[];
 };
 
 test("P1-5「我做的选择」：排除了哪些是结论的一部分，窄处单独一行显示，不只给读屏", () => {

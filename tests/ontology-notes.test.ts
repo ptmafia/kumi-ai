@@ -144,17 +144,16 @@ test("稳定性 S6：时段说明的触发词按多语写法认——Double 11�
   assert.equal(withNoteAliases("双 11 的花费"), "双 11 的花费", "中文照旧");
 });
 
-test("稳定性 S6：用户没说时间、按模型自己挑的期间算出 0 时提醒是时段不对（附上写了日期的说明）；有数、或用户说了时间时不提醒", async () => {
+test("稳定性 S6：用户没说时间、按模型自己挑的期间算出 0 时提醒是时段不对（附上写了日期的说明）；有数、或期间是用户说的（periodQuote，审计 #113）时不提醒", async () => {
   const { periodMismatchNote } = await import("../server/ontology/notes.ts");
   const rt = rtOf(withNotes([{ name: "d11_period", on: "ad_spend_daily", text: "这里的「双 11」指 2025-11-01 至 2025-11-11。", triggers: ["双 11"] }, { name: "plain", on: "ad_spend_daily", text: "花费含税" }]));
   rt.measures.set("spend", { name: "spend", onType: "ad_spend_daily", agg: "sum", property: "spend" } as never);
   const m = rt.metrics.get("spend_total")!;
   const zero = { total: { value: 0 }, rows: [], period: { from: "2026-07-16", to: "2026-10-14" } };
-  const note = periodMismatchNote(rt, m, zero, "What was the total ad spend for Double 11?");
+  const note = periodMismatchNote(rt, m, zero, "default");
   assert.match(note ?? "", /时段不对，不是没有数据[\s\S]*2025-11-01 至 2025-11-11/);
   assert.doesNotMatch(note ?? "", /花费含税/, "只附写了日期的说明");
-  assert.equal(periodMismatchNote(rt, m, { ...zero, total: { value: 291600 } }, "Double 11 spend"), null, "有数不提醒");
-  assert.equal(periodMismatchNote(rt, m, zero, "上周花了多少"), null, "用户说了时间：0 就是那段时间的结果");
-  assert.equal(periodMismatchNote(rt, m, zero, "2025 年 11 月花了多少"), null);
-  assert.match(periodMismatchNote(rtOf(withNotes([])), m, zero, "一共花了多少") ?? "", /先确认这份数据覆盖哪段时间/, "没有写日期的说明时给通用改法");
+  assert.equal(periodMismatchNote(rt, m, { ...zero, total: { value: 291600 } }, "default"), null, "有数不提醒");
+  assert.equal(periodMismatchNote(rt, m, zero, "user"), null, "用户说了时间（compute_metric 写了 periodQuote，任何语言）：0 就是那段时间的结果");
+  assert.match(periodMismatchNote(rtOf(withNotes([])), m, zero, "default") ?? "", /先确认这份数据覆盖哪段时间/, "没有写日期的说明时给通用改法");
 });

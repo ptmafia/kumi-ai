@@ -24,7 +24,7 @@ const asst: any = {
   id: "a1",
   role: "assistant",
   content: "",
-  data: { role: "assistant", content: [{ type: "toolCall", id: "c0", name: "compute_metric", arguments: { metric: "spend", period: { from: "2026-09-01", to: "2026-09-30" } } }], timestamp: T0 + 1000 },
+  data: { role: "assistant", content: [{ type: "toolCall", id: "c0", name: "compute_metric", arguments: { metric: "spend", periodKind: "calendar", period: { from: "2026-09-01", to: "2026-09-30" } } }], timestamp: T0 + 1000 },
   runId: "r1",
   createdAt: T0 + 1000,
 };

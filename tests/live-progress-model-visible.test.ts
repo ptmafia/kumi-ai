@@ -121,13 +121,13 @@ const SCRIPTS: Script[] = [
     // 30 天按天：分段取（并行几段）
     name: "spend-by-day-chunks",
     input: "9 月每天的花费",
-    steps: [() => ({ name: "compute_metric", args: { metric: "spend", period: SEP, groupBy: ["date"], grain: "day" } })],
+    steps: [() => ({ name: "compute_metric", args: { metric: "spend", periodKind: "calendar", period: SEP, groupBy: ["date"], grain: "day" } })],
   },
   {
     // Meta 限流一次（code 17）：退避后接着取
     name: "spend-throttled",
     input: "9 月每个活动的花费",
-    steps: [() => ({ name: "compute_metric", args: { metric: "spend", period: SEP, groupBy: ["campaign"] } })],
+    steps: [() => ({ name: "compute_metric", args: { metric: "spend", periodKind: "calendar", period: SEP, groupBy: ["campaign"] } })],
     setup: (f) => {
       f.fail.meta = { status: 400, times: 1, body: { error: { message: "User request limit reached", type: "OAuthException", code: 17 } }, match: (c) => c.path.includes("insights") };
     },
@@ -136,7 +136,7 @@ const SCRIPTS: Script[] = [
     // Meta 嫌数据量太大（1487534）：拆小了再取
     name: "spend-too-much-data",
     input: "双 11 每天的 ROAS",
-    steps: [() => ({ name: "compute_metric", args: { metric: "platform_roas", period: NOV, groupBy: ["date"], grain: "day" } })],
+    steps: [() => ({ name: "compute_metric", args: { metric: "platform_roas", periodKind: "calendar", period: NOV, groupBy: ["date"], grain: "day" } })],
     setup: (f) => {
       // 每次请求慢一点：拆小那一步与后面的取数隔开（进度最多每 300 毫秒推一次，同一平台只推最新的状态）
       f.delayMs.meta = 400;
@@ -153,7 +153,7 @@ const SCRIPTS: Script[] = [
     // 按商品直接读库存（Shopify get_product_inventory）
     name: "stock-direct",
     input: "boots-reginapro-black 现在库存多少",
-    steps: [() => ({ name: "compute_metric", args: { metric: "stock_units", period: SEP, filters: { product_handle: "boots-reginapro-black" } } })],
+    steps: [() => ({ name: "compute_metric", args: { metric: "stock_units", periodKind: "calendar", period: SEP, filters: { product_handle: "boots-reginapro-black" } } })],
   },
 ];
 

@@ -26,6 +26,22 @@ import { decisionFormProblems, excludePicks, jargonIn, newScenarioChoiceProblem,
 import { optionNumberIssues } from "../shared/ontology/build/number-provenance.ts";
 import { choiceMismatches } from "../shared/ontology/build/choice-check.ts";
 import { segmentPeriodRefusal } from "../server/ontology/build/segment-period.ts";
+import { fetchDeclaredErrors, periodSourceOf, splitFeatured } from "../server/ontology/fetch-declared.ts";
+import { basisFromMemories, declaredBasis, familyOf } from "../server/ontology/basis.ts";
+import { checkQuote, verifyQuote } from "../shared/declared/index.ts";
+import { valueRanking } from "../shared/ontology/count-claims.ts";
+import { periodMismatchNote } from "../server/ontology/notes.ts";
+
+/** WP8 的口径族（与 tests/lang-wp8-fetch.test.ts 同一套合成运行时） */
+const wp8Metric = (name: string, title: string, o: Record<string, unknown> = {}) => [name, { name, ontologyId: "core", scope: "core", v: 1, definitionHash: "h", def: { name, title, synonyms: [], description: "", perspective: "ours", type: "simple", ...o } }] as const;
+const wp8Rt = {
+  metrics: new Map<string, any>([
+    wp8Metric("core.platform_roas", "ROAS（平台口径）", { synonyms: ["ROAS"], perspective: "platform" }),
+    wp8Metric("core.attributed_roas", "ROAS（归因口径）", { synonyms: ["ROAS"], counterpart: "platform_roas" }),
+    wp8Metric("core.per_buyer", "人均订单金额（÷ 有订单的会员人数）", { synonyms: ["人均订单金额"] }),
+    wp8Metric("core.per_member", "人均订单金额（÷ 全部会员人数）", { synonyms: ["人均订单金额"] }),
+  ]),
+} as never;
 
 const DIR = new URL("./fixtures/lang-repro/", import.meta.url).pathname;
 const LANGS = new Set(["zh", "en", "ja", "ko", "es", "de", "fr", "pt-BR", "th", "vi", "id", "zh-en", "ja-en", "ko-en", "es-en", "multi"]);
@@ -162,6 +178,54 @@ const CHECKERS: Record<string, (c: Record<string, unknown>) => string[]> = {
     if (jargonIn([c.text as string]) !== c.fast) out.push(`快路期望 ${String(c.fast)}，实际 ${String(jargonIn([c.text as string]))}`);
     if (questionJargon(c.withId as string) !== c.snake) out.push(`snake_case 期望 ${String(c.snake)}，实际 ${String(questionJargon(c.withId as string))}`);
     return out;
+  },
+  // WP8 · #10：主推看声明的 filters.featured，不看原话
+  wp8_featured: (c) => {
+    const got = splitFeatured((c.filters ?? undefined) as Record<string, unknown> | undefined, () => false).featured;
+    return got === c.featured ? [] : [`期望 featured=${String(c.featured)}，实际 ${String(got)}`];
+  },
+  // WP8 · #29 #59 #81：取数声明的确定性核对（code = 期望的原因码，null = 通过）
+  wp8_declared: (c) => {
+    const errs = fetchDeclaredErrors(c.args as never);
+    const got = errs[0]?.code ?? null;
+    return got === c.code ? [] : [`期望 ${String(c.code)}，实际 ${String(got)}（${errs.map((e) => e.hint).join("；")}）`];
+  },
+  // WP8 · #80 #112：basis 声明确定性对上族里的口径（数组 = 都要），basisQuote 是用户原话；按意思写的（plataforma）退回
+  wp8_basis: (c) => {
+    const f = familyOf(wp8Rt, "core.platform_roas")!;
+    const d = declaredBasis(f, c.basis);
+    const out: string[] = [];
+    if (c.metrics === null) return "code" in d && d.code === c.code ? [] : [`期望退回 ${String(c.code)}，实际 ${JSON.stringify(d)}`];
+    if ("code" in d) return [`期望通过，实际 ${d.hint}`];
+    if (JSON.stringify(d.metrics) !== JSON.stringify(c.metrics)) out.push(`期望 ${JSON.stringify(c.metrics)}，实际 ${JSON.stringify(d.metrics)}`);
+    const q = checkQuote("basisQuote", c.quote, [String(c.user)]);
+    if (q) out.push(`basisQuote 没对上：${q.hint}`);
+    return out;
+  },
+  // WP8 · #103：periodQuote 对得上用户原话才写进「我替你做了这些选择」
+  wp8_period_quote: (c) => (verifyQuote(String(c.quote), [String(c.user)]) === c.shown ? [] : [`期望 ${c.shown ? "对上" : "对不上"}`]),
+  // WP8 · #113：只有声明了 defaultPeriod（用户没说时间）才在算出 0 时提醒「时段不对」
+  wp8_period_source: (c) => {
+    const zero = { total: { value: 0 }, rows: [], period: { from: "2026-10-06", to: "2026-10-12" } };
+    const note = periodMismatchNote(null as never, null as never, zero, periodSourceOf(c.defaultPeriod));
+    return !!note === c.note ? [] : [`期望${c.note ? "" : "不"}提醒，实际 ${String(note)}`];
+  },
+  // WP8 · #128：声明的阈值给满足的个数
+  wp8_threshold: (c) => {
+    const rows = (c.values as number[]).map((v, i) => ({ group: { c: `c${i}` }, value: v }));
+    const got = valueRanking(rows, [c.threshold as never])?.thresholdCounts?.[0]?.matching;
+    return got === c.matching ? [] : [`期望 ${String(c.matching)}，实际 ${String(got)}`];
+  },
+  // WP8 · #145：remember 的原话核对（任何语言，原文子串）
+  wp8_quote: (c) => {
+    const bad = checkQuote(String(c.field), c.quote, [String(c.user)]);
+    return !bad === c.ok ? [] : [`期望${c.ok ? "通过" : "退回"}，实际 ${bad?.hint ?? "通过"}`];
+  },
+  // WP8 · #146：记忆里的口径偏好按结构（preference + rule）认，不按中文叫法拆字
+  wp8_memory_basis: (c) => {
+    const f = familyOf(wp8Rt, String(c.metric))!;
+    const got = basisFromMemories(wp8Rt, f, c.memories as never)?.metric ?? null;
+    return got === c.metric ? [] : [`期望 ${String(c.metric)}，实际 ${String(got)}`];
   },
   // WP10 · #111：推荐理由只留「为什么」
   wp10_reason: (c) => {

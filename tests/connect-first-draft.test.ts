@@ -45,7 +45,7 @@ model.setScript("kumi-r13", (i) => {
   kumiCalls.push(i);
   if (i.tools.includes("compute_metric")) {
     const r = i.toolResults.find((x) => x.content.includes('"total"'));
-    if (!r) return { calls: [{ id: `cm_${kumiCalls.length}`, name: "compute_metric", args: { metric: "spend", period: "yesterday" } }] };
+    if (!r) return { calls: [{ id: `cm_${kumiCalls.length}`, name: "compute_metric", args: { metric: "spend", periodKind: "calendar", period: "yesterday" } }] };
     return { text: `昨天 Meta 花了 ${JSON.parse(r.content.slice(r.content.indexOf("{"))).total.value} USD。` };
   }
   return { text: "要查这个数，需要先把数据接进来，两个办法选一个：接入 Meta 广告账户，或上传花费表。要现在开始接 Meta 吗？" };

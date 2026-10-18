@@ -36,7 +36,8 @@ export type FastMetricEntry = {
 export type FastOption = { dimension: string; value: string; label: string };
 
 export type FastRecognition =
-  | { ok: true; metrics: string[]; period: FastPeriod; filter?: FastOption }
+  /** periodText：这句话里说时间的那几个字（规范化后的原文片段；代答的 compute_metric 写进 periodQuote） */
+  | { ok: true; metrics: string[]; period: FastPeriod; periodText: string; filter?: FastOption }
   | { ok: false; reason: "empty" | "too_long" | "no_period" | "multi_period" | "no_metric" | "multi_filter" | "extra_words"; detail?: string };
 
 /** 一句话最多这么多字（规范化之后）：再长就不是「一个指标 + 一个时间」的简单问法 */
@@ -169,7 +170,7 @@ export function recognizeFastQuestion(text: string, catalog: FastMetricEntry[]):
   rest = rest.replace(/[\s\p{P}\p{S}]+/gu, "");
   if (rest) return { ok: false, reason: "extra_words", detail: rest.slice(0, 40) };
   const filter = [...options.values()][0];
-  return { ok: true, metrics, period, ...(filter ? { filter } : {}) };
+  return { ok: true, metrics, period, periodText: t.slice(periodHits[0].from, periodHits[0].to), ...(filter ? { filter } : {}) };
 }
 
 // ---------------------------------------------------------------- 期间的说法
@@ -283,7 +284,7 @@ const COMPARE_INTENT = /对比|比较|环比|相比|和.{1,12}比|跟.{1,12}比|
 const ASSESS_INTENT = /怎么样|怎样|如何|表现|情况|好不好|(?<![a-z])(?:how\s+(?:is|was|are|were|did|does|do)|how's|perform(?:ance|ing)?)(?![a-z])|どう|どんな/;
 
 /** 宽松识别的结果：说到的指标（可能几个、可能跨口径族）、唯一的时间、最多一个选项筛选，以及排名 / 走势 / 对比 / 「怎么样」的意图 */
-export type LooseRecognition = { metrics: string[]; period: FastPeriod; filter?: FastOption; rank: boolean; trend: boolean; compare: boolean; assess: boolean };
+export type LooseRecognition = { metrics: string[]; period: FastPeriod; periodText: string; filter?: FastOption; rank: boolean; trend: boolean; compare: boolean; assess: boolean };
 
 /**
  * 边想边取（server/engine/prefetch.ts）用的宽松识别：和 recognizeFastQuestion 同一套时间、指标、选项规则，但允许多出别的字
@@ -311,5 +312,5 @@ export function recognizeLoose(text: string, catalog: FastMetricEntry[]): LooseR
       for (const o of e.options ?? [])
         for (const w of new Set([o.label, o.value])) for (const s of termSpans(t, w)) if (![...hits, ...periodHits].some((x) => overlaps(x, s))) options.set(`${o.dimension}\u0000${o.value}`, o);
   const filter = options.size === 1 ? [...options.values()][0] : undefined;
-  return { metrics, period, ...(filter ? { filter } : {}), rank: RANK_INTENT.test(t), trend: TREND_INTENT.test(t), compare: COMPARE_INTENT.test(t), assess: ASSESS_INTENT.test(t) };
+  return { metrics, period, periodText: t.slice(periodHits[0].from, periodHits[0].to), ...(filter ? { filter } : {}), rank: RANK_INTENT.test(t), trend: TREND_INTENT.test(t), compare: COMPARE_INTENT.test(t), assess: ASSESS_INTENT.test(t) };
 }

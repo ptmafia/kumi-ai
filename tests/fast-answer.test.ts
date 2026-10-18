@@ -33,8 +33,8 @@ const no = (text: string, reason?: string) => {
 };
 
 test("正例（中文）：一个指标 + 一个时间（+ 一个选项）", () => {
-  assert.deepEqual(ok("今天花了多少"), { ok: true, metrics: ["core.spend"], period: "today" });
-  assert.deepEqual(ok("今天花了多少钱？"), { ok: true, metrics: ["core.spend"], period: "today" });
+  assert.deepEqual(ok("今天花了多少"), { ok: true, metrics: ["core.spend"], period: "today", periodText: "今天" });
+  assert.deepEqual(ok("今天花了多少钱？"), { ok: true, metrics: ["core.spend"], period: "today", periodText: "今天" });
   const m = ok("上周 Meta 花费");
   assert.equal(m.period, "last_week");
   assert.deepEqual(m.metrics, ["core.spend"]);
@@ -48,7 +48,7 @@ test("正例（中文）：一个指标 + 一个时间（+ 一个选项）", () 
 });
 
 test("正例（英文、日文）", () => {
-  assert.deepEqual(ok("How much did we spend yesterday?"), { ok: true, metrics: ["core.spend"], period: "yesterday" });
+  assert.deepEqual(ok("How much did we spend yesterday?"), { ok: true, metrics: ["core.spend"], period: "yesterday", periodText: "yesterday" });
   assert.equal(ok("Meta ad spend last week").filter?.value, "meta");
   assert.equal(ok("What was our CTR this month?").metrics.join(), "core.ctr");
   assert.equal(ok("clicks in the last 14 days").period, "last_14_days");

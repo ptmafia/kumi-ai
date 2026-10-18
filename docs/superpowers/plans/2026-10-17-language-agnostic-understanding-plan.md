@@ -294,6 +294,14 @@ fix/mcp-notice-on-use → fix/reply-language → fix/locale-numbers → fix/jobs
 - **稳定性**：能力 1 全集，重点是 T-week、T-stock、T-color、T-colors-kpi、T-claims-roas、Q2、Q5-ambiguous、S-\*；能力 2（口径）；ML-query（11 种语言 × 「上周 / 主推 / 两个口径」）。
 - **依赖**：fix/jobs-answer-text、feat/ux-prefetch（tools.ts、prefetch.ts）。
 - **冲突**：tools.ts 热点；intent-hints.ts 中 basis 那几段。
+- **交付时的补充与裁定**（lang/wp8-fetch-params，细节见 `docs/ARCHITECTURE.md`「与语言无关的理解」的 WP8 一条，对照见 `docs/product-review/stability-lang-wp8/`）：
+  - 能由服务端从参数确定推出的不让模型写（协调方 2026-10-18 裁定，速度优先）：`periodKind` 不在 schema 里（预设就是性质，内部调用写了照样核对）；`periodQuote` 只在传具体日期时写；`periodSource` 换成 `defaultPeriod: true`，只在模型自己补默认期间时写——没写按用户说了时间处理，不拿「没声明」去提醒「时段不对」。快速通道代答只写 basis / basisQuote。`remember` 并进 `rememberQuote`（写了就是要记住）。新参数说明压到一句。
+  - `basis` 之外加了 `basisQuote`：声明的口径和本会话提问卡的选择 / 跳过、记忆偏好、没人能回答时的默认不一致时必须有用户原话——不然模型能绕过口径闸替用户挑口径。
+  - `familyTerms`（本体里的叫法在话里出现）保留作隐藏提示与快速通道的快路：没命中只是少一个提示，口径闸照样按指标名先问；`perCapitaHit`（中文拆字）删掉。`measuresAsMetricParts` 同样保留作快路，加了词典译名，提示改成让模型写 `part`。
+  - `scope: all_variants` 在 compute_metric 上只和 `filters.featured` 一起用（别的情况由 resolve_entity 声明 scope 给全同名几件）；query_objects 不接 featured（先 resolve_entity 再按 _oid 查）。
+  - resolve_entity 声明 featured、而 text 就是那件商品的名字时，照常按名称找、同名几件里按主推记录选（结果带其余同名几件，可换）。
+  - `unscopedOptionNote`（#61）、`featuredTypes` 的「主推」类型词（#60）不在本包，留给 WP17；`docIntent`（#78 basisSource）留给 WP9。
+  - E-declare：run-declare.ts 的 featured 只数顶层键，`filters.featured` 计不进去；可选字段（scope、featured）的「声明率」按全部调用算没有意义，报告里只列 basis。periodKind 不再由模型写，E-declare 不计。
 
 ### WP10 构建表单与本体构建语义（P0，G2）
 

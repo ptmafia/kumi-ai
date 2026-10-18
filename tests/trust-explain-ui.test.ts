@@ -108,7 +108,7 @@ const black = { oid: "oaaaaaaaaaaaaaaaaaaaa", title: "[Regina Pro] ブーツ", t
 const red = { oid: "obbbbbbbbbbbbbbbbbbbb", title: "[Regina Pro] ブーツ", type: "product", detail: { 商品链接名: "boots-reginapro-blackrubyred", 商品编号: "9102", 商品状态: "在售", 库存合计: 1341 }, handle: "boots-reginapro-blackrubyred", status: "在售", stock: 1341 };
 const featuredSteps = [
   step({ toolName: "resolve_entity", args: { text: "主推商品" }, result: "[step:c0]\n{}", details: { kind: "resolve_trust", v: 1, featured: { via: "pick", record: { title: "x", type: "本月主推", from: "2026-10-01", to: "2026-10-31", source: "对话录入" }, picked: [black], alternatives: [red] } } }),
-  step({ toolName: "compute_metric", args: { metric: "stock_units", period: "today", filters: { product: black.oid } }, result: "[step:c1]\n" + JSON.stringify({ metric: { name: "stock_units" }, period: { from: "2026-10-16", to: "2026-10-16" }, rows: [] }), details: { kind: "metric_trust", v: 1, period: { arg: "today", applies: false, weekStart: "monday", tzSource: "metric" } } }),
+  step({ toolName: "compute_metric", args: { metric: "stock_units", periodKind: "calendar", period: "today", filters: { product: black.oid } }, result: "[step:c1]\n" + JSON.stringify({ metric: { name: "stock_units" }, period: { from: "2026-10-16", to: "2026-10-16" }, rows: [] }), details: { kind: "metric_trust", v: 1, period: { arg: "today", applies: false, weekStart: "monday", tzSource: "metric" } } }),
 ];
 
 test("选择块：口径（按你之前说的偏好）+ 时间（10/8–10/14，不含今天，本体设置的时区）；改的选项替用户发「按这个重算」", () => {
@@ -155,7 +155,7 @@ test("选择块的界面：标题、每条带「改」（aria-expanded=false，�
   assert.match(html, /不对就改，我按新的重算/);
   const ro = renderToStaticMarkup(h(Assumptions, { items }));
   assert.doesNotMatch(ro, /aria-expanded/);
-  assert.deepEqual(turnAssumptions([step({ toolName: "compute_metric", args: { metric: "spend", period: "today" }, result: "{}", details: undefined })]), []);
+  assert.deepEqual(turnAssumptions([step({ toolName: "compute_metric", args: { metric: "spend", periodKind: "calendar", period: "today" }, result: "{}", details: undefined })]), []);
 });
 
 test("「改」的选项只写业务名 · 状态 · 件数（静态稿「黑色 · 在售 · 2,582 件」）：标题里能区分的那段优先，区分不出来再用链接名；不露编号、没有「现在」这类残词", () => {

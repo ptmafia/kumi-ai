@@ -164,7 +164,7 @@ test("「上周东京为什么转化低」：compute_metric 附同期背景提�
     const n = i.toolResults.length;
     if (n === 0) {
       tools = i.tools;
-      return { calls: [{ id: "m1", name: "compute_metric", args: { metric: "cvr", period: RANGE, groupBy: ["region"] } }] };
+      return { calls: [{ id: "m1", name: "compute_metric", args: { metric: "cvr", periodKind: "calendar", period: RANGE, groupBy: ["region"] } }] };
     }
     if (n === 1) {
       metricOut = parse(i.toolResults[0].content);
@@ -225,7 +225,7 @@ test("对话里「现在去看看有没有相关热点」：要确认（卡上�
 test("只问数（没问原因）：compute_metric 不附同期背景提示", async () => {
   let metricOut: any = null;
   script = (i) => {
-    if (!i.toolResults.length) return { calls: [{ id: "m2", name: "compute_metric", args: { metric: "cvr", period: RANGE } }] };
+    if (!i.toolResults.length) return { calls: [{ id: "m2", name: "compute_metric", args: { metric: "cvr", periodKind: "calendar", period: RANGE } }] };
     metricOut = parse(i.toolResults[0].content);
     return { text: "转化率如上。" };
   };

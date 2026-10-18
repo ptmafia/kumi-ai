@@ -78,8 +78,8 @@ test("report_ontology_gap 免确认、记纠正；没有这个指标记 metric_m
   const input = "不对，双 11 还要算上预热期。顺便算一下 11 月的复购金额和 ROAS，我的私人备注：别外传";
   const { system, toolNames, runId } = await run(input, [
     { id: "c_gap", name: "report_ontology_gap", args: { kind: "correction", term: "双 11", expected: "还要算上预热期" } },
-    { id: "c_bad", name: "compute_metric", args: { metric: "复购金额", period: NOV } },
-    { id: "c_ok", name: "compute_metric", args: { metric: "platform_roas", period: NOV } },
+    { id: "c_bad", name: "compute_metric", args: { metric: "复购金额", periodKind: "calendar", period: NOV } },
+    { id: "c_ok", name: "compute_metric", args: { metric: "platform_roas", periodKind: "calendar", period: NOV } },
   ]);
   assert.ok(toolNames.includes("report_ontology_gap"));
   assert.match(system, /report_ontology_gap/);
@@ -115,7 +115,7 @@ test("调试会话：同样的调用一条都不记", async () => {
   await repo(OntoGaps).delete({ workspaceId: ws });
   await run("调试：算一下 11 月平台 ROAS", [
     { id: "d_gap", name: "report_ontology_gap", args: { kind: "missing_concept", term: "客单价" } },
-    { id: "d_ok", name: "compute_metric", args: { metric: "platform_roas", period: NOV } },
+    { id: "d_ok", name: "compute_metric", args: { metric: "platform_roas", periodKind: "calendar", period: NOV } },
   ], "debug");
   assert.equal((await rows()).length, 0);
 });

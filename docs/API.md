@@ -669,7 +669,7 @@ bootstrap 多 `automations`（侧栏「自动化」的数量）。站内通知�
 
 | scope | 工具 |
 |---|---|
-| kumi:read | `kumi_guide`、`kumi_describe_ontology`、`kumi_resolve_entity`、`kumi_query_objects`、`kumi_compute_metric`（服务端按口径算；多口径没指明返回 `status: needs_choice`）、`kumi_find_context`、`kumi_list_automations`、`kumi_action_status`、`search`、`fetch`（ChatGPT 深度研究兼容） |
+| kumi:read | `kumi_guide`、`kumi_describe_ontology`、`kumi_resolve_entity`、`kumi_query_objects`、`kumi_compute_metric`（服务端按口径算；多口径没指明返回 `status: needs_choice`；`basis` 写选项的 metric / value、口径全名或 platform / ours，可以是数组，写不对返回 `status: invalid_basis` 并列出能写的值；`filters` 可写 `{ "featured": true }` 只算团队记下的主推那件）、`kumi_find_context`、`kumi_list_automations`、`kumi_action_status`、`search`、`fetch`（ChatGPT 深度研究兼容） |
 | kumi:run | `ask_kumi`（`input`、`sessionId?`、`waitSeconds?` 默认 180 最多 200；返回 `completed` / `running` / `needs_confirmation` / `needs_answer`）、`kumi_run_status`、`kumi_cancel_run` |
 | kumi:write | `kumi_create_automation`、`kumi_update_automation`、`kumi_create_rule`（不能建自动执行）、`kumi_update_rule`、`kumi_record_context`、`kumi_run_action`、`kumi_list_actions` |
 | 只给界面（`_meta.ui.visibility: ["app"]`） | `kumi_confirm_view`（声明了 MCP Apps 的客户端）、`kumi_confirm_decide`（再加上已验证宿主白名单与工作空间允许） |

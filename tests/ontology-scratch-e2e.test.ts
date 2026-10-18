@@ -405,7 +405,7 @@ test("达人营销（没有模板）：两份表格长出「达人」「合作�
   const coreId = (await getOntology(owner, "core")).id;
   const analyst = await created("agent", "达人分析", { prompt: "你回答达人营销的数据问题", providerId: provider.id, model: "scratch-model", memoryEnabled: false, status: "draft", ontology: { ids: [coreId], actions: [] } });
   steps = [
-    () => call("c_m", "compute_metric", { metric: "cost_per_engagement", groupBy: ["influencer.platform"], period: "last_month" }),
+    () => call("c_m", "compute_metric", { metric: "cost_per_engagement", groupBy: ["influencer.platform"], periodKind: "calendar", period: "last_month" }),
     (r) =>
       call("c_card", "show_card", {
         type: "kpi",

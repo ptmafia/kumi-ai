@@ -127,7 +127,7 @@ test("只有平台口径、用户没说口径：写进「我做的选择」（P1
   assert.equal(onlyBasisTrust(demo, "spend", "昨天花了多少"), undefined);
   // 界面：一行「转化数 口径」，没有别的口径可换时不给「改」
   const v = turnAssumptions(
-    [{ id: "c1", toolName: "compute_metric", args: { metric: "platform_conversions", period: "last_month" }, status: "done", result: JSON.stringify({ metric: { name: "platform_conversions" }, period: { from: "2026-09-01", to: "2026-09-30" } }), details: { kind: "metric_trust", v: 1, period: { arg: "last_month", applies: true, weekStart: "monday", tzSource: "ontology" }, basis: t } } as never],
+    [{ id: "c1", toolName: "compute_metric", args: { metric: "platform_conversions", periodKind: "calendar", period: "last_month" }, status: "done", result: JSON.stringify({ metric: { name: "platform_conversions" }, period: { from: "2026-09-01", to: "2026-09-30" } }), details: { kind: "metric_trust", v: 1, period: { arg: "last_month", applies: true, weekStart: "monday", tzSource: "ontology" }, basis: t } } as never],
     "zh",
   );
   const row = v.find((x) => x.source.kind === "basis");
@@ -185,7 +185,7 @@ test("给模型的排除说明：只写事实和现成的一句，不写「用�
 test("「我做的选择」的排除：门槛带币种，没有花费的也列上，和正文同一组数", () => {
   const sample = { threshold: 40, zeroNumerator: 39, belowThreshold: 3, kept: 133, of: 175, noDenominator: 69, numerator: "转化价值", denominator: "花费", dimension: "广告活动", currency: "USD" };
   const v = turnAssumptions(
-    [{ id: "c1", toolName: "compute_metric", args: { metric: "platform_roas", period: "last_week", groupBy: ["campaign"], order: "asc", limit: 5 }, status: "done", result: JSON.stringify({ metric: { name: "platform_roas" }, period: { from: "2026-10-05", to: "2026-10-11" } }), details: { kind: "metric_trust", v: 1, period: { arg: "last_week", applies: true, weekStart: "monday", tzSource: "ontology" }, sample } } as never],
+    [{ id: "c1", toolName: "compute_metric", args: { metric: "platform_roas", periodKind: "calendar", period: "last_week", groupBy: ["campaign"], order: "asc", limit: 5 }, status: "done", result: JSON.stringify({ metric: { name: "platform_roas" }, period: { from: "2026-10-05", to: "2026-10-11" } }), details: { kind: "metric_trust", v: 1, period: { arg: "last_week", applies: true, weekStart: "monday", tzSource: "ontology" }, sample } } as never],
     "zh",
   );
   const row = v.find((x) => x.source.kind === "sample")!;

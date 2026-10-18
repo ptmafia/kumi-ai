@@ -216,7 +216,7 @@ test("发布场景、绑定场景的 Agent：算得出各城市单客成本（�
 
   const storeAgent = await created("agent", "门店活动助手", { prompt: "回答门店活动", providerId: provider.id, model: "r10s", memoryEnabled: false, status: "draft", ontology: { ids: [scenarioId], actions: [] } });
   steps = [
-    () => call("cm", "compute_metric", { metric: "单客成本", period: { from: "2026-09-01", to: "2026-09-30" }, groupBy: ["store.city"] }),
+    () => call("cm", "compute_metric", { metric: "单客成本", periodKind: "calendar", period: { from: "2026-09-01", to: "2026-09-30" }, groupBy: ["store.city"] }),
     () => ({ text: "各城市单客成本如上。" }),
   ];
   const s = (await app.request("/sessions", "POST", { agentId: storeAgent.id })).body.id;

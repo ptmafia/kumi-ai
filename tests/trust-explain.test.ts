@@ -25,7 +25,7 @@ const result = (o: Record<string, unknown> = {}) =>
     total: { value: 2.52 },
     ...o,
   });
-const metricCall = (details: unknown, args: Record<string, unknown> = { metric: "platform_roas", period: "last_7_days" }, res = result()): TrustCall => ({ tool: "compute_metric", args, result: res, details, ok: true });
+const metricCall = (details: unknown, args: Record<string, unknown> = { metric: "platform_roas", periodKind: "rolling", period: "last_7_days" }, res = result()): TrustCall => ({ tool: "compute_metric", args, result: res, details, ok: true });
 
 test("期间：最近 N 天（N≥2）、本周 / 上周、本月算选择；今天、昨天、上月、具体日期不算", () => {
   for (const p of ["last_7_days", "last_14_days", "last_30_days", "this_week", "last_week", "this_month", "last_3_days"]) assert.equal(periodIsChoice(p), true, p);
@@ -51,13 +51,14 @@ test("没有歧义不出：具体日期、今天；库存这类不按日期的�
   assert.deepEqual(assumptionsOf([metricCall(undefined)]), []);
 });
 
-test("用户说「上周」、模型传了最近 7 天被改成自然周：照样写出来", () => {
-  const t = trust({ arg: "last_week" });
-  t.period.weekFixed = true;
-  const [a] = assumptionsOf([metricCall(t, { metric: "spend", period: "last_7_days" }, result({ period: { from: "2026-10-05", to: "2026-10-11" } }))]);
+test("模型把用户说的期间（periodQuote，任何语言）换算成具体日期：照用户原话写出来，可以改", () => {
+  const t = trust({ arg: { from: "2026-09-18", to: "2026-10-17" } });
+  t.period.quote = "최근 30일";
+  const [a] = assumptionsOf([metricCall(t, { metric: "spend", period: { from: "2026-09-18", to: "2026-10-17" } }, result({ period: { from: "2026-09-18", to: "2026-10-17" } }))]);
   assert.equal(a.kind, "period");
-  assert.equal(a.kind === "period" && a.weekFixed, true);
+  assert.equal(a.kind === "period" && a.quote, "최근 30일");
 });
+
 
 test("口径：按个人记忆里的偏好选了一个，列出另一个口径可以改；排在时间前面", () => {
   const basis = { why: "memory" as const, term: "ROAS", chosen: { name: "platform_roas", label: "平台口径" }, alternatives: [{ name: "attributed_roas", label: "归因口径" }] };

@@ -1,0 +1,635 @@
+{
+ "runs": 270,
+ "langs": {
+  "zh": {
+   "period": {
+    "calls": 12,
+    "declared": 12,
+    "rate": 100
+   },
+   "periodKind": {
+    "calls": 12,
+    "declared": 12,
+    "rate": 100
+   },
+   "scope": {
+    "calls": 14,
+    "declared": 0,
+    "rate": 0
+   },
+   "basis": {
+    "calls": 12,
+    "declared": 2,
+    "rate": 16.7
+   },
+   "featured": {
+    "calls": 14,
+    "declared": 0,
+    "rate": 0
+   },
+   "userQuote": {
+    "calls": 17,
+    "declared": 0,
+    "rate": 0
+   },
+   "x-kumi-binds": {
+    "calls": 3,
+    "declared": 0,
+    "rate": 0
+   },
+   "inlineRefs": {
+    "calls": 7,
+    "declared": 7,
+    "rate": 100
+   }
+  },
+  "en": {
+   "period": {
+    "calls": 12,
+    "declared": 12,
+    "rate": 100
+   },
+   "periodKind": {
+    "calls": 12,
+    "declared": 12,
+    "rate": 100
+   },
+   "scope": {
+    "calls": 13,
+    "declared": 0,
+    "rate": 0
+   },
+   "basis": {
+    "calls": 12,
+    "declared": 0,
+    "rate": 0
+   },
+   "featured": {
+    "calls": 13,
+    "declared": 0,
+    "rate": 0
+   },
+   "userQuote": {
+    "calls": 17,
+    "declared": 0,
+    "rate": 0
+   },
+   "x-kumi-binds": {
+    "calls": 4,
+    "declared": 0,
+    "rate": 0
+   },
+   "inlineRefs": {
+    "calls": 6,
+    "declared": 6,
+    "rate": 100
+   }
+  },
+  "ja": {
+   "period": {
+    "calls": 12,
+    "declared": 12,
+    "rate": 100
+   },
+   "periodKind": {
+    "calls": 12,
+    "declared": 12,
+    "rate": 100
+   },
+   "scope": {
+    "calls": 13,
+    "declared": 0,
+    "rate": 0
+   },
+   "basis": {
+    "calls": 12,
+    "declared": 2,
+    "rate": 16.7
+   },
+   "featured": {
+    "calls": 13,
+    "declared": 0,
+    "rate": 0
+   },
+   "userQuote": {
+    "calls": 18,
+    "declared": 0,
+    "rate": 0
+   },
+   "x-kumi-binds": {
+    "calls": 5,
+    "declared": 0,
+    "rate": 0
+   },
+   "inlineRefs": {
+    "calls": 11,
+    "declared": 11,
+    "rate": 100
+   }
+  },
+  "ko": {
+   "period": {
+    "calls": 14,
+    "declared": 14,
+    "rate": 100
+   },
+   "periodKind": {
+    "calls": 14,
+    "declared": 14,
+    "rate": 100
+   },
+   "scope": {
+    "calls": 16,
+    "declared": 0,
+    "rate": 0
+   },
+   "basis": {
+    "calls": 14,
+    "declared": 4,
+    "rate": 28.6
+   },
+   "featured": {
+    "calls": 16,
+    "declared": 0,
+    "rate": 0
+   },
+   "userQuote": {
+    "calls": 19,
+    "declared": 0,
+    "rate": 0
+   },
+   "x-kumi-binds": {
+    "calls": 3,
+    "declared": 0,
+    "rate": 0
+   },
+   "inlineRefs": {
+    "calls": 9,
+    "declared": 7,
+    "rate": 77.8
+   }
+  },
+  "es": {
+   "period": {
+    "calls": 12,
+    "declared": 12,
+    "rate": 100
+   },
+   "periodKind": {
+    "calls": 12,
+    "declared": 12,
+    "rate": 100
+   },
+   "scope": {
+    "calls": 13,
+    "declared": 0,
+    "rate": 0
+   },
+   "basis": {
+    "calls": 12,
+    "declared": 4,
+    "rate": 33.3
+   },
+   "featured": {
+    "calls": 13,
+    "declared": 0,
+    "rate": 0
+   },
+   "userQuote": {
+    "calls": 16,
+    "declared": 0,
+    "rate": 0
+   },
+   "x-kumi-binds": {
+    "calls": 3,
+    "declared": 0,
+    "rate": 0
+   },
+   "inlineRefs": {
+    "calls": 7,
+    "declared": 7,
+    "rate": 100
+   }
+  },
+  "de": {
+   "period": {
+    "calls": 17,
+    "declared": 17,
+    "rate": 100
+   },
+   "periodKind": {
+    "calls": 17,
+    "declared": 17,
+    "rate": 100
+   },
+   "scope": {
+    "calls": 17,
+    "declared": 0,
+    "rate": 0
+   },
+   "basis": {
+    "calls": 17,
+    "declared": 7,
+    "rate": 41.2
+   },
+   "featured": {
+    "calls": 17,
+    "declared": 0,
+    "rate": 0
+   },
+   "userQuote": {
+    "calls": 21,
+    "declared": 0,
+    "rate": 0
+   },
+   "x-kumi-binds": {
+    "calls": 4,
+    "declared": 0,
+    "rate": 0
+   },
+   "inlineRefs": {
+    "calls": 6,
+    "declared": 6,
+    "rate": 100
+   }
+  },
+  "fr": {
+   "period": {
+    "calls": 12,
+    "declared": 12,
+    "rate": 100
+   },
+   "periodKind": {
+    "calls": 12,
+    "declared": 12,
+    "rate": 100
+   },
+   "scope": {
+    "calls": 14,
+    "declared": 0,
+    "rate": 0
+   },
+   "basis": {
+    "calls": 12,
+    "declared": 4,
+    "rate": 33.3
+   },
+   "featured": {
+    "calls": 14,
+    "declared": 0,
+    "rate": 0
+   },
+   "userQuote": {
+    "calls": 17,
+    "declared": 0,
+    "rate": 0
+   },
+   "x-kumi-binds": {
+    "calls": 3,
+    "declared": 0,
+    "rate": 0
+   },
+   "inlineRefs": {
+    "calls": 5,
+    "declared": 5,
+    "rate": 100
+   }
+  },
+  "pt-BR": {
+   "period": {
+    "calls": 16,
+    "declared": 16,
+    "rate": 100
+   },
+   "periodKind": {
+    "calls": 16,
+    "declared": 16,
+    "rate": 100
+   },
+   "scope": {
+    "calls": 19,
+    "declared": 0,
+    "rate": 0
+   },
+   "basis": {
+    "calls": 16,
+    "declared": 5,
+    "rate": 31.3
+   },
+   "featured": {
+    "calls": 19,
+    "declared": 0,
+    "rate": 0
+   },
+   "userQuote": {
+    "calls": 24,
+    "declared": 0,
+    "rate": 0
+   },
+   "x-kumi-binds": {
+    "calls": 5,
+    "declared": 0,
+    "rate": 0
+   },
+   "inlineRefs": {
+    "calls": 6,
+    "declared": 6,
+    "rate": 100
+   }
+  },
+  "th": {
+   "period": {
+    "calls": 16,
+    "declared": 16,
+    "rate": 100
+   },
+   "periodKind": {
+    "calls": 16,
+    "declared": 16,
+    "rate": 100
+   },
+   "scope": {
+    "calls": 20,
+    "declared": 0,
+    "rate": 0
+   },
+   "basis": {
+    "calls": 16,
+    "declared": 7,
+    "rate": 43.8
+   },
+   "featured": {
+    "calls": 20,
+    "declared": 0,
+    "rate": 0
+   },
+   "userQuote": {
+    "calls": 23,
+    "declared": 0,
+    "rate": 0
+   },
+   "x-kumi-binds": {
+    "calls": 3,
+    "declared": 0,
+    "rate": 0
+   },
+   "inlineRefs": {
+    "calls": 5,
+    "declared": 5,
+    "rate": 100
+   }
+  },
+  "vi": {
+   "period": {
+    "calls": 14,
+    "declared": 14,
+    "rate": 100
+   },
+   "periodKind": {
+    "calls": 14,
+    "declared": 14,
+    "rate": 100
+   },
+   "scope": {
+    "calls": 15,
+    "declared": 0,
+    "rate": 0
+   },
+   "basis": {
+    "calls": 14,
+    "declared": 5,
+    "rate": 35.7
+   },
+   "featured": {
+    "calls": 15,
+    "declared": 0,
+    "rate": 0
+   },
+   "userQuote": {
+    "calls": 21,
+    "declared": 0,
+    "rate": 0
+   },
+   "x-kumi-binds": {
+    "calls": 6,
+    "declared": 0,
+    "rate": 0
+   },
+   "inlineRefs": {
+    "calls": 6,
+    "declared": 6,
+    "rate": 100
+   }
+  },
+  "id": {
+   "period": {
+    "calls": 19,
+    "declared": 19,
+    "rate": 100
+   },
+   "periodKind": {
+    "calls": 19,
+    "declared": 19,
+    "rate": 100
+   },
+   "scope": {
+    "calls": 21,
+    "declared": 0,
+    "rate": 0
+   },
+   "basis": {
+    "calls": 19,
+    "declared": 5,
+    "rate": 26.3
+   },
+   "featured": {
+    "calls": 21,
+    "declared": 0,
+    "rate": 0
+   },
+   "userQuote": {
+    "calls": 26,
+    "declared": 0,
+    "rate": 0
+   },
+   "x-kumi-binds": {
+    "calls": 5,
+    "declared": 0,
+    "rate": 0
+   },
+   "inlineRefs": {
+    "calls": 4,
+    "declared": 4,
+    "rate": 100
+   }
+  },
+  "zh-en": {
+   "period": {
+    "calls": 13,
+    "declared": 13,
+    "rate": 100
+   },
+   "periodKind": {
+    "calls": 13,
+    "declared": 13,
+    "rate": 100
+   },
+   "scope": {
+    "calls": 16,
+    "declared": 0,
+    "rate": 0
+   },
+   "basis": {
+    "calls": 13,
+    "declared": 2,
+    "rate": 15.4
+   },
+   "featured": {
+    "calls": 16,
+    "declared": 0,
+    "rate": 0
+   },
+   "userQuote": {
+    "calls": 19,
+    "declared": 0,
+    "rate": 0
+   },
+   "x-kumi-binds": {
+    "calls": 3,
+    "declared": 0,
+    "rate": 0
+   },
+   "inlineRefs": {
+    "calls": 9,
+    "declared": 9,
+    "rate": 100
+   }
+  },
+  "ja-en": {
+   "period": {
+    "calls": 13,
+    "declared": 13,
+    "rate": 100
+   },
+   "periodKind": {
+    "calls": 13,
+    "declared": 13,
+    "rate": 100
+   },
+   "scope": {
+    "calls": 15,
+    "declared": 0,
+    "rate": 0
+   },
+   "basis": {
+    "calls": 13,
+    "declared": 0,
+    "rate": 0
+   },
+   "featured": {
+    "calls": 15,
+    "declared": 0,
+    "rate": 0
+   },
+   "userQuote": {
+    "calls": 18,
+    "declared": 0,
+    "rate": 0
+   },
+   "x-kumi-binds": {
+    "calls": 3,
+    "declared": 0,
+    "rate": 0
+   },
+   "inlineRefs": {
+    "calls": 10,
+    "declared": 9,
+    "rate": 90
+   }
+  },
+  "ko-en": {
+   "period": {
+    "calls": 12,
+    "declared": 12,
+    "rate": 100
+   },
+   "periodKind": {
+    "calls": 12,
+    "declared": 12,
+    "rate": 100
+   },
+   "scope": {
+    "calls": 12,
+    "declared": 0,
+    "rate": 0
+   },
+   "basis": {
+    "calls": 12,
+    "declared": 4,
+    "rate": 33.3
+   },
+   "featured": {
+    "calls": 12,
+    "declared": 0,
+    "rate": 0
+   },
+   "userQuote": {
+    "calls": 16,
+    "declared": 0,
+    "rate": 0
+   },
+   "x-kumi-binds": {
+    "calls": 4,
+    "declared": 0,
+    "rate": 0
+   },
+   "inlineRefs": {
+    "calls": 3,
+    "declared": 3,
+    "rate": 100
+   }
+  },
+  "es-en": {
+   "period": {
+    "calls": 16,
+    "declared": 16,
+    "rate": 100
+   },
+   "periodKind": {
+    "calls": 16,
+    "declared": 16,
+    "rate": 100
+   },
+   "scope": {
+    "calls": 17,
+    "declared": 0,
+    "rate": 0
+   },
+   "basis": {
+    "calls": 16,
+    "declared": 6,
+    "rate": 37.5
+   },
+   "featured": {
+    "calls": 17,
+    "declared": 0,
+    "rate": 0
+   },
+   "userQuote": {
+    "calls": 22,
+    "declared": 0,
+    "rate": 0
+   },
+   "x-kumi-binds": {
+    "calls": 5,
+    "declared": 0,
+    "rate": 0
+   },
+   "inlineRefs": {
+    "calls": 4,
+    "declared": 4,
+    "rate": 100
+   }
+  }
+ }
+}

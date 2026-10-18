@@ -144,7 +144,6 @@ const dict: Record<string, string> = {
   "（你的偏好）": " (your preference)",
   "（共 {total} 个）": " ({total} in total)",
   "（恢复运行）": " (resume)",
-  "（按自然周）": " (calendar week)",
   "（按资产里写的标准）": " (per the standard written in the document)",
   "（暂停）": " (pause)",
   "（结果太长，只给了一部分：缩小范围、用 limit 或分页再取）": "(The result was too long, so only part of it is shown: narrow the scope, use limit or page through it)",

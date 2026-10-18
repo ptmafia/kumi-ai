@@ -214,6 +214,14 @@ fix/mcp-notice-on-use → fix/reply-language → fix/locale-numbers → fix/jobs
 - **稳定性**：能力 3（上传建模）、能力 8；ML-upload（ko、de、pt 的上传表）。
 - **依赖**：fix/locale-numbers（values.ts）、WP1、WP2。
 - **冲突**：values.ts 先由 locale-numbers 改。
+- **交付时的补充与裁定**（lang/wp3-pii，细节见 `docs/ARCHITECTURE.md`「列的个人信息（WP3）」，对照见 `docs/product-review/stability-lang-wp3/`）：
+  - **列名词表保留作快路，不删**：本节「规则（列名词表保留作快路）」与隐私关口「原本会拦下的不能变成不拦」一致——删掉后决策服务答「不是」或没有决策服务时，中英日原来认得出的列会漏。删掉的是它「没命中 = 不是个人信息」的角色：没命中时交给决策服务与声明，决策服务没答标未判定。三处词表（profile / pii-text / classify）都改写成快路注释，lint 基线收紧 11 处。
+  - **pii_columns 默认 on**（E-decide-pii 15 种写法召回 ≥ 95%；另跑 `run-pii-tables.ts`：11 种语言各一张真实写法的上传表、两轮，个人信息列 92 / 92、误报 0 / 60）。
+  - **未判定的边界**：只在开关 on、决策服务 timeout / error / aborted / 某列没答时出现；没有分类器（unavailable）、shadow、off 不出现（和原来一样只看规则）——不然没配决策服务的部署每次导入都要同意。模型声明过（含 none）的列不算未判定。执行导入（runImport）时不因未判定挡住。
+  - **读表格时名字不打**：决策服务的 identity 分不出名字和证件号，按样本形状分——数字形状（证件号、生日）全打，名字形状不打，与原来「姓名不打」一致；本体里 identity 一律存成 personal（打码）。
+  - **范围比本节多两处**：内联进用户消息的小 CSV / TSV（原来只按整段文字打码，列名规则也没用上）按列打码后重新写成 CSV；上传表格附件时先问一次决策服务（命中缓存，不占首字）。自动应用新属性（#104）在 `autoApply` 里问决策服务（`ClassifyOptions.piiLooks`），classify 本身仍是同步的纯函数。
+  - **电话**：libphonenumber 多地区试会把金额 / 日期认成电话，加了约束（见架构文档）；原来的三种结构写法照旧算（只升）。工作空间地区由本体时区推出。
+  - **没做**：沙箱 `bash` / `read`、MCP 结果里的本地写法电话（整段文字里认电话误报太多）；集成样本字段仍只按列名与格式。
 
 ### WP4 记忆写入与定义（P0，G2）
 
@@ -360,6 +368,13 @@ fix/mcp-notice-on-use → fix/reply-language → fix/locale-numbers → fix/jobs
 - **模型可见**：是（闸的结果、隐藏提示）。
 - **稳定性**：Q1–Q6、能力 11、TD-pause、W1–W3；ML-scene（ko、de、es）。S1 类问题不能复发。
 - **依赖**：WP8、feat/jev-ontology-pick。
+- **交付时的补充与裁定**（lang/wp9-scene-gate，细节见 `docs/ARCHITECTURE.md`「与语言无关的理解」的 WP9 一条，对照见 `docs/product-review/stability-lang-wp9/`）：
+  - `basisSource: "asset"` + `assetId` 合成一个字段 `basisAsset`（资产 id；有它就是按资产算，模型少写一项，与 WP8「能推出的不让模型写」一致）。读过的资产由 durable `afterTool` 记进 `RunRecord.assetsRead`，没读过退回 `ref_unresolved`。
+  - writeIntent 没有换成「开头看 effect=write」（提交时还没有调用）：开头不再预判，场景闸只在场景上取数时拦，动作工具上没有场景闸；原来只给中英日的「写操作」隐藏提示改写进集成动作工具的说明（`LIVE_WRITE_NOTE`）。推测取数不再按原话跳过写操作。
+  - 一条消息开始时只有 Jev 判定 ask 才强制先问；只有关键词（Jev 关着 / 影子）也交给模型（与 Jev 拿不准同一段提示），不再强制先问。
+  - GENERIC_PROMO 与 candidateScenes 的大促词表（#99 的同一条正则）一并删掉：点名 / 扩候选按目录内容认独有或共有的叫法；Jev ask 时按 `kind: "promo"`（目录条目字段，本体里声明了才有；WP17 补 schema，现在先认模板标识 `promo`）扩。
+  - 多语言基线 ML-rank 的病因：德 / 法 / 西等语言 Jev 常超时（约 600ms 的预算线上）→ 交给模型的提示只有原话命中中英日「当下」才写「用公共本体」；同时口径卡按全部本体出，写着「ROAS（双 11 投放）」，把模型带进双 11 取上周的数。修法：提示里的规则不再看原话；场景没定时口径只看公共本体（`basisScopeIds`）；场景上按相对期间算出空结果时提醒换公共本体。Jev 的预算不在本包改。
+  - 场景提问卡的「最近的实时数据」不再标推荐；几个场景都被点名（各自独有的触发词）时不再先问。
 
 ### WP12 服务端闸改原话引证（P1，G3）
 

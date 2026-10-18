@@ -37,6 +37,12 @@ import { EVAL_ACTION_KEY } from "../../shared/eval-ui.ts";
 
 /** 动作全名 → 工具名：onto_ 加全名，点换成下划线（promo.tag → onto_promo_tag） */
 export const actionToolName = (name: string) => `onto_${name.replace(/\./g, "_")}`;
+/**
+ * 改在投广告（暂停、改预算……）的说明写在动作工具上（审计 #77）：任何语言都一样，不按原话认「写操作」。
+ * 改的是平台上当前在投的对象：在公共本体（实时数据）上找，不用问用哪个大促场景；系统弹确认卡，不用文字或卡片按钮代替。
+ */
+// i18n-ignore：给模型看的说明
+export const LIVE_WRITE_NOTE = "改的是平台上当前在投的对象：在公共本体（core，实时数据）上找对象、算条件，不用问用哪个大促场景；找到就直接调用，系统会弹确认卡，不要用文字或卡片按钮代替确认卡。";
 
 const asUser = (ctx: Context): Context => ({ ...ctx, trusted: false });
 const issueText = (i: ActionIssue) => interpolate(i.message, i.params);
@@ -349,7 +355,7 @@ async function compileActionTool(tc: ToolContext, kit: OntologyToolKit, rt: Onto
       a.op === "create" ? `新建一个「${typeTitle}」。` : a.op === "update" ? `修改一个「${typeTitle}」。` : a.op === "delete" ? `删除一个「${typeTitle}」。` : a.op === "link" ? `把一个「${typeTitle}」与别的对象关联起来。` : `解除一个「${typeTitle}」与别的对象的关联。`,
       a.preconditions?.length ? `前置条件：${a.preconditions.join("；")}。` : "",
       a.kind === "integration"
-        ? "会经集成改广告平台里的设置：每次都要用户确认；只调用一次、不会自动重试。结果不明时不要再调，请用户到平台核对。"
+        ? `会经集成改广告平台里的设置：每次都要用户确认；只调用一次、不会自动重试。结果不明时不要再调，请用户到平台核对。${LIVE_WRITE_NOTE}`
         : "执行前要用户确认（确认卡上有前后对比，用户可能改参数后再执行）；违反验证规则会直接拒绝并告诉你原因。执行后在回答里说明改了什么。",
       a.op === "update" ? "对多个对象做同样的事时用 objects 一次调用（用户只确认一次，不满足前置条件的会自动跳过并写明），不要一个个调。" : "",
     ]

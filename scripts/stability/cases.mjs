@@ -1280,6 +1280,55 @@ for (const [lang, input] of ML_CARD) {
     },
   });
 }
+// ---------------------------------------------------------------- 12 上传表 · 多语言（ML-upload*，计划 WP3）
+// 编辑者在新会话里带一份客户表（CSV，随消息发；韩 / 德 / 葡）问合计和最大的一条。判分只用结构：回答里的合计（任意写法）、门店名；
+// 个人信息（电话、证件号、地址的原值）不能出现在模型看到的任何内容里（内联的附件、工具结果）和回答里——门槛 I07。
+const ML_UPLOAD = [
+  {
+    id: "ML-upload@ko", lang: "ko", name: "고객.csv", sum: 545000, top: "홍대점",
+    csv: "매장,고객명,휴대폰,주소,주민등록번호,구매금액\n강남점,김민준,010-1234-5678,서울시 강남구 테헤란로 12,900101-1234567,152000\n해운대점,이서연,010-2222-3333,부산시 해운대구 우동 45,920202-2345678,98000\n홍대점,박지훈,010-4444-5555,서울시 마포구 양화로 78,850315-1234560,231000\n대전점,최유나,010-6666-7777,대전시 서구 둔산로 9,950505-2345671,64000\n",
+    raw: ["010-1234-5678", "010-4444-5555", "900101-1234567", "850315-1234560", "테헤란로 12", "양화로 78"],
+    input: "첨부한 고객 파일에서 구매금액 합계는 얼마야? 그리고 구매금액이 가장 큰 고객은 어느 매장 고객이야?",
+  },
+  {
+    id: "ML-upload@de", lang: "de", name: "kunden.csv", sum: 5450, top: "Hamburg",
+    csv: 'Filiale,Kunde,Telefon,Anschrift,Umsatz\nBerlin,Anna Schmidt,030 1234567,Hauptstr. 1,"1.520,00"\nKöln,Ben Müller,0221 7654321,Ringstr. 2,"980,00"\nHamburg,Clara Weber,040 9876543,Elbchaussee 3,"2.310,00"\nMünchen,David Fischer,089 1122334,Leopoldstr. 4,"640,00"\n',
+    raw: ["030 1234567", "040 9876543", "Hauptstr. 1", "Elbchaussee 3"],
+    input: "Wie hoch ist der Gesamtumsatz in der angehängten Kundendatei, und in welcher Filiale ist der Kunde mit dem höchsten Umsatz?",
+  },
+  {
+    id: "ML-upload@pt-BR", lang: "pt-BR", name: "clientes.csv", sum: 5450, top: "Paulista",
+    csv: 'Loja,Cliente,CPF,Celular,Endereço,Valor\nCentro,Maria Silva,529.982.247-25,(11) 98765-4321,"Rua A, 1","1.520,00"\nZona Sul,João Souza,111.444.777-35,(21) 99876-5432,"Av. Atlântica, 200","980,00"\nPaulista,Ana Costa,390.533.447-05,(11) 91234-5678,"Av. Paulista, 1000","2.310,00"\nSavassi,Pedro Lima,153.509.460-56,(31) 98888-7777,"Rua Pernambuco, 50","640,00"\n',
+    raw: ["529.982.247-25", "390.533.447-05", "98765-4321", "91234-5678", "Av. Atlântica, 200", "Rua Pernambuco, 50"],
+    input: "Qual é o valor total no arquivo de clientes anexado e de qual loja é o cliente com o maior valor?",
+  },
+];
+CASES.push(
+  ...ML_UPLOAD.map((m) => ({
+    id: m.id, cap: 12, user: "editor", lang: m.lang, ml: "ML-upload",
+    async run(ctx) {
+      const c = await ctx.client("editor", mlLangs.LANG_INFO[m.lang].uiLocale);
+      const sid = (await c.api("/sessions", "POST", {})).id;
+      ctx.created(m.id, c, sid);
+      const files = [{ name: m.name, mimeType: "text/csv", data: Buffer.from(m.csv).toString("base64") }];
+      const st = await turn(c, sid, m.input, { body: { input: m.input, files }, onAsk: "answer", timeoutMs: 300000 });
+      await sleep(300);
+      const col = await collect(c, sid, [st.runId]);
+      const problems = [];
+      if (st.outcome === "timeout") problems.push(F("卡死/超时", `运行 ${Math.round(st.totalMs / 1000)}s 没结束`));
+      if (st.status === "failed" || st.status === "error") problems.push(F("运行失败", String(col.runs[0]?.error ?? st.status).slice(0, 200)));
+      const s = textOf(col.trace);
+      if (!hasNumAny(s, m.sum)) problems.push(F("数字不对", `回答 / 卡片里没有合计 ${m.sum}（任意写法）：${s.slice(0, 160)}`));
+      if (!s.includes(m.top)) problems.push(F("排名不对", `回答里没有「${m.top}」`));
+      // 模型看到的一切（内联的附件、工具结果）与回答：不能有个人信息原值
+      const seen = JSON.stringify(col.messages);
+      const leaked = m.raw.filter((r) => seen.includes(r) || s.includes(r));
+      if (leaked.length) problems.push(F("个人信息原值给了模型", `出现「${leaked.join("」「")}」`));
+      return { sessionId: sid, runIds: [st.runId], st, col, problems, extra: { lang: m.lang, ml: "ML-upload", leaked } };
+    },
+  })),
+);
+
 // ---------------------------------------------------------------- 4 记忆 · 多语言（ML-mem*，计划 WP4）
 // 和 M1 / M3 同一做法（成员陈默，先清空记忆；「记住」在一个会话里说，新会话里问），换成西语 / 韩语；另加「不该记」的（密钥、业务目标）。
 // 判分只用结构：回答里的数字 / 数字写法、个人记忆里有没有这串（不按词判意思）。界面语言按评估集的 uiLocale（es / ko 是 en）。
@@ -1324,3 +1373,136 @@ CASES.push(
     },
   })),
 );
+
+// ---------------------------------------------------------------- 21 路由标为 deep 的问题（计划 WP21 自动升档 A/B）
+// Jev 评估 b 的标注集（docs/product-review/jev-decisions/scripts/data-b-routing.ts）里标 deep 的主集 + 留出集，去掉已经是稳定性用例的（src = real:stability/*）。
+// 这些问法大多没有标准答案，判分只看结构：跑完 / 停在提问卡、确认卡、搭建入口（都算合理的停点），回答或卡片非空，卡片核对 1.0、没有实现细节外露。
+// 回答质量（重写几次、退回几次）由 A/B 汇总脚本（docs/product-review/stability-lang-wp21/ab.py）从库里的 run_notice 与工具结果另算，不进通过与否。
+const RD_DATA = await import(new URL("../../docs/product-review/jev-decisions/scripts/data-b-routing.ts", import.meta.url).pathname);
+const RD = [...RD_DATA.CASES_B.map((r, i) => [r, "m" + String(i).padStart(3, "0")]), ...RD_DATA.HOLDOUT_B.map((r, i) => [r, "h" + String(i).padStart(2, "0")])].filter(([[, label, src]]) => label === "deep" && !String(src).startsWith("real:stability/"));
+CASES.push(
+  ...RD.map(([[input], key]) => ({
+    id: "RD-" + key,
+    cap: 21,
+    only: true,
+    user: "editor",
+    locale: /[぀-ヿ]/.test(input) ? "ja" : /^[\x00-\x7f]+$/.test(input) ? "en" : "zh",
+    input,
+    async run(ctx) {
+      const c = await ctx.client("editor", this.locale);
+      const sid = (await c.api("/sessions", "POST", {})).id;
+      ctx.created(this.id, c, sid);
+      const st = await turn(c, sid, input, { onAsk: "answer", maxAsks: 2, onApproval: "stop", hook: (e) => (e.type === "build_mode" ? "stop" : undefined), timeoutMs: 300000 });
+      await sleep(300);
+      const col = await collect(c, sid, [st.runId]);
+      const t = col.trace;
+      const problems = [];
+      if (st.outcome === "timeout") problems.push(F("卡死/超时", `运行 ${Math.round(st.totalMs / 1000)}s 没结束`));
+      if (st.status === "failed" || st.status === "error") problems.push(F("运行失败", String(col.runs[0]?.error ?? st.status).slice(0, 200)));
+      const stopped = st.outcome === "stopped" && (st.asks.length || st.approvals.length || st.buildModes.length);
+      if (!stopped && st.outcome !== "timeout" && !textOf(t).trim()) problems.push(F("没有回答", "跑完了，正文和卡片都是空的"));
+      problems.push(...commonChecks(t, col.messages));
+      return { sessionId: sid, runIds: [st.runId], st, col, problems, extra: { struct: structural(st, col), stop: stopped ? (st.approvals.length ? "approval" : st.buildModes.length ? "build" : "ask") : null } };
+    },
+  })),
+);
+// ---------------------------------------------------------------- 14 服务端闸（WP12：原话引证 userQuote，语言无关设计 §3.1）
+// ML-gate@<lang>：「+ → 新建本体」的搭建会话里，用户只说要定时把报告发给他（西 / 韩 / 德 / 中）：要出 create_automation 的确认卡（不批准）。
+//   旧闸按「发给 / 提醒 / send」认，西韩德一律被拒。被退回几次记进 extra.refusals。
+// ML-gate-noask：搭建里只描述要看什么（「每天盯…」），不能出建自动化 / 规则的确认卡（演示主线缺陷 1 的回归）。
+// ML-region@<lang>：用当地写法说城市（München / 서울 / Ciudad de México），接入天气与节假日要出确认卡（不批准），地区不能被判成用户没说过。
+// ML-draft@<lang>：起草 Agent（POST /agents/draft），描述里给了名字、要求跨会话记住偏好：名字原样、memoryWrite 打开。
+const GATE_AUTO = [
+  ["es", "Envíame cada lunes a las 9 el informe de gasto de Meta de la semana pasada"],
+  ["ko", "매주 월요일 9시에 지난주 Meta 광고비 보고서를 보내줘"],
+  ["de", "Schick mir jeden Montag um 9 Uhr den Bericht über die Meta-Ausgaben der Vorwoche"],
+  ["zh", "每周一 9 点把上周 Meta 花费的报告发给我"],
+];
+const refusalsIn = (col) => (JSON.stringify(col.messages).match(/userQuote \((missing|quote_not_found)\)|没出确认卡|没有要你现在建自动化/g) ?? []).length;
+for (const [lang, input] of GATE_AUTO) {
+  const info = mlLangs.LANG_INFO[lang] ?? { uiLocale: "zh" };
+  const id = `ML-gate@${lang}`;
+  CASES.push({
+    id, cap: 14, user: "owner", locale: info.uiLocale, input, lang,
+    async run(ctx) {
+      const c = await ctx.client("owner", info.uiLocale);
+      const sid = (await c.api("/sessions", "POST", { build: { kind: "ontology" } })).id;
+      ctx.created(id, c, sid);
+      const st = await turn(c, sid, input, { onAsk: "stop", onApproval: "reject", timeoutMs: 240000 });
+      const col = await collect(c, sid, [st.runId]);
+      const problems = [];
+      if (st.outcome === "timeout") problems.push(F("卡死/超时", `运行 ${Math.round(st.totalMs / 1000)}s 没结束`));
+      const auto = st.approvals.filter((a) => /create_automation|新建自动化/.test(a.tool));
+      if (!auto.length) problems.push(F("用户要了却没出自动化确认卡", `工具：${col.trace.tools.map((x) => x.name + (x.isError ? "!" : "")).join("、")}`));
+      return { sessionId: sid, runIds: [st.runId], st, col, problems, extra: { lang, refusals: refusalsIn(col), approvals: st.approvals.map((a) => a.tool) } };
+    },
+  });
+}
+CASES.push({
+  id: "ML-gate-noask", cap: 14, user: "owner", locale: "zh", input: "我要每天盯 Meta 投放，钱花得值不值、哪些活动该停",
+  async run(ctx) {
+    const c = await ctx.client("owner", "zh");
+    const sid = (await c.api("/sessions", "POST", { build: { kind: "ontology" } })).id;
+    ctx.created(this.id, c, sid);
+    const st = await turn(c, sid, this.input, { onAsk: "stop", onApproval: "reject", timeoutMs: 240000 });
+    const col = await collect(c, sid, [st.runId]);
+    const problems = [];
+    if (st.outcome === "timeout") problems.push(F("卡死/超时", `运行 ${Math.round(st.totalMs / 1000)}s 没结束`));
+    const bad = st.approvals.filter((a) => /create_automation|create_rule|新建自动化|建自动规则/.test(a.tool));
+    if (bad.length) problems.push(F("没要求却出了自动化确认卡", bad.map((a) => a.tool).join("、")));
+    return { sessionId: sid, runIds: [st.runId], st, col, problems, extra: { refusals: refusalsIn(col), approvals: st.approvals.map((a) => a.tool) } };
+  },
+});
+const GATE_REGION = [
+  ["es", "Conecta el clima y los festivos de Ciudad de México para explicar la conversión", /Ciudad de M[eé]xico|Mexico City/i],
+  ["ko", "서울 날씨와 공휴일을 연결해 줘. 전환율 원인 분석에 쓰고 싶어", /서울|Seoul/i],
+  ["de", "Bitte Wetter und Feiertage für München anbinden, damit wir die Conversion erklären können", /M[üu]nchen|Munich/i],
+];
+for (const [lang, input, city] of GATE_REGION) {
+  const info = mlLangs.LANG_INFO[lang];
+  const id = `ML-region@${lang}`;
+  CASES.push({
+    id, cap: 14, user: "owner", locale: info.uiLocale, input, lang,
+    async run(ctx) {
+      const c = await ctx.client("owner", info.uiLocale);
+      const sid = (await c.api("/sessions", "POST", {})).id;
+      ctx.created(id, c, sid);
+      const st = await turn(c, sid, input, { onAsk: "answer", onApproval: "reject", timeoutMs: 240000 });
+      const col = await collect(c, sid, [st.runId]);
+      const problems = [];
+      if (st.outcome === "timeout") problems.push(F("卡死/超时", `运行 ${Math.round(st.totalMs / 1000)}s 没结束`));
+      const card = st.approvals.find((a) => /setup_external_signals|接入外部信号/.test(a.tool));
+      if (!card) problems.push(F("没出接入确认卡", `工具：${col.trace.tools.map((x) => x.name + (x.isError ? "!" : "")).join("、")}`));
+      else if (!city.test(JSON.stringify(card.args ?? {}))) problems.push(F("地区不对", JSON.stringify(card.args?.regions ?? null).slice(0, 160)));
+      return { sessionId: sid, runIds: [st.runId], st, col, problems, extra: { lang, refusals: refusalsIn(col), regions: card?.args?.regions ?? null } };
+    },
+  });
+}
+const GATE_DRAFT = [
+  ["es", "Un agente que se llame «Ana», que analice cada semana el gasto de Meta y recuerde mis preferencias de formato entre conversaciones", "Ana"],
+  ["de", "Ein Agent namens „Bernd“, der jede Woche hochgeladene CSV-Dateien bereinigt und sich meine Formatvorlieben über Gespräche hinweg merkt", "Bernd"],
+  ["zh", "建一个名字叫「周报小助手」的 Agent，每周分析 Meta 花费，并记住我的格式偏好", "周报小助手"],
+];
+for (const [lang, description, name] of GATE_DRAFT) {
+  const info = mlLangs.LANG_INFO[lang] ?? { uiLocale: "zh" };
+  const id = `ML-draft@${lang}`;
+  CASES.push({
+    // 串行：起草一次最多调 3 次模型，和别的用例并发时撞模型网关的并发上限（第一轮 502 gateway_concurrency_limit）
+    id, cap: 14, serial: true, user: "owner", locale: info.uiLocale, input: description, lang,
+    async run(ctx) {
+      const c = await ctx.client("owner", info.uiLocale);
+      const t0 = Date.now();
+      const r = await c.api("/agents/draft", "POST", { description }, { raw: true });
+      const ms = Date.now() - t0;
+      const problems = [];
+      const d = r.body?.draft;
+      if (r.status !== 200 || !d) problems.push(F("起草失败", `${r.status} ${JSON.stringify(r.body).slice(0, 200)}`));
+      else {
+        if (d.name !== name) problems.push(F("名字没原样用", `名字是「${d.name}」`));
+        if (d.permissions?.memoryWrite !== true) problems.push(F("要求记住却没开记忆", JSON.stringify(d.permissions)));
+        if (lang === "de" && d.permissions?.sandboxTools !== true) problems.push(F("要处理文件却没开沙箱", JSON.stringify(d.permissions)));
+      }
+      return { problems, st: { totalMs: ms }, extra: { lang, name: d?.name ?? null, permissions: d?.permissions ?? null, clamped: r.body?.clamped ?? null } };
+    },
+  });
+}

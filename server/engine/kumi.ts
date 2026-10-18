@@ -16,7 +16,7 @@ import { lockTree } from "../assets/paths";
 import { workspaceDefaultProvider } from "../default-model.ts";
 import { platformSandbox } from "./sandbox";
 import { isBuiltinSkill } from "./builtin-skills.ts";
-import { ASSISTANT_DISABLED_KINDS, ASSISTANT_TEAM_NOTE_MAX, assistantSettingsOf, defaultAssistantSettings, isKumiConfig, kumiApprovalFlags, kumiPermissionsOf, userAutoApproveOf, type AssistantCatalog, type AssistantCatalogItem, type AssistantDisabledKind, type AssistantSettingsView } from "../../shared/assistant.ts";
+import { ASSISTANT_DISABLED_KINDS, ASSISTANT_TEAM_NOTE_MAX, assistantSettingsOf, defaultAssistantSettings, isKumiConfig, kumiApprovalFlags, kumiPermissionsOf, KUMI_REASONING_AUTO, userAutoApproveOf, type AssistantCatalog, type AssistantCatalogItem, type AssistantDisabledKind, type AssistantSettingsView } from "../../shared/assistant.ts";
 import { hiddenAgentIdsOf } from "../../shared/assistant.ts";
 import { defaultAgent, RUN_LIMITS, type AgentConfig, type AssistantSettings, type KumiPermissions, type Resource } from "../../shared/types.ts";
 import { LOCALES, type Locale } from "../../shared/i18n/index.ts";
@@ -331,7 +331,9 @@ export async function resolveKumiConfig(sender: Context, row: Resource, o: { ens
     maxTurns: perm.limits.maxTurns,
     timeoutSeconds: perm.limits.timeoutSeconds,
     approvalTimeoutSeconds: perm.limits.approvalTimeoutSeconds,
-    reasoningLevel: perm.limits.reasoningLevel as AgentConfig["reasoningLevel"],
+    // 「自动」（WP21）：平时不思考，决策服务判成 deep 的运行升一档（server/engine/durable/kumi-run.ts）
+    reasoningLevel: (perm.limits.reasoningLevel === KUMI_REASONING_AUTO ? "off" : perm.limits.reasoningLevel) as AgentConfig["reasoningLevel"],
+    ...(perm.limits.reasoningLevel === KUMI_REASONING_AUTO ? { reasoningAuto: true } : {}),
     status: "ready",
     system: "kumi",
   };

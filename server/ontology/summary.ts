@@ -238,7 +238,7 @@ export type CatalogEntry = {
   description: string;
   /** 类型数（场景：自己的 + 用到的公共类型） */
   types: number;
-  /** 场景的种类（结构标记，审计 #99）：promo = 大促 / 促销类 */
+  /** 场景的种类（结构标记，审计 #99）：promo = 某次促销活动的复盘（泛指「大促」时候选扩大，server/ontology/scene-ask.ts） */
   kind?: ScenarioKind;
   /** 目录里展示的触发词（最多 3 个） */
   triggers: string[];

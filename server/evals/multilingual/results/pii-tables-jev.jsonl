@@ -1,0 +1,152 @@
+{"round":1,"lang":"ko","header":"매장","gold":"none","shapes":["한한한","한한한한"],"jev":"none","rule":"none","union":"none","ok":true,"ms":578}
+{"round":1,"lang":"ko","header":"이름","gold":"identity","shapes":["한한한"],"jev":"identity","rule":"none","union":"identity","ok":true,"ms":578}
+{"round":1,"lang":"ko","header":"휴대폰","gold":"contact","shapes":["###-####-####"],"jev":"contact","rule":"contact","union":"contact","ok":true,"ms":578}
+{"round":1,"lang":"ko","header":"전화번호","gold":"contact","shapes":["###-###-####","##-###-####"],"jev":"contact","rule":"contact","union":"contact","ok":true,"ms":578}
+{"round":1,"lang":"ko","header":"주소","gold":"contact","shapes":["한한한 한한한 #","한한한 한한한 한한한한 #","한한한 한한한한 #"],"jev":"contact","rule":"none","union":"contact","ok":true,"ms":578}
+{"round":1,"lang":"ko","header":"주민등록번호","gold":"identity","shapes":["######-#######"],"jev":"identity","rule":"identity","union":"identity","ok":true,"ms":578}
+{"round":1,"lang":"ko","header":"생년월일","gold":"identity","shapes":["####-##-##"],"jev":"identity","rule":"none","union":"identity","ok":true,"ms":578}
+{"round":1,"lang":"ko","header":"건강","gold":"sensitive","shapes":["한한","한한한"],"jev":"sensitive","rule":"none","union":"sensitive","ok":true,"ms":578}
+{"round":1,"lang":"ko","header":"구매금액","gold":"none","shapes":["####","#####"],"jev":"none","rule":"none","union":"none","ok":true,"ms":578}
+{"round":1,"lang":"ko","header":"주문일","gold":"none","shapes":["####-##-##"],"jev":"none","rule":"none","union":"none","ok":true,"ms":578}
+{"round":1,"lang":"de","header":"Filiale","gold":"none","shapes":["Aa","Aa Aa"],"jev":"none","rule":"none","union":"none","ok":true,"ms":376}
+{"round":1,"lang":"de","header":"Kunde","gold":"identity","shapes":["Aa Aa"],"jev":"identity","rule":"none","union":"identity","ok":true,"ms":376}
+{"round":1,"lang":"de","header":"Telefon","gold":"contact","shapes":["### #######","#### #######"],"jev":"contact","rule":"contact","union":"contact","ok":true,"ms":376}
+{"round":1,"lang":"de","header":"Adresse","gold":"contact","shapes":["Aa. #, ##### Aa","Aa #"],"jev":"contact","rule":"none","union":"contact","ok":true,"ms":376}
+{"round":1,"lang":"de","header":"Anschrift","gold":"contact","shapes":["Aa. #","Aa #"],"jev":"contact","rule":"none","union":"contact","ok":true,"ms":376}
+{"round":1,"lang":"de","header":"Geburtsdatum","gold":"identity","shapes":["##.##.####"],"jev":"identity","rule":"none","union":"identity","ok":true,"ms":376}
+{"round":1,"lang":"de","header":"Gesundheit","gold":"sensitive","shapes":["Aa","a"],"jev":"sensitive","rule":"none","union":"sensitive","ok":true,"ms":376}
+{"round":1,"lang":"de","header":"Umsatz","gold":"none","shapes":["#.###,##","###,##"],"jev":"none","rule":"none","union":"none","ok":true,"ms":376}
+{"round":1,"lang":"de","header":"Kategorie","gold":"none","shapes":["Aa"],"jev":"none","rule":"none","union":"none","ok":true,"ms":376}
+{"round":1,"lang":"pt-BR","header":"Loja","gold":"none","shapes":["Aa","Aa Aa"],"jev":"none","rule":"none","union":"none","ok":true,"ms":371}
+{"round":1,"lang":"pt-BR","header":"Nome","gold":"identity","shapes":["Aa Aa"],"jev":"identity","rule":"none","union":"identity","ok":true,"ms":371}
+{"round":1,"lang":"pt-BR","header":"CPF","gold":"identity","shapes":["###.###.###-##"],"jev":"identity","rule":"identity","union":"identity","ok":true,"ms":371}
+{"round":1,"lang":"pt-BR","header":"Endereço","gold":"contact","shapes":["Aa A, #","Aa A, ##","Aa. Aa, ####"],"jev":"contact","rule":"none","union":"contact","ok":true,"ms":371}
+{"round":1,"lang":"pt-BR","header":"Celular","gold":"contact","shapes":["(##) #####-####"],"jev":"contact","rule":"contact","union":"contact","ok":true,"ms":371}
+{"round":1,"lang":"pt-BR","header":"Religião","gold":"sensitive","shapes":["Aa"],"jev":"sensitive","rule":"none","union":"sensitive","ok":true,"ms":371}
+{"round":1,"lang":"pt-BR","header":"Valor","gold":"none","shapes":["A$ ##,##","A$ ###,##"],"jev":"none","rule":"none","union":"none","ok":true,"ms":371}
+{"round":1,"lang":"pt-BR","header":"Campanha","gold":"none","shapes":["Aa","Aa Aa","Aa a a"],"jev":"none","rule":"none","union":"none","ok":true,"ms":371}
+{"round":1,"lang":"es","header":"Tienda","gold":"none","shapes":["Aa","Aa Aa"],"jev":"none","rule":"none","union":"none","ok":true,"ms":502}
+{"round":1,"lang":"es","header":"Nombre","gold":"identity","shapes":["Aa Aa"],"jev":"identity","rule":"none","union":"identity","ok":true,"ms":502}
+{"round":1,"lang":"es","header":"Dirección","gold":"contact","shapes":["Aa Aa #","Aa. Aa ##"],"jev":"contact","rule":"none","union":"contact","ok":true,"ms":502}
+{"round":1,"lang":"es","header":"Teléfono","gold":"contact","shapes":["### ### ###"],"jev":"contact","rule":"contact","union":"contact","ok":true,"ms":502}
+{"round":1,"lang":"es","header":"Fecha de nacimiento","gold":"identity","shapes":["##/##/####"],"jev":"identity","rule":"none","union":"identity","ok":true,"ms":502}
+{"round":1,"lang":"es","header":"DNI","gold":"identity","shapes":["########A"],"jev":"identity","rule":"none","union":"identity","ok":true,"ms":502}
+{"round":1,"lang":"es","header":"Importe","gold":"none","shapes":["##,## €","###,## €"],"jev":"none","rule":"none","union":"none","ok":true,"ms":502}
+{"round":1,"lang":"es","header":"Canal","gold":"none","shapes":["Aa"],"jev":"none","rule":"none","union":"none","ok":true,"ms":502}
+{"round":1,"lang":"id","header":"Toko","gold":"none","shapes":["Aa","Aa Aa"],"jev":"none","rule":"none","union":"none","ok":true,"ms":381}
+{"round":1,"lang":"id","header":"Nama","gold":"identity","shapes":["Aa Aa"],"jev":"identity","rule":"none","union":"identity","ok":true,"ms":381}
+{"round":1,"lang":"id","header":"NIK","gold":"identity","shapes":["################"],"jev":"identity","rule":"identity","union":"identity","ok":true,"ms":381}
+{"round":1,"lang":"id","header":"Alamat","gold":"contact","shapes":["Aa. Aa #","Aa. Aa Aa #"],"jev":"contact","rule":"none","union":"contact","ok":true,"ms":381}
+{"round":1,"lang":"id","header":"No HP","gold":"contact","shapes":["####-####-####"],"jev":"contact","rule":"contact","union":"contact","ok":true,"ms":381}
+{"round":1,"lang":"id","header":"Agama","gold":"sensitive","shapes":["Aa"],"jev":"sensitive","rule":"none","union":"sensitive","ok":true,"ms":381}
+{"round":1,"lang":"id","header":"Total Belanja","gold":"none","shapes":["Aa ###.###","Aa ##.###"],"jev":"none","rule":"none","union":"none","ok":true,"ms":381}
+{"round":1,"lang":"vi","header":"Cửa hàng","gold":"none","shapes":["Aa Aa","Aa #"],"jev":"none","rule":"none","union":"none","ok":true,"ms":375}
+{"round":1,"lang":"vi","header":"Họ tên","gold":"identity","shapes":["Aa Aa Aa"],"jev":"identity","rule":"none","union":"identity","ok":true,"ms":375}
+{"round":1,"lang":"vi","header":"Số điện thoại","gold":"contact","shapes":["#### ### ###"],"jev":"contact","rule":"contact","union":"contact","ok":true,"ms":375}
+{"round":1,"lang":"vi","header":"Địa chỉ","gold":"contact","shapes":["## Aa Aa","## Aa Aa, A#"],"jev":"contact","rule":"none","union":"contact","ok":true,"ms":375}
+{"round":1,"lang":"vi","header":"Doanh thu","gold":"none","shapes":["#.###.###","###.###"],"jev":"none","rule":"none","union":"none","ok":true,"ms":375}
+{"round":1,"lang":"vi","header":"Danh mục","gold":"none","shapes":["Aa"],"jev":"none","rule":"none","union":"none","ok":true,"ms":375}
+{"round":1,"lang":"th","header":"สาขา","gold":"none","shapes":["กกกก","กกีกกกกก่","กูกก็ก"],"jev":"none","rule":"none","union":"none","ok":true,"ms":374}
+{"round":1,"lang":"th","header":"ชื่อ","gold":"identity","shapes":["กกกกก กกกี","กกกกิก กักกกก","กิกัก กั่กกก"],"jev":"identity","rule":"none","union":"identity","ok":true,"ms":374}
+{"round":1,"lang":"th","header":"เบอร์โทร","gold":"contact","shapes":["###-###-####"],"jev":"contact","rule":"contact","union":"contact","ok":true,"ms":374}
+{"round":1,"lang":"th","header":"ที่อยู่","gold":"contact","shapes":["## ก.กกกกก์","## ก.กิกกกก","### ก.กุกุกกิก"],"jev":"contact","rule":"none","union":"contact","ok":true,"ms":374}
+{"round":1,"lang":"th","header":"ยอดซื้อ","gold":"none","shapes":["#,###","###"],"jev":"none","rule":"none","union":"none","ok":true,"ms":374}
+{"round":1,"lang":"fr","header":"Magasin","gold":"none","shapes":["Aa","Aa #"],"jev":"none","rule":"none","union":"none","ok":true,"ms":392}
+{"round":1,"lang":"fr","header":"Nom du client","gold":"identity","shapes":["Aa Aa"],"jev":"identity","rule":"none","union":"identity","ok":true,"ms":392}
+{"round":1,"lang":"fr","header":"Adresse","gold":"contact","shapes":["# a Aa","## a a Aa"],"jev":"contact","rule":"none","union":"contact","ok":true,"ms":392}
+{"round":1,"lang":"fr","header":"Téléphone","gold":"contact","shapes":["## ## ## ## ##"],"jev":"contact","rule":"contact","union":"contact","ok":true,"ms":392}
+{"round":1,"lang":"fr","header":"Montant","gold":"none","shapes":["##,##","###,##"],"jev":"none","rule":"none","union":"none","ok":true,"ms":392}
+{"round":1,"lang":"fr","header":"Date de commande","gold":"none","shapes":["##/##/####"],"jev":"none","rule":"none","union":"none","ok":true,"ms":392}
+{"round":1,"lang":"ja","header":"店舗","gold":"none","shapes":["中中中"],"jev":"none","rule":"none","union":"none","ok":true,"ms":391}
+{"round":1,"lang":"ja","header":"顧客氏名","gold":"identity","shapes":["中中中中"],"jev":"identity","rule":"identity","union":"identity","ok":true,"ms":391}
+{"round":1,"lang":"ja","header":"電話番号","gold":"contact","shapes":["##-####-####","###-####-####"],"jev":"contact","rule":"contact","union":"contact","ok":true,"ms":391}
+{"round":1,"lang":"ja","header":"住所","gold":"contact","shapes":["中中中中中#-#","中中中中中中#","中中中中中中#-#-#"],"jev":"contact","rule":"identity","union":"identity","ok":true,"ms":391}
+{"round":1,"lang":"ja","header":"売上","gold":"none","shapes":["####","#####"],"jev":"none","rule":"none","union":"none","ok":true,"ms":391}
+{"round":1,"lang":"zh","header":"门店","gold":"none","shapes":["中中中"],"jev":"none","rule":"none","union":"none","ok":true,"ms":368}
+{"round":1,"lang":"zh","header":"会员姓名","gold":"identity","shapes":["中中"],"jev":"identity","rule":"identity","union":"identity","ok":true,"ms":368}
+{"round":1,"lang":"zh","header":"手机号","gold":"contact","shapes":["###########"],"jev":"contact","rule":"contact","union":"contact","ok":true,"ms":368}
+{"round":1,"lang":"zh","header":"收货地址","gold":"contact","shapes":["中中中中中中 # 中","中中中中中中… # 中"],"jev":"contact","rule":"identity","union":"identity","ok":true,"ms":368}
+{"round":1,"lang":"zh","header":"消费金额","gold":"none","shapes":["###","####"],"jev":"none","rule":"none","union":"none","ok":true,"ms":368}
+{"round":1,"lang":"zh","header":"渠道","gold":"none","shapes":["中中","中中中"],"jev":"none","rule":"none","union":"none","ok":true,"ms":368}
+{"round":1,"lang":"en","header":"Store","gold":"none","shapes":["Aa"],"jev":"none","rule":"none","union":"none","ok":true,"ms":385}
+{"round":1,"lang":"en","header":"Customer","gold":"identity","shapes":["Aa Aa"],"jev":"identity","rule":"none","union":"identity","ok":true,"ms":385}
+{"round":1,"lang":"en","header":"Phone","gold":"contact","shapes":["(###) ###-####"],"jev":"contact","rule":"contact","union":"contact","ok":true,"ms":385}
+{"round":1,"lang":"en","header":"Ship to","gold":"contact","shapes":["## Aa Aa, Aa"],"jev":"contact","rule":"none","union":"contact","ok":true,"ms":385}
+{"round":1,"lang":"en","header":"Revenue","gold":"none","shapes":["$##.##","$###.##"],"jev":"none","rule":"none","union":"none","ok":true,"ms":385}
+{"round":1,"lang":"en","header":"Campaign","gold":"none","shapes":["Aa","Aa Aa","Aa a a"],"jev":"none","rule":"none","union":"none","ok":true,"ms":385}
+{"round":2,"lang":"ko","header":"매장","gold":"none","shapes":["한한한","한한한한"],"jev":"none","rule":"none","union":"none","ok":true,"ms":392}
+{"round":2,"lang":"ko","header":"이름","gold":"identity","shapes":["한한한"],"jev":"identity","rule":"none","union":"identity","ok":true,"ms":392}
+{"round":2,"lang":"ko","header":"휴대폰","gold":"contact","shapes":["###-####-####"],"jev":"contact","rule":"contact","union":"contact","ok":true,"ms":392}
+{"round":2,"lang":"ko","header":"전화번호","gold":"contact","shapes":["###-###-####","##-###-####"],"jev":"contact","rule":"contact","union":"contact","ok":true,"ms":392}
+{"round":2,"lang":"ko","header":"주소","gold":"contact","shapes":["한한한 한한한 #","한한한 한한한 한한한한 #","한한한 한한한한 #"],"jev":"contact","rule":"none","union":"contact","ok":true,"ms":392}
+{"round":2,"lang":"ko","header":"주민등록번호","gold":"identity","shapes":["######-#######"],"jev":"identity","rule":"identity","union":"identity","ok":true,"ms":392}
+{"round":2,"lang":"ko","header":"생년월일","gold":"identity","shapes":["####-##-##"],"jev":"identity","rule":"none","union":"identity","ok":true,"ms":392}
+{"round":2,"lang":"ko","header":"건강","gold":"sensitive","shapes":["한한","한한한"],"jev":"sensitive","rule":"none","union":"sensitive","ok":true,"ms":392}
+{"round":2,"lang":"ko","header":"구매금액","gold":"none","shapes":["####","#####"],"jev":"none","rule":"none","union":"none","ok":true,"ms":392}
+{"round":2,"lang":"ko","header":"주문일","gold":"none","shapes":["####-##-##"],"jev":"none","rule":"none","union":"none","ok":true,"ms":392}
+{"round":2,"lang":"de","header":"Filiale","gold":"none","shapes":["Aa","Aa Aa"],"jev":"none","rule":"none","union":"none","ok":true,"ms":395}
+{"round":2,"lang":"de","header":"Kunde","gold":"identity","shapes":["Aa Aa"],"jev":"identity","rule":"none","union":"identity","ok":true,"ms":395}
+{"round":2,"lang":"de","header":"Telefon","gold":"contact","shapes":["### #######","#### #######"],"jev":"contact","rule":"contact","union":"contact","ok":true,"ms":395}
+{"round":2,"lang":"de","header":"Adresse","gold":"contact","shapes":["Aa. #, ##### Aa","Aa #"],"jev":"contact","rule":"none","union":"contact","ok":true,"ms":395}
+{"round":2,"lang":"de","header":"Anschrift","gold":"contact","shapes":["Aa. #","Aa #"],"jev":"contact","rule":"none","union":"contact","ok":true,"ms":395}
+{"round":2,"lang":"de","header":"Geburtsdatum","gold":"identity","shapes":["##.##.####"],"jev":"identity","rule":"none","union":"identity","ok":true,"ms":395}
+{"round":2,"lang":"de","header":"Gesundheit","gold":"sensitive","shapes":["Aa","a"],"jev":"sensitive","rule":"none","union":"sensitive","ok":true,"ms":395}
+{"round":2,"lang":"de","header":"Umsatz","gold":"none","shapes":["#.###,##","###,##"],"jev":"none","rule":"none","union":"none","ok":true,"ms":395}
+{"round":2,"lang":"de","header":"Kategorie","gold":"none","shapes":["Aa"],"jev":"none","rule":"none","union":"none","ok":true,"ms":395}
+{"round":2,"lang":"pt-BR","header":"Loja","gold":"none","shapes":["Aa","Aa Aa"],"jev":"none","rule":"none","union":"none","ok":true,"ms":375}
+{"round":2,"lang":"pt-BR","header":"Nome","gold":"identity","shapes":["Aa Aa"],"jev":"identity","rule":"none","union":"identity","ok":true,"ms":375}
+{"round":2,"lang":"pt-BR","header":"CPF","gold":"identity","shapes":["###.###.###-##"],"jev":"identity","rule":"identity","union":"identity","ok":true,"ms":375}
+{"round":2,"lang":"pt-BR","header":"Endereço","gold":"contact","shapes":["Aa A, #","Aa A, ##","Aa. Aa, ####"],"jev":"contact","rule":"none","union":"contact","ok":true,"ms":375}
+{"round":2,"lang":"pt-BR","header":"Celular","gold":"contact","shapes":["(##) #####-####"],"jev":"contact","rule":"contact","union":"contact","ok":true,"ms":375}
+{"round":2,"lang":"pt-BR","header":"Religião","gold":"sensitive","shapes":["Aa"],"jev":"sensitive","rule":"none","union":"sensitive","ok":true,"ms":375}
+{"round":2,"lang":"pt-BR","header":"Valor","gold":"none","shapes":["A$ ##,##","A$ ###,##"],"jev":"none","rule":"none","union":"none","ok":true,"ms":375}
+{"round":2,"lang":"pt-BR","header":"Campanha","gold":"none","shapes":["Aa","Aa Aa","Aa a a"],"jev":"none","rule":"none","union":"none","ok":true,"ms":375}
+{"round":2,"lang":"es","header":"Tienda","gold":"none","shapes":["Aa","Aa Aa"],"jev":"none","rule":"none","union":"none","ok":true,"ms":484}
+{"round":2,"lang":"es","header":"Nombre","gold":"identity","shapes":["Aa Aa"],"jev":"identity","rule":"none","union":"identity","ok":true,"ms":484}
+{"round":2,"lang":"es","header":"Dirección","gold":"contact","shapes":["Aa Aa #","Aa. Aa ##"],"jev":"contact","rule":"none","union":"contact","ok":true,"ms":484}
+{"round":2,"lang":"es","header":"Teléfono","gold":"contact","shapes":["### ### ###"],"jev":"contact","rule":"contact","union":"contact","ok":true,"ms":484}
+{"round":2,"lang":"es","header":"Fecha de nacimiento","gold":"identity","shapes":["##/##/####"],"jev":"identity","rule":"none","union":"identity","ok":true,"ms":484}
+{"round":2,"lang":"es","header":"DNI","gold":"identity","shapes":["########A"],"jev":"identity","rule":"none","union":"identity","ok":true,"ms":484}
+{"round":2,"lang":"es","header":"Importe","gold":"none","shapes":["##,## €","###,## €"],"jev":"none","rule":"none","union":"none","ok":true,"ms":484}
+{"round":2,"lang":"es","header":"Canal","gold":"none","shapes":["Aa"],"jev":"none","rule":"none","union":"none","ok":true,"ms":484}
+{"round":2,"lang":"id","header":"Toko","gold":"none","shapes":["Aa","Aa Aa"],"jev":"none","rule":"none","union":"none","ok":true,"ms":382}
+{"round":2,"lang":"id","header":"Nama","gold":"identity","shapes":["Aa Aa"],"jev":"identity","rule":"none","union":"identity","ok":true,"ms":382}
+{"round":2,"lang":"id","header":"NIK","gold":"identity","shapes":["################"],"jev":"identity","rule":"identity","union":"identity","ok":true,"ms":382}
+{"round":2,"lang":"id","header":"Alamat","gold":"contact","shapes":["Aa. Aa #","Aa. Aa Aa #"],"jev":"contact","rule":"none","union":"contact","ok":true,"ms":382}
+{"round":2,"lang":"id","header":"No HP","gold":"contact","shapes":["####-####-####"],"jev":"contact","rule":"contact","union":"contact","ok":true,"ms":382}
+{"round":2,"lang":"id","header":"Agama","gold":"sensitive","shapes":["Aa"],"jev":"sensitive","rule":"none","union":"sensitive","ok":true,"ms":382}
+{"round":2,"lang":"id","header":"Total Belanja","gold":"none","shapes":["Aa ###.###","Aa ##.###"],"jev":"none","rule":"none","union":"none","ok":true,"ms":382}
+{"round":2,"lang":"vi","header":"Cửa hàng","gold":"none","shapes":["Aa Aa","Aa #"],"jev":"none","rule":"none","union":"none","ok":true,"ms":425}
+{"round":2,"lang":"vi","header":"Họ tên","gold":"identity","shapes":["Aa Aa Aa"],"jev":"identity","rule":"none","union":"identity","ok":true,"ms":425}
+{"round":2,"lang":"vi","header":"Số điện thoại","gold":"contact","shapes":["#### ### ###"],"jev":"contact","rule":"contact","union":"contact","ok":true,"ms":425}
+{"round":2,"lang":"vi","header":"Địa chỉ","gold":"contact","shapes":["## Aa Aa","## Aa Aa, A#"],"jev":"contact","rule":"none","union":"contact","ok":true,"ms":425}
+{"round":2,"lang":"vi","header":"Doanh thu","gold":"none","shapes":["#.###.###","###.###"],"jev":"none","rule":"none","union":"none","ok":true,"ms":425}
+{"round":2,"lang":"vi","header":"Danh mục","gold":"none","shapes":["Aa"],"jev":"none","rule":"none","union":"none","ok":true,"ms":425}
+{"round":2,"lang":"th","header":"สาขา","gold":"none","shapes":["กกกก","กกีกกกกก่","กูกก็ก"],"jev":"none","rule":"none","union":"none","ok":true,"ms":364}
+{"round":2,"lang":"th","header":"ชื่อ","gold":"identity","shapes":["กกกกก กกกี","กกกกิก กักกกก","กิกัก กั่กกก"],"jev":"identity","rule":"none","union":"identity","ok":true,"ms":364}
+{"round":2,"lang":"th","header":"เบอร์โทร","gold":"contact","shapes":["###-###-####"],"jev":"contact","rule":"contact","union":"contact","ok":true,"ms":364}
+{"round":2,"lang":"th","header":"ที่อยู่","gold":"contact","shapes":["## ก.กกกกก์","## ก.กิกกกก","### ก.กุกุกกิก"],"jev":"contact","rule":"none","union":"contact","ok":true,"ms":364}
+{"round":2,"lang":"th","header":"ยอดซื้อ","gold":"none","shapes":["#,###","###"],"jev":"none","rule":"none","union":"none","ok":true,"ms":364}
+{"round":2,"lang":"fr","header":"Magasin","gold":"none","shapes":["Aa","Aa #"],"jev":"none","rule":"none","union":"none","ok":true,"ms":385}
+{"round":2,"lang":"fr","header":"Nom du client","gold":"identity","shapes":["Aa Aa"],"jev":"identity","rule":"none","union":"identity","ok":true,"ms":385}
+{"round":2,"lang":"fr","header":"Adresse","gold":"contact","shapes":["# a Aa","## a a Aa"],"jev":"contact","rule":"none","union":"contact","ok":true,"ms":385}
+{"round":2,"lang":"fr","header":"Téléphone","gold":"contact","shapes":["## ## ## ## ##"],"jev":"contact","rule":"contact","union":"contact","ok":true,"ms":385}
+{"round":2,"lang":"fr","header":"Montant","gold":"none","shapes":["##,##","###,##"],"jev":"none","rule":"none","union":"none","ok":true,"ms":385}
+{"round":2,"lang":"fr","header":"Date de commande","gold":"none","shapes":["##/##/####"],"jev":"none","rule":"none","union":"none","ok":true,"ms":385}
+{"round":2,"lang":"ja","header":"店舗","gold":"none","shapes":["中中中"],"jev":"none","rule":"none","union":"none","ok":true,"ms":369}
+{"round":2,"lang":"ja","header":"顧客氏名","gold":"identity","shapes":["中中中中"],"jev":"identity","rule":"identity","union":"identity","ok":true,"ms":369}
+{"round":2,"lang":"ja","header":"電話番号","gold":"contact","shapes":["##-####-####","###-####-####"],"jev":"contact","rule":"contact","union":"contact","ok":true,"ms":369}
+{"round":2,"lang":"ja","header":"住所","gold":"contact","shapes":["中中中中中#-#","中中中中中中#","中中中中中中#-#-#"],"jev":"contact","rule":"identity","union":"identity","ok":true,"ms":369}
+{"round":2,"lang":"ja","header":"売上","gold":"none","shapes":["####","#####"],"jev":"none","rule":"none","union":"none","ok":true,"ms":369}
+{"round":2,"lang":"zh","header":"门店","gold":"none","shapes":["中中中"],"jev":"none","rule":"none","union":"none","ok":true,"ms":378}
+{"round":2,"lang":"zh","header":"会员姓名","gold":"identity","shapes":["中中"],"jev":"identity","rule":"identity","union":"identity","ok":true,"ms":378}
+{"round":2,"lang":"zh","header":"手机号","gold":"contact","shapes":["###########"],"jev":"contact","rule":"contact","union":"contact","ok":true,"ms":378}
+{"round":2,"lang":"zh","header":"收货地址","gold":"contact","shapes":["中中中中中中 # 中","中中中中中中… # 中"],"jev":"contact","rule":"identity","union":"identity","ok":true,"ms":378}
+{"round":2,"lang":"zh","header":"消费金额","gold":"none","shapes":["###","####"],"jev":"none","rule":"none","union":"none","ok":true,"ms":378}
+{"round":2,"lang":"zh","header":"渠道","gold":"none","shapes":["中中","中中中"],"jev":"none","rule":"none","union":"none","ok":true,"ms":378}
+{"round":2,"lang":"en","header":"Store","gold":"none","shapes":["Aa"],"jev":"none","rule":"none","union":"none","ok":true,"ms":384}
+{"round":2,"lang":"en","header":"Customer","gold":"identity","shapes":["Aa Aa"],"jev":"identity","rule":"none","union":"identity","ok":true,"ms":384}
+{"round":2,"lang":"en","header":"Phone","gold":"contact","shapes":["(###) ###-####"],"jev":"contact","rule":"contact","union":"contact","ok":true,"ms":384}
+{"round":2,"lang":"en","header":"Ship to","gold":"contact","shapes":["## Aa Aa, Aa"],"jev":"contact","rule":"none","union":"contact","ok":true,"ms":384}
+{"round":2,"lang":"en","header":"Revenue","gold":"none","shapes":["$##.##","$###.##"],"jev":"none","rule":"none","union":"none","ok":true,"ms":384}
+{"round":2,"lang":"en","header":"Campaign","gold":"none","shapes":["Aa","Aa Aa","Aa a a"],"jev":"none","rule":"none","union":"none","ok":true,"ms":384}

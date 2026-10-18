@@ -91,7 +91,7 @@ async function start(input: string) {
 }
 const parse = (c: string) => JSON.parse(c.replace(/^\[step:[^\]]*\]\s*/, ""));
 const waiting = (runId: string) => app.waitRun(runId, (r) => r.status !== "running");
-const SETUP = { sources: ["weather", "holidays", "news"], regions: ["东京"], keywords: ["スニーカー"], time: "07:30" };
+const SETUP = { sources: ["weather", "holidays", "news"], regions: [{ name: "东京", userQuote: "东京" }], keywords: ["スニーカー"], time: "07:30" };
 const RANGE = { from: addDays(today, -10), to: addDays(today, -4) };
 
 test("没接入时：有接入工具、没有采集工具；「接入天气和节假日」出确认卡（会访问的外部来源、地区、关键词、每天几点），允许后接通并先采一次", async () => {

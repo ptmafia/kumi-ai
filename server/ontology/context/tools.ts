@@ -350,7 +350,7 @@ const editParams = Type.Object({
   changes: Type.Array(
     Type.Object({
       id: Type.String({ description: "条目的 id：find_context 结果 entries 里的 id，或 record_context 结果里的 id" }),
-      title: Type.String({ description: "这一条的标题（照 find_context 结果里这条的 title 抄）：用来核对 id 没选错，对不上不出卡" }),
+      title: Type.Optional(Type.String({ description: "这一条的标题（只用来显示；确认卡上写的是这个 id 对应条目的真实标题）" })),
       set: Type.Optional(Type.Record(Type.String(), Type.Unknown(), { description: "改写：属性名（或显示名）→ 新值；写 null 清空（必填的不能清空）；单选只能写可选值" })),
       delete: Type.Optional(Type.Boolean({ description: "true = 删掉这一条" })),
     }),
@@ -358,6 +358,8 @@ const editParams = Type.Object({
   ),
 });
 type EditArgs = Static<typeof editParams>;
+/** edit_context 的参数 schema（测试看 title 只用来显示、不必填） */
+export const EDIT_CONTEXT_PARAMS = editParams;
 type EditItem = { oid: string; type: ObjectTypeDef & { ontologyId: string }; title: string; before: Record<string, unknown>; patch: Record<string, unknown> | null };
 
 /** 改 / 删之前核对：条目在、是背景信息、能编辑、改的值合法、确实有变化；有问题就退回（不出卡） */
@@ -386,15 +388,8 @@ async function planEdit(tc: ToolContext, a: EditArgs): Promise<EditItem[]> {
       continue;
     }
     await assertEditable(tc, t);
+    // 只核对 id（WP12 #115）：模型写的标题可能被翻译成用户的语言，不拿它比对；确认卡写这个 id 对应条目的真实标题（和 lang），选错了用户看得到
     const title = String(rec[t.titleProperty] ?? "").slice(0, 80) || t.title;
-    // 核对 id 选没选错（演示复测：要删日文版，却用了中文版的 id）：写的标题要和这个 id 的条目对上
-    const said = String(c.title ?? "").trim().toLowerCase();
-    const real = title.trim().toLowerCase();
-    if (!said || !(said === real || (said.length >= 2 && real.includes(said)) || (real.length >= 2 && said.includes(real)))) {
-      const lang = textLang(entryText(t, rec));
-      bad.push(`${n}的 id 是「${title}」${lang && lang !== "mixed" ? `（${LANG_TEXT[lang]}）` : ""}，不是「${String(c.title ?? "").slice(0, 60)}」：先核对 find_context 结果里这条的标题、lang 和内容，换成对的 id`);
-      continue;
-    }
     if (c.delete === true) {
       if (c.set && Object.keys(c.set).length) bad.push(`${n}：同一条不能既改又删，选一个`);
       else items.push({ oid, type: t, title, before: rec, patch: null });
@@ -827,7 +822,7 @@ export async function compileContextTools(tc: ToolContext, kit: OntologyToolKit)
     description:
       "改写或删除已有的背景信息条目（用户说「把本月主推改成…」「那条记错了，删掉」「这两条重复了，留中文那条」时用）：changes 每一项写条目的 id（find_context 结果 entries 里的 id、record_context 结果里的 id），" +
       "改写写 set（字段 → 新值，null 清空），删除写 delete: true；一次最多 20 条。要用户确认：确认卡写清每一条改前、改后，以及要删的条目。出卡前按字段定义检查（可选值、类型、必填），不合法不出卡、退回原因。" +
-      "不知道 id 时先用 find_context 查。每一项都写这条的 title（照 find_context 里抄），和 id 对不上不出卡。删除前先核对：find_context 结果里这条的 title、lang（zh 中文 / ja 日文；mixed 是片假名商品名加汉字、分不出来，要看 fields 里的文字）和 fields 确实是用户要删的那一条（例如「删日文版」就选 lang 是 ja 的）。不要为了「改」再用 record_context 记一条新的。",
+      "不知道 id 时先用 find_context 查；确认卡写的是 id 对应条目的真实标题，所以 id 一定要选对。删除前先核对：find_context 结果里这条的 title、lang（zh 中文 / ja 日文；mixed 是片假名商品名加汉字、分不出来，要看 fields 里的文字）和 fields 确实是用户要删的那一条（例如「删日文版」就选 lang 是 ja 的）。不要为了「改」再用 record_context 记一条新的。",
     parameters: editParams,
     executionMode: "sequential",
     async execute(_id: string, p: EditArgs, _u: unknown, t: ToolContext, _inv: unknown, context: ChordContext) {

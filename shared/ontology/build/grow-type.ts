@@ -13,6 +13,8 @@
 import { interpolate, msg, stripContext, translate, type Locale, type Params } from "../../i18n/index.ts";
 import { applyMap } from "../map-expr.ts";
 import { maskRecord } from "../pii.ts";
+import { isDeclaredPii, maxPii, type ColumnPii } from "../../pii-columns.ts";
+import type { DeclaredPiiLevel } from "../../declared/types.ts";
 import { diffDefs } from "../diff.ts";
 import { VAGUE_NAMES } from "../lint.ts";
 import { AUTO_KEY, ONTO_NAME, emptyDef, type ChangeOp, type LinkDef, type ObjectTypeDef, type OntologyDef, type PageSpec, type PropertyDef, type PropertyType, type SourceBinding } from "../types.ts";
@@ -22,7 +24,15 @@ import { scoreLinks, LOW_COVERAGE } from "./links-score.ts";
 import { isBlankCell, type Cell } from "./values.ts";
 import { pinyin } from "pinyin-pro";
 
-export type GrowColumn = { column: string; name?: string; title?: string; description?: string; skip?: boolean };
+export type GrowColumn = {
+  column: string;
+  name?: string;
+  title?: string;
+  description?: string;
+  skip?: boolean;
+  /** 模型声明这一列是不是个人信息（只升不降：和规则、决策服务取更严的） */
+  pii?: DeclaredPiiLevel;
+};
 
 /** 可以对上的已有类型：它的主键（只支持单个属性）和主键的值 */
 export type LinkTarget = { type: string; title: string; key: string; keyTitle: string; primaryKey: string[]; values: Cell[] };
@@ -55,6 +65,8 @@ export type GrowInput = {
   base?: OntologyDef;
   /** 表格行数少于 GROW_MIN_ROWS 时也照样建（用户确认要单独建） */
   allowFewRows?: boolean;
+  /** 决策服务判的档位（列名 → 档位，server/ontology/pii-columns.ts）；和列名规则、columns[].pii 取更严的 */
+  pii?: Record<string, ColumnPii>;
 };
 
 /** 上传的表格少于几行不单独建类型 */
@@ -304,8 +316,11 @@ export function growType(input: GrowInput): GrowResult {
   const origin = input.origin ?? (input.records ? "source" : "native");
   const fromRecords = input.records ? tableOfRecords(input.records) : null;
   const table = fromRecords?.table ?? input.table ?? { columns: [], rows: [] };
-  const profile = profileTable(table, { samples: 3, typeName: input.name });
   const overrides = new Map((input.columns ?? []).map((c) => [c.column, c]));
+  // 个人信息：决策服务 ∪ 模型声明（画像里再和规则取更严的，只升不降）
+  const pii: Record<string, ColumnPii> = { ...(input.pii ?? {}) };
+  for (const c of input.columns ?? []) if (isDeclaredPii(c.pii)) pii[c.column] = maxPii(pii[c.column], c.pii);
+  const profile = profileTable(table, { samples: 3, typeName: input.name, ...(Object.keys(pii).length ? { pii } : {}) });
   const skipped: GrowResult["skipped"] = [];
   const notes: BuildNote[] = [...profile.notes];
   for (const a of fromRecords?.arrays ?? []) notes.push({ message: msg("「{column}」是一组值（列表），先不放进来；要用的话告诉我取哪一个"), params: { column: a } });

@@ -178,6 +178,16 @@ export function handoffText(next: StepNext | undefined): string {
 }
 
 /** 取样等调平台失败时：把原因和交接做法一起写进错误，模型照做 */
+/** 上传附件的 id（与语言无关的结构） */
+export const isUploadRef = (s: string): boolean => /^up_[a-f0-9]{20}$/.test(String(s ?? "").trim());
+// i18n-ignore：给模型看的工具错误
+export const UPLOAD_LINKS_HINT = "score_links 只算集成样本之间的覆盖率。上传的表格之间的关系用 propose_type_from_data 的 linkTo：长「多」那边（例如门店活动）时写 linkTo: [\"一那边的类型名\"]（或刚长出的那份文件的附件 id），结果里的 links[].coverage 就是覆盖率，并直接提出关系。不要用 bash 读文件手算";
+/** score_links 取样失败：集成不存在（模型可能把上传的表格当成了集成，任何语言的「文件」）时附上「上传的表格用 linkTo」；别的错误返回 null */
+export function linkSourceFailure(e: unknown): ApiError | null {
+  if (!(e instanceof ApiError) || e.code !== "integration_missing") return null;
+  return new ApiError(e.status, `${translate("zh", e.source, e.params)}\n${UPLOAD_LINKS_HINT}`, { code: e.code });
+}
+
 function explainFailure(e: unknown, o: { integration?: string; action?: string; platform?: StandardPlatform }): never {
   if (!(e instanceof ApiError)) throw e;
   const code = e.code;
@@ -835,17 +845,15 @@ export async function compileOntologyBuilderTools(tc: ToolContext, kit: Ontology
       async (p: Static<typeof linksParams>, t, context) => {
         const locale = localeOf(t);
         const o = await loadOntology(t.ctx, p.ontology, "view");
-        // 表格之间的关系不用它：propose_type_from_data 的 linkTo 直接算（走查 9：模型写 integration: "file" 报「还没有集成 file」，最后用 bash 手算）
-        for (const s of [p.a, p.b])
-          if (/^(file|files|upload|csv|xlsx|excel|表格|文件)$/i.test(s.integration) || /^up_[a-f0-9]{20}$/.test(s.integration))
-            // i18n-ignore：给模型看的工具错误
-            throw new ApiError(400, "score_links 只算集成样本之间的覆盖率。上传的表格之间的关系用 propose_type_from_data 的 linkTo：长「多」那边（例如门店活动）时写 linkTo: [\"一那边的类型名\"]（或刚长出的那份文件的附件 id），结果里的 links[].coverage 就是覆盖率，并直接提出关系。不要用 bash 读文件手算");
+        // 表格之间的关系不用它：propose_type_from_data 的 linkTo 直接算（走查 9：模型写 integration: "file" 报「还没有集成 file」，最后用 bash 手算）。
+        // 只认结构：上传附件的 id（up_…）直接退回；别的名字（「file」「파일」……）照集成去查，查不到（integration_missing）时同样附上这句说明，不按词认（WP12 #116）
+        for (const s of [p.a, p.b]) if (isUploadRef(s.integration)) throw new ApiError(400, UPLOAD_LINKS_HINT);
         const side = async (s: Static<typeof linksParams>["a"]) => {
           try {
             const r = await sampleSource(asUser(t.ctx), { integration: s.integration, action: s.action, input: s.input, items: s.items, setting: o.settings, timezone: o.timezone, signal: context.abortSignal });
             return r.rows.map((row) => ({ v: (row as Record<string, unknown>)[s.path] ?? null }));
           } catch (e) {
-            explainFailure(e, { integration: s.integration, action: s.action });
+            throw linkSourceFailure(e) ?? explainFailure(e, { integration: s.integration, action: s.action });
           }
         };
         const a = await side(p.a);

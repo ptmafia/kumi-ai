@@ -7,6 +7,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { gateTraceOf, replyLanguage, REPLY_LANGS, type ReplyLang } from "../shared/eval-gate.ts";
 import { WP5_CHECKERS } from "./lang-wp5-checkers.ts";
+import { WP12_CHECKERS } from "./lang-wp12-checkers.ts";
+import { WP9_CHECKERS } from "./lang-wp9-checkers.ts";
 import { WP17_CHECKERS } from "./lang-wp17-checkers.ts";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -21,6 +23,14 @@ import { translate, type Locale } from "../shared/i18n/index.ts";
 import { graphemeLength } from "../shared/text/segment.ts";
 import { toolFailure } from "../shared/tool-error.ts";
 import { toCallResult } from "../server/ontology/mcp-source.ts";
+import { profileTable } from "../shared/ontology/build/profile.ts";
+import { formatOf } from "../shared/ontology/build/values.ts";
+import { sensitiveColumns } from "../shared/ontology/import.ts";
+import { maskPii } from "../shared/ontology/pii.ts";
+import { classifyChange } from "../shared/ontology/classify.ts";
+import type { ChangeOp, PiiLevel } from "../shared/ontology/types.ts";
+import { columnShapes, maxPii, readMaskOf, type ColumnPii } from "../shared/pii-columns.ts";
+import { maskByFormat, maskPersonalValues } from "../shared/pii-text.ts";
 import { memoryDefinitionHits, memoryFormatEntries, memoryRejectReason, parseMemoryDeclaration, type MemoryEntry } from "../shared/personal-memory.ts";
 import { normalizeFormSchema, reasonWithoutOptionEcho } from "../shared/schema-form.ts";
 import { decisionFormProblems, excludePicks, jargonIn, newScenarioChoiceProblem, questionJargon, repairDecisionForm } from "../shared/ontology/decisions.ts";
@@ -68,6 +78,10 @@ const CHECKERS: Record<string, (c: Record<string, unknown>) => string[]> = {
   },
   // WP5 · #2 #3 #27 #31 #35 #92 #105 #109：卡片结构字段（period / _date / _role / field / limit / compare / 退订按结构）
   ...WP5_CHECKERS,
+  // WP12 · #17 #33 #75 #83 #115 #116 #134 #140 #141 #142：服务端闸改原话引证（userQuote）、目录 id、结构标识
+  ...WP12_CHECKERS,
+  // WP9 · #19 #77 #78 #79：场景闸看结构（期间预设、意图判断的结论、basisAsset、场景 kind）
+  ...WP9_CHECKERS,
   // WP17 · #41 #58 #60 #61 #99 #101 #114 #138：本体结构标记（excludeFromStats、role、kind、from/to、perspective）与多语言叫法
   ...WP17_CHECKERS,
   // WP20 · #98：粗体定界符旁按文字系统插零宽空格
@@ -234,6 +248,45 @@ const CHECKERS: Record<string, (c: Record<string, unknown>) => string[]> = {
   wp10_reason: (c) => {
     const r = reasonWithoutOptionEcho(c.reason as string, c.option as never);
     return r === c.expect ? [] : [`期望「${String(c.expect)}」，实际「${String(r)}」`];
+  },
+  // WP3 · #6 #11：列的 pii = 规则 ∪ 决策服务 ∪ 声明（只升不降）。decided 是决策服务对这一列的结论（真实召回见 E-decide-pii）；
+  // 判：画像标成个人信息（本体属性打码）、敏感列不导入、读附件时按列打码（名字形状的身份信息不打）
+  pii_column: (c) => {
+    const header = String(c.header);
+    const values = (c.values as string[]) ?? [];
+    const decided = c.decided as ColumnPii;
+    const profile = profileTable({ columns: [header], rows: values.map((v) => ({ [header]: v })) }, { pii: { [header]: decided } });
+    const col = profile.columns[0];
+    const out: string[] = [];
+    if (col.pii?.level !== c.pii) out.push(`画像标成 ${col.pii?.level ?? "不是个人信息"}，期望 ${c.pii}`);
+    if (c.pii === "sensitive" && !sensitiveColumns(profile).includes(header)) out.push("敏感列没被跳过");
+    if (c.pii && c.pii !== "sensitive" && values.some((v) => maskPii({ pii: c.pii as PiiLevel, type: "text" }, v) === v)) out.push("本体属性打码后还是原值");
+    if ("read" in c) {
+      const m = readMaskOf(decided, columnShapes(values));
+      if (m !== c.read) out.push(`读附件时的打法是 ${m}，期望 ${c.read}`);
+      const masked = maskPersonalValues({ columns: [header], rows: values.map((v) => ({ [header]: v })) }, m ? { masks: { [header]: m } } : {}) as { rows: Record<string, unknown>[] };
+      if (c.read && masked.rows.some((r, i) => r[header] === values[i])) out.push("读附件时还是原值");
+    }
+    return out;
+  },
+  // WP3 · #6 #65：值按 libphonenumber / 校验位认，列名认不出也标个人信息并打码
+  pii_value: (c) => {
+    const v = String(c.value);
+    const out: string[] = [];
+    if (formatOf(v) !== c.format) out.push(`格式标签是 ${formatOf(v)}，期望 ${c.format}`);
+    const profile = profileTable({ columns: ["col"], rows: [v, v, v].map((x) => ({ col: x })) });
+    if (!profile.columns[0].pii) out.push("列名认不出时没按值标成个人信息");
+    if (maskByFormat(v) === v) out.push("按格式打码后还是原值");
+    if (maskPersonalValues({ columns: ["col"], rows: [{ col: v }] }, { masks: { col: "format" } }).rows[0].col === v) out.push("未判定的列里没打码");
+    return out;
+  },
+  // WP3 · #104：规则认不出的新属性，决策服务判像个人信息（或没答）→ 不自动应用，改为评审
+  pii_classify: (c) => {
+    const p = { name: String(c.property), title: String(c.title ?? c.property), type: "text" };
+    const change = { id: "x", op: "add", kind: "property", group: "structure", type: "customer", name: p.name, value: p } as unknown as ChangeOp;
+    const looks = maxPii(null, c.decided as ColumnPii) !== "none";
+    const got = classifyChange(change, null, "core", { piiLooks: () => looks });
+    return got === c.class ? [] : [`归成 ${got}，期望 ${c.class}`];
   },
 };
 

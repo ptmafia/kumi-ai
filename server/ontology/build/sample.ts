@@ -94,7 +94,8 @@ function maskFlat(rec: Record<string, unknown>): Record<string, unknown> {
   for (const [k, v] of Object.entries(rec)) {
     const byName = piiByName(k.split("/").filter(Boolean).pop() ?? k);
     const f = typeof v === "string" ? formatOf(v) : null;
-    if (byName || f === "email" || f === "phone") out[k] = maskPii({ pii: byName?.level === "contact" || f ? "contact" : "personal", type: f === "email" ? "email" : f === "phone" ? "phone" : "text" }, v);
+    if (f === "national_id") out[k] = maskPii({ pii: "personal", type: "text" }, v);
+    else if (byName || f === "email" || f === "phone") out[k] = maskPii({ pii: byName?.level === "contact" || f ? "contact" : "personal", type: f === "email" ? "email" : f === "phone" ? "phone" : "text" }, v);
     else out[k] = v;
   }
   return out;

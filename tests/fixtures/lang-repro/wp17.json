@@ -214,7 +214,11 @@
       "status": "must_pass",
       "check": {
         "kind": "wp17_promo_kind",
-        "generic": "大促一共花了多少",
+        "user": "블랙프라이데이 세일 성과",
+        "picked": [
+          "bf_sale",
+          "crm"
+        ],
         "scenarios": [
           {
             "slug": "bf_sale",
@@ -224,10 +228,17 @@
           {
             "slug": "crm",
             "title": "会员运营 sale 复盘"
+          },
+          {
+            "slug": "d11",
+            "title": "双 11 投放",
+            "kind": "promo"
           }
         ],
         "candidates": [
-          "bf_sale"
+          "bf_sale",
+          "crm",
+          "d11"
         ]
       }
     },
@@ -243,7 +254,11 @@
       "status": "must_pass",
       "check": {
         "kind": "wp17_promo_kind",
-        "generic": "大促一共花了多少",
+        "user": "프로모션",
+        "picked": [
+          "d11",
+          "points"
+        ],
         "scenarios": [
           {
             "slug": "bf_sale",
@@ -257,15 +272,16 @@
           },
           {
             "slug": "points",
-            "title": "会员积分"
+            "title": "会员积分 sale 复盘"
           }
         ],
         "candidates": [
-          "bf_sale",
-          "d11"
+          "d11",
+          "points",
+          "bf_sale"
         ]
       },
-      "note": "用户这句「프로모션」是不是泛指大促由 WP9（#79，ontology_pick 的 ask 分摊）判断；WP17 负责「哪些场景算大促类」：按 kind 认，场景名的语言不影响"
+      "note": "「프로모션」是不是泛指大促由意图判断按整句话判定（WP9 #79）；WP17 负责「哪些场景算大促类」：按 kind 认，场景名的语言、名称里有没有 sale 都不影响"
     },
     {
       "id": "r101-multi-1",

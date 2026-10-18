@@ -55,12 +55,13 @@ export const WP17_CHECKERS: Record<string, (c: C) => string[]> = {
     const hit = options.find((o) => namesWith([o.label, o.value], c.labels?.[o.value]).some((w) => nameIn(w, String(c.user), { whole: true })));
     return want(hit?.value ?? null, c.named, `「${c.user}」提到的选项`);
   },
-  /** #99：大促类场景按结构标记 kind: "promo" 认（场景名用什么语言都一样）；泛指大促时它进候选，没标的不进 */
+  /** #99：大促类场景按结构标记 kind: "promo" 认（场景名用什么语言都一样）：意图判断判定「几个都可能」、其中有大促类时，其余大促类一起进候选；没标的不进 */
   wp17_promo_kind: (c) => {
     const scen = (c.scenarios as { slug: string; title: string; kind?: string }[]).map((s) => unit(`onto_${s.slug}`, "scenario", { ...(s.kind ? { kind: s.kind } : {}), description: "" }, { slug: s.slug, title: s.title }));
     const entries = catalogEntries(rtOf(null, scen) as never).map((e) => ({ ...e, score: 0 }));
-    // 泛指大促的说法由 WP9（#79，ontology_pick 的 ask 分摊）按整句话判断；这里给一个已认出的泛指问法，只看「哪些场景算大促类」
-    const got = candidateScenes({ ontologyCatalog: { entries, relevant: [], scopes: new Map() } as never, userText: c.generic }).map((e) => e.slug);
+    // 泛指大促的说法（「프로모션」）由意图判断按整句话认（WP9 #79）：这里给出它把概率分摊到的几个场景
+    const relevant = (c.picked as string[]).map((s) => entries.find((e) => e.slug === s)!);
+    const got = candidateScenes({ ontologyCatalog: { entries, relevant, scopes: new Map(), pick: { applied: true } } as never, userText: String(c.user ?? "") }).map((e) => e.slug);
     return want(got, c.candidates, "泛指大促时的候选");
   },
   /** #101：大促时段看 guidance 的结构字段 from / to（ISO），说明文字里的「11.11.2026」「1 de noviembre」怎么写都不影响 */

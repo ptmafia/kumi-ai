@@ -1,9 +1,9 @@
 // 算指标时顺带的背景（feat/ctx-inventory）：按广告活动看花费 / ROAS 时，这些活动的主推商品缺货、库存低就在结果里指出来
-// （「库存都没了还在投」）；问「为什么」「怎么调」「离目标还差多少」时提醒 Kumi 去查背景信息。
+// （「库存都没了还在投」）；有背景条目时附上各类条数，提醒 Kumi 问原因 / 要建议时去查（不看用户的话怎么问，语言无关设计 #91）。
 // 只读、限时（默认 4 秒，超时或出错就不附带，不影响算出的数）。
 import type { Context } from "../../store";
 import { msg } from "../../../shared/i18n/index.ts";
-import { isContextType } from "../../../shared/ontology/context.ts";
+import { contextCountNote, isContextType } from "../../../shared/ontology/context.ts";
 import { fetchLive } from "../live.ts";
 import type { OntologyRuntime } from "../runtime.ts";
 import { campaignStock, stockReady, stockSentence } from "./stock.ts";
@@ -11,8 +11,6 @@ import { campaignStock, stockReady, stockSentence } from "./stock.ts";
 /** 附带库存最多看几个活动（结果里排在前面的） */
 export const ATTACH_CAMPAIGNS_MAX = 20;
 const ATTACH_TIMEOUT_MS = Number(process.env.KUMI_CONTEXT_ATTACH_MS) > 0 ? Number(process.env.KUMI_CONTEXT_ATTACH_MS) : 4000;
-/** 用户在问原因、要建议、对目标 */
-const WHY = /为什么|为啥|原因|怎么回事|掉了|下降|下滑|变差|涨了|上升|怎么调|该怎么|建议|目标|还差|策略|why|reason|drop|declin|should we|recommend|target|goal|なぜ|理由|下が|目標|どうすれば/i;
 
 type MetricOut = { metric: { name: string }; rows: { group: Record<string, unknown> }[]; answerNotes: string[] } & Record<string, unknown>;
 
@@ -54,20 +52,33 @@ async function campaignsOf(ctx: Context, rt: OntologyRuntime, out: MetricOut, fi
     .map((c) => ({ oid: String(c._oid), id: c.external_id ? String(c.external_id) : null, name: String(c.name ?? "") }));
 }
 
+/** 各类背景条目有几条：团队记的（全部条数）+ 这段时间的外部事件等（按期间）；同一类只算一次 */
+async function contextCounts(ctx: Context, rt: OntologyRuntime, period: { from: string; to: string } | undefined): Promise<{ title: string; count: number }[]> {
+  const { countObjects } = await import("../objects.ts");
+  const { backgroundCounts } = await import("../signals/tools.ts");
+  const team = [...rt.types.values()].filter((t) => isContextType(t) && t.context!.kind !== "signal" && t.context!.kind !== "mapping");
+  const [own, bg] = await Promise.all([
+    Promise.all(team.map(async (t) => ({ type: t.name, title: t.title || t.name, count: await countObjects(ctx, rt as never, t.name).catch(() => 0) }))),
+    period ? backgroundCounts(ctx as never, rt, period).catch(() => []) : Promise.resolve([]),
+  ]);
+  const out = [...own];
+  for (const c of bg) if (!out.some((x) => x.type === c.type)) out.push(c);
+  return out.filter((c) => c.count > 0);
+}
+
 /**
- * 给 compute_metric 的结果附带背景：stock（主推商品缺货 / 库存低的句子）与回答要求；问原因时提示查背景信息。
+ * 给 compute_metric 的结果附带背景：stock（主推商品缺货 / 库存低的句子）与回答要求；有背景条目时附各类条数（要不要查由模型按问题判断）。
  * 不改数字；出错、超时都不附带。
  */
-export async function attachContext(ctx: Context, rt: OntologyRuntime, out: MetricOut, o: { filters?: Record<string, unknown>; groupBy?: string[]; userText?: string; signal?: AbortSignal; timeoutMs?: number }): Promise<void> {
+export async function attachContext(ctx: Context, rt: OntologyRuntime, out: MetricOut, o: { filters?: Record<string, unknown>; groupBy?: string[]; signal?: AbortSignal; timeoutMs?: number }): Promise<void> {
   const ms = o.timeoutMs ?? ATTACH_TIMEOUT_MS;
   const m = rt.metrics.get(out.metric.name);
   const dims = m?.def.dimensions ?? [];
   const byCampaign = dims.includes("campaign") && ((o.groupBy ?? []).includes("campaign") || o.filters?.campaign !== undefined);
-  const { asksWhy, backgroundMetricNote } = await import("../signals/tools.ts");
-  const why = WHY.test(o.userText ?? "") || asksWhy(o.userText ?? "");
   const period = (out as { period?: { from: string; to: string } }).period;
-  // 两件事并行、各自限时（总时长不叠加）：主推商品库存；同期外部事件等背景的条数（只数条数，不读内容）
-  const [stock, bgNote] = await Promise.all([
+  // 两件事并行、各自限时（总时长不叠加）：主推商品库存；背景条目的条数（只数条数，不读内容）
+  const hasContext = [...rt.types.values()].some((t) => isContextType(t));
+  const [stock, counts] = await Promise.all([
     byCampaign && stockReady(rt) && rt.types.has("campaign")
       ? withTimeout(
           async (signal) => {
@@ -78,18 +89,15 @@ export async function attachContext(ctx: Context, rt: OntologyRuntime, out: Metr
           o.signal,
         )
       : Promise.resolve(null),
-    why && period ? withTimeout(() => backgroundMetricNote(ctx as never, rt, period), ms) : Promise.resolve(null),
+    hasContext || period ? withTimeout(() => contextCounts(ctx, rt, period), ms) : Promise.resolve(null),
   ]);
   const lines = (stock?.items ?? []).map((s) => stockSentence(s, stock!.threshold)).filter((x): x is string => !!x);
   if (lines.length) {
     out.stock = lines;
     out.answerNotes.push(`库存提醒（实时取自 Shopify）：${lines.join("；")}。回答花费 / ROAS 时点明这一点（商品没货还在花钱），建议先补货或暂停对应活动（暂停要用户确认），不要只报数字。`);
   }
-  if (!why) return;
-  // 一条就够：有同期外部事件等背景时用它（带条数）；否则有团队记的背景信息时提示去查
-  if (bgNote) out.answerNotes.push(bgNote);
-  else if ([...rt.types.values()].some((t) => isContextType(t)))
-    out.answerNotes.push("用户在问原因或要建议：先调 find_context（期间、提到的活动 / 商品、地区、用户原话）看团队记下的背景信息（代言档期、季节主题、竞品、决策、目标与策略）和外部事件，引用时照 cite 写来源和日期；没有相关条目就别推测。");
+  const note = contextCountNote(counts ?? [], period);
+  if (note) out.answerNotes.push(note);
 }
 
 /**

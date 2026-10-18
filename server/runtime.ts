@@ -27,6 +27,8 @@ import {
 import { safeFetch, readLimited } from "./network";
 import { log } from "./log";
 import { errorDetailText, providerTestErrorView } from "../shared/run-error.ts";
+import { queryTokens, saysTerm } from "../shared/personal-memory.ts";
+import { fold } from "../shared/text/fold.ts";
 import { withMandatoryReasoningRetry } from "./engine/model-retry";
 import type { AgentConfig, OpenRouterModel, Resource, SkillConfig } from "../shared/types";
 
@@ -392,33 +394,26 @@ export const streamFor = (provider: Resource) => {
  */
 /** Compaction thresholds scaled to the model's context window and output budget. */
 /**
- * Keyword search over memories. Models routinely send several keywords in one
- * query string ("用户偏好 历史对话 分析"); matching that whole string as one
- * substring never hits anything, so the query is tokenised and scored instead.
- * Whole-phrase matches still outrank keyword hits.
+ * search_memory 的检索：只排序、不过滤（语言无关设计 WP18「检索只作排序」）。query 切成整词（Intl.Segmenter，fold 后比较），
+ * 整句出现在记忆里的排最前，其余按对上的词数；对不上的照原来的顺序排在后面——由模型判断哪条相关（换一种语言问也拿得到候选）。
+ * 模型常一次写几个关键词（「用户偏好 历史对话 分析」），所以按词计分而不是整串子串。
  */
 export function searchMemories<
   T extends { name: string; data: { content: string } },
 >(memories: T[], query: string, limit = 12): T[] {
-  const q = query.trim().toLowerCase();
+  const q = fold(query);
   if (!q) return memories.slice(0, limit);
-  const tokens = [
-    ...new Set(
-      q
-        .split(/[\s,，、。;；:：/|()（）"'“”‘’?？!！]+/)
-        .filter((t) => t.length >= 2),
-    ),
-  ];
-  const scored = memories
-    .map((m) => {
-      const hay = (m.name + " " + m.data.content).toLowerCase();
+  const tokens = queryTokens(query);
+  return memories
+    .map((m, i) => {
+      const hay = fold(m.name + " " + m.data.content);
       let score = hay.includes(q) ? 10 : 0;
-      for (const t of tokens) if (hay.includes(t)) score++;
-      return { m, score };
+      for (const t of tokens) if (saysTerm(hay, t)) score++;
+      return { m, score, i };
     })
-    .filter((x) => x.score > 0);
-  scored.sort((a, b) => b.score - a.score);
-  return scored.slice(0, limit).map((x) => x.m);
+    .sort((a, b) => b.score - a.score || a.i - b.i)
+    .slice(0, limit)
+    .map((x) => x.m);
 }
 export function compactionSettingsFor(
   contextWindow: number,

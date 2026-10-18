@@ -58,6 +58,7 @@ const dict: Record<string, string> = {
   "audit::关闭个人记忆": "Turned off personal memory",
   // Server (server/memory, server/engine/tools.ts)
   "个人记忆已关闭": "Personal memory is off",
+  "参考聊天记录已关闭": "Reference conversation history is off",
   "这条记忆不存在": "This memory doesn't exist",
   "清空全部记忆需要确认": "Confirm before clearing all memories",
   "像密钥、Token 或密码的内容不会保存到记忆里": "Things that look like keys, tokens or passwords aren't saved to memory",

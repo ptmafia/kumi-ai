@@ -150,8 +150,20 @@ test("原文没变的条目沿用上一版的叫法，只译新的、改过的�
   assert.deepEqual(l2!.items["option:member.level:gold"]?.ko, ["골드"], "金卡沿用上一版");
   // 失败：不抛错、不记原文摘要（下次补）
   failNext = true;
+  // 这一版重新生成：译好的沿用（这一版自己存的那份），只再问没译过的；这次没有要译的
+  asked.length = 0;
+  const again = await labelsMod.generateLabels(ctx, { ontologyId: coreId, v: 2, def: def as never, layer: "core", title: "公共本体" });
+  assert.deepEqual(asked.flat(), []);
+  assert.equal(again?.incomplete, undefined);
+  // 新加一个选项、这一批失败：存下其余的，标 incomplete（之后再补）；全都没译出来时不存
+  def.types[0].properties[1] = { ...level, options: [...level.options, { value: "vip", label: "黑卡" }, { value: "vvip", label: "钻石卡" }] } as never;
+  failNext = true;
   const out = await labelsMod.generateLabels(ctx, { ontologyId: coreId, v: 2, def: def as never, layer: "core", title: "公共本体" });
-  assert.ok(out);
+  assert.equal(out?.incomplete, true);
+  assert.deepEqual(out?.items["option:member.level:gold"]?.ko, ["골드"]);
+  failNext = true;
+  const none = await labelsMod.generateLabels(ctx, { ontologyId: "nope", v: 1, def: { types: [], metrics: [{ name: "x", title: "新指标", description: "" }], guidance: [], constraints: [] } as never, layer: "core", title: "x" });
+  assert.equal(none, null);
 });
 
 test("条目清洗：只留认得的条目与语言、字符串，每种语言最多 3 个；个人信息属性的选项不送去翻译", () => {

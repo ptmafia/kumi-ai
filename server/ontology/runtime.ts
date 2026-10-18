@@ -78,7 +78,7 @@ async function labelsOf(ctx: Context, a: { id: string; name: string; layer: Laye
   if (!v) return null;
   const p = pub ?? (await publishedVersion(ctx.workspaceId, a.id, v));
   if (!p) return null;
-  if (!p.labels) scheduleLabels(ctx, { ontologyId: a.id, v, def: p.def, layer: a.layer, title: a.name });
+  if (!p.labels || p.labels.incomplete) scheduleLabels(ctx, { ontologyId: a.id, v, def: p.def, layer: a.layer, title: a.name });
   return p.labels;
 }
 

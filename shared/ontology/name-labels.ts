@@ -37,6 +37,8 @@ export type OntologyLabels = {
   items: Record<string, LabelSet>;
   /** 生成时的原文摘要（原文变了才重新生成那一条） */
   src: Record<string, string>;
+  /** 有几批没译出来（之后再补） */
+  incomplete?: boolean;
 };
 
 /** 要生成叫法的一个条目：原文（第一个是名字，后面是同义词） */

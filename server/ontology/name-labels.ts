@@ -60,45 +60,81 @@ export async function generateLabels(ctx: Context, o: { ontologyId: string; v: n
   if (!translate) return null;
   const items = labelItems(o.def, { layer: o.layer, title: o.title });
   if (!items.length) return null;
-  const prev = o.v > 1 ? await storedLabels(ctx.workspaceId, o.ontologyId, o.v - 1) : null;
+  // 沿用：这一版之前没译全时存下的那部分，再看上一版
+  const prevs = [await storedLabels(ctx.workspaceId, o.ontologyId, o.v), o.v > 1 ? await storedLabels(ctx.workspaceId, o.ontologyId, o.v - 1) : null].filter((x): x is OntologyLabels => !!x);
   const out: OntologyLabels = { langs: [...LABEL_LANGS], at: Date.now(), items: {}, src: {} };
   const todo: LabelItem[] = [];
   for (const it of items) {
     const key = sourceKey(it);
     out.src[it.ref] = key;
     // 原文没变：沿用上一版（上一版模型没给叫法的也不再问，例如名字本身就是通用写法）
-    if (prev?.src?.[it.ref] === key) {
+    const prev = prevs.find((p) => p.src?.[it.ref] === key);
+    if (prev) {
       if (prev.items[it.ref]) out.items[it.ref] = prev.items[it.ref]!;
     } else todo.push(it);
   }
+  let failed = 0;
   for (let i = 0; i < todo.length; i += CHUNK) {
     const batch = todo.slice(i, i + CHUNK);
     try {
-      const raw = await translate(ctx, batch, LABEL_LANGS);
+      const raw = await withRetry(() => translate(ctx, batch, LABEL_LANGS));
       const full = cleanLabels(raw, new Set(batch.filter((x) => !x.enOnly).map((x) => x.ref)), LABEL_LANGS);
       const en = cleanLabels(raw, new Set(batch.filter((x) => x.enOnly).map((x) => x.ref)), ["en"]);
       Object.assign(out.items, full, en);
     } catch (e) {
       // 这一批没译出来：不记原文摘要，下次再补
       for (const it of batch) delete out.src[it.ref];
+      failed++;
       console.warn("[ontology] 本体叫法生成失败（这一批照用原文）：" + (e instanceof Error ? e.message : String(e)));
     }
   }
+  // 一批都没译出来：不存（照用原文，之后装运行时再补）；有几批没译出来：存下译好的，标 incomplete，之后再补那几批
+  if (failed && failed * CHUNK >= todo.length && !Object.keys(out.items).length) return null;
+  if (failed) out.incomplete = true;
   await repo(OntoVersions).update({ workspaceId: ctx.workspaceId, ontologyId: o.ontologyId, v: o.v }, { labels: JSON.stringify(out) });
   const { setCachedLabels } = await import("./runtime-cache.ts");
   setCachedLabels(ctx.workspaceId, o.ontologyId, o.v, out);
   return out;
 }
 
-const tried = new Set<string>();
-/** 后台补一版的叫法（不阻塞、不抛错）：同一进程里同一版本只试一次；KUMI_ONTOLOGY_LABELS=off 时不做（测试换了假翻译时照做） */
+/** 上游限流 / 暂时不可用（429、5xx）时稍等再试，最多 3 次 */
+async function withRetry<T>(fn: () => Promise<T>): Promise<T> {
+  for (let i = 0; ; i++) {
+    try {
+      return await fn();
+    } catch (e) {
+      const m = e instanceof Error ? e.message : String(e);
+      // i18n-ignore：认上游的错误文字（快路：没命中只是不重试，这一批照用原文、之后再补）
+      if (i >= 2 || !/\b(429|5\d\d)\b|rate limit|temporarily unavailable/i.test(m)) throw e;
+      await new Promise((r) => setTimeout(r, (i + 1) * 3000));
+    }
+  }
+}
+
+/** 同一进程里一次只生成一套（几套本体同时装运行时也不并发打模型，免得被限流） */
+let queue: Promise<unknown> = Promise.resolve();
+/** 没生成全的过多久可以再试 */
+const RETRY_AFTER_MS = 10 * 60_000;
+
+const tried = new Map<string, number>();
+/** 后台补一版的叫法（不阻塞、不抛错）：同一进程里同一版本只试一次（没生成全的 10 分钟后可以再试）；KUMI_ONTOLOGY_LABELS=off 时不做（测试换了假翻译时照做） */
 export function scheduleLabels(ctx: Context, o: { ontologyId: string; v: number; def: OntologyDef; layer: "core" | "scenario"; title: string }): void {
   if (!testTranslator && process.env.KUMI_ONTOLOGY_LABELS === "off") return;
   const key = `${ctx.workspaceId}:${o.ontologyId}@${o.v}`;
-  if (tried.has(key)) return;
+  const at = tried.get(key);
+  if (at !== undefined && (at === Infinity || Date.now() - at < RETRY_AFTER_MS)) return;
   if (tried.size > 5000) tried.clear();
-  tried.add(key);
-  void outsideTx(() => generateLabels({ ...ctx, trusted: true }, o)).catch((e) => console.warn("[ontology] 本体叫法生成失败：" + (e instanceof Error ? e.message : String(e))));
+  tried.set(key, Infinity);
+  const job = () =>
+    outsideTx(() => generateLabels({ ...ctx, trusted: true }, o))
+      .then((l) => {
+        if (!l || l.incomplete) tried.set(key, Date.now());
+      })
+      .catch((e) => {
+        tried.set(key, Date.now());
+        console.warn("[ontology] 本体叫法生成失败：" + (e instanceof Error ? e.message : String(e)));
+      });
+  queue = queue.then(job, job);
 }
 /** 测试用 */
 export function _resetLabelSchedule(): void {

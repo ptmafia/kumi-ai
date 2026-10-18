@@ -48,13 +48,8 @@ const PERIOD_LABEL: Record<string, string> = {
   last_week: msg("上周（自然周）"),
   this_month: msg("本月"),
   last_month: msg("上个月"),
-  week_before_last: msg("上上周（自然周）"),
-  month_before_last: msg("上上个月"),
-  last_2_weeks: msg("最近两个自然周"),
 };
 export function periodLabel(arg: string, loc: Locale = locale()): string {
-  // 两段拼起来的（「上上周 + 上周」）：各自的说法用「 + 」连起来
-  if (arg.includes("+")) return arg.split("+").map((x) => periodLabel(x, loc)).join(" + ");
   if (PERIOD_LABEL[arg]) return translate(loc, PERIOD_LABEL[arg]);
   const n = /^last_(\d+)_days$/.exec(arg);
   return n ? translate(loc, msg("最近 {n} 天"), { n: n[1] }) : arg;
@@ -124,7 +119,7 @@ function viewOf(a: Assumption, loc: Locale): Omit<AssumptionView, "source"> {
   if (a.kind === "period") {
     const today = a.includesToday ?? periodIncludesToday(a.arg);
     const why = [
-      a.weekFixed ? tr(msg("你说的是「上周」，按上一个自然周算")) : tr(msg("按「{period}」"), { period: periodLabel(a.arg, loc) }),
+      tr(msg("按「{period}」"), { period: a.quote ?? periodLabel(a.arg, loc) }),
       ...(a.timezone ? [tr(msg("{zone}（{source}）"), { zone: timeZoneName(a.timezone, loc), source: tr(TZ_SOURCE[a.tzSource ?? "default"]) })] : []),
       // 模型传的结束日还没到、截到了今天（真实复测 r11 q7）
       ...(a.clippedFrom ? [tr(msg("原本写到 {date}，后面几天还没到，算到今天"), { date: shortDate(a.clippedFrom, loc) })] : []),
@@ -139,7 +134,7 @@ function viewOf(a: Assumption, loc: Locale): Omit<AssumptionView, "source"> {
       why: why.join(" · "),
       question: tr(msg("换成哪段时间？")),
       options: [
-        { id: "current", label: periodLabel(a.arg, loc), current: true },
+        { id: "current", label: a.quote ?? periodLabel(a.arg, loc), current: true },
         ...a.options.map((p) => ({ id: p, label: periodLabel(p, loc), message: tr(msg("把时间范围换成「{period}」，按这个重算"), { period: periodLabel(p, loc) }) })),
       ],
     };

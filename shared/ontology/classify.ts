@@ -13,6 +13,7 @@
 import { sameJson } from "./hash.ts";
 import { parseOwner } from "./diff.ts";
 import { parseName } from "./names.ts";
+import { isPhoneNumber, nationalIdOf } from "../pii-formats.ts";
 import type { ChangeClass, ChangeOp, Layer, LinkDef, ObjectTypeDef, OntologyDef, OwnerDef, PiiLevel, PropertyDef, SourceBinding } from "./types.ts";
 
 export const AUTO_DESCRIPTION_MAX = 300;
@@ -24,6 +25,7 @@ const PII_TOKENS = new Set([
   "fullname", "nickname", "realname", "surname", "gender",
 ]);
 const PII_PAIRS = [["first", "name"], ["last", "name"], ["full", "name"], ["real", "name"], ["nick", "name"], ["id", "card"], ["ip", "address"]];
+// i18n-ignore：类型名是英文机器名，按它认「人」类类型（快路：命中即确定要评审；没命中时自动应用前再问决策服务 pii_columns）
 const PERSON_TYPE = /(person|people|customer|contact|member|user|lead|buyer|recipient|subscriber|patient|employee)/;
 
 function tokens(name: string): string[] {
@@ -35,7 +37,10 @@ function tokens(name: string): string[] {
     .filter(Boolean);
 }
 
-/** 属性名像个人信息吗（typeName 用来判断裸的 name：在「人」类的类型上才算） */
+/**
+ * 属性名像个人信息吗（typeName 用来判断裸的 name：在「人」类的类型上才算）。快路：命中即确定要评审；
+ * 没命中不代表不是——自动应用前服务端再问决策服务（ClassifyOptions.piiLooks）。
+ */
 export function nameLooksPersonal(name: string, typeName = ""): boolean {
   const ts = tokens(name);
   if (ts.some((t) => PII_TOKENS.has(t))) return true;
@@ -52,15 +57,13 @@ export function nameLooksPersonal(name: string, typeName = ""): boolean {
 }
 
 const EMAIL = /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i;
-const CN_MOBILE = /^(\+?86)?1[3-9]\d{9}$/;
-const INTL_PHONE = /^\+\d[\d\s-]{6,18}$/;
 
-/** 样本值像个人信息吗（邮箱、手机号） */
+/** 样本值像个人信息吗（邮箱、电话、证件号；电话与证件号按结构认，shared/pii-formats.ts） */
 export function samplesLookPersonal(samples: unknown[] | undefined): boolean {
   return (samples ?? []).some((s) => {
     if (typeof s !== "string") return false;
     const v = s.trim();
-    return EMAIL.test(v) || CN_MOBILE.test(v.replace(/[\s-]/g, "")) || INTL_PHONE.test(v);
+    return EMAIL.test(v) || isPhoneNumber(v) || nationalIdOf(v) !== null;
   });
 }
 
@@ -102,8 +105,13 @@ export function ownerOnlyAdds(c: Pick<ChangeOp, "kind" | "op" | "value" | "befor
   return br.length > ar.length && ar.every((r, i) => JSON.stringify(r) === JSON.stringify(br[i]));
 }
 
-/** 分类的附加信息：所有者已同意保存的个人信息属性（onto_consents，计划 M2-10）——有同意的不再归为 owner（仍然必须评审） */
-export type ClassifyOptions = { piiConsented?: (type: string, property: string) => boolean };
+/**
+ * 分类的附加信息：
+ * - piiConsented：所有者已同意保存的个人信息属性（onto_consents，计划 M2-10）——有同意的不再归为 owner（仍然必须评审）；
+ * - piiLooks：服务端另外判出像个人信息、或这次没能确认的新属性（决策服务 pii_columns，server/ontology/pii-columns.ts piiLooksForAdds；
+ *   计划 WP3 #104）——不自动应用，改为评审（只升不降：规则认出的照旧）。
+ */
+export type ClassifyOptions = { piiConsented?: (type: string, property: string) => boolean; piiLooks?: (type: string, property: string) => boolean };
 
 export function classifyChange(c: ChangeOp, published: OntologyDef | null, layer: Layer, o: ClassifyOptions = {}): ChangeClass {
   const pubType = (name: string | undefined) => (name ? published?.types.find((t) => t.name === name) : undefined);
@@ -140,7 +148,7 @@ export function classifyChange(c: ChangeOp, published: OntologyDef | null, layer
       const p = c.value as PropertyDef | undefined;
       if (!p) return "review";
       if (c.op === "add") {
-        const safe = !p.required && !p.unique && !p.transitions && !hasPii(p) && !nameLooksPersonal(p.name, c.type) && !samplesLookPersonal(samplesOf(c));
+        const safe = !p.required && !p.unique && !p.transitions && !hasPii(p) && !nameLooksPersonal(p.name, c.type) && !samplesLookPersonal(samplesOf(c)) && !o.piiLooks?.(c.type ?? "", p.name);
         return safe ? "auto" : "review";
       }
       return c.kind === "property" && optionsOnlyWidened(c.before as PropertyDef | undefined, p) ? "auto" : "review";

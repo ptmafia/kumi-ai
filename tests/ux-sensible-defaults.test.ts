@@ -52,7 +52,7 @@ test("「我替你做了这些选择」：多一条「比哪些广告活动」�
   const sample = { threshold: 120, zeroNumerator: 39, belowThreshold: 3, kept: 41, of: 83, numerator: "转化价值", denominator: "花费", dimension: "广告活动" };
   const value = { metric: { name: "platform_roas" }, period: { from: "2026-10-05", to: "2026-10-11" }, timezone: "Asia/Shanghai", rows: [], total: { value: 2 } };
   const details = { kind: "metric_trust", v: 1, period: { arg: "last_week", applies: true, weekStart: "monday", tzSource: "metric" }, sample };
-  const calls: TrustCall[] = [{ id: "c1", tool: "compute_metric", args: { metric: "platform_roas", period: "last_week", order: "asc", limit: 3 }, result: JSON.stringify(value), details, ok: true }];
+  const calls: TrustCall[] = [{ id: "c1", tool: "compute_metric", args: { metric: "platform_roas", periodKind: "calendar", period: "last_week", order: "asc", limit: 3 }, result: JSON.stringify(value), details, ok: true }];
   const a = assumptionsOf(calls).find((x) => x.kind === "sample") as any;
   assert.ok(a, JSON.stringify(assumptionsOf(calls)));
   assert.equal(a.zeroNumerator, 39);

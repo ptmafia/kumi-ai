@@ -13,7 +13,7 @@ import { ApiError, fail, resource, type Context } from "../store";
 import { pickName } from "./rt-names.ts";
 import { interpolate, translate, type Locale, type Params } from "../../shared/i18n/index.ts";
 import { metricSourceLabel, perspectiveLabel, platformLabel } from "../../shared/ontology/labels.ts";
-import { addDays, relativePhrasesOf, relativeRangeOf, resolvePeriod, weekWordOf, type DateRange, type Period } from "../../shared/ontology/time.ts";
+import { addDays, resolvePeriod, type DateRange, type Period } from "../../shared/ontology/time.ts";
 import { dateInZone } from "../../shared/ontology/expr.ts";
 import { ExprError } from "../../shared/ontology/expr.ts";
 import type { AgentConfig } from "../../shared/types.ts";
@@ -38,12 +38,15 @@ import { attachOwners, memberNames, ownerNameText, ownerWhereByName } from "./ow
 import { countObjects, queryObjects } from "./objects.ts";
 import { traverse } from "./traverse.ts";
 import { metricNotes, periodMismatchNote, queryNotes } from "./notes.ts";
-import { basisGate, basisInputs, basisLang } from "./basis.ts";
+import { basisGate, basisInputs, basisLang, familyOf } from "./basis.ts";
 import { sceneGate } from "./scene-ask.ts";
 import { noteComputed } from "./grounding.ts";
 import { noteFastResult } from "../engine/fast-answer.ts";
 import { addAmountTexts, isCurrencyMeasure, onlyBasisTrust, plainMeasureTitle, plainMetricTitle, plainTitleNote, sampleNote, sampleSentence, type SampleInfo } from "./answer-text.ts";
-import { questionThresholds, valueRanking } from "../../shared/ontology/count-claims.ts";
+import { valueRanking } from "../../shared/ontology/count-claims.ts";
+import { fold } from "../../shared/text/fold.ts";
+import { fetchDeclaredErrors, heardPeriod, meetsThreshold, periodSourceOf, splitFeatured, type FetchDeclared } from "./fetch-declared.ts";
+import { DeclaredRefusal, declaredError, SCOPES, METRIC_PARTS, THRESHOLD_CMPS, type DeclaredError } from "../../shared/declared/index.ts";
 import { displayName, foreignReplyNamesNote, glossaryFor, translateTerms, type TermLang } from "../../shared/ontology/term-dictionary.ts";
 import type { ToolContext } from "../engine/tools.ts";
 import type { MetricVocab } from "../../shared/ontology/metric-consistency.ts";
@@ -381,6 +384,13 @@ const periodSchema = Type.Unsafe<Period>({
   description: '期间：{ "from": "YYYY-MM-DD", "to": "YYYY-MM-DD" }（含两端，按本体时区），或预设 today / yesterday / last_7_days / last_14_days / last_30_days / last_90_days / this_week / last_week / this_month / last_month。用户说「上周」用 last_week（上一个自然周，按本体的一周起始日），说「最近 7 天」才用 last_7_days',
   anyOf: [{ type: "string" }, { type: "object", properties: { from: { type: "string" }, to: { type: "string" } }, required: ["from", "to"] }],
 });
+/**
+ * 期间的声明（WP8）：预设期间的性质（自然周 / 滚动）与「用户说没说时间」都由服务端从预设推出，模型不写。
+ * 模型只在传具体日期时写 periodQuote（用户原话里说那段时间的字），自己补默认期间时写 defaultPeriod（取数为 0 时才提醒「多半是时段不对」）。
+ */
+const enumOf = <T extends string>(values: readonly T[], description?: string) => Type.Unsafe<T>({ type: "string", enum: [...values], ...(description ? { description } : {}) });
+const periodQuoteSchema = Type.String({ description: "With {from,to}: user's words for it" });
+const defaultPeriodSchema = Type.Boolean({ description: "User named no time" });
 const whereSchema = Type.Unsafe<Record<string, unknown>>({
   type: "object",
   description: '条件，全部是「且」：{ "属性": 值 }（等于）或 { "属性": { "eq" | "ne" | "gt" | "gte" | "lt" | "lte" | "contains" | "in" | "empty": 值 } }。类型有负责人时可以按负责人筛：{ "owner": "me" }（用户自己负责的，同 owner == me()）、{ "owner": "成员名字或邮箱" }、{ "owner": null }（还没有负责人）',
@@ -399,6 +409,8 @@ const resolveParams = Type.Object({
   type: Type.Optional(Type.String({ description: "限定对象类型（不写时按文字里的类型词或全部类型找）" })),
   limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 20, description: "最多几个候选，默认 5" })),
   context: Type.Optional(Type.String({ description: `用户的原话（最多 ${RESOLVE_CONTEXT_MAX} 字），用来分辨同名对象，例如「Meta 上的品牌词花了多少」` })),
+  featured: Type.Optional(Type.Boolean({ description: "User means the featured item" })),
+  scope: Type.Optional(enumOf(SCOPES, "all_variants: all same-name items")),
 });
 const queryParams = Type.Object({
   type: Type.String({ description: "对象类型名" }),
@@ -416,10 +428,12 @@ const queryParams = Type.Object({
 const metricParams = Type.Object({
   metric: Type.String({ description: "指标名（也可以写标题或同义词）" }),
   period: periodSchema,
+  periodQuote: Type.Optional(periodQuoteSchema),
+  defaultPeriod: Type.Optional(defaultPeriodSchema),
   groupBy: Type.Optional(Type.Array(Type.String(), { maxItems: 3, description: "按哪些维度分组（指标的「可按」里列出的，例如 platform、campaign、marketing_initiative、date）" })),
   grain: Type.Optional(Type.Union([Type.Literal("day"), Type.Literal("week"), Type.Literal("month")], { description: "按 date 分组时的粒度" })),
   filters: Type.Optional(
-    Type.Unsafe<Record<string, unknown>>({ type: "object", additionalProperties: true, description: '筛选：{ "platform": "meta" }，{ "marketing_initiative": "<resolve_entity 给的 _oid>" }，{ "segment": "<分群名>" }（只算这个分群里的对象），或对度量类型属性的条件' }),
+    Type.Unsafe<Record<string, unknown>>({ type: "object", additionalProperties: true, description: '筛选：{ "platform": "meta" }，{ "marketing_initiative": "<resolve_entity 给的 _oid>" }，{ "segment": "<分群名>" }（只算这个分群里的对象），或对度量类型属性的条件；{ "featured": true } = 主推那件（任何语言）' }),
   ),
   compare: Type.Optional(Type.Union([Type.Literal("previous_period"), Type.Literal("counterpart")], { description: "和上一期比，或和对照口径（counterpart）比" })),
   having: Type.Optional(
@@ -435,6 +449,17 @@ const metricParams = Type.Object({
   ),
   limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100, description: "排名只要前几个（配合 order；「最差的 3 个」写 3）：rows 只留前 N 个、带名次 rank，并给这 N 个的合计 topTotal" })),
   sample: Type.Optional(Type.Literal("all", { description: "比率指标排名 / 筛选时默认只比较有意义的分组（分子不为 0、分母够量，结果的 sample 写明排除了什么）；用户要看全部（包括没有转化的）时写 \"all\"" })),
+  scope: Type.Optional(enumOf(SCOPES, "all_variants: all same-name items")),
+  part: Type.Optional(enumOf(METRIC_PARTS, "Ratio part → part.value")),
+  threshold: Type.Optional(
+    Type.Object({ cmp: enumOf(THRESHOLD_CMPS), value: Type.Number() }, { description: "Count groups meeting it" }),
+  ),
+  basis: Type.Optional(
+    // 只用最简单的 schema 形状（字符串数组）：模型服务商按 schema 约束生成时，anyOf（字符串或数组）会让一些上游直接报 500
+    Type.Array(Type.String(), { description: "Only if user named it: basis full names" }),
+  ),
+  basisQuote: Type.Optional(Type.String({ description: "User's words naming basis" })),
+  rememberQuote: Type.Optional(Type.String({ description: "User's words asking to keep it from now on" })),
 });
 
 // ---------------------------------------------------------------- describe_ontology
@@ -638,9 +663,12 @@ function segmentText(rt: OntologyRuntime, g: RuntimeSegment): string {
 
 // ---------------------------------------------------------------- query_objects
 
-type QueryArgs = { type: string; where?: Record<string, unknown>; period?: Period; sort?: string; limit?: number; cursor?: string; select?: string[]; include?: { link: string; limit?: number }[]; segment?: string };
+type QueryArgs = { type: string; where?: Record<string, unknown>; period?: Period; periodKind?: FetchDeclared["periodKind"]; sort?: string; limit?: number; cursor?: string; select?: string[]; include?: { link: string; limit?: number }[]; segment?: string };
 
 async function query(ctx: Context, rt: OntologyRuntime, p: QueryArgs, signal?: AbortSignal, userText?: string) {
+  // 期间声明和预设一致（审计 #59：用户说「上周」就是 last_week，不由服务端从原话改期间）
+  const bad = fetchDeclaredErrors({ period: p.period, periodKind: p.periodKind });
+  if (bad.length) throw new DeclaredRefusal(bad);
   const t = typeOrFail(rt, p.type);
   p = { ...p, type: t.name };
   const limit = Math.max(1, Math.min(QUERY_MAX_LIMIT, Math.floor(p.limit ?? QUERY_DEFAULT_LIMIT)));
@@ -774,7 +802,7 @@ export type MetricArgs = {
   limit?: number;
   /** 排名 / 筛选时比率指标默认只比较有意义的样本（分子不为 0、分母够量）；"all" = 全部都比（用户要看没有转化的） */
   sample?: "all";
-};
+} & FetchDeclared;
 
 const HAVING: Record<string, (a: number, b: number) => boolean> = { ">": (a, b) => a > b, ">=": (a, b) => a >= b, "<": (a, b) => a < b, "<=": (a, b) => a <= b };
 
@@ -782,22 +810,6 @@ const HAVING: Record<string, (a: number, b: number) => boolean> = { ">": (a, b) 
  * compute_metric 的结果：数字、口径、出处（source = metricSourceLabel(provenance, locale)）与回答说明。
  * Agent 的 compute_metric 与应用的 kumi.ontology.metric 都调它：同参数的数字与出处逐字相同。错误原样抛（Agent 工具再换成给模型的说明）。
  */
-/** 用户说的相对期间里，和这次的具体日期前后差不超过 2 天的那个（预设名）；都对不上返回 null */
-export function saidAsOf(userText: string, range: DateRange, tz: string, weekStart?: "monday" | "sunday", now = Date.now()): string | null {
-  const day = (d: string) => Math.round(Date.parse(`${d}T00:00:00Z`) / 86_400_000);
-  const near = (r: DateRange) => Math.abs(day(r.from) - day(range.from)) <= 2 && Math.abs(day(r.to) - day(range.to)) <= 2;
-  const said = relativePhrasesOf(userText);
-  const ranges = said.map((p) => ({ p, r: relativeRangeOf(p, tz, now, weekStart ? { weekStart } : {}) })).filter((x): x is { p: string; r: DateRange } => !!x.r);
-  for (const x of ranges) if (near(x.r)) return x.p;
-  // 两个说法的日期正好前后相接、合起来就是这段（「上周和上上周」写成 9/28–10/11）：按先后写成「上上周 + 上周」
-  for (const a of ranges)
-    for (const b of ranges) {
-      if (a === b || addDays(a.r.to, 1) !== b.r.from) continue;
-      if (near({ from: a.r.from, to: b.r.to })) return `${a.p}+${b.p}`;
-    }
-  return null;
-}
-
 /**
  * 本周 / 本月只算到今天：自然周（月）后面那几天还没到，不是没取到（真实复测 r7 q7：卡片和回答写「本周六、周日这次没取到数据」）。
  * 结果里没有这几天的行，卡片对位时那几格是空的——让模型写「还没到」。
@@ -836,36 +848,55 @@ function incompleteDayNotes(res: MetricResult): string[] {
   return out;
 }
 
-export async function metricResult(ctx: Context, rt: OntologyRuntime, params: MetricArgs, o: { signal?: AbortSignal; userText?: string; locale?: Locale; /** 记下替用户做的选择（只给界面，不进结果） */ trace?: MetricResultTrace } = {}) {
-  // 用户说「上周」，模型传了 last_7_days（复测 P1-5）：按自然周算；用户同时说了「最近 7 天」这类滚动说法时照模型的
-  const said = weekWordOf(o.userText ?? "");
-  const rolling = /(最近|过去|近)\s*(7|七)\s*天|\blast 7 days\b|直近\s*7\s*日/i.test(o.userText ?? "");
-  const weekFixed = said === "last_week" && params.period === "last_7_days" && !rolling;
-  if (weekFixed) params = { ...params, period: "last_week" };
-  if (weekFixed && o.trace) o.trace.weekFixed = true;
-  // 用户问的是「主推商品」、模型却没加筛选（会去算全店）：按今天生效的主推记录自动换成按那件商品算。用户明说全店 / 所有商品时照算全店
-  let featuredAuto = false;
-  if (!params.filters && !params.groupBy?.length && o.userText && !/全店|全部商品|所有商品|整店|全体|全商品|all products|whole store|store-wide/i.test(o.userText)) {
-    const { featuredTypes, saysFeatured } = await import("./context/retrieve.ts");
-    if (saysFeatured(o.userText)) {
-      const onType = (() => {
-        try {
-          const m = findMetric(rt, params.metric);
-          return measureOf(rt, m, (m.def.measure ?? m.def.numerator)!)?.onType;
-        } catch {
-          return undefined;
-        }
-      })();
-      for (const ft of onType ? featuredTypes(rt) : []) {
-        const swap = await contextFilters(asUser(ctx), rt, onType!, { [ft.name]: true }, o.signal).catch(() => null);
-        if (swap) {
-          params = { ...params, filters: swap.filters };
-          featuredAuto = true;
-          if (swap.featured && o.trace) o.trace.featured = { via: "auto", record: swap.featured.record, picked: swap.featured.picked, alternatives: [] };
-          break;
-        }
+/**
+ * 筛选声明了 featured: true（审计 #10）：按今天生效的主推记录换成那件（几件）对象；scope: all_variants 时同名的几件都算上（审计 #29）。
+ * 本体里没有主推记录、或记录对不上这个指标的对象时退回（不悄悄算全店）。返回换好的筛选与替换记录。
+ */
+async function featuredFilters(ctx: Context, rt: OntologyRuntime, params: MetricArgs, signal?: AbortSignal): Promise<{ filters: Record<string, unknown>; featured?: { record: import("../../shared/ontology/trust.ts").TrustRecord; picked: import("../../shared/ontology/trust.ts").TrustObject[] }; sameName: number } | null> {
+  const onType = (() => {
+    try {
+      const m = findMetric(rt, params.metric);
+      return measureOf(rt, m, (m.def.measure ?? m.def.numerator)!)?.onType;
+    } catch {
+      return undefined;
+    }
+  })();
+  if (!onType) return null;
+  const real = (k: string) => !!resolveDimension(rt, onType, k) || !!rt.types.get(onType)?.properties.some((p) => p.name === k);
+  const { featured, rest } = splitFeatured(params.filters, real);
+  if (!featured) return null;
+  const { featuredTypes } = await import("./context/retrieve.ts");
+  for (const ft of featuredTypes(rt)) {
+    const swap = await contextFilters(asUser(ctx), rt, onType, { ...(rest ?? {}), [ft.name]: true }, signal).catch(() => null);
+    if (!swap) continue;
+    let sameName = 0;
+    if (params.scope === "all_variants" && swap.featured?.picked.length) {
+      // 同名的几件（各颜色、各款）：按主推那件的名字精确找同类型的对象（真实复测 r6 / r8 q9：「主推那款每个颜色的库存加起来」只算了黑色一件）
+      const first = swap.featured.picked[0];
+      const found = await resolveEntity(asUser(ctx), rt, { text: first.title, type: first.type, limit: 30, signal }).catch(() => null);
+      const oids = [...new Set([...swap.featured.picked.map((p) => p.oid), ...(found?.candidates ?? []).filter((c) => c.exact && c.type === first.type && c.title === first.title).map((c) => c._oid)])];
+      const key = Object.keys(swap.filters).find((k) => !(k in (rest ?? {})));
+      if (key && oids.length > swap.featured.picked.length) {
+        swap.filters[key] = oids;
+        sameName = oids.length;
       }
     }
+    return { filters: swap.filters, ...(swap.featured ? { featured: swap.featured } : {}), sameName };
+  }
+  throw new DeclaredRefusal([declaredError("ref_unresolved", "filters.featured", "This ontology has no featured-item record in effect today for this metric's objects. Remove featured and say so, or resolve the item with resolve_entity and filter by its _oid.")]);
+}
+
+export async function metricResult(ctx: Context, rt: OntologyRuntime, params: MetricArgs, o: { signal?: AbortSignal; userText?: string; locale?: Locale; /** 记下替用户做的选择（只给界面，不进结果） */ trace?: MetricResultTrace } = {}) {
+  // 声明的取值先核对（periodKind 和预设一致、scope / part / threshold 的取值）：不对就退回原因码，不按原话猜（审计 #59）
+  const bad = fetchDeclaredErrors(params);
+  if (params.scope === "all_variants" && params.filters?.featured !== true)
+    bad.push(declaredError("mismatch", "scope", "scope all_variants works with filters.featured. For other items, get every same-name item from resolve_entity (scope: all_variants) and pass their _oid list in filters."));
+  if (bad.length) throw new DeclaredRefusal(bad);
+  // 主推那件（filters.featured: true，任何语言由模型声明）：按今天生效的主推记录换成那件商品；不再从用户原话里认「主推」（审计 #10）
+  const swapped = await featuredFilters(ctx, rt, params, o.signal);
+  if (swapped) {
+    params = { ...params, filters: swapped.filters };
+    if (swapped.featured && o.trace) o.trace.featured = { via: "filter", record: swapped.featured.record, picked: swapped.featured.picked, alternatives: [] };
   }
   const res = await computeMetric(asUser(ctx), rt, {
     metric: params.metric,
@@ -896,7 +927,7 @@ export async function metricResult(ctx: Context, rt: OntologyRuntime, params: Me
     (res as MetricResult & { having?: unknown }).having = { op: having.op, value: having.value, matched: res.rows.length, of: all };
   }
   // 分组结果按值从高到低的名单、问题里的阈值上下各几个（门槛 H01-2：模型自己数「几个在 2 以上」数错）；按时间拆的不排
-  const valueRanks = params.groupBy?.length && !params.grain ? valueRanking(res.rows, questionThresholds(o.userText ?? "")) : null;
+  const valueRanks = params.groupBy?.length && !params.grain ? valueRanking(res.rows, params.threshold ? [params.threshold] : []) : null;
   // 排名（「上周 ROAS 最差的 3 个活动」）：服务端排好、给名次与前 N 个的合计，模型不用自己挑、自己加
   let ranking: { order: "asc" | "desc"; limit?: number; of: number; unranked: number; ties?: RankTies } | null = null;
   let topTotal: MetricTotal | undefined;
@@ -906,6 +937,8 @@ export async function metricResult(ctx: Context, rt: OntologyRuntime, params: Me
     topTotal = ranked.topTotal;
     ranking = { order, ...(limit ? { limit } : {}), of: ranked.of, unranked: ranked.unranked, ...(ranked.ties ? { ties: ranked.ties } : {}) };
   }
+  // 只要比率的分子 / 分母（part，审计 #81）：结果给出那一项本身（名字、值、币种），卡片 $ref 引用 #/part/value
+  const part = params.part ? metricPart(rt, res, params.part) : null;
   const { warnings, currencyWarning, sourceErrors, ...rest } = res;
   // 同义词：评估「指标口径一致」认回答里的叫法用
   const synonyms = rt.metrics.get(res.metric.name)?.def.synonyms ?? [];
@@ -922,28 +955,29 @@ export async function metricResult(ctx: Context, rt: OntologyRuntime, params: Me
     metric: { ...rest.metric, ...(synonyms.length ? { synonyms } : {}) },
     source: metricSourceLabel(res.provenance, o.locale ?? "zh"),
     ...(valueRanks ?? {}),
+    ...(part ? { part } : {}),
     ...(sample ? { sample: { ...sample.info, say: sampleSentence(sample.info) } } : {}),
     answerNotes: [
       ...(plain && plain !== res.metric.title ? [plainTitleNote(res.metric.title, plain)] : []),
       ...(sample ? [sampleNote(sample.info)] : []),
-      ...(featuredAuto ? [zh("用户问的是主推商品：已按今天生效的主推记录只算那件商品（filters 见 warnings 里的说明），不是全店；回答写明是哪件、按哪条记录定的")] : []),
+      ...(swapped ? [swapped.sameName ? zh("已按今天生效的主推记录换成主推那款同名的 {n} 件（各颜色 / 各款都算上，filters 见 warnings 里的说明），不是全店；回答写明主推是哪件、合计含这 {n} 件", { n: swapped.sameName }) : zh("已按今天生效的主推记录只算主推那件（filters 见 warnings 里的说明），不是全店；回答写明是哪件、按哪条记录定的")] : []),
       ...metricAnswerNotes(res),
       ...incompleteDayNotes(res),
       ...(params.period === "last_week" || params.period === "this_week"
         ? [
-            zh("「{word}」按自然周算（{first}到{last}）：{from} 至 {to}{fixed}。回答和卡片副标题里写明这段日期", {
+            zh("「{word}」按自然周算（{first}到{last}）：{from} 至 {to}。回答和卡片副标题里写明这段日期", {
               word: params.period === "last_week" ? "上周" : "本周",
               first: rt.settings.weekStart === "sunday" ? "周日" : "周一",
               last: rt.settings.weekStart === "sunday" ? "周六" : "周日",
               from: res.period.from,
               to: res.period.to,
-              fixed: weekFixed ? zh("（用户说的是「上周」，已从最近 7 天改成上一个自然周）") : "",
             }),
           ]
         : []),
       ...futureDaysNote(params.period, res.period),
-      ...[unscopedOptionNote(rt, res.metric.name, params, o.userText), used ? periodMismatchNote(rt, used, res, o.userText) : null].filter((x): x is string => !!x),
-      ...(valueRanks ? [zh("要说「几个在 X 以上 / 以下」、谁最高谁最低时，照 byValue（已按值从高到低排）和 thresholdCounts 数，不要自己估")] : []),
+      ...[unscopedOptionNote(rt, res.metric.name, params, o.userText), used && periodApplies(rt, used) ? periodMismatchNote(rt, used, res, periodSourceOf(params.defaultPeriod)) : null].filter((x): x is string => !!x),
+      ...(valueRanks ? [zh(valueRanks.thresholdCounts ? "要说「几个满足阈值」、谁最高谁最低时，照 thresholdCounts（matching 是满足声明阈值的个数）和 byValue（已按值从高到低排）数，不要自己估" : "要说「几个在 X 以上 / 以下」、谁最高谁最低时，照 byValue（已按值从高到低排）数，不要自己估")] : []),
+      ...(part ? [zh("用户问的是「{metric}」的{which}「{title}」本身：用 part.value（卡片 $ref 写 #/part/value）回答，不要用比率的值，也不要自己去查明细加总", { metric: res.metric.title ?? res.metric.name, which: part.name === "numerator" ? "分子" : "分母", title: part.title })] : []),
       ...(having
         ? [zh("rows 只留了值 {op} {value} 的 {n} 个分组（共 {of} 个），已按值从高到低排：名单照 rows 原样列全，一个都不要漏；用 show_card 表格列出（每行用 $ref 引用 rows 里的值），来源写 source", { op: having.op, value: having.value, n: res.rows.length, of: (res as MetricResult & { having?: { of: number } }).having!.of })]
         : []),
@@ -959,6 +993,18 @@ export async function metricResult(ctx: Context, rt: OntologyRuntime, params: Me
 }
 
 export type { SampleInfo } from "./answer-text.ts";
+
+/** 比率指标的分子 / 分母那一项：度量的叫法（正文叫法，不带口径括注）、合计的值与币种；不是比率时退回 */
+function metricPart(rt: OntologyRuntime, res: MetricResult, which: "numerator" | "denominator"): { name: "numerator" | "denominator"; title: string; value: number | null; currency?: string } {
+  const m = rt.metrics.get(res.metric.name);
+  const def = m?.def as { type?: string; numerator?: string; denominator?: string } | undefined;
+  const measureName = def?.type === "ratio" ? def[which] : undefined;
+  if (!m || !measureName) throw new DeclaredRefusal([declaredError("mismatch", "part", `${res.metric.name} is not a ratio metric, so it has no ${which}: omit part and compute the metric that is that number.`)]);
+  const ms = measureOf(rt, m, measureName);
+  const value = res.total?.[which] ?? null;
+  const currency = isCurrencyMeasure(rt, ms) ? (res.total?.currency ?? res.currency) : undefined;
+  return { name: which, title: ms?.title ? plainMeasureTitle(rt, ms.title) : measureName, value: typeof value === "number" ? value : null, ...(currency ? { currency } : {}) };
+}
 
 function sampleOf(rt: OntologyRuntime, res: MetricResult, groupBy: string[], need: number): { rows: MetricRow[]; info: SampleInfo } | null {
   const m = rt.metrics.get(res.metric.name);
@@ -1015,7 +1061,7 @@ export function unscopedOptionNote(rt: OntologyRuntime, metricName: string, para
   return null;
 }
 
-export type ResolveArgs = { text: string; type?: string; limit?: number; context?: string };
+export type ResolveArgs = { text: string; type?: string; limit?: number; context?: string; /** 用户说的是主推那件（任何语言由模型声明，审计 #10） */ featured?: boolean; /** 同名的几件都要（审计 #29） */ scope?: "single" | "all_variants" };
 
 /** 只是泛称、不算场景名 */
 const GENERIC_SCENE_WORDS = /^(投放|大促|活动|复盘|促销|营销|场景|本体)$/;
@@ -1035,29 +1081,17 @@ export function scenarioNamed(rt: OntologyRuntime, text: string): { slug: string
 }
 
 /**
- * 要找的文字本身说的是「主推」（主推商品、本月主推、今月の推し…）、类型没限定或限定的是主推记录 / 它关联的类型：
- * 取今天还在生效的主推记录，返回记录关联的对象（商品）作候选。没有主推记录、也没对上任何对象时返回 null（照常按名称找）
+ * 声明了 featured: true（「主推商品」「producto estrella」「주력 상품」……任何语言，由模型声明）、或限定的类型就是主推记录：
+ * 取今天还在生效的主推记录，返回记录关联的对象（商品）作候选。没有主推记录、也没对上任何对象时返回 null（照常按名称找）。
+ * scope: all_variants（「每个颜色 / 所有颜色 / 加起来」，任何语言由模型声明）时同名的几件都作为范围给出。
  */
-/**
- * 用户这一轮问的是「同名的几件合起来 / 逐个看」（每个颜色、所有颜色、每一件、各款、加起来、合计；中英日）：主推那件只是其中一件，
- * 要把同名的几件都算上（真实复测 r6 / r8 q9：「主推那款每个颜色的库存加起来」只算了黑色一件）。「一共 / 总共」单独出现不算（「主推那款一共多少件」只问主推）
- */
-export function wantsAllVariants(text: string): boolean {
-  const t = text.normalize("NFKC");
-  return (
-    /(每|各)(一)?(个|种|款)?(颜色|顏色|配色|色|款|件|尺码)|(所有|全部)(的)?(颜色|顏色|配色|款|件)|几个(颜色|配色)|加起来|加在一起|合起来|合计|合計|总计|總計/.test(t) ||
-    /\b(each|every|all)\s+(colou?rs?|variants?|versions?|styles?|colorways?)\b|\b(in total|combined|altogether|added up|add up|sum of)\b/i.test(t) ||
-    /各色|全色|色ごと|色別|全カラー|各カラー|すべての色|全部の色|全部で|合わせて/.test(t)
-  );
-}
-
-async function featuredResolve(ctx: Context, rt: OntologyRuntime, params: ResolveArgs, signal?: AbortSignal, userText?: string) {
-  const { featuredObjects, featuredTypes, saysFeatured } = await import("./context/retrieve.ts");
-  if (!saysFeatured(params.text)) return null;
+async function featuredResolve(ctx: Context, rt: OntologyRuntime, params: ResolveArgs, signal?: AbortSignal) {
+  const { featuredObjects, featuredTypes } = await import("./context/retrieve.ts");
   const fts = featuredTypes(rt);
   if (!fts.length) return null;
   const asked = params.type ? rt.types.get(params.type) : undefined;
   const isFeaturedType = !!asked && fts.some((t) => t.name === asked.name);
+  if (params.featured !== true && !isFeaturedType) return null;
   const relatedTarget = !!asked && fts.some((t) => (t.context?.relates ?? []).some((r) => !r.match && r.type === asked.name));
   if (params.type && !isFeaturedType && !relatedTarget) return null;
   const objs = await featuredObjects(asUser(ctx), rt, { ...(isFeaturedType ? { contextType: asked!.name } : {}), ...(relatedTarget ? { targetType: asked!.name } : {}), signal });
@@ -1065,6 +1099,9 @@ async function featuredResolve(ctx: Context, rt: OntologyRuntime, params: Resolv
   const entities = objs.filter((x) => rt.types.get(x.type)?.kind === "entity");
   const list = (entities.length ? entities : objs).slice(0, Math.max(1, Math.min(20, params.limit ?? 5)));
   if (!list.length) return null;
+  // text 写的就是那件商品的名字（「主推的「Regina…」」）：照常按名称找、同名几件里按主推记录选（结果带其余同名几件，可换），不在这里直接给
+  const said = fold(params.text ?? "");
+  if (!isFeaturedType && said.length >= 2 && list.some((x) => fold(String(x.row[rt.types.get(x.type)?.titleProperty ?? ""] ?? "")) === said)) return null;
   const { detailOf } = await import("./resolve.ts");
   const candidates = list.map((x) => {
     const t = rt.types.get(x.type)!;
@@ -1072,9 +1109,9 @@ async function featuredResolve(ctx: Context, rt: OntologyRuntime, params: Resolv
   });
   const one = candidates.length === 1;
   const first = list[0];
-  // 用户问的是同名几件合起来 / 逐个：直接把同名的几件都作为范围给出（不靠说明文字让模型自己去找）。按名称找时已经看到同名几件就用它们，
-  // 记录里写了链接名、按主键直接取的（没看到）按名称找一次——只在用户这样问时才找
-  if (one && wantsAllVariants(`${userText ?? ""} ${params.context ?? ""}`)) {
+  // 用户要同名几件合起来 / 逐个（scope: all_variants）：直接把同名的几件都作为范围给出（不靠说明文字让模型自己去找）。按名称找时已经看到同名几件就用它们，
+  // 记录里写了链接名、按主键直接取的（没看到）按名称找一次——只在声明了时才找
+  if (one && params.scope === "all_variants") {
     let others = (first.sameName ?? []).map((o) => ({ ...o, type: candidates[0].type }));
     if (!others.length && candidates[0].title) {
       const found = await resolveEntity(asUser(ctx), rt, { text: candidates[0].title, type: candidates[0].type, limit: 30, signal }).catch(() => null);
@@ -1155,19 +1192,19 @@ function sameNameNote(rt: OntologyRuntime, picked: { type: string; title: string
 }
 
 /** resolve_entity 的解析（不含记缺口）：候选、三档与给模型的 note */
-export async function resolveResult(ctx: Context, rt: OntologyRuntime, params: ResolveArgs, o: { signal?: AbortSignal; userText?: string } = {}) {
+export async function resolveResult(ctx: Context, rt: OntologyRuntime, params: ResolveArgs, o: { signal?: AbortSignal } = {}) {
   // 「主推商品」「本月主推」「这个月主推的那款」：按团队记下的主推记录直接给出它关联的对象（带链接名、状态、库存），不按名称满库找
-  const direct = await featuredResolve(ctx, rt, params, o.signal, o.userText).catch((e) => {
+  const direct = await featuredResolve(ctx, rt, params, o.signal).catch((e) => {
     if (o.signal?.aborted) throw e;
     return null;
   });
   if (direct) return direct;
   let res = await resolveEntity(asUser(ctx), rt, { text: params.text, type: params.type, limit: params.limit, context: params.context, signal: o.signal });
-  // 同名分不出、用户说的是「主推」那件：按团队记下的主推记录定（记录里写了其中一件的链接名 / 编号），不再让用户选
+  // 同名分不出、声明了是主推那件（featured: true）：按团队记下的主推记录定（记录里写了其中一件的链接名 / 编号），不再让用户选
   let featured: { oid: string; cite: string; parts: import("../../shared/ontology/trust.ts").TrustRecord } | null = null;
-  if (res.ambiguous) {
+  if (res.ambiguous && params.featured === true) {
     const { featuredPick } = await import("./context/retrieve.ts");
-    featured = await featuredPick(asUser(ctx), rt, res.candidates, `${params.text} ${params.context ?? ""}`).catch(() => null);
+    featured = await featuredPick(asUser(ctx), rt, res.candidates).catch(() => null);
     if (featured) {
       const pick = res.candidates.find((c) => c._oid === featured!.oid)!;
       res = { ...res, candidates: [pick, ...res.candidates.filter((c) => c !== pick)], coverage: "full", confident: true, ambiguous: false };
@@ -1175,8 +1212,8 @@ export async function resolveResult(ctx: Context, rt: OntologyRuntime, params: R
   }
   const scenario = res.coverage === "none" && !params.type ? scenarioNamed(rt, params.text) : null;
   const trust: ResolveTrustDetails | null = featured ? resolveTrustOf(rt, "pick", featured.parts, res.candidates) : null;
-  // 同名几件里按主推记录选了一件、用户这一轮问的却是几件合起来 / 逐个：范围是同名的全部几件（见 wantsAllVariants）
-  const sameAll = featured && wantsAllVariants(`${o.userText ?? ""} ${params.context ?? ""}`) ? res.candidates.filter((c) => c.exact && c.type === res.candidates[0].type) : [];
+  // 同名几件里按主推记录选了一件、声明要几件合起来 / 逐个（scope: all_variants）：范围是同名的全部几件
+  const sameAll = featured && params.scope === "all_variants" ? res.candidates.filter((c) => c.exact && c.type === res.candidates[0].type) : [];
   return {
     res,
     scenario,
@@ -1349,7 +1386,7 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
       "partial 时用 ask_user 让用户从前几个候选里选（最多 4 个），不要猜；none 时照实说没找到。" +
       "同名的候选带 detail（编号 / 链接名、状态、库存等区分字段）：提问卡每个选项照写 detail 里的这些（「boots-reginapro-black · 在售 · 库存 2583」），不要只写「第 1 个同名」；" +
       "用户选了以后一直用那个候选的 _oid（compute_metric 的 filters 写 { 类型名: _oid }，例如 { product: _oid }；query_objects 的 where 写 { _oid }），不要再按名称算，状态照 detail 写、不要猜。" +
-      "用户说「主推商品」「本月主推」「这个月主推的那款」时，text 直接写这句话（例如「主推商品」），会按团队记下的主推记录给出它关联的商品（matchedBy 为 context，带链接名、状态、库存）；链接名、编号也可以直接作 text 查。" +
+      "用户说的是主推那件时写 featured: true，按团队记下的主推记录给出它关联的商品（matchedBy 为 context，带链接名、状态、库存）；链接名、编号也可以直接作 text 查。" +
       "matchedBy 为 segment 的候选是分群（一组对象，例如「高潜活动」），_oid 是「segment:<分群名>」：把分群名作 query_objects 的 segment 或 compute_metric 的 filters.segment。",
     parameters: withOntology(resolveParams),
     executionMode: "sequential",
@@ -1363,7 +1400,9 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
         let scenario: Awaited<ReturnType<typeof resolveResult>>["scenario"] = null;
         let trust: ResolveTrustDetails | null = null;
         try {
-          ({ res, out, scenario, trust } = await resolveResult(toolContext.ctx, r, params, { signal: context.abortSignal, userText: toolContext.userText }));
+          const bad = fetchDeclaredErrors({ scope: params.scope });
+          if (bad.length) throw new DeclaredRefusal(bad);
+          ({ res, out, scenario, trust } = await resolveResult(toolContext.ctx, r, params, { signal: context.abortSignal }));
         } catch (e) {
           explain(e);
         }
@@ -1437,7 +1476,7 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
     description:
       "按本体里的定义算指标（服务端算，不要自己加减乘除）：metric 写指标名，period 必填，groupBy 按维度分组，filters 筛选（营销活动等对象用 resolve_entity 给的 _oid）。" +
       "选维度：对象维度（例如「商品」）每个对象一行、同名的也分开；名称这类属性维度（例如「商品名称」）把同名的合成一行。问「各个颜色 / 每一件 / 同名的几款」时按对象维度分组，不要自己把明细加起来：同名的不同颜色、不同款在本体里是不同的对象，按对象维度分组就是逐个颜色、逐件看，不要说本体不能按颜色拆。" +
-      "问某件商品（或主推商品）的库存、销量：先用 resolve_entity 定位那件商品，再按它的 _oid 筛（{ product: _oid }），不要先不加筛选算全店；filters 写主推记录（{ monthly_featured: <记录 _oid> }）时自动换成按它关联的商品算。" +
+      "问某件商品的库存、销量：先用 resolve_entity 定位那件商品，再按它的 _oid 筛（{ product: _oid }），不要先不加筛选算全店；filters 写主推记录（{ monthly_featured: <记录 _oid> }）或 { featured: true } 时换成按它关联的商品算。" +
       "返回 { metric（名称、版本、口径）, rows: [{ group, value, numerator, denominator }], total, source（卡片「来源」写这个）, answerNotes（回答时必须照做的说明）, notes, … }。" +
       "notes 是这个口径的注意事项，回答时照做。" +
       '卡片里的数字用 $ref 引用这次结果，例如 { "$ref": "<这次的 id>#/rows/0/value" }、{ "$ref": "<id>#/total/value" }。' +
@@ -1484,6 +1523,22 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
           }
         }
       }
+      // 声明了一个口径（basis 写的是全名）：按它算——metric 写的是族的叫法、或族里别的口径时也一样（审计 #80）
+      const one = typeof params.basis === "string" ? params.basis : Array.isArray(params.basis) && params.basis.length === 1 && typeof params.basis[0] === "string" ? params.basis[0] : undefined;
+      if (one) {
+        try {
+          const b = findMetric(r, one).name;
+          let m: string | undefined;
+          try {
+            m = findMetric(r, params.metric).name;
+          } catch {
+            m = undefined;
+          }
+          if (!m || m === b || familyOf(r, m)?.variants.some((v) => v.name === b)) params.metric = b;
+        } catch {
+          /* 不是全名（口径名、perspective）：口径闸按族核对 */
+        }
+      }
       // 口径闸（发布门槛 A 类）：这个指标有多个口径、用户没指明时不算，先问（server/ontology/basis.ts）
       let basisNote = "";
       let basisTrust: import("../../shared/ontology/trust.ts").TrustBasis | undefined;
@@ -1501,11 +1556,15 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
           full = undefined;
         }
         if (full) {
-          const gate = await basisGate(toolContext, r, full, inputs).catch((e) => {
+          const p = params as typeof params & { basisQuote?: unknown; rememberQuote?: unknown; remember?: unknown };
+          const gate = await basisGate(toolContext, r, full, inputs, { basis: p.basis, basisQuote: p.basisQuote, remember: p.remember === true || (typeof p.rememberQuote === "string" && !!p.rememberQuote.trim()), rememberQuote: p.rememberQuote }).catch((e) => {
             console.warn("[ontology] 口径判断失败，照常算：" + (e instanceof Error ? e.message : String(e)));
             return null;
           });
           if (gate && "blocked" in gate) return kit.textResult(gate.blocked);
+          if (gate && "refused" in gate) throw new DeclaredRefusal(gate.refused);
+          // 口径名 / perspective 写的 basis：按族核对后换成那个口径的全名
+          if (gate && "metric" in gate && gate.metric && gate.metric !== full) params.metric = gate.metric;
           basisNote = gate?.note ?? "";
           basisTrust = gate && "trust" in gate ? gate.trust : undefined;
           // 只有平台口径这一种、用户没说口径：正文不再写「（平台口径）」，这个选择写进「我替你做了这些选择」（乔布斯评审 P1-8）
@@ -1573,14 +1632,11 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
         const result = kit.textResult(out!);
         let trust: ReturnType<typeof metricTrustOf> = null;
         try {
-          trust = metricTrustOf(r, out!.metric.name, trace.weekFixed ? "last_week" : (params.period as never), params.filters as Record<string, unknown> | undefined, trace, basisTrust);
-          // 模型传了具体日期：是不是按用户这句话里的相对说法（「最近 30 天」「上周」）换算的——日期和那个预设前后差不超过 2 天才算（真实复测 r8 q3b）
-          // （模型有时把 { from, to } 写成 JSON 字符串传进来：不是预设名就算具体日期）
-          const preset = typeof params.period === "string" && /^(today|yesterday|this_week|last_week|this_month|last_month|last_\d+_days)$/.test(params.period);
-          if (trust && !preset && toolContext.userText) {
-            const said = saidAsOf(toolContext.userText, out!.period, out!.timezone ?? "UTC", r.settings.weekStart);
-            if (said) trust.period.saidAs = said;
-          }
+          trust = metricTrustOf(r, out!.metric.name, params.period as never, params.filters as Record<string, unknown> | undefined, trace, basisTrust);
+          // 用户原话里说时间的那几个字（periodQuote，任何语言由模型声明）：对得上用户的话就写进「我替你做了这些选择」（模型把「最近 30 天」换算成具体日期时，
+          // 界面照用户的说法写；真实复测 r8 q3b）。对不上不写，不退回（不影响数字）
+          const said = trust ? await heardPeriod(toolContext, params.periodQuote) : null;
+          if (trust && said) trust.period.quote = said;
           if (trust && clippedFrom) trust.period.clippedFrom = clippedFrom;
         } catch (e) {
           console.warn("[ontology] 怎么算的说明没写出来：" + (e instanceof Error ? e.message : String(e)));

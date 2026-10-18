@@ -79,30 +79,26 @@ test("口径族：标题主干相同 / 共同同义词 / counterpart 归成一�
   assert.equal(basis.familyOf(rt, "d11.spend"), null);
 });
 
-test("指明了没有：说了口径、两种都要、英文 platform ROAS 算指明；「按平台看」「by platform」不算", () => {
+test("指明了没有：由模型声明 basis（全名 / 口径名 / perspective，数组 = 都要），服务端不读用户的话（审计 #80 #112）", () => {
   const f = basis.familyOf(rt, "d11.platform_roas")!;
-  assert.deepEqual(basis.basisFromText(rt, f, "双 11 各渠道 ROAS（平台口径）"), ["d11.platform_roas"]);
-  assert.deepEqual(basis.basisFromText(rt, f, "双 11 平台口径和归因口径的 ROAS 都给我").sort(), ["d11.attributed_roas", "d11.platform_roas"]);
-  assert.equal(basis.basisFromText(rt, f, "把双 11 两种口径的 ROAS 对比一下").length, 2);
-  assert.deepEqual(basis.basisFromText(rt, f, "Platform ROAS for November 1–11"), ["d11.platform_roas"]);
-  assert.deepEqual(basis.basisFromText(rt, f, "双 11 的 ROAS 是多少"), []);
-  assert.deepEqual(basis.basisFromText(rt, f, "按平台看双 11 的 ROAS"), []);
-  assert.deepEqual(basis.basisFromText(rt, f, "Double 11 ROAS by platform"), []);
-  const p = basis.familyOf(rt, "d11.per_buyer")!;
-  assert.deepEqual(basis.basisFromText(rt, p, "9 月普通会员人均订单金额是多少"), []);
+  assert.deepEqual(basis.declaredBasis(f, "d11.platform_roas"), { metrics: ["d11.platform_roas"] });
+  assert.deepEqual(basis.declaredBasis(f, "归因口径"), { metrics: ["d11.attributed_roas"] });
+  assert.deepEqual(basis.declaredBasis(f, ["platform", "d11.attributed_roas"]), { metrics: ["d11.platform_roas", "d11.attributed_roas"] });
+  assert.equal((basis.declaredBasis(f, "by platform") as { code?: string }).code, "enum");
+  assert.equal(basis.resolveBasis(rt, f, { questions: [], memories: [] }), null, "没声明、没选过、没偏好：先问");
 });
 
 test("会话偏好与个人记忆：选过的卡、跳过的卡、记忆里的偏好都算；记忆删了就回到先问", () => {
   const f = basis.familyOf(rt, "d11.platform_roas")!;
   const form = basis.basisQuestion([f], "zh").form;
   const answered = [{ status: "answered" as const, form, values: { basis: "d11.attributed_roas" }, at: 1 }];
-  assert.deepEqual(basis.resolveBasis(rt, f, { text: "那 Google 呢", questions: answered, memories: [] }), { kind: "answered", metric: "d11.attributed_roas" });
-  assert.deepEqual(basis.resolveBasis(rt, f, { text: "ROAS", questions: [{ status: "skipped", form, at: 1 }], memories: [] }), { kind: "skipped", metric: "d11.platform_roas" });
-  assert.deepEqual(basis.resolveBasis(rt, f, { text: "ROAS", questions: [], memories: ["先给结论再给数据", "说 ROAS 默认用平台口径"] }), { kind: "memory", metric: "d11.platform_roas", memory: "说 ROAS 默认用平台口径" });
-  assert.equal(basis.resolveBasis(rt, f, { text: "ROAS", questions: [], memories: ["先给结论再给数据"] }), null);
-  assert.deepEqual(basis.resolveBasis(rt, f, { text: "ROAS", questions: [], memories: [], nobody: true }), { kind: "nobody", metric: "d11.platform_roas" });
+  assert.deepEqual(basis.resolveBasis(rt, f, { questions: answered, memories: [] }), { kind: "answered", metric: "d11.attributed_roas" });
+  assert.deepEqual(basis.resolveBasis(rt, f, { questions: [{ status: "skipped", form, at: 1 }], memories: [] }), { kind: "skipped", metric: "d11.platform_roas" });
+  assert.deepEqual(basis.resolveBasis(rt, f, { questions: [], memories: ["先给结论再给数据", "说 ROAS 默认用平台口径"] }), { kind: "memory", metric: "d11.platform_roas", memory: "说 ROAS 默认用平台口径" });
+  assert.equal(basis.resolveBasis(rt, f, { questions: [], memories: ["先给结论再给数据"] }), null);
+  assert.deepEqual(basis.resolveBasis(rt, f, { questions: [], memories: [], nobody: true }), { kind: "nobody", metric: "d11.platform_roas" });
   // 别的题（不是问口径的卡）不算
-  assert.equal(basis.resolveBasis(rt, f, { text: "ROAS", questions: [{ status: "answered", form: { type: "object", properties: { goal: { type: "string", enum: ["拉新"] } } }, values: { goal: "拉新" }, at: 1 }], memories: [] }), null);
+  assert.equal(basis.resolveBasis(rt, f, { questions: [{ status: "answered", form: { type: "object", properties: { goal: { type: "string", enum: ["拉新"] } } }, values: { goal: "拉新" }, at: 1 }], memories: [] }), null);
 });
 
 test("提问表单按用户的语言：英文 Platform / Attributed，日文 プラットフォーム / アトリビューション，没有中文口径名", () => {
@@ -186,13 +182,13 @@ test("口径闸：没指明 → compute_metric 不算、给现成的提问，隐
     if (!i.toolResults.length) step = 0;
     switch (step++) {
       case 0:
-        return { calls: [{ id: "m0", name: "compute_metric", args: { metric: "platform_roas", period: "last_7_days" } }] };
+        return { calls: [{ id: "m0", name: "compute_metric", args: { metric: "platform_roas", periodKind: "rolling", period: "last_7_days" } }] };
       case 1: {
         const q = jsonOf(i.toolResults.at(-1)!.content).question;
         return { calls: [{ id: "q1", name: "ask_user", args: q }] };
       }
       case 2:
-        return { calls: [{ id: "m1", name: "compute_metric", args: { metric: "attributed_roas", period: "last_7_days" } }] };
+        return { calls: [{ id: "m1", name: "compute_metric", args: { metric: "attributed_roas", periodKind: "rolling", period: "last_7_days" } }] };
       default:
         return { text: "好" };
     }
@@ -205,7 +201,7 @@ test("口径闸：没指明 → compute_metric 不算、给现成的提问，隐
   assert.equal(blocked.needsBasis, true);
   assert.deepEqual(blocked.question.form.properties.basis.oneOf.map((o: any) => o.title), ["平台口径", "归因口径"]);
   const act = run.actions.find((a: any) => a.kind === "question");
-  assert.equal((await app.request(`/actions/${act.id}/answer`, "POST", { values: { basis: "attributed_roas" } })).status, 200);
+  assert.equal((await app.request(`/actions/${act.id}/answer`, "POST", { values: { basis: ["attributed_roas"] } })).status, 200);
   const done = await app.waitRun(runId);
   assert.equal(done.status, "completed", JSON.stringify(done));
   const computed = jsonOf(seen.at(-1)!.toolResults.at(-1)!.content);
@@ -219,7 +215,7 @@ test("口径闸：没指明 → compute_metric 不算、给现成的提问，隐
   model.setScript("kumi-ask", (i) => {
     if (!kumiTurn(i)) return { text: "标题" };
     seen.push(i);
-    return i.toolResults.length ? { text: "好" } : { calls: [{ id: "m2", name: "compute_metric", args: { metric: "attributed_roas", period: "last_7_days" } }] };
+    return i.toolResults.length ? { text: "好" } : { calls: [{ id: "m2", name: "compute_metric", args: { metric: "attributed_roas", periodKind: "rolling", period: "last_7_days" } }] };
   });
   const again = await start("那 Google 的 ROAS 呢", undefined, sessionId);
   await app.waitRun(again.runId);
@@ -261,11 +257,11 @@ test("口径闸：跳过 → 按默认口径算并写明「你没指定」；说
     if (!i.toolResults.length) step = 0;
     switch (step++) {
       case 0:
-        return { calls: [{ id: "m0", name: "compute_metric", args: { metric: "platform_roas", period: "last_7_days" } }] };
+        return { calls: [{ id: "m0", name: "compute_metric", args: { metric: "platform_roas", periodKind: "rolling", period: "last_7_days" } }] };
       case 1:
         return { calls: [{ id: "q0", name: "ask_user", args: jsonOf(i.toolResults.at(-1)!.content).question }] };
       case 2:
-        return { calls: [{ id: "m1", name: "compute_metric", args: { metric: "platform_roas", period: "last_7_days" } }] };
+        return { calls: [{ id: "m1", name: "compute_metric", args: { metric: "platform_roas", periodKind: "rolling", period: "last_7_days" } }] };
       default:
         return { text: "好" };
     }
@@ -284,12 +280,14 @@ test("口径闸：跳过 → 按默认口径算并写明「你没指定」；说
   model.setScript("kumi-ask", (i) => {
     if (!kumiTurn(i)) return { text: "标题" };
     seen.push(i);
-    return i.toolResults.length ? { text: "好" } : { calls: [{ id: "m1", name: "compute_metric", args: { metric: "platform_roas", period: "last_7_days" } }] };
+    return i.toolResults.length ? { text: "好" } : { calls: [{ id: "m1", name: "compute_metric", args: { metric: "platform_roas", period: "last_7_days", periodKind: "rolling", basis: ["platform_roas", "attributed_roas"], basisQuote: "ambos criterios" } }] };
   });
-  const both = await start("上周平台口径和归因口径的 ROAS 都给我");
+  const both = await start("ROAS de los últimos 7 días, ambos criterios");
   await app.waitRun(both.runId);
-  assert.ok(jsonOf(seen.at(-1)!.toolResults.at(-1)!.content).metric, "说了两种都要：直接算");
-  assert.doesNotMatch(JSON.stringify(seen[0].messages), /第一步就调用 ask_user/);
+  const bothOut = jsonOf(seen.at(-1)!.toolResults.at(-1)!.content);
+  assert.ok(bothOut.metric, "声明了两种都要（西语原话）：直接算");
+  assert.match(bothOut.answerNotes.join("\n"), /几个口径并列/);
+  assert.match(JSON.stringify(seen[0].messages), /basisQuote/, "隐藏提示说明指明了口径时直接声明 basis");
 
   seen.length = 0;
   model.setScript("kumi-ask", (i) => {
@@ -405,13 +403,14 @@ test("模糊说法：给现成的提问（六种搭建、推荐按关键词猜�
   assert.match(build.buildIntentHint("要是 Kumi 能直接查我们 HubSpot 里的线索就好了", { role: "owner" })!, /第一步用 ask_user 问一次/);
 });
 
-test("没接的平台：问到抖音时提示先说缺什么、怎么补（接了就不提示）；人均类叫法认「平均每人…」", async () => {
+test("没接的平台：问到抖音时提示先说缺什么、怎么补（接了就不提示）；人均类只按本体叫法认（「平均每人…」这类改写不再按中文拆字认，审计 #146：口径闸按指标名照样先问）", async () => {
   const { missingPlatforms } = await import("../server/engine/intent-hints.ts");
   assert.deepEqual(await missingPlatforms({ ctx: owner }, "抖音和 Meta 哪个 ROAS 高"), ["抖音"]);
   assert.deepEqual(await missingPlatforms({ ctx: owner }, "Meta 上周花了多少"), []);
   assert.equal(basis.unresolvedFamilies(rt, "9 月普通会员平均每人兑换了多少积分", { questions: [], memories: [], nobody: false }).length, 0, "合成运行时里没有兑换族");
   const pts = { metrics: new Map<string, any>([metric("p.a", "人均兑换积分（÷ 有兑换的会员人数）", { synonyms: ["人均兑换积分"] }), metric("p.b", "人均兑换积分（÷ 全部会员人数）", { synonyms: ["人均兑换积分"] })]) } as unknown as Rt;
-  assert.equal(basis.unresolvedFamilies(pts, "9 月普通会员平均每人兑换了多少积分", { questions: [], memories: [], nobody: false }).length, 1);
+  assert.equal(basis.unresolvedFamilies(pts, "9 月普通会员平均每人兑换了多少积分", { questions: [], memories: [], nobody: false }).length, 0);
+  assert.equal(basis.unresolvedFamilies(pts, "9 月普通会员人均兑换积分", { questions: [], memories: [], nobody: false }).length, 1);
   assert.equal(JSON.stringify(basis.basisQuestion(basis.basisFamilies(rt), "en")).match(/[一-鿿]/), null, "英文表单没有中文残留");
 });
 
@@ -571,27 +570,45 @@ test("稳定性 S1：场景题有公共本体时第一项是「最近的实时�
   assert.doesNotMatch(scene.sceneNote(rel, false), /core/);
 });
 
-test("稳定性 S1：口径卡单次选择不写记忆；明确说「以后都按归因口径」才写；记忆偏好照旧生效", async () => {
-  for (const s of ["以后 ROAS 都按归因口径", "以后说 ROAS 一律用平台口径", "默认用归因口径", "记住：ROAS 用归因口径", "From now on use attributed ROAS", "今後は ROAS をアトリビューションで"]) assert.equal(basis.persistIntent(s), true, s);
-  for (const s of ["上周 ROAS 多少", "上线以后的 ROAS 怎么样", "ROAS（归因口径）是多少", "What was our ROAS last week?"]) assert.equal(basis.persistIntent(s), false, s);
+test("稳定性 S1 / 审计 #145：口径卡单次选择不写记忆；声明 remember + rememberQuote（任何语言）才写；原话对不上不写；basis 没有原话退回", async () => {
   await repo(UserMemories).delete({ workspaceId: ws, userId: owner.userId });
   const seen: ScriptInput[] = [];
+  let args: Record<string, unknown> = {};
   model.setScript("kumi-ask", (i) => {
     if (!kumiTurn(i)) return { text: "标题" };
     seen.push(i);
-    return i.toolResults.length ? { text: "好" } : { calls: [{ id: "m1", name: "compute_metric", args: { metric: "attributed_roas", period: "last_7_days" } }] };
+    return i.toolResults.length ? { text: "好" } : { calls: [{ id: "m1", name: "compute_metric", args }] };
   });
-  const { runId } = await start("以后 ROAS 都按归因口径，上周是多少");
-  await app.waitRun(runId);
-  const out = jsonOf(seen.at(-1)!.toolResults.at(-1)!.content);
-  assert.match(out.answerNotes.join("\n"), /已记成偏好/);
+  const call = async (input: string, a: Record<string, unknown>) => {
+    seen.length = 0;
+    args = { metric: "platform_roas", period: "last_week", periodKind: "calendar", ...a };
+    const { runId } = await start(input);
+    await app.waitRun(runId);
+    return seen.at(-1)!.toolResults.at(-1)!.content;
+  };
+  const ko = jsonOf(await call("앞으로 항상 귀속 기준으로, 지난주 ROAS는?", { basis: ["attributed_roas"], basisQuote: "귀속 기준", rememberQuote: "앞으로 항상" }));
+  assert.equal(ko.metric.name, "attributed_roas");
+  assert.match(ko.answerNotes.join("\n"), /已记成偏好/);
   const mems = await repo(UserMemories).find({ where: { workspaceId: ws, userId: owner.userId } });
-  assert.deepEqual(mems.map((m) => m.content), ["说 ROAS 默认用归因口径"]);
-  // 只说了口径、没说以后：不写
+  assert.deepEqual(mems.map((m) => [m.content, m.kind]), [["说 ROAS 默认用归因口径", "preference"]]);
+  // 下一次按结构认出偏好：不用再问
+  const again = await call("ROAS de la semana pasada", {});
+  assert.equal(jsonOf(again).metric?.name, "attributed_roas", again.slice(0, 300));
   await repo(UserMemories).delete({ workspaceId: ws, userId: owner.userId });
-  seen.length = 0;
-  const once = await start("上周归因口径的 ROAS 是多少");
-  await app.waitRun(once.runId);
-  assert.doesNotMatch(jsonOf(seen.at(-1)!.toolResults.at(-1)!.content).answerNotes.join("\n"), /已记成/);
+  // 只说了口径、没说以后（没有 remember）：不写
+  const once = jsonOf(await call("ROAS de la semana pasada según la plataforma", { basis: ["platform_roas"], basisQuote: "según la plataforma" }));
+  assert.doesNotMatch(once.answerNotes.join("\n"), /已记成/);
+  // remember 的原话对不上用户的话：照算，不写
+  const fake = jsonOf(await call("ROAS de la semana pasada según la plataforma", { basis: ["platform_roas"], basisQuote: "según la plataforma", rememberQuote: "from now on" }));
+  assert.match(fake.answerNotes.join("\n"), /没有记成偏好/);
   assert.equal((await repo(UserMemories).find({ where: { workspaceId: ws, userId: owner.userId } })).length, 0);
+  // 声明了 basis 却没有用户原话（模型替用户挑口径）：退回
+  const picked = await call("지난주 ROAS", { basis: ["platform_roas"] });
+  assert.match(picked, /basisQuote \(missing\)/);
+  const wrong = await call("지난주 ROAS", { basis: ["platform_roas"], basisQuote: "platform basis" });
+  assert.match(wrong, /basisQuote \(quote_not_found\)/);
+  // 声明了上周是自然周、却传了最近 7 天：退回（服务端不再改期间）
+  const week = await call("지난주 플랫폼 기준 ROAS", { period: "last_7_days", periodKind: "calendar", basis: ["platform_roas"], basisQuote: "플랫폼 기준" });
+  assert.match(week, /periodKind \(mismatch\)[\s\S]*last_week/);
 });
+

@@ -114,7 +114,7 @@ export async function kumiTurnHintBody(runId: string, text: string): Promise<str
       const why = [
         sceneAsk ? sceneNote(sceneAsk, coreOption(tc).core) : "",
         families.length
-          ? `${families.map((f) => `「${f.term}」有 ${f.variants.length} 个口径（${f.variants.map((v) => v.label).join(" / ")}）`).join("；")}，用户没指明、会话里没选过、个人记忆里也没有偏好：先问再算，不要几个口径都算，也不要自己挑。用户跳过时按默认口径（${families.map((f) => f.variants.find((v) => v.name === f.fallback)?.label).join("、")}）算，${basisPlacement("按…，你没指定")}。`
+          ? `${families.map((f) => `「${f.term}」有 ${f.variants.length} 个口径（${f.variants.map((v) => `${v.label} = ${v.name}`).join(" / ")}）`).join("；")}，用户没选过、记忆里也没有偏好：用户这句话已指明口径时直接算（basis + basisQuote），否则先问再算，不要几个口径都算，也不要自己挑。用户跳过时按默认口径（${families.map((f) => f.variants.find((v) => v.name === f.fallback)?.label).join("、")}）算，${basisPlacement("按…，你没指定")}。`
           : "",
       ]
         .filter(Boolean)

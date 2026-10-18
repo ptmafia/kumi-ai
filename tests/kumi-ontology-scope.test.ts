@@ -96,7 +96,7 @@ test("公共本体 + 一个场景：照旧放完整摘要，没有目录；问�
       seen = i;
       step = 0;
     }
-    if (step++ === 0) return { calls: [{ id: "m1", name: "compute_metric", args: { metric: "spend", period: "last_7_days" } }] };
+    if (step++ === 0) return { calls: [{ id: "m1", name: "compute_metric", args: { metric: "spend", periodKind: "rolling", period: "last_7_days" } }] };
     return { text: "花了这么多" };
   });
   // 这条看的是摘要与出处，不是单指标问数的快速通道（它会代答头两轮，tests/fast-answer-run.test.ts 另测）：这一条关掉
@@ -171,7 +171,7 @@ test("describe_ontology(ontology) 给那一套的摘要；之后取数不写 ont
       case 0:
         return { calls: [{ id: "d1", name: "describe_ontology", args: { ontology: "d11" } }] };
       case 1:
-        return { calls: [{ id: "m1", name: "compute_metric", args: { metric: "spend", period: "last_7_days" } }] };
+        return { calls: [{ id: "m1", name: "compute_metric", args: { metric: "spend", periodKind: "rolling", period: "last_7_days" } }] };
       default:
         return { text: "完成" };
     }
@@ -194,7 +194,7 @@ test("describe_ontology(ontology) 给那一套的摘要；之后取数不写 ont
   results.length = 0;
   model.setScript("kumi-scope", (i) => {
     if (!kumiTurn(i)) return { text: "标题" };
-    if (!i.toolResults.length) return { calls: [{ id: "m2", name: "compute_metric", args: { metric: "spend", period: "last_30_days" } }] };
+    if (!i.toolResults.length) return { calls: [{ id: "m2", name: "compute_metric", args: { metric: "spend", periodKind: "rolling", period: "last_30_days" } }] };
     results.push(...i.toolResults.map((r) => r.content));
     return { text: "好" };
   });
@@ -219,9 +219,9 @@ test("两套场景都在用、取数没写 ontology：工具错误「请指明�
       case 2:
         return { calls: [{ id: "b", name: "describe_ontology", args: { ontology: "promo" } }] };
       case 3:
-        return { calls: [{ id: "c", name: "compute_metric", args: { metric: "spend", period: "last_7_days" } }] };
+        return { calls: [{ id: "c", name: "compute_metric", args: { metric: "spend", periodKind: "rolling", period: "last_7_days" } }] };
       case 4:
-        return { calls: [{ id: "e", name: "compute_metric", args: { metric: "spend", period: "last_7_days", ontology: "promo" } }] };
+        return { calls: [{ id: "e", name: "compute_metric", args: { metric: "spend", periodKind: "rolling", period: "last_7_days", ontology: "promo" } }] };
       default:
         return { text: "完成" };
     }

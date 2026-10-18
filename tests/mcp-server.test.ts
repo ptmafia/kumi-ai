@@ -134,7 +134,7 @@ test("kumi_compute_metric：结果 = 直接调 metricResult（同参数）；多
   // 多口径：roas 与 platform_roas 是一族；没指明 → needs_choice；与内部 resolveBasis 同判
   const f = familyOf(rt, "platform_roas")!;
   assert.ok(f, "测试本体里有口径族");
-  assert.equal(resolveBasis(rt, f, { text: "", questions: [], memories: [] }), null);
+  assert.equal(resolveBasis(rt, f, { questions: [], memories: [] }), null);
   const choice = await call(full.access_token, "kumi_compute_metric", { metric: "platform_roas", period: NOV, ontology: "core" });
   assert.equal(choice.result.structuredContent.status, "needs_choice");
   assert.equal(choice.result.structuredContent.options.length, 2);
@@ -143,6 +143,12 @@ test("kumi_compute_metric：结果 = 直接调 metricResult（同参数）；多
   const chosen = await call(full.access_token, "kumi_compute_metric", { metric: "platform_roas_net", period: NOV, ontology: "core", basis: label });
   assert.equal(chosen.result.structuredContent.status, "ok");
   assert.equal(chosen.result.structuredContent.metric.name, "platform_roas");
+  // 审计 #80：按意思写的口径（「plataforma」）不当成没指明再问一次，退回并列出能写的值；全名照认
+  const loose = await call(full.access_token, "kumi_compute_metric", { metric: "platform_roas", period: NOV, ontology: "core", basis: "plataforma" });
+  assert.equal(loose.result.structuredContent.status, "invalid_basis");
+  assert.ok(loose.result.structuredContent.options.some((o: { metric: string }) => o.metric === "platform_roas"));
+  const byName = await call(full.access_token, "kumi_compute_metric", { metric: "platform_roas_net", period: NOV, ontology: "core", basis: "platform_roas" });
+  assert.equal(byName.result.structuredContent.metric.name, "platform_roas");
   const d2: any = await metricResult(owner, rt, { metric: "platform_roas", period: NOV });
   assert.deepEqual(chosen.result.structuredContent.total, d2.total);
   // 相对日期 → assumptions 里写明替用户选的日期

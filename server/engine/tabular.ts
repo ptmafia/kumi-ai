@@ -597,20 +597,24 @@ function pageOf(table: ParsedTable, rawColumns: number, o: { offset?: number; li
  * 内联的表格附件 / @ 的表格文件附一行全表统计（稳定性审查 I2：原文内联进消息时模型会自己把行加起来、加错）。
  * 返回给模型看的一行文字，与给运行保护核对用的统计（与 readTable 结果同形：name、totalRows、columnStats、valueCounts）；不是表格、解析不了或没有数值列返回 null。
  */
-export function inlineTableStats(file: { name: string; mimeType: string; bytes: Uint8Array }): { text: string; result: { name: string; totalRows: number; columnStats: Record<string, ColumnStat>; valueCounts?: Record<string, Record<string, number>> } } | null {
+export function inlineTableStats(
+  file: { name: string; mimeType: string; bytes: Uint8Array },
+  o: { parsed?: ParsedTableFile; /** 打了码的个人信息列（决策服务判的，WP3）：不算统计，免得最小 / 最大把原值带出去 */ exclude?: ReadonlySet<string> } = {},
+): { text: string; result: { name: string; totalRows: number; columnStats: Record<string, ColumnStat>; valueCounts?: Record<string, Record<string, number>> } } | null {
   if (!tableFormatOf(file)) return null;
   let parsed: ReturnType<typeof parseTableFile>;
   try {
-    parsed = parseTableFile(file);
+    parsed = o.parsed ?? parseTableFile(file);
   } catch {
     return null;
   }
   if (parsed.type !== "table") return null;
   const totals = totalRowsOf(parsed.table);
-  const stats = columnStatsOf(parsed.table, totals);
+  const keep = o.exclude?.size ? { ...parsed.table, columns: parsed.table.columns.filter((c) => !o.exclude!.has(c)) } : parsed.table;
+  const stats = columnStatsOf(keep, totals);
   if (!stats) return null;
   const total = parsed.table.rows.length;
-  const counts = valueCountsOf(parsed.table, totals);
+  const counts = valueCountsOf(keep, totals);
   const cols = Object.entries(stats).slice(0, 20).map(([c, s]) => `${c}：合计 ${s.sum}，平均 ${s.avg}，最小 ${s.min}，最大 ${s.max}（${s.count} 个数字）`);
   // 表里自带的合计行没算进统计、小数点拿不准的列没算：写明（审计 2026-10-17 第 2 项）
   const extra = [...(totals.size ? [`第 ${[...totals].map((i) => i + 1).join("、")} 个数据行是表里自带的合计行，没算进去`] : []), ...(parsed.table.ambiguous ? [numberFormatNote(parsed.table.ambiguous)] : [])];

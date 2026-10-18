@@ -338,7 +338,7 @@ test("上传表格：没映射「来源」列时记上文件名；从 Google She
 // ---------------------------------------------------------------- 回答附带、暂停提醒、自动规则
 
 test("compute_metric 按活动看 ROAS：结果附带主推商品缺货 / 库存低，问「为什么」时提示查背景信息", async () => {
-  const r = await kumi("双11 各 Meta 活动 ROAS 为什么掉了", [call("m1", "compute_metric", { metric: "platform_roas", period: { from: "2026-11-01", to: "2026-11-11" }, groupBy: ["campaign"] })]);
+  const r = await kumi("双11 各 Meta 活动 ROAS 为什么掉了", [call("m1", "compute_metric", { metric: "platform_roas", periodKind: "calendar", period: { from: "2026-11-01", to: "2026-11-11" }, groupBy: ["campaign"] })]);
   const out = jsonOf(resultText(r.messages, "m1"));
   assert.deepEqual(out.stock, ["「双11 Meta m1」的主推商品「亚麻衬衫」现在缺货（可售 0，2 个款式都没货；按落地页对上）", "「双11 Meta m3」的主推商品「真丝连衣裙」库存低（可售 3 件，不高于低库存阈值 5；按「活动主推商品」对照表）"]);
   assert.ok(out.answerNotes.some((n: string) => /库存提醒/.test(n)));
@@ -397,7 +397,7 @@ test("利润与成本：给了平均毛利率就加「毛利 ROAS」（能发布
   assert.equal(m.multiplier, 0.4);
   assert.match(m.description, /平均毛利率 40%/);
   // 下一条消息就能问（同一个会话）
-  const q = await kumi("双11 Meta m1 按毛利算 ROAS 多少", [call("m2", "compute_metric", { metric: "profit_roas", period: { from: "2026-11-01", to: "2026-11-11" }, filters: { campaign: "双11 Meta m1" } }), call("m3", "compute_metric", { metric: "platform_roas", period: { from: "2026-11-01", to: "2026-11-11" }, filters: { campaign: "双11 Meta m1" } })], { sessionId: r.sessionId });
+  const q = await kumi("双11 Meta m1 按毛利算 ROAS 多少", [call("m2", "compute_metric", { metric: "profit_roas", periodKind: "calendar", period: { from: "2026-11-01", to: "2026-11-11" }, filters: { campaign: "双11 Meta m1" } }), call("m3", "compute_metric", { metric: "platform_roas", periodKind: "calendar", period: { from: "2026-11-01", to: "2026-11-11" }, filters: { campaign: "双11 Meta m1" } })], { sessionId: r.sessionId });
   const profit = jsonOf(resultText(q.messages, "m2")).total.value;
   const platform = jsonOf(resultText(q.messages, "m3")).total.value;
   assert.equal(platform, 3);

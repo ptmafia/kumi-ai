@@ -7,7 +7,6 @@ import { readFileSync } from "node:fs";
 import { numberPool, ungroundedNumbers, type PoolEntry } from "../shared/cards/text-grounding.ts";
 import { labelHint, mentionedKeys } from "../shared/cards/label-pairing.ts";
 import { groundReminder } from "../shared/run-guard.ts";
-import { relativePhrasesOf, relativeRangeOf } from "../shared/ontology/time.ts";
 import { assumptionsOf, periodIsChoice, type TrustCall } from "../shared/ontology/trust.ts";
 import { columnDigits, tableDigits } from "../src/features/cards/format.ts";
 
@@ -80,44 +79,15 @@ test("1. q10 的回答、只提到期间（「上周（10/5–10/11）合计 81,
     assert.deepEqual(ungroundedNumbers(text, pool, pool, { rows, free: [] }), [], text);
 });
 
-test("2. 上上周、上上个月、两周（中英日）：认出说法；两段日期正好相接（9/28–10/11）认成「上上周 + 上周」", async () => {
-  assert.deepEqual(relativePhrasesOf(R9.q10.user), ["last_week", "week_before_last"]);
-  assert.deepEqual(relativePhrasesOf("先々週と先週"), ["week_before_last", "last_week"]);
-  assert.deepEqual(relativePhrasesOf("compare the week before last with last week"), ["week_before_last", "last_week"]);
-  assert.deepEqual(relativePhrasesOf("上上个月花了多少"), ["month_before_last"]);
-  assert.deepEqual(relativePhrasesOf("前两周每天的 ROAS"), ["last_2_weeks", "last_14_days"]);
-  assert.deepEqual(relativePhrasesOf("last 2 weeks"), ["last_2_weeks", "last_14_days"]);
-  // 「周二周三」不是「两周」
-  assert.deepEqual(relativePhrasesOf("上周二周三的花费"), ["last_week"]);
-  const now = Date.parse("2026-10-17T00:25:00+08:00");
-  const tz = "Asia/Shanghai";
-  assert.deepEqual(relativeRangeOf("week_before_last", tz, now, { weekStart: "monday" }), { from: "2026-09-28", to: "2026-10-04" });
-  assert.deepEqual(relativeRangeOf("month_before_last", tz, now), { from: "2026-08-01", to: "2026-08-31" });
-  const { saidAsOf } = await import("../server/ontology/tools.ts");
-  assert.equal(saidAsOf(R9.q8.user, { from: "2026-09-28", to: "2026-10-04" }, tz, "monday", now), "week_before_last");
-  assert.equal(saidAsOf(R9.q10.user, { from: "2026-09-28", to: "2026-10-11" }, tz, "monday", now), "week_before_last+last_week");
-  assert.equal(saidAsOf(R9.q8.user, { from: "2026-10-05", to: "2026-10-11" }, tz, "monday", now), "last_week");
-  // 对不上任何说法（也拼不出来）的日期：不认
-  assert.equal(saidAsOf(R9.q10.user, { from: "2026-09-01", to: "2026-09-20" }, tz, "monday", now), null);
-  assert.ok(periodIsChoice("week_before_last") && periodIsChoice("week_before_last+last_week"));
-  assert.equal(periodIsChoice("last_month"), false, "上个月的预设照旧不算替用户做的选择");
-});
-
-test("2. q8 / q10：details 记了 saidAs 时，「我替你做了这些选择」列出上上周的日期、两周合成一段的按「上上周 + 上周」列出", () => {
+test("2. q8 / q10：用户说「上上周」「上周和上上周」（任何语言），模型传具体日期并声明 periodQuote：「我替你做了这些选择」照用户原话列出（不再按中英日词表换算成 week_before_last）", () => {
   const q8 = R9.q8.steps.find((s) => s.name === "compute_metric" && s.args.groupBy && typeof s.args.period === "object")!;
   const q10 = R9.q10.steps.find((s) => s.name === "compute_metric")!;
-  const call = (s: Step, saidAs: string): TrustCall => ({ id: s.id, tool: "compute_metric", args: s.args, result: s.text, details: { ...s.details, period: { ...s.details.period, saidAs } }, ok: true });
-  const p8 = assumptionsOf([call(q8, "week_before_last")]).filter((a) => a.kind === "period") as any[];
-  assert.deepEqual(p8.map((p) => [p.arg, p.from, p.to]), [["week_before_last", "2026-09-28", "2026-10-04"]]);
-  const p10 = assumptionsOf([call(q10, "week_before_last+last_week")]).filter((a) => a.kind === "period") as any[];
-  assert.deepEqual(p10.map((p) => [p.arg, p.from, p.to]), [["week_before_last+last_week", "2026-09-28", "2026-10-11"]]);
-});
-
-test("2. 界面的说法：「上上周（自然周） + 上周（自然周）」（三语）", async () => {
-  const { periodLabel } = await import("../src/features/conversation/assumptionView.ts");
-  assert.equal(periodLabel("week_before_last+last_week", "zh"), "上上周（自然周） + 上周（自然周）");
-  assert.equal(periodLabel("week_before_last+last_week", "en"), "The week before last (calendar week) + Last week (calendar week)");
-  assert.equal(periodLabel("month_before_last", "ja"), "先々月");
+  const call = (s: Step, quote: string): TrustCall => ({ id: s.id, tool: "compute_metric", args: s.args, result: s.text, details: { ...s.details, period: { ...s.details.period, quote } }, ok: true });
+  const p8 = assumptionsOf([call(q8, "上上周")]).filter((a) => a.kind === "period") as any[];
+  assert.deepEqual(p8.map((p) => [p.quote, p.from, p.to]), [["上上周", "2026-09-28", "2026-10-04"]]);
+  const p10 = assumptionsOf([call(q10, "上周和上上周")]).filter((a) => a.kind === "period") as any[];
+  assert.deepEqual(p10.map((p) => [p.quote, p.from, p.to]), [["上周和上上周", "2026-09-28", "2026-10-11"]]);
+  assert.equal(periodIsChoice("last_month"), false, "上个月的预设照旧不算替用户做的选择");
 });
 
 test("3. q7：金额一列有一个带分就整列两位（10,953.06 不再显示成 10,953）；表里类型、币种相同的几列用同一个小数位", () => {

@@ -5,7 +5,7 @@
 // - 排序：挂在指标上 > 挂在类型上；同级按名字；最多 NOTES_MAX 条。确定性：同样的输入永远同样的输出。
 import { normalizeText } from "../../shared/ontology/normalize-text.ts";
 import { displayName } from "../../shared/ontology/term-dictionary.ts";
-import { nowIntent } from "./scene-ask.ts";
+import type { PeriodSource } from "../../shared/declared/index.ts";
 import { scopedName } from "../../shared/ontology/names.ts";
 import { NOTES_MAX } from "../../shared/ontology/types.ts";
 import type { OntologyRuntime, RuntimeMetric, RuntimeUnit } from "./runtime.ts";
@@ -104,18 +104,14 @@ export function queryNotes(rt: OntologyRuntime, type: string, p: { userText?: st
   return notesFor(rt, { types: [type], haystack: hayOf([p.userText, rt.types.get(type)?.title, ...valuesText(p.where)]) });
 }
 
-/** 用户的话里有没有说时间（今天 / 上周 / 近 7 天 / 具体日期 / 月份）：没说时 compute_metric 的期间是模型自己挑的 */
-// i18n-ignore：按用户的话认意图（三语）
-const SAID_TIME = /\d{4}[-/年.]\d{1,2}|\d{1,2}\s*月\s*\d{0,2}|\d{1,2}[/-]\d{1,2}|\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b|去年|今年|前年|\b(last|this) (year|quarter)\b|季度|昨年|今年|四半期/i;
-export const saidTime = (text: string | undefined): boolean => nowIntent(text) || SAID_TIME.test(text ?? "");
-
 /**
  * 稳定性 S6：用户没说时间、模型自己挑的期间算出 0 / 没有数据——多半是时段不对，不是真的没数据（例如大促复盘的数据只在大促那几天）。
- * 给模型一句提醒，附上这个指标所在类型上写了日期的说明（不管触发词有没有命中）。有数、或用户说了时间时返回 null。
+ * 给模型一句提醒，附上这个指标所在类型上写了日期的说明（不管触发词有没有命中）。有数、或期间是用户说的时返回 null。
+ * 「用户没说时间」看声明（compute_metric 写了 defaultPeriod: true，source 为 default），不按原话认（审计 #113：「지난주 매출 0이야?」被当成没说时间，真实的 0 被掩盖）。
  */
-export function periodMismatchNote(rt: OntologyRuntime, m: RuntimeMetric, r: { total: { value: number | null }; rows: { value: number | null }[]; period: { from: string; to: string } }, userText: string | undefined): string | null {
+export function periodMismatchNote(rt: OntologyRuntime, m: RuntimeMetric, r: { total: { value: number | null }; rows: { value: number | null }[]; period: { from: string; to: string } }, source: PeriodSource): string | null {
   const empty = !r.rows.some((x) => x.value !== null && x.value !== 0) && (r.total.value === null || r.total.value === 0);
-  if (!empty || saidTime(userText)) return null;
+  if (!empty || source === "user") return null;
   const types = new Set(baseMeasures(rt, m).flatMap((x) => (x ? [x.onType] : [])));
   const dated: string[] = [];
   for (const u of units(rt))

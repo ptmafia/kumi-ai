@@ -72,7 +72,7 @@ const flow = (card: (i: ScriptInput) => Record<string, unknown>, answer: string)
   if (n === 0) return { calls: [{ id: "c_r", name: "resolve_entity", args: { text: "双 11" } }] };
   if (n === 1) {
     const r = jsonOf(i.toolResults[0].content);
-    return { calls: [{ id: "c_m", name: "compute_metric", args: { metric: "platform_roas", groupBy: ["platform"], filters: { marketing_initiative: r.candidates[0]._oid }, period: NOV } }] };
+    return { calls: [{ id: "c_m", name: "compute_metric", args: { metric: "platform_roas", groupBy: ["platform"], filters: { marketing_initiative: r.candidates[0]._oid }, periodKind: "calendar", period: NOV } }] };
   }
   if (n === 2) return { calls: [{ id: "c_c", name: "show_card", args: card(i) }] };
   return { text: answer };

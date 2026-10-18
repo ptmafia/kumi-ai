@@ -191,14 +191,14 @@ test("现象 2（真实写法）：compute_metric(filters: { product: 商品名 
   }
 });
 
-test("现象 3：「主推商品「Regina…」现在库存怎么样」——同名五件，本月主推的记录写明 boots-reginapro-black，直接选它并说明依据，不再让用户选", async () => {
+test("现象 3：「主推商品「Regina…」现在库存怎么样」（声明 featured: true）——同名五件，本月主推的记录写明 boots-reginapro-black，直接选它并说明依据，不再让用户选", async () => {
   fresh();
-  const { out } = await resolveResult(ctx, rt, { text: REGINA, type: "product", context: `主推商品「${REGINA}」现在库存怎么样？` });
+  const { out } = await resolveResult(ctx, rt, { text: REGINA, type: "product", featured: true, context: `주력 상품「${REGINA}」재고는?` });
   assert.equal(out.coverage, "full", JSON.stringify(out));
   assert.equal(out.candidates[0].detail?.["商品链接名"], "boots-reginapro-black");
   assert.match(String(out.note), /本月主推/);
-  // 没说「主推」时照旧让用户选（不擅自替用户定）
-  const plain = await resolveResult(ctx, rt, { text: REGINA, type: "product", context: `「${REGINA}」现在库存怎么样？` });
+  // 没声明 featured 时照旧让用户选（不擅自替用户定；原话里写了「主推」也不猜）
+  const plain = await resolveResult(ctx, rt, { text: REGINA, type: "product", context: `主推商品「${REGINA}」现在库存怎么样？` });
   assert.equal(plain.out.coverage, "partial");
 });
 
@@ -297,8 +297,8 @@ test("只说「主推商品」：resolve_entity(「主推商品」) 按本月主
   try {
     const oid = (prev: any[]) => prev[0].candidates[0]._oid;
     const { results, ms } = await run([
-      () => ({ name: "resolve_entity", args: { text: "主推商品", context: QUESTION } }),
-      ...THREE.map((m) => (prev: any[]) => ({ name: "compute_metric", args: { metric: m, period: P, filters: { product: oid(prev) } } })),
+      () => ({ name: "resolve_entity", args: { text: "主推商品", featured: true, context: QUESTION } }),
+      ...THREE.map((m) => (prev: any[]) => ({ name: "compute_metric", args: { metric: m, periodKind: "calendar", period: P, filters: { product: oid(prev) } } })),
     ]);
     const res = results[0];
     assert.equal(res.coverage, "full", JSON.stringify(res));
@@ -318,7 +318,7 @@ test("只说「主推商品」：resolve_entity(「主推商品」) 按本月主
   }
 });
 
-test("真实复测的弯路也都快速收敛：按链接名找商品、按「本月主推商品」找主推记录、按主推记录筛、没加筛选直接算——每条都对上黑色那件，不翻全店", async () => {
+test("真实复测的弯路也都快速收敛：按链接名找商品、按「本月主推商品」找主推记录、按主推记录筛、声明 featured 直接算——每条都对上黑色那件，不翻全店", async () => {
   fresh();
   process.env.ONTOLOGY_LIVE_CACHE_TTL_MS = "60000";
   try {
@@ -330,10 +330,10 @@ test("真实复测的弯路也都快速收敛：按链接名找商品、按「�
       // 3. 不限类型按链接名：商品本身排第一
       () => ({ name: "resolve_entity", args: { text: "boots-reginapro-black" } }),
       // 4. 按主推记录筛：换成按它关联的商品
-      () => ({ name: "compute_metric", args: { metric: "stock_units", period: P, filters: { monthly_featured: "本月" } } }),
-      // 5. 不加筛选：用户问的是主推商品，自动按主推那件算，不算全店
-      () => ({ name: "compute_metric", args: { metric: "out_of_stock_variants", period: P } }),
-      () => ({ name: "compute_metric", args: { metric: "low_stock_variants", period: P } }),
+      () => ({ name: "compute_metric", args: { metric: "stock_units", periodKind: "calendar", period: P, filters: { monthly_featured: "本月" } } }),
+      // 5. 声明主推（filters.featured，任何语言由模型写）：按主推那件算，不算全店
+      () => ({ name: "compute_metric", args: { metric: "out_of_stock_variants", periodKind: "calendar", period: P, filters: { featured: true } } }),
+      () => ({ name: "compute_metric", args: { metric: "low_stock_variants", periodKind: "calendar", period: P, filters: { featured: true } } }),
     ]);
     const [byHandle, byRecord, untyped, viaRecord, auto1, auto2] = results;
     assert.equal(byHandle.coverage, "full", JSON.stringify(byHandle));
@@ -356,14 +356,25 @@ test("真实复测的弯路也都快速收敛：按链接名找商品、按「�
   }
 });
 
-test("问的是全店（「全店缺货款数」）时照算全店，不被主推记录改掉", async () => {
+test("没声明 featured 就算全店（原话里说了「主推」也不改筛选，审计 #10）；声明 featured（이번 달 주력 상품 / producto estrella / Hauptprodukt）按主推那件算；scope: all_variants 同名几件都算上（审计 #29）", async () => {
   const { metricResult } = await import("../server/ontology/tools.ts");
   fresh();
   fake.delayFn.shopify = () => 0;
-  const r = await metricResult(ctx, rt, { metric: "out_of_stock_variants", period: P } as never, { userText: "全店缺货款数是多少？主推商品先不管" });
-  assert.ok((r.total.value ?? 0) > 10);
-  assert.ok(!r.answerNotes.some((x: string) => /主推商品：已按/.test(x)));
+  const all = await metricResult(ctx, rt, { metric: "out_of_stock_variants", period: P } as never, { userText: "主推商品缺货款数是多少？" });
+  assert.ok((all.total.value ?? 0) > 10);
+  assert.ok(!all.answerNotes.some((x: string) => /主推/.test(x)));
+  fresh();
+  const one = await metricResult(ctx, rt, { metric: "stock_units", period: P, filters: { featured: true } } as never, { userText: "이번 달 주력 상품 재고" });
+  assert.equal(one.total.value, 2583);
+  assert.ok(one.answerNotes.some((x: string) => /主推那件/.test(x)), JSON.stringify(one.answerNotes));
+  fresh();
+  const colors = await metricResult(ctx, rt, { metric: "stock_units", period: P, filters: { featured: true }, scope: "all_variants" } as never, { userText: "Bestand aller Farben zusammen" });
+  assert.equal(colors.total.value, 4052, "在售四件：2583 + 1341 + 53 + 75");
+  assert.ok(colors.answerNotes.some((x: string) => /同名的 5 件/.test(x)), JSON.stringify(colors.answerNotes));
+  // scope 不配 featured：退回（不悄悄只算一件）
+  await assert.rejects(metricResult(ctx, rt, { metric: "stock_units", period: P, scope: "all_variants" } as never, {}), /scope \(mismatch\)/);
 });
+
 
 test("「如果主推商品「Regina…」缺货了就提醒我」：规则只盯黑色那件（type product、按链接名），确认卡写明盯的是哪件、链接名与现在库存；确认后只在这件缺货时提醒，别的商品缺货不提醒", async () => {
   await import("../server/ontology/instance-hooks.ts");
@@ -374,7 +385,7 @@ test("「如果主推商品「Regina…」缺货了就提醒我」：规则只�
   let ruleResult: any = null;
   model.setScript("v9-model", (i: ScriptInput) => {
     const n = i.toolResults.length;
-    if (n === 0) return { calls: [{ id: "r0", name: "resolve_entity", args: { text: "主推商品", context: i.lastUser } }] };
+    if (n === 0) return { calls: [{ id: "r0", name: "resolve_entity", args: { text: "主推商品", featured: true, context: i.lastUser } }] };
     if (n === 1) {
       const handle = jsonOf(i.toolResults[0].content).candidates[0].detail["商品链接名"];
       return { calls: [{ id: "r1", name: "create_rule", args: { when: { type: "product", where: `handle == '${handle}' && stock() <= 0` } } }] };

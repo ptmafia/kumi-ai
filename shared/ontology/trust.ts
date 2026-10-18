@@ -60,10 +60,8 @@ export type MetricTrustDetails = {
     /** 期间对这个指标有没有用（库存这类「现在的数」不按日期） */
     applies: boolean;
     weekStart: "monday" | "sunday";
-    /** 用户说「上周」、模型传了最近 7 天：已改成上一个自然周 */
-    weekFixed?: true;
-    /** 模型传的是具体日期、是按用户这句话里的相对说法换算的（预设名，例如 last_30_days；日期和那个预设前后差不超过 2 天） */
-    saidAs?: string;
+    /** 用户原话里说时间的那几个字（compute_metric 声明的 periodQuote、对得上用户的话）：模型换算成具体日期时，界面照用户的说法写 */
+    quote?: string;
     /** 模型传的结束日在今天之后、截到了今天：原本写到哪天（真实复测 r11 q7） */
     clippedFrom?: string;
     /** 时区从哪来：指标定义 / 本体设置 / 没设置（UTC） */
@@ -99,7 +97,7 @@ export type ExplainRow = { label: string; value: number | null; numerator?: numb
 export type MetricExplain = {
   formula?: TrustFormula;
   /** 期间（对这个指标有用时） */
-  period?: DateRange & { arg?: string; weekFixed?: true };
+  period?: DateRange & { arg?: string };
   /** 现在的数（库存这类，不按日期） */
   current?: true;
   timezone?: string;
@@ -201,7 +199,7 @@ export function metricExplainOf(value: unknown, trust: unknown, titleOf: (oid: s
   const num = (x: unknown) => (typeof x === "number" && Number.isFinite(x) ? x : x === null ? null : undefined);
   const out: MetricExplain = {
     ...(f ? { formula: f } : {}),
-    ...(applies && typeof value.period.from === "string" ? { period: { from: value.period.from, to: String(value.period.to), ...(t && typeof t.period.arg === "string" ? { arg: t.period.arg } : {}), ...(t?.period.weekFixed ? { weekFixed: true as const } : {}) } } : { current: true as const }),
+    ...(applies && typeof value.period.from === "string" ? { period: { from: value.period.from, to: String(value.period.to), ...(t && typeof t.period.arg === "string" ? { arg: t.period.arg } : {}) } } : { current: true as const }),
     ...(typeof value.timezone === "string" ? { timezone: value.timezone } : {}),
     ...(typeof value.grain === "string" ? { grain: value.grain } : {}),
     ...(groupBy.length ? { groupBy } : {}),
@@ -242,15 +240,10 @@ export function metricExplainOf(value: unknown, trust: unknown, titleOf: (oid: s
 /** 算作「替你选了时间」的期间预设：滚动的最近 N 天（不含今天）、本周 / 上周（一周从哪天起）、本月（到今天为止） */
 export function periodIsChoice(arg: unknown): arg is string {
   if (typeof arg !== "string") return false;
-  // 用户说的相对期间、模型自己换算成的具体日期（saidAs）：上上周、上上个月、两个自然周，或两段拼起来的「上上周 + 上周」（真实复测 r9）
-  if (arg.includes("+")) return arg.split("+").every((x) => periodIsChoice(x) || x === "last_month");
-  if (SAID_ONLY.has(arg)) return true;
   if (arg === "this_week" || arg === "last_week" || arg === "this_month") return true;
   const m = /^last_(\d{1,3})_days$/.exec(arg);
   return !!m && Number(m[1]) >= 2;
 }
-/** 只会出现在 saidAs 里的说法（不是 compute_metric 的预设）：上上周、上上个月、两个自然周 */
-const SAID_ONLY = new Set(["week_before_last", "month_before_last", "last_2_weeks"]);
 /** 改时间时给的几个选项（按顺序，去掉当前这个） */
 export const PERIOD_OPTIONS = ["last_7_days", "last_14_days", "last_30_days", "last_week", "this_month"] as const;
 /** 这个预设含不含今天（最近 N 天不含；本周、本月到今天为止） */
@@ -258,7 +251,7 @@ export const periodIncludesToday = (arg: string): boolean | null => (/^last_\d+_
 
 export type Assumption =
   | { kind: "basis"; key: string; term: string; chosen: string; why: TrustBasis["why"]; options: string[] }
-  | { kind: "period"; key: string; arg: string; from: string; to: string; timezone?: string; tzSource?: MetricTrustDetails["period"]["tzSource"]; weekStart?: "monday" | "sunday"; weekFixed?: true; /** 含不含今天（按取数时间在时区里的「今天」算；算不出时界面按预设推） */ includesToday?: boolean; /** 原本写到哪天、截到了今天 */ clippedFrom?: string; /** 这一段里模型又补取过的子区间（不另列） */ refetched?: { from: string; to: string }[]; options: string[] }
+  | { kind: "period"; key: string; arg: string; from: string; to: string; timezone?: string; tzSource?: MetricTrustDetails["period"]["tzSource"]; weekStart?: "monday" | "sunday"; /** 用户原话里说时间的那几个字（模型换算成具体日期时照它写） */ quote?: string; /** 含不含今天（按取数时间在时区里的「今天」算；算不出时界面按预设推） */ includesToday?: boolean; /** 原本写到哪天、截到了今天 */ clippedFrom?: string; /** 这一段里模型又补取过的子区间（不另列） */ refetched?: { from: string; to: string }[]; options: string[] }
   | { kind: "featured"; key: string; picked: TrustObject[]; record?: TrustRecord; via: TrustFeatured["via"]; options: TrustObject[] }
   /** 排名 / 筛选只比较了有意义的样本：没比的有几个、为什么；可改成「包括没有{分子}的」 */
   | ({ kind: "sample"; key: string } & TrustSample);
@@ -380,9 +373,9 @@ export function assumptionsOf(calls: TrustCall[]): Assumption[] {
     // 照最终的日期写，说法按前面那个预设。日期不重叠的是另一次计算（真实复测 r7 q10：「上上周」写成 9/28–10/4，前面「上周」10/5–10/11
     // 那次的「按「上周（自然周）」」不能挪过来）——具体日期本来就不算替用户做的选择
     let arg = trust.period.arg;
-    // 模型按用户说的相对期间（「最近 30 天」）自己换算成了具体日期：照这次的日期写，说法按用户那种叫法（真实复测 r8 q3b）
-    if (!periodIsChoice(arg) && periodIsChoice(trust.period.saidAs)) arg = trust.period.saidAs;
-    if (!periodIsChoice(arg) && !trust.period.weekFixed && isObj(value.period)) {
+    // 模型按用户说的期间（「最近 30 天」「최근 30일」）自己换算成了具体日期：照这次的日期写，说法照用户原话（periodQuote，真实复测 r8 q3b）
+    const quote = !periodIsChoice(arg) && typeof trust.period.quote === "string" && trust.period.quote.trim() ? trust.period.quote.trim() : undefined;
+    if (!periodIsChoice(arg) && !quote && isObj(value.period)) {
       const name = value.metric?.name;
       const from = String(value.period.from ?? "");
       const to = String(value.period.to ?? "");
@@ -390,21 +383,22 @@ export function assumptionsOf(calls: TrustCall[]): Assumption[] {
       const before = all.slice(0, all.findIndex((m) => m.c === c)).reverse().find((m) => m.value?.metric?.name === name && m.trust && periodIsChoice(m.trust.period.arg) && overlaps(m.value?.period));
       if (before) arg = before.trust!.period.arg;
     }
-    if (trust.period.applies && (periodIsChoice(arg) || trust.period.weekFixed) && typeof arg === "string" && isObj(value.period)) {
+    if (trust.period.applies && (periodIsChoice(arg) || quote) && isObj(value.period)) {
+      const key = typeof arg === "string" ? arg : "dates";
       const today = typeof value.fetchedAt === "number" && typeof value.timezone === "string" ? dayIn(value.fetchedAt, value.timezone) : null;
       add(period, {
         kind: "period",
-        key: `period:${arg}:${value.period.from}:${value.period.to}`,
-        arg,
+        key: `period:${key}:${value.period.from}:${value.period.to}`,
+        arg: key,
         from: String(value.period.from),
         to: String(value.period.to),
         ...(typeof value.timezone === "string" ? { timezone: value.timezone } : {}),
         tzSource: trust.period.tzSource,
         weekStart: trust.period.weekStart,
-        ...(trust.period.weekFixed ? { weekFixed: true as const } : {}),
+        ...(quote ? { quote } : {}),
         ...(today ? { includesToday: String(value.period.to) >= today } : {}),
         ...(trust.period.clippedFrom ? { clippedFrom: trust.period.clippedFrom } : {}),
-        options: PERIOD_OPTIONS.filter((p) => p !== arg),
+        options: PERIOD_OPTIONS.filter((p) => p !== key),
       });
     }
   }

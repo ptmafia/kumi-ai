@@ -3,7 +3,7 @@
  * 「7 个在 2 以上」，实际 ROAS ≥ 2 的是 5 个）。纯函数：
  *   - countClaims：回答里的计数说法（个数 + 阈值 + 方向）；只认同时写了个数和阈值的，「2 个基本白干」「1 万以上的活动」都不算；
  *   - countMismatch：与这次运行的分组结果（compute_metric 的 rows）对不上的说法，以及按结果数出的个数（运行保护补一轮重写用）；
- *   - questionThresholds / valueRanking：compute_metric 的分组结果附按值从高到低的名单，问题里带阈值时附阈值上下的个数。
+ *   - valueRanking：compute_metric 的分组结果附按值从高到低的名单；模型声明了阈值（threshold 参数，审计 #128）时附满足它的个数与阈值上下的个数。
  * 边界宽松：「在 2 以上」按 ≥ 或 > 数出来对上任一个都算对，「低于 1」按 < 或 ≤ 同理——只抓数错的，不抓措辞。
  */
 /** 分组维度的值（server/ontology/metrics.ts 的 GroupValue） */
@@ -108,26 +108,6 @@ export function countMismatch(text: string, groups: GroupValues[]): { wrong: Cou
   return { wrong, facts };
 }
 
-const Q_THRESHOLDS: { re: RegExp; num: number; unit: number }[] = [
-  { re: new RegExp(String.raw`${ZH_PREFIX}\s*${NUM}`, "gu"), num: 2, unit: 3 },
-  { re: new RegExp(String.raw`${NUM}\s*${ZH_SUFFIX}`, "gu"), num: 1, unit: 2 },
-  { re: new RegExp(String.raw`\b${EN_DIR}\s+(?:a\s+)?(?:roas\s+(?:of\s+)?)?${NUM}`, "giu"), num: 2, unit: 3 },
-  { re: new RegExp(String.raw`${NUM}\s*${JA_SUFFIX}`, "gu"), num: 1, unit: 2 },
-];
-
-/** 问题里写的阈值（「ROAS 2 以上」「低于 1.5」「超过 1000」「above 2」）：按出现顺序、去重 */
-export function questionThresholds(text: string): number[] {
-  const t = String(text ?? "").normalize("NFKC");
-  const hits: { at: number; n: number }[] = [];
-  for (const q of Q_THRESHOLDS) {
-    for (const m of t.matchAll(q.re)) {
-      const n = numberOf(m[q.num]!, m[q.unit]);
-      if (n !== null) hits.push({ at: m.index!, n });
-    }
-  }
-  return [...new Set(hits.sort((a, b) => a.at - b.at).map((h) => h.n))];
-}
-
 /** 分组的显示名：每个维度的标题用「 · 」连起来 */
 export function groupLabel(group: Record<string, GroupValue> | undefined | null): string {
   return Object.values(group ?? {})
@@ -139,17 +119,26 @@ export function groupLabel(group: Record<string, GroupValue> | undefined | null)
 /** 名单最多列这么多行（40+ 个对象时不把结果撑得太大；阈值上下的个数仍按全部行数） */
 export const RANKING_LIMIT = 50;
 
-/** 分组结果按值从高到低的名单（有值的行 ≥ 2 才排）与阈值上下的个数（≥ 阈值 / < 阈值） */
+/** 阈值比较（与 shared/declared 的 THRESHOLD_CMPS 同一组取值） */
+export type RankThreshold = { cmp: "gt" | "gte" | "lt" | "lte" | "eq"; value: number };
+const CMP: Record<RankThreshold["cmp"], (a: number, b: number) => boolean> = { gt: (a, b) => a > b, gte: (a, b) => a >= b, lt: (a, b) => a < b, lte: (a, b) => a <= b, eq: (a, b) => a === b };
+
+/**
+ * 分组结果按值从高到低的名单（有值的行 ≥ 2 才排）；给了阈值（模型声明的 threshold）时附满足它的个数 matching 与阈值上下的个数（≥ 阈值 / < 阈值）。
+ * 不从问题文字里抽阈值（questionThresholds 只认中英日，已删）。
+ */
 export function valueRanking(
   rows: { group: Record<string, GroupValue>; value: number | null }[],
-  thresholds: number[],
-): { byValue: { group: string; value: number }[]; thresholdCounts?: { threshold: number; atOrAbove: number; below: number }[] } | null {
+  thresholds: RankThreshold[],
+): { byValue: { group: string; value: number }[]; thresholdCounts?: { threshold: number; cmp: RankThreshold["cmp"]; matching: number; atOrAbove: number; below: number }[] } | null {
   const valued = rows.filter((r): r is { group: Record<string, GroupValue>; value: number } => typeof r.value === "number" && Number.isFinite(r.value));
   if (valued.length < 2) return null;
   const sorted = [...valued].sort((a, b) => b.value - a.value);
   const values = sorted.map((r) => r.value);
   return {
     byValue: sorted.slice(0, RANKING_LIMIT).map((r) => ({ group: groupLabel(r.group), value: r.value })),
-    ...(thresholds.length ? { thresholdCounts: thresholds.map((t) => ({ threshold: t, atOrAbove: countIf(values, (v) => v >= t), below: countIf(values, (v) => v < t) })) } : {}),
+    ...(thresholds.length
+      ? { thresholdCounts: thresholds.map((t) => ({ threshold: t.value, cmp: t.cmp, matching: countIf(values, (v) => CMP[t.cmp](v, t.value)), atOrAbove: countIf(values, (v) => v >= t.value), below: countIf(values, (v) => v < t.value) })) }
+      : {}),
   };
 }

@@ -28,6 +28,7 @@ import { taskTitleTool } from "./task-title.ts";
 import { TASK_TITLE_TOOL, isFetchTool } from "../../shared/final-answer.ts";
 import { toolJson } from "../../shared/tool-json.ts";
 import { maskPersonalValues } from "../../shared/pii-text.ts";
+import { readMasks } from "../ontology/pii-columns.ts";
 import { noteTableRead } from "../ontology/grounding.ts";
 import { SKILL_RESULT_LIMITS, type KumiTool, type AgentToolResult, type ChordContext } from "./agent-types.ts";
 import { agentCfgOf } from "./agent-cfg.ts";
@@ -572,6 +573,15 @@ function appToolResult(raw: unknown, app: { ref: string; version: number }, spec
 }
 
 /** 与 runtime.ts:65 完全相同的包装，独立维护一份，见文件头注释。 */
+/**
+ * 读出来的表格交给模型前打码（门槛 I07，shared/pii-text.ts）：列名规则（快路）之外，再按决策服务 pii_columns 判的列打码
+ * （按表头 + 形状缓存；没答的列逐格按格式打码，server/ontology/pii-columns.ts readMasks）。
+ */
+async function maskTable(t: ToolContext, out: unknown, signal?: AbortSignal): Promise<unknown> {
+  const masks = await readMasks({ ctx: t.ctx, runId: t.runId, ...(signal ? { signal } : {}) }, out);
+  return maskPersonalValues(out, masks ? { masks } : {});
+}
+
 function textResult(value: unknown): AgentToolResult<Record<string, never>> {
   return {
     content: [
@@ -2912,7 +2922,7 @@ export async function compileTools(
         const out = await readAttachment(toolContext.ctx, toolContext.sessionId, params);
         // 全表数值列统计记到这次运行上：回答里的合计 / 平均由运行保护核对（稳定性审查 I2）
         noteTableRead(toolContext.runId, out);
-        return textResult(maskPersonalValues(out));
+        return textResult(await maskTable(toolContext, out, context.abortSignal));
       },
     };
     tools.push(readAttachmentTool);
@@ -2968,7 +2978,7 @@ export async function compileTools(
           access: await accessNow(toolContext, access),
         });
         noteTableRead(toolContext.runId, out);
-        return textResult(maskPersonalValues(out));
+        return textResult(await maskTable(toolContext, out, context.abortSignal));
       },
     };
     tools.push(readReferenceTool);
@@ -3048,7 +3058,7 @@ export async function compileTools(
           const out = await queryTableOf(a, h, params);
           // 统计结果（groups）里的数：回答里的合计 / 平均写的是它们也算对（稳定性审查 I2）
           noteTableRead(toolContext.runId, out);
-          return textResult(maskPersonalValues(out));
+          return textResult(await maskTable(toolContext, out, context.abortSignal));
         },
       };
       tools.push(queryTableTool);

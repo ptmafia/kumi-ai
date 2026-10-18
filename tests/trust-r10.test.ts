@@ -87,7 +87,7 @@ test("2. 自动对正后「我替你做了这些选择」两段时间都列（�
   const resolved = resolveCard(aligned, lookupOf("q10")).card;
   const calls: TrustCall[] = steps
     .filter((s) => s.name === "compute_metric")
-    .map((s) => ({ id: s.id, tool: s.name, args: s.args, result: s.text, details: { ...s.details, period: { ...s.details.period, saidAs: s.args.period.from === "2026-10-05" ? "last_week" : "week_before_last" } }, ok: true }));
+    .map((s) => ({ id: s.id, tool: s.name, args: s.args, result: s.text, details: { ...s.details, period: { ...s.details.period, quote: s.args.period.from === "2026-10-05" ? "上周" : "上上周" } }, ok: true }));
   calls.push({ id: card.id, tool: "show_card", args: card.args, result: "", details: { kind: "card", card: resolved }, ok: true });
   const periods = assumptionsOf(calls).filter((a) => a.kind === "period") as any[];
   assert.deepEqual(periods.map((p) => [p.from, p.to]).sort(), [["2026-09-28", "2026-10-04"], ["2026-10-05", "2026-10-11"]]);
@@ -129,15 +129,15 @@ test("r11 q9：指标卡逐个列了 7 个配色里的 5 个、又放了合计�
   assert.deepEqual(kpiBreakdownProblems(spec(only), lookup11("q9")), []);
 });
 
-test("r11 q7：「本周」传成了 10/12–10/18（结束日在今天之后）——截到今天；选择里按「本周」、写明原本写到哪天", async () => {
+test("r11 q7：「本周」传成了 10/12–10/18（结束日在今天之后）——截到今天；选择里按用户原话「本周」（periodQuote）、写明原本写到哪天", async () => {
   const step = R11.q7.steps.find((s) => s.name === "compute_metric" && /10-18/.test(JSON.stringify(s.args)))!;
   const value = json(step.text);
   // 截到今天之后的结果与 details（服务端截断的端到端用例在 trust-model-visible）
   const clipped = { ...value, period: { from: "2026-10-12", to: "2026-10-17" } };
-  const details = { ...step.details, period: { ...step.details.period, saidAs: "this_week", clippedFrom: "2026-10-18" } };
+  const details = { ...step.details, period: { ...step.details.period, quote: "本周", clippedFrom: "2026-10-18" } };
   const calls: TrustCall[] = [{ id: step.id, tool: "compute_metric", args: step.args, result: JSON.stringify(clipped), details, ok: true }];
   const p = assumptionsOf(calls).filter((a) => a.kind === "period") as any[];
-  assert.deepEqual(p.map((x) => [x.arg, x.from, x.to, x.clippedFrom]), [["this_week", "2026-10-12", "2026-10-17", "2026-10-18"]]);
+  assert.deepEqual(p.map((x) => [x.quote, x.from, x.to, x.clippedFrom]), [["本周", "2026-10-12", "2026-10-17", "2026-10-18"]]);
   const { turnAssumptions } = await import("../src/features/conversation/assumptionView.ts");
   const v = turnAssumptions([{ id: step.id, toolName: "compute_metric", args: step.args, result: JSON.stringify(clipped), details, status: "done" } as never], "zh");
   assert.match(v[0].why, /原本写到 10\/18，后面几天还没到，算到今天/);

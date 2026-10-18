@@ -1,6 +1,6 @@
 // 「N 个…在 X 以上 / 以下」这类计数的核对（门槛 H01-2：两个模型都把 618 的 10 个活动数错——ds「6 个在 2 以上、4 个不到 2」、
 // sonnet「7 个在 2 以上」，实际 ROAS ≥ 2 的是 5 个）：
-//   - compute_metric 的分组结果附按值从高到低的名单（byValue），问题里带阈值时附阈值上下的个数（thresholdCounts）；
+//   - compute_metric 的分组结果附按值从高到低的名单（byValue），模型声明了阈值（threshold 参数）时附满足的个数与阈值上下的个数（thresholdCounts）；
 //   - 运行保护核对回答里的计数说法与这次分组结果是否一致，不一致补一轮重写（count），提醒里给出按结果数出的个数。
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
@@ -49,18 +49,14 @@ test("计数对不对：≥ / > 与 < / ≤ 两种边界都认；对不上的给
   assert.equal(cc.countMismatch("整体是赚的，ROAS 2.34。", groups), null, "没有计数说法");
 });
 
-test("问题里的阈值；分组结果按值从高到低的名单与阈值上下的个数", () => {
-  assert.deepEqual(cc.questionThresholds("ROAS 2 以上的活动有几个"), [2]);
-  assert.deepEqual(cc.questionThresholds("哪些活动 ROAS 低于 1.5？花费超过 1000 的呢"), [1.5, 1000]);
-  assert.deepEqual(cc.questionThresholds("618 投得怎么样"), []);
-  assert.deepEqual(cc.questionThresholds("双 11 各渠道 ROAS（平台口径）"), []);
+test("分组结果按值从高到低的名单；模型声明的阈值（threshold）给满足的个数与阈值上下的个数", () => {
   const rows = ROAS618.map((v, i) => ({ group: { campaign: { id: `c${i}`, title: `活动 ${i + 1}` } }, value: v }));
   rows.push({ group: { campaign: { id: "cx", title: "没数据" } }, value: null as never });
-  const r = cc.valueRanking(rows as never, [2]);
+  const r = cc.valueRanking(rows as never, [{ cmp: "gte", value: 2 }]);
   assert.equal(r?.byValue.length, 10, "没有值的不排");
   assert.deepEqual(r?.byValue[0], { group: "活动 7", value: 3.5 });
   assert.deepEqual(r?.byValue.at(-1), { group: "活动 6", value: 0.9 });
-  assert.deepEqual(r?.thresholdCounts, [{ threshold: 2, atOrAbove: 5, below: 5 }]);
+  assert.deepEqual(r?.thresholdCounts, [{ threshold: 2, cmp: "gte", matching: 5, atOrAbove: 5, below: 5 }]);
   assert.equal(cc.valueRanking(rows.slice(0, 2) as never, [])?.byValue.length, 2);
   assert.equal(cc.valueRanking(rows.slice(0, 1) as never, []), null, "一行不用排");
 });

@@ -207,6 +207,8 @@ export type AgentConfig = {
   approvalTimeoutSeconds: number;
   autoApprove: string[];
   subAgentIds: string[];
+  /** Kumi 的思考等级是「自动」（WP21；只由 server/engine/kumi.ts 写进有效配置，不存库）：reasoningLevel 为 off，决策服务判成 deep 的运行升一档 */
+  reasoningAuto?: boolean;
   reasoningLevel:
     | "off"
     | "minimal"

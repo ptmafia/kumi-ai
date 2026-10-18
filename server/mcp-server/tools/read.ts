@@ -7,7 +7,7 @@ import { Actions } from "../../db/entities.ts";
 import { msg, translate, type Locale } from "../../../shared/i18n/index.ts";
 import { ontologyReadApi, resolveResult, metricResult, type MetricArgs } from "../../ontology/tools.ts";
 import { findMetric } from "../../ontology/metrics.ts";
-import { familyOf, resolveBasis, type BasisFamily } from "../../ontology/basis.ts";
+import { declaredBasis, familyOf, resolveBasis, type BasisFamily, type MemoryLike } from "../../ontology/basis.ts";
 import { metricTrustOf, newMetricTrace } from "../../ontology/trust.ts";
 import { metricExplainOf, assumptionsOf, type Assumption, type MetricExplain, type TrustFormula } from "../../../shared/ontology/trust.ts";
 import { searchCatalog, entryView } from "../../ontology/kumi-scope.ts";
@@ -238,26 +238,30 @@ export function progressText(lang: Locale, items: LiveProgressItem[]): string {
 }
 const progressSink = (c: ToolCall) => (items: LiveProgressItem[]) => c.progress(progressText(c.lang, items));
 
-/** 个人记忆里的偏好（开关关着就是空的） */
-async function memoryTexts(ctx: Context): Promise<string[]> {
-  try {
-    const { memoryActive, ownMemories } = await import("../../memory/store.ts");
-    const o = { workspaceId: ctx.workspaceId, userId: ctx.userId };
-    if (!(await memoryActive(o)).memory) return [];
-    return (await ownMemories(o)).map((m) => m.content);
-  } catch {
-    return [];
-  }
+/** 个人记忆里的偏好（带写入时的结构；开关关着就是空的） */
+async function memoryEntries(ctx: Context): Promise<MemoryLike[]> {
+  if (!ctx.userId) return [];
+  const { activeMemoryEntries } = await import("../../memory/store.ts");
+  return activeMemoryEntries({ workspaceId: ctx.workspaceId, userId: ctx.userId });
 }
 
 /**
- * 口径闸（与内部 basisGate 同判）：这个指标有多个口径，basis 参数、个人记忆里的偏好都没指明时，不算，返回 needs_choice。
- * 返回 null = 能算；否则选项。
+ * 口径闸（与内部 basisGate 同判，与语言无关）：这个指标有多个口径时，basis 参数（needs_choice 选项的 metric 或 value、口径全名，或 platform / ours）
+ * 确定性地对上族里的口径；没写时看个人记忆里的偏好；都没有就不算，返回 needs_choice。basis 对不上（「plataforma」这类按意思写的）返回 invalid，
+ * 列出能写的值——不当成「没指明」再问一次（审计 #80）。返回 null = 不是多口径指标。
  */
-export async function basisChoice(ctx: Context, rt: import("../../ontology/runtime.ts").OntologyRuntime, metricName: string, basis: string | undefined): Promise<{ family: BasisFamily; resolved: ReturnType<typeof resolveBasis> } | null> {
+export async function basisChoice(
+  ctx: Context,
+  rt: import("../../ontology/runtime.ts").OntologyRuntime,
+  metricName: string,
+  basis: unknown,
+): Promise<{ family: BasisFamily; resolved: ReturnType<typeof resolveBasis>; invalid?: string } | null> {
   const f = familyOf(rt, metricName);
   if (!f) return null;
-  const r = resolveBasis(rt, f, { text: basis ?? "", questions: [], memories: await memoryTexts(ctx) });
+  const given = basis !== undefined && basis !== null && basis !== "" && !(Array.isArray(basis) && !basis.length);
+  const d = given ? declaredBasis(f, basis) : null;
+  if (d && "code" in d) return { family: f, resolved: null, invalid: d.hint };
+  const r = resolveBasis(rt, f, { ...(d ? { declared: d.metrics } : {}), questions: [], memories: await memoryEntries(ctx) });
   return { family: f, resolved: r };
 }
 
@@ -285,7 +289,7 @@ export function assumptionText(lang: Locale, a: Assumption): { kind: string; tex
   if (a.kind === "period")
     return {
       kind: "period",
-      text: T(lang, msg("「{arg}」按 {from} 至 {to} 算"), { arg: a.arg, from: a.from, to: a.to }) + (a.timezone ? ` (${a.timezone})` : "") + (a.weekFixed ? T(lang, msg("（按自然周）")) : ""),
+      text: T(lang, msg("「{arg}」按 {from} 至 {to} 算"), { arg: a.quote ?? a.arg, from: a.from, to: a.to }) + (a.timezone ? ` (${a.timezone})` : ""),
       alternatives: a.options,
     };
   if (a.kind === "basis")
@@ -322,12 +326,15 @@ const computeMetric: McpTool = {
       period: periodSchema,
       groupBy: { type: "array", items: { type: "string" }, maxItems: 3, description: "Dimensions to group by (see the metric's dimensions in kumi_describe_ontology), e.g. platform, campaign, date" },
       grain: { type: "string", enum: ["day", "week", "month"], description: "Grain when grouping by date" },
-      filters: { type: "object", additionalProperties: true, description: 'Dimension filters, e.g. { "platform": "meta" } or { "campaign": "<oid from kumi_resolve_entity>" }' },
+      filters: { type: "object", additionalProperties: true, description: 'Dimension filters, e.g. { "platform": "meta" } or { "campaign": "<oid from kumi_resolve_entity>" }; { "featured": true } = only the featured item the team recorded' },
       compare: { type: "string", enum: ["previous_period", "counterpart"] },
       having: { type: "object", properties: { op: { type: "string", enum: [">", ">=", "<", "<="] }, value: { type: "number" } }, required: ["op", "value"], additionalProperties: false },
       order: { type: "string", enum: ["asc", "desc"] },
       limit: { type: "integer", minimum: 1, maximum: 100 },
-      basis: { type: "string", maxLength: 120, description: "Which definition to use when the metric has several (an option returned by needs_choice)" },
+      basis: {
+        anyOf: [{ type: "string", maxLength: 120 }, { type: "array", items: { type: "string", maxLength: 120 }, minItems: 1, maxItems: 4 }],
+        description: "Which definition to use when the metric has several: an option's metric (or value) returned by needs_choice, or \"platform\" / \"ours\"; an array for several definitions side by side (the first is computed, call again for the others). Other text is rejected with the valid values.",
+      },
       ontology: ontologyParam,
     },
     required: ["metric", "period"],
@@ -338,7 +345,7 @@ const computeMetric: McpTool = {
   scope: "kumi:read",
   data: true,
   async run(c) {
-    const a = c.args as MetricArgs & { basis?: string; ontology?: string };
+    const a = c.args as MetricArgs & { basis?: unknown; ontology?: string };
     const cat = await loadCatalog(c.ctx);
     const { rt } = await pickScope(c.ctx, cat, a.ontology, a.metric);
     let metricName: string;
@@ -360,6 +367,10 @@ const computeMetric: McpTool = {
     let basisTrust: import("../../../shared/ontology/trust.ts").TrustBasis | undefined;
     if (gate) {
       const r = gate.resolved;
+      if (gate.invalid) {
+        const options = gate.family.variants.map((v) => ({ value: v.label, metric: v.name, title: v.title }));
+        return result(c.lang, [gate.invalid, options.map((o) => `- ${o.metric} (${o.value})`).join("\n")], { status: "invalid_basis", options, metric: { name: metricName, term: gate.family.term } });
+      }
       if (!r) {
         const f = gate.family;
         const options = f.variants.map((v) => ({ value: v.label, metric: v.name, title: v.title, description: (v.description.split(/[。.!?！？\n]/)[0] ?? "").trim() }));
@@ -367,10 +378,8 @@ const computeMetric: McpTool = {
         const text = [question, options.map((o) => `- ${o.value}${o.description ? `: ${o.description}` : ""}`).join("\n"), T(c.lang, msg("把这个问题原样问用户；用户选了以后，带 basis（选项的名字）再调用一次。不要自己挑一个，也不要两个都算。"))];
         return result(c.lang, text, { status: "needs_choice", question, options, metric: { name: metricName, term: f.term } });
       }
-      const chosen = r.kind === "said" ? r.metrics : [r.metric];
-      if (r.kind === "said" && chosen.length > 1) {
-        // 两种口径都要：各算一次（调用方分开调），这次按第一个算并写明
-      }
+      // 两种口径都要：这次按第一个算，调用方再按其余的各调一次
+      const chosen = r.kind === "declared" ? r.metrics : [r.metric];
       params = { ...params, metric: chosen[0] };
       if (r.kind === "memory" || r.kind === "skipped" || r.kind === "nobody") {
         const v = gate.family.variants.find((x) => x.name === chosen[0]);
@@ -379,7 +388,7 @@ const computeMetric: McpTool = {
     }
     const trace = newMetricTrace();
     const out = await withLiveProgress(progressSink(c), () => metricResult(asUser(c.ctx), rt, params, { signal: c.signal, locale: c.lang, trace }));
-    const trust = metricTrustOf(rt, out.metric.name, trace.weekFixed ? "last_week" : (params.period as never), params.filters as Record<string, unknown> | undefined, trace, basisTrust);
+    const trust = metricTrustOf(rt, out.metric.name, params.period as never, params.filters as Record<string, unknown> | undefined, trace, basisTrust);
     const explainRaw = metricExplainOf(out, trust);
     const assumptions = assumptionsOf([{ tool: "compute_metric", args: params as Record<string, unknown>, result: JSON.stringify(out), details: trust, ok: true }]).map((x) => assumptionText(c.lang, x));
     const title = String(out.metric.title ?? out.metric.name);

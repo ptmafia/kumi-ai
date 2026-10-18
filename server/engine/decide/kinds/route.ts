@@ -1,5 +1,6 @@
 // 决策服务的一道题：这句话要想多深（设计 §3.4 的 route）。提交时问，和 ontology_pick / intent 合成一次请求。
-// 默认 shadow：只记录；接进 effort 升档要先过 WP21 的 A/B（deep ≥ 0.6 才升档，超时 / 拿不准按 normal）。
+// 默认 on（WP21 A/B 见 docs/product-review/stability-lang-wp21/report.md）：Kumi 思考等级「自动」时 deep ≥ 0.6 的运行升一档，
+// 超时 / 拿不准 / normal / fast 按原档（server/engine/run-config.ts autoEffortLevel、durable/kumi-run.ts）。KUMI_DECIDE_ROUTE=shadow|off 关掉。
 // 提问和评估集 run-decide.ts 是同一份（那里从这里引用），改了要重跑 E-decide-route。
 import type { ClassifierContext, ClassifierResult } from "@earendil-works/pi-ai";
 import type { DecisionKindSpec } from "../index.ts";

@@ -715,6 +715,8 @@ export type DurableRunInput = {
   /** 发给模型的这条消息（附件 / 引用块已拼好） */
   content: string | ({ type: "text"; text: string } | { type: "image"; data: string; mimeType: string })[];
   reasoningLevel: string;
+  /** Kumi 思考等级「自动」（WP21）：提交前按决策服务的 route 结论决定这次升不升档（run-config.ts autoEffortLevel） */
+  reasoningAuto?: boolean;
   compaction: { enabled: boolean; reserveTokens: number; keepRecentTokens: number };
   meter?: RunMeter;
   mention?: RunRecord["mention"];
@@ -991,6 +993,29 @@ export async function driveDurableRun(o: DurableRunInput): Promise<DurableRunRes
   }
 }
 
+/**
+ * 自动升档（WP21）：等 route 的结论（decideAtSubmit 按 500ms 预算收尾），deep 就把会话的推理深度改成 AUTO_DEEP_LEVEL。
+ * 记一个 span kumi.run.effort（route、结论、升到的档位、等了多久）与计数 auto_effort_total{level}；从不抛错（出错按原档）。
+ * 下一次运行开始时按那次的设置重新写（driveOnSession 的 configureModel 只在变了时写），不会把这次的升档带过去。
+ */
+async function applyAutoEffort(o: DurableRunInput, s: HostedSession, model: { provider: string; modelId: string }, c: typeof cc): Promise<void> {
+  const t0 = Date.now();
+  try {
+    const d = await o.tc.decisions!.get("route");
+    const { autoEffortLevel } = await import("../run-config.ts");
+    const level = autoEffortLevel(d);
+    if (level) await s.root.configure({ model: model as never, thinkingLevel: level as ModelThinkingLevel }, c);
+    const [{ inc }, { recordSpan, rootSpanId }] = await Promise.all([import("../../metrics.ts"), import("../telemetry.ts")]);
+    inc("auto_effort_total", { level: level ?? "off", route: d.status === "decided" ? String(d.value) : d.status });
+    recordSpan(
+      { workspaceId: o.ctx.workspaceId, runId: o.runId },
+      { parentId: rootSpanId(o.runId), name: "kumi.run.effort", attributes: { route: d.status === "decided" ? String(d.value) : d.status, mode: d.mode, p: d.p ?? 0, level: level ?? "off", waitMs: Date.now() - t0 }, startedAt: t0, endedAt: Date.now() },
+    );
+  } catch (e) {
+    warn("自动升档没生效，按原档", e);
+  }
+}
+
 async function driveOnSession(o: DurableRunInput, s: HostedSession, provider: Resource | null): Promise<DurableRunResult> {
   const { ctx, runId, sessionId, agent, tc } = o;
   const cfg = agent.data;
@@ -1150,6 +1175,9 @@ async function driveOnSession(o: DurableRunInput, s: HostedSession, provider: Re
       else if (fast) wm.params.patch(providerSid, { prefill: fastPrefill(fast) });
       // 边想边取（server/engine/prefetch.ts）：上面都没代答时，模型第一轮还在想，按这句话推测要取的数先在后台取起来（只读；不等它）
       else void import("../prefetch.ts").then((m) => m.startSpeculation(rec, o.content, new Set(initial.map((t) => t.name)))).catch((e) => warn("推测取数没发起", e));
+      // 自动升档（WP21）：思考等级「自动」、没有系统代答（快速通道 / 今天 / 先接后答都不等）时，等 route 的结论（从发起算最多 500ms，
+      // 和上面的 ontologyPick 同时在等，通常已经到了）；判成 deep 就把这次运行升到 AUTO_DEEP_LEVEL，其余按原档
+      if (o.reasoningAuto && level === "off" && !today && !connect && !fast && rec.tc.decisions) await startupStep("autoEffort", () => applyAutoEffort(o, s, model, cc));
       const sub = await startupStep("submit", () => s.submit({ content: o.content as never, runId, requestId }, prelude)).catch((e) => {
         markPlaced(false);
         throw e;

@@ -3,6 +3,7 @@
  * 只做确定性的识别，不调模型：千分位、货币符号、百分比、括号负数、全角数字；常见日期写法；邮箱、网址、UTM、点击 ID、
  * 币种代码、时区、电话、真假。画像（profile.ts）按列汇总这些结果，映射建议（column-map.ts）用它判断类型对不对得上。
  */
+import { isPhoneNumber, nationalIdOf } from "../../pii-formats.ts";
 import { CURRENCY_PREFIX, CURRENCY_SUFFIX, inferDecimal, isTotalLabel, parseDecimal, type ColumnDecimal, type Decimal } from "../../locale-numbers.ts";
 
 export type { ColumnDecimal, Decimal };
@@ -180,15 +181,12 @@ export function parseDateLike(v: Cell, o: { monthFirst?: boolean; allowSerial?: 
 
 // ---------------------------------------------------------------- 格式标签
 
-export type FormatTag = "email" | "url" | "utm" | "click_id" | "currency_code" | "timezone" | "phone";
+export type FormatTag = "email" | "url" | "utm" | "click_id" | "currency_code" | "timezone" | "phone" | "national_id";
 
 const EMAIL = /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i;
 const URL_RE = /^https?:\/\/[^\s]+$/i;
 const UTM = /(?:^|[?&])utm_(?:source|medium|campaign|content|term|id)=/i;
 const CLICK_ID = /^(?:fb\.\d\.\d{10,}\.[\w-]+|(?:Cj0|EAIa|CjwK)[\w-]{20,}|IwAR[\w-]{20,})$/;
-const CN_MOBILE = /^(?:\+?86)?1[3-9]\d{9}$/;
-const JP_PHONE = /^0\d{1,4}-\d{1,4}-\d{3,4}$/;
-const INTL_PHONE = /^\+\d[\d\s-]{6,18}$/;
 
 let currencyCodes: Set<string> | null = null;
 let timeZones: Set<string> | null = null;
@@ -203,8 +201,11 @@ const intlValues = (key: string): string[] => {
 const isCurrencyCode = (s: string) => (currencyCodes ??= new Set([...intlValues("currency"), "CNY", "USD", "JPY", "EUR", "GBP", "HKD", "TWD", "KRW", "SGD", "AUD", "CAD"])).has(s);
 const isTimeZone = (s: string) => (timeZones ??= new Set([...intlValues("timeZone"), "UTC", "Etc/UTC"])).has(s);
 
-/** 一个文字值的格式标签（没有返回 null） */
-export function formatOf(v: Cell): FormatTag | null {
+/**
+ * 一个文字值的格式标签（没有返回 null）。电话、证件号按值的结构认（shared/pii-formats.ts：libphonenumber 与校验位，和语言无关）；
+ * region 是工作空间所在地区（ISO 两位），本地写法的电话先按它认。
+ */
+export function formatOf(v: Cell, o: { region?: string } = {}): FormatTag | null {
   if (typeof v !== "string") return null;
   const s = v.trim();
   if (!s) return null;
@@ -214,8 +215,13 @@ export function formatOf(v: Cell): FormatTag | null {
   if (CLICK_ID.test(s)) return "click_id";
   if (/^[A-Z]{3}$/.test(s) && isCurrencyCode(s)) return "currency_code";
   if (/^[A-Za-z_]+\/[A-Za-z_\-+0-9/]+$/.test(s) && isTimeZone(s)) return "timezone";
-  const compact = s.replace(/[\s()-]/g, "");
-  if (CN_MOBILE.test(compact) || JP_PHONE.test(s) || INTL_PHONE.test(s)) return "phone";
+  if (/\d/.test(s)) {
+    // 带分隔的证件号、16–18 位的证件号先认；不带分隔的 11 / 13 位数字先当电话（大陆手机号也可能碰巧合 CPF 的校验位）
+    const id = nationalIdOf(s);
+    if (id && (id === "cn_id" || id === "id_nik" || /[.-]/.test(s))) return "national_id";
+    if (isPhoneNumber(s, o.region)) return "phone";
+    if (id) return "national_id";
+  }
   return null;
 }
 

@@ -3,7 +3,7 @@
  * 不调真实模型：分类器换成假的（_setIntentClassifierForTests），Key 的那条用本地假 OpenRouter（/systemone）。三库都跑：
  *   - 纯函数：请求写法（与评估 v2 同一写法）、什么时候问、候选、结论怎么改 relevant；
  *   - 命中 → 只提示那一个；拿不准 / 超时 / 出错 → 照旧用关键词；几个都可能 → 提问卡；开关 KUMI_JEV_PICK=off、点名说中、接着问都不问；
- *   - 并行：发起后过了一段别的启动工作再等，等的时间接近 0；超时最多等到预算（600ms）；
+ *   - 并行：发起后过了一段别的启动工作再等，等的时间接近 0；超时最多等到预算（900ms）；
  *   - 端到端：隐藏提示写判断出的场景；计量一行（来源 intent、按 Jev 目录价折积分）；运行追踪一个 span（超时标 error）；
  *   - 平台托管：请求带平台 Key、发到 OpenRouter 的 /systemone、模型 typesafe/jev-1.14；上游回显 Key 的错误不进 span、日志、控制台。
  */
@@ -287,7 +287,7 @@ test("出错 / 没有分类器 → 交给主模型，候选按关键词命中", 
   }
 });
 
-test("超时：最多等到 600ms 预算，之后交给主模型", async () => {
+test("超时：最多等到 900ms 预算，之后交给主模型", async () => {
   fakeAnswer = { probs: { p618: 0.99 }, delayMs: 3000 };
   const tc = fakeTc("大促一共花了多少");
   const t0 = performance.now();
@@ -507,7 +507,7 @@ test("端到端：超时 → span 标 error、不计量；不用超时的结论�
   const spans = await spansOf(runId2, "kumi.decide.ontology_pick");
   assert.equal(spans.length, 1);
   assert.equal(spans[0].status, "error");
-  assert.match(String(spans[0].error), /超过 600ms，交给主模型/);
+  assert.match(String(spans[0].error), /超过 900ms，交给主模型/);
   assert.equal(JSON.parse(spans[0].attributes).status, "timeout");
   assert.equal((await repo(UsageEvents).find({ where: { runId: runId2, source: "intent" } })).length, 0);
   const hint = hintOf();

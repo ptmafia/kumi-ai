@@ -161,7 +161,7 @@ const ALL_GOOD: Fake = { choice: { ontology: { d11: 0.93, p618: 0.04, [NO_ONTOLO
 
 test("注册表：六道题齐全、预算与阈值按设计 §3.4、每道题写明评估集", () => {
   assert.deepEqual([...decide.DECISION_KINDS], ["ontology_pick", "intent", "route", "leak", "pii_columns", "copy_absolute"]);
-  const budget = { ontology_pick: 600, intent: 600, route: 500, leak: 600, pii_columns: 1500, copy_absolute: 600 };
+  const budget = { ontology_pick: 900, intent: 600, route: 500, leak: 600, pii_columns: 1500, copy_absolute: 600 };
   for (const k of decide.DECISION_KINDS) {
     const spec = decide.KINDS[k];
     assert.equal(spec.id, k);
@@ -326,14 +326,14 @@ test("合问时预算更短的题到点先返回 timeout，结果晚到也不再
   assert.equal(h.get("route")!.result?.status, "timeout", "结果晚到也不改");
 });
 
-test("提交时：都超过预算 → timeout（最多等到 600ms）；出错、抛错 → error；拿不准 → unsure（带概率）", async () => {
+test("提交时：都超过预算 → timeout（各按各的预算：选本体 900ms、意图 600ms、route 500ms）；出错、抛错 → error；拿不准 → unsure（带概率）", async () => {
   fakeAnswer = { ...ALL_GOOD, delayMs: 3000 };
   const t0 = performance.now();
   const d = decide.decideAtSubmit(scope(), submitInput("光棍节"));
   const all = await Promise.all([d.get("ontology_pick"), d.get("intent"), d.get("route")]);
   const ms = performance.now() - t0;
   assert.deepEqual(all.map((x) => x.status), ["timeout", "timeout", "timeout"]);
-  assert.ok(ms >= 550 && ms < 750, `等了 ${Math.round(ms)}ms`);
+  assert.ok(ms >= 850 && ms < 1050, `等了 ${Math.round(ms)}ms`);
 
   fakeAnswer = { ...ALL_GOOD, stop: "error" };
   const e = decide.decideAtSubmit(scope(), submitInput("光棍节"));

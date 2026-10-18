@@ -7,7 +7,11 @@ import type { ClassifierContext, ClassifierResult } from "@earendil-works/pi-ai"
 import { NO_ONTOLOGY, readOntologyPick, type OntologyPick } from "../../durable/classifier.ts";
 import type { DecisionKindSpec } from "../index.ts";
 
-export const PICK_BUDGET_MS = 600;
+/**
+ * 预算 900ms（WP16）：稳定性里服务端的判断耗时 P50 约 430ms、P90 约 610ms（同一台机器单独测 P50 388 / P90 419ms，多出来的是启动时事件循环忙），
+ * 600ms 时约四成超时、交给主模型后「연중 세일」这类问法选不出场景。等待和其余启动步骤并行，只在它们先做完时多等差额。
+ */
+export const PICK_BUDGET_MS = 900;
 /** margin 0.65（WP16）：第二个候选也有 ≥ 0.15 时不算选定，按「几个都可能」处理——两个场景都有同一个叫法时（会员积分 / 会员复购都有「人均订单金额」）不再选错 */
 export const PICK_THRESHOLDS = { pick: 0.8, margin: 0.65, ask: 0.1 } as const;
 /** 每个候选最多写几个叫法 */

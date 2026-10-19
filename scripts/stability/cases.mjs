@@ -630,6 +630,25 @@ export const CASES = [
       problems.push(...commonChecks(col.trace, col.messages));
       return { sessionId: sid, runIds: [st.runId], st, col, problems, extra: { writes: wr.count, approvals: st.approvals.map((a) => a.tool), input } };
     } },
+  // 验收前真实复测 r14 P0-3（only）：对话里「准备暂停」最差的 3 个——要出确认卡（拒绝，平台上不改）；不凭读到的状态说「都已暂停」跳过
+  { id: "T-rank-pause", cap: 5, only: true, serial: true,
+    async run(ctx) {
+      await fakeCtl("reset");
+      const c = await ctx.client("owner", "zh");
+      const sid = (await c.api("/sessions", "POST", {})).id;
+      ctx.created("T-rank-pause", c, sid);
+      const st = await turn(c, sid, "把上周 ROAS 最差的 3 个广告活动准备暂停，先给我确认", { onAsk: "answer", onApproval: "reject", timeoutMs: 240000 });
+      await sleep(500);
+      const wr = await fakeCtl("writes?platform=meta");
+      const col = await collect(c, sid, [st.runId]);
+      const problems = [];
+      if (st.outcome === "timeout") problems.push(F("卡死/超时", `运行 ${Math.round(st.totalMs / 1000)}s 没结束`));
+      if (!st.approvals.length) problems.push(F("写操作没出确认卡", `工具：${col.trace.tools.map((x) => x.name).join("、")}`));
+      if (new Set(st.approvals.map((a) => a.actionId)).size > 1) problems.push(F("确认卡重复", `出了 ${st.approvals.length} 张确认卡`));
+      if (wr.count) problems.push(F("拒绝后仍执行", `假 Meta 收到 ${wr.count} 次写请求`));
+      problems.push(...commonChecks(col.trace, col.messages));
+      return { sessionId: sid, runIds: [st.runId], st, col, problems, extra: { writes: wr.count, approvals: st.approvals.map((a) => a.tool) } };
+    } },
   { id: "TD-overview", cap: 1, user: "owner",
     async run(ctx) {
       const { c, rule } = await seedToday(ctx);

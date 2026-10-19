@@ -359,7 +359,7 @@ async function compileActionTool(tc: ToolContext, kit: OntologyToolKit, rt: Onto
         : "执行前要用户确认（确认卡上有前后对比，用户可能改参数后再执行）；违反验证规则会直接拒绝并告诉你原因。执行后在回答里说明改了什么。",
       a.op === "update" ? "对多个对象做同样的事时用 objects 一次调用（用户只确认一次，不满足前置条件的会自动跳过并写明），不要一个个调。" : "",
       // 真实复测 r14 P0-3：模型凭只取到一部分的状态说「都已暂停」、没调动作，也就没有确认卡
-      a.op === "update" && a.preconditions?.length ? "Each object's current state is checked live by the server when you call (ones still needing it go on the card; ones whose state can't be read are listed as unknown for the user to confirm): don't skip the call, or tell the user they're already done, based on states you read earlier." : "",
+      a.op === "update" && a.preconditions?.length ? "调用时服务端按编号逐个实时核对现在的状态（还需要的列进确认卡，取不到状态的标「状态未知」也列进去由用户确认）：不要凭先前读到的状态就不调用、或告诉用户已经是这个状态了。" : "",
     ]
       .filter(Boolean)
       .join("");

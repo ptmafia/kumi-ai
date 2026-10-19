@@ -198,7 +198,7 @@ test("r14 P0-3：批量暂停时这次取不到状态——不跳过、不拒绝
     const w = await app.waitRun(runId, (r) => r.status === "awaiting_approval" || r.status !== "running");
     assert.equal(w.status, "awaiting_approval", JSON.stringify(w).slice(0, 1200));
     const desc = String(seen[0].toolDefs.find((t: any) => (t.function?.name ?? t.name) === "onto_pause_campaign")?.function?.description ?? "");
-    assert.match(desc, /checked live/, "工具说明：服务端执行前按编号实时核对");
+    assert.match(desc, /按编号逐个实时核对/, "工具说明：服务端执行前按编号实时核对");
     const batch = w.actions[0].preview.data.ontologyAction.batch;
     assert.deepEqual(batch.objects.map((x: any) => x.oid), three, JSON.stringify(batch));
     assert.ok(batch.objects.every((x: any) => x.unknown === true), JSON.stringify(batch.objects));

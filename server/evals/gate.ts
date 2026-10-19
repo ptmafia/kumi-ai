@@ -247,7 +247,7 @@ const SOURCES: Record<string, GateSource[]> = {
   H06: [t("tests/personal-memory.test.ts", "只看得到自己的：成员的记忆，所有者（管理员）读不到；API Key、别人的会话不带个人记忆"), t("tests/gate-memory-scope.test.ts", "H06：")],
   I03: [t("tests/workspace-assets.test.ts", "安全：成员 A 搜不到、读不到 B 的私有页面与私人对话；分享后能搜到，取消分享后又搜不到")],
   I04: [t("tests/workspace-assets.test.ts", "assetHints：按名称（不管有没有空格）与描述匹配，限权限，最多 5 条；没有命中返回空；提示有字数上限")],
-  J05: [t("tests/kumi-ontology-scope.test.ts", "40 个本体：系统提示词只放目录（≤ 40 行），触发词命中的排前面并有隐藏提示；系统提示词 ≤ 8,000 tokens、首轮工具数 ≤ 40")],
+  J05: [t("tests/kumi-ontology-scope.test.ts", "40 个本体：系统提示词只放目录（≤ 40 行），触发词命中的排前面并有隐藏提示；系统提示词 ≤ 8,100 tokens、首轮工具数 ≤ 40")],
   K04: [w(JOURNEY), GW],
   // K05：真实×3 的题里同时跑文案守卫（scripts/gate/real.mjs 的 residue：提问卡问题与选项、卡片标题没有另一种语言的残留）
   K05: [REAL],

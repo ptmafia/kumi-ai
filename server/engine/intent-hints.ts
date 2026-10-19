@@ -54,9 +54,11 @@ export async function kumiTurnHintBody(runId: string, text: string): Promise<str
   const { connectPlanOf } = await import("./connect-first.ts");
   const prefilled = !!fastPlanOf(runId) || !!connectPlanOf(runId);
   const intent = await submitIntent(tc, { wait: !prefilled });
-  // 常驻的「已接 / 未接平台」：Kumi 自己的对话、不在搭建里时每条都带（审计 #46）；问到没接的平台怎么答写在这一行里，由模型按整句话判断
+  // 常驻的「已接 / 未接平台」（审计 #46）：Kumi 自己的对话、不在搭建里时带；问到没接的平台怎么答写在这一行里，由模型按整句话判断。
+  // 意图判断有把握地判成别的事、话里又没点名任何平台时省掉（稳定性对照：「双 11 的花费」这类问法带上它会多查一次本体、首字变慢）；
+  // 拿不准 / 超时 / 关着、点名了平台、要接平台 / 接数据 / 模糊的愿望时都带
   const status = kumi && !activeBuild(tc.build) ? await platformStatus(tc) : null;
-  if (status) parts.push(platformStatusLine(status));
+  if (status && platformLineWanted(userText, intent)) parts.push(platformStatusLine(status));
   // 问到还没接入的平台（按专名认，任何语言写法一样；意图判断判成「不是在要数」时不算）：先说清缺什么、怎么补，不要先问场景或口径（门槛 C02）
   const missing = await missingNamed(tc, userText, intent);
   // 记进这次运行，回答下面由服务端固定写一行「X 的数据还没接入」并给「连接 X / 上传表格」（不检查模型写了什么）
@@ -187,6 +189,12 @@ export async function kumiTurnHintBody(runId: string, text: string): Promise<str
 
 // i18n-ignore：给模型看的提示
 const TODAY_INTENT_HINT = "这一条问的是今天有什么要注意、今天怎么样：先调用 today_brief（首页「今天」上同一份结果），照它的 sentence 和数字回答，不要为这句话从头重算；items 为空就说今天取到的数据里没有需要注意的变化；用户要深入某一条时再调别的工具。";
+
+/** 这条消息带不带常驻的「已接 / 未接平台」一行：点名了平台、意图判断没把握，或判成要接平台 / 接数据 / 模糊的愿望 */
+export function platformLineWanted(text: string, intent: IntentNow | null): boolean {
+  if (!intent || namedPlatforms(text).length) return true;
+  return intent.value.startsWith("connect_platform:") || intent.value === "build:integration" || intent.value === "wish";
+}
 
 /** 意图判断的搭建类别 → 搭建种类（build:app 不判，见 kinds/intent.ts） */
 const INTENT_BUILD: Record<string, SessionBuildKind> = { "build:agent": "agent", "build:integration": "integration", "build:ontology": "ontology", "build:app": "app" };

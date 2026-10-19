@@ -113,14 +113,20 @@ test("意图的种类：中英日快路优先；没命中看意图判断；意�
 
 // ---------------------------------------------------------------- 端到端（假意图判断 + 脚本模型）
 
-test("西语的 meta（目标）：不代答接入、不给「连接 Meta」；常驻信息里写着哪些平台没接（审计 #18 #46 #108）", async () => {
+test("西语的 meta（目标）：不代答接入、不给「连接 Meta」；常驻信息：点名了平台或意图判断没把握时带，有把握地判成问数又没点名平台时省掉（审计 #18 #46 #108）", async () => {
   const q = "¿Vamos bien con la meta de ROAS?";
   intent.set(q, { ask_data: 0.97 });
   const r = await say(q);
   assert.ok(kumiCalls.length > 0, "交给主模型（没有代答 start_build）");
   assert.deepEqual(r.offers, []);
-  assert.match(r.hint, /数据平台的接入状态/);
-  assert.match(r.hint, /还没接：[^。]*Meta/);
+  assert.doesNotMatch(r.hint, /数据平台的接入状态/, "问数、没点名平台：省掉");
+  // 意图判断没答（拿不准）：带上，由模型按整句话判断
+  const u = await say("¿Y la meta del trimestre?");
+  assert.match(u.hint, /数据平台的接入状态/);
+  assert.match(u.hint, /还没接：[^。]*Meta/);
+  // 点名了平台：带上
+  intent.set("¿Cuánto gastamos en TikTok?", { ask_data: 0.97 });
+  assert.match((await say("¿Cuánto gastamos en TikTok?")).hint, /数据平台的接入状态/);
 });
 
 test("韩语 / 西语问到没接的平台：回答下面给「X 的数据还没接入 · 连接 X」，隐藏提示写明缺什么；判成问定义时不给（审计 #46）", async () => {

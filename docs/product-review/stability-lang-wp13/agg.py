@@ -5,10 +5,10 @@ D = sys.argv[1]
 SIDES = ["base", "aa", "branch"]
 def load(side):
     rs = []
-    for p in sorted(glob.glob(os.path.join(D, f"{side}-r*.jsonl"))):
+    for p in sorted(glob.glob(os.path.join(D, f"{side}-[rd][0-9].jsonl"))):
         rs += [json.loads(l) for l in open(p) if l.strip()]
     return rs
-data = {s: load(s) for s in SIDES if glob.glob(os.path.join(D, f"{s}-r*.jsonl"))}
+data = {s: load(s) for s in SIDES if glob.glob(os.path.join(D, f"{s}-[rd][0-9].jsonl"))}
 def pct(xs, q):
     xs = sorted(x for x in xs if x is not None)
     if not xs: return None

@@ -3,7 +3,7 @@
 //
 // 快路（不问）：关键词命中的场景都被用户点名说中（sceneNamed：名称、标识或别的场景里没有的触发词）——命中即确定，照旧按关键词提示。
 // 什么时候问：Kumi 的目录模式（场景多于一个）、新发的一条消息（不是续跑、子运行、被 @ 的 Agent）、不在搭建里、这句话不是明确要搭建、
-//   这次对话还没在用某个场景。候选最多 12 个（关键词命中的在前，再按目录顺序），说明用英文、名称保留原文（server/ontology/candidate-en.ts）。
+//   这次对话还没在用某个场景。候选最多 12 个（关键词命中的在前，再按目录顺序），说明用英文、名称保留原文（server/ontology/candidate-en.ts：取本体发布后按版本存的多语言叫法）。
 // 什么时候发：目录一算出来（compileTools 里 prepareKumiCatalog 之后）就和提交时的 intent 合成一次请求发出（route 另一个请求同时发；server/engine/decide/submit.ts），
 //   和其余启动步骤并行；提交第一条消息前（kumi-run 的 ontologyPick 步骤）才等结果。
 // 结果怎么用（只改 tc.ontologyCatalog.relevant 与 <ontology_hint>，不替模型做决定）：
@@ -19,7 +19,7 @@ import { PICK_BUDGET_MS, type PickCandidate, type PickInput } from "../engine/de
 import type { ToolContext } from "../engine/tools.ts";
 import type { RankedEntry } from "./kumi-scope.ts";
 import { candidateScenes, sceneNamed } from "./scene-ask.ts";
-import { candidateEn, ensureCandidateEn } from "./candidate-en.ts";
+import { candidateEn } from "./candidate-en.ts";
 
 export { PICK_BUDGET_MS, PICK_THRESHOLDS, ontologyPickPrompt, coversOf } from "../engine/decide/kinds/ontology-pick.ts";
 export const PICK_MAX_CANDIDATES = 12;
@@ -123,15 +123,11 @@ export function ontologyPickRequest(tc: ToolContext): OntologyPickRequest | null
   };
 }
 
-/** 发起后挂到目录上（settleOntologyPick 读）；有分类器的工作空间后台把还没有英文写法的候选译好（这次照用原文，之后的消息用英文） */
+/** 发起后挂到目录上（settleOntologyPick 读） */
 export function attachOntologyPick(tc: ToolContext, req: OntologyPickRequest, handle: DecisionHandle<OntologyPick>): void {
   const cat = tc.ontologyCatalog;
   if (!cat) return;
   cat.pick = { candidates: req.candidates, keyword: req.keyword, handle };
-  const cfg = tc.effectiveCfg as { providerId?: string; model?: string } | undefined;
-  void handle.done.then((d) => {
-    if (d.status !== "unavailable" && d.status !== "off" && d.status !== "skipped") ensureCandidateEn(tc.ctx, cfg?.providerId, cfg?.model, req.candidates);
-  });
 }
 
 /**

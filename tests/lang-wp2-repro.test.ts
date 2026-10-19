@@ -9,6 +9,7 @@ import { gateTraceOf, replyLanguage, REPLY_LANGS, type ReplyLang } from "../shar
 import { WP5_CHECKERS } from "./lang-wp5-checkers.ts";
 import { WP12_CHECKERS } from "./lang-wp12-checkers.ts";
 import { WP9_CHECKERS } from "./lang-wp9-checkers.ts";
+import { WP16_CHECKERS } from "./lang-wp16-checkers.ts";
 import { WP18_CHECKERS } from "./lang-wp18-checkers.ts";
 import { WP17_CHECKERS } from "./lang-wp17-checkers.ts";
 import { createElement as h } from "react";
@@ -84,6 +85,8 @@ const CHECKERS: Record<string, (c: Record<string, unknown>) => string[] | Promis
   ...WP12_CHECKERS,
   // WP9 · #19 #77 #78 #79：场景闸看结构（期间预设、意图判断的结论、basisAsset、场景 kind）
   ...WP9_CHECKERS,
+  // WP16 · #90 #151：场景选择拿不准交给主模型、删掉英日→中文词表
+  ...WP16_CHECKERS,
   // WP18 · #74 #91 #143 #144：检索只作排序（往期对话自动注入的门槛、整词切分、背景条数、目录只认 id / 标识）
   ...WP18_CHECKERS,
   // WP17 · #41 #58 #60 #61 #99 #101 #114 #138：本体结构标记（excludeFromStats、role、kind、from/to、perspective）与多语言叫法

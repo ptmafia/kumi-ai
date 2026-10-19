@@ -1,0 +1,234 @@
+{
+ "variant": "jev",
+ "cand": "orig",
+ "when": "2026-10-18T17:10:16.231Z",
+ "n": 1174,
+ "usd": 0.1104,
+ "langs": {
+  "zh": {
+   "pick": {
+    "n": 80,
+    "acc": 76.3,
+    "undecided": 14,
+    "wrong": 3,
+    "e2e": 77.5,
+    "gate": {
+     "acc70": true,
+     "dropVsOrig10": true,
+     "wrongLe2": false,
+     "e2e85": false
+    }
+   }
+  },
+  "en": {
+   "pick": {
+    "n": 80,
+    "acc": 75,
+    "undecided": 16,
+    "wrong": 2,
+    "e2e": 77.5,
+    "gate": {
+     "acc70": true,
+     "dropVsOrig10": true,
+     "wrongLe2": true,
+     "e2e85": false
+    }
+   }
+  },
+  "ja": {
+   "pick": {
+    "n": 79,
+    "acc": 73.4,
+    "undecided": 16,
+    "wrong": 2,
+    "e2e": 77.2,
+    "gate": {
+     "acc70": true,
+     "dropVsOrig10": true,
+     "wrongLe2": true,
+     "e2e85": false
+    }
+   }
+  },
+  "ko": {
+   "pick": {
+    "n": 79,
+    "acc": 72.2,
+    "undecided": 17,
+    "wrong": 2,
+    "e2e": 73.4,
+    "gate": {
+     "acc70": true,
+     "dropVsOrig10": true,
+     "wrongLe2": true,
+     "e2e85": false
+    }
+   }
+  },
+  "es": {
+   "pick": {
+    "n": 76,
+    "acc": 69.7,
+    "undecided": 18,
+    "wrong": 2,
+    "e2e": 73.7,
+    "gate": {
+     "acc70": false,
+     "dropVsOrig10": false,
+     "wrongLe2": true,
+     "e2e85": false
+    }
+   }
+  },
+  "de": {
+   "pick": {
+    "n": 80,
+    "acc": 80,
+    "undecided": 10,
+    "wrong": 1,
+    "e2e": 82.5,
+    "gate": {
+     "acc70": true,
+     "dropVsOrig10": true,
+     "wrongLe2": true,
+     "e2e85": false
+    }
+   }
+  },
+  "fr": {
+   "pick": {
+    "n": 79,
+    "acc": 70.9,
+    "undecided": 17,
+    "wrong": 4,
+    "e2e": 70.9,
+    "gate": {
+     "acc70": true,
+     "dropVsOrig10": true,
+     "wrongLe2": false,
+     "e2e85": false
+    }
+   }
+  },
+  "pt-BR": {
+   "pick": {
+    "n": 77,
+    "acc": 68.8,
+    "undecided": 20,
+    "wrong": 3,
+    "e2e": 70.1,
+    "gate": {
+     "acc70": false,
+     "dropVsOrig10": false,
+     "wrongLe2": false,
+     "e2e85": false
+    }
+   }
+  },
+  "th": {
+   "pick": {
+    "n": 74,
+    "acc": 70.3,
+    "undecided": 14,
+    "wrong": 2,
+    "e2e": 70.3,
+    "gate": {
+     "acc70": true,
+     "dropVsOrig10": true,
+     "wrongLe2": true,
+     "e2e85": false
+    }
+   }
+  },
+  "vi": {
+   "pick": {
+    "n": 77,
+    "acc": 70.1,
+    "undecided": 16,
+    "wrong": 3,
+    "e2e": 71.4,
+    "gate": {
+     "acc70": true,
+     "dropVsOrig10": true,
+     "wrongLe2": false,
+     "e2e85": false
+    }
+   }
+  },
+  "id": {
+   "pick": {
+    "n": 77,
+    "acc": 68.8,
+    "undecided": 17,
+    "wrong": 2,
+    "e2e": 72.7,
+    "gate": {
+     "acc70": false,
+     "dropVsOrig10": false,
+     "wrongLe2": true,
+     "e2e85": false
+    }
+   }
+  },
+  "zh-en": {
+   "pick": {
+    "n": 80,
+    "acc": 75,
+    "undecided": 14,
+    "wrong": 3,
+    "e2e": 78.8,
+    "gate": {
+     "acc70": true,
+     "dropVsOrig10": true,
+     "wrongLe2": false,
+     "e2e85": false
+    }
+   }
+  },
+  "ja-en": {
+   "pick": {
+    "n": 76,
+    "acc": 76.3,
+    "undecided": 15,
+    "wrong": 1,
+    "e2e": 76.3,
+    "gate": {
+     "acc70": true,
+     "dropVsOrig10": true,
+     "wrongLe2": true,
+     "e2e85": false
+    }
+   }
+  },
+  "ko-en": {
+   "pick": {
+    "n": 80,
+    "acc": 67.5,
+    "undecided": 23,
+    "wrong": 2,
+    "e2e": 70,
+    "gate": {
+     "acc70": false,
+     "dropVsOrig10": false,
+     "wrongLe2": true,
+     "e2e85": false
+    }
+   }
+  },
+  "es-en": {
+   "pick": {
+    "n": 80,
+    "acc": 75,
+    "undecided": 15,
+    "wrong": 0,
+    "e2e": 77.5,
+    "gate": {
+     "acc70": true,
+     "dropVsOrig10": true,
+     "wrongLe2": true,
+     "e2e85": false
+    }
+   }
+  }
+ }
+}

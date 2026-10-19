@@ -9,8 +9,18 @@
       "input": "광군제 Meta ROAS",
       "inputKind": "user_message",
       "expect": "ontology_pick 选场景，拿不准时把候选交给主模型，不弹多余的场景题",
-      "now": "点名的场景拿不到分，双 11 和 618 打平，弹场景题",
-      "status": "todo"
+      "now": "意图判断拿不准时把候选（按概率）交给主模型，开头不强制先问",
+      "status": "must_pass",
+      "check": {
+        "kind": "wp16_handoff",
+        "input": "광군제 Meta ROAS",
+        "probs": {
+          "double11": 0.55,
+          "promo618": 0.2,
+          "_none": 0.25
+        },
+        "handoff": "double11,promo618"
+      }
     },
     {
       "id": "r151-ko-1",
@@ -20,8 +30,12 @@
       "input": "더블 11",
       "inputKind": "user_message",
       "expect": "ontology_pick 上线后删掉 TO_ZH，场景由 ontology_pick 选",
-      "now": "不加分，靠 classifier 模型路径兜底",
-      "status": "todo"
+      "now": "词表 withZhTerms / TO_ZH 已删，关键词不命中，由意图判断按整句话选",
+      "status": "must_pass",
+      "check": {
+        "kind": "wp16_no_term_table",
+        "input": "더블 11"
+      }
     },
     {
       "id": "r151-es-1",
@@ -31,8 +45,12 @@
       "input": "Doble 11",
       "inputKind": "user_message",
       "expect": "ontology_pick 上线后删掉 TO_ZH，场景由 ontology_pick 选",
-      "now": "不加分，靠 classifier 模型路径兜底",
-      "status": "todo"
+      "now": "词表 withZhTerms / TO_ZH 已删，关键词不命中，由意图判断按整句话选",
+      "status": "must_pass",
+      "check": {
+        "kind": "wp16_no_term_table",
+        "input": "Doble 11"
+      }
     }
   ]
 }

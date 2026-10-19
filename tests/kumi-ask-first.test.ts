@@ -421,15 +421,12 @@ test("泛指「大促」时把说明里同样写着它的场景都算上（按�
   assert.equal(scene.needsSceneAsk(tc("按复盘里定的及格线看，大促哪些渠道不达标"), [], { asset: true }), null, "按资产里的标准算：不问场景");
 });
 
-test("「哪个大促的 ROAS 最好」触发词凑够分也不算点名，两个大促都问；英日说法按中文叫法认场景", () => {
+test("「哪个大促的 ROAS 最好」触发词凑够分也不算点名，两个大促都问", () => {
   const e = (id: string, title: string, description: string, score: number, triggers: string[] = []) => ({ id, slug: id, title, description, layer: "scenario", v: 1, types: 2, triggers, terms: [], score, kind: "promo" });
   const entries = [e("double11", "双 11 投放", "2025 年双 11 大促的广告投放复盘。", 3, ["双 11", "双11", "大促"]), e("promo618", "618 投放", "2026 年 618 大促的广告投放复盘。", 0, ["618"])];
   const tc = (userText: string) => ({ ontologyCatalog: { entries, relevant: [entries[0]], scopes: new Map() }, ontologyInUse: new Set(), askUser: "on", userText }) as never;
   assert.deepEqual(scene.candidateScenes(tc("哪个大促的 ROAS 最好")).map((x) => x.id), ["double11", "promo618"]);
   assert.deepEqual(scene.candidateScenes(tc("双 11 大促一共花了多少")).map((x) => x.id), ["double11"], "点名了就只认它");
-  assert.match(dict.withZhTerms("Singles' Day campaign spend on Google"), /双 11/);
-  assert.match(dict.withZhTerms("List the high-potential campaigns"), /高潜活动/);
-  assert.equal(dict.withZhTerms("光棍节大促的花费"), "光棍节大促的花费", "中文叫法不替换（C04）");
 });
 
 test("以前同一句话的对话不标「就是它」，复盘页排在前面（门槛 I01：模型去读旧对话、出处里没有复盘页）", async () => {

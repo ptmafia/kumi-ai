@@ -472,6 +472,19 @@ fix/mcp-notice-on-use → fix/reply-language → fix/locale-numbers → fix/jobs
 - **模型可见**：是（ontology_hint）。
 - **稳定性**：能力 11（门槛 J 金标 16 条）、Q4-group、Q3-rank；ML-pick（es、ko、th：候选英文说明的收益最大）。
 - **依赖**：WP1、WP2、feat/jev-ontology-pick。
+- **交付时的补充与裁定**（lang/wp16-scene-pick，细节见 `docs/ARCHITECTURE.md` 的「本体选择」，对照数据见 `docs/product-review/stability-lang-wp16/`）：
+  - **候选英文**：
+    - 不自存，改读 WP17 按版本存的叫法（`onto_versions.labels`）：名称用 `scenario` 的几种英文叫法，说明用 `describe:scenario`，叫法逐个换成英文。
+    - `server/ontology/candidate-en.ts` 改为纯函数，没有进程内缓存。
+    - 顺带修了 WP17 的两处：说明一句被 60 字截断（改为 300 字）；模型回的 JSON 末尾多一个右括号时整批读不出（`parseModelJson`）。
+  - **题目写法**：
+    - 泛指促销时把概率平摊到各促销场景，「都不相关」不收泛指促销（J04-26 在稳定性里 0/3 → 3/3）；持续数据的场景也回答最近一段的问题。
+    - 阈值 margin 0.1 → 0.8：领先不到 0.8 就先问或交给主模型，选错比多问一次更糟。
+    - E-decide-pick 15 种写法平均 76.1% → 91.0%，最低 70.3% → 86.5%；各语言选错 ≤ 2，端到端 ≥ 87.5%，全部过门槛；合问与分开问持平。
+  - **预算 600 → 900ms**：服务里的超时约 12% → 2–3%。同机单测 P90 419ms，多出来的是启动时事件循环忙；启动到提交第一条消息 P90 只多约 30ms。没做「提前发起」：发起已在目录算好之后立即进行，连接池和预热都已有。
+  - **快路**：没收窄到「名称完全命中的唯一场景」，保留 WP9 的「名称、标识或别的场景里没有的触发词说中」（命中即确定）。英日 → 中文词表 `withZhTerms` 已删，别的语言由意图判断按整句话选（E-repro #90 #151 改为 must_pass）。
+  - **intent-hints.ts 没改**：`candidateEn(ws, e)` 的签名保留。
+  - **稳定性**：第 2 + 3 轮合计 974 / 969 / 970（基线 / A/A / 修后，各 1026 次）；能力 11 两轮都高于基线。首字 P50 更快；P90 第 3 轮比 A/A 慢 0.7s，但启动段只多约 30ms，按 0.4 的测法判为缓存热度波动。
 
 ### WP11 上传列画像声明（P1，G3）
 

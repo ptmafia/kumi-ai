@@ -9,11 +9,13 @@ import type { Context } from "../store.ts";
 import { afterTx, outsideTx, repo } from "../db/data-source.ts";
 import { OntoVersions } from "../db/entities.ts";
 import { firstSentence } from "./summary.ts";
-import { cleanLabels, DESCRIBE_REF, LABEL_LANGS, labelSources, sourceKey, type LabelSource, type OntologyLabels } from "../../shared/ontology/name-labels.ts";
+import { cleanLabels, parseModelJson, DESCRIBE_REF, LABEL_LANGS, labelSources, sourceKey, type LabelSource, type OntologyLabels } from "../../shared/ontology/name-labels.ts";
 import type { OntologyDef } from "../../shared/ontology/types.ts";
 
 export type { LabelSet, OntologyLabels } from "../../shared/ontology/name-labels.ts";
 
+/** 场景说明的英文一句最多几个字（意图判断的候选说明，server/ontology/candidate-en.ts） */
+export const DESCRIBE_MAX = 300;
 /** 一次请模型译多少个条目 */
 const CHUNK = 25;
 export { DESCRIBE_REF };
@@ -79,7 +81,7 @@ export async function generateLabels(ctx: Context, o: { ontologyId: string; v: n
     try {
       const raw = await withRetry(() => translate(ctx, batch, LABEL_LANGS));
       const full = cleanLabels(raw, new Set(batch.filter((x) => !x.enOnly).map((x) => x.ref)), LABEL_LANGS);
-      const en = cleanLabels(raw, new Set(batch.filter((x) => x.enOnly).map((x) => x.ref)), ["en"]);
+      const en = cleanLabels(raw, new Set(batch.filter((x) => x.enOnly).map((x) => x.ref)), ["en"], { max: DESCRIBE_MAX });
       Object.assign(out.items, full, en);
     } catch (e) {
       // 这一批没译出来：不记原文摘要，下次再补
@@ -146,8 +148,8 @@ export { metricLabels, variantLabels, typeLabels, optionLabels, triggerLabels, s
 
 // ---------------------------------------------------------------- 模型
 
-// i18n-ignore：发给模型的提示词
-const SYSTEM =
+// i18n-ignore：发给模型的提示词（评估 server/evals/multilingual/gen-pick-en.ts 用同一份）
+export const SYSTEM =
   "You localise names from a marketing-analytics data model so the app can recognise what users call them in other languages. " +
   "For each item (id → source names; the first is the name, the rest are synonyms) give, for every language code listed, 1–3 names a marketer in that language would actually use, most common first. " +
   "Use the established local name of events and holidays (双11 → ko 광군제, es Día del Soltero, en Singles' Day / Double 11), keep brand, platform, product and campaign names and acronyms (Meta, ROAS, CPC) as they are, keep numbers. Add nothing that is not in the source. " +
@@ -185,7 +187,7 @@ async function defaultTranslator(ctx: Context): Promise<LabelTranslator | null> 
     ).result();
     if (["error", "aborted"].includes(result.stopReason)) throw new Error(result.errorMessage || "模型调用失败");
     const text = result.content.filter((x: { type: string }) => x.type === "text").map((x: { text?: string }) => x.text ?? "").join("");
-    return JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)) as Record<string, unknown>;
+    return parseModelJson(text);
   };
 }
 

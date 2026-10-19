@@ -1,0 +1,312 @@
+{
+ "model": "typesafe/jev-1.14",
+ "when": "2026-10-18T23:41:25.661Z",
+ "n": 1174,
+ "usd": 0.1821,
+ "langs": {
+  "zh": {
+   "pick": {
+    "n": 80,
+    "sepAcc": 87.5,
+    "mergedAcc": 87.5,
+    "onlySepOk": 2,
+    "onlyMergedOk": 2,
+    "sepMsP50": 374,
+    "sepMsP90": 463,
+    "mergedMsP50": 376,
+    "mergedMsP90": 438,
+    "sepTokens": 1460,
+    "mergedTokens": 2223,
+    "sepWrong": 2,
+    "mergedWrong": 2,
+    "sepUndecided": 4,
+    "mergedUndecided": 4
+   }
+  },
+  "en": {
+   "pick": {
+    "n": 80,
+    "sepAcc": 91.3,
+    "mergedAcc": 91.3,
+    "onlySepOk": 0,
+    "onlyMergedOk": 0,
+    "sepMsP50": 377,
+    "sepMsP90": 443,
+    "mergedMsP50": 372,
+    "mergedMsP90": 437,
+    "sepTokens": 1459,
+    "mergedTokens": 2222,
+    "sepWrong": 1,
+    "mergedWrong": 1,
+    "sepUndecided": 3,
+    "mergedUndecided": 3
+   }
+  },
+  "ja": {
+   "pick": {
+    "n": 79,
+    "sepAcc": 89.9,
+    "mergedAcc": 91.1,
+    "onlySepOk": 0,
+    "onlyMergedOk": 1,
+    "sepMsP50": 368,
+    "sepMsP90": 400,
+    "mergedMsP50": 372,
+    "mergedMsP90": 396,
+    "sepTokens": 1467,
+    "mergedTokens": 2230,
+    "sepWrong": 0,
+    "mergedWrong": 0,
+    "sepUndecided": 6,
+    "mergedUndecided": 5
+   }
+  },
+  "ko": {
+   "pick": {
+    "n": 79,
+    "sepAcc": 93.7,
+    "mergedAcc": 93.7,
+    "onlySepOk": 0,
+    "onlyMergedOk": 0,
+    "sepMsP50": 376,
+    "sepMsP90": 410,
+    "mergedMsP50": 374,
+    "mergedMsP90": 422,
+    "sepTokens": 1463,
+    "mergedTokens": 2226,
+    "sepWrong": 0,
+    "mergedWrong": 0,
+    "sepUndecided": 3,
+    "mergedUndecided": 3
+   }
+  },
+  "es": {
+   "pick": {
+    "n": 76,
+    "sepAcc": 93.4,
+    "mergedAcc": 92.1,
+    "onlySepOk": 1,
+    "onlyMergedOk": 0,
+    "sepMsP50": 370,
+    "sepMsP90": 412,
+    "mergedMsP50": 373,
+    "mergedMsP90": 401,
+    "sepTokens": 1463,
+    "mergedTokens": 2226,
+    "sepWrong": 0,
+    "mergedWrong": 0,
+    "sepUndecided": 2,
+    "mergedUndecided": 3
+   }
+  },
+  "de": {
+   "pick": {
+    "n": 80,
+    "sepAcc": 91.3,
+    "mergedAcc": 91.3,
+    "onlySepOk": 1,
+    "onlyMergedOk": 1,
+    "sepMsP50": 374,
+    "sepMsP90": 409,
+    "mergedMsP50": 372,
+    "mergedMsP90": 396,
+    "sepTokens": 1462,
+    "mergedTokens": 2225,
+    "sepWrong": 0,
+    "mergedWrong": 0,
+    "sepUndecided": 5,
+    "mergedUndecided": 5
+   }
+  },
+  "fr": {
+   "pick": {
+    "n": 79,
+    "sepAcc": 93.7,
+    "mergedAcc": 92.4,
+    "onlySepOk": 1,
+    "onlyMergedOk": 0,
+    "sepMsP50": 373,
+    "sepMsP90": 394,
+    "mergedMsP50": 372,
+    "mergedMsP90": 394,
+    "sepTokens": 1462,
+    "mergedTokens": 2225,
+    "sepWrong": 0,
+    "mergedWrong": 1,
+    "sepUndecided": 2,
+    "mergedUndecided": 3
+   }
+  },
+  "pt-BR": {
+   "pick": {
+    "n": 77,
+    "sepAcc": 90.9,
+    "mergedAcc": 93.5,
+    "onlySepOk": 0,
+    "onlyMergedOk": 2,
+    "sepMsP50": 371,
+    "sepMsP90": 396,
+    "mergedMsP50": 371,
+    "mergedMsP90": 400,
+    "sepTokens": 1460,
+    "mergedTokens": 2223,
+    "sepWrong": 1,
+    "mergedWrong": 0,
+    "sepUndecided": 1,
+    "mergedUndecided": 2
+   }
+  },
+  "th": {
+   "pick": {
+    "n": 74,
+    "sepAcc": 87.8,
+    "mergedAcc": 87.8,
+    "onlySepOk": 0,
+    "onlyMergedOk": 0,
+    "sepMsP50": 369,
+    "sepMsP90": 417,
+    "mergedMsP50": 371,
+    "mergedMsP90": 393,
+    "sepTokens": 1484,
+    "mergedTokens": 2247,
+    "sepWrong": 1,
+    "mergedWrong": 1,
+    "sepUndecided": 2,
+    "mergedUndecided": 2
+   }
+  },
+  "vi": {
+   "pick": {
+    "n": 77,
+    "sepAcc": 90.9,
+    "mergedAcc": 89.6,
+    "onlySepOk": 1,
+    "onlyMergedOk": 0,
+    "sepMsP50": 370,
+    "sepMsP90": 394,
+    "mergedMsP50": 372,
+    "mergedMsP90": 419,
+    "sepTokens": 1463,
+    "mergedTokens": 2226,
+    "sepWrong": 1,
+    "mergedWrong": 1,
+    "sepUndecided": 3,
+    "mergedUndecided": 4
+   }
+  },
+  "id": {
+   "pick": {
+    "n": 77,
+    "sepAcc": 88.3,
+    "mergedAcc": 89.6,
+    "onlySepOk": 0,
+    "onlyMergedOk": 1,
+    "sepMsP50": 371,
+    "sepMsP90": 393,
+    "mergedMsP50": 369,
+    "mergedMsP90": 389,
+    "sepTokens": 1460,
+    "mergedTokens": 2223,
+    "sepWrong": 0,
+    "mergedWrong": 0,
+    "sepUndecided": 5,
+    "mergedUndecided": 5
+   }
+  },
+  "zh-en": {
+   "pick": {
+    "n": 80,
+    "sepAcc": 87.5,
+    "mergedAcc": 87.5,
+    "onlySepOk": 1,
+    "onlyMergedOk": 1,
+    "sepMsP50": 370,
+    "sepMsP90": 396,
+    "mergedMsP50": 369,
+    "mergedMsP90": 398,
+    "sepTokens": 1461,
+    "mergedTokens": 2224,
+    "sepWrong": 1,
+    "mergedWrong": 1,
+    "sepUndecided": 5,
+    "mergedUndecided": 5
+   }
+  },
+  "ja-en": {
+   "pick": {
+    "n": 76,
+    "sepAcc": 93.4,
+    "mergedAcc": 93.4,
+    "onlySepOk": 0,
+    "onlyMergedOk": 0,
+    "sepMsP50": 370,
+    "sepMsP90": 459,
+    "mergedMsP50": 372,
+    "mergedMsP90": 428,
+    "sepTokens": 1467,
+    "mergedTokens": 2230,
+    "sepWrong": 0,
+    "mergedWrong": 0,
+    "sepUndecided": 4,
+    "mergedUndecided": 5
+   }
+  },
+  "ko-en": {
+   "pick": {
+    "n": 80,
+    "sepAcc": 90,
+    "mergedAcc": 90,
+    "onlySepOk": 0,
+    "onlyMergedOk": 0,
+    "sepMsP50": 375,
+    "sepMsP90": 398,
+    "mergedMsP50": 374,
+    "mergedMsP90": 402,
+    "sepTokens": 1463,
+    "mergedTokens": 2226,
+    "sepWrong": 0,
+    "mergedWrong": 0,
+    "sepUndecided": 7,
+    "mergedUndecided": 7
+   }
+  },
+  "es-en": {
+   "pick": {
+    "n": 80,
+    "sepAcc": 92.5,
+    "mergedAcc": 91.3,
+    "onlySepOk": 1,
+    "onlyMergedOk": 0,
+    "sepMsP50": 372,
+    "sepMsP90": 401,
+    "mergedMsP50": 374,
+    "mergedMsP90": 408,
+    "sepTokens": 1463,
+    "mergedTokens": 2226,
+    "sepWrong": 0,
+    "mergedWrong": 0,
+    "sepUndecided": 3,
+    "mergedUndecided": 3
+   }
+  },
+  "all": {
+   "pick": {
+    "n": 1174,
+    "sepAcc": 90.8,
+    "mergedAcc": 90.8,
+    "onlySepOk": 8,
+    "onlyMergedOk": 8,
+    "sepMsP50": 372,
+    "sepMsP90": 404,
+    "mergedMsP50": 372,
+    "mergedMsP90": 403,
+    "sepTokens": 1462,
+    "mergedTokens": 2225,
+    "sepWrong": 7,
+    "mergedWrong": 7,
+    "sepUndecided": 55,
+    "mergedUndecided": 59
+   }
+  }
+ }
+}

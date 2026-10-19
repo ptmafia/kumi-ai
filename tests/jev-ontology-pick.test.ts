@@ -3,7 +3,7 @@
  * 不调真实模型：分类器换成假的（_setIntentClassifierForTests），Key 的那条用本地假 OpenRouter（/systemone）。三库都跑：
  *   - 纯函数：请求写法（与评估 v2 同一写法）、什么时候问、候选、结论怎么改 relevant；
  *   - 命中 → 只提示那一个；拿不准 / 超时 / 出错 → 照旧用关键词；几个都可能 → 提问卡；开关 KUMI_JEV_PICK=off、点名说中、接着问都不问；
- *   - 并行：发起后过了一段别的启动工作再等，等的时间接近 0；超时最多等到预算（600ms）；
+ *   - 并行：发起后过了一段别的启动工作再等，等的时间接近 0；超时最多等到预算（900ms）；
  *   - 端到端：隐藏提示写判断出的场景；计量一行（来源 intent、按 Jev 目录价折积分）；运行追踪一个 span（超时标 error）；
  *   - 平台托管：请求带平台 Key、发到 OpenRouter 的 /systemone、模型 typesafe/jev-1.14；上游回显 Key 的错误不进 span、日志、控制台。
  */
@@ -188,8 +188,9 @@ test("请求写法：没有英文写法时与评估 v2 相同；有英文写法�
   assert.equal(q.type, "choice");
   assert.deepEqual(Object.keys(q.criteria), ["big", NO_ONTOLOGY]);
   assert.equal(q.criteria.big, `大场景: 大场景的复盘。 Covers: t1, t2, ${many.slice(0, 10).join(", ")}`, "名称与标识不算叫法；叫法最多 12 个");
-  assert.match(q.criteria[NO_ONTOLOGY], /current\/live advertising data/);
-  assert.match(q.instructions, /spread the probability/);
+  assert.match(q.criteria[NO_ONTOLOGY], /shared live advertising data for a recent period/);
+  assert.match(q.criteria[NO_ONTOLOGY], /Not for questions about past promotions or sales events in general/);
+  assert.match(q.instructions, /spread the probability evenly across all the promotion scenarios/);
   const en = pick.ontologyPickPrompt("hola", [{ ...big, en: { name: "Big scene", description: "Review of the big scene.", covers: ["term one", "term two"] } }]);
   assert.equal((en.questions.ontology as { criteria: Record<string, string> }).criteria.big, "大场景 (Big scene): Review of the big scene. Covers: term one, term two");
 });
@@ -289,7 +290,7 @@ test("出错 / 没有分类器 → 交给主模型，候选按关键词命中", 
   }
 });
 
-test("超时：最多等到 600ms 预算，之后交给主模型", async () => {
+test("超时：最多等到 900ms 预算，之后交给主模型", async () => {
   fakeAnswer = { probs: { p618: 0.99 }, delayMs: 3000 };
   const tc = fakeTc("大促一共花了多少");
   const t0 = performance.now();
@@ -413,6 +414,9 @@ test("不问的情况：开关关着、点名说中、接着问（这次对话�
 await addFakeIntegrations(owner, fake);
 await publishDtcCore(owner);
 await publishPromo(owner);
+/** 双 11 场景的本体 id 与定义（候选英文写法的测试要再发几版） */
+let D11_ID = "";
+let D11_DEF: Record<string, unknown> = {};
 {
   const { saveDraft, createScenario, getOntology } = await import("../server/ontology/defs.ts");
   const { publish } = await import("../server/ontology/publish.ts");
@@ -423,6 +427,8 @@ await publishPromo(owner);
   const cur = await getOntology(owner, a.id);
   await saveDraft(owner, a.id, { definition: def as never, expectedDraftHash: cur.data.draftHash });
   await publish(owner, a.id);
+  D11_ID = a.id;
+  D11_DEF = def;
 }
 const prov = await app.request("/resources", "POST", { kind: "provider", name: "测试模型", data: { protocol: "openai", baseUrl: model.base, model: "jev-pick", contextWindow: 64000, maxRetries: 0 }, secret: "k" });
 assert.equal(prov.status, 201, prov.text);
@@ -505,7 +511,7 @@ test("端到端：超时 → span 标 error、不计量；不用超时的结论�
   const spans = await spansOf(runId2, "kumi.decide.ontology_pick");
   assert.equal(spans.length, 1);
   assert.equal(spans[0].status, "error");
-  assert.match(String(spans[0].error), /超过 600ms，交给主模型/);
+  assert.match(String(spans[0].error), /超过 900ms，交给主模型/);
   assert.equal(JSON.parse(spans[0].attributes).status, "timeout");
   assert.equal((await repo(UsageEvents).find({ where: { runId: runId2, source: "intent" } })).length, 0);
   const hint = hintOf();
@@ -607,34 +613,48 @@ test("判「都不相关」、关键词原本命中几个：提示用公共本�
   assert.doesNotMatch(hint, /可能和多个场景本体有关/);
 });
 
-test("候选的英文写法：第一次用原文、后台用这次运行的模型连接译好；之后的请求里名称保留原文、说明与叫法用英文；交给模型时的候选说明也用英文", async () => {
-  candEn._clearCandidateEnCache();
-  const seen: string[][] = [];
-  candEn._setCandidateTranslatorForTests(async (_ctx, providerId, _model, items) => {
-    assert.ok(providerId, "用这次运行的模型连接");
-    seen.push(items.map((x) => x.slug));
-    return Object.fromEntries(items.map((x) => [x.slug, { name: x.slug === "d11" ? "Double 11 campaigns" : `EN ${x.slug}`, description: `English description of ${x.slug}.`, covers: ["english term"] }]));
+test("候选的英文写法：取本体发布后按版本存的多语言叫法（场景名、说明的英文一句、叫法的英文）；重启（缓存清空）后第一条消息就用英文；没有叫法时照用原文；交给模型时的候选说明也用英文", async () => {
+  const { saveDraft, getOntology } = await import("../server/ontology/defs.ts");
+  const { publish } = await import("../server/ontology/publish.ts");
+  const { OntoVersions } = await import("../server/db/entities.ts");
+  const { clearRuntimeCache } = await import("../server/ontology/runtime-cache.ts");
+  const labelsMod = await import("../server/ontology/name-labels.ts");
+  labelsMod._resetLabelSchedule();
+  const DICT: Record<string, Record<string, string[]>> = { "双 11 投放": { en: ["Double 11 campaigns"], ko: ["광군제 캠페인"] }, 双11: { en: ["Singles' Day"] }, 花费: { en: ["spend"] } };
+  labelsMod._setLabelTranslatorForTests(async (_c, items) => {
+    const out: Record<string, unknown> = {};
+    for (const it of items) {
+      if (it.enOnly) out[it.ref] = { en: [`English description of ${it.text[0].slice(0, 6)}.`] };
+      else if (DICT[it.text[0]]) out[it.ref] = DICT[it.text[0]];
+    }
+    return out;
   });
   try {
+    const cur = await getOntology(owner, D11_ID);
+    await saveDraft(owner, D11_ID, { definition: { ...D11_DEF, guidance: [{ name: "scope", text: "双 11 只看相关的广告活动（第二版）。", triggers: ["双11", "双十一"] }] } as never, expectedDraftHash: cur.data.draftHash });
+    const { v } = (await publish(owner, D11_ID)) as { v: number };
+    for (let i = 0; i < 200; i++) {
+      const row = await repo(OntoVersions).findOneBy({ workspaceId: ws, ontologyId: D11_ID, v });
+      if (row?.labels) break;
+      await sleep(20);
+    }
+    // 重启：已发布定义的缓存清空，从库里读出来——第一条消息的请求里就是英文（名称保留原文；没有英文叫法的叫法照用原文）
+    clearRuntimeCache();
     useFake();
     fakeCalls = [];
     fakeAnswer = { probs: { d11: 0.92 } };
     await ask("去年光棍节那波的情况");
-    const first = (fakeCalls[0].questions.ontology as { criteria: Record<string, string> }).criteria.d11;
-    assert.doesNotMatch(first, /Double 11 campaigns/, "第一次照用原文");
-    for (let i = 0; i < 50 && !seen.length; i++) await sleep(20);
-    assert.ok(seen.length >= 1 && seen[0].includes("d11"), JSON.stringify(seen));
-    await sleep(50);
-    fakeCalls = [];
-    await ask("去年光棍节那波的情况");
-    const second = (fakeCalls[0].questions.ontology as { criteria: Record<string, string> }).criteria.d11;
-    assert.equal(second, "双 11 投放 (Double 11 campaigns): English description of d11. Covers: english term");
+    const line = (fakeCalls[0].questions.ontology as { criteria: Record<string, string> }).criteria.d11;
+    assert.equal(line, "双 11 投放 (Double 11 campaigns): English description of 双 11 期. Covers: Singles' Day, 双十一", "触发词「双11」用英文叫法，「双十一」没有英文叫法照用原文");
     // 交给模型时：候选说明用英文
     fakeAnswer = { probs: { d11: 0.6, [NO_ONTOLOGY]: 0.4 } };
     await ask("那波活动的转化");
-    assert.match(hintOf(), /- 场景·双 11 投放（d11）：English description of d11\./);
+    assert.match(hintOf(), /- 场景·双 11 投放（d11）：English description of 双 11 期\./);
+    // 没有叫法：照用原文
+    assert.equal(candEn.candidateEn(ws, { terms: [], labels: null }), undefined);
+    assert.equal(candEn.candidateEn(ws, { terms: [], labels: { langs: [], at: 0, items: { "metric:x": { en: ["x"] } }, src: {} } }), undefined, "没有场景名和说明的英文时不用");
   } finally {
-    candEn._setCandidateTranslatorForTests(null);
+    labelsMod._setLabelTranslatorForTests(null);
   }
 });
 

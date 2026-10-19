@@ -8,6 +8,7 @@ import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
 import { perspectiveLabel } from "../../shared/ontology/labels.ts";
 import { segmentSentence } from "../../shared/ontology/readable.ts";
 import type { OntologyRuntime, RuntimeMetric, RuntimeType } from "./runtime.ts";
+import type { OntologyLabels } from "../../shared/ontology/name-labels.ts";
 import { isDefaultCoreName } from "../../shared/ontology/core-titles.ts";
 import { normalizeText } from "../../shared/ontology/normalize-text.ts";
 import type { ScenarioKind } from "../../shared/ontology/types.ts";
@@ -244,6 +245,8 @@ export type CatalogEntry = {
   triggers: string[];
   /** 匹配用户的话用的词：[词, 权重]（名称 3、触发词 2、类型 / 指标 / 分群的标题与同义词 1） */
   terms: [string, number][];
+  /** 这一版的多语言叫法（本体发布后生成，server/ontology/name-labels.ts）：意图判断的候选英文写法从这里取（server/ontology/candidate-en.ts） */
+  labels?: OntologyLabels | null;
 };
 
 /** 运行时 → 目录条目（只列绑定的单元：绑定了公共本体时有它，加上全部场景） */
@@ -276,6 +279,7 @@ export function catalogEntries(rt: OntologyRuntime | null | undefined): CatalogE
       ...(u.layer === "scenario" && def.kind ? { kind: def.kind } : {}),
       triggers,
       terms,
+      ...(u.layer === "scenario" && u.labels ? { labels: u.labels } : {}),
     };
   });
 }

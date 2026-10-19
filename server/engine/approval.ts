@@ -556,7 +556,7 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
           await import("../assets/notifications").then((m) => m.settlePendingNotice({ workspaceId: ctx.workspaceId, userId: ctx.userId, kind: "approval_pending", ref: aid, outcome: "approved" }));
           return row.editedArgs ? runEdited(JSON.parse(row.editedArgs)) : undefined;
         }
-        if (row?.status === "rejected" && row.decidedBy) return { block: { reason: row.reason || "用户拒绝了本次工具调用" } };
+        if (row?.status === "rejected" && row.decidedBy) return { block: { reason: humanRejectedReason(row.reason) } };
       }
       // 告诉界面这张卡已经不等了：超时的卡片换成「已过期、没有执行」，不再挂着能点的按钮、也不显示成通过（approval_decided 原来只在人决定时发）
       const expired = verdict.reason === APPROVAL_TIMEOUT_REASON;
@@ -572,7 +572,7 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
         { status: "rejected", reason: verdict.reason || null, updatedAt: now() },
       );
       return {
-        block: { reason: verdict.reason || "用户拒绝了本次工具调用" },
+        block: { reason: humanRejectedReason(verdict.reason) },
       };
     }
     if (verdict.editedArgs) return runEdited(verdict.editedArgs);
@@ -648,6 +648,16 @@ async function humanRejected(workspaceId: string, runId: string, label: string, 
     if (normalizedArgs(a) === want) return { reason: r.reason ?? null };
   }
   return null;
+}
+
+/**
+ * 给模型的话：用户刚在确认卡上拒绝了（pause-no-action：原来带理由时只给理由——「Tool call blocked: 不要这样做」——模型说成「系统拦下了」、又提议再试）。
+ * 以「用户拒绝了本次工具调用」开头：界面的步骤行按它认成「你拒绝了」（shared/tool-error.ts toolFailure）。
+ */
+export function humanRejectedReason(reason: string | null | undefined): string {
+  const why = reason && reason !== "用户拒绝了本次工具调用" ? `，理由：「${reason}」` : "";
+  // i18n-ignore：给模型看的工具错误
+  return `用户拒绝了本次工具调用（用户在确认卡上没有确认${why}）：没有执行，不是被系统拦下，也不是执行失败。这件事到此为止：不要再调用，也不要换参数重新发起（理由里说了要怎么改的除外）；回答里照实告诉用户他没有确认、所以没有执行，不提议再试。`;
 }
 
 /** 给模型的话：用户已经拒绝过这个调用 */

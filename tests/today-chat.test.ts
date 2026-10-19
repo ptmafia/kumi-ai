@@ -254,3 +254,57 @@ test("模型自己用 objects 批量调：一张卡、跳过不满足条件的�
   assert.equal(done.status, "completed", done.error);
   assert.equal(posts().length, 0);
 });
+
+// pause-no-action（docs/product-review/pause-no-action/）：r14 原句「准备暂停，先给我确认」约一半次数只出名单卡、把暂停做成下一步按钮，
+// 没调用暂停动作——根因是几处给模型的说明互相打架（说明里「每个对象各调一次」与动作工具的 objects 批量；库存提醒叫它「建议暂停（要用户确认）」）。
+test("pause-no-action：说明不再互相打架——「准备暂停 / 先给我确认」同一次回答里直接调写工具（确认卡就是确认），不再说「每个对象各调一次」；库存提醒不叫它只「建议」", async () => {
+  const { KUMI_PROMPT } = await import("../server/engine/kumi.ts");
+  const line = KUMI_PROMPT.split("\n").find((l) => l.includes("改外部平台"))!;
+  assert.doesNotMatch(line, /每个对象各调一次/, "不与动作工具的 objects 批量说法冲突");
+  assert.match(line, /先给我确认/, "用户说「先给我确认」时确认卡就是确认");
+  assert.match(line, /下一步按钮/, "不把写操作做成下一步按钮");
+  const attach = (await import("node:fs")).readFileSync(new URL("../server/ontology/context/attach.ts", import.meta.url), "utf8");
+  const ctxTools = (await import("node:fs")).readFileSync(new URL("../server/ontology/context/tools.ts", import.meta.url), "utf8");
+  for (const src of [attach, ctxTools]) assert.doesNotMatch(src, /pausing needs the user's confirmation/, "库存提醒不再叫它只建议暂停、等用户确认");
+});
+
+// pause-no-action：拒绝后模型说「系统拦下了」、又提议再试——拒绝带理由时工具结果只有理由（「Tool call blocked: 不要这样做」），看不出是用户拒绝的
+test("pause-no-action：确认卡上拒绝（带理由）——工具结果写明是用户拒绝、没执行、到此为止；界面仍认成「你拒绝了」", async () => {
+  fake.reset();
+  for (const c of fake.meta.campaigns) if (c.id !== metaCampaignId("m2")) c.status = "ACTIVE";
+  const { seen, runId } = await ask("把 m1 和 m3 准备暂停，先给我确认", (i) => (i.toolResults.length === 0 ? { calls: [{ id: "c_r", name: "onto_pause_campaign", args: { objects: [oid("m1"), oid("m3")] } }] } : { text: "你没有确认，没有暂停。" }));
+  const w = await app.waitRun(runId, (r) => r.status === "awaiting_approval" || r.status !== "running");
+  assert.equal(w.status, "awaiting_approval");
+  const d = await app.request(`/actions/${w.actions[0].id}/decision`, "POST", { approved: false, reason: "不要这样做" });
+  assert.equal(d.status, 200, d.text);
+  const done = await app.waitRun(runId);
+  assert.equal(done.status, "completed", done.error);
+  assert.equal(posts().length, 0);
+  const res = seen[1].toolResults[0].content;
+  assert.match(res, /用户拒绝了本次工具调用/, res);
+  assert.match(res, /不要这样做/, "用户的理由照带");
+  assert.match(res, /没有执行/);
+  assert.match(res, /不要再调用/);
+  assert.match(res, /不是被系统拦下/);
+  const { toolFailure } = await import("../shared/tool-error.ts");
+  assert.deepEqual(toolFailure(res), { kind: "denied" }, "步骤行仍是「你拒绝了」");
+});
+
+// pause-no-action：query_objects 按编号读 3 个广告活动也整页翻（r14：20 秒到时、3 条都回来仍标 truncated）——最近取到过的对象按主键下推，取全了不标不全
+test("pause-no-action：query_objects 按编号读——最近取到过的按主键下推（不整页翻），要的都取回来了不标 truncated", async () => {
+  fake.reset();
+  // 先取一次全部广告活动（记下编号 → 主键；对话里 compute_metric 取活动名时同样会记下）
+  const first = await ask("列出广告活动", (i) => (i.toolResults.length === 0 ? { calls: [{ id: "c_all", name: "query_objects", args: { type: "campaign" } }] } : { text: "好" }));
+  assert.equal((await app.waitRun(first.runId)).status, "completed");
+  fake.reset();
+  const three = [oid("m1"), oid("m2"), oid("m3")];
+  // r14 原文的查询参数
+  const { seen, runId } = await ask("这 3 个现在什么状态", (i) => (i.toolResults.length === 0 ? { calls: [{ id: "c_q", name: "query_objects", args: { type: "campaign", where: { _oid: { in: three } }, select: ["name", "status", "daily_budget"] } }] } : { text: "好" }));
+  assert.equal((await app.waitRun(runId)).status, "completed");
+  const out = jsonOf(seen[1].toolResults[0].content);
+  assert.deepEqual(out.rows.map((r: any) => r._oid).sort(), [...three].sort());
+  assert.equal(out.truncated, false);
+  const gets = fake.callsOf("meta").filter((c) => c.method === "GET" && /\/campaigns$/.test(c.path));
+  assert.ok(gets.length >= 1, JSON.stringify(fake.callsOf("meta").map((c) => c.path)));
+  for (const g of gets) assert.match(String((g as any).query?.filtering ?? ""), /IN/, "按主键下推（filtering id IN），不整页翻：" + JSON.stringify(g));
+});

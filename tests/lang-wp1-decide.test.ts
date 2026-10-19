@@ -177,8 +177,8 @@ test("注册表：六道题齐全、预算与阈值按设计 §3.4、每道题�
   assert.deepEqual(decide.KINDS.copy_absolute.thresholds, { rewrite: 0.7, log: 0.5 });
 });
 
-test("开关：默认 ontology_pick、pii_columns（WP3）、route（WP21）on，其余 shadow；KUMI_DECIDE_<KIND>=on|shadow|off；KUMI_DECIDE=off 全关", () => {
-  for (const k of decide.DECISION_KINDS) assert.equal(decide.decideMode(k), k === "ontology_pick" || k === "pii_columns" || k === "route" ? "on" : "shadow", k);
+test("开关：默认 ontology_pick、pii_columns（WP3）、route（WP21）、intent（WP13）on，其余 shadow；KUMI_DECIDE_<KIND>=on|shadow|off；KUMI_DECIDE=off 全关", () => {
+  for (const k of decide.DECISION_KINDS) assert.equal(decide.decideMode(k), ["ontology_pick", "pii_columns", "route", "intent"].includes(k) ? "on" : "shadow", k);
   process.env.KUMI_DECIDE_INTENT = "on";
   process.env.KUMI_DECIDE_PII_COLUMNS = "off";
   process.env.KUMI_DECIDE_ONTOLOGY_PICK = "shadow";
@@ -190,6 +190,8 @@ test("开关：默认 ontology_pick、pii_columns（WP3）、route（WP21）on�
     for (const k of decide.DECISION_KINDS) assert.equal(decide.decideMode(k), "off", k);
   } finally {
     for (const k of ["KUMI_DECIDE", "KUMI_DECIDE_INTENT", "KUMI_DECIDE_PII_COLUMNS", "KUMI_DECIDE_ONTOLOGY_PICK"]) delete process.env[k];
+    // 下面的用例验的是 WP1 的影子模式语义（shadow 照常问、只记录、不改行为）：intent 自 WP13 起默认 on，这里显式开 shadow
+    process.env.KUMI_DECIDE_INTENT = "shadow";
   }
 });
 
@@ -198,9 +200,9 @@ test("开关：默认 ontology_pick、pii_columns（WP3）、route（WP21）on�
 const ok = (answers: ClassifierResult["answers"]) => result("m", answers, {});
 const choice = (probabilities: Record<string, number>) => ({ type: "choice" as const, choice: Object.entries(probabilities).sort((a, b) => b[1] - a[1])[0][0], probabilities, confidence: 0.9 });
 
-test("读答案：intent 每类阈值（connect_platform 要 0.85，其余 0.6）；不认识的类别不算", () => {
-  assert.deepEqual(readIntent(ok({ intent: choice({ ask_data: 0.62 }) })), { value: "ask_data", p: 0.62 });
-  assert.equal(readIntent(ok({ intent: choice({ ask_data: 0.55 }) })), null, "不到 0.6 拿不准");
+test("读答案：intent 每类阈值（connect_platform 要 0.85，默认 0.6，WP13 按评估集逐类调过）；不认识的类别不算", () => {
+  assert.deepEqual(readIntent(ok({ intent: choice({ copywriting: 0.62 }) })), { value: "copywriting", p: 0.62 });
+  assert.equal(readIntent(ok({ intent: choice({ copywriting: 0.55 }) })), null, "不到 0.6 拿不准");
   assert.equal(readIntent(ok({ intent: choice({ "connect_platform:meta": 0.8 }) })), null, "代答类要 0.85");
   assert.deepEqual(readIntent(ok({ intent: choice({ "connect_platform:meta": 0.9 }) })), { value: "connect_platform:meta", p: 0.9 });
   assert.equal(readIntent(ok({ intent: choice({ nonsense: 0.99 }) })), null);
@@ -359,7 +361,7 @@ test("提交时：off 的题不进请求；KUMI_DECIDE=off 不发请求；skip �
     assert.equal((await d.get("route")).status, "decided");
     assert.deepEqual(calls.map((c) => Object.keys(c.questions)), [["ontology"], ["route"]]);
   } finally {
-    delete process.env.KUMI_DECIDE_INTENT;
+    process.env.KUMI_DECIDE_INTENT = "shadow";
   }
   calls = [];
   process.env.KUMI_DECIDE = "off";
@@ -513,7 +515,7 @@ test("端到端：intent（shadow）与 route 的结论都不改隐藏提示—�
   try {
     await ask("去年光棍节那波的情况");
   } finally {
-    delete process.env.KUMI_DECIDE_INTENT;
+    process.env.KUMI_DECIDE_INTENT = "shadow";
     delete process.env.KUMI_DECIDE_ROUTE;
     model.setScript("wp1-decide", (i) => (kumiTurn(i) ? { text: "好的" } : { text: "标题" }));
   }

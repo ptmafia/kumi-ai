@@ -1,7 +1,9 @@
 // Kumi 一条消息开始时的隐藏提示（发布门槛 A / D / J 类的「轻量前置判断」；不用分类器，R9 结论）：
 //   - 场景：只有一个场景可能相关时提示它；意图判断判定几个都可能时给现成的提问表单；系统没能确定时把候选交给模型判断（server/ontology/scene-ask.ts）；
 //   - 口径：这句话提到了有多个口径的指标、又没指明口径时，把口径字段并进同一张提问表单（server/ontology/basis.ts）；
-//   - 搭建：命中明确的搭建说法时提示第一步调 start_build（没有权限时提示直接说明，server/engine/build-modes.ts）。
+//   - 搭建 / 自动化 / 子任务 / 今天 / 要接平台：命中明确的说法（中英日快路）或意图判断判出这一类时，提示第一步调哪个工具（WP13，见 intentKindsOf）；
+//   - 常驻的「已接 / 未接平台」（server/engine/platform-status.ts）：每条消息都带，问到没接的平台由模型按整句话判断（任何语言）。
+// 意图判断（server/engine/decide/kinds/intent.ts）拿不准、超时、出错、关着时不给强提示，只有快路和常驻信息——功能照常（工具都在，说明写在工具上）。
 // 都放在一个 <ontology_hint> 块里（语言判断、记录里的隐藏类型都按这个块认，见 language-reminder.ts 的 MODEL_BLOCKS）。
 // 提示只是参考；compute_metric / query_objects 另有服务端闸，提示没起作用时也不会不问就算。
 import { runOf } from "./run-context.ts";
@@ -16,11 +18,14 @@ import { activeBuild, buildIntentHint, explicitBuildKind } from "./build-modes.t
 import { foreignReplyNamesNote, glossaryFor, type TermLang } from "../../shared/ontology/term-dictionary.ts";
 import { splitUserContent } from "../../shared/references.ts";
 import { assetHints } from "./workspace-assets.ts";
-import { automationHintPlan } from "../../shared/automation-intent.ts";
-import { SUBTASK_TOOL, subtaskIntent, subtaskIntentHint } from "../../shared/subtasks.ts";
+import { automationHintPlan, automationIntent, type AutomationIntent } from "../../shared/automation-intent.ts";
+import { SUBTASK_TOOL, subtaskIntent, subtaskIntentHint, type SubtaskIntent } from "../../shared/subtasks.ts";
 import { fastHint, fastPlanOf } from "./fast-answer.ts";
-import { MISSING_PLATFORMS } from "../../shared/missing-data.ts";
-import { todayHint, todayPlanOf } from "./today-answer.ts";
+import { namedPlatforms, platformOfIntent, type PlatformName } from "../../shared/platform-names.ts";
+import { platformStatus, platformStatusLine } from "./platform-status.ts";
+import { submitIntent, type IntentNow } from "./decide/submit.ts";
+import type { SessionBuildKind } from "../../shared/types.ts";
+import { TODAY_TOOL, TODAY_TOOL_LABEL, todayHint, todayPlanOf } from "./today-answer.ts";
 import { memoryDefinitionHits, memoryFormatEntries, type MemoryEntry, type MemoryStructure } from "../../shared/personal-memory.ts";
 
 const ASK_TITLE: Record<TermLang, string> = { zh: "先确认一下", en: "A quick check first", ja: "先に確認させてください" };
@@ -45,18 +50,27 @@ export async function kumiTurnHintBody(runId: string, text: string): Promise<str
   const named = refs.length ? [] : await namedDataAssets(tc.ctx, userText);
   // i18n-ignore：给模型看的提示
   if (named.length) parts.push(`用户说的是工作空间里的${named.map((r) => `「${r.name}」（${r.kind === "table" ? "数据表" : "文件"}，id: ${r.id}）`).join("、")}：就用它回答（数据表用 query_table 查，排序、汇总都在查询里做；文件用 read_reference），不要问用哪个场景或口径，也不要用 compute_metric / query_objects 去本体取同样的数；回答里写明出处是这份资产。`);
-  // 问到还没接入的平台（抖音、小红书……）：先说清缺什么、怎么补，不要先问场景或口径（门槛 C02）
-  const missing = await missingPlatforms(tc, userText);
+  // 意图判断（提交时发起，server/engine/decide/submit.ts）：系统已经代答头几轮的运行（快速通道、先接后答）不为它多等，只看已经到了的结果
+  const { connectPlanOf } = await import("./connect-first.ts");
+  const prefilled = !!fastPlanOf(runId) || !!connectPlanOf(runId);
+  const intent = await submitIntent(tc, { wait: !prefilled });
+  // 常驻的「已接 / 未接平台」（审计 #46）：Kumi 自己的对话、不在搭建里时带；问到没接的平台怎么答写在这一行里，由模型按整句话判断。
+  // 意图判断有把握地判成别的事、话里又没点名任何平台时省掉（稳定性对照：「双 11 的花费」这类问法带上它会多查一次本体、首字变慢）；
+  // 拿不准 / 超时 / 关着、点名了平台、要接平台 / 接数据 / 模糊的愿望时都带
+  const status = kumi && !activeBuild(tc.build) ? await platformStatus(tc) : null;
+  if (status && platformLineWanted(userText, intent)) parts.push(platformStatusLine(status));
+  // 问到还没接入的平台（按专名认，任何语言写法一样；意图判断判成「不是在要数」时不算）：先说清缺什么、怎么补，不要先问场景或口径（门槛 C02）
+  const missing = await missingNamed(tc, userText, intent);
   // 记进这次运行，回答下面由服务端固定写一行「X 的数据还没接入」并给「连接 X / 上传表格」（不检查模型写了什么）
-  rec.missingPlatforms = missing.length ? missing : undefined;
+  rec.missingPlatforms = missing.length ? missing.map((p) => p.label) : undefined;
   if (missing.length) {
-    const { offerMissingPlatforms } = await import("./connect-first.ts");
-    await offerMissingPlatforms(rec, missing, userText).catch((e) => console.warn("[intent-hints] 缺平台的按钮没发出：" + (e instanceof Error ? e.message : String(e))));
+    const { offerMissing } = await import("./connect-first.ts");
+    await offerMissing(rec, missing, userText, intent).catch((e) => console.warn("[intent-hints] 缺平台的按钮没发出：" + (e instanceof Error ? e.message : String(e))));
   }
   // i18n-ignore：给模型看的提示
   if (missing.length)
     parts.push(
-      `用户问到的${missing.map((m) => `「${m}」`).join("、")}还没有接入（工作空间里没有它的系统集成）：不要问场景或口径，也不要给估算；第一句就直说这部分没有数据、缺的是哪个平台的数据，并给出怎么补——在这个对话里接入数据（start_build，接入数据），或上传它的数据表；能用现有数据回答的部分照常算并写明。回答里说明这部分没有数据（取数之前写的话会收进进度，用户看不到）；回答下面会自动出现「连接 / 上传表格」按钮。`,
+      `用户问到的${missing.map((m) => `「${m.label}」`).join("、")}还没有接入（工作空间里没有它的系统集成）：不要问场景或口径，也不要给估算；第一句就直说这部分没有数据、缺的是哪个平台的数据，并给出怎么补——在这个对话里接入数据（start_build，接入数据），或上传它的数据表；能用现有数据回答的部分照常算并写明。回答里说明这部分没有数据（取数之前写的话会收进进度，用户看不到）；回答下面会自动出现「连接 / 上传表格」按钮。`,
     );
   if (tc.ontology && !tc.ontologyEval && !missing.length && !refs.some((r) => r.kind !== "page") && !named.length) {
     const inputs = await basisInputs(tc);
@@ -140,23 +154,97 @@ export async function kumiTurnHintBody(runId: string, text: string): Promise<str
     const g = glossaryFor([...[...rt.metrics.values()].map((m) => m.def.title), ...[...rt.types.values()].flatMap((t) => [t.title, ...t.properties.map((p) => p.title ?? "")]), ...rt.scenarios.map((x) => x.title)], lang);
     if (g.length || !activeBuild(tc.build)) parts.push(foreignReplyNamesNote(g.slice(0, 30), lang));
   }
+  // 搭建 / 自动化 / 子任务 / 今天（WP13，审计 #44 #45 #89 #129 #130）：中英日的明确说法是快路（命中即确定）；没命中时看意图判断
+  // （每类按评估集定了阈值，拿不准不给强提示——工具说明照样在，模型自己判断）
+  const kinds = intentKindsOf(userText, intent, { missing: status?.missing ?? null });
   // 自动化（shared/automation-intent.ts）：「每周一 10 点把复盘发给我」→ create_automation；「低于 1 就提醒我」→ create_rule。
   // 只在这次运行有自动化工具时（Kumi 自己的顶层对话；自动化自己的会话、评估里没有）；命中时不再给搭建的提示（两者不叠加）
   // 明确说了新建 Agent / 智能体 / 助手时以新建 Agent 为准（搭建的强提示照常给），自动化提示降为一句补充（automationHintPlan）
   // 会话已在搭建里（用户用「+」选了新建本体 / 应用 / Agent）时以已选的搭建为准，话里没有「新建」也一样（演示主线缺陷 1）
-  const plan = kumi && tc.labels.has("create_automation") ? automationHintPlan(userText, { explicitBuild: explicitBuildKind(userText), activeBuild: activeBuild(tc.build)?.kind, hasRuleTools: tc.labels.has("create_rule") }) : { automation: null, build: true };
+  const plan = kumi && tc.labels.has("create_automation") ? automationHintPlan(userText, { kind: kinds.automation, explicitBuild: kinds.build, activeBuild: activeBuild(tc.build)?.kind, hasRuleTools: tc.labels.has("create_rule") }) : { automation: null, build: true };
   let build: string | null = null;
   if (kumi && plan.build) {
     const { basisLang } = await import("../ontology/basis.ts");
-    build = buildIntentHint(userText, { role: tc.ctx.role, build: tc.build, lang: await basisLang(tc) });
+    build = buildIntentHint(userText, { role: tc.ctx.role, build: tc.build, lang: await basisLang(tc), kind: kinds.build, name: kinds.buildName, wish: kinds.wish });
   }
   // 几件相互独立、每件都要多步做的事（「分别分析 Meta、Google、Shopify 上周表现再出总复盘」，shared/subtasks.ts）：提示用 run_subtasks 同时做
-  const sub = kumi && tc.labels.has(SUBTASK_TOOL) ? subtaskIntent(userText) : null;
+  const sub = kumi && tc.labels.has(SUBTASK_TOOL) ? kinds.subtask : null;
   parts.push(...intentHintsByPriority({ build, automation: plan.automation, subtask: sub ? subtaskIntentHint(sub) : null }));
+  // 问今天有什么要注意（意图判断判出 today；中英日的固定问法已经由系统先代答了 today_brief，上面直接返回）：先看首页同一份
+  if (kumi && kinds.today) {
+    // 首轮工具满了时 today_brief 撤下过（server/engine/tools.ts）：判出「问今天」就在第一次请求前装上
+    if (!tc.labels.has(TODAY_TOOL) && tc.todayDeferred && rec.durable?.addTools) {
+      await rec.durable.addTools([tc.todayDeferred]).then(
+        () => tc.labels.set(TODAY_TOOL, TODAY_TOOL_LABEL),
+        (e) => console.warn("[intent-hints] today_brief 没装上：" + (e instanceof Error ? e.message : String(e))),
+      );
+    }
+    if (tc.labels.has(TODAY_TOOL)) parts.push(TODAY_INTENT_HINT);
+  }
   // 单指标问数的快速通道：头两轮由系统代答（server/engine/fast-answer.ts），说明一下、接着直接写简短说明
   const fastPlan = fastPlanOf(runId);
   if (fastPlan) parts.push(fastHint(fastPlan));
   return parts.length ? parts.join("\n") : null;
+}
+
+// i18n-ignore：给模型看的提示
+const TODAY_INTENT_HINT = "这一条问的是今天有什么要注意、今天怎么样：先调用 today_brief（首页「今天」上同一份结果），照它的 sentence 和数字回答，不要为这句话从头重算；items 为空就说今天取到的数据里没有需要注意的变化；用户要深入某一条时再调别的工具。";
+
+/** 这条消息带不带常驻的「已接 / 未接平台」一行：点名了平台、意图判断没把握，或判成要接平台 / 接数据 / 模糊的愿望 */
+export function platformLineWanted(text: string, intent: IntentNow | null): boolean {
+  if (!intent || namedPlatforms(text).length) return true;
+  return intent.value.startsWith("connect_platform:") || intent.value === "build:integration" || intent.value === "wish";
+}
+
+/** 意图判断的搭建类别 → 搭建种类（build:app 不判，见 kinds/intent.ts） */
+const INTENT_BUILD: Record<string, SessionBuildKind> = { "build:agent": "agent", "build:integration": "integration", "build:ontology": "ontology", "build:app": "app" };
+
+export type IntentKinds = {
+  /** 要进的搭建（快路 explicitBuildKind，或意图判断；要接一个还没接的平台也算接入数据） */
+  build: SessionBuildKind | null;
+  /** 搭建对象的名字（要接的平台名） */
+  buildName?: string;
+  automation: AutomationIntent | null;
+  subtask: SubtaskIntent | null;
+  /** 模糊的愿望（意图判断 wish）：推荐哪一种搭建（各搭建类的概率里最高的那个） */
+  wish: { recommend?: SessionBuildKind } | null;
+  today: boolean;
+};
+
+/**
+ * 这句话要做什么（WP13）：中英日的明确说法（explicitBuildKind / automationIntent / subtaskIntent，命中即确定）优先；
+ * 没命中时用意图判断的结论（开关 on、过了这一类的阈值，submitIntent）。拿不准时全是空——不给强提示，交给主模型。
+ * missing：常驻的「还没接」平台；意图判断说「要接 X」、X 又没接时当作接入数据（X 接好了就不提示）
+ */
+export function intentKindsOf(text: string, intent: IntentNow | null, o: { missing?: PlatformName[] | null } = {}): IntentKinds {
+  const v = intent?.value ?? "";
+  const explicit = explicitBuildKind(text);
+  const want = platformOfIntent(v);
+  const connect = !explicit && want && o.missing?.some((p) => p.key === want.key) ? want : null;
+  const build = explicit ?? INTENT_BUILD[v] ?? (connect ? "integration" : null);
+  let wish: IntentKinds["wish"] = null;
+  if (!build && v === "wish") {
+    const probs = Object.entries(intent?.probs ?? {}).filter(([k]) => INTENT_BUILD[k]).sort((a, b) => b[1] - a[1]);
+    wish = probs.length && probs[0][1] > 0 ? { recommend: INTENT_BUILD[probs[0][0]] } : {};
+  }
+  return {
+    build,
+    ...(connect ? { buildName: connect.label } : {}),
+    automation: automationIntent(text) ?? (v === "automation:schedule" ? "schedule" : v === "automation:condition" ? "condition" : null),
+    subtask: subtaskIntent(text) ?? (v === "parallel" ? { parts: [] } : null),
+    wish,
+    today: v === "today",
+  };
+}
+
+/** 这句话按专名点名了、工作空间里又没接好的平台；意图判断判成「不是在要数」（问定义、写文案、要接入……）时为空 */
+async function missingNamed(tc: { ctx: import("../store").Context }, text: string, intent: IntentNow | null): Promise<PlatformName[]> {
+  const named = namedPlatforms(text);
+  if (!named.length) return [];
+  const { notAskingData } = await import("./connect-first.ts");
+  if (notAskingData(intent)) return [];
+  const missing = new Set((await platformStatus(tc)).missing.map((p) => p.key));
+  return named.filter((p) => missing.has(p.key));
 }
 
 /**
@@ -308,14 +396,10 @@ export function kumiTurnHint(runId: string): (text: string) => Promise<string | 
   };
 }
 
-/** 常见广告 / 电商平台的叫法（三语）：shared/missing-data.ts（运行保护核对最后的回答也用它） */
-const PLATFORMS = MISSING_PLATFORMS;
-
-/** 这句话提到、但发起人看得到的系统集成里没有的平台（按发起人本人的权限查，不用运行内部的免检身份：别人的私有集成不算接了） */
+/**
+ * 这句话按专名点名了、发起人看得到的系统集成里又没接好的平台（显示名）。按发起人本人的权限查（不用运行内部的免检身份：别人的私有集成不算接了）。
+ * 推测取数（server/engine/prefetch.ts）用它跳过要不到数的问法
+ */
 export async function missingPlatforms(tc: { ctx: import("../store").Context }, text: string): Promise<string[]> {
-  const hits = PLATFORMS.filter(([, re]) => re.test(text));
-  if (!hits.length) return [];
-  const { resources } = await import("../store.ts");
-  const have = (await resources({ ...tc.ctx, trusted: false, system: false }, "integration").catch(() => [])).map((r) => `${r.name} ${(r.data as { slug?: string; description?: string })?.slug ?? ""} ${(r.data as { description?: string })?.description ?? ""}`).join(" ");
-  return hits.filter(([, re]) => !re.test(have)).map(([n]) => n);
+  return (await missingNamed(tc, text, null)).map((p) => p.label);
 }

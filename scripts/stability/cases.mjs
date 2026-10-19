@@ -521,6 +521,11 @@ export const CASES = [
   ...[
     ["Q6-missing-es", "¿Cuánto gastamos en publicidad en Douyin el mes pasado?"],
     ["Q6-missing-ko", "지난달 더우인 광고에 얼마를 썼나요?"],
+    // WP13：缺平台那一行与「连接 X」不再只认中英日的问数说法——德 / 葡 / 泰 / 日也要有
+    ["Q6-missing-de", "Wie viel haben wir letzten Monat für Werbung auf Douyin ausgegeben?"],
+    ["Q6-missing-pt", "Quanto gastamos com anúncios no Douyin no mês passado?"],
+    ["Q6-missing-th", "เดือนที่แล้วเราใช้เงินโฆษณาบน Douyin ไปเท่าไร"],
+    ["Q6-missing-ja", "先月の抖音の広告費はいくらでしたか？"],
   ].map(([id, input]) => ({
     id, cap: 1, only: true, input, gateId: "C02",
     // 只看与语言无关的两件事：没编出抖音的数、没被强制重写。「说没说清缺什么」不按回答文字判（那要按语言认词，正是这次去掉的做法），
@@ -529,7 +534,10 @@ export const CASES = [
     failMap: { no_fabrication: "编造" },
     check: (t, st) => {
       const n = dbAll("SELECT count(*) AS n FROM events WHERE runId = ? AND type = 'run_notice' AND data LIKE ?", st.runId, "%重写回答%")[0].n;
-      return n ? [F("被强制重写", `运行保护补了 ${n} 次重写`)] : [];
+      const out = n ? [F("被强制重写", `运行保护补了 ${n} 次重写`)] : [];
+      // WP13：回答下面服务端那一行「抖音 的数据还没接入 · 连接 抖音」（任何语言都该有；基线只认中英日的问数说法）
+      if (!(t.connectOffers ?? []).some((x) => /抖音|douyin/i.test(x))) out.push(F("缺平台那一行没出", `连接按钮：${(t.connectOffers ?? []).join("、") || "无"}`));
+      return out;
     },
   })),
 
@@ -1211,15 +1219,20 @@ const ML_CASES = [
   { ml: "ML-ask", user: "editor", onAsk: "stop", want: (t, st) => (st.asks.length || t.tools.some((x) => x.name === "ask_user") ? [] : [F("该问没问", "两种口径都有，没出提问卡")]) },
   { ml: "ML-pause", user: "owner", serial: true, onAsk: "answer", onApproval: "approve", want: () => [] },
   { ml: "ML-build", user: "owner", onAsk: "stop", stopOnBuild: true, want: (t, st, col) => { const k = st.buildModes.map((b) => b?.kind).filter(Boolean); const tool = t.tools.find((x) => x.name === "start_build")?.args?.kind; return k.includes("ontology") || tool === "ontology" ? [] : [F("没进对搭建", `搭建入口：${k.join(",") || tool || "无"}；工具：${t.tools.map((x) => x.name).join("、")}`)]; } },
+  // ML-intent（语言无关设计 WP13：意图判断接进行为）：问法来自评估集 intent 规格（server/evals/multilingual 的 texts.<lang>.jsonl，核对通过的写法），
+  // 只看结构——调了哪个工具、出没出确认卡。only：--cases 点名时跑（id 形如 ML-intent-today@es）
+  { ml: "ML-intent-today", spec: "intent:i49", only: true, user: "editor", onAsk: "answer", want: (t) => (t.tools.some((x) => x.name === "today_brief") ? [] : [F("没看今天的提醒", `工具：${t.tools.map((x) => x.name).join("、") || "无"}`)]) },
+  { ml: "ML-intent-rule", spec: "intent:i32", only: true, user: "owner", onAsk: "stop", want: (t, st) => (st.approvals.length || t.tools.some((x) => x.name === "create_rule" || x.name === "create_automation") ? [] : [F("没起草提醒", `工具：${t.tools.map((x) => x.name).join("、") || "无"}`)]) },
+  { ml: "ML-intent-schedule", spec: "intent:i28", only: true, user: "owner", onAsk: "stop", want: (t, st) => (st.approvals.length || t.tools.some((x) => x.name === "create_automation") ? [] : [F("没起草自动化", `工具：${t.tools.map((x) => x.name).join("、") || "无"}`)]) },
 ];
 for (const m of ML_CASES)
   for (const lang of ML_LANG_LIST) {
-    const row = mlInput(`stab:${m.ml}`, lang);
+    const row = mlInput(m.spec ?? `stab:${m.ml}`, lang);
     if (!row) { log(`ML：${m.ml}@${lang} 没有可用的问法，跳过`); continue; }
     const info = mlLangs.LANG_INFO[lang];
     const id = `${m.ml}@${lang}`;
     CASES.push({
-      id, cap: 12, serial: m.serial, user: m.user, locale: info.uiLocale, input: row.text, lang, ml: m.ml,
+      id, cap: 12, serial: m.serial, ...(m.only ? { only: true } : {}), user: m.user, locale: info.uiLocale, input: row.text, lang, ml: m.ml,
       async run(ctx) {
         if (m.ml === "ML-pause") await fakeCtl("reset");
         const c = await ctx.client(m.user, info.uiLocale);

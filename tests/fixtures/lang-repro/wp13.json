@@ -10,7 +10,17 @@
       "inputKind": "user_message",
       "expect": "识别为在问目标，不代答接入",
       "now": "meta（目标）被当成 Meta 平台，自动建 Meta 集成进入接入模式",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp13_connect",
+        "intent": {
+          "value": "ask_data",
+          "p": 0.95
+        },
+        "platform": null,
+        "named": [],
+        "input": "¿Vamos bien con la meta de ROAS?"
+      }
     },
     {
       "id": "r18-pt-BR-1",
@@ -21,7 +31,17 @@
       "inputKind": "user_message",
       "expect": "识别为在问目标，不代答接入",
       "now": "meta（目标）被当成 Meta 平台，自动建 Meta 集成进入接入模式",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp13_connect",
+        "intent": {
+          "value": "ask_data",
+          "p": 0.95
+        },
+        "platform": null,
+        "named": [],
+        "input": "Bati a meta de CPA?"
+      }
     },
     {
       "id": "r18-es-2",
@@ -30,9 +50,21 @@
       "lang": "es",
       "input": "costo por clic de Meta",
       "inputKind": "user_message",
-      "expect": "只有 intent=connect_platform 且平台 p≥0.85 时才代答接入，其余交给主模型",
+      "expect": "问数且按专名点名了一个没接好的标准平台、意图判断有把握（ask_data 过阈值，或 connect_platform ≥ 0.85）时代答接入；拿不准时交给主模型并给「连接 X」；不按词认「在问数」",
       "now": "costo 里含 cost 就触发代答，与同类问法不一致",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp13_connect",
+        "intent": {
+          "value": "ask_data",
+          "p": 0.95
+        },
+        "platform": "meta",
+        "named": [
+          "meta"
+        ],
+        "input": "costo por clic de Meta"
+      }
     },
     {
       "id": "r18-es-3",
@@ -41,9 +73,21 @@
       "lang": "es",
       "input": "reporte de Meta",
       "inputKind": "user_message",
-      "expect": "只有 intent=connect_platform 且平台 p≥0.85 时才代答接入，其余交给主模型",
+      "expect": "问数且按专名点名了一个没接好的标准平台、意图判断有把握（ask_data 过阈值，或 connect_platform ≥ 0.85）时代答接入；拿不准时交给主模型并给「连接 X」；不按词认「在问数」",
       "now": "reporte 里含 report 就触发代答，与同类问法不一致",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp13_connect",
+        "intent": {
+          "value": "ask_data",
+          "p": 0.95
+        },
+        "platform": "meta",
+        "named": [
+          "meta"
+        ],
+        "input": "reporte de Meta"
+      }
     },
     {
       "id": "r18-es-4",
@@ -52,9 +96,21 @@
       "lang": "es",
       "input": "¿cuánto gastamos en Meta ayer?",
       "inputKind": "user_message",
-      "expect": "只有 intent=connect_platform 且平台 p≥0.85 时才代答接入，其余交给主模型",
+      "expect": "问数且按专名点名了一个没接好的标准平台、意图判断有把握（ask_data 过阈值，或 connect_platform ≥ 0.85）时代答接入；拿不准时交给主模型并给「连接 X」；不按词认「在问数」",
       "now": "不触发（gastamos 没命中），与上面两句不一致",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp13_connect",
+        "intent": {
+          "value": "ask_data",
+          "p": 0.95
+        },
+        "platform": "meta",
+        "named": [
+          "meta"
+        ],
+        "input": "¿cuánto gastamos en Meta ayer?"
+      }
     },
     {
       "id": "r18-en-1",
@@ -63,9 +119,21 @@
       "lang": "en",
       "input": "online sales Shopify",
       "inputKind": "user_message",
-      "expect": "只有 intent=connect_platform 且平台 p≥0.85 时才代答接入，其余交给主模型",
+      "expect": "问数且按专名点名了一个没接好的标准平台、意图判断有把握（ask_data 过阈值，或 connect_platform ≥ 0.85）时代答接入；拿不准时交给主模型并给「连接 X」；不按词认「在问数」",
       "now": "line 命中 online，导致不触发",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp13_connect",
+        "intent": {
+          "value": "ask_data",
+          "p": 0.95
+        },
+        "platform": "shopify",
+        "named": [
+          "shopify"
+        ],
+        "input": "online sales Shopify"
+      }
     },
     {
       "id": "r44-fr-1",
@@ -76,7 +144,16 @@
       "inputKind": "user_message",
       "expect": "intent 分类出 schedule / condition，提示第一步起草自动化",
       "now": "没有提示，模型可能只回答一次、不起草自动化",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp13_hint",
+        "intent": {
+          "value": "automation:condition",
+          "p": 0.9
+        },
+        "automation": "condition",
+        "input": "Préviens-moi quand le ROAS passe sous 1"
+      }
     },
     {
       "id": "r44-vi-1",
@@ -87,7 +164,16 @@
       "inputKind": "user_message",
       "expect": "intent 分类出 schedule / condition，提示第一步起草自动化",
       "now": "没有提示，模型可能只回答一次、不起草自动化",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp13_hint",
+        "intent": {
+          "value": "automation:schedule",
+          "p": 0.97
+        },
+        "automation": "schedule",
+        "input": "Mỗi thứ Hai gửi cho tôi báo cáo"
+      }
     },
     {
       "id": "r45-es-1",
@@ -98,7 +184,16 @@
       "inputKind": "user_message",
       "expect": "intent 分类出 build kind，提示第一步 start_build(kind)",
       "now": "判成 null，没有强提示，Agent 被做成应用或直接写代码",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp13_hint",
+        "intent": {
+          "value": "build:app",
+          "p": 0.95
+        },
+        "build": "app",
+        "input": "Crea un dashboard de campañas"
+      }
     },
     {
       "id": "r45-de-1",
@@ -109,7 +204,16 @@
       "inputKind": "user_message",
       "expect": "intent 分类出 build kind，提示第一步 start_build(kind)",
       "now": "判成 null，没有强提示，Agent 被做成应用或直接写代码",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp13_hint",
+        "intent": {
+          "value": "build:agent",
+          "p": 0.9
+        },
+        "build": "agent",
+        "input": "Erstelle einen Agenten"
+      }
     },
     {
       "id": "r45-ko-1",
@@ -120,7 +224,16 @@
       "inputKind": "user_message",
       "expect": "intent 分类出 build kind，提示第一步 start_build(kind)",
       "now": "判成 null，没有强提示，Agent 被做成应用或直接写代码",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp13_hint",
+        "intent": {
+          "value": "build:app",
+          "p": 0.95
+        },
+        "build": "app",
+        "input": "Meta 광고 대시보드 앱을 만들어줘"
+      }
     },
     {
       "id": "r46-ko-1",
@@ -131,7 +244,14 @@
       "inputKind": "user_message",
       "expect": "常驻结构化的「已接 / 未接平台」，问到未接平台时直说缺数据并给接入办法",
       "now": "不提示，模型可能问场景口径或给估算",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp13_named",
+        "named": [
+          "tiktok"
+        ],
+        "input": "틱톡 광고 성과는?"
+      }
     },
     {
       "id": "r46-th-1",
@@ -142,7 +262,14 @@
       "inputKind": "user_message",
       "expect": "常驻结构化的「已接 / 未接平台」，问到未接平台时直说缺数据并给接入办法",
       "now": "不提示，模型可能问场景口径或给估算",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp13_named",
+        "named": [
+          "line_ads"
+        ],
+        "input": "ผลโฆษณา LINE เป็นยังไง"
+      }
     },
     {
       "id": "r53-es-1",
@@ -153,7 +280,16 @@
       "inputKind": "user_message",
       "expect": "资产打 brand_voice 标签，intent=copywriting 时附语气指南提示",
       "now": "\\bslogan 不认 eslogan",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp13_copy",
+        "intent": {
+          "value": "copywriting",
+          "p": 0.99
+        },
+        "fast": false,
+        "input": "Escribe un eslogan…"
+      }
     },
     {
       "id": "r53-ko-1",
@@ -164,7 +300,16 @@
       "inputKind": "user_message",
       "expect": "资产打 brand_voice 标签，intent=copywriting 时附语气指南提示",
       "now": "写文案时不提示品牌语气指南",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp13_copy",
+        "intent": {
+          "value": "copywriting",
+          "p": 0.99
+        },
+        "fast": false,
+        "input": "푸시 문구 써줘"
+      }
     },
     {
       "id": "r53-pt-BR-1",
@@ -175,7 +320,16 @@
       "inputKind": "user_message",
       "expect": "资产打 brand_voice 标签，intent=copywriting 时附语气指南提示",
       "now": "写文案时不提示品牌语气指南",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp13_copy",
+        "intent": {
+          "value": "copywriting",
+          "p": 0.99
+        },
+        "fast": false,
+        "input": "texto para e-mail"
+      }
     },
     {
       "id": "r53-es-2",
@@ -186,7 +340,8 @@
       "inputKind": "other",
       "expect": "按 brand_voice 标签认出语气指南",
       "now": "资产名是西语时连英文请求也不认",
-      "status": "todo"
+      "status": "todo",
+      "note": "要按资产标记 brand_voice 认（WP17 的字段）；本包只读名称（中英日快路）"
     },
     {
       "id": "r89-es-1",
@@ -197,7 +352,15 @@
       "inputKind": "user_message",
       "expect": "today_brief 一直提供，口径与首页一致",
       "now": "todayIntent 为 false，today_brief 工具不出现，模型重算可能与首页不一致",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp13_today_tool",
+        "intent": {
+          "value": "today",
+          "p": 0.9
+        },
+        "input": "¿Qué debo vigilar hoy?"
+      }
     },
     {
       "id": "r89-de-1",
@@ -208,7 +371,15 @@
       "inputKind": "user_message",
       "expect": "today_brief 一直提供，口径与首页一致",
       "now": "todayIntent 为 false，today_brief 工具不出现，模型重算可能与首页不一致",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp13_today_tool",
+        "intent": {
+          "value": "today",
+          "p": 0.9
+        },
+        "input": "Was ist heute wichtig?"
+      }
     },
     {
       "id": "r89-ko-1",
@@ -219,7 +390,15 @@
       "inputKind": "user_message",
       "expect": "today_brief 一直提供，口径与首页一致",
       "now": "todayIntent 为 false，today_brief 工具不出现，模型重算可能与首页不一致",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp13_today_tool",
+        "intent": {
+          "value": "today",
+          "p": 0.9
+        },
+        "input": "오늘 주의할 점 있어?"
+      }
     },
     {
       "id": "r108-es-1",
@@ -230,7 +409,12 @@
       "inputKind": "user_message",
       "expect": "连接按钮来自结构化的「未接平台」声明或 intent，不按字面冒出",
       "now": "单独的 x 被当成 X/Twitter，冒出「连接 X」",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp13_named",
+        "named": [],
+        "input": "ROAS x campaña"
+      }
     },
     {
       "id": "r108-en-1",
@@ -241,7 +425,12 @@
       "inputKind": "user_message",
       "expect": "连接按钮来自结构化的「未接平台」声明或 intent，不按字面冒出",
       "now": "单独的 x 被当成 X/Twitter，冒出「连接 X」",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp13_named",
+        "named": [],
+        "input": "3x ROAS"
+      }
     },
     {
       "id": "r108-es-2",
@@ -252,7 +441,12 @@
       "inputKind": "user_message",
       "expect": "连接按钮来自结构化的「未接平台」声明或 intent，不按字面冒出",
       "now": "meta（目标）被当成 Meta，冒出「连接 Meta」",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp13_named",
+        "named": [],
+        "input": "meta de ROAS"
+      }
     },
     {
       "id": "r129-es-1",
@@ -263,7 +457,21 @@
       "inputKind": "user_message",
       "expect": "intent 分类出 wish，给「想做成哪一种」的提问表单",
       "now": "不出表单，模型自由发挥",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp13_hint",
+        "intent": {
+          "value": "wish",
+          "p": 0.85,
+          "probs": {
+            "wish": 0.85,
+            "build:integration": 0.1,
+            "build:app": 0.03
+          }
+        },
+        "wish": true,
+        "input": "Ojalá Kumi pudiera ver nuestros pedidos"
+      }
     },
     {
       "id": "r130-es-1",
@@ -274,7 +482,16 @@
       "inputKind": "user_message",
       "expect": "intent 分类出 parallel，提示用 run_subtasks 并行",
       "now": "返回 null，不拆开并行，只是慢一些",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp13_hint",
+        "intent": {
+          "value": "parallel",
+          "p": 0.9
+        },
+        "subtask": true,
+        "input": "Analiza por separado Meta, Google y Shopify"
+      }
     }
   ]
 }

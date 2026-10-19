@@ -3,7 +3,7 @@
 //
 // 题的注册表（KINDS，一道题一份注册项 kinds/*.ts：英文的问题、阈值、把答案读成值、预算、评估集路径）：
 //   ontology_pick  多个场景本体时选哪个（提交时；默认 on，行为见 server/ontology/ontology-pick.ts）
-//   intent         这句话要助手做什么（提交时；默认 shadow，WP13 接）
+//   intent         这句话要助手做什么（提交时；默认 on，WP13：先接后答、强提示、缺平台的那一行，见 server/engine/intent-hints.ts）
 //   route          要想多深（提交时；默认 on：Kumi 思考等级「自动」时 deep 的运行升一档，见 server/engine/run-config.ts autoEffortLevel，WP21）
 //   leak           回答里有没有写给系统的话（回答写完后；默认 shadow，WP15 接）
 //   pii_columns    上传的表哪些列是个人信息（上传画像、读附件、自动应用新属性时；默认 on，行为见 server/ontology/pii-columns.ts）
@@ -50,8 +50,11 @@ export type SubmitKind = (typeof SUBMIT_KINDS)[number];
 export type DecideMode = "on" | "shadow" | "off";
 export type DecideStatus = "decided" | "unsure" | "timeout" | "error" | "aborted" | "unavailable" | "off" | "skipped";
 
-/** 不设开关时每道题的模式：ontology_pick、pii_columns（WP3，召回 15 种写法都 ≥ 95%，只升不降）、route（WP21 A/B 过了门槛）已上线（on），其余先 shadow 看分布，过了评估门槛再切 on */
-export const DEFAULT_MODE: Record<DecisionKind, DecideMode> = { ontology_pick: "on", intent: "shadow", route: "on", leak: "shadow", pii_columns: "on", copy_absolute: "shadow" };
+/**
+ * 不设开关时每道题的模式：ontology_pick、pii_columns（WP3，召回 15 种写法都 ≥ 95%，只升不降）、route（WP21 A/B 过了门槛）、
+ * intent（WP13，每类按评估集定阈值、过不了门槛的类不判）已上线（on），其余先 shadow 看分布，过了评估门槛再切 on
+ */
+export const DEFAULT_MODE: Record<DecisionKind, DecideMode> = { ontology_pick: "on", intent: "on", route: "on", leak: "shadow", pii_columns: "on", copy_absolute: "shadow" };
 /**
  * 提交时哪几道题合成一次请求。评估（server/evals/multilingual/run-merge.ts，11 种语言 + 4 种混写，两轮；
  * docs/product-review/stability-lang-wp1/report.md）：三道题合问时 ontology_pick 71.3% → 71.7%（选错 93 → 91）、intent 88.8% 持平、

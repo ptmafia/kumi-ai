@@ -1,6 +1,6 @@
 // E-decide-*（设计 §6.3）：在多语言评估集上判「决策」的准确率，按语言 × 题型出表，并对照上线门槛。
 //   rules：现在 main 上的确定性规则（离线、不花钱）——pick = keywordOntologyPick（rankCatalog + relevantScenarios），
-//          intent = recognizePlatformNeed（先接后答）+ automationIntent（只覆盖 connect_platform / automation 两类），
+//          intent = automationIntent（中英日快路，只覆盖 automation 两类；先接后答原来的 recognizePlatformNeed 已由 WP13 删掉，接平台只看 Jev），
 //          route = recognizeFastQuestion（其余都按 normal，现在从不升档），leak = implementationLeaks，pii = piiByName；
 //   jev：决策服务（typesafe/jev-1.14，经 OpenRouter）。Key 由运行的人放进环境变量 OPENROUTER_API_KEY（本脚本不读库、不解密、不打印）；
 //        pick 的题目就是线上注册项那一份（ontologyPickKind：同一提示词、同一阈值、同一读法），候选带上线上同一提示词译好的英文写法
@@ -9,13 +9,13 @@
 // 只用核对通过（keep）的文字和原文。结果写进 results/decide-<variant>.json（逐条）与 results/decide-summary.<variant>.json（汇总 + 门槛）。
 // 用法：npx tsx server/evals/multilingual/run-decide.ts --variant rules [--langs ko,es] [--kinds pick,leak]
 //       OPENROUTER_API_KEY=… npx tsx server/evals/multilingual/run-decide.ts --variant jev [--model typesafe/jev-1.14] [--cand en|orig] [--out jev.pick]
+//       只重评 intent（改了提问之后）：… --variant jev-wp13 --kinds intent，再 npx tsx server/evals/multilingual/intent-gate.ts results/decide-jev-wp13.jsonl
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ClassifierContext, ClassifierResult } from "@earendil-works/pi-ai";
 import { keywordOntologyPick, readOntologyPick, NO_ONTOLOGY, type OntologyPick } from "../../engine/durable/classifier.ts";
 import { recognizeFastQuestion } from "../../../shared/fast-answer.ts";
 import { implementationLeaks } from "../../../shared/implementation-leak.ts";
-import { recognizePlatformNeed } from "../../../shared/connect-first.ts";
 import { automationIntent } from "../../../shared/automation-intent.ts";
 import { piiByName } from "../../../shared/ontology/build/profile.ts";
 import { LANGS, isLang, type Lang } from "./langs.ts";
@@ -62,8 +62,6 @@ export function ruleDecision(s: Spec, t: Text): string | null {
       return d.kind === "none" ? "none" : d.kind === "one" ? `one:${d.slug}` : `ask:${d.slugs.join(",")}`;
     }
     case "intent": {
-      const p = recognizePlatformNeed(t.text);
-      if (p) return `connect_platform:${p}`;
       const a = automationIntent(t.text);
       return a ? `automation:${a}` : null; // 其余类别 main 上没有规则：记「没判」
     }

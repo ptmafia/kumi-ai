@@ -26,7 +26,12 @@ after(async () => {
   await model.close();
   await teardownTestDb();
 });
-const { isStandardTemplateSave, standardIntegration, mentionedPlatforms, parseConnectOffer } = await import("../shared/connect-first.ts");
+const { isStandardTemplateSave, standardIntegration, parseConnectOffer } = await import("../shared/connect-first.ts");
+const { namedPlatforms } = await import("../shared/platform-names.ts");
+const { useFakeIntent } = await import("./helpers/fake-intent.ts");
+// 意图判断（WP13）：「TikTok 是什么平台」判成问定义——不是在要数，不给按钮；别的句子不答（拿不准：点名了没接的平台就照给）
+const intent = await useFakeIntent();
+intent.set("TikTok 是什么平台", { ask_definition: 0.97 });
 
 const meta = () => ({ ...standardIntegration("meta")!, name: "Meta 广告" });
 
@@ -124,7 +129,7 @@ test("P1-3 问到没接的平台：回答下面给「连接 TikTok」「上传�
   const d2 = (await app.request(`/sessions/${again.sid}`)).body;
   assert.equal(d2.runs.find((r: { id: string }) => r.id === again.runId).connectOffer, undefined);
 
-  // Meta 已有集成（上一个用例建的草稿没连上，也算没接好）→ 只问 Meta 时走先接后答，不在这里；不是问数：不给
+  // 意图判断判成问定义（不是在要数）：不给
   const chat = await start("TikTok 是什么平台");
   assert.equal((await app.request(`/sessions/${chat.sid}`)).body.runs.find((r: { id: string }) => r.id === chat.runId).connectOffer, undefined);
 
@@ -143,14 +148,16 @@ test("P1-3 问到没接的平台：回答下面给「连接 TikTok」「上传�
   assert.equal(om.offers[0].canConnect, false);
 });
 
-test("P1-3 认平台与解析：只在问数时认；最多三个；坏数据丢掉", async () => {
-  const { cjkTight } = await import("../server/engine/connect-first.ts");
-  assert.deepEqual(mentionedPlatforms("上周 TikTok 花了多少").map((x) => x.key), ["tiktok"]);
+test("P1-3 认平台与解析：按专名认平台（要不要给看意图判断）；最多三个；坏数据丢掉", async () => {
+  const { cjkTight, notAskingData } = await import("../server/engine/connect-first.ts");
+  assert.deepEqual(namedPlatforms("上周 TikTok 花了多少").map((x) => x.key), ["tiktok"]);
   // 稳定性矩阵里真实模型那轮（Q6 问抖音）：替你说的话里中文平台名两边不留空格
   assert.equal(cjkTight("帮我接入 抖音 的数据"), "帮我接入抖音的数据");
   assert.equal(cjkTight("帮我接入 TikTok 的数据"), "帮我接入 TikTok 的数据");
-  assert.deepEqual(mentionedPlatforms("TikTok 是什么"), []);
-  assert.deepEqual(mentionedPlatforms("小红书和 Meta 的转化对比").map((x) => x.key), ["meta", "xiaohongshu"]);
+  assert.equal(notAskingData({ value: "ask_definition", p: 0.95 }), true, "问「TikTok 是什么」不给");
+  assert.equal(notAskingData(null), false, "拿不准时照给");
+  assert.deepEqual(namedPlatforms("小红书和 Meta 的转化对比").map((x) => x.key), ["meta", "xiaohongshu"]);
+  assert.deepEqual(namedPlatforms("지난달 더우인 광고에 얼마를 썼나요?").map((x) => x.key), ["douyin"], "韩语的音译也认");
   assert.equal(parseConnectOffer({ v: 1, offers: [{ key: "a", label: "A", prompt: "p" }, { bad: 1 }] })?.offers.length, 1);
   assert.equal(parseConnectOffer({ v: 2, offers: [] }), null);
 });

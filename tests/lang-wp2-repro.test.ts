@@ -10,6 +10,7 @@ import { WP5_CHECKERS } from "./lang-wp5-checkers.ts";
 import { WP12_CHECKERS } from "./lang-wp12-checkers.ts";
 import { WP9_CHECKERS } from "./lang-wp9-checkers.ts";
 import { WP16_CHECKERS } from "./lang-wp16-checkers.ts";
+import { WP13_CHECKERS } from "./lang-wp13-checkers.ts";
 import { WP18_CHECKERS } from "./lang-wp18-checkers.ts";
 import { WP17_CHECKERS } from "./lang-wp17-checkers.ts";
 import { WP11_CHECKERS } from "./lang-wp11-checkers.ts";
@@ -88,6 +89,8 @@ const CHECKERS: Record<string, (c: Record<string, unknown>) => string[] | Promis
   ...WP9_CHECKERS,
   // WP16 · #90 #151：场景选择拿不准交给主模型、删掉英日→中文词表
   ...WP16_CHECKERS,
+  // WP13 · #18 #44 #45 #46 #53 #89 #108 #129 #130：意图判断的结论、平台的专名写法、常驻的接入状态、today_brief 一直提供
+  ...WP13_CHECKERS,
   // WP18 · #74 #91 #143 #144：检索只作排序（往期对话自动注入的门槛、整词切分、背景条数、目录只认 id / 标识）
   ...WP18_CHECKERS,
   // WP17 · #41 #58 #60 #61 #99 #101 #114 #138：本体结构标记（excludeFromStats、role、kind、from/to、perspective）与多语言叫法

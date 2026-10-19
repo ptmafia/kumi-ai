@@ -2192,6 +2192,8 @@ const dict: Record<string, string> = {
   "「{name}」没有接受这次修改（HTTP {status}）：{detail}": "\"{name}\" didn't accept this change (HTTP {status}): {detail}",
   "10 分钟内对「{title}」执行过同一个动作，结果不明：请先到 {platform} 核对，确认没有改过再执行": "The same action ran on \"{title}\" in the last 10 minutes and its result is unknown. Check in {platform} first and only run it again if nothing changed",
   "这次没取到「{title}」现在的状态（状态未知）：确认前可以先到平台后台看一眼": "Couldn't get the current status of “{title}” this time (status unknown): you may want to check it in the platform before confirming",
+  "「{title}」不是刚才名单里的那个：名单里的是「{listed}」，这是另一个同名的（{tail}）。确认前核对一下": "“{title}” is not the one in the list above: the list has “{listed}”; this is a different one with the same name ({tail}). Check before confirming",
+  "「{title}」不是刚才名单里的那个：名单里的是「{listed}」，这是另一个同名的。确认前核对一下": "“{title}” is not the one in the list above: the list has “{listed}”; this is a different one with the same name. Check before confirming",
   "这次没有执行：没有可调用的集成写动作": "Not run: there's no integration write action to call",
   "平台上已经改好了，但没能同步写回 Kumi 里的记录：下次读取时以平台为准": "The change was made on the platform, but the Kumi record couldn't be updated. The platform's value will be used next time it's read",
   "这次没有改成：{reason}。没有重试；按原因处理后再执行": "Not changed: {reason}. It wasn't retried. Fix the cause, then run it again",

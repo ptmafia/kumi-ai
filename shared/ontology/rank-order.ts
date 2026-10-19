@@ -6,7 +6,7 @@
 export type RankedRows = { metric: string; rows: { title: string; value: number }[] };
 
 /** 名字末尾服务端加的区分后缀（「（同名 · 第 3 个）」「（日预算 150）」「（投放中）」）：模型常把它翻译或改写，按去掉后缀的名字认 */
-function baseTitle(title: string): string {
+export function baseTitle(title: string): string {
   const t = title.trim();
   // 中日界面全角括号、英文界面半角「 (…)」（server/ontology/metrics.ts 按界面语言加）
   const at = t.endsWith("）") ? t.lastIndexOf("（") : t.endsWith(")") ? t.lastIndexOf(" (") : -1;

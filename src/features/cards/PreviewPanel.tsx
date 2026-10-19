@@ -211,7 +211,9 @@ function BatchObjects({ a, args, editing, onArgs }: { a: OntologyActionPreviewDa
   const order = b.objects.map((x) => x.oid);
   const chosen = new Set(Array.isArray(args.objects) ? (args.objects as string[]) : order);
   const verb = batchVerb(a.title, a.typeTitle);
-  const name = (x: { title: string; tail?: string }) => (x.tail ? t("{name}（…{tail}）", { name: x.title, tail: x.tail }) : x.title);
+  // 同名的带区分说法（状态、预算……，与排名卡上的后缀同一套；真实复测 r15 P0）
+  const shown = (x: { title: string; distinct?: string }) => (x.distinct ? t("{name}（{distinct}）", { name: x.title, distinct: x.distinct }) : x.title);
+  const name = (x: { title: string; tail?: string; distinct?: string }) => (x.tail ? t("{name}（…{tail}）", { name: shown(x), tail: x.tail }) : shown(x));
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
       <ul data-batch-objects aria-label={t("要{verb}的{type}", { verb, type: a.typeTitle })} className="m-0 flex max-h-64 list-none flex-col gap-1 overflow-y-auto rounded-md border border-warn-border bg-surface p-2.5">
@@ -227,8 +229,9 @@ function BatchObjects({ a, args, editing, onArgs }: { a: OntologyActionPreviewDa
               />
             )}
             <span data-user-content className={cn("min-w-0 flex-1 break-words", editing && !chosen.has(x.oid) && "text-ink-4 line-through")}>
-              {x.title}
+              {shown(x)}
             </span>
+            {x.offList && <span className="shrink-0 text-caption text-warn-fg">{t("不在刚才的名单里")}</span>}
             {x.unknown && <span className="shrink-0 text-caption text-warn-fg">{t("状态未知")}</span>}
             {x.tail && <span className="shrink-0 text-caption text-ink-3 tabular-nums">…{x.tail}</span>}
           </li>

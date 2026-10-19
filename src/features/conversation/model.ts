@@ -12,6 +12,7 @@
  * （孙 Agent 转发）时丢弃。
  */
 import { humanText, readableKey } from "../../../shared/human-text.ts";
+import { nextLabels } from "../../../shared/next-steps.ts";
 import type { MentionRef } from "../../../shared/mention";
 import { splitUserContent, type ReferenceRef } from "../../../shared/references";
 import { appUiOf, viewKeyOf } from "../ui-host/inline";
@@ -312,11 +313,14 @@ export function buildTurns(input: BuildInput): Turn[] {
       // 模型这次回答用了多久（durable 才有）：挂在它发起的第一个调用上
       let modelMs = messageDurationMs(m);
       let text = "";
+      let next: string[] = [];
       let lastTextBlockSeen = -1;
       for (let i = 0; i < msgBlocks.length; i++) {
         const b = msgBlocks[i];
         if (b.type === "text") {
           // 给人看的文字（shared/human-text.ts）：当文字写进来的调用标记（DeepSeek 类模型）、思考过程、步骤标记不显示
+          // 下一步按钮（{{next:…}}）先收出来，正文里的记号由 humanText 去掉
+          for (const l of nextLabels(String(b.text ?? ""))) if (!next.includes(l)) next.push(l);
           const visible = humanText(String(b.text ?? ""));
           if (visible) text += (text ? "\n\n" : "") + visible;
           lastTextBlockSeen = i;
@@ -334,9 +338,11 @@ export function buildTurns(input: BuildInput): Turn[] {
               streaming: false,
               ...(m.runId ? { runId: m.runId } : {}),
               ...(isLastText && tokens ? { tokens } : {}),
+              ...(next.length ? { next } : {}),
               createdAt: ts,
             });
             text = "";
+            next = [];
           }
           const step = makeStep(b.id, b.name, b.arguments ?? {}, label);
           if (modelMs !== undefined) {
@@ -352,7 +358,7 @@ export function buildTurns(input: BuildInput): Turn[] {
         }
       }
       if (text.trim()) {
-        t.items.push({ type: "text", id: m.id, markdown: text.trim(), streaming: false, ...(m.runId ? { runId: m.runId } : {}), ...(tokens ? { tokens } : {}), createdAt: ts });
+        t.items.push({ type: "text", id: m.id, markdown: text.trim(), streaming: false, ...(m.runId ? { runId: m.runId } : {}), ...(tokens ? { tokens } : {}), ...(next.length ? { next } : {}), createdAt: ts });
       }
       if (m.data?.stopReason === "error" && m.data?.errorMessage)
         t.items.push({ type: "error", id: `${m.id}-err`, message: String(m.data.errorMessage) });

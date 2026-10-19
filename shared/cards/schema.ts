@@ -456,6 +456,8 @@ function lenientDeclarations(out: Record<string, unknown>): void {
   fixPeriod(out, "compare");
   const d = isObject(out.data) ? (out.data as Record<string, unknown>) : null;
   if (!d) return;
+  // 整行引用多包了一层数组（rows: [{ $ref, map }]，WP6 稳定性对照里见到）：就是整行引用
+  if (Array.isArray(d.rows) && d.rows.length === 1 && isObject(d.rows[0]) && typeof d.rows[0].$ref === "string" && isObject(d.rows[0].map)) d.rows = d.rows[0];
   for (const list of [d.columns, d.series, d.items])
     for (const c of Array.isArray(list) ? list : []) {
       if (!isObject(c)) continue;

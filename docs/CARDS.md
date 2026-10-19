@@ -90,7 +90,7 @@ Value 有三种写法：
 ```
 
 - `$calc` 的 `op`：`sum`、`avg`、`min`、`max`（参数可以是数组引用，自动展开）、`ratio`（a / b）、`diff`（a − b）、`pct_change`（(a − b) / b）、`share`（a / 其余参数之和）。嵌套最多 3 层。CTR、CPA、ROAS、环比这类派生指标一律用 `$calc`，不要算好再写。
-- 表格、图表的行可以整体引用：`"rows": { "$ref": "call_abc#/data/rows", "map": { "channel": "/name", "spend": "/metrics/spend" } }`，按 `map` 从每一行取值（≤ 200 行）。
+- 表格、图表的行可以整体引用：`"rows": { "$ref": "call_abc#/data/rows", "map": { "channel": "/name", "spend": "/metrics/spend" } }`，按 `map` 从每一行取值（≤ 200 行）。行来自一个结果时优先这样写（WP6「系统搭行」，show_card 的说明里写明；多包了一层数组 `[{ $ref, map }]` 也认）：一行代替逐格的 `$ref`，同一张 14 天走势图的参数约 724 → 163 token（OpenUI 调研）。
 
 核对规则（`shared/cards/resolve.ts`，在 `show_card` 里同步执行，记 span `kumi.card.verify`）：
 
@@ -315,6 +315,7 @@ ask_user({
 **表单容错**（2026-10-11 真实使用：普通 Agent 用 deepseek 时 `ask_user` 常要失败一两次才成功，回归样本在 `tests/fixtures/ask-user-forms.json`，测试 `tests/ask-user-form-robust.test.ts`）：
 
 - `form` 写成 JSON 字符串而且字符串本身坏了（结尾少 `}`、多写 `}` 提前关上最外层、在字段名前多写一个 `{`、尾随逗号、多转义一层 `{\"type\"…}`、编码了两次、套了 ```` ```json ```` 代码块）：`prepareArguments` 先保守修复（`shared/tool-args.ts` 的 `repairJson`，不碰字符串里的内容、字符串被截断的不猜），修好后**还要通过表单结构校验**才用；修不好时报「form 是字符串且不是合法 JSON（第 N 个字符附近），请直接传对象」，下一行附「你传的内容在第 N 个字符附近：…⟪这里⟫…」；能按原内容解析出来、只是表单还有问题的，写明问题并给出按原内容改好的 form。交给 harness 校验时 `form` 一定是对象，不会再出现「form: must be object」（之前的漏洞：编码了两次的字符串解析出来还是字符串、数组 / null 原样交给 schema）。
+- 单选还是多选由字段类型声明，不看选项的措辞：互斥的选项（只能有一个成立，例如「拿不到编号时怎么处理」）写 `string` + `enum` / `oneOf`；数组只给能同时成立的几项（ask_user 的工具说明写明，WP6 · 乔布斯评审 P1-9 的遗留）。
 - 表单不合规时，错误写清哪个字段、第几个选项、哪个键、期望什么、怎么改，并附最小正确示例（`normalizeFormSchema` 返回的 `error.hint`，只给模型看，界面不显示）。例如「表单不对：字段「cost_basis」的选项不对。字段「cost_basis」的 oneOf 第 2 个选项的「x-kumi-recommended」只能写 true（标推荐项）或者不写；收到 "yes"。正确的单选题示例：{…}」。
 - 同一次运行里同一类表单错误连续第二次：结果里再附上按模型自己的内容改好的完整 form（`fixFormSchema`：选项写成字符串的转成 `{ const }`、`value` / `label` 改成 `const` / `title`、多余的键去掉、过长的说明截短、推荐项与 `default` 对齐），照抄就能过。本体搭建的选择题共用这一套退回记录，只是按题目标题计数、附的是在 `fixFormSchema` 之上叠加了选择题规则的 `exampleDecisionForm`（见 [ARCHITECTURE.md](ARCHITECTURE.md) 的「提问」）。
 - 工具说明与 kumi-cards §6 写明：`form` 直接传对象、选项只能有 `const` / `title` / `description` / `x-kumi-recommended`、推荐项只在那一项上写 `true`，并给出完整示例（示例本身由测试校验合规）。

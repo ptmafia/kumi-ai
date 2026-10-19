@@ -19,6 +19,8 @@
 //   - 步骤标记（I6）：`[step:<调用号>]`——给模型引用出处的约定，界面不显示。
 // 流式（createToolMarkupStream）：可能是标记开头的尾巴先压着，等能判断了再放出去；放出去的始终是整段去掉标记后的前缀。
 
+import { NEXT_TOKEN_SOURCE } from "./next-steps.ts";
+
 /** 认得的工具名（JSON 伪调用、正文里露出的工具名；这次运行没装的也认） */
 export const KNOWN_TOOLS: readonly string[] = [
   "compute_metric", "show_card", "ask_user", "get_ontology", "save_ontology", "describe_ontology", "query_objects", "resolve_entity",
@@ -42,8 +44,10 @@ const LLAMA_FN = /<function=[\w.-]{1,80}>/g;
 const GLM_ARG = /<arg_(?:key|value)>/g;
 const THINK = /<(\/?)(think|thinking)>/g;
 const STEP = /\[step:[^\]\s]{1,200}\]/g;
+/** 下一步按钮的记号（shared/next-steps.ts）：界面收成按钮，给人看的文字里不留 */
+const NEXT = new RegExp(NEXT_TOKEN_SOURCE, "gi");
 const JSON_PARA = /(?:^|\n[ \t]*\n)([ \t]*\{[\s\S]*?)(?=\n[ \t]*\n|$)/g;
-const MAYBE = /function_call|tool_call|invoke|parameter|">|<[｜|]|\[TOOL_CALLS\]|<function=|<arg_|think|\[step:|"name"/;
+const MAYBE = /function_call|tool_call|invoke|parameter|">|<[｜|]|\[TOOL_CALLS\]|<function=|<arg_|think|\[step:|"name"|\{\{/;
 
 /** 代码块（``` / ~~~ 围起来的，没收尾的到末尾；空行后 4 个空格或制表符缩进的）与行内代码的范围 */
 export function codeRanges(text: string): [number, number][] {
@@ -117,7 +121,7 @@ function isJsonCall(para: string, tools: ReadonlySet<string>): boolean {
 }
 
 /** 去掉的东西是什么：call 是没真正调用的工具调用（运行保护请模型重发）；其余只是不显示 */
-export type MarkupKind = "call" | "token" | "think" | "step";
+export type MarkupKind = "call" | "token" | "think" | "step" | "next";
 type Hit = { start: number; end: number; kind: MarkupKind };
 
 function hits(text: string, tools: ReadonlySet<string>): Hit[] {
@@ -170,6 +174,7 @@ function hits(text: string, tools: ReadonlySet<string>): Hit[] {
   });
   each(THINK, (m) => ({ start: m.index, end: m[1] ? m.index + m[0].length : until(new RegExp(String.raw`<\/${m[2]}>`), m.index + m[0].length), kind: "think" }));
   each(STEP, (m) => ({ start: m.index, end: m.index + m[0].length, kind: "step" }));
+  each(NEXT, (m) => ({ start: m.index, end: m.index + m[0].length, kind: "next" }));
   each(JSON_PARA, (m) => {
     const start = m.index + m[0].length - m[1].length;
     return isJsonCall(m[1], tools) ? { start, end: start + m[1].length, kind: "call" } : null;
@@ -239,6 +244,9 @@ function holdFrom(raw: string): number {
   // 「[TOOL_CALLS]」「[step:…]」写了一半
   const bracket = /(\[(?:T(?:O(?:O(?:L(?:_(?:C(?:A(?:L(?:L(?:S)?)?)?)?)?)?)?)?)?|s(?:t(?:e(?:p(?::[^\]\s]{0,200})?)?)?)?)?)$/.exec(raw);
   if (bracket) cut = Math.min(cut, raw.length - bracket[1].length);
+  // 下一步按钮的记号写了一半：「{」「{{nex」「{{next:看每天」
+  const brace = /(\{(?:\{(?:\s*n(?:e(?:x(?:t(?:\s*:[^{}\n]{0,200})?)?)?)?)?)?)$/i.exec(raw);
+  if (brace) cut = Math.min(cut, raw.length - brace[1].length);
   // 一段以「{」开头（可能是 JSON 伪调用）：整段写完（空行）再判断
   const para = /(?:^|\n[ \t]*\n)([ \t]*\{(?:(?!\n[ \t]*\n)[\s\S])*)$/.exec(raw);
   if (para && para[1].length <= 8000) cut = Math.min(cut, raw.length - para[1].length);

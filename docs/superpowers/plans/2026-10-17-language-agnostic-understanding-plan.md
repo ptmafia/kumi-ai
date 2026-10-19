@@ -354,6 +354,9 @@ fix/mcp-notice-on-use → fix/reply-language → fix/locale-numbers → fix/jobs
 - **稳定性**：能力 1、2、3、5、8、11 全集，加 ML-\* 全集，每侧 3 轮；另外记录 tokens 和首字时间。
 - **依赖**：WP5、fix/jobs-answer-text、fix/reply-language。
 - **冲突**：loop-guard.ts（在 WP15 之后）、show-card.ts（在 WP5 之后）。
+- **交付时的补充与裁定**（lang/wp6-min，细节见 `docs/ARCHITECTURE.md`「下一步按钮与系统搭行（WP6，收缩后的范围）」，对照见 `docs/product-review/stability-lang-wp6/`）：
+  - **范围按用户「不要过度设计」收缩**：只做系统搭行（整行引用 + map）、正文提到的下一步要有按钮（`{{next:…}}`）与互斥选项单选、卡片流式测试去时序依赖。正文全量内联引用、终结工具备选、`server/engine/answer/` 等新抽象层不做；审计 #14、#71 的 E-repro 留在 todo。
+  - 完整版（内联引用 + 未绑定检查 + 排除说明改由界面渲染）做完并跑过对照，留在分支 lang/wp6-answer-skeleton（e2f90b87）供以后参考，不合入。
 
 ### WP9 场景闸改看结构（P1，G3）
 

@@ -145,6 +145,7 @@ const DESCRIPTION = [
   "channel_post：{ platform, account, text, media?, link?, scheduledAt? }",
   "图片写 { assetId } 或 { url }（https，且出现在本会话的工具结果或引用里）。",
   "actions（≤4）：{ id, label（≤20，写动作本身）, kind: reply（把用户在卡片上的选择发回给你）| save（存进资产库）| review（请同事评审这张卡片，只对 compare / checklist / 渠道预览卡片有效，点了由用户选评审人）| open（target: { assetId } 或 { url }）, style?: primary, requires?: selection }。按钮不会直接执行任何操作。requires: selection 的按钮要等用户选了才能点，所以卡片必须设 select（table / compare 的 select: single 或 multi）。",
+  "Rows from one result: let the system build them — rows: { \"$ref\": \"s3#/rows\", \"map\": { \"day\": \"/date\", \"spend\": \"/value\" } } (one line for the whole table or chart instead of one $ref per cell). Write rows one by one only when they combine several results.",
   "Card fields checked against the data (the server fills period / field / _date from your $ref; write them only when you want them checked):",
   "- \"_role\": \"total\" in a table row = a total / summary row (only total rows may reference a result's total).",
   "- On the card: compare {from,to} = the period compared against; limit = how many items the user asked for (top / worst N).",

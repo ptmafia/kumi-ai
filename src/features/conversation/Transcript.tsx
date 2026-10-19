@@ -368,8 +368,12 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
     const expired = layout.card?.expired ? layout.card.rows.flatMap((r) => r.steps).filter(isExpiredStep).at(-1) : undefined;
     const liveExpired = t.items.some((i) => i.type === "approvals" && i.approvals.some((a) => a.expired));
     const resubmit: FastNextStep[] = expired && !liveExpired ? [{ label: tr("重新提交"), prompt: tr("确认过期了：请用刚才的内容重新提交「{name}」，我来确认。", { name: expired.name }) }] : [];
-    return [...resubmit, ...base, ...extra.filter((x) => !base.some((b) => b.label === x.label))].slice(0, 4);
-  }, [assumptions, v.nextSteps, layout.card, t.items]);
+    // 回答里声明的下一步（{{next:…}}，乔布斯评审 P1-7）：按钮由结构声明，点了就是用户说这句话；和系统给的按名字去重，合计最多 3 个
+    const declared: FastNextStep[] = layout.answerNext.map((label) => ({ label, prompt: label }));
+    const steps: FastNextStep[] = [];
+    for (const x of [...declared, ...base, ...extra]) if (!steps.some((y) => y.label === x.label)) steps.push(x);
+    return [...resubmit, ...steps.slice(0, 3)];
+  }, [assumptions, v.nextSteps, layout.card, layout.answerNext, t.items]);
   // 回答里在取到的结果里找不到出处的数（自己加总、估算、沿用往期对话的数；真实复测 r5 q4b）：回答下面一行提醒
   const ungrounded = useMemo(() => (t.running ? [] : answerUngrounded(layout.answerMarkdown, v.numbers)), [t.running, layout.answerMarkdown, v.numbers]);
   // 这一轮的回答者：运行保护提示的主语（UX 审查 #7）

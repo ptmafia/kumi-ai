@@ -946,6 +946,16 @@ gettext 式：中文源文案就是键——前端 `t("删除「{name}」？", {
 - **上线门槛**（`server/evals/multilingual/run-quality.ts`，真实 Jev，结果 `results/quality-summary.json`）：d2 按线上组合（收窄后的规则 OR leak ≥ 0.6）在 E-decide-leak 的 15 种写法上准确率 90–100%，干净回答误报 fr 两轮 3 / 2 次（门槛 ≤ 2），其余 ≤ 2——**默认留在 shadow**，按「回答质量」页一周的分布再定（0.65 时 15 种写法全过，作为候选）。copy_absolute 在手写的 11 种语言 88 条上两轮全对，WP2 补正式评估集前不切 on。
 - 测试：`tests/lang-wp15-pipeline.test.ts`、`lang-wp15-leak.test.ts`、`lang-wp15-d2.test.ts`、`lang-wp15-telemetry.test.ts`、`lang-wp15-admin-ui.test.ts`；E-repro 的 WP15 十条（`tests/fixtures/lang-repro/wp15.json`）。
 
+### 下一步按钮与系统搭行（WP6，收缩后的范围）
+
+只做三件有真实失败例 / 可测收益的事（设计 §3.6 其余的「答案骨架」框架——正文全量内联引用、终结工具备选——不做）：
+
+- **下一步按钮由结构声明**（乔布斯评审 P1-7）：模型在回答最后单独一行写 `{{next:用户会怎么说}}`（最多 3 个，`shared/next-steps.ts`），界面收成回答下面的按钮（`model.ts` 收进文字项的 `next`，`workLayout` 的 `answerNext`，`Transcript.tsx` 和系统给的「看 N 个…」「重新提交」按名字去重、合计最多 3 个），点了就是用户说这句话。给人看的文字一律去掉记号：`shared/tool-markup.ts` 认 `next` 一类（整段与流式，流式时半截记号先压着），所以流式正文、`finalAnswerText` / `answerTextOf`（MCP、自动化结果、子 Agent 交回、评估）都看不到它。提示词里「结尾最多一句问一个下一步」换成「下一步都做成按钮，正文不问要不要」。
+- **互斥选项声明为单选**（乔布斯评审 P1-9 遗留）：ask_user 的说明写明单选 / 多选由字段类型声明——互斥的选项写 `string` + `enum` / `oneOf`，数组只给能同时成立的；界面本来就把 `maxItems: 1` 画成单选。
+- **系统搭行**（OpenUI 调研第 3 项）：show_card 的说明写明行来自一个结果时用整行引用 + map（`rows: { "$ref": "s3#/rows", "map": {…} }`），由系统按结果搭行；模型多包一层数组（`rows: [{ $ref, map }]`）时照样认（`prepareCardArgs`）。
+- 卡片流式骨架的端到端测试改成按事件放行（参数流到一半停住，等 events 表里有骨架再接着流），不依赖负载下的墙钟间隔。
+- 测试：`tests/lang-wp6-skeleton.test.ts`、`tests/card-speed-stream.test.ts`。稳定性对照见 `docs/product-review/stability-lang-wp6/`。
+
 ## 持久化对象
 
 | 表 / 目录                | 主要内容                                   |

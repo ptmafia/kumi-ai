@@ -54,16 +54,17 @@ test("编码：GBK、Shift_JIS、UTF-16 都能读出同样的数字", () => {
   assert.equal(t.rows[0]["花费"], "¥3,960");
 });
 
-/** 最小的 XLSX：日期是 Excel 序号（数值格），表头是共享字符串 */
+/** 最小的 XLSX：日期是 Excel 序号（数值格，第一列设了日期格式 numFmtId 14，和 Excel 存日期一样），表头是共享字符串 */
 function xlsx(rows: (string | number)[][]): Uint8Array {
   const strings: string[] = [];
   const si = (s: string) => (strings.includes(s) ? strings.indexOf(s) : strings.push(s) - 1);
   const col = (i: number) => String.fromCharCode(65 + i);
-  const sheet = rows.map((r, ri) => `<row r="${ri + 1}">${r.map((v, ci) => (typeof v === "number" ? `<c r="${col(ci)}${ri + 1}"><v>${v}</v></c>` : `<c r="${col(ci)}${ri + 1}" t="s"><v>${si(v)}</v></c>`)).join("")}</row>`).join("");
+  const sheet = rows.map((r, ri) => `<row r="${ri + 1}">${r.map((v, ci) => (typeof v === "number" ? `<c r="${col(ci)}${ri + 1}"${ci === 0 ? ' s="1"' : ""}><v>${v}</v></c>` : `<c r="${col(ci)}${ri + 1}" t="s"><v>${si(v)}</v></c>`)).join("")}</row>`).join("");
   return zipSync({
     "[Content_Types].xml": strToU8("<Types/>"),
     "xl/workbook.xml": strToU8(`<workbook xmlns:r="r"><sheets><sheet name="周报" sheetId="1" r:id="rId1"/></sheets></workbook>`),
     "xl/_rels/workbook.xml.rels": strToU8(`<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>`),
+    "xl/styles.xml": strToU8(`<styleSheet><cellXfs count="2"><xf numFmtId="0"/><xf numFmtId="14" applyNumberFormat="1"/></cellXfs></styleSheet>`),
     "xl/sharedStrings.xml": strToU8(`<sst>${strings.map((s) => `<si><t>${s}</t></si>`).join("")}</sst>`),
     "xl/worksheets/sheet1.xml": strToU8(`<worksheet><sheetData>${sheet}</sheetData></worksheet>`),
   });

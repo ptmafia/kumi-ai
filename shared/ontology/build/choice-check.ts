@@ -14,6 +14,7 @@ import { isMetricReuse, type MeasureDef, type MetricDef, type OntologyDef } from
 import { parseName } from "../names.ts";
 import type { OptionBinds } from "../../schema-form.ts";
 import { checkedNumbers, isBacked } from "./number-provenance.ts";
+import { fold } from "../../text/fold.ts";
 
 /** formulas：这个选项对应的算法（metricFormula 的写法；resolveOptionFormulas 算） */
 export type ChoiceOption = { const: string; title: string; description: string; binds?: OptionBinds; thresholds?: number[]; formulas?: string[] };
@@ -126,35 +127,48 @@ export function choiceMismatchText(xs: ChoiceMismatch[]): string {
 
 // ---------------------------------------------------------------- 「本周」这类列不能静默改名
 
-/** 周期词（和 grow-type 的 PERIOD 同一套） */
-// i18n-ignore：用来匹配的词表，不是界面文案
-const PERIOD_WORD = /(本周|这周|上周|当周|每周|本月|这个月|上月|当月|每月|今日|今天|昨日|昨天|当日|每日|this week|last week|weekly|this month|last month|monthly|today|yesterday|daily|今週|先週|今月|先月|本日)/i;
-// i18n-ignore：用来匹配的词表
-const PERIOD_ANY = /(周|週|月|日|天|week|month|day)/i;
-
 type PropLike = { name: string; title?: string; description?: string };
 type TypeLike = { name: string; properties?: PropLike[] };
 
 /**
- * 从表格长出的类型（propose_type_from_data 给过的），列名带「本周 / 本月」的属性被改了标题、周期词没了、说明里也没写是哪个周期
- * （真实模型走查 10：「本周新增关注」被直接改名成「新增关注」）：要先问用户这个数是哪个周期的。返回给模型的退回说明；没问题时 null。
+ * 从表格长出的类型（propose_type_from_data 给过的）里声明了 periodGrain 的属性（某一个周期的数，例如「本周新增关注」「이번 주 신규 팔로워」）：
+ * 新标题只是从原标题里删掉了几个字、说明里也没有原来的叫法（原标题或原列名）——周期就丢了（真实模型走查 10：「本周新增关注」被直接改名成「新增关注」），
+ * 要先问用户这个数是哪个周期的。不按周期词判断（审计 #67，与语言无关）：periods 是 构建记录 build.scratch.periods（类型 → 属性 → 周期）。
+ * 返回给模型的退回说明；没问题时 null。
  */
-export function periodRenameText(proposed: Record<string, TypeLike>, changes: { kind: string; op: string; name: string; type?: string; value?: unknown }[]): string | null {
+export function periodRenameText(proposed: Record<string, TypeLike>, changes: { kind: string; op: string; name: string; type?: string; value?: unknown }[], periods: Record<string, Record<string, string>> = {}): string | null {
   const bad: string[] = [];
+  const has = (hay: string, needle: string) => !!needle && fold(hay).includes(fold(needle));
   for (const c of changes) {
     if (c.op === "remove" || !c.value || typeof c.value !== "object") continue;
     const typeName = c.kind === "type" ? c.name : c.kind === "property" ? c.type : undefined;
     const p0 = typeName ? proposed[typeName] : undefined;
-    if (!p0) continue;
+    const grains = typeName ? periods[typeName] : undefined;
+    if (!p0 || !grains) continue;
     const props: PropLike[] = c.kind === "type" ? ((c.value as TypeLike).properties ?? []) : [c.value as PropLike];
     for (const p of props) {
+      if (!grains[p.name]) continue;
       const was = (p0.properties ?? []).find((x) => x.name === p.name);
-      if (!was?.title || !PERIOD_WORD.test(was.title) || !p.title || PERIOD_WORD.test(p.title)) continue;
-      if (PERIOD_ANY.test(p.title) || PERIOD_ANY.test(p.description ?? "")) continue;
+      if (!was?.title || !p.title || fold(p.title) === fold(was.title)) continue;
+      // 新标题只是从原标题里删掉了几个字（「本周新增关注」→「新增关注」、「Umsatz diese Woche」→「Umsatz」）才算丢了周期；
+      // 换了说法、加了字（「发布当周新增关注」）不算。原来的叫法（标题，或说明初稿里引着的列名）写进说明里也行
+      if (!fold(was.title).includes(fold(p.title))) continue;
+      const column = /「([^」]+)」/.exec(was.description ?? "")?.[1] ?? was.title;
+      const text = p.description ?? "";
+      if (has(text, was.title) || has(text, column)) continue;
       bad.push(`「${was.title}」改成了「${p.title}」`);
     }
   }
   if (!bad.length) return null;
   // i18n-ignore：给模型看的工具错误
-  return `这批变更还不能保存：${bad.join("、")}，周期没了——这一列是某一个周期的数（例如发布那一周的新增关注，还是上传时那一周的）。先用选择题问用户是哪个周期，再把周期写进标题或说明（例如标题「发布当周新增关注」，或在说明里写「按发布日期所在的周统计」）；用户说就叫原名，就保留原来的标题。`;
+  return `这批变更还不能保存：${bad.join("、")}，周期没了——这一列是某一个周期的数（periodGrain：${[...new Set(Object.values(periods).flatMap((g) => Object.values(g)))].join(" / ")}；例如发布那一周的新增关注，还是上传时那一周的）。先用选择题问用户是哪个周期，再把周期写进标题，或在说明里写明是哪个周期、原来的列名「…」；用户说就叫原名，就保留原来的标题。`;
+}
+
+/** 构建记录里声明了 periodGrain 的属性（build.scratch.periods：类型 → 属性 → 周期；propose_type_from_data 写） */
+export function scratchPeriodsOf(build: unknown): Record<string, Record<string, string>> {
+  const p = (build as { scratch?: { periods?: unknown } } | undefined)?.scratch?.periods;
+  if (!p || typeof p !== "object") return {};
+  const out: Record<string, Record<string, string>> = {};
+  for (const [t, g] of Object.entries(p as Record<string, unknown>)) if (g && typeof g === "object") out[t] = Object.fromEntries(Object.entries(g as Record<string, unknown>).filter((e): e is [string, string] => typeof e[1] === "string"));
+  return out;
 }

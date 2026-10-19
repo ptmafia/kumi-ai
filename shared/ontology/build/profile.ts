@@ -16,8 +16,9 @@ import { maskByFormat } from "../../pii-text.ts";
 import { columnPiiOf, isPersonal, ontologyPiiOf, piiRank, type ColumnPii } from "../../pii-columns.ts";
 import { applyMap } from "../map-expr.ts";
 import type { MapExpr, PiiLevel, PropertyType } from "../types.ts";
-import { detectTotalRows, resolveTableDecimals, type ColumnDecimal, type Decimal } from "../../locale-numbers.ts";
-import { columnDecimal, formatOf, isBlankCell, parseBooleanLike, parseDateLike, parseNumberLike, type Cell, type DateFormat, type FormatTag } from "./values.ts";
+import { CURRENCY_PREFIX, CURRENCY_SUFFIX, detectTotalRows, resolveTableDecimals, type ColumnDecimal, type Decimal } from "../../locale-numbers.ts";
+import type { ColumnRole } from "../../declared/types.ts";
+import { blankTokenSet, columnDecimal, formatOf, isBlankCell, monthFirstOfRegion, parseBooleanLike, parseDateLike, parseNumberLike, type BoolMap, type Cell, type DateFormat, type FormatTag } from "./values.ts";
 
 export type BuildNote = { message: string; params?: Params };
 
@@ -78,6 +79,13 @@ export type ColumnProfile = {
   length?: { min: number; max: number; avg: number };
   pii?: PiiGuess;
   /**
+   * 列的角色（WP11）：declared = 模型声明、服务端按值核对过的；values = 按值的特征认的（一列不重复、等长、不是整十整百的整数 → 编号；
+   * 带前导 0 的数字 → 编号 / 类别，不加总；其余数字 → 可加总的数）；name = 机器写法的字段名（campaign_id、orderId，见 MACHINE_ID）。
+   * 名字、发生时间只由声明给（不按自然语言的列名猜）
+   */
+  role?: ColumnRole;
+  roleBy?: "declared" | "values" | "name";
+  /**
    * 没能确认是不是个人信息（规则没认出、模型没声明，决策服务这一次没答）：按安全一侧处理——导入前要所有者同意并列出这一列，
    * 读附件时逐格按格式打码。pii 有值时不会有它
    */
@@ -124,24 +132,40 @@ export function normalizeHeader(s: string): string {
 }
 
 const UNIT_RE = /[（(【[]\s*([^）)】\]]{1,8})\s*[）)】\]]\s*$/;
-const UNIT_CURRENCY: [RegExp, string][] = [
-  [/^(?:元|人民币|rmb|cny|¥|￥)$/i, "CNY"],
-  [/^(?:円|日元|jpy)$/i, "JPY"],
-  [/^(?:美元|usd|\$|us\$)$/i, "USD"],
-  [/^(?:eur|€|欧元)$/i, "EUR"],
-];
+/**
+ * 列名括号里的单位 → 币种（「花费（元）」「광고비 (원)」「Biaya (Rp)」「Valor (R$)」「Chi phí (đ)」）：和单元格里的币种符号同一张表
+ * （shared/locale-numbers.ts 的 CURRENCY_PREFIX / CURRENCY_SUFFIX，整格对上才算），再认三位的 ISO 代码；¥ 分不清人民币和日元时按人民币
+ */
+function currencyOfUnit(u: string): string | undefined {
+  for (const [re, code] of [...CURRENCY_PREFIX, ...CURRENCY_SUFFIX]) {
+    const m = re.exec(u);
+    if (m && m[0].length === u.length) return code ?? (/^[A-Z]{3}$/i.test(u) ? u.toUpperCase() : /^[¥￥]$/.test(u) ? "CNY" : undefined);
+  }
+  return /^[A-Z]{3}$/.test(u) && isIsoCurrency(u) ? u : undefined;
+}
+let isoCurrencies: Set<string> | null = null;
+/** ISO 4217 币种代码（Intl 自带的列表） */
+export function isIsoCurrency(code: string): boolean {
+  if (!isoCurrencies) {
+    const f = (Intl as unknown as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf;
+    let list: string[] = [];
+    try {
+      list = f ? f("currency") : [];
+    } catch {
+      list = [];
+    }
+    isoCurrencies = new Set([...list, "CNY", "USD", "JPY", "EUR", "GBP", "HKD", "TWD", "KRW", "SGD", "AUD", "CAD", "BRL", "IDR", "VND", "THB", "INR", "PHP", "MYR", "MXN", "CHF"]);
+  }
+  return isoCurrencies.has(code);
+}
 function unitOf(header: string): string | undefined {
   const m = UNIT_RE.exec(header.normalize("NFKC"));
   const u = m?.[1].trim() ?? (/%\s*$/.test(header) ? "%" : undefined);
   if (!u) return undefined;
-  for (const [re, code] of UNIT_CURRENCY) if (re.test(u)) return code;
-  return u;
+  return currencyOfUnit(u) ?? u;
 }
 
-const DATE_NAME = /(date|日期|日付|^日$|^day$|^天$|时间|時間|^time$|週|^周|周$|week|月份|^month$)/i;
-/** 编号类的列（「订单号」「campaign_id」）：数字也按编号读，不算值域 */
-const ID_NAME = /(^id$|_id$|\bid\b|编号|編號|番号|单号|订单号|コード|\bcode\b|^no\.?$)/i;
-const isIdName = (column: string) => ID_NAME.test(column) || /[a-z]Id$/.test(column);
+// i18n-ignore：金额列的快路（中英日列名，规则兜底；设计 #118）——别的语言由模型按列声明 currency（WP11），声明了就以声明为准
 const MONEY_NAME = /(spend|cost|revenue|sales|gmv|amount|price|budget|value|金额|金額|花费|消耗|费用|費用|收入|销售|売上|成交|预算|予算|价|価|広告費|消化)/i;
 /** 计数类的列（「成交单数」「到店人数」「下单数」）：名字里带「成交」「销售」也不是金额（真实模型走查 9：「成交单数」认成了金额） */
 const COUNT_NAME = /(数$|数量|人数|单数|次数|件数|个数|笔数|单量|件$|回数|count|qty|quantity|number of|\bnum\b|_num$|orders$|^orders?\b)/i;
@@ -153,7 +177,7 @@ const isMoneyName = (column: string) => MONEY_NAME.test(column) && !COUNT_NAME.t
 const PII_NAME_RULES: [RegExp, PiiGuess["level"], string][] = [
   [/(健康|病历|病歴|诊断|診断|疾病|宗教|信仰|政治|性取向|民族|障害|health|diagnos|religio|ethnic|sexual)/i, "sensitive", msg("build::健康、宗教等敏感信息")],
   [/(邮箱|邮件|郵件|電子郵件|メール|e-?mail)/i, "contact", msg("build::邮箱")],
-  [/(手机|手機|电话|電話|携帯|phone|mobile|tel\b|telephone)/i, "contact", msg("build::电话")],
+  [/(手机|手機|电话|電話|携帯|phone|mobile|(?<![a-z])tel(?![a-z])|telephone)/i, "contact", msg("build::电话")],
   [/(微信|wechat|weixin|openid|unionid|line\s*id)/i, "contact", msg("build::社交账号")],
   [/(地址|住所|住址|address|zip|postcode|邮编|郵便番号)/i, "personal", msg("build::地址")],
   [/(生日|出生|誕生日|生年月日|birthday|birthdate|\bdob\b)/i, "personal", msg("build::生日")],
@@ -181,14 +205,66 @@ type Parsed = { row: number; raw: Cell };
 
 const textOf = (v: Cell) => (v === null ? "" : String(v));
 
+/**
+ * 模型对一列的声明（propose_type_from_data 的 columns[]、导入的 columnRules；WP11）：服务端先按值核对过（column-decl.ts），这里直接用。
+ * role：列的角色；currency：金额的币种（ISO）；blankTokens：这一列里当「没填」的写法；boolMap：是 / 否各是哪几个写法
+ */
+export type ColumnDeclared = { role?: ColumnRole; currency?: string; blankTokens?: string[]; boolMap?: BoolMap };
+
+/**
+ * 按值的特征认编号（审计 #34：不看「订单号 / 주문번호 / Bestellnummer」这些列名）：全是非负整数（数或纯数字文字），
+ * - 有带前导 0 的（「0012」）→ 是编码，不加总：每行都不同是编号（identifier），有重复是类别（dimension）；
+ * - 每行都不同、位数一样（≥ 4 位）、整十整百的不到一半、又不全是年份 → 编号；
+ * - 每行都不同、排起来是连续的整数（至少 6 行）→ 编号（序号）。
+ * 其余返回 null（按数读）。
+ */
+export function codeRoleOf(values: Cell[]): "identifier" | "dimension" | null {
+  if (values.length < 3) return null;
+  const digits: string[] = [];
+  let leadingZero = false;
+  for (const v of values) {
+    const d = typeof v === "number" ? (Number.isInteger(v) && v >= 0 ? String(v) : null) : typeof v === "string" && /^\d{1,20}$/.test(v.trim()) ? v.trim() : null;
+    if (d === null) return null;
+    if (d.length > 1 && d[0] === "0") leadingZero = true;
+    digits.push(d);
+  }
+  const unique = new Set(digits).size === digits.length;
+  if (leadingZero) return unique ? "identifier" : "dimension";
+  if (!unique) return null;
+  const nums = digits.map(Number);
+  const len = digits[0].length;
+  if (len >= 4 && digits.every((d) => d.length === len)) {
+    if (len === 4 && nums.every((n) => n >= 1900 && n <= 2100)) return null;
+    return nums.filter((n) => n % 10 === 0).length / nums.length < 0.5 ? "identifier" : null;
+  }
+  if (nums.length >= 6) {
+    const sorted = [...nums].sort((a, b) => a - b);
+    if (sorted.every((n, i) => i === 0 || n === sorted[i - 1] + 1)) return "identifier";
+  }
+  return null;
+}
+
+/**
+ * 机器写法的编号字段名（结构，不是自然语言）：只由 ASCII 字母、数字、下划线、JSON Pointer 的「/」组成，并且以 id 结尾——
+ * campaign_id、orderId、/data/0/id。「订单号」「주문번호」「Bestellnummer」这类自然语言的列名不在这里认（按值的特征认，或由模型声明）
+ */
+export const isMachineId = (column: string) => {
+  if (!/^[A-Za-z0-9_/~.-]+$/.test(column)) return false;
+  const seg = column.split("/").pop() || column;
+  return /(?:^|[_.-])id$/i.test(seg) || /[a-z0-9]Id$/.test(seg);
+};
+
 /** 一列的画像。values 已去掉合计行；rowNos 是对应的数据行号 */
-export function profileColumn(column: string, index: number, values: Parsed[], o: { duplicateOf?: string; samples?: number; typeName?: string; decimal?: ColumnDecimal; pii?: ColumnPii; region?: string } = {}): ColumnProfile {
+export function profileColumn(column: string, index: number, values: Parsed[], o: { duplicateOf?: string; samples?: number; typeName?: string; decimal?: ColumnDecimal; pii?: ColumnPii; region?: string; declared?: ColumnDeclared } = {}): ColumnProfile {
   const count = values.length;
-  // 「- / — / N/A」这类占位也算空（values.ts 的 isBlankCell）
-  const present = values.filter((v) => !isBlankCell(v.raw));
+  const decl = o.declared ?? {};
+  // 「- / — / N/A」这类占位也算空（values.ts 的 isBlankCell）；声明了 blankTokens 的照它（「없음」「k.A.」「ninguno」）
+  const blanks = blankTokenSet(decl.blankTokens);
+  const present = values.filter((v) => !isBlankCell(v.raw, blanks));
   const nulls = count - present.length;
   const unit = unitOf(column);
-  const dateName = DATE_NAME.test(column) && !MONEY_NAME.test(column);
+  // 声明成发生时间的列：Excel 序号、20261101 这种纯数字也按日期读（xlsx 里设了日期格式的格子读表时已经是日期文字，审计 #85）
+  const timeDeclared = decl.role === "event_time";
   const notes: BuildNote[] = [];
   const base = {
     column,
@@ -216,12 +292,20 @@ export function profileColumn(column: string, index: number, values: Parsed[], o
   const dec = o.decimal ?? columnDecimal(present.map((v) => v.raw));
   const nums = present.map((v) => parseNumberLike(v.raw, { decimal: dec.decimal }));
   const numOk = nums.filter(Boolean).length;
-  // 日期：先看有没有能确定「月/日」顺序的值
-  const firstPass = present.map((v) => parseDateLike(v.raw, { allowSerial: dateName }));
-  const monthFirst = !firstPass.some((d) => d?.format === "day_first" && !d.ambiguous);
-  const dates = present.map((v) => parseDateLike(v.raw, { allowSerial: dateName, monthFirst }));
-  const strongDates = dates.filter((d) => d && (dateName || (d.format !== "compact" && d.format !== "excel_serial"))).length;
-  const bools = present.map((v) => (typeof v.raw === "number" ? null : parseBooleanLike(v.raw)));
+  // 编号 / 类别（按值的特征；声明了角色的以声明为准）：不按数加总
+  const valueCode = decl.role ? null : codeRoleOf(present.map((v) => v.raw));
+  // 机器写法的编号字段（campaign_id、orderId、/data/0/id）：系统导出、平台接口里的命名约定，和用户用什么语言无关
+  const machineCode = !decl.role && !valueCode && isMachineId(column) ? (present.length >= 2 && new Set(present.map((v) => String(v.raw).trim())).size === present.length ? "identifier" : "dimension") : null;
+  const inferredCode = valueCode ?? machineCode;
+  const asCode = decl.role === "identifier" || decl.role === "dimension" || decl.role === "title" || !!inferredCode;
+  // 日期：整列推断「月/日」顺序——有能确定顺序的值按它；全是 03/04/2024 这种分不清的，按工作空间地区（没有地区按「月/日」）
+  const firstPass = present.map((v) => parseDateLike(v.raw, { allowSerial: timeDeclared }));
+  const dayFirstSeen = firstPass.some((d) => d?.format === "day_first" && !d.ambiguous);
+  const monthFirstSeen = firstPass.some((d) => d?.format === "month_first" && !d.ambiguous);
+  const monthFirst = dayFirstSeen ? false : monthFirstSeen ? true : (monthFirstOfRegion(o.region) ?? true);
+  const dates = present.map((v) => parseDateLike(v.raw, { allowSerial: timeDeclared, monthFirst }));
+  const strongDates = dates.filter((d) => d && (timeDeclared || (d.format !== "compact" && d.format !== "excel_serial"))).length;
+  const bools = present.map((v) => (typeof v.raw === "number" ? null : parseBooleanLike(v.raw, decl.boolMap)));
   const boolOk = bools.filter((b) => b !== null).length;
   const fmtOfNumber = (x: number) => {
     const f = formatOf(String(x), { region: o.region });
@@ -240,13 +324,13 @@ export function profileColumn(column: string, index: number, values: Parsed[], o
   } else if (strongDates / n >= MAJ) {
     kind = dates.some((d) => d?.to) ? "date_range" : dates.some((d) => d?.time) ? "datetime" : "date";
     ok = (i) => !!dates[i];
-  } else if (numOk / n >= MAJ && !isIdName(column)) {
+  } else if (numOk / n >= MAJ && !asCode) {
     const ns = nums.filter(Boolean) as NonNullable<(typeof nums)[number]>[];
     const pct = ns.filter((x) => x.kind === "percent").length;
     const cur = ns.filter((x) => x.kind === "currency").length;
-    kind = pct / ns.length >= 0.5 || unit === "%" ? "percent" : cur > 0 || (unit && unit.length === 3 && /^[A-Z]{3}$/.test(unit)) || isMoneyName(column) ? "currency" : "number";
+    kind = pct / ns.length >= 0.5 || unit === "%" ? "percent" : decl.currency || cur > 0 || (unit && unit.length === 3 && /^[A-Z]{3}$/.test(unit)) || isMoneyName(column) ? "currency" : "number";
     ok = (i) => !!nums[i];
-  } else if (boolOk / n >= MAJ && distinct <= 4) {
+  } else if (boolOk / n >= MAJ && (distinct <= 4 || !!decl.boolMap)) {
     kind = "boolean";
     ok = (i) => bools[i] !== null;
   } else if (fmtCount("email") / n >= MAJ) {
@@ -266,10 +350,13 @@ export function profileColumn(column: string, index: number, values: Parsed[], o
     }
 
   const out: ColumnProfile = { ...base, kind, propertyType: null, distinct, unique, notes };
+  if (decl.role) (out.role = decl.role), (out.roleBy = "declared");
+  else if (inferredCode) (out.role = inferredCode), (out.roleBy = valueCode ? "values" : "name");
+  else if (kind === "number" || kind === "currency" || kind === "percent") (out.role = "measure"), (out.roleBy = "values");
   if (kind === "number" || kind === "currency" || kind === "percent") {
     const ns = nums.filter(Boolean) as NonNullable<(typeof nums)[number]>[];
     const vals = ns.map((x) => x.value);
-    const currencies = [...new Set([...ns.map((x) => x.currency).filter((c): c is string => !!c), ...(unit && /^[A-Z]{3}$/.test(unit) ? [unit] : [])])].sort();
+    const currencies = decl.currency && kind === "currency" ? [decl.currency] : [...new Set([...ns.map((x) => x.currency).filter((c): c is string => !!c), ...(unit && /^[A-Z]{3}$/.test(unit) ? [unit] : [])])].sort();
     out.numeric = { min: Math.min(...vals), max: Math.max(...vals), sum: round4(vals.reduce((a, b) => a + b, 0)), integer: vals.every(Number.isInteger), thousands: ns.some((x) => x.kind === "thousands" || x.kind === "currency"), currencies };
     if (dec.decimal === "," || dec.ambiguous || dec.by === "table")
       out.numberFormat = { decimal: dec.decimal, ...(dec.ambiguous ? { ambiguous: true as const } : {}), ...(dec.by ? { by: dec.by } : {}), ...(dec.example ? { example: dec.example } : {}) };
@@ -302,7 +389,7 @@ export function profileColumn(column: string, index: number, values: Parsed[], o
   if (unique && kind !== "date" && kind !== "datetime") notes.push({ message: msg("每行的值都不一样，可以当编号") });
   if (out.numberFormat?.ambiguous) notes.push({ message: msg("数字写法分不清：「{example}」可能是带三位小数的数，也可能是用「.」分千位的整数；先按小数读，导入前要确认"), params: { example: out.numberFormat.example ?? "" } });
   else if (out.numberFormat?.decimal === ",") notes.push({ message: msg("数字用「,」作小数点、「.」或空格分千位（例如 1.234,56），已按这种写法读") });
-  if (out.dates?.ambiguous) notes.push({ message: msg("日期分不清月和日在前，按「月/日/年」读；不对的话告诉我") });
+  if (out.dates?.ambiguous) notes.push({ message: monthFirst ? msg("日期分不清月和日在前，按「月/日/年」读；不对的话告诉我") : msg("日期分不清月和日在前，按「日/月/年」读；不对的话告诉我") });
   if (out.pii) notes.push({ message: out.pii.level === "sensitive" ? msg("看起来是{what}：本体不能存这类信息") : msg("看起来是个人信息（{what}）：标成个人信息后，导入前要由工作空间所有者确认，Agent 只能看到打码后的值"), params: { what: out.pii.what } });
   else if (out.piiUnverified) notes.push({ message: msg("这次没能确认这一列是不是个人信息：导入前要由工作空间所有者确认") });
   if (o.samples) out.samples = present.slice(0, o.samples).map((v) => sampleText(v.raw, out));
@@ -382,7 +469,21 @@ const DUP_RE = /^(.*)_(\d+)$/;
  * 一张表的画像。table 是 readTable 的结果（{ columns, rows }）或任何同形状的对象。
  * 合计行不进统计；samples 给了就每列附前 N 个值（打码），只在会话里用。
  */
-export function profileTable(table: { columns: string[]; rows: Record<string, Cell>[] }, o: { samples?: number; typeName?: string; /** 决策服务 / 模型声明的档位（列名 → 档位；只升不降），server/ontology/pii-columns.ts */ pii?: Record<string, ColumnPii>; /** 工作空间所在地区（电话按它先认） */ region?: string } = {}): TableProfile {
+export function profileTable(
+  table: { columns: string[]; rows: Record<string, Cell>[] },
+  o: {
+    samples?: number;
+    typeName?: string;
+    /** 决策服务 / 模型声明的档位（列名 → 档位；只升不降），server/ontology/pii-columns.ts */
+    pii?: Record<string, ColumnPii>;
+    /** 工作空间所在地区（电话按它先认；分不清日月顺序的日期按它读） */
+    region?: string;
+    /** 模型对各列的声明（列名 → 声明，已经按值核对过；WP11） */
+    declared?: Record<string, ColumnDeclared>;
+    /** 模型声明的合计行（数据行号，从 1 开始，已经核对过是合计；和按结构认出的合在一起） */
+    totalRows?: number[];
+  } = {},
+): TableProfile {
   const columns = table.columns ?? [];
   const rows = table.rows ?? [];
   const notes: BuildNote[] = [];
@@ -390,7 +491,7 @@ export function profileTable(table: { columns: string[]; rows: Record<string, Ce
   // 小数点按整列推断，拿不准的参考同一张表别的列
   const decimals = resolveTableDecimals(Object.fromEntries(columns.map((c) => [c, columnDecimal(rows.map((r) => r[c]))])) as Record<string, ColumnDecimal>);
   const numOf = (c: string, v: unknown) => (typeof v === "string" || typeof v === "number" ? (parseNumberLike(v, { decimal: decimals[c]?.decimal })?.value ?? null) : null);
-  const totalSet = new Set(detectTotalRows(columns, rows, numOf));
+  const totalSet = new Set([...detectTotalRows(columns, rows, numOf), ...(o.totalRows ?? []).map((n) => n - 1).filter((i) => i >= 0 && i < rows.length)]);
   const totalRows: number[] = [];
   const dataRows: { row: number; r: Record<string, Cell> }[] = [];
   rows.forEach((r, i) => {
@@ -401,7 +502,7 @@ export function profileTable(table: { columns: string[]; rows: Record<string, Ce
   const profiles = columns.map((c, i) => {
     const dup = DUP_RE.exec(c);
     const duplicateOf = dup && lower.has(dup[1]) ? dup[1] : undefined;
-    return profileColumn(c, i, dataRows.map((d) => ({ row: d.row, raw: d.r[c] ?? null })), { duplicateOf, samples: o.samples, typeName: o.typeName, decimal: decimals[c], ...(o.pii?.[c] ? { pii: o.pii[c] } : {}), ...(o.region ? { region: o.region } : {}) });
+    return profileColumn(c, i, dataRows.map((d) => ({ row: d.row, raw: d.r[c] ?? null })), { duplicateOf, samples: o.samples, typeName: o.typeName, decimal: decimals[c], ...(o.pii?.[c] ? { pii: o.pii[c] } : {}), ...(o.region ? { region: o.region } : {}), ...(o.declared?.[c] ? { declared: o.declared[c] } : {}) });
   });
   let totals: Record<string, number> | undefined;
   if (totalRows.length) {

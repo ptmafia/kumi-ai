@@ -10,7 +10,10 @@
 import { msg } from "../i18n/index.ts";
 import { optionMatcher, type MappingProblem } from "./build/column-map.ts";
 import type { TableProfile } from "./build/profile.ts";
-import { excelSerialDate, isBlankCell, parseBooleanLike, parseDateLike, parseNumberLike, type Cell, type Decimal } from "./build/values.ts";
+import { blankTokenSet, excelSerialDate, isBlankCell, parseBooleanLike, parseDateLike, parseNumberLike, type Cell, type Decimal } from "./build/values.ts";
+import type { ColumnRule, ColumnRules } from "./build/column-decl.ts";
+
+export type { ColumnRule, ColumnRules };
 import type { ObjectTypeDef, PropertyDef } from "./types.ts";
 
 export type { Cell };
@@ -99,10 +102,11 @@ export const isBareCnMobile = (raw: unknown): boolean => (typeof raw === "string
  * 空白与「- / N/A / 无」当空；数字、金额、百分比（12% → 0.12）、日期、是 / 否按 build/values.ts 识别；
  * 日期列里的数字按 Excel 日期序号读；选项按值、标题、平台别名对上；多选按逗号、顿号、分号拆；标识与电话里的数字原样当文字。
  * decimal：这一列数字的小数点（画像整列推断或用户确认的；不给时「12,5」「1.234,56」这种只有一种读法的照读，「1.234」按「.」作小数）。
+ * rule：模型给这一列的声明（WP11，已核对）——blankTokens 当空、boolMap 读是 / 否、optionMap 把原值对到选项。
  * 整理不了的原样返回（由服务端给出「要是数字」之类的错误）。
  */
-export function coerceCell(p: Pick<PropertyDef, "type" | "options">, raw: Cell | undefined, tz = "UTC", decimal?: Decimal | null): unknown {
-  if (isBlank(raw ?? null)) return null;
+export function coerceCell(p: Pick<PropertyDef, "type" | "options">, raw: Cell | undefined, tz = "UTC", decimal?: Decimal | null, rule?: ColumnRule): unknown {
+  if (isBlankCell(raw ?? null, blankTokenSet(rule?.blankTokens))) return null;
   const s = typeof raw === "string" ? raw.trim() : (raw as Cell);
   switch (p.type) {
     case "number":
@@ -116,7 +120,7 @@ export function coerceCell(p: Pick<PropertyDef, "type" | "options">, raw: Cell |
     case "boolean": {
       if (s === 1 || s === "1") return true;
       if (s === 0 || s === "0") return false;
-      return parseBooleanLike(s) ?? s;
+      return parseBooleanLike(s, rule?.boolMap) ?? s;
     }
     case "date": {
       const d = parseDateLike(s, { allowSerial: true });
@@ -136,9 +140,9 @@ export function coerceCell(p: Pick<PropertyDef, "type" | "options">, raw: Cell |
       return d && !d.time ? parseDatetime(`${d.ymd} 00:00`, tz) : str;
     }
     case "single_select":
-      return optionMatcher(p.options ?? [])(String(s)) ?? s;
+      return optionMatcher(p.options ?? [], rule?.optionMap)(String(s)) ?? s;
     case "multi_select": {
-      const match = optionMatcher(p.options ?? []);
+      const match = optionMatcher(p.options ?? [], rule?.optionMap);
       return String(s)
         .split(/[,，;；、|]/)
         .map((x) => x.trim())
@@ -159,14 +163,14 @@ export function coerceCell(p: Pick<PropertyDef, "type" | "options">, raw: Cell |
   }
 }
 
-/** 一行 → 属性值（按映射；没映射的列丢掉；空值不写，按「没给」处理）。decimals：每列数字的小数点 */
-export function convertRow(row: Record<string, Cell>, mapping: ImportMapping, props: Map<string, PropertyDef>, tz = "UTC", decimals: Record<string, Decimal | null | undefined> = {}): Record<string, unknown> {
+/** 一行 → 属性值（按映射；没映射的列丢掉；空值不写，按「没给」处理）。decimals：每列数字的小数点；rules：每列的声明（columnRules） */
+export function convertRow(row: Record<string, Cell>, mapping: ImportMapping, props: Map<string, PropertyDef>, tz = "UTC", decimals: Record<string, Decimal | null | undefined> = {}, rules: ColumnRules = {}): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [col, prop] of Object.entries(mapping)) {
     if (!prop) continue;
     const p = props.get(prop);
     if (!p) continue;
-    const v = coerceCell(p, row[col] ?? null, tz, decimals[col]);
+    const v = coerceCell(p, row[col] ?? null, tz, decimals[col], rules[col]);
     if (v === null || v === undefined || (Array.isArray(v) && !v.length)) continue;
     out[prop] = v;
   }

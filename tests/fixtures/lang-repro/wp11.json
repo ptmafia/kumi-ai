@@ -10,7 +10,18 @@
       "inputKind": "column_header",
       "expect": "先看值的特征（全整数、唯一、等长）再看 role:\"identifier\"，编号列可当主键",
       "now": "编号列被算值域和合计，不能当主键，重复导入数据翻倍",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp11_identifier",
+        "header": "주문번호",
+        "values": [
+          10001,
+          10002,
+          10003,
+          10004,
+          10005
+        ]
+      }
     },
     {
       "id": "r34-es-1",
@@ -21,7 +32,18 @@
       "inputKind": "column_header",
       "expect": "先看值的特征（全整数、唯一、等长）再看 role:\"identifier\"，编号列可当主键",
       "now": "编号列被算值域和合计，不能当主键，重复导入数据翻倍",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp11_identifier",
+        "header": "Número de pedido",
+        "values": [
+          "20240317",
+          "20240318",
+          "20240351",
+          "20240377",
+          "20240392"
+        ]
+      }
     },
     {
       "id": "r34-de-1",
@@ -32,7 +54,18 @@
       "inputKind": "column_header",
       "expect": "先看值的特征（全整数、唯一、等长）再看 role:\"identifier\"，编号列可当主键",
       "now": "编号列被算值域和合计，不能当主键，重复导入数据翻倍",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp11_identifier",
+        "header": "Bestellnummer",
+        "values": [
+          "0042",
+          "0043",
+          "0044",
+          "0057",
+          "0061"
+        ]
+      }
     },
     {
       "id": "r34-vi-1",
@@ -43,7 +76,19 @@
       "inputKind": "column_header",
       "expect": "先看值的特征（全整数、唯一、等长）再看 role:\"identifier\"，编号列可当主键",
       "now": "编号列被算值域和合计，不能当主键，重复导入数据翻倍",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp11_identifier",
+        "header": "Mã đơn hàng",
+        "values": [
+          7,
+          3,
+          9,
+          12,
+          5
+        ],
+        "declare": true
+      }
     },
     {
       "id": "r66-ko-1",
@@ -54,7 +99,12 @@
       "inputKind": "column_header",
       "expect": "列声明 periodGrain，提示加周期日期或先问是哪个周期",
       "now": "不提示，每次上传静默覆盖上一次，历史丢失",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp11_period",
+        "header": "이번 주 발언 수",
+        "grain": "week"
+      }
     },
     {
       "id": "r66-es-1",
@@ -65,7 +115,13 @@
       "inputKind": "column_header",
       "expect": "列声明 periodGrain，提示加周期日期或先问是哪个周期",
       "now": "不提示，每次上传静默覆盖上一次，历史丢失",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp11_period",
+        "header": "Ventas esta semana",
+        "grain": "week",
+        "dated": true
+      }
     },
     {
       "id": "r66-de-1",
@@ -76,7 +132,12 @@
       "inputKind": "column_header",
       "expect": "列声明 periodGrain，提示加周期日期或先问是哪个周期",
       "now": "不提示，每次上传静默覆盖上一次，历史丢失",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp11_period",
+        "header": "Umsatz diese Woche",
+        "grain": "week"
+      }
     },
     {
       "id": "r66-id-1",
@@ -87,7 +148,13 @@
       "inputKind": "column_header",
       "expect": "列声明 periodGrain，提示加周期日期或先问是哪个周期",
       "now": "不提示，每次上传静默覆盖上一次，历史丢失",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp11_period",
+        "header": "minggu ini",
+        "grain": "week",
+        "dated": true
+      }
     },
     {
       "id": "r67-ko-1",
@@ -98,7 +165,13 @@
       "inputKind": "column_header",
       "expect": "声明了 periodGrain 的列改名后标题或说明仍要保留周期，否则退回",
       "now": "改名成「신규 팔로워」丢了周期也不拦",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp11_period_rename",
+        "title": "이번 주 신규 팔로워",
+        "newTitle": "신규 팔로워",
+        "keep": "업로드한 주의 신규 팔로워, 원래 열 "
+      }
     },
     {
       "id": "r84-ko-1",
@@ -109,7 +182,17 @@
       "inputKind": "date",
       "expect": "按整列推断日期格式，歧义时按工作空间区域，再歧义由模型声明",
       "now": "日期认不出或日月顺序读反",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp11_date",
+        "values": [
+          "2024. 3. 15.",
+          "2024. 3. 16.",
+          "2024. 4. 1."
+        ],
+        "from": "2024-03-15",
+        "to": "2024-04-01"
+      }
     },
     {
       "id": "r84-ko-2",
@@ -120,7 +203,17 @@
       "inputKind": "date",
       "expect": "按整列推断日期格式，歧义时按工作空间区域，再歧义由模型声明",
       "now": "日期认不出或日月顺序读反",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp11_date",
+        "values": [
+          "2024년 3월 15일",
+          "2024년 3월 16일",
+          "2024년 4월 1일"
+        ],
+        "from": "2024-03-15",
+        "to": "2024-04-01"
+      }
     },
     {
       "id": "r84-es-1",
@@ -131,7 +224,17 @@
       "inputKind": "date",
       "expect": "按整列推断日期格式，歧义时按工作空间区域，再歧义由模型声明",
       "now": "日期认不出或日月顺序读反",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp11_date",
+        "values": [
+          "15 de marzo de 2024",
+          "2 de abril de 2024",
+          "28 de febrero de 2024"
+        ],
+        "from": "2024-02-28",
+        "to": "2024-04-02"
+      }
     },
     {
       "id": "r84-de-1",
@@ -142,7 +245,17 @@
       "inputKind": "date",
       "expect": "按整列推断日期格式，歧义时按工作空间区域，再歧义由模型声明",
       "now": "日期认不出或日月顺序读反",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp11_date",
+        "values": [
+          "15. März 2024",
+          "2. April 2024",
+          "28. Februar 2024"
+        ],
+        "from": "2024-02-28",
+        "to": "2024-04-02"
+      }
     },
     {
       "id": "r84-en-1",
@@ -153,7 +266,17 @@
       "inputKind": "date",
       "expect": "按整列推断日期格式，歧义时按工作空间区域，再歧义由模型声明",
       "now": "日期认不出或日月顺序读反",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp11_date",
+        "values": [
+          "Mar 15, 2024",
+          "Apr 2, 2024",
+          "Feb 28, 2024"
+        ],
+        "from": "2024-02-28",
+        "to": "2024-04-02"
+      }
     },
     {
       "id": "r84-th-1",
@@ -164,7 +287,17 @@
       "inputKind": "date",
       "expect": "认出佛历 2567，读成 2024-03-15",
       "now": "佛历年超出 2200 上限返回 null",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp11_date",
+        "values": [
+          "15/03/2567",
+          "02/04/2567",
+          "28/02/2567"
+        ],
+        "from": "2024-02-28",
+        "to": "2024-04-02"
+      }
     },
     {
       "id": "r85-ko-1",
@@ -175,7 +308,11 @@
       "inputKind": "column_header",
       "expect": "看 xlsx 的 numFmt 判断日期，不看列名",
       "now": "日期列被当成 45566 这样的整数列，算 sum、时间维度丢失",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp11_xlsx_date",
+        "header": "날짜"
+      }
     },
     {
       "id": "r85-es-1",
@@ -186,7 +323,11 @@
       "inputKind": "column_header",
       "expect": "看 xlsx 的 numFmt 判断日期，不看列名",
       "now": "日期列被当成 45566 这样的整数列，算 sum、时间维度丢失",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp11_xlsx_date",
+        "header": "Fecha"
+      }
     },
     {
       "id": "r85-de-1",
@@ -197,7 +338,11 @@
       "inputKind": "column_header",
       "expect": "看 xlsx 的 numFmt 判断日期，不看列名",
       "now": "日期列被当成 45566 这样的整数列，算 sum、时间维度丢失",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp11_xlsx_date",
+        "header": "Datum"
+      }
     },
     {
       "id": "r85-pt-BR-1",
@@ -208,7 +353,11 @@
       "inputKind": "column_header",
       "expect": "看 xlsx 的 numFmt 判断日期，不看列名",
       "now": "日期列被当成 45566 这样的整数列，算 sum、时间维度丢失",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp11_xlsx_date",
+        "header": "Data"
+      }
     },
     {
       "id": "r85-id-1",
@@ -219,7 +368,11 @@
       "inputKind": "column_header",
       "expect": "看 xlsx 的 numFmt 判断日期，不看列名",
       "now": "日期列被当成 45566 这样的整数列，算 sum、时间维度丢失",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp11_xlsx_date",
+        "header": "Tanggal"
+      }
     },
     {
       "id": "r85-vi-1",
@@ -230,7 +383,11 @@
       "inputKind": "column_header",
       "expect": "看 xlsx 的 numFmt 判断日期，不看列名",
       "now": "日期列被当成 45566 这样的整数列，算 sum、时间维度丢失",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp11_xlsx_date",
+        "header": "Ngày"
+      }
     },
     {
       "id": "r86-es-1",
@@ -241,7 +398,13 @@
       "inputKind": "column_header",
       "expect": "声明 kind、timeProperty，服务端核对是日期类型",
       "now": "排除不掉，多列主键时被当成事件时间",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp11_event_time",
+        "mode": "range",
+        "header": "Fecha de inicio",
+        "end": "Fecha de fin"
+      }
     },
     {
       "id": "r86-ko-1",
@@ -252,7 +415,13 @@
       "inputKind": "column_header",
       "expect": "声明 kind、timeProperty，服务端核对是日期类型",
       "now": "排除不掉，多列主键时被当成事件时间",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp11_event_time",
+        "mode": "range",
+        "header": "시작일",
+        "end": "종료일"
+      }
     },
     {
       "id": "r86-ko-2",
@@ -263,7 +432,12 @@
       "inputKind": "column_header",
       "expect": "声明 kind、timeProperty，服务端核对是日期类型",
       "now": "认不出，被当成长期实体，主键不补日期，下次同名活动覆盖",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp11_event_time",
+        "mode": "declared",
+        "header": "게시일"
+      }
     },
     {
       "id": "r86-es-2",
@@ -274,7 +448,12 @@
       "inputKind": "column_header",
       "expect": "声明 kind、timeProperty，服务端核对是日期类型",
       "now": "认不出，被当成长期实体，主键不补日期，下次同名活动覆盖",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp11_event_time",
+        "mode": "declared",
+        "header": "Fecha de publicación"
+      }
     },
     {
       "id": "r118-ko-1",
@@ -285,7 +464,12 @@
       "inputKind": "column_header",
       "expect": "列声明 currency，规则作兜底，金额列带币种",
       "now": "成了 number 而不是 currency，没有币种",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp11_currency",
+        "header": "매출",
+        "currency": "KRW"
+      }
     },
     {
       "id": "r118-ko-2",
@@ -296,7 +480,12 @@
       "inputKind": "column_header",
       "expect": "列声明 currency，规则作兜底，金额列带币种",
       "now": "成了 number 而不是 currency，没有币种",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp11_currency",
+        "header": "광고비",
+        "currency": "KRW"
+      }
     },
     {
       "id": "r118-de-1",
@@ -307,7 +496,12 @@
       "inputKind": "column_header",
       "expect": "列声明 currency，规则作兜底，金额列带币种",
       "now": "成了 number 而不是 currency，没有币种",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp11_currency",
+        "header": "Umsatz",
+        "currency": "EUR"
+      }
     },
     {
       "id": "r118-de-2",
@@ -318,7 +512,12 @@
       "inputKind": "column_header",
       "expect": "列声明 currency，规则作兜底，金额列带币种",
       "now": "成了 number 而不是 currency，没有币种",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp11_currency",
+        "header": "Kosten",
+        "currency": "EUR"
+      }
     },
     {
       "id": "r118-es-1",
@@ -329,7 +528,12 @@
       "inputKind": "column_header",
       "expect": "列声明 currency，规则作兜底，金额列带币种",
       "now": "成了 number 而不是 currency，没有币种",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp11_currency",
+        "header": "Ingresos",
+        "currency": "EUR"
+      }
     },
     {
       "id": "r118-es-2",
@@ -340,7 +544,12 @@
       "inputKind": "column_header",
       "expect": "列声明 currency，规则作兜底，金额列带币种",
       "now": "成了 number 而不是 currency，没有币种",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp11_currency",
+        "header": "Gasto",
+        "currency": "MXN"
+      }
     },
     {
       "id": "r118-vi-1",
@@ -351,7 +560,12 @@
       "inputKind": "column_header",
       "expect": "列声明 currency，规则作兜底，金额列带币种",
       "now": "成了 number 而不是 currency，没有币种",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp11_currency",
+        "header": "Doanh thu",
+        "currency": "VND"
+      }
     },
     {
       "id": "r118-id-1",
@@ -362,7 +576,12 @@
       "inputKind": "column_header",
       "expect": "列声明 currency，规则作兜底，金额列带币种",
       "now": "成了 number 而不是 currency，没有币种",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp11_currency",
+        "header": "Biaya",
+        "currency": "IDR"
+      }
     },
     {
       "id": "r119-ko-1",
@@ -373,7 +592,12 @@
       "inputKind": "column_header",
       "expect": "补全货币符号表，括号里的单位转成币种",
       "now": "不算币种",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp11_unit",
+        "header": "광고비 (원)",
+        "currency": "KRW"
+      }
     },
     {
       "id": "r119-id-1",
@@ -384,7 +608,12 @@
       "inputKind": "column_header",
       "expect": "补全货币符号表，括号里的单位转成币种",
       "now": "不算币种",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp11_unit",
+        "header": "Biaya (Rp)",
+        "currency": "IDR"
+      }
     },
     {
       "id": "r119-pt-BR-1",
@@ -395,7 +624,12 @@
       "inputKind": "column_header",
       "expect": "补全货币符号表，括号里的单位转成币种",
       "now": "不算币种",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp11_unit",
+        "header": "Valor (R$)",
+        "currency": "BRL"
+      }
     },
     {
       "id": "r119-vi-1",
@@ -406,7 +640,12 @@
       "inputKind": "column_header",
       "expect": "补全货币符号表，括号里的单位转成币种",
       "now": "不算币种",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp11_unit",
+        "header": "Chi phí (đ)",
+        "currency": "VND"
+      }
     },
     {
       "id": "r120-ko-1",
@@ -417,7 +656,11 @@
       "inputKind": "other",
       "expect": "列声明 blankTokens（服务端核对出现过），占位文字当空值",
       "now": "被当成文字值，数字列出现不匹配的值，单选多出一项",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp11_blank",
+        "token": "없음"
+      }
     },
     {
       "id": "r120-de-1",
@@ -428,7 +671,11 @@
       "inputKind": "other",
       "expect": "列声明 blankTokens（服务端核对出现过），占位文字当空值",
       "now": "被当成文字值，数字列出现不匹配的值，单选多出一项",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp11_blank",
+        "token": "k.A."
+      }
     },
     {
       "id": "r120-es-1",
@@ -439,7 +686,11 @@
       "inputKind": "other",
       "expect": "列声明 blankTokens（服务端核对出现过），占位文字当空值",
       "now": "被当成文字值，数字列出现不匹配的值，单选多出一项",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp11_blank",
+        "token": "ninguno"
+      }
     },
     {
       "id": "r120-vi-1",
@@ -450,7 +701,11 @@
       "inputKind": "other",
       "expect": "列声明 blankTokens（服务端核对出现过），占位文字当空值",
       "now": "被当成文字值，数字列出现不匹配的值，单选多出一项",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp11_blank",
+        "token": "không có"
+      }
     },
     {
       "id": "r121-es-1",
@@ -461,7 +716,12 @@
       "inputKind": "other",
       "expect": "只有两种取值的列由模型声明 boolMap，读成布尔",
       "now": "变成单选文字，不是布尔",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp11_bool",
+        "yes": "Sí",
+        "no": "No"
+      }
     },
     {
       "id": "r121-ko-1",
@@ -472,7 +732,12 @@
       "inputKind": "other",
       "expect": "只有两种取值的列由模型声明 boolMap，读成布尔",
       "now": "变成单选文字，不是布尔",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp11_bool",
+        "yes": "예",
+        "no": "아니오"
+      }
     },
     {
       "id": "r121-de-1",
@@ -483,7 +748,12 @@
       "inputKind": "other",
       "expect": "只有两种取值的列由模型声明 boolMap，读成布尔",
       "now": "变成单选文字，不是布尔",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp11_bool",
+        "yes": "Ja",
+        "no": "Nein"
+      }
     },
     {
       "id": "r121-fr-1",
@@ -494,7 +764,12 @@
       "inputKind": "other",
       "expect": "只有两种取值的列由模型声明 boolMap，读成布尔",
       "now": "变成单选文字，不是布尔",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp11_bool",
+        "yes": "Oui",
+        "no": "Non"
+      }
     },
     {
       "id": "r121-id-1",
@@ -505,7 +780,12 @@
       "inputKind": "other",
       "expect": "只有两种取值的列由模型声明 boolMap，读成布尔",
       "now": "变成单选文字，不是布尔",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp11_bool",
+        "yes": "Ya",
+        "no": "Tidak"
+      }
     },
     {
       "id": "r121-vi-1",
@@ -516,7 +796,12 @@
       "inputKind": "other",
       "expect": "只有两种取值的列由模型声明 boolMap，读成布尔",
       "now": "变成单选文字，不是布尔",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp11_bool",
+        "yes": "Có",
+        "no": "Không"
+      }
     },
     {
       "id": "r126-ko-1",
@@ -527,7 +812,12 @@
       "inputKind": "other",
       "expect": "模型给渠道值到平台选项的映射，服务端按选项核对",
       "now": "对不上，这些行被挡",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp11_option_map",
+        "value": "페이스북",
+        "option": "meta"
+      }
     },
     {
       "id": "r126-ko-2",
@@ -538,7 +828,12 @@
       "inputKind": "other",
       "expect": "模型给渠道值到平台选项的映射，服务端按选项核对",
       "now": "对不上，这些行被挡",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp11_option_map",
+        "value": "구글",
+        "option": "google_ads"
+      }
     },
     {
       "id": "r126-ko-3",
@@ -549,7 +844,12 @@
       "inputKind": "other",
       "expect": "模型给渠道值到平台选项的映射，服务端按选项核对",
       "now": "对不上，这些行被挡",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp11_option_map",
+        "value": "틱톡",
+        "option": "tiktok"
+      }
     },
     {
       "id": "r152-ko-1",
@@ -560,7 +860,12 @@
       "inputKind": "column_header",
       "expect": "模型给属性机器名，按 ONTO_NAME 校验",
       "now": "得到 field_3",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp11_name",
+        "header": "광고비",
+        "name": "ad_spend"
+      }
     },
     {
       "id": "r152-es-1",
@@ -571,7 +876,12 @@
       "inputKind": "column_header",
       "expect": "模型给属性机器名，按 ONTO_NAME 校验",
       "now": "得到 fecha_de_publicaci_n",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp11_name",
+        "header": "Fecha de publicación",
+        "expect": "fecha_de_publicacion"
+      }
     },
     {
       "id": "r156-es-1",
@@ -582,7 +892,12 @@
       "inputKind": "column_header",
       "expect": "模型提映射，服务端用 typeFit 核对；子串匹配加词边界",
       "now": "含 end，弱配到 end_date",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp11_concept",
+        "header": "Tienda",
+        "notTo": "end_date"
+      }
     },
     {
       "id": "r156-es-2",
@@ -593,7 +908,12 @@
       "inputKind": "column_header",
       "expect": "模型提映射，服务端用 typeFit 核对；子串匹配加词边界",
       "now": "含 end，弱配到 end_date",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp11_concept",
+        "header": "Vendedor",
+        "notTo": "end_date"
+      }
     },
     {
       "id": "r156-es-3",
@@ -604,7 +924,12 @@
       "inputKind": "column_header",
       "expect": "模型提映射，服务端用 typeFit 核对；子串匹配加词边界",
       "now": "含 end，弱配到 end_date",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp11_concept",
+        "header": "Calendario",
+        "notTo": "end_date"
+      }
     },
     {
       "id": "r156-es-4",
@@ -615,7 +940,12 @@
       "inputKind": "column_header",
       "expect": "模型提映射，服务端用 typeFit 核对；子串匹配加词边界",
       "now": "含 tel，配到 phone",
-      "status": "todo"
+      "status": "must_pass",
+      "check": {
+        "kind": "wp11_concept",
+        "header": "Hotel",
+        "notTo": "phone"
+      }
     }
   ]
 }

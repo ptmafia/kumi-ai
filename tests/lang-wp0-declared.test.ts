@@ -38,7 +38,7 @@ test("原因码与字段取值的封闭集合（设计 3.1 字段目录）", () 
   assert.deepEqual([...METRIC_PARTS], ["numerator", "denominator"]);
   assert.deepEqual([...THRESHOLD_CMPS], ["gt", "gte", "lt", "lte", "eq"]);
   assert.deepEqual([...OPTION_ROLES], ["combo", "none", "other", "exclude", "new_scenario", "existing_scenario"]);
-  assert.deepEqual([...COLUMN_ROLES], ["identifier", "title", "event_time", "measure"]);
+  assert.deepEqual([...COLUMN_ROLES], ["identifier", "title", "event_time", "measure", "dimension"]);
   assert.deepEqual([...DECLARED_PII_LEVELS], ["none", "contact", "identity", "sensitive"]);
   assert.deepEqual([...MEMORY_KINDS], ["preference", "definition", "format_rule", "fact"]);
   assert.equal(MIN_QUOTE_GRAPHEMES, 2);

@@ -97,7 +97,8 @@ test("覆盖率低不建关系；敏感列跳过；按你的要求改名、跳�
 1,丙,良好,a
 2,丁,良好,b
 3,甲,一般,c`);
-  const g = growType({ table: t2, name: "visit", title: "拜访", sourceLabel: "f.csv", locale: "zh", linkTargets: [target], columns: [{ column: "备注", skip: true }, { column: "编号", name: "visit_no", title: "拜访编号" }] });
+  // 三行的 1 / 2 / 3 从值上看不出是编号（也可能是数量）：由模型声明 role:"identifier"（WP11，不按「编号」这个列名认）
+  const g = growType({ table: t2, name: "visit", title: "拜访", sourceLabel: "f.csv", locale: "zh", linkTargets: [target], columns: [{ column: "备注", skip: true }, { column: "编号", name: "visit_no", title: "拜访编号", role: "identifier" }] });
   assert.equal(g.links[0].link, undefined, "只对上 1/3，不建");
   assert.match(g.links[0].why.message, /先不建/);
   assert.ok(g.skipped.some((s) => s.column === "健康状况"));

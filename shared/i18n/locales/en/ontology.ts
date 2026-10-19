@@ -1439,6 +1439,7 @@ const dict: Record<string, string> = {
   "{n} 个值和这一列的其他值不一样，没法按{kind}读（第 {rows} 行）": "{n} values differ from the rest of the column and can't be read as {kind} (rows {rows})",
   "每行的值都不一样，可以当编号": "Every row has a different value, so this can serve as an ID",
   "日期分不清月和日在前，按「月/日/年」读；不对的话告诉我": "It's unclear whether dates are month-first or day-first, so they were read as month/day/year. Tell me if that's wrong",
+  "日期分不清月和日在前，按「日/月/年」读；不对的话告诉我": "It's unclear whether dates are month-first or day-first, so they were read as day/month/year. Tell me if that's wrong",
   "数字写法分不清：「{example}」可能是带三位小数的数，也可能是用「.」分千位的整数；先按小数读，导入前要确认": "Unclear number format: \"{example}\" could be a number with three decimals or a whole number with \".\" as the thousands separator. It was read as a decimal for now; confirm before importing",
   "数字用「,」作小数点、「.」或空格分千位（例如 1.234,56），已按这种写法读": "Numbers use \",\" as the decimal point and \".\" or a space between thousands (e.g. 1.234,56) and were read that way",
   "看起来是{what}：本体不能存这类信息": "Looks like {what}: the ontology can't store this kind of information",

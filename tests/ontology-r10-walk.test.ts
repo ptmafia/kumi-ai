@@ -258,7 +258,7 @@ test("B 内容营销：「本周」列不能静默改名；结构题不要数字
   };
   steps = [
     () => call("b_scn", "create_scenario", { name: "内容营销", slug: "content_mkt", description: "各渠道内容的阅读、转化和每千次阅读成本" }),
-    () => call("b_g", "propose_type_from_data", { file: content, name: "content", title: "内容" }),
+    () => call("b_g", "propose_type_from_data", { file: content, name: "content", title: "内容", columns: [{ column: "本周新增关注", periodGrain: "week" }] }),
     (r) => call("b_rename", "save_ontology", { changes: renamed(r) }),
     (r) => call("b_save", "save_ontology", { changes: r.b_g.changes }),
     // 结构题：没有数字、数据没导入，照样问出去

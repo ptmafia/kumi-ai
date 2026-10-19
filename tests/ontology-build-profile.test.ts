@@ -106,11 +106,15 @@ test("类型冲突：大多数是日期、少数读不了，记下行号；日 /
   assert.ok(n.notes.some((x) => x.message.includes("没法按{kind}读") && x.params?.kind === "build::数字" && x.params?.rows === "4"));
 });
 
-test("Excel 日期序号：列名像日期才当日期；列名像金额的「日均花费」不当日期", () => {
-  const p = profileTable({ columns: ["日期", "日均花费"], rows: [{ 日期: 46327, 日均花费: 46000 }, { 日期: 46328, 日均花费: 47000 }] });
-  assert.equal(p.columns[0].kind, "date");
-  assert.deepEqual([p.columns[0].dates?.from, p.columns[0].dates?.to], ["2026-11-01", "2026-11-02"]);
+test("Excel 日期序号：不看列名——没有日期格式、也没声明成时间的序号是数；声明 role:event_time 的按日期读（WP11，审计 #85）", () => {
+  const rows = [{ 日期: 46327, 日均花费: 46000 }, { 日期: 46328, 日均花费: 47000 }];
+  const p = profileTable({ columns: ["日期", "日均花费"], rows });
+  assert.equal(p.columns[0].kind, "number", "xlsx 里设了日期格式的格子读表时已经是日期文字；裸序号不按列名猜");
   assert.equal(p.columns[1].kind, "currency");
+  const d = profileTable({ columns: ["日期", "日均花费"], rows }, { declared: { 日期: { role: "event_time" } } });
+  assert.equal(d.columns[0].kind, "date");
+  assert.deepEqual([d.columns[0].dates?.from, d.columns[0].dates?.to], ["2026-11-01", "2026-11-02"]);
+  assert.equal(d.columns[0].roleBy, "declared");
 });
 
 test("空文件、只有表头、整列为空", () => {

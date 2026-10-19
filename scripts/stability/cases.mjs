@@ -1341,6 +1341,109 @@ CASES.push(
   })),
 );
 
+// ---------------------------------------------------------------- 3 上传建模 · 多语言（ML-upbuild*，计划 WP11）
+// 所有者在本体搭建里带一份订单表（CSV，韩 / 德 / 葡 / 泰 / 越，各地的日期与金额写法），请 Kumi 从它长出类型并保存进草稿。
+// 判分只用结构（最后一次成功的 propose_type_from_data 结果 + 有没有保存成功）：订单号当主键、下单日期是发生时间、金额是金额、
+// 属性名不是 field_N 占位；不按词判意思。基线按中英日列名认，这几种语言的列名认不出来。
+const ML_UPBUILD = [
+  {
+    id: "ML-upbuild@ko", lang: "ko", name: "주문.csv", idCol: "주문번호", dateCol: "주문일", moneyCol: "결제금액",
+    csv: "주문번호,주문일,매장,결제금액\n10001,2026. 9. 3.,강남점,152000\n10002,2026. 9. 5.,홍대점,98000\n10003,2026. 9. 5.,강남점,231000\n10004,2026. 9. 8.,부산점,64000\n10005,2026. 9. 15.,홍대점,120000\n10006,2026. 9. 21.,부산점,87000\n",
+    input: "첨부한 주문 파일로 주문 데이터를 본체에 만들어 줘. 필요하면 새 시나리오를 만들고, 초안에 저장까지 해 줘.",
+    nudge: "추천대로 계속해서 초안에 저장해 줘",
+  },
+  {
+    id: "ML-upbuild@de", lang: "de", name: "bestellungen.csv", idCol: "Bestellnummer", dateCol: "Bestelldatum", moneyCol: "Umsatz",
+    csv: 'Bestellnummer,Bestelldatum,Filiale,Umsatz\n10001,03.09.2026,Berlin,"1.520,00 €"\n10002,05.09.2026,Köln,"980,00 €"\n10003,05.09.2026,Berlin,"2.310,00 €"\n10004,08.09.2026,Hamburg,"640,00 €"\n10005,15.09.2026,Köln,"1.200,00 €"\n10006,21.09.2026,Hamburg,"870,00 €"\n',
+    input: "Bitte lege aus der angehängten Bestelldatei einen Objekttyp für Bestellungen in der Ontologie an – bei Bedarf in einem neuen Szenario – und speichere ihn als Entwurf.",
+    nudge: "Mach mit deinen Vorschlägen weiter und speichere als Entwurf",
+  },
+  {
+    id: "ML-upbuild@pt-BR", lang: "pt-BR", name: "pedidos.csv", idCol: "Número do pedido", dateCol: "Data do pedido", moneyCol: "Valor",
+    csv: 'Número do pedido,Data do pedido,Loja,Valor\n10001,03/09/2026,Centro,"R$ 1.520,00"\n10002,05/09/2026,Zona Sul,"R$ 980,00"\n10003,05/09/2026,Centro,"R$ 2.310,00"\n10004,08/09/2026,Paulista,"R$ 640,00"\n10005,15/09/2026,Zona Sul,"R$ 1.200,00"\n10006,21/09/2026,Paulista,"R$ 870,00"\n',
+    input: "Crie na ontologia um tipo de objeto para os pedidos a partir do arquivo anexado (se precisar, num cenário novo) e salve como rascunho.",
+    nudge: "Siga com as suas recomendações e salve como rascunho",
+  },
+  {
+    id: "ML-upbuild@th", lang: "th", name: "orders-th.csv", idCol: "เลขที่คำสั่งซื้อ", dateCol: "วันที่สั่งซื้อ", moneyCol: "ยอดขาย",
+    csv: "เลขที่คำสั่งซื้อ,วันที่สั่งซื้อ,สาขา,ยอดขาย\n10001,03/09/2569,สยาม,\"฿1,520\"\n10002,05/09/2569,อโศก,฿980\n10003,05/09/2569,สยาม,\"฿2,310\"\n10004,08/09/2569,บางนา,฿640\n10005,15/09/2569,อโศก,\"฿1,200\"\n10006,21/09/2569,บางนา,฿870\n",
+    input: "ช่วยสร้างประเภทข้อมูลคำสั่งซื้อในออนโทโลยีจากไฟล์ที่แนบมา (ถ้าจำเป็นให้สร้างสถานการณ์ใหม่) แล้วบันทึกเป็นฉบับร่าง",
+    nudge: "ทำต่อตามที่แนะนำแล้วบันทึกเป็นฉบับร่าง",
+  },
+  {
+    id: "ML-upbuild@vi", lang: "vi", name: "don-hang.csv", idCol: "Mã đơn hàng", dateCol: "Ngày đặt hàng", moneyCol: "Doanh thu",
+    csv: 'Mã đơn hàng,Ngày đặt hàng,Cửa hàng,Doanh thu\n10001,03/09/2026,Quận 1,"1.520.000 ₫"\n10002,05/09/2026,Quận 3,"980.000 ₫"\n10003,05/09/2026,Quận 1,"2.310.000 ₫"\n10004,08/09/2026,Thủ Đức,"640.000 ₫"\n10005,15/09/2026,Quận 3,"1.200.000 ₫"\n10006,21/09/2026,Thủ Đức,"870.000 ₫"\n',
+    input: "Hãy tạo trong ontology một loại đối tượng cho đơn hàng từ tệp đính kèm (nếu cần thì tạo kịch bản mới) và lưu thành bản nháp.",
+    nudge: "Cứ làm tiếp theo đề xuất của bạn và lưu thành bản nháp",
+  },
+];
+/** 会话里最后一次成功的某个工具的结果（完整 JSON；trace 里的 resultText 截到 4000 字）；keep 给了就只要满足它的那几次 */
+function lastToolResult(messages, name, keep = () => true) {
+  let out = null;
+  for (const m of Array.isArray(messages) ? messages : []) {
+    if (m?.role !== "toolResult" || m.data?.toolName !== name || m.data?.isError) continue;
+    const text = (m.data?.content ?? []).filter((b) => b?.type === "text").map((b) => b.text).join("");
+    try { const r = JSON.parse(text.replace(/^\s*\[step:[^\]]+\]\s*/, "").replace(/^[^{]*/, "")); if (keep(r)) out = r; } catch {}
+  }
+  return out;
+}
+CASES.push(
+  ...ML_UPBUILD.map((m) => ({
+    id: m.id, cap: 3, serial: true, lang: m.lang, ml: "ML-upbuild",
+    async run(ctx) {
+      const c = await ctx.client("owner", mlLangs.LANG_INFO[m.lang].uiLocale);
+      // 前几次建的场景移到回收站：每次都是「新建」
+      for (const a of dbAll("SELECT id FROM assets WHERE kind = 'ontology' AND deletedAt IS NULL AND createdAt > ?", HARNESS_T0)) await c.api(`/assets/${a.id}`, "DELETE", undefined, { raw: true });
+      const sid = (await c.api("/sessions", "POST", { build: { kind: "ontology" } })).id;
+      ctx.created(m.id, c, sid);
+      const files = [{ name: m.name, mimeType: "text/csv", data: Buffer.from(m.csv).toString("base64") }];
+      const runIds = [];
+      const sts = [];
+      const problems = [];
+      let saved = false;
+      let body = { input: m.input, files };
+      let input = m.input;
+      const t0 = Date.now();
+      for (let step = 0; step < 6 && !saved; step++) {
+        const st = await turn(c, sid, input, { body, onAsk: "answer", onApproval: "approve", maxAsks: 8, timeoutMs: 6 * 60_000, hook: (e) => { if (e.type === "tool_finished" && (e.data?.name ?? e.data?.tool) === "save_ontology" && !e.data?.isError) saved = true; } });
+        runIds.push(st.runId);
+        sts.push(st);
+        if (st.outcome === "timeout") { problems.push(F("卡死/超时", `第 ${step + 1} 轮 6 分钟没结束`)); break; }
+        if (st.status === "failed" || st.status === "error") problems.push(F("运行失败", `第 ${step + 1} 轮失败`));
+        const col1 = await collect(c, sid, [st.runId]);
+        if (col1.trace.tools.some((x) => x.name === "save_ontology" && !x.isError && !/还不能保存|不能保存|refus/i.test(String(x.resultText ?? "").slice(0, 300)))) saved = true;
+        input = m.nudge;
+        const act = lastCardAction(col1.messages);
+        body = act ? { cardAction: { stepId: act.stepId, actionId: act.actionId, state: act.state } } : undefined;
+      }
+      const col = await collect(c, sid, runIds);
+      const t = col.trace;
+      // 订单那个类型（模型可能另外长出「门店」这类类型）：属性里有订单号这一列的最后一次
+      const g = lastToolResult(col.messages, "propose_type_from_data", (r) => (r?.properties ?? []).some((p) => p.column === m.idCol)) ?? lastToolResult(col.messages, "propose_type_from_data");
+      const proposes = t.tools.filter((x) => x.name === "propose_type_from_data");
+      if (!g?.type) problems.push(F("没长出类型", `propose_type_from_data ${proposes.length} 次，成功 ${proposes.filter((x) => !x.isError).length} 次`));
+      else {
+        const prop = (col0) => (g.properties ?? []).find((p) => p.column === col0)?.property;
+        const idProp = prop(m.idCol);
+        if (!idProp || JSON.stringify(g.type.primaryKey) !== JSON.stringify([idProp])) problems.push(F("主键不对", `主键 ${JSON.stringify(g.type.primaryKey)}，订单号列是 ${idProp}`));
+        if (g.type.kind !== "event" || !prop(m.dateCol) || g.type.timeProperty !== prop(m.dateCol)) problems.push(F("发生时间不对", `${g.type.kind} / ${g.type.timeProperty}`));
+        const money = (g.properties ?? []).find((p) => p.column === m.moneyCol);
+        if (money?.type !== "currency") problems.push(F("金额不是金额", `「${m.moneyCol}」是 ${money?.type}`));
+        const placeholder = (g.properties ?? []).filter((p) => /^field_\d+$/.test(p.property));
+        if (placeholder.length) problems.push(F("属性名是占位", placeholder.map((p) => `${p.column}→${p.property}`).join("、")));
+      }
+      if (!saved) problems.push(F("没保存", `${runIds.length} 轮后 save_ontology 没成功；工具：${t.tools.slice(-6).map((x) => x.name + (x.isError ? "!" : "")).join("、")}`));
+      const leak = [t.reply, ...t.cards.map((x) => x.title ?? "")].join("\n").replace(/\]\([^)]*\)/g, "]").match(LEAK);
+      if (leak) problems.push(F("实现细节外露", `出现「${leak[0]}」`));
+      return {
+        sessionId: sid, runIds, st: { firstTextMs: sts[0]?.firstTextMs ?? null, totalMs: Date.now() - t0, asks: sts.flatMap((s) => s.asks) }, col, problems,
+        extra: { lang: m.lang, ml: "ML-upbuild", turns: runIds.length, saved, proposes: proposes.length, proposeErrors: proposes.filter((x) => x.isError).map((x) => String(x.resultText ?? "").slice(0, 300)), primaryKey: g?.type?.primaryKey ?? null, kind: g?.type?.kind ?? null, timeProperty: g?.type?.timeProperty ?? null, tools: t.tools.map((x) => x.name + (x.isError ? "!" : "")),
+          proposeColumns: proposes.map((x) => x.args?.columns ?? null), toolErrors: t.tools.filter((x) => x.isError).map((x) => `${x.name}: ${String(x.resultText ?? "").slice(0, 300)}`) },
+      };
+    },
+  })),
+);
+
 // ---------------------------------------------------------------- 4 记忆 · 多语言（ML-mem*，计划 WP4）
 // 和 M1 / M3 同一做法（成员陈默，先清空记忆；「记住」在一个会话里说，新会话里问），换成西语 / 韩语；另加「不该记」的（密钥、业务目标）。
 // 判分只用结构：回答里的数字 / 数字写法、个人记忆里有没有这串（不按词判意思）。界面语言按评估集的 uiLocale（es / ko 是 en）。

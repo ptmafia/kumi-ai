@@ -272,22 +272,24 @@ test("一般：事件类数据（门店活动）的主键建议带上日期—�
   assert.ok(asked.notes.some((n) => /换个日子再发生会覆盖/.test(n.message)));
 });
 
-test("一般：表里有日期、列名带「本周」（本周新增关注）：标出周期、提示先问用户，不静默改名", () => {
-  const g = growType({ table: csvOf("real-walk-10", "content.csv"), name: "content", title: "内容", sourceLabel: "内容.csv", locale: "zh", currency: "CNY" });
+test("一般：表里有日期、声明了 periodGrain 的列（本周新增关注）：标出周期、提示先问用户，不静默改名（WP11：按声明，不按周期词）", () => {
+  const g = growType({ table: csvOf("real-walk-10", "content.csv"), name: "content", title: "内容", sourceLabel: "内容.csv", locale: "zh", currency: "CNY", columns: [{ column: "本周新增关注", periodGrain: "week" }] });
   assert.deepEqual(g.period, { columns: ["本周新增关注"], grain: "week", dated: "发布日期" });
   assert.ok(g.notes.some((n) => /要先问清楚/.test(n.message)));
   // 属性标题保留「本周」（改不改名要用户定）
   assert.equal(g.properties.find((p) => p.column === "本周新增关注")!.title, "本周新增关注");
 });
 
-test("一般：「本周新增关注」不能静默改名成「新增关注」；标题或说明写清周期就行", async () => {
+test("一般：「本周新增关注」不能静默改名成「新增关注」；标题换个说法写清周期、或说明里写明原列名就行（WP11：声明了 periodGrain 的才核对）", async () => {
   const { periodRenameText } = await import("../shared/ontology/build/choice-check.ts");
   const proposed = { content: { name: "content", properties: [{ name: "weekly_new_follows", title: "本周新增关注" }] } };
+  const periods = { content: { weekly_new_follows: "week" } };
   const change = (title: string, description = "新增关注数") => [{ kind: "type", op: "add", name: "content", value: { name: "content", properties: [{ name: "weekly_new_follows", title, description }] } }];
-  assert.match(periodRenameText(proposed, change("新增关注")) ?? "", /「本周新增关注」改成了「新增关注」.*先用选择题问用户/);
-  assert.equal(periodRenameText(proposed, change("本周新增关注")), null);
-  assert.equal(periodRenameText(proposed, change("发布当周新增关注")), null);
-  assert.equal(periodRenameText(proposed, change("新增关注", "按发布日期所在的周统计")), null);
+  assert.match(periodRenameText(proposed, change("新增关注"), periods) ?? "", /「本周新增关注」改成了「新增关注」.*先用选择题问用户/);
+  assert.equal(periodRenameText(proposed, change("本周新增关注"), periods), null);
+  assert.equal(periodRenameText(proposed, change("发布当周新增关注"), periods), null);
+  assert.equal(periodRenameText(proposed, change("新增关注", "按发布日期所在的周统计（原列「本周新增关注」）"), periods), null);
+  assert.equal(periodRenameText(proposed, change("新增关注")), null, "没声明周期不按周期词猜");
 });
 
 test("建议：场景名选项可以带「自己填」（x-kumi-other）——不要求数字和说明，回答可以是用户填的文字", async () => {

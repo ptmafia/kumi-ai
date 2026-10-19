@@ -48,9 +48,19 @@ export type OptionRole = (typeof OPTION_ROLES)[number];
 export const SEGMENT_CUMULATIVE = "cumulative";
 export type SegmentWindow = PeriodPreset | typeof SEGMENT_CUMULATIVE;
 
-/** 上传列的角色（WP11，#34 #66 #67） */
-export const COLUMN_ROLES = ["identifier", "title", "event_time", "measure"] as const;
+/**
+ * 上传列的角色（WP11，#34 #66 #67 #86 #153）：identifier 区分每一行的编号 / title 每一行的名字 / event_time 每一行发生的时间 /
+ * measure 可以加总的数 / dimension 分组用的类别（数字写的类别也不加总）。服务端按值核对：identifier 整列唯一、没有空；
+ * event_time 读得成日期；measure 读得成数。
+ */
+export const COLUMN_ROLES = ["identifier", "title", "event_time", "measure", "dimension"] as const;
 export type ColumnRole = (typeof COLUMN_ROLES)[number];
+/** 一列是某一个周期的数（「本周发言数」）：周期多长（WP11，#66 #67） */
+export const PERIOD_GRAINS = ["day", "week", "month"] as const;
+export type PeriodGrain = (typeof PERIOD_GRAINS)[number];
+/** 从数据长出的类型：每一行是长期存在的东西，还是发生过的一件事（WP11，#86） */
+export const TYPE_KINDS = ["entity", "event"] as const;
+export type TypeKind = (typeof TYPE_KINDS)[number];
 /** 模型可以声明的个人信息等级（WP3；只升不降。服务端另有「未判定」状态，不由模型声明） */
 export const DECLARED_PII_LEVELS = ["none", "contact", "identity", "sensitive"] as const;
 export type DeclaredPiiLevel = (typeof DECLARED_PII_LEVELS)[number];

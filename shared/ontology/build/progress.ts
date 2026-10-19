@@ -5,7 +5,7 @@
  * 前后端共用、纯函数。
  */
 import { msg, translate, type Locale } from "../../i18n/index.ts";
-import { isMetricReuse, type MetricDef, type OntologyDef } from "../types.ts";
+import { isMetricReuse, type ConstraintDef, type LinkDef, type MetricDef, type ObjectTypeDef, type OntologyDef, type PropertyDef } from "../types.ts";
 
 /** 第 0–10 步的名字（源文案）；第 0 步只在新建场景时有 */
 export const BUILD_STEPS: readonly string[] = [
@@ -222,16 +222,18 @@ export type Undescribed = { kind: UndescribedKind; name: string; title: string }
 
 /** 草稿里还没有业务说明的类型、属性、关系、指标、验证规则（已退役的不算；主键以外的技术属性同样要写——业务人员会在抽屉里看到它） */
 export function undescribed(def: Pick<OntologyDef, "types" | "links" | "metrics" | "constraints"> & Partial<Pick<OntologyDef, "extends">>): Undescribed[] {
-  const blank = (s: string | undefined) => !s?.trim();
+  // 草稿可能暂时不合法（模型交的说明是对象、属性里有 null）：只认字符串，非对象的条目跳过，不抛错（fix/save-ontology-robust）
+  const blank = (s: unknown) => typeof s !== "string" || !s.trim();
+  const objs = <T>(xs: unknown): T[] => (Array.isArray(xs) ? xs.filter((x): x is T => !!x && typeof x === "object") : []);
   const out: Undescribed[] = [];
-  for (const t of def.types ?? []) {
+  for (const t of objs<ObjectTypeDef>(def.types)) {
     if (t.retired) continue;
     if (blank(t.description)) out.push({ kind: "type", name: t.name, title: t.title || t.name });
-    for (const p of t.properties ?? []) if (!p.retired && blank(p.description)) out.push({ kind: "property", name: `${t.name}.${p.name}`, title: `${t.title || t.name} · ${p.title || p.name}` });
+    for (const p of objs<PropertyDef>(t.properties)) if (!p.retired && blank(p.description)) out.push({ kind: "property", name: `${t.name}.${p.name}`, title: `${t.title || t.name} · ${p.title || p.name}` });
   }
-  for (const [ty, ext] of Object.entries(def.extends ?? {})) for (const p of ext.properties ?? []) if (!p.retired && blank(p.description)) out.push({ kind: "property", name: `${ty}.${p.name}`, title: `${ty} · ${p.title || p.name}` });
-  for (const l of def.links ?? []) if (blank(l.description)) out.push({ kind: "link", name: l.name, title: l.title || l.name });
-  for (const m of (def.metrics ?? []).filter((x) => !isMetricReuse(x)) as MetricDef[]) if (blank(m.description)) out.push({ kind: "metric", name: m.name, title: m.title || m.name });
-  for (const c of def.constraints ?? []) if (blank(c.description)) out.push({ kind: "constraint", name: c.name, title: c.message || c.name });
+  for (const [ty, ext] of Object.entries(def.extends ?? {})) for (const p of objs<PropertyDef>(ext?.properties)) if (!p.retired && blank(p.description)) out.push({ kind: "property", name: `${ty}.${p.name}`, title: `${ty} · ${p.title || p.name}` });
+  for (const l of objs<LinkDef>(def.links)) if (blank(l.description)) out.push({ kind: "link", name: l.name, title: l.title || l.name });
+  for (const m of objs<MetricDef>(def.metrics).filter((x) => !isMetricReuse(x))) if (blank(m.description)) out.push({ kind: "metric", name: m.name, title: m.title || m.name });
+  for (const c of objs<ConstraintDef>(def.constraints)) if (blank(c.description)) out.push({ kind: "constraint", name: c.name, title: c.message || c.name });
   return out;
 }

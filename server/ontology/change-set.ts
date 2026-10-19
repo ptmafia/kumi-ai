@@ -14,7 +14,7 @@ import { applyChanges, ChangeApplyError, diffDefs, normalizeChange, parseOwner, 
 import { scopedLint } from "../../shared/ontology/lint.ts";
 import { lintExpr } from "../../shared/ontology/expr.ts";
 import { validateDef, type ExprCheck } from "../../shared/ontology/validate.ts";
-import { type StructureProblem, completeChange, dimensionAccepted, dimensionsFor, entityDimensions, newStructureProblems, proposedTypesOf, shapeProblems, splitUsesLists, structureRefusalText, tidyChangeArg, withoutDuplicates, extensionShapeProblems } from "../../shared/ontology/structure-check.ts";
+import { type StructureProblem, completeChange, valueShapeProblem, valueTypeProblems, dimensionAccepted, dimensionsFor, entityDimensions, newStructureProblems, proposedTypesOf, shapeProblems, splitUsesLists, structureRefusalText, tidyChangeArg, withoutDuplicates, extensionShapeProblems } from "../../shared/ontology/structure-check.ts";
 import {
   changeCounts,
   changeItem,
@@ -45,6 +45,7 @@ import { hardcodedUnmatchedRefusal } from "./build/unmatched-filter.ts";
 import { segmentPeriodRefusal } from "./build/segment-period.ts";
 import { autoNames } from "./build/auto-names.ts";
 import { autoApply } from "./auto-apply.ts";
+import { askedBefore, clearAsked, describeHints, fillDescriptions, missingDescriptionsRefusal, noteAsked } from "./describe-fill.ts";
 import { withPackSetting } from "./packs/index.ts";
 import { resolveOwnerUsers } from "./owners.ts";
 import type { LoadedAsset } from "../assets/repo";
@@ -149,13 +150,15 @@ function locate(problems: StructureProblem[], submitted: { c: ChangeOp; i: numbe
 }
 
 /** 一次退回列全：格式 / 名字问题、结构问题（每条：是哪条、什么问题、现在是什么、怎么改）、缺业务说明的条目（给模型看的中文） */
-function combinedRefusal(early: string[], structure: StructureProblem[], missing: ReturnType<typeof missingDescriptions>, filled: string[]): string {
+function combinedRefusal(early: string[], structure: StructureProblem[], missing: ReturnType<typeof missingDescriptions>, filled: string[], describe = ""): string {
   const problems: StructureProblem[] = [...early.flatMap((t) => t.split("\n")).map((t) => ({ what: t, problem: "", fix: "" })), ...structure];
   // i18n-ignore：给模型看的工具错误
   const head = "这批变更还不能保存（没写进草稿，也没给用户出确认卡）。下面是这一批的全部问题，一次改完再用 save_ontology 整批重新提交：";
-  if (!problems.length) return [missingDescriptionsText(missing), ...(filled.length ? [`（这些已自动补上，不用改：${filled.join("；")}）`] : [])].join("\n");
+  // 缺说明：写到条目与字段、附草稿（describe-fill.ts）；直接调用没给时用旧的通用说法
+  const desc = describe || (missing.length ? missingDescriptionsText(missing) : "");
+  if (!problems.length) return [desc, ...(filled.length ? [`（这些已自动补上，不用改：${filled.join("；")}）`] : [])].join("\n");
   const text = structureRefusalText(problems, filled, head);
-  return missing.length ? `${text}\n另外：${missingDescriptionsText(missing)}` : text;
+  return missing.length ? `${text}\n另外：${desc}` : text;
 }
 
 /** 退回里字段的叫法 */
@@ -317,6 +320,23 @@ export function noteRefusal(sessionId: string | undefined, text: string): string
 /** 这批保存成功了：清掉这个会话记下的退回 */
 export function clearRefusals(sessionId: string | undefined): void {
   if (sessionId) refusalCounts.delete(sessionId);
+  clearAsked(sessionId);
+}
+
+/** 这批变更有没防住的写法、算的时候出错了：给模型的英文退回（逐条列出 value 不是对象的条目，再给通用写法） */
+function unreadableBatchText(args: ChangeSetArgs, e: Error): string {
+  const changes = Array.isArray(args.changes) ? args.changes : [];
+  const odd = changes.flatMap((c, i) => {
+    if (!c || typeof c !== "object") return [`changes[${i}]: expected an object { "op", "kind", "name", "value" }, got ${JSON.stringify(c)?.slice(0, 40)}`];
+    const v = (c as { value?: unknown }).value;
+    return (c as { op?: unknown }).op !== "remove" && (v === undefined || v === null) ? [`changes[${i}] (${String((c as { kind?: unknown }).kind)} "${String((c as { name?: unknown }).name)}"): no "value" object`] : [];
+  });
+  // i18n-ignore：给模型看的工具错误
+  return [
+    `This batch could not be read, so nothing was saved and no confirmation card was shown (${e.message.slice(0, 120)}).`,
+    ...odd,
+    "Check every change: { \"op\": \"add\" | \"update\" | \"remove\", \"kind\": …, \"name\": …, \"value\": { the definition as one object } }. Text fields (title, description) are strings; properties is an array of { name, title, type, description }. Then resubmit the whole batch.",
+  ].join("\n");
 }
 
 /** 算一批变更会怎样（不写库）。args.target 不传 = 公共本体。同样的退回反复出现时，文案里写明这是系统问题 */
@@ -377,12 +397,21 @@ async function resolveSourceIntegrations(ctx: Context, submitted: { c: ChangeOp;
 }
 
 export async function planChangeSet(ctx: Context, args: ChangeSetArgs, o: { locale?: Locale; sessionId?: string; quiet?: boolean } = {}): Promise<ChangeSetPlan> {
-  const plan = await planChangeSetOnce(ctx, args, o);
+  let plan: ChangeSetPlan;
+  try {
+    plan = await planChangeSetOnce(ctx, args, o);
+  } catch (e) {
+    // 预览永不抛错（fix/save-ontology-robust）：模型交的变更有没防住的写法时，退回给模型（它能改），不让确认卡生成失败、也不把内部报错当工具错误
+    // 只接住读坏数据的那类错（读 undefined 的字段、对非字符串调字符串方法）；库、网络这类错照常抛
+    if (!(e instanceof TypeError || e instanceof RangeError)) throw e;
+    console.warn("[save_ontology] 变更集预览出错：" + (e.stack ?? e.message));
+    plan = { ok: false, refusal: unreadableBatchText(args, e) };
+  }
   // quiet：只是先看一眼（审批策略判断要不要出卡），不算一次退回
   return plan.ok || plan.unchanged || o.quiet ? plan : { ...plan, refusal: noteRefusal(o.sessionId, plan.refusal) };
 }
 
-async function planChangeSetOnce(ctx: Context, args: ChangeSetArgs, o: { locale?: Locale; sessionId?: string } = {}): Promise<ChangeSetPlan> {
+async function planChangeSetOnce(ctx: Context, args: ChangeSetArgs, o: { locale?: Locale; sessionId?: string; quiet?: boolean } = {}): Promise<ChangeSetPlan> {
   const user = asUser(ctx);
   const ref = args.target || "core";
   let a: LoadedAsset;
@@ -544,9 +573,19 @@ async function planChangeSetOnce(ctx: Context, args: ChangeSetArgs, o: { locale?
   const cctx = { draft: nameDraft, proposed: proposedTypesOf(draft.build), timezone: cs?.timezone ?? data.settings?.timezone, currency: cs?.currency ?? data.settings?.currency, batch: submitted.map((x) => x.c), core: layer === "scenario" ? corePublished : null };
   for (const x of submitted) {
     const r = completeChange(x.c, cctx);
-    x.c = r.change;
+    // 短名换成了提议的全名：id 按新名字重算
+    x.c = r.change.name === x.c.name ? r.change : normalizeChange((({ id: _i, group: _g, ...rest }) => rest)(r.change) as never);
     filled.push(...r.filled);
   }
+  // 补全之后仍没有 value 对象的（缺 value、null、数字……）：不往下套，写清路径与写法退回（fix/save-ontology-robust：以前确认卡预览崩在 'retired' / 'reuse'）
+  for (const x of [...submitted]) {
+    const bad = valueShapeProblem(x.c, x.i);
+    const wrong = bad ? [] : valueTypeProblems(x.c, x.i);
+    if (!bad && !wrong.length) continue;
+    early.push(...(bad ? [bad] : wrong));
+    submitted.splice(submitted.indexOf(x), 1);
+  }
+  if (!submitted.length) return { ok: false, refusal: combinedRefusal(early, [], [], filled) };
   const settings = submitted.filter((x) => x.c.kind === "setting");
   if (settings.some((x) => x.c.name === "piiAccess") && (ctx.role !== "owner" || ctx.apiKeyId))
     return { ok: false, refusal: "能查看个人信息的人（piiAccess）只有工作空间所有者能改：请用户让所有者在本体设置里改，这批变更里去掉这一条。" };
@@ -656,11 +695,32 @@ async function planChangeSetOnce(ctx: Context, args: ChangeSetArgs, o: { locale?
     x.c = { ...x.c, value: { ...v, dimensions: [...(Array.isArray(v.dimensions) ? v.dimensions : []), ...add.map((d) => d.name)] } };
     filled.push(`指标「${x.c.name}」的维度加上了 ${add.map((d) => `「${d.name}」（按单个${d.title}拆）`).join("、")}`);
   }
-  const after = autoDims.size ? applyOrRefuse(draft, ownPart.map((x) => x.c), a!.name) : first;
-  if (typeof after === "string") return { ok: false, refusal: after };
+  const after0 = autoDims.size ? applyOrRefuse(draft, ownPart.map((x) => x.c), a!.name) : first;
+  if (typeof after0 === "string") return { ok: false, refusal: after0 };
+  let after: OntologyDef = after0;
 
   // 本体也要给人看：这批带来的类型、属性、关系、指标、验证规则都要有业务说明
-  const missing = [...missingDescriptions(draft, after, ownPart.map((x) => x.c)), ...(core ? missingDescriptions(core.before, core.after, corePart.map((x) => x.c)) : [])];
+  const missingOf = () => [...missingDescriptions(draft, after, ownPart.map((x) => x.c)), ...(core ? missingDescriptions(core.before, core.after, corePart.map((x) => x.c)) : [])];
+  let missing = missingOf();
+  // 同一个会话里同样的条目第二次还缺（fix/save-ontology-robust：以前同一句退回循环到轮数用完）：按定义写一句草稿进说明，确认卡上标「自动写的」，用户可以改
+  const autoDescribed = new Set<number>();
+  const coreForHints = layer === "scenario" ? corePublished : null;
+  const again = askedBefore(o.sessionId, missing);
+  if (again.length) {
+    const filledArgs = fillDescriptions(again, ownPart, describeHints(after, coreForHints, o.locale));
+    if (filledArgs.size) {
+      const re = applyOrRefuse(draft, ownPart.map((x) => x.c), a!.name);
+      if (typeof re === "string") return { ok: false, refusal: re };
+      after = re;
+      for (const k of filledArgs) autoDescribed.add(k);
+      const names = again.filter((u) => !missingOf().some((m) => m.kind === u.kind && m.name === u.name)).map((u) => `${u.kind} "${u.name}"`);
+      // i18n-ignore：给模型看的话
+      const note = `Business descriptions were auto-written from the definitions for ${names.join(", ")} (marked "to refine" on the confirmation card; the user can edit them there). Tell the user in one line that these sentences are drafts they can refine.`;
+      notes.push(note);
+      filled.push(note);
+      missing = missingOf();
+    }
+  }
 
   // 写入前跑和发布检查同一套结构校验：这批新带来的问题带改法退回，不出确认卡、不写草稿（真实模型走查 8）
   // 缺业务说明、格式、名字和结构问题一次列全（稳定性 S2）
@@ -673,7 +733,13 @@ async function planChangeSetOnce(ctx: Context, args: ChangeSetArgs, o: { locale?
     ],
     submitted,
   );
-  if (early.length || missing.length || structure.length) return { ok: false, refusal: combinedRefusal(early, structure, missing, filled) };
+  if (early.length || missing.length || structure.length) {
+    if (!o.quiet) noteAsked(o.sessionId, missing);
+    // 缺说明的条目在下面按条目与字段单独列（带草稿），结构问题里同一处「缺 description」不再重复
+    if (missing.length) structure.splice(0, structure.length, ...structure.filter((p) => !p.problem.startsWith("缺 description")));
+    const describe = missing.length ? missingDescriptionsRefusal(missing, ownPart, describeHints(after, coreForHints, o.locale), again.length > 0) : "";
+    return { ok: false, refusal: combinedRefusal(early, structure, missing, filled, describe) };
+  }
 
   // 验证规则声明了「不算进统计」（excludeFromStats，审计 #41）而度量没有筛选（走查 12 N15）：验证规则只在录入时检查，说法做不到
   const claimed = (part: { c: ChangeOp }[], def: OntologyDef, coreDef: OntologyDef | null) =>
@@ -714,7 +780,7 @@ async function planChangeSetOnce(ctx: Context, args: ChangeSetArgs, o: { locale?
       const it = changeItem(enriched, { published: sd.published, before: side.before, after: side.after, layer: sd.layer, piiConsented: (t, p) => consents.covers(side.a.id, t, p), autoApplyOn: auto });
       const edit = i !== undefined && src ? editOf(src, i) : undefined;
       const dims = i !== undefined && c.kind === "metric" ? autoDims.get(i) : undefined;
-      return { ...it, ...(i !== undefined ? { arg: i } : {}), ...(edit && (src!.id === c.id || src!.kind === c.kind) ? { edit } : {}), ...(dims ? { autoDimensions: dims } : {}) };
+      return { ...it, ...(i !== undefined ? { arg: i } : {}), ...(edit && (src!.id === c.id || src!.kind === c.kind) ? { edit } : {}), ...(dims ? { autoDimensions: dims } : {}), ...(i !== undefined && autoDescribed.has(i) ? { autoDescribed: true as const } : {}) };
     });
     return { changes, items };
   };

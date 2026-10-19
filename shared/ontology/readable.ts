@@ -824,7 +824,8 @@ export type DescribeItem = { kind: DescribeKind; name: string; title: string; hi
 
 /** 还没有业务说明的条目（与 lint 的 lint_no_description 同一套判断）；hint 是自动生成的那句话，填的时候参考 */
 export function missingDescriptions(def: OntologyDef, core: OntologyDef | null = null): DescribeItem[] {
-  const blank = (s: string | undefined) => !s?.trim();
+  // 只认字符串（草稿暂时不合法时说明可能是别的类型，不抛错）
+  const blank = (s: unknown) => typeof s !== "string" || !s.trim();
   const all = { ...def, types: [...def.types, ...(core?.types ?? [])] };
   return [
     ...def.types.filter((x) => !x.retired && blank(x.description)).map((x) => ({ kind: "types" as const, name: x.name, title: x.title || x.name, hint: say(typeSentence(x)) })),

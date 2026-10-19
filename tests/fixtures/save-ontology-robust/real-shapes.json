@@ -1,0 +1,1222 @@
+{
+ "type_no_value": {
+  "source": "session_0cad096c9d7346ef954a273133fbccf0 / call_3d42152e49b34874a39610cf",
+  "error": "<harness>\n[error] Cannot read properties of undefined (reading 'retired')\n</harness>",
+  "args": {
+   "changes": [
+    {
+     "group": "structure",
+     "op": "add",
+     "kind": "type",
+     "name": "member_repeat.member_list",
+     "reason": "从会员名单建出场景里的会员，按等级看复购和客单价"
+    }
+   ],
+   "summary": "从「会员名单.csv」建出场景里的「会员」",
+   "target": "ontology_4a755dd17a324e5e8e8b7c4d22d4b091"
+  }
+ },
+ "metric_no_value": {
+  "source": "session_944d0f4704b74e7ea419ec979d8e797e / call_01c4e206b3a34ab996d00b48",
+  "error": "<harness>\n[error] Cannot read properties of undefined (reading 'reuse')\n</harness>",
+  "args": {
+   "changes": [
+    {
+     "group": "口径",
+     "op": "add",
+     "kind": "measure",
+     "name": "repeat_buyers",
+     "value": {
+      "agg": "count_distinct",
+      "description": "这段时间下过 2 笔及以上会员订单的会员人数，复购率的分子。",
+      "filter": "order_count >= 2",
+      "name": "repeat_buyers",
+      "on": "order_line",
+      "property": "member_no",
+      "title": "复购会员数"
+     }
+    },
+    {
+     "group": "口径",
+     "op": "add",
+     "kind": "measure",
+     "name": "buyers_count",
+     "value": {
+      "agg": "count_distinct",
+      "description": "这段时间下过至少一笔订单的会员人数，复购率的分母。",
+      "name": "buyers_count",
+      "on": "order_line",
+      "property": "member_no",
+      "title": "下单会员数"
+     }
+    },
+    {
+     "group": "口径",
+     "op": "add",
+     "kind": "metric",
+     "name": "repeat_rate",
+     "reason": "用户选了「这段时间下了 2 笔及以上算复购」",
+     "value_extra": false
+    },
+    {
+     "group": "口径",
+     "op": "add",
+     "kind": "metric",
+     "name": "avg_order_value_member",
+     "reason": "用户要按会员等级看客单价，按会员订单逐笔平均"
+    }
+   ],
+   "summary": "补上复购率要用的两个人数",
+   "target": "ontology_110b50cb3b8d4b278c3beb3ed24d5893"
+  }
+ },
+ "measure_value_schema_ignore": {
+  "source": "session_e362f46e389747b5bd5153eca0aa3ae3 / call_5486d7181a894c32aee5a3b2",
+  "error": "<harness>\n[error] Tool call blocked: 这批变更还不能保存（没写进草稿，也没给用户出确认卡）。下面是这一批的全部问题，一次改完再用 save_ontology 整批重新提交：\n1. 第 2 条（changes[1]）度量「rec_compradores」：缺 on（作用于哪个类型）。改法：on：作用于哪个类型：类型名（不是标题），例如 \"collaboration\"\n2. 第 2 条（changes[1]）度量「rec_compradores」：缺 agg（怎么汇总）。改法：agg：怎么汇总：\"sum\" / \"count\" / \"count_distinct\" / \"avg\" / \"min\" / \"max\"\n3. 第 2 条（changes[1]）度量「rec_compradores」：缺 title（给人看的名字）。改法：title：给人看的名字，例如「合作费用」\n4. 第 3 条（changes[2]）度量「rec_socios_previos_compradores」：缺 on（作用于哪个类型）。改法：同第 1 条\n5. 第 3 条（changes[2]）度量「rec_socios_previos_compradores」：缺 agg（怎么汇总）。改法：同第 2 条\n6. 第 3 条（changes[2]）度量「rec_socios_prev",
+  "args": {
+   "target": "ontology_31c2834ba2fe4d1ea52ca9d0ae9891c7",
+   "summary": "Añade recompra de socios y ticket medio por pedido, ambos por nivel de socio.",
+   "changes": [
+    {
+     "op": "add",
+     "kind": "uses",
+     "name": "points.member",
+     "reason": "El nivel de socio sale de la lista de socios.",
+     "value_schema": null,
+     "value_schema_ignore": true,
+     "type_ref": null
+    },
+    {
+     "op": "add",
+     "kind": "measure",
+     "name": "rec_compradores",
+     "type_ref": "points.points_record",
+     "value_schema_ignore": true
+    },
+    {
+     "op": "add",
+     "kind": "measure",
+     "name": "rec_socios_previos_compradores",
+     "type_ref": "points.points_record"
+    },
+    {
+     "op": "add",
+     "kind": "measure",
+     "name": "rec_importe_pedidos",
+     "type_ref": "points.points_record"
+    },
+    {
+     "op": "add",
+     "kind": "measure",
+     "name": "rec_num_pedidos",
+     "type_ref": "points.points_record"
+    },
+    {
+     "op": "add",
+     "kind": "metric",
+     "name": "rec_tasa_recompra",
+     "type_ref": "points.points_record"
+    },
+    {
+     "op": "add",
+     "kind": "metric",
+     "name": "rec_ticket_medio",
+     "type_ref": "points.points_record"
+    }
+   ]
+  }
+ },
+ "type_value_string_garbage": {
+  "source": "session_0cad096c9d7346ef954a273133fbccf0 / call_4045417b880a4c87b8034215",
+  "error": "<harness>\n[error] Tool call blocked: 这些条目还没有业务说明，本体也要给人看，不能保存：对象类型「会员」（member_repeat.member_profile）。改法：每条写一句营销人员看得懂的话，不写字段名和建模术语——对象类型写「它是什么、数据从哪来」，属性写「这个值是什么意思」，关系写「谁和谁怎么对上」，指标写「怎么算、口径是什么」，验证规则写「什么情况不允许、违反了会怎样」。写在 value.description 里（单改说明用 kind: description 的变更），补好后再调用一次。\n（这些已自动补上，不用改：类型「member_repeat.member_profile」的 origin（团队维护）；类型「member_repeat.member_profile」的 kind（长期存在的东西）；类型「member_repeat.member_profile」的 storage（live）；类型「member_repeat.member_profile」的 primaryKey（按 propose_type_from_data 给的补上）；类型「member_repeat.member_profile」的 titleProperty（按 propose_type_from_data 给的补上）；类型「member_repe",
+  "args": {
+   "target": "ontology_4a755dd17a324e5e8e8b7c4d22d4b091",
+   "summary": "从「会员名单.csv」建出场景里的「会员」，记录会员号、姓名、手机、等级、注册日期",
+   "changes": [
+    {
+     "op": "add",
+     "kind": "type",
+     "name": "member_repeat.member_profile",
+     "group发挥了": "",
+     "valueString": null,
+     "reasonString": null,
+     "value_placeholder": null,
+     "id_placeholder": null,
+     "op_kind": null,
+     "valueString2": null,
+     "valueString3": null,
+     "valueString4": null,
+     "valueString5": null,
+     "valueString6": null,
+     "valueString7": null,
+     "valueString8": null,
+     "valueString9": null,
+     "valueString10": null,
+     "valueString11": null,
+     "valueString12": null,
+     "valueString13": null,
+     "valueString14": null,
+     "valueString15": null,
+     "valueString16": null,
+     "valueString17": null,
+     "valueString18": null,
+     "valueString19": null,
+     "valueString20": null,
+     "valueString21": null,
+     "valueString22": null,
+     "valueString23": null,
+     "valueString24": null,
+     "valueString25": null,
+     "valueString26": null,
+     "valueString27": null,
+     "valueString28": null,
+     "valueString29": null,
+     "valueString30": null,
+     "valueString31": null,
+     "valueString32": null,
+     "valueString33": null,
+     "valueString34": null,
+     "valueString35": null,
+     "valueString36": null,
+     "valueString37": null,
+     "valueString38": null,
+     "valueString39": null,
+     "valueString40": null,
+     "valueString41": null,
+     "valueString42": null,
+     "valueString43": null,
+     "valueString44": null,
+     "valueString45": null,
+     "valueString46": null,
+     "valueString47": null,
+     "valueString48": null,
+     "valueString49": null,
+     "valueString50": null,
+     "valueString51": null,
+     "valueString52": null,
+     "valueString53": null,
+     "valueString54": null,
+     "valueString55": null,
+     "valueString56": null,
+     "valueString57": null,
+     "valueString58": null,
+     "valueString59": null,
+     "valueString60": null,
+     "valueString61": null,
+     "valueString62": null,
+     "valueString63": null,
+     "valueString64": null,
+     "valueString65": null,
+     "valueString66": null,
+     "valueString67": null,
+     "valueString68": null,
+     "valueString69": null,
+     "valueString70": null,
+     "valueString71": null,
+     "valueString72": null,
+     "valueString73": null,
+     "valueString74": null,
+     "valueString75": null,
+     "valueString76": null,
+     "valueString77": null,
+     "valueString78": null,
+     "valueString79": null,
+     "valueString80": null,
+     "valueString81": null,
+     "valueString82": null,
+     "valueString83": null,
+     "valueString84": null,
+     "valueString85": null,
+     "valueString86": null,
+     "valueString87": null,
+     "valueString88": null,
+     "valueString89": null,
+     "valueString90": null,
+     "valueString91": null,
+     "valueString92": null,
+     "valueString93": null,
+     "valueString94": null,
+     "valueString95": null,
+     "valueString96": null,
+     "valueString97": null,
+     "valueString98": null,
+     "valueString99": null,
+     "valueString100": null
+    }
+   ]
+  }
+ },
+ "type_value_underscore": {
+  "source": "session_e362f46e389747b5bd5153eca0aa3ae3 / call_d777954172de494d89b94808",
+  "error": "<harness>\n[error] Tool call blocked: 这批变更还不能保存（没写进草稿，也没给用户出确认卡）。下面是这一批的全部问题，一次改完再用 save_ontology 整批重新提交：\n1. 第 1 条（changes[0]）类型「member」：缺 title（给人看的名字）。改法：title：给人看的名字，例如「达人」\n2. 第 1 条（changes[0]）类型「member」：缺 primaryKey（用哪几个属性区分每一条）。改法：primaryKey：用哪几个属性区分每一条，例如 [\"nickname\"]；propose_type_from_data 给的 changes 原样传就有\n3. 第 1 条（changes[0]）类型「member」：缺 titleProperty（显示名用哪个属性）。改法：titleProperty：显示名用哪个属性，例如 \"nickname\"；propose_type_from_data 给的 changes 原样传就有\n4. 第 1 条（changes[0]）类型「member」：缺 properties（属性数组）。改法：properties：属性数组，每个 { name, title, type, description }\n（这些已自动补上，不用改：类型「member」的 origin（团队维护）；类型「m",
+  "args": {
+   "changes": [
+    {
+     "group": "结构",
+     "op": "add",
+     "kind": "type",
+     "name": "member",
+     "reason": "El análisis compara recompra y ticket por nivel, y el nivel de cada socio solo está en esta lista.",
+     "evidence": {
+      "profile": "会员名单.csv (20 filas)"
+     },
+     "value_title": "Socio",
+     "value_description": "Un socio registrado, con su nivel (普通 / 银卡 / 金卡) y su fecha de alta. Los datos vienen de la lista de socios que mantiene el equipo (20 socios); es la base para agrupar la recompra y el ticket medio por nivel.",
+     "value_primaryKey": [
+      "member_no"
+     ],
+     "value_titleProperty": "member_no",
+     "value_properties": [
+      {
+       "name": "member_no",
+       "title": "会员号",
+       "type": "text",
+       "required": true,
+       "description": "Número único del socio; sirve para cruzarlo con sus pedidos y movimientos de puntos."
+      },
+      {
+       "name": "name",
+       "title": "Nombre",
+       "type": "text",
+       "required": true,
+       "pii": "personal",
+       "description": "Nombre del socio (dato personal: solo se guarda con el acuerdo del propietario del espacio y el asistente lo ve enmascarado)."
+      },
+      {
+       "name": "phone",
+       "title": "Teléfono",
+       "type": "phone",
+       "required": true,
+       "pii": "contact",
+       "description": "Teléfono del socio (dato de contacto: solo se guarda con el acuerdo del propietario del espacio y el asistente lo ve enmascarado)."
+      },
+      {
+       "name": "level",
+       "title": "Nivel",
+       "type": "single_select",
+       "required": true,
+       "options": [
+        {
+         "value": "普通"
+        },
+        {
+         "value": "银卡"
+        },
+        {
+         "value": "金卡"
+        }
+       ],
+       "description": "Nivel actual del socio: 普通 (regular), 银卡 (plata) o 金卡 (oro). Es la dimensión con la que se compara la recompra y el ticket medio."
+      },
+      {
+       "name": "register_date",
+       "title": "Fecha de alta",
+       "type": "date",
+       "required": true,
+       "description": "Día en que el socio se registró."
+      }
+     ]
+    }
+   ],
+   "summary": "Añade el tipo Socio con su nivel al escenario.",
+   "target": "ontology_31c2834ba2fe4d1ea52ca9d0ae9891c7"
+  }
+ },
+ "link_value_item": {
+  "source": "session_b699f9050011428d8800df4c189689cb / call_6493ab7c4db54081a34ca9a3",
+  "error": "<harness>\n[error] Tool call blocked: 这批变更还不能保存（没写进草稿，也没给用户出确认卡）。下面是这一批的全部问题，一次改完再用 save_ontology 整批重新提交：\n1. 第 1 条（changes[0]）关系「xhs_seeding.collab_of_influencer」：缺 from（从哪个类型连出）。改法：from：从哪个类型连出：类型名，例如 \"collaboration\"\n2. 第 1 条（changes[0]）关系「xhs_seeding.collab_of_influencer」：缺 to（连到哪个类型）。改法：to：连到哪个类型：类型名，例如 \"influencer\"\n3. 第 1 条（changes[0]）关系「xhs_seeding.collab_of_influencer」：缺 title（关系的名字（从 from 看））。改法：title：关系的名字（从 from 看），例如「合作的达人」\n4. 第 1 条（changes[0]）关系「xhs_seeding.collab_of_influencer」：缺 inverseTitle（反过来看的名字）。改法：inverseTitle：反过来看的名字，例如「达人的合作」\n5. 第 1 条（changes[0]）关系「xhs_seeding.collab_of_inf",
+  "args": {
+   "changes": [
+    {
+     "op": "add",
+     "kind": "link",
+     "name": "xhs_seeding.collab_of_influencer",
+     "reason": "算每个达人花了多少钱、性价比多少，需要把合作挂到人身上。",
+     "valueItem": {
+      "name": "xhs_seeding.collab_of_influencer",
+      "title": "合作属于达人",
+      "inverseTitle": "达人的合作",
+      "description": "一条合作记录按「达人昵称」自动对到达人名单里的那一位；对不上的（新达人还没入名单）先归到「未关联」，补上名单后会自动对上。",
+      "from": "xhs_seeding.xhs_collab",
+      "to": "influencer",
+      "basis": "foreign_key",
+      "foreignKey": {
+       "from": [
+        "influencer_name"
+       ],
+       "to": [
+        "display_name"
+       ]
+      },
+      "cardinality": "many_to_one"
+     }
+    },
+    {
+     "op": "add",
+     "kind": "link",
+     "name": "xhs_seeding.note_of_influencer",
+     "reason": "按达人汇总曝光、互动，需要把笔记挂到人身上。",
+     "valueItem": {
+      "name": "xhs_seeding.note_of_influencer",
+      "title": "笔记由达人发布",
+      "inverseTitle": "达人的笔记",
+      "description": "一篇笔记按「作者昵称」自动对到达人名单；对不上的归到「未关联」，不影响按笔记本身看数据。",
+      "from": "xhs_seeding.xhs_note",
+      "to": "influencer",
+      "basis": "foreign_key",
+      "foreignKey": {
+       "from": [
+        "influencer_name"
+       ],
+       "to": [
+        "display_name"
+       ]
+      },
+      "cardinality": "many_to_one"
+     }
+    },
+    {
+     "op": "add",
+     "kind": "link",
+     "name": "xhs_seeding.note_of_collab",
+     "reason": "合作费用在合作表、曝光互动在笔记表，对上才能算单次互动成本。",
+     "valueItem": {
+      "name": "xhs_seeding.note_of_collab",
+      "title": "笔记对应合作",
+      "inverseTitle": "合作对应的笔记",
+      "description": "合作记录里填了笔记编号的，按它自动对到那篇笔记；没填的合作在笔记那边留空，看曝光、互动时就缺这一篇。",
+      "from": "xhs_seeding.xhs_collab",
+      "to": "xhs_seeding.xhs_note",
+      "basis": "foreign_key",
+      "foreignKey": {
+       "from": [
+        "note_id"
+       ],
+       "to": [
+        "note_id"
+       ]
+      },
+      "cardinality": "one_to_one"
+     }
+    },
+    {
+     "op": "add",
+     "kind": "link",
+     "name": "xhs_seeding.conversion_of_note",
+     "reason": "成交记在笔记上，达人级的投产比要靠这条关系汇总出来。",
+     "valueItem": {
+      "name": "xhs_seeding.conversion_of_note",
+      "title": "成交归因到笔记",
+      "inverseTitle": "笔记的成交",
+      "description": "每条达人成交按「笔记编号」自动对到那篇笔记，再顺着笔记对到达人；对不上笔记的成交单算，不计入任何达人的投产比。",
+      "from": "xhs_seeding.xhs_conversion",
+      "to": "xhs_seeding.xhs_note",
+      "basis": "foreign_key",
+      "foreignKey": {
+       "from": [
+        "note_id"
+       ],
+       "to": [
+        "note_id"
+       ]
+      },
+      "cardinality": "many_to_one"
+     }
+    }
+   ],
+   "summary": "把三类数据按达人对上：合作属于达人、笔记由达人发布、笔记对应合作、成交归因到笔记",
+   "target": "ontology_c0fdc83ed5f649e6ba66ca248706a5ff"
+  }
+ },
+ "metric_value_camel": {
+  "source": "session_b328e84fa826495c9056a525023efab8 / call_f2a3f6815fcb4f64ac829a94",
+  "error": "<harness>\n[error] Tool call blocked: 这批变更还不能保存（没写进草稿，也没给用户出确认卡）。下面是这一批的全部问题，一次改完再用 save_ontology 整批重新提交：\n1. 第 1 条（changes[0]）类型「member」：缺 title（给人看的名字）。改法：title：给人看的名字，例如「达人」\n2. 第 1 条（changes[0]）类型「member」：缺 primaryKey（用哪几个属性区分每一条）。改法：primaryKey：用哪几个属性区分每一条，例如 [\"nickname\"]；propose_type_from_data 给的 changes 原样传就有\n3. 第 1 条（changes[0]）类型「member」：缺 titleProperty（显示名用哪个属性）。改法：titleProperty：显示名用哪个属性，例如 \"nickname\"；propose_type_from_data 给的 changes 原样传就有\n4. 第 1 条（changes[0]）类型「member」：缺 properties（属性数组）。改法：properties：属性数组，每个 { name, title, type, description }\n5. 第 2 条（changes[1]）类型「member_order」：缺 tit",
+  "args": {
+   "changes": [
+    {
+     "op": "add",
+     "kind": "type",
+     "name": "member",
+     "reason": "复购率要按会员逐人算，先有会员名单和等级才能分组",
+     "valueDescription": "会员复购分析里的一位会员：会员号、等级、注册日期。按等级看复购率和客单价时，等级就从这里取。名单由团队上传，和场景「会员积分」里的会员是同一批人。",
+     "valueKind": "entity",
+     "valuePrimaryKey": [
+      "member_no"
+     ],
+     "valueProperties": [
+      {
+       "description": "会员的唯一编号，用来和下单记录对上。",
+       "name": "member_no",
+       "required": true,
+       "slot": "t1",
+       "title": "会员号",
+       "type": "identifier"
+      },
+      {
+       "description": "会员现在的等级：普通 / 银卡 / 金卡。看各等级的复购表现时按它分组。",
+       "name": "level",
+       "options": [
+        {
+         "value": "普通"
+        },
+        {
+         "value": "银卡"
+        },
+        {
+         "value": "金卡"
+        }
+       ],
+       "required": true,
+       "synonyms": [
+        "会员等级"
+       ],
+       "title": "等级",
+       "type": "single_select"
+      },
+      {
+       "description": "会员姓名，属于个人信息，Agent 只看到打码后的值。",
+       "name": "name",
+       "pii": "personal",
+       "title": "姓名",
+       "type": "text"
+      },
+      {
+       "description": "会员手机号，属于个人信息，Agent 只看到打码后的值。",
+       "name": "phone",
+       "pii": "contact",
+       "title": "手机",
+       "type": "phone"
+      },
+      {
+       "description": "会员注册的那一天，看新会员和老会员的复购差异时用。",
+       "name": "register_date",
+       "required": true,
+       "slot": "d1",
+       "title": "注册日期",
+       "type": "date"
+      }
+     ],
+     "valueStorage": "stored",
+     "valueTitle": "会员",
+     "valueTitleProperty": "member_no"
+    },
+    {
+     "op": "add",
+     "kind": "type",
+     "name": "member_order",
+     "reason": "复购、客单价都要按每一笔订单算，需要一张会员下单记录",
+     "valueDescription": "会员的一笔下单记录：谁在哪天下了多少钱的单。复购率、客单价、人均消费都按它算。",
+     "valueKind": "event",
+     "valuePrimaryKey": [
+      "order_id"
+     ],
+     "valueProperties": [
+      {
+       "description": "订单的唯一编号，同一会员同一天下了两单也能分开。",
+       "name": "order_id",
+       "required": true,
+       "slot": "t1",
+       "title": "订单编号",
+       "type": "identifier"
+      },
+      {
+       "description": "这笔单是哪位会员下的，按它自动对应到会员名单里的那一位。",
+       "name": "member_no",
+       "required": true,
+       "slot": "t2",
+       "title": "会员号",
+       "type": "identifier"
+      },
+      {
+       "description": "下单的那一天，按它算「上个月」「最近 90 天」这类时间。",
+       "name": "order_date",
+       "required": true,
+       "slot": "d1",
+       "title": "下单日期",
+       "type": "date"
+      },
+      {
+       "currency": "CNY",
+       "description": "这笔单顾客实际付的钱（元），算客单价、消费金额用。",
+       "name": "amount",
+       "required": true,
+       "title": "订单金额",
+       "type": "currency"
+      }
+     ],
+     "valueStorage": "stored",
+     "valueTimeProperty": "order_date",
+     "valueTitle": "下单记录",
+     "valueTitleProperty": "order_id"
+    },
+    {
+     "op": "add",
+     "kind": "link",
+     "name": "member_order_member",
+     "reason": "按等级分组要把订单归到会员身上",
+     "valueBasis": "foreign_key",
+     "valueCardinality": "many_to_one",
+     "valueDescription": "一笔下单记录属于一位会员；按会员号自动对应，对不上的进不了按等级的统计。",
+     "valueForeignKey": {
+      "from": [
+       "member_no"
+      ],
+      "to": [
+       "member_no"
+      ]
+     },
+     "valueFrom": "member_order",
+     "valueInverseTitle": "有",
+     "valueTitle": "属于",
+     "valueTo": "member"
+    },
+    {
+     "op": "add",
+     "kind": "measure",
+     "name": "order_amount",
+     "reason": "算客单价、人均消费要有金额合计",
+     "valueAgg": "sum",
+     "valueDescription": "口径：期间内所有下单记录的订单金额加起来。",
+     "valueOn": "member_order",
+     "valueProperty": "amount",
+     "valueTime": "order_date",
+     "valueTitle": "订单金额合计"
+    },
+    {
+     "op": "add",
+     "kind": "measure",
+     "name": "order_count",
+     "reason": "算客单价的分母是订单笔数",
+     "valueAgg": "count",
+     "valueDescription": "口径：期间内的下单记录笔数。",
+     "valueOn": "member_order",
+     "valueTime": "order_date",
+     "valueTitle": "订单数"
+    },
+    {
+     "op": "add",
+     "kind": "measure",
+     "name": "ordering_members",
+     "reason": "复购率要知道有多少会员在期间内下过单",
+     "valueAgg": "count_distinct",
+     "valueDescription": "口径：期间内下过单的会员人数，同一个人下多单只算一次。",
+     "valueOn": "member_order",
+     "valueProperty": "member_no",
+     "valueTime": "order_date",
+     "valueTitle": "下单会员数"
+    },
+    {
+     "op": "add",
+     "kind": "measure",
+     "name": "repeat_buyers",
+     "reason": "复购率的分子是复购的会员人数",
+     "valueAgg": "count_distinct",
+     "valueDescription": "口径：期间内下过 2 单及以上的会员人数（同一会员在不同日期下两单才算复购）。",
+     "valueOn": "member_order",
+     "valueProperty": "member_no",
+     "valueTime": "order_date",
+     "valueTitle": "复购会员数"
+    },
+    {
+     "op": "add",
+     "kind": "measure",
+     "name": "all_members",
+     "reason": "人均消费的分母是全部会员人数",
+     "valueAgg": "count",
+     "valueDescription": "口径：会员名单里的全部人数，含期间内没下单的。",
+     "valueOn": "member",
+     "valueTitle": "会员人数"
+    },
+    {
+     "op": "add",
+     "kind": "metric",
+     "name": "member_repeat_rate",
+     "reason": "用户要按等级看复购率",
+     "valueDescription": "期间内下过 2 单及以上的会员人数 ÷ 期间内下过单的会员人数，回答「这个等级的会员有多少人会回头再买」。",
+     "valueDenominator": "ordering_members",
+     "valueDimensions": [
+      "member",
+      "member.level"
+     ],
+     "valueFormat": "percent",
+     "valueGrains": [
+      "day",
+      "week",
+      "month"
+     ],
+     "valueNumerator": "repeat_buyers",
+     "valuePerspective": "ours",
+     "valueTitle": "会员复购率",
+     "valueType": "ratio"
+    },
+    {
+     "op": "add",
+     "kind": "metric",
+     "name": "member_aov",
+     "reason": "用户要按等级看客单价",
+     "valueCurrency": "CNY",
+     "valueDescription": "期间内的订单金额合计 ÷ 订单笔数，回答「这些会员平均一单花多少」。",
+     "valueDenominator": "order_count",
+     "valueDimensions": [
+      "member",
+      "member.level"
+     ],
+     "valueFormat": "currency",
+     "valueGrains": [
+      "day",
+      "week",
+      "month"
+     ],
+     "valueNumerator": "order_amount",
+     "valuePerspective": "ours",
+     "valueTitle": "会员客单价",
+     "valueType": "ratio"
+    },
+    {
+     "op": "add",
+     "kind": "metric",
+     "name": "member_avg_spend",
+     "reason": "客单价之外再看每个人平均贡献，避免只看下单的人",
+     "valueCurrency": "CNY",
+     "valueDescription": "期间内的订单金额合计 ÷ 该等级的会员人数（含没下单的），回答「平均每个会员花了多少」。",
+     "valueDenominator": "all_members",
+     "valueDimensions": [
+      "member",
+      "member.level"
+     ],
+     "valueFormat": "currency",
+     "valueGrains": [
+      "day",
+      "week",
+      "month"
+     ],
+     "valueNumerator": "order_amount",
+     "valuePerspective": "ours",
+     "valueTitle": "会员人均消费",
+     "valueType": "ratio"
+    }
+   ],
+   "summary": "在「会员复购分析」里加会员等级、下单记录两个对象，以及复购率、客单价、人均消费的算法",
+   "target": "ontology_325f4a83a5674c9ca09efdb0312daebc"
+  }
+ },
+ "measure_value_dotted": {
+  "source": "session_1c715c803fbc42d280097c209443c7b8 / call_a7897a667cae4f7092028fa5",
+  "error": "<harness>\n[error] Tool call blocked: 这批变更还不能保存（没写进草稿，也没给用户出确认卡）。下面是这一批的全部问题，一次改完再用 save_ontology 整批重新提交：\n1. 第 2 条（changes[1]）度量「order_amount_paid」：缺 on（作用于哪个类型）。改法：on：作用于哪个类型：类型名（不是标题），例如 \"collaboration\"\n2. 第 2 条（changes[1]）度量「order_amount_paid」：缺 agg（怎么汇总）。改法：agg：怎么汇总：\"sum\" / \"count\" / \"count_distinct\" / \"avg\" / \"min\" / \"max\"\n3. 第 2 条（changes[1]）度量「order_amount_paid」：缺 title（给人看的名字）。改法：title：给人看的名字，例如「合作费用」\n4. 第 3 条（changes[2]）度量「order_count_paid」：缺 on（作用于哪个类型）。改法：同第 1 条\n5. 第 3 条（changes[2]）度量「order_count_paid」：缺 agg（怎么汇总）。改法：同第 2 条\n6. 第 3 条（changes[2]）度量「order_count_paid」：缺 title（给人看的名字）。改法：",
+  "args": {
+   "changes": [
+    {
+     "group": "structure",
+     "op": "add",
+     "kind": "type",
+     "name": "member_repeat.member",
+     "reason": "Tipo Socio creado desde tu lista de socios para poder cruzar el nivel de socio con los pedidos.",
+     "value.description": "Un socio registrado, con su nivel (normal, plata u oro) y su fecha de alta. Viene de la lista de socios que se sube al sistema; su nivel es lo que se usa para comparar recompra y ticket medio entre grupos.",
+     "value.kind": "entity",
+     "value.origin": "native",
+     "value.storage": "stored",
+     "value.primaryKey": [
+      "name",
+      "phone"
+     ],
+     "value.titleProperty": "name",
+     "value.timeProperty": "register_date",
+     "value.properties": [
+      {
+       "name": "member_no",
+       "title": "Número de socio",
+       "type": "text",
+       "pii": "personal",
+       "required": true,
+       "description": "Número único del socio; sirve para reconocerlo. Es un dato personal: solo se ve enmascarado."
+      },
+      {
+       "name": "name",
+       "title": "Nombre",
+       "type": "text",
+       "pii": "personal",
+       "required": true,
+       "description": "Nombre del socio. Dato personal: solo se ve enmascarado."
+      },
+      {
+       "name": "phone",
+       "title": "Teléfono",
+       "type": "phone",
+       "pii": "contact",
+       "required": true,
+       "description": "Teléfono del socio. Dato personal: solo se ve enmascarado."
+      },
+      {
+       "name": "level",
+       "title": "Nivel de socio",
+       "type": "single_select",
+       "options": [
+        {
+         "value": "普通"
+        },
+        {
+         "value": "银卡"
+        },
+        {
+         "value": "金卡"
+        }
+       ],
+       "required": true,
+       "description": "Nivel del socio: normal, plata u oro. Es la dimensión con la que se compara la recompra y el ticket medio."
+      },
+      {
+       "name": "register_date",
+       "title": "Fecha de alta",
+       "type": "date",
+       "required": true,
+       "description": "Día en que el socio se dio de alta; permite distinguir socios nuevos de antiguos."
+      }
+     ],
+     "evidence.profile": "会员名单.csv"
+    },
+    {
+     "group": "structure",
+     "op": "add",
+     "kind": "measure",
+     "name": "order_amount_paid",
+     "reason": "Suma de lo que pagan los clientes en pedidos válidos, para el ticket medio.",
+     "value.title": "Importe pagado en pedidos válidos",
+     "value.on": "order",
+     "value.agg": "sum",
+     "value.property": "total",
+     "value.filter": "!(is_test) && cancelled_at == null",
+     "value.time": "created_at",
+     "value.description": "Suma del importe total de los pedidos válidos (excluye los pedidos de prueba y los cancelados). Responde a «cuánto han pagado los clientes en total»."
+    },
+    {
+     "group": "structure",
+     "op": "add",
+     "kind": "measure",
+     "name": "order_count_paid",
+     "reason": "Cuenta de pedidos válidos, para el ticket medio.",
+     "value.title": "Pedidos válidos",
+     "value.on": "order",
+     "value.agg": "count",
+     "value.filter": "!(is_test) && cancelled_at == null",
+     "value.time": "created_at",
+     "value.description": "Cuenta de pedidos válidos (excluye los pedidos de prueba y los cancelados). Responde a «cuántos pedidos de verdad ha habido»."
+    },
+    {
+     "group": "structure",
+     "op": "add",
+     "kind": "measure",
+     "name": "member_repeaters",
+     "reason": "Cuenta de socios que volvieron a comprar, para la tasa de recompra.",
+     "value.title": "Socios que repiten",
+     "value.on": "customer",
+     "value.agg": "count",
+     "value.filter": "orders_count >= 2",
+     "value.description": "Cuenta de socios que han hecho dos pedidos o más. Responde a «cuántos socios vuelven a comprar»."
+    },
+    {
+     "group": "structure",
+     "op": "add",
+     "kind": "measure",
+     "name": "member_buyers",
+     "reason": "Cuenta de socios que al menos han comprado una vez, para la tasa de recompra.",
+     "value.title": "Socios que han comprado",
+     "value.on": "customer",
+     "value.agg": "count",
+     "value.filter": "orders_count >= 1",
+     "value.description": "Cuenta de socios con al menos un pedido. Responde a «cuántos socios compran de verdad»."
+    },
+    {
+     "group": "structure",
+     "op": "add",
+     "kind": "metric",
+     "name": "member_aov",
+     "reason": "Ticket medio por socio: importe pagado ÷ pedidos válidos; es la cifra que se compara entre niveles.",
+     "value.title": "Ticket medio por socio",
+     "value.type": "ratio",
+     "value.numerator": "order_amount_paid",
+     "value.denominator": "order_count_paid",
+     "value.dimensions": [
+      "customer",
+      "order.source_name"
+     ],
+     "value.grains": [
+      "day",
+      "week",
+      "month"
+     ],
+     "value.perspective": "ours",
+     "value.format": "currency",
+     "value.currency": "CNY",
+     "value.description": "Importe pagado en pedidos válidos ÷ pedidos válidos: cuánto gasta de media cada pedido de un socio. Es la cifra que se compara entre niveles de socio.",
+     "evidence.preview": "Últimos 90 días: ¥358.97"
+    },
+    {
+     "group": "structure",
+     "op": "add",
+     "kind": "metric",
+     "name": "member_repeat_rate",
+     "reason": "Tasa de recompra de socios: socios que repiten ÷ socios que han comprado.",
+     "value.title": "Tasa de recompra de socios",
+     "value.type": "ratio",
+     "value.numerator": "member_repeaters",
+     "value.denominator": "member_buyers",
+     "value.dimensions": [
+      "date"
+     ],
+     "value.grains": [
+      "day",
+      "week",
+      "month"
+     ],
+     "value.perspective": "ours",
+     "value.format": "percent",
+     "value.description": "Socios con dos o más pedidos ÷ socios con al menos un pedido: qué parte de los socios que compran vuelve a comprar.",
+     "evidence.preview": "Últimos 90 días: 100 % (20 de 20)"
+    }
+   ],
+   "summary": "Añado el tipo «Socio» (de tu lista de socios) y las dos métricas del escenario: recompra de socios y ticket medio.",
+   "target": "ontology_88bf592a68e24438b8a1e9ed785f7120"
+  }
+ },
+ "type_value_obj": {
+  "source": "session_b1aae3a2b8e74fd195ff40de6c30a496 / call_b327ac9209604a13910142a6",
+  "error": "<harness>\n[error] Tool call blocked: 这批变更还不能保存（没写进草稿，也没给用户出确认卡）。下面是这一批的全部问题，一次改完再用 save_ontology 整批重新提交：\n1. 第 1 条（changes[0]）类型「member」：缺 title（给人看的名字）。改法：title：给人看的名字，例如「达人」\n2. 第 1 条（changes[0]）类型「member」：缺 primaryKey（用哪几个属性区分每一条）。改法：primaryKey：用哪几个属性区分每一条，例如 [\"nickname\"]；propose_type_from_data 给的 changes 原样传就有\n3. 第 1 条（changes[0]）类型「member」：缺 titleProperty（显示名用哪个属性）。改法：titleProperty：显示名用哪个属性，例如 \"nickname\"；propose_type_from_data 给的 changes 原样传就有\n4. 第 1 条（changes[0]）类型「member」：缺 properties（属性数组）。改法：properties：属性数组，每个 { name, title, type, description }\n5. 第 2 条（changes[1]）类型「member_order」：缺 tit",
+  "args": {
+   "changes": [
+    {
+     "op": "add",
+     "kind": "type",
+     "name": "member",
+     "reason": "按会员等级拆复购和客单价需要一份带等级的会员名单；上一份同类名单在上传时没存下来。",
+     "valueObj": {
+      "name": "member",
+      "title": "会员",
+      "synonyms": [
+       "会员名单",
+       "会员档案"
+      ],
+      "description": "一位注册会员：会员号、姓名、邮箱、手机、等级、注册日期。按会员等级看复购率和客单价时，等级和会员身份从这里取。",
+      "kind": "entity",
+      "primaryKey": [
+       "member_no"
+      ],
+      "titleProperty": "member_no",
+      "properties": [
+       {
+        "name": "member_no",
+        "title": "会员号",
+        "description": "会员的唯一编号，用来区分每一位会员。",
+        "type": "identifier",
+        "required": true,
+        "pii": "personal"
+       },
+       {
+        "name": "name",
+        "title": "姓名",
+        "description": "会员的姓名（个人信息，只看到打码后的值）。",
+        "type": "text",
+        "required": true,
+        "pii": "personal"
+       },
+       {
+        "name": "email",
+        "title": "邮箱",
+        "description": "会员下单时用的邮箱，会员订单按它自动对到这位会员、从而对到会员等级。",
+        "type": "email",
+        "pii": "contact"
+       },
+       {
+        "name": "phone",
+        "title": "手机",
+        "description": "会员的手机号（个人信息，只看到打码后的值）；名单里没有时可以空着。",
+        "type": "phone",
+        "pii": "contact"
+       },
+       {
+        "name": "level",
+        "title": "会员等级",
+        "description": "会员现在的等级：普通 / 银卡 / 金卡。看「各等级复购率、客单价」时按它分组。",
+        "synonyms": [
+         "等级"
+        ],
+        "type": "single_select",
+        "required": true,
+        "options": [
+         {
+          "value": "普通"
+         },
+         {
+          "value": "银卡"
+         },
+         {
+          "value": "金卡"
+         }
+        ]
+       },
+       {
+        "name": "register_date",
+        "title": "注册日期",
+        "description": "会员注册的那一天，看新老会员的复购差异用。",
+        "type": "date"
+       }
+      ]
+     }
+    },
+    {
+     "op": "add",
+     "kind": "type",
+     "name": "member_order",
+     "reason": "复购率和客单价都要按会员、按订单一条条算。",
+     "valueObj": {
+      "name": "member_order",
+      "title": "会员订单",
+      "description": "一位会员的一笔订单：哪天下的、付了多少钱、下单邮箱。复购率按它数每人几单，客单价按它算每单多少钱。",
+      "kind": "event",
+      "primaryKey": [
+       "order_id"
+      ],
+      "titleProperty": "order_name",
+      "timeProperty": "order_date",
+      "properties": [
+       {
+        "name": "order_id",
+        "title": "订单编号",
+        "description": "店铺给订单的编号，按它和「订单」里的那一笔对上。",
+        "type": "identifier",
+        "required": true
+       },
+       {
+        "name": "order_name",
+        "title": "订单号",
+        "description": "顾客看到的订单号，例如 #1001。",
+        "type": "text"
+       },
+       {
+        "name": "order_date",
+        "title": "下单日期",
+        "description": "顾客下单的那一天，按它算「最近 30 天」「上个月」。",
+        "type": "date",
+        "required": true
+       },
+       {
+        "name": "amount",
+        "title": "订单金额",
+        "description": "这笔订单实际支付的金额（含运费和税、扣了折扣），客单价就是它的平均。",
+        "type": "currency"
+       },
+       {
+        "name": "member_email",
+        "title": "会员邮箱",
+        "description": "下单用的邮箱，按它自动对到「会员」名单里的那一位，从而对到会员等级。",
+        "type": "email",
+        "pii": "contact"
+       },
+       {
+        "name": "is_test",
+        "title": "测试订单",
+        "description": "是不是测试时下的单，统计时不算。",
+        "type": "boolean"
+       },
+       {
+        "name": "cancelled",
+        "title": "已取消",
+        "description": "这笔订单是不是已经取消，统计时不算。",
+        "type": "boolean"
+       }
+      ]
+     }
+    },
+    {
+     "op": "add",
+     "kind": "link",
+     "name": "member_order_member",
+     "reason": "按会员等级汇总复购和客单价要靠这两者相连。",
+     "valueObj": {
+      "name": "member_order_member",
+      "title": "属于",
+      "inverseTitle": "下了",
+      "from": "member_order",
+      "to": "member",
+      "cardinality": "many_to_one",
+      "basis": "foreign_key",
+      "foreignKey": {
+       "from": [
+        "member_email"
+       ],
+       "to": [
+        "email"
+       ]
+      },
+      "description": "每笔会员订单按下单邮箱对应到一位会员；对不上的算非会员订单，不进按等级的统计。"
+     }
+    },
+    {
+     "op": "add",
+     "kind": "measure",
+     "name": "mr_orders",
+     "reason": "复购率和客单价都要先数订单笔数。",
+     "valueObj": {
+      "name": "mr_orders",
+      "on": "member_order",
+      "agg": "count",
+      "title": "有效订单笔数",
+      "filter": "!is_test && !cancelled",
+      "description": "这段时间的有效订单笔数（不算测试单和已取消的）。"
+     }
+    },
+    {
+     "op": "add",
+     "kind": "measure",
+     "name": "mr_buyers",
+     "reason": "复购率的分母：这段时间下了单的会员有多少人。",
+     "valueObj": {
+      "name": "mr_buyers",
+      "on": "member_order",
+      "agg": "count_distinct",
+      "property": "member_email",
+      "title": "下单会员人数",
+      "filter": "!is_test && !cancelled && exists(link.member_order_member)",
+      "description": "这段时间下过单的会员人数，按会员去重；对不上会员名单的不算。"
+     }
+    },
+    {
+     "op": "add",
+     "kind": "measure",
+     "name": "mr_rebuyers",
+     "reason": "复购率的分子：这段时间下了 2 单以上的会员。",
+     "valueObj": {
+      "name": "mr_rebuyers",
+      "on": "member_order",
+      "agg": "count_distinct",
+      "property": "member_email",
+      "title": "复购会员人数",
+      "filter": "!is_test && !cancelled && exists(link.member_order_member) && daysBetween(order_date, today()) >= 0",
+      "description": "这段时间里下了 2 单及以上的会员人数。"
+     }
+    },
+    {
+     "op": "add",
+     "kind": "measure",
+     "name": "mr_order_amount",
+     "reason": "客单价要用的分子。",
+     "valueObj": {
+      "name": "mr_order_amount",
+      "on": "member_order",
+      "agg": "sum",
+      "property": "amount",
+      "title": "会员订单金额",
+      "filter": "!is_test && !cancelled && exists(link.member_order_member)",
+      "description": "会员这段时间的订单金额合计（元）。"
+     }
+    },
+    {
+     "op": "add",
+     "kind": "measure",
+     "name": "mr_members",
+     "reason": "按等级看人均花费时，分母用名单里的人数。",
+     "valueObj": {
+      "name": "mr_members",
+      "on": "member",
+      "agg": "count",
+      "title": "会员人数",
+      "description": "会员名单里这个等级有多少人（现在的人数，不按期间切）。"
+     }
+    },
+    {
+     "op": "add",
+     "kind": "metric",
+     "name": "rebuy_rate",
+     "reason": "用户选了「期内下过 2 单以上的人 ÷ 期内下过单的人」这个口径。",
+     "valueObj": {
+      "name": "rebuy_rate",
+      "title": "复购率",
+      "synonyms": [
+       "会员复购率",
+       "回头率"
+      ],
+      "description": "这段时间下了 2 单及以上的会员 ÷ 这段时间下过单的会员，回答「哪一档会员回头买得多」。",
+      "type": "ratio",
+      "numerator": "mr_rebuyers",
+      "denominator": "mr_buyers",
+      "dimensions": [
+       "member",
+       "member.level"
+      ],
+      "grains": [
+       "day",
+       "week",
+       "month"
+      ],
+      "perspective": "ours",
+      "format": "percent",
+      "restatementDays": 0
+     }
+    },
+    {
+     "op": "add",
+     "kind": "metric",
+     "name": "avg_ticket",
+     "reason": "用户要按等级看的客单价，公共本体的客单价没有会员等级这个维度。",
+     "valueObj": {
+      "name": "avg_ticket",
+      "title": "客单价",
+      "synonyms": [
+       "每单金额",
+       "均价"
+      ],
+      "description": "会员订单金额合计 ÷ 有效订单笔数，回答「每一单花多少钱」，可按会员等级拆。",
+      "type": "ratio",
+      "numerator": "mr_order_amount",
+      "denominator": "mr_orders",
+      "dimensions": [
+       "member",
+       "member.level"
+      ],
+      "grains": [
+       "day",
+       "week",
+       "month"
+      ],
+      "currency": "CNY",
+      "perspective": "ours",
+      "format": "currency",
+      "restatementDays": 0
+     }
+    },
+    {
+     "op": "add",
+     "kind": "metric",
+     "name": "avg_spend_per_member",
+     "reason": "除了客单价，还常被问「每档会员平均花了多少」。",
+     "valueObj": {
+      "name": "avg_spend_per_member",
+      "title": "人均订单金额",
+      "synonyms": [
+       "人均消费",
+       "会员人均花费"
+      ],
+      "description": "会员订单金额合计 ÷ 该等级名单里的全部会员人数（含没下单的），看每一档会员整体贡献多少。",
+      "type": "ratio",
+      "numerator": "mr_order_amount",
+      "denominator": "mr_members",
+      "dimensions": [
+       "member",
+       "member.level"
+      ],
+      "grains": [
+       "day",
+       "week",
+       "month"
+      ],
+      "currency": "CNY",
+      "perspective": "ours",
+      "format": "currency",
+      "restatementDays": 0
+     }
+    }
+   ],
+   "summary": "建会员名单、会员订单和复购率、客单价指标",
+   "target": "ontology_151676c340104d59ac165bed4c01157a"
+  }
+ }
+}

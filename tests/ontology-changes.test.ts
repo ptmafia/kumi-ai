@@ -104,8 +104,8 @@ test("搭建模式：缺说明被拒 → 确认卡 → 修改一条、取消一�
   assert.equal(w.status, "awaiting_approval", w.error);
   assert.ok(["save_ontology", "create_scenario", "show_ontology_changes"].every((t) => tools.includes(t)), tools.join(","));
   assert.ok(!tools.includes("propose_ontology_changes"), "构建助手用 save_ontology");
-  assert.match(refused, /还没有业务说明/);
-  assert.match(refused, /关系「属于」/);
+  assert.match(refused, /no business description yet[\s\S]*changes\[0\]\.value\.description/);
+  assert.match(refused, /link "initiative_parent" \(属于\)/);
   assert.match(refused, /value\.description/);
   assert.equal(w.actions.length, 1);
   const act = w.actions[0];

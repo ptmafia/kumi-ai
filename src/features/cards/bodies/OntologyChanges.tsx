@@ -286,7 +286,9 @@ function Item({ i, saved, autoApplied, args, editing, onArgs, skipped, actions }
   const pills = itemPills(i, { saved, autoApplied });
   const ev = evidenceParts(i.evidence);
   const title = i.edit?.title && args ? (getPointer(args, i.edit.title) as string | undefined) : undefined;
-  const desc = i.edit?.description && args ? (getPointer(args, i.edit.description) as string | undefined) : undefined;
+  // 服务端补写的说明（自动写的草稿、按提议补的）不在参数里：显示和修改都从这一条的「业务说明」行取
+  const descRow = i.rows.find((r) => r.field === CHANGE_FIELD_LABEL.description && !r.tech);
+  const desc = i.edit?.description && args ? ((getPointer(args, i.edit.description) as string | undefined) ?? (i.autoDescribed && descRow ? rowValue(descRow.after) : undefined)) : undefined;
   const set = (ptr: string, v: string) => {
     if (!args || !onArgs) return;
     const next = structuredClone(args);
@@ -350,6 +352,7 @@ function Item({ i, saved, autoApplied, args, editing, onArgs, skipped, actions }
           </p>
           );
         })() : null}
+        {i.autoDescribed && !skipped && <p data-auto-described className="m-0 text-caption break-words text-ink-3">{t("说明是按定义自动写的草稿，点「修改」可以写得更贴切")}</p>}
         {i.review?.verdict === "reject" && i.review.comment && <p className="m-0 text-caption break-words whitespace-pre-wrap text-err-fg">{t("退回意见：{comment}", { comment: i.review.comment })}</p>}
         {editing && !skipped && (i.edit?.title || i.edit?.description) && (
           <div className="flex min-w-0 flex-col gap-1.5">

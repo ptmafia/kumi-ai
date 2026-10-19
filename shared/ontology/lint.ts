@@ -117,7 +117,8 @@ export function lintDef(def: OntologyDef): Issue[] {
     }
 
   // 9. 缺业务说明（计划 §F.1）：本体也给人看，不懂技术的同事要读得懂。每类一条，列出标题；只提醒，不阻止发布
-  const blank = (s: string | undefined) => !s?.trim();
+  // 只认字符串（草稿暂时不合法时说明可能是别的类型，不抛错）
+  const blank = (s: unknown) => typeof s !== "string" || !s.trim();
   const listed = (xs: { title?: string; name: string }[]) => xs.map((x) => x.title || x.name).join(" · ");
   const missing: [string, string, { title?: string; name: string }[]][] = [
     ["types", msg("{n} 个对象类型还没有业务说明：{names}。补一句话，不懂技术的同事才知道它是什么"), types.filter((t) => !t.retired && blank(t.description))],

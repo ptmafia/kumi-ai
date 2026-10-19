@@ -14,7 +14,7 @@
 import type { z } from "zod";
 import { interpolate, msg } from "../i18n/index.ts";
 import { issue } from "./issues.ts";
-import { actionObjectSchema, actionSchema, constraintSchema, groupingRuleSchema, guidanceSchema, linkSchema, measureSchema, metricDefSchema, metricReuseSchema, propertySchema, segmentSchema, typeSchema } from "./schema.ts";
+import { actionObjectSchema, actionSchema, constraintSchema, groupingRuleSchema, guidanceSchema, linkSchema, measureSchema, metricDefSchema, metricReuseSchema, ownerSchema, propertySchema, segmentSchema, sourceSchema, typeSchema } from "./schema.ts";
 import { validateDef, type ValidateOptions } from "./validate.ts";
 import { scopedLint } from "./lint.ts";
 import { inferFormat } from "./upgrade.ts";
@@ -105,6 +105,9 @@ export function tidyChangeArg(raw: unknown, i: number): { value: unknown; filled
     out.name = name;
     out.value = v0;
   }
+  // value 没写成对象（fix/save-ontology-robust：deepseek 约一成的变更把 value 拆成 value_title / valueTitle / "value.title"，
+  // 包进 valueObj / valueItem，写成 JSON 字符串，或补一串 valueString1…100: null）：按结构拼回 value，空的去掉
+  if (OBJECT_KINDS.has(kind) && out.op !== "remove") recoverValue(out, kind, i, filled);
   // 指标的 type（simple / ratio / derived）写在了外层：外层的 type 只给属性 / 数据源 / 扩展写所属类型，指标用不上
   const lifted: string[] = [];
   const v: Obj | undefined = isObj(out.value) ? { ...out.value } : out.value === undefined ? {} : undefined;
@@ -129,6 +132,145 @@ export function tidyChangeArg(raw: unknown, i: number): { value: unknown; filled
     filled.push(`第 ${i + 1} 条写在外层的「${lifted.join("」「")}」挪进了 value`);
   }
   return { value: out, filled };
+}
+
+/** 各种类的 value 能写的字段（拆开的 value_xxx 只认这些，其余当噪声去掉） */
+function fieldsOf(kind: string): Set<string> {
+  const shape: Record<string, object> = {
+    type: typeSchema.shape,
+    property: propertySchema.shape,
+    extension: propertySchema.shape,
+    link: linkSchema.shape,
+    constraint: constraintSchema.shape,
+    guidance: guidanceSchema.shape,
+    measure: measureSchema.shape,
+    metric: { ...metricDefSchema.shape, ...metricReuseSchema.shape },
+    action: actionObjectSchema.shape,
+    groupingRule: groupingRuleSchema.shape,
+    segment: segmentSchema.shape,
+    source: sourceSchema.shape,
+    owner: ownerSchema.shape,
+  };
+  return new Set(Object.keys(shape[kind] ?? {}));
+}
+
+/** 各种类 value 里必填的字段（schema 里不是 optional 的；指标按 simple 写） */
+function requiredFieldsOf(kind: string): string[] {
+  const shape: Record<string, Record<string, { isOptional?: () => boolean }>> = {
+    type: typeSchema.shape, property: propertySchema.shape, extension: propertySchema.shape, link: linkSchema.shape, constraint: constraintSchema.shape, guidance: guidanceSchema.shape,
+    measure: measureSchema.shape, metric: metricDefSchema.shape, action: actionObjectSchema.shape, groupingRule: groupingRuleSchema.shape, segment: segmentSchema.shape, source: sourceSchema.shape, owner: ownerSchema.shape,
+  } as never;
+  const s = shape[kind];
+  if (!s) return [];
+  // name 就是变更的 name（服务端补），不用在 value 里再写
+  const req = Object.entries(s).filter(([k, z]) => k !== "name" && typeof z?.isOptional === "function" && !z.isOptional()).map(([k]) => k);
+  return [...new Set([...req, ...(kind === "metric" ? ["measure"] : []), ...(fieldsOf(kind).has("description") ? ["description"] : [])])];
+}
+
+/**
+ * 一条要写定义的变更（add / update，不含 description / synonym / setting / uses 这类值是字符串的）没有交 value 对象（fix/save-ontology-robust）：
+ * 以前 value 是 undefined 也往下走，草稿里多出空条目、确认卡预览崩在 'retired' / 'reuse' / 'name'。返回给模型的英文改法（字段路径 + 正确写法），没问题时 null。
+ * 从表格长出的类型（propose_type_from_data 给过）在 completeChange 里按提议补全，不算缺。
+ */
+export function valueShapeProblem(c: { op: string; kind: string; name: string; type?: string; value?: unknown }, i: number): string | null {
+  if (c.op === "remove" || !OBJECT_KINDS.has(c.kind) || isObj(c.value)) return null;
+  const got = c.value === undefined ? "nothing" : c.value === null ? "null" : Array.isArray(c.value) ? "an array" : `a ${typeof c.value}`;
+  const head = `changes[${i}].value (${c.kind} "${c.name}"): got ${got}, expected an object with the ${c.op === "update" ? "fields to change" : "full definition"}.`;
+  if (c.op === "update") return `${head} Write only the fields you change, e.g. { "op": "update", "kind": "${c.kind}", "name": "${c.name}", "value": { "title": "…" } }. Do not split value into value_title / valueTitle keys.`;
+  const skeleton = requiredFieldsOf(c.kind).map((f) => `"${f}": …`).join(", ");
+  return `${head} Write it as { "op": "add", "kind": "${c.kind}", "name": "${c.name}"${c.type ? `, "type": "${c.type}"` : ""}, "value": { ${skeleton} } } (fields: ${requiredFieldsOf(c.kind).join(", ")}). Do not split value into value_title / valueTitle keys; if you cannot send an object, send value as a JSON string.`;
+}
+
+const JSON_TYPE: Record<string, string> = { string: "a string", number: "a number", integer: "an integer", boolean: "true / false", object: "an object", array: "an array", null: "null" };
+
+/**
+ * value 里写了、但类型不对的字段（说明写成对象、标题写成数字、properties 写成对象、主键写成字符串……）：每处一句英文改法（路径 + 要什么 + 现在是什么）。
+ * 只报「写了但类型不对」，缺的字段留给 shapeProblems（带每个字段的改法）。fix/save-ontology-robust：以前这些值一路带进草稿，
+ * 读说明时 s?.trim is not a function、读属性时 Cannot read properties of null。
+ */
+export function valueTypeProblems(c: { op: string; kind: string; name: string; value?: unknown }, i: number): string[] {
+  if (c.op === "remove" || !isObj(c.value)) return [];
+  const schemas: Record<string, z.AnyZodObject> = {
+    type: typeSchema, property: propertySchema, extension: propertySchema, link: linkSchema, constraint: constraintSchema, guidance: guidanceSchema,
+    measure: measureSchema, metric: metricDefSchema, action: actionObjectSchema, groupingRule: groupingRuleSchema, segment: segmentSchema, source: sourceSchema, owner: ownerSchema,
+  } as never;
+  const s = schemas[c.kind];
+  if (!s || (c.kind === "metric" && "reuse" in c.value)) return [];
+  const r = s.partial().safeParse(c.value);
+  if (r.success) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const iss of r.error.issues) {
+    if (iss.code !== "invalid_type" || iss.received === "undefined") continue;
+    const at = `changes[${i}].value${iss.path.map((p) => (typeof p === "number" ? `[${p}]` : `.${p}`)).join("")}`;
+    if (seen.has(at)) continue;
+    seen.add(at);
+    const got = valueAt(c.value, iss.path);
+    const shown = JSON.stringify(got)?.slice(0, 60) ?? "undefined";
+    const field = String(iss.path.at(-1) ?? "");
+    const example = iss.expected === "string" ? (field === "description" ? ` — one plain sentence, e.g. "description": "…"` : ` — e.g. "${field}": "…"`) : iss.expected === "array" ? ` — e.g. "${field}": [ … ]` : "";
+    out.push(`${at} (${c.kind} "${c.name}"): expected ${JSON_TYPE[iss.expected] ?? iss.expected}, got ${JSON_TYPE[iss.received] ?? iss.received} ${shown}${example}`);
+  }
+  return out;
+}
+
+/** 「value」后面的字段名：value_title / valueTitle / value.title → title；value1 / valueString / value_ 这类拿不出字段名的返回 null */
+function valueFieldOf(key: string): string | null {
+  if (key === "value" || key.slice(0, 5).toLowerCase() !== "value") return null;
+  let rest = key.slice(5);
+  if (rest[0] === "_" || rest[0] === ".") rest = rest.slice(1);
+  if (!rest || !/^[A-Za-z]/.test(rest)) return null;
+  return rest[0].toLowerCase() + rest.slice(1);
+}
+
+/** 没有内容的值（null、空字符串、空对象、空数组）：模型凑出来的占位键 */
+const blankValue = (x: unknown) => x === null || x === undefined || x === "" || (Array.isArray(x) && !x.length) || (isObj(x) && !Object.keys(x).length);
+
+/**
+ * 把拆开、包起来或写成字符串的 value 拼回 { … } 对象（直接改 out）：
+ * - value 是 JSON 字符串：解析成对象；
+ * - value_title / valueTitle / "value.title"：认得出字段名（这种变更能写的字段）的挪进 value（value 里已有的不覆盖）；
+ * - valueObj / valueItem / value_ 这类唯一一个包着对象的键：没写 value 时它就是 value；
+ * - 其余以 value 开头、没有内容或认不出的键（valueString1…、value_schema_ignore）去掉。
+ */
+function recoverValue(out: Obj, kind: string, i: number, filled: string[]): void {
+  if (typeof out.value === "string" && out.value.trim().startsWith("{")) {
+    try {
+      const parsed = JSON.parse(out.value);
+      if (isObj(parsed)) {
+        out.value = parsed;
+        filled.push(`changes[${i}].value was a JSON string; parsed it into an object`);
+      }
+    } catch {
+      // 解析不了：留给形状检查退回
+    }
+  }
+  const keys = Object.keys(out).filter((k) => k !== "value" && k.slice(0, 5).toLowerCase() === "value");
+  if (!keys.length) return;
+  const fields = fieldsOf(kind);
+  const v: Obj = isObj(out.value) ? { ...out.value } : {};
+  const moved: string[] = [];
+  const dropped: string[] = [];
+  const wrappers = keys.filter((k) => isObj(out[k]) && !fields.has(valueFieldOf(k) ?? "") && Object.keys(out[k] as Obj).length);
+  if (!isObj(out.value) && wrappers.length === 1) {
+    Object.assign(v, out[wrappers[0]] as Obj);
+    moved.push(wrappers[0]);
+    delete out[wrappers[0]];
+  }
+  for (const k of keys) {
+    if (!(k in out)) continue;
+    const f = valueFieldOf(k);
+    if (f && fields.has(f) && !blankValue(out[k])) {
+      if (v[f] === undefined) v[f] = out[k];
+      moved.push(k);
+    } else dropped.push(k);
+    delete out[k];
+  }
+  if (moved.length) {
+    out.value = v;
+    filled.push(`changes[${i}]: ${moved.slice(0, 8).map((k) => `"${k}"`).join(", ")}${moved.length > 8 ? ` (+${moved.length - 8})` : ""} moved into value — write the definition as one object: "value": { … }`);
+  }
+  if (dropped.length) filled.push(`changes[${i}]: ignored ${dropped.length} empty or unknown key(s) starting with "value" (${dropped.slice(0, 4).map((k) => `"${k}"`).join(", ")}${dropped.length > 4 ? ", …" : ""})`);
 }
 
 /**
@@ -287,9 +429,21 @@ const REQUIRED_ON_UPDATE: Record<string, string[]> = {
 
 /** 能确定的先补上（不改传入的对象）。返回补好的变更与补了什么（给模型的话） */
 export function completeChange(c: ChangeOp, ctx: CompleteContext): { change: ChangeOp; filled: string[] } {
-  if (c.op === "remove" || !isObj(c.value)) return { change: c, filled: [] };
-  const v: Obj = structuredClone(c.value);
+  // 从表格长出的类型只交了 { op, kind, name }（fix/save-ontology-robust：ML-upbuild 真实写法，以前 value 是 undefined、草稿里多出一个空类型，预览崩在 'retired'）：
+  // 按 propose_type_from_data 记下的提议补全
+  // 名字写成了短名（「bestellung」，提议是场景前缀的「filialbestellungen.bestellung」，WP11 ML-upbuild 真实写法）：短名只对上一个提议时按提议的名字
   const filled: string[] = [];
+  if (c.kind === "type" && c.op === "add" && ctx.proposed && !ctx.proposed[c.name]) {
+    const local = parseName(c.name).local;
+    const hits = Object.keys(ctx.proposed).filter((k) => parseName(k).local === local);
+    if (hits.length === 1 && !(ctx.draft.types ?? []).some((t) => t?.name === c.name)) {
+      filled.push(`type "${c.name}" saved as "${hits[0]}" (the name propose_type_from_data gave; refer to it by that name)`);
+      c = { ...c, name: hits[0] };
+    }
+  }
+  const fromProposal = c.kind === "type" && c.op === "add" && (c.value === undefined || c.value === null) && !!ctx.proposed?.[c.name];
+  if (c.op === "remove" || (!isObj(c.value) && !fromProposal)) return { change: c, filled };
+  const v: Obj = fromProposal ? {} : structuredClone(c.value as Obj);
   const label = KIND_LABEL[c.kind] ?? c.kind;
   // value 里没写 name：就是这条变更的 name（AI 指令最常见；数据源用 id）
   if (NAMED_KINDS.has(c.kind) && (v.name === undefined || v.name === "") && c.name) v.name = c.name;
@@ -421,8 +575,10 @@ export function completeChange(c: ChangeOp, ctx: CompleteContext): { change: Cha
   if (c.kind === "type" && c.op === "add") {
     const prop = ctx.proposed?.[c.name] as unknown as Obj | undefined;
     if (prop) {
-      for (const k of ["kind", "origin", "primaryKey", "titleProperty", "timeProperty", "storage", "sources", "properties", "title"])
-        if (v[k] === undefined && prop[k] !== undefined) {
+      // 说明、同义词也按提议补（fix/save-ontology-robust：以前只补结构字段，说明没补——ML-upbuild 的退回六成是「类型还没有业务说明」，
+      // 模型重交同样的 changes，循环到轮数用完）。提议里的说明是 propose_type_from_data 写的（来自哪份文件、几行、按哪一列算时间），模型写了的不覆盖
+      for (const k of ["kind", "origin", "primaryKey", "titleProperty", "timeProperty", "storage", "sources", "properties", "title", "description", "synonyms"])
+        if ((v[k] === undefined || (k === "description" && typeof v[k] === "string" && !v[k].trim())) && prop[k] !== undefined) {
           v[k] = structuredClone(prop[k]);
           filled.push(`类型「${c.name}」的 ${k}（按 propose_type_from_data 给的补上）`);
         }
@@ -433,7 +589,7 @@ export function completeChange(c: ChangeOp, ctx: CompleteContext): { change: Cha
           const q = (prop.properties as Obj[]).find((x) => isObj(x) && x.name === p.name);
           if (!q) return p;
           const out = { ...p };
-          for (const k of ["type", "title", "pii", "options", "currency"]) if (out[k] === undefined && q[k] !== undefined) out[k] = structuredClone(q[k]);
+          for (const k of ["type", "title", "pii", "options", "currency", "description"]) if ((out[k] === undefined || (k === "description" && typeof out[k] === "string" && !out[k].trim())) && q[k] !== undefined) out[k] = structuredClone(q[k]);
           return out;
         });
       }

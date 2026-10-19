@@ -1712,6 +1712,16 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         if (s.activeRun) await syncRunBuild(s.activeRun, build);
         return send(res, { build });
       }
+      // 回答下面的「连接 X」（真实复测 r15 第 9 项）：不发消息，服务端直接建好 / 复用这个平台的集成、进入接入模式，界面直接打开填凭据的抽屉；
+      // 没有内置模板的平台返回 fallback，界面照旧替用户说那句话（server/engine/connect-first.ts connectFromOffer）
+      if (method === "POST" && parts[2] === "connect" && parts.length === 3) {
+        requireRun(ctx);
+        const b = parse(z.object({ platform: z.string().min(1).max(40) }), await json(req, 2000));
+        const owner = await resource({ ...ctx, trusted: true }, s.agentId, "agent").catch(() => null);
+        if (!isKumiConfig(owner?.data)) fail(400, "只有 Kumi 的会话能进搭建模式");
+        const { connectFromOffer } = await import("./engine/connect-first.ts");
+        return send(res, await connectFromOffer(ctx, s.id, b.platform));
+      }
       // 结束搭建（页头「结束搭建」，server/engine/build-modes.ts）：标记留着（会话列表照旧「搭建 · X」），下一条消息起回到日常问答
       if (method === "POST" && parts[2] === "build" && parts[3] === "end" && parts.length === 4) {
         const { endBuild } = await import("./engine/build-modes.ts");

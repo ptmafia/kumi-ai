@@ -21,7 +21,7 @@
 // emit() 则不同——它已经是 server/engine/approval.ts（Task 6）在用的同一个从
 // ../runtime 导入的函数，事件层还没统一收编（计划里的 Task 12 才做），这里跟 Task 6
 // 保持一致的临时状态，而不是另起一份。
-import { canonicalTemplateSave, isStandardTemplateSave } from "../../shared/connect-first.ts";
+import { canonicalTemplateSave, isStandardTemplateSave, standardReadOnlyPlatform } from "../../shared/connect-first.ts";
 import { connectionFailureView } from "../../shared/tool-error.ts";
 import { refuseLeaks } from "./text-guard.ts";
 import { taskTitleTool } from "./task-title.ts";
@@ -2403,9 +2403,14 @@ export async function compileTools(
         const publicUrl = String(process.env.KUMI_PUBLIC_URL || "").trim().replace(/\/+$/, "");
         // 已发布还是草稿要明说（演示走查：改已发布的集成后，模型照技能里「请用户发布」的套话说成了草稿）
         const published = saved.data.status === "ready";
+        // 对话里接入的内置只读模板（接入模式的目标就是它）：填好凭据、试调用通过会自动发布（server/integrations/auto-publish.ts）——
+        // 不再照「请用户发布」说（真实复测 r15 第 9 项：回答说「通过后你发布它」）
+        const autoPublish = !published && toolContext.build?.active && toolContext.build.kind === "integration" && toolContext.build.target?.id === saved.id && !!standardReadOnlyPlatform(saved.data.actions ?? []);
         const statusNote = published
           ? "这个集成已发布，新定义保存即已生效：用它的 Agent 和应用马上按新定义调用。不要再请用户发布，也不要说成草稿。"
-          : "这个集成是草稿：试调通过后，请用户到 connectUrl 的集成详情里点「发布」，发布后 Agent 和应用才能用。";
+          : autoPublish
+            ? "这个集成是草稿，按内置只读模板建的：用户在 connectUrl 填好凭据、试调用通过后会自动发布，不用请用户发布。"
+            : "这个集成是草稿：试调通过后，请用户到 connectUrl 的集成详情里点「发布」，发布后 Agent 和应用才能用。";
         const nextNote = conn.connected
           ? "接下来用 test_integration 逐个试调动作。"
           : saved.data.credentialScope === "user"

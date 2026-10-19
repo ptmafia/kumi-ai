@@ -148,8 +148,11 @@ export function canonicalTemplateSave<T>(args: T): T {
 
 /** 回答下面「接上 X 就能一起算」卡片（运行事件 connect_offer；会话详情 runs[].connectOffer） */
 export const CONNECT_OFFER_EVENT = "connect_offer";
-/** key：平台标识；label：显示名；prompt：点「连接 X」时替用户发的那句话（按提问的语言）；canConnect：发起人能不能接入（编辑者以上） */
-export type ConnectOffer = { key: string; label: string; prompt: string; canConnect: boolean };
+/**
+ * key：平台标识；label：显示名；prompt：没有内置模板的平台点「连接 X」时替用户发的那句话（按提问的语言）；canConnect：发起人能不能接入（编辑者以上）；
+ * integration：点过「连接 X」、服务端已经建好 / 复用的集成（POST /sessions/:id/connect，server/engine/connect-first.ts connectFromOffer）
+ */
+export type ConnectOffer = { key: string; label: string; prompt: string; canConnect: boolean; integration?: { id: string; name: string } };
 export type ConnectOfferInfo = { v: 1; offers: ConnectOffer[] };
 
 export function parseConnectOffer(v: unknown): ConnectOfferInfo | null {
@@ -158,6 +161,10 @@ export function parseConnectOffer(v: unknown): ConnectOfferInfo | null {
   const offers = o.offers
     .filter((x): x is ConnectOffer => !!x && typeof x === "object" && typeof (x as ConnectOffer).key === "string" && typeof (x as ConnectOffer).label === "string" && typeof (x as ConnectOffer).prompt === "string")
     .slice(0, 3)
-    .map((x) => ({ key: x.key, label: x.label.slice(0, 40), prompt: x.prompt.slice(0, 200), canConnect: x.canConnect === true }));
+    .map((x) => {
+      const i = (x as { integration?: { id?: unknown; name?: unknown } }).integration;
+      const integration = i && typeof i.id === "string" && typeof i.name === "string" ? { integration: { id: i.id.slice(0, 80), name: i.name.slice(0, 80) } } : {};
+      return { key: x.key, label: x.label.slice(0, 40), prompt: x.prompt.slice(0, 200), canConnect: x.canConnect === true, ...integration };
+    });
   return offers.length ? { v: 1, offers } : null;
 }

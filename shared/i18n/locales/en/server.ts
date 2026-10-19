@@ -569,6 +569,8 @@ const dict: Record<string, string> = {
   "运行已终止，子 Agent 没有开始": "The run was stopped, so the sub-agent didn't start",
   "这个对话不在接入数据的搭建里，或这个 Agent 没有开启接入新系统": "This conversation isn't setting up a data connection, or this agent can't connect new systems",
   "只有 Kumi 的会话能进搭建模式": "Only Kumi conversations can enter build mode",
+  "接入数据要编辑者或所有者来做": "Connecting data requires an editor or owner",
+  "这一轮没有「连接 {platform}」": "This turn has no “Connect {platform}”",
   "搭建要编辑者及以上权限，请联系工作空间所有者": "Building requires editor access or higher. Ask the workspace owner.",
   "不支持的搭建类型": "Unsupported build type",
   "工作空间所有者关闭了「允许成员设置自动执行」，这个操作每次都要确认": "The workspace owner turned off \"Allow members to set actions to run automatically\", so this action needs confirmation every time",

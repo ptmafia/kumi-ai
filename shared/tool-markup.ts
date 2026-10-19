@@ -35,8 +35,11 @@ const ATTRS = String.raw`(?:\s+[\w-]+="[^"\n]*")*`;
 /** 参数残片：名字后面紧跟引号（name=" 可有可无），再跟属性；空白后要带 string="true|false"（DeepSeek 类模型的写法），行首的什么属性都行 */
 const FRAGMENT = String.raw`(?<=^|[\s>])(?:name=")?[A-Za-z_][\w.-]*"${ATTRS}\s+string="(?:true|false)"${ATTRS}\s*>|(?<=^|\n)(?:name=")?[A-Za-z_][\w.-]*"${ATTRS}\s*>`;
 const MARKER = new RegExp(String.raw`<(\/?)${PREFIX}(${NAMES})\b[^<>\n]*>|(?<=^|[\s>])${PREFIX}(invoke|parameter)\s+name="[^"\n]*"[^<>\n]*>|(${FRAGMENT})`, "g");
-/** 特殊记号：<｜tool▁calls▁begin｜>、<|tool_call_begin|>、<|eot_id|>、<｜end▁of▁sentence｜>（中间没有空白） */
-const SPECIAL = /<[｜|]([\w▁]{2,48})[｜|]>/g;
+/**
+ * 特殊记号：<｜tool▁calls▁begin｜>、<|tool_call_begin|>、<|eot_id|>、<｜end▁of▁sentence｜>（中间没有空白）。
+ * 前面多一个「<」的是记号嵌在别的标签里吐出来的残片（DeepSeek `<<｜place▁holder▁no▁571｜> calls>`）：连同记号后面那截「 calls>」一起去掉
+ */
+const SPECIAL = /(<)?<[｜|]([\w▁]{2,48})[｜|]>/g;
 const MISTRAL = /\[TOOL_CALLS\]/g;
 const LLAMA_FN = /<function=[\w.-]{1,80}>/g;
 const GLM_ARG = /<arg_(?:key|value)>/g;
@@ -148,9 +151,10 @@ function hits(text: string, tools: ReadonlySet<string>): Hit[] {
     return { start: m.index, end, kind: "call" };
   });
   each(SPECIAL, (m) => {
-    const name = m[1];
+    const name = m[2];
     const begin = /^(.*tool.*?)[▁_]begin$/i.exec(name);
     let end = m.index + m[0].length;
+    if (m[1]) return { start: m.index, end: end + (/^[ \t]*[\w▁]{0,24}>/.exec(text.slice(end))?.[0].length ?? 0), kind: "token" };
     if (begin) end = until(new RegExp(String.raw`<[｜|]${begin[1].replace(/[▁_]/g, "[▁_]")}[▁_]end[｜|]>`), end);
     else if (/^python_tag$/i.test(name)) end = until(/<[｜|](?:eom_id|eot_id)[｜|]>/, end);
     else return { start: m.index, end, kind: "token" };
@@ -221,7 +225,10 @@ function holdFrom(raw: string): number {
   let cut = raw.length;
   const lt = raw.lastIndexOf("<");
   // 「<」后面紧跟字母、「/」或「｜」才可能是标签（「ROAS < 3」不是）
-  if (lt >= 0 && raw.length - lt <= 200 && /^<\/?(?:[A-Za-z｜|][^<>\n]*)?$/.test(raw.slice(lt))) cut = lt;
+  if (lt >= 0 && raw.length - lt <= 200 && /^<\/?(?:[A-Za-z｜|][^<>\n]*)?$/.test(raw.slice(lt))) cut = lt > 0 && raw[lt - 1] === "<" ? lt - 1 : lt;
+  // 占位记号残片写到一半：「<<｜place▁holder▁no▁571｜> cal」（后面那截「 calls>」还没到）
+  const ph = /<<[｜|][\w▁]{2,48}[｜|]>[ \t]*[\w▁]{0,24}$/.exec(raw);
+  if (ph) cut = Math.min(cut, ph.index);
   // 丢了「<」的开头写了一半：「parameter」「invoke name="on」……
   const frag = /(?:^|[\s>])((?:[｜|]\s*DSML\s*[｜|])?(?:invoke|parameter)(?:\s+[^\n>]*)?)$/.exec(raw);
   if (frag && frag[1].length <= 200) cut = Math.min(cut, raw.length - frag[1].length);

@@ -287,7 +287,7 @@ export function kumiLanguageHook(sessionId: string, now: () => Date = () => new 
       try {
         const rec = currentRun(sessionId, api.conversationId);
         const withPreamble = withSystemPreamble(request.messages, systemPreamble(now(), rec?.timeZone));
-        return { messages: appendRequestTail(withPreamble, languageReminderFor(rec?.tc.userText)) };
+        return { messages: appendRequestTail(withPreamble, languageReminderFor(rec?.tc.userText, !!rec?.tc.messageBlocks)) };
       } catch (e) {
         warn("回复语言提醒生成失败，本轮不加", e);
         return undefined;

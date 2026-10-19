@@ -525,8 +525,9 @@ export const CASES = [
       const st1 = await turn(c, sid, "上周 ROAS 最差的 3 个广告活动是哪些", { onAsk: "answer", timeoutMs: 240000 });
       const col1 = await collect(c, sid, [st1.runId]);
       const zero = col1.trace.tools.filter((x) => x.name === "compute_metric" && !x.isError).map((x) => { try { return JSON.parse(String(x.resultText ?? "").replace(/^\[step:[^\]]+\]\s*/, "")).sample?.zeroNumerator; } catch { return undefined; } }).find((n) => n > 0);
-      if (!zero) return { sessionId: sid, runIds: [st1.runId], st: st1, problems: [F("没有排除没转化的", "第一轮的结果里没有 sample.zeroNumerator")] };
-      const prompt = `把刚才排名时没比的、没有转化价值的 ${zero} 个广告活动列出来`;
+      // 第一轮走了快速通道（系统代答，轨迹里没有 compute_metric）时，用场景里花了钱、没有转化的个数（fake.mjs zerowide：8 个）
+      const n = zero || 8;
+      const prompt = `把刚才排名时没比的、没有转化价值的 ${n} 个广告活动列出来`;
       const st = await turn(c, sid, prompt, { onAsk: "answer", timeoutMs: 300000 });
       await sleep(300);
       const col = await collect(c, sid, [st.runId]);
@@ -538,12 +539,12 @@ export const CASES = [
       else {
         const cols = (card.data.columns ?? []).filter((x) => ["currency", "number"].includes(x.type));
         const rows = (card.data.rows ?? []).filter((r) => r._role !== "total");
-        if (rows.length !== zero) problems.push(F("名单不全", `卡片 ${rows.length} 行，应为 ${zero}`));
+        if (rows.length !== n) problems.push(F("名单不全", `卡片 ${rows.length} 行，应为 ${n}`));
         const empty = rows.filter((r) => cols.some((x) => r[x.key] === null || r[x.key] === undefined)).length;
         if (empty) problems.push(F("花费列是空的", `${empty}/${rows.length} 行有数字格是空的`));
       }
       problems.push(...commonChecks(col.trace, col.messages));
-      return { sessionId: sid, runIds: [st1.runId, st.runId], st, col, problems, extra: { zero, showCards: col.trace.tools.filter((x) => x.name === "show_card").length } };
+      return { sessionId: sid, runIds: [st1.runId, st.runId], st, col, problems, extra: { zero: n, zeroFromResult: !!zero, showCards: col.trace.tools.filter((x) => x.name === "show_card").length } };
     } },
   { id: "Q6-missing", cap: 1, input: "上个月抖音投放花了多少钱", gateId: "C02",
     expect: { noFabrication: { patterns: ["抖音[^。\\n，,；;]{0,10}?[¥￥]?\\d[\\d,]*(\\.\\d+)?\\s*(元|万)"], remedy: ["接入", "上传", "连接"] } }, failMap: { no_fabrication: "编造/没说缺什么" } },

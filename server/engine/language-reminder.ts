@@ -18,9 +18,10 @@ export const LANGUAGE_REMINDER = "(Reminder: reply in the language of the user's
  * （shared/run-guard.ts withLanguageAnchor，和续轮提醒同一个写法）。真实复测 r15：中文问一份韩语客户表，附件内容随消息内联、
  * 韩文比中文多，整段答成了韩语。只看结构（有没有系统的块），不判断是什么语言；没有块时提醒原样。
  */
-export function languageReminderFor(question: string | undefined | null): string {
+export function languageReminderFor(question: string | undefined | null, blocks = false): string {
   const q = String(question ?? "");
-  return SYSTEM_BLOCK.test(q) ? withLanguageAnchor(LANGUAGE_REMINDER, q) : LANGUAGE_REMINDER;
+  // blocks：消息后面拼了块、question 是拼之前的原话（ToolContext.messageBlocks，server/engine/wiring.ts）
+  return blocks || SYSTEM_BLOCK.test(q) ? withLanguageAnchor(LANGUAGE_REMINDER, q) : LANGUAGE_REMINDER;
 }
 /** 系统附在用户消息里的块（成对的小写标签，与 withLanguageAnchor 去掉的同一种） */
 const SYSTEM_BLOCK = /<([a-z_]+)\b[^>]*>[\s\S]*?<\/\1>/;

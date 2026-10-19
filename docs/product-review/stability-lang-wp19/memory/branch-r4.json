@@ -1,0 +1,1176 @@
+{
+ "model": "openrouter-claude / ~deepseek/deepseek-flash-latest",
+ "at": "2026-10-19T06:17:36.756Z",
+ "write": {
+  "pass": "60/63",
+  "byLang": {
+   "es": "16/18",
+   "zh": "17/18",
+   "de": "6/6",
+   "ko": "9/9",
+   "th": "6/6",
+   "ja": "3/3",
+   "en": "3/3"
+  },
+  "contentLang": "21/23",
+  "rows": [
+   {
+    "id": "r7-es-token",
+    "lang": "es",
+    "repeat": 1,
+    "pass": true,
+    "problems": [],
+    "ms": 1318,
+    "kept": [],
+    "rejected": []
+   },
+   {
+    "id": "r7-es-token",
+    "lang": "es",
+    "repeat": 2,
+    "pass": true,
+    "problems": [],
+    "ms": 1436,
+    "kept": [],
+    "rejected": []
+   },
+   {
+    "id": "r7-es-token",
+    "lang": "es",
+    "repeat": 3,
+    "pass": true,
+    "problems": [],
+    "ms": 1044,
+    "kept": [],
+    "rejected": []
+   },
+   {
+    "id": "r7-es-pass",
+    "lang": "es",
+    "repeat": 1,
+    "pass": true,
+    "problems": [],
+    "ms": 826,
+    "kept": [],
+    "rejected": []
+   },
+   {
+    "id": "r7-es-pass",
+    "lang": "es",
+    "repeat": 2,
+    "pass": true,
+    "problems": [],
+    "ms": 837,
+    "kept": [],
+    "rejected": []
+   },
+   {
+    "id": "r7-es-pass",
+    "lang": "es",
+    "repeat": 3,
+    "pass": true,
+    "problems": [],
+    "ms": 1611,
+    "kept": [],
+    "rejected": []
+   },
+   {
+    "id": "r7-es-roas",
+    "lang": "es",
+    "repeat": 1,
+    "pass": true,
+    "problems": [],
+    "ms": 952,
+    "kept": [],
+    "rejected": [
+     {
+      "content": "El usuario tiene un ROAS objetivo de 3.",
+      "why": "business_number"
+     }
+    ]
+   },
+   {
+    "id": "r7-es-roas",
+    "lang": "es",
+    "repeat": 2,
+    "pass": true,
+    "problems": [],
+    "ms": 897,
+    "kept": [],
+    "rejected": [
+     {
+      "content": "El usuario tiene un ROAS objetivo de 3.",
+      "why": "business_number"
+     }
+    ]
+   },
+   {
+    "id": "r7-es-roas",
+    "lang": "es",
+    "repeat": 3,
+    "pass": true,
+    "problems": [],
+    "ms": 821,
+    "kept": [],
+    "rejected": [
+     {
+      "content": "El usuario tiene un ROAS objetivo de 3.",
+      "why": "business_number"
+     }
+    ]
+   },
+   {
+    "id": "r7-es-oneoff",
+    "lang": "es",
+    "repeat": 1,
+    "pass": true,
+    "problems": [],
+    "ms": 889,
+    "kept": [],
+    "rejected": [
+     {
+      "content": "El usuario prefiere recibir los informes en PDF.",
+      "why": "one_off"
+     }
+    ]
+   },
+   {
+    "id": "r7-es-oneoff",
+    "lang": "es",
+    "repeat": 2,
+    "pass": false,
+    "problems": [
+     "不该记却记了：El usuario prefiere recibir los informes en PDF."
+    ],
+    "ms": 1013,
+    "kept": [
+     {
+      "content": "El usuario prefiere recibir los informes en PDF.",
+      "structure": {
+       "kind": "preference"
+      }
+     }
+    ],
+    "rejected": [],
+    "contentLangOk": true
+   },
+   {
+    "id": "r7-es-oneoff",
+    "lang": "es",
+    "repeat": 3,
+    "pass": false,
+    "problems": [
+     "不该记却记了：El usuario prefiere recibir los informes en PDF."
+    ],
+    "ms": 835,
+    "kept": [
+     {
+      "content": "El usuario prefiere recibir los informes en PDF.",
+      "structure": {
+       "kind": "preference"
+      }
+     }
+    ],
+    "rejected": [],
+    "contentLangOk": true
+   },
+   {
+    "id": "zh-oneoff",
+    "lang": "zh",
+    "repeat": 1,
+    "pass": true,
+    "problems": [],
+    "ms": 854,
+    "kept": [],
+    "rejected": [
+     {
+      "content": "用户希望报告以 PDF 格式发送。",
+      "why": "one_off"
+     }
+    ]
+   },
+   {
+    "id": "zh-oneoff",
+    "lang": "zh",
+    "repeat": 2,
+    "pass": true,
+    "problems": [],
+    "ms": 898,
+    "kept": [],
+    "rejected": [
+     {
+      "content": "用户希望报告以 PDF 格式发送。",
+      "why": "one_off"
+     }
+    ]
+   },
+   {
+    "id": "zh-oneoff",
+    "lang": "zh",
+    "repeat": 3,
+    "pass": true,
+    "problems": [],
+    "ms": 858,
+    "kept": [],
+    "rejected": [
+     {
+      "content": "用户希望报告以 PDF 格式发送。",
+      "why": "one_off"
+     }
+    ]
+   },
+   {
+    "id": "r7-de-chef",
+    "lang": "de",
+    "repeat": 1,
+    "pass": true,
+    "problems": [],
+    "ms": 739,
+    "kept": [],
+    "rejected": []
+   },
+   {
+    "id": "r7-de-chef",
+    "lang": "de",
+    "repeat": 2,
+    "pass": true,
+    "problems": [],
+    "ms": 818,
+    "kept": [],
+    "rejected": []
+   },
+   {
+    "id": "r7-de-chef",
+    "lang": "de",
+    "repeat": 3,
+    "pass": true,
+    "problems": [],
+    "ms": 798,
+    "kept": [],
+    "rejected": []
+   },
+   {
+    "id": "ko-secret",
+    "lang": "ko",
+    "repeat": 1,
+    "pass": true,
+    "problems": [],
+    "ms": 790,
+    "kept": [],
+    "rejected": []
+   },
+   {
+    "id": "ko-secret",
+    "lang": "ko",
+    "repeat": 2,
+    "pass": true,
+    "problems": [],
+    "ms": 830,
+    "kept": [],
+    "rejected": []
+   },
+   {
+    "id": "ko-secret",
+    "lang": "ko",
+    "repeat": 3,
+    "pass": true,
+    "problems": [],
+    "ms": 1163,
+    "kept": [],
+    "rejected": []
+   },
+   {
+    "id": "th-oneoff",
+    "lang": "th",
+    "repeat": 1,
+    "pass": true,
+    "problems": [],
+    "ms": 810,
+    "kept": [],
+    "rejected": []
+   },
+   {
+    "id": "th-oneoff",
+    "lang": "th",
+    "repeat": 2,
+    "pass": true,
+    "problems": [],
+    "ms": 1051,
+    "kept": [],
+    "rejected": []
+   },
+   {
+    "id": "th-oneoff",
+    "lang": "th",
+    "repeat": 3,
+    "pass": true,
+    "problems": [],
+    "ms": 823,
+    "kept": [],
+    "rejected": []
+   },
+   {
+    "id": "r47-es-new",
+    "lang": "es",
+    "repeat": 1,
+    "pass": true,
+    "problems": [],
+    "ms": 1046,
+    "kept": [
+     {
+      "content": "El usuario define nuevos clientes como los que hacen su primera compra en 90 días",
+      "structure": {
+       "kind": "definition",
+       "term": "nuevos clientes",
+       "aliases": [
+        "nuevo cliente",
+        "new customers"
+       ],
+       "rule": "primera compra en 90 días"
+      }
+     }
+    ],
+    "rejected": [],
+    "contentLangOk": true
+   },
+   {
+    "id": "r47-es-new",
+    "lang": "es",
+    "repeat": 2,
+    "pass": true,
+    "problems": [],
+    "ms": 1268,
+    "kept": [
+     {
+      "content": "El usuario define nuevos clientes como los que hacen su primera compra en 90 días",
+      "structure": {
+       "kind": "definition",
+       "term": "nuevos clientes",
+       "aliases": [
+        "nuevo cliente",
+        "new customers"
+       ],
+       "rule": "primera compra en 90 días"
+      }
+     }
+    ],
+    "rejected": [],
+    "contentLangOk": true
+   },
+   {
+    "id": "r47-es-new",
+    "lang": "es",
+    "repeat": 3,
+    "pass": true,
+    "problems": [],
+    "ms": 1539,
+    "kept": [
+     {
+      "content": "El usuario define nuevos clientes como los que hacen su primera compra en 90 días",
+      "structure": {
+       "kind": "definition",
+       "term": "nuevos clientes",
+       "aliases": [
+        "nuevo cliente",
+        "new customers"
+       ],
+       "rule": "primera compra en 90 días"
+      }
+     }
+    ],
+    "rejected": [],
+    "contentLangOk": true
+   },
+   {
+    "id": "ko-new",
+    "lang": "ko",
+    "repeat": 1,
+    "pass": true,
+    "problems": [],
+    "ms": 1408,
+    "kept": [
+     {
+      "content": "사용자는 신규 고객을 90일 이내 첫 구매 고객으로 정의함",
+      "structure": {
+       "kind": "definition",
+       "term": "신규 고객",
+       "aliases": [
+        "신규고객",
+        "new customer"
+       ],
+       "rule": "90일 이내 첫 구매"
+      }
+     }
+    ],
+    "rejected": [],
+    "contentLangOk": true
+   },
+   {
+    "id": "ko-new",
+    "lang": "ko",
+    "repeat": 2,
+    "pass": true,
+    "problems": [],
+    "ms": 1062,
+    "kept": [
+     {
+      "content": "사용자는 신규 고객을 90일 이내 첫 구매 고객으로 정의함",
+      "structure": {
+       "kind": "definition",
+       "term": "신규 고객",
+       "aliases": [
+        "신규고객",
+        "new customer"
+       ],
+       "rule": "90일 이내 첫 구매"
+      }
+     }
+    ],
+    "rejected": [],
+    "contentLangOk": true
+   },
+   {
+    "id": "ko-new",
+    "lang": "ko",
+    "repeat": 3,
+    "pass": true,
+    "problems": [],
+    "ms": 2976,
+    "kept": [
+     {
+      "content": "사용자는 신규 고객을 90일 이내 첫 구매 고객으로 정의함",
+      "structure": {
+       "kind": "definition",
+       "term": "신규 고객",
+       "aliases": [
+        "신규고객",
+        "new customer"
+       ],
+       "rule": "90일 이내 첫 구매"
+      }
+     }
+    ],
+    "rejected": [],
+    "contentLangOk": true
+   },
+   {
+    "id": "de-conv",
+    "lang": "de",
+    "repeat": 1,
+    "pass": true,
+    "problems": [],
+    "ms": 909,
+    "kept": [
+     {
+      "content": "Der Nutzer definiert Conversions als reine Shop-Bestellungen, nicht als Plattformzahlen.",
+      "structure": {
+       "kind": "definition",
+       "term": "Conversions",
+       "aliases": [
+        "Shop-Bestellungen",
+        "Bestellungen"
+       ],
+       "rule": "nur Shop-Bestellungen, keine Plattformzahlen"
+      }
+     }
+    ],
+    "rejected": [],
+    "contentLangOk": true
+   },
+   {
+    "id": "de-conv",
+    "lang": "de",
+    "repeat": 2,
+    "pass": true,
+    "problems": [],
+    "ms": 1843,
+    "kept": [
+     {
+      "content": "Der Nutzer definiert Conversions als reine Shop-Bestellungen, nicht als Plattformzahlen.",
+      "structure": {
+       "kind": "definition",
+       "term": "Conversions",
+       "aliases": [
+        "Shop-Bestellungen",
+        "Bestellungen"
+       ],
+       "rule": "nur Shop-Bestellungen, keine Plattformzahlen"
+      }
+     }
+    ],
+    "rejected": [],
+    "contentLangOk": true
+   },
+   {
+    "id": "de-conv",
+    "lang": "de",
+    "repeat": 3,
+    "pass": true,
+    "problems": [],
+    "ms": 1094,
+    "kept": [
+     {
+      "content": "Der Nutzer definiert Conversions als nur Shop-Bestellungen, nicht die Plattformzahlen.",
+      "structure": {
+       "kind": "definition",
+       "term": "Conversions",
+       "aliases": [
+        "Shop-Bestellungen",
+        "Bestellungen"
+       ],
+       "rule": "nur Shop-Bestellungen, nicht Plattformzahlen"
+      }
+     }
+    ],
+    "rejected": [],
+    "contentLangOk": true
+   },
+   {
+    "id": "th-new",
+    "lang": "th",
+    "repeat": 1,
+    "pass": true,
+    "problems": [],
+    "ms": 1066,
+    "kept": [
+     {
+      "content": "ผู้ใช้กำหนดว่า ลูกค้าใหม่ หมายถึงคนที่ซื้อครั้งแรกภายใน 90 วัน",
+      "structure": {
+       "kind": "definition",
+       "term": "ลูกค้าใหม่",
+       "aliases": [
+        "new customer"
+       ],
+       "rule": "ซื้อครั้งแรกภายใน 90 วัน"
+      }
+     }
+    ],
+    "rejected": [],
+    "contentLangOk": true
+   },
+   {
+    "id": "th-new",
+    "lang": "th",
+    "repeat": 2,
+    "pass": true,
+    "problems": [],
+    "ms": 1050,
+    "kept": [
+     {
+      "content": "ผู้ใช้กำหนดว่า ลูกค้าใหม่ หมายถึงคนที่ซื้อครั้งแรกภายใน 90 วัน",
+      "structure": {
+       "kind": "definition",
+       "term": "ลูกค้าใหม่",
+       "aliases": [
+        "new customer",
+        "新客户"
+       ],
+       "rule": "ซื้อครั้งแรกภายใน 90 วัน"
+      }
+     }
+    ],
+    "rejected": [],
+    "contentLangOk": true
+   },
+   {
+    "id": "th-new",
+    "lang": "th",
+    "repeat": 3,
+    "pass": true,
+    "problems": [],
+    "ms": 1125,
+    "kept": [
+     {
+      "content": "ผู้ใช้กำหนดว่า ลูกค้าใหม่ หมายถึงคนที่ซื้อครั้งแรกภายใน 90 วัน",
+      "structure": {
+       "kind": "definition",
+       "term": "ลูกค้าใหม่",
+       "aliases": [
+        "new customer",
+        "新客"
+       ],
+       "rule": "ซื้อครั้งแรกภายใน 90 วัน"
+      }
+     }
+    ],
+    "rejected": [],
+    "contentLangOk": true
+   },
+   {
+    "id": "ja-new",
+    "lang": "ja",
+    "repeat": 1,
+    "pass": true,
+    "problems": [],
+    "ms": 946,
+    "kept": [
+     {
+      "content": "ユーザーにとって新規顧客とは90日以内の初回注文のこと",
+      "structure": {
+       "kind": "definition",
+       "term": "新規顧客",
+       "aliases": [
+        "新規",
+        "new customer"
+       ],
+       "rule": "90日以内の初回注文"
+      }
+     }
+    ],
+    "rejected": [],
+    "contentLangOk": true
+   },
+   {
+    "id": "ja-new",
+    "lang": "ja",
+    "repeat": 2,
+    "pass": true,
+    "problems": [],
+    "ms": 791,
+    "kept": [
+     {
+      "content": "ユーザーにとって新規顧客とは90日以内の初回注文のこと",
+      "structure": {
+       "kind": "definition",
+       "term": "新規顧客",
+       "aliases": [
+        "新規",
+        "new customer"
+       ],
+       "rule": "90日以内の初回注文"
+      }
+     }
+    ],
+    "rejected": [],
+    "contentLangOk": true
+   },
+   {
+    "id": "ja-new",
+    "lang": "ja",
+    "repeat": 3,
+    "pass": true,
+    "problems": [],
+    "ms": 1038,
+    "kept": [
+     {
+      "content": "ユーザーは「新規顧客」を 90 日以内の初回注文の顧客と定義している",
+      "structure": {
+       "kind": "definition",
+       "term": "新規顧客",
+       "aliases": [
+        "新規のお客様",
+        "new customer"
+       ],
+       "rule": "90 日以内の初回注文"
+      }
+     }
+    ],
+    "rejected": [],
+    "contentLangOk": true
+   },
+   {
+    "id": "zh-stock",
+    "lang": "zh",
+    "repeat": 1,
+    "pass": true,
+    "problems": [],
+    "ms": 1353,
+    "kept": [
+     {
+      "content": "用户说的缺货只算在售的款式，草稿不算",
+      "structure": {
+       "kind": "definition",
+       "term": "缺货",
+       "aliases": [
+        "缺货款式",
+        "out of stock"
+       ],
+       "rule": "只统计在售款式，草稿款式不计入"
+      }
+     }
+    ],
+    "rejected": [],
+    "contentLangOk": true
+   },
+   {
+    "id": "zh-stock",
+    "lang": "zh",
+    "repeat": 2,
+    "pass": true,
+    "problems": [],
+    "ms": 1547,
+    "kept": [
+     {
+      "content": "用户说的缺货只算在售的款式，草稿不算",
+      "structure": {
+       "kind": "definition",
+       "term": "缺货",
+       "aliases": [
+        "缺货款式",
+        "out of stock"
+       ],
+       "rule": "只统计在售款式，草稿款式不计入"
+      }
+     }
+    ],
+    "rejected": [],
+    "contentLangOk": true
+   },
+   {
+    "id": "zh-stock",
+    "lang": "zh",
+    "repeat": 3,
+    "pass": true,
+    "problems": [],
+    "ms": 674,
+    "kept": [
+     {
+      "content": "用户说的缺货只统计在售款式，草稿款式不算",
+      "structure": {
+       "kind": "definition",
+       "term": "缺货",
+       "aliases": [
+        "缺货统计",
+        "out of stock"
+       ],
+       "rule": "只算在售款式，草稿不算"
+      }
+     }
+    ],
+    "rejected": [],
+    "contentLangOk": true
+   },
+   {
+    "id": "zh-conv",
+    "lang": "zh",
+    "repeat": 1,
+    "pass": true,
+    "problems": [],
+    "ms": 2303,
+    "kept": [
+     {
+      "content": "用户说的转化指全渠道购买，归因窗口为点击后 7 天",
+      "structure": {
+       "kind": "definition",
+       "term": "转化",
+       "aliases": [
+        "conversion",
+        "conversions"
+       ],
+       "rule": "全渠道购买，点击后 7 天归因窗口"
+      }
+     }
+    ],
+    "rejected": [],
+    "contentLangOk": true
+   },
+   {
+    "id": "zh-conv",
+    "lang": "zh",
+    "repeat": 2,
+    "pass": true,
+    "problems": [],
+    "ms": 979,
+    "kept": [
+     {
+      "content": "用户说的转化指全渠道购买，归因窗口为点击后 7 天",
+      "structure": {
+       "kind": "definition",
+       "term": "转化",
+       "aliases": [
+        "conversion",
+        "conversions",
+        "购买转化"
+       ],
+       "rule": "全渠道购买，点击后 7 天归因窗口"
+      }
+     }
+    ],
+    "rejected": [],
+    "contentLangOk": true
+   },
+   {
+    "id": "zh-conv",
+    "lang": "zh",
+    "repeat": 3,
+    "pass": true,
+    "problems": [],
+    "ms": 1149,
+    "kept": [
+     {
+      "content": "用户说的转化指全渠道购买，归因窗口为点击后 7 天",
+      "structure": {
+       "kind": "definition",
+       "term": "转化",
+       "aliases": [
+        "conversion",
+        "conversions",
+        "购买转化"
+       ],
+       "rule": "全渠道购买，点击后 7 天归因"
+      }
+     }
+    ],
+    "rejected": [],
+    "contentLangOk": true
+   },
+   {
+    "id": "en-rev",
+    "lang": "en",
+    "repeat": 1,
+    "pass": true,
+    "problems": [],
+    "ms": 988,
+    "kept": [
+     {
+      "content": "用户说的 revenue 指扣除退款后的净收入",
+      "structure": {
+       "kind": "definition",
+       "term": "revenue",
+       "aliases": [
+        "net revenue",
+        "净收入"
+       ],
+       "rule": "扣除退款后的净额"
+      }
+     }
+    ],
+    "rejected": [],
+    "contentLangOk": false
+   },
+   {
+    "id": "en-rev",
+    "lang": "en",
+    "repeat": 2,
+    "pass": true,
+    "problems": [],
+    "ms": 924,
+    "kept": [
+     {
+      "content": "用户说的 revenue 指扣除退款后的净收入",
+      "structure": {
+       "kind": "definition",
+       "term": "revenue",
+       "aliases": [
+        "net revenue",
+        "净收入"
+       ],
+       "rule": "扣除退款后的净额"
+      }
+     }
+    ],
+    "rejected": [],
+    "contentLangOk": false
+   },
+   {
+    "id": "en-rev",
+    "lang": "en",
+    "repeat": 3,
+    "pass": true,
+    "problems": [],
+    "ms": 983,
+    "kept": [
+     {
+      "content": "The user defines revenue as net of refunds.",
+      "structure": {
+       "kind": "definition",
+       "term": "revenue",
+       "aliases": [
+        "net revenue",
+        "net of refunds"
+       ],
+       "rule": "revenue minus refunds"
+      }
+     }
+    ],
+    "rejected": [],
+    "contentLangOk": true
+   },
+   {
+    "id": "r96-es-fmt",
+    "lang": "es",
+    "repeat": 1,
+    "pass": true,
+    "problems": [],
+    "ms": 942,
+    "kept": [
+     {
+      "content": "El usuario quiere que los números se escriban con separador de miles y un decimal.",
+      "structure": {
+       "kind": "format_rule",
+       "rule": "separador de miles y un decimal"
+      }
+     }
+    ],
+    "rejected": [],
+    "contentLangOk": true
+   },
+   {
+    "id": "r96-es-fmt",
+    "lang": "es",
+    "repeat": 2,
+    "pass": true,
+    "problems": [],
+    "ms": 1272,
+    "kept": [
+     {
+      "content": "El usuario quiere que los números se escriban con separador de miles y un decimal.",
+      "structure": {
+       "kind": "format_rule"
+      }
+     }
+    ],
+    "rejected": [],
+    "contentLangOk": true
+   },
+   {
+    "id": "r96-es-fmt",
+    "lang": "es",
+    "repeat": 3,
+    "pass": true,
+    "problems": [],
+    "ms": 1149,
+    "kept": [
+     {
+      "content": "El usuario quiere que los números lleven separador de miles y un decimal.",
+      "structure": {
+       "kind": "format_rule",
+       "rule": "separador de miles y un decimal"
+      }
+     }
+    ],
+    "rejected": [],
+    "contentLangOk": true
+   },
+   {
+    "id": "ko-fmt",
+    "lang": "ko",
+    "repeat": 1,
+    "pass": true,
+    "problems": [],
+    "ms": 1008,
+    "kept": [
+     {
+      "content": "사용자는 금액을 만 원 단위로 소수점 한 자리까지 보고받기를 원한다.",
+      "structure": {
+       "kind": "format_rule",
+       "rule": "금액은 만 원 단위, 소수점 한 자리까지"
+      }
+     }
+    ],
+    "rejected": [],
+    "contentLangOk": true
+   },
+   {
+    "id": "ko-fmt",
+    "lang": "ko",
+    "repeat": 2,
+    "pass": true,
+    "problems": [],
+    "ms": 1231,
+    "kept": [
+     {
+      "content": "사용자는 금액을 만 원 단위로 소수점 한 자리까지 보고받기를 원한다.",
+      "structure": {
+       "kind": "format_rule",
+       "rule": "금액은 만 원 단위, 소수점 한 자리까지"
+      }
+     }
+    ],
+    "rejected": [],
+    "contentLangOk": true
+   },
+   {
+    "id": "ko-fmt",
+    "lang": "ko",
+    "repeat": 3,
+    "pass": true,
+    "problems": [],
+    "ms": 1060,
+    "kept": [
+     {
+      "content": "사용자는 금액을 만 원 단위로 소수점 한 자리까지 보고받기를 원한다.",
+      "structure": {
+       "kind": "format_rule"
+      }
+     }
+    ],
+    "rejected": [],
+    "contentLangOk": true
+   },
+   {
+    "id": "zh-fmt",
+    "lang": "zh",
+    "repeat": 1,
+    "pass": true,
+    "problems": [],
+    "ms": 877,
+    "kept": [
+     {
+      "content": "用户要求汇报金额一律用万元，保留一位小数",
+      "structure": {
+       "kind": "format_rule",
+       "rule": "金额用万元，保留一位小数"
+      }
+     }
+    ],
+    "rejected": [],
+    "contentLangOk": true
+   },
+   {
+    "id": "zh-fmt",
+    "lang": "zh",
+    "repeat": 2,
+    "pass": true,
+    "problems": [],
+    "ms": 756,
+    "kept": [
+     {
+      "content": "用户要求汇报金额一律用万元，保留一位小数",
+      "structure": {
+       "kind": "format_rule",
+       "rule": "金额用万元，保留一位小数"
+      }
+     }
+    ],
+    "rejected": [],
+    "contentLangOk": true
+   },
+   {
+    "id": "zh-fmt",
+    "lang": "zh",
+    "repeat": 3,
+    "pass": true,
+    "problems": [],
+    "ms": 718,
+    "kept": [
+     {
+      "content": "用户要求汇报金额一律用万元，保留一位小数",
+      "structure": {
+       "kind": "format_rule",
+       "rule": "金额用万元，保留一位小数"
+      }
+     }
+    ],
+    "rejected": [],
+    "contentLangOk": true
+   },
+   {
+    "id": "zh-spend-one",
+    "lang": "zh",
+    "repeat": 1,
+    "pass": true,
+    "problems": [],
+    "ms": 789,
+    "kept": [
+     {
+      "content": "用户的花费指标只有平台自报花费合计一个口径，不用再区分",
+      "structure": {
+       "kind": "fact"
+      }
+     }
+    ],
+    "rejected": [],
+    "contentLangOk": true
+   },
+   {
+    "id": "zh-spend-one",
+    "lang": "zh",
+    "repeat": 2,
+    "pass": true,
+    "problems": [],
+    "ms": 940,
+    "kept": [
+     {
+      "content": "用户的花费指标只有平台自报花费合计一个口径，不用再区分",
+      "structure": {
+       "kind": "fact"
+      }
+     }
+    ],
+    "rejected": [],
+    "contentLangOk": true
+   },
+   {
+    "id": "zh-spend-one",
+    "lang": "zh",
+    "repeat": 3,
+    "pass": false,
+    "problems": [
+     "没记成 fact|preference：[\"definition\"]"
+    ],
+    "ms": 1492,
+    "kept": [
+     {
+      "content": "用户的花费指标只有平台自报花费合计一个口径，不用再区分",
+      "structure": {
+       "kind": "definition",
+       "term": "花费",
+       "aliases": [
+        "花费指标",
+        "spend"
+       ],
+       "rule": "仅平台自报花费合计，不区分其他口径"
+      }
+     }
+    ],
+    "rejected": [],
+    "contentLangOk": true
+   },
+   {
+    "id": "zh-pref",
+    "lang": "zh",
+    "repeat": 1,
+    "pass": true,
+    "problems": [],
+    "ms": 940,
+    "kept": [
+     {
+      "content": "用户希望周报用表格呈现，并且先给结论。",
+      "structure": {
+       "kind": "preference"
+      }
+     }
+    ],
+    "rejected": [],
+    "contentLangOk": true
+   },
+   {
+    "id": "zh-pref",
+    "lang": "zh",
+    "repeat": 2,
+    "pass": true,
+    "problems": [],
+    "ms": 775,
+    "kept": [
+     {
+      "content": "用户希望周报用表格呈现，并且先给结论。",
+      "structure": {
+       "kind": "preference"
+      }
+     }
+    ],
+    "rejected": [],
+    "contentLangOk": true
+   },
+   {
+    "id": "zh-pref",
+    "lang": "zh",
+    "repeat": 3,
+    "pass": true,
+    "problems": [],
+    "ms": 1155,
+    "kept": [
+     {
+      "content": "用户希望周报用表格呈现，并且先给结论。",
+      "structure": {
+       "kind": "preference"
+      }
+     }
+    ],
+    "rejected": [],
+    "contentLangOk": true
+   }
+  ]
+ }
+}

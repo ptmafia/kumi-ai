@@ -15,7 +15,7 @@ def pct(xs, q):
     k = (len(xs) - 1) * q; f = int(k); c = min(f + 1, len(xs) - 1)
     return round((xs[f] + (xs[c] - xs[f]) * (k - f)) / 1000, 1)
 def group(cid):
-    m = re.match(r"(ML-[a-z-]+)@", cid)
+    m = re.match(r"(ML-[a-z0-9-]+)@", cid)
     if m: return m.group(1)
     if cid.startswith("Q6-missing"): return "Q6-missing" + ("" if cid == "Q6-missing" else "-多语言")
     return None

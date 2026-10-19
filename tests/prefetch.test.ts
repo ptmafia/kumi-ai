@@ -374,3 +374,53 @@ test("按平台限流的名额：推测 / 预取最多占一半，排队时正�
     delete process.env.ONTOLOGY_LIVE_PLATFORM_CONCURRENCY;
   }
 });
+
+test("同一轮的几次计算一起取（r14：「上个月转化」一轮 6 个指标一个接一个算，近 5 分钟）：第一个开算时把同轮后面的提前取上，数字和一个一个算一样", async () => {
+  // 这句话认不出时间：不推测，只看同一轮的提前取数
+  const input = "把这几个数一起给我";
+  const calls = [
+    { metric: "spend", period: "last_week", filters: { platform: "meta" } },
+    { metric: "spend", period: "last_month", filters: { platform: "meta" } },
+    { metric: "spend", period: "last_7_days", filters: { platform: "meta" }, groupBy: ["date"], grain: "day" },
+  ];
+  const { Runs } = await import("../server/db/entities.ts");
+  const run = async () => {
+    const starts: number[] = [];
+    fake.delayFn.meta = (c) => (c.path.endsWith("/insights") && starts.push(Date.now()), 400);
+    const r = await ask(input, calls);
+    const sid = (await repo(Runs).findOneByOrFail({ id: r.runId })).sessionId;
+    const detail = (await app.request(`/sessions/${sid}`)).body;
+    const results = (detail.messages as any[])
+      .filter((m) => m.role === "toolResult" && m.data?.toolName === "compute_metric")
+      .map((m) => jsonOf(typeof m.content === "string" ? m.content : m.content.map((b: any) => b.text ?? "").join("")));
+    return { ...r, starts, results };
+  };
+  process.env.KUMI_PREFETCH = "off";
+  let base: Awaited<ReturnType<typeof run>>;
+  try {
+    base = await run();
+  } finally {
+    delete process.env.KUMI_PREFETCH;
+  }
+  const spread = (s: number[]) => Math.max(...s) - Math.min(...s);
+  assert.equal(base.results.length, 3);
+  assert.ok(spread(base.starts) >= 700, `关掉时一个接一个：${spread(base.starts)} 毫秒`);
+  const r = await run();
+  assert.ok(spread(r.starts) < 300, `三个计算同时开始取：${spread(r.starts)} 毫秒`);
+  assert.equal(r.calls.meta, base.calls.meta, "平台调用总数不变（后面的调用合并进提前取的那次）");
+  assert.deepEqual(r.results.map((x) => x.total), base.results.map((x) => x.total), "数字一样");
+  assert.deepEqual(r.results.map((x) => x.rows.length), base.results.map((x) => x.rows.length));
+  const attrs = await speedAttrs(r.runId);
+  assert.equal(attrs.roundPrefetch, 2, JSON.stringify(attrs));
+});
+
+test("同一轮提前取数：按查询成本限流的来源（Shopify 订单）同时最多一个——正在算的是订单数时，同轮另一个订单数不提前，Meta 的照样提前", async () => {
+  const calls = [
+    { metric: "orders", period: "last_week" },
+    { metric: "orders", period: "last_month" },
+    { metric: "spend", period: "last_week", filters: { platform: "meta" } },
+  ];
+  const r = await ask("把这几个数一起给我", calls);
+  const attrs = await speedAttrs(r.runId);
+  assert.equal(attrs.roundPrefetch, 1, JSON.stringify(attrs));
+});

@@ -14,6 +14,7 @@ import assert from "node:assert/strict";
 import { setupTestDb, teardownTestDb, stopInflightRuns } from "./helpers/db.ts";
 import { startApp, startScriptedModel, stripReminder, type ScriptInput } from "./helpers/scripted-model.ts";
 import { LANGUAGE_REMINDER } from "../server/engine/language-reminder.ts";
+import { stripLanguageAnchor } from "../shared/run-guard.ts";
 
 await setupTestDb("real-model-r3");
 const model = await startScriptedModel();
@@ -67,11 +68,16 @@ const lastText = (b: any) => {
 };
 // 回复语言交给模型（fix/reply-language）：不管用户写的是什么、带了什么块，第一次请求的末尾都是同一句语言无关的提醒，不再有指定语言的提醒
 const OLD_REMINDERS = [/提醒：用户在用/, /the user writes in English/, /ユーザーは日本語/];
-function assertReminder(bodies: any[], what: string) {
+// 消息后面拼了附件 / 引用块时（真实复测 r15），提醒后面另附用户自己打的那几句（withLanguageAnchor），提醒本身照旧是同一句
+function assertReminder(bodies: any[], what: string, said?: string | null) {
   assert.ok(bodies.length >= 1, what + "：没有请求");
   // 第一次请求（这条消息之后模型的第一句话，常常是调用工具前的说明）
   const text = lastText(bodies[0]);
-  assert.ok(text.endsWith(LANGUAGE_REMINDER), `${what}：第一次请求的最后应是回复语言提醒，实际：…${text.slice(-160)}`);
+  assert.ok(stripLanguageAnchor(text).endsWith(LANGUAGE_REMINDER), `${what}：第一次请求的最后应是回复语言提醒，实际：…${text.slice(-160)}`);
+  // null：附了原话就行（模板的原话是命令本身）
+  if (said === null) assert.notEqual(stripLanguageAnchor(text), text, `${what}：提醒后附上用户原话，实际：…${text.slice(-160)}`);
+  else if (said !== undefined) assert.ok(text.endsWith(`«${said}»)`), `${what}：提醒后附上用户原话，实际：…${text.slice(-160)}`);
+  else assert.equal(stripLanguageAnchor(text), text, `${what}：没有系统的块时不附原话`);
   for (const re of OLD_REMINDERS) assert.doesNotMatch(JSON.stringify(bodies[0].messages), re, `${what}：不该有指定语言的提醒`);
 }
 
@@ -122,8 +128,8 @@ test("3. 第一次请求就带提醒：中 / 英 / 日 / 西的纯文字第一�
 test("3. 第一条带 @ 引用：同一句语言无关的提醒", async () => {
   script = () => ({ text: "ok" });
   const ref = await pageAsset("上周投放复盘", "上周 Meta 花费 52000 元，Google 花费 61000 元。");
-  assertReminder((await first({ input: "Summarize this page in two sentences", references: [ref] })).bodies, "英文 + 中文引用");
-  assertReminder((await first({ input: "用两句话总结", references: [ref] })).bodies, "中文 + 引用");
+  assertReminder((await first({ input: "Summarize this page in two sentences", references: [ref] })).bodies, "英文 + 中文引用", "Summarize this page in two sentences");
+  assertReminder((await first({ input: "用两句话总结", references: [ref] })).bodies, "中文 + 引用", "用两句话总结");
 });
 
 test("3. 第一条带附件：附件块（文件名、内联的正文）、只有附件没写字，都是同一句语言无关的提醒", async () => {
@@ -131,17 +137,17 @@ test("3. 第一条带附件：附件块（文件名、内联的正文）、只�
   {
     const sid = await newSession();
     const up = await upload(sid, "渠道数据.csv", "text/csv", "渠道,花费\nMeta,52000\n");
-    assertReminder((await first({ input: "What does this file say?", attachments: [up] }, { sessionId: sid })).bodies, "英文 + 中文附件");
+    assertReminder((await first({ input: "What does this file say?", attachments: [up] }, { sessionId: sid })).bodies, "英文 + 中文附件", "What does this file say?");
   }
   {
     const sid = await newSession();
     const up = await upload(sid, "weekly-report.txt", "text/plain", "Weekly report: spend was flat, conversions dropped by a lot this week across all channels.");
-    assertReminder((await first({ input: "看看这个附件", attachments: [up] }, { sessionId: sid })).bodies, "中文 + 英文附件");
+    assertReminder((await first({ input: "看看这个附件", attachments: [up] }, { sessionId: sid })).bodies, "中文 + 英文附件", "看看这个附件");
   }
   {
     const sid = await newSession();
     const up = await upload(sid, "data.csv", "text/csv", "channel,spend\nMeta,52000\n");
-    assertReminder((await first({ input: "1", attachments: [up] }, { sessionId: sid, headers: { "x-locale": "ja" } })).bodies, "只发附件：同一句提醒");
+    assertReminder((await first({ input: "1", attachments: [up] }, { sessionId: sid, headers: { "x-locale": "ja" } })).bodies, "只发附件：同一句提醒", "1");
   }
 });
 
@@ -150,7 +156,7 @@ test("3. 第一条是模板（不带引用走 harness 的模板操作，带引�
   assertReminder((await first({ template: "weekly-ja", args: ["Meta"] })).bodies, "日文模板");
   assertReminder((await first({ template: "weekly-en", args: ["Meta"] })).bodies, "英文模板");
   const ref = await pageAsset("周报素材", "素材：上周花费持平。");
-  assertReminder((await first({ template: "weekly-en", args: ["Google"], references: [ref] })).bodies, "英文模板 + 中文引用");
+  assertReminder((await first({ template: "weekly-en", args: ["Google"], references: [ref] })).bodies, "英文模板 + 中文引用", null);
 });
 
 test("3. 第一条是技能命令：同一句提醒", async () => {

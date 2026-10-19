@@ -229,6 +229,7 @@ function BatchObjects({ a, args, editing, onArgs }: { a: OntologyActionPreviewDa
             <span data-user-content className={cn("min-w-0 flex-1 break-words", editing && !chosen.has(x.oid) && "text-ink-4 line-through")}>
               {x.title}
             </span>
+            {x.unknown && <span className="shrink-0 text-caption text-warn-fg">{t("状态未知")}</span>}
             {x.tail && <span className="shrink-0 text-caption text-ink-3 tabular-nums">…{x.tail}</span>}
           </li>
         ))}

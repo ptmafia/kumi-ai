@@ -151,6 +151,20 @@ function viewOf(a: Assumption, loc: Locale): Omit<AssumptionView, "source"> {
       ...(a.noDenominator ? [tr(msg("{n} 个没有{denominator}的"), { n: n(a.noDenominator), denominator: a.denominator })] : []),
     ];
     const all = tr(msg("包括没有{numerator}的"), { numerator: a.numerator });
+    const some = tr(msg("只比有{numerator}的"), { numerator: a.numerator });
+    // 用户要求全比（真实复测 r14 P0-2）：照样写「比哪些」——比的是全部、含几个没有{分子}的，一键改回只比有{分子}的
+    if (a.all)
+      return {
+        key: a.key,
+        label: tr(msg("比哪些{dimension}"), { dimension: a.dimension }),
+        value: tr(msg("有{denominator}的全部 {of} 个，含 {zero} 个没有{numerator}的"), { denominator: a.denominator, of: n(a.of), zero: n(a.zeroNumerator), numerator: a.numerator }),
+        why: a.noDenominator ? tr(msg("另外 {n} 个没有{denominator}的不参与排名"), { n: n(a.noDenominator), denominator: a.denominator }) : tr(msg("按你说的，没有{numerator}的也放进比较"), { numerator: a.numerator }),
+        question: tr(msg("排名要比哪些{dimension}？"), { dimension: a.dimension }),
+        options: [
+          { id: "all", label: all, current: true },
+          { id: "current", label: some, message: tr(msg("排名时只比有{numerator}的{dimension}，按这个重算"), { numerator: a.numerator, dimension: a.dimension }) },
+        ],
+      };
     return {
       key: a.key,
       label: tr(msg("比哪些{dimension}"), { dimension: a.dimension }),
@@ -159,7 +173,7 @@ function viewOf(a: Assumption, loc: Locale): Omit<AssumptionView, "source"> {
       keepWhy: true,
       question: tr(msg("排名要比哪些{dimension}？"), { dimension: a.dimension }),
       options: [
-        { id: "current", label: tr(msg("只比有{numerator}的"), { numerator: a.numerator }), current: true },
+        { id: "current", label: some, current: true },
         { id: "all", label: all, message: tr(msg("排名时包括没有{numerator}的{dimension}，按这个重算"), { numerator: a.numerator, dimension: a.dimension }) },
       ],
     };
@@ -204,7 +218,7 @@ export function turnSteps(items: readonly TurnItem[]): Step[] {
 export function sampleNextSteps(views: readonly AssumptionView[], loc: Locale = locale()): { label: string; prompt: string }[] {
   return views.flatMap((v) => {
     const a = v.source;
-    if (a.kind !== "sample" || !a.zeroNumerator) return [];
+    if (a.kind !== "sample" || !a.zeroNumerator || a.all) return [];
     const p = { n: a.zeroNumerator.toLocaleString(LOCALE_TAG[loc]), numerator: a.numerator, dimension: a.dimension };
     return [{ label: translate(loc, msg("看 {n} 个没有{numerator}的{dimension}"), p), prompt: translate(loc, msg("把刚才排名时没比的、没有{numerator}的 {n} 个{dimension}列出来"), p) }];
   });

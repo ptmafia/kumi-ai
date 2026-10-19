@@ -69,6 +69,8 @@ export type ActionPlan = {
   value: Record<string, unknown>;
   /** 集成动作：要调的集成写动作与渲染好的入参（计划时定好，执行照它调） */
   integrationRef?: IntegrationRef;
+  /** 这次取不到对象现在的状态（平台没及时返回、或要改的属性没有值）：前置条件没判断，确认卡上标「状态未知」 */
+  statusUnknown?: true;
 };
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -296,11 +298,19 @@ async function planIntegrationAction(ctx: Context, rt: OntologyRuntime, a: Runti
   };
   const oid = typeof args.object === "string" ? args.object : "";
   let before: Record<string, unknown> | null = null;
+  // 这次取不到它现在的状态（真实复测 r14 P0-3）：不当成「已经是这个状态」跳过，标「状态未知」列进确认卡，由人确认
+  let unknown = false;
   if (oid) {
     if (t.def.origin === "native") before = (await getObject(ctx, rt, oid)) as Record<string, unknown> | null;
     else {
       const got = await objectsByIds(ctx, rt, t.name, [oid], { signal: o.signal });
       before = got.objects.get(oid) ?? null;
+      // 平台没及时返回 / 出错：最近取到过它的编号与名字时，按编号仍能定位（执行只要编号）
+      const known = !before && (got.truncated || got.errors?.length) ? (await import("./live.ts")).knownObject(ctx.workspaceId, t.name, oid) : null;
+      if (known) {
+        before = { ...known, _oid: oid, _type: t.name };
+        unknown = true;
+      }
       if (!before && got.errors?.length) {
         const e = got.errors[0];
         errors.push({ message: e.message, params: e.params, ...(e.next ? { next: e.next } : {}) });
@@ -314,8 +324,16 @@ async function planIntegrationAction(ctx: Context, rt: OntologyRuntime, a: Runti
   }
   plan.before = before;
   plan.object = { _oid: oid, title: titleOf(t, before), version: Number(before._version ?? 0) };
-  const env = { self: before, params, object: before, timezone };
-  for (const pc of a.preconditions ?? []) if (!holds(pc, env)) errors.push({ message: msg("不满足前置条件：{condition}"), params: { condition: pc } });
+  // 动作要改的属性（暂停改 status）这次没取到值：同样是状态未知
+  unknown ||= (a.effects ?? []).some((e) => Object.keys(e.set ?? {}).some((p) => before![p] === undefined || before![p] === null));
+  if (unknown) {
+    // 看不到现状，前置条件判断不了：不拿它跳过，交给人确认（卡上标「状态未知」）
+    plan.statusUnknown = true;
+    warnings.push({ code: "status_unknown", message: msg("这次没取到「{title}」现在的状态（状态未知）：确认前可以先到平台后台看一眼"), params: { title: plan.object.title } });
+  } else {
+    const env = { self: before, params, object: before, timezone };
+    for (const pc of a.preconditions ?? []) if (!holds(pc, env)) errors.push({ message: msg("不满足前置条件：{condition}"), params: { condition: pc } });
+  }
   // 前后对比：参数里与属性同名的值 + effects（只是给人看「会改成什么」，平台以集成为准）
   try {
     const vals = valuesOf(a, t.def.properties, params, before);

@@ -385,7 +385,7 @@ export type OntologyActionPreviewData = {
    * 批量（一次对多个对象做同样的事，工具参数 objects）：要做的对象（名字 + 编号尾号，可以取消勾选）、跳过的（不满足前置条件，
    * 例如已经暂停的）与原因（message 是源文案、params 插值，前端按界面语言翻译）。确认卡只出一张：「暂停 13 个」
    */
-  batch?: { objects: { oid: string; title: string; tail?: string }[]; skipped: { oid: string; title: string; message: string; params?: Record<string, string | number> }[] };
+  batch?: { objects: { oid: string; title: string; tail?: string; /** 这次取不到它现在的状态：照样列出、由人确认（真实复测 r14 P0-3） */ unknown?: true }[]; skipped: { oid: string; title: string; message: string; params?: Record<string, string | number> }[] };
 };
 
 /** save_benchmark_questions 的确认卡（只有会删掉已有的题时才要确认）：加几道、改几道、会删掉哪些、保存后一共几道 */

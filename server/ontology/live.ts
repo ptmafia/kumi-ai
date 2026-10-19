@@ -1292,16 +1292,22 @@ export async function fetchLive(ctx: Context, rt: OntologyRuntime, type: string,
 
 /** 最近取到过的实时对象：工作空间|_oid → 主键的值。resolve_entity 刚取到的商品，接着按它的 _oid 筛时能直接按主键下推，不用翻 */
 const KNOWN_KEYS_MAX = 50_000;
-const knownKeys = new Map<string, { type: string; key: Record<string, unknown> }>();
+const knownKeys = new Map<string, { type: string; key: Record<string, unknown>; title?: Record<string, unknown> }>();
 function rememberKeys(ws: string, t: ObjectTypeDef, rows: LiveRow[]): void {
   if (!ws || !t.primaryKey.length) return;
   for (const r of rows) {
     if (typeof r._oid !== "string") continue;
     const k = `${ws}|${r._oid}`;
+    const title = t.titleProperty && r[t.titleProperty] !== undefined && r[t.titleProperty] !== null ? { [t.titleProperty]: r[t.titleProperty] } : undefined;
     knownKeys.delete(k);
-    knownKeys.set(k, { type: t.name, key: Object.fromEntries(t.primaryKey.map((p) => [p, r[p]])) });
+    knownKeys.set(k, { type: t.name, key: Object.fromEntries(t.primaryKey.map((p) => [p, r[p]])), ...(title ? { title } : {}) });
   }
   while (knownKeys.size > KNOWN_KEYS_MAX) knownKeys.delete(knownKeys.keys().next().value!);
+}
+/** 最近取到过的一个对象只剩主键与名字（这次取不到它的现状时，动作按编号仍能定位它；真实复测 r14 P0-3）；不认得返回 null */
+export function knownObject(ws: string, type: string, oid: string): Record<string, unknown> | null {
+  const hit = knownKeys.get(`${ws}|${oid}`);
+  return hit && hit.type === type ? { ...hit.key, ...(hit.title ?? {}) } : null;
 }
 /** 这些 _oid 的主键（都认得才返回；有一个不认得就 null，调用方照旧取一页按 _oid 对） */
 export function keysOfOids(ws: string, type: string, oids: string[]): Record<string, unknown>[] | null {

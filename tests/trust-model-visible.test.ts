@@ -771,9 +771,9 @@ test("懂你：ROAS 最差的 3 个——没有转化的活动不比，结果写
     const { say, ...sampleInfo } = v.sample;
     assert.match(say, /^另有 \d+ 个广告活动有花费、没有转化价值.*都没放进比较$/);
     assert.deepEqual(details.c0?.sample, sampleInfo);
-    // 用户要看全部
+    // 用户要看全部（sampleQuote 引用用户的原话，核对得上才全比）
     invalidateLiveCache(ws);
-    const all = await runScript("把没有转化的也算进来", [() => ({ name: "compute_metric", args: { metric: "platform_roas", periodKind: "calendar", period: NOV, groupBy: ["campaign"], order: "asc", limit: 3, sample: "all" } })]);
+    const all = await runScript("把没有转化的也算进来", [() => ({ name: "compute_metric", args: { metric: "platform_roas", periodKind: "calendar", period: NOV, groupBy: ["campaign"], order: "asc", limit: 3, sample: "all", sampleQuote: "没有转化的也算进来" } })]);
     const va = jsonOf(all.seen[0].content);
     assert.equal(va.sample, undefined);
     assert.equal(va.rows[0].value, 0);
@@ -781,6 +781,52 @@ test("懂你：ROAS 最差的 3 个——没有转化的活动不比，结果写
     invalidateLiveCache(ws);
     const plain = await runScript("双 11 各活动的 ROAS", [() => ({ name: "compute_metric", args: { metric: "platform_roas", periodKind: "calendar", period: NOV, groupBy: ["campaign"] } })]);
     assert.equal(jsonOf(plain.seen[0].content).sample, undefined);
+  } finally {
+    fake.meta.campaigns.splice(0, Infinity, ...saved.campaigns);
+    fake.meta.insights.splice(0, Infinity, ...saved.insights);
+    invalidateLiveCache(ws);
+  }
+});
+
+// 验收前真实复测 r14 P0-2：同一句「上周 ROAS 最差的 3 个广告活动」12 次里 5 次模型自己传了 sample: "all"（用户没要求），名单换成 3 个 0，
+// 「我做的选择」里也没有「比哪些广告活动」。参数照 r14 原文（run_65b4cf7a… / run_36d8e645…）。
+test("r14 P0-2：用户没要求时 sample: \"all\" 不生效——默认口径固定；用户原话要求（sampleQuote 核对得上）才全比，两种口径「我做的选择」都有「比哪些」", async () => {
+  const saved = { campaigns: [...fake.meta.campaigns], insights: [...fake.meta.insights] };
+  try {
+    // 「上周」里的一天（今天往前 7 天总落在上一个自然周里），按本体时区
+    const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(Date.now() - 7 * 86_400_000));
+    const add = (id: string, name: string, spend: number, value: number) => {
+      fake.meta.campaigns.push({ id, name, status: "ACTIVE" } as never);
+      fake.meta.insights.push({ campaign_id: id, campaign_name: name, date_start: day, spend: String(spend), account_currency: "CNY", action_values: value ? [{ action_type: "omni_purchase", value: String(value) }] : [] } as never);
+    };
+    add("23850000000981", "有转化 甲", 500, 1000);
+    add("23850000000982", "有转化 乙", 400, 400);
+    add("23850000000983", "有转化 丙", 300, 900);
+    add("23850000000984", "有转化 丁", 350, 1400);
+    add("23850000000985", "没转化 戊", 600, 0);
+    add("23850000000986", "没转化 己", 450, 0);
+    const { assumptionsOf } = await import("../shared/ontology/trust.ts");
+    const r14 = { metric: "ROAS（平台口径）", period: "last_week", groupBy: ["campaign"], order: "asc", limit: 3, sample: "all" };
+    for (const input of ["上周 ROAS 最差的 3 个广告活动", "把上周 ROAS 最差的 3 个广告活动准备暂停，先给我确认"]) {
+      for (const args of [r14, { ...r14, groupBy: ["广告活动"] }, { ...r14, sampleQuote: "包括没有转化的" }]) {
+        const { seen, details } = await runScript(input, [() => ({ name: "compute_metric", args })]);
+        const v = jsonOf(seen[0].content);
+        const names = (v.rows as any[]).map((r) => String(r.group.campaign?.title ?? r.group.campaign));
+        assert.deepEqual(names, ["有转化 乙", "有转化 甲", "有转化 丙"], `${input} ${JSON.stringify(args)}：${names.join("、")}`);
+        assert.equal(v.sample?.zeroNumerator, 2, JSON.stringify(v.sample));
+        const a = assumptionsOf([{ id: "c0", tool: "compute_metric", args, result: seen[0].content.replace(/^\[step:[^\]]+\]\s*/, ""), details: details.c0, ok: true }]);
+        assert.ok(a.some((x) => x.kind === "sample" && !(x as any).all), JSON.stringify(a));
+      }
+    }
+    // 用户自己要求（原话核对得上）：全比，「我做的选择」照样有「比哪些」这一条，标明是全部、可一键改回
+    const all = await runScript("上周 ROAS 最差的 3 个广告活动，没有转化的也要算进来", [() => ({ name: "compute_metric", args: { ...r14, sampleQuote: "没有转化的也要算进来" } })]);
+    const va = jsonOf(all.seen[0].content);
+    assert.equal(va.sample, undefined);
+    assert.deepEqual((va.rows as any[]).slice(0, 2).map((r) => r.value), [0, 0]);
+    assert.equal(all.details.c0?.sample?.all, true, JSON.stringify(all.details.c0));
+    assert.equal(all.details.c0?.sample?.zeroNumerator, 2);
+    const aa = assumptionsOf([{ id: "c0", tool: "compute_metric", args: r14, result: all.seen[0].content.replace(/^\[step:[^\]]+\]\s*/, ""), details: all.details.c0, ok: true }]);
+    assert.ok(aa.some((x) => x.kind === "sample" && (x as any).all === true), JSON.stringify(aa));
   } finally {
     fake.meta.campaigns.splice(0, Infinity, ...saved.campaigns);
     fake.meta.insights.splice(0, Infinity, ...saved.insights);

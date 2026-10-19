@@ -121,14 +121,15 @@ export const CONSOLIDATE_PROMPT = `你在后台默默整理一位用户和 AI �
    - other（其他）：其他长期有用的背景。
    和已有记忆对照：说的是同一件事就用 update 改写那一条（以新的说法为准）；已有记忆被这段对话明确否定了、或用户说要忘掉它，就 retire；真正新的才 add。没有值得记的就给空数组。
    不要记：密钥、Token、密码；邮箱、手机号、证件号这类个人信息；别人的个人信息；具体的业务数字（花费、金额、转化率、ROAS 等，会变，以本体为准）；一次性的请求（「帮我写本周周报」本身不记，但「周报喜欢用表格」要记；只限今天 / 这次的要求不是偏好——「这次的复盘先按周汇总」不记，也不要去掉「这次」改写成「用户希望复盘按周汇总」）；对用户的猜测。
-   每条一句话，用第三人称（「用户……」），用对话所用的语言写，不超过 60 字；一条只说一件事，一个说法的定义单独一条。
+   每条一句话，不超过 60 字；一条只说一件事，一个说法的定义单独一条。
+   Write each memory's content in the language the user writes in in this conversation, in the third person: Spanish → "El usuario …", English → "The user …", Korean → "사용자는 …"; Chinese only when the user writes Chinese. Keep the user's own terms as written. The Chinese examples in this prompt only show the format.
    每条 add / update 都声明结构（服务端只按声明判断，不读内容猜）：
    - kind (pick one): definition = the memory narrows or changes what one of the user's words / metrics counts, with a condition, time window, scope or exclusion ("new customer = first order within 90 days", "stock only counts active, tracked variants", "conversions = all-channel purchases, 7-day click"); test: would the number come out different from the default? If not, it is not a definition. format_rule = how numbers must be written (units, decimals). preference = how they like answers or work done. fact = anything else: role, project, rules for alerts / budgets, and statements that only confirm the default ("spend has only the platform-reported basis", "ROAS is platform-reported only").
    - definition only: term = the word or phrase being defined, exactly as the user says it; aliases = the shorter words the user would actually type for it (「转化」 for 「Meta购买转化」), the same term in English and the user's other languages, and any other term this same memory redefines (e.g. 「停投线」); never a metric the memory merely mentions (the ROAS in "stop line = ROAS below 1 for 2 days" is not redefined); rule = the definition in one short clause. format_rule: rule.
    - flags (all four booleans): secret = password / token / API key / credential; others_pii = another person's contact details or private information; business_number = a specific business figure or target that changes; one_off = the user limited it to now / today / this time / this one report — that is not a preference, even if you reword it without the time limit. Mark them honestly: any true = not saved.
 2. 写这段对话的摘要：用户想做什么、得出了什么结论、有什么后续，不超过 150 字；再给 3–8 个检索关键词。若给了这段对话之前的摘要，把它和新内容合并成一份。
 
-只输出一个 JSON 对象，不要解释，格式：
+只输出一个 JSON 对象，不要解释，格式（memories 的 content 用用户在对话里用的语言写，见上）：
 {"summary":"…","keywords":["…"],"memories":[{"action":"add","category":"preference","content":"用户……","confidence":0.8,"kind":"preference","flags":{"secret":false,"others_pii":false,"business_number":false,"one_off":false}},{"action":"add","category":"other","content":"用户说的新客指 90 天内首单的客户","kind":"definition","term":"新客","aliases":["新客户","new customer"],"rule":"90 天内首次下单","flags":{"secret":false,"others_pii":false,"business_number":false,"one_off":false}},{"action":"update","ref":"m1","content":"用户……","kind":"fact","flags":{"secret":false,"others_pii":false,"business_number":false,"one_off":false}},{"action":"retire","ref":"m2"}]}`;
 
 const opSchema = z.object({

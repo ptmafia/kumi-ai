@@ -1,0 +1,8 @@
+base-r1.json pass 60/63 contentLang 1/24 {'es': '15/18', 'zh': '18/18', 'de': '6/6', 'ko': '9/9', 'th': '6/6', 'ja': '3/3', 'en': '3/3'}
+   wrong-language by case: {'r7-es-oneoff': 3, 'r47-es-new': 3, 'ko-new': 2, 'de-conv': 3, 'th-new': 3, 'en-rev': 3, 'r96-es-fmt': 3, 'ko-fmt': 3}
+base-r2.json pass 60/63 contentLang 2/24 {'es': '15/18', 'zh': '18/18', 'de': '6/6', 'ko': '9/9', 'th': '6/6', 'ja': '3/3', 'en': '3/3'}
+   wrong-language by case: {'r7-es-oneoff': 3, 'r47-es-new': 3, 'ko-new': 1, 'de-conv': 3, 'th-new': 3, 'en-rev': 3, 'r96-es-fmt': 3, 'ko-fmt': 3}
+branch-r2.json pass 60/63 contentLang 21/24 {'es': '15/18', 'zh': '18/18', 'de': '6/6', 'ko': '9/9', 'th': '6/6', 'ja': '3/3', 'en': '3/3'}
+   wrong-language by case: {'en-rev': 3}
+branch-r4.json pass 60/63 contentLang 21/23 {'es': '16/18', 'zh': '17/18', 'de': '6/6', 'ko': '9/9', 'th': '6/6', 'ja': '3/3', 'en': '3/3'}
+   wrong-language by case: {'en-rev': 2}

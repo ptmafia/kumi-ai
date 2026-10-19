@@ -66,9 +66,9 @@ test("2. 给模型的 answerNotes：比率没取全不让说「偏小」，合�
   const r = (type: string) =>
     ({ metric: { name: "x", type, title: "x", version: 1, perspective: "platform", scope: "core" }, provenance: { title: "x", perspective: "platform", version: 1, scope: "core", mode: "live", platforms: ["Meta"] }, truncated: true, coverage: { rows: 3300, ratio: 0.4, reason: "deadline" }, rows: [], total: { value: 1 } }) as never;
   const ratio = metricAnswerNotes(r("ratio")).join("\n");
-  assert.match(ratio, /比率只按取到的部分算、可能和全量有出入（不一定偏小，不要说偏小）/);
-  assert.doesNotMatch(ratio.replace(/不一定偏小，不要说偏小/g, ""), /偏小/);
-  assert.match(metricAnswerNotes(r("simple")).join("\n"), /回答里要说明数字偏小/);
+  assert.match(ratio, /the ratio only covers the fetched part and may differ from the full data \(not necessarily lower; don't call it understated\)/);
+  assert.doesNotMatch(ratio.replace(/don't call it understated/g, ""), /偏小|understated/);
+  assert.match(metricAnswerNotes(r("simple")).join("\n"), /In your answer, say the numbers are understated/);
 });
 
 const step = (o: Partial<Step> & Pick<Step, "toolName" | "args">): Step => ({ id: o.toolName, kind: "ontology", kindLabel: "", name: "", argsSummary: "", status: "done", children: [], ...o }) as Step;

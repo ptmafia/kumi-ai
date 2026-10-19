@@ -14,6 +14,9 @@ const STRIP: [string, string, string][] = [
   // M1：DeepSeek 原生 token
   ["deepseek", "我查一下。<｜tool▁calls▁begin｜><｜tool▁call▁begin｜>function<｜tool▁sep｜>compute_metric\n```json\n{\"metric\":\"roas\"}\n```<｜tool▁call▁end｜><｜tool▁calls▁end｜>", "我查一下。"],
   ["deepseek-v3.1", "好的<｜tool▁calls▁begin｜><｜tool▁call▁begin｜>compute_metric<｜tool▁sep｜>{\"metric\":\"roas\"}<｜tool▁call▁end｜><｜tool▁calls▁end｜><｜end▁of▁sentence｜>", "好的"],
+  // DeepSeek 吐出的占位记号残片（WP19）：多出来的「<」与记号后的「 calls>」一起去掉，不留「< calls>」
+  ["deepseek 占位记号残片", "上周 ROAS 是 2.3。<<｜place▁holder▁no▁571｜> calls>", "上周 ROAS 是 2.3。"],
+  ["deepseek 占位记号残片在中间", "先看花费<<｜place▁holder▁no▁12｜> calls>，再看 ROAS。", "先看花费，再看 ROAS。"],
   ["deepseek 没收尾", "先算。<｜tool▁calls▁begin｜><｜tool▁call▁begin｜>compute_metric<｜tool▁sep｜>{\"met", "先算。"],
   // Kimi
   ["kimi", "我来看看。<|tool_calls_section_begin|><|tool_call_begin|>functions.compute_metric:0<|tool_call_argument_begin|>{\"metric\":\"roas\"}<|tool_call_end|><|tool_calls_section_end|>", "我来看看。"],

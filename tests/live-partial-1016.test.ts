@@ -105,7 +105,7 @@ test("超时截断：只取到一部分的日期标出来、不给数；有数�
     const m = await metricResult(ctx, rt, { metric: "platform_roas", period: PERIOD, groupBy: ["date"] } as never, { userText: "最近 30 天每天的 ROAS" });
     const partial = ((m as { coverage?: { partialDays?: string[] } }).coverage?.partialDays ?? []) as string[];
     assert.ok(partial.length);
-    assert.ok(m.answerNotes.some((x: string) => /只取到一部分/.test(x) && x.includes(partial[0].slice(5).replace("-", "/").replace(/^0/, "").replace("/0", "/"))), JSON.stringify(m.answerNotes));
+    assert.ok(m.answerNotes.some((x: string) => /only partly fetched/.test(x) && x.includes(partial[0].slice(5).replace("-", "/").replace(/^0/, "").replace("/0", "/"))), JSON.stringify(m.answerNotes));
   } finally {
     delete process.env.ONTOLOGY_LIVE_SLOW_TIMEOUT_MS;
   }

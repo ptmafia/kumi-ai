@@ -94,7 +94,7 @@ export async function attachContext(ctx: Context, rt: OntologyRuntime, out: Metr
   const lines = (stock?.items ?? []).map((s) => stockSentence(s, stock!.threshold)).filter((x): x is string => !!x);
   if (lines.length) {
     out.stock = lines;
-    out.answerNotes.push(`库存提醒（实时取自 Shopify）：${lines.join("；")}。回答花费 / ROAS 时点明这一点（商品没货还在花钱），建议先补货或暂停对应活动（暂停要用户确认），不要只报数字。`);
+    out.answerNotes.push(`Stock alert (live from Shopify): ${lines.join("; ")}. When answering about spend / ROAS, point this out in your answer (money is still being spent on a product that is out of stock) and suggest restocking or pausing the related campaign first (pausing needs the user's confirmation); don't just report the numbers.`);
   }
   const note = contextCountNote(counts ?? [], period);
   if (note) out.answerNotes.push(note);

@@ -12,7 +12,8 @@ import { pickName } from "./rt-names.ts";
 import { msg, translate, type Locale, type Params } from "../../shared/i18n/index.ts";
 import { ExprError, evalBool, evalExpr, exprRefs, lintExpr, parseExpr, type Expr, type ExprIssue } from "../../shared/ontology/expr.ts";
 import { identifiersIn } from "../../shared/ontology/version.ts";
-import { bucketOf, localDate, inRange, previousPeriod, resolvePeriod, type DateRange, type Period } from "../../shared/ontology/time.ts";
+import { addDays, bucketOf, isYmd, localDate, inRange, previousPeriod, rangeDays, resolvePeriod, type DateRange, type Period } from "../../shared/ontology/time.ts";
+import { FLAT } from "../../shared/cards/compare-facts.ts";
 import { whereConditions } from "../../shared/ontology/where.ts";
 import { scopedName } from "../../shared/ontology/names.ts";
 import { normalizeText } from "../../shared/ontology/normalize-text.ts";
@@ -62,6 +63,12 @@ export type MetricRow = {
   previous?: number | null;
   /** 相对上一期的变化（(本期 − 上期) ÷ 上期；上期为 0 或没有时 null） */
   change?: number | null;
+  /** 按天对比时上一期对位的那天（第 i 天对第 i 天） */
+  previousDate?: string;
+  /** 本期 − 上期（两边都有数时） */
+  diff?: number;
+  /** 涨跌：相对上一期差 5% 以内算 flat（和卡片的逐行事实同一个界） */
+  direction?: Direction;
   /** 排名问题（order）里的名次（1 起；值为 null 的行没有名次） */
   rank?: number;
   /** 截断时这一行的日期只取到一部分（partial）或没取到（missing）：不给数（value 为 null），不能当完整数据 */
@@ -186,7 +193,7 @@ export type MetricResult = {
   sourceErrors?: (LiveSourceError & { source: string })[];
   /** 实时数据来自短期缓存（同样的查询 2 分钟内、含今天的 1 分钟内直接复用）：数据取于多少秒前。现取的没有这个字段 */
   dataAgeSeconds?: number;
-  previous?: { period: DateRange; total: MetricTotal; totals?: MetricTotal[]; truncated: boolean };
+  previous?: { period: DateRange; total: MetricTotal; totals?: MetricTotal[]; truncated: boolean; change?: number | null; diff?: number; direction?: Direction };
   counterpart?: { name: string; title: string; perspective: "ours" | "platform"; version: number; total?: MetricTotal; totals?: MetricTotal[]; rows?: MetricRow[]; unavailable?: Note };
 };
 
@@ -681,6 +688,29 @@ async function fetchRows(ctx: Context, rt: OntologyRuntime, t: RuntimeType, wher
 type Acc = { sum: number; count: number; values: number; min: number | null; max: number | null; distinct: Set<string> };
 const newAcc = (): Acc => ({ sum: 0, count: 0, values: 0, min: null, max: null, distinct: new Set() });
 const tidy = (n: number) => Number(n.toPrecision(12));
+
+/**
+ * 和上一期比的那一期：本周（还没过完）对上周的同几天（周一到今天对上周一到上周的今天），本月对上个月的同几天（1 号到今天；上个月没有这天时到月底）；
+ * 其余按 previousPeriod（整月对整月，别的往前推同样长度）。r14：「本周和上周每天对比」以前对的是紧挨着的前几天
+ */
+function comparePeriod(period: Period, range: DateRange): DateRange {
+  if (period === "this_week") return { from: addDays(range.from, -7), to: addDays(range.to, -7) };
+  if (period === "this_month") {
+    const prevEnd = addDays(range.from, -1);
+    const to = `${prevEnd.slice(0, 8)}${range.to.slice(8)}`;
+    return { from: `${prevEnd.slice(0, 8)}01`, to: isYmd(to) && to <= prevEnd ? to : prevEnd };
+  }
+  return previousPeriod(range);
+}
+
+export type Direction = "up" | "down" | "flat";
+/** 本期对上一期：变化率、差值、涨跌（服务端算，模型照着说；两边有一边没数时只给 change: null） */
+function versus(v: number | null, p: number | null): { change: number | null; diff?: number; direction?: Direction } {
+  const change = p === null || p === 0 || v === null ? null : tidy((v - p) / p);
+  if (v === null || p === null) return { change };
+  const direction: Direction = change === null ? (v > 0 ? "up" : v < 0 ? "down" : "flat") : change > FLAT ? "up" : change < -FLAT ? "down" : "flat";
+  return { change, diff: tidy(v - p), direction };
+}
 
 function add(acc: Acc, m: RuntimeMeasure, row: Record<string, unknown>): void {
   acc.count++;
@@ -1525,7 +1555,7 @@ export async function computeMetric(ctx: Context, rt: OntologyRuntime, input: Me
   const args = { filters, groupBy, grain, range, tz, signal: input.signal, locale, ...(input.groupsMax ? { groupsMax: input.groupsMax } : {}) };
   // 和上一期比：两段同时取（r14 验收前复测「上个月转化」每个指标两段先后取，订单数 60 + 60 秒）。来源按查询成本限流（Shopify 一路一路取）时
   // 两段同时取只会互相抢额度、各自取到的更少，照旧先后取。这一期出错时上一期的取数跟着停
-  const prevRange = input.compare === "previous_period" ? previousPeriod(range) : null;
+  const prevRange = input.compare === "previous_period" ? comparePeriod(input.period, range) : null;
   let prevRun: { ac: AbortController; p: Promise<Computed> } | null = null;
   if (prevRange && !metricCostLimited(rt, m)) {
     const ac = new AbortController();
@@ -1603,15 +1633,21 @@ export async function computeMetric(ctx: Context, rt: OntologyRuntime, input: Me
   };
   if (prevRange) {
     const prev = prevRun ? await prevRun.p : await computeAny(ctx, rt, m, { ...args, range: prevRange });
-    const byKey = new Map(prev.rows.map((r) => [groupKey(r.group, r.currency), r.value]));
-    const dateless = !groupBy.includes("date");
-    if (dateless)
+    // 按天时第 i 天对上一期的第 i 天（上周一对上上周一；r14：模型自己换算上上周的日期、逐行口算涨跌，算错、说反）；按周 / 月分桶的不配
+    const daily = grain === "day";
+    const lag = daily ? rangeDays({ from: prevRange.from, to: range.from }) - 1 : 0;
+    const keyOf = (g: Record<string, GroupValue>, currency: string | undefined, shift: number) =>
+      groupKey(shift && typeof g.date === "string" ? { ...g, date: addDays(g.date, shift) } : g, currency);
+    const byKey = new Map(prev.rows.map((r) => [keyOf(r.group, r.currency, lag), r.value]));
+    if (!groupBy.includes("date") || daily)
       for (const r of out.rows) {
-        const p = byKey.get(groupKey(r.group, r.currency)) ?? null;
+        const p = byKey.get(keyOf(r.group, r.currency, 0)) ?? null;
         r.previous = p;
-        r.change = p === null || p === 0 || r.value === null ? null : tidy((r.value - p) / p);
+        if (daily && typeof r.group.date === "string") r.previousDate = addDays(r.group.date, -lag);
+        Object.assign(r, versus(r.value, p));
       }
-    out.previous = { period: prevRange, total: prev.total, ...(prev.totals ? { totals: prev.totals } : {}), truncated: prev.fetched.truncated };
+    const pt = prev.total.value;
+    out.previous = { period: prevRange, total: prev.total, ...(prev.totals ? { totals: prev.totals } : {}), truncated: prev.fetched.truncated, ...(prev.totals || now.totals ? {} : versus(now.total.value, pt ?? null)) };
   } else if (input.compare === "counterpart" && def.counterpart) {
     const cp = rt.metrics.get(def.counterpart) ?? (m.scope !== "core" ? rt.metrics.get(scopedName("scenario", m.scope, def.counterpart)) : undefined) ?? findCoreMetric(rt, def.counterpart);
     if (cp) {

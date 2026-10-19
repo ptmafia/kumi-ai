@@ -65,7 +65,7 @@ export function fieldAt(doc: unknown, pointer: string): FieldAt | null {
   if (isObject(parent) && !/^\d+$/.test(last)) {
     // 本体指标结果的固定字段不算（它们有自己的口径与格式）
     // i18n-ignore：接口字段名 / 字段说明的约定写法（结构：不是给人看的文字；没命中就认不出形态，不补显示方式、不按形态退回）
-    if (/^(value|numerator|denominator|previous|change|incomplete)$/.test(last)) return null;
+    if (/^(value|numerator|denominator|previous|change|diff|direction|previousDate|incomplete)$/.test(last)) return null;
     return { name: last, parent: parentPtr };
   }
   return null;

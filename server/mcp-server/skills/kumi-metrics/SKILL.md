@@ -30,7 +30,7 @@ description: How to ask Kumi for metrics correctly—periods, grouping, rankings
 
 ## Comparisons
 
-- `compare: "previous_period"` returns the previous period next to the current one.
+- `compare: "previous_period"` returns the previous period next to the current one (the server works out its dates: the period before `last_week` is the week before last). Each row carries `previous`, `diff` and `direction` (`up` / `down` / `flat`, flat = within 5%); by day, row i is paired with day i of the previous period (`previousDate`). Say what went up or down from `direction` instead of comparing the numbers yourself.
 - `compare: "counterpart"` returns the counterpart definition (for example the attributed ROAS next to the platform ROAS).
 - Never compute differences or percentages yourself; say which is higher, or ask Kumi to compute.
 

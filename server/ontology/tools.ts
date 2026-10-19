@@ -446,7 +446,12 @@ const metricParams = Type.Object({
   filters: Type.Optional(
     Type.Unsafe<Record<string, unknown>>({ type: "object", additionalProperties: true, description: '筛选：{ "platform": "meta" }，{ "marketing_initiative": "<resolve_entity 给的 _oid>" }，{ "segment": "<分群名>" }（只算这个分群里的对象），或对度量类型属性的条件；{ "featured": true } = 主推那件（任何语言）' }),
   ),
-  compare: Type.Optional(Type.Union([Type.Literal("previous_period"), Type.Literal("counterpart")], { description: "和上一期比，或和对照口径（counterpart）比" })),
+  compare: Type.Optional(
+    Type.Union([Type.Literal("previous_period"), Type.Literal("counterpart")], {
+      description:
+        "previous_period 和上一期比：上一期的日期由服务端换算（last_week 的上一期就是上上周），每行带 previous、diff、direction（按天时第 i 天对上一期第 i 天，带 previousDate）。「上周和上上周」这类两期对比写 period: last_week + compare: previous_period，「这周和上周」写 this_week + compare: previous_period（对上周的同几天），不要自己换算上一期的日期再算一次；counterpart 和对照口径比",
+    }),
+  ),
   having: Type.Optional(
     Type.Object(
       { op: Type.Union([Type.Literal(">"), Type.Literal(">="), Type.Literal("<"), Type.Literal("<=")]), value: Type.Number() },
@@ -835,6 +840,13 @@ function futureDaysNote(period: unknown, range: DateRange): string[] {
   const next = addDays(range.to, 1);
   return [zh("{word} isn't over yet: counted only up to {to}; {from}–{end} haven't come yet (not missing). In the card, mark those days as not yet come, and say the same in your answer; don't call them missing or not fetched", { word: period === "this_week" ? "This week" : "This month", to: md(range.to), from: md(next), end: md(natural) })];
 }
+/** 和上一期比（r14）：上一期的日期、每行的涨跌由服务端给，模型照着写，不自己换算日期、逐行口算 */
+function previousNote(res: MetricResult): string {
+  return zh(
+    "Compared with the previous period {from} to {to} (dates worked out by the server; state them in your answer and card subtitle). Each row has previous{day}, diff and direction (up / down / flat; flat = within 5%); for the total: previous.total, previous.diff, previous.direction. Say what went up or down only from direction, don't compare the numbers yourself. In the card, reference value and previous of the same row (#/rows/N/value, #/rows/N/previous)",
+    { from: res.previous!.period.from, to: res.previous!.period.to, day: res.grain === "day" ? " (the matching day: previousDate)" : "" },
+  );
+}
 const lastDayOfMonth = (ymd: string): string => {
   const [y, m] = ymd.split("-").map(Number);
   return addDays(m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, "0")}-01`, -1);
@@ -1044,6 +1056,7 @@ export async function metricResult(ctx: Context, rt: OntologyRuntime, params: Me
           ]
         : []),
       ...futureDaysNote(params.period, res.period),
+      ...(params.compare === "previous_period" && res.previous ? [previousNote(res)] : []),
       ...[unscopedOptionNote(rt, res.metric.name, params, o.userText), used && periodApplies(rt, used) ? periodMismatchNote(rt, used, res, periodSourceOf(params.defaultPeriod)) : null].filter((x): x is string => !!x),
       ...(valueRanks ? [zh(valueRanks.thresholdCounts ? "要说「几个满足阈值」、谁最高谁最低时，照 thresholdCounts（matching 是满足声明阈值的个数）和 byValue（已按值从高到低排）数，不要自己估" : "要说「几个在 X 以上 / 以下」、谁最高谁最低时，照 byValue（已按值从高到低排）数，不要自己估")] : []),
       ...(part ? [zh("用户问的是「{metric}」的{which}「{title}」本身：用 part.value（卡片 $ref 写 #/part/value）回答，不要用比率的值，也不要自己去查明细加总", { metric: res.metric.title ?? res.metric.name, which: part.name === "numerator" ? "分子" : "分母", title: part.title })] : []),

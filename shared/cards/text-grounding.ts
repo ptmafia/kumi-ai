@@ -153,7 +153,7 @@ export function headlineNumbers(v: unknown, out: number[] = []): number[] {
   if (!obj(v)) return out;
   const one = (r: unknown) => {
     if (!obj(r)) return;
-    for (const k of ["value", "numerator", "denominator", "previous", "change"]) take(r[k]);
+    for (const k of ["value", "numerator", "denominator", "previous", "change", "diff"]) take(r[k]);
   };
   one(v.total);
   if (obj(v.topTotal)) one(v.topTotal);

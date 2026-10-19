@@ -56,7 +56,8 @@ export function isCurrencyMeasure(rt: OntologyRuntime, m: RuntimeMeasure | null 
 /** 金额写法（与卡片同一个函数） */
 export const moneyText = (v: number, currency: string, locale: Locale = "zh", o: { digits?: number } = {}) => amountText(v, currency, LOCALE_TAG[locale] ?? "zh-CN", o);
 
-type Valued = { value?: number | null; currency?: string; text?: string };
+const signedMoney = (v: number, c: string, locale: Locale) => (v > 0 ? "+" : "") + moneyText(v, c, locale);
+type Valued = { value?: number | null; currency?: string; text?: string; previous?: number | null; previousText?: string; diff?: number; diffText?: string };
 /**
  * 金额类结果给现成的写法 text（和卡片一字不差）：合计、前 N 合计、取全日子的合计、上一期合计；行数不多（≤ 30）时每行也给。
  * 不是金额、或不知道币种时不加。就地改。
@@ -68,11 +69,18 @@ export function addAmountTexts(out: Record<string, unknown>, format: string | un
     const v = x as Valued | undefined;
     const c = v?.currency ?? cur;
     if (v && typeof v.value === "number" && Number.isFinite(v.value) && c) v.text = moneyText(v.value, c, locale);
+    // 和上一期对比的行：上一期与差值也给现成写法（差值带正负号）
+    if (v && typeof v.previous === "number" && Number.isFinite(v.previous) && c) v.previousText = moneyText(v.previous, c, locale);
+    if (v && typeof v.diff === "number" && Number.isFinite(v.diff) && c) v.diffText = signedMoney(v.diff, c, locale);
   };
   put(out.total);
   put(out.topTotal);
   put(out.completeTotal);
   put((out.previous as { total?: unknown } | undefined)?.total);
+  // 合计的差值在 previous 上（previous.diff）：写法也放那里
+  const prev = out.previous as (Valued & { total?: Valued }) | undefined;
+  const pc = prev?.total?.currency ?? cur;
+  if (prev && typeof prev.diff === "number" && Number.isFinite(prev.diff) && pc) prev.diffText = signedMoney(prev.diff, pc, locale);
   for (const t of Array.isArray(out.totals) ? out.totals : []) put(t);
   const rows = Array.isArray(out.rows) ? out.rows : [];
   if (rows.length <= 30) for (const r of rows) put(r);

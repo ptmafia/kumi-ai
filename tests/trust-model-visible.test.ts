@@ -736,7 +736,8 @@ test("两期逐行对比：出表格卡片时结果里写逐行对比的事实�
     const r = await app.request(`/sessions/${s.body.id}/runs`, "POST", { input: "上周和本周前三天每天的花费对比" });
     const done = await app.waitRun(r.body.runId);
     assert.equal(done.status, "completed", JSON.stringify(done));
-    assert.match(cardResult, /逐行对比（「上周」对「本周」，相差 5% 以内算持平）：高于的有 周一、周三；低于的有 周二/);
+    // 主语写明、按后一期比前一期（r14）
+    assert.match(cardResult, /逐行对比（相差 5% 以内算持平）：「本周」比「上周」高的：周二；「本周」比「上周」低的：周一、周三/);
     const reminder = seenUser.find((x) => /contradict the card's row-by-row comparison/.test(x));
     assert.ok(reminder, "补了一轮重写");
     assert.match(reminder!, /"周一、周二、周三都低于上周" — actually: 周二 实际更高/);

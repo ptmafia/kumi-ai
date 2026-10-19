@@ -170,7 +170,7 @@ test("拒绝审批时返回 block 并带上理由，理由落库", async () => {
   await decideApproval(ctx, pending.id, false, "参数不对");
   const r = await p;
 
-  assert.equal(r?.block?.reason, "参数不对", "block.reason 应带上拒绝理由");
+  assert.match(r?.block?.reason ?? "", /^用户拒绝了本次工具调用[\s\S]*「参数不对」[\s\S]*没有执行/, "block.reason 写明是用户拒绝、带上拒绝理由（pause-no-action）");
 
   const row = (await actionsOfRun(runId))[0] as any;
   assert.equal(row.status, "rejected");
@@ -814,7 +814,7 @@ test("跨实例：另一实例把行改成 rejected，本进程钩子在轮询�
     const row = await waitForAwaitingApproval(runId);
     await updateRows("actions", { id: row.id }, { status: "rejected", decidedBy: "u_other_instance", reason: "别处拒绝", updatedAt: now() });
     const r = await pending;
-    assert.equal(r?.block?.reason, "别处拒绝");
+    assert.match(r?.block?.reason ?? "", /^用户拒绝了本次工具调用[\s\S]*「别处拒绝」/);
   } finally {
     _setApprovalPollMsForTests(undefined);
   }
@@ -986,7 +986,7 @@ test("稳定性 S4：用户拒绝后同一次运行里同工具、同参数（�
   const p1 = hook.handler({ lane: "main", runId, toolCallId: "rej-1", toolName: "pause_campaign", args: { campaign: "品牌词 B", platform: "google_ads" } }, chordContext);
   const first = await waitForAwaitingApproval(runId);
   await decideApproval(ctx, first.id, false, "先别停");
-  assert.equal((await p1)?.block?.reason, "先别停");
+  assert.match((await p1)?.block?.reason ?? "", /^用户拒绝了本次工具调用[\s\S]*「先别停」/);
   const r2 = await Promise.race([
     hook.handler({ lane: "main", runId, toolCallId: "rej-2", toolName: "pause_campaign", args: { platform: "google_ads", campaign: " 品牌词 B " } }, chordContext),
     new Promise((r) => setTimeout(() => r("hung"), 2000)),
@@ -1067,7 +1067,7 @@ test("AI-4：沙箱内自动（这个工具平时不用确认）时，必须确�
   const ev = (await eventsOfRun(runId, "approval_required")).map((e) => JSON.parse(e.data)).find((d) => d.actionId === pending.id);
   assert.equal(ev.alwaysAsk, true, "确认卡不给「以后自动执行」");
   await decideApproval(ctx, pending.id, false, "不装");
-  assert.equal((await p)?.block?.reason, "不装");
+  assert.match((await p)?.block?.reason ?? "", /^用户拒绝了本次工具调用[\s\S]*「不装」/);
 });
 
 test("AI-4：Solo 下必须确认的调用也不自动放行（平时不用确认 / 要确认两种都一样）", { timeout: 8000 }, async () => {
@@ -1090,7 +1090,7 @@ test("AI-4：免确认名单里的工具遇到必须确认的调用也出卡；�
   const p = forcedHook(agent, true, "系统级安装每次都要确认").handler({ lane: "main", runId, toolCallId: "tc_forced_grant", toolName: "bash", args: { command: "apt-get install x" } }, chordContext);
   const pending = await waitForAwaitingApproval(runId);
   await decideApproval(ctx, pending.id, false, "no");
-  assert.equal((await p)?.block?.reason, "no");
+  assert.match((await p)?.block?.reason ?? "", /^用户拒绝了本次工具调用[\s\S]*「no」/);
 
   const runId2 = id("run");
   await makeRun(runId2);
@@ -1119,5 +1119,5 @@ test("AI-4：真实的沙箱工具登记——Agent 没开 sandboxConfirm（沙�
   const pending = await waitForAwaitingApproval(runId);
   assert.equal(pending.toolCallId, "tc_apt");
   await decideApproval(ctx, pending.id, false, "不装");
-  assert.equal((await p)?.block?.reason, "不装");
+  assert.match((await p)?.block?.reason ?? "", /^用户拒绝了本次工具调用[\s\S]*「不装」/);
 });

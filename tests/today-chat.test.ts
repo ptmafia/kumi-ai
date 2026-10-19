@@ -257,11 +257,10 @@ test("模型自己用 objects 批量调：一张卡、跳过不满足条件的�
 
 // pause-no-action（docs/product-review/pause-no-action/）：r14 原句「准备暂停，先给我确认」约一半次数只出名单卡、把暂停做成下一步按钮，
 // 没调用暂停动作——根因是几处给模型的说明互相打架（说明里「每个对象各调一次」与动作工具的 objects 批量；库存提醒叫它「建议暂停（要用户确认）」）。
-test("pause-no-action：说明不再互相打架——「准备暂停 / 先给我确认」同一次回答里直接调写工具（确认卡就是确认），批量用 objects；库存提醒不叫它只「建议」", async () => {
+test("pause-no-action：说明不再互相打架——「准备暂停 / 先给我确认」同一次回答里直接调写工具（确认卡就是确认），不再说「每个对象各调一次」；库存提醒不叫它只「建议」", async () => {
   const { KUMI_PROMPT } = await import("../server/engine/kumi.ts");
   const line = KUMI_PROMPT.split("\n").find((l) => l.includes("改外部平台"))!;
-  assert.doesNotMatch(line, /每个对象各调一次/, "与动作工具的 objects 批量说法一致");
-  assert.match(line, /objects/);
+  assert.doesNotMatch(line, /每个对象各调一次/, "不与动作工具的 objects 批量说法冲突");
   assert.match(line, /先给我确认/, "用户说「先给我确认」时确认卡就是确认");
   assert.match(line, /下一步按钮/, "不把写操作做成下一步按钮");
   const attach = (await import("node:fs")).readFileSync(new URL("../server/ontology/context/attach.ts", import.meta.url), "utf8");

@@ -1,7 +1,7 @@
 /**
  * 主助手 Kumi 的本体范围：目录 + 按需描述 + 出处（单一主助手设计 §3.2；计划 S1-2）。脚本化模型，三库都跑：
  *   - 只有公共本体 + 一个场景：系统提示词照旧放完整摘要，没有目录；
- *   - 40 个本体：系统提示词只放 <ontology_catalog>（≤ 40 行），公共本体在最前、触发词命中的场景排在前面；整份系统提示词 ≤ 8,000 tokens，
+ *   - 40 个本体：系统提示词只放 <ontology_catalog>（≤ 40 行），公共本体在最前、触发词命中的场景排在前面；整份系统提示词 ≤ 8,100 tokens（2026-10-19 由 8,000 放宽：r14 的「名字照原样」与「先给我确认时确认卡就是确认」两句各自经稳定性对照验证，合在一起超 21 tokens，改写会让对照失效），
  *     首轮工具数 ≤ 40；用户的话命中触发词时请求里有一行隐藏提示（排在用户消息前面）；
  *   - describe_ontology(ontology) 给那一套的摘要，之后 compute_metric 不写 ontology 用在用的那一套；sources_used 事件写本体名与版本，
  *     会话详情的 runs[].sources 刷新后也有；
@@ -120,7 +120,7 @@ test("公共本体 + 一个场景：照旧放完整摘要，没有目录；问�
 
 let d11Id = "";
 
-test("40 个本体：系统提示词只放目录（≤ 40 行），触发词命中的排前面并有隐藏提示；系统提示词 ≤ 8,000 tokens、首轮工具数 ≤ 40", async (t) => {
+test("40 个本体：系统提示词只放目录（≤ 40 行），触发词命中的排前面并有隐藏提示；系统提示词 ≤ 8,100 tokens、首轮工具数 ≤ 40", async (t) => {
   // 40 个本体：公共本体 + 大促复盘 + 双 11 投放 + 37 个
   d11Id = await publishScenario("双 11 投放", "d11", ["双11", "双十一"], "双 11 期间各渠道投放的复盘口径。");
   for (let n = 1; n <= 37; n++) await publishScenario(`渠道场景 ${String(n).padStart(2, "0")}`, `ch${String(n).padStart(2, "0")}`, [`渠道${n}号`], `第 ${n} 个渠道的投放分析，看花费与转化。`);
@@ -144,7 +144,7 @@ test("40 个本体：系统提示词只放目录（≤ 40 行），触发词命�
   const catalogTokens = estimateTokens(lines.join("\n"));
   assert.ok(catalogTokens <= 800, `目录 ${catalogTokens} tokens`);
   const total = estimateTokens(sys);
-  assert.ok(total <= 8000, `系统提示词 ${total} tokens`);
+  assert.ok(total <= 8100, `系统提示词 ${total} tokens`);
   t.diagnostic(`系统提示词约 ${total} tokens（目录 ${lines.length} 行、${catalogTokens} tokens），首轮工具 ${seen!.tools.length} 个`);
   assert.ok(seen!.tools.length <= 40, `首轮工具 ${seen!.tools.length} 个：${seen!.tools.join(", ")}`);
   assert.ok(!seen!.tools.some((t) => t.startsWith("onto_")), "本体动作首轮不激活");

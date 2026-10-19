@@ -19,6 +19,7 @@ show_card({
   "note": "CPA 环比上升 32%，主要来自 Meta", // ≤ 300，可选
   "compare": { "from": "2026-09-24", "to": "2026-09-30" }, // 可选：对比的是哪段时间，副标题后面由界面写「对比 9/24–9/30」
   "limit": 3, "limitQuote": "最差的 3 个",            // 可选：用户要几个（Top N）与用户原话
+  "lang": "es",                                        // 可选：卡片文字的语言（回答的语言，BCP 47）；列名整个是本体中文叫法的按它换叫法
   "highlights": [ … ]                                  // 可选：要强调的说法（结构见 §3「结构声明」，核对在 WP7）
 })
 ```
@@ -63,7 +64,7 @@ show_card({
 | `email` | `{ fromName, fromAddress, subject, preheader?, html?, text?, recipients?: Value, sendAt?, unsubscribeUrl? }` | 发件人、主题、预览文本；HTML 在无脚本沙箱里，外部图片点「显示图片」才加载；HTML / 纯文本、桌面 / 手机 |
 | `channel_post` | `{ platform, account, avatar?, text, media?, link?, scheduledAt? }` | 其他社媒的通用帖子 |
 
-列名 / 系列名 / 指标项按界面语言：整个就是本体里的中文叫法（模型照抄了「花费」）时，`show_card` 给人看的卡片（`details`）换成本体发布后生成的界面语言叫法（WP17 `termDict`，没有时用内置词表；英文句首大写），界面是中文、或名字只是含着叫法（「上周转化价值」）的不动；给模型的结果文字不变（`shared/cards/localize-labels.ts`，真实复测 r14）。
+列名 / 系列名 / 指标项按界面语言：整个就是本体里的中文叫法（模型照抄了「花费」）时，`show_card` 给人看的卡片（`details`）换成本体发布后生成的界面语言叫法（WP17 `termDict`，没有时用内置词表；英文句首大写），界面是中文、或名字只是含着叫法（「上周转化价值」）的不动；给模型的结果文字不变（`shared/cards/localize-labels.ts`，真实复测 r14）。模型在 `show_card` 里声明了卡片的语言（`lang`，回答的语言）时按它换，不看界面语言（真实复测 r15：中文界面下西语提问，排名卡列名是「广告活动 / 转化价值 / 花费」）；没声明照旧按发起人的界面语言。卡片下方的说明（`note`）和标题、副标题一样按说法核对外露（r15 日语说明里写了对象编号）。
 
 `cta` 取 Meta 的枚举：`LEARN_MORE`、`SHOP_NOW`、`SIGN_UP`、`SUBSCRIBE`、`CONTACT_US`、`DOWNLOAD`、`BOOK_TRAVEL`、`GET_OFFER`、`GET_QUOTE`、`APPLY_NOW`、`ORDER_NOW`、`WATCH_MORE`、`SEND_MESSAGE`、`NO_BUTTON`；按钮文字按界面语言显示，广告正文原样。
 
@@ -117,7 +118,7 @@ Value 有三种写法：
 | `limit`、`limitQuote` | 卡片 | 列出的个数（表格 / 图表的行，不含合计行；指标卡的项）等于 `limit`，引用的排名结果本来不到 N 行时等于结果行数。`limitQuote`（可选）按 `verifyQuote` 核对是不是本会话用户说过的话、写了阿拉伯数字时其中有没有 N，**只记在 span 上、不退回**（稳定性对照里模型常写成译文或改写，退回只多一轮；`limitQuoteProblem`） |
 | `highlights[]` | 卡片 | `{ rows, column?, relation: highest\|lowest\|above\|below\|equal\|increase\|decrease\|only, against?: { rows?, column?, value? } }`；WP5 只定义结构、随卡片保存（`ResolvedCard.highlights`），对照数据的核对在 WP7 |
 
-引用 `compute_metric` 带对比期的结果时（`compare: "previous_period"`，结果里的 `previous: { period, total }`、按天时每行的 `previous`），`#/previous/…` 与 `/rows/N/previous` 按对比期认：期间是 `previous.period`，行的日期按在期间里的位置对过去。`data` 里写了卡片级的 `compare` / `limit` / `limitQuote` / `highlights` 时自动挪到外层（`prepareCardArgs`）；声明写法不对不退回：期间写成字符串的能认（含两个 YYYY-MM-DD）就改成 `{ from, to }`、认不出（「last_week」「上周」）就去掉，`_date` 不是日期、`_role` 不是 total 的去掉。按日期分组的结果，`group.date` 不当对象名去比对行名（行名写「10-05（周一）」不算挂错对象，日期按 `_date` 核对）。问题一次全部退回，英文、一行一项：`Declared fields need fixing:` / `- data.columns[1].period (missing): …` / `- data.rows[0].lastweek (mismatch): Row 0 is 2026-10-05, but … Use rows/0 (…)`，结尾写「用同一个标题重发」。编号抄成相邻调用的自动对正（`ref-align.ts`）按列声明的 `period` 与 `field`（指标名）筛候选。
+和上一期比、任一期没取全时（真实复测 r15 tw1），结果里整期的 `previous.diff / change / direction` 不给（`previous.incomplete`），上一期对位那天没取全的行 `previous` 为 null、带 `previousIncomplete`：卡片引用这些格子算「没取全」（界面写「只取到一部分 / 没取到」），不算「没有出处」（`resolve.ts` 的 `gapAt`）。引用 `compute_metric` 带对比期的结果时（`compare: "previous_period"`，结果里的 `previous: { period, total }`、按天时每行的 `previous`），`#/previous/…` 与 `/rows/N/previous` 按对比期认：期间是 `previous.period`，行的日期按在期间里的位置对过去。`data` 里写了卡片级的 `compare` / `limit` / `limitQuote` / `highlights` 时自动挪到外层（`prepareCardArgs`）；声明写法不对不退回：期间写成字符串的能认（含两个 YYYY-MM-DD）就改成 `{ from, to }`、认不出（「last_week」「上周」）就去掉，`_date` 不是日期、`_role` 不是 total 的去掉。按日期分组的结果，`group.date` 不当对象名去比对行名（行名写「10-05（周一）」不算挂错对象，日期按 `_date` 核对）。问题一次全部退回，英文、一行一项：`Declared fields need fixing:` / `- data.columns[1].period (missing): …` / `- data.rows[0].lastweek (mismatch): Row 0 is 2026-10-05, but … Use rows/0 (…)`，结尾写「用同一个标题重发」。编号抄成相邻调用的自动对正（`ref-align.ts`）按列声明的 `period` 与 `field`（指标名）筛候选。
 
 ### 数据文件与纯文本怎么当出处
 
@@ -415,7 +416,7 @@ Agent 的「交互卡片」开着（默认）时自动带上五个内置技能�
 **回复语言交给模型，服务端不猜**（fix/reply-language，2026-10-17）。原先服务端按字符判断用户的语言（有假名是日文、有汉字是中文、有拉丁字母是英文），再在系统提示词与每次请求末尾写「用户在用 X」——西语 / 德语 / 法语 / 葡语 / 越南语 / 印尼语都被判成英文、被明确要求用英文回答（「¿Cuánto gasté ayer en Meta?」得到英文回答）；带品牌名的韩语（「Shopify 매출 알려줘」）被判成英文；纯韩语 / 泰语退回界面语言（中文界面就用中文答）。我们没法确定用户用的是什么语言，所以不再猜：
 
 - durable 的 `beforeRequest` 钩子（`server/engine/durable/prompt.ts`，文字在 `server/engine/language-reminder.ts`）在系统提示词**最前面**加一节语言无关的英文规则（`LANGUAGE_RULE`）：「## Reply language」——始终用用户最近一条消息的语言回答，从第一句起、调用工具前的那句也算；混合语言时用句子骨架（语法、虚词）的那种语言，借来的词不算（商品、品牌、平台、指标、活动名和 ROAS、campaign 这类术语都不决定语言；规则里举了「上周 ROAS worst 的 3 个 campaign 是哪些」是中文、「先週の ad spend は？」是日文）；用户明确要求某种语言时照办；最近一条看不出语言（只有数字、名字或附件）时沿用对话里一直用的语言；系统加进消息的块（引用、附件、提示这些 XML 标签块、括号里的说明、「(Reminder:」开头的提醒）和下面的说明、技能、工具、数据都不是用户的话，它们的语言不决定回复语言。
-- 每次请求模型前（包括一条消息之后的第一次请求），把同一句语言无关的短提醒（`LANGUAGE_REMINDER`：「(Reminder: reply in the language of the user's latest message from the first line, even before a tool call.)」）追加到上下文最后一条消息（用户消息或工具结果）末尾。只改这次请求，不进会话记录。不管用户写的是哪种语言、带了什么块，系统提示词与提醒逐字相同（同一天提示缓存照样命中）。
+- 每次请求模型前（包括一条消息之后的第一次请求），把同一句语言无关的短提醒（`LANGUAGE_REMINDER`：「(Reminder: reply in the language of the user's latest message from the first line, even before a tool call.)」）追加到上下文最后一条消息（用户消息或工具结果）末尾。只改这次请求，不进会话记录。不管用户写的是哪种语言，系统提示词与提醒逐字相同（同一天提示缓存照样命中）。用户这条消息里带着系统附上的块（附件 `<attachments>`、引用 `<references>`……）时，提醒后面附上用户自己打的那几句（`languageReminderFor`，和续轮提醒同一个 `withLanguageAnchor` 写法）：真实复测 r15 中文问一份韩语客户表，附件内容随消息内联、韩文比中文多，整段答成了韩语。只看有没有系统的块，不判断是什么语言。
 - 回复语言**不限于界面的中英日三种**：界面语言只决定服务端渲染给人看的文字（见下）。现在没有「回答语言」这项设置；以后加了，按设置写进规则。
 - 历史：第三轮真实模型走查（2026-10-09）deepseek 调用工具前写的那句（回复的第一句）换了语言，所以规则与提醒都点明「调用工具前的那句说明也算」；第五轮系统提示词里没有回复语言规则、技能目录框架是英文，第一句跟着英文走了，所以规则放在系统提示词最前面，技能目录用 Kumi 自己的框架（`server/engine/skills-resources.ts` 的 `SKILL_DIRECTORY_FRAME`，与 Agent 指令同为中文；不再按猜测的语言换掉）。
 - 同一节后面是**今天的日期**（第五轮：提问卡里的日期默认成了 2025 年，今天是 2026 年）：「## Today\nToday is Friday, October 9, 2026 (2026-10-09); the user's time zone is Asia/Shanghai. ……」，英文写（给模型看，不随用户语言变）。日期取服务器时钟，时区取浏览器每个请求带的 `x-time-zone`（IANA 名，记在运行注册表、子 Agent 沿用），没有或不认识时用服务器时区。

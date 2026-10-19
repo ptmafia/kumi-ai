@@ -333,6 +333,7 @@ const cardSpecSchema = z
     compare: isoRange.optional(),
     limit: z.number().int().min(1).max(MAX_TABLE_ROWS).optional(),
     limitQuote: s(200).min(1).optional(),
+    lang: s(20).optional(),
     highlights: z.array(highlight).max(8).optional(),
   })
   .strict();

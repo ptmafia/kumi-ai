@@ -79,6 +79,8 @@ export async function kumiTurnHintBody(runId: string, text: string): Promise<str
     const memories = await memoryEntriesFor(tc, rec.agent);
     const defs = memoryDefinitions(memories, userText);
     if (defs.length) parts.push(memoryDefinitionHint(defs, tc.ontology));
+    // 记下这次提示里给了哪几条记忆原文：回答照抄原文（「（用户已定口径：…）」，真实复测 r15）算外露（server/engine/quality/checks/leak.ts）
+    rec.hintedMemories = defs.length ? defs.map((d) => d.memory) : undefined;
     // 记忆里声明为写数要求的（单位、小数位）：回答里的数照它写（门槛 H03-3；与这句话怎么问无关）
     const formats = memoryFormatRules(memories, userText);
     if (formats.length) parts.push(memoryFormatHint(formats));
@@ -344,7 +346,7 @@ export function memoryDefinitionHint(defs: { term: string; memory: string; names
       // 定义的每个说法都对（真实复测 r14：西语「ventas」不是任何指标的叫法，别名「sales」才是「订单金额」的同义词，冲突提示没出）
       const same = rt ? conflictingMetrics(rt, d.names?.length ? d.names : [d.term]) : [];
       const conflict = same.length
-        ? `本体里的${same.map((m) => `「${m.title}」（${m.description || "没有业务说明"}）`).join("、")}和这个定义不一定一样：不要直接拿它当答案。回答第一句写明按记忆里的定义（${d.memory}）；按定义算不出来、只能给本体口径的数时，第一句就说清「这是本体口径（…），不是你说的…」，再说两者差在哪、怎么按你的定义补。只能给本体口径的数时照常用 show_card 出卡，卡片标题写本体口径的名字，不要写成用户定义的说法。`
+        ? `本体里的${same.map((m) => `「${m.title}」（${m.description || "没有业务说明"}）`).join("、")}和这个定义不一定一样：不要直接拿它当答案。回答第一句写明按记忆里的这个定义（用自己的话写给用户，不照抄记忆原文）；按定义算不出来、只能给本体口径的数时，第一句就说清「这是本体口径（…），不是你说的…」，再说两者差在哪、怎么按你的定义补。只能给本体口径的数时照常用 show_card 出卡，卡片标题写本体口径的名字，不要写成用户定义的说法。`
         : "";
       return `用户的记忆里定义过「${d.term}」：「${d.memory}」。这一条按这个定义回答：能按它算就按它算（例如用 query_objects / compute_metric 按定义里的条件筛）；本体里同名指标的口径不一样、按定义算不了时，照实说明两者的差别，回答里写出记忆里的这个定义，不要只按本体口径答。${conflict}`;
     })

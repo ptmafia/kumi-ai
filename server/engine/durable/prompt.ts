@@ -40,7 +40,7 @@ import { hiddenOwnerHook } from "./hidden-owner.ts";
 import { ontologyCatalog, ontologySummary } from "../../ontology/summary.ts";
 import { personalMemoryPrompt } from "../../memory/inject.ts";
 import { NO_ONE_TO_ANSWER_PROMPT } from "../interactive.ts";
-import { appendToLastMessage, LANGUAGE_REMINDER, systemPreamble } from "../language-reminder.ts";
+import { appendToLastMessage, languageReminderFor, systemPreamble } from "../language-reminder.ts";
 import { resource, type Context } from "../../store.ts";
 import { isKumiConfig, kumiDelegateDirectory } from "../../../shared/assistant.ts";
 import { buildModeSectionText } from "../build-modes.ts";
@@ -287,7 +287,7 @@ export function kumiLanguageHook(sessionId: string, now: () => Date = () => new 
       try {
         const rec = currentRun(sessionId, api.conversationId);
         const withPreamble = withSystemPreamble(request.messages, systemPreamble(now(), rec?.timeZone));
-        return { messages: appendRequestTail(withPreamble, LANGUAGE_REMINDER) };
+        return { messages: appendRequestTail(withPreamble, languageReminderFor(rec?.tc.userText)) };
       } catch (e) {
         warn("回复语言提醒生成失败，本轮不加", e);
         return undefined;

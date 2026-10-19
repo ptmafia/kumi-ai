@@ -36,7 +36,21 @@ export const leakCheck: QualityCheck = {
   via: "rule",
   needsWrapUp: true,
   run: (x) => {
-    const words = implementationLeaks(humanText(x.answer), { tools: x.tools, names: ontologyNames(x.rec), question: x.question, technical: technicalBuild(x.rec), answer: true });
-    return words.length ? { kind: "leak", content: leakReminder(NOTE_LANG, words), detail: { words: words.length } } : null;
+    const text = humanText(x.answer);
+    const words = implementationLeaks(text, { tools: x.tools, names: ontologyNames(x.rec), question: x.question, technical: technicalBuild(x.rec), answer: true });
+    // 隐藏提示里给模型看的记忆原文被整段照抄进回答（真实复测 r15：「（用户已定口径：Meta购买转化按全渠道购买…）」出现两次）：和照抄的说明同一种重写
+    const notes = copiedNotes(text, x.rec.hintedMemories ?? []);
+    const all = [...new Set([...notes, ...words])];
+    return all.length ? { kind: "leak", content: leakReminder(NOTE_LANG, all, notes), detail: { words: all.length } } : null;
   },
 };
+
+/** 回答里整段原样出现的系统附注（去掉首尾空白与句末标点后比；太短的不算，免得把一个词当成照抄） */
+export function copiedNotes(answer: string, notes: readonly string[]): string[] {
+  const squash = (t: string) => t.replace(/\s+/g, "");
+  const hay = squash(answer);
+  return notes.filter((n) => {
+    const core = squash(n).replace(/[。．.!！?？;；]+$/u, "");
+    return [...core].length >= 12 && hay.includes(core);
+  });
+}

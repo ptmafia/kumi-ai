@@ -72,8 +72,9 @@ const DATA_KEYS = new Set(["rows", "points", "values", "data", "series_data"]);
 const PREVIEW_TYPES = new Set(["meta_ad", "google_ad", "email", "channel_post"]);
 
 /** 卡片上给人看的文字：标题、副标题按说法核对；data 里名字类的键按说法，其余文字格按数据的值 */
-export function cardTexts(spec: { type: string; title?: string; subtitle?: string; data?: unknown }): GuardText[] {
-  const out: GuardText[] = [{ text: spec.title }, { text: spec.subtitle }];
+export function cardTexts(spec: { type: string; title?: string; subtitle?: string; note?: string; data?: unknown }): GuardText[] {
+  // 卡片下方的说明（note）也是给人看的（真实复测 r15 日语：说明里写「キャンペーンID oa3sbgdpi3wtwn5lv6vs6 で特定」）
+  const out: GuardText[] = [{ text: spec.title }, { text: spec.subtitle }, { text: spec.note }];
   if (PREVIEW_TYPES.has(spec.type)) return out;
   // 表格的行（rows）、图表的点（points / values）里是数据的值：键名是列名，「name」列里可能就是用户的活动名，一律按数据的值核对
   const walk = (v: unknown, key: string, depth: number, data: boolean) => {

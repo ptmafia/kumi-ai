@@ -868,3 +868,40 @@ test("懂你：排除了没有转化的活动——不按回答的字眼强制�
     invalidateLiveCache(ws);
   }
 });
+
+// r15 修复后复测 p7-zero：点「看 44 个没有转化价值的广告活动」后，模型用 sample: "all" + limit 100 按值从高到低取，没有转化价值的排在最后、
+// 几乎都被截掉；再拿另一次花费排名拼卡，花费列大多是「—」。结果里写明还有几个没列出来、怎么一次取到它们（升序 + limit = 个数，花费就是分母）
+test("r15-5：sample: \"all\" 从高到低取、没有转化价值的被 limit 截掉 → 说明写明还差几个、按升序 limit N 取；升序取到它们时花费是每行的分母", async () => {
+  const saved = { campaigns: [...fake.meta.campaigns], insights: [...fake.meta.insights] };
+  try {
+    const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(Date.now() - 7 * 86_400_000));
+    const add = (id: string, name: string, spend: number, value: number) => {
+      fake.meta.campaigns.push({ id, name, status: "ACTIVE" } as never);
+      fake.meta.insights.push({ campaign_id: id, campaign_name: name, date_start: day, spend: String(spend), account_currency: "CNY", action_values: value ? [{ action_type: "omni_purchase", value: String(value) }] : [] } as never);
+    };
+    add("23850000000971", "有转化 甲", 500, 1000);
+    add("23850000000972", "有转化 乙", 400, 400);
+    add("23850000000973", "有转化 丙", 300, 900);
+    add("23850000000974", "有转化 丁", 350, 1400);
+    add("23850000000975", "没转化 戊", 600, 0);
+    add("23850000000976", "没转化 己", 450, 0);
+    invalidateLiveCache(ws);
+    const input = "把刚才排名时没比的、没有转化价值的 2 个广告活动列出来";
+    // r15 原文的参数形状：sample all + sampleQuote 写整句 + limit（不写 order，按值从高到低）
+    const r15 = { metric: "ROAS（平台口径）", period: "last_week", groupBy: ["campaign"], sample: "all", sampleQuote: input, limit: 3 };
+    const desc = jsonOf((await runScript(input, [() => ({ name: "compute_metric", args: r15 })])).seen[0].content);
+    assert.ok(!(desc.rows as any[]).some((r) => r.numerator === 0), "从高到低的前 3 个里没有它们");
+    const note = (desc.answerNotes as string[]).find((n) => /have 花费 but no 转化价值/.test(n));
+    assert.ok(note, JSON.stringify(desc.answerNotes));
+    assert.match(note!, /^2 广告活动/);
+    assert.match(note!, /order "asc" and limit 2/);
+    invalidateLiveCache(ws);
+    const asc = jsonOf((await runScript(input, [() => ({ name: "compute_metric", args: { ...r15, order: "asc", limit: 2 } })])).seen[0].content);
+    assert.deepEqual((asc.rows as any[]).map((r) => [String(r.group.campaign?.title), r.numerator, r.denominator]).sort(), [["没转化 己", 0, 450], ["没转化 戊", 0, 600]]);
+    assert.ok(!(asc.answerNotes as string[]).some((n) => /have 花费 but no/.test(n)), "都列出来了就不再提");
+  } finally {
+    fake.meta.campaigns.splice(0, Infinity, ...saved.campaigns);
+    fake.meta.insights.splice(0, Infinity, ...saved.insights);
+    invalidateLiveCache(ws);
+  }
+});

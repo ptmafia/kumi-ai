@@ -42,6 +42,12 @@ const ROW_PTR = /^\/rows\/(\d+)(?:\/|$)/;
 const VALUE_PTR = /^\/rows\/\d+\/value$/;
 /** 对比上一期的值（compare: previous_period 的结果里 previous 这一项） */
 const PREVIOUS_PTR = /\/previous(?:\/|$)/;
+/** 整期对比的差值 / 涨跌（previous.diff / change / direction） */
+// i18n-ignore：JSON 指针里结果的对比字段名（结构：没命中就按「没有出处」标）
+const PREVIOUS_CMP_PTR = /^\/previous\/(?:diff|change|direction)$/;
+/** 一行里和上一期比的那几项 */
+// i18n-ignore：同上（结构）。没命中的后果同上
+const ROW_PREVIOUS_PTR = /^\/rows\/\d+\/(?:previous|diff|change|direction)$/;
 
 const NUMERIC_COLUMNS = new Set(["number", "currency", "percent"]);
 
@@ -182,10 +188,16 @@ export function resolveCard(spec: CardSpec, lookup: SourceLookup, opts: { knownU
   };
   /** 结果第 N 行没取全（incomplete）：返回是哪种 */
   const gapAt = (stepId: string, pointer: string): "partial" | "missing" | undefined => {
+    // 和上一期比、任一期没取全（真实复测 r15 tw1）：整期的差值 / 涨跌不给，引用到它是「没取全」，不是「没有出处」
+    if (PREVIOUS_CMP_PTR.test(pointer)) {
+      const doc = used.has(stepId) ? docOf(used.get(stepId)!) : undefined;
+      return isObject(doc) && isObject(doc.previous) && doc.previous.incomplete === true ? "partial" : undefined;
+    }
     const m = ROW_PTR.exec(pointer);
     const s = m ? used.get(stepId) : undefined;
     const row = s ? getPointer(docOf(s), `/rows/${m![1]}`) : undefined;
-    const inc = isObject(row) ? row.incomplete : undefined;
+    // 上一期对位的那天没取全：这一行的上一期值、差值、涨跌
+    const inc = isObject(row) ? (ROW_PREVIOUS_PTR.test(pointer) && row.previousIncomplete ? row.previousIncomplete : row.incomplete) : undefined;
     return inc === "partial" || inc === "missing" ? inc : undefined;
   };
 

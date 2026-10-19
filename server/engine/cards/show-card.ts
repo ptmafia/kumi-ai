@@ -122,6 +122,7 @@ const params = Type.Object({
   compare: Type.Optional(Type.Object({ from: Type.String(), to: Type.String() }, { description: "The period this card compares against (YYYY-MM-DD), copied from that computation's period. The card writes \"vs …\" itself" })),
   limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 200, description: "How many items the user asked for (top / worst N): the card must show exactly this many rows (total rows excluded)" })),
   limitQuote: Type.Optional(Type.String({ maxLength: 200, description: "The user's exact words for N, copied in their language" })),
+  lang: Type.Optional(Type.String({ maxLength: 20, description: "Language the card's text is in, i.e. your reply's language (BCP 47, e.g. \"es\", \"ko\"). Column names that are the ontology's Chinese names are shown in this language" })),
   highlights: Type.Optional(Type.Array(Type.Unknown(), { maxItems: 8, description: "Optional: { rows: [row indexes], column?, relation: highest|lowest|above|below|equal|increase|decrease|only, against?: { rows?, column?, value? } }" })),
 });
 
@@ -299,7 +300,7 @@ export function showCardTool(): KumiTool<ToolContext, typeof params, CardDetails
         const labels = unverifiedLabels(card, v.unverified);
         if (labels.length) flagged.set(toolContext.runId, { title: card.title, labels });
       } else if (prev) flagged.delete(toolContext.runId);
-      return { content: [{ type: "text", text: parts.join("；") }], details: { kind: "card", v: 1, card: await uiLabels(toolContext, card), verification } };
+      return { content: [{ type: "text", text: parts.join("；") }], details: { kind: "card", v: 1, card: await uiLabels(toolContext, card, parsed.spec.lang), verification } };
     },
   };
 }
@@ -328,6 +329,15 @@ function plainCardLabels(spec: { title: string; subtitle?: string; data: Record<
   if (d.x && typeof d.x === "object") d.x.label = plain(d.x.label);
 }
 
+/** 声明的卡片语言 → 词表用的语言代码（「es-MX」→「es」；写得不像语言代码的不认） */
+function cardLang(v: string | undefined): string | null {
+  const base = String(v ?? "").trim().toLowerCase().split(/[-_]/)[0];
+  return /^[a-z]{2,3}$/.test(base) ? base : null;
+}
+
+/** 测试用 */
+export const cardLabelLangForTests = cardLang;
+
 /** 表格的列键（列名写成列键就是露了字段名；#32 只认已知的名字） */
 function columnKeys(data: unknown): string[] {
   const cols = (data as { columns?: { key?: unknown }[] } | null | undefined)?.columns;
@@ -338,11 +348,12 @@ function columnKeys(data: unknown): string[] {
  * 给人看的卡片（details）里，列名 / 系列名 / 指标项整个是本体中文叫法的，按界面语言换成本体生成的叫法（真实复测 r14 P1-1，
  * shared/cards/localize-labels.ts）。界面语言按发起人（basisLang），不猜提问的语言；给模型的结果文字不变。出错照原样
  */
-async function uiLabels(tc: ToolContext, card: ResolvedCard): Promise<ResolvedCard> {
+async function uiLabels(tc: ToolContext, card: ResolvedCard, declared?: string): Promise<ResolvedCard> {
   if (!tc.ontology || (card.type !== "table" && card.type !== "chart" && card.type !== "kpi")) return card;
   try {
     const { basisLang } = await import("../../ontology/basis.ts");
-    const lang = await basisLang(tc);
+    // 模型声明了卡片的语言就按它（真实复测 r15：中文界面下西语提问，卡片列名是本体的中文「广告活动 / 转化价值 / 花费」）；没声明按发起人的界面语言
+    const lang = cardLang(declared) ?? (await basisLang(tc));
     if (lang === "zh") return card;
     const { termDict } = await import("../../ontology/name-labels.ts");
     return localizeCardLabels(card, lang, termDict(tc.ontology, lang));

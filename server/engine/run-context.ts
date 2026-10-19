@@ -16,6 +16,8 @@ export type RunRecord = {
   tc: ToolContext;
   /** 用户问到、工作空间里还没接入的平台（隐藏提示算出，门槛 C02）：回答下面固定写一行「X 的数据还没接入」并给「连接 X / 上传表格」 */
   missingPlatforms?: string[];
+  /** 这次运行的隐藏提示里给模型看的记忆原文（按记忆里的定义回答，server/engine/intent-hints.ts）：回答照抄原文算外露 */
+  hintedMemories?: string[];
   /** 这次运行发过的「连接 X / 上传表格」（connect_offer 事件；server/engine/connect-first.ts 合并用） */
   connectOffer?: import("../../shared/connect-first.ts").ConnectOfferInfo;
   sessionId: string;

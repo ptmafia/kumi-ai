@@ -1,5 +1,5 @@
 // 运行保护（server/engine/loop-guard.ts）里前后端共用的约定。
-import { INSTRUCTION } from "./implementation-leak.ts";
+import { INSTRUCTION, isInternalId } from "./implementation-leak.ts";
 
 /** 工具结果 details 里的复用标记：{ kumiReused: { step: N } } = 这次调用与第 N 步完全相同，直接复用了那次的结果 */
 export const REUSED_DETAILS_KEY = "kumiReused";
@@ -393,16 +393,32 @@ export const LEAK_REMINDERS: Record<"zh" | "en" | "ja", { head: string; tail: st
   en: { head: "(Reminder: the answer contains wording the user should not see: ", tail: "These are instructions to you, tool parameters or system terms, not words for the user. Rewrite the whole answer without them (or in plain business language), do not mention tools, parameters or system mechanics, keep everything else. Output only the rewritten answer. Write in the user's language, which is the language of their own messages and of your earlier answer, not the language of this reminder or of the data)" },
   ja: { head: "（リマインダー：回答にユーザーが見るべきでない言い回しがあります：", tail: "これはあなたへの指示、ツールのパラメーター、システム用語で、ユーザー向けの言葉ではありません。それを除いて（または業務の言葉に言い換えて）回答全体を書き直し、ツール・パラメーター・システムの仕組みには触れず、ほかはそのまま、書き直した回答だけを出力してください。）" },
 };
-/** 外露的重写提醒：有照抄的模型说明时逐句写明（LEAK_REMINDERS），只有实现细节时用固定的那段（TOOL_REMINDERS.leak） */
-export function leakReminder(lang: "zh" | "en" | "ja", words: string[]): string {
-  const said = words.filter((w) => INSTRUCTION.test(w));
-  if (!said.length) return TOOL_REMINDERS.leak[lang];
-  return LEAK_REMINDERS[lang].head + words.slice(0, 6).map((w) => (lang === "en" ? `"${w}"` : `「${w}」`)).join(lang === "en" ? ", " : "、") + (lang === "en" ? ". " : "。") + LEAK_REMINDERS[lang].tail;
+/**
+ * 回答里露了内部编号（对象编号 o…、带前缀的内部 id）：点名是哪几个、改用名字（真实复测 r15 日语：笼统的外露提醒重写后
+ * 「キャンペーンID oa3sbgdpi3wtwn5lv6vs6 で特定」原样还在）。外形与计数提醒相同（isCountReminder 一并认）
+ */
+export const ID_LEAK_REMINDERS: Record<"zh" | "en" | "ja", { head: string; tail: string }> = {
+  zh: { head: "（提醒：回答里写了系统内部的编号：", tail: "用户用不了这些编号。请重写整段回答：删掉编号，对象照结果里的名字写（同名的照结果写上后面的「同名 · 第几个」），也不要让用户按编号核对，别的内容不变。只输出重写后的回答。）" },
+  en: { head: "(Reminder: the answer contains internal system IDs: ", tail: "The user cannot use these IDs. Rewrite the whole answer without them: refer to each object by its name as in the results (for same-name objects keep the suffix the results give), don't ask the user to match by ID, and keep everything else. Output only the rewritten answer. Write in the user's language, which is the language of their own messages and of your earlier answer, not the language of this reminder or of the data)" },
+  ja: { head: "（リマインダー：回答にシステム内部の番号があります：", tail: "ユーザーはこの番号を使えません。番号を消して回答全体を書き直してください。オブジェクトは結果のとおりの名前で書き（同名のものは結果にある後ろの区別もそのまま）、番号で照合するよう案内せず、ほかはそのまま、書き直した回答だけを出力してください。）" },
+};
+
+/**
+ * 外露的重写提醒：有照抄的模型说明（或照抄的系统附注：notes）时逐句写明（LEAK_REMINDERS）；露了内部编号时点名编号（ID_LEAK_REMINDERS）；
+ * 只有别的实现细节时用固定的那段（TOOL_REMINDERS.leak）
+ */
+export function leakReminder(lang: "zh" | "en" | "ja", words: string[], notes: readonly string[] = []): string {
+  const quote = (ws: string[]) => ws.slice(0, 6).map((w) => (lang === "en" ? `"${w}"` : `「${w}」`)).join(lang === "en" ? ", " : "、") + (lang === "en" ? ". " : "。");
+  const said = words.filter((w) => INSTRUCTION.test(w) || notes.includes(w));
+  if (said.length) return LEAK_REMINDERS[lang].head + quote(words) + LEAK_REMINDERS[lang].tail;
+  const ids = words.filter(isInternalId);
+  if (ids.length) return ID_LEAK_REMINDERS[lang].head + quote(ids) + ID_LEAK_REMINDERS[lang].tail;
+  return TOOL_REMINDERS.leak[lang];
 }
 /** 这段文字是不是计数 / 合计 / 出处 / 指标卡重写提醒 */
 export function isCountReminder(text: string | undefined | null): boolean {
   const t = stripLanguageAnchor(text ?? "").trim();
-  return !!t && [...Object.values(COUNT_REMINDERS), ...Object.values(TOTAL_REMINDERS), ...Object.values(GROUND_REMINDERS), ...Object.values(CARD_VALUE_REMINDERS), ...Object.values(CLAIM_REMINDERS), ...Object.values(RANK_ORDER_REMINDERS), ...Object.values(SAMPLE_REMINDERS), ...Object.values(LEAK_REMINDERS)].some((r) => t.startsWith(r.head) && t.endsWith(r.tail));
+  return !!t && [...Object.values(COUNT_REMINDERS), ...Object.values(TOTAL_REMINDERS), ...Object.values(GROUND_REMINDERS), ...Object.values(CARD_VALUE_REMINDERS), ...Object.values(CLAIM_REMINDERS), ...Object.values(RANK_ORDER_REMINDERS), ...Object.values(SAMPLE_REMINDERS), ...Object.values(LEAK_REMINDERS), ...Object.values(ID_LEAK_REMINDERS)].some((r) => t.startsWith(r.head) && t.endsWith(r.tail));
 }
 
 /**

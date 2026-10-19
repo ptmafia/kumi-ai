@@ -25,7 +25,7 @@ import { namedPlatforms, platformOfIntent, type PlatformName } from "../../share
 import { platformStatus, platformStatusLine } from "./platform-status.ts";
 import { submitIntent, type IntentNow } from "./decide/submit.ts";
 import type { SessionBuildKind } from "../../shared/types.ts";
-import { TODAY_TOOL, todayHint, todayPlanOf } from "./today-answer.ts";
+import { TODAY_TOOL, TODAY_TOOL_LABEL, todayHint, todayPlanOf } from "./today-answer.ts";
 import { memoryDefinitionHits, memoryFormatEntries, type MemoryEntry, type MemoryStructure } from "../../shared/personal-memory.ts";
 
 const ASK_TITLE: Record<TermLang, string> = { zh: "先确认一下", en: "A quick check first", ja: "先に確認させてください" };
@@ -169,7 +169,16 @@ export async function kumiTurnHintBody(runId: string, text: string): Promise<str
   const sub = kumi && tc.labels.has(SUBTASK_TOOL) ? kinds.subtask : null;
   parts.push(...intentHintsByPriority({ build, automation: plan.automation, subtask: sub ? subtaskIntentHint(sub) : null }));
   // 问今天有什么要注意（意图判断判出 today；中英日的固定问法已经由系统先代答了 today_brief，上面直接返回）：先看首页同一份
-  if (kumi && kinds.today && tc.labels.has(TODAY_TOOL)) parts.push(TODAY_INTENT_HINT);
+  if (kumi && kinds.today) {
+    // 首轮工具满了时 today_brief 撤下过（server/engine/tools.ts）：判出「问今天」就在第一次请求前装上
+    if (!tc.labels.has(TODAY_TOOL) && tc.todayDeferred && rec.durable?.addTools) {
+      await rec.durable.addTools([tc.todayDeferred]).then(
+        () => tc.labels.set(TODAY_TOOL, TODAY_TOOL_LABEL),
+        (e) => console.warn("[intent-hints] today_brief 没装上：" + (e instanceof Error ? e.message : String(e))),
+      );
+    }
+    if (tc.labels.has(TODAY_TOOL)) parts.push(TODAY_INTENT_HINT);
+  }
   // 单指标问数的快速通道：头两轮由系统代答（server/engine/fast-answer.ts），说明一下、接着直接写简短说明
   const fastPlan = fastPlanOf(runId);
   if (fastPlan) parts.push(fastHint(fastPlan));

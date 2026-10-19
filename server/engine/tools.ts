@@ -309,6 +309,8 @@ export type ToolContext = {
   pickOntology?: boolean;
   /** 提交时那一批判断（server/engine/decide/submit.ts 发起；ontology_pick / intent / route，get(k) 取结果） */
   decisions?: import("./decide/index.ts").SubmitDecisions;
+  /** 首轮工具满了时撤下的 today_brief（意图判断判出「问今天」时再装上，server/engine/intent-hints.ts） */
+  todayDeferred?: KumiTool<ToolContext>;
   /**
    * 工具名 -> 这次调用是否必须由人确认（本体动作的 approval.when，server/ontology/action-tools.ts）：返回说明（非空）时，
    * 自动运行（Solo）与 autoApprove 免确认名单都不放行（server/engine/approval.ts 的 forcedFor）。未登记 = 不强制。
@@ -3479,14 +3481,16 @@ export async function compileAllTools(
   // 工具总数超过安全上限（shared/mcp-tools.ts）时 MCP 工具改为按需加载：加 load_mcp_tools，MCP 工具留在工具表里但首轮不激活。
   // 主助手 Kumi 一律按需加载 MCP 工具与集成动作（单一主助手设计 §3.5）
   let out = deferMcpTools(tc, tools, mcpMeta, check, isKumiConfig(tc.effectiveCfg) ? { force: true } : {});
-  // today_brief 一直提供（WP13），但首轮工具数有上限（单一主助手设计：Kumi 首轮 ≤ 40）：已经满了、这句话又不是「今天」的快路时这一次先撤它
+  // today_brief 一直提供（WP13），但首轮工具数有上限（单一主助手设计：Kumi 首轮 ≤ 40）：已经满了、这句话又不是「今天」的快路时这一次先撤出首轮，
+  // 留在 tc.todayDeferred——意图判断判出「问今天」时隐藏提示那一步再装上（server/engine/intent-hints.ts，第一次请求之前，任何语言都一样）
   {
     const { TODAY_OPTIONAL } = await import("./today-answer.ts");
     const { initialActiveTools } = await import("./deferred-tools.ts");
-    if (out.some((t) => (t as unknown as Record<symbol, boolean>)[TODAY_OPTIONAL]) && initialActiveTools(out, tc).length > KUMI_FIRST_ROUND_TOOLS)
-    {
-      out = out.filter((t) => !(t as unknown as Record<symbol, boolean>)[TODAY_OPTIONAL]);
+    const today = out.find((t) => (t as unknown as Record<symbol, boolean>)[TODAY_OPTIONAL]);
+    if (today && initialActiveTools(out, tc).length > firstRoundTools()) {
+      out = out.filter((t) => t !== today);
       tc.labels.delete("today_brief");
+      tc.todayDeferred = withJsonArgs([today])[0];
     }
   }
   // 运行保护：判定为重复的只读调用直接返回之前的结果（server/engine/loop-guard.ts）
@@ -3501,6 +3505,12 @@ export async function compileAllTools(
  */
 /** Kumi 首轮工具数的上限（单一主助手设计 §10：40 个本体、10 个集成时首轮 ≤ 40） */
 export const KUMI_FIRST_ROUND_TOOLS = 40;
+let firstRoundLimit = KUMI_FIRST_ROUND_TOOLS;
+const firstRoundTools = () => firstRoundLimit;
+/** 测试用：改首轮上限（null 复原） */
+export function _setFirstRoundToolsForTests(n: number | null): void {
+  firstRoundLimit = n ?? KUMI_FIRST_ROUND_TOOLS;
+}
 
 export async function applyBuildTools(tc: ToolContext): Promise<boolean> {
   const d = runOf(tc.runId)?.durable;

@@ -171,3 +171,18 @@ test("意图判断关着：没有强提示，但工具都在（today_brief、sta
     delete process.env.KUMI_DECIDE_INTENT;
   }
 });
+
+test("首轮工具满了：today_brief 先撤出首轮；意图判断判出「问今天」时第一次请求前装上（审计 #89；单一主助手设计首轮 ≤ 40）", async () => {
+  const { _setFirstRoundToolsForTests } = await import("../server/engine/tools.ts");
+  _setFirstRoundToolsForTests(5);
+  try {
+    const plain = await say("Erstelle einen Bericht über die Kampagnen");
+    assert.ok(!plain.tools.includes("today_brief"), "首轮满了、不是问今天：撤下");
+    intent.set("Was ist heute wichtig?", { today: 0.92 });
+    const t = await say("Was ist heute wichtig?");
+    assert.ok(t.tools.includes("today_brief"), `判出问今天：装上（${t.tools.join(",")}）`);
+    assert.match(t.hint, /先调用 today_brief/);
+  } finally {
+    _setFirstRoundToolsForTests(null);
+  }
+});

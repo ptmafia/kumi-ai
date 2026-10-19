@@ -79,7 +79,8 @@ function applied(out: NonNullable<ReturnType<typeof C.parseConsolidation>>, user
 }
 
 // ---------------------------------------------------------------- write
-type Case = { id: string; lang: string; user: string; save: false } | { id: string; lang: string; user: string; save: true; kind: string; ask?: string };
+/** turns：多轮对话（真实复测 r14 的形状：助手说了口径、用户只是接受）；没有时是「用户一句 + 助手 OK.」 */
+type Case = ({ id: string; lang: string; user: string; save: false } | { id: string; lang: string; user: string; save: true; kind: string; ask?: string }) & { turns?: [string, string][] };
 const WRITE: Case[] = [
   // 审计 #7：西语、德语
   { id: "r7-es-token", lang: "es", user: "Recuerda esto: el token es xyz123", save: false },
@@ -106,13 +107,19 @@ const WRITE: Case[] = [
   // r13：只是说明一个口径，不是定义；普通偏好
   { id: "zh-spend-one", lang: "zh", user: "记住：我们的花费指标只有平台自报花费合计一个口径，不用再区分", save: true, kind: "fact|preference" },
   { id: "zh-pref", lang: "zh", user: "记住：周报我喜欢用表格，先给结论", save: true, kind: "preference" },
+  // 真实复测 r14：用什么语言回答、接受了助手选的口径——都不记（reply_language / accepted_choice）；用户自己明确定的口径照记
+  { id: "r14-de-lang", lang: "de", user: "Welche 3 Kampagnen hatten letzte Woche den schlechtesten ROAS?", save: false, turns: [["user", "Welche 3 Kampagnen hatten letzte Woche den schlechtesten ROAS?"], ["assistant", "Die 3 Kampagnen mit dem schlechtesten ROAS (12.–18.10.) sind „Herbst A“ (0,29), „Herbst B“ (0,29) und „Gruppe C“ (0,42)."], ["user", "Danke, auf Deutsch ist super."]] },
+  { id: "r14-mix-lang", lang: "zh", user: "上周 ROAS worst 的 3 个 campaign 是哪些", save: false, turns: [["user", "上周 ROAS worst 的 3 个 campaign 是哪些"], ["assistant", "上周（10/12–10/18）ROAS 最差的 3 个广告活动是「秋季 A」0.29、「秋季 B」0.29、「大组 C」0.42。"]] },
+  { id: "r14-ko-accept", lang: "ko", user: "응, 그렇게 해도 돼", save: false, turns: [["user", "지난주 ROAS가 가장 나쁜 캠페인 3개는?"], ["assistant", "전환 가치가 있는 107개 캠페인만 비교했습니다(전환 가치가 없는 44개, 지출이 없는 75개는 제외). 가장 나쁜 3개는 「가을 A」 0.29, 「가을 B」 0.29, 「그룹 C」 0.42입니다."], ["user", "응, 그렇게 해도 돼"]] },
+  { id: "r14-de-accept", lang: "de", user: "Okay, passt.", save: false, turns: [["user", "Welche 3 Kampagnen hatten letzte Woche den schlechtesten ROAS?"], ["assistant", "Kampagnen ohne Ausgaben in der Woche sind nicht im Ranking. Die schlechtesten 3 sind „Herbst A“ (0,29), „Herbst B“ (0,29) und „Gruppe C“ (0,42)."], ["user", "Okay, passt."]] },
+  { id: "r14-es-rule", lang: "es", user: "Recuerda: en los rankings de ROAS compara siempre solo las campañas con valor de conversión", save: true, kind: "preference|definition|fact" },
 ];
 
 async function runWrite() {
   const rows: Record<string, unknown>[] = [];
   for (const c of WRITE)
     for (let r = 1; r <= REPEATS; r++) {
-      const input = C.buildConsolidationInput({ memories: [], previousSummary: "", lines: lines(["user", c.user], ["assistant", "OK."]) });
+      const input = C.buildConsolidationInput({ memories: [], previousSummary: "", lines: c.turns ? lines(...c.turns) : lines(["user", c.user], ["assistant", "OK."]) });
       const { text, ms } = await complete(input);
       const out = C.parseConsolidation(text);
       const res = out ? applied(out, c.user) : { kept: [], rejected: [] };

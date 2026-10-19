@@ -195,7 +195,7 @@ test("类型名写成短名（「bestellung」，提议是「filialen2.bestellun
   assert.equal(t.description, PROPOSED(full).description);
 });
 
-// ── 4. 缺说明：退回精确到条目与字段；同一原因第二次服务端按定义写上（待完善），确认卡上标出 ──
+// ── 4. 缺说明：退回精确到条目与字段 ──
 
 const metricNoDesc = () => ({ op: "add", kind: "metric", name: "budget_avg", value: { title: "平均预算", type: "simple", measure: "budget_sum", dimensions: [], grains: ["day"], timezone: "Asia/Shanghai", perspective: "ours", format: "currency", currency: "CNY" } });
 
@@ -209,22 +209,3 @@ test("缺说明的退回写到条目与字段：changes[i].value.description，�
   assert.doesNotMatch(text, /缺 description/, "同一处不在结构问题里重复");
 });
 
-test("同一批缺说明第二次提交：服务端按定义写上说明并标成待完善（确认卡 autoDescribed），能存；换一个会话仍先退回", async () => {
-  const first = await planChangeSet(owner, { changes: [metricNoDesc()] }, { sessionId: "s_desc_2" });
-  assert.equal(first.ok, false);
-  const second = await planChangeSet(owner, { changes: [metricNoDesc()] }, { sessionId: "s_desc_2" });
-  assert.equal(second.ok, true, (second as { refusal?: string }).refusal);
-  const items = (second as any).data.groups.flatMap((g: any) => g.items);
-  const it = items.find((i: any) => i.name === "budget_avg");
-  assert.equal(it.autoDescribed, true);
-  assert.ok(it.edit?.description, "确认卡上能改这句说明");
-  assert.ok((second as any).filled.some((x: string) => /budget_avg/.test(x) && /auto/i.test(x)));
-  const m = (second as any).target.after.metrics.find((x: any) => x.name === "budget_avg");
-  assert.match(m.description, /平均预算 = 营销活动的预算合计/);
-  // 保存（执行时同一会话再算一次，结果一样）
-  await saveChangeSet(owner, { changes: [metricNoDesc()] }, { by: owner.userId, via: "assistant", sessionId: "s_desc_2" });
-  const saved = ontologyData(await getOntology(owner, "core")).draft.metrics.find((x: any) => x.name === "budget_avg") as any;
-  assert.match(saved.description, /平均预算 = 营销活动的预算合计/);
-  const other = await planChangeSet(owner, { changes: [{ ...metricNoDesc(), name: "budget_avg2" }] }, { sessionId: "s_desc_3" });
-  assert.equal(other.ok, false);
-});

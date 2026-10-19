@@ -1896,8 +1896,6 @@ const dict: Record<string, string> = {
   "同步并保存平台数据还没开放，这个类型先按实时查询": "Syncing and storing platform data isn't available yet; this type is queried live for now",
   "同意保存": "Consent to store",
   "退回意见：{comment}": "Feedback: {comment}",
-  "每个{type}记下的「{prop}」": "The “{prop}” recorded for each {type}",
-  "说明是按定义自动写的草稿，点「修改」可以写得更贴切": "This description is a draft written from the definition — use Edit to make it more precise",
   "已自动加上按「{name}」拆": "Also broken down by {name} (added automatically)",
   "不自动加按「{name}」拆": "Not broken down by {name}",
   "新建场景本体「{name}」": "Create scenario ontology “{name}”",

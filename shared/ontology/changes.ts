@@ -463,8 +463,6 @@ export type ChangeItem = {
   under?: string;
   /** 指标：服务端自动加上的「按单个对象拆」维度（off = 用户在确认卡上取消了，参数 noAutoDimensions） */
   autoDimensions?: { name: string; title: string; off?: true }[];
-  /** 确认卡：业务说明是服务端按定义自动写的（同一条缺说明第二次提交时，fix/save-ontology-robust），卡上标出、可以改 */
-  autoDescribed?: true;
   /**
    * 数据包设置（values.*，服务端按数据包补上）：label / impact / words 是 msg 源文案，界面用业务名，技术名（key、原值）收进技术细节；
    * default = 原来没填、运行时按的默认值；unchanged = 写的就是默认值，数字不变

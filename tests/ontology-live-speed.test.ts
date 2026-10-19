@@ -302,10 +302,11 @@ test("不完整的结果不缓存：到时限截断后再问会重新取", async
   fake.delayMs.meta = 400;
   const a = await computeMetric(ctx, rt, { metric: "spend", period: W7, filters: { platform: "meta" } });
   assert.equal(a.truncated, true);
-  const n = insightCalls().length;
-  await computeMetric(ctx, rt, { metric: "spend", period: W7, filters: { platform: "meta" } });
-  assert.ok(insightCalls().length > n, "重新取");
-  await new Promise((r) => setTimeout(r, 450)); // 等假平台把被放弃的慢请求处理完（它记的在途数不受 reset 影响）
+  // 到时限的平台调用不中止、接着跑完（r15，tests/live-call-join-r15.test.ts）：等它们跑完，平台也变快了
+  await new Promise((r) => setTimeout(r, 450));
+  fake.delayMs.meta = 0;
+  const b = await computeMetric(ctx, rt, { metric: "spend", period: W7, filters: { platform: "meta" } });
+  assert.equal(b.truncated, false, "截断的结果没进缓存：再问取全");
 });
 
 test("含今天的查询缓存得更短（默认 60 秒，可配）：过期后重新取", async () => {

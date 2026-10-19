@@ -137,6 +137,8 @@ export type WorkLayout = {
   answerIds: string[];
   /** 最终回答的全文（复制、加入评估集用） */
   answerMarkdown: string;
+  /** 最终回答里声明的下一步按钮（{{next:…}}，按顺序去重，最多 3 个） */
+  answerNext: string[];
   /** 运行结束时目标仍没达成的步骤（发布应用最后一次仍失败）：正文末尾一条克制的说明；运行中、运行出错 / 被停止时为空 */
   unresolved: Step[];
   /** 这一轮失败的步骤后来怎样了（没有卡片的轮次也给：被退回的提问 / 卡片按它决定显不显示） */
@@ -287,6 +289,8 @@ export function segmentSummary(rows: readonly WorkRow[]): string {
 /**
  * 一轮的布局。ended：这一轮所属的运行已经结束但没正常完成（Transcript 按 runs 给出）；interrupted / 错误项 / 停止提示从条目里找。
  */
+const nextOf = (texts: readonly TurnItem[]): string[] => [...new Set(texts.flatMap((i) => (i.type === "text" ? (i.next ?? []) : [])))].slice(0, 3);
+
 export function workLayout(turn: Turn, ended?: "failed" | "stopped" | "limited"): WorkLayout {
   const items = turn.items;
   const lastFetch = items.reduce((at, i, k) => (isFetchSteps(i) ? k : at), -1);
@@ -297,7 +301,7 @@ export function workLayout(turn: Turn, ended?: "failed" | "stopped" | "limited")
   const plainAnswer = (): WorkLayout => {
     // 没有取数：全部文字都是回答（卡片前的结论 + 卡片后的说明），操作行挂在最后一段
     const texts = turn.running ? [] : items.filter((i): i is Extract<TurnItem, { type: "text" }> => i.type === "text" && !i.streaming);
-    return { card: null, segments: [], pending: false, body: groupSuperseded(items), answerIds: texts.map((i) => i.id), answerMarkdown: texts.map((i) => i.markdown).join("\n\n"), unresolved, outcomes };
+    return { card: null, segments: [], pending: false, body: groupSuperseded(items), answerIds: texts.map((i) => i.id), answerMarkdown: texts.map((i) => i.markdown).join("\n\n"), answerNext: nextOf(texts), unresolved, outcomes };
   };
   if (lastFetch < 0) return plainAnswer();
 
@@ -483,6 +487,7 @@ export function workLayout(turn: Turn, ended?: "failed" | "stopped" | "limited")
     body,
     answerIds: running ? [] : answer.map((i) => i.id),
     answerMarkdown: running ? "" : answer.map((i) => i.markdown).join("\n\n"),
+    answerNext: running ? [] : nextOf(answer),
     unresolved,
     outcomes,
   };

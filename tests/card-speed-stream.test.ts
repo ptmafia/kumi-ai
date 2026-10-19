@@ -9,6 +9,7 @@ import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { setupTestDb, teardownTestDb, stopInflightRuns } from "./helpers/db.ts";
 import { startApp, startScriptedModel, type ScriptInput } from "./helpers/scripted-model.ts";
+import { waitUntil } from "./helpers/load.ts";
 
 await setupTestDb("card-speed-stream");
 const model = await startScriptedModel();
@@ -49,25 +50,48 @@ const table = (sid: string, extra: Record<string, unknown> = {}) => ({
   sources: [{ stepId: sid }],
 });
 
-async function run(input: string) {
+/** 这次运行目前写进 events 表的事件 */
+const eventsOf = async (runId: string) => (await repo(Events).find({ where: { workspaceId: app.workspace, runId }, order: { id: "ASC" } })).map((e) => ({ type: e.type, data: JSON.parse(e.data) }));
+
+async function run(input: string, during?: (runId: string) => Promise<void>) {
   const s = await app.request("/sessions", "POST", { agentId: agent.id });
   const r = await app.request(`/sessions/${s.body.id}/runs`, "POST", { input });
   assert.equal(r.status, 201, r.text);
+  if (during) await during(r.body.runId);
   const done = await app.waitRun(r.body.runId);
   const events = await repo(Events).find({ where: { workspaceId: app.workspace, runId: r.body.runId }, order: { id: "ASC" } });
   return { runId: r.body.runId, run: done, events: events.map((e) => ({ type: e.type, data: JSON.parse(e.data) })) };
 }
 
 test("参数流式生成时先发骨架（标题、列名、行名，不带数字），再有卡片；firstCardVisibleMs 不晚于 firstCardMs", async () => {
+  // 参数流到一半停下，等界面已经收到骨架（events 表里有 card_partial）再接着流：「卡片出来之前先看到骨架、骨架随参数长出来」按事件放行，
+  // 不靠负载下不稳的墙钟间隔（main 全量 pg 下偶发只合成一次骨架）
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
   script = (i) => {
     if (!i.toolResults.length) return { calls: [{ id: "call_m", name: metricsTool(i.tools), args: { period: "7d" } }] };
     if (i.toolResults.length === 1) {
       const sid = /^\[step:(s\d+)\]/.exec(i.toolResults[0].content)![1];
-      return { text: "按设备看：", calls: [{ id: "call_card", name: "show_card", args: table(sid), argsChunks: 40, argsDelayMs: 40 }] };
+      return { text: "按设备看：", calls: [{ id: "call_card", name: "show_card", args: table(sid), argsChunks: 40, argsDelayMs: 10, pause: { after: 14, until: gate } }] };
     }
     return { text: "手机的转化率掉得多。" };
   };
-  const { runId, run: done, events } = await run("按设备看转化率");
+  let early: any[] = [];
+  const { runId, run: done, events } = await run("按设备看转化率", async (id) => {
+    try {
+      early = await waitUntil(async () => {
+        const evs = await eventsOf(id);
+        return evs.some((e) => e.type === "card_partial") ? evs : undefined;
+      }, "参数流到一半时的骨架事件");
+    } finally {
+      release();
+    }
+  });
+  // 停着的时候：骨架已经发出、卡片还没有（参数没写完），骨架里只有标题这些、没有数字
+  assert.ok(!early.some((e) => e.type === "message_saved" && e.data.role === "toolResult" && e.data.data?.toolName === "show_card"), "参数没写完时没有卡片");
+  const half = early.filter((e) => e.type === "card_partial").at(-1)!;
+  assert.equal(half.data.card.title, "设备对比");
+  assert.ok((half.data.card.rows?.length ?? 0) < 2, `参数流到一半时行还没齐：${JSON.stringify(half.data.card.rows)}`);
   assert.equal(done.status, "completed", done.error);
   const partials = events.filter((e) => e.type === "card_partial");
   assert.ok(partials.length >= 2, `骨架事件：${partials.length}`);
@@ -80,7 +104,7 @@ test("参数流式生成时先发骨架（标题、列名、行名，不带数�
   assert.ok(firstPartial >= 0 && firstPartial < card, "骨架在卡片之前");
   const text = events.findIndex((e) => e.type === "text_delta" && /按设备看/.test(e.data.delta));
   assert.ok(text >= 0 && text < firstPartial, "前面那句话先出来");
-  const span = await repo(Spans).findOne({ where: { workspaceId: app.workspace, runId, name: "kumi.run.speed" } });
+  const span = await waitUntil(() => repo(Spans).findOne({ where: { workspaceId: app.workspace, runId, name: "kumi.run.speed" } }).then((x) => x ?? undefined), "kumi.run.speed span");
   const attrs = JSON.parse(span!.attributes);
   assert.ok(typeof attrs.firstCardVisibleMs === "number" && attrs.firstCardVisibleMs <= attrs.firstCardMs, JSON.stringify(attrs));
 });

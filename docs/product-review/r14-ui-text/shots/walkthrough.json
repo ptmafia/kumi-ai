@@ -1,0 +1,26 @@
+{
+  "shots": [
+    "A-worst3-1440.png",
+    "B-two-weeks-1440.png",
+    "C-kpi-incomplete-1440.png",
+    "A-worst3-390.png",
+    "B-two-weeks-390.png",
+    "C-kpi-incomplete-390.png",
+    "D-en-worst3-1440.png",
+    "D-en-worst3-390.png"
+  ],
+  "notes": [
+    "C 取数 c_sp：truncated=false coverage=null total={\"value\":154720,\"text\":\"US$154,720\"}",
+    "C 取数 c_cv：truncated=false coverage=null total={\"value\":289638.41,\"text\":\"US$289,638\"}",
+    "C 卡片项：[{\"label\":\"花费\",\"value\":154720,\"compare\":{\"value\":141340,\"label\":\"前一个月\",\"period\":{\"from\":\"2026-08-01\",\"to\":\"2026-08-31\"}},\"goodWhen\":\"down\",\"period\":{\"from\":\"2026-09-01\",\"to\":\"2026-09-30\"}},{\"label\":\"转化价值\",\"value\":289638.41,\"compare\":{\"value\":0,\"label\":\"前一个月\",\"period\":{\"from\":\"2026-08-01\",\"to\":\"2026-08-31\"}},\"goodWhen\":\"up\",\"incomplete\":true,\"period\":{\"from\":\"2026-09-01\",\"to\":\"2026-09-30\"}}]",
+    "A 1440：表头 名次 / 广告活动 / 花费 / 转化价值 / ROAS",
+    "B 1440：表头 星期 / 上上周花费 / 上周花费 / 上上周 ROAS / 上周 ROAS",
+    "C 1440：花费 154,720 +9.5% 对比前一个月 141,340 ‖ 转化价值 289,638 没取全，不比涨跌 对比前一个月 0",
+    "A 390：表头 广告活动 / ROAS / 更多",
+    "B 390：表头 星期 / 上上周花费 / 上周花费 / 更多",
+    "C 390：花费 154,720 +9.5% 对比前一个月 141,340 ‖ 转化价值 289,638 没取全，不比涨跌 对比前一个月 0",
+    "D 1440：表头 Rank / Campaign / Spend / Conv. value / ROAS",
+    "D 390：表头 Campaign / ROAS / More"
+  ],
+  "errors": []
+}

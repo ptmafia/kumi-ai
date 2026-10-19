@@ -21,7 +21,7 @@ import type { TrustObject, TrustRecord } from "../../shared/ontology/trust.ts";
 import { SYSTEM_PROPS, type Grain, type MetricDef, type PropertyDef } from "../../shared/ontology/types.ts";
 import { scanRaw } from "../engine/tables/query.ts";
 import { assertPiiQuery, storedQuery } from "./objects.ts";
-import { fetchLive, keysOfOids, liveEngineMaxRows, liveSlowTimeoutMs, partialWarning, ratioPartialWarning, LIVE_PARTIAL_WARNINGS, LIVE_SLOW_WARNING, type LiveCoverage, type LiveSourceError } from "./live.ts";
+import { costLimitedSource, fetchLive, keysOfOids, liveEngineMaxRows, liveSlowTimeoutMs, partialWarning, ratioPartialWarning, LIVE_PARTIAL_WARNINGS, LIVE_SLOW_WARNING, type LiveCoverage, type LiveSourceError } from "./live.ts";
 import { followIds, foreignKeyValues, objectsByIds, peerRecords, LIVE_LOOKUP_MAX, LIVE_STEP_MAX } from "./traverse.ts";
 import { linkedIds } from "./links.ts";
 import { CROSS_TYPE_REASON, MISSING_MEASURE_REASON, STORAGE_REASON, UNMAPPED_REASON } from "./publish.ts";
@@ -240,6 +240,14 @@ export function baseMeasures(rt: OntologyRuntime, m: RuntimeMetric, depth = 0): 
   if (depth > 4) return [null];
   if (m.def.type === "derived") return depsOf(rt, m).flatMap((d) => baseMeasures(rt, d, depth + 1));
   return [m.def.measure, m.def.numerator, m.def.denominator].filter((x): x is string => !!x).map((n) => measureOf(rt, m, n));
+}
+
+/** 指标取数的来源里有按查询成本限流、只能一路一路取的（Shopify）：这类指标的几次取数不同时发（两段对比、同一轮提前取数） */
+export function metricCostLimited(rt: OntologyRuntime, m: RuntimeMetric): boolean {
+  return baseMeasures(rt, m).some((x) => {
+    const t = x ? rt.types.get(x.onType) : undefined;
+    return !x || (t?.origin === "source" && costLimitedSource(t));
+  });
 }
 
 /** 排名合计（topTotal）怎么算：比率指标的乘数；简单指标的度量能不能直接相加（求和 / 计数可以，平均、去重计数、最大最小不行） */
@@ -587,7 +595,8 @@ async function targetValues(
     for (const id of ids) {
       const v = values.get(id)!;
       const tail = tails.get(id);
-      if (tail && v.value && typeof v.value === "object") values.set(id, { ...v, value: { ...v.value, title: `${v.value.title}（${tail}）` } });
+      // 括号按界面语言（英文用半角，中日用全角；真实复测 r14：英文界面也是「（同名 · 第 3 个）」）
+      if (tail && v.value && typeof v.value === "object") values.set(id, { ...v, value: { ...v.value, title: locale === "en" ? `${v.value.title} (${tail})` : `${v.value.title}（${tail}）` } });
     }
   }
   return { values, truncated: got.truncated, failed };
@@ -1514,7 +1523,24 @@ export async function computeMetric(ctx: Context, rt: OntologyRuntime, input: Me
   const filters = seg ? seg.filters(input.filters!) : (input.filters ?? {});
   const locale = input.locale ?? "zh";
   const args = { filters, groupBy, grain, range, tz, signal: input.signal, locale, ...(input.groupsMax ? { groupsMax: input.groupsMax } : {}) };
-  const now = await computeAny(ctx, rt, m, args);
+  // 和上一期比：两段同时取（r14 验收前复测「上个月转化」每个指标两段先后取，订单数 60 + 60 秒）。来源按查询成本限流（Shopify 一路一路取）时
+  // 两段同时取只会互相抢额度、各自取到的更少，照旧先后取。这一期出错时上一期的取数跟着停
+  const prevRange = input.compare === "previous_period" ? previousPeriod(range) : null;
+  let prevRun: { ac: AbortController; p: Promise<Computed> } | null = null;
+  if (prevRange && !metricCostLimited(rt, m)) {
+    const ac = new AbortController();
+    const signal = input.signal ? AbortSignal.any([input.signal, ac.signal]) : ac.signal;
+    const p = computeAny(ctx, rt, m, { ...args, range: prevRange, signal });
+    p.catch(() => undefined);
+    prevRun = { ac, p };
+  }
+  let now: Computed;
+  try {
+    now = await computeAny(ctx, rt, m, args);
+  } catch (e) {
+    prevRun?.ac.abort(e);
+    throw e;
+  }
   if (now.fetched.truncated) markIncompleteRows(now.rows, groupBy, grain, now.fetched.coverage);
   const completeTotal = completeTotalOf(rt, m, now.rows, groupBy, !!now.totals);
   const f = now.fetched;
@@ -1575,9 +1601,8 @@ export async function computeMetric(ctx: Context, rt: OntologyRuntime, input: Me
     ...(f.errors.length ? { sourceErrors: f.errors } : {}),
     ...(f.mode === "live" && f.cacheAgeMs !== undefined ? { dataAgeSeconds: Math.round(f.cacheAgeMs / 1000) } : {}),
   };
-  if (input.compare === "previous_period") {
-    const prevRange = previousPeriod(range);
-    const prev = await computeAny(ctx, rt, m, { ...args, range: prevRange });
+  if (prevRange) {
+    const prev = prevRun ? await prevRun.p : await computeAny(ctx, rt, m, { ...args, range: prevRange });
     const byKey = new Map(prev.rows.map((r) => [groupKey(r.group, r.currency), r.value]));
     const dateless = !groupBy.includes("date");
     if (dateless)

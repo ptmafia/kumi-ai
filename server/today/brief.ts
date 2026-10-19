@@ -2,7 +2,7 @@
  * 对话里复用首页「今天」（乔布斯评审 P0-1 / P0-5 / P1-1，fix/jobs-today）：
  *   - todayBrief：读这个人首页「今天」已经算好的那一份（同一口径、同一数字、同样的句子），给对话用。不从头重算：
  *     还没算过（或一天多没算）时才现算一次（与后台同一个 refreshUser，带时限）；
- *   - todayAskOf：这句话是不是从首页「今天」点进来的那一句（「看看 / 准备暂停「X」提醒的 N 个广告活动」）——按这个人现在的「今天」
+ *   - todayAskOf：这句话是不是从首页「今天」点进来的那一句（「看看 / 准备暂停「X」提醒的 N 个广告活动」、已达成目标的「看看」）——按这个人现在的「今天」
  *     各条生成的按钮句子（中英日）逐字对上才算，找回是哪一条、要做什么；
  *   - 句子与首页同一个 todayView（shared/today.ts），所以首页和对话的说法一字不差。
  * 权限：以这个人自己的身份读（itemsOf 存的就是他自己的检测结果），本体看不到了的不给。
@@ -190,7 +190,8 @@ export async function todayAskOf(ctx: Context, text: string, now = schedulerNow(
   if (!t || t.length > 300 || !ctx.userId) return null;
   const row = await rowOf(ctx);
   for (const item of itemsOf(row?.items)) {
-    if (item.kind !== "rule") continue;
+    // 规则提醒（看看 / 准备暂停）与已达成目标的「看看」带着这一条
+    if (item.kind !== "rule" && item.kind !== "goal") continue;
     for (const locale of LOCALES) {
       const v = todayView(item, { tr: trOf(locale), locale, now });
       for (const a of v.actions) if ("prompt" in a && a.today && a.prompt.trim() === t) return { ...a.today, item };

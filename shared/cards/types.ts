@@ -120,9 +120,25 @@ export type ChannelRule =
 
 // ---- 核对后的卡片（details.card） ----------------------------------------------------------
 
-export type KpiItem = { label: string; value: number | null; unit?: string; compare?: { value: number | null; label: string; period?: IsoRange }; goodWhen?: "up" | "down" } & DeclaredColumn;
+export type KpiItem = {
+  label: string;
+  value: number | null;
+  unit?: string;
+  compare?: { value: number | null; label: string; period?: IsoRange };
+  goodWhen?: "up" | "down";
+  /** 服务端核对时标的：这一项（或它的对比值）引用的计算没取全——界面不显示涨跌方向，改写中性提示（真实复测 r14 P1-8） */
+  incomplete?: true;
+} & DeclaredColumn;
 export type TableColumnType = "text" | "number" | "currency" | "percent" | "date" | "link";
-export type TableColumn = { key: string; label: string; type: TableColumnType; priority?: 1 | 2 | 3; unit?: string } & DeclaredColumn;
+export type TableColumn = {
+  key: string;
+  label: string;
+  type: TableColumnType;
+  priority?: 1 | 2 | 3;
+  unit?: string;
+  /** 服务端核对时标的：这张表要回答的数字列（排名依据那一列；两期对比的一对「前 / 后」列）——窄屏和名称列一起留着，不收进「更多」（真实复测 r14 P1-3） */
+  focus?: true;
+} & DeclaredColumn;
 export type TableRow = Record<string, string | number | null>;
 export type ChartKind = "line" | "bar" | "stacked_bar" | "donut";
 export type CompareItem = { id: string; title: string; body: string; image?: ResolvedImage; meta?: { label: string; value: string }[]; tags?: string[] };

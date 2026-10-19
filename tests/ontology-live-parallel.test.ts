@@ -107,11 +107,11 @@ test(
     assert.equal(out.truncated, true);
     assert.equal(out.coverage.reason, "deadline");
     assert.equal(out.coverage.rows, 300);
-    const note = out.answerNotes.find((n: string) => n.includes("截断") || n.includes("不完整"));
+    const note = out.answerNotes.find((n: string) => n.includes("Truncated") || n.includes("Incomplete"));
     assert.ok(note, "有截断说明");
-    assert.match(note, /平台响应慢/);
-    assert.doesNotMatch(note, /，建议缩小/);
-    assert.match(note, /不要建议用户缩小日期范围或加筛选/);
+    assert.match(note, /the platform was slow/);
+    assert.doesNotMatch(note, /, and suggest narrowing/);
+    assert.match(note, /don't suggest narrowing the date range or adding filters/);
     assert.ok(!out.warnings.some((w: string) => /缩小|加筛选/.test(w)), "给人看的提醒也不叫缩小范围");
     assert.ok(out.warnings.some((w: string) => w.includes("平台响应慢")));
   }),
@@ -123,8 +123,8 @@ test(
     const out: any = await metricResult(ctx, rt, { metric: "platform_roas", period: RANGE, groupBy: ["campaign"] });
     assert.equal(out.truncated, true);
     assert.equal(out.coverage.reason, "rows");
-    const note = out.answerNotes.find((n: string) => n.includes("截断"));
-    assert.match(note, /缩小日期范围或加筛选/);
+    const note = out.answerNotes.find((n: string) => n.includes("Truncated"));
+    assert.match(note, /suggest narrowing the date range or adding filters/);
     delete process.env.ONTOLOGY_LIVE_ENGINE_MAX_ROWS;
     const { liveEngineMaxRows, LIVE_MAX_ROWS } = await import("../server/ontology/live.ts");
     assert.ok(liveEngineMaxRows() > LIVE_MAX_ROWS);

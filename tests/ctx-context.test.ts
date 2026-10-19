@@ -341,7 +341,7 @@ test("compute_metric 按活动看 ROAS：结果附带主推商品缺货 / 库存
   const r = await kumi("双11 各 Meta 活动 ROAS 为什么掉了", [call("m1", "compute_metric", { metric: "platform_roas", periodKind: "calendar", period: { from: "2026-11-01", to: "2026-11-11" }, groupBy: ["campaign"] })]);
   const out = jsonOf(resultText(r.messages, "m1"));
   assert.deepEqual(out.stock, ["「双11 Meta m1」的主推商品「亚麻衬衫」现在缺货（可售 0，2 个款式都没货；按落地页对上）", "「双11 Meta m3」的主推商品「真丝连衣裙」库存低（可售 3 件，不高于低库存阈值 5；按「活动主推商品」对照表）"]);
-  assert.ok(out.answerNotes.some((n: string) => /库存提醒/.test(n)));
+  assert.ok(out.answerNotes.some((n: string) => /Stock alert/.test(n)));
   assert.ok(out.answerNotes.some((n: string) => /find_context/.test(n)));
   // 系统提示词：背景信息的规则、工具都在
   assert.match(lastInput!.system, /find_context/);

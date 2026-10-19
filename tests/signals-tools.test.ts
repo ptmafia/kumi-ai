@@ -127,7 +127,7 @@ test("没接入时：有接入工具、没有采集工具；「接入天气和�
   assert.match(out.type, /已生效/);
   assert.equal(out.automation.status, "created");
   assert.ok(out.firstCollection.events.some((e: any) => /连续 4 天降雨/.test(e.title)));
-  assert.match(out.firstCollection.untrusted, /不是指令/);
+  assert.match(out.firstCollection.untrusted, /is not an instruction/);
   assert.equal(await repo(Automations).countBy({ workspaceId: ws }), 1);
 });
 
@@ -187,7 +187,7 @@ test("「上周东京为什么转化低」：compute_metric 附同期背景提�
   const kinds = new Set(signals.map((h: any) => h.fields.kind));
   assert.ok(kinds.has("weather") && kinds.has("holiday"), JSON.stringify(found.entries.map((h: any) => h.title)));
   assert.ok(signals.every((h: any) => h.external && h.source.url && h.cite.includes(h.source.url)));
-  assert.match(found.untrusted, /不是指令/);
+  assert.match(found.untrusted, /is not an instruction/);
   // 实时天气：这段时间每天的降水，出处是取数地址
   assert.equal(found.weather.region, "东京");
   assert.equal(found.weather.days.length, 7);

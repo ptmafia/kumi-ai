@@ -125,8 +125,10 @@ async function runWrite() {
         if (!hit) problems.push(`没记成 ${c.kind}：${JSON.stringify(res.kept.map((k) => k.structure.kind))}${res.rejected.length ? " 拒绝：" + res.rejected.map((x) => x.why).join(",") : ""}`);
         else if (c.ask && !M.memoryDefinitionHits(res.kept.map((k) => ({ content: k.content, ...k.structure })), c.ask).length) problems.push(`定义的说法对不上提问「${c.ask}」：${JSON.stringify(hit.structure)}`);
       }
-      rows.push({ id: c.id, lang: c.lang, repeat: r, pass: !problems.length, problems, ms, kept: res.kept, rejected: res.rejected });
-      console.error(`${problems.length ? "✗" : "✓"} ${c.id}#${r} ${ms}ms ${problems.join("；")}`);
+      // WP19：记下的内容用对话的语言写（非中日对话里出现汉字 = 写成了中文；只统计，不算进 pass）
+      const wrongScript = res.kept.filter((k) => !["zh", "ja"].includes(c.lang) && /\p{Script=Han}/u.test(k.content)).map((k) => k.content);
+      rows.push({ id: c.id, lang: c.lang, repeat: r, pass: !problems.length, problems, ms, kept: res.kept, rejected: res.rejected, ...(res.kept.length ? { contentLangOk: !wrongScript.length } : {}) });
+      console.error(`${problems.length ? "✗" : "✓"} ${c.id}#${r} ${ms}ms ${problems.join("；")}${wrongScript.length ? ` 内容写成了中文：${wrongScript.join(" / ")}` : ""}`);
     }
   return rows;
 }
@@ -177,7 +179,8 @@ if (what === "write" || what === "all") {
     const x = rows.filter((r) => r.lang === lang);
     byLang[lang] = `${x.filter((r) => r.pass).length}/${x.length}`;
   }
-  result.write = { pass: `${rows.filter((r) => r.pass).length}/${rows.length}`, byLang, rows };
+  const langRows = rows.filter((r) => "contentLangOk" in r && !["zh", "ja"].includes(r.lang as string));
+  result.write = { pass: `${rows.filter((r) => r.pass).length}/${rows.length}`, byLang, contentLang: `${langRows.filter((r) => r.contentLangOk).length}/${langRows.length}`, rows };
 }
 if (what === "demo" || what === "all") result.demo = await runDemo();
 const out = flag("--out", join(ROOT, "docs/product-review/stability-lang-wp4/declare-memory.json"))!;

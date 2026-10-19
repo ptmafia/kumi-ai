@@ -480,7 +480,7 @@ test("真实复测 r5 q4b：回答里有自己加总出来、结果里找不到�
 test("真实复测 r6 q9：resolve_entity 按主推记录（写了链接名）认出一件：说明里写同名可能还有其他颜色，问各颜色 / 加起来时先按名称找全、按商品分组", async () => {
   const { seen } = await runScript("主推那款的库存一共多少件？", [() => ({ name: "resolve_entity", args: { text: "主推商品", featured: true, context: "主推那款的库存一共多少件？" } })]);
   const note = jsonOf(seen[0].content).note as string;
-  assert.match(note, /直接用它的 _oid 算/);
+  assert.match(note, /Compute with its _oid directly/);
   assert.match(note, /同名的可能还有其他几件（例如别的颜色）：用户问「每个颜色 \/ 所有颜色 \/ 每一件 \/ 加起来」时，先用 resolve_entity 按名称「\[Regina Pro\][^」]*」把同名的几件找全，再按「product」分组算/);
 });
 
@@ -555,8 +555,8 @@ test("真实复测 r7 q7：本周只算到今天——说明里写后面几天�
   const v = jsonOf(seen[0].content);
   const notes = (v.answerNotes as string[]).join("\n");
   const sevenDays = Math.round((Date.parse(v.period.to) - Date.parse(v.period.from)) / 86_400_000) + 1 === 7;
-  if (sevenDays) assert.doesNotMatch(notes, /还没到/);
-  else assert.match(notes, /本周还没过完：只算到 \d+\/\d+，\d+\/\d+–\d+\/\d+ 还没到（不是没取到）/);
+  if (sevenDays) assert.doesNotMatch(notes, /haven't come yet/);
+  else assert.match(notes, /This week isn't over yet: counted only up to \d+\/\d+; \d+\/\d+–\d+\/\d+ haven't come yet \(not missing\)/);
 });
 
 // ---------------------------------------------------------------- 真实复测 r8
@@ -572,10 +572,10 @@ test("真实复测 r8 q9：用户要各颜色合计（声明 scope: all_variants
   const oids = await sameNameOids();
   assert.deepEqual(new Set((v.candidates as any[]).map((c) => c._oid)), new Set(oids));
   assert.equal(v.scope, "same_name");
-  assert.match(v.note, /范围是同名的全部 4 件/);
-  assert.match(v.note, /按「product」分组算/);
+  assert.match(v.note, /the scope is all 4 items with this name/);
+  assert.match(v.note, /Group by "product"/);
   for (const o of oids) assert.ok(v.note.includes(o), `说明里有 ${o}`);
-  assert.match(v.note, /不要自己起名/);
+  assert.match(v.note, /don't make up names/);
   assert.ok(details.c0, "details 照旧记了按哪条记录认的");
 });
 
@@ -584,7 +584,7 @@ test("真实复测 r8 q9：按名称找同名几件、声明了各颜色合计�
   const { seen } = await runScript(q, [() => ({ name: "resolve_entity", args: { text: REGINA, type: "product", featured: true, scope: "all_variants", context: q } })]);
   const v = jsonOf(seen[0].content);
   assert.equal(v.scope, "same_name");
-  assert.match(v.note, /范围是同名的全部 4 件/);
+  assert.match(v.note, /the scope is all 4 items with this name/);
   const plain = await runScript("主推那款每个颜色加起来一共多少件？", [() => ({ name: "resolve_entity", args: { text: "主推商品", featured: true, context: "主推那款每个颜色加起来一共多少件？" } })]);
   const pv = jsonOf(plain.seen[0].content);
   assert.equal(pv.scope, undefined);
@@ -683,7 +683,7 @@ test("真实复测 r11 q7：具体日期的结束日在今天之后——截到�
   const v = jsonOf(seen[0].content);
   assert.equal(v.period.to, today);
   assert.equal(details.c0?.period?.clippedFrom, addDays(today, 3));
-  assert.ok((v.answerNotes as string[]).some((n) => /后面的日子还没到、没有数：只算到今天/.test(n)), JSON.stringify(v.answerNotes));
+  assert.ok((v.answerNotes as string[]).some((n) => /the later days haven't come and have no numbers: counted only up to today/.test(n)), JSON.stringify(v.answerNotes));
 });
 
 test("真实复测 r11：「范围」里的筛选值写业务名——平台选项 meta 写成 Meta", async () => {

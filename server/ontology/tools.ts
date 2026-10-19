@@ -120,8 +120,8 @@ export function resolveNote(res: Pick<ResolveResult, "candidates" | "coverage">)
     return zh("没有找到：照实告诉用户没找到，这次已经记下，之后本体会补上。不要自己把它换成别的叫法再查、再给数（例如把「光棍节」当成「双 11」）：觉得可能是某个对象时，先用 ask_user 问用户是不是指它（选项写候选，另有「都不是」），用户确认了再算；也可以请用户换个叫法。本体里根本没有这类数据时按缺数据处理：先说缺什么、怎么补（接入数据或上传表格），再问要不要补");
   if (res.coverage === "full")
     return res.candidates.length > 1
-      ? zh("「{title}」（{type}）就是要找的：直接用它的 _oid，并在回答里说明选的是它；其余 {rest} 个不用管", { title: first.title, type: first.typeTitle, rest: res.candidates.length - 1 })
-      : zh("「{title}」（{type}）就是要找的：直接用它的 _oid，并在回答里说明选的是它", { title: first.title, type: first.typeTitle });
+      ? zh("\"{title}\" ({type}) is the one: use its _oid directly, and say in your answer that you picked it; ignore the other {rest}", { title: first.title, type: first.typeTitle, rest: res.candidates.length - 1 })
+      : zh("\"{title}\" ({type}) is the one: use its _oid directly, and say in your answer that you picked it", { title: first.title, type: first.typeTitle });
   return zh("有 {n} 个候选分不出是哪个：用 ask_user 让用户从前 {max} 个里选一个，不要猜", { n: res.candidates.length, max: Math.min(ASK_CHOICES_MAX, res.candidates.length) });
 }
 
@@ -313,7 +313,7 @@ function liveNotes(r: {
   if (r.truncated && r.reason === "partial") {
     const w = r.failed?.length ? partialWarning(r.failed) : null;
     out.push(
-      zh("{partial}。回答里如实说明结果不全（只算了已取到的部分），不要当成完整数据回答；平台偶尔超时，可以自己再调用一次 {tool} 把缺的补齐；不要建议用户缩小日期范围、分账户取或去改集成", {
+      zh("{partial}. Say plainly in your answer that the result is incomplete (only the fetched part is counted); don't answer as if the data were complete. The platform times out now and then: you can call {tool} once more yourself to fill the gap. Don't suggest the user narrow the date range, fetch per account or change the integration", {
         partial: w ? zh(w.message, w.params) : zh("结果不完整：有一部分数据这次没取到，数字偏小"),
         tool: r.tool,
       }),
@@ -323,17 +323,17 @@ function liveNotes(r: {
     if (r.reason === "deadline")
       out.push(
         r.ratio
-          ? zh("结果不完整：平台响应慢，在时限内只取到约 {percent} 的数据（{rows} 条）。回答里要说明数字偏小（只算了已取到的部分）、原因是平台响应慢；不要建议用户缩小日期范围或加筛选，可以说稍后再问一次", { percent: `${Math.round(r.ratio * 100)}%`, rows: r.rows })
-          : zh("结果不完整：平台响应慢，在时限内只取到 {rows} 条。回答里要说明数字偏小（只算了已取到的部分）、原因是平台响应慢；不要建议用户缩小日期范围或加筛选，可以说稍后再问一次", { rows: r.rows }),
+          ? zh("Incomplete result: the platform was slow and only about {percent} of the data ({rows} rows) came back in time. In your answer, say the numbers are understated (only the fetched part is counted) because the platform was slow; don't suggest narrowing the date range or adding filters; you can suggest asking again later", { percent: `${Math.round(r.ratio * 100)}%`, rows: r.rows })
+          : zh("Incomplete result: the platform was slow and only {rows} rows came back in time. In your answer, say the numbers are understated (only the fetched part is counted) because the platform was slow; don't suggest narrowing the date range or adding filters; you can suggest asking again later", { rows: r.rows }),
       );
     else
       out.push(
         r.through
-          ? zh("结果被截断：数据超过实时查询的上限，只覆盖到 {through}。回答里要说明数字偏小（只算了已取到的部分），建议缩小日期范围或加筛选", { through: r.through })
-          : zh("结果被截断：数据超过实时查询的上限，只取到 {rows} 条。回答里要说明数字偏小（只算了已取到的部分），建议缩小日期范围或加筛选", { rows: r.rows }),
+          ? zh("Truncated result: the data exceeds the live query limit and only covers up to {through}. In your answer, say the numbers are understated (only the fetched part is counted), and suggest narrowing the date range or adding filters", { through: r.through })
+          : zh("Truncated result: the data exceeds the live query limit and only {rows} rows were fetched. In your answer, say the numbers are understated (only the fetched part is counted), and suggest narrowing the date range or adding filters", { rows: r.rows }),
       );
   }
-  for (const s of r.sourceErrors ?? []) out.push(zh("来源「{source}」这次失败了（{reason}），结果不含它；回答里要说明。{next}", { source: s.label, reason: s.message, next: s.next ? "下一步：" + nextText(s.next) : "" }).trim());
+  for (const s of r.sourceErrors ?? []) out.push(zh("Source \"{source}\" failed this time ({reason}); the result doesn't include it. Say so in your answer.{next}", { source: s.label, reason: s.message, next: s.next ? " Next step: " + nextText(s.next) : "" }).trim());
   return out;
 }
 
@@ -347,7 +347,7 @@ function rankingNotes(r: { order: "asc" | "desc"; limit?: number; of: number; un
   if (total) out.push(zh("这 {n} 个的合计在 topTotal（分子、分母各自相加后再算）：卡片引用 { \"$ref\": \"<这次的 id>#/topTotal/value\" }，不要自己加", { n }));
   if (r.ties)
     out.push(
-      zh("并列：值为 {value} 的一共有 {total} 个分组（从第 {rank} 名起都是这个值），这里只列了其中 {shown} 个（同值时按量从大到小取）。回答里必须说明并列，例如「{value} 的一共有 {total} 个，这里列的是花费最多的 {shown} 个」，不要说成只有这几个", {
+      zh("Tie: {total} groups have the value {value} (every rank from {rank} on), and only {shown} of them are listed here (ties are taken by volume, largest first). Your answer must mention the tie, e.g. \"{total} have {value}; these are the {shown} with the most spend\"; don't imply these are the only ones", {
         value: r.ties.value,
         total: r.ties.total,
         rank: r.ties.firstRank,
@@ -355,7 +355,7 @@ function rankingNotes(r: { order: "asc" | "desc"; limit?: number; of: number; un
       }),
     );
   // 只比了有意义的样本时，没有值的（没有花费）已经写进 sample.say 那一句，不再单说一遍（三处数字对不上，评审 P1-6）
-  if (r.unranked && !sampled) out.push(zh("有 {k} 个分组的值为空（例如没有花费、分母为 0），不参与排名{tail}；回答里说明一句", { k: r.unranked, tail: r.limit ? "" : zh("，排在最后") }));
+  if (r.unranked && !sampled) out.push(zh("{k} groups have no value (e.g. no spend, or a zero denominator) and are not ranked{tail}; mention this in one sentence in your answer", { k: r.unranked, tail: r.limit ? "" : zh(" (they are listed last)") }));
   return out;
 }
 
@@ -363,8 +363,14 @@ export function metricAnswerNotes(r: MetricResult): string[] {
   const out: string[] = [];
   // 比率、派生指标（ROAS、CPA）取不全时不一定偏小：只是按取到的部分算的（真实模型走查 10-16）；合计类才是偏小
   const share = r.metric.type !== "simple";
-  // i18n-ignore：给模型看的说明
-  const shareText = (x: string) => (share ? x.replace(/数字偏小/g, "比率只按取到的部分算、可能和全量有出入（不一定偏小，不要说偏小）") : x);
+  // 平台报的提醒原文（{partial}）是中文，要求回答里说明的那句是中性英文（WP19）
+  // i18n-ignore：给模型看的说明；两个正则只认服务端自己写的固定说法（结构：不看用户的话；没命中只会让比率照合计类说「偏小」，测试 lang-wp19-answer-notes 锁住）
+  const shareText = (x: string) =>
+    share
+      ? x
+          .replace(/数字偏小/g, "比率只按取到的部分算、可能和全量有出入（不一定偏小，不要说偏小）")
+          .replace(/the numbers are understated/g, "the ratio only covers the fetched part and may differ from the full data (not necessarily lower; don't call it understated)")
+      : x;
   out.push(
     ...liveNotes({
       truncated: r.truncated,
@@ -692,7 +698,7 @@ async function query(ctx: Context, rt: OntologyRuntime, p: QueryArgs, signal?: A
     if (def.on !== t.name) fail(400, "分群「{segment}」圈的是{on}，不能用来查{type}", { segment: def.def.title, on: rt.types.get(def.on)?.title ?? def.on, type: t.title }, { code: "bad_segment" });
     const r = await segmentMembers(user, rt, def.name, { userId: ctx.userId, signal });
     seg = { name: def.name, title: def.def.title, v: def.v, count: r.count, truncated: r.truncated, ids: new Set(r.oids) };
-    notes.push(zh("只列出分群「{segment}」里的{type}（现在 {count} 个）；回答里说明是按这个分群筛的", { segment: def.def.title, type: t.title, count: r.count }));
+    notes.push(zh("Only the {type} in the segment \"{segment}\" are listed ({count} now); say in your answer that the list is filtered by this segment", { segment: def.def.title, type: t.title, count: r.count }));
     if (r.truncated) notes.push(zh("分群只看了花费最高的 500 个对象，可能有漏掉的"));
   }
   if (t.origin === "native") {
@@ -825,7 +831,7 @@ function futureDaysNote(period: unknown, range: DateRange): string[] {
   if (natural <= range.to) return [];
   const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
   const next = addDays(range.to, 1);
-  return [zh("{word}还没过完：只算到 {to}，{from}–{end} 还没到（不是没取到）。卡片里这几天的格子写「还没到」，回答里也这样说，不要说成没取到或缺数据", { word: period === "this_week" ? "本周" : "本月", to: md(range.to), from: md(next), end: md(natural) })];
+  return [zh("{word} isn't over yet: counted only up to {to}; {from}–{end} haven't come yet (not missing). In the card, mark those days as not yet come, and say the same in your answer; don't call them missing or not fetched", { word: period === "this_week" ? "This week" : "This month", to: md(range.to), from: md(next), end: md(natural) })];
 }
 const lastDayOfMonth = (ymd: string): string => {
   const [y, m] = ymd.split("-").map(Number);
@@ -837,14 +843,14 @@ function incompleteDayNotes(res: MetricResult): string[] {
   const c = res.truncated ? res.coverage : undefined;
   if (!c?.partialDays?.length && !c?.missingDays?.length) return [];
   const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
-  const list = (ds: string[]) => (ds.length > 8 ? `${ds.slice(0, 8).map(md).join("、")} 等 ${ds.length} 天` : ds.map(md).join("、"));
+  const list = (ds: string[]) => (ds.length > 8 ? `${ds.slice(0, 8).map(md).join(", ")} … (${ds.length} days)` : ds.map(md).join(", "));
   const byDate = res.groupBy.includes("date");
   const out: string[] = [];
   if (c.partialDays?.length)
     out.push(
-      zh(byDate ? "{days} 只取到一部分（平台没在时限内返回完）：这几天的行没给数（incomplete: partial），不是 0，也不能当完整的一天；回答里不要写这几天的数，写明这几天不完整" : "{days} 只取到一部分（平台没在时限内返回完）：合计偏小，回答里写明", { days: list(c.partialDays) }),
+      zh(byDate ? "{days}: only partly fetched (the platform didn't return everything in time). These rows have no value (incomplete: partial); that is not 0 and not a full day. Don't give numbers for these days in your answer; say they are incomplete" : "{days}: only partly fetched (the platform didn't return everything in time), so the total is understated; say so in your answer", { days: list(c.partialDays) }),
     );
-  if (c.missingDays?.length) out.push(zh(byDate ? "{days} 没取到：这几天没有数（incomplete: missing），不是 0；回答里写明" : "{days} 没取到：合计不含这几天，回答里写明", { days: list(c.missingDays) }));
+  if (c.missingDays?.length) out.push(zh(byDate ? "{days}: not fetched. These days have no value (incomplete: missing), which is not 0; say so in your answer" : "{days}: not fetched, so the total doesn't include these days; say so in your answer", { days: list(c.missingDays) }));
   // 只算取全的日子的合计（真实复测 r8 q3b：「6 天合计 ROAS 2.73」用的是含只取到一部分的日子的 total）
   if (res.completeTotal)
     out.push(
@@ -965,15 +971,15 @@ export async function metricResult(ctx: Context, rt: OntologyRuntime, params: Me
     answerNotes: [
       ...(plain && plain !== res.metric.title ? [plainTitleNote(res.metric.title, plain)] : []),
       ...(sample ? [sampleNote(sample.info)] : []),
-      ...(swapped ? [swapped.sameName ? zh("已按今天生效的主推记录换成主推那款同名的 {n} 件（各颜色 / 各款都算上，filters 见 warnings 里的说明），不是全店；回答写明主推是哪件、合计含这 {n} 件", { n: swapped.sameName }) : zh("已按今天生效的主推记录只算主推那件（filters 见 warnings 里的说明），不是全店；回答写明是哪件、按哪条记录定的")] : []),
+      ...(swapped ? [swapped.sameName ? zh("Switched to the {n} same-name items of the featured product in today's featured record (all colors / variants; the filters are explained in warnings), not the whole store; say in your answer which item is featured and that the total covers these {n} items", { n: swapped.sameName }) : zh("Counted only the featured item in today's featured record (the filters are explained in warnings), not the whole store; say in your answer which item it is and which record it is based on")] : []),
       ...metricAnswerNotes(res),
       ...incompleteDayNotes(res),
       ...(params.period === "last_week" || params.period === "this_week"
         ? [
-            zh("「{word}」按自然周算（{first}到{last}）：{from} 至 {to}。回答和卡片副标题里写明这段日期", {
-              word: params.period === "last_week" ? "上周" : "本周",
-              first: rt.settings.weekStart === "sunday" ? "周日" : "周一",
-              last: rt.settings.weekStart === "sunday" ? "周六" : "周日",
+            zh("\"{word}\" is the calendar week ({first} to {last}): {from} to {to}. State these dates in your answer and in the card subtitle", {
+              word: params.period === "last_week" ? "Last week" : "This week",
+              first: rt.settings.weekStart === "sunday" ? "Sunday" : "Monday",
+              last: rt.settings.weekStart === "sunday" ? "Saturday" : "Sunday",
               from: res.period.from,
               to: res.period.to,
             }),
@@ -1135,7 +1141,7 @@ async function featuredResolve(ctx: Context, rt: OntologyRuntime, params: Resolv
           confident: true,
           featured: { record: first.record, cite: first.cite },
           scope: "same_name",
-          note: zh("用户问的是同名的几件合起来 / 逐个看：范围是同名的全部 {n} 件（candidates 里都列了），不是只算主推那件。按「{dim}」分组算（filters 写这 {n} 件的 _oid：{oids}），合计用 total，逐件的数引用各自那一行；颜色、款式照 candidates 的 detail 写，不要自己起名。回答里写明主推是哪件（按{cite}：{title}（{detail}）），合计含这 {n} 件", {
+          note: zh("The user is asking about the same-name items together / one by one: the scope is all {n} items with this name (all listed in candidates), not just the featured one. Group by \"{dim}\" (filters: the _oid of these {n} items: {oids}); use total for the sum and each item's own row for its number; describe colors and styles exactly as in the candidates' detail, don't make up names. Say in your answer which item is featured (per {cite}: {title} ({detail})) and that the total covers these {n} items", {
             n: all.length,
             dim: candidates[0].type,
             oids: all.slice(0, 30).map((c) => c._oid).join("、"),
@@ -1160,7 +1166,7 @@ async function featuredResolve(ctx: Context, rt: OntologyRuntime, params: Resolv
       confident: res.confident,
       featured: { record: first.record, cite: first.cite },
       note: one
-        ? zh("「{text}」按{cite}是这件{type}：{title}（{detail}）。直接用它的 _oid 算（compute_metric 的 filters 写 { {type}: _oid }，query_objects 的 where 写 { _oid }），不要先算全店；回答里写明是按这条记录定的", {
+        ? zh("\"{text}\" is this {type} per {cite}: {title} ({detail}). Compute with its _oid directly (compute_metric filters: { {type}: _oid }; query_objects where: { _oid }), don't compute the whole store first; say in your answer that it was picked based on this record", {
             text: params.text,
             cite: first.cite,
             type: candidates[0].type,
@@ -1227,9 +1233,9 @@ export async function resolveResult(ctx: Context, rt: OntologyRuntime, params: R
       confident: res.confident,
       ...(scenario ? { scenario } : {}),
       note: scenario
-        ? zh("「{text}」说的是场景本体「{title}」本身，不是其中的某个对象：不用再找对象，也不用问用户，直接在这个场景本体（ontology: {slug}）里取数（不加对象筛选），回答里写明用的是它", { text: params.text, title: scenario.title, slug: scenario.slug })
+        ? zh("\"{text}\" refers to the scenario ontology \"{title}\" itself, not an object in it: no need to look for an object or ask the user; query this scenario ontology (ontology: {slug}) directly (no object filter), and say in your answer that you used it", { text: params.text, title: scenario.title, slug: scenario.slug })
         : featured && sameAll.length > 1
-          ? zh("用户问的是同名的几件合起来 / 逐个看：范围是同名的全部 {n} 件（candidates 里都列了），不是只算主推那件。按「{dim}」分组算（filters 写这 {n} 件的 _oid：{oids}），合计用 total，逐件的数引用各自那一行；颜色、款式照 candidates 的 detail 写，不要自己起名。回答里写明主推是哪件（按{cite}：{detail}），合计含这 {n} 件", {
+          ? zh("The user is asking about the same-name items together / one by one: the scope is all {n} items with this name (all listed in candidates), not just the featured one. Group by \"{dim}\" (filters: the _oid of these {n} items: {oids}); use total for the sum and each item's own row for its number; describe colors and styles exactly as in the candidates' detail, don't make up names. Say in your answer which item is featured (per {cite}: {detail}) and that the total covers these {n} items", {
               n: sameAll.length,
               dim: res.candidates[0].type,
               oids: sameAll.slice(0, 30).map((c) => c._oid).join("、"),
@@ -1237,7 +1243,7 @@ export async function resolveResult(ctx: Context, rt: OntologyRuntime, params: R
               detail: Object.values(res.candidates[0].detail ?? {}).join(" · "),
             })
           : featured
-          ? zh("用户说的是主推的那件：按{cite}选了第一个候选（{detail}），只问主推时直接用它的 _oid 算，回答里写明是按这条记录选的", { cite: featured.cite, detail: Object.values(res.candidates[0].detail ?? {}).join(" · ") }) +
+          ? zh("The user means the featured item: picked the first candidate per {cite} ({detail}). When only the featured one is asked about, compute with its _oid directly, and say in your answer that it was picked based on this record", { cite: featured.cite, detail: Object.values(res.candidates[0].detail ?? {}).join(" · ") }) +
             "；" +
             sameNameNote(rt, res.candidates[0], res.candidates.slice(1).filter((c) => c.exact && c.type === res.candidates[0].type))
           : resolveNote(res),
@@ -1597,7 +1603,7 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
         if (basisNote) out!.answerNotes.unshift(basisNote);
         if (clippedFrom) {
           const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
-          out!.answerNotes.push(zh("期间写到了 {asked}，后面的日子还没到、没有数：只算到今天 {today}；回答和卡片里按算到今天写，不要说成整段", { asked: md(clippedFrom), today: md(String((out as { period?: DateRange }).period?.to ?? "")) }));
+          out!.answerNotes.push(zh("The period runs to {asked}, but the later days haven't come and have no numbers: counted only up to today ({today}). In your answer and the card, describe it as up to today, not the whole period", { asked: md(clippedFrom), today: md(String((out as { period?: DateRange }).period?.to ?? "")) }));
         }
         // 在场景本体上按相对今天的期间算出来什么都没有（场景是某次活动的固定数据）：说的多半是当下，提醒换公共本体（多语言基线 ML-rank；看结构，不看原话）
         if (picked?.entry.layer === "scenario" && toolContext.ontology?.core && relativePeriod(params.period) && emptyResult(out!))

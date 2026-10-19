@@ -371,7 +371,7 @@ export async function compileOntologyImportTools(tc: ToolContext, kit: OntologyT
         ...(started.waiting ? { waitingFor: pv.pii.ownerName || "工作空间所有者" } : {}),
         ...(run.status === "done" && run.counts.create + run.counts.update + run.counts.unchanged > 0 ? { dataStatus: "有数据" } : {}),
         ...(run.status === "done" ? await markScratchImported(ctx, run.ontologyId, run.type, a.file).then(() => ({}), () => ({})) : {}),
-        note: importSummary(run) + (run.status === "done" ? "在回答里用一两句话说明导入了多少、有几行出错（原因）；然后接着回答用户原来的问题。" : ""),
+        note: importSummary(run) + (run.status === "done" ? " In one or two sentences in your answer, say how many rows were imported and how many failed (and why); then go on to answer the user's original question." : ""),
       });
     },
   } as KumiTool<ToolContext, typeof importParams, Record<string, never>> as never);

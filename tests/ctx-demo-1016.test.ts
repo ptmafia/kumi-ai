@@ -163,7 +163,7 @@ test("本月主推：中文版记了以后再记日文版（同一时间段）�
   assert.ok(found.entries.every((e: any) => typeof e.id === "string" && e.id), JSON.stringify(found.entries));
   assert.equal(found.possibleDuplicates.length, 1, JSON.stringify(found.possibleDuplicates));
   assert.deepEqual(found.possibleDuplicates[0].entries.map((e: any) => e.title).sort(), ["リネンシャツ", "亚麻衬衫"].sort());
-  assert.ok(found.answerNotes.some((n: string) => /可能重复.*只引一条.*edit_context/.test(n)));
+  assert.ok(found.answerNotes.some((n: string) => /may be duplicates.*cite only one.*edit_context/.test(n)));
   assert.ok(found.answerNotes.some((n: string) => /只引用这里的条目、工具结果和用户在对话里说过的话/.test(n)));
   assert.deepEqual(found.types.find((t: any) => t.type === "目标与 KPI").options, { 方向: "at_least（不低于） / at_most（不高于）" });
 });

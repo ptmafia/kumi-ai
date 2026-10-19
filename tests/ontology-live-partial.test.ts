@@ -122,8 +122,8 @@ test(
     assert.doesNotMatch(w, /缩小|分账户|只取/);
     const note = out.answerNotes.find((n: string) => n.includes("不完整"));
     assert.ok(note, "answerNotes 说明不完整");
-    assert.match(note, /不要当成完整/);
-    assert.match(note, /再调用一次 compute_metric/);
+    assert.match(note, /don't answer as if the data were complete/);
+    assert.match(note, /call compute_metric once more/);
     assert.ok(!out.answerNotes.some((n: string) => /建议(用户)?缩小|分账户/.test(n.replace(/不要建议[^；。]*/g, ""))), "不建议缩小范围");
   }),
 );
@@ -189,7 +189,7 @@ test(
     await assert.rejects(metricResult(ctx, rt, { metric: "platform_roas", period: "last_7_days", periodKind: "calendar", groupBy: ["campaign"], order: "asc", limit: 3 } as any, { userText: "지난주 ROAS가 가장 낮은 캠페인 3개" }), /periodKind \(mismatch\)[\s\S]*last_week/);
     const out: any = await metricResult(ctx, rt, { metric: "platform_roas", period: "last_week", periodKind: "calendar", groupBy: ["campaign"], order: "asc", limit: 3 } as any, { userText: "지난주 ROAS가 가장 낮은 캠페인 3개" });
     assert.deepEqual(out.period, week, "按自然周");
-    assert.ok(out.answerNotes.some((n: string) => n.includes("自然周") && n.includes(week.from)), out.answerNotes.join("\n"));
+    assert.ok(out.answerNotes.some((n: string) => n.includes("calendar week") && n.includes(week.from)), out.answerNotes.join("\n"));
     // 原话里写了「上周」、模型传了最近 7 天（没声明 periodKind）：照模型传的算，不再猜
     const rolling: any = await metricResult(ctx, rt, { metric: "platform_roas", period: "last_7_days" } as any, { userText: "上周 ROAS 最差的 3 个活动是哪些？" });
     assert.deepEqual(rolling.period, resolvePeriod("last_7_days", tz), "不按原话改期间");
@@ -209,7 +209,7 @@ test(
     const tz = rt2.settings.timezone || "UTC";
     assert.deepEqual(out.period, resolvePeriod("last_week", tz, Date.now(), { weekStart: "sunday" }));
     assert.equal(new Date(out.period.from + "T00:00:00Z").getUTCDay(), 0, "从周日开始");
-    assert.ok(out.answerNotes.some((n: string) => n.includes("周日到周六")));
+    assert.ok(out.answerNotes.some((n: string) => n.includes("Sunday to Saturday")));
     await assert.rejects(patchOntology(ctx, "core", { settings: { weekStart: "friday" as never } }), /格式不对/);
     await patchOntology(ctx, "core", { settings: { weekStart: "monday" } });
   }),

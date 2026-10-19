@@ -205,7 +205,7 @@ async function executeBatch(kit: OntologyToolKit, tc: ToolContext, rt: OntologyR
     ...(skipped.length ? { skipped } : {}),
     ...(failed.length ? { failed } : {}),
     ...(unknown.length ? { unknown } : {}),
-    note: notes.join("；") + "。回答里一句话说清做成了几个、哪些没成和原因，不要逐个复述成功的名字。",
+    note: notes.join("；") + "。In one sentence in your answer, say how many succeeded and which failed and why; don't list the successful ones by name.",
   });
 }
 

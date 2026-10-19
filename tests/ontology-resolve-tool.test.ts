@@ -98,7 +98,7 @@ test("三档：full 直接用；partial（同名、没给上下文）追问并�
   assert.equal(meta.ambiguous, false);
   assert.equal(meta.confident, true);
   assert.equal(meta.candidates[0]._oid, objectId(ws, "campaign", "meta|238500000077"));
-  assert.match(meta.note, /直接用/);
+  assert.match(meta.note, /use its _oid directly/);
   // 缺口：none 与消歧失败的 partial 各一条；full 不记
   assert.deepEqual(
     recorded.map((e) => [e.kind, e.term, e.ontologyId]),

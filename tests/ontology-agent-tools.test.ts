@@ -160,7 +160,7 @@ test("双 11 各渠道 ROAS：resolve_entity → compute_metric → show_card，
   assert.equal(resolved.candidates.length, 1);
   assert.equal(resolved.candidates[0]._oid, d11._oid);
   assert.equal(resolved.coverage, "full");
-  assert.match(resolved.note, /就是要找的：直接用/);
+  assert.match(resolved.note, /is the one: use its _oid directly/);
 
   const m = jsonOf(textOf(resultOf(messages, "call_m")));
   assert.deepEqual(m.ontology, { id: coreId, v: 1 }, "运行开始时固定的版本");
@@ -370,7 +370,7 @@ test("resolve_entity：说的是场景本体自己的名字（「双 11」之于
   const hit = (await resolveResult(ctx, prt, { text: "大促复盘" })).out as any;
   assert.equal(hit.coverage, "none");
   assert.equal(hit.scenario?.title, "大促复盘", JSON.stringify(hit));
-  assert.match(hit.note, /场景本体「大促复盘」本身[\s\S]*不用问/);
+  assert.match(hit.note, /scenario ontology "大促复盘" itself[\s\S]*no need to look for an object or ask the user/);
   assert.doesNotMatch(hit.note, /ask_user/);
   // 真没找到的叫法照旧
   const miss = (await resolveResult(ctx, prt, { text: "光棍节" })).out as any;

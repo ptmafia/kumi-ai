@@ -366,11 +366,11 @@ test("没声明 featured 就算全店（原话里说了「主推」也不改筛�
   fresh();
   const one = await metricResult(ctx, rt, { metric: "stock_units", period: P, filters: { featured: true } } as never, { userText: "이번 달 주력 상품 재고" });
   assert.equal(one.total.value, 2583);
-  assert.ok(one.answerNotes.some((x: string) => /主推那件/.test(x)), JSON.stringify(one.answerNotes));
+  assert.ok(one.answerNotes.some((x: string) => /the featured item/.test(x)), JSON.stringify(one.answerNotes));
   fresh();
   const colors = await metricResult(ctx, rt, { metric: "stock_units", period: P, filters: { featured: true }, scope: "all_variants" } as never, { userText: "Bestand aller Farben zusammen" });
   assert.equal(colors.total.value, 4052, "在售四件：2583 + 1341 + 53 + 75");
-  assert.ok(colors.answerNotes.some((x: string) => /同名的 5 件/.test(x)), JSON.stringify(colors.answerNotes));
+  assert.ok(colors.answerNotes.some((x: string) => /the 5 same-name items/.test(x)), JSON.stringify(colors.answerNotes));
   // scope 不配 featured：退回（不悄悄只算一件）
   await assert.rejects(metricResult(ctx, rt, { metric: "stock_units", period: P, scope: "all_variants" } as never, {}), /scope \(mismatch\)/);
 });

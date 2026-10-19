@@ -1377,13 +1377,13 @@ const ML_UPBUILD = [
     nudge: "Cứ làm tiếp theo đề xuất của bạn và lưu thành bản nháp",
   },
 ];
-/** 会话里最后一次成功的某个工具的结果（完整 JSON；trace 里的 resultText 截到 4000 字） */
-function lastToolResult(messages, name) {
+/** 会话里最后一次成功的某个工具的结果（完整 JSON；trace 里的 resultText 截到 4000 字）；keep 给了就只要满足它的那几次 */
+function lastToolResult(messages, name, keep = () => true) {
   let out = null;
   for (const m of Array.isArray(messages) ? messages : []) {
     if (m?.role !== "toolResult" || m.data?.toolName !== name || m.data?.isError) continue;
     const text = (m.data?.content ?? []).filter((b) => b?.type === "text").map((b) => b.text).join("");
-    try { out = JSON.parse(text.replace(/^\s*\[step:[^\]]+\]\s*/, "").replace(/^[^{]*/, "")); } catch {}
+    try { const r = JSON.parse(text.replace(/^\s*\[step:[^\]]+\]\s*/, "").replace(/^[^{]*/, "")); if (keep(r)) out = r; } catch {}
   }
   return out;
 }
@@ -1418,7 +1418,8 @@ CASES.push(
       }
       const col = await collect(c, sid, runIds);
       const t = col.trace;
-      const g = lastToolResult(col.messages, "propose_type_from_data");
+      // 订单那个类型（模型可能另外长出「门店」这类类型）：属性里有订单号这一列的最后一次
+      const g = lastToolResult(col.messages, "propose_type_from_data", (r) => (r?.properties ?? []).some((p) => p.column === m.idCol)) ?? lastToolResult(col.messages, "propose_type_from_data");
       const proposes = t.tools.filter((x) => x.name === "propose_type_from_data");
       if (!g?.type) problems.push(F("没长出类型", `propose_type_from_data ${proposes.length} 次，成功 ${proposes.filter((x) => !x.isError).length} 次`));
       else {

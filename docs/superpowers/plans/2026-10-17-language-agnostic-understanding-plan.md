@@ -489,6 +489,14 @@ fix/mcp-notice-on-use → fix/reply-language → fix/locale-numbers → fix/jobs
 - **模型可见**：是（propose_type_from_data）。
 - **稳定性**：能力 3（上传建模）；ML-upload（ko、de、pt、th、vi）。
 - **依赖**：WP3（profile.ts）、fix/locale-numbers。
+- **交付时的补充与裁定**（lang/wp11-column-profile，细节见 `docs/ARCHITECTURE.md`「上传列画像声明（WP11）」，对照见 `docs/product-review/stability-lang-wp11/`）：
+  - **角色加 `dimension`**：`COLUMN_ROLES` = identifier / title / event_time / measure / dimension（数字写的类别不加总）；另加 `PERIOD_GRAINS`、`TYPE_KINDS`。本节的 `timeProperty` 由列的 `role: "event_time"` 表达，表级 `kind` 声明 entity / event。
+  - **删掉的名字正则**：`DATE_NAME`、`ID_NAME`、`ID_LIKE`、`EVENT_DATE` / `NOT_EVENT_DATE`、`PERIOD`、`PERIOD_WORD` / `PERIOD_ANY`。**保留作快路**：`TITLE_LIKE`（#153）、`MONEY_NAME`（#118「规则作兜底」，声明优先）、空值与是 / 否词表、平台别名表（声明的 blankTokens / boolMap / optionMap 优先）。**结构规则（不是自然语言）**：机器写法的编号字段名（`campaign_id`、`orderId`）、平台样本的 `_at` 时间字段。
+  - **不声明时**：编号按值的特征认；两列日期逐行「前 ≤ 后」是起止时间；没有单独一列能区分每一条（或声明 kind:event）时取剩下的第一个日期列当发生时间——单独一列能区分的表（例如按标题区分的内容表）不再按「发布日期」这类列名当事件，要模型声明；没声明 periodGrain 的列不提示周期。三行的 1/2/3 这类短编号看不出来，要声明。
+  - **xlsx 日期按 numFmt**：设了日期格式的格子读表时就转成日期文字；没设格式的裸序号只在声明成 event_time 或导入到日期属性时按序号读（导入到日期属性时不算类型冲突）。
+  - **改名丢周期**：只核对声明了 periodGrain 的属性；新标题只是从原标题里删了字、说明里也没有原来的叫法才退回（「发布当周新增关注」这类换说法不拦；原来接受的「说明里写了周」现在要写出原列名）。
+  - **范围比本节多两处**：导入工具 `preview_import` / `import_objects` 加 `columnRules`（#120 #121 #126 的导入一侧），发布后待导入的参数带上声明；声明的合计行 `totalRows`（#22）。
+  - **稳定性**：新增 ML-upbuild（韩 / 德 / 葡 / 泰 / 越订单表上传建模）0/30 → 23/30；同一用例集合计 552 / 555 → 577；ML-* 全部轮次 92.5% 对对照 93.6%（约 1 个标准差，失败类型与对照相同）；首字对同样改了导入工具说明的 A/A 对照 P50 −149 ms。
 
 ### WP7 回答核对迁移到引用（P1，G4）
 

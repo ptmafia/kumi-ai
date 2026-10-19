@@ -448,7 +448,7 @@ const metricParams = Type.Object({
   compare: Type.Optional(
     Type.Union([Type.Literal("previous_period"), Type.Literal("counterpart")], {
       description:
-        "previous_period 和上一期比：上一期的日期由服务端换算（last_week 的上一期就是上上周），每行带 previous、diff、direction（按天时第 i 天对上一期第 i 天，带 previousDate）。「上周和上上周」这类两期对比写 period: last_week + compare: previous_period，不要自己换算上一期的日期再算一次；counterpart 和对照口径比",
+        "previous_period 和上一期比：上一期的日期由服务端换算（last_week 的上一期就是上上周），每行带 previous、diff、direction（按天时第 i 天对上一期第 i 天，带 previousDate）。「上周和上上周」这类两期对比写 period: last_week + compare: previous_period，「这周和上周」写 this_week + compare: previous_period（对上周的同几天），不要自己换算上一期的日期再算一次；counterpart 和对照口径比",
     }),
   ),
   having: Type.Optional(

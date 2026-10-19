@@ -12,7 +12,7 @@ import { pickName } from "./rt-names.ts";
 import { msg, translate, type Locale, type Params } from "../../shared/i18n/index.ts";
 import { ExprError, evalBool, evalExpr, exprRefs, lintExpr, parseExpr, type Expr, type ExprIssue } from "../../shared/ontology/expr.ts";
 import { identifiersIn } from "../../shared/ontology/version.ts";
-import { addDays, bucketOf, localDate, inRange, previousPeriod, rangeDays, resolvePeriod, type DateRange, type Period } from "../../shared/ontology/time.ts";
+import { addDays, bucketOf, isYmd, localDate, inRange, previousPeriod, rangeDays, resolvePeriod, type DateRange, type Period } from "../../shared/ontology/time.ts";
 import { FLAT } from "../../shared/cards/compare-facts.ts";
 import { whereConditions } from "../../shared/ontology/where.ts";
 import { scopedName } from "../../shared/ontology/names.ts";
@@ -679,6 +679,20 @@ async function fetchRows(ctx: Context, rt: OntologyRuntime, t: RuntimeType, wher
 type Acc = { sum: number; count: number; values: number; min: number | null; max: number | null; distinct: Set<string> };
 const newAcc = (): Acc => ({ sum: 0, count: 0, values: 0, min: null, max: null, distinct: new Set() });
 const tidy = (n: number) => Number(n.toPrecision(12));
+
+/**
+ * 和上一期比的那一期：本周（还没过完）对上周的同几天（周一到今天对上周一到上周的今天），本月对上个月的同几天（1 号到今天；上个月没有这天时到月底）；
+ * 其余按 previousPeriod（整月对整月，别的往前推同样长度）。r14：「本周和上周每天对比」以前对的是紧挨着的前几天
+ */
+function comparePeriod(period: Period, range: DateRange): DateRange {
+  if (period === "this_week") return { from: addDays(range.from, -7), to: addDays(range.to, -7) };
+  if (period === "this_month") {
+    const prevEnd = addDays(range.from, -1);
+    const to = `${prevEnd.slice(0, 8)}${range.to.slice(8)}`;
+    return { from: `${prevEnd.slice(0, 8)}01`, to: isYmd(to) && to <= prevEnd ? to : prevEnd };
+  }
+  return previousPeriod(range);
+}
 
 export type Direction = "up" | "down" | "flat";
 /** 本期对上一期：变化率、差值、涨跌（服务端算，模型照着说；两边有一边没数时只给 change: null） */
@@ -1592,7 +1606,7 @@ export async function computeMetric(ctx: Context, rt: OntologyRuntime, input: Me
     ...(f.mode === "live" && f.cacheAgeMs !== undefined ? { dataAgeSeconds: Math.round(f.cacheAgeMs / 1000) } : {}),
   };
   if (input.compare === "previous_period") {
-    const prevRange = previousPeriod(range);
+    const prevRange = comparePeriod(input.period, range);
     const prev = await computeAny(ctx, rt, m, { ...args, range: prevRange });
     // 按天时第 i 天对上一期的第 i 天（上周一对上上周一；r14：模型自己换算上上周的日期、逐行口算涨跌，算错、说反）；按周 / 月分桶的不配
     const daily = grain === "day";

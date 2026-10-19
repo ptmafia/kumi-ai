@@ -89,6 +89,16 @@ test("ROAS（比率）同样配对：previous / diff / direction 按比率值算
   }
 });
 
+test("本周（还没过完）+ compare：对上周的同几天（周一对上周一），不是紧挨着的前几天", async () => {
+  seed();
+  const THIS = resolvePeriod("this_week", "Asia/Shanghai", Date.now(), { weekStart: "monday" });
+  fake.meta.insights.push({ campaign_id: metaCampaignId("m1"), date_start: THIS.from, spend: "77", account_currency: "USD", action_values: [] });
+  const r: any = await metricResult(ctx, rt, { metric: "花费", period: "this_week", groupBy: ["date"], grain: "day", compare: "previous_period" } as never, {});
+  assert.deepEqual(r.previous.period, { from: addDays(THIS.from, -7), to: addDays(THIS.to, -7) });
+  for (const row of r.rows) assert.equal(row.previousDate, addDays(row.group.date, -7));
+  assert.equal(r.rows[0].previous, LAST_SPEND[0], "本周一对上周一");
+});
+
 test("不按日期分组时照旧：按渠道分组也带 diff / direction，没有 previousDate", async () => {
   seed();
   const r: any = await metricResult(ctx, rt, { metric: "spend", period: "last_week", groupBy: ["platform"], compare: "previous_period" } as never, {});

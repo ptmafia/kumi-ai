@@ -75,7 +75,8 @@ export function familyOf(ms: MetricVocab[], vocab: MetricVocab[]): Set<string> {
   return out;
 }
 
-const VALUE_KEYS = new Set(["value", "previous"]);
+// diff：compare 结果里的「本期 − 上期」（r14），也是这个指标算出来的数
+const VALUE_KEYS = new Set(["value", "previous", "diff"]);
 const lastToken = (pointer: string) => pointer.split("/").pop() ?? "";
 
 /**
@@ -317,12 +318,14 @@ export function metricResultNumbers(result: unknown): MetricNumbers | null {
     if (!isObject(r)) return;
     take(r.value);
     take(r.previous);
+    take(r.diff);
   };
   for (const r of Array.isArray(result.rows) ? result.rows : []) row(r);
   row(result.total);
   for (const t of Array.isArray(result.totals) ? result.totals : []) row(t);
   if (isObject(result.previous)) {
     row(result.previous.total);
+    take(result.previous.diff);
     for (const t of Array.isArray(result.previous.totals) ? result.previous.totals : []) row(t);
   }
   return { name: result.metric.name, numbers: out };

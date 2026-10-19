@@ -43,6 +43,19 @@ type Lookup = (stepId: string) => { ok: boolean; value: unknown } | undefined;
 const metricOf = (v: unknown) => (isObject(v) && isObject(v.metric) && typeof v.metric.name === "string" ? v.metric.name : undefined);
 const periodOf = (v: unknown) => (isObject(v) && isObject(v.period) ? `${v.period.from}~${v.period.to}` : undefined);
 
+const PREV = "#/previous";
+// i18n-ignore：JSON 指针里结果的对比期字段名（结构）
+const PREV_ROW = /^\/rows\/\d+\/previous$/;
+/** compute_metric 带 compare 的结果的上一期：指标同一个，期间是 previous.period */
+const withPrevious =
+  (lookup: Lookup): Lookup =>
+  (id) => {
+    if (!id.endsWith(PREV)) return lookup(id);
+    const s = lookup(id.slice(0, -PREV.length));
+    const v = s?.ok && isObject(s.value) ? s.value : null;
+    return v && isObject(v.previous) ? { ok: true, value: { metric: v.metric, period: v.previous.period } } : undefined;
+  };
+
 /** 一列（逐格写的）引用的是哪一次计算：每格都直接引用同一次（$calc 不算）时返回它 */
 function columnStep(rows: unknown[], key: string): string | null {
   let id: string | null = null;
@@ -52,8 +65,10 @@ function columnStep(rows: unknown[], key: string): string | null {
     if (c === null || c === undefined || c === "" || typeof c === "string") continue;
     if (!isRef(c)) return null;
     // 汇总行（「整周」引用合计，常是另一次计算）不算这一列引用的那次
-    if (!/^\/rows\/\d+/.test(splitRef(c.$ref).pointer)) continue;
-    const s = splitRef(c.$ref).stepId;
+    const { stepId, pointer } = splitRef(c.$ref);
+    if (!/^\/rows\/\d+/.test(pointer)) continue;
+    // 同一次计算的上一期（compute_metric compare 的 rows/N/previous）当成另一次计算：编号后面加 #/previous
+    const s = PREV_ROW.test(pointer) ? stepId + PREV : stepId;
     if (id && s !== id) return null;
     id = s;
     n++;
@@ -63,51 +78,61 @@ function columnStep(rows: unknown[], key: string): string | null {
 
 /**
  * 逐行对比的事实：spec 是模型写的卡片（看每列引用哪次计算），card 是解析后的卡片（每格的数）。两列引用同一个指标、不同期间的计算
- * （r12 q8 的表另有花费两列：按指标认，取 ROAS 那一对）；行名取第一个文字列。认不出时 null
+ * （或同一次计算的本期 value 与上一期 previous），每个指标取第一对（r12 q8 的表另有两列花费引用的是 ROAS 的分母：同一个指标，取 ROAS 那一对）。
+ * 一对里 a 是后一期（「上周」对「上上周」），事实都按 a 比 b 说（r14：「上上周」在前，事实没写主语，模型读反了）。行名取第一个文字列
  */
-export function pairFacts(spec: { type: string; data: unknown }, card: { type: string; data: unknown }, lookup: Lookup): PairFacts | null {
-  if (spec.type !== "table" || card.type !== "table" || !isObject(spec.data) || !isObject(card.data)) return null;
+export function pairFactsAll(spec: { type: string; data: unknown }, card: { type: string; data: unknown }, lookup0: Lookup): PairFacts[] {
+  if (spec.type !== "table" || card.type !== "table" || !isObject(spec.data) || !isObject(card.data)) return [];
+  const lookup = withPrevious(lookup0);
   const cols = Array.isArray(spec.data.columns) ? spec.data.columns.filter(isObject) : [];
   const rawRows = Array.isArray(spec.data.rows) ? spec.data.rows : [];
   const rows = Array.isArray(card.data.rows) ? (card.data.rows as Record<string, unknown>[]) : [];
-  if (!rawRows.length || rawRows.length !== rows.length) return null;
-  const labelCol = cols.find((c) => c.type === "text" || c.type === undefined);
-  if (!labelCol) return null;
+  if (!rawRows.length || rawRows.length !== rows.length) return [];
+  // 行名：第一个文字或日期列（真实复跑里日期列写成 type: "date" 时认不出，事实没给）
+  const labelCol = cols.find((c) => c.type === "text" || c.type === "date" || c.type === undefined);
+  if (!labelCol) return [];
   const numeric = cols.filter((c) => c.type === "number" || c.type === "currency" || c.type === "percent");
   const steps = numeric.map((c) => {
     const id = columnStep(rawRows, String(c.key));
     const s = id ? lookup(id) : undefined;
     return { c, id, metric: s?.ok ? metricOf(s.value) : undefined, period: s?.ok ? periodOf(s.value) : undefined };
   });
-  let pair: [(typeof steps)[number], (typeof steps)[number]] | null = null;
-  for (let i = 0; i < steps.length && !pair; i++)
+  const pairs: [(typeof steps)[number], (typeof steps)[number]][] = [];
+  for (let i = 0; i < steps.length; i++)
     for (let j = i + 1; j < steps.length; j++) {
       const x = steps[i];
       const y = steps[j];
-      if (x.metric && x.metric === y.metric && x.period && y.period && x.period !== y.period) {
-        pair = [x, y];
-        break;
-      }
+      if (x.metric && x.metric === y.metric && x.period && y.period && x.period !== y.period && !pairs.some(([p]) => p.metric === x.metric))
+        pairs.push(x.period > y.period ? [x, y] : [y, x]);
     }
-  if (!pair) return null;
-  const [A, B] = pair;
-  const out: FactRow[] = [];
-  rows.forEach((r, i) => {
-    // 只比逐行的（引用结果行的）；汇总行不算
-    const raw = isObject(rawRows[i]) ? (rawRows[i] as Record<string, unknown>)[String(A.c.key)] : undefined;
-    if (!isRef(raw) || !/^\/rows\/\d+/.test(splitRef(raw.$ref).pointer)) return;
-    const a = r[String(A.c.key)];
-    const b = r[String(B.c.key)];
-    const label = String(r[String(labelCol.key)] ?? "").trim();
-    if (typeof a !== "number" || typeof b !== "number" || !label || b === 0) return;
-    out.push({ label, keys: [...mentionedKeys(label, { allowRanges: true })], a, b, rel: (a - b) / Math.abs(b) });
+  return pairs.flatMap(([A, B]) => {
+    const out: FactRow[] = [];
+    rows.forEach((r, i) => {
+      // 只比逐行的（引用结果行的）；汇总行不算
+      const raw = isObject(rawRows[i]) ? (rawRows[i] as Record<string, unknown>)[String(A.c.key)] : undefined;
+      if (!isRef(raw) || !/^\/rows\/\d+/.test(splitRef(raw.$ref).pointer)) return;
+      const a = r[String(A.c.key)];
+      const b = r[String(B.c.key)];
+      const label = String(r[String(labelCol.key)] ?? "").trim();
+      if (typeof a !== "number" || typeof b !== "number" || !label || b === 0) return;
+      out.push({ label, keys: [...mentionedKeys(label, { allowRanges: true })], a, b, rel: (a - b) / Math.abs(b) });
+    });
+    if (out.length < 2) return [];
+    const higher = out.filter((x) => x.rel > FLAT).map((x) => x.label);
+    const lower = out.filter((x) => x.rel < -FLAT).map((x) => x.label);
+    const flat = out.filter((x) => Math.abs(x.rel) <= FLAT).map((x) => x.label);
+    const gap = [...out].sort((x, y) => Math.abs(y.a - y.b) - Math.abs(x.a - x.b))[0];
+    return [{ aLabel: String(A.c.label ?? A.c.key), bLabel: String(B.c.label ?? B.c.key), aWord: periodWord(String(A.c.label ?? "")), bWord: periodWord(String(B.c.label ?? "")), rows: out, higher, lower, flat, ...(gap ? { maxGap: { label: gap.label, diff: Math.round((gap.a - gap.b) * 100) / 100 } } : {}) }];
   });
-  if (out.length < 2) return null;
-  const higher = out.filter((x) => x.rel > FLAT).map((x) => x.label);
-  const lower = out.filter((x) => x.rel < -FLAT).map((x) => x.label);
-  const flat = out.filter((x) => Math.abs(x.rel) <= FLAT).map((x) => x.label);
-  const gap = [...out].sort((x, y) => Math.abs(y.a - y.b) - Math.abs(x.a - x.b))[0];
-  return { aLabel: String(A.c.label ?? A.c.key), bLabel: String(B.c.label ?? B.c.key), aWord: periodWord(String(A.c.label ?? "")), bWord: periodWord(String(B.c.label ?? "")), rows: out, higher, lower, flat, ...(gap ? { maxGap: { label: gap.label, diff: Math.round((gap.a - gap.b) * 100) / 100 } } : {}) };
+}
+
+/**
+ * 核对正文用的那一份：表里只有一个指标在比两期时才给。有两个指标（花费、ROAS 各一对）时，按文字认不出一句话说的是哪个指标，
+ * 拿一个指标的事实核对整段正文会把另一个指标的句子判错（r14 q1：花费的事实被拿去核 ROAS 的句子）
+ */
+export function pairFacts(spec: { type: string; data: unknown }, card: { type: string; data: unknown }, lookup: Lookup): PairFacts | null {
+  const all = pairFactsAll(spec, card, lookup);
+  return all.length === 1 ? all[0] : null;
 }
 
 const list = (xs: string[]) => (xs.length ? xs.join("、") : "没有");
@@ -115,7 +140,9 @@ const list = (xs: string[]) => (xs.length ? xs.join("、") : "没有");
 /** 写进 show_card 结果的一段（给模型看） */
 export function factsText(f: PairFacts): string {
   // i18n-ignore：给模型看的说明
-  return `逐行对比（「${f.aLabel}」对「${f.bLabel}」，相差 5% 以内算持平）：高于的有 ${list(f.higher)}；低于的有 ${list(f.lower)}；持平的有 ${list(f.flat)}${f.higher.length === 1 ? `；只有 ${f.higher[0]} 高` : ""}${f.lower.length === 1 ? `；只有 ${f.lower[0]} 低` : ""}${f.maxGap ? `；差得最多的是 ${f.maxGap.label}（${f.maxGap.diff > 0 ? "+" : ""}${f.maxGap.diff}）` : ""}。正文写哪几天高、低、持平、「只有 / 都」时照这个写`;
+  // 每一句都写主语（「上周花费」比「上上周花费」高的：…）：只写「高于的有」时模型会读成另一期比这一期（r14）
+  const vs = `「${f.aLabel}」比「${f.bLabel}」`;
+  return `逐行对比（相差 5% 以内算持平）：${vs}高的：${list(f.higher)}；${vs}低的：${list(f.lower)}；持平的：${list(f.flat)}${f.higher.length === 1 ? `；只有 ${f.higher[0]} 高` : ""}${f.lower.length === 1 ? `；只有 ${f.lower[0]} 低` : ""}${f.maxGap ? `；差得最多的是 ${f.maxGap.label}（${f.aLabel}${f.maxGap.diff > 0 ? "多" : "少"} ${Math.abs(f.maxGap.diff)}）` : ""}。正文写哪几天高、低、持平、「只有 / 都」时照这个写`;
 }
 
 export type ClaimProblem = { sentence: string; claim: string; fact: string };

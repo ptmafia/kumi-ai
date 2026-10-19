@@ -79,7 +79,7 @@ function unitHint(v: unknown, step: (id: string) => StepSource | undefined, docO
     const cur = (isObject(row) && typeof row.currency === "string" && row.currency) || (isObject(doc) && isObject(doc.total) && typeof doc.total.currency === "string" ? doc.total.currency : "");
     // 金额比率（每千次阅读成本 = 内容成本 ÷ 阅读数）的分子是金额：分子列也带币种（走查 10：「内容成本」列没有 ¥）
     if (key === "numerator" && fmt === "currency") return cur ? { currency: cur } : null;
-    if (!fmt || (key !== "value" && key !== "previous")) return null;
+    if (!fmt || (key !== "value" && key !== "previous" && key !== "diff")) return null;
     if (fmt === "percent") return { percent: true };
     if (fmt !== "currency") return null;
     return cur ? { currency: cur } : null;

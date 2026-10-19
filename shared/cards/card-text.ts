@@ -185,7 +185,7 @@ export function rowLabelRefusal(ps: RowLabelProblem[]): string {
 export type CardRowFacts = { label: string; numbers: number[]; missing: boolean };
 /** kpis：指标卡上的每一项（名字、数、单位），正文里同名指标的写法与数值要和它一致（UX 北极星 ②） */
 export type CardKpiFacts = { label: string; value: number; unit?: string };
-export type CardFacts = { title: string; rows: CardRowFacts[]; columnSums: number[]; numbers: number[]; kpis?: CardKpiFacts[]; /** 两期逐行对比的事实（shared/cards/compare-facts.ts） */ pairs?: PairFacts };
+export type CardFacts = { title: string; rows: CardRowFacts[]; columnSums: number[]; numbers: number[]; kpis?: CardKpiFacts[]; /** 两期逐行对比的事实（shared/cards/compare-facts.ts），每个指标一份 */ pairs?: PairFacts[] };
 
 const NUMERIC = new Set(["number", "currency", "percent"]);
 const cellText = (v: unknown): string => (typeof v === "string" ? v : isObj(v) && typeof v.title === "string" ? v.title : "");

@@ -1,0 +1,1821 @@
+{
+ "q1": {
+  "user": "用一张表对比：上周和上上周每天的花费和 ROAS",
+  "run": "run_73e0abd355e34d03a5054438ba4bc05b",
+  "steps": [
+   {
+    "id": "call_01a153232d8674eaacde8f3c",
+    "name": "set_task_title",
+    "args": {
+     "doing": "正在对位对比两周花费与 ROAS",
+     "done": "对比好了两周每天的 spends 与 ROAS"
+    },
+    "isError": false,
+    "step": "s1",
+    "text": "[step:s1]ok"
+   },
+   {
+    "id": "call_01a153232de872439e6dfc01",
+    "name": "compute_metric",
+    "args": {
+     "metric": "花费",
+     "period": "last_week",
+     "groupBy": [
+      "date"
+     ],
+     "grain": "day"
+    },
+    "isError": false,
+    "step": "s2",
+    "text": "[step:s2]{\n  \"metric\": {\n    \"name\": \"spend\",\n    \"version\": 1,\n    \"title\": \"花费\",\n    \"summary\": \"各广告平台自报的花费合计，回答「花了多少钱」。\",\n    \"perspective\": \"platform\",\n    \"scope\": \"core\",\n    \"format\": \"currency\",\n    \"type\": \"simple\",\n    \"synonyms\": [\"广告花费\", \"消耗\", \"ad spend\", \"cost\", \"広告費\"]\n  },\n  \"ontology\": {\n    \"id\": \"ontology_539216bdf23d435f9cef624811936aec\",\n    \"v\": 13\n  },\n  \"definitionHash\": \"3c274479bba578f0\",\n  \"mode\": \"live\",\n  \"fetchedAt\": 1792396179272,\n  \"period\": {\n    \"from\": \"2026-10-12\",\n    \"to\": \"2026-10-18\"\n  },\n  \"timezone\": \"Asia/Shanghai\",\n  \"grain\": \"day\",\n  \"groupBy\": [\"date\"],\n  \"groupByTitles\": {\n    \"date\": \"日期\"\n  },\n  \"sources\": [\"Meta\"],\n  \"sourceLabel\": \"实时 · 只含 Meta\",\n  \"provenance\": {\n    \"title\": \"花费\",\n    \"perspective\": \"platform\",\n    \"version\": 1,\n    \"scope\": \"core\",\n    \"mode\": \"live\",\n    \"fetchedAt\": 1792396179272,\n    \"platforms\": [\"Meta\"]\n  },\n  \"truncated\": false,\n  \"rows\": [\n    {\"group\":{\"date\":\"2026-10-12\"},\"value\":10491.73,\"text\":\"US$10,492\"},\n    {\"group\":{\"date\":\"2026-10-13\"},\"value\":8614.06,\"text\":\"US$8,614\"},\n    {\"group\":{\"date\":\"2026-10-14\"},\"value\":6884.69,\"text\":\"US$6,885\"},\n    {\"group\":{\"date\":\"2026-10-15\"},\"value\":7967.95,\"text\":\"US$7,968\"},\n    {\"group\":{\"date\":\"2026-10-16\"},\"value\":10971.05,\"text\":\"US$10,971\"},\n    {\"group\":{\"date\":\"2026-10-17\"},\"value\":10895.15,\"text\":\"US$10,895\"},\n    {\"group\":{\"date\":\"2026-10-18\"},\"value\":11699.13,\"text\":\"US$11,699\"}\n  ],\n  \"total\": {\n    \"value\": 67523.76,\n    \"text\": \"US$67,524\"\n  },\n  \"currency\": \"USD\",\n  \"source\": \"花费 · 平台口径 · 实时 · 只含 Meta\",\n  \"answerNotes\": [\"这个指标只有一个口径「花费」：直接算（口径卡片上会写，正文不用复述）\", \"\\\"Last week\\\" is the calendar week (Monday to Sunday): 2026-10-12 to 2026-10-18. State these dates in your answer and in the card subtitle\", \"出数字时用 show_card 出一张卡（$ref 引用这次结果）：取数时间、来源和口径卡片上会写，正文第一句直接给结论和数，不再写「截至…实时查询」、口径、版本或来源\", \"有可查的背景信息（期间 2026-10-12 至 2026-10-18）：目标与 KPI 1 条、本月主推 1 条、季节主题 1 条、代言人 1 条、策略原则 1 条、利润与成本 1 条、外部事件 110 条。问原因、要建议或对目标时先用 find_context 查（引用照 cite），查不到不要推测；只要数字时不用查。\"],\n  \"notes\": [\n    {\"name\":\"platform_reported_note\",\"text\":\"平台口径的转化和 ROAS 是各广告平台按自己的归因规则自报的，各平台的归因窗口不同，加起来会比店铺的实际订单多。回答时写明「平台口径」。\"}\n  ]\n}",
+    "details": {
+     "kind": "metric_trust",
+     "v": 1,
+     "formula": {
+      "kind": "agg",
+      "agg": "sum",
+      "measure": "花费",
+      "on": "每日广告花费",
+      "property": "花费",
+      "condition": "每个活动每天的花费加起来，就是这段时间一共花了多少钱。"
+     },
+     "period": {
+      "arg": "last_week",
+      "applies": true,
+      "weekStart": "monday",
+      "tzSource": "metric"
+     }
+    }
+   },
+   {
+    "id": "call_01a153232e74705f8b50f3d6",
+    "name": "compute_metric",
+    "args": {
+     "metric": "ROAS（平台口径）",
+     "period": "last_week",
+     "groupBy": [
+      "date"
+     ],
+     "grain": "day"
+    },
+    "isError": false,
+    "step": "s3",
+    "text": "[step:s3]{\n  \"metric\": {\n    \"name\": \"platform_roas\",\n    \"version\": 1,\n    \"title\": \"ROAS（平台口径）\",\n    \"summary\": \"每花 1 块钱带回多少转化价值：平台自报的转化价值 ÷ 花费。同一条记录里的两个数相除，多个平台合并后再算。\",\n    \"perspective\": \"platform\",\n    \"scope\": \"core\",\n    \"format\": \"ratio\",\n    \"type\": \"ratio\",\n    \"synonyms\": [\"平台 ROAS\", \"广告支出回报（平台）\", \"platform ROAS\"]\n  },\n  \"ontology\": {\n    \"id\": \"ontology_539216bdf23d435f9cef624811936aec\",\n    \"v\": 13\n  },\n  \"definitionHash\": \"3c274479bba578f0\",\n  \"mode\": \"live\",\n  \"fetchedAt\": 1792396223179,\n  \"period\": {\n    \"from\": \"2026-10-12\",\n    \"to\": \"2026-10-18\"\n  },\n  \"timezone\": \"Asia/Shanghai\",\n  \"grain\": \"day\",\n  \"groupBy\": [\"date\"],\n  \"groupByTitles\": {\n    \"date\": \"日期\"\n  },\n  \"sources\": [\"Meta\"],\n  \"sourceLabel\": \"实时 · 只含 Meta\",\n  \"provenance\": {\n    \"title\": \"ROAS（平台口径）\",\n    \"perspective\": \"platform\",\n    \"version\": 1,\n    \"scope\": \"core\",\n    \"mode\": \"live\",\n    \"fetchedAt\": 1792396223179,\n    \"platforms\": [\"Meta\"]\n  },\n  \"truncated\": false,\n  \"rows\": [\n    {\"group\":{\"date\":\"2026-10-12\"},\"value\":2.68523398906,\"numerator\":28172.75,\"denominator\":10491.73},\n    {\"group\":{\"date\":\"2026-10-13\"},\"value\":2.33893077132,\"numerator\":20147.69,\"denominator\":8614.06},\n    {\"group\":{\"date\":\"2026-10-14\"},\"value\":2.82953626089,\"numerator\":19480.48,\"denominator\":6884.69},\n    {\"group\":{\"date\":\"2026-10-15\"},\"value\":3.09294109526,\"numerator\":24644.4,\"denominator\":7967.95},\n    {\"group\":{\"date\":\"2026-10-16\"},\"value\":2.40845771371,\"numerator\":26423.31,\"denominator\":10971.05},\n    {\"group\":{\"date\":\"2026-10-17\"},\"value\":3.53518675741,\"numerator\":38516.39,\"denominator\":10895.15},\n    {\"group\":{\"date\":\"2026-10-18\"},\"value\":3.44202432147,\"numerator\":40268.69,\"denominator\":11699.13}\n  ],\n  \"total\": {\n    \"value\": 2.9271727463,\n    \"numerator\": 197653.71,\n    \"denominator\": 67523.76\n  },\n  \"currency\": \"USD\",\n  \"source\": \"ROAS（平台口径） · 实时 · 只含 Meta\",\n  \"answerNotes\": [\"这个指标只有一个口径「ROAS（平台口径）」：直接算（口径卡片上会写，正文不用复述）\", \"这个指标在正文、卡片标题和列名里都叫「ROAS」（本体里的全名是「ROAS（平台口径）」；这套本体里它只有这一种口径，口径写在卡片的「怎么算的」里），全文同一个叫法\", \"\\\"Last week\\\" is the calendar week (Monday to Sunday): 2026-10-12 to 2026-10-18. State these dates in your answer and in the card subtitle\", \"出数字时用 show_card 出一张卡（$ref 引用这次结果）：取数时间、来源和口径卡片上会写，正文第一句直接给结论和数，不再写「截至…实时查询」、口径、版本或来源\", \"有可查的背景信息（期间 2026-10-12 至 2026-10-18）：目标与 KPI 1 条、本月主推 1 条、季节主题 1 条、代言人 1 条、策略原则 1 条、利润与成本 1 条、外部事件 110 条。问原因、要建议或对目标时先用 find_context 查（引用照 cite），查不到不要推测；只要数字时不用查。\"],\n  \"notes\": [\n    {\"name\":\"platform_reported_note\",\"text\":\"平台口径的转化和 ROAS 是各广告平台按自己的归因规则自报的，各平台的归因窗口不同，加起来会比店铺的实际订单多。回答时写明「平台口径」。\"}\n  ]\n}",
+    "details": {
+     "kind": "metric_trust",
+     "v": 1,
+     "formula": {
+      "kind": "ratio",
+      "numerator": "转化价值（平台自报）",
+      "denominator": "花费",
+      "money": {
+       "numerator": true,
+       "denominator": true
+      }
+     },
+     "period": {
+      "arg": "last_week",
+      "applies": true,
+      "weekStart": "monday",
+      "tzSource": "metric"
+     },
+     "basis": {
+      "why": "only",
+      "term": "ROAS",
+      "chosen": {
+       "name": "platform_roas",
+       "label": "ROAS（平台口径）"
+      },
+      "alternatives": []
+     }
+    }
+   },
+   {
+    "id": "call_01a153232ee875089885b433",
+    "name": "compute_metric",
+    "args": {
+     "metric": "花费",
+     "period": {
+      "from": "2026-09-28",
+      "to": "2026-10-04"
+     },
+     "periodQuote": "上上周",
+     "groupBy": [
+      "date"
+     ],
+     "grain": "day"
+    },
+    "isError": false,
+    "step": "s4",
+    "text": "[step:s4]{\n  \"metric\": {\n    \"name\": \"spend\",\n    \"version\": 1,\n    \"title\": \"花费\",\n    \"summary\": \"各广告平台自报的花费合计，回答「花了多少钱」。\",\n    \"perspective\": \"platform\",\n    \"scope\": \"core\",\n    \"format\": \"currency\",\n    \"type\": \"simple\",\n    \"synonyms\": [\"广告花费\", \"消耗\", \"ad spend\", \"cost\", \"広告費\"]\n  },\n  \"ontology\": {\n    \"id\": \"ontology_539216bdf23d435f9cef624811936aec\",\n    \"v\": 13\n  },\n  \"definitionHash\": \"3c274479bba578f0\",\n  \"mode\": \"live\",\n  \"fetchedAt\": 1792396232429,\n  \"period\": {\n    \"from\": \"2026-09-28\",\n    \"to\": \"2026-10-04\"\n  },\n  \"timezone\": \"Asia/Shanghai\",\n  \"grain\": \"day\",\n  \"groupBy\": [\"date\"],\n  \"groupByTitles\": {\n    \"date\": \"日期\"\n  },\n  \"sources\": [\"Meta\"],\n  \"sourceLabel\": \"实时 · 只含 Meta\",\n  \"provenance\": {\n    \"title\": \"花费\",\n    \"perspective\": \"platform\",\n    \"version\": 1,\n    \"scope\": \"core\",\n    \"mode\": \"live\",\n    \"fetchedAt\": 1792396232429,\n    \"platforms\": [\"Meta\"]\n  },\n  \"truncated\": false,\n  \"rows\": [\n    {\"group\":{\"date\":\"2026-09-28\"},\"value\":8734.97,\"text\":\"US$8,735\"},\n    {\"group\":{\"date\":\"2026-09-29\"},\"value\":10361.74,\"text\":\"US$10,362\"},\n    {\"group\":{\"date\":\"2026-09-30\"},\"value\":9108.23,\"text\":\"US$9,108\"},\n    {\"group\":{\"date\":\"2026-10-01\"},\"value\":11040.27,\"text\":\"US$11,040\"},\n    {\"group\":{\"date\":\"2026-10-02\"},\"value\":10975.94,\"text\":\"US$10,976\"},\n    {\"group\":{\"date\":\"2026-10-03\"},\"value\":12227.18,\"text\":\"US$12,227\"},\n    {\"group\":{\"date\":\"2026-10-04\"},\"value\":12599.28,\"text\":\"US$12,599\"}\n  ],\n  \"total\": {\n    \"value\": 75047.61,\n    \"text\": \"US$75,048\"\n  },\n  \"currency\": \"USD\",\n  \"source\": \"花费 · 平台口径 · 实时 · 只含 Meta\",\n  \"answerNotes\": [\"这个指标只有一个口径「花费」：直接算（口径卡片上会写，正文不用复述）\", \"出数字时用 show_card 出一张卡（$ref 引用这次结果）：取数时间、来源和口径卡片上会写，正文第一句直接给结论和数，不再写「截至…实时查询」、口径、版本或来源\", \"有可查的背景信息（期间 2026-09-28 至 2026-10-04）：目标与 KPI 1 条、本月主推 1 条、季节主题 1 条、代言人 1 条、策略原则 1 条、利润与成本 1 条。问原因、要建议或对目标时先用 find_context 查（引用照 cite），查不到不要推测；只要数字时不用查。\"],\n  \"notes\": [\n    {\"name\":\"platform_reported_note\",\"text\":\"平台口径的转化和 ROAS 是各广告平台按自己的归因规则自报的，各平台的归因窗口不同，加起来会比店铺的实际订单多。回答时写明「平台口径」。\"}\n  ]\n}",
+    "details": {
+     "kind": "metric_trust",
+     "v": 1,
+     "formula": {
+      "kind": "agg",
+      "agg": "sum",
+      "measure": "花费",
+      "on": "每日广告花费",
+      "property": "花费",
+      "condition": "每个活动每天的花费加起来，就是这段时间一共花了多少钱。"
+     },
+     "period": {
+      "arg": {
+       "from": "2026-09-28",
+       "to": "2026-10-04"
+      },
+      "applies": true,
+      "weekStart": "monday",
+      "tzSource": "metric",
+      "quote": "上上周"
+     }
+    }
+   },
+   {
+    "id": "call_01a153232f7f73b9bf17f8b8",
+    "name": "compute_metric",
+    "args": {
+     "metric": "ROAS（平台口径）",
+     "period": {
+      "from": "2026-09-28",
+      "to": "2026-10-04"
+     },
+     "periodQuote": "上上周",
+     "groupBy": [
+      "date"
+     ],
+     "grain": "day"
+    },
+    "isError": false,
+    "step": "s5",
+    "text": "[step:s5]{\n  \"metric\": {\n    \"name\": \"platform_roas\",\n    \"version\": 1,\n    \"title\": \"ROAS（平台口径）\",\n    \"summary\": \"每花 1 块钱带回多少转化价值：平台自报的转化价值 ÷ 花费。同一条记录里的两个数相除，多个平台合并后再算。\",\n    \"perspective\": \"platform\",\n    \"scope\": \"core\",\n    \"format\": \"ratio\",\n    \"type\": \"ratio\",\n    \"synonyms\": [\"平台 ROAS\", \"广告支出回报（平台）\", \"platform ROAS\"]\n  },\n  \"ontology\": {\n    \"id\": \"ontology_539216bdf23d435f9cef624811936aec\",\n    \"v\": 13\n  },\n  \"definitionHash\": \"3c274479bba578f0\",\n  \"mode\": \"live\",\n  \"fetchedAt\": 1792396283372,\n  \"period\": {\n    \"from\": \"2026-09-28\",\n    \"to\": \"2026-10-04\"\n  },\n  \"timezone\": \"Asia/Shanghai\",\n  \"grain\": \"day\",\n  \"groupBy\": [\"date\"],\n  \"groupByTitles\": {\n    \"date\": \"日期\"\n  },\n  \"sources\": [\"Meta\"],\n  \"sourceLabel\": \"实时 · 只含 Meta\",\n  \"provenance\": {\n    \"title\": \"ROAS（平台口径）\",\n    \"perspective\": \"platform\",\n    \"version\": 1,\n    \"scope\": \"core\",\n    \"mode\": \"live\",\n    \"fetchedAt\": 1792396283372,\n    \"platforms\": [\"Meta\"]\n  },\n  \"truncated\": false,\n  \"rows\": [\n    {\"group\":{\"date\":\"2026-09-28\"},\"value\":2.5718073445,\"numerator\":22464.66,\"denominator\":8734.97},\n    {\"group\":{\"date\":\"2026-09-29\"},\"value\":1.9729167109,\"numerator\":20442.85,\"denominator\":10361.74},\n    {\"group\":{\"date\":\"2026-09-30\"},\"value\":2.94056803572,\"numerator\":26783.37,\"denominator\":9108.23},\n    {\"group\":{\"date\":\"2026-10-01\"},\"value\":2.73362789135,\"numerator\":30179.99,\"denominator\":11040.27},\n    {\"group\":{\"date\":\"2026-10-02\"},\"value\":2.39566451712,\"numerator\":26294.67,\"denominator\":10975.94},\n    {\"group\":{\"date\":\"2026-10-03\"},\"value\":3.30518484229,\"numerator\":40413.09,\"denominator\":12227.18},\n    {\"group\":{\"date\":\"2026-10-04\"},\"value\":3.42074864595,\"numerator\":43098.97,\"denominator\":12599.28}\n  ],\n  \"total\": {\n    \"value\": 2.793927748,\n    \"numerator\": 209677.6,\n    \"denominator\": 75047.61\n  },\n  \"currency\": \"USD\",\n  \"source\": \"ROAS（平台口径） · 实时 · 只含 Meta\",\n  \"answerNotes\": [\"这个指标只有一个口径「ROAS（平台口径）」：直接算（口径卡片上会写，正文不用复述）\", \"这个指标在正文、卡片标题和列名里都叫「ROAS」（本体里的全名是「ROAS（平台口径）」；这套本体里它只有这一种口径，口径写在卡片的「怎么算的」里），全文同一个叫法\", \"出数字时用 show_card 出一张卡（$ref 引用这次结果）：取数时间、来源和口径卡片上会写，正文第一句直接给结论和数，不再写「截至…实时查询」、口径、版本或来源\", \"有可查的背景信息（期间 2026-09-28 至 2026-10-04）：目标与 KPI 1 条、本月主推 1 条、季节主题 1 条、代言人 1 条、策略原则 1 条、利润与成本 1 条。问原因、要建议或对目标时先用 find_context 查（引用照 cite），查不到不要推测；只要数字时不用查。\"],\n  \"notes\": [\n    {\"name\":\"platform_reported_note\",\"text\":\"平台口径的转化和 ROAS 是各广告平台按自己的归因规则自报的，各平台的归因窗口不同，加起来会比店铺的实际订单多。回答时写明「平台口径」。\"}\n  ]\n}",
+    "details": {
+     "kind": "metric_trust",
+     "v": 1,
+     "formula": {
+      "kind": "ratio",
+      "numerator": "转化价值（平台自报）",
+      "denominator": "花费",
+      "money": {
+       "numerator": true,
+       "denominator": true
+      }
+     },
+     "period": {
+      "arg": {
+       "from": "2026-09-28",
+       "to": "2026-10-04"
+      },
+      "applies": true,
+      "weekStart": "monday",
+      "tzSource": "metric",
+      "quote": "上上周"
+     },
+     "basis": {
+      "why": "only",
+      "term": "ROAS",
+      "chosen": {
+       "name": "platform_roas",
+       "label": "ROAS（平台口径）"
+      },
+      "alternatives": []
+     }
+    }
+   },
+   {
+    "id": "call_01a15324d26173e687b5322d",
+    "name": "show_card",
+    "args": {
+     "type": "table",
+     "title": "上周与上上周每天花费、ROAS 对比",
+     "subtitle": "上周 10/12–10/18 vs 上上周 9/28–10/4",
+     "compare": {
+      "from": "2026-09-28",
+      "to": "2026-10-04"
+     },
+     "data": {
+      "columns": [
+       {
+        "key": "day",
+        "label": "星期",
+        "type": "text"
+       },
+       {
+        "key": "d1",
+        "label": "上上周日期",
+        "type": "text"
+       },
+       {
+        "key": "spend1",
+        "label": "上上周花费",
+        "type": "currency"
+       },
+       {
+        "key": "roas1",
+        "label": "上上周 ROAS",
+        "type": "number"
+       },
+       {
+        "key": "d2",
+        "label": "上周日期",
+        "type": "text"
+       },
+       {
+        "key": "spend2",
+        "label": "上周花费",
+        "type": "currency"
+       },
+       {
+        "key": "roas2",
+        "label": "上周 ROAS",
+        "type": "number"
+       }
+      ],
+      "rows": [
+       {
+        "day": "周一",
+        "d1": "9/28",
+        "spend1": {
+         "$ref": "s4#/rows/0/value"
+        },
+        "roas1": {
+         "$ref": "s5#/rows/0/value"
+        },
+        "d2": "10/12",
+        "spend2": {
+         "$ref": "s2#/rows/0/value"
+        },
+        "roas2": {
+         "$ref": "s3#/rows/0/value"
+        }
+       },
+       {
+        "day": "周二",
+        "d1": "9/29",
+        "spend1": {
+         "$ref": "s4#/rows/1/value"
+        },
+        "roas1": {
+         "$ref": "s5#/rows/1/value"
+        },
+        "d2": "10/13",
+        "spend2": {
+         "$ref": "s2#/rows/1/value"
+        },
+        "roas2": {
+         "$ref": "s3#/rows/1/value"
+        }
+       },
+       {
+        "day": "周三",
+        "d1": "9/30",
+        "spend1": {
+         "$ref": "s4#/rows/2/value"
+        },
+        "roas1": {
+         "$ref": "s5#/rows/2/value"
+        },
+        "d2": "10/14",
+        "spend2": {
+         "$ref": "s2#/rows/2/value"
+        },
+        "roas2": {
+         "$ref": "s3#/rows/2/value"
+        }
+       },
+       {
+        "day": "周四",
+        "d1": "10/1",
+        "spend1": {
+         "$ref": "s4#/rows/3/value"
+        },
+        "roas1": {
+         "$ref": "s5#/rows/3/value"
+        },
+        "d2": "10/15",
+        "spend2": {
+         "$ref": "s2#/rows/3/value"
+        },
+        "roas2": {
+         "$ref": "s3#/rows/3/value"
+        }
+       },
+       {
+        "day": "周五",
+        "d1": "10/2",
+        "spend1": {
+         "$ref": "s4#/rows/4/value"
+        },
+        "roas1": {
+         "$ref": "s5#/rows/4/value"
+        },
+        "d2": "10/16",
+        "spend2": {
+         "$ref": "s2#/rows/4/value"
+        },
+        "roas2": {
+         "$ref": "s3#/rows/4/value"
+        }
+       },
+       {
+        "day": "周六",
+        "d1": "10/3",
+        "spend1": {
+         "$ref": "s4#/rows/5/value"
+        },
+        "roas1": {
+         "$ref": "s5#/rows/5/value"
+        },
+        "d2": "10/17",
+        "spend2": {
+         "$ref": "s2#/rows/5/value"
+        },
+        "roas2": {
+         "$ref": "s3#/rows/5/value"
+        }
+       },
+       {
+        "day": "周日",
+        "d1": "10/4",
+        "spend1": {
+         "$ref": "s4#/rows/6/value"
+        },
+        "roas1": {
+         "$ref": "s5#/rows/6/value"
+        },
+        "d2": "10/18",
+        "spend2": {
+         "$ref": "s2#/rows/6/value"
+        },
+        "roas2": {
+         "$ref": "s3#/rows/6/value"
+        }
+       },
+       {
+        "_role": "total",
+        "day": "合计",
+        "spend1": {
+         "$ref": "s4#/total/value"
+        },
+        "roas1": {
+         "$ref": "s5#/total/value"
+        },
+        "spend2": {
+         "$ref": "s2#/total/value"
+        },
+        "roas2": {
+         "$ref": "s3#/total/value"
+        }
+       }
+      ]
+     },
+     "sources": [
+      {
+       "stepId": "s2",
+       "label": "上周花费"
+      },
+      {
+       "stepId": "s3",
+       "label": "上周 ROAS"
+      },
+      {
+       "stepId": "s4",
+       "label": "上上周花费"
+      },
+      {
+       "stepId": "s5",
+       "label": "上上周 ROAS"
+      }
+     ],
+     "note": "两周均为完整自然周，可直接逐日对位比较；平台自报的 ROAS 与店铺订单口径不同。"
+    },
+    "isError": false,
+    "text": "已展示卡片「上周与上上周每天花费、ROAS 对比」（table）[step:s6]；逐行对比（「上上周花费」对「上周花费」，相差 5% 以内算持平）：高于的有 周二、周三、周四、周六、周日；低于的有 周一；持平的有 周五；只有 周一 低；差得最多的是 周四（+3072.32）。正文写哪几天高、低、持平、「只有 / 都」时照这个写；数字核对：32 个全部有出处",
+    "details": {
+     "kind": "card",
+     "v": 1,
+     "card": {
+      "type": "table",
+      "title": "上周与上上周每天花费、ROAS 对比",
+      "subtitle": "上周 10/12–10/18 vs 上上周 9/28–10/4",
+      "compare": {
+       "from": "2026-09-28",
+       "to": "2026-10-04"
+      },
+      "data": {
+       "columns": [
+        {
+         "key": "day",
+         "label": "星期",
+         "type": "text"
+        },
+        {
+         "key": "d1",
+         "label": "上上周日期",
+         "type": "text"
+        },
+        {
+         "key": "spend1",
+         "label": "上上周花费",
+         "type": "currency",
+         "period": {
+          "from": "2026-09-28",
+          "to": "2026-10-04"
+         }
+        },
+        {
+         "key": "roas1",
+         "label": "上上周 ROAS",
+         "type": "number",
+         "period": {
+          "from": "2026-09-28",
+          "to": "2026-10-04"
+         }
+        },
+        {
+         "key": "d2",
+         "label": "上周日期",
+         "type": "text"
+        },
+        {
+         "key": "spend2",
+         "label": "上周花费",
+         "type": "currency",
+         "period": {
+          "from": "2026-10-12",
+          "to": "2026-10-18"
+         }
+        },
+        {
+         "key": "roas2",
+         "label": "上周 ROAS",
+         "type": "number",
+         "period": {
+          "from": "2026-10-12",
+          "to": "2026-10-18"
+         }
+        }
+       ],
+       "rows": [
+        {
+         "day": "周一",
+         "d1": "9/28",
+         "spend1": 8734.97,
+         "roas1": 2.5718073445,
+         "d2": "10/12",
+         "spend2": 10491.73,
+         "roas2": 2.68523398906
+        },
+        {
+         "day": "周二",
+         "d1": "9/29",
+         "spend1": 10361.74,
+         "roas1": 1.9729167109,
+         "d2": "10/13",
+         "spend2": 8614.06,
+         "roas2": 2.33893077132
+        },
+        {
+         "day": "周三",
+         "d1": "9/30",
+         "spend1": 9108.23,
+         "roas1": 2.94056803572,
+         "d2": "10/14",
+         "spend2": 6884.69,
+         "roas2": 2.82953626089
+        },
+        {
+         "day": "周四",
+         "d1": "10/1",
+         "spend1": 11040.27,
+         "roas1": 2.73362789135,
+         "d2": "10/15",
+         "spend2": 7967.95,
+         "roas2": 3.09294109526
+        },
+        {
+         "day": "周五",
+         "d1": "10/2",
+         "spend1": 10975.94,
+         "roas1": 2.39566451712,
+         "d2": "10/16",
+         "spend2": 10971.05,
+         "roas2": 2.40845771371
+        },
+        {
+         "day": "周六",
+         "d1": "10/3",
+         "spend1": 12227.18,
+         "roas1": 3.30518484229,
+         "d2": "10/17",
+         "spend2": 10895.15,
+         "roas2": 3.53518675741
+        },
+        {
+         "day": "周日",
+         "d1": "10/4",
+         "spend1": 12599.28,
+         "roas1": 3.42074864595,
+         "d2": "10/18",
+         "spend2": 11699.13,
+         "roas2": 3.44202432147
+        },
+        {
+         "_role": "total",
+         "day": "合计",
+         "spend1": 75047.61,
+         "roas1": 2.793927748,
+         "spend2": 67523.76,
+         "roas2": 2.9271727463
+        }
+       ]
+      },
+      "sources": [
+       {
+        "stepId": "call_01a153232de872439e6dfc01",
+        "label": "上周花费",
+        "metric": {
+         "name": "spend",
+         "title": "花费",
+         "perspective": "platform",
+         "version": 1,
+         "scope": "core",
+         "ontologyId": "ontology_539216bdf23d435f9cef624811936aec",
+         "ontologyV": 13,
+         "mode": "live",
+         "fetchedAt": 1792396179272,
+         "platforms": [
+          "Meta"
+         ],
+         "summary": "各广告平台自报的花费合计，回答「花了多少钱」。",
+         "explain": {
+          "formula": {
+           "kind": "agg",
+           "agg": "sum",
+           "measure": "花费",
+           "on": "每日广告花费",
+           "property": "花费",
+           "condition": "每个活动每天的花费加起来，就是这段时间一共花了多少钱。"
+          },
+          "period": {
+           "from": "2026-10-12",
+           "to": "2026-10-18",
+           "arg": "last_week"
+          },
+          "timezone": "Asia/Shanghai",
+          "grain": "day",
+          "groupBy": [
+           "日期"
+          ],
+          "complete": true,
+          "summable": true,
+          "format": "currency",
+          "currency": "USD",
+          "byDate": true,
+          "rowCount": 7,
+          "rows": [
+           {
+            "label": "2026-10-12",
+            "value": 10491.73
+           },
+           {
+            "label": "2026-10-13",
+            "value": 8614.06
+           },
+           {
+            "label": "2026-10-14",
+            "value": 6884.69
+           },
+           {
+            "label": "2026-10-15",
+            "value": 7967.95
+           },
+           {
+            "label": "2026-10-16",
+            "value": 10971.05
+           },
+           {
+            "label": "2026-10-17",
+            "value": 10895.15
+           },
+           {
+            "label": "2026-10-18",
+            "value": 11699.13
+           }
+          ]
+         }
+        }
+       },
+       {
+        "stepId": "call_01a153232e74705f8b50f3d6",
+        "label": "上周 ROAS",
+        "metric": {
+         "name": "platform_roas",
+         "title": "ROAS（平台口径）",
+         "perspective": "platform",
+         "version": 1,
+         "scope": "core",
+         "ontologyId": "ontology_539216bdf23d435f9cef624811936aec",
+         "ontologyV": 13,
+         "mode": "live",
+         "fetchedAt": 1792396223179,
+         "platforms": [
+          "Meta"
+         ],
+         "summary": "每花 1 块钱带回多少转化价值：平台自报的转化价值 ÷ 花费。同一条记录里的两个数相除，多个平台合并后再算。",
+         "explain": {
+          "formula": {
+           "kind": "ratio",
+           "numerator": "转化价值（平台自报）",
+           "denominator": "花费",
+           "money": {
+            "numerator": true,
+            "denominator": true
+           }
+          },
+          "period": {
+           "from": "2026-10-12",
+           "to": "2026-10-18",
+           "arg": "last_week"
+          },
+          "timezone": "Asia/Shanghai",
+          "grain": "day",
+          "groupBy": [
+           "日期"
+          ],
+          "complete": true,
+          "summable": false,
+          "format": "ratio",
+          "currency": "USD",
+          "parts": {
+           "numerator": "转化价值（平台自报）",
+           "denominator": "花费",
+           "money": {
+            "numerator": true,
+            "denominator": true
+           }
+          },
+          "byDate": true,
+          "rowCount": 7,
+          "rows": [
+           {
+            "label": "2026-10-12",
+            "value": 2.68523398906,
+            "numerator": 28172.75,
+            "denominator": 10491.73
+           },
+           {
+            "label": "2026-10-13",
+            "value": 2.33893077132,
+            "numerator": 20147.69,
+            "denominator": 8614.06
+           },
+           {
+            "label": "2026-10-14",
+            "value": 2.82953626089,
+            "numerator": 19480.48,
+            "denominator": 6884.69
+           },
+           {
+            "label": "2026-10-15",
+            "value": 3.09294109526,
+            "numerator": 24644.4,
+            "denominator": 7967.95
+           },
+           {
+            "label": "2026-10-16",
+            "value": 2.40845771371,
+            "numerator": 26423.31,
+            "denominator": 10971.05
+           },
+           {
+            "label": "2026-10-17",
+            "value": 3.53518675741,
+            "numerator": 38516.39,
+            "denominator": 10895.15
+           },
+           {
+            "label": "2026-10-18",
+            "value": 3.44202432147,
+            "numerator": 40268.69,
+            "denominator": 11699.13
+           }
+          ]
+         }
+        }
+       },
+       {
+        "stepId": "call_01a153232ee875089885b433",
+        "label": "上上周花费",
+        "metric": {
+         "name": "spend",
+         "title": "花费",
+         "perspective": "platform",
+         "version": 1,
+         "scope": "core",
+         "ontologyId": "ontology_539216bdf23d435f9cef624811936aec",
+         "ontologyV": 13,
+         "mode": "live",
+         "fetchedAt": 1792396232429,
+         "platforms": [
+          "Meta"
+         ],
+         "summary": "各广告平台自报的花费合计，回答「花了多少钱」。",
+         "explain": {
+          "formula": {
+           "kind": "agg",
+           "agg": "sum",
+           "measure": "花费",
+           "on": "每日广告花费",
+           "property": "花费",
+           "condition": "每个活动每天的花费加起来，就是这段时间一共花了多少钱。"
+          },
+          "period": {
+           "from": "2026-09-28",
+           "to": "2026-10-04"
+          },
+          "timezone": "Asia/Shanghai",
+          "grain": "day",
+          "groupBy": [
+           "日期"
+          ],
+          "complete": true,
+          "summable": true,
+          "format": "currency",
+          "currency": "USD",
+          "byDate": true,
+          "rowCount": 7,
+          "rows": [
+           {
+            "label": "2026-09-28",
+            "value": 8734.97
+           },
+           {
+            "label": "2026-09-29",
+            "value": 10361.74
+           },
+           {
+            "label": "2026-09-30",
+            "value": 9108.23
+           },
+           {
+            "label": "2026-10-01",
+            "value": 11040.27
+           },
+           {
+            "label": "2026-10-02",
+            "value": 10975.94
+           },
+           {
+            "label": "2026-10-03",
+            "value": 12227.18
+           },
+           {
+            "label": "2026-10-04",
+            "value": 12599.28
+           }
+          ]
+         }
+        }
+       },
+       {
+        "stepId": "call_01a153232f7f73b9bf17f8b8",
+        "label": "上上周 ROAS",
+        "metric": {
+         "name": "platform_roas",
+         "title": "ROAS（平台口径）",
+         "perspective": "platform",
+         "version": 1,
+         "scope": "core",
+         "ontologyId": "ontology_539216bdf23d435f9cef624811936aec",
+         "ontologyV": 13,
+         "mode": "live",
+         "fetchedAt": 1792396283372,
+         "platforms": [
+          "Meta"
+         ],
+         "summary": "每花 1 块钱带回多少转化价值：平台自报的转化价值 ÷ 花费。同一条记录里的两个数相除，多个平台合并后再算。",
+         "explain": {
+          "formula": {
+           "kind": "ratio",
+           "numerator": "转化价值（平台自报）",
+           "denominator": "花费",
+           "money": {
+            "numerator": true,
+            "denominator": true
+           }
+          },
+          "period": {
+           "from": "2026-09-28",
+           "to": "2026-10-04"
+          },
+          "timezone": "Asia/Shanghai",
+          "grain": "day",
+          "groupBy": [
+           "日期"
+          ],
+          "complete": true,
+          "summable": false,
+          "format": "ratio",
+          "currency": "USD",
+          "parts": {
+           "numerator": "转化价值（平台自报）",
+           "denominator": "花费",
+           "money": {
+            "numerator": true,
+            "denominator": true
+           }
+          },
+          "byDate": true,
+          "rowCount": 7,
+          "rows": [
+           {
+            "label": "2026-09-28",
+            "value": 2.5718073445,
+            "numerator": 22464.66,
+            "denominator": 8734.97
+           },
+           {
+            "label": "2026-09-29",
+            "value": 1.9729167109,
+            "numerator": 20442.85,
+            "denominator": 10361.74
+           },
+           {
+            "label": "2026-09-30",
+            "value": 2.94056803572,
+            "numerator": 26783.37,
+            "denominator": 9108.23
+           },
+           {
+            "label": "2026-10-01",
+            "value": 2.73362789135,
+            "numerator": 30179.99,
+            "denominator": 11040.27
+           },
+           {
+            "label": "2026-10-02",
+            "value": 2.39566451712,
+            "numerator": 26294.67,
+            "denominator": 10975.94
+           },
+           {
+            "label": "2026-10-03",
+            "value": 3.30518484229,
+            "numerator": 40413.09,
+            "denominator": 12227.18
+           },
+           {
+            "label": "2026-10-04",
+            "value": 3.42074864595,
+            "numerator": 43098.97,
+            "denominator": 12599.28
+           }
+          ]
+         }
+        }
+       }
+      ],
+      "actions": [],
+      "note": "两周均为完整自然周，可直接逐日对位比较；平台自报的 ROAS 与店铺订单口径不同。",
+      "warnings": []
+     },
+     "verification": {
+      "status": "verified",
+      "checked": 32,
+      "unverified": [],
+      "invalidSources": [],
+      "metricConsistency": {
+       "labeled": 16,
+       "consistent": 16
+      }
+     }
+    }
+   }
+  ],
+  "flow": [
+   {
+    "call": "call_01a153232d8674eaacde8f3c"
+   },
+   {
+    "call": "call_01a153232de872439e6dfc01"
+   },
+   {
+    "call": "call_01a153232e74705f8b50f3d6"
+   },
+   {
+    "call": "call_01a153232ee875089885b433"
+   },
+   {
+    "call": "call_01a153232f7f73b9bf17f8b8"
+   },
+   {
+    "call": "call_01a15324d26173e687b5322d"
+   },
+   {
+    "text": "上周整体 ROAS 3.09、花费 US$67,524；上上周整体 ROAS 2.79、花费 US$75,048。也就是说，上周少花了约 US$7,500，ROAS 反而更高。逐日看，只有周一的 ROAS 比上上周低（2.69 对 2.57 是高于；具体逐日数字见表），周二到周日都比上上周高，周六 3.54、周日 3.44 是上周最好的一天。\n\n花费上，周四（10/15）比其他日子涨得最明显，周三、周六、周日也都比上上周同日高，周一和周五基本持平。规则上有一点值得注意：本周（10/19 起）的花费要不要延续上周的收量节奏，可以结合目标先看一下。\n\n{{next:把上周 ROAS 最差的 3 个广告活动列出来}}\n{{next:把上周四的花费按广告活动拆开看}}\n{{next:看一下目标与 KPI，上周的 ROAS 达标了吗}}"
+   },
+   {
+    "text": "上周整体 ROAS 为 3.09、花费为 US$67,524；上上周整体 ROAS 为 2.79、花费为 US$75,048。也就是说，上周少花了约 US$7,500，ROAS 反而更高。逐日来看，上周只有周一的 ROAS 比上上周低；周二、周三、周四、周六、周日的 ROAS 都比上上周高，其中周六 3.54、周日 3.44 是上周最高的两天；周五的 ROAS 与上上周同日基本持平。具体逐日数字见表。\n\n花费方面，周四（10/15）的涨幅最大，周二、周三、周六、周日也都比上上周同日高，周一则低于上上周同日，周五基本持平。规则上有一点值得注意：本周（10/19 起）的花费要不要延续上周的收量节奏，可以结合目标先看一下。\n\n{{next:把上周 ROAS 最差的 3 个广告活动列出来}}\n{{next:把上周四的花费按广告活动拆开看}}\n{{next:看一下目标与 KPI，上周的 ROAS 达标了吗}}"
+   }
+  ]
+ },
+ "q2": {
+  "user": "用一张表对比：上周和上上周每天的花费和 ROAS",
+  "run": "run_6fb16597e8e34a8292d08a7dc284ad58",
+  "steps": [
+   {
+    "id": "call_01a1533460da77a6aec02822",
+    "name": "set_task_title",
+    "args": {
+     "doing": "正在对比上周与上上周的每日花费和 ROAS",
+     "done": "对比好了上周与上上周的每日花费和 ROAS"
+    },
+    "isError": false,
+    "step": "s1",
+    "text": "[step:s1]ok"
+   },
+   {
+    "id": "call_01a1533461437318b6eee897",
+    "name": "compute_metric",
+    "args": {
+     "metric": "花费",
+     "period": "last_week",
+     "groupBy": [
+      "date"
+     ],
+     "grain": "day"
+    },
+    "isError": false,
+    "step": "s2",
+    "text": "[step:s2]{\n  \"metric\": {\n    \"name\": \"spend\",\n    \"version\": 1,\n    \"title\": \"花费\",\n    \"summary\": \"各广告平台自报的花费合计，回答「花了多少钱」。\",\n    \"perspective\": \"platform\",\n    \"scope\": \"core\",\n    \"format\": \"currency\",\n    \"type\": \"simple\",\n    \"synonyms\": [\"广告花费\", \"消耗\", \"ad spend\", \"cost\", \"広告費\"]\n  },\n  \"ontology\": {\n    \"id\": \"ontology_539216bdf23d435f9cef624811936aec\",\n    \"v\": 13\n  },\n  \"definitionHash\": \"3c274479bba578f0\",\n  \"mode\": \"live\",\n  \"fetchedAt\": 1792397306667,\n  \"period\": {\n    \"from\": \"2026-10-12\",\n    \"to\": \"2026-10-18\"\n  },\n  \"timezone\": \"Asia/Shanghai\",\n  \"grain\": \"day\",\n  \"groupBy\": [\"date\"],\n  \"groupByTitles\": {\n    \"date\": \"日期\"\n  },\n  \"sources\": [\"Meta\"],\n  \"sourceLabel\": \"实时 · 只含 Meta\",\n  \"provenance\": {\n    \"title\": \"花费\",\n    \"perspective\": \"platform\",\n    \"version\": 1,\n    \"scope\": \"core\",\n    \"mode\": \"live\",\n    \"fetchedAt\": 1792397306667,\n    \"platforms\": [\"Meta\"]\n  },\n  \"truncated\": false,\n  \"rows\": [\n    {\"group\":{\"date\":\"2026-10-12\"},\"value\":10491.73,\"text\":\"US$10,492\"},\n    {\"group\":{\"date\":\"2026-10-13\"},\"value\":8614.06,\"text\":\"US$8,614\"},\n    {\"group\":{\"date\":\"2026-10-14\"},\"value\":6884.69,\"text\":\"US$6,885\"},\n    {\"group\":{\"date\":\"2026-10-15\"},\"value\":7967.95,\"text\":\"US$7,968\"},\n    {\"group\":{\"date\":\"2026-10-16\"},\"value\":10971.05,\"text\":\"US$10,971\"},\n    {\"group\":{\"date\":\"2026-10-17\"},\"value\":10895.15,\"text\":\"US$10,895\"},\n    {\"group\":{\"date\":\"2026-10-18\"},\"value\":11699.13,\"text\":\"US$11,699\"}\n  ],\n  \"total\": {\n    \"value\": 67523.76,\n    \"text\": \"US$67,524\"\n  },\n  \"currency\": \"USD\",\n  \"source\": \"花费 · 平台口径 · 实时 · 只含 Meta\",\n  \"answerNotes\": [\"这个指标只有一个口径「花费」：直接算（口径卡片上会写，正文不用复述）\", \"\\\"Last week\\\" is the calendar week (Monday to Sunday): 2026-10-12 to 2026-10-18. State these dates in your answer and in the card subtitle\", \"出数字时用 show_card 出一张卡（$ref 引用这次结果）：取数时间、来源和口径卡片上会写，正文第一句直接给结论和数，不再写「截至…实时查询」、口径、版本或来源\", \"有可查的背景信息（期间 2026-10-12 至 2026-10-18）：目标与 KPI 1 条、本月主推 1 条、季节主题 1 条、代言人 1 条、策略原则 1 条、利润与成本 1 条、外部事件 110 条。问原因、要建议或对目标时先用 find_context 查（引用照 cite），查不到不要推测；只要数字时不用查。\"],\n  \"notes\": [\n    {\"name\":\"platform_reported_note\",\"text\":\"平台口径的转化和 ROAS 是各广告平台按自己的归因规则自报的，各平台的归因窗口不同，加起来会比店铺的实际订单多。回答时写明「平台口径」。\"}\n  ]\n}",
+    "details": {
+     "kind": "metric_trust",
+     "v": 1,
+     "formula": {
+      "kind": "agg",
+      "agg": "sum",
+      "measure": "花费",
+      "on": "每日广告花费",
+      "property": "花费",
+      "condition": "每个活动每天的花费加起来，就是这段时间一共花了多少钱。"
+     },
+     "period": {
+      "arg": "last_week",
+      "applies": true,
+      "weekStart": "monday",
+      "tzSource": "metric"
+     }
+    }
+   },
+   {
+    "id": "call_01a1533461be7407a6ae1eff",
+    "name": "compute_metric",
+    "args": {
+     "metric": "ROAS（平台口径）",
+     "period": "last_week",
+     "groupBy": [
+      "date"
+     ],
+     "grain": "day"
+    },
+    "isError": false,
+    "step": "s3",
+    "text": "[step:s3]{\n  \"metric\": {\n    \"name\": \"platform_roas\",\n    \"version\": 1,\n    \"title\": \"ROAS（平台口径）\",\n    \"summary\": \"每花 1 块钱带回多少转化价值：平台自报的转化价值 ÷ 花费。同一条记录里的两个数相除，多个平台合并后再算。\",\n    \"perspective\": \"platform\",\n    \"scope\": \"core\",\n    \"format\": \"ratio\",\n    \"type\": \"ratio\",\n    \"synonyms\": [\"平台 ROAS\", \"广告支出回报（平台）\", \"platform ROAS\"]\n  },\n  \"ontology\": {\n    \"id\": \"ontology_539216bdf23d435f9cef624811936aec\",\n    \"v\": 13\n  },\n  \"definitionHash\": \"3c274479bba578f0\",\n  \"mode\": \"live\",\n  \"fetchedAt\": 1792397338876,\n  \"period\": {\n    \"from\": \"2026-10-12\",\n    \"to\": \"2026-10-18\"\n  },\n  \"timezone\": \"Asia/Shanghai\",\n  \"grain\": \"day\",\n  \"groupBy\": [\"date\"],\n  \"groupByTitles\": {\n    \"date\": \"日期\"\n  },\n  \"sources\": [\"Meta\"],\n  \"sourceLabel\": \"实时 · 只含 Meta\",\n  \"provenance\": {\n    \"title\": \"ROAS（平台口径）\",\n    \"perspective\": \"platform\",\n    \"version\": 1,\n    \"scope\": \"core\",\n    \"mode\": \"live\",\n    \"fetchedAt\": 1792397338876,\n    \"platforms\": [\"Meta\"]\n  },\n  \"truncated\": false,\n  \"rows\": [\n    {\"group\":{\"date\":\"2026-10-12\"},\"value\":2.68523398906,\"numerator\":28172.75,\"denominator\":10491.73},\n    {\"group\":{\"date\":\"2026-10-13\"},\"value\":2.33893077132,\"numerator\":20147.69,\"denominator\":8614.06},\n    {\"group\":{\"date\":\"2026-10-14\"},\"value\":2.82953626089,\"numerator\":19480.48,\"denominator\":6884.69},\n    {\"group\":{\"date\":\"2026-10-15\"},\"value\":3.09294109526,\"numerator\":24644.4,\"denominator\":7967.95},\n    {\"group\":{\"date\":\"2026-10-16\"},\"value\":2.40845771371,\"numerator\":26423.31,\"denominator\":10971.05},\n    {\"group\":{\"date\":\"2026-10-17\"},\"value\":3.53518675741,\"numerator\":38516.39,\"denominator\":10895.15},\n    {\"group\":{\"date\":\"2026-10-18\"},\"value\":3.44202432147,\"numerator\":40268.69,\"denominator\":11699.13}\n  ],\n  \"total\": {\n    \"value\": 2.9271727463,\n    \"numerator\": 197653.71,\n    \"denominator\": 67523.76\n  },\n  \"currency\": \"USD\",\n  \"source\": \"ROAS（平台口径） · 实时 · 只含 Meta\",\n  \"answerNotes\": [\"这个指标只有一个口径「ROAS（平台口径）」：直接算（口径卡片上会写，正文不用复述）\", \"这个指标在正文、卡片标题和列名里都叫「ROAS」（本体里的全名是「ROAS（平台口径）」；这套本体里它只有这一种口径，口径写在卡片的「怎么算的」里），全文同一个叫法\", \"\\\"Last week\\\" is the calendar week (Monday to Sunday): 2026-10-12 to 2026-10-18. State these dates in your answer and in the card subtitle\", \"出数字时用 show_card 出一张卡（$ref 引用这次结果）：取数时间、来源和口径卡片上会写，正文第一句直接给结论和数，不再写「截至…实时查询」、口径、版本或来源\", \"有可查的背景信息（期间 2026-10-12 至 2026-10-18）：目标与 KPI 1 条、本月主推 1 条、季节主题 1 条、代言人 1 条、策略原则 1 条、利润与成本 1 条、外部事件 110 条。问原因、要建议或对目标时先用 find_context 查（引用照 cite），查不到不要推测；只要数字时不用查。\"],\n  \"notes\": [\n    {\"name\":\"platform_reported_note\",\"text\":\"平台口径的转化和 ROAS 是各广告平台按自己的归因规则自报的，各平台的归因窗口不同，加起来会比店铺的实际订单多。回答时写明「平台口径」。\"}\n  ]\n}",
+    "details": {
+     "kind": "metric_trust",
+     "v": 1,
+     "formula": {
+      "kind": "ratio",
+      "numerator": "转化价值（平台自报）",
+      "denominator": "花费",
+      "money": {
+       "numerator": true,
+       "denominator": true
+      }
+     },
+     "period": {
+      "arg": "last_week",
+      "applies": true,
+      "weekStart": "monday",
+      "tzSource": "metric"
+     },
+     "basis": {
+      "why": "only",
+      "term": "ROAS",
+      "chosen": {
+       "name": "platform_roas",
+       "label": "ROAS（平台口径）"
+      },
+      "alternatives": []
+     }
+    }
+   },
+   {
+    "id": "call_01a15334628a75d0b418ffb5",
+    "name": "compute_metric",
+    "args": {
+     "metric": "花费",
+     "period": {
+      "from": "2026-10-05",
+      "to": "2026-10-11"
+     },
+     "periodQuote": "上上周",
+     "groupBy": [
+      "date"
+     ],
+     "grain": "day"
+    },
+    "isError": false,
+    "step": "s4",
+    "text": "[step:s4]{\n  \"metric\": {\n    \"name\": \"spend\",\n    \"version\": 1,\n    \"title\": \"花费\",\n    \"summary\": \"各广告平台自报的花费合计，回答「花了多少钱」。\",\n    \"perspective\": \"platform\",\n    \"scope\": \"core\",\n    \"format\": \"currency\",\n    \"type\": \"simple\",\n    \"synonyms\": [\"广告花费\", \"消耗\", \"ad spend\", \"cost\", \"広告費\"]\n  },\n  \"ontology\": {\n    \"id\": \"ontology_539216bdf23d435f9cef624811936aec\",\n    \"v\": 13\n  },\n  \"definitionHash\": \"3c274479bba578f0\",\n  \"mode\": \"live\",\n  \"fetchedAt\": 1792397341356,\n  \"period\": {\n    \"from\": \"2026-10-05\",\n    \"to\": \"2026-10-11\"\n  },\n  \"timezone\": \"Asia/Shanghai\",\n  \"grain\": \"day\",\n  \"groupBy\": [\"date\"],\n  \"groupByTitles\": {\n    \"date\": \"日期\"\n  },\n  \"sources\": [\"Meta\"],\n  \"sourceLabel\": \"实时 · 只含 Meta\",\n  \"provenance\": {\n    \"title\": \"花费\",\n    \"perspective\": \"platform\",\n    \"version\": 1,\n    \"scope\": \"core\",\n    \"mode\": \"live\",\n    \"fetchedAt\": 1792397341356,\n    \"platforms\": [\"Meta\"]\n  },\n  \"truncated\": false,\n  \"rows\": [\n    {\"group\":{\"date\":\"2026-10-05\"},\"value\":10953.06,\"text\":\"US$10,953\"},\n    {\"group\":{\"date\":\"2026-10-06\"},\"value\":10938,\"text\":\"US$10,938\"},\n    {\"group\":{\"date\":\"2026-10-07\"},\"value\":11417.99,\"text\":\"US$11,418\"},\n    {\"group\":{\"date\":\"2026-10-08\"},\"value\":13264.5,\"text\":\"US$13,265\"},\n    {\"group\":{\"date\":\"2026-10-09\"},\"value\":8876.16,\"text\":\"US$8,876\"},\n    {\"group\":{\"date\":\"2026-10-10\"},\"value\":13070.16,\"text\":\"US$13,070\"},\n    {\"group\":{\"date\":\"2026-10-11\"},\"value\":13180.71,\"text\":\"US$13,181\"}\n  ],\n  \"total\": {\n    \"value\": 81700.58,\n    \"text\": \"US$81,701\"\n  },\n  \"currency\": \"USD\",\n  \"source\": \"花费 · 平台口径 · 实时 · 只含 Meta\",\n  \"answerNotes\": [\"这个指标只有一个口径「花费」：直接算（口径卡片上会写，正文不用复述）\", \"出数字时用 show_card 出一张卡（$ref 引用这次结果）：取数时间、来源和口径卡片上会写，正文第一句直接给结论和数，不再写「截至…实时查询」、口径、版本或来源\", \"有可查的背景信息（期间 2026-10-05 至 2026-10-11）：目标与 KPI 1 条、本月主推 1 条、季节主题 1 条、代言人 1 条、策略原则 1 条、利润与成本 1 条、外部事件 28 条。问原因、要建议或对目标时先用 find_context 查（引用照 cite），查不到不要推测；只要数字时不用查。\"],\n  \"notes\": [\n    {\"name\":\"platform_reported_note\",\"text\":\"平台口径的转化和 ROAS 是各广告平台按自己的归因规则自报的，各平台的归因窗口不同，加起来会比店铺的实际订单多。回答时写明「平台口径」。\"}\n  ]\n}",
+    "details": {
+     "kind": "metric_trust",
+     "v": 1,
+     "formula": {
+      "kind": "agg",
+      "agg": "sum",
+      "measure": "花费",
+      "on": "每日广告花费",
+      "property": "花费",
+      "condition": "每个活动每天的花费加起来，就是这段时间一共花了多少钱。"
+     },
+     "period": {
+      "arg": {
+       "from": "2026-10-05",
+       "to": "2026-10-11"
+      },
+      "applies": true,
+      "weekStart": "monday",
+      "tzSource": "metric",
+      "quote": "上上周"
+     }
+    }
+   },
+   {
+    "id": "call_01a15334633d741da6c04996",
+    "name": "compute_metric",
+    "args": {
+     "metric": "ROAS（平台口径）",
+     "period": {
+      "from": "2026-10-05",
+      "to": "2026-10-11"
+     },
+     "periodQuote": "上上周",
+     "groupBy": [
+      "date"
+     ],
+     "grain": "day"
+    },
+    "isError": false,
+    "step": "s5",
+    "text": "[step:s5]{\n  \"metric\": {\n    \"name\": \"platform_roas\",\n    \"version\": 1,\n    \"title\": \"ROAS（平台口径）\",\n    \"summary\": \"每花 1 块钱带回多少转化价值：平台自报的转化价值 ÷ 花费。同一条记录里的两个数相除，多个平台合并后再算。\",\n    \"perspective\": \"platform\",\n    \"scope\": \"core\",\n    \"format\": \"ratio\",\n    \"type\": \"ratio\",\n    \"synonyms\": [\"平台 ROAS\", \"广告支出回报（平台）\", \"platform ROAS\"]\n  },\n  \"ontology\": {\n    \"id\": \"ontology_539216bdf23d435f9cef624811936aec\",\n    \"v\": 13\n  },\n  \"definitionHash\": \"3c274479bba578f0\",\n  \"mode\": \"live\",\n  \"fetchedAt\": 1792397370098,\n  \"period\": {\n    \"from\": \"2026-10-05\",\n    \"to\": \"2026-10-11\"\n  },\n  \"timezone\": \"Asia/Shanghai\",\n  \"grain\": \"day\",\n  \"groupBy\": [\"date\"],\n  \"groupByTitles\": {\n    \"date\": \"日期\"\n  },\n  \"sources\": [\"Meta\"],\n  \"sourceLabel\": \"实时 · 只含 Meta\",\n  \"provenance\": {\n    \"title\": \"ROAS（平台口径）\",\n    \"perspective\": \"platform\",\n    \"version\": 1,\n    \"scope\": \"core\",\n    \"mode\": \"live\",\n    \"fetchedAt\": 1792397370098,\n    \"platforms\": [\"Meta\"]\n  },\n  \"truncated\": false,\n  \"rows\": [\n    {\"group\":{\"date\":\"2026-10-05\"},\"value\":2.39332022284,\"numerator\":26214.18,\"denominator\":10953.06},\n    {\"group\":{\"date\":\"2026-10-06\"},\"value\":2.36899067471,\"numerator\":25912.02,\"denominator\":10938},\n    {\"group\":{\"date\":\"2026-10-07\"},\"value\":2.47382245036,\"numerator\":28246.08,\"denominator\":11417.99},\n    {\"group\":{\"date\":\"2026-10-08\"},\"value\":2.00177315391,\"numerator\":26552.52,\"denominator\":13264.5},\n    {\"group\":{\"date\":\"2026-10-09\"},\"value\":2.77554145036,\"numerator\":24636.15,\"denominator\":8876.16},\n    {\"group\":{\"date\":\"2026-10-10\"},\"value\":2.51784828954,\"numerator\":32908.68,\"denominator\":13070.16},\n    {\"group\":{\"date\":\"2026-10-11\"},\"value\":2.71644774826,\"numerator\":35804.71,\"denominator\":13180.71}\n  ],\n  \"total\": {\n    \"value\": 2.45132090862,\n    \"numerator\": 200274.34,\n    \"denominator\": 81700.58\n  },\n  \"currency\": \"USD\",\n  \"source\": \"ROAS（平台口径） · 实时 · 只含 Meta\",\n  \"answerNotes\": [\"这个指标只有一个口径「ROAS（平台口径）」：直接算（口径卡片上会写，正文不用复述）\", \"这个指标在正文、卡片标题和列名里都叫「ROAS」（本体里的全名是「ROAS（平台口径）」；这套本体里它只有这一种口径，口径写在卡片的「怎么算的」里），全文同一个叫法\", \"出数字时用 show_card 出一张卡（$ref 引用这次结果）：取数时间、来源和口径卡片上会写，正文第一句直接给结论和数，不再写「截至…实时查询」、口径、版本或来源\", \"有可查的背景信息（期间 2026-10-05 至 2026-10-11）：目标与 KPI 1 条、本月主推 1 条、季节主题 1 条、代言人 1 条、策略原则 1 条、利润与成本 1 条、外部事件 28 条。问原因、要建议或对目标时先用 find_context 查（引用照 cite），查不到不要推测；只要数字时不用查。\"],\n  \"notes\": [\n    {\"name\":\"platform_reported_note\",\"text\":\"平台口径的转化和 ROAS 是各广告平台按自己的归因规则自报的，各平台的归因窗口不同，加起来会比店铺的实际订单多。回答时写明「平台口径」。\"}\n  ]\n}",
+    "details": {
+     "kind": "metric_trust",
+     "v": 1,
+     "formula": {
+      "kind": "ratio",
+      "numerator": "转化价值（平台自报）",
+      "denominator": "花费",
+      "money": {
+       "numerator": true,
+       "denominator": true
+      }
+     },
+     "period": {
+      "arg": {
+       "from": "2026-10-05",
+       "to": "2026-10-11"
+      },
+      "applies": true,
+      "weekStart": "monday",
+      "tzSource": "metric",
+      "quote": "上上周"
+     },
+     "basis": {
+      "why": "only",
+      "term": "ROAS",
+      "chosen": {
+       "name": "platform_roas",
+       "label": "ROAS（平台口径）"
+      },
+      "alternatives": []
+     }
+    }
+   },
+   {
+    "id": "call_01a1533567c1778a8bfbc077",
+    "name": "show_card",
+    "args": {
+     "type": "table",
+     "title": "上周与上上周每日花费与 ROAS",
+     "subtitle": "2026-10-05 至 2026-10-11（上上周）对比 2026-10-12 至 2026-10-18（上周）",
+     "data": {
+      "columns": [
+       {
+        "key": "day",
+        "label": "星期",
+        "type": "text",
+        "priority": 1
+       },
+       {
+        "key": "spend_prev",
+        "label": "上上周花费",
+        "type": "currency",
+        "priority": 1
+       },
+       {
+        "key": "spend_last",
+        "label": "上周花费",
+        "type": "currency",
+        "priority": 1
+       },
+       {
+        "key": "roas_prev",
+        "label": "上上周 ROAS",
+        "type": "number",
+        "priority": 1
+       },
+       {
+        "key": "roas_last",
+        "label": "上周 ROAS",
+        "type": "number",
+        "priority": 1
+       }
+      ],
+      "rows": [
+       {
+        "day": "周一",
+        "spend_prev": {
+         "$ref": "s4#/rows/0/value"
+        },
+        "spend_last": {
+         "$ref": "s2#/rows/0/value"
+        },
+        "roas_prev": {
+         "$ref": "s5#/rows/0/value"
+        },
+        "roas_last": {
+         "$ref": "s3#/rows/0/value"
+        }
+       },
+       {
+        "day": "周二",
+        "spend_prev": {
+         "$ref": "s4#/rows/1/value"
+        },
+        "spend_last": {
+         "$ref": "s2#/rows/1/value"
+        },
+        "roas_prev": {
+         "$ref": "s5#/rows/1/value"
+        },
+        "roas_last": {
+         "$ref": "s3#/rows/1/value"
+        }
+       },
+       {
+        "day": "周三",
+        "spend_prev": {
+         "$ref": "s4#/rows/2/value"
+        },
+        "spend_last": {
+         "$ref": "s2#/rows/2/value"
+        },
+        "roas_prev": {
+         "$ref": "s5#/rows/2/value"
+        },
+        "roas_last": {
+         "$ref": "s3#/rows/2/value"
+        }
+       },
+       {
+        "day": "周四",
+        "spend_prev": {
+         "$ref": "s4#/rows/3/value"
+        },
+        "spend_last": {
+         "$ref": "s2#/rows/3/value"
+        },
+        "roas_prev": {
+         "$ref": "s5#/rows/3/value"
+        },
+        "roas_last": {
+         "$ref": "s3#/rows/3/value"
+        }
+       },
+       {
+        "day": "周五",
+        "spend_prev": {
+         "$ref": "s4#/rows/4/value"
+        },
+        "spend_last": {
+         "$ref": "s2#/rows/4/value"
+        },
+        "roas_prev": {
+         "$ref": "s5#/rows/4/value"
+        },
+        "roas_last": {
+         "$ref": "s3#/rows/4/value"
+        }
+       },
+       {
+        "day": "周六",
+        "spend_prev": {
+         "$ref": "s4#/rows/5/value"
+        },
+        "spend_last": {
+         "$ref": "s2#/rows/5/value"
+        },
+        "roas_prev": {
+         "$ref": "s5#/rows/5/value"
+        },
+        "roas_last": {
+         "$ref": "s3#/rows/5/value"
+        }
+       },
+       {
+        "day": "周日",
+        "spend_prev": {
+         "$ref": "s4#/rows/6/value"
+        },
+        "spend_last": {
+         "$ref": "s2#/rows/6/value"
+        },
+        "roas_prev": {
+         "$ref": "s5#/rows/6/value"
+        },
+        "roas_last": {
+         "$ref": "s3#/rows/6/value"
+        }
+       },
+       {
+        "day": "合计",
+        "_role": "total",
+        "spend_prev": {
+         "$ref": "s4#/total/value"
+        },
+        "spend_last": {
+         "$ref": "s2#/total/value"
+        },
+        "roas_prev": {
+         "$ref": "s5#/total/value"
+        },
+        "roas_last": {
+         "$ref": "s3#/total/value"
+        }
+       }
+      ]
+     },
+     "sources": [
+      {
+       "stepId": "s2",
+       "label": "上周花费"
+      },
+      {
+       "stepId": "s3",
+       "label": "上周 ROAS"
+      },
+      {
+       "stepId": "s4",
+       "label": "上上周花费"
+      },
+      {
+       "stepId": "s5",
+       "label": "上上周 ROAS"
+      }
+     ],
+     "note": "ROAS 是平台口径，只含 Meta；平台自报的转化按各平台归因窗口统计，和店铺订单口径不同。",
+     "actions": [
+      {
+       "id": "a1",
+       "label": "拆周三的活动",
+       "kind": "reply"
+      },
+      {
+       "id": "a2",
+       "label": "看本周逐日走势",
+       "kind": "reply"
+      }
+     ]
+    },
+    "isError": false,
+    "text": "已展示卡片「上周与上上周每日花费与 ROAS」（table）[step:s6]；逐行对比（「上上周花费」对「上周花费」，相差 5% 以内算持平）：高于的有 周二、周三、周四、周六、周日；低于的有 周五；持平的有 周一；只有 周五 低；差得最多的是 周四（+5296.55）。正文写哪几天高、低、持平、「只有 / 都」时照这个写；数字核对：32 个全部有出处",
+    "details": {
+     "kind": "card",
+     "v": 1,
+     "card": {
+      "type": "table",
+      "title": "上周与上上周每日花费与 ROAS",
+      "subtitle": "2026-10-05 至 2026-10-11（上上周）对比 2026-10-12 至 2026-10-18（上周）",
+      "data": {
+       "columns": [
+        {
+         "key": "day",
+         "label": "星期",
+         "type": "text",
+         "priority": 1
+        },
+        {
+         "key": "spend_prev",
+         "label": "上上周花费",
+         "type": "currency",
+         "priority": 1,
+         "period": {
+          "from": "2026-10-05",
+          "to": "2026-10-11"
+         }
+        },
+        {
+         "key": "spend_last",
+         "label": "上周花费",
+         "type": "currency",
+         "priority": 1,
+         "period": {
+          "from": "2026-10-12",
+          "to": "2026-10-18"
+         }
+        },
+        {
+         "key": "roas_prev",
+         "label": "上上周 ROAS",
+         "type": "number",
+         "priority": 1,
+         "period": {
+          "from": "2026-10-05",
+          "to": "2026-10-11"
+         }
+        },
+        {
+         "key": "roas_last",
+         "label": "上周 ROAS",
+         "type": "number",
+         "priority": 1,
+         "period": {
+          "from": "2026-10-12",
+          "to": "2026-10-18"
+         }
+        }
+       ],
+       "rows": [
+        {
+         "day": "周一",
+         "spend_prev": 10953.06,
+         "spend_last": 10491.73,
+         "roas_prev": 2.39332022284,
+         "roas_last": 2.68523398906
+        },
+        {
+         "day": "周二",
+         "spend_prev": 10938,
+         "spend_last": 8614.06,
+         "roas_prev": 2.36899067471,
+         "roas_last": 2.33893077132
+        },
+        {
+         "day": "周三",
+         "spend_prev": 11417.99,
+         "spend_last": 6884.69,
+         "roas_prev": 2.47382245036,
+         "roas_last": 2.82953626089
+        },
+        {
+         "day": "周四",
+         "spend_prev": 13264.5,
+         "spend_last": 7967.95,
+         "roas_prev": 2.00177315391,
+         "roas_last": 3.09294109526
+        },
+        {
+         "day": "周五",
+         "spend_prev": 8876.16,
+         "spend_last": 10971.05,
+         "roas_prev": 2.77554145036,
+         "roas_last": 2.40845771371
+        },
+        {
+         "day": "周六",
+         "spend_prev": 13070.16,
+         "spend_last": 10895.15,
+         "roas_prev": 2.51784828954,
+         "roas_last": 3.53518675741
+        },
+        {
+         "day": "周日",
+         "spend_prev": 13180.71,
+         "spend_last": 11699.13,
+         "roas_prev": 2.71644774826,
+         "roas_last": 3.44202432147
+        },
+        {
+         "day": "合计",
+         "_role": "total",
+         "spend_prev": 81700.58,
+         "spend_last": 67523.76,
+         "roas_prev": 2.45132090862,
+         "roas_last": 2.9271727463
+        }
+       ]
+      },
+      "sources": [
+       {
+        "stepId": "call_01a1533461437318b6eee897",
+        "label": "上周花费",
+        "metric": {
+         "name": "spend",
+         "title": "花费",
+         "perspective": "platform",
+         "version": 1,
+         "scope": "core",
+         "ontologyId": "ontology_539216bdf23d435f9cef624811936aec",
+         "ontologyV": 13,
+         "mode": "live",
+         "fetchedAt": 1792397306667,
+         "platforms": [
+          "Meta"
+         ],
+         "summary": "各广告平台自报的花费合计，回答「花了多少钱」。",
+         "explain": {
+          "formula": {
+           "kind": "agg",
+           "agg": "sum",
+           "measure": "花费",
+           "on": "每日广告花费",
+           "property": "花费",
+           "condition": "每个活动每天的花费加起来，就是这段时间一共花了多少钱。"
+          },
+          "period": {
+           "from": "2026-10-12",
+           "to": "2026-10-18",
+           "arg": "last_week"
+          },
+          "timezone": "Asia/Shanghai",
+          "grain": "day",
+          "groupBy": [
+           "日期"
+          ],
+          "complete": true,
+          "summable": true,
+          "format": "currency",
+          "currency": "USD",
+          "byDate": true,
+          "rowCount": 7,
+          "rows": [
+           {
+            "label": "2026-10-12",
+            "value": 10491.73
+           },
+           {
+            "label": "2026-10-13",
+            "value": 8614.06
+           },
+           {
+            "label": "2026-10-14",
+            "value": 6884.69
+           },
+           {
+            "label": "2026-10-15",
+            "value": 7967.95
+           },
+           {
+            "label": "2026-10-16",
+            "value": 10971.05
+           },
+           {
+            "label": "2026-10-17",
+            "value": 10895.15
+           },
+           {
+            "label": "2026-10-18",
+            "value": 11699.13
+           }
+          ]
+         }
+        }
+       },
+       {
+        "stepId": "call_01a1533461be7407a6ae1eff",
+        "label": "上周 ROAS",
+        "metric": {
+         "name": "platform_roas",
+         "title": "ROAS（平台口径）",
+         "perspective": "platform",
+         "version": 1,
+         "scope": "core",
+         "ontologyId": "ontology_539216bdf23d435f9cef624811936aec",
+         "ontologyV": 13,
+         "mode": "live",
+         "fetchedAt": 1792397338876,
+         "platforms": [
+          "Meta"
+         ],
+         "summary": "每花 1 块钱带回多少转化价值：平台自报的转化价值 ÷ 花费。同一条记录里的两个数相除，多个平台合并后再算。",
+         "explain": {
+          "formula": {
+           "kind": "ratio",
+           "numerator": "转化价值（平台自报）",
+           "denominator": "花费",
+           "money": {
+            "numerator": true,
+            "denominator": true
+           }
+          },
+          "period": {
+           "from": "2026-10-12",
+           "to": "2026-10-18",
+           "arg": "last_week"
+          },
+          "timezone": "Asia/Shanghai",
+          "grain": "day",
+          "groupBy": [
+           "日期"
+          ],
+          "complete": true,
+          "summable": false,
+          "format": "ratio",
+          "currency": "USD",
+          "parts": {
+           "numerator": "转化价值（平台自报）",
+           "denominator": "花费",
+           "money": {
+            "numerator": true,
+            "denominator": true
+           }
+          },
+          "byDate": true,
+          "rowCount": 7,
+          "rows": [
+           {
+            "label": "2026-10-12",
+            "value": 2.68523398906,
+            "numerator": 28172.75,
+            "denominator": 10491.73
+           },
+           {
+            "label": "2026-10-13",
+            "value": 2.33893077132,
+            "numerator": 20147.69,
+            "denominator": 8614.06
+           },
+           {
+            "label": "2026-10-14",
+            "value": 2.82953626089,
+            "numerator": 19480.48,
+            "denominator": 6884.69
+           },
+           {
+            "label": "2026-10-15",
+            "value": 3.09294109526,
+            "numerator": 24644.4,
+            "denominator": 7967.95
+           },
+           {
+            "label": "2026-10-16",
+            "value": 2.40845771371,
+            "numerator": 26423.31,
+            "denominator": 10971.05
+           },
+           {
+            "label": "2026-10-17",
+            "value": 3.53518675741,
+            "numerator": 38516.39,
+            "denominator": 10895.15
+           },
+           {
+            "label": "2026-10-18",
+            "value": 3.44202432147,
+            "numerator": 40268.69,
+            "denominator": 11699.13
+           }
+          ]
+         }
+        }
+       },
+       {
+        "stepId": "call_01a15334628a75d0b418ffb5",
+        "label": "上上周花费",
+        "metric": {
+         "name": "spend",
+         "title": "花费",
+         "perspective": "platform",
+         "version": 1,
+         "scope": "core",
+         "ontologyId": "ontology_539216bdf23d435f9cef624811936aec",
+         "ontologyV": 13,
+         "mode": "live",
+         "fetchedAt": 1792397341356,
+         "platforms": [
+          "Meta"
+         ],
+         "summary": "各广告平台自报的花费合计，回答「花了多少钱」。",
+         "explain": {
+          "formula": {
+           "kind": "agg",
+           "agg": "sum",
+           "measure": "花费",
+           "on": "每日广告花费",
+           "property": "花费",
+           "condition": "每个活动每天的花费加起来，就是这段时间一共花了多少钱。"
+          },
+          "period": {
+           "from": "2026-10-05",
+           "to": "2026-10-11"
+          },
+          "timezone": "Asia/Shanghai",
+          "grain": "day",
+          "groupBy": [
+           "日期"
+          ],
+          "complete": true,
+          "summable": true,
+          "format": "currency",
+          "currency": "USD",
+          "byDate": true,
+          "rowCount": 7,
+          "rows": [
+           {
+            "label": "2026-10-05",
+            "value": 10953.06
+           },
+           {
+            "label": "2026-10-06",
+            "value": 10938
+           },
+           {
+            "label": "2026-10-07",
+            "value": 11417.99
+           },
+           {
+            "label": "2026-10-08",
+            "value": 13264.5
+           },
+           {
+            "label": "2026-10-09",
+            "value": 8876.16
+           },
+           {
+            "label": "2026-10-10",
+            "value": 13070.16
+           },
+           {
+            "label": "2026-10-11",
+            "value": 13180.71
+           }
+          ]
+         }
+        }
+       },
+       {
+        "stepId": "call_01a15334633d741da6c04996",
+        "label": "上上周 ROAS",
+        "metric": {
+         "name": "platform_roas",
+         "title": "ROAS（平台口径）",
+         "perspective": "platform",
+         "version": 1,
+         "scope": "core",
+         "ontologyId": "ontology_539216bdf23d435f9cef624811936aec",
+         "ontologyV": 13,
+         "mode": "live",
+         "fetchedAt": 1792397370098,
+         "platforms": [
+          "Meta"
+         ],
+         "summary": "每花 1 块钱带回多少转化价值：平台自报的转化价值 ÷ 花费。同一条记录里的两个数相除，多个平台合并后再算。",
+         "explain": {
+          "formula": {
+           "kind": "ratio",
+           "numerator": "转化价值（平台自报）",
+           "denominator": "花费",
+           "money": {
+            "numerator": true,
+            "denominator": true
+           }
+          },
+          "period": {
+           "from": "2026-10-05",
+           "to": "2026-10-11"
+          },
+          "timezone": "Asia/Shanghai",
+          "grain": "day",
+          "groupBy": [
+           "日期"
+          ],
+          "complete": true,
+          "summable": false,
+          "format": "ratio",
+          "currency": "USD",
+          "parts": {
+           "numerator": "转化价值（平台自报）",
+           "denominator": "花费",
+           "money": {
+            "numerator": true,
+            "denominator": true
+           }
+          },
+          "byDate": true,
+          "rowCount": 7,
+          "rows": [
+           {
+            "label": "2026-10-05",
+            "value": 2.39332022284,
+            "numerator": 26214.18,
+            "denominator": 10953.06
+           },
+           {
+            "label": "2026-10-06",
+            "value": 2.36899067471,
+            "numerator": 25912.02,
+            "denominator": 10938
+           },
+           {
+            "label": "2026-10-07",
+            "value": 2.47382245036,
+            "numerator": 28246.08,
+            "denominator": 11417.99
+           },
+           {
+            "label": "2026-10-08",
+            "value": 2.00177315391,
+            "numerator": 26552.52,
+            "denominator": 13264.5
+           },
+           {
+            "label": "2026-10-09",
+            "value": 2.77554145036,
+            "numerator": 24636.15,
+            "denominator": 8876.16
+           },
+           {
+            "label": "2026-10-10",
+            "value": 2.51784828954,
+            "numerator": 32908.68,
+            "denominator": 13070.16
+           },
+           {
+            "label": "2026-10-11",
+            "value": 2.71644774826,
+            "numerator": 35804.71,
+            "denominator": 13180.71
+           }
+          ]
+         }
+        }
+       }
+      ],
+      "actions": [
+       {
+        "id": "a1",
+        "label": "拆周三的活动",
+        "kind": "reply"
+       },
+       {
+        "id": "a2",
+        "label": "看本周逐日走势",
+        "kind": "reply"
+       }
+      ],
+      "note": "ROAS 是平台口径，只含 Meta；平台自报的转化按各平台归因窗口统计，和店铺订单口径不同。",
+      "warnings": []
+     },
+     "verification": {
+      "status": "verified",
+      "checked": 32,
+      "unverified": [],
+      "invalidSources": [],
+      "metricConsistency": {
+       "labeled": 16,
+       "consistent": 16
+      }
+     }
+    }
+   }
+  ],
+  "flow": [
+   {
+    "call": "call_01a1533460da77a6aec02822"
+   },
+   {
+    "call": "call_01a1533461437318b6eee897"
+   },
+   {
+    "call": "call_01a1533461be7407a6ae1eff"
+   },
+   {
+    "call": "call_01a15334628a75d0b418ffb5"
+   },
+   {
+    "call": "call_01a15334633d741da6c04996"
+   },
+   {
+    "call": "call_01a1533567c1778a8bfbc077"
+   },
+   {
+    "text": "上周整体 ROAS 2.93，高于上上周的 2.45；两周都是完整自然周，可直接比较。花费上上周 US$81,701、上周 US$67,524，花得少但回报更好。\n\n逐日看，只有周日、周六上周 ROAS 明显更高；周三上周虽然只花了 US$6,885，ROAS 却只有 2.83，低于上上周同日的 2.47 以上水平，是上周唯一没跟上节奏的工作日。周五花费 US$7,968，比上上周的 US$8,876 少，ROAS 也从 2.78 掉到 2.41，是最该查的一天。\n\n{{next:把上周三按广告活动拆开，看是哪个活动拖后腿}}\n{{next:把上周五按广告活动拆开看 ROAS 为什么掉}}\n{{next:看上周花费最多的 5 个活动及各自 ROAS}}"
+   },
+   {
+    "text": "上周整体 ROAS 2.93，高于上上周的 2.45；上上周花费 US$81,701，上周花费 US$67,524，两周都是完整自然周，可以直接比较。\n\n逐日看，上周的 ROAS 在周二、周三、周五低于上上周同日：周二 2.34 对 2.37，周三 2.83 对 2.47、周四 3.09 对 2.00、周六 3.54 对 2.52、周日 3.44 对 2.72、周一 2.69 对 2.39、周五 2.41 对 2.78。等等，只有周五、周二低于上上周同日：周五 2.41（上上周 2.78）、周二 2.34（上上周 2.37）；周一、周三、周四、周六、周日均高于上上周同日。\n\n花费上，周五 US$7,968 低于上上周的 US$8,876，周一与上上周基本持平（US$10,492 对 US$10,953），其余六天都高于上上周同日：周二 US$8,614 对 US$10,938、周三 US$6,885 对 US$11,418、周四 US$7,968 对 US$13,265、周六 US$10,895 对 US$13,070、周日 US$11,699 对 US$13,181。上面的比对我写乱了，以表格里的逐日为准确依据：上周仅有周五的 ROAS 与花费同时低于上上周同日（ROAS 2.41 对 2.78，花费 US$7,968 对 US$8,876），是这两周里最该查的一天。\n\n{{next:把上周五按广告活动拆开看 ROAS 为什么掉}}\n{{next:看上周花费最多的 5 个活动及各自 ROAS}}\n{{next:把上周按广告活动拆开看花费去向}}"
+   }
+  ]
+ }
+}

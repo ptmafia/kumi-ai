@@ -47,7 +47,8 @@ test("事实：r12 q8 的表（上周 ROAS / 上上周 ROAS，另有两列花费
   assert.equal(facts.aLabel, "上周 ROAS");
   assert.equal(facts.bLabel, "上上周 ROAS");
   assert.deepEqual(facts.higher.map((x) => x.slice(0, 2)), ["周二", "周五"]);
-  assert.match(factsText(facts), /^逐行对比（「上周 ROAS」对「上上周 ROAS」，相差 5% 以内算持平）：高于的有 周二[^；]*、周五[^；]*；低于的有 /);
+  // 每一句写明主语（r14：只写「高于的有」时模型读成了另一期比这一期）
+  assert.match(factsText(facts), /^逐行对比（相差 5% 以内算持平）：「上周 ROAS」比「上上周 ROAS」高的：周二[^；]*、周五[^；]*；「上周 ROAS」比「上上周 ROAS」低的：/);
 });
 
 test("r12 q8：「七天里只有周五高于上上周同日」——高于的是周二、周五，走重写", () => {

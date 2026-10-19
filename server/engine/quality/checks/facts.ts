@@ -23,10 +23,25 @@ export function kpiProblemsOfRun(runId: string, text: string, lang: "zh" | "en" 
   return kpiTextMismatches(humanText(text), cards).map((x) => ({ label: x.label, card: kpiDisplay(x.card, x.unit, lang), text: x.text }));
 }
 
-/** 写法明确的高低 / 持平说法和这次卡片的逐行对比对不上的几句 */
+/**
+ * 写法明确的高低 / 持平说法和这次卡片的逐行对比对不上的几句。一张卡片里有几个指标在比两期（花费、ROAS 各一对；r14）时，
+ * 认不出一句话说的是哪个指标：只拦按哪个指标都说不通的句子，事实按指标逐个写
+ */
 export function claimProblemsOfRun(runId: string, text: string): { claim: string; fact: string }[] {
-  const pairs = cardFactsOfRun(runId).flatMap((c) => (c.pairs ? [c.pairs] : []));
-  return pairs.length ? claimProblems(humanText(text), pairs) : [];
+  const cards = cardFactsOfRun(runId).filter((c) => c.pairs?.length);
+  if (!cards.length) return [];
+  const t = humanText(text);
+  const single = cards.flatMap((c) => (c.pairs!.length === 1 ? c.pairs! : []));
+  const out: { claim: string; fact: string }[] = single.length ? claimProblems(t, single) : [];
+  for (const c of cards) {
+    if (c.pairs!.length < 2) continue;
+    const each = c.pairs!.map((p) => claimProblems(t, [p]));
+    for (const x of each[0]) {
+      const facts = each.map((ps, i) => ({ f: ps.find((y) => y.claim === x.claim)?.fact, label: c.pairs![i].aLabel }));
+      if (facts.every((y) => y.f) && !out.some((y) => y.claim === x.claim)) out.push({ claim: x.claim, fact: facts.map((y) => `按「${y.label}」：${y.f}`).join("；") });
+    }
+  }
+  return out;
 }
 
 /** 正文和这次运行的卡片对不上（对象的数、缺数的行、合计）：shared/cards/card-text.ts */

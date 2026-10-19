@@ -227,6 +227,7 @@ const dict: Record<string, string> = {
   "之后在任何会话里问，Kumi 都按这套本体回答。": "From now on, Kumi answers with this ontology in any conversation.",
   "正在做变更前后的对比（约 {n} 分钟）：点「发布」后做完就发": "Comparing before and after the changes (about {n} min). Click Publish and it publishes when that's done",
   // 「怎么算的」（feat/trust-explain）
+  "没取全，不比涨跌": "Incomplete, change not shown",
   "没取全": "Incomplete",
   "怎么算的": "How it's calculated",
   "收起「怎么算的」": 'Hide "How it\'s calculated"',

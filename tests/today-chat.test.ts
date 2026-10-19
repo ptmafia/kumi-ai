@@ -163,6 +163,33 @@ test("「看看」：开对话直接出名单表（数字引用结果、核对�
   assert.deepEqual(JSON.parse(ev[0].data).nextSteps, [{ label: "准备暂停", prompt: promptOf("prepare_pause") }]);
 });
 
+test("已达成目标的「看看」：系统先取首页同一份结果（目标进度），模型第一次被问到时就拿着它，不再重算、不再查背景（r14：78 秒 → 一轮）", async () => {
+  // 首页「今天」里加一条已达成的目标（检测结果直接写进这个人的那一行）
+  const { HomeToday } = await import("../server/db/entities.ts");
+  const { todayItem } = await import("../shared/today.ts");
+  const row = await repo(HomeToday).findOneByOrFail({ workspaceId: ws, userId: owner.userId });
+  const goal = todayItem({ kind: "goal", ontologyId: coreId, goal: "10 月 Meta ROAS 目标 2.5", metric: "ROAS（平台口径）", status: "met", direction: "at_least", target: 2.5, actual: 2.73, projected: 2.7, daysLeft: 12, format: "ratio", at: now });
+  await repo(HomeToday).update({ workspaceId: ws, userId: owner.userId }, { items: JSON.stringify([...JSON.parse(row.items), goal]) });
+  try {
+    const look = todayView(goal, { tr: (s, q) => translate("zh", s, q), locale: "zh", now }).actions[0] as any;
+    const { seen, runId } = await ask(look.prompt, () => ({ text: "10 月 Meta 的 ROAS 2.73，已达成目标 2.50。" }));
+    const done = await app.waitRun(runId);
+    assert.equal(done.status, "completed", done.error);
+    assert.equal(seen.length, 1, "只问了模型一次");
+    assert.equal(seen[0].toolResults.length, 1, "模型第一次被问到时目标进度已经取好了");
+    const brief = jsonOf(seen[0].toolResults[0].content);
+    assert.equal(brief.items.length, 1);
+    assert.equal(brief.items[0].kind, "goal");
+    assert.equal(brief.items[0].sentence, "ROAS 2.73，已达成目标 2.50", "和首页同一句");
+    assert.equal(brief.items[0].data.actual, 2.73);
+    const hidden = JSON.stringify(seen[0].messages);
+    assert.match(hidden, /目标/);
+    assert.doesNotMatch(hidden, /名单表格展示给用户了/, "目标没有名单表，提示不说出过表");
+  } finally {
+    await repo(HomeToday).update({ workspaceId: ws, userId: owner.userId }, { items: row.items });
+  }
+});
+
 test("问「今天有什么要注意的」：系统先取首页同一份结果，句子一字不差；问具体指标的照原路径", async () => {
   const { seen, runId } = await ask("今天有什么要注意的？", () => ({ text: "今天最要注意的是：3 个广告活动：Meta 活动 ROAS 连续走低。" }));
   const done = await app.waitRun(runId);

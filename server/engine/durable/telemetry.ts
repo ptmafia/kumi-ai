@@ -16,6 +16,7 @@ import { recordSpan, rootSpanId, toolSpanId, withSpan, withSpanParent, type Span
 import { repo } from "../../db/data-source.ts";
 import { Runs } from "../../db/entities.ts";
 import { enqueueRunWrite } from "../../runtime.ts";
+import { noteRoundCalls } from "../prefetch.ts";
 
 export const KUMI_TELEMETRY = "kumi-telemetry";
 
@@ -144,6 +145,8 @@ export function kumiTelemetryExtension(sessionId: string): Extension {
           try {
             const meta = metaFor(api);
             if (meta) modelRequestSpan(meta, message);
+            // 同一轮的几次计算一起取（prefetch.ts）：这一轮的 compute_metric 调用在工具开始之前记下
+            if (meta) noteRoundCalls(meta.runId, message.content);
           } catch (e) {
             warn("记模型请求失败", e);
           }

@@ -26,7 +26,7 @@ import { inLocale, ownerSentences, say, segmentSentence } from "../../shared/ont
 import { catalogOf } from "./catalog.ts";
 import { metricTrustOf, newMetricTrace, periodApplies, resolveTrustOf, type MetricResultTrace } from "./trust.ts";
 import type { ResolveTrustDetails } from "../../shared/ontology/trust.ts";
-import { computeMetric, contextFilters, declaredDimension, dimensionHow, dimensionTitle, findMetric, meaningfulSample, rankOptions, rankRows, resolveDimension, type MetricResult, type MetricRow, type MetricTotal, type RankTies, type SampleRule } from "./metrics.ts";
+import { computeMetric, contextFilters, declaredDimension, dimensionHow, dimensionTitle, findMetric, meaningfulSample, metricCostLimited, rankOptions, rankRows, resolveDimension, type MetricResult, type MetricRow, type MetricTotal, type RankTies, type SampleRule } from "./metrics.ts";
 import { findSegment, segmentMembers } from "./segments.ts";
 import { resolveEntity, RESOLVE_CONTEXT_MAX, type ResolveResult } from "./resolve.ts";
 import { noteMetricComputed, recordGap } from "./gaps.ts";
@@ -341,10 +341,11 @@ function liveNotes(r: {
 function rankingNotes(r: { order: "asc" | "desc"; limit?: number; of: number; unranked: number; ties?: RankTies }, n: number, total: boolean, sampled = false): string[] {
   const out = [
     r.order === "asc"
-      ? zh("rows 已按值从低到高排好（rank 是名次，1 = 最低），共 {of} 个分组、这里列 {n} 个：照 rows 的顺序与 rank 回答，卡片用 $ref 引用 rows 里排好序的行，不要自己重排或挑选", { of: r.of, n })
-      : zh("rows 已按值从高到低排好（rank 是名次，1 = 最高），共 {of} 个分组、这里列 {n} 个：照 rows 的顺序与 rank 回答，卡片用 $ref 引用 rows 里排好序的行，不要自己重排或挑选", { of: r.of, n }),
+      ? zh("rows are already sorted from lowest to highest (rank is the position, 1 = lowest); {of} groups in total, {n} listed here. Answer in the order of rows and their rank; in the card, $ref the sorted rows. Don't re-sort or pick rows yourself", { of: r.of, n })
+      : zh("rows are already sorted from highest to lowest (rank is the position, 1 = highest); {of} groups in total, {n} listed here. Answer in the order of rows and their rank; in the card, $ref the sorted rows. Don't re-sort or pick rows yourself", { of: r.of, n }),
   ];
-  if (total) out.push(zh("这 {n} 个的合计在 topTotal（分子、分母各自相加后再算）：卡片引用 { \"$ref\": \"<这次的 id>#/topTotal/value\" }，不要自己加", { n }));
+  // 给模型的说明用中性英文（真实复测 r14：西语卡片的合计行照抄成「合计 de las 3」）
+  if (total) out.push(zh("The total of these {n} is in topTotal (numerators and denominators summed, then divided): in the card use { \"$ref\": \"<this call's id>#/topTotal/value\" }; don't add them up yourself", { n }));
   if (r.ties)
     out.push(
       zh("Tie: {total} groups have the value {value} (every rank from {rank} on), and only {shown} of them are listed here (ties are taken by volume, largest first). Your answer must mention the tie, e.g. \"{total} have {value}; these are the {shown} with the most spend\"; don't imply these are the only ones", {
@@ -909,6 +910,58 @@ async function featuredFilters(ctx: Context, rt: OntologyRuntime, params: Metric
   throw new DeclaredRefusal([declaredError("ref_unresolved", "filters.featured", "This ontology has no featured-item record in effect today for this metric's objects. Remove featured and say so, or resolve the item with resolve_entity and filter by its _oid.")]);
 }
 
+/**
+ * 模型写的 compute_metric 参数先规整（真正的调用与同一轮的提前取数用同一套，两边算的是同一个数，server/engine/prefetch.ts）：
+ * 期间写成 JSON 串的解析、结束日在今天之后的截到今天（返回截掉前的结束日）、basis 写了一个口径全名时按它算。原地改 params
+ */
+export function normalizeMetricArgs(r: OntologyRuntime, params: MetricArgs & { basis?: unknown }): { clippedFrom?: string } {
+  // 期间写成了 JSON 字符串（"{\"from\": …}"）：解析后再用（门槛 A03：deepseek 常这样写，整轮取数失败）
+  if (typeof params.period === "string" && params.period.trim().startsWith("{")) {
+    try {
+      params.period = JSON.parse(params.period) as never;
+    } catch {
+      /* 原样交给期间解析报错 */
+    }
+  }
+  // 具体日期的结束日在今天之后（真实复测 r11 q7：「本周」传成 10/12–10/18，选择写「10/12–10/18（7 天），含今天」）：还没到的日子没有数，
+  // 截到今天，结果说明与「我替你做了这些选择」都写明
+  let clippedFrom: string | undefined;
+  {
+    const p = params.period as unknown;
+    if (p && typeof p === "object" && typeof (p as DateRange).from === "string" && typeof (p as DateRange).to === "string") {
+      let tz = r.settings.timezone || "UTC";
+      try {
+        tz = r.metrics.get(findMetric(r, params.metric).name)?.def.timezone || tz;
+      } catch {
+        /* 指标名认不出：后面照常报错 */
+      }
+      const today = resolvePeriod("today", tz).to;
+      const { from, to } = p as DateRange;
+      if (/^\d{4}-\d{2}-\d{2}$/.test(to) && to > today && from <= today) {
+        clippedFrom = to;
+        params.period = { from, to: today } as never;
+      }
+    }
+  }
+  // 声明了一个口径（basis 写的是全名）：按它算——metric 写的是族的叫法、或族里别的口径时也一样（审计 #80）
+  const one = typeof params.basis === "string" ? params.basis : Array.isArray(params.basis) && params.basis.length === 1 && typeof params.basis[0] === "string" ? params.basis[0] : undefined;
+  if (one) {
+    try {
+      const b = findMetric(r, one).name;
+      let m: string | undefined;
+      try {
+        m = findMetric(r, params.metric).name;
+      } catch {
+        m = undefined;
+      }
+      if (!m || m === b || familyOf(r, m)?.variants.some((v) => v.name === b)) params.metric = b;
+    } catch {
+      /* 不是全名（口径名、perspective）：口径闸按族核对 */
+    }
+  }
+  return clippedFrom ? { clippedFrom } : {};
+}
+
 export async function metricResult(ctx: Context, rt: OntologyRuntime, params: MetricArgs, o: { signal?: AbortSignal; userText?: string; locale?: Locale; /** 记下替用户做的选择（只给界面，不进结果） */ trace?: MetricResultTrace } = {}) {
   // 声明的取值先核对（periodKind 和预设一致、scope / part / threshold 的取值）：不对就退回原因码，不按原话猜（审计 #59）
   const bad = fetchDeclaredErrors(params);
@@ -929,7 +982,8 @@ export async function metricResult(ctx: Context, rt: OntologyRuntime, params: Me
     ...(params.filters ? { filters: params.filters } : {}),
     ...(params.compare ? { compare: params.compare } : {}),
     signal: o.signal,
-    locale: "zh",
+    // 同名对象的后缀、取不到名字的对象名是给人看的（模型照抄进卡片）：按界面语言写（真实复测 r14：英文界面也写「同名 · 第 3 个」）
+    locale: o.locale ?? "zh",
     ...(o.trace ? { trace: o.trace.compute } : {}),
   });
   if (o.trace?.compute.featured && !o.trace.featured) o.trace.featured = { via: "filter", ...o.trace.compute.featured, alternatives: [] };
@@ -1516,50 +1570,7 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
         ontologyId = undefined;
       }
       const r = await guard(kit, toolContext, context, ontologyId, scoped);
-      // 期间写成了 JSON 字符串（"{\"from\": …}"）：解析后再用（门槛 A03：deepseek 常这样写，整轮取数失败）
-      if (typeof params.period === "string" && params.period.trim().startsWith("{")) {
-        try {
-          params.period = JSON.parse(params.period) as never;
-        } catch {
-          /* 原样交给期间解析报错 */
-        }
-      }
-      // 具体日期的结束日在今天之后（真实复测 r11 q7：「本周」传成 10/12–10/18，选择写「10/12–10/18（7 天），含今天」）：还没到的日子没有数，
-      // 截到今天，结果说明与「我替你做了这些选择」都写明
-      let clippedFrom: string | undefined;
-      {
-        const p = params.period as unknown;
-        if (p && typeof p === "object" && typeof (p as DateRange).from === "string" && typeof (p as DateRange).to === "string") {
-          let tz = r.settings.timezone || "UTC";
-          try {
-            tz = r.metrics.get(findMetric(r, params.metric).name)?.def.timezone || tz;
-          } catch {
-            /* 指标名认不出：后面照常报错 */
-          }
-          const today = resolvePeriod("today", tz).to;
-          const { from, to } = p as DateRange;
-          if (/^\d{4}-\d{2}-\d{2}$/.test(to) && to > today && from <= today) {
-            clippedFrom = to;
-            params.period = { from, to: today } as never;
-          }
-        }
-      }
-      // 声明了一个口径（basis 写的是全名）：按它算——metric 写的是族的叫法、或族里别的口径时也一样（审计 #80）
-      const one = typeof params.basis === "string" ? params.basis : Array.isArray(params.basis) && params.basis.length === 1 && typeof params.basis[0] === "string" ? params.basis[0] : undefined;
-      if (one) {
-        try {
-          const b = findMetric(r, one).name;
-          let m: string | undefined;
-          try {
-            m = findMetric(r, params.metric).name;
-          } catch {
-            m = undefined;
-          }
-          if (!m || m === b || familyOf(r, m)?.variants.some((v) => v.name === b)) params.metric = b;
-        } catch {
-          /* 不是全名（口径名、perspective）：口径闸按族核对 */
-        }
-      }
+      const { clippedFrom } = normalizeMetricArgs(r, params);
       // 按资产里写的标准算（审计 #78）：声明的资产要是这次运行确实读过的，不然退回（先读再算）
       const basisAsset = (params as { basisAsset?: unknown }).basisAsset;
       if (basisAsset !== undefined) {
@@ -1602,6 +1613,20 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
       // 边想边取（server/engine/prefetch.ts）：和这次运行的推测是不是同一个需求只记账；复用发生在实时取数那一层（同一个键），这里不改调用
       const prefetch = await import("../engine/prefetch.ts");
       void prefetch.noteRealCall(toolContext.runId, "compute_metric", r, params as Record<string, unknown>);
+      // 同一轮里排在后面的几次计算：现在就在后台算起来（工具仍按顺序执行，轮到它们时取数合并进去；prefetch.ts）
+      if (!toolContext.ontologyEval)
+        prefetch.startRoundSiblings({
+          ctx: toolContext.ctx,
+          runId: toolContext.runId,
+          callId,
+          rt: r,
+          ontology: (params as { ontology?: unknown }).ontology,
+          ...(toolContext.userText ? { userText: toolContext.userText } : {}),
+          ...(lang !== "zh" ? { locale: lang } : {}),
+          current: params.metric,
+          costLimited: (name) => metricCostLimited(r, findMetric(r, name)),
+          normalize: (a) => void normalizeMetricArgs(r, a),
+        });
       // 实时取数的分步进度只给界面（运行事件 tool_progress，live-progress.ts）：结果文字、details 都不变
       return withLiveOrigin({ kind: "user", runId: toolContext.runId }, async () => withLiveProgress(await progressSend(toolContext, callId), () => span(context, { tool: "compute_metric", metric: params.metric }, async (s) => {
         const started = Date.now();

@@ -25,7 +25,7 @@ after(async () => {
 const { saveDraft, getOntology, patchOntology, ensureCore } = await import("../server/ontology/defs.ts");
 const { publish } = await import("../server/ontology/publish.ts");
 const { loadRuntime } = await import("../server/ontology/runtime.ts");
-const { fetchLive, pruneFields } = await import("../server/ontology/live.ts");
+const { fetchLive, pruneFields, costLimitedSource } = await import("../server/ontology/live.ts");
 const { clearLiveCache } = await import("../server/ontology/live-cache.ts");
 const { computeMetric } = await import("../server/ontology/metrics.ts");
 const { applyPackFor } = await import("../server/ontology/packs/sources.ts");
@@ -118,14 +118,25 @@ test("字段按需：只问花费时 insights 不带 actions / action_values / �
   assert.equal(out.total.value, [0, 1, 2, 3, 4, 5, 6].reduce((a, i) => a + daySpend(dIndex(W7.from) + i), 0));
 });
 
-test("字段按需：ROAS（平台口径）只带 action_values 与 spend（不带 actions），按购买口径取值，ROAS 正好是 3", async () => {
+test("字段按需：要重字段（actions / action_values）的指标一律带全部字段、共用一次取数——ROAS、转化数、转化价值、CPA 只取一次（r14「上个月转化」4 个指标各取一遍）；ROAS 正好是 3", async () => {
+  process.env.ONTOLOGY_LIVE_CACHE_TTL_MS = "120000";
   const out = await computeMetric(ctx, rt, { metric: "platform_roas", period: W7, groupBy: ["campaign"], filters: { platform: "meta" } });
   const f = fieldsOf(insightCalls()[0]);
-  assert.ok(f.includes("action_values") && f.includes("spend"));
-  assert.ok(!f.includes("actions") && !f.includes("impressions") && !f.includes("clicks"));
+  for (const k of ["actions", "action_values", "spend", "impressions", "clicks"]) assert.ok(f.includes(k), `带 ${k}：${f}`);
   assert.equal(out.rows.length, CAMPAIGNS);
   assert.ok(out.rows.every((r) => r.value === 3), "每个活动 ROAS 3");
   assert.equal(out.total.value, 3);
+  const n = insightCalls().length;
+  const conv = await computeMetric(ctx, rt, { metric: "platform_conversions", period: W7, filters: { platform: "meta" } });
+  const value = await computeMetric(ctx, rt, { metric: "platform_conversion_value", period: W7, filters: { platform: "meta" } });
+  const cpa = await computeMetric(ctx, rt, { metric: "platform_cpa", period: W7, groupBy: ["campaign"], filters: { platform: "meta" } });
+  assert.equal(insightCalls().length, n, "后面三个指标直接用同一次取数");
+  assert.equal(conv.total.value, CAMPAIGNS * 7 * 2);
+  assert.ok(value.total.value! > 0 && cpa.rows.length === CAMPAIGNS);
+  // 只问花费照旧不带重字段（另一次取数）
+  await computeMetric(ctx, rt, { metric: "spend", period: W7, filters: { platform: "meta" } });
+  const last = fieldsOf(insightCalls().at(-1)!);
+  assert.ok(insightCalls().length > n && !last.includes("actions") && !last.includes("action_values"));
 });
 
 test("字段按需：不给要用的属性（交互式查询把整行给模型看）照样请求全部字段；Google Ads（GAQL 会省略全为 0 的行）不改查询", async () => {
@@ -148,6 +159,27 @@ test("字段按需：主键、时间、标题与关系外键用到的属性即�
   assert.ok(f.includes("campaign_id"));
   assert.ok(!f.includes("actions"));
   assert.equal(r.rows.length, CAMPAIGNS * 7);
+});
+
+test("和上一期比：这一期与上一期同时取（r14「上个月转化」每个指标两段先后取、订单数 60 + 60 秒）；数字与先后取一致", async () => {
+  const starts: number[] = [];
+  fake.delayFn.meta = () => (starts.push(Date.now()), 300);
+  const t0 = Date.now();
+  const out = await computeMetric(ctx, rt, { metric: "platform_roas", period: W7, compare: "previous_period", filters: { platform: "meta" } });
+  const ms = Date.now() - t0;
+  assert.equal(insightCalls().length, 2, "两段各一次");
+  assert.ok(Math.abs(starts[1] - starts[0]) < 200, `两段同时发出：相差 ${starts[1] - starts[0]} 毫秒`);
+  assert.ok(ms < 550, `总耗时约一段：${ms} 毫秒`);
+  assert.equal(out.total.value, 3);
+  assert.equal(out.previous?.total.value, 3);
+  assert.deepEqual(out.previous?.period, { from: "2026-09-29", to: "2026-10-05" });
+});
+
+test("和上一期比：按查询成本限流的来源（Shopify，一路一路取）两段照旧先后取，不互相抢额度", () => {
+  const shop = { sources: [{ integration: "shopify", action: "list_orders" }] };
+  const meta = { sources: [{ integration: "meta-ads", action: "get_insights" }] };
+  assert.equal(costLimitedSource(shop as never), true);
+  assert.equal(costLimitedSource(meta as never), false);
 });
 
 test("pruneFields：只去掉只被没用到的数值属性引用的字段；没被引用的字段、非数值属性的字段、带模板的列表都保留", () => {

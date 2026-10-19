@@ -38,6 +38,10 @@ type Resolved = { value: number | null; ok: boolean; gap?: "partial" | "missing"
 const NO_NUMBER = /^\s*(?:[—–\-－~～]+|n\/?a|无|暂无|未出数)\s*$/i;
 /** 指针指向结果的第 N 行（/rows/N/...） */
 const ROW_PTR = /^\/rows\/(\d+)(?:\/|$)/;
+/** 结果第 N 行的值（排名依据那一列引用的位置） */
+const VALUE_PTR = /^\/rows\/\d+\/value$/;
+/** 对比上一期的值（compare: previous_period 的结果里 previous 这一项） */
+const PREVIOUS_PTR = /\/previous(?:\/|$)/;
 
 const NUMERIC_COLUMNS = new Set(["number", "currency", "percent"]);
 
@@ -183,6 +187,67 @@ export function resolveCard(spec: CardSpec, lookup: SourceLookup, opts: { knownU
     const row = s ? getPointer(docOf(s), `/rows/${m![1]}`) : undefined;
     const inc = isObject(row) ? row.incomplete : undefined;
     return inc === "partial" || inc === "missing" ? inc : undefined;
+  };
+
+  /**
+   * 引用的计算有没有没取全（真实复测 r14 P1-8：订单数注明「没取全」，卡上照样是 -6.7% 的红色下降箭头）：
+   * 引用结果第 N 行的看那一行（没取全的日子），以及整次取数有没有被截断；引用合计、对比值的看整次计算取全了没有
+   */
+  const partialRef = (v: unknown, depth = 0): boolean => {
+    if (depth > 20) return false;
+    if (isRef(v)) {
+      const { stepId, pointer } = splitRef(v.$ref);
+      const s = used.get(stepId);
+      const m = s?.metric;
+      if (!m) return false;
+      // 对比的上一期（compare: previous_period 的 previous）有自己的「取全了没有」
+      if (PREVIOUS_PTR.test(pointer)) {
+        const doc = docOf(s);
+        if (isObject(doc) && isObject(doc.previous) && doc.previous.truncated === true) return true;
+      }
+      return ROW_PTR.test(pointer) ? !!gapAt(stepId, pointer) || !!m.truncated : !!m.truncated || m.explain?.complete === false;
+    }
+    if (isCalc(v)) return partialRef(v.$calc.args, depth + 1);
+    if (Array.isArray(v)) return v.some((x) => partialRef(x, depth + 1));
+    return false;
+  };
+
+  /**
+   * 表格要回答的数字列（真实复测 r14 P1-3：390 宽下「ROAS 最差」看不到 ROAS、两周对比只剩「上上周花费」一列）：
+   * - 排名依据：整列引用排过名的指标结果（结果里有 ranking）的 rows/N/value；
+   * - 没有排名时，两期对比：同一指标、两段时间的列（列声明的 period，没有时按引用的那次计算 / 对比值区分），按列顺序取第一对。
+   * 都没有时是空的（照模型给的 priority 挑）。
+   */
+  const focusKeys = (columns: TableColumn[], rawRows: unknown): Set<string> => {
+    const refsOf = (key: string) => cellsOf(rawRows, key).filter(isRef).map((c) => splitRef(c.$ref));
+    const numeric = columns.filter((c) => NUMERIC_COLUMNS.has(c.type));
+    const basis = numeric.find((c) => {
+      const refs = refsOf(c.key);
+      return (
+        refs.length > 0 &&
+        refs.every(({ stepId, pointer }) => {
+          const s = used.get(stepId);
+          const doc = s?.metric ? docOf(s) : undefined;
+          return VALUE_PTR.test(pointer) && isObject(doc) && isObject(doc.ranking);
+        })
+      );
+    });
+    if (basis) return new Set([basis.key]);
+    const byMetric = new Map<string, Map<string, string>>();
+    for (const c of numeric) {
+      const refs = refsOf(c.key);
+      const names = new Set(refs.map(({ stepId }) => used.get(stepId)?.metric?.name));
+      const name = names.size === 1 ? [...names][0] : undefined;
+      if (!refs.length || !name) continue;
+      const steps = new Set(refs.map(({ stepId, pointer }) => (PREVIOUS_PTR.test(pointer) ? `${stepId}#previous` : stepId)));
+      const when = c.period ? `${c.period.from}~${c.period.to}` : steps.size === 1 ? [...steps][0] : null;
+      if (!when) continue;
+      const periods = byMetric.get(name) ?? new Map<string, string>();
+      if (!periods.has(when)) periods.set(when, c.key);
+      byMetric.set(name, periods);
+      if (periods.size === 2) return new Set(periods.values());
+    }
+    return new Set();
   };
 
   /** 一个参数可能引用数组（sum / avg 展开）：返回数值列表 */
@@ -352,6 +417,7 @@ export function resolveCard(spec: CardSpec, lookup: SourceLookup, opts: { knownU
           ...(unit ? { unit } : {}),
           ...(it.compare ? { compare: { value: mark(`data/items/${i}/compare/value`, resolveValue(it.compare.value)), label: it.compare.label, ...(it.compare.period ? { period: it.compare.period } : {}) } } : {}),
           ...(it.goodWhen ? { goodWhen: it.goodWhen } : {}),
+          ...(partialRef(it.value) || (it.compare && partialRef(it.compare.value)) ? { incomplete: true as const } : {}),
           ...(it.period ? { period: it.period } : {}),
           ...(it.field ? { field: it.field } : {}),
           };
@@ -361,7 +427,8 @@ export function resolveCard(spec: CardSpec, lookup: SourceLookup, opts: { knownU
     case "table": {
       const numeric = new Set<string>((d.columns as any[]).filter((c) => NUMERIC_COLUMNS.has(c.type)).map((c) => c.key));
       const columns = (d.columns as TableColumn[]).map((c) => (NUMERIC_COLUMNS.has(c.type) && !c.unit ? withFieldUnit(withMetricUnit(c, cellsOf(d.rows, c.key), (id) => used.get(id), docOf), cellsOf(d.rows, c.key), lookup) : c));
-      data = { columns, rows: resolveRows(d.rows, numeric, MAX_TABLE_ROWS, "data/rows"), ...(d.select ? { select: d.select } : {}) };
+      const focus = focusKeys(columns, d.rows);
+      data = { columns: focus.size ? columns.map((c) => (focus.has(c.key) ? { ...c, focus: true as const } : c)) : columns, rows: resolveRows(d.rows, numeric, MAX_TABLE_ROWS, "data/rows"), ...(d.select ? { select: d.select } : {}) };
       break;
     }
     case "chart": {

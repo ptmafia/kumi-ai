@@ -414,7 +414,8 @@ export function todayView(item: TodayItem, o: { tr: Tr; locale: Locale; now: num
       const detail = [tr("today::「{goal}」", { goal: d.goal }), left, pace].filter(Boolean).join(" · ");
       const actions: TodayActionView[] =
         d.status === "met"
-          ? [{ id: "look", label: tr("today::看看"), primary: false, prompt: tr("today::「{goal}」现在进度怎么样？", { goal: d.goal }) }]
+          ? // 已达成：首页这一条就是答案，「看看」带上这一条，对话里直接用同一份进度（r14：点了还要等 78 秒重算、数还和首页差 0.01）
+            [{ id: "look", label: tr("today::看看"), primary: false, prompt: tr("today::「{goal}」现在进度怎么样？", { goal: d.goal }), today: { key: item.key, intent: "look" } }]
           : [{ id: "adjust", label: tr("today::看怎么调"), primary: true, prompt: tr("today::「{goal}」现在进度怎么样？离目标还差多少、该怎么调？", { goal: d.goal }) }];
       return { title, detail, actions };
     }

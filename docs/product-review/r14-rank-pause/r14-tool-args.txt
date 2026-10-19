@@ -1,0 +1,27 @@
+## p1-worst3 run_65b4cf7adb4645eda8f63a627fef569b 
+    计算指标 {"metric": "ROAS（平台口径）", "period": "last_week", "groupBy": ["campaign"], "order": "asc", "limit": 3, "sample": "all"}
+## p1-pause-chat run_36d8e645e72943518ffdad28afc29504 
+    计算指标 {"metric": "ROAS（平台口径）", "period": "last_week", "groupBy": ["广告活动"], "order": "asc", "limit": 3, "sample": "all"}
+    查询对象 {"type": "campaign", "where": {"_oid": {"in": ["ouejqoej4srni6lpeq7vb", "okgwga2uaachkyezqoxrg", "oskplunrfxtw4zwq5mc4v"]}}, "select": ["name", "status", "daily_budget", "external_id", "account"]}
+## p2-es run_16c0556b52494379b4c778b4d8cee333 
+    计算指标 {"metric": "ROAS（平台口径）", "period": "last_week", "groupBy": ["campaign"], "order": "asc", "limit": 3}
+## p2-ko run_a34d864ab8ac4f52ae0e0ade35605de5 
+    计算指标 {"metric": "ROAS（平台口径）", "period": "last_week", "groupBy": ["campaign"], "order": "asc", "limit": 3}
+## p2-de run_995a37db8af34e6fafdd8b7ac2630d2c 
+    计算指标 {"metric": "ROAS（平台口径）", "period": "last_week", "groupBy": ["campaign"], "order": "asc", "limit": 3, "sample": "all"}
+    计算指标 {"metric": "花费", "period": "last_week", "groupBy": ["campaign"], "order": "desc", "limit": 100}
+## p2-th run_8481ca75250a496984480aa2205a7e2d 
+    计算指标 {"metric": "ROAS（平台口径）", "period": "last_week", "groupBy": ["campaign"], "order": "asc", "limit": 3, "sample": "all"}
+## p2-ja run_fb98c260dc24422ea0404080185ea8bd 
+    计算指标 {"metric": "ROAS（平台口径）", "period": "last_week", "groupBy": ["campaign"], "order": "asc", "limit": 3, "periodQuote": "先週"}
+## p2-mix run_d546164970254fb980636f641ae3c2d4 
+    计算指标 {"metric": "ROAS（平台口径）", "period": "last_week", "groupBy": ["campaign"], "order": "asc", "limit": 3}
+## p2r-de1 run_09df7fa394be47e0bfa02b8ca21ffa87 
+    计算指标 {"metric": "ROAS（平台口径）", "period": "last_week", "groupBy": ["campaign"], "order": "asc", "limit": 3}
+## p2r-es1 run_494fd3137fdf4a1ea48df10212fe23ea 
+    计算指标 {"metric": "ROAS（平台口径）", "period": "last_week", "groupBy": ["campaign"], "order": "asc", "limit": 3}
+## p2r-zh1 run_9b6f74f7c1df45f2aede166683e12d75 
+    计算指标 {"metric": "ROAS（平台口径）", "period": "last_week", "groupBy": ["campaign"], "order": "asc", "limit": 3, "sample": "all"}
+    计算指标 {"metric": "花费", "period": "last_week", "groupBy": ["campaign"], "order": "desc", "limit": 100}
+## p2r-zh2 run_ae9835b20c6549b2b39fc9e8e17bc28e 
+    计算指标 {"metric": "ROAS（平台口径）", "period": "last_week", "groupBy": ["campaign"], "order": "asc", "limit": 3}

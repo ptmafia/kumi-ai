@@ -198,6 +198,8 @@ function nativeTool<TToolContext>(
   return {
     ...reg,
     name: tool.name,
+    // Kumi 给原生工具补的说明（server/engine/sandbox.ts：bash 不是取数工具）
+    description: tool.description || reg.description,
     replay,
     // 参数容错（withJsonArgs）照旧：原生注册没有自己的才用 Kumi 的
     ...(!reg.prepareArguments && tool.prepareArguments ? { prepareArguments: tool.prepareArguments as (args: unknown) => any } : {}),

@@ -306,6 +306,10 @@ export function rejectMessage(reason: MemoryRejectReason): string {
       return msg("会变的业务数字不保存到记忆里，以本体里的数据为准");
     case "one_off":
       return msg("一次性的请求不保存到记忆里，写成长期的偏好或事实再保存");
+    case "reply_language":
+      return msg("回答用什么语言按每条消息定，不保存到记忆里");
+    case "accepted_choice":
+      return msg("只是接受了某个口径或解释，不保存到记忆里；要长期按某个口径算，请明确说出来");
     case "too_long":
       return msg("记忆太长，请精简到 300 字以内");
     case "implementation":

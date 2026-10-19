@@ -4,6 +4,7 @@
 import { metricResultNumbers, textMetricConsistency, type MetricNumbers, type MetricVocab } from "../../shared/ontology/metric-consistency.ts";
 import { countMismatch, type CountFact, type GroupValues } from "../../shared/ontology/count-claims.ts";
 import { tableFacts, totalClaimMismatch, type TableFact } from "../../shared/table-claims.ts";
+import { rankedRowsOf, rankOrderMismatch, type RankedRows } from "../../shared/ontology/rank-order.ts";
 import { basisFamilies } from "./basis.ts";
 import { measureOf, type OntologyRuntime } from "./runtime.ts";
 import { runOf } from "../engine/run-context.ts";
@@ -30,6 +31,9 @@ function noteComputedOn(runId: string, result: unknown): void {
   const p = metricParts(result);
   if (p) partsByRun.set(runId, [...(partsByRun.get(runId) ?? []), p]);
   if (partsByRun.size > 500) partsByRun.delete(partsByRun.keys().next().value as string);
+  const ranked = rankedRowsOf(result);
+  if (ranked) rankedByRun.set(runId, [...(rankedByRun.get(runId) ?? []), ranked]);
+  if (rankedByRun.size > 500) rankedByRun.delete(rankedByRun.keys().next().value as string);
   const g = groupValues(result);
   if (g) groupsByRun.set(runId, [...(groupsByRun.get(runId) ?? []), g]);
   if (groupsByRun.size > 500) groupsByRun.delete(groupsByRun.keys().next().value as string);
@@ -48,6 +52,13 @@ function groupValues(result: unknown): GroupValues | null {
 /** 回答里的计数说法与这次运行的分组结果对不上：返回按结果数出的个数；对得上或没法核对返回 null */
 export function countMismatchOfRun(reply: string, runId: string): CountFact[] | null {
   return countMismatch(reply, groupsByRun.get(runId) ?? [])?.facts ?? null;
+}
+
+/** 每次运行排过名的结果（ranking + rows）：核对正文里排名对象的先后（真实复测 r14：日语正文把第 3 名写成第 1 名）；只留最近的 500 次运行 */
+const rankedByRun = new Map<string, RankedRows[]>();
+/** 正文里排名对象的先后和这次的名次相反：返回名次顺序的对象名；对得上或没法判断返回 null */
+export function rankOrderMismatchOfRun(reply: string, runId: string): string[] | null {
+  return rankOrderMismatch(reply, rankedByRun.get(runId) ?? []);
 }
 
 /**

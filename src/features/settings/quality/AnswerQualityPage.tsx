@@ -32,6 +32,7 @@ export const CHECK_LABEL: Record<string, string> = {
   basis: t("数字的口径不对"),
   currency: t("金额的币种不对"),
   card_value: t("正文和指标卡不一致"),
+  rank_order: t("排名先后说反"),
   card_text: t("正文和卡片不一致"),
   claims: t("高低说法和数据不符"),
   ungrounded: t("数字找不到出处"),

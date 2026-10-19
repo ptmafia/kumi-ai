@@ -68,8 +68,11 @@ export type DeclaredPiiLevel = (typeof DECLARED_PII_LEVELS)[number];
 /** 记忆的结构（WP4，#7 #47 #96） */
 export const MEMORY_KINDS = ["preference", "definition", "format_rule", "fact"] as const;
 export type MemoryKind = (typeof MEMORY_KINDS)[number];
-/** 任一为真就拒绝写入 */
-export type MemoryFlags = { secret: boolean; others_pii: boolean; business_number: boolean; one_off: boolean };
+/**
+ * 任一为真就拒绝写入。reply_language、accepted_choice 只由后台整理声明（真实复测 r14：「用户期望用 X 语回答」「用户接受只比有转化价值的活动」
+ * 这类记忆互相矛盾、反过来改了口径）；没写按 false（remember 工具不声明这两个）
+ */
+export type MemoryFlags = { secret: boolean; others_pii: boolean; business_number: boolean; one_off: boolean; reply_language?: boolean; accepted_choice?: boolean };
 
 /** show_card 表格 / 图表行的角色 `_role`（WP5，#31）：合计 / 汇总行（只有它能引用结果的 total） */
 export const CARD_ROW_ROLES = ["total"] as const;

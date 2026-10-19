@@ -30,6 +30,9 @@ const FIXED: RegExp[] = [
   // 内部 id（I8）：前缀 + 十六进制，十六进制可以数字开头（ontology_13317d52…、artifact_8c34…）
   //（至少带一个 a–f：Meta 广告账户 act_245270797688710 这类纯数字编号是用户认得的业务编号，不算）
   /\b(?:artifact|integration|skill|ontology|session|run|act|asset|agent|app|resource|scenario|folder)_(?=[0-9]*[a-f])[0-9a-f]{12,}\b|\b[a-z]{1,12}_(?=[0-9]*[a-f])[0-9a-f]{32}\b/,
+  // 本体对象的内部编号（shared/ontology/ids.ts objectId：「o」+ 20 位小写 base32；真实复测 r14 日语回答「活動番号 oa3sbgdpi3wtwn5lv6vs6」）。
+  // 至少带一个 2–7 的数字，免得认成 21 个字母的英文词；写一半的「oa3sbg…」不认（宁可漏判）
+  /\bo(?=[a-z]*[2-7])[a-z2-7]{20}\b/,
   // 公共本体的内部标识：反引号里的、「core v11」、「公共本体 core」「core 本体」
   CORE_FIXED,
 ];

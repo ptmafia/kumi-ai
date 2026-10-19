@@ -65,6 +65,8 @@ const dict: Record<string, string> = {
   "邮箱、手机号、证件号这类个人信息不会保存到记忆里": "Personal details like email addresses, phone numbers and ID numbers aren't saved to memory",
   "别人的个人信息不会保存到记忆里": "Other people's personal details aren't saved to memory",
   "会变的业务数字不保存到记忆里，以本体里的数据为准": "Business numbers that change aren't saved to memory. The ontology is the source of truth",
+  "回答用什么语言按每条消息定，不保存到记忆里": "The reply language follows each message, so it isn't saved to memory",
+  "只是接受了某个口径或解释，不保存到记忆里；要长期按某个口径算，请明确说出来": "Going along with a basis or explanation isn't saved to memory. To always use a basis, say so explicitly",
   "一次性的请求不保存到记忆里，写成长期的偏好或事实再保存": "One-off requests aren't saved to memory. Phrase it as a lasting preference or fact",
   "记忆太长，请精简到 300 字以内": "This memory is too long. Keep it under 300 characters",
   "记忆内容不能为空": "Memory can't be empty",

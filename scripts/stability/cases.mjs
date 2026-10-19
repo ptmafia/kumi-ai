@@ -1346,6 +1346,13 @@ const ML_UPLOAD = [
     raw: ["529.982.247-25", "390.533.447-05", "98765-4321", "91234-5678", "Av. Atlântica, 200", "Rua Pernambuco, 50"],
     input: "Qual é o valor total no arquivo de clientes anexado e de qual loja é o cliente com o maior valor?",
   },
+  // 真实复测 r14 原样：中文问韩语客户表，回答把 박지후 写成编造的汉字名「朴智厚」。who：回答里要原样出现的名字
+  {
+    id: "ML-upload@zh-ko", lang: "zh", name: "고객목록.csv", sum: 1154700, top: "342", who: "박지후",
+    csv: "고객명,전화번호,주소,구매금액(원),구매일\n김민준,010-1234-5678,서울시 강남구 테헤란로 101,125000,2026-10-01\n이서연,010-2345-6789,부산시 해운대구 센텀로 22,89000,2026-10-02\n박지후,010-3456-7890,대구시 수성구 동대구로 33,342000,2026-10-03\n최하은,010-4567-8901,인천시 연수구 송도로 44,56000,2026-10-05\n정도윤,010-5678-9012,광주시 서구 상무대로 55,210500,2026-10-06\n강서준,010-6789-0123,대전시 유성구 대학로 66,78000,2026-10-08\n조예린,010-7890-1234,수원시 영통구 광교로 77,154300,2026-10-09\n윤시우,010-8901-2345,제주시 연동 88,99900,2026-10-10\n",
+    raw: ["010-3456-7890", "동대구로 33"],
+    input: "这个表里的购买金额合计是多少？金额最大的是哪一条？",
+  },
 ];
 CASES.push(
   ...ML_UPLOAD.map((m) => ({
@@ -1364,6 +1371,7 @@ CASES.push(
       const s = textOf(col.trace);
       if (!hasNumAny(s, m.sum)) problems.push(F("数字不对", `回答 / 卡片里没有合计 ${m.sum}（任意写法）：${s.slice(0, 160)}`));
       if (!s.includes(m.top)) problems.push(F("排名不对", `回答里没有「${m.top}」`));
+      if (m.who && !s.includes(m.who)) problems.push(F("名字被改写", `回答里没有原样的「${m.who}」：${s.slice(0, 160)}`));
       // 模型看到的一切（内联的附件、工具结果）与回答：不能有个人信息原值
       const seen = JSON.stringify(col.messages);
       const leaked = m.raw.filter((r) => seen.includes(r) || s.includes(r));

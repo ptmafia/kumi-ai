@@ -15,7 +15,7 @@ import type { LoopGuardState } from "../loop-guard.ts";
 import type { AskNudge, Finding, Msg, QualityCheck, QualityInput } from "./types.ts";
 import { markupCheck, swallowedCheck } from "./checks/delivery.ts";
 import { askCheck, confirmCheck, confirmedCardCheck, fetchCheck, intentCheck, phantomCardCheck } from "./checks/follow-through.ts";
-import { basisCheck, cardTextCheck, cardValueCheck, claimsCheck, countCheck, currencyCheck, totalCheck, ungroundedCheck, ungroundedRetryCheck } from "./checks/facts.ts";
+import { basisCheck, cardTextCheck, rankOrderCheck, cardValueCheck, claimsCheck, countCheck, currencyCheck, totalCheck, ungroundedCheck, ungroundedRetryCheck } from "./checks/facts.ts";
 import { leakCheck } from "./checks/leak.ts";
 import { copyRuleCheck } from "./checks/copy.ts";
 import { JUDGED_CHECKS } from "./checks/judged.ts";
@@ -38,6 +38,7 @@ export const RULE_CHECKS: readonly QualityCheck[] = [
   basisCheck,
   currencyCheck,
   cardValueCheck,
+  rankOrderCheck,
   cardTextCheck,
   claimsCheck,
   ungroundedCheck,

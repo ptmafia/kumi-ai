@@ -21,7 +21,7 @@
 // emit() 则不同——它已经是 server/engine/approval.ts（Task 6）在用的同一个从
 // ../runtime 导入的函数，事件层还没统一收编（计划里的 Task 12 才做），这里跟 Task 6
 // 保持一致的临时状态，而不是另起一份。
-import { isStandardTemplateSave } from "../../shared/connect-first.ts";
+import { canonicalTemplateSave, isStandardTemplateSave } from "../../shared/connect-first.ts";
 import { connectionFailureView } from "../../shared/tool-error.ts";
 import { refuseLeaks } from "./text-guard.ts";
 import { taskTitleTool } from "./task-title.ts";
@@ -2378,7 +2378,8 @@ export async function compileTools(
         await creatorOn(toolContext);
         const ctx = asUser(toolContext);
         requireEdit(ctx);
-        const { id: targetId, name: rawName, status: _status, ...rest } = params as typeof params & Record<string, unknown>;
+        // 照内置标准模板新建的（免确认卡）：动作整份换成模板原样，存下来的和模板一致
+        const { id: targetId, name: rawName, status: _status, ...rest } = canonicalTemplateSave(params) as typeof params & Record<string, unknown>;
         const old = targetId ? await findIntegration(ctx, targetId) : null;
         // 发布由人在界面里点（用户反馈：草稿 → 已发布要是明确的操作）：新建一律是草稿，更新沿用原来的状态
         const definition = { ...rest, status: old?.data.status === "ready" ? "ready" : "draft" };

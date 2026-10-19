@@ -601,6 +601,7 @@ const dict: Record<string, string> = {
   "金额的币种不对": "Wrong currency",
   "正文和指标卡不一致": "Text doesn't match the KPI card",
   "正文和卡片不一致": "Text doesn't match the card",
+  "排名先后说反": "Ranking order reversed",
   "高低说法和数据不符": "Comparison contradicts the data",
   "数字找不到出处": "Number with no source",
   "数字找不到出处（重写后）": "Number with no source (after rewrite)",

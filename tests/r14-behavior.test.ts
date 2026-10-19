@@ -56,6 +56,9 @@ test("r14-2：正文排名的先后和名次相反（日语把第 3 名写成第
   assert.equal(rankOrderMismatch(tieSwapped, [ranked]), null, "0.29 和 0.29 并列，谁先都对");
   assert.equal(rankOrderMismatch("最差的是「【zt】【大组】」", [ranked]), null, "只认出一个：不判断");
   assert.equal(rankedRowsOf({ ...JA_ROWS, ranking: undefined }), null, "没排名的结果不管");
+  // 英文界面的后缀是半角括号：同样按去掉后缀的名字认
+  const en = rankedRowsOf({ ...JA_ROWS, rows: JA_ROWS.rows.map((r, i) => (i === 2 ? { ...r, group: { campaign: { ...r.group.campaign, title: "【zt】【大组】 (same name · #3)" } } } : r)) })!;
+  assert.ok(rankOrderMismatch(JA_ANSWER, [en]));
 });
 
 test("r14-2：运行保护——这次 compute_metric 排了名、正文先后相反时补一轮重写，提醒里按名次列出（提醒形状被认作隐藏提醒）", async () => {

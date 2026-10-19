@@ -6,7 +6,8 @@
 // 三种进来的方式，头一两轮由系统代答（与单指标快速通道同一套 provider 层的 prefill，server/engine/fast-answer.ts）：
 //   - overview      用户问「今天有什么要注意 / 今天怎么样」（shared/today.ts todayIntent）：第 1 轮 today_brief()；之后交给模型照结果写；
 //   - look          首页「看看」（这句话对得上这个人「今天」里某条的按钮句子，server/today/brief.ts todayAskOf）：today_brief(key) →
-//                   show_card（对象名 + 这次的数，数字 $ref 引用结果）；回答下面给「准备暂停」的下一步按钮；
+//                   规则提醒：show_card（对象名 + 这次的数，数字 $ref 引用结果）；回答下面给「准备暂停」的下一步按钮；
+//                   已达成的目标：只代答 today_brief，模型照首页同一份进度写一两句（不重算、不查背景；r14 曾要 78 秒）；
 //   - prepare_pause 首页「准备暂停」：today_brief(key) → 对这些对象编号调一次暂停动作（objects，批量：只出一张确认卡「暂停 13 个」，
 //                   已经暂停的自动跳过并写明）；不再让人贴编号。
 // 目录模式（场景多于一个）下本体动作按需激活：today_brief 在 look / prepare_pause 时把那套本体（和公共本体）的动作激活，第 2 轮才调得到。
@@ -37,6 +38,8 @@ export type TodayPlan = {
   input: string;
   intent: TodayIntent;
   key?: string;
+  /** 首页那一条是什么（look / prepare_pause 才有）：规则提醒出名单表，目标只交回进度 */
+  kind?: TodayItem["kind"];
   locale: Locale;
   ids: { brief: string; card: string; act: string };
   /** prepare_pause：要调的动作工具名（本体里作用在这类对象上的暂停动作） */
@@ -95,7 +98,7 @@ export async function planTodayAnswer(rec: RunRecord, content: unknown, tools: R
       const d = ask.item.data;
       const actionTool = ask.intent === "prepare_pause" && d.kind === "rule" ? pauseActionFor(tc, d.typeName) : null;
       const { actionToolName } = await import("../ontology/action-tools.ts");
-      plan = { ...base, intent: ask.intent, key: ask.key, ...(actionTool ? { actionTool: actionToolName(actionTool) } : {}), nextSteps: ask.intent === "look" ? lookNextSteps(ask.item, locale) : [] };
+      plan = { ...base, intent: ask.intent, key: ask.key, kind: ask.item.kind, ...(actionTool ? { actionTool: actionToolName(actionTool) } : {}), nextSteps: ask.intent === "look" ? lookNextSteps(ask.item, locale) : [] };
     } else if (todayIntent(text)) plan = { ...base, intent: "overview" };
     if (plan) plans.set(rec.runId, plan);
     return plan;
@@ -142,7 +145,8 @@ export function todayPrefill(plan: TodayPlan): (context: unknown) => { id: strin
       const [a, t, ...rest] = after;
       if (rest.length || !a || !t || callsOf(a).length !== 1 || callsOf(a)[0].id !== plan.ids.brief || t.role !== "toolResult" || t.toolCallId !== plan.ids.brief) return null;
       if (t.isError) return stop(plan, "brief_error");
-      if (plan.intent === "overview") return null;
+      // 问今天、看目标：today_brief 之后交给模型照结果写（目标没有名单表）
+      if (plan.intent === "overview" || plan.kind === "goal") return null;
       const item = (plan.result?.items as Record<string, unknown>[] | undefined)?.[0];
       if (!item) return stop(plan, "no_item");
       if (plan.intent === "prepare_pause") {
@@ -223,6 +227,9 @@ export function todayHint(plan: TodayPlan): string {
   if (plan.intent === "overview")
     // i18n-ignore：给模型看的提示
     return `用户问的是今天有什么要注意的。系统已经先替你调了 today_brief（下面紧跟着的那次调用和结果是系统按这句话做的），这就是首页「今天」上同一份结果。直接用两三句话回答：先按重要性说 items 里的一两件（照 sentence 说），再说下一步可以做什么；items 为空就说今天取到的数据里没有需要注意的变化。用户要深入某一条时再调别的工具。不要为了这句话再去从头取数。${common}`;
+  if (plan.intent === "look" && plan.kind === "goal")
+    // i18n-ignore：给模型看的提示
+    return `用户从首页「今天」点了一个目标的「看看」。系统已经先替你调了 today_brief（下面紧跟着的那次调用和结果是系统按这句话做的），这一条的 sentence 与 data（actual 现在的值、target 目标、status、daysLeft 还剩几天、projected 按现在节奏期末的值）就是首页上同一份进度。直接用一两句话回答：先照 sentence 说进度（数字照抄，和首页一致），再用一句话说还剩几天、按现在的节奏期末大概多少；不要再调 compute_metric 重算同样的数，也不要为这句话去查背景；用户追问原因、要拆开看时再调别的工具。${common}`;
   if (plan.intent === "look")
     // i18n-ignore：给模型看的提示
     return `用户从首页「今天」点了「看看」。系统已经先替你调了 today_brief（拿到这一条的对象名单与这次的数），并用 show_card 把名单表格展示给用户了。接着只用一两句话说结论（几个、哪几个最值得先看，数字照结果写），不要逐条复述表格，不要再出同样的表，也不要再调 compute_metric 重算同样的数；回答下面已经有「准备暂停」的按钮，用户要暂停时直接对这些对象编号调用暂停动作（用 objects 一次调），不要问编号。${common}`;

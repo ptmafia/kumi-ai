@@ -463,6 +463,29 @@ function mapPointers(m: unknown): string[] {
 const NUMERIC = new Set(["number", "currency", "percentage"]);
 
 /**
+ * 重字段一起取（r14 验收前复测：「上个月转化」转化数、转化价值、ROAS、CPA 各带一种重字段，按字段不同各取一遍、每遍 15–47 秒）：
+ * 这次要用的属性里有被重字段（标准动作 heavyFields，Meta 的 actions / action_values）引用的，就不按需裁字段、取整行——
+ * 同一段日期、同样条件的几个转化类指标落在同一个缓存键上，同一句话里算几个也只取一次（同查询合并 + 短期缓存）。
+ * 只要花费这类不碰重字段的照旧裁掉重字段（一页几秒）。返回 undefined = 不裁。
+ */
+/** 来源里有按查询成本限流、只能一路一路取的标准动作（Shopify，concurrency: 1）：同一类数据的几次查询不要同时发，免得互相抢额度、都被限流 */
+export function costLimitedSource(t: Pick<ObjectTypeDef, "sources">): boolean {
+  return (t.sources ?? []).some((s) => standardAction(platformOf(s), s.action)?.concurrency === 1);
+}
+
+export function liveFieldsFor(t: Pick<ObjectTypeDef, "sources">, fields: string[] | undefined): string[] | undefined {
+  if (!fields) return fields;
+  const need = new Set(fields);
+  for (const s of t.sources ?? []) {
+    const heavy = standardAction(platformOf(s), s.action)?.heavyFields?.fields;
+    if (!heavy?.length) continue;
+    for (const [prop, expr] of Object.entries(s.map ?? {}))
+      if (need.has(prop) && mapPointers(expr).some((ptr) => heavy.includes(ptr.split("/")[1] ?? ""))) return undefined;
+  }
+  return fields;
+}
+
+/**
  * 字段按需：input[param] 是逗号分隔的字段列表时，去掉只被「这次用不到的数值属性」引用的字段（例如只要花费时去掉 actions、action_values）。
  * 没被任何属性引用的字段、被非数值属性（编号、名称、日期、币种）引用的字段一律保留（它们决定行与主键）；至少留一个字段。
  * 列表里有模板（{{…}}）或不是字符串时原样返回。
@@ -1258,7 +1281,9 @@ function filteredInMemory(s: SourceBinding, conds: Condition[], lookups?: Map<nu
 export async function fetchLive(ctx: Context, rt: OntologyRuntime, type: string, q: LiveQuery = {}): Promise<LiveResult> {
   const t = liveTypeOrFail(rt, type);
   const where = await linkWhere(ctx, rt, t, q.where, q.signal);
-  const r = await fetchLiveOwned(ctx, rt, t, type, where === q.where ? q : { ...q, where });
+  const fields = liveFieldsFor(t, q.fields);
+  const q2 = fields === q.fields ? q : (({ fields: _f, ...rest }) => rest)(q);
+  const r = await fetchLiveOwned(ctx, rt, t, type, where === q2.where ? q2 : { ...q2, where });
   rememberKeys(ctx.workspaceId, t, r.rows);
   return r;
 }

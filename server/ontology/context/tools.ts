@@ -619,7 +619,7 @@ export async function compileContextTools(tc: ToolContext, kit: OntologyToolKit)
         answerNotes: [
           "引用背景信息时照 cite 原样写（「…」（类别，日期；来源：…）），不改日期、不补没写的细节；没有命中的类别就说「没有这段时间的记录」。",
           "解释原因时把「数据显示」（compute_metric 算出的）和「可能的原因」（这里的条目、库存）分开写；条目只说明同时发生了什么，不要说成已经证实的因果。",
-          ...(r.stockNotes.length ? ["The featured product is out of stock / low on stock: point this out in your answer (still spending with nothing in stock) and suggest restocking or pausing the related campaign first; pausing needs the user's confirmation."] : []),
+          ...(r.stockNotes.length ? ["The featured product is out of stock / low on stock: point this out in your answer (still spending with nothing in stock) and suggest restocking or pausing the related campaign first (if the user asked to pause, call the pause action: its confirmation card is the user's confirmation)."] : []),
           ...(r.goals.length ? ["目标对比照 goals 里的实际值、达成率和差距写，不要自己重算。"] : []),
           ...(r.duplicates.length
             ? ["The entries in possibleDuplicates may be duplicates (same type, same period, same link, or the Chinese and Japanese versions of one entry): in your answer cite only one of them for the same thing, don't treat them as two; and tell the user and ask whether to delete the extra ones (after the user agrees, delete them with edit_context; the confirmation card lists the entries to delete)."]

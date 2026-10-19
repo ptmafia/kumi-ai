@@ -94,7 +94,7 @@ export async function attachContext(ctx: Context, rt: OntologyRuntime, out: Metr
   const lines = (stock?.items ?? []).map((s) => stockSentence(s, stock!.threshold)).filter((x): x is string => !!x);
   if (lines.length) {
     out.stock = lines;
-    out.answerNotes.push(`Stock alert (live from Shopify): ${lines.join("; ")}. When answering about spend / ROAS, point this out in your answer (money is still being spent on a product that is out of stock) and suggest restocking or pausing the related campaign first (pausing needs the user's confirmation); don't just report the numbers.`);
+    out.answerNotes.push(`Stock alert (live from Shopify): ${lines.join("; ")}. When answering about spend / ROAS, point this out in your answer (money is still being spent on a product that is out of stock) and suggest restocking or pausing the related campaign first (if the user asked to pause, call the pause action: its confirmation card is the user's confirmation); don't just report the numbers.`);
   }
   const note = contextCountNote(counts ?? [], period);
   if (note) out.answerNotes.push(note);

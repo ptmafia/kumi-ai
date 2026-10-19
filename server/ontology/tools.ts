@@ -33,7 +33,7 @@ import { noteMetricComputed, recordGap } from "./gaps.ts";
 import { withLiveProgress } from "./live-progress.ts";
 import { withLiveOrigin } from "./live-cache.ts";
 import { TOOL_PROGRESS_EVENT, type LiveProgressItem } from "../../shared/live-progress.ts";
-import { fetchLive, LIVE_MAX_ROWS, partialWarning, type LiveFailed, type LiveNext, type LiveSourceReport, type LiveStop } from "./live.ts";
+import { fetchLive, keysOfOids, LIVE_MAX_ROWS, LIVE_PARTIAL_WARNINGS, LIVE_SLOW_WARNING, partialWarning, type LiveFailed, type LiveNext, type LiveSourceReport, type LiveStop } from "./live.ts";
 import { attachOwners, memberNames, ownerNameText, ownerWhereByName } from "./owners.ts";
 import { countObjects, queryObjects } from "./objects.ts";
 import { traverse } from "./traverse.ts";
@@ -678,6 +678,22 @@ function segmentText(rt: OntologyRuntime, g: RuntimeSegment): string {
 
 type QueryArgs = { type: string; where?: Record<string, unknown>; period?: Period; periodKind?: FetchDeclared["periodKind"]; sort?: string; limit?: number; cursor?: string; select?: string[]; include?: { link: string; limit?: number }[]; segment?: string };
 
+/** where 只按编号筛（{ _oid: "<编号>" } 或 { _oid: { in: [...] } }）时的编号；别的写法 null */
+function oidsIn(where: unknown): string[] | null {
+  const v = where && typeof where === "object" && !Array.isArray(where) ? (where as Record<string, unknown>)._oid : undefined;
+  const list = typeof v === "string" ? [v] : v && typeof v === "object" && Array.isArray((v as { in?: unknown }).in) ? (v as { in: unknown[] }).in : null;
+  return list?.length && list.every((x): x is string => typeof x === "string") ? [...new Set(list)] : null;
+}
+/** 主键各属性取 in（组合主键各自 in，再按 _oid 精确匹配；与 objectsByIds 同一写法） */
+function pkIn(primaryKey: string[], keys: Record<string, unknown>[]): Record<string, unknown> {
+  const where: Record<string, unknown> = {};
+  for (const k of primaryKey) {
+    const vals = [...new Set(keys.map((x) => x[k]).filter((v) => v !== undefined && v !== null && v !== ""))];
+    if (vals.length) where[k] = { in: vals.slice(0, 500) };
+  }
+  return where;
+}
+
 async function query(ctx: Context, rt: OntologyRuntime, p: QueryArgs, signal?: AbortSignal, userText?: string) {
   // 期间声明和预设一致（审计 #59：用户说「上周」就是 last_week，不由服务端从原话改期间）
   const bad = fetchDeclaredErrors({ period: p.period, periodKind: p.periodKind });
@@ -716,8 +732,15 @@ async function query(ctx: Context, rt: OntologyRuntime, p: QueryArgs, signal?: A
     if (page.nextCursor) notes.push(zh("还有更多，用 nextCursor 继续读"));
   } else {
     const range = p.period ? resolvePeriod(p.period, rt.settings.timezone || "UTC", Date.now(), { weekStart: rt.settings.weekStart }) : undefined;
-    const live = await fetchLive(user, rt, t.name, { where: p.where, range, limit: seg ? LIVE_MAX_ROWS : limit, signal });
+    // 按编号读（where 的 _oid 是一个或一组编号，pause-no-action / r14）：最近取到过这些对象时按主键下推（与动作、按编号取对象同一做法，
+    // traverse.ts objectsByIds），不整页翻；要的都取回来了就不算不全
+    const ids = oidsIn(p.where);
+    const keys = ids && !seg ? keysOfOids(user.workspaceId, t.name, ids) : null;
+    const where = keys ? { ...pkIn(t.primaryKey, keys), ...(p.where as Record<string, unknown>) } : p.where;
+    const live = await fetchLive(user, rt, t.name, { where, range, limit: seg ? LIVE_MAX_ROWS : limit, signal });
     rows = seg ? live.rows.filter((r) => seg!.ids.has(String(r._oid))) : live.rows;
+    const complete = !!ids && ids.every((id) => rows.some((r) => r._oid === id));
+    const truncated = live.truncated && !complete;
     if (p.sort) {
       const desc = p.sort.startsWith("-");
       const key = desc ? p.sort.slice(1) : p.sort;
@@ -737,13 +760,13 @@ async function query(ctx: Context, rt: OntologyRuntime, p: QueryArgs, signal?: A
       sources: live.platforms,
       ...(live.range ? { range: live.range } : {}),
       nextCursor: null,
-      truncated: live.truncated,
+      truncated,
       ...(live.coverage.through ? { coverage: live.coverage } : {}),
     };
-    notes.push(...live.warnings.map((w) => zh(w.message, w.params)));
+    notes.push(...live.warnings.filter((w) => !complete || (w.message !== LIVE_SLOW_WARNING && !LIVE_PARTIAL_WARNINGS.includes(w.message))).map((w) => zh(w.message, w.params)));
     notes.push(
       ...liveNotes({
-        truncated: live.truncated,
+        truncated,
         rows: live.rows.length,
         through: live.coverage.through,
         reason: live.coverage.reason,

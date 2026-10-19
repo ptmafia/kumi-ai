@@ -48,7 +48,10 @@ function harness(plan: Plan, extra: Partial<Parameters<typeof readRunEvents>[0]>
       urls.push(url);
       headers.push(init.headers);
       const next = plan.shift();
-      return next ? next(url, init) : Promise.reject(new Error("计划外的请求"));
+      if (next) return next(url, init);
+      // 计划外的请求：停下读取，让用例按断言失败。只拒绝的话会被当成网络错误无限重试，sleep 又立即返回 → 死循环到 OOM
+      controller.abort();
+      return Promise.reject(new Error("计划外的请求"));
     },
     runId: "r1",
     headers: { "x-workspace-id": "w1" },
@@ -145,7 +148,7 @@ test("readRunEvents：看门狗——太久一个字节都没收到就断开重�
 });
 
 test("readRunEvents：注释行 `: ping` 也算收到数据，重置看门狗", async () => {
-  const pings = Array.from({ length: 8 }, () => ": ping\n\n");
+  const pings = Array.from({ length: 40 }, () => ": ping\n\n");
   let i = 0;
   const slow = (_url: string, _init: RequestInit) => {
     const body = new ReadableStream<Uint8Array>({
@@ -160,9 +163,30 @@ test("readRunEvents：注释行 `: ping` 也算收到数据，重置看门狗", 
     });
     return Promise.resolve(new Response(body, { status: 200 }));
   };
-  const h = harness([slow], { watchdogMs: 30 });
+  // 看门狗留足余量（300ms 对 10ms 的 ping 间隔）：全量并行跑时定时器会被拖慢，30ms 的余量不够
+  const h = harness([slow], { watchdogMs: 300 });
   assert.deepEqual(await h.run, { outcome: "finished" });
-  assert.equal(h.urls.length, 1, "8 × 10ms 的 ping 共 80ms，超过看门狗 30ms，但每次 ping 都重置了它");
+  assert.equal(h.urls.length, 1, "40 × 10ms 的 ping 共 400ms，超过看门狗 300ms，但每次 ping 都重置了它");
+});
+
+test("测试脚手架：计划外的请求让读取停下（aborted），不会在立即返回的 sleep 上空转到内存耗尽", async () => {
+  // 全量并行跑时 CPU 很忙，10ms 的定时器可能拖到超过看门狗：看门狗断开重连，第二次请求不在计划里。
+  // 计划外的请求若只是普通网络错误，readRunEvents 会无限重试，而 harness 的 sleep 立即返回 → 微任务死循环、数组无限增长 → OOM。
+  const late = (_url: string, _init: RequestInit) =>
+    Promise.resolve(
+      new Response(
+        new ReadableStream<Uint8Array>({
+          async pull(c) {
+            await new Promise((r) => setTimeout(r, 60)); // 被拖慢的 ping，晚于 30ms 看门狗
+            c.enqueue(enc.encode(": ping\n\n"));
+          },
+        }),
+        { status: 200 },
+      ),
+    );
+  const h = harness([late], { watchdogMs: 30 });
+  assert.deepEqual(await h.run, { outcome: "aborted" });
+  assert.equal(h.urls.length, 2);
 });
 
 test("readRunEvents：等待重试时网络恢复 / 页面重新可见（wake）→ 立即重试，不等退避结束", async () => {

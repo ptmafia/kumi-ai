@@ -51,8 +51,8 @@ show_card({
 
 | type | data | 界面 |
 |---|---|---|
-| `kpi` | `items[1..6]: { label, value: Value, unit?, compare?: { value: Value, label, period? }, goodWhen?: "up" \| "down", period?, field? }` | 指标块；有 `compare` 时算变化率，按 `goodWhen` 着色并带箭头。只有一项、标签就是卡片标题（或标题「花费 · Meta」的第一段）时不再显示标签（读屏照旧有，乔布斯评审 P2-2） |
-| `table` | `columns[1..12]: { key, label, type: text\|number\|currency\|percent\|date\|link, priority?: 1..3, unit?, period?, field? }`；`rows`（≤ 200 行，或整行 `$ref`；行里可带 `_date`、`_role`）；`select?: none\|single\|multi` | 排序、超过 8 行时可筛选、行选择；放不下的列收进每行「更多」，最多显示 6 列；挑列顺序：`priority`（用户问到的指标标 1）→ 第一列 → 数字列 → 其余；超过 20 行先显示 20 行；每列至少留出 min(内容, 8 个半角字) 的宽度，短的文字列（状态、渠道）不换行 |
+| `kpi` | `items[1..6]: { label, value: Value, unit?, compare?: { value: Value, label, period? }, goodWhen?: "up" \| "down", period?, field? }` | 指标块；有 `compare` 时算变化率，按 `goodWhen` 着色并带箭头；这一项或它的对比值引用的计算没取全（截断、有日子没取全、对比的上一期没取全）时服务端标 `incomplete`，不算涨跌、不画方向箭头，写「没取全，不比涨跌」（真实复测 r14）。只有一项、标签就是卡片标题（或标题「花费 · Meta」的第一段）时不再显示标签（读屏照旧有，乔布斯评审 P2-2） |
+| `table` | `columns[1..12]: { key, label, type: text\|number\|currency\|percent\|date\|link, priority?: 1..3, unit?, period?, field? }`；`rows`（≤ 200 行，或整行 `$ref`；行里可带 `_date`、`_role`）；`select?: none\|single\|multi` | 排序、超过 8 行时可筛选、行选择；放不下的列收进每行「更多」，最多显示 6 列；挑列顺序：名称列 → 服务端标的要回答的数字列 `focus`（排名依据那一列——整列引用排过名的 `compute_metric` 结果的 `rows/N/value`；没有排名时两期对比的第一对「前 / 后」列——同一指标、两段时间）→ `priority`（用户问到的指标标 1）→ 第一列 → 数字列 → 其余；名称列加 `focus` 列按常规宽度放不下时按紧凑宽度多放（390 宽下「ROAS 最差」看得到 ROAS、两周对比留一对，真实复测 r14）；超过 20 行先显示 20 行；每列至少留出 min(内容, 8 个半角字) 的宽度，短的文字列（状态、渠道）不换行 |
 | `chart` | `kind: line\|bar\|stacked_bar\|donut`；`x: { key, label, type: category\|time }`；`series[1..8]: { key, label, unit?, period?, field? }`；`rows`（≤ 366 个点，或整行 `$ref`）；`unit?` | 折线 / 柱状 / 堆叠柱 / 环形；悬停看数值；≥ 2 个系列时有图例，点击开关系列；随时可切到「表格」。折线 / 柱状里可见系列量级差 10 倍以上时自动分左右纵轴（小的一组在右轴，图例写「· 右轴」，`src/features/cards/charts/axes.ts`） |
 | `compare` | `items[2..12]: { id, title, body（Markdown ≤ 2000）, image?, meta?: [{ label, value }], tags? }`；`select?: single\|multi`；`score?: none\|stars` | 选稿：选中、打星、逐条批注；正文列宽 < 560 时单列 |
 | `checklist` | `items[1..50]: { id, text, detail?, severity?: high\|medium\|low }` | 逐条「采纳 / 忽略」 |
@@ -62,6 +62,8 @@ show_card({
 | `google_ad` | `{ type: "responsive_search", headlines[3..15], descriptions[2..4], finalUrl, path1?, path2?, sitelinks? }` | 搜索结果里的样子；轮换组合；全部素材与长度 |
 | `email` | `{ fromName, fromAddress, subject, preheader?, html?, text?, recipients?: Value, sendAt?, unsubscribeUrl? }` | 发件人、主题、预览文本；HTML 在无脚本沙箱里，外部图片点「显示图片」才加载；HTML / 纯文本、桌面 / 手机 |
 | `channel_post` | `{ platform, account, avatar?, text, media?, link?, scheduledAt? }` | 其他社媒的通用帖子 |
+
+列名 / 系列名 / 指标项按界面语言：整个就是本体里的中文叫法（模型照抄了「花费」）时，`show_card` 给人看的卡片（`details`）换成本体发布后生成的界面语言叫法（WP17 `termDict`，没有时用内置词表；英文句首大写），界面是中文、或名字只是含着叫法（「上周转化价值」）的不动；给模型的结果文字不变（`shared/cards/localize-labels.ts`，真实复测 r14）。
 
 `cta` 取 Meta 的枚举：`LEARN_MORE`、`SHOP_NOW`、`SIGN_UP`、`SUBSCRIBE`、`CONTACT_US`、`DOWNLOAD`、`BOOK_TRAVEL`、`GET_OFFER`、`GET_QUOTE`、`APPLY_NOW`、`ORDER_NOW`、`WATCH_MORE`、`SEND_MESSAGE`、`NO_BUTTON`；按钮文字按界面语言显示，广告正文原样。
 

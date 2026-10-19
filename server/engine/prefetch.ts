@@ -28,6 +28,7 @@ import { liveCacheTtlMs, onLiveCall, onLivePressure, onLiveReuse, stableJson, wi
 import type { OntologyRuntime } from "../ontology/runtime.ts";
 import type { MetricArgs } from "../ontology/tools.ts";
 import type { Context } from "../store.ts";
+import type { Locale } from "../../shared/i18n/index.ts";
 
 const warn = (what: string, e: unknown) => console.warn(`[prefetch] ${what}：` + (e instanceof Error ? e.message : String(e)));
 
@@ -65,7 +66,7 @@ type Task = {
   hit?: boolean;
   promise: Promise<void>;
 };
-type RunStats = { speculated: number; /** 排进来的预取个数 */ prefetched: number; hits: number; misses: number; reused: number; savedMs: number; stopped?: string; skip?: string };
+type RunStats = { speculated: number; /** 排进来的预取个数 */ prefetched: number; hits: number; misses: number; reused: number; savedMs: number; stopped?: string; skip?: string; /** 同一轮里提前算起来的计算个数 */ round?: number };
 
 const active = new Set<Task>();
 /** 排队等空位的预取（取消时一起取消） */
@@ -461,6 +462,94 @@ export async function prefetchMetrics(o: { ctx: Context; runId: string; rt: Onto
   return n;
 }
 
+// ---------------------------------------------------------------- 同一轮的几次计算一起取
+
+/**
+ * r14 验收前复测：「上个月转化怎么样」模型一轮发出 6 个 compute_metric，工具一轮里按顺序执行（durable/settings.ts toolExecution: sequential，
+ * 确认卡一张张出），6 次取数一个接一个，近 5 分钟。工具照旧按顺序执行（结果、口径闸、「怎么算的」都由真正的调用算），只是第一个开算时
+ * 把同一轮里排在后面的那几次以正常取数的身份（origin user）在后台先算起来：后面的调用轮到自己时，实时取数按同一个键合并进还在取的那次、
+ * 或命中它写进的缓存。只读；同一轮里按查询成本限流的来源（Shopify）最多同时一个（不和真正在算的那个抢额度）；KUMI_PREFETCH=off 一并关掉。
+ */
+type Round = { ids: string[]; args: Map<string, Record<string, unknown>>; launched: boolean };
+/** 运行号 → 最近一轮里的 compute_metric 调用（模型回答一结束就记下，早于这一轮的工具开始） */
+const rounds = new Map<string, Round>();
+/** 运行号 → 这次运行提前算起来的计算（运行结束时还没完的中止） */
+const roundTasks = new Map<string, AbortController[]>();
+/** 同一轮最多提前算几个 */
+const ROUND_MAX = 8;
+
+/** 模型这一轮的回答（durable/telemetry.ts 的 afterResponse，早于工具开始）：记下里面的 compute_metric 调用（两个以上才记） */
+export function noteRoundCalls(runId: string, content: unknown): void {
+  const calls = Array.isArray(content) ? (content as { type?: string; id?: string; name?: string; arguments?: unknown }[]).filter((b) => b?.type === "toolCall" && b.name === "compute_metric" && typeof b.id === "string") : [];
+  if (calls.length < 2) {
+    rounds.delete(runId);
+    return;
+  }
+  rounds.set(runId, { ids: calls.map((c) => c.id!), args: new Map(calls.map((c) => [c.id!, c.arguments && typeof c.arguments === "object" ? (c.arguments as Record<string, unknown>) : {}])), launched: false });
+  if (rounds.size > 2000) rounds.delete(rounds.keys().next().value as string);
+}
+
+/**
+ * compute_metric 真正开算时（过了场景 / 口径闸，server/ontology/tools.ts）：同一轮里排在它后面、用同一个本体的那几次，在后台按正常取数先算起来。
+ * 每轮只发一次（第一个开算的那次）；返回发起了几个
+ */
+export function startRoundSiblings(o: { ctx: Context; runId: string; callId: string; rt: OntologyRuntime; ontology?: unknown; userText?: string; locale?: Locale; costLimited: (metric: string) => boolean; normalize: (args: MetricArgs) => void; current: string }): number {
+  try {
+    const round = rounds.get(o.runId);
+    if (!round || round.launched || !prefetchEnabled() || !liveCacheTtlMs()) return 0;
+    const at = round.ids.indexOf(o.callId);
+    if (at < 0) return 0;
+    round.launched = true;
+    const ac = new AbortController();
+    let n = 0;
+    // 按查询成本限流的来源同时最多一个：真正在算的那个已经占着时，后面的不提前
+    let costBusy = false;
+    try {
+      costBusy = o.costLimited(o.current);
+    } catch {
+      /* 这次的指标名认不出（这次会报错）：不占名额，后面的照样提前 */
+    }
+    for (const id of round.ids.slice(at + 1)) {
+      if (n >= ROUND_MAX) break;
+      const raw = round.args.get(id) ?? {};
+      if ((raw.ontology ?? null) !== (o.ontology ?? null)) continue;
+      const args = structuredClone(raw) as unknown as MetricArgs;
+      if (typeof args.metric !== "string" || !args.metric) continue;
+      try {
+        o.normalize(args);
+      } catch {
+        continue;
+      }
+      let limited = false;
+      try {
+        limited = o.costLimited(args.metric);
+      } catch {
+        continue;
+      }
+      if (limited) {
+        if (costBusy) continue;
+        costBusy = true;
+      }
+      n++;
+      void withLiveOrigin({ kind: "user", runId: o.runId }, async () => {
+        const { metricResult } = await import("../ontology/tools.ts");
+        await metricResult(o.ctx, o.rt, args, { signal: ac.signal, ...(o.userText ? { userText: o.userText } : {}), ...(o.locale ? { locale: o.locale } : {}) });
+      }).catch((e) => {
+        // 提前算失败（参数写错、平台出错）：真正的调用轮到时照常算、照常报错
+        if (!ac.signal.aborted) warn("同一轮提前取数没成（不影响回答）", e);
+      });
+    }
+    if (n) {
+      roundTasks.set(o.runId, [...(roundTasks.get(o.runId) ?? []), ac]);
+      statsOf(o.runId).round = (statsOf(o.runId).round ?? 0) + n;
+    }
+    return n;
+  } catch (e) {
+    warn("同一轮提前取数没发起", e);
+    return 0;
+  }
+}
+
 // ---------------------------------------------------------------- 4. 度量
 
 /** 运行速度 span 的推测 / 预取部分（fast-answer.ts 的 kumi.run.speed 调用；取过就删） */
@@ -478,12 +567,17 @@ export function takePrefetchStats(runId: string): Record<string, string | number
     ...(s.reused ? { liveReused: s.reused, savedMs: s.savedMs } : {}),
     ...(s.stopped ? { prefetchStopped: s.stopped } : {}),
     ...(s.skip ? { specSkip: s.skip } : {}),
+    ...(s.round ? { roundPrefetch: s.round } : {}),
   };
 }
 
 // 运行结束：这次运行还没取完、模型也没要的推测中止（白取的不再占平台配额）；预取是给下一步的，不在这里停
 onRunFinished((e) => {
   for (const t of active) if (t.runId === e.runId && t.kind === "speculative" && !t.hit) t.ac.abort(new Error("prefetch discarded"));
+  // 同一轮提前算的：运行结束了还没取完的（真正的调用没轮到，比如中途要确认被拒）中止
+  for (const ac of roundTasks.get(e.runId) ?? []) ac.abort(new Error("round prefetch discarded"));
+  roundTasks.delete(e.runId);
+  rounds.delete(e.runId);
 });
 
 /** 测试用 */
@@ -498,6 +592,9 @@ export const _prefetch = {
     for (const t of active) t.ac.abort(new Error("reset"));
     active.clear();
     stats.clear();
+    for (const list of roundTasks.values()) for (const ac of list) ac.abort(new Error("reset"));
+    roundTasks.clear();
+    rounds.clear();
     specsByRun.clear();
     cooling.clear();
     recent.clear();

@@ -55,6 +55,14 @@ test("目标与异常：数字放前半句、指标名不带口径括注（口�
   assert.match(v.detail, /^「演示样例：2026 年 10 月 Meta 渠道 ROAS 目标 2\.5」 · 还剩 14 天/);
   assert.equal(todayView(goal, { tr: tr("en"), locale: "en", now: NOW }).title.startsWith("ROAS 2.62"), true);
   for (const locale of ["zh", "en", "ja"] as const) assert.deepEqual(todayUnbacked(goal, { tr: tr(locale), locale, now: NOW }), []);
+  // 已达成的目标「看看」也带上这一条（r14：首页已有答案，点了还要等 78 秒重算）；「看怎么调」要分析，照常交给模型
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const look = todayView(goal, { tr: tr(locale), locale, now: NOW }).actions[0] as any;
+    assert.equal(look.id, "look");
+    assert.deepEqual(look.today, { key: goal.key, intent: "look" }, locale);
+  }
+  const behind = todayItem({ kind: "goal", ontologyId: "o1", goal: "G", metric: "ROAS", status: "behind", direction: "at_least", target: 2.5, actual: 2.1, projected: 2.2, daysLeft: 14, format: "ratio", at: NOW });
+  assert.equal((todayView(behind, { tr: tr("zh"), locale: "zh", now: NOW }).actions[0] as any).today, undefined);
   assert.equal(plainMetricTitle("ROAS（平台口径）"), "ROAS");
   assert.equal(plainMetricTitle("Spend (platform)"), "Spend");
   assert.equal(plainMetricTitle("花费"), "花费");

@@ -6,7 +6,8 @@ import { Type } from "typebox";
 import { childSpan } from "../telemetry";
 import { parseCardSpec, prepareCardArgs } from "../../../shared/cards/schema.ts";
 import { emptyColumnKeys, resolveCard } from "../../../shared/cards/resolve.ts";
-import { SHOW_CARD_TYPES, type CardDetails } from "../../../shared/cards/types.ts";
+import { SHOW_CARD_TYPES, type CardDetails, type ResolvedCard } from "../../../shared/cards/types.ts";
+import { localizeCardLabels } from "../../../shared/cards/localize-labels.ts";
 import { warningText } from "../../../shared/channel-rules.ts";
 import { stepMarker } from "../../../shared/step-marker.ts";
 import { isReviewableCard } from "../../../shared/reviews.ts";
@@ -297,7 +298,7 @@ export function showCardTool(): KumiTool<ToolContext, typeof params, CardDetails
         const labels = unverifiedLabels(card, v.unverified);
         if (labels.length) flagged.set(toolContext.runId, { title: card.title, labels });
       } else if (prev) flagged.delete(toolContext.runId);
-      return { content: [{ type: "text", text: parts.join("；") }], details: { kind: "card", v: 1, card, verification } };
+      return { content: [{ type: "text", text: parts.join("；") }], details: { kind: "card", v: 1, card: await uiLabels(toolContext, card), verification } };
     },
   };
 }
@@ -330,4 +331,22 @@ function plainCardLabels(spec: { title: string; subtitle?: string; data: Record<
 function columnKeys(data: unknown): string[] {
   const cols = (data as { columns?: { key?: unknown }[] } | null | undefined)?.columns;
   return Array.isArray(cols) ? cols.flatMap((c) => (typeof c?.key === "string" ? [c.key] : [])) : [];
+}
+
+/**
+ * 给人看的卡片（details）里，列名 / 系列名 / 指标项整个是本体中文叫法的，按界面语言换成本体生成的叫法（真实复测 r14 P1-1，
+ * shared/cards/localize-labels.ts）。界面语言按发起人（basisLang），不猜提问的语言；给模型的结果文字不变。出错照原样
+ */
+async function uiLabels(tc: ToolContext, card: ResolvedCard): Promise<ResolvedCard> {
+  if (!tc.ontology || (card.type !== "table" && card.type !== "chart" && card.type !== "kpi")) return card;
+  try {
+    const { basisLang } = await import("../../ontology/basis.ts");
+    const lang = await basisLang(tc);
+    if (lang === "zh") return card;
+    const { termDict } = await import("../../ontology/name-labels.ts");
+    return localizeCardLabels(card, lang, termDict(tc.ontology, lang));
+  } catch (e) {
+    console.warn("[cards] 列名按界面语言换叫法失败：" + (e instanceof Error ? e.message : String(e)));
+    return card;
+  }
 }

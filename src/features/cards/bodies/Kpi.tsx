@@ -15,7 +15,7 @@ export function kpiLabelRedundant(items: readonly { label: string }[], title: st
   return !!label && (norm(title) === label || norm(title.split(/\s*[·・|｜]\s*/)[0] ?? "") === label);
 }
 
-/** 指标卡：1–6 项，有对比时算变化率并按 goodWhen 着色（颜色之外带箭头，不只靠颜色）。降级时显示成「标签：值」列表。 */
+/** 指标卡：1–6 项，有对比时算变化率并按 goodWhen 着色（颜色之外带箭头，不只靠颜色；没取全的不算涨跌）。降级时显示成「标签：值」列表。 */
 export function KpiBody({ card, degraded }: BodyProps<"kpi">) {
   const items = card.data.items;
   const quiet = kpiLabelRedundant(items, card.title);
@@ -36,7 +36,8 @@ export function KpiBody({ card, degraded }: BodyProps<"kpi">) {
   return (
     <ul className="m-0 grid list-none grid-cols-[repeat(auto-fit,minmax(132px,1fr))] gap-2 p-0">
       {items.map((i, k) => {
-        const change = i.compare && i.value !== null && i.compare.value ? (i.value - i.compare.value) / Math.abs(i.compare.value) : null;
+        // 没取全的数（服务端核对时标的 incomplete）：不算涨跌、不给方向箭头，写中性提示（真实复测 r14 P1-8：订单数没取全，卡上照样是红色 -6.7%）
+        const change = i.compare && !i.incomplete && i.value !== null && i.compare.value ? (i.value - i.compare.value) / Math.abs(i.compare.value) : null;
         const good = change === null || change === 0 || !i.goodWhen ? null : (change > 0) === (i.goodWhen === "up");
         const Icon = change === null || change === 0 ? Minus : change > 0 ? ArrowUpRight : ArrowDownRight;
         return (
@@ -45,6 +46,7 @@ export function KpiBody({ card, degraded }: BodyProps<"kpi">) {
             <span className="break-all text-title-sm font-semibold text-ink tabular-nums">{formatNumber(i.value, i.unit)}</span>
             {i.compare && (
               <span className="flex flex-wrap items-center gap-x-1 text-caption text-ink-3">
+                {i.incomplete && <span data-kpi-partial className="text-ink-3">{t("没取全，不比涨跌")}</span>}
                 {change !== null && (
                   <span className={cn("inline-flex items-center gap-0.5 font-medium tabular-nums", good === true ? "text-ok-fg" : good === false ? "text-err-fg" : "text-ink-2")}>
                     <Icon aria-hidden className="size-3.5" />

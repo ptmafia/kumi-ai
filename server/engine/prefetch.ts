@@ -503,7 +503,12 @@ export function startRoundSiblings(o: { ctx: Context; runId: string; callId: str
     const ac = new AbortController();
     let n = 0;
     // 按查询成本限流的来源同时最多一个：真正在算的那个已经占着时，后面的不提前
-    let costBusy = o.costLimited(o.current);
+    let costBusy = false;
+    try {
+      costBusy = o.costLimited(o.current);
+    } catch {
+      /* 这次的指标名认不出（这次会报错）：不占名额，后面的照样提前 */
+    }
     for (const id of round.ids.slice(at + 1)) {
       if (n >= ROUND_MAX) break;
       const raw = round.args.get(id) ?? {};

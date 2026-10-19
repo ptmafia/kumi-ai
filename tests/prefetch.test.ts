@@ -103,7 +103,7 @@ async function ask(input: string, call: Record<string, unknown> | Record<string,
   const result = messages.find((m) => m.role === "toolResult" && m.data?.toolName === "compute_metric" && m.data?.toolCallId === "m0");
   return {
     runId: r.body.runId as string,
-    result: result ? jsonOf(typeof result.content === "string" ? result.content : result.content.map((b: any) => b.text ?? "").join("")) : null,
+    result: result && !result.data?.isError ? jsonOf(typeof result.content === "string" ? result.content : result.content.map((b: any) => b.text ?? "").join("")) : null,
     details: result?.data?.details,
     calls: { user: liveCallCounts.user - before.user, speculative: liveCallCounts.speculative - before.speculative, prefetch: liveCallCounts.prefetch - before.prefetch, meta: fake.callsOf("meta").length - metaBefore },
   };
@@ -423,4 +423,15 @@ test("同一轮提前取数：按查询成本限流的来源（Shopify 订单）
   const r = await ask("把这几个数一起给我", calls);
   const attrs = await speedAttrs(r.runId);
   assert.equal(attrs.roundPrefetch, 1, JSON.stringify(attrs));
+});
+
+test("同一轮提前取数：第一个指标名写错（这次报错）时，同轮后面的照样提前取", async () => {
+  const calls = [
+    { metric: "no_such_metric", period: "last_week" },
+    { metric: "spend", period: "last_week", filters: { platform: "meta" } },
+    { metric: "spend", period: "last_month", filters: { platform: "meta" } },
+  ];
+  const r = await ask("把这几个数一起给我", calls);
+  const attrs = await speedAttrs(r.runId);
+  assert.equal(attrs.roundPrefetch, 2, JSON.stringify(attrs));
 });

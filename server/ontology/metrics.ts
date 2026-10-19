@@ -587,7 +587,8 @@ async function targetValues(
     for (const id of ids) {
       const v = values.get(id)!;
       const tail = tails.get(id);
-      if (tail && v.value && typeof v.value === "object") values.set(id, { ...v, value: { ...v.value, title: `${v.value.title}（${tail}）` } });
+      // 括号按界面语言（英文用半角，中日用全角；真实复测 r14：英文界面也是「（同名 · 第 3 个）」）
+      if (tail && v.value && typeof v.value === "object") values.set(id, { ...v, value: { ...v.value, title: locale === "en" ? `${v.value.title} (${tail})` : `${v.value.title}（${tail}）` } });
     }
   }
   return { values, truncated: got.truncated, failed };

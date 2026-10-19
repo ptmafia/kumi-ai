@@ -37,18 +37,25 @@ export function nameColumnKey(columns: readonly TableColumn[]): string | undefin
   return (columns.find((c) => !NUMERIC.has(c.type) && c.type !== "link") ?? columns[0])?.key;
 }
 
+/** 窄屏要留的列（名称列 + 要回答的数字列）放不下时，每列最少按多宽算（数字不折行也放得下「10,953.06」） */
+const TIGHT_COL = 76;
+
 /**
  * 放得下几列：按宽度、最多 6 列，其余收进每行的「更多」。行名那一列永远留着（乔布斯评审 P1-5：390 宽下活动名被收进「更多」，
- * 只剩 ROAS、花费两列，看不出是哪个活动）；其余挑列的顺序：priority（模型给用户问到的指标标 1，只决定数字列的去留）→ 第一列 →
- * 数字列（数字是卡片要回答的东西，真实模型走查 8：单次互动成本、粉丝数、报价被文字列挤进「更多」）→ 其余按列顺序。显示时仍按原来的列顺序。
+ * 只剩 ROAS、花费两列，看不出是哪个活动）；其余挑列的顺序：服务端标的要回答的数字列（focus：排名依据、两期对比的一对「前 / 后」列；
+ * 真实复测 r14 P1-3：「ROAS 最差」在 390 宽下看不到 ROAS，两周对比只剩一列）→ priority（模型给用户问到的指标标 1，只决定数字列的去留）→
+ * 第一列 → 数字列（数字是卡片要回答的东西，真实模型走查 8：单次互动成本、粉丝数、报价被文字列挤进「更多」）→ 其余按列顺序。
+ * 名称列加要回答的列按常规宽度放不下时，按紧凑宽度（TIGHT_COL）多放几列。显示时仍按原来的列顺序。
  */
 export function visibleColumns(columns: TableColumn[], width: number, selectable: boolean): { shown: TableColumn[]; hidden: TableColumn[] } {
-  const room = Math.max(1, Math.min(MAX_COLS, Math.floor((width - (selectable ? 36 : 0) - 32) / MIN_COL)));
+  const avail = width - (selectable ? 36 : 0) - 32;
   const name = nameColumnKey(columns);
+  const must = 1 + columns.filter((c) => c.focus && c.key !== name).length;
+  const room = Math.max(1, Math.min(MAX_COLS, Math.max(Math.floor(avail / MIN_COL), Math.min(must, Math.floor(avail / TIGHT_COL)))));
   const bucket = (c: TableColumn, i: number) => (i === 0 ? 0 : NUMERIC.has(c.type) ? 1 : 2);
   const ranked = columns
     .map((c, i) => ({ c, i }))
-    .sort((a, b) => Number(b.c.key === name) - Number(a.c.key === name) || (a.c.priority ?? 2) - (b.c.priority ?? 2) || bucket(a.c, a.i) - bucket(b.c, b.i) || a.i - b.i);
+    .sort((a, b) => Number(b.c.key === name) - Number(a.c.key === name) || Number(!!b.c.focus) - Number(!!a.c.focus) || (a.c.priority ?? 2) - (b.c.priority ?? 2) || bucket(a.c, a.i) - bucket(b.c, b.i) || a.i - b.i);
   const keep = new Set(ranked.slice(0, room).map((x) => x.c.key));
   return { shown: columns.filter((c) => keep.has(c.key)), hidden: columns.filter((c) => !keep.has(c.key)) };
 }

@@ -1,0 +1,89 @@
+/**
+ * 缺业务说明的退回（fix/save-ontology-robust，docs/product-review/stability-save-ontology）。
+ *
+ * 以前的退回只列「对象类型「X」（name）」和一段通用改法，不说是第几条变更、写在哪个字段，模型常把同样的 changes 再交一遍，
+ * 「这些条目还没有业务说明」循环到轮数用完（WP11 ML-upbuild 失败的主因之一）。现在每条写到字段路径
+ * （changes[i].value.description / changes[i].value.properties[k].description），附一句按定义写的草稿（发布检查「去补说明」的同一句：
+ * 类型从哪来、指标的公式句、关系的一句话），再给一份能直接追加进同一批的变更（结构化）。不按自然语言匹配，给模型的话用英文。
+ */
+import { inLocale, missingDescriptions as describeItems } from "../../shared/ontology/readable.ts";
+import type { Locale } from "../../shared/i18n/index.ts";
+import type { Undescribed } from "../../shared/ontology/build/progress.ts";
+import type { ChangeOp, OntologyDef } from "../../shared/ontology/types.ts";
+
+type Obj = Record<string, unknown>;
+const isObj = (v: unknown): v is Obj => !!v && typeof v === "object" && !Array.isArray(v);
+type Part = { c: ChangeOp; i: number }[];
+
+export const undescribedKey = (u: Pick<Undescribed, "kind" | "name">) => `${u.kind}\n${u.name}`;
+
+/** 属性的名字「类型名.属性名」拆开（类型名可以带场景前缀，按最后一个点拆） */
+const splitProp = (name: string) => {
+  const k = name.lastIndexOf(".");
+  return { type: name.slice(0, k), prop: name.slice(k + 1) };
+};
+
+/** 缺说明的条目按定义写的一句草稿（按运行语言）：类型、关系、指标、验证规则用发布检查「去补说明」的同一句；属性没有草稿 */
+export function describeHints(def: OntologyDef, core: OntologyDef | null, locale: Locale = "zh"): Map<string, string> {
+  return inLocale(locale, () => {
+    const out = new Map<string, string>();
+    const KIND = { types: "type", links: "link", metrics: "metric", constraints: "constraint" } as const;
+    try {
+      for (const d of describeItems(def, core)) if (d.hint?.trim()) out.set(undescribedKey({ kind: KIND[d.kind], name: d.name }), d.hint.trim());
+    } catch {
+      // 定义不完整时句子写不出来：只是少一句草稿
+    }
+    return out;
+  });
+}
+
+/** 缺说明的条目在这批里是哪一条、写在哪：返回提交的序号与字段路径；不在这批里（只能单改说明）时 arg 为 undefined */
+function target(u: Undescribed, part: Part): { x?: { c: ChangeOp; i: number }; path?: string; prop?: number } {
+  if (u.kind === "property") {
+    const { type, prop } = splitProp(u.name);
+    for (const x of part) {
+      const v = x.c.value;
+      if (x.c.op === "remove" || !isObj(v)) continue;
+      if (x.c.kind === "type" && x.c.name === type && Array.isArray(v.properties)) {
+        const k = (v.properties as unknown[]).findIndex((p) => isObj(p) && p.name === prop);
+        if (k >= 0) return { x, path: `changes[${x.i}].value.properties[${k}].description`, prop: k };
+      }
+      if ((x.c.kind === "property" || x.c.kind === "extension") && x.c.type === type && x.c.name === prop) return { x, path: `changes[${x.i}].value.description` };
+    }
+    return {};
+  }
+  const x = part.find((y) => y.c.op !== "remove" && y.c.kind === u.kind && y.c.name === u.name && isObj(y.c.value));
+  return x ? { x, path: `changes[${x.i}].value.description` } : {};
+}
+
+/** 单改说明的那条变更（kind: description 只挂类型、属性、指标；关系、验证规则用 update 只写 description） */
+function descriptionChange(u: Undescribed, sentence: string): Obj {
+  if (u.kind === "type") return { op: "add", kind: "description", name: `type/${u.name}`, value: sentence };
+  if (u.kind === "property") {
+    const { type, prop } = splitProp(u.name);
+    return { op: "add", kind: "description", name: `property/${type}/${prop}`, value: sentence };
+  }
+  if (u.kind === "metric") return { op: "add", kind: "description", name: `metric/${u.name}`, value: sentence };
+  return { op: "update", kind: u.kind, name: u.name, value: { description: sentence } };
+}
+
+const PLACEHOLDER = "<one plain sentence>";
+
+/** 缺说明的退回（英文给模型）：每条写到字段路径、附一句草稿；最后给一份可以直接追加的变更 */
+export function missingDescriptionsRefusal(list: Undescribed[], part: Part, hints: Map<string, string>, max = 30): string {
+  const lines = list.slice(0, max).map((u) => {
+    const t = target(u, part);
+    const hint = hints.get(undescribedKey(u));
+    const where = t.path ?? `(not in this batch) append ${JSON.stringify(descriptionChange(u, PLACEHOLDER))}`;
+    return `- ${where} — ${u.kind} "${u.name}" (${u.title})${hint ? `. Draft you can adapt: ${JSON.stringify(hint)}` : ""}`;
+  });
+  const more = list.length > max ? `\n- … and ${list.length - max} more` : "";
+  const ready = list.slice(0, max).map((u) => descriptionChange(u, hints.get(undescribedKey(u)) ?? PLACEHOLDER));
+  return [
+    `These entries have no business description yet, so nothing was saved (the ontology is read by people too — marketers see these sentences):`,
+    ...lines,
+  ].join("\n") +
+    more +
+    "\nWrite one plain sentence a marketer understands for each — type: what it is and where the data comes from; property: what the value means; link: how the two sides match; metric: how it is calculated; validation rule: what is not allowed. No field names or modeling terms; write it in the user's language." +
+    `\nFix: put the sentence at the path above, or append these changes to the same batch (replace the drafts if you can say it better): ${JSON.stringify(ready)}`;
+}

@@ -86,7 +86,7 @@ test("回放：补不了的问题一次列全——格式、缺业务说明、�
   assert.match(r, /第 3 条（changes\[2\]）度量「orphan」：缺 on/);
   assert.equal(r.match(/度量「orphan」/g)?.length, 1, "同一处缺字段不重复报（形状和结构校验各报一次）");
   assert.match(r, /第 4 条（changes\[3\]）分群「big_one」[\s\S]*?「initiative」（营销活动）还没有连着的关系/);
-  assert.match(r, /还没有业务说明[\s\S]*千元预算/, "缺说明和结构问题在同一次退回里");
+  assert.match(r, /no business description yet[\s\S]*changes\[1\]\.value\.description — metric "budget_per_k" \(千元预算\)/, "缺说明和结构问题在同一次退回里");
 });
 
 test("改法只列这一条作用的类型连着的关系；点名的关系存在但连的是别的类型时说清连的是谁", () => {

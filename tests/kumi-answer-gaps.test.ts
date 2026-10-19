@@ -40,6 +40,9 @@ test("同义词点名指标：叫法在这个场景里只对上一个指标、�
   assert.deepEqual(named("618 的 ROIC", ["s2"]), [], "英文词的一部分不算");
 });
 
+// 只比对上的说法与记忆原文（names 是这条定义的全部说法，r14 对本体指标时用）
+const md = (m: Parameters<typeof hints.memoryDefinitions>[0], t: string) => hints.memoryDefinitions(m, t).map(({ term, memory }) => ({ term, memory }));
+
 test("记忆里定义过的说法（写入时声明的 term / aliases）：这句话里出现了就点明按记忆的定义；没出现、不是定义的不算", () => {
   const def = (content: string, term: string, aliases: string[] = []) => ({ content, kind: "definition" as const, term, aliases });
   const mem = [
@@ -48,17 +51,17 @@ test("记忆里定义过的说法（写入时声明的 term / aliases）：这�
     { content: "汇报金额一律用万元，保留一位小数", kind: "format_rule" as const, rule: "万元、一位小数" },
     { content: "先给结论再给数据", kind: "preference" as const },
   ];
-  assert.deepEqual(hints.memoryDefinitions(mem, "上个月来了多少新客？"), [{ term: "新客", memory: "我们说新客指 90 天内首单" }]);
-  assert.deepEqual(hints.memoryDefinitions(mem, "双 11 的转化价值是多少"), [{ term: "转化", memory: "我们说的「转化」指店铺下单（归因口径），不是平台自报的" }]);
-  assert.deepEqual(hints.memoryDefinitions(mem, "双 11 一共花了多少钱"), []);
+  assert.deepEqual(md(mem, "上个月来了多少新客？"), [{ term: "新客", memory: "我们说新客指 90 天内首单" }]);
+  assert.deepEqual(md(mem, "双 11 的转化价值是多少"), [{ term: "转化", memory: "我们说的「转化」指店铺下单（归因口径），不是平台自报的" }]);
+  assert.deepEqual(md(mem, "双 11 一共花了多少钱"), []);
   // 别名可以是别的语言：同一条中文记忆，英文问也对得上
-  assert.deepEqual(hints.memoryDefinitions(mem, "How many new customers did we get last month?"), [{ term: "new customer", memory: "我们说新客指 90 天内首单" }]);
-  assert.deepEqual(hints.memoryDefinitions([def("「新規顧客」は 90 日以内の初回注文のこと", "新規顧客")], "先月の新規顧客は何人？"), [{ term: "新規顧客", memory: "「新規顧客」は 90 日以内の初回注文のこと" }]);
-  assert.deepEqual(hints.memoryDefinitions([{ content: "说 ROAS 默认用平台口径", kind: "preference" }, { content: "用户要求：汇报金额一律用万元，保留一位小数。", kind: "format_rule" }], "双 11 的 ROAS 和花费是多少"), [], "偏好、写数要求不是定义");
-  assert.deepEqual(hints.memoryDefinitions([{ content: "我们说新客指 90 天内首单" }], "上个月来了多少新客？"), [], "没有结构的记忆不按原文猜（后台整理会补声明）");
+  assert.deepEqual(md(mem, "How many new customers did we get last month?"), [{ term: "new customer", memory: "我们说新客指 90 天内首单" }]);
+  assert.deepEqual(md([def("「新規顧客」は 90 日以内の初回注文のこと", "新規顧客")], "先月の新規顧客は何人？"), [{ term: "新規顧客", memory: "「新規顧客」は 90 日以内の初回注文のこと" }]);
+  assert.deepEqual(md([{ content: "说 ROAS 默认用平台口径", kind: "preference" }, { content: "用户要求：汇报金额一律用万元，保留一位小数。", kind: "format_rule" }], "双 11 的 ROAS 和花费是多少"), [], "偏好、写数要求不是定义");
+  assert.deepEqual(md([{ content: "我们说新客指 90 天内首单" }], "上个月来了多少新客？"), [], "没有结构的记忆不按原文猜（后台整理会补声明）");
   // 拉丁字母的说法从词头对上：「ad」不算在「add」里；词尾不要求（复数、词形变化照样对上）
-  assert.deepEqual(hints.memoryDefinitions([def("x", "ad")], "how many items did we add?"), []);
-  assert.deepEqual(hints.memoryDefinitions([def("x", "ad")], "AD spend yesterday").map((d) => d.term), ["ad"]);
+  assert.deepEqual(md([def("x", "ad")], "how many items did we add?"), []);
+  assert.deepEqual(md([def("x", "ad")], "AD spend yesterday").map((d) => d.term), ["ad"]);
   const t = hints.memoryDefinitionHint([{ term: "新客", memory: "我们说新客指 90 天内首单" }]);
   assert.match(t, /「新客」[\s\S]*我们说新客指 90 天内首单[\s\S]*按这个定义/);
   // 稳定性 S5：本体里有同名指标、口径不一样时点名差别，要求第一句写明按哪个口径
@@ -126,5 +129,5 @@ test("提示用的记忆：个人记忆加上这次运行看得到的 Agent 记�
   assert.ok(texts.some((x) => x.includes("90 天内首次下单")));
   assert.ok(!texts.some((x) => x.includes("老客")), "停用的不算");
   // Agent 记忆带着写入时的结构：同样按说法匹配
-  assert.deepEqual(hints.memoryDefinitions(entries, "How many new customers last month?").map((d) => d.term), ["new customer"]);
+  assert.deepEqual(md(entries, "How many new customers last month?").map((d) => d.term), ["new customer"]);
 });

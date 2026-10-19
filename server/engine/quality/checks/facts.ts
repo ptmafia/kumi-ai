@@ -1,7 +1,7 @@
 // 质量把关第 3、4 组：正文和事实对不上（确定性核对）。口径 / 度量的数、金额币种、指标卡、卡片对象与合计、高低说法、
 // 正文数字的出处、计数、合计。都只认确定写出来的数和说法：对不上才重写，认不出就不判断（不会因为用户的语言被强制重写）。
 // WP7 把这里的正则核对器换成内联引用（{{ref:…}}），只在骨架不覆盖的自由文本上保留。
-import { computedOfRun, computedPool, countMismatchOfRun, currencyMismatch, measureMismatch, multiBasisMismatch, totalMismatchOfRun } from "../../../ontology/grounding.ts";
+import { computedOfRun, computedPool, countMismatchOfRun, rankOrderMismatchOfRun, currencyMismatch, measureMismatch, multiBasisMismatch, totalMismatchOfRun } from "../../../ontology/grounding.ts";
 import { kpiDisplay, kpiTextMismatches, textCardMismatch, totalMismatch } from "../../../../shared/cards/card-text.ts";
 import { cardFactsOfRun } from "../../cards/card-facts.ts";
 import { humanText } from "../../../../shared/human-text.ts";
@@ -9,7 +9,7 @@ import { ungroundedNumbers, type UngroundedNumber } from "../../../../shared/car
 import { labelHint } from "../../../../shared/cards/label-pairing.ts";
 import { claimProblems } from "../../../../shared/cards/compare-facts.ts";
 import { hasToolMarkup } from "../../../../shared/tool-markup.ts";
-import { cardValueReminder, claimReminder, countReminder, currencyReminder, groundReminder, TOOL_REMINDERS, totalReminder } from "../../../../shared/run-guard.ts";
+import { cardValueReminder, claimReminder, countReminder, rankOrderReminder, currencyReminder, groundReminder, TOOL_REMINDERS, totalReminder } from "../../../../shared/run-guard.ts";
 import type { LoopGuardState } from "../../loop-guard.ts";
 import type { QualityCheck } from "../types.ts";
 import { NOTE_LANG } from "./lang.ts";
@@ -89,6 +89,18 @@ export const cardValueCheck: QualityCheck = {
   run: (x) => {
     const bad = kpiProblemsOfRun(x.rec.runId, x.answer, NOTE_LANG);
     return bad.length ? { kind: "cardText", content: cardValueReminder(NOTE_LANG, bad) } : null;
+  },
+};
+
+/** 正文里排名对象的先后和这次的名次相反（真实复测 r14 日语「最差 3 个」）：提醒里写明按名次的顺序 */
+export const rankOrderCheck: QualityCheck = {
+  id: "rank_order",
+  severity: "rewrite",
+  via: "rule",
+  needsWrapUp: true,
+  run: (x) => {
+    const titles = rankOrderMismatchOfRun(humanText(x.answer), x.rec.runId);
+    return titles ? { kind: "cardText", content: rankOrderReminder(NOTE_LANG, titles) } : null;
   },
 };
 

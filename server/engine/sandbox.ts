@@ -209,6 +209,13 @@ export function mergeSkillLists(sandbox: Skill[] | undefined, fallback: Skill[])
 type SandboxTool = KumiTool<ToolContext>;
 
 const SANDBOX_TOOL_LABELS: Record<string, string> = { bash: "执行命令", read: "读取文件", write: "写入文件", edit: "编辑文件" };
+/**
+ * bash 说明末尾补一句：执行环境里没有业务数据和别的工具的结果（真实复测 r14：问「有花费但零转化的活动」时模型跑了 `echo check`，
+ * 默认确认方式下弹出「执行命令」确认卡；它想拿 bash 拼两次取数的结果，可那些结果根本不在沙箱里）。给模型看的说明用英文
+ */
+// i18n-ignore：给模型看的工具说明
+export const BASH_NOT_DATA = " The environment does not contain the results of other tools (metrics, objects, query results): fetch, filter, rank and combine those with the data tools, not here, and do not run commands just to test the environment.";
+
 /** 打开 Agent 的「沙箱里的操作也要确认」（sandboxConfirm）时才要确认的工具；read 始终免确认 */
 const CONFIRMABLE = new Set(["bash", "write", "edit"]);
 
@@ -265,7 +272,7 @@ export function createSandboxTools(tc: ToolContext): SandboxTool[] {
     const tool: SandboxTool = {
       name,
       label: SANDBOX_TOOL_LABELS[name] ?? name,
-      description: native.description,
+      description: name === "bash" ? native.description + BASH_NOT_DATA : native.description,
       parameters: native.parameters,
       ...(native.executionMode ? { executionMode: native.executionMode } : {}),
       durable: { registration: native, env: (toolContext) => sandboxFor(toolContext as ToolContext, name) },

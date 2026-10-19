@@ -16,7 +16,8 @@ import { getCurrentTools } from "@earendil-works/pi-ai";
 import type { RunRecord } from "./run-context.ts";
 import { isKumiConfig } from "../../shared/assistant.ts";
 import { splitUserContent } from "../../shared/references.ts";
-import { CONNECT_OFFER_EVENT, connectFirstPlatform, standardIntegration, type ConnectOfferInfo } from "../../shared/connect-first.ts";
+import { CONNECT_OFFER_EVENT, connectFirstPlatform, parseConnectOffer, standardIntegration, type ConnectOfferInfo } from "../../shared/connect-first.ts";
+import { STANDARD_PLATFORMS } from "../../shared/ontology/standard-actions.ts";
 import { looselyNamedStandard, type PlatformName } from "../../shared/platform-names.ts";
 import type { IntentNow } from "./decide/submit.ts";
 import { platformLabel } from "../../shared/ontology/labels.ts";
@@ -91,8 +92,11 @@ async function decide(rec: RunRecord, content: unknown, tools: ReadonlySet<strin
   const { platformStatus } = await import("./platform-status.ts");
   const missing = new Set((await platformStatus(tc)).missing.map((p) => p.standard).filter(Boolean));
   if (!named.some((p) => missing.has(p))) return null;
+  // 点的是上一轮回答下面的「连接 X」（发来的就是那一轮 connect_offer 里服务端写好的那句，逐字一样）：确定是要接 X，不等意图判断
+  // （真实复测 r14：新空间没有意图判断可用，点了按钮只是又发一句话，模型再现写一遍集成）
+  const offered = await offeredPlatform(rec, text);
   const { submitIntent } = await import("./decide/submit.ts");
-  const want = connectFirstPlatform(await submitIntent(tc), text);
+  const want = offered ? { platform: offered, asked: "connect" as const } : connectFirstPlatform(await submitIntent(tc), text);
   if (!want || !missing.has(want.platform)) return null;
   const platform = want.platform;
   const kind = platform === "ptengine" ? "mcp" : "integration";
@@ -140,6 +144,28 @@ async function decide(rec: RunRecord, content: unknown, tools: ReadonlySet<strin
     ctx: rec.ctx,
     sessionId: rec.sessionId,
   };
+}
+
+/**
+ * 这句话是不是这个会话上一轮回答下面「连接 X」按钮替用户发的那句（connect_offer 里的 prompt，逐字相同、发起人能接入）：是的话返回平台。
+ * 只比对服务端自己写的那句话，不认用户的说法。读不到按不是
+ */
+async function offeredPlatform(rec: RunRecord, text: string): Promise<StandardPlatform | null> {
+  try {
+    const { repo } = await import("../db/data-source.ts");
+    const { Events, Runs } = await import("../db/entities.ts");
+    const { Not } = await import("typeorm");
+    const [prev] = await repo(Runs).find({ where: { workspaceId: rec.ctx.workspaceId, sessionId: rec.sessionId, id: Not(rec.runId) }, order: { createdAt: "DESC" }, take: 1, select: { id: true } });
+    if (!prev) return null;
+    const ev = await repo(Events).find({ where: { workspaceId: rec.ctx.workspaceId, runId: prev.id, type: CONNECT_OFFER_EVENT }, order: { id: "DESC" }, take: 1, select: { id: true, data: true } });
+    const info = ev[0] ? parseConnectOffer(JSON.parse(String(ev[0].data))) : null;
+    const hit = info?.offers.find((o) => o.canConnect && o.prompt === text.trim());
+    const key = hit?.key as StandardPlatform | undefined;
+    return key && key in STANDARD_PLATFORMS ? key : null;
+  } catch (e) {
+    warn("读上一轮的「连接」按钮失败，按没点处理", e);
+    return null;
+  }
 }
 
 /** 这句话本身就是在要接入（「连接 X」替你说的那句是 msg 源文案「帮我接入 {platform} 的数据」的译文） */

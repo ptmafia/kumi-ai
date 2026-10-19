@@ -12,7 +12,7 @@ const say = (text: string, extra: Record<string, unknown> = {}) => [{ role: "use
 test("确定性检查的顺序与拆分前的 askNudgeFor 一致（WP6 / WP7 / WP14 / WP19 在这串上逐项改）", () => {
   assert.deepEqual(
     q.RULE_CHECKS.map((c) => c.id),
-    ["markup", "swallowed", "ask", "intent", "confirmed_card", "phantom_card", "confirm", "basis", "currency", "card_value", "card_text", "claims", "ungrounded", "leak", "copy_rule", "count", "total", "fetch"],
+    ["markup", "swallowed", "ask", "intent", "confirmed_card", "phantom_card", "confirm", "basis", "currency", "card_value", "rank_order", "card_text", "claims", "ungrounded", "leak", "copy_rule", "count", "total", "fetch"],
   );
   assert.deepEqual(q.RETRY_CHECKS.map((c) => c.id), ["ungrounded_retry"]);
   // 结构类（重发调用）不受「能不能再补一轮」限制，其余都要能补

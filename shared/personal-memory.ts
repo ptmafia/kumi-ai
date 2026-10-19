@@ -57,7 +57,7 @@ export type PersonalMemoryItem = {
 /** 个性化的开关：workspaceEnabled = 工作空间所有者有没有整体打开 */
 export type PersonalMemorySettings = { workspaceEnabled: boolean; memory: boolean; chatHistory: boolean };
 
-export type MemoryRejectReason = "empty" | "too_long" | "secret" | "pii" | "others_pii" | "business_number" | "one_off" | "implementation";
+export type MemoryRejectReason = "empty" | "too_long" | "secret" | "pii" | "others_pii" | "business_number" | "one_off" | "reply_language" | "accepted_choice" | "implementation";
 
 // ---------------------------------------------------------------- 写入时的结构声明（语言无关设计 3.1「记忆」行，审计 #7 #47 #96）
 //
@@ -78,6 +78,12 @@ export type MemoryEntry = { content: string; kind?: MemoryKind | null; term?: st
 export type { MemoryFlags, MemoryKind };
 export const MEMORY_FLAG_KEYS = ["secret", "others_pii", "business_number", "one_off"] as const satisfies readonly (keyof MemoryFlags)[];
 export const NO_MEMORY_FLAGS: MemoryFlags = { secret: false, others_pii: false, business_number: false, one_off: false };
+/**
+ * 后台整理另外声明的两个拦截标记（真实复测 r14 记忆污染）：reply_language = 说的是用户用什么语言写 / 要什么语言的回答（回答语言按每条消息定，不记）；
+ * accepted_choice = 只是用户接受了、没反对助手选的口径 / 范围 / 解释（口径偏好只在用户自己明确说时记，compute_metric 的 rememberQuote）。
+ * 声明了 true 就不写；没写按 false（remember 工具与旧的整理结果不带）
+ */
+export const MEMORY_SKIP_FLAG_KEYS = ["reply_language", "accepted_choice"] as const satisfies readonly (keyof MemoryFlags)[];
 const TERM_MAX = 40;
 const ALIASES_MAX = 8;
 const RULE_MAX = 200;
@@ -117,6 +123,7 @@ export function parseMemoryDeclaration(v: unknown, field = ""): { ok: true; decl
   }
   const rule = cleanText(o.rule, RULE_MAX);
   const flags = Object.fromEntries(MEMORY_FLAG_KEYS.map((k) => [k, f![k] === true])) as MemoryFlags;
+  for (const k of MEMORY_SKIP_FLAG_KEYS) if (f![k] === true) flags[k] = true;
   return { ok: true, decl: { kind: o.kind as MemoryKind, ...(term ? { term } : {}), ...(aliases.length ? { aliases } : {}), ...(rule ? { rule } : {}), flags } };
 }
 
@@ -128,7 +135,7 @@ export function memoryStructure(d: MemoryDeclaration): MemoryStructure {
 /** 声明里标了哪类不该记的内容（按固定顺序取第一个） */
 export function flaggedReason(flags: MemoryFlags | undefined): MemoryRejectReason | null {
   if (!flags) return null;
-  for (const k of MEMORY_FLAG_KEYS) if (flags[k]) return k;
+  for (const k of [...MEMORY_FLAG_KEYS, ...MEMORY_SKIP_FLAG_KEYS]) if (flags[k]) return k;
   return null;
 }
 
@@ -195,17 +202,18 @@ export function saysTerm(text: string, name: string): boolean {
 }
 
 /**
- * 声明为定义（kind = definition）的记忆里，说法（term 或任一别名）在这句话里出现了的：返回对上的那个说法与记忆原文。
+ * 声明为定义（kind = definition）的记忆里，说法（term 或任一别名）在这句话里出现了的：返回对上的那个说法、记忆原文与这条定义的全部说法
+ * （names：term + 别名，对本体指标时每个都看——真实复测 r14：西语「ventas」对不上指标，别名「sales」才对得上「订单金额」）。
  * 只看声明，不看记忆原文怎么写；没有结构的记忆不参与（它们照常在「关于你」里给模型看）。
  */
-export function memoryDefinitionHits(memories: MemoryEntry[], text: string): { term: string; memory: string }[] {
+export function memoryDefinitionHits(memories: MemoryEntry[], text: string): { term: string; memory: string; names: string[] }[] {
   const hay = fold(text);
-  const out: { term: string; memory: string }[] = [];
+  const out: { term: string; memory: string; names: string[] }[] = [];
   for (const m of memories) {
     if (m.kind !== "definition" || !m.term) continue;
     const hit = [m.term, ...(m.aliases ?? [])].find((n) => saysTerm(hay, n));
     if (!hit || out.some((x) => x.memory === m.content)) continue;
-    out.push({ term: hit, memory: m.content });
+    out.push({ term: hit, memory: m.content, names: [m.term, ...(m.aliases ?? [])] });
   }
   return out;
 }

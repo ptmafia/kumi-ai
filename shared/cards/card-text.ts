@@ -56,7 +56,7 @@ function rowRefsOf(v: unknown, out: { stepId: string; row: number }[], depth = 0
   if (isCalc(v)) for (const a of Array.isArray(v.$calc.args) ? v.$calc.args : []) rowRefsOf(a, out, depth + 1);
 }
 
-export type RowLabelProblem = { row: number; label: string; stepId: string; refRow: number; refTitle: string; suggest: number | null };
+export type RowLabelProblem = { row: number; label: string; stepId: string; refRow: number; refTitle: string; suggest: number | null; /** 引用的那个结果里没有这个对象（rowObjectProblems） */ missing?: boolean };
 
 /**
  * 表格卡片逐行核对：这一行的数字都引用同一个结果的同一行（rows/N），而这一行写的对象名不是 rows/N 的对象、却是另一行（rows/M）的对象 → 问题。
@@ -94,6 +94,64 @@ export function rowLabelProblems(spec: { type: string; data: unknown }, lookup: 
       const loose = exact >= 0 ? exact : list.findIndex((x, j) => j !== first.row && rowTitles(x).length > 0 && sameObject(label, rowTitles(x)));
       if (loose < 0) continue;
       out.push({ row: i + 1, label, stepId: first.stepId, refRow: first.row, refTitle: titles[0], suggest: loose });
+      break;
+    }
+  });
+  return out;
+}
+
+/** 结果行的分组对象编号：{ 维度: 对象 id }（按日期分组、只有文字的维度没有编号，不参与比对） */
+function groupIds(row: unknown): Map<string, string> {
+  const out = new Map<string, string>();
+  if (isObj(row) && isObj(row.group)) for (const [k, v] of Object.entries(row.group)) if (isObj(v) && typeof v.id === "string" && v.id) out.set(k, v.id);
+  return out;
+}
+
+/**
+ * 表格卡片逐行核对：一行的几个格子引用了不同结果（或同一结果的不同行），而这些结果行在同一个维度上是不同的对象（真实复测 r14：
+ * 花费引用「miley」那一行、转化数却引用了另一次计算里「fiona」那一行，同一个活动在两张卡上一个 1 一个 0）→ 问题。
+ * 以这一行第一个引用的对象为准，在另一个结果里按对象编号找它自己那一行（suggest；那个结果里没有它时为 null）。
+ * 只比对两边都有编号的同一个维度，名字、日期不比（宁可漏判）。
+ */
+export function rowObjectProblems(spec: { type: string; data: unknown }, lookup: Lookup): RowLabelProblem[] {
+  if (spec.type !== "table" || !isObj(spec.data) || !Array.isArray(spec.data.rows)) return [];
+  const out: RowLabelProblem[] = [];
+  const rowsOf = (stepId: string): unknown[] | null => {
+    const s = lookup(stepId);
+    const list = s?.ok ? getPointer(s.value, "/rows") : null;
+    return Array.isArray(list) ? list : null;
+  };
+  spec.data.rows.forEach((r, i) => {
+    if (!isObj(r) || out.length >= 8) return;
+    const refs: { stepId: string; row: number }[] = [];
+    for (const v of Object.values(r)) rowRefsOf(v, refs);
+    if (refs.length < 2) return;
+    // 一行里明明写了两个对象的名字（「本周第 1 | 上周第 1」这种并排对照）：是有意的，不比
+    const named = new Set<string>();
+    let anchor: { stepId: string; row: number } | null = null;
+    for (const v of Object.values(r)) {
+      if (!isRef(v)) continue;
+      const { stepId, pointer } = splitRef(v.$ref);
+      const m = /^\/rows\/(\d+)\/group\/([^/]+)/.exec(pointer);
+      const id = m ? groupIds(rowsOf(stepId)?.[Number(m[1])]).get(m[2]) : undefined;
+      if (!id) continue;
+      named.add(id);
+      anchor ??= { stepId, row: Number(m![1]) };
+    }
+    if (named.size > 1) return;
+    // 以写对象名的那个引用为准（没有就用第一个引用）
+    const first = anchor ?? refs[0];
+    const base = rowsOf(first.stepId)?.[first.row];
+    const ids = groupIds(base);
+    if (!ids.size) return;
+    for (const ref of refs) {
+      if (ref.stepId === first.stepId && ref.row === first.row) continue;
+      const list = rowsOf(ref.stepId);
+      const other = groupIds(list?.[ref.row]);
+      const dim = [...other.keys()].find((k) => ids.has(k) && ids.get(k) !== other.get(k));
+      if (!dim || !list) continue;
+      const at = list.findIndex((x) => groupIds(x).get(dim) === ids.get(dim));
+      out.push({ row: i + 1, label: rowTitles(base)[0] ?? ids.get(dim)!, stepId: ref.stepId, refRow: ref.row, refTitle: rowTitles(list[ref.row])[0] ?? "", suggest: at >= 0 ? at : null, ...(at < 0 ? { missing: true } : {}) });
       break;
     }
   });
@@ -175,7 +233,7 @@ function neighbourIds(id: string): string[] {
 /** 给模型看的退回说明（show_card 抛错用） */
 export function rowLabelRefusal(ps: RowLabelProblem[]): string {
   // i18n-ignore：给模型看的工具错误
-  const lines = ps.slice(0, 8).map((p) => `第 ${p.row} 行写的是「${p.label}」，但这一行的数引用的是 ${p.stepId}#/rows/${p.refRow}（那一行是「${p.refTitle}」）${p.suggest !== null ? `；「${p.label}」在 rows/${p.suggest}` : ""}`);
+  const lines = ps.slice(0, 8).map((p) => `第 ${p.row} 行写的是「${p.label}」，但这一行的数引用的是 ${p.stepId}#/rows/${p.refRow}（那一行是「${p.refTitle}」）${p.suggest !== null ? `；「${p.label}」在 rows/${p.suggest}` : p.missing ? `；${p.stepId} 里没有「${p.label}」这一行（那次结果没列全或不含它），换一次含它的计算` : ""}`);
   // i18n-ignore：同上
   return `卡片里的对象名和引用的结果行对不上，数字会挂到别的对象名下：\n${lines.join("\n")}\n改法：每一行的 $ref 都指向这个对象自己那一行（rows/行号 以结果里的顺序为准），对象名照那一行的名字写，再用同一个标题重新调用 show_card。正文里这些对象的数字也以引用的那一行为准。`;
 }

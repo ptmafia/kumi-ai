@@ -361,6 +361,20 @@ export function claimReminder(lang: "zh" | "en" | "ja", items: { claim: string; 
   return CLAIM_REMINDERS[lang].head + items.slice(0, 5).map(one).join(lang === "en" ? "; " : "；") + (lang === "en" ? ". " : "。") + CLAIM_REMINDERS[lang].tail;
 }
 /**
+ * 正文里排名对象的先后和 compute_metric 的名次相反（真实复测 r14：日语「最差 3 个」把第 3 名写成第 1 名，server/ontology/grounding.ts
+ * 的 rankOrderMismatchOfRun）：中间是按名次排好的对象名，外形与计数提醒相同（按开头 + 结尾认，isCountReminder 一并认）
+ */
+export const RANK_ORDER_REMINDERS: Record<"zh" | "en" | "ja", { head: string; tail: string }> = {
+  zh: { head: "（提醒：回答里这几个对象的先后和这次排名的名次对不上。按名次（rows 的顺序，第 1 个在前）：", tail: "请照这个顺序重写整段回答，第 1 名先写，名字照结果原样写，别的内容不变。只输出重写后的回答。）" },
+  en: { head: "(Reminder: the order of these items in the answer does not match this ranking. In rank order (the order of rows, #1 first): ", tail: "Rewrite the whole answer in this order, #1 first, with names exactly as in the results; keep everything else. Output only the rewritten answer. Write in the user's language, which is the language of their own messages and of your earlier answer, not the language of this reminder or of the data.)" },
+  ja: { head: "（リマインダー：回答の項目の順番が今回の順位と合っていません。順位どおり（rows の順、1 位が先）：", tail: "この順番で回答全体を書き直し、1 位から書き、名前は結果のとおりにして、ほかはそのまま、書き直した回答だけを出力してください。）" },
+};
+/** 排名先后的重写提醒：按名次列出对象名 */
+export function rankOrderReminder(lang: "zh" | "en" | "ja", titles: string[]): string {
+  const list = titles.map((t, i) => `${i + 1}. ${t}`).join(lang === "en" ? "; " : "；");
+  return RANK_ORDER_REMINDERS[lang].head + list + (lang === "en" ? ". " : "。") + RANK_ORDER_REMINDERS[lang].tail;
+}
+/**
  * 排名 / 筛选只比较了有意义的样本，回答却没说排除了什么（懂你，feat/ux-sensible-defaults：排除之后不能静默）：补一轮重写。
  * 外形与计数提醒相同（isCountReminder 一并认）
  */
@@ -388,7 +402,7 @@ export function leakReminder(lang: "zh" | "en" | "ja", words: string[]): string 
 /** 这段文字是不是计数 / 合计 / 出处 / 指标卡重写提醒 */
 export function isCountReminder(text: string | undefined | null): boolean {
   const t = stripLanguageAnchor(text ?? "").trim();
-  return !!t && [...Object.values(COUNT_REMINDERS), ...Object.values(TOTAL_REMINDERS), ...Object.values(GROUND_REMINDERS), ...Object.values(CARD_VALUE_REMINDERS), ...Object.values(CLAIM_REMINDERS), ...Object.values(SAMPLE_REMINDERS), ...Object.values(LEAK_REMINDERS)].some((r) => t.startsWith(r.head) && t.endsWith(r.tail));
+  return !!t && [...Object.values(COUNT_REMINDERS), ...Object.values(TOTAL_REMINDERS), ...Object.values(GROUND_REMINDERS), ...Object.values(CARD_VALUE_REMINDERS), ...Object.values(CLAIM_REMINDERS), ...Object.values(RANK_ORDER_REMINDERS), ...Object.values(SAMPLE_REMINDERS), ...Object.values(LEAK_REMINDERS)].some((r) => t.startsWith(r.head) && t.endsWith(r.tail));
 }
 
 /**

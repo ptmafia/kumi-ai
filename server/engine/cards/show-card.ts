@@ -20,7 +20,7 @@ import { cardMetricConsistency, platformFieldsOf, platformReportedSteps } from "
 import { refNearMisses } from "../../../shared/cards/card-text.ts";
 import { metricVocab } from "../../ontology/tools.ts";
 import type { ToolContext } from "../tools";
-import { cardFactsOf, kpiBreakdownProblems, kpiBreakdownRefusal, rowLabelProblems, rowLabelRefusal } from "../../../shared/cards/card-text.ts";
+import { cardFactsOf, kpiBreakdownProblems, kpiBreakdownRefusal, rowLabelProblems, rowLabelRefusal, rowObjectProblems } from "../../../shared/cards/card-text.ts";
 import { cardDeclaredRefusal, compareProblems, inferDeclarations, limitProblems, limitQuoteProblem, periodProblems, rowDateProblems, totalRowProblems } from "../../../shared/cards/declared.ts";
 import { noteCardFacts } from "./card-facts.ts";
 import { factsText, pairFacts } from "../../../shared/cards/compare-facts.ts";
@@ -184,7 +184,9 @@ export function showCardTool(): KumiTool<ToolContext, typeof params, CardDetails
       if (aligned.ambiguous.length) throw new Error(alignRefusal(aligned.ambiguous));
       if (aligned.realigned.length) parsed.spec = aligned.spec;
       // 一行的对象名和它引用的结果行对不上（数字挂到了别的对象名下）：当场退回，写明该引用哪一行（2026-10-14 走查 P0-2）
-      const mislabeled = rowLabelProblems(parsed.spec, stepSources.lookup);
+      // 一行的几个数引用了不同结果里不同对象的行（真实复测 r14：手工拼两次计算，同一活动在两张卡上一个 1 一个 0）：同样退回
+      const labeled = rowLabelProblems(parsed.spec, stepSources.lookup);
+      const mislabeled = labeled.length ? labeled : rowObjectProblems(parsed.spec, stepSources.lookup);
       // i18n-ignore：给模型看的工具错误
       if (mislabeled.length) throw new Error(rowLabelRefusal(mislabeled));
       // 指标卡逐个列了分组结果、又放了合计，却没列全（真实复测 r11 q9：7 个配色只列了 5 个，剩下的写进说明）

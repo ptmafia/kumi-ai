@@ -301,7 +301,7 @@ export function intentHintsByPriority(o: { build: string | null; automation: str
  * 只按写入时声明的结构匹配（kind = definition 的 term / aliases，shared/personal-memory.ts memoryDefinitionHits）：
  * 不再从记忆原文里认「X 指 Y」——认不出别的语言（审计 #47），也会把「花费指标只有一个口径」认成定义（r13）。
  */
-export function memoryDefinitions(memories: MemoryEntry[], text: string): { term: string; memory: string }[] {
+export function memoryDefinitions(memories: MemoryEntry[], text: string): { term: string; memory: string; names?: string[] }[] {
   return memoryDefinitionHits(memories, text);
 }
 
@@ -336,28 +336,29 @@ export async function hintMemories(ctx: import("../store").Context, agentId: str
 }
 
 /** 给模型的提示：按个人记忆里的定义回答 */
-export function memoryDefinitionHint(defs: { term: string; memory: string }[], rt?: Pick<OntologyRuntime, "metrics"> | null): string {
+export function memoryDefinitionHint(defs: { term: string; memory: string; names?: string[] }[], rt?: Pick<OntologyRuntime, "metrics"> | null): string {
   // i18n-ignore：给模型看的提示
   return defs
     .map((d) => {
       // 稳定性 S5：本体里叫这个名字的指标口径和记忆里的定义不一样时点名差别（deepseek 直接按本体「期间里第一次出现的客户数」答，没提 90 天）
-      const same = rt ? conflictingMetrics(rt, d.term) : [];
+      // 定义的每个说法都对（真实复测 r14：西语「ventas」不是任何指标的叫法，别名「sales」才是「订单金额」的同义词，冲突提示没出）
+      const same = rt ? conflictingMetrics(rt, d.names?.length ? d.names : [d.term]) : [];
       const conflict = same.length
-        ? `本体里的${same.map((m) => `「${m.title}」（${m.description || "没有业务说明"}）`).join("、")}和这个定义不一定一样：不要直接拿它当答案。回答第一句写明按记忆里的定义（${d.memory}）；按定义算不出来、只能给本体口径的数时，第一句就说清「这是本体口径（…），不是你说的…」，再说两者差在哪、怎么按你的定义补。`
+        ? `本体里的${same.map((m) => `「${m.title}」（${m.description || "没有业务说明"}）`).join("、")}和这个定义不一定一样：不要直接拿它当答案。回答第一句写明按记忆里的定义（${d.memory}）；按定义算不出来、只能给本体口径的数时，第一句就说清「这是本体口径（…），不是你说的…」，再说两者差在哪、怎么按你的定义补。只能给本体口径的数时照常用 show_card 出卡，卡片标题写本体口径的名字，不要写成用户定义的说法。`
         : "";
       return `用户的记忆里定义过「${d.term}」：「${d.memory}」。这一条按这个定义回答：能按它算就按它算（例如用 query_objects / compute_metric 按定义里的条件筛）；本体里同名指标的口径不一样、按定义算不了时，照实说明两者的差别，回答里写出记忆里的这个定义，不要只按本体口径答。${conflict}`;
     })
     .join("\n");
 }
 
-/** 本体里标题或同义词说的就是这个叫法的指标（「新客」→「新客数」） */
-function conflictingMetrics(rt: Pick<OntologyRuntime, "metrics">, term: string): { title: string; description: string }[] {
-  const t = term.trim().toLowerCase();
-  if (!t) return [];
+/** 本体里标题或同义词说的就是这几个叫法之一的指标（「新客」→「新客数」） */
+function conflictingMetrics(rt: Pick<OntologyRuntime, "metrics">, terms: string[]): { title: string; description: string }[] {
+  const ts = terms.map((x) => x.trim().toLowerCase()).filter(Boolean);
+  if (!ts.length) return [];
   const out: { title: string; description: string }[] = [];
   for (const m of rt.metrics.values()) {
     const names = [m.def.title, ...(m.def.synonyms ?? [])].map((x) => String(x ?? "").toLowerCase());
-    if (names.some((n) => n === t || n.startsWith(t) || n.replace(/[（(].*$/, "").trim() === t) && !out.some((x) => x.title === m.def.title)) out.push({ title: m.def.title, description: String(m.def.description ?? "").split(/[。\n]/)[0] });
+    if (names.some((n) => ts.some((t) => n === t || n.startsWith(t) || n.replace(/[（(].*$/, "").trim() === t)) && !out.some((x) => x.title === m.def.title)) out.push({ title: m.def.title, description: String(m.def.description ?? "").split(/[。\n]/)[0] });
   }
   return out.slice(0, 3);
 }

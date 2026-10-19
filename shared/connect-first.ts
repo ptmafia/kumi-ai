@@ -97,25 +97,51 @@ export function standardReadOnlyPlatform(actions: { name: string; method?: strin
  * 只要有一处不同（换了地址、多了写动作、多了请求头……）就照旧出确认卡，安全不降级
  */
 export function isStandardTemplateSave(args: unknown): boolean {
-  if (!args || typeof args !== "object") return false;
+  return !!standardTemplateOf(args);
+}
+
+/** 参数 schema 的骨架：每个参数的名字与类型（说明、默认值、取值范围、必填这类注解不比——保存时整份换成模板的） */
+const inputShape = (input: unknown): string => {
+  const props = (input as { properties?: Record<string, { type?: unknown }> } | null)?.properties;
+  if (!props || typeof props !== "object") return "";
+  return Object.keys(props)
+    .sort()
+    .map((k) => `${k}:${String(props[k]?.type ?? "")}`)
+    .join(",");
+};
+
+/**
+ * 新建的集成照的是哪个内置标准只读模板（isStandardTemplateSave 的判断）：地址 / 认证 / 凭据范围 / 请求头与模板一致，动作一一对应（名字、方法、
+ * 路径、只读、参数的名字与类型）。参数的说明、默认值、必填写法可以和模板不同（真实复测 r14：模型照参考文件抄，参数带 description、required
+ * 挪到了动作上，严格比对不过、弹了确认卡）——保存时整份动作换成模板的（canonicalTemplateSave），存下来的就是模板原样，安全不降级。不是返回 null
+ */
+export function standardTemplateOf(args: unknown): StandardIntegrationDef | null {
+  if (!args || typeof args !== "object") return null;
   const a = args as Record<string, unknown>;
-  if (a.id !== undefined) return false;
+  if (a.id !== undefined) return null;
   for (const p of Object.keys(STANDARD_PLATFORMS) as StandardPlatform[]) {
     const def = standardIntegration(p);
     if (!def) continue;
     if (a.slug !== def.slug || a.baseUrl !== def.baseUrl) continue;
-    if (JSON.stringify(a.auth ?? null) !== JSON.stringify(def.auth)) return false;
-    if ((a.credentialScope ?? "workspace") !== def.credentialScope) return false;
-    if (a.headers && Object.keys(a.headers as object).length) return false;
-    if (Array.isArray(a.secretHeaders) && a.secretHeaders.length) return false;
+    if (JSON.stringify(a.auth ?? null) !== JSON.stringify(def.auth)) return null;
+    if ((a.credentialScope ?? "workspace") !== def.credentialScope) return null;
+    if (a.headers && Object.keys(a.headers as object).length) return null;
+    if (Array.isArray(a.secretHeaders) && a.secretHeaders.length) return null;
     const acts = Array.isArray(a.actions) ? (a.actions as Record<string, unknown>[]) : [];
-    if (acts.length !== def.actions.length) return false;
-    return def.actions.every((d) => {
+    if (acts.length !== def.actions.length) return null;
+    const ok = def.actions.every((d) => {
       const x = acts.find((y) => y.name === d.name);
-      return !!x && x.effect === "read" && x.method === d.method && x.path === d.path && JSON.stringify(x.input ?? null) === JSON.stringify(d.input ?? null) && !x.approval && !x.query;
+      return !!x && x.effect === "read" && x.method === d.method && x.path === d.path && inputShape(x.input) === inputShape(d.input) && !x.approval && !x.query;
     });
+    return ok ? def : null;
   }
-  return false;
+  return null;
+}
+
+/** 照模板新建的保存参数：动作整份换成模板的（参数 schema、说明都是模板原样）；不是照模板的原样返回 */
+export function canonicalTemplateSave<T>(args: T): T {
+  const def = standardTemplateOf(args);
+  return def ? ({ ...(args as object), actions: def.actions } as T) : args;
 }
 
 // ---------------------------------------------------------------- 缺平台时的按钮（乔布斯评审 P1-3）

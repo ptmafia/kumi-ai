@@ -45,7 +45,7 @@
   "server/ontology/publish.ts": 1,
   "server/ontology/signals/providers.ts": 1,
   "server/ontology/templates/index.ts": 2,
-  "server/ontology/tools.ts": 3,
+  "server/ontology/tools.ts": 2,
   "server/ontology/trust.ts": 1,
   "server/provider-copy.ts": 1,
   "server/redact.ts": 3,

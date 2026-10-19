@@ -47,7 +47,7 @@ import { noteFastResult } from "../engine/fast-answer.ts";
 import { addAmountTexts, isCurrencyMeasure, onlyBasisTrust, plainMeasureTitle, plainMetricTitle, plainTitleNote, sampleNote, sampleSentence, type SampleInfo } from "./answer-text.ts";
 import { valueRanking } from "../../shared/ontology/count-claims.ts";
 import { fold } from "../../shared/text/fold.ts";
-import { checkBasisAsset, fetchDeclaredErrors, heardPeriod, meetsThreshold, periodSourceOf, splitFeatured, type FetchDeclared } from "./fetch-declared.ts";
+import { checkBasisAsset, fetchDeclaredErrors, heard, heardPeriod, meetsThreshold, periodSourceOf, splitFeatured, type FetchDeclared } from "./fetch-declared.ts";
 import { DeclaredRefusal, declaredError, SCOPES, METRIC_PARTS, THRESHOLD_CMPS, type DeclaredError } from "../../shared/declared/index.ts";
 import { displayName, foreignReplyNamesNote, glossaryFor, translateTerms, type TermLang } from "../../shared/ontology/term-dictionary.ts";
 import type { ToolContext } from "../engine/tools.ts";
@@ -458,7 +458,8 @@ const metricParams = Type.Object({
     }),
   ),
   limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100, description: "排名只要前几个（配合 order；「最差的 3 个」写 3）：rows 只留前 N 个、带名次 rank，并给这 N 个的合计 topTotal" })),
-  sample: Type.Optional(Type.Literal("all", { description: "比率指标排名 / 筛选时默认只比较有意义的分组（分子不为 0、分母够量，结果的 sample 写明排除了什么）；用户要看全部（包括没有转化的）时写 \"all\"" })),
+  sample: Type.Optional(Type.Literal("all", { description: "比率指标排名 / 筛选时默认只比较有意义的分组（分子不为 0、分母够量，结果的 sample 写明排除了什么）；只有用户明确要求把排除的也算进来（包括没有转化的）时写 \"all\"，同时写 sampleQuote" })),
+  sampleQuote: Type.Optional(Type.String({ description: "With sample \"all\": the user's words asking to include them, copied exactly from their message" })),
   scope: Type.Optional(enumOf(SCOPES, "all_variants: all same-name items")),
   part: Type.Optional(enumOf(METRIC_PARTS, "Ratio part → part.value")),
   threshold: Type.Optional(
@@ -927,11 +928,14 @@ export async function metricResult(ctx: Context, rt: OntologyRuntime, params: Me
   const limit = order && params.limit && Number.isFinite(params.limit) ? Math.min(100, Math.max(1, Math.floor(params.limit))) : undefined;
   // 排名 / 筛选：比率指标只比较有意义的样本（UX 北极星 ⑤：「ROAS 最差的 3 个」给的是 39 个零转化活动里花费最多的 3 个）。
   // 分子为 0 的、分母不到中位数 20% 的不比，排除了什么写进结果、选择块（可改成「包括没有转化的」）；普通合计不受影响
-  const sample = (order || having) && params.sample !== "all" ? sampleOf(rt, res, params.groupBy ?? [], limit ?? 1) : null;
+  const sampled = order || having ? sampleOf(rt, res, params.groupBy ?? [], limit ?? 1) : null;
+  const sample = params.sample !== "all" ? sampled : null;
   if (sample) {
     res.rows = sample.rows;
     if (o.trace) o.trace.sample = sample.info;
   }
+  // 用户要求全比：「我替你做了这些选择」照样写「比哪些」（比的是全部，可一键改回默认；真实复测 r14 P0-2）
+  else if (sampled && o.trace) o.trace.sample = { ...sampled.info, all: true };
   if (having) {
     const all = res.rows.length;
     res.rows = res.rows.filter((r) => r.value !== null && HAVING[having.op](r.value, having.value)).sort((a, b) => (b.value ?? 0) - (a.value ?? 0));
@@ -1586,6 +1590,14 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
           basisTrust ??= onlyBasisTrust(r, full, toolContext.userText);
         }
       }
+      // 排名比哪些（真实复测 r14 P0-2：同一句问话，模型有时自己传 sample: "all"，名单二选一）：默认口径固定；
+      // sample: "all" 只在用户原话要求时生效（sampleQuote 核对得上用户的话），不然照默认算
+      let sampleDropped = false;
+      if (params.sample === "all" && (await heard(toolContext, "sampleQuote", (params as { sampleQuote?: unknown }).sampleQuote))) {
+        const { sample: _s, ...rest } = params;
+        params = rest as typeof params;
+        sampleDropped = true;
+      }
       // 边想边取（server/engine/prefetch.ts）：和这次运行的推测是不是同一个需求只记账；复用发生在实时取数那一层（同一个键），这里不改调用
       const prefetch = await import("../engine/prefetch.ts");
       void prefetch.noteRealCall(toolContext.runId, "compute_metric", r, params as Record<string, unknown>);
@@ -1601,6 +1613,8 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
           explain(e);
         }
         if (basisNote) out!.answerNotes.unshift(basisNote);
+        // i18n-ignore：给模型看的说明
+        if (sampleDropped && (out as { sample?: unknown }).sample) out!.answerNotes.push(`sample "all" was not applied: sampleQuote is not the user's own words asking to include them, so the ranking uses the default comparison set (see sample)`);
         if (clippedFrom) {
           const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
           out!.answerNotes.push(zh("The period runs to {asked}, but the later days haven't come and have no numbers: counted only up to today ({today}). In your answer and the card, describe it as up to today, not the whole period", { asked: md(clippedFrom), today: md(String((out as { period?: DateRange }).period?.to ?? "")) }));
@@ -1662,7 +1676,7 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
           console.warn("[ontology] 怎么算的说明没写出来：" + (e instanceof Error ? e.message : String(e)));
         }
         // 排名只比了有意义的样本：回答下面会有「看 N 个没有…的」，后台把它要的数预取进缓存（只读）
-        if (trust?.sample?.zeroNumerator && !toolContext.ontologyEval) prefetch.prefetchSampleNext(toolContext.runId, r, params as MetricArgs);
+        if (trust?.sample?.zeroNumerator && !trust.sample.all && !toolContext.ontologyEval) prefetch.prefetchSampleNext(toolContext.runId, r, params as MetricArgs);
         return trust ? ({ ...result, details: trust } as unknown as typeof result) : result;
       })));
     },

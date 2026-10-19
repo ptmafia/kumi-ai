@@ -178,6 +178,41 @@ test("问「今天有什么要注意的」：系统先取首页同一份结果�
   assert.ok(!other.seen[0].toolResults.some((r) => /今天/.test(r.content) && /sentence/.test(r.content)), "没有代答 today_brief");
 });
 
+// 验收前真实复测 r14 P0-3：对话里「准备暂停」，状态只取到一部分，模型据此说「3 个都已暂停，无需暂停」、没出确认卡。
+// 暂停前服务端按编号实时核对每一个：取不到状态的标「状态未知」也列进确认卡，让人确认；仍在投的照常列；工具说明叫模型别凭先前读到的状态跳过
+test("r14 P0-3：批量暂停时这次取不到状态——不跳过、不拒绝，列进确认卡并标「状态未知」；确认后逐个暂停", async () => {
+  fake.reset();
+  for (const c of fake.meta.campaigns) if (c.id !== metaCampaignId("m2")) c.status = "ACTIVE";
+  const three = [oid("m1"), oid("m2"), oid("m3")];
+  const { seen, runId } = await ask("把上周 ROAS 最差的 3 个广告活动准备暂停，先给我确认", (i) => {
+    // r14 原文的查询参数（run_36d8e645…）
+    if (i.toolResults.length === 0) return { calls: [{ id: "c_q", name: "query_objects", args: { type: "campaign", where: { _oid: { in: three } }, select: ["name", "status", "daily_budget", "external_id", "account"] } }] };
+    if (i.toolResults.length === 1) {
+      // 接着读状态的请求都失败（平台慢 / 出错）：只有写请求能过
+      fake.fail.meta = { status: 500, match: (c) => c.method === "GET" && /\/campaigns/.test(c.path) };
+      return { calls: [{ id: "c_p", name: "onto_pause_campaign", args: { objects: three } }] };
+    }
+    return { text: "好了。" };
+  });
+  try {
+    const w = await app.waitRun(runId, (r) => r.status === "awaiting_approval" || r.status !== "running");
+    assert.equal(w.status, "awaiting_approval", JSON.stringify(w).slice(0, 1200));
+    const desc = String(seen[0].toolDefs.find((t: any) => (t.function?.name ?? t.name) === "onto_pause_campaign")?.function?.description ?? "");
+    assert.match(desc, /checked live/, "工具说明：服务端执行前按编号实时核对");
+    const batch = w.actions[0].preview.data.ontologyAction.batch;
+    assert.deepEqual(batch.objects.map((x: any) => x.oid), three, JSON.stringify(batch));
+    assert.ok(batch.objects.every((x: any) => x.unknown === true), JSON.stringify(batch.objects));
+    assert.deepEqual(batch.skipped, []);
+    const d = await app.request(`/actions/${w.actions[0].id}/decision`, "POST", { approved: true });
+    assert.equal(d.status, 200, d.text);
+    const done = await app.waitRun(runId);
+    assert.equal(done.status, "completed", done.error);
+    assert.equal(posts().length, 3, "确认后逐个暂停（状态未知的也按用户确认执行）");
+  } finally {
+    delete fake.fail.meta;
+  }
+});
+
 test("模型自己用 objects 批量调：一张卡、跳过不满足条件的；拒绝时平台上什么都不改", async () => {
   fake.reset();
   for (const c of fake.meta.campaigns) if (c.id !== metaCampaignId("m2")) c.status = "ACTIVE";

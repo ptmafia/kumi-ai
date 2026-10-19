@@ -45,6 +45,8 @@ export type TrustSample = {
   noDenominator?: number;
   /** 分母是金额时的币种：门槛带币种写（「花费不到 US$40」；旧记录没有） */
   currency?: string;
+  /** 用户要求全比（sample: "all"、原话核对得上）：这次比的是全部，上面几个数说明全部里有哪些（真实复测 r14 P0-2） */
+  all?: true;
 };
 export type TrustFeatured = { via: "record" | "pick" | "auto" | "filter"; record?: TrustRecord; picked: TrustObject[]; alternatives: TrustObject[] };
 /** 口径族里替用户选了一个：memory 个人记忆里的偏好 · skipped 用户跳过了选择 · nobody 没人能回答 · doc 按资产里写的标准 · only 只有这一种口径、用户没说（平台口径，乔布斯评审 P1-8：没问也要写进「我做的选择」） */
@@ -364,7 +366,7 @@ export function assumptionsOf(calls: TrustCall[]): Assumption[] {
   for (const { c, trust, value } of metrics) {
     if (!trust || !value) continue;
     if (trust.basis) add(basis, { kind: "basis", key: `basis:${trust.basis.term}:${trust.basis.chosen.name}`, term: trust.basis.term, chosen: trust.basis.chosen.label, why: trust.basis.why, options: trust.basis.alternatives.map((a) => a.label) });
-    if (trust.sample) add(sample, { kind: "sample", key: `sample:${trust.sample.dimension}:${trust.sample.threshold}:${trust.sample.zeroNumerator}:${trust.sample.belowThreshold}`, ...trust.sample });
+    if (trust.sample) add(sample, { kind: "sample", key: `sample:${trust.sample.dimension}:${trust.sample.threshold}:${trust.sample.zeroNumerator}:${trust.sample.belowThreshold}${trust.sample.all ? ":all" : ""}`, ...trust.sample });
     if (trust.featured?.picked.length) {
       const f = trust.featured;
       add(featured, { kind: "featured", key: `featured:${f.picked.map((p) => p.oid).join(",")}`, picked: f.picked, ...(f.record ? { record: f.record } : {}), via: f.via, options: f.alternatives });

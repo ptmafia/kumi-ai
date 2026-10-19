@@ -69,3 +69,28 @@ test("「我替你做了这些选择」：多一条「比哪些广告活动」�
   const en = turnAssumptions([{ id: "c1", toolName: "compute_metric", args: calls[0].args, result: calls[0].result, details, status: "done" } as never], "en").find((x) => x.source.kind === "sample")!;
   assert.match(en.options[1].label, /Include those with no 转化价值/);
 });
+
+// 验收前真实复测 r14 P0-2：用户要求全比（sample: "all" 且原话核对得上）时，「我做的选择」照样有「比哪些广告活动」这一条——写明比的是全部、
+// 含几个没有转化价值的，一键改回「只比有转化价值的」；不再给「看 N 个没有转化价值的」（已经在名单里了）
+test("r14 P0-2：全比时「比哪些广告活动」照样显示——比的是全部、可一键改回只比有转化价值的", async () => {
+  const sample = { threshold: 40, zeroNumerator: 44, belowThreshold: 2, kept: 52, of: 98, noDenominator: 75, numerator: "转化价值", denominator: "花费", dimension: "广告活动", currency: "USD", all: true };
+  const value = { metric: { name: "platform_roas" }, period: { from: "2026-10-12", to: "2026-10-18" }, timezone: "Asia/Shanghai", rows: [], total: { value: 2.93 } };
+  const details = { kind: "metric_trust", v: 1, period: { arg: "last_week", applies: true, weekStart: "monday", tzSource: "metric" }, sample };
+  const args = { metric: "ROAS（平台口径）", period: "last_week", groupBy: ["campaign"], order: "asc", limit: 3, sample: "all" };
+  const a = assumptionsOf([{ id: "c1", tool: "compute_metric", args, result: JSON.stringify(value), details, ok: true }]).find((x) => x.kind === "sample") as any;
+  assert.ok(a);
+  assert.equal(a.all, true);
+  const { turnAssumptions, sampleNextSteps } = await import("../src/features/conversation/assumptionView.ts");
+  const views = turnAssumptions([{ id: "c1", toolName: "compute_metric", args, result: JSON.stringify(value), details, status: "done" } as never], "zh");
+  const v = views.find((x) => x.source.kind === "sample")!;
+  assert.equal(v.label, "比哪些广告活动");
+  assert.equal(v.value, "有花费的全部 98 个，含 44 个没有转化价值的");
+  assert.deepEqual(v.options.map((o) => o.label), ["包括没有转化价值的", "只比有转化价值的"]);
+  assert.equal(v.options[0].current, true);
+  assert.equal(v.options[1].message, "排名时只比有转化价值的广告活动，按这个重算");
+  assert.deepEqual(sampleNextSteps(views, "zh"), []);
+  for (const loc of ["en", "ja"] as const) {
+    const x = turnAssumptions([{ id: "c1", toolName: "compute_metric", args, result: JSON.stringify(value), details, status: "done" } as never], loc).find((y) => y.source.kind === "sample")!;
+    assert.doesNotMatch(x.value + x.why + x.options.map((o) => o.label + (o.message ?? "")).join(""), /全部|只比|含 |按你/, `${loc} 都译了`);
+  }
+});

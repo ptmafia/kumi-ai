@@ -197,8 +197,14 @@ export function resolveCard(spec: CardSpec, lookup: SourceLookup, opts: { knownU
     if (depth > 20) return false;
     if (isRef(v)) {
       const { stepId, pointer } = splitRef(v.$ref);
-      const m = used.get(stepId)?.metric;
+      const s = used.get(stepId);
+      const m = s?.metric;
       if (!m) return false;
+      // 对比的上一期（compare: previous_period 的 previous）有自己的「取全了没有」
+      if (PREVIOUS_PTR.test(pointer)) {
+        const doc = docOf(s);
+        if (isObject(doc) && isObject(doc.previous) && doc.previous.truncated === true) return true;
+      }
       return ROW_PTR.test(pointer) ? !!gapAt(stepId, pointer) || !!m.truncated : !!m.truncated || m.explain?.complete === false;
     }
     if (isCalc(v)) return partialRef(v.$calc.args, depth + 1);

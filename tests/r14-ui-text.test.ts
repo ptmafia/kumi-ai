@@ -191,6 +191,12 @@ test("r14 P1-8：订单数没取全时不显示涨跌方向（没有红色下降
   assert.match(html, /没取全，不比涨跌/);
   assert.match(html, /2,256/, "数照样显示");
   assert.match(html, /对比8 月 2,418/);
+  // 这一期取全了、对比的上一期没取全（compare: previous_period 的 previous.truncated）：同样不比涨跌
+  const prevPartial = resolve(
+    { type: "kpi", title: "x", data: { items: [{ label: "花费", value: { $ref: "call_p#/total/value" }, compare: { value: { $ref: "call_p#/previous/total/value" }, label: "前一个月" } }] } },
+    [step("call_p", { total: { value: 100 }, previous: { period: { from: "2026-08-01", to: "2026-08-31" }, total: { value: 90 }, truncated: true }, truncated: false, rows: [] }, metric("spend", "花费", { complete: true }))],
+  );
+  assert.equal((prevPartial.card.data as { items: { incomplete?: true }[] }).items[0].incomplete, true);
 });
 
 test("r14 P1-1：卡片列名就是本体里的中文叫法时按界面语言换成生成的叫法；界面是中文、或列名不是整个叫法时不动", () => {

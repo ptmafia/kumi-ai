@@ -6,7 +6,8 @@ import { LANGUAGE_REMINDER } from "../../server/engine/language-reminder.ts";
 import { APPROVED_RESULT_NOTE, ASK_REMINDERS, CREDITS_REMINDERS, FAIL_REMINDERS, LOOP_REMINDERS, TOOL_REMINDERS } from "../../shared/run-guard.ts";
 
 /** argsChunks：参数分几段流出（每段之间等 argsDelayMs）——模拟模型一个 token 一个 token 地写参数（卡片流式骨架，feat/card-speed） */
-export type ScriptedCall = { id: string; name: string | ((tools: string[]) => string | undefined); args: unknown; argsChunks?: number; argsDelayMs?: number };
+/** pause：流到第 pause.after 段之后停下，等 pause.until 落定再接着流（测试按事件放行，不靠墙钟） */
+export type ScriptedCall = { id: string; name: string | ((tools: string[]) => string | undefined); args: unknown; argsChunks?: number; argsDelayMs?: number; pause?: { after: number; until: Promise<unknown> } };
 /** reasoning：OpenAI 兼容协议下先流一段 reasoning_content（推理块），用来验证跨服务商切换时的历史转换 */
 /** calls 可以同时带 text：先流文字再发调用（同一条回复里先写一段话再调工具） */
 export type ScriptedReply = ({ text: string } | { calls: ScriptedCall[]; text?: string; /** 先流文字、停这么久再发调用（毫秒）：模拟「写完一句过程话再动手」，工作卡片走查截进行中用 */ callsDelayMs?: number }) & {
@@ -132,9 +133,10 @@ export async function startScriptedModel() {
           continue;
         }
         const size = Math.ceil(args.length / c.argsChunks);
-        for (let i = 0; i < args.length && !gone; i += size) {
+        for (let i = 0, n = 0; i < args.length && !gone; i += size, n++) {
           chunk({ tool_calls: [{ index, ...(i === 0 ? { id: c.id, type: "function" } : {}), function: { ...(i === 0 ? { name } : {}), arguments: args.slice(i, i + size) } }] });
           if (c.argsDelayMs) await sleep(c.argsDelayMs);
+          if (c.pause && n + 1 === c.pause.after) await c.pause.until;
         }
       }
       chunk({}, "tool_calls");

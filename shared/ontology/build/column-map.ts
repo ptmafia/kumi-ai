@@ -1,7 +1,9 @@
 /**
  * 「列 → 属性」的映射建议（计划 M2-3；§F.2 上传导入复用）：输入一张表（readTable 的结果）和目标对象类型，
  * 给每一列打分排出候选属性，附理由；再挑出类型对不上、像个人信息、必填没对上的地方。全部确定性：
- * - 名字：和属性的名字 / 标题 / 同义词一样（1.0）；内置三语同义词表里是同一个意思（0.85）；列名里含有属性标题（0.7）；
+ * - 名字：和属性的名字 / 标题 / 同义词一样（1.0）；内置三语同义词表里是同一个意思（0.85）；列名里含有属性标题（0.7）。
+ *   「含有」对拉丁字母按整词比（「Tienda」不含「end」、「Hotel」不含「tel」，审计 #156），中日文这类不用空格分词的文字按子串；
+ *   导入时模型给的 mapping 优先，这里的建议只在没给时用；
  * - 类型：画像出来的类型和属性类型合得上加一点，合不上大幅扣分并写进 typeConflicts；
  * - 取值：单选属性看有多少值能对上选项（平台名认 Facebook / FB / Meta 这类别名）；唯一 / 主键属性要求列里没有重复；
  * - 一列只对一个属性、一个属性只对一列：按得分从高到低分配，低于 0.5 的不建议。
@@ -14,6 +16,8 @@ import { isMetricReuse } from "../types.ts";
 import type { SelectOption } from "../../tables.ts";
 import { kindWord, normalizeHeader, profileTable, type BuildNote, type ColumnProfile, type PiiGuess, type TableProfile, type ValueKind } from "./profile.ts";
 import type { Cell } from "./values.ts";
+import { optionFromMap } from "./column-decl.ts";
+import { fold } from "../../text/fold.ts";
 
 /** 映射的目标：对象类型的属性，或周报核对用的指标 / 维度 */
 export type MappingCandidate = {
@@ -122,7 +126,32 @@ const CONCEPTS: Record<string, string[]> = {
 const CONCEPT_OF = new Map<string, string>();
 for (const [c, words] of Object.entries(CONCEPTS)) for (const w of words) CONCEPT_OF.set(normalizeHeader(w), c);
 
-/** 一个名字对应哪个概念：完全一样优先，其次「包含」（最长的词胜出，至少 2 个字） */
+/** 名字拆成词：先拆驼峰、去掉括号里的单位，fold 后按非字母数字切开，拉丁字母和别的文字、数字之间也切开 */
+function wordsOfName(name: string): string[] {
+  const s = fold(name.normalize("NFKC").replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[（(【[][^）)】\]]*[）)】\]]/g, " "));
+  return s.match(/\p{Script=Latin}+|\p{N}+|[^\p{Script=Latin}\p{N}\s\p{P}\p{S}]+/gu) ?? [];
+}
+const LATIN_WORD = /^[a-z0-9]+$/;
+
+/**
+ * 名字里含不含这个词（w 是 normalizeHeader 过的）：拉丁字母的词要是一个或几个相邻的整词连起来（「Amount Spent」含 amountspent、
+ * 「Tienda」不含 end、「Hotel」不含 tel）；中日文等不用空格的文字按子串
+ */
+export function nameContains(name: string, w: string): boolean {
+  if (!w) return false;
+  if (!LATIN_WORD.test(w)) return normalizeHeader(name).includes(w);
+  const toks = wordsOfName(name);
+  for (let i = 0; i < toks.length; i++) {
+    let acc = "";
+    for (let j = i; j < toks.length && acc.length < w.length; j++) {
+      acc += toks[j];
+      if (acc === w) return true;
+    }
+  }
+  return false;
+}
+
+/** 一个名字对应哪个概念：完全一样优先，其次「包含」（最长的词胜出，至少 2 个字；拉丁字母按整词） */
 function conceptsOf(name: string, partial: boolean): string[] {
   const n = normalizeHeader(name);
   if (!n) return [];
@@ -130,7 +159,7 @@ function conceptsOf(name: string, partial: boolean): string[] {
   if (exact) return [exact];
   if (!partial) return [];
   let best: [string, number] | null = null;
-  for (const [w, c] of CONCEPT_OF) if (w.length >= 2 && n.includes(w) && (!best || w.length > best[1])) best = [c, w.length];
+  for (const [w, c] of CONCEPT_OF) if (w.length >= 2 && (!best || w.length > best[1]) && nameContains(name, w)) best = [c, w.length];
   return best ? [best[0]] : [];
 }
 
@@ -199,6 +228,7 @@ export const typeWord = (t: PropertyType | undefined) => (t && TYPE_WORD[t]) || 
 
 // ---------------------------------------------------------------- 选项
 
+// i18n-ignore：平台名的快路（中英日写法）；别的写法（페이스북、구글、틱톡）由模型在导入的 columnRules[列].optionMap 里给，服务端核对目标是选项（审计 #126）
 /** 平台选项的常见别名（渠道列里写 Facebook / FB / 抖音……） */
 const OPTION_ALIASES: Record<string, string[]> = {
   meta: ["meta", "facebook", "fb", "instagram", "ig", "metaads", "facebookads"],
@@ -209,15 +239,22 @@ const OPTION_ALIASES: Record<string, string[]> = {
   tiktok: ["tiktok", "抖音", "ティックトック"],
 };
 
-/** 选项匹配：值或标题（规范化后）对上就返回选项的值；平台选项认常见别名。上传导入整理单选值也用它 */
-export function optionMatcher(options: SelectOption[]): (v: string) => string | null {
+/**
+ * 选项匹配：值或标题（规范化后）对上就返回选项的值；平台选项认常见别名。上传导入整理单选值也用它。
+ * declared：模型声明的「原值 → 选项」（columnRules[列].optionMap，已核对目标是选项；目标写的是标题时换成值），先按它
+ */
+export function optionMatcher(options: SelectOption[], declared?: Record<string, string>): (v: string) => string | null {
   const map = new Map<string, string>();
   for (const o of options) {
     map.set(normalizeHeader(o.value), o.value);
     if (o.label) map.set(normalizeHeader(o.label), o.value);
     for (const a of OPTION_ALIASES[o.value] ?? []) map.set(normalizeHeader(a), o.value);
   }
-  return (v) => map.get(normalizeHeader(v)) ?? null;
+  const valueOf = (t: string) => options.find((o) => o.value === t)?.value ?? options.find((o) => o.label === t)?.value ?? null;
+  return (v) => {
+    const d = optionFromMap(declared, v);
+    return (d !== null ? valueOf(d) : null) ?? map.get(normalizeHeader(v)) ?? null;
+  };
 }
 
 // ---------------------------------------------------------------- 打分
@@ -236,26 +273,34 @@ function distinctValues(table: Table, column: string, skip: Set<number>): string
   return [...out];
 }
 
+/** 列名 → 模型声明的「原值 → 选项」（导入的 columnRules[列].optionMap） */
+type OptionMaps = Record<string, Record<string, string> | undefined>;
+
 /** force：名字对不上也照样检查类型与取值（检查给定映射时用） */
-function scorePair(table: Table, totals: Set<number>, col: ColumnProfile, cand: MappingCandidate, force = false): Scored {
+function scorePair(table: Table, totals: Set<number>, col: ColumnProfile, cand: MappingCandidate, force = false, optionMaps?: OptionMaps): Scored {
   const reasons: BuildNote[] = [];
   const conflicts: Conflict[] = [];
   const h = normalizeHeader(col.column.replace(/_\d+$/, (m) => (col.duplicateOf ? "" : m)));
   const title = cand.title || cand.id;
   let score = 0;
-  const names = [cand.id, cand.title, ...(cand.synonyms ?? [])].filter(Boolean).map(normalizeHeader);
+  const rawNames = [cand.id, cand.title, ...(cand.synonyms ?? [])].filter(Boolean);
+  const names = rawNames.map(normalizeHeader);
   const { strong, weak } = candidateConcepts(cand);
   const colConcepts = conceptsOf(col.column, false);
   const colPartial = conceptsOf(col.column, true);
   if (h && names.slice(0, 2).includes(h)) (score = 1), reasons.push({ message: msg("列名和「{title}」一样"), params: { title } });
   else if (h && names.slice(2).includes(h)) (score = 0.95), reasons.push({ message: msg("列名是「{title}」的另一种叫法"), params: { title } });
   else if (colConcepts.some((c) => strong.has(c))) (score = 0.85), reasons.push({ message: msg("「{column}」和「{title}」是同一个意思"), params: { column: col.column, title } });
-  else if (h.length >= 2 && names.some((x) => x.length >= 2 && (h.includes(x) || x.includes(h)))) (score = 0.7), reasons.push({ message: msg("列名里有「{title}」"), params: { title } });
+  else if (h.length >= 2 && rawNames.some((x) => normalizeHeader(x).length >= 2 && (nameContains(col.column, normalizeHeader(x)) || nameContains(x, h)))) (score = 0.7), reasons.push({ message: msg("列名里有「{title}」"), params: { title } });
   else if (colPartial.some((c) => strong.has(c) || weak.has(c))) (score = 0.6), reasons.push({ message: msg("「{column}」和「{title}」意思相近"), params: { column: col.column, title } });
   if (!score && !force) return { column: col, cand, score: 0, reasons, conflicts };
 
   // 类型
-  const fit = typeFit(col.kind, cand.type);
+  // 按值认成编号 / 类别的整数列（画像里是文字）对数字属性：数照样读得出来，不算类型对不上（只是不理想）
+  const codeAsNumber = col.roleBy === "values" && (col.role === "identifier" || col.role === "dimension") && (cand.type === "number" || cand.type === "currency" || cand.type === "percentage");
+  // 没设日期格式的 Excel 日期序号（整列都在 1954–2119 的序号范围里）对日期属性：导入时按序号读成日期（coerceCell），不算对不上
+  const serialAsDate = (cand.type === "date" || cand.type === "datetime") && col.kind === "number" && !!col.numeric && col.numeric.min >= 20000 && col.numeric.max <= 80000;
+  const fit = codeAsNumber || serialAsDate ? "ok" : typeFit(col.kind, cand.type);
   const want = typeWord(cand.type);
   if (col.kind === "empty") {
     score *= 0.5;
@@ -272,7 +317,7 @@ function scorePair(table: Table, totals: Set<number>, col: ColumnProfile, cand: 
 
   // 选项
   if (cand.options?.length && col.kind !== "empty") {
-    const match = optionMatcher(cand.options);
+    const match = optionMatcher(cand.options, optionMaps?.[col.column]);
     const values = distinctValues(table, col.column, totals);
     const hit = values.filter((v) => match(v) !== null);
     const share = values.length ? hit.length / values.length : 0;
@@ -380,13 +425,13 @@ export function unmarkedPiiColumns(table: Table, target: Pick<ObjectTypeDef, "na
 export function suggestColumnMapping(
   table: Table,
   target: Pick<ObjectTypeDef, "name" | "properties" | "primaryKey"> | { name: string; candidates: MappingCandidate[] },
-  o: { samples?: number; profile?: TableProfile } = {},
+  o: { samples?: number; profile?: TableProfile; optionMaps?: OptionMaps } = {},
 ): MappingSuggestion {
   const cands = "candidates" in target ? target.candidates : propertyCandidates(target);
   const typeName = "candidates" in target ? "" : target.name;
   const profile = o.profile ?? profileTable(table, { samples: o.samples, typeName });
   const totals = new Set(profile.totalRows);
-  const scored = profile.columns.map((c) => cands.map((cand) => scorePair(table, totals, c, cand)).filter((s) => s.score >= 0.3).sort((a, b) => b.score - a.score || a.cand.id.localeCompare(b.cand.id)));
+  const scored = profile.columns.map((c) => cands.map((cand) => scorePair(table, totals, c, cand, false, o.optionMaps)).filter((s) => s.score >= 0.3).sort((a, b) => b.score - a.score || a.cand.id.localeCompare(b.cand.id)));
 
   // 分配：得分从高到低，一列一个、一个属性一列；并列第一（差 < 0.05）的列拿不准，不建议
   const all = scored.flat().filter((s) => s.score >= 0.5).sort((a, b) => b.score - a.score || a.column.index - b.column.index);
@@ -463,7 +508,7 @@ export function checkMapping(
   table: Table,
   target: Pick<ObjectTypeDef, "name" | "properties" | "primaryKey"> | { name: string; candidates: MappingCandidate[] },
   mapping: Record<string, string>,
-  o: { profile?: TableProfile } = {},
+  o: { profile?: TableProfile; optionMaps?: OptionMaps } = {},
 ): { ok: boolean; problems: MappingProblem[]; piiColumns: MappingSuggestion["piiColumns"] } {
   const cands = "candidates" in target ? target.candidates : propertyCandidates(target);
   const typeName = "candidates" in target ? "" : target.name;
@@ -485,11 +530,11 @@ export function checkMapping(
     if (seen.has(id)) problems.push({ column, property: id, severity: "error", code: "duplicate", note: { message: msg("「{a}」和「{b}」都对到了「{title}」，只能留一列"), params: { a: seen.get(id)!, b: column, title: cand.title } } });
     seen.set(id, column);
     // 名字对不上不算问题（人可以决定）；类型、取值、唯一、个人信息照样检查
-    for (const x of scorePair(table, totals, col, cand, true).conflicts) problems.push({ column, property: id, severity: x.severity, code: x.category, note: x.note });
+    for (const x of scorePair(table, totals, col, cand, true, o.optionMaps).conflicts) problems.push({ column, property: id, severity: x.severity, code: x.category, note: x.note });
   }
   const mapped = new Set(Object.entries(mapping).filter(([column]) => profile.columns.some((c) => c.column === column)).map(([, id]) => id));
   for (const c of cands) if (c.required && !mapped.has(c.id)) problems.push({ property: c.id, severity: "error", code: "required", note: { message: msg("「{title}」是必填的，表里没找到对应的列"), params: { title: c.title } } });
-  const piiColumns = suggestColumnMapping(table, target, { profile }).piiColumns.filter((p) => p.column && p.column in mapping);
+  const piiColumns = suggestColumnMapping(table, target, { profile, ...(o.optionMaps ? { optionMaps: o.optionMaps } : {}) }).piiColumns.filter((p) => p.column && p.column in mapping);
   const blocking = problems.some((p) => p.severity === "error");
   return { ok: !blocking, problems, piiColumns };
 }

@@ -40,7 +40,7 @@ import { coreSettings, getOntology, listOntologies, ontologyData, saveDraft } fr
 import { consentCoverage } from "./consents.ts";
 import { writeBuildMeta } from "./builder-tools.ts";
 import { sessionExcludeChoices, sessionMetricChoices } from "./build/session-build.ts";
-import { choiceMismatchText, choiceMismatches, periodRenameText } from "../../shared/ontology/build/choice-check.ts";
+import { choiceMismatchText, choiceMismatches, periodRenameText, scratchPeriodsOf } from "../../shared/ontology/build/choice-check.ts";
 import { hardcodedUnmatchedRefusal } from "./build/unmatched-filter.ts";
 import { segmentPeriodRefusal } from "./build/segment-period.ts";
 import { autoNames } from "./build/auto-names.ts";
@@ -693,7 +693,7 @@ async function planChangeSetOnce(ctx: Context, args: ChangeSetArgs, o: { locale?
     if (mismatch) return { ok: false, refusal: mismatch };
   }
   // 「本周新增关注」这类列不能静默改名去掉周期（真实模型走查 10）
-  const renamed = periodRenameText(proposedTypesOf(draft.build), ownPart.map((x) => x.c));
+  const renamed = periodRenameText(proposedTypesOf(draft.build), ownPart.map((x) => x.c), scratchPeriodsOf(draft.build));
   if (renamed) return { ok: false, refusal: renamed };
   // 「排除对不上的」不能把当前对不上的编号写死（真实模型走查 11 严重 6）：要写成「没有关联到 X」的筛选
   const hardcoded = await hardcodedUnmatchedRefusal(ctx, after, dimScope, ownPart.map((x) => x.c));

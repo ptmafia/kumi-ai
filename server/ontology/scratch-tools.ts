@@ -20,7 +20,11 @@ import { proposedTypesOf } from "../../shared/ontology/structure-check.ts";
 import { growType, linkTargetFromTable, suggestPaging, type LinkTarget } from "../../shared/ontology/build/grow-type.ts";
 import { noteText, profileTable, storedProfile, type BuildNote } from "../../shared/ontology/build/profile.ts";
 import { unmarkedPiiColumns } from "../../shared/ontology/build/column-map.ts";
-import { DECLARED_PII_LEVELS } from "../../shared/declared/types.ts";
+import { COLUMN_ROLES, DECLARED_PII_LEVELS, PERIOD_GRAINS, TYPE_KINDS } from "../../shared/declared/types.ts";
+import { refuseDeclared } from "../../shared/declared/index.ts";
+import { columnDeclErrors, totalRowErrors, type ColumnRules } from "../../shared/ontology/build/column-decl.ts";
+import { columnDecimal } from "../../shared/ontology/build/values.ts";
+import { regionOfTimezone } from "../../shared/pii-formats.ts";
 import { tablePii } from "./pii-columns.ts";
 import type { Cell } from "../../shared/ontology/build/values.ts";
 import type { ImportFileRef } from "../../shared/ontology/import.ts";
@@ -48,7 +52,7 @@ const fileRefOf = (id: string): ImportFileRef => (/^up_[a-f0-9]{20}$/.test(id) ?
 
 // ---------------------------------------------------------------- 构建记录：从文件长出的类型，发布后待导入
 
-export type ScratchImport = { type: string; title: string; file: string; fileName: string; sheet?: string; mapping: Record<string, string | null>; at: number; sessionId?: string; importedAt?: number };
+export type ScratchImport = { type: string; title: string; file: string; fileName: string; sheet?: string; mapping: Record<string, string | null>; columnRules?: ColumnRules; at: number; sessionId?: string; importedAt?: number };
 
 export function scratchImportsOf(build: unknown): ScratchImport[] {
   const list = (build as { scratch?: { imports?: unknown } } | undefined)?.scratch?.imports;
@@ -56,7 +60,7 @@ export function scratchImportsOf(build: unknown): ScratchImport[] {
 }
 
 /** 已经发布、还没导入的「从文件长出的类型」：给 import_objects 的参数（原来的文件，不用重新上传） */
-export async function pendingImportsOf(ontologyId: string, build: unknown): Promise<{ type: string; title: string; fileName: string; importArgs: { file: string; type: string; mapping: Record<string, string | null>; sheet?: string } }[]> {
+export async function pendingImportsOf(ontologyId: string, build: unknown): Promise<{ type: string; title: string; fileName: string; importArgs: { file: string; type: string; mapping: Record<string, string | null>; sheet?: string; columnRules?: ColumnRules } }[]> {
   const list = scratchImportsOf(build).filter((x) => !x.importedAt);
   if (!list.length) return [];
   const pub = await publishedOf(ontologyId);
@@ -67,7 +71,9 @@ export async function pendingImportsOf(ontologyId: string, build: unknown): Prom
       // 发布前后属性可能被改名或删掉：对不上的列不导入
       const names = new Set(published.get(x.type)!.properties.filter((p) => !p.retired).map((p) => p.name));
       const mapping = Object.fromEntries(Object.entries(x.mapping).map(([c, p]) => [c, p && names.has(p) ? p : null]));
-      return { type: x.type, title: x.title, fileName: x.fileName, importArgs: { file: x.file, type: x.type, mapping, ...(x.sheet ? { sheet: x.sheet } : {}) } };
+      // 声明过的空值 / 是否写法（WP11）：只留还会导入的列
+      const rules = Object.fromEntries(Object.entries(x.columnRules ?? {}).filter(([c]) => mapping[c]));
+      return { type: x.type, title: x.title, fileName: x.fileName, importArgs: { file: x.file, type: x.type, mapping, ...(x.sheet ? { sheet: x.sheet } : {}), ...(Object.keys(rules).length ? { columnRules: rules } : {}) } };
     });
 }
 
@@ -151,6 +157,16 @@ const columnParam = Type.Object({
       { description: "这一列是不是个人信息（看列名和值，什么语言都一样判）：contact 能联系到人（电话、邮箱、地址、邮编）/ identity 能认出是谁（姓名、证件号、生日、账号）/ sensitive 健康、宗教、民族、银行卡等 / none 不是。只会往严里算" },
     ),
   ),
+  role: Type.Optional(
+    Type.Union(
+      COLUMN_ROLES.map((r) => Type.Literal(r)),
+      { description: "What the column is (judge from header and values, any language): identifier = an order/ID number that distinguishes each row (must be unique, no blanks); title = each row's name; event_time = the date each row happened (orders, posts, visits; not start/end dates); measure = a number to add up; dimension = a category, even if written as numbers." },
+    ),
+  ),
+  periodGrain: Type.Optional(Type.Union(PERIOD_GRAINS.map((g) => Type.Literal(g)), { description: "Set when the column's number covers one period, e.g. 'this week's sales' / '이번 주 발언 수' → week." })),
+  currency: Type.Optional(Type.String({ description: "ISO 4217 code for a money column, e.g. KRW, EUR, BRL." })),
+  blankTokens: Type.Optional(Type.Array(Type.String(), { maxItems: 20, description: "Exact texts in this column that mean 'no value' (e.g. 없음, k.A., ninguno, không có); each must occur in the column." })),
+  boolMap: Type.Optional(Type.Object({ true: Type.Array(Type.String(), { maxItems: 10 }), false: Type.Array(Type.String(), { maxItems: 10 }) }, { description: "For a yes/no column: the exact texts meaning true and false, e.g. {\"true\":[\"Sí\"],\"false\":[\"No\"]}." })),
 });
 const proposeParams = Type.Object({
   file: Type.Optional(Type.String({ description: "上传的表格：会话附件的 id（up_ 开头），或资产库里表格文件的 id（list_import_files 列出的）" })),
@@ -163,7 +179,14 @@ const proposeParams = Type.Object({
   title: Type.String({ minLength: 1, maxLength: 80, description: "给人看的名字，例如「达人」「合作」" }),
   description: Type.Optional(Type.String({ maxLength: 500, description: "这个类型的业务说明；不传就用初稿，之后改写" })),
   synonyms: Type.Optional(Type.Array(Type.String({ maxLength: 40 }), { maxItems: 10 })),
-  columns: Type.Optional(Type.Array(columnParam, { maxItems: 120, description: "改属性名、标题、说明，或跳过某列；不传按初稿" })),
+  columns: Type.Optional(
+    Type.Array(columnParam, {
+      maxItems: 120,
+      description: "改属性名、标题、说明，或跳过某列；不传按初稿。Declare in the first call what you can see from the headers and values: role, periodGrain, currency, blankTokens, boolMap, and an English snake_case name for headers not written in Latin letters. The server checks each declaration against the values and refuses ones that do not fit.",
+    }),
+  ),
+  kind: Type.Optional(Type.Union(TYPE_KINDS.map((k) => Type.Literal(k)), { description: "entity = each row is something that lasts (a store, a customer); event = each row happened at a time (an order, a post). Declare the time column with columns[].role = event_time." })),
+  totalRows: Type.Optional(Type.Array(Type.Integer({ minimum: 1 }), { maxItems: 20, description: "1-based data row numbers that are totals/subtotals (header not counted), when the file has them; the server checks their numbers add up." })),
   primaryKey: Type.Optional(Type.Array(Type.String(), { minItems: 1, maxItems: 3, description: "用哪几列区分每一条（列名）；不传按画像选" })),
   linkTo: Type.Optional(Type.Array(Type.String(), { maxItems: 20, description: "只和这些类型找关系：类型名、标题，或这个对话里刚 propose 过的文件（附件 id / 文件名，还没保存进草稿也行）；不传 = 本体里全部团队维护的类型和这个对话刚长出的类型" })),
   allowFewRows: Type.Optional(Type.Boolean({ description: "表格不到 3 行时默认不单独建类型；用户确认要单独建时传 true" })),
@@ -227,10 +250,14 @@ async function propose(p: Static<typeof proposeParams>, t: ToolContext, context:
       if (e instanceof ApiError && e.status === 404) fail(404, "找不到文件「{file}」：用 list_import_files 看看本会话的附件和资产库里的表格", { file: p.file });
       throw e;
     }
+    // 列的声明（WP11）：先按值核对（列在表里、角色 / 周期 / 币种在枚举里、编号唯一、时间读得成日期、空值与是否写法在这一列出现过、合计行加得起来），不对就退回
+    const tableData = { columns: f.columns, rows: f.rows };
+    refuseDeclared([...columnDeclErrors(tableData, p.columns), ...totalRowErrors(tableData, p.totalRows, Object.fromEntries(f.columns.map((c) => [c, columnDecimal(f.rows.map((r) => r[c])).decimal])))]);
     // 个人信息列：决策服务按表头 + 形状判（只升不降，和列名规则、columns[].pii 取更严的）；没答的列标未判定
     const declared = Object.fromEntries((p.columns ?? []).filter((c) => c.pii).map((c) => [c.column, c.pii]));
-    const pii = await tablePii({ ctx: t.ctx, runId: t.runId, signal: context.abortSignal }, { columns: f.columns, rows: f.rows }, declared);
-    const g = growType({ ...common, table: { columns: f.columns, rows: f.rows }, sourceLabel: f.name, origin: "native", pii });
+    const pii = await tablePii({ ctx: t.ctx, runId: t.runId, signal: context.abortSignal }, tableData, declared);
+    const region = regionOfTimezone(data.settings?.timezone);
+    const g = growType({ ...common, table: tableData, sourceLabel: f.name, origin: "native", pii, ...(p.kind ? { kind: p.kind } : {}), ...(p.totalRows?.length ? { totalRows: p.totalRows } : {}), ...(region ? { region } : {}) });
     // 公共本体里已经有别的业务、这份数据又和它们对不上：新业务先建场景（走查 9 阻断 2）
     if (data.layer === "core" && !p.intoCore) {
       const others = otherBusinessTypes(draft, t.sessionId);
@@ -296,12 +323,13 @@ async function propose(p: Static<typeof proposeParams>, t: ToolContext, context:
     // 记下：画像（只有统计）、文件与列 → 属性的对应（发布后接着导入）
     await writeBuildMeta(t.ctx, a.id, (d) => {
       const raw = (d.build as Record<string, unknown> | undefined) ?? {};
-      const imports = [...scratchImportsOf(raw).filter((x) => x.type !== typeName), { type: typeName, title: p.title.trim(), file: p.file!, fileName: f.name, ...(sheet ? { sheet } : {}), mapping: g.mapping, at: Date.now(), sessionId: t.sessionId }].slice(-20);
-      return { build: { ...raw, scratch: { ...((raw.scratch as Record<string, unknown>) ?? {}), imports, proposed: withProposed(raw, g.type) } }, profiles: { ...(d.profiles ?? {}), [`file:${f.name}`]: storedProfile(profileTable({ columns: f.columns, rows: f.rows }, { pii }), `file:${f.name}`) as unknown as Record<string, unknown> } };
+      const imports = [...scratchImportsOf(raw).filter((x) => x.type !== typeName), { type: typeName, title: p.title.trim(), file: p.file!, fileName: f.name, ...(sheet ? { sheet } : {}), mapping: g.mapping, ...(Object.keys(g.columnRules).length ? { columnRules: g.columnRules } : {}), at: Date.now(), sessionId: t.sessionId }].slice(-20);
+      const scratch = (raw.scratch as Record<string, unknown>) ?? {};
+      return { build: { ...raw, scratch: { ...scratch, imports, proposed: withProposed(raw, g.type), periods: withPeriods(scratch.periods, typeName, g.periodProps) } }, profiles: { ...(d.profiles ?? {}), [`file:${f.name}`]: storedProfile(g.profile, `file:${f.name}`) as unknown as Record<string, unknown> } };
     });
     return resultOf(g, say, {
       file: { id: p.file, name: f.name, rows: f.total, ...(sheet ? { sheet } : {}) },
-      importArgs: { file: p.file, type: typeName, mapping: g.mapping, ...(sheet ? { sheet } : {}) },
+      importArgs: { file: p.file, type: typeName, mapping: g.mapping, ...(sheet ? { sheet } : {}), ...(Object.keys(g.columnRules).length ? { columnRules: g.columnRules } : {}) },
       ...(g.period ? { period: g.period } : {}),
       ...(data.layer === "scenario" ? { ontology: { id: a.id, name: a.name, layer: "scenario" } } : {}),
       next: zh(
@@ -355,6 +383,14 @@ async function propose(p: Static<typeof proposeParams>, t: ToolContext, context:
   });
 }
 
+/** 记下这次提议的类型里声明了 periodGrain 的属性（类型 → 属性 → 周期；保存时 periodRenameText 核对改名没丢周期） */
+function withPeriods(prev: unknown, type: string, props: Record<string, string>): Record<string, Record<string, string>> {
+  const all = { ...((prev && typeof prev === "object" ? prev : {}) as Record<string, Record<string, string>>) };
+  delete all[type];
+  if (Object.keys(props).length) all[type] = props;
+  return Object.fromEntries(Object.entries(all).slice(-20));
+}
+
 /** 记下这次提议的类型（最多 20 个，按类型名覆盖）：模型改写 changes 丢了 titleProperty 等字段时，save_ontology 按它补全 */
 function withProposed(raw: Record<string, unknown>, type: ObjectTypeDef): Record<string, ObjectTypeDef> {
   const prev = proposedTypesOf(raw);
@@ -386,6 +422,9 @@ function resultOf(g: ReturnType<typeof growType>, say: (n: BuildNote) => string,
     skipped: g.skipped.map((x) => ({ column: x.column, why: say(x.why) })),
     links: g.links.map((l) => ({ column: l.column, to: l.to, toTitle: l.toTitle, coverage: l.coverage, matched: l.matched, rows: l.rows, proposed: !!l.link, why: say(l.why) })),
     ...(g.mappingProblems.length ? { mappingProblems: g.mappingProblems.map((x) => say(x.note)) } : {}),
+    // 每一列按什么认的（WP11）：declared = 你声明、核对过的；values = 按值的特征认的；没有 role 的列没认出角色（不按列名猜）
+    columnRoles: g.profile.columns.filter((c) => c.role).map((c) => ({ column: c.column, role: c.role, by: c.roleBy })),
+    ...(g.unnamed.length ? { unnamed: zh("{cols} 的属性名用了 field_N：带 columns[].name（英文小写下划线）再调一次，或在交给 save_ontology 之前改掉", { cols: g.unnamed.map((c) => `「${c}」`).join("") }) } : {}),
     notes: g.notes.map(say),
     personalInfo: g.properties.filter((x) => x.pii).map((x) => ({ column: x.column, property: x.property, level: x.pii })),
     ...(g.tooFew ? { tooFew: g.tooFew } : {}),

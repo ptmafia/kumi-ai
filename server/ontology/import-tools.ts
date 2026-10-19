@@ -13,7 +13,7 @@ import { ApiError, fail, resource, type Context } from "../store";
 import { interpolate, msg, type Params } from "../../shared/i18n/index.ts";
 import type { AgentConfig } from "../../shared/types.ts";
 import type { PreviewView } from "../../shared/cards/types.ts";
-import type { ImportFileRef, ImportMapping } from "../../shared/ontology/import.ts";
+import type { ColumnRules, ImportFileRef, ImportMapping } from "../../shared/ontology/import.ts";
 import { noteText, type BuildNote } from "../../shared/ontology/build/profile.ts";
 import { repo } from "../db/data-source.ts";
 import { CallRefused } from "../engine/approval.ts";
@@ -101,11 +101,24 @@ const mappingParam = Type.Record(Type.String(), Type.Union([Type.String(), Type.
 const numberFormatsParam = Type.Record(Type.String(), Type.Union([Type.Literal("."), Type.Literal(",")]), {
   description: "列名 → 小数点（「.」或「,」）。只在 problems 里有 number_format 时按用户的回答传",
 });
+/** 每列的声明（WP11，审计 #120 #121 #126）：服务端核对写法在这一列出现过、目标是选项 */
+const columnRulesParam = Type.Record(
+  Type.String(),
+  Type.Object({
+    blankTokens: Type.Optional(Type.Array(Type.String(), { maxItems: 20, description: "Exact texts in this column that mean 'no value' (e.g. 없음, k.A., ninguno); each must occur in the column." })),
+    boolMap: Type.Optional(Type.Object({ true: Type.Array(Type.String(), { maxItems: 10 }), false: Type.Array(Type.String(), { maxItems: 10 }) }, { description: "For a yes/no column: the exact texts meaning true and false (e.g. {\"true\":[\"Sí\"],\"false\":[\"No\"]})." })),
+    optionMap: Type.Optional(Type.Record(Type.String(), Type.String(), { description: "For a column mapped to a select property: raw value → option value (e.g. {\"페이스북\":\"meta\"}); targets must be options of that property." })),
+  }),
+  { description: "Column name → how to read its cells. Only when the preview shows values that do not match (placeholders, yes/no words, channel names in another language)." },
+);
 const listParams = Type.Object({});
-const previewParams = Type.Object({ file: fileParam, type: typeParam, mapping: Type.Optional(mappingParam), sheet: Type.Optional(Type.String({ description: "Excel 的工作表名（不传是第一个）" })), numberFormats: Type.Optional(numberFormatsParam) });
-const importParams = Type.Object({ file: fileParam, type: typeParam, mapping: mappingParam, sheet: Type.Optional(Type.String()), numberFormats: Type.Optional(numberFormatsParam) });
-/** 参数里的 numberFormats（有才带） */
-const formatsOf = (a: { numberFormats?: Record<string, "." | ","> }) => (a.numberFormats && Object.keys(a.numberFormats).length ? { numberFormats: a.numberFormats } : {});
+const previewParams = Type.Object({ file: fileParam, type: typeParam, mapping: Type.Optional(mappingParam), sheet: Type.Optional(Type.String({ description: "Excel 的工作表名（不传是第一个）" })), numberFormats: Type.Optional(numberFormatsParam), columnRules: Type.Optional(columnRulesParam) });
+const importParams = Type.Object({ file: fileParam, type: typeParam, mapping: mappingParam, sheet: Type.Optional(Type.String()), numberFormats: Type.Optional(numberFormatsParam), columnRules: Type.Optional(columnRulesParam) });
+/** 参数里的 numberFormats、columnRules（有才带） */
+const formatsOf = (a: { numberFormats?: Record<string, "." | ",">; columnRules?: ColumnRules }) => ({
+  ...(a.numberFormats && Object.keys(a.numberFormats).length ? { numberFormats: a.numberFormats } : {}),
+  ...(a.columnRules && Object.keys(a.columnRules).length ? { columnRules: a.columnRules } : {}),
+});
 type PreviewArgs = Static<typeof previewParams>;
 type ImportArgs = Static<typeof importParams>;
 
@@ -122,7 +135,7 @@ function maskedNote(cols: { column: string; level: string }[]): string {
 }
 
 /** 预览给模型看的精简版：映射、问题、前 10 行、计数、错误前 10 条、个人信息 */
-function previewForModel(p: ImportPreview, args: { file: string; type: string; sheet?: string; numberFormats?: Record<string, "." | ","> }) {
+function previewForModel(p: ImportPreview, args: { file: string; type: string; sheet?: string; numberFormats?: Record<string, "." | ",">; columnRules?: ColumnRules }) {
   const props = new Map(p.type.properties.map((x) => [x.name, x]));
   return {
     file: { id: args.file, name: p.file.name, rows: p.file.rows, columns: p.file.columns, ...(p.file.sheet ? { sheet: p.file.sheet } : {}), ...(p.file.sheets ? { sheets: p.file.sheets } : {}) },
@@ -197,6 +210,7 @@ function importPreviewView(p: ImportPreview, args: ImportArgs, owner: boolean): 
       sheet: { type: "string" },
       mapping: { type: "object", properties: Object.fromEntries(columns.map((c) => [c, { anyOf: [{ type: "null" }, { type: "string", oneOf }] }])), additionalProperties: false },
       numberFormats: { type: "object", additionalProperties: { type: "string", enum: [".", ","] } },
+      columnRules: { type: "object" },
     },
     required: ["file", "type", "mapping"],
     additionalProperties: false,

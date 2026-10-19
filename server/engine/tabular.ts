@@ -233,6 +233,60 @@ function columnIndex(ref: string): number {
   return n - 1;
 }
 
+// ---------------------------------------------------------------- 日期格式（numFmt）
+
+/** 内置的日期 / 时间格式编号（ECMA-376 18.8.30；27–36、50–58 是东亚版本的日期格式） */
+const BUILTIN_DATE_FMTS = new Set([14, 15, 16, 17, 18, 19, 20, 21, 22, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 45, 46, 47, 50, 51, 52, 53, 54, 55, 56, 57, 58]);
+const BUILTIN_TIME_FMTS = new Set([18, 19, 20, 21, 45, 46, 47]);
+
+/**
+ * 自定义格式（「yyyy/mm/dd」「[$-ko-KR]yyyy"년" m"월" d"일"」）是不是日期：去掉引号里的文字、转义、[…] 里的区域与颜色后，
+ * 有年 / 日，或者有月却没有时分秒（「mm:ss」里的 m 是分）。time：带时刻
+ */
+export function dateFormatKind(code: string): "date" | "datetime" | "time" | null {
+  const c = code.replace(/"[^"]*"/g, "").replace(/\\./g, "").replace(/\[[^\]]*\]/g, "").replace(/_.|\*./g, "");
+  const s = c.split(";")[0];
+  if (/general/i.test(s)) return null;
+  const date = /[yd]/i.test(s) || (/m/i.test(s) && !/[hs]/i.test(s));
+  const time = /[hs]/i.test(s);
+  return date && time ? "datetime" : date ? "date" : time ? "time" : null;
+}
+
+/** 样式（cellXfs 的序号）→ 日期 / 日期时间；不是日期格式的不在里面 */
+function dateStyles(stylesXml: string): Map<number, "date" | "datetime"> {
+  const custom = new Map<number, string>();
+  eachOpenTag(stylesXml, "numFmt", (t) => {
+    const id = Number(/\bnumFmtId="(\d+)"/.exec(t)?.[1]);
+    const code = /\bformatCode="([^"]*)"/.exec(t)?.[1];
+    if (Number.isFinite(id) && code !== undefined) custom.set(id, unxml(code));
+  });
+  const out = new Map<number, "date" | "datetime">();
+  let xfs = "";
+  eachElement(stylesXml, "cellXfs", (_, inner) => (xfs ||= inner));
+  let i = 0;
+  eachOpenTag(xfs, "xf", (t) => {
+    const id = Number(/\bnumFmtId="(\d+)"/.exec(t)?.[1] ?? 0);
+    const code = custom.get(id);
+    const kind = code !== undefined ? dateFormatKind(code) : BUILTIN_DATE_FMTS.has(id) ? (BUILTIN_TIME_FMTS.has(id) ? "datetime" : "date") : null;
+    if (kind === "date" || kind === "datetime") out.set(i, kind);
+    i++;
+  });
+  return out;
+}
+
+const pad2 = (n: number) => String(n).padStart(2, "0");
+/** 日期序号 → 「YYYY-MM-DD」或「YYYY-MM-DD HH:MM[:SS]」（1904 日期系统多 1462 天） */
+function serialText(n: number, kind: "date" | "datetime", date1904: boolean): string | null {
+  if (!Number.isFinite(n) || n < 1 || n > 2958465) return null;
+  const days = Math.floor(n) + (date1904 ? 1462 : 0);
+  const d = new Date(Math.round((days - 25569) * 86400000));
+  const ymd = d.toISOString().slice(0, 10);
+  const secs = Math.round((n - Math.floor(n)) * 86400);
+  if (kind === "date" && !secs) return ymd;
+  const hms = `${pad2(Math.floor(secs / 3600) % 24)}:${pad2(Math.floor((secs % 3600) / 60))}`;
+  return `${ymd} ${hms}${secs % 60 ? `:${pad2(secs % 60)}` : ""}`;
+}
+
 /** 只解压要读的部分（xl/ 下的 .xml 与 .rels），条目数与解压后大小都限量；超了报「文件太大或格式异常」 */
 const XLSX_PART = (f: { name: string }) => f.name.startsWith("xl/") && (f.name.endsWith(".xml") || f.name.endsWith(".rels"));
 
@@ -253,6 +307,9 @@ export function parseXlsx(bytes: Uint8Array, sheet?: string, o: { timeoutMs?: nu
   const xml = read(path);
   const shared: string[] = [];
   eachElement(read("xl/sharedStrings.xml"), "si", (_, inner) => shared.push(textRuns(inner)), tick);
+  // 设了日期格式的数字格子（Excel 里的日期本质是序号 45566）：按格式转成日期文字，不看列名（审计 #85）
+  const dates = dateStyles(read("xl/styles.xml"));
+  const date1904 = /\bdate1904="(?:1|true)"/.test(workbook);
   const matrix: Cell[][] = [];
   eachElement(
     xml,
@@ -270,7 +327,11 @@ export function parseXlsx(bytes: Uint8Array, sheet?: string, o: { timeoutMs?: nu
         else if (type === "inlineStr") value = textRuns(inner);
         else if (type === "b") value = v === "1";
         else if (type === "str" || type === "e") value = v !== undefined ? unxml(v) : null;
-        else value = v !== undefined ? cellValue(unxml(v)) : null;
+        else {
+          value = v !== undefined ? cellValue(unxml(v)) : null;
+          const style = dates.size ? dates.get(Number(/\bs="(\d+)"/.exec(attrs)?.[1] ?? -1)) : undefined;
+          if (style && typeof value === "number") value = serialText(value, style, date1904) ?? value;
+        }
         while (row.length < idx) row.push(null);
         row[idx] = typeof value === "string" ? (value.trim() === "" ? null : value) : value;
       });

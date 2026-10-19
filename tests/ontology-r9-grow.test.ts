@@ -64,11 +64,13 @@ test("计数列不认成金额：成交单数是数字，成交金额、活动�
   assert.equal(props(grow("communities.csv", "community", "社群"))["本周下单数"].type, "number");
 });
 
-test("没有日期列、列名带「本周」：提示加一个周期日期（按周存），有日期列的不提示", () => {
-  const g = grow("communities.csv", "community", "社群");
+test("没有日期列、声明了 periodGrain 的列（「本周发言数」）：提示加一个周期日期（按周存），有日期列的不提示（WP11：不按周期词认，审计 #66）", () => {
+  const g = growType({ table: csv("communities.csv"), name: "community", title: "社群", sourceLabel: "communities.csv", locale: "zh", currency: "CNY", columns: [{ column: "本周发言数", periodGrain: "week" }, { column: "本周下单数", periodGrain: "week" }] });
   assert.equal(g.kind.kind, "entity");
   assert.deepEqual(g.period, { columns: ["本周发言数", "本周下单数"], grain: "week" });
   assert.ok(g.notes.some((n) => /覆盖上一次的数/.test(n.message)));
+  assert.deepEqual(Object.values(g.periodProps), ["week", "week"]);
+  assert.equal(grow("communities.csv", "community", "社群").period, undefined, "没声明不按列名猜");
   assert.equal(grow("store-events.csv", "store_event", "门店活动").period, undefined);
   assert.equal(grow("stores.csv", "store", "门店").period, undefined);
 });

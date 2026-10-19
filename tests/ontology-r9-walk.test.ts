@@ -368,7 +368,7 @@ test("C 私域社群：「本周」列没有日期要提示；数据没导入不
   const groups = await upload(sC, "走查9-社群.csv", csv("communities.csv"));
   steps = [
     () => call("c_scn", "create_scenario", { name: "私域社群", slug: "community", description: "哪个群的下单转化最好" }),
-    () => call("c_grow", "propose_type_from_data", { file: groups, name: "group", title: "社群" }),
+    () => call("c_grow", "propose_type_from_data", { file: groups, name: "group", title: "社群", columns: [{ column: "本周发言数", periodGrain: "week" }, { column: "本周下单数", periodGrain: "week" }] }),
     (r) => call("c_save", "save_ontology", { changes: r.c_grow.changes }),
     () =>
       call("c_ask", "ask_user", {

@@ -5,7 +5,10 @@
  * - 列的画像、类型、个人信息复用 M2-3 的 profileTable；生成的映射再用 suggestColumnMapping / checkMapping 核一遍；
  * - 关系用 M2-3 的 scoreLinks 算覆盖率（这一列的值能对上对方主键的比例），够 50% 才提关系；
  * - 来源样本按 JSON Pointer 路径摊平（profile.ts 的 flattenRecord），map 就是路径；分页按响应里的字段名和动作参数名给建议。
- * 名字（属性名）只按一张常用词表和英文列名给初稿，搭建模式可以用 columns 改名、改标题、跳过；说明是初稿，助手按业务改写。
+ * 名字（属性名）只按一张常用词表和拉丁字母列名给初稿，搭建模式可以用 columns 改名、改标题、跳过；说明是初稿，助手按业务改写。
+ * 列的含义不按列名猜（WP11）：编号按值的特征认（不重复、等长的整数，带前导 0 的数字），发生时间、某一周期的数、币种、空值写法、
+ * 是 / 否写法由模型在 columns[] 里声明（role / periodGrain / currency / blankTokens / boolMap），服务端先按值核对（column-decl.ts）；
+ * 两个日期列逐行「前 ≤ 后」是起止时间（不当发生时间）。只有「每一条的名字」保留中英日列名的快路（TITLE_LIKE），声明 role:"title" 优先。
  * 按出现频次与非空率定结构（Semantica 调研建议 5）：上传的表格少于 GROW_MIN_ROWS 行不单独建类型（不给变更，除非 allowFewRows）；
  * 团队维护类型的列全有值设必填、≥ 95% 只建议必填（设了必填，空着的那几行导入会被拒）；< 50% 设可选、说明里写明，不当名字、时间、关系用。
  * 说明文字按 locale 写进定义（定义里的说明是给人看的内容）。
@@ -21,7 +24,10 @@ import { AUTO_KEY, ONTO_NAME, emptyDef, type ChangeOp, type LinkDef, type Object
 import { flattenRecord, kindWord, noteText, normalizeHeader, profileTable, type BuildNote, type ColumnProfile, type TableProfile } from "./profile.ts";
 import { checkMapping, suggestColumnMapping, type MappingProblem } from "./column-map.ts";
 import { scoreLinks, LOW_COVERAGE } from "./links-score.ts";
-import { isBlankCell, type Cell } from "./values.ts";
+import { isBlankCell, parseDateLike, type Cell } from "./values.ts";
+import { declaredForProfile, rulesOfDecls, type ColumnRules } from "./column-decl.ts";
+import type { ColumnRole, PeriodGrain, TypeKind } from "../../declared/types.ts";
+import type { BoolMap } from "./values.ts";
 import { pinyin } from "pinyin-pro";
 
 export type GrowColumn = {
@@ -32,6 +38,16 @@ export type GrowColumn = {
   skip?: boolean;
   /** 模型声明这一列是不是个人信息（只升不降：和规则、决策服务取更严的） */
   pii?: DeclaredPiiLevel;
+  /** 列的角色（WP11；服务端已按值核对）：identifier / title / event_time / measure / dimension */
+  role?: ColumnRole;
+  /** 这一列是某一个周期的数（「本周发言数」）：周期多长 */
+  periodGrain?: PeriodGrain;
+  /** 金额的币种（ISO 4217） */
+  currency?: string;
+  /** 这一列里当「没填」的写法 */
+  blankTokens?: string[];
+  /** 是 / 否各是哪几个写法 */
+  boolMap?: BoolMap;
 };
 
 /** 可以对上的已有类型：它的主键（只支持单个属性）和主键的值 */
@@ -67,6 +83,12 @@ export type GrowInput = {
   allowFewRows?: boolean;
   /** 决策服务判的档位（列名 → 档位，server/ontology/pii-columns.ts）；和列名规则、columns[].pii 取更严的 */
   pii?: Record<string, ColumnPii>;
+  /** 模型声明：每一行是长期存在的东西（entity）还是发生过的一件事（event）；不声明按结构定 */
+  kind?: TypeKind;
+  /** 模型声明的合计行（数据行号，从 1 开始，已经核对过） */
+  totalRows?: number[];
+  /** 工作空间所在地区（ISO 两位）：分不清日月顺序的日期按它读，电话按它先认 */
+  region?: string;
 };
 
 /** 上传的表格少于几行不单独建类型 */
@@ -97,17 +119,23 @@ export type GrowResult = {
   changes: ChangeOp[];
   /** 来源样本按新映射取出的值（个人信息已打码；验证映射用，只在会话里） */
   mapped: Record<string, unknown>[];
+  /** 导入时逐格用的声明（blankTokens / boolMap），发布后导入时原样带上 */
+  columnRules: ColumnRules;
+  /** 声明了 periodGrain 的属性：属性名 → 周期（保存时核对改名有没有丢掉周期） */
+  periodProps: Record<string, PeriodGrain>;
+  /** 属性名没有可用的拉丁字母、用了 field_N 的列 */
+  unnamed: string[];
   profile: TableProfile;
   notes: BuildNote[];
   /**
-   * 列名带「本周 / 本月」这类周期词、却没有日期列（真实模型走查 9：「本周发言数」长成了长期存在的东西，下周上传会覆盖）：
+   * 声明了 periodGrain 的列（某一个周期的数）、却没有日期列（真实模型走查 9：「本周发言数」长成了长期存在的东西，下周上传会覆盖）：
    * 要问用户加不加一个周期日期（每次上传填这周一 / 这个月 1 号），按周期一条一条存。
    */
   period?: {
     columns: string[];
     grain: "day" | "week" | "month";
     /**
-     * 表里有日期列（每行是一件事，例如一篇内容的发布日期），列名却带「本周 / 本月」（真实模型走查 10：「本周新增关注」被模型直接改名成「新增关注」）：
+     * 表里有日期列（每行是一件事，例如一篇内容的发布日期），这一列却是某一周期的数（真实模型走查 10：「本周新增关注」被模型直接改名成「新增关注」）：
      * 这一列是哪个周期的数（发布那一周、还是上传时的这一周）要问用户，不能静默改名。值是那个日期列的列名。
      */
     dated?: string;
@@ -197,12 +225,23 @@ function nameGuess(column: string): string | null {
   const n = normalizeHeader(column);
   const hit = WORD_MAP.get(n);
   if (hit) return hit;
-  const ascii = slug(column);
-  if (ascii && /[a-z]/.test(ascii) && !/[^\x00-\x7f]/.test(column.normalize("NFKC"))) return ascii;
+  // 拉丁字母（带重音的也算：Fecha de publicación → fecha_de_publicacion、Mã đơn hàng → ma_don_hang，审计 #152）
+  const latin = latinOf(column);
+  const ascii = slug(latin);
+  if (ascii && /[a-z]/.test(ascii) && !/[^\x00-\x7f]/.test(latin)) return ascii;
   if (HAN.test(n)) return segmentName(n);
   for (const [k, v] of WORDS_BY_LEN) if (k.length >= 2 && n.includes(k)) return v;
   return ascii && /^[a-z]/.test(ascii) ? ascii : null;
 }
+
+/** 拉丁字母去掉重音（大小写保留，给 slug 拆驼峰）；别的文字原样 */
+const latinOf = (s: string) =>
+  s
+    .normalize("NFKC")
+    .replace(/[ßđĐøØłŁæÆœŒıħþ]/g, (c) => ({ ß: "ss", đ: "d", Đ: "D", ø: "o", Ø: "O", ł: "l", Ł: "L", æ: "ae", Æ: "AE", œ: "oe", Œ: "OE", ı: "i", ħ: "h", þ: "th" })[c] ?? c)
+    .normalize("NFD")
+    .replace(/(\p{Script=Latin})\p{M}+/gu, "$1")
+    .normalize("NFC");
 
 const slug = (s: string) =>
   s
@@ -279,10 +318,10 @@ export function envelopeOf(data: unknown, items: string): Record<string, string>
 
 // ---------------------------------------------------------------- 长出类型
 
-const ID_LIKE = /(^id$|_id$|编号|号$|番号|code$|账号|handle|^no\.?$)/i;
+// i18n-ignore：「每一条的名字」的快路（中英日列名，审计 #153 保留）；声明 role:"title" 优先
 const TITLE_LIKE = /(名称|昵称|名字|标题|名前|タイトル|^name$|_name$|title|nickname|handle)/i;
-const EVENT_DATE = /(发布|发生|下单|创建|成交|投稿|^日期$|^日付$|^date$|时间$|published|created|occurred|posted|_at$|date$)/i;
-const NOT_EVENT_DATE = /(开始|结束|start|end|生日|birth|到期|expire)/i;
+/** 接口字段名里的发生时间（created_at、publishedAt）：只用于平台样本的 JSON Pointer 路径 */
+const MACHINE_TIME = /^[a-z0-9_]*_at$|^[a-z][a-zA-Z0-9]*At$/;
 const DATE_TYPES = new Set<PropertyType>(["date", "datetime"]);
 const pct = (r: number) => `${Math.round(r * 1000) / 10}%`;
 
@@ -320,7 +359,8 @@ export function growType(input: GrowInput): GrowResult {
   // 个人信息：决策服务 ∪ 模型声明（画像里再和规则取更严的，只升不降）
   const pii: Record<string, ColumnPii> = { ...(input.pii ?? {}) };
   for (const c of input.columns ?? []) if (isDeclaredPii(c.pii)) pii[c.column] = maxPii(pii[c.column], c.pii);
-  const profile = profileTable(table, { samples: 3, typeName: input.name, ...(Object.keys(pii).length ? { pii } : {}) });
+  const declared = declaredForProfile(input.columns);
+  const profile = profileTable(table, { samples: 3, typeName: input.name, ...(Object.keys(pii).length ? { pii } : {}), ...(Object.keys(declared).length ? { declared } : {}), ...(input.totalRows?.length ? { totalRows: input.totalRows } : {}), ...(input.region ? { region: input.region } : {}) });
   const skipped: GrowResult["skipped"] = [];
   const notes: BuildNote[] = [...profile.notes];
   for (const a of fromRecords?.arrays ?? []) notes.push({ message: msg("「{column}」是一组值（列表），先不放进来；要用的话告诉我取哪一个"), params: { column: a } });
@@ -328,12 +368,14 @@ export function growType(input: GrowInput): GrowResult {
   // 1. 要放进来的列
   const kept: { col: ColumnProfile; name: string; title: string }[] = [];
   const taken = new Set<string>();
+  const unnamed: string[] = [];
   profile.columns.forEach((col, i) => {
     const ov = overrides.get(col.column);
     if (ov?.skip) return skipped.push({ column: col.column, why: { message: msg("按你的要求没放进来") } });
     if (col.kind === "empty") return skipped.push({ column: col.column, why: { message: msg("「{column}」全是空的，没放进来"), params: { column: col.column } } });
     if (col.pii?.level === "sensitive") return skipped.push({ column: col.column, why: { message: msg("「{column}」看起来是健康、宗教等敏感信息，本体不能存，没放进来"), params: { column: col.column } } });
     let name = ov?.name && ONTO_NAME.test(ov.name) ? ov.name : propertyNameOf(col.column, i);
+    if (!ov?.name && /^field_\d+$/.test(name)) unnamed.push(col.column);
     for (let k = 2; taken.has(name); k++) name = `${name.slice(0, 37)}_${k}`;
     taken.add(name);
     const title = ov?.title?.trim() || (col.column.startsWith("/") ? col.column.split("/").filter(Boolean).pop()! : col.column).slice(0, 80);
@@ -382,10 +424,13 @@ export function growType(input: GrowInput): GrowResult {
 
   // 3. 主键
   const colOf = (c: string) => byColumn.get(c) ?? kept.find((k) => k.name === c || k.col.column === c);
-  const keyable = (k: (typeof kept)[number]) => present(k) && !k.col.pii && !["currency", "percent", "boolean"].includes(k.col.kind) && (k.col.kind !== "number" || ID_LIKE.test(k.col.column) || linkCols.has(k.col.column));
+  // 编号：声明的 identifier，或按值的特征认出的（不重复、等长的整数，带前导 0 的数字；审计 #34，不看列名）
+  const isCode = (k: (typeof kept)[number]) => k.col.role === "identifier";
+  const isTitle = (k: (typeof kept)[number]) => (k.col.role === "title" && k.col.roleBy === "declared") || (k.col.roleBy !== "declared" && TITLE_LIKE.test(k.col.column));
+  const keyable = (k: (typeof kept)[number]) => present(k) && !k.col.pii && !["currency", "percent", "boolean"].includes(k.col.kind) && (k.col.kind !== "number" || linkCols.has(k.col.column)) && !(k.col.role === "measure" && k.col.roleBy === "declared");
   const candidates: GrowResult["primaryKey"]["candidates"] = [];
   const singles = kept.filter((k) => keyable(k) && k.col.unique && !DATE_TYPES.has(k.col.propertyType as PropertyType));
-  singles.sort((a, b) => Number(ID_LIKE.test(b.col.column)) - Number(ID_LIKE.test(a.col.column)) || Number(TITLE_LIKE.test(b.col.column)) - Number(TITLE_LIKE.test(a.col.column)));
+  singles.sort((a, b) => Number(b.col.roleBy === "declared" && isCode(b)) - Number(a.col.roleBy === "declared" && isCode(a)) || Number(isCode(b)) - Number(isCode(a)) || Number(isTitle(b)) - Number(isTitle(a)));
   for (const k of singles.slice(0, 3)) candidates.push({ columns: [k.col.column], why: { message: msg("「{columns}」每一行都不一样、没有空值，用它区分每一条"), params: { columns: k.col.column } } });
   const uniqueTogether = (ks: (typeof kept)[number][]) => {
     const seen = new Set<string>();
@@ -431,10 +476,18 @@ export function growType(input: GrowInput): GrowResult {
     pkCols = kept.filter((k) => present(k) && !k.col.pii).slice(0, 1);
     pkWhy = { message: msg("样本里没有每行都不一样的字段，先用「{columns}」区分；取到更多数据后再核一次"), params: { columns: pkCols.map((k) => k.col.column).join(" + ") || "—" } };
   }
-  // 事件类数据（有「发布日期」「日期」这类发生时间）：区分每一条要带上日期，不然下个月同名的活动会覆盖这一条（真实模型走查 10：
-  // 门店活动的主键是「门店 + 活动名」）。用户指定的不改，只提醒；单独一列编号（活动编号、订单号）本身就能区分，不加
-  const happened = kept.find((k) => DATE_TYPES.has(k.col.propertyType as PropertyType) && !k.col.pii && EVENT_DATE.test(k.col.column) && !NOT_EVENT_DATE.test(k.col.column));
-  const idOnly = pkCols.length === 1 && ID_LIKE.test(pkCols[0].col.column);
+  // 发生时间（审计 #86，不看列名）：声明了 role:"event_time" 的列；没声明时按结构——两个日期列逐行「前 ≤ 后」是起止时间、不是发生时间，
+  // 声明了 kind:"event"、或者没有单独一列能区分每一条时，剩下的第一个日期列是发生时间；声明了 kind:"entity" 就没有发生时间
+  const dateCols = kept.filter((k) => DATE_TYPES.has(k.col.propertyType as PropertyType) && !k.col.pii && !sparse(k));
+  const ranged = rangeColumns(table, dateCols.map((k) => k.col.column));
+  const declaredTime = kept.find((k) => k.col.role === "event_time" && k.col.roleBy === "declared" && DATE_TYPES.has(k.col.propertyType as PropertyType));
+  // 平台样本的字段名（created_at、published_at、postedAt）：接口里的命名约定（机器写法），和用户的语言无关
+  const machineTime = origin === "source" ? dateCols.find((k) => !ranged.has(k.col.column) && MACHINE_TIME.test(k.col.column.split("/").pop() ?? "")) : undefined;
+  const structuralTime = (pkLen: number) => machineTime ?? (input.kind === "event" || pkLen !== 1 ? dateCols.find((k) => !ranged.has(k.col.column)) : undefined);
+  // 事件类数据：区分每一条要带上日期，不然下个月同名的活动会覆盖这一条（真实模型走查 10：门店活动的主键是「门店 + 活动名」）。
+  // 用户指定的不改，只提醒；单独一列编号（活动编号、订单号）本身就能区分，不加
+  const happened = input.kind === "entity" ? undefined : (declaredTime ?? structuralTime(pkCols.length));
+  const idOnly = pkCols.length === 1 && isCode(pkCols[0]);
   if (happened && pkCols.length && !idOnly && !pkCols.includes(happened)) {
     // 单独一列就能区分的（线索的公司名）只提醒：别的类型要按这一列对上它，加了日期就对不上了
     if (asked.length || pkCols.length === 1) notes.push({ message: msg("「{columns}」里没有日期：同一个{title}换个日子再发生会覆盖上一条，建议把「{date}」也加进来区分每一条"), params: { columns: pkCols.map((k) => k.col.column).join(" + "), title: input.title, date: happened.col.column } });
@@ -448,7 +501,8 @@ export function growType(input: GrowInput): GrowResult {
 
   // 4. 标题属性
   const titleCol =
-    kept.find((k) => TITLE_LIKE.test(k.col.column) && !k.col.pii && !sparse(k) && !linkCols.has(k.col.column) && ["text", "url"].includes(k.col.kind)) ??
+    kept.find((k) => k.col.role === "title" && k.col.roleBy === "declared") ??
+    kept.find((k) => isTitle(k) && !k.col.pii && !sparse(k) && !linkCols.has(k.col.column) && ["text", "url"].includes(k.col.kind)) ??
     pkCols.find((k) => k.col.kind === "text") ??
     kept.find((k) => k.col.kind === "text" && !k.col.pii && !sparse(k)) ??
     kept[0];
@@ -470,7 +524,7 @@ export function growType(input: GrowInput): GrowResult {
       p.options = vals.map((v) => ({ value: v }));
     }
     if (type === "currency") {
-      const cur = c.numeric?.currencies[0] ?? (c.unit && /^[A-Z]{3}$/.test(c.unit) ? c.unit : input.currency);
+      const cur = overrides.get(c.column)?.currency ?? c.numeric?.currencies[0] ?? (c.unit && /^[A-Z]{3}$/.test(c.unit) ? c.unit : input.currency);
       if (cur) p.currency = cur;
     }
     const pii = c.pii && c.pii.level !== "sensitive" ? c.pii.level : undefined;
@@ -499,36 +553,28 @@ export function growType(input: GrowInput): GrowResult {
 
   // 6. 事件还是实体
   const dateProps = kept.filter((k) => DATE_TYPES.has(props.find((p) => p.name === k.name)!.type) && !k.col.pii && !sparse(k));
-  const eventDate = dateProps.find((k) => EVENT_DATE.test(k.col.column) && !NOT_EVENT_DATE.test(k.col.column)) ?? (pkCols.length !== 1 ? dateProps.find((k) => !NOT_EVENT_DATE.test(k.col.column)) : undefined);
+  const eventDate = input.kind === "entity" ? undefined : (declaredTime ?? structuralTime(pkCols.length));
   const kind: GrowResult["kind"] = eventDate
     ? { kind: "event", timeProperty: eventDate.name, why: { message: msg("有日期列「{column}」：每一条是一件发生过的事，按它算「上个月」这类时间"), params: { column: eventDate.col.column } } }
     : { kind: "entity", why: { message: dateProps.length ? msg("日期列只是起止时间：每一条是一个长期存在的东西") : msg("没有日期列：每一条是一个长期存在的东西") } };
 
-  // 6b. 列名带周期词、没有日期列：每次上传是一个周期的数，提示加一个周期日期（不静默长成长期存在的东西）
-  const PERIOD: [RegExp, "day" | "week" | "month"][] = [
-    [/(本周|这周|上周|当周|每周|週|this week|last week|weekly|今週|先週)/i, "week"],
-    [/(本月|这个月|上月|当月|每月|this month|last month|monthly|今月|先月)/i, "month"],
-    [/(今日|今天|昨日|昨天|当日|每日|today|yesterday|daily|本日)/i, "day"],
-  ];
+  // 6b. 声明了 periodGrain 的列（某一个周期的数，审计 #66）：没有日期列时每次上传会覆盖上一次，提示加一个周期日期；
+  // 有日期列时是哪个周期的数要问用户（不静默改名）
+  const periodCols = kept.filter((k) => overrides.get(k.col.column)?.periodGrain && !DATE_TYPES.has(props.find((p) => p.name === k.name)!.type));
+  const periodProps: Record<string, PeriodGrain> = Object.fromEntries(periodCols.map((k) => [k.name, overrides.get(k.col.column)!.periodGrain!]));
   let period: GrowResult["period"];
-  if (kind.kind === "entity" && !dateProps.length)
-    for (const [re, grain] of PERIOD) {
-      const cols = kept.filter((k) => re.test(k.col.column)).map((k) => k.col.column);
-      if (!cols.length) continue;
+  if (periodCols.length) {
+    const grain = overrides.get(periodCols[0].col.column)!.periodGrain!;
+    const cols = periodCols.filter((k) => overrides.get(k.col.column)!.periodGrain === grain).map((k) => k.col.column);
+    if (!dateProps.length) {
       period = { columns: cols, grain };
       notes.push({ message: msg("「{columns}」是某一个周期的数，表里没有日期：每次上传会覆盖上一次的数。要按周期存的话，加一个日期列（例如每次上传填这个周期第一天的日期）"), params: { columns: cols.join("」「") } });
-      break;
-    }
-  // 有日期列、列名却带周期词：是哪个周期的数要问用户（不静默改名）
-  if (!period && dateProps.length)
-    for (const [re, grain] of PERIOD) {
-      const cols = kept.filter((k) => re.test(k.col.column) && !DATE_TYPES.has(props.find((p) => p.name === k.name)!.type)).map((k) => k.col.column);
-      if (!cols.length) continue;
+    } else {
       const dated = (eventDate ?? dateProps[0]).col.column;
       period = { columns: cols, grain, dated };
       notes.push({ message: msg("「{columns}」是某一个周期的数，每行的日期是「{date}」：这个周期是哪一周 / 哪个月（跟着「{date}」，还是上传时的那一段）要先问清楚"), params: { columns: cols.join("」「"), date: dated } });
-      break;
     }
+  }
 
   // 7. 类型
   const rows = profile.rows;
@@ -606,8 +652,38 @@ export function growType(input: GrowInput): GrowResult {
     ...(tooFew ? { tooFew } : {}),
     changes,
     mapped,
+    columnRules: rulesOfDecls(input.columns),
+    periodProps,
+    unnamed,
     profile,
     notes,
     ...(period ? { period } : {}),
   };
+}
+
+/**
+ * 起止时间的列（审计 #86：「Fecha de inicio / 시작일」不按列名认）：两个日期列，两列都有值的行里前一列总是 ≤ 后一列、至少一行 <，
+ * 并且至少两行——这一对是一段时间的开始和结束，不是「这一条发生的时间」
+ */
+export function rangeColumns(table: { rows: Record<string, Cell>[] }, columns: string[]): Set<string> {
+  const out = new Set<string>();
+  const ymd = (v: Cell | undefined) => (v === null || v === undefined ? null : (parseDateLike(v)?.ymd ?? null));
+  const days = columns.map((c) => table.rows.map((r) => ymd(r[c])));
+  for (let a = 0; a < columns.length; a++)
+    for (let b = 0; b < columns.length; b++) {
+      if (a === b) continue;
+      let both = 0;
+      let less = 0;
+      let bad = false;
+      for (let i = 0; i < table.rows.length && !bad; i++) {
+        const x = days[a][i];
+        const y = days[b][i];
+        if (!x || !y) continue;
+        both++;
+        if (x > y) bad = true;
+        else if (x < y) less++;
+      }
+      if (!bad && both >= 2 && less > 0) (out.add(columns[a]), out.add(columns[b]));
+    }
+  return out;
 }

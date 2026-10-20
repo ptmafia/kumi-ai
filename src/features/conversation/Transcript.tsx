@@ -57,7 +57,7 @@ import type { RunGuard } from "../../../shared/types";
 import { scrollMotion } from "@/lib/motion";
 import type { FastAnswerInfo, FastNextStep } from "../../../shared/fast-answer";
 import { NextSteps } from "./NextSteps";
-import { ConnectOfferBar } from "./ConnectOfferBar";
+import { ConnectOfferBar, OfferIntegrationCards } from "./ConnectOfferBar";
 import type { ConnectOffer } from "../../../shared/connect-first";
 
 // 同一份 runs.guard 给同一个数组：TurnView 是 memo 的，每次渲染新建数组会让所有轮次重渲染
@@ -674,6 +674,15 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
       {v.isLast && !t.running && !v.running && v.canAsk && !v.ended && !!nextSteps.length && <NextSteps steps={nextSteps} onAsk={cb.ask} />}
       {/* 问到没接的平台（乔布斯评审 P1-3）：回答下面两个按钮——「连接 X」替你说「帮我接入 X 的数据」，「上传表格」打开输入框的选文件 */}
       {v.isLast && !t.running && !v.running && v.canAsk && !v.ended && !!v.connectOffers?.length && <ConnectOfferBar offers={v.connectOffers} onAsk={cb.ask} />}
+      {/* 点过「连接 X」、服务端建好 / 复用的集成（这一轮里没有它的集成卡片时）：同一张集成卡片——去连接、接好后替用户接着答（最后一轮、能发消息时） */}
+      {!!v.connectOffers?.length && (
+        <OfferIntegrationCards
+          offers={v.connectOffers}
+          shownIds={cards.map((c) => c.integration.id)}
+          canPublish={canEdit && v.canConfigure}
+          onContinue={v.isLast && !t.running && !v.running && v.canAsk ? cb.ask : undefined}
+        />
+      )}
       {/* 运行结束时仍没发布成功（最后一次发布失败）：最终回答后面一条轻量说明 + 让 Kumi 再试一次；中途失败不出现 */}
       {layout.unresolved.slice(-1).map((s) => (
         <PublishFailedCard

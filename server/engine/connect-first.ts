@@ -102,20 +102,16 @@ async function decide(rec: RunRecord, content: unknown, tools: ReadonlySet<strin
   const kind = platform === "ptengine" ? "mcp" : "integration";
   if (!buildKindsFor(rec.ctx.role).includes(kind)) return null;
   // 这个平台在空间里没有可用的集成：没有集成，或者只有草稿 / 没连上 / 授权失效的（r13）
-  const { platformSources, platformCandidates } = await import("../ontology/packs/sources.ts");
+  const { platformSources } = await import("../ontology/packs/sources.ts");
   const [src] = await platformSources(rec.ctx, { platforms: [platform] });
   if (!src) return null;
   const usable = !!src.integration && src.integration.ready && src.integration.connected && !src.integration.missing.length && !src.integration.mismatched.length;
   if (usable) return null;
   let reuse: ConnectPlan["reuse"];
   if (src.integration) {
-    const { byPlatform, integrations } = await platformCandidates(rec.ctx);
-    const cands = byPlatform[platform];
-    // 能直接连的（动作齐、写法对）优先；同样的取最近改过的
-    const at = (id: string) => Number((integrations.get(id) as { updatedAt?: unknown } | undefined)?.updatedAt ?? 0);
-    const pick = [...cands].sort((a, b) => Number(a.missing.length + a.mismatched.length > 0) - Number(b.missing.length + b.mismatched.length > 0) || at(b.id) - at(a.id))[0];
-    if (!pick) return null;
-    const integ = integrations.get(pick.id)!;
+    const found = await reusableIntegration(rec.ctx, platform);
+    if (!found) return null;
+    const { pick, integ } = found;
     let reauth = false;
     let probe: string | null = null;
     if (kind === "integration" && !pick.missing.length && !pick.mismatched.length) {
@@ -144,6 +140,77 @@ async function decide(rec: RunRecord, content: unknown, tools: ReadonlySet<strin
     ctx: rec.ctx,
     sessionId: rec.sessionId,
   };
+}
+
+/** 空间里这个平台可复用的集成：能直接连的（动作齐、写法对）优先；同样的取最近改过的 */
+async function reusableIntegration(ctx: RunRecord["ctx"], platform: StandardPlatform) {
+  const { platformCandidates } = await import("../ontology/packs/sources.ts");
+  const { byPlatform, integrations } = await platformCandidates(ctx);
+  const at = (id: string) => Number((integrations.get(id) as { updatedAt?: unknown } | undefined)?.updatedAt ?? 0);
+  const pick = [...(byPlatform[platform] ?? [])].sort((a, b) => Number(a.missing.length + a.mismatched.length > 0) - Number(b.missing.length + b.mismatched.length > 0) || at(b.id) - at(a.id))[0];
+  const integ = pick ? integrations.get(pick.id) : undefined;
+  return pick && integ ? { pick, integ } : null;
+}
+
+export type ConnectOfferOutcome =
+  | { integration: { id: string; name: string; status: "draft" | "ready"; connected: boolean }; connectUrl: string }
+  | { fallback: "ask"; prompt: string };
+
+/**
+ * 回答下面的「连接 X」（真实复测 r15 第 9 项：按钮替用户发一句话、再等模型 42 秒，才给出「去连接」）：不发消息，服务端直接做先接后答里确定的那两步——
+ * 复用这个平台在空间里的集成（草稿 / 没连上的，同 decide 的挑法），没有就按内置只读模板建（standardIntegration，与 save_integration 免确认卡同一条件：
+ * 模板原样、只读，唯一的卡点是填凭据，乔布斯评审 P1-4）；进入接入模式（目标是它：填好凭据、试调用通过自动发布，server/integrations/auto-publish.ts），
+ * 把集成记到那一轮的「连接 X」上（connect_offer 事件，界面接着在那里挂集成卡片、接好后替用户说「接好了，接着答」）。界面拿到集成就直接打开填凭据的抽屉。
+ * 只认这个会话最近一轮服务端给过、发起人能接入的「连接 X」；没有内置模板的平台（Shopify 要店铺域名、Ptengine 走 MCP 授权、TikTok 这类没有数据包的）
+ * 返回 fallback：界面照旧替用户说那句话，由模型按接入技能接着做
+ */
+export async function connectFromOffer(ctx: RunRecord["ctx"], sessionId: string, platform: string): Promise<ConnectOfferOutcome> {
+  const { fail } = await import("../store.ts");
+  const { buildKindsFor, startBuild, syncRunBuild } = await import("./build-modes.ts");
+  if (!buildKindsFor(ctx.role).includes("integration")) fail(403, "接入数据要编辑者或所有者来做");
+  const { repo } = await import("../db/data-source.ts");
+  const { Events, Runs, Sessions } = await import("../db/entities.ts");
+  // 最近一轮顶层运行（子运行的 parentRunId 有值；老数据里顶层的是 NULL 或空串）
+  const last = (await repo(Runs).find({ where: { workspaceId: ctx.workspaceId, sessionId }, order: { createdAt: "DESC" }, take: 20, select: { id: true, parentRunId: true } })).find((r) => !r.parentRunId);
+  const ev = last ? await repo(Events).find({ where: { workspaceId: ctx.workspaceId, runId: last.id, type: CONNECT_OFFER_EVENT }, order: { id: "DESC" }, take: 1, select: { id: true, data: true } }) : [];
+  let info: ConnectOfferInfo | null = null;
+  try {
+    info = ev[0] ? parseConnectOffer(JSON.parse(String(ev[0].data))) : null;
+  } catch {
+    info = null;
+  }
+  const offer = info?.offers.find((o) => o.key === platform && o.canConnect);
+  if (!info || !offer || !last) fail(409, "这一轮没有「连接 {platform}」", { platform });
+  const std = platform in STANDARD_PLATFORMS && !STANDARD_PLATFORMS[platform as StandardPlatform].transport ? (platform as StandardPlatform) : null;
+  if (!std) return { fallback: "ask", prompt: offer!.prompt };
+  let integ = (await reusableIntegration(ctx, std))?.integ as { id: string; name: string; data: unknown } | undefined;
+  if (!integ) {
+    const def = standardIntegration(std);
+    if (!def) return { fallback: "ask", prompt: offer!.prompt };
+    const { addResource, validateResource } = await import("../store.ts");
+    const { name, ...rest } = def;
+    // 标识被占着（回收站里还留着删掉的那个也算，r15 走查）：依次换 meta-ads-2、-3…（平台按动作认，标识不影响复用与自动发布）
+    for (let n = 1; !integ; n++) {
+      const data = await validateResource(ctx, "integration", { ...rest, slug: n === 1 ? rest.slug : `${rest.slug}-${n}`, status: "draft" });
+      try {
+        integ = (await addResource(ctx, "integration", name, data)) as never;
+      } catch (e) {
+        if (n >= 9 || (e as { status?: number }).status !== 409) throw e;
+      }
+    }
+  }
+  const it = integ!;
+  const build = await startBuild(ctx, sessionId, "integration", { id: it.id, name: it.name });
+  const s = await repo(Sessions).findOne({ where: { id: sessionId, workspaceId: ctx.workspaceId }, select: { id: true, activeRun: true } });
+  if (s?.activeRun) await syncRunBuild(s.activeRun, build);
+  // 那一轮的「连接 X」记上这个集成（重新打开会话也认得：卡片接着跟踪它）
+  const next: ConnectOfferInfo = { ...info!, offers: info!.offers.map((o) => (o.key === platform ? { ...o, integration: { id: it.id, name: it.name } } : o)) };
+  await repo(Events).insert({ workspaceId: ctx.workspaceId, runId: last!.id, type: CONNECT_OFFER_EVENT, data: JSON.stringify(next), createdAt: Date.now() });
+  const { connectionOf } = await import("../integrations/credentials.ts");
+  const conn = await connectionOf(ctx, it as never).catch(() => null);
+  const { integrationConnectUrl } = await import("./tools.ts");
+  const status = (it.data as { status?: string } | null)?.status === "ready" ? "ready" : "draft";
+  return { integration: { id: it.id, name: it.name, status, connected: !!conn?.connected }, connectUrl: integrationConnectUrl(it.id) };
 }
 
 /**

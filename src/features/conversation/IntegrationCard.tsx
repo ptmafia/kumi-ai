@@ -49,7 +49,7 @@ function useLiveConnection(id: string): Connection | null {
 }
 
 /** 打开集成详情：带上当前会话的地址，抽屉里能「回到对话」（走查 8） */
-const openIntegration = (id: string) =>
+export const openIntegration = (id: string) =>
   go({
     name: "connections",
     tab: "integrations",
@@ -188,6 +188,14 @@ export function IntegrationCard({
 
 /** 卡片看到「没接好」的记号（离开对话去连接、回来后卡片重新挂载也认得出是刚接好的） */
 const waitingKey = (id: string) => `kumi.answerFirst.waiting.${id}`;
+/** 卡片还没挂上就去连接了（回答下面的「连接 X」直接打开抽屉，ConnectOfferBar）：先记下「没接好」，回来接好了照样接着答 */
+export function markIntegrationWaiting(id: string): void {
+  try {
+    sessionStorage.setItem(waitingKey(id), "1");
+  } catch {
+    /* 存不了就只认挂载后看到的变化 */
+  }
+}
 
 /**
  * 先答后建在对话里的一半：集成刚接好（看到过没接好，现在已发布 + 已连接）→ 请服务端按默认口径生成公共本体（POST /ontology/answer-first），

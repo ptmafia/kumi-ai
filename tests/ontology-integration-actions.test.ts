@@ -248,7 +248,7 @@ test("缺写动作：能读不能改，下一步让集成构建助手补上写�
     const rt = await runtime();
     const plan = await planAction(ctx, rt, rt.actions.get("pause_campaign")!, { object: metaOid("m5") });
     assert.equal(plan.errors[0].code, "write_action_missing");
-    assert.deepEqual(plan.errors[0].next, { kind: "add_actions", integrationId: metaInt.id, integration: "meta-ads", name: "Meta Ads", platform: "meta", actions: ["update_campaign_status"], write: true });
+    assert.deepEqual(plan.errors[0].next, { kind: "add_actions", integrationId: metaInt.id, integration: "meta-ads", name: "Meta Ads", platform: "meta", actions: ["update_campaign_status"], write: true, actionTitle: "暂停广告活动" });
     const agent = await created("agent", "投放助手 2", { prompt: "x", providerId: provider.id, model: "int-model", memoryEnabled: false, status: "draft", ontology: { ids: [coreId], actions: ACTIONS } });
     script = (i) => (i.toolResults.length === 0 ? { calls: [{ id: "c_m", name: "onto_pause_campaign", args: { object: metaOid("m5") } }] } : { text: "缺写动作" });
     const { sessionId, runId } = await start(agent.id, "停 m5");
@@ -259,6 +259,24 @@ test("缺写动作：能读不能改，下一步让集成构建助手补上写�
     assert.equal(r.isError, true);
     assert.match(textOf(r), /能读，不能改/);
     assert.deepEqual(nextsInResult(textOf(r)).map((n) => n.kind), ["add_actions"]);
+    assert.equal(posts("meta").length, 0);
+    // fix/pause-readonly（r15 第 3、4 项）：下一步带动作的显示名（回答下面「X 现在只能读，还不能暂停广告活动」）；
+    // 给模型的原因不再让它自己写「去补」的下一步（回答下面有「开启写权限」按钮），也不要说已经准备好
+    assert.equal((nextsInResult(textOf(r))[0] as { actionTitle?: string }).actionTitle, "暂停广告活动");
+    assert.doesNotMatch(textOf(r), /同一个对话里就能补/);
+    assert.match(textOf(r), /开启写权限/);
+    // 批量（首页「准备暂停」、对话里 objects 一次调）：以前跳过原因里没有结构化的下一步，按钮出不来
+    script = (i) => (i.toolResults.length === 0 ? { calls: [{ id: "c_b", name: "onto_pause_campaign", args: { objects: [metaOid("m5"), metaOid("m6")] } }] } : { text: "缺写动作" });
+    const b = await start(agent.id, "停 m5 和 m6");
+    const bd = await app.waitRun(b.runId);
+    assert.equal(bd.status, "completed", bd.error);
+    assert.equal(bd.actions.length, 0, "批量也没有确认卡");
+    const br = resultOf(await messagesOf(b.sessionId), "c_b");
+    assert.equal(br.isError, true);
+    assert.deepEqual(
+      nextsInResult(textOf(br)).map((n) => ({ kind: n.kind, write: (n as { write?: boolean }).write, actionTitle: (n as { actionTitle?: string }).actionTitle })),
+      [{ kind: "add_actions", write: true, actionTitle: "暂停广告活动" }],
+    );
     assert.equal(posts("meta").length, 0);
   } finally {
     await updateResource(ctx, metaInt.id, cur.name, cur.data);

@@ -17,7 +17,8 @@ import { getAsset } from "../assets/repo";
 import { loadRuntime } from "./runtime.ts";
 import { scopedName } from "../../shared/ontology/names.ts";
 import type { PreviewView } from "../../shared/cards/types.ts";
-import { interpolate, msg } from "../../shared/i18n/index.ts";
+import { interpolate, msg, type Locale } from "../../shared/i18n/index.ts";
+import { listedCheck, type ListedCheck } from "./action-listed.ts";
 import type { AgentConfig } from "../../shared/types.ts";
 import { repo } from "../db/data-source.ts";
 import { Sessions } from "../db/entities.ts";
@@ -132,6 +133,8 @@ async function previewBatch(tc: ToolContext, rt: OntologyRuntime, a: RuntimeActi
   } catch {
     base = null;
   }
+  // 同名的分得清、不是刚才名单里那个的标出来（真实复测 r15 P0）
+  const listed = await listedOf(tc, rt, first.action.type, bp.ok.map((x) => ({ oid: x.oid, title: x.plan.object?.title ?? x.oid, obj: x.plan.before })));
   const ontologyAction: OntologyActionPreview = {
     name: a.name,
     title: a.title,
@@ -140,19 +143,39 @@ async function previewBatch(tc: ToolContext, rt: OntologyRuntime, a: RuntimeActi
     object: null,
     linksAdded: [],
     linksRemoved: [],
-    warnings: [],
+    warnings: listed.warnings,
     ...(base?.integration ? { integration: base.integration } : {}),
     ...(base?.preconditions ? { preconditions: base.preconditions, props: base.props } : {}),
     ...(base?.forcedNote ? { forcedNote: base.forcedNote } : {}),
     batch: {
       objects: bp.ok.map((x) => {
         const tail = idTail(x.plan);
-        return { oid: x.oid, title: x.plan.object?.title ?? x.oid, ...(tail ? { tail } : {}), ...(x.plan.statusUnknown ? { unknown: true as const } : {}) };
+        const distinct = listed.distinct.get(x.oid);
+        return {
+          oid: x.oid,
+          title: x.plan.object?.title ?? x.oid,
+          ...(tail ? { tail } : {}),
+          ...(distinct ? { distinct } : {}),
+          ...(listed.offList.has(x.oid) ? { offList: true as const } : {}),
+          ...(x.plan.statusUnknown ? { unknown: true as const } : {}),
+        };
       }),
       skipped: bp.skipped.map((x) => ({ oid: x.oid, title: x.title, message: x.message, ...(x.params ? { params: x.params } : {}) })),
     },
   };
   return { component: "diff", data: { rows: [], ontologyAction }, impact: [], editable: ["/objects"], schema, fields: {}, warnings: [] };
+}
+
+/** 确认卡的同名区分与「不是名单里那个」的提醒（server/ontology/action-listed.ts）；读不到会话记录时什么都不加 */
+async function listedOf(tc: ToolContext, rt: OntologyRuntime, typeName: string, items: { oid: string; title: string; obj: Record<string, unknown> | null }[]): Promise<ListedCheck> {
+  try {
+    const { sessionToolResults } = await import("../engine/cards/sources.ts");
+    const results = (await sessionToolResults(tc, ["compute_metric"])).map((r) => r.value);
+    return await listedCheck(asUser(tc.ctx), rt, typeName, items, results, (runOf(tc.runId)?.locale ?? "zh") as Locale);
+  } catch (e) {
+    console.warn("[ontology] 确认卡的同名核对没做成：" + (e instanceof Error ? e.message : String(e)));
+    return { distinct: new Map(), offList: new Set(), warnings: [] };
+  }
 }
 
 type BatchDone = { oid: string; title: string };
@@ -304,6 +327,12 @@ async function compileActionTool(tc: ToolContext, kit: OntologyToolKit, rt: Onto
       if (plan.errors.length) throw new CallRefused(refusalText(action, plan));
       const view =
         action.kind === "integration" && plan.integrationRef ? await integrationActionPreview(asUser(tc.ctx), action, plan, actionType(fresh, action), schema as unknown as Record<string, unknown>) : actionPreview(action, plan, schema as unknown as Record<string, unknown>);
+      // 不是刚才名单里的那个、只是同名（真实复测 r15 P0）：卡上提醒
+      if (plan.object) {
+        const listed = await listedOf(tc, fresh, plan.action.type, [{ oid: plan.object._oid, title: plan.object.title, obj: plan.before }]);
+        const oa = view.data.ontologyAction as { warnings?: unknown[] } | undefined;
+        if (listed.warnings.length && oa) view.data = { ...view.data, ontologyAction: { ...oa, warnings: [...(oa.warnings ?? []), ...listed.warnings] } };
+      }
       // 广告活动的主推商品缺货 / 库存低：卡上提醒（server/ontology/context/attach.ts；只读、限时，取不到就不提醒）
       if (plan.object && tc.ontology) {
         const { campaignActionWarnings } = await import("./context/attach.ts");

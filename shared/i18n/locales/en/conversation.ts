@@ -821,6 +821,8 @@ const dict: Record<string, string> = {
   "要{verb}的{type}": "{type} to {verb}",
   "另有 {n} 个跳过了：": "{n} skipped:",
   "状态未知": "Status unknown",
+  "{name}（{distinct}）": "{name} ({distinct})",
+  "不在刚才的名单里": "Not in the list above",
   "{name}：{reason}": "{name}: {reason}",
   "{verb}「{name}」": "{verb} “{name}”",
   "看今天的提醒": "Check today’s alerts",

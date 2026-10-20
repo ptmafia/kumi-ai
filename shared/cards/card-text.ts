@@ -10,6 +10,7 @@ import { getPointer, isCalc, isRef, splitRef } from "./values.ts";
 import { TEXT_NUMBER_SOURCE, writtenReadings, type Reading } from "../locale-numbers.ts";
 import { durationUnitOf, formatDuration } from "./duration.ts";
 import type { PairFacts } from "./compare-facts.ts";
+import { baseTitle } from "../ontology/rank-order.ts";
 
 type Lookup = (stepId: string) => { ok: boolean; value: unknown } | undefined;
 
@@ -91,7 +92,8 @@ export function rowLabelProblems(spec: { type: string; data: unknown }, lookup: 
     for (const label of labels) {
       if (sameObject(label, titles)) continue;
       const exact = list.findIndex((x, j) => j !== first.row && rowTitles(x).some((t) => norm(t) === norm(label)));
-      const loose = exact >= 0 ? exact : list.findIndex((x, j) => j !== first.row && rowTitles(x).length > 0 && sameObject(label, rowTitles(x)));
+      // 包含关系按去掉服务端区分后缀的名字比（真实复测 r15 pause1：状态格「已暂停」被认成另一行「…（已暂停 · 日预算 80）」的名字，退回两次）
+      const loose = exact >= 0 ? exact : list.findIndex((x, j) => j !== first.row && rowTitles(x).length > 0 && sameObject(label, rowTitles(x).map(baseTitle)));
       if (loose < 0) continue;
       out.push({ row: i + 1, label, stepId: first.stepId, refRow: first.row, refTitle: titles[0], suggest: loose });
       break;

@@ -821,6 +821,8 @@ const dict: Record<string, string> = {
   "要{verb}的{type}": "{verb}する{type}",
   "另有 {n} 个跳过了：": "{n} 件はスキップしました：",
   "状态未知": "状態不明",
+  "{name}（{distinct}）": "{name}（{distinct}）",
+  "不在刚才的名单里": "先ほどのリストにはありません",
   "{name}：{reason}": "{name}：{reason}",
   "{verb}「{name}」": "「{name}」を{verb}",
   "看今天的提醒": "今日の通知を確認",

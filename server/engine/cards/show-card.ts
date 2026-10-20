@@ -24,6 +24,7 @@ import type { ToolContext } from "../tools";
 import { cardFactsOf, kpiBreakdownProblems, kpiBreakdownRefusal, rowLabelProblems, rowLabelRefusal, rowObjectProblems } from "../../../shared/cards/card-text.ts";
 import { cardDeclaredRefusal, compareProblems, inferDeclarations, limitProblems, limitQuoteProblem, periodProblems, rowDateProblems, totalRowProblems } from "../../../shared/cards/declared.ts";
 import { noteCardFacts } from "./card-facts.ts";
+import { selectValueLabels } from "./select-labels.ts";
 import { factsText, pairFactsAll } from "../../../shared/cards/compare-facts.ts";
 import { fieldProblems, idNamesOf, inferFields } from "../../../shared/cards/field-semantics.ts";
 
@@ -253,6 +254,11 @@ export function showCardTool(): KumiTool<ToolContext, typeof params, CardDetails
       // review（发起评审）只在能评审的卡片上有意义：compare、checklist、渠道预览；别的卡片上写了也不显示
       if (!isReviewableCard(card.type)) card.actions = card.actions.filter((a) => a.kind !== "review");
       const v = verification;
+      // 引用到的单选属性原值（「paused」）显示成本体里的选项名、按界面语言（真实复测 r15）
+      if (toolContext.ontology) {
+        const { basisLang } = await import("../../ontology/basis.ts");
+        selectValueLabels(spec, card, stepSources.lookup, toolContext.ontology, await basisLang(toolContext));
+      }
       if (aligned.realigned.length) card.realigned = aligned.realigned;
       const parts = [`已展示卡片「${card.title}」（${card.type}）${stepMarker(toolCallId)}`];
       for (const p of allPairs) parts.push(factsText(p));

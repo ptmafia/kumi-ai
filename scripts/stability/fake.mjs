@@ -1,7 +1,7 @@
 // 稳定性测试用假平台：固定端口的代理，转发到门槛假平台（scripts/gate/fake-platforms.ts）；/ptengine/… 转给假的 Ptengine MCP
 // （tests/helpers/fake-ptengine-mcp.ts，近 30 天每天按来源 / 活动参数 / 落地页的访问，活动参数用门槛 Meta 活动的名字）；
 // /__ctl/writes?platform=meta、/__ctl/reset、/__ctl/refresh（按当前「今天」重建假数据，跨零点用）、/__ctl/info
-// /__ctl/scenario?name=dup|zero|zerowide|slow（真实复测 r2 的触发场景，只在单独跑 T-* 用例时打开，跑完 /__ctl/refresh 复原）：
+// /__ctl/scenario?name=dup|zero|zerowide|slow|holdout（真实复测 r2 的触发场景，只在单独跑 T-* 用例时打开，跑完 /__ctl/refresh 复原）：
 //   dup：加 3 个同名的 Meta 活动「品牌词 · 同名」（状态、日预算单看都分不开，两个合起来才分得开）；
 //   zero：再加 6 个花了钱、没有转化的活动（懂你：排名默认不比零转化的，feat/ux-sensible-defaults）；
 //   slow：再加 560 个长尾活动（每天一页放不下）、Meta 的 insights 每次慢 4 秒——配合服务的 ONTOLOGY_LIVE_SLOW_TIMEOUT_MS 截断出「只取到一部分」的日子
@@ -76,6 +76,24 @@ function scenario(name) {
   if (name === "zerowide") {
     add(Array.from({ length: 110 }, (_, i) => ({ id: String(120200000002000 + i), name: `长尾转化 ${i + 1}`, status: "ACTIVE", budget: 500, spend: 40 + (i % 9) * 5, roas: 1.2 + (i % 13) / 10 })));
     add(Array.from({ length: 8 }, (_, i) => ({ id: String(120200000003000 + i), name: `零转化 ${String.fromCharCode(80 + i)}`, status: "ACTIVE", budget: 2000, spend: 300 + i * 40, roas: 0 })));
+  }
+  // holdout（fix/generalize-check 留出集，名字与已有用例 / 提示无关）：6 个花了钱、一个转化都没有的活动，4 个 CPA 很高的活动。
+  // 每天的花费、转化固定，名次与期间无关：没转化里花费最多的 5 个是 城市快闪、毕业季、露营装备、宠物友好、咖啡联名；CPA 最高的 3 个是 开学焕新、周年庆预告、达人联播
+  if (name === "holdout") {
+    const addConv = (list) => {
+      for (const c of list) {
+        fake.meta.campaigns.push({ id: c.id, name: c.name, status: "ACTIVE", account_id: fake.meta.campaigns[0]?.account_id, daily_budget: String(c.spend * 200) });
+        for (const d of days) fake.meta.insights.push({ ...row(c.id, c.name, d, c.spend, 0), actions: [{ action_type: "omni_purchase", value: String(c.conv) }], action_values: [{ action_type: "omni_purchase", value: (c.spend * c.roas).toFixed(2) }] });
+      }
+    };
+    addConv([
+      ["城市快闪", 950], ["毕业季", 870], ["露营装备", 780], ["宠物友好", 690], ["咖啡联名", 610], ["晨跑挑战", 520],
+    ].map(([n, spend], i) => ({ id: String(120200000004000 + i), name: n, spend, conv: 0, roas: 0 })));
+    // CPA = 花费 ÷ 转化：开学焕新 3000、周年庆预告 2600、达人联播 2200（每天 3 个转化）；新客礼包 5000 但每天只有 1 个转化，
+    // 低于这次各活动转化数中位数的 20%，按默认口径不参与比较（「我替你做了这些选择」里写明比哪些）
+    addConv([
+      ["开学焕新", 9000, 3], ["周年庆预告", 7800, 3], ["达人联播", 6600, 3], ["新客礼包", 5000, 1],
+    ].map(([n, spend, conv], i) => ({ id: String(120200000004100 + i), name: n, spend, conv, roas: 1.2 })));
   }
   if (name === "slow") {
     add(Array.from({ length: 560 }, (_, i) => ({ id: String(120200000001000 + i), name: `长尾 ${i + 1}`, status: "ACTIVE", budget: 10, spend: 5 + (i % 7), roas: 1.5 })));

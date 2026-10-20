@@ -449,7 +449,7 @@ const metricParams = Type.Object({
   compare: Type.Optional(
     Type.Union([Type.Literal("previous_period"), Type.Literal("counterpart")], {
       description:
-        "previous_period 和上一期比：上一期的日期由服务端换算（last_week 的上一期就是上上周），每行带 previous、diff、direction（按天时第 i 天对上一期第 i 天，带 previousDate）。「上周和上上周」这类两期对比写 period: last_week + compare: previous_period，「这周和上周」写 this_week + compare: previous_period（对上周的同几天），不要自己换算上一期的日期再算一次；counterpart 和对照口径比",
+        "previous_period 和上一期比：上一期的日期由服务端换算（last_week 的上一期就是上上周），每行带 previous、diff、direction（按天时第 i 天对上一期第 i 天，带 previousDate）。两期对比（某一期和它的上一期）写这一期的 period + compare: previous_period（this_week 对上周的同几天），不要自己换算上一期的日期再算一次；counterpart 和对照口径比",
     }),
   ),
   having: Type.Optional(
@@ -460,10 +460,10 @@ const metricParams = Type.Object({
   ),
   order: Type.Optional(
     Type.Union([Type.Literal("asc"), Type.Literal("desc")], {
-      description: "排名问题按值排序（要 groupBy）：asc 从低到高（「ROAS 最差的」「花费最少的」），desc 从高到低（「最好的」「花费最多的」）。值为空（例如没有花费）的分组不参与排名、排在最后",
+      description: "排名问题按值排序（要 groupBy）：asc 从低到高（要值最小的几个），desc 从高到低（要值最大的几个）。值为空（例如没有花费）的分组不参与排名、排在最后",
     }),
   ),
-  limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100, description: "排名只要前几个（配合 order；「最差的 3 个」写 3）：rows 只留前 N 个、带名次 rank，并给这 N 个的合计 topTotal" })),
+  limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100, description: "排名只要前几个（配合 order；要前 N 个写 N）：rows 只留前 N 个、带名次 rank，并给这 N 个的合计 topTotal" })),
   sample: Type.Optional(Type.Literal("all", { description: "比率指标排名 / 筛选时默认只比较有意义的分组（分子不为 0、分母够量，结果的 sample 写明排除了什么）；只有用户明确要求把排除的也算进来（包括没有转化的）时写 \"all\"，同时写 sampleQuote" })),
   sampleQuote: Type.Optional(Type.String({ description: "With sample \"all\": the user's words asking to include them, copied exactly from their message" })),
   scope: Type.Optional(enumOf(SCOPES, "all_variants: all same-name items")),
@@ -1611,7 +1611,7 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
       "notes 是这个口径的注意事项，回答时照做。" +
       '卡片里的数字用 $ref 引用这次结果，例如 { "$ref": "<这次的 id>#/rows/0/value" }、{ "$ref": "<id>#/total/value" }。' +
       "列「谁超过 X」这类名单：groupBy 按对象拆，再写 having（{ op: \">\", value: 1000 }），服务端筛好、从高到低排，照 rows 列全并用 show_card 表格带来源，不要自己从 rows 里挑。" +
-      "排名问题（「上周 ROAS 最差的 3 个活动」）用 order + limit（{ order: \"asc\", limit: 3 }）：rows 是排好序的前 N 个（带 rank），卡片 $ref 引用这些行，这 N 个的合计用 topTotal（#/topTotal/value），不要自己加。",
+      "排名问题（某个指标最高 / 最低的前 N 个）用 order + limit（例如 { order: \"asc\", limit: 3 }）：rows 是排好序的前 N 个（带 rank），卡片 $ref 引用这些行，这 N 个的合计用 topTotal（#/topTotal/value），不要自己加。",
     parameters: withOntology(metricParams),
     executionMode: "sequential",
     async execute(callId, params, _u, toolContext, _inv, context) {

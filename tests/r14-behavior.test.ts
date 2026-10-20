@@ -21,7 +21,9 @@ const FIX = join(import.meta.dirname, "fixtures/r14");
 test("r14-1：回复语言规则写明数据里的名字原样引用、不翻译不音译（박지후 不写成朴智厚）", async () => {
   const { LANGUAGE_RULE, systemPreamble } = await import("../server/engine/language-reminder.ts");
   assert.match(LANGUAGE_RULE, /as written in the data, never translated/);
-  assert.match(LANGUAGE_RULE, /박지후 stays 박지후/);
+  assert.match(LANGUAGE_RULE, /never translated or transliterated/);
+  // 规则里不放取自测试数据的例子（fix/generalize-check：泛化靠规则本身，不靠测试原句）
+  assert.doesNotMatch(LANGUAGE_RULE, /박지후/);
   assert.ok(systemPreamble(new Date("2026-10-19T08:00:00Z"), "Asia/Shanghai").includes("Keep names of people, campaigns and products as written in the data"));
 });
 

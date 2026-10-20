@@ -28,7 +28,7 @@
 //     权限 / 凭据 / 参数错误直接失败。失败时平台的 code / subcode / message 摘要进日志与 report.error.detail（fix/meta-day-400）。
 //   - 缓存与合并、按平台限流与退避：见 live-cache.ts。
 import { ApiError, resources, type Context } from "../store";
-import { callIntegration, engineMaxResponseBytes, formatBytes, integrationTimeoutMs } from "../integrations/engine.ts";
+import { callIntegration, engineMaxResponseBytes, formatBytes, integrationTimeoutMs, type IntegrationCallResult } from "../integrations/engine.ts";
 import { msg, type Params } from "../../shared/i18n/index.ts";
 import { ExprError } from "../../shared/ontology/expr.ts";
 import { getPointer, setPointer, applyMap } from "../../shared/ontology/map-expr.ts";
@@ -53,6 +53,7 @@ import {
   cacheGet,
   cacheKeyOf,
   cachePut,
+  callShared,
   flightOf,
   isBackgroundOrigin,
   liveCacheTodayTtlMs,
@@ -64,6 +65,7 @@ import {
   notePlatformOk,
   notePlatformPressure,
   notePlatformThrottled,
+  sharedCall,
   singleFlight,
 } from "./live-cache.ts";
 import { progressSink, type LiveProgressSink } from "./live-progress.ts";
@@ -995,8 +997,11 @@ async function runSource(
       let why: "too_large" | "heavy" | "timeout" | null = null;
       /** heavy / timeout 降级用尽时按这个错误记这一块 */
       let shrinkErr: LiveSourceError | null = null;
-      // 同一工作空间对同一个集成的在途调用有上限，限流退避期间先等（到时限或取消就停下）
-      const release = await acquirePlatform(gateKey, signal);
+      // 只进引擎的取数（指标）：同样的平台调用合并，到时限不中止、接着跑完给下一次用（live-cache.ts sharedCall，真实复测 r15）
+      const shareKey = o.engine && !o.caller && !enlarged() && liveCacheTtlMs() > 0 ? cacheKeyOf(["call", ctx.workspaceId, ctx.userId ?? "", integ.id, integ.updatedAt ?? null, s.action, input]) : null;
+      const joining = !!shareKey && callShared(shareKey);
+      // 同一工作空间对同一个集成的在途调用有上限，限流退避期间先等（到时限或取消就停下）；合并进已有调用时不占名额
+      const release = joining ? () => {} : await acquirePlatform(gateKey, signal);
       if (!release) {
         if (o.signal?.aborted) throw o.signal.reason;
         return stop("deadline");
@@ -1006,17 +1011,26 @@ async function runSource(
         release();
         return stop("deadline");
       }
+      /** 名额交给了 sharedCall（调用真正跑完时释放） */
+      let handed = false;
       try {
         used++;
-        report.calls++;
+        if (!joining) report.calls++;
         // 结果只进引擎计算、不进模型上下文：用引擎内部的单次上限（默认 8 MB），不用给模型看的 256 KB；
         // 单次时限按剩下的时限给：指标计算（60 秒）不被单次 30 秒卡住，交互式不超过 INTEGRATION_TIMEOUT_MS
         // 只进引擎的取数单次时限按剩下的时限给；但页是放大过的时不超过 INTEGRATION_TIMEOUT_MS，超时了退回约定页大小再取，
         // 不把整次时限耗在一个太重的请求上（3008 真实 Meta：limit=500 带 actions 30 秒不回、limit=250 正常）
         const callMs = !o.engine || enlarged() ? Math.min(integrationTimeoutMs(), leftNow) : leftNow;
         const callOpts = { signal, maxBytes: engineMaxResponseBytes(), timeoutMs: callMs };
-        noteLiveCall(ctx.workspaceId);
-        res = o.caller ? await o.caller.call(s.action, input, callOpts) : await callIntegration(ctx, integ, s.action, input, callOpts);
+        if (!joining) noteLiveCall(ctx.workspaceId);
+        if (shareKey) {
+          handed = true;
+          // 调用自己的时限：至少剩下的时限，最多两倍慢步骤时限（到时限的调用方先走，调用接着跑）
+          const hardMs = Math.max(leftNow, 2 * liveSlowTimeoutMs());
+          res = await sharedCall<IntegrationCallResult>(ctx.workspaceId, shareKey, { signal: o.signal, deadline: o.deadline, keepMs: liveCacheTtlMs(), keep: (r) => r.ok && !r.truncated, release }, (sig) =>
+            callIntegration(ctx, integ, s.action, input, { signal: sig, maxBytes: engineMaxResponseBytes(), timeoutMs: hardMs }),
+          );
+        } else res = o.caller ? await o.caller.call(s.action, input, callOpts) : await callIntegration(ctx, integ, s.action, input, callOpts);
       } catch (e) {
         if (o.signal?.aborted) throw e;
         // 单次时限就是剩下的时限：超时 = 到时限
@@ -1032,7 +1046,7 @@ async function runSource(
           return;
         }
       } finally {
-        release();
+        if (!handed) release();
       }
       if (report.error) return;
       if (res) {

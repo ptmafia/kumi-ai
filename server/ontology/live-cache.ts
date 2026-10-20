@@ -141,6 +141,7 @@ export function invalidateLiveCache(ws: string): void {
   generation.set(ws, liveGeneration(ws) + 1);
   for (const [k, e] of [...store]) if (e.ws === ws) drop(k);
   for (const [k, f] of inflight) if (f.ws === ws) inflight.delete(k);
+  for (const [k, c] of calls) if (c.ws === ws) calls.delete(k);
 }
 
 /** 全部清掉（测试、基准用） */
@@ -148,11 +149,102 @@ export function clearLiveCache(): void {
   store.clear();
   storedRows = 0;
   inflight.clear();
+  calls.clear();
   gates.clear();
   for (const k of Object.keys(liveCallCounts) as LiveOriginKind[]) liveCallCounts[k] = 0;
 }
 
 const abortError = () => Object.assign(new Error("aborted"), { name: "AbortError" });
+
+// ---------------------------------------------------------------- 单次平台调用：合并、到时限不中止（r15）
+
+type SharedCall = { ws: string; promise: Promise<unknown>; ac: AbortController; waiters: number; done: boolean };
+const calls = new Map<string, SharedCall>();
+
+/** 这个调用还在途、或跑完了留着（sharedCall）：调用方直接等它，不用再占限流名额 */
+export const callShared = (key: string) => calls.has(key);
+
+/**
+ * 只进引擎的取数（指标）的单次平台调用（真实复测 r15：Meta insights 第一次要 60 秒以上，到时限中止后下一次从头再取，
+ * 「上个月转化」60 + 60 + 32 秒、首问合并进推测那次后 60 + 35 秒）：
+ * - 同一个调用（键由调用方给：集成、动作、参数、调用者）还在途时直接等它，不再发一次；
+ * - 调用方到时限（deadline）先走（照旧按「只取到一部分」返回），调用本身不中止、按 start 自己的时限跑完；
+ * - 跑完时没人在等、keep 认可的结果留 keepMs 给下一次同样的调用（写操作后失效，见 invalidateLiveCache）；
+ * - 在等的调用方都被取消（signal，不是时限）时才中止。
+ * release：发起方占的限流名额，调用真正跑完时释放；合并进已有调用时立即释放。
+ */
+export function sharedCall<T>(
+  ws: string,
+  key: string,
+  o: { signal?: AbortSignal; deadline: AbortSignal; keepMs: number; keep: (v: T) => boolean; release?: () => void },
+  start: (signal: AbortSignal) => Promise<T>,
+): Promise<T> {
+  let c = calls.get(key);
+  if (c || o.signal?.aborted) o.release?.();
+  if (o.signal?.aborted) return Promise.reject(o.signal.reason ?? abortError());
+  if (!c) {
+    const call: SharedCall = { ws, promise: Promise.resolve(), ac: new AbortController(), waiters: 0, done: false };
+    const finish = (keep: boolean) => {
+      call.done = true;
+      o.release?.();
+      if (calls.get(key) !== call) return;
+      if (keep && call.waiters <= 0 && o.keepMs > 0) setTimeout(() => calls.get(key) === call && calls.delete(key), o.keepMs).unref();
+      else calls.delete(key);
+    };
+    call.promise = start(call.ac.signal).then(
+      (v) => (finish(o.keep(v)), v),
+      (e) => {
+        finish(false);
+        throw e;
+      },
+    );
+    call.promise.catch(() => {});
+    calls.set(key, call);
+    c = call;
+  }
+  const call = c;
+  if (call.done) return call.promise as Promise<T>;
+  call.waiters++;
+  return new Promise<T>((resolve, reject) => {
+    let settled = false;
+    const leave = () => {
+      settled = true;
+      call.waiters--;
+      o.signal?.removeEventListener("abort", onCancel);
+      o.deadline.removeEventListener("abort", onDeadline);
+    };
+    const onCancel = () => {
+      if (settled) return;
+      leave();
+      if (call.waiters <= 0 && !call.done) {
+        if (calls.get(key) === call) calls.delete(key);
+        call.ac.abort(o.signal!.reason);
+      }
+      reject(o.signal!.reason ?? abortError());
+    };
+    // 到时限：只是这个调用方先走，调用接着跑
+    const onDeadline = () => {
+      if (settled) return;
+      leave();
+      reject(o.deadline.reason ?? abortError());
+    };
+    o.signal?.addEventListener("abort", onCancel, { once: true });
+    o.deadline.addEventListener("abort", onDeadline, { once: true });
+    if (o.deadline.aborted) return onDeadline();
+    call.promise.then(
+      (v) => {
+        if (settled) return;
+        leave();
+        resolve(v as T);
+      },
+      (e) => {
+        if (settled) return;
+        leave();
+        reject(e);
+      },
+    );
+  });
+}
 
 /** 正在取的这个键：谁发起的、什么时候开始的（没有在取时 null） */
 export function flightOf(key: string): { origin: LiveOrigin; startedAt: number } | null {

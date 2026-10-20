@@ -1,0 +1,35 @@
+| 开始 | 轮次 | 总 | 首字 | 模型次/秒 | 慢工具(秒) | run |
+|---|---|---|---|---|---|---|
+| 21:56:35 | p1-tw1 | 157.7 | 157.7 | 5/11.2 | 计算指标 60; [compute_metric:花费 rows=7]; 计算指标 60; [compute_metric:ROAS（平台口径） rows=5]; 计算指标 26; [compute_metric:ROAS（平台口径） rows=7] | ec4680 |
+| 21:56:55 | p3-pause1 | 143.2 | 142.9 | 6/14.0 | 计算指标 128; [compute_metric:ROAS（平台口径） rows=3] | 1dfea8 |
+| 21:57:01 | p4-todayspend | 107.9 | 108.4 | 4/10.9 | 计算指标 41; [compute_metric:花费 rows=15]; 计算指标 55; [compute_metric:花费 rows=15] | eb4280 |
+| 21:59:10 | p4-mkrule | 58.0 | 2.6 | 2/3.3 | 建自动规则 54 | 3a54e5 |
+| 21:59:23 | p1-tw2 | 13.5 | 13.5 | 3/6.8 | 计算指标 6; [compute_metric:花费 rows=7] | 32e99f |
+| 21:59:28 | p3-pause2 | 32.8 | 30.6 | 4/7.4 | 计算指标 24; [compute_metric:platform_roas rows=3]; 查询对象 1; [query_objects:campaign rows=3] | 978874 |
+| 21:59:45 | p1-tw3 | 30.9 | 30.6 | 3/8.9 | 计算指标 7; [compute_metric:花费 rows=7]; 计算指标 14; [compute_metric:ROAS（平台口径） rows=0] | 9b2ffa |
+| 22:00:09 | p3-pause3 | 22.7 | 19.7 | 5/8.3 | 计算指标 12; [compute_metric:ROAS（平台口径） rows=3]; 查询对象 1; [query_objects:campaign rows=3]; 本体动作 · 暂停广告活动 1 | 7398ad |
+| 22:00:42 | p3-pause4 | 19.5 | 17.3 | 4/6.6 | 计算指标 12; [compute_metric:ROAS（平台口径） rows=3] | 5abc10 |
+| 22:01:02 | p2-zh1 | 105.1 | 105.4 | 3/6.4 | 计算指标 98; [compute_metric:ROAS（平台口径） rows=3] | 47da59 |
+| 22:01:12 | p3-pause5 | 96.8 | 4.1 | 4/9.8 | 计算指标 86; [compute_metric:platform_roas rows=3]; 查询对象 1; [query_objects:campaign rows=3] | bbb9a4 |
+| 22:01:17 | p2-es | 94.0 | 92.0 | 4/11.0 | 计算指标 82; [compute_metric:platform_roas rows=3] | bbd278 |
+| 22:02:57 | p7-zero | 157.7 | 156.8 | 11/63.7 | 计算指标 10; [compute_metric:ROAS（平台口径） rows=100]; 计算指标 17; [compute_metric:花费 rows=100]; 计算指标 24; [compute_metric:花费 rows=100]; 计算指标 20; [compute_metric:转化价值（平台口径） rows=112]; 计算指标 23; [compute_metric:花费 rows=50] | ffccdf |
+| 22:03:02 | p2-ko | 12.2 | 2.2 | 3/6.1 | 计算指标 6; [compute_metric:ROAS（平台口径） rows=3] | f82eb6 |
+| 22:03:15 | p3-pauseact1 | 20.1 | 19.1 | 3/6.5 | 计算指标 13; [compute_metric:ROAS（平台口径） rows=3] | 12bd83 |
+| 22:03:23 | p2-th | 12.4 | 8.4 | 3/7.6 | 计算指标 4; [compute_metric:platform_roas rows=3] | 31bfda |
+| 22:03:24 | p8-define | 167.7 | 167.2 | 4/9.4 | 计算指标 60; [compute_metric:订单金额 rows=0]; 查询对象 20; [query_objects:order rows=6]; 计算指标 60; [compute_metric:订单金额 rows=0]; 查询对象 17; [query_objects:order rows=13] | 0c0cf6 |
+| 22:03:34 | p5-conv | 187.3 | 187.2 | 4/7.7 | 计算指标 60; [compute_metric:转化数（平台口径） rows=0]; 计算指标 60; [compute_metric:转化价值（平台口径） rows=0]; 计算指标 32; [compute_metric:单次转化成本（平台口径） rows=0]; 计算指标 22; [compute_metric:ROAS（平台口径） rows=0]; 计算指标 4; [compute_metric:花费 rows=0] | 18bd01 |
+| 22:03:44 | p3-pauseact2 | 105.1 | 1.9 | 7/14.9 | 计算指标 27; [compute_metric:platform_roas rows=10]; 查询对象 20; [query_objects:campaign rows=58]; 查询对象 20; [query_objects:campaign rows=59]; 查找对象 6; [resolve_entity:campaign rows=3]; 查找对象 8; [resolve_entity:campaign rows=1]; 查找对象 7; [resolve_entity:campaign rows=10]; 本体动作 · 暂停广告活动 1 | 39bd03 |
+| 22:03:45 | p2-ja | 39.5 | 37.1 | 5/12.6 | 计算指标 26; [compute_metric:platform_roas rows=3] | 7aca94 |
+| 22:05:40 | p3-pauseact3 | 138.8 | 138.6 | 9/17.5 | 计算指标 29; [compute_metric:ROAS（平台口径） rows=10]; 计算指标 16; [compute_metric:ROAS（平台口径） rows=20]; 查询对象 20; [query_objects:campaign rows=61]; 查询对象 18; [query_objects:campaign rows=61]; 计算指标 12; [compute_metric:花费 rows=60]; 计算指标 14; [compute_metric:花费 rows=61]; 计算指标 10; [compute_metric:ROAS（平台口径） rows=10]; 本体动作 · 暂停广告活动 1 | d00ed3 |
+| 22:05:45 | p2-zh2 | 29.7 | 29.3 | 3/5.5 | 计算指标 24; [compute_metric:platform_roas rows=3] | c6753a |
+| 22:06:20 | p8-same | 39.6 | 39.7 | 2/2.7 | 计算指标 20; [compute_metric:订单金额 rows=0]; 查询对象 16; [query_objects:order rows=6] | 55ca51 |
+| 22:06:24 | p2-zh3 | 20.4 | 20.2 | 3/5.6 | 计算指标 14; [compute_metric:ROAS（平台口径） rows=3] | 68786d |
+| 22:06:53 | p6-upload | 3.1 | 3.5 | 2/2.5 |  | 3377b1 |
+| 22:07:06 | p6-follow | 4.6 | 2.9 | 3/4.0 |  | 8cb12d |
+| 22:07:09 | p8-new | 5.2 | 5.0 | 3/4.7 |  | a22be1 |
+| 22:08:51 | p2-zh4 | 123.1 | 123.6 | 4/12.8 | 计算指标 98; [compute_metric:ROAS（平台口径） rows=3]; 计算指标 12; [compute_metric:花费 rows=3] | c317a4 |
+| 22:08:56 | p9-ask | 107.2 | 30.1 | 4/107.1 |  | 4b8a7c |
+| 22:11:03 | p2-zh5 | 28.2 | 26.4 | 4/6.5 | 计算指标 10; [compute_metric:ROAS（平台口径） rows=3]; 计算指标 11; [compute_metric:花费 rows=3] | b9c786 |
+| 22:11:42 | p2-zh6 | 16.8 | 16.6 | 3/4.9 | 计算指标 11; [compute_metric:ROAS（平台口径） rows=3] | 9f3bfd |
+| 22:20:44 | p5-today-look | 1.8 | 2.3 | 2/1.8 |  | 48158b |
+| 23:09:22 | p4-home-prepare_pause | 2.3 | 2.9 | 3/1.5 | 本体动作 · 暂停广告活动 1 | 0ec2c7 |

@@ -261,7 +261,8 @@ test("pause-no-action：说明不再互相打架——「准备暂停 / 先给�
   const { KUMI_PROMPT } = await import("../server/engine/kumi.ts");
   const line = KUMI_PROMPT.split("\n").find((l) => l.includes("改外部平台"))!;
   assert.doesNotMatch(line, /每个对象各调一次/, "不与动作工具的 objects 批量说法冲突");
-  assert.match(line, /先给我确认/, "用户说「先给我确认」时确认卡就是确认");
+  assert.match(line, /确认后再执行时[\s\S]*确认卡就是给他过目和确认的那一步/, "用户要先确认时确认卡就是确认");
+  assert.doesNotMatch(line, /准备暂停|先给我确认/, "不照抄测试原句当例子（fix/generalize-check）");
   assert.match(line, /下一步按钮/, "不把写操作做成下一步按钮");
   const attach = (await import("node:fs")).readFileSync(new URL("../server/ontology/context/attach.ts", import.meta.url), "utf8");
   const ctxTools = (await import("node:fs")).readFileSync(new URL("../server/ontology/context/tools.ts", import.meta.url), "utf8");

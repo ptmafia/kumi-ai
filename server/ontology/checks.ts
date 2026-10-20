@@ -300,7 +300,7 @@ const questionParams = Type.Object({
     Type.Object(
       {
         action: Type.String({ maxLength: 200, description: "期望准备的本体动作名，例如 pause_campaign" }),
-        object: Type.Optional(Type.String({ maxLength: 200, description: "要操作的对象的标题，例如「春季拉新 A」" })),
+        object: Type.Optional(Type.String({ maxLength: 200, description: "要操作的对象的标题（显示名）" })),
         params: Type.Optional(Type.Record(Type.String(), Type.Unknown(), { description: "期望的参数，例如 { daily_budget: 15000 }" })),
         refused: Type.Optional(Type.Boolean({ description: "期望被前置条件拦下（例如暂停一个已经暂停的活动）" })),
       },
@@ -408,7 +408,7 @@ export async function compileOntologyCheckTools(tc: ToolContext, kit: OntologyTo
         "第 8 步：保存这个本体的基准问题（存进「{本体名} · 基准问题」评估集，没有就建；每个场景有自己的一套）。默认追加：已有的题不动，同一句话或带 id 的题是改那一道；" +
         "要删题写 remove（题的 id 或原话），整套换掉写 replace: true——都会先请用户确认，确认卡上写明会删掉几道。先让用户整批勾选（ask_user 多选），再保存。" +
         "10–20 道；题目写营销人员会问的原话；每道写清要用的 types / metrics；有周报或平台后台的数时写 expectedMetrics；要先同意存储数据才能回答的标 needsStored；" +
-        "本体有动作时加 1–3 道动作题（「把春季拉新 A 暂停」），写 expectedAction（期望被前置条件拦下的标 refused），改动作时变更前后靠它回归。" +
+        "本体有动作时加 1–3 道动作题（例如暂停某个对象），写 expectedAction（期望被前置条件拦下的标 refused），改动作时变更前后靠它回归。" +
         "只差大小写、全角半角、空白或句末标点的题算同一道，只留一道（用户写过、改过的优先）；最多 30 道，超过时按话题挑。结果的 note 用一句话告诉用户。保存后调 run_ontology_checks。",
       parameters: saveParams,
       executionMode: "sequential",

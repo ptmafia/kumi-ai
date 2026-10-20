@@ -73,6 +73,8 @@ export type MetricRow = {
   rank?: number;
   /** 截断时这一行的日期只取到一部分（partial）或没取到（missing）：不给数（value 为 null），不能当完整数据 */
   incomplete?: "partial" | "missing";
+  /** 和上一期比时，上一期对位的那天只取到一部分 / 没取到：previous 为 null，不给涨跌（真实复测 r15 tw1） */
+  previousIncomplete?: "partial" | "missing";
 };
 /** 排名截断处的并列：第 firstRank 名起值都是 value，一共 total 个，前 N 里列了 shown 个 */
 export type RankTies = { value: number; total: number; shown: number; firstRank: number };
@@ -193,7 +195,8 @@ export type MetricResult = {
   sourceErrors?: (LiveSourceError & { source: string })[];
   /** 实时数据来自短期缓存（同样的查询 2 分钟内、含今天的 1 分钟内直接复用）：数据取于多少秒前。现取的没有这个字段 */
   dataAgeSeconds?: number;
-  previous?: { period: DateRange; total: MetricTotal; totals?: MetricTotal[]; truncated: boolean; change?: number | null; diff?: number; direction?: Direction };
+  /** incomplete：这一期或上一期没取全，整期不比（不给 change / diff / direction）；coverage：上一期没取全时的覆盖情况 */
+  previous?: { period: DateRange; total: MetricTotal; totals?: MetricTotal[]; truncated: boolean; coverage?: LiveCoverage; incomplete?: true; change?: number | null; diff?: number; direction?: Direction };
   counterpart?: { name: string; title: string; perspective: "ours" | "platform"; version: number; total?: MetricTotal; totals?: MetricTotal[]; rows?: MetricRow[]; unavailable?: Note };
 };
 
@@ -1633,21 +1636,7 @@ export async function computeMetric(ctx: Context, rt: OntologyRuntime, input: Me
   };
   if (prevRange) {
     const prev = prevRun ? await prevRun.p : await computeAny(ctx, rt, m, { ...args, range: prevRange });
-    // 按天时第 i 天对上一期的第 i 天（上周一对上上周一；r14：模型自己换算上上周的日期、逐行口算涨跌，算错、说反）；按周 / 月分桶的不配
-    const daily = grain === "day";
-    const lag = daily ? rangeDays({ from: prevRange.from, to: range.from }) - 1 : 0;
-    const keyOf = (g: Record<string, GroupValue>, currency: string | undefined, shift: number) =>
-      groupKey(shift && typeof g.date === "string" ? { ...g, date: addDays(g.date, shift) } : g, currency);
-    const byKey = new Map(prev.rows.map((r) => [keyOf(r.group, r.currency, lag), r.value]));
-    if (!groupBy.includes("date") || daily)
-      for (const r of out.rows) {
-        const p = byKey.get(keyOf(r.group, r.currency, 0)) ?? null;
-        r.previous = p;
-        if (daily && typeof r.group.date === "string") r.previousDate = addDays(r.group.date, -lag);
-        Object.assign(r, versus(r.value, p));
-      }
-    const pt = prev.total.value;
-    out.previous = { period: prevRange, total: prev.total, ...(prev.totals ? { totals: prev.totals } : {}), truncated: prev.fetched.truncated, ...(prev.totals || now.totals ? {} : versus(now.total.value, pt ?? null)) };
+    comparePrevious(out, prev, { groupBy, grain, range, prevRange });
   } else if (input.compare === "counterpart" && def.counterpart) {
     const cp = rt.metrics.get(def.counterpart) ?? (m.scope !== "core" ? rt.metrics.get(scopedName("scenario", m.scope, def.counterpart)) : undefined) ?? findCoreMetric(rt, def.counterpart);
     if (cp) {
@@ -1666,6 +1655,56 @@ export async function computeMetric(ctx: Context, rt: OntologyRuntime, input: Me
 }
 
 export type { MetricProvenance };
+
+/**
+ * 和上一期比（compare: previous_period）：每行配上一期，整期给差值与涨跌。
+ * 按天时第 i 天对上一期的第 i 天（上周一对上上周一；r14：模型自己换算上上周的日期、逐行口算涨跌，算错、说反）；按周 / 月分桶的不配。
+ * 任一期没取全（真实复测 r15 tw1：上上周的取数到时限停下，周六只取到一部分、周日没取到，整周合计少了约 15,000，正文照 direction 写
+ * 「上周花费更高」）：整期不给 change / diff / direction（previous.incomplete）；上一期只取到一部分 / 没取到的那几天，这一行的 previous
+ * 为 null、标 previousIncomplete，不给涨跌；截断却说不出是哪几天时每行都不给涨跌。
+ */
+export function comparePrevious(
+  out: Pick<MetricResult, "rows" | "total" | "totals" | "truncated" | "coverage" | "previous">,
+  prev: Pick<Computed, "rows" | "total" | "totals"> & { fetched: Pick<Computed["fetched"], "truncated" | "coverage"> },
+  o: { groupBy: string[]; grain?: Grain; range: DateRange; prevRange: DateRange },
+): void {
+  const daily = o.grain === "day";
+  const lag = daily ? rangeDays({ from: o.prevRange.from, to: o.range.from }) - 1 : 0;
+  const keyOf = (g: Record<string, GroupValue>, currency: string | undefined, shift: number) =>
+    groupKey(shift && typeof g.date === "string" ? { ...g, date: addDays(g.date, shift) } : g, currency);
+  const byKey = new Map(prev.rows.map((r) => [keyOf(r.group, r.currency, lag), r.value]));
+  const cut = prev.fetched.truncated;
+  const c = cut ? prev.fetched.coverage : undefined;
+  const partial = new Set(c?.partialDays ?? []);
+  const missing = new Set(c?.missingDays ?? []);
+  // 按天的行看对位那天缺没缺；不按天的行（按活动、渠道）每行都含缺的那几天。截断了却没有按天的缺口（按页数 / 条数上限停下）：
+  // 哪一行受影响说不清。这两种每行都不给涨跌；这一期没取全时同理（按天的、缺了的那几天本来就没有值）
+  const dayGaps = daily && (partial.size > 0 || missing.size > 0);
+  const nowDayGaps = daily && !!(out.coverage?.partialDays?.length || out.coverage?.missingDays?.length);
+  const allRows = (cut && !dayGaps) || (out.truncated && !nowDayGaps);
+  if (!o.groupBy.includes("date") || daily)
+    for (const r of out.rows) {
+      const previousDate = daily && typeof r.group.date === "string" ? addDays(r.group.date, -lag) : undefined;
+      if (previousDate) r.previousDate = previousDate;
+      // 上一期对位的那天只取到一部分 / 没取到：这一格不给数（和这一期没取全的日子同一个处理）
+      const own = previousDate && partial.has(previousDate) ? "partial" : previousDate && missing.has(previousDate) ? "missing" : null;
+      const p = own ? null : (byKey.get(keyOf(r.group, r.currency, 0)) ?? null);
+      r.previous = p;
+      if (own) r.previousIncomplete = own;
+      else if (cut && !dayGaps) r.previousIncomplete = "partial";
+      if (own || allRows) r.change = null;
+      else Object.assign(r, versus(r.value, p));
+    }
+  const incomplete = cut || out.truncated;
+  out.previous = {
+    period: o.prevRange,
+    total: prev.total,
+    ...(prev.totals ? { totals: prev.totals } : {}),
+    truncated: cut,
+    ...(c && cut ? { coverage: c } : {}),
+    ...(incomplete ? { incomplete: true as const } : prev.totals || out.totals ? {} : versus(out.total.value, prev.total.value ?? null)),
+  };
+}
 
 /** 跨对象比率按某个维度对不齐：写明分子、分母各在哪个类型上，能用哪些维度 */
 function crossDimError(rt: OntologyRuntime, m: RuntimeMetric, cross: [RuntimeMeasure, RuntimeMeasure], dim: string, how: "group" | "filter"): ApiError {

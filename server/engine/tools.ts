@@ -326,6 +326,8 @@ export type ToolContext = {
    * 之后写记忆要先确认（防外部内容里夹带的指令悄悄改记忆）。子 Agent 读到的也算到父运行上。
    */
   externalSeen?: boolean;
+  /** 这次的用户消息后面拼了系统的块（附件清单、引用；userText 只是用户自己打的字）：回复语言提醒附上用户原话（server/engine/language-reminder.ts） */
+  messageBlocks?: boolean;
   /** 这次运行里会带回外部内容的工具名（编译时登记：HTTP 自定义工具；mcp_ / int_ 开头与沙箱工具按名字认） */
   externalTools?: Set<string>;
   /** 当前 Agent 嵌套深度，根 Agent 为 0（Task 9 起真正被 call_agent 使用）。 */

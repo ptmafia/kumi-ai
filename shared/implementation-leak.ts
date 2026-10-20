@@ -15,6 +15,15 @@ const CORE_FIXED = /`core`|\bcore\s*v\d+\b|(公共本体|共通オントロジ�
  */
 // i18n-ignore：认我们自己写给模型的中文说明原句被照抄进回答（快路：命中即确定是漏了说明、补一轮重写；没命中只是不拦，不拿来做别的决定）
 export const INSTRUCTION = /用户要(?:看|的话|最新|全部)[^。！？\n]{0,12}(?:时|的话)|用户(?:问的是|说的是|没说|没指定)|(?:用|写|按)\s*sample\s*[:：=]|\bsample\s*[:：=]\s*["“]?all|\bsample\.say\b|回答里(?:用一句话说明|说明一句|必须写)|(?:回答|正文)里不要写|结尾给出下一步|正文不用再提|弹(?:出)?(?:一张)?确认卡/;
+// 内部 id（I8）：前缀 + 十六进制，十六进制可以数字开头（ontology_13317d52…、artifact_8c34…）
+//（至少带一个 a–f：Meta 广告账户 act_245270797688710 这类纯数字编号是用户认得的业务编号，不算）
+// i18n-ignore：按回答文字认内部 id 的前缀（结构：没命中就不算外露）
+export const INTERNAL_ID = /\b(?:artifact|integration|skill|ontology|session|run|act|asset|agent|app|resource|scenario|folder)_(?=[0-9]*[a-f])[0-9a-f]{12,}\b|\b[a-z]{1,12}_(?=[0-9]*[a-f])[0-9a-f]{32}\b/;
+// 本体对象的内部编号（shared/ontology/ids.ts objectId：「o」+ 20 位小写 base32；真实复测 r14 日语回答「活動番号 oa3sbgdpi3wtwn5lv6vs6」）。
+// 至少带一个 2–7 的数字，免得认成 21 个字母的英文词；写一半的「oa3sbg…」不认（宁可漏判）
+export const OBJECT_ID = /\bo(?=[a-z]*[2-7])[a-z2-7]{20}\b/;
+/** 这个词整个是内部编号（对象编号或带前缀的内部 id）：外露重写的提醒里点名，让模型改用名字（真实复测 r15 日语：笼统的提醒重写后编号还在） */
+export const isInternalId = (w: string): boolean => new RegExp(`^(?:${OBJECT_ID.source}|${INTERNAL_ID.source})$`).test(w);
 // i18n-ignore：按回答文字认
 const FIXED: RegExp[] = [
   /\btruncated\s*[:=]\s*(true|false)\b|\b(truncated|fetchedAt|asOf|groupBy|groupByTitles|sourceErrors|answerNotes|definitionHash|sourceLabel|provenance)\b/,
@@ -27,12 +36,8 @@ const FIXED: RegExp[] = [
   /\$(?:ref|calc)\b|\[step:[^\]\s]{0,200}\]?/,
   // 工具结果的字段说法（真实复测 r7 q9：卡片说明写「合计 4,688 件为 6 个在售配色之和（tool total）」）
   /\btool\s+(?:totals?|results?|outputs?)\b|\btopTotal\b|#\/(?:rows|total|topTotal)\b/i,
-  // 内部 id（I8）：前缀 + 十六进制，十六进制可以数字开头（ontology_13317d52…、artifact_8c34…）
-  //（至少带一个 a–f：Meta 广告账户 act_245270797688710 这类纯数字编号是用户认得的业务编号，不算）
-  /\b(?:artifact|integration|skill|ontology|session|run|act|asset|agent|app|resource|scenario|folder)_(?=[0-9]*[a-f])[0-9a-f]{12,}\b|\b[a-z]{1,12}_(?=[0-9]*[a-f])[0-9a-f]{32}\b/,
-  // 本体对象的内部编号（shared/ontology/ids.ts objectId：「o」+ 20 位小写 base32；真实复测 r14 日语回答「活動番号 oa3sbgdpi3wtwn5lv6vs6」）。
-  // 至少带一个 2–7 的数字，免得认成 21 个字母的英文词；写一半的「oa3sbg…」不认（宁可漏判）
-  /\bo(?=[a-z]*[2-7])[a-z2-7]{20}\b/,
+  INTERNAL_ID,
+  OBJECT_ID,
   // 公共本体的内部标识：反引号里的、「core v11」、「公共本体 core」「core 本体」
   CORE_FIXED,
 ];

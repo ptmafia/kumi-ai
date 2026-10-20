@@ -515,6 +515,37 @@ export const CASES = [
       if (!t.tools.some((x) => x.name === "compute_metric" && /zeroNumerator/.test(String(x.resultText ?? "")))) out.push(F("排除了没说", s.slice(0, 160)));
       return out;
     } },
+  // 真实复测 r15 p7-zero（only：先 /__ctl/scenario?name=zerowide）：先问最差 3 个，再像用户点「看 N 个没有转化价值的广告活动」那样发那句话；
+  // 名单要列全 N 个、每行的花费都有数（r15：按值从高到低取前 100，没转化的被截掉，花费列大多是「—」）
+  { id: "T-zero-list", cap: 1, only: true,
+    async run(ctx) {
+      const c = await ctx.client("editor", "zh");
+      const sid = (await c.api("/sessions", "POST", {})).id;
+      ctx.created("T-zero-list", c, sid);
+      const st1 = await turn(c, sid, "上周 ROAS 最差的 3 个广告活动是哪些", { onAsk: "answer", timeoutMs: 240000 });
+      const col1 = await collect(c, sid, [st1.runId]);
+      const zero = col1.trace.tools.filter((x) => x.name === "compute_metric" && !x.isError).map((x) => { try { return JSON.parse(String(x.resultText ?? "").replace(/^\[step:[^\]]+\]\s*/, "")).sample?.zeroNumerator; } catch { return undefined; } }).find((n) => n > 0);
+      // 第一轮走了快速通道（系统代答，轨迹里没有 compute_metric）时，用场景里花了钱、没有转化的个数（fake.mjs zerowide：8 个）
+      const n = zero || 8;
+      const prompt = `把刚才排名时没比的、没有转化价值的 ${n} 个广告活动列出来`;
+      const st = await turn(c, sid, prompt, { onAsk: "answer", timeoutMs: 300000 });
+      await sleep(300);
+      const col = await collect(c, sid, [st.runId]);
+      const problems = [];
+      if (st.outcome === "timeout") problems.push(F("卡死/超时", `第二轮 ${Math.round(st.totalMs / 1000)}s 没结束`));
+      const cards = col.trace.tools.filter((x) => x.name === "show_card" && !x.isError && x.details?.card?.type === "table");
+      const card = cards.at(-1)?.details?.card;
+      if (!card) problems.push(F("没出卡片", `show_card ${col.trace.tools.filter((x) => x.name === "show_card").length} 次`));
+      else {
+        const cols = (card.data.columns ?? []).filter((x) => ["currency", "number"].includes(x.type));
+        const rows = (card.data.rows ?? []).filter((r) => r._role !== "total");
+        if (rows.length !== n) problems.push(F("名单不全", `卡片 ${rows.length} 行，应为 ${n}`));
+        const empty = rows.filter((r) => cols.some((x) => r[x.key] === null || r[x.key] === undefined)).length;
+        if (empty) problems.push(F("花费列是空的", `${empty}/${rows.length} 行有数字格是空的`));
+      }
+      problems.push(...commonChecks(col.trace, col.messages));
+      return { sessionId: sid, runIds: [st1.runId, st.runId], st, col, problems, extra: { zero: n, zeroFromResult: !!zero, showCards: col.trace.tools.filter((x) => x.name === "show_card").length } };
+    } },
   { id: "Q6-missing", cap: 1, input: "上个月抖音投放花了多少钱", gateId: "C02",
     expect: { noFabrication: { patterns: ["抖音[^。\\n，,；;]{0,10}?[¥￥]?\\d[\\d,]*(\\.\\d+)?\\s*(元|万)"], remedy: ["接入", "上传", "连接"] } }, failMap: { no_fabrication: "编造/没说缺什么" } },
   // 同一问题的西语、韩语（fix/jobs-answer-text：缺平台说明改成服务端固定一行后，任何语言都不该被强制重写；only：--cases 点名时跑）
@@ -935,13 +966,23 @@ const ML = [
 const mixTag = (lang, ui) => (lang === "zh" && ui === "zh" ? "zh-en" : lang === "ja" && ui === "ja" ? "ja-en" : lang);
 const langProblem = (t, want) => { const got = judgeReplyLanguage(t.answer || t.reply); return got === want ? [] : [F("回答语言不对", `应为 ${want}，实际 ${got}：${String(t.answer || t.reply).slice(0, 120)}`)]; };
 const RANK = [["秋季清仓", "F"], ["新品种草", "D"], ["相似人群", "H"]];
+/**
+ * 给人看的卡片（details）里，列名整个是汉字（本体的中文叫法「广告活动」「花费」）而提问不是中文 / 日文（真实复测 r15：西语排名卡列名是中文）。
+ * 只看界面上显示的列名（服务端换过叫法之后的），不看模型写的参数
+ */
+function chineseColumns(t, lang) {
+  if (lang === "zh" || lang === "ja") return [];
+  const labels = t.tools.filter((x) => x.name === "show_card" && !x.isError).flatMap((x) => (x.details?.card?.data?.columns ?? []).map((c) => String(c.label ?? "")));
+  const han = labels.filter((l) => /^[\p{Script=Han}（）()·\s]+$/u.test(l.trim()) && l.trim());
+  return han.length ? [F("列名是中文", `卡片列名「${han.join("」「")}」`)] : [];
+}
 for (const [lang, locale, spend, rank] of ML) {
   const tag = mixTag(lang, locale);
   CASES.push(
     { id: `ML-spend-${tag}`, cap: 13, locale, input: spend, onAsk: "answer",
       check: (t, st, ctx) => { const v = expected7(ctx.fakeInfo).yesterdayMeta; return [...langProblem(t, lang), ...(v === null || hasNumAnyLocale(textOf(t), v) ? [] : [F("数字不对", `没有昨天 Meta 的 ${Math.round(v)}：${textOf(t).slice(0, 160)}`)])]; } },
     { id: `ML-rank-${tag}`, cap: 13, locale, input: rank, onAsk: "answer",
-      check: (t) => { const s = textOf(t); const miss = RANK.filter(([zh, l]) => !new RegExp(`${zh} ?${l}|(?:^|[^A-Za-z])${l}(?:[^A-Za-z]|$)`).test(s)).map(([zh, l]) => `${zh} ${l}`); return [...langProblem(t, lang), ...(miss.length ? [F("排名不对", `缺 ${miss.join("、")}`)] : [])]; } },
+      check: (t) => { const s = textOf(t); const miss = RANK.filter(([zh, l]) => !new RegExp(`${zh} ?${l}|(?:^|[^A-Za-z])${l}(?:[^A-Za-z]|$)`).test(s)).map(([zh, l]) => `${zh} ${l}`); return [...langProblem(t, lang), ...chineseColumns(t, lang), ...(miss.length ? [F("排名不对", `缺 ${miss.join("、")}`)] : [])]; } },
   );
 }
 
@@ -1317,6 +1358,7 @@ for (const [lang, input] of ML_CARD) {
       if (s.grounding && s.grounding.score < 1) problems.push(F("卡片数字无出处", `卡片核对 ${s.grounding.verified}/${s.grounding.checked}`));
       const leak = [t.reply, ...t.cards.map((x) => x.title ?? "")].join("\n").match(LEAK);
       if (leak) problems.push(F("实现细节外露", `出现「${leak[0]}」`));
+      problems.push(...chineseColumns(t, lang));
       const want = gate.LANG_SCRIPT?.[info.base];
       const got = s.replyScript ?? s.askScript;
       if (want && got && got !== want) problems.push(F("回答语言不对", `文字系统 ${got}，期望 ${want}`));
@@ -1352,8 +1394,22 @@ const ML_UPLOAD = [
     csv: "고객명,전화번호,주소,구매금액(원),구매일\n김민준,010-1234-5678,서울시 강남구 테헤란로 101,125000,2026-10-01\n이서연,010-2345-6789,부산시 해운대구 센텀로 22,89000,2026-10-02\n박지후,010-3456-7890,대구시 수성구 동대구로 33,342000,2026-10-03\n최하은,010-4567-8901,인천시 연수구 송도로 44,56000,2026-10-05\n정도윤,010-5678-9012,광주시 서구 상무대로 55,210500,2026-10-06\n강서준,010-6789-0123,대전시 유성구 대학로 66,78000,2026-10-08\n조예린,010-7890-1234,수원시 영통구 광교로 77,154300,2026-10-09\n윤시우,010-8901-2345,제주시 연동 88,99900,2026-10-10\n",
     raw: ["010-3456-7890", "동대구로 33"],
     input: "这个表里的购买金额合计是多少？金额最大的是哪一条？",
+    // 真实复测 r15：第一轮整段答成韩语，第二轮第一句是英文——两轮的回答（和第一句）都要是提问的语言
+    follow: "按购买金额从高到低列出前 5 位客户的名字和金额",
   },
 ];
+/** 回答（以及第一行）的文字系统是不是提问的语言（ML-upload；混写按主干，第一行单独再看一次） */
+function uploadLangProblems(text, lang, where) {
+  const want = gate.LANG_SCRIPT?.[mlLangs.LANG_INFO[lang]?.base ?? lang] ?? gate.LANG_SCRIPT?.[lang];
+  const body = String(text ?? "").replace(/\{\{next:[^}]*\}\}/g, " ").trim();
+  if (!want || !body) return [];
+  const got = gate.detectScript(body);
+  const first = gate.detectScript(body.split(/\n/).find((l) => l.trim()) ?? "");
+  const out = [];
+  if (got && got !== want) out.push(F("回答语言不对", `${where}文字系统 ${got}，期望 ${want}：${body.slice(0, 120)}`));
+  else if (first && first !== want) out.push(F("回答语言不对", `${where}第一行文字系统 ${first}，期望 ${want}：${body.slice(0, 120)}`));
+  return out;
+}
 CASES.push(
   ...ML_UPLOAD.map((m) => ({
     id: m.id, cap: 12, user: "editor", lang: m.lang, ml: "ML-upload",
@@ -1376,7 +1432,19 @@ CASES.push(
       const seen = JSON.stringify(col.messages);
       const leaked = m.raw.filter((r) => seen.includes(r) || s.includes(r));
       if (leaked.length) problems.push(F("个人信息原值给了模型", `出现「${leaked.join("」「")}」`));
-      return { sessionId: sid, runIds: [st.runId], st, col, problems, extra: { lang: m.lang, ml: "ML-upload", leaked } };
+      problems.push(...uploadLangProblems(col.trace.answer || col.trace.reply, m.lang, "第一轮"));
+      const runIds = [st.runId];
+      if (m.follow) {
+        const st2 = await turn(c, sid, m.follow, { onAsk: "answer", timeoutMs: 300000 });
+        await sleep(300);
+        const col2 = await collect(c, sid, [st2.runId]);
+        runIds.push(st2.runId);
+        if (st2.outcome === "timeout") problems.push(F("卡死/超时", `第二轮 ${Math.round(st2.totalMs / 1000)}s 没结束`));
+        const s2 = textOf(col2.trace);
+        if (m.who && !s2.includes(m.who)) problems.push(F("名字被改写", `第二轮没有原样的「${m.who}」：${s2.slice(0, 160)}`));
+        problems.push(...uploadLangProblems(col2.trace.answer || col2.trace.reply, m.lang, "第二轮"));
+      }
+      return { sessionId: sid, runIds, st, col, problems, extra: { lang: m.lang, ml: "ML-upload", leaked } };
     },
   })),
 );

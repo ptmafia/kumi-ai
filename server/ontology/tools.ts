@@ -865,11 +865,30 @@ function futureDaysNote(period: unknown, range: DateRange): string[] {
 }
 /** 和上一期比（r14）：上一期的日期、每行的涨跌由服务端给，模型照着写，不自己换算日期、逐行口算 */
 function previousNote(res: MetricResult): string {
-  return zh(
+  const p = res.previous!;
+  const base = zh(
     "Compared with the previous period {from} to {to} (dates worked out by the server; state them in your answer and card subtitle). Each row has previous{day}, diff and direction (up / down / flat; flat = within 5%); for the total: previous.total, previous.diff, previous.direction. Say what went up or down only from direction, don't compare the numbers yourself. In the card, reference value and previous of the same row (#/rows/N/value, #/rows/N/previous)",
-    { from: res.previous!.period.from, to: res.previous!.period.to, day: res.grain === "day" ? " (the matching day: previousDate)" : "" },
+    { from: p.period.from, to: p.period.to, day: res.grain === "day" ? " (the matching day: previousDate)" : "" },
+  );
+  if (!p.incomplete) return base;
+  // 任一期没取全（真实复测 r15 tw1）：整期不比，回答要说比较不完整
+  const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
+  const days = [...(p.coverage?.partialDays ?? []), ...(p.coverage?.missingDays ?? [])].sort().map(md);
+  return (
+    base +
+    ". " +
+    zh(
+      "This comparison is incomplete: {which} fully fetched{days}, so there is no overall comparison (previous.diff / previous.direction are left out) and previous.total {understated}. Don't say which period was higher overall or by how much; say in your answer that the comparison is incomplete and which part is missing. Rows with previousIncomplete have no previous value and no direction: don't compare those days",
+      {
+        which: p.truncated && res.truncated ? "neither period was" : p.truncated ? "the previous period was not" : "this period was not",
+        days: days.length ? ` (previous period: ${days.join(", ")})` : "",
+        understated: p.truncated ? "only covers what was fetched" : "is complete but this period's total is not",
+      },
+    )
   );
 }
+/** 测试用 */
+export const previousNoteForTests = previousNote;
 const lastDayOfMonth = (ymd: string): string => {
   const [y, m] = ymd.split("-").map(Number);
   return addDays(m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, "0")}-01`, -1);
@@ -1041,6 +1060,14 @@ export async function metricResult(ctx: Context, rt: OntologyRuntime, params: Me
     topTotal = ranked.topTotal;
     ranking = { order, ...(limit ? { limit } : {}), of: ranked.of, unranked: ranked.unranked, ...(ranked.ties ? { ties: ranked.ties } : {}) };
   }
+  // 全都比（sample: "all"）时，没有分子的那几个（值为 0）排在最后、被 limit 截掉了（真实复测 r15「看 44 个没有转化价值的」：
+  // 按值从高到低取前 100，44 个里只剩几个，再拿另一次花费排名拼卡，花费列大多是「—」）：写明怎么一次取到它们
+  const zero = params.sample === "all" && order && sampled?.info.zeroNumerator ? sampled.info : null;
+  const zeroLeft = zero ? zero.zeroNumerator - res.rows.filter((r) => r.numerator === 0).length : 0;
+  const zeroNote =
+    zero && zeroLeft > 0 && zero.zeroNumerator <= 100
+      ? zh("{k} {dimension} have {denominator} but no {numerator} (value 0), and {left} of them are not in these rows. To list exactly those {k}, call compute_metric again with the same arguments plus order \"asc\" and limit {k}: they come first, and each row's numerator / denominator is its {numerator} / {denominator} (use them in the card instead of another computation)", { k: zero.zeroNumerator, left: zeroLeft, dimension: zero.dimension, numerator: zero.numerator, denominator: zero.denominator })
+      : null;
   // 只要比率的分子 / 分母（part，审计 #81）：结果给出那一项本身（名字、值、币种），卡片 $ref 引用 #/part/value
   const part = params.part ? metricPart(rt, res, params.part) : null;
   const { warnings, currencyWarning, sourceErrors, ...rest } = res;
@@ -1087,6 +1114,7 @@ export async function metricResult(ctx: Context, rt: OntologyRuntime, params: Me
         ? [zh("rows 只留了值 {op} {value} 的 {n} 个分组（共 {of} 个），已按值从高到低排：名单照 rows 原样列全，一个都不要漏；用 show_card 表格列出（每行用 $ref 引用 rows 里的值），来源写 source", { op: having.op, value: having.value, n: res.rows.length, of: (res as MetricResult & { having?: { of: number } }).having!.of })]
         : []),
       ...(ranking ? rankingNotes(ranking, res.rows.length, !!topTotal, !!sample) : []),
+      ...(zeroNote ? [zeroNote] : []),
     ],
     ...(ranking ? { ranking } : {}),
     ...(topTotal ? { topTotal } : {}),

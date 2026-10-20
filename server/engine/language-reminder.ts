@@ -6,11 +6,25 @@
 // 历史：deepseek 长上下文、工具结果多了以后第一句常换语言（2026-10-09 第三、五轮走查），所以规则放系统提示词最前面、
 // 每次请求末尾再提醒一次，并点明「调用工具前的那句说明也算」；括号里的系统提醒（运行保护的续轮提醒是英文）不是用户的话。
 import { type HookHandler } from "./agent-types.ts";
+import { LANGUAGE_ANCHOR_HEAD, withLanguageAnchor } from "../../shared/run-guard.ts";
 
 type Msg = { role?: string; content?: unknown };
 
 // i18n-ignore：给模型看的提醒（语言无关，不指定任何一种语言）
 export const LANGUAGE_REMINDER = "(Reminder: reply in the language of the user's latest message from the first line, even before a tool call.)";
+
+/**
+ * 这次的提醒：用户这条消息里带着系统附上的块（附件 <attachments>、引用 <references>……）时，后面附上用户自己打的那几句
+ * （shared/run-guard.ts withLanguageAnchor，和续轮提醒同一个写法）。真实复测 r15：中文问一份韩语客户表，附件内容随消息内联、
+ * 韩文比中文多，整段答成了韩语。只看结构（有没有系统的块），不判断是什么语言；没有块时提醒原样。
+ */
+export function languageReminderFor(question: string | undefined | null, blocks = false): string {
+  const q = String(question ?? "");
+  // blocks：消息后面拼了块、question 是拼之前的原话（ToolContext.messageBlocks，server/engine/wiring.ts）
+  return blocks || SYSTEM_BLOCK.test(q) ? withLanguageAnchor(LANGUAGE_REMINDER, q) : LANGUAGE_REMINDER;
+}
+/** 系统附在用户消息里的块（成对的小写标签，与 withLanguageAnchor 去掉的同一种） */
+const SYSTEM_BLOCK = /<([a-z_]+)\b[^>]*>[\s\S]*?<\/\1>/;
 
 /** 在消息列表最后一条（用户消息或工具结果）末尾追加一段文字；其余消息原样。没有可追加的位置时原样返回 */
 export function appendToLastMessage<T extends Msg>(messages: T[], note: string): T[] {
@@ -32,13 +46,15 @@ export function appendToLastMessage<T extends Msg>(messages: T[], note: string):
 // appendRequestTail 的说明），所以不动。
 
 const REMINDER_TEXTS = new Set([LANGUAGE_REMINDER]);
+/** 带用户原话的那种提醒（languageReminderFor）：整块就是它 */
+const isAnchored = (t: string) => t.startsWith(LANGUAGE_REMINDER + LANGUAGE_ANCHOR_HEAD) && t.endsWith("»)");
 type Block = { type?: string; text?: string; content?: unknown; cache_control?: unknown };
 type PayloadMsg = { role?: string; content?: unknown };
 
 /** 从块的末尾摘掉提醒：返回摘掉后的块与提醒原文；末尾不是提醒时 null */
 function takeReminder(block: Block): { block: Block | null; text: string } | null {
   if (block.type === "text" && typeof block.text === "string") {
-    if (REMINDER_TEXTS.has(block.text)) return { block: null, text: block.text };
+    if (REMINDER_TEXTS.has(block.text) || isAnchored(block.text)) return { block: null, text: block.text };
     // pi-ai 把用户消息里的提醒单独成块；兼容拼在同一段文字末尾的写法
     for (const r of REMINDER_TEXTS) if (block.text.endsWith("\n" + r)) return { block: { ...block, text: block.text.slice(0, -(r.length + 1)) }, text: r };
     return null;

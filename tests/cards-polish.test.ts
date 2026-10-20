@@ -377,3 +377,21 @@ test("6. 内置技能：kpi 只放数字（目标、周期写副标题或清单�
   const { askUserTool } = await import("../server/engine/cards/ask-user.ts");
   assert.match(askUserTool().description, /预算、目标值这类关键数字不预填/);
 });
+
+// 真实复测 r15 p6-upload：中文问一份韩语客户表，整段答成韩语——附件内容随消息内联、韩文比中文多。
+// 消息后面拼了附件块时，每次请求末尾的回复语言提醒附上用户自己打的那几句；没带附件的消息提醒原样
+test("r15-4：带附件的消息——回复语言提醒附上用户原话（不含附件内容）；不带附件的照旧", async () => {
+  const { LANGUAGE_REMINDER } = await import("../server/engine/language-reminder.ts");
+  script = (i) => (i.toolResults.length ? { text: "好" } : { calls: [{ id: "call_r15_card", name: "show_card", args: { type: "checklist", title: "x", data: { items: [{ id: "a", text: "a" }] } } }] });
+  const ask = "这个表里的购买金额合计是多少？金额最大的是哪一条？";
+  const csv = "고객명,구매금액(원),구매일\n김민준,125000,2026-10-01\n박지후,342000,2026-10-03\n";
+  const withFile = (await run(ask, { files: [{ name: "고객목록.csv", mimeType: "text/csv", data: b64(csv) }] })).bodies.filter((b) => b.tools?.length);
+  assert.ok(withFile.length >= 1);
+  for (const b of withFile) {
+    const tail = JSON.stringify(b.messages.at(-1).content);
+    assert.ok(tail.includes(LANGUAGE_REMINDER.slice(0, 40)), tail.slice(-400));
+    assert.ok(tail.includes(`«${ask}»`), `提醒附上用户原话：${tail.slice(-400)}`);
+  }
+  const plain = (await run(ask)).bodies.filter((b) => b.tools?.length);
+  for (const b of plain) assert.doesNotMatch(JSON.stringify(b.messages.at(-1).content), /The user's own latest message/);
+});

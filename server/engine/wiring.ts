@@ -1309,12 +1309,15 @@ async function driveKumiRun(
       // 本条消息 @ 的资产：写进会话的引用范围（在编译工具之前，这一轮就有 read_reference / search_references），
       // 内容拼到用户正文后面（在附件块之前：附件块仍在最后，前端先剥附件块再剥引用块）
       // 技能命令带的引用 / 附件块接在补充要求后面（harness 把补充要求放在 </skill> 之后，前端照样能剥掉这些块）
-      const appendBlock = (r: RunRequest, block: string): RunRequest =>
-        r.kind === "prompt"
+      // 拼了块就记下（userText 是拼之前的原话）：回复语言提醒要附上用户原话（真实复测 r15：韩语附件把回答带成了韩语）
+      const appendBlock = (r: RunRequest, block: string): RunRequest => {
+        tc.messageBlocks = true;
+        return r.kind === "prompt"
           ? { ...r, text: `${r.text}\n\n${block}` }
           : r.kind === "skill"
             ? { ...r, additionalInstructions: r.additionalInstructions ? `${r.additionalInstructions}\n\n${block}` : block }
             : r;
+      };
       if (request.kind !== "template" && request.references?.length) {
         await addToScope(ctx, sessionId, request.references);
         const block = await referencesBlock(ctx, request.references, {

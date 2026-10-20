@@ -93,6 +93,8 @@ export type CardSpec = {
   limit?: number;
   /** 用户说 N 的原话片段（可选）：要在用户这轮的话里找得到 */
   limitQuote?: string;
+  /** 卡片文字的语言（模型声明，BCP 47）：列名整个是本体中文叫法的，界面按它换成这种语言的叫法（真实复测 r15：西语卡片列名是中文） */
+  lang?: string;
   /** 卡片要强调的说法（结构见 CardHighlight；核对在 WP7） */
   highlights?: CardHighlight[];
 };

@@ -9,13 +9,14 @@
  * 与 server/ontology/live.ts 的 LiveNext 同一个形状。
  * - build_integration：还没有这个平台的集成 → 打开接入数据（Kumi）新建（actions = 要建的标准读动作，预填用）；
  * - add_actions：集成已经有了，只是少了（或写得不对）标准读动作 → 打开接入数据（Kumi）给这个集成补上，不另建（M2-2）。
- * - write：要补的是标准写动作（本体的集成动作，P1 N3）；预填按写动作的约定写。
+ * - write：要补的是标准写动作（本体的集成动作，P1 N3）；预填按写动作的约定写。actionTitle：被拦下的本体动作的显示名
+ *   （会话里回答下面「X 现在只能读，还不能<动作>」，fix/pause-readonly）。
  * - build_mcp：走 MCP 的平台（Ptengine）还没接 → 打开接入 MCP（Kumi）接平台官方的 MCP 服务（OAuth 授权一次）。
  * - connect / fix_integration 的 integrationId 是 MCP 连接（mcp_ 开头）时去 MCP 连接页（授权、连接测试刷新工具）。
  */
 export type StepNext =
   | { kind: "build_integration"; integration: string; platform?: string; actions?: string[]; write?: boolean }
-  | { kind: "add_actions"; integrationId: string; integration: string; name?: string; platform?: string; actions: string[]; write?: boolean }
+  | { kind: "add_actions"; integrationId: string; integration: string; name?: string; platform?: string; actions: string[]; write?: boolean; actionTitle?: string }
   | { kind: "build_mcp"; integration: string; platform: string }
   | { kind: "connect"; integrationId: string; connectUrl: string }
   | { kind: "fix_integration"; integrationId: string; integration: string; action: string }

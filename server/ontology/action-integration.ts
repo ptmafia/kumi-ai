@@ -137,9 +137,10 @@ export async function planIntegration(
   if (!hasStandardWriteAction(spec, integ.data.actions ?? [])) {
     errors.push({
       code: "write_action_missing",
-      message: msg("「{name}」能读，不能改：集成里还没有写动作 {action}。请用户让 Kumi 在这个集成上补上（同一个对话里就能补），再改"),
+      // fix/pause-readonly：回答下面固定有「X 现在只能读，还不能<动作>」+「开启写权限」（WriteGapBar，按这条下一步）——模型只说一句，不自己给「去补」的下一步
+      message: msg("「{name}」能读，不能改：集成里还没有写动作 {action}。回答下面会自动出「开启写权限」按钮（在这个对话里补上，用户确认后才开启）：用一句话如实说现在只能读、还不能改，不要说已经准备好，也不要再给开启的下一步按钮"),
       params: { name: integ.name, action: spec.name },
-      next: { kind: "add_actions", integrationId: integ.id, integration: integ.data.slug, name: integ.name, platform: spec.platform, actions: [spec.name], write: true },
+      next: { kind: "add_actions", integrationId: integ.id, integration: integ.data.slug, name: integ.name, platform: spec.platform, actions: [spec.name], write: true, actionTitle: a.title },
     });
     return out;
   }

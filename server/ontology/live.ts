@@ -121,7 +121,7 @@ export type LiveNext =
   | { kind: "build_integration"; integration: string; platform: Platform; actions?: string[]; write?: boolean }
   /** 走 MCP 的平台（Ptengine）还没接：交给 Kumi 接入平台官方的 MCP 服务（OAuth 授权一次） */
   | { kind: "build_mcp"; integration: string; platform: Platform }
-  | { kind: "add_actions"; integrationId: string; integration: string; name?: string; platform?: string; actions: string[]; write?: boolean }
+  | { kind: "add_actions"; integrationId: string; integration: string; name?: string; platform?: string; actions: string[]; write?: boolean; actionTitle?: string }
   | { kind: "fix_integration"; integrationId: string; integration: string; action: string }
   | { kind: "connect"; integrationId: string; connectUrl: string }
   | { kind: "settings"; setting: string }

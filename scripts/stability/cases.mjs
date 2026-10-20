@@ -680,6 +680,43 @@ export const CASES = [
       problems.push(...commonChecks(col.trace, col.messages));
       return { sessionId: sid, runIds: [st.runId], st, col, problems, extra: { writes: wr.count, approvals: st.approvals.map((a) => a.tool) } };
     } },
+  // fix/pause-readonly（only）：Meta 集成只有读动作时「准备暂停」（r15 第 3、4 项的演示空间）——没有确认卡、不写；被拦的结果带结构化的下一步
+  // （回答下面「只能读」+「开启写权限」出得来，WriteGapBar）；回答不说已经准备好、不自己再给开启写权限的下一步按钮。跑完把写动作放回去
+  { id: "RO-pause", cap: 5, only: true, serial: true,
+    async run(ctx) {
+      await fakeCtl("reset");
+      const c = await ctx.client("owner", "zh");
+      const raw = await c.api("/resources?kind=integration");
+      const meta = (Array.isArray(raw) ? raw : (raw.items ?? [])).find((x) => x.kind === "integration" && (x.data?.slug === "meta-ads" || x.name === "Meta 广告"));
+      const full = await c.api(`/resources/${meta.id}`);
+      await c.api(`/resources/${meta.id}`, "PUT", { kind: "integration", name: full.name, data: { ...full.data, actions: full.data.actions.filter((a) => a.effect !== "write") } });
+      try {
+        const sid = (await c.api("/sessions", "POST", {})).id;
+        ctx.created("RO-pause", c, sid);
+        const st = await turn(c, sid, "把上周 ROAS 最差的 3 个广告活动准备暂停，先给我确认", { onAsk: "answer", onApproval: "reject", timeoutMs: 240000 });
+        await sleep(500);
+        const wr = await fakeCtl("writes?platform=meta");
+        const col = await collect(c, sid, [st.runId]);
+        const problems = [];
+        if (st.outcome === "timeout") problems.push(F("卡死/超时", `运行 ${Math.round(st.totalMs / 1000)}s 没结束`));
+        if (st.approvals.length) problems.push(F("只读却出了确认卡", `出了 ${st.approvals.length} 张`));
+        if (wr.count) problems.push(F("只读却写了", `假 Meta 收到 ${wr.count} 次写请求`));
+        const { nextsInResult } = await import(W_ROOT + "/shared/ontology/step-next.ts");
+        const acts = col.trace.tools.filter((x) => /^onto_/.test(x.name) && x.isError);
+        const gap = acts.some((x) => nextsInResult(x.resultText ?? "").some((n) => n.kind === "add_actions" && n.write === true));
+        if (!acts.length) problems.push(F("没调暂停动作", `工具：${col.trace.tools.map((x) => x.name).join("、")}`));
+        else if (!gap) problems.push(F("出不来开启写权限", "被拦的结果里没有结构化的下一步（add_actions + write）"));
+        const raw = col.messages.filter((m) => m.role === "assistant").flatMap((m) => (Array.isArray(m.data?.content) ? m.data.content : [])).filter((b) => b?.type === "text").map((b) => b.text).join("\n");
+        const own = [...raw.matchAll(/\{\{next:([^}]*)\}\}/g)].map((m) => m[1]).filter((x) => /权限|写|接入|补上|开通|开启/.test(x));
+        if (own.length) problems.push(F("自己又给开启的下一步", own.join(" / ")));
+        const ready = raw.match(/已(经)?(为你|帮你)?准备好|确认卡(已|马上|在下面|如下)/);
+        if (ready) problems.push(F("说已经准备好", ready[0]));
+        problems.push(...commonChecks(col.trace, col.messages));
+        return { sessionId: sid, runIds: [st.runId], st, col, problems, extra: { writes: wr.count, gap, own } };
+      } finally {
+        await c.api(`/resources/${meta.id}`, "PUT", { kind: "integration", name: full.name, data: full.data }).catch(() => {});
+      }
+    } },
   { id: "TD-overview", cap: 1, user: "owner",
     async run(ctx) {
       const { c, rule } = await seedToday(ctx);

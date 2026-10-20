@@ -82,7 +82,7 @@ export function batchOids(args: unknown): string[] | null {
 }
 const oneArgs = (args: ActionArgs, oid: string): ActionArgs => ({ object: oid, ...(args.params !== undefined ? { params: args.params } : {}) });
 
-type BatchSkip = { oid: string; title: string; reason: string; message: string; params?: Record<string, string | number> };
+type BatchSkip = { oid: string; title: string; reason: string; message: string; params?: Record<string, string | number>; next?: ActionIssue["next"] };
 type BatchPlan = { ok: { oid: string; plan: ActionPlan }[]; skipped: BatchSkip[] };
 /** 批量：逐个计划（同时最多 4 个）；不满足前置条件的（已经暂停的）跳过、写原因 */
 async function planBatch(ctx: Context, rt: OntologyRuntime, a: RuntimeAction, args: ActionArgs, oids: string[], signal?: AbortSignal): Promise<BatchPlan> {
@@ -103,7 +103,7 @@ async function planBatch(ctx: Context, rt: OntologyRuntime, a: RuntimeAction, ar
     else if (p.errors.length) {
       const e = p.errors[0];
       const params = e.params ? (Object.fromEntries(Object.entries(e.params).filter(([, v]) => typeof v === "string" || typeof v === "number")) as Record<string, string | number>) : undefined;
-      out.skipped.push({ oid, title: p.object?.title ?? oid, reason: issueText(e), message: e.message, ...(params && Object.keys(params).length ? { params } : {}) });
+      out.skipped.push({ oid, title: p.object?.title ?? oid, reason: issueText(e), message: e.message, ...(params && Object.keys(params).length ? { params } : {}), ...(e.next ? { next: e.next } : {}) });
     } else out.ok.push({ oid, plan: p });
   });
   return out;
@@ -122,7 +122,9 @@ async function previewBatch(tc: ToolContext, rt: OntologyRuntime, a: RuntimeActi
   const bp = await planBatch(asUser(tc.ctx), rt, a, args, oids);
   if (!bp.ok.length)
     throw new CallRefused(
-      [`动作「${a.title}」这 ${oids.length} 个都不能执行：`, ...bp.skipped.slice(0, 10).map((x, i) => `${i + 1}. 「${x.title}」：${x.reason}`), "如实告诉用户原因（例如都已经是这个状态了），不要再调。"].join("\n"),
+      [`动作「${a.title}」这 ${oids.length} 个都不能执行：`, ...bp.skipped.slice(0, 10).map((x, i) => `${i + 1}. 「${x.title}」：${x.reason}`), "如实告诉用户原因（例如都已经是这个状态了），不要再调。"].join("\n") +
+        // 结构化的下一步（缺写动作 → 回答下面「只能读」+「开启写权限」，fix/pause-readonly）：与单个对象的拒绝一样放在末尾
+        nextTrailer(bp.skipped.map((x) => x.next)),
     );
   const first = bp.ok[0].plan;
   // 集成动作：卡上写「会改 Meta 里的设置」与前置条件（与单个对象的确认卡同一份说明，取第一个对象的）

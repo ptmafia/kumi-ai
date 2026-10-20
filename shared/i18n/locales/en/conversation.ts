@@ -850,5 +850,10 @@ const dict: Record<string, string> = {
   "重新回答": "Answer again",
   "重新授权{name}": "Reauthorize {name}",
   "去检查连接": "Check the connection",
+  "「{name}」现在只能读，还不能{action}": "\"{name}\" is read-only for now, so this can't be done yet: {action}",
+  "「{name}」现在只能读，还不能改": "\"{name}\" is read-only for now, so changes can't be made yet",
+  "开启写权限": "Turn on write access",
+  "帮我给「{name}」开启写权限，好能{action}": "Turn on write access for \"{name}\" so this can be done: {action}",
+  "帮我给「{name}」开启写权限": "Turn on write access for \"{name}\"",
 };
 export default dict;

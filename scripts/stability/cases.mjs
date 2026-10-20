@@ -686,7 +686,8 @@ export const CASES = [
     async run(ctx) {
       await fakeCtl("reset");
       const c = await ctx.client("owner", "zh");
-      const meta = (await c.api("/resources?kind=integration")).find((x) => x.kind === "integration" && x.data?.slug === "meta-ads");
+      const raw = await c.api("/resources?kind=integration");
+      const meta = (Array.isArray(raw) ? raw : (raw.items ?? [])).find((x) => x.kind === "integration" && (x.data?.slug === "meta-ads" || x.name === "Meta 广告"));
       const full = await c.api(`/resources/${meta.id}`);
       await c.api(`/resources/${meta.id}`, "PUT", { kind: "integration", name: full.name, data: { ...full.data, actions: full.data.actions.filter((a) => a.effect !== "write") } });
       try {

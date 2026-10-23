@@ -105,6 +105,8 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   "store.delist": msg("audit::从应用商店下架"),
   "store.relist": msg("audit::重新上架到应用商店"),
   "skill.adhoc": msg("audit::临时使用技能"),
+  "skill.env.set": msg("audit::设置技能环境变量"),
+  "skill.env.clear": msg("audit::删除技能环境变量"),
   "run.guard": msg("audit::平台干预了运行（重复调用 / 收尾）"),
   "agent.mention": msg("audit::请其他 Agent 回答"),
   "session.approvalMode": msg("audit::修改会话的确认方式"),

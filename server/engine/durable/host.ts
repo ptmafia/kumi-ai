@@ -28,6 +28,7 @@ import type {
   DocumentWatch,
   EntryId,
   Extension,
+  ReportInfo,
   SettledSubmissionRecord,
   Submission,
   SubmissionId,
@@ -150,8 +151,10 @@ export interface HostedSubmission {
   withdraw(context?: Context): Promise<"aborted" | "already_placed" | "settled">;
 }
 
-const isFenced = (e: unknown): e is SessionFencedError =>
-  e instanceof SessionFencedError || (!!e && typeof e === "object" && (e as { code?: unknown }).code === "session_fenced");
+// pi-durable 1.2 起存储出错会让 Session 失败关闭，之后的调用抛 SessionFailed（cause 是那次存储错误）：一并认出
+const isFenced = (e: unknown): boolean =>
+  e instanceof SessionFencedError ||
+  (!!e && typeof e === "object" && ((e as { code?: unknown }).code === "session_fenced" || ((e as { name?: unknown }).name === "SessionFailed" && isFenced((e as { cause?: unknown }).cause))));
 
 const inputText = (content: TurnInput["content"]) =>
   typeof content === "string" ? content : content.map((b) => (b.type === "text" ? b.text : "")).join("\n");
@@ -704,11 +707,13 @@ export class DurableHost {
           models: pacedModels(setup.models, PROGRESS_MS),
           registry,
           settings: settings.settings,
-          onReport: (e: unknown) => {
+          onReport: (e: unknown, info?: ReportInfo) => {
             if (isFenced(e)) {
               if (session) void this.lost(session, e);
               return;
             }
+            // pi-durable 1.2 起任何存储错误（读也算）都让 Session 失败自关：宿主这边也关掉，下次打开从库重放
+            if (info?.type === "session_failed" && session) void this.closeSession(session, "closed");
             try {
               this.options.onReport?.(sessionId, e);
             } catch {
@@ -762,7 +767,7 @@ export class DurableHost {
   }
 
   /** @internal 失去所有权：关掉 */
-  async lost(session: HostedSession, _error: SessionFencedError | null): Promise<void> {
+  async lost(session: HostedSession, _error: unknown): Promise<void> {
     await this.closeSession(session, "lost");
   }
 

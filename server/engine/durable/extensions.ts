@@ -119,7 +119,7 @@ export function kumiApprovalExtension(port: ApprovalPort): Extension {
         async afterTool(_call: ToolCall, result: ToolExecutionResult, api: HookApi, context: Context) {
           const note = await api.memo<string>(EDIT_NOTE_MEMO, context);
           if (!note) return undefined;
-          return { ...result, content: [{ type: "text" as const, text: note }, ...(result.content ?? [])] };
+          return { ...result, output: [{ type: "text" as const, text: note }, ...(result.output ?? [])] };
         },
       }),
     ],
@@ -136,6 +136,8 @@ export const KumiSourcesDoc = defineDoc<{ items: SourceRef[] }>({
   history: "latest",
   fork: "initial",
   initial: () => ({ items: [] }),
+  // 只记增量（1.1 时没写即不写基线；1.4 起必须显式给出）
+  checkpointWhen: () => false,
 });
 
 const keyOf = (s: Pick<SourceRef, "kind" | "id">) => `${s.kind}\0${s.id}`;
@@ -181,7 +183,7 @@ function withSources(tool: ToolRegistration): ToolRegistration {
       const result = await tool.execute(args, api, context);
       if (result.isError) return result;
       try {
-        const refs = sourcesFromTool(tool.name, (args ?? {}) as Record<string, unknown>, result.content);
+        const refs = sourcesFromTool(tool.name, (args ?? {}) as Record<string, unknown>, result.output);
         if (refs.length) await api.commit((tx) => noteSourcesTx(tx, api.conversationId, refs), context);
       } catch (e) {
         warn("记出处失败", e);
@@ -233,14 +235,14 @@ export function shortenHistoryArgs<M extends Msg>(messages: readonly M[], shorte
 /** 结果里的文本块逐个换编号；没有变化时原样返回 */
 function shortenContent(result: ToolExecutionResult, shorten: (text: string) => string): ToolExecutionResult {
   let changed = false;
-  const content = (result.content ?? []).map((b) => {
+  const content = (result.output ?? []).map((b) => {
     if (b?.type !== "text" || typeof b.text !== "string" || b.text.length > 200_000) return b;
     const text = shorten(b.text);
     if (text === b.text) return b;
     changed = true;
     return { ...b, text };
   });
-  return changed ? { ...result, content } : result;
+  return changed ? { ...result, output: content } : result;
 }
 
 export function kumiSourcesExtension(steps?: StepIdPort): Extension {
@@ -252,7 +254,7 @@ export function kumiSourcesExtension(steps?: StepIdPort): Extension {
         async afterTool(call: ToolCall, result: ToolExecutionResult, api: HookApi, context: Context) {
           if (!steps) {
             if (result.isError || call.name === "show_card") return undefined;
-            return { ...result, content: [{ type: "text" as const, text: stepMarker(call.id) }, ...(result.content ?? [])] };
+            return { ...result, output: [{ type: "text" as const, text: stepMarker(call.id) }, ...(result.output ?? [])] };
           }
           // 出错的结果没有编号；退回原因里提到的调用号换成模型认识的短编号
           if (result.isError) {
@@ -263,7 +265,7 @@ export function kumiSourcesExtension(steps?: StepIdPort): Extension {
           // show_card 的结果自己写了 [step:<调用号>]（评审要用），对正说明里也写着调用号：换成短编号（这次的编号刚登记过）。
           // 取数这类工具的结果是数据，不改（数据里的文字可能碰巧和某个调用号一样）
           if (call.name === "show_card") return shortenContent(result, (t) => steps.shorten(t).split(stepMarker(call.id)).join(stepMarker(id)));
-          return { ...result, content: [{ type: "text" as const, text: stepMarker(id) }, ...(result.content ?? [])] };
+          return { ...result, output: [{ type: "text" as const, text: stepMarker(id) }, ...(result.output ?? [])] };
         },
       }),
       ...(steps

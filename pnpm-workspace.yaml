@@ -1,5 +1,13 @@
 # Explicit project-local dependency installation policy.
 minimumReleaseAge: 2880  # 2 天（用户 2026-10-13 决定：迭代快，两天足够发现问题）
+# 2026-10-23 用户要求直接升 pi 1.4.0（发布不足 2 天）：只为这几个同厂包豁免，其余仍按 minimumReleaseAge
+minimumReleaseAgeExclude:
+  - '@earendil-works/chord@1.4.0'
+  - '@earendil-works/pi-ai@1.4.0'
+  - '@earendil-works/pi-durable@1.4.0'
+  - '@earendil-works/pi-mcp@1.4.0'
+  - '@earendil-works/pi-telemetry@1.4.0'
+  - '@earendil-works/pi-codemode@1.4.0'
 minimumReleaseAgeIgnoreMissingTime: false
 trustLockfile: false
 strictDepBuilds: true

@@ -15,7 +15,7 @@ const SANDBOX_OUTPUT = new Set(["bash", "read", "edit"]);
 export function maskExternalResult(name: string, result: ToolExecutionResult): ToolExecutionResult | undefined {
   if (!name.startsWith("mcp_") && !SANDBOX_OUTPUT.has(name)) return undefined;
   let changed = false;
-  const content = (result.content ?? []).map((b) => {
+  const content = (result.output ?? []).map((b) => {
     if ((b as { type?: string }).type !== "text") return b;
     const text = String((b as { text?: unknown }).text ?? "");
     const masked = maskPersonalText(text);
@@ -25,7 +25,7 @@ export function maskExternalResult(name: string, result: ToolExecutionResult): T
   });
   const details = result.details === undefined ? undefined : maskPersonalValues(result.details);
   if (details !== undefined && JSON.stringify(details) !== JSON.stringify(result.details)) changed = true;
-  return changed ? ({ ...result, content, ...(details !== undefined ? { details } : {}) } as ToolExecutionResult) : undefined;
+  return changed ? ({ ...result, output: content, ...(details !== undefined ? { details } : {}) } as ToolExecutionResult) : undefined;
 }
 
 export const KUMI_EXTERNAL = "kumi-external";

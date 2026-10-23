@@ -544,14 +544,14 @@ test("I：内联的文本附件、MCP 工具结果、沙箱 bash / read 输出�
   assert.doesNotMatch(block, /13812345678|lilei@example\.com/);
   assert.match(block, /\*\*\*5678/);
   const { maskExternalResult } = await import("../server/engine/durable/external.ts");
-  const result = { content: [{ type: "text" as const, text: "联系人 13812345678，邮箱 hanmei@example.com" }], details: { raw: "13812345678" } };
+  const result = { output: [{ type: "text" as const, text: "联系人 13812345678，邮箱 hanmei@example.com" }], details: { raw: "13812345678" } };
   for (const name of ["mcp_abcd1234_ef567890", "bash", "read"]) {
     const out = maskExternalResult(name, result as never);
     assert.ok(out, name);
     assert.doesNotMatch(JSON.stringify(out), /13812345678|hanmei@example\.com/, name);
   }
   assert.equal(maskExternalResult("compute_metric", result as never), undefined, "其它工具不改");
-  const img = { content: [{ type: "image" as const, data: "13812345678", mimeType: "image/png" }] };
+  const img = { output: [{ type: "image" as const, data: "13812345678", mimeType: "image/png" }] };
   assert.equal(maskExternalResult("mcp_abcd1234_ef567890", img as never), undefined, "图片数据不动");
 });
 

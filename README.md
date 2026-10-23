@@ -2,7 +2,7 @@
 
 Kumi（取自中日文的「组 / 組」）是面向营销与增长团队的 AI 工作空间：先让 AI 认识你的业务——有哪些活动、渠道、订单，指标按什么口径算，数据在哪个平台——再让它替你问数、复盘、盯指标、做应用、跑自动化。AI 负责取数、计算、起草、执行；人只做 AI 做不了的事：定口径、确认写操作、评审结论。
 
-多租户 B2B SaaS，中文 / English / 日本語界面，基于 Pi SDK 1.1.0（运行时 pi-durable）。营销官网静态页在 [site/](site/)（见 [site/README.md](site/README.md)）。
+多租户 B2B SaaS，中文 / English / 日本語界面，基于 Pi SDK 1.4.0（运行时 pi-durable）。营销官网静态页在 [site/](site/)（见 [site/README.md](site/README.md)）。
 
 ---
 
@@ -150,7 +150,7 @@ Claude（网页 / 桌面）：设置 → 连接器 → 添加自定义连接器�
 
 ## 3. 运行时与可靠性
 
-- **pi 1.1.0 durable**：`@earendil-works/pi-durable` 负责模型与工具循环和会话持久化，接触点收在 `server/engine/durable/`。会话正文存在数据库（`session_meta` / `session_commits`），同一会话同一时刻只有一个实例持有写租约。
+- **pi 1.4.0 durable**：`@earendil-works/pi-durable` 负责模型与工具循环和会话持久化，接触点收在 `server/engine/durable/`。会话正文存在数据库（`session_meta` / `session_commits`），同一会话同一时刻只有一个实例持有写租约。
 - **重启续跑**：服务重启（含进程被杀）不打断运行，起来后接着跑；等确认的卡片仍有效；执行到一半的写操作不重放、标为结果未知。
 - **排队**：名额满时（`MAX_CONCURRENT_RUNS` / `MAX_RUNS_PER_WORKSPACE`）会话消息与自动化排队不丢（`MAX_QUEUED_PER_WORKSPACE`，再多才返回 `queue_full`）；插话总排在本次运行的第一条消息之后。
 - **多实例**：`DATABASE_URL` 指向 PostgreSQL，每个实例设唯一且稳定的 `INSTANCE_ID`，共享 `DATA_DIR` 卷；插话、停止、确认可从任一实例发出；滚动发布零停机（先排空、挂起交接）；定时任务（自动规则、自动化、本体每日任务）多实例安全。见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)「多实例部署」与 [docs/DEPLOY.md](docs/DEPLOY.md)。

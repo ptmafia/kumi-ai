@@ -339,10 +339,12 @@ test("toDurableTool 包原生工具：同名注册保留原生 outputLimits，re
     env: undefined,
     conversationId: "c1",
     callId: "call1",
+    now: () => Date.now(),
     outputWindow: undefined,
     output(chunk: string) {
       out += chunk;
     },
+    retainedOutput: () => ({ text: out, truncated: false }),
     diagnostic() {},
   } as any;
   const r = await reg.execute({ command: "echo native-ok; pwd" } as any, api, ctx);
@@ -352,7 +354,7 @@ test("toDurableTool 包原生工具：同名注册保留原生 outputLimits，re
 
   const none = await toDurableTool(kumiTool, { idempotent: new Map() } as Tc).execute({ command: "echo hi" } as any, api, ctx);
   assert.equal(none.isError, true);
-  assert.match(JSON.stringify(none.content), /沙箱不可用/);
+  assert.match(JSON.stringify(none.output), /沙箱不可用/);
   await env.close();
 });
 
@@ -363,7 +365,7 @@ test("沙箱 read 给模型的输出打了码，模型照着读到的行去 edit
   const original = "名单\n客户 李雷 13812345678 lilei@example.com 身份证 110101199003071234\n客户 韩梅 13900001111 hanmei@example.com\n";
   assert.ok(!(await executeNativeTool(createWriteTool(), { path: "crm.txt", content: original }, env, ctx)).isError);
   const read = await executeNativeTool(createReadTool(), { path: "crm.txt" }, env, ctx);
-  const seen = JSON.stringify(maskExternalResult("read", read as never)?.content);
+  const seen = JSON.stringify(maskExternalResult("read", { ...read, output: read.content } as never)?.output);
   assert.doesNotMatch(seen, /13812345678|lilei@example\.com/, "模型读到的是打码后的");
   const line = "客户 李雷 ***5678 l***@example.com 身份证 ***";
   assert.ok(seen.includes(line), seen);
@@ -373,7 +375,7 @@ test("沙箱 read 给模型的输出打了码，模型照着读到的行去 edit
   // 打码感知的 edit：对上原文，新文字里同样的打码段还原成原值
   const e = await executeNativeTool(maskAwareEditTool(), { path: "crm.txt", edits: [{ oldText: line, newText: "客户 李雷（金卡） ***5678 l***@example.com 身份证 ***" }] }, env, ctx);
   assert.ok(!e.isError, JSON.stringify(e));
-  assert.doesNotMatch(JSON.stringify(maskExternalResult("edit", e as never) ?? e), /13812345678|lilei@example\.com|110101199003071234/, "edit 的结果（diff）给出去之前也打码");
+  assert.doesNotMatch(JSON.stringify(maskExternalResult("edit", { output: e.content, details: e.details } as never) ?? e), /13812345678|lilei@example\.com|110101199003071234/, "edit 的结果（diff）给出去之前也打码");
   const after = await executeNativeTool(createBashTool(), { command: "cat crm.txt" }, env, ctx);
   const text = after.content.map((c: any) => c.text ?? "").join("");
   assert.match(text, /客户 李雷（金卡） 13812345678 lilei@example\.com 身份证 110101199003071234\n客户 韩梅 13900001111/);

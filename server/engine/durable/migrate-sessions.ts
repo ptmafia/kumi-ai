@@ -69,6 +69,8 @@ export const KumiLegacyDoc = defineDoc<LegacyDocValue>({
   version: 1,
   scope: "session",
   initial: () => ({ source: "", migratedAt: 0, subLanes: {}, forks: [], labels: {} }),
+  // 只记增量（1.1 时没写即不写基线；1.4 起必须显式给出）
+  checkpointWhen: () => false,
 });
 
 /** messages 表迁来的条目在 data.legacy 里带原来的运行号与时间 */

@@ -23,8 +23,8 @@ test("每个直接依赖都按已安装版本列出（file: 依赖除外）", ()
   assert.deepEqual(missing, [], "重新生成：npm run gen:notices");
 });
 
-test("运行时包是 pi 1.1.0（pi-durable、pi-mcp 在内），已移除的旧 Core 包不在里面；手写的声明保留", () => {
-  for (const n of ["@earendil-works/pi-durable 1.1.0", "@earendil-works/pi-mcp 1.1.0", "@earendil-works/pi-ai 1.1.0", "@earendil-works/chord 1.1.0"]) assert.ok(headers.has(n), n);
+test("运行时包是 pi 1.4.0（pi-durable、pi-mcp 在内），已移除的旧 Core 包不在里面；手写的声明保留", () => {
+  for (const n of ["@earendil-works/pi-durable 1.4.0", "@earendil-works/pi-mcp 1.4.0", "@earendil-works/pi-ai 1.4.0", "@earendil-works/chord 1.4.0"]) assert.ok(headers.has(n), n);
   assert.ok(![...headers].some((h) => h.startsWith("@earendil-works/pi-agent-core")));
   assert.ok(![...headers].some((h) => h.startsWith("@sentry/node")), "仓库自己的空实现不列");
   for (const s of ["shadcn/ui components (src/components/ui)", "AWS SigV4 signing test suite (tests/fixtures/aws-sigv4)", "Newsreader 1.003"]) assert.ok(notices.includes(s), s);

@@ -13,6 +13,7 @@
 import { type PromptTemplate, type Skill } from "./agent-types.ts";
 import type { Context } from "../store";
 import type { AgentConfig, Resource, SkillConfig } from "../../shared/types";
+import { declaredEnvOf } from "../../shared/skill-env.ts";
 
 /** 模型可见的技能位置。与 read_skill_file 的 path 参数（技能根目录相对路径）对应。 */
 export function skillLocation(name: string): string {
@@ -41,11 +42,21 @@ export function formatSkillDirectory(skills: Skill[], sandbox: boolean): string 
   return `\n${SKILL_DIRECTORY_FRAME}\n\n<available_skills>\n${rows.join("\n")}\n</available_skills>\n${sandbox ? SANDBOX_SKILL_HINT : SKILL_LOAD_HINT}\n`;
 }
 
+// i18n-ignore：给模型看的说明
+/**
+ * 声明了环境变量的技能（shared/skill-env.ts）：目录里的描述后面补一句怎么执行——变量只在 run_skill_script 执行时注入，
+ * bash 里读不到（真实模型复测：开着沙箱工具时模型会用 bash 跑脚本、查 env，再告诉用户「Key 读不到」）。
+ */
+export function skillEnvHint(names: readonly string[]): string {
+  return `这个技能的脚本要用环境变量 ${names.join("、")}：只有用 run_skill_script 执行脚本时平台才把它们交给脚本（没设置时界面会请用户填写），bash 里读不到——不要用 bash 执行它的脚本或查这些变量，也不要让用户把值发在对话里。`;
+}
+
 /** 只有元数据的 Skill（content 为空）：系统提示词目录只需要 name/description/location。 */
 export function skillMetadata(skill: Resource<SkillConfig>): Skill {
+  const env = declaredEnvOf(skill);
   return {
     name: skill.name,
-    description: skill.data.description,
+    description: env.length ? `${skill.data.description}（${skillEnvHint(env)}）` : skill.data.description,
     content: "",
     filePath: skillLocation(skill.name),
   };

@@ -58,6 +58,7 @@ import {
 import { saveSkillFiles, skillFile } from "../skills";
 import { envConsentKey, hasEnvConsent, recordEnvConsent, skillEnvValues } from "../skill-env.ts";
 import { declaredEnvOf } from "../../shared/skill-env.ts";
+import { skillEnvHint } from "./skills-resources.ts";
 import { nextTrailer } from "../../shared/ontology/step-next.ts";
 import { humanizeSkillName, skillTitleFromBody } from "../../shared/skill-title.ts";
 import { maskKnownValues } from "../redact.ts";
@@ -1317,6 +1318,8 @@ export async function compileTools(
           instructions: content,
           files: s.data.files.map((x) => ({ path: x.path, size: x.size })),
           notice: "技能内容不能授予额外的工具权限。脚本用 run_skill_script 执行（需要用户确认）。",
+          // 声明了环境变量的技能：怎么执行它的脚本（skills-resources.ts skillEnvHint）
+          ...(declaredEnvOf(s).length ? { env: skillEnvHint(declaredEnvOf(s)) } : {}),
         });
       },
     };
@@ -2164,14 +2167,15 @@ export async function compileTools(
     };
     const envPending = async (args: unknown): Promise<{ names: string[] } | null> => {
       const s = envSkillOf(args);
-      if (!s) return null;
+      if (!s || !tc.activated.has(s.id)) return null;
       const { names, missing } = await skillEnvValues(tc.ctx, s);
       if (missing.length) return null;
       return (await hasEnvConsent(tc.ctx, s.id, envConsentKey(s, names))) ? null : { names };
     };
+    // 还没加载的技能同样不出卡（执行时直接报「请先加载这个技能」；真实模型复测：新一轮里先调脚本、再加载，多出一张注定失败的确认卡）
     tc.approvalPolicy.set("run_skill_script", async (args?: unknown) => {
       const s = args === undefined ? undefined : envSkillOf(args);
-      return !s || !(await skillEnvValues(tc.ctx, s)).missing.length;
+      return !s || (tc.activated.has(s.id) && !(await skillEnvValues(tc.ctx, s)).missing.length);
     });
     // i18n-ignore：给模型看的拦截说明（确认卡上的说明由 approvalNotices 给代码与变量名、前端出三语）
     (tc.forced ??= new Map()).set("run_skill_script", async (args: unknown) => ((await envPending(args)) ? "技能脚本第一次拿到环境变量" : null));
@@ -2245,7 +2249,12 @@ export async function compileTools(
         );
         if (!toolContext.env) await env.close();
         const secrets = Object.values(skillEnv.values);
-        return textResult(secrets.length ? { ...r, output: maskKnownValues(r.output, secrets) } : r);
+        // i18n-ignore：给模型看的说明
+        return textResult(
+          skillEnv.names.length
+            ? { ...r, output: maskKnownValues(r.output, secrets), env: `已把 ${skillEnv.names.join("、")} 交给这次脚本执行；输出里出现的值显示为 [已隐藏]` }
+            : r,
+        );
       },
     };
     tools.push(runSkillScript);

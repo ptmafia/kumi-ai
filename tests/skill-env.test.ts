@@ -472,6 +472,7 @@ test("注入：只给声明了变量的技能脚本，输出里的值遮掉；ba
     !out.includes(KEY_MEMBER) && !out.includes("region-eu-west-1"),
     "交给模型的输出里没有值：" + out,
   );
+  assert.match(out, /已把 DEMO_API_KEY、DEMO_REGION 交给这次脚本执行/);
   const execs = sbx.requests.filter((x) => x.path === "/env/exec");
   assert.equal(execs.length, 1);
   assert.deepEqual(
@@ -523,6 +524,28 @@ test("注入：只给声明了变量的技能脚本，输出里的值遮掉；ba
         !JSON.stringify(x.body).includes("region-eu-west-1"),
       JSON.stringify(x.body.env),
     );
+});
+
+test("给模型的说明：技能目录与 load_skill 结果写明只能用 run_skill_script 执行（bash 读不到）；没声明的技能不变", async () => {
+  const { skillMetadata } = await import("../server/engine/skills-resources.ts");
+  const env = (await resource(ctxM, envSkillId, "skill")) as any;
+  const other = (await resource(ctxM, otherSkill.body.id, "skill")) as any;
+  assert.match(skillMetadata(env).description, /DEMO_API_KEY、DEMO_REGION.*run_skill_script.*bash 里读不到/);
+  assert.equal(skillMetadata(other).description, other.data.description);
+  const tc = await tcFor(ctxM);
+  const tools = await compileTools(tc);
+  const loaded = JSON.parse(textOf(await tools.find((t) => t.name === "load_skill")!.execute("ls", { name: "env-skill" }, () => {}, tc, invocation, BACKGROUND_CONTEXT)).replace(/^\[step:[^\]]+\]\s*/, ""));
+  assert.match(loaded.env, /run_skill_script/);
+});
+
+test("还没加载的技能：不出确认卡、不强制（执行时报「请先加载这个技能」），加载后照常", async () => {
+  const tc = await tcFor(ctxE);
+  tc.activated = new Map() as any;
+  await compileTools(tc);
+  assert.equal(await toolNeedsApproval(tc, "run_skill_script", args), false);
+  assert.equal(await tc.forced!.get("run_skill_script")!(args), null);
+  tc.activated.set(envSkillId, "loaded" as any);
+  assert.equal(await toolNeedsApproval(tc, "run_skill_script", args), true);
 });
 
 test("记住的是「技能内容 + 变量名」：技能换了脚本（内容摘要变了）要再确认一次", async () => {

@@ -1,0 +1,8 @@
+服务 http://127.0.0.1:61855
+技能 skill_1dc7453bfb78461c87bee19cf465321f
+会话详情里出现明文 Key：false；出现 [已隐藏]：true
+执行服务收到的 env 键：[["DEEPL_API_KEY","DEEPL_ACCOUNT","SKILL_NAME"]]
+服务 http://127.0.0.1:64239
+技能 skill_04a7186605a44c0a90fb96f41438296f
+会话详情里出现明文 Key：false；出现 [已隐藏]：true
+执行服务收到的 env 键：[["DEEPL_API_KEY","DEEPL_ACCOUNT","SKILL_NAME"]]

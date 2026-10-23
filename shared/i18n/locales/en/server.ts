@@ -736,5 +736,13 @@ const dict: Record<string, string> = {
   "audit::模型被其他工作空间沿用": "Model used by another workspace",
   "沿用的模型由来源工作空间维护，不能在这里改配置测试": "This model comes from another workspace and is managed there, so it can't be tested with changed settings here",
   "改了服务地址或协议，请重新填写 API Key": "You changed the service address or protocol. Enter the API key again",
+  "个人的值要登录后自己填写": "Sign in to set your own value",
+  "这个技能没有声明环境变量「{name}」": "This skill doesn't declare the environment variable \"{name}\"",
+  "请填写环境变量的值": "Enter a value for the environment variable",
+  "环境变量的值最长 32000 个字符，不能含空字符": "Environment variable values can be up to 32,000 characters and can't contain null characters",
+  "metadata.env 要写成一个字符串，变量名之间用逗号或空格分开，例如 env: \"OPENAI_API_KEY, SERPAPI_KEY\"": "metadata.env must be a single string with variable names separated by commas or spaces, e.g. env: \"OPENAI_API_KEY, SERPAPI_KEY\"",
+  "环境变量名「{name}」不合规：只能用大写字母、数字和下划线，不以数字开头，最长 64 个字符": "Invalid environment variable name \"{name}\": use only uppercase letters, digits, and underscores, don't start with a digit, and keep it to 64 characters",
+  "环境变量名「{name}」是系统变量，技能不能声明": "\"{name}\" is a system variable and can't be declared by a skill",
+  "一个技能最多声明 20 个环境变量": "A skill can declare at most 20 environment variables",
 };
 export default dict;

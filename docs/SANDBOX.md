@@ -42,7 +42,7 @@ EXECUTOR_TOKEN=dev-token node sandbox/local-executor/server.mjs   # 从仓库根
 - **按需打开**：运行开始时不等沙箱，打开与附件同步在后台进行，最多等 `SANDBOX_PREP_WAIT_MS`（期间事件流发 `run_phase`（`phase: "sandbox"`），会话里显示「正在准备沙箱…」）；没就绪就先开始这一轮，沙箱工具、`preview_app`、`save_asset` 等第一次用到时再等它就绪。打不开时工具仍在，调用返回错误，并向会话发一条 `run_notice`。
 - **约定目录**：工作目录是 `/workspace`，每条命令开始时都在这里；绑定的技能包同步到 `/workspace/skills/<name>/`（开了沙箱工具的 Agent 运行开始时同步，模型用 `read` 直接读取）；用户上传的附件在 `/home/user/uploads/`（会话已发送的附件在沙箱打开后同步进去，同尺寸已存在的跳过；还在输入框里待发送的不进沙箱）；代码项目放在 `/home/user/projects/<项目名>/`（发布应用与恢复源码只认这个目录）。
 - **命令时限**：bash 命令没给 timeout 时默认最长 10 分钟（`SANDBOX_EXEC_DEFAULT_TIMEOUT_MS`），模型给的夹到 `SANDBOX_EXEC_MAX_TIMEOUT_MS`；时限作为 `timeout` 发给执行服务，桥接 Worker 用容器里的 coreutils `timeout` 执行。
-- **技能脚本**：`run_skill_script` 在会话的沙箱里跑（有沙箱工具时复用运行已打开的那一个）：技能包写进 `/workspace/.skill-runs/<executionId>/`，按扩展名选 python3 / node / npx tsx / bash，环境变量只带 `SKILL_NAME`；`executionId` 与审批记录的 actionId 相同。只读指令型、参考资料型技能不需要执行服务。
+- **技能脚本**：`run_skill_script` 在会话的沙箱里跑（有沙箱工具时复用运行已打开的那一个）：技能包写进 `/workspace/.skill-runs/<executionId>/`，按扩展名选 python3 / node / npx tsx / bash，环境变量带 `SKILL_NAME`，以及这个技能声明且已设置的环境变量（见下文「沙箱里没有哪些凭据」的唯一例外）；`executionId` 与审批记录的 actionId 相同。只读指令型、参考资料型技能不需要执行服务。
 - **产出**：`save_asset` 把沙箱里的文件或目录存进资产库（目录打成 zip，跳过 node_modules / .git / __pycache__ / .venv 等；`.html` 存成可预览的页面；其余按 MIME 存为文件资产，单个上限 `ASSET_FILE_MAX_BYTES`，默认 100 MB）。
 
 ## 项目预览
@@ -61,7 +61,13 @@ EXECUTOR_TOKEN=dev-token node sandbox/local-executor/server.mjs   # 从仓库根
 
 - **平台凭据不进沙箱**：`CF_SANDBOX_TOKEN` 只出现在 Kumi → 桥接 Worker 的 `Authorization` 请求头里；桥接 Worker 的 `EXECUTOR_TOKEN` 在 Worker 自己的环境里，启动容器时不传任何环境变量（`c.start({ enableInternet: true })`）。`CF_API_TOKEN`、`CF_DISPATCH_SECRET`、`KUMI_MODEL_KEY_*`、Stripe 密钥、主密钥等服务端环境变量都不会发给执行服务。
 - **租户凭据不进沙箱**：模型连接的 API Key、工具与 MCP 的令牌、系统集成的凭据（全空间的与每个人的）都只在 Kumi 服务端解密使用，不写进沙箱文件，也不作为环境变量传入。
-- **命令的环境变量**：bash 工具发给执行服务的 `env` 是空对象，`run_skill_script` 只带 `SKILL_NAME`；容器里其余的环境变量只有镜像自带的。
+- **命令的环境变量**：bash 工具发给执行服务的 `env` 是空对象，`run_skill_script` 带 `SKILL_NAME` 与下面这个唯一例外；容器里其余的环境变量只有镜像自带的。
+- **唯一例外：技能声明的环境变量**（`server/skill-env.ts`，用例 `tests/skill-env.test.ts`）。技能脚本要用 SDK / CLI 自己拿 Key（gcloud、aws、Python 库）时，在 `SKILL.md` 里声明变量名（`metadata.env: "OPENAI_API_KEY, SERPAPI_KEY"`，大写字母、数字、下划线，PATH、HOME、`LD_*` 等系统变量与 `SKILL_NAME` 不能声明，最多 20 个），值由人在技能详情「环境变量」里填。边界：
+  - **存**：值用主密钥加密存在 `skill_env_values`，按技能 + 变量名 + 范围存。工作空间共用的值只有所有者能写 / 删（与系统集成的全空间凭据同一规则）；每个人可以填自己的，执行时**自己的优先、没有再用共用的**（系统集成的范围由集成定义定死、同一个字段不会两边都有，环境变量没有定义级范围，按 GitHub / Vercel 的常见做法让个人值覆盖共用值）。任何接口都不回值，只回有没有、谁、什么时候。
+  - **给谁**：只在 `run_skill_script` 执行**声明了这些变量的那个技能**的脚本时，把它声明且已设置的变量放进这一次 `/env/exec` 的 `env`。bash、其他技能的脚本、模型都拿不到；值不进提示词、工具参数、工具结果与运行记录（脚本输出里出现的值在交给模型前替换成「[已隐藏]」，值也进工作空间的已知密钥清单，界面与记录再遮一遍）。
+  - **第一次确认**：某人第一次让某个技能的脚本拿到一组变量时强制出一次确认卡（Solo、免确认名单都不放行，卡上写明「这个技能的脚本将拿到 X、Y，脚本可以访问外网」）；确认后按「技能内容摘要 + 变量名」记住（`skill_env_consents`），技能换了脚本或多了变量会再问。`run_skill_script` 平常的确认规则不变。
+  - **缺了**：声明的变量没设置时不出确认卡、不执行，工具结果带结构化的下一步（`[next]` 里 `kind: "skill_env"`），会话在回答下面显示「「技能」需要环境变量 X」+「填写」，就地打开同一个填写抽屉，填好后「继续」。
+  - **不保护的**：脚本拿到值后自己写进沙箱文件、发到外网，是技能作者的行为——沙箱能访问外网（见「网络」），所以第一次要人确认。只调 HTTP 接口的仍应接成系统集成（凭据由服务端代发，脚本与模型都看不到），环境变量不替代它。
 - **写进沙箱的文件**：绑定技能包的文件、会话已发送的附件、`open_app_project` 恢复的应用源码 / 构建产物与 `kumi-app.json`（证书、私钥类文件在保存源码时就被排除）。用户自己上传的技能或附件里如果写了密钥，会原样进入沙箱——那是用户放进去的内容。
 
 沙箱输出回到 Kumi 后照常经过脱敏（`server/redact.ts`）：出现平台或租户已知的密钥时，在界面与运行记录里会被遮掉。

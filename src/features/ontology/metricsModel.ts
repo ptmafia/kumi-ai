@@ -280,6 +280,7 @@ export function nextLabel(n: LiveNext): string {
     case "fix_integration":
       return n.integrationId.startsWith("mcp_") ? t("去检查连接") : t("去检查集成");
     case "settings":
+    case "skill_env":
       return t("去填写");
     case "retry":
       return t("重试");

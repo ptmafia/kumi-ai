@@ -212,7 +212,7 @@ export type ApprovalRunInfo = {
    */
   forcedFor?: (toolName: string, args: unknown) => Promise<string | null>;
   /** 确认卡上一句「为什么要你确认」的代码（approval_required.notice；记忆写入：团队记忆 / 读到过外部内容）。有说明时 autoApprove 免确认名单不放行（Solo 照常） */
-  noticeFor?: (toolName: string, args: unknown) => Promise<string | null>;
+  noticeFor?: (toolName: string, args: unknown) => Promise<string | { code: string; vars: string[] } | null>;
   /** 确认卡要不要给「这次搭建里不再询问构建命令」（走查 s4b，server/engine/build-modes.ts buildGrantOffer）：给时 approval_required.buildScope = "app" */
   buildScopeFor?: (toolName: string, args: unknown) => Promise<boolean>;
   /** 这次调用不认个人「以后自动执行」（应用搭建里的沙箱构建类工具，build-modes.ts personalGrantSuspended）：true 时免确认名单不放行 */
@@ -436,7 +436,7 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
 
     // 发起这次运行的人（安全复审 K）：只有他能做决定；别人看到「等待 <名字> 确认」
     const requestedBy = { id: ctx.userId, name: await userName(ctx.userId) };
-    let notice: string | null = null;
+    let notice: string | { code: string; vars: string[] } | null = null;
     try {
       notice = (await info.noticeFor?.(name, args)) ?? null;
     } catch {
@@ -475,7 +475,8 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
         // 写操作的预览（已脱敏）：确认卡在参数表上方渲染「发出去的样子」；重放时用存档的那份
         ...(preview ? { preview: liveRedactor(ctx.workspaceId)(preview) } : old?.preview ? { preview: JSON.parse(old.preview) } : {}),
         // 确认卡上的说明代码（前端出三语文案）：团队记忆、读到过外部内容后写记忆
-        ...(notice ? { notice } : {}),
+        // 带名单的说明（技能脚本第一次拿到环境变量：skill_env + 变量名，卡片写明「将拿到 X、Y」）
+        ...(notice ? (typeof notice === "string" ? { notice } : { notice: notice.code, noticeVars: notice.vars }) : {}),
         // 这次调用永远要人确认（强制确认、自动规则会话、带说明的记忆写入）：确认卡不给「以后自动执行」（勾了也不会放行）
         ...(forced || strict || notice ? { alwaysAsk: true } : {}),
         ...(buildScope ? { buildScope: "app" } : {}),

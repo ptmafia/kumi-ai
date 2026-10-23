@@ -32,6 +32,7 @@ import {
   BillingSubscriptions,
   EvalResults,
   IntegrationCredentials,
+  SkillEnvValues,
   Memberships,
   OAuthGrants,
   Runs,
@@ -219,6 +220,7 @@ async function deleteRows(ws: { id: string; name: string }, actor: string, meta:
       for (const [table, ids] of byDetail)
         if (secretTables.has(table)) for (const part of chunks(ids)) await m.getRepository(metaOf(table).target).update({ id: In(part) } as never, { secret: null } as never);
       await repo(IntegrationCredentials).update({ workspaceId }, { secret: "" });
+      await repo(SkillEnvValues).update({ workspaceId }, { secret: "" });
       // 2. 没有 workspaceId 的子表（经父表）
       await del("session_owners", "sessionId", sessionIds);
       await del("asset_grants", "assetId", assetIds);

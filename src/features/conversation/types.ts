@@ -79,7 +79,9 @@ export type PendingApproval = {
   /** 挂起的确认（自动规则准备好的动作，本体 P1 N6）：过期时间；没有运行在等，处理后重新读会话 */
   expiresAt?: number;
   /** 为什么要你确认（服务端给代码，卡片出文案）：team_memory 改团队共享的记忆；external_content 这次对话读到过外部内容后写记忆 */
-  notice?: "team_memory" | "external_content";
+  notice?: "team_memory" | "external_content" | "skill_env";
+  /** notice 为 skill_env 时：这个技能的脚本将拿到的环境变量名（第一次带着环境变量执行，feat/skill-env） */
+  noticeVars?: string[];
   /** 这次调用永远要人确认（强制确认、自动规则会话、团队记忆等）：不给「以后自动执行」 */
   alwaysAsk?: boolean;
   /** 应用搭建里的沙箱构建操作：确认卡给「这次搭建里不再询问构建命令」（走查 s4b，默认勾上） */

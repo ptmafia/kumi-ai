@@ -369,6 +369,13 @@ export type IntegrationUsageRow = { integrationId: string; workspaceId: string; 
  * 运行在后台预连失败时只记这里（连接页卡片上显示）；会话里只在模型真的调用了它的工具、因连不上没做成时才提醒（server/engine/mcp-notice.ts）。
  */
 export type McpHealthRow = { mcpId: string; workspaceId: string; problem: string; reason: string; failedAt: number };
+/**
+ * 技能的环境变量（迁移 1758000076000-SkillEnv，server/skill-env.ts；feat/skill-env）：技能 × 变量名 × 范围一行，值加密。
+ * userId 为空串 = 工作空间共用（所有者填）；否则是这个人自己的值（执行时优先于共用值）。updatedBy 是最后写入的人。
+ */
+export type SkillEnvValueRow = { skillId: string; name: string; userId: string; workspaceId: string; secret: string; updatedBy: string; updatedAt: number };
+/** 某人同意过「这个技能的脚本拿到这组环境变量」（第一次带着环境变量执行时的确认）：一人一个技能一行，varsKey 是技能内容摘要 + 变量名的哈希 */
+export type SkillEnvConsentRow = { skillId: string; userId: string; workspaceId: string; varsKey: string; createdAt: number };
 export type HomeTodayRow = { workspaceId: string; userId: string; items: string; prefs: string; partial: number; /** 没取到的数据（JSON，shared/today.ts TodayGap[]；迁移 1758000072500-HomeTodayGaps） */ gaps?: string | null; computedAt: number | null; fullAt: number | null; seenAt: number; createdAt: number };
 export type IdempotencyRow = { key: string; workspaceId: string; runId: string | null; sessionId: string | null; createdAt: number };
 /** 崩溃中断、外部结果未知的工具调用（限制 A 的 A-2）。announcedRunId：已在哪次新运行
@@ -532,6 +539,8 @@ export let HomeToday: EntitySchema<HomeTodayRow>;
 export let IntegrationUsage: EntitySchema<IntegrationUsageRow>;
 export let QualityDaily: EntitySchema<QualityDailyRow>;
 export let McpHealth: EntitySchema<McpHealthRow>;
+export let SkillEnvValues: EntitySchema<SkillEnvValueRow>;
+export let SkillEnvConsents: EntitySchema<SkillEnvConsentRow>;
 export let SystemMeta: EntitySchema<SystemMetaRow>;
 
 /**
@@ -2056,6 +2065,30 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       n: int({ nullable: false, default: 0 }),
     },
   });
+  SkillEnvValues = new EntitySchema<SkillEnvValueRow>({
+    name: "skill_env_values",
+    columns: {
+      skillId: key({ primary: true, length: 64 }),
+      name: key({ primary: true, length: 64 }),
+      userId: key({ primary: true, length: 64 }),
+      workspaceId: key({ nullable: false, length: 64 }),
+      secret: text({ nullable: false }),
+      updatedBy: key({ nullable: false, length: 64 }),
+      updatedAt: ms({ nullable: false }),
+    },
+    indices: [{ name: "idx_skill_env_values_ws", columns: ["workspaceId"] }],
+  });
+  SkillEnvConsents = new EntitySchema<SkillEnvConsentRow>({
+    name: "skill_env_consents",
+    columns: {
+      skillId: key({ primary: true, length: 64 }),
+      userId: key({ primary: true, length: 64 }),
+      workspaceId: key({ nullable: false, length: 64 }),
+      varsKey: key({ nullable: false, length: 64 }),
+      createdAt: ms({ nullable: false }),
+    },
+    indices: [{ name: "idx_skill_env_consents_ws", columns: ["workspaceId"] }],
+  });
   IntegrationUsage = new EntitySchema<IntegrationUsageRow>({
     name: "integration_usage",
     columns: {
@@ -2297,7 +2330,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
 
   return [Users, AuthSessions, Workspaces, Memberships, Sessions, Runs,
     Messages, Events, Actions, ApiKeys, OAuthStates, Audit, Idempotency,
-    InterruptedEffects, Spans, RunCommands, SessionMeta, SessionCommits, SessionOwners, AppInstalls, StoreListings, AppTokens, SessionReferences, SessionUiContext, McpUiResources, PublishLocks, Invites, EmailVerifications, SystemMeta, UserMemories, SessionDigests, HomeToday, IntegrationUsage, QualityDaily, McpHealth,
+    InterruptedEffects, Spans, RunCommands, SessionMeta, SessionCommits, SessionOwners, AppInstalls, StoreListings, AppTokens, SessionReferences, SessionUiContext, McpUiResources, PublishLocks, Invites, EmailVerifications, SystemMeta, UserMemories, SessionDigests, HomeToday, IntegrationUsage, QualityDaily, McpHealth, SkillEnvValues, SkillEnvConsents,
     Assets, AssetGrants, AssetPaths, AssetLinks, Notifications, AssetVersions, BlobHolders, AssetAgents, AssetSkills, AssetTools, AssetMcps, AssetProviders, AssetMemories,
     AssetPages, AssetFiles, AssetApps, AssetMessages, AssetTables, TableRows, AssetTemplates, AppBuilds, AssetEvalsets, EvalRuns, EvalResults, EvalPolicies, AssetIntegrations, IntegrationCredentials, AssetReviews, ReviewReviewers, ReviewResponses, SessionReads,
     AssetOntologies, OntoVersions, OntoObjects, OntoLinks, OntoExtensions, OntoObjectVersions, OntoViolations,

@@ -1,5 +1,6 @@
 import { Unzip, UnzipInflate, zipSync } from "fflate";
 import { ALL_BUILTIN_SKILL_NAMES } from "../shared/builtin-skills.ts";
+import { parseDeclaredEnv } from "../shared/skill-env.ts";
 import { parseDocument } from "yaml";
 import { mkdirSync, writeFileSync, readFileSync, rmSync, renameSync } from "node:fs";
 import { join, dirname } from "node:path";
@@ -95,6 +96,12 @@ export function parseSkill(text: string) {
     fail(400, "compatibility 不能超过 500 个字符");
   if (meta["allowed-tools"] && typeof meta["allowed-tools"] !== "string")
     fail(400, "allowed-tools 必须为字符串");
+  // 声明的环境变量（shared/skill-env.ts）：先于「值必须为字符串」检查，写成 YAML 列表时给出具体写法
+  const env = parseDeclaredEnv(meta.metadata);
+  if (env.error === "not_string") fail(400, "metadata.env 要写成一个字符串，变量名之间用逗号或空格分开，例如 env: \"OPENAI_API_KEY, SERPAPI_KEY\"");
+  if (env.error === "bad_name") fail(400, "环境变量名「{name}」不合规：只能用大写字母、数字和下划线，不以数字开头，最长 64 个字符", { name: env.name ?? "" });
+  if (env.error === "reserved") fail(400, "环境变量名「{name}」是系统变量，技能不能声明", { name: env.name ?? "" });
+  if (env.error === "too_many") fail(400, "一个技能最多声明 20 个环境变量");
   if (
     meta.metadata &&
     (typeof meta.metadata !== "object" ||

@@ -1330,6 +1330,27 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           type: f.type,
         });
       }
+      // 技能的环境变量（server/skill-env.ts）：只回有没有、谁、什么时候，任何响应都不带值；写 / 删只能由登录用户在界面里做（同系统集成凭据），审计只记名字与范围
+      if (parts[2] === "env" && parts.length === 3 && method === "GET") {
+        const { skillEnvStatus } = await import("./skill-env.ts");
+        return send(res, await skillEnvStatus(ctx, parts[1]));
+      }
+      if (parts[2] === "env" && parts[3] && parts.length === 4 && (method === "PUT" || method === "DELETE")) {
+        requireInteractive(ctx);
+        const { setSkillEnv, clearSkillEnv } = await import("./skill-env.ts");
+        const scopeSchema = z.enum(["workspace", "user"]);
+        const name = parts[3];
+        if (method === "PUT") {
+          const b = parse(z.object({ scope: scopeSchema, value: z.string().max(40_000) }).strict(), await json(req, 100_000));
+          const out = await setSkillEnv(ctx, parts[1], name, b.scope, b.value);
+          await audit(ctx, "skill.env.set", parts[1], { name, scope: b.scope });
+          return send(res, out);
+        }
+        const scope = parse(scopeSchema, url.searchParams.get("scope"));
+        const out = await clearSkillEnv(ctx, parts[1], name, scope);
+        await audit(ctx, "skill.env.clear", parts[1], { name, scope });
+        return send(res, out);
+      }
       if (method === "GET" && parts[2] === "download") {
         const r = await resource(ctx, parts[1], "skill");
         res.writeHead(200, {

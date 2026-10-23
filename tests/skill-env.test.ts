@@ -78,6 +78,112 @@ const upload = async (files: Record<string, string>, root: string) => {
 const envSkillMd = (env: string) =>
   `---\nname: env-skill\ndescription: 用环境变量调第三方 SDK 的技能\nmetadata:\n  env: ${env}\n---\n先 load_skill，再 run_skill_script scripts/show.sh。\n`;
 
+// 所有准备（上传技能、建 Agent 与会话）都在第一个 test() 之前做完：node:test 在顶层还在 await 时可能先跑完已登记的测试、
+// 以为没有别的测试了就执行 after()（关库、停服务），pg 上下一次查询就是 Connection terminated。
+
+const envSkill = await upload(
+  {
+    "SKILL.md": envSkillMd('"DEMO_API_KEY, DEMO_REGION"'),
+    // 脚本把拿到的值打印出来：输出里要被遮掉
+    "scripts/show.sh":
+      'echo "key=$DEMO_API_KEY region=$DEMO_REGION skill=$SKILL_NAME"\n',
+  },
+  "env-skill",
+);
+assert.equal(envSkill.status, 201, envSkill.text);
+const envSkillId: string = envSkill.body.id;
+const otherSkill = await upload(
+  {
+    "SKILL.md":
+      "---\nname: other-skill\ndescription: 没声明环境变量的技能\n---\n正文\n",
+    "scripts/show.sh":
+      'echo "other key=[$DEMO_API_KEY] region=[$DEMO_REGION]"\n',
+  },
+  "other-skill",
+);
+assert.equal(otherSkill.status, 201, otherSkill.text);
+
+
+// ---- 引擎：只注入给声明的技能脚本、确认与记住、缺变量的下一步 ----
+
+const agent = await addResource(owner, "agent", "环境变量 Agent", {
+  description: "",
+  prompt: "测试",
+  color: "blue",
+  providerId: "demo",
+  model: "",
+  skillIds: [envSkillId, otherSkill.body.id],
+  toolIds: [],
+  mcpIds: [],
+  memoryEnabled: false,
+  memoryWrite: false,
+  artifactEnabled: false,
+  maxTurns: 12,
+  maxTokens: 4096,
+  timeoutSeconds: 180,
+  approvalTimeoutSeconds: 300,
+  autoApprove: [],
+  subAgentIds: [],
+  reasoningLevel: "off",
+  temperature: 0.3,
+  starters: [],
+  promptTemplates: [],
+  sandboxTools: true,
+  status: "ready",
+} as any);
+// 会话按人：成员、编辑者各自的会话（check() 复核会话属于调用者）
+const sessionOf = async (as: { cookie: string }) => {
+  const s = await app.request("/sessions", "POST", {}, as);
+  assert.equal(s.status, 201, s.text);
+  return s.body.id as string;
+};
+const sessions = new Map<string, string>([
+  [memberId, await sessionOf(M)],
+  [editorId, await sessionOf(E)],
+]);
+for (const sid of sessions.values())
+  await repo(Runs).insert({
+    id: `run_env_${sid}`,
+    workspaceId: ws,
+    sessionId: sid,
+    status: "running",
+    mode: "live",
+    snapshot: "{}",
+    createdAt: now(),
+  } as any);
+const invocation: ToolInvocation = {
+  invocationId: "inv",
+  operationId: "run_env",
+  turnId: "turn",
+  getMemo: async () => undefined,
+  setMemo: async () => {},
+};
+const tcFor = async (ctx: Ctx): Promise<ToolContext> => ({
+  ctx: { ...ctx, trusted: true } as any,
+  agentId: agent.id,
+  runId: `run_env_${sessions.get(ctx.userId)}`,
+  sessionId: sessions.get(ctx.userId)!,
+  skills: [
+    await resource(ctx, envSkillId, "skill"),
+    await resource(ctx, otherSkill.body.id, "skill"),
+  ] as any,
+  activated: new Map([
+    [envSkillId, "loaded"],
+    [otherSkill.body.id, "loaded"],
+  ]) as any,
+  labels: new Map(),
+  approvalPolicy: new Map(),
+  idempotent: new Map(),
+  depth: 0,
+  chain: [agent.id],
+  mcpServers: [],
+  mcpConnections: [],
+});
+const textOf = (r: any) =>
+  (r.content as any[]).map((c) => c.text ?? "").join("");
+const args = { name: "env-skill", path: "scripts/show.sh", arguments: [] };
+
+
 test("声明解析：metadata.env 是逗号 / 空格分开的字符串；写成列表、不合规的名字、系统变量都在上传时拒绝", async () => {
   assert.deepEqual(
     parseDeclaredEnv({ env: "OPENAI_API_KEY, SERPAPI_KEY  OPENAI_API_KEY" })
@@ -118,28 +224,6 @@ test("声明解析：metadata.env 是逗号 / 空格分开的字符串；写成�
   );
   assert.equal(lower.status, 400, lower.text);
 });
-
-const envSkill = await upload(
-  {
-    "SKILL.md": envSkillMd('"DEMO_API_KEY, DEMO_REGION"'),
-    // 脚本把拿到的值打印出来：输出里要被遮掉
-    "scripts/show.sh":
-      'echo "key=$DEMO_API_KEY region=$DEMO_REGION skill=$SKILL_NAME"\n',
-  },
-  "env-skill",
-);
-assert.equal(envSkill.status, 201, envSkill.text);
-const envSkillId: string = envSkill.body.id;
-const otherSkill = await upload(
-  {
-    "SKILL.md":
-      "---\nname: other-skill\ndescription: 没声明环境变量的技能\n---\n正文\n",
-    "scripts/show.sh":
-      'echo "other key=[$DEMO_API_KEY] region=[$DEMO_REGION]"\n',
-  },
-  "other-skill",
-);
-assert.equal(otherSkill.status, 201, otherSkill.text);
 
 test("存储：值加密保存，读取接口永不返回明文；工作空间共用的值只有所有者能写 / 删，个人的值成员自己写，查看者不行", async () => {
   const empty = await app.request(
@@ -302,85 +386,6 @@ test("打码：环境变量的值进工作空间的已知密钥集合；maskKnow
     masked,
   );
 });
-
-// ---- 引擎：只注入给声明的技能脚本、确认与记住、缺变量的下一步 ----
-
-const agent = await addResource(owner, "agent", "环境变量 Agent", {
-  description: "",
-  prompt: "测试",
-  color: "blue",
-  providerId: "demo",
-  model: "",
-  skillIds: [envSkillId, otherSkill.body.id],
-  toolIds: [],
-  mcpIds: [],
-  memoryEnabled: false,
-  memoryWrite: false,
-  artifactEnabled: false,
-  maxTurns: 12,
-  maxTokens: 4096,
-  timeoutSeconds: 180,
-  approvalTimeoutSeconds: 300,
-  autoApprove: [],
-  subAgentIds: [],
-  reasoningLevel: "off",
-  temperature: 0.3,
-  starters: [],
-  promptTemplates: [],
-  sandboxTools: true,
-  status: "ready",
-} as any);
-// 会话按人：成员、编辑者各自的会话（check() 复核会话属于调用者）
-const sessionOf = async (as: { cookie: string }) => {
-  const s = await app.request("/sessions", "POST", {}, as);
-  assert.equal(s.status, 201, s.text);
-  return s.body.id as string;
-};
-const sessions = new Map<string, string>([
-  [memberId, await sessionOf(M)],
-  [editorId, await sessionOf(E)],
-]);
-for (const sid of sessions.values())
-  await repo(Runs).insert({
-    id: `run_env_${sid}`,
-    workspaceId: ws,
-    sessionId: sid,
-    status: "running",
-    mode: "live",
-    snapshot: "{}",
-    createdAt: now(),
-  } as any);
-const invocation: ToolInvocation = {
-  invocationId: "inv",
-  operationId: "run_env",
-  turnId: "turn",
-  getMemo: async () => undefined,
-  setMemo: async () => {},
-};
-const tcFor = async (ctx: Ctx): Promise<ToolContext> => ({
-  ctx: { ...ctx, trusted: true } as any,
-  agentId: agent.id,
-  runId: `run_env_${sessions.get(ctx.userId)}`,
-  sessionId: sessions.get(ctx.userId)!,
-  skills: [
-    await resource(ctx, envSkillId, "skill"),
-    await resource(ctx, otherSkill.body.id, "skill"),
-  ] as any,
-  activated: new Map([
-    [envSkillId, "loaded"],
-    [otherSkill.body.id, "loaded"],
-  ]) as any,
-  labels: new Map(),
-  approvalPolicy: new Map(),
-  idempotent: new Map(),
-  depth: 0,
-  chain: [agent.id],
-  mcpServers: [],
-  mcpConnections: [],
-});
-const textOf = (r: any) =>
-  (r.content as any[]).map((c) => c.text ?? "").join("");
-const args = { name: "env-skill", path: "scripts/show.sh", arguments: [] };
 
 test("缺变量：不出确认卡，执行时不跑脚本、回结构化的下一步（skill_env + 缺的变量名）", async () => {
   const tc = await tcFor(ctxM);

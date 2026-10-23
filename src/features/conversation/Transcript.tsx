@@ -59,6 +59,7 @@ import type { FastAnswerInfo, FastNextStep } from "../../../shared/fast-answer";
 import { NextSteps } from "./NextSteps";
 import { ConnectOfferBar, OfferIntegrationCards } from "./ConnectOfferBar";
 import { WriteGapBar, writeGapsOf } from "./WriteGapBar";
+import { SkillEnvBar, skillEnvGapsOf } from "./SkillEnvBar";
 import type { ConnectOffer } from "../../../shared/connect-first";
 
 // 同一份 runs.guard 给同一个数组：TurnView 是 memo 的，每次渲染新建数组会让所有轮次重渲染
@@ -346,6 +347,7 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
   const canRegen = v.isLast && !!t.user && branchOps && v.canRegenerate && t.items.some((i) => i.type === "text" || i.type === "steps");
   const needs = connectionNeeds(t);
   const writeGaps = useMemo(() => writeGapsOf(t), [t]);
+  const skillEnvGaps = useMemo(() => skillEnvGapsOf(t), [t]);
   const cards = integrationCards(t);
   // 工作卡片（workLayout.ts）：最终回答之前的过程话与工具步骤合成一张卡片；正文按 layout.body 的顺序渲染
   const layout = useMemo(() => workLayout(t, v.ended), [t, v.ended]);
@@ -675,6 +677,8 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
       {!layout.body.some((i) => i.id === "last-run-notice") && guardLines}
       {/* 本体动作因为集成里没有写动作被拦（能读不能改，fix/pause-readonly）：紧跟回答、在下一步之前：一句话 +「开启写权限」（在这个对话里补上，保存时照旧要人确认） */}
       {v.isLast && !t.running && !v.running && <WriteGapBar gaps={writeGaps} {...(v.canAsk && !v.ended ? { onAsk: cb.ask } : {})} />}
+      {/* 技能脚本缺环境变量（feat/skill-env）：「「技能」需要环境变量 X」+ 就地填写，填好后「继续」 */}
+      {v.isLast && !t.running && !v.running && <SkillEnvBar gaps={skillEnvGaps} {...(v.canAsk && !v.ended ? { onAsk: cb.ask } : {})} />}
       {/* 顺手的下一步（快速通道）：最后一轮、运行结束、能发消息时，挂在回答下面；点一下就是一句普通消息 */}
       {v.isLast && !t.running && !v.running && v.canAsk && !v.ended && !!nextSteps.length && <NextSteps steps={nextSteps} onAsk={cb.ask} />}
       {/* 问到没接的平台（乔布斯评审 P1-3）：回答下面两个按钮——「连接 X」替你说「帮我接入 X 的数据」，「上传表格」打开输入框的选文件 */}

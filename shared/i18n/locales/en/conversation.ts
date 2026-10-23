@@ -855,5 +855,13 @@ const dict: Record<string, string> = {
   "开启写权限": "Turn on write access",
   "帮我给「{name}」开启写权限，好能{action}": "Turn on write access for \"{name}\" so this can be done: {action}",
   "帮我给「{name}」开启写权限": "Turn on write access for \"{name}\"",
+  "环境变量": "Environment variables",
+  "填写": "Set value",
+  "这个技能的脚本将拿到环境变量 {names}，脚本可以访问外网。确认后，这个技能用同一组变量时不再提示。": "This skill's script will receive the environment variables {names}, and scripts can access the internet. Once you confirm, you won't see this notice again for this skill with the same variables.",
+  "{names} 已经填好了，继续": "{names} is set now. Please continue",
+  "「{skill}」需要的环境变量已填好": "The environment variables \"{skill}\" needs are set",
+  "「{skill}」需要环境变量 {names}": "\"{skill}\" needs the environment variables {names}",
+  "填好后回到对话点「继续」，Kumi 会重新执行这个技能的脚本。": "Once they're set, click \"Continue\" in the conversation and Kumi will run this skill's script again.",
+  "填好了，继续": "Done, continue",
 };
 export default dict;

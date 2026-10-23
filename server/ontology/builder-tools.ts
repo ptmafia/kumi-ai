@@ -174,6 +174,9 @@ export function handoffText(next: StepNext | undefined): string {
       return zh("缺本体设置「{setting}」：用 ask_user 问用户（能从平台列出候选时先 sample_source 取出来做成选择题），再用 save_ontology 的设置变更写进本体设置。", { setting: next.setting });
     case "retry":
       return zh("平台这次没响应，稍后再试一次。");
+    case "skill_env":
+      // 技能脚本的环境变量（run_skill_script 自己写明了做法），本体工具不会给出这一种
+      return "";
   }
 }
 

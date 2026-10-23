@@ -103,6 +103,22 @@ function secretForms(secret: string): string[] {
 }
 
 /**
+ * 只遮给定的几个值（含 URL 编码、JSON 转义、base64 形式），不套模式规则：run_skill_script 把注入给脚本的环境变量从输出里
+ * 去掉再交给模型（server/engine/tools.ts）。比 MIN_SECRET_LENGTH 短、但至少 4 个字符的值也遮原文——它是确定注入过的密钥。
+ */
+export function maskKnownValues(text: string, secrets: Iterable<string>): string {
+  const forms = new Set<string>();
+  for (const s of secrets) {
+    if (typeof s !== "string" || s.length < 4) continue;
+    forms.add(s);
+    for (const f of secretForms(s)) forms.add(f);
+  }
+  if (!forms.size) return text;
+  const re = new RegExp([...forms].sort((a, b) => b.length - a.length).map(escapeRe).join("|"), "g");
+  return text.replace(re, REDACTED);
+}
+
+/**
  * 生成一个脱敏函数：递归遍历 JSON 值，只替换字符串叶子，返回新对象（不改输入）。
  * secrets 里短于 MIN_SECRET_LENGTH 的值被忽略；按长度从长到短替换。
  */
@@ -317,6 +333,16 @@ export async function collectWorkspaceSecrets(workspaceId: string): Promise<stri
   for (const enc of await integrationCredentialSecrets(workspaceId)) {
     const raw = decrypted(enc);
     if (raw) pushEnvelopeStrings(raw, out);
+  }
+  // 技能的环境变量（server/skill-env.ts）：共用的与每个人的值，只该进 run_skill_script 的那一次脚本执行
+  try {
+    const { skillEnvSecrets } = await import("./skill-env.ts");
+    for (const enc of await skillEnvSecrets(workspaceId)) {
+      const raw = decrypted(enc);
+      if (raw) out.push(raw);
+    }
+  } catch {
+    // 取不到时只靠模式兜底
   }
   // 平台内置 Cloudflare 的凭据（server/engine/cloudflare-platform.ts）：所有工作空间共用，同样只该出现在服务端
   for (const k of ["CF_API_TOKEN", "CF_SANDBOX_TOKEN"]) {

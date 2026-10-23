@@ -13,6 +13,7 @@
  *   （会话里回答下面「X 现在只能读，还不能<动作>」，fix/pause-readonly）。
  * - build_mcp：走 MCP 的平台（Ptengine）还没接 → 打开接入 MCP（Kumi）接平台官方的 MCP 服务（OAuth 授权一次）。
  * - connect / fix_integration 的 integrationId 是 MCP 连接（mcp_ 开头）时去 MCP 连接页（授权、连接测试刷新工具）。
+ * - skill_env：技能声明的环境变量还没填（run_skill_script，feat/skill-env）→ 回答下面「这个技能需要 X」+ 填写（src/features/conversation/SkillEnvBar.tsx）。
  */
 export type StepNext =
   | { kind: "build_integration"; integration: string; platform?: string; actions?: string[]; write?: boolean }
@@ -21,6 +22,7 @@ export type StepNext =
   | { kind: "connect"; integrationId: string; connectUrl: string }
   | { kind: "fix_integration"; integrationId: string; integration: string; action: string }
   | { kind: "settings"; setting: string }
+  | { kind: "skill_env"; skillId: string; skill: string; missing: string[] }
   | { kind: "retry" };
 
 export const NEXT_MARK = "[next] ";
@@ -45,6 +47,8 @@ export function isStepNext(v: unknown): v is StepNext {
       return str(o.integrationId) && str(o.integration) && typeof o.action === "string";
     case "settings":
       return str(o.setting);
+    case "skill_env":
+      return str(o.skillId) && str(o.skill) && strList(o.missing) && (o.missing as string[]).length > 0;
     case "retry":
       return true;
     default:

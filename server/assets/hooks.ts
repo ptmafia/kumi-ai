@@ -102,6 +102,8 @@ onPurge("agent", async (ctx, a) => {
 
 onPurge("skill", async (ctx, a) => {
   removeSkillFiles(ctx, a.id);
+  // 技能的环境变量与「同意过」的记录（server/skill-env.ts）
+  await (await import("../skill-env.ts")).forgetSkillEnv(ctx.workspaceId, a.id);
   // 技能附带的工具（一致性审查附录 A-10：工具并进技能）跟着技能一起删——以删除人的身份：他能管理的工具一起删，
   // 管不了的（别人的工具挂在这个技能上）只摘掉 skillId，留给它的主人（安全复审 L）
   const { resources, updateResource } = await import("../store");

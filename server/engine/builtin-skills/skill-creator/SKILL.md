@@ -48,6 +48,7 @@ python3 /workspace/skills/skill-creator/scripts/init_skill.py <技能名> --path
 - `name`：1–64 位小写字母、数字和单个连字符，例如 `sales-weekly-report`；必须与目录名一致；不能用 `skill-creator`。
 - `description`：1–1024 字符，写清楚**做什么 + 什么时候用**。这是触发的唯一依据，要包含用户可能说的关键词和场景；"何时使用"写在这里，不要写在正文里。
 - 可选：`compatibility`（运行环境要求，≤500 字符）、`metadata`（值都是字符串，例如 `version: "1.0"`）。
+- 脚本要用 SDK / CLI 自己的 Key（例如 `OPENAI_API_KEY`、`AWS_ACCESS_KEY_ID`）时，在 `metadata` 里声明环境变量名：`env: "OPENAI_API_KEY, SERPAPI_KEY"`（一个字符串，逗号或空格分开；大写字母、数字、下划线；不能用 PATH、HOME 等系统变量）。值由用户在技能的「环境变量」里填，执行 `run_skill_script` 时平台只把这些变量交给这个技能的脚本，脚本用 `os.environ` / `process.env` 读；`bash` 工具里拿不到。不要把 Key 写进文件或让用户贴在对话里。只调 HTTP 接口的不用这个，接成系统集成（凭据由平台代发）。
 
 **正文**：用祈使句写给另一个 Agent 看，只写它不知道的东西。建议控制在 500 行以内，超过就拆到 `references/`。详见 `references/best-practices.md`。
 

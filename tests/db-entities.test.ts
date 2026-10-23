@@ -45,7 +45,8 @@ test("共 103 张表", () => {
   // 系统集成最近一次成功取数 integration_usage（迁移 1758000073200，乔布斯评审 P2-9，100 → 101）
   // MCP 服务最近一次连不上 mcp_health（迁移 1758000073600，101 → 102）
   // 质量把关按天的计数 quality_daily（迁移 1758000075200，WP15，102 → 103）
-  assert.equal(buildEntities("better-sqlite3").length, 103);
+  // 技能的环境变量 skill_env_values、skill_env_consents（迁移 1758000076000，feat/skill-env，103 → 105）
+  assert.equal(buildEntities("better-sqlite3").length, 105);
 });
 
 test("messages 与 audit 以自增 seq 为主键，id 降为唯一列", () => {

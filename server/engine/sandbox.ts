@@ -345,7 +345,7 @@ function errorResult(message: string): AgentToolResult<any> {
 /** run_skill_script 的沙箱实现：技能包写进沙箱一次性目录，按扩展名选解释器执行。返回给模型的是 JSON 文本。 */
 export async function runSkillScriptInEnv(
   env: SandboxEnv,
-  o: { skill: string; files: { path: string; bytes: Uint8Array }[]; scriptPath: string; args: string[]; executionId: string; timeoutSeconds?: number },
+  o: { skill: string; files: { path: string; bytes: Uint8Array }[]; scriptPath: string; args: string[]; executionId: string; timeoutSeconds?: number; env?: Record<string, string> },
   context: ChordContext,
 ): Promise<{ exitCode: number; output: string; truncated: boolean }> {
   const interpreter = interpreterFor(o.scriptPath);
@@ -363,7 +363,8 @@ export async function runSkillScriptInEnv(
     env,
     cmd,
     // 没给就用沙箱 exec 统一的默认超时（env.exec 内部换算并夹到上限）
-    { cwd: dir, env: { SKILL_NAME: o.skill }, ...(o.timeoutSeconds ? { timeout: o.timeoutSeconds } : {}), maxBytes: 120_000, maxLines: 4000 },
+    // env：这个技能声明且已设置的环境变量（server/skill-env.ts），只给这一次执行；SKILL_NAME 由平台定，不被覆盖
+    { cwd: dir, env: { ...(o.env ?? {}), SKILL_NAME: o.skill }, ...(o.timeoutSeconds ? { timeout: o.timeoutSeconds } : {}), maxBytes: 120_000, maxLines: 4000 },
     context,
   );
   if (!r.ok) throw new Error(`脚本执行失败：${r.error.message}`);

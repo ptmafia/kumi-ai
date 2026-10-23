@@ -56,6 +56,10 @@ import {
   type Context as KumiContext,
 } from "../store";
 import { saveSkillFiles, skillFile } from "../skills";
+import { envConsentKey, hasEnvConsent, recordEnvConsent, skillEnvValues } from "../skill-env.ts";
+import { declaredEnvOf } from "../../shared/skill-env.ts";
+import { nextTrailer } from "../../shared/ontology/step-next.ts";
+import { maskKnownValues } from "../redact.ts";
 import { readSandboxDirFiles, readSandboxPath, storeAssetBytes } from "./assets";
 import { planAppPublish, publishFilesAsApp, publishSettingsFor, readSandboxManifest, TOOLS_PATH } from "./cloudflare-publish";
 import { previewHandle, servedDir, slotBindings } from "./apps/preview-app";
@@ -202,7 +206,7 @@ export type MemoryConfig = {
  *   - mcpServers：这个 Agent 绑定的 MCP 服务器资源列表；Task 7-10 阶段恒为空数组。
  */
 /** 确认卡上说明的代码（src/features/conversation/ApprovalCard.tsx 出文案） */
-export type ApprovalNotice = "team_memory" | "external_content";
+export type ApprovalNotice = "team_memory" | "external_content" | { code: "skill_env"; vars: string[] };
 
 export type ToolContext = {
   ctx: KumiContext;
@@ -2150,7 +2154,30 @@ export async function compileTools(
 
   if (sandboxOn && tc.skills.length) {
     tc.labels.set("run_skill_script", "执行技能脚本");
-    tc.approvalPolicy.set("run_skill_script", () => true);
+    // 技能声明的环境变量（server/skill-env.ts）：缺了就不出确认卡——执行时直接回结构化的下一步（回答下面「需要 X」+ 填写），不让人确认一个注定失败的调用；
+    // 都填了、这个人还没同意过这组变量时强制确认一次（Solo、免确认名单都不放行），卡上写明脚本将拿到哪些变量
+    const envSkillOf = (args: unknown) => {
+      const n = (args as { name?: unknown } | undefined)?.name;
+      const s = typeof n === "string" ? tc.skills.find((x) => x.name === n) : undefined;
+      return s && declaredEnvOf(s).length ? s : undefined;
+    };
+    const envPending = async (args: unknown): Promise<{ names: string[] } | null> => {
+      const s = envSkillOf(args);
+      if (!s) return null;
+      const { names, missing } = await skillEnvValues(tc.ctx, s);
+      if (missing.length) return null;
+      return (await hasEnvConsent(tc.ctx, s.id, envConsentKey(s, names))) ? null : { names };
+    };
+    tc.approvalPolicy.set("run_skill_script", async (args?: unknown) => {
+      const s = args === undefined ? undefined : envSkillOf(args);
+      return !s || !(await skillEnvValues(tc.ctx, s)).missing.length;
+    });
+    // i18n-ignore：给模型看的拦截说明（确认卡上的说明由 approvalNotices 给代码与变量名、前端出三语）
+    (tc.forced ??= new Map()).set("run_skill_script", async (args: unknown) => ((await envPending(args)) ? "技能脚本第一次拿到环境变量" : null));
+    (tc.approvalNotices ??= new Map()).set("run_skill_script", async (args: unknown): Promise<ApprovalNotice | null> => {
+      const p = await envPending(args);
+      return p ? { code: "skill_env", vars: p.names } : null;
+    });
     markIdempotent(tc, "run_skill_script", staticToolIdempotency("run_skill_script")!);
     const runSkillScript: KumiTool<
       ToolContext,
@@ -2194,15 +2221,30 @@ export async function compileTools(
           "run_skill_script",
           params,
         );
+        // 技能声明的环境变量（server/skill-env.ts）：缺了不执行，回结构化的下一步（界面在回答下面给「填写」，值不经过对话与模型）；
+        // 都有时只注入给这一次脚本执行，输出里出现的值遮掉再交给模型（运行记录、界面另有工作空间级脱敏）
+        const skillEnv = await skillEnvValues(toolContext.ctx, s);
+        if (skillEnv.missing.length)
+          throw new Error(
+            `技能「${s.name}」的脚本要用环境变量 ${skillEnv.missing.join("、")}，还没有设置，所以没有执行。回答下面已经给了用户「填写」按钮（值填在技能的环境变量里，不经过对话）；` +
+              `请告诉用户点它填好后再继续，不要让用户把值发在对话里，也不要改用别的办法绕开。` +
+              nextTrailer([{ kind: "skill_env", skillId: s.id, skill: s.name, missing: skillEnv.missing }]),
+          );
+        if (skillEnv.names.length) {
+          // 走到这里说明确认已经通过（第一次带这组变量时是强制确认）：记住这个人同意过这组变量
+          const key = envConsentKey(s, skillEnv.names);
+          if (!(await hasEnvConsent(toolContext.ctx, s.id, key))) await recordEnvConsent(toolContext.ctx, s.id, key);
+        }
         // 在本会话的沙箱里跑（有沙箱工具时复用运行已打开的那一个）
         const env = (await sandboxEnvOf(toolContext)) ?? (await openSandboxFor(toolContext.ctx, toolContext.sessionId, context.abortSignal));
         const r = await runSkillScriptInEnv(
           env,
-          { skill: s.name, files: rawFiles, scriptPath: params.path, args: params.arguments, executionId },
+          { skill: s.name, files: rawFiles, scriptPath: params.path, args: params.arguments, executionId, ...(skillEnv.names.length ? { env: skillEnv.values } : {}) },
           context,
         );
         if (!toolContext.env) await env.close();
-        return textResult(r);
+        const secrets = Object.values(skillEnv.values);
+        return textResult(secrets.length ? { ...r, output: maskKnownValues(r.output, secrets) } : r);
       },
     };
     tools.push(runSkillScript);

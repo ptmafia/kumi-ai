@@ -14,6 +14,32 @@ MAX_FILES = 80
 MAX_FILE = 1024 * 1024
 MAX_TOTAL = 8 * 1024 * 1024
 MAX_SKILL_MD = 120_000
+ENV_NAME_RE = re.compile(r"^[A-Z_][A-Z0-9_]*$")
+# 与平台 shared/skill-env.ts 一致：系统变量不能声明
+ENV_RESERVED = {"PATH", "HOME", "USER", "LOGNAME", "SHELL", "PWD", "OLDPWD", "SHLVL", "HOSTNAME", "TERM", "TMPDIR", "TMP", "TEMP", "LANG", "LANGUAGE", "TZ", "IFS", "ENV", "MAIL", "NODE_OPTIONS", "NODE_PATH", "PYTHONPATH", "PYTHONHOME", "PYTHONSTARTUP", "SKILL_NAME"}
+ENV_RESERVED_PREFIX = ("LD_", "DYLD_", "LC_", "BASH_")
+
+
+def check_env(meta, errors):
+    """metadata.env：一个字符串，变量名用逗号或空格分开（脚本要的 API Key 等，值由用户在技能的「环境变量」里填）"""
+    lines = meta.get("metadata.", [])
+    for i, line in enumerate(lines):
+        if not line.startswith("env:"):
+            continue
+        value = line[4:].strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1]
+        if not value or value.startswith("["):
+            errors.append('metadata.env 要写成一个字符串，例如 env: "OPENAI_API_KEY, SERPAPI_KEY"（不要写成列表）')
+            return
+        names = [n for n in re.split(r"[\s,]+", value) if n]
+        for n in names:
+            if len(n) > 64 or not ENV_NAME_RE.match(n):
+                errors.append(f"环境变量名不合规: {n!r}（大写字母、数字、下划线，不以数字开头）")
+            elif n in ENV_RESERVED or n.startswith(ENV_RESERVED_PREFIX):
+                errors.append(f"{n} 是系统变量，技能不能声明")
+        if len(set(names)) > 20:
+            errors.append("一个技能最多声明 20 个环境变量")
 
 
 def parse_frontmatter(text):
@@ -79,6 +105,7 @@ def main() -> int:
             warnings.append("description 偏短：写清楚做什么 + 什么时候用，带上用户可能说的关键词")
         if "TODO" in desc:
             errors.append("description 里还有 TODO")
+        check_env(meta, errors)
         if not (body or "").strip():
             errors.append("SKILL.md 正文不能为空")
         if "TODO" in (body or ""):

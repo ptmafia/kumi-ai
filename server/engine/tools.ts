@@ -59,6 +59,7 @@ import { saveSkillFiles, skillFile } from "../skills";
 import { envConsentKey, hasEnvConsent, recordEnvConsent, skillEnvValues } from "../skill-env.ts";
 import { declaredEnvOf } from "../../shared/skill-env.ts";
 import { nextTrailer } from "../../shared/ontology/step-next.ts";
+import { humanizeSkillName, skillTitleFromBody } from "../../shared/skill-title.ts";
 import { maskKnownValues } from "../redact.ts";
 import { readSandboxDirFiles, readSandboxPath, storeAssetBytes } from "./assets";
 import { planAppPublish, publishFilesAsApp, publishSettingsFor, readSandboxManifest, TOOLS_PATH } from "./cloudflare-publish";
@@ -2228,7 +2229,7 @@ export async function compileTools(
           throw new Error(
             `技能「${s.name}」的脚本要用环境变量 ${skillEnv.missing.join("、")}，还没有设置，所以没有执行。回答下面已经给了用户「填写」按钮（值填在技能的环境变量里，不经过对话）；` +
               `请告诉用户点它填好后再继续，不要让用户把值发在对话里，也不要改用别的办法绕开。` +
-              nextTrailer([{ kind: "skill_env", skillId: s.id, skill: s.name, missing: skillEnv.missing }]),
+              nextTrailer([{ kind: "skill_env", skillId: s.id, skill: s.name, title: skillTitleFromBody(s.data.body) ?? humanizeSkillName(s.name), missing: skillEnv.missing }]),
           );
         if (skillEnv.names.length) {
           // 走到这里说明确认已经通过（第一次带这组变量时是强制确认）：记住这个人同意过这组变量

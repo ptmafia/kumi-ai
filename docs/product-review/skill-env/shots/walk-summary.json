@@ -1,0 +1,14 @@
+{
+ "base": "http://127.0.0.1:61855",
+ "skill": "skill_1dc7453bfb78461c87bee19cf465321f",
+ "session": "session_59e2cab2051649ed9213a2ad8e99ff30",
+ "plaintextInSession": false,
+ "redacted": true,
+ "execEnvKeys": [
+  [
+   "DEEPL_API_KEY",
+   "DEEPL_ACCOUNT",
+   "SKILL_NAME"
+  ]
+ ]
+}

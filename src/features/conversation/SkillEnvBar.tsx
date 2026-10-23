@@ -16,7 +16,13 @@ import type { SkillEnvStatus } from "../../../shared/skill-env";
 import { envVarSet, SkillEnvPanel } from "../connections/skills/SkillEnvPanel";
 import type { Turn } from "./types";
 
-export type SkillEnvGap = { skillId: string; skill: string; missing: string[] };
+/** skill 是标识；title 是显示名（SKILL.md 的一级标题，服务端给） */
+export type SkillEnvGap = {
+  skillId: string;
+  skill: string;
+  title: string;
+  missing: string[];
+};
 
 /** 这一轮里因为缺环境变量没执行的技能脚本：按技能去重 */
 export function skillEnvGapsOf(turn: Turn): SkillEnvGap[] {
@@ -29,7 +35,13 @@ export function skillEnvGapsOf(turn: Turn): SkillEnvGap[] {
         if (n.kind !== "skill_env") continue;
         const had = out.find((x) => x.skillId === n.skillId);
         if (had) had.missing = [...new Set([...had.missing, ...n.missing])];
-        else out.push({ skillId: n.skillId, skill: n.skill, missing: [...n.missing] });
+        else
+          out.push({
+            skillId: n.skillId,
+            skill: n.skill,
+            title: n.title ?? n.skill,
+            missing: [...n.missing],
+          });
       }
     }
   }
@@ -39,7 +51,13 @@ export function skillEnvGapsOf(turn: Turn): SkillEnvGap[] {
 const BTN =
   "relative hit-area inline-flex max-w-full items-center gap-1.5 rounded-full border border-transparent bg-ink px-3 py-0.5 text-left text-ui break-words text-ink-inverse outline-none transition-colors duration-fast ease-standard hover:bg-ink/90 focus-visible:shadow-focus";
 
-export function SkillEnvBar({ gaps, onAsk }: { gaps: readonly SkillEnvGap[]; onAsk?: (text: string) => void }) {
+export function SkillEnvBar({
+  gaps,
+  onAsk,
+}: {
+  gaps: readonly SkillEnvGap[];
+  onAsk?: (text: string) => void;
+}) {
   if (!gaps.length) return null;
   return (
     <div className="flex min-w-0 flex-col gap-1.5 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-base motion-safe:ease-standard">
@@ -50,11 +68,25 @@ export function SkillEnvBar({ gaps, onAsk }: { gaps: readonly SkillEnvGap[]; onA
   );
 }
 
-function GapRow({ gap, onAsk }: { gap: SkillEnvGap; onAsk?: (text: string) => void }) {
+function GapRow({
+  gap,
+  onAsk,
+}: {
+  gap: SkillEnvGap;
+  onAsk?: (text: string) => void;
+}) {
   const [open, setOpen] = useState(false);
   // 抽屉里读到 / 改完的状态：缺的变量都有值了就算填好（自己的或共用的）
   const [filled, setFilled] = useState(false);
-  const onStatus = useCallback((s: SkillEnvStatus) => setFilled(gap.missing.every((n) => s.vars.some((v) => v.name === n && envVarSet(v)))), [gap.missing]);
+  const onStatus = useCallback(
+    (s: SkillEnvStatus) =>
+      setFilled(
+        gap.missing.every((n) =>
+          s.vars.some((v) => v.name === n && envVarSet(v)),
+        ),
+      ),
+    [gap.missing],
+  );
   // 先读一次：别处已经填好了（回到这个对话、刷新）就直接给「继续」
   useEffect(() => {
     let live = true;
@@ -71,18 +103,36 @@ function GapRow({ gap, onAsk }: { gap: SkillEnvGap; onAsk?: (text: string) => vo
     onAsk?.(t("{names} 已经填好了，继续", { names }));
   };
   return (
-    <div data-skill-env-gap={gap.skillId} className="flex min-w-0 flex-wrap items-center gap-1.5">
-      <span data-skill-env-note className="min-w-0 text-ui break-words text-ink-2">
-        {filled ? t("「{skill}」需要的环境变量已填好", { skill: gap.skill }) : t("「{skill}」需要环境变量 {names}", { skill: gap.skill, names })}
+    <div
+      data-skill-env-gap={gap.skillId}
+      className="flex min-w-0 flex-wrap items-center gap-1.5"
+    >
+      <span
+        data-skill-env-note
+        className="min-w-0 text-ui break-words text-ink-2"
+      >
+        {filled
+          ? t("「{skill}」需要的环境变量已填好", { skill: gap.title })
+          : t("「{skill}」需要环境变量 {names}", { skill: gap.title, names })}
       </span>
       {onAsk &&
         (filled ? (
-          <button type="button" data-skill-env-continue onClick={goOn} className={BTN}>
+          <button
+            type="button"
+            data-skill-env-continue
+            onClick={goOn}
+            className={BTN}
+          >
             <Play aria-hidden className="size-3.5 shrink-0" />
             <span>{t("继续")}</span>
           </button>
         ) : (
-          <button type="button" data-skill-env-fill onClick={() => setOpen(true)} className={BTN}>
+          <button
+            type="button"
+            data-skill-env-fill
+            onClick={() => setOpen(true)}
+            className={BTN}
+          >
             <KeyRound aria-hidden className="size-3.5 shrink-0" />
             <span>{t("填写")}</span>
           </button>
@@ -92,8 +142,10 @@ function GapRow({ gap, onAsk }: { gap: SkillEnvGap; onAsk?: (text: string) => vo
           open={open}
           onClose={() => setOpen(false)}
           eyebrow={t("环境变量")}
-          title={gap.skill}
-          description={t("填好后回到对话点「继续」，Kumi 会重新执行这个技能的脚本。")}
+          title={gap.title}
+          description={t(
+            "填好后回到对话点「继续」，Kumi 会重新执行这个技能的脚本。",
+          )}
           footer={
             filled ? (
               <Button onClick={goOn}>
@@ -107,7 +159,13 @@ function GapRow({ gap, onAsk }: { gap: SkillEnvGap; onAsk?: (text: string) => vo
             )
           }
         >
-          {open && <SkillEnvPanel skillId={gap.skillId} focus={gap.missing} onStatus={onStatus} />}
+          {open && (
+            <SkillEnvPanel
+              skillId={gap.skillId}
+              focus={gap.missing}
+              onStatus={onStatus}
+            />
+          )}
         </Drawer>
       )}
     </div>

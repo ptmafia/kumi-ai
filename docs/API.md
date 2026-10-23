@@ -198,6 +198,9 @@
 | GET | /skills/:id/content?path=… | 读技能文件文本 |
 | GET | /skills/:id/file?path=… | 下载技能文件 |
 | GET | /skills/:id/download | 下载完整技能 ZIP |
+| GET | /skills/:id/env | 技能声明的环境变量（`SKILL.md` 的 `metadata.env`）：`{ vars: [{ name, workspace, user }], canEditWorkspace }`，`workspace` / `user` 为 `null` 或 `{ updatedAt, updatedBy: { id, name } }`（`user` 只是调用者自己的）；**从不返回值** |
+| PUT | /skills/:id/env/:name | `{ scope: "workspace" \| "user", value }` 写入 / 替换一个值（前后空白去掉，最长 32000 字符）；`workspace` 要所有者，`user` 成员以上写自己的；只认技能声明过的名字；只能由登录用户在界面里调用（API Key 不行）；返回同 GET；审计 `skill.env.set` 只记名字与范围 |
+| DELETE | /skills/:id/env/:name?scope=workspace\|user | 删除一个值，权限同 PUT；审计 `skill.env.clear` |
 | POST | /mcp/:id/discover | 连接 MCP、发现工具（所有者）；成功清掉 / 失败写入这个连接的 `mcp_health` |
 | GET | /mcp/health | 本空间里最近一次连不上的 MCP 连接：`{ [mcpId]: { problem: "auth" \| "unreachable", reason, failedAt } }`（连上了就没有这一项；只给本空间、调用者看得到的连接） |
 | POST | /mcp/:id/authorize | 发起 MCP OAuth，返回授权地址（所有者）；可带 `{ returnTo }`（站内 `#/…`，回调页「回到 Kumi」回到这里） |

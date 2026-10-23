@@ -22,7 +22,7 @@ export type StepNext =
   | { kind: "connect"; integrationId: string; connectUrl: string }
   | { kind: "fix_integration"; integrationId: string; integration: string; action: string }
   | { kind: "settings"; setting: string }
-  | { kind: "skill_env"; skillId: string; skill: string; missing: string[] }
+  | { kind: "skill_env"; skillId: string; skill: string; title?: string; missing: string[] }
   | { kind: "retry" };
 
 export const NEXT_MARK = "[next] ";
@@ -48,7 +48,7 @@ export function isStepNext(v: unknown): v is StepNext {
     case "settings":
       return str(o.setting);
     case "skill_env":
-      return str(o.skillId) && str(o.skill) && strList(o.missing) && (o.missing as string[]).length > 0;
+      return str(o.skillId) && str(o.skill) && (o.title === undefined || str(o.title)) && strList(o.missing) && (o.missing as string[]).length > 0;
     case "retry":
       return true;
     default:

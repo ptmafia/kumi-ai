@@ -575,5 +575,6 @@ const dict: Record<string, string> = {
   "谁用这个值": "Who uses this value",
   "只给自己": "Only me",
   "只给自己用；工作空间共用的值由所有者填写。": "Only for you. Shared workspace values are set by the owner.",
+  "需要环境变量": "Needs environment variables",
 };
 export default dict;

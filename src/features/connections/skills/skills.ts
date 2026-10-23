@@ -2,6 +2,7 @@ import type { Resource, SkillConfig } from "../../../../shared/types";
 import type { Pill } from "@/components/ResourceRow";
 import { t } from "@/lib/i18n";
 import { skillDescription, skillDisplayName } from "./builtin";
+import { declaredEnvOf } from "../../../../shared/skill-env";
 
 /** 上传前就告诉用户的服务端限制（server/skills.ts，spec §10.3「服务端的限制条件在上传前就提示给用户」）。 */
 export const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
@@ -52,6 +53,8 @@ export function skillPills(skill: Resource<SkillConfig>): Pill[] {
     { tone: "neutral", icon: null, label: `v${skill.data.version}`, mono: true },
     { tone: "neutral", icon: null, label: skill.data.files.length === 1 ? t("1 个文件") : t("{n} 个文件", { n: skill.data.files.length }) },
     ...(hasScripts(skill.data.files) ? [{ tone: "warn" as const, icon: "alert" as const, label: t("含脚本") }] : []),
+    // 脚本要用的环境变量（metadata.env）：在详情的「环境变量」页填
+    ...(declaredEnvOf(skill).length ? [{ tone: "neutral" as const, icon: null, label: t("需要环境变量") }] : []),
   ];
 }
 

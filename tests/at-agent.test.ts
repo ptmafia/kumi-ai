@@ -92,8 +92,8 @@ test("@Y：Y 的系统提示词、工具、模型；读得到前面 X 的问答�
   const flat = JSON.stringify(body.messages);
   assert.match(flat, /上周投放怎么样/);
   assert.match(flat, /转化率降了，建议换素材/);
-  // 跨服务商：X 的推理块变成普通文字、工具调用 id 规整成 Anthropic 接受的形状（A0 结论 1）
-  assert.match(flat, /"text":"先查数据"/);
+  // 跨服务商：X 的推理块直接丢弃（pi-ai 1.3 起不再转成文字）、工具调用 id 规整成 Anthropic 接受的形状（A0 结论 1）
+  assert.doesNotMatch(flat, /先查数据|看完了/);
   assert.match(flat, /"tool_use","id":"call_odd_id"/);
   assert.match(flat, /<mention agent=\\"品牌审核\\" id=\\"[^"\\]+\\">这一条由「品牌审核」回答。<\/mention>\\n\\n看看上面的建议/);
   // 会话详情：runs 带 agentId / agentName；用户消息原文带点名块（前端剥）

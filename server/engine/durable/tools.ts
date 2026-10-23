@@ -167,7 +167,7 @@ export function toDurableTool<TToolContext>(
         toolSpanContext(context, tc, api.callId),
       )));
       return {
-        content: result.content as any,
+        output: result.content as any,
         ...(result.details !== undefined ? { details: result.details as JsonValue } : {}),
         ...(result.isError ? { isError: true } : {}),
       };
@@ -206,7 +206,7 @@ function nativeTool<TToolContext>(
     async execute(args, api, context) {
       const tc = (options.contextFor ? await options.contextFor(String(api.conversationId), context) : undefined) ?? toolContext;
       const env = await native.env(tc);
-      if ("error" in env) return { content: [{ type: "text", text: env.error }], isError: true };
+      if ("error" in env) return { output: [{ type: "text", text: env.error }], isError: true };
       return reg.execute(args, withEnv(api, env), toolSpanContext(context, tc, api.callId));
     },
   };
@@ -215,8 +215,8 @@ function nativeTool<TToolContext>(
 type Diagnostic = { severity: string; message: string; code?: string };
 
 /**
- * 不经 Harness 直接跑一个原生工具（单测、非 durable 调用方）：api 只给 env / output / diagnostic / details，
- * 结果形状与 Harness 落盘的一致——没给 content 时用收集到的输出，诊断渲染成末尾的 <harness> 段，抛错转成 isError。
+ * 不经 Harness 直接跑一个原生工具（单测、非 durable 调用方）：api 只给 env / now / output / retainedOutput / diagnostic / details，
+ * 结果形状与 Harness 落盘的一致——没给 output 时用收集到的输出，诊断渲染成末尾的 <harness> 段，抛错转成 isError。
  */
 export async function executeNativeTool(
   reg: ToolRegistration<any, any>,
@@ -232,17 +232,19 @@ export async function executeNativeTool(
     env,
     callId: "direct",
     outputWindow: undefined,
+    now: () => Date.now(),
     output: (chunk: string | Uint8Array) => void (output += typeof chunk === "string" ? chunk : decoder.decode(chunk)),
+    retainedOutput: () => ({ text: output, truncated: false }),
     diagnostic: (d: Diagnostic) => void diagnostics.push(d),
     details: async (v: unknown) => void (details = v),
   } as unknown as ToolExecutionApi<any>;
-  let result: { content?: unknown[]; details?: unknown; isError?: boolean; diagnostics?: readonly Diagnostic[] };
+  let result: { output?: unknown[]; details?: unknown; isError?: boolean; diagnostics?: readonly Diagnostic[] };
   try {
     result = await reg.execute(args as never, api, context);
   } catch (e) {
     result = { isError: true, diagnostics: [{ severity: "error", code: "tool_error", message: e instanceof Error ? e.message : String(e) }] };
   }
-  const content: any[] = [...(result.content ?? (output ? [{ type: "text", text: output }] : []))];
+  const content: any[] = [...(result.output ?? (output ? [{ type: "text", text: output }] : []))];
   const all = [...diagnostics, ...(result.diagnostics ?? [])];
   if (all.length) content.push({ type: "text", text: `<harness>\n${all.map((d) => `[${d.severity}] ${d.message}`).join("\n")}\n</harness>` });
   return { content, details: result.details ?? details, ...(result.isError ? { isError: true } : {}) };

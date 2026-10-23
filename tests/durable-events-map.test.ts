@@ -130,7 +130,7 @@ async function open(o: { responses: Step[]; approval?: (emit: (e: KumiRunEvent) 
           replay: "unsafe",
           async execute() {
             await new Promise((r) => setTimeout(r, 30));
-            return { content: [{ type: "text", text: "fixed-string-ok" }], details: { n: 1 } };
+            return { output: [{ type: "text", text: "fixed-string-ok" }], details: { n: 1 } };
           },
         }),
       ],

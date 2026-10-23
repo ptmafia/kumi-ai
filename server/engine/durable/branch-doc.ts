@@ -28,6 +28,8 @@ export const KumiBranchDoc = defineDoc<BranchDocValue>({
   version: 1,
   scope: "session",
   initial: () => ({ current: 0, forks: [], labels: {} }),
+  // 只记增量（1.1 时没写即不写基线；1.4 起必须显式给出）
+  checkpointWhen: () => false,
 });
 
 /** 迁来的老会话的分支记录（kumi.legacy，只读用到的两项） */

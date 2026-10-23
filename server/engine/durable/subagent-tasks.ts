@@ -73,6 +73,8 @@ export const KumiSubagentsDoc = defineDoc<{ byTask: Record<string, { conversatio
   history: "latest",
   fork: "initial",
   initial: () => ({ byTask: {} }),
+  // 只记增量（1.1 时没写即不写基线；1.4 起必须显式给出）
+  checkpointWhen: () => false,
 });
 
 export function subagentTasksExtension(): Extension {

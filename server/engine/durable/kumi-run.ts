@@ -193,17 +193,17 @@ function guardExtension(sessionId: string): Extension {
           const rec = runOf(runId);
           if (!rec) return undefined;
           try {
-            after({ type: "after_tool", runId, lane: "main", toolCallId: call.id, toolName: call.name, args: call.arguments, isError: !!result.isError, content: result.content ?? [], details: result.details } as never, cc as never);
+            after({ type: "after_tool", runId, lane: "main", toolCallId: call.id, toolName: call.name, args: call.arguments, isError: !!result.isError, content: result.output ?? [], details: result.details } as never, cc as never);
           } catch (e) {
             warn("运行保护记录失败", e);
           }
           // 工具抛的错在这里还只是诊断（diagnostics），落盘时才渲染进结果文字：一并带上，运行保护才分得清是不是同样的错误
           //（真实复测 r4 q4b：错误文字全是空的，按 handle、product_id 换着试的 6 次不同报错被当成「同样的错误」，第 5 次就收尾了）
           const diags = (result.diagnostics ?? []).map((d) => ({ type: "text" as const, text: `[${d.severity}] ${d.message}` }));
-          rec.durable?.turnResults.push({ toolCallId: call.id, toolName: call.name, isError: !!result.isError, content: [...(result.content ?? []), ...diags] });
+          rec.durable?.turnResults.push({ toolCallId: call.id, toolName: call.name, isError: !!result.isError, content: [...(result.output ?? []), ...diags] });
           // 读过的资产（compute_metric 的 basisAsset 按它核对，审计 #78）
           if (!result.isError)
-            for (const ref of sourcesFromTool(call.name, (call.arguments ?? {}) as Record<string, unknown>, result.content ?? []))
+            for (const ref of sourcesFromTool(call.name, (call.arguments ?? {}) as Record<string, unknown>, result.output ?? []))
               if (ref.kind === "asset") (rec.assetsRead ??= new Set()).add(ref.id);
           return undefined;
         },
@@ -251,7 +251,7 @@ function editNoteExtension(sessionId: string): Extension {
         afterTool(call: ToolCall, result: ToolExecutionResult, api: HookApi) {
           const note = takeEditNote(runIdFor(sessionId, api.conversationId), call.id);
           if (!note) return undefined;
-          return { ...result, content: [{ type: "text" as const, text: note }, ...(result.content ?? [])] };
+          return { ...result, output: [{ type: "text" as const, text: note }, ...(result.output ?? [])] };
         },
       }),
     ],
@@ -265,11 +265,11 @@ function stepFirstExtension(): Extension {
     hooks: [
       hook(ToolTask, {
         afterTool(_call: ToolCall, result: ToolExecutionResult) {
-          const c = result.content ?? [];
+          const c = result.output ?? [];
           const isStep = (b: unknown) => (b as { type?: string; text?: string })?.type === "text" && /^\[step:[^\]]+\]$/.test(String((b as { text?: string }).text ?? "").trim());
           const i = c.findIndex(isStep);
           if (i <= 0) return undefined;
-          return { ...result, content: [c[i], ...c.slice(0, i), ...c.slice(i + 1)] };
+          return { ...result, output: [c[i], ...c.slice(0, i), ...c.slice(i + 1)] };
         },
       }),
     ],
@@ -310,7 +310,7 @@ function runExtension(sessionId: string): Extension {
           const rec = runOf(runId);
           if (!rec) return undefined;
           const hide = liveRedactor(rec.ctx.workspaceId);
-          const values = { status: result.isError ? "failed" : "completed", result: JSON.stringify(hide({ content: result.content, details: result.details })), updatedAt: now() };
+          const values = { status: result.isError ? "failed" : "completed", result: JSON.stringify(hide({ content: result.output, details: result.details })), updatedAt: now() };
           enqueueRunWrite(runId, "actions.tool_end", () => repo(Actions).update({ runId, toolCallId: call.id, status: "approved" }, values));
           return undefined;
         },

@@ -191,6 +191,43 @@ test("审批：拒绝 = block、port 抛错 = 拦下、免审批不问；动作�
   await h.harness.close(cc);
 });
 
+test("工具结果真实到达模型：Kumi 工具经 afterTool 改写后、原生 bash 非 0 退出，下一次请求里都看得到原文（pi-durable 1.2 content → output）", async () => {
+  const { NodeExecutionEnv } = await import("@earendil-works/pi-durable/env/node");
+  const { createBashTool } = await import("@earendil-works/pi-durable/tools");
+  const { mkdtempSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const env = new NodeExecutionEnv({ cwd: mkdtempSync(join(tmpdir(), "kumi-tool-result-")) });
+  const bash = createBashTool();
+  const native: KumiToolLike<MiniTc> = {
+    name: "bash",
+    description: bash.description,
+    parameters: bash.parameters as never,
+    durable: { registration: bash, env: async () => env },
+    execute: async () => ({ content: [] }),
+  };
+  const tools = [kumiTool("fetch_data", async () => "访问 12345 次"), native];
+  const h = await openHarness(persistentMemory(), [X.kumiToolsExtension(tools, {}), X.kumiApprovalExtension(approveAll), X.kumiSourcesExtension()]);
+  const requests: Message[][] = [];
+  h.faux.setResponses([
+    (context: { messages: Message[] }) => (
+      requests.push(context.messages),
+      fauxAssistantMessage([fauxToolCall("fetch_data", {}, { id: "t1" }), fauxToolCall("bash", { command: "echo 部分输出; exit 3" }, { id: "t2" })], { stopReason: "toolUse" })
+    ),
+    (context: { messages: Message[] }) => (requests.push(context.messages), fauxAssistantMessage([fauxText("好")])),
+  ]);
+  assert.equal((await (await h.root.submit({ type: "input", content: "取数并跑命令" }, cc)).wait(cc)).status, "done");
+  const seen = requests[1].filter((m) => m.role === "toolResult") as unknown as (Result & { toolCallId: string })[];
+  const data = seen.find((m) => m.toolCallId === "t1")!;
+  assert.equal(data.isError, false);
+  assert.deepEqual(data.content.map((c) => c.text), ["[step:t1]", "访问 12345 次"], "afterTool 加的标记与工具原文都到了模型");
+  const sh = seen.find((m) => m.toolCallId === "t2")!;
+  assert.equal(sh.isError, true, "非 0 退出是错误结果");
+  assert.match(textOf(sh), /部分输出[\s\S]*code 3/, "命令输出与退出码都到了模型：" + textOf(sh));
+  assert.deepEqual(h.reports, []);
+  await h.harness.close(cc);
+});
+
 test("审批：等决定时关闭 → 重开，动作号不变、工具只执行一次", async () => {
   const storage = persistentMemory();
   const decisions = new Map<string, boolean>();

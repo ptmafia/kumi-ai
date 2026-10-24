@@ -168,8 +168,8 @@ export async function compileUiConfigTool(tc: ToolContext, kit: OntologyToolKit)
         version,
         next:
           pl.scope === "team"
-            ? `已生效：团队默认界面现在是第 ${version} 版，成员自己的改动照样保留。用一两句话告诉用户改了什么；界面底部有「撤回」，资产库的「界面」里能看版本、回退。`
-            : `已生效：用户的界面现在是第 ${version} 版${st.team.version ? `（基于团队默认第 ${st.team.version} 版）` : ""}。用一两句话告诉用户改了什么；界面底部有「撤回」，也可以说「撤回刚才的界面修改」或「恢复团队默认」，资产库的「界面」里能看版本、回退。`,
+            ? `已生效：团队默认界面现在是第 ${version} 版，成员自己的改动照样保留。用用户的语言、一两句话告诉用户改了什么；页面底部弹出的提示里有撤回按钮，资产库里这份界面资产上能看版本、回退。`
+            : `已生效：用户的界面现在是第 ${version} 版${st.team.version ? `（基于团队默认第 ${st.team.version} 版）` : ""}。用用户的语言、一两句话告诉用户改了什么；页面底部弹出的提示里有撤回按钮，也可以直接让你撤回或恢复团队默认，资产库里这份界面资产上能看版本、回退。`,
       });
     },
   } as unknown as KumiTool<ToolContext>;

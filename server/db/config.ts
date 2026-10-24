@@ -6,7 +6,7 @@ export type DbConfig =
 
 /**
  * 方言的唯一判定来源是 DATABASE_URL 的 scheme —— 用单变量实现互斥。不配置即 sqlite。
- * 只支持 sqlite 与 postgres（MySQL 支持已于 2026-10-12 移除）。
+ * 只支持 sqlite 与 postgres；mysql:// / mariadb:// 给出专门的报错，提示改用哪种。
  *
  * 认不出的 scheme 一律抛错，绝不回退 sqlite：静默降级会让生产环境误以为在用
  * pg，是比启动失败严重得多的故障模式。
@@ -33,7 +33,7 @@ export function resolveDbConfig(env: NodeJS.ProcessEnv = process.env): DbConfig 
 }
 
 /**
- * seq 迁移前备份的固定路径（2026-09-24 Ruling X）。data-source.ts 的
+ * seq 迁移前备份的固定路径。data-source.ts 的
  * initDb() 用它做 VACUUM INTO 的目标，migrations/1758000001000-
  * MessageAuditSeq.ts 的 down() 报错文案引用同一个路径——两处共用这一个
  * 常量来源，不各写一份字面量，改一处忘了改另一处。只对 sqlite 有意义

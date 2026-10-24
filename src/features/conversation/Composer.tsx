@@ -163,7 +163,7 @@ const chipPlaceholder = (c: SlashCommand, hasForm: boolean) =>
 const REASONING_LABEL = Object.fromEntries(REASONING_OPTIONS.map((o) => [o.value, o.label])) as Record<ReasoningLevel, string>;
 
 /**
- * 确认方式的三档，按「会发生什么」命名（docs/ui-patterns.md「设置的命名与说明」）。Agent 没有执行环境工具时
+ * 确认方式的三档，按「会发生什么」命名（docs/ui-patterns.md「设置的命名、依赖与后果」）。Agent 没有执行环境工具时
  * 「重要操作时询问」与「始终询问」完全一样，底栏只列两档、显示成「始终询问」（approvalChoices）。
  */
 export const APPROVAL_MODES: { value: ApprovalMode; label: string; description: string }[] = [

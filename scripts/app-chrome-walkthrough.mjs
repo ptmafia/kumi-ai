@@ -1,4 +1,4 @@
-// 应用页外框走查（docs/ui-patterns.md「应用页与侧边栏应用菜单」；效果图 /tmp/kumi-appchrome-mock/c2.html 的六个状态）：
+// 应用页外框走查（docs/ui-patterns.md「应用页与应用菜单」；效果图 /tmp/kumi-appchrome-mock/c2.html 的六个状态）：
 // 生产构建 + 门槛种子数据（scripts/gate-walk-setup.ts + scripts/gate/seed.ts）+ 三个用标准页头的应用（scripts/app-chrome-walk-setup.ts，假 Cloudflare + 本地边缘）；
 // 随机端口、临时数据目录、KUMI_SKIP_DOTENV=1，不碰 3008、不读 .env。每一步都断言真实行为，再截图：
 //   base     应用页没有外框条（无 page-bar、无固定开关），iframe 占满内容区（与 main 同宽同高），应用页头带「应用」标记（中英日）

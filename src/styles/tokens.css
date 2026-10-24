@@ -192,7 +192,7 @@
 
 /*
  * 动效（docs/ui-patterns.md「动效」）：三档时长、一条缓动。新代码用 duration-fast / duration-base / duration-panel
- * 与 ease-standard，不写 duration-150 这类数字（design-lint 规则 9）。prefers-reduced-motion 时 base.css 把过渡与动画都关掉。
+ * 与 ease-standard，不写 duration-150 这类数字（design-lint 规则 10）。prefers-reduced-motion 时 base.css 把过渡与动画都关掉。
  *   fast  120ms：悬停、按下、颜色与边框变化、小箭头旋转
  *   base  180ms：对话框、抽屉、下拉与弹出层的出现与消失，淡入淡出
  *   panel 200ms：侧栏展开 / 收起、右侧分栏与调试面板这类改变页面布局的面板

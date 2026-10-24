@@ -497,7 +497,7 @@ try {
   await api(owner, "POST", `/assets/${srcAsset.id}/publish`, { name: "sales-board" });
   await step(owner, "应用页-版本历史", async () => {
     await owner.goto(base + `/#/apps/${encodeURIComponent(app.ref)}`);
-    // 应用页没有外框条：操作在侧边栏应用条目的 ⋯ 菜单里（docs/ui-patterns.md「应用页与侧边栏应用菜单」）
+    // 应用页没有外框条：操作在侧边栏应用条目的 ⋯ 菜单里（docs/ui-patterns.md「应用页与应用菜单」）
     await owner.getByRole("button", { name: `应用操作 · ${app.name}` }).click({ timeout: 15000 });
     await owner.getByRole("menuitem", { name: "接着改" }).waitFor();
     await owner.getByRole("menuitem", { name: /^版本历史/ }).click();

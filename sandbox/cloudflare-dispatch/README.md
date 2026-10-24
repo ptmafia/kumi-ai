@@ -32,3 +32,5 @@ CF_ACCOUNT_ID=... CF_API_TOKEN=... node scripts/cloudflare-publish-setup.mjs \
   签名不对、过期（> 5 分钟）、篡改正文或白名单一律 403。
 
 已在真实账号验证：白名单内主机 200，白名单外 403；多模块脚本（包装器 + tools.js）与 secret_text 绑定可用。
+
+本地开发（没有 Cloudflare 账号）：`npm run dev:local-cloud` 在 workerd（Miniflare）里原样运行本目录的 `worker.js` 与 `outbound.js`，`DISPATCHER` 绑定换成本地垫片，见 [docs/APPS.md](../../docs/APPS.md)「本地开发」。

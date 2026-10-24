@@ -204,11 +204,46 @@
   （`kumi-dispatch-outbound`）→ 包装器只认验签后的调用 → `tools.js`。工具拿到的 `kumi` 用应用令牌（`app_…`，只能调本应用的 invoke，
   权限 = 应用已生效的权限，TTL = 超时 + 30 秒）回调 `KUMI_PUBLIC_URL`；没配公网地址时 `kumi` 为 null。
 - 已在真实账号验证：工具回调本地 Kumi（cloudflared 隧道）存取数据成功；白名单内主机 200、白名单外 403；伪造的直接调用 403。
+  本地云（下一节）在 workerd 里跑同一份分发 Worker、outbound Worker 与包装器，`tests/local-cloud-publish.test.ts` 端到端覆盖。
+
+## 本地开发（没有 Cloudflare 账号）
+
+`npm run dev:local-cloud`（`scripts/dev-local-cloud.mjs`）在本机起一整套「本地云」，发布应用 → 打开发布地址 → 应用工具回调 Kumi 全在本机跑通，不需要 Cloudflare 账号，也不需要 cloudflared 隧道。**只限开发机：上线必须使用 Cloudflare 账号**（见下文「生产保护」）。
+
+```bash
+npm run dev:local-cloud               # 起本地云，并带着下面的环境变量启动 npm run dev（Ctrl+C 一起停）
+npm run dev:local-cloud -- --no-dev   # 只起本地云，打印要写进 .env 的几行，自己另开 npm run dev
+```
+
+起来的三样东西：
+
+| | 地址 | 是什么 |
+|---|---|---|
+| 执行服务 | `http://127.0.0.1:4318/` | `sandbox/local-executor`，每条命令经 sandbox-runtime 隔离（[SANDBOX.md](SANDBOX.md)「本机开发」） |
+| 发布 API | `http://127.0.0.1:8787/client/v4` | `sandbox/local-cloud/cf-api.mjs`：模拟 Kumi 发布用到的四个 Workers for Platforms 端点（上传会话、按 hash 上传、PUT 脚本、删除），按官方请求格式校验；脚本落盘在 `DATA_DIR/local-cloud/scripts/`，重启后已发布的应用还在 |
+| 应用地址 | `http://{name}.apps.localhost:8788/` | `sandbox/local-cloud/edge.mjs`：Cloudflare 的开源运行时 workerd（经 Miniflare 4）。分发 Worker（`sandbox/cloudflare-dispatch/worker.js`）、outbound Worker（`outbound.js`）、Kumi 上传的包装器 + `tools.js` 都是原文件原样运行；静态资源由 workerd 的资产服务按发布时的 `html_handling` / `not_found_handling`（SPA 回退）提供 |
+
+注入给 Kumi 的环境变量：`CF_SANDBOX_URL`、`CF_SANDBOX_TOKEN`、`CF_ACCOUNT_ID=local`、`CF_API_TOKEN`、`CF_API_BASE`、`CF_PUBLISH_NAMESPACE=kumi-apps-local`、`CF_PUBLISH_URL_TEMPLATE=http://{name}.apps.localhost:8788/`、`CF_DISPATCH_SECRET`、`KUMI_PUBLIC_URL=http://127.0.0.1:<PORT>`（工具回调直接回本机）、`ALLOW_PRIVATE_INTEGRATIONS=true` 与 `PRIVATE_INTEGRATION_HOSTS`（在 .env 原有的主机上加 `127.0.0.1`）、`KUMI_LOCAL_CLOUD=1`，并清空 `CF_SANDBOX_PREVIEW_DOMAIN`、`KUMI_PUBLIC_TUNNEL`、`APP_TOOL_URL_TEMPLATE`。注入的值优先于 `.env`（`.env` 里其余的配置照常生效）。令牌与验签密钥第一次生成后存在 `DATA_DIR/local-cloud/state.json`，`--no-dev` 写进 `.env` 的值重启后仍然有效。端口用 `LOCAL_CLOUD_EXECUTOR_PORT` / `LOCAL_CLOUD_API_PORT` / `LOCAL_CLOUD_EDGE_PORT` 改（发布地址里带着边缘端口，换了以后已发布的应用要重新发布）。工作空间里照常要在「工作空间设置 → 应用发布」打开开关。
+
+地址用子域名形式（与生产的 `https://{name}.apps.example.com/` 同一种路由，每个应用一个来源）：浏览器与 Node 都把 `*.localhost` 解析到本机，边缘同时监听 `127.0.0.1` 与 `::1`。应用页按平台可信主机打开它（`AppFrame` 接受 `http://*.localhost`，主页面 CSP 的 `frame-src` 放 `http://*.localhost:*`）。
+
+和真实 Workers for Platforms 一样的：分发 Worker 的子域名路由、应用工具调用的验签（签名、时间窗、篡改正文或白名单 403）、包装器只认验签后的调用、`/.kumi/` 不对外暴露、**出网白名单真实生效**（浏览器访问时白名单为空，工具调用只能访问 `network` + Kumi 主机，其余被 outbound Worker 拦成 403）、下线的墓碑版本 410、SPA 回退。
+
+做不到真实运行时、改用本地实现的部分：
+
+- **dispatch namespace 与 outbound 参数**：Miniflare / `wrangler dev` 只支持远程的 dispatch namespace（`remote: true`，要连真实账号，[官方文档](https://developers.cloudflare.com/cloudflare-for-platforms/workers-for-platforms/reference/local-development/)），本地没有 namespace，也没有按次传给 outbound Worker 的参数。本地边缘把分发 Worker 的 `DISPATCHER` 绑定换成一个垫片：`get(name, …, { outbound: { allow } })` 把应用名与白名单交回本进程，由本进程转给「这个应用 × 这个白名单」对应的用户 Worker 实例（第一次用到时创建，它的 outboundService 指向绑了 `allow` 的 outbound Worker）。分发 Worker 与 outbound Worker 的代码不改。
+- **生效时间与缓存**：没有边缘缓存，发布、下线立即生效（真实平台更新约 1–2 分钟）；发布 / 下线 / 第一次出现的新白名单会重建用户 Worker 所在的 Miniflare 实例（几百毫秒，期间在途的应用请求会断开）。
+- **Cloudflare API**：只模拟这四个端点，不校验令牌权限、配额与脚本大小限制；`scripts/cloudflare-publish-setup.mjs`（建 namespace、部署分发 Worker）用不到。
+- 测试与走查脚本仍可用 `tests/helpers/fake-edge.ts`（Node 里直接 import 分发 Worker 与上传的模块，出网白名单不生效，起得快）；要验证出网白名单、资产服务的行为时用本地边缘。
+
+用真实 Cloudflare 账号调试本机的 Kumi（不用本地云）时：应用工具回调要能从 Cloudflare 访问到 Kumi，设 `KUMI_PUBLIC_TUNNEL=cloudflared`，启动时自动开 cloudflared 临时隧道（地址每次启动不同，需要安装 cloudflared）；发布地址是子域名、本机解析不了时可以用 `APP_TOOL_URL_TEMPLATE` 把工具调用改发到别的地址模板。
+
+**生产保护**（`server/config.ts`）：`NODE_ENV=production` 时 `CF_API_BASE`、`KUMI_LOCAL_CLOUD`、`KUMI_PUBLIC_TUNNEL`、`APP_TOOL_URL_TEMPLATE` 不能设置，`CF_PUBLISH_URL_TEMPLATE` 与 `CF_SANDBOX_URL` 必须是 https 且不能是本机 / 回环 / 内网地址，否则 Kumi 拒绝启动并说明原因；`npm run dev:local-cloud` 在 `NODE_ENV=production` 时也拒绝启动。
 
 ## 已知限制
 
 - 外部 MCP 服务的界面：`@modelcontextprotocol/sdk`（≤ 1.27.1）的服务端会丢掉客户端在 `initialize` 里声明的 `extensions`（包括 `io.modelcontextprotocol/ui`），用这个 SDK 写的服务调 `getClientCapabilities()` 看不到 Kumi 支持界面。Kumi 照规范发送；服务要从原始请求里读，或等 SDK 修复。复现见 `docs/research/2026-10-09-mcp-sdk-drops-client-extensions.md`。
-- 应用工具回调 Kumi 需要 Kumi 有公网地址（`KUMI_PUBLIC_URL`）；本地开发设 `KUMI_PUBLIC_TUNNEL=cloudflared`，启动时自动开 cloudflared 临时隧道（地址每次启动不同，需要安装 cloudflared）。
+- 应用工具回调 Kumi 需要应用能访问到 `KUMI_PUBLIC_URL`：生产是 Kumi 的公网地址；本地云里就是本机；用真实账号调试本机 Kumi 时用 cloudflared 隧道（见「本地开发」）。
 - 发布用路径形式（`https://<分发 Worker>/<应用>/`）时，所有应用共用同一个来源：宿主桥按源区分不了同一部署里的不同应用，应用之间也能读到彼此的
   localStorage（「工作空间设置 → 应用发布」里会提示）。生产环境切到子域名形式，每个应用一个来源：
 

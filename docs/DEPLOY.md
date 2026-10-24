@@ -1,7 +1,7 @@
 # 生产部署
 
 这份文档说明怎样把 Kumi 作为多租户 SaaS 跑在生产环境，并做到**发布更新时服务不中断**。
-本地开发不需要读这一篇（`npm run dev` 即可）。
+本地开发不需要读这一篇（`npm run dev` 即可；没有 Cloudflare 账号也要调执行服务与应用发布时用 `npm run dev:local-cloud`，见 [SANDBOX.md](SANDBOX.md)「本机开发」与 [APPS.md](APPS.md)「本地开发」）。**上线必须使用 Cloudflare 账号**：执行服务与应用发布在生产环境不能指向本机或本地模拟（见「不能在生产设置」）。
 
 ## 1. 部署形态
 
@@ -49,7 +49,7 @@ docker run -d --name kumi -p 3008:3008 -v kumi-data:/data \
 | `DATABASE_URL` | 警告（不是多实例形态） | `postgres://…`（只支持 sqlite 与 postgres，配成 `mysql://` 启动报错） |
 | `KUMI_ENCRYPTION_KEY` | 警告 | 主密钥：`openssl rand -base64 32`。放在密钥管理服务里注入；**丢了它，库里所有模型连接、工具、MCP、系统集成的密钥都解不开** |
 
-另外 `KUMI_MAIL_PROVIDER` 配错、`KUMI_PUBLIC_TUNNEL` 或 `APP_TOOL_URL_TEMPLATE` 出现在生产环境也会拒绝启动。
+另外 `KUMI_MAIL_PROVIDER` 配错、下文「不能在生产设置」里会拒绝启动的那些变量出现在生产环境、执行服务或发布地址指向本机，也会拒绝启动。
 
 ### 排空与超时
 
@@ -109,7 +109,13 @@ docker run -d --name kumi -p 3008:3008 -v kumi-data:/data \
 
 ### 不能在生产设置
 
-`KUMI_PUBLIC_TUNNEL`、`KUMI_TUNNEL_BIN`（本地开发用的临时隧道）、`APP_TOOL_URL_TEMPLATE`（本地开发 / 走查把应用工具调用改发到本机，生产设置会拒绝启动）、`DB_LOGGING`（会把 SQL 参数打进日志）、`KUMI_TELEMETRY_STDOUT`（把运行追踪打到标准输出）。
+设置了会**拒绝启动**的（本地开发 / 本地云专用，上线必须使用 Cloudflare 账号，`server/config.ts`）：
+
+- `KUMI_PUBLIC_TUNNEL`（本地开发用的 cloudflared 临时隧道）、`APP_TOOL_URL_TEMPLATE`（把应用工具调用改发到本机）；
+- `CF_API_BASE`（把 Cloudflare API 换成本地模拟）、`KUMI_LOCAL_CLOUD`（`npm run dev:local-cloud` 的标记）、`LOCAL_EXECUTOR_UNSAFE`（本地执行器的无隔离开关）；
+- `CF_SANDBOX_URL`、`CF_PUBLISH_URL_TEMPLATE` 不是 https，或指向本机 / 回环 / `*.localhost` / 内网地址（本地执行器、本地边缘）。
+
+不该在生产设置、但不拦的：`KUMI_TUNNEL_BIN`（临时隧道用的 cloudflared 路径）、`DB_LOGGING`（会把 SQL 参数打进日志）、`KUMI_TELEMETRY_STDOUT`（把运行追踪打到标准输出）。
 
 ### 平台能力（可选）
 

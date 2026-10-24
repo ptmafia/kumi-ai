@@ -13,8 +13,9 @@ const env = (k: string) => String(process.env[k] ?? "").trim();
 /** 平台的应用发布配置；没配齐返回 undefined。 */
 export function platformPublishConfig(): PublishConfig | undefined {
   const accountId = env("CF_ACCOUNT_ID"), apiToken = env("CF_API_TOKEN"), namespace = env("CF_PUBLISH_NAMESPACE"), urlTemplate = env("CF_PUBLISH_URL_TEMPLATE");
-  // 只认 https；本机地址（127.0.0.1 / localhost）允许 http，给本地联调与测试用
-  const okScheme = /^https:\/\/\S+$/.test(urlTemplate) || /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//.test(urlTemplate);
+  // 只认 https；本机地址（127.0.0.1 / localhost / *.localhost，本地云的 http://{name}.apps.localhost:<端口>/）允许 http，给本地联调与测试用。
+  // 生产环境指向本机会拒绝启动（server/config.ts）
+  const okScheme = /^https:\/\/\S+$/.test(urlTemplate) || /^http:\/\/(127\.0\.0\.1|(?:[a-z0-9{}-]+\.)*localhost)(:\d+)?\//i.test(urlTemplate);
   // 要以 / 结尾：工具调用按相对路径拼 __kumi/tools/<name>，缺尾斜杠会丢掉脚本名那一段
   if (!accountId || !apiToken || !namespace || !okScheme || !urlTemplate.includes("{name}") || !urlTemplate.endsWith("/")) return undefined;
   return { accountId, namespace, apiToken, urlTemplate };

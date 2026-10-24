@@ -28,6 +28,42 @@ const ENUMS: Record<string, string[]> = {
 
 export type ConfigReport = { errors: string[]; warnings: string[]; production: boolean; host: string; cookieSecure: boolean };
 
+/** 本机 / 回环 / 内网地址（本地云、本地执行器等只在开发机上的服务） */
+function isLocalHost(host: string): boolean {
+  const h = host.toLowerCase().replace(/^\[|\]$/g, "");
+  return (
+    h === "localhost" || h.endsWith(".localhost") || h === "::1" || h === "0.0.0.0" || /^127\./.test(h) || /^10\./.test(h) || /^192\.168\./.test(h) ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(h) || /^169\.254\./.test(h) || /^f[cd][0-9a-f]{2}:/.test(h) || /^fe80:/.test(h)
+  );
+}
+
+/**
+ * 上线必须用 Cloudflare 账号（docs/DEPLOY.md「不能在生产设置」）：生产环境里执行服务、应用发布不能指向本机或本地模拟
+ * （npm run dev:local-cloud 的 sandbox-runtime 执行器、workerd 本地边缘与模拟的 Cloudflare API）。
+ */
+function localCloudErrors(env: Env): string[] {
+  const errors: string[] = [];
+  const val = (k: string) => String(env[k] ?? "").trim();
+  const remote = (k: string, what: string) => {
+    const v = val(k);
+    if (!v) return;
+    let u: URL | undefined;
+    try {
+      u = new URL(v.replaceAll("{name}", "app"));
+    } catch {
+      /* 下面按不合法处理 */
+    }
+    if (!u || u.protocol !== "https:" || isLocalHost(u.hostname))
+      errors.push(`${k} 在生产环境必须是 Cloudflare 上的 https 地址（${what}），不能指向本机或本地模拟（现在是 "${v}"）`);
+  };
+  if (env.KUMI_LOCAL_CLOUD === "1") errors.push("KUMI_LOCAL_CLOUD=1 表示接的是本地云（npm run dev:local-cloud），生产环境不能设置：上线必须使用 Cloudflare 账号");
+  if (val("CF_API_BASE")) errors.push("CF_API_BASE 只给测试与本地云用（把 Cloudflare API 换成本地模拟），生产环境不能设置：应用发布必须走 Cloudflare 官方 API");
+  remote("CF_SANDBOX_URL", "部署在你 Cloudflare 账号里的桥接 Worker");
+  remote("CF_PUBLISH_URL_TEMPLATE", "分发 Worker 的发布地址");
+  if (env.LOCAL_EXECUTOR_UNSAFE === "1") errors.push("LOCAL_EXECUTOR_UNSAFE 是本地执行器的无隔离开关，生产环境不能设置");
+  return errors;
+}
+
 export function validateConfig(env: Env = process.env): ConfigReport {
   const errors: string[] = [];
   const warnings: string[] = [];
@@ -52,6 +88,7 @@ export function validateConfig(env: Env = process.env): ConfigReport {
     if (has("KUMI_PUBLIC_TUNNEL")) errors.push("KUMI_PUBLIC_TUNNEL 是本地开发用的临时隧道，生产环境不能设置");
     if (has("APP_TOOL_URL_TEMPLATE"))
       errors.push("APP_TOOL_URL_TEMPLATE 只给本地开发 / 走查用（把应用工具调用改发到本机地址），生产环境不能设置：应用工具调用必须发往应用的发布地址");
+    errors.push(...localCloudErrors(env));
     if (!multiInstance)
       warnings.push("当前不是多实例形态（需要 DATABASE_URL 指向 PostgreSQL + 每个实例设 INSTANCE_ID）：只能单实例运行，发布时在途运行挂起、新进程起来后接着跑，但新进程起来之前服务不可用，无法零停机");
   }

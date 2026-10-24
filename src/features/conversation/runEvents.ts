@@ -13,6 +13,7 @@
  * - abort 之后不再派发任何事件；onEvent 自己抛的异常只记日志，不当成网络错误去重连（F5）。
  * onStatus 报告 connected / reconnecting，会话页据此显示一行安静的"重新连接中…"，而不是错误。
  */
+import type { UiConfigUpdatedEvent } from "../../../shared/ui-config.ts";
 import { backoffDelay as backoffDelayWith } from "@/lib/backoff";
 import type { RunEvent } from "./runState";
 import { t } from "@/lib/i18n";
@@ -230,7 +231,9 @@ export type RunEventEffect =
   | { type: "skillCreated"; name: string; replaced: boolean }
   | { type: "finished" }
   /** 评审单的进度变了（review_updated，交互卡片 §9）：卡片下方的状态条重新拉取 */
-  | { type: "reviewUpdated" };
+  | { type: "reviewUpdated" }
+  /** 会话里确认了界面修改（update_ui_config，ui_config_updated）：界面当场换、新项高亮、底部「撤回」（src/features/ui-config/live.ts） */
+  | { type: "uiConfigUpdated"; event: UiConfigUpdatedEvent };
 
 /**
  * 一条事件要触发的副作用（toast / refresh / 运行结束后重新拉取），纯函数。
@@ -246,6 +249,7 @@ export function runEventEffect(e: RunEvent, boundary: FreshBoundary): RunEventEf
   if (e.type === "artifact_created") return { type: "artifactCreated" };
   // Kumi 新建 / 改了 Agent（save_agent）：刷新资源，@ 选择器里马上就有它（与产出资产同一个安静刷新）
   if (e.type === "agent_saved") return { type: "artifactCreated" };
+  if (e.type === "ui_config_updated" && e.data) return { type: "uiConfigUpdated", event: e.data as UiConfigUpdatedEvent };
   if (e.type === "skill_created") return { type: "skillCreated", name: String(e.data?.name ?? ""), replaced: e.data?.replaced === true };
   return null;
 }

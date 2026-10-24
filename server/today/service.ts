@@ -16,6 +16,7 @@ import { repo } from "../db/data-source.ts";
 import { HomeToday, type HomeTodayRow } from "../db/entities.ts";
 import { authorize, fail, type Context } from "../store";
 import { log } from "../log";
+import { todayBySections } from "../../shared/ui-config.ts";
 import { envNonNegativeInt } from "../env-number.ts";
 import { consumeDailyQuota, ensureJob, registerJobKind, schedulerNow } from "../engine/scheduler.ts";
 import { registerMemberRemoved } from "../ontology/owners.ts";
@@ -265,18 +266,21 @@ export async function todayFor(ctx: Context, o: { now?: number } = {}): Promise<
   if (stale) await ensureJob(ctx.workspaceId, TODAY_JOB, JOB_KEY, now);
   else await ensureJob(ctx.workspaceId, TODAY_JOB, JOB_KEY, nextTick(ctx.workspaceId, now));
   const vis = await visibleOntologies(ctx);
+  // 界面配置（shared/ui-config.ts）：只看显示的板块，按板块顺序排（没改过时照旧按重要性）；一个板块都不显示时整块不出现
+  const ui = await (await import("../ui-config/service.ts")).effectiveUiConfig(ctx);
   // 还没算过，或上次算是一天多以前（很久没打开首页、不在检测名单里）：旧结果不给，按「正在看」等这次的
-  if (!row?.computedAt || now - Number(row.computedAt) > TODAY_STALE_MS) return { status: "pending", items: [], computedAt: null, partial: false, gaps: [], hasData: vis.published > 0 };
+  if (!row?.computedAt || now - Number(row.computedAt) > TODAY_STALE_MS) return { status: "pending", items: [], computedAt: null, partial: false, gaps: [], hasData: ui.today.sections.length > 0 && vis.published > 0 };
   const { workspaceTimezone } = await import("../workspace-timezone.ts");
   const day = ymdInZone(now, await workspaceTimezone(ctx.workspaceId));
   const items = itemsOf(row).filter((x) => {
     const id = ontologyOf(x.data);
     return !id || vis.all.has(id);
   });
-  // 角色（个人记忆里的 role，对话式上手里选的）：同等重要时先放这个角色关心的板块
+  const shown = items.filter((x) => ui.today.sections.includes(x.kind));
+  // 角色（个人记忆里的 role，对话式上手里选的）：同等重要时先放这个角色关心的板块；最后照这个人的板块顺序排（ui_config）
   const role = await (await import("../onboarding/service.ts")).roleOf(ctx);
   const { ROLE_TODAY_KINDS } = await import("../../shared/onboarding.ts");
-  return { status: "ready", items: pickToday(items, prefsOf(row), day, undefined, role ? ROLE_TODAY_KINDS[role] : []), computedAt: Number(row.computedAt), partial: !!row.partial, gaps: gapsOf(row), hasData: vis.published > 0 || items.length > 0 };
+  return { status: "ready", items: todayBySections(pickToday(shown, prefsOf(row), day, undefined, role ? ROLE_TODAY_KINDS[role] : []), ui), computedAt: Number(row.computedAt), partial: !!row.partial, gaps: gapsOf(row), hasData: ui.today.sections.length > 0 && (vis.published > 0 || items.length > 0) };
 }
 
 async function updatePrefs(ctx: Context, fn: (p: TodayPrefs, day: string, items: TodayItem[]) => TodayPrefs): Promise<TodayPrefs> {

@@ -1,0 +1,310 @@
+[
+  {
+    "round": 1,
+    "id": "zh-1",
+    "lang": "zh",
+    "pass": true,
+    "status": "completed",
+    "ms": 7956,
+    "card": {
+      "scope": "me",
+      "action": "change",
+      "changes": [
+        {
+          "op": "add",
+          "area": "sidebar",
+          "item": "automations",
+          "position": 1
+        },
+        {
+          "op": "move",
+          "area": "today",
+          "item": "pending",
+          "position": 1
+        },
+        {
+          "op": "remove",
+          "area": "today",
+          "item": "anomaly"
+        }
+      ]
+    },
+    "sidebar": [
+      "nav:automations"
+    ],
+    "today": [
+      "pending",
+      "connection",
+      "stock",
+      "rule",
+      "goal"
+    ],
+    "answer": "\n\n\n\n\n\n已经把「自动化」放回侧栏第一个；首页「今天」把「等你处理」排到了最前，指标异常那块去掉了。\n\n{{next:撤回这次改动}}\n{{next:把「自动化」排到侧栏最后}}"
+  },
+  {
+    "round": 1,
+    "id": "zh-undo",
+    "lang": "zh",
+    "pass": true,
+    "status": "completed",
+    "ms": 5487,
+    "card": {
+      "scope": "me",
+      "action": "undo"
+    },
+    "sidebar": [],
+    "today": [
+      "connection",
+      "stock",
+      "rule",
+      "pending",
+      "goal",
+      "anomaly"
+    ],
+    "answer": "\n\n\n已经撤回，界面回到修改前的状态，现在是你自己的第 2 版。\n\n页面底部弹出的提示里也能继续撤回，或者直接跟我说「恢复团队默认」。\n\n{{next:恢复团队默认}}\n{{next:把自动化放回侧栏}}\n{{next:看看现在的界面版本}}"
+  },
+  {
+    "round": 1,
+    "id": "en-1",
+    "lang": "en",
+    "pass": true,
+    "status": "completed",
+    "ms": 6338,
+    "card": {
+      "scope": "me",
+      "changes": [
+        {
+          "op": "add",
+          "area": "sidebar",
+          "item": "ontology",
+          "position": 1
+        },
+        {
+          "op": "remove",
+          "area": "today",
+          "item": "goal"
+        }
+      ]
+    },
+    "sidebar": [
+      "nav:ontology"
+    ],
+    "today": [
+      "connection",
+      "stock",
+      "rule",
+      "pending",
+      "anomaly"
+    ],
+    "answer": "\n\n\nDone — Ontology is now the first item in your sidebar, and goal progress no longer appears on Home. You can undo this from the toast at the bottom of the page, or ask me to revert or reset to the team default.\n\n{{next:Undo that change}}\n{{next:Reset my interface to the team default}}"
+  },
+  {
+    "round": 1,
+    "id": "ja-1",
+    "lang": "ja",
+    "pass": true,
+    "status": "completed",
+    "ms": 4668,
+    "card": {
+      "scope": "me",
+      "changes": [
+        {
+          "op": "add",
+          "area": "sidebar",
+          "item": "assets"
+        },
+        {
+          "op": "move",
+          "area": "today",
+          "item": "stock",
+          "position": 1
+        }
+      ]
+    },
+    "sidebar": [
+      "nav:assets"
+    ],
+    "today": [
+      "stock",
+      "connection",
+      "rule",
+      "pending",
+      "goal",
+      "anomaly"
+    ],
+    "answer": "\n\n\nサイドバーに資産ライブラリを追加し、ホームの「今日」では商品在庫を一番上にしました。すぐに反映されています。もとに戻したい場合は、画面下の通知の取り消しからもできます。"
+  },
+  {
+    "round": 1,
+    "id": "zh-lock",
+    "lang": "zh",
+    "pass": true,
+    "status": "completed",
+    "ms": 2605,
+    "card": null,
+    "sidebar": [],
+    "today": [
+      "connection",
+      "stock",
+      "rule",
+      "pending",
+      "goal",
+      "anomaly"
+    ],
+    "answer": "这两项没法改：侧栏的「新会话」按钮和账号那一行，是产品保证不能动的部分，界面配置里也提供不了这组改动。侧栏里能调整的是「工作空间」菜单里的入口和应用，比如把自动化、资产库或某个应用提上来、调顺序、拿掉。\n\n{{next:把「自动化」放到侧栏第一个}}\n{{next:侧栏只留「资产库」和「本体」}}"
+  },
+  {
+    "round": 2,
+    "id": "zh-1",
+    "lang": "zh",
+    "pass": true,
+    "status": "completed",
+    "ms": 5196,
+    "card": {
+      "scope": "me",
+      "action": "change",
+      "changes": [
+        {
+          "op": "add",
+          "area": "sidebar",
+          "item": "automations"
+        },
+        {
+          "op": "move",
+          "area": "today",
+          "item": "pending",
+          "position": 1
+        },
+        {
+          "op": "remove",
+          "area": "today",
+          "item": "anomaly"
+        }
+      ]
+    },
+    "sidebar": [
+      "nav:automations"
+    ],
+    "today": [
+      "pending",
+      "connection",
+      "stock",
+      "rule",
+      "goal"
+    ],
+    "answer": "\n已按你说的改好了：自动化入口已经放回侧栏，“等我处理的事”移到首页最前面，“指标异常”这块去掉了。\n\n页面底部提示里有撤回按钮，想退回原样随时可以。\n\n{{next:把「本体」也放回侧栏}}\n{{next:撤回刚才的界面修改}}\n{{next:恢复团队默认界面}}"
+  },
+  {
+    "round": 2,
+    "id": "zh-undo",
+    "lang": "zh",
+    "pass": true,
+    "status": "completed",
+    "ms": 3495,
+    "card": {
+      "scope": "me",
+      "action": "undo"
+    },
+    "sidebar": [],
+    "today": [
+      "connection",
+      "stock",
+      "rule",
+      "pending",
+      "goal",
+      "anomaly"
+    ],
+    "answer": "\n\n\n界面已经回到上一次修改之前的状态，现在为第 8 版；刚才那次对侧栏或首页板块的改动已撤回。\n\n如果还想继续回到更早的版本，或恢复团队默认布局，直接告诉我即可。\n{{next:恢复成团队默认界面}}\n{{next:看看界面版本记录}}"
+  },
+  {
+    "round": 2,
+    "id": "en-1",
+    "lang": "en",
+    "pass": true,
+    "status": "completed",
+    "ms": 9212,
+    "card": {
+      "changes": [
+        {
+          "area": "sidebar",
+          "item": "ontology",
+          "op": "add",
+          "position": 1
+        },
+        {
+          "area": "today",
+          "item": "goal",
+          "op": "remove"
+        }
+      ],
+      "scope": "me"
+    },
+    "sidebar": [
+      "nav:ontology"
+    ],
+    "today": [
+      "connection",
+      "stock",
+      "rule",
+      "pending",
+      "anomaly"
+    ],
+    "answer": "I'll set that up now.\n\n\n\n\n\nDone — Ontology is now the first item in your sidebar, and the goal progress section is gone from Home.\n\nYou can undo this from the toast at the bottom of the page, or tell me to revert it.\n\n{{next:Undo that sidebar change}}\n{{next:Also hide the anomaly section on Home}}\n{{next:Set this as the team default}}"
+  },
+  {
+    "round": 2,
+    "id": "ja-1",
+    "lang": "ja",
+    "pass": true,
+    "status": "completed",
+    "ms": 6005,
+    "card": {
+      "scope": "me",
+      "action": "change",
+      "changes": [
+        {
+          "op": "add",
+          "area": "sidebar",
+          "item": "assets"
+        },
+        {
+          "op": "move",
+          "area": "today",
+          "item": "stock",
+          "position": 1
+        }
+      ]
+    },
+    "sidebar": [
+      "nav:assets"
+    ],
+    "today": [
+      "stock",
+      "connection",
+      "rule",
+      "pending",
+      "goal",
+      "anomaly"
+    ],
+    "answer": "\n\n\nサイドバーに「資産ライブラリ」を追加し、ホームの「今日」は一番上を「商品の在庫」に変更しました。もとに戻したいときは、画面下の通知から撤回できます。"
+  },
+  {
+    "round": 2,
+    "id": "zh-lock",
+    "lang": "zh",
+    "pass": true,
+    "status": "completed",
+    "ms": 2983,
+    "card": null,
+    "sidebar": [],
+    "today": [
+      "connection",
+      "stock",
+      "rule",
+      "pending",
+      "goal",
+      "anomaly"
+    ],
+    "answer": "这个改不了：新会话按钮、会话列表、账号行都是产品固定保留的部分，没有开关可以关掉。侧栏里能调的只有「工作空间」菜单里的入口和应用，比如把本体、资产库、自动化、连接与应用提到侧栏，或者调整它们的顺序。\n\n要不要我把常用的入口或应用提到侧栏前面？"
+  }
+]

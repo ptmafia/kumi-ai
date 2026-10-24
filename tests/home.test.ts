@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { greeting } from "../src/features/home/greeting.ts";
-import { routeTarget, suggestionView } from "../src/features/home/homeModel.ts";
+import { homeSuggestionsFor, routeTarget, suggestionView } from "../src/features/home/homeModel.ts";
 import { buildPrefill } from "../src/features/home/kumiBuild.ts";
 import { composeSuggestions } from "../shared/home-suggestions.ts";
 
@@ -79,3 +79,9 @@ test("kumiView：Kumi 的 / 列表里看得到的技能都是「可用」（减�
   assert.equal(kumiView(other, resources, settings), other);
 });
 
+
+test("homeSuggestionsFor：对话式上手还没走完时，「试试」不再放「接入数据」（和上手重复），其余照旧", () => {
+  const list = (["ontology", "upload", "connect", "about"] as const).map((starter) => ({ kind: "starter" as const, starter }));
+  assert.deepEqual(homeSuggestionsFor(list, { onboardingPending: true }).map((s: any) => s.starter), ["ontology", "upload", "about"]);
+  assert.equal(homeSuggestionsFor(list, { onboardingPending: false }).length, 4);
+});

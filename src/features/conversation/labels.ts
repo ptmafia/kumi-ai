@@ -180,6 +180,12 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   collect_external_signals: () => ({ kind: "tool", kindLabel: t("外部信号"), name: t("采集外部信号") }),
   create_automation: (a) => ({ kind: "tool", kindLabel: t("kind::自动化"), name: str(a.title) ? t("新建自动化「{title}」", { title: str(a.title) }) : t("新建自动化") }),
   update_automation: (a) => ({ kind: "tool", kindLabel: t("kind::自动化"), name: str(a.title) ? t("修改自动化「{title}」", { title: str(a.title) }) : t("修改自动化") }),
+  // 改界面（server/ui-config/tool.ts）：撤回、恢复团队默认、改团队默认各有自己的名字
+  update_ui_config: (a) => ({
+    kind: "tool",
+    kindLabel: t("kind::界面"),
+    name: a.action === "undo" ? t("撤回界面修改") : a.action === "reset" ? t("恢复团队默认界面") : a.scope === "team" ? t("修改团队默认界面") : t("修改界面"),
+  }),
   enable_ontology_action: () => ({ kind: "ontology", kindLabel: t("本体"), name: t("打开本体动作") }),
   create_scenario: (a) => ({ kind: "ontology", kindLabel: t("本体"), name: str(a.name) ? t("新建场景本体「{name}」", { name: str(a.name) }) : t("新建场景本体") }),
   // 评审单（交互卡片 §6.2）

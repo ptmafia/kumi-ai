@@ -23,7 +23,7 @@ import type { ApprovalMode } from "../../../shared/approval-mode";
 import { draftKey, loadDraft, saveDraft, usePersistentDraft } from "@/features/conversation/drafts";
 import { NoModelBanner } from "@/features/settings/providers/NoModelBanner";
 import { greeting } from "./greeting";
-import { routeTarget, suggestionView, type SuggestionView } from "./homeModel";
+import { homeSuggestionsFor, routeTarget, suggestionView, type SuggestionView } from "./homeModel";
 import { buildChip, buildIntentHint, buildOptionsFor, draftAfterCancel, KUMI_LANDING_EVENT, sessionBuildBody, takeBuildIntent, type BuildIntent } from "./kumiBuild";
 import { useBuildGate } from "./useBuildGate";
 import type { SessionBuildKind } from "../../../shared/types";
@@ -31,6 +31,7 @@ import { openKumiBuild } from "./openKumi";
 import { isBillingErrorCode } from "../../../shared/billing/errors.ts";
 import { Suggestions } from "./Suggestions";
 import { useOnboardingLanding } from "@/features/onboarding/useOnboardingLanding";
+import { loadOnboarding } from "@/features/onboarding/OnboardingContext";
 import { TodaySection } from "./Today";
 import { AnswerFirst } from "./AnswerFirst";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -79,6 +80,16 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
   const [busy, setBusy] = useState(false);
   // 对话式上手：第一次进来（还没发起过会话）服务端建好「开始使用 Kumi」，换过去（src/features/onboarding）
   const landing = useOnboardingLanding(ws, () => void refresh().catch(() => {}));
+  // 上手还没走完：「试试」里不再放「接入数据」（和上手重复）
+  const [onboardingPending, setOnboardingPending] = useState(false);
+  useEffect(() => {
+    if (landing !== "stay") return;
+    let alive = true;
+    void loadOnboarding(ws, true).then((v) => alive && setOnboardingPending(!!v.state && v.state.current !== null));
+    return () => {
+      alive = false;
+    };
+  }, [ws, landing]);
   /**
    * 搭建意图：入口按钮交过来的（openKumiBuild，只交这一次，不跨页面持久化）或「+ → 让 Kumi 搭」选的，发出第一条时会话带 build。
    * 离开首页就没了：没改过的入口预填一起撤回（走查 walk-final3：意图存了 24 小时，之后无关的提问也进了搭建）。
@@ -281,7 +292,7 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
   // 查看者不能发起会话：首页换成「共享给我的」（K-24）
   if (data.workspace.role === "viewer") return <SharedHome name={data.user.name} />;
 
-  const suggestions = (home?.suggestions ?? []).map(suggestionView);
+  const suggestions = homeSuggestionsFor(home?.suggestions ?? [], { onboardingPending }).map(suggestionView);
   return (
     // data-home-agent：新会话建在谁名下（Kumi），走查用
     <div data-home-agent={main?.id} className="relative flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-6 pb-16">

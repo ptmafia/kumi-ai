@@ -353,7 +353,37 @@
   animation: run-breathe-dot var(--loop-breathe) ease-in-out infinite;
 }
 
+/* 界面配置：刚加上 / 刚挪过的侧栏项短暂高亮（src/features/ui-config/live.ts markNew，2.4 秒后取消 data-ui-new）。
+   浅绿底与细框画在元素后面的一层上，只渐隐这一层的 opacity（gate-motion M09：关键帧只动 transform / opacity）；
+   减少动效时没有渐隐，这 2.4 秒里保持浅绿底 */
+@keyframes ui-new {
+  0%,
+  55% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+[data-ui-new] {
+  isolation: isolate;
+}
+[data-ui-new]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--ok-bg);
+  box-shadow: inset 0 0 0 1px var(--ok-mark);
+  pointer-events: none;
+  animation: ui-new 2.4s ease-out both;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  [data-ui-new]::after {
+    animation: none !important;
+  }
   .run-breathe::after {
     animation: none;
     opacity: 1;

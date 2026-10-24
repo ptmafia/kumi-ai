@@ -350,6 +350,16 @@ npm run test:all  # 依次跑完上面两条
 
 后台任务只改 `items` / `partial` / `computedAt` / `fullAt`，接口只改 `prefs` / `seenAt`（各自按列更新，不整行覆盖），两边并发互不覆盖。第一次打开时用 `INSERT … ON CONFLICT DO NOTHING`（`orIgnore`）建行。
 
+### 界面配置资产的表（迁移 `1758000076600-UiConfigs`）
+
+`server/ui-config/service.ts`，规则 `shared/ui-config.ts`。资产类型 `ui_config` 的明细表，资产主表一行对一行明细（`assets.locatorId`）；版本沿用 `asset_versions`（在 `VERSIONED_KINDS` 里，最近 20 份）。
+
+| 表 | 用途 | 主键 | 普通索引 |
+|---|---|---|---|
+| `asset_ui_configs` | `workspaceId`；`scope`（`team` 团队默认 / `personal` 个人界面）；`userId`（个人界面的主人，团队默认为空串）；`content`（TEXT，JSON：团队默认 `{ config, note }`、个人界面 `{ patch, note }`，`note` 是这一版的改动说明）；`noticeAck`（TEXT，可空：已经提示过的失效项签名，按列更新、不进版本） | `id` | `idx_asset_ui_configs_owner (workspaceId, scope, userId)` |
+
+按 `(workspaceId, scope, userId)` 找明细，再取没进回收站的那份资产（同一个人有几份时取最新建的）。删工作空间、资产彻底删除时随资产的清理一起删（明细表在 `DETAIL_TABLE` 里）。
+
 ### 对话式上手的表（迁移 `1758000077300-Onboarding`）
 
 `server/onboarding/service.ts`（[ARCHITECTURE.md](ARCHITECTURE.md)「对话式上手」）。一人一个工作空间一行；工作空间删除时按 `workspaceId` 一起删，成员离开时由成员移除钩子删。

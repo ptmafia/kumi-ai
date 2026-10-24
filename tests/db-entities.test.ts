@@ -15,7 +15,7 @@ test("两种方言产出同样的表集合与列集合", () => {
   assert.deepEqual(shape("postgres"), sqlite);
 });
 
-test("共 106 张表", () => {
+test("共 107 张表", () => {
   // A-2 新增 interrupted_effects（15 → 16）；Phase 7 新增 spans（16 → 17）；Phase 10 新增 run_commands（17 → 18）、
   // session_meta / session_commits（18 → 20）；应用即扩展的 app_installs / app_data（20 → 22）；应用商店 store_listings（22 → 23）；应用令牌 app_tokens（23 → 24）；
   // 会话沙箱 session_sandboxes、发布锁 publish_locks（24 → 26）；成员邀请 invites（26 → 27）；系统键值 system_meta（27 → 28）；
@@ -46,8 +46,9 @@ test("共 106 张表", () => {
   // MCP 服务最近一次连不上 mcp_health（迁移 1758000073600，101 → 102）
   // 质量把关按天的计数 quality_daily（迁移 1758000075200，WP15，102 → 103）
   // 技能的环境变量 skill_env_values、skill_env_consents（迁移 1758000076000，feat/skill-env，103 → 105）
-  // 对话式上手 onboarding（迁移 1758000077300，feat/onboarding，105 → 106）
-  assert.equal(buildEntities("better-sqlite3").length, 106);
+  // 界面配置资产 asset_ui_configs（迁移 1758000076600，feat/ui-config-asset，105 → 106）
+  // 对话式上手 onboarding（迁移 1758000077300，feat/onboarding，106 → 107）
+  assert.equal(buildEntities("better-sqlite3").length, 107);
 });
 
 test("messages 与 audit 以自增 seq 为主键，id 降为唯一列", () => {

@@ -21,6 +21,14 @@ export function routeTarget(agentId: string | undefined, o: { kumiId?: string; m
   return { kind: "kumi" };
 }
 
+/**
+ * 「试试」里放哪些：对话式上手还没走完（「开始使用 Kumi」那段对话里在接数据、提醒等）时，不再放「接入数据」这条起步建议——和上手重复，
+ * 接数据在那段对话里做（src/features/onboarding）。其余照服务端给的。
+ */
+export function homeSuggestionsFor(list: readonly HomeSuggestion[], o: { onboardingPending: boolean }): HomeSuggestion[] {
+  return o.onboardingPending ? list.filter((s) => !(s.kind === "starter" && s.starter === "connect")) : [...list];
+}
+
 /** 「试试」一条怎么显示、点了做什么 */
 export type SuggestionView = {
   key: string;

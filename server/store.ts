@@ -363,6 +363,8 @@ export async function rollbackResource(ctx: Context, rid: string, version: numbe
   const current = await resource(ctx, rid);
   if (current.kind === "artifact" && current.data?.format === "app") fail(400, "应用请在版本历史里回滚");
   if (current.kind === "ontology") useOntologyApi();
+  // 界面配置的回退走 /api/ui-config/assets/:id/revert（团队默认只有所有者、个人界面只有本人）
+  if (current.kind === "ui_config") fail(400, "界面请在资产库的「界面」里回退");
   const target = await assetVersion(ctx, rid, version);
   const data = await validateResource(ctx, current.kind, target.data, new Set([...agentRefIds(current.data), ...agentRefIds(target.data)]));
   return updateResource(ctx, rid, target.name, data);

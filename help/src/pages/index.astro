@@ -1,0 +1,31 @@
+---
+// 站点根地址：按浏览器语言跳到 /zh/、/en/ 或 /ja/（三种语言都带前缀）；不支持脚本时停在中文。
+---
+
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Kumi 帮助中心 · Kumi Help Center · Kumi ヘルプセンター</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <noscript><meta http-equiv="refresh" content="0; url=/zh/" /></noscript>
+    <script is:inline>
+      (function () {
+        var langs = (navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || "zh"]).map(function (l) {
+          return String(l).toLowerCase();
+        });
+        var pick = "zh";
+        for (var i = 0; i < langs.length; i++) {
+          if (langs[i].indexOf("zh") === 0) { pick = "zh"; break; }
+          if (langs[i].indexOf("ja") === 0) { pick = "ja"; break; }
+          if (langs[i].indexOf("en") === 0) { pick = "en"; break; }
+        }
+        location.replace("/" + pick + "/");
+      })();
+    </script>
+  </head>
+  <body>
+    <p><a href="/zh/">简体中文</a> · <a href="/en/">English</a> · <a href="/ja/">日本語</a></p>
+  </body>
+</html>

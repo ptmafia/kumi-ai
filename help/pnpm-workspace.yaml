@@ -1,0 +1,17 @@
+# help/ 是独立的 pnpm 工作区（不属于主项目，主项目也不依赖它）。
+# 安全设置照抄仓库根目录的 pnpm-workspace.yaml，不放宽。
+minimumReleaseAge: 2880  # 2 天
+minimumReleaseAgeIgnoreMissingTime: false
+trustLockfile: false
+strictDepBuilds: true
+allowBuilds:
+  esbuild: true
+  fsevents: true
+  sharp: true
+storeDir: ${SITES_PNPM_SHARED_STORE:-.sites-runtime/pnpm-store}
+cacheDir: ${SITES_PNPM_SHARED_STORE:-.sites-runtime/pnpm-store}/policy-cache
+enableGlobalVirtualStore: false
+# Avoid shared-store inode mutations through node_modules.
+packageImportMethod: clone-or-copy
+verifyDepsBeforeRun: false
+optimisticRepeatInstall: false

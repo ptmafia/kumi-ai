@@ -1,0 +1,24 @@
+{
+  "name": "kumi-help",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Kumi 帮助站（独立构建与部署，和主项目互不依赖）",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build && node scripts/check-links.mjs",
+    "preview": "astro preview",
+    "check:links": "node scripts/check-links.mjs",
+    "search:test": "node scripts/search-test.mjs",
+    "screenshots": "node scripts/screenshots.mjs"
+  },
+  "dependencies": {
+    "@astrojs/starlight": "0.42.6",
+    "astro": "7.4.2",
+    "sharp": "0.35.4",
+    "starlight-sidebar-topics": "0.9.0"
+  }
+}

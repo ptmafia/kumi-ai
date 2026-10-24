@@ -1,0 +1,38 @@
+---
+// 页头右侧：「问 Kumi」——打开产品首页，在输入框里直接问（帮助站不另做问答机器人，复用 Kumi 本身）。
+import { KUMI_APP_URL } from "../config.mjs";
+import { langOf, ui } from "../ui";
+
+const lang = langOf(Astro.locals.starlightRoute.locale);
+---
+
+<a class="ask-kumi" href={`${KUMI_APP_URL}/#/`} target="_blank" rel="noopener" title={ui(lang, "askKumiTitle")} data-ask-kumi>
+  <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
+  <span>{ui(lang, "askKumi")}</span>
+</a>
+
+<style>
+  .ask-kumi {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.3rem 0.75rem;
+    border-radius: 999px;
+    background: var(--sl-color-accent);
+    color: var(--sl-color-black);
+    font-size: var(--sl-text-sm);
+    font-weight: 600;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  :root[data-theme="light"] .ask-kumi {
+    color: #fff;
+  }
+  .ask-kumi:hover {
+    filter: brightness(1.08);
+  }
+  .ask-kumi:focus-visible {
+    outline: 2px solid var(--sl-color-text-accent);
+    outline-offset: 2px;
+  }
+</style>

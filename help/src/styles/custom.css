@@ -1,0 +1,49 @@
+/* Kumi 品牌色（取自产品 src/styles/tokens.css 的 --brand-*） */
+:root {
+  --sl-color-accent-low: #1e2a5a;
+  --sl-color-accent: #6b7ff0;
+  --sl-color-accent-high: #c7d0fc;
+  --sl-font: "Inter", system-ui, -apple-system, "PingFang SC", "Hiragino Sans", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
+}
+:root[data-theme="light"] {
+  --sl-color-accent-low: #e0e7ff;
+  --sl-color-accent: #3b5bdb;
+  --sl-color-accent-high: #1e3a8a;
+}
+
+/* 中日文行高 */
+:root:lang(zh-CN),
+:root:lang(ja) {
+  --sl-line-height: 1.8;
+}
+
+/* 截图：圆角、细边，不超过正文宽 */
+.sl-markdown-content img {
+  border: 1px solid var(--sl-color-gray-5);
+  border-radius: 0.5rem;
+}
+
+/* FAQ 折叠 */
+.sl-markdown-content details {
+  border: 1px solid var(--sl-color-gray-5);
+  border-radius: 0.5rem;
+  padding: 0.5rem 1rem;
+}
+.sl-markdown-content details + details {
+  margin-top: 0.5rem;
+}
+.sl-markdown-content details summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+/* 「在对话里说一句」的引用块 */
+.sl-markdown-content blockquote {
+  border-inline-start: 3px solid var(--sl-color-accent);
+  background: var(--sl-color-accent-low);
+  padding: 0.5rem 1rem;
+  border-radius: 0 0.5rem 0.5rem 0;
+}
+:root[data-theme="light"] .sl-markdown-content blockquote {
+  color: var(--sl-color-gray-1);
+}

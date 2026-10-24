@@ -3,6 +3,7 @@
 Kumi（取自中日文的「组 / 組」）是面向营销与增长团队的 AI 工作空间：先让 AI 认识你的业务——有哪些活动、渠道、订单，指标按什么口径算，数据在哪个平台——再让它替你问数、复盘、盯指标、做应用、跑自动化。AI 负责取数、计算、起草、执行；人只做 AI 做不了的事：定口径、确认写操作、评审结论。
 
 多租户 B2B SaaS，中文 / English / 日本語界面，基于 Pi SDK 1.4.0（运行时 pi-durable）。营销官网静态页在 [site/](site/)（见 [site/README.md](site/README.md)）。
+用户帮助站在 [help/](help/)（Astro Starlight，中英日三语，独立构建与部署，和主项目互不依赖，见 [help/README.md](help/README.md)）。
 
 ---
 

@@ -169,7 +169,7 @@ export function WorkspaceRailButton({ data, route }: { data: Bootstrap; route: R
               aria-label={label}
               data-rail-caption=""
               data-workspace-row
-              className={cn("relative h-auto w-15 flex-col gap-0.5 px-0.5 py-1 data-[state=open]:bg-selected", model.current && "bg-selected text-ink hover:bg-selected")}
+              className={cn("relative h-auto w-15 flex-col gap-0.5 px-0 py-1 data-[state=open]:bg-selected", model.current && "bg-selected text-ink hover:bg-selected")}
             >
               <LayoutGrid />
               <span aria-hidden className="w-full truncate text-center text-micro font-normal">

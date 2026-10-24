@@ -119,3 +119,12 @@ test("「工作空间」行：主名「工作空间」不截断（shrink-0），
     setLocaleInPlace("zh");
   }
 });
+
+test("带着问题来的：这次打开不自动换到「开始使用 Kumi」（不然带来的问题看不到）；别的工作空间照常检查", async () => {
+  const { skipOnboardingLanding, useOnboardingLanding } = await import("../src/features/onboarding/useOnboardingLanding.ts");
+  const Probe = ({ ws }: { ws: string }) => h("i", null, useOnboardingLanding(ws, () => {}));
+  assert.match(renderToStaticMarkup(h(Probe, { ws: "ws-ask" })), />checking</);
+  skipOnboardingLanding("ws-ask");
+  assert.match(renderToStaticMarkup(h(Probe, { ws: "ws-ask" })), />stay</);
+  assert.match(renderToStaticMarkup(h(Probe, { ws: "ws-other" })), />checking</);
+});

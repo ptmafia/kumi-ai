@@ -26,7 +26,7 @@ test("侧栏会话列表：没有会话（全部归档了）、分组为空时�
 test("侧栏会话列表：「全部 ›」只出现一次，在「对话」标题那一行，不跟着第一个分组", () => {
   const html = renderToStaticMarkup(h(SessionList, { data: boot([session("s1"), session("s2")]), route: { name: "home" }, refresh: noop }));
   assert.equal(html.match(/全部 ›/g)?.length, 1);
-  assert.ok(html.indexOf(">对话<") < html.indexOf("全部 ›") && html.indexOf("全部 ›") < html.indexOf("今天"));
+  assert.ok(html.indexOf(">会话<") < html.indexOf("全部 ›") && html.indexOf("全部 ›") < html.indexOf("今天"));
 });
 
 test("SessionBadges（M8）：运行中的静态点在名字前，待审批、调试标签与未读点在名字后；dense 用侧栏的小号标签", () => {

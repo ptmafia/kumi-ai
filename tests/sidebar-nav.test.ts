@@ -61,10 +61,10 @@ const order = (html: string, labels: string[]) => {
   assert.deepEqual([...at].sort((a, b) => a - b), at, `顺序应为 ${labels.join(" → ")}`);
 };
 
-test("侧栏（方案 D）：标题栏（Kumi、通知铃铛、收起）→ 新会话 + 方块搜索（同一行）→ 对话列表（「对话 · 全部 ›」）→「工作空间」一行 → 账号行", async () => {
+test("侧栏（方案 D）：标题栏（Kumi、通知铃铛、收起）→ 新会话 + 方块搜索（同一行）→ 对话列表（「会话 · 全部 ›」）→「工作空间」一行 → 账号行", async () => {
   const { Sidebar } = await import("../src/app/Sidebar.tsx");
   const html = renderToStaticMarkup(tip(h(Sidebar, { data: fullBoot("owner"), route: { name: "home" }, refresh: noop, onCollapse: () => {}, onSignedOut: () => {}, onSearch: () => {} })));
-  order(html, ['aria-label="Kumi"', 'aria-label="通知"', 'aria-label="收起侧栏"', ">新会话<", "data-sidebar-search", ">对话<", "全部 ›", "真实会话", "data-workspace-row", ">工作空间<", 'aria-label="个人菜单 · 走查员"']);
+  order(html, ['aria-label="Kumi"', 'aria-label="通知"', 'aria-label="收起侧栏"', ">新会话<", "data-sidebar-search", ">会话<", "全部 ›", "真实会话", "data-workspace-row", ">工作空间<", 'aria-label="个人菜单 · 走查员"']);
   // 新会话与搜索在同一行（flex 容器里），搜索是方块按钮：名字「搜索」，快捷键在 aria-keyshortcuts，提示不拼进名字
   assert.match(html, /<div class="mb-0.5 flex gap-1.5">[\s\S]*?>新会话<[\s\S]*?<button[^>]*data-sidebar-search[^>]*aria-label="搜索"[^>]*aria-keyshortcuts="(Meta|Control)\+K"/);
   assert.doesNotMatch(html, />构建</);
@@ -175,7 +175,7 @@ test("收起的图标栏与展开时同一套（方案 D）：新会话、搜索
   order(owner, ['aria-label="展开侧栏"', 'aria-label="通知"', 'aria-label="新会话"', 'aria-label="搜索"', 'aria-label="全部会话"', 'aria-label="工作空间"', 'aria-label="个人菜单 · 走查员"']);
   for (const gone of ["本体", "资产库", "自动化", "连接与能力", "探索应用", "设置", "Agent"]) assert.doesNotMatch(owner, new RegExp(`aria-label="${gone}"`));
   // 「对话」「工作空间」图标下带一行小字
-  assert.match(owner, /aria-label="全部会话"[^>]*data-rail-caption=""[\s\S]*?>对话<\/span>/);
+  assert.match(owner, /aria-label="全部会话"[^>]*data-rail-caption=""[\s\S]*?>会话<\/span>/);
   assert.match(owner, /aria-label="工作空间"[^>]*data-rail-caption=""[\s\S]*?>工作空间<\/span>/);
   // Agent 编辑页归在「连接与能力」下
   assert.match(rail("owner", { name: "agent", agentId: "a1" }), /<button(?=[^>]*aria-label="工作空间 · 连接与能力")(?=[^>]*class="[^"]* bg-selected text-ink)[^>]*>/);
@@ -212,7 +212,7 @@ test("有等你处理的会话时：侧栏顶部「等你处理」带数量—�
   });
   assert.equal(pendingApprovalCount(data.activeSessions), 3);
   const html = renderToStaticMarkup(tip(h(Sidebar, { data, route: { name: "home" }, refresh: noop, onCollapse: () => {}, onSignedOut: () => {}, onSearch: () => {} })));
-  order(html, ['aria-label="通知"', ">新会话<", "data-sidebar-search", 'aria-label="3 项等你处理"', ">等你处理<", ">对话<", "data-workspace-row"]);
+  order(html, ['aria-label="通知"', ">新会话<", "data-sidebar-search", 'aria-label="3 项等你处理"', ">等你处理<", ">会话<", "data-workspace-row"]);
   assert.doesNotMatch(html, /待确认/);
   const rail = renderToStaticMarkup(tip(h(SidebarRail, { data, route: { name: "home" }, refresh: noop, onExpand: () => {}, onSearch: () => {} })));
   order(rail, ['aria-label="展开侧栏"', 'aria-label="通知"', 'aria-label="新会话"', 'aria-label="搜索"', 'aria-label="3 项等你处理"', 'aria-label="全部会话"', 'aria-label="工作空间"']);
@@ -314,11 +314,11 @@ test("侧栏底部只有一行账号：头像、显示名、第二行是当前�
   assert.equal(html.match(/data-slot="dropdown-menu-trigger"/g)?.length ?? 0, html.match(/aria-haspopup="menu"/g)?.length ?? 0);
 });
 
-test("对话列表：标题行「对话 · 全部 ›」吸在滚动区顶部；滚动区标了 recent-scroll、占满其余高度，上下边缘淡出只在可滚动时出现", async () => {
+test("对话列表：标题行「会话 · 全部 ›」吸在滚动区顶部；滚动区标了 recent-scroll、占满其余高度，上下边缘淡出只在可滚动时出现", async () => {
   const { Sidebar } = await import("../src/app/Sidebar.tsx");
   const html = renderToStaticMarkup(tip(h(Sidebar, { data: fullBoot("owner"), route: { name: "home" }, refresh: noop, onCollapse: () => {}, onSignedOut: () => {}, onSearch: () => {} })));
   assert.match(html, /data-slot="recent-scroll"/);
-  assert.match(html, /data-slot="recent-head" class="[^"]*sticky top-0[^"]*bg-surface-2[^"]*">对话<button[^>]*aria-label="全部会话"[^>]*>全部 ›<\/button>/);
+  assert.match(html, /data-slot="recent-head" class="[^"]*sticky top-0[^"]*bg-surface-2[^"]*">会话<button[^>]*aria-label="全部会话"[^>]*>全部 ›<\/button>/);
   assert.match(html, /<div class="relative -mx-1 flex min-h-0 flex-1 flex-col"><div[^>]*data-slot="recent-scroll"/);
   assert.match(html, /data-slot="recent-fade-top"[^>]*class="[^"]*opacity-0/);
   assert.match(html, /data-slot="recent-fade-bottom"[^>]*class="[^"]*opacity-0/);

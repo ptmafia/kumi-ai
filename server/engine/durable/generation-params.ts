@@ -227,7 +227,8 @@ export function withGenerationParams<M, C, O extends StreamOptionsLike, R>(
   const registry = source instanceof GenerationParamsRegistry ? source : undefined;
   const lookup = registry ? registry.lookup : (source as GenerationParamsLookup);
   const managed = !!layer.managed;
-  return (model, context, options) => {
+  return (model, rawContext, options) => {
+    const context = withoutHiddenInSummary(rawContext);
     const sid = options?.sessionId;
     const m = model as ModelLike;
     const first = lookup(sid);
@@ -289,6 +290,31 @@ const SUMMARY_PREFIX = "The conversation history before this point was compacted
 type Msg = { role?: string; content?: unknown; toolCallId?: string; isError?: boolean };
 const textOf = (c: unknown): string =>
   typeof c === "string" ? c : Array.isArray(c) ? c.map((b: { type?: string; text?: string }) => (b?.type === "text" ? (b.text ?? "") : "")).join("") : "";
+
+/**
+ * 按人给的隐藏块（server/engine/durable/hidden-owner.ts：参考聊天记录、资产提示、本体提示、界面状态）的标签。
+ * 与各处的 *_START / *_END 常量同名（tests/security-review.test.ts 核对）
+ */
+export const HIDDEN_BLOCK_TAGS = ["chat_history", "asset_hints", "ontology_hint", "ui_context"] as const;
+const HIDDEN_BLOCK_RE = new RegExp(`\\n*<(${HIDDEN_BLOCK_TAGS.join("|")})>[\\s\\S]*?</\\1>`, "g");
+
+/**
+ * 压缩请求里去掉隐藏块（安全复审 F）：隐藏块按发起人给（他的往期对话摘要、他看得到的资产…），请求前按这次的发起人过滤；
+ * 但压缩把一段记录整体写成一条摘要，之后谁接着聊都带着它——共享会话里换人发消息时，前一个人的隐藏块会被写进别人也看得到的摘要。
+ * 所以摘要的原文里一律不带隐藏块（它们本来就是一次性的参考，主人之后的轮次会按需重新附上）。不是压缩请求原样返回
+ */
+export function withoutHiddenInSummary<C>(context: C): C {
+  const messages = (context as { messages?: Msg[] } | null)?.messages;
+  if (!Array.isArray(messages) || !messages.some((m) => m?.role === "system" && textOf(m.content).startsWith(SUMMARIZATION_SYSTEM))) return context;
+  const strip = (t: string) => t.replace(HIDDEN_BLOCK_RE, "");
+  const next = messages.map((m) => {
+    if (m?.role !== "user") return m;
+    if (typeof m.content === "string") return { ...m, content: strip(m.content) };
+    if (!Array.isArray(m.content)) return m;
+    return { ...m, content: m.content.map((b: { type?: string; text?: string }) => (b?.type === "text" && typeof b.text === "string" ? { ...b, text: strip(b.text) } : b)) };
+  });
+  return { ...(context as object), messages: next } as C;
+}
 const hash = (v: unknown) => createHash("sha256").update(JSON.stringify(v)).digest("hex").slice(0, 32);
 
 /**

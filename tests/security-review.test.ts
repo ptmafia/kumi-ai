@@ -64,7 +64,9 @@ const waitAction = async (runId: string) => {
 };
 
 // 模型与一个要确认的工具（Kumi 按发起人看得到、启用中的工具带上）
-const provider = await app.request("/resources", "POST", { kind: "provider", name: "测试模型", data: { protocol: "openai", baseUrl: model.base, model: "sec-kumi", contextWindow: 32000, maxRetries: 0 }, secret: "k" });
+// 上下文窗口 64k（与 ui-config-e2e 等一致）：32k 时后台压缩的门槛约 9.4k tokens，共享会话里换人发消息、工具表整份重新声明（约 8.6k）
+// 就会触发压缩，F 测的归属过滤反被压缩盖掉（压缩不带隐藏块见「F（压缩）」）
+const provider = await app.request("/resources", "POST", { kind: "provider", name: "测试模型", data: { protocol: "openai", baseUrl: model.base, model: "sec-kumi", contextWindow: 64000, maxRetries: 0 }, secret: "k" });
 assert.equal(provider.status, 201, provider.text);
 const confirmTool = await app.request("/resources", "POST", { kind: "tool", name: "要确认的工具", data: { description: "要确认的工具", type: "builtin", builtin: "current_time", url: "", method: "POST", schema: { type: "object", properties: {} }, headers: {}, approval: true, enabled: true } });
 assert.equal(confirmTool.status, 201, confirmTool.text);
@@ -340,6 +342,25 @@ test("F（单元）：隐藏条目按归属过滤；没记归属的按会话创�
   assert.deepEqual(filterHiddenForViewer(msgs, "uB", "uA").map((m) => (m.content[0] as { text: string }).text), ["普通消息"]);
   assert.equal(filterHiddenForViewer(msgs, "uA", "uB").length, 2, "没记归属的按创建人算");
   assert.equal(filterHiddenForViewer(msgs, undefined, "uA").length, 1, "不知道发起人：隐藏条目全部去掉");
+});
+
+test("F（压缩）：压缩请求里去掉按人给的隐藏块（摘要之后谁接着聊都带着，不能写进别人的参考聊天记录、资产提示）；普通请求不动", async () => {
+  const { withoutHiddenInSummary, HIDDEN_BLOCK_TAGS } = await import("../server/engine/durable/generation-params.ts");
+  const { CHAT_HISTORY_START, CHAT_HISTORY_END } = await import("../server/memory/inject.ts");
+  const { ASSET_HINTS_START, ASSET_HINTS_END } = await import("../server/engine/workspace-assets.ts");
+  const { ONTOLOGY_HINT_START, ONTOLOGY_HINT_END } = await import("../server/ontology/kumi-scope.ts");
+  const { UI_CONTEXT_BLOCK_START, UI_CONTEXT_BLOCK_END } = await import("../shared/ui-context.ts");
+  const pairs = [[CHAT_HISTORY_START, CHAT_HISTORY_END], [ASSET_HINTS_START, ASSET_HINTS_END], [ONTOLOGY_HINT_START, ONTOLOGY_HINT_END], [UI_CONTEXT_BLOCK_START.trim(), UI_CONTEXT_BLOCK_END.trim()]];
+  assert.deepEqual(pairs, HIDDEN_BLOCK_TAGS.map((t) => [`<${t}>`, `</${t}>`]), "标签与各处常量一致");
+  const convo = `<conversation>\n[User]: <chat_history>\nA 的私密往事 XYZ123\n</chat_history>\n\n[User]: <asset_hints>\nA 的私有资产\n</asset_hints>\n\n[User]: 上次说的那件事${UI_CONTEXT_BLOCK_START}正在看 A 的页面${UI_CONTEXT_BLOCK_END}\n\n[Assistant]: 好的\n</conversation>`;
+  const req = { messages: [{ role: "system", content: "You are a context summarization assistant. Your task is…" }, { role: "user", content: [{ type: "text", text: convo }] }] };
+  const out = withoutHiddenInSummary(req);
+  const text = (out.messages[1].content as { text: string }[])[0].text;
+  assert.doesNotMatch(text, /XYZ123|私有资产|A 的页面|<chat_history>|<asset_hints>|<ui_context>/);
+  assert.match(text, /\[User\]: 上次说的那件事/);
+  assert.match(text, /\[Assistant\]: 好的/);
+  const gen = { messages: [{ role: "system", content: "你是 Kumi" }, { role: "user", content: [{ type: "text", text: "<chat_history>\nA 的\n</chat_history>" }] }] };
+  assert.equal(withoutHiddenInSummary(gen), gen, "生成请求原样（归属由 hidden-owner 按发起人过滤）");
 });
 
 test("G：MCP 改了地址的来源（协议 / 主机 / 端口）就清空密钥，除非同次给了新密钥；连接页与 save_mcp 同一规则", async () => {

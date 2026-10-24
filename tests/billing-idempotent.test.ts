@@ -11,7 +11,6 @@
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
 for (const k of Object.keys(process.env)) if (k.startsWith("KUMI_MODEL_KEY_")) delete process.env[k];
-delete process.env.KUMI_REGION;
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";

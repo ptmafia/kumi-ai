@@ -35,7 +35,7 @@ net.Socket.prototype.connect = function (this: net.Socket, ...args: any[]) {
 const upstream = process.env.WALK_UPSTREAM_BASE;
 if (!upstream) throw new Error("缺 WALK_UPSTREAM_BASE");
 const { _setUpstreamBaseUrlForTests } = await import("../server/billing/kumi-catalog.ts");
-for (const u of ["deepseek", "dashscope", "moonshot", "openrouter", "anthropic", "openai"] as const) _setUpstreamBaseUrlForTests(u, upstream);
+for (const u of ["deepseek", "openrouter", "anthropic", "openai"] as const) _setUpstreamBaseUrlForTests(u, upstream);
 
 // 真正的服务（读环境变量、迁移、开端口）
 await import("../server/index.ts");

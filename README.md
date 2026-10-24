@@ -164,7 +164,7 @@ codex mcp login kumi
 | `CF_SANDBOX_URL` / `CF_SANDBOX_TOKEN` | — | 执行服务（唯一一种，平台托管）；不配时不能执行命令、做应用。`npm run dev:local-cloud` 自动注入 |
 | `CF_ACCOUNT_ID` / `CF_API_TOKEN` / `CF_PUBLISH_*` / `CF_DISPATCH_SECRET` | — | 应用发布，见 [docs/APPS.md](docs/APPS.md) |
 | `KUMI_MODEL_KEY_*` | — | 平台托管 Kumi 模型的上游 Key；都不配时用演示模型 |
-| `KUMI_REGION` / `KUMI_BILLING_DEFAULT_PLAN` | `global` / 生产 `trial` | 区域与新工作空间默认套餐 |
+| `KUMI_BILLING_DEFAULT_PLAN` | 生产 `trial` | 新工作空间默认套餐 |
 | `PLATFORM_ADMIN_USER_IDS` / `PLATFORM_ADMIN_EMAILS` | — | 平台管理员 |
 | `KUMI_MAIL_PROVIDER` | `none` | 不发信时邀请靠复制链接、验证链接写服务端日志 |
 | `ONTOLOGY_LIVE_*` | 见 .env.example | 实时取数的时限、行数、缓存、并发与各项优化开关 |

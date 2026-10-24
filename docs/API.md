@@ -108,22 +108,21 @@
 
 ## 套餐与账单（所有者）
 
-只接受登录的所有者（其他角色与 API Key 403；`GET /billing/status` 所有角色可读）。金额一律是**最小货币单位整数**（分 / 円 / cent），积分向上取整。部署区域 `KUMI_REGION`（`server/billing/region.ts`）：`global`（默认）用 Stripe 收卡，没配 `STRIPE_SECRET_KEY` 时是打桩——结账地址是 Kumi 自己的测试付款页，不发生收款；`cn` 只用对公转账。类型见 `shared/billing/types.ts`，实现 `server/billing/payment-routes.ts`。
+只接受登录的所有者（其他角色与 API Key 403；`GET /billing/status` 所有角色可读）。金额一律是**最小货币单位整数**（cent / 円），积分向上取整。付款用 Stripe 收卡，没配 `STRIPE_SECRET_KEY` 时是打桩——结账地址是 Kumi 自己的测试付款页，不发生收款；线下账单（日本請求書 / 合同账单）由平台管理员登记、确认到账。类型见 `shared/billing/types.ts`，实现 `server/billing/payment-routes.ts`。
 
 | 方法 | 路径 | 用途 |
 |---|---|---|
-| GET | /billing?currency= | 总览：`{ subscription: SubscriptionView, balance: BalanceView \| null, invoices（最近 24 张）, plans（升级对话框三列：入门 / 专业 / 企业，按当前币种的月付 / 年付价、额外席位价、企业版「起」价）, packs（积分包）, currency, currencies（可选币种：付过款后只有一个；cn 只有 CNY）, payment: "card" \| "bank_transfer", testMode, salesEmail（`BILLING_SALES_EMAIL`，没配时 null） }`。`currency`（`USD` / `JPY`）切换价格币种，不在 `currencies` 里的忽略 |
-| POST | /billing/checkout | `{ plan: "starter" \| "pro", interval: "month" \| "year", currency? }` → `{ url }`（Stripe Checkout；打桩时 `/api/billing/fake-checkout/:id`）。席位 = max(套餐包含, 当前编辑者人数)。付完回到 `/#/settings/billing?checkout=success`（取消 `?checkout=cancel`），订阅由 webhook 开通，前端轮询 `GET /billing`。cn 400；已有银行卡订阅 409（用 `/billing/change`）；付过款后换币种 400 |
+| GET | /billing?currency= | 总览：`{ subscription: SubscriptionView, balance: BalanceView \| null, invoices（最近 24 张）, plans（升级对话框三列：入门 / 专业 / 企业，按当前币种的月付 / 年付价、额外席位价、企业版「起」价）, packs（积分包）, currency, currencies（可选币种 `USD` / `JPY`：付过款后只有一个）, testMode, salesEmail（`BILLING_SALES_EMAIL`，没配时 null） }`。`currency`（`USD` / `JPY`）切换价格币种，不在 `currencies` 里的忽略 |
+| POST | /billing/checkout | `{ plan: "starter" \| "pro", interval: "month" \| "year", currency? }` → `{ url }`（Stripe Checkout；打桩时 `/api/billing/fake-checkout/:id`）。席位 = max(套餐包含, 当前编辑者人数)。付完回到 `/#/settings/billing?checkout=success`（取消 `?checkout=cancel`），订阅由 webhook 开通，前端轮询 `GET /billing`。已有银行卡订阅 409（用 `/billing/change`）；付过款后换币种 400 |
 | POST | /billing/credits/checkout | `{ pack }`（如 `pack_10k`）→ `{ url }`，一次性付款；到账后发放 12 个月有效的加购积分。免费版 402 `plan_required` |
-| POST | /billing/offline-invoice | `{ kind: "subscription" \| "credits", plan?, interval?, pack?, details: { name, taxId?, address?, phone?, bank?, account?, email? } }`（只在 cn）→ 201 付款通知书 `{ invoice, payee, details, workspaceName, jpRegistrationNo }`。`invoice.reference` 是识别码（付款附言填它），`dueAt` = 14 天后。套餐类立即开通（`status: pending_payment`），到账后发本期积分；14 天没到账回到原套餐。已有未付的 409 |
 | POST | /billing/change | `{ plan, interval }` 已有银行卡订阅时改套餐 → `{ when: "now" \| "period_end", at }`。升级（含月付改年付）立即生效、按剩余天数补差价与积分；降级本期结束生效（`subscription.scheduled`）。已取消 / 逾期中 409 |
 | POST | /billing/cancel | 取消（本期结束生效，到期前可恢复；到期转免费版，数据保留） |
 | POST | /billing/renew | 恢复已取消的订阅（到期前） |
 | GET | /billing/seats/preview?seats=N | 加到 N 个编辑者席位：`{ seats, amountNow（按剩余天数收）, amountNext（之后每期整张账单）, currency, interval }`。只对银行卡订阅；线下付款 400 |
 | POST | /billing/seats | `{ seats }` 立即生效（只能增加），返回 `{ seats }`；之后重试原来的改角色 / 邀请 |
 | POST | /billing/portal | → `{ url }`：Stripe Customer Portal。还没绑卡 400 |
-| PUT | /billing/details | 开票信息（同上 `details`） |
-| GET | /billing/invoices/:id | 一张账单：付款通知书可打印页的数据（同 `/billing/offline-invoice` 的返回） |
+| PUT | /billing/details | 开票信息 `{ name, taxId?, address?, phone?, bank?, account?, email? }` |
+| GET | /billing/invoices/:id | 一张账单：付款通知书可打印页的数据 `{ invoice, payee（收款账户，线下账单才有）, details, workspaceName, jpRegistrationNo }`。`invoice.reference` 是识别码（付款附言填它） |
 | GET · POST | /billing/fake-checkout/:id | 只在打桩模式：GET 是测试付款页（HTML），POST `result=success\|fail`（表单，303 跳回）或 JSON `{ result }`（返回 `{ redirect }`）。只有这次结账所属工作空间的所有者能用 |
 | POST | /billing/stripe/webhook | Stripe webhook（不登录；按原始请求体验 `Stripe-Signature`，`STRIPE_WEBHOOK_SECRET`）。签名不对 400；同一事件重复推送只处理一次（`{ received: true, duplicate: true }`）；处理出错 500（Stripe 重试）。处理的事件见 [DEPLOY.md](DEPLOY.md)「Stripe」 |
 
@@ -135,18 +134,18 @@
 |---|---|---|
 | GET | /admin/billing/workspaces?q=&filter= | 「订阅」列表（最近新建的 50 个）：`q` 搜工作空间名称、ID 或所有者邮箱；`filter` = `all` \| `awaiting`（有未确认到账的线下账单）\| `past_due` \| `paused`（Kumi 模型被暂停）。每行 `{ id, name, ownerEmail, plan, status, used, total（null = 不限）, awaiting, pastDue, paused, createdAt }` |
 | GET | /admin/billing/workspaces/:id | 抽屉：`{ workspace, owners, subscription, planEntitlements, overrides, balance, grantedThisPeriod, ledger（最近 20 条，不含每次使用）, invoices }` |
-| PUT | /admin/billing/workspaces/:id | 改订阅 `{ plan, interval?（none \| month \| year）, seats?, periodEnd?（毫秒或 null）, overrides?（Entitlements 的部分键；null / {} 清空）, reason }`：原因必填；`overrides` 用 `validateCatalogData` 检查，有问题 400 + `details.problems`。改了套餐：状态 `active`、清掉试用 / 等待到账 / 逾期 / 预约，由平台管理员管理（不自动续费），本周期积分按 `applyPlanChangeCredits` 调整。正在用银行卡自动付款的工作空间只能改 `overrides`，其余 409。审计 `billing.subscription.admin_update`。返回同 GET |
+| PUT | /admin/billing/workspaces/:id | 改订阅 `{ plan, interval?（none \| month \| year）, seats?, periodEnd?（毫秒或 null）, overrides?（Entitlements 的部分键；null / {} 清空）, reason }`：原因必填；`overrides` 用 `validateCatalogData` 检查，有问题 400 + `details.problems`。改了套餐：状态 `active`、清掉试用 / 逾期 / 预约，由平台管理员管理（不自动续费），本周期积分按 `applyPlanChangeCredits` 调整。正在用银行卡自动付款的工作空间只能改 `overrides`，其余 409。审计 `billing.subscription.admin_update`。返回同 GET |
 | POST | /admin/billing/workspaces/:id/grant | `{ credits, validDays?（默认 365）, reason }` 发放加购积分，到期作废；审计 `billing.credits.grant`。返回 BalanceView |
 | POST | /admin/billing/workspaces/:id/clawback | `{ credits, reason }` 扣回：先扣加购（后到期的先扣），不够再扣本周期套餐包含（可以为负）；审计 `billing.credits.clawback` |
 | POST | /admin/billing/workspaces/:id/resume-models | `{ reason }` 恢复被暂停的 Kumi 模型与平台托管沙箱（速度熔断、拒付）：没有被暂停 409；审计 `billing.models.resume` |
 | POST | /admin/billing/workspaces/:id/invoices | 登记线下账单（日本請求書 / 合同账单）：`{ currency, subtotal, tax, externalNumber?, description?, dueAt?, applies: { type: "subscription", plan, interval, seats? } \| { type: "credits", pack } \| { type: "none" }, reason }` → 201。确认到账时按 `applies` 生效 |
 | POST | /admin/billing/invoices/:id/paid | `{ paidAt?, channelRef?, note? }` 确认到账：`open → paid`（已处理 409），按账单生效（套餐转正常并发本期积分、积分包发放加购积分）；审计 `billing.invoice.paid` 记在客户工作空间，所有者收到通知 |
-| POST | /admin/billing/invoices/:id/void | `{ reason }` 作废未付的账单（已付 / 已作废 409）；付款通知书开通、仍在等待到账的套餐回到开通前。审计 `billing.invoice.void` |
+| POST | /admin/billing/invoices/:id/void | `{ reason }` 作废未付的账单（已付 / 已作废 409）。审计 `billing.invoice.void` |
 | PUT | /admin/billing/invoices/:id/tax | `{ number（空 = 取消登记）, issuedAt?, reason }` 登记发票号码（`taxInvoice`）；审计 `billing.invoice.tax` |
 | POST | /admin/billing/stripe/catalog | 按 lookup_key 给当前上架的套餐与积分包建 Stripe 产品与价格（幂等；打桩直接返回）→ `{ lookupKeys, mode }` |
 | GET | /admin/billing/catalog | 价目：`{ plans, packs }`，每组 `{ kind, key, current, versions: [CatalogEntry & { isDefault, current, resolved }] }`。代码默认的版本用合成 id `default:<plan\|pack>:<key>` |
 | POST | /admin/billing/catalog | 新建版本（草稿）`{ kind: "plan" \| "pack", key, version, data, note? }` → 201。版本号不合规 400；重复 409；`data` 不合规 400 + `details.problems`。审计 `billing.catalog.save` |
-| PUT | /admin/billing/catalog/:id/status | `{ status: "active" \| "retired", reason }` 上架 / 下架。上架先按这一版建 Stripe 价格（打桩、cn 不建），再把同一键原来上架的版本改为下架——同一键始终只有一个上架版本，并发上架只成功一次（另一个 409）。`:id` 可以是 `default:…`。内部、免费版的权益随上架立即生效；付费套餐的新版本只影响新购买。审计 `billing.catalog.status` |
+| PUT | /admin/billing/catalog/:id/status | `{ status: "active" \| "retired", reason }` 上架 / 下架。上架先按这一版建 Stripe 价格（打桩时不建），再把同一键原来上架的版本改为下架——同一键始终只有一个上架版本，并发上架只成功一次（另一个 409）。`:id` 可以是 `default:…`。内部、免费版的权益随上架立即生效；付费套餐的新版本只影响新购买。审计 `billing.catalog.status` |
 
 ## 用量（所有角色）
 

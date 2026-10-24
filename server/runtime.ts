@@ -153,7 +153,7 @@ export function modelFor(
   // 沿用来的连接锁定来源的模型（安全复核 2，server/provider-inherit.ts lockedModelId）
   const modelId = (provider.data as { inherited?: unknown } | undefined)?.inherited ? String(provider.data.model ?? "") : modelId0;
   if (provider.data.protocol === "kumi") {
-    // 计费 B1：Kumi 模型（平台托管）——元数据取托管目录；空 = 本区域默认模型。不在本区域、上游没配 Key 的模型不能用
+    // 计费 B1：Kumi 模型（平台托管）——元数据取托管目录；空 = 默认模型。上游没配 Key 的模型不能用
     const wanted = modelId || "";
     const m = kumiModel(wanted, maxTokens);
     if (!m) fail(400, "Kumi 模型「{model}」暂时不可用，请在 Agent 的「基本」页签换一个模型", { model: wanted || provider.data.model || "" });

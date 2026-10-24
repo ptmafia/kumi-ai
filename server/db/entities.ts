@@ -289,14 +289,14 @@ export type SessionRow = { id: string; workspaceId: string; agentId: string; nam
 /** lane / parentRunId / parentToolCallId：子 Agent 运行（跑在父会话 harness 的 `sub:<runId>` lane 上）才有值，顶层运行为 null。 */
 export type RunRow = { id: string; workspaceId: string; sessionId: string; status: string; mode: string; snapshot: string; inputTokens: number; outputTokens: number; turns: number; toolCalls: number; error: string | null; createdAt: number; finishedAt: number | null; lane: string | null; parentRunId: string | null; parentToolCallId: string | null; cost: number; instanceId: string | null; heartbeatAt: number | null; /** 这次运行实际回答的 Agent（@ 点名时 ≠ sessions.agentId），迁移 1758000029100-RunAgent */ agentId: string; /** 模型推理累计时长（毫秒），迁移 1758000033000-RunStatus */ reasoningMs: number; /** 等人确认 / 回答的累计时长（毫秒，重叠只算一次），迁移 1758000034500-RunWait */ waitedMs: number; /** 运行保护摘要（JSON，shared/types.ts 的 RunGuard），迁移 1758000034700-RunGuard */ guard: string | null; /** 缓存读 / 写 tokens 与这次运行扣的毫积分，迁移 1758000050000-Billing */ cacheReadTokens: number; cacheWriteTokens: number; credits: number; /** 排队中的运行开始时要用的请求与发起人（JSON），开始时清空；迁移 1758000062000-RunQueue */ queued?: string | null };
 /**
- * 计费（迁移 1758000050000-Billing，设计 docs/superpowers/specs/2026-10-11-billing-design.md 第 10 节）。
+ * 计费（迁移 1758000050000-Billing、1758000077500-BillingGlobalOnly 删 region / previous，设计 docs/superpowers/specs/2026-10-11-billing-design.md 第 10 节）。
  * 积分列（credit_* 的数值列、usage_events.credits、runs.credits）是毫积分；costMicros 是微美元；账单金额是最小货币单位。全是整数。
- * JSON 列（price / overrides / scheduled / previous / paymentMethod / billingDetails / notified / lines / applies / taxInvoice）存字符串。
+ * JSON 列（price / overrides / scheduled / paymentMethod / billingDetails / notified / lines / applies / taxInvoice）存字符串。
  */
 export type BillingSubscriptionRow = {
-  id: string; workspaceId: string; plan: string; planVersion: string; status: string; interval: string; currency: string; region: string; seats: number;
+  id: string; workspaceId: string; plan: string; planVersion: string; status: string; interval: string; currency: string; seats: number;
   price: string | null; overrides: string | null; periodStart: number; periodEnd: number | null; trialEndsAt: number | null; cancelAt: number | null;
-  scheduled: string | null; previous: string | null; channel: string; customerRef: string | null; subscriptionRef: string | null;
+  scheduled: string | null; channel: string; customerRef: string | null; subscriptionRef: string | null;
   paymentMethod: string | null; billingDetails: string | null; pastDueSince: number | null; freeMailTrial: number; createdAt: number; updatedAt: number;
 };
 export type CreditBalanceRow = {
@@ -2168,7 +2168,6 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       status: vc(16),
       interval: vc(8),
       currency: vc(3),
-      region: vc(8),
       seats: int({ nullable: false, default: 0 }),
       price: text({ nullable: true }),
       overrides: text({ nullable: true }),
@@ -2177,7 +2176,6 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       trialEndsAt: ms({ nullable: true }),
       cancelAt: ms({ nullable: true }),
       scheduled: text({ nullable: true }),
-      previous: text({ nullable: true }),
       channel: vc(16),
       customerRef: vc(64, true),
       subscriptionRef: vc(64, true),

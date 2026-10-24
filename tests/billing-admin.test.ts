@@ -29,7 +29,6 @@ before(async () => {
   // 邮箱配置：未验证的邮箱不算平台管理员
   process.env.PLATFORM_ADMIN_EMAILS = "unverified@example.com";
   delete process.env.STRIPE_SECRET_KEY;
-  delete process.env.KUMI_REGION;
   await setupTestDb("billing-admin");
   const { handleApi } = await import("../server/api.ts");
   app = createServer((req, res) => void handleApi(req, res));
@@ -68,8 +67,8 @@ async function workspace(o: { name?: string; email?: string; plan?: string } = {
   if (o.email) await updateRows("users", { id: userId }, { email: o.email });
   const plan = o.plan ?? "free";
   await insertRow("billing_subscriptions", {
-    id: `bsub_adm_${n}`, workspaceId: ctx.workspaceId, plan, planVersion: "2026-10", status: "active", interval: "none", currency: "CNY", region: "global", seats: 1,
-    price: null, overrides: null, periodStart: NOW - 5 * DAY, periodEnd: null, trialEndsAt: null, cancelAt: null, scheduled: null, previous: null, channel: "none", customerRef: null,
+    id: `bsub_adm_${n}`, workspaceId: ctx.workspaceId, plan, planVersion: "2026-10", status: "active", interval: "none", currency: "USD", seats: 1,
+    price: null, overrides: null, periodStart: NOW - 5 * DAY, periodEnd: null, trialEndsAt: null, cancelAt: null, scheduled: null, channel: "none", customerRef: null,
     subscriptionRef: null, paymentMethod: null, billingDetails: null, pastDueSince: null, freeMailTrial: 0, createdAt: NOW, updatedAt: NOW,
   });
   await insertRow("credit_balances", {
@@ -174,7 +173,7 @@ test("改成「客户工作空间」带权益覆盖；未知的权益键 400；�
   assert.equal(r.json.subscription.plan, "agency_client");
   assert.equal(r.json.subscription.seats, 4);
   assert.equal(r.json.subscription.periodEnd, NOW + 30 * DAY);
-  assert.deepEqual(r.json.subscription.price, { currency: "CNY", base: 69_900, extraSeat: 19_900 });
+  assert.deepEqual(r.json.subscription.price, { currency: "USD", base: 12_900, extraSeat: 3_500 });
   assert.deepEqual(r.json.overrides, { apps: 12, evals: false });
   assert.equal(r.json.planEntitlements.apps, 5);
   const ent = await S.entitlements(w.ws);
@@ -288,43 +287,43 @@ test("搜索按名称 / id / 所有者邮箱；筛选「逾期」「已暂停」
 });
 
 test("validateCatalogData 拒绝负价格、缺币种、未知权益键；版本号与重复版本", async () => {
-  assert.ok(validateCatalogData("plan", "pro", { prices: { CNY: { month: { currency: "CNY", base: -1, extraSeat: null } } } }).length);
+  assert.ok(validateCatalogData("plan", "pro", { prices: { JPY: { month: { currency: "JPY", base: -1, extraSeat: null } } } }).length);
   assert.ok(validateCatalogData("plan", "pro", { entitlements: { nope: 1 } }).length);
   assert.ok(validateCatalogData("pack", "pack_x", { credits: 100, prices: {}, validDays: 30 }).length);
   assert.ok(validateCatalogData("pack", "pack_x", { credits: 100, prices: { EUR: 100 }, validDays: 30 }).length);
-  const neg = await admin("/catalog", "POST", { kind: "pack", key: "pack_x", version: "v1", data: { credits: 100, prices: { CNY: -5 }, validDays: 30 } });
+  const neg = await admin("/catalog", "POST", { kind: "pack", key: "pack_x", version: "v1", data: { credits: 100, prices: { JPY: -5 }, validDays: 30 } });
   assert.equal(neg.status, 400);
   assert.ok(neg.json.details.problems.length >= 1);
-  assert.equal((await admin("/catalog", "POST", { kind: "pack", key: "pack_x", version: "bad version!", data: { credits: 1, prices: { CNY: 1 }, validDays: 1 } })).status, 400);
+  assert.equal((await admin("/catalog", "POST", { kind: "pack", key: "pack_x", version: "bad version!", data: { credits: 1, prices: { JPY: 1 }, validDays: 1 } })).status, 400);
   assert.equal((await admin("/catalog", "POST", { kind: "plan", key: "pro", version: "2026-10", data: {} })).status, 409, "默认版本号不能再用");
-  assert.equal((await admin("/catalog", "POST", { kind: "pack", key: "pack_v", version: "v1", data: { credits: 1, prices: { CNY: 100 }, validDays: 1 } })).status, 201);
-  assert.equal((await admin("/catalog", "POST", { kind: "pack", key: "pack_v", version: "v1", data: { credits: 1, prices: { CNY: 100 }, validDays: 1 } })).status, 409);
+  assert.equal((await admin("/catalog", "POST", { kind: "pack", key: "pack_v", version: "v1", data: { credits: 1, prices: { JPY: 100 }, validDays: 1 } })).status, 201);
+  assert.equal((await admin("/catalog", "POST", { kind: "pack", key: "pack_v", version: "v1", data: { credits: 1, prices: { JPY: 100 }, validDays: 1 } })).status, 409);
 });
 
 test("价目：新建积分包 → 上架（原因必填）后能买；下架默认积分包；同一键只有一个上架版本（并发两个上架也只留一个）；审计记在操作人的工作空间", async () => {
-  const created = await admin("/catalog", "POST", { kind: "pack", key: "pack_50k", version: "2026-12", data: { credits: 50_000, prices: { CNY: 210_000, JPY: 45_000, USD: 29_000 }, validDays: 365 }, note: "年末活动" });
+  const created = await admin("/catalog", "POST", { kind: "pack", key: "pack_50k", version: "2026-12", data: { credits: 50_000, prices: { JPY: 45_000, USD: 29_000 }, validDays: 365 }, note: "年末活动" });
   assert.equal(created.status, 201, created.text);
   assert.equal(created.json.status, "draft");
-  assert.ok(!(await Cat.creditPacks("CNY")).some((p) => p.id === "pack_50k"), "草稿不卖");
+  assert.ok(!(await Cat.creditPacks("JPY")).some((p) => p.id === "pack_50k"), "草稿不卖");
   assert.equal((await admin(`/catalog/${created.json.id}/status`, "PUT", { status: "active" })).status, 400);
   const on = await admin(`/catalog/${created.json.id}/status`, "PUT", { status: "active", reason: "年末活动开始" });
   assert.equal(on.status, 200, on.text);
-  assert.ok((await Cat.creditPacks("CNY")).some((p) => p.id === "pack_50k" && p.credits === 50_000));
+  assert.ok((await Cat.creditPacks("JPY")).some((p) => p.id === "pack_50k" && p.credits === 50_000));
 
   // 下架代码默认的 10 万积分包：用合成 id
   const off = await admin("/catalog/default:pack:pack_100k/status", "PUT", { status: "retired", reason: "不再销售" });
   assert.equal(off.status, 200, off.text);
-  assert.ok(!(await Cat.creditPacks("CNY")).some((p) => p.id === "pack_100k"));
+  assert.ok(!(await Cat.creditPacks("JPY")).some((p) => p.id === "pack_100k"));
   const listing = await admin("/catalog");
   const g = listing.json.packs.find((p: any) => p.key === "pack_100k");
   assert.equal(g.current, null);
   // 再上架
   assert.equal((await admin("/catalog/default:pack:pack_100k/status", "PUT", { status: "active", reason: "恢复销售" })).status, 200);
-  assert.ok((await Cat.creditPacks("CNY")).some((p) => p.id === "pack_100k"));
+  assert.ok((await Cat.creditPacks("JPY")).some((p) => p.id === "pack_100k"));
 
   // 同一个积分包的两个新版本并发上架：最后只有一个上架
-  const v1 = await admin("/catalog", "POST", { kind: "pack", key: "pack_50k", version: "2027-01", data: { credits: 50_000, prices: { CNY: 200_000 }, validDays: 365 } });
-  const v2 = await admin("/catalog", "POST", { kind: "pack", key: "pack_50k", version: "2027-02", data: { credits: 50_000, prices: { CNY: 190_000 }, validDays: 365 } });
+  const v1 = await admin("/catalog", "POST", { kind: "pack", key: "pack_50k", version: "2027-01", data: { credits: 50_000, prices: { JPY: 200_000 }, validDays: 365 } });
+  const v2 = await admin("/catalog", "POST", { kind: "pack", key: "pack_50k", version: "2027-02", data: { credits: 50_000, prices: { JPY: 190_000 }, validDays: 365 } });
   const [r1, r2] = await Promise.all([
     admin(`/catalog/${v1.json.id}/status`, "PUT", { status: "active", reason: "调价" }),
     admin(`/catalog/${v2.json.id}/status`, "PUT", { status: "active", reason: "调价" }),
@@ -334,7 +333,7 @@ test("价目：新建积分包 → 上架（原因必填）后能买；下架默
   const rows = await findRows("billing_catalog", { kind: "pack", key: "pack_50k", status: "active" });
   assert.equal(rows.length, 1);
   // 同一个草稿并发上架两次：只成功一次
-  const v3 = await admin("/catalog", "POST", { kind: "pack", key: "pack_50k", version: "2027-03", data: { credits: 50_000, prices: { CNY: 180_000 }, validDays: 365 } });
+  const v3 = await admin("/catalog", "POST", { kind: "pack", key: "pack_50k", version: "2027-03", data: { credits: 50_000, prices: { JPY: 180_000 }, validDays: 365 } });
   const both = await Promise.all([1, 2].map(() => admin(`/catalog/${v3.json.id}/status`, "PUT", { status: "active", reason: "调价" })));
   assert.deepEqual(both.map((r) => r.status).sort(), [200, 409]);
   assert.equal((await findRows("billing_catalog", { kind: "pack", key: "pack_50k", status: "active" })).length, 1);

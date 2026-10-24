@@ -1,6 +1,6 @@
 // 订阅的写侧（计划 B5；设计 6.2–6.5）：订阅状态机。读侧（subscriptionOf / entitlements / editorCount）在 subscriptions.ts（B4）。
 //
-// 状态：trialing（B10）· active · pending_payment（线下已开通、等到账）· past_due（续费失败 / 到期未付）· canceled（期末转免费版）。
+// 状态：trialing（B10）· active · past_due（续费失败 / 到期未付）· canceled（期末转免费版）。
 // 每次改订阅：条件更新（WHERE id AND updatedAt = 读到的值，并发只成功一个）→ invalidateEntitlements → 写审计。
 //
 // Stripe 订阅以 Stripe 的订阅对象为准：所有者的操作（改套餐、席位、取消、恢复）先改 Stripe，再回读订阅对象经 syncStripeSubscription 落库；
@@ -88,16 +88,6 @@ export async function transitionSubscription(row: SubscriptionRow, from: Subscri
   const r = await repo(BillingSubscriptions).update({ id: row.id, status: from }, { ...patch, updatedAt: Math.max(now, Number(row.updatedAt) + 1) });
   if (r.affected) invalidateEntitlements(row.workspaceId);
   return !!r.affected;
-}
-
-/** pending_payment 回退用：开通前的样子 */
-export type PreviousState = Pick<
-  SubscriptionRow,
-  "plan" | "planVersion" | "status" | "interval" | "currency" | "seats" | "price" | "periodStart" | "periodEnd" | "trialEndsAt" | "cancelAt" | "scheduled" | "channel" | "subscriptionRef" | "paymentMethod" | "pastDueSince"
->;
-export function previousOf(row: SubscriptionRow): PreviousState {
-  const { plan, planVersion, status, interval, currency, seats, price, periodStart, periodEnd, trialEndsAt, cancelAt, scheduled, channel, subscriptionRef, paymentMethod, pastDueSince } = row;
-  return { plan, planVersion, status, interval, currency, seats, price, periodStart, periodEnd, trialEndsAt, cancelAt, scheduled, channel, subscriptionRef, paymentMethod, pastDueSince };
 }
 
 // ---------------------------------------------------------------- 套餐比较
@@ -193,7 +183,6 @@ export async function syncStripeSubscription(remote: RemoteSubscription, now: nu
       trialEndsAt: null,
       cancelAt: remote.cancelAtPeriodEnd ? remote.periodEnd : null,
       scheduled: keepScheduled ? row.scheduled : null,
-      previous: null,
       channel: "stripe",
       customerRef: remote.customer ?? row.customerRef,
       subscriptionRef: remote.id,
@@ -244,7 +233,6 @@ export async function toFree(workspaceId: string, o: { now: number; reason: Free
       trialEndsAt: null,
       cancelAt: null,
       scheduled: null,
-      previous: null,
       channel: "none",
       subscriptionRef: null,
       paymentMethod: null,
@@ -288,7 +276,6 @@ export async function subscriptionView(workspaceId: string): Promise<Subscriptio
     status: sub.status as SubscriptionStatus,
     interval: sub.interval as Interval,
     currency: sub.currency as Currency,
-    region: sub.region as SubscriptionView["region"],
     seats: Number(sub.seats) || 0,
     editors: await editorCount(workspaceId),
     periodStart: Number(sub.periodStart) || 0,

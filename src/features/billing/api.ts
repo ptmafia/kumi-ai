@@ -62,14 +62,13 @@ export type BillingOverview = {
   packs: PackOffer[];
   currency: Currency;
   currencies: Currency[];
-  payment: "card" | "bank_transfer";
   testMode: boolean;
   salesEmail: string | null;
 };
 
 /** 收款账户（没配时 null：界面写「请联系我们获取收款账户」） */
 export type Payee = { name: string; bank: string; account: string; branch?: string; type?: string };
-/** 付款通知书（POST /billing/offline-invoice、GET /billing/invoices/:id） */
+/** 付款通知书（GET /billing/invoices/:id） */
 export type OfflineInvoice = { invoice: InvoiceView; payee: Payee | null; details: BillingDetails | null; workspaceName: string; jpRegistrationNo: string | null };
 
 /** GET /api/billing/status（所有角色）：账号菜单那一行 */
@@ -82,7 +81,6 @@ export const billingApi = {
   status: () => api<BillingStatus>("/billing/status"),
   checkout: (b: { plan: PlanId; interval: "month" | "year"; currency?: Currency }) => post<{ url: string }>("/billing/checkout", b),
   creditsCheckout: (pack: string) => post<{ url: string }>("/billing/credits/checkout", { pack }),
-  offlineInvoice: (b: { kind: "subscription" | "credits"; plan?: PlanId; interval?: "month" | "year"; pack?: string; details: BillingDetails }) => post<OfflineInvoice>("/billing/offline-invoice", b),
   change: (b: { plan: PlanId; interval: "month" | "year" }) => post<{ when: "now" | "period_end"; at: number }>("/billing/change", b),
   cancel: () => post<{ ok: true }>("/billing/cancel"),
   renew: () => post<{ ok: true }>("/billing/renew"),

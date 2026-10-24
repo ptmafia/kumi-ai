@@ -1,17 +1,16 @@
 // 计费 MVP 的验收走查（计划 docs/superpowers/plans/2026-10-11-billing.md B11、§M.2）：生产前端构建 + 临时数据目录 + 打桩的 Stripe +
 // 脚本里的假模型上游（Kumi 模型的平台 Key 是假值，上游地址换到本机），KUMI_BILLING_DEFAULT_PLAN=trial 模拟生产默认（新工作空间进专业版试用）。
-// 两个区域各起一个服务各跑一遍：KUMI_REGION=global（银行卡，打桩的 Stripe 结账页）与 KUMI_REGION=cn（对公转账、付款通知书、平台确认到账）。
+// 银行卡付款走打桩的 Stripe 结账页。
 //
-// §M.2 的 10 段逐段断言步数（「步」= 一次输入或一次点击确认；读页面不算；就地展开的表单与打开它的那一下算一步，单独一步的表单算一步）：
-//   global：1 新用户直接真跑 → 2 看用量 → 4 积分用完（试用里，透支到线进收尾轮）→ 5 买积分 → 3 升级（卡）→ 6 加编辑者（席位确认框）
+// §M.2 的各段逐段断言步数（「步」= 一次输入或一次点击确认；读页面不算；就地展开的表单与打开它的那一下算一步，单独一步的表单算一步）：
+//   1 新用户直接真跑 → 2 看用量 → 4 积分用完（试用里，透支到线进收尾轮）→ 5 买积分 → 3 升级（卡）→ 6 加编辑者（席位确认框）
 //           → 10 降级（专业版 → 入门版，期末生效）、另一位用户的试用到期 → 9 平台发积分；另测：自带 Key 不扣积分、执行服务 6 分钟记 6 积分。
-//   cn：1 → 2 → 7 对公（付款通知书）→ 8 平台确认到账 → 9 平台发积分。
 //   第 4、5 段放在第 3 段之前：试用的透支上限是 200 积分（专业版是 4,000），假上游不用报出几千万 tokens（会触发上下文压缩）也能透支到线。
 // 截图：三个视口（1280×800、900×640、420×860）。中文每一步都截；英文、日文把每一种页面、对话框、通知都再截一次（tri）。
 // 每张截图前做几何检查（不横向溢出、按钮与对话框在视口内、标题不截断、提示不压按钮）与语言检查（英文界面没有汉字、日文按词组断行）。
 // 最后断言：服务端所有出站连接都只去本机（scripts/billing-walk-server.ts 记录）、浏览器只请求本机。
 // 用法：npm run build && node --import tsx scripts/billing-walkthrough.mjs
-// 环境变量：CHROME_PATH、BILLING_WALK_OUT（默认 /tmp/kumi-billing-walkthrough/<时间>）、BILLING_WALK_REGIONS（默认 global,cn）、WALK_FAIL_FAST=1
+// 环境变量：CHROME_PATH、BILLING_WALK_OUT（默认 /tmp/kumi-billing-walkthrough/<时间>）、WALK_FAIL_FAST=1
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { createServer as createHttp } from "node:http";
@@ -28,7 +27,6 @@ const CHROME = process.env.CHROME_PATH || "/Applications/Google Chrome.app/Conte
 if (!existsSync("dist/server.js") || !existsSync("dist/client/index.html")) throw new Error("先运行 npm run build");
 const OUT = process.env.BILLING_WALK_OUT || join("/tmp/kumi-billing-walkthrough", new Date().toISOString().replace(/[:.]/g, "-"));
 mkdirSync(OUT, { recursive: true });
-const REGIONS = (process.env.BILLING_WALK_REGIONS || "global,cn").split(",").map((s) => s.trim()).filter(Boolean);
 const VIEWPORTS = [
   { name: "1280x800", width: 1280, height: 800 },
   { name: "900x640", width: 900, height: 640 },
@@ -108,10 +106,9 @@ function startUpstream() {
   return new Promise((r) => server.listen(0, "127.0.0.1", () => r({ server, calls, held, base: `http://127.0.0.1:${server.address().port}/v1` })));
 }
 
-// ======================================================================== 一个区域
-async function runRegion(region) {
-  const out = join(OUT, region);
-  mkdirSync(out, { recursive: true });
+// ======================================================================== 走查
+async function runWalk() {
+  const out = OUT;
   const errors = [];
   const notes = [];
   const segments = [];
@@ -124,8 +121,8 @@ async function runRegion(region) {
   const port = await freePort();
   const ctlPort = await freePort();
   const base = `http://127.0.0.1:${port}`;
-  const dataDir = mkdtempSync(join(tmpdir(), `kumi-billwalk-${region}-`));
-  const keys = region === "cn" ? { KUMI_MODEL_KEY_DEEPSEEK: "sk-walk-deepseek-platform", KUMI_MODEL_KEY_MOONSHOT: "sk-walk-moonshot-platform" } : { KUMI_MODEL_KEY_DEEPSEEK: "sk-walk-deepseek-platform", KUMI_MODEL_KEY_OPENROUTER: "sk-walk-openrouter-platform" };
+  const dataDir = mkdtempSync(join(tmpdir(), "kumi-billwalk-"));
+  const keys = { KUMI_MODEL_KEY_DEEPSEEK: "sk-walk-deepseek-platform", KUMI_MODEL_KEY_OPENROUTER: "sk-walk-openrouter-platform" };
   const env = walkthroughEnv({
     HOST: "127.0.0.1",
     PORT: String(port),
@@ -137,7 +134,6 @@ async function runRegion(region) {
     ALLOW_PRIVATE_INTEGRATIONS: "true",
     PRIVATE_INTEGRATION_HOSTS: "127.0.0.1",
     ALLOW_SIGNUP: "true",
-    KUMI_REGION: region,
     KUMI_BILLING_DEFAULT_PLAN: "trial",
     CF_SANDBOX_URL: `http://127.0.0.1:${executor.address().port}/`,
     CF_SANDBOX_TOKEN: "walk-sbx",
@@ -146,7 +142,6 @@ async function runRegion(region) {
     CF_API_TOKEN: CF.token,
     CF_PUBLISH_NAMESPACE: CF.namespace,
     CF_PUBLISH_URL_TEMPLATE: "https://{name}.apps.example.com/",
-    BILLING_BANK_ACCOUNT_CN: JSON.stringify({ name: "上海库米信息技术有限公司", bank: "招商银行上海分行营业部", account: "1219 0888 0000 0001" }),
     BILLING_SALES_EMAIL: "sales@kumi.example",
     WALK_UPSTREAM_BASE: upstream.base,
     WALK_CTL_PORT: String(ctlPort),
@@ -157,7 +152,7 @@ async function runRegion(region) {
   server.stdout.on("data", (d) => (logs += d));
   server.stderr.on("data", (d) => (logs += d));
   for (let i = 0; i < 600 && !logs.includes("Kumi 已就绪"); i++) await new Promise((r) => setTimeout(r, 100));
-  if (!logs.includes("Kumi 已就绪")) throw new Error(`[${region}] 服务没起来：\n${logs.slice(-3000)}`);
+  if (!logs.includes("Kumi 已就绪")) throw new Error(`服务没起来：\n${logs.slice(-3000)}`);
   const ctl = async (op, body = {}) => {
     const r = await fetch(`http://127.0.0.1:${ctlPort}/${op}`, { method: "POST", body: JSON.stringify(body) });
     const j = await r.json();
@@ -377,7 +372,7 @@ async function runRegion(region) {
           await open(lang);
           await views(u, name, o.reopen ? () => o.reopen(lang) : null, o);
         } catch (e) {
-          errors.push(`[${region} ${lang} ${name}] ${String(e.message).split("\n")[0]}`);
+          errors.push(`[${lang} ${name}] ${String(e.message).split("\n")[0]}`);
           await shot(u, `${name}-失败`).catch(() => {});
           if (process.env.WALK_FAIL_FAST) throw e;
         }
@@ -394,7 +389,7 @@ async function runRegion(region) {
       try {
         await fn();
       } catch (e) {
-        errors.push(`[${region} ${name}] ${String(e.message).split("\n")[0]}（${u.page.url().split("#")[1] ?? ""}）`);
+        errors.push(`[${name}] ${String(e.message).split("\n")[0]}（${u.page.url().split("#")[1] ?? ""}）`);
         await shot(u, name.split(" ")[0] + "-失败").catch(() => {});
         if (process.env.WALK_FAIL_FAST) {
           stopped = true;
@@ -407,9 +402,9 @@ async function runRegion(region) {
       const acts = [];
       const act = (label) => acts.push(label);
       await step(u, `${id} ${name}`, () => fn(act));
-      const rec = { region, id, name, limit, steps: acts.length, acts };
+      const rec = { id, name, limit, steps: acts.length, acts };
       segments.push(rec);
-      if (acts.length > limit) errors.push(`[${region} ${id}] 步数 ${acts.length} 超过上限 ${limit}：${acts.join(" → ")}`);
+      if (acts.length > limit) errors.push(`[${id}] 步数 ${acts.length} 超过上限 ${limit}：${acts.join(" → ")}`);
     };
 
     // ---------------------------------------------------------------- 常用动作
@@ -474,8 +469,8 @@ async function runRegion(region) {
 
     // ==================================================================== 第 1 段：新用户直接真跑
     const owner = await openUser("所有者");
-    const OWNER_EMAIL = region === "cn" ? "zhao@shanghai-brand.example" : "lin@acme-dtc.example";
-    const OWNER_NAME = region === "cn" ? "赵琳" : "林晓";
+    const OWNER_EMAIL = "lin@acme-dtc.example";
+    const OWNER_NAME = "林晓";
     let ws = "";
     let ownerId = "";
     await step(owner, "注册（现有步骤，不计步）", async () => {
@@ -494,26 +489,26 @@ async function runRegion(region) {
 
     await segment(owner, "M2-1", "新用户直接真跑", 1, async (act) => {
       const s = await status(owner);
-      if (s.plan !== "pro" || s.status !== "trialing") errors.push(`[${region} M2-1] 新工作空间应是专业版试用，实际 ${s.plan}/${s.status}`);
+      if (s.plan !== "pro" || s.status !== "trialing") errors.push(`[M2-1] 新工作空间应是专业版试用，实际 ${s.plan}/${s.status}`);
       const boot = await owner.ok("GET", "/bootstrap");
       const kumi = boot.resources.find((r) => r.kind === "provider" && r.data?.protocol === "kumi");
-      if (!kumi) errors.push(`[${region} M2-1] 没有「Kumi 模型」连接`);
+      if (!kumi) errors.push(`[M2-1] 没有「Kumi 模型」连接`);
       const def = boot.workspace.defaultProviderId ?? boot.defaultProviderId ?? null;
-      if (kumi && def && def !== kumi.id) errors.push(`[${region} M2-1] 默认模型不是 Kumi 模型（${def}）`);
+      if (kumi && def && def !== kumi.id) errors.push(`[M2-1] 默认模型不是 Kumi 模型（${def}）`);
       const before = s.available;
       await views(owner, "S01-首页-第一次进来");
-      if (await owner.page.getByText("添加模型", { exact: false }).count()) errors.push(`[${region} M2-1] 首页出现了「添加模型」提示`);
+      if (await owner.page.getByText("添加模型", { exact: false }).count()) errors.push(`[M2-1] 首页出现了「添加模型」提示`);
       act("首页输入第一条消息并发送");
       await send(owner, "上周哪个渠道的 ROAS 最高？");
       await owner.page.waitForURL(/#\/c\//, { timeout: 15000 });
       await waitIdle(owner, sidOf(owner));
       await owner.page.getByText("上周 ROAS 最高的是 Meta", { exact: false }).first().waitFor({ timeout: 15000 });
-      if (!upstream.calls.some((c) => c.auth === `Bearer ${keys.KUMI_MODEL_KEY_DEEPSEEK}`)) errors.push(`[${region} M2-1] 假上游没收到平台 Key（${upstream.calls.map((c) => c.auth).join(",")}）`);
+      if (!upstream.calls.some((c) => c.auth === `Bearer ${keys.KUMI_MODEL_KEY_DEEPSEEK}`)) errors.push(`[M2-1] 假上游没收到平台 Key（${upstream.calls.map((c) => c.auth).join(",")}）`);
       const ev = await q("SELECT COUNT(*) AS n, SUM(credits) AS c FROM usage_events WHERE workspaceId = ? AND managed = 1", [ws]);
-      if (!(Number(ev[0].n) > 0)) errors.push(`[${region} M2-1] usage_events 没有记录`);
+      if (!(Number(ev[0].n) > 0)) errors.push(`[M2-1] usage_events 没有记录`);
       const after = (await status(owner)).available;
-      if (!(after < before)) errors.push(`[${region} M2-1] 积分没有减少（${before} → ${after}）`);
-      notes.push(`M2-1 ${region}：试用积分 ${before} → ${after}；假上游收到 ${upstream.calls.length} 次请求（模型 ${[...new Set(upstream.calls.map((c) => c.model))].join("、")}）`);
+      if (!(after < before)) errors.push(`[M2-1] 积分没有减少（${before} → ${after}）`);
+      notes.push(`M2-1：试用积分 ${before} → ${after}；假上游收到 ${upstream.calls.length} 次请求（模型 ${[...new Set(upstream.calls.map((c) => c.model))].join("、")}）`);
       await views(owner, "S02-会话-Kumi模型回答", null, { convo: true });
     });
     await tri(owner, "T01-首页-试用", async () => {
@@ -535,13 +530,13 @@ async function runRegion(region) {
       await owner.page.locator("textarea[data-composer]").waitFor({ timeout: 15000 });
       await openAccountMenu(owner);
       const line = await owner.page.locator("[data-account-plan]").innerText().catch(() => "");
-      if (!/专业版试用 · 还剩 1[34] 天/.test(line)) errors.push(`[${region} M2-1] 账号菜单那一行应是「专业版试用 · 还剩 14 天」，实际「${line}」`);
+      if (!/专业版试用 · 还剩 1[34] 天/.test(line)) errors.push(`[M2-1] 账号菜单那一行应是「专业版试用 · 还剩 14 天」，实际「${line}」`);
       await owner.page.keyboard.press("Escape");
     });
 
     // ==================================================================== 第 2 段：看用量（成员只看到自己的）
     const ownerApi = (m, p, b) => owner.ok(m, p, b);
-    const member = await inviteAccept(ownerApi, "周敏", region === "cn" ? "zhou@shanghai-brand.example" : "zhou@acme-dtc.example", "member");
+    const member = await inviteAccept(ownerApi, "周敏", "zhou@acme-dtc.example", "member");
     await segment(owner, "M2-2", "看用量", 3, async (act) => {
       await owner.page.goto(base + "/#/");
       await owner.page.waitForTimeout(500);
@@ -556,10 +551,10 @@ async function runRegion(region) {
       await owner.page.locator('[data-usage-row="conversation"]').waitFor({ timeout: 10000 });
       const meter = await owner.page.locator("[data-usage-meter]").innerText();
       const used = Number(((await q("SELECT SUM(credits) AS c FROM usage_events WHERE workspaceId = ?", [ws]))[0].c ?? 0)) / 1000;
-      notes.push(`M2-2 ${region}：进度条「${meter.replace(/\s+/g, " ")}」；usage_events 合计 ${used} 积分`);
-      if (!meter.includes(String(Math.round(used * 10) / 10))) errors.push(`[${region} M2-2] 进度条（${meter.replace(/\s+/g, " ")}）与消耗 ${used} 不一致`);
+      notes.push(`M2-2：进度条「${meter.replace(/\s+/g, " ")}」；usage_events 合计 ${used} 积分`);
+      if (!meter.includes(String(Math.round(used * 10) / 10))) errors.push(`[M2-2] 进度条（${meter.replace(/\s+/g, " ")}）与消耗 ${used} 不一致`);
       const row = await owner.page.locator('[data-usage-row="conversation"]').innerText();
-      if (!row.includes("会话")) errors.push(`[${region} M2-2] 「按来源」里没有「会话」一行：${row}`);
+      if (!row.includes("会话")) errors.push(`[M2-2] 「按来源」里没有「会话」一行：${row}`);
     });
     await tri(owner, "T03-用量-所有者", async () => {
       await goSettings(owner, "usage");
@@ -567,15 +562,15 @@ async function runRegion(region) {
     });
     const memberUser = await openUser("成员");
     await step(memberUser, "M2-2b 成员只看到自己的用量", async () => {
-      await memberUser.login(region === "cn" ? "zhou@shanghai-brand.example" : "zhou@acme-dtc.example");
+      await memberUser.login("zhou@acme-dtc.example");
       await goSettings(memberUser, "usage");
       await memberUser.page.locator("[data-usage-meter]").waitFor({ timeout: 15000 });
       const by = await memberUser.page.getByRole("radio", { name: "按成员" }).count();
-      if (by) errors.push(`[${region} M2-2] 成员不应看到「按成员」`);
+      if (by) errors.push(`[M2-2] 成员不应看到「按成员」`);
       const r = await memberUser.ok("GET", "/usage?range=period&by=source");
-      if (r.total !== 0 && r.rows.some((x) => x.key === "conversation")) errors.push(`[${region} M2-2] 成员看到了别人的用量：${JSON.stringify(r.rows)}`);
+      if (r.total !== 0 && r.rows.some((x) => x.key === "conversation")) errors.push(`[M2-2] 成员看到了别人的用量：${JSON.stringify(r.rows)}`);
       const forbidden = await memberUser.api("GET", "/usage?range=period&by=member");
-      if (forbidden.status < 400) errors.push(`[${region} M2-2] 成员按成员查看应被拒，实际 ${forbidden.status}`);
+      if (forbidden.status < 400) errors.push(`[M2-2] 成员按成员查看应被拒，实际 ${forbidden.status}`);
     });
     await tri(memberUser, "T04-用量-成员只看自己", async () => {
       await goSettings(memberUser, "usage");
@@ -588,10 +583,9 @@ async function runRegion(region) {
     const adminUser = await openUser("平台管理员");
     await adminUser.login("ops@kumi-ops.example");
 
-    if (region === "global") await globalJourney();
-    else await cnJourney();
+    await globalJourney();
 
-    // ==================================================================== 第 9 段：平台发积分（两个区域都走）
+    // ==================================================================== 第 9 段：平台发积分
     await segment(adminUser, "M2-9", "平台发积分", 4, async (act) => {
       const before = (await status(owner)).available;
       await adminUser.page.goto(base + "/#/subscriptions");
@@ -612,11 +606,11 @@ async function runRegion(region) {
       await adminUser.page.locator('[data-admin-form="grant"]').getByRole("button", { name: "确认发放" }).click();
       await adminUser.page.getByText("已发放 500 积分").first().waitFor({ timeout: 10000 });
       const after = (await status(owner)).available;
-      if (after - before !== 500) errors.push(`[${region} M2-9] 余额应加 500，实际 ${before} → ${after}`);
+      if (after - before !== 500) errors.push(`[M2-9] 余额应加 500，实际 ${before} → ${after}`);
       const led = await q("SELECT reason FROM credit_ledger WHERE workspaceId = ? AND reason = 'grant'", [ws]);
-      if (!led.length) errors.push(`[${region} M2-9] ledger 没有 grant`);
+      if (!led.length) errors.push(`[M2-9] ledger 没有 grant`);
       const au = await q("SELECT action, detail FROM audit WHERE workspaceId = ? AND action = 'billing.credits.grant'", [ws]).catch(async () => q("SELECT * FROM audit WHERE workspaceId = ? AND action = 'billing.credits.grant'", [ws]));
-      if (!au.length || !JSON.stringify(au).includes("活动补偿")) errors.push(`[${region} M2-9] 审计里没有发放原因：${JSON.stringify(au).slice(0, 200)}`);
+      if (!au.length || !JSON.stringify(au).includes("活动补偿")) errors.push(`[M2-9] 审计里没有发放原因：${JSON.stringify(au).slice(0, 200)}`);
     });
     await tri(adminUser, "T90-平台-订阅列表", async () => {
       await adminUser.page.goto(base + "/#/subscriptions");
@@ -635,11 +629,11 @@ async function runRegion(region) {
     // ==================================================================== 出站
     const outbound = await ctl("outbound");
     const remote = outbound.filter((o) => o.blocked);
-    if (remote.length) errors.push(`[${region} 出站] 服务端连了非本机地址：${[...new Set(remote.map((o) => `${o.host}:${o.port}`))].join("、")}`);
-    notes.push(`出站 ${region}：服务端 ${outbound.length} 次连接，目标 ${[...new Set(outbound.map((o) => `${o.host}:${o.port}`))].join("、")}；浏览器请求的主机 ${[...browserHosts].join("、")}`);
-    for (const h of browserHosts) if (!/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(h)) errors.push(`[${region} 出站] 浏览器请求了非本机地址 ${h}`);
+    if (remote.length) errors.push(`[出站] 服务端连了非本机地址：${[...new Set(remote.map((o) => `${o.host}:${o.port}`))].join("、")}`);
+    notes.push(`出站：服务端 ${outbound.length} 次连接，目标 ${[...new Set(outbound.map((o) => `${o.host}:${o.port}`))].join("、")}；浏览器请求的主机 ${[...browserHosts].join("、")}`);
+    for (const h of browserHosts) if (!/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(h)) errors.push(`[出站] 浏览器请求了非本机地址 ${h}`);
 
-    // ==================================================================== global 专有
+    // ==================================================================== 第 3–6、10 段
     async function globalJourney() {
       // ---- 第 4 段：积分用完（试用里只剩 5 积分）----
       await segment(owner, "M2-4", "积分用完", 0, async () => {
@@ -972,95 +966,6 @@ async function runRegion(region) {
       });
     }
 
-    // ==================================================================== cn 专有
-    async function cnJourney() {
-      await tri(owner, "T30-套餐与账单-试用", async () => {
-        await goSettings(owner, "billing");
-        await billingReady(owner);
-      });
-      // ---- 第 7 段：中国对公 ----
-      await segment(owner, "M2-7", "中国对公", 4, async (act) => {
-        await goSettings(owner, "billing");
-        await billingReady(owner);
-        act("「升级」");
-        await owner.page.locator('[data-billing-primary="upgrade"]').click();
-        await upgradeDialog(owner).locator('[data-plan-select="starter"]').waitFor({ timeout: 10000 });
-        await views(owner, "S70-升级对话框-人民币");
-        act("入门版「选择」");
-        await upgradeDialog(owner).locator('[data-plan-select="starter"]').click();
-        await upgradeDialog(owner).locator('input[name="name"]').waitFor({ timeout: 10000 });
-        act("填抬头与税号");
-        await upgradeDialog(owner).locator('input[name="name"]').fill("上海品牌科技有限公司");
-        await upgradeDialog(owner).locator('input[name="taxId"]').fill("91310000MA1FL0000X");
-        await views(owner, "S71-升级对话框-开票信息");
-        act("「生成付款通知书」");
-        await upgradeDialog(owner).getByRole("button", { name: "生成付款通知书" }).click();
-        const inv = upgradeDialog(owner).locator("[data-offline-invoice]").first();
-        await inv.waitFor({ timeout: 15000 });
-        const txt = await inv.innerText();
-        notes.push(`M2-7 付款通知书：${txt.replace(/\s+/g, " ").slice(0, 400)}`);
-        for (const want of ["上海库米信息技术有限公司", "1219 0888 0000 0001", "¥799", "KM-"]) if (!txt.includes(want)) errors.push(`[M2-7] 付款通知书里没有「${want}」`);
-        if (!/有效|之前|前付款/.test(txt)) errors.push("[M2-7] 付款通知书没写有效期");
-        await views(owner, "S72-付款通知书");
-        await upgradeDialog(owner).getByRole("button", { name: "完成" }).click();
-        const s = await status(owner);
-        if (s.status !== "pending_payment" || s.plan !== "starter") errors.push(`[M2-7] 套餐状态应是入门版 · 等待到账，实际 ${s.plan}/${s.status}`);
-        const o = await owner.ok("GET", "/billing");
-        if (o.balance.included !== 0) errors.push(`[M2-7] 本期积分应为 0：${JSON.stringify(o.balance)}`);
-        await billingReady(owner);
-        await views(owner, "S73-套餐与账单-等待到账");
-      });
-      await tri(owner, "T70-套餐与账单-等待到账", async () => {
-        await goSettings(owner, "billing");
-        await billingReady(owner);
-      });
-      await tri(owner, "T71-付款通知书-查看与打印", async () => {
-        await goSettings(owner, "billing");
-        await billingReady(owner);
-        await owner.page.locator('[data-billing-primary="view_instructions"]').click();
-        await owner.page.locator("[data-offline-invoice]").first().waitFor({ timeout: 10000 });
-      });
-      await tri(owner, "T72-升级对话框-开票信息", async () => {
-        await goSettings(owner, "billing");
-        await billingReady(owner);
-        await owner.page.locator('[data-billing-section="payment"]').getByRole("button").last().click();
-        await owner.page.locator("#billing-details-edit").waitFor({ timeout: 5000 });
-      });
-      // ---- 第 8 段：平台确认到账 ----
-      await segment(adminUser, "M2-8", "平台确认到账", 4, async (act) => {
-        await adminUser.page.goto(base + "/#/subscriptions");
-        await adminUser.page.locator('[data-admin-section="workspaces"]').waitFor({ timeout: 15000 });
-        act("筛选「待确认到账」");
-        await adminUser.page.getByRole("radio", { name: "待确认到账" }).or(adminUser.page.getByRole("button", { name: "待确认到账" })).first().click();
-        await adminUser.page.waitForTimeout(800);
-        act("点这一行");
-        await adminUser.page.locator(`[data-workspace-row="${ws}"]`).click();
-        await adminUser.page.locator('[data-admin-section="invoices"]').waitFor({ timeout: 10000 });
-        act("「确认到账」并填银行流水号");
-        await adminUser.page.locator('[data-admin-section="invoices"]').getByRole("button", { name: "确认到账" }).first().click();
-        await adminUser.page.locator("#paid-reason").fill("CMB20261012000123");
-        await views(adminUser, "S80-平台-确认到账表单");
-        act("确认");
-        await adminUser.page.locator('[data-admin-form="paid"]').getByRole("button", { name: "确认到账" }).click();
-        await adminUser.page.getByText("已确认到账", { exact: false }).first().waitFor({ timeout: 10000 });
-        const s = await status(owner);
-        if (s.status !== "active") errors.push(`[M2-8] 订阅应变成 active，实际 ${s.status}`);
-        const o = await owner.ok("GET", "/billing");
-        if (o.balance.included !== 10_000) errors.push(`[M2-8] 积分应到账 10,000，实际 ${JSON.stringify(o.balance)}`);
-        const ev = await billingEvents(ws, ownerId);
-        if (!ev.includes("payment_received")) errors.push(`[M2-8] 所有者应收到「已确认到账」通知：${ev.join(",")}`);
-        const au = await q("SELECT action FROM audit WHERE workspaceId = ? AND action = 'billing.invoice.paid'", [ws]).catch(() => []);
-        if (!au.length) errors.push("[M2-8] 审计不在该工作空间");
-      });
-      await tri(owner, "T80-通知-已确认到账", async () => {
-        await owner.page.goto(base + "/#/");
-        await owner.page.waitForTimeout(500);
-      }, { reopen: async () => (await owner.page.keyboard.press("Escape"), openBell(owner)) });
-      await tri(owner, "T81-套餐与账单-入门版已到账", async () => {
-        await goSettings(owner, "billing");
-        await billingReady(owner);
-      });
-    }
   } finally {
     await browser?.close();
     server.kill();
@@ -1068,13 +973,13 @@ async function runRegion(region) {
     await cf.close?.();
     executor.close();
   }
-  if (/\b(ERROR|FATAL)\b.*sk-walk-(deepseek|moonshot|openrouter)-platform|sk-walk-(deepseek|moonshot|openrouter)-platform/.test(logs)) errors.push(`[${region}] 服务日志里出现了平台 Key 明文`);
+  if (/\b(ERROR|FATAL)\b.*sk-walk-(deepseek|openrouter)-platform|sk-walk-(deepseek|openrouter)-platform/.test(logs)) errors.push("服务日志里出现了平台 Key 明文");
   writeFileSync(join(out, "server.log"), logs);
   return { errors, notes, segments, shots, checks };
 }
 
-for (const region of REGIONS) {
-  const r = await runRegion(region).catch((e) => ({ errors: [`[${region}] 走查中断：${e.stack ?? e}`], notes: [], segments: [], shots: 0, checks: 0 }));
+{
+  const r = await runWalk().catch((e) => ({ errors: [`走查中断：${e.stack ?? e}`], notes: [], segments: [], shots: 0, checks: 0 }));
   all.errors.push(...r.errors);
   all.notes.push(...r.notes);
   all.segments.push(...r.segments);
@@ -1082,8 +987,8 @@ for (const region of REGIONS) {
   all.checks += r.checks;
 }
 writeFileSync(join(OUT, "result.json"), JSON.stringify(all, null, 2));
-console.log(`计费走查：${REGIONS.join(" + ")}；截图 ${all.shots} 张，几何检查 ${all.checks} 组：${OUT}`);
-for (const s of all.segments) console.log(`  ${s.region} ${s.id} ${s.name}：${s.steps} 步（上限 ${s.limit}）${s.acts.length ? "：" + s.acts.join(" → ") : ""}`);
+console.log(`计费走查：截图 ${all.shots} 张，几何检查 ${all.checks} 组：${OUT}`);
+for (const s of all.segments) console.log(`  ${s.id} ${s.name}：${s.steps} 步（上限 ${s.limit}）${s.acts.length ? "：" + s.acts.join(" → ") : ""}`);
 for (const n of all.notes) console.log("  · " + n);
 if (all.errors.length) {
   console.log(`问题 ${all.errors.length} 个：\n` + all.errors.map((e) => "  - " + e).join("\n"));

@@ -20,7 +20,7 @@ import { catalogListing, loadCatalog, planAt, saveCatalogVersion, setCatalogStat
 import { billingNow } from "./clock.ts";
 import { applyPlanChangeCredits, balanceView, clawbackCredits, grantCredits } from "./credits.ts";
 import { invoiceView, parseJson, type InvoiceApplies, type InvoiceView } from "./invoices.ts";
-import { subscriptionView, transitionSubscription, updateSubscription, type PreviousState } from "./lifecycle.ts";
+import { subscriptionView, transitionSubscription, updateSubscription } from "./lifecycle.ts";
 import { entitlements, invalidateEntitlements, planOfRow, subscriptionOf, type SubscriptionRow } from "./subscriptions.ts";
 
 type Helpers = { send: (res: ServerResponse, data: unknown, status?: number) => void; json: (req: IncomingMessage, max?: number) => Promise<any> };
@@ -226,7 +226,7 @@ async function ensureSubscriptionRow(workspaceId: string): Promise<SubscriptionR
 
 /**
  * PUT /api/admin/billing/workspaces/:id：改套餐（可选「客户工作空间」「内部」）、周期、席位、到期日、权益覆盖，原因必填。
- * 套餐变了：状态 active（试用、等待到账、逾期、已取消的预约都清掉），由平台管理员直接管理（不再自动续费）；本周期积分按 applyPlanChangeCredits 调整
+ * 套餐变了：状态 active（试用、逾期、已取消的预约都清掉），由平台管理员直接管理（不再自动续费）；本周期积分按 applyPlanChangeCredits 调整
  * （改成内部 = 不限；从内部改成别的 = 新月积分 × 本周期剩余比例；升级补差额）。内部、免费版不按期、没有价格、没有到期日。
  */
 export async function adminUpdateSubscription(admin: Context, workspaceId: string, body: unknown): Promise<AdminWorkspaceDetail> {
@@ -264,7 +264,6 @@ export async function adminUpdateSubscription(admin: Context, workspaceId: strin
       trialEndsAt: null,
       cancelAt: null,
       scheduled: null,
-      previous: null,
       pastDueSince: null,
       channel: "none",
       subscriptionRef: null,
@@ -342,7 +341,7 @@ export async function resumeModels(admin: Context, workspaceId: string, body: un
 // ---------------------------------------------------------------- 账单
 
 /**
- * POST /api/admin/billing/invoices/:id/void：作废一张未付的账单，原因必填。付款通知书开通的套餐还在「等待到账」时，回到开通前的套餐。
+ * POST /api/admin/billing/invoices/:id/void：作废一张未付的账单，原因必填。
  */
 export async function voidInvoice(admin: Context, invoiceId: string, body: unknown): Promise<InvoiceView> {
   await requirePlatformAdminFor(admin);
@@ -354,18 +353,11 @@ export async function voidInvoice(admin: Context, invoiceId: string, body: unkno
   if (!r.affected) fail(409, "这张账单已经确认过或已作废");
   const ws = inv!.workspaceId;
   await audit(targetCtx(admin, ws), "billing.invoice.void", invoiceId, { number: inv!.number, reason });
-  const applies = parseJson<InvoiceApplies>(inv!.applies, { type: "none" });
-  if (applies.type === "subscription" && !applies.renewal) {
-    const sub = await repo(BillingSubscriptions).findOneBy({ workspaceId: ws });
-    const prev = parseJson<PreviousState | null>(sub?.previous ?? null, null);
-    if (sub && sub.status === "pending_payment" && prev && (await transitionSubscription(sub, "pending_payment", { ...prev, previous: null }, now)))
-      await audit(targetCtx(admin, ws), "billing.plan.change", ws, { from: sub.plan, to: prev.plan, reason: "invoice_void" });
-  }
   return invoiceView((await repo(BillingInvoices).findOneBy({ id: invoiceId }))!);
 }
 
 export const TaxSchema = z.object({
-  /** 发票号码（中国的增值税发票号、日本的請求書番号）；空 = 清除 */
+  /** 发票号码（日本的請求書番号等）；空 = 清除 */
   number: z.string().trim().max(120),
   issuedAt: z.number().int().positive().optional(),
   reason: z.unknown().optional(),

@@ -38,7 +38,7 @@ async function ws(plan: PlanId, o: { status?: string; channel?: string; pastDueS
   const { ctx } = await seedWorkspace({ workspaceId: `ws_cr_${n}`, userId: `u_cr_${n}` });
   await insertRow("billing_subscriptions", {
     id: `bsub_cr_${n}`, workspaceId: ctx.workspaceId, plan, planVersion: "2026-10", status: o.status ?? "active", interval: plan === "internal" || plan === "free" ? "none" : "month",
-    currency: "CNY", region: "global", seats: 0, price: null, overrides: null, periodStart: T0, periodEnd: null, trialEndsAt: null, cancelAt: null, scheduled: null, previous: null,
+    currency: "USD", seats: 0, price: null, overrides: null, periodStart: T0, periodEnd: null, trialEndsAt: null, cancelAt: null, scheduled: null,
     channel: o.channel ?? "none", customerRef: null, subscriptionRef: null, paymentMethod: null, billingDetails: null, pastDueSince: o.pastDueSince ?? null, freeMailTrial: 0, createdAt: T0, updatedAt: T0,
   });
   S.invalidateEntitlements(ctx.workspaceId);
@@ -271,9 +271,9 @@ test("提醒：用到 80%、100%、透支用光各发一次（并发两次跨线
 });
 
 test("发放与扣回：period 进套餐包含、其余进加购；扣回先扣加购（后到期的先扣）再扣套餐包含；都有流水", async () => {
-  const ctx = await ws("starter", { channel: "offline", status: "pending_payment" });
+  const ctx = await ws("starter", { channel: "offline", status: "past_due" });
   const w = ctx.workspaceId;
-  // 线下付款等待到账：本周期每月积分 0
+  // 线下付款逾期（新周期的积分等到账再发）：本周期每月积分 0
   assert.equal(Number((await C.ensurePeriod(w, T0 + 1)).included), 0);
   await assert.rejects(C.canStart(ctx, { managed: true, tier: "economy", now: T0 + 2 }), is402("credits_exhausted"));
   await C.grantCredits(w, { kind: "period", credits: 10_000, expiresAt: null, reason: "到账", by: "admin", invoiceId: "inv_1", now: T0 + 3 });

@@ -66,7 +66,7 @@ export function _setMemoryCompleterForTests(f: typeof completerOverride): void {
 }
 
 /**
- * 整理用哪个模型：工作空间有平台托管的连接、且本区域有经济档模型 → 用它（便宜）；否则工作空间默认模型；都没有（只有演示模型）→ null。
+ * 整理用哪个模型：工作空间有平台托管的连接、且有可用的经济档模型 → 用它（便宜）；否则工作空间默认模型；都没有（只有演示模型）→ null。
  * 积分用完 / 套餐不含这一档 → 抛 402（调用方跳过这次整理）。
  */
 async function pickModel(ctx: Context, owner: MemoryOwner): Promise<{ provider: Resource; model: string } | null> {

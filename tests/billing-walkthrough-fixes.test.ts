@@ -17,7 +17,6 @@ import type { Context } from "../server/store.ts";
 import type { PlanId } from "../shared/billing/types.ts";
 
 for (const k of Object.keys(process.env)) if (k.startsWith("KUMI_MODEL_KEY_")) delete process.env[k];
-delete process.env.KUMI_REGION;
 process.env.KUMI_MODEL_KEY_DEEPSEEK = "sk-walk-fixes-deepseek-1234";
 process.env.KUMI_MODEL_KEY_OPENROUTER = "sk-walk-fixes-openrouter-1234";
 
@@ -44,8 +43,8 @@ async function ws(plan: PlanId, o: { status?: string; freeMailTrial?: number } =
   await deleteRows("billing_subscriptions", { workspaceId: ctx.workspaceId });
   await insertRow("billing_subscriptions", {
     id: `bsub_wfix_${n}`, workspaceId: ctx.workspaceId, plan, planVersion: "2026-10", status: o.status ?? "active", interval: plan === "free" ? "none" : "month",
-    currency: "USD", region: "global", seats: 0, price: null, overrides: null, periodStart: T0, periodEnd: null, trialEndsAt: o.status === "trialing" ? T0 + 14 * 86_400_000 : null,
-    cancelAt: null, scheduled: null, previous: null, channel: "none", customerRef: null, subscriptionRef: null, paymentMethod: null, billingDetails: null, pastDueSince: null,
+    currency: "USD", seats: 0, price: null, overrides: null, periodStart: T0, periodEnd: null, trialEndsAt: o.status === "trialing" ? T0 + 14 * 86_400_000 : null,
+    cancelAt: null, scheduled: null, channel: "none", customerRef: null, subscriptionRef: null, paymentMethod: null, billingDetails: null, pastDueSince: null,
     freeMailTrial: o.freeMailTrial ?? 0, createdAt: T0, updatedAt: T0,
   });
   S.invalidateEntitlements(ctx.workspaceId);
@@ -179,10 +178,8 @@ test("积分流水的备注：系统标识显示成中文名，平台管理员�
 });
 
 // ---------------------------------------------------------------- §M.3 通读第 1 轮
-test("金额：界面语言自己的货币用符号，别的货币写代码（日文里的人民币不再写成「￥799」）；美元一直是 $", async () => {
+test("金额：日文界面的日元用符号，别的界面里的日元写代码（中文里的「¥」会被当成人民币）；美元一直是 $", async () => {
   const { formatMoney } = await import("../src/features/billing/format.ts");
-  assert.equal(formatMoney(79_900, "CNY", "zh"), "¥799");
-  assert.match(formatMoney(79_900, "CNY", "ja"), /^CNY\s799$/u);
   assert.equal(formatMoney(24_800, "JPY", "ja"), "￥24,800");
   assert.match(formatMoney(24_800, "JPY", "zh"), /^JPY\s24,800$/u);
   assert.equal(formatMoney(15_900, "USD", "zh"), "$159");
@@ -202,7 +199,7 @@ test("「套餐与账单」积分一块：试用积分与加购分开写、写�
   const { BillingSections } = await import("../src/features/billing/BillingPage.tsx");
   const { CREDITS_REFERENCE } = await import("../src/features/billing/billingCopy.ts");
   const now = Date.UTC(2026, 9, 12);
-  const sub: any = { plan: "pro", planVersion: "2026-10", status: "trialing", interval: "none", currency: "USD", region: "global", seats: 0, editors: 1, periodStart: now, periodEnd: null, trialEndsAt: now + 14 * 86_400_000, cancelAt: null, scheduled: null, channel: "none", paymentMethod: null, billingDetails: null, pastDueSince: null, overQuota: [], price: null, entitlements: { editorSeatsIncluded: 5, monthlyCredits: 40_000, extraEditors: true } };
+  const sub: any = { plan: "pro", planVersion: "2026-10", status: "trialing", interval: "none", currency: "USD", seats: 0, editors: 1, periodStart: now, periodEnd: null, trialEndsAt: now + 14 * 86_400_000, cancelAt: null, scheduled: null, channel: "none", paymentMethod: null, billingDetails: null, pastDueSince: null, overQuota: [], price: null, entitlements: { editorSeatsIncluded: 5, monthlyCredits: 40_000, extraEditors: true } };
   const overview: any = { subscription: sub, balance: { periodStart: now, periodEnd: now + 31 * 86_400_000, monthly: 0, included: 0, purchased: 11_995, trial: 1995, available: 11_995, overdraftLimit: 200, usedThisPeriod: 5, paused: null }, invoices: [], plans: [], packs: [], currency: "USD", currencies: ["USD"], payment: "card" };
   const noop = () => {};
   const html = renderToStaticMarkup(h(BillingSections, { overview, now, h: { primary: noop, cancel: noop, buyCredits: noop, manageMembers: noop, openPortal: noop, editDetails: noop, viewInvoice: noop } }));
@@ -223,8 +220,8 @@ test("换套餐的金额连额外编辑者席位一起算：入门版 $159 + 1 �
 test("「套餐与账单」积分一块：用超的部分写出来，可用数和各档对得上", async () => {
   const { BillingSections } = await import("../src/features/billing/BillingPage.tsx");
   const now = Date.UTC(2026, 9, 12);
-  const sub: any = { plan: "pro", planVersion: "2026-10", status: "active", interval: "month", currency: "USD", region: "global", seats: 5, editors: 1, periodStart: now, periodEnd: now + 31 * 86_400_000, trialEndsAt: null, cancelAt: null, scheduled: null, channel: "stripe", paymentMethod: null, billingDetails: null, pastDueSince: null, overQuota: [], price: { currency: "USD", base: 49_900, extraSeat: 3_500 }, entitlements: { editorSeatsIncluded: 5, monthlyCredits: 40_000, extraEditors: true } };
-  const overview: any = { subscription: sub, balance: { periodStart: now, periodEnd: now + 31 * 86_400_000, monthly: 40_000, included: -258, purchased: 9995, trial: 0, available: 9737, overdraftLimit: 4000, usedThisPeriod: 40_258, paused: null }, invoices: [], plans: [], packs: [], currency: "USD", currencies: ["USD"], payment: "card", salesEmail: null };
+  const sub: any = { plan: "pro", planVersion: "2026-10", status: "active", interval: "month", currency: "USD", seats: 5, editors: 1, periodStart: now, periodEnd: now + 31 * 86_400_000, trialEndsAt: null, cancelAt: null, scheduled: null, channel: "stripe", paymentMethod: null, billingDetails: null, pastDueSince: null, overQuota: [], price: { currency: "USD", base: 49_900, extraSeat: 3_500 }, entitlements: { editorSeatsIncluded: 5, monthlyCredits: 40_000, extraEditors: true } };
+  const overview: any = { subscription: sub, balance: { periodStart: now, periodEnd: now + 31 * 86_400_000, monthly: 40_000, included: -258, purchased: 9995, trial: 0, available: 9737, overdraftLimit: 4000, usedThisPeriod: 40_258, paused: null }, invoices: [], plans: [], packs: [], currency: "USD", currencies: ["USD"], salesEmail: null };
   const noop = () => {};
   const html = renderToStaticMarkup(h(BillingSections, { overview, now, h: { primary: noop, cancel: noop, buyCredits: noop, manageMembers: noop, openPortal: noop, editDetails: noop, viewInvoice: noop } }));
   assert.match(html, /9,737/);

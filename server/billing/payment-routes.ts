@@ -12,7 +12,7 @@ import { planAt } from "./catalog.ts";
 import { stripeChannel } from "./channels/index.ts";
 import { completeFakeCheckout, fakeCheckoutSession } from "./channels/stripe-fake.ts";
 import { setBillingDetails } from "./lifecycle.ts";
-import { BillingDetailsSchema, createOfflineInvoice, invoiceForOwner, markInvoicePaid, registerManualInvoice } from "./offline.ts";
+import { BillingDetailsSchema, invoiceForOwner, markInvoicePaid, registerManualInvoice } from "./offline.ts";
 import {
   billingOverview,
   cancelSubscription,
@@ -36,7 +36,7 @@ type Helpers = { send: (res: ServerResponse, data: unknown, status?: number) => 
 
 const planSchema = z.enum(["free", "starter", "pro", "enterprise", "agency_client", "internal"]);
 const intervalSchema = z.enum(["month", "year"]);
-const currencySchema = z.enum(["CNY", "JPY", "USD"]);
+const currencySchema = z.enum(["JPY", "USD"]);
 
 /** 「套餐与账单」的地址（Checkout / Portal 回来的地方）：前端是 hash 路由 */
 const billingPageUrl = (req: IncomingMessage) => `${publicBaseUrl(req)}/#/settings/billing`;
@@ -119,12 +119,12 @@ async function fakeCheckout(req: IncomingMessage, res: ServerResponse, ctx: Cont
 }
 
 const planLabel = (p: string) => PLAN_LABEL[p as PlanId] ?? p;
-const MINOR: Record<Currency, number> = { CNY: 100, JPY: 1, USD: 100 };
+const MINOR: Record<Currency, number> = { JPY: 1, USD: 100 };
 const TAG: Record<Locale, string> = { zh: "zh-CN", en: "en-US", ja: "ja-JP" };
 /** 与前端 src/features/billing/format.ts 的 formatMoney 同一规则（假结账页是服务端渲染的） */
 function formatMoneyPlain(amount: number, currency: Currency, locale: Locale): string {
   const whole = amount % MINOR[currency] === 0;
-  const home = locale === "zh" ? "CNY" : locale === "ja" ? "JPY" : "USD";
+  const home = locale === "ja" ? "JPY" : "USD";
   return new Intl.NumberFormat(TAG[locale], { style: "currency", currency, currencyDisplay: currency === home || currency === "USD" ? "narrowSymbol" : "code", minimumFractionDigits: whole ? 0 : 2, maximumFractionDigits: whole ? 0 : 2 }).format(amount / MINOR[currency]);
 }
 
@@ -137,7 +137,7 @@ export async function handlePaymentApi(req: IncomingMessage, res: ServerResponse
     if (method === "GET" && n === 1) {
       // ?currency=：升级对话框切换币种（B7）
       const c = url.searchParams.get("currency");
-      return void h.send(res, await billingOverview(ctx, locale, c === "USD" || c === "JPY" || c === "CNY" ? c : undefined)), true;
+      return void h.send(res, await billingOverview(ctx, locale, c === "USD" || c === "JPY" ? c : undefined)), true;
     }
     if (method === "POST" && a === "checkout" && n === 2) {
       const body = parse(z.object({ plan: planSchema, interval: intervalSchema, currency: currencySchema.optional() }), await h.json(req, 2000));
@@ -147,15 +147,6 @@ export async function handlePaymentApi(req: IncomingMessage, res: ServerResponse
     if (method === "POST" && a === "credits" && b === "checkout" && n === 3) {
       const body = parse(z.object({ pack: z.string().min(1).max(40) }), await h.json(req, 1000));
       h.send(res, await checkoutCredits(ctx, body, { locale, returnUrl: billingPageUrl(req) }));
-      return true;
-    }
-    if (method === "POST" && a === "offline-invoice" && n === 2) {
-      const body = parse(
-        z.object({ kind: z.enum(["subscription", "credits"]), plan: planSchema.optional(), interval: intervalSchema.optional(), pack: z.string().min(1).max(40).optional(), details: BillingDetailsSchema }),
-        await h.json(req, 10_000),
-      );
-      const inv = await createOfflineInvoice(ctx, body as never);
-      h.send(res, (await invoiceForOwner(ctx, inv.id)), 201);
       return true;
     }
     if (method === "POST" && a === "change" && n === 2) {
@@ -210,10 +201,9 @@ export async function handlePaymentApi(req: IncomingMessage, res: ServerResponse
 }
 
 /**
- * B9 上架价目时调：按这个版本建 Stripe 价格（幂等；打桩直接返回 lookup_key）。中国区不用 Stripe，直接返回空。
+ * B9 上架价目时调：按这个版本建 Stripe 价格（幂等；打桩直接返回 lookup_key）。
  */
 export async function ensureStripePrices(entry: Pick<CatalogEntry, "kind" | "key" | "version">): Promise<string[]> {
-  if (process.env.KUMI_REGION === "cn") return [];
   if (entry.kind === "plan") return stripeChannel().ensurePrices(planPriceSpecs(await planAt(entry.key as PlanId, entry.version)));
   const cat = await loadCatalog();
   const pack = cat.packs[`${entry.key}@${entry.version}`];

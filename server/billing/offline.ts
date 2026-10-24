@@ -1,8 +1,6 @@
-// 线下付款（计划 B5；设计 6.3、决定 7、8；Q7）：中国区对公转账的付款通知书、平台管理员确认到账、日本請求書的登记。
-//   - 付款通知书：收款账户（BILLING_BANK_ACCOUNT_CN / _JP）、金额、唯一识别码（= 账单编号，付款附言填它）、14 天有效；
-//     每个工作空间同时只能有一张未付的（锁工作空间行后再查，并发两张只成功一张）。
-//   - 套餐：生成后**立即开通**（pending_payment，开通前的样子存进 previous），确认到账才发本期积分；14 天没到账回到原套餐（billingTick）。
-//   - 续费（中国 MVP 不做自动续费）：到期前 7 天生成下一期付款通知书并提醒；到期没付进入逾期（past_due），14 天暂停 Kumi 模型、30 天降为免费版。
+// 线下付款（计划 B5；设计 6.3、决定 8）：平台管理员登记的线下账单（日本請求書 / 合同账单）、确认到账、线下订阅的续费与逾期。
+//   - 登记：平台管理员按外部請求書登记一张账单（收款账户 BILLING_BANK_ACCOUNT_JP、金额、识别码 = 账单编号）；确认到账时按 applies 生效。
+//   - 续费（不做自动续费）：线下订阅到期前 7 天生成下一期账单并提醒；到期没付进入逾期（past_due），14 天暂停 Kumi 模型、30 天降为免费版。
 //   - 确认到账（平台管理员）：条件更新 open → paid，然后按 applies 生效。界面在平台管理「订阅」（B9）。
 import { z } from "zod";
 import { OFFLINE_INVOICE_VALID_DAYS, OFFLINE_RENEW_NOTICE_DAYS, type BillingDetails, type Currency, type InvoiceKind, type Interval, type PlanId } from "../../shared/billing/types.ts";
@@ -11,22 +9,20 @@ import { BillingInvoices, BillingSubscriptions, Workspaces } from "../db/entitie
 import { lockTree } from "../assets/paths.ts";
 import { requirePlatformAdminFor } from "../platform-admin.ts";
 import { audit, fail, parse, transaction, type Context } from "../store.ts";
-import { creditPacks, loadCatalog, planAt } from "./catalog.ts";
+import { loadCatalog, planAt } from "./catalog.ts";
 import { billingNow } from "./clock.ts";
 import { grantCredits } from "./credits.ts";
 import { insertInvoice, invoiceView, parseJson, type InvoiceApplies, type InvoiceLine, type InvoiceRow, type InvoiceView } from "./invoices.ts";
-import { notifyBillingOwners, previousOf, requireBillingOwner, systemCtx, transitionSubscription, updateSubscription, type PreviousState } from "./lifecycle.ts";
-import { billingRegion } from "./region.ts";
+import { notifyBillingOwners, requireBillingOwner, systemCtx, transitionSubscription, updateSubscription } from "./lifecycle.ts";
 import { addInterval } from "./stripe-keys.ts";
-import { editorCount, invalidateEntitlements, planOfRow, subscriptionOf, type SubscriptionRow } from "./subscriptions.ts";
+import { invalidateEntitlements, planOfRow, subscriptionOf, type SubscriptionRow } from "./subscriptions.ts";
 
 const DAY_MS = 86_400_000;
-const SELF_SERVE: PlanId[] = ["starter", "pro"];
 
 /** 收款账户（环境变量 JSON：{ name 户名, bank 开户行, account 账号, branch? 支店 / 支行, type? 口座種別 }）；没配时 null（界面写「请联系我们获取收款账户」） */
 export type Payee = { name: string; bank: string; account: string; branch?: string; type?: string };
 export function payeeFor(currency: Currency): Payee | null {
-  const raw = currency === "CNY" ? process.env.BILLING_BANK_ACCOUNT_CN : currency === "JPY" ? process.env.BILLING_BANK_ACCOUNT_JP : undefined;
+  const raw = currency === "JPY" ? process.env.BILLING_BANK_ACCOUNT_JP : undefined;
   const v = parseJson<Partial<Payee> | null>(raw, null);
   return v && v.name && v.account ? { name: String(v.name), bank: String(v.bank ?? ""), account: String(v.account), ...(v.branch ? { branch: String(v.branch) } : {}), ...(v.type ? { type: String(v.type) } : {}) } : null;
 }
@@ -59,81 +55,6 @@ async function subscriptionCharge(plan: PlanId, interval: "month" | "year", curr
 /** 工作空间未付的线下账单 */
 const openOffline = (workspaceId: string) => repo(BillingInvoices).findOneBy({ workspaceId, channel: "offline", status: "open" });
 
-/**
- * 生成付款通知书（所有者；只在中国区）。kind = subscription：立即开通套餐（pending_payment），到账后发本期积分；
- * 当前已是同一套餐、同一周期的线下订阅时是提前续费（不改订阅）。kind = credits：到账后发积分包。已有未付的 → 409。
- */
-export async function createOfflineInvoice(ctx: Context, r: { kind: InvoiceKind; plan?: PlanId; interval?: Interval; pack?: string; details: BillingDetails }): Promise<InvoiceRow> {
-  requireBillingOwner(ctx);
-  if (billingRegion() !== "cn") fail(400, "对公转账只在中国区提供：请用银行卡付款");
-  const details = parse(BillingDetailsSchema, r.details) as BillingDetails;
-  const now = billingNow();
-  const currency: Currency = "CNY";
-  // 金额先在事务外算好（读价目）；事务里锁工作空间行、查「未付的」、写账单与订阅
-  let charge: Awaited<ReturnType<typeof subscriptionCharge>> | null = null;
-  let packApplies: Extract<InvoiceApplies, { type: "credits" }> | null = null;
-  let packPrice = 0;
-  if (r.kind === "subscription") {
-    if (!r.plan || !SELF_SERVE.includes(r.plan)) fail(400, "这个套餐不能自助购买：企业版请联系我们");
-    if (r.interval !== "month" && r.interval !== "year") fail(400, "付款周期只能是按月或按年");
-    charge = await subscriptionCharge(r.plan!, r.interval as "month" | "year", currency, await editorCount(ctx.workspaceId));
-  } else if (r.kind === "credits") {
-    const sub = await subscriptionOf(ctx.workspaceId);
-    if (planOfRow(sub) === "free") fail(402, "免费版不能购买积分：请先升级套餐", undefined, { code: "plan_required", details: { current: "free", plan: "starter" } });
-    const pack = (await creditPacks(currency)).find((p) => p.id === r.pack);
-    if (!pack) fail(400, "没有这个积分包，请刷新后重试");
-    packApplies = { type: "credits", pack: pack!.id, version: pack!.version, credits: pack!.credits, validDays: pack!.validDays };
-    packPrice = pack!.prices[currency]!;
-  } else fail(400, "付款通知书只能用来购买套餐或积分");
-
-  const inv = await transaction(async () => {
-    await lockTree(ctx.workspaceId);
-    if (await openOffline(ctx.workspaceId)) fail(409, "已经有一张未付的付款通知书：请先完成付款，或等它过期后再生成");
-    const sub = await subscriptionOf(ctx.workspaceId);
-    if (!sub.id) fail(409, "这个工作空间还没有订阅记录，请刷新后重试");
-    if (sub.channel === "stripe" && ["active", "past_due", "canceled"].includes(sub.status)) fail(409, "当前订阅用银行卡付款：请在「套餐与账单」里更改");
-    const dueAt = now + OFFLINE_INVOICE_VALID_DAYS * DAY_MS;
-    if (packApplies) {
-      const inv = await insertInvoice({ workspaceId: ctx.workspaceId, kind: "credits", channel: "offline", status: "open", currency, subtotal: packPrice, tax: 0, lines: [{ kind: "pack", pack: packApplies.pack, credits: packApplies.credits, quantity: 1, unitAmount: packPrice, amount: packPrice }], applies: packApplies, reference: true, dueAt, details, createdBy: ctx.userId, at: now });
-      await updateSubscription(sub, { billingDetails: JSON.stringify(details) }, now);
-      return inv;
-    }
-    const c = charge!;
-    const plan = r.plan!;
-    const interval = r.interval as "month" | "year";
-    const renewal = sub.channel === "offline" && sub.status === "active" && sub.plan === plan && sub.interval === interval && !!sub.periodEnd;
-    const periodStart = renewal ? Number(sub.periodEnd) : now;
-    const applies: SubApplies = { type: "subscription", plan, interval, planVersion: c.version, price: c.price, seats: c.seats, periodStart, periodEnd: addInterval(periodStart, interval), renewal };
-    const inv = await insertInvoice({ workspaceId: ctx.workspaceId, kind: "subscription", channel: "offline", status: "open", currency, subtotal: c.amount, tax: 0, lines: c.lines, applies, reference: true, dueAt, details, createdBy: ctx.userId, at: now });
-    const patch: Partial<SubscriptionRow> = { billingDetails: JSON.stringify(details) };
-    if (!renewal)
-      Object.assign(patch, {
-        plan,
-        planVersion: c.version,
-        status: "pending_payment",
-        interval,
-        currency,
-        seats: c.seats,
-        price: JSON.stringify(c.price),
-        periodStart: applies.periodStart,
-        periodEnd: applies.periodEnd,
-        trialEndsAt: null,
-        cancelAt: null,
-        scheduled: null,
-        previous: JSON.stringify(previousOf(sub)),
-        channel: "offline",
-        subscriptionRef: null,
-        paymentMethod: null,
-        pastDueSince: null,
-      } satisfies Partial<SubscriptionRow>);
-    if (!(await updateSubscription(sub, patch, now))) fail(409, "订阅刚刚有变化，请刷新后重试");
-    return inv;
-  });
-  invalidateEntitlements(ctx.workspaceId);
-  await audit(ctx, "billing.invoice.create", inv.id, { number: inv.number, kind: inv.kind, total: Number(inv.total), currency, channel: "offline" });
-  return inv;
-}
-
 /** GET /api/billing/invoices/:id（所有者）：付款通知书可打印页的数据（账单 + 收款账户 + 開票信息 + 日本的登録番号） */
 export async function invoiceForOwner(ctx: Context, invoiceId: string): Promise<{ invoice: InvoiceView; payee: Payee | null; details: BillingDetails | null; workspaceName: string; jpRegistrationNo: string | null }> {
   requireBillingOwner(ctx);
@@ -151,11 +72,10 @@ export async function invoiceForOwner(ctx: Context, invoiceId: string): Promise<
   };
 }
 
-/** 订阅类账单到账后生效：周期、状态 active、清 previous / pastDueSince；返回要补发本期积分的数量（积分，0 = 不补） */
+/** 订阅类账单到账后生效：周期、状态 active、清 pastDueSince；返回要补发本期积分的数量（积分，0 = 不补） */
 async function applySubscriptionPaid(sub: SubscriptionRow, a: SubApplies, paidAt: number, currency: Currency): Promise<number> {
   const def = await planAt(a.plan, a.planVersion).catch(() => planAt(a.plan));
   const monthly = def.entitlements.monthlyCredits ?? 0;
-  const stillPending = sub.status === "pending_payment" && sub.plan === a.plan;
   // 续费：周期推进到这一期；逾期中（这一期已经开始了）付款时补发本期积分（逾期期间本期积分为 0）
   if (a.renewal && sub.channel === "offline" && sub.plan === a.plan) {
     const late = paidAt >= a.periodStart;
@@ -164,27 +84,24 @@ async function applySubscriptionPaid(sub: SubscriptionRow, a: SubApplies, paidAt
     if (!ok) fail(409, "订阅刚刚有变化，请重试");
     return late && sub.status === "past_due" ? monthly : 0;
   }
-  // 新开通 / 升级：pending_payment → active；已经回退了（14 天后才到账）也照样开通，周期从到账时算
-  const patch: Partial<SubscriptionRow> = stillPending
-    ? { status: "active", previous: null, pastDueSince: null }
-    : {
-        plan: a.plan,
-        planVersion: def.version,
-        status: "active",
-        interval: a.interval,
-        currency,
-        seats: a.seats,
-        price: a.price ? JSON.stringify(a.price) : null,
-        periodStart: paidAt,
-        periodEnd: addInterval(paidAt, a.interval),
-        trialEndsAt: null,
-        cancelAt: null,
-        scheduled: null,
-        previous: null,
-        channel: "offline",
-        subscriptionRef: null,
-        pastDueSince: null,
-      };
+  // 新开通 / 升级：周期从到账时算
+  const patch: Partial<SubscriptionRow> = {
+    plan: a.plan,
+    planVersion: def.version,
+    status: "active",
+    interval: a.interval,
+    currency,
+    seats: a.seats,
+    price: a.price ? JSON.stringify(a.price) : null,
+    periodStart: paidAt,
+    periodEnd: addInterval(paidAt, a.interval),
+    trialEndsAt: null,
+    cancelAt: null,
+    scheduled: null,
+    channel: "offline",
+    subscriptionRef: null,
+    pastDueSince: null,
+  };
   if (!(await updateSubscription(sub, patch, paidAt))) fail(409, "订阅刚刚有变化，请重试");
   return monthly;
 }
@@ -227,7 +144,7 @@ export async function markInvoicePaid(admin: Context, invoiceId: string, o: { pa
 }
 
 export const ManualInvoiceSchema = z.object({
-  currency: z.enum(["CNY", "JPY", "USD"]),
+  currency: z.enum(["JPY", "USD"]),
   subtotal: z.number().int().min(0),
   tax: z.number().int().min(0).default(0),
   /** 外部会计软件里的請求書编号 */
@@ -285,32 +202,6 @@ export async function registerManualInvoice(admin: Context, workspaceId: string,
 }
 
 // ---------------------------------------------------------------- billingTick 的线下步骤
-
-/** pending_payment 超过 14 天没到账：账单作废、订阅回到开通前（条件更新：只在仍是 pending_payment 时） */
-export async function revertExpiredPending(now: number): Promise<number> {
-  const due = await repo(BillingInvoices).find({ where: { channel: "offline", status: "open" }, take: 1000 });
-  let n = 0;
-  for (const inv of due) {
-    if (inv.dueAt == null || Number(inv.dueAt) > now) continue;
-    const applies = parseJson<InvoiceApplies>(inv.applies, { type: "none" });
-    // 续费账单不在这里作废：到期没付由逾期步骤处理（付款通知书一直有效到降为免费版）
-    if (applies.type === "subscription" && applies.renewal) continue;
-    if (inv.kind === "manual") continue;
-    const voided = await repo(BillingInvoices).update({ id: inv.id, status: "open" }, { status: "void", note: "14 天未到账，自动作废", updatedAt: now });
-    if (!voided.affected) continue;
-    n++;
-    await audit(systemCtx(inv.workspaceId), "billing.invoice.void", inv.id, { number: inv.number, reason: "expired" });
-    if (applies.type !== "subscription") continue;
-    const sub = await repo(BillingSubscriptions).findOneBy({ workspaceId: inv.workspaceId });
-    const prev = parseJson<PreviousState | null>(sub?.previous ?? null, null);
-    if (!sub || sub.status !== "pending_payment" || !prev) continue;
-    if (await transitionSubscription(sub, "pending_payment", { ...prev, previous: null }, now)) {
-      await audit(systemCtx(inv.workspaceId), "billing.plan.change", inv.workspaceId, { from: sub.plan, to: prev.plan, reason: "offline_unpaid" });
-      await notifyBillingOwners(inv.workspaceId, "invoice_overdue", { number: inv.number, reverted: true });
-    }
-  }
-  return n;
-}
 
 /** 到期前 7 天生成下一期付款通知书并提醒（线下订阅，未取消、还没有未付的通知书）；逾期中的没有通知书时也补一张 */
 export async function offlineRenewals(now: number): Promise<number> {

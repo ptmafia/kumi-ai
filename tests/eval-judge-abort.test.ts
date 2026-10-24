@@ -156,7 +156,6 @@ test("meteredStream 旧路径（连接不在工作空间 Models 里）：调用�
 });
 
 test("Kumi 模型的上游流：调用方中止后连接断开", async () => {
-  process.env.KUMI_REGION = "cn";
   process.env.KUMI_MODEL_KEY_DEEPSEEK = "sk-test-deepseek";
   _setUpstreamBaseUrlForTests("deepseek", origin + "/v1");
   try {
@@ -171,7 +170,6 @@ test("Kumi 模型的上游流：调用方中止后连接断开", async () => {
     assert.equal(hits.length - before, 1);
     await assertReleased(hits.at(-1), abortedAt, "Kumi 模型");
   } finally {
-    delete process.env.KUMI_REGION;
     delete process.env.KUMI_MODEL_KEY_DEEPSEEK;
   }
 });

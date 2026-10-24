@@ -33,7 +33,7 @@ import { CREDITS_REFERENCE, CREDITS_REFERENCE_FREE } from "./billingCopy";
 import { OfflineInvoiceView } from "./OfflineInvoiceView";
 import { BillingDetailsForm, UpgradeDialog, type UpgradeTab } from "./UpgradeDialog";
 
-/** 等待到账 / 逾期时那张未付的付款通知书（最近的一张） */
+/** 逾期时那张未付的付款通知书（最近的一张） */
 export const openOfflineInvoice = (o: BillingOverview): InvoiceView | null => o.invoices.find((i) => i.channel === "offline" && i.status === "open") ?? null;
 
 /** 「Visa •••• 4242」；没有卡品牌时写「银行卡」 */
@@ -85,7 +85,7 @@ export function BillingSections({ overview, now = Date.now(), h, detailsEditor }
   const unlimitedCredits = internal || sub.entitlements.monthlyCredits === null;
   const seatLimit = sub.entitlements.editorSeatsIncluded === null ? null : Math.max(sub.entitlements.editorSeatsIncluded, sub.seats);
   const card4 = sub.paymentMethod && "last4" in sub.paymentMethod ? sub.paymentMethod : null;
-  const bank = overview.payment === "bank_transfer" || (sub.paymentMethod && "kind" in sub.paymentMethod);
+  const bank = sub.paymentMethod && "kind" in sub.paymentMethod;
   const details = sub.billingDetails;
   const fmtCredits = (n: number) => n.toLocaleString(l === "zh" ? "zh-CN" : l === "ja" ? "ja-JP" : "en-US");
   // 没带 trial 的旧数据：试用中按加购那一档都是试用积分算
@@ -120,8 +120,8 @@ export function BillingSections({ overview, now = Date.now(), h, detailsEditor }
         <div className="flex flex-col gap-1">
           <p className="m-0 flex flex-wrap items-center gap-2 font-serif text-title-sm font-semibold text-ink" data-billing-plan-title>
             {card.title}
-            {card.tone !== "neutral" && card.tone !== "ok" && (
-              <StatusPill tone={card.tone}>{sub.status === "past_due" ? t("付款逾期") : sub.status === "canceled" ? t("已取消") : t(BILLING_TERMS.awaitingPayment)}</StatusPill>
+            {card.tone !== "neutral" && card.tone !== "ok" && (sub.status === "past_due" || sub.status === "canceled") && (
+              <StatusPill tone={card.tone}>{sub.status === "past_due" ? t("付款逾期") : t("已取消")}</StatusPill>
             )}
           </p>
           <p className="m-0 text-ui text-ink-2" data-billing-plan-line>
@@ -512,7 +512,7 @@ export function BillingPage() {
             detailsEditor={
               editing ? (
                 <div className="flex flex-col gap-3 border-t border-divider pt-3">
-                  <BillingDetailsForm id="billing-details-edit" initial={overview.subscription.billingDetails} requireTaxId={overview.payment === "bank_transfer"} onSubmit={saveDetails} />
+                  <BillingDetailsForm id="billing-details-edit" initial={overview.subscription.billingDetails} onSubmit={saveDetails} />
                   <div className="flex justify-end gap-2">
                     <Button variant="secondary" size="sm" disabled={busy === "details"} onClick={() => setEditing(false)}>
                       {t("取消")}

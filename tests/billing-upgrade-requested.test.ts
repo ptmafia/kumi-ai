@@ -30,8 +30,8 @@ before(async () => {
   for (const u of ["u_up_owner", "u_up_owner2", "u_up_ed1", "u_up_ed2"]) await insertRow("auth_sessions", { token: sha(`tok_${u}`), userId: u, expiresAt: Date.now() + 3600_000 });
   // 免费版：不含评估 → 发起评估 402 plan_required（feature = evals）
   await insertRow("billing_subscriptions", {
-    id: "bsub_upreq", workspaceId: WS, plan: "free", planVersion: "2026-10", status: "active", interval: "none", currency: "CNY", region: "global", seats: 0,
-    price: null, overrides: null, periodStart: T0, periodEnd: null, trialEndsAt: null, cancelAt: null, scheduled: null, previous: null, channel: "none",
+    id: "bsub_upreq", workspaceId: WS, plan: "free", planVersion: "2026-10", status: "active", interval: "none", currency: "USD", seats: 0,
+    price: null, overrides: null, periodStart: T0, periodEnd: null, trialEndsAt: null, cancelAt: null, scheduled: null, channel: "none",
     customerRef: null, subscriptionRef: null, paymentMethod: null, billingDetails: null, pastDueSince: null, freeMailTrial: 0, createdAt: T0, updatedAt: T0,
   });
 });
@@ -103,7 +103,6 @@ test("换一个原因照发；API Key 与所有者不发；并发两次只发一
 });
 
 test("升级对话框切换币种：GET /billing?currency=JPY 按日元给价格；不在可选范围的忽略；salesEmail 来自 BILLING_SALES_EMAIL", async () => {
-  delete process.env.KUMI_REGION;
   process.env.BILLING_SALES_EMAIL = "sales@example.com";
   const get = async (q: string) =>
     (await (await fetch(base + "/api/billing" + q, { headers: { cookie: "kumi_session=tok_u_up_owner", "x-workspace-id": WS, origin: base } })).json()) as {
@@ -120,7 +119,7 @@ test("升级对话框切换币种：GET /billing?currency=JPY 按日元给价格
     assert.equal(jpy.salesEmail, "sales@example.com");
     const usd = await get("?currency=USD");
     assert.equal(usd.plans.find((p) => p.id === "starter")?.prices.month?.base, 15_900);
-    assert.notEqual((await get("?currency=CNY")).currency, "CNY", "global 不能选人民币");
+    assert.notEqual((await get("?currency=EUR")).currency, "EUR", "不支持的币种忽略");
   } finally {
     delete process.env.BILLING_SALES_EMAIL;
   }

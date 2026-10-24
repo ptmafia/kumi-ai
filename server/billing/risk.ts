@@ -10,7 +10,7 @@
 // 卡指纹从拒付对象的 payment_method_details.card.fingerprint 取；取不到时用这个工作空间绑过的卡。
 //
 // 对账（billingTick 的 reconcile 步骤，设计 6.6）：Σ credit_ledger.delta = 余额（included + purchased）、Σ usage_events.credits =
-// −Σ 流水里的 usage、未作废的加购批次剩余之和 = purchased、已付的积分包账单都发了积分、已付的订阅账单对应的订阅不再「等待到账」。
+// −Σ 流水里的 usage、未作废的加购批次剩余之和 = purchased、已付的积分包账单都发了积分。
 // 不一致只告警（审计 billing.reconcile + 通知平台管理员），不自动改数；同一处不一致只报一次（idempotency 表认领）。
 import { createHash } from "node:crypto";
 import { In, IsNull, Like, Not } from "typeorm";
@@ -63,7 +63,6 @@ const CHECK_TEXT: Record<string, string> = {
   usage_ledger: msg("用量与扣减"),
   grants_purchased: msg("加购批次与加购余额"),
   invoice_credits: msg("已付积分包账单与发放"),
-  invoice_subscription: msg("已付订阅账单与订阅状态"),
 };
 const localeOf = (l: string | null | undefined): Locale => ((LOCALES as readonly string[]).includes(String(l)) ? (l as Locale) : "zh");
 
@@ -199,7 +198,7 @@ export async function handleCardBound(workspaceId: string, fingerprint: string):
 
 // ---------------------------------------------------------------- 对账
 
-export type ReconcileCheck = "ledger_balance" | "usage_ledger" | "grants_purchased" | "invoice_credits" | "invoice_subscription";
+export type ReconcileCheck = "ledger_balance" | "usage_ledger" | "grants_purchased" | "invoice_credits";
 export type ReconcileProblem = { workspaceId: string; check: ReconcileCheck; expected: number; actual: number; ref?: string };
 
 const num = (v: unknown) => Number(v ?? 0) || 0;
@@ -237,17 +236,6 @@ export async function reconcile(): Promise<ReconcileProblem[]> {
   if (paidPacks.length) {
     const granted = new Set((await repo(CreditGrants).find({ where: { invoiceId: In(paidPacks.map((i) => i.id)) }, select: { id: true, invoiceId: true } })).map((g) => g.invoiceId));
     for (const i of paidPacks) if (!granted.has(i.id)) out.push({ workspaceId: i.workspaceId, check: "invoice_credits", expected: 1, actual: 0, ref: i.number });
-  }
-  // 已付的线下订阅账单：订阅不应还停在「等待到账」
-  const pending = await repo(BillingSubscriptions).find({ where: { status: "pending_payment" }, select: { id: true, workspaceId: true } });
-  if (pending.length) {
-    const paid = await repo(BillingInvoices).find({ where: { workspaceId: In(pending.map((s) => s.workspaceId)), kind: "subscription", channel: "offline", status: "paid" }, select: { id: true, workspaceId: true, number: true, paidAt: true, updatedAt: true } });
-    const subs = new Map((await repo(BillingSubscriptions).find({ where: { id: In(pending.map((s) => s.id)) }, select: { id: true, workspaceId: true, updatedAt: true } })).map((s) => [s.workspaceId, s]));
-    for (const i of paid) {
-      const s = subs.get(i.workspaceId);
-      // 订阅在这张账单付款之后又开了新的付款通知书（又进了 pending_payment）是正常的
-      if (s && num(s.updatedAt) <= num(i.updatedAt)) out.push({ workspaceId: i.workspaceId, check: "invoice_subscription", expected: 1, actual: 0, ref: i.number });
-    }
   }
   return out;
 }

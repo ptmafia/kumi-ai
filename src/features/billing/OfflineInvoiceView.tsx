@@ -37,7 +37,7 @@ export function offlineInvoiceText(d: OfflineInvoice): string {
 
 /**
  * 付款通知书（设计 6.3；计划 B7）：收款户名、开户行、账号、金额、识别码、有效期，「复制」「打印」。
- * 对公转账时附言填识别码；到账后由平台确认，本期积分随即发放。打印样式只印这一块（@media print）。
+ * 转账时附言填识别码；到账后由平台确认，本期积分随即发放。打印样式只印这一块（@media print）。
  */
 export function OfflineInvoiceView({ data, className }: { data: OfflineInvoice; className?: string }) {
   const inv = data.invoice;
@@ -78,7 +78,7 @@ export function OfflineInvoiceView({ data, className }: { data: OfflineInvoice; 
       </dl>
       <p className="m-0 text-caption text-ink-3">
         {inv.applies.type === "subscription"
-          ? t("转账时请在附言里填写识别码。到账后（通常 1–3 个工作日）由我们确认，本期积分随即发放；付款截止日前没有到账，会回到生成这张通知书之前的套餐（例如试用或免费版）。")
+          ? t("转账时请在附言里填写识别码。到账后（通常 1–3 个工作日）由我们确认，本期积分随即发放。")
           : t("转账时请在附言里填写识别码。到账后（通常 1–3 个工作日）由我们确认，积分随即到账。")}
       </p>
       <div data-offline-invoice-actions className="flex flex-wrap gap-2">

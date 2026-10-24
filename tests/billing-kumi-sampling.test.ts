@@ -10,7 +10,6 @@
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
 for (const k of Object.keys(process.env)) if (k.startsWith("KUMI_MODEL_KEY_")) delete process.env[k];
-delete process.env.KUMI_REGION;
 process.env.KUMI_MODEL_KEY_DEEPSEEK = "sk-platform-deepseek-sampling-01";
 process.env.KUMI_MODEL_KEY_ANTHROPIC = "platform-anthropic-sampling-02";
 import test, { after } from "node:test";

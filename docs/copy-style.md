@@ -171,8 +171,8 @@
 | 账单 | 账单（列表；单张也叫账单，不写「订单」） | Invoices | 請求書 |
 | 开票信息 | 开票信息（抬头、税号……；不写「发票抬头信息」） | Billing details | 請求先情報 |
 | 对公转账 | 对公转账（参照 Slack） | Bank transfer | 銀行振込 |
-| 付款通知书 | 付款通知书（对公转账的收款账户、金额、识别码、有效期；参照 Stripe bank transfer instructions） | Payment instructions | お振込のご案内 |
-| 等待到账 / 确认到账 | 等待到账（订阅状态）/ 确认到账（平台管理员的操作；参照 Stripe "Awaiting payment"、"Mark as paid"） | Awaiting payment / Mark as paid | 入金待ち / 入金済みにする |
+| 付款通知书 | 付款通知书（线下账单的收款账户、金额、识别码、有效期；参照 Stripe bank transfer instructions） | Payment instructions | お振込のご案内 |
+| 确认到账 | 确认到账（平台管理员的操作；参照 Stripe "Mark as paid"） | Mark as paid | 入金済みにする |
 | 发放积分 / 扣回积分 | 发放积分 / 扣回积分（平台管理员；参照 Stripe credit grants） | Grant credits / Revoke credits | クレジットを付与 / クレジットを取り消す |
 | Kumi 模型 | Kumi 模型（说明行「由 Kumi 提供，用积分计费，不用填 API Key」；不写「托管模型」「平台模型」） | Kumi models | Kumi モデル |
 | 自带 API Key | 自带 API Key（行业通称 BYOK；用量表里一行「自带 API Key（不扣积分）」） | Your own API key | 独自の API キー |

@@ -2,7 +2,7 @@
  * 计费 B5 订阅与支付（Stripe 打桩）：没配 STRIPE_SECRET_KEY 时结账走 Kumi 的假结账页，「支付成功」后按 Stripe 的格式自签 webhook，
  * 与真 Stripe 走同一个处理函数。覆盖：入门版月付结账全流程（订阅、周期、价格快照、席位、账单镜像、积分）、支付失败不开通、
  * webhook 重放与乱序、签名错误、升级（立即补积分）、降级（期末生效）、取消与恢复、席位预览与加席位、续费失败 → 逾期 → 30 天降为免费版、
- * 积分包、中国区不走 Stripe、live 密钥启动检查、非所有者、转让所有者的席位检查。时钟可注入（server/billing/clock.ts）。三库同一套断言。
+ * 积分包、live 密钥启动检查、非所有者、转让所有者的席位检查。时钟可注入（server/billing/clock.ts）。三库同一套断言。
  */
 import { after, before, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
@@ -24,7 +24,6 @@ let NOW = Date.UTC(2026, 9, 11, 3, 0, 0);
 before(async () => {
   delete process.env.STRIPE_SECRET_KEY;
   delete process.env.STRIPE_WEBHOOK_SECRET;
-  delete process.env.KUMI_REGION;
   await setupTestDb("billing-stripe-fake");
   const { handleApi } = await import("../server/api.ts");
   app = createServer((req, res) => void handleApi(req, res));
@@ -54,8 +53,8 @@ async function freeWorkspace(): Promise<W> {
   const n = ++seq;
   const { ctx } = await seedWorkspace({ workspaceId: `ws_sf_${n}`, userId: `u_sf_${n}`, name: `空间${n}` });
   await insertRow("billing_subscriptions", {
-    id: `bsub_sf_${n}`, workspaceId: ctx.workspaceId, plan: "free", planVersion: "2026-10", status: "active", interval: "none", currency: "USD", region: "global", seats: 1,
-    price: null, overrides: null, periodStart: NOW, periodEnd: null, trialEndsAt: null, cancelAt: null, scheduled: null, previous: null, channel: "none", customerRef: null,
+    id: `bsub_sf_${n}`, workspaceId: ctx.workspaceId, plan: "free", planVersion: "2026-10", status: "active", interval: "none", currency: "USD", seats: 1,
+    price: null, overrides: null, periodStart: NOW, periodEnd: null, trialEndsAt: null, cancelAt: null, scheduled: null, channel: "none", customerRef: null,
     subscriptionRef: null, paymentMethod: null, billingDetails: null, pastDueSince: null, freeMailTrial: 0, createdAt: NOW, updatedAt: NOW,
   });
   await insertRow("credit_balances", {
@@ -360,15 +359,8 @@ test("积分包：一次性付款、发放 12 个月有效的加购积分（重�
   assert.ok(await findRow("audit", { workspaceId: w.ws, action: "billing.credits.purchase" }));
 });
 
-test("中国区不走 Stripe；非所有者看不到金额；Portal；sk_live_ 在非生产启动报错", async () => {
+test("非所有者看不到金额；Portal；sk_live_ 在非生产启动报错", async () => {
   const w = await freeWorkspace();
-  process.env.KUMI_REGION = "cn";
-  try {
-    const r = await call(w, "/billing/checkout", "POST", { plan: "starter", interval: "month" });
-    assert.equal(r.status, 400);
-  } finally {
-    delete process.env.KUMI_REGION;
-  }
   const { addMember } = await import("./helpers/apps.ts");
   await addMember(w.ws, `${w.ws}_ed`, "editor");
   await insertRow("auth_sessions", { token: sha(`tok_${w.ws}_ed`), userId: `${w.ws}_ed`, expiresAt: Date.now() + 3600_000 });
@@ -417,7 +409,6 @@ test("通知：订阅与支付的五种事件各一句话，点开去「套餐�
   assert.equal(notificationText(n("payment_failed")), "续费扣款没有成功，请更新付款方式");
   assert.equal(notificationText(n("renewal_due")), "下一期的付款通知书已生成，请在到期前完成对公转账");
   assert.equal(notificationText(n("invoice_overdue")), "套餐已到期但还没有收到付款，请尽快完成付款");
-  assert.equal(notificationText(n("invoice_overdue", { reverted: true })), "付款通知书 14 天未到账，已回到原来的套餐");
   assert.equal(notificationText(n("payment_received")), "已确认收到付款");
   assert.equal(notificationText(n("downgraded")), "工作空间已改为免费版，数据都还在");
   assert.deepEqual(notificationTarget(n("payment_failed")), { name: "settings", tab: "billing" });

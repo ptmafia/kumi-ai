@@ -10,7 +10,6 @@
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
 for (const k of Object.keys(process.env)) if (k.startsWith("KUMI_MODEL_KEY_")) delete process.env[k];
-delete process.env.KUMI_REGION;
 delete process.env.KUMI_JEV_PICK;
 process.env.KUMI_DECIDE_INTENT = "off";
 process.env.KUMI_DECIDE_ROUTE = "off";

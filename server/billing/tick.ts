@@ -11,7 +11,7 @@ import { PAST_DUE_DOWNGRADE_DAYS } from "../../shared/billing/types.ts";
 import { stripeChannel } from "./channels/index.ts";
 import { fakeStripeRenewals } from "./channels/stripe-fake.ts";
 import { toFree } from "./lifecycle.ts";
-import { offlineOverdue, offlineRenewals, revertExpiredPending } from "./offline.ts";
+import { offlineOverdue, offlineRenewals } from "./offline.ts";
 import { stripeMode } from "./stripe-config.ts";
 
 export const BILLING_JOB = "billing_tick";
@@ -58,9 +58,6 @@ export function startBillingTick(): () => void {
 
 /** 打桩模式：「Stripe 那边」的续费（推进周期、扣款成功 / 失败、期末取消），事件经 webhook 落库 */
 registerBillingStep("stripe_fake", async (now) => (stripeMode() === "fake" ? fakeStripeRenewals(now) : 0));
-
-/** 付款通知书 14 天没到账：回到原套餐 */
-registerBillingStep("offline_pending", revertExpiredPending);
 
 /** 线下订阅到期前 7 天生成下一期付款通知书并提醒 */
 registerBillingStep("offline_renew", offlineRenewals);

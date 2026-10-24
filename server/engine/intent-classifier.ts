@@ -4,7 +4,7 @@
 // 模型：Jev（TypeSafe System One，经 OpenRouter 的 /systemone；只回答带概率的 choice / bool / score，不生成文字，按输入 tokens 计价）。
 //   KUMI_JEV_MODEL 可改，默认 typesafe/jev-1.14（评估用的版本；~typesafe/jev-latest 跟最新版，换版本前应重跑 eval-a-ontology.ts）。
 // Key 从哪来（谁也没有时 status = unavailable，调用方交给主模型）：
-//   1. 平台托管（优先）：global 区配了 KUMI_MODEL_KEY_OPENROUTER，且这个工作空间现在能用 Kumi 模型（canStart：没暂停、没逾期、还有积分）。
+//   1. 平台托管（优先）：配了 KUMI_MODEL_KEY_OPENROUTER，且这个工作空间现在能用 Kumi 模型（canStart：没暂停、没逾期、还有积分）。
 //      Key 只在 kumi-catalog.ts 的 kumiClassify 里现取（与 Kumi 模型同一条例外）；按目录价折积分扣（managed）。
 //   2. 这次运行用的模型连接本身是 OpenRouter：用它的 Key（服务端进程内解密，只在这次调用的闭包里）；计量照记、不扣积分（自带 Key）。
 //   3. 工作空间里发起人看得到的其他 OpenRouter 连接（按建立先后取第一个），同 2。

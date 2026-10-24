@@ -14,8 +14,10 @@ after(async () => {
 const { getDataSource, repo, isUniqueViolation } = await import("../server/db/data-source.ts");
 const E = await import("../server/db/entities.ts");
 const { Billing1758000050000, BILLING_TABLES } = await import("../server/db/migrations/1758000050000-Billing.ts");
-// 之后的迁移给 usage_events 加了幂等键列（1758000059050）：这里退回再重建计费表后跟着补上，实体才对得上
+// 之后的迁移给 usage_events 加了幂等键列（1758000059050）、删了 billing_subscriptions 的 region / previous（1758000077500）：
+// 这里退回再重建计费表后跟着补上，实体才对得上
 const { UsageMeterKey1758000059050 } = await import("../server/db/migrations/1758000059050-UsageMeterKey.ts");
+const { BillingGlobalOnly1758000077500 } = await import("../server/db/migrations/1758000077500-BillingGlobalOnly.ts");
 const t0 = 1_760_000_000_000;
 
 const rejectsUnique = async (p: Promise<unknown>, label: string) => {
@@ -46,18 +48,19 @@ const hasColumn = (t: string, c: string) =>
   );
 
 const sub = (o: Record<string, unknown>) => ({
-  plan: "pro", planVersion: "2026-10", status: "active", interval: "month", currency: "CNY", region: "cn", seats: 5,
-  price: null, overrides: null, periodStart: t0, periodEnd: t0 + 30 * 86_400_000, trialEndsAt: null, cancelAt: null, scheduled: null, previous: null,
+  plan: "pro", planVersion: "2026-10", status: "active", interval: "month", currency: "JPY", seats: 5,
+  price: null, overrides: null, periodStart: t0, periodEnd: t0 + 30 * 86_400_000, trialEndsAt: null, cancelAt: null, scheduled: null,
   channel: "offline", customerRef: null, subscriptionRef: null, paymentMethod: null, billingDetails: null, pastDueSince: null, freeMailTrial: 0,
   createdAt: t0, updatedAt: t0, ...o,
 });
 
-test("9 张表都建好了；runs 有三列新列，users 有 emailVerifiedAt", async () => {
+test("9 张表都建好了；runs 有三列新列，users 有 emailVerifiedAt；billing_subscriptions 没有 region / previous", async () => {
   assert.deepEqual([...BILLING_TABLES].sort(), ["billing_catalog", "billing_invoices", "billing_subscriptions", "credit_balances", "credit_grants", "credit_ledger", "model_prices", "trial_claims", "usage_events"]);
   await withRunner(async (q) => {
     for (const t of BILLING_TABLES) assert.ok(await q.hasTable(t), `缺表 ${t}`);
   });
   for (const c of ["cacheReadTokens", "cacheWriteTokens", "credits"]) assert.ok(await hasColumn("runs", c), `runs 缺列 ${c}`);
+  for (const c of ["region", "previous"]) assert.equal(await hasColumn("billing_subscriptions", c), false, `billing_subscriptions.${c} 已由 1758000077500-BillingGlobalOnly 删除`);
   assert.ok(await hasColumn("users", "emailVerifiedAt"));
 });
 
@@ -72,6 +75,7 @@ test("已有工作空间：迁移给每个补一行 internal 订阅与一行余�
   await withRunner((q) => new Billing1758000050000().up(q));
   await withRunner((q) => new Billing1758000050000().up(q)); // 再来一次：幂等
   await withRunner((q) => new UsageMeterKey1758000059050().up(q));
+  await withRunner((q) => new BillingGlobalOnly1758000077500().up(q));
   for (const ws of ["ws_bm_a", "ws_bm_b"]) {
     const subs = await repo(E.BillingSubscriptions).find({ where: { workspaceId: ws } });
     assert.equal(subs.length, 1, `${ws} 一行订阅`);
@@ -112,7 +116,7 @@ test("billing_subscriptions：每个工作空间一行（唯一）；保留字�
   await r.insert(sub({ id: "bs_1", workspaceId: "ws_bm_c", interval: "year", subscriptionRef: "sub_123" }));
   await rejectsUnique(r.insert(sub({ id: "bs_2", workspaceId: "ws_bm_c" })), "同一工作空间第二行订阅");
   const big = JSON.stringify({ pad: "x".repeat(70_000) });
-  await r.update({ id: "bs_1" }, { billingDetails: big, price: JSON.stringify({ currency: "CNY", base: 299_900, extraSeat: 19_900 }) });
+  await r.update({ id: "bs_1" }, { billingDetails: big, price: JSON.stringify({ currency: "JPY", base: 79_800, extraSeat: 4_980 }) });
   const row = await r.findOneByOrFail({ subscriptionRef: "sub_123" });
   assert.equal(row.interval, "year");
   assert.equal(row.billingDetails?.length, big.length);
@@ -162,14 +166,14 @@ test("model_prices（全局）：同一模型同一生效时间唯一", async ()
 
 test("billing_invoices：编号全局唯一；保留字列 number；hostedUrl 是长文本", async () => {
   const inv = (o: Record<string, unknown>) => ({
-    workspaceId: "ws_bm_c", kind: "subscription", channel: "offline", status: "open", currency: "CNY", subtotal: 299_900, tax: 0, total: 299_900,
+    workspaceId: "ws_bm_c", kind: "subscription", channel: "offline", status: "open", currency: "JPY", subtotal: 79_800, tax: 0, total: 79_800,
     lines: "[]", applies: "{}", reference: null, dueAt: t0 + 14 * 86_400_000, paidAt: null, channelRef: null, hostedUrl: null, taxInvoice: null, note: null,
     createdBy: "u_bm_a", createdAt: t0, updatedAt: t0, ...o,
   });
   await repo(E.BillingInvoices).insert(inv({ id: "inv_1", number: "KM-2610-AB12", reference: "KM-2610-AB12", hostedUrl: `https://invoice.stripe.com/${"a".repeat(600)}` }));
   await rejectsUnique(repo(E.BillingInvoices).insert(inv({ id: "inv_2", number: "KM-2610-AB12", workspaceId: "ws_other" })), "重复账单编号");
   const row = await repo(E.BillingInvoices).findOneByOrFail({ number: "KM-2610-AB12" });
-  assert.equal(row.total, 299_900);
+  assert.equal(row.total, 79_800);
   assert.equal(row.hostedUrl?.length, 627);
   assert.equal(typeof row.dueAt, "number");
 });
@@ -207,6 +211,7 @@ test("down 删掉 9 张表与 runs / users 的新列，再 up 能重建", async 
     await new Billing1758000050000().up(q);
     for (const t of BILLING_TABLES) assert.ok(await q.hasTable(t), `重建后缺：${t}`);
     await new UsageMeterKey1758000059050().up(q);
+    await new BillingGlobalOnly1758000077500().up(q);
   });
   assert.equal(await repo(E.BillingSubscriptions).count({ where: { workspaceId: "ws_bm_a" } }), 1, "重建时已有工作空间又补了订阅");
   await repo(E.TrialClaims).insert({ key: "domain:acme.com", workspaceId: "ws_bm_a", userId: "u_bm_a", at: t0 });

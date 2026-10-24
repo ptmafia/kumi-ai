@@ -379,7 +379,6 @@ function InvoicesSection({ d, open, setOpen, done }: SectionProps) {
                   title={t("作废账单 {number}？", { number: inv.number })}
                   confirmLabel={t("作废")}
                   tone="danger"
-                  reasonHint={t("付款通知书开通的套餐还在等待到账时，会回到开通前的套餐。")}
                   onCancel={() => setOpen(null)}
                   onSubmit={async (reason) => {
                     await adminApi.voidInvoice(inv.id, reason);

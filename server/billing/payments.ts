@@ -1,5 +1,5 @@
 // 所有者的付款操作（计划 B5；设计 6.1、6.3–6.5）：Stripe 结账（订阅 / 积分包）、改套餐、取消 / 恢复、加席位（先预览按比例金额）、
-// Customer Portal、「套餐与账单」的总览。中国区（KUMI_REGION=cn）只走对公转账（offline.ts）。
+// Customer Portal、「套餐与账单」的总览。
 import type { Locale } from "../../shared/i18n/index.ts";
 import { publicPlans } from "../../shared/billing/plans.ts";
 import { planFrom } from "../../shared/billing/catalog.ts";
@@ -12,7 +12,7 @@ import { billingNow } from "./clock.ts";
 import { balanceView } from "./credits.ts";
 import { recentInvoices, type InvoiceView } from "./invoices.ts";
 import { changeTiming, requireBillingOwner, subscriptionView, syncStripeSubscription, updateSubscription } from "./lifecycle.ts";
-import { billingRegion, defaultCurrency } from "./region.ts";
+import { defaultCurrency } from "./defaults.ts";
 import { stripeMode } from "./stripe-config.ts";
 import { editorCount, planOfRow, subscriptionOf, type SubscriptionRow } from "./subscriptions.ts";
 import { ApiError } from "../store.ts";
@@ -20,17 +20,13 @@ import { ApiError } from "../store.ts";
 const STRIPE_CURRENCIES: Currency[] = ["USD", "JPY"];
 const SELF_SERVE: PlanId[] = ["starter", "pro"];
 
-function requireGlobal(): void {
-  if (billingRegion() === "cn") fail(400, "中国区请选择对公转账：生成付款通知书后按通知书付款");
-}
-
 /** 这次结账用的币种：付过款（有 Stripe 客户）后固定；否则用请求里的、或按界面语言默认（日文 → 日元，其他 → 美元） */
 function checkoutCurrency(sub: SubscriptionRow, requested: Currency | undefined, locale: Locale): Currency {
   if (sub.customerRef) {
     if (requested && requested !== sub.currency) fail(400, "付过款后币种不能更改（当前为 {currency}）", { currency: sub.currency });
     return sub.currency as Currency;
   }
-  const c = requested ?? (STRIPE_CURRENCIES.includes(sub.currency as Currency) ? (sub.currency as Currency) : defaultCurrency("global", locale));
+  const c = requested ?? (STRIPE_CURRENCIES.includes(sub.currency as Currency) ? (sub.currency as Currency) : defaultCurrency(locale));
   if (!STRIPE_CURRENCIES.includes(c)) fail(400, "银行卡付款只支持美元或日元");
   return c;
 }
@@ -41,12 +37,11 @@ const hasLiveStripe = (sub: SubscriptionRow) => sub.channel === "stripe" && !!su
 /** POST /api/billing/checkout：Stripe Checkout（打桩时是 Kumi 的假结账页）。席位 = max(套餐包含, 当前编辑者人数) */
 export async function checkoutSubscription(ctx: Context, b: { plan: PlanId; interval: Interval; currency?: Currency }, o: { locale: Locale; returnUrl: string }): Promise<{ url: string }> {
   requireBillingOwner(ctx);
-  requireGlobal();
   if (!SELF_SERVE.includes(b.plan)) fail(400, "这个套餐不能自助购买：企业版请联系我们");
   if (b.interval !== "month" && b.interval !== "year") fail(400, "付款周期只能是按月或按年");
   const sub = await subscriptionOf(ctx.workspaceId);
   if (hasLiveStripe(sub)) fail(409, "已经有付费订阅：请用「更改套餐」");
-  if (sub.channel === "offline" && ["active", "pending_payment", "past_due"].includes(sub.status)) fail(409, "当前订阅通过线下付款，要更改请联系我们");
+  if (sub.channel === "offline" && ["active", "past_due"].includes(sub.status)) fail(409, "当前订阅通过线下付款，要更改请联系我们");
   const currency = checkoutCurrency(sub, b.currency, o.locale);
   const def = await planAt(b.plan);
   if (!def.prices[currency]?.[b.interval]) fail(400, "这个套餐没有 {currency} 的价格", { currency });
@@ -58,7 +53,6 @@ export async function checkoutSubscription(ctx: Context, b: { plan: PlanId; inte
 /** POST /api/billing/credits/checkout：积分包一次性付款（免费版不能买，先升级） */
 export async function checkoutCredits(ctx: Context, b: { pack: string }, o: { locale: Locale; returnUrl: string }): Promise<{ url: string }> {
   requireBillingOwner(ctx);
-  requireGlobal();
   const sub = await subscriptionOf(ctx.workspaceId);
   if (planOfRow(sub) === "free") fail(402, "免费版不能购买积分：请先升级套餐", undefined, { code: "plan_required", details: { current: "free", plan: "starter" } });
   const currency = checkoutCurrency(sub, undefined, o.locale);
@@ -167,7 +161,6 @@ export async function setSubscriptionSeats(ctx: Context, seats: number): Promise
 /** POST /api/billing/portal：Stripe Customer Portal（换卡、看 Stripe 发票） */
 export async function openPortal(ctx: Context, returnUrl: string): Promise<{ url: string }> {
   requireBillingOwner(ctx);
-  requireGlobal();
   const sub = await subscriptionOf(ctx.workspaceId);
   if (!sub.customerRef) fail(400, "还没有绑定银行卡：先选择套餐付款");
   return stripeChannel().portal(ctx.workspaceId, returnUrl);
@@ -180,10 +173,8 @@ export type BillingOverview = {
   plans: { id: PlanId; version: string; prices: Partial<Record<Interval, { base: number; extraSeat: number | null }>>; contactSales: boolean; priceFrom: number | null; entitlements: unknown }[];
   packs: { id: string; credits: number; price: number; validDays: number }[];
   currency: Currency;
-  /** 可选的币种（还没付过款的 global 工作空间可切换；付过款后只有一个） */
+  /** 可选的币种（还没付过款的工作空间可切换；付过款后只有一个） */
   currencies: Currency[];
-  /** 付款方式：card = Stripe（打桩时也是），bank_transfer = 中国区对公转账 */
-  payment: "card" | "bank_transfer";
   /** 打桩模式（开发 / 测试）：界面可以提示「测试付款」 */
   testMode: boolean;
   /** 企业版「联系我们」的邮箱（BILLING_SALES_EMAIL；没配时 null，界面不给邮件链接）（B7） */
@@ -193,17 +184,16 @@ export type BillingOverview = {
 /** GET /api/billing（所有者）：当前套餐、积分、最近账单、可升级的套餐与积分包（按当前币种的价格） */
 export async function billingOverview(ctx: Context, locale: Locale, requested?: Currency): Promise<BillingOverview> {
   requireBillingOwner(ctx);
-  const region = billingRegion();
   const sub = await subscriptionOf(ctx.workspaceId);
-  const currencies: Currency[] = region === "cn" ? ["CNY"] : sub.customerRef ? [sub.currency as Currency] : STRIPE_CURRENCIES;
+  const currencies: Currency[] = sub.customerRef ? [sub.currency as Currency] : STRIPE_CURRENCIES;
   // requested：升级对话框切换币种（还没付过款时，B7）；不在可选范围里的忽略
   const currency =
     requested && currencies.includes(requested)
       ? requested
       : currencies.includes(sub.currency as Currency)
         ? (sub.currency as Currency)
-        : currencies.includes(defaultCurrency(region, locale))
-          ? defaultCurrency(region, locale)
+        : currencies.includes(defaultCurrency(locale))
+          ? defaultCurrency(locale)
           : currencies[0]!;
   const catalog = await loadCatalog();
   let balance: BalanceView | null = null;
@@ -217,7 +207,7 @@ export async function billingOverview(ctx: Context, locale: Locale, requested?: 
     subscription: await subscriptionView(ctx.workspaceId),
     balance,
     invoices: await recentInvoices(ctx.workspaceId),
-    plans: publicPlans(region, currency).map((p) => {
+    plans: publicPlans().map((p) => {
       const cur = planFrom(catalog, p.id);
       const pr = cur.prices[currency];
       return {
@@ -232,8 +222,7 @@ export async function billingOverview(ctx: Context, locale: Locale, requested?: 
     packs: (await creditPacks(currency)).map((p) => ({ id: p.id, credits: p.credits, price: p.prices[currency]!, validDays: p.validDays })),
     currency,
     currencies,
-    payment: region === "cn" ? "bank_transfer" : "card",
-    testMode: region !== "cn" && stripeMode() !== "live",
+    testMode: stripeMode() !== "live",
     salesEmail: String(process.env.BILLING_SALES_EMAIL ?? "").trim() || null,
   };
 }

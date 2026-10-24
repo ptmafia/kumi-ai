@@ -23,16 +23,16 @@ export const trialDaysLeft = (trialEndsAt: number, now = Date.now()) => Math.max
 export const planName = (plan: PlanId) => t(PLAN_LABEL[plan]);
 export const intervalName = (i: Interval) => (i === "year" ? t("按年付") : i === "month" ? t("按月付") : "");
 
-/** 当前套餐卡：标题（套餐名）+ 一句状态。openInvoice：等待到账 / 逾期时那张未付的付款通知书 */
+/** 当前套餐卡：标题（套餐名）+ 一句状态。openInvoice：逾期时那张未付的付款通知书 */
 export type PlanCard = { title: string; line: string; tone: "ok" | "warn" | "err" | "neutral" };
 
-/** 金额后面注明含不含税（人民币价含税，美元、日元不含；B11 通读：「下次付款 $499」实际扣款更高） */
-export const withTax = (amount: string, currency: Currency) => (currency === "CNY" ? amount : t("{amount}（不含税）", { amount }));
+/** 金额后面注明不含税（B11 通读：「下次付款 $499」实际扣款更高） */
+export const withTax = (amount: string) => t("{amount}（不含税）", { amount });
 
 export function planCard(sub: SubscriptionView, o: { now?: number; openInvoice?: InvoiceView | null; offers?: PlanOffer[]; currency?: Currency; salesEmail?: string | null } = {}): PlanCard {
   const now = o.now ?? Date.now();
   const name = planName(sub.plan);
-  const price = sub.price ? withTax(formatMoney(sub.price.base, sub.price.currency, locale()), sub.price.currency) : null;
+  const price = sub.price ? withTax(formatMoney(sub.price.base, sub.price.currency, locale())) : null;
   const end = sub.periodEnd ? formatBillingDate(sub.periodEnd) : null;
   const status = sub.status as SubscriptionStatus;
   if (sub.plan === "internal") return { title: t("不计费"), line: t("这个工作空间由平台管理员设为不计费，没有积分与功能上的限制"), tone: "neutral" };
@@ -42,16 +42,6 @@ export function planCard(sub: SubscriptionView, o: { now?: number; openInvoice?:
       title: t(BILLING_TERMS.trialDaysLeft, { n }),
       line: sub.trialEndsAt ? t("试用到 {date} 结束，之后自动改为免费版、不会扣费，数据都会保留；升级后继续使用专业版的全部功能", { date: formatBillingDate(sub.trialEndsAt) }) : t("试用结束后自动改为免费版、不会扣费，数据都会保留"),
       tone: n <= 3 ? "warn" : "neutral",
-    };
-  }
-  if (status === "pending_payment") {
-    const ref = o.openInvoice?.reference ?? o.openInvoice?.number;
-    return {
-      title: name,
-      line: ref
-        ? t("等待到账 · 付款通知书 {number}：功能已开通，本期积分在确认到账后发放", { number: ref })
-        : t("等待到账：功能已开通，本期积分在确认到账后发放"),
-      tone: "warn",
     };
   }
   if (status === "past_due") {
@@ -84,8 +74,8 @@ export function planCard(sub: SubscriptionView, o: { now?: number; openInvoice?:
       line: !(p && cur)
         ? t("{name}用到 {date}；之后改为{plan}（{interval}）", vars)
         : s.interval === "year"
-          ? t("{name}用到 {date}；之后改为{plan}（{interval}），每年扣 {amount}", { ...vars, amount: withTax(formatMoney(p.base, cur, locale()), cur) })
-          : t("{name}用到 {date}；之后改为{plan}（{interval}），每月扣 {amount}", { ...vars, amount: withTax(formatMoney(p.base, cur, locale()), cur) }),
+          ? t("{name}用到 {date}；之后改为{plan}（{interval}），每年扣 {amount}", { ...vars, amount: withTax(formatMoney(p.base, cur, locale())) })
+          : t("{name}用到 {date}；之后改为{plan}（{interval}），每月扣 {amount}", { ...vars, amount: withTax(formatMoney(p.base, cur, locale())) }),
       tone: "neutral",
     };
   }
@@ -106,7 +96,6 @@ export function primaryAction(sub: SubscriptionView, o: { openInvoice?: InvoiceV
   if (sub.plan === "internal" || sub.plan === "enterprise" || sub.plan === "agency_client") return null;
   if (sub.status === "canceled") return sub.channel === "stripe" || sub.channel === "offline" ? "renew" : "upgrade";
   if (sub.status === "past_due") return sub.channel === "stripe" ? "update_payment" : o.openInvoice ? "view_instructions" : null;
-  if (sub.status === "pending_payment") return o.openInvoice ? "view_instructions" : null;
   if (sub.plan === "free" || sub.status === "trialing") return "upgrade";
   if (sub.channel === "offline") return null; // 线下付款的订阅要改请联系我们
   return "change";
@@ -144,7 +133,6 @@ export function accountPlanLine(s: BillingStatus | null, now = Date.now()): stri
   if (!s || s.plan === "internal") return null;
   if (s.status === "trialing" && s.trialEndsAt) return t(BILLING_TERMS.trialDaysLeft, { n: trialDaysLeft(s.trialEndsAt, now) });
   const name = planName(s.plan);
-  if (s.status === "pending_payment") return t("{plan} · 等待到账", { plan: name });
   if (s.status === "past_due") return t("{plan} · 付款逾期", { plan: name });
   if (s.status === "canceled") return t("{plan} · 已取消", { plan: name });
   return name;
@@ -199,7 +187,7 @@ export const CREDITS_REFERENCE_FREE = msg("参考：免费版用经济档模型�
 
 /** 价格含不含税（M.3 通读要求写清楚） */
 export const taxNote = (currency: Currency) =>
-  currency === "JPY" ? t("价格不含消费税，付款时另加 10%") : currency === "USD" ? t("价格不含税") : t("价格含税；增值税发票在确认到账后开具");
+  currency === "JPY" ? t("价格不含消费税，付款时另加 10%") : t("价格不含税");
 
 /** 某个套餐在这个周期的总价（基础价 + 额外编辑者席位）：额外席位数 = 订阅的席位数超出现在套餐包含的那部分，换套餐后照常收（与 Stripe 打桩 / 真实订阅保持额外席位一致） */
 export function planTotal(offer: PlanOffer, interval: "month" | "year", extraSeats: number): { total: number; base: number; seat: number | null } | null {
@@ -278,8 +266,8 @@ export function seatNeed(sub: Pick<SubscriptionView, "entitlements" | "seats" | 
 export function seatCopy(p: SeatPreview, current: number): { title: string; description: string } {
   const l = locale();
   const added = Math.max(1, p.seats - current);
-  const now = withTax(formatMoney(p.amountNow, p.currency, l), p.currency);
-  const next = withTax(formatMoney(p.amountNext, p.currency, l), p.currency);
+  const now = withTax(formatMoney(p.amountNow, p.currency, l));
+  const next = withTax(formatMoney(p.amountNext, p.currency, l));
   return {
     title: t("增加 {n} 个编辑者席位？", { n: added }),
     description:

@@ -53,7 +53,7 @@ async function ws(plan: PlanId = "starter", periodStart = PREV) {
   }
   await insertRow("billing_subscriptions", {
     id: `bsub_us_${n}`, workspaceId: ctx.workspaceId, plan, planVersion: "2026-10", status: "active", interval: plan === "internal" || plan === "free" ? "none" : "month",
-    currency: "CNY", region: "global", seats: 0, price: null, overrides: null, periodStart, periodEnd: null, trialEndsAt: null, cancelAt: null, scheduled: null, previous: null,
+    currency: "USD", seats: 0, price: null, overrides: null, periodStart, periodEnd: null, trialEndsAt: null, cancelAt: null, scheduled: null,
     channel: "none", customerRef: null, subscriptionRef: null, paymentMethod: null, billingDetails: null, pastDueSince: null, freeMailTrial: 0, createdAt: periodStart, updatedAt: periodStart,
   });
   S.invalidateEntitlements(ctx.workspaceId);

@@ -1,6 +1,6 @@
 /**
  * Kumi 模型（平台托管模型，计划 B1；设计 9.1）。上游是本地假的 OpenAI 兼容服务（不调真实模型、不读 .env）：
- *   - 可选模型 = 本区域目录 ∩ 已配 Key 的上游；一个都没配时不建连接（本地开发、测试照旧演示模型）；
+ *   - 可选模型 = 目录里上游配了 Key 的；一个都没配时不建连接（本地开发、测试照旧演示模型）；
  *   - 出站请求带平台 Key、发到上游地址、经过 llmFetch（私网保护照旧）；Key 不进资源、Model 对象、日志；
  *   - 租户不能新建、修改、删除、设密钥这条连接；自建连接即便指向上游地址也用不到平台 Key；
  *   - 新工作空间有连接且是默认、示例 Agent 用它；已有默认不改；启动补建幂等；
@@ -11,9 +11,8 @@ import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
 import { setupTestDb, teardownTestDb, seedWorkspace, stopInflightRuns } from "./helpers/db.ts";
 
-// 只用测试自己设的值：先清掉进程里可能有的平台 Key 与区域
+// 只用测试自己设的值：先清掉进程里可能有的平台 Key
 for (const k of Object.keys(process.env)) if (k.startsWith("KUMI_MODEL_KEY_")) delete process.env[k];
-delete process.env.KUMI_REGION;
 const DEEPSEEK_KEY = "sk-platform-deepseek-7f3a9c2e5b81d4";
 const ANTHROPIC_KEY = "platform-anthropic-plain-key-93c1e0aa";
 const allowPrivate = () => {
@@ -61,7 +60,7 @@ const upstreamOrigin = `http://127.0.0.1:${(upstream.address() as { port: number
 
 const kp = await import("../server/billing/kumi-provider.ts");
 const { _setUpstreamBaseUrlForTests, providerSupportsImages } = await import("../server/billing/kumi-catalog.ts");
-for (const u of ["deepseek", "dashscope", "moonshot", "openrouter", "openai"] as const) _setUpstreamBaseUrlForTests(u, `${upstreamOrigin}/v1`);
+for (const u of ["deepseek", "openrouter", "openai"] as const) _setUpstreamBaseUrlForTests(u, `${upstreamOrigin}/v1`);
 _setUpstreamBaseUrlForTests("anthropic", upstreamOrigin);
 
 const { resources, resource, addResource, updateResource } = await import("../server/store");
@@ -87,10 +86,8 @@ for (const level of ["debug", "info", "warn", "error"] as const) {
 
 // 接口用例的工作空间（首个账号的 setup 只能做一次，所以在种别的用户之前建）：建的那一刻平台配着 DeepSeek，于是有 Kumi 模型连接
 const { startApp } = await import("./helpers/scripted-model.ts");
-process.env.KUMI_REGION = "cn";
 process.env.KUMI_MODEL_KEY_DEEPSEEK = DEEPSEEK_KEY;
 const app = await startApp();
-delete process.env.KUMI_REGION;
 delete process.env.KUMI_MODEL_KEY_DEEPSEEK;
 after(async () => {
   await stopInflightRuns();
@@ -110,35 +107,25 @@ const ids = (list: readonly { id: string }[]) => list.map((m) => m.id).sort();
 const kumiOf = async (ctx: Context) => (await resources(ctx, "provider")).filter((p) => p.data?.protocol === "kumi");
 const ownerCtx = (workspaceId: string, userId: string): Context => ({ workspaceId, userId, role: "owner" });
 
-test("可选模型：本区域目录 ∩ 已配 Key 的上游；一个都没配时为空", () => {
-  assert.deepEqual(kp.availableManagedModels("cn"), []);
-  assert.deepEqual(kp.availableManagedModels("global"), []);
+test("可选模型：目录里上游配了 Key 的；一个都没配时为空", () => {
+  assert.deepEqual(kp.availableManagedModels(), []);
   process.env.KUMI_MODEL_KEY_DEEPSEEK = DEEPSEEK_KEY;
   try {
-    assert.deepEqual(ids(kp.availableManagedModels("cn")), ["deepseek-flash", "deepseek-v4-pro"]);
-    // global 名单里只有 DeepSeek Flash 走 deepseek 上游
-    assert.deepEqual(ids(kp.availableManagedModels("global")), ["deepseek-flash"]);
+    assert.deepEqual(ids(kp.availableManagedModels()), ["deepseek-flash"]);
     process.env.KUMI_MODEL_KEY_OPENAI = "openai-platform-key-123456";
     process.env.KUMI_MODEL_KEY_ANTHROPIC = ANTHROPIC_KEY;
     process.env.KUMI_MODEL_KEY_OPENROUTER = "or-platform-key-123456";
-    process.env.KUMI_MODEL_KEY_DASHSCOPE = "ds-platform-key-123456";
-    process.env.KUMI_MODEL_KEY_MOONSHOT = "ms-platform-key-123456";
-    assert.deepEqual(ids(kp.availableManagedModels("global")), ["claude-haiku-4.5", "claude-opus-5.5", "claude-sonnet-5.5", "deepseek-flash", "gemini-3.8-flash", "gpt-5.6-luna", "gpt-5.6-sol"]);
-    // 中国区只放国产模型：配了境外上游的 Key 也不出现
-    assert.deepEqual(ids(kp.availableManagedModels("cn")), ["deepseek-flash", "deepseek-v4-pro", "kimi-k2.6", "kimi-k3", "qwen-flash", "qwen-max"]);
-    assert.equal(kp.defaultManagedModel("global")?.id, "gpt-5.6-luna");
-    assert.equal(kp.defaultManagedModel("cn")?.id, "deepseek-flash");
+    assert.deepEqual(ids(kp.availableManagedModels()), ["claude-haiku-4.5", "claude-opus-5.5", "claude-sonnet-5.5", "deepseek-flash", "gemini-3.8-flash", "gpt-5.6-luna", "gpt-5.6-sol"]);
+    assert.equal(kp.defaultManagedModel()?.id, "gpt-5.6-luna");
     // 看不看得懂图片按 Agent 选的模型（空 = 默认模型）
-    process.env.KUMI_REGION = "global";
     assert.equal(providerSupportsImages({ data: { protocol: "kumi" } }, ""), true, "GPT-5.6 Luna 能看图片");
     assert.equal(providerSupportsImages({ data: { protocol: "kumi" } }, "deepseek-flash"), false);
     assert.equal(providerSupportsImages({ data: { protocol: "openai", supportsImages: true } }, "deepseek-flash"), true);
-    delete process.env.KUMI_REGION;
     // 空白值等于没配
     process.env.KUMI_MODEL_KEY_OPENAI = "  ";
-    assert.equal(kp.defaultManagedModel("global")?.id, "deepseek-flash", "默认模型的上游没配 Key 时退到第一个可用的");
+    assert.equal(kp.defaultManagedModel()?.id, "deepseek-flash", "默认模型的上游没配 Key 时退到第一个可用的");
   } finally {
-    for (const u of ["OPENAI", "ANTHROPIC", "OPENROUTER", "DASHSCOPE", "MOONSHOT", "DEEPSEEK"]) delete process.env[`KUMI_MODEL_KEY_${u}`];
+    for (const u of ["OPENAI", "ANTHROPIC", "OPENROUTER", "DEEPSEEK"]) delete process.env[`KUMI_MODEL_KEY_${u}`];
   }
 });
 
@@ -154,9 +141,8 @@ test("平台一个托管模型都没配：新工作空间不建连接，示例 A
   assert.equal((await kumiOf(ctx)).length, 0);
 });
 
-// 以下用例：中国区、平台配了 DeepSeek 的 Key（顶层语句在所有用例之前执行，所以放进一个准备用例里按顺序生效）
-test("准备：KUMI_REGION=cn、配 KUMI_MODEL_KEY_DEEPSEEK", () => {
-  process.env.KUMI_REGION = "cn";
+// 以下用例：平台只配了 DeepSeek 的 Key（顶层语句在所有用例之前执行，所以放进一个准备用例里按顺序生效）
+test("准备：配 KUMI_MODEL_KEY_DEEPSEEK", () => {
   process.env.KUMI_MODEL_KEY_DEEPSEEK = DEEPSEEK_KEY;
 });
 
@@ -182,21 +168,18 @@ test("新工作空间：建「Kumi 模型」连接、设成默认、示例 Agent
   assert.equal(kumi.data.model, "deepseek-flash");
   assert.deepEqual(
     kumi.data.models.map((m: { id: string; tier: string; estimate: number; allowed: boolean }) => [m.id, m.tier, m.estimate, m.allowed]),
-    [
-      ["deepseek-flash", "economy", 6, true],
-      ["deepseek-v4-pro", "standard", 21, true],
-    ],
+    [["deepseek-flash", "economy", 6, true]],
   );
   const json = JSON.stringify(await resources(ctx)) + JSON.stringify(await resource(ctx, kumi.id));
   assert.ok(!json.includes(DEEPSEEK_KEY), "资源返回里不能有平台 Key");
   // Model 对象（会被序列化、写日志）里也没有
-  const m = modelFor(kumi, "deepseek-v4-pro", 1024);
-  assert.equal(m.id, "deepseek-v4-pro");
+  const m = modelFor(kumi, "deepseek-flash", 1024);
+  assert.equal(m.id, "deepseek-flash");
   assert.equal(m.api, "openai-completions");
   assert.equal(m.maxTokens, 1024);
   assert.ok(m.cost.input > 0 && m.cost.output > 0, "单价换算成每百万 tokens 美元");
   assert.ok(!JSON.stringify(m).includes(DEEPSEEK_KEY));
-  assert.throws(() => modelFor(kumi, "claude-opus-5.5", 1024), /Kumi 模型/, "本区域没有、或上游没配 Key 的模型不能用");
+  assert.throws(() => modelFor(kumi, "claude-opus-5.5", 1024), /Kumi 模型/, "上游没配 Key 的模型不能用");
 });
 
 test("已有默认模型的不改；启动补建幂等（缺的补上、已有的不重复建）", async () => {
@@ -239,7 +222,7 @@ test("出站：Authorization 是平台 Key、地址是上游、模型名换成�
   assert.ok(auth, "Kumi 模型算已配置");
   assert.ok(!JSON.stringify(auth).includes(DEEPSEEK_KEY), "认证结果里不放平台 Key");
   const listed = models.getProvider(kumi.id)!.getModels();
-  assert.deepEqual(ids(listed), ["deepseek-flash", "deepseek-v4-pro"]);
+  assert.deepEqual(ids(listed), ["deepseek-flash"]);
   assert.ok(listed.every((m) => m.provider === kumi.id));
   assert.ok(!JSON.stringify(listed).includes(DEEPSEEK_KEY));
   void ctx;
@@ -259,9 +242,8 @@ test("出站经过 llmFetch：私网地址没放行时请求被拦下，假上�
   }
 });
 
-test("Anthropic 上游：x-api-key 是平台 Key（global 区域）", async () => {
+test("Anthropic 上游：x-api-key 是平台 Key", async () => {
   seen.length = 0;
-  process.env.KUMI_REGION = "global";
   process.env.KUMI_MODEL_KEY_ANTHROPIC = ANTHROPIC_KEY;
   try {
     const m = modelFor(kumi, "claude-haiku-4.5", 64);
@@ -273,7 +255,6 @@ test("Anthropic 上游：x-api-key 是平台 Key（global 区域）", async () =
     assert.equal(seen[0].apiKeyHeader, ANTHROPIC_KEY);
     assert.equal(seen[0].body.model, "claude-haiku-4-5");
   } finally {
-    process.env.KUMI_REGION = "cn";
     delete process.env.KUMI_MODEL_KEY_ANTHROPIC;
   }
 });
@@ -341,7 +322,7 @@ test("Agent 选 Kumi 模型：模型必须是可选模型之一", async () => {
   const bad = await app.request("/resources", "POST", { kind: "agent", name: "错模型", data: { prompt: "p", providerId: k.id, model: "gpt-unknown" } });
   assert.equal(bad.status, 400, bad.text);
   assert.match(bad.text, /Kumi 模型/);
-  const ok = await app.request("/resources", "POST", { kind: "agent", name: "对模型", data: { prompt: "p", providerId: k.id, model: "deepseek-v4-pro" } });
+  const ok = await app.request("/resources", "POST", { kind: "agent", name: "对模型", data: { prompt: "p", providerId: k.id, model: "deepseek-flash" } });
   assert.equal(ok.status, 201, ok.text);
 });
 
@@ -381,9 +362,9 @@ test("评估评判走 Kumi 模型能调通", async () => {
   seen.length = 0;
   reply = () => ({ text: '{"score": 1, "reason": "ok"}' });
   const { providerCompleter } = await import("../server/evals/deepeval.ts");
-  const complete = await providerCompleter(ctx, k.id, "deepseek-v4-pro");
+  const complete = await providerCompleter(ctx, k.id, "deepseek-flash");
   assert.match(await complete("评一下", undefined), /score/);
-  assert.equal(seen.at(-1)!.body.model, "deepseek-v4-pro");
+  assert.equal(seen.at(-1)!.body.model, "deepseek-v4-flash");
   assert.equal(seen.at(-1)!.authorization, `Bearer ${DEEPSEEK_KEY}`);
 
 });

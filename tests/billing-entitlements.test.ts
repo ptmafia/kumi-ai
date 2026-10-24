@@ -37,8 +37,8 @@ async function setPlan(workspaceId: string, plan: PlanId, o: { version?: string;
   await deleteRows("billing_subscriptions", { workspaceId });
   await insertRow("billing_subscriptions", {
     id: `bsub_${workspaceId}`, workspaceId, plan, planVersion: o.version ?? "2026-10", status: o.status ?? "active", interval: plan === "internal" || plan === "free" ? "none" : "month",
-    currency: "CNY", region: "global", seats: o.seats ?? 0, price: null, overrides: o.overrides ? JSON.stringify(o.overrides) : null, periodStart: T0, periodEnd: null,
-    trialEndsAt: null, cancelAt: null, scheduled: null, previous: null, channel: o.channel ?? "none", customerRef: null, subscriptionRef: null, paymentMethod: null,
+    currency: "USD", seats: o.seats ?? 0, price: null, overrides: o.overrides ? JSON.stringify(o.overrides) : null, periodStart: T0, periodEnd: null,
+    trialEndsAt: null, cancelAt: null, scheduled: null, channel: o.channel ?? "none", customerRef: null, subscriptionRef: null, paymentMethod: null,
     billingDetails: null, pastDueSince: null, freeMailTrial: 0, createdAt: T0, updatedAt: T0,
   });
   S.invalidateEntitlements(workspaceId);
@@ -128,9 +128,9 @@ test("价目：上架新版本的专业版 → 新订阅读新版本、老订阅
   assert.equal((await S.entitlements(internal.workspaceId)).apps, null, "价目缓存 30 秒内读旧值");
   C.invalidateCatalog();
   assert.equal((await C.planAt("pro")).version, "2026-12");
-  assert.equal((await C.priceSnapshotFor("pro", "month", "CNY")).version, "2026-12");
-  assert.deepEqual((await C.priceSnapshotFor("pro", "month", "CNY")).price, plans.planDef("pro").prices.CNY!.month);
-  assert.equal((await C.priceSnapshotFor("enterprise", "month", "CNY")).price, null);
+  assert.equal((await C.priceSnapshotFor("pro", "month", "USD")).version, "2026-12");
+  assert.deepEqual((await C.priceSnapshotFor("pro", "month", "USD")).price, plans.planDef("pro").prices.USD!.month);
+  assert.equal((await C.priceSnapshotFor("enterprise", "month", "USD")).price, null);
   assert.equal((await S.entitlements(old.workspaceId)).apps, 20, "老订阅锁在 2026-10");
   const fresh = await ws("pro", { version: "2026-12" });
   assert.equal((await S.entitlements(fresh.workspaceId)).apps, 30);

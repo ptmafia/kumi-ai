@@ -29,8 +29,8 @@ test("test mode：建价格、Checkout Session 与 Customer Portal Session 都�
   const { ctx } = await seedWorkspace({ workspaceId: "ws_live", userId: "u_live" });
   const t = Date.now();
   await insertRow("billing_subscriptions", {
-    id: "bsub_live", workspaceId: ctx.workspaceId, plan: "free", planVersion: "2026-10", status: "active", interval: "none", currency: "USD", region: "global", seats: 1, price: null, overrides: null,
-    periodStart: t, periodEnd: null, trialEndsAt: null, cancelAt: null, scheduled: null, previous: null, channel: "none", customerRef: cust.id, subscriptionRef: null, paymentMethod: null,
+    id: "bsub_live", workspaceId: ctx.workspaceId, plan: "free", planVersion: "2026-10", status: "active", interval: "none", currency: "USD", seats: 1, price: null, overrides: null,
+    periodStart: t, periodEnd: null, trialEndsAt: null, cancelAt: null, scheduled: null, channel: "none", customerRef: cust.id, subscriptionRef: null, paymentMethod: null,
     billingDetails: null, pastDueSince: null, freeMailTrial: 0, createdAt: t, updatedAt: t,
   });
   const co = await ch.checkout({ workspaceId: ctx.workspaceId, kind: "subscription", plan: "starter", interval: "month", seats: 2, currency: "USD", returnUrl: "http://localhost:3000/#/settings/billing" });

@@ -232,13 +232,12 @@ export class Billing1758000050000 implements MigrationInterface {
     const end = new Date(at);
     end.setUTCMonth(end.getUTCMonth() + 1);
     const periodEnd = end.getTime();
-    const cn = process.env.KUMI_REGION === "cn";
     const missingSub = (await q.query(
       `SELECT w.${Q("id")} AS id FROM ${Q("workspaces")} w WHERE NOT EXISTS (SELECT 1 FROM ${Q("billing_subscriptions")} s WHERE s.${Q("workspaceId")} = w.${Q("id")})`,
     )) as { id: string }[];
     const subCols = ["id", "workspaceId", "plan", "planVersion", "status", "interval", "currency", "region", "seats", "periodStart", "channel", "freeMailTrial", "createdAt", "updatedAt"];
     for (const w of missingSub)
-      await q.query(insert("billing_subscriptions", subCols), [`bsub_${randomUUID().replaceAll("-", "")}`, w.id, "internal", "2026-10", "active", "none", cn ? "CNY" : "USD", cn ? "cn" : "global", 0, at, "none", 0, at, at]);
+      await q.query(insert("billing_subscriptions", subCols), [`bsub_${randomUUID().replaceAll("-", "")}`, w.id, "internal", "2026-10", "active", "none", "USD", "global", 0, at, "none", 0, at, at]);
     const missingBal = (await q.query(
       `SELECT w.${Q("id")} AS id FROM ${Q("workspaces")} w WHERE NOT EXISTS (SELECT 1 FROM ${Q("credit_balances")} b WHERE b.${Q("workspaceId")} = w.${Q("id")})`,
     )) as { id: string }[];

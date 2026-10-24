@@ -4,7 +4,6 @@
 // 不要付款方式；否则免费版。一次的判定落在 trial_claims（主键唯一）：
 //   email:<规范化邮箱>（小写、去掉 +后缀；gmail 去掉点）；domain:<企业邮箱域名>（免费邮箱域名不占名额）。
 //   card:<卡指纹>（首次绑卡时记，第一个绑这张卡的工作空间）、card_block:<卡指纹>（拒付黑名单）由 risk.ts 写。
-//   手机号一项等中国区上线手机号登录时加（docs/LAUNCH-CHECKLIST.md）。
 // 并发：认领用 INSERT … ON CONFLICT DO NOTHING / INSERT OR IGNORE，再读回这一行看是不是自己——同一个域名两个人同时注册，
 // 只有一个拿到试用（不靠异常，pg 的事务不会因唯一冲突中止）。
 // 免费邮箱注册的试用：freeMailTrial = 1，只能用经济、标准档，Kumi 模型每天最多 500 积分（credits.ts 的 canStart 读）。

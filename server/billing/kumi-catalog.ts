@@ -12,8 +12,6 @@ import { stream as anthropicStream, streamSimple as anthropicStreamSimple } from
 import { stream as responsesStream, streamSimple as responsesStreamSimple } from "@earendil-works/pi-ai/api/openai-responses";
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import { MANAGED_MODELS, UPSTREAM_BASE_URL, UPSTREAM_KEY_ENV, managedModel, tierEstimate, type KumiModelOption, type ManagedModel, type Upstream } from "../../shared/billing/models.ts";
-import type { Region } from "../../shared/billing/types.ts";
-import { billingRegion } from "./region.ts";
 import { withMandatoryReasoningRetry } from "../engine/model-retry.ts";
 import { withSamplingGuard } from "../engine/sampling.ts";
 import { llmFetch } from "../network.ts";
@@ -39,20 +37,20 @@ export function _setUpstreamBaseUrlForTests(u: Upstream, url: string | undefined
 }
 const upstreamBaseUrl = (u: Upstream) => baseUrlOverride[u] ?? UPSTREAM_BASE_URL[u];
 
-/** 本区域 ∩ 已配 Key 的上游（目录顺序） */
-export function availableManagedModels(region: Region = billingRegion()): ManagedModel[] {
-  return MANAGED_MODELS.filter((m) => m.regions.includes(region) && !!upstreamKey(m.upstream));
+/** 已配 Key 的上游的模型（目录顺序） */
+export function availableManagedModels(): ManagedModel[] {
+  return MANAGED_MODELS.filter((m) => !!upstreamKey(m.upstream));
 }
 
-/** 本区域的默认模型；它的上游没配 Key 时退到第一个可用的；一个都没有返回 undefined */
-export function defaultManagedModel(region: Region = billingRegion()): ManagedModel | undefined {
-  const list = availableManagedModels(region);
-  return list.find((m) => m.default?.includes(region)) ?? list[0];
+/** 默认模型；它的上游没配 Key 时退到第一个可用的；一个都没有返回 undefined */
+export function defaultManagedModel(): ManagedModel | undefined {
+  const list = availableManagedModels();
+  return list.find((m) => m.default) ?? list[0];
 }
 
-/** 这个模型现在能不能用（本区域、上游配了 Key） */
-export function availableManagedModel(id: string, region: Region = billingRegion()): ManagedModel | undefined {
-  return availableManagedModels(region).find((m) => m.id === id);
+/** 这个模型现在能不能用（上游配了 Key） */
+export function availableManagedModel(id: string): ManagedModel | undefined {
+  return availableManagedModels().find((m) => m.id === id);
 }
 
 /** 连接能不能看图片：Kumi 模型按 Agent 选的模型（空 = 默认模型）判断，其他连接看连接上的设置（server/engine/wiring.ts 用） */
@@ -63,9 +61,8 @@ export function providerSupportsImages(p: { data?: any }, model?: string): boole
 
 /** 资源里存的 data（只有 protocol 与可能过期的 model）→ 返回给前端与运行时的完整 data：现算默认模型与可选模型 */
 export function kumiResourceData(stored: Record<string, unknown> | null | undefined): Record<string, unknown> {
-  const region = billingRegion();
-  const list = availableManagedModels(region);
-  const def = defaultManagedModel(region);
+  const list = availableManagedModels();
+  const def = defaultManagedModel();
   const models: KumiModelOption[] = list.map((m) => ({ id: m.id, label: m.label, tier: m.tier, estimate: tierEstimate(m.tier), allowed: true, images: !!m.images }));
   return {
     ...(stored ?? {}),
@@ -83,8 +80,8 @@ export function kumiResourceData(stored: Record<string, unknown> | null | undefi
   };
 }
 
-/** 上游在 pi-ai 内置目录里的服务商 id：取目录里的 compat / headers（DeepSeek 的推理字段、Moonshot 的参数差异等）。DashScope 不在目录里 */
-const PI_PROVIDER: Partial<Record<Upstream, string>> = { deepseek: "deepseek", moonshot: "moonshotai-cn", openrouter: "openrouter", anthropic: "anthropic", openai: "openai" };
+/** 上游在 pi-ai 内置目录里的服务商 id：取目录里的 compat / headers（DeepSeek 的推理字段等） */
+const PI_PROVIDER: Record<Upstream, string> = { deepseek: "deepseek", openrouter: "openrouter", anthropic: "anthropic", openai: "openai" };
 let piModels: Map<string, Model<Api>> | undefined;
 function piModel(u: Upstream, upstreamModel: string): Model<Api> | undefined {
   if (!piModels) {
@@ -93,7 +90,6 @@ function piModel(u: Upstream, upstreamModel: string): Model<Api> | undefined {
     for (const p of builtinProviders()) if (wanted.has(p.id)) for (const m of p.getModels()) piModels.set(`${p.id}/${m.id}`, m as Model<Api>);
   }
   const pid = PI_PROVIDER[u];
-  if (!pid) return undefined;
   return piModels.get(`${pid}/${upstreamModel}`) ?? piModels.get(`${pid}/${PI_MODEL_ALIAS[`${pid}/${upstreamModel}`] ?? ""}`);
 }
 /**
@@ -105,7 +101,7 @@ const PI_MODEL_ALIAS: Record<string, string> = { "deepseek/deepseek-v4-flash": "
 /**
  * 托管模型 → pi-ai Model（查找与计价用的元数据）。id 是 Kumi 的模型 id（agent.model、runs.model、计量都用它），
  * 发请求时 kumiStream 再换成上游模型名。单价从微美元 / 百万 tokens 换成 pi-ai 的美元 / 百万 tokens，runs.cost 因此有意义。
- * 不在本区域、或上游没配 Key 时返回 undefined（调用方报错）。
+ * 上游没配 Key 时返回 undefined（调用方报错）。
  */
 export function kumiModel(id: string, maxTokens: number): Model<Api> | undefined {
   const m = id ? availableManagedModel(id) : defaultManagedModel();
@@ -179,11 +175,11 @@ export function kumiStream(kind: "stream" | "streamSimple"): StreamImpl {
 // ---------------------------------------------------------------- 意图判断分类器（平台托管）
 
 /**
- * 平台托管的意图判断分类器（Jev，经 OpenRouter；server/engine/intent-classifier.ts）能不能用：global 区、配了 OpenRouter 的平台 Key。
+ * 平台托管的意图判断分类器（Jev，经 OpenRouter；server/engine/intent-classifier.ts）能不能用：配了 OpenRouter 的平台 Key。
  * 与 Kumi 模型同一条硬约束 2 例外：Key 只在 kumiClassify 里现取，不进 Model 对象、不进日志。
  */
-export function managedClassifierAvailable(region: Region = billingRegion()): boolean {
-  return region === "global" && !!upstreamKey("openrouter");
+export function managedClassifierAvailable(): boolean {
+  return !!upstreamKey("openrouter");
 }
 
 /** 平台托管分类器的地址（OpenRouter；测试里可换成本地假服务） */

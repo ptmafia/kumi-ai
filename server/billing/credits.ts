@@ -12,7 +12,7 @@
 //
 // 结转（ensurePeriod）：不依赖定时任务，开始前检查、扣减、读余额时顺带推进——跨过 periodEnd 时 included 设为新周期的每月积分
 // （上周期剩余或透支一笔清零，流水 period_reset），过期的加购批次清零（流水 expire），notified 重置。周期按月：起点是订阅的
-// periodStart（免费版 = 工作空间创建时间）的每月同日（31 日在小月取月末）。线下付款的订阅在 pending_payment / past_due 时
+// periodStart（免费版 = 工作空间创建时间）的每月同日（31 日在小月取月末）。线下付款的订阅在 past_due 时
 // 新周期每月积分记 0，到账后由 B5 调 grantCredits({ kind: "period" }) 补。
 //
 // 提醒：扣减后跨过 80%（本周期已用 ÷（已用 + 剩余）≥ 0.8）、100%（available ≤ 0）、透支用光时，在同一次条件更新里写 notified，
@@ -77,7 +77,7 @@ async function planCredits(workspaceId: string): Promise<PlanCredits> {
   // 专业版试用（B10）：没有每月积分，只有试用积分（加购批次，试用结束时作废）
   if (sub.status === "trialing") return { monthly: 0, unlimited: false, anchor };
   // 线下付款：新周期的积分等到账再发（B5 到账后 grantCredits kind = period）
-  if (sub.channel === "offline" && (sub.status === "pending_payment" || sub.status === "past_due")) return { monthly: 0, unlimited: false, anchor };
+  if (sub.channel === "offline" && sub.status === "past_due") return { monthly: 0, unlimited: false, anchor };
   return { monthly: Math.max(0, Math.round(ent.monthlyCredits)) * CREDIT_MILLI, unlimited: false, anchor };
 }
 

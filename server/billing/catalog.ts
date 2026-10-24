@@ -226,7 +226,7 @@ async function materializeDefault(admin: Context, kind: CatalogKind, key: string
 }
 
 /**
- * 上架 / 下架，原因必填（B9）。上架：先按这个版本建 Stripe 价格（打桩直接返回；中国区不建），再在一个事务里锁住同一 kind + key 的全部行，
+ * 上架 / 下架，原因必填（B9）。上架：先按这个版本建 Stripe 价格（打桩直接返回），再在一个事务里锁住同一 kind + key 的全部行，
  * 把原来上架的改成 retired、这一行改成 active（条件更新：同一行并发上架只成功一个；不同版本并发上架，后提交的那个生效，始终只有一个上架）。
  * 下架：active → retired（条件更新）。id 可以是合成的 default:<kind>:<key>。审计记在操作人当前的工作空间。
  */

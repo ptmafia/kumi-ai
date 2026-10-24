@@ -12,7 +12,7 @@ import { MANAGED_MODELS, UPSTREAM_BASE_URL, UPSTREAM_KEY_ENV, tierEstimate, TIER
 import { creditsMilliFromCost, displayCredits, overdraftLimitMilli } from "../shared/billing/credits.ts";
 import { BILLING_ERROR_CODES } from "../shared/billing/errors.ts";
 
-const CURRENCIES: Currency[] = ["CNY", "JPY", "USD"];
+const CURRENCIES: Currency[] = ["JPY", "USD"];
 const SELF_SERVE: PlanId[] = ["starter", "pro"];
 
 test("常量：1 积分 = 1000 毫积分 = $0.005；系数 1.3；透支下限 200 积分", () => {
@@ -35,7 +35,7 @@ test("套餐目录：键是 id@version；planDef 默认取当前版本；六个�
   assert.throws(() => planDef("pro", "1999-01"), /套餐/);
 });
 
-test("自助购买的套餐（入门 / 专业）在三种币种都有月付价；年付 < 12 × 月付；价格是整数（最小货币单位）", () => {
+test("自助购买的套餐（入门 / 专业）在两种币种都有月付价；年付 < 12 × 月付；价格是整数（最小货币单位）", () => {
   for (const id of SELF_SERVE) {
     const p = planDef(id);
     for (const c of CURRENCIES) {
@@ -50,25 +50,22 @@ test("自助购买的套餐（入门 / 专业）在三种币种都有月付价�
     }
   }
   // 方案 A 的数字（设计第 1 节；美元价按第 12 节 Q1 推荐值）
-  assert.equal(planDef("starter").prices.CNY?.month?.base, 79_900);
-  assert.equal(planDef("pro").prices.CNY?.year?.base, 2_999_000);
+  assert.equal(planDef("starter").prices.USD?.month?.base, 15_900);
   assert.equal(planDef("pro").prices.JPY?.month?.base, 79_800);
   assert.equal(planDef("pro").prices.JPY?.year?.base, 777_600);
   assert.equal(planDef("starter").prices.USD?.year?.base, 154_800);
 });
 
 test("publicPlans：升级对话框的三列是入门、专业、企业；企业版联系销售、没有自助价", () => {
-  for (const [region, currency] of [["cn", "CNY"], ["global", "JPY"], ["global", "USD"]] as const) {
-    assert.deepEqual(publicPlans(region, currency).map((p) => p.id), ["starter", "pro", "enterprise"]);
-  }
+  assert.deepEqual(publicPlans().map((p) => p.id), ["starter", "pro", "enterprise"]);
   const ent = planDef("enterprise");
   assert.equal(ent.contactSales, true);
   assert.deepEqual(ent.prices, {});
-  assert.equal(ent.priceFrom?.CNY, 1_200_000);
+  assert.equal(ent.priceFrom?.JPY, 300_000);
   assert.equal(planDef("free").public, false);
   assert.equal(planDef("internal").public, false);
   assert.equal(planDef("agency_client").public, false);
-  assert.equal(planDef("agency_client").prices.CNY?.month?.base, 69_900);
+  assert.equal(planDef("agency_client").prices.USD?.month?.base, 12_900);
   assert.equal(planDef("agency_client").prices.JPY?.month?.base, 19_800);
 });
 
@@ -93,13 +90,10 @@ test("权益：免费版 1 编辑者 / 5 人 / 500 积分 / 仅经济档；专�
   for (const p of Object.values(PLANS)) assert.deepEqual(Object.keys(p.entitlements).sort(), keys, p.id);
 });
 
-test("托管模型目录：每个区域恰好一个默认；四类单价 ≥ 0 且是整数；cn 里没有 anthropic / openai / openrouter 上游", () => {
-  for (const region of ["cn", "global"] as const) {
-    const defaults = MANAGED_MODELS.filter((m) => m.default?.includes(region));
-    assert.equal(defaults.length, 1, `${region} 默认模型`);
-    assert.ok(defaults[0].regions.includes(region));
-    assert.equal(defaults[0].tier, "economy");
-  }
+test("托管模型目录：恰好一个默认（经济档）；四类单价 ≥ 0 且是整数；每个档位都有模型", () => {
+  const defaults = MANAGED_MODELS.filter((m) => m.default);
+  assert.equal(defaults.length, 1, "默认模型");
+  assert.equal(defaults[0].tier, "economy");
   const ids = new Set<string>();
   for (const m of MANAGED_MODELS) {
     assert.ok(!ids.has(m.id), `id 唯一：${m.id}`);
@@ -109,14 +103,8 @@ test("托管模型目录：每个区域恰好一个默认；四类单价 ≥ 0 �
     assert.ok(m.prices.cacheRead <= m.prices.input, `${m.id} 缓存读不贵于输入`);
     assert.ok(m.contextWindow >= 32_000, m.id);
     assert.ok(["openai-completions", "anthropic-messages", "openai-responses"].includes(m.api), m.id);
-    if (m.regions.includes("cn")) assert.ok(!["anthropic", "openai", "openrouter"].includes(m.upstream), `cn 区域不能用境外上游：${m.id}`);
   }
-  for (const tier of ["economy", "standard", "premium"] as const) {
-    assert.ok(MANAGED_MODELS.some((m) => m.regions.includes("cn") && m.tier === tier), `cn ${tier}`);
-    assert.ok(MANAGED_MODELS.some((m) => m.regions.includes("global") && m.tier === tier), `global ${tier}`);
-  }
-  assert.ok(MANAGED_MODELS.some((m) => m.regions.includes("global") && m.tier === "flagship"));
-  assert.ok(!MANAGED_MODELS.some((m) => m.regions.includes("cn") && m.tier === "flagship"));
+  for (const tier of ["economy", "standard", "premium", "flagship"] as const) assert.ok(MANAGED_MODELS.some((m) => m.tier === tier), tier);
   for (const up of Object.keys(UPSTREAM_KEY_ENV)) {
     assert.match(UPSTREAM_KEY_ENV[up as keyof typeof UPSTREAM_KEY_ENV], /^KUMI_MODEL_KEY_[A-Z]+$/);
     assert.match(UPSTREAM_BASE_URL[up as keyof typeof UPSTREAM_BASE_URL], /^https:\/\//);

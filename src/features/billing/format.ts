@@ -1,15 +1,15 @@
-// 金额与积分的显示（计划 §C 第 3 条）：金额是最小货币单位整数（分 / 円 / cent），积分是毫积分整数。全站只走这里。
+// 金额与积分的显示（计划 §C 第 3 条）：金额是最小货币单位整数（cent / 円），积分是毫积分整数。全站只走这里。
 import type { Locale } from "../../../shared/i18n/index.ts";
 import type { Currency } from "../../../shared/billing/types.ts";
 import { displayCredits } from "../../../shared/billing/credits.ts";
 
 const TAG: Record<Locale, string> = { zh: "zh-CN", en: "en-US", ja: "ja-JP" };
 /** 每种货币 1 元 = 多少最小单位 */
-const MINOR: Record<Currency, number> = { CNY: 100, JPY: 1, USD: 100 };
-/** 界面语言自己的货币用窄符号（¥ / ￥ / $）；别的货币写代码（「CNY 799」「JPY 24,800」）：人民币和日元都是 ¥，日文界面里的「￥799」会被当成日元（B11 通读） */
-const HOME: Record<Locale, Currency> = { zh: "CNY", ja: "JPY", en: "USD" };
+const MINOR: Record<Currency, number> = { JPY: 1, USD: 100 };
+/** 美元与日文界面里的日元用窄符号（$ / ￥）；其他界面里的日元写代码（「JPY 24,800」）：中文界面里的「¥」会被当成人民币（B11 通读） */
+const HOME: Partial<Record<Locale, Currency>> = { ja: "JPY" };
 
-/** 299900 CNY → ¥2,999；19950 CNY → ¥199.50；79800 JPY → ￥79,800（日文）；15900 USD → $159。整数金额不带小数 */
+/** 79800 JPY → ￥79,800（日文）/ JPY 79,800（中文、英文）；15900 USD → $159；19950 USD → $199.50。整数金额不带小数 */
 export function formatMoney(amount: number, currency: Currency, locale: Locale): string {
   const minor = MINOR[currency];
   const whole = amount % minor === 0;

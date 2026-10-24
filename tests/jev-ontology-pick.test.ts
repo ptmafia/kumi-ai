@@ -10,7 +10,6 @@
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
 for (const k of Object.keys(process.env)) if (k.startsWith("KUMI_MODEL_KEY_")) delete process.env[k];
-delete process.env.KUMI_REGION;
 delete process.env.KUMI_JEV_PICK;
 delete process.env.KUMI_JEV_MODEL;
 // 这里只验 ontology_pick：提交时同一批的 intent / route（默认 shadow）关掉，请求里只有这一道题（合问见 tests/lang-wp1-decide.test.ts）
@@ -578,7 +577,7 @@ test("平台托管：请求带平台 Key 发到 /systemone、模型 typesafe/jev
   assert.ok(!printed.some((l) => l.includes(PLATFORM_KEY)), "日志 / 控制台里没有 Key");
 });
 
-test("没有分类器（不是 global 区平台托管、也没有 OpenRouter 连接）：不发请求、不记 span，交给主模型（不出关键词的提示）", async () => {
+test("没有分类器（平台没配 OpenRouter Key、也没有 OpenRouter 连接）：不发请求、不记 span，交给主模型（不出关键词的提示）", async () => {
   ic._setIntentClassifierForTests(null);
   try {
     seenUpstream.length = 0;

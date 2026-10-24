@@ -6,7 +6,6 @@
 process.env.KUMI_BILLING_DEFAULT_PLAN = "trial";
 delete process.env.STRIPE_SECRET_KEY;
 delete process.env.STRIPE_WEBHOOK_SECRET;
-delete process.env.KUMI_REGION;
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { countRows, findRow, findRows, insertRow, seedUser, setupTestDb, teardownTestDb } from "./helpers/db.ts";

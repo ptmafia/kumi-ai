@@ -9,7 +9,6 @@
  */
 delete process.env.STRIPE_SECRET_KEY;
 delete process.env.STRIPE_WEBHOOK_SECRET;
-delete process.env.KUMI_REGION;
 process.env.PLATFORM_ADMIN_USER_IDS = "u_rk_admin";
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
@@ -57,7 +56,7 @@ async function ws(plan: PlanId, o: { status?: string; pastDueSince?: number | nu
   const start = o.periodStart ?? NOW;
   await insertRow("billing_subscriptions", {
     id: `bsub_rk_${n}`, workspaceId: ctx.workspaceId, plan, planVersion: "2026-10", status: o.status ?? "active", interval: plan === "internal" || plan === "free" ? "none" : "month",
-    currency: "USD", region: "global", seats: 1, price: null, overrides: null, periodStart: start, periodEnd: null, trialEndsAt: null, cancelAt: null, scheduled: null, previous: null,
+    currency: "USD", seats: 1, price: null, overrides: null, periodStart: start, periodEnd: null, trialEndsAt: null, cancelAt: null, scheduled: null,
     channel: "none", customerRef: null, subscriptionRef: null, paymentMethod: null, billingDetails: null, pastDueSince: o.pastDueSince ?? null, freeMailTrial: 0, createdAt: start, updatedAt: start,
   });
   S.invalidateEntitlements(ctx.workspaceId);

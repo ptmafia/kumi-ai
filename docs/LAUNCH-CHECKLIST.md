@@ -48,7 +48,7 @@
 ## 5. 落地页
 
 - `site/` 的「免费试用」「开始使用」「联系我们」现在指向 `/`；定了正式域名与联系方式后用 `KUMI_APP_URL=… KUMI_CONTACT_URL=… node site/src/render.mjs` 重新生成（[site/README.md](../site/README.md)「部署」）。
-- 英文页的美元价（`shared/billing/plans.ts`）上线海外前确认后再生成一次。
+- 落地页的美元价（`shared/billing/plans.ts`；中文、英文页都用美元）上线前确认后再生成一次（`node site/src/render.mjs`）。
 - 英日截图里的对象名、指标名是中文演示数据，推广英日版前给走查脚本加英文 / 日文种子数据重截。
 - 帮助站 `help/`：构建时必须设 `HELP_SITE_URL`（帮助站地址）与 `KUMI_APP_URL`（产品地址，「问 Kumi」带着问题打开 `#/?ask=`），默认值是 `*.example.com` 占位；有了客服表单或反馈地址再设 `HELP_FEEDBACK_URL`，不设时「报告问题」不显示（[help/README.md](../help/README.md)「配置」）。
 
@@ -75,7 +75,7 @@
 - **真实平台的写操作**：Meta、Google Ads 测试广告账户各跑一次暂停 / 恢复 / 调日预算：路径与参数、金额单位换算（Meta 最小货币单位、Google Ads micros）、OAuth 写权限、结果不明（超时）时的提示与「10 分钟内先核对」；确认平台写操作从不自动重试。
 - **真实模型走查**：问数（`resolve_entity` 唯一精确命中时直接用并写明选了哪个、数字都来自 `compute_metric` 且能被「指标口径一致」认出来）；搭建对话（接入数据、建集成、等用户连接后继续、上传导入、未来日期照实说）；分群、自动规则（说「提醒我」时调 `create_rule`）、写广告平台、主管评审、越用越懂（用户纠正时调 `report_ontology_gap`）；新建 Agent 的起草（三语，能力只挑工作空间里有的，看 `agent.draft` 审计的 token 与费用，提示词在 `server/engine/agent-draft.ts`）；会话里 @ 点名 Agent（一个 OpenAI 兼容、一个 Anthropic 的连接，确认 Anthropic 接受补的占位工具、两边推理块与工具历史都不报 400）。
 - **交互卡片的真实模型基线**：用真实模型（同时当评判模型）建一个「投放分析」Agent（能读投放报表、有声明了 `preview` 的写操作），评估集从范例导入「交互界面范例」（`server/evals/golden/interactive-ui.json`），默认指标跑一遍存为报告当基线；`card_grounding` 低于 0.8 的逐条看。之后改 `show_card` / `ask_user` 说明、内置技能或系统提示词时重跑对比。
-- **Kumi 模型**：生产配齐要开的 `KUMI_MODEL_KEY_*`（只放部署平台的密钥管理），预发环境各跑一次会话。`shared/billing/models.ts` 里标 `TODO(上线前核对)` 的上游模型名与单价（Claude Sonnet 5.5 / Opus 5.5、Qwen Flash / Qwen Max）按上游官网逐个确认能调通；境外部署要换国际站时改上游地址。`KUMI_REGION=cn` 只配实际拿到备案 / 接入的模型。
+- **Kumi 模型**：生产配齐要开的 `KUMI_MODEL_KEY_*`（只放部署平台的密钥管理），预发环境各跑一次会话。`shared/billing/models.ts` 里标 `TODO(上线前核对)` 的上游模型名与单价（Claude Sonnet 5.5 / Opus 5.5）按上游官网逐个确认能调通。
 - **个人信息**：接真实店铺后查一次服务端日志、会话记录与导出的 CSV 都是打码后的值。
 
 ## 9. 个人信息与数据
@@ -99,7 +99,7 @@
 - **沙箱计费**：`shared/billing/types.ts` 的 `SANDBOX_COST_MICROS_PER_MINUTE`（1,200 微美元 / 分钟）按 Cloudflare Containers standard-1 目录价估，按实际账单核对；`server/billing/sandbox-meter.ts` 的 `SANDBOX_METER_IDLE_MS` 必须与 `sandbox/cloudflare-executor/src/container.js` 的 `INACTIVITY_MS` 一致（都是 10 分钟）。
 - **Stripe test mode 走一遍**：`STRIPE_SECRET_KEY=sk_test_…`、`stripe listen` 转发 webhook，跑入门版月付结账、升级、降级、加席位、取消 / 恢复、积分包、扣款失败（测试卡 `4000 0000 0000 0341`）、拒付（`4000 0000 0000 0259`，确认卡指纹记上、Kumi 模型暂停）各一次；`STRIPE_TEST_SECRET_KEY=sk_test_… node --import tsx --test tests/billing-stripe-live.test.ts` 通过。结果补进 [product-review/2026-10-12-billing.md](product-review/2026-10-12-billing.md)。
 - **Stripe 后台配置**（[DEPLOY.md](DEPLOY.md)「Stripe」）：webhook 端点与事件、Customer Portal 只开「付款方式」与「发票历史」、扣款重试规则；live 下重新调一次 `POST /api/admin/billing/stripe/catalog` 建价格。切 live：`sk_live_…` + live 的 `whsec_…` + `BILLING_LIVE=1`（只在 `NODE_ENV=production` 生效），密钥只放部署平台的密钥管理。
-- **日本**：適格請求書発行事業者登録后填 `JP_INVOICE_REGISTRATION_NO`，在 test mode 核对一张发票上的「登録番号」与 10% 消费税；`BILLING_BANK_ACCOUNT_JP` 填振込先。**中国**：`BILLING_BANK_ACCOUNT_CN` 填对公账户，付款通知书打印样式请财务看一遍，增值税发票在外部开、在平台管理登记。
+- **日本**：適格請求書発行事業者登録后填 `JP_INVOICE_REGISTRATION_NO`，在 test mode 核对一张发票上的「登録番号」与 10% 消费税；`BILLING_BANK_ACCOUNT_JP` 填振込先，付款通知书打印样式请财务看一遍。
 - **对账告警**：每小时对账（`server/billing/risk.ts` 的 `reconcile`，只告警不改数）要求设了 `PLATFORM_ADMIN_USER_IDS`（否则只写审计和日志）；规模大了改成每日或按最近有变动的工作空间增量核对。
 - **试用与风控**：`FREE_MAIL_DOMAINS`（`shared/billing/types.ts`）按目标市场补全（中国运营商邮箱、日本手机运营商与 ISP 邮箱），上线后按注册数据每季度复核。试用不要求邮箱已验证，剩余风险是未验证的企业邮箱先占掉 `domain:` 试用名额——上线后看 `trial_claims` 里域名键账号的验证率，被滥用时改成「未验证只占 email 键」。未验证账号占着邮箱时，由平台管理员删除（目前要查库）。速度熔断阈值 `VELOCITY_MIN_CREDITS_PER_HOUR` / `VELOCITY_FACTOR` 按真实用量调。
 
@@ -110,6 +110,6 @@
 - 常见平台（Google、Meta 等）由 Kumi 托管 OAuth 应用（要过平台审核）；现在由客户自带。
 - 用户组（目录权限按组授权）；「评估员」授权；外部评审人（经分享链接加入评审单，`asset_links.audience = "review"`、`review_reviewers.reviewerKind = "link"` 已预留）。
 - 暗色模式：方向见 [design-system.md](design-system.md)「暗色模式」，暗色取值已在 `src/styles/tokens-dark.css`（目前只给 MCP Apps 确认卡用），应用本体仍是 `color-scheme: light`。
-- 减少编辑者席位（现在只能增加，减少由平台管理员改）；Stripe Tax；中国区手机号试用判定（`server/billing/trial.ts` 的 `trialEligibility` 加 `phone:` 键）；试用中线下付款时是否立即作废试用积分。
+- 减少编辑者席位（现在只能增加，减少由平台管理员改）；Stripe Tax；试用中线下付款时是否立即作废试用积分。
 - 个人记忆：临时对话（不进记忆、不参考记忆）；往期对话从关键词匹配换成语义检索（`ChatHistoryRetriever` 接口不变）。
 - 本体：广告活动状态显示平台原值（active / paused）改成带显示名的单选；评审单「说明」显示发起人的理由；导入时「负责人」列对不上成员（「小王」这类简称）时在导入预览里选对应成员。

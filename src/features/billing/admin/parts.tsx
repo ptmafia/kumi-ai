@@ -17,7 +17,6 @@ const isPlanId = (v: string): boolean => (PLAN_IDS as readonly string[]).include
 export const STATUS_LABEL: Record<SubscriptionStatus, string> = {
   trialing: msg("试用中"),
   active: msg("生效中"),
-  pending_payment: msg("等待到账"),
   past_due: msg("逾期"),
   canceled: msg("已取消，到期后转为免费版"),
 };
@@ -65,9 +64,9 @@ export const PAUSE_REASON_LABEL: Record<string, string> = {
   overdue: msg("付款逾期"),
 };
 
-export const CURRENCY_LABEL: Record<Currency, string> = { CNY: msg("人民币"), JPY: msg("日元"), USD: msg("美元") };
-export const CURRENCIES: Currency[] = ["CNY", "JPY", "USD"];
-const MINOR: Record<Currency, number> = { CNY: 100, JPY: 1, USD: 100 };
+export const CURRENCY_LABEL: Record<Currency, string> = { JPY: msg("日元"), USD: msg("美元") };
+export const CURRENCIES: Currency[] = ["JPY", "USD"];
+const MINOR: Record<Currency, number> = { JPY: 1, USD: 100 };
 
 export const money = (amount: number, currency: Currency) => formatMoney(amount, currency, locale());
 export const num = (n: number) => new Intl.NumberFormat(locale() === "zh" ? "zh-CN" : locale() === "ja" ? "ja-JP" : "en-US").format(n);

@@ -60,8 +60,9 @@ test("设置页：两个新分区是真正的页面（B7 / B8 换掉了 B0 的�
 });
 
 test("金额按币种显示（最小货币单位 → 元 / 円 / 美元）；积分向上取整、带千分位", () => {
-  assert.equal(formatMoney(299_900, "CNY", "zh"), "¥2,999");
-  assert.equal(formatMoney(19_950, "CNY", "zh"), "¥199.50");
+  assert.equal(formatMoney(15_900, "USD", "zh"), "$159");
+  assert.equal(formatMoney(19_950, "USD", "zh"), "$199.50");
+  assert.match(formatMoney(24_800, "JPY", "zh"), /^JPY\s24,800$/, "中文界面的日元写代码（¥ 会被当成人民币）");
   assert.equal(formatMoney(79_800, "JPY", "ja"), "￥79,800");
   assert.equal(formatMoney(15_900, "USD", "en"), "$159");
   assert.equal(formatMoney(6_550, "USD", "en"), "$65.50");
@@ -79,28 +80,15 @@ test("402 识别：带计费错误码的才算", () => {
   assert.equal(billingErrorOf(null), null);
 });
 
-test("区域：默认 global；KUMI_REGION=cn；默认币种 cn → CNY，global 日文 → JPY，其余 → USD", async () => {
-  const { billingRegion, defaultCurrency } = await import("../server/billing/region.ts");
-  const prev = process.env.KUMI_REGION;
-  try {
-    delete process.env.KUMI_REGION;
-    assert.equal(billingRegion(), "global");
-    process.env.KUMI_REGION = "cn";
-    assert.equal(billingRegion(), "cn");
-    process.env.KUMI_REGION = "mars";
-    assert.equal(billingRegion(), "global", "认不出的值按 global");
-  } finally {
-    if (prev === undefined) delete process.env.KUMI_REGION;
-    else process.env.KUMI_REGION = prev;
-  }
-  assert.equal(defaultCurrency("cn", "en"), "CNY");
-  assert.equal(defaultCurrency("global", "ja"), "JPY");
-  assert.equal(defaultCurrency("global", "zh"), "USD");
-  assert.equal(defaultCurrency("global", "en"), "USD");
+test("默认币种：日文界面 → JPY，其余 → USD", async () => {
+  const { defaultCurrency } = await import("../server/billing/defaults.ts");
+  assert.equal(defaultCurrency("ja"), "JPY");
+  assert.equal(defaultCurrency("zh"), "USD");
+  assert.equal(defaultCurrency("en"), "USD");
 });
 
 test("默认套餐：KUMI_BILLING_DEFAULT_PLAN 优先；未设置时生产 → trial，其他 → internal", async () => {
-  const { defaultPlanSetting } = await import("../server/billing/region.ts");
+  const { defaultPlanSetting } = await import("../server/billing/defaults.ts");
   const prev = { p: process.env.KUMI_BILLING_DEFAULT_PLAN, n: process.env.NODE_ENV };
   try {
     delete process.env.KUMI_BILLING_DEFAULT_PLAN;

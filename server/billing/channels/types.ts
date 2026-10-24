@@ -1,4 +1,4 @@
-// 收款渠道（计划 §A.7；B5）：Stripe（或打桩实现 stripe-fake）与线下（对公转账 / 請求書）。
+// 收款渠道（计划 §A.7；B5）：Stripe（或打桩实现 stripe-fake）与线下（平台管理员登记的請求書，银行转账）。
 import type { Currency, Interval, PlanId } from "../../../shared/billing/types.ts";
 import type { SubscriptionRow } from "../subscriptions.ts";
 

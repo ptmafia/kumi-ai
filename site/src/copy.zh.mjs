@@ -97,11 +97,11 @@ export default {
     title: "价格",
     per: "/ 月",
     plans: [
-      { name: "入门版", price: "¥799", line: "2 位编辑者 · 每月 1 万 AI 积分" },
-      { name: "专业版", price: "¥2,999", line: "5 位编辑者 · 每月 4 万 AI 积分", featured: true, cta: "免费试用 14 天" },
-      { name: "企业版", price: "¥12,000 起", line: "15 位编辑者 · 每月 20 万 AI 积分", contact: "联系我们" },
+      { name: "入门版", price: "$159", line: "2 位编辑者 · 每月 1 万 AI 积分" },
+      { name: "专业版", price: "$499", line: "5 位编辑者 · 每月 4 万 AI 积分", featured: true, cta: "免费试用 14 天" },
+      { name: "企业版", price: "询价", line: "15 位编辑者 · 每月 20 万 AI 积分", contact: "联系我们" },
     ],
-    note: "含税 · 成员和查看者免费",
+    note: "不含税 · 成员和查看者免费",
   },
   final: {
     title: "拿一个问题来试",

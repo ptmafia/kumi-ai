@@ -24,7 +24,6 @@ export const BILLING_TERMS = {
   billingDetails: msg("开票信息"),
   bankTransfer: msg("对公转账"),
   paymentInstructions: msg("付款通知书"),
-  awaitingPayment: msg("等待到账"),
   markAsPaid: msg("确认到账"),
   grantCredits: msg("发放积分"),
   revokeCredits: msg("扣回积分"),

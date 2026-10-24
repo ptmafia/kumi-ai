@@ -129,9 +129,8 @@ docker run -d --name kumi -p 3008:3008 -v kumi-data:/data \
 
 | 变量 | 说明 |
 |---|---|
-| `KUMI_MODEL_KEY_DEEPSEEK` / `_DASHSCOPE` / `_MOONSHOT` / `_OPENROUTER` / `_ANTHROPIC` / `_OPENAI` | 「Kumi 模型」（平台托管模型）的上游 Key：配了哪家，那家的模型才出现在每个工作空间的「Kumi 模型」连接里（再按 `KUMI_REGION` 筛）；一个都不配时不建这条连接，新工作空间用演示模型。各家对应的模型见 `.env.example` |
-| `KUMI_REGION` | `global`（默认）或 `cn`：`cn` 只收人民币（对公转账）、「Kumi 模型」只放国产模型 |
-| `KUMI_DECIDE` / `KUMI_DECIDE_<题目>` | 意图判断（决策服务 `server/engine/decide/`，见 ARCHITECTURE「决策服务」）：`KUMI_DECIDE=off` 全关；每道题 `on` / `shadow`（照常问、只记录）/ `off`，题目有 `ONTOLOGY_PICK`、`INTENT`、`ROUTE`、`LEAK`、`PII_COLUMNS`、`COPY_ABSOLUTE`，默认值见 `.env.example`。global 区配了 `KUMI_MODEL_KEY_OPENROUTER` 时由平台托管（按积分计），否则用这次运行或工作空间里的 OpenRouter 连接；拿不准、超时、没有 Key 时交给主模型判断 |
+| `KUMI_MODEL_KEY_DEEPSEEK` / `_OPENROUTER` / `_ANTHROPIC` / `_OPENAI` | 「Kumi 模型」（平台托管模型）的上游 Key：配了哪家，那家的模型才出现在每个工作空间的「Kumi 模型」连接里；一个都不配时不建这条连接，新工作空间用演示模型。各家对应的模型见 `.env.example` |
+| `KUMI_DECIDE` / `KUMI_DECIDE_<题目>` | 意图判断（决策服务 `server/engine/decide/`，见 ARCHITECTURE「决策服务」）：`KUMI_DECIDE=off` 全关；每道题 `on` / `shadow`（照常问、只记录）/ `off`，题目有 `ONTOLOGY_PICK`、`INTENT`、`ROUTE`、`LEAK`、`PII_COLUMNS`、`COPY_ABSOLUTE`，默认值见 `.env.example`。配了 `KUMI_MODEL_KEY_OPENROUTER` 时由平台托管（按积分计），否则用这次运行或工作空间里的 OpenRouter 连接；拿不准、超时、没有 Key 时交给主模型判断 |
 | `KUMI_JEV_MODEL` | 意图判断用的分类模型，默认 `typesafe/jev-1.14`；换版本前先重跑 `server/evals/multilingual` 的 E-decide 全量 |
 | `OPENROUTER_BASE_URL` | OpenRouter 模型列表地址，默认 `https://openrouter.ai/api/v1` |
 
@@ -144,11 +143,11 @@ Kumi 模型的上游 Key 只放在部署平台的密钥管理里（与 `CF_API_T
 | `PLATFORM_ADMIN_USER_IDS` | 平台管理员（超级管理员）的用户 ID，逗号分隔（「账号菜单 → 账号设置」里能看到并复制）。改了重启后生效 |
 | `PLATFORM_ADMIN_EMAILS` | 平台管理员的邮箱，逗号分隔、不区分大小写；与上一项取并集。**只对邮箱已验证的账号生效**（按未验证邮箱认人会被抢注冒充）：名单里的人点开验证邮件后立即成为平台管理员，不用重启 |
 | `KUMI_BILLING_DEFAULT_PLAN` | 新建工作空间默认进哪一档：`internal`（不计费、不设限）/ `trial`（专业版试用，不满足试用条件时免费版）/ `free`。不设时生产 `trial`，其他环境 `internal` |
-| `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` | 海外（`KUMI_REGION=global`）的银行卡付款。**不设 = 打桩**：「去付款」打开 Kumi 自己的测试付款页，不发生任何收款（本地开发、测试、走查的默认）。`sk_test_…` = test mode；`sk_live_…` 只有 `NODE_ENV=production` 且 `BILLING_LIVE=1` 时接受，否则启动报错。配了密钥必须同时配 webhook 签名密钥（`whsec_…`）。见下文「Stripe」 |
+| `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` | 银行卡付款。**不设 = 打桩**：「去付款」打开 Kumi 自己的测试付款页，不发生任何收款（本地开发、测试、走查的默认）。`sk_test_…` = test mode；`sk_live_…` 只有 `NODE_ENV=production` 且 `BILLING_LIVE=1` 时接受，否则启动报错。配了密钥必须同时配 webhook 签名密钥（`whsec_…`）。见下文「Stripe」 |
 | `BILLING_LIVE` | 设为 `1` 才允许 live 密钥（只在生产），上线收款前的最后一个开关 |
 | `BILLING_FAKE_ALLOWED` | 生产环境没配 Stripe 时默认**不开放打桩**：发起付款提示「线上付款还没有开通」，webhook 与模拟付款页返回 404。只有预发环境要演示付款流程时设为 `1`。打桩的 webhook 签名密钥是进程内随机值，外部无法伪造事件 |
 | `STRIPE_PORTAL_CONFIGURATION` | 可选：Customer Portal 的配置 id（`bpc_…`）；不设用 Stripe 后台的默认配置 |
-| `BILLING_BANK_ACCOUNT_CN` / `BILLING_BANK_ACCOUNT_JP` | 线下收款账户（JSON：`{"name":"户名","bank":"开户行","account":"账号","branch":"支行 / 支店（可选）","type":"普通 / 当座（可选）"}`），印在付款通知书上；没配时写「请联系我们获取收款账户」 |
+| `BILLING_BANK_ACCOUNT_JP` | 日元线下账单的收款账户（JSON：`{"name":"户名","bank":"开户行","account":"账号","branch":"支行 / 支店（可选）","type":"普通 / 当座（可选）"}`），印在付款通知书上；没配时写「请联系我们获取收款账户」 |
 | `BILLING_SALES_EMAIL` | 企业版「联系我们」的邮箱（升级对话框里打开邮件）；不设时写「联系你的 Kumi 对接人开通」 |
 | `JP_INVOICE_REGISTRATION_NO` | 適格請求書発行事業者の登録番号（`T` + 13 位），印在日元账单上 |
 
@@ -167,14 +166,14 @@ Kumi 模型的上游 Key 只放在部署平台的密钥管理里（与 `CF_API_T
    - 以后**所有新建**的工作空间都进内部：设 `KUMI_BILLING_DEFAULT_PLAN=internal` 并重启。只给自己新建的：平台管理员在「新建工作空间」对话框里勾「使用内部套餐」。
    - 同一个「更改」里也能设「客户工作空间」（代理商客户，每月 8,000 积分）、企业版，以及付款周期、编辑者席位、到期日和「权益覆盖」（企业合同的个别条款，只对这一个工作空间生效）。平台管理员改出来的付费套餐不会自动续费、到期日只作提醒；需要收款时用下面的「登记账单」。正在用银行卡按期自动付款的工作空间，套餐 / 周期 / 席位只能由所有者在「套餐与账单」里改，这里只能改权益覆盖。
 3. **改套餐的权益**（例如限制内部空间的应用数）：「订阅 → 价目」→「套餐」里那一行「新建版本」→ 在「权益」表格里改（数量留空 = 沿用当前版本，勾「不限」= 不设上限）→ 填上架原因 →「保存并上架」。所有这一档的工作空间**立即**按新权益。想回到代码默认：给版本列表里标「默认」的那一版点「上架」。
-4. **配积分包**：「价目」→「新建积分包」→ 积分包标识（`pack_` 开头）、积分数、各币种价格（元 / 円 / 美元；空 = 这个币种不卖；日元不含消费税）、有效期（天）→ 上架原因 →「保存并上架」。所有者在「套餐与账单 → 购买积分」里就能买到；海外区上架时自动建好这一版的 Stripe 价格。改价是「新建版本」（原来的版本自动下架，已买到的积分不受影响）；停售是「下架」（原因必填），代码自带的积分包也能下架、再「上架」恢复。套餐的新价格同理，**只影响新购买**。
+4. **配积分包**：「价目」→「新建积分包」→ 积分包标识（`pack_` 开头）、积分数、各币种价格（美元 / 円；空 = 这个币种不卖；日元不含消费税）、有效期（天）→ 上架原因 →「保存并上架」。所有者在「套餐与账单 → 购买积分」里就能买到；上架时自动建好这一版的 Stripe 价格。改价是「新建版本」（原来的版本自动下架，已买到的积分不受影响）；停售是「下架」（原因必填），代码自带的积分包也能下架、再「上架」恢复。套餐的新价格同理，**只影响新购买**。
 5. **日常操作**（都在同一个抽屉里，原因必填、写进那个工作空间的操作审计）：
    - 发放 / 扣回积分：「积分」一节（有效期默认 12 个月；扣回先扣加购的，不够再扣本期套餐包含的）。
    - 确认到账：筛选「待确认到账」→「账单」一节那张账单的「确认到账」→ 填银行流水号。套餐转为正常、本期积分到账，所有者收到通知。
-   - 登记线下账单（日本請求書、企业合同）：「账单」一节「登记账单」（币种、金额、税额、外部编号、付款后要开通的套餐或积分包）；付款后「确认到账」。已付的账单可以「登记发票」；未付的可以「作废」（付款通知书开通、还在等待到账的套餐会回到开通前）。
+   - 登记线下账单（日本請求書、企业合同）：「账单」一节「登记账单」（币种、金额、税额、外部编号、付款后要开通的套餐或积分包）；付款后「确认到账」。已付的账单可以「登记发票」；未付的可以「作废」。
    - 恢复暂停：筛选「已暂停」→「风控」一节「恢复 Kumi 模型」。用量异常（速度熔断）或拒付暂停的核实后在这里恢复；付款逾期的暂停到账后自动解除。
 
-#### Stripe（海外：美元 / 日元的银行卡付款）
+#### Stripe（美元 / 日元的银行卡付款）
 
 Kumi 只用 Stripe Checkout（收卡）与 Customer Portal（换卡、看 Stripe 发票），不在 Kumi 里造卡片表单；订阅状态以 Kumi 自己的表为准，由 webhook 回写（`server/billing/webhooks.ts`）。
 
@@ -187,16 +186,15 @@ Kumi 只用 Stripe Checkout（收卡）与 Customer Portal（换卡、看 Stripe
 
 改套餐与席位：升级立即生效（Stripe 按剩余天数补差价，Kumi 按本周期剩余比例补积分）；降级与年付改月付在本期结束时生效（Stripe Subscription Schedule）；加编辑者席位先给所有者看按比例的金额，确认后立即收；取消在本期结束时生效，到期前可以恢复。付过一次款后币种固定。
 
-#### 线下付款（对公转账、日本請求書）
+#### 线下付款（日本請求書）
 
-- **对公转账**（`KUMI_REGION=cn` 只用这一种）：所有者在升级对话框里填开票信息 → 生成**付款通知书**（收款账户取 `BILLING_BANK_ACCOUNT_CN`、金额、识别码 = 账单编号 `KM-yyMM-XXXX`、14 天有效）。生成后**立即开通**套餐功能（状态「等待到账」），本期积分等到账再发；14 天没到账自动回到原来的套餐。每个工作空间同时只能有一张未付的付款通知书。
 - **确认到账**：平台管理员在「订阅」里「确认到账」（`POST /api/admin/billing/invoices/:id/paid`，可附银行流水号），套餐转为正常、发本期积分（积分包则发放 12 个月有效的加购积分）；所有者收到「已确认收到付款」的通知。
 - **续费**（线下付款不自动续费）：到期前 7 天自动生成下一期的付款通知书并通知所有者（配了邮件服务时另发邮件）；到期没付进入逾期——下一期的积分等到账再发，逾期 14 天暂停 Kumi 模型，30 天降为免费版（数据保留）。
-- **日本請求書**（年契約 / 企业版，手工开）：运营在外部会计软件开請求書，再在平台管理登记一张线下账单（`POST /api/admin/billing/workspaces/:id/invoices`）；到账后同样「确认到账」。日元账单上印 `JP_INVOICE_REGISTRATION_NO`。
+- **日本請求書**（年契約 / 企业版，手工开）：运营在外部会计软件开請求書，再在平台管理登记一张线下账单（`POST /api/admin/billing/workspaces/:id/invoices`），所有者在「账单」里看到**付款通知书**（收款账户取 `BILLING_BANK_ACCOUNT_JP`、金额、识别码 = 账单编号 `KM-yyMM-XXXX`）。日元账单上印 `JP_INVOICE_REGISTRATION_NO`。
 
 #### 每小时的计费检查
 
-`billingTick` 登记在通用定时任务上（种类 `billing_tick`，平台级一条，`workspaceId = "_platform"`，每小时一次）：付款通知书 14 天未到账回退、线下续费的下一期通知书、到期未付进入逾期、取消的订阅到期转免费版、逾期 30 天降为免费版；没配 Stripe 时还负责打桩的「续费扣款」。每一步都是条件更新，多实例同时跑只生效一次。
+`billingTick` 登记在通用定时任务上（种类 `billing_tick`，平台级一条，`workspaceId = "_platform"`，每小时一次）：线下续费的下一期通知书、到期未付进入逾期、取消的订阅到期转免费版、逾期 30 天降为免费版；没配 Stripe 时还负责打桩的「续费扣款」。每一步都是条件更新，多实例同时跑只生效一次。
 
 ### 邀请邮件
 

@@ -2,14 +2,13 @@
 // 前后端共用，不引用 server/。单位约定（§0.2 第 6 条）：
 //   - 积分在库里与计算里一律是「毫积分」整数（CREDIT_MILLI = 1000）；界面显示时向上取整到 1 积分；
 //   - 成本是「微美元」整数（$1 = 1,000,000）；
-//   - 货币金额是最小货币单位整数（分 / 円 / cent）。
+//   - 货币金额是最小货币单位整数（cent / 円）。
 // 禁止浮点累加积分或金额。
 
-export type Region = "cn" | "global";
-export type Currency = "CNY" | "JPY" | "USD";
+export type Currency = "JPY" | "USD";
 export type PlanId = "free" | "starter" | "pro" | "enterprise" | "agency_client" | "internal";
 export type Interval = "month" | "year" | "none";
-export type SubscriptionStatus = "trialing" | "active" | "pending_payment" | "past_due" | "canceled";
+export type SubscriptionStatus = "trialing" | "active" | "past_due" | "canceled";
 export type Channel = "none" | "stripe" | "offline";
 export type ModelTier = "economy" | "standard" | "premium" | "flagship";
 /**
@@ -26,12 +25,11 @@ export type InvoiceStatus = "open" | "paid" | "void" | "uncollectible";
 /** 默认套餐设置（KUMI_BILLING_DEFAULT_PLAN）：trial 按设计 8.1 判定，不满足时为 free */
 export type DefaultPlanSetting = "trial" | "free" | "internal";
 
-export const REGIONS: readonly Region[] = ["cn", "global"];
-export const CURRENCIES: readonly Currency[] = ["CNY", "JPY", "USD"];
+export const CURRENCIES: readonly Currency[] = ["JPY", "USD"];
 export const PLAN_IDS: readonly PlanId[] = ["free", "starter", "pro", "enterprise", "agency_client", "internal"];
 export const MODEL_TIERS: readonly ModelTier[] = ["economy", "standard", "premium", "flagship"];
 export const USAGE_SOURCES: readonly UsageSource[] = ["conversation", "app", "api", "eval", "builder", "draft", "title", "sandbox", "rule", "compare", "gap", "memory", "mcp", "intent"];
-export const SUBSCRIPTION_STATUSES: readonly SubscriptionStatus[] = ["trialing", "active", "pending_payment", "past_due", "canceled"];
+export const SUBSCRIPTION_STATUSES: readonly SubscriptionStatus[] = ["trialing", "active", "past_due", "canceled"];
 
 /** 1 积分 = 1000 毫积分 */
 export const CREDIT_MILLI = 1000;
@@ -52,7 +50,7 @@ export const TRIAL_CREDITS = 2000;
 export const TRIAL_FREEMAIL_DAILY_CREDITS = 500;
 /** 试用到期前 3 天提醒 */
 export const TRIAL_REMIND_DAYS = 3;
-/** 付款通知书 14 天有效（线下先开通，到期未到账回退，设计 6.3 / Q7） */
+/** 线下账单（平台管理员登记的請求書）默认 14 天内付款 */
 export const OFFLINE_INVOICE_VALID_DAYS = 14;
 /** 线下续费：到期前 7 天提醒 */
 export const OFFLINE_RENEW_NOTICE_DAYS = 7;
@@ -138,7 +136,6 @@ export type SubscriptionView = {
   status: SubscriptionStatus;
   interval: Interval;
   currency: Currency;
-  region: Region;
   seats: number;
   editors: number;
   periodStart: number;

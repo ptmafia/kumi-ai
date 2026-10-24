@@ -27,7 +27,7 @@ export const isKumiProvider = (p: { data?: unknown } | null | undefined): boolea
 
 /**
  * protocol = kumi 的资源 → pi-ai Provider（server/engine/models.ts 的 buildProvider 调用）。
- * getModels：本区域可选的托管模型，provider 字段 = 资源 id（硬约束 1）；
+ * getModels：可选的托管模型（上游配了 Key 的），provider 字段 = 资源 id（硬约束 1）；
  * auth：只返回占位串（resolve 拿不到「这次请求是哪个模型」，真正的 Key 由 kumiStream 按模型的上游现取），平台一个都没配时为未配置；
  * stream / streamSimple：三种上游 API 都注册同一个 kumiStream（内含 llmFetch、强制推理重试与采样守卫）。
  * params（工作空间 Models，pi-durable）：外面再包生成参数、积分闸与计量（managed，server/engine/durable/generation-params.ts）。

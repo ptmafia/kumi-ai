@@ -15,7 +15,7 @@ import { log } from "../log.ts";
 import { isPlatformAdmin } from "../platform-admin.ts";
 import { id, now, type Context } from "../store.ts";
 import { loadCatalog, onCatalogInvalidated } from "./catalog.ts";
-import { billingRegion, defaultCurrency, defaultPlanSetting } from "./region.ts";
+import { defaultCurrency, defaultPlanSetting } from "./defaults.ts";
 import { planLimitError } from "./limits.ts";
 
 export type SubscriptionRow = BillingSubscriptionRow;
@@ -25,7 +25,6 @@ const warned = new Set<string>();
 /** 没有订阅行时的默认（不落库）：KUMI_BILLING_DEFAULT_PLAN；trial 没法凭空判定，按 free（设计 9.8） */
 function defaultSubscription(workspaceId: string): SubscriptionRow {
   const plan: PlanId = defaultPlanSetting() === "internal" ? "internal" : "free";
-  const region = billingRegion();
   return {
     id: "",
     workspaceId,
@@ -33,8 +32,7 @@ function defaultSubscription(workspaceId: string): SubscriptionRow {
     planVersion: "",
     status: "active",
     interval: "none",
-    currency: defaultCurrency(region, "zh"),
-    region,
+    currency: defaultCurrency("zh"),
     seats: 0,
     price: null,
     overrides: null,
@@ -43,7 +41,6 @@ function defaultSubscription(workspaceId: string): SubscriptionRow {
     trialEndsAt: null,
     cancelAt: null,
     scheduled: null,
-    previous: null,
     channel: "none",
     customerRef: null,
     subscriptionRef: null,
@@ -93,14 +90,13 @@ export async function createInitialSubscription(_tx: unknown, ws: { id: string; 
  */
 export async function insertInitialRows(ws: { id: string; createdAt: number }, locale: Locale, plan: PlanId, o: { patch?: Partial<SubscriptionRow>; monthlyMilli?: number } = {}): Promise<void> {
   const def = planFrom(await loadCatalog(), plan);
-  const region = billingRegion();
   const at = ws.createdAt;
   await repo(BillingSubscriptions).insert({
     ...defaultSubscription(ws.id),
     id: id("bsub"),
     plan,
     planVersion: def.version,
-    currency: defaultCurrency(region, locale),
+    currency: defaultCurrency(locale),
     seats: def.entitlements.editorSeatsIncluded ?? 0,
     periodStart: at,
     createdAt: at,

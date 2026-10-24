@@ -145,6 +145,7 @@ esbuild 打包，glob 在打包后找不到迁移文件）。`synchronize` 在�
 - `1758000075200-QualityDaily`：`quality_daily`（质量把关按天的计数）。
 - `1758000076000-SkillEnv`：`skill_env_values`、`skill_env_consents`，见 §5「技能环境变量的表」。
 - `1758000077300-Onboarding`：`onboarding`，见 §5「对话式上手的表」。
+- `1758000077500-BillingGlobalOnly`：删 `billing_subscriptions.region`、`billing_subscriptions.previous`（只有一套部署后没有区域；线下付款不再「先开通、没到账回退」）。
 
 **新加表要在删除工作空间里归类**（`server/workspace-delete.ts`）：删除工作空间按实体元数据逐张删——带 `workspaceId` 列的按列删（`RETAINED` 里的保留并写明理由，目前只有 `trial_claims`）；没有 `workspaceId` 的要写进 `VIA_PARENT`（经哪张父表的哪一列找到）或 `NOT_WORKSPACE_DATA`（不属于任何工作空间）。`tests/workspace-delete.test.ts` 检查每张表都归了类，并给每张表造数据核对「删的工作空间一行不剩、另一个一行不动」。平台级审计记在 `audit` 表 `workspaceId = "_platform"` 的行里。
 
@@ -315,11 +316,11 @@ npm run test:all  # 依次跑完上面两条
 
 ### 计费的表（迁移 `1758000050000-Billing`）
 
-单位一律整数（BIGINT，sqlite `INTEGER`）：积分是**毫积分**（1 积分 = 1000），成本是**微美元**（$1 = 1,000,000），账单金额是**最小货币单位**（分 / 円 / cent）。禁止浮点累加。JSON 列（`price`、`overrides`、`scheduled`、`previous`、`paymentMethod`、`billingDetails`、`notified`、`lines`、`applies`、`taxInvoice`、`billing_catalog.data`）是大文本。几张平台级表的唯一索引不以 `workspaceId` 开头（下面标「全局」）。
+单位一律整数（BIGINT，sqlite `INTEGER`）：积分是**毫积分**（1 积分 = 1000），成本是**微美元**（$1 = 1,000,000），账单金额是**最小货币单位**（cent / 円）。禁止浮点累加。JSON 列（`price`、`overrides`、`scheduled`、`previous`、`paymentMethod`、`billingDetails`、`notified`、`lines`、`applies`、`taxInvoice`、`billing_catalog.data`）是大文本。几张平台级表的唯一索引不以 `workspaceId` 开头（下面标「全局」）。
 
 | 表 | 用途 | 唯一索引 / 主键 | 普通索引 |
 |---|---|---|---|
-| `billing_subscriptions` | 每个工作空间一行订阅：`plan` / `planVersion`、价格快照 `price`、企业合同的权益覆盖 `overrides`、`status`（trialing / active / pending_payment / past_due / canceled）、`interval`、`currency`、`region`、`seats`、周期、试用 / 取消 / 逾期时间、计划中的变更 `scheduled`、线下开通的回退点 `previous`、渠道与渠道 id、付款方式摘要、开票信息、`freeMailTrial` | `uq_billing_subscriptions_ws (workspaceId)` | 全局：`idx_billing_subscriptions_status (status, periodEnd)`（`billingTick` 扫）、`idx_billing_subscriptions_ref (subscriptionRef)`（webhook 查） |
+| `billing_subscriptions` | 每个工作空间一行订阅：`plan` / `planVersion`、价格快照 `price`、企业合同的权益覆盖 `overrides`、`status`（trialing / active / past_due / canceled）、`interval`、`currency`（USD / JPY）、`seats`、周期、试用 / 取消 / 逾期时间、计划中的变更 `scheduled`、渠道与渠道 id、付款方式摘要、开票信息、`freeMailTrial` | `uq_billing_subscriptions_ws (workspaceId)` | 全局：`idx_billing_subscriptions_status (status, periodEnd)`（`billingTick` 扫）、`idx_billing_subscriptions_ref (subscriptionRef)`（webhook 查） |
 | `credit_balances` | 每个工作空间一行余额（毫积分）：本周期起止、`monthly` / `included` / `purchased` / `overdraftLimit` / `usedThisPeriod`、已发的阈值通知 `notified`、暂停 `pausedAt` / `pausedReason`、乐观锁 `version` | 主键 `workspaceId` | — |
 | `credit_grants` | 每次发放一批积分（`kind`：period / purchase / trial / grant），`amount` / `remaining`、`expiresAt`、来源账单、原因、操作人 `by` | — | `idx_credit_grants_kind (workspaceId, kind, expiresAt)` |
 | `credit_ledger` | 余额的每一次变化（只追加）：`delta`、`bucket`（included / purchased）、`reason`、关联的发放 / 用量、`balanceAfter` | — | `idx_credit_ledger_at (workspaceId, at)` |

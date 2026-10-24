@@ -13,15 +13,13 @@ import { cn } from "@/lib/utils";
 import { BILLING_TERMS } from "../../../shared/billing/terms";
 import { msg } from "../../../shared/i18n/index";
 import type { BillingDetails, Currency, PlanId, SubscriptionView } from "../../../shared/billing/types";
-import { billingApi, type BillingOverview, type OfflineInvoice, type PackOffer, type PlanOffer } from "./api";
+import { billingApi, type BillingOverview, type PackOffer, type PlanOffer } from "./api";
 import { CREDITS_REFERENCE, CREDITS_REFERENCE_FREE, planTotal, withTax, changeTiming, downgradeCopy, formatBillingDate, offerFeatures, offerPrice, packName, planName, taxNote, yearlySaving } from "./billingCopy";
 import { formatMoney } from "./format";
-import { OfflineInvoiceView } from "./OfflineInvoiceView";
 
 export type UpgradeTab = "plans" | "credits";
-type Step = { kind: "choose" } | { kind: "details"; order: { kind: "subscription"; plan: PlanId; interval: "month" | "year" } | { kind: "credits"; pack: string } } | { kind: "invoice"; data: OfflineInvoice };
 
-const CURRENCY_LABEL: Record<Currency, string> = { USD: msg("美元"), JPY: msg("日元"), CNY: msg("人民币") };
+const CURRENCY_LABEL: Record<Currency, string> = { USD: msg("美元"), JPY: msg("日元") };
 
 /** 一列的按钮：当前套餐（不可点）/ 选择 / 联系我们 / 这个周期没有价格 */
 export type OfferAction = "current" | "select" | "contact" | "unavailable";
@@ -144,15 +142,13 @@ export function CreditPacksPanel({ overview, busy, onBuy, onShowPlans }: { overv
 }
 
 const EMPTY_DETAILS: BillingDetails = { name: "", taxId: "", address: "", phone: "", bank: "", account: "", email: "" };
-/** 开票信息表单（升级对话框中国区第二步、「套餐与账单」里的「编辑」共用）：抬头必填；中国区税号也必填 */
+/** 开票信息表单（「套餐与账单」里的「编辑」）：抬头必填 */
 export function BillingDetailsForm({
   initial,
-  requireTaxId,
   id,
   onSubmit,
 }: {
   initial: BillingDetails | null;
-  requireTaxId: boolean;
   id: string;
   onSubmit: (d: BillingDetails) => void;
 }) {
@@ -160,7 +156,7 @@ export function BillingDetailsForm({
   const set = (k: keyof BillingDetails, v: string) => setD((x) => ({ ...x, [k]: v }));
   const fields: [keyof BillingDetails, string, boolean, string?][] = [
     ["name", t("抬头（公司名称）"), true],
-    ["taxId", t("税号"), requireTaxId],
+    ["taxId", t("税号"), false],
     ["address", t("地址"), false],
     ["phone", t("电话"), false],
     ["bank", t("开户行"), false],
@@ -189,9 +185,8 @@ export function BillingDetailsForm({
 
 /**
  * 升级对话框（设计 7.2「升级对话框」，全站唯一的升级入口，也是 402 时弹的那一个；计划 B7）：
- * 顶部「按月付 / 按年付」（global 还没付过款时旁边是币种）、三列套餐、第二个页签「购买积分」。
- * 选择后：global 跳 Stripe Checkout（打桩时是 Kumi 的测试付款页），已有银行卡订阅的改套餐（升级立即、降级到期生效，先确认）；
- * 中国区进第二步填开票信息 →「生成付款通知书」→ 第三步显示付款通知书（可复制、打印）。
+ * 顶部「按月付 / 按年付」（还没付过款时旁边是币种）、三列套餐、第二个页签「购买积分」。
+ * 选择后：跳 Stripe Checkout（打桩时是 Kumi 的测试付款页），已有银行卡订阅的改套餐（升级立即、降级到期生效，先确认）。
  */
 export function UpgradeDialog({
   open,
@@ -208,14 +203,13 @@ export function UpgradeDialog({
   reason?: string;
   /** 建议的套餐（402 的 details.plan）：那一列高亮 */
   suggested?: PlanId;
-  /** 套餐或余额变了（改套餐、生成付款通知书）：「套餐与账单」重新取数 */
+  /** 套餐或余额变了（改套餐）：「套餐与账单」重新取数 */
   onChanged?: () => void;
 }) {
   const [overview, setOverview] = useState<BillingOverview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<UpgradeTab>(initialTab);
   const [interval, setInterval] = useState<"month" | "year">("month");
-  const [step, setStep] = useState<Step>({ kind: "choose" });
   const [busy, setBusy] = useState<string | null>(null);
   const [confirmEl, ask] = useConfirm();
 
@@ -233,14 +227,12 @@ export function UpgradeDialog({
   useEffect(() => {
     if (!open) return;
     setTab(initialTab);
-    setStep({ kind: "choose" });
     setBusy(null);
     void load().then((o) => o && setInterval(o.subscription.interval === "year" ? "year" : "month"));
   }, [open, initialTab, load]);
 
   const close = () => {
     if (busy) return;
-    if (step.kind === "invoice") onChanged?.();
     onClose();
   };
   const fail = (e: unknown) => toast.error((e as Error).message);
@@ -249,7 +241,6 @@ export function UpgradeDialog({
   const selectPlan = async (offer: PlanOffer) => {
     if (!overview) return;
     const sub = overview.subscription;
-    if (overview.payment === "bank_transfer") return setStep({ kind: "details", order: { kind: "subscription", plan: offer.id, interval } });
     const live = sub.channel === "stripe" && ["active", "past_due", "canceled"].includes(sub.status);
     if (!live) {
       setBusy(offer.id);
@@ -269,7 +260,7 @@ export function UpgradeDialog({
     const cur = overview.currency;
     const extra = Math.max(0, sub.seats - (sub.entitlements.editorSeatsIncluded ?? sub.seats));
     const next = planTotal(offer, interval, extra);
-    const money = (n: number) => withTax(formatMoney(n, cur, l), cur);
+    const money = (n: number) => withTax(formatMoney(n, cur, l));
     const nextText = next
       ? next.seat
         ? t("{total}（{plan} {base} + {n} 个额外编辑者席位）", { total: money(next.total), plan: planName(offer.id), base: formatMoney(next.base, cur, l), n: extra })
@@ -313,7 +304,6 @@ export function UpgradeDialog({
 
   const buyPack = async (pack: PackOffer) => {
     if (!overview) return;
-    if (overview.payment === "bank_transfer") return setStep({ kind: "details", order: { kind: "credits", pack: pack.id } });
     setBusy(pack.id);
     try {
       go((await billingApi.creditsCheckout(pack.id)).url);
@@ -323,39 +313,18 @@ export function UpgradeDialog({
     }
   };
 
-  const generate = async (details: BillingDetails) => {
-    if (step.kind !== "details") return;
-    setBusy("invoice");
-    try {
-      const o = step.order;
-      const data = await billingApi.offlineInvoice(o.kind === "subscription" ? { kind: "subscription", plan: o.plan, interval: o.interval, details } : { kind: "credits", pack: o.pack, details });
-      setStep({ kind: "invoice", data });
-      onChanged?.();
-    } catch (e) {
-      fail(e);
-    } finally {
-      setBusy(null);
-    }
-  };
-
   const sub = overview?.subscription;
   const paidPlan = sub && (sub.plan === "starter" || sub.plan === "pro") && sub.status !== "trialing";
-  const title = step.kind === "details" ? t("填写开票信息") : step.kind === "invoice" ? t("付款通知书已生成") : tab === "credits" ? t(BILLING_TERMS.buyCredits) : paidPlan ? t(BILLING_TERMS.changePlan) : t(BILLING_TERMS.upgrade);
+  const title = tab === "credits" ? t(BILLING_TERMS.buyCredits) : paidPlan ? t(BILLING_TERMS.changePlan) : t(BILLING_TERMS.upgrade);
   const description =
-    step.kind === "details"
-      ? t("付款通知书和发票按这里的抬头开具；抬头和税号必填。")
-      : step.kind === "invoice"
-        ? t("功能已经开通。请按通知书完成对公转账，到账后发放本期积分。")
-        : reason ||
-          (tab === "credits"
-            ? sub?.plan === "free"
-              ? t("免费版不能购买积分：先升级套餐，之后可以随时买。")
-              : t("买的积分 12 个月内有效，先用套餐包含的，再用买的。")
-            : sub?.status === "trialing"
-              ? overview?.payment === "bank_transfer"
-                ? t("生成付款通知书后套餐立即开通、试用结束；试用剩下的积分用到原来的试用结束日，套餐的积分在确认到账后发放。")
-                : t("选择后试用立即结束、从今天开始计费，试用剩下的积分作废、按新套餐发放本月积分；买的积分不受影响，12 个月内有效。")
-              : t("选择适合团队的套餐，之后随时可以更改。"));
+    reason ||
+    (tab === "credits"
+      ? sub?.plan === "free"
+        ? t("免费版不能购买积分：先升级套餐，之后可以随时买。")
+        : t("买的积分 12 个月内有效，先用套餐包含的，再用买的。")
+      : sub?.status === "trialing"
+        ? t("选择后试用立即结束、从今天开始计费，试用剩下的积分作废、按新套餐发放本月积分；买的积分不受影响，12 个月内有效。")
+        : t("选择适合团队的套餐，之后随时可以更改。"));
 
   return (
     <Dialog open={open} onOpenChange={(v) => !v && close()}>
@@ -377,30 +346,6 @@ export function UpgradeDialog({
               </p>
             )}
           </DialogBody>
-        ) : step.kind === "details" ? (
-          <>
-            <DialogBody>
-              <BillingDetailsForm id="billing-details-step" initial={overview.subscription.billingDetails} requireTaxId onSubmit={(d) => void generate(d)} />
-            </DialogBody>
-            <DialogFooter>
-              <Button variant="secondary" disabled={!!busy} onClick={() => setStep({ kind: "choose" })}>
-                {t("返回")}
-              </Button>
-              <Button type="submit" form="billing-details-step" disabled={!!busy}>
-                {busy && <Spinner aria-hidden />}
-                {t("生成付款通知书")}
-              </Button>
-            </DialogFooter>
-          </>
-        ) : step.kind === "invoice" ? (
-          <>
-            <DialogBody>
-              <OfflineInvoiceView data={step.data} />
-            </DialogBody>
-            <DialogFooter>
-              <Button onClick={close}>{t("完成")}</Button>
-            </DialogFooter>
-          </>
         ) : (
           <Tabs value={tab} onValueChange={(v) => setTab(v as UpgradeTab)} className="contents">
             <div className="flex flex-col gap-3">

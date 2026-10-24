@@ -1,7 +1,7 @@
 /**
- * 计费 B5 线下付款（KUMI_REGION=cn 对公转账；日本請求書登记）：付款通知书（收款账户、金额、识别码、14 天有效，每个工作空间同时只能一张）→
- * 立即开通（pending_payment，本期积分不发）→ 平台管理员确认到账 → 发本期积分、active；14 天没到账回到原套餐；到期前 7 天生成下一期并提醒；
- * 到期没付进入逾期，14 天 payment_overdue（Kumi 模型暂停）、30 天降为免费版；两个实例同时 billingTick 只迁移一次。时钟可注入。三库同一套断言。
+ * 计费 B5 线下付款（日本請求書）：平台管理员登记线下账单（不立即改订阅）→ 所有者看到付款通知书（收款账户、金额、识别码）→
+ * 平台管理员确认到账 → 发本期积分、active；到期前 7 天生成下一期并提醒；到期没付进入逾期，14 天 payment_overdue（Kumi 模型暂停）、
+ * 30 天降为免费版；两个实例同时 billingTick 只迁移一次。时钟可注入。三库同一套断言。
  */
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
@@ -23,12 +23,11 @@ const T0 = Date.UTC(2026, 9, 11, 3, 0, 0);
 let NOW = T0;
 const ADMIN = "u_off_admin";
 const ADMIN_CTX: Context = { workspaceId: "ws_off_admin", userId: ADMIN, role: "owner" };
-const BANK = { name: "某某科技有限公司", bank: "招商银行上海分行", account: "6214 0000 0000 0000" };
+const BANK = { name: "クミ株式会社", bank: "みずほ銀行", branch: "渋谷支店", type: "普通", account: "1234567" };
 
 before(async () => {
-  process.env.KUMI_REGION = "cn";
   process.env.PLATFORM_ADMIN_USER_IDS = ADMIN;
-  process.env.BILLING_BANK_ACCOUNT_CN = JSON.stringify(BANK);
+  process.env.BILLING_BANK_ACCOUNT_JP = JSON.stringify(BANK);
   delete process.env.STRIPE_SECRET_KEY;
   await setupTestDb("billing-offline");
   const { handleApi } = await import("../server/api.ts");
@@ -47,9 +46,8 @@ before(async () => {
 });
 after(async () => {
   clock._setBillingClock(undefined);
-  delete process.env.KUMI_REGION;
   delete process.env.PLATFORM_ADMIN_USER_IDS;
-  delete process.env.BILLING_BANK_ACCOUNT_CN;
+  delete process.env.BILLING_BANK_ACCOUNT_JP;
   app.closeAllConnections();
   app.close();
   await teardownTestDb();
@@ -57,12 +55,12 @@ after(async () => {
 
 let seq = 0;
 type W = { ctx: Context; cookie: string; ws: string };
-async function freeWorkspace(currency = "CNY", region = "cn"): Promise<W> {
+async function freeWorkspace(currency = "JPY"): Promise<W> {
   const n = ++seq;
   const { ctx } = await seedWorkspace({ workspaceId: `ws_off_${n}`, userId: `u_off_${n}`, name: `空间${n}` });
   await insertRow("billing_subscriptions", {
-    id: `bsub_off_${n}`, workspaceId: ctx.workspaceId, plan: "free", planVersion: "2026-10", status: "active", interval: "none", currency, region, seats: 1,
-    price: null, overrides: null, periodStart: NOW, periodEnd: null, trialEndsAt: null, cancelAt: null, scheduled: null, previous: null, channel: "none", customerRef: null,
+    id: `bsub_off_${n}`, workspaceId: ctx.workspaceId, plan: "free", planVersion: "2026-10", status: "active", interval: "none", currency, seats: 1,
+    price: null, overrides: null, periodStart: NOW, periodEnd: null, trialEndsAt: null, cancelAt: null, scheduled: null, channel: "none", customerRef: null,
     subscriptionRef: null, paymentMethod: null, billingDetails: null, pastDueSince: null, freeMailTrial: 0, createdAt: NOW, updatedAt: NOW,
   });
   await insertRow("credit_balances", {
@@ -84,79 +82,56 @@ async function call(cookie: string, ws: string, path: string, method = "GET", bo
   return { status: r.status, json, text };
 }
 const sub = (ws: string) => findRow("billing_subscriptions", { workspaceId: ws });
-const DETAILS = { name: "上海某某贸易有限公司", taxId: "91310000XXXXXXXX", address: "上海市浦东新区", phone: "021-00000000" };
 const events = async (ws: string) => (await findRows("notifications", { workspaceId: ws, kind: "billing" })).map((n: any) => JSON.parse(n.data).event);
 const adminCookie = () => `kumi_session=tok_${ADMIN}`;
 
-/** 生成入门版月付的付款通知书并由平台管理员确认到账，返回付款时间 */
+/** 平台管理员登记一张线下账单（日元，默认入门版月付） */
+const register = (w: W, applies: Record<string, unknown> = { type: "subscription", plan: "starter", interval: "month" }, subtotal = 24_800) =>
+  O.registerManualInvoice(ADMIN_CTX, w.ws, { currency: "JPY", subtotal, tax: Math.round(subtotal / 10), applies, reason: "請求書払い" });
+
+/** 登记入门版月付的线下账单并由平台管理员确认到账 */
 async function paidStarter(w: W): Promise<void> {
-  const inv = await O.createOfflineInvoice(w.ctx, { kind: "subscription", plan: "starter", interval: "month", details: DETAILS });
+  const inv = await register(w);
   await O.markInvoicePaid(ADMIN_CTX, inv.id, {});
   S.invalidateEntitlements(w.ws);
 }
 
-test("付款通知书：收款账户、金额、识别码、14 天有效；立即开通（pending_payment，本期积分不发）；已有未付的 → 409", async () => {
+test("付款通知书：所有者看到登记的线下账单（收款账户、金额、识别码）；登记不改订阅；付款方式是银行转账", async () => {
   const w = await freeWorkspace();
-  const r = await call(w.cookie, w.ws, "/billing/offline-invoice", "POST", { kind: "subscription", plan: "starter", interval: "month", details: DETAILS });
-  assert.equal(r.status, 201, r.text);
-  const v = r.json;
-  assert.deepEqual(v.payee, BANK);
-  assert.equal(v.invoice.total, 79_900);
-  assert.equal(v.invoice.currency, "CNY");
-  assert.equal(v.invoice.status, "open");
-  assert.equal(v.invoice.reference, v.invoice.number);
-  assert.match(v.invoice.number, /^KM-2610-[A-Z0-9]{4}$/);
-  assert.equal(v.invoice.dueAt, NOW + 14 * DAY);
-  assert.equal(v.details.name, DETAILS.name);
-  assert.equal(v.invoice.applies.type, "subscription");
-  assert.equal(v.invoice.applies.renewal, false);
-  const s = await sub(w.ws);
-  assert.equal(s.status, "pending_payment");
-  assert.equal(s.plan, "starter");
-  assert.equal(s.channel, "offline");
-  assert.equal(Number(s.periodStart), NOW);
-  assert.equal(JSON.parse(s.previous).plan, "free");
-  assert.deepEqual(JSON.parse(s.price), { currency: "CNY", base: 79_900, extraSeat: 19_900 });
-  // 功能立即按入门版
-  assert.equal((await S.entitlements(w.ws)).apps, 5);
-  // 本期积分不发
-  assert.equal(await countRows("credit_grants", { workspaceId: w.ws }), 0);
-  // 第二张 → 409
-  const again = await call(w.cookie, w.ws, "/billing/offline-invoice", "POST", { kind: "subscription", plan: "pro", interval: "year", details: DETAILS });
-  assert.equal(again.status, 409);
-  // 所有者读付款通知书
-  const read = await call(w.cookie, w.ws, `/billing/invoices/${v.invoice.id}`);
-  assert.equal(read.status, 200);
+  const inv = await register(w);
+  assert.equal(inv.status, "open");
+  assert.equal(inv.currency, "JPY");
+  assert.equal(inv.total, 27_280);
+  assert.equal(inv.reference, inv.number);
+  assert.match(inv.number, /^KM-2610-[A-Z0-9]{4}$/);
+  assert.equal(inv.dueAt, NOW + 14 * DAY);
+  assert.equal((await sub(w.ws)).plan, "free", "登记不改订阅");
+  const read = await call(w.cookie, w.ws, `/billing/invoices/${inv.id}`);
+  assert.equal(read.status, 200, read.text);
   assert.deepEqual(read.json.payee, BANK);
-  // 总览：付款方式是对公转账、只有人民币
+  assert.equal(read.json.invoice.id, inv.id);
+  await O.markInvoicePaid(ADMIN_CTX, inv.id, {});
   const ov = await call(w.cookie, w.ws, "/billing");
-  assert.equal(ov.json.payment, "bank_transfer");
-  assert.deepEqual(ov.json.currencies, ["CNY"]);
   assert.deepEqual(ov.json.subscription.paymentMethod, { kind: "bank_transfer" });
+  assert.equal("payment" in ov.json, false);
   assert.ok(await findRow("audit", { workspaceId: w.ws, action: "billing.invoice.create" }));
-});
-
-test("并发生成两张：只成功一张", async () => {
-  const w = await freeWorkspace();
-  const rs = await Promise.allSettled([1, 2].map(() => O.createOfflineInvoice(w.ctx, { kind: "subscription", plan: "pro", interval: "month", details: DETAILS })));
-  assert.equal(rs.filter((r) => r.status === "fulfilled").length, 1);
-  assert.equal((rs.find((r) => r.status === "rejected") as PromiseRejectedResult).reason.status, 409);
-  assert.equal(await countRows("billing_invoices", { workspaceId: w.ws, status: "open" }), 1);
 });
 
 test("确认到账：只有平台管理员；发本期积分、active；重复确认 409；所有者收到通知", async () => {
   const w = await freeWorkspace();
-  const inv = await O.createOfflineInvoice(w.ctx, { kind: "subscription", plan: "starter", interval: "month", details: DETAILS });
+  const inv = await register(w);
   assert.equal((await call(w.cookie, w.ws, `/admin/billing/invoices/${inv.id}/paid`, "POST", {})).status, 403);
   await assert.rejects(O.markInvoicePaid(w.ctx, inv.id, {}), (e: any) => e.status === 403);
   NOW += 3 * DAY;
-  const r = await call(adminCookie(), ADMIN_CTX.workspaceId, `/admin/billing/invoices/${inv.id}/paid`, "POST", { channelRef: "银行流水 20261014-001" });
+  const r = await call(adminCookie(), ADMIN_CTX.workspaceId, `/admin/billing/invoices/${inv.id}/paid`, "POST", { channelRef: "振込 20261014-001" });
   assert.equal(r.status, 200, r.text);
   assert.equal(r.json.status, "paid");
   assert.equal(r.json.paidAt, NOW);
   const s = await sub(w.ws);
   assert.equal(s.status, "active");
-  assert.equal(s.previous, null);
+  assert.equal(s.plan, "starter");
+  assert.equal(s.channel, "offline");
+  assert.equal(Number(s.periodStart), NOW);
   const grants = await findRows("credit_grants", { workspaceId: w.ws, kind: "period" });
   assert.equal(grants.length, 1);
   assert.equal(Number(grants[0].amount), 10_000_000);
@@ -168,32 +143,10 @@ test("确认到账：只有平台管理员；发本期积分、active；重复�
   assert.ok((await events(w.ws)).includes("payment_received"));
   // 并发确认两次：只生效一次
   const w2 = await freeWorkspace();
-  const inv2 = await O.createOfflineInvoice(w2.ctx, { kind: "subscription", plan: "pro", interval: "month", details: DETAILS });
+  const inv2 = await register(w2, { type: "subscription", plan: "pro", interval: "month" }, 79_800);
   const rs = await Promise.allSettled([1, 2].map(() => O.markInvoicePaid(ADMIN_CTX, inv2.id, {})));
   assert.equal(rs.filter((x) => x.status === "fulfilled").length, 1);
   assert.equal(await countRows("credit_grants", { workspaceId: w2.ws, kind: "period" }), 1);
-});
-
-test("14 天没到账：通知书作废、回到原套餐；作废后再确认 409", async () => {
-  const w = await freeWorkspace();
-  const inv = await O.createOfflineInvoice(w.ctx, { kind: "subscription", plan: "pro", interval: "year", details: DETAILS });
-  assert.equal((await sub(w.ws)).plan, "pro");
-  await tick.billingTick(NOW + 14 * DAY - 1);
-  assert.equal((await sub(w.ws)).status, "pending_payment");
-  NOW += 14 * DAY + 1;
-  await tick.billingTick(NOW);
-  const s = await sub(w.ws);
-  assert.equal(s.plan, "free");
-  assert.equal(s.status, "active");
-  assert.equal(s.channel, "none");
-  assert.equal(s.previous, null);
-  assert.equal((await findRow("billing_invoices", { id: inv.id })).status, "void");
-  S.invalidateEntitlements(w.ws);
-  assert.equal((await S.entitlements(w.ws)).apps, 2);
-  assert.ok((await events(w.ws)).includes("invoice_overdue"));
-  await assert.rejects(O.markInvoicePaid(ADMIN_CTX, inv.id, {}), (e: any) => e.status === 409);
-  // 作废后可以再生成
-  await O.createOfflineInvoice(w.ctx, { kind: "subscription", plan: "starter", interval: "month", details: DETAILS });
   NOW = T0;
 });
 
@@ -274,14 +227,11 @@ test("逾期 30 天降为免费版（未付的通知书作废）；取消的线�
   NOW = T0;
 });
 
-test("积分包：付款通知书 → 到账后发 12 个月有效的加购积分；免费版不能买", async () => {
+test("积分包：登记的线下账单到账后发 12 个月有效的加购积分，不改订阅", async () => {
   NOW = T0;
-  const free = await freeWorkspace();
-  await assert.rejects(O.createOfflineInvoice(free.ctx, { kind: "credits", pack: "pack_10k", details: DETAILS }), (e: any) => e.status === 402 && e.code === "plan_required");
   const w = await freeWorkspace();
   await paidStarter(w);
-  const inv = await O.createOfflineInvoice(w.ctx, { kind: "credits", pack: "pack_10k", details: DETAILS });
-  assert.equal(Number(inv.total), 45_000);
+  const inv = await register(w, { type: "credits", pack: "pack_10k" }, 9_800);
   assert.equal((await sub(w.ws)).status, "active", "买积分不改订阅");
   NOW += DAY;
   await O.markInvoicePaid(ADMIN_CTX, inv.id, {});
@@ -291,12 +241,11 @@ test("积分包：付款通知书 → 到账后发 12 个月有效的加购积�
   NOW = T0;
 });
 
-test("日本請求書：平台管理员登记线下账单（不立即改订阅），确认到账后按套餐开通；非平台管理员 403；海外不能自助生成付款通知书", async () => {
+test("日本請求書：平台管理员登记线下账单（不立即改订阅），确认到账后按套餐开通；非平台管理员 403；所有者没有自助生成付款通知书的接口", async () => {
   NOW = T0;
-  process.env.KUMI_REGION = "global";
   try {
-    const w = await freeWorkspace("JPY", "global");
-    await assert.rejects(O.createOfflineInvoice(w.ctx, { kind: "subscription", plan: "pro", interval: "year", details: DETAILS }), (e: any) => e.status === 400);
+    const w = await freeWorkspace();
+    assert.equal((await call(w.cookie, w.ws, "/billing/offline-invoice", "POST", { kind: "subscription", plan: "pro", interval: "year" })).status, 404);
     const body = { currency: "JPY", subtotal: 777_600, tax: 77_760, externalNumber: "INV-2026-0042", applies: { type: "subscription", plan: "pro", interval: "year" }, reason: "年契約（請求書払い）" };
     assert.equal((await call(w.cookie, w.ws, `/admin/billing/workspaces/${w.ws}/invoices`, "POST", body)).status, 403);
     const r = await call(adminCookie(), ADMIN_CTX.workspaceId, `/admin/billing/workspaces/${w.ws}/invoices`, "POST", body);
@@ -315,12 +264,11 @@ test("日本請求書：平台管理员登记线下账单（不立即改订阅�
     assert.equal(s.channel, "offline");
     assert.equal(Number(s.periodStart), NOW);
     assert.ok(await findRow("audit", { workspaceId: w.ws, action: "billing.invoice.create" }));
-    // 登記した請求書は 14 天回退的对象外（不改订阅）
+    // 登记的账单到期没付不会自动作废（不改订阅）
     const r2 = await call(adminCookie(), ADMIN_CTX.workspaceId, `/admin/billing/workspaces/${w.ws}/invoices`, "POST", { ...body, applies: { type: "none" } });
     await tick.billingTick(NOW + 20 * DAY);
     assert.equal((await findRow("billing_invoices", { id: r2.json.id })).status, "open");
   } finally {
-    process.env.KUMI_REGION = "cn";
     NOW = T0;
   }
 });

@@ -24,6 +24,7 @@ import {
   type UiConfig,
   type UiNoteAction,
   type UiPatch,
+  type UiAssetView,
   type UiSidebarEntry,
   type UiState,
 } from "../../shared/ui-config.ts";
@@ -32,7 +33,7 @@ export type UiScope = "me" | "team";
 type LayerContent = { config: UiConfig } | { patch: UiPatch };
 const sys = (ctx: Context): Context => ({ ...ctx, system: true });
 
-type Layer = { assetId: string; locatorId: string; version: number; ownerId: string; data: { config?: unknown; patch?: unknown; note?: UiChangeNote | null }; noticeAck: string };
+type Layer = { assetId: string; locatorId: string; version: number; ownerId: string; updatedAt: number; updatedBy: string; createdAt: number; createdBy: string; data: { config?: unknown; patch?: unknown; note?: UiChangeNote | null }; noticeAck: string };
 
 async function layerOf(workspaceId: string, scope: "team" | "personal", userId: string): Promise<Layer | null> {
   const details = await repo(AssetUiConfigs).find({ where: { workspaceId, scope, userId } });
@@ -46,7 +47,7 @@ async function layerOf(workspaceId: string, scope: "team" | "personal", userId: 
   } catch {
     content = {};
   }
-  return { assetId: asset.id, locatorId: d.id, version: Number(asset.version) + 1, ownerId: asset.ownerId, data: content, noticeAck: d.noticeAck ?? "" };
+  return { assetId: asset.id, locatorId: d.id, version: Number(asset.version) + 1, ownerId: asset.ownerId, updatedAt: Number(asset.updatedAt), updatedBy: asset.updatedBy, createdAt: Number(asset.createdAt), createdBy: asset.createdBy, data: content, noticeAck: d.noticeAck ?? "" };
 }
 
 const teamLayer = (ctx: Context) => layerOf(ctx.workspaceId, "team", "");
@@ -237,17 +238,28 @@ export async function resetUi(ctx: Context): Promise<UiState> {
  */
 export async function undoUi(ctx: Context, scope: UiScope, expect?: number): Promise<UiState> {
   if (scope === "team") requireTeam(ctx);
-  const layer = scope === "team" ? await teamLayer(ctx) : await personalLayer(ctx);
-  if (!layer) fail(409, "没有可以撤回的界面修改");
-  if (expect !== undefined && layer!.version !== expect) fail(409, "界面之后又改过了，撤回不了这一次；可以在资产库的「界面」里回退到某一版");
-  const e = await effectiveOf(ctx);
-  const versions = await assetVersions(sys(ctx), layer!.assetId);
-  const prev = versions[0];
-  const content: LayerContent = prev ? (scope === "team" ? { config: teamConfigOf({ ...layer!, data: prev.data }) } : { patch: patchOf({ ...layer!, data: prev.data }) }) : scope === "team" ? { config: productDefaultUiConfig() } : { patch: { ops: [] } as UiPatch };
-  const after = "config" in content ? content.config : applyUiPatch(e.base, content.patch).config;
-  const before = scope === "team" ? e.base : e.config;
-  await writeLayer(ctx, scope, content, noteOf(before, after, "undo", { labels: labelsOf(e.sidebar, layer!.data.note?.labels) }));
+  const plan = await planUndo(ctx, scope);
+  if (!plan) fail(409, "没有可以撤回的界面修改");
+  if (expect !== undefined && plan!.layer.version !== expect) fail(409, "界面之后又改过了，撤回不了这一次；可以在资产库的「界面」里回退到某一版");
+  await writeLayer(ctx, scope, plan!.content, noteOf(plan!.before, plan!.after, "undo", { labels: plan!.labels }));
   return uiStateFor(ctx);
+}
+
+/** 撤回会变成什么样（会话里撤回时出对比卡用）；没有可撤回的 null */
+export async function planUndo(ctx: Context, scope: UiScope): Promise<{ layer: Layer; content: LayerContent; before: UiConfig; after: UiConfig; labels: Record<string, string> } | null> {
+  const layer = scope === "team" ? await teamLayer(ctx) : await personalLayer(ctx);
+  if (!layer) return null;
+  const e = await effectiveOf(ctx);
+  const prev = (await assetVersions(sys(ctx), layer.assetId))[0];
+  const content: LayerContent = prev
+    ? scope === "team"
+      ? { config: teamConfigOf({ ...layer, data: prev.data }) }
+      : { patch: patchOf({ ...layer, data: prev.data }) }
+    : scope === "team"
+      ? { config: productDefaultUiConfig() }
+      : { patch: { ops: [] } };
+  const after = "config" in content ? content.config : applyUiPatch(e.base, content.patch).config;
+  return { layer, content, before: scope === "team" ? e.base : e.config, after, labels: labelsOf(e.sidebar, layer.data.note?.labels) };
 }
 
 /** 这份界面资产是谁的、我能不能改 */
@@ -287,35 +299,25 @@ export async function useSharedUi(ctx: Context, assetId: string): Promise<UiStat
   return uiStateFor(ctx);
 }
 
-/** 资产页：一份界面资产的内容与版本（版本的样子都按现在的团队默认叠出来） */
-export type UiAssetView = {
-  scope: UiScope;
-  mine: boolean;
-  canEdit: boolean;
-  ownerName: string;
-  version: number;
-  teamVersion: number;
-  config: UiConfig;
-  note: UiChangeNote | null;
-  labels: Record<string, string>;
-  versions: { version: number; note: UiChangeNote | null; config: UiConfig; createdAt: number; createdBy: string; byName: string }[];
-  /** 当前用户的生效界面（「用这份界面」前后对比用） */
-  mineNow: UiConfig;
-};
-
+/** 资产页：一份界面资产的内容与版本（版本的样子都按现在的团队默认叠出来；类型见 shared/ui-config.ts UiAssetView） */
 export async function uiAssetView(ctx: Context, assetId: string): Promise<UiAssetView> {
   const { scope, layer, mine } = await assetLayer(ctx, assetId);
   const team = await teamLayer(ctx);
   const base = teamConfigOf(team);
   const shape = (data: Layer["data"]) => (scope === "team" ? teamConfigOf({ ...layer, data }) : applyUiPatch(base, patchOf({ ...layer, data })).config);
   const rows = await assetVersions(sys(ctx), assetId);
+  // 存档第 k 份是第 k 版被替换时存的：第 k 版是在第 k-1 份存档时（被谁）改出来的，第 1 版是资产新建时
+  const byVersion = new Map(rows.map((r) => [r.version, r]));
+  const madeAt = (k: number) => (k <= 1 ? { at: layer.createdAt, by: layer.createdBy } : byVersion.has(k - 1) ? { at: byVersion.get(k - 1)!.createdAt, by: byVersion.get(k - 1)!.createdBy } : { at: byVersion.get(k)?.createdAt ?? layer.createdAt, by: byVersion.get(k)?.createdBy ?? layer.createdBy });
   const names = new Map<string, string>();
-  for (const id of new Set(rows.map((r) => r.createdBy))) names.set(id, await userName(id));
+  for (const id of new Set([...rows.map((r) => r.createdBy), layer.createdBy])) names.set(id, await userName(id));
   const labels: Record<string, string> = {};
   for (const r of [...rows].reverse()) Object.assign(labels, (r.data as Layer["data"]).note?.labels ?? {});
   Object.assign(labels, layer.data.note?.labels ?? {});
   const me = await effectiveOf(ctx);
   Object.assign(labels, labelsOf(me.sidebar));
+  const apps = await promotableApps(ctx);
+  for (const a of apps) labels[`app:${a.ref}`] = a.name;
   return {
     scope,
     mine,
@@ -326,8 +328,14 @@ export async function uiAssetView(ctx: Context, assetId: string): Promise<UiAsse
     config: shape(layer.data),
     note: layer.data.note ?? null,
     labels,
-    versions: rows.map((r) => ({ version: r.version, note: (r.data as Layer["data"]).note ?? null, config: shape(r.data as Layer["data"]), createdAt: r.createdAt, createdBy: r.createdBy, byName: names.get(r.createdBy) ?? "" })),
+    versions: rows.map((r) => {
+      const m = madeAt(r.version);
+      return { version: r.version, note: (r.data as Layer["data"]).note ?? null, config: shape(r.data as Layer["data"]), createdAt: m.at, createdBy: m.by, byName: names.get(m.by) ?? "" };
+    }),
     mineNow: me.config,
+    apps,
+    updatedAt: layer.updatedAt,
+    updatedByName: await userName(layer.updatedBy),
   };
 }
 

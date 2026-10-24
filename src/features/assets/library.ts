@@ -243,7 +243,8 @@ export const LINK_EXPIRY_OPTIONS: { value: string; days: number | null; label: s
 export const publicLinksEnabled = (settings: unknown): boolean => (settings as { sharing?: { publicLinks?: boolean } } | null)?.sharing?.publicLinks === true;
 
 /** 所有权转移（spec §4）：资产的所有者，或工作空间所有者角色可以转 */
-export const canTransfer = (item: Pick<LibraryItem, "ownerId">, me: { userId: string; role: string }) => item.ownerId === me.userId || me.role === "owner";
+/** 界面配置（每人一份、团队一份）不转移所有权 */
+export const canTransfer = (item: Pick<LibraryItem, "ownerId"> & { kind?: string }, me: { userId: string; role: string }) => item.kind !== "ui_config" && (item.ownerId === me.userId || me.role === "owner");
 
 /** 没有可以接收的成员时，转移菜单项禁用并写明原因（日文评审 #18） */
 export const noTransferCandidatesReason = () => t("没有可以接收的成员（所有者或编辑者）");

@@ -520,6 +520,8 @@ export type Bootstrap = {
   assistant?: { agentId: string; canEdit: boolean; version: number; approval?: KumiPermissions["approval"]; /** 自己的「以后自动执行」（UX 审查 #17） */ autoApprove?: string[]; /** 所有者是否允许成员设置自动执行（「权限与执行」，没有 = 允许） */ memberAutoApprove?: boolean; /** Kumi 现在会落到演示模型（工作空间还没有能用的模型；server/engine/kumi.ts kumiUsesDemoModel） */ demoModel?: boolean; /** 还没有模型、而当前所有者管着的别的空间有在用的模型时：那个空间的名称（「一键沿用」，server/provider-inherit.ts） */ inheritFrom?: string };
   /** @ 选择器「交给 Agent 回答」组的团队常用：最近 30 天 @ 它回答的人最多的已发布 Agent（≤5，server/recommend.ts） */
   popularAgentIds?: string[];
+  /** 界面配置资产（shared/ui-config.ts）：侧栏提上来的入口与应用、首页「今天」的板块；生效 = 团队默认 ⊕ 个人改动。API Key 没有 */
+  ui?: import("./ui-config.ts").UiState;
 };
 /**
  * 运行限制的范围（服务端 agentSchema、编辑器数字框、起草共用）。2026-10-09 用户裁定：长任务多，新建 Agent 默认取上限——

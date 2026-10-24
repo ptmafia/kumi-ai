@@ -537,7 +537,7 @@ const IDEMPOTENT_BUILTINS = new Set([
   "show_card",
   "ask_user",
 ]);
-const NON_IDEMPOTENT_BUILTINS = new Set(["create_artifact", "run_skill_script", "call_agent", "start_review", "table_insert", "table_update"]);
+const NON_IDEMPOTENT_BUILTINS = new Set(["create_artifact", "run_skill_script", "call_agent", "start_review", "table_insert", "table_update", "update_ui_config"]);
 
 /**
  * 集成动作的工具名：先用 int_<id 后 8 位>_<动作>；同一个工具集里已经有了（两个集成的 id 后 8 位碰巧相同）就用更长的
@@ -2076,6 +2076,14 @@ export async function compileTools(
     tools.push(...(await compileAutomationTools(tc, { check, markReadOnly, markIdempotent, textResult })));
   } catch (e) {
     console.warn(`[tools] 自动化工具编译失败，这次运行不带自动化工具：` + (e instanceof Error ? e.message : String(e)));
+  }
+  // 改界面（server/ui-config/tool.ts）：只给 Kumi 自己的顶层对话；一律要确认（确认卡 ui_config：侧栏 / 首页「今天」的前后对比）
+  try {
+    const { compileUiConfigTool } = await import("../ui-config/tool.ts");
+    const t = await compileUiConfigTool(tc, { check, markReadOnly, markIdempotent, textResult });
+    if (t) tools.push(t);
+  } catch (e) {
+    console.warn(`[tools] 改界面工具编译失败，这次运行不带它：` + (e instanceof Error ? e.message : String(e)));
   }
   // 外部信号与背景信息（server/ontology/signals/tools.ts）：接入（确认）、现在采集（对话里确认，自动化会话里不等人）、按时间 / 地区 / 关联查
   try {

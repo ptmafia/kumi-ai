@@ -16,6 +16,7 @@ import { repo } from "../db/data-source.ts";
 import { HomeToday, type HomeTodayRow } from "../db/entities.ts";
 import { authorize, fail, type Context } from "../store";
 import { log } from "../log";
+import { todayBySections } from "../../shared/ui-config.ts";
 import { envNonNegativeInt } from "../env-number.ts";
 import { consumeDailyQuota, ensureJob, registerJobKind, schedulerNow } from "../engine/scheduler.ts";
 import { registerMemberRemoved } from "../ontology/owners.ts";
@@ -273,7 +274,10 @@ export async function todayFor(ctx: Context, o: { now?: number } = {}): Promise<
     const id = ontologyOf(x.data);
     return !id || vis.all.has(id);
   });
-  return { status: "ready", items: pickToday(items, prefsOf(row), day), computedAt: Number(row.computedAt), partial: !!row.partial, gaps: gapsOf(row), hasData: vis.published > 0 || items.length > 0 };
+  // 界面配置（shared/ui-config.ts）：只看显示的板块，按板块顺序排（没改过时照旧按重要性）；一个板块都不显示时整块不出现
+  const ui = await (await import("../ui-config/service.ts")).effectiveUiConfig(ctx);
+  const shown = items.filter((x) => ui.today.sections.includes(x.kind));
+  return { status: "ready", items: todayBySections(pickToday(shown, prefsOf(row), day), ui), computedAt: Number(row.computedAt), partial: !!row.partial, gaps: gapsOf(row), hasData: ui.today.sections.length > 0 && (vis.published > 0 || items.length > 0) };
 }
 
 async function updatePrefs(ctx: Context, fn: (p: TodayPrefs, day: string, items: TodayItem[]) => TodayPrefs): Promise<TodayPrefs> {

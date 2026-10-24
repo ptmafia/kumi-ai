@@ -353,7 +353,28 @@
   animation: run-breathe-dot var(--loop-breathe) ease-in-out infinite;
 }
 
+/* 界面配置：刚加上 / 刚挪过的侧栏项与首页板块短暂高亮（src/features/ui-config/model.ts markNew，2.4 秒后取消 data-ui-new）。
+   减少动效时没有渐隐，只在这 2.4 秒里保持浅绿底 */
+@keyframes ui-new {
+  0%,
+  55% {
+    background-color: var(--ok-bg);
+    box-shadow: inset 0 0 0 1px var(--ok-mark);
+  }
+  100% {
+    background-color: transparent;
+    box-shadow: inset 0 0 0 1px transparent;
+  }
+}
+[data-ui-new] {
+  animation: ui-new 2.4s ease-out both;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  [data-ui-new] {
+    animation: none !important;
+    background-color: var(--ok-bg);
+  }
   .run-breathe::after {
     animation: none;
     opacity: 1;

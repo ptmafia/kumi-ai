@@ -19,6 +19,8 @@ import { WorkspaceRailButton } from "./WorkspaceMenu";
 import { nextPendingSession, pendingApprovalCount } from "./sessions";
 import { nextUnreadSession, unreadForTitle } from "./unread";
 import { go } from "./useRoute";
+import { promotedActive, promotedItems, promotedRoute, type PromotedItem } from "@/features/ui-config/model";
+import { useIsNew } from "@/features/ui-config/live";
 import type { Route } from "./routes";
 
 export function RailButton({
@@ -155,6 +157,10 @@ export function SidebarRail({
           <MessagesSquare />
         </RailButton>
       )}
+      {/* 界面配置资产：提到侧栏的入口与应用（与展开时同一组、同一顺序；刚加上的短暂高亮） */}
+      {promotedItems(data).map((item) => (
+        <RailPromoted key={item.id} item={item} route={route} />
+      ))}
       <div className="mt-auto flex flex-col items-center gap-1 pt-1">
         {app && <RailApp app={{ ...app, pinned: !app.temp }} active canEditWorkspace={canEdit(data.workspace.role)} refresh={refresh} />}
         <WorkspaceRailButton data={data} route={route} />
@@ -163,6 +169,18 @@ export function SidebarRail({
         <AccountMenu data={data} refresh={refresh} onSignedOut={onSignedOut} compact />
       </div>
     </aside>
+  );
+}
+
+/** 图标栏里提到侧栏的一项：图标下一行小字是名字（与「会话」「工作空间」一致） */
+function RailPromoted({ item, route }: { item: PromotedItem; route: Route }) {
+  const isNew = useIsNew(item.id);
+  const label = item.kind === "nav" ? item.nav.label : item.name;
+  return (
+    <RailButton label={label} caption={label} active={promotedActive(item, route)} onClick={() => go(promotedRoute(item))}>
+      {item.kind === "nav" ? <item.nav.icon /> : <AppIcon name={item.name} iconUrl={item.iconUrl} className="size-4" />}
+      {isNew && <span aria-hidden data-ui-new className="pointer-events-none absolute inset-0 rounded-md" />}
+    </RailButton>
   );
 }
 

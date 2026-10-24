@@ -15,6 +15,7 @@ export const UI_NAV_KEYS = ["ontology", "assets", "automations", "connections"] 
 export type UiNavKey = (typeof UI_NAV_KEYS)[number];
 export const UI_PROMOTED_MAX = 6;
 /** 应用引用（shared/types.ts AppRef：本空间的应用 `res:<资产 id>`、商店应用 `store:<id>`） */
+// i18n-ignore：结构（应用引用的固定前缀，与语言无关；没命中 = 不是合法的应用引用，按白名单拒绝）
 const APP_REF = /^(res|store):[A-Za-z0-9_-]{1,100}$/;
 
 export type UiSidebarItem = { kind: "nav"; key: UiNavKey } | { kind: "app"; ref: string };
@@ -217,6 +218,13 @@ export const sameUiConfig = (a: UiConfig, b: UiConfig) => JSON.stringify(listOf(
 /** 首页「今天」是不是按产品默认（全部板块、按重要性排）：是的话首页照旧按重要性排，不按板块顺序 */
 export const todayIsDefault = (c: UiConfig) => JSON.stringify(c.today.sections) === JSON.stringify(TODAY_KINDS);
 
+/** 首页「今天」按板块顺序排（稳定排序：同一板块里保持重要性顺序）；产品默认时照旧按重要性 */
+export function todayBySections<T extends { kind: TodayKind }>(items: T[], c: UiConfig): T[] {
+  if (todayIsDefault(c)) return items;
+  const at = (k: TodayKind) => c.today.sections.indexOf(k);
+  return items.filter((x) => at(x.kind) >= 0).sort((a, b) => at(a.kind) - at(b.kind));
+}
+
 /** 失效项的签名（「提示一次」：同一组失效只提示一次） */
 export const ignoredSignature = (ignored: { op: string; area: UiArea; item: string }[]): string =>
   ignored
@@ -270,6 +278,51 @@ export type UiState = {
   stamp: string;
   /** 个人改动里有引用失效的（团队默认删掉了、应用打不开了）：提示一次，确认后服务端记下签名 */
   notice?: { signature: string; items: { area: UiArea; id: string; label?: string }[] };
+};
+
+/** 确认卡（update_ui_config，PreviewView.component = "ui_config"）：侧栏与首页「今天」的迷你前后对比 */
+export type UiConfigCardData = {
+  scope: "me" | "team";
+  action: "change" | "undo" | "reset";
+  before: UiConfig;
+  after: UiConfig;
+  /** 应用项的名字 */
+  labels: Record<string, string>;
+  /** 团队默认现在是第几版（0 = 产品默认） */
+  teamVersion: number;
+  /** 确认后这份界面是第几版 */
+  nextVersion: number;
+};
+
+/** 界面更新后推给前端的运行事件（ui_config_updated）：界面当场换、新项短暂高亮、底部「撤回」 */
+export type UiConfigUpdatedEvent = { scope: "me" | "team"; version: number; added: string[]; action: "change" | "undo" | "reset" };
+
+/** 资产库「界面」资产页（GET /api/ui-config/assets/:id）：一份界面的内容与版本；每一版的样子都按现在的团队默认叠出来 */
+export type UiAssetView = {
+  scope: "me" | "team";
+  /** 是我自己的个人界面 */
+  mine: boolean;
+  /** 能改（团队默认：工作空间所有者；个人界面：本人） */
+  canEdit: boolean;
+  ownerName: string;
+  /** 当前是第几版 */
+  version: number;
+  /** 团队默认现在是第几版（0 = 产品默认） */
+  teamVersion: number;
+  /** 当前的样子（个人界面 = 现在的团队默认 ⊕ 补丁） */
+  config: UiConfig;
+  note: UiChangeNote | null;
+  /** 应用项的名字 */
+  labels: Record<string, string>;
+  /** 存档的旧版本（新的在前） */
+  versions: { version: number; note: UiChangeNote | null; config: UiConfig; createdAt: number; createdBy: string; byName: string }[];
+  /** 当前用户现在的生效界面（「用这份界面」的前后对比） */
+  mineNow: UiConfig;
+  /** 表单「添加」里能放进侧栏的应用（当前用户装了、打得开的） */
+  apps: { ref: string; name: string }[];
+  /** 当前版本是什么时候、谁改的 */
+  updatedAt: number;
+  updatedByName: string;
 };
 
 export const uiStamp = (c: UiConfig) => `${listOf(c, "sidebar").join(",")}|${c.today.sections.join(",")}`;

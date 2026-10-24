@@ -14,6 +14,7 @@ import { joinList, t } from "@/lib/i18n";
 import type { OntologyChangesData } from "../../../shared/ontology/changes";
 import { appliesOnConfirm } from "../cards/bodies/ontologyChangesModel";
 import { automationSummary } from "../automations/cardSummary";
+import { uiConfigSummary } from "../ui-config/model";
 import { isDefaultCoreName } from "../../../shared/ontology/core-titles.ts";
 
 /** label：代码块的无障碍名；toggle：折叠时展开按钮上的字（「查看内容（120 行）」） */
@@ -283,6 +284,8 @@ const BUILTIN: Record<string, (a: Record<string, unknown>, resources: Resource[]
   collect_external_signals: (a, _r, preview) => externalSignalsSummary(preview, a, "collect"),
   create_automation: (a, _r, preview) => automationSummary(preview, a, "create"),
   update_automation: (a, _r, preview) => automationSummary(preview, a, "update"),
+  // 改界面（server/ui-config/tool.ts）：前后对比在预览面板（UiConfigCardView）里；标题写改谁的、主按钮「应用」
+  update_ui_config: (a, _r, preview) => uiConfigSummary(preview, a),
   save_benchmark_questions: (_a, _resources, preview) => {
     // 只有会删掉已有的题时才要确认（server/ontology/checks.ts）：写明会删掉几道、是哪几道
     const p = preview?.component === "benchmark_save" ? (preview.data as BenchmarkSavePreviewData) : null;

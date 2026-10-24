@@ -22,6 +22,7 @@ import { NotificationBell } from "./NotificationsPopover";
 import { toHash, type Route } from "./routes";
 import { readStorage, writeStorage } from "@/lib/storage";
 import { t } from "@/lib/i18n";
+import { useUiNotice } from "@/features/ui-config/live";
 
 const KEY = "kumi-sidebar-collapsed";
 
@@ -59,6 +60,8 @@ function ShellLayout({
   children: ReactNode;
 }) {
   const [pref, setPref] = useState(() => readStorage(KEY) === "1");
+  // 界面配置资产：个人改动里有失效的（团队默认变了、应用打不开了），打开时提示一次
+  useUiNotice(data.ui);
   // 窄屏的响应式（日文设计评审 #26）：中等宽度默认收成图标栏、展开只是临时的；窄屏侧栏改抽屉
   const viewport = useViewport();
   const [peek, setPeek] = useState(false);

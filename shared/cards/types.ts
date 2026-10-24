@@ -413,8 +413,9 @@ export type PreviewView = {
    *  ontology_publish：在会话里发布本体（publish_ontology，data 是 server/ontology/checks.ts 的 OntologyPublishPreviewData，面板按它现取发布检查）；
    *  automation：按时间的自动化（create_automation / update_automation，data 是 shared/automations.ts 的 AutomationCardData）；
    *  external_signals：接入 / 采集外部信号（setup_external_signals / collect_external_signals，data 是 server/ontology/signals/tools.ts 的 ExternalSignalsCardData：
-   *  会访问的外部来源、地区、关键词；没有面板，确认卡写成摘要） */
-  component: PreviewComponent | "review" | "app_publish" | "ontology_changes" | "ontology_enable_action" | "ontology_rule" | "integration_save" | "benchmark_save" | "ontology_publish" | "automation" | "agent_save" | "external_signals";
+   *  会访问的外部来源、地区、关键词；没有面板，确认卡写成摘要）；
+   *  ui_config：修改界面（update_ui_config，data 是 shared/ui-config.ts 的 UiConfigCardData：侧栏与首页「今天」的迷你前后对比） */
+  component: PreviewComponent | "review" | "app_publish" | "ontology_changes" | "ontology_enable_action" | "ontology_rule" | "integration_save" | "benchmark_save" | "ontology_publish" | "automation" | "agent_save" | "external_signals" | "ui_config";
   data: Record<string, unknown>;
   impact: { label: string; value: unknown; format?: PreviewImpactFormat; failed?: boolean }[];
   editable: string[];

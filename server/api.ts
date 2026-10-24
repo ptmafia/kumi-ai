@@ -866,6 +866,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     if (parts[0] === "ontology" && (await handleOntologyApi(req, res, ctx, parts, method!, url, { send, json }))) return;
     // 自动化：按时间的 + 本体自动规则的统一列表与操作（server/automations/routes.ts）
     if (parts[0] === "automations" && (await (await import("./automations/routes.ts")).handleAutomationsApi(req, res, ctx, parts, method!, requestLocale(req), { send, json }))) return;
+    // 界面配置资产：侧栏与首页「今天」的生效界面、表单保存、撤回 / 回退 / 恢复团队默认 / 用这份界面（server/ui-config/routes.ts）
+    if (parts[0] === "ui-config" && (await (await import("./ui-config/routes.ts")).handleUiConfigApi(req, res, ctx, parts, method!, { send, json }))) return;
     // 平台管理 · 回答质量：质量把关每项检查按天的命中次数（只读；server/engine/quality/telemetry.ts，设计 §3.7）
     if (parts[0] === "admin" && parts[1] === "quality" && parts.length === 2 && method === "GET") {
       const { requirePlatformAdminFor } = await import("./platform-admin.ts");
@@ -936,6 +938,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         agentLastUsed: await agentLastUsedAt(ctx),
         settings,
         apps: { pinned: await pinnedApps(ctx) },
+        // 界面配置资产（侧栏提上来的入口与应用、首页「今天」的板块）：生效 = 团队默认 ⊕ 个人改动；API Key 没有界面
+        ...(ctx.apiKeyId ? {} : { ui: await (await import("./ui-config/service.ts")).uiStateFor(ctx) }),
         isPlatformAdmin: await isPlatformAdmin(user.id),
         // 账号设置里平台管理员身份的来源（按用户 ID / 按已验证的邮箱），或「验证邮箱后成为平台管理员」；不相干的人没有这个字段
         ...(await platformAdminStatus(user.id).then((p) => (p ? { platformAdmin: p } : {}))),

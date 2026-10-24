@@ -3,6 +3,7 @@ import { AlertCircle, ChevronDown, CircleCheck, CircleDashed, Inbox, Package, Pl
 import { toast } from "sonner";
 import { api, post } from "@/api";
 import { go } from "@/app/useRoute";
+import { UI_CONFIG_EVENT } from "@/features/ui-config/live";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -80,6 +81,13 @@ export function TodaySection({ onAsk, busy }: { onAsk: (text: string) => void; b
     }, TODAY_POLL_MS);
     return () => clearTimeout(id);
   }, [data]);
+
+  // 界面配置改了（首页「今天」显示哪些板块、顺序；src/features/ui-config）：当场重取
+  useEffect(() => {
+    const on = () => setTick((n) => n + 1);
+    window.addEventListener(UI_CONFIG_EVENT, on);
+    return () => window.removeEventListener(UI_CONFIG_EVENT, on);
+  }, []);
 
   // 连接断开 / 恢复：恢复后自动再取
   useEffect(() => {

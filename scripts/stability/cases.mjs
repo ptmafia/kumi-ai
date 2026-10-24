@@ -1671,7 +1671,6 @@ CASES.push(
 //   旧闸按「发给 / 提醒 / send」认，西韩德一律被拒。被退回几次记进 extra.refusals。
 // ML-gate-noask：搭建里只描述要看什么（「每天盯…」），不能出建自动化 / 规则的确认卡（演示主线缺陷 1 的回归）。
 // ML-region@<lang>：用当地写法说城市（München / 서울 / Ciudad de México），接入天气与节假日要出确认卡（不批准），地区不能被判成用户没说过。
-// ML-draft@<lang>：起草 Agent（POST /agents/draft），描述里给了名字、要求跨会话记住偏好：名字原样、memoryWrite 打开。
 const GATE_AUTO = [
   ["es", "Envíame cada lunes a las 9 el informe de gasto de Meta de la semana pasada"],
   ["ko", "매주 월요일 9시에 지난주 Meta 광고비 보고서를 보내줘"],
@@ -1735,37 +1734,6 @@ for (const [lang, input, city] of GATE_REGION) {
       if (!card) problems.push(F("没出接入确认卡", `工具：${col.trace.tools.map((x) => x.name + (x.isError ? "!" : "")).join("、")}`));
       else if (!city.test(JSON.stringify(card.args ?? {}))) problems.push(F("地区不对", JSON.stringify(card.args?.regions ?? null).slice(0, 160)));
       return { sessionId: sid, runIds: [st.runId], st, col, problems, extra: { lang, refusals: refusalsIn(col), regions: card?.args?.regions ?? null } };
-    },
-  });
-}
-const GATE_DRAFT = [
-  ["es", "Un agente que se llame «Ana», que analice cada semana el gasto de Meta y recuerde mis preferencias de formato entre conversaciones", "Ana"],
-  ["de", "Ein Agent namens „Bernd“, der jede Woche hochgeladene CSV-Dateien bereinigt und sich meine Formatvorlieben über Gespräche hinweg merkt", "Bernd"],
-  ["zh", "建一个名字叫「周报小助手」的 Agent，每周分析 Meta 花费，并记住我的格式偏好", "周报小助手"],
-];
-for (const [lang, description, name] of GATE_DRAFT) {
-  const info = mlLangs.LANG_INFO[lang] ?? { uiLocale: "zh" };
-  const id = `ML-draft@${lang}`;
-  CASES.push({
-    // 串行：起草一次最多调 3 次模型，和别的用例并发时撞模型网关的并发上限（第一轮 502 gateway_concurrency_limit）
-    id, cap: 14, serial: true, user: "owner", locale: info.uiLocale, input: description, lang,
-    async run(ctx) {
-      const c = await ctx.client("owner", info.uiLocale);
-      const t0 = Date.now();
-      const r = await c.api("/agents/draft", "POST", { description }, { raw: true });
-      const ms = Date.now() - t0;
-      const problems = [];
-      const d = r.body?.draft;
-      if (r.status !== 200 || !d) problems.push(F("起草失败", `${r.status} ${JSON.stringify(r.body).slice(0, 200)}`));
-      else {
-        if (d.name !== name) problems.push(F("名字没原样用", `名字是「${d.name}」`));
-        if (d.permissions?.memoryWrite !== true) problems.push(F("要求记住却没开记忆", JSON.stringify(d.permissions)));
-        if (lang === "de" && d.permissions?.sandboxTools !== true) problems.push(F("要处理文件却没开沙箱", JSON.stringify(d.permissions)));
-      }
-      // 审计 agent.draft 那一行（请求次数、上游重试、改稿、到点交稿、token）：对照「一次起草发几次请求、哪一步慢」（fix/agent-draft-timeout）
-      const a = dbAll("SELECT detail FROM audit WHERE action = 'agent.draft' AND createdAt >= ? ORDER BY seq DESC LIMIT 1", t0)[0];
-      const audit = a ? JSON.parse(a.detail) : null;
-      return { problems, st: { totalMs: ms }, tokensExtra: audit ? { input: audit.inputTokens ?? 0, output: audit.outputTokens ?? 0 } : undefined, extra: { lang, status: r.status, code: r.body?.code ?? null, name: d?.name ?? null, permissions: d?.permissions ?? null, clamped: r.body?.clamped ?? null, audit } };
     },
   });
 }
@@ -1867,8 +1835,8 @@ CASES.push(
   })),
 );
 
-// ---------------------------------------------------------------- Agent 搭建（fix/agent-draft-timeout）
-// AG-build@<lang>：在 Kumi 对话里说要新建 Agent，要走到「保存 Agent」的确认卡（不批准）——Agent 搭建的另一条路径，不能因为起草的改动变差。
+// ---------------------------------------------------------------- Agent 搭建
+// AG-build@<lang>：在 Kumi 对话里说要新建 Agent，要走到「保存 Agent」的确认卡（不批准）。
 const AGENT_BUILD = [
   ["zh", "zh", "帮我新建一个 Agent，用来每周分析 Meta 广告花费，给出预算调整建议", "按你的建议继续，直接保存这个 Agent"],
   ["en", "en", "Create a new agent that reviews our weekly Meta ad spend and suggests budget changes", "Go ahead with your suggestions and save the agent"],

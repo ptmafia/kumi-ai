@@ -375,7 +375,7 @@ test("harness 真跑：不填 Key，示例 Agent 用 Kumi 模型回答（runs.mo
   assert.equal(title, "Kumi 测试会话");
 });
 
-test("评估评判与 Agent 起草走 Kumi 模型能调通", async () => {
+test("评估评判走 Kumi 模型能调通", async () => {
   const k = ((await app.request("/resources")).body as Resource[]).find((r) => r.data?.protocol === "kumi")!;
   const ctx: Context = { workspaceId: app.workspace, userId: "x", role: "owner" };
   seen.length = 0;
@@ -386,26 +386,4 @@ test("评估评判与 Agent 起草走 Kumi 模型能调通", async () => {
   assert.equal(seen.at(-1)!.body.model, "deepseek-v4-pro");
   assert.equal(seen.at(-1)!.authorization, `Bearer ${DEEPSEEK_KEY}`);
 
-  seen.length = 0;
-  const { DRAFT_TOOL, resetDraftLimits } = await import("../server/engine/agent-draft.ts");
-  resetDraftLimits?.();
-  reply = () => ({
-    tool: DRAFT_TOOL,
-    args: {
-      name: "活动策划助手",
-      description: "根据目标和预算产出活动方案",
-      instructions: "你负责帮市场团队策划营销活动。\n先问清活动目标、目标人群、预算和时间；信息不全时一次问完。\n方案要包含：活动主题、时间线、渠道组合、预算拆分、预期指标。\n数据和假设分开写；拿不到的数据直说，不编。",
-      emoji: "📣",
-      color: "violet",
-      capabilities: [],
-      starters: ["帮我策划双 11 大促"],
-      interactiveCards: true,
-      suggestions: [],
-    },
-  });
-  const d = await app.request("/agents/draft", "POST", { description: "帮我策划营销活动：问清目标和预算，给出时间线、渠道组合和预算拆分。" });
-  assert.equal(d.status, 200, d.text);
-  assert.equal(d.body.draft?.name ?? d.body.name, "活动策划助手");
-  assert.ok(seen.length >= 1);
-  assert.ok(seen.every((x) => x.authorization === `Bearer ${DEEPSEEK_KEY}`));
 });

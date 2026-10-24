@@ -7,7 +7,6 @@
  *      服务商（OpenRouter 后面的上游）没有把它送回来。平台把它当成了正常的最终回答。
  *      修正：运行结束前（before_run_end）认出「输出 tokens 远多于送回的内容、却没有工具调用」这种回复，补一轮隐藏提醒请模型重发那次调用；
  *      同时把「说要提问却没调 ask_user」推广到「说要出卡片 / 调某个工具却没调」。每次运行最多一次，记进 runs.guard 与提示行。
- *   2. 起草：中文 / 日文的指令里混进英文模板句（call 指标计算器 when needed）；开场问题用了过时的日期。
  */
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
@@ -231,88 +230,3 @@ test("1. 不补提醒：真的调了工具、正常的文字回答、没有 show
   assert.equal((await run(analyst.id, "出 KPI 卡片", { approvalMode: "solo" })).bodies.length, 2, "Solo 也补");
 });
 
-// ---------------------------------------------------------------- 2. 起草
-
-const { systemPrompt: draftSystem, buildCatalog, resetDraftLimits, DRAFT_TOOL, englishTemplatePhrase } = await import("../server/engine/agent-draft.ts");
-const calculator = await created("tool", "指标计算器", { description: "算转化率、变化率", type: "builtin", builtin: "calculator", url: "", method: "POST", schema: { type: "object", properties: {} }, headers: {}, approval: false, enabled: true });
-// 用户数据里那份周报助手的指令原样（第 1 步混进了英文模板句）
-const MIXED_ZH =
-  "你负责每周一把上周的关键营销指标汇总成一页周报。\n开始前先确认：上周与前一周的准确日期范围、需要覆盖的渠道、指标的来源。\n步骤：\n1. 从已连接的数据源读取上周与前一周的相关指标数据；需要计算环比、转化率或变化率时，call 指标计算器 when needed；拿到结果后直接给出结论。\n2. 如果拿不到某个渠道的数据，明确写出该项数据不可用，不要估算或编造。\n输出格式：标题行、指标总览、亮点与风险。";
-const MIXED_JA =
-  "あなたは毎週月曜に先週の主要なマーケティング指標を 1 ページの週報にまとめます。\nまず先週と前週の日付範囲、対象チャネル、指標の出どころを確認してください。\n前週比や転換率を計算するときは call 指標計算器 when needed; once you have the result, give the answer directly.\nデータが取れない項目は取れないと書き、推測しないでください。\n出力：タイトル、指標の概要、ハイライトとリスク。";
-const draftArgs = (instructions: string, name = "周报助手") => ({
-  name,
-  description: "每周汇总关键营销指标",
-  instructions,
-  emoji: "🎯",
-  color: "teal",
-  capabilities: [{ handle: "T1", reason: "算环比" }],
-  starters: ["汇总上周营销指标做周报", "上周投放花费和线索环比对比"],
-  interactiveCards: true,
-  suggestions: [],
-});
-const draftCall = (instructions: string, name?: string) => ({ calls: [{ id: `call_${Math.random().toString(36).slice(2, 8)}`, name: DRAFT_TOOL, args: draftArgs(instructions, name) }] });
-
-test("2. 起草提示词：工具调用的措辞模板、各条规则里引号中的示例按起草语言写，中文 / 日文的提示词里没有英文模板句", () => {
-  const catalog = buildCatalog([], "zh");
-  const zh = draftSystem("zh", catalog);
-  const ja = draftSystem("ja", buildCatalog([], "ja"));
-  const en = draftSystem("en", buildCatalog([], "en"));
-  assert.match(zh, /需要时调用<工具>；拿到结果后直接给出结论/);
-  assert.match(ja, /必要なときに<ツール>を呼び出し/);
-  assert.match(en, /call <tool> when needed; once you have the result, give the answer directly/);
-  for (const s of [zh, ja]) {
-    assert.doesNotMatch(s, /"call <tool> when needed/, "中文 / 日文不给英文模板句");
-    assert.doesNotMatch(s, /"save the final report to the library"|"ask the user for the Meta Ads spend"/, "示例也按起草语言写");
-  }
-  assert.equal(englishTemplatePhrase(MIXED_ZH), "call 指标计算器 when needed");
-  assert.ok(englishTemplatePhrase(MIXED_JA));
-  for (const ok of ["需要时调用指标计算器；拿到结果后直接给出结论。", "用 Google Sheets 存周报，GA4 的 sessions 指标照抄。", "必要なときに指標計算器を呼び出します。"]) assert.equal(englishTemplatePhrase(ok), null, ok);
-});
-
-test("2. 中文 / 日文起草混进英文模板句：带原因重试；最后一次仍混进来就照收（不按猜测的语言替换）", async () => {
-  for (const [lang, mixed, desc] of [
-    ["zh", MIXED_ZH, "每周一汇总上周的营销指标，和前一周对比，写成一页周报。"],
-    ["ja", MIXED_JA, "毎週月曜に先週のマーケティング指標をまとめて、前週と比較した 1 ページの週報を作ってください。"],
-  ] as const) {
-    resetDraftLimits();
-    // 第一次混进英文 → 被拒、带原因重试；第二次干净
-    let n = 0;
-    const reasons: string[] = [];
-    script = (i) => {
-      if (++n > 1) reasons.push(i.lastUser);
-      return draftCall(n === 1 ? mixed : mixed.replace(/call 指标计算器 when needed；拿到结果后直接给出结论。|call 指標計算器 when needed; once you have the result, give the answer directly\./, lang === "zh" ? "需要时调用指标计算器；拿到结果后直接给出结论。" : "必要なときに指標計算器を呼び出し、結果が出たらそのまま回答します。"), lang === "ja" ? "週報アシスタント" : undefined);
-    };
-    const r = await app.request("/agents/draft", "POST", { description: desc });
-    assert.equal(r.status, 200, r.text);
-    assert.equal(n, 2, lang + "：重试了一次");
-    assert.match(reasons[0], /English template wording/, "重试原因写明");
-    assert.equal(englishTemplatePhrase(r.body.draft.prompt), null, r.body.draft.prompt);
-    // 三次都混进来：最后一次照收（fix/reply-language：服务端不再按猜测的语言把模板句换成中文 / 日文）
-    resetDraftLimits();
-    script = () => draftCall(mixed, lang === "ja" ? "週報アシスタント" : undefined);
-    const last = await app.request("/agents/draft", "POST", { description: desc });
-    assert.equal(last.status, 200, last.text);
-    assert.equal(last.body.draft.prompt, mixed.trim(), "最后一次照收，不改写");
-  }
-  void calculator;
-});
-
-test("2. 起草的系统提示词里有今天的日期与用户的时区（与运行同一个口径）；开场问题、模板、测试用例要用相对时间或离今天近的日期", async () => {
-  resetDraftLimits();
-  let system = "";
-  script = (i) => {
-    system = i.system;
-    return draftCall("你负责每周汇总营销指标。\n先确认日期范围与渠道。\n需要时调用指标计算器；拿到结果后直接给出结论。\n输出一页周报。\n数据与推测分开写。\n拿不到的数据直说，不要编造。");
-  };
-  const r = await app.request("/agents/draft", "POST", { description: "每周一汇总上周营销指标做周报" }, { headers: { "x-time-zone": "Asia/Tokyo" } });
-  assert.equal(r.status, 200, r.text);
-  const iso = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tokyo", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
-  assert.ok(system.includes(`(${iso})`), "今天的日期");
-  assert.match(system, /Asia\/Tokyo/);
-  assert.match(system, /relative (dates|times)/i, "要求用相对时间");
-  // 没带时区：按服务器时区
-  resetDraftLimits();
-  await app.request("/agents/draft", "POST", { description: "每周一汇总上周营销指标做周报" });
-  assert.match(system, new RegExp(Intl.DateTimeFormat().resolvedOptions().timeZone.replace("/", "\\/")));
-});

@@ -4,7 +4,6 @@ import { automationRefusedInBuild } from "../shared/automation-intent.ts";
 import { appBuildTitle } from "../shared/session-title.ts";
 import * as sessionTitle from "../shared/session-title.ts";
 import { ApiError } from "../server/store";
-import { buildCatalog, clampPermissions, declaredNeeds, normalizeSubmission, residueTerms, userGivenName } from "../server/engine/agent-draft.ts";
 import { regionsFromUser } from "../server/ontology/signals/tools.ts";
 import { EDIT_CONTEXT_PARAMS } from "../server/ontology/context/tools.ts";
 import { isUploadRef, linkSourceFailure } from "../server/ontology/builder-tools.ts";
@@ -21,22 +20,6 @@ export const WP12_CHECKERS: Record<string, (c: C) => string[]> = {
     const wrong = automationRefusedInBuild(c.wrongQuote, c.texts, "ontology");
     if (wrong?.code !== "quote_not_found") out.push(`原话不在用户的话里却是 ${wrong?.code ?? "放行"}`);
     return out;
-  },
-  /** #33：起草 Agent 按模型声明的 needs（原话核对）开权限 / 选写能力 */
-  wp12_draft_needs: (c) => {
-    const { needs } = declaredNeeds(c.needs, c.request);
-    const out: string[] = [];
-    for (const [k, v] of Object.entries(c.expect as Record<string, boolean>)) if ((needs as Record<string, boolean>)[k] !== v) out.push(`${k} 期望 ${v}，实际 ${(needs as Record<string, boolean>)[k]}`);
-    if (c.permissions) {
-      const p = clampPermissions(c.permissions, needs).permissions as unknown as Record<string, boolean>;
-      for (const [k, v] of Object.entries(c.permissionsExpect as Record<string, boolean>)) if (p[k] !== v) out.push(`权限 ${k} 期望 ${v}，实际 ${p[k]}`);
-    }
-    return out;
-  },
-  /** #75：业务说法换了语种不算残留（只比系统名） */
-  wp12_residue: (c) => {
-    const got = residueTerms(c.prompt, c.context);
-    return got.length ? [`判成残留：${got.join(",")}`] : [];
   },
   /** #83：地区带 userQuote，按原话核对，译名不算没说过 */
   wp12_region: (c) => {
@@ -65,19 +48,6 @@ export const WP12_CHECKERS: Record<string, (c: C) => string[]> = {
     const got = appBuildTitle(c.description, c.name);
     if (got !== c.name) out.push(`会话名是 ${got}`);
     return out;
-  },
-  /** #140：用户给的名字由模型声明 userGivenName，服务端核对在描述里 */
-  wp12_agent_name: (c) => {
-    const got = userGivenName(c.name, c.request);
-    return got === c.name ? [] : [`名字是 ${got}`];
-  },
-  /** #141：本体由模型推荐，服务端只校验目录编号 */
-  wp12_ontology_pick: (c) => {
-    const catalog = buildCatalog([{ kind: "ontology", id: "ontology_core", name: "公共本体", description: "", updatedAt: 1, terms: ["活动", "销售额"] }], "zh");
-    const handle = catalog.entries[0].handle;
-    const sub = { name: "Analista", description: "x", instructions: "Analizas las ventas por campaña.\nSi falta el periodo, usa el último mes completo y dilo.\nSepara datos y supuestos; no inventes.", emoji: "📊", color: "blue", capabilities: [{ handle, reason: "definiciones" }], starters: [], interactiveCards: true, suggestions: [] };
-    const r = normalizeSubmission(sub, catalog, "zh", { request: c.request });
-    return r.draft.optional.some((x) => x.kind === "ontology" && x.id === "ontology_core") ? [] : ["模型推荐的本体被丢掉"];
   },
   /** #142：MCP 工具的相关性由模型选，服务端默认推荐只读的 */
   wp12_mcp_tools: (c) => {

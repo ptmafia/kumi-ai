@@ -220,7 +220,6 @@
 | POST | /agents/:id/publish | 草稿 → 已发布。有缺项时 400 `publish_blocked` 并列出缺什么；审计 `agent.publish`（仅登录，编辑者以上） |
 | POST | /agents/:id/unpublish | 改回草稿；审计 `agent.unpublish`（仅登录，编辑者以上） |
 | POST | /agents/:id/auto-approve | `{ tool, enabled }` 把工具加入或移出免确认名单，见下 |
-| POST | /agents/draft | 新建页的起草（仅登录，编辑者以上），见下 |
 
 创建格式：`{ "kind": "agent|tool|mcp|memory|provider|integration", "name": "名称", "data": {…}, "secret": "可选密钥" }`。技能必须走上传接口；应用只能经发布产生；本体走 `/ontology` 接口（`/resources` 新建、修改、回滚、删除本体一律 400 `use_ontology_api`）。规则：
 
@@ -240,16 +239,6 @@ Agent 的 `data` 里由服务端约束的字段：
 - `ontology`（绑定的本体，默认 `{ ids: [], actions: [] }`）：`ids` 是本体资产 id（最多 5 个；`"core"` 换成公共本体的 id），新绑定的要调用者能查看，不存在 404，超过上限 400；已经绑定着的只要求还存在（看不到也保留，标在 `hiddenRefs`）。`actions` 是允许执行的本体动作全名（公共本体原名，场景 `slug.name`，最多 30 个）。运行时只用运行者能查看、已发布的本体：系统提示词有一节 `<ontology>` 摘要，工具有 `describe_ontology` / `resolve_entity` / `query_objects` / `compute_metric`（免确认），`actions` 里选上、运行者能编辑的动作各一个 `onto_<全名，点换成下划线>`（要确认，见「本体动作」）。这是「资产只通过 @ 给 Agent」的唯一例外。
 
 **免确认名单**（`POST /agents/:id/auto-approve`）：`enabled: true` 只收存在的工具（`server/engine/grantable-tools.ts`：内置工具、调用者看得到的自定义工具 / 系统集成动作 / MCP 服务、本体动作，或这个 Agent 最近运行的确认卡上出现过的），认不得的 400；撤回不校验。普通 Agent 要编辑者以上，写进 Agent 的 `autoApprove`（最多 40 个）。Kumi 按人生效：写进调用者自己的 `settings.assistant.userAutoApprove[userId]`（成员以上），只放行他自己发起的 Kumi 运行，在任何确认方式上限下都生效；团队记忆、读到外部内容后的记忆写入、自动规则会话、本体动作 `approval.when` 命中仍每次确认。所有者在「权限与执行」关掉「允许成员设置自动执行」（`permissions.memberAutoApprove: false`）时所有人的个人授权都不放行、`enabled: true` 返回 403（撤回照常），名单照存，重新打开恢复。
-
-**起草 Agent**（`POST /agents/draft`）：`{ description (1–2000), refine? (≤ 200), previous?: { name, prompt } }` → `{ draft, suggestions, dropped, clamped, lang, provider }`。
-
-- 用「Kumi 助手」设置里的模型连接（没配时用工作空间默认模型）做一次结构化输出（强制调用 `submit_agent_draft`），服务端校验，不合格带原因重试，最多 3 次；上一稿只是被措辞 / 一致性规则退回时，重试只让模型交改过的指令（`revise_agent_instructions`）；改过一次仍因同一原因被退回时直接交这一稿。
-- 总时限 `AGENT_DRAFT_BUDGET_MS`（默认 100 秒）：上游暂时不可用（429 / 5xx / 网关并发上限 / 连接断开）指数退避重发（最多 6 次，不占 3 次尝试）；到点时手里有结构对的稿就交它，一稿都没有 504 `draft_timeout`；用户断开 499。
-- 能力只来自当前用户能用的（`shared/agent-draft.ts` 的 `allowedCapabilities`），越界的过滤并计入 `dropped`。默认只推荐只读能力：描述没提到对应需要的写操作（有写动作的系统集成、要确认的工具、其他 Agent）、模型额外推荐的 `alsoUseful`、产出资产（没有明确交付物时）都放进 `draft.optional`（「可以再加」）；本体只在描述提到本体里的类型、指标时放进 `optional`。指令里点名了没选的只读能力直接选上；把没接入的系统当步骤、写绝对说法、混进英文模板句等带原因重试。描述里指定了名字时 `draft.name` 就是它。
-- `draft.permissions` 是编辑页「高级 · 权限」：`{ soloMode: false, memoryWrite, sandboxTools, sandboxConfirm: false, skillCreator, appCreator, integrationCreator, autoApprove: [] }`——模型只能给五个布尔值，描述里没有对应需要的关掉并列在 `clamped`；`appCreator` 还要工作空间配好执行环境并开通应用发布；Solo、免确认永远不开。
-- 其余初始化项：`draft.templates`（0–2 个提示词模板）、`draft.reasoning`（`{ level: "off" | "medium", reason }`，默认连接不 `supportsReasoning` 时 `null`）、`draft.runLimit`（`{ tier: "light" | "analysis" | "long", reason }`，见 `shared/agent-draft.ts` 的 `RUN_TIERS`）、`draft.evalCases`（3–5 条 `{ input, expected }`）。类型不对的整项丢掉、越界的修正，不为它们重试。系统提示词带今天的日期与时区（`x-time-zone`）。
-- 错误：没有可用模型 409 `no_model`；限频 429（每人每分钟 6 次、每个工作空间每天 300 次，`AGENT_DRAFT_PER_MINUTE` / `AGENT_DRAFT_PER_DAY`）；模型失败或一直不合格 502 `draft_failed`（可重试时 `details.retryable = true`）；超时 504 `draft_timeout`。
-- 审计 `agent.draft`：尝试次数、请求数、上游重试、改稿次数、到点交稿原因 `lenient`（`budget` / `timeout` / `upstream` / `attempts` / `repeat`）、耗时、每次被拒的规则 `rejections`、自动选上的个数、模板数、评估用例数、运行档位、推理、token、费用、模型；不记描述原文。
 
 ## 技能与 MCP
 
@@ -856,10 +845,10 @@ Kumi 在本体搭建模式里的工具（不是 HTTP 接口；`server/ontology/b
 
 | code | 何时 |
 |---|---|
-| `plan_required` | 到了套餐上限或套餐不含这项：新建应用、新建场景本体、发起评估 / 打开自动评估、新建 API Key、当天起草次数（最近 24 小时）、邀请 / 改角色 / 接受邀请时成员与查看者超出 `membersMax`、免费版加第 2 位编辑者、本体实例 / 关系与应用数据（行数、总量）超出套餐值、自动规则条数、套餐不含请 Agent 分析时建规则或给规则加分析、套餐不含写回广告平台时执行集成动作。确认卡点「允许执行」时先查这几项：402 时确认不变、还在等。**只拦新建**：降级后超出的已有资源照常读写。环境变量（`ONTOLOGY_MAX_*`、`APP_TABLE_MAX_ROWS`、`APP_DATA_MAX_BYTES`）是「内部」套餐的值与全局上限，到了它照旧 413 |
+| `plan_required` | 到了套餐上限或套餐不含这项：新建应用、新建场景本体、发起评估 / 打开自动评估、新建 API Key、邀请 / 改角色 / 接受邀请时成员与查看者超出 `membersMax`、免费版加第 2 位编辑者、本体实例 / 关系与应用数据（行数、总量）超出套餐值、自动规则条数、套餐不含请 Agent 分析时建规则或给规则加分析、套餐不含写回广告平台时执行集成动作。确认卡点「允许执行」时先查这几项：402 时确认不变、还在等。**只拦新建**：降级后超出的已有资源照常读写。环境变量（`ONTOLOGY_MAX_*`、`APP_TABLE_MAX_ROWS`、`APP_DATA_MAX_BYTES`）是「内部」套餐的值与全局上限，到了它照旧 413 |
 | `seat_required` | 付费套餐加编辑者（邀请编辑者、改为编辑者 / 所有者、接受编辑者邀请、把所有者转让给成员 / 查看者）超出已购席位；`details.previewable = true`（Stripe 订阅，可自助加席位）或 `false`（线下付款，联系我们） |
-| `plan_required`（`feature: "model_tier"`） | 用 Kumi 模型时套餐不含这个档位（免费版只有经济档）：发送消息、API Key 调 Agent、起草、评判；用免费邮箱域名注册的专业版试用只有经济、标准档（`details.plan = "pro"`） |
-| `credits_exhausted` | Kumi 模型（或平台托管沙箱）开始前可用积分 ≤ 0：`POST /sessions/:id/runs`、`POST /agents/:id/runs`、应用调 Agent（应用 SDK 收到同样的 `code`）、起草、评判；不建运行。自带 Key 的模型不受影响；正在跑的运行跑完（透支用光时进收尾轮，`run_notice`「积分已用完，这一轮请 Agent 先写出总结」）。免费邮箱注册的专业版试用当天（UTC）Kumi 模型已用满 500 积分时同样返回（`details.limit = 500`） |
+| `plan_required`（`feature: "model_tier"`） | 用 Kumi 模型时套餐不含这个档位（免费版只有经济档）：发送消息、API Key 调 Agent、评判；用免费邮箱域名注册的专业版试用只有经济、标准档（`details.plan = "pro"`） |
+| `credits_exhausted` | Kumi 模型（或平台托管沙箱）开始前可用积分 ≤ 0：`POST /sessions/:id/runs`、`POST /agents/:id/runs`、应用调 Agent（应用 SDK 收到同样的 `code`）、评判；不建运行。自带 Key 的模型不受影响；正在跑的运行跑完（透支用光时进收尾轮，`run_notice`「积分已用完，这一轮请 Agent 先写出总结」）。免费邮箱注册的专业版试用当天（UTC）Kumi 模型已用满 500 积分时同样返回（`details.limit = 500`） |
 | `payment_overdue` | 订阅逾期超过 14 天：Kumi 模型与平台托管沙箱暂停，自带 Key 照常 |
 | `models_paused` | 风控暂停了 Kumi 模型与平台托管沙箱（速度熔断：最近 1 小时 > 2,000 积分且 > 近 7 天小时均值 10 倍；拒付或绑了拒付黑名单里的卡）；平台管理员在「订阅」里恢复 |
 

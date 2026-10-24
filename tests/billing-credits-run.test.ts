@@ -155,7 +155,7 @@ test("余额为 0：会话发送 402 credits_exhausted（不建运行）；API K
   assert.ok(st.body.available <= 0);
 });
 
-test("不经 harness 的三处：标题静默保留临时名；起草 402；评判 402", async () => {
+test("不经 harness 的两处：标题静默保留临时名；评判 402", async () => {
   await setPlan("pro");
   await setBalance(0, 4_000_000);
   const sessionId = await newSession(agent.id);
@@ -173,9 +173,6 @@ test("不经 harness 的三处：标题静默保留临时名；起草 402；评�
   assert.equal((await findRow<any>("sessions", { id: sessionId })).name, provisional);
   assert.equal(await countRows("usage_events", { source: "title", sourceRef: sessionId }), 0);
   assert.deepEqual(warned, [], "静默：不记失败");
-  const { draftAgent } = await import("../server/engine/agent-draft.ts");
-  const prov = await resource(ctx, kumi.id, "provider");
-  await assert.rejects(draftAgent(ctx, { description: "帮我写周报" } as any, "zh", { provider: async () => prov }), (e: any) => e.status === 402 && e.code === "credits_exhausted");
   const { providerCompleter } = await import("../server/evals/deepeval.ts");
   await assert.rejects(providerCompleter(ctx, kumi.id, FLASH.id), (e: any) => e.status === 402 && e.code === "credits_exhausted");
   // 自带 Key 的评判照常

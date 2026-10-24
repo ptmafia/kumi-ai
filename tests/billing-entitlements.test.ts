@@ -202,34 +202,6 @@ test("API Key：免费版、入门版 402；专业版可以建", async () => {
   assert.ok((await store.createApiKey(ctx, "k", "member", [], null)).key);
 });
 
-test("起草：免费版当天第 21 次 402（按 usage_events 计数）；internal 不按套餐计", async () => {
-  const D = await import("../server/engine/agent-draft.ts");
-  const provider = async () => ({ id: "prov_missing", name: "x", kind: "provider", data: { protocol: "openai", model: "m" } }) as any;
-  const events = async (workspaceId: string, n: number, at = Date.now()) => {
-    for (let i = 0; i < n; i++)
-      await insertRow("usage_events", {
-        id: `ue_${workspaceId}_${i}_${at}`, workspaceId, at, userId: "u", source: "draft", sourceRef: null, runId: null, agentId: null, kind: "model", providerId: null, model: "m",
-        managed: 0, inputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0, outputTokens: 1, minutes: 0, costMicros: 0, credits: 0,
-      });
-  };
-  const ctx = await ws("free");
-  await events(ctx.workspaceId, 5, Date.now() - 25 * 3600_000); // 昨天的不算
-  await events(ctx.workspaceId, 20);
-  D.resetDraftLimits();
-  await assert.rejects(D.draftAgent(ctx, { description: "写一个周报助手" }, "zh", { provider }), is402("plan_required", "draftsPerDay", (d) => {
-    assert.equal(d.limit, 20);
-    assert.equal(d.used, 20);
-  }));
-  const inner = await ws("internal");
-  await events(inner.workspaceId, 25);
-  D.resetDraftLimits();
-  await assert.rejects(D.draftAgent(inner, { description: "写一个周报助手" }, "zh", { provider }), (e: any) => e.status !== 402);
-  const ok = await ws("free");
-  await events(ok.workspaceId, 19);
-  D.resetDraftLimits();
-  await assert.rejects(D.draftAgent(ok, { description: "写一个周报助手" }, "zh", { provider }), (e: any) => e.status !== 402, "第 20 次放行（之后因为没有连接失败）");
-});
-
 test("成员：免费版第 6 位成员 / 查看者 402；所有者不算", async () => {
   const I = await import("../server/invites.ts");
   const ctx = await ws("free");

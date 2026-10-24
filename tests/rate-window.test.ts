@@ -11,7 +11,6 @@ after(async () => {
 });
 const { ExpiringMap, sweepRateTables } = await import("../server/rate-window.ts");
 const auth = await import("../server/auth.ts");
-const draft = await import("../server/engine/agent-draft.ts");
 
 test("ExpiringMap：过期的取不到并被删；清扫删掉全部过期项；超过上限丢最老的", () => {
   let t = 1000;
@@ -32,10 +31,9 @@ test("ExpiringMap：过期的取不到并被删；清扫删掉全部过期项；
   assert.ok(m.get("g"));
 });
 
-test("auth / 起草的限流表：时间过去后清扫一遍就清空，不随来访的 IP / 邮箱 / Key 无限增长", async () => {
+test("auth 的限流表：时间过去后清扫一遍就清空，不随来访的 IP / 邮箱 / Key 无限增长", async () => {
   auth._resetLoginLimitsForTests();
   auth.resetRateLimits();
-  draft.resetDraftLimits();
   mock.timers.enable({ apis: ["Date"], now: Date.now() });
   try {
     for (let i = 0; i < 500; i++) {
@@ -44,7 +42,7 @@ test("auth / 起草的限流表：时间过去后清扫一遍就清空，不随�
     }
     const before = auth._rateLimitTableSizesForTests();
     assert.ok(before.apiKeys >= 500 && before.loginIps >= 500, JSON.stringify(before));
-    // 一天后（起草的每日窗口也过期了）
+    // 一天后
     mock.timers.tick(25 * 3600_000);
     sweepRateTables();
     const later = auth._rateLimitTableSizesForTests();

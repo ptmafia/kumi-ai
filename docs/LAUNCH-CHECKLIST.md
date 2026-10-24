@@ -88,7 +88,7 @@
 
 - **应用数据表**：按套餐的上限（`server/engine/tables/store.ts` 的 `maxRows` / `totalMax`）同时受 `APP_TABLE_MAX_ROWS` / `APP_DATA_MAX_BYTES` 这层全局上限约束；专业版（20 万行 / 100 MB）超过了环境变量默认值，生产要调到 ≥ 专业版的值，并先在 pg 上压测 `contains` 与无索引排序（必要时加槽位或表达式索引）；表很大时首访迁移考虑分批。
 - **本体对象**：配额到 90% 通知所有者、在「数据与存储」里显示用量（`server/ontology/quota.ts`）。实时查询上限（交互式 1,000 条 / 20 秒、指标 20,000 条 / 60 秒、每来源调用次数上限）按套餐定。上传导入单次 5,000 行（`IMPORT_MAX_ROWS`）以上放宽前在 pg 上压测，必要时改成真正的后台任务（现在进程重启后要手动「续传」）。
-- **多实例前改共享存储**：实时取数缓存与按平台限流（`ONTOLOGY_LIVE_CACHE_TTL_MS`、`ONTOLOGY_LIVE_PLATFORM_CONCURRENCY`）、新建 Agent 起草的每分钟限频（`AGENT_DRAFT_PER_MINUTE`）都是进程内计数，多实例时实际上限是「每实例 × 实例数」；改成数据库 / Redis，或按工作空间粘到同一实例。每天的起草次数已按套餐用 `usage_events` 计，多实例一致。
+- **多实例前改共享存储**：实时取数缓存与按平台限流（`ONTOLOGY_LIVE_CACHE_TTL_MS`、`ONTOLOGY_LIVE_PLATFORM_CONCURRENCY`）都是进程内计数，多实例时实际上限是「每实例 × 实例数」；改成数据库 / Redis，或按工作空间粘到同一实例。
 - **变更前后对比的费用**：每次口径 / 分群 / 动作改动，后台用评判模型让草稿和已发布版各答一遍受影响的基准题（最多 20 道），记在发起改动的人名下；按真实用量看要不要按套餐限次数或只在评审时跑。
 
 ## 11. 计费

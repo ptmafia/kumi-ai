@@ -101,7 +101,6 @@ docker run -d --name kumi -p 3008:3008 -v kumi-data:/data \
 | `MAX_QUEUED_PER_WORKSPACE` | 20 | 名额满时，会话消息与自动化排队（`runs.status = queued`，界面显示「排队中，前面还有 N 个」，有空位按先后自动开始，刷新、重启都不丢；多实例下任意实例有空位就认领，同一条只开始一次）。再多才拒绝（429，`code: queue_full`，首页带来的空会话会撤掉、输入留在输入框）。外部 API、评估等其他入口名额满时 429 + `Retry-After` |
 | `RUN_QUEUE_POLL_MS` | 2000 | 定时检查队列的间隔（运行结束释放名额时会立即检查一次，这个只兜底） |
 | `KUMI_SUBTASK_MAX_TASKS` / `KUMI_SUBTASK_MAX_TURNS` / `KUMI_SUBTASK_TIMEOUT_SECONDS` / `KUMI_SUBTASK_TOKEN_BUDGET` | 6 / 16 / 300 / 1200000 | 临时子任务（Kumi 把一件事拆成几件同时做）：一次最多几件、每件最多几轮、每件最长秒数（不算等人确认）、一次合计 tokens 预算。子任务与顶层运行共用 `MAX_CONCURRENT_RUNS`；同时做几件在「Kumi 助手 → 权限与执行」里设（默认 4） |
-| `AGENT_DRAFT_PER_MINUTE` / `AGENT_DRAFT_PER_DAY` / `AGENT_DRAFT_BUDGET_MS` / `AGENT_DRAFT_RETRY_BASE_MS` | 6 / 300 / 100000 / 1000 | 新建 Agent 的起草：每人每分钟次数、每个工作空间每天次数（进程内计数；付费套餐另按套餐限额）、一次起草的总时限（到点有稿就交，没有 504 `draft_timeout`）、上游暂时不可用时的退避基数 |
 | `DB_POOL_MAX` / `DB_CONNECT_TIMEOUT_MS` / `DB_STATEMENT_TIMEOUT_MS` | 10 / 10000 / 60000 | 连接池与超时（pg 另有 2 分钟的事务空闲超时） |
 | `ZIP_MAX_ENTRIES` / `ZIP_MAX_ENTRY_BYTES` / `ZIP_MAX_EXPANDED_BYTES` | 10000 / 104857600 / 209715200 | 服务端读 ZIP（发布的项目包、应用源码快照与构建产物、XLSX）的上限：条目数、单个条目解压后、合计解压后。先只读中央目录核对，再流式解压并按**实际**解压出来的字节计数（目录里写的大小可以造假），超了立即停、报「文件太大或格式异常」（`server/engine/safe-zip.ts`）。技能包上传另有更小的上限（解压后单文件 1 MB、合计 8 MB） |
 | `TABLE_MAX_EXPANDED_BYTES` / `TABLE_PARSE_TIMEOUT_MS` | 104857600 / 15000 | 表格文件（附件、引用、本体导入与建模读表）：XLSX 里要读的部分解压后的合计上限、解析一个文件的整体时限。解析在主进程里同步执行、所有租户共用，这两项防止一个精心构造的文件拖垮进程 |
@@ -359,7 +358,7 @@ Kubernetes 示例见 [`deploy/k8s/kumi.yaml`](../deploy/k8s/kumi.yaml)（Statefu
 | `kumi_billing_meter_duplicates_total{managed}` | 计量去重命中：同一个模型请求已经记过（崩溃恢复后重发、多实例同时写），这次不再扣。崩溃后真实重发的上游请求也计在这里——上游收了两次，用户只扣一次；持续走高说明重启 / 接管频繁 |
 | `kumi_live_calls_total{origin}` | 本体实时取数的平台调用次数，按来源（正常取数、推测、预取）分 |
 | `kumi_run_guard_total{action}` / `kumi_quality_total{check,action}` / `kumi_decide_total{kind,status,mode}` / `kumi_auto_effort_total{level,route}` | 运行保护的提醒与收尾、回答质量把关、意图判断、自动思考等级的计数 |
-| `kumi_agent_drafts_total{outcome}` / `kumi_onboarding_*_total{track}` | 新建 Agent 起草结果；对话式上手的开始、首问、首答、完成 |
+| `kumi_onboarding_*_total{track}` | 对话式上手的开始、首问、首答、完成 |
 | `kumi_http_requests_total{method,status}` / `kumi_http_request_duration_seconds` | 请求量、错误率、耗时 |
 | `kumi_sse_streams_open` | 打开着的事件流 |
 | `process_resident_memory_bytes` / `nodejs_heap_used_bytes` / `nodejs_eventloop_lag_p99_1m_seconds` / `process_uptime_seconds` | 内存、堆、最近 1 分钟的事件循环延迟 P99（10 秒一段，取各段 P99 的最大值）、运行时长 |

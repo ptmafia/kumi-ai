@@ -57,6 +57,6 @@ CF_SANDBOX_TOKEN=<同一个 EXECUTOR_TOKEN>
 `POST /env/keepalive {key}` → `{status: "alive" | "gone", timeoutApplied}`：容器在跑就续上（这次请求让 DO 保持活动，并确认回收时长已设），
 容器不在回 `gone`、**不新建容器**。Kumi 的预览心跳每分钟调一次；其他 `/env/*` 请求与预览请求都会先 start 容器，所以心跳不能用它们。
 没有这条路径的旧版 Worker 回 404，Kumi 自动退回旧探测（[`docs/SANDBOX.md`](../../docs/SANDBOX.md)「空闲回收与续期」）。改了这里要重新部署
-（[`docs/LAUNCH-CHECKLIST.md`](../../docs/LAUNCH-CHECKLIST.md)「重新部署执行服务 Worker（2026-10-15）」）。
+（[`docs/LAUNCH-CHECKLIST.md`](../../docs/LAUNCH-CHECKLIST.md)「执行服务（沙箱）」）。
 - `Dockerfile`：Python 3.12（含 pip / venv）+ 从官方 node 镜像复制的 Node 22，加上 `Files` 需要的 `sandbox-shim`（从 `cloudflare/sandbox:1.0.0`
   拷贝，版本与 package.json 对齐）。构建不用 apt，只拉 Docker Hub 镜像。

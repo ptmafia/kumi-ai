@@ -3,6 +3,7 @@ import type { Pill } from "@/components/ResourceRow";
 import { t } from "@/lib/i18n";
 import { skillDescription, skillDisplayName } from "./builtin";
 import { declaredEnvOf } from "../../../../shared/skill-env";
+import { isSkillScriptPath } from "../../../../shared/skill-scripts";
 
 /** 上传前就告诉用户的服务端限制（server/skills.ts，spec §10.3「服务端的限制条件在上传前就提示给用户」）。 */
 export const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
@@ -46,7 +47,7 @@ export function fileKind(file: Pick<SkillFile, "type">): "text" | "image" | "bin
 }
 
 export const baseName = (path: string) => path.split("/").pop() || path;
-export const hasScripts = (files: SkillFile[]) => files.some((f) => f.path.startsWith("scripts/"));
+export const hasScripts = (files: SkillFile[]) => files.some((f) => isSkillScriptPath(f.path));
 
 export function skillPills(skill: Resource<SkillConfig>): Pill[] {
   return [

@@ -36,6 +36,11 @@ test("skillPills：版本号等宽、文件数、含脚本时警示", () => {
     ["neutral", "2 个文件", false],
     ["warn", "含脚本", false],
   ]);
+  // 脚本和 SKILL.md 平铺在根目录的技能包（官方安装脚本装出来的 mii）同样算含脚本
+  const flat = res("s2", "skill", "mii", { version: "1.0", description: "d", files: [{ path: "SKILL.md" }, { path: "export_meetings.py" }] });
+  assert.ok(skillPills(flat).some((p) => p.label === "含脚本"));
+  const docsOnly = res("s3", "skill", "notes", { version: "1.0", description: "d", files: [{ path: "SKILL.md" }, { path: "references/a.md" }] });
+  assert.ok(!skillPills(docsOnly).some((p) => p.label === "含脚本"));
   assert.deepEqual(filterSkills([skill], "LANDING").length, 1);
   assert.deepEqual(filterSkills([skill], "没有").length, 0);
 });

@@ -42,7 +42,7 @@ EXECUTOR_TOKEN=dev-token node sandbox/local-executor/server.mjs   # 从仓库根
 - **按需打开**：运行开始时不等沙箱，打开与附件同步在后台进行，最多等 `SANDBOX_PREP_WAIT_MS`（期间事件流发 `run_phase`（`phase: "sandbox"`），会话里显示「正在准备沙箱…」）；没就绪就先开始这一轮，沙箱工具、`preview_app`、`save_asset` 等第一次用到时再等它就绪。打不开时工具仍在，调用返回错误，并向会话发一条 `run_notice`。
 - **约定目录**：工作目录是 `/workspace`，每条命令开始时都在这里；绑定的技能包同步到 `/workspace/skills/<name>/`（开了沙箱工具的 Agent 运行开始时同步，模型用 `read` 直接读取）；用户上传的附件在 `/home/user/uploads/`（会话已发送的附件在沙箱打开后同步进去，同尺寸已存在的跳过；还在输入框里待发送的不进沙箱）；代码项目放在 `/home/user/projects/<项目名>/`（发布应用与恢复源码只认这个目录）。
 - **命令时限**：bash 命令没给 timeout 时默认最长 10 分钟（`SANDBOX_EXEC_DEFAULT_TIMEOUT_MS`），模型给的夹到 `SANDBOX_EXEC_MAX_TIMEOUT_MS`；时限作为 `timeout` 发给执行服务，桥接 Worker 用容器里的 coreutils `timeout` 执行。
-- **技能脚本**：`run_skill_script` 在会话的沙箱里跑（有沙箱工具时复用运行已打开的那一个）：技能包写进 `/workspace/.skill-runs/<executionId>/`，按扩展名选 python3 / node / npx tsx / bash，环境变量带 `SKILL_NAME`，以及这个技能声明且已设置的环境变量（见下文「沙箱里没有哪些凭据」的唯一例外）；`executionId` 与审批记录的 actionId 相同。只读指令型、参考资料型技能不需要执行服务。
+- **技能脚本**：`run_skill_script` 在会话的沙箱里跑（有沙箱工具时复用运行已打开的那一个）：能执行技能包里任意位置的 `.py .js .mjs .ts .sh`（`scripts/` 是惯例不是要求，路径相对技能根目录），技能包写进 `/workspace/.skill-runs/<executionId>/`、工作目录就是技能根目录，按扩展名选 python3 / node / npx tsx / bash，环境变量带 `SKILL_NAME`，以及这个技能声明且已设置的环境变量（见下文「沙箱里没有哪些凭据」的唯一例外）；`executionId` 与审批记录的 actionId 相同。只读指令型、参考资料型技能不需要执行服务。
 - **产出**：`save_asset` 把沙箱里的文件或目录存进资产库（目录打成 zip，跳过 node_modules / .git / __pycache__ / .venv 等；`.html` 存成可预览的页面；其余按 MIME 存为文件资产，单个上限 `ASSET_FILE_MAX_BYTES`，默认 100 MB）。
 
 ## 项目预览

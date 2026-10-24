@@ -184,7 +184,9 @@ test("权限：成员不能改团队默认（工具、表单、撤回、回退�
   assert.equal(done.status, "completed", done.error);
   assert.equal(done.actions?.length ?? 0, 0);
   assert.match(reason, /只有工作空间所有者能改团队默认/);
-  assert.match(lastDescription, /不是所有者，只能改自己的/);
+  // 这位用户的情况（是不是所有者、现在的样子）在被拒的结果里，不在工具说明里：说明对所有人一样（共享会话里换人发消息时工具表不变）
+  assert.match(reason, /不是所有者，只能改自己的/);
+  assert.doesNotMatch(lastDescription, /所有者，|现在用户的侧栏/);
   // 表单 / 撤回
   const cfg = { sidebar: { promoted: [{ kind: "nav", key: "ontology" }] }, today: { sections: [...TODAY_KINDS] } };
   assert.equal((await app.request("/ui-config", "PUT", { scope: "team", config: cfg }, member)).status, 403);

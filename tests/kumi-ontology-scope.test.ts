@@ -148,6 +148,8 @@ test("40 个本体：系统提示词只放目录（≤ 40 行），触发词命�
   t.diagnostic(`系统提示词约 ${total} tokens（目录 ${lines.length} 行、${catalogTokens} tokens），首轮工具 ${seen!.tools.length} 个`);
   assert.ok(seen!.tools.length <= 40, `首轮工具 ${seen!.tools.length} 个：${seen!.tools.join(", ")}`);
   assert.ok(!seen!.tools.some((t) => t.startsWith("onto_")), "本体动作首轮不激活");
+  assert.ok(!seen!.tools.includes("today_brief") && !seen!.tools.includes("run_subtasks"), "满了时 today_brief、run_subtasks 让位");
+  assert.ok(seen!.tools.includes("update_ui_config"), "改界面照样在首轮");
   const metricDef = seen!.toolDefs.find((d: any) => d.function?.name === "compute_metric");
   assert.ok(metricDef.function.parameters.properties.ontology, "目录模式：取数工具有 ontology 参数");
   // 隐藏提示：写了双 11 投放，排在用户消息前面
@@ -156,6 +158,18 @@ test("40 个本体：系统提示词只放目录（≤ 40 行），触发词命�
   const idxHint = seen!.messages.findIndex((m: any) => JSON.stringify(m.content).includes("<ontology_hint>"));
   const idxUser = seen!.messages.findIndex((m: any) => JSON.stringify(m.content).includes("各渠道花了多少"));
   assert.ok(idxHint >= 0 && idxHint < idxUser, `提示在用户消息前面（${idxHint} < ${idxUser}）`);
+});
+
+test("40 个本体：这句话按固定说法就是几件相互独立的事时 run_subtasks 不让位（与「今天」的快路同理：这句话要用的工具不撤）", async () => {
+  let seen = null as ScriptInput | null;
+  model.setScript("kumi-scope", (i) => {
+    if (!kumiTurn(i)) return { text: "标题" };
+    seen ??= i;
+    return { text: "好的" };
+  });
+  await ask("分别分析 Meta、Google、Shopify 上周的投放表现，再出一份总复盘");
+  assert.ok(seen);
+  assert.ok(seen!.tools.includes("run_subtasks"), seen!.tools.join(", "));
 });
 
 test("describe_ontology(ontology) 给那一套的摘要；之后取数不写 ontology 用在用的那一套；出处写本体名与版本", async () => {

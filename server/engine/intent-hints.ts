@@ -170,6 +170,14 @@ export async function kumiTurnHintBody(runId: string, text: string): Promise<str
     build = buildIntentHint(userText, { role: tc.ctx.role, build: tc.build, lang: await basisLang(tc), kind: kinds.build, name: kinds.buildName, wish: kinds.wish });
   }
   // 几件相互独立、每件都要多步做的事（「分别分析 Meta、Google、Shopify 上周表现再出总复盘」，shared/subtasks.ts）：提示用 run_subtasks 同时做
+  // 首轮工具满了时 run_subtasks 撤下过（server/engine/tools.ts）：判出几件相互独立的事就在第一次请求前装上（与下面的 today_brief 同一做法）
+  const subDeferred = tc.subtaskDeferred;
+  if (kumi && kinds.subtask && !tc.labels.has(SUBTASK_TOOL) && subDeferred && rec.durable?.addTools) {
+    await rec.durable.addTools([subDeferred]).then(
+      () => tc.labels.set(SUBTASK_TOOL, String(subDeferred.label ?? SUBTASK_TOOL)),
+      (e) => console.warn("[intent-hints] run_subtasks 没装上：" + (e instanceof Error ? e.message : String(e))),
+    );
+  }
   const sub = kumi && tc.labels.has(SUBTASK_TOOL) ? kinds.subtask : null;
   parts.push(...intentHintsByPriority({ build, automation: plan.automation, subtask: sub ? subtaskIntentHint(sub) : null }));
   // 问今天有什么要注意（意图判断判出 today；中英日的固定问法已经由系统先代答了 today_brief，上面直接返回）：先看首页同一份

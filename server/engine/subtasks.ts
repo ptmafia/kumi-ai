@@ -12,7 +12,7 @@ import type { OntologyToolKit } from "../ontology/tools.ts";
 import { isKumiConfig } from "../../shared/assistant.ts";
 import { fail } from "../store.ts";
 import { toolJson } from "../../shared/tool-json.ts";
-import { SUBTASK_PARALLEL, SUBTASK_TOOL, subtaskLimits, subtaskTitles, subtaskToolAllowed, type SubtaskDetails, type SubtaskInfo } from "../../shared/subtasks.ts";
+import { SUBTASK_PARALLEL, SUBTASK_TOOL, subtaskIntent, subtaskLimits, subtaskTitles, subtaskToolAllowed, type SubtaskDetails, type SubtaskInfo } from "../../shared/subtasks.ts";
 
 export const SUBTASK_LABEL = "同时做几件事";
 
@@ -141,6 +141,9 @@ async function parallelSetting(workspaceId: string): Promise<number> {
   return (await kumiPermissions(workspaceId)).limits.parallelSubtasks ?? SUBTASK_PARALLEL.default;
 }
 
+/** 这句话按固定说法就是几件相互独立的事（subtaskIntent）：首轮工具满了时也不让位（server/engine/tools.ts compileTools） */
+export const SUBTASK_PINNED = Symbol("subtask_pinned");
+
 /** 编译 run_subtasks：只给 Kumi 自己回答的顶层运行，且设置里允许并行（≥ 2） */
 export async function compileSubtaskTools(tc: ToolContext, kit: OntologyToolKit): Promise<KumiTool<ToolContext>[]> {
   if (tc.ontologyEval || tc.depth > 0 || !tc.effectiveCfg || !isKumiConfig(tc.effectiveCfg)) return [];
@@ -181,6 +184,7 @@ export async function compileSubtaskTools(tc: ToolContext, kit: OntologyToolKit)
       return { content: [{ type: "text" as const, text: out.text }], details: out.details as never };
     },
   } as unknown as KumiTool<ToolContext> & { durableReplay?: "safe" | "unsafe" };
+  if (subtaskIntent(String(tc.userText ?? ""))) (tool as unknown as Record<symbol, boolean>)[SUBTASK_PINNED] = true;
   return [tool];
 }
 

@@ -3083,8 +3083,7 @@ export async function compileTools(
           "在工作空间里当前用户有权查看的资产中检索：页面、文件、消息、数据表、应用、本体、对话、目录，按名称、描述与正文匹配（多个关键词用空格分开，命中越多越靠前，名称命中优先，用户 @ 的排在最前）。" +
           "用户提到工作空间里的东西（「上次那份周报」「我们的品牌手册」「那张预算表」「之前聊过的方案」）时，先用它找，再用 read_reference 读取（数据表用 query_table）；不要让用户去 @，也不要说看不到。" +
           "返回 { results: [{ id, kind, name, folder, updated, description, snippet }], nextCursor }，每页最多 20 条，nextCursor 不为空时原样传回继续翻页。query 留空按更新时间列出；kind 只看一种类型。" +
-          "搜不到就换个说法再搜一次（更短的关键词、同义词），仍然没有就如实告诉用户，请他说出名称。" +
-          "用户要打开某个应用时，用 kind=app 按名字找（也包括他装上的商店应用），回答里把结果的 openUrl 写成 Markdown 链接，例如 [打开「花费看板」](#/apps/res:…)，用户点了就打开；不要只描述应用在哪。",
+          "搜不到就换个说法再搜一次（更短的关键词、同义词），仍然没有就如实告诉用户，请他说出名称。",
         parameters: searchAssetsParams,
         executionMode: "sequential",
         async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
@@ -3095,7 +3094,9 @@ export async function compileTools(
           if (params.kind === "app" && !params.cursor && params.query?.trim()) found.results.push(...(await installedStoreAppHits(toolContext.ctx, params.query)));
           // 片段只是摘要：回答要用资产里的内容就先 read_reference 读（出处按读过的记，门槛 I01：只看片段就回答，出处里没有这份资产）
           // i18n-ignore：给模型看的说明
-          const readNote = "snippet 只是片段：回答里要用某份资产的内容（数字、标准、结论），先用 read_reference 读它再答，出处按读过的资产记。";
+          // 打开应用的说明只在结果里有应用时给（放在工具说明里会让每次运行的提示都变长，小上下文窗口的模型因此提前压缩历史）
+          const appNote = found.results.some((r) => r.openUrl) ? " 应用的 openUrl 是站内地址：用户要打开它时，回答里写成 Markdown 链接，例如 [打开「花费看板」](openUrl)，不要只描述应用在哪。" : "";
+          const readNote = "snippet 只是片段：回答里要用某份资产的内容（数字、标准、结论），先用 read_reference 读它再答，出处按读过的资产记。" + appNote;
           return textResult(maskPersonalValues(found.results.length ? { ...found, note: found.note ? `${found.note} ${readNote}` : readNote } : found));
         },
       };

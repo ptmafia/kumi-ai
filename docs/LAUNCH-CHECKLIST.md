@@ -42,6 +42,7 @@
 ## 4. 域名
 
 - **应用发布换成自有域名**：`CF_PUBLISH_URL_TEMPLATE` 现在是供应商默认域名（`kumi-dispatch.<子域>.workers.dev`），所以界面只写「Kumi 托管地址」、地址与嵌入代码只能复制（`shared/hosted-url.ts` 的 `isVendorHostedUrl`），新窗口打开应用时地址栏仍会显示它。上线时给分发 Worker 配自有域名（与 Kumi 不同站，子域名模式 `https://{name}.apps.<域名>/`，见 [DEPLOY.md](DEPLOY.md)）并改模板；不用改代码。已发布应用要重新发布一次才换到新域名。不做本站同源代理（应用 iframe 带 `allow-same-origin`，同源就没有沙箱，`src/components/AppFrame.tsx` 的 `isAppFrameUrl` 拒绝同源地址）。
+- **重新部署分发 Worker**：`sandbox/cloudflare-dispatch/worker.js` 的 404 文案已改为「应用不存在或已停用」，上线前用 `scripts/cloudflare-publish-setup.mjs` 重新部署一次分发 Worker 才会生效。
 - **外部 MCP 界面的沙箱代理域名**：生产没配 `MCP_APPS_SANDBOX_DOMAIN`，连接详情里「在会话里显示它的界面」开不了。上线前买一个与 Kumi、应用发布域名都不同的注册域名（例如 `kumi-mcp-sandbox.net`），泛域名 `*.<域名>` 指向 Kumi 的入口并配泛域名 https 证书，设 `MCP_APPS_SANDBOX_DOMAIN`（`KUMI_PUBLIC_URL` 必须是正式地址，代理页只认它作父窗口）。验证：接一个带界面的 MCP 服务（例如 ext-apps 仓库的示例服务），打开开关，会话里调它的工具，界面出现在步骤位置，内层 iframe 的 CSP 生效、请求只去声明过的域名。
 
 ## 5. 落地页

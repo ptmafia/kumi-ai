@@ -273,7 +273,10 @@ export async function todayFor(ctx: Context, o: { now?: number } = {}): Promise<
     const id = ontologyOf(x.data);
     return !id || vis.all.has(id);
   });
-  return { status: "ready", items: pickToday(items, prefsOf(row), day), computedAt: Number(row.computedAt), partial: !!row.partial, gaps: gapsOf(row), hasData: vis.published > 0 || items.length > 0 };
+  // 角色（个人记忆里的 role，对话式上手里选的）：同等重要时先放这个角色关心的板块
+  const role = await (await import("../onboarding/service.ts")).roleOf(ctx);
+  const { ROLE_TODAY_KINDS } = await import("../../shared/onboarding.ts");
+  return { status: "ready", items: pickToday(items, prefsOf(row), day, undefined, role ? ROLE_TODAY_KINDS[role] : []), computedAt: Number(row.computedAt), partial: !!row.partial, gaps: gapsOf(row), hasData: vis.published > 0 || items.length > 0 };
 }
 
 async function updatePrefs(ctx: Context, fn: (p: TodayPrefs, day: string, items: TodayItem[]) => TodayPrefs): Promise<TodayPrefs> {

@@ -270,8 +270,13 @@ export function todayFeedback(p: TodayPrefs, action: TodayFeedback, kind: TodayK
 }
 
 /** 从排好的候选里挑今天要显示的：关掉的类、没到间隔的类、今天先不看的不要；同一类最多 2 条（别的类不够再补）；最多 3 条 */
-export function pickToday(items: TodayItem[], p: TodayPrefs, day: string, max = TODAY_MAX): TodayItem[] {
-  const ok = rankToday(items).filter((x) => todayAllowed(p, x.kind, day) && p.dismissed[x.key] !== day);
+/** 按角色优先的板块（个人记忆里的 role，shared/onboarding.ts ROLE_TODAY_KINDS）排序时加的分：同等重要时先放这几类，盖不过连接断了这类要紧的 */
+export const TODAY_PREFER_BOOST = 10;
+
+export function pickToday(items: TodayItem[], p: TodayPrefs, day: string, max = TODAY_MAX, prefer: readonly TodayKind[] = []): TodayItem[] {
+  const boosted = prefer.length ? items.map((x) => (prefer.includes(x.kind) ? { ...x, score: x.score + TODAY_PREFER_BOOST } : x)) : items;
+  const original = new Map(items.map((x) => [x.key, x]));
+  const ok = rankToday(boosted).filter((x) => todayAllowed(p, x.kind, day) && p.dismissed[x.key] !== day);
   const out: TodayItem[] = [];
   const per = new Map<TodayKind, number>();
   const rest: TodayItem[] = [];
@@ -285,7 +290,7 @@ export function pickToday(items: TodayItem[], p: TodayPrefs, day: string, max = 
     per.set(x.kind, (per.get(x.kind) ?? 0) + 1);
   }
   for (const x of rest) if (out.length < max) out.push(x);
-  return rankToday(out);
+  return rankToday(out).map((x) => original.get(x.key) ?? x);
 }
 
 // ---------------------------------------------------------------- 写成一句话（固定模板，三语）

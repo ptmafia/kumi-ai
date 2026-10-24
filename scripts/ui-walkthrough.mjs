@@ -90,7 +90,13 @@ try {
   await page.locator('input[type="password"]').fill("walkthrough-pass-1");
   await page.locator('button[type="submit"]').click();
 
+  // 对话式上手：注册后第一次进来是「开始使用 Kumi」那段对话（Kumi 先问负责什么），首页之后照常
+  await step("开始使用 Kumi", async () => {
+    await page.waitForURL(/#\/c\//, { timeout: 15000 });
+    await page.locator('[data-onboarding-step="role"]').getByText("你平时主要负责什么", { exact: false }).waitFor({ timeout: 15000 });
+  });
   await step("首页", async () => {
+    await page.goto(base + "/#/");
     await page.getByText("好，走查员", { exact: false }).first().waitFor({ timeout: 15000 });
   });
 
@@ -105,9 +111,8 @@ try {
     await cards.first().waitFor({ timeout: 10000 });
     const texts = await cards.allInnerTexts();
     for (const src of ["上传文件", "常见问题"]) if (!texts.some((x) => x.includes(src))) throw new Error(`「试试」缺来源「${src}」：${texts.join(" | ")}`);
-    // 同一屏只留一处主入口（一致性审查附录 A-5）：新建本体、接入数据只在「接上平台，马上就能问」卡里
-    for (const src of ["新建本体", "接入数据"]) if (texts.some((x) => x.includes(src))) throw new Error(`「试试」不该再有「${src}」：${texts.join(" | ")}`);
-    await page.locator("[data-home-onboarding]").getByText("接上平台，马上就能问").waitFor();
+    // 新人上手在对话里（「开始使用 Kumi」）：首页不再有新用户卡
+    if (await page.locator("[data-home-onboarding]").count()) throw new Error("首页不该再有新用户卡");
     await page.getByRole("button", { name: /上个月各渠道花了多少钱/ }).click();
     const val = await composer().inputValue();
     if (val !== "上个月各渠道花了多少钱、带来多少订单？") throw new Error(`点「试试」后输入框内容应为"上个月各渠道花了多少钱、带来多少订单？"，实测"${val}"`);

@@ -9,6 +9,7 @@ import { fold } from "./text/fold.ts";
 import { graphemeLength, words } from "./text/segment.ts";
 import { implementationLeaks } from "./implementation-leak.ts";
 import { markupKinds } from "./tool-markup.ts";
+import type { WorkRole } from "./onboarding.ts";
 
 export const MEMORY_CATEGORIES = ["role", "project", "preference", "routine", "other"] as const;
 export type MemoryCategory = (typeof MEMORY_CATEGORIES)[number];
@@ -68,8 +69,11 @@ export type MemoryRejectReason = "empty" | "too_long" | "secret" | "pii" | "othe
 //   - 「哪条记忆定义了这句话里的说法」按 term / aliases 做子串匹配（shared/text/fold.ts），不再从记忆原文里猜「X 指 Y」。
 // 没声明 ≠ 没问题：模型写的记忆缺了 kind 或 flags 就退回（fail-closed，设计 3.1 原则 3）。
 
-/** 记忆的结构（存在库里；flags 只在写入时用，不存） */
-export type MemoryStructure = { kind: MemoryKind; term?: string; aliases?: string[]; rule?: string };
+/**
+ * 记忆的结构（存在库里；flags 只在写入时用，不存）。
+ * role：「你平时主要负责什么」（对话式上手里点选的，shared/onboarding.ts WorkRole）——不是自由文本，只用来挑推荐问题与「今天」的默认板块
+ */
+export type MemoryStructure = { kind: MemoryKind; term?: string; aliases?: string[]; rule?: string; role?: WorkRole };
 /** 模型写记忆时的完整声明 */
 export type MemoryDeclaration = MemoryStructure & { flags: MemoryFlags };
 /** 注入 / 匹配时看的一条记忆：没有结构的（用户在设置页写的、旧的）kind 为空 */

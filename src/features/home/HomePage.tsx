@@ -23,13 +23,14 @@ import type { ApprovalMode } from "../../../shared/approval-mode";
 import { draftKey, loadDraft, saveDraft, usePersistentDraft } from "@/features/conversation/drafts";
 import { NoModelBanner } from "@/features/settings/providers/NoModelBanner";
 import { greeting } from "./greeting";
-import { homeSuggestionsFor, routeTarget, suggestionView, type SuggestionView } from "./homeModel";
+import { routeTarget, suggestionView, type SuggestionView } from "./homeModel";
 import { buildChip, buildIntentHint, buildOptionsFor, draftAfterCancel, KUMI_LANDING_EVENT, sessionBuildBody, takeBuildIntent, type BuildIntent } from "./kumiBuild";
 import { useBuildGate } from "./useBuildGate";
 import type { SessionBuildKind } from "../../../shared/types";
 import { openKumiBuild } from "./openKumi";
 import { isBillingErrorCode } from "../../../shared/billing/errors.ts";
-import { OnboardingCard, Suggestions } from "./Suggestions";
+import { Suggestions } from "./Suggestions";
+import { useOnboardingLanding } from "@/features/onboarding/useOnboardingLanding";
 import { TodaySection } from "./Today";
 import { AnswerFirst } from "./AnswerFirst";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -76,6 +77,8 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
   // F5：首页的草稿也持久化；建会话成功、跳转前清空
   const [draft, setDraft] = usePersistentDraft(draftKey(ws, "home"));
   const [busy, setBusy] = useState(false);
+  // 对话式上手：第一次进来（还没发起过会话）服务端建好「开始使用 Kumi」，换过去（src/features/onboarding）
+  const landing = useOnboardingLanding(ws, () => void refresh().catch(() => {}));
   /**
    * 搭建意图：入口按钮交过来的（openKumiBuild，只交这一次，不跨页面持久化）或「+ → 让 Kumi 搭」选的，发出第一条时会话带 build。
    * 离开首页就没了：没改过的入口预填一起撤回（走查 walk-final3：意图存了 24 小时，之后无关的提问也进了搭建）。
@@ -115,8 +118,6 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
   // 取不到时就地说明原因并给「重试」（门槛 M01：错误 / 无权限两态不能只是少了一块）
   const [homeError, setHomeError] = useState("");
   const [homeTry, setHomeTry] = useState(0);
-  // 首页上方在显示「接上就答」（第一个数或选账户）：新用户卡就不再叠一张
-  const [answerFirstShown, setAnswerFirstShown] = useState(false);
   useEffect(() => {
     if (!canEdit) return;
     let alive = true;
@@ -275,12 +276,12 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
     }
   };
 
+  // 第一次进这个工作空间：直接换到「开始使用 Kumi」那段对话（对话式上手），问的这一下首页先不画
+  if (landing === "checking") return <div className="flex-1" aria-busy="true" />;
   // 查看者不能发起会话：首页换成「共享给我的」（K-24）
   if (data.workspace.role === "viewer") return <SharedHome name={data.user.name} />;
 
-  // 新工作空间：「先让 Kumi 认识你的业务」卡是新建本体 / 接入数据的唯一主入口，「试试」只放问题（附录 A-5）
-  const onboarding = !!home && !home.hasPublishedOntology && canBuild && !answerFirstShown;
-  const suggestions = homeSuggestionsFor(home?.suggestions ?? [], { onboarding }).map(suggestionView);
+  const suggestions = (home?.suggestions ?? []).map(suggestionView);
   return (
     // data-home-agent：新会话建在谁名下（Kumi），走查用
     <div data-home-agent={main?.id} className="relative flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-6 pb-16">
@@ -300,7 +301,6 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
             onAsk={(q) => void send(q)}
             onChanged={() => setHomeTry((n) => n + 1)}
             onCustomize={() => openKumiBuild("ontology")}
-            onShown={setAnswerFirstShown}
           />
         )}
         <div className="flex flex-col gap-2">
@@ -384,7 +384,6 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
         {canEdit && home && (
           <div className="mt-4 flex flex-col gap-4">
             <Suggestions items={suggestions} personalized={home.hasPublishedOntology} onPick={pick} />
-            {onboarding && <OnboardingCard onOntology={() => openKumiBuild("ontology")} onConnect={() => openKumiBuild("integration")} />}
           </div>
         )}
       </div>

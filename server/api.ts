@@ -119,6 +119,8 @@ import { clientFileData } from "./assets/blobs";
 import "./assets/hooks";
 // 个人记忆：整理任务、运行结束排整理、删会话时删摘要（server/memory/index.ts）
 import "./memory/index.ts";
+// 对话式上手：运行结束往下走、记第一次提问，成员离开删行（server/onboarding/index.ts）
+import "./onboarding/index.ts";
 import { handoverSummary, removeMember } from "./assets/ownership";
 import { unreadCount } from "./assets/notifications";
 import { openPublicLink, openWorkspaceLink } from "./assets/links";
@@ -502,6 +504,8 @@ function platformConnected(ctx: Context, locale: Locale, integrationId?: string)
         .then((m) => m.finishIntegrationBuilds(ctx, integrationId))
         .catch((e) => console.warn("[integrations] 接入收尾失败：" + (e instanceof Error ? e.message : String(e))));
     await import("./ontology/default-core.ts").then((m) => m.ensureDefaultQuietly(ctx, locale));
+    // 对话式上手停在「接上数据」：接好了就往下走，出第一个答案（server/onboarding/service.ts）
+    await import("./onboarding/service.ts").then((m) => m.onPlatformConnected(ctx));
   })().catch(() => {});
 }
 
@@ -878,7 +882,16 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     // 首页「试试」与输入框下的一行（单一主助手设计 §4.1）：按已有本体、最近的会话、自建的自动规则就地拼，不调模型
     if (parts[0] === "home" && parts[1] === "suggestions" && parts.length === 2 && method === "GET") {
       const { homeSuggestions } = await import("./home-suggestions");
-      return send(res, await homeSuggestions(ctx));
+      return send(res, await homeSuggestions(ctx, { locale: requestLocale(req) }));
+    }
+    // 对话式上手（server/onboarding/routes.ts）：第一次进工作空间建「开始使用 Kumi」、点选、接着做
+    if (parts[0] === "onboarding" && (await (await import("./onboarding/routes.ts")).handleOnboardingApi(req, res, ctx, parts, method!, requestLocale(req), { send, json }))) return;
+    // 平台管理 · 上手埋点：所有者注册到第一个真实答案的时长与完成率、成员第一天问出第一个问题的比例
+    if (parts[0] === "admin" && parts[1] === "onboarding" && parts.length === 2 && method === "GET") {
+      const { requirePlatformAdminFor } = await import("./platform-admin.ts");
+      await requirePlatformAdminFor(ctx);
+      const days = Number(url.searchParams.get("days")) || 30;
+      return send(res, await (await import("./onboarding/service.ts")).onboardingStats(Date.now() - days * 86_400_000));
     }
     // 首页「今天」（server/today/service.ts）：只读后台检测好的结果，不现算；反馈（看了 / 今天先不看 / 不再提醒这类）与每类的开关
     if (parts[0] === "home" && parts[1] === "today") {

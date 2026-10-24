@@ -377,6 +377,12 @@ export type SkillEnvValueRow = { skillId: string; name: string; userId: string; 
 /** 某人同意过「这个技能的脚本拿到这组环境变量」（第一次带着环境变量执行时的确认）：一人一个技能一行，varsKey 是技能内容摘要 + 变量名的哈希 */
 export type SkillEnvConsentRow = { skillId: string; userId: string; workspaceId: string; varsKey: string; createdAt: number };
 export type HomeTodayRow = { workspaceId: string; userId: string; items: string; prefs: string; partial: number; /** 没取到的数据（JSON，shared/today.ts TodayGap[]；迁移 1758000072500-HomeTodayGaps） */ gaps?: string | null; computedAt: number | null; fullAt: number | null; seenAt: number; createdAt: number };
+/**
+ * 对话式上手（迁移 1758000077300-Onboarding，server/onboarding/service.ts）：一人一个工作空间一行。sessionId 为空 = 第一次进来时已经用过 Kumi，不出现上手。
+ * state 是 shared/onboarding.ts OnboardingState（JSON）；locale 是建会话时的界面语言（Kumi 每一步的话按它写）。
+ * 埋点：firstAnswerAt = 上手里第一个用自己数据算出的答案（所有者）；firstQuestionAt = 第一次在任何会话里提问；finishedAt = 走完或跳过整条线。
+ */
+export type OnboardingRow = { workspaceId: string; userId: string; sessionId: string | null; track: string; state: string; locale: string; createdAt: number; updatedAt: number; firstAnswerAt: number | null; firstQuestionAt: number | null; finishedAt: number | null };
 export type IdempotencyRow = { key: string; workspaceId: string; runId: string | null; sessionId: string | null; createdAt: number };
 /** 崩溃中断、外部结果未知的工具调用（限制 A 的 A-2）。announcedRunId：已在哪次新运行
  * 上向前端补发过提示；acknowledgedAt：人已就"要不要再执行一次"做过决定。 */
@@ -536,6 +542,7 @@ export let EmailVerifications: EntitySchema<EmailVerificationRow>;
 export let UserMemories: EntitySchema<UserMemoryRow>;
 export let SessionDigests: EntitySchema<SessionDigestRow>;
 export let HomeToday: EntitySchema<HomeTodayRow>;
+export let Onboarding: EntitySchema<OnboardingRow>;
 export let IntegrationUsage: EntitySchema<IntegrationUsageRow>;
 export let QualityDaily: EntitySchema<QualityDailyRow>;
 export let McpHealth: EntitySchema<McpHealthRow>;
@@ -2115,6 +2122,23 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     indices: [{ name: "idx_home_today_seen", columns: ["workspaceId", "seenAt"] }],
   });
 
+  Onboarding = new EntitySchema<OnboardingRow>({
+    name: "onboarding",
+    columns: {
+      workspaceId: key({ primary: true, length: 64 }),
+      userId: key({ primary: true, length: 64 }),
+      sessionId: key({ nullable: true, length: 64 }),
+      track: key({ nullable: false, length: 16 }),
+      state: text({ nullable: false }),
+      locale: key({ nullable: false, length: 8 }),
+      createdAt: ms({ nullable: false }),
+      updatedAt: ms({ nullable: false }),
+      firstAnswerAt: ms({ nullable: true }),
+      firstQuestionAt: ms({ nullable: true }),
+      finishedAt: ms({ nullable: true }),
+    },
+  });
+
   // 计费（迁移 1758000050000-Billing）。I64 = ms()（bigint + 转回 number 的 transformer）：毫积分、微美元、最小货币单位与毫秒时间戳都是整数
   const vc = (length: number, nullable = false) => key({ nullable, length });
   const i64 = (o: Partial<EntitySchemaColumnOptions> = {}) => ms({ nullable: false, ...o });
@@ -2330,7 +2354,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
 
   return [Users, AuthSessions, Workspaces, Memberships, Sessions, Runs,
     Messages, Events, Actions, ApiKeys, OAuthStates, Audit, Idempotency,
-    InterruptedEffects, Spans, RunCommands, SessionMeta, SessionCommits, SessionOwners, AppInstalls, StoreListings, AppTokens, SessionReferences, SessionUiContext, McpUiResources, PublishLocks, Invites, EmailVerifications, SystemMeta, UserMemories, SessionDigests, HomeToday, IntegrationUsage, QualityDaily, McpHealth, SkillEnvValues, SkillEnvConsents,
+    InterruptedEffects, Spans, RunCommands, SessionMeta, SessionCommits, SessionOwners, AppInstalls, StoreListings, AppTokens, SessionReferences, SessionUiContext, McpUiResources, PublishLocks, Invites, EmailVerifications, SystemMeta, UserMemories, SessionDigests, HomeToday, Onboarding, IntegrationUsage, QualityDaily, McpHealth, SkillEnvValues, SkillEnvConsents,
     Assets, AssetGrants, AssetPaths, AssetLinks, Notifications, AssetVersions, BlobHolders, AssetAgents, AssetSkills, AssetTools, AssetMcps, AssetProviders, AssetMemories,
     AssetPages, AssetFiles, AssetApps, AssetMessages, AssetTables, TableRows, AssetTemplates, AppBuilds, AssetEvalsets, EvalRuns, EvalResults, EvalPolicies, AssetIntegrations, IntegrationCredentials, AssetReviews, ReviewReviewers, ReviewResponses, SessionReads,
     AssetOntologies, OntoVersions, OntoObjects, OntoLinks, OntoExtensions, OntoObjectVersions, OntoViolations,

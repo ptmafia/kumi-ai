@@ -21,14 +21,6 @@ export function routeTarget(agentId: string | undefined, o: { kumiId?: string; m
   return { kind: "kumi" };
 }
 
-/**
- * 「试试」里放哪些（一致性审查附录 A-5：同一屏只留一处主入口）：新工作空间显示「先让 Kumi 认识你的业务」卡（新建本体 / 接入数据）时，
- * 「试试」只放问题，不再放同样指向新建本体、接入数据的两条起步建议。
- */
-export function homeSuggestionsFor(list: readonly HomeSuggestion[], o: { onboarding: boolean }): HomeSuggestion[] {
-  return o.onboarding ? list.filter((s) => !(s.kind === "starter" && (s.starter === "ontology" || s.starter === "connect"))) : [...list];
-}
-
 /** 「试试」一条怎么显示、点了做什么 */
 export type SuggestionView = {
   key: string;

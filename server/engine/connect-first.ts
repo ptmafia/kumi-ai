@@ -166,10 +166,10 @@ export type ConnectOfferOutcome =
  */
 export async function connectFromOffer(ctx: RunRecord["ctx"], sessionId: string, platform: string): Promise<ConnectOfferOutcome> {
   const { fail } = await import("../store.ts");
-  const { buildKindsFor, startBuild, syncRunBuild } = await import("./build-modes.ts");
+  const { buildKindsFor } = await import("./build-modes.ts");
   if (!buildKindsFor(ctx.role).includes("integration")) fail(403, "接入数据要编辑者或所有者来做");
   const { repo } = await import("../db/data-source.ts");
-  const { Events, Runs, Sessions } = await import("../db/entities.ts");
+  const { Events, Runs } = await import("../db/entities.ts");
   // 最近一轮顶层运行（子运行的 parentRunId 有值；老数据里顶层的是 NULL 或空串）
   const last = (await repo(Runs).find({ where: { workspaceId: ctx.workspaceId, sessionId }, order: { createdAt: "DESC" }, take: 20, select: { id: true, parentRunId: true } })).find((r) => !r.parentRunId);
   const ev = last ? await repo(Events).find({ where: { workspaceId: ctx.workspaceId, runId: last.id, type: CONNECT_OFFER_EVENT }, order: { id: "DESC" }, take: 1, select: { id: true, data: true } }) : [];
@@ -182,11 +182,29 @@ export async function connectFromOffer(ctx: RunRecord["ctx"], sessionId: string,
   const offer = info?.offers.find((o) => o.key === platform && o.canConnect);
   if (!info || !offer || !last) fail(409, "这一轮没有「连接 {platform}」", { platform });
   const std = platform in STANDARD_PLATFORMS && !STANDARD_PLATFORMS[platform as StandardPlatform].transport ? (platform as StandardPlatform) : null;
-  if (!std) return { fallback: "ask", prompt: offer!.prompt };
+  const started = std ? await startStandardConnect(ctx, sessionId, std) : null;
+  if (!started) return { fallback: "ask", prompt: offer!.prompt };
+  // 那一轮的「连接 X」记上这个集成（重新打开会话也认得：卡片接着跟踪它）
+  const next: ConnectOfferInfo = { ...info!, offers: info!.offers.map((o) => (o.key === platform ? { ...o, integration: { id: started.integration.id, name: started.integration.name } } : o)) };
+  await repo(Events).insert({ workspaceId: ctx.workspaceId, runId: last!.id, type: CONNECT_OFFER_EVENT, data: JSON.stringify(next), createdAt: Date.now() });
+  return started;
+}
+
+/**
+ * 在会话里确定地接一个有内置只读模板的平台（「连接 X」与对话式上手的「一键授权」共用）：复用这个平台在空间里的集成（草稿 / 没连上的），
+ * 没有就按内置只读模板建；进入接入模式（目标是它：填好凭据、试调用通过自动发布，server/integrations/auto-publish.ts）。
+ * 没有内置模板的平台返回 null（调用方让 Kumi 按接入技能在对话里接）。要能接入数据（编辑者以上），调用方先查
+ */
+export async function startStandardConnect(ctx: RunRecord["ctx"], sessionId: string, std: StandardPlatform): Promise<Extract<ConnectOfferOutcome, { connectUrl: string }> | null> {
+  const { buildKindsFor, startBuild, syncRunBuild } = await import("./build-modes.ts");
+  const { fail } = await import("../store.ts");
+  if (!buildKindsFor(ctx.role).includes("integration")) fail(403, "接入数据要编辑者或所有者来做");
+  const { repo } = await import("../db/data-source.ts");
+  const { Sessions } = await import("../db/entities.ts");
   let integ = (await reusableIntegration(ctx, std))?.integ as { id: string; name: string; data: unknown } | undefined;
   if (!integ) {
     const def = standardIntegration(std);
-    if (!def) return { fallback: "ask", prompt: offer!.prompt };
+    if (!def) return null;
     const { addResource, validateResource } = await import("../store.ts");
     const { name, ...rest } = def;
     // 标识被占着（回收站里还留着删掉的那个也算，r15 走查）：依次换 meta-ads-2、-3…（平台按动作认，标识不影响复用与自动发布）
@@ -203,9 +221,6 @@ export async function connectFromOffer(ctx: RunRecord["ctx"], sessionId: string,
   const build = await startBuild(ctx, sessionId, "integration", { id: it.id, name: it.name });
   const s = await repo(Sessions).findOne({ where: { id: sessionId, workspaceId: ctx.workspaceId }, select: { id: true, activeRun: true } });
   if (s?.activeRun) await syncRunBuild(s.activeRun, build);
-  // 那一轮的「连接 X」记上这个集成（重新打开会话也认得：卡片接着跟踪它）
-  const next: ConnectOfferInfo = { ...info!, offers: info!.offers.map((o) => (o.key === platform ? { ...o, integration: { id: it.id, name: it.name } } : o)) };
-  await repo(Events).insert({ workspaceId: ctx.workspaceId, runId: last!.id, type: CONNECT_OFFER_EVENT, data: JSON.stringify(next), createdAt: Date.now() });
   const { connectionOf } = await import("../integrations/credentials.ts");
   const conn = await connectionOf(ctx, it as never).catch(() => null);
   const { integrationConnectUrl } = await import("./tools.ts");

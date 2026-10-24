@@ -59,8 +59,6 @@ test("首页演示模式：「还没有接模型」提示在输入框上方（20
   assert.ok(!src.includes("ModelStepCard") && !src.includes("DemoNotice"), "旧的第 0 步卡与页底小字已去掉，不重复提示");
   const banner = readFileSync(new URL("../src/features/settings/providers/NoModelBanner.tsx", import.meta.url), "utf8");
   assert.doesNotMatch(banner, /<Button(?![^>]*variant=)[^>]*>/, "提示条里的按钮都是次要按钮");
-  const onboard = readFileSync(new URL("../src/features/home/Suggestions.tsx", import.meta.url), "utf8");
-  assert.doesNotMatch(onboard.slice(onboard.indexOf("export function OnboardingCard")), /<Button(?![^>]*variant=)[^>]*>/, "认识业务卡里没有主按钮");
 });
 
 test("⌘K 占位写「搜索会话、应用、本体、资产与设置…」（#31；侧栏方案 D 起应用靠 ⌘K 直达）；团队记忆空状态只写「还没有。」（#32）", () => {

@@ -1019,6 +1019,8 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     buildGateDialog: buildGate.dialog,
     /** 直接发送一段输入（带失败后的重新同步），例如 M2 的「保存并发送」 */
     send: doSend,
+    /** 重新读会话详情（服务端往会话里写了说明，例如对话式上手的下一步） */
+    reload: reloadDetail,
     /** 刚才的发送因积分用完被拒绝（计费 B3：输入框上方的提示条） */
     creditsRejected,
     /** 应用工具界面发来的消息（kumi.sendMessage，交互卡片 §5.6）；没有编辑权限或已归档时没有 */

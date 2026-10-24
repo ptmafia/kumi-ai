@@ -58,6 +58,7 @@ import { scrollMotion } from "@/lib/motion";
 import type { FastAnswerInfo, FastNextStep } from "../../../shared/fast-answer";
 import { NextSteps } from "./NextSteps";
 import { ConnectOfferBar, OfferIntegrationCards } from "./ConnectOfferBar";
+import { OnboardingNote } from "@/features/onboarding/OnboardingNote";
 import { WriteGapBar, writeGapsOf } from "./WriteGapBar";
 import { SkillEnvBar, skillEnvGapsOf } from "./SkillEnvBar";
 import type { ConnectOffer } from "../../../shared/connect-first";
@@ -218,6 +219,8 @@ export function rawTextOf(i: TurnItem): string {
       return i.result.card;
     case "ontology_published":
       return [i.data.name, ...i.data.questions].join("\n");
+    case "onboarding":
+      return i.data.text;
   }
 }
 
@@ -605,6 +608,8 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
         return <SubagentReportItem key={i.id} agent={i.agent} status={i.status} text={i.text} />;
       case "ontology_published":
         return <OntologyPublishedCard key={i.id} data={i.data} onAsk={v.canAsk ? cb.ask : undefined} askBlocked={v.askBlocked} />;
+      case "onboarding":
+        return <OnboardingNote key={i.id} id={i.id} data={i.data} onAsk={v.canAsk && !v.running ? cb.ask : undefined} />;
       case "rule_note":
         return <RuleNoteItem key={i.id} text={i.text} msg={i.msg} undo={i.undo} onUndo={cb.undoRule && i.ruleId && i.runId ? (oid) => cb.undoRule!(i.ruleId, i.runId, oid) : undefined} />;
       case "notice":

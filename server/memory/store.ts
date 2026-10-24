@@ -11,6 +11,7 @@ import { Assets, Memberships, SessionDigests, Sessions, UserMemories, Workspaces
 import { audit, fail, id as newId, requireInteractive, requireOwner, type Context } from "../store";
 import { msg } from "../../shared/i18n/index.ts";
 import { MEMORY_KINDS, isOneOf } from "../../shared/declared/index.ts";
+import { isWorkRole } from "../../shared/onboarding.ts";
 import {
   MEMORY_CONTENT_MAX,
   MEMORY_PER_USER_MAX,
@@ -95,7 +96,7 @@ export async function ownMemories(o: MemoryOwner): Promise<UserMemoryRow[]> {
 /** 库里一行的结构（没有声明过的为 null；写坏了的按没有） */
 export function structureOf(r: Pick<UserMemoryRow, "kind" | "structure">): MemoryStructure | null {
   if (!isOneOf(r.kind, MEMORY_KINDS)) return null;
-  let extra: { term?: unknown; aliases?: unknown; rule?: unknown } = {};
+  let extra: { term?: unknown; aliases?: unknown; rule?: unknown; role?: unknown } = {};
   try {
     extra = JSON.parse(r.structure || "{}") ?? {};
   } catch {
@@ -104,7 +105,7 @@ export function structureOf(r: Pick<UserMemoryRow, "kind" | "structure">): Memor
   const term = typeof extra.term === "string" && extra.term.trim() ? extra.term : undefined;
   const aliases = Array.isArray(extra.aliases) ? extra.aliases.filter((a): a is string => typeof a === "string" && !!a.trim()) : [];
   const rule = typeof extra.rule === "string" && extra.rule.trim() ? extra.rule : undefined;
-  return { kind: r.kind, ...(term ? { term } : {}), ...(aliases.length ? { aliases } : {}), ...(rule ? { rule } : {}) };
+  return { kind: r.kind, ...(term ? { term } : {}), ...(aliases.length ? { aliases } : {}), ...(rule ? { rule } : {}), ...(isWorkRole(extra.role) ? { role: extra.role } : {}) };
 }
 
 /** 结构 → 两列的值（null = 清空） */

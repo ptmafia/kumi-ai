@@ -26,7 +26,6 @@ const LIMIT_MESSAGE: Partial<Record<keyof Entitlements, string>> = {
   ontologyScenarios: msg("{plan}最多 {limit} 个场景本体：现有的照常使用，要新建请升级套餐"),
   evals: msg("{plan}不含评估：升级套餐后可以发起评估"),
   apiKeys: msg("{plan}不含 API Key：升级套餐后可以创建"),
-  draftsPerDay: msg("{plan}每天最多起草 {limit} 次，今天的已用完：明天再试、手动填写，或升级套餐"),
   membersMax: msg("{plan}最多 {limit} 位成员和查看者：要邀请更多人，请升级套餐"),
   editorSeatsIncluded: msg("{plan}最多 {limit} 位编辑者（含所有者）：要增加编辑者，请升级套餐"),
   ontologyMaxObjects: msg("{plan}最多 {limit} 个本体对象：现有的照常使用，要新增请升级套餐"),

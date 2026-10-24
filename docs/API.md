@@ -704,7 +704,6 @@ Kumi 在本体搭建模式里的工具（不是 HTTP 接口；`server/ontology/b
 | GET | /evals/agents/:agentId/quality?days= | 一个 Agent 的质量（默认 30 天）：通过率、各指标平均分、按天趋势、评估集回归、低分记录；`cardGrounding`（卡片数字有出处的比例 `{ rate, verified, checked, daily[] }`，只算真实运行，没有带数字的卡片时为 null）；`metricConsistency`（指标口径一致的比例 `{ rate, consistent, labeled, daily[] }`） |
 | GET | /evals/golden | 范例评估集：`{ items: [{ id, name, description, cases }] }` |
 | GET / PUT | /evals/agents/:agentId/policy | 自动评估设置 `{ enabled, samplePercent, metrics?, judge? }`（改需要对 Agent 有编辑权限）。GET 另带 `defaultSetId`：这个 Agent 的默认评估集（新建时起草生成的用例写在这里；没有时 `null`） |
-| POST | /evals/agents/:agentId/draft-set | 新建 Agent 时起草生成的测试用例：`{ cases: [{ input (1–2000), expected? (≤ 2000) }] }`（1–20 条）。写进这个 Agent 的默认评估集——没有就新建一份（按发起人的语言命名），记进策略的 `defaultSetId`，不打开自动评估。用例带 `tags: ["draft"]`。要能编辑这个 Agent。审计 `eval.set.create`（`fromDraft: true`） |
 | POST | /evals/sets | `{ name, description?, cases?, golden? }` 新建评估集（编辑者以上）；`golden` 是范例 id，用例照抄范例，不存在 404；重复的题只留第一条，返回值另带 `added`、`skipped` |
 | GET / PUT | /evals/sets/:id | 读取；PUT `{ cases }` 整体替换用例（最多 500 条，导入脚本用） |
 | POST | /evals/sets/:id/cases | 追加用例 `{ cases }`，或把一条运行记录加进来 `{ fromRunId, expectedOutput? }`；返回整个评估集，另带 `added`、`skipped`。只差全角半角、大小写、空白、句末标点的题算同一道（`benchmarkKey`）。只加一条时与已有的题重复 409 `duplicate_case`（`details: { index, caseId }`）；导入多条时跳过重复的，`skipped` 是条数 |
@@ -841,7 +840,7 @@ Kumi 在本体搭建模式里的工具（不是 HTTP 接口；`server/ontology/b
 
 错误返回 `{ "error": "说明", "code"?: "…", "details"?: {…} }`（`details` 给程序用：校验失败的字段、下一步；带 `code` 的 5xx 业务错误也带，例如本体实时查询全部来源失败的 502 `live_failed`），说明按请求语言给出。跨工作空间或看不到的资源 404，没有权限 403，未登录 401，并发运行、仍被引用的资源删除、集成未连接 409，限频 429（带 `Retry-After`）。服务启动中 503。工具返回的业务错误作为模型可见的工具结果保存。
 
-**402：套餐与积分**（`shared/billing/errors.ts`）。`details` 是 `{ feature?, limit?, used?, plan?, current?, previewable? }`：`feature` 是哪项权益（`apps`、`ontologyScenarios`、`evals`、`apiKeys`、`draftsPerDay`、`membersMax`、`editorSeatsIncluded`、`ontologyMaxObjects`、`ontologyMaxLinks`、`appTableRows`、`appDataBytes`、`rules`、`ruleAgent`、`writeActions`；模型档位为 `model_tier`），`limit` / `used` 是上限与已用，`plan` 是建议升级到的套餐，`current` 是当前套餐。
+**402：套餐与积分**（`shared/billing/errors.ts`）。`details` 是 `{ feature?, limit?, used?, plan?, current?, previewable? }`：`feature` 是哪项权益（`apps`、`ontologyScenarios`、`evals`、`apiKeys`、`membersMax`、`editorSeatsIncluded`、`ontologyMaxObjects`、`ontologyMaxLinks`、`appTableRows`、`appDataBytes`、`rules`、`ruleAgent`、`writeActions`；模型档位为 `model_tier`），`limit` / `used` 是上限与已用，`plan` 是建议升级到的套餐，`current` 是当前套餐。
 
 | code | 何时 |
 |---|---|

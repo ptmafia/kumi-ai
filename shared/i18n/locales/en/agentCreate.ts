@@ -86,11 +86,6 @@ const dict: Record<string, string> = {
   "用它评估": "Evaluate with this set",
   "这个 Agent": "This agent",
   "起草生成，可修改": "Drafted, editable",
-  "起草生成，可修改。新建 Agent 时按描述生成的典型输入与期望要点。": "Drafted, editable. Typical inputs and expected points generated from the description when the agent was created.",
-  "run-tier::轻量问答": "Quick answers",
-  "run-tier::分析": "Analysis",
-  "run-tier::长任务": "Long tasks",
   "默认评估集：{name} · {n} 条": "Default eval set: {name} · {n} cases",
-  "「{name}」的测试用例": "Test cases for \"{name}\"",
 };
 export default dict;

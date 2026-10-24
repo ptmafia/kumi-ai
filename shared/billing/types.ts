@@ -103,7 +103,6 @@ export type Entitlements = {
   appTableRows: number | null;
   evals: boolean;
   apiKeys: boolean;
-  draftsPerDay: number | null;
   /** 以下属于本体 P1（计划 B12）：自动规则数（只拦新建）、能不能请 Agent 分析、每天请 Agent 分析几次、每天检查几次、能不能写回广告平台（集成动作）。
    *  ruleAgentRunsPerDay / ruleChecksPerDay 为 null 时用环境变量现值（ONTOLOGY_RULE_AGENT_RUNS_PER_DAY / ONTOLOGY_RULE_CHECKS_PER_DAY） */
   rules: number | null;

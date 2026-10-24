@@ -20,7 +20,6 @@ export const ENTITLEMENT_FIELDS: readonly { key: keyof Entitlements; label: stri
   { key: "appTableRows", label: msg("应用数据表行数上限"), kind: "count" },
   { key: "evals", label: msg("Agent 评估"), kind: "bool" },
   { key: "apiKeys", label: msg("API Key"), kind: "bool" },
-  { key: "draftsPerDay", label: msg("每天让 AI 起草的次数"), kind: "count" },
   { key: "rules", label: msg("自动规则数"), kind: "count" },
   { key: "ruleAgent", label: msg("自动规则可以请 Agent 分析"), kind: "bool" },
   { key: "ruleAgentRunsPerDay", label: msg("每天请 Agent 分析的次数"), kind: "count" },

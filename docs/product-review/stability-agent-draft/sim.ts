@@ -1,3 +1,5 @@
+// 已失效（不编译、不能再运行）：它测的起草接口 POST /agents/draft 与 server/engine/agent-draft.ts 已删除（chore/post-docs-cleanup）。
+// 只作为 report.md 里那次对照的原始脚本留档。
 // 起草接口在「慢模型 + 网关并发上限 + 偶发 503」下的成功率与耗时（fix/agent-draft-timeout 的对照，补真实网关不可用时测不到的那部分）。
 // 假模型（tests/helpers/scripted-model.ts）按 WP12 真实记录的形状出错与变慢，时间不缩放（基线的 120 秒超时写死在代码里）：
 //   - 每次请求 P_QUEUE 的概率在网关排队 QUEUE_MS 后回 429 gateway_concurrency_limit（WP12：约 30 秒后回这个错）；

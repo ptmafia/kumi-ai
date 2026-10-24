@@ -342,7 +342,6 @@ const WANTED: Partial<Record<string, string>> = {
   ontologyScenarios: msg("upgrade-want::新建场景本体"),
   evals: msg("发起评估"),
   apiKeys: msg("创建 API Key"),
-  draftsPerDay: msg("用 Agent 起草"),
   model_tier: msg("用更高档位的 Kumi 模型"),
   membersMax: msg("邀请更多成员"),
   editorSeatsIncluded: msg("增加编辑者"),

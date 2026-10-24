@@ -84,7 +84,7 @@ test("权益：免费版 1 编辑者 / 5 人 / 500 积分 / 仅经济档；专�
   assert.equal(planDef("enterprise").entitlements.monthlyCredits, 200_000);
   assert.equal(planDef("agency_client").entitlements.monthlyCredits, 8_000);
   const internal = planDef("internal").entitlements;
-  const quotaKeys: (keyof Entitlements)[] = ["editorSeatsIncluded", "membersMax", "monthlyCredits", "ontologyScenarios", "ontologyMaxObjects", "ontologyMaxLinks", "apps", "appDataBytes", "appTableRows", "draftsPerDay", "rules", "ruleAgentRunsPerDay"];
+  const quotaKeys: (keyof Entitlements)[] = ["editorSeatsIncluded", "membersMax", "monthlyCredits", "ontologyScenarios", "ontologyMaxObjects", "ontologyMaxLinks", "apps", "appDataBytes", "appTableRows", "rules", "ruleAgentRunsPerDay"];
   for (const k of quotaKeys) assert.equal(internal[k], null, `internal.${k}`);
   assert.deepEqual(internal.modelTiers, ["economy", "standard", "premium", "flagship"]);
   assert.equal(internal.evals && internal.apiKeys && internal.writeActions && internal.ruleAgent, true);

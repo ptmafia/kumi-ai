@@ -12,7 +12,6 @@ import { createAsset, onPurge, purgeAsset, updateAsset } from "../assets/repo";
 import { lockTree } from "../assets/paths";
 import { atLeast, permissionsOf, type Level } from "../assets/acl";
 import { msg } from "../../shared/i18n/index.ts";
-import { DRAFT_CASE_TAG } from "../../shared/agent-draft.ts";
 import { hiddenAgentIdsOf } from "../../shared/assistant.ts";
 import { defaultAgent, type AgentConfig, type Resource } from "../../shared/types";
 import { INSTANCE_ID, RUNNING_STATUSES, instanceIdConflictSeen, instanceProcessStartedAt, startupObservationPending } from "../engine/instance";
@@ -924,34 +923,6 @@ export async function savePolicy(ctx: Context, agentId: string, b: { enabled: bo
     else await repo(EvalPolicies).insert(row);
   });
   return getPolicy(ctx, agentId);
-}
-
-/** 起草生成的评估集的名字与说明（中文是键，按发起人的语言写入） */
-export const DRAFT_SET_NAME = msg("「{name}」的测试用例");
-export const DRAFT_SET_DESCRIPTION = msg("起草生成，可修改。新建 Agent 时按描述生成的典型输入与期望要点。");
-
-/**
- * 新建 Agent 时起草生成的评估用例（2026-10-10）：写进一份新的评估集、记成这个 Agent 的默认评估集，建好就能评估。
- * 用例带 tags: ["draft"]（评估集页标「起草生成，可修改」）。要能编辑这个 Agent；已有默认评估集时追加进去，不另建。
- */
-export async function createDraftEvalSet(ctx: Context, agentId: string, cases: { input: string; expected?: string }[], name: string, description: string): Promise<Resource> {
-  requireEdit(ctx);
-  const a = await resource(ctx, agentId, "agent");
-  if (a.permission !== "edit" && a.permission !== "manage") fail(403, "你对这个 Agent 只有查看权限");
-  const list = cases.map((c) => ({ input: c.input, ...(c.expected?.trim() ? { expectedOutput: c.expected.trim() } : {}), tags: [DRAFT_CASE_TAG] }));
-  const current = (await repo(EvalPolicies).findOne({ where: { agentId, workspaceId: ctx.workspaceId } }))?.defaultSetId;
-  if (current) {
-    const existing = await getEvalSet(ctx, current).catch(() => null);
-    if (existing) return appendEvalSetCases(ctx, current, list, { duplicates: "skip" });
-  }
-  const set = await createEvalSet(ctx, { name: name.slice(0, 120), description, cases: list });
-  await transaction(async () => {
-    const exists = await repo(EvalPolicies).existsBy({ agentId });
-    if (exists) await repo(EvalPolicies).update({ agentId, workspaceId: ctx.workspaceId }, { defaultSetId: set.id, updatedBy: ctx.userId, updatedAt: now() });
-    else
-      await repo(EvalPolicies).insert({ agentId, workspaceId: ctx.workspaceId, enabled: false, samplePercent: 20, metrics: JSON.stringify(DEFAULT_RECORD_METRICS), judge: "{}", updatedBy: ctx.userId, updatedAt: now(), defaultSetId: set.id });
-  });
-  return set;
 }
 
 const dayOf = (t: number) => new Date(t).toISOString().slice(0, 10);

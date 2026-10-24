@@ -157,7 +157,7 @@ export const API_KEY_DEFAULT_DAYS = 90;
 
 /** 应用资产（format:"app"）只有作者能改、删、下线；分享到空间只是让别人能用 */
 function requireAppAuthor(ctx: Context, r: { kind: string; data: any }) {
-  if (r.kind === "artifact" && r.data?.format === "app" && r.data.ownerId !== ctx.userId) fail(403, "只有应用作者可以修改、下线或删除这个应用");
+  if (r.kind === "artifact" && r.data?.format === "app" && r.data.ownerId !== ctx.userId) fail(403, "只有应用作者可以修改、停用或删除这个应用");
 }
 /**
  * JSON 响应。≥ 1KB 且浏览器支持时按 br / gzip 压缩（server/compress.ts，规模化审查 S-80）：bootstrap 这类几百 KB 的响应

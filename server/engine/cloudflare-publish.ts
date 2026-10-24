@@ -283,10 +283,10 @@ export async function unpublishApp(ctx: Context, assetId: string): Promise<void>
 
 async function unpublishAppLocked(ctx: Context, assetId: string): Promise<void> {
   const a = (await resource(ctx, assetId, "artifact")) as Resource<AppAssetData>;
-  if (!a.data.scriptName.startsWith(scriptPrefixOf(ctx.workspaceId))) fail(400, "这个应用不属于当前工作空间，不能下线");
+  if (!a.data.scriptName.startsWith(scriptPrefixOf(ctx.workspaceId))) fail(400, "这个应用不属于当前工作空间，不能停用");
   // 下线不看工作空间开关：关掉发布后已发布的应用仍要能下线
   const cfg = platformPublishConfig();
-  if (!cfg) fail(400, "平台已关闭应用发布，无法下线，请联系平台管理员");
+  if (!cfg) fail(400, "平台已关闭应用发布，无法停用，请联系平台管理员");
   await unpublishScript(cfg!, a.data.scriptName);
   await updateResource(ctx, a.id, a.name, { ...a.data, unpublishedAt: Date.now() });
 }
@@ -541,7 +541,7 @@ export async function planAppPublish(ctx: Context, name: string, o: { appId?: st
     if (target.data.format !== "app") fail(400, "appId 不是应用");
     if (target.permission !== "edit" && target.permission !== "manage") fail(403, "你对这个应用只有查看权限，不能发布新版本");
     // 下线只有作者能做，重新上线也只能是作者（终审 I2）
-    if (target.data.unpublishedAt && target.data.ownerId !== ctx.userId) fail(409, "应用已被作者下线，只有作者能重新发布");
+    if (target.data.unpublishedAt && target.data.ownerId !== ctx.userId) fail(409, "应用已被作者停用，只有作者能重新发布");
     existing = target;
   }
   const key = existing?.data.nameKey ?? nameKeyOf(name);

@@ -163,7 +163,7 @@ async function unpublishApps(workspaceId: string): Promise<void> {
         await unpublishScript(cfg, row.scriptName);
       } catch (e) {
         const name = apps.find((a) => a.locatorId === row.id)?.name ?? row.scriptName;
-        fail(409, "应用「{name}」没能下线：{error}，请稍后重试", { name, error: e instanceof Error ? e.message : String(e) }, { code: "workspace_app_unpublish_failed" });
+        fail(409, "应用「{name}」没能停用：{error}，请稍后重试", { name, error: e instanceof Error ? e.message : String(e) }, { code: "workspace_app_unpublish_failed" });
       }
     }
   }

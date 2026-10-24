@@ -102,7 +102,7 @@ export default {
     try {
       return await env.DISPATCHER.get(name, {}, { outbound: { allow } }).fetch(forward);
     } catch (e) {
-      if (String(e && e.message).includes("Worker not found")) return new Response("应用不存在或已下线", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
+      if (String(e && e.message).includes("Worker not found")) return new Response("应用不存在或已停用", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
       throw e;
     }
   },

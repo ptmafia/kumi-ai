@@ -54,7 +54,7 @@ test("不存在或已删除的应用返回 404 与中文说明；子域名形式
   const { env } = envWith({}, { APPS_DOMAIN: "apps.acme.com" });
   const miss = await worker.fetch(new Request(`${BASE}/a-00000000-gone/`), env);
   assert.equal(miss.status, 404);
-  assert.match(await miss.text(), /不存在或已下线/);
+  assert.match(await miss.text(), /不存在或已停用/);
   const sub = envWith({ [APP]: ok }, { APPS_DOMAIN: "apps.acme.com" });
   assert.equal((await worker.fetch(new Request(`https://${APP}.apps.acme.com/about`), sub.env)).status, 200);
   assert.deepEqual(sub.seen, [`${APP} ${APP}.apps.internal/about`]);

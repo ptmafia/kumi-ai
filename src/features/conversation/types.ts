@@ -173,7 +173,9 @@ export type TurnItem =
   | { type: "subagent_report"; id: string; agent: string; status: "completed" | "failed" | "cancelled"; text: string }
   | { type: "rule_note"; id: string; text: string; /** 结构化的说明（按界面语言显示）；没有时显示 text */ msg?: TextMsg; ruleId: string; runId: string; undo?: { oid: string; title: string; actionTitle: string }[] }
   /** 从本体页发布后写进搭建会话的「已发布，现在就可以问」卡（shared/ontology/build/published.ts，效果图 05） */
-  | { type: "ontology_published"; id: string; data: import("../../../shared/ontology/build/published").OntologyPublishedData };
+  | { type: "ontology_published"; id: string; data: import("../../../shared/ontology/build/published").OntologyPublishedData }
+  /** 对话式上手里 Kumi 的一步（kumi.onboarding，server/onboarding/service.ts）：话、快捷回复、卡片按 details 画（src/features/onboarding） */
+  | { type: "onboarding"; id: string; data: import("../../../shared/onboarding").OnboardingNoteDetails };
 
 export type ErrorKind = "send" | "run" | "stream";
 

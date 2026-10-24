@@ -1189,16 +1189,20 @@ async function driveOnSession(o: DurableRunInput, s: HostedSession, provider: Re
       // 先于快速通道判断（r13：本体里有花费指标、但集成已经不可用时，快速通道代算只会失败、再交给模型）
       const { planConnectFirst, connectPrefill } = await import("../connect-first.ts");
       const connect = today ? null : await startupStep("connectFirst", () => planConnectFirst(rec, o.content, new Set(initial.map((t) => t.name))));
+      // 对话式上手里点了「好，每天早上 9:00」（server/onboarding/run-plan.ts）：直接调 create_rule 出确认卡，确认后固定一句收尾
+      const { planOnboardingRun, onboardingPrefill } = await import("../../onboarding/run-plan.ts");
+      const onboard = today || connect ? null : await startupStep("onboarding", () => planOnboardingRun(rec, o.content, new Set(initial.map((t) => t.name))));
       // 单指标问数的快速通道（server/engine/fast-answer.ts）：认出来就让 provider 层代答头两轮（compute_metric → show_card），之后照常交给模型
-      const fast = today || connect ? null : await startupStep("fastAnswer", () => planFastAnswer(rec, o.content, new Set(initial.map((t) => t.name))));
+      const fast = today || connect || onboard ? null : await startupStep("fastAnswer", () => planFastAnswer(rec, o.content, new Set(initial.map((t) => t.name))));
       if (today) wm.params.patch(providerSid, { prefill: todayPrefill(today) });
       else if (connect) wm.params.patch(providerSid, { prefill: connectPrefill(connect) });
+      else if (onboard) wm.params.patch(providerSid, { prefill: onboardingPrefill(onboard) });
       else if (fast) wm.params.patch(providerSid, { prefill: fastPrefill(fast) });
       // 边想边取（server/engine/prefetch.ts）：上面都没代答时，模型第一轮还在想，按这句话推测要取的数先在后台取起来（只读；不等它）
       else void import("../prefetch.ts").then((m) => m.startSpeculation(rec, o.content, new Set(initial.map((t) => t.name)))).catch((e) => warn("推测取数没发起", e));
       // 自动升档（WP21）：思考等级「自动」、没有系统代答（快速通道 / 今天 / 先接后答都不等）时，等 route 的结论（从发起算最多 500ms，
       // 和上面的 ontologyPick 同时在等，通常已经到了）；判成 deep 就把这次运行升到 AUTO_DEEP_LEVEL，其余按原档
-      if (o.reasoningAuto && level === "off" && !today && !connect && !fast && rec.tc.decisions) await startupStep("autoEffort", () => applyAutoEffort(o, s, model, cc));
+      if (o.reasoningAuto && level === "off" && !today && !connect && !onboard && !fast && rec.tc.decisions) await startupStep("autoEffort", () => applyAutoEffort(o, s, model, cc));
       const sub = await startupStep("submit", () => s.submit({ content: o.content as never, runId, requestId }, prelude)).catch((e) => {
         markPlaced(false);
         throw e;

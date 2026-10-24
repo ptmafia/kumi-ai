@@ -39,6 +39,10 @@ import { t } from "@/lib/i18n";
 import { usePageTitle } from "@/app/pageTitle";
 import { Spinner } from "@/components/ui/spinner";
 import { keepScrollAfterPrepend } from "./history";
+import { IntegrationReadyContext } from "./IntegrationCard";
+import { OnboardingProvider, useOnboardingSession } from "@/features/onboarding/OnboardingContext";
+import { OnboardingResume } from "@/features/onboarding/OnboardingResume";
+import { activeNoteId, resumeView } from "@/features/onboarding/model";
 
 /** 会话页（spec §7）：编排在 useConversation，内容区在 Transcript；这里只管页面布局、⋯ 菜单与资产分栏。 */
 export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap; sessionId: string; refresh: () => Promise<void> }) {
@@ -87,6 +91,23 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
     [sessionId, c.canEdit, c.session?.archived, c.sendAppMessage, c.setDraft, open?.app?.stepId],
   );
   const { atBottom, scrollToBottom } = useStickToBottom(scrollEl);
+  // 对话式上手（只在自己的「开始使用 Kumi」会话里生效）：Kumi 的每一步、点选、输入框上方的「接着做」
+  const turns = c.transcript.turns;
+  const onboarding = useOnboardingSession({
+    workspaceId: data.workspace.id,
+    sessionId,
+    reload: c.reload,
+    refreshApp: () => void refresh().catch(() => {}),
+    send: (text) => void c.send(text),
+    setDraft: c.setDraft,
+    running: c.live.running,
+    canSend: c.canEdit && !c.session?.archived,
+    activeIdOf: (st) => activeNoteId(turns, st),
+  });
+  const [resumeDismissed, setResumeDismissed] = useState(false);
+  const resume = resumeView(turns, onboarding.state, { dismissed: resumeDismissed, running: c.live.running });
+  // 停在「接上数据」：集成卡片看到接好了，交给上手往下走（不替用户说「接着答」）
+  const onIntegrationReady = useMemo(() => (onboarding.state?.current === "connect" && onboarding.api ? () => void onboarding.api!.act({ step: "connect", choice: "check" }, "check") : null), [onboarding.state?.current, onboarding.api]);
   // 打开会话、运行结束、等你处理、页面回到前台时报告已读（侧栏未读点，docs/ui-patterns.md「运行中与等待」）
   useMarkRead(sessionId, !!c.detail, `${c.live.running}:${c.myAwaiting}`);
 
@@ -191,6 +212,8 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
         <div ref={setScrollEl} className="relative min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]">
           <OlderMessages root={scrollEl} history={c.history} onLoad={c.loadOlder} firstId={c.live.messages[0]?.id ?? null} />
           <AppViewEnvContext.Provider value={appEnv}>
+          <OnboardingProvider value={onboarding.api}>
+          <IntegrationReadyContext.Provider value={onIntegrationReady}>
           <StepWaitingForContext.Provider value={c.approvalWaitingFor}>
           <LiveAnnounceContext.Provider value={stripShown}>
           <Transcript
@@ -206,6 +229,8 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
           />
           </LiveAnnounceContext.Provider>
           </StepWaitingForContext.Provider>
+          </IntegrationReadyContext.Provider>
+          </OnboardingProvider>
           </AppViewEnvContext.Provider>
         </div>
         <div className="relative shrink-0 px-6 pb-4">
@@ -220,6 +245,7 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
             {canEdit && !!c.agent && c.agent.id === data.assistant?.agentId && <NoModelBanner data={data} refresh={refresh} className="mb-2" />}
             {/* 个人记忆：后台整理改了关于你的记忆，下次打开这段对话时安静地提示一次 */}
             {canEdit && <MemoryNotice sessionId={sessionId} />}
+            {resume && onboarding.api && <OnboardingResume title={resume.title} left={resume.left} busy={!!onboarding.api.busy} onResume={() => void onboarding.api!.resume()} onDismiss={() => setResumeDismissed(true)} />}
             {c.buildGateDialog}
             <Composer {...c.composer} status={live.running || c.myAwaiting ? status : null} trailing={<JumpToLatest show={!atBottom} onClick={scrollToBottom} />} onUnarchive={canEdit ? () => actions.run("unarchive", session) : undefined} />
           </div>

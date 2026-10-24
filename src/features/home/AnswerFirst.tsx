@@ -48,13 +48,11 @@ export function AnswerFirst({
   onAsk,
   onChanged,
   onCustomize,
-  onShown,
 }: {
   canBuild: boolean;
   onAsk: (text: string) => void;
   onChanged: () => void;
   onCustomize: () => void;
-  onShown?: (shown: boolean) => void;
 }) {
   const [state, setState] = useState<AnswerFirstState | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -111,9 +109,6 @@ export function AnswerFirst({
   };
 
   const view = answerFirstView(state);
-  const shown = useRef(onShown);
-  shown.current = onShown;
-  useEffect(() => shown.current?.(!!view), [!!view]);
   if (!view) return null;
   if (view.kind === "choose")
     return (

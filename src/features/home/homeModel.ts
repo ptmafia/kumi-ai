@@ -22,11 +22,11 @@ export function routeTarget(agentId: string | undefined, o: { kumiId?: string; m
 }
 
 /**
- * 「试试」里放哪些（一致性审查附录 A-5：同一屏只留一处主入口）：新工作空间显示「先让 Kumi 认识你的业务」卡（新建本体 / 接入数据）时，
- * 「试试」只放问题，不再放同样指向新建本体、接入数据的两条起步建议。
+ * 「试试」里放哪些：对话式上手还没走完（「开始使用 Kumi」那段对话里在接数据、提醒等）时，不再放「接入数据」这条起步建议——和上手重复，
+ * 接数据在那段对话里做（src/features/onboarding）。其余照服务端给的。
  */
-export function homeSuggestionsFor(list: readonly HomeSuggestion[], o: { onboarding: boolean }): HomeSuggestion[] {
-  return o.onboarding ? list.filter((s) => !(s.kind === "starter" && (s.starter === "ontology" || s.starter === "connect"))) : [...list];
+export function homeSuggestionsFor(list: readonly HomeSuggestion[], o: { onboardingPending: boolean }): HomeSuggestion[] {
+  return o.onboardingPending ? list.filter((s) => !(s.kind === "starter" && s.starter === "connect")) : [...list];
 }
 
 /** 「试试」一条怎么显示、点了做什么 */

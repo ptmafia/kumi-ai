@@ -69,11 +69,11 @@ test("Composer：标签显示调用方给的名字与说明；× 的名字仍按
   assert.match(html, /aria-label="添加附件、引用资产、使用技能，或让 Kumi 搭"/);
 });
 
-test("首页：成员也能发起会话（只读只给查看者），搭建入口卡只给编辑者以上", async () => {
+test("首页：成员也能发起会话（只读只给查看者）；第一次进来换到「开始使用 Kumi」，没有新用户卡", async () => {
   const { readFileSync } = await import("node:fs");
   const src = readFileSync(new URL("../src/features/home/HomePage.tsx", import.meta.url), "utf8");
   assert.match(src, /const canEdit = canRun\(data\.workspace\.role\)/);
-  // 先答后建：首页上方在显示「接上就答」（第一个数或选账户）时不再叠新用户卡
-  assert.match(src, /const onboarding = !!home && !home.hasPublishedOntology && canBuild && !answerFirstShown;/);
-  assert.match(src, /onboarding && <OnboardingCard/);
+  // 新人上手改成对话（「开始使用 Kumi」，src/features/onboarding）：首页不再有新用户卡
+  assert.doesNotMatch(src, /OnboardingCard/);
+  assert.match(src, /useOnboardingLanding\(ws/);
 });

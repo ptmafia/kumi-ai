@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { AlertTriangle, Cable, CheckCircle2 } from "lucide-react";
 import { toast } from "sonner";
 import { api, post } from "@/api";
@@ -186,6 +186,12 @@ export function IntegrationCard({
   );
 }
 
+/**
+ * 集成接好后（已发布 + 已连接）做什么的替换：给了就调它，不再替用户发「接好了，接着答」。
+ * 对话式上手的「开始使用 Kumi」会话停在接数据这一步时给（src/features/onboarding），由上手接着出第一个答案
+ */
+export const IntegrationReadyContext = createContext<((text: string) => void) | null>(null);
+
 /** 卡片看到「没接好」的记号（离开对话去连接、回来后卡片重新挂载也认得出是刚接好的） */
 const waitingKey = (id: string) => `kumi.answerFirst.waiting.${id}`;
 /** 卡片还没挂上就去连接了（回答下面的「连接 X」直接打开抽屉，ConnectOfferBar）：先记下「没接好」，回来接好了照样接着答 */
@@ -206,8 +212,10 @@ function useAnswerFirstContinue(integration: IntegrationRef, o: { loaded: boolea
   const [blocked, setBlocked] = useState<AnswerFirstBlock[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const fired = useRef(false);
-  const cont = useRef(o.onContinue);
-  cont.current = o.onContinue;
+  // 对话式上手停在「接上数据」：接好后不替用户说「接着答」，交给上手往下走（出第一个答案）
+  const override = useContext(IntegrationReadyContext);
+  const cont = useRef(override ?? o.onContinue);
+  cont.current = override ?? o.onContinue;
   const say = () => cont.current?.(t("「{name}」接好了，请接着把刚才的问题答完。", { name: integration.name }));
   useEffect(() => {
     if (!o.loaded) return;
@@ -232,6 +240,8 @@ function useAnswerFirstContinue(integration: IntegrationRef, o: { loaded: boolea
     } catch {
       /* 同上 */
     }
+    // 上手接着出第一个答案（要选账户也在那里选），卡片上不再重复
+    if (override) return void say();
     void post<AnswerFirstState>("/ontology/answer-first", {})
       .then((s) => {
         if (s.state === "choose" && s.choices?.length) setChoices(s.choices);

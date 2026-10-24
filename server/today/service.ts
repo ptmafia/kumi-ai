@@ -277,7 +277,10 @@ export async function todayFor(ctx: Context, o: { now?: number } = {}): Promise<
     return !id || vis.all.has(id);
   });
   const shown = items.filter((x) => ui.today.sections.includes(x.kind));
-  return { status: "ready", items: todayBySections(pickToday(shown, prefsOf(row), day), ui), computedAt: Number(row.computedAt), partial: !!row.partial, gaps: gapsOf(row), hasData: ui.today.sections.length > 0 && (vis.published > 0 || items.length > 0) };
+  // 角色（个人记忆里的 role，对话式上手里选的）：同等重要时先放这个角色关心的板块；最后照这个人的板块顺序排（ui_config）
+  const role = await (await import("../onboarding/service.ts")).roleOf(ctx);
+  const { ROLE_TODAY_KINDS } = await import("../../shared/onboarding.ts");
+  return { status: "ready", items: todayBySections(pickToday(shown, prefsOf(row), day, undefined, role ? ROLE_TODAY_KINDS[role] : []), ui), computedAt: Number(row.computedAt), partial: !!row.partial, gaps: gapsOf(row), hasData: ui.today.sections.length > 0 && (vis.published > 0 || items.length > 0) };
 }
 
 async function updatePrefs(ctx: Context, fn: (p: TodayPrefs, day: string, items: TodayItem[]) => TodayPrefs): Promise<TodayPrefs> {

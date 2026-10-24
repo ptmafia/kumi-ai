@@ -79,8 +79,9 @@ test("kumiView：Kumi 的 / 列表里看得到的技能都是「可用」（减�
   assert.equal(kumiView(other, resources, settings), other);
 });
 
-test("homeSuggestionsFor：显示「先让 Kumi 认识你的业务」卡时，「试试」不再放新建本体、接入数据两条起步建议（一致性审查附录 A-5）", () => {
+
+test("homeSuggestionsFor：对话式上手还没走完时，「试试」不再放「接入数据」（和上手重复），其余照旧", () => {
   const list = (["ontology", "upload", "connect", "about"] as const).map((starter) => ({ kind: "starter" as const, starter }));
-  assert.deepEqual(homeSuggestionsFor(list, { onboarding: true }).map((s: any) => s.starter), ["upload", "about"]);
-  assert.equal(homeSuggestionsFor(list, { onboarding: false }).length, 4);
+  assert.deepEqual(homeSuggestionsFor(list, { onboardingPending: true }).map((s: any) => s.starter), ["ontology", "upload", "about"]);
+  assert.equal(homeSuggestionsFor(list, { onboardingPending: false }).length, 4);
 });

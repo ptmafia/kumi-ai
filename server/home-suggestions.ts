@@ -14,6 +14,28 @@ import { listAssets, visibleConversations } from "./assets/repo";
 import { NEW_SESSION_NAMES } from "../shared/i18n/index.ts";
 import { composeSuggestions, HOME_SUGGESTION_MAX, type HomeScope, type HomeSuggestions, type OntologyQuestions } from "../shared/home-suggestions.ts";
 import type { AgentConfig } from "../shared/types.ts";
+import { translate, type Locale } from "../shared/i18n/index.ts";
+import { platformGroup, roleQuestions } from "../shared/onboarding.ts";
+
+/** 公共本体的指标 → 接好了哪类平台（花费 = 广告，订单金额 = Shopify，网站访问 = Ptengine） */
+const METRIC_PLATFORM = { spend: "meta", order_total: "shopify", site_visits: "ptengine" } as const;
+
+/** 有角色时把这个角色常问的放到公共本体那组题的最前面（就地改 ontologies） */
+async function roleFirst(ctx: Context, ontologies: OntologyQuestions[], locale: Locale): Promise<boolean> {
+  const { roleOf } = await import("./onboarding/service.ts");
+  const role = await roleOf(ctx);
+  if (!role) return false;
+  const { getOntology, ontologyData } = await import("./ontology/defs.ts");
+  const core = await getOntology(ctx, "core", { need: "view" }).catch(() => null);
+  const group = core ? ontologies.find((x) => x.ontologyId === core.id) : undefined;
+  if (!core || !group) return false;
+  const names = new Set((ontologyData(core).published?.metrics ?? []).map((m) => ("name" in m ? m.name : "")));
+  const platforms = Object.entries(METRIC_PLATFORM).filter(([m]) => names.has(m)).map(([, p]) => p);
+  if (!platforms.some((p) => platformGroup(p))) return false;
+  const qs = roleQuestions(role, platforms).map((q) => translate(locale, q));
+  group.questions = [...qs, ...group.questions.filter((q) => !qs.includes(q))];
+  return true;
+}
 
 const RECENT_MS = 7 * 24 * 3600_000;
 /** 最多读几个本体的基准问题（40+ 个本体时不逐个读） */
@@ -21,7 +43,7 @@ const ONTOLOGY_READS = HOME_SUGGESTION_MAX + 2;
 
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
 
-export async function homeSuggestions(ctx: Context, o: { now?: number } = {}): Promise<HomeSuggestions> {
+export async function homeSuggestions(ctx: Context, o: { now?: number; locale?: Locale } = {}): Promise<HomeSuggestions> {
   const now = o.now ?? Date.now();
   const me: Context = { ...ctx, trusted: false, system: false };
   const published = (await listAssets(me, { kinds: ["ontology"], withData: false }))
@@ -40,6 +62,8 @@ export async function homeSuggestions(ctx: Context, o: { now?: number } = {}): P
     }
   }
 
+  // 角色（个人记忆里的 role，对话式上手里选的）：公共本体的题前面先放这个角色常问的（只挑接好的平台能答的）
+  if (ontologies.length) await roleFirst(me, ontologies, o.locale ?? "zh").catch(() => false);
   return {
     suggestions: composeSuggestions({ ontologies, hasPublishedOntology: published.length > 0, session: await recentSession(me, now), rule: await myRule(me, new Set(published.map((a) => a.id))) }),
     scope: await kumiScope(ctx, published),

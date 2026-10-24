@@ -409,7 +409,7 @@ function TransferOwnerDialog({ member, workspaceName, onClose }: { member: Membe
  * 动画，这期间 open 已经是 false——dirty、canSubmit 都要跟着立刻失效（与 ProviderDrawer.tsx 同一套写法）。
  * submit 用 ref 挡住重入。生成成功后抽屉切换成「复制邀请链接」。
  */
-function MemberDrawer({ open, onClose, onAdded }: { open: boolean; onClose: () => void; onAdded: () => Promise<void> }) {
+export function MemberDrawer({ open, onClose, onAdded }: { open: boolean; onClose: () => void; onAdded: () => Promise<void> }) {
   const [draft, setDraft] = useState(EMPTY_MEMBER);
   const [tried, setTried] = useState(false);
   const [saving, setSaving] = useState(false);

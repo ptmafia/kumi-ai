@@ -792,10 +792,8 @@ try {
     const ph = await box.getAttribute("placeholder");
     if (ph !== "问 Kumi…") errors.push(`[N1] 输入框占位应是「问 Kumi…」：${ph}`);
     if (await page.locator('[role="combobox"][aria-label*="Agent"]').count()) errors.push("[N1] 首页还有 Agent 选择器");
-    const onboarding = page.locator("[data-home-onboarding]");
-    await onboarding.waitFor({ timeout: 15000 });
-    const ot = await onboarding.innerText();
-    if (!/接上平台，马上就能问/.test(ot) || !/定制本体/.test(ot) || !/接入数据/.test(ot)) errors.push(`[N1] 新用户卡不对：${ot.replace(/\s+/g, " ")}`);
+    // 新人上手在对话里（「开始使用 Kumi」，第一次进来时已经打开过）：首页不再有新用户卡
+    if (await page.locator("[data-home-onboarding]").count()) errors.push("[N1] 首页不该再有新用户卡");
     await box.fill("帮我搭一个分析投放的本体");
     await allViewports("N01-首页-问Kumi");
     await uenter();

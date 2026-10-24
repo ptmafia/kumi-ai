@@ -107,12 +107,14 @@ export function WorkspaceRow({ data, route, refresh }: { data: Bootstrap; route:
             className={cn(ROW, model.current && ACTIVE_ROW, app && "pr-9")}
           >
             <LayoutGrid />
-            <span className="min-w-0 flex-1 truncate">
-              {t("nav::工作空间")}
-              {model.current && <span className="font-normal text-ink-2"> · {model.current.label}</span>}
-            </span>
-            {/* 没在工作空间里的页面时，一行小字告诉第一次用的人里面有什么 */}
-            {!model.current && <span className="min-w-0 shrink truncate text-micro text-ink-4">{t("nav::本体 · 应用 · 自动化")}</span>}
+            {/* 主名不截断（日文「ワークスペース」较长，走查：曾被截成「ワー…」）；放不下时截断的是后面的当前页名或小字 */}
+            <span className="shrink-0">{t("nav::工作空间")}</span>
+            {model.current ? (
+              <span className="-ml-1.5 min-w-0 flex-1 truncate font-normal text-ink-2">{`· ${model.current.label}`}</span>
+            ) : (
+              /* 没在工作空间里的页面时，一行小字告诉第一次用的人里面有什么（靠右，贴着箭头） */
+              <span className="min-w-0 flex-1 truncate text-right text-micro text-ink-4">{t("nav::本体 · 应用 · 自动化")}</span>
+            )}
             {!app && <ChevronsUpDown aria-hidden className="size-3.5! text-ink-3" />}
           </button>
         </DropdownMenuTrigger>

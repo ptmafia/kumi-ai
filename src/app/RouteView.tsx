@@ -44,6 +44,7 @@ const LinkLandingPage = page(() => import("./LinkLandingPage"), "LinkLandingPage
 import type { Route } from "./routes";
 import { canEdit } from "./permissions";
 import { AskKumiCreateRedirect } from "./AskKumiCreateRedirect";
+import { AskPrefillRedirect } from "./AskPrefillRedirect";
 import { isKumiAgentId, KumiSettingsRedirect } from "./KumiSettingsRedirect";
 
 /** 页面分块下载中：居中一个转圈（通常一闪而过） */
@@ -78,6 +79,8 @@ function RouteSwitch({
   const ws = data.workspace.id;
   switch (route.name) {
     case "home":
+      // 帮助站「问 Kumi」带着问题过来：放进输入框后换回 #/（不自动发送）
+      if (route.ask) return <AskPrefillRedirect key={`${ws}/${route.ask}`} ask={route.ask} agentId={route.agentId} />;
       return <HomePage key={ws} data={data} agentId={route.agentId} refresh={refresh} />;
     case "sessions":
       return <SessionsPage key={`${route.q ?? ""}/${route.kind ?? ""}`} data={data} refresh={refresh} q={route.q} kind={route.kind} />;

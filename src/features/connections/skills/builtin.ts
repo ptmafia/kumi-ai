@@ -9,7 +9,7 @@
  * （导入时这个标记会被剥掉，也不能导入内置技能名）。
  */
 import type { Resource } from "../../../../shared/types";
-import { skillTitle } from "../../../../shared/skill-title.ts";
+import { skillTitle, skillTitleFromBody } from "../../../../shared/skill-title.ts";
 import { isBuiltinSkillRecord } from "../../../../shared/builtin-skills.ts";
 import { BUILTIN_GROUPS, builtinGroupOf, builtinLockReason, builtinNamesFor, type BuiltinEnv, type BuiltinFlags, type BuiltinGroupId } from "../../../../shared/builtin-skills.ts";
 import { msg } from "../../../../shared/i18n/index.ts";
@@ -56,8 +56,15 @@ type SkillLike = Pick<Resource, "name" | "data">;
 
 export const isBuiltinSkill = (s: SkillLike | undefined): boolean => !!s && s.name in BUILTIN_SKILL_TEXT && isBuiltinSkillRecord(s);
 
-/** 技能显示名：内置技能用本地化名字，其余用 SKILL.md 的一级标题（摘要里的 title），不露标识（一致性审查附录 A-9） */
-export const skillDisplayName = (s: SkillLike): string => (isBuiltinSkill(s) ? t(BUILTIN_SKILL_TEXT[s.name].name) : skillTitle({ name: s.name, title: (s.data as { title?: unknown } | undefined)?.title }));
+/**
+ * 技能显示名：内置技能用本地化名字，其余用 SKILL.md 的一级标题，不露标识（一致性审查附录 A-9）。
+ * 列表拿的是摘要（服务端已取好 title、不带正文），详情抽屉拿的是全文（带正文、没有 title）：全文就从正文现取，两处同一个名字。
+ */
+export const skillDisplayName = (s: SkillLike): string => {
+  if (isBuiltinSkill(s)) return t(BUILTIN_SKILL_TEXT[s.name].name);
+  const d = s.data as { title?: unknown; body?: unknown } | undefined;
+  return skillTitle({ name: s.name, title: d?.title ?? skillTitleFromBody(d?.body) });
+};
 export const skillDescription = (s: SkillLike): string =>
   isBuiltinSkill(s) ? t(BUILTIN_SKILL_TEXT[s.name].description) : String((s.data as { description?: string })?.description ?? "");
 /** 斜杠菜单里服务端给的内置技能（只有名字和 SKILL.md 的原文说明）：按名字换成本地化说明 */

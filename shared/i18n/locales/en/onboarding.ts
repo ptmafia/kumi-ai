@@ -56,7 +56,7 @@ const dict: Record<string, string> = {
   "先问一句：你平时主要负责什么？": "First, what do you mostly work on?",
   "欢迎来到 {workspace}，{name}。{owner} 已经接好了 {platforms}，你直接问就行。": "Welcome to {workspace}, {name}. {owner} has already connected {platforms}, so you can just ask.",
   "欢迎来到 {workspace}，{name}。团队已经接好了 {platforms}，你直接问就行。": "Welcome to {workspace}, {name}. The team has already connected {platforms}, so you can just ask.",
-  "欢迎来到 {workspace}，{name}。团队还没接数据，你可以先上传一份表格问我。": "Welcome to {workspace}, {name}. The team hasn't connected any data yet. You can upload a spreadsheet and ask me about it.",
+  "欢迎来到 {workspace}，{name}。团队还没接入数据，你可以先上传一份表格问我。": "Welcome to {workspace}, {name}. The team hasn't connected any data yet. You can upload a spreadsheet and ask me about it.",
   "欢迎来到 {workspace}，{name}。你是查看者：团队分享给你的会话、应用和本体都能看，不能发起提问。":
     "Welcome to {workspace}, {name}. You're a viewer: you can see the conversations, apps and ontologies the team shares with you, but you can't ask questions.",
   "你在团队里主要负责什么？我按这个给你推荐常问的。": "What do you mostly work on? I'll suggest the questions people in that role ask most.",
@@ -68,7 +68,7 @@ const dict: Record<string, string> = {
   "好。": "Got it.",
   "你的广告和店铺在哪里？点一下开始接，我只读，不会改你的任何设置。": "Where are your ads and store? Click to start connecting. I only read, and I won't change any of your settings.",
   "你已经接好了 {platforms}，我直接用它们。": "You've already connected {platforms}, so I'll use them.",
-  "接着接数据：你的广告和店铺在哪里？点一下开始接，我只读，不会改你的任何设置。": "Let's connect your data: where are your ads and store? Click to start connecting. I only read, and I won't change any of your settings.",
+  "接着接入数据：你的广告和店铺在哪里？点一下开始接入，我只读，不会改你的任何设置。": "Let's connect your data: where are your ads and store? Click to start connecting. I only read, and I won't change any of your settings.",
   "接好了。你的账号能看到几个{title}，先选一个，我按它算：": "Connected. Your account can see more than one {title}. Pick one and I'll use it:",
   "平台接上了，但还算不了：{message}": "The platform is connected, but I can't calculate yet: {message}",
   "要不要我每天早上把要注意的事放在首页「今天」？比如{condition}。需要你拍板的事（暂停、改预算）我会放进「等你处理」，你点一下就行，我不会自己动手。":

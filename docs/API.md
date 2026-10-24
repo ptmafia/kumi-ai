@@ -53,7 +53,7 @@
 | POST | /home/today/feedback | `{ action, kind, key? }`：`open`（点了某个按钮，连续忽略清零）、`dismiss`（今天先不看，带 `key`，算一次忽略）、`mute`（不再提醒这类）、`unmute`（撤回 / 在设置里打开）、`reset`（恢复每天）。参数不对 400。返回 `TodayPrefsView` |
 | — | — | 对话里复用「今天」（fix/jobs-today，`server/engine/today-answer.ts`）：Kumi 的只读工具 `today_brief { key? }` 读这一份（`server/today/brief.ts`），不现算（没算过或一天多没算时才现算一次）；首页「看看」「准备暂停」发的句子（`todayView` 的 `prompt`，中英日）逐字对上这个人「今天」里某条时，头一两轮由系统代答：`today_brief` → 名单表卡片（看看）/ 对名单里的对象编号调一次批量暂停（准备暂停）；问「今天有什么要注意的」（`todayIntent`）时先代答 `today_brief`。`KUMI_TODAY_ANSWER=off` 关掉代答 |
 | GET | /home/today/prefs | 「个性化 → 首页「今天」」：`{ kinds: [{ kind, muted, cadence }] }`，`cadence` 是现在多少天最多出现一次（1 / 3 / 7：连续忽略 3 次起 3 天、6 次起 7 天） |
-| GET | /bootstrap | 当前用户、工作空间、配置类资产（**摘要**，见下文）、侧栏对话列表 `recentSessions`（`kind` 是 `conversation` 或 `automation`——自动规则建的会话也进对话列表、界面带「自动规则」标记，未归档、最近 30 个）、正在运行的会话 `activeSessions`（带 `activeRunStatus`，在等人的带 `pendingCount`）、近 7 天各 Agent 的顶层运行数 `agentRuns7d`（只数自己看得到的会话）、工作空间设置、固定的应用、是否平台管理员、未读通知数、未读会话数 `unreadSessions`（见下文「已读与未读」）；`@` 选择器「交给 Agent 回答」组的 `popularAgentIds`（团队常用：最近 30 天里 @ 它回答——按顶层运行实际回答的 Agent `runs.agentId`——的人数最多的已发布 Agent，≤5；只数 `kind = conversation` 的会话，不含 Kumi。首页不再选 Agent，没有 `recommendedAgentId` / `recentAgentIds`）；主助手 `assistant: { agentId, canEdit, version, approval, autoApprove, memberAutoApprove, demoModel }`（`demoModel` = Kumi 现在会落到演示模型——与运行时同一个选择顺序（`server/engine/kumi.ts` 的 `kumiModelChoice`：「Kumi 助手」里选的 → 工作空间默认模型 → 行上的；沿用的模型已不可用也算），首页与 Kumi 会话的输入框上方据此提示「Kumi 还没有可用的模型」；`inheritFrom`（只在 `demoModel` 且是所有者时可能有）= 自己管着的另一个空间名，那里有能一键沿用的模型；`autoApprove` = 自己的「以后自动执行」，`memberAutoApprove` = 所有者是否允许成员设置自动执行）（`canEdit` = 编辑者及以上，能改「工作空间设置 → Kumi 助手」；`approval` = Kumi 会话的默认确认方式；没有 Kumi 时先补建。团队说明在 `settings.assistant.teamNote`，所有角色都读得到——会话页头 Kumi 的小卡片只读显示它）。不再带会话全量与最近运行：全部会话、⌘K 走 `GET /sessions` |
+| GET | /bootstrap | 当前用户、工作空间、配置类资产（**摘要**，见下文）、侧栏对话列表 `recentSessions`（`kind` 是 `conversation` 或 `automation`——自动规则建的会话也进对话列表、界面带「自动规则」标记，未归档、最近 30 个）、正在运行的会话 `activeSessions`（带 `activeRunStatus`，在等人的带 `pendingCount`）、近 7 天各 Agent 的顶层运行数 `agentRuns7d`（只数自己看得到的会话）、工作空间设置、固定的应用、界面配置 `ui`（侧栏提上来的项、首页「今天」的板块与来源，见「界面配置」；API Key 没有）、是否平台管理员、未读通知数、未读会话数 `unreadSessions`（见下文「已读与未读」）；`@` 选择器「交给 Agent 回答」组的 `popularAgentIds`（团队常用：最近 30 天里 @ 它回答——按顶层运行实际回答的 Agent `runs.agentId`——的人数最多的已发布 Agent，≤5；只数 `kind = conversation` 的会话，不含 Kumi。首页不再选 Agent，没有 `recommendedAgentId` / `recentAgentIds`）；主助手 `assistant: { agentId, canEdit, version, approval, autoApprove, memberAutoApprove, demoModel }`（`demoModel` = Kumi 现在会落到演示模型——与运行时同一个选择顺序（`server/engine/kumi.ts` 的 `kumiModelChoice`：「Kumi 助手」里选的 → 工作空间默认模型 → 行上的；沿用的模型已不可用也算），首页与 Kumi 会话的输入框上方据此提示「Kumi 还没有可用的模型」；`inheritFrom`（只在 `demoModel` 且是所有者时可能有）= 自己管着的另一个空间名，那里有能一键沿用的模型；`autoApprove` = 自己的「以后自动执行」，`memberAutoApprove` = 所有者是否允许成员设置自动执行）（`canEdit` = 编辑者及以上，能改「工作空间设置 → Kumi 助手」；`approval` = Kumi 会话的默认确认方式；没有 Kumi 时先补建。团队说明在 `settings.assistant.teamNote`，所有角色都读得到——会话页头 Kumi 的小卡片只读显示它）。不再带会话全量与最近运行：全部会话、⌘K 走 `GET /sessions` |
 | POST | /workspaces | `{ name, plan?: "internal" }` 创建工作空间（仅登录）。同时建订阅与积分余额：套餐按 `KUMI_BILLING_DEFAULT_PLAN`（非生产默认「内部」）；`plan: "internal"` 只对平台管理员生效（别人传了忽略） |
 | DELETE | /workspaces/:id | 删除工作空间（仅登录，只有这个工作空间的所有者；按路径里的 id 判定，不看 `x-workspace-id`）。请求体 `{ confirmName }` 必须与工作空间名**完全一致**，否则 400 `workspace_name_mismatch`；不是成员或不是所有者 403，API Key 403。有运行在跑（运行中、等确认、排队）时 409 `workspace_busy`，`details.sessions = [{ id, name }]` 是要先停止的会话——**不替你取消**：等确认、排队的内容要人看过再停，别的实例上的运行也没法在一个请求里确认停干净；后台任务（自动化、自动规则检查、评估）正在执行时同样 409，过几分钟再试。线上付款的订阅还在续费时 409 `workspace_subscription_active`（先在「套餐与账单」取消）。已发布的应用先在线上换成「已停用」，下线失败 409 `workspace_app_unpublish_failed`。通过后在一个事务里删掉这个工作空间在所有表里的数据（带 `workspaceId` 的表逐张删，没有的经会话 / 资产 / 数据表 / 评审单删，清单与理由在 `server/workspace-delete.ts`；只保留 `trial_claims` 试用防重领记录）：会话与运行、资产与版本、本体、自动规则与自动化及其定时任务、系统集成凭据、模型连接、记忆、通知、成员与邀请、API Key、审计、用量与账单。凭据先清空再删（sqlite 打开 secure_delete 并截断 WAL，库文件里不留密文）；服务端数据目录下这个工作空间的文件正文、上传、技能文件一并删除（别的工作空间存的同样内容在它自己的目录里，不受影响）。平台级审计（`workspaceId = "_platform"`）记一条 `workspace.delete`：谁、何时、工作空间名与成员 / 会话 / 资产数。删完后自己或其他成员一个工作空间都没有了，按注册时的逻辑给他建一个「<名字>的工作空间」。返回 `{ deleted: { id, name }, next: { id, name } }`，`next` 是调用者接下来该切到的工作空间 |
 | GET | /billing/status | 账号菜单那一行（所有角色）：`{ plan, status, trialEndsAt, available }`——`plan` 为 `free / starter / pro / enterprise / agency_client / internal`，`available` 是可用积分（向上取整，可为负 = 透支中；「内部」套餐不限额度为 `null`） |
@@ -551,6 +551,23 @@ bootstrap 多 `automations`（侧栏「工作空间」菜单里「自动化」�
 | POST | /notifications/read | `{ ids? }` 标为已读，不带 ids 为全部 |
 
 资产库搜索（`GET /assets?q=`）不分大小写比对名称、描述，以及文件资产的文件名、页面正文、存下的消息正文（`%`、`_` 按字面）；回收站里的、看不到的不出现。
+
+## 界面配置（界面即资产，仅登录）
+
+侧栏提上来的入口与应用、首页「今天」的板块（`shared/ui-config.ts`，见 [ARCHITECTURE.md](ARCHITECTURE.md)「界面配置资产」）。生效 = 团队默认 ⊕ 个人改动；返回的 `UiState` 与 bootstrap 的 `ui` 相同：`{ effective, sidebar, team: { assetId, version }, personal: { assetId, version, customized }, canEditTeam, stamp, notice? }`。配置写法：`{ sidebar: { promoted: [{ kind: "nav", key: "ontology" | "assets" | "automations" | "connections" } | { kind: "app", ref }] }, today: { sections: TodayKind[] } }`（侧栏最多 6 个；未知键、未知项、重复 400；「新会话」「等你处理」、会话列表、「工作空间」入口、账号行、确认卡、权限与安全提示不在里面，改不掉）。API Key 403。
+
+| 方法 | 路径 | 用途 |
+|---|---|---|
+| GET | /ui-config | 生效的界面与来源（`UiState`） |
+| PUT | /ui-config | `{ scope: "me" \| "team", config }` 资产页表单保存：`me` 存成相对团队默认的最小补丁，`team` 只有工作空间所有者（403），审计 `ui_config.team`；新加的应用必须是自己打得开的（400）；和现在一样时不写新版本 |
+| POST | /ui-config/undo | `{ scope?: "me" \| "team", version? }` 撤回最近一次修改（回到上一版；个人界面没有上一版时 = 恢复团队默认）。`version` 是「撤回」对应的版本，中间又改过就 409 |
+| POST | /ui-config/reset | 恢复团队默认（清空自己的改动，新的一版） |
+| POST | /ui-config/notice | `{ signature }` 失效提示看过了（同一组失效不再出现在 `notice` 里） |
+| GET | /ui-config/assets/:id | 资产库「界面」页：`UiAssetView`——`scope`、`mine`、`canEdit`、`ownerName`、当前 `version` 与 `config`（个人界面 = 现在的团队默认 ⊕ 补丁）、`note`（这一版的改动说明）、`versions`（存档的旧版本：版本号、说明、样子、时间与人）、`teamVersion`、`customized`、`mineNow`（我现在的生效界面）、`apps`（表单里能加的应用）、`labels`（应用名）。看不到 404 |
+| POST | /ui-config/assets/:id/revert | `{ version }` 回退到某一版（那一版成为新的一版）：团队默认只有所有者，个人界面只有本人（别人的 403） |
+| POST | /ui-config/assets/:id/use | 用这份界面：把同事分享来的个人改动复制成自己的（新的一版）；用团队默认 = 恢复团队默认 |
+
+分享界面走资产的 `PUT /assets/:id/sharing`；资产库里按类型筛选 `kind=ui_config`。会话里改界面是 Kumi 的工具 `update_ui_config`（`{ scope, action?: "change" | "undo" | "reset", changes?: [{ op, area, item, position? }] }`），一律出确认卡（`preview.component = "ui_config"`），确认后运行事件 `ui_config_updated`（`{ scope, version, added, action }`）。
 
 ## 评估
 

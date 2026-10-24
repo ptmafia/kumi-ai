@@ -292,6 +292,15 @@ Value 有三种写法：
 - **修改后执行**：`editable` 是 `/when`、`/check`、`/then`；界面只给这些控件——临时条件里的数字（阈值、连续天数，`writeKnobs` 写回 `/when/where`）、整体指标的阈值（`/when/metric/value`）、每天几点检查（`/check`）、提醒谁（负责人 / 只提醒我，只在能编辑本体、类型配了负责人时出现）、「同时请「投放分析」分析」（`/then` 里加 / 去 `{ agent, ask }`）。改了条件时写「试跑和现在符合的是按改之前的条件算的」。服务端照常校验（`checkRuleDraft`：权限、形状、引用；临时条件里的指标要能按规则挂的类型逐个算，挂错了退回 `rule_type_mismatch`，文案写显示名，`details.types` 列出能挂的类型）。
 - 确认卡标题（`approvalSummary.ts`）：建「在「公共本体」下建一条自动规则，确认后开始运行；以后在本体概览「管理 → 自动规则」里能停、能改」，主按钮「开始运行」；改「修改自动规则「…」」/「保存修改」；暂停「暂停自动规则「…」：到点不再检查…」/「暂停」。建、改一律要人确认（`tc.forced`）。
 
+### 修改界面的确认卡（ui_config）
+
+界面即资产（[ARCHITECTURE.md](ARCHITECTURE.md)「界面配置资产」）。`update_ui_config`（`server/ui-config/tool.ts`）的预览组件（`PreviewView.component: "ui_config"`，`data` 是 `shared/ui-config.ts` 的 `UiConfigCardData`：`scope`、`action`、改前 `before` / 改后 `after` 两份完整配置、应用名 `labels`、团队默认版本、确认后的版本号），前端 `src/features/ui-config/UiConfigCard.tsx`。只在确认卡上出现；建、改、撤回、恢复团队默认一律要人确认（`tc.forced`）。
+
+- **一行说明**：「只影响你自己 · 确认后是你的界面 v2，基于团队默认 v3」；改团队默认写「工作空间所有人的默认（确认后是团队默认 v4）· 成员自己的改动会保留」。
+- **迷你前后对比**：改到的那一区（侧栏 / 首页「今天」）各一组「现在 / 改后」，宽处左右并排、窄于 30rem 上下排。侧栏一栏里「新会话」「等你处理」「会话…」「工作空间」灰字照画（不可改，只是让人认出这是侧栏），中间是提上来的项；首页一栏是板块（一个都不显示时写「（不显示「今天」）」）。新增绿底 ＋、移动蓝底 ⇅、去掉红底 － 加删除线（只出现在「现在」那边），每项另有读屏文字「（新增）」之类，不只靠颜色；下面一行图例只列这张卡用到的。
+- **标题与按钮**（`approvalSummary.ts` → `uiConfigSummary`）：「修改界面：你的侧栏和首页」（只改了一区时写那一区）/「修改团队默认界面：侧栏」；撤回「撤回界面修改」、恢复「恢复团队默认界面」。主按钮「应用」（撤回「撤回」、恢复「恢复」）。没有可改的字段（`editable` 为空）：要换说法就带理由拒绝，Kumi 按理由重新出卡。
+- **不出卡**：参数不合法（不可改部件、不认识的项、不存在的项、侧栏超过 6 个、成员改团队默认、改完和现在一样）时预览 `CallRefused`，原因交给模型。
+
 ## 4b. 向用户提问（ask_user）
 
 ```jsonc
@@ -449,6 +458,7 @@ Agent 的「交互卡片」开着（默认）时自动带上五个内置技能�
 | `server/engine/human-wait.ts` | 等人处理：确认与提问共用的暂停、跨实例轮询、超时、提醒、取消解除 |
 | `server/engine/tool-hooks.ts` | `after_tool`：步骤标记、修改后执行的说明 |
 | `src/features/cards/` | 卡片外壳、11 种正文、SVG 图表、注册表（type → 组件、工具名 → 卡片）、确认卡预览、提问卡（`SchemaForm`） |
+| `shared/ui-config.ts`、`server/ui-config/tool.ts`、`src/features/ui-config/UiConfigCard.tsx` | 修改界面的确认卡：改动、前后对比、迷你预览 |
 
 ## 7. 评估
 

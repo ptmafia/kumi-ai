@@ -33,7 +33,10 @@ export function RailButton({
   toggle = false,
   className,
   caption,
+  uiNew = false,
 }: {
+  /** 界面配置里刚加上 / 刚挪过（短暂高亮，src/features/ui-config/live.ts） */
+  uiNew?: boolean;
   /**
    * 图标下面的一行小字（乔布斯评审 P2-11：1024 宽收成图标栏后，第一次用的人分不清「本体 / 资产库 / 自动化」的图标）：
    * 「对话」「工作空间」带上，悬停提示照旧
@@ -61,6 +64,7 @@ export function RailButton({
           data-sidebar-toggle={toggle || undefined}
           onClick={onClick}
           data-rail-caption={caption ? "" : undefined}
+          data-ui-new={uiNew ? "" : undefined}
           className={cn("relative", caption && "h-auto w-15 flex-col gap-0.5 px-0.5 py-1", active && "bg-selected text-ink hover:bg-selected", className)}
         >
           {children}
@@ -177,9 +181,8 @@ function RailPromoted({ item, route }: { item: PromotedItem; route: Route }) {
   const isNew = useIsNew(item.id);
   const label = item.kind === "nav" ? item.nav.label : item.name;
   return (
-    <RailButton label={label} caption={label} active={promotedActive(item, route)} onClick={() => go(promotedRoute(item))}>
+    <RailButton label={label} caption={label} active={promotedActive(item, route)} onClick={() => go(promotedRoute(item))} uiNew={isNew}>
       {item.kind === "nav" ? <item.nav.icon /> : <AppIcon name={item.name} iconUrl={item.iconUrl} className="size-4" />}
-      {isNew && <span aria-hidden data-ui-new className="pointer-events-none absolute inset-0 rounded-md" />}
     </RailButton>
   );
 }

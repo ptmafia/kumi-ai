@@ -174,6 +174,46 @@ test("沙箱：skill-creator 的 init / validate 脚本可跑；create_skill(sou
   }
 });
 
+// 2026-10-23 Martech 工作空间「安装 mii 技能」：官方安装脚本把技能装成平铺目录（SKILL.md 与 export_meetings.py 等在同一层，
+// 没有 scripts/），Kumi 用 create_skill(source_dir) 导入后 run_skill_script 一律报「不在 scripts/ 目录里」，回答成「要平台重新发布」。
+// 这里用本地假安装脚本复现：装到工作目录之外（/tmp）→ 同名已有旧版时按 replace_existing 更新 → 根目录的脚本直接能跑。
+test("沙箱：安装脚本装好的技能目录（脚本在根目录、不在 scripts/）→ create_skill(source_dir) 导入 / 同名更新 → run_skill_script 直接跑", async () => {
+  const sbx = await startFakeSandbox();
+  try {
+    const agent = await makeAgent({ sandboxTools: true });
+    const tc = await tcFor(agent.id);
+    const setup = await prepareSandbox(ctx, sessionId, tc.skills);
+    assert.ok("env" in setup, JSON.stringify(setup));
+    tc.env = setup.env;
+    tc.sandboxSkills = setup.skills;
+    const env = setup.env;
+    const create = await tool(tc, "create_skill");
+    // 工作空间里已有一份同名旧版（之前导入过的平铺技能包）
+    const old = JSON.parse(textOf(await run(create, tc, { files: [{ path: "SKILL.md", content: SKILL_MD("fake-mii") }] })));
+    const md = `---\nname: fake-mii\ndescription: 导出会议纪要。用户要导出、整理会议时使用。\n---\n\n# fake-mii\n\nRun the bundled \`export_meetings.py\` (ships alongside this SKILL.md).\n`;
+    const installer =
+      `#!/bin/sh\nset -e\nDIR="$1"\nmkdir -p "$DIR"\n` +
+      `cat > "$DIR/SKILL.md" <<'EOF'\n${md}EOF\n` +
+      `printf '%s\\n' 'import sys' 'print("exported", " ".join(sys.argv[1:]))' > "$DIR/export_meetings.py"\n` +
+      `echo "Installed fake-mii into $DIR"\n`;
+    await env.writeFile("/workspace/work/install.sh", installer, cc);
+    const inst = await captureExec(env, "sh /workspace/work/install.sh /tmp/installed/fake-mii", { maxBytes: 20000, maxLines: 500 }, cc);
+    assert.ok(inst.ok && inst.value.exitCode === 0, JSON.stringify(inst));
+    const created = JSON.parse(textOf(await run(create, tc, { source_dir: "/tmp/installed/fake-mii", replace_existing: true })));
+    assert.equal(created.skillId, old.skillId, "同名技能应原地更新");
+    assert.equal(created.replaced, true);
+    assert.deepEqual(created.files.sort(), ["SKILL.md", "export_meetings.py"]);
+    tc.activated.set(created.skillId, "loaded");
+    const runTool = await tool(tc, "run_skill_script");
+    // 确认之前的预检（prepareArguments）也认根目录的脚本
+    assert.doesNotThrow(() => runTool.prepareArguments!({ name: "fake-mii", path: "export_meetings.py", arguments: [] }));
+    const ran = await run(runTool, tc, { name: "fake-mii", path: "export_meetings.py", arguments: ["--since", "7d"] });
+    assert.match(textOf(ran), /exported --since 7d/, textOf(ran));
+  } finally {
+    await sbx.stop();
+  }
+});
+
 test("builtin-skills.generated.ts 与 server/engine/builtin-skills/ 源文件一致（改了源文件要跑 npm run gen:skills）", async () => {
   const { execFileSync } = await import("node:child_process");
   assert.doesNotThrow(() => execFileSync(process.execPath, ["scripts/gen-builtin-skills.mjs", "--check"], { stdio: "pipe" }));

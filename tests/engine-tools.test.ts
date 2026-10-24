@@ -1195,7 +1195,7 @@ test("run_skill_script 在技能未加载时拒绝", async () => {
   );
 });
 
-test("run_skill_script 拒绝执行 scripts/ 之外的路径", async () => {
+test("run_skill_script 拒绝执行不是脚本的文件（脚本可在包内任意位置，见 engine-skill-creator 的平铺技能用例）", async () => {
   await setWorkspaceSandbox(sandboxBase, "k");
   const agent = await makeScriptAgent();
   const tc: ToolContext = {
@@ -1215,7 +1215,7 @@ test("run_skill_script 拒绝执行 scripts/ 之外的路径", async () => {
         invocationStub,
         chordContext,
       ),
-    /只能执行 scripts\/ 下的文件/,
+    /只能执行技能包里的 \.py \.js \.mjs \.ts \.sh 脚本/,
   );
 });
 
@@ -1465,14 +1465,14 @@ test("run_skill_script 在真实运行里被模型调用一次：工具调用本
   assert.equal(lastExecutionId(), actionRow.id.replace(/[^A-Za-z0-9_-]/g, "_"), "沙箱里用的 executionId 必须与确认钩子落库的 actionId 完全一致");
 });
 
-test("run_skill_script 的脚本不存在、或在技能 scripts/ 之外：确认之前（prepareArguments）就报错，列出真有的脚本", async () => {
+test("run_skill_script 的脚本不存在、或不是技能里的脚本：确认之前（prepareArguments）就报错，列出真有的脚本", async () => {
   await setWorkspaceSandbox(sandboxBase, "k");
   const tc: ToolContext = { ...baseToolContext, skills: [scriptSkillFixture], approvalPolicy: new Map() };
   const tool = (await compileTools(tc)).find((t) => t.name === "run_skill_script")!;
   const prep = tool.prepareArguments!;
   assert.throws(() => prep({ name: "script-skill", path: "scripts/nope.py", arguments: [] }), /技能「script-skill」里没有脚本 scripts\/nope\.py。这个技能里的脚本：scripts\/run\.sh/);
-  assert.throws(() => prep({ name: "script-skill", path: "references/note.md", arguments: [] }), /references\/note\.md 不在技能「script-skill」的 scripts\/ 目录里，只能执行这个目录下的脚本。这个技能里的脚本：scripts\/run\.sh/);
-  assert.throws(() => prep({ name: "script-skill", path: "scripts/../SKILL.md", arguments: [] }), /不在技能「script-skill」的 scripts\/ 目录里/);
+  assert.throws(() => prep({ name: "script-skill", path: "references/note.md", arguments: [] }), /技能「script-skill」里没有脚本 references\/note\.md。这个技能里的脚本：scripts\/run\.sh/);
+  assert.throws(() => prep({ name: "script-skill", path: "scripts/../SKILL.md", arguments: [] }), /技能「script-skill」里没有脚本 scripts\/\.\.\/SKILL\.md/);
   assert.throws(() => prep({ name: "other", path: "scripts/run.sh", arguments: [] }), /没有名为「other」的技能。可用的技能：script-skill/);
   assert.deepEqual(prep({ name: "script-skill", path: "scripts/run.sh", arguments: [] }), { name: "script-skill", path: "scripts/run.sh", arguments: [] });
 });

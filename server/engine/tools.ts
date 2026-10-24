@@ -58,6 +58,7 @@ import {
 import { saveSkillFiles, skillFile } from "../skills";
 import { envConsentKey, hasEnvConsent, recordEnvConsent, skillEnvValues } from "../skill-env.ts";
 import { declaredEnvOf } from "../../shared/skill-env.ts";
+import { isSkillScriptPath } from "../../shared/skill-scripts.ts";
 import { skillEnvHint } from "./skills-resources.ts";
 import { nextTrailer } from "../../shared/ontology/step-next.ts";
 import { humanizeSkillName, skillTitleFromBody } from "../../shared/skill-title.ts";
@@ -1045,18 +1046,14 @@ const tableUpdateParams = Type.Object({
   patch: Type.Unsafe<Record<string, unknown>>({ type: "object", description: "要改的列：{ 列名: 新值 }，null 是清空", additionalProperties: true }),
 });
 
-/** run_skill_script 能执行的脚本：技能 scripts/ 目录下这几种扩展名（server/engine/sandbox.ts 按扩展名选解释器） */
-const SKILL_SCRIPT = /^scripts\/[^]*\.(py|js|mjs|ts|sh)$/;
-
-/** 脚本在不在这个技能里；不在就抛错并列出真有的脚本（确认之前调用） */
+/** 脚本在不在这个技能里；不在就抛错并列出真有的脚本（确认之前调用）。脚本可以在包内任意位置（shared/skill-scripts.ts） */
 export function checkSkillScript(skills: readonly { name: string; data: { files: { path: string }[] } }[], name: string, path: string): void {
   const s = skills.find((x) => x.name === name);
   if (!s) throw new Error(`没有名为「${name}」的技能。可用的技能：${skills.map((x) => x.name).join("、") || "（没有）"}`);
-  const scripts = s.data.files.map((f) => f.path).filter((p) => SKILL_SCRIPT.test(p) && !p.split("/").includes(".."));
+  const scripts = s.data.files.map((f) => f.path).filter(isSkillScriptPath);
   if (scripts.includes(path)) return;
-  const outside = !path.startsWith("scripts/") || path.split("/").includes("..");
   throw new Error(
-    `${outside ? `${path} 不在技能「${name}」的 scripts/ 目录里，只能执行这个目录下的脚本` : `技能「${name}」里没有脚本 ${path}`}。` +
+    `技能「${name}」里没有脚本 ${path}。` +
       (scripts.length ? `这个技能里的脚本：${scripts.join("、")}` : "这个技能没有可执行的脚本"),
   );
 }
@@ -2191,7 +2188,7 @@ export async function compileTools(
     > = {
       name: "run_skill_script",
       label: "执行技能脚本",
-      description: "在隔离沙箱里执行已加载技能的脚本（scripts/ 下的 .py .js .mjs .ts .sh），需要用户确认。返回退出码与输出。",
+      description: "在隔离沙箱里执行已加载技能的脚本（技能包里的 .py .js .mjs .ts .sh，path 相对技能根目录，例如 scripts/run.py 或 export.py），需要用户确认。返回退出码与输出。",
       parameters: runSkillScriptParams,
       executionMode: "sequential",
       // 在确认之前就拦下不存在的脚本与技能目录外的路径（harness 先 prepareArguments、再走 before_tool 的确认）：
@@ -2212,8 +2209,8 @@ export async function compileTools(
         await check(toolContext, context);
         const s = toolContext.skills.find((x) => x.name === params.name);
         if (!s || !toolContext.activated.has(s.id)) fail(403, "请先加载这个技能");
-        if (!params.path.startsWith("scripts/"))
-          fail(400, "只能执行 scripts/ 下的文件");
+        if (!isSkillScriptPath(params.path))
+          fail(400, "只能执行技能包里的 .py .js .mjs .ts .sh 脚本");
         await skillFile(toolContext.ctx, s.id, params.path);
         await checkSkill(toolContext, context, s.id);
 

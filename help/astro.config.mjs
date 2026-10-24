@@ -1,0 +1,61 @@
+// Kumi 帮助站（Astro Starlight）。独立构建：只依赖 help/ 里的 package.json，不读主项目代码。
+// 部署地址与外链都由环境变量决定，见 README.md「配置」。
+import { defineConfig } from "astro/config";
+import starlight from "@astrojs/starlight";
+import starlightSidebarTopics from "starlight-sidebar-topics";
+import { HELP_REPO_URL, HELP_SITE_URL } from "./src/config.mjs";
+import { CHANGELOG, DEV_GROUPS, USE_GROUPS } from "./src/nav.mjs";
+
+/** nav.mjs 的一组 → Starlight 侧栏分组（标签三语） */
+const group = ([zh, en, ja, items]) => ({ label: zh, translations: { en, ja }, items });
+const changelog = { label: CHANGELOG[0], translations: { en: CHANGELOG[1], ja: CHANGELOG[2] }, link: `/${CHANGELOG[3]}/` };
+
+export default defineConfig({
+  site: HELP_SITE_URL,
+  trailingSlash: "always",
+  integrations: [
+    starlight({
+      title: { "zh-CN": "Kumi 帮助中心", en: "Kumi Help Center", ja: "Kumi ヘルプセンター" },
+      description: "Kumi 帮助中心：一句话问数，Kumi 算出对的答案和下一步，你只需确认。",
+      logo: { light: "./src/assets/logo.svg", dark: "./src/assets/logo-white.svg", alt: "Kumi", replacesTitle: true },
+      favicon: "/favicon.svg",
+      defaultLocale: "zh",
+      locales: {
+        zh: { label: "简体中文", lang: "zh-CN" },
+        en: { label: "English", lang: "en" },
+        ja: { label: "日本語", lang: "ja" },
+      },
+      editLink: { baseUrl: `${HELP_REPO_URL}/edit/main/help/` },
+      lastUpdated: false,
+      pagination: false,
+      customCss: ["./src/styles/custom.css"],
+      components: {
+        // 页头右侧加「问 Kumi」；文末加「报告问题」与「Markdown 版」
+        SocialIcons: "./src/components/HeaderActions.astro",
+        EditLink: "./src/components/PageActions.astro",
+      },
+      plugins: [
+        // 同站两区：「使用 Kumi」与「开发者」，左栏只显示当前区（starlight-sidebar-topics 0.9.0，要求 Starlight ≥ 0.42、Astro ^7.2.10）
+        starlightSidebarTopics(
+          [
+            {
+              id: "use",
+              label: { "zh-CN": "使用 Kumi", en: "Use Kumi", ja: "Kumi を使う" },
+              link: "/start/first-answer/",
+              icon: "open-book",
+              items: [...USE_GROUPS.map(group), changelog],
+            },
+            {
+              id: "dev",
+              label: { "zh-CN": "开发者", en: "Developers", ja: "開発者" },
+              link: "/dev/overview/",
+              icon: "laptop",
+              items: [...DEV_GROUPS.map(group), changelog],
+            },
+          ],
+          { exclude: ["zh", "en", "ja"] },
+        ),
+      ],
+    }),
+  ],
+});

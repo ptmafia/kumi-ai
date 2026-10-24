@@ -23,6 +23,7 @@ import {
   AssetTools,
   AssetIntegrations,
   AssetOntologies,
+  AssetUiConfigs,
   AssetVersions,
   Memberships,
   Users,
@@ -82,12 +83,13 @@ function detailRepo(kind: AssetKind) {
     : t === "asset_tables" ? AssetTables
     : t === "asset_integrations" ? AssetIntegrations
     : t === "asset_ontologies" ? AssetOntologies
+    : t === "asset_ui_configs" ? AssetUiConfigs
     : null;
   return schema ? repo(schema) : null;
 }
 const hasSecretColumn = (kind: AssetKind) => SECRET_KINDS.has(kind);
-/** 明细行里要带 workspaceId 的类型（数据表、本体：按工作空间建索引） */
-const withWorkspace = (ctx: Context, kind: AssetKind, data: any) => (kind === "table" || kind === "ontology" ? { ...data, workspaceId: ctx.workspaceId } : data);
+/** 明细行里要带 workspaceId 的类型（数据表、本体、界面配置：按工作空间建索引） */
+const withWorkspace = (ctx: Context, kind: AssetKind, data: any) => (kind === "table" || kind === "ontology" || kind === "ui_config" ? { ...data, workspaceId: ctx.workspaceId } : data);
 
 export function metaOf(row: AssetRow): AssetMeta {
   let summary: Record<string, unknown> = {};

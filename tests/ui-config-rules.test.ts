@@ -1,0 +1,120 @@
+// 界面配置资产的纯规则（shared/ui-config.ts）：白名单 schema 与不可改部件、合并（团队默认 ⊕ 个人补丁）、最小补丁、改动与前后对比。
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  applyUiChanges,
+  applyUiPatch,
+  diffUiConfig,
+  diffUiPatch,
+  ignoredSignature,
+  parseUiConfig,
+  parseUiPatch,
+  productDefaultUiConfig,
+  UiConfigError,
+  UI_PROMOTED_MAX,
+  type UiConfig,
+} from "../shared/ui-config.ts";
+import { TODAY_KINDS } from "../shared/today.ts";
+
+const cfg = (promoted: string[], sections: string[] = [...TODAY_KINDS]): UiConfig =>
+  ({
+    sidebar: { promoted: promoted.map((id) => (id.startsWith("app:") ? { kind: "app", ref: id.slice(4) } : { kind: "nav", key: id.slice(4) })) },
+    today: { sections },
+  }) as UiConfig;
+const ids = (c: UiConfig) => c.sidebar.promoted.map((x) => (x.kind === "nav" ? `nav:${x.key}` : `app:${x.ref}`));
+
+test("白名单 schema：合法配置通过；未知键、未知入口、重复、超过上限一律拒绝", () => {
+  assert.deepEqual(parseUiConfig(productDefaultUiConfig()), productDefaultUiConfig());
+  parseUiConfig(cfg(["nav:automations", "app:res:artifact_abc"], ["pending", "goal"]));
+  const bad = [
+    { ...productDefaultUiConfig(), theme: "dark" },
+    { sidebar: { promoted: [], hidden: ["new_session"] }, today: { sections: [] } },
+    cfg(["nav:automations", "nav:automations"]),
+    { sidebar: { promoted: [{ kind: "nav", key: "automations", label: "x" }] }, today: { sections: [] } },
+    { sidebar: { promoted: [{ kind: "app", ref: "javascript:alert(1)" }] }, today: { sections: [] } },
+    cfg([], ["weather"]),
+    cfg(["nav:ontology", "nav:assets", "nav:automations", "nav:connections", "app:res:a1", "app:res:a2", "app:res:a3"]),
+  ];
+  for (const b of bad) assert.throws(() => parseUiConfig(b), UiConfigError, JSON.stringify(b));
+});
+
+test("不可改部件：新会话、等你处理、会话列表、工作空间入口、账号行、确认卡、权限、安全提示——任何参数都改不掉", () => {
+  const locked = ["new_session", "pending", "sessions", "workspace", "account", "confirm_card", "permissions", "safety"];
+  for (const part of locked) {
+    for (const item of [part, `nav:${part}`]) {
+      assert.throws(() => applyUiChanges(productDefaultUiConfig(), [{ op: "remove", area: "sidebar", item }]), /不是侧栏里可以改的项.*产品保证/);
+      assert.throws(() => applyUiChanges(productDefaultUiConfig(), [{ op: "add", area: "sidebar", item }]), UiConfigError);
+      assert.throws(() => parseUiPatch({ ops: [{ op: "remove", area: "sidebar", item }] }), /不是可以改的项/);
+    }
+    assert.throws(() => parseUiConfig({ sidebar: { promoted: [], [part]: false }, today: { sections: [] } }), UiConfigError);
+    assert.throws(() => parseUiConfig({ ...productDefaultUiConfig(), [part]: { hidden: true } }), UiConfigError);
+  }
+  // 补丁里也不能塞别的键
+  assert.throws(() => parseUiPatch({ ops: [], hide: ["account"] }), UiConfigError);
+  assert.throws(() => parseUiPatch({ ops: [{ op: "hide", area: "sidebar", item: "nav:automations" }] }), UiConfigError);
+});
+
+test("改动：加到第几个、移动、去掉；首页可以去掉板块和调顺序；侧栏最多 6 个", () => {
+  const a = applyUiChanges(productDefaultUiConfig(), [
+    { op: "add", area: "sidebar", item: "nav:automations" },
+    { op: "add", area: "sidebar", item: "nav:ontology", position: 1 },
+    { op: "move", area: "today", item: "pending", position: 1 },
+    { op: "remove", area: "today", item: "stock" },
+  ]);
+  assert.deepEqual(ids(a), ["nav:ontology", "nav:automations"]);
+  assert.deepEqual(a.today.sections, ["pending", "connection", "rule", "goal", "anomaly"]);
+  assert.throws(() => applyUiChanges(a, [{ op: "remove", area: "sidebar", item: "nav:assets" }]), /现在不在侧栏里/);
+  assert.throws(() => applyUiChanges(a, [{ op: "move", area: "today", item: "stock", position: 1 }]), /要先加上/);
+  const full = cfg(["nav:ontology", "nav:assets", "nav:automations", "nav:connections", "app:res:a1", "app:res:a2"]);
+  assert.equal(full.sidebar.promoted.length, UI_PROMOTED_MAX);
+  assert.throws(() => applyUiChanges(full, [{ op: "add", area: "sidebar", item: "app:res:a3" }]), /最多放 6 个/);
+});
+
+test("最小补丁：apply(base, diff(base, target)) = target（随机排列 300 次）", () => {
+  const pool = ["nav:ontology", "nav:assets", "nav:automations", "nav:connections", "app:res:a1", "app:res:a2"];
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31);
+  const pick = (xs: string[], n: number) => [...xs].sort(() => rnd() - 0.5).slice(0, n);
+  for (let i = 0; i < 300; i++) {
+    const base = cfg(pick(pool, Math.floor(rnd() * 7)), pick([...TODAY_KINDS], Math.floor(rnd() * 7)));
+    const target = cfg(pick(pool, Math.floor(rnd() * 7)), pick([...TODAY_KINDS], Math.floor(rnd() * 7)));
+    const patch = diffUiPatch(base, target);
+    const out = applyUiPatch(base, parseUiPatch(patch));
+    assert.deepEqual(out.config, target);
+    assert.deepEqual(out.ignored, []);
+  }
+  assert.deepEqual(diffUiPatch(productDefaultUiConfig(), productDefaultUiConfig()).ops, []);
+});
+
+test("合并：团队默认更新后个人补丁照样叠上去；引用的项在默认里没了就忽略那一条（记进失效，签名稳定）", () => {
+  const team1 = cfg(["nav:ontology"], ["connection", "rule", "goal", "anomaly"]);
+  const mine = cfg(["nav:ontology", "nav:automations"], ["goal", "connection", "rule"]); // 加自动化、目标进度提前、去掉指标异常
+  const patch = diffUiPatch(team1, mine);
+  // 团队默认改了：加了「资产库」、去掉「本体」、首页去掉「自动规则」
+  const team2 = cfg(["nav:assets"], ["connection", "goal", "anomaly", "pending"]);
+  const { config, ignored } = applyUiPatch(team2, patch);
+  assert.deepEqual(ids(config), ["nav:assets", "nav:automations"], "团队新加的保留、我加的照样在");
+  assert.equal(config.today.sections[0], "goal", "我把目标进度提前仍然生效");
+  assert.ok(!config.today.sections.includes("anomaly"), "我去掉的照样去掉");
+  assert.ok(config.today.sections.includes("pending"), "团队新加的板块保留");
+  // 没有失效（我没有移动 / 去掉团队已删的项）；补丁去掉的「指标异常」团队也删掉时才算失效
+  assert.deepEqual(ignored, []);
+  const team3 = cfg(["nav:assets"], ["connection", "goal", "pending"]);
+  const r3 = applyUiPatch(team3, patch);
+  assert.deepEqual(
+    r3.ignored.map((o) => `${o.op}:${o.item}`),
+    ["remove:anomaly"],
+  );
+  assert.equal(ignoredSignature(r3.ignored), ignoredSignature([...r3.ignored].reverse()));
+});
+
+test("前后对比：新增绿、移动蓝、去掉红；没变的 same", () => {
+  const d = diffUiConfig(cfg([], ["goal", "rule", "pending", "anomaly"]), cfg(["nav:automations"], ["pending", "goal", "rule"]));
+  assert.deepEqual(d.sidebar.after, [{ id: "nav:automations", mark: "added" }]);
+  assert.deepEqual(
+    d.today.after.map((r) => r.mark),
+    ["moved", "same", "same"],
+  );
+  assert.equal(d.today.before.find((r) => r.id === "anomaly")?.mark, "removed");
+  assert.equal(d.today.changed, true);
+});

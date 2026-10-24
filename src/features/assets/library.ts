@@ -42,7 +42,7 @@ export type LibraryItem = {
 export type Exposure = "public" | "members" | "link" | "folder" | "private";
 
 export type LibraryScope = "all" | "mine" | "shared" | "trash";
-export type LibraryKindFilter = "all" | "page" | "file" | "app" | "message" | "table" | "conversation" | "agent" | "skill" | "mcp" | "integration" | "memory" | "template" | "evalset" | "review" | "ontology" | "automation";
+export type LibraryKindFilter = "all" | "page" | "file" | "app" | "message" | "table" | "conversation" | "agent" | "skill" | "mcp" | "integration" | "memory" | "template" | "evalset" | "review" | "ontology" | "automation" | "ui_config";
 
 /**
  * 资产库里出现的类型（spec 2026-10-07-asset-governance-design.md §9.2）：外部服务（MCP）、系统集成、记忆也列出来，能按类型筛选，
@@ -50,7 +50,7 @@ export type LibraryKindFilter = "all" | "page" | "file" | "app" | "message" | "t
  * 不列（一致性审查附录 A-1 / A-10 / A-24，服务端 GET /assets 的 hideSystem）：Kumi 系统 Agent（在「Kumi 助手」里配置）、
  * 工具（并进技能，在技能里管）、内置技能。
  */
-export const LIBRARY_KINDS: AssetKind[] = ["folder", "page", "file", "app", "message", "table", "conversation", "agent", "skill", "mcp", "integration", "memory", "template", "evalset", "review", "ontology", "automation"];
+export const LIBRARY_KINDS: AssetKind[] = ["folder", "page", "file", "app", "message", "table", "conversation", "agent", "skill", "mcp", "integration", "memory", "template", "evalset", "review", "ontology", "automation", "ui_config"];
 
 export const KIND_LABEL: Record<AssetKind, string> = {
   folder: t("目录"),
@@ -72,6 +72,7 @@ export const KIND_LABEL: Record<AssetKind, string> = {
   review: t("评审单"),
   ontology: t("本体"),
   automation: t("kind::自动化"),
+  ui_config: t("kind::界面"),
 };
 
 export const SCOPE_OPTIONS: { value: LibraryScope; label: string }[] = [
@@ -83,7 +84,7 @@ export const SCOPE_OPTIONS: { value: LibraryScope; label: string }[] = [
 
 export const KIND_OPTIONS: { value: LibraryKindFilter; label: string }[] = [
   { value: "all", label: t("所有类型") },
-  ...(["page", "file", "app", "template", "evalset", "review", "message", "table", "conversation", "agent", "skill", "mcp", "integration", "memory", "ontology", "automation"] as const).map((k) => ({ value: k, label: KIND_LABEL[k] })),
+  ...(["page", "file", "app", "template", "evalset", "review", "message", "table", "conversation", "agent", "skill", "mcp", "integration", "memory", "ontology", "automation", "ui_config"] as const).map((k) => ({ value: k, label: KIND_LABEL[k] })),
 ];
 
 /**

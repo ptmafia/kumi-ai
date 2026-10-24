@@ -7,11 +7,11 @@ import { isBuiltinSkillRecord } from "../../shared/builtin-skills.ts";
 import { pendingOverview } from "../../shared/ontology/changes.ts";
 import { upgradeDef } from "../../shared/ontology/upgrade.ts";
 
-export const ASSET_KINDS = ["folder", "file", "page", "app", "skill", "agent", "tool", "mcp", "provider", "memory", "conversation", "message", "table", "template", "evalset", "integration", "review", "ontology", "automation"] as const;
+export const ASSET_KINDS = ["folder", "file", "page", "app", "skill", "agent", "tool", "mcp", "provider", "memory", "conversation", "message", "table", "template", "evalset", "integration", "review", "ontology", "automation", "ui_config"] as const;
 export type AssetKind = (typeof ASSET_KINDS)[number];
 
 /** 对外的资源类型（Resource.kind）：page / file / app 合成 artifact 类型族（data.format 区分），其余与资产类型相同 */
-export type WireKind = "agent" | "skill" | "tool" | "mcp" | "memory" | "provider" | "artifact" | "folder" | "conversation" | "message" | "table" | "template" | "evalset" | "integration" | "review" | "ontology" | "automation";
+export type WireKind = "agent" | "skill" | "tool" | "mcp" | "memory" | "provider" | "artifact" | "folder" | "conversation" | "message" | "table" | "template" | "evalset" | "integration" | "review" | "ontology" | "automation" | "ui_config";
 
 export const wireKindOf = (kind: AssetKind): WireKind => (kind === "page" || kind === "file" || kind === "app" ? "artifact" : kind);
 
@@ -24,7 +24,7 @@ export function assetKindFor(wire: WireKind, data: any): AssetKind {
 }
 
 /** 哪个明细表；folder 没有明细，conversation 的明细是 sessions 表（由会话模块自己写） */
-export type DetailTable = "asset_agents" | "asset_skills" | "asset_tools" | "asset_mcps" | "asset_providers" | "asset_memories" | "asset_pages" | "asset_files" | "asset_apps" | "asset_messages" | "asset_tables" | "asset_templates" | "asset_evalsets" | "asset_integrations" | "asset_ontologies" | null;
+export type DetailTable = "asset_agents" | "asset_skills" | "asset_tools" | "asset_mcps" | "asset_providers" | "asset_memories" | "asset_pages" | "asset_files" | "asset_apps" | "asset_messages" | "asset_tables" | "asset_templates" | "asset_evalsets" | "asset_integrations" | "asset_ontologies" | "asset_ui_configs" | null;
 export const DETAIL_TABLE: Record<AssetKind, DetailTable> = {
   folder: null,
   conversation: null,
@@ -48,12 +48,14 @@ export const DETAIL_TABLE: Record<AssetKind, DetailTable> = {
   ontology: "asset_ontologies",
   // 按时间的自动化：定义在 automations、运行在 automation_runs（server/automations/service.ts 自己读写）
   automation: null,
+  // 界面配置（shared/ui-config.ts）：团队默认的完整配置或个人补丁
+  ui_config: "asset_ui_configs",
 };
 export const CONFIG_KINDS = new Set<AssetKind>(["agent", "skill", "tool", "mcp", "provider", "memory", "integration", "ontology"]);
 /** 明细表带 secret 列的配置类（本体的定义里没有密钥，asset_ontologies 没有 secret 列） */
 export const SECRET_KINDS = new Set<AssetKind>(["agent", "skill", "tool", "mcp", "provider", "memory", "integration"]);
 /** 有版本历史的类型（本体不在内：草稿保存频繁，版本历史是 onto_versions） */
-export const VERSIONED_KINDS = new Set<AssetKind>(["agent", "skill", "tool", "mcp", "provider", "memory", "integration", "page", "file"]);
+export const VERSIONED_KINDS = new Set<AssetKind>(["agent", "skill", "tool", "mcp", "provider", "memory", "integration", "page", "file", "ui_config"]);
 
 export type Visibility = "private" | "view" | "edit";
 
@@ -159,6 +161,14 @@ export function encodeDetail(kind: AssetKind, data: any): Record<string, unknown
         settings: json(data?.settings ?? {}),
         publishedAt: typeof data?.publishedAt === "number" ? data.publishedAt : null,
       };
+    case "ui_config":
+      // data：{ scope: "team", config } 或 { scope: "personal", userId, patch }，另带这一版的改动说明 note（shared/ui-config.ts UiChangeNote，版本列表用）；workspaceId 由 repo 补上
+      return {
+        workspaceId: str(data?.workspaceId),
+        scope: data?.scope === "team" ? "team" : "personal",
+        userId: data?.scope === "team" ? "" : str(data?.userId),
+        content: json({ ...(data?.scope === "team" ? { config: data?.config ?? null } : { patch: data?.patch ?? { ops: [] } }), note: data?.note ?? null }),
+      };
     case "template":
       return { prompt: str(data?.prompt).slice(0, 8000), sourceSha: str(data?.sourceSha), sourceAppId: str(data?.sourceAppId), sourceVersion: num(data?.sourceVersion), iconData: str(data?.iconData).slice(0, 60_000) };
     default:
@@ -239,6 +249,11 @@ export function decodeDetail(kind: AssetKind, row: any, asset: { description: st
         // 说明在资产的描述列（与 describe() 对应）：写回 data 时不会被清掉
         description: asset.description,
       };
+    }
+    case "ui_config": {
+      const c = parse(row?.content, {});
+      const team = row?.scope === "team";
+      return { scope: team ? "team" : "personal", ...(team ? { config: c.config ?? null } : { userId: str(row?.userId), patch: c.patch ?? { ops: [] } }), note: c.note ?? null };
     }
     case "template":
       return { prompt: str(row?.prompt), sourceSha: str(row?.sourceSha), sourceAppId: str(row?.sourceAppId), sourceVersion: num(row?.sourceVersion), iconData: str(row?.iconData), description: asset.description };
@@ -335,6 +350,8 @@ export function summarize(kind: AssetKind, data: any): Record<string, unknown> {
       return { cases: Array.isArray(data?.cases) ? data.cases.length : 0 };
     case "review":
       return { sessionId: str(data?.sessionId), stepId: str(data?.stepId), cardType: str(data?.cardType) };
+    case "ui_config":
+      return { scope: data?.scope === "team" ? "team" : "personal" };
     case "automation":
       // 列表 / 搜索显示计划（「每周一 10:00」）；状态与最近一次在 automations 表
       return { trigger: "time", schedule: data?.schedule ?? null };

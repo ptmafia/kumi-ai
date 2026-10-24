@@ -57,6 +57,9 @@ export type MessageDetailRow = { id: string; content: string; sessionId: string;
 export type TemplateDetailRow = { id: string; prompt: string; sourceSha: string; sourceAppId: string; sourceVersion: number; iconData: string };
 /** 评估集（docs/superpowers/specs/2026-10-07-agent-eval-design.md §3）：用例 JSON */
 export type EvalsetDetailRow = { id: string; cases: string };
+/** 界面配置资产的明细（迁移 1758000076600）：scope = team（工作空间一份，userId 空串）/ personal（每人一份）；content 是团队默认的完整配置或个人补丁（JSON）；
+ * noticeAck：已经提示过的失效项签名（「提示一次」，不进版本） */
+export type UiConfigDetailRow = { id: string; workspaceId: string; scope: string; userId: string; content: string; noticeAck: string | null };
 /** 评审单明细（迁移 1758000030000-Reviews，交互卡片 §6.1）：id 就是资产 id，由 server/engine/reviews.ts 读写 */
 export type ReviewDetailRow = {
   id: string;
@@ -462,6 +465,7 @@ export let AssetMessages: EntitySchema<MessageDetailRow>;
 export let AssetTemplates: EntitySchema<TemplateDetailRow>;
 export let AppBuilds: EntitySchema<AppBuildRow>;
 export let AssetEvalsets: EntitySchema<EvalsetDetailRow>;
+export let AssetUiConfigs: EntitySchema<UiConfigDetailRow>;
 export let AssetReviews: EntitySchema<ReviewDetailRow>;
 export let ReviewReviewers: EntitySchema<ReviewReviewerRow>;
 export let ReviewResponses: EntitySchema<ReviewResponseRow>;
@@ -788,6 +792,18 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
   AssetEvalsets = new EntitySchema<EvalsetDetailRow>({
     name: "asset_evalsets",
     columns: { id: key({ primary: true, length: 64 }), cases: text({ nullable: false }) },
+  });
+  // 界面配置（迁移 1758000076600）
+  AssetUiConfigs = new EntitySchema<UiConfigDetailRow>({
+    name: "asset_ui_configs",
+    columns: {
+      id: key({ primary: true, length: 64 }),
+      workspaceId: key({ nullable: false, length: 64 }),
+      scope: key({ nullable: false, length: 16 }),
+      userId: key({ nullable: false, length: 64 }),
+      content: text({ nullable: false }),
+      noticeAck: text({ nullable: true }),
+    },
   });
   // 评审单（迁移 1758000030000）
   AssetReviews = new EntitySchema<ReviewDetailRow>({
@@ -2332,7 +2348,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     Messages, Events, Actions, ApiKeys, OAuthStates, Audit, Idempotency,
     InterruptedEffects, Spans, RunCommands, SessionMeta, SessionCommits, SessionOwners, AppInstalls, StoreListings, AppTokens, SessionReferences, SessionUiContext, McpUiResources, PublishLocks, Invites, EmailVerifications, SystemMeta, UserMemories, SessionDigests, HomeToday, IntegrationUsage, QualityDaily, McpHealth, SkillEnvValues, SkillEnvConsents,
     Assets, AssetGrants, AssetPaths, AssetLinks, Notifications, AssetVersions, BlobHolders, AssetAgents, AssetSkills, AssetTools, AssetMcps, AssetProviders, AssetMemories,
-    AssetPages, AssetFiles, AssetApps, AssetMessages, AssetTables, TableRows, AssetTemplates, AppBuilds, AssetEvalsets, EvalRuns, EvalResults, EvalPolicies, AssetIntegrations, IntegrationCredentials, AssetReviews, ReviewReviewers, ReviewResponses, SessionReads,
+    AssetPages, AssetFiles, AssetApps, AssetMessages, AssetTables, TableRows, AssetTemplates, AppBuilds, AssetEvalsets, AssetUiConfigs, EvalRuns, EvalResults, EvalPolicies, AssetIntegrations, IntegrationCredentials, AssetReviews, ReviewReviewers, ReviewResponses, SessionReads,
     AssetOntologies, OntoVersions, OntoObjects, OntoLinks, OntoExtensions, OntoObjectVersions, OntoViolations,
     OntoIdentities, OntoSyncStates, OntoSyncRuns, OntoQuarantine, OntoConsents, OntoSuppressions,
     ScheduledJobs, OntoOwners, OntoRules, OntoRuleStates, OntoRuleRuns, OntoGaps, OntoAliases, Automations, AutomationRuns,

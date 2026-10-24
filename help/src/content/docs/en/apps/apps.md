@@ -27,7 +27,7 @@ You can also choose **+ → Create → New app** in the input box, or start from
 1. **Say what you need**. Kumi asks who it's for, which numbers to show and whether it should take actions. The header shows **Building app**.
 2. **Check the preview**. Kumi writes the code in an isolated environment and opens a preview to the right of the conversation. Say what's off — for example "make the chart a daily line chart".
 3. **Publish**. When you're happy, publish it. Numbers in the app are calculated through the ontology, so they match Kumi's answers; write actions in the app (like pausing a campaign) show the same confirmation card.
-4. **Open and pin**. Published apps are under **Workspace → All apps** at the bottom of the sidebar. On the app's page, choose **⋯** at the end of the **Workspace** row, then **Pin to sidebar**, and it appears under **Pinned apps** in the **Workspace** menu (up to 3 shown). You can also press ⌘K and type its name, or say "open the spend dashboard" in a conversation.
+4. **Open and pin**. Published apps are under **Workspace → All apps** at the bottom of the sidebar. On the app's page, choose **⋯** at the end of the **Workspace** row, then **Pin**, and it appears under **Pinned apps** in the **Workspace** menu (up to 3 shown). To put it right on the sidebar, ask Kumi in a conversation, for example "move the spend dashboard to the sidebar" (see [Interface settings](/en/team/layout/)). You can also press ⌘K and type its name, or say "open the spend dashboard" in a conversation.
 
 ## Keep improving
 

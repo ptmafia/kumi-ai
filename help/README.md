@@ -12,8 +12,9 @@ help/
 ├── src/
 │   ├── nav.mjs             侧栏结构的唯一出处（侧栏和 llms.txt 都从这里取，改目录只改这里）
 │   ├── config.mjs          外部地址（从环境变量读，见「配置」）
+│   ├── ask.mjs             「问 Kumi」地址（#/?ask=）与搜索无结果时去掉虚词再搜
 │   ├── ui.ts               自定义组件里的三语文字
-│   ├── components/         首页 Home、页头「问 Kumi」、文末「编辑此页 · 报告问题 · Markdown 版」
+│   ├── components/         首页 Home、页头「问 Kumi」与搜索兜底、文末「问 Kumi · 编辑此页 · 报告问题 · Markdown 版」
 │   ├── pages/              llms.txt、<语言>/llms-full.txt、每页的 .md 版、根地址按浏览器语言跳转
 │   ├── content/docs/{zh,en,ja}/   文章（三种语言同一个相对路径）
 │   └── content/i18n/       Starlight 自带文字的覆盖（例如缺译提示）
@@ -41,27 +42,31 @@ npm run dev          # http://localhost:4321/zh/ ，改文章即时刷新（开�
 cd help
 npm run build        # astro build + 死链检查；输出 dist/（含 Pagefind 搜索索引）
 npm run preview      # 本地预览构建结果（带搜索）
-npm run search:test  # 可选：用真实问法实测中文 / 日文 / 英文搜索（需要仓库根目录装好依赖）
+npm run search:test  # 可选：用真实问法实测中文 / 日文 / 英文搜索，并检查无结果时的兜底（需要仓库根目录装好依赖）
 ```
+
+站内搜索是 Starlight 自带的 Pagefind。原词没有结果时，搜索框会去掉问法里常见的虚词（的、区别、どこ、とは、how to 等，见 `src/ask.mjs`）再搜一次并说明改搜了什么，同时给「把这个问题带去问 Kumi」。这只是帮助站前端的搜索兜底，和产品里怎么理解问题无关。
 
 死链检查扫 `dist/` 里所有页面、每页的 Markdown 版和 `llms-full.txt` 的站内链接与锚点，有死链时构建失败。
 
 ## 配置
 
-构建时从环境变量读（都有默认值，正式部署前要设好）：
+构建时从环境变量读。默认值只是占位（`*.example.com`），**上线前必须设好前两个**，否则「问 Kumi」和 sitemap、llms.txt 里的链接都指向不存在的地址：
 
-| 变量 | 用途 | 默认 |
-|---|---|---|
-| `HELP_SITE_URL` | 帮助站自己的地址（sitemap、llms.txt、Markdown 版里的绝对链接） | `https://help.kumi.example.com` |
-| `KUMI_APP_URL` | Kumi 产品地址：「问 Kumi」按钮打开这里的首页 | `https://kumi.example.com` |
-| `HELP_REPO_URL` | 「编辑此页」指向的仓库 | `https://github.com/ptmafia/kumi-ai` |
-| `HELP_ISSUE_URL` | 「报告问题」的去处（可以换成客服表单） | `<HELP_REPO_URL>/issues/new` |
+| 变量 | 上线前 | 用途 | 默认 |
+|---|---|---|---|
+| `HELP_SITE_URL` | **必须设** | 帮助站自己的地址（sitemap、llms.txt、Markdown 版里的绝对链接） | `https://help.kumi.example.com` |
+| `KUMI_APP_URL` | **必须设** | Kumi 产品地址：「问 Kumi」打开 `<KUMI_APP_URL>/#/?ask=<问题>`，产品把问题预填进首页输入框、不自动发送 | `https://kumi.example.com` |
+| `HELP_REPO_URL` | 按需 | 「编辑此页」指向的仓库 | `https://github.com/ptmafia/kumi-ai` |
+| `HELP_FEEDBACK_URL` | 按需 | 「报告问题」的去处（客服表单、反馈页或 `mailto:`）。产品里目前没有反馈入口，**不设就不显示这个按钮**；不指向代码仓库的 issue | 空 |
+
+「问 Kumi」带的问题：文章页的页头和文末带「关于「<文章标题>」：」，读者接着写自己的问题；在搜索框里搜过之后，页头带搜索词；搜索没有结果时，搜索框里有「把这个问题带去问 Kumi」，带原问题。
 
 ## 部署到静态托管
 
 `npm run build` 之后，把 `help/dist/` 整个目录上传到任何静态托管即可（对象存储 + CDN、任意静态网站托管服务、Nginx 都行）：
 
-- 构建命令：`cd help && npx --yes pnpm@11.25.0 install --frozen-lockfile && HELP_SITE_URL=… KUMI_APP_URL=… npm run build`
+- 构建命令：`cd help && npx --yes pnpm@11.25.0 install --frozen-lockfile && HELP_SITE_URL=… KUMI_APP_URL=… npm run build`（需要「报告问题」时再加 `HELP_FEEDBACK_URL=…`）
 - 发布目录：`help/dist`
 - 404：把 `404.html` 设为找不到页面时返回的页面。
 - 根地址 `/` 是一个按浏览器语言跳到 `/zh/`、`/en/`、`/ja/` 的小页面，不需要服务器端重定向。

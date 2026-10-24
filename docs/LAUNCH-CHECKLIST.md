@@ -50,6 +50,7 @@
 - `site/` 的「免费试用」「开始使用」「联系我们」现在指向 `/`；定了正式域名与联系方式后用 `KUMI_APP_URL=… KUMI_CONTACT_URL=… node site/src/render.mjs` 重新生成（[site/README.md](../site/README.md)「部署」）。
 - 英文页的美元价（`shared/billing/plans.ts`）上线海外前确认后再生成一次。
 - 英日截图里的对象名、指标名是中文演示数据，推广英日版前给走查脚本加英文 / 日文种子数据重截。
+- 帮助站 `help/`：构建时必须设 `HELP_SITE_URL`（帮助站地址）与 `KUMI_APP_URL`（产品地址，「问 Kumi」带着问题打开 `#/?ask=`），默认值是 `*.example.com` 占位；有了客服表单或反馈地址再设 `HELP_FEEDBACK_URL`，不设时「报告问题」不显示（[help/README.md](../help/README.md)「配置」）。
 
 ## 6. 已发布的应用
 

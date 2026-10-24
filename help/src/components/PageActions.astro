@@ -1,30 +1,49 @@
 ---
-// 文末一行：编辑此页 · 报告问题 · Markdown 版（每页的 Markdown 原文，给 Agent 与「复制给 Kumi」用）。
+// 文末一行：问 Kumi（带着这篇的标题）· 编辑此页 · 报告问题（配置了反馈地址才有）· Markdown 版（每页的 Markdown 原文，给 Agent 与「复制给 Kumi」用）。
 import Default from "@astrojs/starlight/components/EditLink.astro";
-import { HELP_ISSUE_URL } from "../config.mjs";
+import { askHref } from "../ask.mjs";
+import { HELP_FEEDBACK_URL, KUMI_APP_URL } from "../config.mjs";
 import { langOf, ui } from "../ui";
 
 const route = Astro.locals.starlightRoute;
 const lang = langOf(route.locale);
 // 缺译回退时 entry 是中文原文，Markdown 版也指向它
-// 404 页没有对应的 Markdown 版
-// 404 页和首页（组件拼的，没有正文）不给 Markdown 版
-const mdHref = route.entry.id === "404" || !route.entry.id.includes("/") ? null : `/${route.entry.id}.md`;
+// 404 页和首页（组件拼的，没有正文）不给 Markdown 版，也不在文末放「问 Kumi」（首页的搜索栏旁边有）
+const article = route.entry.id !== "404" && route.entry.id.includes("/");
+const mdHref = article ? `/${route.entry.id}.md` : null;
+const ask = article ? askHref(KUMI_APP_URL, ui(lang, "askAboutPage", { title: route.entry.data.title })) : null;
 const pageUrl = new URL(Astro.url.pathname, Astro.site ?? Astro.url).href;
-const issue = new URL(HELP_ISSUE_URL);
-if (issue.hostname === "github.com" || issue.hostname.endsWith(".github.com")) {
-  issue.searchParams.set("title", `[help] ${route.entry.data.title}`);
-  issue.searchParams.set("body", `${pageUrl}\n\n`);
-  issue.searchParams.set("labels", "help-site");
+// 反馈地址：没配置就不显示「报告问题」；是 GitHub 时预填标题与本页地址
+let feedback: URL | null = null;
+try {
+  feedback = HELP_FEEDBACK_URL ? new URL(HELP_FEEDBACK_URL) : null;
+} catch {
+  feedback = null;
+}
+if (feedback && (feedback.hostname === "github.com" || feedback.hostname.endsWith(".github.com"))) {
+  feedback.searchParams.set("title", `[help] ${route.entry.data.title}`);
+  feedback.searchParams.set("body", `${pageUrl}\n\n`);
 }
 ---
 
 <div class="page-actions">
+  {
+    ask && (
+      <a href={ask} target="_blank" rel="noopener" title={ui(lang, "askKumiTitle")} data-ask-kumi-page>
+        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
+        {ui(lang, "askKumi")}
+      </a>
+    )
+  }
   <Default />
-  <a href={issue.href} target="_blank" rel="noopener" data-report-issue>
-    <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
-    {ui(lang, "reportIssue")}
-  </a>
+  {
+    feedback && (
+      <a href={feedback.href} target="_blank" rel="noopener" data-report-issue>
+        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
+        {ui(lang, "reportIssue")}
+      </a>
+    )
+  }
   {
     mdHref && (
       <a href={mdHref} data-markdown-link>

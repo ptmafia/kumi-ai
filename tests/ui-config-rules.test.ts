@@ -98,13 +98,13 @@ test("合并：团队默认更新后个人补丁照样叠上去；引用的项�
   assert.equal(config.today.sections[0], "goal", "我把目标进度提前仍然生效");
   assert.ok(!config.today.sections.includes("anomaly"), "我去掉的照样去掉");
   assert.ok(config.today.sections.includes("pending"), "团队新加的板块保留");
-  // 没有失效（我没有移动 / 去掉团队已删的项）；补丁去掉的「指标异常」团队也删掉时才算失效
   assert.deepEqual(ignored, []);
-  const team3 = cfg(["nav:assets"], ["connection", "goal", "pending"]);
+  // 团队也去掉了「指标异常」：结果和我的本意一样，不算失效；团队去掉了我挪到前面的「目标进度」：这一条没能实现，算失效
+  const team3 = cfg(["nav:assets"], ["connection", "pending"]);
   const r3 = applyUiPatch(team3, patch);
   assert.deepEqual(
     r3.ignored.map((o) => `${o.op}:${o.item}`),
-    ["remove:anomaly"],
+    ["move:goal"],
   );
   assert.equal(ignoredSignature(r3.ignored), ignoredSignature([...r3.ignored].reverse()));
 });
@@ -129,6 +129,17 @@ test("首页「今天」：按板块顺序排（同一板块保持重要性顺�
     todayBySections([...items], cfg([], ["goal"])).map((x) => x.key),
     ["g1"],
   );
+});
+
+test("团队默认里自己打不开的应用：存自己的界面时放回原位，不当成自己去掉的", async () => {
+  const { withHidden } = await import("../server/ui-config/service.ts");
+  const base = cfg(["nav:ontology", "app:res:x", "nav:assets"]);
+  // 看到的（x 打不开所以不在）：本体、资产库；我加了自动化、把资产库挪到最前
+  const target = cfg(["nav:assets", "nav:ontology", "nav:automations"]);
+  const out = withHidden(target, { base, hidden: ["app:res:x"] });
+  assert.deepEqual(ids(out), ["nav:assets", "nav:ontology", "app:res:x", "nav:automations"]);
+  const patch = diffUiPatch(base, out);
+  assert.ok(!patch.ops.some((o) => o.item === "app:res:x"), "补丁里没有去掉 x：" + JSON.stringify(patch.ops));
 });
 
 test("前后对比：新增绿、移动蓝、去掉红；没变的 same", () => {

@@ -150,7 +150,7 @@ export async function compileUiConfigTool(tc: ToolContext, kit: OntologyToolKit)
       const ctx = asUser(t.ctx);
       let st;
       try {
-        st = pl.action === "undo" ? await undoUi(ctx, pl.scope) : pl.action === "reset" ? await resetUi(ctx) : await saveUi(ctx, pl.scope, pl.after, { action: "change", sessionId: t.sessionId });
+        st = pl.action === "undo" ? await undoUi(ctx, pl.scope, pl.version) : pl.action === "reset" ? await resetUi(ctx) : await saveUi(ctx, pl.scope, pl.after, { action: "change", sessionId: t.sessionId });
       } catch (e) {
         throw new Error(zh(e));
       }

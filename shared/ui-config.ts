@@ -110,7 +110,7 @@ const place = (list: string[], item: string, after: string | null): string[] => 
 };
 
 /**
- * 把补丁叠到基础配置上。ignored：引用的项在基础里已经没有了的那几条（去掉 / 移动不存在的项）；
+ * 把补丁叠到基础配置上。ignored：引用的项在基础里已经没有了、本意没能实现的那几条（移动不存在的项；去掉不存在的项结果一样，不算）；
  * 加一个已经在的项不算失效（照样按补丁的位置放）。侧栏超过上限时截掉后面的（同样记进 ignored）。
  */
 export function applyUiPatch(base: UiConfig, patch: UiPatch): { config: UiConfig; ignored: UiPatchOp[] } {
@@ -119,8 +119,8 @@ export function applyUiPatch(base: UiConfig, patch: UiPatch): { config: UiConfig
   for (const op of patch.ops) {
     const list = listOf(out, op.area);
     if (op.op === "remove") {
-      if (!list.includes(op.item)) ignored.push(op);
-      else out = withList(out, op.area, list.filter((x) => x !== op.item));
+      // 要去掉的项默认里已经没了：结果和本意一样，不算失效
+      if (list.includes(op.item)) out = withList(out, op.area, list.filter((x) => x !== op.item));
     } else if (op.op === "move" && !list.includes(op.item)) ignored.push(op);
     else out = withList(out, op.area, place(list, op.item, op.after));
   }

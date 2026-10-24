@@ -607,6 +607,8 @@ export function assertNotPlatformManaged(ctx: Context, a: Pick<AssetMeta, "kind"
   if (!ctx.system && !o.removing && a.kind === "provider" && (a.summary as { protocol?: unknown } | undefined)?.protocol === "inherit") fail(403, "沿用的模型由来源工作空间维护，不能在这里修改");
   // 主助手 Kumi（单一主助手设计 §3.1）：工作空间自带，不能删、改名、改配置、改权限、移动；在「Kumi 助手」设置里调整
   if (!ctx.system && a.kind === "agent" && (a.summary as { system?: unknown } | undefined)?.system === "kumi") fail(403, "Kumi 是工作空间自带的助手，在「工作空间设置 → Kumi 助手」里调整");
+  // 团队默认界面（server/ui-config）：资产所有者可能已经不是工作空间所有者——改名、分享、删除只认现在的工作空间所有者
+  if (!ctx.system && a.kind === "ui_config" && (a.summary as { scope?: unknown } | undefined)?.scope === "team" && ctx.role !== "owner") fail(403, "只有工作空间所有者能改团队默认的界面；可以只改你自己的");
 }
 
 /** 应用只有作者能改名、分享、删除（下线影响所有安装者；与 guardAppUpdate、setVisibility 一致） */

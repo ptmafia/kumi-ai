@@ -221,19 +221,19 @@ test("合并：团队默认更新后个人改动保留；引用失效提示一�
   const all = [...TODAY_KINDS];
   // 团队默认：侧栏本体，首页全部
   await app.request("/ui-config", "PUT", { scope: "team", config: { sidebar: { promoted: [{ kind: "nav", key: "ontology" }] }, today: { sections: all } } });
-  // 成员：加自动化、去掉「指标异常」
-  const mine = await app.request("/ui-config", "PUT", { scope: "me", config: { sidebar: { promoted: [{ kind: "nav", key: "ontology" }, { kind: "nav", key: "automations" }] }, today: { sections: all.filter((k) => k !== "anomaly") } } }, member);
+  // 成员：加自动化、去掉「指标异常」、「目标进度」放第一
+  const mine = await app.request("/ui-config", "PUT", { scope: "me", config: { sidebar: { promoted: [{ kind: "nav", key: "ontology" }, { kind: "nav", key: "automations" }] }, today: { sections: ["goal", ...all.filter((k) => k !== "anomaly" && k !== "goal")] } } }, member);
   assert.equal(mine.status, 200, mine.text);
-  // 所有者更新团队默认：本体换成资产库，首页也去掉了「指标异常」
-  await app.request("/ui-config", "PUT", { scope: "team", config: { sidebar: { promoted: [{ kind: "nav", key: "assets" }] }, today: { sections: all.filter((k) => k !== "anomaly") } } });
+  // 所有者更新团队默认：本体换成资产库，首页去掉了「指标异常」和「目标进度」
+  await app.request("/ui-config", "PUT", { scope: "team", config: { sidebar: { promoted: [{ kind: "nav", key: "assets" }] }, today: { sections: all.filter((k) => k !== "anomaly" && k !== "goal") } } });
   const after1 = (await app.request("/bootstrap", "GET", undefined, member)).body.ui;
   assert.deepEqual(sidebarIds(after1), ["nav:assets", "nav:automations"], "团队的新默认 + 我加的");
   assert.ok(!after1.effective.today.sections.includes("anomaly"));
-  // 「去掉指标异常」这一条引用的项默认里已经没有了：提示一次
+  // 「目标进度放第一」引用的项默认里已经没有了：提示一次（「去掉指标异常」结果和本意一样，不提示）
   assert.ok(after1.notice, "有失效提示");
   assert.deepEqual(
     after1.notice.items.map((x: any) => x.id),
-    ["anomaly"],
+    ["goal"],
   );
   const ack = await app.request("/ui-config/notice", "POST", { signature: after1.notice.signature }, member);
   assert.equal(ack.status, 200);

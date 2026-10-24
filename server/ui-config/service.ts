@@ -20,6 +20,7 @@ import {
   sidebarItemOf,
   uiStamp,
   UiConfigError,
+  UI_PROMOTED_MAX,
   type UiChangeNote,
   type UiConfig,
   type UiNoteAction,
@@ -88,7 +89,16 @@ async function appEntry(ctx: Context, ref: string): Promise<{ name: string; icon
   }
 }
 
-type Effective = { team: Layer | null; personal: Layer | null; base: UiConfig; config: UiConfig; sidebar: UiSidebarEntry[]; ignored: { op: string; area: "sidebar" | "today"; item: string }[] };
+type Effective = {
+  team: Layer | null;
+  personal: Layer | null;
+  base: UiConfig;
+  config: UiConfig;
+  sidebar: UiSidebarEntry[];
+  ignored: { op: string; area: "sidebar" | "today"; item: string }[];
+  /** 团队默认里这个人打不开的应用（侧栏里不画）：他存自己的界面时原样放回，不当成他去掉的 */
+  hidden: string[];
+};
 
 /** 生效 = 团队默认 ⊕ 个人补丁；侧栏里打不开的应用拿掉（个人加的记进失效，团队默认里的静默拿掉） */
 async function effectiveOf(ctx: Context): Promise<Effective> {
@@ -100,6 +110,7 @@ async function effectiveOf(ctx: Context): Promise<Effective> {
   const sidebar: UiSidebarEntry[] = [];
   const out: UiConfig = { ...config, sidebar: { promoted: [] } };
   const lost: Effective["ignored"] = [...ignored];
+  const hidden: string[] = [];
   for (const item of config.sidebar.promoted) {
     if (item.kind === "nav") {
       sidebar.push({ id: `nav:${item.key}`, kind: "nav", key: item.key });
@@ -109,12 +120,13 @@ async function effectiveOf(ctx: Context): Promise<Effective> {
     const app = await appEntry(ctx, item.ref);
     if (!app) {
       if (added.has(`app:${item.ref}`)) lost.push({ op: "add", area: "sidebar", item: `app:${item.ref}` });
+      else hidden.push(`app:${item.ref}`);
       continue;
     }
     sidebar.push({ id: `app:${item.ref}`, kind: "app", ref: item.ref, ...app });
     out.sidebar.promoted.push(item);
   }
-  return { team, personal, base, config: out, sidebar, ignored: lost };
+  return { team, personal, base, config: out, sidebar, ignored: lost, hidden };
 }
 
 /** 生效的界面（首页「今天」排序、工具说明用） */
@@ -174,6 +186,27 @@ async function writeLayer(ctx: Context, scope: UiScope, content: LayerContent, n
   await createAsset(sys(ctx), "ui_config", name, data, { visibility: scope === "team" ? "view" : "private", ownerId: ctx.userId });
 }
 
+/** 把团队默认里这个人打不开的应用放回原来的位置（排在默认里它前面那一项后面），再和团队默认比出补丁；放不下（超上限）就不放 */
+export function withHidden(target: UiConfig, e: Pick<Effective, "hidden" | "base">): UiConfig {
+  if (!e.hidden.length) return target;
+  const base = e.base.sidebar.promoted.map((x) => (x.kind === "nav" ? `nav:${x.key}` : `app:${x.ref}`));
+  let ids = target.sidebar.promoted.map((x) => (x.kind === "nav" ? `nav:${x.key}` : `app:${x.ref}`));
+  for (const h of e.hidden) {
+    if (ids.includes(h) || ids.length >= UI_PROMOTED_MAX) continue;
+    const before = base.slice(0, base.indexOf(h)).reverse().find((x) => ids.includes(x));
+    const at = before ? ids.indexOf(before) + 1 : 0;
+    ids = [...ids.slice(0, at), h, ...ids.slice(at)];
+  }
+  return { ...target, sidebar: { promoted: ids.map((i) => sidebarItemOf(i)!).filter(Boolean) } };
+}
+
+/** 资产页给当前用户看的样子：他打不开的应用不列（表单保存时由 withHidden 放回） */
+async function visibleTo(ctx: Context, c: UiConfig): Promise<UiConfig> {
+  const promoted: UiConfig["sidebar"]["promoted"] = [];
+  for (const x of c.sidebar.promoted) if (x.kind === "nav" || (await appEntry(ctx, x.ref))) promoted.push(x);
+  return { ...c, sidebar: { promoted } };
+}
+
 /** 新加的应用必须是这个人打得开的（团队默认按所有者自己的权限看） */
 async function checkApps(ctx: Context, before: UiConfig, target: UiConfig) {
   const had = new Set(before.sidebar.promoted.map((x) => (x.kind === "app" ? x.ref : "")));
@@ -220,7 +253,7 @@ export async function saveUi(ctx: Context, scope: UiScope, rawTarget: unknown, o
   for (const x of target.sidebar.promoted) if (x.kind === "app" && !labels[`app:${x.ref}`]) labels[`app:${x.ref}`] = (await appEntry(ctx, x.ref))?.name ?? x.ref;
   const note = noteOf(before, target, o.action ?? "change", { labels, ...(o.sessionId ? { sessionId: o.sessionId } : {}), ...o.extra });
   if (scope === "team") await writeLayer(ctx, "team", { config: target }, note);
-  else await writeLayer(ctx, "me", { patch: diffUiPatch(e.base, target) }, note);
+  else await writeLayer(ctx, "me", { patch: diffUiPatch(e.base, withHidden(target, e)) }, note);
   return uiStateFor(ctx);
 }
 
@@ -304,7 +337,10 @@ export async function uiAssetView(ctx: Context, assetId: string): Promise<UiAsse
   const { scope, layer, mine } = await assetLayer(ctx, assetId);
   const team = await teamLayer(ctx);
   const base = teamConfigOf(team);
-  const shape = (data: Layer["data"]) => (scope === "team" ? teamConfigOf({ ...layer, data }) : applyUiPatch(base, patchOf({ ...layer, data })).config);
+  const raw = (data: Layer["data"]) => (scope === "team" ? teamConfigOf({ ...layer, data }) : applyUiPatch(base, patchOf({ ...layer, data })).config);
+  const shapes = new Map<Layer["data"], UiConfig>();
+  for (const d of [layer.data, ...(await assetVersions(sys(ctx), assetId)).map((r) => r.data as Layer["data"])]) shapes.set(d, await visibleTo(ctx, raw(d)));
+  const shape = (data: Layer["data"]) => shapes.get(data) ?? raw(data);
   const rows = await assetVersions(sys(ctx), assetId);
   // 存档第 k 份是第 k 版被替换时存的：第 k 版是在第 k-1 份存档时（被谁）改出来的，第 1 版是资产新建时
   const byVersion = new Map(rows.map((r) => [r.version, r]));

@@ -318,6 +318,8 @@ export type ToolContext = {
   decisions?: import("./decide/index.ts").SubmitDecisions;
   /** 首轮工具满了时撤下的 today_brief（意图判断判出「问今天」时再装上，server/engine/intent-hints.ts） */
   todayDeferred?: KumiTool<ToolContext>;
+  /** 首轮工具满了时撤下的 run_subtasks（意图判断判出几件相互独立的事时再装上，server/engine/intent-hints.ts） */
+  subtaskDeferred?: KumiTool<ToolContext>;
   /**
    * 工具名 -> 这次调用是否必须由人确认（本体动作的 approval.when，server/ontology/action-tools.ts）：返回说明（非空）时，
    * 自动运行（Solo）与 autoApprove 免确认名单都不放行（server/engine/approval.ts 的 forcedFor）。未登记 = 不强制。
@@ -3586,11 +3588,21 @@ export async function compileAllTools(
   {
     const { TODAY_OPTIONAL } = await import("./today-answer.ts");
     const { initialActiveTools } = await import("./deferred-tools.ts");
+    const { SUBTASK_PINNED } = await import("./subtasks.ts");
+    const { SUBTASK_TOOL } = await import("../../shared/subtasks.ts");
     const today = out.find((t) => (t as unknown as Record<symbol, boolean>)[TODAY_OPTIONAL]);
     if (today && initialActiveTools(out, tc).length > firstRoundTools()) {
       out = out.filter((t) => t !== today);
       tc.labels.delete("today_brief");
       tc.todayDeferred = withJsonArgs([today])[0];
+    }
+    // 还满着时 run_subtasks 也让位（只是并行提速，不并行照样做得完）：留在 tc.subtaskDeferred，意图判断判出「几件相互独立的事」
+    // （subtaskIntent 的固定说法或意图 parallel）时同一步装上（server/engine/intent-hints.ts）
+    const sub = out.find((t) => t.name === SUBTASK_TOOL);
+    if (sub && !(sub as unknown as Record<symbol, boolean>)[SUBTASK_PINNED] && initialActiveTools(out, tc).length > firstRoundTools()) {
+      out = out.filter((t) => t !== sub);
+      tc.labels.delete(SUBTASK_TOOL);
+      tc.subtaskDeferred = withJsonArgs([sub])[0];
     }
   }
   // 运行保护：判定为重复的只读调用直接返回之前的结果（server/engine/loop-guard.ts）

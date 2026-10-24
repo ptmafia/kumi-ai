@@ -39,6 +39,25 @@ test("APP_TOOL_URL_TEMPLATE 只给本地开发 / 走查：生产设置了就拒�
   assert.deepEqual(validateConfig({ APP_TOOL_URL_TEMPLATE: tpl }).errors, []);
 });
 
+test("上线必须用 Cloudflare 账号：生产环境的执行服务 / 应用发布指向本机或本地云（npm run dev:local-cloud）一律拒绝启动，开发不受影响", () => {
+  const local = {
+    KUMI_LOCAL_CLOUD: "1",
+    CF_SANDBOX_URL: "http://127.0.0.1:4318/",
+    CF_API_BASE: "http://127.0.0.1:8787/client/v4",
+    CF_PUBLISH_URL_TEMPLATE: "http://{name}.apps.localhost:8788/",
+    LOCAL_EXECUTOR_UNSAFE: "1",
+  };
+  const errs = validateConfig({ ...prod, ...local }).errors.join("\n");
+  for (const k of Object.keys(local)) assert.match(errs, new RegExp(k), `${k} 应当被拒绝`);
+  for (const bad of ["https://localhost:4318/", "https://127.0.0.1/", "https://kumi-sandbox.localhost/", "http://kumi-sandbox.example.workers.dev/", "https://10.0.0.5/", "https://[::1]/"])
+    assert.match(validateConfig({ ...prod, CF_SANDBOX_URL: bad }).errors.join(), /CF_SANDBOX_URL/, bad);
+  assert.match(validateConfig({ ...prod, CF_PUBLISH_URL_TEMPLATE: "http://{name}.apps.example.com/" }).errors.join(), /CF_PUBLISH_URL_TEMPLATE/);
+  // 真实账号的地址照常通过
+  const real = { CF_SANDBOX_URL: "https://kumi-sandbox.acme.workers.dev", CF_PUBLISH_URL_TEMPLATE: "https://{name}.apps.example.com/", CF_SANDBOX_PREVIEW_DOMAIN: "preview.example.com" };
+  assert.deepEqual(validateConfig({ ...prod, ...real }).errors, []);
+  assert.deepEqual(validateConfig(local).errors, [], "开发环境可以接本地云");
+});
+
 test("多实例（数据库会话存储）必须显式 INSTANCE_ID：缺省值落在共享卷里，所有实例会共用一个 id、互相误收尾", () => {
   const { INSTANCE_ID: _x, ...noId } = prod;
   assert.match(validateConfig(noId).errors.join(), /INSTANCE_ID/);

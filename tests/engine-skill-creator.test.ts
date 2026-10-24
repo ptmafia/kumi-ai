@@ -174,10 +174,21 @@ test("沙箱：skill-creator 的 init / validate 脚本可跑；create_skill(sou
   }
 });
 
-// 2026-10-23 Martech 工作空间「安装 mii 技能」：官方安装脚本把技能装成平铺目录（SKILL.md 与 export_meetings.py 等在同一层，
-// 没有 scripts/），Kumi 用 create_skill(source_dir) 导入后 run_skill_script 一律报「不在 scripts/ 目录里」，回答成「要平台重新发布」。
-// 这里用本地假安装脚本复现：装到工作目录之外（/tmp）→ 同名已有旧版时按 replace_existing 更新 → 根目录的脚本直接能跑。
-test("沙箱：安装脚本装好的技能目录（脚本在根目录、不在 scripts/）→ create_skill(source_dir) 导入 / 同名更新 → run_skill_script 直接跑", async () => {
+// 2026-10-23 Martech 工作空间「安装 mii 技能」：官方 install.sh 把 zip 解到 MII_SKILL_DIR，4 个文件与 SKILL.md 平铺（没有 scripts/），
+// SKILL.md 写「export_meetings.py ships alongside this SKILL.md」、用 `python3 export_meetings.py`；token 先读 MII_API_TOKEN 再读 ~/.mii/token。
+// 按 Agent Skills 规范脚本只认 scripts/：create_skill 保存时提示、run_skill_script 拒绝并给出下一步；这里用脚本化的「模型」照着下一步
+// 在沙箱里整理成 scripts/ 结构、改 SKILL.md、声明 metadata.env → create_skill(replace_existing) → 填 Key 后 run_skill_script 跑通。
+const MII_MD =
+  `---\nname: fake-mii\ndescription: Export meetings from Meeting Intelligence as Markdown. Use when the user wants to export or rework meetings.\n` +
+  `version: 1.2.0\ntriggers:\n  - export meetings\ntags:\n  - meetings\n---\n\n# fake-mii\n\n` +
+  "`export_meetings.py` ships alongside this SKILL.md in the same directory.\n\n" +
+  "- Export: `python3 export_meetings.py --since 7d`\n- Correct a term: `python3 submit_correction.py <term>`\n- Upload a recording: `python3 upload_meeting.py <file>`\n\n" +
+  "Token: set MII_API_TOKEN, or put it in ~/.mii/token.\n";
+const MII_PY = (what: string) =>
+  `import os, sys\ntok = os.environ.get("MII_API_TOKEN") or open(os.path.expanduser("~/.mii/token")).read().strip()\nprint("${what}", " ".join(sys.argv[1:]), "token=" + tok)\n`;
+const MII_SCRIPTS = ["export_meetings.py", "submit_correction.py", "upload_meeting.py"];
+
+test("沙箱：平铺的 fake-mii（脚本不在 scripts/）→ 保存时提示、执行被拒并给出下一步 → 照下一步整理进 scripts/、改 SKILL.md、声明 metadata.env → create_skill(replace_existing) → 填 Key 后跑通", async () => {
   const sbx = await startFakeSandbox();
   try {
     const agent = await makeAgent({ sandboxTools: true });
@@ -187,28 +198,66 @@ test("沙箱：安装脚本装好的技能目录（脚本在根目录、不在 s
     tc.env = setup.env;
     tc.sandboxSkills = setup.skills;
     const env = setup.env;
-    const create = await tool(tc, "create_skill");
-    // 工作空间里已有一份同名旧版（之前导入过的平铺技能包）
-    const old = JSON.parse(textOf(await run(create, tc, { files: [{ path: "SKILL.md", content: SKILL_MD("fake-mii") }] })));
-    const md = `---\nname: fake-mii\ndescription: 导出会议纪要。用户要导出、整理会议时使用。\n---\n\n# fake-mii\n\nRun the bundled \`export_meetings.py\` (ships alongside this SKILL.md).\n`;
-    const installer =
-      `#!/bin/sh\nset -e\nDIR="$1"\nmkdir -p "$DIR"\n` +
-      `cat > "$DIR/SKILL.md" <<'EOF'\n${md}EOF\n` +
-      `printf '%s\\n' 'import sys' 'print("exported", " ".join(sys.argv[1:]))' > "$DIR/export_meetings.py"\n` +
-      `echo "Installed fake-mii into $DIR"\n`;
+    const sh = async (cmd: string) => {
+      const r = await captureExec(env, cmd, { maxBytes: 20000, maxLines: 500 }, cc);
+      assert.ok(r.ok && r.value.exitCode === 0, JSON.stringify(r));
+      return r.value.output;
+    };
+    // 假安装脚本：和官方 install.sh 一样把平铺的包解到 MII_SKILL_DIR
+    let installer = `#!/bin/sh\nset -e\nDIR="\${MII_SKILL_DIR:-$HOME/.claude/skills/fake-mii}"\nmkdir -p "$DIR"\ncat > "$DIR/SKILL.md" <<'EOF'\n${MII_MD}EOF\n`;
+    for (const f of MII_SCRIPTS) installer += `cat > "$DIR/${f}" <<'EOF'\n${MII_PY(f.replace(".py", ""))}EOF\n`;
+    installer += `echo "Installed fake-mii into $DIR"\n`;
     await env.writeFile("/workspace/work/install.sh", installer, cc);
-    const inst = await captureExec(env, "sh /workspace/work/install.sh /tmp/installed/fake-mii", { maxBytes: 20000, maxLines: 500 }, cc);
-    assert.ok(inst.ok && inst.value.exitCode === 0, JSON.stringify(inst));
-    const created = JSON.parse(textOf(await run(create, tc, { source_dir: "/tmp/installed/fake-mii", replace_existing: true })));
-    assert.equal(created.skillId, old.skillId, "同名技能应原地更新");
-    assert.equal(created.replaced, true);
-    assert.deepEqual(created.files.sort(), ["SKILL.md", "export_meetings.py"]);
-    tc.activated.set(created.skillId, "loaded");
+    await sh("MII_SKILL_DIR=/tmp/installed/fake-mii sh /workspace/work/install.sh");
+
+    // (c) 导入平铺包：保存成功，但结果提示这些脚本按规范不会被执行
+    const create = await tool(tc, "create_skill");
+    const imported = JSON.parse(textOf(await run(create, tc, { source_dir: "/tmp/installed/fake-mii" })));
+    assert.deepEqual(imported.files.sort(), ["SKILL.md", ...MII_SCRIPTS]);
+    assert.match(imported.scriptLayout, /export_meetings\.py、submit_correction\.py、upload_meeting\.py/);
+    assert.match(imported.scriptLayout, /不会被 run_skill_script 执行/);
+    assert.match(imported.scriptLayout, /replace_existing=true/);
+
+    // (a) 执行根目录的脚本：确认前就拦下，错误结果给出整理并重新保存的下一步
+    tc.activated.set(imported.skillId, "loaded");
     const runTool = await tool(tc, "run_skill_script");
-    // 确认之前的预检（prepareArguments）也认根目录的脚本
-    assert.doesNotThrow(() => runTool.prepareArguments!({ name: "fake-mii", path: "export_meetings.py", arguments: [] }));
-    const ran = await run(runTool, tc, { name: "fake-mii", path: "export_meetings.py", arguments: ["--since", "7d"] });
-    assert.match(textOf(ran), /exported --since 7d/, textOf(ran));
+    let hint = "";
+    try {
+      runTool.prepareArguments!({ name: "fake-mii", path: "export_meetings.py", arguments: [] });
+    } catch (e) {
+      hint = (e as Error).message;
+    }
+    assert.match(hint, /不在技能「fake-mii」的 scripts\/ 目录里/);
+    assert.match(hint, /skills\/fake-mii\//);
+    assert.match(hint, /create_skill\(source_dir=新目录的绝对路径, replace_existing=true\)/);
+    assert.match(hint, /不要说需要平台重新打包或重新发布/);
+    await assert.rejects(run(runTool, tc, { name: "fake-mii", path: "export_meetings.py", arguments: [] }), /只能执行 scripts\/ 下的文件/);
+
+    // (b) 「模型」照下一步做：从沙箱 skills/fake-mii/ 复制、脚本移进 scripts/、SKILL.md 改路径并声明 metadata.env
+    await sh(
+      "rm -rf /tmp/fixed && mkdir -p /tmp/fixed && cp -R /workspace/skills/fake-mii /tmp/fixed/fake-mii && cd /tmp/fixed/fake-mii && mkdir -p scripts && mv *.py scripts/",
+    );
+    const md = await env.readTextFile("/tmp/fixed/fake-mii/SKILL.md", cc);
+    assert.ok(md.ok);
+    let fixed = md.value.replace("ships alongside this SKILL.md in the same directory", "is in scripts/");
+    for (const f of MII_SCRIPTS) fixed = fixed.replaceAll(`python3 ${f}`, `python3 scripts/${f}`).replaceAll(`\`${f}\``, `\`scripts/${f}\``);
+    fixed = fixed.replace("tags:\n", "metadata:\n  env: MII_API_TOKEN\ntags:\n");
+    await env.writeFile("/tmp/fixed/fake-mii/SKILL.md", fixed, cc);
+    const saved = JSON.parse(textOf(await run(create, tc, { source_dir: "/tmp/fixed/fake-mii", replace_existing: true })));
+    assert.equal(saved.skillId, imported.skillId, "同名技能原地更新");
+    assert.equal(saved.replaced, true);
+    assert.deepEqual(saved.files.sort(), ["SKILL.md", ...MII_SCRIPTS.map((f) => `scripts/${f}`)]);
+    assert.equal(saved.scriptLayout, undefined, "整理好以后不再提示");
+
+    tc.activated.set(saved.skillId, "loaded");
+    const runTool2 = await tool(tc, "run_skill_script");
+    assert.doesNotThrow(() => runTool2.prepareArguments!({ name: "fake-mii", path: "scripts/export_meetings.py", arguments: [] }));
+    // 声明了 MII_API_TOKEN 还没填：不执行，给「填写」
+    await assert.rejects(run(runTool2, tc, { name: "fake-mii", path: "scripts/export_meetings.py", arguments: [] }), /MII_API_TOKEN/);
+    const { setSkillEnv } = await import("../server/skill-env");
+    await setSkillEnv(ctx, saved.skillId, "MII_API_TOKEN", "workspace", "tok-fake-123");
+    const ran = textOf(await run(runTool2, tc, { name: "fake-mii", path: "scripts/export_meetings.py", arguments: ["--since", "7d"] }));
+    assert.match(ran, /export_meetings --since 7d token=\[已隐藏\]/, ran);
   } finally {
     await sbx.stop();
   }

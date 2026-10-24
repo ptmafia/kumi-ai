@@ -79,7 +79,8 @@ const SKILL_PROMPT =
   "帮团队把一套做法写成技能（SKILL.md），之后 Kumi 和 Agent 都能按它做。\n" +
   "- 按内置技能 skill-creator 做：先问清这套做法用在什么场合、步骤与注意事项，再起草技能，用 create_skill 保存（要用户确认）。\n" +
   "- 技能里写清楚什么时候用、怎么做、输出什么；不要写密钥。\n" +
-  "- 安装 / 导入现成技能（安装命令、技能包）：在沙箱里装好（装到哪都行，记下目录的绝对路径），直接 create_skill(source_dir=那个目录) 保存，同名已存在就加 replace_existing=true；不用重写 SKILL.md、不用挪脚本（脚本在哪一层都能用 run_skill_script 跑）。脚本要的 Key 写进 SKILL.md 的 metadata.env，值让用户点回答下面的「填写」，不要在对话里要。";
+  "- 安装 / 导入现成技能（安装命令、技能包）：在沙箱里装好（装到哪都行，记下目录的绝对路径）。按 Agent Skills 规范，可执行脚本要放在技能的 scripts/ 下：脚本不在 scripts/ 时（比如和 SKILL.md 平铺），先把脚本移进 scripts/、SKILL.md 里引用它们的命令和路径改成 scripts/…，再 create_skill(source_dir=那个目录) 保存，同名已存在就加 replace_existing=true。这些都由你在对话里做完，不要让用户等平台重新打包或发布。\n" +
+  "- 脚本要的 Key（API token 等）一律在 SKILL.md 的 metadata.env 里声明，值让用户点回答下面的「填写」：不要让用户在对话里发 token，也不要把 token 写进沙箱里的文件（比如 ~/.mii/token）。";
 
 // i18n-ignore：同上
 const AGENT_PROMPT =

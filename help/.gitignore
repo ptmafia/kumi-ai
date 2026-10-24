@@ -2,3 +2,5 @@ node_modules/
 dist/
 .astro/
 .sites-runtime/
+# 仓库根目录忽略所有 data/（本地数据目录）；帮助站「连接数据」分组的文章目录也叫 data，要放回来
+!/src/content/docs/*/data/

@@ -97,6 +97,7 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
     workspaceId: data.workspace.id,
     sessionId,
     reload: c.reload,
+    refreshApp: () => void refresh().catch(() => {}),
     send: (text) => void c.send(text),
     setDraft: c.setDraft,
     running: c.live.running,

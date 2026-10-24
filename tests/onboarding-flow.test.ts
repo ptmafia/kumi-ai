@@ -129,6 +129,9 @@ test("A ② 接 Meta（内置只读模板）：建好草稿集成、进入接入
   assert.ok(answer.answer.questions.length >= 2);
   const today = ns.at(-1);
   assert.equal(today.step, "today");
+  // 在上手会话里接平台：会话不改名，接好后退出接入模式
+  await until(async () => !(await app.request(`/sessions/${ownerSession}`)).body.session.build, "接好后退出接入模式，也不留「搭建过」的标记");
+  assert.equal((await app.request(`/sessions/${ownerSession}`)).body.session.name, "开始使用 Kumi");
   assert.equal(today.rule.time, "09:00");
   assert.match(today.text, /首页「今天」/);
   assert.match(today.text, /等你处理/);
@@ -151,7 +154,7 @@ test("中途直接打字：照常回答，上手停在原来那一步；「接�
 test("A ④ 好，每天早上 9:00：替用户说那句话 → 服务端直接出建规则的确认卡（不经模型）→ 确认后建好，接着问要不要叫上同事", async () => {
   const r = await act({ step: "today", choice: "accept", time: "09:00" });
   assert.equal(r.status, 200, r.text);
-  assert.match(r.body.send, /每天 09:00 检查一次：ROAS（平台口径）跌破 1\.5 的广告活动时提醒我/);
+  assert.match(r.body.send, /每天 09:00 检查一次：广告活动的 ROAS（平台口径）跌破 1\.5，就提醒我/);
   const seen = model.bodies.length;
   const run = await app.request(`/sessions/${ownerSession}/runs`, "POST", { input: r.body.send });
   assert.equal(run.status, 201, run.text);

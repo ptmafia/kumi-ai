@@ -286,7 +286,23 @@ async function proceed(ctx: Context, row: OnboardingRow, s: OnboardingState, ste
   if (extra.firstAnswerAt) inc("onboarding_first_answer_total", { track: next.track });
   if (extra.finishedAt) inc("onboarding_finished_total", { track: next.track, skipped: String(next.skipped.length > 0) });
   await appendNotes(row, notes);
+  if (step === "connect" && outcome === "done") await clearEndedBuild(row);
   return next;
+}
+
+/**
+ * 在上手里接平台会进接入模式（startStandardConnect / 先接后答）；接好后接入模式已经退出（server/integrations/finish-builds.ts），
+ * 这里把留下的「搭建过」标记也清掉：这段对话是上手，不是一次搭建（侧栏不挂「搭建」）。还在接（仍是进行中）的不动
+ */
+async function clearEndedBuild(row: Pick<OnboardingRow, "workspaceId" | "sessionId">): Promise<void> {
+  if (!row.sessionId) return;
+  try {
+    const { readSessionBuild, writeSessionBuild } = await import("../engine/build-modes.ts");
+    const b = await readSessionBuild(row.workspaceId, row.sessionId);
+    if (b && !b.active) await writeSessionBuild(row.workspaceId, row.sessionId, null);
+  } catch (e) {
+    log.warn("对话式上手：清接入标记失败", { err: e instanceof Error ? e.message : String(e) });
+  }
 }
 
 /** 只改状态、不写说明（记 await 之类）；被并发改过时返回库里的 */

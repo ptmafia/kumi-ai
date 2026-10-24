@@ -42,6 +42,8 @@ export function useOnboardingSession(o: {
   workspaceId: string;
   sessionId: string;
   reload: () => void;
+  /** 重读外壳（侧栏的会话名、搭建标记跟上） */
+  refreshApp: () => void;
   send: (text: string) => void;
   setDraft: (text: string) => void;
   running: boolean;
@@ -70,7 +72,10 @@ export function useOnboardingSession(o: {
     const v = await loadOnboarding(latest.current.workspaceId, true);
     const changed = (v.state?.rev ?? -1) !== revRef.current;
     setView(v);
-    if (changed) latest.current.reload();
+    if (changed) {
+      latest.current.reload();
+      latest.current.refreshApp();
+    }
     return changed;
   }, []);
   /** 等服务端往下走（运行结束钩子、平台接好）：短轮询，变了就停 */
@@ -123,7 +128,10 @@ export function useOnboardingSession(o: {
         else if (r.prefill) {
           latest.current.setDraft(r.prefill);
           requestAnimationFrame(() => document.querySelector<HTMLInputElement>('[data-composer-root] input[type="file"]')?.click());
-        } else if (changed) latest.current.reload();
+        } else if (changed) {
+          latest.current.reload();
+          latest.current.refreshApp();
+        }
       } catch (e) {
         toast.error(t("没能继续：{message}", { message: (e as Error).message }));
       } finally {

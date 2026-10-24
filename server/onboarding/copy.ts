@@ -34,15 +34,15 @@ export const COPY = {
     lead: msg("好，看全局的话我把花费、销售和访问放在一起给你看。"),
   } satisfies Record<WorkRole, string>,
   connectLeadNone: msg("好。"),
-  connectAsk: msg("你的广告和店铺在哪里？点一下就接，我只读，不会改你的任何设置。"),
+  connectAsk: msg("你的广告和店铺在哪里？点一下开始接，我只读，不会改你的任何设置。"),
   connectAlready: msg("你已经接好了 {platforms}，我直接用它们。"),
-  connectAgain: msg("接着接数据：你的广告和店铺在哪里？点一下就接，我只读，不会改你的任何设置。"),
+  connectAgain: msg("接着接数据：你的广告和店铺在哪里？点一下开始接，我只读，不会改你的任何设置。"),
   answerChoose: msg("接好了。你的账号能看到几个{title}，先选一个，我按它算："),
   answerBlocked: msg("平台接上了，但还算不了：{message}"),
   answerError: msg("{message}"),
   todayRule: msg("要不要我每天早上把要注意的事放在首页「今天」？比如{condition}。需要你拍板的事（暂停、改预算）我会放进「等你处理」，你点一下就行，我不会自己动手。"),
   todayExplain: msg("以后每天早上，首页「今天」会放值得你看的变化；需要你拍板的事会出现在侧栏的「等你处理」，点一下就行。要我盯什么，直接说「……时提醒我」。"),
-  todayAsk: msg("每天 {time} 检查一次：{condition}时提醒我，放进首页「今天」。"),
+  todayAsk: msg("每天 {time} 检查一次：{condition}，就提醒我、放进首页「今天」。"),
   todayDone: msg("建好了：每天 {time} 检查，符合的会出现在首页「今天」，也会通知你。规则在「自动化」里，随时能停、能改。"),
   todayDeclined: msg("好，先不设。以后想让我盯什么，直接说「……时提醒我」。"),
   invite: msg("都设好了。要拉同事一起用吗？他们进来就能直接问，不用再接一遍数据。"),
@@ -62,7 +62,7 @@ export const COPY = {
 
 /** 「今天」规则的条件怎么说（固定句子，按计划选） */
 export function ruleCondition(p: TodayRulePlan, tr: Tr): string {
-  return p.metric === "platform_roas" ? tr(msg("ROAS（平台口径）跌破 {value} 的广告活动"), { value: p.value }) : tr(msg("有商品库存偏低"));
+  return p.metric === "platform_roas" ? tr(msg("广告活动的 ROAS（平台口径）跌破 {value}"), { value: p.value }) : tr(msg("有商品库存偏低"));
 }
 
 export const roleLabel = (role: WorkRole, tr: Tr) => tr(WORK_ROLE_LABEL[role]);

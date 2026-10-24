@@ -41,7 +41,7 @@ export function OnboardingNote({ id, data, onAsk }: { id: string; data: Onboardi
       {data.connected && (
         <p data-onboarding-connected className="m-0 inline-flex items-center gap-1.5 self-center rounded-full bg-hover px-2.5 py-0.5 text-caption text-ink-3">
           <Check aria-hidden className="size-3.5 text-ok-fg" />
-          {t("{name}已连接 · 只读", { name: data.connected })}
+          {t("{name} 已连接 · 只读", { name: data.connected })}
         </p>
       )}
       {data.reply && (
@@ -64,7 +64,8 @@ export function OnboardingNote({ id, data, onAsk }: { id: string; data: Onboardi
         {data.text && <Paragraphs text={data.text} />}
         {data.rules && data.rules.length > 0 && <Rules items={data.rules} ontologyId={data.ontologyId} />}
         {data.answer && <Answer data={data} ob={ob} onAsk={onAsk} />}
-        {active && ob && <Controls data={data} ob={ob} />}
+        {/* 在等那次运行（建规则的确认卡、试一个的回答）：按钮先收起，答完以后服务端写下一步 */}
+        {active && ob && !(ob.state.await && (ob.state.await.kind === "today" || ob.state.await.kind === "try")) && <Controls data={data} ob={ob} />}
       </div>
     </div>
   );
@@ -180,7 +181,7 @@ function ConnectControls({ data, ob, skip }: { data: OnboardingNoteDetails; ob: 
         {(data.platforms ?? []).map((p) => {
           const Icon = PLATFORM_ICON[p] ?? BarChart3;
           return (
-            <PlatformTile key={p} title={platformLabel(p as StandardPlatform, p)} sub={t("一键授权")} icon={<Icon aria-hidden className="size-4" />} busy={busy === p} disabled={!!busy || !ob.canSend} onClick={() => void ob.act({ step: "connect", choice: "platform", platform: p as "meta" | "shopify" | "ptengine" }, p)} />
+            <PlatformTile key={p} title={platformLabel(p as StandardPlatform, p)} sub={p === "ptengine" ? t("只读 · 授权") : t("只读 · 填令牌")} icon={<Icon aria-hidden className="size-4" />} busy={busy === p} disabled={!!busy || !ob.canSend} onClick={() => void ob.act({ step: "connect", choice: "platform", platform: p as "meta" | "shopify" | "ptengine" }, p)} />
           );
         })}
         <PlatformTile title={t("上传表格")} sub="CSV / Excel" icon={<FileSpreadsheet aria-hidden className="size-4" />} busy={busy === "upload"} disabled={!!busy || !ob.canSend} onClick={() => void ob.act({ step: "connect", choice: "upload" }, "upload")} />

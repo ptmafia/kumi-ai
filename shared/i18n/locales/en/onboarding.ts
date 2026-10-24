@@ -26,11 +26,12 @@ const dict: Record<string, string> = {
   以后再说: "Maybe later",
   // 按钮与界面
   "没能继续：{message}": "Couldn't continue: {message}",
-  "{name}已连接 · 只读": "{name} connected · read-only",
+  "{name} 已连接 · 只读": "{name} connected · read-only",
   团队口径: "Team definitions",
   看完整口径: "See all definitions",
   你平时主要负责什么: "What do you mostly work on",
-  一键授权: "Connect in one click",
+  "只读 · 填令牌": "Read-only · token",
+  "只读 · 授权": "Read-only · sign in",
   "我在这个对话里帮你接 {platform}，按下面的提示做就行。": "I'm connecting {platform} in this conversation. Follow the steps below.",
   其他选择: "Other options",
   先用示例数据看看: "Try sample data first",
@@ -65,16 +66,16 @@ const dict: Record<string, string> = {
   "好，内容和社媒的话我最常帮你看访问从哪来、哪些页面留不住人。": "Got it. For content and social I usually look at where visits come from and which pages lose people.",
   "好，看全局的话我把花费、销售和访问放在一起给你看。": "Got it. For the big picture I put spend, sales and visits side by side.",
   "好。": "Got it.",
-  "你的广告和店铺在哪里？点一下就接，我只读，不会改你的任何设置。": "Where are your ads and store? One click to connect. I only read, and I won't change any of your settings.",
+  "你的广告和店铺在哪里？点一下开始接，我只读，不会改你的任何设置。": "Where are your ads and store? Click to start connecting. I only read, and I won't change any of your settings.",
   "你已经接好了 {platforms}，我直接用它们。": "You've already connected {platforms}, so I'll use them.",
-  "接着接数据：你的广告和店铺在哪里？点一下就接，我只读，不会改你的任何设置。": "Let's connect your data: where are your ads and store? One click to connect. I only read, and I won't change any of your settings.",
+  "接着接数据：你的广告和店铺在哪里？点一下开始接，我只读，不会改你的任何设置。": "Let's connect your data: where are your ads and store? Click to start connecting. I only read, and I won't change any of your settings.",
   "接好了。你的账号能看到几个{title}，先选一个，我按它算：": "Connected. Your account can see more than one {title}. Pick one and I'll use it:",
   "平台接上了，但还算不了：{message}": "The platform is connected, but I can't calculate yet: {message}",
   "要不要我每天早上把要注意的事放在首页「今天」？比如{condition}。需要你拍板的事（暂停、改预算）我会放进「等你处理」，你点一下就行，我不会自己动手。":
     "Want me to put what needs your attention in \"Today\" on the home page every morning? For example, {condition}. Anything that needs your decision (pausing, budget changes) goes to \"Waiting for you\". You approve with one click, and I never act on my own.",
   "以后每天早上，首页「今天」会放值得你看的变化；需要你拍板的事会出现在侧栏的「等你处理」，点一下就行。要我盯什么，直接说「……时提醒我」。":
     "Every morning, \"Today\" on the home page shows the changes worth a look. Anything that needs your decision shows up in \"Waiting for you\" in the sidebar, one click away. To have me watch something, just say \"Tell me when…\".",
-  "每天 {time} 检查一次：{condition}时提醒我，放进首页「今天」。": "Check every day at {time}: tell me about {condition} and put it in \"Today\" on the home page.",
+  "每天 {time} 检查一次：{condition}，就提醒我、放进首页「今天」。": "Check every day at {time}: tell me about {condition} and put it in \"Today\" on the home page.",
   "建好了：每天 {time} 检查，符合的会出现在首页「今天」，也会通知你。规则在「自动化」里，随时能停、能改。":
     "Done. I'll check every day at {time}. Matches show up in \"Today\" on the home page and I'll notify you. The rule is in \"Automations\", where you can pause or change it any time.",
   "好，先不设。以后想让我盯什么，直接说「……时提醒我」。": "OK, nothing set for now. To have me watch something later, just say \"Tell me when…\".",
@@ -91,7 +92,7 @@ const dict: Record<string, string> = {
   "（上手引导，系统按步骤写的，不是用户的提问）": "(Getting-started guide written step by step by the system, not a question from the user)",
   "用户点了「{reply}」。": "The user chose \"{reply}\".",
   "Kumi 说：{text}": "Kumi said: {text}",
-  "ROAS（平台口径）跌破 {value} 的广告活动": "campaigns whose ROAS (platform-reported) drops below {value}",
+  "广告活动的 ROAS（平台口径）跌破 {value}": "campaigns whose ROAS (platform-reported) drops below {value}",
   有商品库存偏低: "products running low on stock",
   "我上传了一份表格，帮我看看：{question}": "I've uploaded a spreadsheet. Take a look: {question}",
   // 第一个答案

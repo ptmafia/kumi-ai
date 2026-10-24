@@ -14,7 +14,7 @@ import { buildTurns } from "../src/features/conversation/model.ts";
 const note = (id: string, data: Partial<OnboardingNoteDetails> & { step: OnboardingNoteDetails["step"] }) => ({ type: "onboarding", id, data: { v: 1, text: "…", ...data } as OnboardingNoteDetails });
 const st = (o: Partial<OnboardingState>): OnboardingState => ({ ...initialState("owner"), ...o });
 const api = (state: OnboardingState, activeId: string | null, o: Partial<OnboardingApi> = {}): OnboardingApi => ({ state, activeId, busy: null, focusNext: false, consumeFocus: () => {}, act: async () => {}, resume: async () => {}, canSend: true, ...o });
-const render = (data: OnboardingNoteDetails, value: OnboardingApi | null, id = "n1") => renderToStaticMarkup(h(OnboardingProvider, { value }, h(OnboardingNote, { id, data, onAsk: () => {} })));
+const render = (data: OnboardingNoteDetails, value: OnboardingApi | null, id = "n1") => renderToStaticMarkup(h(OnboardingProvider, { value, children: h(OnboardingNote, { id, data, onAsk: () => {} }) }));
 
 test("能点的那一条：会话里最后一条、步骤等于当前步骤；之前问过的同一步只留文字", () => {
   const turns = [{ items: [note("a", { step: "role" }), note("b", { step: "connect" })] }, { items: [{ type: "text", id: "t" }, note("c", { step: "connect" })] }];
@@ -53,13 +53,13 @@ test("角色这一步：能点时是一组快捷回复（含「直接开始」�
   const next = render({ v: 1, step: "connect", text: "好。", reply: "广告投放", platforms: ["meta", "shopify", "ptengine"] }, api(st({ current: "connect" }), "n1"));
   assert.match(next, /data-onboarding-reply[^>]*>广告投放</);
   // 接数据：三个平台方块 + 上传表格，次要的「先用示例数据看看」「以后再接」
-  for (const x of ["Meta", "Shopify", "Ptengine", "上传表格", "一键授权", "先用示例数据看看", "以后再接"]) assert.match(next, new RegExp(x));
+  for (const x of ["Meta", "Shopify", "Ptengine", "上传表格", "只读 · 填令牌", "只读 · 授权", "先用示例数据看看", "以后再接"]) assert.match(next, new RegExp(x));
 });
 
 test("第一个答案：卡片上的数、与前一周比、出处；示例数据标明，能回到接数据", () => {
-  const answer = { kind: "result", title: "上周 · Meta", kpis: [{ label: "花费", value: 1400, format: "currency", currency: "USD", previous: 1400, change: 0 }, { label: "ROAS（平台口径）", value: 2.25, format: "ratio", previous: 2.9, change: -0.22, goodWhen: "up" }, { label: "最拖后腿", value: null, format: "text", previous: null, change: null, text: "秋季清仓 F" }], sentence: "接好了。", source: "花费 · 平台口径 · 默认口径 · 实时 · 只含 Meta", questions: ["上周哪个活动 ROAS 最低？"] } as const;
+  const answer = { kind: "result", title: "上周 · Meta", kpis: [{ label: "花费", value: 1400, format: "currency", currency: "USD", previous: 1400, change: 0 }, { label: "ROAS（平台口径）", value: 2.25, format: "ratio", previous: 2.9, change: -0.22, goodWhen: "up" }, { label: "最拖后腿", value: null, format: "text", previous: null, change: null, text: "秋季清仓 F" }], sentence: "接好了。", source: "花费 · 平台口径 · 默认口径 · 实时 · 只含 Meta", questions: ["上周哪个活动 ROAS 最低？"] } as any;
   const html = render({ v: 1, step: "answer", text: "接好了。", answer, connected: "Meta" } as OnboardingNoteDetails, api(st({ current: "today" }), null));
-  assert.match(html, /Meta已连接 · 只读/);
+  assert.match(html, /Meta 已连接 · 只读/);
   assert.match(html, /data-onboarding-answer/);
   assert.match(html, /\$1,400/);
   assert.match(html, /秋季清仓 F/);

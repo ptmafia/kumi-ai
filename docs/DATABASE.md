@@ -350,6 +350,14 @@ npm run test:all  # 依次跑完上面两条
 
 后台任务只改 `items` / `partial` / `computedAt` / `fullAt`，接口只改 `prefs` / `seenAt`（各自按列更新，不整行覆盖），两边并发互不覆盖。第一次打开时用 `INSERT … ON CONFLICT DO NOTHING`（`orIgnore`）建行。
 
+### 对话式上手的表（迁移 `1758000077300-Onboarding`）
+
+`server/onboarding/service.ts`（[ARCHITECTURE.md](ARCHITECTURE.md)「对话式上手」）。一人一个工作空间一行；工作空间删除时按 `workspaceId` 一起删，成员离开时由成员移除钩子删。
+
+| 表 | 用途 | 主键 | 普通索引 |
+|---|---|---|---|
+| `onboarding` | `sessionId`：「开始使用 Kumi」那段会话（空 = 第一次进来时已经用过 Kumi，不出现上手）；`track`：`owner` / `member` / `viewer`；`state`（JSON，`shared/onboarding.ts` `OnboardingState`：当前步骤、做过 / 跳过的、角色、在等的那次运行、`rev`），按「比较后写」更新（`WHERE state = 旧值`）；`locale`：建会话时的界面语言；埋点 `firstAnswerAt`（所有者第一个用自己数据算出的答案）、`firstQuestionAt`（第一次提问）、`finishedAt`（走完）；`createdAt` / `updatedAt` | `(workspaceId, userId)` | — |
+
 ### 其他差异
 
 - **大 JSON / 正文列在两种方言下都是普通 `text`**：运行快照、消息、事件、工具参数与结果、

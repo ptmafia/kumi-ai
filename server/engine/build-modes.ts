@@ -235,6 +235,9 @@ export async function nameBuildSession(ctx: Context, sessionId: string, b: Sessi
   try {
     const row = await repo(Sessions).findOne({ where: { id: sessionId, workspaceId: ctx.workspaceId }, select: { id: true, name: true } });
     if (!row || row.name === name) return;
+    // 对话式上手的「开始使用 Kumi」：在里面接平台不改名（server/onboarding/service.ts）
+    const { Onboarding } = await import("../db/entities.ts");
+    if (await repo(Onboarding).exists({ where: { workspaceId: ctx.workspaceId, sessionId } })) return;
     await repo(Sessions).update({ id: sessionId, workspaceId: ctx.workspaceId }, { name });
     const { Assets } = await import("../db/entities.ts");
     await repo(Assets).update({ id: sessionId, workspaceId: ctx.workspaceId }, { name });

@@ -156,12 +156,13 @@ test("「工作空间」行：当前页在工作空间里时高亮并写「工�
   ] as const) {
     const r = row(render(route));
     assert.match(r, /bg-selected font-medium/, label);
-    assert.match(r, new RegExp(`>工作空间<span class="font-normal text-ink-2"> · ${label}</span>`), label);
+    // 主名单独一段、不截断（日文「ワークスペース」曾被截成「ワー…」）；当前页名接在后面，放不下时截断它
+    assert.match(r, new RegExp(`<span class="shrink-0">工作空间</span><span class="[^"]*truncate[^"]*">· ${label}</span>`), label);
     assert.doesNotMatch(r, /本体 · 应用 · 自动化/, "当前项写出来后不再放说明小字");
   }
   // 固定的应用：写应用名、⋯ 打开当前应用的菜单
   const app = render({ name: "app", ref: "res:app4" }, { apps: { pinned: pins(5) } });
-  assert.match(row(app), / · 应用4</);
+  assert.match(row(app), />· 应用4</);
   assert.match(app, /aria-label="应用操作 · 应用4"/);
   assert.match(row(app), /aria-keyshortcuts="Shift\+F10 ContextMenu"/);
   // 不在应用页：没有 ⋯

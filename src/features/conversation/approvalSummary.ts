@@ -10,12 +10,12 @@ import { batchVerb } from "../cards/bodies/ontologyActionModel";
 import type { AgentSavePreviewData, AppPublishPreviewData, BenchmarkSavePreviewData, OntologyActionPreviewData, OntologyEnableActionData, PreviewView } from "../../../shared/cards/types";
 import { hasUsers, type IntegrationActionBrief, type IntegrationActionField, type IntegrationActionUsers, type IntegrationSavePreviewData } from "../../../shared/integration-diff";
 import { msg } from "../../../shared/i18n/index.ts";
-import { joinList, t } from "@/lib/i18n";
+import { joinList, locale, t } from "@/lib/i18n";
 import type { OntologyChangesData } from "../../../shared/ontology/changes";
 import { appliesOnConfirm } from "../cards/bodies/ontologyChangesModel";
 import { automationSummary } from "../automations/cardSummary";
 import { uiConfigSummary } from "../ui-config/model";
-import { isDefaultCoreName } from "../../../shared/ontology/core-titles.ts";
+import { coreDisplayName, isDefaultCoreName } from "../../../shared/ontology/core-titles.ts";
 
 /** label：代码块的无障碍名；toggle：折叠时展开按钮上的字（「查看内容（120 行）」） */
 export type ApprovalCode = { label: string; toggle: string; text: string; lines: number; collapsed: boolean; /** 文字（不是代码）：换行显示 */ prose?: boolean };
@@ -303,7 +303,7 @@ const BUILTIN: Record<string, (a: Record<string, unknown>, resources: Resource[]
     const p = preview?.component === "ontology_publish" && isObj(preview.data) ? (preview.data as { name?: string; v?: number; withCore?: { name?: string; v?: number } }) : null;
     const name = str(p?.name);
     // 场景是空的、这次搭的都在公共本体里：一起发布两者（标题写明两者）
-    if (name && p?.withCore) return { title: t("发布「{core}」v{coreV} 和「{name}」v{v}", { core: str(p.withCore.name) || t("公共本体"), coreV: p.withCore.v ?? 1, name, v: p.v ?? 1 }), facts: [], code: [], confirm: t("发布") };
+    if (name && p?.withCore) return { title: t("发布「{core}」v{coreV} 和「{name}」v{v}", { core: coreDisplayName(str(p.withCore.name), locale()), coreV: p.withCore.v ?? 1, name, v: p.v ?? 1 }), facts: [], code: [], confirm: t("发布") };
     return { title: name ? t("发布「{name}」v{v}", { name, v: p?.v ?? 1 }) : t("发布本体"), facts: [], code: [], confirm: t("发布") };
   },
   publish_app: (a, _resources, preview) => {
@@ -339,7 +339,9 @@ function ruleSummary(preview: PreviewView | undefined, a: Record<string, unknown
   // 试跑没能完成：不能开始运行（真实模型走查 11 严重 3）
   const blocked = isObj(preview?.data) && isObj(preview!.data.blocked) ? { blocked: t("试跑没通过，不能开始运行：拒绝后让 Kumi 先改好「条件」") } : {};
   if (op === "update") return { title: title ? t("修改自动规则「{title}」", { title }) : t("修改自动规则"), facts: [], code: [], confirm: t("保存修改"), ...blocked };
-  const name = str(d?.ontology?.name);
+  // 预览里是存着的本体名：默认名「公共本体」（任一语言建的）按界面语言显示，用户改过的名字原样（走查 12 N13）
+  const raw = str(d?.ontology?.name);
+  const name = raw && coreDisplayName(raw, locale());
   return { title: name ? t("在「{name}」下建一条自动规则，确认后开始运行；以后在本体概览「管理 → 自动规则」里能停、能改", { name }) : t("建一条自动规则，确认后开始运行"), facts: [], code: [], confirm: t("开始运行"), ...blocked };
 }
 

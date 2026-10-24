@@ -7,10 +7,19 @@ export const langOf = (locale: string | undefined): Lang => (locale === "en" || 
 const UI = {
   askKumi: { zh: "问 Kumi", en: "Ask Kumi", ja: "Kumi に聞く" },
   askKumiTitle: {
-    zh: "打开 Kumi，在首页输入框里直接问",
-    en: "Open Kumi and ask in the box on the home page",
-    ja: "Kumi を開いて、ホームの入力欄で質問する",
+    zh: "打开 Kumi，问题已填进首页输入框，确认后再发",
+    en: "Open Kumi with your question filled in on the home page. Review it, then send",
+    ja: "Kumi を開くと、ホームの入力欄に質問が入っています。確認してから送信してください",
   },
+  /** 从某篇文章去问：输入框里预填的开头，接着写自己的问题 */
+  askAboutPage: { zh: "关于「{title}」：", en: 'About "{title}": ', ja: "「{title}」について：" },
+  searchNoResults: { zh: "没有找到相关文章。", en: "No matching articles.", ja: "該当する記事が見つかりませんでした。" },
+  searchRetried: {
+    zh: "「{term}」没有结果，下面是「{q}」的结果。",
+    en: 'No results for "{term}". Showing results for "{q}".',
+    ja: "「{term}」の結果がないため、「{q}」の結果を表示しています。",
+  },
+  searchAskThis: { zh: "把这个问题带去问 Kumi →", en: "Ask Kumi this question →", ja: "この質問を Kumi に聞く →" },
   reportIssue: { zh: "报告问题", en: "Report a problem", ja: "問題を報告" },
   markdown: { zh: "Markdown 版", en: "Markdown version", ja: "Markdown 版" },
   heroTitle: {
@@ -39,4 +48,4 @@ const UI = {
 } as const;
 
 export type UiKey = keyof typeof UI;
-export const ui = (lang: Lang, key: UiKey): string => UI[key][lang];
+export const ui = (lang: Lang, key: UiKey, vars: Record<string, string> = {}): string => UI[key][lang].replace(/\{(\w+)\}/g, (m, k: string) => vars[k] ?? m);

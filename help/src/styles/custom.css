@@ -47,3 +47,24 @@
 :root[data-theme="light"] .sl-markdown-content blockquote {
   color: var(--sl-color-gray-1);
 }
+
+/* 搜索没有结果时的提示条（src/components/HeaderActions.astro 的脚本插进搜索框） */
+.kumi-search-ask {
+  margin-top: 1rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--sl-color-gray-5);
+  border-radius: 0.5rem;
+  font-size: var(--sl-text-sm);
+}
+.kumi-search-ask p {
+  margin: 0 0 0.25rem;
+  color: var(--sl-color-gray-2);
+}
+.kumi-search-ask a {
+  font-weight: 600;
+  color: var(--sl-color-text-accent);
+  text-decoration: none;
+}
+.kumi-search-ask a:hover {
+  text-decoration: underline;
+}

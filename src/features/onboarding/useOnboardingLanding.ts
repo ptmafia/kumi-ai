@@ -10,6 +10,11 @@ import { loadOnboarding } from "./OnboardingContext";
 
 const asked = new Map<string, "stay">();
 
+/** 带着问题来的（#/?ask=，帮助站「问 Kumi」）：这次打开不自动换到「开始使用 Kumi」，先让人把问题问了；下次打开页面照常 */
+export function skipOnboardingLanding(workspaceId: string): void {
+  asked.set(workspaceId, "stay");
+}
+
 export function useOnboardingLanding(workspaceId: string, onCreated: () => void): "checking" | "stay" {
   const [status, setStatus] = useState<"checking" | "stay">(asked.has(workspaceId) ? "stay" : "checking");
   useEffect(() => {

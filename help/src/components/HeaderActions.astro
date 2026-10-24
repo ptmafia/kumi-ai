@@ -1,15 +1,100 @@
 ---
-// 页头右侧：「问 Kumi」——打开产品首页，在输入框里直接问（帮助站不另做问答机器人，复用 Kumi 本身）。
+// 页头右侧：「问 Kumi」——打开产品首页，问题预填进输入框（#/?ask=，不自动发送；帮助站不另做问答机器人，复用 Kumi 本身）。
+// 文章页带上这篇的标题；在搜索框里搜过、关掉搜索框之后带上搜索词。
+// 搜索没有结果时（每页都有搜索框，所以脚本放在这里）：去掉常见虚词再搜一次，并给「把这个问题带去问 Kumi」。
+import { askHref } from "../ask.mjs";
 import { KUMI_APP_URL } from "../config.mjs";
 import { langOf, ui } from "../ui";
 
-const lang = langOf(Astro.locals.starlightRoute.locale);
+const route = Astro.locals.starlightRoute;
+const lang = langOf(route.locale);
+const article = route.entry.id !== "404" && route.entry.id.includes("/");
+const href = askHref(KUMI_APP_URL, article ? ui(lang, "askAboutPage", { title: route.entry.data.title }) : "");
+const texts = JSON.stringify({ none: ui(lang, "searchNoResults"), retried: ui(lang, "searchRetried"), ask: ui(lang, "searchAskThis") });
 ---
 
-<a class="ask-kumi" href={`${KUMI_APP_URL}/#/`} target="_blank" rel="noopener" title={ui(lang, "askKumiTitle")} data-ask-kumi>
+<a class="ask-kumi" href={href} target="_blank" rel="noopener" title={ui(lang, "askKumiTitle")} data-ask-kumi data-app-url={KUMI_APP_URL} data-texts={texts}>
   <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
   <span>{ui(lang, "askKumi")}</span>
 </a>
+
+<script>
+  import { askHref, stripFillers } from "../ask.mjs";
+
+  const btn = document.querySelector<HTMLAnchorElement>("a[data-ask-kumi]");
+  const site = document.querySelector("site-search");
+  const container = site?.querySelector(".search-container");
+  if (btn && site && container) {
+    const appUrl = btn.dataset.appUrl ?? "";
+    const texts = JSON.parse(btn.dataset.texts ?? "{}") as { none: string; retried: string; ask: string };
+    const fill = (s: string, vars: Record<string, string>) => s.replace(/\{(\w+)\}/g, (m, k: string) => vars[k] ?? m);
+
+    // 无结果时的提示条：放在 Pagefind 的结果下面（没结果时就紧跟在「没有结果」那句后面）
+    const box = document.createElement("div");
+    box.className = "kumi-search-ask";
+    box.hidden = true;
+    box.setAttribute("role", "status");
+    const note = document.createElement("p");
+    const link = document.createElement("a");
+    link.target = "_blank";
+    link.rel = "noopener";
+    link.textContent = texts.ask;
+    box.append(note, link);
+    container.append(box);
+
+    type Pagefind = { search: (q: string) => Promise<{ results: unknown[] } | null> };
+    let pagefind: Promise<Pagefind> | null = null;
+    const PAGEFIND = "/pagefind/pagefind.js";
+    const load = () => (pagefind ??= import(/* @vite-ignore */ PAGEFIND) as Promise<Pagefind>);
+    const count = async (q: string) => (await (await load()).search(q))?.results.length ?? 0;
+
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let seq = 0;
+    let ownInput = false;
+    let lastTerm = "";
+    const check = async (input: HTMLInputElement, term: string) => {
+      const id = ++seq;
+      if (!term) {
+        box.hidden = true;
+        return;
+      }
+      if ((await count(term)) > 0 || id !== seq) {
+        if (id === seq) box.hidden = true;
+        return;
+      }
+      // 原词没有结果：去掉常见虚词再搜；有结果就把搜索框换成新词（Pagefind 界面跟着重搜），并说明换过
+      const q = stripFillers(term);
+      const retried = q && q !== term && (await count(q)) > 0;
+      if (id !== seq) return;
+      if (retried) {
+        ownInput = true;
+        input.value = q;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      note.textContent = retried ? fill(texts.retried, { term, q }) : texts.none;
+      link.href = askHref(appUrl, term);
+      box.hidden = false;
+    };
+    container.addEventListener("input", (e) => {
+      const input = e.target as HTMLInputElement;
+      if (!input.matches?.(".pagefind-ui__search-input")) return;
+      // 自己把搜索框换成去掉虚词的词：不再当作新的搜索（提示条留着，问 Kumi 仍带原问题）
+      if (ownInput) {
+        ownInput = false;
+        return;
+      }
+      const term = input.value.trim();
+      lastTerm = term;
+      clearTimeout(timer);
+      if (!term) box.hidden = true;
+      timer = setTimeout(() => void check(input, term).catch(() => {}), 400);
+    });
+    // 关掉搜索框后：页头的「问 Kumi」带上刚才的搜索词
+    site.querySelector("dialog")?.addEventListener("close", () => {
+      if (lastTerm) btn.href = askHref(appUrl, lastTerm);
+    });
+  }
+</script>
 
 <style>
   .ask-kumi {

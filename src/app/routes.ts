@@ -39,7 +39,8 @@ export const APP_SETTINGS_SECTIONS = ["sharing", "versions", "permissions"] as c
 export type AppSettingsSection = (typeof APP_SETTINGS_SECTIONS)[number];
 
 export type Route =
-  | { name: "home"; agentId?: string }
+  /** ask：带着问题打开首页（帮助站「问 Kumi」#/?ask=<问题>）——预填进输入框，不自动发送（src/app/AskPrefillRedirect.tsx） */
+  | { name: "home"; agentId?: string; ask?: string }
   | { name: "chat"; sessionId: string }
   /** q：搜索词；kind：类型筛选（⌘K「查看全部」带过来） */
   | { name: "sessions"; q?: string; kind?: SessionPageKind }
@@ -101,6 +102,25 @@ export type Route =
 
 const HOME: Route = { name: "home" };
 
+/** #/?ask= 的问题最长多少个字符（按字符算，不把表情截成半个） */
+export const ASK_MAX_LENGTH = 500;
+
+/**
+ * 外部带进来的问题（帮助站「问 Kumi」）只当一段文字：去掉控制字符（保留换行、制表）和双向覆盖字符，统一换行，
+ * 去首尾空白，超长截断；空了就当没有。它只会进输入框（React 受控 textarea，按文字转义），不发送、不当地址用。
+ */
+export function cleanAsk(raw: string | null | undefined): string | undefined {
+  if (!raw) return undefined;
+  const text = raw
+    .replace(/\r\n?/g, "\n")
+    // eslint-disable-next-line no-control-regex -- 就是要去掉控制字符
+    .replace(/[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, "")
+    .trim();
+  if (!text) return undefined;
+  const chars = Array.from(text);
+  return chars.length > ASK_MAX_LENGTH ? chars.slice(0, ASK_MAX_LENGTH).join("").trim() : text;
+}
+
 /** 「Kumi 助手 → 质量」：页签（缺省质量概览）与评估对象（?agent=，缺省 Kumi） */
 function qualityRoute(tab: string | undefined, query: string): Route {
   const agentId = new URLSearchParams(query).get("agent");
@@ -123,8 +143,13 @@ function decode(s: string): string {
 export function toHash(r: Route): string {
   const e = encodeURIComponent;
   switch (r.name) {
-    case "home":
-      return r.agentId ? `#/?agent=${e(r.agentId)}` : "#/";
+    case "home": {
+      const p = new URLSearchParams();
+      if (r.agentId) p.set("agent", r.agentId);
+      if (r.ask) p.set("ask", r.ask);
+      const qs = p.toString().replace(/\+/g, "%20");
+      return qs ? `#/?${qs}` : "#/";
+    }
     case "chat":
       return `#/c/${e(r.sessionId)}`;
     case "sessions": {
@@ -253,8 +278,10 @@ function parse(raw: string): Route {
   const seg = path.split("/").filter(Boolean).map(decode);
   switch (seg[0]) {
     case undefined: {
-      const agentId = new URLSearchParams(query).get("agent");
-      return agentId ? { name: "home", agentId } : HOME;
+      const p = new URLSearchParams(query);
+      const agentId = p.get("agent");
+      const ask = cleanAsk(p.get("ask"));
+      return agentId || ask ? { name: "home", ...(agentId ? { agentId } : {}), ...(ask ? { ask } : {}) } : HOME;
     }
     case "c":
       return seg[1] ? { name: "chat", sessionId: seg[1] } : HOME;

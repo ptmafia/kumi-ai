@@ -78,7 +78,8 @@ const MCP_PROMPT =
 const SKILL_PROMPT =
   "帮团队把一套做法写成技能（SKILL.md），之后 Kumi 和 Agent 都能按它做。\n" +
   "- 按内置技能 skill-creator 做：先问清这套做法用在什么场合、步骤与注意事项，再起草技能，用 create_skill 保存（要用户确认）。\n" +
-  "- 技能里写清楚什么时候用、怎么做、输出什么；不要写密钥。";
+  "- 技能里写清楚什么时候用、怎么做、输出什么；不要写密钥。\n" +
+  "- 安装 / 导入现成技能（安装命令、技能包）：在沙箱里装好（装到哪都行，记下目录的绝对路径），直接 create_skill(source_dir=那个目录) 保存，同名已存在就加 replace_existing=true；不用重写 SKILL.md、不用挪脚本（脚本在哪一层都能用 run_skill_script 跑）。脚本要的 Key 写进 SKILL.md 的 metadata.env，值让用户点回答下面的「填写」，不要在对话里要。";
 
 // i18n-ignore：同上
 const AGENT_PROMPT =
@@ -635,7 +636,7 @@ export const START_BUILD_DESCRIPTION =
   "integration = 把广告、电商、分析平台的数据接进来做数据源（Shopify、Meta 广告、Google Ads、GA4、TikTok / 抖音、LINE 広告：「接一下 Shopify」「Pull in our Google Ads data」）；" +
   "mcp = 让 Kumi 在对话里用外部工具或文档服务（Notion、飞书文档、Slack、HubSpot、Backlog：「连上我们的 Notion」「Hook up our Notion」「Notion を接続して」），即使已有同名系统集成也是 mcp；" +
   "ontology = 新建或完善本体、类型、分组、口径（「帮我搭个本体」「让 Kumi 懂我们的活动怎么分组」）；任何语言里的「场景」（scenario、escenario、시나리오……）都是场景本体，建一个每天看数的场景也是 ontology，不是应用、自动化或接入数据；" +
-  "skill = 把一套步骤 / 做法存下来以后照做（「把复盘做法存成技能」「From now on always do it this way」）；" +
+  "skill = 把一套步骤 / 做法存下来以后照做（「把复盘做法存成技能」「From now on always do it this way」），也包括安装 / 导入现成的技能（给了安装命令或技能包：「装一下 mii 技能」）——在沙箱里装好不等于 Kumi 能用，要进 skill 存成工作空间技能；" +
   "agent = 新建或修改一个专用 Agent / 智能体 / 助手，以后 @ 它、让 Kumi 交给它（「帮我建一个 Agent，专门分析客户行为」「Create an agent for weekly ad reports」「エージェントを作って」），用户说 Agent 就进 agent，不要改成应用或技能。" +
   "只表达愿望、没说要做什么时先用 ask_user 问一次（选项写这几种搭建的名字）；问概念、问数、用已经接好的东西、写文案、出一张图都不调它。";
 

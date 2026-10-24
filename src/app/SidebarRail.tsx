@@ -141,7 +141,7 @@ export function SidebarRail({
       {unread > 0 ? (
         <RailButton
           label={t("{n} 个新结果", { n: unread })}
-          caption={t("rail::对话")}
+          caption={t("rail::会话")}
           onClick={() => {
             const s = nextUnreadSession(data, currentSessionId);
             go(s ? { name: "chat", sessionId: s.id } : { name: "sessions" });
@@ -151,7 +151,7 @@ export function SidebarRail({
           <span aria-hidden data-rail-unread className="absolute top-1 right-3 size-2 rounded-full bg-accent-ink" />
         </RailButton>
       ) : (
-        <RailButton label={t("全部会话")} caption={t("rail::对话")} active={route.name === "sessions"} onClick={() => go({ name: "sessions" })}>
+        <RailButton label={t("全部会话")} caption={t("rail::会话")} active={route.name === "sessions"} onClick={() => go({ name: "sessions" })}>
           <MessagesSquare />
         </RailButton>
       )}

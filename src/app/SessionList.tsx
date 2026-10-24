@@ -45,7 +45,7 @@ export function SessionList({
     <div ref={roving.container} className="flex flex-col gap-px">
       {/* 标题行「对话 · 全部 ›」：会话全部归档、分组为空时也不能消失；吸在滚动区顶部（侧栏 RecentArea），会话行从它下面经过 */}
       <div data-slot="recent-head" className="sticky top-0 z-10 flex h-8 items-end bg-surface-2 px-2.5 pb-1 text-micro text-ink-3">
-        {t("nav::对话")}
+        {t("nav::会话")}
         {/* 整个页头高度（32px）都是按钮：文字小，命中区不能跟着小（界面扫描 I7）；读屏念「全部会话」 */}
         <button
           type="button"

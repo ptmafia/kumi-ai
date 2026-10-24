@@ -29,6 +29,7 @@ import {
   MessageSquareText,
   MessagesSquare,
   PanelsTopLeft,
+  PanelLeftDashed,
   Presentation,
   Network,
   Server,
@@ -59,6 +60,7 @@ export const KIND_ICON: Record<AssetKind, LucideIcon> = {
   review: ClipboardCheck,
   ontology: Network,
   automation: AlarmClock,
+  ui_config: PanelLeftDashed,
 };
 
 export type FileIconKind = "archive" | "pdf" | "document" | "spreadsheet" | "presentation" | "image" | "code" | "audio" | "video" | "text" | "generic";

@@ -8,6 +8,7 @@
  * 交给 reducer 判断是否过期；订阅的依赖数组包含 epoch，所以"重新连接"（重新 load() 触发 reset）
  * 即使 activeRun 没变也会重新以 after=0 订阅一次，回放期间的审批与流式文本才能被重建。
  */
+import { uiConfigApplied } from "@/features/ui-config/live";
 import { detailPath } from "./history";
 import type { AttachmentRef } from "../../../shared/attachments";
 import type { MentionRef } from "../../../shared/mention";
@@ -135,6 +136,7 @@ export function useRunStream(opts: { sessionId: string; onFinished: () => void; 
         }
         else if (fx?.type === "finished") cbs.current.onFinished();
         else if (fx?.type === "reviewUpdated") cbs.current.onReviewUpdated?.();
+        else if (fx?.type === "uiConfigUpdated") uiConfigApplied(fx.event, cbs.current.onArtifactCreated);
         // 搭建模式的标记（页头「正在搭建本体 · 第 N/5 步」）：回放时也按顺序应用，最后一条就是现在的状态
         if (e.type === "build_mode") cbs.current.onBuild?.((e.data as { build?: Session["build"] } | null)?.build ?? null);
       } catch (err) {

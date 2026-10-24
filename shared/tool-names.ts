@@ -77,6 +77,8 @@ export const BUILTIN_TOOL_NAMES: ReadonlySet<string> = new Set([
   "list_rules",
   "create_automation",
   "update_automation",
+  // 改界面（server/ui-config/tool.ts）
+  "update_ui_config",
   "enable_ontology_action",
   "create_scenario",
   "start_review",

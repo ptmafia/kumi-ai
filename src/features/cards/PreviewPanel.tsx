@@ -26,6 +26,8 @@ import type { RulePreviewData } from "../../../shared/ontology/rules";
 import type { OntologyChangesData } from "../../../shared/ontology/changes";
 import { AutomationCardView } from "./bodies/AutomationCard";
 import type { AutomationCardData } from "../../../shared/automations";
+import { UiConfigCardView } from "@/features/ui-config/UiConfigCard";
+import type { UiConfigCardData } from "../../../shared/ui-config.ts";
 
 /** 影响面的一项：数量、金额、比例、时间按界面语言格式化；查数失败写「没能取到」 */
 function impactText(i: PreviewView["impact"][number]): string {
@@ -68,6 +70,8 @@ export function PreviewPanel(p: { preview: PreviewView; args: Record<string, unk
   if (p.preview.component === "ontology_publish") return <OntologyPublishPreview data={p.preview.data as unknown as OntologyPublishPreviewData} />;
   // 按时间的自动化（create_automation / update_automation）：时间、每次做什么、发给谁、会不会改投放；修改时名字、要求、时刻、存资产库可改
   if (p.preview.component === "automation") return <AutomationCardView data={p.preview.data as unknown as AutomationCardData} args={p.args} editing={p.editing} onArgs={p.onArgs} />;
+  // 修改界面（update_ui_config）：侧栏 / 首页「今天」的迷你前后对比（src/features/ui-config/UiConfigCard.tsx）
+  if (p.preview.component === "ui_config") return <UiConfigCardView data={p.preview.data as unknown as UiConfigCardData} />;
   return <ChannelPreview {...p} preview={p.preview as PreviewView & { component: PreviewComponent }} />;
 }
 

@@ -23,6 +23,7 @@ import { CreateAppDialog } from "../apps/CreateAppDialog";
 import { TableGrid } from "./TableGrid";
 import type { TableMeta } from "./tableModel";
 import { t } from "@/lib/i18n";
+import { UiConfigAssetView } from "../ui-config/UiConfigAssetView";
 
 const ARTIFACT_KINDS = new Set(["page", "file", "app"]);
 type Detail = { asset: LibraryItem; data: any; ancestors: { id: string; name: string }[] };
@@ -157,6 +158,9 @@ export function OtherAssetPage({ assetId, data: boot, refresh }: { assetId: stri
               <MarkdownBody markdown={String(data?.content ?? "")} />
             )}
           </article>
+        ) : asset.kind === "ui_config" ? (
+          // 界面配置资产：版本、对比、回退、恢复默认、用这份界面、内容表单（src/features/ui-config/UiConfigAssetView.tsx）
+          <UiConfigAssetView assetId={asset.id} onChanged={() => void refresh().catch(() => {})} />
         ) : asset.kind === "template" ? (
           <TemplateBody data={data} canUse={canEditRole(boot.workspace.role)} onUse={() => setUsingTemplate(true)} />
         ) : (

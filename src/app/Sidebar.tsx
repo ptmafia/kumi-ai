@@ -18,6 +18,9 @@ import { nextPendingSession, pendingApprovalCount } from "./sessions";
 import { NotificationBell } from "./NotificationsPopover";
 import type { Route } from "./routes";
 import { t } from "@/lib/i18n";
+import { AppIcon } from "@/features/apps/AppIcon";
+import { promotedActive, promotedItems, promotedRoute, type PromotedItem } from "@/features/ui-config/model";
+import { useIsNew } from "@/features/ui-config/live";
 
 function NavItem({
   active,
@@ -26,8 +29,9 @@ function NavItem({
   badge,
   badgeTone = "accent",
   hint,
+  count,
   ...rest
-}: { active: boolean; icon: ReactNode; children: ReactNode; badge?: string; badgeTone?: "accent" | "warn"; hint?: string } & Omit<ComponentProps<"button">, "children">) {
+}: { active: boolean; icon: ReactNode; children: ReactNode; badge?: string; badgeTone?: "accent" | "warn"; hint?: string; /** 灰色的数量（不是待办角标），例如提到侧栏的「自动化」 */ count?: number } & Omit<ComponentProps<"button">, "children">) {
   return (
     <button
       type="button"
@@ -47,6 +51,7 @@ function NavItem({
           {hint}
         </kbd>
       )}
+      {!!count && <span className="text-caption text-ink-4 tabular-nums">{count}</span>}
       {badge && (
         <span
           className={cn(
@@ -87,6 +92,7 @@ export function Sidebar({
   // 计数只在需要你处理时出现：等你处理的确认与提问数
   const pending = pendingApprovalCount(data.activeSessions);
   const canStart = canRun(data.workspace.role);
+  const promoted = promotedItems(data);
   return (
     <aside className="flex h-full w-[252px] shrink-0 flex-col gap-px bg-surface-2 px-2.5 pt-2.5 pb-2">
       <div className="flex items-center gap-2 px-1.5 pt-1 pb-2.5">
@@ -136,6 +142,11 @@ export function Sidebar({
         </NavItem>
       )}
 
+      {/* 界面配置资产（src/features/ui-config）：从「工作空间」菜单提到侧栏的入口与应用，按配置的顺序；没有配置时没有这一组（方案 D 原样） */}
+      {promoted.map((item) => (
+        <PromotedNavItem key={item.id} item={item} route={route} />
+      ))}
+
       {/* 其余高度全给对话列表 */}
       <RecentArea>
         <SessionList data={data} route={route} refresh={refresh} />
@@ -150,6 +161,23 @@ export function Sidebar({
         <AccountMenu data={data} refresh={refresh} onSignedOut={onSignedOut} />
       </div>
     </aside>
+  );
+}
+
+/** 提到侧栏的一项：点了去那一页；刚加上 / 刚挪过时短暂高亮（data-ui-new） */
+function PromotedNavItem({ item, route }: { item: PromotedItem; route: Route }) {
+  const isNew = useIsNew(item.id);
+  return (
+    <NavItem
+      active={promotedActive(item, route)}
+      data-promoted={item.id}
+      data-ui-new={isNew ? "" : undefined}
+      icon={item.kind === "nav" ? <item.nav.icon /> : <AppIcon name={item.name} iconUrl={item.iconUrl} />}
+      count={item.kind === "nav" ? item.count : undefined}
+      onClick={() => go(promotedRoute(item))}
+    >
+      {item.kind === "nav" ? item.nav.label : item.name}
+    </NavItem>
   );
 }
 

@@ -35,7 +35,7 @@ function withArea(c: UiConfig, area: UiArea, ids: string[]): UiConfig {
  *   - 别人分享给我的个人界面：顶部「用这份界面」（先看和我现在的对比再确认）。
  * 改完都有「撤回」；改动当场生效（侧栏、首页），新加的短暂高亮。
  */
-export function UiConfigAssetView({ assetId, ui, onChanged }: { assetId: string; ui: UiState | undefined; onChanged: () => void }) {
+export function UiConfigAssetView({ assetId, onChanged }: { assetId: string; onChanged: () => void }) {
   const [state, setState] = useState<Load>({ status: "loading" });
   const [tab, setTab] = useState("versions");
   const [comparing, setComparing] = useState<number | null>(null);
@@ -89,7 +89,7 @@ export function UiConfigAssetView({ assetId, ui, onChanged }: { assetId: string;
   const revert = (version: number) => run(async () => after(await post<UiState>(`/ui-config/assets/${encodeURIComponent(assetId)}/revert`, { version }), t("ui::已回退到 v{n}", { n: version })));
   const reset = () => run(async () => after(await post<UiState>("/ui-config/reset", {}), t("ui::已恢复团队默认界面")));
 
-  const canReset = v.mine && !!ui?.personal.customized;
+  const canReset = v.mine && v.customized;
   return (
     <div data-ui-config-asset={v.scope} className="mx-auto flex max-w-[760px] flex-col gap-4">
       <p className="m-0 text-ui text-ink-2">

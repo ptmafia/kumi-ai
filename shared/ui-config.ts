@@ -320,6 +320,8 @@ export type UiAssetView = {
   mineNow: UiConfig;
   /** 表单「添加」里能放进侧栏的应用（当前用户装了、打得开的） */
   apps: { ref: string; name: string }[];
+  /** 个人界面和现在的团队默认不一样（「恢复默认」才有用） */
+  customized: boolean;
   /** 当前版本是什么时候、谁改的 */
   updatedAt: number;
   updatedByName: string;

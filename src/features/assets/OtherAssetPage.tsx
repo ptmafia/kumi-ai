@@ -160,7 +160,7 @@ export function OtherAssetPage({ assetId, data: boot, refresh }: { assetId: stri
           </article>
         ) : asset.kind === "ui_config" ? (
           // 界面配置资产：版本、对比、回退、恢复默认、用这份界面、内容表单（src/features/ui-config/UiConfigAssetView.tsx）
-          <UiConfigAssetView assetId={asset.id} ui={boot.ui} onChanged={() => void refresh().catch(() => {})} />
+          <UiConfigAssetView assetId={asset.id} onChanged={() => void refresh().catch(() => {})} />
         ) : asset.kind === "template" ? (
           <TemplateBody data={data} canUse={canEditRole(boot.workspace.role)} onUse={() => setUsingTemplate(true)} />
         ) : (

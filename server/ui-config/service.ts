@@ -334,6 +334,7 @@ export async function uiAssetView(ctx: Context, assetId: string): Promise<UiAsse
     }),
     mineNow: me.config,
     apps,
+    customized: scope === "me" && !sameUiConfig(shape(layer.data), base),
     updatedAt: layer.updatedAt,
     updatedByName: await userName(layer.updatedBy),
   };

@@ -9,6 +9,7 @@ import {
   ignoredSignature,
   parseUiConfig,
   parseUiPatch,
+  todayBySections,
   productDefaultUiConfig,
   UiConfigError,
   UI_PROMOTED_MAX,
@@ -106,6 +107,28 @@ test("合并：团队默认更新后个人补丁照样叠上去；引用的项�
     ["remove:anomaly"],
   );
   assert.equal(ignoredSignature(r3.ignored), ignoredSignature([...r3.ignored].reverse()));
+});
+
+test("首页「今天」：按板块顺序排（同一板块保持重要性顺序）；没改过时照旧按重要性；不显示的板块拿掉", () => {
+  const items = [
+    { kind: "anomaly", key: "a1" },
+    { kind: "goal", key: "g1" },
+    { kind: "pending", key: "p1" },
+    { kind: "anomaly", key: "a2" },
+  ] as const;
+  assert.deepEqual(
+    todayBySections([...items], productDefaultUiConfig()).map((x) => x.key),
+    ["a1", "g1", "p1", "a2"],
+    "产品默认：原样（重要性）",
+  );
+  assert.deepEqual(
+    todayBySections([...items], cfg([], ["pending", "anomaly", "goal"])).map((x) => x.key),
+    ["p1", "a1", "a2", "g1"],
+  );
+  assert.deepEqual(
+    todayBySections([...items], cfg([], ["goal"])).map((x) => x.key),
+    ["g1"],
+  );
 });
 
 test("前后对比：新增绿、移动蓝、去掉红；没变的 same", () => {

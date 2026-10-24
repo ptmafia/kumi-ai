@@ -100,7 +100,7 @@ test("应用页没有 Kumi 的外框条：只有等你确认的操作时，应�
   assert.match(html, /允许执行/);
   assert.match(html, /拒绝/);
   assert.equal(renderToStaticMarkup(h(AppApprovalsBar, { approvals: [], onDecide: () => {} } as any)), "");
-  for (const gone of ["固定到侧边栏", "仅自己可见", "应用操作", 'role="switch"']) assert.ok(!html.includes(gone), gone);
+  for (const gone of ["固定", "仅自己可见", "应用操作", 'role="switch"']) assert.ok(!html.includes(gone), gone);
 });
 
 test("商店应用卡片标出「商店」；探索页推荐分两块（商店 / 本空间分享）", async () => {

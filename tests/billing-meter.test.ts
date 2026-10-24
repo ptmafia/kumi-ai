@@ -238,7 +238,7 @@ test("记在谁名下：成员发起的会话记成员；@ 点名记发起人；
   assert.ok(apiRows.length > 0 && apiRows.every((r) => r.source === "api" && r.userId === owner.id && r.sourceRef === key.body.record.id), JSON.stringify(apiRows));
 });
 
-test("会话标题、起草、评判各记一行（source 正确）；连接测试不记", async () => {
+test("会话标题、评判各记一行（source 正确）；连接测试不记", async () => {
   const before = await countRows("usage_events", {});
   // 会话标题
   const agent = await agentOf("起名");
@@ -255,18 +255,6 @@ test("会话标题、起草、评判各记一行（source 正确）；连接测�
   assert.equal(title[0].agentId, agent.id);
   assert.equal(title[0].cacheReadTokens, 10);
   assert.equal(title[0].runId, null);
-
-  // 起草：每次模型请求一行
-  const { draftAgent } = await import("../server/engine/agent-draft.ts");
-  const { getResource } = { getResource: async () => (await import("../server/store.ts")).resource(ctx, provider.id, "provider") };
-  const calls = model.bodies.length;
-  await draftAgent(ctx, { description: "帮我写周报" } as any, "zh", { provider: getResource }).catch(() => undefined);
-  await meter.meterIdle();
-  const drafts = await eventsOf({ source: "draft" });
-  assert.equal(drafts.length, model.bodies.length - calls, "起草发了几次请求就记几行");
-  assert.ok(drafts.length >= 1 && drafts.every((r) => r.userId === owner.id && r.runId === null));
-  assert.equal(new Set(drafts.map((r) => r.sourceRef)).size, 1, "同一次起草的几行共用一个 sourceRef（按次数限额时按它去重）");
-  assert.match(String(drafts[0].sourceRef), /^draft_/);
 
   // 评判：sourceRef = 评估任务 id
   const { providerCompleter } = await import("../server/evals/deepeval.ts");

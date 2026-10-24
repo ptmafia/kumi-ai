@@ -138,7 +138,7 @@ export function abortRunCascade(runId: string): void {
  * `stop()` 紧接着就 `process.exit`。对一个**正在飞行中的工具调用**（HTTP 请求已
  * 发出、MCP 调用进行中），发个信号然后立刻强杀进程，结果和完全不发信号没有本质
  * 区别：lane 状态照样停在「调用已发出、无结果」，那次调用的外部结果就成了未知
- * （docs/harness-switch-known-limitations.md 的限制 A；下次启动会用 abort 落定
+ * （docs/archive/harness-switch-known-limitations.md 的限制 A；下次启动会用 abort 落定
  * 它、不重跑，但生效没有只能靠人核实）。
  *
  * 所以真正减少"结果未知"调用的是**等待**这一步，不是发信号那一步。

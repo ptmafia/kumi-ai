@@ -1,6 +1,6 @@
 /**
- * 本体接口（/api/ontology，计划 M1-4 / M1-5）。M1-4 段：总览、场景、定义（草稿 / 导入导出 / 发布 / 回滚 / 版本）。
- * M1-5 段（对象与关系）追加在文件后面，各写各的段落。:id 是本体资产 id（ontology_…）或别名 core。
+ * 本体接口（/api/ontology）：总览、场景、定义（草稿 / 导入导出 / 发布 / 回滚 / 版本）、变更与评审、检查变化、基准问题、
+ * 上传导入、试算与实时查询，对象与关系转给 object-routes.ts。:id 是本体资产 id（ontology_…）或别名 core。
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
@@ -18,7 +18,7 @@ import { handleDriftApi } from "./drift-routes.ts";
 import { handleChangesApi } from "./change-review.ts";
 import { handleCompareApi, scheduleCompareQuietly } from "./compare.ts";
 import { aliasesOf, removeAlias, usageStatus } from "./gaps.ts";
-// 本体动作的主管评审：注册评审单关闭钩子（P1 N4）
+// 本体动作的主管评审：注册评审单关闭钩子
 import "./action-review.ts";
 
 type Helpers = { send: (res: ServerResponse, data: unknown, status?: number) => void; json: (req: IncomingMessage, max?: number) => Promise<any> };
@@ -41,7 +41,7 @@ const settingsPatch = z
 export async function handleOntologyApi(req: IncomingMessage, res: ServerResponse, ctx: Context, parts: string[], method: string, url: URL, h: Helpers): Promise<boolean> {
   const locale = requestLocale(req);
 
-  // ── M1-4：总览与场景 ──
+  // ── 总览与场景 ──
   if (parts.length === 1 && method === "GET") {
     h.send(res, await listOntologies(ctx, locale));
     return true;
@@ -59,7 +59,7 @@ export async function handleOntologyApi(req: IncomingMessage, res: ServerRespons
     return true;
   }
 
-  // ── P1 N6：撤回一次自动执行（为反向动作准备一张确认卡，返回会话；不直接执行） ──
+  // ── 撤回一次自动执行（为反向动作准备一张确认卡，返回会话；不直接执行） ──
   if (parts[1] === "rules" && parts[3] === "undo" && parts.length === 4 && method === "POST") {
     requireInteractive(ctx);
     const b = parse(z.object({ runId: z.string().min(1).max(64), objectId: z.string().min(1).max(64) }).strict(), await h.json(req, 2000));
@@ -68,7 +68,7 @@ export async function handleOntologyApi(req: IncomingMessage, res: ServerRespons
     return true;
   }
 
-  // ── P1 N7：自动规则的抽屉、开关、静默、改数字、删除、复制、接管、续期、运行记录（server/ontology/rule-routes.ts） ──
+  // ── 自动规则的抽屉、开关、静默、改数字、删除、复制、接管、续期、运行记录（server/ontology/rule-routes.ts） ──
   if ((parts[1] === "rules" || parts[2] === "rules") && (await (await import("./rule-routes.ts")).handleRulesApi(req, res, ctx, parts, method, locale, h))) return true;
 
   // ── 先答后建：接好平台就按数据包的默认口径生成公共本体并给第一个数（server/ontology/default-core.ts） ──
@@ -90,7 +90,7 @@ export async function handleOntologyApi(req: IncomingMessage, res: ServerRespons
     return true;
   }
 
-  // ── M2-8：营销起步模板与一键起步、从标准动作结果里选设置、数据接入清单（server/ontology/templates/apply.ts） ──
+  // ── 营销起步模板与一键起步、从标准动作结果里选设置、数据接入清单（server/ontology/templates/apply.ts） ──
   if (parts[1] === "templates" && parts.length === 2 && method === "GET") {
     h.send(res, await templatesOverview(ctx, locale));
     return true;
@@ -117,7 +117,7 @@ export async function handleOntologyApi(req: IncomingMessage, res: ServerRespons
     return true;
   }
 
-  // ── P1 E1：对象别名（对象抽屉「同义词」；删 = 撤销自动加的别名，30 天内不再自动加） ──
+  // ── 对象别名（对象抽屉「同义词」；删 = 撤销自动加的别名，30 天内不再自动加） ──
   if (parts[1] === "aliases" && parts.length === 2 && method === "GET") {
     const oid = url.searchParams.get("object") ?? "";
     if (!oid || oid.length > 64) fail(400, "要给出对象（object）");
@@ -130,7 +130,7 @@ export async function handleOntologyApi(req: IncomingMessage, res: ServerRespons
     return true;
   }
 
-  // ── M1-4：一个本体的定义 ──
+  // ── 一个本体的定义 ──
   if (isOntologyRef(parts[1])) {
     const ref = parts[1];
     if (parts.length === 2 && method === "GET") {
@@ -150,7 +150,7 @@ export async function handleOntologyApi(req: IncomingMessage, res: ServerRespons
     if (parts[2] === "draft" && parts.length === 3 && method === "PUT") {
       const b = parse(z.object({ changes: z.array(z.unknown()).max(2000).optional(), definition: z.unknown().optional(), expectedDraftHash: z.string().min(1).max(64) }), await h.json(req, DEF_BODY_MAX));
       const { asset, changes } = await saveDraft(ctx, ref, b);
-      // 口径 / 动作改动：后台排一次变更前后（P1 E2）
+      // 口径 / 动作改动：后台排一次变更前后
       await scheduleCompareQuietly(ctx, asset.id);
       h.send(res, { ...(await presentOntology(ctx, asset)), changes });
       return true;
@@ -187,18 +187,18 @@ export async function handleOntologyApi(req: IncomingMessage, res: ServerRespons
       h.send(res, await versions(ctx, ref));
       return true;
     }
-    // ── M2-5：本体变更清单、评审、直接通过 / 退回、撤回（server/ontology/change-review.ts） ──
+    // ── 本体变更清单、评审、直接通过 / 退回、撤回（server/ontology/change-review.ts） ──
     if (await handleChangesApi(req, res, ctx, parts, method, h)) return true;
-    // ── P1 E2：变更前后（server/ontology/compare.ts） ──
+    // ── 变更前后（server/ontology/compare.ts） ──
     if (await handleCompareApi(req, res, ctx, parts, method, h)) return true;
-    // ── P1 E1：最近一次改进建议处理的结果（公共本体、场景都有；公共本体的同时并进 /drift） ──
+    // ── 最近一次改进建议处理的结果（公共本体、场景都有；公共本体的同时并进 /drift） ──
     if (parts[2] === "usage" && parts.length === 3 && method === "GET") {
       h.send(res, await usageStatus(ctx, ref));
       return true;
     }
-    // ── M2-7：检查变化、自动应用撤销、分组规则（server/ontology/drift-routes.ts） ──
+    // ── 检查变化、自动应用撤销、分组规则（server/ontology/drift-routes.ts） ──
     if (await handleDriftApi(req, res, ctx, parts, method, h)) return true;
-    // ── M2-6：基准问题（server/ontology/benchmark.ts） ──
+    // ── 基准问题（server/ontology/benchmark.ts） ──
     if (parts[2] === "benchmark" && parts.length === 3 && method === "GET") {
       h.send(res, await benchmarkStatus(ctx, ref, { draft: url.searchParams.get("draft") === "1" }));
       return true;
@@ -215,15 +215,15 @@ export async function handleOntologyApi(req: IncomingMessage, res: ServerRespons
     }
   }
 
-  // ── M2-10：上传文件导入与个人信息同意（server/ontology/import-routes.ts） ──
+  // ── 上传文件导入与个人信息同意（server/ontology/import-routes.ts） ──
   if ((parts[1] === "imports" || parts[1] === "consents") && (await handleOntologyImportApi(req, res, ctx, parts, method, url, h))) return true;
 
-  // ── M1-10：指标试算、实时查询、对象的关系与违反、验证规则的违反数（在 M1-5 之前：它们的路径更具体） ──
+  // ── 指标试算、实时查询、对象的关系与违反、验证规则的违反数（在对象与关系之前：它们的路径更具体） ──
   if (["metrics", "live", "objects", "same-name"].includes(parts[1]) || isOntologyRef(parts[1])) {
     if (await handleOntologyUiApi(req, res, ctx, parts, method, url, h)) return true;
   }
 
-  // ── M1-5：对象与关系（在这里往下追加） ──
+  // ── 对象与关系 ──
   if ((parts[1] === "objects" || parts[1] === "links") && (await handleOntologyObjectsApi(req, res, ctx, parts, method, url, h))) return true;
 
   return false;

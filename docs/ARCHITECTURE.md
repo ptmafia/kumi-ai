@@ -181,18 +181,9 @@ OAuth（`server/oauth.ts`）：`KumiOAuthProvider` 实现 pi-mcp 的 `OAuthClien
 - **新空间只读沿用模型**（`server/provider-inherit.ts`）：平台没有托管的「Kumi 模型」时，`POST /workspaces` 建好空间后自动放一条 `protocol = "inherit"` 的只读引用，指向创建者**自己是所有者**的另一个空间正在用的默认模型。新空间库里只有来源空间 id、来源连接 id 与授权人，**没有 Key**；`resourceSecret` 用到时按来源现取，界面出口只给 `{ protocol: "inherit", model: "", inherited: { workspaceName, available } }`。每次用都重新核对：授权人仍是两边的所有者、来源连接还在且是自带 Key 的普通连接；模型锁定为来源连接的模型（`lockedModelId`）；任何一条不满足就不可用（不悄悄换别的连接）。通用接口不能新建、修改、复制这种连接，只能删除。审计：新空间 `provider.inherit`、来源空间 `provider.inherited_by`。
 - **「Kumi 还没有可用的模型」**（`NoModelBanner`）：bootstrap 的 `assistant.demoModel` 由 `kumiUsesDemoModel` 算（与 `resolveKumiConfig` 共用 `kumiModelChoice`）。首页与 Kumi 会话的输入框上方显示一个下一步：所有者自己管着的别的空间有在用的模型时（`assistant.inheritFrom`）一键「用「X」在用的模型」（`POST /providers/inherit`），否则「接上模型」，其他角色写请所有者接上。没有模型时 Kumi 的演示回复不调工具、不出示例数据（`server/demo.ts` `NO_MODEL`，门槛 `tests/gate-demo-mode.test.ts`）。
 
-## 新建 Agent 与起草
+## 新建 Agent
 
 [设计](superpowers/specs/2026-10-09-agent-create-design.md)。没有表单式新建页：「连接与能力 → Agent」的「让 Kumi 新建」与旧地址 `#/agents/new` 都回首页、预填「帮我新建一个 Agent，用来」（`src/features/connections/agents/model.ts` `askKumiCreateLanding`，`src/app/AskKumiCreateRedirect.tsx`），由 Kumi 的 Agent 搭建（`build.kind = "agent"`，内置技能 `agent-creator`）完成：`server/engine/agent-build-tools.ts` 的 `list_agent_options` / `get_agent` / `save_agent`，保存走与「连接与能力 → Agent」相同的 `agentSchema` 校验与资源存储（见「搭建模式」）。Agent 列表是「连接与能力 → Agent」页签（`src/features/connections/agents/`，`#/agents` 解析成它）；编辑页（`src/features/agents/editor/`）只编辑已存在的 Agent，每个设置在哪个页签由 `src/features/agents/sections.ts` 的 `FIELD_PLACE` 决定。
-
-结构化起草（`server/engine/agent-draft.ts`，`POST /agents/draft`，要能编辑、要登录）是一次不建会话的模型调用：
-
-- **模型**：「Kumi 助手」设置里选的连接与模型，没配或已删时退回工作空间默认模型（`draftProvider`）；费用记在这个连接上，审计 `agent.draft` 写 `providerSource`；都没有时 409 `no_model`。
-- **结构化输出**：TypeBox 工具 `submit_agent_draft`；能强制调用时强制，服务商拒绝强制时去掉再试；正文里的 JSON 也接受。上一稿结构对、只被措辞规则退回时，下一次只让模型调 `revise_agent_instructions` 交改过的指令；同一原因再被退回就交这一稿。
-- **只推荐允许用的**：服务端按 `shared/agent-draft.ts` 的 `allowedCapabilities`（当前用户看得到的技能、启用的工具、正常的 MCP、已发布的集成与其他 Agent、可推荐的内置能力、已发布本体及其覆盖的类型与指标）给模型列编号目录，模型只交编号，服务端对回 id、越界的过滤；schema 里没有权限、运行限制类字段。
-- **需要声明**：会写的能力和权限开关要描述里有对应需要——模型逐项声明 `needs[{ need, userQuote }]`（write / delegate / memory / files / skill / integration / app），服务端用 `verifyQuote` 核对原话；没声明或对不上的按「没要求」处理（会写的挪进「可以再加」、权限关掉并记进 `clamped`）。描述里指定了名字时模型照抄进 `userGivenName`，服务端核对它确实出现在描述里才用。指令里出现描述与所选能力都没提的系统名（`residueTerms`）或要求每次先确认一串事（`confirmFirst`）→ 带原因重试。
-- **时限与重试**：总时限 `AGENT_DRAFT_BUDGET_MS`（默认 100 秒）。上游暂时不可用按 HTTP 状态码（408 / 409 / 425 / 429 / 5xx）、错误体的 type / code 与连接错误认（`transientUpstreamError`），指数退避重发，不占 3 次尝试，SDK 层重试关掉（`maxRetries: 0`）；剩余时间不够再发一次时先交手里能交的稿（审计 `lenient`）。一稿都没有：超时 504 `draft_timeout`，上游不可用 502 `draft_failed`（`details.retryable`）；499 只留给请求连接断开。
-- **提示注入**：用户文字放在 `<request>` / `<refine>` / `<previous>` 里（同名标签转义），真正的保证是服务端的编号对回与 schema。审计 `agent.draft`（不记描述原文）、指标 `kumi_agent_drafts_total{outcome}`、内存窗口限频（每人每分钟 6 次、每个工作空间每天 300 次，按实例计）。
 
 头像（`shared/agent-avatar.ts`）：服务端只按文件头核对类型（PNG / JPEG / RIFF-WEBP）、宽高与大小，不解码像素；裁剪压缩在浏览器里（`src/features/agents/avatar/`）。`AgentAvatar` 是唯一的渲染入口（图片、表情、图标、底色 + 首字，加载失败回落首字）。
 
@@ -772,7 +763,7 @@ P1 设计 §12.1。代码：`shared/ontology/gaps.ts`（类型、门槛常量、
   - Agent 选 Kumi 模型时 `model` 存 Kumi 的模型 id，保存时校验在可选模型里。可选模型的 `allowed` / `requires` 按工作空间的套餐算（`server/store.ts` 的 `withKumiAccess`，规则同 `canStart` 的档位判断 `modelTierAccess`）。
 - **计量**（`server/billing/meter.ts`）：每一次模型请求写一行 `usage_events`（谁、来源、运行、Agent、连接与模型、未命中 / 缓存读 / 缓存写 / 输出四类 tokens、成本〔微美元〕、毫积分）。两条埋点路径：
   1. **Agent 运行**：provider 层计量（工作空间 Models 的 `meterSink`，按 provider sessionId 登记在 `durable/generation-params.ts`）每次模型请求（含失败与中断的尝试）记一次 → `meterModelUsage`。子 Agent 的 conversation 有自己的登记。记在谁名下取请求开始时的登记快照。**幂等**：正常结束的响应带幂等键 `meterKey`（`meterKeyFor`：`<runId>:<会话轨道>:g:<哈希>`，哈希只取记录里已定的上下文），同一个键只记一行、只扣一次；**崩溃后真实重发的上游请求只扣用户一次**（差额由平台承担），去重命中计 `kumi_billing_meter_duplicates_total`。收尾轮只放过一次积分闸。续跑的运行以被打断前已记的为基线（`resumeUsageBaseline`）。名下与来源在运行开始时由 `runMeterFor` 算好：名下是运行的发起人（API Key 记 Key 的创建者，自动评估记 Agent 所有者，应用会话记使用应用的人）；来源按 `sourceOfRun`：`conversation`、`app`、`api`、`eval`、`builder`（搭建）、`rule`（自动化会话）、`mcp`、`compare`（变更前后对比）、`gap`（改进建议）、`intent`（意图判断）、`memory`（记忆整理）。子运行沿用父运行。
-  2. **运行外的三处**：会话标题（`title`）、Agent 起草（`draft`）、评估评判（`eval`）用 `meteredStream(provider, meta)`——包住 `streamFor`，流结束拿到 usage 记一行。连接测试不计量。
+  2. **运行外的两处**：会话标题（`title`）、评估评判（`eval`）用 `meteredStream(provider, meta)`——包住 `streamFor`，流结束拿到 usage 记一行。连接测试不计量。
   - **采样参数守卫的重试不计费**：被吞的那次 400 usage 全是 0，两条埋点都只记一行（`tests/billing-kumi-sampling.test.ts`）。
   - **价目表**：单价写在 `shared/billing/models.ts`，启动时 `syncModelPrices()` 同步进 `model_prices`（单价或档位变了插新行、`effectiveFrom` = 现在）。`costMicros` 按用量发生时的生效价算；自带 Key 的模型按同名找参考价，找不到 0。
   - **积分**：Kumi 模型 `credits = ⌈成本 × 1.3 ÷ 5000 微美元 × 1000⌉` 毫积分；自带 Key 的调用 `credits = 0`。扣减经 `setDeductor` 挂进插 `usage_events` 的同一事务。
@@ -911,7 +902,7 @@ P1 设计 §12.1。代码：`shared/ontology/gaps.ts`（类型、门槛常量、
 | SSE 事件流 | 事件是 `events` 表的行，任一实例都能按序号回放 |
 | 定时任务 | `scheduled_jobs` 条件更新认领（见「定时任务」） |
 
-仍按实例计、不跨实例汇总的：并发上限 `MAX_CONCURRENT_RUNS` / `MAX_RUNS_PER_WORKSPACE`、宿主里开着的会话数（`SESSION_MAX_OPEN`）、进程内的限流 / 失败计数表（API Key、登录、改密码、起草、应用调用、Kumi MCP 服务端；统一用 `server/rate-window.ts` 的 `ExpiringMap`：取时过期即删、每分钟清扫、每张表最多 10 万条）。这些是容量与防护参数，按实例数折算即可。多实例（设了 `INSTANCE_ID`）下运行结束、会话空闲就关掉并释放租约（一次性写入也是用完就释放），下一条消息分到哪个实例都能接着跑（还在跑后台子 Agent 的会话除外，见 [known-limitations.md](known-limitations.md)）。单实例保留开着的会话，空闲 `SESSION_IDLE_MS` 后关。
+仍按实例计、不跨实例汇总的：并发上限 `MAX_CONCURRENT_RUNS` / `MAX_RUNS_PER_WORKSPACE`、宿主里开着的会话数（`SESSION_MAX_OPEN`）、进程内的限流 / 失败计数表（API Key、登录、改密码、应用调用、Kumi MCP 服务端；统一用 `server/rate-window.ts` 的 `ExpiringMap`：取时过期即删、每分钟清扫、每张表最多 10 万条）。这些是容量与防护参数，按实例数折算即可。多实例（设了 `INSTANCE_ID`）下运行结束、会话空闲就关掉并释放租约（一次性写入也是用完就释放），下一条消息分到哪个实例都能接着跑（还在跑后台子 Agent 的会话除外，见 [known-limitations.md](known-limitations.md)）。单实例保留开着的会话，空闲 `SESSION_IDLE_MS` 后关。
 
 发布时可以滚动、零停机（完整手册见 [DEPLOY.md](DEPLOY.md)）：新实例启动收尾不会碰旧实例正在驱动的运行；旧实例收到 SIGTERM 后先把 `/api/readyz` 变成 503、不再接新运行：
 

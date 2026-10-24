@@ -1,10 +1,10 @@
-// 应用页外框走查（docs/ui-patterns.md「应用页与侧边栏应用菜单」；效果图 /tmp/kumi-appchrome-mock/c2.html 的六个状态）：
+// 应用页外框走查（docs/ui-patterns.md「应用页与应用菜单」；效果图 /tmp/kumi-appchrome-mock/c2.html 的六个状态）：
 // 生产构建 + 门槛种子数据（scripts/gate-walk-setup.ts + scripts/gate/seed.ts）+ 三个用标准页头的应用（scripts/app-chrome-walk-setup.ts，假 Cloudflare + 本地边缘）；
 // 随机端口、临时数据目录、KUMI_SKIP_DOTENV=1，不碰 3008、不读 .env。每一步都断言真实行为，再截图：
 //   base     应用页没有外框条（无 page-bar、无固定开关），iframe 占满内容区（与 main 同宽同高），应用页头带「应用」标记（中英日）
 //   menu     ⋯ 菜单项与顺序（作者）、右侧的范围与版本号；键盘：条目上 Shift+F10 打开、焦点在第一项、方向键移动、Esc 关闭焦点回到条目
 //   versions 菜单「版本历史」→ 应用设置页 #/apps/<ref>/settings#versions（滚到「版本」一块），面包屑回到应用页
-//   temp     打开没固定的应用：侧边栏临时出现（正在查看）+ 同一菜单里「固定到侧边栏」；离开后消失；固定后变正式条目、撤销后回到临时
+//   temp     打开没固定的应用：侧边栏临时出现（正在查看）+ 同一菜单里「固定」；离开后消失；固定后变正式条目、撤销后回到临时
 //   cmdk     ⌘K 输入「接着改」：「接着改「Ontology Atlas」」排第一、提示 E；回车打开「接着改」对话框
 //   E        应用页按 E 打开同一个「接着改」对话框；焦点在应用 iframe 里时按 E 不打开
 //   viewer   成员（只能用、不能编辑）：菜单里没有「接着改」「应用设置与权限」「分享与可见范围」，有「应用权限」
@@ -233,7 +233,7 @@ try {
     await step(page, `base-${tag}`, async () => {
       const frame = await openApp(page, apps.atlasRef);
       ok((await page.locator('[data-slot="page-bar"]').count()) === 0, "应用页还有外框条（page-bar）");
-      ok((await page.getByRole("switch").count()) === 0, "应用页还有「固定到侧边栏」开关");
+      ok((await page.getByRole("switch").count()) === 0, "应用页还有固定开关");
       const g = await page.evaluate(() => {
         const main = document.querySelector("main").getBoundingClientRect();
         const f = document.querySelector("iframe[title]").getBoundingClientRect();
@@ -259,7 +259,7 @@ try {
       await openApp(page, apps.atlasRef);
       await menuOf(page, "Ontology Atlas");
       const labels = await menuLabels(page);
-      const want = ["接着改 E", "从侧边栏取消固定", "分享与可见范围 工作空间", "版本历史 v4", "在新窗口打开", "应用设置与权限"];
+      const want = ["接着改 E", "取消固定", "分享与可见范围 工作空间", "版本历史 v4", "在新窗口打开", "应用设置与权限"];
       ok(JSON.stringify(labels) === JSON.stringify(want), `菜单项不对：${JSON.stringify(labels)}`);
       ok((await page.getByRole("menu").getByRole("separator").count()) === 1, "设置前面应有一条分隔线");
       const focused = await page.evaluate(() => document.activeElement?.getAttribute("role") + ":" + document.activeElement?.textContent);
@@ -280,7 +280,7 @@ try {
       await page.keyboard.press("ArrowDown");
       await page.waitForTimeout(100); // Radix 在下一个任务里移动焦点
       const second = await page.evaluate(() => document.activeElement?.textContent ?? "");
-      ok(second.startsWith("从侧边栏取消固定"), "方向键没移到第二项：" + second + `（之前 ${before}，菜单 ${await page.getByRole("menu").count()} 个）`);
+      ok(second.startsWith("取消固定"), "方向键没移到第二项：" + second + `（之前 ${before}，菜单 ${await page.getByRole("menu").count()} 个）`);
       await page.keyboard.press("Escape");
       await page.getByRole("menu").waitFor({ state: "detached" });
       const row = await page.evaluate(() => `${document.activeElement?.getAttribute("aria-keyshortcuts")}|${document.activeElement?.textContent}`);
@@ -326,11 +326,11 @@ try {
       ok(boxes.weekly < boxes.t && boxes.t < boxes.explore, "临时条目应在固定的应用后面、「探索应用」前面");
       await menuOf(page, "图谱浏览器");
       const labels = await menuLabels(page);
-      ok(labels.includes("固定到侧边栏") && !labels.includes("从侧边栏取消固定"), "临时条目的菜单应给「固定到侧边栏」：" + JSON.stringify(labels));
+      ok(labels.includes("固定") && !labels.includes("取消固定"), "临时条目的菜单应给「固定」：" + JSON.stringify(labels));
       await geo(page, `temp-${tag}`);
       await shot(page, `c2-temp-${tag}`);
       // 固定 → 变成正式条目；撤销 → 回到临时条目
-      await page.getByRole("menuitem", { name: "固定到侧边栏" }).click();
+      await page.getByRole("menuitem", { name: "固定", exact: true }).click();
       await temp.waitFor({ state: "detached", timeout: 5000 });
       await page.getByRole("listitem").filter({ hasText: "图谱浏览器" }).first().waitFor();
       await page.getByRole("button", { name: /撤销/ }).click();
@@ -415,7 +415,7 @@ try {
       await openApp(m.page, apps.atlasRef);
       await menuOf(m.page, "Ontology Atlas");
       const labels = await menuLabels(m.page);
-      ok(JSON.stringify(labels) === JSON.stringify(["从侧边栏取消固定", "版本历史 v4", "在新窗口打开", "应用权限"]), `只读的人菜单不对：${JSON.stringify(labels)}`);
+      ok(JSON.stringify(labels) === JSON.stringify(["取消固定", "版本历史 v4", "在新窗口打开", "应用权限"]), `只读的人菜单不对：${JSON.stringify(labels)}`);
       await geo(m.page, `viewer-${tag}`);
       await shot(m.page, `c2-viewer-${tag}`);
       await m.page.keyboard.press("Escape");

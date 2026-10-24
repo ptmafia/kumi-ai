@@ -32,7 +32,7 @@ export function AppPublishedCard({ assetId, name, url, version, canEdit }: { ass
     try {
       await patch(`/apps/${encodeURIComponent(ref)}/install`, { pinned });
       setDetail({ ...detail, install: { ...detail.install, pinned } });
-      toast.success(pinned ? t("已固定到侧边栏") : t("已从侧边栏取消固定"));
+      toast.success(pinned ? t("已固定，在「工作空间」菜单里") : t("已取消固定"));
     } catch (e) {
       toast.error((e as Error).message);
     }
@@ -64,7 +64,7 @@ export function AppPublishedCard({ assetId, name, url, version, canEdit }: { ass
         <div className="flex flex-wrap items-center gap-1.5 border-t border-divider pt-2">
           {detail.install.installed && (
             <Button variant="ghost" size="sm" onClick={() => void togglePin()}>
-              {detail.install.pinned ? t("取消固定") : t("固定到侧边栏")}
+              {detail.install.pinned ? t("取消固定") : t("固定")}
             </Button>
           )}
           {detail.mine && (
@@ -81,7 +81,7 @@ export function AppPublishedCard({ assetId, name, url, version, canEdit }: { ass
             {/* 谁看得到（设置清晰度走查 P-07）：新发布的应用只有自己看得到，写出来，免得以为同事已经能用了 */}
             {stageOf(detail) === "private" ? (detail.mine ? t("目前只有你自己看得到，点「分享…」给工作空间成员") : STAGE_LABEL.private) : STAGE_LABEL[stageOf(detail)]}
             {" · "}
-            {detail.install.pinned ? t("已固定在侧边栏") : t("没有固定在侧边栏")}
+            {detail.install.pinned ? t("已固定") : t("未固定")}
           </span>
         </div>
       )}

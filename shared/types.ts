@@ -635,7 +635,7 @@ export type AppToolSpec = {
 
 /** 应用标识：res:<应用资产 id>（空间内应用）或 store:<商店上架 id> */
 export type AppRef = `res:${string}` | `store:${string}`;
-/** 侧边栏固定的应用：名字与图标，外加 ⋯ 菜单要的来源、版本、可见范围与权限（docs/ui-patterns.md「侧边栏应用菜单」） */
+/** 侧边栏固定的应用：名字与图标，外加 ⋯ 菜单要的来源、版本、可见范围与权限（docs/ui-patterns.md「应用页与应用菜单」） */
 export type PinnedApp = {
   ref: AppRef;
   name: string;

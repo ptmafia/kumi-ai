@@ -1,5 +1,5 @@
 /**
- * 应用页外框（docs/ui-patterns.md「应用页与侧边栏应用菜单」）：应用页没有 Kumi 的外框条，操作在侧边栏应用条目的 ⋯ / 右键菜单里；
+ * 应用页外框（docs/ui-patterns.md「应用页与应用菜单」）：应用页没有 Kumi 的外框条，操作在侧边栏应用条目的 ⋯ / 右键菜单里；
  * 菜单项按权限显隐（不置灰）；未固定的应用打开时在侧边栏临时出现、离开就消失；应用页按 E = 接着改；⌘K 能搜到「接着改「应用名」」。
  */
 import test from "node:test";
@@ -27,7 +27,7 @@ test("菜单：作者 / 有编辑权的人——接着改（E）、取消固定�
   const items = appMenuItems(info(), { canEditWorkspace: true });
   assert.deepEqual(
     items.map((m) => m.label),
-    ["接着改", "从侧边栏取消固定", "分享与可见范围", "版本历史", "在新窗口打开", "应用设置与权限"],
+    ["接着改", "取消固定", "分享与可见范围", "版本历史", "在新窗口打开", "应用设置与权限"],
   );
   assert.equal(items[0].hint, "E");
   assert.equal(items.find((m) => m.action === "share")!.hint, "仅自己");
@@ -38,18 +38,18 @@ test("菜单：作者 / 有编辑权的人——接着改（E）、取消固定�
 
 test("菜单：只读的人不出现「接着改」「应用设置与权限」「分享与可见范围」（不置灰，直接不显示）；装了的人仍有「应用权限」（撤销权限、卸载）", () => {
   // 别人分享给我的、只能查看
-  assert.deepEqual(labels(info({ canEdit: false, mine: false, visibility: "workspace" })), ["从侧边栏取消固定", "版本历史", "在新窗口打开", "应用权限"]);
+  assert.deepEqual(labels(info({ canEdit: false, mine: false, visibility: "workspace" })), ["取消固定", "版本历史", "在新窗口打开", "应用权限"]);
   // 工作空间角色是查看者：即使对应用有编辑权也不能接着改（不能发起会话）
   assert.ok(!labels(info(), false).includes("接着改"));
   // 有编辑权但不是作者：能接着改、能改设置，不能改分享
-  assert.deepEqual(labels(info({ mine: false })), ["接着改", "从侧边栏取消固定", "版本历史", "在新窗口打开", "应用设置与权限"]);
+  assert.deepEqual(labels(info({ mine: false })), ["接着改", "取消固定", "版本历史", "在新窗口打开", "应用设置与权限"]);
   // 商店应用：没有版本历史、分享、接着改
-  assert.deepEqual(labels(info({ source: "store", ref: "store:l1", visibility: "store", mine: false, canEdit: false })), ["从侧边栏取消固定", "在新窗口打开", "应用权限"]);
+  assert.deepEqual(labels(info({ source: "store", ref: "store:l1", visibility: "store", mine: false, canEdit: false })), ["取消固定", "在新窗口打开", "应用权限"]);
 });
 
-test("菜单：未固定（临时条目）给「固定到侧边栏」；还没装的（授权页上）没有固定与权限", () => {
-  assert.ok(labels(info({ pinned: false })).includes("固定到侧边栏"));
-  assert.ok(!labels(info({ pinned: false })).includes("从侧边栏取消固定"));
+test("菜单：未固定（临时条目）给「固定」；还没装的（授权页上）没有固定与权限", () => {
+  assert.ok(labels(info({ pinned: false })).includes("固定"));
+  assert.ok(!labels(info({ pinned: false })).includes("取消固定"));
   const notInstalled = labels(info({ installed: false, pinned: false, canEdit: false, mine: false }));
   assert.deepEqual(notInstalled, ["版本历史", "在新窗口打开"]);
 });

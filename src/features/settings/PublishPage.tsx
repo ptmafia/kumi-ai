@@ -48,7 +48,7 @@ export function PublishPage({ data, refresh }: { data: Bootstrap; refresh: () =>
               ? void toggle(true)
               : ask({
                   title: t("关闭应用发布？"),
-                  description: t("关闭后，Kumi 和成员都不能再发布新应用或更新已发布的应用。已经发布的应用仍然在线，需要时在资产库里逐个下线。"),
+                  description: t("关闭后，Kumi 和成员都不能再发布新应用或更新已发布的应用。已经发布的应用仍然在线，需要时在资产库里逐个停用。"),
                   confirmLabel: t("关闭应用发布"),
                   onConfirm: () => toggle(false),
                 })

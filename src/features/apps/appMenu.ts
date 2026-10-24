@@ -1,5 +1,5 @@
 /**
- * 应用的「⋯」菜单与应用页外框（docs/ui-patterns.md「应用页与侧边栏应用菜单」）：应用页没有 Kumi 的外框条，
+ * 应用的「⋯」菜单与应用页外框（docs/ui-patterns.md「应用页与应用菜单」）：应用页没有 Kumi 的外框条，
  * 应用自己的页头（SDK 的标准页头）占满内容区；原来外框条上的操作都在侧边栏应用条目的 ⋯ / 右键菜单里，
  * 「接着改」另有快捷键 E 和 ⌘K。这里是纯逻辑（菜单项按权限显隐、可见范围的短标签、快捷键判断）和
  * 「当前打开的应用」的小仓库：应用页把详情与处理函数登记进来，侧边栏（临时条目、菜单）与 ⌘K 读它。
@@ -42,7 +42,7 @@ export const canIterate = (app: Pick<AppMenuInfo, "source" | "canEdit">, canEdit
 export function appMenuItems(app: AppMenuInfo, opts: { canEditWorkspace: boolean }): AppMenuItem[] {
   const out: AppMenuItem[] = [];
   if (canIterate(app, opts.canEditWorkspace)) out.push({ action: "iterate", label: t("接着改"), hint: "E" });
-  if (app.installed) out.push(app.pinned ? { action: "unpin", label: t("从侧边栏取消固定") } : { action: "pin", label: t("固定到侧边栏") });
+  if (app.installed) out.push(app.pinned ? { action: "unpin", label: t("取消固定") } : { action: "pin", label: t("固定") });
   if (app.source === "workspace" && app.mine) out.push({ action: "share", label: t("分享与可见范围"), hint: scopeShortLabel(app.visibility) });
   if (app.source === "workspace") out.push({ action: "versions", label: t("版本历史"), hint: `v${app.version}` });
   out.push({ action: "open-window", label: t("在新窗口打开") });

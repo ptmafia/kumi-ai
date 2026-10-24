@@ -329,7 +329,7 @@ function ArtifactDetail({ assetId, data, refresh, listed }: { assetId: string; d
       )}
       {!canEdit && (
         <PermissionNote className="mx-6 mt-3">
-          {appOfOther ? t("这是别人的应用：可以打开使用；修改、下线和删除只有作者能做。") : t("你是查看者：可以查看和下载资产；修改描述和删除需要所有者或编辑者权限。")}
+          {appOfOther ? t("这是别人的应用：可以打开使用；修改、停用和删除只有作者能做。") : t("你是查看者：可以查看和下载资产；修改描述和删除需要所有者或编辑者权限。")}
         </PermissionNote>
       )}
       <div className="flex items-center gap-3 px-3 py-2 sm:px-6">
@@ -412,7 +412,7 @@ function ArtifactDetail({ assetId, data, refresh, listed }: { assetId: string; d
         description={
           <>
             <NameChip name={asset.name} />
-            {isApp ? t("已发布的应用会先下线，删除后无法恢复。") : t("30 天内可以在资产库的回收站恢复，之后自动彻底删除。")}
+            {isApp ? t("已发布的应用会先停用，删除后无法恢复。") : t("30 天内可以在资产库的回收站恢复，之后自动彻底删除。")}
           </>
         }
         confirmLabel={isApp ? t("删除") : t("移到回收站")}

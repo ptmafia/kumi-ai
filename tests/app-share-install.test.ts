@@ -1,5 +1,5 @@
 /**
- * K-39：应用分享到工作空间时可以通知成员（notifyMembers）；安装时可以选择不固定到侧边栏（pinned: false）。
+ * K-39：应用分享到工作空间时可以通知成员（notifyMembers）；安装时可以选择不固定（pinned: false）。
  */
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
@@ -71,7 +71,7 @@ test("前端：无权限的应用安装确认标题不矛盾；首次安装可�
   const html = renderToStaticMarkup(h(AppConsentView, { detail, bindings: {}, onBind() {}, busy: false, onConfirm() {}, onCancel() {}, pin: true, onPin() {} } as any));
   assert.match(html, /这个应用只是一个页面，不会代你做任何操作/);
   assert.doesNotMatch(html, /这个应用会以你的身份/);
-  assert.match(html, /固定到侧边栏/);
+  assert.match(html, /固定后出现在「工作空间」菜单/);
   const card = renderToStaticMarkup(h(AppCard, { app: { ref: "res:a", name: "报名页", installs: 0, version: 1, available: true, installed: false, mine: false, visibility: "workspace", listed: false, source: "workspace" } as any, onOpen() {}, onPreview() {} }));
   assert.match(card, />详情</);
   assert.equal(notificationText({ kind: "share", actorName: "林 美咲", data: { name: "报名页", assetKind: "app", permission: "view", workspace: true } } as any), "林 美咲 把「报名页」分享到了工作空间");

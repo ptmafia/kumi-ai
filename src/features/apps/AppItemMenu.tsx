@@ -89,14 +89,14 @@ export function AppItemMenu({
 }
 
 /**
- * 固定 / 取消固定（菜单里的同一项）：立即生效，提示里给「撤销」。原来应用页外框条上的「固定到侧边栏」开关就是这一项。
+ * 固定 / 取消固定（菜单里的同一项）：立即生效，提示里给「撤销」。原来应用页外框条上的固定开关就是这一项。
  */
 export async function setAppPinned(ref: AppMenuInfo["ref"], pinned: boolean, refresh: () => Promise<void>, undo = true): Promise<void> {
   try {
     await patch(`/apps/${encodeURIComponent(ref)}/install`, { pinned });
     await refresh();
     if (!undo) return;
-    toast.success(pinned ? t("已固定到侧边栏") : t("已从侧边栏取消固定"), {
+    toast.success(pinned ? t("已固定，在「工作空间」菜单里") : t("已取消固定"), {
       action: { label: t("undo::撤销"), onClick: () => void setAppPinned(ref, !pinned, refresh, false) },
     });
   } catch (e) {

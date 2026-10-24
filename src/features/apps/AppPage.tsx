@@ -24,7 +24,7 @@ import { usePageTitle } from "@/app/pageTitle";
 
 /**
  * 应用页 #/apps/:ref（spec 2026-10-06 §3）：授权页 → 应用占满内容区（没有 Kumi 的外框条，应用用 SDK 的标准页头；
- * 操作在侧边栏应用条目的 ⋯ 菜单里，接着改另有快捷键 E 与 ⌘K，见 docs/ui-patterns.md「应用页与侧边栏应用菜单」）+ AppFrame。MCP Apps 宿主（src/features/ui-host）只认这个 iframe、这个应用的源，
+ * 操作在侧边栏应用条目的 ⋯ 菜单里，接着改另有快捷键 E 与 ⌘K，见 docs/ui-patterns.md「应用页与应用菜单」）+ AppFrame。MCP Apps 宿主（src/features/ui-host）只认这个 iframe、这个应用的源，
  * 把应用的调用转给 /api/apps/:ref/invoke；应用触发的需确认操作在应用上方的一条里由用户批准或拒绝。
  * 名称、图标、谁能用、权限、版本、存为模板、上架、停用、卸载都在应用设置页（#/apps/<ref>/settings，src/features/apps/settings/）。
  */

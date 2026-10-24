@@ -41,7 +41,7 @@ test("标题随路由变化：页面用导航名，对象用页头的名字，�
   assert.equal(titleOf({ name: "chat", sessionId: "s2" }), "加粗的旧名字 · Kumi", "会话名去掉 Markdown 符号，与侧栏一致");
   assert.equal(titleOf({ name: "chat", sessionId: "zz" }), "会话 · Kumi", "不在最近里、还没加载：用「会话」");
   assert.equal(titleOf({ name: "chat", sessionId: "zz" }, "更早的会话"), "更早的会话 · Kumi");
-  assert.equal(titleOf({ name: "apps", tab: "discover" }), "探索应用 · Kumi");
+  assert.equal(titleOf({ name: "apps", tab: "discover" }), "全部应用 · Kumi");
   assert.equal(titleOf({ name: "app", ref: "res:x" }, "周报看板"), "周报看板 · Kumi");
   assert.equal(titleOf({ name: "settings", tab: "models" }), "模型连接 · Kumi");
   assert.equal(titleOf({ name: "settings", tab: "billing" }), "套餐与账单 · Kumi");
@@ -69,7 +69,7 @@ test("三语：标语与标题里用到的页面名都有英文、日文", () =>
   assert.equal(translate("en", TAGLINE), "Kumi · AI that understands your business");
   assert.equal(translate("ja", TAGLINE), "Kumi · ビジネスを理解する AI");
   assert.equal(translate("zh", TAGLINE), TAGLINE);
-  for (const name of ["会话", "全部会话", "连接与能力", "资产库", "探索应用", "评估任务", "评估集", "本体", "公共本体", "评审单", "nav::模型连接", "套餐与账单", "Kumi 助手", "商店管理", "订阅"]) {
+  for (const name of ["会话", "全部会话", "连接与能力", "资产库", "全部应用", "评估任务", "评估集", "本体", "公共本体", "评审单", "nav::模型连接", "套餐与账单", "Kumi 助手", "商店管理", "订阅"]) {
     for (const l of ["en", "ja"] as const) assert.notEqual(translate(l, name), name.replace(/^nav::/, ""), `${l} 缺「${name}」`);
   }
   assert.equal(translate("en", "本体"), "Ontology");

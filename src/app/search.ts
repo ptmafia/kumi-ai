@@ -1,4 +1,4 @@
-import type { AgentConfig, AppRef, Bootstrap, PinnedApp, Resource, Session } from "../../shared/types";
+import type { AgentConfig, AppRef, AppSummary, Bootstrap, PinnedApp, Resource, Session } from "../../shared/types";
 import { canIterate, type AppMenuInfo } from "@/features/apps/appMenu";
 import type { AgentAvatar as AvatarValue } from "../../shared/agent-avatar.ts";
 import { t } from "@/lib/i18n";
@@ -16,10 +16,10 @@ export type PageHit = { key: string; label: string; route: Route; kind: "page" |
 /** 本地匹配的结果（会话走服务端，见 sessionSearchPath）：agentsTotal / integrationsTotal 是截断前的数量（「查看全部」用） */
 export type SearchResult = { agents: Resource[]; agentsTotal: number; pages: PageHit[]; integrationsTotal: number };
 /** 每类最多列几个；被截断时末尾给「查看全部」 */
-export const SEARCH_LIMITS = { sessions: 8, agents: 6, pages: 8, integrations: 5, recent: 5, automations: 5, ontology: 6, assets: 6 } as const;
+export const SEARCH_LIMITS = { sessions: 8, agents: 6, pages: 8, integrations: 5, recent: 5, automations: 5, ontology: 6, assets: 6, apps: 5 } as const;
 
-/** ⌘K 里搜的资产类型（内容类）：会话、Agent 各有自己的组，本体走本体索引，配置类在「连接与能力」 */
-export const SEARCH_ASSET_KINDS = ["folder", "page", "file", "app", "message", "table"] as const;
+/** ⌘K 里搜的资产类型（内容类）：会话、Agent、应用各有自己的组（应用含装上的商店应用，见 openAppItems），本体走本体索引，配置类在「连接与能力」 */
+export const SEARCH_ASSET_KINDS = ["folder", "page", "file", "message", "table"] as const;
 /** ⌘K 的资产检索：服务端按名称 / 说明匹配（去空格再比一次）、按权限过滤，最多 SEARCH_LIMITS.assets 个 */
 export const assetSearchPath = (q: string) =>
   `/assets?${new URLSearchParams({ q: q.trim(), limit: String(SEARCH_LIMITS.assets), kind: SEARCH_ASSET_KINDS.join(",") })}`;
@@ -64,7 +64,7 @@ function pageEntries(role: Role): (PageHit & { keywords: string })[] {
     { key: "assets", label: t("资产库"), route: { name: "assets" }, kind: "page", keywords: t("search::文件 页面 目录 回收站") },
     { key: "ontology", label: t("本体"), route: { name: "ontology" }, kind: "page", keywords: t("search::对象类型 指标 口径 场景 公共本体 对象") },
     { key: "automations", label: t("kind::自动化"), route: { name: "automations" }, kind: "page", keywords: t("search::定时 每天 每周 每月 报告 盯盘 自动规则 提醒") },
-    { key: "apps", label: t("探索应用"), route: { name: "apps", tab: "discover" }, kind: "page", keywords: t("search::应用 安装") },
+    { key: "apps", label: t("全部应用"), route: { name: "apps", tab: "discover" }, kind: "page", keywords: t("search::应用 安装 探索应用 商店") },
     { key: "connections", label: connections, route: { name: "connections", tab: "integrations" }, kind: "page", keywords: "" },
     ...CONNECTION_TABS.map((tab) => ({
       key: `connections:${tab}`,
@@ -125,7 +125,7 @@ export type AutomationHit = { id: string; title: string; description: string; tr
 export type SearchItem = {
   id: string;
   group: "apps" | "pages" | "ontology" | "assets" | "automations" | "sessions" | "agents";
-  kind: PageHit["kind"] | "session" | "agent" | "more" | "iterate" | "automation_time" | "automation_condition" | "ontology" | "ontology_type" | "ontology_metric" | "asset";
+  kind: PageHit["kind"] | "session" | "agent" | "more" | "iterate" | "app" | "automation_time" | "automation_condition" | "ontology" | "ontology_type" | "ontology_metric" | "asset";
   label: string;
   route: Route;
   archived?: boolean;
@@ -172,6 +172,41 @@ export function iterateItems(query: string, pinned: PinnedApp[], current: AppMen
     ...(a.iconUrl ? { iconUrl: a.iconUrl } : {}),
     ...(current?.ref === a.ref ? { hint: "E" } : {}),
   }));
+}
+
+/** GET /apps 的一行里 ⌘K 用到的部分 */
+export type AppHit = Pick<AppSummary, "ref" | "name" | "description" | "iconUrl" | "installed" | "available">;
+
+/**
+ * ⌘K 按名字打开应用（方案 D：应用不常驻侧栏，靠「工作空间」菜单、⌘K 和对 Kumi 说一句话打开）：
+ * 候选是 GET /apps 的目录（本空间看得到的应用 + 商店应用；还没取回来时先用固定的应用），按名称（含拼音、假名）> 描述匹配，
+ * 「打开 / 应用」这类词也算命中（「打开 花费」）；装了的排前面，不可用且没装的不列。只在有搜索词时列，最多 SEARCH_LIMITS.apps 个，
+ * 多了末尾「查看全部 n 个应用」去全部应用页。没装的应用打开后是授权页（装上再用）。
+ */
+export function openAppItems(query: string, catalog: AppHit[] | null, pinned: PinnedApp[]): SearchItem[] {
+  const q = query.trim();
+  if (!q) return [];
+  const list: AppHit[] = catalog ?? pinned.map((p) => ({ ref: p.ref, name: p.name, description: "", ...(p.iconUrl ? { iconUrl: p.iconUrl } : {}), installed: true, available: p.available }));
+  const verbs = t("search::打开 应用");
+  const matched = matchItems(
+    list.filter((a) => a.installed || a.available),
+    q,
+    (a) => ({ name: a.name, description: a.description, keywords: [verbs] }),
+  );
+  const ordered = [...matched.filter((a) => a.installed), ...matched.filter((a) => !a.installed)];
+  const out: SearchItem[] = ordered.slice(0, SEARCH_LIMITS.apps).map((a) => ({
+    id: `app:${a.ref}`,
+    group: "apps",
+    kind: "app",
+    label: a.name,
+    route: { name: "app", ref: a.ref },
+    appRef: a.ref,
+    appName: a.name,
+    ...(a.iconUrl ? { iconUrl: a.iconUrl } : {}),
+    ...(a.installed ? {} : { meta: t("未安装") }),
+  }));
+  if (ordered.length > out.length) out.push({ id: "more:apps", group: "apps", kind: "more", label: t("查看全部 {n} 个应用", { n: ordered.length }), route: { name: "apps", tab: "discover" } });
+  return out;
 }
 
 /**

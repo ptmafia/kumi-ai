@@ -69,7 +69,7 @@ import { previewHandle, servedDir, slotBindings } from "./apps/preview-app";
 import { publishAppPreview } from "./apps/publish-preview";
 import { scopeLabel, undeclaredScopesInCode } from "./apps/manifest";
 import { isVendorHostedUrl } from "../../shared/hosted-url.ts";
-import { appsWithToolsFor, autoInstallForCreator, refOf } from "./apps/installs";
+import { appsWithToolsFor, autoInstallForCreator, installedStoreApps, refOf } from "./apps/installs";
 import { captureSource, NOTES_FILE, openProject } from "./apps/project";
 import { markBuildPublished } from "./apps/builds";
 import { appToolName, callAppTool, toCallToolResult } from "./apps/app-tools";
@@ -1002,6 +1002,12 @@ const searchAssetsParams = Type.Object({
   kind: Type.Optional(Type.Union(WORKSPACE_KINDS.map((k) => Type.Literal(k)), { description: "只看一种类型：page 页面 / file 文件 / message 消息 / table 数据表 / app 应用 / ontology 本体 / conversation 对话 / folder 目录" })),
   cursor: Type.Optional(Type.String({ description: "翻页：上一次结果里的 nextCursor" })),
 });
+/** search_assets kind=app 的补充：用户装上的商店应用里名字包含任一关键词的（不是资产，id 是应用的 ref，只用来打开） */
+async function installedStoreAppHits(ctx: ToolContext["ctx"], query: string) {
+  const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const apps = (await installedStoreApps(ctx)).filter((a) => terms.some((t) => a.name.toLowerCase().includes(t)));
+  return apps.map((a) => ({ id: a.ref, kind: "app", name: a.name, updated: "", ...(a.description ? { description: a.description } : {}), matched: ["名称"], openUrl: `#/apps/${a.ref}` }));
+}
 /** 读工具这次按哪种范围读：编译时是工作空间模式、且 Agent 现在仍开着「可以读取工作空间资产」才按工作空间读（每次调用重新读配置） */
 async function accessNow(t: ToolContext, compiled: "scope" | "workspace"): Promise<"scope" | "workspace"> {
   if (compiled !== "workspace") return "scope";
@@ -3077,13 +3083,16 @@ export async function compileTools(
           "在工作空间里当前用户有权查看的资产中检索：页面、文件、消息、数据表、应用、本体、对话、目录，按名称、描述与正文匹配（多个关键词用空格分开，命中越多越靠前，名称命中优先，用户 @ 的排在最前）。" +
           "用户提到工作空间里的东西（「上次那份周报」「我们的品牌手册」「那张预算表」「之前聊过的方案」）时，先用它找，再用 read_reference 读取（数据表用 query_table）；不要让用户去 @，也不要说看不到。" +
           "返回 { results: [{ id, kind, name, folder, updated, description, snippet }], nextCursor }，每页最多 20 条，nextCursor 不为空时原样传回继续翻页。query 留空按更新时间列出；kind 只看一种类型。" +
-          "搜不到就换个说法再搜一次（更短的关键词、同义词），仍然没有就如实告诉用户，请他说出名称。",
+          "搜不到就换个说法再搜一次（更短的关键词、同义词），仍然没有就如实告诉用户，请他说出名称。" +
+          "用户要打开某个应用时，用 kind=app 按名字找（也包括他装上的商店应用），回答里把结果的 openUrl 写成 Markdown 链接，例如 [打开「花费看板」](#/apps/res:…)，用户点了就打开；不要只描述应用在哪。",
         parameters: searchAssetsParams,
         executionMode: "sequential",
         async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
           await check(toolContext, context);
           if ((await accessNow(toolContext, "workspace")) !== "workspace") fail(403, "当前 Agent 已关闭「读取工作空间资产」：只能读取用户 @ 的内容");
           const found = await searchAssets(toolContext.ctx, { query: params.query ?? "", kind: params.kind, cursor: params.cursor, sessionId: toolContext.sessionId, excludeIds: [toolContext.sessionId] });
+          // 按名字找应用时，装上的商店应用也算（它们不是本空间的资产）：只在第一页、按名称包含匹配，带上 openUrl
+          if (params.kind === "app" && !params.cursor && params.query?.trim()) found.results.push(...(await installedStoreAppHits(toolContext.ctx, params.query)));
           // 片段只是摘要：回答要用资产里的内容就先 read_reference 读（出处按读过的记，门槛 I01：只看片段就回答，出处里没有这份资产）
           // i18n-ignore：给模型看的说明
           const readNote = "snippet 只是片段：回答里要用某份资产的内容（数字、标准、结论），先用 read_reference 读它再答，出处按读过的资产记。";

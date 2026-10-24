@@ -96,7 +96,7 @@ esbuild 打包，glob 字符串在打包后找不到迁移文件所在目录）�
 - `1758000028500-SessionKind`：`sessions.kind`（`conversation` / `debug` / `eval` / `app` / `api`，默认 `conversation`）与发起人
   `sessions.createdBy`。存量会话按旧规则回填（带 `appRef` → `app`；名称以三种语言的「调试 · 」开头 → `debug`；以「[评估]」开头 → `eval`），
   发起人取会话资产的所有者（应用会话是使用者）；只动 `createdBy` 为空的旧行，重复执行不会把新会话按名字改类型。
-  索引 `idx_sessions_kind (workspaceId, kind, archived, updatedAt)`（会话列表、侧边栏「最近」）与
+  索引 `idx_sessions_kind (workspaceId, kind, archived, updatedAt)`（会话列表、侧栏对话列表）与
   `idx_sessions_creator (workspaceId, createdBy, kind, updatedAt)`（按发起人查），pg 上 `CONCURRENTLY`。之后类型只在建会话时写入，不再看名称。
 - `1758000028600-EvalRunsList`：索引 `idx_eval_runs_ws_created (workspaceId, createdAt)`（pg 上 `CONCURRENTLY`），评估任务列表不限定 Agent 时按时间倒序翻页。
 - `1758000028700-SessionApprovalMode`：`sessions.approvalMode`（`ask` / `sandbox` / `solo`，可空；空 = 跟随 Agent 的 Solo 与沙箱确认设置），会话的确认方式。只加列，存量会话为空、行为不变；列已存在时跳过。

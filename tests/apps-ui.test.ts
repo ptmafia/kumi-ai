@@ -5,7 +5,6 @@ import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AppFrame, APP_FRAME_SANDBOX } from "../src/components/AppFrame.tsx";
 import { AppIcon } from "../src/features/apps/AppIcon.tsx";
-import { AppSidebarSection } from "../src/features/apps/AppSidebarSection.tsx";
 import { AppCard } from "../src/features/apps/AppCard.tsx";
 import { AppConsentView } from "../src/features/apps/AppConsentView.tsx";
 import { AppApprovalsBar } from "../src/features/apps/AppBarView.tsx";
@@ -59,26 +58,6 @@ test("AppIcon：有图标用 data URL，没有用名字首字", () => {
   assert.match(renderToStaticMarkup(h(AppIcon, { name: "👨‍👩‍👧 家庭账本" })), />👨‍👩‍👧</, "按字素取第一个（合成表情不拆开）");
   // 同一个名字在侧栏、探索、商店、应用页颜色一致
   assert.equal(renderToStaticMarkup(h(AppIcon, { name: "周报助手", className: "size-10" })).match(/bg-agent-\w+-bg/)![0], plain.match(/bg-agent-\w+-bg/)![0]);
-});
-
-test("侧边栏「应用」分组：固定的应用按顺序 + 探索应用；当前页高亮；不可用的标注", () => {
-  const html = renderToStaticMarkup(
-    h(AppSidebarSection, {
-      pinned: [
-        { ref: "res:b", name: "看板", position: 1, available: true },
-        { ref: "res:a", name: "周报助手", position: 0, available: true },
-        { ref: "res:c", name: "旧应用", position: 2, available: false },
-      ],
-      route: { name: "app", ref: "res:a" },
-      onUnpin: () => {},
-      onReorder: () => {},
-    } as any),
-  );
-  assert.match(html, /应用/);
-  assert.ok(html.indexOf("周报助手") < html.indexOf("看板"), "按 position 排序");
-  assert.match(html, /探索应用/);
-  assert.match(html, /aria-current="page"[^>]*>[\s\S]*?周报助手/);
-  assert.match(html, /不可用/);
 });
 
 test("AppCard：图标、名称、简介、作者 · 版本 · 安装数；已安装显示「打开」，没装显示「安装」", () => {
@@ -230,13 +209,6 @@ test("给 Agent 用的工具：列出工具（写入类标「需要你确认」�
   assert.match(none, /没有提供工具/);
 });
 
-test("拖动排序：拖到某一项前面、或拖到末尾（target 为 null）", async () => {
-  const { reorderRefs } = await import("../src/features/apps/model.ts");
-  assert.deepEqual(reorderRefs(["a", "b", "c"], "c", "a"), ["c", "a", "b"]);
-  assert.deepEqual(reorderRefs(["a", "b", "c"], "a", null), ["b", "c", "a"]);
-  assert.deepEqual(reorderRefs(["a", "b", "c"], "b", "b"), ["a", "b", "c"]);
-});
-
 test("资产详情的编辑权限：应用只有作者能改；其他资产按角色", async () => {
   const { assetEditable } = await import("../src/features/assets/model.ts");
   const app = { data: { format: "app", ownerId: "u1" } } as any;
@@ -272,12 +244,12 @@ test("创建应用：阶段（仅自己可见 → 已分享 → 已上架）；�
   assert.match(card, />接着改</);
 });
 
-test("#/store 对非平台管理员：说明 + 回到「探索应用」的入口，不是一句话的死路", async () => {
+test("#/store 对非平台管理员：说明 + 回到「全部应用」的入口，不是一句话的死路", async () => {
   const { StorePage } = await import("../src/features/apps/StorePage.tsx");
   const html = renderToStaticMarkup(h(StorePage, { isPlatformAdmin: false }));
   assert.match(html, /只有平台管理员可以管理应用商店/);
-  assert.match(html, /商店里的应用可以在「探索应用」里查看和安装。/);
-  assert.match(html, /<button[^>]*>去探索应用<\/button>/);
+  assert.match(html, /商店里的应用可以在「全部应用」里查看和安装。/);
+  assert.match(html, /<button[^>]*>查看全部应用<\/button>/);
 });
 
 test("新建应用「选素材」：服务端只给我能编辑的 HTML 页面与 zip，分页、搜索（规模化审查 S-48）", async () => {

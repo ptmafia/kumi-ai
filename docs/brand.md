@@ -122,7 +122,7 @@
 **用户决定（2026-10-09）：不让每个应用都长成 Kumi。** 应用模板的 `public/icon.svg`（`server/engine/builtin-skills/app-creator/templates/vite-ts/public/icon.svg`）是中性占位：米灰圆角方块 + 窗口线框，根元素带 `data-kumi-placeholder`，由 `npm run gen:brand` 生成，改了之后要 `npm run gen:skills`。
 
 - 发布时认出占位图标就不内联成应用图标（`server/engine/cloudflare-publish.ts` 的 `iconDataOf`）；应用单独打开时浏览器标签页仍显示这个占位。
-- 应用没有自己的图标时，Kumi 在侧栏（展开 / 收起）、探索应用、商店、应用页顶栏、授权页、资产库的应用缩略图里画**名字首字 + 底色**（`src/features/apps/AppIcon.tsx`）：与 Agent 默认头像同一套规则——首字按字素取（中日文汉字、假名、合成表情都不拆开），拉丁字母大写；底色是 Agent 标识色 blue / violet / teal 之一，按名字确定地取（`shared/app-icon.ts`，FNV-1a），同一个应用在各处颜色一致。
+- 应用没有自己的图标时，Kumi 在侧栏「工作空间」菜单与收起的图标栏、全部应用、商店、应用页顶栏、授权页、资产库的应用缩略图里画**名字首字 + 底色**（`src/features/apps/AppIcon.tsx`）：与 Agent 默认头像同一套规则——首字按字素取（中日文汉字、假名、合成表情都不拆开），拉丁字母大写；底色是 Agent 标识色 blue / violet / teal 之一，按名字确定地取（`shared/app-icon.ts`，FNV-1a），同一个应用在各处颜色一致。
 - 应用要自己的图标：整个替换 `public/icon.svg`（SVG / PNG / WebP，≤ 64 KB），替换后的文件不带那个属性即可。
 
 ## 对照

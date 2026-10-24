@@ -142,38 +142,33 @@ test("⌘K：「接着改「应用名」」——当前打开的应用排第一�
   assert.equal(both[1].appRef, "res:改版", "名称命中的排在只靠动词命中的前面");
 });
 
-test("侧边栏：未固定的应用打开时临时出现（标「正在查看」、带同一 ⋯ 菜单）；离开应用页 / 固定后不再是临时条目", async () => {
-  const { AppSidebarSection } = await import("../src/features/apps/AppSidebarSection.tsx");
-  const pinned = [{ ref: "res:atlas", name: "Ontology Atlas", position: 0, available: true, source: "workspace", version: 4, visibility: "private", canEdit: true, mine: true }];
-  const base = { pinned, onPin() {}, onUnpin() {}, onReorder() {}, canEditWorkspace: true } as any;
-  const temp = info({ ref: "res:graph", name: "图谱浏览器", pinned: false });
-  const viewing = renderToStaticMarkup(h(AppSidebarSection, { ...base, route: { name: "app", ref: "res:graph" }, current: temp }));
-  assert.match(viewing, /data-temp-app="res:graph"/);
-  assert.match(viewing, /图谱浏览器/);
-  assert.match(viewing, /正在查看/);
-  assert.match(viewing, /aria-label="应用操作 · 图谱浏览器"/, "临时条目也有 ⋯ 菜单");
-  assert.ok(viewing.indexOf("图谱浏览器") > viewing.indexOf("Ontology Atlas") && viewing.indexOf("图谱浏览器") < viewing.indexOf("探索应用"), "在固定的应用后面、「探索应用」前面");
-  // 离开应用页：消失（应用页卸载时 current 也清掉，这里只换路由也不显示）
-  const left = renderToStaticMarkup(h(AppSidebarSection, { ...base, route: { name: "assets" }, current: temp }));
-  assert.doesNotMatch(left, /正在查看|图谱浏览器/);
-  // 已经固定的应用：不重复出现临时条目
-  const pinnedOpen = renderToStaticMarkup(h(AppSidebarSection, { ...base, route: { name: "app", ref: "res:atlas" }, current: info() }));
-  assert.doesNotMatch(pinnedOpen, /正在查看/);
-  assert.equal(pinnedOpen.match(/Ontology Atlas/g)!.length >= 1, true);
-  // 详情还没加载完（current 是别的应用）：不显示
-  assert.doesNotMatch(renderToStaticMarkup(h(AppSidebarSection, { ...base, route: { name: "app", ref: "res:graph" }, current: null })), /正在查看/);
-});
-
-test("侧边栏应用条目：每个条目都有 ⋯（悬停、获得焦点、打开时、当前页可见），条目声明了 Shift+F10 打开菜单", async () => {
-  const { AppSidebarSection } = await import("../src/features/apps/AppSidebarSection.tsx");
-  const pinned = [
-    { ref: "res:atlas", name: "Ontology Atlas", position: 0, available: true, source: "workspace", version: 4, visibility: "private", canEdit: true, mine: true },
-    { ref: "res:weekly", name: "周报助手", position: 1, available: true, source: "workspace", version: 2, visibility: "workspace", canEdit: false, mine: false },
-  ];
-  const html = renderToStaticMarkup(h(AppSidebarSection, { pinned, route: { name: "app", ref: "res:atlas" }, current: null, onPin() {}, onUnpin() {}, onReorder() {}, canEditWorkspace: true } as any));
-  assert.equal(html.match(/aria-label="应用操作 · /g)!.length, 2);
-  assert.match(html, /aria-keyshortcuts="Shift\+F10 ContextMenu"/);
-  assert.match(html, /group-hover:opacity-100/);
+test("⌘K 按名字打开应用（侧栏方案 D：应用不常驻侧栏）：目录里装了的排前面，没装的标「未安装」；「打开 / 应用」也算命中；空查询不列；多了给「查看全部」", async () => {
+  const { openAppItems, SEARCH_LIMITS, SEARCH_ASSET_KINDS } = await import("../src/app/search.ts");
+  const catalog = [
+    { ref: "store:spend", name: "花费看板", description: "各渠道花费", installed: false, available: true },
+    { ref: "res:atlas", name: "Ontology Atlas", description: "本体图", installed: true, available: true },
+    { ref: "res:spend2", name: "花费周报", description: "", installed: true, available: true, iconUrl: "data:x" },
+    { ref: "res:gone", name: "花费旧版", description: "", installed: false, available: false },
+  ] as any[];
+  const hits = openAppItems("花费", catalog, []);
+  assert.deepEqual(hits.map((i) => i.appRef), ["res:spend2", "store:spend"], "装了的排前面；不可用且没装的不列");
+  assert.ok(hits.every((i) => i.group === "apps" && i.kind === "app"));
+  assert.deepEqual(hits[0].route, { name: "app", ref: "res:spend2" });
+  assert.equal(hits[0].iconUrl, "data:x");
+  assert.equal(hits[0].meta, undefined);
+  assert.equal(hits[1].meta, "未安装");
+  assert.deepEqual(openAppItems("打开 atlas", catalog, []).map((i) => i.appRef), ["res:atlas"]);
+  assert.deepEqual(openAppItems("", catalog, []), []);
+  // 目录还没取回来：先用固定的应用
+  const pinned = [{ ref: "res:weekly", name: "周报助手", position: 0, available: true, source: "workspace", version: 1, visibility: "workspace", canEdit: true, mine: true }] as any;
+  assert.deepEqual(openAppItems("周报", null, pinned).map((i) => i.appRef), ["res:weekly"]);
+  // 多了：末尾「查看全部 n 个应用」去全部应用页
+  const many = Array.from({ length: SEARCH_LIMITS.apps + 2 }, (_, i) => ({ ref: `res:a${i}` as const, name: `报表 ${i}`, description: "", installed: true, available: true }));
+  const capped = openAppItems("报表", many, []);
+  assert.equal(capped.length, SEARCH_LIMITS.apps + 1);
+  assert.deepEqual(capped.at(-1), { id: "more:apps", group: "apps", kind: "more", label: `查看全部 ${SEARCH_LIMITS.apps + 2} 个应用`, route: { name: "apps", tab: "discover" } });
+  // 应用自己一组，资产检索不再重复列应用
+  assert.ok(!(SEARCH_ASSET_KINDS as readonly string[]).includes("app"));
 });
 
 test("应用页源码：没有外框条（AppBarView、固定开关、页头 page-bar），登记当前应用并接上 E；应用设置路由是单独的应用设置页", async () => {

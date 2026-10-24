@@ -176,7 +176,7 @@ export function AppPage({
           icon={CircleAlert}
           title={error.status === 404 ? t("找不到这个应用") : t("应用加载失败")}
           description={error.status === 404 ? t("它可能已被删除，或作者没有分享给你。") : error.message}
-          action={<Button onClick={() => go({ name: "apps", tab: "discover" })}>{t("去探索应用")}</Button>}
+          action={<Button onClick={() => go({ name: "apps", tab: "discover" })}>{t("查看全部应用")}</Button>}
         />
       </div>
     );

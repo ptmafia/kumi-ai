@@ -50,8 +50,8 @@ export function StorePage({ isPlatformAdmin }: { isPlatformAdmin: boolean }) {
       <EmptyState
         icon={Store}
         title={t("只有平台管理员可以管理应用商店")}
-        description={t("商店里的应用可以在「探索应用」里查看和安装。")}
-        action={<Button onClick={() => go({ name: "apps", tab: "discover" })}>{t("去探索应用")}</Button>}
+        description={t("商店里的应用可以在「全部应用」里查看和安装。")}
+        action={<Button onClick={() => go({ name: "apps", tab: "discover" })}>{t("查看全部应用")}</Button>}
       />
     );
   return (
@@ -80,7 +80,7 @@ export function StorePage({ isPlatformAdmin }: { isPlatformAdmin: boolean }) {
               onDelist={() =>
                 ask({
                   title: t("从商店下架？"),
-                  description: t("「{name}」会从所有工作空间的「探索应用」里消失，已安装的人无法再打开它；他们的数据保留，重新上架后恢复。", { name: l.name }),
+                  description: t("「{name}」会从所有工作空间的「全部应用」里消失，已安装的人无法再打开它；他们的数据保留，重新上架后恢复。", { name: l.name }),
                   confirmLabel: t("下架"),
                   onConfirm: () => act(l, "delist", t("已下架；安装者的数据保留")),
                 })

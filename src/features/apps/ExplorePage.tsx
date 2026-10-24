@@ -109,7 +109,7 @@ export function ExplorePage({ tab, refresh, role }: { tab: AppTab; refresh: () =
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
       <PageHeader
-        title={t("探索应用")}
+        title={t("全部应用")}
         description={t("应用是 Kumi 的扩展：告诉 Kumi 你要做什么就能做出来，装上后固定在侧边栏，以你的身份使用数据、资产和 Agent。")}
         actions={
           editable ? (

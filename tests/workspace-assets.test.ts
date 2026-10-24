@@ -208,6 +208,34 @@ test("read_reference：没有 @ 也能读有权限的页面、对话（文字记
   await assert.rejects(run(tc, "read_reference", { id: bobChat }), /没有查看权限/);
 });
 
+test("「打开花费看板」（侧栏方案 D）：search_assets kind=app 的结果带站内地址 openUrl，工具说明要求写成可点的 Markdown 链接", async () => {
+  const app = await createAsset(alice, "app", "花费看板", { format: "app", url: "https://x.example/spend", version: 1, description: "各渠道花费" });
+  const r = await wa.searchAssets(alice, { query: "花费看板", kind: "app" });
+  const hit = r.results.find((x) => x.id === app.id);
+  assert.equal(hit?.openUrl, `#/apps/res:${app.id}`);
+  assert.ok(r.results.every((x) => x.kind === "app"));
+  // 别的类型不带 openUrl
+  assert.ok((await wa.searchAssets(alice, { query: "预算", kind: "page" })).results.every((x) => x.openUrl === undefined));
+  const agent = await makeAgent(alice);
+  const tc = toolCtx(alice, agent.id, await session(agent.id));
+  const tools = await compileAllTools(tc);
+  const search = tools.find((x: any) => x.name === "search_assets") as any;
+  assert.match(search.description, /要打开某个应用时，用 kind=app[\s\S]*openUrl 写成 Markdown 链接/);
+  const out = await run(tc, "search_assets", { query: "花费", kind: "app" });
+  assert.equal(out.results.find((x: any) => x.id === app.id)?.openUrl, `#/apps/res:${app.id}`);
+  // 装上的商店应用（不是本空间的资产）也按名字找得到，带 openUrl；没装的、不同名的不出现
+  await insertRow("store_listings", {
+    id: "listing_spend", sourceAppId: "src_spend", sourceWorkspaceId: "ws_other", sourceVersion: 1, name: "花费周报", description: "商店里的花费周报",
+    manifest: JSON.stringify({ manifestVersion: 2, name: "花费周报", description: "", entry: "/", agents: {}, permissions: [], tools: [], network: [], backend: null }),
+    iconData: null, bundleSha: "c".repeat(64), scriptName: "s-spend000000", url: "https://x/", ownerId: "u", ownerName: "u", status: "listed", listedBy: "u", listedAt: 1, updatedAt: 1,
+  });
+  assert.ok(!(await run(tc, "search_assets", { query: "花费", kind: "app" })).results.some((x: any) => x.id === "store:listing_spend"), "没装的不出现");
+  await insertRow("app_installs", { id: "inst_spend", workspaceId, userId: alice.userId, appRef: "store:listing_spend", pinned: true, position: 1, grantedScopes: "[]", revokedScopes: "[]", grantedVersion: 1, agentBindings: "{}", toolAgents: "[]", toolsDigest: null, createdAt: 1, updatedAt: 1 });
+  const withStore = await run(tc, "search_assets", { query: "花费", kind: "app" });
+  assert.equal(withStore.results.find((x: any) => x.id === "store:listing_spend")?.openUrl, "#/apps/store:listing_spend");
+  assert.ok(!(await run(tc, "search_assets", { query: "预算", kind: "app" })).results.some((x: any) => x.id === "store:listing_spend"));
+});
+
 test("search_assets 工具：结果里 @ 过的（以及 @ 过的目录里的）排在最前并标出；当前这个对话本身不出现", async () => {
   const agent = await makeAgent(alice);
   const sid = await conversation(alice, "预算 现在这个对话");

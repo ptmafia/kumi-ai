@@ -8,7 +8,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 (globalThis as any).localStorage ??= { getItem: () => null, setItem: () => {} };
 const { rovingStop, rovingTarget } = await import("../src/lib/useRovingFocus.ts");
 const { SessionList } = await import("../src/app/SessionList.tsx");
-const { AppSidebarSection } = await import("../src/features/apps/AppSidebarSection.tsx");
 const { buttonVariants } = await import("../src/components/ui/button.tsx");
 const { cn } = await import("../src/lib/utils.ts");
 
@@ -48,23 +47,6 @@ test("I4 侧栏会话列表只占一个 Tab 位：正在看的会话 tabindex=0�
   // 没在看任何会话：第一条是 Tab 位
   const home = renderToStaticMarkup(h(SessionList, { data: boot([session("s1"), session("s2")]), route: { name: "home" }, refresh: noop }));
   assert.deepEqual(tabStops(home, "data-roving-id"), ["0", "-1"]);
-});
-
-test("I4 侧栏固定的应用只占一个 Tab 位：正在看的应用 tabindex=0；⋯ 不进 Tab 顺序（Shift+F10 / 菜单键从行上打开）", () => {
-  const html = renderToStaticMarkup(
-    h(AppSidebarSection, {
-      pinned: [
-        { ref: "res:a", name: "周报助手", position: 0, available: true },
-        { ref: "res:b", name: "看板", position: 1, available: true },
-      ],
-      route: { name: "app", ref: "res:b" },
-      onPin() {},
-      onUnpin() {},
-      onReorder() {},
-    } as any),
-  );
-  assert.deepEqual(tabStops(html, "data-roving-id"), ["-1", "0"]);
-  assert.deepEqual(tabStops(html, 'aria-label="应用操作'), ["-1", "-1"]);
 });
 
 test("I7 基础按钮每个尺寸都带命中区（relative hit-area），调用方写 absolute 时以 absolute 为准", () => {
@@ -139,7 +121,7 @@ test("I3 ⌘K 资产结果：类型写在右侧；被截断时「查看全部 n 
   assert.deepEqual(parseHash("#/assets?folder=f1"), { name: "assets", folderId: "f1" });
   assert.equal(toHash({ name: "assets", folderId: "f1" }), "#/assets?folder=f1");
   assert.deepEqual(assetItems("", page, String), []);
-  assert.match(assetSearchPath(" 双11 "), new RegExp(`^/assets\\?q=%E5%8F%8C11&limit=${SEARCH_LIMITS.assets}&kind=folder%2Cpage%2Cfile%2Capp%2Cmessage%2Ctable$`));
+  assert.match(assetSearchPath(" 双11 "), new RegExp(`^/assets\\?q=%E5%8F%8C11&limit=${SEARCH_LIMITS.assets}&kind=folder%2Cpage%2Cfile%2Cmessage%2Ctable$`));
 });
 
 test("M6 ⌘K 不叠在模态框上：开着「放弃未保存的更改?」这类确认框 / 对话框时不打开；弹出框、窄屏导航抽屉不拦", async () => {

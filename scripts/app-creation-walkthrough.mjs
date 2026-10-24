@@ -91,7 +91,7 @@ function decide(j) {
     case "c_publish":
       return call("publish_app", { path: `${PROJECT}/dist`, name: "weekly-report", title: "销售周报", changes: "首个版本：本周签单与环比" });
     default:
-      return { text: "「销售周报」已发布并固定到侧边栏，之后随时可以在这里接着改。" };
+      return { text: "「销售周报」已发布并固定到「工作空间」菜单，之后随时可以在这里接着改。" };
   }
 }
 const model = createHttp((req, res) => {
@@ -448,7 +448,7 @@ try {
 
   await step(owner, "应用已发布", async () => {
     await publishCard.locator("[data-approval-allow]").click();
-    await owner.getByText("已发布并固定到侧边栏", { exact: false }).first().waitFor({ timeout: 30000 });
+    await owner.getByText("已发布并固定到「工作空间」菜单", { exact: false }).first().waitFor({ timeout: 30000 });
     await owner.locator("[data-build-badge]").filter({ hasText: "应用已发布" }).waitFor({ timeout: 15000 });
     if (await owner.locator("[data-build-end]").count()) throw new Error("发布后不该再有「结束搭建」");
     const s = (await api(owner, "GET", `/sessions/${sid}`)).body?.session;

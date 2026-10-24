@@ -27,7 +27,7 @@ export function AppConsentView({
   busy: boolean;
   onConfirm: () => void;
   onCancel: () => void;
-  /** K-39：第一次安装时是否固定到侧边栏（让用户选） */
+  /** K-39：第一次安装时是否固定（让用户选；固定的应用在「工作空间」菜单里） */
   pin?: boolean;
   onPin?: (v: boolean) => void;
 }) {
@@ -101,9 +101,12 @@ export function AppConsentView({
         </section>
       )}
       {!update && onPin && (
-        <label className="flex items-center gap-2 text-ui text-ink-2">
-          <Checkbox checked={pin !== false} onCheckedChange={(v) => onPin(!!v)} />
-          {t("固定到侧边栏")}
+        <label className="flex items-start gap-2 text-ui text-ink-2">
+          <Checkbox className="mt-0.5" checked={pin !== false} onCheckedChange={(v) => onPin(!!v)} />
+          <span className="flex flex-col gap-0.5">
+            {t("固定")}
+            <span className="text-caption text-ink-3">{t("固定后出现在「工作空间」菜单，也可以让 Kumi 把它提到侧栏。")}</span>
+          </span>
         </label>
       )}
       {/* 操作右对齐、取消在主按钮左边（docs/ui-patterns.md「按钮位置」） */}

@@ -131,7 +131,7 @@ function decide(j) {
     if (results === 2) return call("call_manifest", "write", { path: `${PROJECT}/kumi-app.json`, content: JSON.stringify(MANIFEST, null, 2) });
     if (results === 3) return call("call_html", "write", { path: `${PROJECT}/dist/index.html`, content: APP_HTML });
     if (results === 4) return call("call_publish", "publish_app", { path: `${PROJECT}/dist`, name: "event-signup", title: "活动报名", changes: "首个版本：报名表单、名单与按场次统计（共享数据表 signups）" });
-    return { text: "「活动报名」已发布并固定到侧边栏：报名记录存在共享数据表「报名记录」里，团队可以在资产库查看和导出。" };
+    return { text: "「活动报名」已发布并固定到「工作空间」菜单：报名记录存在共享数据表「报名记录」里，团队可以在资产库查看和导出。" };
   }
   if (user.includes("[表]")) {
     const id = /<ref id="([^"]+)" kind="table"/.exec(user)?.[1];
@@ -313,7 +313,7 @@ try {
     await approve.click();
     const done = await waitRun(r.body.runId);
     if (done.status !== "completed") throw new Error("运行没有完成：" + done.status + " " + (done.error ?? ""));
-    await page.getByText("已发布并固定到侧边栏", { exact: false }).first().waitFor({ timeout: 15000 });
+    await page.getByText("已发布并固定到「工作空间」菜单", { exact: false }).first().waitFor({ timeout: 15000 });
     // 模型读到了技能里的数据表说明
     const skillResult = bodies.flatMap((b) => b.messages ?? []).find((m) => m.role === "tool" && textOf(m).includes("存数据：数据表还是键值"));
     if (!skillResult) throw new Error("load_skill 的结果里没有「存数据：数据表还是键值」");

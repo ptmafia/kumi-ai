@@ -2727,7 +2727,7 @@ export async function compileTools(
       label: "发布应用",
       description:
         "把沙箱里构建好的静态站点（根部有 index.html，例如 Vite / React 项目的 dist 目录）发布成 Kumi 应用：上线到 Kumi 托管的地址、记录到资产库、" +
-        "为用户安装并固定到侧边栏的「应用」里（appUrl 是 Kumi 里打开它的地址）。项目根目录的 kumi-app.json 是应用的 manifest（名称、Agent 插槽、权限，见 app-creator 技能）。" +
+        "为用户安装并固定到「工作空间」菜单的「固定的应用」里（appUrl 是 Kumi 里打开它的地址）。项目根目录的 kumi-app.json 是应用的 manifest（名称、Agent 插槽、权限，见 app-creator 技能）。" +
         "需要构建的项目先在沙箱里 npm run build。同名再次发布即更新版本；改已有应用（open_app_project 恢复的）时传 appId 发布新版本。" +
         "发布时会同时保存项目源码（项目根目录 = kumi-app.json 所在目录，或 dist / build / out 的上一级，跳过 node_modules），之后可以在任何会话里用 open_app_project 恢复接着改。发布需要用户确认。",
       parameters: publishAppParams,

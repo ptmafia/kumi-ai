@@ -282,7 +282,7 @@ export function AppSettingsPage({ appRef, section, data, refresh }: { appRef: `r
 
   const accessLabel: Record<string, { title: string; description: string }> = {
     private: { title: t("仅自己"), description: t("只有你能打开。") },
-    workspace: { title: t("工作空间所有人"), description: t("出现在每个成员的「全部应用」里，大家自己决定要不要固定到侧边栏。") },
+    workspace: { title: t("工作空间所有人"), description: t("出现在每个成员的「全部应用」里，大家自己决定要不要固定。") },
     people: { title: t("指定的人"), description: t("只有你选的同事能打开。") },
   };
   const versionList = Array.isArray(versions) ? versions : [];
@@ -677,7 +677,7 @@ export function AppSettingsPage({ appRef, section, data, refresh }: { appRef: `r
         open={disabling}
         onClose={() => setDisabling(false)}
         title={t("停用「{name}」？", { name: d.name })}
-        description={t("停用后约 1–2 分钟内地址就打不开了，所有人（包括固定在侧边栏的）暂时用不了。数据、安装和版本都保留，随时可以重新启用。")}
+        description={t("停用后约 1–2 分钟内地址就打不开了，所有人（包括固定了它的）暂时用不了。数据、安装和版本都保留，随时可以重新启用。")}
         confirmLabel={t("停用")}
         errorPrefix={t("停用失败：")}
         successMessage={t("已停用")}

@@ -42,7 +42,7 @@ export const canIterate = (app: Pick<AppMenuInfo, "source" | "canEdit">, canEdit
 export function appMenuItems(app: AppMenuInfo, opts: { canEditWorkspace: boolean }): AppMenuItem[] {
   const out: AppMenuItem[] = [];
   if (canIterate(app, opts.canEditWorkspace)) out.push({ action: "iterate", label: t("接着改"), hint: "E" });
-  if (app.installed) out.push(app.pinned ? { action: "unpin", label: t("从侧边栏取消固定") } : { action: "pin", label: t("固定到侧边栏") });
+  if (app.installed) out.push(app.pinned ? { action: "unpin", label: t("取消固定") } : { action: "pin", label: t("固定") });
   if (app.source === "workspace" && app.mine) out.push({ action: "share", label: t("分享与可见范围"), hint: scopeShortLabel(app.visibility) });
   if (app.source === "workspace") out.push({ action: "versions", label: t("版本历史"), hint: `v${app.version}` });
   out.push({ action: "open-window", label: t("在新窗口打开") });

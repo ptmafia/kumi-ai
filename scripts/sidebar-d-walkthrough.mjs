@@ -311,9 +311,9 @@ try {
         await noHScroll(page, `app-${tag}`);
         await shot(page, `04-app-unpinned-menu-${tag}`);
         await page.keyboard.press("Escape");
-        // ⋯：同一个应用菜单，有「固定到侧边栏」
+        // ⋯：同一个应用菜单，有「固定」
         await root.getByRole("button", { name: "应用操作 · 图谱浏览器" }).click();
-        await page.getByRole("menuitem", { name: "固定到侧边栏" }).waitFor({ timeout: 5000 });
+        await page.getByRole("menuitem", { name: "固定", exact: true }).waitFor({ timeout: 5000 });
         await noHScroll(page, `app-menu-${tag}`);
         await shot(page, `05-app-actions-${tag}`);
         await page.keyboard.press("Escape");

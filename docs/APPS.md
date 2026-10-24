@@ -7,7 +7,7 @@
 - 应用是资产：`artifact` / `format: "app"`，带 `manifest`（kumi-app.json）、`ownerId`、`visibility`（`private` 默认 / `workspace` 分享到工作空间）、`version`、`iconData`（图标）。
 - 应用标识 `appRef`：`res:<资产 id>`（商店应用是 `store:<上架 id>`，发布前的预览是 `preview:<哈希>`）。
 - 显示名与地址分开：显示名就是资产名，界面上处处显示它；发布时 `manifest.name` 改成显示名（会话名、「由应用「…」保存」用的都是它）。显示名的来源：`publish_app` 的 `title` → 已有应用沿用原显示名 → 新应用用 `kumi-app.json` 的 `name` → 地址标识。创建时填了「应用名」的，第一条消息写明「用户起的名字，发布时 title 原样用它」。访问地址里的标识（`address`，`^[a-z0-9][a-z0-9-]{1,39}$`）只有能编辑的人看得到，用 `POST /api/apps/:ref/address` 改：重新发布到新脚本，旧地址失效，名称、版本、分享、安装都不变。
-- 每个人在每个工作空间里各自安装（`app_installs`）：固定到侧边栏与顺序（侧栏「工作空间」菜单按固定顺序列前 3 个，其余在「全部应用 → 已安装」）、已授权的权限、Agent 插槽绑定、给哪些 Agent 用它的工具。分享应用给工作空间时可以通知成员。
+- 每个人在每个工作空间里各自安装（`app_installs`）：是否固定与顺序（「工作空间」菜单按固定顺序列前 3 个，其余在「全部应用 → 已安装」）、已授权的权限、Agent 插槽绑定、给哪些 Agent 用它的工具。分享应用给工作空间时可以通知成员。
 - 应用数据是资产（见「数据表」）：结构化数据表（`kumi.tables`）给记录类数据，键值存储（`kumi.data`，名字为空的那张表，单值 ≤ 256 KB）给偏好、草稿、界面状态。两者都存在 `asset_tables` + `table_rows`，个人表归使用者所有、默认私有，共享表归工作空间所有者、成员可编辑；都出现在资产库里，能分享、删除。
 - 只有作者能改基本信息、改谁能用、停用 / 重新启用、删除（`assertAppAuthor` / `guardAppUpdate`）；被授予「可以修改」的成员能发布新版本、回到旧版本。删除时清掉所有人的安装与数据。
 
@@ -190,7 +190,7 @@ SDK 是 ESM 模块 `kumi-sdk.js`（零依赖）：`import { kumi, KumiError } fr
 
 - 平台管理员：`PLATFORM_ADMIN_USER_IDS` 与 `PLATFORM_ADMIN_EMAILS`（只对邮箱已验证的账号生效）取并集，见 `server/platform-admin.ts` 与 [DEPLOY.md](DEPLOY.md)「计费与平台管理员」；API Key 永远不是平台管理员。入口是「账号菜单 → 平台管理 → 商店管理」（`#/store`）；应用设置「更多」里「上架到应用商店」。
 - 上架 = 快照：从源应用当前版本重新发布成独立脚本 `s-<12 位 hex>`，快照 zip 另存在 `DATA_DIR/artifacts/__store__/`。作者之后的更新不影响商店，直到管理员「更新上架版本」。下架 = 商店脚本换墓碑；重新上架从快照恢复。源应用删除后商店版本照常。
-- 商店应用的 `appRef` 是 `store:<上架 id>`。任何工作空间的成员都能在「全部应用」里安装到当前工作空间（安装前可以预览，安装时可以选择不固定到侧边栏）；数据（数据表按安装工作空间）、资产、Agent 能力都只作用于安装方工作空间。
+- 商店应用的 `appRef` 是 `store:<上架 id>`。任何工作空间的成员都能在「全部应用」里安装到当前工作空间（安装前可以预览，安装时可以选择不固定）；数据（数据表按安装工作空间）、资产、Agent 能力都只作用于安装方工作空间。
 - 接口：`GET /api/store/listings`（普通用户只看上架中的）、`POST /api/store/listings {ref}`、`POST /api/store/listings/:id/update|delist|relist`；审计 `store.*`。
 
 ## 应用工具（给 Agent 用）

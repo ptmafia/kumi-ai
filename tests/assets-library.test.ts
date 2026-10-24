@@ -148,10 +148,10 @@ test("转移所有权：所有者或工作空间所有者能转；接收人排�
   assert.deepEqual(transferCandidates(people, "u1").map((p) => p.id), ["u2", "u4"]);
 });
 
-test("删除文案：可恢复的类型进回收站（目录说明连同内容）；应用说明先下线；回收站里是彻底删除", () => {
+test("删除文案：可恢复的类型进回收站（目录说明连同内容）；应用说明先停用；回收站里是彻底删除", () => {
   assert.equal(deleteCopy(item({ kind: "page" })).confirmLabel, "移到回收站");
   assert.match(deleteCopy(item({ kind: "folder" })).description, /目录里的内容一起/);
-  assert.match(deleteCopy(item({ kind: "app" })).description, /先下线/);
+  assert.match(deleteCopy(item({ kind: "app" })).description, /先停用/);
   assert.equal(deleteCopy(item({ kind: "agent" })).confirmLabel, "删除");
   assert.equal(deleteCopy(item({ kind: "page", deletedAt: 5 })).confirmLabel, "彻底删除");
 });

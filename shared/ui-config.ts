@@ -25,6 +25,11 @@ export type UiArea = "sidebar" | "today";
 /** 产品默认：侧栏方案 D（什么都不提到侧栏）、首页「今天」全部板块（按重要性排，与没有配置时一样） */
 export const productDefaultUiConfig = (): UiConfig => ({ sidebar: { promoted: [] }, today: { sections: [...TODAY_KINDS] } });
 
+/** 首页「今天」里不能去掉的板块（2026-10-24 裁定）：等你处理的事、连接需要重新授权——确认与授权是人必须看到的卡点；能调顺序，不能隐藏 */
+export const REQUIRED_TODAY_SECTIONS = ["pending", "connection"] as const satisfies readonly TodayKind[];
+export const isRequiredSection = (id: string) => (REQUIRED_TODAY_SECTIONS as readonly string[]).includes(id);
+export const REQUIRED_SECTION_MESSAGE = "首页「今天」的「等你处理的事」「连接需要重新授权」是人必须看到的卡点，只能调顺序、不能去掉";
+
 /** 不可改的部件（产品保证）：只用来把拒绝原因说清楚——它们本来就不在白名单里 */
 export const LOCKED_PARTS = ["new_session", "pending", "sessions", "workspace", "account", "confirm_card", "permissions", "safety"] as const;
 
@@ -61,7 +66,14 @@ export const uiConfigSchema = z
     sidebar: z
       .object({ promoted: z.array(z.discriminatedUnion("kind", [navItem, appItem])).max(UI_PROMOTED_MAX).refine(unique(sidebarId), "侧栏里同一项只能出现一次") })
       .strict(),
-    today: z.object({ sections: z.array(z.enum(TODAY_KINDS)).refine(unique(String), "首页同一个板块只能出现一次") }).strict(),
+    today: z
+      .object({
+        sections: z
+          .array(z.enum(TODAY_KINDS))
+          .refine(unique(String), "首页同一个板块只能出现一次")
+          .refine((xs) => REQUIRED_TODAY_SECTIONS.every((k) => xs.includes(k)), REQUIRED_SECTION_MESSAGE),
+      })
+      .strict(),
   })
   .strict();
 
@@ -95,6 +107,7 @@ export function parseUiPatch(v: unknown): UiPatch {
   if (!r.success) throw new UiConfigError(`界面补丁不合法：${problem(r.error)}`);
   for (const op of r.data.ops) {
     if (!validItemId(op.area, op.item)) throw new UiConfigError(`「${op.item}」不是可以改的项。${LOCKED_MESSAGE}`);
+    if (op.op === "remove" && op.area === "today" && isRequiredSection(op.item)) throw new UiConfigError(REQUIRED_SECTION_MESSAGE);
     if (op.op !== "remove" && op.after !== null && !validItemId(op.area, op.after)) throw new UiConfigError(`「${op.after}」不是可以改的项`);
   }
   return r.data;
@@ -178,6 +191,7 @@ export function applyUiChanges(current: UiConfig, changes: UiChange[]): UiConfig
     const list = listOf(out, c.area);
     const has = list.includes(c.item);
     if (c.op === "remove") {
+      if (c.area === "today" && isRequiredSection(c.item)) throw new UiConfigError(REQUIRED_SECTION_MESSAGE);
       if (!has) throw new UiConfigError(`「${c.item}」现在不在${c.area === "sidebar" ? "侧栏" : "首页「今天」"}里`);
       out = withList(out, c.area, list.filter((x) => x !== c.item));
       continue;

@@ -554,7 +554,7 @@ bootstrap 多 `automations`（侧栏「工作空间」菜单里「自动化」�
 
 ## 界面配置（界面即资产，仅登录）
 
-侧栏提上来的入口与应用、首页「今天」的板块（`shared/ui-config.ts`，见 [ARCHITECTURE.md](ARCHITECTURE.md)「界面配置资产」）。生效 = 团队默认 ⊕ 个人改动；返回的 `UiState` 与 bootstrap 的 `ui` 相同：`{ effective, sidebar, team: { assetId, version }, personal: { assetId, version, customized }, canEditTeam, stamp, notice? }`。配置写法：`{ sidebar: { promoted: [{ kind: "nav", key: "ontology" | "assets" | "automations" | "connections" } | { kind: "app", ref }] }, today: { sections: TodayKind[] } }`（侧栏最多 6 个；未知键、未知项、重复 400；「新会话」「等你处理」、会话列表、「工作空间」入口、账号行、确认卡、权限与安全提示不在里面，改不掉）。API Key 403。
+侧栏提上来的入口与应用、首页「今天」的板块（`shared/ui-config.ts`，见 [ARCHITECTURE.md](ARCHITECTURE.md)「界面配置资产」）。生效 = 团队默认 ⊕ 个人改动；返回的 `UiState` 与 bootstrap 的 `ui` 相同：`{ effective, sidebar, team: { assetId, version }, personal: { assetId, version, customized }, canEditTeam, stamp, notice? }`。配置写法：`{ sidebar: { promoted: [{ kind: "nav", key: "ontology" | "assets" | "automations" | "connections" } | { kind: "app", ref }] }, today: { sections: TodayKind[] } }`（侧栏最多 6 个；首页必须含 `pending` 与 `connection`，只能调顺序；未知键、未知项、重复 400；「新会话」「等你处理」、会话列表、「工作空间」入口、账号行、确认卡、权限与安全提示不在里面，改不掉）。API Key 403。
 
 | 方法 | 路径 | 用途 |
 |---|---|---|

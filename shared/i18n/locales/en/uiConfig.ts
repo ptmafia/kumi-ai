@@ -99,8 +99,8 @@ const dict: Record<string, string> = {
   "ui::「新会话」「等你处理」、会话列表、「工作空间」和账号行始终在侧栏，不能改。下面是从「工作空间」菜单提到侧栏的，最多 {n} 个。":
     "“New conversation”, “Waiting for you”, the conversation list, “Workspace” and your account are always in the sidebar and can't be changed. Below are items moved up from the Workspace menu, up to {n}.",
   "ui::还没有提到侧栏的入口或应用": "Nothing moved to the sidebar yet",
-  "ui::显示哪些板块、按什么顺序。全部显示且没调过顺序时按重要性排。一个都不显示时首页不出现「今天」。":
-    "Which sections to show, in what order. With all shown in the default order, items are sorted by importance. With none shown, Home has no “Today”.",
+  "ui::显示哪些板块、按什么顺序。全部显示且没调过顺序时按重要性排。「等你处理的事」「连接需要重新授权」是人必须看到的卡点，只能调顺序、不能去掉。":
+    "Which sections to show, in what order. With all shown in the default order, items are sorted by importance. “Waiting on you” and “Connections to re-authorize” are checkpoints you must see: you can reorder them but not remove them.",
   "ui::首页不显示「今天」": "“Today” isn't shown on Home",
   "ui::有还没保存的修改": "Unsaved changes",
   "ui::只有工作空间所有者能改团队默认；想改自己的，在会话里对 Kumi 说一句就行。": "Only the workspace owner can change the team default. To change your own, just tell Kumi in a conversation.",
@@ -110,6 +110,7 @@ const dict: Record<string, string> = {
   "ui::去掉「{name}」": "Remove “{name}”",
   "ui::添加到侧栏": "Add to sidebar",
   "ui::显示板块": "Show section",
+  "ui::人必须看到的卡点，只能调顺序": "A checkpoint you must see; you can only reorder it",
   "ui::侧栏最多 {n} 个": "Up to {n} in the sidebar",
 };
 export default dict;

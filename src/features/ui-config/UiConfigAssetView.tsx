@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowDown, ArrowUp, Plus, RotateCcw, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Lock, Plus, RotateCcw, X } from "lucide-react";
 import { toast } from "sonner";
 import { api, post, put } from "@/api";
 import { go } from "@/app/useRoute";
@@ -15,7 +15,7 @@ import { formatTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { TODAY_KINDS } from "../../../shared/today.ts";
-import { areaIds, sameUiConfig, sidebarItemOf, UI_NAV_KEYS, UI_PROMOTED_MAX, type UiArea, type UiAssetView, type UiConfig, type UiState } from "../../../shared/ui-config.ts";
+import { areaIds, isRequiredSection, sameUiConfig, sidebarItemOf, UI_NAV_KEYS, UI_PROMOTED_MAX, type UiArea, type UiAssetView, type UiConfig, type UiState } from "../../../shared/ui-config.ts";
 import { itemLabel, noteText } from "./model";
 import { uiChangedLocally, undoUiChange } from "./live";
 import { UiConfigCompare } from "./UiConfigCard";
@@ -296,7 +296,7 @@ function UiConfigEditor({ view, onSaved }: { view: UiAssetView; onSaved: (next: 
       <AreaList
         area="today"
         title={t("today::首页「今天」")}
-        help={t("ui::显示哪些板块、按什么顺序。全部显示且没调过顺序时按重要性排。一个都不显示时首页不出现「今天」。")}
+        help={t("ui::显示哪些板块、按什么顺序。全部显示且没调过顺序时按重要性排。「等你处理的事」「连接需要重新授权」是人必须看到的卡点，只能调顺序、不能去掉。")}
         empty={t("ui::首页不显示「今天」")}
         ids={areaIds(draft, "today")}
         options={options.today}
@@ -397,6 +397,12 @@ function AreaList({
                     <Button variant="ghost" size="icon-sm" data-move="down" disabled={i === ids.length - 1} aria-label={t("ui::下移「{name}」", { name })} onClick={() => move(i, 1)}>
                       <ArrowDown />
                     </Button>
+                    {area === "today" && isRequiredSection(id) ? (
+                      <span className="inline-flex size-7 items-center justify-center text-ink-4" title={t("ui::人必须看到的卡点，只能调顺序")}>
+                        <Lock aria-hidden className="size-3.5" />
+                        <span className="sr-only">{t("ui::人必须看到的卡点，只能调顺序")}</span>
+                      </span>
+                    ) : (
                     <Button
                       variant="ghost"
                       size="icon-sm"
@@ -416,6 +422,7 @@ function AreaList({
                     >
                       <X />
                     </Button>
+                    )}
                   </span>
                 )}
               </li>

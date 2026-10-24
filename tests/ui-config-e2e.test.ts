@@ -152,6 +152,8 @@ test("不可改部件：模型怎么传都不出卡，原因交给模型；不�
     { scope: "me", changes: [{ op: "move", area: "sidebar", item: "account", position: 1 }] },
     { scope: "me", changes: [{ op: "remove", area: "today", item: "confirm_card" }] },
     { scope: "me", changes: [{ op: "add", area: "sidebar", item: "app:不存在的应用" }] },
+    { scope: "me", changes: [{ op: "remove", area: "today", item: "pending" }] },
+    { scope: "me", changes: [{ op: "remove", area: "today", item: "connection" }] },
   ]) {
     let reason = "";
     script = (i) => {
@@ -163,7 +165,7 @@ test("不可改部件：模型怎么传都不出卡，原因交给模型；不�
     const done = await app.waitRun(runId);
     assert.equal(done.status, "completed", done.error);
     assert.equal(done.actions?.length ?? 0, 0, "不出卡：" + JSON.stringify(args));
-    assert.match(reason, /不是侧栏里可以改的项|不是首页「今天」里可以改的项|找不到应用/, reason);
+    assert.match(reason, /不是侧栏里可以改的项|不是首页「今天」里可以改的项|找不到应用|人必须看到的卡点/, reason);
   }
   assert.deepEqual(sidebarIds(await ui()), []);
 });
@@ -210,7 +212,7 @@ test("权限：成员不能改团队默认（工具、表单、撤回、回退�
   // 所有者的界面不受影响（所有者自己的改动已撤回，跟团队默认）
   assert.deepEqual(sidebarIds(await ui()), ["nav:ontology"]);
   // 非法配置（未知键、不可改部件）表单也存不进去
-  for (const bad of [{ ...cfg, hidden: ["new_session"] }, { sidebar: { promoted: [{ kind: "nav", key: "account" }] }, today: { sections: [] } }]) {
+  for (const bad of [{ ...cfg, hidden: ["new_session"] }, { sidebar: { promoted: [{ kind: "nav", key: "account" }] }, today: { sections: [] } }, { ...cfg, today: { sections: TODAY_KINDS.filter((k) => k !== "pending") } }]) {
     const r = await app.request("/ui-config", "PUT", { scope: "me", config: bad }, member);
     assert.equal(r.status, 400, r.text);
   }

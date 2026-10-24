@@ -26,7 +26,7 @@ const ids = (c: UiConfig) => c.sidebar.promoted.map((x) => (x.kind === "nav" ? `
 
 test("白名单 schema：合法配置通过；未知键、未知入口、重复、超过上限一律拒绝", () => {
   assert.deepEqual(parseUiConfig(productDefaultUiConfig()), productDefaultUiConfig());
-  parseUiConfig(cfg(["nav:automations", "app:res:artifact_abc"], ["pending", "goal"]));
+  parseUiConfig(cfg(["nav:automations", "app:res:artifact_abc"], ["pending", "goal", "connection"]));
   const bad = [
     { ...productDefaultUiConfig(), theme: "dark" },
     { sidebar: { promoted: [], hidden: ["new_session"] }, today: { sections: [] } },
@@ -55,6 +55,16 @@ test("不可改部件：新会话、等你处理、会话列表、工作空间�
   assert.throws(() => parseUiPatch({ ops: [{ op: "hide", area: "sidebar", item: "nav:automations" }] }), UiConfigError);
 });
 
+test("首页「今天」的「等你处理的事」「连接需要重新授权」不能去掉，只能调顺序（工具、补丁、完整配置都拒绝）", () => {
+  for (const k of ["pending", "connection"]) {
+    assert.throws(() => applyUiChanges(productDefaultUiConfig(), [{ op: "remove", area: "today", item: k }]), /人必须看到的卡点/);
+    assert.throws(() => parseUiPatch({ ops: [{ op: "remove", area: "today", item: k }] }), /人必须看到的卡点/);
+    assert.throws(() => parseUiConfig(cfg([], [...TODAY_KINDS].filter((x) => x !== k))), /人必须看到的卡点/);
+  }
+  const moved = applyUiChanges(productDefaultUiConfig(), [{ op: "move", area: "today", item: "connection", position: 6 }]);
+  assert.equal(moved.today.sections.at(-1), "connection");
+});
+
 test("改动：加到第几个、移动、去掉；首页可以去掉板块和调顺序；侧栏最多 6 个", () => {
   const a = applyUiChanges(productDefaultUiConfig(), [
     { op: "add", area: "sidebar", item: "nav:automations" },
@@ -77,8 +87,10 @@ test("最小补丁：apply(base, diff(base, target)) = target（随机排列 300
   const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31);
   const pick = (xs: string[], n: number) => [...xs].sort(() => rnd() - 0.5).slice(0, n);
   for (let i = 0; i < 300; i++) {
-    const base = cfg(pick(pool, Math.floor(rnd() * 7)), pick([...TODAY_KINDS], Math.floor(rnd() * 7)));
-    const target = cfg(pick(pool, Math.floor(rnd() * 7)), pick([...TODAY_KINDS], Math.floor(rnd() * 7)));
+    // 「等你处理的事」「连接需要重新授权」只能调顺序：两边都有，其余板块随机
+    const today = () => pick(["pending", "connection", ...pick(["stock", "rule", "goal", "anomaly"], Math.floor(rnd() * 5))], 99);
+    const base = cfg(pick(pool, Math.floor(rnd() * 7)), today());
+    const target = cfg(pick(pool, Math.floor(rnd() * 7)), today());
     const patch = diffUiPatch(base, target);
     const out = applyUiPatch(base, parseUiPatch(patch));
     assert.deepEqual(out.config, target);
@@ -126,8 +138,8 @@ test("首页「今天」：按板块顺序排（同一板块保持重要性顺�
     ["p1", "a1", "a2", "g1"],
   );
   assert.deepEqual(
-    todayBySections([...items], cfg([], ["goal"])).map((x) => x.key),
-    ["g1"],
+    todayBySections([...items], cfg([], ["goal", "pending", "connection"])).map((x) => x.key),
+    ["g1", "p1"],
   );
 });
 

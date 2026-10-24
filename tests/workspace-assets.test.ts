@@ -208,7 +208,7 @@ test("read_reference：没有 @ 也能读有权限的页面、对话（文字记
   await assert.rejects(run(tc, "read_reference", { id: bobChat }), /没有查看权限/);
 });
 
-test("「打开花费看板」（侧栏方案 D）：search_assets kind=app 的结果带站内地址 openUrl，工具说明要求写成可点的 Markdown 链接", async () => {
+test("「打开花费看板」（侧栏方案 D）：search_assets kind=app 的结果带站内地址 openUrl，结果的说明要求写成可点的 Markdown 链接", async () => {
   const app = await createAsset(alice, "app", "花费看板", { format: "app", url: "https://x.example/spend", version: 1, description: "各渠道花费" });
   const r = await wa.searchAssets(alice, { query: "花费看板", kind: "app" });
   const hit = r.results.find((x) => x.id === app.id);
@@ -218,11 +218,13 @@ test("「打开花费看板」（侧栏方案 D）：search_assets kind=app 的�
   assert.ok((await wa.searchAssets(alice, { query: "预算", kind: "page" })).results.every((x) => x.openUrl === undefined));
   const agent = await makeAgent(alice);
   const tc = toolCtx(alice, agent.id, await session(agent.id));
-  const tools = await compileAllTools(tc);
-  const search = tools.find((x: any) => x.name === "search_assets") as any;
-  assert.match(search.description, /要打开某个应用时，用 kind=app[\s\S]*openUrl 写成 Markdown 链接/);
   const out = await run(tc, "search_assets", { query: "花费", kind: "app" });
   assert.equal(out.results.find((x: any) => x.id === app.id)?.openUrl, `#/apps/res:${app.id}`);
+  // 怎么用 openUrl 写在结果的 note 里（只在有应用时），不加长工具说明——每次运行的提示都带着工具说明
+  assert.match(out.note, /openUrl 是站内地址[\s\S]*Markdown 链接/);
+  assert.doesNotMatch((await run(tc, "search_assets", { query: "预算", kind: "page" })).note ?? "", /openUrl/);
+  const search = (await compileAllTools(tc)).find((x: any) => x.name === "search_assets") as any;
+  assert.doesNotMatch(search.description, /openUrl/);
   // 装上的商店应用（不是本空间的资产）也按名字找得到，带 openUrl；没装的、不同名的不出现
   await insertRow("store_listings", {
     id: "listing_spend", sourceAppId: "src_spend", sourceWorkspaceId: "ws_other", sourceVersion: 1, name: "花费周报", description: "商店里的花费周报",

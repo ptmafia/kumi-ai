@@ -4,22 +4,24 @@
  * 实现与平台执行服务（sandbox/cloudflare-executor 桥接 Worker）相同的 `POST /env/open|exec|fs|expose|close|keepalive` 协议
  * （docs/SANDBOX.md），本机开发与走查时把 CF_SANDBOX_URL / CF_SANDBOX_TOKEN 指向它。
  *
- * 它直接用宿主机的 node fs / bash 跑命令，没有任何隔离，只做了两件事兜底：
- *   1. 只监听 127.0.0.1（不可配置）；
- *   2. 每个 env 的所有路径都限制在 `<rootDir>/<key>/` 下（绝对路径、`..` 越界一律 permission_denied；
- *      不追踪符号链接的越界）。
- * 生产环境用 sandbox/cloudflare-executor。
+ * 隔离（docs/SANDBOX.md「本机开发」）：
+ *   1. 每条命令用 Anthropic sandbox-runtime 包裹（./isolation.mjs）：只能写本会话目录，读不到本机凭据目录、仓库 .env 与 data/、
+ *      别的会话；出网只放行白名单域名。sandbox-runtime 不可用时启动报错；显式 LOCAL_EXECUTOR_UNSAFE=1 才无隔离运行（会大声警告）。
+ *   2. 只监听 127.0.0.1（不可配置）。
+ *   3. /env/fs 的所有路径都限制在 `<rootDir>/<key>/` 下（绝对路径、`..` 越界、指向外面的符号链接一律 permission_denied）。
+ * 生产环境用 sandbox/cloudflare-executor；NODE_ENV=production 时本文件拒绝启动，Kumi 也拒绝指向本机的执行服务（server/config.ts）。
  */
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { createWriteStream, mkdirSync } from "node:fs";
-import { lstat, mkdir, mkdtemp, open, readdir, realpath, stat, writeFile } from "node:fs/promises";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { constants as fsConstants, createWriteStream, mkdirSync, realpathSync } from "node:fs";
+import { access, lstat, mkdir, mkdtemp, open, readdir, realpath, stat, writeFile } from "node:fs/promises";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { FileError, ExecutionError } from "@earendil-works/pi-durable/env";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { ensureIsolation, unsafeAllowed, UNSAFE_WARNING, wrapCommand } from "./isolation.mjs";
 import { authorized, badRequest, binaryJson, newlinesIn, readBody, resultJson, safeKey, send, tailWithOmitted } from "../lib/http.mjs";
 
 const MAX_BODY_BYTES = 8 * 1024 * 1024;
@@ -34,15 +36,40 @@ const within = (root, p) => {
 const FS_CODES = { ENOENT: "not_found", EACCES: "permission_denied", EPERM: "permission_denied", ENOTDIR: "not_directory", EISDIR: "is_directory", EINVAL: "invalid" };
 const fsError = (e, p) => new FileError(FS_CODES[e?.code] ?? "unknown", String(e?.message || e), p);
 
-/** 把一个 env 的所有 fs 操作限制在它的根目录下。 */
-function makeEnv(root) {
+/** argv[0] 能不能启动：带 / 的按 cwd 解析，否则在 PATH 里找可执行文件 */
+async function findProgram(prog, cwd, path) {
+  const ok = (p) => access(p, fsConstants.X_OK).then(() => stat(p)).then((st) => st.isFile(), () => false);
+  if (prog.includes("/")) return ok(resolve(cwd, prog));
+  for (const dir of String(path || "").split(":").filter(Boolean)) if (await ok(join(dir, prog))) return true;
+  return false;
+}
+
+/** 路径（或它最近的已存在的上级）按真实路径仍在 root 下：挡住指向外面的符号链接 */
+async function realWithin(root, p) {
+  for (let cur = p; ; ) {
+    try {
+      return within(root, await realpath(cur));
+    } catch (e) {
+      if (e?.code !== "ENOENT" && e?.code !== "ENOTDIR") return false;
+    }
+    const parent = dirname(cur);
+    if (parent === cur) return false;
+    cur = parent;
+  }
+}
+
+/**
+ * 把一个 env 的所有 fs 操作限制在它的根目录下。o.isolated：命令是否经 sandbox-runtime 包裹（o.rootDir 是执行器根目录，
+ * 用来屏蔽别的会话）。
+ */
+function makeEnv(root, o = { isolated: false, rootDir: root }) {
   const inner = new NodeExecutionEnv({ cwd: root, shellEnv: { PATH: process.env.PATH || "/usr/bin:/bin", HOME: root, LANG: "C.UTF-8" } });
   const ctx = BACKGROUND_CONTEXT;
   const deny = (p) => ({ ok: false, error: new FileError("permission_denied", `路径越出沙箱根目录：${p}`, p) });
   const guard = async (p) => {
     const abs = await inner.absolutePath(String(p ?? ""), ctx);
     if (!abs.ok) return abs;
-    if (!within(root, abs.value)) return deny(abs.value);
+    if (!within(root, abs.value) || !(await realWithin(root, abs.value))) return deny(abs.value);
     return abs;
   };
   const tmp = join(root, ".tmp");
@@ -224,6 +251,17 @@ function makeEnv(root) {
       const spillAt =
         body.spill && typeof body.spill === "object" ? { bytes: Number(body.spill.afterBytes) || Infinity, lines: Number(body.spill.afterLines) || Infinity } : undefined;
       const env = { PATH: process.env.PATH || "/usr/bin:/bin", HOME: root, LANG: "C.UTF-8", ...(body.env && typeof body.env === "object" ? body.env : {}) };
+      let wrapped;
+      if (o.isolated) {
+        // argv 直接启动程序：经沙箱的 shell 启动后找不到程序只会是退出码 127，这里先查，保持与不包裹时一样报 spawn_error
+        if (argv && !(await findProgram(argv[0], cwd, env.PATH))) return { ok: false, error: new ExecutionError("spawn_error", `spawn ${argv[0]} ENOENT`) };
+        try {
+          await mkdir(tmp, { recursive: true });
+          wrapped = await wrapCommand({ command, argv, root, rootDir: o.rootDir, tmp });
+        } catch (e) {
+          return { ok: false, error: new ExecutionError("spawn_error", `沙箱不可用：${String(e?.message || e)}`) };
+        }
+      }
       return new Promise((resolveExec) => {
         let settled = false;
         const settle = (r) => {
@@ -233,9 +271,11 @@ function makeEnv(root) {
         };
         let child;
         try {
-          child = argv
-            ? spawn(argv[0], argv.slice(1), { cwd, env, stdio: ["ignore", "pipe", "pipe"], detached: true })
-            : spawn("bash", ["-c", command], { cwd, env, stdio: ["ignore", "pipe", "pipe"], detached: true });
+          child = wrapped
+            ? spawn(wrapped, { cwd, env, stdio: ["ignore", "pipe", "pipe"], detached: true, shell: "/bin/sh" })
+            : argv
+              ? spawn(argv[0], argv.slice(1), { cwd, env, stdio: ["ignore", "pipe", "pipe"], detached: true })
+              : spawn("bash", ["-c", command], { cwd, env, stdio: ["ignore", "pipe", "pipe"], detached: true });
         } catch (e) {
           settle({ ok: false, error: new ExecutionError("spawn_error", String(e?.message || e)) });
           return;
@@ -349,11 +389,19 @@ const LEGACY_UNKNOWN_FS_OPS = new Set(["truncate", "flush", "scan"]);
  * 建服务（不 listen）。tests/sandbox-local-executor.test.ts 在进程内用它。
  * legacyProtocol（或环境变量 LOCAL_EXECUTOR_LEGACY_PROTOCOL=1）：模拟还没重新部署的旧版执行服务——不认识 argv 与
  * truncate / flush / scan（HTTP 400），exec 忽略 spill、不回报 omitted / spillPath。测试与走查用它验证 Kumi 的旧协议降级。
- * @param {{ rootDir: string; authToken?: string; idleMs?: number; maxOutputBytes?: number; legacyProtocol?: boolean }} o
+ * isolation：缺省 "sandbox-runtime"（每条命令经 sandbox-runtime 包裹；第一次执行命令时初始化，不可用时命令返回 spawn_error），
+ * 环境变量 LOCAL_EXECUTOR_UNSAFE=1 时缺省 "none"。显式传 "none" 只给不跑模型命令的协议测试用。
+ * @param {{ rootDir: string; authToken?: string; idleMs?: number; maxOutputBytes?: number; legacyProtocol?: boolean; isolation?: "sandbox-runtime" | "none" }} o
  */
 export function createLocalExecutor(o) {
   const legacy = o.legacyProtocol ?? process.env.LOCAL_EXECUTOR_LEGACY_PROTOCOL === "1";
+  const isolation = o.isolation ?? (unsafeAllowed() ? "none" : "sandbox-runtime");
   const rootDir = resolve(o.rootDir);
+  // 根目录的真实路径（macOS 的 /var → /private/var）：屏蔽别的会话时按真实路径匹配
+  mkdirSync(rootDir, { recursive: true });
+  const realRootDir = realpathSync(rootDir);
+  // 走查脚本等按环境变量落到无隔离时大声警告（显式传 "none" 的协议测试不警告）
+  if (isolation === "none" && o.isolation === undefined) console.warn(UNSAFE_WARNING);
   const authToken = o.authToken || "";
   const idleMs = o.idleMs ?? 10 * 60_000;
   const maxOutputBytes = o.maxOutputBytes ?? DEFAULT_MAX_OUTPUT_BYTES;
@@ -379,7 +427,7 @@ export function createLocalExecutor(o) {
   };
 
   const server = createServer(async (req, res) => {
-    if (req.method === "GET" && req.url === "/health") return send(res, 200, { ok: true, envs: envs.size, mode: "local-dev" });
+    if (req.method === "GET" && req.url === "/health") return send(res, 200, { ok: true, envs: envs.size, mode: "local-dev", isolation });
     if (req.method !== "POST") return send(res, 405, { error: "只接受 POST" });
     if (!authorized(req, authToken)) return send(res, 401, { error: "认证失败" });
     let body;
@@ -399,7 +447,7 @@ export function createLocalExecutor(o) {
             const root = join(rootDir, ...key.split("/"));
             await mkdir(root, { recursive: true });
             id = randomUUID();
-            envs.set(id, { key, env: makeEnv(await realpath(root)), lastUsed: Date.now() });
+            envs.set(id, { key, env: makeEnv(await realpath(root), { isolated: isolation === "sandbox-runtime", rootDir: realRootDir }), lastUsed: Date.now() });
             byKey.set(key, id);
           }
           const e = envs.get(id);
@@ -472,13 +520,27 @@ export function createLocalExecutor(o) {
   return server;
 }
 
-// 直接运行：`node sandbox/local-executor/server.mjs`（从仓库根目录，依赖主项目的 node_modules）
+// 直接运行：`node sandbox/local-executor/server.mjs`（从仓库根目录，依赖主项目的 node_modules）。npm run dev:local-cloud 会连同本地发布一起起来
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  if (process.env.NODE_ENV === "production") {
+    console.error("本地执行器只给开发机用，NODE_ENV=production 时拒绝启动：生产环境的执行服务必须是部署在 Cloudflare 账号里的桥接 Worker（sandbox/cloudflare-executor）。");
+    process.exit(1);
+  }
   const port = Number(process.env.PORT || 4318);
   const rootDir = resolve(process.env.DATA_DIR || "./data", "sandbox-local");
   const token = process.env.EXECUTOR_TOKEN || "";
   if (!token) console.warn("警告：未设置 EXECUTOR_TOKEN，服务不校验调用方身份。");
-  createLocalExecutor({ rootDir, authToken: token, idleMs: Number(process.env.SANDBOX_TIMEOUT_MS || 10 * 60_000) }).listen(port, "127.0.0.1", () => {
-    console.log(`执行服务（本地开发实现，无隔离）已启动：http://127.0.0.1:${port}/  根目录 ${rootDir}`);
+  const unsafe = unsafeAllowed();
+  if (unsafe) console.warn(UNSAFE_WARNING);
+  else {
+    try {
+      for (const w of (await ensureIsolation()).warnings) console.warn(`sandbox-runtime：${w}`);
+    } catch (e) {
+      console.error(String(e?.message || e));
+      process.exit(1);
+    }
+  }
+  createLocalExecutor({ rootDir, authToken: token, idleMs: Number(process.env.SANDBOX_TIMEOUT_MS || 10 * 60_000), isolation: unsafe ? "none" : "sandbox-runtime" }).listen(port, "127.0.0.1", () => {
+    console.log(`执行服务（本地开发实现，${unsafe ? "无隔离" : "sandbox-runtime 隔离"}）已启动：http://127.0.0.1:${port}/  根目录 ${rootDir}`);
   });
 }

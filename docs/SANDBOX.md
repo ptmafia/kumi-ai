@@ -18,13 +18,45 @@ Agent 跑命令、读写文件、运行技能里的脚本、做应用和项目�
    前两项缺一个就视为平台**没有开通**执行服务。改了以后重启 Kumi 生效（`server/engine/cloudflare-platform.ts`）。
 3. 其他可调的环境变量（见 [DEPLOY.md](DEPLOY.md)）：`SANDBOX_EXEC_DEFAULT_TIMEOUT_MS`（命令没给 timeout 时的上限，默认 10 分钟）、`SANDBOX_EXEC_MAX_TIMEOUT_MS`（模型给的 timeout 夹到的上限，默认 15 分钟）、`SANDBOX_RESPONSE_MAX_BYTES`（执行服务单次响应体上限，默认 4 MB）、`SANDBOX_PREP_WAIT_MS`（运行开始时等沙箱就绪的时间，默认 1.5 秒）、`SANDBOX_WATCH_POLL_MS`（监视沙箱文件变化的轮询间隔，默认 500ms）。
 
-本机开发与走查可以用 `sandbox/local-executor`：实现同一套接口的替身，**没有任何隔离**，命令以你的用户身份直接在本机执行，只监听 127.0.0.1，每个会话的文件限制在 `DATA_DIR/sandbox-local/<workspaceId>/<sessionId>/` 下（工作目录就是它，不是 `/workspace`）。
+## 本机开发（没有 Cloudflare 账号）
+
+本机开发与走查用 `sandbox/local-executor`：实现同一套 `/env/*` 接口（Kumi 那边的行为不变），命令在本机执行，但**每条命令都经 Anthropic [sandbox-runtime](https://github.com/anthropics/sandbox-runtime)（`@anthropic-ai/sandbox-runtime`，开发依赖）隔离**。这只是开发机上的替身：**上线必须使用 Cloudflare 账号**，`NODE_ENV=production` 时 Kumi 拒绝指向本机的执行服务（见下文「生产保护」）。
+
+最省事的是一条命令起整套本地云（执行服务 + 应用发布，[APPS.md](APPS.md)「本地开发」）：
 
 ```bash
-EXECUTOR_TOKEN=dev-token node sandbox/local-executor/server.mjs   # 从仓库根目录运行，依赖主项目 node_modules
+npm run dev:local-cloud               # 起本地云并带着需要的环境变量启动 npm run dev（Ctrl+C 一起停）
+npm run dev:local-cloud -- --no-dev   # 只起本地云，打印要写进 .env 的几行
 ```
 
-然后在 `.env` 里填 `CF_SANDBOX_URL=http://127.0.0.1:4318/`、`CF_SANDBOX_TOKEN=dev-token`，并放行本机地址（`ALLOW_PRIVATE_INTEGRATIONS=true`、`PRIVATE_INTEGRATION_HOSTS=127.0.0.1`；Kumi 对执行服务的请求同样经过 `safeFetch` 的出站检查）。
+只要执行服务时也可以单独起：`EXECUTOR_TOKEN=dev-token node sandbox/local-executor/server.mjs`（从仓库根目录运行，监听 `127.0.0.1:4318`），再在 `.env` 里填 `CF_SANDBOX_URL=http://127.0.0.1:4318/`、`CF_SANDBOX_TOKEN=dev-token`，并放行本机地址（`ALLOW_PRIVATE_INTEGRATIONS=true`、`PRIVATE_INTEGRATION_HOSTS=127.0.0.1`；Kumi 对执行服务的请求经过 `safeFetch` 的出站检查）。`dev:local-cloud` 会自动带上这些。
+
+**隔离规则**（`sandbox/local-executor/isolation.mjs`，用例 `tests/sandbox-local-isolation.test.ts`）：
+
+| | 规则 |
+|---|---|
+| 写 | 只能写这个会话的目录 `DATA_DIR/sandbox-local/<workspaceId>/<sessionId>/`（工作目录就是它，不是 `/workspace`；`HOME` 也指向它，`TMPDIR` 是它下面的 `.tmp`）。会话目录里的 `.git/hooks`、`.bashrc` 等由 sandbox-runtime 固定禁止写 |
+| 读 | 本机凭据位置读不到：`~/.ssh`、`~/.aws`、`~/.gnupg`、`~/.azure`、`~/.kube`、`~/.docker`、`~/.config/gcloud`、`~/.config/gh`、`~/.netrc`、`~/.npmrc`、`~/.pypirc`、`~/.git-credentials`、`~/.claude`、`~/.claude.json`、`~/.codex`、`~/.cloudflared`、wrangler 的登录、`~/Library/Keychains`；仓库与当前目录的 `.env*` 和 `data/`、`DATA_DIR`（数据库、主密钥）、执行器根目录下**别的会话**。其余路径可读（node、python 等工具链要用）。`LOCAL_SANDBOX_DENY_READ`（逗号分隔的绝对路径）追加 |
+| 网 | 出网经 sandbox-runtime 的代理，只放行白名单域名：默认 npm / yarn（`registry.npmjs.org`、`*.npmjs.org`、`*.yarnpkg.com`）、PyPI（`pypi.org`、`files.pythonhosted.org`）、GitHub（`github.com`、`*.github.com`、`*.githubusercontent.com`）；`LOCAL_SANDBOX_ALLOWED_DOMAINS`（逗号分隔，支持 `*.example.com`）追加。白名单外的请求在代理处被拒（curl 报 `CONNECT tunnel failed, response 403`）。本机回环（`127.0.0.1` / `localhost` 的任意端口）放开：预览要在本机端口起服务，技能脚本可以访问本机的 Kumi |
+| fs 接口 | `/env/fs` 的路径（读写文件、列目录、监视）限制在会话目录下：绝对路径、`..` 越界、**指向外面的符号链接**一律 `permission_denied`（防止在会话里 `ln -s ~/.ssh/id_rsa` 再经 Kumi 读出来） |
+
+平台支持：
+
+- **macOS**：系统自带 `sandbox-exec`，装好依赖即可用。
+- **Linux**：需要 `bubblewrap`、`socat`、`ripgrep`（`sudo apt-get install bubblewrap socat ripgrep`）；Ubuntu 24.04+ 还要 `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`。
+- 其他平台（Windows 等）不支持。
+
+sandbox-runtime 不可用（平台不支持、缺依赖）时执行服务**拒绝启动**并打印上面的安装提示。测试与走查脚本在进程内用 `createLocalExecutor`，缺省同样隔离（第一次执行命令时初始化，不可用时命令返回 `spawn_error` 与安装提示）；只测协议、不跑模型命令的用例可以显式传 `isolation: "none"`。确实要无隔离运行时显式设 `LOCAL_EXECUTOR_UNSAFE=1`：启动时与每次创建执行器都会打印醒目的警告，`GET /health` 返回 `isolation: "none"`（隔离时是 `"sandbox-runtime"`）。
+
+和平台托管的沙箱相比的差别与限制：
+
+- 网络比平台沙箱严：平台沙箱可以访问外网，本地只放白名单。技能脚本要调外部接口时把域名加进 `LOCAL_SANDBOX_ALLOWED_DOMAINS`。
+- 路径是会话目录而不是 `/workspace`、`/home/user/...`（与以前一样）。
+- **Linux（按 sandbox-runtime 的实现推断，未在 Linux 上实测）**：bubblewrap 给命令单独的网络命名空间，沙箱里起的服务宿主机连不上，`preview_app` 打不开；沙箱里访问本机 Kumi 也只能经代理。macOS 上两者都已实测可用。Linux 上要调预览时用 `LOCAL_EXECUTOR_UNSAFE=1` 或平台沙箱。
+- macOS 上沙箱里的服务可以绑定 `0.0.0.0`（预览要用），本机防火墙没挡时同一局域网能访问到；回环放开意味着沙箱里的命令能访问你本机其他服务（数据库、其他开发服务）。
+- 隔离是进程级的 sandbox-runtime，不是容器：命令以你的用户身份运行，能看到进程列表、能读屏蔽清单以外的普通文件。它挡的是「读凭据、写到会话外、随意出网」，不是对抗性的攻击者。
+
+**生产保护**（`server/config.ts`）：`NODE_ENV=production` 时 `CF_SANDBOX_URL` 必须是 https 且不能是本机 / 回环 / 内网地址，`LOCAL_EXECUTOR_UNSAFE`、`KUMI_LOCAL_CLOUD` 不能设置，否则 Kumi 拒绝启动；本地执行器与 `npm run dev:local-cloud` 在 `NODE_ENV=production` 时也拒绝启动。
 
 ## 工作空间看到什么
 

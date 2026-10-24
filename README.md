@@ -13,7 +13,10 @@ Kumi（取自中日文的「组 / 組」）是面向营销与增长团队的 AI 
 ```bash
 npx --yes pnpm@11.25.0 install --frozen-lockfile   # 或 npm run setup
 npm run dev                                        # http://127.0.0.1:3008
+npm run dev:local-cloud                            # 同上，并在本机带上执行服务与应用发布（不需要 Cloudflare 账号）
 ```
+
+- 执行命令、做应用、发布应用要用执行服务与 Cloudflare 的 Workers for Platforms。本机没有 Cloudflare 账号时用 `npm run dev:local-cloud`：执行服务的每条命令经 Anthropic sandbox-runtime 隔离（只能写会话目录、读不到 `~/.ssh` 与 `.env`、出网只放包源白名单；macOS 直接可用，Linux 要装 `bubblewrap socat ripgrep`），应用发布在 Cloudflare 的开源运行时 workerd 里跑真实的分发 Worker 与出网白名单，工具回调直接回本机。**上线必须使用 Cloudflare 账号**（生产环境指向本机会拒绝启动）。详见 [docs/SANDBOX.md](docs/SANDBOX.md)「本机开发」与 [docs/APPS.md](docs/APPS.md)「本地开发」。
 
 第一次访问时创建账号（密码至少 10 个字符），自动进入「<你的名字>的工作空间」。没有预设账号或 API Key。
 
@@ -174,10 +177,10 @@ Claude（网页 / 桌面）：设置 → 连接器 → 添加自定义连接器�
 | `ALLOW_SIGNUP` | `false` | 首个账号之后是否开放注册 |
 | `ALLOW_PRIVATE_INTEGRATIONS` / `PRIVATE_INTEGRATION_HOSTS` | `false` / — | 允许连内网的确切主机（本地模型、本地 MCP） |
 | `KUMI_PUBLIC_URL` | — | 公网地址（OAuth 回调、邀请链接、应用回调）；生产必填 |
-| `KUMI_PUBLIC_TUNNEL` | — | 本地开发设 `cloudflared` 自动开临时隧道 |
+| `KUMI_PUBLIC_TUNNEL` | — | 用真实 Cloudflare 账号调试本机 Kumi 时设 `cloudflared` 自动开临时隧道（本地云不需要） |
 | `INSTANCE_ID` | `DATA_DIR/.instance-id` | 多实例时每个进程唯一且稳定 |
 | `MAX_CONCURRENT_RUNS` / `MAX_RUNS_PER_WORKSPACE` / `MAX_QUEUED_PER_WORKSPACE` | 12 / 6 / 20 | 每实例并发、每工作空间并发、满额时排队上限 |
-| `CF_SANDBOX_URL` / `CF_SANDBOX_TOKEN` | — | 执行服务（唯一一种，平台托管）；不配时不能执行命令、做应用 |
+| `CF_SANDBOX_URL` / `CF_SANDBOX_TOKEN` | — | 执行服务（唯一一种，平台托管）；不配时不能执行命令、做应用。本机用 `npm run dev:local-cloud` 自动注入 |
 | `CF_ACCOUNT_ID` / `CF_API_TOKEN` / `CF_PUBLISH_*` / `CF_DISPATCH_SECRET` | — | 应用发布，见 [docs/APPS.md](docs/APPS.md) |
 | `KUMI_MODEL_KEY_*` | — | 平台托管 Kumi 模型的上游 Key；都不配时用演示模型 |
 | `KUMI_REGION` / `KUMI_BILLING_DEFAULT_PLAN` | `global` / 生产 `trial` | 区域与新工作空间默认套餐 |
@@ -245,7 +248,7 @@ npm run walkthrough # 浏览器走查（不读 .env）
 | `server/ontology/`、`shared/ontology/` | 本体：定义与校验、数据包、实时取数、指标、变更与评审、分群、负责人、动作、自动规则 |
 | `server/integrations/`、`server/evals/`、`server/assets/` | 系统集成、评估与发布门槛、资产库 |
 | `server/db/` | TypeORM 数据源、实体、迁移 |
-| `sandbox/` | 执行服务桥接 Worker、本机开发替身、应用分发 Worker |
+| `sandbox/` | 执行服务桥接 Worker、本机开发的执行服务（sandbox-runtime 隔离）、应用分发 Worker、本地云（`local-cloud/`：模拟的发布 API 与 workerd 边缘） |
 | `scripts/` | 走查、稳定性矩阵（`stability/`）、发布门槛（`release-gate.mjs`、`gate/`） |
 
 升级 Pi SDK 前先读上游 CHANGELOG，再跑 `tests/durable-*.test.ts` 与协议、工具回归。第三方许可声明由 `npm run gen:notices` 生成。

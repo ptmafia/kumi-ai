@@ -1174,7 +1174,10 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       if (method === "POST" || method === "PUT") {
         const raw = await json(req, 400_000);
         // 本体的草稿、发布、回滚走 /api/ontology：通用接口既不能新建也不能改（包括借别的 kind 改本体资产）
-        if ((raw as { kind?: unknown })?.kind === "ontology" || (method === "PUT" && (await getAsset(ctx, parts[1], { withData: false })).kind === "ontology")) useOntologyApi();
+        const putKind = method === "PUT" ? (await getAsset(ctx, parts[1], { withData: false })).kind : null;
+        if ((raw as { kind?: unknown })?.kind === "ontology" || putKind === "ontology") useOntologyApi();
+        // 界面配置只走 /api/ui-config（按角色与归属检查、存成补丁、写改动说明）：通用接口不能借别的 kind 改它
+        if (putKind === "ui_config") fail(400, "界面请在资产库的「界面」里修改，或对 Kumi 说");
         const b = parse(
           z.object({
             kind: z.enum([

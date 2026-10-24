@@ -199,6 +199,10 @@ test("权限：成员不能改团队默认（工具、表单、撤回、回退�
   assert.equal(tv.status, 200, tv.text);
   assert.equal(tv.body.canEdit, false);
   assert.equal((await app.request(`/ui-config/assets/${team.body.team.assetId}/revert`, "POST", { version: 1 }, member)).status, 403);
+  // 通用资源接口不能借道改界面（连所有者也只走 /ui-config：存成补丁、写改动说明）
+  const bad = { kind: "agent", name: "x", data: { sidebar: { promoted: [] }, today: { sections: [] } } };
+  assert.equal((await app.request(`/resources/${team.body.team.assetId}`, "PUT", bad)).status, 400);
+  assert.equal((await app.request(`/resources/${team.body.team.assetId}/rollback`, "POST", { version: 1 })).status, 400);
   // 成员改自己的
   const mine = await app.request("/ui-config", "PUT", { scope: "me", config: { ...cfg, sidebar: { promoted: [{ kind: "nav", key: "ontology" }, { kind: "nav", key: "automations" }] } } }, member);
   assert.equal(mine.status, 200, mine.text);

@@ -16,6 +16,8 @@ const dict: Record<string, string> = {
   "界面之后又改过了，撤回不了这一次；可以在资产库的「界面」里回退到某一版": "The layout has changed since then, so this change can't be undone. You can go back to a version from the layout in the Library.",
   "这是别人的界面，你只能「用这份界面」": "This is someone else's layout. You can only use it as yours.",
   "这已经是你的界面": "This is already your layout",
+  "界面请在资产库的「界面」里修改，或对 Kumi 说": "Change the layout from the Library, or just tell Kumi",
+  "界面请在资产库的「界面」里回退": "Go back to a version of the layout from the Library",
   // 确认卡
   "ui::新增": "Added",
   "ui::移动": "Moved",

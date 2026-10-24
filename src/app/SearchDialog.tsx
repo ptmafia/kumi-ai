@@ -10,7 +10,22 @@ import { SearchInput } from "@/components/SearchInput";
 import { isImeComposing } from "@/lib/ime";
 import { usePinyin } from "@/lib/search";
 import { cn } from "@/lib/utils";
-import { assetItems, assetSearchPath, iterateItems, moveActive, ontologyItems, searchEverything, searchItems, sessionSearchPath, type AssetHit, type AutomationHit, type OntologyIndex, type SearchItem } from "./search";
+import {
+  assetItems,
+  assetSearchPath,
+  iterateItems,
+  moveActive,
+  ontologyItems,
+  openAppItems,
+  searchEverything,
+  searchItems,
+  sessionSearchPath,
+  type AppHit,
+  type AssetHit,
+  type AutomationHit,
+  type OntologyIndex,
+  type SearchItem,
+} from "./search";
 import { AppIcon } from "@/features/apps/AppIcon";
 import { requestAppAction, useCurrentApp } from "@/features/apps/appMenu";
 import { canEdit } from "./permissions";
@@ -112,10 +127,27 @@ export function SearchDialog({ open, onClose, data }: { open: boolean; onClose: 
       alive = false;
     };
   }, [open]);
-  // 「接着改「应用名」」在最前（当前打开的应用排第一）
+  // 应用目录（本空间看得到的 + 商店应用）：打开时取一次，按名字本地匹配；取回来之前先用固定的应用
+  const [catalog, setCatalog] = useState<AppHit[] | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    let alive = true;
+    api<AppHit[]>("/apps").then(
+      (r) => alive && setCatalog(r.map((a) => ({ ref: a.ref, name: a.name, description: a.description, ...(a.iconUrl ? { iconUrl: a.iconUrl } : {}), installed: a.installed, available: a.available }))),
+      () => alive && setCatalog(null),
+    );
+    return () => {
+      alive = false;
+    };
+  }, [open]);
+  // 应用一组在最前：「接着改「应用名」」（当前打开的应用排第一），再是按名字打开的应用
   const current = useCurrentApp();
   const pinnedApps = data.apps?.pinned;
-  const apps = useMemo(() => iterateItems(q, pinnedApps ?? [], current?.info ?? null, canEdit(role)), [q, pinnedApps, current, role, pinyin]);
+  const apps = useMemo(
+    () => [...iterateItems(q, pinnedApps ?? [], current?.info ?? null, canEdit(role)), ...openAppItems(q, catalog, pinnedApps ?? [])],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- pinyin 只用来触发重算
+    [q, pinnedApps, current, role, catalog, pinyin],
+  );
   // eslint-disable-next-line react-hooks/exhaustive-deps -- pinyin 只用来触发重算
   const ontologyHits = useMemo(() => ontologyItems(q, ontology), [q, ontology, pinyin]);
   const assetHits = useMemo(() => assetItems(q, assets, kindLabel), [q, assets]);
@@ -164,12 +196,12 @@ export function SearchDialog({ open, onClose, data }: { open: boolean; onClose: 
     >
       <DialogContent showCloseButton={false} className="top-[18vh] w-[min(560px,calc(100vw-32px))] translate-y-0 gap-2 p-2">
         <DialogTitle className="sr-only">{t("搜索")}</DialogTitle>
-        <DialogDescription className="sr-only">{t("搜索会话、本体、资产与设置")}</DialogDescription>
+        <DialogDescription className="sr-only">{t("搜索会话、应用、本体、资产与设置")}</DialogDescription>
         <SearchInput
           value={q}
           onChange={setQ}
-          // 用户找的是会话、本体、资产（UX 审查 #31）；Agent 仍搜得到，但不写在占位里
-          placeholder={t("搜索会话、本体、资产与设置…")}
+          // 用户找的是会话、应用、本体、资产（UX 审查 #31；方案 D 起应用靠 ⌘K 直达）；Agent 仍搜得到，但不写在占位里
+          placeholder={t("搜索会话、应用、本体、资产与设置…")}
           autoFocus
           role="combobox"
           aria-autocomplete="list"
@@ -221,7 +253,7 @@ export function SearchDialog({ open, onClose, data }: { open: boolean; onClose: 
                 >
                   {it.kind === "agent" ? (
                     <AgentAvatar name={it.label} color={it.color} avatar={it.avatar} size="xs" />
-                  ) : it.kind === "iterate" ? (
+                  ) : it.kind === "iterate" || it.kind === "app" ? (
                     <AppIcon name={it.appName ?? it.label} iconUrl={it.iconUrl} />
                   ) : (
                     <Icon className="size-4 text-ink-3" aria-hidden />

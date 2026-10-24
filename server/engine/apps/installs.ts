@@ -476,6 +476,14 @@ export async function catalog(ctx: Context): Promise<AppSummary[]> {
   return summarize(ctx, [...assets.map((a) => fromAsset(ctx, a, a.visible)), ...listings.map(fromListing)], mineRows);
 }
 
+/** 当前用户装上的商店应用（名字、说明）：Kumi 按名字打开应用时用（商店应用不是本空间的资产，search_assets 搜不到） */
+export async function installedStoreApps(ctx: Context): Promise<{ ref: `store:${string}`; name: string; description: string }[]> {
+  const ids = (await myInstallRows(ctx)).map((r) => r.appRef).filter((r) => r.startsWith("store:")).map((r) => r.slice("store:".length));
+  if (!ids.length) return [];
+  const rows = await repo(StoreListings).find({ where: { id: In(ids) } });
+  return rows.map((l) => ({ ref: storeRefOf(l.id), name: l.name, description: l.description }));
+}
+
 /** 单个应用的目录条目（详情页用，不跑整个目录） */
 export async function summaryOf(ctx: Context, app: LoadedApp): Promise<AppSummary> {
   return (await summarize(ctx, [app], await myInstallRows(ctx)))[0];

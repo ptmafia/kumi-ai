@@ -88,6 +88,8 @@ export type AssetHit = {
   matched: string[];
   /** 用户在本会话里 @ 过（或在 @ 过的目录里）：优先 */
   referenced?: true;
+  /** 应用：站内地址（#/apps/<ref>）。用户要打开它时，回答里写成 Markdown 链接，点了就打开 */
+  openUrl?: string;
 };
 
 type Cursor = { o: number };
@@ -310,6 +312,7 @@ function hitOf(a: AssetRow, folders: Map<string, string>, snippets: Map<string, 
     ...(snippets.has(a.id) ? { snippet: snippets.get(a.id) } : {}),
     matched: [],
     ...(ref.has(a.id) ? { referenced: true as const } : {}),
+    ...(a.kind === "app" ? { openUrl: `#/apps/res:${a.id}` } : {}),
   };
 }
 

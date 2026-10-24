@@ -157,7 +157,16 @@ function ShellLayout({
       ) : null}
       {narrow ? (
         <Sheet open={drawer} onOpenChange={setDrawer}>
-          <SheetContent side="left" showCloseButton={false} data-nav-drawer className="w-auto max-w-[85vw] border-r-0">
+          <SheetContent
+            side="left"
+            showCloseButton={false}
+            data-nav-drawer
+            className="w-auto max-w-[85vw] border-r-0"
+            // 从抽屉里打开搜索：抽屉关上时不把焦点还给「打开菜单」——否则焦点从搜索框被抢走，在搜索里按回车会重新打开抽屉
+            onCloseAutoFocus={(e) => {
+              if (searching) e.preventDefault();
+            }}
+          >
             <SheetTitle className="sr-only">{t("导航菜单")}</SheetTitle>
             <SheetDescription className="sr-only">{t("页面导航、最近会话与账号")}</SheetDescription>
             {sidebar(true)}

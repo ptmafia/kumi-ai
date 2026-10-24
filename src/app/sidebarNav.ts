@@ -1,24 +1,22 @@
 import { AlarmClock, FileCode, Network, Plug, type LucideIcon } from "lucide-react";
+import type { PinnedApp } from "../../shared/types";
+import { appRouteRef, pinnedInfo, type AppMenuInfo } from "@/features/apps/appMenu";
 import { t } from "@/lib/i18n";
 import type { Route } from "./routes";
 
 /**
- * 侧边栏按「我要做什么」分组（feat/sidebar）：顶部是马上要做的事（新会话、搜索、通知），
- * 「团队」是团队一起搭的东西（本体、资产库、连接与能力），「应用」是拿来用的，「最近」是自己的会话。
- * 评估不再常驻侧栏（一致性审查附录 A-6）：Kumi 的质量在「工作空间设置 → Kumi 助手 → 质量」，Agent 的在它编辑页的「质量」页签，⌘K 能直达。
- * 分组名用「团队」：这几页放的都是工作空间共用的配置与产出，不是某个人的。
- * 展开的侧栏和收起后的图标栏共用这一张表。
+ * 侧栏（方案 D，2026-10-24）：侧栏只放每天要用的——新会话 + 搜索、「等你处理」（有事时才出现）、对话列表；
+ * 搭建类入口（本体、资产库、自动化、连接与能力）和应用收进底部一行「工作空间」，点开是一个菜单（WorkspaceMenu）。
+ * 应用另有两条直达路：⌘K 按名字打开、在对话里让 Kumi 打开（它回一个可点的应用链接）。
+ * 展开的侧栏、窄屏抽屉、收起后的图标栏共用这里的表与判断。
  */
-export const TEAM_SECTION = t("nav::团队");
-
 export type TeamNavItem = { key: "ontology" | "assets" | "automations" | "connections"; label: string; icon: LucideIcon; route: Route; active: (r: Route) => boolean };
 
 /**
- * 团队分组里的入口（单一主助手设计 §4.5、效果图 07）：本体、资产库、自动化、连接与能力。所有角色一样：
- * - 「自动化」（2026-10-15）：按时间的自动化与本体自动规则的统一列表，名字后面是数量（不是待办角标）；
- * - 不再有 Agent 入口：Agent 列表是「连接与能力 → Agent」页签，Agent 编辑页（#/agents/:id）归在「连接与能力」下高亮；
- * - 「连接与能力」对所有角色可见（成员能看、能用 Agent），编辑按钮在各页签里按角色显示；
- * - 「本体」所有角色都有：成员和查看者在那里查定义与对象，改定义的按钮按角色显示（本体设计 §5）。
+ * 「工作空间」菜单的前四项（单一主助手设计 §4.5）：本体、资产库、自动化、连接与能力。所有角色一样：
+ * - 「自动化」：按时间的自动化与本体自动规则的统一列表，名字后面是数量（不是待办角标）；
+ * - Agent 编辑页（#/agents/:id）归在「连接与能力」下；
+ * - 「连接与能力」「本体」对成员、查看者也可见，编辑按钮在各页里按角色显示。
  */
 export function teamNav(): TeamNavItem[] {
   return [
@@ -27,4 +25,38 @@ export function teamNav(): TeamNavItem[] {
     { key: "automations", label: t("kind::自动化"), icon: AlarmClock, route: { name: "automations" }, active: (r) => r.name === "automations" || r.name === "automation" },
     { key: "connections", label: t("连接与能力"), icon: Plug, route: { name: "connections", tab: "integrations" }, active: (r) => r.name === "connections" || r.name === "agent" },
   ];
+}
+
+/** 「工作空间」菜单里直接列几个固定的应用（按固定顺序）；其余在「全部应用 → 已安装」 */
+export const WORKSPACE_PINNED_VISIBLE = 3;
+
+/** 「全部应用」（原「探索应用」页）在当前页上：应用目录、商店 */
+export const isAppsPage = (r: Route) => r.name === "apps" || r.name === "store";
+
+export type WorkspaceMenuModel = {
+  /** 菜单里列的应用：前 WORKSPACE_PINNED_VISIBLE 个固定的应用；正在看的应用不在里面时（没固定，或固定在第 4 个以后）接在后面，temp 标出没固定的那个 */
+  apps: (AppMenuInfo & { temp?: true })[];
+  /** 当前页属于工作空间里的哪一项（给「工作空间」行高亮、副标题写「工作空间 · 本体」）；不属于时 null */
+  current: { key: TeamNavItem["key"] | "apps" | "app"; label: string } | null;
+};
+
+/**
+ * 「工作空间」菜单与那一行的状态（纯函数，侧栏、图标栏、测试共用）。
+ * openApp：应用页登记的当前应用（useCurrentApp）；详情还没加载完时是 null，这时从固定的应用里找名字。
+ */
+export function workspaceMenuModel(route: Route, pinned: PinnedApp[], openApp: AppMenuInfo | null): WorkspaceMenuModel {
+  const sorted = [...pinned].sort((a, b) => a.position - b.position);
+  const apps: WorkspaceMenuModel["apps"] = sorted.slice(0, WORKSPACE_PINNED_VISIBLE).map(pinnedInfo);
+  const ref = appRouteRef(route);
+  let current: WorkspaceMenuModel["current"] = null;
+  const team = teamNav().find((i) => i.active(route));
+  if (team) current = { key: team.key, label: team.label };
+  else if (isAppsPage(route)) current = { key: "apps", label: t("全部应用") };
+  else if (ref) {
+    const pin = sorted.find((p) => p.ref === ref);
+    const info = pin ? pinnedInfo(pin) : openApp?.ref === ref ? { ...openApp, pinned: false } : null;
+    if (info && !apps.some((a) => a.ref === ref)) apps.push(pin ? info : { ...info, temp: true });
+    current = { key: "app", label: info?.name ?? t("nav::应用") };
+  }
+  return { apps, current };
 }

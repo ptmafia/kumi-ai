@@ -7,7 +7,7 @@
 - 应用是资产：`artifact` / `format: "app"`，带 `manifest`（kumi-app.json）、`ownerId`、`visibility`（`private` 默认 / `workspace` 分享到工作空间）、`version`、`iconData`（发布时内联的图标）。
 - 应用标识 `appRef`：`res:<资产 id>`（商店应用是 `store:<上架 id>`）。
 - 显示名与地址分开：显示名就是资产名（发布时起的标题，之后可以改名），界面上处处显示它；发布时 `manifest.name` 改成显示名（不留项目 `kumi-app.json` 里的技术名，会话名、「由应用「…」保存」用的都是它）。显示名的来源：`publish_app` 的 `title` → 已有应用沿用原显示名 → 新应用用 `kumi-app.json` 的 `name` → 地址标识。创建入口填了「应用名」时，第一条消息写明「用户起的名字，发布时 title 原样用它」。访问地址里的标识（`address`，`^[a-z0-9][a-z0-9-]{1,39}$`）只有能编辑的人看得到，用 `POST /api/apps/:ref/address` 改：重新发布到新脚本，旧地址失效，名称、版本、分享、安装都不变。
-- 每个人在每个工作空间里各自安装（`app_installs`）：固定到侧边栏与顺序（固定的超过 5 个时其余收进「更多」）、已授权的权限、Agent 插槽绑定。分享应用给工作空间时可以通知成员。
+- 每个人在每个工作空间里各自安装（`app_installs`）：固定到侧边栏与顺序（侧栏「工作空间」菜单按固定顺序列前 3 个，其余在「全部应用 → 已安装」）、已授权的权限、Agent 插槽绑定。分享应用给工作空间时可以通知成员。
 - 应用数据是资产（[结构化数据表设计](superpowers/specs/2026-10-09-app-tables-design.md)）：
   - **结构化数据表**：在 `kumi-app.json` 的 `tables` 里声明（列、类型、主键、索引、唯一与组合唯一、个人 / 共享、rowPolicy），安装时建好（共享表一张 + 每个安装者一张个人表），之后首次用到兜底再建。应用用 `kumi.tables.<表名>` 增删改查、统计，服务端按结构校验。记录类数据（报名、线索、订单……）都用它。
   - **键值存储**（`kumi.data`）：保留，给小的单值（偏好、草稿、界面状态），是名字为空的那张表，单值 ≤ 256 KB。
@@ -16,7 +16,7 @@
 
 ## 创建
 
-入口是「探索应用」里的「新建应用」：先查前置条件，满足时打开 Kumi 的应用搭建（回首页、预填「帮我新建一个应用」，发出第一条时会话带 `build: { kind: "app" }`）；「从模板或资产创建」对话框里从团队模板开始、从资产发布，或接着改已有的应用（`POST /api/apps/create`，不选专用 Agent 时由 Kumi 做）。前置条件（`GET /api/apps/create/readiness`）：编辑者以上、平台配置了应用发布且工作空间已开启、有执行服务（平台托管的执行环境配了就满足）；不满足时编辑者可以「通知所有者」。
+入口是「全部应用」里的「新建应用」：先查前置条件，满足时打开 Kumi 的应用搭建（回首页、预填「帮我新建一个应用」，发出第一条时会话带 `build: { kind: "app" }`）；「从模板或资产创建」对话框里从团队模板开始、从资产发布，或接着改已有的应用（`POST /api/apps/create`，不选专用 Agent 时由 Kumi 做）。前置条件（`GET /api/apps/create/readiness`）：编辑者以上、平台配置了应用发布且工作空间已开启、有执行服务（平台托管的执行环境配了就满足）；不满足时编辑者可以「通知所有者」。
 应用页的「接着改」打开同一个对话框的专用形态：标题「接着改「应用名」」，不再列模式切换与应用列表（已经确定是这个应用），保留「回到上次制作的会话 / 开一个新会话」；「要改什么？」就是会话输入框（`Composer`）：拖拽 / 粘贴图片、「+」选文件、@ 资产，附件走首页式上传（`POST /api/uploads`），`POST /api/apps/create` 带 `attachments`（上传 id）与 `references`（资产 id），服务端先校验再认领进会话（新会话或回到原会话），随第一轮作为附件与引用发出；取消时删掉没发出去的附件。说明行不出现文件名（写「项目说明」）。
 
 内置技能 `app-creator`（`server/engine/builtin-skills/app-creator/`）：Agent 开了「能做应用」（`appCreator`，一并开着沙箱，`shared/agent-sandbox.ts`）、工作空间配好执行环境、平台与工作空间都开了应用发布时自动提供；`publish_app` 工具同一个条件。规则在 `shared/builtin-skills.ts`，前端编辑页与输入框 `/` 用同一份。2026-10-09 之前只看沙箱，迁移 `1758000037000-AppCreatorSwitch` 给开了沙箱、所在工作空间开了应用发布的已有 Agent 补上 `appCreator`。
@@ -31,7 +31,7 @@
 
 ## 运行与能力
 
-- 应用页 `#/apps/res:<id>`：授权页（权限说明、插槽绑定）→ `AppFrame` 占满内容区（`src/components/AppFrame.tsx`，固定 sandbox，只接受 https；发布前的预览见「预览里的 SDK」）。没有 Kumi 的外框条：应用自己用标准页头（见下文「标准页头」），操作在侧边栏应用条目的 ⋯ / 右键菜单里，接着改另有快捷键 E 与 ⌘K（[ui-patterns.md](ui-patterns.md)「应用页与侧边栏应用菜单」）。应用页开着时在会话里发布了新版本：回到前台（窗口获得焦点 / 页面重新可见）时重新取一次详情，版本变新就换上并提示「已更新到 vN」（`src/features/apps/appFreshness.ts`）。新版本在线上生效要时间（应用页 HTML 走边缘缓存，带查询参数也命中，缓存破坏参数无效）：详情带 `publishedAt`，发布不到 30 秒（`APP_SETTLE_MS`）的先提示「vN 正在上线，稍后自动换上」，到发布后 30 秒再换。取失败不算查过；同时到的 focus / visibilitychange 只取一次（节流 1 秒）。应用设置 `#/apps/res:<id>/settings`（锚点 `#sharing`、`#versions`、`#permissions`）。
+- 应用页 `#/apps/res:<id>`：授权页（权限说明、插槽绑定）→ `AppFrame` 占满内容区（`src/components/AppFrame.tsx`，固定 sandbox，只接受 https；发布前的预览见「预览里的 SDK」）。没有 Kumi 的外框条：应用自己用标准页头（见下文「标准页头」），操作在侧栏「工作空间」行尾的 ⋯ / 右键菜单里，接着改另有快捷键 E 与 ⌘K（[ui-patterns.md](ui-patterns.md)「应用页与应用菜单」）。打开应用：「工作空间」菜单、⌘K 按名字（`openAppItems`）、在对话里让 Kumi 打开（`search_assets` 的应用结果带 `openUrl`，回答里写成站内链接）。应用页开着时在会话里发布了新版本：回到前台（窗口获得焦点 / 页面重新可见）时重新取一次详情，版本变新就换上并提示「已更新到 vN」（`src/features/apps/appFreshness.ts`）。新版本在线上生效要时间（应用页 HTML 走边缘缓存，带查询参数也命中，缓存破坏参数无效）：详情带 `publishedAt`，发布不到 30 秒（`APP_SETTLE_MS`）的先提示「vN 正在上线，稍后自动换上」，到发布后 30 秒再换。取失败不算查过；同时到的 focus / visibilitychange 只取一次（节流 1 秒）。应用设置 `#/apps/res:<id>/settings`（锚点 `#sharing`、`#versions`、`#permissions`）。
 - 应用打不开时显示 Kumi 自己的状态页，可以重试或在新窗口打开。
 - 资产库里点开应用（资产详情 `#/assets/<id>`）就地换到应用设置页（`replaceRoute`），不再有单独的资产详情面板（以前的发布地址、iframe 嵌入代码、「已发布 · N 个文件」用户看不懂，见下「应用设置」）。缩略卡写「已发布 · vN」或「已停用」。
 - 发布地址是供应商默认域名时（`shared/hosted-url.ts`），缩略卡、应用设置的「嵌入到其他网站」、访问地址对话框只写「Kumi 托管地址」，「复制访问链接」「复制嵌入代码」给真实地址；配了自有域名后照常显示（[LAUNCH-CHECKLIST.md](LAUNCH-CHECKLIST.md) 第 24 节）。
@@ -77,7 +77,7 @@
 
 ## 应用设置
 
-页面 `#/apps/<ref>/settings`（`src/features/apps/settings/AppSettingsPage.tsx`），页内锚点 `#sharing`（谁能用）、`#versions`（版本）、`#permissions`（它能做什么），例如 `#/apps/res:abc/settings#versions` 打开后滚到那一块、焦点给它的标题。入口：侧边栏应用条目的 ⋯ 菜单（`src/features/apps/appMenu.ts` 的 `menuRoute`）——「分享与可见范围」→ `#sharing`、「版本历史」→ `#versions`、「应用设置与权限」→ 页面顶部、只读安装者的「应用权限」→ `#permissions`；资产库点开应用也到这里。标签页标题「应用设置 · <应用名> · Kumi」。
+页面 `#/apps/<ref>/settings`（`src/features/apps/settings/AppSettingsPage.tsx`），页内锚点 `#sharing`（谁能用）、`#versions`（版本）、`#permissions`（它能做什么），例如 `#/apps/res:abc/settings#versions` 打开后滚到那一块、焦点给它的标题。入口：应用页上侧栏「工作空间」行尾的 ⋯ 菜单（`src/features/apps/appMenu.ts` 的 `menuRoute`）——「分享与可见范围」→ `#sharing`、「版本历史」→ `#versions`、「应用设置与权限」→ 页面顶部、只读安装者的「应用权限」→ `#permissions`；资产库点开应用也到这里。标签页标题「应用设置 · <应用名> · Kumi」。
 页头：面包屑「<应用名> ›」（回到应用）+「应用设置」+「应用」标记；右侧「打开应用」「接着改」（能编辑的人）。接口 `GET / PATCH /api/apps/:ref/settings`、`POST /api/apps/:ref/disable|enable`（`server/engine/apps/settings.ts`）。
 
 | 块 | 作者 | 别人 |
@@ -187,7 +187,7 @@
 - 平台管理员：环境变量 `PLATFORM_ADMIN_USER_IDS`（逗号分隔的用户 ID，在「账号菜单 → 账号设置」里能看到并复制自己的 ID）与 `PLATFORM_ADMIN_EMAILS`（只对邮箱已验证的账号生效；Kumi 目前没有邮箱验证流程，所以实际只有用户 ID 生效）取并集，见 `server/platform-admin.ts`；API Key 永远不是平台管理员。入口是「账号菜单 → 平台管理」（`#/store`）：不管在工作空间里是什么角色，平台管理员的账号菜单里都有「平台管理」；应用页 ⋯ 菜单里「上架到应用商店」。
 - 上架 = 快照：每次发布都把构建产物存成 zip（`bundleSha`）；上架时从源应用当前版本重新发布成独立脚本 `s-<12 位 hex>`，快照 zip 另存在
   `DATA_DIR/artifacts/__store__/`。作者之后的更新不影响商店，直到管理员「更新上架版本」。下架 = 商店脚本换墓碑；重新上架从快照恢复。源应用删除后商店版本照常。
-- 商店应用的 `appRef` 是 `store:<上架 id>`。任何工作空间的成员都能在「探索应用」里安装到当前工作空间（安装前可以预览，安装时可以选择不固定到侧边栏）；数据（数据表按安装工作空间）、资产、Agent 能力都只作用于安装方工作空间。
+- 商店应用的 `appRef` 是 `store:<上架 id>`。任何工作空间的成员都能在「全部应用」里安装到当前工作空间（安装前可以预览，安装时可以选择不固定到侧边栏）；数据（数据表按安装工作空间）、资产、Agent 能力都只作用于安装方工作空间。
 - 接口：`GET /api/store/listings`（普通用户只看上架中的）、`POST /api/store/listings {ref}`、`POST /api/store/listings/:id/update|delist|relist`。
 
 ## 应用工具（给 Agent 用）

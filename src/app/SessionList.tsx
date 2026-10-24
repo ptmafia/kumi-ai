@@ -27,7 +27,7 @@ export function SessionList({
   route: Route;
   refresh: () => Promise<void>;
 }) {
-  // 「最近」= bootstrap 的 recentSessions：服务端按类型取的真实会话（未归档、最近 30 个），评估 / 调试会话再多也挤不掉
+  // 对话列表 = bootstrap 的 recentSessions：服务端按类型取的真实会话（未归档、最近 30 个），评估 / 调试会话再多也挤不掉
   const groups = useMemo(() => groupSessionsByDate(data.recentSessions, Date.now()), [data.recentSessions]);
   const currentId = route.name === "chat" ? route.sessionId : null;
   const { run, dialogs } = useSessionActions({ data, refresh, currentSessionId: currentId });
@@ -43,13 +43,17 @@ export function SessionList({
 
   return (
     <div ref={roving.container} className="flex flex-col gap-px">
-      {/* 「全部会话 ›」放在固定的一行：会话全部归档、分组为空时也不能消失 */}
-      {/* 吸在「最近」滚动区的顶部（侧栏 RecentArea）：滚动时会话行从它下面经过，不会滑到「探索应用」下面被切掉 */}
+      {/* 标题行「对话 · 全部 ›」：会话全部归档、分组为空时也不能消失；吸在滚动区顶部（侧栏 RecentArea），会话行从它下面经过 */}
       <div data-slot="recent-head" className="sticky top-0 z-10 flex h-8 items-end bg-surface-2 px-2.5 pb-1 text-micro text-ink-3">
-        {t("最近")}
-        {/* 整个页头高度（32px）都是按钮：文字小，命中区不能跟着小（界面扫描 I7） */}
-        <button type="button" onClick={() => go({ name: "sessions" })} className="-mb-1 ml-auto flex h-8 items-end rounded-xs pb-1 text-ink-3 outline-none hover:text-ink focus-visible:shadow-focus">
-          {t("全部会话 ›")}
+        {t("nav::对话")}
+        {/* 整个页头高度（32px）都是按钮：文字小，命中区不能跟着小（界面扫描 I7）；读屏念「全部会话」 */}
+        <button
+          type="button"
+          aria-label={t("全部会话")}
+          onClick={() => go({ name: "sessions" })}
+          className="-mb-1 ml-auto flex h-8 items-end rounded-xs pb-1 text-ink-3 outline-none hover:text-ink focus-visible:shadow-focus"
+        >
+          {t("nav::全部 ›")}
         </button>
       </div>
       {groups.length === 0 && <p className="m-0 px-2.5 py-2 text-caption text-ink-3">{t("还没有会话")}</p>}

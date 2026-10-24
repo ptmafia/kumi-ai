@@ -17,16 +17,16 @@ const session = (id: string, extra: any = {}) =>
   ({ id, agentId: "a", name: "会话 " + id, archived: 0, createdAt: 1, updatedAt: Date.now(), activeRun: null, ...extra }) as any;
 const noop = async () => {};
 
-test("侧栏会话列表：没有最近会话（全部归档了）、分组为空时，「全部会话 ›」入口仍然在", () => {
+test("侧栏会话列表：没有会话（全部归档了）、分组为空时，「全部 ›」入口仍然在", () => {
   const html = renderToStaticMarkup(h(SessionList, { data: boot([]), route: { name: "home" }, refresh: noop }));
-  assert.match(html, /全部会话 ›/);
+  assert.match(html, /aria-label="全部会话"[^>]*>全部 ›</);
   assert.match(html, /还没有会话/);
 });
 
-test("侧栏会话列表：「全部会话 ›」只出现一次，在「最近」那一行，不跟着第一个分组", () => {
+test("侧栏会话列表：「全部 ›」只出现一次，在「对话」标题那一行，不跟着第一个分组", () => {
   const html = renderToStaticMarkup(h(SessionList, { data: boot([session("s1"), session("s2")]), route: { name: "home" }, refresh: noop }));
-  assert.equal(html.match(/全部会话 ›/g)?.length, 1);
-  assert.ok(html.indexOf("最近") < html.indexOf("全部会话 ›") && html.indexOf("全部会话 ›") < html.indexOf("今天"));
+  assert.equal(html.match(/全部 ›/g)?.length, 1);
+  assert.ok(html.indexOf(">对话<") < html.indexOf("全部 ›") && html.indexOf("全部 ›") < html.indexOf("今天"));
 });
 
 test("SessionBadges（M8）：运行中的静态点在名字前，待审批、调试标签与未读点在名字后；dense 用侧栏的小号标签", () => {
@@ -115,7 +115,10 @@ test("侧栏「搜索」在 aria-keyshortcuts 里写明快捷键，提示不拼�
   const render = (role: string) =>
     renderToStaticMarkup(h(TooltipProvider, null, h(Sidebar, { data: data(role), route: { name: "home" }, refresh: noop, onCollapse: () => {}, onSignedOut: () => {}, onSearch: () => {} })));
   const owner = render("owner");
-  assert.match(owner, /<button[^>]*aria-keyshortcuts="(Meta|Control)\+K"[^>]*>[\s\S]*?搜索[\s\S]*?<kbd aria-hidden="true"[^>]*>(⌘K|Ctrl K)<\/kbd>/);
+  // 方案 D：方块搜索按钮，名字「搜索」，快捷键在 aria-keyshortcuts（悬停提示里写「搜索与打开 ⌘K」）
+  assert.match(owner, /<button[^>]*aria-label="搜索"[^>]*aria-keyshortcuts="(Meta|Control)\+K"[^>]*>/);
+  // 查看者没有「新会话」，搜索是整行，提示 kbd 只给看的人
+  assert.match(render("viewer"), /<button[^>]*aria-keyshortcuts="(Meta|Control)\+K"[^>]*>[\s\S]*?搜索[\s\S]*?<kbd aria-hidden="true"[^>]*>(⌘K|Ctrl K)<\/kbd>/);
   const ownerNew = owner.match(/<button[^>]*>(?:(?!<\/button>)[\s\S])*新会话[\s\S]*?<\/button>/)![0];
   assert.doesNotMatch(ownerNew, /aria-disabled/);
   // 门槛 M11：没权限的不显示、不置灰——查看者没有「新会话」（首页写「你是查看者，可以浏览会话和本体」）

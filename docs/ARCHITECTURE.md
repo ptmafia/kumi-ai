@@ -35,7 +35,7 @@ Agent 与系统集成有「草稿 / 已发布」两种状态（数据里是 `dra
 
 上级目录的继承靠闭包表 `asset_paths`（每个资产到自己与每一级上级目录各一行），一批资产的权限固定两次查询；资产库列表把同一套规则翻译成 SQL 在数据库里过滤、按游标分页（`server/assets/query.ts`，与内存规则逐条对照测试）。所有权可以转移；移出成员时必须指定接收人，同一事务里转移资产、撤销授权、吊销他的 API Key（API Key 每次鉴权都校验创建者仍是成员，并按成员当前角色封顶）。分享还可以用链接：工作空间链接让持链接的成员获得查看权限，公开链接只读、只用于页面 / 文件 / 消息，需工作空间所有者开启。Agent 级记忆按用户隔离：运行时只读写运行者自己的，别人（包括工作空间所有者）看不到。分享给你、转给你、交接给你时有站内通知（`notifications`）。
 
-**数据多时的列表与传输**（[规模化审查](product-review/2026-10-08-scale-review.md)）：bootstrap 只带首屏要的东西——配置资源的摘要（不带 Agent 提示词、技能正文、集成动作参数，`server/resource-summary.ts`；编辑页、抽屉按需 `GET /resources/:id`，拿摘要去保存一律 409）、侧边栏「最近」（真实会话 30 个）、运行中的会话、近 7 天各 Agent 的运行数、`@` 选择器的「团队常用」（按 @ 回答的运行算，`server/recommend.ts`）。会话有类型列 `sessions.kind`（建会话时写入），会话列表、⌘K 走服务端分页与搜索（`server/engine/session-list.ts`，可见性与资产库同一套 SQL 规则）；别的会话在运行时前端只轮询轻量的 `GET /sessions/active`。长会话分段读取（最近 100 轮 / 200 条，往上滚再取）；资产库滚了很多页后只渲染可视区附近的行（`src/lib/virtualRows.ts`）。JSON 与静态资源按 `Accept-Encoding` 用 br / gzip 压缩（`server/compress.ts`，SSE 不压缩）；前端按路由拆包，英文 / 日文字典按当前语言单独加载（`vite.config.ts` 的 `kumiLocaleSplit`）。
+**数据多时的列表与传输**（[规模化审查](product-review/2026-10-08-scale-review.md)）：bootstrap 只带首屏要的东西——配置资源的摘要（不带 Agent 提示词、技能正文、集成动作参数，`server/resource-summary.ts`；编辑页、抽屉按需 `GET /resources/:id`，拿摘要去保存一律 409）、侧栏对话列表（真实会话 30 个）、运行中的会话、近 7 天各 Agent 的运行数、`@` 选择器的「团队常用」（按 @ 回答的运行算，`server/recommend.ts`）。会话有类型列 `sessions.kind`（建会话时写入），会话列表、⌘K 走服务端分页与搜索（`server/engine/session-list.ts`，可见性与资产库同一套 SQL 规则）；别的会话在运行时前端只轮询轻量的 `GET /sessions/active`。长会话分段读取（最近 100 轮 / 200 条，往上滚再取）；资产库滚了很多页后只渲染可视区附近的行（`src/lib/virtualRows.ts`）。JSON 与静态资源按 `Accept-Encoding` 用 br / gzip 压缩（`server/compress.ts`，SSE 不压缩）；前端按路由拆包，英文 / 日文字典按当前语言单独加载（`vite.config.ts` 的 `kumiLocaleSplit`）。
 
 外部请求只接受 HTTP(S)，默认拒绝本地与私有地址；显式主机白名单可开启内网访问。DNS 解析结果绑定到实际连接，不跟随重定向。模型连接、工具、MCP、系统集成的密钥加密存储，不通过前端 bootstrap 返回，也不写入系统提示词；Kumi 的 API Key 只存哈希。
 
@@ -652,7 +652,7 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行带上内置
 
 ### 自动化（按时间 + 统一列表，2026-10-15）
 
-[设计](superpowers/specs/2026-10-15-automations-design.md)。两种触发放在一页（侧栏「团队 → 自动化」）：**按条件**就是上面的自动规则（只在统一列表 / 详情里呈现与操作，语义不变），**按时间**是新加的。
+[设计](superpowers/specs/2026-10-15-automations-design.md)。两种触发放在一页（侧栏「工作空间 → 自动化」）：**按条件**就是上面的自动规则（只在统一列表 / 详情里呈现与操作，语义不变），**按时间**是新加的。
 
 - **按时间的定义与调度**（`server/automations/service.ts`；计划的纯函数在 `shared/automations.ts`）：资产类型 `automation`（名字、所有者、可见范围、分享复用资产模型；不能进目录、不进回收站，删除 = 彻底删除，`onPurge` 清掉定义、运行记录与任务）+ `automations` / `automation_runs`。每个自动化一个通用定时任务（kind `automation`，key = 自动化 id，`payload.slot` = 应到时间）；处理函数按 `slotDecision` 决定这一次（准点 / 6 小时内补最近一次 / 更早的记「错过了」），跑完把下一次（`nextSlot`，工作空间时区；月末、夏令时有测试）写回任务。服务启动时 `server/index.ts` 导入它（登记任务种类、运行结束钩子、成员离开钩子）。
 - **一次只跑一次**：`automation_runs (automationId, slotAt)` 唯一；行在开会话前插入，`sessionId`、`runId` 依次写回；处理函数重试、重启后同一 slot 再进来时：已经结束就什么都不做，会话里已经有运行就接上（不再起第二个）。两个实例同时认领由定时任务的条件更新挡住。

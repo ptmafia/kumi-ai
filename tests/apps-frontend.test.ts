@@ -14,7 +14,7 @@ test("目录分组：推荐 = 别人分享的；我的 = 我创建的；已安�
   assert.deepEqual(appsForTab(list as any, "discover").map((x) => x.ref), ["res:shared"]);
   assert.deepEqual(appsForTab(list as any, "mine").map((x) => x.ref), ["res:mine"]);
   assert.deepEqual(appsForTab(list as any, "installed").map((x) => x.ref), ["res:mine", "res:gone"]);
-  assert.equal(APP_TAB_LABEL.discover, "探索", "与页面标题「探索应用」一致（UX 审查 #27）");
+  assert.equal(APP_TAB_LABEL.discover, "探索", "页面标题「全部应用」下的第一个页签（UX 审查 #27）");
 });
 
 test("needsConsent：没装、有待确认权限、或插槽没绑定时要先过授权页", () => {

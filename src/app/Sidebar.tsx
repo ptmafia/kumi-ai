@@ -1,5 +1,6 @@
 import { useRef, type ComponentProps, type ReactNode } from "react";
 import { Clock, PanelLeftClose, Search } from "lucide-react";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { Bootstrap } from "../../shared/types";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -9,19 +10,14 @@ import { NewConversationButton } from "./NewConversationButton";
 import { searchShortcut } from "./search";
 import { SessionList } from "./SessionList";
 import { AccountMenu } from "./AccountMenu";
-import { put } from "@/api";
-import { toast } from "sonner";
-import { AppSidebarSection } from "@/features/apps/AppSidebarSection";
-import { setAppPinned } from "@/features/apps/AppItemMenu";
-import { useCurrentApp } from "@/features/apps/appMenu";
-import { canEdit } from "./permissions";
+import { canRun } from "./permissions";
+import { WorkspaceRow } from "./WorkspaceMenu";
 import { go } from "./useRoute";
 import { badgeText } from "./notifications";
 import { nextPendingSession, pendingApprovalCount } from "./sessions";
 import { NotificationBell } from "./NotificationsPopover";
 import type { Route } from "./routes";
 import { t } from "@/lib/i18n";
-import { TEAM_SECTION, teamNav } from "./sidebarNav";
 
 function NavItem({
   active,
@@ -30,9 +26,8 @@ function NavItem({
   badge,
   badgeTone = "accent",
   hint,
-  count,
   ...rest
-}: { active: boolean; icon: ReactNode; children: ReactNode; badge?: string; badgeTone?: "accent" | "warn"; hint?: string; /** 数量（不是待办角标：灰色数字，例如「自动化 4」） */ count?: number } & Omit<ComponentProps<"button">, "children">) {
+}: { active: boolean; icon: ReactNode; children: ReactNode; badge?: string; badgeTone?: "accent" | "warn"; hint?: string } & Omit<ComponentProps<"button">, "children">) {
   return (
     <button
       type="button"
@@ -52,7 +47,6 @@ function NavItem({
           {hint}
         </kbd>
       )}
-      {count !== undefined && count > 0 && <span className="text-caption text-ink-4 tabular-nums">{count}</span>}
       {badge && (
         <span
           className={cn(
@@ -90,10 +84,9 @@ export function Sidebar({
   bell?: boolean;
 }) {
   const shortcut = searchShortcut();
-  // 计数只在需要你处理时出现（feat/sidebar）：不放 Agent 总数；通知的未读数、等你处理的确认与提问数
+  // 计数只在需要你处理时出现：等你处理的确认与提问数
   const pending = pendingApprovalCount(data.activeSessions);
-  // 正在看的应用（应用页登记）：没固定时在「应用」分组里临时出现
-  const current = useCurrentApp();
+  const canStart = canRun(data.workspace.role);
   return (
     <aside className="flex h-full w-[252px] shrink-0 flex-col gap-px bg-surface-2 px-2.5 pt-2.5 pb-2">
       <div className="flex items-center gap-2 px-1.5 pt-1 pb-2.5">
@@ -105,11 +98,28 @@ export function Sidebar({
           <PanelLeftClose />
         </Button>
       </div>
-      <NewConversationButton role={data.workspace.role} variant="sidebar" />
-      <NavItem active={false} onClick={onSearch} icon={<Search />} aria-keyshortcuts={shortcut.aria} hint={shortcut.hint}>
-        {t("搜索")}
-      </NavItem>
-      {/* 等你处理的确认与提问总数：与标签页标题、会话里运行状态条的「N 项等你处理」同一个口径；点了去最近一个在等人的会话（调试会话不在「最近」里，也从这里进） */}
+      {/* 方案 D：「新会话」右边并排一个方块搜索按钮（⌘K）；查看者没有「新会话」，搜索占整行 */}
+      {canStart ? (
+        <div className="mb-0.5 flex gap-1.5">
+          <NewConversationButton role={data.workspace.role} variant="sidebar" className="mb-0 min-w-0 flex-1" />
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button variant="secondary" size="icon" data-sidebar-search aria-label={t("搜索")} aria-keyshortcuts={shortcut.aria} onClick={onSearch}>
+                <Search />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="bottom">
+              {t("搜索与打开")}
+              <kbd className="ml-2 font-sans opacity-70">{shortcut.hint}</kbd>
+            </TooltipContent>
+          </Tooltip>
+        </div>
+      ) : (
+        <NavItem active={false} onClick={onSearch} icon={<Search />} data-sidebar-search aria-keyshortcuts={shortcut.aria} hint={shortcut.hint}>
+          {t("搜索")}
+        </NavItem>
+      )}
+      {/* 等你处理的确认与提问总数：与标签页标题、会话里运行状态条的「N 项等你处理」同一个口径；只在有的时候出现；点了去最近一个在等人的会话（调试会话不在列表里，也从这里进） */}
       {pending > 0 && (
         <NavItem
           active={false}
@@ -126,32 +136,16 @@ export function Sidebar({
         </NavItem>
       )}
 
-      <p className="m-0 px-2.5 pt-3 pb-1 text-micro text-ink-3">{TEAM_SECTION}</p>
-      {teamNav().map((item) => (
-        <NavItem key={item.key} data-nav={item.key} active={item.active(route)} onClick={() => go(item.route)} icon={<item.icon />} count={item.key === "automations" ? data.automations : undefined}>
-          {item.label}
-        </NavItem>
-      ))}
-
-      <AppSidebarSection
-        pinned={data.apps?.pinned ?? []}
-        route={route}
-        current={current?.info ?? null}
-        canEditWorkspace={canEdit(data.workspace.role)}
-        onPin={(ref) => void setAppPinned(ref, true, refresh)}
-        onUnpin={(ref) => void setAppPinned(ref, false, refresh)}
-        onReorder={(refs) =>
-          void put("/apps/pinned-order", { refs })
-            .then(refresh)
-            .catch((e) => toast.error((e as Error).message))
-        }
-      />
-
+      {/* 其余高度全给对话列表 */}
       <RecentArea>
         <SessionList data={data} route={route} refresh={refresh} />
       </RecentArea>
 
-      {/* 底部只有一行账号（像 ChatGPT）：头像、显示名、第二行当前工作空间；工作空间切换、工作空间设置、账号设置、语言、退出都在它的菜单里 */}
+      {/* 本体、资产库、自动化、连接与能力、应用：收进一行「工作空间」，点开向上弹出 */}
+      <div className="pt-1 pb-1">
+        <WorkspaceRow data={data} route={route} refresh={refresh} />
+      </div>
+      {/* 底部一行账号（像 ChatGPT）：头像、显示名、第二行当前工作空间；工作空间切换、设置、账号、语言、退出都在它的菜单里 */}
       <div className="border-t border-border-strong pt-2">
         <AccountMenu data={data} refresh={refresh} onSignedOut={onSignedOut} />
       </div>
@@ -160,7 +154,7 @@ export function Sidebar({
 }
 
 /**
- * 「最近」的滚动区：标题与「全部会话 ›」吸在顶部（SessionList 里的 recent-head），会话行不会滑到「探索应用」下面被切掉一半；
+ * 对话列表的滚动区：标题行「对话 · 全部 ›」吸在顶部（SessionList 里的 recent-head），会话行从它下面经过；
  * 上下边缘的淡出只在还能往那个方向滚时出现。
  */
 function RecentArea({ children }: { children: ReactNode }) {

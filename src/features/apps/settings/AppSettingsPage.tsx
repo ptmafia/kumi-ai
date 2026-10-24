@@ -180,7 +180,7 @@ export function AppSettingsPage({ appRef, section, data, refresh }: { appRef: `r
           description={error.status === 404 ? t("它可能已被删除，或作者没有分享给你。") : error.message}
           action={
             error.status === 404 ? (
-              <Button onClick={() => go({ name: "apps", tab: "discover" })}>{t("去探索应用")}</Button>
+              <Button onClick={() => go({ name: "apps", tab: "discover" })}>{t("查看全部应用")}</Button>
             ) : (
               <Button variant="secondary" onClick={() => void load()}>
                 {t("重试")}
@@ -282,7 +282,7 @@ export function AppSettingsPage({ appRef, section, data, refresh }: { appRef: `r
 
   const accessLabel: Record<string, { title: string; description: string }> = {
     private: { title: t("仅自己"), description: t("只有你能打开。") },
-    workspace: { title: t("工作空间所有人"), description: t("出现在每个成员的「探索应用」里，大家自己决定要不要固定到侧边栏。") },
+    workspace: { title: t("工作空间所有人"), description: t("出现在每个成员的「全部应用」里，大家自己决定要不要固定到侧边栏。") },
     people: { title: t("指定的人"), description: t("只有你选的同事能打开。") },
   };
   const versionList = Array.isArray(versions) ? versions : [];
@@ -348,7 +348,7 @@ export function AppSettingsPage({ appRef, section, data, refresh }: { appRef: `r
             </div>
           )}
 
-          <Section id="basics" title={t("基本信息")} description={t("大家在侧边栏、探索应用和应用页上看到的样子。")}>
+          <Section id="basics" title={t("基本信息")} description={t("大家在侧边栏、全部应用和应用页上看到的样子。")}>
             {manage ? (
               <div className="flex flex-col items-center gap-5 sm:flex-row sm:items-start">
                 <AppIconPicker
@@ -371,7 +371,7 @@ export function AppSettingsPage({ appRef, section, data, refresh }: { appRef: `r
                   <FormRow
                     id="app-settings-description"
                     label={t("一句话介绍")}
-                    help={t("显示在探索应用和应用卡片上。")}
+                    help={t("显示在全部应用和应用卡片上。")}
                     error={Array.from(draft.description).length > APP_DESCRIPTION_MAX ? t("一句话介绍最多 {max} 个字符", { max: APP_DESCRIPTION_MAX }) : null}
                     counter={<span className="tabular-nums">{Array.from(draft.description).length}/{APP_DESCRIPTION_MAX}</span>}
                   >
@@ -638,14 +638,14 @@ export function AppSettingsPage({ appRef, section, data, refresh }: { appRef: `r
           accessConfirm === "widen" ? (
             draft.access.mode === "workspace" ? (
               <span className="flex flex-col gap-3">
-                <span>{t("工作空间的每个成员都能在「探索应用」里找到并打开它；应用以每个人自己的权限运行。")}</span>
+                <span>{t("工作空间的每个成员都能在「全部应用」里找到并打开它；应用以每个人自己的权限运行。")}</span>
                 <label className="flex items-center gap-2 text-ui text-ink">
                   <Checkbox checked={notifyMembers} onCheckedChange={(v) => setNotifyMembers(v === true)} />
                   {t("通知工作空间成员")}
                 </label>
               </span>
             ) : (
-              t("选中的同事会收到通知，并能在「探索应用」里找到并打开它。")
+              t("选中的同事会收到通知，并能在「全部应用」里找到并打开它。")
             )
           ) : (
             t("不在新范围里的人马上就打不开了（已经固定的会显示「已不再分享」），他们在应用里的数据会保留。")
@@ -716,10 +716,10 @@ export function AppSettingsPage({ appRef, section, data, refresh }: { appRef: `r
         onClose={() => setListing(false)}
         tone="primary"
         title={t("上架到应用商店？")}
-        description={t("「{name}」当前版本的快照会出现在所有工作空间的「探索应用」里，任何成员都能安装。之后作者再发布不会影响商店里的版本。", { name: d.name })}
+        description={t("「{name}」当前版本的快照会出现在所有工作空间的「全部应用」里，任何成员都能安装。之后作者再发布不会影响商店里的版本。", { name: d.name })}
         confirmLabel={t("上架")}
         errorPrefix={t("上架失败：")}
-        successMessage={t("已上架到应用商店，所有工作空间的成员都能在「探索应用」里安装")}
+        successMessage={t("已上架到应用商店，所有工作空间的成员都能在「全部应用」里安装")}
         onConfirm={async () => {
           await post("/store/listings", { ref: appRef }, { timeoutMs: LONG_TIMEOUT_MS });
           await load();

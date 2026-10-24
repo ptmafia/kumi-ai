@@ -475,7 +475,7 @@ test("规则 12：写了 transition 的类名同时写 duration-fast / base / pa
  */
 const ACCENT_FILL_ALLOWED: Record<string, string> = {
   "src/app/Sidebar.tsx": "当前导航细条、侧栏计数徽标",
-  "src/features/apps/AppSidebarSection.tsx": "当前导航细条",
+  "src/app/WorkspaceMenu.tsx": "「工作空间」行的当前导航细条",
   "src/app/NotificationsPopover.tsx": "未读圆点",
   "src/app/SessionBadges.tsx": "会话行「有新结果」的未读点",
   "src/app/SidebarRail.tsx": "收起的图标栏上「新结果」按钮的未读点",

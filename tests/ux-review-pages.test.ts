@@ -63,7 +63,7 @@ test("首页演示模式：「还没有接模型」提示在输入框上方（20
   assert.doesNotMatch(onboard.slice(onboard.indexOf("export function OnboardingCard")), /<Button(?![^>]*variant=)[^>]*>/, "认识业务卡里没有主按钮");
 });
 
-test("⌘K 占位写「搜索会话、本体、资产与设置…」（#31）；团队记忆空状态只写「还没有。」（#32）", () => {
-  assert.match(readFileSync(new URL("../src/app/SearchDialog.tsx", import.meta.url), "utf8"), /placeholder=\{t\("搜索会话、本体、资产与设置…"\)\}/);
+test("⌘K 占位写「搜索会话、应用、本体、资产与设置…」（#31；侧栏方案 D 起应用靠 ⌘K 直达）；团队记忆空状态只写「还没有。」（#32）", () => {
+  assert.match(readFileSync(new URL("../src/app/SearchDialog.tsx", import.meta.url), "utf8"), /placeholder=\{t\("搜索会话、应用、本体、资产与设置…"\)\}/);
   assert.match(readFileSync(new URL("../src/features/connections/memory/MemoryPanel.tsx", import.meta.url), "utf8"), /: t\("还没有。"\)/);
 });

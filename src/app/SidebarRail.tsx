@@ -1,10 +1,9 @@
 import { useRef, useState, type ReactNode } from "react";
-import { Clock, Compass, MessagesSquare, MoreHorizontal, PanelLeftOpen, Search } from "lucide-react";
+import { Clock, MessagesSquare, PanelLeftOpen, Search } from "lucide-react";
 import { AppIcon } from "@/features/apps/AppIcon";
 import { KumiMark } from "@/components/brand/KumiLogo";
-import { PINNED_VISIBLE } from "@/features/apps/AppSidebarSection";
 import { AppItemMenu, setAppPinned } from "@/features/apps/AppItemMenu";
-import { appRouteRef, isMenuKey, pinnedInfo, useCurrentApp, type AppMenuInfo } from "@/features/apps/appMenu";
+import { appRouteRef, isMenuKey, useCurrentApp, type AppMenuInfo } from "@/features/apps/appMenu";
 import { canEdit } from "./permissions";
 import type { Bootstrap } from "../../shared/types";
 import { Button } from "@/components/ui/button";
@@ -15,7 +14,8 @@ import { AccountMenu } from "./AccountMenu";
 import { NewConversationButton } from "./NewConversationButton";
 import { NotificationBell } from "./NotificationsPopover";
 import { searchShortcut } from "./search";
-import { teamNav } from "./sidebarNav";
+import { workspaceMenuModel } from "./sidebarNav";
+import { WorkspaceRailButton } from "./WorkspaceMenu";
 import { nextPendingSession, pendingApprovalCount } from "./sessions";
 import { nextUnreadSession, unreadForTitle } from "./unread";
 import { go } from "./useRoute";
@@ -34,7 +34,7 @@ export function RailButton({
 }: {
   /**
    * 图标下面的一行小字（乔布斯评审 P2-11：1024 宽收成图标栏后，第一次用的人分不清「本体 / 资产库 / 自动化」的图标）：
-   * 团队分组与「探索应用」带上，悬停提示照旧
+   * 「对话」「工作空间」带上，悬停提示照旧
    */
   caption?: string;
   label: string;
@@ -77,21 +77,13 @@ export function RailButton({
   );
 }
 
-/** 图标栏小字：比导航名短，窄栏里一行放得下（悬停提示与读屏仍是完整的导航名） */
-const RAIL_CAPTION: Record<ReturnType<typeof teamNav>[number]["key"], () => string> = {
-  ontology: () => t("rail::本体"),
-  assets: () => t("rail::资产库"),
-  automations: () => t("rail::自动化"),
-  connections: () => t("rail::连接"),
-};
-
 const Divider = () => <span aria-hidden className="my-1 h-px w-6 shrink-0 bg-border-strong" />;
 
 /**
- * 收起后的 64px 图标栏（团队分组与「探索应用」图标下带一行小字）（不是浮在主区上的按钮——浮层按钮会盖住页面自己的控件）。分组与展开的侧栏一致（feat/sidebar）：
- * 顶部（展开、通知铃铛、新会话、搜索）→ 团队（按角色裁剪）→ 应用（固定的应用、探索应用）→ 底部账号头像（账号菜单）。「最近」的会话收起时不显示。
- * 「等你处理」与「新结果」（第四轮走查）在搜索下面各占一个按钮，只在有的时候出现：图标上一个点（等你处理琥珀、新结果墨靛，
- * 与展开时会话行的标记同色），数量写在名字和悬停提示里（「N 项等你处理」「N 个新结果」）。
+ * 收起后的 64px 图标栏（不是浮在主区上的按钮——浮层按钮会盖住页面自己的控件），与展开的侧栏同一套（方案 D）：
+ * 展开、通知铃铛、新会话、搜索 →「等你处理」（只在有的时候出现）→「对话」（去全部会话；有新结果时图标上一个墨靛点，
+ * 点了去最新的那个）→ 底部「工作空间」（同一个菜单，向右弹出）→ 账号头像。
+ * 在应用页上，「工作空间」上面多一个当前应用的图标（高亮，右键 / Shift+F10 打开应用菜单——应用页没有外框条）。
  */
 export function SidebarRail({
   data,
@@ -113,11 +105,10 @@ export function SidebarRail({
   const currentSessionId = route.name === "chat" ? route.sessionId : null;
   // 新结果数与标签页标题同一个口径（正在看的、在等你处理的不算）
   const unread = unreadForTitle(data, currentSessionId);
-  const pinned = [...(data.apps?.pinned ?? [])].sort((a, b) => a.position - b.position);
   const current = useCurrentApp();
-  const editor = canEdit(data.workspace.role);
+  const model = workspaceMenuModel(route, data.apps?.pinned ?? [], current?.info ?? null);
   const openRef = appRouteRef(route);
-  const temp = openRef && current && current.info.ref === openRef && !pinned.some((p) => p.ref === openRef) ? { ...current.info, pinned: false } : null;
+  const app = openRef ? (model.apps.find((a) => a.ref === openRef) ?? null) : null;
   return (
     <aside className="flex h-full w-16 shrink-0 flex-col items-center gap-1 overflow-y-auto bg-surface-2 py-2.5">
       {/* 收起时只放标志（展开时是标志 + 字标） */}
@@ -146,41 +137,29 @@ export function SidebarRail({
           <span aria-hidden className="absolute top-1 right-1 size-2 rounded-full bg-warn-fg" />
         </RailButton>
       )}
-      {unread > 0 && (
+      {/* 「对话」入口：展开时的对话列表收起后就是它。有新结果时名字写数量、图标上一个墨靛点（与会话行「有新结果」同色），点了去最新的那个 */}
+      {unread > 0 ? (
         <RailButton
           label={t("{n} 个新结果", { n: unread })}
+          caption={t("rail::对话")}
           onClick={() => {
             const s = nextUnreadSession(data, currentSessionId);
             go(s ? { name: "chat", sessionId: s.id } : { name: "sessions" });
           }}
         >
           <MessagesSquare />
-          {/* 与会话行「有新结果」的墨靛小点同色；数量在名字和悬停提示里 */}
-          <span aria-hidden data-rail-unread className="absolute top-1 right-1 size-2 rounded-full bg-accent-ink" />
+          <span aria-hidden data-rail-unread className="absolute top-1 right-3 size-2 rounded-full bg-accent-ink" />
+        </RailButton>
+      ) : (
+        <RailButton label={t("全部会话")} caption={t("rail::对话")} active={route.name === "sessions"} onClick={() => go({ name: "sessions" })}>
+          <MessagesSquare />
         </RailButton>
       )}
-      <Divider />
-      {teamNav().map((item) => (
-        <RailButton key={item.key} label={item.label} caption={RAIL_CAPTION[item.key]()} active={item.active(route)} onClick={() => go(item.route)}>
-          <item.icon />
-        </RailButton>
-      ))}
-      <Divider />
-      {pinned.slice(0, PINNED_VISIBLE).map((p) => (
-        <RailApp key={p.ref} app={pinnedInfo(p)} active={openRef === p.ref} canEditWorkspace={editor} refresh={refresh} />
-      ))}
-      {/* 正在看的未固定应用：和展开时一样临时出现（虚线框），离开就消失 */}
-      {temp && <RailApp app={temp} active temp canEditWorkspace={editor} refresh={refresh} />}
-      {pinned.length > PINNED_VISIBLE && (
-        <RailButton label={t("更多应用（{n}）", { n: pinned.length - PINNED_VISIBLE })} onClick={() => go({ name: "apps", tab: "installed" })}>
-          <MoreHorizontal />
-        </RailButton>
-      )}
-      <RailButton label={t("探索应用")} caption={t("rail::应用")} active={route.name === "apps"} onClick={() => go({ name: "apps", tab: "discover" })}>
-        <Compass />
-      </RailButton>
-      {/* 底部是账号头像（悬停提示名字与工作空间），点开就是展开时的账号菜单，向右弹出 */}
-      <div className="mt-auto pt-1">
+      <div className="mt-auto flex flex-col items-center gap-1 pt-1">
+        {app && <RailApp app={{ ...app, pinned: !app.temp }} active canEditWorkspace={canEdit(data.workspace.role)} refresh={refresh} />}
+        <WorkspaceRailButton data={data} route={route} />
+        <Divider />
+        {/* 底部是账号头像（悬停提示名字与工作空间），点开就是展开时的账号菜单，向右弹出 */}
         <AccountMenu data={data} refresh={refresh} onSignedOut={onSignedOut} compact />
       </div>
     </aside>
@@ -188,7 +167,7 @@ export function SidebarRail({
 }
 
 /** 图标栏里的一个应用：点开应用；右键、Shift+F10 / 菜单键打开与展开时同一个菜单（向右弹出） */
-function RailApp({ app, active, temp = false, canEditWorkspace, refresh }: { app: AppMenuInfo; active: boolean; temp?: boolean; canEditWorkspace: boolean; refresh: () => Promise<void> }) {
+function RailApp({ app, active, canEditWorkspace, refresh }: { app: AppMenuInfo; active: boolean; canEditWorkspace: boolean; refresh: () => Promise<void> }) {
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
   return (
@@ -206,11 +185,11 @@ function RailApp({ app, active, temp = false, canEditWorkspace, refresh }: { app
       }}
     >
       <RailButton
-        label={temp ? t("{name}（正在查看）", { name: app.name }) : app.name}
+        label={app.pinned ? app.name : t("{name}（正在查看）", { name: app.name })}
         active={active}
         keyshortcuts="Shift+F10 ContextMenu"
         onClick={() => go({ name: "app", ref: app.ref })}
-        className={temp ? "border border-dashed border-ink-4/50" : undefined}
+        className={app.pinned ? undefined : "border border-dashed border-ink-4/50"}
       >
         <AppIcon name={app.name} iconUrl={app.iconUrl} className="size-4" />
       </RailButton>

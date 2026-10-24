@@ -277,7 +277,7 @@ test("首页：不再写「会按本体『…』回答」，「试试」按本�
   assert.equal(v.source, "");
 });
 
-test("P2-11 图标栏：团队分组与「探索应用」的图标下带一行小字（第一次用就认得出），悬停提示与 aria-label 照旧", async () => {
+test("P2-11 图标栏：「对话」「工作空间」的图标下带一行小字（第一次用就认得出），悬停提示与 aria-label 照旧", async () => {
   const { TooltipProvider } = await import("../src/components/ui/tooltip.tsx");
   const { RailButton } = await import("../src/app/SidebarRail.tsx");
   const { RAIL_WIDTH } = await import("../src/app/SidebarFrame.tsx");

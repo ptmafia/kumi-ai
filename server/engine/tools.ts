@@ -58,7 +58,7 @@ import {
 import { saveSkillFiles, skillFile } from "../skills";
 import { envConsentKey, hasEnvConsent, recordEnvConsent, skillEnvValues } from "../skill-env.ts";
 import { declaredEnvOf } from "../../shared/skill-env.ts";
-import { isSkillScriptPath } from "../../shared/skill-scripts.ts";
+import { isSkillScriptPath, misplacedSkillScripts } from "../../shared/skill-scripts.ts";
 import { skillEnvHint } from "./skills-resources.ts";
 import { nextTrailer } from "../../shared/ontology/step-next.ts";
 import { humanizeSkillName, skillTitleFromBody } from "../../shared/skill-title.ts";
@@ -1046,15 +1046,34 @@ const tableUpdateParams = Type.Object({
   patch: Type.Unsafe<Record<string, unknown>>({ type: "object", description: "要改的列：{ 列名: 新值 }，null 是清空", additionalProperties: true }),
 });
 
-/** 脚本在不在这个技能里；不在就抛错并列出真有的脚本（确认之前调用）。脚本可以在包内任意位置（shared/skill-scripts.ts） */
+/**
+ * 技能包里有脚本在 scripts/ 之外时（mii 官方包那样与 SKILL.md 平铺）给模型的下一步：按 Agent Skills 规范在同一对话里整理成
+ * scripts/ 结构、改 SKILL.md 里的路径，再 create_skill(replace_existing) 重新保存——用户只需确认，不用等平台重新打包。
+ */
+// i18n-ignore：给模型看的说明
+export function skillLayoutFix(name: string, misplaced: readonly string[]): string {
+  return (
+    `按 Agent Skills 规范，可执行脚本要放在技能的 scripts/ 目录下；技能「${name}」里这些脚本在 scripts/ 之外，不会被执行：${misplaced.join("、")}。` +
+    `下一步由你在这个对话里直接做完（用户只需确认保存；不要说需要平台重新打包或重新发布）：` +
+    `① 在沙箱里把这个技能复制到一个新目录（沙箱里有 skills/${name}/ 就从那里复制，否则用 read_skill_file 读出全部文件写进去），把这些脚本移进 scripts/，SKILL.md 里引用它们的命令和路径都改成 scripts/…；` +
+    `② create_skill(source_dir=新目录的绝对路径, replace_existing=true) 重新保存（当前没有 create_skill 时先 start_build(kind="skill") 进入创建技能）；` +
+    `③ 再 load_skill，用 run_skill_script 执行 scripts/ 下的脚本。脚本要的 Key（API token 等）在 SKILL.md 的 metadata.env 里声明、值让用户点「填写」，不要让用户在对话里发，也不要写进沙箱里的文件（比如 ~/.mii/token）。`
+  );
+}
+
+/** 脚本在不在这个技能的 scripts/ 里；不在就抛错并列出真有的脚本，有放错位置的脚本时附上整理的下一步（确认之前调用） */
 export function checkSkillScript(skills: readonly { name: string; data: { files: { path: string }[] } }[], name: string, path: string): void {
   const s = skills.find((x) => x.name === name);
   if (!s) throw new Error(`没有名为「${name}」的技能。可用的技能：${skills.map((x) => x.name).join("、") || "（没有）"}`);
-  const scripts = s.data.files.map((f) => f.path).filter(isSkillScriptPath);
+  const paths = s.data.files.map((f) => f.path);
+  const scripts = paths.filter(isSkillScriptPath);
   if (scripts.includes(path)) return;
+  const misplaced = misplacedSkillScripts(paths);
+  const outside = !path.startsWith("scripts/") || path.split("/").includes("..");
   throw new Error(
-    `技能「${name}」里没有脚本 ${path}。` +
-      (scripts.length ? `这个技能里的脚本：${scripts.join("、")}` : "这个技能没有可执行的脚本"),
+    `${outside ? `${path} 不在技能「${name}」的 scripts/ 目录里，只能执行这个目录下的脚本` : `技能「${name}」里没有脚本 ${path}`}。` +
+      (scripts.length ? `这个技能里的脚本：${scripts.join("、")}。` : misplaced.length ? "" : "这个技能没有可执行的脚本。") +
+      (misplaced.length ? skillLayoutFix(name, misplaced) : ""),
   );
 }
 
@@ -2188,7 +2207,7 @@ export async function compileTools(
     > = {
       name: "run_skill_script",
       label: "执行技能脚本",
-      description: "在隔离沙箱里执行已加载技能的脚本（技能包里的 .py .js .mjs .ts .sh，path 相对技能根目录，例如 scripts/run.py 或 export.py），需要用户确认。返回退出码与输出。",
+      description: "在隔离沙箱里执行已加载技能的脚本（scripts/ 下的 .py .js .mjs .ts .sh，path 相对技能根目录，例如 scripts/run.py），需要用户确认。返回退出码与输出。",
       parameters: runSkillScriptParams,
       executionMode: "sequential",
       // 在确认之前就拦下不存在的脚本与技能目录外的路径（harness 先 prepareArguments、再走 before_tool 的确认）：
@@ -2210,7 +2229,7 @@ export async function compileTools(
         const s = toolContext.skills.find((x) => x.name === params.name);
         if (!s || !toolContext.activated.has(s.id)) fail(403, "请先加载这个技能");
         if (!isSkillScriptPath(params.path))
-          fail(400, "只能执行技能包里的 .py .js .mjs .ts .sh 脚本");
+          fail(400, "只能执行 scripts/ 下的文件");
         await skillFile(toolContext.ctx, s.id, params.path);
         await checkSkill(toolContext, context, s.id);
 
@@ -2347,6 +2366,8 @@ export async function compileTools(
           }
         }
         emit(toolContext.ctx, toolContext.runId, "skill_created", { skillId: fresh.id, name: fresh.name, replaced });
+        // 脚本在 scripts/ 之外：只提示不拦截（按规范不会被执行，整理后重新保存）
+        const misplaced = misplacedSkillScripts(fresh.data.files.map((f) => f.path));
         return textResult({
           skillId: fresh.id,
           name: fresh.name,
@@ -2354,6 +2375,10 @@ export async function compileTools(
           files: fresh.data.files.map((f) => f.path),
           replaced,
           ...(kumiRun ? {} : { bound }),
+          // i18n-ignore：给模型看的说明
+          ...(misplaced.length
+            ? { scriptLayout: `这些脚本在 scripts/ 之外，按 Agent Skills 规范不会被 run_skill_script 执行：${misplaced.join("、")}。把它们移进 scripts/、SKILL.md 里的引用改成 scripts/… 后，用 create_skill(source_dir, replace_existing=true) 重新保存。` }
+            : {}),
           note: kumiRun
             ? "技能已保存到工作空间，本次会话即可用 load_skill 加载，之后 Kumi 会按需使用它；在「连接与能力 → 技能」里可以查看、下载或回滚。"
             : "技能已保存并绑定到当前 Agent，本次会话即可用 load_skill 加载；在「连接与能力 → 技能」里可以查看、下载或回滚。",

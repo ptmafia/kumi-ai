@@ -1195,7 +1195,7 @@ test("run_skill_script 在技能未加载时拒绝", async () => {
   );
 });
 
-test("run_skill_script 拒绝执行不是脚本的文件（脚本可在包内任意位置，见 engine-skill-creator 的平铺技能用例）", async () => {
+test("run_skill_script 拒绝执行 scripts/ 之外的路径", async () => {
   await setWorkspaceSandbox(sandboxBase, "k");
   const agent = await makeScriptAgent();
   const tc: ToolContext = {
@@ -1215,7 +1215,7 @@ test("run_skill_script 拒绝执行不是脚本的文件（脚本可在包内任
         invocationStub,
         chordContext,
       ),
-    /只能执行技能包里的 \.py \.js \.mjs \.ts \.sh 脚本/,
+    /只能执行 scripts\/ 下的文件/,
   );
 });
 
@@ -1465,16 +1465,49 @@ test("run_skill_script 在真实运行里被模型调用一次：工具调用本
   assert.equal(lastExecutionId(), actionRow.id.replace(/[^A-Za-z0-9_-]/g, "_"), "沙箱里用的 executionId 必须与确认钩子落库的 actionId 完全一致");
 });
 
-test("run_skill_script 的脚本不存在、或不是技能里的脚本：确认之前（prepareArguments）就报错，列出真有的脚本", async () => {
+test("run_skill_script 的脚本不存在、或在技能 scripts/ 之外：确认之前（prepareArguments）就报错，列出真有的脚本", async () => {
   await setWorkspaceSandbox(sandboxBase, "k");
   const tc: ToolContext = { ...baseToolContext, skills: [scriptSkillFixture], approvalPolicy: new Map() };
   const tool = (await compileTools(tc)).find((t) => t.name === "run_skill_script")!;
   const prep = tool.prepareArguments!;
   assert.throws(() => prep({ name: "script-skill", path: "scripts/nope.py", arguments: [] }), /技能「script-skill」里没有脚本 scripts\/nope\.py。这个技能里的脚本：scripts\/run\.sh/);
-  assert.throws(() => prep({ name: "script-skill", path: "references/note.md", arguments: [] }), /技能「script-skill」里没有脚本 references\/note\.md。这个技能里的脚本：scripts\/run\.sh/);
-  assert.throws(() => prep({ name: "script-skill", path: "scripts/../SKILL.md", arguments: [] }), /技能「script-skill」里没有脚本 scripts\/\.\.\/SKILL\.md/);
+  assert.throws(() => prep({ name: "script-skill", path: "references/note.md", arguments: [] }), /references\/note\.md 不在技能「script-skill」的 scripts\/ 目录里，只能执行这个目录下的脚本。这个技能里的脚本：scripts\/run\.sh/);
+  assert.throws(() => prep({ name: "script-skill", path: "scripts/../SKILL.md", arguments: [] }), /不在技能「script-skill」的 scripts\/ 目录里/);
   assert.throws(() => prep({ name: "other", path: "scripts/run.sh", arguments: [] }), /没有名为「other」的技能。可用的技能：script-skill/);
   assert.deepEqual(prep({ name: "script-skill", path: "scripts/run.sh", arguments: [] }), { name: "script-skill", path: "scripts/run.sh", arguments: [] });
+});
+
+// Agent Skills 规范：脚本只认 scripts/。技能包里有脚本平铺在根目录（mii 官方包）时，错误结果给出可执行的下一步：
+// 在同一对话里整理成 scripts/ 结构、改 SKILL.md 路径，再 create_skill(replace_existing) 重新保存——不让用户等平台重新打包
+test("run_skill_script：脚本在 scripts/ 之外不能执行，错误结果带「整理进 scripts/ 并重新保存」的下一步", async () => {
+  await setWorkspaceSandbox(sandboxBase, "k");
+  const flat = {
+    ...scriptSkillFixture,
+    name: "flat-skill",
+    data: { ...scriptSkillFixture.data, files: [{ path: "SKILL.md" }, { path: "export_meetings.py" }, { path: "upload_meeting.py" }, { path: "assets/tpl.js" }] },
+  } as unknown as typeof scriptSkillFixture;
+  const tc: ToolContext = { ...baseToolContext, skills: [scriptSkillFixture, flat], approvalPolicy: new Map() };
+  const prep = (await compileTools(tc)).find((t) => t.name === "run_skill_script")!.prepareArguments!;
+  const errOf = (path: string) => {
+    try {
+      prep({ name: "flat-skill", path, arguments: [] });
+    } catch (e) {
+      return (e as Error).message;
+    }
+    assert.fail(`${path} 应在确认之前被拦下`);
+  };
+  for (const path of ["export_meetings.py", "scripts/export_meetings.py"]) {
+    const m = errOf(path);
+    assert.match(m, /按 Agent Skills 规范，可执行脚本要放在技能的 scripts\/ 目录下/);
+    assert.match(m, /export_meetings\.py、upload_meeting\.py。/, "列出放错位置的脚本（assets/ 下的模板不算）");
+    assert.match(m, /skills\/flat-skill\//);
+    assert.match(m, /create_skill\(source_dir=新目录的绝对路径, replace_existing=true\)/);
+    assert.match(m, /start_build\(kind="skill"\)/);
+    assert.match(m, /不要说需要平台重新打包或重新发布/);
+  }
+  assert.match(errOf("export_meetings.py"), /^export_meetings\.py 不在技能「flat-skill」的 scripts\/ 目录里/);
+  // 规范的技能包没有这段说明
+  assert.throws(() => prep({ name: "script-skill", path: "run.sh", arguments: [] }), (e: Error) => !/Agent Skills 规范/.test(e.message));
 });
 
 test("run_skill_script 在真实运行里调用不存在的脚本：直接是错误结果，不落确认记录、不等人、不发请求", async () => {

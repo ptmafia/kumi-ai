@@ -744,5 +744,13 @@ const dict: Record<string, string> = {
   "环境变量名「{name}」不合规：只能用大写字母、数字和下划线，不以数字开头，最长 64 个字符": "Invalid environment variable name \"{name}\": use only uppercase letters, digits, and underscores, don't start with a digit, and keep it to 64 characters",
   "环境变量名「{name}」是系统变量，技能不能声明": "\"{name}\" is a system variable and can't be declared by a skill",
   "一个技能最多声明 20 个环境变量": "A skill can declare at most 20 environment variables",
+  "在上面的卡片上点「去连接」，按里面的步骤在 Google Cloud 建一个 OAuth 客户端、授权，再填 Google Ads 的 developer token（只读就够；这些只在集成页面里填，我看不到）": "click “Connect” on the card above and follow the steps there: create an OAuth client in Google Cloud, authorize, then enter your Google Ads developer token (read-only access is enough; all of this is entered on the integration page and I never see it)",
+  "在上面的卡片上点「去连接」，按里面的步骤在 Google Cloud 建一个 OAuth 客户端并授权（只读就够；只在集成页面里填，我看不到）": "click “Connect” on the card above and follow the steps there: create an OAuth client in Google Cloud and authorize it (read-only access is enough; it's entered on the integration page and I never see it)",
+  "在上面的卡片上点「去连接」，先填店铺地址，再在 Shopify 开发者后台建一个只读应用、装到店铺，把 Client ID 和 Client Secret 填进来（只在集成页面里填，我看不到）": "click “Connect” on the card above, enter your store address, then create a read-only app in the Shopify Dev Dashboard, install it on your store, and paste in its Client ID and Client Secret (they're entered on the integration page and I never see them)",
+  "手上有导出的表格的话，也可以先在输入框上传，我按表算。": "If you have an exported sheet, you can also upload it in the message box first and I'll work from that.",
+  "「{name}」建好了，只差你来做一步：{step}。接好后就能直接问 {platform} 的数了。": "“{name}” is set up — there's one step only you can do: {step}. Once it's connected you can ask about your {platform} numbers right away.",
+  "「{name}」建好了，只差你来做一步：{step}。接好后我会直接把「{question}」答完。": "“{name}” is set up — there's one step only you can do: {step}. Once it's connected I'll go straight on and answer “{question}”.",
+  "工作空间里已经有「{name}」，只是还没连上，我接着用它：{step}。填好、试调用通过会自动发布，接好后就能直接问 {platform} 的数了。": "This workspace already has “{name}”, it just isn't connected yet, so I'll keep using it: {step}. Once that's filled in and a test call passes it's published automatically, and you can ask about your {platform} numbers right away.",
+  "工作空间里已经有「{name}」，只是还没连上，我接着用它：{step}。填好、试调用通过会自动发布，接好后我会直接把「{question}」答完。": "This workspace already has “{name}”, it just isn't connected yet, so I'll keep using it: {step}. Once that's filled in and a test call passes it's published automatically, and I'll go straight on and answer “{question}”.",
 };
 export default dict;

@@ -4,8 +4,8 @@
 //       问数（ask_data）——平台按专名点名（shared/platform-names.ts：只点名了一个平台、是标准平台；「¿Vamos bien con la meta de ROAS?」的 meta 是目标，不算点名）；
 //       要接平台（connect_platform:<平台> ≥ 0.85）——平台就是意图判断给的那个。
 //     不再按中英日的词认「在问数」（DATA_CUE 已删）。意图判断拿不准、超时、关着时不代答：交给主模型（常驻信息写着哪些平台没接），回答下面照样给「连接 X」；
-//   - standardIntegration：能确定地建出来的标准集成（只读标准动作 + 认证方式），现在是 Meta（系统用户令牌，bearer）。
-// 其余平台（Shopify 要店铺域名、Google Ads 要开发者令牌、Ptengine 走 MCP 授权）也确定地进入「接入数据」，由模型按接入技能接着做。
+//   - standardIntegration：代码内置的标准只读集成（C 成熟连接）：Meta（系统用户令牌）、Google Ads（Google 授权 + developer token）、GA4（Google 授权）、
+//     Shopify（开发者后台应用的客户端凭据）。Ptengine 走 MCP 授权，确定地进入「接入 MCP」，由模型按接入技能接着做。
 import { checkStandardActions, STANDARD_ACTIONS, STANDARD_PLATFORMS, type StandardPlatform } from "./ontology/standard-actions.ts";
 import { namedPlatforms, platformOfIntent } from "./platform-names.ts";
 

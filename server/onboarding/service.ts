@@ -520,7 +520,7 @@ async function connectPlatform(ctx: Context, row: OnboardingRow, s: OnboardingSt
     s = await patchState(row, s, { await: { kind: "connect", at: Date.now(), platform, integrationId: started.integration.id } });
     return { state: s, connect: { integrationId: started.integration.id, name: started.integration.name } };
   }
-  // 没有内置模板（Shopify 要店铺域名、Ptengine 走 MCP 授权）：替用户说一句，由 Kumi 在这个对话里接（先接后答）
+  // 没有内置模板（Ptengine 走 MCP 授权）：替用户说一句，由 Kumi 在这个对话里接（先接后答）
   s = await patchState(row, s, { await: { kind: "connect", at: Date.now(), platform } });
   return { state: s, send: tr(CONNECT_PROMPT, { platform: platformLabel(platform, platform) }) };
 }

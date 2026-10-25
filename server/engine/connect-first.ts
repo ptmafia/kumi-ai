@@ -4,10 +4,11 @@
 // 或判成要接这个平台（connect_platform ≥ 0.85）。不再按词认「在问数」——「¿Vamos bien con la meta de ROAS?」的 meta 是目标、不算点名。
 // 意图判断拿不准 / 超时 / 关着：不代答，交给主模型（常驻信息里写着没接，server/engine/platform-status.ts），回答下面服务端照样给「连接 X / 上传表格」（offerMissing）。
 //   第 1 轮（provider 层代答，durable/generation-params.ts 的 prefill）：start_build（接入数据）——进入接入模式；
-//   第 2 轮：能确定地建出来的平台（Meta：标准只读动作 + 系统用户令牌）直接 save_integration——内置模板原样、只读，不出确认卡（乔布斯评审 P1-4，shared/connect-first.ts isStandardTemplateSave）；
+//   第 2 轮：有内置模板的平台（Meta、Google Ads、GA4、Shopify，C 成熟连接）直接 save_integration——内置模板原样、只读，不出确认卡（乔布斯评审 P1-4，shared/connect-first.ts isStandardTemplateSave）；
 //   第 3 轮：一段固定的说明——停在只有人能做的那一步（卡片上「去连接」填令牌），「上传表格」只作为次要的一句，不反问。
 //   之后：人在抽屉里填令牌、发布 → 自动回到对话 → 集成卡片替用户说「接好了，接着答」→ 运行开始前按数据包默认口径生成公共本体 → 答完原问题。
-// 其余平台（Shopify 要店铺域名、Google Ads 要开发者令牌、GA4 要媒体资源、Ptengine 走 MCP 授权）：第 1 轮同样确定地进入接入，之后由模型按接入技能接着做。
+//   第 3 轮的说法按平台写人要做的那一步（Google 授权 + developer token、Shopify 店铺地址 + Client ID，STEP）；Shopify 话里写了店铺就用它。
+// Ptengine 走 MCP 授权：第 1 轮同样确定地进入接入（kind = mcp），之后由模型按接入技能接着做。
 // 不走的情况：不是 Kumi 的顶层对话、在搭建里、@ 了 Agent、带附件或引用、没有接入权限（成员 / 查看者）、平台已经接好。
 // 只在这句话点名了没接好的标准平台时才等意图判断（宽松写法，含小写的 meta：只决定等不等，结论不看它），别的运行不为它多等。
 // 关掉：KUMI_CONNECT_FIRST=off。
@@ -16,7 +17,7 @@ import { getCurrentTools } from "@earendil-works/pi-ai";
 import type { RunRecord } from "./run-context.ts";
 import { isKumiConfig } from "../../shared/assistant.ts";
 import { splitUserContent } from "../../shared/references.ts";
-import { CONNECT_OFFER_EVENT, connectFirstPlatform, parseConnectOffer, standardIntegration, type ConnectOfferInfo } from "../../shared/connect-first.ts";
+import { CONNECT_OFFER_EVENT, connectFirstPlatform, parseConnectOffer, shopFromText, standardIntegration, type ConnectOfferInfo } from "../../shared/connect-first.ts";
 import { STANDARD_PLATFORMS } from "../../shared/ontology/standard-actions.ts";
 import { looselyNamedStandard, type PlatformName } from "../../shared/platform-names.ts";
 import type { IntentNow } from "./decide/submit.ts";
@@ -125,7 +126,9 @@ async function decide(rec: RunRecord, content: unknown, tools: ReadonlySet<strin
   const { basisLang } = await import("../ontology/basis.ts");
   const lang = await basisLang(tc);
   const locale: Locale = lang === "en" ? "en" : lang === "ja" ? "ja" : "zh";
-  const def = kind === "integration" ? standardIntegration(platform) : null;
+  // Shopify：话里写了 xxx.myshopify.com（或后台网址）就直接用这家店，没写时用占位店铺、人在「去连接」第一步填
+  const shop = platform === "shopify" ? shopFromText(text) : null;
+  const def = kind === "integration" ? standardIntegration(platform, shop ? { shop } : {}) : null;
   return {
     runId: rec.runId,
     input: text,
@@ -161,7 +164,7 @@ export type ConnectOfferOutcome =
  * 复用这个平台在空间里的集成（草稿 / 没连上的，同 decide 的挑法），没有就按内置只读模板建（standardIntegration，与 save_integration 免确认卡同一条件：
  * 模板原样、只读，唯一的卡点是填凭据，乔布斯评审 P1-4）；进入接入模式（目标是它：填好凭据、试调用通过自动发布，server/integrations/auto-publish.ts），
  * 把集成记到那一轮的「连接 X」上（connect_offer 事件，界面接着在那里挂集成卡片、接好后替用户说「接好了，接着答」）。界面拿到集成就直接打开填凭据的抽屉。
- * 只认这个会话最近一轮服务端给过、发起人能接入的「连接 X」；没有内置模板的平台（Shopify 要店铺域名、Ptengine 走 MCP 授权、TikTok 这类没有数据包的）
+ * 只认这个会话最近一轮服务端给过、发起人能接入的「连接 X」；没有内置模板的平台（Ptengine 走 MCP 授权、TikTok 这类没有数据包的）
  * 返回 fallback：界面照旧替用户说那句话，由模型按接入技能接着做
  */
 export async function connectFromOffer(ctx: RunRecord["ctx"], sessionId: string, platform: string): Promise<ConnectOfferOutcome> {
@@ -292,9 +295,26 @@ type Msg = { role?: string; content?: unknown; toolCallId?: string; isError?: bo
 const msgText = (c: unknown): string => (typeof c === "string" ? c : Array.isArray(c) ? c.map((b: { type?: string; text?: string }) => (b?.type === "text" ? (b.text ?? "") : "")).join("") : "");
 const callsOf = (m: Msg): { id?: string; name?: string }[] => (m.role === "assistant" && Array.isArray(m.content) ? (m.content as { type?: string; id?: string; name?: string }[]).filter((b) => b?.type === "toolCall") : []);
 
+/**
+ * 人在平台那边要做的那一步（按平台；Meta 沿用原来整句的说法）。只说去哪、做什么，细的步骤在「去连接」打开的抽屉里（shared/platform-guides.ts）
+ */
+const STEP: Partial<Record<StandardPlatform, string>> = {
+  google_ads: msg("在上面的卡片上点「去连接」，按里面的步骤在 Google Cloud 建一个 OAuth 客户端、授权，再填 Google Ads 的 developer token（只读就够；这些只在集成页面里填，我看不到）"),
+  ga4: msg("在上面的卡片上点「去连接」，按里面的步骤在 Google Cloud 建一个 OAuth 客户端并授权（只读就够；只在集成页面里填，我看不到）"),
+  shopify: msg("在上面的卡片上点「去连接」，先填店铺地址，再在 Shopify 开发者后台建一个只读应用、装到店铺，把 Client ID 和 Client Secret 填进来（只在集成页面里填，我看不到）"),
+};
+const UPLOAD_HINT = msg("手上有导出的表格的话，也可以先在输入框上传，我按表算。");
+
+type TextPlan = Pick<ConnectPlan, "label" | "input" | "locale" | "asked"> & { platform?: StandardPlatform };
+
 /** 收尾那段话（按界面语言）：停在人要做的那一步；「上传表格」只作为次要的一句。问数时说接好后把原问题答完，要接时说接好后就能问 */
-export function connectFinalText(plan: Pick<ConnectPlan, "label" | "input" | "locale" | "asked">, approved: boolean, name: string): string {
+export function connectFinalText(plan: TextPlan, approved: boolean, name: string): string {
   const p = { platform: plan.label, name, question: plan.input.trim().slice(0, 80) };
+  const step = plan.platform ? STEP[plan.platform] : undefined;
+  if (approved && step) {
+    const head = translate(plan.locale, plan.asked === "connect" ? msg("「{name}」建好了，只差你来做一步：{step}。接好后就能直接问 {platform} 的数了。") : msg("「{name}」建好了，只差你来做一步：{step}。接好后我会直接把「{question}」答完。"), { ...p, step: translate(plan.locale, step) });
+    return `${head}\n\n${translate(plan.locale, UPLOAD_HINT)}`;
+  }
   if (plan.asked === "connect")
     return approved
       ? translate(plan.locale, msg("「{name}」建好了，只差你来做一步：在上面的卡片上点「去连接」，填 {platform} 的访问令牌（系统用户令牌、只读权限就够；只在集成页面里填，我看不到）。接好后就能直接问 {platform} 的数了。\n\n手上只有花费表的话，也可以先在输入框上传表格，我按表算。"), p)
@@ -304,9 +324,14 @@ export function connectFinalText(plan: Pick<ConnectPlan, "label" | "input" | "lo
     : translate(plan.locale, msg("好，先不接 {platform}。「{question}」要 {platform} 的数据：之后想接时说一声就行；手上有花费表的话，也可以在输入框上传，我按表算。"), p);
 }
 
-/** 复用已有集成时的收尾（按界面语言）：停在「去连接」填令牌 / 重新授权那一步 */
-export function connectReuseText(plan: Pick<ConnectPlan, "label" | "input" | "locale" | "asked">, reuse: NonNullable<ConnectPlan["reuse"]>): string {
+/** 复用已有集成时的收尾（按界面语言）：停在「去连接」填凭据 / 重新授权那一步 */
+export function connectReuseText(plan: TextPlan, reuse: NonNullable<ConnectPlan["reuse"]>): string {
   const p = { platform: plan.label, name: reuse.name, question: plan.input.trim().slice(0, 80) };
+  const step = plan.platform ? STEP[plan.platform] : undefined;
+  if (!reuse.reauth && step) {
+    const head = translate(plan.locale, plan.asked === "connect" ? msg("工作空间里已经有「{name}」，只是还没连上，我接着用它：{step}。填好、试调用通过会自动发布，接好后就能直接问 {platform} 的数了。") : msg("工作空间里已经有「{name}」，只是还没连上，我接着用它：{step}。填好、试调用通过会自动发布，接好后我会直接把「{question}」答完。"), { ...p, step: translate(plan.locale, step) });
+    return `${head}\n\n${translate(plan.locale, UPLOAD_HINT)}`;
+  }
   if (plan.asked === "connect")
     return reuse.reauth
       ? translate(plan.locale, msg("「{name}」的授权失效了：在上面的卡片上点「去连接」，重新填一份 {platform} 的访问令牌（或重新授权）。接好后就能接着问 {platform} 的数了。"), p)

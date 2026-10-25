@@ -168,6 +168,12 @@ try {
       await page.waitForTimeout(300);
       if (o.scroll) await page.locator(o.scroll).last().scrollIntoViewIfNeeded().catch(() => {});
       if (o.top) await page.locator(o.top).first().evaluate((el) => el.scrollIntoView({ block: "start" })).catch(() => {});
+      // 对话：和真实一样停在最底（新的一条出来时对话贴底）
+      if (o.bottom)
+        await page.evaluate(() => {
+          let el = document.querySelector("[data-composer-root]")?.closest("main") ?? document.body;
+          for (const x of document.querySelectorAll("*")) if (x.scrollHeight > x.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(x).overflowY)) x.scrollTop = x.scrollHeight;
+        });
       const geo = await page.evaluate((sel) => {
         const doc = document.scrollingElement;
         const over = doc.scrollWidth > doc.clientWidth + 1;
@@ -202,7 +208,7 @@ try {
     const role = p.locator('[data-onboarding-step="role"][data-onboarding-active]');
     await role.waitFor({ timeout: 15000 });
     const rt = await role.innerText();
-    check(/投放和销售的数，问一句就有答案/.test(rt), "D1 上手第一句讲同一句话（问数、每天主动发现、确认后执行）");
+    check(/哪里变了，我每天主动告诉你/.test(rt), "D1 上手第一句讲同一句话（第一人称：问数、每天主动发现、确认后执行）");
     check(/都不像？在下面输入框用一句话说你做什么/.test(rt), "D1 角色页写明能用一句话说你做什么");
     const box = p.locator("[data-composer-root] textarea");
     check((await box.getAttribute("placeholder")) === "用一句话说你做什么…", "D1 输入框占位：用一句话说你做什么…");
@@ -250,7 +256,7 @@ try {
       await p.screenshot({ path: join(out, "D3-确认卡-390-焦点.png") });
       await p.setViewportSize({ width: 1440, height: 900 });
     }
-    await shot(p, "D3-确认卡-声明", { scroll: "[data-hatch-card]" });
+    await shot(p, "D3-确认卡-声明", { bottom: true, scroll: "[data-hatch-card]" });
     // 主按钮：写团队默认、替用户说接入
     await hatch.getByRole("button", { name: "就用这个，在对话里接上小红书" }).click();
     await until(async () => (await p.locator('[data-onboarding-step="connect"]').count()) > 0, "接数据那一步");
@@ -260,9 +266,9 @@ try {
     check(ui.team.version === 1 && JSON.stringify(ui.sidebar.map((e) => e.id)) === JSON.stringify(["nav:assets", "nav:automations"]), "D4 团队默认 v1 = 声明的侧栏（资产库、自动化）");
     check((await p.locator('[data-promoted="nav:assets"]').count()) === 1, "D4 真实侧栏当场换上");
     const connect = p.locator('[data-onboarding-step="connect"]').last();
-    check((await connect.locator("[data-onboarding-source]").count()) === 1, "D4 接数据那一步多一块「小红书 · 在对话里接」");
+    check((await connect.locator("[data-onboarding-source]").count()) === 0 && /我在这个对话里帮你接小红书/.test(await connect.innerText()), "D4 正在对话里接：不再摆一排平台方块，写明在这段对话里接");
     await sleep(1500);
-    await shot(p, "D4-在对话里接", { scroll: '[data-onboarding-step="connect"]' });
+    await shot(p, "D4-在对话里接", { bottom: true, scroll: '[data-onboarding-step="connect"]' });
     await p.goto(base + "/#/");
     const board = p.locator("[data-hatch-board]");
     await board.waitFor({ timeout: 15000 });
@@ -288,12 +294,12 @@ try {
     check((await hatch.getByRole("button", { name: "就用这个，选数据来源" }).count()) === 1 && (await hatch.getByRole("button", { name: "换个平台" }).count()) === 0, "G1 主按钮「就用这个，选数据来源」，不重复「换个平台」");
     check(/接上数据后亮起/.test(t), "G1 格子写「接上数据后亮起」");
     await sleep(1600);
-    await shot(p, "G1-直接开始-通用", { scroll: "[data-hatch-card]" });
+    await shot(p, "G1-直接开始-通用", { bottom: true, scroll: "[data-hatch-card]" });
     await hatch.getByRole("button", { name: "就用这个，选数据来源" }).click();
     const connect = p.locator('[data-onboarding-step="connect"][data-onboarding-active]');
     await connect.waitFor({ timeout: 15000 });
     check((await connect.getByRole("button", { name: /Meta/ }).count()) >= 1, "G2 停在接数据：平台方块");
-    await shot(p, "G2-选数据来源", { scroll: '[data-onboarding-step="connect"]' });
+    await shot(p, "G2-选数据来源", { bottom: true, scroll: '[data-onboarding-step="connect"]' });
 
     declare = () => ({ text: "嗯，我想想" });
     const f = await newWorkspace("没读准的空间");
@@ -306,9 +312,9 @@ try {
     await q.keyboard.press("Enter");
     const h2 = q.locator('[data-onboarding-step="hatch"][data-onboarding-active]');
     await h2.waitFor({ timeout: 15000 });
-    check(/这句我这次没读准/.test(await h2.innerText()), "F1 模型回了读不了的东西：通用模板 +「没读准」");
+    check(/这次没来得及按你说的细调/.test(await h2.innerText()), "F1 模型回了读不了的东西：通用模板 +「没来得及细调」");
     await sleep(1600);
-    await shot(p === q ? p : q, "F1-没读准", { scroll: "[data-hatch-card]" });
+    await shot(p === q ? p : q, "F1-没读准", { bottom: true, scroll: "[data-hatch-card]" });
     // 不是在说自己做什么：当普通消息问 Kumi
     declare = () => ({ text: JSON.stringify({ describes_work: false }) });
     const n = await newWorkspace("提问的空间");
@@ -455,7 +461,7 @@ try {
     await hatch.waitFor({ timeout: 15000 });
     check(!/[一-鿿]{4}/.test((await hatch.innerText()).replace(/スキンケア|広告|担当|接続|汎用|自分|確定|点灯/g, "")) || loc === "ja", `L-${loc} 确认卡已翻译`);
     await sleep(1600);
-    await shot(p, `L-${loc}-确认卡`, { scroll: "[data-hatch-card]" });
+    await shot(p, `L-${loc}-确认卡`, { bottom: true, scroll: "[data-hatch-card]" });
   }
 } finally {
   await browser?.close();

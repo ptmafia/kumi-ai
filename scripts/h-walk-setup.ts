@@ -27,11 +27,11 @@ table{width:calc(100% - 48px);margin:0 24px 24px;border-collapse:collapse;font-s
 </style></head><body>
 <header class="kumi-page-header"><div class="kumi-page-header-text"><h1 class="kumi-page-header-title"><span class="kumi-page-header-name">投放日看板</span></h1>
 <p class="kumi-page-header-desc">昨天各活动的花费、ROAS 与前 7 天比</p></div></header>
-<section class="kpis"><div class="card kpi"><span class="caption">花费</span><b>$9,600</b><span class="caption up">比平时 +2%</span></div>
-<div class="card kpi"><span class="caption">ROAS</span><b>1.82</b><span class="caption down">比平时 −37%</span></div>
-<div class="card kpi"><span class="caption">转化价值</span><b>$17,470</b><span class="caption down">比平时 −36%</span></div></section>
+<section class="kpis"><div class="card kpi"><span class="caption">花费</span><b>$9,408</b><span class="caption">和平时差不多</span></div>
+<div class="card kpi"><span class="caption">ROAS</span><b>1.78</b><span class="caption down">比平时 −39.4%</span></div>
+<div class="card kpi"><span class="caption">转化价值</span><b>$16,712</b><span class="caption down">比平时 −39%</span></div></section>
 <table><thead><tr><th>活动</th><th>花费</th><th>ROAS</th></tr></thead><tbody>
-<tr><td>春季上新</td><td>$4,200</td><td>2.10</td></tr><tr><td>秋季清仓 F</td><td>$3,100</td><td class="down">0.90</td></tr><tr><td>品牌词</td><td>$2,300</td><td>2.40</td></tr></tbody></table>
+<tr><td>春季上新</td><td>$4,368</td><td>2.10</td></tr><tr><td>秋季清仓 F</td><td>$3,224</td><td class="down">0.90</td></tr><tr><td>品牌词</td><td>$1,816</td><td>2.40</td></tr></tbody></table>
 <script type="module">import { kumi } from "./kumi-sdk.js"; kumi?.ready().catch(() => {});</script></body></html>`;
 const app = await publishFilesAsApp(owner, platformPublishConfig()!, "ads-daily", { "/index.html": Buffer.from(html), "/kumi-sdk.js": Buffer.from(SDK), "/kumi-theme.css": Buffer.from(THEME) }, { manifest: parseManifest({ manifestVersion: 2, name: "投放日看板", description: "投放日看板", permissions: [] }), title: "投放日看板" });
 const ref = apps.refOf(app.id);

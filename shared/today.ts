@@ -528,7 +528,9 @@ export function pulseView(p: TodayPulse, o: { tr: Tr; locale: Locale }): PulseVi
     p.mean !== null
       ? tr("today::昨天（{day}）{metric}是 {value}，前 7 天（{from}–{to}）均值 {mean}，帮我拆开看看哪里变了", { day: p.day, metric, value, mean: todayNumber(p.mean, p.format, locale, p.currency), from: addDays(p.day, -7), to: addDays(p.day, -1) })
       : tr("today::昨天（{day}）{metric}是 {value}，帮我拆开看看", { day: p.day, metric, value });
-  return { label: plainMetricTitle(metric), value, delta, tone, prompt };
+  const label = plainMetricTitle(metric);
+  // 英文词典里的叫法是小写（spend）：放在格子标题上首字母大写
+  return { label: locale === "en" ? label.charAt(0).toUpperCase() + label.slice(1) : label, value, delta, tone, prompt };
 }
 
 /** GET /home/today */

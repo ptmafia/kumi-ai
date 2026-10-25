@@ -1,0 +1,68 @@
+---
+title: Limits and quotas
+description: Limits for uploads, skill packages, ontologies, automations, external connections (MCP) and the API, plus a comparison of what each plan includes.
+type: reference
+audience: both
+assets: [conversation, ontology, automation, connection, app]
+capabilities: [C10, C14, O13, O23, R06, R07, D11, D12, P09, T11, X06, X09]
+philosophy: [one-gate, traceable-numbers]
+verified: 2026-10-25
+---
+
+import LimitTable from "@components/ref/LimitTable.astro";
+import PlanTable from "@components/ref/PlanTable.astro";
+import GeneratedNote from "@components/ref/GeneratedNote.astro";
+
+This page gathers every "at most how many" in Kumi in one place: how many attachments a message can carry and how large; how many rows can be imported from a spreadsheet at once; how long live fetching results are cached; how many automation runs each workspace can do per day; how large a skill package can be; how many calls an external AI client can make per minute; how many requests an API key can make per minute; and what each plan includes (monthly credits, Editor seats, number of scenario ontologies, apps, automated rules, whether write access can be turned on, and so on). The values in the tables are the real values read from constants in the code; for ones marked "adjustable per deployment", your deployment may have changed the default.
+
+When to look at this page: when you hit a message like "over the limit" or "at most … per minute" and want to know what the limit is and how it's counted; when an external agent plans its call pace to avoid rate limits (when over the limit, Kumi MCP returns a tool error, not HTTP 429); when comparing plans. For what to do after hitting a limit, see [Out of credits, hit a plan limit, not enough seats](/en/troubleshoot/plans-limits/); for the matching error codes, see [Error codes](/en/dev/ref/errors/); for plans and billing, see [Plans, credits, seats and billing](/en/account/plans-billing/).
+
+How to read the tables below: they're grouped by feature, and each row gives the name, the current value, and whether the deployment can adjust it. Durations are converted to days, hours and minutes, and sizes shown in MB or KB; in the plan entitlements table, "Unlimited" means there's no limit on that item, "—" means the plan doesn't include that feature, and prices are in US dollars per month.
+
+## Conversations and attachments
+
+<LimitTable group="conversation" />
+
+## Library
+
+<LimitTable group="assets" />
+
+## Ontology and live fetching
+
+<LimitTable group="ontology" />
+
+## Automated rules and automations
+
+<LimitTable group="automations" />
+
+## Connections
+
+<LimitTable group="connections" />
+
+## Skills
+
+<LimitTable group="skills" />
+
+## Cards and apps
+
+<LimitTable group="apps" />
+
+## Team
+
+<LimitTable group="team" />
+
+## External AI clients (Kumi MCP and OAuth)
+
+<LimitTable group="mcp" />
+
+## API
+
+<LimitTable group="api" />
+
+## What each plan includes
+
+<PlanTable />
+
+## This reference is generated from code
+
+<GeneratedNote files="limits.json,plans.json" />

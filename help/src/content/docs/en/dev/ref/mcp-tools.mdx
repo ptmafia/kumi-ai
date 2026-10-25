@@ -1,0 +1,27 @@
+---
+title: MCP tool reference
+description: Every external tool in Kumi MCP - parameters, return structure, required permission scope, rate-limit group and whether a person must confirm, with request and response examples.
+type: reference
+audience: agent
+assets: [ontology, automation]
+capabilities: [O18, R02, R04, X02, X04]
+philosophy: [shared-understanding, proactive, one-gate]
+verified: 2026-10-25
+---
+
+import McpToolTable from "@components/ref/McpToolTable.astro";
+import GeneratedNote from "@components/ref/GeneratedNote.astro";
+
+Once external AI clients (Claude Code, Codex CLI, ChatGPT, Cursor and others) connect to Kumi, the tools they can call are the ones listed on this page. They fall into three groups: read-only definition tools (`kumi_describe_ontology`, `kumi_resolve_entity`, `kumi_compute_metric`, `kumi_find_context` and others, which fetch and calculate with the team's published ontology); delegation tools (`ask_kumi`, `kumi_run_status`, `kumi_cancel_run`, which hand multi-step analysis to Kumi wholesale); and write tools (creating automations and automated rules, recording context, running ontology actions). For example, when an external agent wants to know "the 3 campaigns with the worst ROAS last week", it uses `kumi_compute_metric` with `groupBy: ["campaign"]` to group and sort by campaign, rather than calculating mentally from raw data; only when the question is about a specific object ("How much did Silver-Gray Runner spend last week?") does it first use `kumi_resolve_entity` to turn the name into an object, then filter by it.
+
+When to look at this page: to confirm parameter names and allowed values before writing calling code; to see the return structure when you receive a status such as `needs_choice` or `awaiting_confirmation`; to work out which permission scope a tool needs (`kumi:read`, `kumi:run`, `kumi:write`). Write tools only submit confirmation requests, and running them requires the user to confirm on a card or in Kumi: this is what "Everything with consequences goes through the same gate" looks like in external clients. For call sequences organized by task, see [Recipes: looking up numbers, explaining and delegating](/en/dev/recipes/read/) and [Recipes: watching, automations and write confirmation](/en/dev/recipes/write/); for concepts, see [How Kumi MCP works](/en/dev/mcp-concepts/). The tables and examples below are generated from code; the examples come from the Singles' Day demo data (addresses and IDs replaced with placeholders), and long text in returns is truncated.
+
+How to read what's below: first find the tool in the summary table, then go to its section. The first line of each section gives its title, required permission scope, rate-limit group (data-fetching tools have an additional per-minute limit) and whether a person must confirm; next is the tool description as written (in English, word for word what external clients see); the parameter table lists each parameter's type, whether it's required, its default and allowed values; and finally there's a request and response example you can copy and adapt.
+
+## All tools
+
+<McpToolTable />
+
+## This reference is generated from code
+
+<GeneratedNote files="mcp.json" />

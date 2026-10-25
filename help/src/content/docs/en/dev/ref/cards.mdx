@@ -1,0 +1,25 @@
+---
+title: Card JSON
+description: The interactive card format for skill and app authors - card types, the data fields of each card type, and how to write number sources.
+type: reference
+audience: agent
+assets: [conversation]
+capabilities: [C03, C05, C06, X12]
+philosophy: [traceable-numbers]
+verified: 2026-10-25
+---
+
+import SchemaDoc from "@components/ref/SchemaDoc.astro";
+import GeneratedNote from "@components/ref/GeneratedNote.astro";
+
+Metric cards, tables, charts, comparisons, checklists, and ad and email previews in Kumi's answers are all rendered from the same card JSON. Skills and apps can produce cards too: state the card type (`type`), title and `data` clearly, and Kumi displays them in a consistent style, with "How it's calculated" next to the numbers. Numbers on a card must be traceable to a source: reference values in tool results with `$ref` rather than hard-coding calculated numbers, so Kumi can verify the numbers and warn when the source changes. For example, a table card of "the 3 campaigns with the worst ROAS last week" references the matching row in the result of `kumi_compute_metric` for each row.
+
+When to look at this page: to check fields when producing cards from a skill or app; when a card is rejected for an invalid field, to find the matching rule below by the path in the error (for example `data.items.0.value`). The first table below covers the fields of a card as a whole, followed by one section per type listing its `data`. For how cards are used and shared in conversations, see [Interactive cards](/en/ask/cards/); for the background to the source rules, see [Get it right, and be able to say how](/en/philosophy/traceable-numbers/).
+
+How to read the tables below: the first table lists the fields every card has (type, title, data, source, action buttons and so on), with paths joined by dots; then there's one section per card type, listing what can go in that card's `data`, which fields are required, and length and count limits. The overall card size and the number of table rows also have limits; see Limits and quotas.
+
+<SchemaDoc schema="cards" />
+
+## This reference is generated from code
+
+<GeneratedNote files="cards.schema.json" />

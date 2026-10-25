@@ -1,0 +1,23 @@
+---
+title: MCP resources, skills and prompts reference
+description: The resources, resource templates, skills (skills/list, skills/get), prompts and server instructions provided by Kumi MCP.
+type: reference
+audience: agent
+capabilities: [X03]
+verified: 2026-10-25
+---
+
+import McpResources from "@components/ref/McpResources.astro";
+import GeneratedNote from "@components/ref/GeneratedNote.astro";
+
+Besides tools, Kumi MCP provides several kinds of material so external agents can "understand first, then act": resources (for example `kumi://ontology` lists the ontologies you can use, and the resource templates `kumi://ontology/{id}/summary` and `kumi://metric/{ontology}/{name}` read an ontology's summary and a metric's definition); skills (`skill://kumi-basics/SKILL.md` and others, which teach external agents how to use Kumi correctly, readable through `skills/list`, `skills/get` or `resources/read`, with a sha256 digest and byte count for every file); prompts (common starters such as a weekly review, checking a metric, setting an alert); and the instructions sent when the server connects. Ontology resources are returned with the caller's own permissions, so ontologies you can't see can't be read by external agents either.
+
+When to look at this page: to have a new external agent learn how to use Kumi first (read the `kumi-basics` skill); to see which objects and metrics exist before answering; when you need to quote a metric's definition word for word to a user. Recipes 6–8 show how to use these resources; see [Recipes: looking up numbers, explaining and delegating](/en/dev/recipes/read/). For the tools themselves, see the [MCP tool reference](/en/dev/ref/mcp-tools/).
+
+How to read what's below: the resources section has fixed addresses that can be read directly; for resource templates, replace the parts in braces with a real ontology identifier or metric name (take the ontology identifier from the result of `kumi://ontology`; the shared ontology is `core`). The skills section lists the files in each skill and their byte counts, and clients can use the digest to decide whether their cache is still valid. The prompts section gives the parameters each starter takes, with required ones marked with an asterisk. At the end is the full text of the server instructions, which external clients receive when they connect.
+
+<McpResources />
+
+## This reference is generated from code
+
+<GeneratedNote files="mcp.json" />

@@ -1,0 +1,24 @@
+---
+title: Skill package format and metadata.env
+description: SKILL.md frontmatter fields, skill name rules, reserved names, file and size limits, the scripts/ folder, and the rules for declaring environment variables in metadata.env.
+type: reference
+audience: both
+assets: [skill]
+capabilities: [S02, S03, S05, X10]
+verified: 2026-10-25
+---
+
+import SchemaDoc from "@components/ref/SchemaDoc.astro";
+import GeneratedNote from "@components/ref/GeneratedNote.astro";
+
+A skill is a reusable method: a `SKILL.md` (YAML frontmatter plus body), optionally with scripts in `scripts/`, reference material in `references/` and templates in `assets/`. For example, a team writes "how to do the Singles' Day review" as a skill, and Kumi loads it at the right time and produces the report with the same steps and definitions. This page lists the skill package format Kumi accepts: the rules for each frontmatter field, how to write skill names and the reserved names you can't use, size limits on upload and after unzipping, which extensions count as executable scripts, and how to declare the environment variables a script needs in `metadata.env` (values are filled in by a person under "Environment variables" in the skill details, and only injected when this skill's script runs).
+
+When to look at this page: to check item by item when a skill upload is rejected for an invalid format; when writing a skill that calls a third-party API and needs its own key, to confirm how to write `metadata.env` and which system variable names can't be declared. For handling upload failures and script errors, see [Debugging skills and common errors](/en/dev/skill-debug/); to write a skill from scratch, see [Write a skill with a script in 10 minutes](/en/dev/skill-quickstart/).
+
+How to read what's below: the first table covers each frontmatter field at the top of `SKILL.md`, stating whether it's required and its rules; the second covers file and size limits, where executable scripts go and their extensions, and the reserved names that can't be used as skill names; the third covers the rules for `metadata.env`, including how to write variable names, how many are allowed, and the system variable names and prefixes that can't be declared.
+
+<SchemaDoc schema="skill-format" />
+
+## This reference is generated from code
+
+<GeneratedNote files="skill-format.json" />

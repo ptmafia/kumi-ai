@@ -1,0 +1,23 @@
+---
+title: REST API reference
+description: Kumi's external REST API called with an API key (OpenAPI 3.1) - runs, event streams, confirmations, conversations, assets, evaluations, plus uploading skills, exporting, importing and publishing ontologies, and test-calling and publishing integrations.
+type: reference
+audience: agent
+capabilities: [T01, T09, X07]
+verified: 2026-10-25
+---
+
+import RestRef from "@components/ref/RestRef.astro";
+import GeneratedNote from "@components/ref/GeneratedNote.astro";
+
+This page is the complete reference for Kumi's external REST API: using an API key (`Authorization: Bearer kumi_…`) to start agent runs and stream events, resume reading after a disconnect, handle steps waiting for confirmation, manage conversations and assets, plug evaluations into your CI, and upload skill packages, export / import / publish ontology definitions, and test-call and publish integrations. Each operation states the minimum role and API key agent scope it needs, request parameters, and what each status code means, with a request and response example. Errors always have the same structure: `{ error, code?, details?, requestId? }`; for what `code` means, see [Error codes](/en/dev/ref/errors/).
+
+When to look at this page: to check paths and fields when writing integration code; to confirm the `reused: true` response when using `Idempotency-Key` for safe retries; to find the decision endpoint when a run stops at `awaiting_approval`. An API key's permissions top out at Editor, so operations that need "Can manage" permission (for example deleting conversations or assets) and things that can only be done when signed in (for example answering Kumi's question cards) aren't in this API. This OpenAPI is hand-written, but contract tests check every operation against the real service: when a route or field changes, the tests fail. For getting started, see [Call Kumi with an API key](/en/dev/api-guide/); for common tasks, see [Recipes: REST API and extending Kumi](/en/dev/recipes/build/); for a key's per-minute request limit, see [Limits and quotas](/en/dev/ref/limits/).
+
+How to read what's below: the summary table lists each endpoint's method, path and a one-sentence description; click the path to jump to that operation's section. Each section first says what the operation does and which role and key scope it needs, followed by the path and query parameter table, the request body field table, what each status code means, and finally a request and response example. IDs and times in the examples are replaced with placeholders; the structure matches real responses.
+
+<RestRef />
+
+## This reference is generated from code
+
+<GeneratedNote files="openapi.json" />

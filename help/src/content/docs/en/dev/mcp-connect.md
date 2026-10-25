@@ -1,109 +1,148 @@
 ---
-title: Add Kumi to your AI assistant (OAuth)
-description: Connect Kumi as a remote MCP server in Claude Code, Codex, Claude, ChatGPT, Cursor or VS Code, then ask for numbers with Kumi's definitions and set up alerts right in the conversation you already use.
+title: Connect Kumi in your AI assistant (OAuth)
+description: Connect Kumi as a remote MCP server in Claude Code, Codex CLI, Claude, ChatGPT, Cursor or VS Code, so you can ask for numbers and create alerts with your team's definitions right in the conversations you already use. Changes are still confirmed by you in Kumi.
 type: how-to
 audience: both
+assets: [connection, ontology]
 capabilities: [T10, X01]
-philosophy: [same-kumi-everywhere]
+philosophy: [same-kumi-everywhere, one-gate]
 roles: [owner, editor, member, viewer]
-verified: 2026-10-24
+verified: 2026-10-25@fff2ba85
 ---
 
-Already using another AI assistant? Add Kumi to it. Ask "the 3 campaigns with the worst ROAS last week" in your usual conversation and that AI gets the numbers with Kumi's definitions — while budget changes and pausing ads are still confirmed by you in Kumi.
+By the end of this article, the AI assistant you use will have a connection called kumi. Ask "the 3 Meta campaigns with the worst ROAS during Singles' Day" in your usual conversation, and your AI tool calls Kumi to calculate it on the server with your team's definitions, with a source like "ROAS (platform-reported) · live · Meta only" in the answer. Say "Send me the ad review every Monday morning", and it creates a confirmation request; it's only actually created after you click allow on the card or in Kumi. The whole thing takes about 5 minutes and no code.
+
+Why connect: marketers already use all kinds of AI tools, and switching tools costs far more than learning one new feature. But if other tools pull data from platform consoles and calculate ROAS on their own, the definitions diverge. Once Kumi is connected, external tools get the definitions, context and confirmation rules from your team's ontology; you only grant permissions you already have, and can disconnect at any time. This is the most direct form of the idea "[The same Kumi wherever you use it](/en/philosophy/same-kumi-everywhere/)": your ontology, context, automations and other assets become context for AI in external tools too.
 
 :::note[Before you start]
-- **Who can connect**: anyone in the workspace. You can only grant permissions you already have; viewers can only grant read-only access.
-- **MCP address**: in Kumi, open the account menu → **Workspace settings → Connected apps** and choose **Copy** next to **MCP address**. It looks like `https://<your Kumi address>/mcp`.
-- The owner may have turned off outside connections. If you can't connect, ask the owner to turn on **Allow external AI clients** on the same page.
+- **Who can connect**: anyone in the workspace, each connecting their own client. You can only grant permissions you already have; Viewers can only grant read-only.
+- **What you need**: Kumi's MCP address. Open the account menu → **Workspace settings → Connected apps**, and click **Copy** next to **MCP address**. It looks like `https://<your Kumi address>/mcp`.
+- **The workspace must allow external connections**: the owner may have turned off **Allow external AI clients**. If you can't connect, ask the owner to turn it on on the same page.
+- **Plans**: connecting itself isn't limited by plan. Handing a whole task to Kumi (multi-step analysis, writing a report) uses credits just like sending a message in Kumi.
 :::
 
-## Steps
+## Once connected, just say it
 
-1. Add Kumi in your client (replace `https://kumi.example.com/mcp` with the address you copied).
+Connecting itself is done in the client (see the next section). Once connected, just say in your usual conversation:
 
-   **Claude Code**: run this in your terminal, then run `/mcp` in Claude Code and choose kumi to sign in.
+> Use Kumi to find the 3 Meta campaigns with the worst ROAS during Singles' Day (11/1–11/11).
+
+> How much did spend rise last week compared with the week before? Break it down by platform, and check whether any featured products were out of stock on those days.
+
+> Every Monday at 10 a.m., send me last week's ad review with the conclusion first.
+
+> Alert me when any campaign's ROAS stays below 1.5 for 3 days in a row.
+
+The first gets a sorted table, with "How it's calculated: ROAS (platform-reported) = conversion value (platform-reported) ÷ spend" and the fetch time below. When ROAS has two definitions (for example platform-reported and first-party) and you didn't say which, your AI tool first asks you as is, ""ROAS" has 2 definitions. Which one should be used?", and only calculates once you choose. The last two don't take effect directly: your AI tool can only create a confirmation request, and you'll see a card or link saying "Create automation "Monday ad review"" or "Create an automated rule: when a campaign's ROAS (platform-reported) is below 1.5 for 3 days in a row, notify me." It's only created after you allow it.
+
+## What Kumi does and what you do
+
+| Step | Kumi does | You do |
+|---|---|---|
+| Connecting | Starts authorization, checks the client's identity, issues tokens with the permissions you chose | Choose the workspace, tick permissions and click **Allow** on the authorization page |
+| Asking for numbers | Calculates on the server with the ontology's definitions, attaching how it was calculated and the choices it made; asks you first when there are several definitions | Pick a definition when it's ambiguous |
+| Looking up context | Gives the featured products, spokespeople, goals and so on your team recorded, with sources and dates | — |
+| Creating alerts, recording context, changing ads | Only creates a confirmation request, stating clearly what will be done and who it affects | Allow or deny on the card, form or Kumi's confirmation page |
+| Long tasks | Opens a conversation in Kumi to finish it, pushing progress to the client | Answer when Kumi asks back, confirm when confirmation is needed |
+
+## Connect step by step
+
+1. **Add Kumi in your client.** Replace `https://kumi.example.com/mcp` below with the MCP address you copied.
+
+   **Claude Code**: run the line below in a terminal, then run `/mcp` in Claude Code and choose kumi to sign in.
 
    ```bash
    claude mcp add --transport http kumi https://kumi.example.com/mcp
    ```
 
-   **Codex CLI**: run these two lines in your terminal.
+   **Codex CLI**: run these two lines in a terminal.
 
    ```bash
    codex mcp add kumi --url https://kumi.example.com/mcp
    codex mcp login kumi
    ```
 
-   **Claude (web or desktop)**: open "Connectors" in settings and choose "Add custom connector". Enter Kumi as the name and the MCP address as the URL, save, then choose "Connect".
+   **Claude (web or desktop)**: open "Connectors" in settings and click "Add custom connector". Enter Kumi as the name and the MCP address as the URL, save, then click "Connect".
 
-   **ChatGPT**: in settings, find the option to add a custom connector (MCP). Enter Kumi as the name and the MCP address, choose OAuth for authentication, and save.
+   **ChatGPT**: find the option to add a custom connector (MCP) in settings. Enter Kumi as the name and the MCP address as the URL, choose OAuth for authentication, and save.
 
-   **Cursor**: add a server in the MCP settings, or add this to `~/.cursor/mcp.json`. Choose sign in when prompted.
+   **Cursor**: add a server in MCP settings, or add the snippet below to `~/.cursor/mcp.json`, and click sign in when prompted.
 
    ```json title="~/.cursor/mcp.json"
    { "mcpServers": { "kumi": { "url": "https://kumi.example.com/mcp" } } }
    ```
 
-   **VS Code**: run the command "MCP: Add Server", choose HTTP, enter the MCP address and name it kumi — or add this to `.vscode/mcp.json`. Choose allow when asked to sign in.
+   **VS Code**: run the command "MCP: Add Server", choose HTTP as the type, enter the MCP address as the URL and kumi as the name; or add the snippet below to `.vscode/mcp.json`, and click allow when prompted to sign in.
 
    ```json title=".vscode/mcp.json"
    { "servers": { "kumi": { "type": "http", "url": "https://kumi.example.com/mcp" } } }
    ```
 
-2. **Allow it on Kumi's authorization page**. Your browser opens Kumi's authorization page: choose the workspace, tick the permissions and choose **Allow**.
-   - **Look up data and context (read-only)**: always included.
-   - **Let the Kumi assistant do tasks for you**: hand whole jobs to Kumi, like multi-step analysis or reports.
-   - **Submit changes**: create scheduled reports and alerts, record context, change budgets or pause ads. Each one still needs your confirmation.
-3. Back in your client, try a question:
+   These steps are also under **How to connect** on the **Connected apps** page; choose your client to see a version with the address already filled in.
 
-   > Use Kumi to find the 3 Meta campaigns with the lowest ROAS last week.
+2. **Sign in to Kumi in the browser** (if you aren't already). The browser opens Kumi's authorization page titled "<client name> wants to connect to your Kumi". If you're not signed in, sign in first, and you'll come back to this page.
 
-## What it can do
+3. **Check who's asking.** A client name marked **Verified** is a client Kumi recognizes (its callback address or identity document is on a known client domain); one marked "(self-reported name)" has a name the app filled in itself, which Kumi can't verify. Continue only if it's the app you were just using. "After you allow, you'll return to" further down says where you'll go back to once authorization is done.
 
-- **Ask for numbers**: metrics are calculated with Kumi's definitions, with "How it's calculated" and "Choices I made for you". If a metric has several definitions and you didn't say which, the AI asks you first.
-- **Look up context**: featured products, ambassadors, goals, strategy and other context your team has recorded.
-- **Create scheduled reports and alerts**: "send me the ad review every Monday", "alert me if ROAS is below 1 for two days".
-- **Hand whole jobs to Kumi**: multi-step analysis, cross-platform comparisons, reports. Long tasks report progress.
-- **Read Kumi's usage skills**: Kumi tells the other AI how to use it through skills, resources and prompts (such as `weekly_review` and `check_metric`). Only skills written by Kumi are offered; skills your workspace created stay private.
+4. **Choose a workspace.** Pick one in the **Workspaces** dropdown; the connection can only use content you can see in this one workspace. Workspaces with external connections turned off are grayed out, marked "Owner turned off external connections".
 
-## How changes are confirmed
+5. **Tick permissions**, then click **Allow**. See the table below for what the three permissions mean.
 
-Changes never run directly. Each one becomes a confirmation request that the other AI can't approve by itself:
+   <!-- shot: oauth-consent | Kumi's authorization page: the client name with a "Verified" mark, the workspace dropdown, three permissions (the read-only one marked "Required"), Cancel and Allow buttons -->
 
-- In clients that support Kumi's confirmation card, low- and medium-risk actions can be allowed right on the card in the conversation (the owner can turn off **Approve in external clients** under **Connected apps**).
-- Terminal clients show a short form that only asks allow / deny and a reason.
-- **High-risk actions** (budget changes, pausing ads, bulk actions) can only be confirmed in Kumi: the client opens or gives you a Kumi confirmation link, where you tick **I've checked what will change** and then allow.
+6. **Go back to the client and try a question.** The page shows "Connection allowed" and "Going back to <client>". If it doesn't switch back automatically, go back to the client yourself; you can close this page.
 
-The result is recorded in Kumi's audit log and shows up in a conversation in Kumi's sidebar labeled with the client's name.
+## What each item on the authorization page means
 
-## View and disconnect
+| Option | Meaning | Default | What changes if you change it | Can it be withdrawn |
+|---|---|---|---|---|
+| **Look up data and context (read-only)** | Look up business objects, calculate metrics the way Kumi defines them, and read context. Nothing gets changed | Always ticked ("Required") | Can't be unticked | Disconnect |
+| **Let the Kumi assistant do tasks for you** | Hand whole tasks such as multi-step analysis and writing reports to Kumi to finish in one conversation; uses your credits; Kumi still asks you when something in the run needs changing | Ticked if the client requested it | When unticked, the client can't call the "hand to Kumi" tools | Untick when reauthorizing, or disconnect |
+| **Submit changes** | Create automations, create automated rules, record context, change budgets or pause ads; each time, it only runs after you confirm on a card or in Kumi | Ticked if the client requested it | When unticked, the client's calls to write tools are rejected (`insufficient_scope`), and it asks you to authorize again with the permission it needs | Same as above |
+| **Workspaces** | This connection only works in the chosen workspace | The one last authorized for this client, otherwise the current one | To switch workspaces, authorize once more | Disconnect |
 
-Under **Workspace settings → Connected apps** you can see the clients you've connected, when you authorized them and when they were last used. **Disconnect** takes effect immediately. The owner also sees **Team members' connections** and can disconnect any of them, or turn off outside connections for the whole workspace (turning it back on restores them without reauthorizing).
+Your effective permission is always the lesser of "your role in the workspace" and "the permissions ticked here": even with Submit changes ticked, someone with only the Member role can't run ontology actions (pausing a campaign, for example, needs edit access). If you're downgraded to Viewer in the workspace, the connection is left with read-only; once removed from the workspace, the connection stops working immediately.
 
-![Connected apps: the MCP address, connection steps for each client, and authorized connections](/screenshots/en/connected-apps.webp)
+## What you'll see when it's done
 
-## FAQ
+- Kumi's tools appear in the client (for example `kumi_compute_metric`, `kumi_find_context`, `ask_kumi`), along with the usage skill Kumi provides and a few ready-made prompts (`weekly_review`, `check_metric` and so on). Clients with read-only authorization only see read-only tools.
+- A new row appears under **Workspace settings → Connected apps → Your connections**: client name, workspace, "authorized <date>", and last used time.
+- After your AI tool submits a write, a conversation "From <client> · <date>" appears in Kumi's sidebar, with the confirmation card in it; whole tasks handed to Kumi are in a conversation named "From <client> · <start of task>".
 
-<details>
-<summary>The client says the scope is insufficient (insufficient_scope).</summary>
+![The "Connected apps" page: MCP address, connection steps for each client, and authorized connections](/screenshots/en/connected-apps.webp)
 
-You didn't tick that permission when you authorized. The client starts authorization again with the permission it needs; tick it on Kumi's authorization page.
-</details>
+## How writes are confirmed
 
-<details>
-<summary>The authorization page says this workspace doesn't allow outside connections.</summary>
+Writes never run directly; they always create a confirmation request first, which your AI tool can't approve itself. Kumi picks the best confirmation method based on what the client supports:
 
-The owner turned off **Allow external AI clients**. Ask the owner to turn it on under **Connected apps**.
-</details>
+- **Confirm on a confirmation card in the conversation**: only available for clients Kumi has verified (currently ChatGPT), and when the owner hasn't turned off **Approve in external clients**; only for low- and medium-risk operations (automations that only produce reports, rules that only alert, recording context).
+- **Confirm in a form the client pops up**: terminal clients that support forms ask you "Allow / Deny" and an optional reason; likewise only for low- and medium-risk operations.
+- **Confirm on Kumi's confirmation page**: high-risk operations (changing budgets, pausing ads, bulk operations, automations that change ads) can only be confirmed this way. The client opens or gives you a `…/confirm/<id>` link, and the page says "This changes settings on an external platform, so it can only be approved by you in Kumi. Check what will change first." Tick **I've checked what will change** before allowing.
 
-<details>
-<summary>I was removed from the workspace. Does my connection still work?</summary>
+Confirmation requests are valid for 24 hours; once expired they say "This request wasn't handled within 24 hours and has expired. If you still need it, submit it again from <client>." Only the person who authorized the connection can confirm; opening the confirmation link with another account shows "The account you're signed in with didn't authorize this connection". Every confirmation is written to the audit log, recording which method it was confirmed in.
 
-No. Tokens stop working as soon as a member is removed; someone changed to a viewer keeps read-only access only.
-</details>
+<!-- shot: mcp-confirm-page | The "Approve an action from an external app" page: From Claude Code · a connection you authorized on 10/16, a before/after comparison of pausing a campaign, the "I've checked what will change" checkbox, Deny and Allow -->
+
+## Common situations and limits
+
+- **A client with read-only authorization wants to create an alert**: it receives 403 `insufficient_scope` and starts authorization again with the permission it needs; tick **Submit changes** on the authorization page and allow.
+- **The authorization page shows "This connection request has expired"**: connection requests are valid for 10 minutes, can be used once, and can only continue in the browser that opened when the connection started. Go back to the client and connect Kumi again.
+- **Every workspace is grayed out**: the page says "External connections are turned off in all of your workspaces. Ask a workspace owner if you need them." Once the owner turns on **Allow external AI clients** under **Connected apps → External connection settings**, earlier connections are restored without reauthorizing.
+- **It doesn't drop even after a long time unused**: access tokens are valid for 1 hour, and the client renews them automatically with a refresh token; refresh tokens are valid for 30 days and are replaced on each renewal. One authorization lasts at most 180 days, after which you authorize once more.
+- **Authorizing the same client again**: doesn't add another connection; it updates the existing one (permissions follow the new ticks, and 180 days start over), and all old tokens are voided.
+- **Your AI tool says "I've already paused it for you"**: don't believe it; go by the confirmation result in Kumi. The text Kumi returns to it says plainly "Nothing is done until it is confirmed—do not say it has been done".
+
+## If something goes wrong
+
+- Can't connect, authorization fails, says the token is invalid: see "[Connection problems](/en/troubleshoot/connections/)".
+- Not enough permissions, connection stopped working after being removed from the workspace: see "[Permissions and access](/en/troubleshoot/access/)".
+- Confirmation card expired, didn't run after confirming: see "[Confirmations and runs](/en/troubleshoot/confirm-runs/)".
 
 ## Related articles
 
-- [Extend Kumi with developer tools: skills, MCP and apps](/en/dev/overview/)
-- [Confirmation cards: when Kumi asks, how to edit, how to undo](/en/ask/confirm-cards/)
-- [Error codes and limits](/en/dev/ref/errors/)
+- [How Kumi MCP works: definition tools, delegation, the confirmation channel, permissions](/en/dev/mcp-concepts/)
+- [Authorization, permission scopes, disconnecting and owner settings](/en/dev/mcp-manage/)
+- [Recipes: looking up numbers, explaining and delegating](/en/dev/recipes/read/)
+- [Use Kumi in the AI tool you already use (scenario)](/en/scenarios/from-your-ai-tool/)
+
+Related ideas: [The same Kumi wherever you use it](/en/philosophy/same-kumi-everywhere/) · [Everything with consequences goes through the same gate](/en/philosophy/one-gate/)

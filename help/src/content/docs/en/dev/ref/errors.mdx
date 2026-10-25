@@ -1,0 +1,23 @@
+---
+title: Error codes
+description: The error codes Kumi may return - HTTP status, what happened, what you should do, and the matching troubleshooting page.
+type: reference
+audience: both
+capabilities: [X08]
+verified: 2026-10-25
+---
+
+import ErrorTable from "@components/ref/ErrorTable.astro";
+import GeneratedNote from "@components/ref/GeneratedNote.astro";
+
+When Kumi's API errors, it returns a consistent structure: `error` is a plain-language sentence written in the request's language, `code` is an error code for programs to branch on, `details` holds related details (for example, for plan limits, which entitlement, the limit and how much is used), and server errors also include `requestId`. This page lists every error code users or callers may encounter: the HTTP status, what happened, what you should do, and which page to troubleshoot with. Some codes aren't HTTP errors but fields written in results (for example the automation pause reason `pausedReason.code`, or a source's error during live fetching); for these, the status column is "—", and the meaning says which field it appears in. OAuth and MCP endpoints return an `error` field per the OAuth specification, which is listed in the table too.
+
+When to look at this page: when a program needs to branch on error codes (for example 402 `plan_required` and `credits_exhausted`, or 429 `queue_full`, which needs `Retry-After`); when a user sends you an error message and wants to know what to do next. The list is validated by scanning the code: when a new error code appears in the code but isn't listed here, tests fail. To find problems by symptom, see [Troubleshooting](/en/troubleshoot/); for the limits themselves, see [Limits and quotas](/en/dev/ref/limits/).
+
+How to read the table below: each row is one error code; when the "HTTP status" column has several values, the code corresponds to different statuses in different endpoints. "What happened" and "What you should do" are shown in the page's language, and the last column links to the matching troubleshooting page, which has fuller causes and steps. The table is sorted alphabetically by error code, so you can find one directly with your browser's in-page search.
+
+<ErrorTable />
+
+## This reference is generated from code
+
+<GeneratedNote files="errors.json" />

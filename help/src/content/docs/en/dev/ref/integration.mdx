@@ -1,0 +1,24 @@
+---
+title: Integration definition
+description: The fields of an integration definition - base URL, authentication method, extra secret headers, actions, inputs, effects, and the "what it will send" preview.
+type: reference
+audience: agent
+assets: [connection]
+capabilities: [D08, D09, X13]
+verified: 2026-10-25
+---
+
+import SchemaDoc from "@components/ref/SchemaDoc.astro";
+import GeneratedNote from "@components/ref/GeneratedNote.astro";
+
+Integrations bring any HTTP API into Kumi: one definition states the base URL, the authentication method (none, API Key, Bearer, Basic, OAuth 2, AWS SigV4), the extra secret headers to send, and a set of actions. Each action has its own method, path, input (JSON Schema) and effect (read-only, or changes things), and write actions can also declare a "what it will send" preview, so users see on the confirmation card what this call will send. Credentials aren't written in the definition: the credential mode (not needed, each person fills in their own, shared by the team) decides who fills them in and where, and values are stored encrypted. For example, for a membership system your team built, you can define a read-only "look up membership tier" action and a write "issue a coupon" action, and Kumi asks a person to confirm before calling the write action.
+
+When to look at this page: after having Kumi build an integration, when you want to check or change the definition by hand; when importing or copying an integration says a field is invalid; to see a field's default value and limit. The table is generated from the same schema the server uses to validate integration definitions. For the steps to connect in the interface, see [Connect other platforms and your own systems](/en/data/other-platforms/).
+
+How to read the table below: each row is a field in the integration definition, with paths joined by dots and array elements written as `[]`. Fields marked "yes" in the "Required" column must be included; others use the value in the "Default" column when omitted. Action-related fields are under `actions[]`, and authentication-related ones under `auth`. For the maximum number of actions and extra secret headers per integration, see Limits and quotas.
+
+<SchemaDoc schema="integration" />
+
+## This reference is generated from code
+
+<GeneratedNote files="integration.schema.json" />

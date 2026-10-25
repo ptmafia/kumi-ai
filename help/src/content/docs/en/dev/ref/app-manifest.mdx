@@ -1,0 +1,25 @@
+---
+title: kumi-app.json and permission scopes
+description: Every field in the app manifest (kumi-app.json), with allowed values and defaults, plus the permission scopes an app can request.
+type: reference
+audience: both
+assets: [app]
+capabilities: [P04, P08, X11]
+philosophy: [your-permissions]
+verified: 2026-10-25
+---
+
+import SchemaDoc from "@components/ref/SchemaDoc.astro";
+import GeneratedNote from "@components/ref/GeneratedNote.astro";
+
+Every app has a `kumi-app.json` in its root folder: it declares what the app is called, its entry page, which agents it uses, which ontologies it uses (`ontology.use`), which ontology actions it runs, the tools it offers agents (each tool states `effect: read` or `write`, and write tools need a person to confirm), its own data tables, and the external hosts it accesses. The authorization users see when installing or opening an app is the `permissions` here turned into plain language. For example, a "Campaigns I own" dashboard app declares `ontology.read:core` to read the shared ontology and `ontology.action:pause_campaign` to pause campaigns; once the user agrees, the app can still only read and write with the user's own permissions.
+
+When to look at this page: to check fields when writing or changing an app; when a build says the manifest is invalid, to find the allowed values in the table below by the field name in the error; to see which permission scopes an app can request. The table is generated from the same schema the server uses to validate manifests, so the ranges written here are exactly what Kumi accepts. To get started, see [Write an app that reads the ontology and has write tools](/en/dev/app-quickstart/); for the SDK, see [App SDK](/en/dev/app-sdk/).
+
+How to read the table below: each row is a field in the manifest, with paths joined by dots and array elements written as `[]`. Fields marked "yes" in the "Required" column must be included; others use the value in the "Default" column when omitted. "Allowed values or limit" gives length, count and format restrictions. The last section of the table lists the permission scopes an app can request; replace the parts in angle brackets with a specific ontology identifier, action name, integration ID or agent slot name.
+
+<SchemaDoc schema="app-manifest" />
+
+## This reference is generated from code
+
+<GeneratedNote files="app-manifest.schema.json" />

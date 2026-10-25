@@ -1,0 +1,24 @@
+---
+title: OAuth and discovery endpoints reference
+description: Kumi MCP's OAuth 2.1 discovery endpoints, permission scopes (kumi:read / kumi:run / kumi:write), token lifetimes and rate limits.
+type: reference
+audience: agent
+capabilities: [T10, X01, X05]
+philosophy: [same-kumi-everywhere]
+verified: 2026-10-25
+---
+
+import OAuthRef from "@components/ref/OAuthRef.astro";
+import GeneratedNote from "@components/ref/GeneratedNote.astro";
+
+External AI clients connect to Kumi with standard OAuth 2.1 (authorization code + PKCE S256), with support for dynamic registration and client metadata documents; most clients just need Kumi's MCP address filled in and then handle discovery, registration and authorization on their own. This page lists the address of every endpoint in this flow, what the three permission scopes mean, the lifetimes of tokens and authorizations, and the rate limits of the token and registration endpoints. `https://kumi.example.com` in the addresses is a placeholder; replace it with your Kumi address.
+
+When to look at this page: when you're writing your own client or troubleshooting authorization; when a client gets 401, to see where `resource_metadata` in `WWW-Authenticate` points for discovery; when you get 403 `insufficient_scope`, to see which permission scope to add and reauthorize with `scope`. Access tokens expire after one hour, and refresh tokens are rotated on every refresh; authorizations have a maximum lifetime, after which the user must agree again. Users can disconnect at any time under "Workspace settings → Connected apps". For the connection steps, see [Connect Kumi in your AI assistant](/en/dev/mcp-connect/); for managing authorizations, see [Authorization, permission scopes, disconnecting and owner settings](/en/dev/mcp-manage/).
+
+How to read what's below: the endpoints section gives the addresses used in the authorization flow and the parameters supported; follow it when writing your own client. The names and descriptions in the permission scopes section are exactly the text users see on the consent page, in all three languages. The tokens section gives each token's prefix and lifetime, plus the rate limits of the token and registration endpoints. The final example is the response header the server returns when permissions are insufficient; clients should read the `scope` in it, then start authorization.
+
+<OAuthRef />
+
+## This reference is generated from code
+
+<GeneratedNote files="oauth.json" />

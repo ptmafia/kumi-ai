@@ -1,0 +1,25 @@
+---
+title: Ontology definition kumi.ontology/1
+description: The format of an ontology export file (kumi.ontology/1) - the wrapper fields, and the object types, relationships, measures and metrics, validation rules, actions and more in definition.
+type: reference
+audience: agent
+assets: [ontology]
+capabilities: [O01, O02, O04, O06, O07, O08, O09, O10, O15, X14]
+philosophy: [shared-understanding, one-gate]
+verified: 2026-10-25
+---
+
+import SchemaDoc from "@components/ref/SchemaDoc.astro";
+import GeneratedNote from "@components/ref/GeneratedNote.astro";
+
+The ontology is the team's shared understanding of the business: what things the business has (object types and properties), how they connect (relationships), how things are calculated (measures and metric definitions), which data is unreasonable (validation rules), what can be done (actions), plus segments, owners, context information and more. Exporting an ontology produces a file in this format: the outer layer gives the format name `kumi.ontology/1`, the ontology name, its layer (shared or scenario ontology), identifier, version and the definition's hash, and the `definition` inside is the ontology itself. On import, Kumi validates against the same rules, and the result is a draft, which only takes effect after checking and publishing.
+
+When to look at this page: when importing after editing ontology definitions in bulk in your own tools; when import reports a field as invalid, to find the rule below by its path; when writing an app or skill that reads the ontology and you want to know the structure of object types and metrics. The tables are generated from the same schema the server uses to validate ontology definitions; deeply nested parts are only expanded to three levels, and the full structure is in the machine-readable version. For the steps to export, edit and import again, see [Export, edit and import ontology definitions](/en/dev/ontology-format/); for the concept, see [The ontology: helping Kumi understand your business](/en/ontology/what-is-ontology/).
+
+How to read the tables below: the first table covers the fields of the export file's wrapper; the `definition` section is the ontology itself, expanded by group: object types, relationships, measures, metrics, validation rules, AI instructions, actions, segments and so on. Each row gives the type, whether it's required, its default and allowed values; field descriptions follow the original English.
+
+<SchemaDoc schema="ontology" />
+
+## This reference is generated from code
+
+<GeneratedNote files="ontology.schema.json" />

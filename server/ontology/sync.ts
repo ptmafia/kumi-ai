@@ -217,7 +217,7 @@ export async function startSync(ctx: Context, input: StartSyncInput, now = sched
       const status: SyncStatus = backfilled(c) ? "ready" : "backfilling";
       await repo(OntoSyncStates).update({ id: st.id }, { cursor: JSON.stringify(c), status, failures: 0, lastError: null, pausedAt: null, nextRunAt: now, updatedAt: now });
     } else {
-      const c = newCursor({ kind: syncKindOf(t), timezone: tz, today, since: input.since, requestedBy: ctx.userId, question });
+      const c = newCursor({ kind: syncKindOf(t), timezone: tz, today, since: input.since, requestedBy: ctx.userId, question, title: t.title });
       await repo(OntoSyncStates).insert({
         id: `sync_${randomUUID().replaceAll("-", "")}`,
         workspaceId: ctx.workspaceId,
@@ -368,7 +368,7 @@ async function userLocale(userId: string): Promise<Locale> {
 
 async function notifyPeople(st: OntoSyncStateRow, c: SyncCursor, data: Record<string, unknown>): Promise<void> {
   const to = [...new Set([c.requestedBy, st.syncUserId].filter((x): x is string => !!x))];
-  for (const userId of to) await notifier({ workspaceId: st.workspaceId, userId, actorId: "system", assetId: st.ontologyId, data }).catch((e) => log.warn("同步通知没发出去", { err: e }));
+  for (const userId of to) await notifier({ workspaceId: st.workspaceId, userId, actorId: "system", assetId: st.ontologyId, data: { title: c.title ?? st.source, ...data } }).catch((e) => log.warn("同步通知没发出去", { err: e }));
 }
 
 /** 这一组（同一次确认的几个类型）都回填完了：在原对话里接着回答一次（标记 sent，不重复） */

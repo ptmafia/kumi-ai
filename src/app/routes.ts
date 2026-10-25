@@ -29,7 +29,7 @@ export const SESSION_PAGE_KINDS = ["debug", "app", "api"] as const;
 export type SessionPageKind = (typeof SESSION_PAGE_KINDS)[number];
 
 /** 本体页打开就做的事（?open=）：publish 打开发布，pending 滚到「待处理」（单一主助手 S1-4：没有「绑定到 Agent」了） */
-export const ONTOLOGY_OPEN = ["publish", "pending"] as const;
+export const ONTOLOGY_OPEN = ["publish", "pending", "sync"] as const;
 export type OntologyOpen = (typeof ONTOLOGY_OPEN)[number];
 /** 自动化列表的筛选（效果图：全部 / 我建的 / 运行中 / 已暂停） */
 export const AUTOMATION_TABS = ["all", "mine", "active", "paused"] as const;

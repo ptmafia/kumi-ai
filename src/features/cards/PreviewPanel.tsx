@@ -27,6 +27,8 @@ import type { OntologyChangesData } from "../../../shared/ontology/changes";
 import { AutomationCardView } from "./bodies/AutomationCard";
 import type { AutomationCardData } from "../../../shared/automations";
 import { UiConfigCardView } from "@/features/ui-config/UiConfigCard";
+import { SyncCardView } from "./bodies/SyncCard";
+import type { SyncCardData } from "../../../shared/ontology/sync-card";
 import type { UiConfigCardData } from "../../../shared/ui-config.ts";
 
 /** 影响面的一项：数量、金额、比例、时间按界面语言格式化；查数失败写「没能取到」 */
@@ -72,6 +74,8 @@ export function PreviewPanel(p: { preview: PreviewView; args: Record<string, unk
   if (p.preview.component === "automation") return <AutomationCardView data={p.preview.data as unknown as AutomationCardData} args={p.args} editing={p.editing} onArgs={p.onArgs} />;
   // 修改界面（update_ui_config）：侧栏 / 首页「今天」的迷你前后对比（src/features/ui-config/UiConfigCard.tsx）
   if (p.preview.component === "ui_config") return <UiConfigCardView data={p.preview.data as unknown as UiConfigCardData} />;
+  // 把数据同步到 Kumi（sync_data，S 按需同步）：同步什么、回填多久、条数与容量、之后怎么更新
+  if (p.preview.component === "ontology_sync") return <SyncCardView data={p.preview.data as unknown as SyncCardData} />;
   return <ChannelPreview {...p} preview={p.preview as PreviewView & { component: PreviewComponent }} />;
 }
 

@@ -1,0 +1,109 @@
+// 按需同步的界面逻辑（src/features/ontology/syncModel.ts、确认卡 SyncCard；设计 §5、§6）：
+// 确认卡的几行（同步什么、回填、预计条数与容量、之后、连接、随时停；估不出 / 不限 / 会超过容量）；本体页一行的现状；每种状态的标签与按钮；通知文案与去向。
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createElement as h } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { syncActions, syncCardRows, syncCardTitle, syncRowStatus, syncState, syncRangeText, countText, actionLabel } from "../src/features/ontology/syncModel.ts";
+import { SyncCardView } from "../src/features/cards/bodies/SyncCard.tsx";
+import { notificationTarget, notificationText } from "../src/app/notifications.ts";
+import type { SyncCardData } from "../shared/ontology/sync-card.ts";
+import type { SyncView } from "../shared/ontology/sync.ts";
+
+const card = (o: Partial<SyncCardData> = {}): SyncCardData => ({
+  metric: "MER（扣退款）",
+  items: [
+    { type: "order", title: "订单", platforms: ["Shopify"], kind: "event", already: false },
+    { type: "ad_spend_daily", title: "每日广告花费", platforms: ["Meta", "Google Ads"], kind: "event", already: false },
+  ],
+  from: "2025-09-25",
+  months: 13,
+  estimate: { rows: 32_000, used: 1200, limit: 500_000, percent: 0.0664, over: false, minutes: 6 },
+  platforms: ["Shopify", "Meta", "Google Ads"],
+  ...o,
+});
+
+test("确认卡：同步什么、回填、预计（条数、容量占比、用时）、之后、连接、随时停", () => {
+  const { rows, note, warnings } = syncCardRows(card());
+  assert.deepEqual(rows.map((r) => r[0]), ["同步", "回填", "预计", "之后", "连接", "随时停"]);
+  assert.equal(rows[0][1], "订单（Shopify）、每日广告花费（Meta、Google Ads）");
+  assert.equal(rows[1][1], "从 2025-09-25 起（约 13 个月），最近的先好");
+  assert.equal(rows[2][1], "约 32,000 条，用到本体对象上限的 7%（已用 1,200 / 500,000） · 回填约 6 分钟");
+  assert.equal(rows[3][1], "每小时更新最近 3 天，每天重对最近 35 天（退款、取消、平台回补）");
+  assert.equal(rows[4][1], "用你的 Shopify、Meta、Google Ads 连接取数；能用本体的成员都能用这些数据算");
+  assert.equal(note, "邮箱、手机这类个人信息不存");
+  assert.deepEqual(warnings, []);
+  assert.equal(syncCardTitle(card()), "把「订单」、「每日广告花费」同步到 Kumi");
+});
+
+test("确认卡：估不出条数、套餐不限、会超过容量、有一项已在同步", () => {
+  assert.match(syncCardRows(card({ estimate: { rows: null, used: 10, limit: 50_000, percent: null, over: false, minutes: null } })).rows[2][1], /^条数开始同步后才知道；本体对象已用 10 \/ 50,000$/);
+  assert.equal(syncCardRows(card({ estimate: { rows: 900, used: 10, limit: null, percent: null, over: false, minutes: 1 } })).rows[2][1], "约 900 条（你的套餐不限本体对象数） · 回填不到 1 分钟");
+  const over = syncCardRows(card({ estimate: { rows: 60_000, used: 1000, limit: 50_000, percent: 1, over: true, minutes: 12 } }));
+  assert.match(over.warnings[0], /会超过本体对象上限/);
+  const already = card({ items: [{ type: "order", title: "订单", platforms: ["Shopify"], kind: "event", already: true }, { type: "customer", title: "客户", platforms: ["Shopify"], kind: "entity", already: false }] });
+  const r = syncCardRows(already).rows;
+  assert.equal(r[0][1], "客户（Shopify）；订单 已在同步，不重复");
+  assert.equal(r[3][1], "每天整体更新一次");
+  assert.equal(syncCardTitle(already), "把「客户」同步到 Kumi");
+  // 静态渲染：几行都在，没有表达式与类型名
+  const html = renderToStaticMarkup(h(SyncCardView, { data: card() }));
+  assert.match(html, /要算「MER（扣退款）」，需要先把下面的数据同步到 Kumi。/);
+  assert.match(html, /邮箱、手机这类个人信息不存/);
+  assert.doesNotMatch(html, /ad_spend_daily/);
+});
+
+const view = (o: Partial<SyncView> = {}): SyncView => ({
+  type: "order",
+  title: "订单",
+  platforms: ["Shopify"],
+  kind: "event",
+  status: "ready",
+  windowFrom: "2025-09-25",
+  coveredFrom: "2025-09-25",
+  coveredTo: "2026-10-25",
+  rows: 32_100,
+  asOf: Date.UTC(2026, 9, 25, 1, 0),
+  nextAt: Date.UTC(2026, 9, 25, 2, 0),
+  etaSeconds: null,
+  progress: { done: 396, total: 396 },
+  ...o,
+});
+
+test("每种状态：标签、色调、一句话、按钮（成员没有按钮）", () => {
+  const filling = view({ status: "backfilling", coveredFrom: "2026-08-01", progress: { done: 86, total: 396 }, etaSeconds: 300 });
+  assert.deepEqual([syncState(filling).label, syncState(filling).tone, syncState(filling).detail], ["回填中", "info", "已回填 86 / 396 天，预计还要约 5 分钟"]);
+  assert.deepEqual(syncActions(filling, true), { primary: null, more: ["pause", "stop"] });
+  const ready = view();
+  assert.equal(syncState(ready).label, "已同步");
+  assert.match(syncState(ready).detail, /^数据截至 .+ · 下次更新 .+$/);
+  assert.deepEqual(syncActions(ready, true), { primary: null, more: ["refresh", "pause", "stop"] });
+  assert.equal(syncRangeText(ready), "2025-09-25 至 2026-10-25 · 32,100 条");
+  const err = view({ status: "error", error: { code: "not_connected", message: "{platform} 的连接失效或还没连接（同步用的是 {name} 的连接）", params: { platform: "Shopify", name: "Aki" }, next: { kind: "connect", connectUrl: "#/connections/integrations?id=x" } } });
+  assert.deepEqual([syncState(err).label, syncState(err).tone, syncState(err).detail], ["出错", "err", "Shopify 的连接失效或还没连接（同步用的是 Aki 的连接）"]);
+  assert.deepEqual(syncActions(err, true), { primary: "connect", more: ["takeover", "stop"] });
+  assert.deepEqual(syncActions(view({ status: "error", error: { code: "member_left", message: "x", next: { kind: "takeover" } } }), true).primary, "takeover");
+  assert.deepEqual(syncActions(view({ status: "error", error: { code: "platform", message: "x", next: { kind: "retry" } } }), true).primary, "resume");
+  assert.equal(actionLabel("resume", view({ status: "error" })), "重试");
+  const quota = view({ status: "paused", pausedReason: "quota" });
+  assert.equal(syncState(quota).tone, "warn");
+  assert.deepEqual(syncActions(quota, true), { primary: "plan", more: ["resume", "stop"] });
+  const paused = view({ status: "paused", pausedReason: "user" });
+  assert.equal(actionLabel("resume", paused), "恢复");
+  assert.deepEqual(syncActions(paused, false), { primary: null, more: [] });
+  assert.equal(countText(1234), "1,234");
+});
+
+test("本体页一行：没有同步的不显示；回填中、要处理、都已更新", () => {
+  assert.equal(syncRowStatus([]), null);
+  assert.deepEqual(syncRowStatus([view(), view({ type: "c", status: "backfilling" })]), { text: "2 类数据 · 1 类回填中", warn: false });
+  assert.deepEqual(syncRowStatus([view(), view({ type: "c", status: "error" })]), { text: "2 类数据 · 1 类要处理", warn: true });
+  assert.deepEqual(syncRowStatus([view()]), { text: "1 类数据 · 都已更新", warn: false });
+});
+
+test("通知：回填完 / 出错 / 暂停的文案；点开去公共本体并打开同步抽屉", () => {
+  const n = (data: Record<string, unknown>) => ({ kind: "ontology_sync" as const, actorName: "", data: data as never, assetId: "onto_1", assetAvailable: true });
+  assert.equal(notificationText(n({ status: "done", title: "订单" })), "「订单」已同步到 Kumi，可以接着问了");
+  assert.equal(notificationText(n({ status: "failed", title: "订单", note: { message: "平台连续 {n} 次没响应，同步已暂停", params: { n: 3 } } })), "「订单」同步出错：平台连续 3 次没响应，同步已暂停");
+  assert.deepEqual(notificationTarget(n({ status: "done" })), { name: "ontologyCore", open: "sync" });
+});

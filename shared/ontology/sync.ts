@@ -47,6 +47,8 @@ export type SyncCursor = {
   /** 回填完要接着回答的原问题；group：同一次确认的几个类型共用，都好了才接着回答一次 */
   question?: { sessionId: string; text: string; group: string; sent?: boolean } | null;
   requestedBy: string;
+  /** 类型的显示名（通知里写；开始同步时记下） */
+  title?: string;
   /** 那一天数据太多取不全（拆到单日仍被截断）的日子 */
   partialDays?: string[];
   pausedReason?: "user" | "quota" | "error";
@@ -90,8 +92,9 @@ export function windowFromOf(today: string, since?: string | null): string {
   return since < floor ? floor : since > today ? today : since;
 }
 
-export function newCursor(o: { kind: SyncKind; timezone: string; today: string; since?: string | null; requestedBy: string; question?: SyncCursor["question"] }): SyncCursor {
+export function newCursor(o: { kind: SyncKind; timezone: string; today: string; since?: string | null; requestedBy: string; question?: SyncCursor["question"]; title?: string }): SyncCursor {
   return {
+    ...(o.title ? { title: o.title } : {}),
     kind: o.kind,
     timezone: o.timezone,
     windowFrom: windowFromOf(o.today, o.since),

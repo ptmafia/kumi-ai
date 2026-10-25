@@ -13,7 +13,7 @@ import { noteText } from "@/features/automations/model";
 
 export type NotificationItem = {
   id: string;
-  kind: "share" | "transfer" | "handover" | "role" | "setup_request" | "approval_pending" | "question_pending" | "review_requested" | "review_responded" | "review_closed" | "ontology_auto_apply" | "ontology_rule" | "ontology_rule_paused" | "automation" | "automation_paused" | "automation_takeover" | "run_as_changed" | "billing" | "integration_copied" | "provider_copied";
+  kind: "share" | "transfer" | "handover" | "role" | "setup_request" | "approval_pending" | "question_pending" | "review_requested" | "review_responded" | "review_closed" | "ontology_auto_apply" | "ontology_rule" | "ontology_rule_paused" | "automation" | "automation_paused" | "automation_takeover" | "run_as_changed" | "billing" | "integration_copied" | "provider_copied" | "ontology_sync";
   actorName: string;
   assetId: string | null;
   assetAvailable: boolean;
@@ -144,6 +144,14 @@ export function notificationText(n: Pick<NotificationItem, "kind" | "actorName" 
       if (n.data.ruleId) return actor ? t("你的自动规则「{name}」已被 {actor} 修改，之后以 {actor} 的身份运行", { name: what, actor }) : t("你的自动规则「{name}」改为以别人的身份运行", { name: what });
       return actor ? t("你的自动化「{name}」已被 {actor} 修改，之后以 {actor} 的身份运行", { name: what, actor }) : t("你的自动化「{name}」改为以别人的身份运行", { name: what });
     }
+    case "ontology_sync": {
+      // 按需同步（S）：回填完 / 出错 / 到容量上限暂停
+      const title = n.data.title || name;
+      const reason = noteText(n.data.note ?? null);
+      if (n.data.status === "done") return t("「{title}」已同步到 Kumi，可以接着问了", { title });
+      if (n.data.status === "paused") return reason ? t("「{title}」同步已暂停：{reason}", { title, reason }) : t("「{title}」同步已暂停", { title });
+      return reason ? t("「{title}」同步出错：{reason}", { title, reason }) : t("「{title}」同步出错", { title });
+    }
     case "automation_paused": {
       if (n.data.reason === "expired") return t("自动化「{name}」已过有效期，不再运行", { name });
       const reason = noteText(n.data.note ?? null);
@@ -225,6 +233,8 @@ export function notificationTarget(n: Pick<NotificationItem, "kind" | "assetId" 
     if (n.data.sessionId) return { name: "chat", sessionId: n.data.sessionId };
     return { name: "ontologyScene", id: n.assetId, rules: n.data.ruleId };
   }
+  // 按需同步（S）：去公共本体概览并打开「同步到 Kumi 的数据」
+  if (n.kind === "ontology_sync") return { name: "ontologyCore", open: "sync" };
   // 按时间的自动化：去详情（最近运行里有这次的结果、报告和过程）
   if (n.kind === "automation" || n.kind === "automation_paused" || n.kind === "automation_takeover" || n.kind === "run_as_changed") return { name: "automation", id: n.assetId };
   return assetRoute(n.data.assetKind, n.assetId);

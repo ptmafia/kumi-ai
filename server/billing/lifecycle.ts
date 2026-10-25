@@ -49,11 +49,16 @@ const MAIL: Partial<Record<BillingNotificationEvent, { subject: string; text: st
   payment_failed: { subject: msg("Kumi：续费扣款失败"), text: msg("「{workspace}」的续费扣款没有成功。请在 Kumi 的「套餐与账单」里更新付款方式；逾期 14 天后 Kumi 模型会暂停，30 天后降为免费版。") },
   renewal_due: { subject: msg("Kumi：下一期的付款通知书"), text: msg("「{workspace}」的套餐将于 {date} 到期，下一期的付款通知书已生成（识别码 {reference}）。请在到期前完成对公转账，付款时在附言里填写识别码。") },
   // B10：试用到期前 3 天
+  // B 定价透明：按现在的用法，积分会在周期结束前用完（billingTick credits_forecast）
+  credits_forecast: {
+    subject: msg("Kumi：积分预计 {date} 用完"),
+    text: msg("按近 7 天的用法，「{workspace}」本周期的积分约 {date} 用完（周期到 {end}），用得最多的是「{source}」。可以提前买积分或升级；积分用完后新的问题会暂停，自带 API Key 的对话和查看数据照常，不会自动扣费。"),
+  },
   trial_ending: { subject: msg("Kumi：专业版试用即将结束"), text: msg("「{workspace}」的专业版试用将于 {date} 结束，之后改为免费版，数据都会保留。想继续用专业版，请在 Kumi 的「套餐与账单」里升级。") },
 };
 
 /** 给工作空间的所有者发 billing 通知（data.event）；mail = 同时发邮件（没配邮件服务时跳过）。失败只记日志，不打断主流程 */
-export async function notifyBillingOwners(workspaceId: string, event: BillingNotificationEvent, data: Record<string, unknown> = {}, o: { mail?: boolean } = {}): Promise<void> {
+export async function notifyBillingOwners(workspaceId: string, event: BillingNotificationEvent, data: Record<string, unknown> = {}, o: { mail?: boolean; /** 只用于邮件的参数（按收件人的语言翻译，覆盖 data 里的同名项） */ mailParams?: Record<string, string> } = {}): Promise<void> {
   try {
     const owners = await repo(Memberships).find({ where: { workspaceId, role: "owner" }, select: { userId: true } });
     for (const m of owners) await notify({ workspaceId, userId: m.userId, actorId: "system", kind: "billing", assetId: null, data: { ...data, event } });
@@ -65,7 +70,11 @@ export async function notifyBillingOwners(workspaceId: string, event: BillingNot
     for (const u of users) {
       if (!u.email) continue;
       const locale = (["zh", "en", "ja"].includes(String(u.locale)) ? u.locale : "zh") as Locale;
-      const params = { workspace: ws?.name ?? "", ...Object.fromEntries(Object.entries(data).map(([k, v]) => [k, String(v)])) };
+      const params = {
+        workspace: ws?.name ?? "",
+        ...Object.fromEntries(Object.entries(data).map(([k, v]) => [k, String(v)])),
+        ...Object.fromEntries(Object.entries(o.mailParams ?? {}).map(([k, v]) => [k, translate(locale, v)])),
+      };
       await sendNoticeMail({ to: u.email, subject: translate(locale, tpl.subject, params), text: translate(locale, tpl.text, params), locale });
     }
   } catch (e) {

@@ -2,15 +2,18 @@
 // （server/engine/scheduler.ts 的 registerJobKind / ensureJob）：一个平台级任务（workspaceId = "_platform"），每小时跑一次所有步骤。
 // 每一步都是条件更新（WHERE status = 旧状态 / updatedAt = 读到的值），多实例同时跑也只生效一次；定时任务本身也是条件认领。
 // 测试直接调 billingTick(now)（可注入时钟）。
-import { LessThanOrEqual } from "typeorm";
+import { LessThanOrEqual, MoreThan } from "typeorm";
 import { repo } from "../db/data-source.ts";
-import { BillingSubscriptions } from "../db/entities.ts";
+import { BillingSubscriptions, CreditBalances, Memberships } from "../db/entities.ts";
 import { ensureJob, registerJobKind } from "../engine/scheduler.ts";
 import { log } from "../log.ts";
-import { PAST_DUE_DOWNGRADE_DAYS } from "../../shared/billing/types.ts";
+import { FORECAST_NOTICE_DAYS, PAST_DUE_DOWNGRADE_DAYS } from "../../shared/billing/types.ts";
+import { notify } from "../assets/notifications.ts";
+import { claimForecastNotice } from "./credits.ts";
+import { creditForecast, SOURCE_LABEL } from "./usage.ts";
 import { stripeChannel } from "./channels/index.ts";
 import { fakeStripeRenewals } from "./channels/stripe-fake.ts";
-import { toFree } from "./lifecycle.ts";
+import { notifyBillingOwners, toFree } from "./lifecycle.ts";
 import { offlineOverdue, offlineRenewals } from "./offline.ts";
 import { stripeMode } from "./stripe-config.ts";
 
@@ -91,3 +94,37 @@ registerBillingStep("past_due", async (now) => {
   }
   return n;
 });
+
+// ---------------------------------------------------------------- 预计用完的提前提醒（B 定价透明）
+
+/** 只看最近这么久余额有变动的工作空间（没在用的不会突然用完） */
+const FORECAST_ACTIVE_MS = 2 * HOUR_MS;
+const FORECAST_BATCH = 1000;
+const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+
+/**
+ * 按现在的用法会在周期结束前用完、且离用完不超过 FORECAST_NOTICE_DAYS 天：所有者收铃铛 + 邮件（能买积分、升级的人），
+ * 编辑者收铃铛（搭自动化、规则、Agent 的人，可以调整用法；点开去「用量」）。成员、查看者不发——积分用完时他们在输入框上方看到原因。
+ * 同一周期只发一次（claimForecastNotice 条件更新）；买积分 / 升级后清掉标记，仍会用完时再发一次；不限额、已用完的不发
+ */
+export async function forecastNotices(now: number): Promise<number> {
+  const rows = await repo(CreditBalances).find({ where: { updatedAt: MoreThan(now - FORECAST_ACTIVE_MS) }, select: { workspaceId: true, notified: true }, take: FORECAST_BATCH });
+  let sent = 0;
+  for (const r of rows) {
+    if (/"credits_(forecast|100)"/.test(String(r.notified ?? ""))) continue;
+    const f = await creditForecast(r.workspaceId, { at: now, locale: "zh" });
+    if (!f || f.runOutAt === null || f.available <= 0 || f.runOutAt - now > FORECAST_NOTICE_DAYS * DAY_MS) continue;
+    if (!(await claimForecastNotice(r.workspaceId, now))) continue;
+    const top = f.bySource[0]?.key ?? "conversation";
+    const data = { runOutAt: f.runOutAt, periodEnd: f.periodEnd, source: top };
+    await notifyBillingOwners(r.workspaceId, "credits_forecast", data, {
+      mail: true,
+      mailParams: { date: isoDay(f.runOutAt), end: isoDay(f.periodEnd), source: SOURCE_LABEL[top as keyof typeof SOURCE_LABEL] ?? top },
+    });
+    for (const m of await repo(Memberships).find({ where: { workspaceId: r.workspaceId, role: "editor" }, select: { userId: true } }))
+      await notify({ workspaceId: r.workspaceId, userId: m.userId, actorId: "system", kind: "billing", assetId: null, data: { ...data, event: "credits_forecast", to: "usage" } });
+    sent++;
+  }
+  return sent;
+}
+registerBillingStep("credits_forecast", forecastNotices);

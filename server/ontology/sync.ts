@@ -487,7 +487,10 @@ async function setError(st: OntoSyncStateRow, err: SyncErrorView, now: number, o
 /** 平台连续不响应时多久再试：第 3 次起 1 小时，之后 6 小时 */
 const backoffMs = (failures: number) => (failures <= SYNC_MAX_FAILURES ? 3_600_000 : 6 * 3_600_000);
 /** 出错但能自动再试（平台暂时不响应）的状态照常跑 */
-const retryable = (st: OntoSyncStateRow) => st.status === "error" && parseError(st.lastError)?.code === "platform";
+/** 连接失效后自己再看一次的间隔：5 分钟起，每次翻倍，最多 6 小时 */
+const reconnectBackoffMs = (n: number) => Math.min(6 * 3_600_000, 5 * 60_000 * 2 ** Math.max(0, n - 1));
+/** 出错后任务还留着、到点自己再试的：平台不响应、连接失效（重新连好后自己接着同步） */
+const retryable = (st: OntoSyncStateRow) => st.status === "error" && ["platform", "not_connected"].includes(parseError(st.lastError)?.code ?? "");
 
 /** 一段做完后要合进最新游标的字段（进度；别的——问题、窗口、暂停——以最新的为准） */
 const PROGRESS_KEYS = ["coveredFrom", "coveredTo", "chunkDays", "doneDays", "backfillMs", "fullAt", "refreshFrom", "asOf", "partialDays"] as const;
@@ -518,6 +521,13 @@ export async function runSyncSlice(ws: string, type: string, now = schedulerNow(
     const x = classify(e, t, name);
     const failures = st.failures + 1;
     await recordRun(st, { status: "failed", phase: slice.phase, range: slice.range, counts: {}, calls: 0, error: x.error, startedAt: now, finishedAt: Date.now() });
+    // 连接失效：任务留着，隔一阵（5 分钟起、每次翻倍、最多 6 小时）自己再试——重新连好以后不用点「重试」就接着同步；只在第一次出错时通知
+    if (x.fatal && x.error.code === "not_connected") {
+      const again = st.status === "error" && parseError(st.lastError)?.code === "not_connected";
+      const n = again ? failures : 1;
+      await repo(OntoSyncStates).update({ id: st.id }, { failures: n });
+      return setError(st, x.error, now, { retryAt: now + reconnectBackoffMs(n), notify: !again });
+    }
     if (x.fatal) return setError(st, x.error, now);
     log.warn("同步一段失败，稍后重试", { type, failures, err: e });
     if (failures >= SYNC_MAX_FAILURES) {

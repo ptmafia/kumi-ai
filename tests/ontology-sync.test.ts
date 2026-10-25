@@ -121,19 +121,26 @@ test("平台 5xx：1 分钟后再试，连续 3 次 → 出错（下一步重试
   assert.equal((await sync.listSyncs(ctx))[0].status, "ready");
 });
 
-test("授权失效：出错并停任务，下一步去连接", async () => {
+test("授权失效：出错（下一步去连接）；任务留着隔一阵自己再试，重新连好后不用点就接着同步", async () => {
   await sync.startSync(ctx, { types: ["customer"], since: addDays(today, -5) });
   fake.fail.shopify = { status: 401 };
-  const r = await sync.runSyncSlice(ws, "customer");
-  assert.equal(r.nextRunAt, null);
+  const t0 = Date.now();
+  notes.length = 0;
+  const r = await sync.runSyncSlice(ws, "customer", t0);
+  assert.ok(r.nextRunAt !== null && r.nextRunAt >= t0 + 5 * 60_000, "不停任务：5 分钟后自己再看一次");
+  assert.ok(await getJob(ws, sync.SYNC_JOB, "customer"), "任务还在");
   const v = (await sync.listSyncs(ctx)).find((x) => x.type === "customer")!;
   assert.equal(v.status, "error");
   assert.equal(v.error?.code, "not_connected");
   assert.equal(v.syncUser?.me, true, "看的人就是同步账号");
   assert.equal(v.error?.message, "{platform} 的连接失效或还没连接（同步用的是你的连接）", "同步账号本人看：写「你的连接」");
+  // 还没连好：再试一次照旧出错，间隔拉长，不重复通知
+  const r2 = await sync.runSyncSlice(ws, "customer", r.nextRunAt!);
+  assert.ok(r2.nextRunAt! - r.nextRunAt! > r.nextRunAt! - t0, "间隔拉长");
+  assert.equal(notes.filter((n) => n.data.status === "failed" && n.data.type === "customer").length, 1, "只通知一次");
+  // 重新连好：到点自己接着同步，不用点重试
   fake.reset();
-  await sync.resumeSync(ctx, "customer");
-  await sync.runSyncUntilIdle(ws, "customer");
+  await sync.runSyncUntilIdle(ws, "customer", r2.nextRunAt! + 1);
   const ok = (await sync.listSyncs(ctx)).find((x) => x.type === "customer")!;
   assert.equal(ok.status, "ready");
   assert.equal(ok.rows, 3);

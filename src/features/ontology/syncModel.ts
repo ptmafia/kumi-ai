@@ -86,7 +86,11 @@ export function syncState(v: SyncView): SyncState {
     if (v.paused) return { label: t("sync::已暂停"), tone: "neutral", detail: t("{name} {time} 暂停 · 已同步的数据照常能算，不再更新", { name: v.paused.by, time: timeText(v.paused.at) }) };
     return { label: t("sync::已暂停"), tone: "neutral", detail: t("已同步的数据照常能算，不再更新") };
   }
-  if (v.status === "error") return { label: t("sync::出错"), tone: "err", detail: v.error ? t(v.error.message, v.error.params) : t("同步出错了") };
+  if (v.status === "error") {
+    const why = v.error ? t(v.error.message, v.error.params) : t("同步出错了");
+    // 连接失效：任务留着隔一阵自己再试（server/ontology/sync.ts），连好后不用点
+    return { label: t("sync::出错"), tone: "err", detail: v.error?.code === "not_connected" ? t("{reason}。重新连好后会自动接着同步", { reason: why }) : why };
+  }
   if (v.updating) return { label: t("sync::正在更新"), tone: "info", detail: v.asOf ? t("正在取最新的数据 · 数据截至 {time}", { time: timeText(v.asOf) }) : t("正在取最新的数据") };
   return { label: t("sync::已同步"), tone: "ok", detail: v.asOf ? (v.nextAt ? t("数据截至 {time} · 下次更新 {next}", { time: timeText(v.asOf), next: timeText(v.nextAt) }) : t("数据截至 {time}", { time: timeText(v.asOf) })) : "" };
 }

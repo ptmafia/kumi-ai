@@ -87,7 +87,7 @@ test("每种状态：标签、色调、一句话、按钮（成员没有按钮�
   assert.match(syncState(updating).detail, /^正在取最新的数据 · 数据截至 /);
   assert.deepEqual(syncActions(updating, true), { primary: null, more: ["pause", "stop"] });
   const err = view({ status: "error", error: { code: "not_connected", message: "{platform} 的连接失效或还没连接（同步用的是 {name} 的连接）", params: { platform: "Shopify", name: "Aki" }, next: { kind: "connect", connectUrl: "#/connections/integrations?id=x" } } });
-  assert.deepEqual([syncState(err).label, syncState(err).tone, syncState(err).detail], ["出错", "err", "Shopify 的连接失效或还没连接（同步用的是 Aki 的连接）"]);
+  assert.deepEqual([syncState(err).label, syncState(err).tone, syncState(err).detail], ["出错", "err", "Shopify 的连接失效或还没连接（同步用的是 Aki 的连接）。重新连好后会自动接着同步"]);
   // 连接失效：主按钮去连接；连好以后要能「重试」接着同步
   assert.deepEqual(syncActions(err, true), { primary: "connect", more: ["resume", "takeover", "stop"] });
   // 同步用的就是你自己的连接：不给「换成用我的连接」

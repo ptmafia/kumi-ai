@@ -204,6 +204,34 @@ export function dataText(m: Metric, loc: Locale = locale(), now = Date.now()): {
   return { text: parts.join(" · "), warn };
 }
 
+/** 认证的日期：10/20（不是今年的带年份），按本地时区 */
+export function certDay(ms: number, loc: Locale = locale(), now = Date.now()): string {
+  const d = new Date(ms);
+  const sameYear = d.getFullYear() === new Date(now).getFullYear();
+  try {
+    return new Intl.DateTimeFormat(LOCALE_TAG[loc], { ...(sameYear ? {} : { year: "numeric" }), month: "numeric", day: "numeric" }).format(d);
+  } catch {
+    return d.toISOString().slice(0, 10);
+  }
+}
+
+/** 默认口径的那句说明（来源行标记的悬停、「怎么算的」的「认证」一行共用） */
+export const DEFAULT_BASIS_NOTE = msg("按数据包的通行算法算的，团队还没确认");
+
+/**
+ * 「认证」一行的说明（T 可信与可控，设计 §1.2）：已认证写谁、何时认证为团队口径（系统身份不写人，离开的成员写「已离开的成员」）；
+ * 默认口径写「按数据包的通行算法算的，团队还没确认」；都没有时 null（不显示这一行）。默认口径确认过（basisConfirmed）由调用方先去掉 defaultBasis
+ */
+export function certificationText(m: Metric, loc: Locale = locale(), now = Date.now()): string | null {
+  const c = m.certified;
+  if (c) {
+    const date = certDay(c.at, loc, now);
+    if (!c.by && !c.left) return translate(loc, msg("{date} 认证为团队口径"), { date });
+    return translate(loc, msg("{name} 在 {date} 认证为团队口径"), { name: c.by ?? translate(loc, msg("已离开的成员")), date });
+  }
+  return m.defaultBasis ? translate(loc, DEFAULT_BASIS_NOTE) : null;
+}
+
 /** 最底下一行灰字：技术标识（指标名、口径版本、本体版本、时区标识） */
 export function techLine(m: Metric, loc: Locale = locale()): string {
   return [

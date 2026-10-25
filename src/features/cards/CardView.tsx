@@ -1,5 +1,5 @@
 import { lazy, Suspense, useId, useMemo, useState, type ComponentType } from "react";
-import { AlertTriangle, Bookmark, BookmarkCheck, ClipboardList, ExternalLink, MoreHorizontal } from "lucide-react";
+import { AlertTriangle, BadgeCheck, Bookmark, BookmarkCheck, CircleDashed, ClipboardList, ExternalLink, MoreHorizontal } from "lucide-react";
 import { isReviewableCard, isServerReviewCard } from "../../../shared/reviews";
 import type { CardActionState } from "../../../shared/card-action";
 import type { CardAction, CardDetails, CardSourceInfo, CardType, ChannelWarning } from "../../../shared/cards/types";
@@ -25,10 +25,11 @@ import { Spinner } from "@/components/ui/spinner";
 import { NameDialog } from "@/components/NameDialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { joinList, t } from "@/lib/i18n";
-import { metricDrawerTarget, sourceHint, sourceLabel, sourceNotes, uniqueSources, type MetricDrawerTarget } from "./sources";
+import { metricDrawerTarget, sourceHint, sourceLabel, sourceNotes, trustMark, uniqueSources, type MetricDrawerTarget } from "./sources";
 import { anyIncomplete, narrowSources, shortDate } from "./explain";
 import { tidyLongDecimals } from "./format";
 import { ExplainPanel } from "./ExplainPanel";
+import { useBasisConfirmed } from "./basisState";
 import { CardCellGapsContext, CardGapsContext, gapLine, gapsOf } from "./gaps";
 import { cn } from "@/lib/utils";
 
@@ -301,6 +302,31 @@ export function CardView({ details, onAction, onSave, saved, onRequestReview }: 
 }
 
 /**
+ * 来源行指标后面的认证标记（T 可信与可控，设计 §1.2）：已认证是绿色勾 +「已认证」，默认口径是虚线圈 +「默认口径」；
+ * 和前面可点的出处分开（不带下划线），悬停与读屏是那句完整的话（谁、何时认证 / 还没确认）。
+ */
+export function TrustMarkView({ source }: { source: CardSourceInfo }) {
+  useBasisConfirmed();
+  const mark = trustMark(source);
+  if (!mark) return null;
+  const Icon = mark.kind === "certified" ? BadgeCheck : CircleDashed;
+  return (
+    <span
+      data-trust-mark={mark.kind}
+      title={mark.title}
+      className={cn(
+        "ml-1.5 inline-flex items-center gap-0.5 align-[-0.125em] whitespace-nowrap",
+        mark.kind === "certified" ? "font-medium text-ok-fg" : "text-ink-3",
+      )}
+    >
+      <Icon aria-hidden className="size-3.5 shrink-0" />
+      {mark.label}
+      <span className="sr-only"> · {mark.title}</span>
+    </span>
+  );
+}
+
+/**
  * 「来源：A、B」：每个出处可以点，滚到会话里对应的步骤；本体指标的出处点开只读的指标抽屉看口径（抽屉里「查看步骤」再滚到步骤）。本体指标的出处按界面语言写口径「ROAS（平台口径）· 平台口径 v1 · 实时 · 含 Meta、Google Ads」，
  * 悬停看口径一句话；标了自有口径指标名却引用平台自报字段的出处加「平台口径」；结果被截断、含多个币种时下面另起一行提示。
  */
@@ -335,6 +361,7 @@ function Sources({ sources, onOpen, explain }: { sources: CardSourceInfo[]; onOp
                   {label}
                 </span>
               )}
+              <TrustMarkView source={s} />
             </span>
           );
         })}

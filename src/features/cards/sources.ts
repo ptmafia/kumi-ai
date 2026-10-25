@@ -7,7 +7,7 @@ import type { CardSourceInfo } from "../../../shared/cards/types";
 import { metricSourceLabel } from "../../../shared/ontology/labels.ts";
 import { msg, translate, type Locale } from "../../../shared/i18n/index.ts";
 import { locale } from "@/lib/i18n";
-import { incompleteText } from "./explain";
+import { certificationText, incompleteText } from "./explain";
 import { basisConfirmed } from "./basisState";
 
 /** 出处标「平台口径」 */
@@ -21,12 +21,26 @@ const metricTitle = (m: NonNullable<CardSourceInfo["metric"]>, loc: Locale) => (
 export function sourceLabel(s: CardSourceInfo, loc: Locale = locale()): string {
   // 默认口径确认过了：确认前算的卡片也不再写「默认口径」（确认不改定义，数是一样的）
   // 版本号不上卡片（乔布斯评审 P2-3）：只在「怎么算的」的技术细节里
-  if (s.metric) return metricSourceLabel({ ...s.metric, title: metricTitle(s.metric, loc), ...(s.metric.defaultBasis && basisConfirmed() ? { defaultBasis: undefined } : {}) }, loc, { versions: false });
+  // 「默认口径」不写进文字：来源行另画一个标记（trustMark，T 可信与可控）——混在「平台口径 · 默认口径」里两个「口径」挨着，看不懂
+  if (s.metric) return metricSourceLabel({ ...s.metric, title: metricTitle(s.metric, loc), defaultBasis: undefined }, loc, { versions: false });
   // 工具步骤名是服务端存的中文（「查询对象」）：按界面语言翻，字典里没有的原样
   // 本体动作的标签是「本体动作 · 动作名」（server/ontology/action-tools.ts）：框架文字按界面语言，动作名原样
   const action = s.label.startsWith(ACTION_PREFIX) ? s.label.slice(ACTION_PREFIX.length) : null;
   const label = action !== null ? translate(loc, msg("本体动作 · {name}"), { name: action }) : translate(loc, s.label);
   return s.platformReported ? [label, translate(loc, PLATFORM_TAG)].join(" · ") : label;
+}
+
+/**
+ * 来源行指标后面的认证标记（T 可信与可控，设计 §1.2）：已认证 / 默认口径（确认过的默认口径不再标）；不是本体指标、没有信息时 null。
+ * title 是悬停与读屏的那句话。
+ */
+export function trustMark(s: CardSourceInfo, loc: Locale = locale()): { kind: "certified" | "default"; label: string; title: string } | null {
+  const m = s.metric;
+  if (!m) return null;
+  const effective = m.defaultBasis && basisConfirmed() ? { ...m, defaultBasis: undefined } : m;
+  const title = certificationText(effective, loc);
+  if (!title) return null;
+  return effective.certified ? { kind: "certified", label: translate(loc, msg("已认证")), title } : { kind: "default", label: translate(loc, msg("默认口径")), title };
 }
 
 /** 「来源：」里同一个出处只写一次（同一指标算了几次，按显示的文字去重，留第一个；走查 9） */

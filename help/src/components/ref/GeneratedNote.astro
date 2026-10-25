@@ -1,0 +1,42 @@
+---
+// 参考页的「这份参考从代码生成」：生成数据最后一次变化的提交与日期（构建时读 git；不在仓库里构建时不显示）、机器可读版本的地址。
+// 用法：<GeneratedNote files="mcp.json" />（多个用逗号分开）
+import { execFileSync } from "node:child_process";
+import { join } from "node:path";
+import { langOf } from "../../ui";
+
+interface Props {
+  files: string;
+}
+const lang = langOf(Astro.locals.starlightRoute.locale);
+const files = Astro.props.files.split(",").map((f) => f.trim());
+let commit = "";
+try {
+  // 构建在 help/ 目录里跑（npm run build）
+  const dir = join(process.cwd(), "src/generated");
+  commit = execFileSync("git", ["log", "-1", "--format=%h %cs", "--", ...files], { cwd: dir, stdio: ["ignore", "pipe", "ignore"] })
+    .toString()
+    .trim();
+} catch {
+  commit = "";
+}
+const [hash, date] = commit.split(" ");
+const T = {
+  zh: { from: "这份参考由主项目的 npm run gen:help-ref 从代码生成，代码变了而参考没更新时测试会失败。", at: "数据最后一次变化", json: "机器可读版本" },
+  en: { from: "This reference is generated from the code (npm run gen:help-ref); tests fail if the code changes and the reference isn't regenerated.", at: "Data last changed", json: "Machine-readable version" },
+  ja: { from: "このリファレンスはコードから生成されます（npm run gen:help-ref）。コードが変わって再生成されていないとテストが失敗します。", at: "データの最終更新", json: "機械可読版" },
+}[lang];
+---
+
+<p class="kumi-generated">
+  {T.from}
+  {hash && <> {T.at}：<code>{hash}</code>（{date}）。</>}
+  {T.json}：{files.map((f, i) => <>{i > 0 && " · "}<a href={`/agent/${f}`}><code>/agent/{f}</code></a></>)}
+</p>
+
+<style>
+  .kumi-generated {
+    font-size: var(--sl-text-sm);
+    color: var(--sl-color-gray-2);
+  }
+</style>

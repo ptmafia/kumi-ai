@@ -1,0 +1,24 @@
+---
+title: 技能包格式与 metadata.env
+description: SKILL.md 的 frontmatter 字段、技能名规则、保留名、文件与大小上限、scripts/ 目录，以及 metadata.env 声明环境变量的规则。
+type: reference
+audience: both
+assets: [skill]
+capabilities: [S02, S03, S05, X10]
+verified: 2026-10-25
+---
+
+import SchemaDoc from "@components/ref/SchemaDoc.astro";
+import GeneratedNote from "@components/ref/GeneratedNote.astro";
+
+技能是一份可以复用的做法：一个 `SKILL.md`（YAML frontmatter 加正文），可以再带 `scripts/` 里的脚本、`references/` 里的参考资料和 `assets/` 里的模板。例如团队把「双十一复盘怎么做」写成技能，Kumi 在合适的时候加载它，按同样的步骤和口径出报告。这一页列出 Kumi 接受的技能包格式：每个 frontmatter 字段的规则、技能名的写法和不能用的保留名、上传与解压后的大小上限、哪些扩展名算可执行脚本，以及怎么在 `metadata.env` 里声明脚本要用的环境变量（值由人在技能详情的「环境变量」里填，只在执行这个技能的脚本时注入）。
+
+什么时候查这一页：上传技能被拒、提示格式不对时逐项核对；写一个要调用第三方 API、需要自己 Key 的技能时确认 `metadata.env` 的写法和不能声明的系统变量名。上传失败和脚本报错的处理办法见[技能调试与常见报错](/zh/dev/skill-debug/)，从零写一个技能见 [10 分钟写一个带脚本的技能](/zh/dev/skill-quickstart/)。
+
+怎么读下面的内容：第一张表是 `SKILL.md` 开头 frontmatter 的每个字段，写明是否必填和规则；第二张表是文件与大小的上限、可执行脚本的位置与扩展名，以及不能用作技能名的保留名；第三张表是 `metadata.env` 的规则，包括变量名的写法、最多几个、不能声明的系统变量名和前缀。
+
+<SchemaDoc schema="skill-format" />
+
+## 这份参考从代码生成
+
+<GeneratedNote files="skill-format.json" />

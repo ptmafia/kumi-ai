@@ -1,0 +1,24 @@
+---
+// 分区首页 / 概念页的「下一步」卡片：按侧栏顺序列出一组页面（标题 + frontmatter 里的一句话），当前语言没有时用中文。
+// 用法：<SectionCards prefix="ontology/" />（这个目录下的全部页面，不含本页）或 <SectionCards slugs="data/meta,data/shopify" />
+import { LinkCard, CardGrid } from "@astrojs/starlight/components";
+import { getCollection } from "astro:content";
+import { sectionSlugs } from "../components-data";
+import { langOf } from "../ui";
+
+interface Props {
+  prefix?: string;
+  slugs?: string;
+}
+const route = Astro.locals.starlightRoute;
+const lang = langOf(route.locale);
+const self = route.entry.id.replace(/^(zh|en|ja)\//, "");
+const docs = new Map((await getCollection("docs")).map((d) => [d.id, d]));
+const items = sectionSlugs(Astro.props, self)
+  .map((s) => ({ s, d: docs.get(`${lang}/${s}`) ?? docs.get(`zh/${s}`) }))
+  .filter((x) => x.d);
+---
+
+<CardGrid>
+  {items.map(({ s, d }) => <LinkCard title={d!.data.title} description={d!.data.description} href={`/${lang}/${s}/`} />)}
+</CardGrid>

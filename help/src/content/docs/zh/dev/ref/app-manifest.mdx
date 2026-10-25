@@ -1,0 +1,25 @@
+---
+title: kumi-app.json 与权限范围
+description: 应用 manifest（kumi-app.json）的全部字段、取值范围与默认值，以及应用能申请的权限范围。
+type: reference
+audience: both
+assets: [app]
+capabilities: [P04, P08, X11]
+philosophy: [your-permissions]
+verified: 2026-10-25
+---
+
+import SchemaDoc from "@components/ref/SchemaDoc.astro";
+import GeneratedNote from "@components/ref/GeneratedNote.astro";
+
+每个应用的根目录里有一份 `kumi-app.json`：它声明应用叫什么、入口页面、要用哪些 Agent、用哪些本体（`ontology.use`）、要执行哪些本体动作、给 Agent 用的工具（每个工具写 `effect: read` 或 `write`，写工具要人确认）、自带的数据表，以及要访问的外部主机。用户安装或打开应用时看到的授权内容，就是这里的 `permissions` 换成的人话。例如「我负责的活动」看板应用会声明 `ontology.read:core` 读公共本体、`ontology.action:pause_campaign` 暂停活动——用户同意之后，应用也只能按用户自己的权限读写。
+
+什么时候查这一页：写或改应用时核对字段；构建时提示 manifest 不合法，按报错里的字段名在下表里找取值范围；想知道应用能申请哪些权限范围。表格从服务端校验 manifest 的同一份 schema 生成，所以这里写的范围就是 Kumi 实际接受的范围。上手见[写一个读本体、带写工具的应用](/zh/dev/app-quickstart/)，SDK 见[应用 SDK](/zh/dev/app-sdk/)。
+
+怎么读下面的表：每行是 manifest 的一个字段，路径用点号连接，数组里的元素写成 `[]`；「必填」一栏标「是」的必须写，其余的不写就用「默认」一栏的值；「取值范围或上限」里写了长度、个数和格式的限制。表的最后一节列出应用能申请的权限范围，带尖括号的部分换成具体的本体标识、动作名、集成标识或 Agent 槽位名。
+
+<SchemaDoc schema="app-manifest" />
+
+## 这份参考从代码生成
+
+<GeneratedNote files="app-manifest.schema.json" />

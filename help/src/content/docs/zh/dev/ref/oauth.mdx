@@ -1,0 +1,24 @@
+---
+title: OAuth 与发现端点参考
+description: Kumi MCP 的 OAuth 2.1 发现端点、权限范围（kumi:read / kumi:run / kumi:write）、令牌有效期与限流。
+type: reference
+audience: agent
+capabilities: [T10, X01, X05]
+philosophy: [same-kumi-everywhere]
+verified: 2026-10-25
+---
+
+import OAuthRef from "@components/ref/OAuthRef.astro";
+import GeneratedNote from "@components/ref/GeneratedNote.astro";
+
+外部 AI 客户端连接 Kumi 用的是标准的 OAuth 2.1（授权码 + PKCE S256），支持动态注册和客户端元数据文档，多数客户端只要填上 Kumi 的 MCP 地址就会自己走完发现、注册、授权。这一页列出这套流程里每个端点的地址、三项权限范围的含义、令牌和授权的有效期，以及令牌端点、注册端点的限流。地址里的 `https://kumi.example.com` 是占位，换成你们 Kumi 的地址。
+
+什么时候查这一页：你在写自己的客户端或排查授权问题；客户端报 401 时看 `WWW-Authenticate` 里的 `resource_metadata` 去哪里发现；报 403 `insufficient_scope` 时看要补哪一项权限范围并按 `scope` 重新授权。访问令牌一小时过期、刷新令牌每次刷新都会轮换；授权有最长期限，到期要用户重新同意。用户随时可以在「工作空间设置 → 已连接的外部应用」里断开连接。接入步骤见[在你的 AI 助手里接入 Kumi](/zh/dev/mcp-connect/)，授权管理见[授权、权限范围、断开与所有者设置](/zh/dev/mcp-manage/)。
+
+怎么读下面的内容：端点一节是授权流程要用的地址和支持的参数，自己写客户端时照着填；权限范围一节的名字和说明就是用户在同意页上看到的文字，三种语言都有；令牌一节写了每种令牌的前缀和有效期，以及令牌端点、注册端点各自的限流。最后的示例是权限不够时服务返回的响应头，客户端应该读出其中的 `scope` 再发起授权。
+
+<OAuthRef />
+
+## 这份参考从代码生成
+
+<GeneratedNote files="oauth.json" />

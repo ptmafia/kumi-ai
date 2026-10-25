@@ -1,0 +1,11 @@
+---
+// 各套餐权益对照表（美元价）。用法：<PlanTable />
+// 数据来自 src/generated/（主项目 npm run gen:help-ref 生成）；Markdown 版由 src/markdown.ts 用同一份数据输出表格。
+import RefSections from "./RefSections.astro";
+import { planTable } from "../../reference";
+import { langOf } from "../../ui";
+
+const lang = langOf(Astro.locals.starlightRoute.locale);
+---
+
+<RefSections sections={[{ tables: [planTable(lang)] }]} />

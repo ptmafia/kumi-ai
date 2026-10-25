@@ -1,0 +1,25 @@
+---
+title: 本体定义 kumi.ontology/1
+description: 本体导出文件（kumi.ontology/1）的格式：外壳字段与 definition 里的对象类型、关系、度量与指标、验证规则、动作等。
+type: reference
+audience: agent
+assets: [ontology]
+capabilities: [O01, O02, O04, O06, O07, O08, O09, O10, O15, X14]
+philosophy: [shared-understanding, one-gate]
+verified: 2026-10-25
+---
+
+import SchemaDoc from "@components/ref/SchemaDoc.astro";
+import GeneratedNote from "@components/ref/GeneratedNote.astro";
+
+本体是团队对业务的共同理解：业务里有哪些东西（对象类型和属性）、它们怎么连（关系）、怎么算（度量和指标口径）、哪些数据不合理（验证规则）、能做什么（动作），以及分群、负责人、背景信息等。导出一套本体得到的文件就是这个格式：外面一层写格式名 `kumi.ontology/1`、本体名称、层级（公共本体还是场景本体）、标识、版本和定义的哈希，里面的 `definition` 是本体本身。导入时 Kumi 按同一份规则校验，导入的结果是草稿，要经过检查和发布才会生效。
+
+什么时候查这一页：在你自己的工具里批量修改本体定义后再导入；导入时报某个字段不合法，按路径在下面找到规则；写一个读本体的应用或技能，想知道对象类型、指标的结构。表格从服务端校验本体定义的同一份 schema 生成，层级较深的部分只展开到三层，完整结构见机器可读版本。导出、修改、再导入的步骤见[本体定义的导出、修改与导入](/zh/dev/ontology-format/)，概念见[本体：让 Kumi 看懂你的业务](/zh/ontology/what-is-ontology/)。
+
+怎么读下面的表：第一张表是导出文件外壳的字段；`definition` 一节是本体本身，按对象类型、关系、度量、指标、验证规则、AI 指令、动作、分群等分组展开。每行写明类型、是否必填、默认值和取值范围；字段说明以英文原文为准。
+
+<SchemaDoc schema="ontology" />
+
+## 这份参考从代码生成
+
+<GeneratedNote files="ontology.schema.json" />

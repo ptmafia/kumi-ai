@@ -1,0 +1,25 @@
+---
+title: 卡片 JSON
+description: 技能与应用作者用的交互卡片格式：卡片类型、每种卡片的 data 字段，以及数字出处的写法。
+type: reference
+audience: agent
+assets: [conversation]
+capabilities: [C03, C05, C06, X12]
+philosophy: [traceable-numbers]
+verified: 2026-10-25
+---
+
+import SchemaDoc from "@components/ref/SchemaDoc.astro";
+import GeneratedNote from "@components/ref/GeneratedNote.astro";
+
+Kumi 回答里的指标卡、表格、图表、对比、清单、广告与邮件预览，都是同一种卡片 JSON 渲染出来的。技能和应用也可以出卡片：写清楚卡片类型（`type`）、标题和 `data`，Kumi 按统一的样式显示，并在数字旁边给出「怎么算的」。卡片里的数字要能追到出处——用 `$ref` 引用工具返回里的值，而不是把算好的数字直接写死，这样 Kumi 才能核对数字、在出处变化时提醒。例如一张「上周 ROAS 最差的 3 个活动」的表格卡，每一行引用 `kumi_compute_metric` 返回里的那一行。
+
+什么时候查这一页：在技能或应用里出卡片时核对字段；卡片被拒、提示某个字段不合法时，按报错里的路径（例如 `data.items.0.value`）在下面找到对应的规则。上面一张表是卡片整体的字段，后面每种类型一节，列出它的 `data`。卡片在会话里怎么用、怎么分享见[交互卡片](/zh/ask/cards/)，出处规则的背景见[算对，并且说得出怎么算的](/zh/philosophy/traceable-numbers/)。
+
+怎么读下面的表：第一张表是每张卡片都有的字段（类型、标题、数据、出处、操作按钮等），路径用点号连接；后面每种卡片类型一节，列出这种卡片的 `data` 里能写什么、哪些必填、长度和个数的上限。卡片整体的大小和表格行数也有上限，见限额与配额。
+
+<SchemaDoc schema="cards" />
+
+## 这份参考从代码生成
+
+<GeneratedNote files="cards.schema.json" />

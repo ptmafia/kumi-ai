@@ -1,0 +1,23 @@
+---
+title: MCP 资源、技能与 prompts 参考
+description: Kumi MCP 提供的资源、资源模板、技能（skills/list、skills/get）、prompts 与服务说明（instructions）。
+type: reference
+audience: agent
+capabilities: [X03]
+verified: 2026-10-25
+---
+
+import McpResources from "@components/ref/McpResources.astro";
+import GeneratedNote from "@components/ref/GeneratedNote.astro";
+
+除了工具，Kumi MCP 还提供几类给外部 Agent「先读懂再动手」的材料：资源（例如 `kumi://ontology` 列出你能用的本体，资源模板 `kumi://ontology/{id}/summary`、`kumi://metric/{ontology}/{name}` 读某套本体的摘要和某个指标的口径）；技能（`skill://kumi-basics/SKILL.md` 等，教外部 Agent 怎么正确地用 Kumi，可以通过 `skills/list`、`skills/get` 或 `resources/read` 读取，每个文件都给出 sha256 摘要和字节数）；prompts（周报复盘、查一个指标、设提醒等常用起手式）；以及服务连接时下发的 instructions。读本体的资源按调用者本人的权限返回，你看不到的本体，外部 Agent 也读不到。
+
+什么时候查这一页：让一个新的外部 Agent 先学会用 Kumi（读 `kumi-basics` 技能）；回答前想先看清楚有哪些对象和指标；需要引用某个指标的口径原文给用户看。配方 6–8 演示了怎么用这些资源，见[配方：查数、解释与委派](/zh/dev/recipes/read/)。工具本身见 [MCP 工具参考](/zh/dev/ref/mcp-tools/)。
+
+怎么读下面的内容：资源一节是固定地址，可以直接读；资源模板要把花括号里的部分换成真实的本体标识或指标名（本体标识从 `kumi://ontology` 的结果里取，公共本体是 `core`）；技能一节列出每个技能包含的文件、字节数，客户端可以用摘要判断缓存是否还有效；prompts 一节写了每个起手式要填的参数，带星号的必填；最后是服务说明的全文，外部客户端连接时会收到它。
+
+<McpResources />
+
+## 这份参考从代码生成
+
+<GeneratedNote files="mcp.json" />

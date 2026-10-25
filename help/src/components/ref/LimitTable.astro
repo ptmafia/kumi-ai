@@ -1,0 +1,14 @@
+---
+// 限额表（每行锚点 = 限额 id）。group 只列一组：conversation | assets | ontology | automations | connections | skills | apps | team | mcp | api。用法：<LimitTable group="mcp" />
+// 数据来自 src/generated/（主项目 npm run gen:help-ref 生成）；Markdown 版由 src/markdown.ts 用同一份数据输出表格。
+import RefSections from "./RefSections.astro";
+import { limitTable } from "../../reference";
+import { langOf } from "../../ui";
+interface Props {
+  group?: string;
+}
+
+const lang = langOf(Astro.locals.starlightRoute.locale);
+---
+
+<RefSections sections={[{ tables: [limitTable(lang, { group: Astro.props.group })] }]} />

@@ -1,0 +1,46 @@
+---
+// 最近更新（首页）：从更新日志（changelog）取最前面的 n 条。更新日志的写法：每条一个 `## ` 标题（例如「## 2026-11-02 · 本体 · 新增导入预览」），
+// 标题下第一段是一句话说明。当前语言没有更新日志时用中文。用法：<RecentUpdates />（默认 3 条）或 <RecentUpdates n={5} />
+import { getEntry } from "astro:content";
+import { changelogItems } from "../components-data";
+import { langOf, ui } from "../ui";
+
+interface Props {
+  n?: number;
+  lang?: "zh" | "en" | "ja";
+}
+const lang = Astro.props.lang ?? langOf(Astro.locals.starlightRoute?.locale);
+const entry = (await getEntry("docs", `${lang}/changelog`)) ?? (await getEntry("docs", "zh/changelog"));
+const items = entry ? changelogItems(entry.body ?? "", Astro.props.n ?? 3) : [];
+---
+
+{
+  items.length > 0 && (
+    <ul class="kumi-updates not-content">
+      {items.map((i) => (
+        <li>
+          <a href={`/${lang}/changelog/`}>{i.title}</a>
+          {i.text && <p>{i.text}</p>}
+        </li>
+      ))}
+      <li class="all">
+        <a href={`/${lang}/changelog/`}>{ui(lang, "allUpdates")} →</a>
+      </li>
+    </ul>
+  )
+}
+
+<style>
+  .kumi-updates {
+    list-style: none;
+    padding: 0;
+  }
+  .kumi-updates li {
+    margin: 0 0 0.75rem;
+  }
+  .kumi-updates p {
+    margin: 0.15rem 0 0;
+    color: var(--sl-color-gray-2);
+    font-size: var(--sl-text-sm);
+  }
+</style>

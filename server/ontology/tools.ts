@@ -26,7 +26,7 @@ import { inLocale, ownerSentences, say, segmentSentence } from "../../shared/ont
 import { catalogOf } from "./catalog.ts";
 import { metricTrustOf, newMetricTrace, periodApplies, resolveTrustOf, type MetricResultTrace } from "./trust.ts";
 import type { ResolveTrustDetails } from "../../shared/ontology/trust.ts";
-import { computeMetric, contextFilters, declaredDimension, dimensionHow, dimensionTitle, findMetric, meaningfulSample, metricCostLimited, rankOptions, rankRows, resolveDimension, type MetricResult, type MetricRow, type MetricTotal, type RankTies, type SampleRule } from "./metrics.ts";
+import { computeMetric, contextFilters, declaredDimension, dimensionHow, dimensionTitle, findMetric, isUnnamedTitle, meaningfulSample, metricCostLimited, rankOptions, rankRows, resolveDimension, type MetricResult, type MetricRow, type MetricTotal, type RankTies, type SampleRule } from "./metrics.ts";
 import { findSegment, segmentMembers } from "./segments.ts";
 import { resolveEntity, RESOLVE_CONTEXT_MAX, type ResolveResult } from "./resolve.ts";
 import { noteMetricComputed, recordGap } from "./gaps.ts";
@@ -112,6 +112,10 @@ const reportGapParams = Type.Object({
 /** partial 时最多给几个候选让用户选（ask_user） */
 const ASK_CHOICES_MAX = 4;
 
+/** resolve_entity 收到系统占位名时的 note（给模型看） */
+const UNNAMED_RESOLVE_NOTE =
+  "「{text}」不是名字：是系统没取到这个对象的名字时写的占位（未命名 + 编号尾号），本体里不会有叫这个名字的对象，不要按名字再找、也不用问用户。" +
+  "要接着算这一个时，直接用上一步分组结果里这一行的 id（就是 _oid）作筛选；回答里照写这个占位名，并说明平台这次没返回它的名字";
 /** resolve_entity 三档对应的 note（设计 §12.4）；结果是给模型看的中文 */
 export function resolveNote(res: Pick<ResolveResult, "candidates" | "coverage">): string {
   const first = res.candidates[0];
@@ -1322,6 +1326,11 @@ function sameNameNote(rt: OntologyRuntime, picked: { type: string; title: string
 
 /** resolve_entity 的解析（不含记缺口）：候选、三档与给模型的 note */
 export async function resolveResult(ctx: Context, rt: OntologyRuntime, params: ResolveArgs, o: { signal?: AbortSignal } = {}) {
+  // 指标分组取不到名字时系统写的占位名（「未命名广告活动（尾号 260009）」）：不是名字，不按名字找（找不到也不是本体缺口）
+  if (isUnnamedTitle(params.text)) {
+    const res: ResolveResult = { candidates: [], coverage: "none", ambiguous: false, confident: false, warnings: [] };
+    return { res, scenario: null, trust: null, out: { text: params.text, candidates: [], coverage: res.coverage, ambiguous: false, confident: false, note: zh(UNNAMED_RESOLVE_NOTE, { text: params.text }) } };
+  }
   // 「主推商品」「本月主推」「这个月主推的那款」：按团队记下的主推记录直接给出它关联的对象（带链接名、状态、库存），不按名称满库找
   const direct = await featuredResolve(ctx, rt, params, o.signal).catch((e) => {
     if (o.signal?.aborted) throw e;
@@ -1536,8 +1545,8 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
           explain(e);
         }
         s.setAttributes({ rows: res!.candidates.length, coverage: res!.coverage });
-        // 「没有」与消歧失败的「部分」记缺口（E1）；记不上不影响结果。说的是场景本体自己的名字时不是缺口
-        if ((res!.coverage === "none" && !scenario) || res!.ambiguous) {
+        // 「没有」与消歧失败的「部分」记缺口（E1）；记不上不影响结果。说的是场景本体自己的名字、系统写的占位名时不是缺口
+        if (((res!.coverage === "none" && !scenario) || res!.ambiguous) && !isUnnamedTitle(params.text)) {
           const top = res!.candidates[0];
           const ontologyId = (params.type ? r.types.get(params.type)?.ontologyId : top ? r.types.get(top.type)?.ontologyId : undefined) ?? (r.core && r.coreBound ? r.core.id : (r.scenarios[0]?.id ?? r.core?.id));
           if (ontologyId)

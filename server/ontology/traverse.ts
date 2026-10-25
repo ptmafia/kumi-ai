@@ -7,7 +7,7 @@ import { ApiError, type Context } from "../store";
 import { msg } from "../../shared/i18n/index.ts";
 import { keyOf, objectId } from "../../shared/ontology/ids.ts";
 import { linkedIds } from "./links.ts";
-import { fetchLive, type LiveSourceError } from "./live.ts";
+import { fetchLive, PUSHDOWN_VALUES_MAX, type LiveSourceError } from "./live.ts";
 import { queryObjects } from "./objects.ts";
 import type { OntologyRuntime, RuntimeLink, RuntimeType } from "./runtime.ts";
 
@@ -70,25 +70,50 @@ export async function objectsByIds(
   const truncatedIds = want.length > limit;
   const slice = new Set(want.slice(0, limit));
   // 主键下推：每个主键属性取 in（组合主键各自 in，再按 _oid 精确匹配）；调用方没给键时用最近取到过的（resolve_entity 刚取过的商品）
-  const where: Record<string, unknown> = {};
   if (!o.keys?.length) {
     const { keysOfOids } = await import("./live.ts");
     const known = keysOfOids(ctx.workspaceId, type, [...slice]);
     if (known) o = { ...o, keys: known };
   }
-  if (o.keys?.length)
-    for (const k of t.primaryKey) {
-      const vals = [...new Set(o.keys.map((x) => x[k]).filter((v) => v !== undefined && v !== null && v !== ""))];
-      if (vals.length) where[k] = { in: vals.slice(0, 500) };
+  const whereOf = (keys: Record<string, unknown>[] | undefined) => {
+    const where: Record<string, unknown> = {};
+    if (keys?.length)
+      for (const k of t.primaryKey) {
+        const vals = [...new Set(keys.map((x) => x[k]).filter((v) => v !== undefined && v !== null && v !== ""))];
+        if (vals.length) where[k] = { in: vals.slice(0, 500) };
+      }
+    return where;
+  };
+  // 一次下推最多 PUSHDOWN_VALUES_MAX 个值，多了不下推、整个来源翻一遍（实时上限 1,000 条）：账户活动多时排在后面的老活动取不到名字
+  // （3008 真实例：仍在花钱的 2023 年活动显示成「未命名广告活动（尾号 260009）」）。主键都能下推的来源按键分批取，其余来源照旧一次取
+  const keys = o.keys?.length ? [...new Map(o.keys.map((k) => [JSON.stringify(t.primaryKey.map((p) => k[p] ?? null)), k])).values()] : [];
+  const pushable = (t.sources ?? []).filter((s) => t.primaryKey.every((p) => { const m = s.map[p]; return (!!m && typeof m === "object" && "const" in m) || (s.filters ?? []).some((f) => f.property === p && !f.lookup && f.ops.includes("in")); }));
+  const batched = keys.length > PUSHDOWN_VALUES_MAX && pushable.length ? pushable.map((s) => s.id) : [];
+  const rest = (t.sources ?? []).filter((s) => !batched.includes(s.id)).map((s) => s.id);
+  const calls: { where: Record<string, unknown>; sources?: string[] }[] = batched.length
+    ? [
+        ...Array.from({ length: Math.ceil(keys.length / PUSHDOWN_VALUES_MAX) }, (_, i) => ({ where: whereOf(keys.slice(i * PUSHDOWN_VALUES_MAX, (i + 1) * PUSHDOWN_VALUES_MAX)), sources: batched })),
+        ...(rest.length ? [{ where: whereOf(o.keys), sources: rest }] : []),
+      ]
+    : [{ where: whereOf(o.keys) }];
+  const errors: LiveSourceError[] = [];
+  const platforms = new Set<string>();
+  let truncated = false;
+  let fetchedAt: number | undefined;
+  for (const c of calls) {
+    try {
+      const r = await fetchLive(ctx, rt, type, { where: c.where, signal: o.signal, ...(c.sources ? { sources: c.sources } : {}) });
+      for (const row of r.rows) if (slice.has(row._oid)) objects.set(row._oid, row);
+      truncated ||= r.truncated;
+      fetchedAt = Math.min(fetchedAt ?? r.fetchedAt, r.fetchedAt);
+      for (const s of r.sources) if (s.error) errors.push(s.error);
+      for (const p of r.platforms) platforms.add(p);
+    } catch (e) {
+      if (!(e instanceof ApiError)) throw e;
+      return { objects, truncated: true, mode: "live", errors: [...errors, { code: "platform_error", message: e.source, params: e.params, status: e.status }] };
     }
-  try {
-    const r = await fetchLive(ctx, rt, type, { where, signal: o.signal });
-    for (const row of r.rows) if (slice.has(row._oid)) objects.set(row._oid, row);
-    return { objects, truncated: truncatedIds || (r.truncated && objects.size < slice.size), mode: "live", fetchedAt: r.fetchedAt, errors: r.sources.map((s) => s.error).filter((e): e is LiveSourceError => !!e), platforms: r.platforms };
-  } catch (e) {
-    if (!(e instanceof ApiError)) throw e;
-    return { objects, truncated: true, mode: "live", errors: [{ code: "platform_error", message: e.source, params: e.params, status: e.status }] };
   }
+  return { objects, truncated: truncatedIds || (truncated && objects.size < slice.size), mode: "live", fetchedAt, errors, platforms: [...platforms] };
 }
 
 /** 沿一条关系走一跳：from 一侧的对象（_oid + 值）→ 对端 _oid 列表。dir = out：从 from 走到 to；in：反过来 */

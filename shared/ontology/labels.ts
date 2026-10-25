@@ -30,6 +30,14 @@ export function liveSourceLabel(platforms: string[], locale: Locale = "zh"): str
   return translate(locale, msg("实时 · 含 {sources}"), { sources: list.join(LIST_SEP[locale]) });
 }
 
+/** 同步到 Kumi 的数据（S 按需同步）：一个来源「已同步 · 只含 X」，多个「已同步 · 含 X、Y」 */
+export function syncedSourceLabel(platforms: string[], locale: Locale = "zh"): string {
+  const list = [...new Set(platforms.filter(Boolean))];
+  if (!list.length) return translate(locale, msg("已同步"));
+  if (list.length === 1) return translate(locale, msg("已同步 · 只含 {sources}"), { sources: list[0] });
+  return translate(locale, msg("已同步 · 含 {sources}"), { sources: list.join(LIST_SEP[locale]) });
+}
+
 /** 指标结果的出处（computeMetric 的 provenance；M1-8 卡片「来源：」用） */
 export type MetricProvenance = {
   title: string;
@@ -49,6 +57,8 @@ export type MetricProvenance = {
   segment?: { name: string; title: string; v: number };
   /** 公共本体还是数据包的默认口径、没人确认过（先答后建，OntologySettings.defaultBasis）：出处写「默认口径」 */
   defaultBasis?: true;
+  /** 读的是同步到 Kumi 的来源数据（S 按需同步）：出处写「已同步 · 含 Shopify、Meta」 */
+  synced?: true;
 };
 
 /** 口径：平台口径 / 自有口径 / 「{场景}口径」（场景自己声明的自有口径）；带变体标签时加在后面 */
@@ -72,7 +82,7 @@ export const DEFAULT_BASIS_TAG = msg("默认口径");
  */
 export function metricSourceLabel(p: MetricProvenance, locale: Locale = "zh", o: { versions?: boolean } = {}): string {
   const versions = o.versions === true;
-  const mode = p.mode === "live" ? liveSourceLabel(p.platforms, locale) : translate(locale, msg("团队维护"));
+  const mode = p.mode === "live" ? liveSourceLabel(p.platforms, locale) : p.synced ? syncedSourceLabel(p.platforms, locale) : translate(locale, msg("团队维护"));
   const segment = p.segment ? [versions ? translate(locale, msg("分群：{title} v{v}"), { title: p.segment.title, v: p.segment.v }) : translate(locale, msg("分群：{title}"), { title: p.segment.title })] : [];
   const basis = p.defaultBasis ? [translate(locale, DEFAULT_BASIS_TAG)] : [];
   const persp = perspectiveLabel(p, locale);

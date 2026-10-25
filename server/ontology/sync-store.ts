@@ -125,7 +125,10 @@ export const syncedTarget = (ws: string, t: ObjectTypeDef) => objectTarget(ws, {
 export async function readSynced(ws: string, t: ObjectTypeDef, o: { range?: DateRange; tz: string; where?: Record<string, unknown>; max?: number }): Promise<{ rows: Record<string, unknown>[]; truncated: boolean }> {
   const where: Record<string, unknown> = { ...(o.where ?? {}) };
   const tp = t.timeProperty;
-  if (o.range && tp && where[tp] === undefined) where[tp] = { gte: addDays(o.range.from, -1), lte: `${addDays(o.range.to, 1)}T23:59:59.999Z` };
+  if (o.range && tp && where[tp] === undefined) {
+    const datetime = t.properties.find((p) => p.name === tp)?.type === "datetime";
+    where[tp] = { gte: addDays(o.range.from, -1), lte: datetime ? `${addDays(o.range.to, 1)}T23:59:59.999Z` : addDays(o.range.to, 1) };
+  }
   const max = o.max ?? SYNC_READ_MAX;
   const rows: Record<string, unknown>[] = [];
   let truncated = false;

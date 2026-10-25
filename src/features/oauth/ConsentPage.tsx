@@ -213,7 +213,7 @@ function ConsentForm({
         <p className="m-0 flex flex-wrap items-baseline gap-x-2 text-caption text-ink-3" data-consent-account>
           <span className="break-all">{t("以 {account} 登录", { account: data.account.email })}</span>
           {onSwitchAccount && (
-            <button type="button" onClick={onSwitchAccount} disabled={!!busy} className="cursor-pointer text-accent-ink underline-offset-2 hover:underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-ink disabled:opacity-50">
+            <button type="button" onClick={onSwitchAccount} disabled={!!busy} className="relative hit-area cursor-pointer text-accent-ink underline-offset-2 hover:underline focus-visible:rounded-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-ink disabled:opacity-50">
               {t("换个账号")}
             </button>
           )}
@@ -289,12 +289,12 @@ function ConsentForm({
         {data.legal && (
           <p className="m-0 flex justify-center gap-3 text-caption text-ink-3 sm:justify-end" data-consent-legal>
             {data.legal.privacy && (
-              <a href={data.legal.privacy} target="_blank" rel="noopener noreferrer" className="underline-offset-2 hover:text-ink hover:underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-ink">
+              <a href={data.legal.privacy} target="_blank" rel="noopener noreferrer" className="underline-offset-2 hover:text-ink hover:underline focus-visible:rounded-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-ink">
                 {t("隐私政策")}
               </a>
             )}
             {data.legal.terms && (
-              <a href={data.legal.terms} target="_blank" rel="noopener noreferrer" className="underline-offset-2 hover:text-ink hover:underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-ink">
+              <a href={data.legal.terms} target="_blank" rel="noopener noreferrer" className="underline-offset-2 hover:text-ink hover:underline focus-visible:rounded-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-ink">
                 {t("服务条款")}
               </a>
             )}

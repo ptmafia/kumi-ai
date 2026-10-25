@@ -46,6 +46,7 @@ export function externalNotes(notes: unknown): string[] {
     let s = parts.join("").trim();
     for (const [re, to] of RENAME) s = s.replace(re, to);
     // 外部客户端里没有 Kumi 的卡片：「写进卡片副标题」这类半句去掉（整句在上面按卡片字样去掉了）
+    // i18n-ignore：匹配的是 Kumi 自己写的固定说明原文，不是用户输入（结构：没命中只是多留半句「写进卡片副标题」，不影响数字）
     s = s.replace(/,? and (in )?(the )?card subtitle/gi, "").replace(/(和|与)卡片副标题/g, "").trim();
     if (s) out.push(s);
   }

@@ -115,7 +115,7 @@ function Outcome({ view, onOpenSession }: { view: McpConfirmView; onOpenSession:
       </p>
       {view.sessionId && (
         <p className="m-0 text-caption text-ink-3">
-          <a href={`/#/c/${encodeURIComponent(view.sessionId)}`} onClick={onOpenSession} className="underline underline-offset-2 hover:text-ink focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-ink">
+          <a href={`/#/c/${encodeURIComponent(view.sessionId)}`} onClick={onOpenSession} className="underline underline-offset-2 hover:text-ink focus-visible:rounded-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-ink">
             {t("在 Kumi 里查看")}
           </a>
         </p>

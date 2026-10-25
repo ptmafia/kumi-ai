@@ -192,7 +192,7 @@ async function pendingResult(c: ToolCall, view: RunView, p: Pending): Promise<To
     return result(c.lang, [T(c.lang, msg("Kumi 要做一件需要你确认的事：{step}。请在下方的卡片里确认，也可以在 Kumi 里确认（{link}）。"), { step: summary, link })], { ...view, status: "needs_confirmation", pending, data: { preview: { title: summary, risk } } }, { untrusted: ["/data"], meta: { ui: { resourceUri: CONFIRM_RESOURCE }, [CONFIRM_META_KEY]: { actionId: p.row.id, confirmToken: token } } });
   }
   if (risk !== "high" && c.client.elicitation.form)
-    return { resultType: "input_required", inputRequests: { confirm: { method: "elicitation/create", params: { mode: "form", message: T(c.lang, msg("Kumi：{summary}（确认后才执行）"), { summary }), requestedSchema: decisionForm(c.lang) } } }, requestState: state("form") };
+    return { resultType: "input_required", inputRequests: { confirm: { method: "elicitation/create", params: { mode: "form", message: T(c.lang, msg("Kumi 要确认一个改动：{summary}。选「允许执行」后立即执行；24 小时内不处理会作废。"), { summary }), requestedSchema: decisionForm(c.lang) } } }, requestState: state("form") };
   if (c.client.elicitation.url)
     return { resultType: "input_required", inputRequests: { confirm: { method: "elicitation/create", params: { mode: "url", message: T(c.lang, msg("Kumi：这一步要在 Kumi 里由你本人确认：{summary}"), { summary }), url: link } } }, requestState: state("url") };
   return result(c.lang, [T(c.lang, msg("Kumi 要做一件需要用户确认的事：{step}。请用户在 Kumi 里确认（{link}），确认后用 kumi_run_status 接着等。不要说已经做了。"), { step: summary, link })], { ...view, status: "needs_confirmation", pending, confirmUrl: link });

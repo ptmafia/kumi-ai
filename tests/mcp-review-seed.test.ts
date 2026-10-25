@@ -42,6 +42,15 @@ test("经 /mcp 拿到数：按活动排的 ROAS（最差在前、3 行、都是�
   assert.equal(rows.length, 3, JSON.stringify(r.structuredContent).slice(0, 800));
   const text = r.content[0].text as string;
   assert.match(text, /ROAS/);
+  // 设计复核 C1：第一行组数前后一致（共 4 组、列 3 组）；比率不说「合计」、说整体；文字里的数取到两位；没有外部客户端里不存在的「卡片」
+  const first = text.split("\n")[0];
+  assert.match(first, /3 of 4 groups/, first);
+  assert.match(first, /overall \d+\.\d{2}\b/, first);
+  assert.doesNotMatch(first, /total/i, first);
+  assert.doesNotMatch(text, /\d\.\d{5,}/, "文字里没有一长串小数");
+  assert.doesNotMatch(text, /card subtitle|in the card/i);
+  // 结构化结果里的数不动（给程序用，照服务端原值）
+  assert.ok(rows.some((x: { value: number }) => String(x.value).length > 6));
 });
 
 test("背景信息与自动化：主推查得到；有一条每周复盘自动化", async () => {
@@ -63,10 +72,19 @@ test("第一次写操作：改日预算 → 等确认（中风险）→ 在 Kumi
   assert.equal(w.structuredContent.status, "awaiting_confirmation", JSON.stringify(w).slice(0, 800));
   assert.equal(w.structuredContent.risk, "medium");
   const actionId = w.structuredContent.actionId as string;
+  // 设计复核 I5：提交后的文字让 AI 能转告用户——要改什么、多久内有效、确认完回来说一声
+  const wt = w.content[0].text as string;
+  assert.match(wt, /Spring Launch/, wt);
+  assert.match(wt, /24 hours/, wt);
+  assert.match(wt, /come back/i, wt);
   const d = await fetch(`${base}/api/actions/${actionId}/decision`, { method: "POST", headers: { cookie, origin: base, "content-type": "application/json", "x-workspace-id": first.workspaceId }, body: JSON.stringify({ approved: true, reason: "" }) });
   assert.equal(d.status, 200, await d.text());
   const st = await call("kumi_action_status", { actionId });
   assert.equal(st.structuredContent.status, "executed", JSON.stringify(st).slice(0, 800));
+  // 设计复核 C3：回到客户端查到的结果写清改了什么（AI 能说出「150 → 180」）
+  assert.match(st.content[0].text, /Spring Launch/, st.content[0].text);
+  assert.match(st.content[0].text, /150 → 180/, st.content[0].text);
+  assert.match(st.structuredContent.summary, /150 → 180/);
   const { findRows } = await import("./helpers/db.ts");
   const rows = (await findRows("onto_objects", { workspaceId: first.workspaceId, type: "campaign" })) as { value: string }[];
   const spring = rows.map((r) => JSON.parse(r.value)).find((d) => d.name === "Spring Launch");

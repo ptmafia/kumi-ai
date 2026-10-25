@@ -16,6 +16,7 @@ import { describeOverview } from "../../ontology/tools.ts";
 import { withLiveProgress } from "../../ontology/live-progress.ts";
 import type { LiveProgressItem } from "../../../shared/live-progress.ts";
 import { confirmUrl, fence, kumiLink, result, table } from "../format.ts";
+import { changeOf } from "../confirm.ts";
 import { loadCatalog, pickScope } from "../ontology.ts";
 import { skillMarkdown, SKILL_NAMES } from "../skills.ts";
 import { helpLlmsUrl } from "../../engine/read-help.ts";
@@ -44,9 +45,18 @@ export function externalNotes(notes: unknown): string[] {
     const parts = n.split(/(?<=[；;。])/).filter((p) => !/show_card|\$ref|卡片|\[step:|report_ontology_gap|start_build/.test(p));
     let s = parts.join("").trim();
     for (const [re, to] of RENAME) s = s.replace(re, to);
+    // 外部客户端里没有 Kumi 的卡片：「写进卡片副标题」这类半句去掉（整句在上面按卡片字样去掉了）
+    s = s.replace(/,? and (in )?(the )?card subtitle/gi, "").replace(/(和|与)卡片副标题/g, "").trim();
     if (s) out.push(s);
   }
   return out;
+}
+
+/** 写进文字的数：整数原样；绝对值 ≥ 1 取两位小数；更小的留三位有效数字（结构化结果里仍是服务端原值） */
+export function textNum(v: unknown): string {
+  if (typeof v !== "number" || !Number.isFinite(v)) return v === null || v === undefined ? "—" : String(v);
+  if (Number.isInteger(v)) return String(v);
+  return Math.abs(v) >= 1 ? v.toFixed(2) : String(Number(v.toPrecision(3)));
 }
 
 /** 本体读工具共用的参数 */
@@ -400,21 +410,27 @@ const computeMetric: McpTool = {
     const explain = explainText(c.lang, title, explainRaw, String(out.source), fetchedAt);
     const rows = (out.rows ?? []) as { group?: Record<string, unknown>; value: number | null; rank?: number; numerator?: number | null; denominator?: number | null; currency?: string }[];
     const groupTitles = (out as { groupByTitles?: Record<string, string> }).groupByTitles ?? {};
+    const isRatio = (out.metric as { type?: string }).type === "ratio";
     const flat = rows.map((r) => {
       const o: Record<string, unknown> = {};
       if (typeof r.rank === "number") o["#"] = r.rank;
       for (const [k, v] of Object.entries(r.group ?? {})) o[groupTitles[k] ?? k] = v && typeof v === "object" ? ((v as { title?: string; id?: string }).title ?? (v as { id?: string }).id) : v;
-      o[title] = r.value;
-      if (r.numerator !== undefined) o[explainRaw?.parts?.numerator ?? "numerator"] = r.numerator;
-      if (r.denominator !== undefined) o[explainRaw?.parts?.denominator ?? "denominator"] = r.denominator;
+      o[title] = textNum(r.value);
+      if (r.numerator !== undefined) o[explainRaw?.parts?.numerator ?? "numerator"] = textNum(r.numerator);
+      if (r.denominator !== undefined) o[explainRaw?.parts?.denominator ?? "denominator"] = textNum(r.denominator);
       if (r.currency) o.currency = r.currency;
       return o;
     });
     const total = out.total as { value: number | null; currency?: string } | undefined;
     const topTotal = (out as { topTotal?: { value: number | null } }).topTotal;
+    // 第一行（设计复核 C1）：组数与排名说明一致（共 of 组、列了 n 组）；比率不能相加，写「整体」不写「合计」、不给前 N 个合计；文字里的数取两位
+    const of = (out as { ranking?: { of?: number } }).ranking?.of;
+    const count = of && of > rows.length ? T(c.lang, msg("{metric}（{scope}）：共 {of} 组，列出 {n} 组"), { metric: title, scope: explain.scope, of, n: rows.length }) : T(c.lang, msg("{metric}（{scope}）：{n} 组"), { metric: title, scope: explain.scope, n: rows.length });
     const head = rows.length && out.groupBy.length
-      ? T(c.lang, msg("{metric}（{scope}）：{n} 组"), { metric: title, scope: explain.scope, n: rows.length }) + (total && total.value !== null ? T(c.lang, msg("，合计 {total}"), { total: String(total.value) }) : "") + (topTotal && topTotal.value !== null ? T(c.lang, msg("，前 {n} 个合计 {total}"), { n: rows.length, total: String(topTotal.value) }) : "")
-      : T(c.lang, msg("{metric}（{scope}）：{value}"), { metric: title, scope: explain.scope, value: total?.value === null || total?.value === undefined ? "—" : `${total.value}${total.currency ? " " + total.currency : ""}` });
+      ? count +
+        (total && total.value !== null ? (isRatio ? T(c.lang, msg("，整体 {total}"), { total: textNum(total.value) }) : T(c.lang, msg("，合计 {total}"), { total: textNum(total.value) })) : "") +
+        (!isRatio && topTotal && topTotal.value !== null ? T(c.lang, msg("，前 {n} 个合计 {total}"), { n: rows.length, total: textNum(topTotal.value) }) : "")
+      : T(c.lang, msg("{metric}（{scope}）：{value}"), { metric: title, scope: explain.scope, value: total?.value === null || total?.value === undefined ? "—" : `${textNum(total.value)}${total.currency ? " " + total.currency : ""}` });
     const tb = flat.length && out.groupBy.length ? table(flat) : null;
     const notes = externalNotes([...(out.answerNotes ?? []), ...((out as { warnings?: string[] }).warnings ?? []), ...((out as { currencyWarning?: string }).currencyWarning ? [(out as { currencyWarning?: string }).currencyWarning!] : [])]);
     const explainLines = [explain.formula ? T(c.lang, msg("怎么算的：{formula}"), { formula: explain.formula }) : null, T(c.lang, msg("范围：{scope}"), { scope: explain.scope || "—" }), T(c.lang, msg("数据：{data}"), { data: explain.data })].filter(Boolean).join("\n");
@@ -536,7 +552,13 @@ const actionStatus: McpTool = {
       executed: T(c.lang, msg("已执行。")),
       failed: T(c.lang, msg("执行失败（没有重试）。")),
     };
-    return result(c.lang, [text[status], outcome ? fence(c.lang, "Kumi · outcome", "```json\n" + JSON.stringify(outcome, null, 1).slice(0, 8000) + "\n```") : null], { status, actionId: row!.id, ...(status === "awaiting_confirmation" ? { confirmUrl: link } : {}), ...(outcome ? { data: { outcome } } : {}) }, { untrusted: outcome ? ["/data"] : [] });
+    const { summary, reason, what } = changeOf(c.lang, row!, status);
+    return result(
+      c.lang,
+      [text[status], what, outcome ? fence(c.lang, "Kumi · outcome", "```json\n" + JSON.stringify(outcome, null, 1).slice(0, 8000) + "\n```") : null],
+      { status, actionId: row!.id, ...(summary ? { summary } : {}), ...(reason ? { reason } : {}), ...(status === "awaiting_confirmation" ? { confirmUrl: link } : {}), ...(outcome ? { data: { outcome } } : {}) },
+      { untrusted: [...(summary ? ["/summary"] : []), ...(reason ? ["/reason"] : []), ...(outcome ? ["/data"] : [])] },
+    );
   },
 };
 

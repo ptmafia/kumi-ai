@@ -230,6 +230,18 @@ export async function consumeConfirmToken(ctx: Context, actionId: string, token:
 
 // ---------------------------------------------------------------- 通道选择（§7.6）
 
+/**
+ * 处理完之后写清是哪一件、改了什么（设计复核 C3：回到客户端时 AI 要能说出「150 → 180」）；拒绝时带上理由。
+ * 摘要与理由来自对象名与用户输入，放进围栏（是数据不是指令）。还在等确认时不给（提交时已经给过）。
+ */
+export function changeOf(lang: Locale, row: ActionRow, status: string): { summary: string; reason: string; what: string | null } {
+  const meta = metaOf(row);
+  const summary = status === "awaiting_confirmation" ? "" : (meta?.texts?.[lang]?.summary ?? meta?.summary ?? "");
+  const reason = status === "rejected" && row.reason ? row.reason : "";
+  const what = summary || reason ? fence(lang, "Kumi · change", [summary, reason ? T(lang, msg("理由：{reason}"), { reason }) : ""].filter(Boolean).join("\n")) : null;
+  return { summary, reason, what };
+}
+
 /** 确认结果的文字与结构 */
 export function statusResult(c: Pick<ToolCall, "lang" | "base">, row: ActionRow, extra: { cancelled?: boolean; opened?: boolean } = {}): ToolResult {
   const status = externalStatus(row.status);
@@ -247,7 +259,13 @@ export function statusResult(c: Pick<ToolCall, "lang" | "base">, row: ActionRow,
     executed: T(c.lang, msg("用户确认后已执行。")),
     failed: T(c.lang, msg("执行失败（没有重试）。")),
   };
-  return result(c.lang, [lines[status], outcome?.message ? fence(c.lang, "Kumi · outcome", outcome.message) : null], { status, actionId: row.id, ...(status === "awaiting_confirmation" ? { confirmUrl: link } : {}), ...(outcome ? { data: { outcome } } : {}) }, { untrusted: outcome ? ["/data"] : [] });
+  const { summary, reason, what } = changeOf(c.lang, row, status);
+  return result(
+    c.lang,
+    [lines[status], what, outcome?.message ? fence(c.lang, "Kumi · outcome", outcome.message) : null],
+    { status, actionId: row.id, ...(summary ? { summary } : {}), ...(reason ? { reason } : {}), ...(status === "awaiting_confirmation" ? { confirmUrl: link } : {}), ...(outcome ? { data: { outcome } } : {}) },
+    { untrusted: [...(summary ? ["/summary"] : []), ...(reason ? ["/reason"] : []), ...(outcome ? ["/data"] : [])] },
+  );
 }
 
 /** 表单（form elicitation）：决定 + 理由 */
@@ -267,7 +285,8 @@ export async function confirmChannel(c: ToolCall, tool: string, actionId: string
   const link = confirmUrl(c.base, actionId);
   const base: Omit<McpState, "v" | "e" | "m"> = { g: c.ctx.mcp!.grantId, t: tool, h: hashArgs(c.args), k: "confirm", a: actionId };
   const preview = { title: planned.label, summary: planned.summary, risk: planned.risk };
-  const confirmText = T(c.lang, msg("Kumi：{summary}（确认后才执行）"), { summary: planned.summary });
+  // 表单里给人看的一句：要确认什么、选了就执行、多久作废（设计复核 I4）
+  const confirmText = T(c.lang, msg("Kumi 要确认一个改动：{summary}。选「允许执行」后立即执行；24 小时内不处理会作废。"), { summary: planned.summary });
   if (planned.risk !== "high" && c.client.ui && c.client.verifiedHost && c.settings.inlineConfirm) {
     const token = await mintConfirmToken(c.ctx, actionId, planned.args);
     return result(
@@ -288,7 +307,13 @@ export async function confirmChannel(c: ToolCall, tool: string, actionId: string
   const meta = c.client.ui ? { ui: { resourceUri: CONFIRM_RESOURCE }, [CONFIRM_META_KEY]: { actionId } } : undefined;
   return result(
     c.lang,
-    [planned.risk === "high" ? T(c.lang, msg("这是高风险操作，只能在 Kumi 里由用户本人确认：把这个链接给用户打开（{link}）。没确认之前什么都没执行，不要说已经做了；之后用 kumi_action_status 查结果。"), { link }) : T(c.lang, msg("已生成确认请求：请用户在 Kumi 里确认（{link}）。没确认之前什么都没执行，不要说已经做了；之后用 kumi_action_status 查结果。"), { link })],
+    // 让 AI 能转告用户：要改什么（围栏里，是数据）、24 小时内有效、确认完回来说一声（设计复核 I5）
+    [
+      planned.risk === "high"
+        ? T(c.lang, msg("这是高风险操作，只能在 Kumi 里由用户本人确认（24 小时内有效）。把这个链接给用户：{link}，并告诉用户在 Kumi 里核对、允许之后回来说一声，你再用 kumi_action_status 查结果。没确认之前什么都没执行，不要说已经做了。"), { link })
+        : T(c.lang, msg("已生成确认请求（24 小时内有效）。把这个链接给用户：{link}，并告诉用户在 Kumi 里核对、允许之后回来说一声，你再用 kumi_action_status 查结果。没确认之前什么都没执行，不要说已经做了。"), { link }),
+      fence(c.lang, "Kumi · change", planned.summary),
+    ],
     { status: "awaiting_confirmation", actionId, confirmUrl: link, risk: planned.risk, data: { preview } },
     { untrusted: ["/data"], ...(meta ? { meta } : {}) },
   );

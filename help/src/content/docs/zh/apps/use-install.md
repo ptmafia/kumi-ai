@@ -7,7 +7,8 @@ assets: [app]
 capabilities: [P01, P04, P06]
 philosophy: [your-permissions, one-gate]
 roles: [owner, editor, member, viewer]
-verified: 2026-10-25@84f2feba
+plans: [free, starter, pro, enterprise]
+verified: 2026-10-25@fff2ba85
 ---
 
 做完这一篇，同事分享给你的「银灰跑鞋大促看板」就固定在你的「工作空间」菜单里：每天点一下就打开，里面的数字按你自己的权限取，需要暂停活动时同样先弹确认卡。
@@ -24,6 +25,8 @@ verified: 2026-10-25@84f2feba
 > 打开大促看板。
 
 > 有没有能看各区域备货需求的应用？
+
+> 同事上周做的那个周报生成器在哪？帮我打开。
 
 Kumi 会在你能看到的应用里找，把结果写成可以点的链接。你也可以按 **⌘K** 输入应用名直接打开。
 

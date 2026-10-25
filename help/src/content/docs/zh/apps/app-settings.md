@@ -7,7 +7,8 @@ assets: [app]
 capabilities: [P05]
 philosophy: [your-permissions, everything-is-an-asset]
 roles: [owner, editor, member, viewer]
-verified: 2026-10-25@84f2feba
+plans: [free, starter, pro, enterprise]
+verified: 2026-10-25@fff2ba85
 ---
 
 应用设置是一个应用的「管理页」：谁能用、它能以你的身份做什么、有哪些版本、能不能嵌到公司门户、要不要存成模板给同事起步、暂时停用还是彻底删除，都在这一页。比如小周把「银灰跑鞋大促看板」从「仅自己」改成「工作空间所有人」，再顺手存成「大促看板模板」，下个月做新品看板时同事就能从它起步。

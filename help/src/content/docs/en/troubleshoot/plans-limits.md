@@ -19,15 +19,17 @@ Check these 3 things first:
 
 ## You've used all credits for this month. New questions can't be sent for now
 
-A line above the conversation message box says "You've used all credits for this month. New questions can't be sent for now"; owners see **Buy credits** and **Upgrade** next to it, others see "The owner has been notified".
+A line above the conversation message box says "You've used all credits for this period. New questions can't be sent until 2026-11-16; conversations on your own API key and viewing dashboards and data keep working." (the date is the end of your credit period); owners see **Buy credits** and **Upgrade** next to it, others see "The owner has been notified".
 
-**Why it happens**: this period's plan-included credits and purchased credits are all used up. New runs using Kumi models won't start; an answer being written first borrows some credits to finish (at most 10% of monthly credits, at least 200), and when the borrowed amount is also used up, this turn writes a summary first and then stops.
+**Why it happens**: this period's plan-included credits and purchased credits are all used up. New runs using Kumi models won't start; an answer being written first borrows some credits to finish (at most 10% of monthly credits, at least 200), and when the borrowed amount is also used up, this turn writes a summary first and then stops. Borrowed credits aren't charged: credits you buy this period cover them first, and they reset at the next period. Nothing is charged automatically and there are no overage fees. The **When credits run out** block on "Plans & billing" lists what pauses and what keeps working.
 
 **What to do**:
 
 1. The owner clicks **Buy credits** and pays for 10,000 or 100,000 credits (Free has to upgrade first).
 2. Or click **Upgrade** to switch to a higher plan; upgrades take effect immediately, and this month's credit difference is topped up by remaining days.
 3. For tasks you don't want to spend credits on, switch to a model with your own API key. See [Model connections](/en/team/model-connections/).
+
+**Know earlier next time**: **This period's forecast** on "Plans & billing" estimates this period's usage from the last 7 days; when credits are expected to run out before the period ends within a week, owners get an in-app alert and an email, and editors get an in-app alert.
 
 **If it still doesn't work**: see who's using up credits by source under **Workspace settings → Usage**; see [Usage](/en/account/usage/). Trials registered with a personal email also have a limit of 500 credits per day, with the message "Trials started with a personal email address can use up to 500 credits of Kumi models a day, and today's are used up. Continue tomorrow or upgrade your plan"; continue tomorrow, or upgrade.
 

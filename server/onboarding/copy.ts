@@ -27,6 +27,10 @@ export const COPY = {
   memberHelloTeam: msg("欢迎来到 {workspace}，{name}。团队已经接好了 {platforms}，你直接问就行。"),
   memberHelloNoData: msg("欢迎来到 {workspace}，{name}。团队还没接入数据，你可以先上传一份表格问我。"),
   viewerHello: msg("欢迎来到 {workspace}，{name}。你是查看者：团队分享给你的会话、应用和本体都能看，不能发起提问。"),
+  memberHatched: msg("{workspace} 是 {owner} 孵化的，这是团队的界面。"),
+  memberHatchedTeam: msg("{workspace} 是团队孵化的，这是团队的界面。"),
+  tune: msg("{role}的话，我建议把下面这几个入口也放进你的侧栏。团队的界面不动，只改你自己的："),
+  birthClosing: msg("这些都在资产库里，随时能看、能改、能撤回。以后你问的每一句，我都会先看它们：你关心什么、按什么口径算、什么时候该提醒你。"),
   memberAsk: msg("你在团队里主要负责什么？我按这个给你推荐常问的。"),
   viewerAsk: msg("你在团队里主要负责什么？我记下来，之后按这个给你推荐。"),
   connectLead: {

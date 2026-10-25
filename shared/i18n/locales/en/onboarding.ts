@@ -150,5 +150,10 @@ const dict: Record<string, string> = {
   "改一改": "Adjust it",
   "只有所有者能孵化团队的界面": "Only the owner can hatch the team's layout",
   "帮我改一下界面：": "Change my layout: ",
+  "{workspace} 是 {owner} 孵化的，这是团队的界面。": "{owner} hatched {workspace}; this is the team's layout.",
+  "{workspace} 是团队孵化的，这是团队的界面。": "Your team hatched {workspace}; this is the team's layout.",
+  "{role}的话，我建议把下面这几个入口也放进你的侧栏。团队的界面不动，只改你自己的：": "For {role}, I'd also put these pages in your sidebar. The team's layout stays the same; only yours changes:",
+  "这些都在资产库里，随时能看、能改、能撤回。以后你问的每一句，我都会先看它们：你关心什么、按什么口径算、什么时候该提醒你。": "All of these are in the library, where you can view, change or undo them anytime. Every question you ask from now on, I check them first: what you care about, how to count it, and when to speak up.",
+  "只改我的": "Only mine",
 };
 export default dict;

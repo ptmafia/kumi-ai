@@ -64,3 +64,15 @@ test("界面版本说明：来源「孵化」带角色", () => {
   assert.equal(n.role, "ads");
   assert.ok(n.changes.length > 0);
 });
+
+test("还能长出来的：用了示例 → 接上真实数据排第一；全亮只补一个还没接的平台；最多 2 条", async () => {
+  const { birthNext } = await import("../shared/hatch.ts");
+  const sample = hatchCells({ ui: true, connected: false, ontology: false, rule: false, sample: true });
+  assert.deepEqual(birthNext({ cells: sample, sample: true, role: "ads", connected: [] }), [{ kind: "real" }]);
+  const noRule = hatchCells({ ui: true, connected: true, ontology: true, rule: false, sample: false });
+  assert.deepEqual(birthNext({ cells: noRule, sample: false, role: "ads", connected: ["meta"] }), [{ kind: "rule" }, { kind: "platform", platform: "shopify" }]);
+  const all = hatchCells({ ui: true, connected: true, ontology: true, rule: true, sample: false });
+  assert.deepEqual(birthNext({ cells: all, sample: false, role: "ecommerce", connected: ["shopify"] }), [{ kind: "platform", platform: "meta" }]);
+  const skipped = hatchCells({ ui: true, connected: false, ontology: false, rule: false, sample: false });
+  assert.deepEqual(birthNext({ cells: skipped, sample: false, role: "content", connected: [] }), [{ kind: "connect" }]);
+});

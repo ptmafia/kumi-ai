@@ -199,3 +199,116 @@ test("名字是空白：400，不确认", async () => {
   assert.equal(r.status, 400, r.text);
   assert.equal((await view(as)).state.current, "hatch");
 });
+
+const waitRun = async (runId: string, done = (r: any) => !["running", "awaiting_approval", "queued"].includes(r.status)) => {
+  for (let n = 0; n < 600; n++) {
+    const r = (await app.request("/runs/" + runId)).body;
+    if (done(r)) return r;
+    await new Promise((res) => setTimeout(res, 25));
+  }
+  assert.fail("运行没结束");
+};
+
+test("接上 Meta → 连接、本体、第一个答案亮；建好第一条规则 → 规则亮；邀请前一条是诞生记录（用时、按时间顺序的资产，每项能点开）", async () => {
+  const integId = (await view()).state.await.integrationId;
+  const full = (await app.request(`/resources/${integId}`)).body;
+  await app.request(`/resources/${integId}`, "PUT", { kind: "integration", name: full.name, data: { ...full.data, baseUrl: fake.integrations().meta.data.baseUrl } });
+  const cred = await app.request(`/integrations/${integId}/credentials`, "PUT", { scope: "workspace", credentials: JSON.parse(fake.integrations().meta.secret) });
+  assert.equal(cred.status, 200, cred.text);
+  await until(async () => (await view()).state.current === "today", "接好后到「今天」这一步");
+  let b = await boot();
+  assert.deepEqual(b.hatch.cells, { ui: "lit", connection: "lit", ontology: "lit", rule: "waiting" });
+  assert.equal(b.hatch.lit, 3);
+  assert.deepEqual(b.hatch.platforms, ["Meta"]);
+  const st = (await view()).state;
+  assert.ok(st.hatch.connectedAt >= st.hatch.confirmedAt);
+  assert.equal(st.hatch.integrationId, integId);
+
+  const r = await act({ step: "today", choice: "accept", time: "09:00" });
+  const run = await app.request(`/sessions/${ownerSession}/runs`, "POST", { input: r.body.send });
+  assert.equal(run.status, 201, run.text);
+  const waiting = await waitRun(run.body.runId, (x) => x.status === "awaiting_approval" || !["running", "queued"].includes(x.status));
+  const action = waiting.actions.find((a: any) => a.status === "awaiting_approval");
+  assert.ok(action, JSON.stringify(waiting).slice(0, 400));
+  await app.request(`/actions/${action.id}/decision`, "POST", { approved: true });
+  await app.waitRun(run.body.runId);
+  await until(async () => (await view()).state.current === "invite", "建好规则后到「叫上同事」");
+
+  const ns = await notes(ownerSession);
+  assert.equal(ns.at(-1).step, "invite");
+  const birth = ns.at(-2);
+  assert.equal(birth.step, "birth");
+  assert.equal(birth.birth.name, "增长小队");
+  assert.ok(birth.birth.ms > 0);
+  assert.deepEqual(birth.birth.items.map((x: any) => x.kind), ["ui", "connection", "ontology", "answer", "rule"]);
+  const ats = birth.birth.items.map((x: any) => x.at);
+  assert.deepEqual([...ats].sort((x: number, y: number) => x - y), ats, "按时间顺序");
+  assert.equal(birth.birth.items[0].route.name, "asset");
+  assert.equal(birth.birth.items[0].label, "团队默认 v1");
+  assert.deepEqual(birth.birth.items[1].route, { name: "connection", id: integId });
+  assert.equal(birth.birth.items[4].route.name, "rule");
+  assert.ok(birth.birth.items[4].route.ruleId);
+  assert.ok(birth.birth.next.length <= 2);
+  assert.ok(birth.birth.next.every((n: any) => !n.resume), "接好了：不用再回到接数据");
+  b = await boot();
+  assert.equal(b.hatch.phase, "hatched");
+  assert.ok(b.hatch.hatchedAt);
+  // 再走一次（重复的 invite 推进）不会再写一份
+  await act({ step: "invite", choice: "skip" });
+  assert.equal((await notes(ownerSession)).filter((n) => n.step === "birth").length, 1);
+});
+
+test("示例数据走到邀请：诞生记录只列长出来的（界面、示例的第一个答案），「接上真实数据」排第一；接上我的数据后再走完重写一份", async () => {
+  const { as, sid } = await freshWorkspace("示例诞生的空间");
+  await act({ step: "role", choice: "pick", role: "ads" }, as);
+  await act({ step: "hatch", choice: "accept", name: "示例诞生的空间", then: "sample" }, as);
+  assert.equal((await view(as)).state.current, "invite");
+  let ns = await notes(sid, as);
+  const birth = ns.at(-2);
+  assert.equal(birth.step, "birth");
+  assert.deepEqual(birth.birth.items.map((x: any) => [x.kind, !!x.sample]), [["ui", false], ["answer", true]]);
+  assert.equal(birth.birth.next[0].resume, true);
+  assert.equal(birth.birth.next[0].label, "接上真实数据");
+  const back = await act({ step: "connect", choice: "resume" }, as);
+  assert.equal(back.body.state.current, "connect");
+  assert.equal(back.body.state.hatch.birthAt, undefined, "回到接数据：之后再写一份诞生记录");
+  await act({ step: "connect", choice: "skip" }, as);
+  ns = await notes(sid, as);
+  assert.equal(ns.filter((n) => n.step === "birth").length, 2);
+});
+
+test("被邀请的成员：第一句说明是谁孵化的；角色和团队默认不同 → 个人微调卡（现有对比卡），确认后只改个人补丁", async () => {
+  const m = await app.addMember("member");
+  const r = await app.request("/onboarding/start", "POST", {}, m);
+  assert.equal(r.body.created, true, r.text);
+  let ns = await notes(r.body.sessionId, m);
+  assert.match(ns[0].text, /增长小队 是 owner 孵化的，这是团队的界面/);
+  assert.equal((await boot(m)).hatch ?? null, null, "成员不孵化");
+  const pick = await act({ step: "role", choice: "pick", role: "ecommerce" }, m);
+  assert.equal(pick.body.state.current, "tune");
+  ns = await notes(r.body.sessionId, m);
+  const tune = ns.at(-1);
+  assert.equal(tune.step, "tune");
+  assert.deepEqual(tune.tune.before, ROLE_TEMPLATES.ads);
+  assert.ok(tune.tune.after.sidebar.promoted.some((x: any) => x.key === "ontology"));
+  const ok = await act({ step: "tune", choice: "accept" }, m);
+  assert.equal(ok.status, 200, ok.text);
+  assert.equal(ok.body.state.current, "try");
+  const ui = (await app.request("/ui-config", "GET", undefined, m)).body;
+  assert.equal(ui.personal.customized, true);
+  assert.equal(ui.team.version, 1, "团队默认不变");
+  assert.equal((await notes(r.body.sessionId, m)).find((n) => n.step === "rules").reply, "只改我的");
+});
+
+test("角色和团队默认一样的成员：不出微调卡（编号跳过）；查看者不孵化、不改界面", async () => {
+  const m = await app.addMember("member");
+  const r = await app.request("/onboarding/start", "POST", {}, m);
+  const pick = await act({ step: "role", choice: "pick", role: "ads" }, m);
+  assert.ok(pick.body.state.na.includes("tune"));
+  assert.ok(!(await notes(r.body.sessionId, m)).some((n) => n.step === "tune"));
+  const v = await app.addMember("viewer");
+  const vr = await app.request("/onboarding/start", "POST", {}, v);
+  await act({ step: "role", choice: "pick", role: "ecommerce" }, v);
+  assert.deepEqual((await notes(vr.body.sessionId, v)).map((n) => n.step), ["role", "rules", "needs"]);
+  assert.equal((await act({ step: "tune", choice: "accept" }, v)).body.state.current, null);
+});

@@ -43,8 +43,8 @@ import { platformLabel } from "../../shared/ontology/labels.ts";
 import type { StandardPlatform } from "../../shared/ontology/standard-actions.ts";
 import { COPY, platformList, roleQuestionsText, ruleCondition, trOf } from "./copy.ts";
 import { roleAnswer, sampleAnswer } from "./first-answer.ts";
-import { connectedPlatforms, renameWorkspace } from "./hatch.ts";
-import { ROLE_PLATFORM, ROLE_TEMPLATES } from "../../shared/hatch.ts";
+import { birthRecord, connectedPlatforms, renameWorkspace } from "./hatch.ts";
+import { memberTune, ROLE_PLATFORM, ROLE_TEMPLATES } from "../../shared/hatch.ts";
 import type { HatchThen } from "../../shared/onboarding.ts";
 
 /** 「开始使用 Kumi」：会话名（源文案） */
@@ -187,7 +187,10 @@ async function buildNote(ctx: Context, row: OnboardingRow, s: OnboardingState, s
           : platforms.length
             ? tr(owner ? COPY.memberHello : COPY.memberHelloTeam, { workspace: ws, name, owner, platforms: platformList(platforms.map((p) => p.label), tr) })
             : tr(COPY.memberHelloNoData, { workspace: ws, name });
-      return { details: { v: 1, step, text: para(hello, tr(s.track === "viewer" ? COPY.viewerAsk : COPY.memberAsk)), roles: rolesFor(s.track) } };
+      // 团队的 Kumi 是所有者孵化的：成员第一句说清楚（这是团队的界面，不用再孵化）
+      const { teamUiInfo } = await import("../ui-config/service.ts");
+      const hatched = s.track === "member" && (await teamUiInfo(ctx))?.action === "hatch" ? tr(owner ? COPY.memberHatched : COPY.memberHatchedTeam, { workspace: ws, owner }) : "";
+      return { details: { v: 1, step, text: para(hatched, hello, tr(s.track === "viewer" ? COPY.viewerAsk : COPY.memberAsk)), roles: rolesFor(s.track) } };
     }
     case "connect": {
       const { platforms } = await connectedPlatforms(ctx, locale);
@@ -210,8 +213,14 @@ async function buildNote(ctx: Context, row: OnboardingRow, s: OnboardingState, s
       if (!plan) return { details: { v: 1, step, text: tr(COPY.todayExplain) }, complete: "done" };
       return { details: { v: 1, step, text: tr(COPY.todayRule, { condition: ruleCondition(plan, tr) }), rule: { sentence: ruleCondition(plan, tr), time: "09:00" } } };
     }
-    case "invite":
+    case "invite": {
+      // 孵化过的所有者：邀请前先写诞生记录（回到接数据后再走到这里会重写一份）
+      if (s.hatch?.confirmedAt && !s.hatch.birthAt) {
+        const birth = await birthRecord(ctx, row, s, locale);
+        return { details: { v: 1, step, text: tr(COPY.invite) }, pre: [{ v: 1, step: "birth", text: tr(COPY.birthClosing), birth }], patch: { hatch: { ...s.hatch, birthAt: Date.now() } } };
+      }
       return { details: { v: 1, step, text: tr(COPY.invite) } };
+    }
     case "rules": {
       const r = await teamRules(ctx, locale);
       return { details: { v: 1, step, text: r.items.length ? tr(COPY.rules) : tr(COPY.rulesNone), rules: r.items, ...(r.ontologyId ? { ontologyId: r.ontologyId } : {}) }, complete: "done" };
@@ -234,8 +243,15 @@ async function buildNote(ctx: Context, row: OnboardingRow, s: OnboardingState, s
         patch: { hatch: s.hatch ?? { startedAt: Number(row.createdAt) } },
       };
     }
-    case "tune":
-      return { details: null, complete: "done" };
+    case "tune": {
+      // 被邀请的成员：角色模板里有、团队默认没有的侧栏入口，出一张现有的界面对比卡（只改个人补丁）；一样、没有团队默认时不出现
+      const { teamUiInfo, currentFor } = await import("../ui-config/service.ts");
+      const team = s.track === "member" && s.role ? await teamUiInfo(ctx) : null;
+      const after = team ? memberTune(team.config, s.role!) : null;
+      if (!team || !after) return { details: null, complete: "done" };
+      const labels = Object.fromEntries((await currentFor(ctx, "team")).sidebar.flatMap((e) => (e.kind === "app" ? [[e.id, e.name]] : [])));
+      return { details: { v: 1, step, text: tr(COPY.tune, { role: tr(WORK_ROLE_LABEL[s.role!]) }), tune: { before: team.config, after, labels } } };
+    }
   }
 }
 
@@ -395,7 +411,8 @@ export async function actOnboarding(ctx: Context, b: OnboardingAct): Promise<Onb
   // 接上我的数据（看过示例数据、跳过了接数据之后）：回到接数据这一步
   if (b.step === "connect" && b.choice === "resume") {
     if (s.track !== "owner" || s.current === "connect" || !s.skipped.includes("connect")) return { state: s };
-    const reopened: OnboardingState = { ...s, current: "connect", skipped: s.skipped.filter((x) => x !== "connect" && x !== "answer"), via: undefined, await: null, rev: s.rev + 1 };
+    const hatch = s.hatch ? { ...s.hatch, birthAt: undefined } : undefined;
+    const reopened: OnboardingState = { ...s, current: "connect", skipped: s.skipped.filter((x) => x !== "connect" && x !== "answer"), via: undefined, await: null, rev: s.rev + 1, ...(hatch ? { hatch } : {}) };
     const built = await buildNote(ctx, row!, reopened, "connect");
     if (!(await saveState(row!, reopened, { finishedAt: null }))) return { state: parseState((await rowOf(ctx))!) };
     if (built.details) await appendNotes(row!, [{ ...built.details, reply: tr(msg("接上我的数据")) }]);
@@ -409,9 +426,14 @@ export async function actOnboarding(ctx: Context, b: OnboardingAct): Promise<Onb
       const h = b as { name: string; then: HatchThen };
       return acceptHatch(ctx, row!, s, String(h.name ?? ""), h.then, locale);
     }
-    case "tune":
-      fail(400, "没有这个选项");
-      break;
+    case "tune": {
+      if (b.choice !== "accept" || s.track !== "member" || !s.role) fail(400, "没有这个选项");
+      const { teamUiInfo, saveUi } = await import("../ui-config/service.ts");
+      const team = await teamUiInfo(ctx);
+      const after = team ? memberTune(team.config, s.role!) : null;
+      if (after) await saveUi(ctx, "me", after, { action: "change", ...(row!.sessionId ? { sessionId: row!.sessionId } : {}) });
+      return { state: await proceed(ctx, row!, s, "tune", "done", { reply: tr(msg("只改我的")) }) };
+    }
     case "role": {
       if (b.choice !== "pick" || !isWorkRole(b.role) || !rolesFor(s.track).includes(b.role)) fail(400, "没有这个选项");
       const role = (b as { role: WorkRole }).role;

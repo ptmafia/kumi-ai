@@ -16,7 +16,7 @@ test("没有问题：只回首页，不写草稿", () => {
 
 test("本体页的 ?open= 没有 bind 了：旧链接 ?open=bind 按普通本体页打开", async () => {
   const { parseHash, ONTOLOGY_OPEN } = await import("../src/app/routes.ts");
-  assert.deepEqual([...ONTOLOGY_OPEN], ["publish", "pending"]);
+  assert.deepEqual([...ONTOLOGY_OPEN], ["publish", "pending", "sync"]);
   assert.equal((parseHash("#/ontology/core?open=bind") as { open?: string }).open, undefined);
   assert.equal((parseHash("#/ontology/core?open=publish") as { open?: string }).open, "publish");
 });

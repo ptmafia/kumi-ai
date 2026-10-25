@@ -483,6 +483,7 @@ const ACCENT_FILL_ALLOWED: Record<string, string> = {
   "src/features/conversation/Composer.tsx": "上传进度条",
   "src/features/billing/UsagePage.tsx": "「用量」本周期积分进度条",
   "src/features/hatch/HatchProgress.tsx": "侧栏顶部孵化的四段进度条",
+  "src/features/ontology/SyncDrawer.tsx": "「同步到 Kumi 的数据」回填进度条",
 };
 test("规则 13：按钮没有 accent（墨靛）一档，主按钮都是墨色", () => {
   const button = readFileSync(join(SRC, "components/ui/button.tsx"), "utf8");

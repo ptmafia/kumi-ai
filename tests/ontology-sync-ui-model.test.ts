@@ -131,3 +131,11 @@ test("卡片：同步数据还在回填时，卡片下面写明只含哪天以�
   const notes = sourceNotes([{ stepId: "s", label: "x", metric: m } as never], "zh");
   assert.ok(notes.some((n) => /还在同步历史数据：只含 .*8.*1.* 以后的，更早的部分不在里面/.test(n)), JSON.stringify(notes));
 });
+
+test("抽屉：回填进度条按比例填充（墨靛实心、只动 transform）", async () => {
+  const { SyncItem } = await import("../src/features/ontology/SyncDrawer.tsx");
+  const html = renderToStaticMarkup(h(SyncItem, { v: view({ status: "backfilling", progress: { done: 80, total: 366 }, etaSeconds: 120 }), canManage: true, onChanged: () => {} }));
+  assert.match(html, /data-sync-progress-fill[^>]*class="[^"]*bg-accent-ink/);
+  assert.match(html, /transform:\s*scaleX\(0\.2[12]/);
+  assert.match(html, /aria-valuenow="80"/);
+});

@@ -103,5 +103,10 @@ const dict: Record<string, string> = {
   "用 {name} 的连接": "uses {name}'s connection",
   "{range} · {who}": "{range} · {who}",
   "{platform} 的连接失效或还没连接（同步用的是你的连接）": "The {platform} connection has expired or isn't set up (the sync uses your connection)",
+  "audit::开始同步数据到 Kumi": "Started syncing data to Kumi",
+  "audit::暂停同步": "Paused a sync",
+  "audit::恢复同步": "Resumed a sync",
+  "audit::换成用自己的连接同步": "Switched a sync to their own connection",
+  "audit::停止同步并删除已同步的数据": "Stopped a sync and deleted the synced data",
 };
 export default dict;

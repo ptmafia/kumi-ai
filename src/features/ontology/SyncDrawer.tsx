@@ -96,7 +96,7 @@ export function SyncDrawer({ ontologyName, onClose }: { ontologyName: string; on
   );
 }
 
-function SyncItem({ v, canManage, onChanged }: { v: SyncView; canManage: boolean; onChanged: (d: SyncList) => void }) {
+export function SyncItem({ v, canManage, onChanged }: { v: SyncView; canManage: boolean; onChanged: (d: SyncList) => void }) {
   const [busy, setBusy] = useState(false);
   const [stopping, setStopping] = useState(false);
   const s = syncState(v);
@@ -133,7 +133,8 @@ function SyncItem({ v, canManage, onChanged }: { v: SyncView; canManage: boolean
       {s.detail && <p className={v.status === "error" ? "m-0 break-words text-caption text-err-fg" : "m-0 break-words text-caption text-ink-2"}>{s.detail}</p>}
       {v.status === "backfilling" && v.kind !== "snapshot" && (
         <div role="progressbar" aria-label={t("回填进度")} aria-valuemin={0} aria-valuemax={v.progress.total} aria-valuenow={v.progress.done} className="h-1.5 w-full overflow-hidden rounded-full bg-hover">
-          <div className="h-full rounded-full bg-accent transition-[width] duration-base ease-standard motion-reduce:transition-none" style={{ width: `${pct}%` }} />
+          {/* 只动 transform（门槛 M09）：整条按比例横向缩放，减少动态效果时不过渡 */}
+          <div data-sync-progress-fill className="h-full w-full origin-left rounded-full bg-accent-ink transition-transform duration-base ease-standard motion-reduce:transition-none" style={{ transform: `scaleX(${pct / 100})` }} />
         </div>
       )}
       <p className="m-0 break-words text-caption text-ink-3">

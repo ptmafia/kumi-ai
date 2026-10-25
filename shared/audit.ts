@@ -166,6 +166,11 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   "ontology.data_import.file_saved": msg("audit::转存等待同意的导入文件"),
   "ontology.data_import.file_removed": msg("audit::清理导入的转存文件"),
   "ontology.consent.grant": msg("audit::同意保存个人信息"),
+  "ontology.sync.start": msg("audit::开始同步数据到 Kumi"),
+  "ontology.sync.pause": msg("audit::暂停同步"),
+  "ontology.sync.resume": msg("audit::恢复同步"),
+  "ontology.sync.takeover": msg("audit::换成用自己的连接同步"),
+  "ontology.sync.stop": msg("audit::停止同步并删除已同步的数据"),
   "ontology.consent.revoke": msg("audit::撤回保存个人信息的同意"),
   // 计费（计划 docs/superpowers/plans/2026-10-11-billing.md §A.5）
   "billing.plan.change": msg("audit::更改套餐"),

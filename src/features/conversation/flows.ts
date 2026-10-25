@@ -116,7 +116,7 @@ export async function sendWithResync(
 }
 
 /** args：修改后执行时改过的参数（只在 approved 时有效） */
-export type ApprovalDecision = { approved: boolean; reason: string; alwaysAllow: boolean; args?: Record<string, unknown>; /** 「这次搭建里不再询问构建命令」 */ buildScope?: boolean };
+export type ApprovalDecision = { approved: boolean; reason: string; alwaysAllow: boolean; args?: Record<string, unknown>; /** 「这次搭建里不再询问构建命令」 */ buildScope?: boolean; /** 「不，改成…」：拒绝并把 reason 当修改意见交回给 Kumi（T 可信与可控） */ revise?: boolean };
 
 /**
  * 提交审批决策。"以后自动允许"要先调 auto-approve 再调 decision（基线 §1）；auto-approve 成功后安静刷新
@@ -129,6 +129,8 @@ export async function decideApproval(
     dismiss: (actionId: string) => void;
     refreshQuietly: () => void;
     toastError: (message: string) => void;
+    /** 替用户在这个会话里说一句（挂起的确认点了「不，改成…」：没有运行在等，Kumi 新开一轮按这句重新准备） */
+    ask?: (text: string) => void;
   },
   a: PendingApproval,
   d: ApprovalDecision,
@@ -138,8 +140,10 @@ export async function decideApproval(
       await deps.post(`/agents/${a.agentId}/auto-approve`, { tool: a.tool, enabled: true });
       deps.refreshQuietly();
     }
-    await deps.post(`/actions/${a.actionId}/decision`, { approved: d.approved, reason: d.reason, ...(d.approved && d.args ? { args: d.args } : {}), ...(d.approved && d.buildScope && a.buildScope ? { scope: "build" } : {}) });
+    const revise = !d.approved && d.revise === true;
+    await deps.post(`/actions/${a.actionId}/decision`, { approved: d.approved, reason: d.reason, ...(d.approved && d.args ? { args: d.args } : {}), ...(d.approved && d.buildScope && a.buildScope ? { scope: "build" } : {}), ...(revise ? { revise: true } : {}) });
     deps.dismiss(a.actionId);
+    if (revise && a.expiresAt && deps.ask) deps.ask(t("不，改成：{text}", { text: d.reason }));
   } catch (e) {
     // 409：确认已经过期（或在别处处理过）——你这次的选择没有生效，照实说清，并告诉用户可以重新发起（调研 ③：不静默丢掉）
     if (statusOf(e) === 409) {

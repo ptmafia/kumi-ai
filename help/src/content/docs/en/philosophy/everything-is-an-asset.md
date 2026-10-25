@@ -7,7 +7,7 @@ assets: [conversation, file, ontology, automation, connection, app, skill, agent
 capabilities: [A06]
 philosophy: [say-it, assets-as-context, you-decide]
 roles: [owner, editor, member, viewer]
-verified: 2026-10-25@fff2ba85
+verified: 2026-10-25@t-trust
 ---
 
 In Kumi, everything you make with Kumi is an **asset**: a correctly calculated ROAS, a review that arrives automatically every Monday, a set of definitions the whole team agrees on, a rule like "alert me when ROAS stays below 1.5 for 3 days," a dashboard with a pause button next to each ad, a method for writing the weekly report. An asset can be **static** (documents, reports, tables, data), **dynamic** (an ontology and metrics that pull live data, automations that run on their own), an **app**, or a **capability** (connections, skills, agents, layout). All of them can be kept, changed and shared. Combine a few assets and you have a scenario. And every asset in turn becomes context for Kumi's next piece of work.
@@ -35,7 +35,7 @@ Kobayashi runs paid media for a DTC running-shoe brand. The workspace is called 
 
 > Which campaign had the lowest ROAS last week?
 
-Kumi calculates each campaign's ROAS from the ontology and replies with a table card. Its source line reads "ROAS (platform-reported) · Default definition · Live · Meta only." "Default definition" reminds everyone that nobody has confirmed these definitions yet. Kobayashi thinks this conclusion is worth keeping and clicks **Save to Library**. The answer becomes a **static asset** that can be @-referenced later and shared with the manager.
+Kumi calculates each campaign's ROAS from the ontology and replies with a table card. Its source line reads "ROAS (platform-reported) · Live · Meta only," with the metric name marked "Default definition," a reminder that nobody has confirmed these definitions yet. Kobayashi thinks this conclusion is worth keeping and clicks **Save to Library**. The answer becomes a **static asset** that can be @-referenced later and shared with the manager.
 
 **Day three: hand the watching to a rule.** Kobayashi says:
 

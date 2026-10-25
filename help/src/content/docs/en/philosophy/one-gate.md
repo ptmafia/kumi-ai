@@ -8,22 +8,23 @@ capabilities: [C15, O10, R03, D11, T04, T06, X04]
 philosophy: [everything-is-an-asset, you-decide]
 roles: [owner, editor, member]
 plans: [starter, pro, enterprise]
-verified: 2026-10-25@fff2ba85
+verified: 2026-10-25@t-trust
 ---
 
-Any action that changes the outside world (pausing ads, changing budgets, sending email), changes the team's definitions (changing the ontology or team memory) or changes something other people can see gets **the same confirmation card** first under the default approval mode: what it will do, who it affects, what will be sent, and how long until the card expires. You can **Allow**, **Edit and run**, or **Deny**. For example, Kobayashi says "Pause every campaign with ROAS below 1 last week." Kumi shows a card listing the names and ID endings of 13 campaigns and stating "Changes settings in Meta." Kobayashi clicks **Pause 13** once, Kumi runs them one by one, and the answer says how many succeeded and which didn't. Whether the request comes from a conversation, an automated rule, an app, or another AI tool Kobayashi is using, it goes through this same gate.
+Any action that changes the outside world (pausing ads, changing budgets, sending email), changes the team's definitions (changing the ontology or team memory) or changes something other people can see gets **the same confirmation card** first under the default approval mode: what it will do, who it affects, what will be sent, and how long until the card expires. You can **Allow**, **Edit and run**, have Kumi prepare it again with **No, change it to…**, or **Deny**. For example, Kobayashi says "Pause every campaign with ROAS below 1 last week." Kumi shows a card listing the names and ID endings of 13 campaigns and stating "Changes settings in Meta." Kobayashi clicks **Pause 13** once, Kumi runs them one by one, and the answer says how many succeeded and which didn't. Whether the request comes from a conversation, an automated rule, an app, or another AI tool Kobayashi is using, it goes through this same gate.
 
 Why just one gate? Because with only one gate, people can learn it and trust it. You don't have to remember "will it ask me if I change a budget in an app?" or "will a rule act on its own?" The answer is always the same. The gate has to sit on **consequences**, not on every action. Otherwise you'd have to click Allow just to read a number, and people would soon click with their eyes closed. At the same time, trust should be granted one level at a time: for a kind of action you don't want to confirm every time, you can decide it stops asking; and you can take that trust back at any time. In the [asset loop](/en/philosophy/everything-is-an-asset/), this gate is what makes it **safe to let dynamic assets run** (rules, automations, ontology actions): because they go through the gate before acting, you can let them run on their own.
 
 ## What it looks like in Kumi
 
-### Confirmation cards: three buttons, one deadline
+### Confirmation cards: a few choices, one deadline
 
-A confirmation card spells out what will be done, the parameters, what's affected and "what will be sent" (previews of ads and emails). There are three buttons:
+A confirmation card spells out what will be done, the parameters, what's affected and "what will be sent" (previews of ads and emails). You can:
 
 - **Allow**: runs it as written on the card.
 - **Edit and run**: opens the editable fields so you can change a number and then run it, for example changing the daily budget from 3,000 to 2,500.
-- **Deny**: you can add a reason. Kumi tells you plainly that it "didn't run" and won't propose the same thing again in different words.
+- **No, change it to…**: tell Kumi in one sentence what to change, for example "only pause the two highest-spend ones." This card doesn't run; Kumi prepares a new one your way for you to confirm.
+- **Deny**: you don't want it done. Kumi tells you plainly that it "didn't run" and won't propose the same thing again in different words.
 
 The card shows when it expires. Once it expires, it immediately changes to "Confirmation expired: "{name}" didn't run, and nothing was saved," with a **Submit again** button. What didn't run didn't run; it won't quietly take effect because you clicked something later.
 
@@ -68,7 +69,7 @@ All write actions and automatic actions are recorded in the audit log (with para
 This gate exists for people:
 
 - **Read the card**: what it will do, who it affects, what will be sent. Glance, then click.
-- **Change one thing**: "Edit and run" is faster than denying and saying it all again.
+- **Change one thing**: "Edit and run" is faster than denying and saying it all again; when you can't name an exact number, click "No, change it to…" and write a sentence, and Kumi prepares it again.
 - **Grant trust, and take it back**: ticking "Run automatically from now on" is your decision, and so is "Ask again."
 - **The Owner sets the upper limit**: the default approval mode, and whether members may set actions to run automatically.
 
@@ -80,7 +81,7 @@ This gate exists for people:
 
 ## Where it sits in the loop
 
-This gate lets assets be safely **combined into scenarios**: rules, automations, apps and external AI tools can all trigger write actions, but they share the same gate, so however complex the scenario, the consequences stay in people's hands. Every pass and every denial at the gate is recorded in the audit log, and your choices on confirmation cards (ticking "Run automatically from now on," the reason you gave when denying) also help Kumi understand your boundaries better next time.
+This gate lets assets be safely **combined into scenarios**: rules, automations, apps and external AI tools can all trigger write actions, but they share the same gate, so however complex the scenario, the consequences stay in people's hands. Every pass and every denial at the gate is recorded in the audit log, and your choices on confirmation cards (ticking "Run automatically from now on," the change you described with "No, change it to…") also help Kumi understand your boundaries better next time.
 
 ## Further reading
 

@@ -173,6 +173,8 @@ export const evalCaseSchema = z.object({
   needsStored: z.boolean().optional(),
   /** 基准题的来源（本体 P1 E5）：user / history / generated，去重时 user 优先 */
   origin: z.enum(BENCHMARK_ORIGINS).optional(),
+  /** 团队确认答对过（T 可信与可控）：谁、何时 */
+  verified: z.object({ by: z.string().max(80), at: z.number() }).strict().optional(),
   /** 动作题（本体 P1 E2）：期望准备哪个动作；refused = 期望拒绝 */
   expectedAction: z
     .object({ action: z.string().trim().min(1).max(200), object: z.string().max(200).optional(), params: z.record(z.unknown()).optional(), refused: z.boolean().optional() })

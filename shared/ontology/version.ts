@@ -1,6 +1,6 @@
 /**
  * 定义哈希与指标版本（设计 §1.5「版本」）。
- * - definitionHash：规范化 JSON（键排序）的 sha256 前 16 位。构建过程的元数据（build、profiles、reviewed）不算定义，不进哈希。
+ * - definitionHash：规范化 JSON（键排序）的 sha256 前 16 位。构建过程的元数据（build、profiles、reviewed）与指标的认证（certified）不算定义，不进哈希。
  * - bumpMetricVersions：口径字段（度量及其过滤 / 时间、公式、归因、时区、币种、维度、口径视角、覆盖对象）变了才 +1；
  *   只改标题、说明、同义词、格式、粒度不加。derived 指标引用的指标变了，它也 +1。
  */
@@ -9,7 +9,9 @@ import { isMetricReuse, type MeasureDef, type MetricDef, type OntologyDef } from
 
 export function definitionHash(def: OntologyDef): string {
   const { build: _b, profiles: _p, reviewed: _r, ...rest } = def;
-  return sha256Hex(canonicalJson(rest)).slice(0, 16);
+  // 指标的认证（谁、何时认证，certifyMetrics）是发布元数据，不是定义：不进哈希（否则每次发布时间不同、哈希就变）
+  const metrics = rest.metrics?.map((m) => (isMetricReuse(m) || !m.certified ? m : (({ certified: _c, ...x }) => x)(m)));
+  return sha256Hex(canonicalJson({ ...rest, ...(metrics ? { metrics } : {}) })).slice(0, 16);
 }
 
 const measureSig = (m: MeasureDef | undefined) => (m ? { on: m.on, agg: m.agg, property: m.property, filter: m.filter, time: m.time } : null);
@@ -51,6 +53,25 @@ export function referencedMetrics(expr: string, def: OntologyDef): string[] {
 export function identifiersIn(src: string): string[] {
   const noStrings = src.replace(/'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"/g, " ");
   return noStrings.match(/[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*/g) ?? [];
+}
+
+/**
+ * 发布时给指标记认证（T 可信与可控）：口径新增或变了（签名不同）的，人发布（human）记 { by, at }；
+ * 不是人发布的：自动应用（unattended）记成「没有认证」（by 为空串，不会退回成默认口径的确认人），默认本体不记（等确认默认口径）。
+ * 口径没变的沿用上一个已发布版本的认证（上一版没有就没有）。草稿里带的 certified 一律不信。返回新的定义（不改入参）。
+ */
+export function certifyMetrics(prev: OntologyDef | null, next: OntologyDef, o: { by: string; at: number; human: boolean; unattended?: boolean }): OntologyDef {
+  return {
+    ...next,
+    metrics: next.metrics.map((m) => {
+      if (isMetricReuse(m)) return m;
+      const { certified: _drop, ...rest } = m;
+      const before = prev?.metrics.find((x) => !isMetricReuse(x) && x.name === m.name) as MetricDef | undefined;
+      const same = !!before && !!prev && metricSignature(prev, m.name) === metricSignature(next, m.name);
+      const certified = same ? before!.certified : o.human ? { by: o.by, at: o.at } : o.unattended ? { by: "", at: o.at } : undefined;
+      return certified ? { ...rest, certified } : rest;
+    }),
+  };
 }
 
 /** 下一个已发布版本里每个指标的 version：新指标 1；口径没变沿用；变了 +1 */

@@ -4,7 +4,7 @@ description: Kumi terms in English, Chinese and Japanese, with a one-line explan
 type: reference
 audience: both
 philosophy: [everything-is-an-asset]
-verified: 2026-10-25@fff2ba85
+verified: 2026-10-25@t-trust
 ---
 
 This page lists the terms used in the Kumi interface and the Help Center. Each term gets a one-line explanation of what it is, plus what it's called in the Chinese and Japanese interface. The product interface, help articles and Kumi's answers all use the same terms, so a word you look up here is the word you'll see on screen. Please use the terms in this table when you translate help articles, write skills or instructions for Kumi, or call Kumi from an external AI tool.
@@ -35,12 +35,16 @@ Terms are grouped by [asset](/en/philosophy/everything-is-an-asset/) type: first
 | Get started with Kumi | The onboarding conversation that opens automatically the first time you enter a workspace. Every step can be skipped | 开始使用 Kumi | Kumi をはじめる |
 | conversation / New conversation | One conversation between you and Kumi. It is an asset in its own right | 会话 / 新会话 | 会話 / 新しい会話 |
 | Interactive cards | Cards Kumi shows in a conversation for data and choices: metrics, tables, charts, comparisons, checklists, previews | 交互卡片 | インタラクティブカード |
-| How it's calculated | The expandable item to the right of a metric card's source line: the definition, the scope, the data and every row used in the calculation | 怎么算的 | 計算方法 |
+| How it's calculated | The expandable item to the right of a metric card's source line: certification, the definition, the scope, the data and every row used in the calculation | 怎么算的 | 計算方法 |
+| Certification | The top line of "How it's calculated": who certified this definition as the team definition and when, or that it's still a default definition | 认证 | 認定 |
 | Choices I made for you | Listed above an answer: the choices Kumi made for you (dates, definitions). Click "Change" to recalculate | 我替你做了这些选择 | こちらで決めたこと |
 | Incomplete | Not all the data came through this time. The source line switches to a warning color and says what's affected | 没取全 | 取得が不完全 |
 | Used: | Listed above an answer: the ontology, assets and memory used this time | 用到： | 使用： |
-| confirmation card | The card that appears before an action with consequences: Allow / Edit and run / Deny | 确认卡 | 確認カード |
-| Allow / Edit and run / Deny | The three buttons on a confirmation card | 允许执行 / 修改后执行 / 拒绝 | 許可 / 修正して実行 / 拒否 |
+| confirmation card | The card that appears before an action with consequences: Allow / Edit and run / No, change it to… / Deny | 确认卡 | 確認カード |
+| Allow / Edit and run / Deny | Buttons on a confirmation card: go ahead as shown / change the numbers on the card with "Edit directly," then run / don't do it | 允许执行 / 修改后执行 / 拒绝 | 許可 / 修正して実行 / 拒否 |
+| Edit directly | The button on the left of a confirmation card: change the values on the card yourself, then click "Edit and run" | 直接改 | 直接編集 |
+| No, change it to… / Ask Kumi to redo it | The way to have Kumi change a confirmation card: say how in one sentence; this card doesn't run, and Kumi prepares a new one your way. The work card says "You asked for changes" | 不，改成… / 让 Kumi 重改 | いいえ、こう変えて… / Kumi に作り直してもらう |
+| Use this next time too? | The line under an answer after you correct a definition, a term or a scope in a conversation: Save to my memory / Save as team definition / No thanks; when you want a definition the ontology doesn't have yet, it asks "Add this definition to the team ontology?" (Have Kumi add it) | 下次也按这个算？ | 次回もこの計算にしますか？ |
 | question / Needs your answer | The form Kumi shows when it's missing information. Anything it can infer is prefilled; you can submit, or choose "Skip and let Kumi decide" | 提问 / 需要你回答 | 質問 / 回答が必要です |
 | Waiting for you | Everything in your own conversations waiting for you to confirm or answer. It only appears in the sidebar when there's something to do; review requests come through the bell and Home "Today" | 等你处理 | 対応待ち |
 | review | Asks a colleague to review a conclusion or a set of changes. The outcome is Approve / Reject / Abstain | 评审单 | レビュー |
@@ -59,7 +63,9 @@ Terms are grouped by [asset](/en/philosophy/everything-is-an-asset/) type: first
 | Relationships / Graph | How objects connect, for example "one marketing initiative contains several campaigns" / the diagram that draws those relationships | 关系 / 关系图 | リレーションシップ / グラフ |
 | Metrics / definition | The numbers you watch / how each one is defined (how it's calculated) | 指标 / 口径 | 指標 / 定義 |
 | Platform-reported / First-party | Calculated from the numbers the platform reports / calculated from your own data | 平台口径 / 自有口径 | 媒体報告値 / 自社計測値 |
-| Default definition | A definition generated automatically from a platform package when you connect a platform. Until it's confirmed, the source says so | 默认口径 | 既定の定義 |
+| Certified | The green pill in front of a metric name in a card's source line: someone who can publish published this definition, or certified the default definition; the hover says who and when | 已认证 | 認定済み |
+| Default definition | A definition generated automatically from a platform package's standard formula when you connect a platform. Until it's certified, the metric name in a card's source line has a "Default definition" pill (a warm dashed outline) in front of it | 默认口径 | 既定の定義 |
+| Certify as team definition | Someone who can publish the shared ontology certifies a default definition in "How it's calculated"; all default definitions in the shared ontology are certified together | 认证为团队口径 | チームの定義として認定 |
 | Platform package | The standard objects and metrics for Meta, Google Ads, Shopify, GA4 and Ptengine | 平台数据包 | プラットフォームパッケージ |
 | Try it / Can't calculate yet | Calculate once with a definition without saving it / something is still missing, so it can't be calculated | 试算 / 暂不可算 | 試算 / まだ計算不可 |
 | Validation rules / AI instructions | Checks on data at entry or import (they either block or just warn) / notes written for Kumi and agents | 验证规则 / AI 指令 | 入力規則 / AI 指示 |
@@ -67,7 +73,8 @@ Terms are grouped by [asset](/en/philosophy/everything-is-an-asset/) type: first
 | Segments | A group of objects picked out by conditions, for example high-potential campaigns | 分群 | セグメント |
 | Owner (of an object) | Who is responsible for this object; alerts go to this person. Not the same as an asset's "Owner" | 负责人 | 担当者 |
 | Synonyms | Other names for a type, metric or object, for example "return on ad spend" = "ROAS" | 同义词 | シノニム |
-| Benchmark questions | A set of questions used to check whether the ontology answers correctly | 基准问题 | ベンチマークの質問 |
+| Benchmark questions | A set of questions used to check whether the ontology answers correctly; at most 30 per ontology | 基准问题 | ベンチマークの質問 |
+| Answer verified | The mark on a benchmark question that the team really asked and someone confirmed with "Answer is right — save as a benchmark" in "How it's calculated"; before / after comparisons pick these first | 答案已核对 | 回答確認済み |
 | Before / after | Before publishing, the old and new versions each answer the benchmark questions and the results are compared | 变更前后对比 | 変更前後の比較 |
 | Pending | Changes or findings in the ontology that need someone to confirm them | 待处理 | 対応待ち |
 | Suggestions | Places where an answer found nothing, couldn't tell things apart or was corrected, collected so Kumi can fill the gaps | 改进建议 | 利用ギャップ |

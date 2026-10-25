@@ -8,7 +8,7 @@ capabilities: [A03, T09, X07]
 philosophy: [same-kumi-everywhere, one-gate, your-permissions]
 roles: [owner, editor, member]
 plans: [pro, enterprise]
-verified: 2026-10-25@fff2ba85
+verified: 2026-10-25@t-trust
 ---
 
 做完这篇，你的系统能用一个 API Key 请 Kumi 干活：例如每周一 9 点，数据组的定时任务调用一次 `POST /api/agents/<Kumi 的编号>/runs`，内容是「复盘上周 Meta 与 Google Ads 的投放，先写结论，再列 ROAS 最低的 3 个活动」，边跑边把文字流式写进内部看板；运行中如果要暂停某个活动，它会停在「等你确认」，由你的系统转给负责人批。和在 Kumi 里发消息相比，结果一样，口径一样，只是发起人换成了你的系统。
@@ -30,7 +30,7 @@ verified: 2026-10-25@fff2ba85
 
 > 我们的 CI 每晚要跑一次「投放分析 Agent」的评估集，帮我写 GitHub Actions 的步骤，通过率低于 0.8 就失败。
 
-> 运行停在 awaiting_approval 时，怎么用 API 拒绝并附上理由？给我 curl。
+> 运行停在 awaiting_approval 时，怎么用 API 让 Kumi 按我的意见重新准备这一步？给我 curl。
 
 Kumi 会按本页和 [REST 参考](/zh/dev/ref/rest/) 写出可直接改用的代码。Key 本身不要贴进对话：代码里用环境变量读。
 
@@ -108,7 +108,7 @@ Agent 要做有后果的事（暂停广告、调预算、发邮件、写数据�
     -d '{"approved": false, "reason": "大促期间不暂停，周一再看"}'
   ```
 
-  `approved: true` 时可以带 `args` 改参数后执行，但只能改预览里标为可修改的字段。只有发起这次运行的人能做决定，换了别人的 Key 返回 403「只有发起这次对话的人能确认这一步」。
+  `approved: true` 时可以带 `args` 改参数后执行，但只能改预览里标为可修改的字段。想让 Kumi 按一句话重新准备（相当于确认卡上的 **不，改成…**），带 `"approved": false, "revise": true` 和写明怎么改的 `reason`（必填，空着返回 400「写一句要怎么改」）：这一步不执行，Kumi 按 `reason` 重新准备，再出一个确认。`revise` 只能和 `approved: false` 一起用。只有发起这次运行的人能做决定，换了别人的 Key 返回 403「只有发起这次对话的人能确认这一步」。
 
 - **让人在 Kumi 里确认**：运行所在的会话在 Kumi 侧栏里能找到，确认卡就在里面。免确认名单不能用 API Key 设置：Kumi 主助手的「以后自动执行」只能由本人在 Kumi 会话的确认卡上勾选，用 Key 调 `POST /api/agents/:id/auto-approve` 返回 403「这个操作需要登录使用，不接受 API Key」；专用 Agent 的免确认名单由有编辑权限的人登录后在 Agent 设置里改，对会改外部平台的动作不建议这样做。
 

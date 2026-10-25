@@ -53,7 +53,7 @@ When you don't say a specific time, Kumi uses 09:00 and states it on the card.
    - **Result**: "Send to you, Lin Xia; also save to the library" or "Send to you".
    - **Actions**: "Reports only — no ad changes" or "Stops for your confirmation before any ad change".
    - **Expires in**: when an end date is set, "Until {date}".
-3. **Edit if needed.** Click **Edit** to change the **Name**, **Each run**, **Run at**, and **Also save each result to the library**. After editing, the button changes to **Create with changes**. To change recipients, days of the week or the end date, tell Kumi directly in the conversation.
+3. **Edit if needed.** Click **Edit directly** to change the **Name**, **Each run**, **Run at**, and **Also save each result to the library**. After editing, the button changes to **Create with changes**. To change recipients, days of the week or the end date, tell Kumi directly in the conversation.
 4. **Click "Create".** This card has no "run automatically" option: creating and changing automations always needs a person to confirm.
 5. **Receive results on schedule.** Recipients get the notification "Automation "Monday ad review" finished: {summary}"; when email is set up, they also get an email "Kumi · Result of automation "Monday ad review"".
 

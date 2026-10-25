@@ -83,7 +83,7 @@ Apps can provide tools. Once you tick an agent under "Tools for agents", that ag
 - Within one conversation, only the latest result of the same tool loads automatically; earlier ones show a one-line summary and **Open here**.
 - When an app wants to put text in the message box, you'll see ""App name" put some text in the message box. Review it before sending", and you decide whether to send it.
 - When an app wants to open an external link, "Open external link?" pops up with the address, and it only opens when you click **Open**.
-- When an app wants to run something that changes data or sends something out, "Approval needed: …" pops up, and you can **Edit**, **Deny** or **Allow**.
+- When an app wants to run something that changes data or sends something out, "Approval needed: …" pops up, and you can **Edit directly**, **Deny** or **Allow**.
 
 ## What you'll see when it's done
 

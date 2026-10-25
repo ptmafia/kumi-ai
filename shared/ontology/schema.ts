@@ -214,6 +214,7 @@ export const metricDefSchema = z.object({
   restatementDays: z.number().int().min(0).max(90).optional(),
   version: z.number().int().positive().optional(),
   availability: z.object({ live: z.boolean(), reason: str.optional() }).optional(),
+  certified: z.object({ by: str, at: z.number() }).optional(),
 });
 export const metricReuseSchema = z.object({ reuse: nonEmpty });
 /** 有 reuse 键的按复用解析，其余按完整指标 */

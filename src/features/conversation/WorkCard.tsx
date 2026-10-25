@@ -27,7 +27,7 @@ import { firstSentence } from "./stepSummary";
 import { serverText } from "./serverText";
 import { formatElapsed, workingMs, type RunActivity } from "./runActivity";
 import { useNow } from "./RunStatus";
-import { groupSteps, isDeclinedStep, isExpiredStep, workLayout, workStepNumber, type FailureOutcome, type WorkCardModel, type WorkRow } from "./workLayout";
+import { groupSteps, isDeclinedStep, isExpiredStep, isRevisedStep, workLayout, workStepNumber, type FailureOutcome, type WorkCardModel, type WorkRow } from "./workLayout";
 import { formatDuration, formatTokens } from "@/lib/format";
 import type { Step, StepProgress, StepStatus } from "./types";
 import { announceText, progressText } from "./toolProgress";
@@ -133,9 +133,10 @@ const OutcomeContext = createContext<ReadonlyMap<string, FailureOutcome>>(new Ma
 
 /** 中途失败的那一步右侧写什么（中性小字）；最终没做成的写「没成功」（错误色） */
 /** 一步右侧的结局：失败后来怎样了，加上「没有执行」的两种——人拒绝了、确认过期了（中性小字，不算失败） */
-type ShownOutcome = FailureOutcome | "declined" | "expired";
+type ShownOutcome = FailureOutcome | "declined" | "expired" | "revised";
 const OUTCOME_TEXT: Record<ShownOutcome, () => string> = {
   declined: () => t("你拒绝了"),
+  revised: () => t("你要求修改"),
   expired: () => t("确认过期，没有执行"),
   retried: () => t("没成功，已重试"),
   worked_around: () => t("没成功，换了做法"),
@@ -165,6 +166,8 @@ function StatusText({ status, current, outcome, durationMs, total, queued }: { s
 /** 这一步的显示状态：中途失败（不是 final）的一步按完成显示，右侧写它后来怎样了 */
 function shownStatus(step: Step, outcomes: ReadonlyMap<string, FailureOutcome>): { status: StepStatus; outcome?: ShownOutcome } {
   if (step.status !== "error") return { status: step.status };
+  // 「不，改成…」：不管后面有没有重新准备，这一行都写「你要求修改」（不是「没成功，换了做法」）
+  if (isRevisedStep(step)) return { status: "done", outcome: "revised" };
   const outcome = outcomes.get(step.id) ?? "final";
   // 没有执行（人拒绝 / 确认过期）：中性，不按失败画
   if (outcome === "final" && isDeclinedStep(step)) return { status: "done", outcome: "declined" };

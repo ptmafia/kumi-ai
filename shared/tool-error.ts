@@ -208,7 +208,7 @@ export type ToolFailure =
   | { kind: "invalid_args" }
   | { kind: "truncated" }
   | { kind: "aborted" }
-  | { kind: "denied" }
+  | { kind: "denied"; /** 「不，改成…」时用户写的那句（T 可信与可控） */ revise?: string }
   | { kind: "expired" }
   | { kind: "http"; status: number; platformMessage: string | null }
   | { kind: "timeout" }
@@ -225,7 +225,12 @@ export function toolFailure(result: string | undefined): ToolFailure {
   if (/^Validation failed for tool\b/.test(r)) return { kind: "invalid_args" };
   if (/hit the output token limit|arguments may be truncated/i.test(r)) return { kind: "truncated" };
   if (/^Tool "?[\w.-]+"? was aborted\b|AgentHarness was closed/.test(r)) return { kind: "aborted" };
-  if (/^用户拒绝了本次工具调用/.test(r)) return { kind: "denied" };
+  if (/^用户拒绝了本次工具调用/.test(r)) {
+    // 「不，改成…」（server/engine/approval.ts reviseReason）：取出用户写的那句
+    // i18n-ignore：结构——认服务端自己写的固定格式（reviseReason），不是用户的话；没命中只会写成「你拒绝了」
+    const said = /^用户拒绝了本次工具调用，并要求改成：「([\s\S]*)」。这一步没有执行/.exec(r);
+    return said ? { kind: "denied", revise: said[1] } : { kind: "denied" };
+  }
   // 确认卡等到时限没人点（server/engine/approval.ts APPROVAL_TIMEOUT_TOOL_TEXT）：不是拒绝，也没执行
   if (/^审批超时未处理/.test(r)) return { kind: "expired" };
   const http = parseHttpFailure(result);
@@ -256,7 +261,7 @@ export function toolFailureView(f: ToolFailure): ErrorView {
     case "aborted":
       return { key: msg("运行停止时还没执行完") };
     case "denied":
-      return { key: msg("你拒绝了这一步") };
+      return f.revise ? { key: msg("你要求改成：「{text}」"), params: { text: f.revise } } : { key: msg("你拒绝了这一步") };
     case "expired":
       return { key: msg("确认已过期，这一步没有执行") };
     case "http": {

@@ -8,7 +8,7 @@ capabilities: [D11, O10, C15, C17, R03, T06]
 philosophy: [one-gate, you-decide, your-permissions]
 roles: [owner, editor, member]
 plans: [starter, pro, enterprise]
-verified: 2026-10-25@fff2ba85
+verified: 2026-10-25@t-trust
 ---
 
 This scenario is "actually making the change once you've found the problem": stopping campaigns whose ROAS is dragging things down, and moving budget from inefficient campaigns to efficient ones. At "Kumi Demo," on Wednesday morning Kobayashi notices 4 campaigns with ROAS below 1 for several days running, while the main campaign for the "silver-gray running shoe" has ROAS of 4.2 but a daily budget of only ¥30,000. Kobayashi used to find each campaign in Meta's ad platform, click pause, change the budget, then post screenshots in the group chat to report it; if something was changed wrongly, it was hard to find out who did it and when. Now Kobayashi says one sentence in a conversation, Kumi prepares 4 pauses and 1 budget change, and Kobayashi checks them on the confirmation card, unticks what shouldn't change and clicks Allow. Kumi runs them one by one, calling the platform only once per campaign with no automatic retries, and tells Kobayashi how many succeeded and which didn't.
@@ -21,7 +21,7 @@ Changing ads moves real money, so it's exactly where "AI prepares, people decide
 |---|---|---|
 | Connections: Meta / Google Ads, with write access turned on | Let Kumi change campaign status and daily budgets on the platform | Click "Turn on write access" under the answer, or say "Turn on write access for "Meta Ads"" |
 | Ontology actions: "Pause campaign," "Resume campaign," "Adjust daily budget" | Define what can be changed, when it can be changed, and when confirmation or review is needed | Come automatically with the platform package once an ad platform is connected; for a review condition, say "Daily budgets set above 10,000 need Manager Wang's review" |
-| Confirmation card (batch) | Lists every object and parameter to change at once; you Allow, Edit and run, or Deny | "Get the campaigns with ROAS below 1 ready to pause" |
+| Confirmation card (batch) | Lists every object and parameter to change at once; you Allow, Edit and run, have Kumi redo it with "No, change it to…," or Deny | "Get the campaigns with ROAS below 1 ready to pause" |
 | An automated rule's "prepare action" | When the rule fires, prepares the confirmation card first and waits for you to click | "When ROAS stays below 1 for 3 days in a row, prepare a pause and wait for my confirmation" |
 | Review | Large changes go to your manager for review, and the outcome is written back to the conversation | Click "Request review" on the card |
 | Audit log | Records who made each write action, when, and what changed | Nothing to build; recorded automatically |
@@ -47,7 +47,7 @@ Once write access is on, Kumi shows a confirmation card:
 - The title "Pause campaign · 4 campaigns," with one line per campaign that can be unticked.
 - A warning: one campaign promotes the "silver-gray running shoe," and the card says "The matching product "silver-gray running shoe" is low on stock (38 available): check the restock plan before pausing."
 - The expiry time: "Expires at … if not handled; nothing will run."
-- Buttons: **Deny** and **Pause 4**; once you untick some, the main button becomes "Run for the checked ones." You can expand "Add a reason (Kumi will see it)," and the reason is passed to Kumi.
+- Buttons: **Deny**, **No, change it to…** and **Pause 4**; once you untick some, the main button becomes "Run for the checked ones." To change the approach without ticking boxes yourself, click **No, change it to…** and write a sentence, for example "only pause the two highest-spend ones," and Kumi prepares a new card following it.
 
 Kobayashi unticks a newly launched campaign and clicks "Run for the checked ones."
 

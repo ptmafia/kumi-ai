@@ -7,7 +7,7 @@ assets: [conversation, ontology, memory]
 capabilities: [T14, T17]
 philosophy: [answer-first, shared-understanding, your-permissions]
 roles: [editor, member, viewer]
-verified: 2026-10-25@fff2ba85
+verified: 2026-10-25@t-trust
 ---
 
 被同事邀请进 Kumi，你要做的只有三件事：用邀请链接加入、看一眼团队定好的口径、问出第一个问题。以「Kumi 演示」为例，工作空间所有者王主管早就接好了 Meta、Google Ads 和 Shopify；新来的运营阿杰打开王主管发来的链接，设好密码，Kumi 就打开一段「开始使用 Kumi」的对话：「欢迎来到 Kumi 演示，阿杰。王主管 已经接好了 Meta、Google Ads 和 Shopify，你直接问就行。」接着列出团队定好的三条口径，再给阿杰三个运营同事最常问的问题。阿杰点了「现在有哪些商品快缺货了？」，一分钟内就拿到了答案。
@@ -57,7 +57,7 @@ verified: 2026-10-25@fff2ba85
 
 > 银灰跑鞋现在还有多少库存？
 
-每张数字卡片底部都写着出处：用了哪个指标和口径（团队还没确认的标「默认口径」）、数据来自哪些平台。想知道具体怎么算的，点「怎么算的」展开（见 [用一句话问数](/zh/ask/ask-data/)）。
+每张数字卡片底部都写着出处：用了哪个指标和口径、数据来自哪些平台；指标名前标着「已认证」（团队定下的口径）或「默认口径」（团队还没确认）。想知道具体怎么算的，点「怎么算的」展开（见 [用一句话问数](/zh/ask/ask-data/)）。
 
 ## Kumi 做什么，你做什么
 

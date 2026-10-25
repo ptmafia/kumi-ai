@@ -74,6 +74,11 @@ export function CompareLine({ view, className, defaultOpen }: { view: CompareVie
               <StatusPill tone={OUTCOME[c.outcome].tone} icon={null}>
                 {OUTCOME[c.outcome].label()}
               </StatusPill>
+              {c.verified && (
+                <span data-ontology-compare-verified className="shrink-0 text-ok-fg">
+                  {t("答案已核对")}
+                </span>
+              )}
               <span data-user-content className="min-w-0 break-words text-ink">
                 {c.input}
               </span>

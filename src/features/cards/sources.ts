@@ -89,6 +89,14 @@ export function sourceHint(sources: CardSourceInfo[], loc: Locale = locale()): s
   return sources.some((s) => recentLive(s.metric)) ? translate(loc, msg("平台数据可能还在更新")) : null;
 }
 
+/** 回填完以后，更早给的部分结果（复评 I5）：一句灰字说明（不是提醒）；不是这种卡时 null */
+export function supersededNote(sources: CardSourceInfo[], loc: Locale = locale()): string | null {
+  const sp = sources.find((s) => s.metric?.syncSuperseded)?.metric?.syncSuperseded;
+  if (!sp) return null;
+  const span = sp.to ? translate(loc, msg("{from}–{to}"), { from: shortDate(sp.from, loc), to: shortDate(sp.to, loc) }) : translate(loc, msg("{from} 起"), { from: shortDate(sp.from, loc) });
+  return translate(loc, msg("这是回填中途先给的部分结果（只含 {span}），完整结果在后面的回答里"), { span });
+}
+
 /** 截断、多币种的提示（按指标去重） */
 export function sourceNotes(sources: CardSourceInfo[], loc: Locale = locale()): string[] {
   const out: string[] = [];
@@ -98,14 +106,6 @@ export function sourceNotes(sources: CardSourceInfo[], loc: Locale = locale()): 
     const why = incompleteText(s.metric!, loc);
     const line = why ? `${metricTitle(s.metric!, loc)} · ${why}` : null;
     if (line && !out.includes(line)) out.push(line);
-  }
-  // 回填完以后，更早给的部分结果（复评 I5）：灰字写明是部分结果、完整结果在后面
-  for (const s of sources) {
-    const sp = s.metric?.syncSuperseded;
-    if (!sp) continue;
-    const span = sp.to ? translate(loc, msg("{from}–{to}"), { from: shortDate(sp.from, loc), to: shortDate(sp.to, loc) }) : translate(loc, msg("{from} 起"), { from: shortDate(sp.from, loc) });
-    const line = translate(loc, msg("这是回填中途先给的部分结果（只含 {span}），完整结果在后面的回答里"), { span });
-    if (!out.includes(line)) out.push(line);
   }
   // 按订单归因：没对上 / 同名对上多个的订单写明（比值只算了对上的那些）
   for (const s of sources) {

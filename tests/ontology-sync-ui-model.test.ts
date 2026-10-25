@@ -284,8 +284,10 @@ test("回填完以后：这一轮之前的部分答案卡不再写「回填中�
   const after = supersededSources(src);
   assert.equal(anyIncomplete(after), false);
   const notes = sourceNotes(after, "zh");
-  assert.ok(notes.some((n) => /这是回填中途先给的部分结果（只含 .*9.*8.*–.*10.*25.*），完整结果在后面的回答里/.test(n)), JSON.stringify(notes));
-  assert.ok(!notes.some((n) => /预计还要/.test(n)));
+  assert.deepEqual(notes, [], "不是提醒（不画提醒色和三角）");
+  const { supersededNote } = await import("../src/features/cards/sources.ts");
+  assert.match(supersededNote(after, "zh") ?? "", /^这是回填中途先给的部分结果（只含 .*9.*8.*–.*10.*25.*），完整结果在后面的回答里$/);
+  assert.equal(supersededNote(src, "zh"), null);
   const { syncSupersededTurns } = await import("../src/features/ontology/syncModel.ts");
   const turns = [{ id: "t1", user: { text: "q" } }, { id: "t2", user: { text: "", syncDone: { types: ["订单"] } } }, { id: "t3", user: { text: "q2" } }] as never[];
   assert.deepEqual([...syncSupersededTurns(turns)], ["t1"]);

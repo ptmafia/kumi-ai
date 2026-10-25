@@ -25,7 +25,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { NameDialog } from "@/components/NameDialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { joinList, t } from "@/lib/i18n";
-import { metricDrawerTarget, sourceHint, sourceLabel, sourceNotes, trustMark, uniqueSources, type MetricDrawerTarget } from "./sources";
+import { metricDrawerTarget, sourceHint, sourceLabel, sourceNotes, supersededNote, trustMark, uniqueSources, type MetricDrawerTarget } from "./sources";
 import { anyIncomplete, narrowSources, shortDate, supersededSources, syncingSources } from "./explain";
 import { SyncSupersededContext } from "./syncSuperseded";
 import { tidyLongDecimals } from "./format";
@@ -388,6 +388,7 @@ function Sources({ sources: given, onOpen, explain }: { sources: CardSourceInfo[
         </button>
       )}
       </div>
+      {supersededNote(sources) && <p className="m-0 text-caption break-words text-ink-3" data-sync-superseded>{supersededNote(sources)}</p>}
       {notes.map((n) => (
         <p key={n} className="m-0 flex items-start gap-1 text-caption break-words text-warn-fg">
           <AlertTriangle aria-hidden className="mt-0.5 size-3 shrink-0" />

@@ -68,12 +68,11 @@ test("提交中：按钮转圈、都不可点（高风险的按钮区）", () =>
   assert.match(tag(html, "data-confirm-checked"), /disabled=""/);
 });
 
-test("已执行 / 已拒绝 / 已过期 / 失败 / 已允许正在执行：结果一句话与「打开会话」", () => {
+test("已允许并执行 / 已拒绝 / 已过期 / 失败 / 已允许正在执行：结果一句话", () => {
   const done = render({ state: { status: "ready", view: view({ status: "executed", outcome: { status: "done", message: "已建好自动化「每周投放复盘」，下次 10/19 10:00" } }) } });
   assert.match(done, /data-confirm-outcome="executed"/);
-  assert.match(done, /已执行/);
+  assert.match(done, /已允许并执行/);
   assert.match(done, /已建好自动化「每周投放复盘」/);
-  assert.match(done, /href="\/#\/c\/s_ext"[^>]*>打开会话</);
   assert.doesNotMatch(done, /data-approval=/);
   assert.match(render({ state: { status: "ready", view: view({ status: "rejected" }) } }), /已拒绝，没有执行/);
   assert.match(render({ state: { status: "ready", view: view({ status: "expired" }) } }), /已过期，没有执行/);
@@ -83,13 +82,34 @@ test("已执行 / 已拒绝 / 已过期 / 失败 / 已允许正在执行：结�
   assert.match(render({ state: { status: "ready", view: view({ status: "approved" }) } }), /已允许，正在执行…/);
 });
 
-test("处理完之后告诉人下一步：已执行（即使有结果说明）/ 已拒绝 → 回到客户端说一句；过期、失败、执行中不给这一句（设计 2026-10-25-m G11）", () => {
-  const next = (html: string) => html.match(/<p[^>]*data-confirm-next[^>]*>([^<]*)</)?.[1] ?? "";
+test("处理完之后告诉人下一步（设计复核 C2）：已允许并执行 → 醒目的一块「下一步：回到 X，说一句「好了」」；没有把人带进 Kumi 会话的主按钮，只有次要链接「在 Kumi 里查看」", () => {
+  const next = (html: string) => (html.match(/<div[^>]*data-confirm-next[^>]*>([\s\S]*?)<\/div>/)?.[1] ?? "").replace(/<[^>]+>/g, "");
   const done = render({ state: { status: "ready", view: view({ status: "executed", outcome: { status: "done", message: "已建好自动化「每周投放复盘」" } }) } });
-  assert.equal(next(done), "回到 Claude Code，说一句「好了」，它会查到结果。");
-  assert.doesNotMatch(done, /结果已经告诉/);
-  assert.equal(next(render({ state: { status: "ready", view: view({ status: "rejected" }) } })), "回到 Claude Code 继续就行：它下次查的时候会知道你拒绝了。");
+  assert.match(done, /已允许并执行/);
+  assert.equal(next(done), "下一步：回到 Claude Code，说一句「好了」。它会查到这次的结果，这个页面可以关掉了。");
+  assert.doesNotMatch(done, /结果已经告诉|>打开会话</);
+  assert.match(done, /href="\/#\/c\/s_ext"[^>]*>在 Kumi 里查看</);
+  assert.doesNotMatch(tag(done, 'href="/#/c/s_ext"'), /inline-flex/, "是文字链接，不是按钮");
+  assert.equal(next(render({ state: { status: "ready", view: view({ status: "rejected" }) } })), "下一步：回到 Claude Code 继续就行。它下次查的时候会知道你拒绝了，没有任何改动。");
   for (const status of ["expired", "failed", "approved"]) assert.equal(next(render({ state: { status: "ready", view: view({ status }) } })), "", status);
+});
+
+test("来源一行带工作空间（设计复核 I8）；高风险的自动化写清是运行时才可能改平台", () => {
+  const html = render({ state: { status: "ready", view: view() }, workspaceName: "增长团队" });
+  assert.match(html, /data-confirm-source="true">来自 Claude Code · 工作空间「增长团队」 · 你在 10\/16 授权的连接</);
+  const auto = render({ state: { status: "ready", view: view({ risk: "high" }) } });
+  assert.match(auto, /这个自动化运行时可能改动广告平台，只能在 Kumi 里由你本人确认。/);
+  const act = render({ state: { status: "ready", view: view({ risk: "high", tool: "kumi_run_action" }) } });
+  assert.match(act, /这一步会改动外部平台上的设置/);
+});
+
+test("没有权限 / 找不到不是死胡同（设计复核 I10）：写当前登录的账号、给「换个账号登录」；找不到给「打开 Kumi」", () => {
+  const forbidden = render({ state: { status: "forbidden", message: "" }, account: "zhang@example.com", onSwitchAccount: () => {} });
+  assert.match(forbidden, /当前登录：zhang@example\.com/);
+  assert.match(forbidden, />换个账号登录</);
+  const nf = render({ state: { status: "notFound" } });
+  assert.match(nf, /回到发起的 AI 客户端重新提交/);
+  assert.match(nf, /href="\/#\/"[^>]*>打开 Kumi</);
 });
 
 test("加载中、无权限、不存在、未登录、出错", () => {

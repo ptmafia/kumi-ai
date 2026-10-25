@@ -24,8 +24,9 @@ export type SourceView = {
 export type TemplateView = { id: TemplateId; title: string; line: string; description: string; platforms: { platform: PlatformKey; role: "ads" | "shop" | "analytics"; brings: string }[]; questions: number; decisions: string[] };
 export type TemplatesOverview = { templates: TemplateView[]; sources: SourceView[]; core: { empty: boolean; published: boolean; draftHash: string; timezone: string; currency: string; values: Record<string, string> } };
 export type ApplyResult = { detail: OntologyDetail; changes: number; included: PlatformKey[]; missing: { platform: PlatformKey; label: string; next: StepNext | null }[]; questions: { added: number; total: number }; scenario: { id: string; name: string; created: boolean } | null };
-export type SettingOption = { value: string; label: string; also?: Record<string, string> };
-export type SettingOptions = { key: string; platform: PlatformKey; integration: { id: string; name: string }; options: SettingOption[]; truncated: boolean };
+export type SettingOption = { value: string; label: string; also?: Record<string, string>; /** 跟在名字后面的补充（Ptengine 站点的域名） */ detail?: string };
+/** suggested：推荐的那一项（Ptengine 站点和广告落地页同一个域名） */
+export type SettingOptions = { key: string; platform: PlatformKey; integration: { id: string; name: string }; options: SettingOption[]; truncated: boolean; suggested?: { value: string; domain: string } };
 export type AccessNext = StepNext | { kind: "template"; template: string } | { kind: "upload"; type: string };
 export type DataAccessItem = {
   key: string;

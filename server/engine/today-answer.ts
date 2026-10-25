@@ -23,7 +23,7 @@ import { emit } from "../runtime.ts";
 import { isKumiConfig } from "../../shared/assistant.ts";
 import { FAST_ANSWER_EVENT, type FastAnswerInfo, type FastNextStep } from "../../shared/fast-answer.ts";
 import { todayIntent, todayView, type TodayItem } from "../../shared/today.ts";
-import { translate, type Locale } from "../../shared/i18n/index.ts";
+import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
 import type { ToolContext } from "./tools.ts";
 import type { OntologyToolKit } from "../ontology/tools.ts";
 
@@ -78,6 +78,13 @@ export function pauseActionFor(tc: Pick<ToolContext, "ontology">, typeName: stri
   return hit.name;
 }
 
+/** 一条「今天」里的对象是哪类（准备暂停找这类的暂停动作）：规则提醒按规则的类型，广告落地页是广告活动；别的没有对象 */
+export function todayObjectType(d: TodayItem["data"]): string | null {
+  if (d.kind === "rule") return d.typeName ?? null;
+  if (d.kind === "site") return "campaign";
+  return null;
+}
+
 /** 这次运行要不要走「今天」：返回计划（并登记），不走返回 null。只读、不写库；出错一律按不走处理 */
 export async function planTodayAnswer(rec: RunRecord, content: unknown, tools: ReadonlySet<string>): Promise<TodayPlan | null> {
   try {
@@ -96,7 +103,7 @@ export async function planTodayAnswer(rec: RunRecord, content: unknown, tools: R
     const base = { runId: rec.runId, input: text, locale, ids: { brief: callId(rec.runId, "b"), card: callId(rec.runId, "c"), act: callId(rec.runId, "a") }, nextSteps: [] as FastNextStep[], startedAt: rec.startedAt ?? Date.now() };
     if (ask) {
       const d = ask.item.data;
-      const actionTool = ask.intent === "prepare_pause" && d.kind === "rule" ? pauseActionFor(tc, d.typeName) : null;
+      const actionTool = ask.intent === "prepare_pause" ? pauseActionFor(tc, todayObjectType(d) ?? undefined) : null;
       const { actionToolName } = await import("../ontology/action-tools.ts");
       plan = { ...base, intent: ask.intent, key: ask.key, kind: ask.item.kind, ...(actionTool ? { actionTool: actionToolName(actionTool) } : {}), nextSteps: ask.intent === "look" ? lookNextSteps(ask.item, locale) : [] };
     } else if (todayIntent(text)) plan = { ...base, intent: "overview" };
@@ -173,7 +180,8 @@ const stop = (plan: TodayPlan, why: string) => {
 export function lookCard(plan: TodayPlan, item: Record<string, unknown>): Record<string, unknown> | null {
   const objects = (item.objects as { title?: string }[] | undefined) ?? [];
   if (!objects.length) return null;
-  const columns = ((item.columns as { key: string; label: string; format: string }[] | undefined) ?? []).slice(0, 4);
+  // 广告落地页的没到站要 5 列（花费、点击、到站、昨天与平时的到站率）；其余照旧最多 4 列
+  const columns = ((item.columns as { key: string; label: string; format: string }[] | undefined) ?? []).slice(0, item.kind === "site" ? 5 : 4);
   const typeTitle = String(item.typeTitle ?? "") || translate(plan.locale, "today::对象");
   const rows = objects.slice(0, 50).map((o, i) => {
     const row: Record<string, unknown> = { name: String(o.title ?? "") };
@@ -181,17 +189,40 @@ export function lookCard(plan: TodayPlan, item: Record<string, unknown>): Record
     return row;
   });
   const ruleTitle = String((item.data as { ruleTitle?: string } | undefined)?.ruleTitle ?? "");
+  const currency = String((item.data as { currency?: string } | undefined)?.currency ?? "");
+  const signal = (item.data as { signal?: string } | undefined)?.signal;
+  const keyColumn = item.kind === "site" ? (signal === "bounce" ? "v2" : "v4") : null;
+  // 广告落地页不是「你的提醒」：副标题写对比的是哪两段
+  const n = Number(item.count ?? objects.length);
+  const subtitle = item.kind === "site" ? (n === 1 ? msg("today::这个广告活动 · 昨天与前 7 天比") : msg("today::{n} 个广告活动 · 昨天与前 7 天比")) : msg("today::{n} 个{type} · 来自你的提醒");
   return {
     type: "table",
-    title: ruleTitle || String(item.sentence ?? ""),
-    subtitle: translate(plan.locale, "today::{n} 个{type} · 来自你的提醒", { n: Number(item.count ?? objects.length), type: typeTitle }),
+    // 卡片标题最多 80 字（英文的首页句子会超）：超了截短，完整的句子首页与回答里都有
+    title: clipTitle(ruleTitle || String(item.sentence ?? "")),
+    subtitle: translate(plan.locale, subtitle, { n, type: typeTitle }),
     data: {
-      columns: [{ key: "name", label: typeTitle.slice(0, 40), type: "text", priority: 1 }, ...columns.map((c) => ({ key: c.key, label: c.label.slice(0, 40), type: c.format === "percent" ? "percent" : "number" }))],
+      columns: [
+        { key: "name", label: typeTitle.slice(0, 40), type: "text", priority: 1 },
+        // 金额列带币种（广告落地页的「昨天花费」）；不知道币种的按数字
+        ...columns.map((c) => ({
+          ...(c.format === "currency" && currency ? { key: c.key, label: c.label.slice(0, 40), type: "currency", unit: currency } : { key: c.key, label: c.label.slice(0, 40), type: c.format === "percent" ? "percent" : "number" }),
+          // 窄屏留下说明问题的那一列（广告落地页：跳出率飙升看昨天跳出率，没到站看昨天到站访问）
+          ...(c.key === keyColumn ? { priority: 1 } : {}),
+        })),
+      ],
       rows,
     },
     sources: [{ stepId: plan.ids.brief }],
   };
 }
+
+/** 截到 80 字以内：在词边界截（不把数字截成半个），没有空格的（中日文）按字截 */
+const clipTitle = (s: string) => {
+  if (s.length <= 80) return s;
+  const cut = s.slice(0, 79);
+  const sp = cut.lastIndexOf(" ");
+  return (sp > 40 ? cut.slice(0, sp) : cut).replace(/[\s,，、·]+$/, "") + "…";
+};
 
 /** today_brief 执行完记下结果（只记这次计划里的那一次） */
 export function noteTodayResult(runId: string, toolCallId: string, result: unknown): void {

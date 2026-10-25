@@ -72,7 +72,8 @@ test("角色页说了一句 → 按声明长出界面（概括、来源小红书
   assert.equal(ok.body.state.await.kind, "connect");
   assert.equal(ok.body.state.await.source, "小红书");
   const ui = (await app.request("/ui-config", "GET", undefined, as)).body;
-  assert.deepEqual(ui.effective.today.sections, XHS.today);
+  // 模型只挑四个板块；「广告落地页」按孵化模板的位置补在「等你处理」后面（shared/hatch.ts planFromDeclared）
+  assert.deepEqual(ui.effective.today.sections, ["anomaly", "pending", "site", "rule", "connection"]);
   assert.deepEqual(ui.sidebar.map((e: any) => e.id), ["nav:assets", "nav:automations"]);
   const last = (await notes(sid, as)).at(-1);
   assert.equal(last.reply, "就用这个，在对话里接上小红书");

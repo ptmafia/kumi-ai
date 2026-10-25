@@ -42,6 +42,13 @@ export function settingKeysOfSource(s: Pick<SourceBinding, "input" | "map" | "fi
 }
 
 /**
+ * 跟着别的设置一起带上的值（选 Ptengine 站点时带上站点域名，用来和广告落地页对上）：不单独列成一项；
+ * 手改那一项（不是从列表里选）时清掉，免得留着旧站点的域名
+ */
+export const COMPANION_SETTINGS: Record<string, string> = { ptengine_site_domain: "ptengine_profile_id" };
+export const companionsOf = (key: string): string[] => Object.entries(COMPANION_SETTINGS).filter(([, parent]) => parent === key).map(([k]) => k);
+
+/**
  * 表单字段：定义（草稿、已发布，按顺序合并）里引用到的设置项在前，按第一次出现的顺序；
  * 已经填过、但定义里没有来源再用的放后面（可选，可以清空）；要定位的 focus 不在里面时也加上（例如场景的来源用到）。
  */
@@ -70,7 +77,7 @@ export function settingFields(defs: (OntologyDef | null | undefined)[], values: 
   };
   const out = [...byKey.entries()].map(([key, m]) => field(key, true, [...m.entries()].map(([integration, u]) => ({ integration, params: [...u.params], types: [...u.types] }))));
   if (focus && !byKey.has(focus)) out.push(field(focus, true, []));
-  for (const key of Object.keys(values)) if (!byKey.has(key) && key !== focus) out.push(field(key, false, []));
+  for (const key of Object.keys(values)) if (!byKey.has(key) && key !== focus && !COMPANION_SETTINGS[key]) out.push(field(key, false, []));
   return out;
 }
 

@@ -62,6 +62,14 @@ export const ptenginePack: PlatformPack = {
       from: { action: "List-Profiles", items: "/profiles", value: "/id", label: "/name" },
     },
     {
+      key: "ptengine_site_domain",
+      title: msg("Ptengine 站点域名"),
+      help: msg("选好站点时自动带上，用来和广告落地页对上；不用填。"),
+      required: false,
+      siteDomain: true,
+      from: { action: "List-Profiles", items: "/profiles", value: "/domain", label: "/name" },
+    },
+    {
       key: "ptengine_goal_id",
       title: msg("留资 / 转化目标"),
       help: msg("Ptengine 里哪个目标算留资或转化（例如提交表单、下单完成）。「留资数」「转化率」按它算；先选好站点，再从目标列表里选。"),

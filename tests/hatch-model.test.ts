@@ -8,7 +8,8 @@ import { WORK_ROLES } from "../shared/onboarding.ts";
 test("四份角色模板都过界面配置校验；「今天」只放上手里点得亮的板块，必含等你处理与连接", () => {
   for (const r of WORK_ROLES) {
     const c = parseUiConfig(ROLE_TEMPLATES[r]);
-    assert.deepEqual([...c.today.sections].sort(), ["anomaly", "connection", "pending", "rule"]);
+    // 广告落地页（site）接好广告平台和 Ptengine 就有
+    assert.deepEqual([...c.today.sections].sort(), ["anomaly", "connection", "pending", "rule", "site"]);
     assert.ok(c.sidebar.promoted.length >= 1 && c.sidebar.promoted.length <= 3);
   }
   assert.equal(ROLE_PLATFORM.ads, "meta");

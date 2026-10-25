@@ -18,8 +18,10 @@ import { authorize, fail, type Context } from "../store";
 import { log } from "../log";
 import { todayBySections } from "../../shared/ui-config.ts";
 import { envNonNegativeInt } from "../env-number.ts";
-import { consumeDailyQuota, ensureJob, registerJobKind, schedulerNow } from "../engine/scheduler.ts";
+import { consumeDailyQuota, ensureJob, kickScheduler, registerJobKind, schedulerNow } from "../engine/scheduler.ts";
 import { registerMemberRemoved } from "../ontology/owners.ts";
+import { onPublished } from "../ontology/publish.ts";
+import type { OntologyDef } from "../../shared/ontology/types.ts";
 import { listAssets } from "../assets/repo";
 import { translate, LOCALES, type Locale } from "../../shared/i18n/index.ts";
 import { zonedTime, ymdInZone } from "../../shared/automations.ts";
@@ -169,7 +171,7 @@ export async function refreshUser(ctx: Context, o: { now: number; full: boolean;
       // 运行时都装不起来（本体被删、定义坏了）：只保留只读库的
       data = cheap;
       partial = true;
-      for (const k of ["goal", "anomaly", "stock"] as const) gaps.push(todayGapOf(k, e, { whole: true }));
+      for (const k of ["goal", "anomaly", "stock", "site"] as const) gaps.push(todayGapOf(k, e, { whole: true }));
       log.warn("[today] 全量检测失败", { workspaceId: ctx.workspaceId, err: e });
     } finally {
       clearTimeout(timer);
@@ -232,6 +234,30 @@ registerJobKind(TODAY_JOB, {
     if (!r.active) return { nextRunAt: null };
     return { nextRunAt: r.more ? now + 30_000 : nextTick(ctx.workspaceId, now) };
   },
+});
+
+/**
+ * 接上新平台后马上重算（P 流）：这个工作空间所有人的「今天」标成要全量、任务排到现在——刚接上 Ptengine 的人不用等到第二天 08:00
+ * 才看到第一条联合发现。全量额度照旧（HOME_TODAY_FULL_PER_DAY）。
+ */
+export async function markTodayStale(workspaceId: string, now: number): Promise<void> {
+  await repo(HomeToday).update({ workspaceId }, { fullAt: null });
+  await ensureJob(workspaceId, TODAY_JOB, JOB_KEY, now);
+}
+
+/** 一份定义里用到的平台（来源绑定的数据包平台） */
+const platformsOf = (def: OntologyDef | null): Set<string> => new Set((def?.types ?? []).flatMap((t) => (t.sources ?? []).map((x) => x.pack?.platform ?? "")).filter(Boolean));
+/** 公共本体这次发布多了平台（例如默认本体补上了刚接的 Ptengine）；平时改口径、场景发布不算（代码复核 I5） */
+export const gainedPlatform = (published: OntologyDef | null, next: OntologyDef, layer: string): boolean => {
+  if (layer !== "core") return false;
+  const before = platformsOf(published);
+  return [...platformsOf(next)].some((p) => !before.has(p));
+};
+onPublished(async (input) => {
+  if (!gainedPlatform(input.published, input.next, input.ontology.layer)) return;
+  await markTodayStale(input.ctx.workspaceId, schedulerNow());
+  // 发布事务提交后再叫醒一次定时任务（pg 下事务里排的任务提交前看不到，不然要等下一轮空闲轮询）
+  setTimeout(() => kickScheduler(), 1000).unref?.();
 });
 
 // 成员离开：删掉他的这一行

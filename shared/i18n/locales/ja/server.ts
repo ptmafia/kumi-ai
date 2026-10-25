@@ -759,5 +759,6 @@ const dict: Record<string, string> = {
   "在上面的卡片上点「去连接」，在 Shopify 开发者后台建一个只读应用、装到店铺，把 Client ID 和 Client Secret 填进来（只在集成页面里填，我看不到）": "上のカードの「接続」を押し、Shopify の Dev Dashboard で読み取り専用のアプリを作ってストアにインストールし、Client ID と Client Secret を入力してください（連携ページで入力するので私には見えません）",
   "已发布的集成换店铺会清掉所有者填的凭据，请工作空间所有者来换": "公開済みの連携でストアを変えると、オーナーが入力した認証情報が消えます。ワークスペースのオーナーに変更してもらってください",
   "先填店铺地址，再填 Client ID 与 Client Secret": "先にストアのアドレスを入力してから、Client ID と Client Secret を入力してください",
+  "audit::更换 Shopify 集成的店铺地址": "Shopify 連携のストアのアドレスを変更",
 };
 export default dict;

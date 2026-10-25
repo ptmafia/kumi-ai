@@ -46,6 +46,7 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   "integration.credentials.set": msg("audit::设置系统集成凭据"),
   "integration.credentials.headers": msg("audit::设置系统集成的额外请求头"),
   "integration.oauth_app": msg("audit::登记系统集成的 OAuth 应用"),
+  "integration.shop": msg("audit::更换 Shopify 集成的店铺地址"),
   "integration.publish": msg("audit::发布系统集成"),
   "integration.unpublish": msg("audit::把系统集成改回草稿"),
   // 复制到另一个工作空间（server/integrations/copy.ts）：两边各一条，只有 id、名称、带了哪几类凭据

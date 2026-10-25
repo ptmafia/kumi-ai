@@ -128,7 +128,7 @@ export type LiveNext =
   | { kind: "settings"; setting: string }
   | { kind: "retry" };
 
-export type LiveErrorCode = "integration_missing" | "action_missing" | "not_connected" | "auth_failed" | "rate_limited" | "platform_error" | "too_large" | "bad_response" | "input" | "unreachable";
+export type LiveErrorCode = "integration_missing" | "action_missing" | "not_connected" | "auth_failed" | "setup_required" | "rate_limited" | "platform_error" | "too_large" | "bad_response" | "input" | "unreachable";
 /** message 是 msg() 源文案（按 locale 翻译），params 不含个人信息 */
 /**
  * 平台错误原文的摘要（引擎已脱敏，这里再截断）：只进日志与 report.error.detail（排查用），不进给用户的正文。
@@ -383,7 +383,10 @@ function errorOfStatus(status: number, integ: Resource<IntegrationConfig>, fix?:
   const name = integ.name;
   if (fix && fix.kind !== "rate") {
     const params = { ...(fix.params ?? {}), name };
-    if (fix.kind === "auth" || fix.kind === "setup") return { code: "auth_failed", message: fix.key, params, status, next: { kind: "connect", integrationId: integ.id, connectUrl: connectUrlOf(integ.id) } };
+    // 凭据失效（令牌被撤销、授权过期）：重新连接；连接是好的、缺权限或平台那边没开通：setup_required——不说「还没连接」（代码复核 Important 1），
+    // 下一步照样是打开集成（修法里写着去哪改）
+    if (fix.kind === "auth") return { code: "auth_failed", message: fix.key, params, status, next: { kind: "connect", integrationId: integ.id, connectUrl: connectUrlOf(integ.id) } };
+    if (fix.kind === "setup") return { code: "setup_required", message: fix.key, params, status, next: { kind: "connect", integrationId: integ.id, connectUrl: connectUrlOf(integ.id) } };
     if (fix.kind === "not_found" && o.setting) return { code: "platform_error", message: fix.key, params, status, next: { kind: "settings", setting: o.setting } };
     return { code: "platform_error", message: fix.key, params, status, next: fix.kind === "version" && o.action ? { kind: "fix_integration", integrationId: integ.id, integration: integ.data.slug, action: o.action } : { kind: "connect", integrationId: integ.id, connectUrl: connectUrlOf(integ.id) } };
   }
@@ -1536,10 +1539,12 @@ async function fetchLiveRaw(ctx: Context, rt: OntologyRuntime, t: ObjectTypeDef,
   if (!ok.length) {
     const first = runs[0].report.error!;
     const allMissing = runs.every((r) => r.report.error?.code === "integration_missing");
-    const allConnect = runs.every((r) => r.report.error?.next?.kind === "connect");
-    throw new ApiError(allMissing || allConnect ? 409 : 502, first.message, {
+    // 「还没连接」只给真的没连接 / 凭据被拒的；连接是好的、缺权限或没开通的是 setup_required（代码复核 Important 1）
+    const allConnect = runs.every((r) => r.report.error?.code === "not_connected" || r.report.error?.code === "auth_failed");
+    const allSetup = runs.every((r) => r.report.error?.code === "setup_required" || r.report.error?.code === "not_connected" || r.report.error?.code === "auth_failed");
+    throw new ApiError(allMissing || allConnect || allSetup ? 409 : 502, first.message, {
       params: first.params,
-      code: allMissing ? "integration_missing" : allConnect ? "integration_not_connected" : "live_failed",
+      code: allMissing ? "integration_missing" : allConnect ? "integration_not_connected" : allSetup ? "setup_required" : "live_failed",
       details: { type: t.name, sources: runs.map((r) => r.report), next: first.next },
     });
   }

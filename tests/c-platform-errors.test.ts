@@ -116,8 +116,10 @@ test("Shopify 限流（HTTP 200 + errors THROTTLED、没有记录）：退避重
 test("Shopify 没有读订单的权限（200 + ACCESS_DENIED）：不当成 0 单，报权限问题、写出缺 read_orders、给去连接", async () => {
   fake.fail.shopify = { status: 200, body: { errors: [{ message: "Access denied for orders field. Required access: `read_orders` access scope.", extensions: { code: "ACCESS_DENIED" } }], data: { orders: null } }, match: isOrders };
   await assert.rejects(fetchLive(ctx, rt, "order", { range: RANGE }), (e: any) => {
+    // 代码复核 Important 1：连接是好的、缺的是权限——不报成「还没连接」（integration_not_connected），报 setup_required，修法原文给出去
+    assert.equal(e.code, "setup_required", e.code);
     const err = e.details.sources[0].error;
-    assert.equal(err.code, "auth_failed", JSON.stringify(err));
+    assert.equal(err.code, "setup_required", JSON.stringify(err));
     assert.deepEqual(err.params?.scope, "read_orders");
     assert.equal(err.next?.kind, "connect");
     return true;
@@ -143,4 +145,28 @@ test("Meta 令牌失效（HTTP 400 + code 190）：实时取数报凭据问题�
     assert.equal(err.next?.kind, "connect");
     return true;
   });
+});
+
+test("Meta 权限不足（#200，HTTP 400）：整次查询报 setup_required（不是「还没连接」），写出 ads_read 的修法（代码复核 Important 1）", async () => {
+  fake.fail.meta = { status: 400, body: { error: { message: "(#200) Ad account owner has NOT grant ads_read", type: "OAuthException", code: 200 } } };
+  await assert.rejects(fetchLive(ctx, rt, "ad_spend_daily", { range: RANGE }), (e: any) => {
+    assert.equal(e.code, "setup_required");
+    assert.match(e.source ?? e.message, /ads_read/);
+    return true;
+  });
+});
+
+test("compute_metric 工具：setup_required 时告诉模型「连接是好的，但…」加修法原文，不说「还没连接」（代码复核 Important 1）", async () => {
+  const { explain } = await import("../server/ontology/tools.ts");
+  const { ApiError } = await import("../server/store.ts");
+  const e = new ApiError(409, "Shopify 应用缺少读取权限 {scope}：在开发者后台给应用的新版本勾上它，发布并重新安装到店铺", { params: { scope: "read_orders" }, code: "setup_required", details: { next: { kind: "connect", integrationId: "i", connectUrl: "#/x" } } });
+  let msgText = "";
+  try {
+    explain(e);
+  } catch (x) {
+    msgText = (x as Error).message;
+  }
+  assert.match(msgText, /连接是好的/);
+  assert.match(msgText, /read_orders/);
+  assert.doesNotMatch(msgText, /还没有连接/);
 });

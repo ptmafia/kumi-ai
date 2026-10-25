@@ -755,5 +755,6 @@ const dict: Record<string, string> = {
   "要填 myshopify.com 地址（在 Shopify 后台「Shopify 设置 → 域名」里能看到），不是店铺的自定义域名": "Enter the myshopify.com address (shown under Settings → Domains in Shopify admin), not your store's custom domain",
   "店铺地址写成 你的店铺.myshopify.com，或者直接粘贴 Shopify 后台的网址": "Write the store address as your-store.myshopify.com, or paste the Shopify admin URL",
   "这个集成不是按 Shopify 内置模板建的，地址请让 Kumi 修改": "This integration wasn't created from the built-in Shopify template. Ask Kumi to change its address.",
+  "连接是好的，但现在查不了：{reason}。把这条修法原样告诉用户（谁去哪里改什么），改好后再问；不要说「还没连接」，也不要编数字": "The connection works, but the data can't be fetched right now: {reason}. Pass this fix on to the user as written (who changes what, where), and ask again once it's done. Don't say it isn't connected, and don't make up numbers",
 };
 export default dict;

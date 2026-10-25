@@ -94,12 +94,7 @@
       "id": "C07",
       "name": "卡片分享图（分享预览，数据层隐去敏感信息）",
       "audience": "human",
-      "concept": [
-        "ask/cards"
-      ],
-      "how_to": [
-        "ask/cards"
-      ]
+      "excluded": true
     },
     {
       "id": "C08",

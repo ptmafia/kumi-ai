@@ -216,7 +216,7 @@ model.setScript("kumi-walk", (i) => {
           },
         ],
       };
-    return { text: "按订单的活动参数归到广告活动后算的，每个活动一行在上面的表里。没带活动参数、或对不上广告活动的订单不算进分子，卡片下面写了有几笔、多少钱。" };
+    return { text: "按订单的活动参数归到广告活动后算的，每个活动一行在上面的表里。没带活动参数、或对不上广告活动的订单没算进任何一个活动，卡片下面写了有几笔、多少钱、占多少。" };
   }
   if (u.includes("把客户也同步下来")) {
     if (n === 0) return { calls: [{ id: `k${++ids.n}`, name: "describe_ontology", args: {} }] };
@@ -433,7 +433,7 @@ try {
     return /按订单的活动参数归到广告活动后算的/.test(t) ? t : null;
   }, 30000).catch(() => "");
   check(/ROAS（自有口径）/.test(body2) && /spring_sale/.test(body2), "归因 ROAS 按广告活动算出来了");
-  check(/已同步 · 含/.test(body2), "卡片出处写「已同步 · 含 …」");
+  check(/已同步[ ·：:]/.test(body2) && /Shopify/.test(body2) && /Meta/.test(body2), "卡片出处写「已同步」和两边各自的来源");
   check(/另有 \d+ 笔订单（¥[\d,]+，约占 \d+%）对不上广告活动，没算进任何一个广告活动/.test(body2) && !/分子/.test(body2.split("按订单的活动参数")[0]), "卡片下面写了没对上广告活动的订单笔数、金额与占比（不说「分子」）");
   await shots("8-attribution-zh", "[data-card]");
   await page.setViewportSize({ width: 390, height: 844 });
@@ -517,7 +517,7 @@ try {
   await page.goto(base + "/#/ontology/core?open=sync");
   await page.locator("[data-sync-drawer]").waitFor({ timeout: 30000 });
   await page.waitForTimeout(800);
-  check(/要同步新的数据，请所有者或编辑者在对话里跟 Kumi 说一句/.test(await page.locator("[data-sync-drawer]").innerText()) && (await page.locator("[data-sync-action]").count()) === 0, "成员：只能看状态，没有按钮，说明请所有者或编辑者同步");
+  check(/要同步新的数据，请所有者或编辑者在对话里跟 Kumi 说一句/.test(await page.locator('[role="dialog"]').last().innerText()) && (await page.locator("[data-sync-action]").count()) === 0, "成员：只能看状态，没有按钮，说明请所有者或编辑者同步");
   await shots("13-drawer-member-zh", "[data-sync-drawer]");
 } catch (e) {
   errors.push(`走查中断：${e instanceof Error ? e.stack : e}`);

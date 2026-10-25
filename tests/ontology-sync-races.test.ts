@@ -93,8 +93,10 @@ test("两个人、两个对话各自确认：各自以提问人的身份接着�
   notes.length = 0;
   await sync.startSync(ctx, { types: ["order"], since: addDays(today, -29), question: { sessionId: "s_owner", text: "订单一个月怎么样", group: "g1" } });
   await sync.startSync(editor, { types: ["order"], question: { sessionId: "s_editor", text: "最近订单", group: "g2", waitingUntil: Date.now() + 60_000 } });
+  assert.deepEqual((await sync.listSyncs(ctx)).find((v) => v.type === "order")!.pending?.sort(), ["g1", "g2"], "两组都在等（对话里的状态条按这个判断还会不会接着回答）");
   await sync.runSyncUntilIdle(ws, "order");
   assert.deepEqual(continued, [{ sessionId: "s_owner", user: ctx.userId }], "所有者的接着回答；编辑者那一步还在等，不另外接");
+  assert.deepEqual((await sync.listSyncs(ctx)).find((v) => v.type === "order")!.pending, ["g2"], "接着回答过的不再算在等");
   const n1 = notes.filter((n) => n.data.status === "done");
   assert.deepEqual(n1.map((n) => [n.userId, n.data.sessionId]), [[ctx.userId, "s_owner"]], "一组一条通知，点开去那个对话");
   // 编辑者那一步等完了：都回填完 → 那一步自己答，标成已答

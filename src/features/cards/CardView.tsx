@@ -340,7 +340,7 @@ export function TrustMarkView({ source }: { source: CardSourceInfo }) {
  */
 function Sources({ sources: given, onOpen, explain }: { sources: CardSourceInfo[]; onOpen?: (stepId: string) => void; explain?: { open: boolean; toggle: () => void; controls: string } }) {
   // 回填完以后，这张是更早给的部分结果：不再写「回填中」（复评 I5）
-  const superseded = useContext(SyncSupersededContext) && syncingSources(given);
+  const superseded = useContext(SyncSupersededContext) && given.some((s) => !!s.metric?.syncPartial?.backfilling);
   const sources = superseded ? supersededSources(given) : given;
   const [before, after] = t("来源：{sources}", { sources: "\u0000" }).split("\u0000");
   const sep = joinList(["", ""]);

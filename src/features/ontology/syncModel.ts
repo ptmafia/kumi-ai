@@ -116,7 +116,8 @@ export function syncActions(v: SyncView, canManage: boolean): { primary: SyncAct
     return { primary, more: ["stop"] };
   }
   if (v.status === "paused") return { primary: v.pausedReason === "quota" ? "plan" : "resume", more: v.pausedReason === "quota" ? ["resume", "stop"] : ["stop"] };
-  return { primary: null, more: v.status === "ready" && !v.updating ? ["refresh", "pause", "stop"] : ["pause", "stop"] };
+  // 正在更新时「立即更新」留在原位、变成禁用的「更新中…」（复评 N2：换走后鼠标下面成了「暂停」、键盘焦点丢失）
+  return { primary: null, more: v.status === "ready" ? ["refresh", "pause", "stop"] : ["pause", "stop"] };
 }
 
 export const SYNC_ACTION_LABEL: Record<SyncAction, string> = {
@@ -130,7 +131,7 @@ export const SYNC_ACTION_LABEL: Record<SyncAction, string> = {
 };
 
 /** 「恢复」与「重试」：暂停的写恢复，出错的写重试 */
-export const actionLabel = (a: SyncAction, v: SyncView) => (a === "resume" && v.status === "paused" ? t("automations::恢复") : t(SYNC_ACTION_LABEL[a]));
+export const actionLabel = (a: SyncAction, v: SyncView) => (a === "resume" && v.status === "paused" ? t("automations::恢复") : a === "refresh" && v.updating ? t("更新中…") : t(SYNC_ACTION_LABEL[a]));
 
 /** 本体页「管理」里那一行的现状：没有同步的类型时 null（不显示这一行） */
 export function syncRowStatus(views: SyncView[] | null): { text: string; warn: boolean } | null {
@@ -149,36 +150,44 @@ export const syncUserText = (v: SyncView): string => (v.syncUser?.me ? t("用你
 
 // ---------------------------------------------------------------- 对话里的回填状态条
 
-/** 这一轮里确认过的同步、那一步结束时还没同步完（回填中、出错、暂停）的类型（sync_data 的结果）；没有时 [] */
-export function syncFollowTypes(steps: readonly { toolName: string; status: string; result?: string }[]): string[] {
+/** 这一轮里确认过的同步：那一步结束时还没同步完（回填中、出错、暂停）的类型，和这一组的编号（= 那一步的调用编号）；没有时 null */
+export function syncFollowTypes(steps: readonly { id: string; toolName: string; status: string; result?: string }[]): { types: string[]; group: string } | null {
   const s = [...steps].reverse().find((x) => x.toolName === "sync_data" && x.status === "done" && x.result);
-  if (!s) return [];
+  if (!s) return null;
   try {
     const r = JSON.parse(s.result!) as { status?: string; types?: { type?: unknown }[] };
     // 那一步结束时还在回填、或已经出错 / 暂停：挂状态条（出错时写原因）；已同步完的不挂
-    if (r.status === "ready" || !r.status) return [];
-    return (r.types ?? []).map((x) => String(x.type ?? "")).filter(Boolean);
+    if (r.status === "ready" || !r.status) return null;
+    const types = (r.types ?? []).map((x) => String(x.type ?? "")).filter(Boolean);
+    return types.length ? { types, group: s.id } : null;
   } catch {
-    return [];
+    return null;
   }
 }
 
 export type FollowState = { phase: "filling" | "error" | "paused"; tone: "info" | "warn"; text: string };
 
 /**
- * 回答下面那条回填状态：回填中写进度与预计（天数取平均，预计取最慢的一类）；有一类出错 / 暂停时提醒色写原因，
- * 说明修好 / 恢复后会在这里接着回答（复评 C1：不能无声消失、看起来像回填完了）；都回填完、或停止并删除了时 null（不显示）。
+ * 回答下面那条回填状态：回填中写进度与预计（天数取平均，预计取最慢的一类）；有一类出错 / 暂停时提醒色写原因（复评 C1：不能无声消失）。
+ * 只在这一轮的问题还在等回填完接着回答（SyncView.pending 里有这一组）时才说「会在这里接着回答」；没有在等的问题时只说「修好后会自动接着同步」，
+ * 而且只看第一次回填还没完的类型——早就回填完、之后才出错的旧对话不再冒出来（复评 N1）。都回填完、或停止并删除了时 null（不显示）。
  */
-export function syncFollowText(views: SyncView[], types: string[]): FollowState | null {
-  const mine = views.filter((v) => types.includes(v.type));
-  const broken = mine.filter((v) => v.status === "error");
+export function syncFollowText(views: SyncView[], follow: { types: string[]; group?: string }): FollowState | null {
+  const mine = views.filter((v) => follow.types.includes(v.type));
+  const waiting = !!follow.group && mine.some((v) => v.pending?.includes(follow.group!));
+  const relevant = waiting ? mine : mine.filter((v) => v.status === "backfilling" || v.progress.done < v.progress.total);
+  const broken = relevant.filter((v) => v.status === "error");
   if (broken.length) {
     const why = broken[0].error ? t(broken[0].error.message, broken[0].error.params) : t("同步出错了");
-    return { phase: "error", tone: "warn", text: t("{types}同步出错：{reason} · 修好后会在这里接着回答", { types: joinList(broken.map((v) => v.title)), reason: why }) };
+    const types = joinList(broken.map((v) => v.title));
+    return { phase: "error", tone: "warn", text: waiting ? t("{types}同步出错：{reason} · 修好后会在这里接着回答", { types, reason: why }) : t("{types}同步出错：{reason} · 修好后会自动接着同步", { types, reason: why }) };
   }
-  const paused = mine.filter((v) => v.status === "paused");
-  if (paused.length) return { phase: "paused", tone: "warn", text: t("{types}同步已暂停 · 恢复后会在这里接着回答", { types: joinList(paused.map((v) => v.title)) }) };
-  const filling = mine.filter((v) => v.status === "backfilling");
+  const paused = relevant.filter((v) => v.status === "paused");
+  if (paused.length) {
+    const types = joinList(paused.map((v) => v.title));
+    return { phase: "paused", tone: "warn", text: waiting ? t("{types}同步已暂停 · 恢复后会在这里接着回答", { types }) : t("{types}同步已暂停 · 恢复后接着同步", { types }) };
+  }
+  const filling = relevant.filter((v) => v.status === "backfilling");
   if (!filling.length) return null;
   const done = Math.round(filling.reduce((n, v) => n + v.progress.done, 0) / filling.length);
   const total = Math.max(...filling.map((v) => v.progress.total));
@@ -187,9 +196,9 @@ export function syncFollowText(views: SyncView[], types: string[]): FollowState 
   return { phase: "filling", tone: "info", text: t("{types}回填中 · 已回填 {done} / {total} 天{eta}", { types: joinList(filling.map((v) => v.title)), done, total, eta }) };
 }
 
-/** 读屏播报（复评 I7）：只在开始回填、出错 / 暂停、回填完时说一句，天数变化不播 */
-export function followAnnouncement(s: FollowState | null, titles: string[]): string {
-  if (!s) return t("{types}回填完了，Kumi 会接着回答", { types: joinList(titles) });
+/** 读屏播报（复评 I7）：只在开始回填、出错 / 暂停、回填完时说一句，天数变化不播；asked：这一轮的问题会接着回答 */
+export function followAnnouncement(s: FollowState | null, titles: string[], asked: boolean): string {
+  if (!s) return asked ? t("{types}回填完了，Kumi 会接着回答", { types: joinList(titles) }) : t("{types}回填完了，可以接着问了", { types: joinList(titles) });
   if (s.phase === "filling") return t("正在回填{types}", { types: joinList(titles) });
   return s.text;
 }

@@ -692,7 +692,7 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
         </Fragment>
       ))}
       {/* 这一轮确认过同步、还在回填：回答下面挂一条回填状态（S 按需同步），回填完自己消失 */}
-      {!t.running && syncFollow.length > 0 && <SyncFollowLine types={syncFollow} />}
+      {!t.running && syncFollow && <SyncFollowLine types={syncFollow.types} group={syncFollow.group} />}
       {/* 卡片刚出来、下一段还没开始：在想下一步写在卡片下面（不回到上面那段里） */}
       {layout.pending && v.activity && (v.activity.kind === "think" || v.activity.kind === "reason" || v.activity.kind === "prepare") && <WorkThinking activity={v.activity} />}
       {!layout.body.some((i) => i.id === "last-run-notice") && guardLines}

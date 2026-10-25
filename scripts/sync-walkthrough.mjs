@@ -476,6 +476,7 @@ try {
   await page.locator('[data-sync-item="order"] [data-sync-action="refresh"]').click();
   await page.waitForTimeout(400);
   check(/正在更新/.test(await page.locator('[data-sync-item="order"]').innerText()), "点「立即更新」后马上显示「正在更新」");
+  check(await page.locator('[data-sync-item="order"] [data-sync-action="refresh"]').evaluate((el) => el.disabled && /更新中/.test(el.textContent)), "「立即更新」留在原位、变成禁用的「更新中…」");
   await shots("10-drawer-updating-zh", "[data-sync-drawer]");
   await poll("订单更新出错", async () => (await syncs()).some((v) => v.type === "order" && v.status === "error"), 120000);
   await page.waitForTimeout(5500);
@@ -516,7 +517,7 @@ try {
   await page.goto(base + "/#/ontology/core?open=sync");
   await page.locator("[data-sync-drawer]").waitFor({ timeout: 30000 });
   await page.waitForTimeout(800);
-  check(/同步由所有者或编辑者管理，你可以看状态/.test(await page.locator("[data-sync-drawer]").innerText()) && (await page.locator("[data-sync-action]").count()) === 0, "成员：只能看状态，没有按钮");
+  check(/要同步新的数据，请所有者或编辑者在对话里跟 Kumi 说一句/.test(await page.locator("[data-sync-drawer]").innerText()) && (await page.locator("[data-sync-action]").count()) === 0, "成员：只能看状态，没有按钮，说明请所有者或编辑者同步");
   await shots("13-drawer-member-zh", "[data-sync-drawer]");
 } catch (e) {
   errors.push(`走查中断：${e instanceof Error ? e.stack : e}`);

@@ -53,7 +53,6 @@ const dict: Record<string, string> = {
   "停止同步「{type}」？": "Stop syncing \"{type}\"?",
   "同步": "Sync",
   "同步到 Kumi 的数据": "Data synced to Kumi",
-  "同步由所有者或编辑者管理，你可以看状态。": "Syncing is managed by owners and editors; you can see the status.",
   "需要历史、归因或跨平台对比的问题读这里的数据，其余问题照旧实时取数。要同步新的数据，在对话里跟 Kumi 说一句。": "Questions that need history, attribution or cross-platform comparisons use this data; everything else is still fetched live. To sync more data, just tell Kumi in a conversation.",
   "要算「{metric}」，需要先把下面的数据同步到 Kumi。": "To calculate \"{metric}\", the data below needs to be synced to Kumi first.",
   "已停止同步并删除": "Syncing stopped and data deleted",
@@ -73,7 +72,7 @@ const dict: Record<string, string> = {
   "本体对象数到了套餐上限，同步已暂停；已同步的数据照常能算": "Your plan's ontology object limit has been reached, so syncing is paused; data already synced can still be used",
   "已同步的数据照常能算，不再更新": "Synced data can still be used but isn't being updated",
   "同步出错了": "Syncing failed",
-  "数据截至 {time} · 下次更新 {next}": "Data as of {time} · next update {next}",
+  "数据截至 {time} · 下次更新 {next}": "Data as of {time} · Next update {next}",
   "数据截至 {time}": "Data as of {time}",
   "{from} 至 {to} · {rows}": "{from} to {to} · {rows}",
   "{n} 类数据 · {k} 类要处理": "{n} kinds of data · {k} need attention",
@@ -153,5 +152,9 @@ const dict: Record<string, string> = {
   "用{name}的连接": "uses {name}'s connection",
   "按估算会超过套餐存储额度：到上限时同步会暂停，已同步的照常能算。可以点「不，改成…」说从几个月前开始回填，或升级套餐": "By this estimate it will exceed your plan's storage: sync pauses at the limit, and what's already synced can still be used. Click \"No, change it to…\" to say how many months back to start, or upgrade your plan",
   "需要历史、归因或跨平台对比的问题读这里的数据，其余问题照旧实时取数。要同步新的数据，请所有者或编辑者在对话里跟 Kumi 说一句。": "Questions that need history, attribution or cross-platform comparison read this data; everything else is still fetched live. To sync new data, ask an Owner or Editor to tell Kumi in a conversation.",
+  "{types}同步出错：{reason} · 修好后会自动接着同步": "Syncing {types} failed: {reason} · sync resumes on its own once fixed",
+  "{types}同步已暂停 · 恢复后接着同步": "Syncing {types} is paused · it continues once resumed",
+  "{types}回填完了，可以接着问了": "{types} finished backfilling; you can ask now",
+  "更新中…": "Updating…",
 };
 export default dict;

@@ -87,7 +87,6 @@ test("每种状态：标签、色调、一句话、按钮（成员没有按钮�
   const updating = view({ updating: true });
   assert.deepEqual([syncState(updating).label, syncState(updating).tone], ["正在更新", "info"]);
   assert.match(syncState(updating).detail, /^正在取最新的数据 · 数据截至 /);
-  assert.deepEqual(syncActions(updating, true), { primary: null, more: ["pause", "stop"] });
   const err = view({ status: "error", error: { code: "not_connected", message: "{platform} 的连接失效或还没连接（同步用的是 {name} 的连接）", params: { platform: "Shopify", name: "Aki" }, next: { kind: "connect", connectUrl: "#/connections/integrations?id=x" } } });
   assert.deepEqual([syncState(err).label, syncState(err).tone, syncState(err).detail], ["出错", "err", "Shopify 的连接失效或还没连接（同步用的是 Aki 的连接）。重新连好后会自动接着同步"]);
   // 连接失效：主按钮去连接；连好以后要能「重试」接着同步
@@ -245,29 +244,49 @@ test("对话里的回填状态条：这一轮确认过同步、还在回填时�
     { id: "m", toolName: "compute_metric", status: "error", result: "x", children: [] },
     { id: "s", toolName: "sync_data", status: "done", result, children: [] },
   ] as any[];
-  assert.deepEqual(syncFollowTypes(steps), ["order", "ad_spend_daily"]);
-  assert.deepEqual(syncFollowTypes([{ ...steps[1], result: JSON.stringify({ status: "ready", types: [{ type: "order" }] }) }] as any[]), [], "这一步里已经同步完：不挂");
-  assert.deepEqual(syncFollowTypes([{ ...steps[1], result: JSON.stringify({ status: "error", types: [{ type: "order" }] }) }] as any[]), ["order"], "这一步结束时已经出错：照样挂（写原因）");
-  const views = [view({ type: "order", status: "backfilling", progress: { done: 80, total: 366 }, etaSeconds: 30 }), view({ type: "ad_spend_daily", title: "每日广告花费", status: "backfilling", progress: { done: 120, total: 366 }, etaSeconds: 200 }), view({ type: "customer", title: "客户", status: "backfilling" })];
-  assert.deepEqual(syncFollowText(views, ["order", "ad_spend_daily"]), { phase: "filling", tone: "info", text: "订单、每日广告花费回填中 · 已回填 100 / 366 天 · 预计还要约 3 分钟" });
-  assert.equal(syncFollowText([view({ type: "order" }), view({ type: "ad_spend_daily" })], ["order", "ad_spend_daily"]), null, "都回填完：不显示");
+  // 那一步的编号就是等回答的问题那一组（server/ontology/sync-tools.ts 用调用编号当 group）
+  assert.deepEqual(syncFollowTypes(steps), { types: ["order", "ad_spend_daily"], group: "s" });
+  assert.equal(syncFollowTypes([{ ...steps[1], result: JSON.stringify({ status: "ready", types: [{ type: "order" }] }) }] as any[]), null, "这一步里已经同步完：不挂");
+  assert.deepEqual(syncFollowTypes([{ ...steps[1], result: JSON.stringify({ status: "error", types: [{ type: "order" }] }) }] as any[])?.types, ["order"], "这一步结束时已经出错：照样挂（写原因）");
+  const f = { types: ["order", "ad_spend_daily"], group: "s" };
+  const pend = { pending: ["s"] };
+  const views = [view({ type: "order", status: "backfilling", progress: { done: 80, total: 366 }, etaSeconds: 30, ...pend }), view({ type: "ad_spend_daily", title: "每日广告花费", status: "backfilling", progress: { done: 120, total: 366 }, etaSeconds: 200, ...pend }), view({ type: "customer", title: "客户", status: "backfilling" })];
+  assert.deepEqual(syncFollowText(views, f), { phase: "filling", tone: "info", text: "订单、每日广告花费回填中 · 已回填 100 / 366 天 · 预计还要约 3 分钟" });
+  assert.equal(syncFollowText([view({ type: "order" }), view({ type: "ad_spend_daily" })], f), null, "都回填完：不显示");
   // 复评 C1：回填途中出错 / 暂停时不能无声消失（看起来像回填完了）
-  const err = syncFollowText([view({ type: "order", status: "error", error: { code: "not_connected", message: "{platform} 的连接失效或还没连接（同步用的是你的连接）", params: { platform: "Shopify" } } }), view({ type: "ad_spend_daily", status: "backfilling" })], ["order", "ad_spend_daily"]);
+  const errView = (o: Partial<SyncView> = {}) => view({ type: "order", status: "error", progress: { done: 80, total: 366 }, error: { code: "not_connected", message: "{platform} 的连接失效或还没连接（同步用的是你的连接）", params: { platform: "Shopify" } }, ...o });
+  const err = syncFollowText([errView(pend), view({ type: "ad_spend_daily", status: "backfilling", ...pend })], f);
   assert.equal(err?.phase, "error");
   assert.equal(err?.tone, "warn");
   assert.match(err!.text, /^订单同步出错：Shopify 的连接失效或还没连接（同步用的是你的连接） · 修好后会在这里接着回答$/);
-  const paused = syncFollowText([view({ type: "order", status: "paused", pausedReason: "user", paused: { by: "林夏", at: 0 } })], ["order"]);
+  const paused = syncFollowText([view({ type: "order", status: "paused", progress: { done: 80, total: 366 }, pausedReason: "user", paused: { by: "林夏", at: 0 }, ...pend })], { types: ["order"], group: "s" });
   assert.equal(paused?.phase, "paused");
   assert.match(paused!.text, /^订单同步已暂停 · 恢复后会在这里接着回答$/);
-  assert.equal(syncFollowText([], ["order"]), null, "停止并删除了：不显示");
+  assert.equal(syncFollowText([], { types: ["order"], group: "s" }), null, "停止并删除了：不显示");
+  // 复评 N1：只在真的还会接着回答时才这么说
+  assert.equal(syncFollowText([errView({ progress: { done: 366, total: 366 } })], { types: ["order"], group: "s" }), null, "那个问题已经接着回答过了（回填完、不在 pending 里），之后才出错：不挂");
+  assert.equal(syncFollowText([errView({ progress: { done: 366, total: 366 }, pending: ["s"] })], { types: ["order"], group: "s" })?.phase, "error", "还在等的问题：照常挂");
+  const noAsk = syncFollowText([errView()], { types: ["order"] });
+  assert.match(noAsk!.text, /^订单同步出错：.+ · 修好后会自动接着同步$/, "没有在等的问题：不许诺接着回答");
+  assert.equal(syncFollowText([errView({ progress: { done: 366, total: 366 } })], { types: ["order"] }), null, "早就回填完、之后才出错的旧对话：不挂");
 });
 
 
 test("回填状态条：看得见的文字不进读屏播报（每 5 秒变一次），读屏只在开始、出错、完成时播一句", async () => {
   const { followAnnouncement } = await import("../src/features/ontology/syncModel.ts");
-  assert.equal(followAnnouncement({ phase: "filling", tone: "info", text: "x" }, ["订单"]), "正在回填订单");
-  assert.equal(followAnnouncement({ phase: "error", tone: "warn", text: "订单同步出错：y" }, ["订单"]), "订单同步出错：y");
-  assert.equal(followAnnouncement(null, ["订单"]), "订单回填完了，Kumi 会接着回答");
+  assert.equal(followAnnouncement({ phase: "filling", tone: "info", text: "x" }, ["订单"], true), "正在回填订单");
+  assert.equal(followAnnouncement({ phase: "error", tone: "warn", text: "订单同步出错：y" }, ["订单"], true), "订单同步出错：y");
+  assert.equal(followAnnouncement(null, ["订单"], true), "订单回填完了，Kumi 会接着回答");
+  assert.equal(followAnnouncement(null, ["订单"], false), "订单回填完了，可以接着问了");
+});
+
+test("点「立即更新」后按钮不换走：原位置变成禁用的「更新中…」，焦点和位置都不变（复评 N2）", async () => {
+  const updating = view({ updating: true });
+  assert.deepEqual(syncActions(updating, true), { primary: null, more: ["refresh", "pause", "stop"] });
+  assert.equal(actionLabel("refresh", updating), "更新中…");
+  const { SyncItem } = await import("../src/features/ontology/SyncDrawer.tsx");
+  const html = renderToStaticMarkup(h(SyncItem, { v: updating, canManage: true, onChanged: () => {} }));
+  assert.match(html, /<button[^>]*disabled=""[^>]*data-sync-action="refresh"[^>]*>更新中…<\/button>|<button[^>]*data-sync-action="refresh"[^>]*disabled=""[^>]*>更新中…<\/button>/);
 });
 
 test("抽屉列表顺序固定：按类型名，不随更新时间跳位置", async () => {

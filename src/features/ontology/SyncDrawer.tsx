@@ -88,7 +88,6 @@ export function SyncDrawer({ ontologyName, onClose }: { ontologyName: string; on
         {error && <LoadFailed message={error} onRetry={() => void load()} />}
         {!data && !error && <Skeleton className="h-24 w-full" />}
         {data && !data.syncs.length && <p className="m-0 text-ui text-ink-3">{t("还没有同步到 Kumi 的数据。问到要先同步才能算的问题时，Kumi 会在对话里请你确认。")}</p>}
-        {data && !data.canManage && data.syncs.length > 0 && <p className="m-0 text-caption text-ink-3">{t("同步由所有者或编辑者管理，你可以看状态。")}</p>}
         {data && data.syncs.length > 0 && (
           <ul className="m-0 flex list-none flex-col gap-2 p-0">
             {sortSyncViews(data.syncs).map((v) => (
@@ -153,7 +152,7 @@ export function SyncItem({ v, canManage, onChanged }: { v: SyncView; canManage: 
             </Button>
           )}
           {acts.more.map((a) => (
-            <Button key={a} size="sm" variant={a === "stop" ? "ghost" : "secondary"} className={a === "stop" ? "text-err-fg" : undefined} disabled={busy} onClick={() => void run(a)} data-sync-action={a}>
+            <Button key={a} size="sm" variant={a === "stop" ? "ghost" : "secondary"} className={a === "stop" ? "text-err-fg" : undefined} disabled={busy || (a === "refresh" && !!v.updating)} onClick={() => void run(a)} data-sync-action={a}>
               {actionLabel(a, v)}
             </Button>
           ))}

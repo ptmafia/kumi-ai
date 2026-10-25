@@ -173,7 +173,8 @@ export async function compileSyncTools(tc: ToolContext, kit: OntologyToolKit): P
         const p = await planSync(t, a, { estimate: false });
         const ctx = asUser(t.ctx);
         // 这一步等回填的这段时间里回填完了，就由这一步自己接着答（不再另外在对话里接着回答一次）
-        const group = randomUUID();
+        // 这一组用这一步的调用编号：对话里那一轮的回填状态条按它认这个问题还在不在等（SyncView.pending）
+        const group = callId || randomUUID();
         const asked = !!a.question?.trim();
         let views = await startSync(ctx, { types: p.types.map((x) => x.name), since: p.since, question: asked ? { sessionId: t.sessionId, text: a.question!, group, waitingUntil: Date.now() + syncWaitMs() + 60_000 } : null });
         const { emit } = await import("../runtime.ts");

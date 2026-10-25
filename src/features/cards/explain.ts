@@ -283,10 +283,11 @@ export function narrowSources(sources: CardSourceInfo[]): CardSourceInfo[] {
  * 只动带 syncPartial 的出处；没有时原样返回。
  */
 export function supersededSources(sources: CardSourceInfo[]): CardSourceInfo[] {
-  if (!sources.some((s) => s.metric?.syncPartial)) return sources;
+  if (!sources.some((s) => s.metric?.syncPartial?.backfilling)) return sources;
   return sources.map((s) => {
     const sp = s.metric?.syncPartial;
-    if (!sp) return s;
+    // 只换回填中途的；同步窗口本来就晚于期间起点的那种（不会补全）照旧写清楚
+    if (!sp?.backfilling) return s;
     const { syncPartial: _done, ...metric } = s.metric!;
     return { ...s, metric: { ...metric, syncSuperseded: { from: sp.from, ...(sp.to ? { to: sp.to } : {}) } } };
   });

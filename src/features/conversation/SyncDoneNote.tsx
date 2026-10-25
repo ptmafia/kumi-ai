@@ -9,7 +9,7 @@ import type { SyncDoneInfo } from "../../../shared/sync-done";
 export function SyncDoneNote({ info }: { info: SyncDoneInfo }) {
   return (
     <div role="note" data-sync-done className="flex justify-center">
-      <span className="inline-block max-w-full rounded-2xl text-center border border-border-soft bg-surface px-3 py-1 text-caption text-ink-3">
+      <span className="inline-block max-w-full rounded-xl text-center text-balance border border-border-soft bg-surface px-3 py-1 text-caption text-ink-3">
         {/* 图标跟着第一行文字走（窄屏换行时不单独占一行） */}
         <span className="break-words">
           <DatabaseZap aria-hidden className="mr-1.5 inline size-3.5 align-[-2px]" />

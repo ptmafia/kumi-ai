@@ -4,6 +4,7 @@ import templates from "./ontology-templates.ts";
 import context from "./ontology-context.ts";
 import signals from "./ontology-signals.ts";
 import ptengine from "./ontology-ptengine.ts";
+import sync from "./ontology-sync.ts";
 
 const dict: Record<string, string> = {
   // M2-8：营销起步模板与一键起步（单独一个文件，减少并行追加的冲突）
@@ -14,6 +15,8 @@ const dict: Record<string, string> = {
   ...context,
   // 外部信号与背景信息（单独一个文件）
   ...signals,
+  // 按需同步与存储（S，单独一个文件）
+  ...sync,
   // ── P1 E1：改进建议（依据句子、处理结果、同义词、记下要改进的地方） ──
   "记下了「{term}」，之后用来改进本体": "「{term}」を記録しました（あとでオントロジーの改善に使います）",
   "记下本体要改进的地方": "オントロジーの改善点をメモ",

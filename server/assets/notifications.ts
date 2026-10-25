@@ -18,7 +18,7 @@ import { log } from "../log";
 /** automation：按时间的自动化运行完了（或没跑成、错过了）；automation_paused：按时间的自动化暂停了；automation_takeover：别人接管 / 删除了你建的自动化（data.deleted）（server/automations/service.ts） */
 /** billing：套餐与账单的提醒（计费计划 §A.6），data.event 见 BillingNotificationEvent，点了去「套餐与账单」 */
 /** run_as_changed：别人改了你的自动化 / 自动规则要做的事（或工作空间所有者确认后立刻运行），之后以对方的身份运行（data.ruleId 有值是自动规则，assetId 是本体；否则 assetId 是自动化） */
-export type NotificationKind = "share" | "transfer" | "handover" | "role" | "setup_request" | "approval_pending" | "question_pending" | "review_requested" | "review_responded" | "review_closed" | "ontology_auto_apply" | "ontology_rule" | "ontology_rule_paused" | "automation" | "automation_paused" | "automation_takeover" | "run_as_changed" | "billing" | "integration_copied" | "provider_copied";
+export type NotificationKind = "share" | "transfer" | "handover" | "role" | "setup_request" | "approval_pending" | "question_pending" | "review_requested" | "review_responded" | "review_closed" | "ontology_auto_apply" | "ontology_rule" | "ontology_rule_paused" | "automation" | "automation_paused" | "automation_takeover" | "run_as_changed" | "billing" | "integration_copied" | "provider_copied" | "ontology_sync";
 /** billing 通知的 data.event（计费计划 §A.6；各任务发的时候用这里的值） */
 export type BillingNotificationEvent =
   | "credits_80" | "credits_100" | "credits_out" | "trial_ending" | "trial_ended" | "payment_failed" | "renewal_due"

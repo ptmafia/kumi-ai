@@ -26,6 +26,7 @@ const sep = () => t("ui::；");
 function changeText(c: UiChangeNote["changes"][number], labels: Record<string, string>): string {
   const name = itemLabel(c.id, labels);
   if (c.area === "sidebar") return c.mark === "added" ? t("ui::侧栏加「{name}」", { name }) : c.mark === "moved" ? t("ui::侧栏调了「{name}」的位置", { name }) : t("ui::侧栏去掉「{name}」", { name });
+  if (c.area === "home") return c.mark === "added" ? t("ui::首页放上「{name}」", { name }) : c.mark === "moved" ? t("ui::首页调了看板「{name}」的位置", { name }) : t("ui::首页拿掉「{name}」", { name });
   return c.mark === "added" ? t("ui::首页显示「{name}」", { name }) : c.mark === "moved" ? t("ui::首页调了「{name}」的位置", { name }) : t("ui::首页去掉「{name}」", { name });
 }
 

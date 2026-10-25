@@ -113,5 +113,18 @@ const dict: Record<string, string> = {
   "ui::显示板块": "Show section",
   "ui::人必须看到的卡点，只能调顺序": "A checkpoint you must see; you can only reorder it",
   "ui::侧栏最多 {n} 个": "Up to {n} in the sidebar",
+  "ui::首页的看板": "Dashboards on Home",
+  "ui::放在首页「今天」下面、每天打开就能看的应用，最多 {n} 个。也可以在应用的 ⋯ 菜单里「放到首页」。": "Apps shown under Today on Home, ready every time you open Kumi. Up to {n}. You can also choose \"Add to Home\" from an app's ⋯ menu.",
+  "ui::首页还没有放看板": "No dashboards on Home yet",
+  "ui::放一个看板": "Add a dashboard",
+  "ui::首页最多 {n} 个看板": "Up to {n} dashboards on Home",
+  "ui::首页放上「{name}」": "Added \"{name}\" to Home",
+  "ui::首页调了看板「{name}」的位置": "Moved dashboard \"{name}\" on Home",
+  "ui::首页拿掉「{name}」": "Removed \"{name}\" from Home",
+  "ui::现在 · 首页的看板": "Now · Dashboards on Home",
+  "ui::改后 · 首页的看板": "After · Dashboards on Home",
+  "ui::（没有看板）": "(No dashboards)",
+  "首页最多放 2 个看板，先拿掉一个": "Home holds up to 2 dashboards. Remove one first.",
+  "不是应用：{ref}": "Not an app: {ref}",
 };
 export default dict;

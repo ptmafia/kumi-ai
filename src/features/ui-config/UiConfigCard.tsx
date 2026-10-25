@@ -31,7 +31,18 @@ function Row({ id, mark, labels }: { id: string; mark: UiDiffMark; labels: Recor
 
 /** 一区的「现在 / 改后」一栏 */
 function Pane({ area, side, rows, labels }: { area: UiArea; side: "before" | "after"; rows: UiAreaDiff["before"]; labels: Record<string, string> }) {
-  const title = side === "before" ? (area === "sidebar" ? t("ui::现在 · 侧栏") : t("ui::现在 · 首页「今天」")) : area === "sidebar" ? t("ui::改后 · 侧栏") : t("ui::改后 · 首页「今天」");
+  const title =
+    area === "home"
+      ? side === "before"
+        ? t("ui::现在 · 首页的看板")
+        : t("ui::改后 · 首页的看板")
+      : side === "before"
+        ? area === "sidebar"
+          ? t("ui::现在 · 侧栏")
+          : t("ui::现在 · 首页「今天」")
+        : area === "sidebar"
+          ? t("ui::改后 · 侧栏")
+          : t("ui::改后 · 首页「今天」");
   return (
     <figure data-ui-pane={`${area}-${side}`} className="m-0 flex min-w-0 flex-col gap-1 rounded-md border border-border-soft bg-surface-2 p-2">
       <figcaption className="px-2 text-micro font-medium text-ink-3">{title}</figcaption>
@@ -46,6 +57,7 @@ function Pane({ area, side, rows, labels }: { area: UiArea; side: "before" | "af
           <Row key={r.id} id={r.id} mark={r.mark} labels={labels} />
         ))}
         {area === "today" && rows.length === 0 && <li className="px-2 py-0.5 text-caption text-ink-3">{t("ui::（不显示「今天」）")}</li>}
+        {area === "home" && rows.length === 0 && <li className="px-2 py-0.5 text-caption text-ink-3">{t("ui::（没有看板）")}</li>}
         {area === "sidebar" && (
           <>
             <Fixed>{t("ui::会话…")}</Fixed>
@@ -69,7 +81,7 @@ function scopeLine(d: UiConfigCardData): string {
  */
 export function UiConfigCardView({ data }: { data: UiConfigCardData }) {
   const diff = diffUiConfig(data.before, data.after);
-  const areas = (["sidebar", "today"] as const).filter((a) => diff[a].changed);
+  const areas = (["sidebar", "today", "home"] as const).filter((a) => diff[a].changed);
   const marks = new Set(areas.flatMap((a) => [...diff[a].before, ...diff[a].after].map((r) => r.mark)).filter((m) => m !== "same")) as Set<Exclude<UiDiffMark, "same">>;
   return (
     <div data-ui-config-card className="@container/uicard flex min-w-0 flex-col gap-2.5">
@@ -104,7 +116,7 @@ export function UiConfigCardView({ data }: { data: UiConfigCardData }) {
 /** 资产页、「用这份界面」用的同一套对比（两份完整配置） */
 export function UiConfigCompare({ before, after, labels, beforeTitle, afterTitle }: { before: UiConfig; after: UiConfig; labels: Record<string, string>; beforeTitle?: string; afterTitle?: string }) {
   const diff = diffUiConfig(before, after);
-  const areas = (["sidebar", "today"] as const).filter((a) => diff[a].changed);
+  const areas = (["sidebar", "today", "home"] as const).filter((a) => diff[a].changed);
   if (!areas.length) return <p className="m-0 text-caption text-ink-3">{t("ui::和现在一样，没有变化")}</p>;
   return (
     <div className="@container/uicard flex min-w-0 flex-col gap-2">

@@ -1,23 +1,46 @@
 ---
-title: What's new
-description: New things you can do in Kumi, newest first. Each entry says "You can now…" and links to the related article.
+title: Changelog
+description: New things Kumi can do, newest first. Each entry marks which kind of asset it involves, says "You can now…" and links to the related articles.
 type: reference
 audience: both
-verified: 2026-10-24
+philosophy: [everything-is-an-asset]
+verified: 2026-10-25@fff2ba85
 ---
+
+This page records new things Kumi can do, newest first. Each entry starts by marking which kind of [asset](/en/philosophy/everything-is-an-asset/) it involves (conversations and answers, pages and data tables, ontology, automations, connections, apps, skills, or agents / memory / layout) so you can read only what matters to you. Then it says what you can do now and where to find the details. The "Recently updated" section on the Help Center home page shows the three newest entries.
+
+## 2026-10-25 · "See why" follows up with the same numbers as Home
+
+**Assets: automations and Home "Today".** When you click "See why" on a metric-anomaly item in Home "Today", the message sent to Kumi now carries the numbers from the alert: yesterday's value, the average of the previous 7 days, which days were compared and how much it changed. The follow-up and the alert use the same numbers and the same period, so Home won't say "down 16%" while the conversation calculates something else. See [No need to ask: proactive "Today" and automations](/en/philosophy/proactive/) and [Home "Today"](/en/today/today/).
+
+## 2026-10-25 · Campaign names no longer go missing when grouping by campaign
+
+**Assets: ontology.** When you ask for numbers grouped by campaign (for example "spend per campaign last month"), Kumi now gets every campaign's name even when there are more than 50 campaigns, so older campaigns no longer show up as IDs. When the platform can't return a name, Kumi uses the campaign name that comes with the spend data. See [Get it right, and be able to say how it was calculated](/en/philosophy/traceable-numbers/).
 
 ## 2026-10-24 · Get an answer the first time you open Kumi
 
-You can now connect a platform right in the "Get started with Kumi" conversation the first time you open Kumi, get your first answer from your own data on the spot, and hand the daily checks to Kumi. Invited teammates first see the team's definitions and three common questions. See [5 minutes: get your first answer](/en/start/first-answer/) and [Joined a team? Do these three things first](/en/start/invited/).
+**Assets: conversations and answers, connections, ontology.** The first time you open Kumi, you can now connect a platform right inside the "Get started with Kumi" conversation, get your first answer calculated from your own data on the spot, and decide whether to have what needs attention put in Home "Today" every morning. Colleagues who are invited in see the team's definitions and a few common questions first. See [5 minutes: from "Get started with Kumi" to your first answer](/en/start/first-answer/), [After you're invited to a team](/en/start/invited/) and [Answer first, build later](/en/philosophy/answer-first/).
 
-## 2026-10-24 · Change the sidebar and home "Today" in one sentence
+## 2026-10-24 · Change the sidebar and Home "Today" with one sentence
 
-You can now tell Kumi "I check automations every day, put them back in the sidebar; show what's waiting for me first on the home page". Confirm the before/after card and it takes effect immediately; undo it or restore the team default any time. Owners can maintain the team's default layout. See [Layout: team default and personal changes](/en/ui/ui-config/).
+**Assets: layout.** You can now tell Kumi "I check automations every day, put it back in the sidebar; show what's waiting for me first on Home." Confirm the before/after card and it takes effect immediately; you can undo at any time or restore the team default. Your layout is stored in the Library, where you can compare it, roll back to a version, or copy a colleague's with "Use this layout." Owners can maintain the team's default layout. In Home "Today", "Waiting on you" and "Connections to re-authorize" can be reordered but not removed. See [Your layout is an asset too: adjust the sidebar and "Today"](/en/ui/ui-config/).
 
-## 2026-10-24 · A cleaner sidebar: building tools live under "Workspace"
+## 2026-10-24 · A cleaner sidebar: build-related entries move into "Workspace"
 
-The sidebar now holds only what you use every day: new conversation, search, Waiting for you and your conversations. Ontology, Library, Automations, Connections and apps moved into the **Workspace** menu at the bottom of the sidebar. See [How Kumi works](/en/philosophy/everything-is-an-asset/).
+**Assets: layout.** The sidebar now holds only what you use every day: New conversation, Search, Waiting for you (only when something is waiting) and your conversation list. Ontology, Library, Automations, Connections, plus pinned apps and All apps, move into the "Workspace" menu at the bottom of the sidebar. ⌘K can also open apps by name. See [Getting around Kumi: the sidebar, the Workspace menu, ⌘K search and the account menu](/en/start/interface/).
 
-## 2026-10-24 · Help Center launch
+## 2026-10-24 · The Help Center launches
 
-You can now find how to use Kumi and the developer docs here, in Simplified Chinese, English and Japanese. Every page has a Markdown version, and the site index is at [/llms.txt](/llms.txt) for AI assistants.
+You can now look up how to use Kumi and read the developer docs here, in Simplified Chinese, English and Japanese. Every article has a Markdown version, and the site index is at [/llms.txt](/llms.txt) so AI assistants can read it. See [A help site agents can read](/en/dev/agent-readable/).
+
+## 2026-10-23 · Skills can bring their own keys
+
+**Assets: skills.** When a skill's scripts need to call external APIs such as exchange rates or shipping, authors can now declare the environment variables they need in `SKILL.md`. The values are filled in under "Environment variables" in the skill's details: the Owner fills in the ones shared across the workspace, and each person can also fill in their own. They're passed to the script only while that skill's script runs, and the first use asks you to confirm. If one is missing, a "Set value" button appears right under the answer. See [Use and upload skills, and fill in environment variables](/en/skills/use-skills/).
+
+## 2026-10-20 · When Kumi can read but not change, it tells you the missing step
+
+**Assets: connections.** When you ask Kumi to pause ads or change a budget and that platform is only connected with read access, the answer now always says ""Meta Ads" is read-only for now, so this can't be done yet: …" with a "Turn on write access" button next to it, so you don't have to hunt for the setting. See [Turn on write access: let Kumi pause ads and change budgets](/en/data/write-permissions/).
+
+## 2026-10-19 · "Take a look" in "Today" no longer recalculates
+
+**Assets: automations and Home "Today".** When you click "Take a look" on a goal-progress item in Home "Today", Kumi now answers with the same progress shown on Home instead of recalculating from scratch, so the numbers match Home and you don't have to wait as long. See [Home "Today"](/en/today/today/).

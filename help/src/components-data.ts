@@ -34,8 +34,16 @@ export const ASSET_KINDS = {
 } as const satisfies Record<string, UiKey>;
 export type AssetType = keyof typeof ASSET_KINDS;
 export const assetKindLabel = (type: string, lang: Lang) => (type in ASSET_KINDS ? ui(lang, ASSET_KINDS[type as AssetType]) : "");
-export const assetCardMd = (p: Props, lang: Lang) =>
-  `- **[${p.title}](${p.href})**（${assetKindLabel(p.type ?? "", lang)}）${p.desc ? `：${p.desc}` : ""}${p.say ? ` — ${ui(lang, "saySentence")}：「${p.say}」` : ""}`;
+// Markdown 里的标点随语言：英文用半角括号、冒号和直引号
+const PUNCT: Record<Lang, { open: string; close: string; colon: string; q: [string, string] }> = {
+  zh: { open: "（", close: "）", colon: "：", q: ["「", "」"] },
+  ja: { open: "（", close: "）", colon: "：", q: ["「", "」"] },
+  en: { open: " (", close: ")", colon: ": ", q: ['"', '"'] },
+};
+export const assetCardMd = (p: Props, lang: Lang) => {
+  const t = PUNCT[lang];
+  return `- **[${p.title}](${p.href})**${t.open}${assetKindLabel(p.type ?? "", lang)}${t.close}${p.desc ? `${t.colon}${p.desc}` : ""}${p.say ? ` — ${ui(lang, "saySentence")}${t.colon}${t.q[0]}${p.say}${t.q[1]}` : ""}`;
+};
 
 // ── 闭环图 ──
 export const LOOP: { key: UiKey; slug: string }[] = [
@@ -63,7 +71,7 @@ export const sectionMd = (slugs: string[], lang: Lang, docs: Map<string, any>) =
   slugs
     .map((s) => {
       const d = docs.get(`${lang}/${s}`) ?? docs.get(`zh/${s}`);
-      return d ? `- [${d.data.title}](/${lang}/${s}/)${d.data.description ? `：${d.data.description}` : ""}` : "";
+      return d ? `- [${d.data.title}](/${lang}/${s}/)${d.data.description ? `${PUNCT[lang].colon}${d.data.description}` : ""}` : "";
     })
     .filter(Boolean)
     .join("\n");

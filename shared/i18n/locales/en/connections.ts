@@ -593,10 +593,7 @@ const dict: Record<string, string> = {
   "打开系统用户设置": "Open system user settings",
   "Meta 官方说明": "Meta's guide",
   "在 Google Cloud Console 新建（或选）一个项目，在「API 和服务 → 库」里启用 Google Ads API。": "In Google Cloud Console, create (or pick) a project and enable the Google Ads API under APIs & Services → Library.",
-  "配置 OAuth 同意屏幕：只给公司内部用选「内部」；选「外部」时把要授权的 Google 账号加进测试用户。": "Set up the OAuth consent screen: choose Internal if only your company will use it; if you choose External, add the Google account you'll authorize with as a test user.",
   "「凭据 → 创建凭据 → OAuth 客户端 ID」，类型选「Web 应用」，把下面的回调地址粘贴进「已获授权的重定向 URI」，再把 Client ID 与 Client Secret 填到下面。": "Go to Credentials → Create credentials → OAuth client ID, choose Web application, paste the callback URL below into Authorized redirect URIs, then enter the Client ID and Client Secret below.",
-  "在 Google Ads 经理账号的「工具 → API 中心」复制 developer token，填到下面「额外请求头」的 developer-token。只有测试权限时只能读测试账号，要申请基本权限。": "In your Google Ads manager account, go to Tools → API Center, copy the developer token, and enter it as developer-token under Extra headers below. A token with only test access can read test accounts only — apply for Basic access.",
-  "点「授权」，用能看到广告账户的 Google 账号登录。经理账号代管时，再在「额外请求头」的 login-customer-id 填经理账号编号。": "Click Authorize and sign in with a Google account that can see the ad accounts. If they're managed through a manager account, also enter the manager account's ID as login-customer-id under Extra headers.",
   "启用 Google Ads API": "Enable the Google Ads API",
   "developer token 说明": "About developer tokens",
   "在 Google Cloud Console 新建（或选）一个项目，在「API 和服务 → 库」里启用 Google Analytics Data API。": "In Google Cloud Console, create (or pick) a project and enable the Google Analytics Data API under APIs & Services → Library.",
@@ -610,5 +607,12 @@ const dict: Record<string, string> = {
   "Shopify 官方说明": "Shopify's guide",
   "按上面「在 {platform} 上要做的事」做完，平台会给出 Client ID 和 Client Secret，填到第 {n} 步。不需要回调地址。": "Follow “What to do in {platform}” above. The platform then gives you a Client ID and Client Secret — enter them in step {n}. No callback URL is needed.",
   "按上面「在 {platform} 上要做的事」做；要复制的回调地址和权限在下面。完成后把 Client ID 和 Client Secret 填到第 2 步。": "Follow “What to do in {platform}” above — the callback URL and scopes to copy are below. Then enter the Client ID and Client Secret in step 2.",
+  "配置 OAuth 同意屏幕：公司用 Google Workspace 时选「内部」；否则选「外部」，并把发布状态改成「正式版」——停在「测试」时授权 7 天后就会失效。只读权限不用等 Google 审核，授权时提示「应用未经验证」点「继续」即可。": "Set up the OAuth consent screen: choose Internal if your company uses Google Workspace; otherwise choose External and set the publishing status to In production — while it stays in Testing, the authorization expires after 7 days. Read-only access doesn't need Google's review: if the consent screen says the app isn't verified, click Continue.",
+  "点「授权」，用能看到广告账户的 Google 账号登录。": "Click Authorize and sign in with a Google account that can see the ad accounts.",
+  "在 Google Ads 经理账号的「工具 → API 中心」复制 developer token，填到下面「额外请求头」的 developer-token；经理账号代管广告账户时，login-customer-id 填经理账号编号。只有测试权限的 token 只能读测试账号，要申请基本权限。": "In your Google Ads manager account, go to Tools → API Center, copy the developer token, and enter it as developer-token under Extra headers below; if a manager account manages the ad accounts, enter its ID as login-customer-id. A token with only test access can read test accounts only — apply for Basic access.",
+  "需要：Meta Business Suite 的管理员权限。大约 5 分钟。": "You'll need: admin access to Meta Business Suite. About 5 minutes.",
+  "需要：一个 Google Cloud 项目，和一个 Google Ads 经理账号（MCC，用来拿 developer token）。大约 15 分钟；developer token 第一次申请基本权限要等几个工作日，期间可以先上传花费表。": "You'll need: a Google Cloud project and a Google Ads manager account (MCC, for the developer token). About 15 minutes; the first Basic access application for a developer token takes a few business days — meanwhile you can upload a spend sheet.",
+  "需要：一个 Google Cloud 项目，和一个在 GA4 媒体资源上至少是「查看者」的 Google 账号。大约 10 分钟。": "You'll need: a Google Cloud project and a Google account with at least Viewer access to the GA4 property. About 10 minutes.",
+  "需要：店铺所在组织的 Shopify 开发者后台权限。大约 10 分钟。": "You'll need: Dev Dashboard access for the Shopify organization that owns the store. About 10 minutes.",
 };
 export default dict;

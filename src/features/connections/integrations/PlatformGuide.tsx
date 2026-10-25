@@ -19,6 +19,7 @@ export function PlatformGuidePanel({ resource, connected }: { resource: Resource
         {t("在 {platform} 上要做的事", { platform: g.label })}
         {connected && <span className="ml-auto text-caption font-normal text-ok-fg">{t("已按这些步骤接好")}</span>}
       </summary>
+      {g.needs && <p className="m-0 mt-2 pl-5.5 text-caption text-ink-2">{t(g.needs)}</p>}
       <ol className="m-0 mt-2 flex list-decimal flex-col gap-1.5 pl-9 text-caption text-ink-2">
         {g.steps.map((s) => (
           <li key={s}>{t(s)}</li>

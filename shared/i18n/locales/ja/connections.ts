@@ -593,10 +593,7 @@ const dict: Record<string, string> = {
   "打开系统用户设置": "システムユーザーの設定を開く",
   "Meta 官方说明": "Meta の公式ガイド",
   "在 Google Cloud Console 新建（或选）一个项目，在「API 和服务 → 库」里启用 Google Ads API。": "Google Cloud Console でプロジェクトを作成（または選択）し、「API とサービス → ライブラリ」で Google Ads API を有効にします。",
-  "配置 OAuth 同意屏幕：只给公司内部用选「内部」；选「外部」时把要授权的 Google 账号加进测试用户。": "OAuth 同意画面を設定します。社内だけで使うなら「内部」、「外部」を選ぶ場合は認可に使う Google アカウントをテストユーザーに追加します。",
   "「凭据 → 创建凭据 → OAuth 客户端 ID」，类型选「Web 应用」，把下面的回调地址粘贴进「已获授权的重定向 URI」，再把 Client ID 与 Client Secret 填到下面。": "「認証情報 → 認証情報を作成 → OAuth クライアント ID」で種類に「ウェブ アプリケーション」を選び、下のコールバック URL を「承認済みのリダイレクト URI」に貼り付けて、Client ID と Client Secret を下に入力します。",
-  "在 Google Ads 经理账号的「工具 → API 中心」复制 developer token，填到下面「额外请求头」的 developer-token。只有测试权限时只能读测试账号，要申请基本权限。": "Google Ads のマネージャー アカウントの「ツール → API センター」で developer token をコピーし、下の「追加リクエストヘッダー」の developer-token に入力します。テスト権限だけではテストアカウントしか読めないので、ベーシック アクセスを申請してください。",
-  "点「授权」，用能看到广告账户的 Google 账号登录。经理账号代管时，再在「额外请求头」的 login-customer-id 填经理账号编号。": "「認証」を押し、広告アカウントを見られる Google アカウントでログインします。マネージャー アカウント経由で管理している場合は、「追加リクエストヘッダー」の login-customer-id にマネージャー アカウントの番号も入力します。",
   "启用 Google Ads API": "Google Ads API を有効にする",
   "developer token 说明": "developer token について",
   "在 Google Cloud Console 新建（或选）一个项目，在「API 和服务 → 库」里启用 Google Analytics Data API。": "Google Cloud Console でプロジェクトを作成（または選択）し、「API とサービス → ライブラリ」で Google Analytics Data API を有効にします。",
@@ -610,5 +607,12 @@ const dict: Record<string, string> = {
   "Shopify 官方说明": "Shopify の公式ガイド",
   "按上面「在 {platform} 上要做的事」做完，平台会给出 Client ID 和 Client Secret，填到第 {n} 步。不需要回调地址。": "上の「{platform} 側でやること」を済ませると Client ID と Client Secret が発行されるので、手順 {n} に入力してください。コールバック URL は不要です。",
   "按上面「在 {platform} 上要做的事」做；要复制的回调地址和权限在下面。完成后把 Client ID 和 Client Secret 填到第 2 步。": "上の「{platform} 側でやること」に沿って進めてください。コピーするコールバック URL と権限は下にあります。終わったら Client ID と Client Secret を手順 2 に入力してください。",
+  "配置 OAuth 同意屏幕：公司用 Google Workspace 时选「内部」；否则选「外部」，并把发布状态改成「正式版」——停在「测试」时授权 7 天后就会失效。只读权限不用等 Google 审核，授权时提示「应用未经验证」点「继续」即可。": "OAuth 同意画面を設定します。Google Workspace を使っている会社なら「内部」を選びます。そうでなければ「外部」を選び、公開ステータスを「本番環境」に変えてください。「テスト」のままだと認可は 7 日で切れます。読み取り権限なら Google の審査は不要で、「確認されていないアプリ」と表示されたら「続行」を押せば大丈夫です。",
+  "点「授权」，用能看到广告账户的 Google 账号登录。": "「認証」を押し、広告アカウントを見られる Google アカウントでログインします。",
+  "在 Google Ads 经理账号的「工具 → API 中心」复制 developer token，填到下面「额外请求头」的 developer-token；经理账号代管广告账户时，login-customer-id 填经理账号编号。只有测试权限的 token 只能读测试账号，要申请基本权限。": "Google Ads のマネージャー アカウントの「ツール → API センター」で developer token をコピーし、下の「追加リクエストヘッダー」の developer-token に入力します。マネージャー アカウントで広告アカウントを管理している場合は、login-customer-id にその番号を入力します。テスト権限だけの token ではテストアカウントしか読めないので、ベーシック アクセスを申請してください。",
+  "需要：Meta Business Suite 的管理员权限。大约 5 分钟。": "必要なもの：Meta Business Suite の管理者権限。所要時間は約 5 分です。",
+  "需要：一个 Google Cloud 项目，和一个 Google Ads 经理账号（MCC，用来拿 developer token）。大约 15 分钟；developer token 第一次申请基本权限要等几个工作日，期间可以先上传花费表。": "必要なもの：Google Cloud のプロジェクトと、Google Ads のマネージャー アカウント（MCC、developer token の取得に使います）。所要時間は約 15 分です。developer token のベーシック アクセスは初回申請に数営業日かかるので、その間は費用の表をアップロードしておけます。",
+  "需要：一个 Google Cloud 项目，和一个在 GA4 媒体资源上至少是「查看者」的 Google 账号。大约 10 分钟。": "必要なもの：Google Cloud のプロジェクトと、GA4 プロパティで「閲覧者」以上の権限がある Google アカウント。所要時間は約 10 分です。",
+  "需要：店铺所在组织的 Shopify 开发者后台权限。大约 10 分钟。": "必要なもの：ストアが属する組織の Shopify Dev Dashboard の権限。所要時間は約 10 分です。",
 };
 export default dict;

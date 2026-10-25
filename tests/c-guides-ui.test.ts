@@ -26,7 +26,7 @@ test("平台步骤：没连上时展开（Google Ads 写到 developer token 与�
   assert.match(open, /data-platform-guide="google_ads"/);
   assert.match(open, /<details[^>]*open/);
   assert.match(open, /<summary/);
-  assert.match(open, /在 Google Ads 上要做的事/);
+  assert.match(open, /在 Google 上要做的事/);
   assert.match(open, /developer token/);
   assert.match(open, /回调地址/);
   assert.match(open, /console\.cloud\.google\.com/);
@@ -80,4 +80,22 @@ test("对话里点「连接 X / 去连接 / 打开集成」：集成详情就地
   } finally {
     g.location = prev;
   }
+});
+
+test("Google 的步骤写明发布状态要改成「正式版」（还在「测试」时授权 7 天后失效），不让人照着做完一周后断掉（代码复核 Important 4）", () => {
+  for (const p of ["google_ads", "ga4"] as const) {
+    const text = platformGuide(p)!.steps.join("\n");
+    assert.match(text, /正式版/, p);
+    assert.match(text, /7 天/, p);
+    assert.doesNotMatch(text, /把要授权的 Google 账号加进测试用户/, p);
+  }
+});
+
+test("平台步骤：开头写需要什么、大约多久（设计复核 I5）；Google 两个平台标题写「在 Google 上要做的事」（I4）；developer token 排在授权之后，和下面表单顺序一致（C5）", () => {
+  for (const p of ["meta", "google_ads", "ga4", "shopify"] as const) assert.ok(platformGuide(p)!.needs, p);
+  assert.equal(platformGuide("google_ads")!.label, "Google");
+  assert.equal(platformGuide("ga4")!.label, "Google");
+  const g = platformGuide("google_ads")!.steps;
+  assert.ok(g.findIndex((s) => /「授权」/.test(s)) < g.findIndex((s) => /developer token/.test(s)));
+  assert.match(platformGuide("google_ads")!.needs!, /经理账号/);
 });

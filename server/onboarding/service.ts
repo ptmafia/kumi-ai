@@ -284,8 +284,16 @@ function absorb(s: OnboardingState, step: OnboardingStep, b: Built, notes: Onboa
   if (b.pre) notes.push(...b.pre);
   if (b.details) notes.push(b.details);
   let next = b.patch ? { ...s, ...b.patch } : s;
+  next = withAnswerTopic(next, b.details);
   if (!b.details && b.complete && !(next.na ?? []).includes(step)) next = { ...next, na: [...(next.na ?? []), step] };
   return next;
+}
+
+/** 孵化中：第一个答案出来时记下它的主题（算了哪几个指标），诞生记录里写「上周花费和 ROAS」 */
+function withAnswerTopic(s: OnboardingState, d: OnboardingNoteDetails | null | undefined): OnboardingState {
+  if (!s.hatch?.confirmedAt || d?.answer?.kind !== "result") return s;
+  const metrics = d.answer.kpis.filter((k) => k.text === undefined).map((k) => k.label);
+  return metrics.length ? { ...s, hatch: { ...s.hatch, answerMetrics: metrics } } : s;
 }
 
 /** 孵化中：记下各格长出的时刻（接上数据、第一个答案、第一条规则；诞生记录按它排序） */
@@ -411,8 +419,10 @@ export async function actOnboarding(ctx: Context, b: OnboardingAct): Promise<Onb
   // 接上我的数据（看过示例数据、跳过了接数据之后）：回到接数据这一步
   if (b.step === "connect" && b.choice === "resume") {
     if (s.track !== "owner" || s.current === "connect" || !s.skipped.includes("connect")) return { state: s };
+    // 孵化过的：「叫上同事」重新打开，走到那里时重写一份诞生记录（上手已经走完、邀请点过「以后再说」时也一样）
     const hatch = s.hatch ? { ...s.hatch, birthAt: undefined } : undefined;
-    const reopened: OnboardingState = { ...s, current: "connect", skipped: s.skipped.filter((x) => x !== "connect" && x !== "answer"), via: undefined, await: null, rev: s.rev + 1, ...(hatch ? { hatch } : {}) };
+    const again = (x: OnboardingStep) => x !== "connect" && x !== "answer" && !(hatch?.confirmedAt && x === "invite");
+    const reopened: OnboardingState = { ...s, current: "connect", done: s.done.filter(again), skipped: s.skipped.filter(again), via: undefined, await: null, rev: s.rev + 1, ...(hatch ? { hatch } : {}) };
     const built = await buildNote(ctx, row!, reopened, "connect");
     if (!(await saveState(row!, reopened, { finishedAt: null }))) return { state: parseState((await rowOf(ctx))!) };
     if (built.details) await appendNotes(row!, [{ ...built.details, reply: tr(msg("接上我的数据")) }]);
@@ -529,26 +539,34 @@ const HATCH_REPLY: Record<HatchThen, string> = {
  * platform 当场开始接首选平台；choose 停在接数据（选别的平台）；sample / later 跳过接数据（示例 / 以后再接）；edit 停在接数据、把一句话放进输入框。
  */
 async function acceptHatch(ctx: Context, row: OnboardingRow, s: OnboardingState, name: string, then: HatchThen, locale: Locale): Promise<OnboardingActResult> {
-  if (s.track !== "owner" || !s.role) fail(403, "只有所有者能孵化团队的界面");
+  if (s.track !== "owner" || !s.role || ctx.role !== "owner") fail(403, "只有所有者能孵化团队的界面");
+  const clean = name.trim();
+  if (!clean || clean.length > 60) fail(400, "名字要 1 到 60 个字");
+  if (s.hatch?.confirmedAt) return { state: s };
   const tr = trOf(locale);
   const role = s.role!;
-  await renameWorkspace(ctx, name);
-  const { saveUi } = await import("../ui-config/service.ts");
-  await saveUi(ctx, "team", ROLE_TEMPLATES[role], { action: "hatch", ...(row.sessionId ? { sessionId: row.sessionId } : {}), extra: { role } });
-  const hatch = { ...(s.hatch ?? { startedAt: Number(row.createdAt) }), confirmedAt: Date.now() };
+  // 先抢下这一次确认（比较后写）：两个标签页同时点、慢网络重试时只有一次往下写界面、改名、接平台
+  const confirmedAt = Date.now();
+  const claimed = await patchState(row, s, { hatch: { ...(s.hatch ?? { startedAt: Number(row.createdAt) }), confirmedAt, name: clean } });
+  if (claimed.hatch?.confirmedAt !== confirmedAt) return { state: claimed };
+  await renameWorkspace(ctx, clean);
+  const { saveUi, teamUiInfo } = await import("../ui-config/service.ts");
+  // 确认卡开着时团队默认已经被改过（说一句话改了界面）：不覆盖
+  if (!(await teamUiInfo(ctx))) await saveUi(ctx, "team", ROLE_TEMPLATES[role], { action: "hatch", ...(row.sessionId ? { sessionId: row.sessionId } : {}), extra: { role } });
   const platform = ROLE_PLATFORM[role];
   const reply = tr(HATCH_REPLY[then], { platform: platformLabel(platform, platform) });
   inc("onboarding_hatched_total", { role, then });
+  const fresh = (await rowOf(ctx))!;
+  const cs = parseState(fresh);
   if (then === "sample" || then === "later") {
     // 界面照样写；接数据这一步一起跳过（示例：格子用示例点亮）
-    const passed = { ...advance(s, "hatch", "done"), hatch };
-    return { state: await proceed(ctx, row, passed, "connect", "skipped", { reply, patch: then === "sample" ? { via: "sample" } : {} }) };
+    return { state: await proceed(ctx, fresh, advance(cs, "hatch", "done"), "connect", "skipped", { reply, patch: then === "sample" ? { via: "sample" } : {} }) };
   }
-  const next = await proceed(ctx, row, s, "hatch", "done", { reply, patch: { hatch } });
-  if (then === "edit") return { state: next, draft: tr(msg("帮我改一下界面：")) };
+  const next = await proceed(ctx, fresh, cs, "hatch", "done", { reply });
+  if (then === "edit") return { state: next, draft: tr(msg("帮我改一下团队的界面：")) };
   if (then === "platform" && next.current === "connect") {
-    const fresh = (await rowOf(ctx))!;
-    return connectPlatform(ctx, fresh, parseState(fresh), platform, locale);
+    const after = (await rowOf(ctx))!;
+    return connectPlatform(ctx, after, parseState(after), platform, locale);
   }
   return { state: next };
 }
@@ -558,6 +576,7 @@ async function proceedFrom(ctx: Context, row: OnboardingRow, next: OnboardingSta
   const tr = trOf(localeOf(row));
   const notes = [...head];
   next = { ...next, ...hatchTimes(next, "answer", "done") };
+  for (const h of head) next = withAnswerTopic(next, h);
   while (next.current) {
     const at = next.current;
     const b = (await buildNote(ctx, row, next, at)) as Built & { real?: boolean };

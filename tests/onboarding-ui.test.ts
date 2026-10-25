@@ -127,6 +127,21 @@ test("孵化确认卡（能点）：第一行起名字（默认工作空间名�
   assert.match(html, /bg-ink[^"]*"[^>]*>(<[^>]+>)*<span>就用这个，接上 Meta/, "主按钮是实心的");
 });
 
+test("孵化确认卡（已经确认过）：显示确认时起的名字（不是卡片写下时的旧名字）", () => {
+  const html = render({ ...hatchNote(), hatch: { ...hatchNote().hatch!, name: "Nathan的工作空间" } }, api(st({ current: "connect", role: "ads", hatch: { startedAt: 0, confirmedAt: 1, name: "增长小队" } }), "other"));
+  assert.match(html, /<h3[^>]*>增长小队<\/h3>/);
+  assert.doesNotMatch(html, /Nathan的工作空间/);
+});
+
+test("同一段对话里两张诞生记录：标题的 id 不重复", () => {
+  const birth = { name: "x", start: 0, ms: 1000, items: [], next: [] };
+  const one = render({ v: 1, step: "birth", text: "", birth } as OnboardingNoteDetails, api(st({ current: null }), null), "a");
+  const two = render({ v: 1, step: "birth", text: "", birth } as OnboardingNoteDetails, api(st({ current: null }), null), "b");
+  const id = (h: string) => h.match(/aria-labelledby="([^"]+)"/)![1];
+  assert.notEqual(id(one), "hatch-birth-title");
+  assert.ok(id(one).length > 0 && id(two).length > 0);
+});
+
 test("孵化确认卡（已经确认过）：名字只是文字，没有输入框、按钮，也不再播组装动画", () => {
   const html = render(hatchNote(), api(st({ current: "connect", role: "ads" }), "other"));
   assert.doesNotMatch(html, /<input/);

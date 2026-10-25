@@ -58,7 +58,7 @@ function Preview({ hatch, animate }: { hatch: Hatch; animate: boolean }) {
               <li key={kind} data-hatch-section={kind} style={g.style} className={cn("flex min-w-0 flex-col gap-0.5 rounded-md border bg-surface px-2.5 py-1.5", line.state === "lit" ? "border-border-strong" : "border-dashed border-border-soft", g.className)}>
                 <span className="flex min-w-0 items-center gap-2">
                   <span className="min-w-0 flex-1 truncate text-caption font-medium text-ink">{itemLabel(kind)}</span>
-                  <span className={cn("shrink-0 rounded-xs px-1.5 text-micro", line.state === "lit" ? "bg-ok-bg text-ok-fg" : "bg-hover text-ink-3")}>{line.state === "lit" ? t("hatch::现在就有") : t("hatch::等接通")}</span>
+                  <span className={cn("shrink-0 rounded-xs px-1.5 text-micro", line.state === "lit" ? "bg-ok-bg text-ok-fg" : "bg-hover text-ink-3")}>{line.state === "lit" ? t("hatch::现在就有") : kind === "rule" ? t("hatch::还没亮") : t("hatch::等接通")}</span>
                 </span>
                 <span className="text-micro break-words text-ink-3">{kind === "pending" ? t("hatch::现在没有要你拍板的事") : kind === "rule" ? t("hatch::建好第一条规则后亮起") : t("hatch::接上 {platform} 后亮起", { platform: platformLabel(hatch.platform, hatch.platform) })}</span>
               </li>
@@ -97,7 +97,7 @@ export function HatchCard({ hatch, ob, active }: { hatch: Hatch; ob: OnboardingA
           </span>
         </form>
       ) : (
-        <h3 className="m-0 min-w-0 truncate font-serif text-title font-medium text-ink">{hatch.name}</h3>
+        <h3 className="m-0 min-w-0 truncate font-serif text-title font-medium text-ink">{ob?.state.hatch?.name ?? hatch.name}</h3>
       )}
       <p className="m-0 text-caption text-ink-3">{t("hatch::你的 Kumi · {role}", { role: roleName })}</p>
       <Preview hatch={hatch} animate={active} />

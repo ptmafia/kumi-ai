@@ -22,13 +22,15 @@ const BADGE: Record<HatchCellState, { text: string; cls: string }> = {
   sample: { text: msg("hatch::示例"), cls: "bg-warn-bg text-warn-fg" },
   waiting: { text: msg("hatch::等接通"), cls: "bg-hover text-ink-3" },
 };
+/** 规则格等的不是连接，是第一条规则：写「还没亮」 */
+const badgeOf = (kind: TodayKind, state: HatchCellState) => (state === "waiting" && kind === "rule" ? { text: msg("hatch::还没亮"), cls: BADGE.waiting.cls } : BADGE[state]);
 
 function Cell({ kind, view, pending, fresh }: { kind: TodayKind; view: HatchView; pending: number; fresh: boolean }) {
   const cell = SECTION_CELL[kind] as HatchCell | undefined;
   const isNew = useIsNew(`hatch:${cell ?? "pending"}`) && !!cell;
   const line = sectionLine(kind, view, pending);
   if (!line) return null;
-  const badge = BADGE[line.state];
+  const badge = badgeOf(kind, line.state);
   return (
     <li
       data-hatch-section={kind}
@@ -38,7 +40,8 @@ function Cell({ kind, view, pending, fresh }: { kind: TodayKind; view: HatchView
       className={cn("relative flex min-w-0 flex-col gap-1.5 rounded-lg border bg-surface px-3 py-2.5", line.state === "waiting" ? "border-dashed border-border-strong" : "border-border-soft")}
     >
       <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-        <span className="min-w-0 truncate text-ui font-medium text-ink">{itemLabel(kind)}</span>
+        {/* 亮了的连接格写「连接」：「连接需要重新授权」和「授权正常」放在一起会打架 */}
+        <span className="min-w-0 truncate text-ui font-medium text-ink">{kind === "connection" && line.state !== "waiting" ? t("hatch::连接") : itemLabel(kind)}</span>
         <span className={cn("shrink-0 rounded-xs px-1.5 text-micro", badge.cls)}>{t(badge.text)}</span>
         {fresh && (
           <span className="inline-flex shrink-0 items-center gap-1 rounded-xs bg-accent-soft px-1.5 text-micro font-medium text-accent-ink">
@@ -62,7 +65,7 @@ export function HatchBoard({ view, sections, pending, fresh, promoted }: { view:
   if (view.phase === "empty")
     return (
       <section data-hatch-canvas aria-label={t("hatch::你的 Kumi")} className="mt-2 flex flex-col items-center gap-3 rounded-xl border border-dashed border-border-strong px-6 py-10 text-center">
-        <p className="m-0 max-w-[26rem] text-body text-ink-2">{t("hatch::你的 Kumi 还是空的。在左边的对话里告诉我你负责什么，我们一起把它做出来。")}</p>
+        <p className="m-0 max-w-[26rem] text-body text-ink-2">{t("hatch::你的 Kumi 还是空的。在「开始使用 Kumi」里告诉我你负责什么，我们一起把它做出来。")}</p>
         <Button variant="secondary" size="sm" onClick={() => go({ name: "chat", sessionId: view.sessionId })}>
           {t("hatch::回到对话")}
           <ArrowRight />

@@ -116,7 +116,7 @@ export type OnboardingState = {
 };
 
 /** 孵化的时间点（毫秒）：startedAt 进上手的时刻（真正的 0）；confirmedAt 确认界面；其余是各格长出的时刻；birthAt 写了诞生记录 */
-export type HatchState = { startedAt: number; confirmedAt?: number; connectedAt?: number; answeredAt?: number; ruleAt?: number; hatchedAt?: number; birthAt?: number; integrationId?: string };
+export type HatchState = { startedAt: number; confirmedAt?: number; /** 确认时起的名字（确认过的卡片显示它） */ name?: string; /** 第一个答案算的指标（按界面语言的名字） */ answerMetrics?: string[]; connectedAt?: number; answeredAt?: number; ruleAt?: number; hatchedAt?: number; birthAt?: number; integrationId?: string };
 
 export function initialState(track: OnboardingTrack): OnboardingState {
   return { track, current: TRACK_STEPS[track][0], done: [], skipped: [], role: null, await: null, rev: 0 };

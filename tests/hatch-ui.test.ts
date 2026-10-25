@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 (globalThis as any).localStorage ??= { getItem: () => null, setItem: () => {} };
 const { hatchCells } = await import("../shared/hatch.ts");
-const { formatHatchTime, progressText, sectionLine, rememberCells, cellsAria } = await import("../src/features/hatch/model.ts");
+const { formatHatchTime, offsetText, progressText, sectionLine, rememberCells, cellsAria } = await import("../src/features/hatch/model.ts");
 const { HatchProgress } = await import("../src/features/hatch/HatchProgress.tsx");
 const { HatchBoard } = await import("../src/features/hatch/HatchBoard.tsx");
 const { Sidebar } = await import("../src/app/Sidebar.tsx");
@@ -19,6 +19,10 @@ const view = (o: any = {}) => ({ phase: "hatching", name: "增长小队", role: 
 test("用时与进度：「2 分 5 秒」「42 秒」；孵化中 n / 4；全亮写「已孵化」与日期", () => {
   assert.equal(formatHatchTime(125_000), "2 分 5 秒");
   assert.equal(formatHatchTime(42_000), "42 秒");
+  assert.equal(formatHatchTime(3 * 3_600_000 + 12 * 60_000), "3 小时 12 分", "跨了几个小时");
+  assert.equal(formatHatchTime(26 * 3_600_000), "1 天 2 小时", "第二天才接好");
+  assert.equal(offsetText(65_000), "+1:05");
+  assert.equal(offsetText(3_600_000 + 65_000), "+1:01:05");
   assert.equal(progressText(view({ lit: 2 }) as any), "孵化中 · 2 / 4");
   assert.match(progressText(view({ phase: "hatched", lit: 4, hatchedAt: Date.UTC(2026, 9, 25, 4) }) as any), /^已孵化 · /);
   assert.match(cellsAria(cells({ ui: true })), /界面：已亮、连接：还没亮/);
@@ -61,7 +65,7 @@ test("侧栏顶部：名字 + 四段进度 + 文字；读屏写清每格", () =>
 test("首页：空白的 0 是一块空白画布（一句话 + 回到对话）；孵化中按「今天」的板块顺序画格子，刚长出来的有角标", () => {
   const empty = renderToStaticMarkup(h(HatchBoard, { view: view({ phase: "empty", lit: 0, cells: cells(), current: "role" }) as any, sections: ["pending", "connection"], pending: 0, fresh: [], promoted: [] }));
   assert.match(empty, /data-hatch-canvas/);
-  assert.match(empty, /你的 Kumi 还是空的。在左边的对话里告诉我你负责什么，我们一起把它做出来。/);
+  assert.match(empty, /你的 Kumi 还是空的。在「开始使用 Kumi」里告诉我你负责什么，我们一起把它做出来。/);
   assert.match(empty, /回到对话/);
   const board = renderToStaticMarkup(
     h(HatchBoard, { view: view({ cells: cells({ ui: true, connected: true, ontology: true }), lit: 3, platforms: ["Meta"] }) as any, sections: ["pending", "anomaly", "rule", "connection"], pending: 0, fresh: ["connection"], promoted: ["nav:automations", "nav:connections"] }),
@@ -73,6 +77,9 @@ test("首页：空白的 0 是一块空白画布（一句话 + 回到对话）�
   assert.match(board, /孵化中 · 3 \/ 4/);
   assert.match(board, /自动化、连接与能力|自动化 · 连接与能力/);
   assert.match(board, /建好第一条规则后亮起/);
+  assert.match(board, /data-hatch-section="rule"[\s\S]*?还没亮/, "规则格不是在等连接：写「还没亮」");
+  assert.doesNotMatch(board, /等接通/);
+  assert.match(board, /data-hatch-section="connection"[^>]*>[\s\S]*?>连接</, "亮了的连接格标题写「连接」，不写「连接需要重新授权」（和「授权正常」打架）");
 });
 
 test("侧栏：孵化中也有产品保证的部件（新会话、搜索、工作空间、账号行），名字与进度在顶部；不在孵化里时没有进度", () => {

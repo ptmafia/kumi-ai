@@ -22,6 +22,8 @@ after(async () => {
   await teardownTestDb();
 });
 const { ONBOARDING_NOTE_TYPE } = await import("../shared/onboarding.ts");
+const { repo } = await import("../server/db/data-source.ts");
+const { Onboarding } = await import("../server/db/entities.ts");
 const { ROLE_TEMPLATES } = await import("../shared/hatch.ts");
 
 const ymd = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
@@ -118,6 +120,7 @@ test("「就用这个，接上 Meta」：起名、写成团队默认 v1（版本
   const b = await boot();
   assert.equal(b.workspace.name, "增长小队");
   assert.equal(b.hatch.name, "增长小队");
+  assert.equal(r.body.state.hatch.name, "增长小队", "确认的名字记进状态（确认过的卡片显示新名字）");
   assert.equal(b.hatch.phase, "hatching");
   assert.equal(b.hatch.cells.ui, "lit");
   assert.equal(b.hatch.cells.connection, "waiting");
@@ -186,7 +189,7 @@ test("「改一改」：界面先写成 v1，停在接数据，把一句话放�
   await act({ step: "role", choice: "pick", role: "lead" }, as);
   const r = await act({ step: "hatch", choice: "accept", name: "改一改的空间", then: "edit" }, as);
   assert.equal(r.body.state.current, "connect");
-  assert.ok(r.body.draft && r.body.draft.length > 0, r.text);
+  assert.match(r.body.draft, /团队的界面/, "改一改改的是团队默认（所有者孵化的就是团队的），不是个人界面");
   assert.equal((await app.request("/ui-config", "GET", undefined, as)).body.team.version, 1);
   // 名字不能是空的
   assert.equal((await act({ step: "hatch", choice: "accept", name: "   ", then: "choose" }, as)).body.state.current, "connect");
@@ -219,7 +222,7 @@ test("接上 Meta → 连接、本体、第一个答案亮；建好第一条规�
   let b = await boot();
   assert.deepEqual(b.hatch.cells, { ui: "lit", connection: "lit", ontology: "lit", rule: "waiting" });
   assert.equal(b.hatch.lit, 3);
-  assert.deepEqual(b.hatch.platforms, ["Meta"]);
+  assert.deepEqual(b.hatch.platforms, ["Meta 广告"], "格子里写集成的显示名（按界面语言）");
   const st = (await view()).state;
   assert.ok(st.hatch.connectedAt >= st.hatch.confirmedAt);
   assert.equal(st.hatch.integrationId, integId);
@@ -246,17 +249,34 @@ test("接上 Meta → 连接、本体、第一个答案亮；建好第一条规�
   assert.equal(birth.birth.items[0].route.name, "asset");
   assert.equal(birth.birth.items[0].label, "团队默认 v1");
   assert.deepEqual(birth.birth.items[1].route, { name: "connection", id: integId });
+  assert.equal(birth.birth.items[1].label, "Meta 广告", "连接写集成的显示名");
+  assert.equal(birth.birth.items[3].label, "上周花费和 ROAS", "第一个答案写答案的主题（按角色、实际算的指标）");
   assert.equal(birth.birth.items[4].route.name, "rule");
   assert.equal(birth.birth.items[4].label, "广告活动的 ROAS（平台口径）跌破 1.5", "规则名按上手时的那句、按界面语言写（英文、日文界面不出中文标题）");
   assert.ok(birth.birth.items[4].route.ruleId);
   assert.ok(birth.birth.next.length <= 2);
   assert.ok(birth.birth.next.every((n: any) => !n.resume), "接好了：不用再回到接数据");
+  // 读 bootstrap 不改上手状态（以前全亮时在读里写 hatchedAt，会和运行结束钩子的比较后写撞上，「今天」那一步卡住）
+  const before = (await repo(Onboarding).findOneByOrFail({ sessionId: ownerSession })).state;
   b = await boot();
   assert.equal(b.hatch.phase, "hatched");
   assert.ok(b.hatch.hatchedAt);
+  assert.equal((await repo(Onboarding).findOneByOrFail({ sessionId: ownerSession })).state, before, "bootstrap 只读");
   // 再走一次（重复的 invite 推进）不会再写一份
   await act({ step: "invite", choice: "skip" });
   assert.equal((await notes(ownerSession)).filter((n) => n.step === "birth").length, 1);
+});
+
+test("四格全亮后读 bootstrap：「已孵化」的时间现算，不往上手状态里写（不和运行结束钩子的比较后写抢）", async () => {
+  const row = await repo(Onboarding).findOneByOrFail({ sessionId: ownerSession });
+  const st = JSON.parse(row.state);
+  delete st.hatch.hatchedAt;
+  await repo(Onboarding).update({ workspaceId: row.workspaceId, userId: row.userId }, { state: JSON.stringify(st) });
+  const before = (await repo(Onboarding).findOneByOrFail({ sessionId: ownerSession })).state;
+  const b = await boot();
+  assert.equal(b.hatch.phase, "hatched");
+  assert.ok(b.hatch.hatchedAt >= st.hatch.confirmedAt);
+  assert.equal((await repo(Onboarding).findOneByOrFail({ sessionId: ownerSession })).state, before);
 });
 
 test("示例数据走到邀请：诞生记录只列长出来的（界面、示例的第一个答案），「接上真实数据」排第一；接上我的数据后再走完重写一份", async () => {
@@ -312,4 +332,47 @@ test("角色和团队默认一样的成员：不出微调卡（编号跳过）�
   await act({ step: "role", choice: "pick", role: "ecommerce" }, v);
   assert.deepEqual((await notes(vr.body.sessionId, v)).map((n) => n.step), ["role", "rules", "needs"]);
   assert.equal((await act({ step: "tune", choice: "accept" }, v)).body.state.current, null);
+});
+
+test("两个标签页同时确认孵化：只写一版团队默认、只改一次名、只接一次平台", async () => {
+  const { as } = await freshWorkspace("并发确认的空间");
+  await act({ step: "role", choice: "pick", role: "ads" }, as);
+  const [a, b2] = await Promise.all([
+    act({ step: "hatch", choice: "accept", name: "名字甲", then: "platform" }, as),
+    act({ step: "hatch", choice: "accept", name: "名字乙", then: "platform" }, as),
+  ]);
+  assert.equal(a.status, 200, a.text);
+  assert.equal(b2.status, 200, b2.text);
+  assert.equal((await app.request("/ui-config", "GET", undefined, as)).body.team.version, 1, "只写一版");
+  assert.equal([a, b2].filter((x) => x.body.connect).length, 1, "只接一次");
+  const name = (await boot(as)).workspace.name;
+  assert.ok(name === "名字甲" || name === "名字乙");
+});
+
+test("确认卡开着时团队默认已经被改过（说一句话改了界面）：确认不覆盖它", async () => {
+  const { as } = await freshWorkspace("确认前改过界面的空间");
+  await act({ step: "role", choice: "pick", role: "ads" }, as);
+  const custom = { sidebar: { promoted: [{ kind: "nav", key: "assets" }] }, today: { sections: ["pending", "connection"] } };
+  assert.equal((await app.request("/ui-config", "PUT", { scope: "team", config: custom }, as)).status, 200);
+  const r = await act({ step: "hatch", choice: "accept", name: "确认前改过界面的空间", then: "choose" }, as);
+  assert.equal(r.status, 200, r.text);
+  const ui = (await app.request("/ui-config", "GET", undefined, as)).body;
+  assert.equal(ui.team.version, 1);
+  assert.deepEqual(ui.effective, custom);
+});
+
+test("示例数据 → 叫上同事点了「以后再说」（上手走完）→ 接上真实数据：走到最后重写一份诞生记录", async () => {
+  const { as, sid } = await freshWorkspace("示例后走完的空间");
+  await act({ step: "role", choice: "pick", role: "ads" }, as);
+  await act({ step: "hatch", choice: "accept", name: "示例后走完的空间", then: "sample" }, as);
+  const ns0 = await notes(sid, as);
+  assert.equal(ns0.find((n) => n.step === "birth").birth.items.find((x: any) => x.kind === "answer").label, "上周花费和 ROAS（示例）".replace("（示例）", ""), "示例答案也按主题写");
+  await act({ step: "invite", choice: "skip" }, as);
+  assert.equal((await view(as)).state.current, null);
+  const back = await act({ step: "connect", choice: "resume" }, as);
+  assert.equal(back.body.state.current, "connect");
+  await act({ step: "connect", choice: "skip" }, as);
+  const ns = await notes(sid, as);
+  assert.equal(ns.filter((n) => n.step === "birth").length, 2, "重写一份");
+  assert.equal(ns.at(-1).step, "invite", "又问一次叫上同事");
 });

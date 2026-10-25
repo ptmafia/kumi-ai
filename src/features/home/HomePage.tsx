@@ -297,7 +297,9 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
   // 查看者不能发起会话：首页换成「共享给我的」（K-24）
   if (data.workspace.role === "viewer") return <SharedHome name={data.user.name} />;
 
-  const suggestions = homeSuggestionsFor(home?.suggestions ?? [], { onboardingPending }).map(suggestionView);
+  // 孵化完成前（还在上手、没全亮）：「试试」只留接着做「开始使用 Kumi」
+  const hatchSession = data.hatch && data.hatch.phase !== "hatched" && data.hatch.current !== null ? data.hatch.sessionId : undefined;
+  const suggestions = homeSuggestionsFor(home?.suggestions ?? [], { onboardingPending, ...(hatchSession ? { hatchSession } : {}) }).map(suggestionView);
   return (
     // data-home-agent：新会话建在谁名下（Kumi），走查用
     <div data-home-agent={main?.id} className="relative flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-6 pb-16">

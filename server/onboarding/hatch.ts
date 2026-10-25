@@ -9,9 +9,10 @@ import { repo } from "../db/data-source.ts";
 import { Onboarding, OntoRules, Workspaces, type OnboardingRow } from "../db/entities.ts";
 import { fail, type Context } from "../store";
 import { msg, translate, normalizeLocale, type Locale } from "../../shared/i18n/index.ts";
-import { allReal, birthNext, hatchCells, hatchPhase, litCount, ROLE_PLATFORM, type BirthItem, type BirthRecord, type HatchFacts, type HatchView } from "../../shared/hatch.ts";
+import { allReal, birthNext, hatchCells, hatchPhase, HATCH_VISIBLE_MS, litCount, ROLE_PLATFORM, type BirthItem, type BirthRecord, type HatchFacts, type HatchView } from "../../shared/hatch.ts";
 import type { OnboardingState } from "../../shared/onboarding.ts";
 import { platformLabel } from "../../shared/ontology/labels.ts";
+import { platformList } from "./copy.ts";
 import type { StandardPlatform } from "../../shared/ontology/standard-actions.ts";
 import { teamUiInfo } from "../ui-config/service.ts";
 
@@ -57,17 +58,15 @@ export async function hatchView(ctx: Context): Promise<HatchView | null> {
   if (!s.hatch) {
     if (s.current !== "role" || (await teamUiInfo(ctx))) return null;
   } else if (!s.hatch.confirmedAt && s.current !== "hatch") return null;
+  // 过了显示期（已孵化 / 走完上手 7 天后）：不再查事实，bootstrap 不再为它付代价
+  const now = Date.now();
+  const doneAt = s.hatch?.hatchedAt ?? (row.finishedAt ? Number(row.finishedAt) : null);
+  if (doneAt !== null && now - doneAt > HATCH_VISIBLE_MS) return null;
   const locale: Locale = normalizeLocale(row.locale) ?? "zh";
   const f = await hatchFacts(ctx, s, locale);
   const cells = hatchCells(f.facts);
-  let hatchedAt = s.hatch?.hatchedAt ?? null;
-  if (s.hatch?.confirmedAt && allReal(cells) && !hatchedAt) {
-    hatchedAt = Date.now();
-    const next: OnboardingState = { ...s, hatch: { ...s.hatch, hatchedAt } };
-    await repo(Onboarding)
-      .update({ workspaceId: row.workspaceId, userId: row.userId, state: row.state }, { state: JSON.stringify(next) })
-      .catch(() => {});
-  }
+  // 「已孵化」的时间现算（最后一格长出的时刻），不在读里写状态：读 bootstrap 和运行结束钩子的比较后写会撞上
+  const hatchedAt = s.hatch?.confirmedAt && allReal(cells) ? Math.max(s.hatch.confirmedAt, s.hatch.connectedAt ?? 0, s.hatch.ruleAt ?? 0, f.rule?.createdAt ?? 0) : null;
   const phase = hatchPhase({ confirmed: !!s.hatch?.confirmedAt, cells, hatchedAt, finishedAt: row.finishedAt ? Number(row.finishedAt) : null, now: Date.now() });
   if (!phase) return null;
   return {
@@ -77,7 +76,7 @@ export async function hatchView(ctx: Context): Promise<HatchView | null> {
     platform: s.role ? ROLE_PLATFORM[s.role] : "meta",
     cells,
     lit: litCount(cells),
-    platforms: f.platforms.map((p) => p.label),
+    platforms: f.platforms.map((p) => integrationName(p.platform, locale)),
     hatchedAt,
     sessionId: row.sessionId,
     current: s.current,
@@ -95,6 +94,21 @@ export async function renameWorkspace(ctx: Context, name: string): Promise<boole
 }
 
 const CONNECT_PROMPT = msg("帮我接入 {platform} 的数据");
+
+/** 集成的显示名（按界面语言）：Meta 是「Meta 广告」，其余就是平台名 */
+const INTEGRATION_NAME: Partial<Record<StandardPlatform, string>> = { meta: msg("Meta 广告") };
+export const integrationName = (p: StandardPlatform, locale: Locale) => (INTEGRATION_NAME[p] ? translate(locale, INTEGRATION_NAME[p]!) : platformLabel(p, p));
+
+/** 第一个答案的主题：「上周花费和 ROAS」（指标名去掉括号里的口径说明）；上传表格时「你上传的表格」 */
+function answerTopic(s: OnboardingState, locale: Locale): string {
+  const tr = (x: string, p?: Record<string, string | number>) => translate(locale, x, p);
+  // i18n-ignore：结构（去掉指标名末尾括号里的口径说明，中英日括号）
+  const names = (s.hatch?.answerMetrics ?? []).map((m) => m.replace(/\s*[（(][^（）()]*[）)]\s*$/, "").trim()).filter(Boolean);
+  // 中日文与英文数字之间留半角空格（「花费和 ROAS」）
+  const spaced = (x: string) => x.replace(/([\u3040-\u30ff\u4e00-\u9fff])([A-Za-z0-9])/g, "$1 $2").replace(/([A-Za-z0-9])([\u3040-\u30ff\u4e00-\u9fff])/g, "$1 $2");
+  if (names.length) return spaced(tr(msg("上周{metrics}"), { metrics: platformList(names, tr) }));
+  return s.via === "upload" ? tr(msg("你上传的表格")) : tr(msg("上周的数"));
+}
 const RULE_PROMPT = msg("帮我建一条每天检查的自动规则");
 
 /** 诞生记录：从 0（进上手）到现在、按时间顺序长出的资产（每项能点开），与最多 2 条「还能长出来的」 */
@@ -112,12 +126,12 @@ export async function birthRecord(ctx: Context, row: Pick<OnboardingRow, "create
     const { platformSources } = await import("../ontology/packs/sources.ts");
     const sources = await platformSources(ctx, { locale }).catch(() => []);
     const integ = h.integrationId ?? sources.find((x) => x.integration?.connected)?.integration?.id;
-    const label = f.platforms.map((p) => p.label).join(" · ") || tr(msg("数据连接"));
+    const label = f.platforms.map((p) => integrationName(p.platform, locale)).join(" · ") || tr(msg("数据连接"));
     items.push({ kind: "connection", at: connectedAt, label, route: integ ? { name: "connection", id: integ } : { name: "ontologyCore" } });
   }
   if (cells.ontology === "lit") items.push({ kind: "ontology", at: connectedAt + 1, label: tr(msg("公共本体")), route: { name: "ontologyCore" } });
   const answered = h.answeredAt ?? (row.firstAnswerAt ? Number(row.firstAnswerAt) : null);
-  if (answered || s.via === "sample" || s.via === "upload") items.push({ kind: "answer", at: answered ?? connectedAt + 2, label: tr(msg("上周的数")), ...(s.via === "sample" && cells.connection !== "lit" ? { sample: true } : {}), route: { name: "answer" } });
+  if (answered || s.via === "sample" || s.via === "upload") items.push({ kind: "answer", at: answered ?? connectedAt + 2, label: answerTopic(s, locale), ...(s.via === "sample" && cells.connection !== "lit" ? { sample: true } : {}), route: { name: "answer" } });
   if (f.rule) items.push({ kind: "rule", at: h.ruleAt ?? Number(f.rule.createdAt), label: f.rule.title, route: { name: "rule", ontologyId: f.rule.ontologyId, ruleId: f.rule.id } });
   items.sort((a, b) => a.at - b.at);
   const platform = s.role ? ROLE_PLATFORM[s.role] : "meta";

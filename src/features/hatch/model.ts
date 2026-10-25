@@ -9,18 +9,25 @@ import { platformLabel } from "../../../shared/ontology/labels.ts";
 import type { Route } from "@/app/routes";
 import { locale, localeTag, t } from "@/lib/i18n";
 
-/** 「2 分 5 秒」；不到一分钟「42 秒」 */
+/** 「2 分 5 秒」；不到一分钟「42 秒」；跨了小时「3 小时 12 分」；跨了天「1 天 2 小时」（等令牌等到第二天） */
 export function formatHatchTime(ms: number): string {
   const total = Math.max(1, Math.round(ms / 1000));
-  const m = Math.floor(total / 60);
+  const d = Math.floor(total / 86_400);
+  const h = Math.floor((total % 86_400) / 3600);
+  const m = Math.floor((total % 3600) / 60);
   const s = total % 60;
+  if (d) return t("hatch::{d} 天 {h} 小时", { d, h });
+  if (h) return t("hatch::{h} 小时 {m} 分", { h, m });
   return m ? t("hatch::{m} 分 {s} 秒", { m, s }) : t("hatch::{s} 秒", { s });
 }
 
-/** 相对 0 的时刻「+1:05」（诞生记录每一项） */
+/** 相对 0 的时刻「+1:05」，过了一小时「+1:01:05」（诞生记录每一项） */
 export const offsetText = (ms: number) => {
   const total = Math.max(0, Math.round(ms / 1000));
-  return `+${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
+  const two = (n: number) => String(n).padStart(2, "0");
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  return h ? `+${h}:${two(m)}:${two(total % 60)}` : `+${m}:${two(total % 60)}`;
 };
 
 export const CELL_LABEL: Record<HatchCell, string> = { ui: msg("hatch::界面"), connection: msg("hatch::连接"), ontology: msg("hatch::本体"), rule: msg("hatch::规则") };

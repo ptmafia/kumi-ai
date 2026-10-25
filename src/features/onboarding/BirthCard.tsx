@@ -3,6 +3,7 @@
  * 按时间顺序列出长出来的资产（每项点开到资产库或对应页面；示例的写「（示例）」），下面最多 2 条「还能长出来的」，点了就在这段对话里接着做。
  * 留在「开始使用 Kumi」这段对话里，随时能回看。不庆祝，只交代清楚现在有什么。
  */
+import { useId } from "react";
 import { ChevronRight } from "lucide-react";
 import { t } from "@/lib/i18n";
 import { go } from "@/app/useRoute";
@@ -40,9 +41,11 @@ function openAnswer() {
 }
 
 export function BirthCard({ birth, text, ob, onAsk }: { birth: BirthRecord; text: string; ob: OnboardingApi | null; onAsk?: (text: string) => void }) {
+  // 同一段对话里可能有两张（回到接数据后重写一份）：标题 id 不能重复
+  const titleId = useId();
   return (
-    <section data-hatch-birth aria-labelledby="hatch-birth-title" className="flex min-w-0 flex-col gap-3 rounded-xl border border-border-soft bg-surface px-4 py-3">
-      <h3 id="hatch-birth-title" className="m-0 font-serif text-title font-medium text-ink">
+    <section data-hatch-birth aria-labelledby={titleId} className="flex min-w-0 flex-col gap-3 rounded-xl border border-border-soft bg-surface px-4 py-3">
+      <h3 id={titleId} className="m-0 font-serif text-title font-medium text-ink">
         {t("hatch::{name} 从 0 到 1 用了 {time}", { name: birth.name, time: formatHatchTime(birth.ms) })}
       </h3>
       <div className="flex flex-col gap-1">

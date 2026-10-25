@@ -1436,7 +1436,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         const from = shopifyShopOf(cur.data.baseUrl);
         if (!from || cur.data.auth?.type !== "oauth2" || shopifyShopOf(cur.data.auth.oauth?.tokenUrl) !== from) fail(400, "这个集成不是按 Shopify 内置模板建的，地址请让 Kumi 修改");
         const n = normalizeShop(b.shop);
-        if ("error" in n && n.error === "custom_domain") fail(400, "要填 myshopify.com 地址（在 Shopify 后台「设置 → 域名」里能看到），不是店铺的自定义域名");
+        if ("error" in n && n.error === "custom_domain") fail(400, "要填 myshopify.com 地址（在 Shopify 后台「Shopify 设置 → 域名」里能看到），不是店铺的自定义域名");
         if ("error" in n) fail(400, "店铺地址写成 你的店铺.myshopify.com，或者直接粘贴 Shopify 后台的网址");
         const swap = (u: string) => u.replace(`https://${from}.myshopify.com`, `https://${(n as { shop: string }).shop}.myshopify.com`);
         const oauth = cur.data.auth.oauth!;

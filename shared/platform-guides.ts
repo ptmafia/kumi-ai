@@ -9,7 +9,7 @@ const GUIDES: Partial<Record<StandardPlatform, Omit<PlatformGuide, "platform">>>
   meta: {
     label: "Meta",
     steps: [
-      msg("在 Meta Business Suite 的「设置 → 用户 → 系统用户」里新建一个系统用户（员工角色就够）。"),
+      msg("在 Meta Business Suite 的「业务设置 → 用户 → 系统用户」里新建一个系统用户（员工角色就够）。"),
       msg("点「分配资产」，把要看的广告账户分配给它，只读就够。"),
       msg("点「生成令牌」，选一个应用、勾选 ads_read，复制令牌填到下面。"),
     ],

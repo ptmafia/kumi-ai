@@ -118,6 +118,7 @@ export function platformFix(platform: string, status: number, body: unknown): Pl
     const text = typeof e.message === "string" ? e.message : "";
     const has = (c: string) => codes.includes(c);
     if (has("RESOURCE_EXHAUSTED") || status === 429) return f("rate", msg("平台暂时限流了：请过几分钟再试"));
+    // i18n-ignore：结构（平台英文错误原文的固定写法，与用户语言无关；没命中 = 不给这条修法，按 HTTP 状态说）
     if (has("SERVICE_DISABLED") || /has not been used in project|it is disabled/i.test(text)) return f("setup", msg("Google Cloud 项目里还没启用 {api}：到 Cloud Console「API 和服务 → 库」里启用它（几分钟后生效），再试一次"), { api: GOOGLE_API[platform] });
     if (has("ACCESS_TOKEN_SCOPE_INSUFFICIENT")) return f("auth", msg("授权时没有勾上需要的权限：在集成页面重新授权，授权页上全部勾选"));
     if (platform === "google_ads") {
@@ -130,6 +131,7 @@ export function platformFix(platform: string, status: number, body: unknown): Pl
       if (has("CUSTOMER_NOT_FOUND") || has("INVALID_CUSTOMER_ID")) return f("not_found", msg("找不到这个 Google Ads 客户账号：核对 10 位编号（不带 -）"));
     }
     if (platform === "ga4") {
+      // i18n-ignore：结构（GA4 英文错误原文的固定写法；没命中 = 按 HTTP 状态说）
       if (/sufficient permissions for this property/i.test(text)) return f("setup", msg("授权的 Google 账号在这个 GA4 媒体资源上没有权限：在 GA4「管理 → 媒体资源访问权限管理」里给它「查看者」以上的角色，或者核对媒体资源编号"));
       if ((status === 400 || status === 404) && /propert/i.test(text)) return f("not_found", msg("找不到这个 GA4 媒体资源：编号是「管理 → 媒体资源设置」里的纯数字，不是 G- 开头的衡量 ID"));
     }
@@ -155,6 +157,7 @@ export function platformFix(platform: string, status: number, body: unknown): Pl
     const e = metaErrorOf(body);
     const code = Number(e?.code);
     const text = typeof e?.message === "string" ? e.message : "";
+    // i18n-ignore：结构（Meta 英文错误原文的固定写法；没命中且没有 2635 码 = 按其余错误码说）
     if (code === 2635 || /deprecated version/i.test(text)) return f("version", msg("这个集成用的 Meta API 版本已经下线：打开集成，点「让 Kumi 完善」把版本升到 {version}"), { version: STANDARD_PLATFORMS.meta.apiVersion ?? "" });
     if (code === 190) return f("auth", msg("这个令牌已经失效或被撤销：请在集成页面重新填一份令牌"));
     if ([4, 17, 32, 613].includes(code) || (code >= 80000 && code <= 80014)) return f("rate", msg("Meta 暂时限流了：请过几分钟再试"));

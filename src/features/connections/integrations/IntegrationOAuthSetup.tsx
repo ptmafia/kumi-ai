@@ -118,7 +118,7 @@ function AppCredentialsForm({ resource, busy, saved, secretRequired, onSaveApp }
 const shopError = (v: string): string | null => {
   const n = normalizeShop(v);
   if (!("error" in n)) return null;
-  return n.error === "custom_domain" ? t("要填 myshopify.com 地址（在 Shopify 后台「设置 → 域名」里能看到），不是店铺的自定义域名") : t("店铺地址写成 你的店铺.myshopify.com，或者直接粘贴 Shopify 后台的网址");
+  return n.error === "custom_domain" ? t("要填 myshopify.com 地址（在 Shopify 后台「Shopify 设置 → 域名」里能看到），不是店铺的自定义域名") : t("店铺地址写成 你的店铺.myshopify.com，或者直接粘贴 Shopify 后台的网址");
 };
 
 /**

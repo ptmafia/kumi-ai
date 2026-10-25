@@ -15,7 +15,7 @@ export function PlatformGuidePanel({ resource, connected }: { resource: Resource
   return (
     <details data-platform-guide={g.platform} open={!connected} className="group rounded-lg border border-border-soft bg-surface-2 px-3 py-2.5">
       <summary className="relative hit-area flex cursor-pointer list-none items-center gap-1.5 rounded-xs text-ui font-medium text-ink outline-none focus-visible:shadow-focus [&::-webkit-details-marker]:hidden">
-        <ChevronRight aria-hidden className="size-4 shrink-0 text-ink-3 transition-transform group-open:rotate-90 motion-reduce:transition-none" />
+        <ChevronRight aria-hidden className="size-4 shrink-0 text-ink-3 transition-transform duration-fast group-open:rotate-90 motion-reduce:transition-none" />
         {t("在 {platform} 上要做的事", { platform: g.label })}
         {connected && <span className="ml-auto text-caption font-normal text-ok-fg">{t("已按这些步骤接好")}</span>}
       </summary>

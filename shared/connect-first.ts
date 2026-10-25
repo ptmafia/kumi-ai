@@ -76,6 +76,7 @@ export const SHOPIFY_SHOP_RE = /^[a-z0-9][a-z0-9-]{0,59}$/;
 const shopifyHost = (shop: string) => `https://${shop}.myshopify.com`;
 /** 地址里的 Shopify 店铺名（https://xxx.myshopify.com/…）；不是 Shopify 地址 null */
 export function shopifyShopOf(url: unknown): string | null {
+  // i18n-ignore：结构（地址格式，与语言无关；没命中 = 不是 Shopify 地址）
   const m = /^https:\/\/([a-z0-9][a-z0-9-]{0,59})\.myshopify\.com(?:\/|$)/.exec(String(url ?? ""));
   return m ? m[1] : null;
 }
@@ -271,6 +272,7 @@ export function canonicalTemplateSave<T>(args: T): T {
  */
 export function shopFromText(text: string): string | null {
   const t = String(text ?? "").toLowerCase();
+  // i18n-ignore：结构（店铺地址的写法，与语言无关；没命中 = 用占位店铺，人在「去连接」里填）
   const m = /\b([a-z0-9][a-z0-9-]{0,59})\.myshopify\.com\b/.exec(t) ?? /admin\.shopify\.com\/store\/([a-z0-9][a-z0-9-]{0,59})\b/.exec(t);
   return m ? m[1] : null;
 }

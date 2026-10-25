@@ -323,7 +323,7 @@ try {
     await until(() => g.isVisible(), `A1 ${ui}：平台步骤`);
     const tx = await g.innerText();
     if (ui === "en") check(/What to do in GA4/.test(tx) && /Google Analytics Data API/.test(tx) && !/[一-鿿]/.test(tx), "A1 en：步骤全是英文");
-    if (ui === "ja") check(/GA4 側でやること/.test(tx) && !/[们这个请]/.test(tx), `A1 ja：步骤是日文${/GA4 側でやること/.test(tx) ? "" : "：" + tx.slice(0, 80)}`);
+    if (ui === "ja") check(/GA4\s側でやること/.test(tx) && !/[们这个请]/.test(tx), `A1 ja：步骤是日文${/GA4\s側でやること/.test(tx) ? "" : "：" + tx.slice(0, 80)}`);
     // 键盘：焦点移到「在 GA4 上要做的事」，回车收起、再回车展开；减少动态效果下箭头不做过渡
     await g.locator("summary").focus();
     await L.page.keyboard.press("Enter");

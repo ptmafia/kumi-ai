@@ -3,7 +3,7 @@
  * 这里请 Kumi 当前的模型声明孵化内容（JSON，白名单里选），服务端按 shared/hatch.ts planFromDeclared 校验。
  *
  * 不靠规则猜：这句是不是在描述工作、最接近哪个角色、数据来源是什么，都由模型声明；这里只做白名单与长度校验。
- * 调用：与会话同一条连接解析（Kumi 助手设置 / 工作空间默认），温度 0，最长 12 秒、不重试；计量记在这段上手会话名下（来源「对话」）。
+ * 调用：与会话同一条连接解析（Kumi 助手设置 / 工作空间默认），温度 0（不接受的模型由采样守卫去掉），最长 30 秒、不重试；计量记在这段上手会话名下（来源「对话」）。
  * 演示模型、没有模型、积分用完、超时、出错、回了读不了的东西 → failed（调用方退回通用模板）。
  */
 import { now, resource, resourceSecret, type Context } from "../store";
@@ -12,11 +12,13 @@ import type { Locale } from "../../shared/i18n/index.ts";
 import { planFromDeclared, type HatchPlan } from "../../shared/hatch.ts";
 import type { AgentConfig } from "../../shared/types.ts";
 
-/** 最长等多久（毫秒） */
-export const DECLARE_TIMEOUT_MS = 12_000;
+/** 最长等多久（毫秒）：真实对照里思考型模型 10–20 秒（docs/superpowers/specs/2026-10-25-h-design.md 3.3） */
+export const DECLARE_TIMEOUT_MS = 30_000;
+/** 输出上限：新一代模型的思考关不掉、也算在输出里（真实对照：Sonnet 5.5 思考 300 tokens 就截断、回空），留足 */
+export const DECLARE_MAX_TOKENS = 3000;
 
 // i18n-ignore：发给模型的提示词（语言无关：用户用什么语言写都一样，概括用用户的语言）
-const DECLARE_PROMPT = `You set up Kumi, an AI workspace for marketing and growth teams, for a new user. The user wrote one sentence about their work, in any language. Reply with one JSON object only, no other text:
+const DECLARE_PROMPT = `You set up Kumi, an AI workspace for marketing and growth teams, for a new user. The user wrote one sentence about their work, in any language. This is a quick pick from fixed options: decide at once without deliberating, and reply with one JSON object only, no other text:
 {"describes_work": true, "role": "ads", "summary": "...", "sidebar": ["automations"], "today": ["pending", "anomaly", "rule", "connection"], "source": "meta", "source_name": ""}
 - describes_work: true if the sentence describes what they do or are responsible for (their job, channels, business or products); false if it is a question, a request, a greeting or anything else.
 - role: the closest of "ads" (paid media, buying ads), "ecommerce" (running an online store: sales, orders, stock), "content" (content, social media, website traffic), "lead" (manages a team or wants the overall picture).
@@ -43,11 +45,11 @@ async function completeWithKumi(ctx: Context, system: string, user: string, sign
   const { modelFor, streamOptionsFor } = await import("../runtime");
   const { meteredStream } = await import("../billing/meter.ts");
   const { safeFetch } = await import("../network");
-  const model = modelFor(provider, agent.model || "", 300);
+  const model = modelFor(provider, agent.model || "", DECLARE_MAX_TOKENS);
   const result = await meteredStream(provider, { workspaceId: ctx.workspaceId, userId: ctx.userId, source: "conversation", sourceRef: sessionId ?? null, agentId: row.id })(
     model as never,
     { systemPrompt: system, messages: [{ role: "user", content: user, timestamp: now() }] },
-    { apiKey, maxTokens: 300, temperature: 0, signal, fetch: safeFetch as typeof fetch, ...streamOptionsFor(provider, {}), maxRetries: 0 },
+    { apiKey, maxTokens: DECLARE_MAX_TOKENS, temperature: 0, signal, fetch: safeFetch as typeof fetch, ...streamOptionsFor(provider, {}), maxRetries: 0 },
   ).result();
   if (["error", "aborted"].includes(result.stopReason)) throw new Error(result.errorMessage || "模型调用失败");
   return result.content

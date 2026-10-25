@@ -116,7 +116,7 @@ test("不是在说自己做什么：当普通消息发给 Kumi（返回 send）�
   assert.ok(!(await notes(sid, as)).some((n) => n.step === "hatch"));
 });
 
-test("模型回了读不了的东西：通用模板，确认卡上一句「没读准」；主按钮选数据来源（停在接数据，不替用户接）", async () => {
+test("模型回了读不了的东西：通用模板，确认卡上一句「没来得及细调」；主按钮选数据来源（停在接数据，不替用户接）", async () => {
   const { as, sid } = await fresh("没读准的空间");
   declared = "嗯，我想想";
   const r = await act({ step: "role", choice: "describe", text: "我做 B2B 线索" }, as);
@@ -124,7 +124,7 @@ test("模型回了读不了的东西：通用模板，确认卡上一句「没�
   assert.equal(r.body.state.role, null);
   const n = (await notes(sid, as)).at(-1);
   assert.equal(n.hatch.via, "fallback");
-  assert.match(n.text, /没读准/);
+  assert.match(n.text, /没来得及按你说的细调/);
   assert.deepEqual(n.hatch.config, GENERIC_TEMPLATE);
   const ok = await act({ step: "hatch", choice: "accept", name: "没读准的空间", then: "platform" }, as);
   assert.equal(ok.body.send, undefined);
@@ -182,4 +182,65 @@ test("被邀请的成员在角色页说一句：只取最接近的角色，不�
   assert.equal(r.body.state.role, "ecommerce");
   assert.notEqual(r.body.state.current, "role");
   assert.equal(r.body.state.hatch, undefined);
+});
+
+test("复核：另一个标签页已经选了角色，这边说的那句话不丢——当普通消息发给 Kumi", async () => {
+  const { as } = await fresh("两个标签页的空间");
+  await act({ step: "role", choice: "pick", role: "ads" }, as);
+  declared = JSON.stringify(XHS);
+  const r = await act({ step: "role", choice: "describe", text: "昨天花了多少？" }, as);
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.body.send, "昨天花了多少？");
+});
+
+test("复核：查看者不走孵化声明（不白花一次模型调用）；成员声明出「管团队」时不记成成员没有的角色", async () => {
+  const v = await app.addMember("viewer");
+  await app.request("/onboarding/start", "POST", {}, v);
+  const calls = declareCalls;
+  const r = await act({ step: "role", choice: "describe", text: "我负责投放" }, v as never);
+  assert.ok(r.status === 403 || r.status === 400, r.text);
+  assert.equal(declareCalls, calls);
+  const m = await app.addMember("editor");
+  await app.request("/onboarding/start", "POST", {}, m);
+  declared = JSON.stringify({ ...XHS, role: "lead" });
+  const r2 = await act({ step: "role", choice: "describe", text: "我管团队" }, m as never);
+  assert.equal(r2.body.state.role, null);
+});
+
+test("复核：声明出了「是在说工作」但没有概括、也没有认得的角色时，不写空括号，用通用的话", async () => {
+  const { as, sid } = await fresh("没有概括的空间");
+  declared = JSON.stringify({ describes_work: true, role: "ceo", summary: "x".repeat(80) });
+  await act({ step: "role", choice: "describe", text: "嗯我做很多事" }, as);
+  const n = (await notes(sid, as)).at(-1);
+  assert.doesNotMatch(n.text, /（）|\(\)/);
+});
+
+test("复核：声明的孵化不写死「先看等你拍板的事」（顺序是模型排的，预览可能不一样）；接数据那一步用概括说话，不套角色话术", async () => {
+  const { as, sid } = await fresh("顺序的空间");
+  declared = JSON.stringify(XHS);
+  await act({ step: "role", choice: "describe", text: "小红书和抖音投放" }, as);
+  const n = (await notes(sid, as)).at(-1);
+  assert.doesNotMatch(n.text, /先看等你拍板的事/);
+  await act({ step: "hatch", choice: "accept", name: "顺序的空间", then: "choose" }, as);
+  const c = (await notes(sid, as)).at(-1);
+  assert.equal(c.step, "connect");
+  assert.match(c.text, /护肤品牌的小红书和抖音投放/);
+  assert.doesNotMatch(c.text, /哪些页面留不住人/);
+});
+
+test("复核：诞生记录里「接上数据」（没有首选来源、没跳过接数据）替用户说一句接入，不是点了没反应", async () => {
+  const { birthRecord } = await import("../server/onboarding/hatch.ts");
+  const { as } = await fresh("诞生记录的空间");
+  await act({ step: "role", choice: "skip" }, as);
+  const ws = as.headers["x-workspace-id"];
+  const { repo } = await import("../server/db/data-source.ts");
+  const { Onboarding, Memberships } = await import("../server/db/entities.ts");
+  const own = await repo(Memberships).findOneByOrFail({ workspaceId: ws, role: "owner" });
+  const row = await repo(Onboarding).findOneByOrFail({ workspaceId: ws, userId: own.userId });
+  const s = { ...JSON.parse(row.state), hatch: { ...JSON.parse(row.state).hatch, confirmedAt: Date.now() }, via: "upload", skipped: [] };
+  const rec = await birthRecord({ workspaceId: ws, userId: own.userId, role: "owner" }, row, s, "zh");
+  const n = rec.next.find((x: any) => /接上数据/.test(x.label));
+  assert.ok(n, JSON.stringify(rec.next));
+  assert.equal(n!.resume, undefined);
+  assert.match(n!.send ?? "", /帮我接入数据/);
 });

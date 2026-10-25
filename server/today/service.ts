@@ -286,7 +286,9 @@ export async function todayFor(ctx: Context, o: { now?: number } = {}): Promise<
   const role = await (await import("../onboarding/service.ts")).roleOf(ctx);
   const { ROLE_TODAY_KINDS } = await import("../../shared/onboarding.ts");
   // 昨天的数：本体还看得到的才给
-  const pulse = pulseOf(row).filter((p) => vis.all.has(p.ontologyId));
+  // 已经不是「昨天」的那一份（过了一天、当天的全量还没跑）不给，免得把前天写成昨天
+  const { addDays } = await import("../../shared/ontology/time.ts");
+  const pulse = pulseOf(row).filter((p) => vis.all.has(p.ontologyId) && p.day >= addDays(day, -1));
   return { status: "ready", items: todayBySections(pickToday(shown, prefsOf(row), day, undefined, role ? ROLE_TODAY_KINDS[role] : []), ui), computedAt: Number(row.computedAt), partial: !!row.partial, gaps: gapsOf(row), hasData: ui.today.sections.length > 0 && (vis.published > 0 || items.length > 0), noData: vis.published === 0 && items.length === 0, pulse };
 }
 

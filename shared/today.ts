@@ -516,7 +516,8 @@ export function pulseView(p: TodayPulse, o: { tr: Tr; locale: Locale }): PulseVi
   if (p.change !== null && p.mean !== null) {
     if (Math.abs(p.change) < PULSE_FLAT) delta = tr("today::和平时差不多");
     else {
-      const pctText = new Intl.NumberFormat(LOCALE_TAG[locale], { style: "percent", maximumFractionDigits: 0 }).format(Math.abs(p.change));
+      // 与指标异常那一条同一精度（最多 1 位小数），同一个数两处写法一样
+      const pctText = pct(p.change, locale);
       delta = tr("today::比平时 {delta}", { delta: (p.change > 0 ? "+" : "−") + pctText });
       if (p.better) tone = (p.change > 0) === (p.better === "up") ? "good" : "bad";
     }

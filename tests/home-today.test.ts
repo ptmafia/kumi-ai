@@ -200,6 +200,9 @@ test("昨天的数（h 流 2.1）：全量检测把看的关键指标都留下�
   await T.refreshUser(owner, { now: clock + HOUR, full: false });
   const r2 = await T.todayFor(owner, { now: clock + HOUR });
   assert.equal(r2.pulse!.length, r.pulse!.length, "增量不重算、照留");
+  // 复核：过了一天、新的全量还没跑（凌晨 0–8 点）时，那一份已经不是「昨天」的了：不给
+  const r3 = await T.todayFor(owner, { now: clock + DAY });
+  assert.deepEqual(r3.pulse ?? [], []);
 });
 
 test("目标的落后要等时间过了 20%：10 月 4 日 ROAS 还没到 3 不提「落后」", async () => {

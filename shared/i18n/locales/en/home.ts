@@ -23,7 +23,6 @@ const dict: Record<string, string> = {
   "试试": "Try",
   "新建本体": "New ontology",
   "接入数据": "Connect data",
-  "帮我建一套投放分析的本体，看各渠道花了多少、回报多少": "Help me build an ontology for ad performance: how much each channel spends and what it returns",
   "上传文件": "Upload a file",
   "接着做：{name}": "Continue: {name}",
   "接着最近的会话": "From a recent conversation",
@@ -113,7 +112,7 @@ const dict: Record<string, string> = {
   "确认要能发布公共本体的人来点；你也可以先照这个问。": "Someone who can publish the shared ontology needs to confirm. You can keep asking in the meantime.",
   "改设置": "Change settings",
   "要按你们自己的口径算、或者加上团队的数据？": "Want your own definitions, or to add your team's data?",
-  "让 Kumi 帮你完善本体": "Have Kumi refine the ontology",
+  "让 Kumi 帮你补上": "Have Kumi add them",
   "{label}（{date}）": "{label} ({date})",
   "这个 {platform} 令牌列不出 {setting}，请直接填编号": "This {platform} token can't list any {setting} — enter the ID directly",
   "没能列出 {setting}，请直接填编号": "Couldn't list {setting} — enter the ID directly",
@@ -132,5 +131,8 @@ const dict: Record<string, string> = {
   "home::这个看板现在打不开：{reason}": "This dashboard can't open right now: {reason}",
   "home::看板没能加载：{error}": "The dashboard couldn't load: {error}",
   "home::打开应用完成授权": "Open the app to authorize",
+  "投放和销售的数，问一句就有答案；哪里变了，我每天主动告诉你；要调整的，你确认后我才动手。": "Ask about your ad and sales numbers and get the answer right away. Every day, I tell you what changed. When something needs adjusting, I act only after you confirm.",
+  "帮我定好各渠道花费和回报怎么算，以后都按这个来": "Help me settle how spend and returns are calculated for each channel, and use that from now on",
+  "定口径": "Settle the definitions",
 };
 export default dict;

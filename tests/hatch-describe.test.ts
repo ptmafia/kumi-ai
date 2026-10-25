@@ -80,3 +80,9 @@ test("declareHatch：读懂 → work；不是描述 → other；模型出错、�
   const slow = await declareHatch(ctx, "x", "zh", { complete: (_c, _s, _u, signal) => new Promise((_r, rej) => signal.addEventListener("abort", () => rej(new Error("aborted")))), timeoutMs: 30 });
   assert.equal(slow.kind, "failed");
 });
+
+test("思考型模型：思考算在输出里、关不掉（真实对照 Sonnet 5.5：300 tokens 截断回空、10–20 秒），输出上限与时限给足", async () => {
+  const d = await import("../server/onboarding/describe.ts");
+  assert.ok(d.DECLARE_MAX_TOKENS >= 2000, String(d.DECLARE_MAX_TOKENS));
+  assert.ok(d.DECLARE_TIMEOUT_MS >= 25_000, String(d.DECLARE_TIMEOUT_MS));
+});

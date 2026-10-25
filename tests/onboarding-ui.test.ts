@@ -123,7 +123,7 @@ test("孵化确认卡（能点）：第一行起名字（默认工作空间名�
   assert.match(html, /<input[^>]*value="增长小队"/);
   assert.match(html, /data-hatch-preview/);
   assert.ok((html.match(/hatch-grow/g) ?? []).length >= 6, "侧栏与四个板块逐块长出");
-  for (const x of ["自动化", "连接与能力", "等你处理的事", "现在就有", "接上 Meta 后亮起", "建好第一条规则后亮起", "就用这个，接上 Meta", "改一改", "换个平台", "先用示例数据看看", "以后再接", "整个团队的默认界面"]) assert.match(html, new RegExp(x), x);
+  for (const x of ["自动化", "连接与能力", "等你处理的事", "现在就有", "接上 Meta 后亮起", "建好第一条规则后亮起", "就用这个，接上 Meta", "改一改", "换个平台", "先用示例数据看看", "以后再接", "团队默认的界面（第 1 版）"]) assert.match(html, new RegExp(x), x);
   assert.match(html, /bg-ink[^"]*"[^>]*>(<[^>]+>)*<span>就用这个，接上 Meta/, "主按钮是实心的");
 });
 

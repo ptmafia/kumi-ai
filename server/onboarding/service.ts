@@ -41,7 +41,7 @@ import {
 } from "../../shared/onboarding.ts";
 import { platformLabel } from "../../shared/ontology/labels.ts";
 import type { StandardPlatform } from "../../shared/ontology/standard-actions.ts";
-import { NARRATIVE } from "../../shared/narrative.ts";
+import { NARRATIVE_FIRST } from "../../shared/narrative.ts";
 import { COPY, platformList, roleQuestionsText, ruleCondition, trOf } from "./copy.ts";
 import { roleAnswer, sampleAnswer } from "./first-answer.ts";
 import { birthRecord, connectedPlatforms, renameWorkspace } from "./hatch.ts";
@@ -176,7 +176,7 @@ async function buildNote(ctx: Context, row: OnboardingRow, s: OnboardingState, s
         // 还能孵化（新工作空间、没有团队默认）：预告一句选了以后会长出什么
         const { teamUiInfo } = await import("../ui-config/service.ts");
         const hint = (await teamUiInfo(ctx)) ? "" : tr(COPY.ownerHatchHint);
-        return { details: { v: 1, step, text: para(tr(COPY.ownerHello, { name, narrative: tr(NARRATIVE) }), tr(COPY.ownerAsk), hint), roles: rolesFor("owner") } };
+        return { details: { v: 1, step, text: para(tr(COPY.ownerHello, { name, narrative: tr(NARRATIVE_FIRST) }), tr(COPY.ownerAsk), hint), roles: rolesFor("owner") } };
       }
       const ws = (await repo(Workspaces).findOne({ where: { id: ctx.workspaceId }, select: { id: true, name: true } }))?.name ?? "";
       const { platforms } = await connectedPlatforms(ctx, locale);
@@ -195,7 +195,8 @@ async function buildNote(ctx: Context, row: OnboardingRow, s: OnboardingState, s
     }
     case "connect": {
       const { platforms } = await connectedPlatforms(ctx, locale);
-      const lead = s.role ? tr(COPY.connectLead[s.role]) : tr(COPY.connectLeadNone);
+      // 一句话声明的：用那句话的概括说（「好，护肤品牌的小红书和抖音投放」），不套角色的话术；直接开始的不说空话
+      const lead = s.hatch?.plan?.via === "describe" && s.hatch.plan.summary ? tr(COPY.connectLeadDescribed, { summary: s.hatch.plan.summary }) : s.role ? tr(COPY.connectLead[s.role]) : "";
       // 进上手之前就接好了：直接用，下一步出答案
       if (platforms.length && !s.skipped.includes("connect")) return { details: { v: 1, step, text: para(lead, tr(COPY.connectAlready, { platforms: platformList(platforms.map((p) => p.label), tr) })) }, complete: "done" };
       const again = s.done.includes("answer") || s.via === "sample";
@@ -246,8 +247,8 @@ async function buildNote(ctx: Context, row: OnboardingRow, s: OnboardingState, s
       const text =
         plan.via === "role" && plan.role && src.label
           ? tr(COPY.hatchGrown, { role: tr(WORK_ROLE_LABEL[plan.role]), platform: src.label })
-          : plan.via === "describe"
-            ? tr(COPY.hatchDescribed, { summary: plan.summary ?? (plan.role ? tr(WORK_ROLE_LABEL[plan.role]) : ""), next })
+          : plan.via === "describe" && (plan.summary || plan.role)
+            ? tr(COPY.hatchDescribed, { summary: plan.summary ?? tr(WORK_ROLE_LABEL[plan.role!]), next })
             : plan.via === "fallback"
               ? tr(COPY.hatchMisread)
               : tr(COPY.hatchGeneric);
@@ -441,6 +442,8 @@ export async function actOnboarding(ctx: Context, b: OnboardingAct): Promise<Onb
     if (built.details) await appendNotes(row!, [{ ...built.details, reply: tr(msg("接上我的数据")) }]);
     return { state: reopened };
   }
+  // 角色那一步在输入框里说的话：已经不在这一步（另一个标签页先选了）时照常发给 Kumi，不丢
+  if (b.step === "role" && b.choice === "describe" && s.current !== "role") return describeRole(ctx, row!, s, String((b as { text?: unknown }).text ?? ""), locale);
   if (s.current !== b.step) return { state: s };
   if (b.choice === "skip") return { state: await proceed(ctx, row!, s, b.step, "skipped", { reply: skipReply(b.step, tr) }) };
   switch (b.step) {
@@ -546,18 +549,23 @@ export const DESCRIBE_MAX = 500;
 async function describeRole(ctx: Context, row: OnboardingRow, s: OnboardingState, raw: string, locale: Locale): Promise<OnboardingActResult> {
   const text = raw.trim();
   if (!text || text.length > DESCRIBE_MAX) fail(400, "一句话要 1 到 500 个字");
-  if (s.current !== "role") return { state: s };
+  // 查看者不能发起会话、也不孵化：不白花一次模型调用
+  if (s.track === "viewer") fail(403, "查看者不能在这里说一句话");
+  // 已经不在这一步（另一个标签页先选了）：这句话照常发给 Kumi，不丢
+  if (s.current !== "role") return { state: s, send: text };
   const { declareHatch } = await import("./describe.ts");
   const d = await declareHatch(ctx, text, locale, { sessionId: row.sessionId ?? undefined });
   inc("onboarding_describe_total", { result: d.kind });
   if (d.kind === "other") return { state: s, send: text };
   const plan: HatchPlan = d.kind === "work" ? d.plan : genericPlan("fallback");
   const fresh = await rowOf(ctx);
-  if (!fresh) return { state: s };
+  if (!fresh) return { state: s, send: text };
   const cur = parseState(fresh);
-  if (cur.current !== "role") return { state: cur };
-  if (plan.role) await rememberRole(ctx, plan.role, locale, fresh.sessionId);
-  const patch: Partial<OnboardingState> = { role: plan.role, ...(cur.track === "owner" ? { hatch: { ...(cur.hatch ?? { startedAt: Number(fresh.createdAt) }), plan } } : {}) };
+  if (cur.current !== "role") return { state: cur, send: text };
+  // 成员 / 查看者那条线没有的角色（「管团队」）不记
+  const role = plan.role && rolesFor(cur.track).includes(plan.role) ? plan.role : null;
+  if (role) await rememberRole(ctx, role, locale, fresh.sessionId);
+  const patch: Partial<OnboardingState> = { role, ...(cur.track === "owner" ? { hatch: { ...(cur.hatch ?? { startedAt: Number(fresh.createdAt) }), plan } } : {}) };
   return { state: await proceed(ctx, fresh, cur, "role", "done", { reply: text, patch }) };
 }
 

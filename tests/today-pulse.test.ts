@@ -72,3 +72,8 @@ test("指标名按界面语言：英文、日文界面里「花费」写成词�
   assert.equal(pulseView(spend, { tr: tr("ja"), locale: "ja" }).label, "広告費");
   assert.doesNotMatch(pulseView(spend, { tr: tr("en"), locale: "en" }).prompt, /花费/);
 });
+
+test("复核：昨天的数与指标异常的百分比同一精度（−39.4% 不和 −39% 打架）", () => {
+  assert.equal(pulseView({ ...roas, change: -0.394 }, { tr: tr("zh"), locale: "zh" }).delta, "比平时 −39.4%");
+  assert.equal(pulseView(spend, { tr: tr("zh"), locale: "zh" }).delta, "比平时 +3%");
+});

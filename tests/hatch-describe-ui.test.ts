@@ -79,3 +79,25 @@ test("空白画布：先讲同一句话，再请他选一个或用一句话说�
   assert.match(empty, /问一句就有答案/);
   assert.match(empty, /用一句话说你做什么/);
 });
+
+test("复核：超过 500 字的话不交给孵化（照常发给 Kumi，不会一直报错）", () => {
+  const base = { draft: "长".repeat(501), attachments: 0, references: 0, running: false, mentioned: false, build: false };
+  assert.equal(describeText(state() as any, base), null);
+  assert.equal(describeText(state() as any, { ...base, draft: "长".repeat(500) }), "长".repeat(500));
+});
+
+test("复核：发不了消息的人（查看者）看不到「用一句话说」的提示", () => {
+  const data = { v: 1, step: "role", text: "x", roles: ["ads"] };
+  const html = renderToStaticMarkup(h(OnboardingProvider as any, { value: ob({ canSend: false }) }, h(OnboardingNote, { id: "n1", data: data as any })));
+  assert.doesNotMatch(html, /都不像？/);
+});
+
+test("复核：在对话里接的来源，确认卡第一行就是主按钮 +「上传表格」；正在对话里接时不再摆一排平台方块", () => {
+  const html = renderToStaticMarkup(h(HatchCard, { hatch: hatch() as any, ob: ob({ state: state({ current: "hatch" }) }) as any, active: true }));
+  const first = html.slice(html.indexOf("就用这个"), html.indexOf("换个平台"));
+  assert.match(first, /上传表格/);
+  const data = { v: 1, step: "connect", text: "x", platforms: ["meta", "shopify", "ptengine"], source: "小红书" };
+  const waiting = renderToStaticMarkup(h(OnboardingProvider as any, { value: ob({ state: state({ current: "connect", await: { kind: "connect", at: 1, source: "小红书" } }) }) }, h(OnboardingNote, { id: "n1", data: data as any })));
+  assert.doesNotMatch(waiting, /只读 · 填令牌/);
+  assert.match(waiting, /我在这个对话里帮你接小红书/);
+});

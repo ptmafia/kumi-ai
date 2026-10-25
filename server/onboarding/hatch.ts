@@ -142,9 +142,10 @@ export async function birthRecord(ctx: Context, row: Pick<OnboardingRow, "create
       ? { label: tr(msg("接上真实数据")), resume: true as const }
       : n.kind === "connect"
         ? // 跳过了接数据：回到那一步；接过别的（上传了表格）：在这段对话里接
-          s.skipped.includes("connect") || !src.label
+          s.skipped.includes("connect")
           ? { label: connectLabel, resume: true as const }
-          : { label: connectLabel, send: tightCjk(tr(CONNECT_PROMPT, { platform: src.label })) }
+          : // 接过别的（上传了表格）：在这段对话里接；没有首选来源时替用户说「帮我接入数据」，由 Kumi 问接哪个
+            { label: connectLabel, send: src.label ? tightCjk(tr(CONNECT_PROMPT, { platform: src.label })) : tr(msg("帮我接入数据")) }
         : n.kind === "rule"
           ? { label: tr(msg("建第一条自动规则")), send: tr(RULE_PROMPT) }
           : { label: tr(msg("再接上 {platform}"), { platform: platformLabel(n.platform!, n.platform!) }), send: tr(CONNECT_PROMPT, { platform: platformLabel(n.platform!, n.platform!) }) },

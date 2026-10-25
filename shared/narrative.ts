@@ -6,3 +6,5 @@
 import { msg } from "./i18n/index.ts";
 
 export const NARRATIVE = msg("投放和销售的数，问一句就有答案；哪里变了，Kumi 每天主动告诉你；要调整的，你确认后它才动手。");
+/** 同一句话的第一人称（Kumi 在上手里自己说：「我是 Kumi。……我每天主动告诉你」，不用第三人称念口号） */
+export const NARRATIVE_FIRST = msg("投放和销售的数，问一句就有答案；哪里变了，我每天主动告诉你；要调整的，你确认后我才动手。");

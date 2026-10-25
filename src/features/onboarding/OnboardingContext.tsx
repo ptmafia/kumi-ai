@@ -171,7 +171,9 @@ export function useOnboardingSession(o: {
       latest.current.setDraft("");
       const ok = await act({ step: "role", choice: "describe", text }, "describe");
       setDescribing(null);
-      if (!ok) latest.current.setDraft(text);
+      // 失败时放回输入框；等的这段时间里又打了别的就不覆盖
+      const cur = typeof document !== "undefined" ? (document.querySelector<HTMLTextAreaElement>("[data-composer-root] textarea")?.value ?? "") : "";
+      if (!ok && !cur.trim()) latest.current.setDraft(text);
       return ok;
     },
     [act, busy],

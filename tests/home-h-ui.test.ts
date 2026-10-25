@@ -78,3 +78,9 @@ test("「今天」起步卡在的时候，「试试」不再重复「接入数�
   assert.deepEqual(homeSuggestionsFor(list, { onboardingPending: false, todayStart: true }).map((s: any) => s.starter), ["about", "ontology"]);
   assert.equal(homeSuggestionsFor(list, { onboardingPending: false }).length, 4);
 });
+
+test("复核：昨天的数每格看得出能点（读屏名字说明点了做什么，有「追问」的图标）", () => {
+  const html = renderToStaticMarkup(h(PulseRow, { pulse: pulse as any, busy: false, onAsk: () => {} }));
+  assert.match(html, /aria-label="花费 ¥12,850，比平时 \+3%。点了在对话里拆开看"/);
+  assert.match(html, /data-pulse-ask/);
+});

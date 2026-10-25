@@ -72,7 +72,7 @@ function sectionLineRaw(kind: TodayKind, v: Pick<HatchView, "cells" | "platform"
     return { state, text: platform ? t("hatch::接上 {platform} 后亮起：授权掉了第一时间告诉你", { platform }) : t("hatch::接上数据后亮起：授权掉了第一时间告诉你"), action: { label: t("hatch::接上"), route: chat(v) } };
   }
   if (kind === "anomaly") {
-    if (state === "lit") return { state, text: t("hatch::按你的口径，每天对比昨天和前 7 天"), action: { label: t("hatch::看本体"), route: { name: "ontologyCore" } } };
+    if (state === "lit") return { state, text: t("hatch::按你的口径，每天对比昨天和前 7 天"), action: { label: t("hatch::看口径"), route: { name: "ontologyCore" } } };
     if (state === "sample") return { state, text: sampleText(), action: { label: t("hatch::接上"), route: chat(v) } };
     return { state, text: platform ? t("hatch::接上 {platform} 后亮起：你的第一个答案会出在这", { platform }) : t("hatch::接上数据后亮起：你的第一个答案会出在这"), action: { label: t("hatch::接上"), route: chat(v) } };
   }

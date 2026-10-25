@@ -103,16 +103,16 @@ export function HatchCard({ hatch, ob, active }: { hatch: Hatch; ob: OnboardingA
       )}
       <p className="m-0 text-caption text-ink-3">{t("hatch::你的 Kumi · {role}", { role: roleName })}</p>
       <Preview hatch={hatch} animate={active} />
-      <p className="m-0 text-caption text-ink-3">{t("hatch::会存成「界面」资产的第一版，也是整个团队的默认界面；之后随时说一句就能改、能撤回")}</p>
+      <p className="m-0 text-caption text-ink-3">{t("hatch::会存成团队默认的界面（第 1 版）；之后随时说一句就能改、能撤回")}</p>
       {active && ob && (
         <div className="flex flex-col gap-2">
           <ChipRow label={t("hatch::就用这个吗")}>
             <Chip primary label={primary} busy={busy === "platform"} disabled={!ready} onClick={() => go("platform")} />
+            {/* 在对话里接的来源：也能先上传一份导出的表格，和主按钮放在一起 */}
+            {src.chat && <Chip label={t("上传表格")} busy={busy === "upload"} disabled={!ready} onClick={() => go("upload")} />}
             <Chip label={t("改一改")} busy={busy === "edit"} disabled={!ready} onClick={() => go("edit")} />
           </ChipRow>
           <div role="group" aria-label={t("hatch::其他选择")} className="flex flex-wrap items-center gap-1.5">
-            {/* 在对话里接的来源：也能先上传一份表格 */}
-            {src.chat && <Chip label={t("上传表格")} busy={busy === "upload"} disabled={!ready} onClick={() => go("upload")} />}
             {/* 没有首选来源时主按钮就是选数据来源，不再重复「换个平台」 */}
             {src.label && <Chip label={t("换个平台")} busy={busy === "choose"} disabled={!ready} onClick={() => go("choose")} />}
             <Chip label={t("先用示例数据看看")} busy={busy === "sample"} disabled={!ready} onClick={() => go("sample")} />

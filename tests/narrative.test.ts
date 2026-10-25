@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { NARRATIVE } from "../shared/narrative.ts";
+import { NARRATIVE, NARRATIVE_FIRST } from "../shared/narrative.ts";
 import { translate } from "../shared/i18n/index.ts";
 import { COPY } from "../server/onboarding/copy.ts";
 
@@ -21,7 +21,10 @@ test("首页副标题与上手第一句用的就是这句；概念词不出现�
   const home = readFileSync(new URL("../src/features/home/HomePage.tsx", import.meta.url), "utf8");
   assert.match(home, /t\(NARRATIVE\)/);
   assert.doesNotMatch(home, /有什么想弄清的，直接问 Kumi/);
-  const hello = translate("zh", COPY.ownerHello, { name: "小林", narrative: NARRATIVE });
-  assert.ok(hello.includes(NARRATIVE), hello);
+  // 上手里 Kumi 自己说，用第一人称的同一句（复核：第三人称读起来像念口号）
+  const hello = translate("zh", COPY.ownerHello, { name: "小林", narrative: NARRATIVE_FIRST });
+  assert.ok(hello.includes("我每天主动告诉你"), hello);
+  const src = readFileSync(new URL("../server/onboarding/service.ts", import.meta.url), "utf8");
+  assert.match(src, /narrative: tr\(NARRATIVE_FIRST\)/);
   assert.doesNotMatch(hello, /资产|本体/);
 });

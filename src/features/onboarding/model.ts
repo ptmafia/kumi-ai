@@ -43,6 +43,7 @@ export function stepNumber(state: Pick<OnboardingState, "track" | "na"> | null, 
 export function describeText(state: Pick<OnboardingState, "current" | "await"> | null, o: { draft: string; attachments: number; references: number; running: boolean; mentioned: boolean; build: boolean }): string | null {
   if (state?.current !== "role" || state.await) return null;
   const text = o.draft.trim();
-  if (!text || text.startsWith("/") || o.attachments || o.references || o.running || o.mentioned || o.build) return null;
+  // 太长的不是「一句话」（服务端 1–500 字）：照常发给 Kumi，不卡在孵化上
+  if (!text || text.length > 500 || text.startsWith("/") || o.attachments || o.references || o.running || o.mentioned || o.build) return null;
   return text;
 }

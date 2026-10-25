@@ -109,7 +109,7 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
   const composerProps = roleStep
     ? {
         ...c.composer,
-        placeholder: t("用一句话说你做什么…"),
+        placeholder: onboarding.api!.busy === "describe" ? t("正在按你说的搭…") : t("用一句话说你做什么…"),
         mode: onboarding.api!.busy === "describe" ? ("sending" as const) : c.composer.mode,
         onSend: () => {
           const text = describeText(onboarding.state, { draft: c.composer.value, attachments: c.composer.attachments.length, references: c.composer.references.length, running: c.live.running, mentioned: !!c.composer.mention?.current, build: !!c.composer.build?.value });

@@ -58,7 +58,7 @@ test("suggestionView：有来源的写来源（按本体出的问题不写「本
   assert.equal(r.source, "你建的自动规则");
   assert.equal(r.text, "「单客成本高于 50」最近有没有触发？");
   assert.equal(suggestionView({ kind: "starter", starter: "upload" }).action.kind, "upload");
-  assert.deepEqual(["ontology", "upload", "connect", "about"].map((k) => suggestionView({ kind: "starter", starter: k as any }).source), ["新建本体", "上传文件", "接入数据", "常见问题"]);
+  assert.deepEqual(["ontology", "upload", "connect", "about"].map((k) => suggestionView({ kind: "starter", starter: k as any }).source), ["定口径", "上传文件", "接入数据", "常见问题"]);
   // 新用户卡的两个按钮（批 2 S2-5 接上搭建模式：openKumiBuild 用这两句默认预填）
   assert.deepEqual([buildPrefill("ontology"), buildPrefill("integration")], ["帮我新建一个本体", "帮我接入数据："]);
 });

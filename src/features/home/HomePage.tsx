@@ -89,6 +89,8 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
   const hatchFresh = useHatchFresh(ws, data.hatch);
   // 上手还没走完：「试试」里不再放「接入数据」（和上手重复）
   const [onboardingPending, setOnboardingPending] = useState(false);
+  // 「今天」起步卡出现了：「试试」不再重复接入数据、上传文件
+  const [todayStart, setTodayStart] = useState(false);
   useEffect(() => {
     if (landing !== "stay") return;
     let alive = true;
@@ -302,7 +304,7 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
   // 孵化完成前（还在上手、没全亮）：「试试」只留接着做「开始使用 Kumi」
   const hatchSession = data.hatch && data.hatch.phase !== "hatched" && data.hatch.current !== null ? data.hatch.sessionId : undefined;
   // 还没有已发布的口径、也不在孵化格子里：「今天」是起步卡（接上数据 / 上传表格），「试试」不重复这两条
-  const todayStart = !!home && !home.hasPublishedOntology && !data.hatch;
+  // （todayStart 由「今天」报上来：起步卡真的出现了才去重）
   const suggestions = homeSuggestionsFor(home?.suggestions ?? [], { onboardingPending, todayStart, ...(hatchSession ? { hatchSession } : {}) }).map(suggestionView);
   return (
     // data-home-agent：新会话建在谁名下（Kumi），走查用
@@ -388,6 +390,7 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
           <TodaySection
             onAsk={(text) => void askNow(text)}
             busy={busy}
+            onStartShown={setTodayStart}
             {...(!data.hatch
               ? {
                   start: {

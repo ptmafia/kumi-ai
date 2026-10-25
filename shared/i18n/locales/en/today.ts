@@ -126,7 +126,7 @@ const dict: Record<string, string> = {
   "today::比平时 {delta}": "{delta} vs. usual",
   "today::昨天（{day}）{metric}是 {value}，前 7 天（{from}–{to}）均值 {mean}，帮我拆开看看哪里变了": "Yesterday ({day}) {metric} was {value}; the average for the previous 7 days ({from}–{to}) was {mean}. Break it down and show me what changed.",
   "today::昨天（{day}）{metric}是 {value}，帮我拆开看看": "Yesterday ({day}) {metric} was {value}. Break it down for me.",
-  "today::接上数据后，Kumi 每天早上在这里告诉你哪里变了": "Once your data is connected, Kumi tells you here every morning what changed",
+  "today::接上数据后，Kumi 每天早上在这里告诉你哪里变了": "Connect your data, and every morning Kumi shows you here what changed",
   "today::接上数据": "Connect data",
   "today::上传一份表格": "Upload a spreadsheet",
   "today::接平台要所有者或编辑者来做": "Connecting a platform needs an owner or editor",
@@ -136,8 +136,9 @@ const dict: Record<string, string> = {
   "today::为什么提醒": "Why this?",
   "today::{label} {value}，{delta}": "{label} {value}, {delta}",
   "today::{label} {value}": "{label} {value}",
-  "today::每天早上看一遍 Kumi 回答用的口径里的关键指标：目标里的优先，再按 ROAS、花费、销售额、订单。「比平时」是和前 7 天的均值比。": "Each morning Kumi checks the key metrics in the definitions it answers with: metrics in your goals first, then ROAS, spend, sales and orders. \"vs. usual\" compares with the average of the previous 7 days.",
+  "today::每天早上看一遍 Kumi 回答用的口径里的关键指标：目标里的优先，再按 ROAS、花费、销售额、订单。「比平时」是和前 7 天的均值比；点哪个数，就在对话里拆开看。": "Each morning Kumi checks the key metrics in the definitions it answers with: metrics in your goals first, then ROAS, spend, sales and orders. \"vs. usual\" compares with the average of the previous 7 days. Click any number to break it down in a conversation.",
   "today::我上传了一份表格，帮我看看哪里变了": "I've uploaded a spreadsheet. Show me what changed.",
   "today::每天早上先替你看一遍昨天的关键数；指标异常、规则提醒、要你拍板的事都放在这里，每条都写清为什么。": "Every morning Kumi checks yesterday's key numbers for you. Unusual changes, rule alerts and decisions waiting for you all land here, each with the reason why.",
+  "today::{tile}。点了在对话里拆开看": "{tile}. Click to break it down in a conversation",
 };
 export default dict;

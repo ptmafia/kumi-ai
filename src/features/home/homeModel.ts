@@ -44,7 +44,7 @@ export type SuggestionView = {
 
 // 还没有已发布本体时的起步建议：营销人最常问的几件事，说法平实（不写通用聊天的例子）
 const STARTER_TEXT: Record<HomeStarter, () => { text: string; source: string }> = {
-  ontology: () => ({ text: t("帮我建一套投放分析的本体，看各渠道花了多少、回报多少"), source: t("新建本体") }),
+  ontology: () => ({ text: t("帮我定好各渠道花费和回报怎么算，以后都按这个来"), source: t("定口径") }),
   upload: () => ({ text: t("我有一份活动花费表，看看哪些活动不划算"), source: t("上传文件") }),
   connect: () => ({ text: t("把广告平台和店铺的数据接进来"), source: t("接入数据") }),
   about: () => ({ text: t("上个月各渠道花了多少钱、带来多少订单？"), source: t("常见问题") }),

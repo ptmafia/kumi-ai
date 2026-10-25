@@ -274,7 +274,7 @@ export function TodayRow({ item, busy, onAct, onDismiss, onMute }: { item: Today
             <p id={`${id}-title`} className="m-0 line-clamp-3 text-ui font-medium text-ink" title={v.title}>
               {v.title}
             </p>
-            <p id={`${id}-detail`} className="m-0 line-clamp-2 text-caption text-ink-3" title={v.detail}>
+            <p id={`${id}-detail`} className="m-0 line-clamp-3 text-caption text-ink-3" title={v.detail}>
               {v.detail}
             </p>
             {/* 规则命中的对象：标题只写几个，名字收在这里（展开看，键盘可达） */}

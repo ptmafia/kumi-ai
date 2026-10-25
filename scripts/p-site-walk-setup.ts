@@ -60,13 +60,27 @@ await saveDraft(ctx, "core", { definition: def, expectedDraftHash: c0.data.draft
 await patchOntology(ctx, "core", { settings: { values: settings, timezone: TZ, currency: "CNY" } as never });
 await publish(ctx, "core");
 
+// 第二个工作空间「新品牌站」：只接好 Meta 与 Ptengine、公共本体还是空的——走查首次使用旅程（先答后建自动对上站点、接着问、「今天」马上重算）
+const { createWorkspace } = await import("../server/seed.ts");
+const ws2 = (await createWorkspace(ctx.userId, "新品牌站", "zh", false, { timezone: TZ })) as { id?: string; workspace?: { id: string } };
+const ws2Id = (ws2 as { id?: string }).id ?? (ws2 as { workspace?: { id: string } }).workspace!.id;
+const ctx2 = { workspaceId: ws2Id, userId: ctx.userId, role: "owner" as const };
+await addResource(ctx2, "integration", integrations.meta.name, { ...integrations.meta.data, actions: [...(integrations.meta.data.actions as unknown[]), ...writes] }, integrations.meta.secret);
+const mcp2 = await saveMcpConnection(ctx2, { name: "Ptengine", data: { url: env.WALK_PT_URL!, transport: "streamable-http", auth: "none", headers: {}, enabledTools: [], approval: true } });
+await discoverMcp(ctx2, mcp2.id);
+workspace = ws2Id;
+const provider2 = await request("/resources", "POST", { kind: "provider", name: "deepseek", data: { protocol: "openai", baseUrl: env.WALK_MODEL_BASE, model: "p-walk", contextWindow: 64000, maxRetries: 0 }, secret: "k" });
+const cur2 = (await request("/settings/assistant")).settings;
+await request("/settings/assistant", "PUT", { providerId: provider2.id, model: "p-walk", baseVersion: cur2.version });
+
 // 走过上手了（这次走查看的是首页「今天」，不进「开始使用 Kumi」）
 const { Onboarding } = await import("../server/db/entities.ts");
 const { initialState, trackOf } = await import("../shared/onboarding.ts");
 const now = Date.now();
-await repo(Onboarding).insert({ workspaceId: workspace, userId: ctx.userId, track: trackOf("owner"), locale: "zh", createdAt: now, updatedAt: now, firstAnswerAt: null, firstQuestionAt: null, sessionId: null, state: JSON.stringify({ ...initialState(trackOf("owner")), current: null }), finishedAt: now });
+for (const w of [ctx.workspaceId, ws2Id])
+  await repo(Onboarding).insert({ workspaceId: w, userId: ctx.userId, track: trackOf("owner"), locale: "zh", createdAt: now, updatedAt: now, firstAnswerAt: null, firstQuestionAt: null, sessionId: null, state: JSON.stringify({ ...initialState(trackOf("owner")), current: null }), finishedAt: now });
 
 app.close();
 await closeDb();
-process.stdout.write(JSON.stringify({ workspaceId: workspace, userId: boot.user.id }) + "\n");
+process.stdout.write(JSON.stringify({ workspaceId: ctx.workspaceId, workspace2: ws2Id, userId: boot.user.id }) + "\n");
 process.exit(0);

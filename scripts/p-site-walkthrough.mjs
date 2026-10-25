@@ -74,7 +74,7 @@ const base = `http://127.0.0.1:${port}`;
 const dataDir = mkdtempSync(join(tmpdir(), "kumi-p-walk-"));
 const EMAIL = "owner@example.com";
 const PASSWORD = "p-walk-pass-1";
-const env = walkthroughEnv({ HOST: "127.0.0.1", PORT: String(port), DATA_DIR: dataDir, COOKIE_SECURE: "false", KUMI_PUBLIC_TUNNEL: "0", KUMI_PUBLIC_URL: base, ALLOW_PRIVATE_INTEGRATIONS: "true", PRIVATE_INTEGRATION_HOSTS: "127.0.0.1", ONTOLOGY_LIVE_CACHE_TTL_MS: "0", TZ });
+const env = walkthroughEnv({ KUMI_ANSWER_FIRST: "on", HOST: "127.0.0.1", PORT: String(port), DATA_DIR: dataDir, COOKIE_SECURE: "false", KUMI_PUBLIC_TUNNEL: "0", KUMI_PUBLIC_URL: base, ALLOW_PRIVATE_INTEGRATIONS: "true", PRIVATE_INTEGRATION_HOSTS: "127.0.0.1", ONTOLOGY_LIVE_CACHE_TTL_MS: "0", TZ });
 const runSetup = (extra) =>
   new Promise((resolve) => {
     const c = spawn(process.execPath, ["--import", "tsx", "scripts/p-site-walk-setup.ts"], { env: { ...env, WALK_EMAIL: EMAIL, WALK_PASSWORD: PASSWORD, WALK_MODEL_BASE: model.base, WALK_INTEGRATIONS: JSON.stringify(fake.integrations()), WALK_META_ACCOUNT: FAKE_IDS.metaAccount, WALK_PT_URL: pt.url, ...extra } });
@@ -112,7 +112,7 @@ try {
   const newPage = async (o = {}) => {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "zh-CN", timezoneId: TZ, deviceScaleFactor: 2, ...(o.reduce ? { reducedMotion: "reduce" } : {}) });
     await ctx.addCookies([{ name: cookieName, value: cookieValue, url: base }]);
-    await ctx.addInitScript((ws) => localStorage.setItem("kumi-workspace", ws), setup.workspaceId);
+    await ctx.addInitScript((ws) => localStorage.setItem("kumi-workspace", ws), o.ws ?? setup.workspaceId);
     const page = await ctx.newPage();
     page.on("pageerror", (e) => errors.push(`[页面错误] ${e}`));
     page.on("console", (m) => m.type() === "error" && !/status of (401|404|409|500)|Failed to load resource/.test(m.text()) && errors.push(`[console] ${m.text().split("\n")[0]}`));
@@ -139,7 +139,11 @@ try {
           if (!r.width) continue;
           if (r.left < row.left - 1 || r.right > row.right + 1 || r.top < row.top - 1 || r.bottom > row.bottom + 1) out.push(`「${(el.textContent || el.getAttribute("aria-label") || "").trim().slice(0, 16)}」出了这一条`);
         }
-        for (const p of li.querySelectorAll("p")) if (p.scrollWidth > p.clientWidth + 1) out.push(`「${p.textContent.slice(0, 16)}」横向溢出`);
+        for (const p of li.querySelectorAll("p")) {
+          if (p.scrollWidth > p.clientWidth + 1) out.push(`「${p.textContent.slice(0, 16)}」横向溢出`);
+          // 标题、出处行被行数截断（关键数字看不到）
+          if (p.scrollHeight > p.clientHeight + 2) out.push(`「${p.textContent.slice(0, 24)}」被截断`);
+        }
         const btns = [...li.querySelectorAll("button")].map((b) => b.getBoundingClientRect());
         for (let i = 0; i < btns.length; i++) for (let j = i + 1; j < btns.length; j++) if (btns[i].left < btns[j].right - 1 && btns[j].left < btns[i].right - 1 && btns[i].top < btns[j].bottom - 1 && btns[j].top < btns[i].bottom - 1) out.push("按钮互相压");
         for (const b of li.querySelectorAll("button")) {
@@ -182,6 +186,46 @@ try {
     if (w < 600) await page.locator("[data-home-today]").scrollIntoViewIfNeeded();
   };
 
+  // 0. 首次使用旅程（第二个工作空间「新品牌站」：只接好了 Meta 与 Ptengine、本体还是空的）：先答后建自动对上站点 → 第一个答案与口径说明 → 「今天」马上出联合发现
+  {
+    const j = await newPage({ ws: setup.workspace2 });
+    const jp = j.page;
+    const prev = page;
+    page = jp;
+    await home();
+    await page.locator('[data-answer-first="answer"]').waitFor({ timeout: 90000 }).catch(() => errors.push("新品牌站：首页没出第一个答案"));
+    await sleep(800);
+    const asks = await page.$$eval("[data-first-answer-ask]", (els) => els.map((e) => e.textContent.trim()));
+    notes.push(`新品牌站的接着问：${asks.join(" | ")}`);
+    if (!asks.includes("上周各广告活动带来的访问，跳出率多少？")) errors.push("接着问里没有广告 × 网站的问题");
+    if (await page.locator('[data-answer-first="choose"]').count()) errors.push("新品牌站：还停在让人选站点");
+    await both("journey-first-answer", async () => {
+      await page.locator('[data-answer-first="answer"]').scrollIntoViewIfNeeded();
+    });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.locator("[data-basis-hint] button", { hasText: "看看" }).first().click();
+    await sleep(300);
+    const basisText = (await page.locator("#basis-hint-list").textContent().catch(() => "")) ?? "";
+    notes.push(`口径说明：${basisText.replace(/\s+/g, " ").slice(0, 200)}`);
+    if (!/网站访问按 Ptengine 站点 kumi\.example 统计的访问次数/.test(basisText)) errors.push("口径说明里没写站点域名 kumi.example");
+    await both("journey-basis", async () => {
+      await page.locator("[data-basis-hint]").scrollIntoViewIfNeeded();
+    });
+    // 「今天」：默认本体发布时多了平台 → 马上重算（不用等第二天 08:00）
+    await page.setViewportSize({ width: 1440, height: 900 });
+    let seen = false;
+    for (let k = 0; k < 20 && !seen; k++) {
+      await home();
+      seen = await page.locator('[data-today-item="site"]').first().waitFor({ timeout: 6000 }).then(() => true, () => false);
+    }
+    if (!seen) errors.push("新品牌站：接上后「今天」没出现广告落地页");
+    await both("journey-today", async (w) => {
+      if (w < 600) await page.locator("[data-home-today]").scrollIntoViewIfNeeded();
+    });
+    await j.ctx.close();
+    page = prev;
+  }
+
   // 1. 首页「今天」
   await home();
   await waitItems();
@@ -197,7 +241,7 @@ try {
   await page.keyboard.press("Enter");
   await sleep(250);
   const names = await page.$$eval('[data-today-item="site"] [data-today-list-item]', (els) => els.map((e) => e.textContent));
-  if (names.join(",") !== "2611_retarget,秋冬新品种草") errors.push(`名单不对：${names}`);
+  if (!/^2611_retarget · 跳出率 .+ → .+ · 昨天花费 ¥3,200$/.test(names[0] ?? "") || !/^秋冬新品种草 · /.test(names[1] ?? "")) errors.push(`名单不对：${names}`);
   await both("zh-home-list", scrollToday);
 
   // 2. 键盘：Tab 到「看看」，回车 → 对话里的表
@@ -212,6 +256,18 @@ try {
   }
   if (!reached) errors.push("从输入框 Tab 30 次没到「广告落地页」的「看看」");
   await shot("zh-keyboard-focus-1440");
+  // Tab 走完这一条：检查落地页 → 准备暂停 → 收起
+  await page.keyboard.press("Tab");
+  const second = await page.evaluate(() => document.activeElement?.getAttribute("data-today-action") ?? document.activeElement?.getAttribute("aria-label") ?? "");
+  notes.push(`Tab 下一个：${second}`);
+  if (second !== "prepare_pause") errors.push(`Tab 后不是准备暂停：${second}`);
+  await shot("zh-keyboard-focus-pause-1440");
+  await page.keyboard.press("Tab");
+  const third = await page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? "");
+  if (!/收起这条/.test(third)) errors.push(`再 Tab 不是「收起这条」：${third}`);
+  await shot("zh-keyboard-focus-dismiss-1440");
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Shift+Tab");
   const lookText = await page.evaluate(() => document.activeElement?.closest("[data-today-item]")?.querySelector("p")?.textContent ?? "");
   notes.push(`键盘聚焦的那条：${lookText}`);
   await page.keyboard.press("Enter");
@@ -225,6 +281,23 @@ try {
   await both("zh-look", async () => {
     await page.locator("table").first().scrollIntoViewIfNeeded().catch(() => {});
   });
+
+  // 2b. 跳出率那一条的「看看」：名单表（昨天跳出率、平时跳出率）
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await home();
+  await waitItems();
+  {
+    const bounceRow = page.locator('[data-today-item="site"]', { hasText: "跳出率升高" }).first();
+    await bounceRow.locator('[data-today-action="look"]').click();
+    await page.waitForURL(/#\/c\//, { timeout: 15000 });
+    await page.locator("table").first().waitFor({ timeout: 40000 }).catch(() => errors.push("跳出率那条「看看」后没出表"));
+    await sleep(2500);
+    const h2 = await page.$$eval("table th", (els) => els.map((e) => e.textContent.trim()));
+    notes.push(`跳出率「看看」的表头：${h2.join(" | ")}`);
+    await both("zh-look-bounce", async () => {
+      await page.locator("table").first().scrollIntoViewIfNeeded().catch(() => {});
+    });
+  }
 
   // 3. 准备暂停 → 确认卡
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -250,9 +323,13 @@ try {
   await both("zh-settings", async () => {
     await page.locator('[data-today-kind="site"]').scrollIntoViewIfNeeded();
   });
+  await page.setViewportSize({ width: 1440, height: 900 });
   await home();
   await waitItems();
   await page.locator('[data-today-item="site"] button[aria-label^="收起这条"]').first().click();
+  await page.locator('[role="menu"]').waitFor();
+  await sleep(200);
+  await shot("zh-dismiss-menu-1440");
   await page.getByRole("menuitem", { name: /不再提醒「广告落地页」这类/ }).click();
   await page.locator("[data-sonner-toast]").first().waitFor();
   await sleep(300);
@@ -277,9 +354,12 @@ try {
   for (const [w, h] of [[1440, 900], [390, 844]]) {
     await page.setViewportSize({ width: w, height: h });
     const warn = await drawer("pt_demo02");
-    if (!/广告落地页在 kumi\.example，要看投放带来的访问，选「Kumi 旗舰站」/.test(warn)) errors.push(`选了别的站点时的提示不对：${warn}`);
+    if (!/广告落地页在 kumi\.example，和这个站点不是同一个域名/.test(warn) || !(await page.locator('[data-ontology-setting-switch="ptengine_profile_id"]').count())) errors.push(`选了别的站点时的提示不对：${warn}`);
     await geom(`站点提示 ${w}`);
     await shot(`zh-site-picker-other-${w}`);
+    await page.locator('[data-ontology-setting-switch="ptengine_profile_id"]').click();
+    await sleep(200);
+    if ((await page.locator('[data-ontology-setting="ptengine_profile_id"]').inputValue()) !== "pt_demo01") errors.push("点「换成」后没换成 pt_demo01");
     const auto = await drawer("");
     if (!/和广告落地页同一个域名（kumi\.example），已帮你选好/.test(auto)) errors.push(`没选时的提示不对：${auto}`);
     if ((await page.locator('[data-ontology-setting="ptengine_profile_id"]').inputValue()) !== "pt_demo01") errors.push("没有预先选好 pt_demo01");
@@ -339,6 +419,10 @@ try {
   await waitItems();
   await page.locator('[data-today-item="site"] [data-today-list] summary').first().click();
   await sleep(200);
+  // 减少动态效果：名单的小箭头、按钮的过渡都关掉（计算样式 ≤ 1ms）
+  const durs = await page.evaluate(() => [...document.querySelectorAll('[data-today-item="site"] svg, [data-today-item="site"] button')].map((e) => parseFloat(getComputedStyle(e).transitionDuration) || 0));
+  notes.push(`减少动态效果下最长的过渡：${Math.max(...durs)}s`);
+  if (durs.some((d) => d > 0.001)) errors.push(`减少动态效果下还有过渡：${Math.max(...durs)}s`);
   await both("zh-reduced-motion", scrollToday);
   notes.push(`对话地址（看看）：${chatUrl}`);
 } catch (e) {

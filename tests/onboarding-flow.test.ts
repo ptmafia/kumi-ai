@@ -81,14 +81,18 @@ test("A ① 第一次进来：建「开始使用 Kumi」并问负责什么；再
   assert.equal((await view()).state.track, "owner");
 });
 
-test("A ① 选「广告投放」：存成个人记忆（类别角色、结构 role），Kumi 接着问数据在哪里（一键授权的三个平台）", async () => {
+test("A ① 选「广告投放」：存成个人记忆（类别角色、结构 role），长出界面（孵化，tests/hatch-flow.test.ts）；换个平台后 Kumi 接着问数据在哪里（一键授权的三个平台）", async () => {
   const r = await act({ step: "role", choice: "pick", role: "ads" });
   assert.equal(r.status, 200, r.text);
-  assert.equal(r.body.state.current, "connect");
+  assert.equal(r.body.state.current, "hatch");
   assert.equal(r.body.state.role, "ads");
+  assert.equal((await notes(ownerSession)).at(-1).step, "hatch");
+  const h = await act({ step: "hatch", choice: "accept", name: "工作空间", then: "choose" });
+  assert.equal(h.status, 200, h.text);
+  assert.equal(h.body.state.current, "connect");
   const ns = await notes(ownerSession);
   assert.equal(ns.at(-1).step, "connect");
-  assert.equal(ns.at(-1).reply, "广告投放");
+  assert.equal(ns.at(-1).reply, "换个平台");
   assert.deepEqual(ns.at(-1).platforms, ["meta", "shopify", "ptengine"]);
   assert.match(ns.at(-1).text, /投放的话/);
   const mem = (await app.request("/me/memory")).body.items as any[];
@@ -100,7 +104,7 @@ test("A ① 选「广告投放」：存成个人记忆（类别角色、结构 r
   // 重复点（另一个标签页）：只认当前这一步，不再写
   const dup = await act({ step: "role", choice: "pick", role: "ecommerce" });
   assert.equal(dup.body.state.current, "connect");
-  assert.equal((await notes(ownerSession)).length, 2);
+  assert.equal((await notes(ownerSession)).length, 3);
 });
 
 test("A ② 接 Meta（内置只读模板）：建好草稿集成、进入接入；填好令牌自动发布 → 第一个答案（上周花费 / ROAS / 最拖后腿的活动）与「今天」提醒", async () => {

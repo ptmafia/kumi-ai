@@ -132,5 +132,23 @@ const dict: Record<string, string> = {
   "{title}：{description}": "{title}: {description}",
   还没有上手会话: "There's no getting-started conversation yet",
   "检查时间要写成 HH:mm": "Write the check time as HH:mm",
+  // 孵化你的 Kumi（shared/hatch.ts、server/onboarding/hatch.ts）
+  "选好后，我按你的工作长出一个你自己的 Kumi——侧栏放什么、每天早上先看什么，都替你排好。": "Once you pick, I'll hatch a Kumi of your own around your work: what sits in the sidebar and what you see first each morning, all arranged for you.",
+  "好，按{role}的节奏，你的 Kumi 长出来了：常用的入口提到侧栏，每天早上先看等你拍板的事，再看指标、规则提醒和授权。确认之后它就是你的，接上 {platform} 就开始一格一格亮起来。": "Done. Here's your Kumi, shaped for {role}: the pages you'll use most move up to the sidebar, and each morning you see what needs your decision first, then metrics, rule alerts and connections. Once you confirm, it's yours. Connect {platform} and it starts lighting up, one block at a time.",
+  "只有所有者能改工作空间名": "Only the owner can rename the workspace",
+  "名字要 1 到 60 个字": "The name must be 1 to 60 characters",
+  "帮我建一条每天检查的自动规则": "Help me set up an automated rule that checks every day",
+  "团队默认 v{n}": "Team default v{n}",
+  "数据连接": "Data connection",
+  "上周的数": "Last week's numbers",
+  "接上真实数据": "Connect real data",
+  "接上 {platform}": "Connect {platform}",
+  "建第一条自动规则": "Create your first automated rule",
+  "再接上 {platform}": "Also connect {platform}",
+  "就用这个，接上 {platform}": "Use this, connect {platform}",
+  "换个平台": "Use another platform",
+  "改一改": "Adjust it",
+  "只有所有者能孵化团队的界面": "Only the owner can hatch the team's layout",
+  "帮我改一下界面：": "Change my layout: ",
 };
 export default dict;

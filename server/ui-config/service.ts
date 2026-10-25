@@ -52,6 +52,12 @@ async function layerOf(workspaceId: string, scope: "team" | "personal", userId: 
 }
 
 const teamLayer = (ctx: Context) => layerOf(ctx.workspaceId, "team", "");
+
+/** 团队默认（孵化用）：有没有、第几版、内容、这一版怎么来的（hatch = 上手时孵化出来的）；没有 null */
+export async function teamUiInfo(ctx: Context): Promise<{ assetId: string; version: number; config: UiConfig; action: UiNoteAction | null } | null> {
+  const l = await teamLayer(ctx);
+  return l ? { assetId: l.assetId, version: l.version, config: teamConfigOf(l), action: l.data.note?.action ?? null } : null;
+}
 const personalLayer = (ctx: Context) => layerOf(ctx.workspaceId, "personal", ctx.userId);
 
 /** 团队默认（坏数据当产品默认） */

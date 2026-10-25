@@ -1,0 +1,52 @@
+{
+  "path": {
+    "resourceId": "agent_d110002"
+  },
+  "query": {},
+  "headers": {
+    "Authorization": "Bearer kumi_xxxxxxxxxxxxxxxxxxxxxxxx"
+  },
+  "body": {
+    "kind": "agent",
+    "name": "大促预算助手",
+    "data": {
+      "description": "",
+      "prompt": "你帮团队分配双十一预算",
+      "color": "blue",
+      "providerId": "provider_d110001",
+      "model": "deepseek-chat",
+      "skillIds": [],
+      "toolIds": [],
+      "mcpIds": [],
+      "integrationIds": [],
+      "memoryEnabled": false,
+      "memoryWrite": false,
+      "artifactEnabled": true,
+      "sandboxTools": false,
+      "sandboxConfirm": false,
+      "skillCreator": false,
+      "appCreator": false,
+      "integrationCreator": false,
+      "ontologyCreator": false,
+      "tableWrite": false,
+      "workspaceAssets": true,
+      "soloMode": false,
+      "ontology": {
+        "ids": [],
+        "actions": []
+      },
+      "interactiveUi": true,
+      "maxTurns": 200,
+      "maxTokens": 4096,
+      "timeoutSeconds": 21600,
+      "approvalTimeoutSeconds": 1800,
+      "autoApprove": [],
+      "subAgentIds": [],
+      "reasoningLevel": "off",
+      "temperature": null,
+      "starters": [],
+      "promptTemplates": [],
+      "status": "draft"
+    }
+  }
+}

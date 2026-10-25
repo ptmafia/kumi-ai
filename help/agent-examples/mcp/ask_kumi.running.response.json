@@ -1,0 +1,22 @@
+{
+  "content": [
+    {
+      "type": "text",
+      "text": "Kumi 还在处理（运行 run_example2）：用 kumi_run_status 带这个 runId 接着等；也可以在 Kumi 里看：https://kumi.example.com/#/c/session_example1"
+    }
+  ],
+  "structuredContent": {
+    "status": "running",
+    "runId": "run_example2",
+    "sessionId": "session_example1",
+    "sessionUrl": "https://kumi.example.com/#/c/session_example1"
+  },
+  "resultType": "complete",
+  "_meta": {
+    "io.modelcontextprotocol/serverInfo": {
+      "name": "kumi",
+      "title": "Kumi",
+      "version": "1.0.0"
+    }
+  }
+}

@@ -1,0 +1,24 @@
+---
+title: 系统集成定义
+description: 系统集成定义的字段：基础地址、认证方式、额外密钥请求头、动作、输入、效果与「发出去的样子」预览。
+type: reference
+audience: agent
+assets: [connection]
+capabilities: [D08, D09, X13]
+verified: 2026-10-25
+---
+
+import SchemaDoc from "@components/ref/SchemaDoc.astro";
+import GeneratedNote from "@components/ref/GeneratedNote.astro";
+
+系统集成把任意 HTTP API 接进 Kumi：一份定义写清楚基础地址、认证方式（无、API Key、Bearer、Basic、OAuth 2、AWS SigV4）、要额外带的密钥请求头，以及一组动作。每个动作有自己的方法、路径、输入（JSON Schema）、效果（只读还是会改东西），写动作还可以声明「发出去的样子」预览，让用户在确认卡上看到这次会发什么。凭据不写在定义里：凭据方式（不需要、每人各自填、团队共用）决定由谁在哪里填，值加密保存。例如团队自建的会员系统，可以定义一个「查会员等级」的只读动作和一个「发优惠券」的写动作，Kumi 调写动作前会先请人确认。
+
+什么时候查这一页：让 Kumi 帮你建集成之后想手动核对或修改定义；导入、复制集成时提示字段不合法；想知道某个字段的默认值和上限。表格从服务端校验集成定义的同一份 schema 生成。在界面里接入的步骤见[接入其他平台与自建系统](/zh/data/other-platforms/)。
+
+怎么读下面的表：每行是集成定义的一个字段，路径用点号连接，数组里的元素写成 `[]`；「必填」一栏标「是」的必须写，其余的不写就用「默认」一栏的值。动作相关的字段在 `actions[]` 下面，认证相关的在 `auth` 下面。一个集成最多多少个动作、多少个额外密钥请求头，见限额与配额。
+
+<SchemaDoc schema="integration" />
+
+## 这份参考从代码生成
+
+<GeneratedNote files="integration.schema.json" />

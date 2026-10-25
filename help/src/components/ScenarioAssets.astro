@@ -1,0 +1,44 @@
+---
+// 场景页的「这个场景由哪些资产组成」组合表（蓝图 §1.1、§3.12）：五层固定顺序，每层写「在这个场景里做什么」。
+// 值是行内 Markdown（可写 [链接](/zh/…/)、`代码`）；不写的层不显示。Markdown 版输出同样的表。
+// 用法：
+//   <ScenarioAssets
+//     ontology="公共本体的 ROAS 口径：[定义指标口径](/zh/ontology/define-metric/)"
+//     connection="Meta、Google Ads"
+//     dynamic="自动规则「ROAS 连续 3 天低于 1.5」与首页「今天」"
+//     result="指标卡、名单表、确认卡「准备暂停」"
+//     app="看板应用「我负责的活动」" />
+import { inlineMd } from "../inline-md";
+import { langOf, ui } from "../ui";
+import { scenarioRows } from "../components-data";
+
+interface Props {
+  ontology?: string;
+  connection?: string;
+  dynamic?: string;
+  result?: string;
+  app?: string;
+}
+const lang = langOf(Astro.locals.starlightRoute.locale);
+const rows = scenarioRows(Astro.props, lang);
+---
+
+<div class="ref-table">
+  <table>
+    <thead>
+      <tr><th>{ui(lang, "layer")}</th><th>{ui(lang, "role")}</th></tr>
+    </thead>
+    <tbody>
+      {
+        rows.map(([k, v]) => (
+          <tr>
+            <td>
+              <strong>{k}</strong>
+            </td>
+            <td set:html={inlineMd(v)} />
+          </tr>
+        ))
+      }
+    </tbody>
+  </table>
+</div>

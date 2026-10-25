@@ -17,10 +17,14 @@
 ---
 title: 连接 Shopify            # 动词开头的任务
 description: 连接后，Kumi 能……   # 一句话：做完能得到什么
-audience: business             # business | developer | both
-type: how-to                   # concept | how-to | reference | tutorial
+type: how-to                   # philosophy | concept | how-to | scenario | reference | troubleshooting | recipe
+audience: human                # human | agent | both
+assets: [connection]           # 这页涉及的资产类型：conversation | file | ontology | automation | app | connection | skill | agent | memory | layout | model
+capabilities: [D05]            # 覆盖矩阵（help/coverage.yaml）里的能力 ID，覆盖检查用；占位页已预填，不要删
+philosophy: [answer-first]     # 相关理念（文末自动渲染「相关理念」）
 roles: [owner]                 # 谁能操作：owner | editor | member | viewer
-updated: 2026-10-24            # 最后一次对照产品核对的日期
+plans: [starter, pro]          # 套餐限制（没有就省略）
+verified: 2026-10-24@abc1234   # 最后一次对照代码核对的日期与提交
 ---
 
 <一句话：做完能得到什么，不复述标题。>
@@ -57,6 +61,8 @@ updated: 2026-10-24            # 最后一次对照产品核对的日期
 ### 参考页
 
 一句话总述 → 表格 → 每项写「含义 + 你该做什么」（错误码按 Stripe 的写法：code | 发生了什么 | 你该做什么）。
+
+页面类型、必含部分与字数下限以 [PLAN-v2.md](PLAN-v2.md) §4 为准；能用的组件（示例 JSON、稳定锚点、「复制给 AI」、场景组合表、资产类型卡……）见 [README.md](README.md)「写作组件」。
 
 ## 3. 句子
 

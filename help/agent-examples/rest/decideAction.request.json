@@ -1,0 +1,13 @@
+{
+  "path": {
+    "actionId": "act_d11_roas_calc"
+  },
+  "query": {},
+  "headers": {
+    "Authorization": "Bearer kumi_xxxxxxxxxxxxxxxxxxxxxxxx"
+  },
+  "body": {
+    "approved": true,
+    "reason": "预算内，可以算"
+  }
+}

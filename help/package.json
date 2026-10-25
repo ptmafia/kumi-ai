@@ -9,9 +9,10 @@
   },
   "scripts": {
     "dev": "astro dev",
-    "build": "astro build && node scripts/check-links.mjs",
+    "build": "astro build && node scripts/check-links.mjs && node scripts/check-coverage.mjs",
     "preview": "astro preview",
     "check:links": "node scripts/check-links.mjs",
+    "check:coverage": "node scripts/check-coverage.mjs",
     "search:test": "node scripts/search-test.mjs",
     "screenshots": "node scripts/screenshots.mjs"
   },

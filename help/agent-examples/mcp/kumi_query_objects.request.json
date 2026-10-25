@@ -1,0 +1,11 @@
+{
+  "type": "campaign",
+  "ontology": "core",
+  "fields": [
+    "name",
+    "status",
+    "daily_budget"
+  ],
+  "order": "name",
+  "limit": 5
+}

@@ -1,0 +1,32 @@
+{
+  "_meta": {
+    "kumi/untrusted": [
+      "/data"
+    ],
+    "io.modelcontextprotocol/serverInfo": {
+      "name": "kumi",
+      "title": "Kumi",
+      "version": "1.0.0"
+    }
+  },
+  "content": [
+    {
+      "type": "text",
+      "text": "已生成确认请求：请用户在 Kumi 里确认（https://kumi.example.com/confirm/act_example5）。没确认之前什么都没执行，不要说已经做了；之后用 kumi_action_status 查结果。"
+    }
+  ],
+  "structuredContent": {
+    "status": "awaiting_confirmation",
+    "actionId": "act_example5",
+    "confirmUrl": "https://kumi.example.com/confirm/act_example5",
+    "risk": "medium",
+    "data": {
+      "preview": {
+        "title": "改自动规则「ROAS 连续 3 天低于 1.5」",
+        "summary": "改自动规则「ROAS 连续 3 天低于 1.5」（暂停）：当最近 3 天 ROAS（平台口径）低于 1.5 时，通知我。",
+        "risk": "medium"
+      }
+    }
+  },
+  "resultType": "complete"
+}

@@ -29,6 +29,7 @@ export const KNOWN_TOOLS: readonly string[] = [
   "apply_platform_pack", "preview_metric", "run_ontology_checks", "save_benchmark_questions", "list_sources", "propose_type_from_data",
   "report_ontology_gap", "search_assets", "read_reference", "query_table", "start_review",
   "set_task_title", "call_agent", "remember", "forget_memory", "update_memory", "search_memory", "search_history", "web_search", "web_fetch",
+  "read_help",
 ];
 
 const PREFIX = String.raw`(?:[A-Za-z]+:|[｜|]\s*DSML\s*[｜|])?`;

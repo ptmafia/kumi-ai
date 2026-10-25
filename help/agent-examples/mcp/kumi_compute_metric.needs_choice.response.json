@@ -1,0 +1,38 @@
+{
+  "content": [
+    {
+      "type": "text",
+      "text": "「ROAS」有 2 个口径，用哪个？\n\n- 平台口径: 平台自报的转化价值 ÷ 花费；同一平台同一条记录里的两个数相除，多个平台的记录合并后再算\n- 净值口径: 去掉退款后的转化价值 ÷ 花费\n\n把这个问题原样问用户；用户选了以后，带 basis（选项的名字）再调用一次。不要自己挑一个，也不要两个都算。"
+    }
+  ],
+  "structuredContent": {
+    "status": "needs_choice",
+    "question": "「ROAS」有 2 个口径，用哪个？",
+    "options": [
+      {
+        "value": "平台口径",
+        "metric": "platform_roas",
+        "title": "ROAS（平台口径）",
+        "description": "平台自报的转化价值 ÷ 花费；同一平台同一条记录里的两个数相除，多个平台的记录合并后再算"
+      },
+      {
+        "value": "净值口径",
+        "metric": "platform_roas_net",
+        "title": "ROAS（净值口径）",
+        "description": "去掉退款后的转化价值 ÷ 花费"
+      }
+    ],
+    "metric": {
+      "name": "platform_roas",
+      "term": "ROAS"
+    }
+  },
+  "resultType": "complete",
+  "_meta": {
+    "io.modelcontextprotocol/serverInfo": {
+      "name": "kumi",
+      "title": "Kumi",
+      "version": "1.0.0"
+    }
+  }
+}

@@ -2,8 +2,8 @@
  * 技能包里的脚本，按 Agent Skills 规范：可执行脚本放在 scripts/ 下（run_skill_script 只执行这里的、技能列表标「含脚本」）；
  * 扩展名是 server/engine/sandbox.ts 按扩展名选解释器的那几种。纯函数，前后端共用。
  */
-const SCRIPT_EXT = /\.(py|js|mjs|ts|sh)$/;
-const SPEC_DIRS = ["scripts/", "assets/", "references/"];
+export const SCRIPT_EXT = /\.(py|js|mjs|ts|sh)$/;
+export const SPEC_DIRS = ["scripts/", "assets/", "references/"];
 const safe = (path: string) => !path.startsWith("/") && !path.split("/").includes("..");
 
 export function isSkillScriptPath(path: string): boolean {

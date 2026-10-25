@@ -124,6 +124,7 @@ docker run -d --name kumi -p 3008:3008 -v kumi-data:/data \
 | `KUMI_MCP_RUNS_CONCURRENT` / `KUMI_MCP_RUNS_PER_HOUR` / `KUMI_MCP_WRITES_PER_HOUR` | 每个连接同时进行的 `ask_kumi` 运行、每小时 `ask_kumi` 次数、每小时提交的写操作，默认 2 / 30 / 20 |
 | `KUMI_MCP_TRUSTED_HOSTS` | 追加已验证的 MCP Apps 宿主（`clientInfo.name`，逗号分隔）：只有白名单宿主能在卡片里直接确认中低风险操作。内置只有 ChatGPT；只加实测确认「只给界面的工具不进模型工具列表、结果 `_meta` 不进模型上下文」的宿主 |
 | `KUMI_MCP_ALLOWED_ORIGINS` | `/mcp` 额外允许的浏览器 `Origin`（逗号分隔，完整源）；Kumi 自己、回环地址与已知客户端（claude.ai、chatgpt.com、cursor.com、vscode.dev 等）总是允许，其余带 `Origin` 的请求 403（防 DNS rebinding） |
+| `KUMI_HELP_URL` | 帮助站（`help/` 独立部署）的地址，例如 `https://help.kumi.example.com`。配了后 Kumi 回答「Kumi 怎么用 / 某个设置或报错什么意思」时用只读工具 `read_help` 读帮助站原文（`<它>/llms.txt` 与 `<它>/<路径>.md`，经出站防护取、进程内缓存 1 小时）并附链接；MCP `instructions` 与 `kumi_guide` 末尾也带上 `<它>/llms.txt`。帮助站在内网时要同时放行 `ALLOW_PRIVATE_INTEGRATIONS` / `PRIVATE_INTEGRATION_HOSTS`。不设时工具与这些说明都不出现 |
 
 ### Kumi 模型与意图判断
 

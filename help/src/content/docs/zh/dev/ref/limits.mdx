@@ -1,0 +1,68 @@
+---
+title: 限额与配额
+description: 上传、技能包、本体、自动化、外部连接（MCP）、API 的限额，以及各套餐的权益对照。
+type: reference
+audience: both
+assets: [conversation, ontology, automation, connection, app]
+capabilities: [C10, C14, O13, O23, R06, R07, D11, D12, P09, T11, X06, X09]
+philosophy: [one-gate, traceable-numbers]
+verified: 2026-10-25
+---
+
+import LimitTable from "@components/ref/LimitTable.astro";
+import PlanTable from "@components/ref/PlanTable.astro";
+import GeneratedNote from "@components/ref/GeneratedNote.astro";
+
+这一页把 Kumi 里所有「最多多少」集中在一起：一条消息能带几个附件、多大；导入表格一次最多几行；实时取数的结果缓存多久；每个工作空间每天能跑多少次自动化；技能包多大；外部 AI 客户端每分钟能调多少次；API Key 每分钟多少次请求；以及各套餐的权益（每月积分、编辑者席位、场景本体数、应用数、自动规则数、是否能开启写权限等）。表里的值是从代码里的常量读出来的真实值，标「部署可调整」的，你们的部署可能改过默认值。
+
+什么时候查这一页：碰到「超过上限」「每分钟最多」这类提示，想知道上限是多少、是按什么算的；外部 Agent 规划调用节奏时避开限流（超限时 Kumi MCP 返回工具错误，不是 HTTP 429）；比较套餐。碰到限制之后怎么办见[积分用完、到了套餐上限、席位不够](/zh/troubleshoot/plans-limits/)，对应的错误码见[错误码](/zh/dev/ref/errors/)，套餐与账单见[套餐、积分、席位与账单](/zh/account/plans-billing/)。
+
+怎么读下面的表：按功能分组，每行写名称、当前的值，以及部署能不能调整。时长按天、小时、分钟换算，大小按 MB 或 KB 显示；套餐权益表里「不限」表示这一项没有上限，「—」表示这个套餐不包含这项功能，价格是美元每月。
+
+## 会话与附件
+
+<LimitTable group="conversation" />
+
+## 资产库
+
+<LimitTable group="assets" />
+
+## 本体与实时取数
+
+<LimitTable group="ontology" />
+
+## 自动规则与自动化
+
+<LimitTable group="automations" />
+
+## 连接
+
+<LimitTable group="connections" />
+
+## 技能
+
+<LimitTable group="skills" />
+
+## 卡片与应用
+
+<LimitTable group="apps" />
+
+## 团队
+
+<LimitTable group="team" />
+
+## 外部 AI 客户端（Kumi MCP 与 OAuth）
+
+<LimitTable group="mcp" />
+
+## API
+
+<LimitTable group="api" />
+
+## 各套餐的权益
+
+<PlanTable />
+
+## 这份参考从代码生成
+
+<GeneratedNote files="limits.json,plans.json" />

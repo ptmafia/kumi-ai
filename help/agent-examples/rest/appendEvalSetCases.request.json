@@ -1,0 +1,17 @@
+{
+  "path": {
+    "setId": "evalset_d110001"
+  },
+  "query": {},
+  "headers": {
+    "Authorization": "Bearer kumi_xxxxxxxxxxxxxxxxxxxxxxxx"
+  },
+  "body": {
+    "cases": [
+      {
+        "input": "预热期花费多少？",
+        "expectedOutput": "¥5,600"
+      }
+    ]
+  }
+}

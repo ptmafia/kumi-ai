@@ -1,0 +1,9 @@
+{
+  "path": {
+    "resourceId": "agent_d110001"
+  },
+  "query": {},
+  "headers": {
+    "Authorization": "Bearer kumi_xxxxxxxxxxxxxxxxxxxxxxxx"
+  }
+}

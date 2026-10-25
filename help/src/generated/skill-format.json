@@ -1,0 +1,112 @@
+{
+  "file": "SKILL.md",
+  "upload": {
+    "formats": [
+      ".md",
+      ".zip"
+    ],
+    "maxBytes": 4194304,
+    "zipMaxFiles": 80,
+    "unpackedFileMaxBytes": 1048576,
+    "unpackedTotalMaxBytes": 8388608
+  },
+  "frontmatter": [
+    {
+      "field": "name",
+      "required": true,
+      "rule": "^[a-z0-9]+(?:-[a-z0-9]+)*$, at most 64 characters",
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+      "maxLength": 64
+    },
+    {
+      "field": "description",
+      "required": true,
+      "rule": "1–1024 characters",
+      "maxLength": 1024
+    },
+    {
+      "field": "compatibility",
+      "required": false,
+      "rule": "string, at most 500 characters",
+      "maxLength": 500
+    },
+    {
+      "field": "allowed-tools",
+      "required": false,
+      "rule": "string"
+    },
+    {
+      "field": "metadata",
+      "required": false,
+      "rule": "object whose values are all strings"
+    },
+    {
+      "field": "metadata.env",
+      "required": false,
+      "rule": "one string; variable names separated by commas or spaces"
+    }
+  ],
+  "body": "Required: the Markdown after the frontmatter must not be empty.",
+  "reservedNames": [
+    "agent-creator",
+    "app-creator",
+    "campaign-brief",
+    "channel-preview",
+    "creative-review",
+    "integration-creator",
+    "kumi-cards",
+    "marketing-dashboard",
+    "mcp-creator",
+    "ontology-builder",
+    "skill-creator"
+  ],
+  "env": {
+    "key": "metadata.env",
+    "namePattern": "^[A-Z_][A-Z0-9_]*$",
+    "maxVars": 20,
+    "maxNameLength": 64,
+    "maxValueLength": 32000,
+    "reservedNames": [
+      "ENV",
+      "HOME",
+      "HOSTNAME",
+      "IFS",
+      "LANG",
+      "LANGUAGE",
+      "LOGNAME",
+      "MAIL",
+      "NODE_OPTIONS",
+      "NODE_PATH",
+      "OLDPWD",
+      "PATH",
+      "PWD",
+      "PYTHONHOME",
+      "PYTHONPATH",
+      "PYTHONSTARTUP",
+      "SHELL",
+      "SHLVL",
+      "SKILL_NAME",
+      "TEMP",
+      "TERM",
+      "TMP",
+      "TMPDIR",
+      "TZ",
+      "USER"
+    ],
+    "reservedPrefixes": [
+      "LD_",
+      "DYLD_",
+      "LC_",
+      "BASH_"
+    ]
+  },
+  "scripts": {
+    "dir": "scripts/",
+    "extensions": "\\.(py|js|mjs|ts|sh)$",
+    "specDirs": [
+      "scripts/",
+      "assets/",
+      "references/"
+    ]
+  }
+}

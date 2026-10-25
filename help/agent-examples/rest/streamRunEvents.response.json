@@ -1,0 +1,113 @@
+[
+  {
+    "id": 1,
+    "type": "run_started",
+    "data": {
+      "startedBy": "usr_li_na",
+      "apiKeyId": "key_d110001",
+      "runId": "run_d110001",
+      "mode": "live",
+      "agentId": "agent_d110001",
+      "agentName": "双十一投放复盘",
+      "mentioned": false,
+      "reasoningLevel": "off"
+    },
+    "createdAt": 1793755800097
+  },
+  {
+    "id": 2,
+    "type": "message_saved",
+    "data": {
+      "id": "8",
+      "role": "user",
+      "content": "银灰跑鞋上周 ROAS 怎么样？",
+      "data": {
+        "role": "user",
+        "content": "银灰跑鞋上周 ROAS 怎么样？",
+        "timestamp": 1793755800271
+      },
+      "runId": "run_d110001",
+      "createdAt": 1793755800271
+    },
+    "createdAt": 1793755800273
+  },
+  {
+    "id": 3,
+    "type": "turn_started",
+    "data": {
+      "turn": 1
+    },
+    "createdAt": 1793755800273
+  },
+  {
+    "id": 4,
+    "type": "assistant_started",
+    "data": {},
+    "createdAt": 1793755800306
+  },
+  {
+    "id": 5,
+    "type": "text_delta",
+    "data": {
+      "delta": "银灰跑鞋上周 ROAS 3.2，预热期花费 ¥5,600。"
+    },
+    "createdAt": 1793755800306
+  },
+  {
+    "id": 6,
+    "type": "message_saved",
+    "data": {
+      "id": "12",
+      "role": "assistant",
+      "content": "银灰跑鞋上周 ROAS 3.2，预热期花费 ¥5,600。",
+      "data": {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "银灰跑鞋上周 ROAS 3.2，预热期花费 ¥5,600。"
+          }
+        ],
+        "api": "openai-completions",
+        "provider": "provider_d110001",
+        "model": "deepseek-chat",
+        "usage": {
+          "input": 5,
+          "output": 3,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "reasoning": 0,
+          "totalTokens": 8,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "total": 0
+          }
+        },
+        "stopReason": "stop",
+        "timestamp": 1793755800281,
+        "responseId": "chatcmpl-scripted",
+        "rawStopReason": "stop",
+        "durationMs": 17
+      },
+      "runId": "run_d110001",
+      "createdAt": 1793755800281,
+      "durationMs": 17
+    },
+    "createdAt": 1793755800306
+  },
+  {
+    "id": 7,
+    "type": "run_finished",
+    "data": {
+      "status": "completed",
+      "error": null,
+      "inputTokens": 5,
+      "outputTokens": 3,
+      "toolCalls": 0
+    },
+    "createdAt": 1793755800312
+  }
+]

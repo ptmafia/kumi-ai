@@ -1,0 +1,125 @@
+[
+  {
+    "id": "agent_d110001",
+    "workspaceId": "ws_kumi_demo",
+    "kind": "agent",
+    "name": "双十一投放复盘",
+    "data": {
+      "description": "",
+      "color": "blue",
+      "providerId": "provider_d110001",
+      "model": "deepseek-chat",
+      "skillIds": [],
+      "toolIds": [
+        "tool_d110001"
+      ],
+      "mcpIds": [],
+      "integrationIds": [],
+      "memoryEnabled": false,
+      "memoryWrite": false,
+      "artifactEnabled": true,
+      "sandboxTools": false,
+      "sandboxConfirm": false,
+      "skillCreator": false,
+      "appCreator": false,
+      "integrationCreator": false,
+      "ontologyCreator": false,
+      "tableWrite": false,
+      "workspaceAssets": true,
+      "soloMode": false,
+      "ontology": {
+        "ids": [],
+        "actions": []
+      },
+      "interactiveUi": true,
+      "maxTurns": 200,
+      "maxTokens": 4096,
+      "timeoutSeconds": 21600,
+      "approvalTimeoutSeconds": 1800,
+      "autoApprove": [],
+      "subAgentIds": [],
+      "reasoningLevel": "off",
+      "temperature": null,
+      "starters": [],
+      "promptTemplates": [],
+      "status": "draft",
+      "_summary": true
+    },
+    "hasSecret": false,
+    "createdAt": 1793755800086,
+    "updatedAt": 1793755800086,
+    "assetKind": "agent",
+    "ownerId": "usr_li_na",
+    "visibility": "edit",
+    "parentId": null,
+    "permission": "edit"
+  },
+  {
+    "id": "tool_d110001",
+    "workspaceId": "ws_kumi_demo",
+    "kind": "tool",
+    "name": "计算器",
+    "data": {
+      "description": "计算器：两数运算",
+      "type": "builtin",
+      "builtin": "calculator",
+      "url": "",
+      "method": "POST",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "a": {
+            "type": "number"
+          },
+          "b": {
+            "type": "number"
+          },
+          "operation": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "a",
+          "b",
+          "operation"
+        ]
+      },
+      "headers": {},
+      "approval": true,
+      "enabled": true
+    },
+    "hasSecret": false,
+    "createdAt": 1793755800083,
+    "updatedAt": 1793755800083,
+    "assetKind": "tool",
+    "ownerId": "usr_li_na",
+    "visibility": "view",
+    "parentId": null,
+    "permission": "edit"
+  },
+  {
+    "id": "provider_d110001",
+    "workspaceId": "ws_kumi_demo",
+    "kind": "provider",
+    "name": "投放分析模型",
+    "data": {
+      "protocol": "openai",
+      "model": "deepseek-chat",
+      "contextWindow": 16000,
+      "inputCost": 0,
+      "outputCost": 0,
+      "cacheRetention": "short",
+      "supportsReasoning": false,
+      "supportsImages": false,
+      "maxRetries": 0
+    },
+    "hasSecret": true,
+    "createdAt": 1793755800081,
+    "updatedAt": 1793755800081,
+    "assetKind": "provider",
+    "ownerId": "usr_li_na",
+    "visibility": "view",
+    "parentId": null,
+    "permission": "edit"
+  }
+]

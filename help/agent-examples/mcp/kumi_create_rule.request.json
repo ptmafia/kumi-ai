@@ -1,0 +1,19 @@
+{
+  "title": "ROAS 连续 3 天低于 1.5",
+  "when": {
+    "metric": {
+      "name": "platform_roas",
+      "period": "last_3_days",
+      "op": "<",
+      "value": 1.5
+    }
+  },
+  "then": [
+    {
+      "notify": [
+        "me"
+      ]
+    }
+  ],
+  "check": "daily@09:00"
+}

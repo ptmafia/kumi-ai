@@ -1,0 +1,39 @@
+{
+  "manifestVersion": 2,
+  "name": "我负责的活动",
+  "description": "我负责的广告活动每周 ROAS，旁边能直接暂停拖后腿的活动",
+  "icon": "icon.svg",
+  "entry": "/",
+  "agents": {
+    "analyst": { "description": "解释某个活动的 ROAS 为什么变了" }
+  },
+  "permissions": ["user.read", "data.user", "agents.chat:analyst", "ontology.read:core", "ontology.action:pause_campaign"],
+  "tables": [
+    {
+      "name": "watchlist",
+      "title": "我盯的活动",
+      "scope": "user",
+      "columns": [
+        { "name": "campaign", "title": "活动", "type": "text", "required": true },
+        { "name": "note", "title": "备注", "type": "long_text" }
+      ]
+    }
+  ],
+  "tools": [
+    {
+      "name": "list_watchlist",
+      "description": "List the campaigns the user is watching in this app",
+      "parameters": { "type": "object", "properties": {} },
+      "effect": "read"
+    },
+    {
+      "name": "add_to_watchlist",
+      "description": "Add a campaign to the user's watchlist",
+      "parameters": { "type": "object", "properties": { "campaign": { "type": "string" } }, "required": ["campaign"] },
+      "effect": "write"
+    }
+  ],
+  "network": [],
+  "backend": null,
+  "ontology": { "use": ["core"], "actions": ["pause_campaign"] }
+}

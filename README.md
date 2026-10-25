@@ -3,7 +3,7 @@
 Kumi（取自中日文的「组 / 組」）是面向营销与增长团队的 AI 工作空间：先让 AI 认识你的业务——有哪些活动、渠道、订单，指标按什么口径算，数据在哪个平台——再让它替你问数、复盘、盯指标、做应用、跑自动化。AI 负责取数、计算、起草、执行；人只做 AI 做不了的事：定口径、确认写操作、评审结论。
 
 多租户 B2B SaaS，中文 / English / 日本語界面，运行时是 pi 1.4.0（`@earendil-works/pi-durable`）。营销官网静态页在 [site/](site/)（见 [site/README.md](site/README.md)）。
-用户帮助站在 [help/](help/)（Astro Starlight，中英日三语，独立构建与部署，和主项目互不依赖，见 [help/README.md](help/README.md)）。
+用户帮助站在 [help/](help/)（Astro Starlight，中英日三语，独立构建与部署，和主项目互不依赖，见 [help/README.md](help/README.md)）。配了 `KUMI_HELP_URL` 时，用户问 Kumi 自己怎么用，Kumi 会查帮助站、引用原文并附链接。
 
 ---
 
@@ -159,6 +159,7 @@ codex mcp login kumi
 | `ALLOW_SIGNUP` | `false` | 首个账号之后是否开放注册 |
 | `ALLOW_PRIVATE_INTEGRATIONS` / `PRIVATE_INTEGRATION_HOSTS` | `false` / — | 允许连内网的确切主机（本地模型、本地 MCP），如 `localhost,127.0.0.1` |
 | `KUMI_PUBLIC_URL` | — | 公网地址（OAuth 回调、邀请链接、应用回调、MCP 服务）；生产必填 |
+| `KUMI_HELP_URL` | — | 帮助站地址；配了后 Kumi 回答自身用法时用 `read_help` 查帮助站原文并附链接，MCP 说明也带上它的 llms.txt |
 | `KUMI_PUBLIC_TUNNEL` | — | 用真实 Cloudflare 账号调试本机 Kumi 时设 `cloudflared` 自动开临时隧道（本地云不需要） |
 | `INSTANCE_ID` | `DATA_DIR/.instance-id` | 多实例时每个进程唯一且稳定 |
 | `MAX_CONCURRENT_RUNS` / `MAX_RUNS_PER_WORKSPACE` / `MAX_QUEUED_PER_WORKSPACE` | 12 / 6 / 20 | 每实例并发、每工作空间并发、满额时排队上限 |
@@ -196,6 +197,7 @@ npm run lint        # 按自然语言匹配的正则要写明「快路 / 结构�
 npm run build
 npm run smoke
 npm run walkthrough # 浏览器走查（不读 .env）
+npm run gen:help-ref # 从代码重新生成帮助站参考（MCP / OAuth / REST / 错误码 / 限额 / 格式）；npm test 里 --check 防过期，见 help/README.md「生成参考」
 ```
 
 | 路径 | 职责 |

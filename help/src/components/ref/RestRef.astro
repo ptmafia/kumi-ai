@@ -1,0 +1,11 @@
+---
+// 对外 REST（OpenAPI）：总表 + 每个操作一节（锚点 = operationId）。用法：<RestRef />
+// 数据来自 src/generated/（主项目 npm run gen:help-ref 生成）；Markdown 版由 src/markdown.ts 用同一份数据输出表格。
+import RefSections from "./RefSections.astro";
+import { restSections } from "../../reference";
+import { langOf } from "../../ui";
+
+const lang = langOf(Astro.locals.starlightRoute.locale);
+---
+
+<RefSections sections={restSections(lang)} />

@@ -1,0 +1,120 @@
+---
+// 总纲闭环图（蓝图 §1.2、§1.4）：用 AI 构建资产 → 资产组合成场景 → 资产成为 AI 的上下文 → AI 更好地构建下一个资产 → 回到第一步。
+// 四个节点分别链到 say-it、scenarios/overview、assets-as-context、everything-is-an-asset。手绘 SVG，三语文字来自 src/ui.ts。
+// 用法：<LoopDiagram />
+import { LOOP } from "../components-data";
+import { langOf, ui } from "../ui";
+
+const lang = langOf(Astro.locals.starlightRoute?.locale);
+const nodes = LOOP.map((n, i) => ({ ...n, label: ui(lang, n.key), x: [50, 92, 50, 8][i], y: [8, 50, 92, 50][i] }));
+---
+
+<figure class="kumi-loop not-content" aria-label={ui(lang, "loopTitle")}>
+  <svg viewBox="0 0 100 100" aria-hidden="true" preserveAspectRatio="none">
+    <defs>
+      <marker id="kumi-loop-arrow" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+        <path d="M0,0 L10,5 L0,10 z" fill="currentColor"></path>
+      </marker>
+    </defs>
+    <ellipse cx="50" cy="50" rx="34" ry="34" fill="none" stroke="currentColor" stroke-width="0.6" stroke-dasharray="2 2"></ellipse>
+    <path d="M62,18 A34,34 0 0 1 82,38" fill="none" stroke="currentColor" stroke-width="0.8" marker-end="url(#kumi-loop-arrow)"></path>
+    <path d="M82,62 A34,34 0 0 1 62,82" fill="none" stroke="currentColor" stroke-width="0.8" marker-end="url(#kumi-loop-arrow)"></path>
+    <path d="M38,82 A34,34 0 0 1 18,62" fill="none" stroke="currentColor" stroke-width="0.8" marker-end="url(#kumi-loop-arrow)"></path>
+    <path d="M18,38 A34,34 0 0 1 38,18" fill="none" stroke="currentColor" stroke-width="0.8" marker-end="url(#kumi-loop-arrow)"></path>
+  </svg>
+  <figcaption>{ui(lang, "loopTitle")}</figcaption>
+  <ol>
+    {
+      nodes.map((n, i) => (
+        <li style={`left:${n.x}%;top:${n.y}%`}>
+          <a href={`/${lang}/${n.slug}/`}>
+            <span class="step">{i + 1}</span>
+            {n.label}
+          </a>
+        </li>
+      ))
+    }
+  </ol>
+</figure>
+
+<style>
+  .kumi-loop {
+    position: relative;
+    width: min(100%, 30rem);
+    aspect-ratio: 1;
+    margin: 1.5rem auto;
+    color: var(--sl-color-gray-4);
+  }
+  .kumi-loop svg {
+    position: absolute;
+    inset: 12%;
+    width: 76%;
+    height: 76%;
+  }
+  .kumi-loop figcaption {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    padding: 30%;
+    text-align: center;
+    font-weight: 600;
+    color: var(--sl-color-white);
+    font-size: var(--sl-text-sm);
+  }
+  .kumi-loop ol {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .kumi-loop li {
+    position: absolute;
+    transform: translate(-50%, -50%);
+    width: 9.5rem;
+    margin: 0;
+    text-align: center;
+  }
+  .kumi-loop a {
+    display: inline-block;
+    padding: 0.4rem 0.6rem;
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: 0.6rem;
+    background: var(--sl-color-bg);
+    color: var(--sl-color-white);
+    text-decoration: none;
+    font-size: var(--sl-text-sm);
+    line-height: 1.4;
+  }
+  .kumi-loop a:hover,
+  .kumi-loop a:focus-visible {
+    border-color: var(--sl-color-accent);
+  }
+  .step {
+    display: inline-grid;
+    place-items: center;
+    width: 1.3rem;
+    height: 1.3rem;
+    margin-inline-end: 0.35rem;
+    border-radius: 999px;
+    background: var(--sl-color-accent);
+    color: var(--sl-color-black);
+    font-size: var(--sl-text-xs);
+    font-weight: 700;
+  }
+  @media (max-width: 30rem) {
+    .kumi-loop {
+      aspect-ratio: auto;
+    }
+    .kumi-loop svg,
+    .kumi-loop figcaption {
+      display: none;
+    }
+    .kumi-loop li {
+      position: static;
+      transform: none;
+      width: auto;
+      margin: 0.4rem 0;
+      text-align: start;
+    }
+  }
+</style>

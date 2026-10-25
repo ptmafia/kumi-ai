@@ -1,0 +1,13 @@
+{
+  "path": {
+    "runId": "run_d11_roas_calc"
+  },
+  "query": {},
+  "headers": {
+    "Authorization": "Bearer kumi_xxxxxxxxxxxxxxxxxxxxxxxx"
+  },
+  "body": {
+    "input": "顺便看看银灰跑鞋的加购率",
+    "mode": "followUp"
+  }
+}

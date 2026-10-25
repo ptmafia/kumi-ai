@@ -1,0 +1,23 @@
+---
+title: 错误码
+description: Kumi 可能返回的错误码：HTTP 状态、发生了什么、你该做什么，以及对应的排查页。
+type: reference
+audience: both
+capabilities: [X08]
+verified: 2026-10-25
+---
+
+import ErrorTable from "@components/ref/ErrorTable.astro";
+import GeneratedNote from "@components/ref/GeneratedNote.astro";
+
+Kumi 的接口出错时返回统一的结构：`error` 是按请求语言写好的一句人话，`code` 是给程序判断用的错误码，`details` 是相关细节（例如套餐限制时是哪项权益、上限和已用多少），服务端出错时还有 `requestId`。这一页列出用户或调用方可能遇到的全部错误码：HTTP 状态、发生了什么、你该做什么，以及去哪一页排查。有些码不是 HTTP 错误，而是写在结果里的字段（例如自动化暂停原因 `pausedReason.code`、实时取数时某个来源的错误），这类码的状态一栏是「—」，含义里写了出现在哪个字段。OAuth 端点和 MCP 端点按 OAuth 规范返回 `error` 字段，也列在表里。
+
+什么时候查这一页：程序要按错误码分支处理（例如 402 的 `plan_required`、`credits_exhausted`，429 的 `queue_full` 要看 `Retry-After`）；用户把报错原文发给你、想知道下一步。清单由代码扫描校验：代码里出现新的错误码而这里没写时测试会失败。按症状找问题见[故障排查](/zh/troubleshoot/)，限额本身见[限额与配额](/zh/dev/ref/limits/)。
+
+怎么读下面的表：每行一个错误码，「HTTP 状态」一栏有多个值时表示这个码在不同接口里对应不同的状态；「发生了什么」和「你该做什么」按页面语言显示；最后一栏链到对应的排查页，那里有更完整的原因和步骤。表格按错误码字母排序，可以用浏览器的页内搜索直接找。
+
+<ErrorTable />
+
+## 这份参考从代码生成
+
+<GeneratedNote files="errors.json" />

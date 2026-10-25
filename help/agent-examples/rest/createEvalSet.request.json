@@ -1,0 +1,16 @@
+{
+  "path": {},
+  "query": {},
+  "headers": {
+    "Authorization": "Bearer kumi_xxxxxxxxxxxxxxxxxxxxxxxx"
+  },
+  "body": {
+    "name": "双十一问答",
+    "cases": [
+      {
+        "input": "银灰跑鞋上周 ROAS？",
+        "expectedOutput": "3.2"
+      }
+    ]
+  }
+}

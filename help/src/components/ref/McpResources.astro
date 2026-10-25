@@ -1,0 +1,11 @@
+---
+// MCP 资源、资源模板、技能、prompts 与 instructions。用法：<McpResources />
+// 数据来自 src/generated/（主项目 npm run gen:help-ref 生成）；Markdown 版由 src/markdown.ts 用同一份数据输出表格。
+import RefSections from "./RefSections.astro";
+import { mcpResourceSections } from "../../reference";
+import { langOf } from "../../ui";
+
+const lang = langOf(Astro.locals.starlightRoute.locale);
+---
+
+<RefSections sections={mcpResourceSections(lang)} />

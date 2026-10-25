@@ -1,0 +1,14 @@
+---
+// 错误码表（每行锚点 = 错误码）。kind="api" | "oauth" 只列一类。用法：<ErrorTable /> 或 <ErrorTable kind="oauth" />
+// 数据来自 src/generated/（主项目 npm run gen:help-ref 生成）；Markdown 版由 src/markdown.ts 用同一份数据输出表格。
+import RefSections from "./RefSections.astro";
+import { errorTable } from "../../reference";
+import { langOf } from "../../ui";
+interface Props {
+  kind?: string;
+}
+
+const lang = langOf(Astro.locals.starlightRoute.locale);
+---
+
+<RefSections sections={[{ tables: [errorTable(lang, { kind: Astro.props.kind })] }]} />

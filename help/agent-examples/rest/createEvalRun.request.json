@@ -1,0 +1,14 @@
+{
+  "path": {},
+  "query": {},
+  "headers": {
+    "Authorization": "Bearer kumi_xxxxxxxxxxxxxxxxxxxxxxxx"
+  },
+  "body": {
+    "kind": "records",
+    "agentId": "agent_d110001",
+    "runIds": [
+      "run_d110001"
+    ]
+  }
+}

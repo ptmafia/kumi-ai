@@ -93,6 +93,7 @@ const dict: Record<string, string> = {
   "来自 {client} · {title}": "From {client} · {title}",
   "正在：{step}": "Working on: {step}",
   "没有你能执行动作的本体": "There is no ontology whose actions you can run",
+  "认不出这个对象：先用 kumi_resolve_entity 找到它，再用它的 oid": "Couldn't recognize this object. Find it with kumi_resolve_entity first, then use its oid",
   "没有找到「{text}」：照实告诉用户没找到，不要换成别的叫法再查、再给数。": "\"{text}\" was not found: tell the user so; do not try another name and report numbers for it.",
   "没有找到和「{q}」相关的本体。": "No ontology related to \"{q}\" was found.",
   "没有找到相关的内容。": "Nothing related was found.",

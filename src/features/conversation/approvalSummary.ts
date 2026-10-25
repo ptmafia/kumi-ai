@@ -335,7 +335,7 @@ function ruleSummary(preview: PreviewView | undefined, a: Record<string, unknown
   const d = preview?.component === "ontology_rule" && isObj(preview.data) ? (preview.data as { title?: string; ontology?: { name?: string } }) : null;
   const title = str(d?.title) || str(a.title);
   if (op === "pause") return { title: title ? t("暂停自动规则「{title}」：到点不再检查，之后可以在本体概览里恢复", { title }) : t("暂停自动规则"), facts: [], code: [], confirm: t("暂停") };
-  if (op === "resume") return { title: title ? t("恢复自动规则「{title}」", { title }) : t("恢复自动规则"), facts: [], code: [], confirm: t("恢复") };
+  if (op === "resume") return { title: title ? t("恢复自动规则「{title}」", { title }) : t("恢复自动规则"), facts: [], code: [], confirm: t("automations::恢复") };
   // 试跑没能完成：不能开始运行（真实模型走查 11 严重 3）
   const blocked = isObj(preview?.data) && isObj(preview!.data.blocked) ? { blocked: t("试跑没通过，不能开始运行：拒绝后让 Kumi 先改好「条件」") } : {};
   if (op === "update") return { title: title ? t("修改自动规则「{title}」", { title }) : t("修改自动规则"), facts: [], code: [], confirm: t("保存修改"), ...blocked };

@@ -45,7 +45,7 @@ The last one creates an automated rule with the condition "when the ontology has
 
 ## Check for changes
 
-On the shared ontology's **Overview**, "Manage → Check for changes." The description reads: "Checks whether the data from your ad platforms and store gained or changed anything, and collects names and metrics people asked Kumi about that didn't match. Pure additions (new data fields, new values, newly grouped campaigns, new names) are added automatically; everything else goes to To do for you to confirm."
+On the shared ontology's **Overview**, "Manage → Check for changes." The description reads: "Checks whether the data from your ad platforms and store gained or changed anything, and collects names and metrics people asked Kumi about that didn't match. Pure additions (new data fields, new values, newly grouped campaigns, new names) are added automatically; everything else goes to Pending for you to confirm."
 
 <!-- shot: ontology-drift | Check for changes: last check time, how many were applied automatically (undoable), how many are pending -->
 

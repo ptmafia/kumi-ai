@@ -4,7 +4,7 @@
 // 建 / 改只出报告的自动化、只提醒的规则、本体内的动作 → 中；记背景信息 → 低。外部客户端不能建 mode: auto（自动执行）的规则（设计 D8）。
 import { fail, ApiError, type Context } from "../../store.ts";
 import { repo } from "../../db/data-source.ts";
-import { Automations, Users } from "../../db/entities.ts";
+import { Automations, OntoObjects, Users } from "../../db/entities.ts";
 import { msg, translate, type Locale } from "../../../shared/i18n/index.ts";
 import type { PreviewView } from "../../../shared/cards/types.ts";
 import type { AutomationCardData } from "../../../shared/automations.ts";
@@ -464,6 +464,14 @@ const runActionTool = writeTool({
   kind: runActionKind,
 });
 
+/** 对象的类型名：_oid 是哈希（shared/ontology/ids.ts），要查——已存对象查表，实时对象查最近取到过的 */
+async function objectTypeOf(workspaceId: string, oid: string): Promise<string> {
+  const row = await repo(OntoObjects).findOne({ where: { workspaceId, id: oid }, select: { type: true, deletedAt: true } });
+  if (row && (row.deletedAt === null || row.deletedAt === undefined)) return row.type;
+  const { knownType } = await import("../../ontology/live.ts");
+  return knownType(workspaceId, oid) ?? fail(404, "认不出这个对象：先用 kumi_resolve_entity 找到它，再用它的 oid");
+}
+
 const listActionsTool: McpTool = {
   name: "kumi_list_actions",
   title: "List available actions",
@@ -477,7 +485,7 @@ const listActionsTool: McpTool = {
     const { actionType } = await import("../../ontology/actions.ts");
     const want = String(c.args.type ?? "").toLowerCase();
     const oid = String(c.args.object ?? "");
-    const typeOfOid = oid ? oid.split(":")[0] : "";
+    const typeOfOid = oid ? await objectTypeOf(c.ctx.workspaceId, oid) : "";
     const list = [...rt.actions.values()]
       .map((a) => {
         let typeName = "";

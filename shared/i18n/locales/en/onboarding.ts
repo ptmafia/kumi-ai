@@ -79,7 +79,7 @@ const dict: Record<string, string> = {
   "建好了：每天 {time} 检查，符合的会出现在首页「今天」，也会通知你。规则在「自动化」里，随时能停、能改。":
     "Done. I'll check every day at {time}. Matches show up in \"Today\" on the home page and I'll notify you. The rule is in \"Automations\", where you can pause or change it any time.",
   "好，先不设。以后想让我盯什么，直接说「……时提醒我」。": "OK, nothing set for now. To have me watch something later, just say \"Tell me when…\".",
-  "都设好了。要拉同事一起用吗？他们进来就能直接问，不用再接一遍数据。": "You're all set. Want to bring your teammates in? They can ask right away without connecting the data again.",
+  "都设好了。要拉同事一起用吗？同事进来就能直接问，不用再接一遍数据。": "You're all set. Want to bring your teammates in? They can ask right away without connecting the data again.",
   "邀请链接生成好了，发给同事就行。之后有事随时问我。": "The invite link is ready. Send it to your teammates. Ask me anything, any time.",
   "好，之后有事随时问我。": "OK. Ask me anything, any time.",
   "先说几件团队定好的事，问数时我都按这个来：": "A few things the team has agreed on. I follow them whenever you ask for numbers:",
@@ -88,7 +88,7 @@ const dict: Record<string, string> = {
   "大家最常问这几个，点一个试试：": "These are asked the most. Try one:",
   "以后有要你拍板的事（比如改价、暂停广告），会出现在侧栏的「等你处理」，点一下就行。每天早上首页「今天」会放团队关心的变化。就这些，有问题随时问我。":
     "Anything that needs your decision (like a price change or pausing ads) shows up in \"Waiting for you\" in the sidebar, one click away. Every morning, \"Today\" on the home page shows the changes the team cares about. That's it. Ask me anything, any time.",
-  "团队分享给你的会话和应用都在首页。有人请你评审时，会出现在侧栏的「等你处理」。就这些。": "Conversations and apps the team shares with you are on the home page. When someone asks you to review something, it shows up in \"Waiting for you\" in the sidebar. That's it.",
+  "团队分享给你的会话和应用都在首页。有人请你评审时，侧栏顶部的铃铛会通知你。就这些。": "Conversations and apps the team shares with you are on the home page. When someone asks you to review something, you'll get a notification in the bell at the top of the sidebar. That's it.",
   "（上手引导，系统按步骤写的，不是用户的提问）": "(Getting-started guide written step by step by the system, not a question from the user)",
   "用户点了「{reply}」。": "The user chose \"{reply}\".",
   "Kumi 说：{text}": "Kumi said: {text}",

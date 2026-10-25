@@ -27,7 +27,7 @@ export function settingsSections(role: Role, isPlatformAdmin: boolean): Settings
 
 /** 工作空间设置的子页（spec §12.1）。 */
 export const SETTINGS_LABEL: Record<SettingsTab, string> = {
-  // 单一主助手（设计 §4.7；S1-5）：所有者、编辑者能看能改
+  // 单一主助手（设计 §4.7；S1-5）：所有者、编辑者能看，只有所有者能改
   assistant: t("Kumi 助手"),
   models: t("nav::模型连接"),
   members: t("成员"),

@@ -2008,7 +2008,7 @@ const dict: Record<string, string> = {
   // M2-9 逐页阅读后的措辞
   "change-pill::必须评审": "Needs review",
   "检查广告平台和店铺返回的数据有没有新增或改动，也汇总大家问 Kumi 时没对上的叫法和指标。只是新增的（新的数据项、新的取值、新活动归类、新的叫法）自动加上，其余放进待处理由你确认。":
-    "Checks whether the data from your ad platforms and store gained or changed anything, and collects names and metrics people asked Kumi about that didn't match. Pure additions (new data fields, new values, newly grouped campaigns, new names) are added automatically; everything else goes to To do for you to confirm.",
+    "Checks whether the data from your ad platforms and store gained or changed anything, and collects names and metrics people asked Kumi about that didn't match. Pure additions (new data fields, new values, newly grouped campaigns, new names) are added automatically; everything else goes to Pending for you to confirm.",
   "还有 {n} 项助手提的修改要先通过": "{n} changes from the builder need approval first",
   "帮我把本体还缺的数据接上：{list}。缺平台就在这个对话里接，缺表格就请我上传。": "Help me connect the data the ontology is still missing: {list}. Connect missing platforms right here in this conversation, and ask me to upload any spreadsheet you need.",
   "账户设置 {n} 项已填": "{n} account settings filled in",

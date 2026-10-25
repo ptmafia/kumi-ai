@@ -109,7 +109,7 @@ export function SettingsPage({ tab, add, quality, data, refresh, focusWorkspace 
           <PermissionNote className="mx-4 mt-6 md:mx-8">
             {/* 编辑者在「用量」里看整个工作空间，成员与查看者只看自己的（计费 B8） */}
             {role === "editor"
-              ? t("你是{role}：可以修改 Kumi 助手，查看模型连接、用量和数据与存储，其他设置只有工作空间所有者可以管理。", { role: ROLE_LABEL[role] })
+              ? t("你是{role}：可以查看 Kumi 助手、模型连接、用量和数据与存储，其他设置只有工作空间所有者可以管理。", { role: ROLE_LABEL[role] })
               : t("你是{role}：可以查看模型连接、自己的用量和数据与存储，其他设置只有工作空间所有者可以管理。", { role: ROLE_LABEL[role] })}
           </PermissionNote>
         )}

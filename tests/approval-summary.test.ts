@@ -207,3 +207,15 @@ test("接入 MCP 的确认卡：同一地址已有连接时写「更新已有 MC
   const byId = summarizeApproval("save_mcp", { id: "mcp_1", name: "深度维基", url: "https://mcp.deepwiki.com/mcp", auth: "none" }, [mcp])!;
   assert.equal(byId.title, "更新 MCP 连接「深度维基」");
 });
+
+test("恢复自动规则：按钮写「继续运行」的恢复（en Resume / ja 再開），不是回收站的 Restore", async () => {
+  const { setLocaleInPlace: setLocale } = await import("../src/lib/i18n.ts");
+  try {
+    setLocale("en");
+    assert.equal(summarizeApproval("pause_rule", { resume: true, title: "Low ROAS" })!.confirm, "Resume");
+    setLocale("ja");
+    assert.equal(summarizeApproval("pause_rule", { resume: true, title: "Low ROAS" })!.confirm, "再開");
+  } finally {
+    setLocale("zh");
+  }
+});

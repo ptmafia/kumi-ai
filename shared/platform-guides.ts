@@ -1,0 +1,76 @@
+// 「去连接」抽屉里按平台写的「在 X 上要做的事」（C 成熟连接，设计 §2.3）：内置模板的四个平台，每步一句「去哪、做什么」，附平台入口。
+// 只在按内置模板建的集成上显示（templatePlatformOf：这个平台的标准读动作都在、写法对）；长尾平台不显示。文案是 msg 源文案，界面里 t() 翻译。
+import { msg } from "./i18n/index.ts";
+import { checkStandardActions, STANDARD_PLATFORMS, type ActionLike, type StandardPlatform } from "./ontology/standard-actions.ts";
+
+export type PlatformGuide = { platform: StandardPlatform; label: string; steps: string[]; links: { label: string; url: string }[] };
+
+const GUIDES: Partial<Record<StandardPlatform, Omit<PlatformGuide, "platform">>> = {
+  meta: {
+    label: "Meta",
+    steps: [
+      msg("在 Meta Business Suite 的「设置 → 用户 → 系统用户」里新建一个系统用户（员工角色就够）。"),
+      msg("点「分配资产」，把要看的广告账户分配给它，只读就够。"),
+      msg("点「生成令牌」，选一个应用、勾选 ads_read，复制令牌填到下面。"),
+    ],
+    links: [
+      { label: msg("打开系统用户设置"), url: "https://business.facebook.com/settings/system-users" },
+      { label: msg("Meta 官方说明"), url: "https://developers.facebook.com/docs/marketing-api/system-users" },
+    ],
+  },
+  google_ads: {
+    label: "Google Ads",
+    steps: [
+      msg("在 Google Cloud Console 新建（或选）一个项目，在「API 和服务 → 库」里启用 Google Ads API。"),
+      msg("配置 OAuth 同意屏幕：只给公司内部用选「内部」；选「外部」时把要授权的 Google 账号加进测试用户。"),
+      msg("「凭据 → 创建凭据 → OAuth 客户端 ID」，类型选「Web 应用」，把下面的回调地址粘贴进「已获授权的重定向 URI」，再把 Client ID 与 Client Secret 填到下面。"),
+      msg("在 Google Ads 经理账号的「工具 → API 中心」复制 developer token，填到下面「额外请求头」的 developer-token。只有测试权限时只能读测试账号，要申请基本权限。"),
+      msg("点「授权」，用能看到广告账户的 Google 账号登录。经理账号代管时，再在「额外请求头」的 login-customer-id 填经理账号编号。"),
+    ],
+    links: [
+      { label: msg("启用 Google Ads API"), url: "https://console.cloud.google.com/apis/library/googleads.googleapis.com" },
+      { label: msg("developer token 说明"), url: "https://developers.google.com/google-ads/api/docs/api-policy/developer-token" },
+    ],
+  },
+  ga4: {
+    label: "GA4",
+    steps: [
+      msg("在 Google Cloud Console 新建（或选）一个项目，在「API 和服务 → 库」里启用 Google Analytics Data API。"),
+      msg("配置 OAuth 同意屏幕：只给公司内部用选「内部」；选「外部」时把要授权的 Google 账号加进测试用户。"),
+      msg("「凭据 → 创建凭据 → OAuth 客户端 ID」，类型选「Web 应用」，把下面的回调地址粘贴进「已获授权的重定向 URI」，再把 Client ID 与 Client Secret 填到下面。"),
+      msg("点「授权」，用在 GA4 媒体资源上至少是「查看者」的 Google 账号登录。媒体资源编号接好后在对话里填。"),
+    ],
+    links: [{ label: msg("启用 Google Analytics Data API"), url: "https://console.cloud.google.com/apis/library/analyticsdata.googleapis.com" }],
+  },
+  shopify: {
+    label: "Shopify",
+    steps: [
+      msg("在下面填店铺地址（xxx.myshopify.com）。"),
+      msg("打开 Shopify 开发者后台（Dev Dashboard），新建一个应用（要和店铺属于同一个组织）。"),
+      msg("在应用的版本里勾选只读权限 read_orders、read_customers、read_products、read_inventory，发布这个版本。"),
+      msg("把应用安装到你的店铺，在应用的「设置」里复制 Client ID 与 Client Secret，填到下面。"),
+    ],
+    links: [
+      { label: msg("打开 Shopify 开发者后台"), url: "https://dev.shopify.com/dashboard" },
+      { label: msg("Shopify 官方说明"), url: "https://shopify.dev/docs/apps/build/authentication-authorization/access-tokens/client-credentials-grant" },
+    ],
+  },
+};
+
+/** 集成是按哪个平台的内置模板建的：这个平台的标准读动作都在、写法对（可以另有别的动作，例如补上的写动作）；走 MCP 的平台不算 */
+export function templatePlatformOf(cfg: { actions?: ActionLike[] } | null | undefined): StandardPlatform | null {
+  const actions = cfg?.actions ?? [];
+  if (!actions.length) return null;
+  for (const p of Object.keys(GUIDES) as StandardPlatform[]) {
+    if (STANDARD_PLATFORMS[p].transport === "mcp") continue;
+    const chk = checkStandardActions(p, actions);
+    const optional = p === "shopify" ? new Set(["list_products", "list_product_variants", "get_product_inventory"]) : new Set<string>();
+    if (!chk.missing.filter((m) => !optional.has(m)).length && !chk.mismatched.length) return p;
+  }
+  return null;
+}
+
+export function platformGuide(p: StandardPlatform | null | undefined): PlatformGuide | null {
+  const g = p ? GUIDES[p] : undefined;
+  return g ? { platform: p!, ...g } : null;
+}

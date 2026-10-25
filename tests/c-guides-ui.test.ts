@@ -1,0 +1,49 @@
+/**
+ * C 成熟连接 Task 6（设计 §2.3、§4「抽屉 · 平台步骤 / 店铺地址」）：按内置模板建的集成，「认证与连接」里有「在 X 上要做的事」——
+ * 没连上时展开、连上后收起；长尾集成不显示。Shopify 占位店铺时第 1 步是店铺地址，后面的表单先不出现。
+ */
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createElement as h } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { standardIntegration } from "../shared/connect-first.ts";
+import { platformGuide, templatePlatformOf } from "../shared/platform-guides.ts";
+import { PlatformGuidePanel } from "../src/features/connections/integrations/PlatformGuide.tsx";
+import { OAuthSetupSteps } from "../src/features/connections/integrations/IntegrationOAuthSetup.tsx";
+
+const res = (data: unknown) => ({ id: "integration_1", kind: "integration", name: "X", hasSecret: false, permission: "manage", data }) as never;
+
+test("templatePlatformOf：四个内置模板认得出；补了写动作的也认；长尾不认", () => {
+  for (const p of ["meta", "google_ads", "ga4", "shopify"] as const) assert.equal(templatePlatformOf(standardIntegration(p)!), p);
+  const g = standardIntegration("google_ads")!;
+  assert.equal(templatePlatformOf({ actions: [...g.actions, { name: "mutate_campaign_status", method: "POST", path: "/customers/{customer_id}/campaigns:mutate", effect: "write" }] }), "google_ads");
+  assert.equal(templatePlatformOf({ actions: [{ name: "send", method: "POST", path: "/send", effect: "write" }] }), null);
+  assert.equal(platformGuide("ptengine"), null);
+});
+
+test("平台步骤：没连上时展开（Google Ads 写到 developer token 与回调地址），连上后收起；键盘可以展开收起（details / summary）", () => {
+  const open = renderToStaticMarkup(h(PlatformGuidePanel, { resource: res(standardIntegration("google_ads")), connected: false }));
+  assert.match(open, /data-platform-guide="google_ads"/);
+  assert.match(open, /<details[^>]*open/);
+  assert.match(open, /<summary/);
+  assert.match(open, /在 Google Ads 上要做的事/);
+  assert.match(open, /developer token/);
+  assert.match(open, /回调地址/);
+  assert.match(open, /console\.cloud\.google\.com/);
+  const done = renderToStaticMarkup(h(PlatformGuidePanel, { resource: res(standardIntegration("google_ads")), connected: true }));
+  assert.doesNotMatch(done, /<details[^>]*open/);
+  assert.equal(renderToStaticMarkup(h(PlatformGuidePanel, { resource: res({ actions: [{ name: "send", method: "POST", path: "/send", effect: "write" }] }), connected: false })), "");
+});
+
+test("Shopify 占位店铺：第 1 步店铺地址（当前步骤、有输入框），客户端凭据表单先不出现；填过店铺的显示 xxx.myshopify.com", () => {
+  const props = (data: unknown) => ({ resource: res(data), connection: { connected: false, scope: "workspace", setupRequired: true }, redirectUri: undefined, owner: true, busy: null, onSaveApp: async () => true, onAuthorize() {}, onDisconnect() {}, onRequestSetup() {}, canEdit: true });
+  const empty = renderToStaticMarkup(h(OAuthSetupSteps, props(standardIntegration("shopify")) as never));
+  assert.match(empty, /店铺地址/);
+  assert.match(empty, /your-store\.myshopify\.com/, "占位提示");
+  assert.match(empty, /先在第 1 步填店铺地址/);
+  assert.doesNotMatch(empty, /int-oauth-cid/, "Client ID 表单先不出现");
+  const filled = renderToStaticMarkup(h(OAuthSetupSteps, props(standardIntegration("shopify", { shop: "acme" })) as never));
+  assert.match(filled, /data-shopify-shop/);
+  assert.match(filled, /acme\.myshopify\.com/);
+  assert.match(filled, /int-oauth-cid/);
+});

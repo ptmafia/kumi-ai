@@ -10,6 +10,7 @@
  */
 import type { Params } from "../i18n/index.ts";
 import { addDays, rangeDays, type DateRange } from "./time.ts";
+import { dateInZone } from "./expr.ts";
 
 export const SYNC_DEFAULT_MONTHS = 13;
 export const SYNC_MAX_MONTHS = 25;
@@ -118,6 +119,9 @@ export const backfilled = (c: SyncCursor): boolean => (c.kind === "snapshot" ? c
 
 const maxYmd = (a: string, b: string) => (a > b ? a : b);
 
+/** 每天整体重对的下界：事件只重对最近 35 天，有时间属性的实体重走整个窗口 */
+const refreshLower = (c: SyncCursor, today: string) => (c.kind === "event" ? maxYmd(c.windowFrom, addDays(today, -(SYNC_FULL_DAYS - 1))) : c.windowFrom);
+
 /** 下一段做什么；现在什么都不用做返回 null（到 nextDueAt 再来） */
 export function planSlice(c: SyncCursor, today: string, now: number): { phase: SyncPhase; range: DateRange | null } | null {
   if (c.kind === "snapshot") return c.fullAt === null || now - c.fullAt >= SYNC_FULL_MS ? { phase: "full", range: null } : null;
@@ -125,33 +129,33 @@ export function planSlice(c: SyncCursor, today: string, now: number): { phase: S
     const to = c.coveredFrom === null ? today : addDays(c.coveredFrom, -1);
     return { phase: "backfill", range: { from: maxYmd(c.windowFrom, addDays(to, -(c.chunkDays - 1))), to } };
   }
-  if (c.kind === "entity" && c.refreshFrom !== null && c.refreshFrom > c.windowFrom) {
+  const lower = refreshLower(c, today);
+  // 每天的整体重对按段长分段、从今天往前走（refreshFrom 是走到的位置），和回填一样能缩小段长，不会一段取不完就原地打转
+  if (c.refreshFrom !== null && c.refreshFrom > lower) {
     const to = addDays(c.refreshFrom, -1);
-    return { phase: "full", range: { from: maxYmd(c.windowFrom, addDays(to, -(c.chunkDays - 1))), to } };
+    return { phase: "full", range: { from: maxYmd(lower, addDays(to, -(c.chunkDays - 1))), to } };
   }
-  if (c.fullAt === null || now - c.fullAt >= SYNC_FULL_MS) {
-    if (c.kind === "event") return { phase: "full", range: { from: maxYmd(c.windowFrom, addDays(today, -(SYNC_FULL_DAYS - 1))), to: today } };
-    return { phase: "full", range: { from: maxYmd(c.windowFrom, addDays(today, -(c.chunkDays - 1))), to: today } };
-  }
+  if (c.fullAt === null || now - c.fullAt >= SYNC_FULL_MS) return { phase: "full", range: { from: maxYmd(lower, addDays(today, -(c.chunkDays - 1))), to: today } };
   if (c.recentAt === null || now - c.recentAt >= SYNC_RECENT_MS) return { phase: "recent", range: { from: maxYmd(c.windowFrom, addDays(today, -(SYNC_RECENT_DAYS - 1))), to: today } };
   return null;
 }
 
-/** 回填完以后下一次要做事的时刻 */
+/** 回填完以后下一次要做事的时刻（整体重对走到一半时马上接着走） */
 export function nextDueAt(c: SyncCursor, now: number): number {
   if (c.kind === "snapshot") return (c.fullAt ?? now) + SYNC_FULL_MS;
-  if (c.kind === "entity" && c.refreshFrom !== null && c.refreshFrom > c.windowFrom) return now;
+  if (c.refreshFrom !== null && c.refreshFrom > refreshLower(c, dateInZone(now, c.timezone))) return now;
   return Math.min((c.recentAt ?? now) + SYNC_RECENT_MS, (c.fullAt ?? now) + SYNC_FULL_MS);
 }
 
 /**
  * 一段取完、写好以后推进游标（取数失败不调这个）。ms = 这一段用时；today：重取最近几天时把 coveredTo 推到今天。
- * truncated：这一段被截断——多于 1 天时缩小段长、不推进（返回的游标要重取同一段的后半）；只有 1 天时照样推进并记下这一天不全。
+ * truncated：这一段被截断——回填和整体重对多于 1 天时缩小段长、不推进（下次重取同一段的后半）；只有 1 天时照样推进并记下这一天不全；
+ * 每小时的最近几天被截断时照样算做过（下一小时再来），不原地重试。
  */
 export function advance(c: SyncCursor, slice: { phase: SyncPhase; range: DateRange | null }, o: { now: number; ms: number; today: string; truncated?: boolean }): SyncCursor {
   const n: SyncCursor = { ...c, asOf: o.now };
   const r = slice.range;
-  if (o.truncated && r && rangeDays(r) > 1) {
+  if (o.truncated && r && rangeDays(r) > 1 && slice.phase !== "recent") {
     n.chunkDays = Math.max(1, Math.floor(rangeDays(r) / 2));
     n.asOf = c.asOf;
     // 白取的这一段也是回填花掉的时间（预计完成时间按实际速度算）
@@ -182,19 +186,14 @@ export function advance(c: SyncCursor, slice: { phase: SyncPhase; range: DateRan
     n.fullAt = o.now;
     return n;
   }
-  if (c.kind === "event") {
-    n.fullAt = o.now;
-    n.recentAt = o.now;
-    n.coveredTo = o.today;
-    return n;
-  }
-  // 实体：整窗口按段往前重走，走到 windowFrom 才算这一天的整体重取做完
-  n.coveredTo = c.refreshFrom === null ? o.today : c.coveredTo;
-  n.refreshFrom = r && r.from > c.windowFrom ? r.from : null;
+  const first = c.refreshFrom === null;
+  if (first) n.coveredTo = o.today;
+  n.refreshFrom = r && r.from > refreshLower(c, o.today) ? r.from : null;
   if (n.refreshFrom === null) {
     n.fullAt = o.now;
     n.recentAt = o.now;
-  } else if (c.refreshFrom === null) n.recentAt = o.now;
+  } else if (first) n.recentAt = o.now;
+  if (!o.truncated && o.ms < 10_000) n.chunkDays = Math.min(SYNC_CHUNK_MAX, c.chunkDays * 2);
   return n;
 }
 

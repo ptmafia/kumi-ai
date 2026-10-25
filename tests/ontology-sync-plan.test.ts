@@ -58,23 +58,52 @@ test("已同步的事件：每小时重取最近 3 天，每天重取最近 35 �
   const r = advance(c, planSlice(c, today, H)!, { now: H, ms: 1, today });
   assert.equal(r.coveredTo, today);
   assert.equal(planSlice(r, today, H + 1), null);
-  assert.deepEqual(planSlice(r, today, SYNC_FULL_MS), { phase: "full", range: { from: "2026-09-21", to: today } });
+  // 每天重对最近 35 天：按段长分段往前走（段长 7 天起，快的段加倍），走完才算重对完
+  let f = r;
+  const ranges: string[] = [];
+  for (let i = 0; i < 10; i++) {
+    const s = planSlice(f, today, SYNC_FULL_MS);
+    if (!s || s.phase !== "full") break;
+    ranges.push(`${s.range!.from}~${s.range!.to}`);
+    f = advance(f, s, { now: SYNC_FULL_MS, ms: 1, today });
+  }
+  assert.deepEqual(ranges, ["2026-10-19~2026-10-25", "2026-10-05~2026-10-18", "2026-09-21~2026-10-04"]);
+  assert.equal(f.fullAt, SYNC_FULL_MS);
+  assert.equal(planSlice(f, today, SYNC_FULL_MS + 1), null, "重对完：这一天不再重对");
+});
+
+test("重对被截断：缩小段长重取同一段，不原地打转；单日也被截断就记下这一天接着走", () => {
+  let c: SyncCursor = { ...newCursor({ kind: "event", timezone: "UTC", today, requestedBy: "u" }), coveredFrom: "2025-09-25", coveredTo: today, recentAt: 0, fullAt: 0, chunkDays: 4 };
+  const seen = new Set<string>();
+  for (let i = 0; i < 60; i++) {
+    const s = planSlice(c, today, SYNC_FULL_MS);
+    if (!s || s.phase !== "full") break;
+    const key = `${s.range!.from}~${s.range!.to}|${c.chunkDays}`;
+    assert.ok(!seen.has(key), `同一段同样的段长不会重复：${key}`);
+    seen.add(key);
+    c = advance(c, s, { now: SYNC_FULL_MS, ms: 1, today, truncated: true });
+  }
+  assert.equal(c.fullAt, SYNC_FULL_MS, "最后走完");
+  assert.equal(nextDueAt(c, SYNC_FULL_MS) > SYNC_FULL_MS, true, "走完不立刻再来");
+  // 每小时的最近 3 天被截断：照样记下这一小时做过，不立刻重来
+  const r = advance(c, { phase: "recent", range: { from: "2026-10-23", to: today } }, { now: SYNC_FULL_MS + 2 * H, ms: 1, today, truncated: true });
+  assert.equal(r.recentAt, SYNC_FULL_MS + 2 * H);
 });
 
 test("有时间属性的实体：每天把整个窗口按段往前重走，走完才算重取完", () => {
   let c: SyncCursor = { ...newCursor({ kind: "entity", timezone: "UTC", today, since: "2026-10-01", requestedBy: "u" }), coveredFrom: "2026-10-01", coveredTo: "2026-10-24", recentAt: 0, fullAt: 0, chunkDays: 10 };
   let s = planSlice(c, today, SYNC_FULL_MS)!;
   assert.deepEqual(s, { phase: "full", range: { from: "2026-10-16", to: today } });
-  c = advance(c, s, { now: SYNC_FULL_MS, ms: 1, today });
+  c = advance(c, s, { now: SYNC_FULL_MS, ms: 30_000, today });
   assert.equal(c.refreshFrom, "2026-10-16");
   assert.equal(c.fullAt, 0, "还没走完");
   assert.equal(nextDueAt(c, SYNC_FULL_MS), SYNC_FULL_MS, "接着走");
   s = planSlice(c, today, SYNC_FULL_MS)!;
   assert.deepEqual(s.range, { from: "2026-10-06", to: "2026-10-15" });
-  c = advance(c, s, { now: SYNC_FULL_MS, ms: 1, today });
+  c = advance(c, s, { now: SYNC_FULL_MS, ms: 30_000, today });
   s = planSlice(c, today, SYNC_FULL_MS)!;
   assert.deepEqual(s.range, { from: "2026-10-01", to: "2026-10-05" });
-  c = advance(c, s, { now: SYNC_FULL_MS + 5, ms: 1, today });
+  c = advance(c, s, { now: SYNC_FULL_MS + 5, ms: 30_000, today });
   assert.equal(c.refreshFrom, null);
   assert.equal(c.fullAt, SYNC_FULL_MS + 5);
 });

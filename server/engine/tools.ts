@@ -2023,6 +2023,12 @@ export async function compileTools(
     const t = await compileTodayTool(tc, { check, markReadOnly, markIdempotent, textResult });
     if (t) tools.push(t);
   }
+  // Kumi 查自己的帮助中心（server/engine/read-help.ts）：配置了 KUMI_HELP_URL 才有；只读、免确认、所有角色可用
+  {
+    const { compileHelpTool } = await import("./read-help.ts");
+    const t = compileHelpTool(tc, { check, markReadOnly, markIdempotent, textResult });
+    if (t) tools.push(t);
+  }
   // 应用构建（P1 N8）：能做应用、没绑定本体的 Agent，工作空间有已发布本体时多一个只读的 describe_ontology（全部已发布本体，按运行者的权限裁剪）
   if (!tc.ontology && !tc.ontologyEval && switchOn(memoryCfg as AgentConfig, "appCreator")) {
     try {
@@ -3603,6 +3609,14 @@ export async function compileAllTools(
       out = out.filter((t) => t !== sub);
       tc.labels.delete(SUBTASK_TOOL);
       tc.subtaskDeferred = withJsonArgs([sub])[0];
+    }
+    // 仍超上限时 read_help（帮助中心，server/engine/read-help.ts）最后让位：这次运行不带它，首轮上限不破；
+    // 模型照提示词调到它时拿到「这次对话里没有」的说明（tool-unavailable.ts），照常回答
+    const { READ_HELP } = await import("./read-help.ts");
+    const helpTool = out.find((t) => t.name === READ_HELP);
+    if (helpTool && initialActiveTools(out, tc).length > firstRoundTools()) {
+      out = out.filter((t) => t !== helpTool);
+      tc.labels.delete(READ_HELP);
     }
   }
   // 运行保护：判定为重复的只读调用直接返回之前的结果（server/engine/loop-guard.ts）

@@ -18,6 +18,7 @@ import type { LiveProgressItem } from "../../../shared/live-progress.ts";
 import { confirmUrl, fence, kumiLink, result, table } from "../format.ts";
 import { loadCatalog, pickScope } from "../ontology.ts";
 import { skillMarkdown, SKILL_NAMES } from "../skills.ts";
+import { helpLlmsUrl } from "../../engine/read-help.ts";
 import type { McpTool, ToolCall } from "../types.ts";
 
 const asUser = (ctx: Context): Context => ({ ...ctx, trusted: false });
@@ -72,7 +73,10 @@ const guide: McpTool = {
     const topic = String(c.args.topic ?? "basics");
     const md = skillMarkdown(`kumi-${topic}`);
     if (!md) fail(400, "没有这个主题：可以看 {list}", { list: SKILL_NAMES.map((n) => n.replace(/^kumi-/, "")).join(" / ") });
-    return result(c.lang, [md!], { topic, markdown: md! });
+    // 配置了帮助中心（KUMI_HELP_URL）时末尾加一行 llms.txt 地址（help/PLAN-v2.md §5.7）：问 Kumi 自己怎么用时去那里查
+    const llms = helpLlmsUrl();
+    const text = llms ? `${md!}\n\nHow-to questions about Kumi itself (features, settings, errors): ${llms}` : md!;
+    return result(c.lang, [text], { topic, markdown: text });
   },
 };
 

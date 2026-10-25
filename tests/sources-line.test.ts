@@ -76,3 +76,16 @@ test("事件 reducer：sources_used 整体覆盖这次运行的出处；新发�
   s = liveReducer(s, { type: "sending", input: "again" });
   assert.equal(s.liveSources, null);
 });
+
+test("帮助中心（read_help）：标签「帮助中心·标题」排在最后；面板写引用了原文 + 打开；地址不是 http(s) 时不给打开", async () => {
+  const { helpUrlOf } = await import("../src/features/conversation/SourcesLine.tsx");
+  const page: SourceRef = { kind: "help", id: "https://help.example/zh/today/automations", name: "自动化", url: "https://help.example/zh/today/automations", detail: ["read"] };
+  assert.equal(parseSources([page]).length, 1);
+  const chips = sourceChips([page, asset]);
+  assert.deepEqual(chips.map(chipLabel), ["资产·双11复盘", "帮助中心·自动化"]);
+  const html = renderToStaticMarkup(h(SourcesPanel, { sources: [page], onOpen: () => {} }));
+  assert.match(html, /帮助中心 · 自动化.*引用了帮助中心的原文.*打开/s);
+  const bad = { ...page, url: "javascript:alert(1)" };
+  assert.equal(helpUrlOf(bad), null);
+  assert.doesNotMatch(renderToStaticMarkup(h(SourcesPanel, { sources: [bad], onOpen: () => {} })), /打开/);
+});

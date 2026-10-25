@@ -22,6 +22,7 @@ import { COMPAT_TOOLS } from "./tools/compat.ts";
 import { listResources, listTemplates, readResource } from "./resources.ts";
 import { promptByName, PROMPTS } from "./prompts.ts";
 import { skillEntries, skillEntry, skillOfUri, SKILLS_EXTENSION } from "./skills.ts";
+import { helpLlmsUrl } from "../engine/read-help.ts";
 import { CONFIRM_RESOURCE } from "./confirm.ts";
 import { confirmAppHtml } from "./confirm-app.ts";
 import type { ClientView, InputRequiredOut, McpState, McpTool } from "./types.ts";
@@ -43,6 +44,12 @@ export const INSTRUCTIONS = [
   "Bigger jobs (multi-step analysis, reports with charts, building the ontology, connecting data): ask_kumi, then kumi_run_status while it is running.",
   "Skills with details: skill://kumi-metrics/SKILL.md, skill://kumi-context/SKILL.md, skill://kumi-automations/SKILL.md, skill://kumi-actions/SKILL.md, skill://kumi-delegate/SKILL.md.",
 ].join("\n");
+
+/** 这个部署的 instructions：配置了帮助中心（KUMI_HELP_URL）时末尾多一行 llms.txt 地址（help/PLAN-v2.md §5.7）；前 512 字符不变 */
+export function instructionsFor(env: NodeJS.ProcessEnv = process.env): string {
+  const llms = helpLlmsUrl(env);
+  return llms ? `${INSTRUCTIONS}\nHow-to questions about Kumi itself (features, settings, errors): read the help center index ${llms} and cite the page.` : INSTRUCTIONS;
+}
 
 export const ALL_TOOLS: McpTool[] = [...READ_TOOLS, ...COMPAT_TOOLS, ...RUN_TOOLS, ...WRITE_TOOLS, ...APP_TOOLS];
 /** 工具要哪个 scope（http.ts 按它在 tools/call 前做 403 insufficient_scope） */
@@ -99,7 +106,7 @@ function limitedResult(lang: Locale, limit: number): ToolResult {
 export function buildServer(era: "modern" | "legacy"): Server {
   const server = new Server(SERVER_INFO, {
     capabilities: { tools: { listChanged: false }, resources: {}, prompts: {}, extensions: { [SKILLS_EXTENSION]: {}, [UI_EXTENSION]: {} } },
-    instructions: INSTRUCTIONS,
+    instructions: instructionsFor(),
     supportedProtocolVersions: PROTOCOL_VERSIONS,
     requestState: {
       verify: (state: string, sctx: ServerContext) => openState(state, (sctx.http?.authInfo as { extra?: { kumi?: McpRequestInfo } } | undefined)?.extra?.kumi?.ctx.mcp?.grantId),

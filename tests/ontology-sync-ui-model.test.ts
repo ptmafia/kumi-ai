@@ -79,9 +79,10 @@ test("每种状态：标签、色调、一句话、按钮（成员没有按钮�
   assert.equal(syncRangeText(ready), "2025-09-25 至 2026-10-25 · 32,100 条");
   const err = view({ status: "error", error: { code: "not_connected", message: "{platform} 的连接失效或还没连接（同步用的是 {name} 的连接）", params: { platform: "Shopify", name: "Aki" }, next: { kind: "connect", connectUrl: "#/connections/integrations?id=x" } } });
   assert.deepEqual([syncState(err).label, syncState(err).tone, syncState(err).detail], ["出错", "err", "Shopify 的连接失效或还没连接（同步用的是 Aki 的连接）"]);
-  assert.deepEqual(syncActions(err, true), { primary: "connect", more: ["takeover", "stop"] });
+  // 连接失效：主按钮去连接；连好以后要能「重试」接着同步
+  assert.deepEqual(syncActions(err, true), { primary: "connect", more: ["resume", "takeover", "stop"] });
   // 同步用的就是你自己的连接：不给「换成用我的连接」
-  assert.deepEqual(syncActions({ ...err, syncUser: { id: "u1", name: "林夏", me: true } }, true), { primary: "connect", more: ["stop"] });
+  assert.deepEqual(syncActions({ ...err, syncUser: { id: "u1", name: "林夏", me: true } }, true), { primary: "connect", more: ["resume", "stop"] });
   assert.equal(syncUserText({ ...err, syncUser: { id: "u1", name: "林夏", me: true } }), "用你的连接");
   assert.equal(syncUserText({ ...err, syncUser: { id: "u2", name: "周岚" } }), "用 周岚 的连接");
   assert.deepEqual(syncActions(view({ status: "error", error: { code: "member_left", message: "x", next: { kind: "takeover" } } }), true).primary, "takeover");

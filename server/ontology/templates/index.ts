@@ -118,7 +118,7 @@ export function withStoreMetrics(def: OntologyDef, o: { locale?: Locale; timezon
       metric(tx, io, {
         name: "mer",
         title: msg("MER（扣退款）"),
-        synonyms: ["MER", "营销效率", "marketing efficiency ratio", "全体 ROAS", "MER（返金控除）"],
+        synonyms: ["MER", "营销效率", "销售额与花费比", "退款后销售额 ÷ 花费", "blended ROAS", "marketing efficiency ratio", "全体 ROAS", "MER（返金控除）"],
         description: msg("整体营销效率：净销售额（扣退款）÷ 全部广告花费，不分订单是不是广告带来的。要先把订单和每日广告花费同步到 Kumi 才能算。"),
         type: "derived",
         expr: "net_sales_after_refunds / spend",

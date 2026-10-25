@@ -93,7 +93,9 @@ export function syncActions(v: SyncView, canManage: boolean): { primary: SyncAct
   if (v.status === "error") {
     const next = v.error?.next?.kind;
     const primary: SyncAction = next === "takeover" ? "takeover" : next === "connect" ? "connect" : "resume";
-    return { primary, more: primary === "connect" && !v.syncUser?.me ? ["takeover", "stop"] : ["stop"] };
+    // 去连接之后回来点「重试」接着同步；同步用的不是自己的连接时还可以换成自己的
+    if (primary === "connect") return { primary, more: v.syncUser?.me ? ["resume", "stop"] : ["resume", "takeover", "stop"] };
+    return { primary, more: ["stop"] };
   }
   if (v.status === "paused") return { primary: v.pausedReason === "quota" ? "plan" : "resume", more: v.pausedReason === "quota" ? ["resume", "stop"] : ["stop"] };
   return { primary: null, more: v.status === "ready" ? ["refresh", "pause", "stop"] : ["pause", "stop"] };

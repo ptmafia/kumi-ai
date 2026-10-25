@@ -49,6 +49,14 @@ fake.shopify.orders.splice(
 fake.meta.insights.splice(0, Infinity, ...Array.from({ length: 10 }, (_, k) => ({ campaign_id: metaCampaignId("m1"), campaign_name: "spring_sale", date_start: addDays(today, -(k + 1)), spend: "50", account_currency: "CNY" })));
 const P10 = { from: addDays(today, -10), to: addDays(today, -1) };
 
+test("读指标细节：要先同步的指标没同步时说怎么走（照样算、再出同步卡，不拆开自己算）", async () => {
+  const { describeForTests } = await import("../server/ontology/tools.ts");
+  const d = (await describeForTests(ctx, rt, { metric: "mer" })) as any;
+  assert.equal(d.metric.available, false);
+  assert.match(d.metric.howToCompute, /call sync_data \(metric "mer"/);
+  assert.match(d.metric.howToCompute, /Don't compute its parts separately/);
+});
+
 test("需要同步、没同步：算不了，写明要同步哪些类型", async () => {
   await assert.rejects(computeMetric(ctx, rt, { metric: "mer", period: P10 }), (e: any) => {
     assert.equal(e.code, "metric_unavailable");
@@ -84,6 +92,9 @@ test("同步好：MER（扣退款）=（净销售额 − 退款）÷ 花费，�
   assert.equal(r.provenance.synced, true);
   assert.equal(fake.calls.length, 0, "不调平台");
   assert.match(metricSourceLabel(r.provenance), /已同步 · 含 Shopify、Meta、Google Ads$/);
+  const { describeForTests } = await import("../server/ontology/tools.ts");
+  const desc = (await describeForTests(ctx, rt, { metric: "mer" })) as any;
+  assert.equal(desc.metric.available, true, "同步好了：指标细节写能算");
   const daily = await computeMetric(ctx, rt, { metric: "mer", period: P10, grain: "day" });
   assert.equal(daily.rows.length, 10);
   assert.equal(daily.rows.find((x) => x.group.date === addDays(today, -2))!.value, 1.8);

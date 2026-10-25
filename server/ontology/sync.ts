@@ -453,9 +453,9 @@ export async function runSyncSlice(ws: string, type: string, now = schedulerNow(
     c.pausedReason = "quota";
     const { maxObjects } = await import("./quota.ts");
     const limit = await maxObjects(ws);
-    await repo(OntoSyncStates).update({ id: st.id }, { status: "paused", pausedAt: now, cursor: JSON.stringify(c), failures: 0, lastError: JSON.stringify({ code: "quota", message: T.quota, params: { limit }, next: { kind: "plan" } }), lastRunAt: now, nextRunAt: null, updatedAt: now });
+    await repo(OntoSyncStates).update({ id: st.id }, { status: "paused", pausedAt: now, cursor: JSON.stringify(c), failures: 0, lastError: JSON.stringify({ code: "quota", message: T.quota, params: { limit: limit.toLocaleString("en-US") }, next: { kind: "plan" } }), lastRunAt: now, nextRunAt: null, updatedAt: now });
     await removeJob(ws, SYNC_JOB, type);
-    await notifyPeople(st, c, { status: "paused", type, note: { message: T.quota, params: { limit } } });
+    await notifyPeople(st, c, { status: "paused", type, note: { message: T.quota, params: { limit: limit.toLocaleString("en-US") } } });
     return { nextRunAt: null };
   }
   const done = backfilled(c);

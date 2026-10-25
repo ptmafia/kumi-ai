@@ -19,15 +19,16 @@ import { ExprError } from "../../shared/ontology/expr.ts";
 import type { AgentConfig } from "../../shared/types.ts";
 import { emptyDef, type ObjectTypeDef } from "../../shared/ontology/types.ts";
 import { getOntology } from "./defs.ts";
-import { loadRuntime, measureOf, type OntologyRuntime, type RuntimeMeasure, type RuntimeSegment, type RuntimeType } from "./runtime.ts";
+import { loadRuntime, measureOf, type OntologyRuntime, type RuntimeMeasure, type RuntimeMetric, type RuntimeSegment, type RuntimeType } from "./runtime.ts";
 import { firstSentence } from "./summary.ts";
 import { normalizeText } from "../../shared/ontology/normalize-text.ts";
 import { inLocale, ownerSentences, say, segmentSentence } from "../../shared/ontology/readable.ts";
 import { catalogOf } from "./catalog.ts";
 import { metricTrustOf, newMetricTrace, periodApplies, resolveTrustOf, type MetricResultTrace } from "./trust.ts";
 import type { ResolveTrustDetails } from "../../shared/ontology/trust.ts";
-import { computeMetric, contextFilters, declaredDimension, dimensionHow, dimensionTitle, findMetric, isUnnamedTitle, meaningfulSample, metricCostLimited, metricSourceTypes, rankOptions, rankRows, resolveDimension, type MetricResult, type MetricRow, type MetricTotal, type RankTies, type SampleRule } from "./metrics.ts";
+import { computeMetric, contextFilters, declaredDimension, dimensionHow, dimensionTitle, findMetric, isUnnamedTitle, meaningfulSample, metricCostLimited, metricSourceTypes, rankOptions, syncNeeds, rankRows, resolveDimension, type MetricResult, type MetricRow, type MetricTotal, type RankTies, type SampleRule } from "./metrics.ts";
 import { LONG_PERIOD_DAYS } from "../../shared/ontology/sync.ts";
+import { STORAGE_REASON } from "./publish.ts";
 import { findSegment, segmentMembers } from "./segments.ts";
 import { resolveEntity, RESOLVE_CONTEXT_MAX, type ResolveResult } from "./resolve.ts";
 import { noteMetricComputed, recordGap } from "./gaps.ts";
@@ -514,6 +515,27 @@ const metricParams = Type.Object({
 
 export type DescribeArgs = { type?: string; metric?: string; link?: string; action?: string; q?: string; page?: number };
 
+/** 测试用：describe_ontology 的细节（不经过工具外壳） */
+export const describeForTests = (ctx: Context, rt: OntologyRuntime, p: DescribeArgs) => describe(ctx, rt, p);
+
+/**
+ * 指标能不能算（describe 的细节）：要先同步的指标按同步状态说（S 按需同步）——都同步了就能算、读同步数据；
+ * 还没同步时告诉模型怎么走（照样调 compute_metric 看要同步什么，再用 sync_data 出确认卡），不要拆开自己算
+ */
+async function syncAvailability(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric): Promise<{ available: boolean; reason?: string; howToCompute?: string }> {
+  const d = m.def;
+  const needs = syncNeeds(rt, m);
+  if (!needs.length) return { available: d.availability?.live !== false && !d.attribution, ...(d.availability?.reason ? { reason: zh(d.availability.reason) } : {}) };
+  const { syncCoverage } = await import("./sync.ts");
+  const covs = ctx.workspaceId ? await Promise.all(needs.map((n) => syncCoverage(ctx.workspaceId, n))) : needs.map(() => null);
+  if (covs.every((c) => c?.coveredFrom)) return { available: true, howToCompute: zh("Computed from data synced to Kumi ({types}); call compute_metric as usual", { types: needs.map((n) => rt.types.get(n)?.title || n).join(", ") }) };
+  return {
+    available: false,
+    reason: zh(STORAGE_REASON),
+    howToCompute: zh("Needs {types} synced to Kumi first. Call compute_metric for \"{name}\" anyway (it says what needs syncing), then call sync_data (metric \"{name}\", question = the user's own question) to show the sync confirmation card. Don't compute its parts separately and combine them yourself", { types: needs.map((n) => rt.types.get(n)?.title || n).join(", "), name: m.name }),
+  };
+}
+
 async function describe(ctx: Context, rt: OntologyRuntime, p: DescribeArgs) {
   const ontologyOf = (id: string) => {
     const u = id === rt.core?.id ? rt.core : rt.scenarios.find((s) => s.id === id);
@@ -587,8 +609,7 @@ async function describe(ctx: Context, rt: OntologyRuntime, p: DescribeArgs) {
         perspectiveLabel: perspectiveLabel({ perspective: d.perspective, scope: m!.scope, scenarioTitle: m!.scenarioTitle, variantLabel: d.variantLabel }),
         scope: m!.scope,
         ...(m!.scenarioTitle ? { scenarioTitle: m!.scenarioTitle } : {}),
-        available: d.availability?.live !== false && !d.attribution,
-        ...(d.availability?.reason ? { reason: zh(d.availability.reason) } : {}),
+        ...(await syncAvailability(ctx, rt, m!)),
         // 维度的标题：回答里写标题，不写英文名（走查 8：回答里出现 publish_date）
         ...(d.dimensions?.length && base ? { dimensionTitles: Object.fromEntries(d.dimensions.map((x) => [x, dimensionTitle(rt, base.onType, x)])) } : {}),
         // 每个维度按什么拆（「商品」每件一行、同名的也分开；「商品名称」同名的合成一行）：问「各颜色 / 每件」时选对维度（真实复测 r5 q4b）

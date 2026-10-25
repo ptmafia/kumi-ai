@@ -1,6 +1,6 @@
 ---
 title: Connect Ptengine
-description: Once connected, Kumi can answer where your website traffic comes from, which landing pages fail to hold visitors, and how many sessions and leads your ads brought in. Authorize once; read-only.
+description: Once connected, Kumi can answer where your website traffic comes from, which landing pages fail to hold visitors, and how many sessions and leads your ads brought in — and it watches your ad landing pages every day. Authorize once; read-only.
 type: how-to
 audience: human
 assets: [connection, ontology]
@@ -12,7 +12,7 @@ verified: 2026-10-25@fff2ba85
 
 Connecting Ptengine lets Kumi use Ptengine's official MCP server, with the Ptengine account you authorize, to read your site's daily sessions, sources, campaign parameters (UTM), landing pages and leads. Once it's connected, when the ad lead at "Kumi Demo" asks "Of the sessions Meta ads brought in during Singles' Day week, which landing page had the most bounces?", Kumi fetches sessions and bounces from Ptengine split by campaign parameter and landing page, matches them against Meta spend, and points out that the "Silver-Gray Runner · New arrival" landing page had a 71% bounce rate, 18 percentage points above the site average.
 
-Ptengine doesn't use an integration. It uses MCP: the provider already offers a complete set of tools and standard authorization, and Kumi knows its official address and authorization method. You don't fill in any address or key; you just sign in to Ptengine and click consent once. It's the shortest path in [answer first, build second](/en/philosophy/answer-first/). The authorization scope is read-only, and Kumi won't change your site, pop-ups or experiments. Once connected, Ptengine data joins the team's ontology: sessions, bounces, leads and ad spend are read side by side with the same definitions.
+Ptengine doesn't use an integration. It uses MCP: the provider already offers a complete set of tools and standard authorization, and Kumi knows its official address and authorization method. You don't fill in any address or key; you just sign in to Ptengine and click consent once. It's the shortest path in [answer first, build second](/en/philosophy/answer-first/). The authorization scope is read-only, and Kumi won't change your site, pop-ups or experiments. Once connected, Ptengine data joins the team's ontology: sessions, bounces, leads and ad spend are read side by side with the same definitions. With an ad platform connected too, Home "Today" lines the two up by campaign every day and alerts you when ads keep spending but the landing page can't hold the traffic (bounce rate jumps, or ad clicks don't reach the site). See [Home "Today"](/en/today/today/).
 
 :::note[Before you start]
 - **Who can do this**: the workspace owner. Only the owner can add MCP servers. You authorize once and the whole workspace shares that authorization.
@@ -37,7 +37,7 @@ The page header shows **Connecting Ptengine** (or **Connecting MCP**), Kumi buil
 | Builds the MCP connection with Ptengine's official address (this step shows a confirmation card) | Click **Allow** on the confirmation card |
 | Shows the authorization card | Click **Authorize**, sign in with your Ptengine account and consent |
 | Lists the tools the server offers and recommends turning on the read-only ones | Confirm which tools to enable |
-| Lists the sites you can see and the goals in each site | Choose the **Ptengine site**; to see leads, also choose the **Lead / conversion goal** |
+| Lists the sites you can see and the goals in each site; with Meta connected, picks the site on the same domain as your ad landing pages | Choose the **Ptengine site** yourself when it can't be matched; to see leads, also choose the **Lead / conversion goal** |
 | Generates the ontology from the Ptengine data pack and returns to the conversation to answer | — |
 
 ## Connect step by step
@@ -46,8 +46,9 @@ The page header shows **Connecting Ptengine** (or **Connecting MCP**), Kumi buil
 2. **Click "Authorize" on the authorization card.** Sign in with your Ptengine account in the new window and consent. If no window pops up, click "No window? Open the authorization page". After authorizing, it renews automatically, so you don't need to sign in again periodically.
 3. **Once authorized, Kumi carries on automatically.** The authorization card changes to ""Ptengine" is already authorized" and "Kumi has been told to carry on.", and Kumi says on your behalf in the conversation ""Ptengine" is authorized. Please carry on with what you were doing." Only when this card isn't in the latest turn does it say "Say "done" in the conversation to continue."; in that case, go back to the conversation and say "done".
 4. **Confirm which tools to enable.** Kumi recommends turning on all read-only tools (list sites, read the catalog, see which queries are available, run queries, view the current account) and shows a confirmation card. Once you allow it, they're available from the next message on.
-5. **Choose a site and goal.** Pick one of the sites Kumi lists. To calculate leads and lead rate, also pick a goal, such as "Submit form".
-6. **Once connected, ask away.** The Ptengine connection is under **Workspace → Connections → MCP**.
+5. **Choose a site and goal.** With only one site, it's used directly. With several sites and Meta connected, Kumi reads one page of your ads' landing-page links and picks the site on the same domain (the definitions note says "Site visits are the visits Ptengine counts for kumi.example"); if none or more than one match, pick one of the sites Kumi lists. To calculate leads and lead rate, also pick a goal, such as "Submit form".
+6. **"Today" checks again right away.** With an ad platform connected too, Home "Today" looks at your ad landing pages without waiting for the next day.
+7. **Once connected, ask away.** The Ptengine connection is under **Workspace → Connections → MCP**.
 
 ## What you can get by default once connected
 
@@ -67,7 +68,7 @@ Metrics: Site sessions, Site visitors, Site pageviews, Site bounce rate, Average
 
 | Setting | Meaning | What changes if you change it |
 |---|---|---|
-| **Ptengine site** | Which website to look at (a site in Ptengine); pick it from the list once connected | Ptengine numbers are fetched from the new site from then on |
+| **Ptengine site** | Which website to look at (a site in Ptengine); pick it from the list once connected. When you click **Choose from your account**, the site on the same domain as your ad landing pages is preselected, with "Same domain as your ad landing pages (kumi.example), so it's selected for you"; if you picked another site, it says "Your ad landing pages are on kumi.example. To see visits from your ads, pick “Kumi Flagship”" | Ptengine numbers are fetched from the new site from then on; the site domain changes with it |
 | **Lead / conversion goal** | Which Ptengine goal counts as a lead or conversion, for example form submission or order completed; choose the site first, then the goal | "Leads" and "conversion rate" are calculated with the new goal |
 
 Both are in the ontology settings: in the **Settings** row under **Manage** on the shared ontology's overview page, click **Edit settings**.
@@ -78,6 +79,7 @@ Both are in the ontology settings: in the **Settings** row under **Manage** on t
 
 - "Ptengine" appears under **Workspace → Connections → MCP** with the status **Connected** and "{selected} / {total} tools selected".
 - Ask "Where did last week's site visits come from?", and Kumi answers from Daily traffic by source.
+- With an ad platform connected too, Home "Today" gains an **Ad landing pages** category, and the follow-up questions under the first answer include "Last week, what was the bounce rate of visits from each ad campaign?".
 
 Once connected, you can ask:
 
@@ -97,6 +99,12 @@ Once connected, you can ask:
 - **Read-only**: on-site pop-ups, A/B tests and personalization can't be changed through Kumi yet.
 
 ## Common questions
+
+<details>
+<summary>Kumi picked the wrong site?</summary>
+
+Kumi only picks for you when your ad landing pages are on the same domain as exactly one site. If it isn't the one you want, open the ontology settings and click **Choose from your account** under **Ptengine site** to change it. When several sites share the domain, Kumi doesn't pick.
+</details>
 
 <details>
 <summary>Authorization succeeded, but no numbers come back?</summary>

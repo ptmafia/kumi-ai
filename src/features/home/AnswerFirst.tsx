@@ -262,14 +262,14 @@ function ManualEntry({
     >
       <h2 id={`${id}-title`} className="m-0 text-ui font-medium text-ink">
         {m.reason === "enter"
-          ? t("接好了，再填一下{setting}", { setting: c.title })
+          ? t("接好了，再填一下 {setting}", { setting: c.title })
           : m.reason === "empty"
             ? c.platform === "meta"
               ? t("这个 {platform} 令牌列不出 {setting}，请直接填编号", {
                   platform: c.label,
                   setting: c.title,
                 })
-              : t("列不出可选的{setting}，请直接填编号", { setting: c.title })
+              : t("列不出可选的 {setting}，请直接填编号", { setting: c.title })
             : t("没能列出 {setting}，请直接填编号", { setting: c.title })}
       </h2>
       {/* 本来就只能填的（GA4 媒体资源编号）：不解释「列表为什么是空的」，下面的说明写了去哪找 */}

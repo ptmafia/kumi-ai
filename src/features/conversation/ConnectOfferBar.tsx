@@ -25,8 +25,9 @@ const BTN =
 export function ConnectOfferBar({ offers, onAsk }: { offers: readonly ConnectOffer[]; onAsk: (text: string) => void }) {
   const { sessionId } = useCardEnv();
   const [busy, setBusy] = useState<string | null>(null);
-  if (!offers.length) return null;
   const pending = offers.filter((o) => !o.integration);
+  // 点过的平台都换成了集成卡片：整行不再显示（只剩一个「上传表格」没有上下文，设计复核 I10）
+  if (!pending.length) return null;
   const connect = async (o: ConnectOffer) => {
     if (busy) return;
     if (!sessionId) return onAsk(o.prompt);

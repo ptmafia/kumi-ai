@@ -73,13 +73,13 @@ type SetupProps = {
 };
 
 /** 第 2 步的 Client ID / Client Secret 表单（授权码与客户端凭据共用）；secretRequired：客户端凭据必须有 Secret */
-function AppCredentialsForm({ resource, busy, saved, secretRequired, onSaveApp }: { resource: Resource; busy: string | null; saved: boolean; secretRequired: boolean; onSaveApp: SetupProps["onSaveApp"] }) {
+function AppCredentialsForm({ resource, busy, saved, secretRequired, requireSecret = secretRequired, onSaveApp }: { resource: Resource; busy: string | null; saved: boolean; secretRequired: boolean; /** 授权码模式也必须有 Secret（内置模板的 Google「Web 应用」客户端，设计复核 I6）；只影响校验与说明 */ requireSecret?: boolean; onSaveApp: SetupProps["onSaveApp"] }) {
   const oauth = configOf(resource).auth?.oauth;
   const [clientId, setClientId] = useState(oauth?.clientId ?? "");
   const [clientSecret, setClientSecret] = useState("");
   const changed = clientId.trim() !== (oauth?.clientId ?? "");
   const hasSecret = !!clientSecret.trim() || (resource.hasSecret && !changed);
-  const canSave = !!clientId.trim() && (changed || !!clientSecret.trim()) && (!secretRequired || hasSecret) && busy === null;
+  const canSave = !!clientId.trim() && (changed || !!clientSecret.trim()) && (!requireSecret || hasSecret) && busy === null;
   return (
     <form
       noValidate
@@ -100,7 +100,7 @@ function AppCredentialsForm({ resource, busy, saved, secretRequired, onSaveApp }
       <FormRow
         id={`int-oauth-secret-${resource.id}`}
         label="Client Secret"
-        help={resource.hasSecret ? t("已保存，留空则不变。") : secretRequired ? t("平台给的 Client Secret，与 Client ID 在同一个页面。") : t("平台给了 Client Secret 就填上；平台说明不需要（公开客户端）时可以留空。")}
+        help={resource.hasSecret ? t("已保存，留空则不变。") : requireSecret ? t("平台给的 Client Secret，与 Client ID 在同一个页面。") : t("平台给了 Client Secret 就填上；平台说明不需要（公开客户端）时可以留空。")}
       >
         {(a11y) => <Input {...a11y} type="password" autoComplete="new-password" value={clientSecret} onChange={(e) => setClientSecret(e.target.value)} />}
       </FormRow>
@@ -212,7 +212,7 @@ function ClientCredentialsSteps({ resource, connection, owner, busy, onSaveApp, 
   return (
     <ol className="m-0 flex list-none flex-col gap-2 p-0" aria-label={t("OAuth 设置步骤")}>
       {shop && <ShopStep resource={resource} canEdit={canEdit} onChanged={onChanged} />}
-      <Step n={1 + k} title={t("在平台创建应用")} done={steps.app} active={!needShop && steps.current === "app"}>
+      <Step n={1 + k} title={t("在平台创建应用")} done={steps.app} active={!needShop && !guide && steps.current === "app"}>
         <p className="m-0 text-caption text-ink-2">
           {guide
             ? t("按上面「在 {platform} 上要做的事」做完，平台会给出 Client ID 和 Client Secret，填到第 {n} 步。不需要回调地址。", { platform: guide.label, n: 2 + k })
@@ -291,7 +291,7 @@ function AuthorizationCodeSteps({
 
   return (
     <ol className="m-0 flex list-none flex-col gap-2 p-0" aria-label={t("OAuth 设置步骤")}>
-      <Step n={1} title={t("在平台创建 OAuth 应用")} done={steps.app} active={steps.current === "app"}>
+      <Step n={1} title={t("在平台创建 OAuth 应用")} done={steps.app} active={!guide && steps.current === "app"}>
         <p className="m-0 text-caption text-ink-2">{guide ? t("按上面「在 {platform} 上要做的事」做；要复制的回调地址和权限在下面。完成后把 Client ID 和 Client Secret 填到第 2 步。", { platform: guide.label }) : t("这一步在「{name}」的开发者后台完成（通常要平台管理员）：新建一个应用，把下面的「回调地址」原样粘贴进去，勾选下面列出的权限。完成后平台会给出 Client ID 和 Client Secret，填到第 2 步。", { name: resource.name })}</p>
         {docs && (
           <a href={docs} target="_blank" rel="noopener noreferrer" className="relative hit-area inline-flex w-fit items-center gap-0.5 text-caption text-accent-ink underline underline-offset-4">
@@ -305,7 +305,7 @@ function AuthorizationCodeSteps({
 
       <Step n={2} title={t("填写 Client ID 与 Client Secret")} done={steps.credentials} active={steps.current === "app" || steps.current === "credentials"}>
         {owner ? (
-          <AppCredentialsForm resource={resource} busy={busy} saved={steps.credentials} secretRequired={false} onSaveApp={onSaveApp} />
+          <AppCredentialsForm resource={resource} busy={busy} saved={steps.credentials} secretRequired={false} requireSecret={!!guide} onSaveApp={onSaveApp} />
         ) : steps.credentials ? (
           <p className="m-0 text-caption text-ink-3">{t("工作空间所有者已经完成这一步。")}</p>
         ) : (

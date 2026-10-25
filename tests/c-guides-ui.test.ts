@@ -99,3 +99,11 @@ test("平台步骤：开头写需要什么、大约多久（设计复核 I5）�
   assert.ok(g.findIndex((s) => /「授权」/.test(s)) < g.findIndex((s) => /developer token/.test(s)));
   assert.match(platformGuide("google_ads")!.needs!, /经理账号/);
 });
+
+test("Google 内置模板的 OAuth 步骤：同一时间只高亮一个当前步骤（设计复核 I2）；Client Secret 必填，不说「可以留空」（I6）", () => {
+  const props = { resource: res(standardIntegration("google_ads")), connection: { connected: false, scope: "workspace", setupRequired: true }, redirectUri: "https://k/cb", owner: true, busy: null, onSaveApp: async () => true, onAuthorize() {}, onDisconnect() {}, onRequestSetup() {}, canEdit: true };
+  const html = renderToStaticMarkup(h(OAuthSetupSteps, props as never));
+  assert.equal((html.match(/border-accent-ink bg-surface/g) ?? []).length, 1, "只有一个当前步骤");
+  assert.doesNotMatch(html, /可以留空/);
+  assert.match(html, /与 Client ID 在同一个页面/);
+});

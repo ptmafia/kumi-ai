@@ -145,7 +145,7 @@ export function validateDef(def: OntologyDef, opts: ValidateOptions): Issue[] {
     if (t.origin === "native" && (t.sources?.length ?? 0) > 0) add("native_sources", `${p0}.sources`, msg("团队维护的类型「{type}」不能有来源绑定"), { type: t.name });
     if (t.origin === "source") {
       if (!t.sources?.length && layer === "core") add("source_required", `${p0}.sources`, msg("来自集成的类型「{type}」至少要有一个来源"), { type: t.name });
-      if (t.storage === "stored") add("stored_unavailable", `${p0}.storage`, msg("同步与存储同意还没开放，这个类型先按实时查询"));
+      if (t.storage === "stored") add("stored_unavailable", `${p0}.storage`, msg("来源类型保持实时查询；要存进 Kumi 时在对话里确认同步就行，不用改定义"));
     }
     if (t.origin === "native")
       for (const p of t.properties)

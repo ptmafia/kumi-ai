@@ -172,16 +172,17 @@ test("混合币种：Google 账户是 JPY → 按币种分行、不出跨币种�
   }
 });
 
-test("自有口径 roas 暂不可算（要先同步存储），附原因与平台口径对照；跨类型的 derived 也暂不可算", async () => {
+test("自有口径 roas 暂不可算（要先同步到 Kumi），附原因与平台口径对照；跨类型的 derived 也暂不可算", async () => {
   await assert.rejects(computeMetric(ctx, rt, { metric: "roas", period: NOV }), (e: any) => {
     assert.equal(e.status, 400);
     assert.equal(e.code, "metric_unavailable");
-    assert.equal(e.message, "「ROAS」暂不可算：要先把数据同步存储下来，这项功能还没开放");
-    assert.equal(e.details.reason, "要先把数据同步存储下来才能算，这项功能还没开放");
+    assert.equal(e.message, "「ROAS」暂不可算：要先把数据同步到 Kumi 才能算");
+    assert.equal(e.details.reason, "要先把数据同步到 Kumi 才能算");
     assert.deepEqual(e.details.counterpart, { name: "platform_roas", title: "ROAS（平台口径）", available: true });
     return true;
   });
-  assert.deepEqual(rt.metrics.get("spend_per_order")!.def.availability, { live: false, reason: "分子和分母在不同的业务对象上，而且两者之间没有直接的关系，对不齐；先建一条关系（例如积分流水 → 会员），或在同一个对象上按人去重计数" }, "发布时就标了暂不可算");
+  // 跨来源的派生（花费 ÷ 订单数）：同步到 Kumi 后能算（S 按需同步）
+  assert.deepEqual(rt.metrics.get("spend_per_order")!.def.availability, { live: false, reason: "要先把数据同步到 Kumi 才能算" }, "发布时就标了暂不可算");
   await assert.rejects(computeMetric(ctx, rt, { metric: "spend_per_order", period: NOV }), (e: any) => e.code === "metric_unavailable");
 });
 

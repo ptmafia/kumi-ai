@@ -64,7 +64,7 @@ test("团队维护的类型：有数据 / 空；还没查到时不下结论", ()
 });
 
 test("指标：暂不可算优先；否则取用到的类型里最差的；都好时写「可以计算」", () => {
-  assert.equal(metricDataStatus(metric("roas"), dtc, null, env(), { live: false, reason: "要先把数据同步存储下来才能算，这项功能还没开放" })!.key, "unavailable");
+  assert.equal(metricDataStatus(metric("roas"), dtc, null, env(), { live: false, reason: "要先把数据同步到 Kumi 才能算" })!.key, "unavailable");
   const ok = metricDataStatus(metric("platform_roas"), dtc, null, env(), { live: true })!;
   assert.equal(ok.key, "live");
   assert.equal(ok.detail, "可以计算");

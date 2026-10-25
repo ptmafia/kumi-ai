@@ -31,7 +31,7 @@ const platformsOf = (types: ObjectTypeDef[]) => [...new Set(types.filter((x) => 
 
 export type DataModeKey = "live" | "stored" | "mixed";
 const MODE: Record<DataModeKey, { label: () => string; hint: () => string }> = {
-  live: { label: () => t("只实时查询"), hint: () => t("同意存储数据之前，来自集成的数据每次实时查询，不保存") },
+  live: { label: () => t("只实时查询"), hint: () => t("来自集成的数据每次实时查询；要历史、归因或跨平台对比时，在对话里确认后同步到 Kumi") },
   stored: { label: () => t("导入到 Kumi"), hint: () => t("上传或新建的数据保存在 Kumi 里，团队一起维护") },
   mixed: { label: () => t("实时查询 + 导入"), hint: () => t("来自集成的数据每次实时查询，不保存；上传或新建的数据保存在 Kumi 里") },
 };

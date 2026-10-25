@@ -25,14 +25,14 @@ export function answerableQuestions(s: BenchmarkStatus | null | undefined): stri
   return s.questions.filter((q) => ok.has(q.id)).map((q) => q.input);
 }
 
-/** 发布确认框里的一行：「基准问题：11 / 12 道能回答（92%）· 另有 1 道同意存储后可答」；没有题时 null */
+/** 发布确认框里的一行：「基准问题：11 / 12 道能回答（92%）· 另有 1 道同步数据后可答」；没有题时 null */
 export function benchmarkLine(s: BenchmarkStatus | null | undefined): { text: string; low: boolean } | null {
   const a = s?.answerability;
   if (!a || a.rate === null) return null;
   const p = { answerable: a.answerable, total: a.total, rate: ratePct(a.rate) };
   // 有题只等平台接入时，分母不算它们：开头写明「已接入的平台上」，和概览「12 道里能回答 4 道」对得上
   const head = a.awaitingPlatform ? t("基准问题：已接入的平台上 {answerable} / {total} 道能回答（{rate}）", p) : t("基准问题：{answerable} / {total} 道能回答（{rate}）", p);
-  const tail = a.excluded ? t(" · 另有 {n} 道同意存储后可答", { n: a.excluded }) : "";
+  const tail = a.excluded ? t(" · 另有 {n} 道同步数据后可答", { n: a.excluded }) : "";
   // 只是平台还没接入的题：不计入分母，写清接入哪个平台后可答（主会话裁定 2026-10-11）
   const platforms = (a.byPlatform ?? []).map((x) => t(" · 另有 {n} 道接入 {platform} 后可答", { n: x.n, platform: x.platform })).join("");
   return { text: head + tail + platforms, low: a.rate < BENCHMARK_GATE };

@@ -24,7 +24,7 @@ export function itemPills(i: ChangeItem, o: { saved?: boolean; autoApplied?: boo
   if (i.classification === "owner")
     out.push(
       i.ownerNeed === "storage"
-        ? { key: "owner", tone: "err", text: t("需要所有者同意存储"), hint: t("同步并保存平台数据还没开放，这个类型先按实时查询") }
+        ? { key: "owner", tone: "err", text: t("需要所有者同意存储"), hint: t("来源类型保持实时查询；要存进 Kumi 时在对话里确认同步就行，不用改定义") }
         : i.ownerNeed === "access"
           ? { key: "owner", tone: "err", text: t("需要所有者修改"), hint: t("能查看个人信息的人只有工作空间所有者能改") }
           : { key: "owner", tone: "err", text: t("需要所有者同意存储"), hint: t("含个人信息：工作空间所有者同意保存后才能发布") },

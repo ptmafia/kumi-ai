@@ -214,7 +214,7 @@ export function findMetric(rt: OntologyRuntime, name: string): RuntimeMetric {
 }
 
 const UNAVAILABLE: Record<string, string> = {
-  [STORAGE_REASON]: msg("「{metric}」暂不可算：要先把数据同步存储下来，这项功能还没开放"),
+  [STORAGE_REASON]: msg("「{metric}」暂不可算：要先把数据同步到 Kumi 才能算"),
   [CROSS_TYPE_REASON]: msg("「{metric}」暂不可算：分子和分母在不同的业务对象上，而且两者之间没有直接的关系，对不齐"),
   [MISSING_MEASURE_REASON]: msg("「{metric}」暂不可算：引用的度量不存在"),
   [UNMAPPED_REASON]: msg("「{metric}」暂不可算：有来源没有映射需要的属性"),

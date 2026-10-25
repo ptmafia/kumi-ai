@@ -122,7 +122,7 @@ test("stored 来源类型、含个人信息的团队维护类型：拒绝（同�
   const base = (await data("core")).draft;
   await put("core", mut(base, (d) => (d.types[0].storage = "stored")));
   let check = await publishCheck(owner, "core");
-  assert.ok(check.problems.some((p) => p.message === "同步与存储同意还没开放，这个类型先按实时查询"), JSON.stringify(check.problems));
+  assert.ok(check.problems.some((p) => p.message === "来源类型保持实时查询；要存进 Kumi 时在对话里确认同步就行，不用改定义"), JSON.stringify(check.problems));
   assert.equal(check.plan.needsOwner, true);
   await put("core", mut(base, (d) => d.types.find((t) => t.name === "marketing_initiative")!.properties.push(prop("owner_email", "email", { pii: "contact" }))));
   check = await publishCheck(owner, "core");

@@ -864,9 +864,7 @@ const dict: Record<string, string> = {
   "「{skill}」需要环境变量 {names}": "\"{skill}\" needs the environment variables {names}",
   "填好后回到对话点「继续」，Kumi 会重新执行这个技能的脚本。": "Once they're set, click \"Continue\" in the conversation and Kumi will run this skill's script again.",
   "填好了，继续": "Done, continue",
-  "你让 Kumi 改成：「{text}」": "You asked Kumi to change it: “{text}”",
   "要怎么改？": "What should change?",
-  "比如：预算改成 300；只暂停花费最高的两个": "e.g. set the budget to 300; only pause the two highest-spend ones",
   "这张不会执行，{name} 按你说的重新准备一张": "This one won't run. {name} will prepare a new one your way",
   "让 {name} 重改": "Ask {name} to redo it",
   "不，改成…": "No, change it to…",
@@ -881,6 +879,12 @@ const dict: Record<string, string> = {
   "不用": "No thanks",
   "没存上：{error}": "Couldn't save: {error}",
   "没撤回：{error}": "Couldn't undo: {error}",
-  "你让 Kumi 改了": "You asked Kumi to change it",
+  "要把这个口径加进团队本体吗？": "Add this definition to the team ontology?",
+  "交给 Kumi 加进本体": "Have Kumi add it",
+  "团队口径要经过本体变更卡：Kumi 准备好后由你确认，回归检查过再发布": "Team definitions go through a change card: Kumi prepares it, you confirm, and it's checked against benchmark questions before publishing",
+  "说说要改哪里，比如：数字改成 3000、只针对前两个、换到下周一": "Say what to change, e.g. make it 3000, only the first two, move it to next Monday",
+  "自己直接改卡上的数，改完点「修改后执行」": "Change the values on the card yourself, then run it with your edits",
+  "你要求修改": "You asked for changes",
+  "你要求改成：「{text}」": "You asked for this change: “{text}”",
 };
 export default dict;

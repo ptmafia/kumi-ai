@@ -1,9 +1,10 @@
 // T 可信与可控走查（设计 docs/superpowers/specs/2026-10-25-t-design.md）：
 // 生产构建 + 随机端口 + 临时数据目录 + KUMI_SKIP_DOTENV=1 + 假 Shopify / Meta + 脚本化假模型；公共本体按「默认口径」发布。
 //   S1 「最近 7 天每天的 ROAS 怎么样？」：来源行标「默认口径」；「怎么算的」最上面一行「认证」+「确认为团队口径」，底下「答对了，存为基准问题」；
-//   S2 「不对，ROAS 要按我们自己的订单金额 ÷ 花费来算」：模型记下纠正 → 回答下面「下次也按这个算？」（存成团队口径 / 存成我的记忆 / 不用）；
+//   S2 「不对，ROAS 要按我们自己的订单金额 ÷ 花费来算」：要新口径 → 回答下面「要把这个口径加进团队本体吗？」（交给 Kumi 加进本体 / 不用）；
+//      「不对，说上周要从周日开始算」：不是指标、记忆能生效 →「下次也按这个算？」（存成我的记忆 主 / 存成团队口径 / 不用）；
 //   S3 「花费超过 2000 的广告活动提醒我」：自动规则确认卡三个选择（拒绝 / 不，改成… / 允许执行）；键盘打开「不，改成…」、Esc 收起焦点回来；
-//       写「改成超过 3000 才提醒」⌘↵ → 步骤行「你让 Kumi 改成：…」，Kumi 重新准备一张新卡；
+//       写「改成超过 3000 才提醒」⌘↵ → 步骤行「你要求修改」，Kumi 重新准备一张新卡；
 //   S4 交互：确认默认口径 → 来源行变「已认证」、认证一行写「你」；存为基准问题 → 已存 · 撤回；存成我的记忆 → 已存 · 撤回；存成团队口径 → 替用户说一句；
 //   中英日、1440 / 390、浅色；减少动态效果；每张截图量几何（不横向滚动、不出正文列、按钮命中区 ≥ 32、文字不被裁）。
 // 用法：npm run build && node --import tsx scripts/trust-control-walkthrough.mjs
@@ -51,6 +52,10 @@ model.setScript("trust-control", (i) => {
   const q = stripReminder(i.lastUser);
   const n = i.toolResults.length;
   if (/^把刚才的纠正存成团队口径/.test(q)) return { text: "好的。我先把「ROAS 按订单金额 ÷ 广告花费算」整理成本体变更，你在变更卡上确认后，会先用基准问题回归，再请你确认发布，发布后全队都按这个算。" };
+  if (/不对，说上周/.test(q)) {
+    if (n === 0) return call("c_gap2", "report_ontology_gap", { kind: "correction", term: "上周", expected: "从周日开始算的自然周" });
+    return { text: "明白了：你说的「上周」是从周日开始的自然周。" };
+  }
   if (/不对，ROAS/.test(q)) {
     if (n === 0) return call("c_gap", "report_ontology_gap", { kind: "correction", term: "ROAS", expected: "按 Shopify 订单金额 ÷ 广告花费算" });
     return { text: "明白了：你们说的 ROAS 是 Shopify 订单金额 ÷ 广告花费，不是平台自报的转化价值。本体里现在只有平台口径的 ROAS，要按你说的算，需要先把这个口径加进本体。" };
@@ -140,6 +145,8 @@ try {
   await say(sidA, "不对，ROAS 要按我们自己的订单金额 ÷ 花费来算");
   const sidA2 = await newSession();
   await say(sidA2, "不对，ROAS 要按我们自己的订单金额 ÷ 花费来算");
+  const sidM = await newSession();
+  await say(sidM, "不对，说上周要从周日开始算");
   const sidR = await newSession();
   const ruleRun = await say(sidR, "花费超过 2000 的广告活动提醒我", (s) => s === "awaiting_approval" || !["queued", "running"].includes(s));
   if ((await runStatus(ruleRun)) !== "awaiting_approval") throw new Error("规则确认卡没出来：" + (await runStatus(ruleRun)) + logs.slice(-1500));
@@ -229,9 +236,9 @@ try {
 
   // ---------------- 先把三种语言、两种宽度的「处理之前」都拍下来（处理后状态会变） ----------------
   const L = {
-    zh: { mark: "默认口径", cert: "认证", confirm: "确认为团队口径", verify: "答对了，存为基准问题", offer: "下次也按这个算？", team: "存成团队口径", mem: "存成我的记忆", revise: "不，改成…", deny: "拒绝", allow: /允许|确认|建/ },
-    en: { mark: "Default definition", cert: "Certification", confirm: "Confirm as team definition", verify: "Correct — save as a benchmark question", offer: "Use this next time too?", team: "Save as team definition", mem: "Save to my memory", revise: "No, change it to…", deny: "Deny", allow: /./ },
-    ja: { mark: "既定の定義", cert: "認定", confirm: "チームの定義として確認", verify: "正しい — ベンチマーク質問に保存", offer: "次回もこの計算にしますか？", team: "チームの定義にする", mem: "自分のメモリに保存", revise: "いいえ、こう変えて…", deny: "拒否", allow: /./ },
+    zh: { mark: "默认口径", cert: "认证", confirm: "认证为团队口径", verify: "答对了，存为基准问题", offer: "下次也按这个算？", team: "存成团队口径", mem: "存成我的记忆", define: "要把这个口径加进团队本体吗？", add: "交给 Kumi 加进本体", revise: "不，改成…", deny: "拒绝", allow: /允许|确认|建/ },
+    en: { mark: "Default definition", cert: "Certification", confirm: "Certify as team definition", verify: "Answer is right — save as a benchmark", offer: "Use this next time too?", team: "Save as team definition", mem: "Save to my memory", define: "Add this definition to the team ontology?", add: "Have Kumi add it", revise: "No, change it to…", deny: "Deny", allow: /./ },
+    ja: { mark: "既定の定義", cert: "認定", confirm: "チームの定義として認定", verify: "この回答は正しい：ベンチマーク質問に追加", offer: "次回もこの計算にしますか？", team: "チームの定義にする", mem: "自分のメモリに保存", define: "この定義をチームのオントロジーに追加しますか？", add: "Kumi に追加してもらう", revise: "いいえ、こう変えて…", deny: "拒否", allow: /./ },
   };
   for (const lang of ["zh", "en", "ja"]) {
     await setLang(lang);
@@ -258,9 +265,19 @@ try {
         const bar = page.locator("[data-correction-offer]");
         await bar.waitFor({ timeout: 10000 });
         const text = await bar.innerText();
-        for (const k of [w.offer, w.team, w.mem]) if (!text.includes(k)) throw new Error(`纠正条缺「${k}」：${text}`);
+        // 要新口径：只能加进本体，不给存成记忆（记忆改不了算法）
+        for (const k of [w.define, w.add]) if (!text.includes(k)) throw new Error(`纠正条缺「${k}」：${text}`);
+        if (text.includes(w.mem)) throw new Error("要新口径时不该给「存成我的记忆」");
         await bar.scrollIntoViewIfNeeded();
         await geom(`S2 ${lang} ${width}`);
+        await shot(`S2-要新口径加进本体-${lang}-${width}`);
+        await open(sidM, width);
+        const bar2 = page.locator("[data-correction-offer]");
+        await bar2.waitFor({ timeout: 10000 });
+        const t2 = await bar2.innerText();
+        for (const k of [w.offer, w.mem, w.team]) if (!t2.includes(k)) throw new Error(`纠正条缺「${k}」：${t2}`);
+        await bar2.scrollIntoViewIfNeeded();
+        await geom(`S2b ${lang} ${width}`);
         await shot(`S2-下次也按这个算-${lang}-${width}`);
       });
       await step(`S3 确认卡 ${lang} ${width}`, async () => {
@@ -304,7 +321,7 @@ try {
     await page.keyboard.type("改成超过 3000 才提醒");
     await shot("S3-键盘写好修改意见-1440", ap);
     await page.keyboard.press(process.platform === "darwin" ? "Meta+Enter" : "Control+Enter");
-    await page.getByText("你让 Kumi 改了").first().waitFor({ timeout: 20000 });
+    await page.getByText("你要求修改").first().waitFor({ timeout: 20000 });
     await page.locator("[data-approval]").last().waitFor({ timeout: 20000 });
     await sleep(800);
     const t = await page.locator("[data-approval]").last().innerText();
@@ -344,7 +361,7 @@ try {
   await step("S4 确认默认口径", async () => {
     await open(sidA, 1440);
     await expand();
-    await card().getByRole("button", { name: "确认为团队口径" }).click();
+    await card().getByRole("button", { name: "认证为团队口径" }).click();
     await card().locator('[data-card-certification="certified"]').waitFor({ timeout: 10000 });
     const row = await card().locator("[data-card-certification]").innerText();
     if (!/已认证/.test(row) || !/你/.test(row)) throw new Error("确认后认证一行不对：" + row);
@@ -355,9 +372,12 @@ try {
     // 重开页面：确认前算的卡片不再标「默认口径」（按公共本体现在的状态），「怎么算的」里也不再要人确认
     await open(sidA, 1440);
     await sleep(800);
-    if (await card().locator("[data-trust-mark]").count()) throw new Error("确认后重开页面，旧卡片还标着默认口径");
+    // 确认前算的旧卡片：按确认人显示「已认证」（是自己写「你」）
+    await card().locator('[data-trust-mark="certified"]').waitFor({ timeout: 10000 });
     await expand();
-    if (await card().locator("[data-card-certification]").count()) throw new Error("确认后重开页面，旧卡片的「怎么算的」还写默认口径");
+    const row2 = await card().locator("[data-card-certification]").innerText();
+    if (!/已认证/.test(row2) || !/你/.test(row2)) throw new Error("确认后重开页面，旧卡片的认证一行不对：" + row2);
+    await shot("S4-确认后重开旧卡片也是已认证-1440", card());
     // 新问一次：来源行标「已认证」
     const sid = await newSession();
     await say(sid, "最近 7 天每天的 ROAS 怎么样？");
@@ -366,7 +386,7 @@ try {
       const mark = card().locator("[data-trust-mark]");
       if ((await mark.getAttribute("data-trust-mark")) !== "certified") throw new Error("确认后新算的卡片没标已认证");
       const title = await mark.getAttribute("title");
-      if (!/所有者 · .* 认证为团队口径/.test(title ?? "")) throw new Error("已认证的悬停说明不对：" + title);
+      if (!/你 · .* 认证为团队口径/.test(title ?? "")) throw new Error("已认证的悬停说明不对（自己认证的写「你」）：" + title);
       await expand();
       await card().scrollIntoViewIfNeeded();
       await geom(`S4 已认证 ${width}`);
@@ -395,22 +415,44 @@ try {
   });
 
   await step("S4 存成我的记忆", async () => {
-    await open(sidA, 1440);
-    const bar = page.locator("[data-correction-offer]");
-    await bar.getByRole("button", { name: "存成我的记忆" }).click();
-    await page.locator('[data-correction-offer="saved"]').waitFor({ timeout: 10000 });
-    const mem = await api("GET", "/me/memory");
-    if (!mem.items.some((m) => /ROAS/.test(m.content))) throw new Error("记忆里没有这条：" + JSON.stringify(mem.items.map((m) => m.content)));
-    await page.locator('[data-correction-offer="saved"]').scrollIntoViewIfNeeded();
-    await geom("S4 记忆 1440");
-    await shot("S4-已存进我的记忆-1440");
-    await page.setViewportSize({ width: 390, height: 900 });
-    await sleep(400);
-    await geom("S4 记忆 390");
-    await shot("S4-已存进我的记忆-390");
-    // 刷新后不再问（处理过的记在本机）
-    await open(sidA, 1440);
-    if (await page.locator('[data-correction-offer="idle"]').count()) throw new Error("存过之后刷新又问了一遍");
+    for (const width of [1440, 390]) {
+      await open(sidM, width);
+      const bar = page.locator("[data-correction-offer]");
+      if (width === 1440) {
+        await bar.getByRole("button", { name: "存成我的记忆" }).click();
+        await page.locator('[data-correction-offer="saved"]').waitFor({ timeout: 10000 });
+        const mem = await api("GET", "/me/memory");
+        if (!mem.items.some((m) => /上周/.test(m.content))) throw new Error("记忆里没有这条：" + JSON.stringify(mem.items.map((m) => m.content)));
+        const saved = page.locator('[data-correction-offer="saved"]');
+        await saved.scrollIntoViewIfNeeded();
+        await geom("S4 记忆 1440");
+        await shot("S4-已存进我的记忆-1440");
+        await page.setViewportSize({ width: 390, height: 900 });
+        await sleep(400);
+        await saved.scrollIntoViewIfNeeded();
+        await sleep(300);
+        await geom("S4 记忆 390");
+        await shot("S4-已存进我的记忆-390");
+      } else if (await page.locator('[data-correction-offer="idle"]').count()) throw new Error("存过之后刷新又问了一遍");
+    }
+  });
+
+  await step("S3 直接改与焦点", async () => {
+    for (const width of [1440, 390]) {
+      await open(sidR, width);
+      const ap = page.locator("[data-approval]").last();
+      await ap.getByRole("button", { name: "直接改" }).click();
+      await sleep(300);
+      if (await ap.locator("[data-approval-revise]").count()) throw new Error("直接改的时候还出「不，改成…」");
+      await geom(`S3 直接改 ${width}`);
+      await shot(`S3-直接改展开-${width}`, ap);
+      await ap.getByRole("button", { name: "收起修改" }).click();
+      await ap.locator("[data-approval-revise]").focus();
+      await page.keyboard.press("Shift+Tab");
+      await page.keyboard.press("Tab");
+      await sleep(200);
+      await shot(`S3-键盘焦点在不改成-${width}`, ap);
+    }
   });
 
   await step("S4 存成团队口径", async () => {

@@ -8,7 +8,7 @@
  * 同一会话里同一个叫法只出一次（前面某一轮出过就不再出）；处理过的记在本机（重开会话也不再出）。
  */
 import { useEffect, useState } from "react";
-import { BookmarkCheck, BookmarkPlus } from "lucide-react";
+import { BookPlus, BookmarkCheck, Repeat2 } from "lucide-react";
 import { del, post } from "@/api";
 import { go } from "@/app/useRoute";
 import { Spinner } from "@/components/ui/spinner";
@@ -18,8 +18,12 @@ import { readStorage, writeStorage } from "@/lib/storage";
 import { normalizeText } from "../../../shared/ontology/normalize-text.ts";
 import type { Turn } from "./types";
 
-export type CorrectionOffer = { term: string; expected: string; canTeam: boolean; canMemory: boolean };
-type Details = { kind?: unknown; term?: unknown; expected?: unknown; canTeam?: unknown; canMemory?: unknown };
+/**
+ * mode：choose = 这次已按现有的某种口径 / 说法回答，记忆能让下次也这样（问「下次也按这个算？」）；
+ * define = 要新口径，记忆改不了算法，只能加进团队本体（问「把这个口径加进团队本体？」，只有能编辑本体的人看得到）
+ */
+export type CorrectionOffer = { term: string; expected: string; canTeam: boolean; canMemory: boolean; mode: "choose" | "define" };
+type Details = { kind?: unknown; term?: unknown; expected?: unknown; canTeam?: unknown; canMemory?: unknown; mode?: unknown };
 
 /** 一轮里的纠正（report_ontology_gap 的 details），后面的为准 */
 function correctionsOf(turn: Turn): CorrectionOffer[] {
@@ -29,7 +33,8 @@ function correctionsOf(turn: Turn): CorrectionOffer[] {
     for (const s of i.steps) {
       const d = s.details as Details | undefined;
       if (s.toolName !== "report_ontology_gap" || d?.kind !== "correction" || typeof d.term !== "string" || typeof d.expected !== "string" || !d.term.trim() || !d.expected.trim()) continue;
-      out.push({ term: d.term.trim(), expected: d.expected.trim(), canTeam: d.canTeam === true, canMemory: d.canMemory === true });
+      const mode = d.mode === "define" ? "define" : "choose";
+      out.push({ term: d.term.trim(), expected: d.expected.trim(), canTeam: d.canTeam === true, canMemory: mode === "choose" && d.canMemory === true, mode });
     }
   }
   return out;
@@ -39,6 +44,7 @@ function correctionsOf(turn: Turn): CorrectionOffer[] {
 export function correctionOffer(turns: readonly Turn[], index: number): CorrectionOffer | null {
   const offer = correctionsOf(turns[index]!).at(-1);
   if (!offer || (!offer.canTeam && !offer.canMemory)) return null;
+  if (offer.mode === "define" && !offer.canTeam) return null;
   const key = normalizeText(offer.term);
   if (turns.slice(0, index).some((x) => correctionsOf(x).some((c) => normalizeText(c.term) === key))) return null;
   return offer;
@@ -72,30 +78,35 @@ export function CorrectionBarView({ offer, state, onTeam, onMemory, onDismiss, o
       </div>
     );
   const busy = state.kind === "busy";
+  const define = offer.mode === "define";
+  // 主按钮：能马上生效的那一个（记忆马上对你生效；要新口径时只有「加进本体」）
+  const memoryPrimary = !define && offer.canMemory;
+  const Icon = define ? BookPlus : Repeat2;
   return (
-    <div data-correction-offer="idle" className="flex min-w-0 flex-col gap-1.5 rounded-lg border border-border-soft bg-surface px-3 py-2">
+    <div data-correction-offer="idle" data-correction-mode={offer.mode} className="flex min-w-0 flex-col gap-1.5 rounded-lg border border-border-soft bg-surface px-3 py-2">
       <div className="flex min-w-0 items-start gap-2">
-        <BookmarkPlus aria-hidden className="mt-0.5 size-4 shrink-0 text-ink-3" />
+        <Icon aria-hidden className="mt-0.5 size-4 shrink-0 text-ink-3" />
         <p className="m-0 min-w-0 flex-1 text-ui break-words text-ink-2">
-          <span className="font-medium text-ink">{t("下次也按这个算？")}</span> <span data-user-content>{correctionMemoryText(offer.term, offer.expected)}</span>
+          <span className="font-medium text-ink">{define ? t("要把这个口径加进团队本体吗？") : t("下次也按这个算？")}</span> <span data-user-content>{correctionMemoryText(offer.term, offer.expected)}</span>
         </p>
       </div>
       <div className="flex flex-wrap items-center gap-1.5 pl-6">
-        {offer.canTeam && (
-          <button type="button" disabled={busy} onClick={onTeam} data-correction-team className={cn(CHIP, "border-transparent bg-ink text-ink-inverse hover:bg-ink/90")}>
-            {t("存成团队口径")}
+        {offer.canMemory && !define && (
+          <button type="button" disabled={busy} onClick={onMemory} data-correction-memory className={cn(CHIP, memoryPrimary ? "border-transparent bg-ink text-ink-inverse hover:bg-ink/90" : "border-border-strong bg-surface text-ink-2 hover:bg-hover")}>
+            {busy && <Spinner label={t("处理中…")} />}
+            {t("存成我的记忆")}
           </button>
         )}
-        {offer.canMemory && (
-          <button type="button" disabled={busy} onClick={onMemory} data-correction-memory className={cn(CHIP, "border-border-strong bg-surface text-ink-2 hover:bg-hover")}>
-            {busy && <Spinner aria-hidden />}
-            {t("存成我的记忆")}
+        {offer.canTeam && (
+          <button type="button" disabled={busy} onClick={onTeam} data-correction-team className={cn(CHIP, memoryPrimary ? "border-border-strong bg-surface text-ink-2 hover:bg-hover" : "border-transparent bg-ink text-ink-inverse hover:bg-ink/90")}>
+            {define ? t("交给 Kumi 加进本体") : t("存成团队口径")}
           </button>
         )}
         <button type="button" disabled={busy} onClick={onDismiss} data-correction-dismiss className="relative hit-area rounded-xs px-1 text-caption text-ink-3 outline-none hover:text-ink hover:underline focus-visible:shadow-focus">
           {t("不用")}
         </button>
       </div>
+      {offer.canTeam && <p className="m-0 pl-6 text-caption text-ink-3">{t("团队口径要经过本体变更卡：Kumi 准备好后由你确认，回归检查过再发布")}</p>}
       {state.kind === "error" && (
         <p role="alert" className="m-0 pl-6 text-caption text-err-fg">
           {state.message}

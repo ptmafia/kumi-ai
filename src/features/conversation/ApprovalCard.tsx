@@ -74,7 +74,7 @@ export function ReviseBox({ answerer, text, busy, onText, onCancel, onSubmit }: 
   const ready = !!text.trim() && !busy;
   return (
     // 和按钮行一样贴在卡片底部（卡片比屏幕高时，写的地方和「让 Kumi 重改」始终看得到）
-    <div data-approval-revise-box data-sticky-actions className="sticky bottom-0 -mx-4 -mb-3 flex flex-col gap-1.5 rounded-b-lg bg-warn-surface px-4 pt-2 pb-3">
+    <div data-approval-revise-box data-sticky-actions className="sticky bottom-0 -mx-4 -mb-3 flex flex-col gap-1.5 rounded-b-lg border-t border-warn-border bg-warn-surface px-4 pt-2 pb-3">
       <label htmlFor={id} className="text-ui font-medium text-ink">
         {t("要怎么改？")}
       </label>
@@ -84,7 +84,7 @@ export function ReviseBox({ answerer, text, busy, onText, onCancel, onSubmit }: 
         maxLength={500}
         value={text}
         autoFocus
-        placeholder={t("比如：预算改成 300；只暂停花费最高的两个")}
+        placeholder={t("说说要改哪里，比如：数字改成 3000、只针对前两个、换到下周一")}
         onChange={(e) => onText(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === "Escape") {
@@ -384,12 +384,12 @@ export function ApprovalCard({
             </Button>
           )}
           {/* 卡片窄（手机、预览分栏旁）：勾选与说明一行，按钮另起一行靠右（UX 审查 #21）；卡片宽时同一行。按卡片宽度（容器查询），不按窗口 */}
-          {!revising && <div data-approval-bar data-sticky-actions className="sticky bottom-0 -mx-4 -mb-3 flex flex-col gap-2 rounded-b-lg bg-warn-surface px-4 pt-2 pb-3 @[36rem]/approval:flex-row @[36rem]/approval:flex-wrap @[36rem]/approval:items-center">
+          {!revising && <div data-approval-bar data-sticky-actions className="sticky bottom-0 -mx-4 -mb-3 flex flex-col gap-2 rounded-b-lg border-t border-warn-border bg-warn-surface px-4 pt-2 pb-3 @[36rem]/approval:flex-row @[36rem]/approval:flex-wrap @[36rem]/approval:items-center">
             <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 @[36rem]/approval:flex-1">
               {canModify && (
-                <Button variant="ghost" size="sm" aria-pressed={editing} onClick={() => setEditing(!editing)}>
+                <Button variant="ghost" size="sm" aria-pressed={editing} onClick={() => setEditing(!editing)} title={t("自己直接改卡上的数，改完点「修改后执行」")}>
                   <Pencil />
-                  {editing ? t("收起修改") : t("approval::修改")}
+                  {editing ? t("收起修改") : t("approval::直接改")}
                 </Button>
               )}
               {changed && (

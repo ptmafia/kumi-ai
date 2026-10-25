@@ -36,7 +36,7 @@ test("换了按钮区的确认页（外部 AI 的写操作）：照旧有「附�
 test("ReviseBox：标签「要怎么改？」、占位举例、说明这张不执行；没写字时「让 Kumi 重改」禁用", () => {
   const html = renderToStaticMarkup(h(ReviseBox, { answerer: "Kumi", text: "", busy: false, onText: () => {}, onCancel: () => {}, onSubmit: () => {} }));
   assert.match(html, /要怎么改？/);
-  assert.match(html, /placeholder="比如：预算改成 300；只暂停花费最高的两个"/);
+  assert.match(html, /placeholder="说说要改哪里，比如：数字改成 3000、只针对前两个、换到下周一"/);
   assert.match(html, /这张不会执行，Kumi 按你说的重新准备一张/);
   assert.match(html, /<button[^>]*disabled=""[^>]*>(?:<[^>]+>)*让 Kumi 重改/);
   const filled = renderToStaticMarkup(h(ReviseBox, { answerer: "Kumi", text: "改成 300", busy: false, onText: () => {}, onCancel: () => {}, onSubmit: () => {} }));

@@ -206,6 +206,7 @@ export async function addOwnMemory(ctx: Context, content: string, sessionId: str
   if (!(await memoryActive(o)).memory) fail(409, "你的个人记忆关着：先在个性化里打开");
   const own = sessionId ? await repo(Sessions).findOne({ where: { id: sessionId, workspaceId: ctx.workspaceId, createdBy: ctx.userId }, select: { id: true } }) : null;
   const r = await writeMemory(o, { content, category: "preference", sourceSessionId: own ? sessionId : null, origin: "user", confidence: 100 }, at);
+  if (!r.ok && r.reason === "too_long") fail(400, "这条太长了，记忆每条最多 {n} 字", { n: MEMORY_CONTENT_MAX }, { code: r.reason });
   if (!r.ok) fail(400, "这条不适合记成记忆（比如含密钥、个人信息或只用一次的数字）", undefined, { code: r.reason });
   return { id: (r as { id: string }).id, action: (r as { action: "created" | "updated" }).action };
 }

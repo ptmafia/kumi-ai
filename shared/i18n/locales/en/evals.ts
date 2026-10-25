@@ -408,6 +408,6 @@ const dict: Record<string, string> = {
   "更多评估方式": "More ways to evaluate",
   "用评估集评估…": "Evaluate with an eval set…",
   "点「评估最近的记录」，或在「质量概览」里开启自动评估。": "Click \"Evaluate recent records\", or turn on automatic evaluation in \"Quality overview\".",
-  "团队确认过": "Team-verified",
+  "答案已核对": "Answer verified",
 };
 export default dict;

@@ -136,7 +136,7 @@ const OutcomeContext = createContext<ReadonlyMap<string, FailureOutcome>>(new Ma
 type ShownOutcome = FailureOutcome | "declined" | "expired" | "revised";
 const OUTCOME_TEXT: Record<ShownOutcome, () => string> = {
   declined: () => t("你拒绝了"),
-  revised: () => t("你让 Kumi 改了"),
+  revised: () => t("你要求修改"),
   expired: () => t("确认过期，没有执行"),
   retried: () => t("没成功，已重试"),
   worked_around: () => t("没成功，换了做法"),
@@ -166,7 +166,7 @@ function StatusText({ status, current, outcome, durationMs, total, queued }: { s
 /** 这一步的显示状态：中途失败（不是 final）的一步按完成显示，右侧写它后来怎样了 */
 function shownStatus(step: Step, outcomes: ReadonlyMap<string, FailureOutcome>): { status: StepStatus; outcome?: ShownOutcome } {
   if (step.status !== "error") return { status: step.status };
-  // 「不，改成…」：不管后面有没有重新准备，这一行都写「你让 Kumi 改了」（不是「没成功，换了做法」）
+  // 「不，改成…」：不管后面有没有重新准备，这一行都写「你要求修改」（不是「没成功，换了做法」）
   if (isRevisedStep(step)) return { status: "done", outcome: "revised" };
   const outcome = outcomes.get(step.id) ?? "final";
   // 没有执行（人拒绝 / 确认过期）：中性，不按失败画

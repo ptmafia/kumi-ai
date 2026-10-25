@@ -1,5 +1,5 @@
 // 确认卡「不，改成…」（T 可信与可控，设计 §4）：拒绝并把修改意见交回给模型——工具结果以「用户拒绝了本次工具调用，并要求改成」开头，
-// 写明这一步没有执行、按用户说的改好后重新调用；落库（reason + answer 标记），跨实例轮询也认得；步骤行写「你让 Kumi 改成：…」。
+// 写明这一步没有执行、按用户说的改好后重新调用；落库（reason + answer 标记），跨实例轮询也认得；步骤行写「你要求改成：…」。
 import { BACKGROUND_CONTEXT } from "../server/engine/agent-types.ts";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
@@ -134,11 +134,11 @@ test("跨实例：别处写了「改成」的拒绝，本进程轮询到时同�
   }
 });
 
-test("步骤行：「改成」认成拒绝（不算失败），写「你让 Kumi 改成：…」；原话里有「」也取得全", () => {
+test("步骤行：「改成」认成拒绝（不算失败），写「你要求改成：…」；原话里有「」也取得全", () => {
   const f = toolFailure(reviseReason("把「双 11」换成「618」"));
   assert.equal(f.kind, "denied");
   assert.equal((f as { revise?: string }).revise, "把「双 11」换成「618」");
-  assert.deepEqual(toolFailureView(f), { key: "你让 Kumi 改成：「{text}」", params: { text: "把「双 11」换成「618」" } });
+  assert.deepEqual(toolFailureView(f), { key: "你要求改成：「{text}」", params: { text: "把「双 11」换成「618」" } });
   assert.deepEqual(toolFailureView(toolFailure("用户拒绝了本次工具调用（用户在确认卡上没有确认）")), { key: "你拒绝了这一步" });
 });
 

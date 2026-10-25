@@ -8,7 +8,7 @@ import { metricSourceLabel } from "../../../shared/ontology/labels.ts";
 import { msg, translate, type Locale } from "../../../shared/i18n/index.ts";
 import { locale } from "@/lib/i18n";
 import { certificationText, incompleteText } from "./explain";
-import { basisConfirmed } from "./basisState";
+import { basisConfirmed, basisStatusNow } from "./basisState";
 
 /** 出处标「平台口径」 */
 const PLATFORM_TAG = msg("平台口径");
@@ -35,12 +35,24 @@ export function sourceLabel(s: CardSourceInfo, loc: Locale = locale()): string {
  * title 是悬停与读屏的那句话。
  */
 export function trustMark(s: CardSourceInfo, loc: Locale = locale()): { kind: "certified" | "default"; label: string; title: string } | null {
-  const m = s.metric;
+  const m = effectiveCertification(s.metric);
   if (!m) return null;
-  const effective = m.defaultBasis && basisConfirmed() ? { ...m, defaultBasis: undefined } : m;
-  const title = certificationText(effective, loc);
+  const title = certificationText(m, loc);
   if (!title) return null;
-  return effective.certified ? { kind: "certified", label: translate(loc, msg("已认证")), title } : { kind: "default", label: translate(loc, msg("默认口径")), title };
+  return m.certified ? { kind: "certified", label: translate(loc, msg("已认证")), title } : { kind: "default", label: translate(loc, msg("默认口径")), title };
+}
+
+/**
+ * 按现在的状态看这个出处的认证：算的时候还是默认口径、之后确认过了——按确认人、确认时间算已认证
+ * （不知道是谁确认的时候不再标默认口径，也不标已认证）。认证人是当前用户时写「你」（certificationText 按 id 认）。
+ */
+export function effectiveCertification(m: CardSourceInfo["metric"]): CardSourceInfo["metric"] | null {
+  if (!m) return null;
+  if (!m.defaultBasis || m.certified) return m;
+  const st = basisStatusNow();
+  if (st?.state === "confirmed" && st.confirmed) return { ...m, defaultBasis: undefined, certified: st.confirmed };
+  if (basisConfirmed() || st?.state === "confirmed") return { ...m, defaultBasis: undefined };
+  return m;
 }
 
 /** 「来源：」里同一个出处只写一次（同一指标算了几次，按显示的文字去重，留第一个；走查 9） */

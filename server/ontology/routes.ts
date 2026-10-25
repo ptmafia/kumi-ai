@@ -83,6 +83,12 @@ export async function handleOntologyApi(req: IncomingMessage, res: ServerRespons
     h.send(res, await answerFirst(ctx, locale, { ensure: true, picks: b.picks ?? {} }));
     return true;
   }
+  // 默认口径的现状（T 可信与可控：卡片上的认证标记、「怎么算的」里的「认证为团队口径」）
+  if (parts[1] === "basis" && parts.length === 2 && method === "GET") {
+    const { basisStatus } = await import("./certification.ts");
+    h.send(res, await basisStatus(ctx));
+    return true;
+  }
   if (parts[1] === "answer-first" && parts[2] === "confirm" && parts.length === 3 && method === "POST") {
     requireInteractive(ctx);
     const { confirmDefaultBasis } = await import("./default-core.ts");

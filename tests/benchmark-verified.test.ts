@@ -115,9 +115,9 @@ test("compareLine：摘要写其中几道是团队确认答对的真实问题", 
     draftHash: "h", baseV: 1, caseIds: [], runs: null, status: "done", startAt: 0, startedAt: 0, finishedAt: 1,
     result: { better: cases.filter((c) => c.outcome === "better").length, worse: 0, same: cases.filter((c) => c.outcome === "same").length, hard: 0, skipped: 0, cases: cases.map((c, i) => ({ caseId: String(i), input: "q", outcome: c.outcome, reason: { message: "" }, ...(c.verified ? { verified: true as const } : {}) })) },
   });
-  assert.equal(compareLine(rec([{ outcome: "better", verified: true }, { outcome: "same", verified: true }, { outcome: "same" }]), "zh"), "前后对比：1 道变好 · 0 道退步 · 没有严重退步（含 2 道团队确认答对的真实问题）");
+  assert.equal(compareLine(rec([{ outcome: "better", verified: true }, { outcome: "same", verified: true }, { outcome: "same" }]), "zh"), "前后对比：1 道变好 · 0 道退步 · 没有严重退步（含 2 道答案核对过的真实问题）");
   assert.equal(compareLine(rec([{ outcome: "better" }]), "zh"), "前后对比：1 道变好 · 0 道退步 · 没有严重退步");
-  assert.match(compareLine(rec([{ outcome: "better", verified: true }]), "en"), /team-verified/);
+  assert.match(compareLine(rec([{ outcome: "better", verified: true }]), "en"), /verified answers/);
 });
 
 // ---------------------------------------------------------------- 界面
@@ -133,18 +133,26 @@ test("verifyTarget：第一套本体、去掉场景前缀、去重；没有本�
 });
 
 test("VerifyRowView：按钮 + 说明；存好后可撤回；满了写清楚", () => {
-  const idle = renderToStaticMarkup(h(VerifyRowView, { state: { kind: "idle" }, onVerify: () => {}, onUndo: () => {} }));
+  const idle = renderToStaticMarkup(h(VerifyRowView, { question: "上周 ROAS 多少", state: { kind: "idle" }, onVerify: () => {}, onUndo: () => {} }));
   assert.match(idle, /答对了，存为基准问题/);
-  assert.match(idle, /以后改口径，会先拿这道题检查答案变没变/);
-  const saved = renderToStaticMarkup(h(VerifyRowView, { state: { kind: "saved", caseId: "c1", added: true }, onVerify: () => {}, onUndo: () => {} }));
+  assert.match(idle, /存的题目是「上周 ROAS 多少」；以后改口径，会先拿它检查答案变没变/);
+  const saved = renderToStaticMarkup(h(VerifyRowView, { question: "上周 ROAS 多少", state: { kind: "saved", caseId: "c1", added: true }, onVerify: () => {}, onUndo: () => {} }));
   assert.match(saved, /已存为基准问题/);
   assert.match(saved, />撤回</);
-  assert.match(renderToStaticMarkup(h(VerifyRowView, { state: { kind: "full" }, onVerify: () => {}, onUndo: () => {} })), /基准问题满 30 道了/);
+  assert.match(renderToStaticMarkup(h(VerifyRowView, { question: "上周 ROAS 多少", state: { kind: "full" }, onVerify: () => {}, onUndo: () => {} })), /基准问题满 30 道了/);
 });
 
 test("CompareLine：团队确认过的题在逐题列表里标出来", () => {
   const view = { needed: true, fresh: true, status: "done" as const, line: "前后对比：…", bad: false, etaMinutes: null, cases: [{ caseId: "1", input: "上周 ROAS", outcome: "same" as const, reason: "", verified: true as const }, { caseId: "2", input: "昨天花费", outcome: "same" as const, reason: "" }] };
   const html = renderToStaticMarkup(h(CompareLine, { view, defaultOpen: true }));
   assert.equal([...html.matchAll(/data-ontology-compare-verified/g)].length, 1);
-  assert.match(html, /团队确认过/);
+  assert.match(html, /答案已核对/);
+});
+
+test("复核 I5：Kumi 替用户发的话（不，改成… / 存成团队口径 / 按这个重算）不给存成基准题", async () => {
+  const { isGeneratedAsk } = await import("../src/features/cards/ExplainPanel.tsx");
+  assert.equal(isGeneratedAsk("不，改成：改成 3000"), true);
+  assert.equal(isGeneratedAsk("把刚才的纠正存成团队口径：「ROAS」——按订单金额算"), true);
+  assert.equal(isGeneratedAsk("把时间范围换成「最近 30 天」，按这个重算"), true);
+  assert.equal(isGeneratedAsk("上周 Meta 的 ROAS 多少？"), false);
 });

@@ -111,14 +111,18 @@ const reportGapParams = Type.Object({
   expected: Type.Optional(Type.String({ maxLength: 400, description: "correction 时写用户期望的意思（一句话），例如「还要算上预热期」" })),
 });
 /** 纠正的 details（只给界面）：能改团队口径 = 发起人能编辑这套本体；记忆开着 = 能存成个人记忆 */
-async function correctionDetails(tc: ToolContext, ontologyId: string, term: string, expected: string) {
+async function correctionDetails(tc: ToolContext, rt: OntologyRuntime, ontologyId: string, term: string, expected: string) {
   const user = asUser(tc.ctx);
   if (!user.userId) return null;
   const { getOntology } = await import("./defs.ts");
   const { memoryActive } = await import("../memory/store.ts");
   const canTeam = await getOntology(user, ontologyId, { need: "edit" }).then(() => true, () => false);
-  const canMemory = (await memoryActive({ workspaceId: user.workspaceId, userId: user.userId }).catch(() => ({ memory: false }))).memory;
-  return { kind: "correction" as const, v: 1 as const, term: term.trim(), expected: expected.trim(), ontologyId, canTeam, canMemory };
+  // 存成个人记忆要真的能改变下次的算法才给（记忆只能在现有口径里选；要新口径只能改本体）
+  const { memoryCanApply } = await import("./basis.ts");
+  const applies = memoryCanApply(rt, term.trim(), expected.trim());
+  const canMemory = applies && (await memoryActive({ workspaceId: user.workspaceId, userId: user.userId }).catch(() => ({ memory: false }))).memory;
+  // choose：这次已按现有的某种口径 / 说法算，问「下次也按这个算？」；define：要新口径，只能加进本体
+  return { kind: "correction" as const, v: 1 as const, term: term.trim(), expected: expected.trim(), ontologyId, canTeam, canMemory, mode: applies ? ("choose" as const) : ("define" as const) };
 }
 
 /** partial 时最多给几个候选让用户选（ask_user） */
@@ -1819,7 +1823,7 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
         const result = kit.textResult({ recorded: true, note: REPORT_GAP_NOTE });
         // 纠正即沉淀（T 可信与可控，设计 §2）：只给界面的 details——回答下面问一句「下次也按这个算？」，按发起人的权限出「存成团队口径 / 存成我的记忆」
         if (params.kind !== "correction" || !ontologyId || !params.expected?.trim()) return result;
-        const details = await correctionDetails(toolContext, ontologyId, params.term, params.expected).catch(() => null);
+        const details = await correctionDetails(toolContext, r, ontologyId, params.term, params.expected).catch(() => null);
         return details ? ({ ...result, details } as unknown as typeof result) : result;
       },
     } as KumiTool<ToolContext, typeof reportGapParams, Record<string, never>> as never);

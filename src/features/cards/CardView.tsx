@@ -304,17 +304,17 @@ export function CardView({ details, onAction, onSave, saved, onRequestReview, qu
 }
 
 /**
- * 来源行指标后面的认证标记（T 可信与可控，设计 §1.2）：已认证是绿色勾 +「已认证」，默认口径是虚线圈 +「默认口径」；
- * 和前面可点的出处分开（不带下划线），悬停与读屏是那句完整的话（谁、何时认证 / 还没确认）。
+ * 来源行每个指标前面的认证标记（T 可信与可控，设计 §1.2）：小胶囊，和后面「平台口径 · 实时」那串字分开——
+ * 已认证：绿底 + 勾 +「已认证」；默认口径：暖色虚线框 + 虚线圈 +「默认口径」。悬停与读屏是完整的一句（谁、何时认证 / 还没确认）。
+ * 第一次出现时查一次默认口径的现状（确认前算的卡片也按确认人显示已认证、认证人是自己时写「你」）。
  */
 export function TrustMarkView({ source }: { source: CardSourceInfo }) {
   useBasisConfirmed();
   const mark = trustMark(source);
-  // 标着「默认口径」：查一次公共本体现在的状态，已经确认过就不再标（确认前算的卡片数不变，只是口径状态变了）
-  const isDefault = mark?.kind === "default";
+  const has = !!source.metric && (!!source.metric.defaultBasis || !!source.metric.certified);
   useEffect(() => {
-    if (isDefault) void checkBasisOnce();
-  }, [isDefault]);
+    if (has) void checkBasisOnce();
+  }, [has]);
   if (!mark) return null;
   const Icon = mark.kind === "certified" ? BadgeCheck : CircleDashed;
   return (
@@ -322,11 +322,11 @@ export function TrustMarkView({ source }: { source: CardSourceInfo }) {
       data-trust-mark={mark.kind}
       title={mark.title}
       className={cn(
-        "ml-1.5 inline-flex items-center gap-0.5 align-[-0.125em] whitespace-nowrap",
-        mark.kind === "certified" ? "font-medium text-ok-fg" : "text-ink-3",
+        "mr-1 inline-flex items-center gap-0.5 rounded-full px-1.5 align-[0.05em] text-micro leading-5 font-medium whitespace-nowrap",
+        mark.kind === "certified" ? "bg-ok-bg text-ok-fg" : "border border-dashed border-warn-border bg-warn-surface text-warn-fg",
       )}
     >
-      <Icon aria-hidden className="size-3.5 shrink-0" />
+      <Icon aria-hidden className="size-3 shrink-0" />
       {mark.label}
       <span className="sr-only"> · {mark.title}</span>
     </span>
@@ -360,6 +360,7 @@ function Sources({ sources, onOpen, explain }: { sources: CardSourceInfo[]; onOp
           return (
             <span key={s.stepId}>
               {i > 0 && sep}
+              <TrustMarkView source={s} />
               {open ? (
                 <button type="button" title={hint} onClick={open} data-card-source={target ? "metric" : "step"} className={cn("relative hit-area rounded-xs text-left underline decoration-border-strong underline-offset-2 outline-none focus-visible:shadow-focus", incomplete ? "text-warn-fg" : "text-ink-2 hover:text-ink")}>
                   {label}
@@ -369,7 +370,6 @@ function Sources({ sources, onOpen, explain }: { sources: CardSourceInfo[]; onOp
                   {label}
                 </span>
               )}
-              <TrustMarkView source={s} />
             </span>
           );
         })}

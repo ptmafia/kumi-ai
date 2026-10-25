@@ -2988,7 +2988,7 @@ const dict: Record<string, string> = {
   "收起版本与发布状态": "Hide versions and publishing status",
   "显示版本与发布状态": "Show versions and publishing status",
   "显示版本与发布状态（{n} 项待处理）": "Show versions and publishing status ({n} to review)",
-  "{line}（含 {n} 道团队确认答对的真实问题）": "{line} (incl. {n} team-verified real questions)",
   "没有题目": "No question",
+  "{line}（含 {n} 道答案核对过的真实问题）": "{line} (incl. {n} real questions with verified answers)",
 };
 export default dict;

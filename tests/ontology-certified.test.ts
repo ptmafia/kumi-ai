@@ -134,3 +134,24 @@ test("复核 I1：自动应用改了 / 新增的指标记成「没有认证」�
   assert.deepEqual(certificationOf(fake({}), "m"), { by: "u9", at: 777 });
   assert.equal(certificationOf(fake({ certified: { by: "u1", at: 5 } }, true), "m"), null, "草稿运行不出认证");
 });
+
+test("复核 C1：GET 默认口径现状——还没确认：能认证、会一起认证几个；确认后：谁、何时（id 给界面判断「你」）；没有默认本体：none", async () => {
+  const { basisStatus } = await import("../server/ontology/certification.ts");
+  const { publishDefault } = await import("../server/ontology/publish.ts");
+  const ws2 = "ws_onto_cert_b";
+  const { ctx: o2 } = await seedWorkspace({ workspaceId: ws2, userId: "u_cert_b", name: "B" });
+  assert.equal((await basisStatus(o2)).state, "none");
+  await addResource(o2, "integration", "Meta Ads", { slug: "meta-ads", status: "ready", actions: [{ name: "list_campaigns" }, { name: "get_insights" }] });
+  await publishDefault(o2, coreDef(), { platforms: ["meta"], expectV: 0 });
+  const s1 = await basisStatus(o2);
+  assert.equal(s1.state, "default");
+  assert.equal(s1.canConfirm, true);
+  assert.ok(s1.defaults > 0);
+  assert.equal(s1.me, "u_cert_b");
+  const { confirmDefaultBasis } = await import("../server/ontology/default-core.ts");
+  await confirmDefaultBasis(o2, "zh").catch(() => {});
+  const s2 = await basisStatus(o2);
+  assert.equal(s2.state, "confirmed");
+  assert.equal(s2.confirmed?.id, "u_cert_b");
+  assert.ok((s2.confirmed?.at ?? 0) > 0);
+});

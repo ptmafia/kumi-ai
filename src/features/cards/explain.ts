@@ -9,6 +9,7 @@ import { perspectiveLabel } from "../../../shared/ontology/labels.ts";
 import { msg, translate, LOCALE_TAG, type Locale } from "../../../shared/i18n/index.ts";
 import { locale } from "@/lib/i18n";
 import { gapDays, gapLine } from "./gaps";
+import { basisStatusNow } from "./basisState";
 
 export { gapDays };
 
@@ -226,6 +227,8 @@ export function certificationText(m: Metric, loc: Locale = locale(), now = Date.
   const c = m.certified;
   if (c) {
     const date = certDay(c.at, loc, now);
+    // 认证人是当前用户：写「你」
+    if (c.id && c.id === basisStatusNow()?.me) return translate(loc, msg("{name} · {date} 认证为团队口径"), { name: translate(loc, msg("你")), date });
     if (!c.by && !c.left) return translate(loc, msg("{date} 认证为团队口径"), { date });
     return translate(loc, msg("{name} · {date} 认证为团队口径"), { name: c.by ?? translate(loc, msg("已离开的成员")), date });
   }

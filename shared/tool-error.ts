@@ -261,7 +261,7 @@ export function toolFailureView(f: ToolFailure): ErrorView {
     case "aborted":
       return { key: msg("运行停止时还没执行完") };
     case "denied":
-      return f.revise ? { key: msg("你让 Kumi 改成：「{text}」"), params: { text: f.revise } } : { key: msg("你拒绝了这一步") };
+      return f.revise ? { key: msg("你要求改成：「{text}」"), params: { text: f.revise } } : { key: msg("你拒绝了这一步") };
     case "expired":
       return { key: msg("确认已过期，这一步没有执行") };
     case "http": {

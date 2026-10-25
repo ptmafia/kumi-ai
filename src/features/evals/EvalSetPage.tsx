@@ -239,7 +239,7 @@ export function EvalSetPage({ setId, data }: { setId: string; data: Bootstrap })
                       // 本体基准题：有人在「怎么算的」里确认答对过（T 可信与可控）——改口径时前后对比优先拿它检查
                       <span data-verified-case className="mr-1.5 inline-block align-middle">
                         <StatusPill tone="ok" icon={null}>
-                          {t("团队确认过")}
+                          {t("答案已核对")}
                         </StatusPill>
                       </span>
                     )}

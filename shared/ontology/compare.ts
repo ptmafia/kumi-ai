@@ -250,7 +250,7 @@ export const LINE = {
   clean: msg("前后对比：{better} 道变好 · {worse} 道退步 · 没有严重退步"),
   hard: msg("前后对比：{better} 道变好 · {worse} 道退步 · {hard} 道严重退步"),
   skipped: msg("{line} · {n} 道没比较"),
-  verified: msg("{line}（含 {n} 道团队确认答对的真实问题）"),
+  verified: msg("{line}（含 {n} 道答案核对过的真实问题）"),
 } as const;
 
 /** 评审卡、发布对话框、检查卡共用的一行；没有记录时空串 */

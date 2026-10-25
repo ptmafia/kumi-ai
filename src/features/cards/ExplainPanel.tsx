@@ -3,7 +3,8 @@ import { BadgeCheck, CircleDashed } from "lucide-react";
 import { api, post } from "@/api";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { checkBasisOnce, resetBasisCheck, setBasisConfirmed, useBasisConfirmed } from "./basisState";
+import { basisStatusNow, checkBasisOnce, markConfirmedByMe, useBasisConfirmed } from "./basisState";
+import { effectiveCertification } from "./sources";
 import type { CardSourceInfo } from "../../../shared/cards/types";
 import type { ExplainRow } from "../../../shared/ontology/trust.ts";
 import { t } from "@/lib/i18n";
@@ -22,7 +23,8 @@ const ROWS_SHOWN = 5;
 export function ExplainPanel({ id, sources, onOpenStep, question }: { id: string; sources: CardSourceInfo[]; onOpenStep?: (stepId: string) => void; /** 这一轮用户的原话：给能编辑本体的人「答对了，存为基准问题」（T 可信与可控）；没有时不给 */ question?: string }) {
   // 每次计算一块（同一指标算了几次——不同日期、不同商品——各自成块，标题写明是哪段日期或哪件）
   const blocks = explainBlocks(sources);
-  const target = question ? verifyTarget(sources) : null;
+  // 替用户发的话（「不，改成：…」「把刚才的纠正存成团队口径…」「…，按这个重算」）不是团队会问的问题：不给存成基准题
+  const target = question && !isGeneratedAsk(question) ? verifyTarget(sources) : null;
   return (
     <div id={id} role="region" aria-label={t("怎么算的")} data-card-explain className="@container/explain flex flex-col gap-4 rounded-b-lg border-t border-divider bg-canvas px-4 pt-3 pb-3.5">
       {blocks.map((b) => (
@@ -31,6 +33,14 @@ export function ExplainPanel({ id, sources, onOpenStep, question }: { id: string
       {question && target && <VerifyRow question={question} target={target} />}
     </div>
   );
+}
+
+/** Kumi 替用户发的那几类话（界面自己生成的固定句式，按当前语言的模板认；不是按意思猜） */
+export function isGeneratedAsk(text: string): boolean {
+  const head = (filled: string) => filled.split("\u0000")[0];
+  const s = text.trim();
+  const heads = [head(t("不，改成：{text}", { text: "\u0000" })), head(t("把刚才的纠正存成团队口径：「{term}」——{expected}", { term: "\u0000", expected: "\u0000" }))];
+  return heads.some((h) => !!h && s.startsWith(h)) || s.endsWith(t("按这个重算"));
 }
 
 /** 存成基准题时用哪套本体、哪些指标（本体里的名字：场景指标去掉运行时加的场景前缀）；第一个有本体 id 的指标所在的那套 */
@@ -49,10 +59,10 @@ const canEditOntology = (id: string) => {
   return canEditOnce.get(id)!;
 };
 
-export type VerifyState = { kind: "idle" } | { kind: "busy" } | { kind: "saved"; caseId: string; added: boolean } | { kind: "full" } | { kind: "error"; message: string };
+export type VerifyState = { kind: "idle" } | { kind: "busy" } | { kind: "saved"; caseId: string; added: boolean; prev?: { by: string; at: number } } | { kind: "full" } | { kind: "error"; message: string };
 
 /** 「答对了，存为基准问题」这一行的样子（可静态渲染测试） */
-export function VerifyRowView({ state, onVerify, onUndo }: { state: VerifyState; onVerify: () => void; onUndo: () => void }) {
+export function VerifyRowView({ question, state, onVerify, onUndo }: { question: string; state: VerifyState; onVerify: () => void; onUndo: () => void }) {
   if (state.kind === "saved")
     return (
       <p role="status" data-card-verify="saved" className="m-0 flex flex-wrap items-center gap-x-2 gap-y-1 text-caption text-ink-2">
@@ -75,7 +85,9 @@ export function VerifyRowView({ state, onVerify, onUndo }: { state: VerifyState;
         {state.kind === "busy" ? <Spinner label={t("处理中…")} /> : <BadgeCheck aria-hidden />}
         {t("答对了，存为基准问题")}
       </Button>
-      <span className="min-w-0 flex-1 basis-48 text-caption text-ink-3">{t("以后改口径，会先拿这道题检查答案变没变")}</span>
+      <span className="min-w-0 flex-1 basis-48 text-caption break-words text-ink-3">
+        {t("存的题目是「{question}」；以后改口径，会先拿它检查答案变没变", { question })}
+      </span>
       {state.kind === "error" && (
         <span role="alert" className="basis-full text-caption text-err-fg">
           {state.message}
@@ -100,12 +112,13 @@ function VerifyRow({ question, target }: { question: string; target: { ontologyI
   const base = `/ontology/${encodeURIComponent(target.ontologyId)}/benchmark/verify`;
   return (
     <VerifyRowView
+      question={question}
       state={state}
       onVerify={async () => {
         setState({ kind: "busy" });
         try {
-          const r = await post<{ caseId: string; added: boolean } | { full: true }>(base, { input: question, metrics: target.metrics });
-          setState("full" in r ? { kind: "full" } : { kind: "saved", caseId: r.caseId, added: r.added });
+          const r = await post<{ caseId: string; added: boolean; prev?: { by: string; at: number } } | { full: true }>(base, { input: question, metrics: target.metrics });
+          setState("full" in r ? { kind: "full" } : { kind: "saved", caseId: r.caseId, added: r.added, ...(r.prev ? { prev: r.prev } : {}) });
         } catch (e) {
           setState({ kind: "error", message: t("没存上：{error}", { error: (e as Error).message }) });
         }
@@ -113,7 +126,7 @@ function VerifyRow({ question, target }: { question: string; target: { ontologyI
       onUndo={async () => {
         if (state.kind !== "saved") return;
         try {
-          await post(`${base}/undo`, { caseId: state.caseId, added: state.added });
+          await post(`${base}/undo`, { caseId: state.caseId, added: state.added, ...(state.prev ? { prev: state.prev } : {}) });
           setState({ kind: "idle" });
         } catch (e) {
           setState({ kind: "error", message: t("没撤回：{error}", { error: (e as Error).message }) });
@@ -181,22 +194,17 @@ function MetricExplainView({ source, heading, onOpenStep }: { source: CardSource
  * （和首页的「确认」同一个接口，确认后本页的卡片标记一起变成已认证）。没有认证信息时不显示这一行。
  */
 function CertificationRow({ metric }: { metric: NonNullable<CardSourceInfo["metric"]> }) {
-  const confirmedNow = useBasisConfirmed();
-  const [mine, setMine] = useState<number | null>(null);
-  const [can, setCan] = useState(false);
+  useBasisConfirmed();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const isDefault = !!metric.defaultBasis && !metric.certified && !confirmedNow && mine === null;
+  // 按现在的状态：确认前算的卡片也按确认人显示已认证（effectiveCertification）
+  const m = effectiveCertification(metric) ?? metric;
+  const isDefault = !!m.defaultBasis && !m.certified;
   useEffect(() => {
-    if (!isDefault) return;
-    let live = true;
-    void checkBasisOnce().then((x) => live && setCan(x.canConfirm));
-    return () => {
-      live = false;
-    };
-  }, [isDefault]);
-  // 刚在这里确认的：写「你 · 今天」；别处确认过的默认口径（没有认证人信息）：不再显示这一行
-  const m = mine !== null ? { ...metric, defaultBasis: undefined, certified: { by: t("你"), at: mine } } : metric.defaultBasis && confirmedNow ? { ...metric, defaultBasis: undefined } : metric;
+    if (isDefault || m.certified) void checkBasisOnce();
+  }, [isDefault, m.certified]);
+  const st = basisStatusNow();
+  const can = isDefault && !!st?.canConfirm;
   const text = certificationText(m);
   if (!text) return null;
   const certified = !!m.certified;
@@ -206,11 +214,9 @@ function CertificationRow({ metric }: { metric: NonNullable<CardSourceInfo["metr
     setError(null);
     try {
       await post("/ontology/answer-first/confirm", {});
-      resetBasisCheck();
-      setMine(Date.now());
-      setBasisConfirmed(true);
+      markConfirmedByMe(Date.now());
     } catch (e) {
-      setError(t("没确认上：{error}", { error: (e as Error).message }));
+      setError(t("没认证上：{error}", { error: (e as Error).message }));
     } finally {
       setBusy(false);
     }
@@ -219,24 +225,24 @@ function CertificationRow({ metric }: { metric: NonNullable<CardSourceInfo["metr
     <>
       <dt className="text-ink-3">{t("认证")}</dt>
       <dd data-card-certification={certified ? "certified" : "default"} className="m-0 min-w-0 break-words text-ink-2">
-        <span className={cn("mr-1 inline-flex items-center gap-0.5 align-[-0.125em] whitespace-nowrap", certified ? "font-medium text-ok-fg" : "text-ink-3")}>
+        <span className={cn("mr-1 inline-flex items-center gap-0.5 align-[-0.125em] whitespace-nowrap", certified ? "font-medium text-ok-fg" : "text-warn-fg")}>
           <Icon aria-hidden className="size-3.5 shrink-0" />
           {certified ? t("已认证") : t("默认口径")}
         </span>
         <span>· {text}</span>
-        {!certified && (
+        {isDefault && (
           <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
             {can ? (
               <>
                 <Button size="sm" variant="secondary" disabled={busy} onClick={() => void confirm()} data-card-certify>
                   {busy ? <Spinner label={t("处理中…")} /> : <BadgeCheck aria-hidden />}
-                  {t("确认为团队口径")}
+                  {t("认证为团队口径")}
                 </Button>
-                <span className="text-caption text-ink-3">{t("公共本体里的默认口径会一起确认")}</span>
+                <span className="text-caption text-ink-3">{st && st.defaults > 1 ? t("公共本体里 {n} 个默认口径会一起认证", { n: st.defaults }) : t("公共本体里的默认口径会一起认证")}</span>
               </>
-            ) : (
-              <span className="text-caption text-ink-3">{t("要能发布公共本体的人来确认")}</span>
-            )}
+            ) : st ? (
+              <span className="text-caption text-ink-3">{t("要能发布公共本体的人来认证")}</span>
+            ) : null}
           </span>
         )}
         {error && (

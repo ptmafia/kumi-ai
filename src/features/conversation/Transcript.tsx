@@ -12,7 +12,7 @@ import type { AgentConfig, Resource, ArtifactConfig } from "../../../shared/type
 import { EmptyState } from "@/components/EmptyState";
 import type { DetectedArtifact } from "@/lib/artifact";
 import { cn } from "@/lib/utils";
-import { ApprovalCard, ExpiredApprovalCard } from "./ApprovalCard";
+import { ApprovalCard, ExpiredApprovalCard, reviseMode } from "./ApprovalCard";
 import { connectionNeeds, integrationCards } from "./model";
 import type { ApprovalSummary } from "./approvalSummary";
 import { ArtifactCard } from "./ArtifactCard";
@@ -596,6 +596,8 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
                   // Kumi 会话：「以后自动执行」只对自己生效（UX 审查 #17）
                   autoApproveNote={agent?.data.system === "kumi" ? tr("只对你自己的会话生效") : undefined}
                   answerer={who}
+                  // 「不，改成…」：挂起的确认（没有运行在等）要能替用户说一句才给（reviseMode）
+                  canRevise={reviseMode(a, v.canAsk) !== null}
                   onDecide={(d) => cb.decide(a, d)}
                 />
               );

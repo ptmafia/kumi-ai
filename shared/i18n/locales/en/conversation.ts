@@ -864,5 +864,13 @@ const dict: Record<string, string> = {
   "「{skill}」需要环境变量 {names}": "\"{skill}\" needs the environment variables {names}",
   "填好后回到对话点「继续」，Kumi 会重新执行这个技能的脚本。": "Once they're set, click \"Continue\" in the conversation and Kumi will run this skill's script again.",
   "填好了，继续": "Done, continue",
+  "你让 Kumi 改成：「{text}」": "You asked Kumi to change it: “{text}”",
+  "要怎么改？": "What should change?",
+  "比如：预算改成 300；只暂停花费最高的两个": "e.g. set the budget to 300; only pause the two highest-spend ones",
+  "这张不会执行，{name} 按你说的重新准备一张": "This one won't run. {name} will prepare a new one your way",
+  "让 {name} 重改": "Ask {name} to redo it",
+  "不，改成…": "No, change it to…",
+  "用一句话告诉 {name} 要怎么改，它重新准备一张": "Tell {name} in a sentence what to change; it will prepare a new one",
+  "不，改成：{text}": "No, change it to: {text}",
 };
 export default dict;

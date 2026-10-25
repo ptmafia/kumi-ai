@@ -45,7 +45,7 @@ import { noteHumanDecision } from "./loop-guard";
 
 /** human：这个决定来自人（decideApproval），而不是超时或运行终止时的强制拒绝。
  * 只有人的决定才算"确认过"一条中断记录（限制 A 的 A-2）。 */
-export type ApprovalVerdict = { approved: boolean; reason: string; human?: boolean; editedArgs?: Record<string, unknown> };
+export type ApprovalVerdict = { approved: boolean; reason: string; human?: boolean; editedArgs?: Record<string, unknown>; /** 「不，改成…」：拒绝并要模型按 reason 重新准备（T 可信与可控） */ revise?: boolean };
 
 /** 可以直接传给 `harness.hooks.on("before_tool", registration.handler)` 的注册体。 */
 export type HookRegistration = {
@@ -525,7 +525,7 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
         const row = await repo(Actions).findOneBy({ id: aid });
         if (row?.status === "approved")
           return { approved: true, reason: row.reason || "", human: row.decidedBy !== "auto", ...(row.editedArgs ? { editedArgs: JSON.parse(row.editedArgs) } : {}) };
-        if (row?.status === "rejected") return { approved: false, reason: row.reason || "用户拒绝了本次工具调用", human: true };
+        if (row?.status === "rejected") return { approved: false, reason: row.reason || "用户拒绝了本次工具调用", human: true, ...(isReviseRow(row) ? { revise: true } : {}) };
         return undefined;
       },
     });
@@ -557,7 +557,7 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
           await import("../assets/notifications").then((m) => m.settlePendingNotice({ workspaceId: ctx.workspaceId, userId: ctx.userId, kind: "approval_pending", ref: aid, outcome: "approved" }));
           return row.editedArgs ? runEdited(JSON.parse(row.editedArgs)) : undefined;
         }
-        if (row?.status === "rejected" && row.decidedBy) return { block: { reason: humanRejectedReason(row.reason) } };
+        if (row?.status === "rejected" && row.decidedBy) return { block: { reason: isReviseRow(row) && row.reason ? reviseReason(row.reason) : humanRejectedReason(row.reason) } };
       }
       // 告诉界面这张卡已经不等了：超时的卡片换成「已过期、没有执行」，不再挂着能点的按钮、也不显示成通过（approval_decided 原来只在人决定时发）
       const expired = verdict.reason === APPROVAL_TIMEOUT_REASON;
@@ -573,7 +573,7 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
         { status: "rejected", reason: verdict.reason || null, updatedAt: now() },
       );
       return {
-        block: { reason: humanRejectedReason(verdict.reason) },
+        block: { reason: verdict.revise && verdict.reason ? reviseReason(verdict.reason) : humanRejectedReason(verdict.reason) },
       };
     }
     if (verdict.editedArgs) return runEdited(verdict.editedArgs);
@@ -661,6 +661,24 @@ export function humanRejectedReason(reason: string | null | undefined): string {
   return `用户拒绝了本次工具调用（用户在确认卡上没有确认${why}）：没有执行，不是被系统拦下，也不是执行失败。这件事到此为止：不要再调用，也不要换参数重新发起（理由里说了要怎么改的除外）；回答里照实告诉用户他没有确认、所以没有执行，不提议再试。`;
 }
 
+/** 确认行是不是「不，改成…」的拒绝（answer 列记 { revise: true }；确认行的 answer 本来不用） */
+function isReviseRow(row: { answer?: string | null }): boolean {
+  try {
+    return !!row.answer && (JSON.parse(row.answer) as { revise?: unknown }).revise === true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 给模型的话：用户在确认卡上点了「不，改成…」（T 可信与可控，设计 §4）。以「用户拒绝了本次工具调用」开头（步骤行按它认成拒绝、
+ * 不算失败；shared/tool-error.ts 取出原话写「你让 Kumi 改成：…」）；同样参数再调照旧被拦（rejectedRetryReason）。
+ */
+export function reviseReason(text: string): string {
+  // i18n-ignore：给模型看的工具错误
+  return `用户拒绝了本次工具调用，并要求改成：「${text}」。这一步没有执行。按用户说的改好后重新调用这个工具（会再出一张确认卡让用户确认，这不算重试）；用户说的改法不清楚、或改了以后不再需要这一步时，先用一句话问清楚，不要猜。`;
+}
+
 /** 给模型的话：用户已经拒绝过这个调用 */
 export function rejectedRetryReason(reason: string | null): string {
   // i18n-ignore：给模型看的工具错误
@@ -723,8 +741,13 @@ export async function decideApproval(
   approved: boolean,
   reason = "",
   submittedArgs?: Record<string, unknown>,
+  o: { revise?: boolean } = {},
 ) {
   requireRun(ctx);
+  // 「不，改成…」（T 可信与可控）：只在拒绝时有效，必须写了要怎么改
+  const revise = !approved && o.revise === true;
+  if (revise && !reason.trim()) fail(400, "写一句要怎么改");
+  if (revise) reason = reason.trim();
   const a = await repo(Actions).findOneBy({ id: actionId, workspaceId: ctx.workspaceId });
   if (!a) fail(404, "审批不存在");
   // 只有发起这次运行的人能对它挂起的操作做决定（安全复审 K）：会话分享给别人编辑，别人看得到卡片、不能替他批
@@ -775,6 +798,7 @@ export async function decideApproval(
         reason: reason || null,
         updatedAt: now(),
         ...(edit ? { editedArgs: JSON.stringify(edit.args) } : {}),
+        ...(revise ? { answer: JSON.stringify({ revise: true }) } : {}),
       },
     );
     if (!changed.affected) {
@@ -794,8 +818,8 @@ export async function decideApproval(
     const { audit } = await import("../store");
     await audit(ctx, "action.edit", actionId, { actionId, tool: a!.name, changes: edit.changes });
   }
-  resolve?.({ approved, reason: reason || "", human: true, ...(edit ? { editedArgs: edit.args } : {}) });
-  const decided = { actionId, approved, reason, edited: !!edit };
+  resolve?.({ approved, reason: reason || "", human: true, ...(edit ? { editedArgs: edit.args } : {}), ...(revise ? { revise: true } : {}) });
+  const decided = { actionId, approved, reason, edited: !!edit, ...(revise ? { revise: true } : {}) };
   emit(ctx, a!.runId, "approval_decided", decided);
   // 与 approval_required 对称：顶层也要收到，前端才会把这条待批项移除。
   const root = rootRunOf(a!.runId);

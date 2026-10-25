@@ -588,7 +588,12 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
   // 挂起的确认（自动规则准备好的动作）处理完重新读会话：结果是写回会话的一条说明
   const reloadDetail = () => void stream.reload().then(setDetail).catch(() => {});
   const decide = (a: PendingApproval, d: ApprovalDecision) =>
-    decideApproval({ post, dismiss: a.expiresAt ? reloadDetail : dismissApproval, refreshQuietly: quietRefresh, toastError: (m) => toast.error(m) }, a, a.expiresAt ? { ...d, alwaysAllow: false } : d);
+    decideApproval(
+      // 挂起的确认点了「不，改成…」：处理完替用户说一句，Kumi 新开一轮重新准备（T 可信与可控）
+      { post, dismiss: a.expiresAt ? reloadDetail : dismissApproval, refreshQuietly: quietRefresh, toastError: (m) => toast.error(m), ...(canEdit && !session?.archived ? { ask: (text: string) => void doSend(text) } : {}) },
+      a,
+      a.expiresAt ? { ...d, alwaysAllow: false } : d,
+    );
   /** 撤回一次自动执行（本体 P1 N6）：为反向动作准备一张确认卡；在这个会话就重新读，在别的会话就打开它 */
   const undoRule = async (ruleId: string, runId: string, objectId: string) => {
     try {

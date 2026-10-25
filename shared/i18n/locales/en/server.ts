@@ -744,5 +744,6 @@ const dict: Record<string, string> = {
   "环境变量名「{name}」不合规：只能用大写字母、数字和下划线，不以数字开头，最长 64 个字符": "Invalid environment variable name \"{name}\": use only uppercase letters, digits, and underscores, don't start with a digit, and keep it to 64 characters",
   "环境变量名「{name}」是系统变量，技能不能声明": "\"{name}\" is a system variable and can't be declared by a skill",
   "一个技能最多声明 20 个环境变量": "A skill can declare at most 20 environment variables",
+  "写一句要怎么改": "Say what should change",
 };
 export default dict;

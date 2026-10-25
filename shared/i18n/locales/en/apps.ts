@@ -494,5 +494,7 @@ const dict: Record<string, string> = {
   "上架失败：": "Couldn't list: ",
   "把当前版本的源码存成团队模板，成员能从它起步做自己的应用；这个应用不受影响。": "Save this version's source as a team template so members can start their own apps from it. This app isn't affected.",
   "把当前版本的快照放进应用商店，所有工作空间的成员都能安装；之后再发布不影响商店里的那份。": "Put a snapshot of this version in the app store so members of every workspace can install it. Later publishes don't change the store copy.",
+  "放到首页": "Add to Home",
+  "从首页拿掉": "Remove from Home",
 };
 export default dict;

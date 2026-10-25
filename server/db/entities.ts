@@ -379,7 +379,7 @@ export type McpHealthRow = { mcpId: string; workspaceId: string; problem: string
 export type SkillEnvValueRow = { skillId: string; name: string; userId: string; workspaceId: string; secret: string; updatedBy: string; updatedAt: number };
 /** 某人同意过「这个技能的脚本拿到这组环境变量」（第一次带着环境变量执行时的确认）：一人一个技能一行，varsKey 是技能内容摘要 + 变量名的哈希 */
 export type SkillEnvConsentRow = { skillId: string; userId: string; workspaceId: string; varsKey: string; createdAt: number };
-export type HomeTodayRow = { workspaceId: string; userId: string; items: string; prefs: string; partial: number; /** 没取到的数据（JSON，shared/today.ts TodayGap[]；迁移 1758000072500-HomeTodayGaps） */ gaps?: string | null; computedAt: number | null; fullAt: number | null; seenAt: number; createdAt: number };
+export type HomeTodayRow = { workspaceId: string; userId: string; items: string; prefs: string; partial: number; /** 没取到的数据（JSON，shared/today.ts TodayGap[]；迁移 1758000072500-HomeTodayGaps） */ gaps?: string | null; /** 昨天的数（JSON，shared/today.ts TodayPulse[]；迁移 1758000078300-HomeTodayPulse） */ pulse?: string | null; computedAt: number | null; fullAt: number | null; seenAt: number; createdAt: number };
 /**
  * 对话式上手（迁移 1758000077300-Onboarding，server/onboarding/service.ts）：一人一个工作空间一行。sessionId 为空 = 第一次进来时已经用过 Kumi，不出现上手。
  * state 是 shared/onboarding.ts OnboardingState（JSON）；locale 是建会话时的界面语言（Kumi 每一步的话按它写）。
@@ -2130,6 +2130,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       prefs: text({ nullable: false }),
       partial: int({ nullable: false, default: 0 }),
       gaps: text({ nullable: true }),
+      pulse: text({ nullable: true }),
       computedAt: ms({ nullable: true }),
       fullAt: ms({ nullable: true }),
       seenAt: ms({ nullable: false }),

@@ -67,7 +67,8 @@ export type McpTool = {
   description: string;
   inputSchema: Record<string, unknown>;
   outputSchema?: Record<string, unknown>;
-  annotations: { readOnlyHint?: boolean; destructiveHint?: boolean; idempotentHint?: boolean; openWorldHint?: boolean };
+  /** 四个注解都显式给出（ChatGPT 目录要求；含义见设计 2026-10-25-m §3：按「确认后会发生什么」标，不因为有确认就标成非破坏性） */
+  annotations: { readOnlyHint: boolean; destructiveHint: boolean; idempotentHint: boolean; openWorldHint: boolean };
   /** 要哪个 scope */
   scope: Scope;
   /** 只给界面（MCP Apps，_meta.ui.visibility: ["app"]） */

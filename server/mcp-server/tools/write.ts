@@ -18,7 +18,9 @@ import { findEntry } from "../../ontology/kumi-scope.ts";
 import { fence, result, table } from "../format.ts";
 import { loadCatalog } from "../ontology.ts";
 import { takeWrite } from "../rate.ts";
-import { confirmChannel, createConfirmation, registerWriteKind, resumeConfirmation, writerCtx, type PlannedWrite, type Risk, type WriteKind } from "../confirm.ts";
+import { confirmChannel, createConfirmation, registerWriteKind, resumeConfirmation, writerCtx, WRITE_OUTPUT_SCHEMA, type PlannedWrite, type Risk, type WriteKind } from "../confirm.ts";
+
+export { WRITE_OUTPUT_SCHEMA };
 import type { McpTool, ToolCall } from "../types.ts";
 
 const asUser = (ctx: Context): Context => ({ ...ctx, trusted: false });
@@ -31,13 +33,16 @@ async function localTime(workspaceId: string, at: number, lang: Locale): Promise
 const T = (lang: Locale, s: string, p?: Record<string, string | number>) => translate(lang, s, p);
 const zh = (e: unknown) => (e instanceof ApiError ? translate("zh", e.source, e.params) : e instanceof Error ? e.message : String(e));
 
+/** 写工具的注解（设计 2026-10-25-m §3）：只新增、只在 Kumi 里的（记背景、建规则）不算破坏性；会覆盖原设置、会改平台或发到外部的算 */
+const write = (destructive: boolean, openWorld: boolean): McpTool["annotations"] => ({ readOnlyHint: false, destructiveHint: destructive, idempotentHint: false, openWorldHint: openWorld });
+
 /** 写工具的共同流程：限流 → 计划 → 写确认 → 选通道；带 requestState 重发时接着处理同一个确认 */
-function writeTool(def: Omit<McpTool, "run" | "scope" | "annotations"> & { kind: WriteKind }): McpTool {
+function writeTool(def: Omit<McpTool, "run" | "scope" | "outputSchema"> & { kind: WriteKind }): McpTool {
   registerWriteKind(def.kind);
   return {
     ...def,
     scope: "kumi:write",
-    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+    outputSchema: WRITE_OUTPUT_SCHEMA,
     async run(c: ToolCall) {
       if (c.state?.k === "confirm") return resumeConfirmation(c, c.state);
       const over = takeWrite(c.ctx.mcp!.grantId);
@@ -170,6 +175,7 @@ const autoProps = {
 
 const createAutomationTool = writeTool({
   name: "kumi_create_automation",
+  annotations: write(true, true),
   title: "Schedule a recurring Kumi task",
   description:
     "Create a scheduled automation (\"every Monday at 10:00 send me last week's ad review\"). Only creates a confirmation request—it is NOT created until the user confirms. " +
@@ -180,6 +186,7 @@ const createAutomationTool = writeTool({
 
 const updateAutomationTool = writeTool({
   name: "kumi_update_automation",
+  annotations: write(true, true),
   title: "Change, pause or resume an automation",
   description: "Change a scheduled automation (title, task, time, recipients…) or pause / resume it. Pass only the fields to change. Only creates a confirmation request—nothing changes until the user confirms.",
   inputSchema: { type: "object", properties: { automation: { type: "string", maxLength: 200, description: "Automation id or name (from kumi_list_automations)" }, status: { type: "string", enum: ["active", "paused"] }, ...autoProps }, required: ["automation"], additionalProperties: false },
@@ -295,6 +302,7 @@ const ruleThenSchema = {
 
 const createRuleTool = writeTool({
   name: "kumi_create_rule",
+  annotations: write(false, false),
   title: "Create a condition alert",
   description:
     "Create an automatic rule that checks a condition on a schedule (\"alert me when ROAS stays below 1 for 2 days\"). The confirmation shows the rule as one sentence and how often it would have fired in the last 30 days. Only creates a confirmation request—nothing is created until the user confirms.",
@@ -303,6 +311,7 @@ const createRuleTool = writeTool({
 });
 const updateRuleTool = writeTool({
   name: "kumi_update_rule",
+  annotations: write(true, false),
   title: "Change or pause a condition alert",
   description: "Change a rule's condition, schedule, responses or title, or pause / resume it. Pass only what changes. Only creates a confirmation request.",
   inputSchema: { type: "object", properties: { id: { type: "string", maxLength: 80, description: "Rule id (kumi_list_automations)" }, status: { type: "string", enum: ["active", "paused"] }, when: ruleWhenSchema, then: ruleThenSchema, title: { type: "string", maxLength: 80 }, check: { type: "string" } }, required: ["id"], additionalProperties: false },
@@ -366,6 +375,7 @@ const recordContextKind: WriteKind = {
 
 const recordContextTool = writeTool({
   name: "kumi_record_context",
+  annotations: write(false, false),
   title: "Record business context",
   description:
     "Record something the team should remember into Kumi's business context (\"our featured product this month is the trench coat\", \"competitor A cut prices to 599\"). Use the context type name and its fields (see kumi_find_context). Only creates a confirmation request—nothing is saved until the user confirms.",
@@ -446,6 +456,7 @@ const runActionKind: WriteKind = {
 
 const runActionTool = writeTool({
   name: "kumi_run_action",
+  annotations: write(true, true),
   title: "Change something on a platform",
   description:
     "Run an ontology action such as changing a campaign's budget, pausing or resuming ads, or updating a product's status. Find the object first with kumi_resolve_entity and check the action's parameters with kumi_list_actions. " +
@@ -478,7 +489,7 @@ const listActionsTool: McpTool = {
   description: "List the ontology actions you can submit for an object type or a specific object: names, parameters with allowed ranges, and risk (high = platform write, confirmed only in Kumi).",
   inputSchema: { type: "object", properties: { type: { type: "string", maxLength: 120 }, object: { type: "string", maxLength: 200, description: "An object's oid" } }, additionalProperties: false },
   outputSchema: { type: "object", additionalProperties: true },
-  annotations: { readOnlyHint: true, openWorldHint: false, idempotentHint: true },
+  annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false, idempotentHint: true },
   scope: "kumi:write",
   async run(c) {
     const rt = await actionRuntime(writerCtx(c.ctx));

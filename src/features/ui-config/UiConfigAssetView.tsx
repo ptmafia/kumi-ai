@@ -15,16 +15,19 @@ import { formatTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { TODAY_KINDS } from "../../../shared/today.ts";
-import { areaIds, isRequiredSection, sameUiConfig, sidebarItemOf, UI_NAV_KEYS, UI_PROMOTED_MAX, type UiArea, type UiAssetView, type UiConfig, type UiState } from "../../../shared/ui-config.ts";
+import { areaIds, isRequiredSection, sameUiConfig, sidebarItemOf, UI_NAV_KEYS, UI_PROMOTED_MAX, UI_HOME_PINS_MAX, type UiArea, type UiAssetView, type UiConfig, type UiState } from "../../../shared/ui-config.ts";
 import { itemLabel, noteText } from "./model";
 import { uiChangedLocally, undoUiChange } from "./live";
 import { UiConfigCompare } from "./UiConfigCard";
 
 type Load = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; view: UiAssetView };
 
-/** 一区换成新的顺序（侧栏存 {kind, key|ref}，首页存板块 key） */
+/** 一区换成新的顺序（侧栏存 {kind, key|ref}，首页「今天」存板块 key，首页的看板存应用标识） */
 function withArea(c: UiConfig, area: UiArea, ids: string[]): UiConfig {
-  return area === "sidebar" ? { ...c, sidebar: { promoted: ids.map((i) => sidebarItemOf(i)!).filter(Boolean) } } : { ...c, today: { sections: ids as UiConfig["today"]["sections"] } };
+  if (area === "sidebar") return { ...c, sidebar: { promoted: ids.map((i) => sidebarItemOf(i)!).filter(Boolean) } };
+  if (area === "today") return { ...c, today: { sections: ids as UiConfig["today"]["sections"] } };
+  const { home: _h, ...rest } = c;
+  return ids.length ? { ...rest, home: { pins: ids } } : rest;
 }
 
 /**
@@ -265,13 +268,14 @@ function UiConfigEditor({ view, onSaved }: { view: UiAssetView; onSaved: (next: 
   const options: Record<UiArea, string[]> = {
     sidebar: [...UI_NAV_KEYS.map((k) => `nav:${k}`), ...view.apps.map((a) => `app:${a.ref}`)],
     today: [...TODAY_KINDS],
+    home: view.apps.map((a) => `app:${a.ref}`),
   };
   const save = async () => {
     setSaving(true);
     try {
       const next = await put<UiState>("/ui-config", { scope: view.scope, config: draft });
-      const was = new Set([...areaIds(view.config, "sidebar"), ...areaIds(view.config, "today")]);
-      onSaved(next, [...areaIds(draft, "sidebar"), ...areaIds(draft, "today")].filter((id) => !was.has(id)));
+      const was = new Set([...areaIds(view.config, "sidebar"), ...areaIds(view.config, "today"), ...areaIds(view.config, "home")]);
+      onSaved(next, [...areaIds(draft, "sidebar"), ...areaIds(draft, "today"), ...areaIds(draft, "home")].filter((id) => !was.has(id)));
     } catch (e) {
       toast.error(t("保存失败：{error}", { error: (e as Error).message }));
     } finally {
@@ -304,6 +308,18 @@ function UiConfigEditor({ view, onSaved }: { view: UiAssetView; onSaved: (next: 
         edit={edit}
         full={false}
         onChange={(ids) => setDraft((d) => withArea(d, "today", ids))}
+      />
+      <AreaList
+        area="home"
+        title={t("ui::首页的看板")}
+        help={t("ui::放在首页「今天」下面、每天打开就能看的应用，最多 {n} 个。也可以在应用的 ⋯ 菜单里「放到首页」。", { n: UI_HOME_PINS_MAX })}
+        empty={t("ui::首页还没有放看板")}
+        ids={areaIds(draft, "home")}
+        options={options.home}
+        labels={labels}
+        edit={edit}
+        full={areaIds(draft, "home").length >= UI_HOME_PINS_MAX}
+        onChange={(ids) => setDraft((d) => withArea(d, "home", ids))}
       />
       {edit ? (
         <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border-soft pt-3">
@@ -436,7 +452,7 @@ function AreaList({
             <DropdownMenuTrigger asChild>
               <Button variant="secondary" size="sm" data-ui-add={area} disabled={full}>
                 <Plus />
-                {area === "sidebar" ? t("ui::添加到侧栏") : t("ui::显示板块")}
+                {area === "sidebar" ? t("ui::添加到侧栏") : area === "home" ? t("ui::放一个看板") : t("ui::显示板块")}
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="w-60">
@@ -468,14 +484,15 @@ function AreaList({
                 </>
               ) : (
                 rest.map((id) => (
-                  <DropdownMenuItem key={id} onSelect={() => onChange([...ids, id])}>
-                    {itemLabel(id, labels)}
+                  <DropdownMenuItem key={id} onSelect={() => onChange([...ids, id])} className="gap-2.5">
+                    {icon(id)}
+                    <span className="min-w-0 truncate">{itemLabel(id, labels)}</span>
                   </DropdownMenuItem>
                 ))
               )}
             </DropdownMenuContent>
           </DropdownMenu>
-          {full && <span className="ml-2 text-caption text-ink-3">{t("ui::侧栏最多 {n} 个", { n: UI_PROMOTED_MAX })}</span>}
+          {full && <span className="ml-2 text-caption text-ink-3">{area === "home" ? t("ui::首页最多 {n} 个看板", { n: UI_HOME_PINS_MAX }) : t("ui::侧栏最多 {n} 个", { n: UI_PROMOTED_MAX })}</span>}
         </div>
       )}
     </section>

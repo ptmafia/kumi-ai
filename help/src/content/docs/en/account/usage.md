@@ -35,13 +35,13 @@ Usage is only viewed on the settings page; Kumi doesn't read this table. You can
 | Kumi does | You do |
 |---|---|
 | Records every model request and every stretch of execution service minutes: who, source, assistant, model, tokens, credits | Check regularly to find what uses the most credits |
-| Estimates when this period's credits will run out at the pace of the last 7 days | Buy credits or adjust usage in advance |
+| Forecasts how much this period will use at the last 7 days' pace and whether credits last until the period ends; alerts owners and editors when they're expected to run out early within a week | Buy credits or adjust usage in advance |
 | Still records tokens for calls with your own API key, marked "No credits used" | Decide which tasks to switch to your own key |
 | Writes times in your time zone when exporting | Export CSV when you need to reconcile |
 
 ## View usage step by step
 
-1. Go to **Workspace settings → Usage**. At the top is **Credits this period**: "Used X · Y left" and a progress bar. The line below says "This period ends on <date>", or "At the last 7 days' pace, credits run out around <date>"; when used up, it says "You've used all credits for this month". For Members, this bar says "Workspace credits this period", so they know how much is left overall.
+1. Go to **Workspace settings → Usage**. At the top is **Credits this period**: "Used X · Y left" and a progress bar. The line below is this period's forecast: "At your pace over the last 7 days, this period will use about 35,000 credits, leaving about 4,700 when it ends on 2026-11-16.", or, in a warning color, "At your pace over the last 7 days, credits run out in about 3 days (2026-10-28), 20 days before the period ends. You'd need about 79,000 more to reach 2026-11-16."; with no recent usage it says no forecast is possible yet; when used up, it says "You've used all credits for this month". The forecast split by source is on "Plans & billing". For Members, this bar says "Workspace credits this period", so they know how much is left overall.
 2. Under **Time range**, choose **This period**, **Last period** or **Last 30 days**.
 3. Choose how to group: **By source**, **By member**, **By assistant** or **By model** (Members and Viewers don't have "By member").
 4. Read the table: each row has a name, **Credits**, **Usage** and **Share**, with a **Total** row at the bottom.

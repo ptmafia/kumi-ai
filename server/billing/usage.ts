@@ -15,7 +15,7 @@
 // 不限额、没在用、或够用到周期结束时为 null；已经用完时等于 now。
 import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
 import { managedModel } from "../../shared/billing/models.ts";
-import { CREDIT_MILLI, type UsageReport, type UsageRow, type UsageSource } from "../../shared/billing/types.ts";
+import { CREDIT_MILLI, type CreditForecast, type UsageReport, type UsageRow, type UsageSource } from "../../shared/billing/types.ts";
 import { totalTokens } from "../../shared/billing/credits.ts";
 import { repo } from "../db/data-source.ts";
 import { Assets, Memberships, UsageEvents, Users, Workspaces } from "../db/entities.ts";
@@ -38,6 +38,8 @@ export type UsageResponse = UsageReport & {
   /** workspace = 整个工作空间（所有者、编辑者）；self = 只有自己（成员、查看者） */
   scope: "workspace" | "self";
   balance: { used: number; total: number; unlimited: boolean; periodStart: number; periodEnd: number };
+  /** 本周期积分预测（工作空间的积分池）；成员、查看者不拆来源（bySource 为空）；不限额为 null */
+  forecast: CreditForecast | null;
 };
 
 /** 导出明细的上限（行）：超出时最后一行写明已截断 */
@@ -50,7 +52,7 @@ const CSV_BATCH = 2000;
 export const SANDBOX_KEY = "sandbox";
 export const REST_KEY = "rest";
 
-const SOURCE_LABEL: Record<UsageSource, string> = {
+export const SOURCE_LABEL: Record<UsageSource, string> = {
   conversation: msg("usage::会话"),
   app: msg("usage::应用"),
   api: msg("usage::API Key"),
@@ -117,25 +119,72 @@ async function labelsFor(workspaceId: string, by: UsageBy, keys: string[], local
   return out;
 }
 
-/** 近 7 天的速度估算积分池什么时候用完（见文件头） */
+/** 近 7 天的速度估算积分池什么时候用完（见文件头）：与 creditForecast 同一口径 */
 export async function estimateRunOut(workspaceId: string, at: number = billingNow()): Promise<number | null> {
+  return (await creditForecast(workspaceId, { at, locale: "zh", sources: false }))?.runOutAt ?? null;
+}
+
+const big = (v: number) => BigInt(Math.round(v));
+/** used + 窗口用量 × 剩余 ÷ 窗口（整数运算） */
+const project = (used: number, windowUsed: number, remaining: number, window: number) => used + Number((big(windowUsed) * big(remaining)) / big(window));
+
+/** 按来源汇总 [from, to) 的积分（毫积分）：沙箱分钟一律记在 sandbox */
+async function creditsBySource(workspaceId: string, from: number, to: number): Promise<Map<string, number>> {
+  const raws = await repo(UsageEvents)
+    .createQueryBuilder("e")
+    .select("e.kind", "kind")
+    .addSelect("e.source", "source")
+    .addSelect("COALESCE(SUM(e.credits), 0)", "credits")
+    .where("e.workspaceId = :ws AND e.at >= :from AND e.at < :to", { ws: workspaceId, from, to })
+    .groupBy("e.kind")
+    .addGroupBy("e.source")
+    .getRawMany<{ kind: string; source: string; credits: string | number }>();
+  const out = new Map<string, number>();
+  for (const r of raws) {
+    const key = r.kind === "sandbox" ? SANDBOX_KEY : String(r.source);
+    out.set(key, (out.get(key) ?? 0) + n(r.credits));
+  }
+  return out;
+}
+
+/**
+ * 本周期积分预测（B 定价透明；shared/billing/types.ts CreditForecast）。不限额（内部套餐）返回 null。
+ * 速度窗口同 runOutAt：近 7 天，工作空间不满 7 天按实际天数、至少 1 天；窗口可以跨上一周期（只用于速度），「已用」只算本周期。
+ * sources = false 时不拆来源（成员看用量页、只要 runOutAt 时）。
+ */
+export async function creditForecast(workspaceId: string, o: { at?: number; locale: Locale; sources?: boolean }): Promise<CreditForecast | null> {
+  const at = o.at ?? billingNow();
   const b = await ensurePeriod(workspaceId, at);
   if (await creditsUnlimited(workspaceId)) return null;
-  const left = Number(b.included) + Number(b.purchased);
-  if (left <= 0) return at;
   const ws = await repo(Workspaces).findOne({ where: { id: workspaceId }, select: { id: true, createdAt: true } });
   const age = ws ? at - Number(ws.createdAt) : 7 * DAY_MS;
   const window = Math.max(DAY_MS, Math.min(7 * DAY_MS, age));
-  const raw = await repo(UsageEvents)
-    .createQueryBuilder("e")
-    .select("COALESCE(SUM(e.credits), 0)", "used")
-    .where("e.workspaceId = :ws AND e.at >= :from AND e.at < :to", { ws: workspaceId, from: at - window, to: at })
-    .getRawOne<{ used: string | number }>();
-  const used = n(raw?.used);
-  if (used <= 0) return null;
-  // 整数运算：剩余 ÷ 速度 = 剩余 × 窗口 ÷ 用量
-  const t = at + Number((BigInt(Math.round(left)) * BigInt(window)) / BigInt(Math.round(used)));
-  return t >= Number(b.periodEnd) ? null : t;
+  const periodStart = Number(b.periodStart);
+  const periodEnd = Number(b.periodEnd);
+  const remaining = Math.max(0, periodEnd - at);
+  const [inPeriod, inWindow] = await Promise.all([creditsBySource(workspaceId, periodStart, at), creditsBySource(workspaceId, at - window, at)]);
+  const sum = (m: Map<string, number>) => [...m.values()].reduce((s, v) => s + v, 0);
+  const used = sum(inPeriod);
+  const windowUsed = sum(inWindow);
+  const available = Number(b.included) + Number(b.purchased);
+  let runOutAt: number | null = null;
+  if (available <= 0) runOutAt = at;
+  else if (windowUsed > 0) {
+    // 整数运算：剩余 ÷ 速度 = 剩余 × 窗口 ÷ 用量
+    const t = at + Number((big(available) * big(window)) / big(windowUsed));
+    runOutAt = t >= periodEnd ? null : t;
+  }
+  const bySource: CreditForecast["bySource"] = [];
+  if (o.sources !== false) {
+    for (const key of new Set([...inPeriod.keys(), ...inWindow.keys()])) {
+      const u = inPeriod.get(key) ?? 0;
+      const w = inWindow.get(key) ?? 0;
+      if (u <= 0 && w <= 0) continue;
+      bySource.push({ key, label: translate(o.locale, SOURCE_LABEL[key as UsageSource] ?? key), used: u, projected: project(u, w, remaining, window) });
+    }
+    bySource.sort((x, y) => y.projected - x.projected || y.used - x.used || x.key.localeCompare(y.key));
+  }
+  return { windowDays: Math.max(1, Math.floor(window / DAY_MS)), used, projected: project(used, windowUsed, remaining, window), available, runOutAt, periodEnd, bySource };
 }
 
 /** GET /api/usage */
@@ -209,12 +258,14 @@ export async function usageReport(ctx: Context, o: { range: UsageRange; by: Usag
 
   const b = await ensurePeriod(ctx.workspaceId, at);
   const used = Number(b.usedThisPeriod);
+  const forecast = await creditForecast(ctx.workspaceId, { at, locale: o.locale, sources: !self });
   return {
     range,
     by: o.by,
     total: rows.reduce((s, r) => s + r.credits, 0),
     rows,
-    runOutAt: await estimateRunOut(ctx.workspaceId, at),
+    runOutAt: forecast?.runOutAt ?? null,
+    forecast,
     scope: self ? "self" : "workspace",
     balance: {
       used,

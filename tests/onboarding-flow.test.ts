@@ -253,6 +253,8 @@ test("跳过与续做：所有者跳过接数据 → 不出答案，「今天」
   assert.equal(r.body.created, true, r.text);
   const sid = r.body.sessionId;
   await act({ step: "role", choice: "skip" }, as);
+  // 「直接开始」也孵化（h 流）：通用模板的确认卡，选「先选数据来源」停在接数据
+  await act({ step: "hatch", choice: "accept", name: "跳过的空间", then: "choose" }, as);
   const sample = await act({ step: "connect", choice: "sample" }, as);
   assert.equal(sample.body.state.current, "invite", "示例数据：答案用示例、「今天」只讲清楚，直接到邀请");
   let ns = await notes(sid, as);

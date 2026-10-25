@@ -31,9 +31,9 @@ Once connected, you can ask for numbers, look up background, create scheduled re
 
 ### Write actions: the same gate, and external tools can't approve themselves
 
-Write actions started from an external tool only ever create a confirmation request; that tool can't approve it itself. The interface puts it this way: "In verified clients, low- and medium-risk actions can be allowed right on the approval card in the conversation. High-risk actions always need approval in Kumi. When off, everything needs approval in Kumi." In other words:
+Write actions started from an external tool only ever create a confirmation request; that tool can't approve it itself. The interface puts it this way: "In clients that support confirmation cards (such as ChatGPT), low- and medium-risk actions can be allowed right in the conversation; other clients show a confirmation form or a link to Kumi. High-risk actions always need to be confirmed in Kumi. When this is off, everything is confirmed in Kumi." In other words:
 
-- In verified clients, low- and medium-risk actions can be allowed directly on the confirmation card in the conversation. (The Owner can turn off **Approve in external clients** under "Connected apps," after which everything has to be confirmed in Kumi.)
+- In clients that support confirmation cards (such as ChatGPT), low- and medium-risk actions can be allowed right in the conversation; other clients (such as Claude) show a confirmation form or a link to Kumi. (The Owner can turn off **Approve in external clients** under "Connected apps," after which everything has to be confirmed in Kumi.)
 - **High-risk actions** (such as changing budgets or pausing ads) always have to be confirmed in Kumi: open the confirmation page, tick "I've checked what will change," then allow.
 
 A confirmation request that isn't handled within its time limit expires and doesn't run. See [Everything with consequences goes through the same gate](/en/philosophy/one-gate/).

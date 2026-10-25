@@ -40,8 +40,8 @@ test("composeSuggestions：有已发布本体时 基准问题（各本体轮流�
   assert.equal(composeSuggestions({ ontologies: [{ ontologyId: "o", ontologyName: "x", questions: ["a", "A", " "] }], hasPublishedOntology: true }).length, 1, "重复、空白的题去掉");
 });
 
-test("composeSuggestions：还没有已发布的本体（新用户）——新建本体 / 上传文件 / 接入数据 / 常见问题；有最近的会话时排第二", () => {
-  assert.deepEqual(composeSuggestions({ ontologies: [], hasPublishedOntology: false }).map((s) => (s as any).starter), ["ontology", "upload", "connect", "about"]);
+test("composeSuggestions：还没有已发布的本体（新用户）——接入数据 / 上传文件 / 常见问题 / 新建本体（概念词放最后）；有最近的会话时排第二", () => {
+  assert.deepEqual(composeSuggestions({ ontologies: [], hasPublishedOntology: false }).map((s) => (s as any).starter), ["connect", "upload", "about", "ontology"]);
   const withSession = composeSuggestions({ ontologies: [], hasPublishedOntology: false, session: { sessionId: "s1", name: "复盘" } });
   assert.deepEqual(withSession.map((s) => s.kind), ["starter", "session", "starter", "starter"]);
 });
@@ -58,7 +58,7 @@ test("suggestionView：有来源的写来源（按本体出的问题不写「本
   assert.equal(r.source, "你建的自动规则");
   assert.equal(r.text, "「单客成本高于 50」最近有没有触发？");
   assert.equal(suggestionView({ kind: "starter", starter: "upload" }).action.kind, "upload");
-  assert.deepEqual(["ontology", "upload", "connect", "about"].map((k) => suggestionView({ kind: "starter", starter: k as any }).source), ["新建本体", "上传文件", "接入数据", "常见问题"]);
+  assert.deepEqual(["ontology", "upload", "connect", "about"].map((k) => suggestionView({ kind: "starter", starter: k as any }).source), ["定口径", "上传文件", "接入数据", "常见问题"]);
   // 新用户卡的两个按钮（批 2 S2-5 接上搭建模式：openKumiBuild 用这两句默认预填）
   assert.deepEqual([buildPrefill("ontology"), buildPrefill("integration")], ["帮我新建一个本体", "帮我接入数据："]);
 });

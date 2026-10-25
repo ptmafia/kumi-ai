@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { locale, t } from "@/lib/i18n";
 import { msg } from "../../../shared/i18n/index.ts";
+import { NARRATIVE } from "../../../shared/narrative.ts";
 import { go } from "@/app/useRoute";
 import { itemLabel } from "@/features/ui-config/model";
 import { useIsNew } from "@/features/ui-config/live";
@@ -65,7 +66,8 @@ export function HatchBoard({ view, sections, pending, fresh, promoted }: { view:
   if (view.phase === "empty")
     return (
       <section data-hatch-canvas aria-label={t("hatch::你的 Kumi")} className="mt-2 flex flex-col items-center gap-3 rounded-xl border border-dashed border-border-strong px-6 py-10 text-center">
-        <p className="m-0 max-w-[26rem] text-body text-ink-2">{t("hatch::你的 Kumi 还是空的。在「开始使用 Kumi」里告诉我你负责什么，我们一起把它做出来。")}</p>
+        <p className="m-0 max-w-[30rem] text-body text-balance text-ink">{t(NARRATIVE)}</p>
+        <p className="m-0 max-w-[30rem] text-caption text-balance text-ink-3">{t("hatch::你的 Kumi 还是空的。在「开始使用 Kumi」里选一个你负责的事，或用一句话说你做什么，我们一起把它做出来。")}</p>
         <Button variant="secondary" size="sm" onClick={() => go({ name: "chat", sessionId: view.sessionId })}>
           {t("hatch::回到对话")}
           <ArrowRight />

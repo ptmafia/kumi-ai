@@ -6,6 +6,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { AppIcon } from "@/features/apps/AppIcon";
 import { AppItemMenu, setAppPinned } from "@/features/apps/AppItemMenu";
+import { homeOf } from "@/features/apps/appMenu";
 import { appRouteRef, isMenuKey, useCurrentApp } from "@/features/apps/appMenu";
 import { cn } from "@/lib/utils";
 import { t } from "@/lib/i18n";
@@ -124,7 +125,7 @@ export function WorkspaceRow({ data, route, refresh }: { data: Bootstrap; route:
       </DropdownMenu>
       {app && (
         <AppItemMenu
-          app={{ ...app, pinned: !app.temp }}
+          app={{ ...app, pinned: !app.temp, onHome: homeOf(data, app.ref) }}
           canEditWorkspace={canEdit(data.workspace.role)}
           open={appMenu}
           onOpenChange={setAppMenu}

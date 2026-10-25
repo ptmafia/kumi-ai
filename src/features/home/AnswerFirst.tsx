@@ -634,7 +634,7 @@ function FirstAnswerPanel({
             onClick={onCustomize}
             data-answer-first-customize
           >
-            {t("让 Kumi 帮你完善本体")}
+            {t("让 Kumi 帮你补上")}
           </Button>
         </p>
       )}

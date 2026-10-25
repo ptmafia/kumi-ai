@@ -75,6 +75,7 @@ function Kumi({ route }: { route: Route }) {
       <>
         <AuthPage
           setup={state.setupRequired}
+          context={!state.setupRequired && route.name === "oauthConsent" ? "oauth" : !state.setupRequired && route.name === "mcpConfirm" ? "confirm" : undefined}
           onDone={() => {
             // 登录成功后先清掉本地记住的工作空间（基线 §7、spec §17 第 15 条）
             setWorkspace("");

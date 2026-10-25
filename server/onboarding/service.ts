@@ -41,18 +41,19 @@ import {
 } from "../../shared/onboarding.ts";
 import { platformLabel } from "../../shared/ontology/labels.ts";
 import type { StandardPlatform } from "../../shared/ontology/standard-actions.ts";
+import { NARRATIVE_FIRST } from "../../shared/narrative.ts";
 import { COPY, platformList, roleQuestionsText, ruleCondition, trOf } from "./copy.ts";
 import { roleAnswer, sampleAnswer } from "./first-answer.ts";
 import { birthRecord, connectedPlatforms, renameWorkspace } from "./hatch.ts";
-import { memberTune, ROLE_PLATFORM, ROLE_TEMPLATES } from "../../shared/hatch.ts";
+import { genericPlan, memberTune, ONBOARDING_PLATFORMS as HATCH_ONE_CLICK, planOf, planSource, tightCjk, type HatchPlan } from "../../shared/hatch.ts";
 import type { HatchThen } from "../../shared/onboarding.ts";
 
 /** 「开始使用 Kumi」：会话名（源文案） */
 export const ONBOARDING_SESSION_NAME = msg("开始使用 Kumi");
 /** 接平台时替用户说的那句（与「连接 X」同一句源文案，先接后答认得：server/engine/connect-first.ts） */
 const CONNECT_PROMPT = msg("帮我接入 {platform} 的数据");
-/** 上手里能点的平台：有数据包、能一键接的三个（Meta 有内置只读模板，Shopify、Ptengine 由 Kumi 在对话里接） */
-export const ONBOARDING_PLATFORMS: StandardPlatform[] = ["meta", "shopify", "ptengine"];
+/** 上手里能点的平台：有数据包、能一键接的三个（Meta 有内置只读模板，Shopify、Ptengine 由 Kumi 在对话里接）；shared/hatch.ts 同一份 */
+export const ONBOARDING_PLATFORMS: StandardPlatform[] = HATCH_ONE_CLICK;
 
 const parseState = (row: Pick<OnboardingRow, "state">): OnboardingState => JSON.parse(row.state) as OnboardingState;
 const localeOf = (row: Pick<OnboardingRow, "locale">): Locale => normalizeLocale(row.locale) ?? "zh";
@@ -175,7 +176,7 @@ async function buildNote(ctx: Context, row: OnboardingRow, s: OnboardingState, s
         // 还能孵化（新工作空间、没有团队默认）：预告一句选了以后会长出什么
         const { teamUiInfo } = await import("../ui-config/service.ts");
         const hint = (await teamUiInfo(ctx)) ? "" : tr(COPY.ownerHatchHint);
-        return { details: { v: 1, step, text: para(tr(COPY.ownerHello, { name }), tr(COPY.ownerAsk), hint), roles: rolesFor("owner") } };
+        return { details: { v: 1, step, text: para(tr(COPY.ownerHello, { name, narrative: tr(NARRATIVE_FIRST) }), tr(COPY.ownerAsk), hint), roles: rolesFor("owner") } };
       }
       const ws = (await repo(Workspaces).findOne({ where: { id: ctx.workspaceId }, select: { id: true, name: true } }))?.name ?? "";
       const { platforms } = await connectedPlatforms(ctx, locale);
@@ -194,11 +195,14 @@ async function buildNote(ctx: Context, row: OnboardingRow, s: OnboardingState, s
     }
     case "connect": {
       const { platforms } = await connectedPlatforms(ctx, locale);
-      const lead = s.role ? tr(COPY.connectLead[s.role]) : tr(COPY.connectLeadNone);
+      // 一句话声明的：用那句话的概括说（「好，护肤品牌的小红书和抖音投放」），不套角色的话术；直接开始的不说空话
+      const lead = s.hatch?.plan?.via === "describe" && s.hatch.plan.summary ? tr(COPY.connectLeadDescribed, { summary: s.hatch.plan.summary }) : s.role ? tr(COPY.connectLead[s.role]) : "";
       // 进上手之前就接好了：直接用，下一步出答案
       if (platforms.length && !s.skipped.includes("connect")) return { details: { v: 1, step, text: para(lead, tr(COPY.connectAlready, { platforms: platformList(platforms.map((p) => p.label), tr) })) }, complete: "done" };
       const again = s.done.includes("answer") || s.via === "sample";
-      return { details: { v: 1, step, text: again ? tr(COPY.connectAgain) : para(lead, tr(COPY.connectAsk)), platforms: ONBOARDING_PLATFORMS } };
+      // 孵化声明里不在内置平台的来源（小红书、Google Ads……）：多一块「在对话里接上 X」
+      const src = s.track === "owner" && s.hatch?.plan ? planSource(s.hatch.plan) : null;
+      return { details: { v: 1, step, text: again ? tr(COPY.connectAgain) : para(lead, tr(COPY.connectAsk)), platforms: ONBOARDING_PLATFORMS, ...(src?.chat && src.label ? { source: src.label } : {}) } };
     }
     case "answer": {
       if (s.via === "sample") return { details: { v: 1, step, text: "", answer: sampleAnswer(s.role, locale) }, complete: "skipped" };
@@ -233,14 +237,24 @@ async function buildNote(ctx: Context, row: OnboardingRow, s: OnboardingState, s
     case "needs":
       return { details: { v: 1, step, text: tr(s.track === "viewer" ? COPY.needsViewer : COPY.needsMember) }, complete: "done" };
     case "hatch": {
-      // 只给新工作空间的所有者、选了角色的：已有团队默认 / 直接开始都不孵化（这一步不出现）
+      // 只给新工作空间的所有者：已有团队默认的不孵化（这一步不出现）。方案：一句话声明的 / 按角色 / 直接开始的通用模板（h 流第三节）
       const { teamUiInfo } = await import("../ui-config/service.ts");
-      if (s.track !== "owner" || !s.role || (await teamUiInfo(ctx))) return { details: null, complete: "done" };
+      if (s.track !== "owner" || (await teamUiInfo(ctx))) return { details: null, complete: "done" };
       const ws = (await repo(Workspaces).findOne({ where: { id: ctx.workspaceId }, select: { id: true, name: true } }))?.name ?? "";
-      const platform = ROLE_PLATFORM[s.role];
+      const plan = planOf(s);
+      const src = planSource(plan);
+      const next = src.label ? tr(COPY.hatchNextConnect, { platform: src.label }) : tr(COPY.hatchNextChoose);
+      const text =
+        plan.via === "role" && plan.role && src.label
+          ? tr(COPY.hatchGrown, { role: tr(WORK_ROLE_LABEL[plan.role]), platform: src.label })
+          : plan.via === "describe" && (plan.summary || plan.role)
+            ? tr(COPY.hatchDescribed, { summary: plan.summary ?? tr(WORK_ROLE_LABEL[plan.role!]), next })
+            : plan.via === "fallback"
+              ? tr(COPY.hatchMisread)
+              : tr(COPY.hatchGeneric);
       return {
-        details: { v: 1, step, text: tr(COPY.hatchGrown, { role: tr(WORK_ROLE_LABEL[s.role]), platform: platformLabel(platform, platform) }), hatch: { role: s.role, name: ws, platform, config: ROLE_TEMPLATES[s.role] } },
-        patch: { hatch: s.hatch ?? { startedAt: Number(row.createdAt) } },
+        details: { v: 1, step, text: tightCjk(text), hatch: { role: plan.role, name: ws, platform: plan.platform, ...(plan.source ? { source: plan.source } : {}), ...(plan.summary ? { summary: plan.summary } : {}), via: plan.via, config: plan.config } },
+        patch: { hatch: { ...(s.hatch ?? { startedAt: Number(row.createdAt) }), plan } },
       };
     }
     case "tune": {
@@ -404,7 +418,7 @@ export async function roleOf(o: { workspaceId: string; userId: string }): Promis
 // ---------------------------------------------------------------- 点选
 
 /** 正在接的平台（接好后那一条上方写「X 已连接 · 只读」） */
-const connectedLabel = (s: OnboardingState): { connected?: string } => (s.await?.kind === "connect" ? { connected: platformLabel(s.await.platform, s.await.platform) } : {});
+const connectedLabel = (s: OnboardingState): { connected?: string } => (s.await?.kind === "connect" ? { connected: s.await.source ?? platformLabel(s.await.platform, s.await.platform) } : {});
 
 const skipReply = (step: OnboardingStep, tr: (s: string) => string) => tr(SKIP_LABEL[step]);
 
@@ -428,6 +442,8 @@ export async function actOnboarding(ctx: Context, b: OnboardingAct): Promise<Onb
     if (built.details) await appendNotes(row!, [{ ...built.details, reply: tr(msg("接上我的数据")) }]);
     return { state: reopened };
   }
+  // 角色那一步在输入框里说的话：已经不在这一步（另一个标签页先选了）时照常发给 Kumi，不丢
+  if (b.step === "role" && b.choice === "describe" && s.current !== "role") return describeRole(ctx, row!, s, String((b as { text?: unknown }).text ?? ""), locale);
   if (s.current !== b.step) return { state: s };
   if (b.choice === "skip") return { state: await proceed(ctx, row!, s, b.step, "skipped", { reply: skipReply(b.step, tr) }) };
   switch (b.step) {
@@ -445,6 +461,7 @@ export async function actOnboarding(ctx: Context, b: OnboardingAct): Promise<Onb
       return { state: await proceed(ctx, row!, s, "tune", "done", { reply: tr(msg("只改我的")) }) };
     }
     case "role": {
+      if (b.choice === "describe") return describeRole(ctx, row!, s, String((b as { text?: unknown }).text ?? ""), locale);
       if (b.choice !== "pick" || !isWorkRole(b.role) || !rolesFor(s.track).includes(b.role)) fail(400, "没有这个选项");
       const role = (b as { role: WorkRole }).role;
       await rememberRole(ctx, role, locale, row!.sessionId);
@@ -457,10 +474,13 @@ export async function actOnboarding(ctx: Context, b: OnboardingAct): Promise<Onb
         return { state: await proceed(ctx, row!, s, "connect", "done", { patch: { via: "platform" }, ...connectedLabel(s) }) };
       }
       if (b.choice === "sample") return { state: await proceed(ctx, row!, s, "connect", "skipped", { reply: tr(msg("先用示例数据看看")), patch: { via: "sample" } }) };
-      if (b.choice === "upload") {
-        s = await patchState(row!, s, { await: { kind: "upload", at: Date.now() } });
-        const q = roleQuestionsText(s.role, s.role === "ecommerce" ? ["shopify"] : s.role === "content" ? ["ptengine"] : ["meta"], locale)[0];
-        return { state: s, prefill: tr(msg("我上传了一份表格，帮我看看：{question}"), { question: q }) };
+      if (b.choice === "upload") return startUpload(row!, s, locale);
+      if (b.choice === "source") {
+        // 孵化声明里不在内置平台的来源：替用户说一句，由 Kumi 在这个对话里接（先接后答）
+        const src = s.hatch?.plan ? planSource(s.hatch.plan) : null;
+        if (!src?.chat || !src.label) fail(400, "没有这个选项");
+        s = await patchState(row!, s, { await: { kind: "connect", at: Date.now(), ...(s.hatch!.plan!.source ? { source: src!.label! } : { platform: s.hatch!.plan!.platform! }) } });
+        return { state: s, send: tightCjk(tr(CONNECT_PROMPT, { platform: src!.label! })) };
       }
       if (b.choice === "platform") {
         const platform = (b as { platform: StandardPlatform }).platform;
@@ -509,6 +529,46 @@ export async function actOnboarding(ctx: Context, b: OnboardingAct): Promise<Onb
   return { state: s };
 }
 
+/** 上传表格（接数据那一步、孵化确认卡的「上传表格」）：记下在等上传，界面打开选文件并把一句话放进输入框 */
+async function startUpload(row: OnboardingRow, s: OnboardingState, locale: Locale): Promise<OnboardingActResult> {
+  const tr = trOf(locale);
+  s = await patchState(row, s, { await: { kind: "upload", at: Date.now() } });
+  const q = roleQuestionsText(s.role, s.role === "ecommerce" ? ["shopify"] : s.role === "content" ? ["ptengine"] : ["meta"], locale)[0];
+  return { state: s, prefill: tr(msg("我上传了一份表格，帮我看看：{question}"), { question: q }) };
+}
+
+/** 一句话最长多少字 */
+export const DESCRIBE_MAX = 500;
+
+/**
+ * 角色页用一句话说你做什么（h 流第三节）：模型声明孵化内容（server/onboarding/describe.ts）。
+ *   - 读懂了：记下最接近的角色（个人记忆）与孵化方案，往下走（所有者出孵化确认卡；成员 / 查看者只取角色）；
+ *   - 不是在说自己做什么：原话当普通消息发给 Kumi（send），这一步留着；
+ *   - 读不了 / 超时 / 没有模型：通用模板（确认卡上一句「没读准」）。
+ */
+async function describeRole(ctx: Context, row: OnboardingRow, s: OnboardingState, raw: string, locale: Locale): Promise<OnboardingActResult> {
+  const text = raw.trim();
+  if (!text || text.length > DESCRIBE_MAX) fail(400, "一句话要 1 到 500 个字");
+  // 查看者不能发起会话、也不孵化：不白花一次模型调用
+  if (s.track === "viewer") fail(403, "查看者不能在这里说一句话");
+  // 已经不在这一步（另一个标签页先选了）：这句话照常发给 Kumi，不丢
+  if (s.current !== "role") return { state: s, send: text };
+  const { declareHatch } = await import("./describe.ts");
+  const d = await declareHatch(ctx, text, locale, { sessionId: row.sessionId ?? undefined });
+  inc("onboarding_describe_total", { result: d.kind });
+  if (d.kind === "other") return { state: s, send: text };
+  const plan: HatchPlan = d.kind === "work" ? d.plan : genericPlan("fallback");
+  const fresh = await rowOf(ctx);
+  if (!fresh) return { state: s, send: text };
+  const cur = parseState(fresh);
+  if (cur.current !== "role") return { state: cur, send: text };
+  // 成员 / 查看者那条线没有的角色（「管团队」）不记
+  const role = plan.role && rolesFor(cur.track).includes(plan.role) ? plan.role : null;
+  if (role) await rememberRole(ctx, role, locale, fresh.sessionId);
+  const patch: Partial<OnboardingState> = { role, ...(cur.track === "owner" ? { hatch: { ...(cur.hatch ?? { startedAt: Number(fresh.createdAt) }), plan } } : {}) };
+  return { state: await proceed(ctx, fresh, cur, "role", "done", { reply: text, patch }) };
+}
+
 /** 接一个平台（接数据那一步点了平台方块；孵化确认卡的「就用这个，接上 X」） */
 async function connectPlatform(ctx: Context, row: OnboardingRow, s: OnboardingState, platform: StandardPlatform, locale: Locale): Promise<OnboardingActResult> {
   const tr = trOf(locale);
@@ -527,6 +587,7 @@ async function connectPlatform(ctx: Context, row: OnboardingRow, s: OnboardingSt
 
 /** 确认卡上点的那一个（显示成用户说的一句） */
 const HATCH_REPLY: Record<HatchThen, string> = {
+  upload: msg("上传表格"),
   platform: msg("就用这个，接上 {platform}"),
   choose: msg("换个平台"),
   sample: msg("先用示例数据看看"),
@@ -539,12 +600,13 @@ const HATCH_REPLY: Record<HatchThen, string> = {
  * platform 当场开始接首选平台；choose 停在接数据（选别的平台）；sample / later 跳过接数据（示例 / 以后再接）；edit 停在接数据、把一句话放进输入框。
  */
 async function acceptHatch(ctx: Context, row: OnboardingRow, s: OnboardingState, name: string, then: HatchThen, locale: Locale): Promise<OnboardingActResult> {
-  if (s.track !== "owner" || !s.role || ctx.role !== "owner") fail(403, "只有所有者能孵化团队的界面");
+  if (s.track !== "owner" || ctx.role !== "owner") fail(403, "只有所有者能孵化团队的界面");
   const clean = name.trim();
   if (!clean || clean.length > 60) fail(400, "名字要 1 到 60 个字");
   if (s.hatch?.confirmedAt) return { state: s };
   const tr = trOf(locale);
-  const role = s.role!;
+  const plan = planOf(s);
+  const src = planSource(plan);
   // 先抢下这一次确认（比较后写）：两个标签页同时点、慢网络重试时只有一次往下写界面、改名、接平台
   const confirmedAt = Date.now();
   const claimed = await patchState(row, s, { hatch: { ...(s.hatch ?? { startedAt: Number(row.createdAt) }), confirmedAt, name: clean } });
@@ -552,10 +614,16 @@ async function acceptHatch(ctx: Context, row: OnboardingRow, s: OnboardingState,
   await renameWorkspace(ctx, clean);
   const { saveUi, teamUiInfo } = await import("../ui-config/service.ts");
   // 确认卡开着时团队默认已经被改过（说一句话改了界面）：不覆盖
-  if (!(await teamUiInfo(ctx))) await saveUi(ctx, "team", ROLE_TEMPLATES[role], { action: "hatch", ...(row.sessionId ? { sessionId: row.sessionId } : {}), extra: { role } });
-  const platform = ROLE_PLATFORM[role];
-  const reply = tr(HATCH_REPLY[then], { platform: platformLabel(platform, platform) });
-  inc("onboarding_hatched_total", { role, then });
+  if (!(await teamUiInfo(ctx))) await saveUi(ctx, "team", plan.config, { action: "hatch", ...(row.sessionId ? { sessionId: row.sessionId } : {}), extra: plan.role ? { role: plan.role } : {} });
+  // 主按钮：能一键接的「就用这个，接上 X」；要在对话里接的「就用这个，在对话里接上 X」；没有首选来源的「就用这个，选数据来源」
+  const reply = tightCjk(
+    then === "platform" && src.chat && src.label
+      ? tr(msg("就用这个，在对话里接上 {platform}"), { platform: src.label })
+      : then === "platform" && !src.label
+        ? tr(msg("就用这个，选数据来源"))
+        : tr(HATCH_REPLY[then], { platform: src.label ?? "" }),
+  );
+  inc("onboarding_hatched_total", { role: plan.role ?? plan.via, then });
   const fresh = (await rowOf(ctx))!;
   const cs = parseState(fresh);
   if (then === "sample" || then === "later") {
@@ -564,9 +632,15 @@ async function acceptHatch(ctx: Context, row: OnboardingRow, s: OnboardingState,
   }
   const next = await proceed(ctx, fresh, cs, "hatch", "done", { reply });
   if (then === "edit") return { state: next, draft: tr(msg("帮我改一下团队的界面：")) };
-  if (then === "platform" && next.current === "connect") {
-    const after = (await rowOf(ctx))!;
-    return connectPlatform(ctx, after, parseState(after), platform, locale);
+  if (next.current !== "connect") return { state: next };
+  const after = (await rowOf(ctx))!;
+  if (then === "upload") return startUpload(after, parseState(after), locale);
+  if (then !== "platform") return { state: next };
+  if (src.oneClick) return connectPlatform(ctx, after, parseState(after), src.oneClick, locale);
+  if (src.chat && src.label) {
+    // 不在内置平台里：替用户说一句，由 Kumi 在这个对话里接（先接后答）
+    const st = await patchState(after, parseState(after), { await: { kind: "connect", at: Date.now(), ...(plan.source ? { source: src.label } : { platform: plan.platform! }) } });
+    return { state: st, send: tightCjk(tr(CONNECT_PROMPT, { platform: src.label })) };
   }
   return { state: next };
 }

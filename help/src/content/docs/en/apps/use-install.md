@@ -1,6 +1,6 @@
 ---
 title: Open, install, authorize and pin apps
-description: Find apps your colleagues shared or apps from the store in All apps, confirm what an app can do the first time you open it, and pin it to the "Workspace" menu. Apps can also be used right inside conversations.
+description: Find apps your colleagues shared or apps from the store in All apps, confirm what an app can do the first time you open it, and pin it to the "Workspace" menu or put it right on Home, under "Today". Apps can also be used right inside conversations.
 type: how-to
 audience: human
 assets: [app]
@@ -8,10 +8,10 @@ capabilities: [P01, P04, P06]
 philosophy: [your-permissions, one-gate]
 roles: [owner, editor, member, viewer]
 plans: [free, starter, pro, enterprise]
-verified: 2026-10-25@fff2ba85
+verified: 2026-10-25@7bc02030
 ---
 
-By the end of this article, the "Silver-Gray Runner big-sale dashboard" a colleague shared with you is pinned in your "Workspace" menu: one click opens it every day, the numbers inside are fetched with your own permissions, and when you need to pause a campaign, a confirmation card still comes up first.
+By the end of this article, the "Silver-Gray Runner big-sale dashboard" a colleague shared with you sits on your Home, under "Today": every time you open Kumi you see it running, the numbers inside are fetched with your own permissions, and when you need to pause a campaign, a confirmation card still comes up first. If you'd rather not use space on Home, you can just pin it to the "Workspace" menu instead.
 
 An app is an asset a colleague built for the team to share, but it shouldn't let anyone exceed their permissions. So the first time each person opens an app, they first see clearly what it will do as them (read the ontology, read assets, store data, which agent answers), and it only counts once they click. Any item can be revoked later at any time (see [One Kumi, acting with your permissions](/en/philosophy/your-permissions/)). Any operation in an app that changes external systems or data goes through the same confirmation card as in a Kumi conversation (see [Everything with consequences goes through the same gate](/en/philosophy/one-gate/)).
 
@@ -70,6 +70,7 @@ At the bottom of the authorization page it says: "The app can't access any of yo
 
 - **Open**: **Pinned apps** in the "Workspace" menu (lists up to 3, in pinned order), **All apps → Installed**, ⌘K, or ask Kumi to "open …".
 - **Pin / Unpin**: on the app page, click **⋯ → Pin** at the end of the "Workspace" row. You'll see "Pinned. Find it in the Workspace menu", with **Undo**.
+- **Add to Home / Remove from Home**: on the app page, click **⋯ → Add to Home** at the end of the "Workspace" row. The app then runs right on Home, under "Today" (the card is about half a screen tall and scrolls inside). You'll see "Added "big-sale dashboard" to Home", with **Undo**. You can add up to 2; when Home is full you'll see "Home holds up to 2 dashboards. Remove one first." This only changes your own layout. The card header on Home has **Open** (goes to the app page) and **⋯ → Remove from Home**. If the app needs you to authorize it first, the card on Home says "Finish authorizing this dashboard in the app first, then you can see it right here on Home." with **Open the app to authorize**.
 - **Put it in the sidebar**: besides the "Workspace" menu, you can tell Kumi "Put the big-sale dashboard in the sidebar". See [The interface is an asset too](/en/ui/ui-config/).
 - **Open in a new window**: **⋯ → Open in a new window**.
 - **Uninstall**: click **Uninstall** under **⋯ → App permissions** (or "More" in the app settings). The confirmation dialog says "It will be removed from your sidebar, and the permissions, agent attachments and tool settings you gave it are cleared. Your data in the app is kept; reinstalling asks for permission again."
@@ -87,7 +88,7 @@ Apps can provide tools. Once you tick an agent under "Tools for agents", that ag
 ## What you'll see when it's done
 
 - The app opens filling the content area; the "Workspace" row shows "Workspace · app name".
-- Once pinned, it appears in the "Workspace" menu.
+- Once pinned, it appears in the "Workspace" menu; once added to Home, a card running it appears on Home, under "Today".
 - In All apps, its card button changes from **Install** to **Open**.
 
 ## Common situations and limits

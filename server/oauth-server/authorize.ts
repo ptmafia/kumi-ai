@@ -9,7 +9,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { randomBytes } from "node:crypto";
 import { In, IsNull, LessThan } from "typeorm";
 import { repo } from "../db/data-source.ts";
-import { OAuthCodes, OAuthGrants, OAuthRequests, Memberships, Workspaces, type OAuthRequestRow } from "../db/entities.ts";
+import { OAuthCodes, OAuthGrants, OAuthRequests, Memberships, Users, Workspaces, type OAuthRequestRow } from "../db/entities.ts";
 import { audit, authorize, fail, type Context } from "../store.ts";
 import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
 import { requestLocale } from "../locale.ts";
@@ -109,7 +109,25 @@ export type ConsentView = {
   workspaces: { id: string; name: string; role: Context["role"]; enabled: boolean }[];
   defaultWorkspace: string | null;
   expiresAt: number;
+  /** 隐私政策与服务条款（部署配了 https 地址才给，同意页页脚的入口） */
+  legal?: { privacy?: string; terms?: string };
+  /** 当前登录的账号（同意页写「以 X 登录 · 换个账号」，防止授权错账号） */
+  account: { email: string; name: string };
 };
+
+/** 隐私政策 / 服务条款的地址：只认 https（KUMI_PRIVACY_URL / KUMI_TERMS_URL），都没配返回 undefined */
+export function legalLinks(env: NodeJS.ProcessEnv = process.env): ConsentView["legal"] {
+  const ok = (v: string | undefined) => {
+    try {
+      return v && new URL(v).protocol === "https:" ? v : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  const privacy = ok(env.KUMI_PRIVACY_URL);
+  const terms = ok(env.KUMI_TERMS_URL);
+  return privacy || terms ? { ...(privacy ? { privacy } : {}), ...(terms ? { terms } : {}) } : undefined;
+}
 
 /** GET /api/oauth/requests/:id */
 export async function consentView(req: IncomingMessage, userId: string, id: string, current: string | null): Promise<ConsentView> {
@@ -134,6 +152,10 @@ export async function consentView(req: IncomingMessage, userId: string, id: stri
     workspaces,
     defaultWorkspace: pick,
     expiresAt: Number(row.expiresAt),
+    ...(legalLinks() ? { legal: legalLinks() } : {}),
+    account: await repo(Users)
+      .findOne({ where: { id: userId }, select: { id: true, email: true, name: true } })
+      .then((u) => ({ email: u?.email ?? "", name: u?.name ?? "" })),
   };
 }
 

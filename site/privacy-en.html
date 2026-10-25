@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en" class="lang-en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy Policy · Kumi</title>
+<meta name="description" content="This policy explains what personal data [Operator] (&quot;we&quot;) processes when you use Kumi — the web app, its API, and Kumi's connection for external AI cl">
+<style>
+:root{--canvas:#faf8f4;--surface:#fff;--border-soft:#ebe5da;--ink:#2b2926;--ink-2:#5f5a52;--ink-3:#736b60;--accent:#3b5bdb;--warn-bg:#fbf1e1;--warn-fg:#94621a;--sans:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif;--serif:"Songti SC","Noto Serif SC","Source Han Serif SC",Georgia,serif}
+.lang-en{--sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,system-ui,sans-serif;--serif:Georgia,"Times New Roman",serif}
+.lang-ja{--sans:"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP","Yu Gothic UI",Meiryo,system-ui,sans-serif;--serif:var(--sans)}
+*{box-sizing:border-box}body{margin:0;background:var(--canvas);color:var(--ink);font:16px/1.75 var(--sans)}
+a{color:var(--accent)}a:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:4px}
+header,main,footer{max-width:760px;margin:0 auto;padding:0 24px}
+header{display:flex;align-items:center;justify-content:space-between;gap:16px;padding-top:24px;padding-bottom:24px}
+header .brand{font:600 20px var(--serif);color:var(--ink);text-decoration:none}
+nav{display:flex;gap:14px;flex-wrap:wrap;font-size:14px}nav a{color:var(--ink-3);text-decoration:none}nav a[aria-current]{color:var(--ink);font-weight:600}
+h1{font:600 34px/1.25 var(--serif);margin:24px 0 8px;letter-spacing:-.01em}
+.meta{color:var(--ink-3);font-size:14px;margin:0 0 20px}
+.draft{background:var(--warn-bg);color:var(--warn-fg);border-radius:10px;padding:10px 14px;font-size:14px;margin:0 0 20px}
+.intro{color:var(--ink-2);margin:0 0 8px}
+section{border-top:1px solid var(--border-soft);padding:20px 0 4px;margin-top:20px}
+h2{font:600 20px/1.4 var(--serif);margin:0 0 10px}
+ul{margin:0;padding-left:1.2em}li{margin:0 0 8px}p{margin:0 0 8px}
+footer{display:flex;gap:16px;flex-wrap:wrap;color:var(--ink-3);font-size:14px;padding-top:32px;padding-bottom:48px;border-top:1px solid var(--border-soft);margin-top:40px}
+@media (max-width:480px){h1{font-size:28px}body{font-size:15px}}
+</style>
+</head>
+<body>
+<header><a class="brand" href="en.html">Kumi</a><nav aria-label="Language"><a href="privacy.html" hreflang="zh-CN" lang="zh-CN">中文</a><a href="privacy-en.html" hreflang="en" lang="en" aria-current="page">English</a><a href="privacy-ja.html" hreflang="ja" lang="ja">日本語</a></nav></header>
+<main>
+<h1>Privacy Policy</h1>
+<p class="meta">Effective date：[effective date]</p>
+<p class="draft" role="note">Draft: operator, contact email and effective date are replaced and the text is reviewed by counsel before publication.</p>
+<p class="intro">This policy explains what personal data [Operator] (&quot;we&quot;) processes when you use Kumi — the web app, its API, and Kumi's connection for external AI clients such as Claude and ChatGPT — why, who receives it, how long we keep it, and what you can do about it. Questions: [contact email].</p>
+<section><h2>Data we collect</h2><ul><li>Account data: your name, email address, a one-way hash of your password, interface language and time zone.</li><li>Workspace content you or your teammates put into Kumi: conversations, files, tables, pages, apps, the business definitions (metrics, object types), context records (for example a featured product), memory, automations and rules.</li><li>Data from platforms you connect (for example ad platforms or your store): campaign, spend, conversion and order data that Kumi fetches when you ask. Credentials for those connections are stored encrypted and never shown back.</li><li>Usage and billing data: plan, credits used, invoices.</li><li>Security and audit data: IP address and browser information at sign-in, and an audit log of changes (who did what, when).</li><li>External AI client connections: the client's name and the web address it returns to, the workspace and permissions you granted, when you granted them, and a record of each tool call (tool name, time, success). We do not receive your chat history, memory or files in that client — only the arguments it sends when it calls a Kumi tool.</li></ul></section>
+<section><h2>How we use it</h2><ul><li>To provide Kumi: answer questions with your team's definitions, run automations and rules, and carry out changes you confirm.</li><li>To keep it safe: authentication, rate limits, abuse prevention, and the audit log.</li><li>To bill you and to support you when you contact us.</li><li>We do not sell personal data, show ads, or use your content to train our own models.</li></ul></section>
+<section><h2>Who receives it</h2><ul><li>The AI model service selected in your workspace processes the content needed to answer each request. Whether that service keeps or trains on it is governed by its own terms; you choose the service in “Workspace settings → Model connection”.</li><li>External AI clients you authorize (for example Claude or ChatGPT) receive the results of the Kumi tools they call — only what you could see yourself in that workspace — and process them with their own models under their own policies.</li><li>Platforms you connect receive the changes you confirm (for example a new daily budget).</li><li>Service providers that host and run Kumi for us (hosting, an isolated code-execution environment, email delivery), bound by contract to process data only on our instructions.</li><li>Authorities, when the law requires it.</li></ul></section>
+<section><h2>Connections from external AI clients</h2><ul><li>You choose the workspace and permissions on Kumi's authorization page. Read-only access is always included; letting Kumi do tasks for you and submitting changes are optional.</li><li>Every change an external AI client submits waits for your confirmation in Kumi or in a confirmation card, and each decision is written to the audit log.</li><li>Disconnect any time in “Workspace settings → Connected apps”; access stops immediately. Workspace owners can also turn off external connections for the whole workspace.</li></ul></section>
+<section><h2>How long we keep it</h2><ul><li>Account data: while your account exists.</li><li>Workspace content: until you delete it or the workspace; items in the trash are permanently deleted after 30 days; run event details are deleted 90 days after the run ends.</li><li>External AI client access: access tokens expire after 1 hour, refresh tokens after 30 days of non-use, and each authorization after at most 180 days. Unconfirmed change requests expire after 24 hours.</li><li>Audit log, usage and billing records: kept for the life of the workspace and deleted with it, unless the law requires longer.</li></ul></section>
+<section><h2>Your choices and rights</h2><ul><li>See, export or delete your personal memory in “Workspace settings → Personalization”.</li><li>Disconnect external AI clients and platform connections at any time.</li><li>Workspace owners can delete the workspace and everything in it from “Workspace settings → Data &amp; storage”.</li><li>You may ask for access to, correction or deletion of your personal data, or object to processing, by writing to [contact email]. We answer within 30 days.</li></ul></section>
+<section><h2>Security</h2><p>Credentials are encrypted; passwords and API keys are stored only as one-way hashes; personal data such as phone numbers and email addresses is masked before content is sent to a model; code runs in an isolated environment that cannot reach Kumi's servers or credentials.</p></section>
+<section><h2>Children</h2><p>Kumi is a business tool and is not directed at children under 16.</p></section>
+<section><h2>Changes</h2><p>We will post changes here and update the effective date. For material changes we will notify workspace owners in advance.</p></section>
+</main>
+<footer><a href="en.html">Kumi home</a><a href="terms-en.html">Terms of Service</a><span>© 2026 Kumi</span></footer>
+</body>
+</html>

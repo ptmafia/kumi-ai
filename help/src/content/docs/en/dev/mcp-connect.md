@@ -64,7 +64,7 @@ The first gets a sorted table, with "How it's calculated: ROAS (platform-reporte
 
    **Claude (web or desktop)**: open "Connectors" in settings and click "Add custom connector". Enter Kumi as the name and the MCP address as the URL, save, then click "Connect".
 
-   **ChatGPT**: find the option to add a custom connector (MCP) in settings. Enter Kumi as the name and the MCP address as the URL, choose OAuth for authentication, and save.
+   **ChatGPT**: in settings, open “Apps & Connectors” and turn on Developer mode under “Advanced settings” at the bottom. Back in “Apps & Connectors”, choose “Create”, enter Kumi as the name and the MCP address you copied as the URL, choose OAuth for authentication, and save.
 
    **Cursor**: add a server in MCP settings, or add the snippet below to `~/.cursor/mcp.json`, and click sign in when prompted.
 
@@ -86,7 +86,7 @@ The first gets a sorted table, with "How it's calculated: ROAS (platform-reporte
 
 4. **Choose a workspace.** Pick one in the **Workspaces** dropdown; the connection can only use content you can see in this one workspace. Workspaces with external connections turned off are grayed out, marked "Owner turned off external connections".
 
-5. **Tick permissions**, then click **Allow**. See the table below for what the three permissions mean.
+5. **Check the permissions**, then click **Allow**. All three are ticked by default (viewers only get read-only). If you don't want it to submit changes, untick **Submit changes** — even when ticked, nothing changes on its own: every change waits for you to confirm it again. See the table below for what each one means.
 
    <!-- shot: oauth-consent | Kumi's authorization page: the client name with a "Verified" mark, the workspace dropdown, three permissions (the read-only one marked "Required"), Cancel and Allow buttons -->
 
@@ -97,8 +97,8 @@ The first gets a sorted table, with "How it's calculated: ROAS (platform-reporte
 | Option | Meaning | Default | What changes if you change it | Can it be withdrawn |
 |---|---|---|---|---|
 | **Look up data and context (read-only)** | Look up business objects, calculate metrics the way Kumi defines them, and read context. Nothing gets changed | Always ticked ("Required") | Can't be unticked | Disconnect |
-| **Let the Kumi assistant do tasks for you** | Hand whole tasks such as multi-step analysis and writing reports to Kumi to finish in one conversation; uses your credits; Kumi still asks you when something in the run needs changing | Ticked if the client requested it | When unticked, the client can't call the "hand to Kumi" tools | Untick when reauthorizing, or disconnect |
-| **Submit changes** | Create automations, create automated rules, record context, change budgets or pause ads; each time, it only runs after you confirm on a card or in Kumi | Ticked if the client requested it | When unticked, the client's calls to write tools are rejected (`insufficient_scope`), and it asks you to authorize again with the permission it needs | Same as above |
+| **Let the Kumi assistant do tasks for you** | Hand whole tasks such as multi-step analysis and writing reports to Kumi to finish in one conversation; uses your credits; Kumi still asks you when something in the run needs changing | Ticked (Claude, ChatGPT and others request it); greyed out for viewers | When unticked, the client can't call the "hand to Kumi" tools | Untick when reauthorizing, or disconnect |
+| **Submit changes** | Create automations, create automated rules, record context, change budgets or pause ads; each one runs only after you click “Allow” in the conversation or in Kumi | Ticked (Claude, ChatGPT and others request it); greyed out for viewers | When unticked, the client doesn't see the write tools and will tell you it can't; to add it, reconnect once from the client | Same as above |
 | **Workspaces** | This connection only works in the chosen workspace | The one last authorized for this client, otherwise the current one | To switch workspaces, authorize once more | Disconnect |
 
 Your effective permission is always the lesser of "your role in the workspace" and "the permissions ticked here": even with Submit changes ticked, someone with only the Member role can't run ontology actions (pausing a campaign, for example, needs edit access). If you're downgraded to Viewer in the workspace, the connection is left with read-only; once removed from the workspace, the connection stops working immediately.
@@ -121,11 +121,21 @@ Writes never run directly; they always create a confirmation request first, whic
 
 Confirmation requests are valid for 24 hours; once expired they say "This request wasn't handled within 24 hours and has expired. If you still need it, submit it again from <client>." Only the person who authorized the connection can confirm; opening the confirmation link with another account shows "The account you're signed in with didn't authorize this connection". Every confirmation is written to the audit log, recording which method it was confirmed in.
 
+**The client's own prompt isn't Kumi's confirmation**: clients such as Claude and ChatGPT may first ask "Allow this tool?" before calling a tool that changes things. That is the client's prompt; even after you allow it, Kumi only creates a confirmation request — the step above is what decides whether anything runs.
+
+**Going back to the client after you confirm**: once you click **Allow** on Kumi's confirmation page, the page says "Go back to <client> and say “done” — it will find the result." When you confirm through a link, the client isn't told automatically; it needs to check once more (`kumi_action_status`).
+
 <!-- shot: mcp-confirm-page | The "Approve an action from an external app" page: From Claude Code · a connection you authorized on 10/16, a before/after comparison of pausing a campaign, the "I've checked what will change" checkbox, Deny and Allow -->
+
+## Where your data goes
+
+- **What the client receives**: the results of the tools it calls — computed numbers, object lists, context, the status of confirmation requests — limited to what you can see yourself in that workspace. The client and the model it uses process those results; whether they keep them is governed by the client's own terms.
+- **What Kumi receives**: only the arguments the client sends when it calls a tool, plus a record of the connection and each call (client name, time, tool name, success). Kumi can't read your chat history, memory or files in that client.
+- **How to take it back**: disconnect in **Connected apps**; access stops immediately. For details see the **Privacy policy** and **Terms of service** links at the bottom of the authorization page (shown when your deployment has set them) and "[Data security and privacy](/en/account/privacy-security/)".
 
 ## Common situations and limits
 
-- **A client with read-only authorization wants to create an alert**: it receives 403 `insufficient_scope` and starts authorization again with the permission it needs; tick **Submit changes** on the authorization page and allow.
+- **You unticked "Submit changes" and now want an alert**: the client has no write tools in its list, so it will say it can't. Reconnect Kumi from the client (most clients have a "Reconnect" option in their connection settings), tick **Submit changes** on the authorization page and allow; the existing connection is updated rather than duplicated.
 - **The authorization page shows "This connection request has expired"**: connection requests are valid for 10 minutes, can be used once, and can only continue in the browser that opened when the connection started. Go back to the client and connect Kumi again.
 - **Every workspace is grayed out**: the page says "External connections are turned off in all of your workspaces. Ask a workspace owner if you need them." Once the owner turns on **Allow external AI clients** under **Connected apps → External connection settings**, earlier connections are restored without reauthorizing.
 - **It doesn't drop even after a long time unused**: access tokens are valid for 1 hour, and the client renews them automatically with a refresh token; refresh tokens are valid for 30 days and are replaced on each renewal. One authorization lasts at most 180 days, after which you authorize once more.

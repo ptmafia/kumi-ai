@@ -53,7 +53,7 @@ Click the account row at the very bottom of the sidebar:
 
 - **Workspaces** (submenu): every workspace you've joined and your role in each; "New workspace." Each workspace keeps its own ontology, connections, memory and conversations.
 - **Plan status**: billed workspaces show a line here. For the Owner it opens "Plans & billing"; for everyone else, "Usage."
-- **Workspace settings**: Kumi assistant, Model connections, Members, Plans & billing, Usage, API key, Connected apps, App publishing, Share, Audit log, Data & storage, Personalization. Which ones you see depends on your role; the Owner sees all of them (see ["Kumi assistant" settings](/en/team/kumi-settings/)).
+- **Workspace settings**: Kumi assistant, Model connections, Members, Plans & billing, Usage, API key, Connected apps, App publishing, Sharing, Audit log, Data & storage, Personalization. Which ones you see depends on your role; the Owner sees all of them (see ["Kumi assistant" settings](/en/team/kumi-settings/)).
 - **Account settings**: display name, email (can be changed; requires verifying again), password (see [Account, language and multiple workspaces](/en/account/profile/)).
 - **Personalization**: your personal memory "About you," actions that run automatically, and reminder settings for Home "Today" (see [Memory and team instructions](/en/memory/memory/)).
 - **Language**: 简体中文, English, 日本語. Kumi replies in the language you ask in.

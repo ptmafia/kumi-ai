@@ -85,3 +85,14 @@ test("homeSuggestionsFor：对话式上手还没走完时，「试试」不再�
   assert.deepEqual(homeSuggestionsFor(list, { onboardingPending: true }).map((s: any) => s.starter), ["ontology", "upload", "about"]);
   assert.equal(homeSuggestionsFor(list, { onboardingPending: false }).length, 4);
 });
+
+test("homeSuggestionsFor：孵化完成前，「试试」只留「接着做：开始使用 Kumi」（不把人从孵化主线上拉走）", () => {
+  const list = [
+    { kind: "starter" as const, starter: "ontology" as const },
+    { kind: "session" as const, sessionId: "s_ob", name: "开始使用 Kumi" },
+    { kind: "session" as const, sessionId: "s_other", name: "别的" },
+    { kind: "starter" as const, starter: "upload" as const },
+  ];
+  assert.deepEqual(homeSuggestionsFor(list, { onboardingPending: true, hatchSession: "s_ob" }).map((s: any) => s.sessionId), ["s_ob"]);
+  assert.equal(homeSuggestionsFor(list, { onboardingPending: true }).length, 4);
+});

@@ -953,6 +953,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         apps: { pinned: await pinnedApps(ctx) },
         // 界面配置资产（侧栏提上来的入口与应用、首页「今天」的板块）：生效 = 团队默认 ⊕ 个人改动；API Key 没有界面
         ...(ctx.apiKeyId ? {} : { ui: await (await import("./ui-config/service.ts")).uiStateFor(ctx) }),
+        // 孵化你的 Kumi（server/onboarding/hatch.ts）：所有者侧栏顶部的名字与进度、首页空白画布 / 格子；不在孵化里的是 null
+        ...(ctx.apiKeyId ? {} : { hatch: await (await import("./onboarding/hatch.ts")).hatchView(ctx).catch(() => null) }),
         isPlatformAdmin: await isPlatformAdmin(user.id),
         // 账号设置里平台管理员身份的来源（按用户 ID / 按已验证的邮箱），或「验证邮箱后成为平台管理员」；不相干的人没有这个字段
         ...(await platformAdminStatus(user.id).then((p) => (p ? { platformAdmin: p } : {}))),

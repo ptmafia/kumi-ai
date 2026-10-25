@@ -522,6 +522,8 @@ export type Bootstrap = {
   popularAgentIds?: string[];
   /** 界面配置资产（shared/ui-config.ts）：侧栏提上来的入口与应用、首页「今天」的板块；生效 = 团队默认 ⊕ 个人改动。API Key 没有 */
   ui?: import("./ui-config.ts").UiState;
+  /** 孵化你的 Kumi（所有者、新工作空间）：侧栏名字与进度、首页空白画布 / 格子；不在孵化里时 null 或没有 */
+  hatch?: import("./hatch.ts").HatchView | null;
 };
 /**
  * 运行限制的范围（服务端 agentSchema、编辑器数字框、起草共用）。2026-10-09 用户裁定：长任务多，新建 Agent 默认取上限——

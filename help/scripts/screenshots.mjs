@@ -34,8 +34,8 @@ const CHROME =
 const SERVER_JS = join(ROOT, "dist/server.js");
 
 // ---------------------------------------------------------------- 截图名与 --only
-/** 第一版就有的 13 张（下面主流程里截） */
-const CORE_NAMES = ["onboarding-role", "meta-credentials", "onboarding-answer", "rule-confirm", "home", "answer-first", "connections", "ontology", "automations", "library", "members-invite", "skill-env", "connected-apps"];
+/** 主流程里截的 15 张（第一版 13 张 + 孵化的确认卡、诞生记录） */
+const CORE_NAMES = ["onboarding-role", "onboarding-hatch", "meta-credentials", "onboarding-birth", "onboarding-answer", "rule-confirm", "home", "answer-first", "connections", "ontology", "automations", "library", "members-invite", "skill-env", "connected-apps"];
 const PACKS = ["w1", "w2", "w3", "w4", "w5", "w6", "w7", "w8"];
 const MODULES = [];
 for (const id of PACKS) {
@@ -67,7 +67,7 @@ if (!existsSync(CHROME)) throw new Error(`找不到浏览器：${CHROME}（用 C
 const LANGS = (process.env.SHOTS_LANGS || "zh,en,ja").split(",").map((s) => s.trim()).filter(Boolean);
 const OUT = join(HELP, "public/screenshots");
 const README_TXT = `由 help/scripts/screenshots.mjs 生成（假平台 + 脚本化假模型 + 演示工作空间「Kumi 演示」），不要手改。
-第一版的 13 张在 screenshots.mjs 主流程里截；第二版蓝图（help/PLAN-v2.md §7）各写作包新增的在 scripts/help-shots-w1.mjs … help-shots-w8.mjs。
+主流程的 15 张在 screenshots.mjs 里截；第二版蓝图（help/PLAN-v2.md §7）各写作包新增的在 scripts/help-shots-w1.mjs … help-shots-w8.mjs。
 全部截图名：node --import tsx help/scripts/screenshots.mjs --list；只重截几张：--only 名字1,名字2。重新生成见 help/README.md「更新截图」。
 `;
 const VIEW = { width: 1280, height: 800 };
@@ -337,11 +337,13 @@ try {
     await role.waitFor({ timeout: 20000 });
     await shot(page, lang, "onboarding-role");
 
-    // ---- 2. 接上数据：选广告投放 → 点 Meta → 填令牌的连接页
+    // ---- 2. 孵化你的 Kumi：选广告投放 → 界面长出来的确认卡（等组装动画走完）→「就用这个，接上 Meta」→ 填令牌的连接页
     await role.getByRole("button", { name: tr(lang, "广告投放") }).click();
-    const connect = page.locator('[data-onboarding-step="connect"][data-onboarding-active]');
-    await connect.waitFor({ timeout: 20000 });
-    await connect.getByRole("button", { name: /Meta/ }).click();
+    const hatch = page.locator('[data-onboarding-step="hatch"][data-onboarding-active]');
+    await hatch.waitFor({ timeout: 20000 });
+    await sleep(1600);
+    await shot(page, lang, "onboarding-hatch", { scroll: "[data-hatch-card]" });
+    await hatch.locator("[data-onboarding-controls] button").first().click();
     await page.waitForURL(/#\/connections/, { timeout: 20000 });
     await sleep(800);
     await shot(page, lang, "meta-credentials");
@@ -368,6 +370,8 @@ try {
       await shot(page, lang, "rule-confirm", { scroll: "[data-approval]" });
       await approval.locator("[data-approval-allow]").first().click();
       await page.locator('[data-onboarding-step="invite"][data-onboarding-active]').waitFor({ timeout: 30000 });
+      // 诞生记录：邀请前一条
+      await shot(page, lang, "onboarding-birth", { scroll: "[data-hatch-birth]" });
       // 叫上同事：这里先跳过（邀请在成员页截）
       await page.locator('[data-onboarding-step="invite"][data-onboarding-active]').getByRole("button", { name: tr(lang, "以后再说") }).click();
       await sleep(800);

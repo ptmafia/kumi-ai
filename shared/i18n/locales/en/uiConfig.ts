@@ -64,6 +64,7 @@ const dict: Record<string, string> = {
   "ui::首页调了「{name}」的位置": "Moved “{name}” on Home",
   "ui::首页去掉「{name}」": "Removed “{name}” from Home",
   "ui::最初的版本": "First version",
+  "ui::按「{role}」孵化": "Hatched for {role}",
   "ui::撤回上一次修改": "Undid the last change",
   "ui::回退到 v{n}": "Went back to v{n}",
   "ui::恢复团队默认": "Restored team default",

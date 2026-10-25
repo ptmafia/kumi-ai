@@ -7,7 +7,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { fail, type Context } from "../store";
 import type { Locale } from "../../shared/i18n/index.ts";
-import { ONBOARDING_STEPS, WORK_ROLES, type OnboardingAct } from "../../shared/onboarding.ts";
+import { HATCH_THEN, ONBOARDING_STEPS, WORK_ROLES, type OnboardingAct } from "../../shared/onboarding.ts";
 import { actOnboarding, onboardingView, resumeOnboarding, startOnboarding } from "./service.ts";
 
 type Helpers = { send: (res: ServerResponse, body: unknown, status?: number) => void; json: (req: IncomingMessage, max?: number) => Promise<unknown> };
@@ -15,6 +15,8 @@ type Helpers = { send: (res: ServerResponse, body: unknown, status?: number) => 
 const actSchema = z.union([
   z.object({ step: z.literal("role"), choice: z.literal("pick"), role: z.enum(WORK_ROLES) }).strict(),
   z.object({ step: z.enum(ONBOARDING_STEPS), choice: z.literal("skip") }).strict(),
+  z.object({ step: z.literal("hatch"), choice: z.literal("accept"), name: z.string().max(200), then: z.enum(HATCH_THEN) }).strict(),
+  z.object({ step: z.literal("tune"), choice: z.literal("accept") }).strict(),
   z.object({ step: z.literal("connect"), choice: z.literal("platform"), platform: z.enum(["meta", "shopify", "ptengine"]) }).strict(),
   z.object({ step: z.literal("connect"), choice: z.enum(["check", "upload", "sample", "resume"]) }).strict(),
   z.object({ step: z.literal("answer"), choice: z.literal("pick"), key: z.string().min(1).max(80), value: z.string().min(1).max(200), label: z.string().max(200).optional() }).strict(),

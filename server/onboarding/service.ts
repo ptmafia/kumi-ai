@@ -43,6 +43,9 @@ import { platformLabel } from "../../shared/ontology/labels.ts";
 import type { StandardPlatform } from "../../shared/ontology/standard-actions.ts";
 import { COPY, platformList, roleQuestionsText, ruleCondition, trOf } from "./copy.ts";
 import { roleAnswer, sampleAnswer } from "./first-answer.ts";
+import { birthRecord, connectedPlatforms, renameWorkspace } from "./hatch.ts";
+import { memberTune, ROLE_PLATFORM, ROLE_TEMPLATES } from "../../shared/hatch.ts";
+import type { HatchThen } from "../../shared/onboarding.ts";
 
 /** 「开始使用 Kumi」：会话名（源文案） */
 export const ONBOARDING_SESSION_NAME = msg("开始使用 Kumi");
@@ -108,19 +111,12 @@ export async function startOnboarding(ctx: Context, locale: Locale): Promise<{ s
 
 // ---------------------------------------------------------------- 每一步的话
 
-type Built = { details: OnboardingNoteDetails | null; complete?: "done" | "skipped" };
+/** patch：这一步要顺带记进状态的（孵化开始的时间）；pre：写在这一条前面的说明（邀请前的诞生记录） */
+type Built = { details: OnboardingNoteDetails | null; complete?: "done" | "skipped"; patch?: Partial<OnboardingState>; pre?: OnboardingNoteDetails[] };
 
 async function nameOf(userId: string): Promise<string> {
   const u = await repo(Users).findOne({ where: { id: userId }, select: { id: true, name: true, email: true } });
   return u?.name || u?.email?.split("@")[0] || "";
-}
-
-/** 接好了、能直接问的平台（先答后建的状态；不生成、不算数） */
-async function connectedPlatforms(ctx: Context, locale: Locale): Promise<{ platforms: { platform: StandardPlatform; label: string }[]; state: string }> {
-  const { answerFirst } = await import("../ontology/default-core.ts");
-  const s = await answerFirst(ctx, locale, { answer: false }).catch(() => null);
-  if (!s) return { platforms: [], state: "unavailable" };
-  return { platforms: ["default", "confirmed", "ready", "waiting"].includes(s.state) ? s.platforms : [], state: s.state };
 }
 
 /** 平台接好了没有：有能用的平台（或已经要选账户 / 公共本体是人搭的）就算接好了 */
@@ -175,7 +171,12 @@ async function buildNote(ctx: Context, row: OnboardingRow, s: OnboardingState, s
   switch (step) {
     case "role": {
       const name = await nameOf(ctx.userId);
-      if (s.track === "owner") return { details: { v: 1, step, text: para(tr(COPY.ownerHello, { name }), tr(COPY.ownerAsk)), roles: rolesFor("owner") } };
+      if (s.track === "owner") {
+        // 还能孵化（新工作空间、没有团队默认）：预告一句选了以后会长出什么
+        const { teamUiInfo } = await import("../ui-config/service.ts");
+        const hint = (await teamUiInfo(ctx)) ? "" : tr(COPY.ownerHatchHint);
+        return { details: { v: 1, step, text: para(tr(COPY.ownerHello, { name }), tr(COPY.ownerAsk), hint), roles: rolesFor("owner") } };
+      }
       const ws = (await repo(Workspaces).findOne({ where: { id: ctx.workspaceId }, select: { id: true, name: true } }))?.name ?? "";
       const { platforms } = await connectedPlatforms(ctx, locale);
       const ownerRow = await repo(Memberships).findOne({ where: { workspaceId: ctx.workspaceId, role: "owner" }, select: { workspaceId: true, userId: true } });
@@ -186,7 +187,10 @@ async function buildNote(ctx: Context, row: OnboardingRow, s: OnboardingState, s
           : platforms.length
             ? tr(owner ? COPY.memberHello : COPY.memberHelloTeam, { workspace: ws, name, owner, platforms: platformList(platforms.map((p) => p.label), tr) })
             : tr(COPY.memberHelloNoData, { workspace: ws, name });
-      return { details: { v: 1, step, text: para(hello, tr(s.track === "viewer" ? COPY.viewerAsk : COPY.memberAsk)), roles: rolesFor(s.track) } };
+      // 团队的 Kumi 是所有者孵化的：成员第一句说清楚（这是团队的界面，不用再孵化）
+      const { teamUiInfo } = await import("../ui-config/service.ts");
+      const hatched = s.track === "member" && (await teamUiInfo(ctx))?.action === "hatch" ? tr(owner ? COPY.memberHatched : COPY.memberHatchedTeam, { workspace: ws, owner }) : "";
+      return { details: { v: 1, step, text: para(hatched, hello, tr(s.track === "viewer" ? COPY.viewerAsk : COPY.memberAsk)), roles: rolesFor(s.track) } };
     }
     case "connect": {
       const { platforms } = await connectedPlatforms(ctx, locale);
@@ -209,8 +213,14 @@ async function buildNote(ctx: Context, row: OnboardingRow, s: OnboardingState, s
       if (!plan) return { details: { v: 1, step, text: tr(COPY.todayExplain) }, complete: "done" };
       return { details: { v: 1, step, text: tr(COPY.todayRule, { condition: ruleCondition(plan, tr) }), rule: { sentence: ruleCondition(plan, tr), time: "09:00" } } };
     }
-    case "invite":
+    case "invite": {
+      // 孵化过的所有者：邀请前先写诞生记录（回到接数据后再走到这里会重写一份）
+      if (s.hatch?.confirmedAt && !s.hatch.birthAt) {
+        const birth = await birthRecord(ctx, row, s, locale);
+        return { details: { v: 1, step, text: tr(COPY.invite) }, pre: [{ v: 1, step: "birth", text: tr(COPY.birthClosing), birth }], patch: { hatch: { ...s.hatch, birthAt: Date.now() } } };
+      }
       return { details: { v: 1, step, text: tr(COPY.invite) } };
+    }
     case "rules": {
       const r = await teamRules(ctx, locale);
       return { details: { v: 1, step, text: r.items.length ? tr(COPY.rules) : tr(COPY.rulesNone), rules: r.items, ...(r.ontologyId ? { ontologyId: r.ontologyId } : {}) }, complete: "done" };
@@ -222,6 +232,26 @@ async function buildNote(ctx: Context, row: OnboardingRow, s: OnboardingState, s
     }
     case "needs":
       return { details: { v: 1, step, text: tr(s.track === "viewer" ? COPY.needsViewer : COPY.needsMember) }, complete: "done" };
+    case "hatch": {
+      // 只给新工作空间的所有者、选了角色的：已有团队默认 / 直接开始都不孵化（这一步不出现）
+      const { teamUiInfo } = await import("../ui-config/service.ts");
+      if (s.track !== "owner" || !s.role || (await teamUiInfo(ctx))) return { details: null, complete: "done" };
+      const ws = (await repo(Workspaces).findOne({ where: { id: ctx.workspaceId }, select: { id: true, name: true } }))?.name ?? "";
+      const platform = ROLE_PLATFORM[s.role];
+      return {
+        details: { v: 1, step, text: tr(COPY.hatchGrown, { role: tr(WORK_ROLE_LABEL[s.role]), platform: platformLabel(platform, platform) }), hatch: { role: s.role, name: ws, platform, config: ROLE_TEMPLATES[s.role] } },
+        patch: { hatch: s.hatch ?? { startedAt: Number(row.createdAt) } },
+      };
+    }
+    case "tune": {
+      // 被邀请的成员：角色模板里有、团队默认没有的侧栏入口，出一张现有的界面对比卡（只改个人补丁）；一样、没有团队默认时不出现
+      const { teamUiInfo, currentFor } = await import("../ui-config/service.ts");
+      const team = s.track === "member" && s.role ? await teamUiInfo(ctx) : null;
+      const after = team ? memberTune(team.config, s.role!) : null;
+      if (!team || !after) return { details: null, complete: "done" };
+      const labels = Object.fromEntries((await currentFor(ctx, "team")).sidebar.flatMap((e) => (e.kind === "app" ? [[e.id, e.name]] : [])));
+      return { details: { v: 1, step, text: tr(COPY.tune, { role: tr(WORK_ROLE_LABEL[s.role!]) }), tune: { before: team.config, after, labels } } };
+    }
   }
 }
 
@@ -249,6 +279,33 @@ async function appendNotes(row: Pick<OnboardingRow, "workspaceId" | "sessionId" 
   for (const d of notes) await appendDurableNote(row.workspaceId, row.sessionId, { role: "custom", customType: ONBOARDING_NOTE_TYPE, content: modelText(d, localeOf(row)), display: true, details: d, timestamp: Date.now() });
 }
 
+/** 一步写出来的东西收进来：前置的说明、这一条、状态补丁；这一步没出现（没有说明就过去了）记进 na，编号跳过它 */
+function absorb(s: OnboardingState, step: OnboardingStep, b: Built, notes: OnboardingNoteDetails[]): OnboardingState {
+  if (b.pre) notes.push(...b.pre);
+  if (b.details) notes.push(b.details);
+  let next = b.patch ? { ...s, ...b.patch } : s;
+  next = withAnswerTopic(next, b.details);
+  if (!b.details && b.complete && !(next.na ?? []).includes(step)) next = { ...next, na: [...(next.na ?? []), step] };
+  return next;
+}
+
+/** 孵化中：第一个答案出来时记下它的主题（算了哪几个指标），诞生记录里写「上周花费和 ROAS」 */
+function withAnswerTopic(s: OnboardingState, d: OnboardingNoteDetails | null | undefined): OnboardingState {
+  if (!s.hatch?.confirmedAt || d?.answer?.kind !== "result") return s;
+  const metrics = d.answer.kpis.filter((k) => k.text === undefined).map((k) => k.label);
+  return metrics.length ? { ...s, hatch: { ...s.hatch, answerMetrics: metrics } } : s;
+}
+
+/** 孵化中：记下各格长出的时刻（接上数据、第一个答案、第一条规则；诞生记录按它排序） */
+function hatchTimes(s: OnboardingState, step: OnboardingStep, outcome: "done" | "skipped"): Partial<OnboardingState> {
+  if (!s.hatch?.confirmedAt || outcome !== "done") return {};
+  const now = Date.now();
+  if (step === "connect") return { hatch: { ...s.hatch, connectedAt: now, ...(s.await?.kind === "connect" && s.await.integrationId ? { integrationId: s.await.integrationId } : {}) } };
+  if (step === "answer") return { hatch: { ...s.hatch, answeredAt: now } };
+  if (step === "today") return { hatch: { ...s.hatch, ruleAt: now } };
+  return {};
+}
+
 /** 比较后写：别人（另一个标签页、钩子）先改了就返回 false */
 async function saveState(row: OnboardingRow, next: OnboardingState, extra: Partial<Pick<OnboardingRow, "firstAnswerAt" | "finishedAt">> = {}): Promise<boolean> {
   const r = await repo(Onboarding).update({ workspaceId: row.workspaceId, userId: row.userId, state: row.state }, { state: JSON.stringify(next), updatedAt: Date.now(), ...extra });
@@ -267,12 +324,14 @@ async function proceed(ctx: Context, row: OnboardingRow, s: OnboardingState, ste
   let next = { ...moved, ...(o.patch ?? {}) };
   const notes: OnboardingNoteDetails[] = [];
   let real = false;
+  next = { ...next, ...hatchTimes({ ...next, await: s.await }, step, outcome) };
   while (next.current) {
-    const b = (await buildNote(ctx, row, next, next.current)) as Built & { real?: boolean };
-    if (b.details) notes.push(b.details);
+    const at = next.current;
+    const b = (await buildNote(ctx, row, next, at)) as Built & { real?: boolean };
+    next = absorb(next, at, b, notes);
     if (b.real) real = true;
     if (!b.complete) break;
-    next = advance(next, next.current, b.complete);
+    next = advance(next, at, b.complete);
   }
   // 所有者那条线走完：收一句（成员那条线的「需要你的时候」就是最后一句）
   if (!next.current && next.track === "owner") notes.push({ v: 1, step: "closing", text: tr(o.closing === "invited" ? COPY.closingInvited : COPY.closing) });
@@ -360,7 +419,10 @@ export async function actOnboarding(ctx: Context, b: OnboardingAct): Promise<Onb
   // 接上我的数据（看过示例数据、跳过了接数据之后）：回到接数据这一步
   if (b.step === "connect" && b.choice === "resume") {
     if (s.track !== "owner" || s.current === "connect" || !s.skipped.includes("connect")) return { state: s };
-    const reopened: OnboardingState = { ...s, current: "connect", skipped: s.skipped.filter((x) => x !== "connect" && x !== "answer"), via: undefined, await: null, rev: s.rev + 1 };
+    // 孵化过的：「叫上同事」重新打开，走到那里时重写一份诞生记录（上手已经走完、邀请点过「以后再说」时也一样）
+    const hatch = s.hatch ? { ...s.hatch, birthAt: undefined } : undefined;
+    const again = (x: OnboardingStep) => x !== "connect" && x !== "answer" && !(hatch?.confirmedAt && x === "invite");
+    const reopened: OnboardingState = { ...s, current: "connect", done: s.done.filter(again), skipped: s.skipped.filter(again), via: undefined, await: null, rev: s.rev + 1, ...(hatch ? { hatch } : {}) };
     const built = await buildNote(ctx, row!, reopened, "connect");
     if (!(await saveState(row!, reopened, { finishedAt: null }))) return { state: parseState((await rowOf(ctx))!) };
     if (built.details) await appendNotes(row!, [{ ...built.details, reply: tr(msg("接上我的数据")) }]);
@@ -369,6 +431,19 @@ export async function actOnboarding(ctx: Context, b: OnboardingAct): Promise<Onb
   if (s.current !== b.step) return { state: s };
   if (b.choice === "skip") return { state: await proceed(ctx, row!, s, b.step, "skipped", { reply: skipReply(b.step, tr) }) };
   switch (b.step) {
+    case "hatch": {
+      if (b.choice !== "accept") fail(400, "没有这个选项");
+      const h = b as { name: string; then: HatchThen };
+      return acceptHatch(ctx, row!, s, String(h.name ?? ""), h.then, locale);
+    }
+    case "tune": {
+      if (b.choice !== "accept" || s.track !== "member" || !s.role) fail(400, "没有这个选项");
+      const { teamUiInfo, saveUi } = await import("../ui-config/service.ts");
+      const team = await teamUiInfo(ctx);
+      const after = team ? memberTune(team.config, s.role!) : null;
+      if (after) await saveUi(ctx, "me", after, { action: "change", ...(row!.sessionId ? { sessionId: row!.sessionId } : {}) });
+      return { state: await proceed(ctx, row!, s, "tune", "done", { reply: tr(msg("只改我的")) }) };
+    }
     case "role": {
       if (b.choice !== "pick" || !isWorkRole(b.role) || !rolesFor(s.track).includes(b.role)) fail(400, "没有这个选项");
       const role = (b as { role: WorkRole }).role;
@@ -390,17 +465,7 @@ export async function actOnboarding(ctx: Context, b: OnboardingAct): Promise<Onb
       if (b.choice === "platform") {
         const platform = (b as { platform: StandardPlatform }).platform;
         if (!ONBOARDING_PLATFORMS.includes(platform)) fail(400, "没有这个选项");
-        const { startStandardConnect } = await import("../engine/connect-first.ts");
-        const started = await startStandardConnect(ctx, row!.sessionId!, platform);
-        if (started) {
-          // 早就接好了（复用的集成已经连上、发布了）：直接往下
-          if (started.integration.connected && started.integration.status === "ready" && (await isConnected(ctx, locale))) return { state: await proceed(ctx, row!, s, "connect", "done", { connected: platformLabel(platform, platform), patch: { via: "platform" } }) };
-          s = await patchState(row!, s, { await: { kind: "connect", at: Date.now(), platform, integrationId: started.integration.id } });
-          return { state: s, connect: { integrationId: started.integration.id, name: started.integration.name } };
-        }
-        // 没有内置模板（Shopify 要店铺域名、Ptengine 走 MCP 授权）：替用户说一句，由 Kumi 在这个对话里接（先接后答）
-        s = await patchState(row!, s, { await: { kind: "connect", at: Date.now(), platform } });
-        return { state: s, send: tr(CONNECT_PROMPT, { platform: platformLabel(platform, platform) }) };
+        return connectPlatform(ctx, row!, s, platform, locale);
       }
       fail(400, "没有这个选项");
       break;
@@ -444,15 +509,80 @@ export async function actOnboarding(ctx: Context, b: OnboardingAct): Promise<Onb
   return { state: s };
 }
 
+/** 接一个平台（接数据那一步点了平台方块；孵化确认卡的「就用这个，接上 X」） */
+async function connectPlatform(ctx: Context, row: OnboardingRow, s: OnboardingState, platform: StandardPlatform, locale: Locale): Promise<OnboardingActResult> {
+  const tr = trOf(locale);
+  const { startStandardConnect } = await import("../engine/connect-first.ts");
+  const started = await startStandardConnect(ctx, row.sessionId!, platform);
+  if (started) {
+    // 早就接好了（复用的集成已经连上、发布了）：直接往下
+    if (started.integration.connected && started.integration.status === "ready" && (await isConnected(ctx, locale))) return { state: await proceed(ctx, row, s, "connect", "done", { connected: platformLabel(platform, platform), patch: { via: "platform" } }) };
+    s = await patchState(row, s, { await: { kind: "connect", at: Date.now(), platform, integrationId: started.integration.id } });
+    return { state: s, connect: { integrationId: started.integration.id, name: started.integration.name } };
+  }
+  // 没有内置模板（Shopify 要店铺域名、Ptengine 走 MCP 授权）：替用户说一句，由 Kumi 在这个对话里接（先接后答）
+  s = await patchState(row, s, { await: { kind: "connect", at: Date.now(), platform } });
+  return { state: s, send: tr(CONNECT_PROMPT, { platform: platformLabel(platform, platform) }) };
+}
+
+/** 确认卡上点的那一个（显示成用户说的一句） */
+const HATCH_REPLY: Record<HatchThen, string> = {
+  platform: msg("就用这个，接上 {platform}"),
+  choose: msg("换个平台"),
+  sample: msg("先用示例数据看看"),
+  later: msg("以后再接"),
+  edit: msg("改一改"),
+};
+
+/**
+ * 孵化确认卡（所有者）：名字改了就改工作空间名 → 按角色模板写成团队默认 v1（版本说明：按某角色孵化）→ 记下确认时间 → 按 then 接着：
+ * platform 当场开始接首选平台；choose 停在接数据（选别的平台）；sample / later 跳过接数据（示例 / 以后再接）；edit 停在接数据、把一句话放进输入框。
+ */
+async function acceptHatch(ctx: Context, row: OnboardingRow, s: OnboardingState, name: string, then: HatchThen, locale: Locale): Promise<OnboardingActResult> {
+  if (s.track !== "owner" || !s.role || ctx.role !== "owner") fail(403, "只有所有者能孵化团队的界面");
+  const clean = name.trim();
+  if (!clean || clean.length > 60) fail(400, "名字要 1 到 60 个字");
+  if (s.hatch?.confirmedAt) return { state: s };
+  const tr = trOf(locale);
+  const role = s.role!;
+  // 先抢下这一次确认（比较后写）：两个标签页同时点、慢网络重试时只有一次往下写界面、改名、接平台
+  const confirmedAt = Date.now();
+  const claimed = await patchState(row, s, { hatch: { ...(s.hatch ?? { startedAt: Number(row.createdAt) }), confirmedAt, name: clean } });
+  if (claimed.hatch?.confirmedAt !== confirmedAt) return { state: claimed };
+  await renameWorkspace(ctx, clean);
+  const { saveUi, teamUiInfo } = await import("../ui-config/service.ts");
+  // 确认卡开着时团队默认已经被改过（说一句话改了界面）：不覆盖
+  if (!(await teamUiInfo(ctx))) await saveUi(ctx, "team", ROLE_TEMPLATES[role], { action: "hatch", ...(row.sessionId ? { sessionId: row.sessionId } : {}), extra: { role } });
+  const platform = ROLE_PLATFORM[role];
+  const reply = tr(HATCH_REPLY[then], { platform: platformLabel(platform, platform) });
+  inc("onboarding_hatched_total", { role, then });
+  const fresh = (await rowOf(ctx))!;
+  const cs = parseState(fresh);
+  if (then === "sample" || then === "later") {
+    // 界面照样写；接数据这一步一起跳过（示例：格子用示例点亮）
+    return { state: await proceed(ctx, fresh, advance(cs, "hatch", "done"), "connect", "skipped", { reply, patch: then === "sample" ? { via: "sample" } : {} }) };
+  }
+  const next = await proceed(ctx, fresh, cs, "hatch", "done", { reply });
+  if (then === "edit") return { state: next, draft: tr(msg("帮我改一下团队的界面：")) };
+  if (then === "platform" && next.current === "connect") {
+    const after = (await rowOf(ctx))!;
+    return connectPlatform(ctx, after, parseState(after), platform, locale);
+  }
+  return { state: next };
+}
+
 /** 已经推进过、手上有要先写的说明（算出来的答案）：接着把后面自动完成的步骤写完 */
 async function proceedFrom(ctx: Context, row: OnboardingRow, next: OnboardingState, head: OnboardingNoteDetails[], real: boolean): Promise<OnboardingState> {
   const tr = trOf(localeOf(row));
   const notes = [...head];
+  next = { ...next, ...hatchTimes(next, "answer", "done") };
+  for (const h of head) next = withAnswerTopic(next, h);
   while (next.current) {
-    const b = (await buildNote(ctx, row, next, next.current)) as Built & { real?: boolean };
-    if (b.details) notes.push(b.details);
+    const at = next.current;
+    const b = (await buildNote(ctx, row, next, at)) as Built & { real?: boolean };
+    next = absorb(next, at, b, notes);
     if (!b.complete) break;
-    next = advance(next, next.current, b.complete);
+    next = advance(next, at, b.complete);
   }
   if (!next.current && next.track === "owner") notes.push({ v: 1, step: "closing", text: tr(COPY.closing) });
   const now = Date.now();

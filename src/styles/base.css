@@ -380,7 +380,27 @@
   animation: ui-new 2.4s ease-out both;
 }
 
+/* 孵化确认卡：界面一块一块长出来（src/features/onboarding/HatchCard.tsx）：每块淡入上移 6px、0.24 秒，依次错开 0.18 秒，
+   六块约 1.3 秒（设计稿：≤ 1.5 秒）；只动 transform / opacity；减少动效时直接出现 */
+@keyframes hatch-grow {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.hatch-grow {
+  animation: hatch-grow 0.24s ease-out both;
+  animation-delay: calc(var(--hatch-i, 0) * 0.18s);
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .hatch-grow {
+    animation: none;
+  }
   [data-ui-new]::after {
     animation: none !important;
   }

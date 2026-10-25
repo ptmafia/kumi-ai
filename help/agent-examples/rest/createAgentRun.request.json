@@ -1,0 +1,15 @@
+{
+  "path": {
+    "agentId": "agent_d110001"
+  },
+  "query": {},
+  "headers": {
+    "Authorization": "Bearer kumi_xxxxxxxxxxxxxxxxxxxxxxxx",
+    "Content-Type": "application/json",
+    "Idempotency-Key": "d11-preheat-001"
+  },
+  "body": {
+    "input": "银灰跑鞋上周 ROAS 怎么样？",
+    "sessionName": "双十一预热复盘"
+  }
+}

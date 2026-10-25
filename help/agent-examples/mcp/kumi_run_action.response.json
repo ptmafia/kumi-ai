@@ -1,0 +1,32 @@
+{
+  "_meta": {
+    "kumi/untrusted": [
+      "/data"
+    ],
+    "io.modelcontextprotocol/serverInfo": {
+      "name": "kumi",
+      "title": "Kumi",
+      "version": "1.0.0"
+    }
+  },
+  "content": [
+    {
+      "type": "text",
+      "text": "这是高风险操作，只能在 Kumi 里由用户本人确认：把这个链接给用户打开（https://kumi.example.com/confirm/act_example6）。没确认之前什么都没执行，不要说已经做了；之后用 kumi_action_status 查结果。"
+    }
+  ],
+  "structuredContent": {
+    "status": "awaiting_confirmation",
+    "actionId": "act_example6",
+    "confirmUrl": "https://kumi.example.com/confirm/act_example6",
+    "risk": "high",
+    "data": {
+      "preview": {
+        "title": "本体动作 · 暂停广告活动「双11 Meta m1」",
+        "summary": "对「双11 Meta m1」执行「暂停广告活动」：状态 active → paused",
+        "risk": "high"
+      }
+    }
+  },
+  "resultType": "complete"
+}

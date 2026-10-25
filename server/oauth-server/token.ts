@@ -13,7 +13,9 @@ import { CORS_HEADERS, Window, formOf, oauthError, readBody, resourceOf, s256, s
 import { clientById, isCimdClientId, cimdRowId, touchClient } from "./clients.ts";
 import { issueTokens, revokeGrantRow, workspaceMcpSettings } from "./grants.ts";
 
-const tokenWindow = new Window(() => 60, 60_000);
+/** 令牌端点每个 IP 每分钟最多几次（帮助站 OAuth 参考取这个值） */
+export const TOKEN_RATE_PER_MINUTE = 60;
+const tokenWindow = new Window(() => TOKEN_RATE_PER_MINUTE, 60_000);
 export const _resetTokenLimitForTests = () => tokenWindow.clear();
 
 /** 客户端传的 client_id → 库里的 id（CIMD 地址换成哈希 id） */

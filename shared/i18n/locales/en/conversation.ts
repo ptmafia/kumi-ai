@@ -826,6 +826,7 @@ const dict: Record<string, string> = {
   "{name}：{reason}": "{name}: {reason}",
   "{verb}「{name}」": "{verb} “{name}”",
   "看今天的提醒": "Check today’s alerts",
+  "查帮助中心": "Check the Help Center",
   "等你回答": "Waiting for your answer",
   "{n} 项等你回答": "{n} questions waiting for your answer",
   "这条消息的设置：{items}": "Message settings: {items}",

@@ -1,0 +1,79 @@
+---
+// 「复制给 AI」：把这一页（或页内一节）的 Markdown 原文连同出处地址复制到剪贴板，粘贴给你的 AI 助手。
+// 用法：<CopyForAI />（整页）；<CopyForAI section="worst-roas-campaigns" />（从 <Anchor id="worst-roas-campaigns" /> 所在的标题起，到下一个同级标题止）。
+// 文末操作行里已有整页的按钮；正文里通常只在配方下面用 section。
+import { langOf, ui } from "../ui";
+
+interface Props {
+  section?: string;
+}
+const route = Astro.locals.starlightRoute;
+const lang = langOf(route.locale);
+const md = `/${route.entry.id}.md`;
+const { section } = Astro.props;
+---
+
+<button
+  type="button"
+  class="kumi-copy-ai"
+  data-md={md}
+  data-section={section ?? ""}
+  data-copied={ui(lang, "copied")}
+  data-failed={ui(lang, "copyFailed")}
+  title={ui(lang, "copyForAiTitle")}
+>
+  <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+    ><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg
+  >
+  <span>{ui(lang, "copyForAi")}</span>
+</button>
+
+<script>
+  /** 从整页 Markdown 里切出一节：锚点所在的标题行起，到下一个同级或更高级标题止 */
+  function cut(md: string, id: string): string {
+    const at = md.indexOf(`<a id="${id}"></a>`);
+    if (at < 0) return md;
+    const before = md.slice(0, at);
+    const start = Math.max(before.lastIndexOf("\n## "), before.lastIndexOf("\n### "), before.lastIndexOf("\n#### "));
+    const from = start < 0 ? 0 : start + 1;
+    const level = /^(#+)/.exec(md.slice(from))?.[1].length ?? 2;
+    const rest = md.slice(at);
+    const next = new RegExp(`\\n#{1,${level}} `).exec(rest);
+    return md.slice(from, next ? at + next.index : undefined).trim();
+  }
+  for (const btn of document.querySelectorAll<HTMLButtonElement>(".kumi-copy-ai")) {
+    btn.addEventListener("click", async () => {
+      const label = btn.querySelector("span")!;
+      const original = label.textContent;
+      try {
+        const md = await (await fetch(btn.dataset.md!)).text();
+        const source = new URL(location.pathname + (btn.dataset.section ? `#${btn.dataset.section}` : ""), location.origin).href;
+        const body = btn.dataset.section ? `${cut(md, btn.dataset.section)}\n\nSource: ${source}\n` : md;
+        await navigator.clipboard.writeText(body);
+        label.textContent = btn.dataset.copied!;
+      } catch {
+        label.textContent = btn.dataset.failed!;
+      }
+      setTimeout(() => (label.textContent = original), 2000);
+    });
+  }
+</script>
+
+<style>
+  .kumi-copy-ai {
+    display: inline-flex;
+    gap: 0.4rem;
+    align-items: center;
+    padding: 0.25rem 0.6rem;
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: 0.4rem;
+    background: transparent;
+    color: var(--sl-color-gray-2);
+    font-size: var(--sl-text-sm);
+    cursor: pointer;
+  }
+  .kumi-copy-ai:hover {
+    color: var(--sl-color-white);
+    border-color: var(--sl-color-gray-3);
+  }
+</style>

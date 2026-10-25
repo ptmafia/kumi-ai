@@ -1,0 +1,789 @@
+{
+  "limits": [
+    {
+      "id": "upload.files_per_message",
+      "group": "conversation",
+      "capability": "C10",
+      "name": {
+        "zh": "每条消息最多附件数",
+        "en": "Attachments per message",
+        "ja": "1 メッセージあたりの添付ファイル数"
+      },
+      "value": 8,
+      "unit": "count",
+      "adjustable": false,
+      "source": "server/engine/uploads.ts#FILE_MAX_COUNT"
+    },
+    {
+      "id": "upload.file_bytes",
+      "group": "conversation",
+      "capability": "C10",
+      "name": {
+        "zh": "单个附件大小上限",
+        "en": "Maximum size per attachment",
+        "ja": "添付ファイル 1 つあたりの上限"
+      },
+      "value": 20971520,
+      "unit": "bytes",
+      "adjustable": false,
+      "source": "server/engine/uploads.ts#FILE_MAX_BYTES"
+    },
+    {
+      "id": "upload.total_bytes",
+      "group": "conversation",
+      "capability": "C10",
+      "name": {
+        "zh": "一条消息附件合计上限",
+        "en": "Total attachment size per message",
+        "ja": "1 メッセージの添付ファイル合計上限"
+      },
+      "value": 41943040,
+      "unit": "bytes",
+      "adjustable": false,
+      "source": "server/engine/uploads.ts#FILE_MAX_TOTAL_BYTES"
+    },
+    {
+      "id": "upload.home_pending_ms",
+      "group": "conversation",
+      "capability": "C10",
+      "name": {
+        "zh": "首页上传后未发送的附件保留时长",
+        "en": "How long an unsent attachment on Home is kept",
+        "ja": "ホームで送信前の添付ファイルの保持時間"
+      },
+      "value": 86400000,
+      "unit": "ms",
+      "adjustable": false,
+      "source": "server/engine/uploads.ts#HOME_UPLOAD_TTL_MS"
+    },
+    {
+      "id": "subtasks.parallel_default",
+      "group": "conversation",
+      "capability": "C14",
+      "name": {
+        "zh": "并行子任务默认并行数",
+        "en": "Default parallel subtasks",
+        "ja": "並列サブタスクの既定の並列数"
+      },
+      "value": 4,
+      "unit": "count",
+      "adjustable": false,
+      "source": "shared/subtasks.ts#SUBTASK_PARALLEL.default"
+    },
+    {
+      "id": "subtasks.parallel_max",
+      "group": "conversation",
+      "capability": "C14",
+      "name": {
+        "zh": "并行子任务最多并行数（「Kumi 助手」设置可调）",
+        "en": "Maximum parallel subtasks (set in Kumi assistant settings)",
+        "ja": "並列サブタスクの最大並列数（Kumi アシスタント設定で変更）"
+      },
+      "value": 8,
+      "unit": "count",
+      "adjustable": false,
+      "source": "shared/subtasks.ts#SUBTASK_PARALLEL.max"
+    },
+    {
+      "id": "subtasks.max_tasks",
+      "group": "conversation",
+      "capability": "C14",
+      "name": {
+        "zh": "一次最多拆成几件子任务",
+        "en": "Subtasks per delegation",
+        "ja": "1 回に分割できるサブタスク数"
+      },
+      "value": 6,
+      "unit": "count",
+      "adjustable": true,
+      "env": "KUMI_SUBTASK_MAX_TASKS",
+      "source": "shared/subtasks.ts#subtaskLimits.maxTasks"
+    },
+    {
+      "id": "runs.queued_per_workspace",
+      "group": "api",
+      "capability": "X07",
+      "name": {
+        "zh": "每个工作空间排队中的运行上限",
+        "en": "Queued runs per workspace",
+        "ja": "ワークスペースあたりの待機中の実行数"
+      },
+      "value": 20,
+      "unit": "count",
+      "adjustable": true,
+      "env": "MAX_QUEUED_PER_WORKSPACE",
+      "source": "server/engine/run-queue.ts#MAX_QUEUED_PER_WORKSPACE"
+    },
+    {
+      "id": "assets.trash_days",
+      "group": "assets",
+      "capability": "L05",
+      "name": {
+        "zh": "回收站保留天数",
+        "en": "Days items stay in Trash",
+        "ja": "ゴミ箱の保持日数"
+      },
+      "value": 30,
+      "unit": "days",
+      "adjustable": false,
+      "source": "server/assets/repo.ts#TRASH_DAYS"
+    },
+    {
+      "id": "assets.file_bytes",
+      "group": "assets",
+      "capability": "L03",
+      "name": {
+        "zh": "资产库单个文件大小上限",
+        "en": "Maximum size per file in the Library",
+        "ja": "ライブラリのファイル 1 つあたりの上限"
+      },
+      "value": 104857600,
+      "unit": "bytes",
+      "adjustable": true,
+      "env": "ASSET_FILE_MAX_BYTES",
+      "source": "server/engine/assets.ts#ASSET_FILE_MAX_BYTES"
+    },
+    {
+      "id": "assets.zip_files",
+      "group": "assets",
+      "capability": "L03",
+      "name": {
+        "zh": "项目包最多文件数",
+        "en": "Files per project archive",
+        "ja": "プロジェクトパッケージのファイル数上限"
+      },
+      "value": 2000,
+      "unit": "count",
+      "adjustable": false,
+      "source": "server/engine/assets.ts#ASSET_ZIP_MAX_FILES"
+    },
+    {
+      "id": "ontology.import_rows",
+      "group": "ontology",
+      "capability": "O13",
+      "name": {
+        "zh": "上传表格导入一次最多行数",
+        "en": "Rows per table import",
+        "ja": "表のインポート 1 回あたりの行数"
+      },
+      "value": 5000,
+      "unit": "rows",
+      "adjustable": false,
+      "source": "shared/ontology/import.ts#IMPORT_MAX_ROWS"
+    },
+    {
+      "id": "ontology.import_file_bytes",
+      "group": "ontology",
+      "capability": "O13",
+      "name": {
+        "zh": "导入文件大小上限",
+        "en": "Maximum import file size",
+        "ja": "インポートするファイルの上限"
+      },
+      "value": 20971520,
+      "unit": "bytes",
+      "adjustable": false,
+      "source": "server/engine/tabular.ts#TABLE_MAX_FILE_BYTES"
+    },
+    {
+      "id": "ontology.query_max_rows",
+      "group": "ontology",
+      "capability": "O12",
+      "name": {
+        "zh": "查对象一次最多返回行数",
+        "en": "Objects returned per query",
+        "ja": "オブジェクト照会 1 回あたりの行数"
+      },
+      "value": 200,
+      "unit": "rows",
+      "adjustable": false,
+      "source": "server/ontology/tools.ts#QUERY_MAX_LIMIT"
+    },
+    {
+      "id": "ontology.live_max_rows",
+      "group": "ontology",
+      "capability": "D12",
+      "name": {
+        "zh": "实时取数一次最多取回的明细行",
+        "en": "Detail rows per live fetch",
+        "ja": "リアルタイム取得 1 回あたりの明細行数"
+      },
+      "value": 1000,
+      "unit": "rows",
+      "adjustable": false,
+      "source": "server/ontology/live.ts#LIVE_MAX_ROWS"
+    },
+    {
+      "id": "ontology.live_default_range_days",
+      "group": "ontology",
+      "capability": "D12",
+      "name": {
+        "zh": "没说时间时默认取最近几天",
+        "en": "Default date range when none is given",
+        "ja": "期間を指定しないときの既定の日数"
+      },
+      "value": 30,
+      "unit": "days",
+      "adjustable": false,
+      "source": "server/ontology/live.ts#DEFAULT_RANGE_DAYS"
+    },
+    {
+      "id": "ontology.live_cache_ms",
+      "group": "ontology",
+      "capability": "D12",
+      "name": {
+        "zh": "实时取数结果缓存时长",
+        "en": "How long live results are cached",
+        "ja": "リアルタイム取得結果のキャッシュ時間"
+      },
+      "value": 120000,
+      "unit": "ms",
+      "adjustable": true,
+      "env": "ONTOLOGY_LIVE_CACHE_TTL_MS",
+      "source": "server/ontology/live-cache.ts#liveCacheTtlMs"
+    },
+    {
+      "id": "ontology.export_rows",
+      "group": "ontology",
+      "capability": "O12",
+      "name": {
+        "zh": "导出对象最多行数",
+        "en": "Rows per object export",
+        "ja": "オブジェクトのエクスポート行数"
+      },
+      "value": 50000,
+      "unit": "rows",
+      "adjustable": false,
+      "source": "server/ontology/object-routes.ts#EXPORT_MAX_ROWS"
+    },
+    {
+      "id": "ontology.action_batch",
+      "group": "ontology",
+      "capability": "O10",
+      "name": {
+        "zh": "一次批量动作最多对象数",
+        "en": "Objects per batch action",
+        "ja": "一括アクション 1 回あたりのオブジェクト数"
+      },
+      "value": 50,
+      "unit": "count",
+      "adjustable": false,
+      "source": "server/ontology/action-tools.ts#ACTION_BATCH_MAX"
+    },
+    {
+      "id": "ontology.draft_bytes",
+      "group": "ontology",
+      "capability": "O15",
+      "name": {
+        "zh": "本体定义（草稿）大小上限",
+        "en": "Maximum ontology definition (draft) size",
+        "ja": "オントロジー定義（下書き）の上限"
+      },
+      "value": 2000000,
+      "unit": "bytes",
+      "adjustable": false,
+      "source": "server/ontology/defs.ts#DRAFT_MAX_BYTES"
+    },
+    {
+      "id": "automations.runs_per_day",
+      "group": "automations",
+      "capability": "R07",
+      "name": {
+        "zh": "每个工作空间每天自动化运行次数",
+        "en": "Automation runs per workspace per day",
+        "ja": "ワークスペースあたり 1 日のオートメーション実行回数"
+      },
+      "value": 50,
+      "unit": "per_day",
+      "adjustable": true,
+      "env": "AUTOMATION_RUNS_PER_DAY",
+      "source": "shared/automations.ts#AUTOMATION_ENV_DEFAULTS.runsPerDay"
+    },
+    {
+      "id": "automations.per_workspace",
+      "group": "automations",
+      "capability": "R07",
+      "name": {
+        "zh": "每个工作空间按时间的自动化个数",
+        "en": "Scheduled automations per workspace",
+        "ja": "ワークスペースあたりのスケジュール実行オートメーション数"
+      },
+      "value": 100,
+      "unit": "count",
+      "adjustable": true,
+      "env": "AUTOMATIONS_PER_WORKSPACE",
+      "source": "shared/automations.ts#AUTOMATION_ENV_DEFAULTS.maxPerWorkspace"
+    },
+    {
+      "id": "automations.instruction_chars",
+      "group": "automations",
+      "capability": "R04",
+      "name": {
+        "zh": "「每次做什么」最多字数",
+        "en": "Maximum length of what to do each time",
+        "ja": "「毎回やること」の最大文字数"
+      },
+      "value": 4000,
+      "unit": "chars",
+      "adjustable": false,
+      "source": "shared/automations.ts#AUTOMATION_INSTRUCTION_MAX"
+    },
+    {
+      "id": "automations.catchup_ms",
+      "group": "automations",
+      "capability": "R06",
+      "name": {
+        "zh": "错过的运行在多久内补跑",
+        "en": "Window for catching up a missed run",
+        "ja": "実行されなかった回を補う期限"
+      },
+      "value": 21600000,
+      "unit": "ms",
+      "adjustable": false,
+      "source": "shared/automations.ts#AUTOMATION_CATCHUP_MS"
+    },
+    {
+      "id": "automations.failures_to_pause",
+      "group": "automations",
+      "capability": "R06",
+      "name": {
+        "zh": "连续失败几次后暂停",
+        "en": "Consecutive failures before pausing",
+        "ja": "連続で失敗すると一時停止になる回数"
+      },
+      "value": 3,
+      "unit": "count",
+      "adjustable": false,
+      "source": "shared/automations.ts#AUTOMATION_FAILURES_TO_PAUSE"
+    },
+    {
+      "id": "rules.auto_expires_days",
+      "group": "automations",
+      "capability": "R03",
+      "name": {
+        "zh": "自动执行的有效期",
+        "en": "How long auto-run stays on",
+        "ja": "自動実行の有効期間"
+      },
+      "value": 90,
+      "unit": "days",
+      "adjustable": false,
+      "source": "shared/ontology/rules.ts#RULE_AUTO_EXPIRES_DAYS"
+    },
+    {
+      "id": "integrations.actions",
+      "group": "connections",
+      "capability": "D09",
+      "name": {
+        "zh": "一个系统集成最多动作数",
+        "en": "Actions per integration",
+        "ja": "システム連携 1 つあたりのアクション数"
+      },
+      "value": 50,
+      "unit": "count",
+      "adjustable": false,
+      "source": "server/integrations/schema.ts#MAX_ACTIONS"
+    },
+    {
+      "id": "integrations.secret_headers",
+      "group": "connections",
+      "capability": "D09",
+      "name": {
+        "zh": "一个系统集成最多额外密钥请求头",
+        "en": "Extra secret headers per integration",
+        "ja": "システム連携 1 つあたりの追加シークレットヘッダー数"
+      },
+      "value": 10,
+      "unit": "count",
+      "adjustable": false,
+      "source": "server/integrations/schema.ts#MAX_SECRET_HEADERS"
+    },
+    {
+      "id": "integrations.response_bytes",
+      "group": "connections",
+      "capability": "D09",
+      "name": {
+        "zh": "系统集成动作单次返回大小上限",
+        "en": "Maximum response size per integration call",
+        "ja": "システム連携の呼び出し 1 回あたりの応答サイズ上限"
+      },
+      "value": 262144,
+      "unit": "bytes",
+      "adjustable": false,
+      "source": "server/integrations/engine.ts#MAX_RESPONSE_BYTES"
+    },
+    {
+      "id": "skills.upload_bytes",
+      "group": "skills",
+      "capability": "S02",
+      "name": {
+        "zh": "技能包上传大小上限",
+        "en": "Maximum skill upload size",
+        "ja": "スキルパッケージのアップロード上限"
+      },
+      "value": 4194304,
+      "unit": "bytes",
+      "adjustable": false,
+      "source": "server/skills.ts#SKILL_UPLOAD_MAX_BYTES"
+    },
+    {
+      "id": "skills.zip_files",
+      "group": "skills",
+      "capability": "S02",
+      "name": {
+        "zh": "技能包最多文件数",
+        "en": "Files per skill package",
+        "ja": "スキルパッケージのファイル数上限"
+      },
+      "value": 80,
+      "unit": "count",
+      "adjustable": false,
+      "source": "server/skills.ts#SKILL_ZIP_MAX_FILES"
+    },
+    {
+      "id": "skills.file_bytes",
+      "group": "skills",
+      "capability": "S05",
+      "name": {
+        "zh": "解压后单个文件上限",
+        "en": "Maximum size per unpacked file",
+        "ja": "展開後のファイル 1 つあたりの上限"
+      },
+      "value": 1048576,
+      "unit": "bytes",
+      "adjustable": false,
+      "source": "server/skills.ts#SKILL_FILE_MAX_BYTES"
+    },
+    {
+      "id": "skills.total_bytes",
+      "group": "skills",
+      "capability": "S05",
+      "name": {
+        "zh": "解压后整个技能包上限",
+        "en": "Maximum unpacked package size",
+        "ja": "展開後のスキルパッケージ全体の上限"
+      },
+      "value": 8388608,
+      "unit": "bytes",
+      "adjustable": false,
+      "source": "server/skills.ts#SKILL_TOTAL_MAX_BYTES"
+    },
+    {
+      "id": "skills.env_vars",
+      "group": "skills",
+      "capability": "S03",
+      "name": {
+        "zh": "一个技能最多环境变量数",
+        "en": "Environment variables per skill",
+        "ja": "スキル 1 つあたりの環境変数の数"
+      },
+      "value": 20,
+      "unit": "count",
+      "adjustable": false,
+      "source": "shared/skill-env.ts#SKILL_ENV_MAX_VARS"
+    },
+    {
+      "id": "skills.env_value_chars",
+      "group": "skills",
+      "capability": "S03",
+      "name": {
+        "zh": "环境变量值最多字符数",
+        "en": "Maximum environment variable value length",
+        "ja": "環境変数の値の最大文字数"
+      },
+      "value": 32000,
+      "unit": "chars",
+      "adjustable": false,
+      "source": "shared/skill-env.ts#SKILL_ENV_MAX_VALUE"
+    },
+    {
+      "id": "cards.data_bytes",
+      "group": "apps",
+      "capability": "X12",
+      "name": {
+        "zh": "卡片 data 大小上限",
+        "en": "Maximum card data size",
+        "ja": "カードの data の上限"
+      },
+      "value": 65536,
+      "unit": "bytes",
+      "adjustable": false,
+      "source": "shared/cards/schema.ts#MAX_CARD_DATA_BYTES"
+    },
+    {
+      "id": "cards.table_rows",
+      "group": "apps",
+      "capability": "X12",
+      "name": {
+        "zh": "表格卡最多行数",
+        "en": "Rows per table card",
+        "ja": "表カードの行数上限"
+      },
+      "value": 200,
+      "unit": "rows",
+      "adjustable": false,
+      "source": "shared/cards/schema.ts#MAX_TABLE_ROWS"
+    },
+    {
+      "id": "team.invite_ttl_ms",
+      "group": "team",
+      "capability": "T02",
+      "name": {
+        "zh": "邀请链接有效期",
+        "en": "How long an invite link is valid",
+        "ja": "招待リンクの有効期間"
+      },
+      "value": 604800000,
+      "unit": "ms",
+      "adjustable": false,
+      "source": "server/invites.ts#INVITE_TTL_MS"
+    },
+    {
+      "id": "team.note_chars",
+      "group": "team",
+      "capability": "A05",
+      "name": {
+        "zh": "团队说明最多字数",
+        "en": "Maximum team note length",
+        "ja": "チームの説明の最大文字数"
+      },
+      "value": 4000,
+      "unit": "chars",
+      "adjustable": false,
+      "source": "shared/assistant.ts#ASSISTANT_TEAM_NOTE_MAX"
+    },
+    {
+      "id": "team.memory_chars",
+      "group": "team",
+      "capability": "A04",
+      "name": {
+        "zh": "一条记忆最多字数",
+        "en": "Maximum length of one memory",
+        "ja": "メモリ 1 件の最大文字数"
+      },
+      "value": 300,
+      "unit": "chars",
+      "adjustable": false,
+      "source": "shared/personal-memory.ts#MEMORY_CONTENT_MAX"
+    },
+    {
+      "id": "team.audit_export_rows",
+      "group": "team",
+      "capability": "T06",
+      "name": {
+        "zh": "操作审计导出最多行数",
+        "en": "Rows per audit log export",
+        "ja": "操作ログのエクスポート行数"
+      },
+      "value": 50000,
+      "unit": "rows",
+      "adjustable": false,
+      "source": "server/audit-view.ts#AUDIT_EXPORT_MAX"
+    },
+    {
+      "id": "api.requests_per_minute",
+      "group": "api",
+      "capability": "X09",
+      "name": {
+        "zh": "每个 API Key 每分钟请求数",
+        "en": "Requests per API key per minute",
+        "ja": "API キーあたり 1 分間のリクエスト数"
+      },
+      "value": 60,
+      "unit": "per_minute",
+      "adjustable": false,
+      "source": "server/auth.ts#RATE_LIMIT_PER_MINUTE"
+    },
+    {
+      "id": "api.key_default_days",
+      "group": "api",
+      "capability": "T09",
+      "name": {
+        "zh": "API Key 默认有效期",
+        "en": "Default API key lifetime",
+        "ja": "API キーの既定の有効期間"
+      },
+      "value": 90,
+      "unit": "days",
+      "adjustable": false,
+      "source": "server/api.ts#API_KEY_DEFAULT_DAYS"
+    },
+    {
+      "id": "mcp.requests_per_minute",
+      "group": "mcp",
+      "capability": "X06",
+      "name": {
+        "zh": "每个外部连接每分钟请求数",
+        "en": "Requests per connection per minute",
+        "ja": "接続あたり 1 分間のリクエスト数"
+      },
+      "value": 120,
+      "unit": "per_minute",
+      "adjustable": true,
+      "env": "KUMI_MCP_RPM",
+      "source": "server/mcp-server/rate.ts#LIMITS.rpm"
+    },
+    {
+      "id": "mcp.user_requests_per_minute",
+      "group": "mcp",
+      "capability": "X06",
+      "name": {
+        "zh": "每个用户（全部外部连接合计）每分钟请求数",
+        "en": "Requests per user per minute (all connections)",
+        "ja": "ユーザーあたり 1 分間のリクエスト数（全接続の合計）"
+      },
+      "value": 240,
+      "unit": "per_minute",
+      "adjustable": true,
+      "env": "KUMI_MCP_USER_RPM",
+      "source": "server/mcp-server/rate.ts#LIMITS.userRpm"
+    },
+    {
+      "id": "mcp.data_per_minute",
+      "group": "mcp",
+      "capability": "X06",
+      "name": {
+        "zh": "每个外部连接每分钟取数次数（查对象、算指标、搜索、读取）",
+        "en": "Data calls per connection per minute (query",
+        "compute": null,
+        "search": null,
+        "fetch)": null,
+        "ja": "接続あたり 1 分間のデータ取得回数"
+      },
+      "value": 60,
+      "unit": "per_minute",
+      "adjustable": true,
+      "env": "KUMI_MCP_DATA_RPM",
+      "source": "server/mcp-server/rate.ts#LIMITS.dataRpm"
+    },
+    {
+      "id": "mcp.runs_concurrent",
+      "group": "mcp",
+      "capability": "X06",
+      "name": {
+        "zh": "每个外部连接同时进行的委派运行",
+        "en": "Concurrent delegated runs per connection",
+        "ja": "接続あたり同時に進められる委任実行"
+      },
+      "value": 2,
+      "unit": "count",
+      "adjustable": true,
+      "env": "KUMI_MCP_RUNS_CONCURRENT",
+      "source": "server/mcp-server/rate.ts#LIMITS.runsConcurrent"
+    },
+    {
+      "id": "mcp.runs_per_hour",
+      "group": "mcp",
+      "capability": "X06",
+      "name": {
+        "zh": "每个外部连接每小时委派运行次数",
+        "en": "Delegated runs per connection per hour",
+        "ja": "接続あたり 1 時間の委任実行回数"
+      },
+      "value": 30,
+      "unit": "per_hour",
+      "adjustable": true,
+      "env": "KUMI_MCP_RUNS_PER_HOUR",
+      "source": "server/mcp-server/rate.ts#LIMITS.runsPerHour"
+    },
+    {
+      "id": "mcp.writes_per_hour",
+      "group": "mcp",
+      "capability": "X06",
+      "name": {
+        "zh": "每个外部连接每小时提交写操作次数",
+        "en": "Write requests per connection per hour",
+        "ja": "接続あたり 1 時間の書き込みリクエスト数"
+      },
+      "value": 20,
+      "unit": "per_hour",
+      "adjustable": true,
+      "env": "KUMI_MCP_WRITES_PER_HOUR",
+      "source": "server/mcp-server/rate.ts#LIMITS.writesPerHour"
+    },
+    {
+      "id": "mcp.body_bytes",
+      "group": "mcp",
+      "capability": "X06",
+      "name": {
+        "zh": "MCP 请求体大小上限",
+        "en": "Maximum MCP request body",
+        "ja": "MCP リクエスト本文の上限"
+      },
+      "value": 1048576,
+      "unit": "bytes",
+      "adjustable": false,
+      "source": "server/mcp-server/http.ts#MAX_BODY_BYTES"
+    },
+    {
+      "id": "mcp.result_bytes",
+      "group": "mcp",
+      "capability": "X02",
+      "name": {
+        "zh": "工具返回文本截断上限",
+        "en": "Tool result text limit (truncated beyond)",
+        "ja": "ツール結果テキストの上限（超えると切り詰め）"
+      },
+      "value": 65536,
+      "unit": "bytes",
+      "adjustable": false,
+      "source": "server/mcp-server/format.ts#RESULT_TEXT_BYTES"
+    },
+    {
+      "id": "mcp.confirm_ttl_ms",
+      "group": "mcp",
+      "capability": "X04",
+      "name": {
+        "zh": "外部发起的确认请求有效期",
+        "en": "How long a confirmation request from a client stays valid",
+        "ja": "外部から出された確認リクエストの有効期間"
+      },
+      "value": 86400000,
+      "unit": "ms",
+      "adjustable": false,
+      "source": "server/mcp-server/confirm.ts#CONFIRM_TTL_MS"
+    },
+    {
+      "id": "oauth.access_token_ms",
+      "group": "mcp",
+      "capability": "X05",
+      "name": {
+        "zh": "访问令牌有效期",
+        "en": "Access token lifetime",
+        "ja": "アクセストークンの有効期間"
+      },
+      "value": 3600000,
+      "unit": "ms",
+      "adjustable": false,
+      "source": "server/oauth-server/common.ts#ACCESS_TTL_MS"
+    },
+    {
+      "id": "oauth.refresh_token_ms",
+      "group": "mcp",
+      "capability": "X05",
+      "name": {
+        "zh": "刷新令牌有效期（每次刷新轮换）",
+        "en": "Refresh token lifetime (rotated on each refresh)",
+        "ja": "リフレッシュトークンの有効期間（更新ごとに入れ替え）"
+      },
+      "value": 2592000000,
+      "unit": "ms",
+      "adjustable": false,
+      "source": "server/oauth-server/common.ts#REFRESH_TTL_MS"
+    },
+    {
+      "id": "oauth.grant_ms",
+      "group": "mcp",
+      "capability": "X05",
+      "name": {
+        "zh": "授权最长有效期（到期需重新授权）",
+        "en": "Maximum authorization lifetime (reauthorize after)",
+        "ja": "認可の最長有効期間（期限後は再認可）"
+      },
+      "value": 15552000000,
+      "unit": "ms",
+      "adjustable": false,
+      "source": "server/oauth-server/common.ts#GRANT_TTL_MS"
+    }
+  ]
+}

@@ -1,0 +1,44 @@
+{
+  "items": [
+    {
+      "id": "session_d110003",
+      "agentId": "agent_d110001",
+      "name": "双十一预热复盘",
+      "archived": 0,
+      "activeRun": null,
+      "createdAt": 1793755800561,
+      "updatedAt": 1793755800561,
+      "appRef": null,
+      "kind": "conversation",
+      "lastPreview": null
+    },
+    {
+      "id": "session_d110002",
+      "agentId": "agent_d110001",
+      "name": "外部调用",
+      "archived": 0,
+      "activeRun": null,
+      "createdAt": 1793755800510,
+      "updatedAt": 1793755800556,
+      "appRef": null,
+      "kind": "api",
+      "lastPreview": "帮我计算一下花费占比",
+      "unread": true
+    },
+    {
+      "id": "session_d110004",
+      "agentId": "agent_d110001",
+      "name": "外部调用",
+      "archived": 0,
+      "activeRun": null,
+      "createdAt": 1793755800363,
+      "updatedAt": 1793755800491,
+      "appRef": null,
+      "kind": "api",
+      "lastPreview": "帮我计算一下 ROAS",
+      "unread": true
+    }
+  ],
+  "nextCursor": null,
+  "total": 5
+}

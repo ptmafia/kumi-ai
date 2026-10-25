@@ -1,0 +1,60 @@
+---
+// 把参考数据层（src/reference.ts）的 Section[] 渲染成 HTML：标题带稳定锚点、说明、表格、示例代码块。
+import { Code } from "@astrojs/starlight/components";
+import type { Section } from "../../reference";
+import { blockMd, inlineMd } from "../../inline-md";
+
+interface Props {
+  sections: Section[];
+}
+const { sections } = Astro.props;
+---
+
+{
+  sections.map((s) => (
+    <>
+      {s.title && s.level === 3 && <h3 id={s.id}>{s.title}</h3>}
+      {s.title && s.level !== 3 && <h2 id={s.id}>{s.title}</h2>}
+      {s.text && <Fragment set:html={blockMd(s.text)} />}
+      {s.tables
+        .filter((tb) => tb.rows.length)
+        .map((tb) => (
+          <div class="ref-table">
+            <table>
+              <thead>
+                <tr>
+                  {tb.headers.map((h) => (
+                    <th>{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {tb.rows.map((r) => (
+                  <tr>
+                    {r.map((c) => (
+                      <td set:html={inlineMd(c)} />
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ))}
+      {(s.code ?? []).map((c) => (
+        <Code code={c.text.trim()} lang={c.lang} title={c.title} />
+      ))}
+    </>
+  ))
+}
+
+<style>
+  .ref-table {
+    overflow-x: auto;
+  }
+  .ref-table th {
+    white-space: nowrap;
+  }
+  .ref-table td {
+    vertical-align: top;
+  }
+</style>

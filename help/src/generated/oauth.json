@@ -1,0 +1,110 @@
+{
+  "note": "Addresses use https://kumi.example.com as a placeholder for your Kumi address.",
+  "protectedResourceMetadataUrl": "https://kumi.example.com/.well-known/oauth-protected-resource/mcp",
+  "protectedResource": {
+    "resource": "https://kumi.example.com/mcp",
+    "authorization_servers": [
+      "https://kumi.example.com"
+    ],
+    "scopes_supported": [
+      "kumi:read",
+      "kumi:run",
+      "kumi:write"
+    ],
+    "bearer_methods_supported": [
+      "header"
+    ],
+    "resource_name": "Kumi",
+    "resource_documentation": "https://kumi.example.com/#/settings/connected-apps"
+  },
+  "authorizationServerMetadataUrl": "https://kumi.example.com/.well-known/oauth-authorization-server",
+  "authorizationServer": {
+    "issuer": "https://kumi.example.com",
+    "authorization_endpoint": "https://kumi.example.com/oauth/authorize",
+    "token_endpoint": "https://kumi.example.com/oauth/token",
+    "registration_endpoint": "https://kumi.example.com/oauth/register",
+    "revocation_endpoint": "https://kumi.example.com/oauth/revoke",
+    "response_types_supported": [
+      "code"
+    ],
+    "response_modes_supported": [
+      "query"
+    ],
+    "grant_types_supported": [
+      "authorization_code",
+      "refresh_token"
+    ],
+    "code_challenge_methods_supported": [
+      "S256"
+    ],
+    "token_endpoint_auth_methods_supported": [
+      "none"
+    ],
+    "revocation_endpoint_auth_methods_supported": [
+      "none"
+    ],
+    "scopes_supported": [
+      "kumi:read",
+      "kumi:run",
+      "kumi:write"
+    ],
+    "client_id_metadata_document_supported": true,
+    "authorization_response_iss_parameter_supported": true,
+    "service_documentation": "https://kumi.example.com/#/settings/connected-apps"
+  },
+  "wwwAuthenticateExample": "Bearer error=\"insufficient_scope\", resource_metadata=\"https://kumi.example.com/.well-known/oauth-protected-resource/mcp\", scope=\"kumi:read kumi:write\"",
+  "scopes": [
+    {
+      "scope": "kumi:read",
+      "name": {
+        "zh": "查数和看背景（只读）",
+        "en": "Look up data and context (read-only)",
+        "ja": "データと背景情報の参照（読み取り専用）"
+      },
+      "description": {
+        "zh": "查业务对象、按 Kumi 的口径算指标、看背景信息，不会改动任何内容。",
+        "en": "Look up business objects, calculate metrics the way Kumi defines them, and read context. Nothing gets changed.",
+        "ja": "ビジネスオブジェクトの参照、Kumi の定義どおりの指標計算、背景情報の参照ができます。何も変更しません。"
+      }
+    },
+    {
+      "scope": "kumi:run",
+      "name": {
+        "zh": "让 Kumi 助手替你做事",
+        "en": "Let the Kumi assistant do tasks for you",
+        "ja": "Kumi アシスタントに作業を任せる"
+      },
+      "description": {
+        "zh": "会用你的积分；Kumi 运行里要改东西时仍会问你。",
+        "en": "Uses your credits. Kumi still asks you before it changes anything during a run.",
+        "ja": "クレジットを消費します。実行中に何かを変更するときは、Kumi が引き続き確認します。"
+      }
+    },
+    {
+      "scope": "kumi:write",
+      "name": {
+        "zh": "提交写操作",
+        "en": "Submit changes",
+        "ja": "変更の送信"
+      },
+      "description": {
+        "zh": "建自动化、改预算这类事，每次都要你在卡片或 Kumi 里确认后才执行。",
+        "en": "Things like creating automations or changing budgets only run after you approve each one on a card or in Kumi.",
+        "ja": "オートメーションの作成や予算の変更などは、カードまたは Kumi で毎回承認してから実行されます。"
+      }
+    }
+  ],
+  "tokens": {
+    "accessTokenPrefix": "kat_",
+    "refreshTokenPrefix": "krt_",
+    "accessTtlSeconds": 3600,
+    "refreshTtlSeconds": 2592000,
+    "grantTtlSeconds": 15552000,
+    "authorizationCodeTtlSeconds": 60,
+    "authorizationRequestTtlSeconds": 600
+  },
+  "rateLimits": {
+    "tokenPerIpPerMinute": 60,
+    "registrationPerIpPerHour": 20
+  }
+}

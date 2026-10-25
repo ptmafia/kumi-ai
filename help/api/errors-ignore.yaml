@@ -1,0 +1,18 @@
+# 扫描器（scripts/help-ref/scan-errors.mjs）扫得到、但不对外的码。
+# 规则：每个扫描到的码恰好出现在 errors-catalog.yaml 或这里之一（tests/help-reference.test.ts 校验）。
+- code: custom
+  why: zod 的 issue code（superRefine 里的 addIssue），不是对外错误码；对外只见 400 的校验说明
+- code: expr
+  why: 本体定义校验的问题码（shared/ontology/validate.ts），和 add() 里几十个同类码一起出现在校验结果里，按 message 展示，不单独作为错误码
+- code: not_approved
+  why: Kumi 自己的动作工具的兜底（没经过确认就到了执行这一步），只写进工具结果给模型看，模型会重新调用并先请用户确认
+- code: prefetch_write_blocked
+  why: 后台预取只读的兜底，正常不会走到；不会出现在用户或调用方的请求里
+- code: skill_env
+  why: 确认卡的提示类型（ApprovalNotice，前端据此显示「技能需要环境变量」），不是错误码
+- code: template_var
+  why: 本体定义校验的问题码（shared/ontology/validate.ts），和 add() 里的同类码一起按 message 展示，不单独作为错误码
+- code: tool_error
+  why: 运行时工具执行异常的诊断码，只写进给模型看的工具结果（<harness> 段），不对外
+- code: truncated
+  why: 首页「今天」异常检测内部记录「数据取得不全」的原因码（server/today/detect.ts），只在服务端内部流转

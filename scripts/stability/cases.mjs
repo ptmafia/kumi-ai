@@ -2075,3 +2075,37 @@ for (const [kind, lang, input] of H_RANK)
       return r;
     },
   });
+
+// ---------------------------------------------------------------- 15 Kumi 自己查帮助中心（help/PLAN-v2.md §5.7；server/engine/read-help.ts）
+// 要求 3/3 次都用 read_help 读到正确页面，并在回答里带那一页的链接。服务端要配 KUMI_HELP_URL（例如
+// STAB_SERVER_ENV='{"KUMI_HELP_URL":"https://help.example.com"}'）；没配时 read_help 不存在，这几题必然失败，所以只在 --cases 点名时跑。
+const HELP_QA = [
+  ["H-help-automations", "怎么建一个每周一早上发给我的定时报告？", "/zh/today/automations"],
+  ["H-help-confirm-expired", "确认卡过期了怎么办？", "/zh/troubleshoot/confirm-runs"],
+  ["H-help-numbers-differ", "为什么 Kumi 里的数字和广告平台后台不一样？", "/zh/troubleshoot/answers"],
+];
+/** read_help 的 path（站内路径或完整地址，可带 .md / 锚点）→ 站内路径 */
+const helpPathOf = (p) => {
+  const s = String(p ?? "").trim().replace(/[#?].*$/, "").replace(/\.md$/i, "").replace(/\/+$/, "");
+  try {
+    return /^https?:/i.test(s) ? new URL(s).pathname.replace(/\/+$/, "") : "/" + s.replace(/^\/+/, "");
+  } catch {
+    return s;
+  }
+};
+for (const [id, input, page] of HELP_QA)
+  CASES.push({
+    id, cap: 15, only: true, lang: "zh",
+    async run(ctx) {
+      const r = await qa({ id, input, locale: "zh", onAsk: "answer", timeoutMs: 180000 }, ctx);
+      const t = r.col.trace;
+      const reads = t.tools.filter((x) => x.name === "read_help" && !x.isError);
+      const pages = reads.map((x) => helpPathOf(x.args?.path)).filter((x) => x !== "/");
+      if (!reads.length) r.problems.push(F("没查帮助中心", "没有调用 read_help"));
+      else if (!pages.some((x) => x.endsWith(page))) r.problems.push(F("没读对页面", `读了 ${pages.join("、") || "目录"}，应读 ${page}`));
+      const reply = String(t.answer || t.reply || "");
+      if (!reply.includes(page)) r.problems.push(F("没附帮助中心链接", `回答里没有 ${page} 的链接`));
+      r.extra = { input, page, pages, reply: reply.slice(0, 1200) };
+      return r;
+    },
+  });

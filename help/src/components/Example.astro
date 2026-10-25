@@ -1,0 +1,16 @@
+---
+// 示例 JSON（help/agent-examples/ 里的文件，测试按 schema 校验过）：配方与参考页一律引用这些文件，不手写另一套。
+// 用法：<Example file="mcp/kumi_compute_metric.response.json" />（可加 title="返回"）
+import { Code } from "@astrojs/starlight/components";
+import { exampleText } from "../reference";
+
+interface Props {
+  file: string;
+  title?: string;
+}
+const { file, title } = Astro.props;
+const text = exampleText(file);
+if (text === null) throw new Error(`<Example>：help/agent-examples/${file} 不存在`);
+---
+
+<Code code={text.trim()} lang="json" title={title ?? file} />

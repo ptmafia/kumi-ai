@@ -1,0 +1,94 @@
+{
+  "id": "evrun_d110001",
+  "workspaceId": "ws_kumi_demo",
+  "kind": "dataset",
+  "agentId": "agent_d110001",
+  "setId": "evalset_d110001",
+  "day": null,
+  "config": {
+    "metrics": [
+      {
+        "id": "correctness",
+        "key": "correctness",
+        "threshold": 0.5
+      },
+      {
+        "id": "answer_relevancy",
+        "key": "answer_relevancy",
+        "threshold": 0.5
+      }
+    ],
+    "judge": {
+      "providerId": "provider_d110001",
+      "model": "deepseek-chat"
+    },
+    "setName": "双十一问答"
+  },
+  "status": "running",
+  "total": 2,
+  "done": 0,
+  "passed": 0,
+  "failed": 0,
+  "summary": {
+    "passRate": null,
+    "metrics": {}
+  },
+  "createdBy": "usr_li_na",
+  "createdAt": 1793755801074,
+  "finishedAt": null,
+  "error": null,
+  "targetVersion": null,
+  "agentName": "双十一投放复盘",
+  "previous": null,
+  "comparison": {
+    "baseline": null,
+    "previous": null
+  },
+  "results": [
+    {
+      "id": "evr_d110001",
+      "status": "pending",
+      "caseId": "c_d110001",
+      "index": 1,
+      "sourceRunId": null,
+      "sessionId": null,
+      "input": "银灰跑鞋上周 ROAS？",
+      "actualOutput": "",
+      "expectedOutput": "3.2",
+      "toolsCalled": [],
+      "ui": null,
+      "scores": [],
+      "passed": null,
+      "error": null,
+      "createdAt": 1793755801074,
+      "finishedAt": null,
+      "hidden": false,
+      "inputHidden": false,
+      "vsBaseline": null,
+      "vsPrevious": null
+    },
+    {
+      "id": "evr_d110002",
+      "status": "pending",
+      "caseId": "c_d110002",
+      "index": 2,
+      "sourceRunId": null,
+      "sessionId": null,
+      "input": "预热期花费多少？",
+      "actualOutput": "",
+      "expectedOutput": "¥5,600",
+      "toolsCalled": [],
+      "ui": null,
+      "scores": [],
+      "passed": null,
+      "error": null,
+      "createdAt": 1793755801075,
+      "finishedAt": null,
+      "hidden": false,
+      "inputHidden": false,
+      "vsBaseline": null,
+      "vsPrevious": null
+    }
+  ],
+  "asOf": 1793755801076
+}

@@ -1,0 +1,12 @@
+{
+  "path": {
+    "runId": "run_d110001"
+  },
+  "query": {
+    "after": 0
+  },
+  "headers": {
+    "Authorization": "Bearer kumi_xxxxxxxxxxxxxxxxxxxxxxxx",
+    "Accept": "text/event-stream"
+  }
+}

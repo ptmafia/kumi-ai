@@ -1,0 +1,23 @@
+{
+  "id": "session_d110003",
+  "workspaceId": "ws_kumi_demo",
+  "agentId": "agent_d110001",
+  "name": "双十一预热复盘",
+  "archived": 0,
+  "activeRun": null,
+  "createdAt": 1793755800561,
+  "updatedAt": 1793755800561,
+  "storagePath": null,
+  "activeBranch": null,
+  "lastPreview": null,
+  "needsResume": 0,
+  "migratedAt": null,
+  "appRef": null,
+  "appUserId": null,
+  "kind": "conversation",
+  "createdBy": "usr_li_na",
+  "approvalMode": null,
+  "lastFinishedAt": null,
+  "build": null,
+  "effectiveApprovalMode": "sandbox"
+}

@@ -1,0 +1,3156 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Kumi REST API (external calls)",
+    "version": "2026-10",
+    "description": "The part of Kumi's HTTP API meant for your own systems: start an Agent run, follow its events,\nsteer / cancel / approve it, and manage sessions, configuration resources and evaluations.\n\n**Authentication.** Send `Authorization: Bearer kumi_…`. A key carries its workspace, a role\n(`editor`, `member` or `viewer`, never higher than its creator's current role) and an optional\nAgent scope. No `x-workspace-id` header is needed. Keys are created by the workspace owner in\nSettings → API Keys (login only).\n\n**Agent scope.** A key limited to some Agents can only see and act on those Agents' sessions,\nruns, approvals and evaluations, can only modify those Agents themselves, and cannot create other\nresources. The main assistant Kumi must be ticked explicitly in the key's scope (an empty scope\ndoes not include Kumi).\n\n**Rate limit.** 60 requests per minute per key; over the limit you get `429` with a message.\n\n**Errors.** Every error body is `Error`. Unknown or invisible resources are `404` (also across\nworkspaces), missing permission `403`, bad/expired/revoked key `401`, busy session / already\ndecided / still processing `409`, plan or credits `402`, rate or concurrency limits `429` with\n`Retry-After`, service starting / draining `503`.\n\n**Language.** `x-locale: zh|en|ja` (then `Accept-Language`, default Simplified Chinese) picks\nthe language of error messages.\n\nNot callable with an API Key (login only, always 403): answering an Agent's question\n(`POST /api/actions/{id}/answer`), deleting sessions or resources (needs manage permission,\nwhich a key never has), and owner-only settings such as `PUT /api/evals/settings`.\n"
+  },
+  "servers": [
+    {
+      "url": "https://kumi.example.com",
+      "description": "Your Kumi deployment (paths below already include the /api prefix)"
+    }
+  ],
+  "security": [
+    {
+      "apiKey": []
+    }
+  ],
+  "tags": [
+    {
+      "name": "Runs",
+      "description": "Start an Agent run and follow, steer, cancel or approve it."
+    },
+    {
+      "name": "Sessions",
+      "description": "Conversations an API Key can see."
+    },
+    {
+      "name": "Resources",
+      "description": "Configuration assets (Agents, memories, integrations, …) and their versions."
+    },
+    {
+      "name": "Evals",
+      "description": "Evaluation sets and evaluation runs (handy for CI)."
+    }
+  ],
+  "paths": {
+    "/api/agents/{agentId}/runs": {
+      "post": {
+        "tags": [
+          "Runs"
+        ],
+        "operationId": "createAgentRun",
+        "summary": "Start an Agent run in one step",
+        "description": "Starts a run of the Agent. Without `sessionId` a new session (`kind: api`, named\n`sessionName` or \"外部调用\") is created; a given `sessionId` must belong to this Agent (else 400).\n\nRequires a key role of `member` or higher and the Agent in the key's scope (403 otherwise; for\nKumi the scope must list Kumi explicitly). A draft Agent can only be run by keys whose creator can edit it.\n\n**Idempotency.** Send `Idempotency-Key` (≤ 255 characters, longer → 400). The same key in the\nsame workspace returns the run already started (`200`, `reused: true`) instead of starting a\nsecond one; while the first request with that key is still starting you get `409` with\n`Retry-After: 1`. If starting fails the key is released and can be retried.\n\n**Streaming.** Add `?stream=1` to get the run's Server-Sent Events on this same response\n(`200 text/event-stream`, same frames as `GET /api/runs/{runId}/events`, stream ends after\n`run_finished`). Without it you get `201 { runId, sessionId }` and can subscribe later.\n\n**Limits.** When the workspace or instance concurrency is full this endpoint does not queue:\n`429` with `Retry-After: 5`. Session already running → `409`. Plan / model tier / credits →\n`402` (`plan_required`, `credits_exhausted`, `payment_overdue`, `models_paused`). Images need a\nmodel connection that supports image input (else 400). Runs started by an API Key have no app\ntools and no `ask_user` questions; tools that need approval stop at `awaiting_approval` until\n`POST /api/actions/{actionId}/decision` or the Agent's auto-approve list lets them through.\n",
+        "x-kumi-min-role": "member",
+        "x-kumi-agent-scope": true,
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AgentId"
+          },
+          {
+            "name": "stream",
+            "in": "query",
+            "required": false,
+            "description": "Any non-empty value (e.g. `1`) streams the run's events on this response.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Your unique key for this request (≤ 255 characters).",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "input"
+                ],
+                "properties": {
+                  "input": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 20000,
+                    "description": "The user message."
+                  },
+                  "sessionId": {
+                    "type": "string",
+                    "description": "Continue this session (must belong to the Agent)."
+                  },
+                  "sessionName": {
+                    "type": "string",
+                    "maxLength": 120,
+                    "description": "Name of the new session when `sessionId` is omitted."
+                  },
+                  "images": {
+                    "type": "array",
+                    "maxItems": 8,
+                    "description": "Base64 images (at most 4 accepted; png / jpeg / webp / gif; ≤ 5 MB each, ≤ 12 MB total).",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "data",
+                        "mimeType"
+                      ],
+                      "properties": {
+                        "data": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "mimeType": {
+                          "type": "string",
+                          "maxLength": 100
+                        }
+                      }
+                    }
+                  },
+                  "files": {
+                    "type": "array",
+                    "maxItems": 8,
+                    "description": "Base64 file attachments.",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "name",
+                        "mimeType",
+                        "data"
+                      ],
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "maxLength": 400
+                        },
+                        "mimeType": {
+                          "type": "string",
+                          "maxLength": 200
+                        },
+                        "data": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Either the run already started for this `Idempotency-Key` (`reused: true`, JSON), or —\nwith `?stream=1` — the run's event stream.\n",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentRunReused"
+                }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string",
+                  "description": "SSE frames `id: <n>` + `data: <RunEvent JSON>`; ends after run_finished."
+                },
+                "x-kumi-event-schema": {
+                  "$ref": "#/components/schemas/RunEvent"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Run started.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentRunStarted"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "402": {
+            "$ref": "#/components/responses/PaymentRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      }
+    },
+    "/api/runs/{runId}": {
+      "get": {
+        "tags": [
+          "Runs"
+        ],
+        "operationId": "getRun",
+        "summary": "Get a run's status, usage and tool actions",
+        "description": "Returns the run row (status, tokens, `credits` in milli-credits, `cost` in USD), the Agent\nsnapshot it ran with and every tool action (approval or question) with redacted `args` /\n`result`. Poll this until `status` is not `running` / `queued` / `awaiting_approval`, or follow\nthe event stream instead. Needs view access to the run's session (404 otherwise).\n`subagents` (only on top-level runs that delegated) sums the sub-Agent usage.\n",
+        "x-kumi-min-role": "viewer",
+        "x-kumi-agent-scope": true,
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RunId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The run.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Run"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      }
+    },
+    "/api/runs/{runId}/events": {
+      "get": {
+        "tags": [
+          "Runs"
+        ],
+        "operationId": "streamRunEvents",
+        "summary": "Follow a run's events (Server-Sent Events)",
+        "description": "Streams the run's events as SSE: each frame is `id: <event id>` and `data: <RunEvent JSON>`;\n`: ping` comments keep the connection alive. Past events are replayed first, so you can\nsubscribe after the run finished. Resume with `?after=<id>` or the standard `Last-Event-ID`\nheader (event ids increase monotonically and are stored, so any instance can resume). The\nstream ends after `run_finished`. During a server restart you may receive\n`{\"type\":\"reconnect\"}` — reconnect with your last id. Needs view access to the session.\nEvent types include run_started, message_saved, turn_started, assistant_started, text_delta,\ntool_started, tool_finished, approval_required, approval_decided, steered, queue_updated,\nrun_notice, sources_used and run_finished (see docs/API.md for the full list).\n",
+        "x-kumi-min-role": "viewer",
+        "x-kumi-agent-scope": true,
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RunId"
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "description": "Only send events with an id greater than this.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "Last-Event-ID",
+            "in": "header",
+            "required": false,
+            "description": "Same as `after` (used when `after` is absent).",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The event stream.",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string",
+                  "description": "SSE frames `id: <n>` + `data: <RunEvent JSON>`."
+                },
+                "x-kumi-event-schema": {
+                  "$ref": "#/components/schemas/RunEvent"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      }
+    },
+    "/api/runs/{runId}/cancel": {
+      "post": {
+        "tags": [
+          "Runs"
+        ],
+        "operationId": "cancelRun",
+        "summary": "Stop a run",
+        "description": "Stops the run (and its sub-Agents). A queued run is removed from the queue. Returns `ok`\nalso when the run had already finished. Needs edit access to the run's session.\n",
+        "x-kumi-min-role": "member",
+        "x-kumi-agent-scope": true,
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RunId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Stop requested.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "queued": {
+                      "type": "boolean",
+                      "description": "Present when the run was still starting and the stop was recorded for it."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      }
+    },
+    "/api/runs/{runId}/steer": {
+      "post": {
+        "tags": [
+          "Runs"
+        ],
+        "operationId": "steerRun",
+        "summary": "Add a message to a running run",
+        "description": "Sends extra input while the run is `running` or `awaiting_approval`. `mode`: `steer`\n(default — enters after the current step), `followUp` (after the whole task), `nextRun`\n(starts a new turn when this run ends). At least one of `input`, `cardAction` or `attachments`\nis required (400). Run already finished or still queued → 409. Needs edit access to the session.\n",
+        "x-kumi-min-role": "member",
+        "x-kumi-agent-scope": true,
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RunId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "input": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4000
+                  },
+                  "mode": {
+                    "type": "string",
+                    "enum": [
+                      "steer",
+                      "followUp",
+                      "nextRun"
+                    ]
+                  },
+                  "attachments": {
+                    "type": "array",
+                    "maxItems": 8,
+                    "items": {
+                      "type": "string",
+                      "pattern": "^up_[a-f0-9]{20}$"
+                    }
+                  },
+                  "cardAction": {
+                    "type": "object",
+                    "description": "A click on an interactive card's reply button (always queued as nextRun)."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Queued.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "mode",
+                    "entryId"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "mode": {
+                      "type": "string",
+                      "enum": [
+                        "steer",
+                        "followUp",
+                        "nextRun"
+                      ]
+                    },
+                    "entryId": {
+                      "type": "string",
+                      "description": "Queue entry id (also in queue_updated events)."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      }
+    },
+    "/api/actions/{actionId}/decision": {
+      "post": {
+        "tags": [
+          "Runs"
+        ],
+        "operationId": "decideAction",
+        "summary": "Approve or reject a tool call",
+        "description": "Decides an action in `awaiting_approval` (the `actionId` from `approval_required` or from\n`GET /api/runs/{runId}` → `actions[]`). Only the person who started the run may decide — with\nan API Key that is the key's creator, so a key can decide the runs it started (403 otherwise).\nNeeds edit access to the session; Agent-scoped keys only within scope (404). `args` (only with\n`approved: true`) edits the paths marked `preview.editable` and is re-validated (400).\nAlready decided or expired → 409. Plan checks for write actions may return 402 (the approval\nstays pending). `resumed: false` + `message` means the decision was recorded and the run\ncontinues shortly; detached automation approvals return `executed` and `status`.\n",
+        "x-kumi-min-role": "member",
+        "x-kumi-agent-scope": true,
+        "parameters": [
+          {
+            "name": "actionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "approved"
+                ],
+                "properties": {
+                  "approved": {
+                    "type": "boolean"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "maxLength": 500
+                  },
+                  "args": {
+                    "type": "object",
+                    "description": "Edited arguments (only paths listed in preview.editable)."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Decision recorded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "resumed"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "resumed": {
+                      "type": "boolean"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "executed": {
+                      "type": "boolean"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "done",
+                        "unknown",
+                        "failed",
+                        "skipped",
+                        "review",
+                        "rejected"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "402": {
+            "$ref": "#/components/responses/PaymentRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/sessions": {
+      "get": {
+        "tags": [
+          "Sessions"
+        ],
+        "operationId": "listSessions",
+        "summary": "List sessions",
+        "description": "Sessions you can see (your own plus those shared with you; an Agent-scoped key only sees its\nAgents'), most recent activity first, cursor-paginated. `total` is only on the first page.\nSessions started by `createAgentRun` without `sessionId` have `kind: api` — pass `kind=api`\nor `kind=all` to see them (default is `conversation`). Invalid `kind` / `archived` → 400.\n",
+        "x-kumi-min-role": "viewer",
+        "x-kumi-agent-scope": true,
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "description": "Comma-separated kinds or `all` (default `conversation`).",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "archived",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "0",
+                "1",
+                "all"
+              ]
+            }
+          },
+          {
+            "name": "agentId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Matches the name and the last question.",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "ids",
+            "in": "query",
+            "required": false,
+            "description": "Comma-separated session ids (≤ 100).",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 30
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of sessions.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "items",
+                    "nextCursor"
+                  ],
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/SessionListItem"
+                      }
+                    },
+                    "nextCursor": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "total": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Sessions"
+        ],
+        "operationId": "createSession",
+        "summary": "Create a session",
+        "description": "Creates an empty conversation with an Agent (omit `agentId` for Kumi — the key's scope must then\nlist Kumi). Key role `member` or higher; Agent in scope (403). A draft Agent needs edit\npermission (403). Setting `approvalMode` on a normal Agent needs edit permission on it. Then\nsend messages with `createSessionRun`.\n",
+        "x-kumi-min-role": "member",
+        "x-kumi-agent-scope": true,
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "agentId": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string",
+                    "maxLength": 120
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "conversation",
+                      "debug"
+                    ]
+                  },
+                  "approvalMode": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "enum": [
+                      "ask",
+                      "sandbox",
+                      "solo",
+                      null
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Session created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Session"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      }
+    },
+    "/api/sessions/{sessionId}": {
+      "get": {
+        "tags": [
+          "Sessions"
+        ],
+        "operationId": "getSession",
+        "summary": "Read a session with its messages and runs",
+        "description": "Main-branch messages (secrets redacted), top-level runs with usage, sub-Agent runs and card\nreviews. `?turns=N&limit=M` returns only the last N turns plus `history`; `before` / `from`\npage through long sessions. No access → 403 (or 404 when not visible at all).\n",
+        "x-kumi-min-role": "viewer",
+        "x-kumi-agent-scope": true,
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SessionId"
+          },
+          {
+            "name": "turns",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Sessions"
+        ],
+        "operationId": "updateSession",
+        "summary": "Rename, archive or change the approval mode",
+        "description": "All fields optional. Archiving a running session → 409. Changing `approvalMode` on a normal\nAgent's session needs edit permission on that Agent (403). Needs edit access to the session\nand key role `member` or higher.\n",
+        "x-kumi-min-role": "member",
+        "x-kumi-agent-scope": true,
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SessionId"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "archived": {
+                    "type": "boolean"
+                  },
+                  "approvalMode": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "enum": [
+                      "ask",
+                      "sandbox",
+                      "solo",
+                      null
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The updated session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Session"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/sessions/{sessionId}/runs": {
+      "post": {
+        "tags": [
+          "Sessions"
+        ],
+        "operationId": "createSessionRun",
+        "summary": "Send a message in a session",
+        "description": "Starts a run in an existing session. Exactly one form: `{ input }`, `{ skill, input? }` or\n`{ template, args? }` (400 otherwise; `images` / `files` only with plain `input`). Unknown\nskill / template → 404 without creating a run. Unlike `createAgentRun`, a full workspace or\ninstance queues the run (`status: queued`, `position`); a full queue → 429 `queue_full`.\nSession running → 409; archived → 409. Needs edit access to the session and role `member`+.\n",
+        "x-kumi-min-role": "member",
+        "x-kumi-agent-scope": true,
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SessionId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "input": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 30000
+                  },
+                  "skill": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "template": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "args": {
+                    "type": "array",
+                    "maxItems": 20,
+                    "items": {
+                      "type": "string",
+                      "maxLength": 2000
+                    }
+                  },
+                  "images": {
+                    "type": "array",
+                    "maxItems": 8,
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "data",
+                        "mimeType"
+                      ],
+                      "properties": {
+                        "data": {
+                          "type": "string"
+                        },
+                        "mimeType": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  },
+                  "files": {
+                    "type": "array",
+                    "maxItems": 8,
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "name",
+                        "mimeType",
+                        "data"
+                      ],
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "mimeType": {
+                          "type": "string"
+                        },
+                        "data": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  },
+                  "attachments": {
+                    "type": "array",
+                    "maxItems": 8,
+                    "items": {
+                      "type": "string",
+                      "pattern": "^up_[a-f0-9]{20}$"
+                    }
+                  },
+                  "references": {
+                    "type": "array",
+                    "maxItems": 10,
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "reasoningLevel": {
+                    "type": "string",
+                    "enum": [
+                      "off",
+                      "minimal",
+                      "low",
+                      "medium",
+                      "high",
+                      "xhigh",
+                      "max"
+                    ]
+                  },
+                  "agentId": {
+                    "type": "string",
+                    "description": "@-mention: this message is answered by another Agent."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Run started or queued.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "runId",
+                    "status"
+                  ],
+                  "properties": {
+                    "runId": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "running",
+                        "queued"
+                      ]
+                    },
+                    "position": {
+                      "type": "integer",
+                      "description": "Place in the queue when queued."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "402": {
+            "$ref": "#/components/responses/PaymentRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      }
+    },
+    "/api/resources": {
+      "get": {
+        "tags": [
+          "Resources"
+        ],
+        "operationId": "listResources",
+        "summary": "List configuration resources",
+        "description": "Configuration assets you can see (Agents, tools, MCP connections, model connections,\nmemories, skills, integrations…), as summaries. Pages, files and apps are not here.\n",
+        "x-kumi-min-role": "viewer",
+        "responses": {
+          "200": {
+            "description": "Resources.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Resource"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Resources"
+        ],
+        "operationId": "createResource",
+        "summary": "Create a resource",
+        "description": "Creates an Agent, memory, integration or artifact. Key role `editor` and a key **without**\nan Agent scope (Agent-scoped keys cannot create resources, 403). Tools, MCP connections and\nmodel connections are owner-only, so a key cannot create them (403). New Agents are always\ndrafts (`status: ready` → 400 `use_publish`). Ontologies go through /api/ontology (400).\n`data` is validated per kind (400).\n",
+        "x-kumi-min-role": "editor",
+        "x-kumi-agent-scope": "forbidden",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResourceInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Resource"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/resources/{resourceId}": {
+      "get": {
+        "tags": [
+          "Resources"
+        ],
+        "operationId": "getResource",
+        "summary": "Read a resource",
+        "description": "Full definition of one resource you can see (404 otherwise). Secrets are never returned (`hasSecret`).",
+        "x-kumi-min-role": "viewer",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ResourceId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Resource"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Resources"
+        ],
+        "operationId": "updateResource",
+        "summary": "Replace a resource's name and data",
+        "description": "Saves a new version (the old one stays in the version history). Key role `editor` and edit\npermission on the resource; an Agent-scoped key may only update Agents in its scope (403).\nDraft / published status is not changed here (use publish). Saving a list summary → 409\n`summary_write`. Owner-only kinds (tool, MCP, model connection) → 403.\n",
+        "x-kumi-min-role": "editor",
+        "x-kumi-agent-scope": true,
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ResourceId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResourceInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Resource"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/resources/{resourceId}/versions": {
+      "get": {
+        "tags": [
+          "Resources"
+        ],
+        "operationId": "listResourceVersions",
+        "summary": "List a resource's saved versions",
+        "description": "Every saved version (newest last), for diffing or rolling back. Needs view access.",
+        "x-kumi-min-role": "viewer",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ResourceId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Versions.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ResourceVersion"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/resources/{resourceId}/rollback": {
+      "post": {
+        "tags": [
+          "Resources"
+        ],
+        "operationId": "rollbackResource",
+        "summary": "Roll a resource back to a version",
+        "description": "Saves the given version's name and data as a new version. Same permissions as\n`updateResource`. Apps, ontologies and UI configs have their own rollback (400).\n",
+        "x-kumi-min-role": "editor",
+        "x-kumi-agent-scope": true,
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ResourceId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "version"
+                ],
+                "properties": {
+                  "version": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Rolled back.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Resource"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/evals/status": {
+      "get": {
+        "tags": [
+          "Evals"
+        ],
+        "operationId": "getEvalStatus",
+        "summary": "Is evaluation available, and with which judge model",
+        "description": "`available` is false until the workspace has a model connection. `judge` is the default\njudge model (`auto: true` when nobody picked one). `caseTimeoutMinutes` limits each dataset case.\n",
+        "x-kumi-min-role": "viewer",
+        "responses": {
+          "200": {
+            "description": "Status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvalStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/evals/sets": {
+      "post": {
+        "tags": [
+          "Evals"
+        ],
+        "operationId": "createEvalSet",
+        "summary": "Create an evaluation set",
+        "description": "Key role `editor`. `cases` (≤ 500) are deduplicated (same question ignoring width, case,\nspaces and final punctuation); `golden` copies a built-in example set (404 if unknown).\nReturns the set plus `added` / `skipped`.\n",
+        "x-kumi-min-role": "editor",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "name"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "description": {
+                    "type": "string",
+                    "maxLength": 2000
+                  },
+                  "cases": {
+                    "type": "array",
+                    "maxItems": 500,
+                    "items": {
+                      "$ref": "#/components/schemas/EvalCaseInput"
+                    }
+                  },
+                  "golden": {
+                    "type": "string",
+                    "maxLength": 64
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvalSetWithCounts"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/evals/sets/{setId}": {
+      "get": {
+        "tags": [
+          "Evals"
+        ],
+        "operationId": "getEvalSet",
+        "summary": "Read an evaluation set",
+        "description": "The set and all its cases. Needs view access (404 otherwise).",
+        "x-kumi-min-role": "viewer",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SetId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The set.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvalSet"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/evals/sets/{setId}/cases": {
+      "post": {
+        "tags": [
+          "Evals"
+        ],
+        "operationId": "appendEvalSetCases",
+        "summary": "Add cases (or a past run) to an evaluation set",
+        "description": "Either `{ cases }` (1–500) or `{ fromRunId, expectedOutput? }` to turn a run record into a\ncase. Needs edit permission on the set. When adding a single case that duplicates an existing\nquestion → 409 `duplicate_case` (`details: { index, caseId }`); several cases skip duplicates.\nReturns the whole set plus `added` / `skipped`.\n",
+        "x-kumi-min-role": "editor",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SetId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "required": [
+                      "cases"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "cases": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 500,
+                        "items": {
+                          "$ref": "#/components/schemas/EvalCaseInput"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "fromRunId"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "fromRunId": {
+                        "type": "string",
+                        "maxLength": 64
+                      },
+                      "expectedOutput": {
+                        "type": "string",
+                        "maxLength": 20000
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The updated set.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvalSetWithCounts"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/evals/runs": {
+      "get": {
+        "tags": [
+          "Evals"
+        ],
+        "operationId": "listEvalRuns",
+        "summary": "List evaluation runs",
+        "description": "Newest first, cursor-paginated (`total` on the first page). `agentId` must be in the key's scope (403).",
+        "x-kumi-min-role": "viewer",
+        "x-kumi-agent-scope": true,
+        "parameters": [
+          {
+            "name": "agentId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "records",
+                "dataset",
+                "auto"
+              ]
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "running",
+                "completed",
+                "cancelled"
+              ]
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of evaluation runs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "items",
+                    "nextCursor"
+                  ],
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/EvalRunSummary"
+                      }
+                    },
+                    "nextCursor": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "total": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Evals"
+        ],
+        "operationId": "createEvalRun",
+        "summary": "Start an evaluation run",
+        "description": "`records` scores finished runs of the Agent (`runIds`, or `since` / `until` / `limit`);\n`dataset` runs the Agent on every case of `setId` in fresh sessions, then scores. Key role\n`editor`; Agent in scope (403). No model connection → 400. Plan without evaluations or out of\ncredits → 402. Results are filled in asynchronously — poll `getEvalRun` with `changedSince`.\n",
+        "x-kumi-min-role": "editor",
+        "x-kumi-agent-scope": true,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "kind",
+                  "agentId"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "records",
+                      "dataset"
+                    ]
+                  },
+                  "agentId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "setId": {
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  "runIds": {
+                    "type": "array",
+                    "maxItems": 200,
+                    "items": {
+                      "type": "string",
+                      "maxLength": 64
+                    }
+                  },
+                  "since": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Epoch ms."
+                  },
+                  "until": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Epoch ms."
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 200
+                  },
+                  "metrics": {
+                    "type": "array",
+                    "maxItems": 12,
+                    "items": {
+                      "type": "object"
+                    }
+                  },
+                  "judge": {
+                    "type": "object",
+                    "required": [
+                      "providerId"
+                    ],
+                    "properties": {
+                      "providerId": {
+                        "type": "string"
+                      },
+                      "model": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Started.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvalRun"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "402": {
+            "$ref": "#/components/responses/PaymentRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/evals/runs/{evalRunId}": {
+      "get": {
+        "tags": [
+          "Evals"
+        ],
+        "operationId": "getEvalRun",
+        "summary": "Read an evaluation run with its results",
+        "description": "Per-case results and the comparison with the previous run / baseline; `asOf` is the server\ntime. While running, pass `changedSince=<previous asOf>` to get only changed results\n(`partial: true`, no comparison).\n",
+        "x-kumi-min-role": "viewer",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EvalRunId"
+          },
+          {
+            "name": "changedSince",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The evaluation run.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvalRun"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/evals/runs/{evalRunId}/cancel": {
+      "post": {
+        "tags": [
+          "Evals"
+        ],
+        "operationId": "cancelEvalRun",
+        "summary": "Cancel an evaluation run",
+        "description": "Only the person who started it (the key's creator) or the owner. Automatic evaluations cannot\nbe cancelled (turn them off in the Agent's evaluation settings). Returns the run.\n",
+        "x-kumi-min-role": "editor",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EvalRunId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The cancelled run.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvalRun"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "apiKey": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "kumi_…",
+        "description": "`Authorization: Bearer kumi_…` — created by the workspace owner in Settings → API Keys."
+      }
+    },
+    "parameters": {
+      "AgentId": {
+        "name": "agentId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "RunId": {
+        "name": "runId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "SessionId": {
+        "name": "sessionId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "ResourceId": {
+        "name": "resourceId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "SetId": {
+        "name": "setId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "EvalRunId": {
+        "name": "evalRunId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    },
+    "responses": {
+      "BadRequest": {
+        "description": "Invalid request (missing / malformed fields; zod field messages are in `error`).",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Unauthorized": {
+        "description": "Missing, invalid, expired or revoked API Key.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "PaymentRequired": {
+        "description": "Plan or credits: `code` is plan_required, seat_required, credits_exhausted, payment_overdue or models_paused.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Forbidden": {
+        "description": "The key's role or Agent scope does not allow this.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "NotFound": {
+        "description": "Not found or not visible to this key.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Conflict": {
+        "description": "Busy, already decided, still processing (may carry Retry-After), or a duplicate.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "TooManyRequests": {
+        "description": "Rate limit (60/min per key) or concurrency limit; see the Retry-After header.",
+        "headers": {
+          "Retry-After": {
+            "schema": {
+              "type": "integer"
+            },
+            "description": "Seconds to wait (concurrency and queue limits)."
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "string",
+            "description": "Human-readable message in the request language."
+          },
+          "code": {
+            "type": "string",
+            "description": "Machine-readable code, e.g. credits_exhausted, queue_full, duplicate_case."
+          },
+          "details": {
+            "type": "object",
+            "description": "For programs (failed fields",
+            "plan limits": null,
+            "next step).": null
+          },
+          "requestId": {
+            "type": "string",
+            "description": "Only on unexpected 5xx errors — quote it to support."
+          }
+        }
+      },
+      "AgentRunStarted": {
+        "type": "object",
+        "required": [
+          "runId",
+          "sessionId"
+        ],
+        "properties": {
+          "runId": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          }
+        }
+      },
+      "AgentRunReused": {
+        "type": "object",
+        "required": [
+          "runId",
+          "sessionId",
+          "reused"
+        ],
+        "properties": {
+          "runId": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reused": {
+            "type": "boolean",
+            "const": true
+          }
+        }
+      },
+      "RunEvent": {
+        "type": "object",
+        "description": "One event frame of a run (`data:` line of the SSE stream).",
+        "required": [
+          "type"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "Monotonic event id (also the SSE `id:`)."
+          },
+          "type": {
+            "type": "string",
+            "description": "run_started, text_delta, approval_required, run_finished, … or reconnect."
+          },
+          "data": {
+            "type": "object"
+          },
+          "createdAt": {
+            "type": "integer"
+          }
+        }
+      },
+      "RunStatus": {
+        "type": "string",
+        "enum": [
+          "queued",
+          "running",
+          "awaiting_approval",
+          "completed",
+          "failed",
+          "cancelled",
+          "interrupted"
+        ]
+      },
+      "Action": {
+        "type": "object",
+        "description": "A tool call that needed a human (approval) or an Agent question.",
+        "required": [
+          "id",
+          "runId",
+          "toolCallId",
+          "name",
+          "status",
+          "kind"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "runId": {
+            "type": "string"
+          },
+          "toolCallId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "approval",
+              "question"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "description": "awaiting_approval, approved, rejected, running, completed, failed, expired, awaiting_input, answered, skipped, …"
+          },
+          "args": {},
+          "result": {},
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "decidedBy": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "preview": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "editedArgs": {},
+          "answer": {},
+          "createdAt": {
+            "type": "integer"
+          },
+          "updatedAt": {
+            "type": "integer"
+          }
+        }
+      },
+      "Run": {
+        "type": "object",
+        "required": [
+          "id",
+          "sessionId",
+          "status",
+          "agentId",
+          "snapshot",
+          "actions",
+          "inputTokens",
+          "outputTokens",
+          "createdAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "workspaceId": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "agentId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/RunStatus"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "inputTokens": {
+            "type": "integer"
+          },
+          "outputTokens": {
+            "type": "integer"
+          },
+          "cacheReadTokens": {
+            "type": "integer"
+          },
+          "cacheWriteTokens": {
+            "type": "integer"
+          },
+          "turns": {
+            "type": "integer"
+          },
+          "toolCalls": {
+            "type": "integer"
+          },
+          "credits": {
+            "type": "number",
+            "description": "Milli-credits (0 with your own model key)."
+          },
+          "cost": {
+            "type": "number",
+            "description": "USD."
+          },
+          "reasoningMs": {
+            "type": "integer"
+          },
+          "waitedMs": {
+            "type": "integer"
+          },
+          "parentRunId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "type": "integer"
+          },
+          "finishedAt": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "snapshot": {
+            "type": "object",
+            "description": "The Agent configuration this run used."
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Action"
+            }
+          },
+          "subagents": {
+            "type": "object",
+            "description": "Summed usage of delegated sub-Agent runs."
+          }
+        }
+      },
+      "ApprovalMode": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "enum": [
+          "ask",
+          "sandbox",
+          "solo",
+          null
+        ]
+      },
+      "SessionKind": {
+        "type": "string",
+        "enum": [
+          "conversation",
+          "debug",
+          "eval",
+          "app",
+          "api",
+          "automation"
+        ]
+      },
+      "SessionListItem": {
+        "type": "object",
+        "required": [
+          "id",
+          "agentId",
+          "name",
+          "kind",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "agentId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/SessionKind"
+          },
+          "archived": {
+            "type": "integer",
+            "enum": [
+              0,
+              1
+            ]
+          },
+          "activeRun": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lastPreview": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "unread": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "integer"
+          },
+          "updatedAt": {
+            "type": "integer"
+          }
+        }
+      },
+      "Session": {
+        "type": "object",
+        "required": [
+          "id",
+          "agentId",
+          "name",
+          "kind",
+          "archived",
+          "activeRun",
+          "approvalMode",
+          "effectiveApprovalMode",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "workspaceId": {
+            "type": "string"
+          },
+          "agentId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/SessionKind"
+          },
+          "archived": {
+            "type": "integer",
+            "enum": [
+              0,
+              1
+            ]
+          },
+          "activeRun": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lastPreview": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdBy": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "approvalMode": {
+            "$ref": "#/components/schemas/ApprovalMode"
+          },
+          "effectiveApprovalMode": {
+            "type": "string",
+            "enum": [
+              "ask",
+              "sandbox",
+              "solo"
+            ]
+          },
+          "lastFinishedAt": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "build": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "type": "integer"
+          },
+          "updatedAt": {
+            "type": "integer"
+          }
+        }
+      },
+      "Message": {
+        "type": "object",
+        "required": [
+          "id",
+          "role"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "description": "user, assistant, toolResult, …"
+          },
+          "content": {},
+          "data": {
+            "type": "object"
+          },
+          "runId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "type": "integer"
+          },
+          "siblings": {
+            "type": "object"
+          },
+          "label": {
+            "type": "string"
+          }
+        }
+      },
+      "SessionRun": {
+        "type": "object",
+        "required": [
+          "id",
+          "status"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RunStatus"
+          },
+          "agentId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "agentName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "inputTokens": {
+            "type": "integer"
+          },
+          "outputTokens": {
+            "type": "integer"
+          },
+          "credits": {
+            "type": "number"
+          },
+          "cost": {
+            "type": "number"
+          },
+          "createdAt": {
+            "type": "integer"
+          },
+          "finishedAt": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        }
+      },
+      "SessionDetail": {
+        "type": "object",
+        "required": [
+          "session",
+          "messages",
+          "runs",
+          "subRuns"
+        ],
+        "properties": {
+          "session": {
+            "$ref": "#/components/schemas/Session"
+          },
+          "messages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Message"
+            }
+          },
+          "runs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SessionRun"
+            }
+          },
+          "subRuns": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "otherBranchUserMessages": {
+            "type": "integer"
+          },
+          "reviews": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "history": {
+            "type": "object",
+            "properties": {
+              "hasMore": {
+                "type": "boolean"
+              },
+              "first": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "earlier": {
+                "type": "integer"
+              }
+            }
+          }
+        }
+      },
+      "ResourceKind": {
+        "type": "string",
+        "description": "Configuration kinds (list may also contain skill, evalset and other asset kinds)."
+      },
+      "ResourceInput": {
+        "type": "object",
+        "required": [
+          "kind",
+          "name",
+          "data"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "agent",
+              "tool",
+              "mcp",
+              "memory",
+              "provider",
+              "artifact",
+              "integration"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "data": {
+            "description": "Kind-specific definition (validated server-side)."
+          },
+          "secret": {
+            "type": "string",
+            "maxLength": 12000,
+            "description": "Credential (owner-only kinds)."
+          }
+        }
+      },
+      "Resource": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "data",
+          "hasSecret",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "workspaceId": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ResourceKind"
+          },
+          "name": {
+            "type": "string"
+          },
+          "data": {},
+          "hasSecret": {
+            "type": "boolean"
+          },
+          "ownerId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "visibility": {
+            "type": "string"
+          },
+          "permission": {
+            "type": "string",
+            "enum": [
+              "view",
+              "edit",
+              "manage"
+            ]
+          },
+          "createdAt": {
+            "type": "integer"
+          },
+          "updatedAt": {
+            "type": "integer"
+          }
+        }
+      },
+      "ResourceVersion": {
+        "type": "object",
+        "required": [
+          "id",
+          "version",
+          "name",
+          "data",
+          "kind",
+          "createdAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "data": {},
+          "createdAt": {
+            "type": "integer"
+          },
+          "createdBy": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "EvalStatus": {
+        "type": "object",
+        "required": [
+          "available",
+          "judge",
+          "providers",
+          "caseTimeoutMinutes"
+        ],
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "judge": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "providerId": {
+                "type": "string"
+              },
+              "model": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "auto": {
+                "type": "boolean"
+              }
+            }
+          },
+          "providers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "name"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "model": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "isOwner": {
+            "type": "boolean"
+          },
+          "caseTimeoutMinutes": {
+            "type": "integer"
+          }
+        }
+      },
+      "EvalCaseInput": {
+        "type": "object",
+        "required": [
+          "input"
+        ],
+        "properties": {
+          "input": {
+            "type": "string"
+          },
+          "expectedOutput": {
+            "type": "string"
+          },
+          "expectedTools": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "context": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "expectedUi": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "EvalCase": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/EvalCaseInput"
+          },
+          {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            }
+          }
+        ]
+      },
+      "EvalSet": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "data"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "const": "evalset"
+          },
+          "name": {
+            "type": "string"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "cases"
+            ],
+            "properties": {
+              "cases": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/EvalCase"
+                }
+              },
+              "description": {
+                "type": "string"
+              }
+            }
+          },
+          "permission": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "integer"
+          },
+          "updatedAt": {
+            "type": "integer"
+          }
+        }
+      },
+      "EvalSetWithCounts": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/EvalSet"
+          },
+          {
+            "type": "object",
+            "required": [
+              "added",
+              "skipped"
+            ],
+            "properties": {
+              "added": {
+                "type": "integer"
+              },
+              "skipped": {
+                "type": "integer"
+              }
+            }
+          }
+        ]
+      },
+      "EvalRunSummary": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "agentId",
+          "status",
+          "total",
+          "done",
+          "passed",
+          "failed",
+          "summary",
+          "createdAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "records",
+              "dataset",
+              "auto"
+            ]
+          },
+          "agentId": {
+            "type": "string"
+          },
+          "agentName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "setId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "running",
+              "completed",
+              "cancelled"
+            ]
+          },
+          "total": {
+            "type": "integer"
+          },
+          "done": {
+            "type": "integer"
+          },
+          "passed": {
+            "type": "integer"
+          },
+          "failed": {
+            "type": "integer"
+          },
+          "config": {
+            "type": "object"
+          },
+          "summary": {
+            "type": "object",
+            "required": [
+              "passRate",
+              "metrics"
+            ],
+            "properties": {
+              "passRate": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "metrics": {
+                "type": "object"
+              },
+              "errors": {
+                "type": "integer"
+              },
+              "timeouts": {
+                "type": "integer"
+              }
+            }
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdBy": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "integer"
+          },
+          "finishedAt": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        }
+      },
+      "EvalResult": {
+        "type": "object",
+        "required": [
+          "id",
+          "status",
+          "input",
+          "actualOutput",
+          "scores",
+          "passed"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "running",
+              "done",
+              "error",
+              "cancelled"
+            ]
+          },
+          "caseId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sourceRunId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sessionId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "input": {
+            "type": "string"
+          },
+          "actualOutput": {
+            "type": "string"
+          },
+          "expectedOutput": {
+            "type": "string"
+          },
+          "toolsCalled": {
+            "type": "array"
+          },
+          "scores": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "threshold": {
+                  "type": "number"
+                },
+                "score": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "success": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "reason": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "passed": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hidden": {
+            "type": "boolean",
+            "description": "True when you cannot see that session (scores only)."
+          }
+        }
+      },
+      "EvalRun": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/EvalRunSummary"
+          },
+          {
+            "type": "object",
+            "required": [
+              "results",
+              "asOf"
+            ],
+            "properties": {
+              "results": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/EvalResult"
+                }
+              },
+              "previous": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "comparison": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "partial": {
+                "type": "boolean"
+              },
+              "asOf": {
+                "type": "integer",
+                "description": "Server time; pass back as changedSince."
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

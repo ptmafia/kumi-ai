@@ -1,0 +1,4690 @@
+{
+  "errors": [
+    {
+      "code": "access_denied",
+      "kind": "oauth",
+      "status": null,
+      "source": [
+        "server/oauth-server/authorize.ts"
+      ],
+      "troubleshoot": "troubleshoot/access",
+      "meaning": {
+        "zh": "你在 Kumi 的授权页上拒绝了这次连接。Kumi 把 error=access_denied 带在回调地址的查询参数里交给外部 AI 客户端。",
+        "en": "You declined the connection on the Kumi authorization page. Kumi returns error=access_denied in the query string of the client's redirect URI.",
+        "ja": "Kumi の認証ページで接続を拒否しました。Kumi はリダイレクト先 URL のクエリに error=access_denied を付けて外部 AI クライアントに返します。"
+      },
+      "action": {
+        "zh": "想连接时，在外部 AI 客户端里重新发起连接，并在授权页选好工作空间后点允许。调用方收到它时不要自动重试，提示用户重新发起。",
+        "en": "To connect, start the connection again from the external AI client and approve it after choosing a workspace. Clients should not retry automatically — ask the user to start again.",
+        "ja": "接続する場合は、外部 AI クライアントから接続をやり直し、ワークスペースを選んで許可してください。クライアントは自動で再試行せず、ユーザーにやり直しを促してください。"
+      },
+      "foundIn": [
+        "server/oauth-server/authorize.ts"
+      ]
+    },
+    {
+      "code": "action_check",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/actions.ts",
+        "server/ontology/action-review.ts",
+        "server/engine/apps/ontology-capability.ts",
+        "server/mcp-server/tools/write.ts"
+      ],
+      "troubleshoot": "troubleshoot/confirm-runs",
+      "meaning": {
+        "zh": "本体动作这次不能执行：执行前的检查没通过，例如参数不合规则、对象状态不允许、集成还没准备好。error 里写了具体原因。",
+        "en": "The ontology action can't run this time because its pre-run check failed — for example a parameter breaks a rule, the object's state doesn't allow it, or the integration isn't ready. The error text gives the reason.",
+        "ja": "オントロジーのアクションを今回は実行できません。実行前のチェックに通りませんでした（パラメーターがルールに合わない、オブジェクトの状態が許さない、連携の準備ができていない など）。error に理由があります。"
+      },
+      "action": {
+        "zh": "按 error 里的原因改参数或先处理对象、连接，再重新发起。同样的参数直接重试不会成功。",
+        "en": "Fix the parameters, the object or the connection as the error describes, then submit again. Retrying with the same input won't succeed.",
+        "ja": "error の理由に沿ってパラメーター・オブジェクト・接続を直してから、もう一度実行してください。同じ内容での再試行は成功しません。"
+      },
+      "foundIn": [
+        "server/engine/apps/ontology-capability.ts",
+        "server/mcp-server/tools/write.ts",
+        "server/ontology/action-review.ts",
+        "server/ontology/action-tools.ts",
+        "server/ontology/actions.ts"
+      ]
+    },
+    {
+      "code": "action_link",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/actions.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "本体里的「建立关联」类动作没有指向一条手动关联的关系（关系不存在，或由外键 / ID 映射得出）。",
+        "en": "A link-type ontology action doesn't point to a manual relationship — the relationship is missing or is derived from a foreign key or ID mapping.",
+        "ja": "オントロジーのリンク系アクションが手動のリレーションシップを指していません（存在しない、または外部キーや ID 対応から導かれるもの）。"
+      },
+      "action": {
+        "zh": "在本体里把这个动作改成指向一条手动关联的关系，发布后再用。",
+        "en": "Edit the action in the ontology so it uses a manual relationship, publish, then try again.",
+        "ja": "オントロジーでこのアクションを手動のリレーションシップに向け直し、公開してから使ってください。"
+      },
+      "foundIn": [
+        "server/ontology/actions.ts"
+      ]
+    },
+    {
+      "code": "action_missing",
+      "kind": "api",
+      "status": [
+        400,
+        404
+      ],
+      "source": [
+        "server/ontology/build/sample.ts",
+        "server/ontology/mcp-source.ts",
+        "server/ontology/live.ts",
+        "server/ontology/drift.ts"
+      ],
+      "troubleshoot": "troubleshoot/connections",
+      "meaning": {
+        "zh": "集成或 MCP 连接里没有要用的那个读动作。取样、实时查询时作为请求错误返回；实时查询和检查变化的结果里也会作为某个来源的 error.code 出现。",
+        "en": "The integration or MCP connection doesn't have the read action Kumi needs. It's returned as a request error when sampling or querying, and also appears as a source's error.code in live-query and change-check results.",
+        "ja": "連携または MCP 接続に、必要な読み取りアクションがありません。サンプル取得やリアルタイム照会ではリクエストエラーとして、リアルタイム照会や変化チェックの結果では各ソースの error.code として現れます。"
+      },
+      "action": {
+        "zh": "在会话里让 Kumi 给这个集成补上缺的读动作；MCP 连接则在连接页点「连接测试」刷新工具清单。",
+        "en": "Ask Kumi in a conversation to add the missing read action to the integration. For an MCP connection, click \"Test connection\" on its page to refresh the tool list.",
+        "ja": "会話で Kumi に、この連携へ足りない読み取りアクションを追加するよう頼んでください。MCP 接続の場合は接続ページで「接続テスト」を押してツール一覧を更新します。"
+      },
+      "foundIn": [
+        "server/ontology/build/sample.ts",
+        "server/ontology/drift.ts",
+        "server/ontology/live.ts",
+        "server/ontology/mcp-source.ts"
+      ]
+    },
+    {
+      "code": "action_native",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/actions.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "这个本体动作想改一个来自集成的对象类型。本体自带的增删改动作只能改团队维护的类型；改平台上的对象要用集成动作。",
+        "en": "This ontology action tries to change an object type that comes from an integration. Built-in create/update/delete actions only work on team-maintained types; changing platform objects needs an integration action.",
+        "ja": "このオントロジーのアクションは、連携から来るオブジェクトタイプを変更しようとしています。標準の追加・更新・削除アクションはチームが管理するタイプだけが対象で、媒体側のオブジェクトを変えるには連携アクションを使います。"
+      },
+      "action": {
+        "zh": "把动作改成集成动作（绑定平台的写动作），或换成团队维护的类型。",
+        "en": "Change it to an integration action bound to the platform's write action, or target a team-maintained type.",
+        "ja": "アクションを媒体の書き込みアクションに紐づく連携アクションに変えるか、チームが管理するタイプを対象にしてください。"
+      },
+      "foundIn": [
+        "server/ontology/actions.ts"
+      ]
+    },
+    {
+      "code": "action_not_found",
+      "kind": "api",
+      "status": 404,
+      "source": [
+        "server/engine/apps/ontology-capability.ts",
+        "server/mcp-server/tools/write.ts"
+      ],
+      "troubleshoot": "troubleshoot/apps-skills",
+      "meaning": {
+        "zh": "要执行的动作不在本体的已发布版本里（名字写错、还在草稿里，或已删除）。应用调用时是 404；MCP 工具里以工具错误返回。",
+        "en": "The action isn't in the published version of the ontology — the name is wrong, it's still a draft, or it was removed. Apps get a 404; MCP tools return it as a tool error.",
+        "ja": "実行しようとしたアクションが、オントロジーの公開済みバージョンにありません（名前の誤り、下書きのまま、削除済み）。アプリからは 404、MCP ではツールエラーとして返ります。"
+      },
+      "action": {
+        "zh": "先列出可用动作（MCP 用 kumi_list_actions），用其中的名字重试；动作还在草稿里就先发布本体。",
+        "en": "List the available actions first (kumi_list_actions over MCP) and retry with one of those names. If the action is still a draft, publish the ontology first.",
+        "ja": "まず使えるアクションを一覧し（MCP なら kumi_list_actions）、その名前で再試行してください。下書きのままならオントロジーを公開してください。"
+      },
+      "foundIn": [
+        "server/engine/apps/ontology-capability.ts",
+        "server/mcp-server/tools/write.ts"
+      ]
+    },
+    {
+      "code": "action_type",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/actions.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "本体动作作用的对象类型不在本体里（类型被删除或改名）。",
+        "en": "The object type the ontology action works on isn't in the ontology — it was deleted or renamed.",
+        "ja": "オントロジーのアクションが対象とするオブジェクトタイプが、オントロジーにありません（削除または名前変更）。"
+      },
+      "action": {
+        "zh": "在本体里把动作改到现有的类型上，发布后再执行。",
+        "en": "Point the action at an existing type in the ontology, publish, then run it again.",
+        "ja": "オントロジーでアクションを既存のタイプに向け直し、公開してから実行してください。"
+      },
+      "foundIn": [
+        "server/ontology/actions.ts"
+      ]
+    },
+    {
+      "code": "actions_mismatch",
+      "kind": "api",
+      "status": null,
+      "source": [
+        "server/ontology/packs/index.ts"
+      ],
+      "troubleshoot": "troubleshoot/connections",
+      "meaning": {
+        "zh": "平台模板检查的问题之一：集成里同名动作的形状和模板要求的不一致。出现在模板检查结果 problems[].code 里。",
+        "en": "A platform template check problem — an action in the integration has the expected name but not the expected shape. Appears in problems[].code of the template check.",
+        "ja": "媒体テンプレートのチェック結果の問題の一つ。連携のアクション名は合っているが、形がテンプレートの要求と違います。チェック結果の problems[].code に現れます。"
+      },
+      "action": {
+        "zh": "按问题里的说明，在会话里让 Kumi 修好这个集成动作；MCP 连接则点「连接测试」刷新工具后再检查。",
+        "en": "Follow the problem's note and ask Kumi in a conversation to fix the integration action. For an MCP connection, click \"Test connection\" to refresh tools, then check again.",
+        "ja": "問題の説明に沿って、会話で Kumi に連携アクションを直してもらってください。MCP 接続なら「接続テスト」でツールを更新してから再チェックします。"
+      },
+      "foundIn": [
+        "server/ontology/packs/index.ts"
+      ]
+    },
+    {
+      "code": "actions_missing",
+      "kind": "api",
+      "status": null,
+      "source": [
+        "server/ontology/packs/index.ts"
+      ],
+      "troubleshoot": "troubleshoot/connections",
+      "meaning": {
+        "zh": "平台模板检查的问题之一：集成或 MCP 连接里缺少模板要用的读动作。出现在模板检查结果 problems[].code 里。",
+        "en": "A platform template check problem — the integration or MCP connection lacks read actions the template needs. Appears in problems[].code.",
+        "ja": "媒体テンプレートのチェック結果の問題の一つ。連携または MCP 接続に、テンプレートが使う読み取りアクションが足りません。problems[].code に現れます。"
+      },
+      "action": {
+        "zh": "在会话里让 Kumi 补上缺的动作；MCP 连接在平台开放能力后点「连接测试」刷新工具。",
+        "en": "Ask Kumi in a conversation to add the missing actions. For an MCP connection, click \"Test connection\" once the platform offers the capability.",
+        "ja": "会話で Kumi に足りないアクションの追加を頼んでください。MCP 接続は、媒体がその機能を提供したあと「接続テスト」でツールを更新します。"
+      },
+      "foundIn": [
+        "server/ontology/packs/index.ts"
+      ]
+    },
+    {
+      "code": "agent_draft",
+      "kind": "api",
+      "status": 403,
+      "source": [
+        "server/engine/mention.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "你在会话里点名的 Agent 还是草稿。草稿只有能编辑它的人可以点名。",
+        "en": "The Agent you mentioned in the conversation is still a draft. Only people who can edit a draft Agent can mention it.",
+        "ja": "会話で指名した Agent はまだ下書きです。下書きの Agent を指名できるのは、編集できる人だけです。"
+      },
+      "action": {
+        "zh": "请 Agent 的作者发布后再点名，或改由主 Agent 回答。",
+        "en": "Ask the Agent's author to publish it, or let the main Agent answer instead.",
+        "ja": "作成者に公開してもらってから指名するか、メインの Agent に回答させてください。"
+      },
+      "foundIn": [
+        "server/engine/mention.ts"
+      ]
+    },
+    {
+      "code": "agent_unavailable",
+      "kind": "api",
+      "status": [
+        404,
+        409
+      ],
+      "source": [
+        "server/engine/mention.ts",
+        "server/engine/branches.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "要回答的 Agent 用不了了：已删除、取消了分享，或改回了草稿。点名时是 404；沿用上次回答者重新生成时是 409。",
+        "en": "The Agent that should answer is no longer available — deleted, unshared, or back to draft. Mentioning it returns 404; regenerating with the previous responder returns 409.",
+        "ja": "回答する Agent が使えなくなりました（削除、共有の解除、下書きに戻った）。指名時は 404、前回の回答者で再生成するときは 409 です。"
+      },
+      "action": {
+        "zh": "改由主 Agent 回答（重新发送时把 agentId 设为 null），或请所有者重新分享这个 Agent。",
+        "en": "Let the main Agent answer (resend with agentId set to null), or ask the owner to share the Agent again.",
+        "ja": "メインの Agent に回答させる（agentId を null にして再送）か、オーナーにこの Agent を再共有してもらってください。"
+      },
+      "foundIn": [
+        "server/engine/branches.ts",
+        "server/engine/mention.ts"
+      ]
+    },
+    {
+      "code": "ambiguous_name",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/rt-names.ts"
+      ],
+      "troubleshoot": "troubleshoot/answers",
+      "meaning": {
+        "zh": "你写的名字在本体里对上了不止一个（类型、指标或关系）。details.candidates 里是候选名。",
+        "en": "The name matches more than one item in the ontology (type, metric or relationship). details.candidates lists the candidates.",
+        "ja": "指定した名前が、オントロジーの複数の項目（タイプ・指標・リレーションシップ）に当てはまります。候補は details.candidates にあります。"
+      },
+      "action": {
+        "zh": "从 details.candidates 里挑一个写全名重试。",
+        "en": "Retry with the full name of one of the entries in details.candidates.",
+        "ja": "details.candidates から一つ選び、正式名で再試行してください。"
+      },
+      "foundIn": [
+        "server/ontology/rt-names.ts"
+      ]
+    },
+    {
+      "code": "ambiguous_ontology",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/defs.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "你给的本体名字或标识对上了不止一套本体。",
+        "en": "The ontology name or slug you gave matches more than one ontology.",
+        "ja": "指定したオントロジーの名前や識別子が、複数のオントロジーに当てはまります。"
+      },
+      "action": {
+        "zh": "改用本体的 id 指定。error 里列出了对上的几套。",
+        "en": "Use the ontology's id instead. The error lists the matches.",
+        "ja": "オントロジーの id で指定してください。該当したものは error に一覧されています。"
+      },
+      "foundIn": [
+        "server/ontology/defs.ts"
+      ]
+    },
+    {
+      "code": "app_not_ready",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/engine/build-modes.ts"
+      ],
+      "troubleshoot": "troubleshoot/apps-skills",
+      "meaning": {
+        "zh": "现在还不能创建应用：工作空间缺少创建应用需要的条件（例如还没有可用的模型或执行服务）。details.missing 列出缺什么。",
+        "en": "You can't create an app yet — the workspace lacks something app building needs, such as a usable model or execution service. details.missing lists what's missing.",
+        "ja": "まだアプリを作れません。ワークスペースにアプリ作成に必要なもの（使えるモデルや実行サービスなど）が足りません。details.missing に一覧があります。"
+      },
+      "action": {
+        "zh": "按 error 的提示补齐（通常由工作空间所有者在工作空间设置里处理），再重新开始创建。",
+        "en": "Set up what the error asks for (usually the workspace owner does this in Workspace settings), then start again.",
+        "ja": "error の案内に沿って準備し（通常はオーナーがワークスペース設定で行います）、作成をやり直してください。"
+      },
+      "foundIn": [
+        "server/engine/build-modes.ts"
+      ]
+    },
+    {
+      "code": "auth_failed",
+      "kind": "api",
+      "status": null,
+      "source": [
+        "server/ontology/live.ts",
+        "server/ontology/drift.ts"
+      ],
+      "troubleshoot": "troubleshoot/connections",
+      "meaning": {
+        "zh": "平台拒绝了 Kumi 的读取（HTTP 401 / 403）：授权过期，或这个账号没有权限。出现在实时查询、检查变化结果里某个来源的 error.code。",
+        "en": "The platform refused Kumi's read (HTTP 401/403) — the authorization expired or the account lacks permission. Appears as a source's error.code in live-query and change-check results.",
+        "ja": "媒体が Kumi の読み取りを拒否しました（HTTP 401 / 403）。認証の期限切れか、そのアカウントに権限がありません。リアルタイム照会や変化チェックの結果で、ソースの error.code として現れます。"
+      },
+      "action": {
+        "zh": "重新连接这个集成（结果里的 next.connectUrl 是连接地址），确认账号有对应权限后再查。",
+        "en": "Reconnect the integration (next.connectUrl in the result is the link), make sure the account has access, then query again.",
+        "ja": "連携を再接続し（結果の next.connectUrl が接続先です）、アカウントに権限があることを確かめてから再度照会してください。"
+      },
+      "foundIn": [
+        "server/ontology/drift.ts",
+        "server/ontology/live.ts"
+      ]
+    },
+    {
+      "code": "automation_limit",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/automations/service.ts"
+      ],
+      "troubleshoot": "troubleshoot/automations",
+      "meaning": {
+        "zh": "这个工作空间的按时间自动化已经到上限，不能再建。",
+        "en": "The workspace has reached its limit of scheduled automations.",
+        "ja": "このワークスペースのスケジュール実行のオートメーションが上限に達しています。"
+      },
+      "action": {
+        "zh": "先删掉不用的自动化再建。",
+        "en": "Delete automations you no longer need, then create the new one.",
+        "ja": "使っていないオートメーションを削除してから作成してください。"
+      },
+      "foundIn": [
+        "server/automations/service.ts"
+      ]
+    },
+    {
+      "code": "bad_automation",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/automations/service.ts"
+      ],
+      "troubleshoot": "troubleshoot/automations",
+      "meaning": {
+        "zh": "自动化的内容不完整或不合法：没有名字、没写每次做什么、超过字数上限，或有效期格式不对、已经过了。",
+        "en": "The automation is incomplete or invalid — no name, no instruction, the instruction is too long, or the end date is malformed or already past.",
+        "ja": "オートメーションの内容が不完全または不正です（名前がない、毎回の指示がない、文字数の上限超え、有効期限の形式が違う・過ぎている）。"
+      },
+      "action": {
+        "zh": "按 error 补上或改正对应字段；有效期写成 YYYY-MM-DD，且要晚于今天。",
+        "en": "Fill in or fix the field the error names. Dates use YYYY-MM-DD and must be in the future.",
+        "ja": "error が示す項目を補うか直してください。有効期限は YYYY-MM-DD で、今日より後の日付にします。"
+      },
+      "foundIn": [
+        "server/automations/service.ts"
+      ]
+    },
+    {
+      "code": "bad_filter",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/metrics.ts",
+        "server/engine/apps/ontology-capability.ts"
+      ],
+      "troubleshoot": "troubleshoot/answers",
+      "meaning": {
+        "zh": "指标的筛选条件用不了：按了指标不支持的维度、分群或负责人筛选，或条件写法不对。",
+        "en": "The metric filter can't be used — it filters by a dimension, segment or owner the metric doesn't support, or the condition is malformed.",
+        "ja": "指標の絞り込み条件が使えません。指標が対応していない軸・セグメント・担当者で絞り込んでいるか、条件の書き方が違います。"
+      },
+      "action": {
+        "zh": "按 error 里列出的可用维度改条件再查。",
+        "en": "Change the filter to one of the dimensions listed in the error and query again.",
+        "ja": "error に挙がっている使える軸で条件を書き直して、もう一度照会してください。"
+      },
+      "foundIn": [
+        "server/engine/apps/ontology-capability.ts",
+        "server/ontology/metrics.ts"
+      ]
+    },
+    {
+      "code": "bad_grain",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/metrics.ts"
+      ],
+      "troubleshoot": "troubleshoot/answers",
+      "meaning": {
+        "zh": "这个指标不能按你要的时间粒度（日、周、月等）分桶。",
+        "en": "The metric can't be bucketed by the time grain you asked for (day, week, month and so on).",
+        "ja": "この指標は、指定した時間の粒度（日・週・月など）で区切れません。"
+      },
+      "action": {
+        "zh": "改用 error 里列出的粒度。",
+        "en": "Use one of the grains listed in the error.",
+        "ja": "error に挙がっている粒度を使ってください。"
+      },
+      "foundIn": [
+        "server/ontology/metrics.ts"
+      ]
+    },
+    {
+      "code": "bad_group_by",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/metrics.ts"
+      ],
+      "troubleshoot": "troubleshoot/answers",
+      "meaning": {
+        "zh": "这个指标不能按你要的维度分组。",
+        "en": "The metric can't be grouped by the dimension you asked for.",
+        "ja": "この指標は、指定した軸でグループ化できません。"
+      },
+      "action": {
+        "zh": "改用 error 里列出的可分组维度。",
+        "en": "Group by one of the dimensions listed in the error.",
+        "ja": "error に挙がっている軸でグループ化してください。"
+      },
+      "foundIn": [
+        "server/ontology/metrics.ts"
+      ]
+    },
+    {
+      "code": "bad_input",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/build/sample.ts"
+      ],
+      "troubleshoot": "troubleshoot/connections",
+      "meaning": {
+        "zh": "取样时给集成读动作的参数不对（缺参数、格式不合）。",
+        "en": "The input passed to the integration's read action while sampling is wrong — missing or malformed.",
+        "ja": "サンプル取得で連携の読み取りアクションに渡したパラメーターが正しくありません（不足・形式の誤り）。"
+      },
+      "action": {
+        "zh": "按 error 改参数后重新取样；搭本体时交给 Kumi 处理即可。",
+        "en": "Fix the input as the error describes and sample again. When building an ontology, Kumi handles this for you.",
+        "ja": "error に沿ってパラメーターを直し、もう一度サンプルを取ってください。オントロジー作成中なら Kumi に任せれば対応します。"
+      },
+      "foundIn": [
+        "server/ontology/build/sample.ts"
+      ]
+    },
+    {
+      "code": "bad_measure",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/metrics.ts"
+      ],
+      "troubleshoot": "troubleshoot/answers",
+      "meaning": {
+        "zh": "指标的度量定义用不了：引用了类型没有的属性，或度量上的筛选条件写法不对。",
+        "en": "The metric's measure can't be used — it references a property the type doesn't have, or its filter is malformed.",
+        "ja": "指標の集計の定義が使えません。タイプにない属性を参照しているか、集計の絞り込み条件の書き方が違います。"
+      },
+      "action": {
+        "zh": "在本体里按 error 修正这个指标（可以让 Kumi 改），发布后再查。",
+        "en": "Fix the metric in the ontology as the error describes (Kumi can do it for you), publish, then query again.",
+        "ja": "error に沿ってオントロジーの指標を直し（Kumi に任せられます）、公開してから再照会してください。"
+      },
+      "foundIn": [
+        "server/ontology/metrics.ts"
+      ]
+    },
+    {
+      "code": "bad_period",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/metrics.ts",
+        "server/ontology/rules.ts",
+        "server/ontology/context/retrieve.ts"
+      ],
+      "troubleshoot": "troubleshoot/answers",
+      "meaning": {
+        "zh": "时间范围写法不对，Kumi 认不出来。",
+        "en": "The time period is written in a form Kumi doesn't recognize.",
+        "ja": "期間の書き方を Kumi が読み取れません。"
+      },
+      "action": {
+        "zh": "改用 error 里给出的预设（例如 last_7_days）或 { from, to } 日期范围。",
+        "en": "Use one of the presets in the error (such as last_7_days) or a { from, to } date range.",
+        "ja": "error にあるプリセット（last_7_days など）か、{ from, to } の日付範囲を使ってください。"
+      },
+      "foundIn": [
+        "server/ontology/context/retrieve.ts",
+        "server/ontology/metrics.ts",
+        "server/ontology/rules.ts"
+      ]
+    },
+    {
+      "code": "bad_query",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/tools.ts",
+        "server/ontology/live.ts",
+        "server/ontology/resolve.ts",
+        "server/ontology/owner-sql.ts"
+      ],
+      "troubleshoot": "troubleshoot/answers",
+      "meaning": {
+        "zh": "查询条件写法不对：表达式不合法、负责人条件写法不对，或要查找的文字是空的。",
+        "en": "The query condition is malformed — an invalid expression, a wrong owner condition, or empty search text.",
+        "ja": "照会条件の書き方が違います（式が不正、担当者の条件が違う、検索する文字が空）。"
+      },
+      "action": {
+        "zh": "按 error 改条件。负责人条件写 \"me\"、成员 id，或 { in: [...] } / { empty: true }。",
+        "en": "Fix the condition as the error describes. Owner conditions take \"me\", a member id, { in: [...] } or { empty: true }.",
+        "ja": "error に沿って条件を直してください。担当者の条件は \"me\"、メンバー id、{ in: [...] } / { empty: true } のいずれかです。"
+      },
+      "foundIn": [
+        "server/ontology/live.ts",
+        "server/ontology/owner-sql.ts",
+        "server/ontology/resolve.ts",
+        "server/ontology/tools.ts"
+      ]
+    },
+    {
+      "code": "bad_response",
+      "kind": "api",
+      "status": null,
+      "source": [
+        "server/ontology/live.ts"
+      ],
+      "troubleshoot": "troubleshoot/connections",
+      "meaning": {
+        "zh": "平台的返回里找不到记录：集成动作的数据位置（items）和平台实际返回对不上。出现在实时查询结果里某个来源的 error.code。",
+        "en": "Kumi couldn't find records in the platform's response — the integration action's items pointer doesn't match what the platform returns. Appears as a source's error.code in live-query results.",
+        "ja": "媒体の応答にレコードが見つかりません。連携アクションのデータ位置（items）が実際の応答と合っていません。リアルタイム照会の結果で、ソースの error.code として現れます。"
+      },
+      "action": {
+        "zh": "在会话里让 Kumi 检查并修好这个集成动作（结果的 next 指向要修的动作）。",
+        "en": "Ask Kumi in a conversation to check and fix the integration action (next in the result points to it).",
+        "ja": "会話で Kumi にこの連携アクションの確認と修正を頼んでください（結果の next が対象のアクションを指します）。"
+      },
+      "foundIn": [
+        "server/ontology/live.ts"
+      ]
+    },
+    {
+      "code": "bad_rule",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/rules.ts"
+      ],
+      "troubleshoot": "troubleshoot/automations",
+      "meaning": {
+        "zh": "自动规则写得不完整或不合法：条件没写或写了多种，响应不是通知 / 请 Agent 分析 / 动作，或指标条件缺比较符和数值。",
+        "en": "The automated rule is incomplete or invalid — the condition is missing or mixes types, the response isn't notify / ask an Agent / action, or a metric condition lacks a comparison and number.",
+        "ja": "自動ルールが不完全または不正です（条件がない・複数の種類が混ざっている、対応が通知 / Agent による分析 / アクション以外、指標の条件に比較記号と数値がない）。"
+      },
+      "action": {
+        "zh": "按 error 改规则。最省事的是在会话里对 Kumi 说想要的规则，由它生成并试跑。",
+        "en": "Fix the rule as the error describes. The easiest way is to describe the rule to Kumi in a conversation and let it build and test-run it.",
+        "ja": "error に沿ってルールを直してください。会話で Kumi に作りたいルールを伝えれば、作成と試行まで任せられます。"
+      },
+      "foundIn": [
+        "server/ontology/rules.ts"
+      ]
+    },
+    {
+      "code": "bad_rule_check",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/rules.ts"
+      ],
+      "troubleshoot": "troubleshoot/automations",
+      "meaning": {
+        "zh": "自动规则的检查时间写法不对，或这条规则不能每小时检查（只有「今天」的整体指标可以）。",
+        "en": "The rule's check time is malformed, or the rule can't be checked hourly — only overall metrics for \"today\" can.",
+        "ja": "自動ルールのチェック時刻の書き方が違うか、このルールは毎時チェックできません（毎時にできるのは「今日」の全体指標だけです）。"
+      },
+      "action": {
+        "zh": "写成 daily@HH:mm（例如 daily@09:00）或 hourly。",
+        "en": "Use daily@HH:mm (for example daily@09:00) or hourly.",
+        "ja": "daily@HH:mm（例 daily@09:00）か hourly で指定してください。"
+      },
+      "foundIn": [
+        "server/ontology/rules.ts"
+      ]
+    },
+    {
+      "code": "bad_schedule",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/automations/service.ts"
+      ],
+      "troubleshoot": "troubleshoot/automations",
+      "meaning": {
+        "zh": "自动化的时间写法不对，或按这个时间在有效期内一次都不会运行。",
+        "en": "The automation's schedule is malformed, or it would never run before the end date.",
+        "ja": "オートメーションの時刻の書き方が違うか、その時刻では有効期限内に一度も実行されません。"
+      },
+      "action": {
+        "zh": "写成每天 / 每周几 / 每月几号 + HH:mm（例如每周一 10:00）；一次都不运行时换时间或延长有效期。",
+        "en": "Use daily / a weekday / a day of the month plus HH:mm (for example every Monday 10:00). If it would never run, change the time or extend the end date.",
+        "ja": "毎日 / 毎週の曜日 / 毎月の日付 + HH:mm（例 毎週月曜 10:00）で指定してください。一度も実行されない場合は時刻を変えるか有効期限を延ばします。"
+      },
+      "foundIn": [
+        "server/automations/service.ts"
+      ]
+    },
+    {
+      "code": "bad_segment",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/segments.ts",
+        "server/ontology/tools.ts"
+      ],
+      "troubleshoot": "troubleshoot/answers",
+      "meaning": {
+        "zh": "分群用不了：分群的条件写法不对，或这个分群圈的类型和你要查的类型不一样。",
+        "en": "The segment can't be used — its condition is malformed, or it covers a different object type from the one you're querying.",
+        "ja": "セグメントが使えません。条件の書き方が違うか、照会しているタイプとセグメントの対象タイプが違います。"
+      },
+      "action": {
+        "zh": "换一个圈同一类型的分群，或在本体里修正分群条件。",
+        "en": "Use a segment on the same type, or fix the segment's condition in the ontology.",
+        "ja": "同じタイプのセグメントを使うか、オントロジーでセグメントの条件を直してください。"
+      },
+      "foundIn": [
+        "server/ontology/segments.ts",
+        "server/ontology/tools.ts"
+      ]
+    },
+    {
+      "code": "basis_not_default",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/ontology/default-core.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "公共本体的口径已经有人确认过，不能再按默认口径处理。",
+        "en": "Someone has already confirmed the shared ontology's definitions, so the default can't be applied again.",
+        "ja": "共通オントロジーの定義はすでに確認済みのため、既定の定義をもう一度適用することはできません。"
+      },
+      "action": {
+        "zh": "刷新页面看当前口径；要改就直接编辑公共本体的设置。",
+        "en": "Refresh to see the current definitions. To change them, edit the shared ontology's settings directly.",
+        "ja": "ページを更新して現在の定義を確認してください。変える場合は共通オントロジーの設定を直接編集します。"
+      },
+      "foundIn": [
+        "server/ontology/default-core.ts"
+      ]
+    },
+    {
+      "code": "cardinality",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/ontology/links.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "关系是一对一或多对一，这一端已经关联了别的对象，不能再关联。details 里有关系名与基数。",
+        "en": "The relationship is one-to-one or many-to-one and this end is already linked to another object. details gives the relationship and cardinality.",
+        "ja": "リレーションシップが 1 対 1 または多対 1 で、こちら側はすでに別のオブジェクトとつながっています。details にリレーションシップ名と多重度があります。"
+      },
+      "action": {
+        "zh": "先解除已有的关联，再建新的。",
+        "en": "Remove the existing link first, then create the new one.",
+        "ja": "既存のつながりを解除してから、新しく関連付けてください。"
+      },
+      "foundIn": [
+        "server/ontology/links.ts"
+      ]
+    },
+    {
+      "code": "change_conflict",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/defs.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "对本体草稿的这条变更套不上当前草稿（例如要改的项已经不在了、名字冲突）。",
+        "en": "The change can't be applied to the current ontology draft — for example the item no longer exists or a name clashes.",
+        "ja": "この変更を現在のオントロジーの下書きに適用できません（対象の項目がもうない、名前が重複する など）。"
+      },
+      "action": {
+        "zh": "重新读取草稿，按 error 调整变更后再提交。",
+        "en": "Read the draft again, adjust the change as the error describes, then submit.",
+        "ja": "下書きを読み直し、error に沿って変更を調整してから送信してください。"
+      },
+      "foundIn": [
+        "server/ontology/defs.ts"
+      ]
+    },
+    {
+      "code": "confirm_credentials",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/integrations/copy.ts",
+        "server/provider-copy.ts"
+      ],
+      "troubleshoot": "troubleshoot/connections",
+      "meaning": {
+        "zh": "复制集成或模型连接到别的工作空间时会一起带走凭据（工作空间凭据或 API Key），需要你明确确认。details 里是会带走的凭据种类。",
+        "en": "Copying the integration or model connection to another workspace would also copy its credentials (workspace credentials or API key), so you need to confirm. details lists the credential kinds.",
+        "ja": "連携やモデル接続を別のワークスペースへコピーすると、認証情報（ワークスペースの認証情報や API キー）も一緒にコピーされるため、明示的な確認が必要です。details にコピーされる種類があります。"
+      },
+      "action": {
+        "zh": "确认可以带走后，带上 confirmCredentials true 重新提交。",
+        "en": "If that's fine, resubmit with confirmCredentials set to true.",
+        "ja": "問題なければ confirmCredentials を true にして再送してください。"
+      },
+      "foundIn": [
+        "server/integrations/copy.ts",
+        "server/provider-copy.ts"
+      ]
+    },
+    {
+      "code": "confirm_token_invalid",
+      "kind": "api",
+      "status": null,
+      "source": [
+        "server/mcp-server/confirm.ts"
+      ],
+      "troubleshoot": "troubleshoot/confirm-runs",
+      "meaning": {
+        "zh": "在外部 AI 客户端里显示的确认卡用的一次性确认凭据失效了（已用过、过期、不属于这个连接，或参数被改过）。在 MCP 里以工具错误返回。",
+        "en": "The one-time confirmation token behind the confirmation card shown in the external AI client is no longer valid — used, expired, issued to another connection, or the arguments changed. MCP returns it as a tool error.",
+        "ja": "外部 AI クライアントに表示された確認カードのワンタイム確認トークンが無効になりました（使用済み、期限切れ、別の接続のもの、引数が変わった）。MCP ではツールエラーとして返ります。"
+      },
+      "action": {
+        "zh": "到 Kumi 里确认这次操作；需要时让外部 AI 客户端重新提交。",
+        "en": "Confirm the operation in Kumi, or have the external AI client submit it again.",
+        "ja": "Kumi で操作を確認してください。必要なら外部 AI クライアントから送り直します。"
+      },
+      "foundIn": [
+        "server/mcp-server/confirm.ts"
+      ]
+    },
+    {
+      "code": "confirmation_required",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/engine/apps/capabilities.ts"
+      ],
+      "troubleshoot": "troubleshoot/apps-skills",
+      "meaning": {
+        "zh": "应用调用的能力（例如集成的写动作）要先经你确认才会执行。宿主收到它会弹出 Kumi 的确认卡；details.confirm 里是确认卡的内容。",
+        "en": "The capability the app called (such as an integration write action) runs only after you confirm it. The host shows Kumi's confirmation card; details.confirm holds the card's content.",
+        "ja": "アプリが呼び出した機能（連携の書き込みアクションなど）は、確認後に実行されます。ホストは Kumi の確認カードを表示し、details.confirm にカードの内容があります。"
+      },
+      "action": {
+        "zh": "应用作者不用自己处理：等用户在确认卡上选「允许执行」。如果你直接调接口，就读 details.confirm，引导用户确认后再调用。",
+        "en": "App authors don't need to handle it — wait for the user to choose Allow on the card. If you call the endpoint directly, read details.confirm and have the user confirm before calling again.",
+        "ja": "アプリ作成者が処理する必要はありません。ユーザーが確認カードで「許可」を選ぶのを待ちます。エンドポイントを直接呼ぶ場合は details.confirm を読み、ユーザーに確認してもらってから呼び直してください。"
+      },
+      "foundIn": [
+        "server/engine/apps/capabilities.ts"
+      ]
+    },
+    {
+      "code": "conflict",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/ontology/defs.ts",
+        "server/ontology/objects.ts",
+        "server/ontology/publish.ts",
+        "server/engine/tables/store.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "你改的内容刚被别人改过（本体草稿、已发布版本、对象、数据表的行或表结构）。details 里是最新的版本号或 draftHash / updatedAt。",
+        "en": "What you're changing was just changed by someone else — an ontology draft, the published version, an object, a table row or the table structure. details carries the latest version, draftHash or updatedAt.",
+        "ja": "変更しようとした内容が、直前に他の人によって変更されました（オントロジーの下書き、公開済みバージョン、オブジェクト、データテーブルの行や構造）。details に最新の version・draftHash・updatedAt があります。"
+      },
+      "action": {
+        "zh": "重新读取最新内容，合并你的修改，用 details 里的新值作为期望版本再提交。",
+        "en": "Read the latest content, merge your change, and resubmit using the new value from details as the expected version.",
+        "ja": "最新の内容を読み直して変更を反映し、details の新しい値を期待バージョンにして再送してください。"
+      },
+      "foundIn": [
+        "server/engine/tables/store.ts",
+        "server/ontology/defs.ts",
+        "server/ontology/objects.ts",
+        "server/ontology/publish.ts"
+      ]
+    },
+    {
+      "code": "constraint_violation",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/objects.ts",
+        "server/ontology/links.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "写入的对象或关联违反了本体里的验证规则。details 里有规则名（constraint）和类型（kind）。",
+        "en": "The object or link you wrote breaks a validation rule in the ontology. details gives the rule (constraint) and its kind.",
+        "ja": "書き込んだオブジェクトやリンクが、オントロジーの入力規則に違反しています。details に規則名（constraint）と種類（kind）があります。"
+      },
+      "action": {
+        "zh": "按 error 里的说明改值再写入；规则本身不合理时，请能编辑本体的人调整。",
+        "en": "Change the value as the error explains and write again. If the rule itself is wrong, ask someone who can edit the ontology to adjust it.",
+        "ja": "error の説明に沿って値を直し、再度書き込んでください。規則そのものが合わない場合は、オントロジーを編集できる人に調整を頼みます。"
+      },
+      "foundIn": [
+        "server/ontology/links.ts",
+        "server/ontology/objects.ts"
+      ]
+    },
+    {
+      "code": "core_only",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/drift-routes.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "检查变化与分组规则只对公共本体可用，你指定的是场景本体。",
+        "en": "Change checks and grouping rules only work on the shared ontology; you targeted a scenario ontology.",
+        "ja": "変化チェックとグループ化ルールは共通オントロジーだけが対象です。シナリオ別オントロジーが指定されました。"
+      },
+      "action": {
+        "zh": "改用公共本体的 id 调用。",
+        "en": "Call it with the shared ontology's id.",
+        "ja": "共通オントロジーの id で呼び出してください。"
+      },
+      "foundIn": [
+        "server/ontology/drift-routes.ts"
+      ]
+    },
+    {
+      "code": "credits_exhausted",
+      "kind": "api",
+      "status": 402,
+      "source": [
+        "shared/billing/errors.ts",
+        "server/billing/credits.ts"
+      ],
+      "troubleshoot": "troubleshoot/plans-limits",
+      "meaning": {
+        "zh": "本月积分已用完（或试用的每日积分已用完），新的问题或执行服务暂停。details.current 是当前套餐，试用时 details.limit 是每日上限。",
+        "en": "This month's credits are used up (or the trial's daily credits), so new questions or the execution service are paused. details.current is the current plan; during a trial details.limit is the daily limit.",
+        "ja": "今月のクレジット（または試用の 1 日分のクレジット）を使い切ったため、新しい質問や実行サービスが止まっています。details.current は現在のプラン、試用中は details.limit が 1 日の上限です。"
+      },
+      "action": {
+        "zh": "工作空间所有者在「工作空间设置 → 套餐与账单」里购买积分或升级套餐。调用方不要重试，把提示交给用户。",
+        "en": "The workspace owner can buy credits or upgrade in \"Workspace settings → Plans & billing\". Clients should not retry — pass the message to the user.",
+        "ja": "ワークスペースのオーナーが「ワークスペース設定 → プランと請求」でクレジットを購入するかアップグレードしてください。クライアントは再試行せず、メッセージをユーザーに伝えます。"
+      },
+      "foundIn": [
+        "shared/billing/errors.ts"
+      ]
+    },
+    {
+      "code": "default_not_allowed",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/ontology/publish.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "公共本体已经有人确认或发布过，不能再按默认口径自动发布。",
+        "en": "Someone has already confirmed or published the shared ontology, so it can't be auto-published with the default definitions.",
+        "ja": "共通オントロジーはすでに確認または公開済みのため、既定の定義での自動公開はできません。"
+      },
+      "action": {
+        "zh": "刷新后查看当前版本；要改口径就编辑草稿，再正常发布。",
+        "en": "Refresh to see the current version. To change definitions, edit the draft and publish normally.",
+        "ja": "更新して現在のバージョンを確認してください。定義を変える場合は下書きを編集し、通常どおり公開します。"
+      },
+      "foundIn": [
+        "server/ontology/publish.ts"
+      ]
+    },
+    {
+      "code": "duplicate",
+      "kind": "api",
+      "status": null,
+      "source": [
+        "shared/ontology/build/column-map.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "导入文件时，表里的两列对到了同一个属性。出现在导入映射的问题列表（import_mapping 的 details.problems[].code）里。",
+        "en": "When importing a file, two columns are mapped to the same property. Appears in the import mapping problems (details.problems[].code of import_mapping).",
+        "ja": "ファイルの取り込みで、2 つの列が同じ属性に対応付けられています。取り込みの対応付けの問題一覧（import_mapping の details.problems[].code）に現れます。"
+      },
+      "action": {
+        "zh": "只留一列对到这个属性，另一列改对别的属性或不导入。",
+        "en": "Keep one column mapped to the property; map the other elsewhere or skip it.",
+        "ja": "その属性には 1 列だけを対応付け、もう一方は別の属性に対応付けるか取り込まないでください。"
+      },
+      "foundIn": [
+        "shared/ontology/build/column-map.ts"
+      ]
+    },
+    {
+      "code": "expired",
+      "kind": "api",
+      "status": null,
+      "source": [
+        "server/automations/service.ts",
+        "server/ontology/rules.ts"
+      ],
+      "troubleshoot": "troubleshoot/automations",
+      "meaning": {
+        "zh": "暂停原因：自动化过了有效期，或带自动执行的自动规则到了 90 天期限。出现在自动化或自动规则的 pausedReason.code 里。",
+        "en": "Pause reason — the automation passed its end date, or an automated rule with auto-run reached its 90-day limit. Appears in pausedReason.code of the automation or rule.",
+        "ja": "一時停止の理由。オートメーションが有効期限を過ぎたか、自動実行を含む自動ルールが 90 日の期限に達しました。オートメーションや自動ルールの pausedReason.code に現れます。"
+      },
+      "action": {
+        "zh": "自动化：延长有效期后再恢复。自动规则：点「续期」，续期后接着运行。",
+        "en": "For an automation, extend the end date and resume it. For an automated rule, click \"Renew\" and it continues running.",
+        "ja": "オートメーションは有効期限を延ばしてから再開します。自動ルールは「更新」を押すと引き続き実行されます。"
+      },
+      "foundIn": [
+        "server/automations/service.ts",
+        "server/ontology/rules.ts"
+      ]
+    },
+    {
+      "code": "failed",
+      "kind": "api",
+      "status": null,
+      "source": [
+        "server/automations/service.ts",
+        "server/ontology/rules.ts",
+        "shared/automations.ts",
+        "shared/ontology/rules.ts"
+      ],
+      "troubleshoot": "troubleshoot/automations",
+      "meaning": {
+        "zh": "暂停原因：自动化或自动规则连续几次运行 / 检查失败，Kumi 已暂停它。出现在 pausedReason.code 里，message 写了失败次数与原因。",
+        "en": "Pause reason — the automation or automated rule failed several runs or checks in a row, so Kumi paused it. Appears in pausedReason.code; message gives the count and cause.",
+        "ja": "一時停止の理由。オートメーションや自動ルールの実行・チェックが続けて失敗したため、Kumi が停止しました。pausedReason.code に現れ、message に回数と原因があります。"
+      },
+      "action": {
+        "zh": "按 message 里的原因处理（常见是连接失效或指标暂不可算），再恢复。",
+        "en": "Fix the cause given in message (often an expired connection or a metric that can't be calculated yet), then resume.",
+        "ja": "message の原因（接続の失効や、まだ計算できない指標が多い）を解消してから再開してください。"
+      },
+      "foundIn": [
+        "server/automations/service.ts",
+        "server/ontology/rules.ts",
+        "shared/automations.ts",
+        "shared/ontology/rules.ts"
+      ]
+    },
+    {
+      "code": "file_asset_server_only",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/assets/blobs.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "文件资产只能由 Agent 或应用保存产生，不能通过资产接口直接新建。",
+        "en": "File assets are created only when an Agent or app saves a file; you can't register one directly through the asset API.",
+        "ja": "ファイルのアセットは Agent やアプリが保存したときにだけ作られます。アセットの API から直接作成することはできません。"
+      },
+      "action": {
+        "zh": "在会话里上传文件或让 Agent 产出文件；资产接口只用来改已有文件资产。",
+        "en": "Upload the file in a conversation or have an Agent produce it. Use the asset API only to update existing file assets.",
+        "ja": "会話でファイルをアップロードするか、Agent に作ってもらってください。アセットの API は既存のファイルアセットの更新にだけ使います。"
+      },
+      "foundIn": [
+        "server/assets/blobs.ts"
+      ]
+    },
+    {
+      "code": "file_blob_not_held",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/assets/blobs.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "你要保存的文件内容不是你自己上传的，也不是 Agent 产出的，不能引用。",
+        "en": "The file content you're saving wasn't uploaded by you or produced by an Agent, so it can't be referenced.",
+        "ja": "保存しようとしたファイルの内容は、自分でアップロードしたものでも Agent が作ったものでもないため、参照できません。"
+      },
+      "action": {
+        "zh": "先上传这个文件，再用上传得到的内容保存。",
+        "en": "Upload the file first, then save using the uploaded content.",
+        "ja": "先にファイルをアップロードし、その内容で保存してください。"
+      },
+      "foundIn": [
+        "server/assets/blobs.ts"
+      ]
+    },
+    {
+      "code": "file_sha_not_in_history",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/assets/blobs.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "文件资产只能换成它历史里已有的版本，你给的版本不在历史里。",
+        "en": "A file asset can only be switched to a version already in its history; the one you gave isn't there.",
+        "ja": "ファイルのアセットは、履歴にあるバージョンにだけ切り替えられます。指定したバージョンは履歴にありません。"
+      },
+      "action": {
+        "zh": "先读取这个资产的版本历史，从里面选一个版本。",
+        "en": "Read the asset's version history and pick one of those versions.",
+        "ja": "アセットのバージョン履歴を読み、その中から選んでください。"
+      },
+      "foundIn": [
+        "server/assets/blobs.ts"
+      ]
+    },
+    {
+      "code": "file_too_large",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/build/read-table.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "表格文件太大，或格式异常没法读取（超过大小上限、解压后过大、解析超时）。",
+        "en": "The spreadsheet is too large or malformed to read — over the size limit, too large once unpacked, or parsing timed out.",
+        "ja": "表のファイルが大きすぎるか、形式に問題があって読み込めません（サイズ上限超え、展開後に大きすぎる、解析のタイムアウト）。"
+      },
+      "action": {
+        "zh": "拆成几个小文件，或另存为标准的 .xlsx / .csv 再上传。",
+        "en": "Split it into smaller files, or save it as a standard .xlsx or .csv and upload again.",
+        "ja": "小さなファイルに分けるか、標準的な .xlsx / .csv で保存し直してアップロードしてください。"
+      },
+      "foundIn": [
+        "server/ontology/build/read-table.ts"
+      ]
+    },
+    {
+      "code": "fk_reverse",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/traverse.ts"
+      ],
+      "troubleshoot": "troubleshoot/answers",
+      "meaning": {
+        "zh": "实时查询不能沿外键关系反向查（从被引用的一端找回引用它的对象）。",
+        "en": "A live query can't follow a foreign-key relationship in reverse (from the referenced side back to the referencing objects).",
+        "ja": "リアルタイム照会では、外部キーのリレーションシップを逆向き（参照される側から参照する側へ）にたどれません。"
+      },
+      "action": {
+        "zh": "换个方向查：从引用的一端出发，或按对方的属性筛选。",
+        "en": "Query the other way — start from the referencing side, or filter by the other type's properties.",
+        "ja": "逆から照会してください。参照する側から始めるか、相手側の属性で絞り込みます。"
+      },
+      "foundIn": [
+        "server/ontology/traverse.ts"
+      ]
+    },
+    {
+      "code": "folder_not_found",
+      "kind": "api",
+      "status": 404,
+      "source": [
+        "server/assets/api.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "要列出的资产目录不存在，或你看不到。",
+        "en": "The asset folder doesn't exist, or you can't see it.",
+        "ja": "指定したアセットのフォルダーが存在しないか、閲覧できません。"
+      },
+      "action": {
+        "zh": "检查目录 id；不传 parent 就列出根目录。",
+        "en": "Check the folder id. Omit parent to list the top level.",
+        "ja": "フォルダーの id を確認してください。parent を省くと最上位を一覧します。"
+      },
+      "foundIn": [
+        "server/assets/api.ts"
+      ]
+    },
+    {
+      "code": "forbidden",
+      "kind": "api",
+      "status": 403,
+      "source": [
+        "server/ontology/owners.ts",
+        "server/mcp-server/http.ts"
+      ],
+      "troubleshoot": "troubleshoot/access",
+      "meaning": {
+        "zh": "两处会出现。一是改对象负责人时没有权限：查看者和 API Key 不能改，成员只能改自己负责的或认领没人负责的（响应体 code）。二是 MCP 端点拒绝了来自不被允许的网页来源（Origin）的请求（响应体 error，OAuth 格式）。",
+        "en": "Two places. Changing an object's owner without permission — Viewers and API keys can't, and Members can only change their own or claim unowned ones (code in the body). Or the MCP endpoint rejected a request from a disallowed web origin (error in the body, OAuth format).",
+        "ja": "2 か所で使われます。オブジェクトの担当者を変える権限がない場合（閲覧者と API キーは変更不可、一般メンバーは自分の担当か担当者のいないものだけ。本文の code）。または、MCP エンドポイントが許可されていない Origin からのリクエストを拒否した場合（本文の error、OAuth 形式）。"
+      },
+      "action": {
+        "zh": "负责人：请能编辑这个本体的人来改。MCP：从外部 AI 客户端本身连接，不要从网页里直接请求 MCP 端点。",
+        "en": "For owners, ask someone who can edit the ontology. For MCP, connect from the external AI client itself rather than calling the endpoint from a web page.",
+        "ja": "担当者はオントロジーを編集できる人に変更を頼んでください。MCP は外部 AI クライアントから接続し、Web ページから直接エンドポイントを呼ばないでください。"
+      },
+      "foundIn": [
+        "server/mcp-server/http.ts",
+        "server/ontology/owners.ts"
+      ]
+    },
+    {
+      "code": "high_risk_kumi_only",
+      "kind": "api",
+      "status": null,
+      "source": [
+        "server/mcp-server/confirm.ts",
+        "server/mcp-server/tools/run.ts"
+      ],
+      "troubleshoot": "troubleshoot/confirm-runs",
+      "meaning": {
+        "zh": "这是高风险操作，只能在 Kumi 里确认，外部 AI 客户端里的确认卡或表单不收。在 MCP 里以工具错误返回。",
+        "en": "This is a high-risk operation and can only be confirmed in Kumi; confirmations from the external AI client's card or form are refused. MCP returns it as a tool error.",
+        "ja": "高リスクの操作のため、確認は Kumi でしかできません。外部 AI クライアントの確認カードやフォームからの確認は受け付けません。MCP ではツールエラーとして返ります。"
+      },
+      "action": {
+        "zh": "打开 Kumi，在「等你确认」里确认这次操作。",
+        "en": "Open Kumi and confirm the operation under \"Waiting for you to confirm\".",
+        "ja": "Kumi を開き、「確認待ち」でこの操作を確認してください。"
+      },
+      "foundIn": [
+        "server/mcp-server/confirm.ts",
+        "server/mcp-server/tools/run.ts"
+      ]
+    },
+    {
+      "code": "import_consent_required",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/import.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "这次导入含个人信息，工作空间所有者需要先同意保存。",
+        "en": "This import contains personal information, and the workspace owner must agree to store it first.",
+        "ja": "この取り込みには個人情報が含まれるため、ワークスペースのオーナーが保存に同意する必要があります。"
+      },
+      "action": {
+        "zh": "看清同意书后勾选同意，带上 consent true 再导入。",
+        "en": "Read the consent statement, agree, and import again with consent set to true.",
+        "ja": "同意書を確認して同意し、consent を true にして取り込み直してください。"
+      },
+      "foundIn": [
+        "server/ontology/import.ts"
+      ]
+    },
+    {
+      "code": "import_mapping",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/import.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "导入的列与属性对应关系有必须先解决的问题。details.problems 列出每个问题（code 为 unknown_column、unknown_property、duplicate、required、number_format 等）。",
+        "en": "The column-to-property mapping has problems you must fix first. details.problems lists each one (code is unknown_column, unknown_property, duplicate, required, number_format and so on).",
+        "ja": "列と属性の対応付けに、先に解決すべき問題があります。details.problems に一覧があります（code は unknown_column、unknown_property、duplicate、required、number_format など）。"
+      },
+      "action": {
+        "zh": "按 details.problems 逐条改映射（或选好数字的小数点写法）后再导入。",
+        "en": "Fix the mapping for each entry in details.problems (or choose the decimal separator), then import again.",
+        "ja": "details.problems の各項目に沿って対応付けを直し（または小数点の書き方を選び）、取り込み直してください。"
+      },
+      "foundIn": [
+        "server/ontology/import.ts"
+      ]
+    },
+    {
+      "code": "import_requester_gone",
+      "kind": "api",
+      "status": 403,
+      "source": [
+        "server/ontology/import.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "发起这次导入的人已经不在工作空间里，导入不能继续。",
+        "en": "The person who started this import is no longer in the workspace, so it can't continue.",
+        "ja": "この取り込みを始めた人がワークスペースにいないため、続行できません。"
+      },
+      "action": {
+        "zh": "由现在的成员重新上传文件发起导入。",
+        "en": "Have a current member upload the file and start the import again.",
+        "ja": "現在のメンバーがファイルをアップロードし、取り込みをやり直してください。"
+      },
+      "foundIn": [
+        "server/ontology/import.ts"
+      ]
+    },
+    {
+      "code": "import_too_many_rows",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/import.ts"
+      ],
+      "troubleshoot": "troubleshoot/plans-limits",
+      "meaning": {
+        "zh": "文件行数超过单次导入上限。",
+        "en": "The file has more rows than a single import allows.",
+        "ja": "ファイルの行数が、1 回の取り込みの上限を超えています。"
+      },
+      "action": {
+        "zh": "拆成几个文件分别导入。error 里写了上限。",
+        "en": "Split it into several files and import each. The error states the limit.",
+        "ja": "複数のファイルに分けて取り込んでください。上限は error にあります。"
+      },
+      "foundIn": [
+        "server/ontology/import.ts"
+      ]
+    },
+    {
+      "code": "import_unreadable",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/import.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "要导入的文件读不出来。",
+        "en": "The file you're importing can't be read.",
+        "ja": "取り込むファイルを読み込めません。"
+      },
+      "action": {
+        "zh": "另存为标准的 .xlsx 或 .csv 再导入。",
+        "en": "Save it as a standard .xlsx or .csv and import again.",
+        "ja": "標準的な .xlsx か .csv で保存し直して取り込んでください。"
+      },
+      "foundIn": [
+        "server/ontology/import.ts"
+      ]
+    },
+    {
+      "code": "input",
+      "kind": "api",
+      "status": null,
+      "source": [
+        "server/ontology/action-integration.ts",
+        "server/ontology/live.ts"
+      ],
+      "troubleshoot": "troubleshoot/connections",
+      "meaning": {
+        "zh": "给平台的参数拼不出来：缺本体设置（例如广告账户 ID），或参数表达式算不出值。出现在动作预检的 errors[].code，或实时查询结果里某个来源的 error.code。",
+        "en": "Kumi couldn't build the input for the platform — an ontology setting (such as the ad account ID) is missing, or a parameter expression has no value. Appears in errors[].code of an action pre-check, or as a source's error.code in live-query results.",
+        "ja": "媒体に渡すパラメーターを組み立てられません。オントロジーの設定（広告アカウント ID など）が未入力か、パラメーターの式が値を出せません。アクションの事前チェックの errors[].code、またはリアルタイム照会の結果のソースの error.code に現れます。"
+      },
+      "action": {
+        "zh": "按提示在本体设置里填好缺的设置（next.setting 指出是哪一项），再试。",
+        "en": "Fill in the missing setting in the ontology settings (next.setting names it), then try again.",
+        "ja": "案内に沿ってオントロジーの設定で足りない項目（next.setting が示します）を入力してから、もう一度試してください。"
+      },
+      "foundIn": [
+        "server/ontology/action-integration.ts",
+        "server/ontology/live.ts"
+      ]
+    },
+    {
+      "code": "insufficient_scope",
+      "kind": "oauth",
+      "status": 403,
+      "source": [
+        "server/mcp-server/http.ts"
+      ],
+      "troubleshoot": "troubleshoot/access",
+      "meaning": {
+        "zh": "外部 AI 客户端的访问令牌没有这个工具需要的权限（例如写操作要写权限）。WWW-Authenticate 头里写了需要的 scope。",
+        "en": "The external AI client's access token lacks the permission this tool needs (write operations need write access, for example). The WWW-Authenticate header names the required scope.",
+        "ja": "外部 AI クライアントのアクセストークンに、このツールに必要な権限（書き込みには書き込み権限など）がありません。必要な scope は WWW-Authenticate ヘッダーにあります。"
+      },
+      "action": {
+        "zh": "在外部 AI 客户端里重新连接 Kumi，授权时勾选需要的权限。",
+        "en": "Reconnect Kumi from the external AI client and grant the required permission during authorization.",
+        "ja": "外部 AI クライアントから Kumi に接続し直し、認証時に必要な権限を許可してください。"
+      },
+      "foundIn": [
+        "server/mcp-server/http.ts"
+      ]
+    },
+    {
+      "code": "integration_ambiguous",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/ontology/build/custom-sources.ts"
+      ],
+      "troubleshoot": "troubleshoot/connections",
+      "meaning": {
+        "zh": "有好几个系统集成同名，Kumi 不知道用哪一个。error 里列出了它们的 id。",
+        "en": "Several integrations share this name, so Kumi can't tell which to use. The error lists their ids.",
+        "ja": "同じ名前のシステム連携が複数あり、どれを使うか判断できません。error に id の一覧があります。"
+      },
+      "action": {
+        "zh": "用 id 指定是哪一个；分不清时先给集成改个能区分的名字。",
+        "en": "Specify the integration by id. If you can't tell them apart, rename one first.",
+        "ja": "id で指定してください。見分けがつかない場合は、先に連携の名前を区別できるものに変えます。"
+      },
+      "foundIn": [
+        "server/ontology/build/custom-sources.ts"
+      ]
+    },
+    {
+      "code": "integration_draft",
+      "kind": "api",
+      "status": null,
+      "source": [
+        "server/ontology/action-integration.ts",
+        "server/ontology/packs/index.ts"
+      ],
+      "troubleshoot": "troubleshoot/connections",
+      "meaning": {
+        "zh": "要用的集成还是草稿，或 MCP 连接上次连接测试没通过。出现在动作预检的 errors[].code 或平台模板检查的 problems[].code 里。",
+        "en": "The integration is still a draft, or the MCP connection failed its last connection test. Appears in errors[].code of an action pre-check or problems[].code of a template check.",
+        "ja": "使う連携がまだ下書きか、MCP 接続が前回の接続テストに通っていません。アクションの事前チェックの errors[].code、またはテンプレートチェックの problems[].code に現れます。"
+      },
+      "action": {
+        "zh": "发布这个集成；MCP 连接则在连接页点「连接测试」，通过后再试。",
+        "en": "Publish the integration. For an MCP connection, click \"Test connection\" on its page and try again once it passes.",
+        "ja": "連携を公開してください。MCP 接続は接続ページで「接続テスト」を行い、通ってから再試行します。"
+      },
+      "foundIn": [
+        "server/ontology/action-integration.ts",
+        "server/ontology/packs/index.ts"
+      ]
+    },
+    {
+      "code": "integration_missing",
+      "kind": "api",
+      "status": [
+        403,
+        404,
+        409
+      ],
+      "source": [
+        "server/ontology/build/sample.ts",
+        "server/ontology/live.ts",
+        "server/ontology/templates/apply.ts",
+        "server/ontology/action-integration.ts",
+        "server/ontology/drift.ts",
+        "server/ontology/packs/index.ts"
+      ],
+      "troubleshoot": "troubleshoot/connections",
+      "meaning": {
+        "zh": "要用的集成或 MCP 连接不存在、已删除，或你看不到。取样是 404，实时查询、模板选择是 409，执行修改动作时是 403；也会出现在动作预检、模板检查、检查变化结果的 code 里。",
+        "en": "The integration or MCP connection doesn't exist, was deleted, or you can't see it. Sampling returns 404, live queries and template choices 409, and running a write action 403; it also appears in the code of action pre-checks, template checks and change-check results.",
+        "ja": "使う連携や MCP 接続が存在しない、削除された、または閲覧できません。サンプル取得では 404、リアルタイム照会やテンプレートの選択では 409、変更アクションの実行では 403 です。アクションの事前チェック、テンプレートチェック、変化チェックの結果の code にも現れます。"
+      },
+      "action": {
+        "zh": "在会话里让 Kumi 接入并连接这个平台；集成是别人的就请对方分享给你。",
+        "en": "Ask Kumi in a conversation to add and connect the platform. If someone else owns the integration, ask them to share it with you.",
+        "ja": "会話で Kumi にこの媒体の連携と接続を頼んでください。他の人の連携なら、共有してもらってください。"
+      },
+      "foundIn": [
+        "server/ontology/action-integration.ts",
+        "server/ontology/build/sample.ts",
+        "server/ontology/drift.ts",
+        "server/ontology/live.ts",
+        "server/ontology/packs/index.ts",
+        "server/ontology/templates/apply.ts"
+      ]
+    },
+    {
+      "code": "integration_not_connected",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/integrations/engine.ts",
+        "server/ontology/mcp-source.ts",
+        "server/ontology/build/sample.ts",
+        "server/ontology/templates/apply.ts",
+        "server/ontology/live.ts"
+      ],
+      "troubleshoot": "troubleshoot/connections",
+      "meaning": {
+        "zh": "你还没连接这个集成的账号，授权已失效，或缺必填的请求头 / Client ID、Client Secret 被平台拒绝。",
+        "en": "You haven't connected an account for this integration, the authorization expired, a required header is missing, or the platform rejected the Client ID or Client Secret.",
+        "ja": "この連携のアカウントが未接続、認証が失効、必須のリクエストヘッダーが未入力、または媒体が Client ID / Client Secret を拒否しました。"
+      },
+      "action": {
+        "zh": "连接或重新连接这个集成（details.next.connectUrl 是连接地址）；凭据被拒时请工作空间所有者检查后重新填写。",
+        "en": "Connect or reconnect the integration (details.next.connectUrl is the link). If credentials were rejected, ask the workspace owner to check and re-enter them.",
+        "ja": "連携を接続または再接続してください（details.next.connectUrl が接続先）。認証情報が拒否された場合は、オーナーに確認と再入力を頼みます。"
+      },
+      "foundIn": [
+        "server/integrations/engine.ts",
+        "server/ontology/build/sample.ts",
+        "server/ontology/mcp-source.ts",
+        "server/ontology/templates/apply.ts"
+      ]
+    },
+    {
+      "code": "integration_setup_required",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/integrations/oauth.ts"
+      ],
+      "troubleshoot": "troubleshoot/connections",
+      "meaning": {
+        "zh": "这个集成的 OAuth 应用还没登记（没有 Client ID），没法发起授权。",
+        "en": "The integration's OAuth app hasn't been registered (no Client ID), so authorization can't start.",
+        "ja": "この連携の OAuth アプリが未登録（Client ID がない）のため、認証を始められません。"
+      },
+      "action": {
+        "zh": "请工作空间所有者在集成详情里填好 Client ID（和需要的 Client Secret），再连接。",
+        "en": "Ask the workspace owner to enter the Client ID (and Client Secret if needed) in the integration details, then connect.",
+        "ja": "ワークスペースのオーナーに、連携の詳細で Client ID（必要なら Client Secret）を入力してもらってから接続してください。"
+      },
+      "foundIn": [
+        "server/integrations/oauth.ts"
+      ]
+    },
+    {
+      "code": "integration_unpublished",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/ontology/build/custom-sources.ts"
+      ],
+      "troubleshoot": "troubleshoot/connections",
+      "meaning": {
+        "zh": "系统集成还没发布，不能在本体里取样。",
+        "en": "The integration hasn't been published, so the ontology can't sample from it.",
+        "ja": "システム連携がまだ公開されていないため、オントロジーでサンプルを取れません。"
+      },
+      "action": {
+        "zh": "请能编辑这个集成的人在集成详情里点「发布」，再取样。",
+        "en": "Ask someone who can edit the integration to click \"Publish\" in its details, then sample again.",
+        "ja": "連携を編集できる人に、詳細で「公開」を押してもらってから、もう一度サンプルを取ってください。"
+      },
+      "foundIn": [
+        "server/ontology/build/custom-sources.ts"
+      ]
+    },
+    {
+      "code": "invalid_change",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/defs.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "提交给本体草稿的第 n 条变更格式不对。",
+        "en": "Change number n submitted to the ontology draft is malformed.",
+        "ja": "オントロジーの下書きに送った n 件目の変更の形式が違います。"
+      },
+      "action": {
+        "zh": "按本体变更的格式改正那一条再提交。",
+        "en": "Correct that change to the ontology change format and submit again.",
+        "ja": "その変更をオントロジーの変更形式に合わせて直し、再送してください。"
+      },
+      "foundIn": [
+        "server/ontology/defs.ts"
+      ]
+    },
+    {
+      "code": "invalid_client",
+      "kind": "oauth",
+      "status": 401,
+      "source": [
+        "server/oauth-server/token.ts"
+      ],
+      "troubleshoot": "troubleshoot/access",
+      "meaning": {
+        "zh": "令牌请求里没有 client_id，或 Kumi 不认识这个 client_id。",
+        "en": "The token request has no client_id, or Kumi doesn't recognize it.",
+        "ja": "トークンのリクエストに client_id がないか、Kumi がその client_id を認識できません。"
+      },
+      "action": {
+        "zh": "客户端重新做动态注册（POST /oauth/register）拿新的 client_id，再走授权流程。",
+        "en": "Register the client again (POST /oauth/register) to get a new client_id, then run the authorization flow.",
+        "ja": "クライアントを動的登録し直して（POST /oauth/register）新しい client_id を取得し、認証フローをやり直してください。"
+      },
+      "foundIn": [
+        "server/oauth-server/token.ts"
+      ]
+    },
+    {
+      "code": "invalid_client_metadata",
+      "kind": "oauth",
+      "status": [
+        400,
+        413
+      ],
+      "source": [
+        "server/oauth-server/http.ts"
+      ],
+      "troubleshoot": "troubleshoot/access",
+      "meaning": {
+        "zh": "客户端动态注册的请求体不对：不是 JSON（400），或超过大小上限（413）。",
+        "en": "The dynamic client registration body is invalid — not JSON (400) or too large (413).",
+        "ja": "クライアントの動的登録のリクエスト本文が不正です。JSON でない（400）か、大きすぎます（413）。"
+      },
+      "action": {
+        "zh": "发送合法的 JSON 注册信息（RFC 7591），控制在 32 KB 以内。",
+        "en": "Send valid JSON registration metadata (RFC 7591) under 32 KB.",
+        "ja": "正しい JSON の登録情報（RFC 7591）を 32 KB 以内で送ってください。"
+      },
+      "foundIn": [
+        "server/oauth-server/http.ts"
+      ]
+    },
+    {
+      "code": "invalid_definition",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/defs.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "提交的本体定义格式不对。details.issues 列出哪里不对。",
+        "en": "The ontology definition you submitted is malformed. details.issues lists what's wrong.",
+        "ja": "送ったオントロジーの定義の形式が違います。details.issues に問題点があります。"
+      },
+      "action": {
+        "zh": "按 details.issues 改正后再保存。",
+        "en": "Fix the items in details.issues and save again.",
+        "ja": "details.issues に沿って直し、保存し直してください。"
+      },
+      "foundIn": [
+        "server/ontology/defs.ts"
+      ]
+    },
+    {
+      "code": "invalid_grant",
+      "kind": "oauth",
+      "status": 400,
+      "source": [
+        "server/oauth-server/token.ts"
+      ],
+      "troubleshoot": "troubleshoot/access",
+      "meaning": {
+        "zh": "授权码或刷新令牌不能用：无效、已用过、已过期、发给了别的客户端、redirect_uri 或 PKCE 校验不符，或授权已撤销、用户已离开工作空间、工作空间关闭了外部 AI 客户端连接。error_description 写了具体原因。",
+        "en": "The authorization code or refresh token can't be used — invalid, already used, expired, issued to another client, redirect_uri or PKCE mismatch, or the authorization was revoked, the user left the workspace, or the workspace turned off external AI clients. error_description gives the reason.",
+        "ja": "認可コードやリフレッシュトークンが使えません（無効、使用済み、期限切れ、別のクライアントに発行、redirect_uri や PKCE の不一致、認証の取り消し、ユーザーがワークスペースを離れた、ワークスペースが外部 AI クライアントの接続を無効にした）。理由は error_description にあります。"
+      },
+      "action": {
+        "zh": "让用户在外部 AI 客户端里重新连接 Kumi，走一遍完整授权。刷新令牌只能用一次，用后换新的。",
+        "en": "Have the user reconnect Kumi from the external AI client and complete authorization again. Refresh tokens are single-use — always store the new one.",
+        "ja": "ユーザーに外部 AI クライアントから Kumi に接続し直してもらい、認証をやり直してください。リフレッシュトークンは 1 回限りなので、毎回新しいものに置き換えます。"
+      },
+      "foundIn": [
+        "server/oauth-server/token.ts"
+      ]
+    },
+    {
+      "code": "invalid_query",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/engine/tables/query.ts"
+      ],
+      "troubleshoot": "troubleshoot/apps-skills",
+      "meaning": {
+        "zh": "应用数据表的查询条件不合法（运算符、取值、排序或分页参数不对）。",
+        "en": "The app data table query is invalid — a bad operator, value, sort or paging parameter.",
+        "ja": "アプリのデータテーブルへの照会条件が不正です（演算子、値、並べ替え、ページングのパラメーター）。"
+      },
+      "action": {
+        "zh": "按 error（和 details）里的说明改查询。",
+        "en": "Fix the query as the error (and details) describe.",
+        "ja": "error（と details）の説明に沿って照会を直してください。"
+      },
+      "foundIn": [
+        "server/engine/tables/query.ts"
+      ]
+    },
+    {
+      "code": "invalid_request",
+      "kind": "oauth",
+      "status": [
+        400,
+        405,
+        413
+      ],
+      "source": [
+        "server/oauth-server/http.ts",
+        "server/oauth-server/token.ts"
+      ],
+      "troubleshoot": "troubleshoot/access",
+      "meaning": {
+        "zh": "OAuth 请求不合法：HTTP 方法不对（405）、请求体过大（413），或撤销请求缺 token（400）。",
+        "en": "The OAuth request is invalid — wrong HTTP method (405), body too large (413), or a revoke request without a token (400).",
+        "ja": "OAuth のリクエストが不正です。HTTP メソッドの誤り（405）、本文が大きすぎる（413）、または取り消しリクエストに token がない（400）。"
+      },
+      "action": {
+        "zh": "按 error_description 改请求：发现端点用 GET，令牌、注册、撤销端点用 POST。",
+        "en": "Fix the request per error_description — discovery endpoints use GET; token, register and revoke use POST.",
+        "ja": "error_description に沿って直してください。ディスカバリーは GET、トークン・登録・取り消しは POST です。"
+      },
+      "foundIn": [
+        "server/oauth-server/http.ts",
+        "server/oauth-server/token.ts"
+      ]
+    },
+    {
+      "code": "invalid_row",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/engine/tables/schema.ts",
+        "server/engine/tables/store.ts"
+      ],
+      "troubleshoot": "troubleshoot/apps-skills",
+      "meaning": {
+        "zh": "写入应用数据表的行不合法：不是对象，或某一列的值不合这列的类型和规则。details.column 是出问题的列。",
+        "en": "The row written to the app data table is invalid — not an object, or a column value doesn't fit that column's type or rules. details.column names the column.",
+        "ja": "アプリのデータテーブルに書き込んだ行が不正です。オブジェクトでないか、列の値がその列の型や規則に合いません。details.column が問題の列です。"
+      },
+      "action": {
+        "zh": "按 error 改 details.column 那一列的值再写。",
+        "en": "Fix the value of details.column as the error describes and write again.",
+        "ja": "error に沿って details.column の列の値を直し、もう一度書き込んでください。"
+      },
+      "foundIn": [
+        "server/engine/tables/schema.ts",
+        "server/engine/tables/store.ts"
+      ]
+    },
+    {
+      "code": "invalid_rule",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/grouping.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "分组规则格式不对，或匹配条件写法不合法。",
+        "en": "The grouping rule is malformed, or its match condition is invalid.",
+        "ja": "グループ化ルールの形式が違うか、一致条件の書き方が不正です。"
+      },
+      "action": {
+        "zh": "按 error 改分组规则；也可以在会话里对 Kumi 说想怎么分组。",
+        "en": "Fix the rule as the error describes, or tell Kumi in a conversation how you want to group things.",
+        "ja": "error に沿ってルールを直すか、会話で Kumi にグループ分けの方法を伝えてください。"
+      },
+      "foundIn": [
+        "server/ontology/grouping.ts"
+      ]
+    },
+    {
+      "code": "invalid_settings",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/defs.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "本体设置的格式不对。details.issues 列出哪里不对。",
+        "en": "The ontology settings are malformed. details.issues lists what's wrong.",
+        "ja": "オントロジーの設定の形式が違います。details.issues に問題点があります。"
+      },
+      "action": {
+        "zh": "按 details.issues 改正后再保存。",
+        "en": "Fix the items in details.issues and save again.",
+        "ja": "details.issues に沿って直し、保存し直してください。"
+      },
+      "foundIn": [
+        "server/ontology/defs.ts"
+      ]
+    },
+    {
+      "code": "invalid_target",
+      "kind": "oauth",
+      "status": 400,
+      "source": [
+        "server/oauth-server/token.ts"
+      ],
+      "troubleshoot": "troubleshoot/access",
+      "meaning": {
+        "zh": "令牌请求里的 resource 不是 Kumi 的 MCP 地址，或和授权请求时的不一致（RFC 8707）。",
+        "en": "The resource in the token request isn't Kumi's MCP address, or differs from the one in the authorization request (RFC 8707).",
+        "ja": "トークンのリクエストの resource が Kumi の MCP のアドレスでないか、認可リクエスト時のものと違います（RFC 8707）。"
+      },
+      "action": {
+        "zh": "resource 用 Kumi 的 MCP 地址，并与授权请求保持一致；也可以不传。",
+        "en": "Set resource to Kumi's MCP address and keep it the same as in the authorization request, or omit it.",
+        "ja": "resource には Kumi の MCP のアドレスを使い、認可リクエストと同じにしてください。省略もできます。"
+      },
+      "foundIn": [
+        "server/oauth-server/token.ts"
+      ]
+    },
+    {
+      "code": "invalid_token",
+      "kind": "oauth",
+      "status": 401,
+      "source": [
+        "server/mcp-server/http.ts"
+      ],
+      "troubleshoot": "troubleshoot/access",
+      "meaning": {
+        "zh": "访问 MCP 端点时没带访问令牌，或令牌无效、已过期。WWW-Authenticate 头指向授权服务。",
+        "en": "The request to the MCP endpoint has no access token, or the token is invalid or expired. The WWW-Authenticate header points to the authorization server.",
+        "ja": "MCP エンドポイントへのリクエストにアクセストークンがないか、無効・期限切れです。WWW-Authenticate ヘッダーが認可サーバーを示します。"
+      },
+      "action": {
+        "zh": "用刷新令牌换新的访问令牌；刷新失败就让用户重新连接 Kumi。",
+        "en": "Use the refresh token to get a new access token. If refresh fails, have the user reconnect Kumi.",
+        "ja": "リフレッシュトークンで新しいアクセストークンを取得してください。失敗したら、ユーザーに Kumi へ接続し直してもらいます。"
+      },
+      "foundIn": [
+        "server/mcp-server/http.ts"
+      ]
+    },
+    {
+      "code": "invalid_value",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/normalize.ts",
+        "server/ontology/objects.ts",
+        "server/ontology/links.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "写入本体对象的值不合法：value 不是对象，某个属性的值不合类型，或关系的依据太长。details.property 是出问题的属性。",
+        "en": "A value written to an ontology object is invalid — value isn't an object, a property value doesn't fit its type, or a link's evidence is too long. details.property names the property.",
+        "ja": "オントロジーのオブジェクトに書き込んだ値が不正です（value がオブジェクトでない、属性の値が型に合わない、リンクの根拠が長すぎる）。details.property が問題の属性です。"
+      },
+      "action": {
+        "zh": "按 error 改正那个属性的值再写入。",
+        "en": "Fix that property's value as the error describes and write again.",
+        "ja": "error に沿ってその属性の値を直し、もう一度書き込んでください。"
+      },
+      "foundIn": [
+        "server/ontology/links.ts",
+        "server/ontology/normalize.ts",
+        "server/ontology/objects.ts"
+      ]
+    },
+    {
+      "code": "link_endpoint",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/links.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "关联的一端对象不是这条关系要求的类型（或对象不存在）。",
+        "en": "An object at one end of the link isn't of the type this relationship expects, or doesn't exist.",
+        "ja": "リンクの片側のオブジェクトが、このリレーションシップが求めるタイプではない（または存在しない）です。"
+      },
+      "action": {
+        "zh": "检查两端对象的 id，换成正确类型的对象再关联。",
+        "en": "Check both object ids and link objects of the right types.",
+        "ja": "両端のオブジェクトの id を確認し、正しいタイプのオブジェクトで関連付けてください。"
+      },
+      "foundIn": [
+        "server/ontology/links.ts"
+      ]
+    },
+    {
+      "code": "link_not_found",
+      "kind": "api",
+      "status": 404,
+      "source": [
+        "server/ontology/object-routes.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "要处理的这条关联不存在，可能已被删除。",
+        "en": "The link doesn't exist; it may have been removed.",
+        "ja": "対象のリンクが存在しません。削除された可能性があります。"
+      },
+      "action": {
+        "zh": "重新读取对象的关联列表，用最新的 id。",
+        "en": "Read the object's links again and use a current id.",
+        "ja": "オブジェクトのリンク一覧を読み直し、最新の id を使ってください。"
+      },
+      "foundIn": [
+        "server/ontology/object-routes.ts"
+      ]
+    },
+    {
+      "code": "link_not_manual",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/links.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "这条关系由外键或 ID 映射自动得出，不能手动关联或解除。",
+        "en": "This relationship is derived automatically from a foreign key or ID mapping, so you can't link or unlink by hand.",
+        "ja": "このリレーションシップは外部キーや ID 対応から自動で導かれるため、手動で関連付けたり解除したりできません。"
+      },
+      "action": {
+        "zh": "改对象上作为外键的那个属性，关联会随之变化。",
+        "en": "Change the foreign-key property on the object instead; the link follows.",
+        "ja": "オブジェクトの外部キーにあたる属性を変えてください。リンクもそれに合わせて変わります。"
+      },
+      "foundIn": [
+        "server/ontology/links.ts"
+      ]
+    },
+    {
+      "code": "link_required",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/links.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "这是必填关系，至少要保留一条，不能删掉最后一条。",
+        "en": "This relationship is required — at least one link must remain, so you can't remove the last one.",
+        "ja": "必須のリレーションシップのため、少なくとも 1 件は残す必要があり、最後の 1 件は削除できません。"
+      },
+      "action": {
+        "zh": "先建好新的关联，再删旧的。",
+        "en": "Create the new link first, then remove the old one.",
+        "ja": "先に新しいリンクを作ってから、古いものを削除してください。"
+      },
+      "foundIn": [
+        "server/ontology/links.ts"
+      ]
+    },
+    {
+      "code": "link_type",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/traverse.ts"
+      ],
+      "troubleshoot": "troubleshoot/answers",
+      "meaning": {
+        "zh": "你要沿着走的关系连不到起点对象的类型。",
+        "en": "The relationship you're following doesn't connect to the starting object's type.",
+        "ja": "たどろうとしたリレーションシップが、起点のオブジェクトタイプにつながっていません。"
+      },
+      "action": {
+        "zh": "换一条连到这个类型的关系（先看本体里这个类型的关系列表）。",
+        "en": "Use a relationship that connects to this type — check the type's relationships in the ontology first.",
+        "ja": "このタイプにつながるリレーションシップを使ってください（先にオントロジーでタイプのリレーションシップを確認します）。"
+      },
+      "foundIn": [
+        "server/ontology/traverse.ts"
+      ]
+    },
+    {
+      "code": "live_failed",
+      "kind": "api",
+      "status": [
+        429,
+        502
+      ],
+      "source": [
+        "server/ontology/live.ts",
+        "server/ontology/rules.ts"
+      ],
+      "troubleshoot": "troubleshoot/connections",
+      "meaning": {
+        "zh": "实时查询的所有来源都没取到数据。全是平台限流时为 429，否则 502。details.sources 里是每个来源的错误（error.code 为 auth_failed、rate_limited、platform_error、unreachable 等），details.next 是建议的下一步。",
+        "en": "Every source in the live query failed. It's 429 when all were rate-limited by the platform, otherwise 502. details.sources holds each source's error (error.code such as auth_failed, rate_limited, platform_error, unreachable) and details.next suggests the next step.",
+        "ja": "リアルタイム照会のすべてのソースでデータを取れませんでした。すべて媒体のレート制限なら 429、それ以外は 502 です。details.sources に各ソースのエラー（error.code は auth_failed、rate_limited、platform_error、unreachable など）、details.next に次の手順があります。"
+      },
+      "action": {
+        "zh": "按 details.sources 里各来源的 code 处理：重新连接、稍后再试或修集成动作。429 时稍等再查。",
+        "en": "Handle each source by its code in details.sources — reconnect, retry later, or fix the integration action. On 429, wait before querying again.",
+        "ja": "details.sources の各ソースの code に沿って対応してください（再接続、時間をおいて再試行、連携アクションの修正）。429 の場合は少し待ってから照会します。"
+      },
+      "foundIn": [
+        "server/ontology/rules.ts"
+      ]
+    },
+    {
+      "code": "live_type",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/objects.ts"
+      ],
+      "troubleshoot": "troubleshoot/answers",
+      "meaning": {
+        "zh": "这个类型的对象来自集成，要按实时查询读取，不能用已存对象的接口读写。",
+        "en": "Objects of this type come from an integration and are read with live queries, not through the stored-object API.",
+        "ja": "このタイプのオブジェクトは連携から来るため、保存済みオブジェクトの API ではなくリアルタイム照会で読みます。"
+      },
+      "action": {
+        "zh": "改用实时查询读取；要改数据就在来源平台改，或用绑定的集成动作。",
+        "en": "Read it with a live query. To change data, change it on the source platform or use the bound integration action.",
+        "ja": "リアルタイム照会で読んでください。データを変える場合は媒体側で変えるか、紐づいた連携アクションを使います。"
+      },
+      "foundIn": [
+        "server/ontology/objects.ts"
+      ]
+    },
+    {
+      "code": "mcp_disabled",
+      "kind": "api",
+      "status": 403,
+      "source": [
+        "server/oauth-server/authorize.ts"
+      ],
+      "troubleshoot": "troubleshoot/access",
+      "meaning": {
+        "zh": "你选的工作空间的所有者关闭了外部 AI 客户端连接，授权不能完成。",
+        "en": "The owner of the workspace you chose has turned off external AI client connections, so authorization can't complete.",
+        "ja": "選んだワークスペースのオーナーが外部 AI クライアントの接続を無効にしているため、認証を完了できません。"
+      },
+      "action": {
+        "zh": "请工作空间所有者在工作空间设置里打开「允许外部 AI 客户端连接」，或改选别的工作空间。",
+        "en": "Ask the workspace owner to turn on \"Allow external AI clients\" in Workspace settings, or choose another workspace.",
+        "ja": "ワークスペースのオーナーに、ワークスペース設定で「外部 AI クライアントの接続を許可」をオンにしてもらうか、別のワークスペースを選んでください。"
+      },
+      "foundIn": [
+        "server/oauth-server/authorize.ts"
+      ]
+    },
+    {
+      "code": "mcp_rate_limited",
+      "kind": "api",
+      "status": null,
+      "source": [
+        "server/mcp-server/tools/run.ts",
+        "server/mcp-server/tools/write.ts"
+      ],
+      "troubleshoot": "troubleshoot/plans-limits",
+      "meaning": {
+        "zh": "这个外部 AI 客户端连接超出了频率限制：同时进行的 Kumi 任务太多、每小时交给 Kumi 的任务太多，或每小时提交的写操作太多。在 MCP 里以工具错误返回，不是 HTTP 429。",
+        "en": "This external AI client connection hit a rate limit — too many Kumi tasks at once, too many tasks per hour, or too many write operations per hour. MCP returns it as a tool error, not an HTTP 429.",
+        "ja": "この外部 AI クライアントの接続が回数の制限を超えました（同時に進む Kumi のタスクが多すぎる、1 時間あたりのタスクや書き込み操作が多すぎる）。MCP ではツールエラーとして返り、HTTP 429 ではありません。"
+      },
+      "action": {
+        "zh": "等前面的任务完成，或用 kumi_cancel_run 停掉一个；每小时的上限就稍后再试。error 文字里写了上限。",
+        "en": "Wait for earlier tasks to finish or stop one with kumi_cancel_run; for hourly limits, try again later. The error text states the limit.",
+        "ja": "先のタスクの完了を待つか、kumi_cancel_run で一つ止めてください。1 時間あたりの上限なら時間をおいて再試行します。上限は error の文に書かれています。"
+      },
+      "foundIn": [
+        "server/mcp-server/tools/run.ts",
+        "server/mcp-server/tools/write.ts"
+      ]
+    },
+    {
+      "code": "mcp_timeout",
+      "kind": "api",
+      "status": 504,
+      "source": [
+        "server/ontology/mcp-source.ts"
+      ],
+      "troubleshoot": "troubleshoot/connections",
+      "meaning": {
+        "zh": "Kumi 调用的 MCP 连接（例如平台的 MCP 服务）没有在时限内返回。",
+        "en": "The MCP connection Kumi called (such as a platform's MCP server) didn't respond in time.",
+        "ja": "Kumi が呼び出した MCP 接続（媒体の MCP サーバーなど）が時間内に応答しませんでした。"
+      },
+      "action": {
+        "zh": "稍后再试；一直超时就缩小查询范围（更短的时间段、更少的对象）。",
+        "en": "Try again later. If it keeps timing out, narrow the query (shorter period, fewer objects).",
+        "ja": "時間をおいて再試行してください。続く場合は照会の範囲（期間・対象）を絞ります。"
+      },
+      "foundIn": [
+        "server/ontology/mcp-source.ts"
+      ]
+    },
+    {
+      "code": "mcp_token_rejected",
+      "kind": "api",
+      "status": 403,
+      "source": [
+        "server/api.ts",
+        "server/mcp-server/confirm.ts"
+      ],
+      "troubleshoot": "troubleshoot/access",
+      "meaning": {
+        "zh": "外部 AI 客户端的令牌只能用于 Kumi 的 MCP 服务，不能调用其他接口，也不能自己批准写操作或回答提问。经 MCP 自行确认时以工具错误返回。",
+        "en": "An external AI client's token works only with Kumi's MCP server — it can't call other endpoints, approve write operations or answer questions by itself. Self-confirmation over MCP returns it as a tool error.",
+        "ja": "外部 AI クライアントのトークンは Kumi の MCP サーバー専用で、他のエンドポイントの呼び出しや、書き込み操作の承認・質問への回答を自分で行うことはできません。MCP 経由の自己確認ではツールエラーとして返ります。"
+      },
+      "action": {
+        "zh": "REST 接口请改用 API Key；写操作请在 Kumi 里由你本人确认。",
+        "en": "Use an API key for the REST API. Confirm write operations yourself in Kumi.",
+        "ja": "REST API には API キーを使ってください。書き込み操作は Kumi で本人が確認します。"
+      },
+      "foundIn": [
+        "server/api.ts",
+        "server/mcp-server/confirm.ts"
+      ]
+    },
+    {
+      "code": "mcp_unreachable",
+      "kind": "api",
+      "status": 502,
+      "source": [
+        "server/ontology/mcp-source.ts"
+      ],
+      "troubleshoot": "troubleshoot/connections",
+      "meaning": {
+        "zh": "Kumi 连不上这个 MCP 连接。",
+        "en": "Kumi can't reach the MCP connection.",
+        "ja": "Kumi がこの MCP 接続につながりません。"
+      },
+      "action": {
+        "zh": "稍后再试；一直连不上就在 MCP 连接页点「连接测试」检查地址和授权。",
+        "en": "Try again later. If it persists, click \"Test connection\" on the MCP connection's page to check the address and authorization.",
+        "ja": "時間をおいて再試行してください。続く場合は MCP 接続のページで「接続テスト」を行い、アドレスと認証を確認します。"
+      },
+      "foundIn": [
+        "server/ontology/mcp-source.ts"
+      ]
+    },
+    {
+      "code": "member_left",
+      "kind": "api",
+      "status": null,
+      "source": [
+        "server/automations/service.ts",
+        "server/ontology/rules.ts"
+      ],
+      "troubleshoot": "troubleshoot/automations",
+      "meaning": {
+        "zh": "暂停原因：自动化或自动规则的创建者已经离开工作空间，它以创建者身份运行，所以暂停了。出现在 pausedReason.code 里。",
+        "en": "Pause reason — the creator of the automation or automated rule left the workspace. It ran as the creator, so it's paused. Appears in pausedReason.code.",
+        "ja": "一時停止の理由。オートメーションや自動ルールの作成者がワークスペースを離れました。作成者として実行していたため停止しています。pausedReason.code に現れます。"
+      },
+      "action": {
+        "zh": "工作空间所有者（自动规则则是能编辑这个本体的人）点「接管」，之后以接管人的身份运行。",
+        "en": "The workspace owner (or, for an automated rule, someone who can edit the ontology) clicks \"Take over\"; it then runs as that person.",
+        "ja": "ワークスペースのオーナー（自動ルールならオントロジーを編集できる人）が「引き継ぐ」を押すと、その人として実行されます。"
+      },
+      "foundIn": [
+        "server/automations/service.ts",
+        "server/ontology/rules.ts"
+      ]
+    },
+    {
+      "code": "mention_not_allowed",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/engine/mention.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "现在不能请别的 Agent 回答：这种会话不支持点名、当前运行还没结束，或这个 Agent 不能在会话里点名。",
+        "en": "You can't ask another Agent right now — this kind of session doesn't support mentions, the current run hasn't finished, or that Agent can't be mentioned in conversations.",
+        "ja": "今は別の Agent に回答を頼めません。この種類のセッションは指名に対応していない、現在の実行が終わっていない、またはその Agent は会話で指名できません。"
+      },
+      "action": {
+        "zh": "等当前运行结束再点名，或在普通会话里点名。",
+        "en": "Wait until the current run ends, or mention the Agent in a regular conversation.",
+        "ja": "現在の実行が終わってから指名するか、通常の会話で指名してください。"
+      },
+      "foundIn": [
+        "server/engine/mention.ts"
+      ]
+    },
+    {
+      "code": "metric_unavailable",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/metrics.ts"
+      ],
+      "troubleshoot": "troubleshoot/answers",
+      "meaning": {
+        "zh": "这个指标暂不可算（例如来源没有映射需要的属性、要用的集成没接上）。details.reason 是原因；有对应口径的指标时 details.counterpart 给出它。",
+        "en": "The metric can't be calculated yet — for example a source doesn't map a needed property or an integration isn't connected. details.reason gives the cause; details.counterpart names the matching metric under the other definition if there is one.",
+        "ja": "この指標はまだ計算できません（ソースが必要な属性に対応付けられていない、連携が未接続 など）。details.reason が理由で、別の定義の対応する指標があれば details.counterpart に示されます。"
+      },
+      "action": {
+        "zh": "按原因补齐数据来源；急用时改看 details.counterpart 里的那个指标。",
+        "en": "Fix the data source as the reason says. If you need numbers now, use the metric in details.counterpart.",
+        "ja": "理由に沿ってデータソースを整えてください。急ぐ場合は details.counterpart の指標を使います。"
+      },
+      "foundIn": [
+        "server/ontology/metrics.ts"
+      ]
+    },
+    {
+      "code": "missing_key",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/objects.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "新建对象时主键属性是空的。details.properties 列出主键属性。",
+        "en": "The primary key properties are empty when creating the object. details.properties lists them.",
+        "ja": "オブジェクトの作成で主キーの属性が空です。details.properties に主キーの属性があります。"
+      },
+      "action": {
+        "zh": "填好主键属性的值再写入。",
+        "en": "Fill in the primary key values and write again.",
+        "ja": "主キーの値を入れてから書き込んでください。"
+      },
+      "foundIn": [
+        "server/ontology/objects.ts"
+      ]
+    },
+    {
+      "code": "missing_setting",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/build/sample.ts",
+        "server/ontology/drift.ts"
+      ],
+      "troubleshoot": "troubleshoot/connections",
+      "meaning": {
+        "zh": "要先在本体设置里填好某项（例如广告账户 ID）才能取样。检查变化的结果里也会以 error.code 出现。",
+        "en": "An ontology setting (such as the ad account ID) must be filled in before sampling. Also appears as error.code in change-check results.",
+        "ja": "サンプルを取る前に、オントロジーの設定（広告アカウント ID など）を入力する必要があります。変化チェックの結果にも error.code として現れます。"
+      },
+      "action": {
+        "zh": "在本体设置里填好 error 里写的那一项，再试。",
+        "en": "Fill in the setting named in the error in the ontology settings, then try again.",
+        "ja": "error に書かれた項目をオントロジーの設定で入力してから、もう一度試してください。"
+      },
+      "foundIn": [
+        "server/ontology/build/sample.ts",
+        "server/ontology/drift.ts"
+      ]
+    },
+    {
+      "code": "models_paused",
+      "kind": "api",
+      "status": 402,
+      "source": [
+        "shared/billing/errors.ts",
+        "server/billing/credits.ts"
+      ],
+      "troubleshoot": "troubleshoot/plans-limits",
+      "meaning": {
+        "zh": "这个工作空间的 Kumi 模型已暂停使用。自带 API Key 的模型照常可用。",
+        "en": "Kumi models are paused for this workspace. Models that use your own API key keep working.",
+        "ja": "このワークスペースでは Kumi のモデルが一時停止されています。自前の API キーを使うモデルは引き続き使えます。"
+      },
+      "action": {
+        "zh": "联系我们恢复；在那之前可以改用自带 API Key 的模型。调用方不要重试。",
+        "en": "Contact us to restore it. Meanwhile, switch to a model that uses your own API key. Clients should not retry.",
+        "ja": "再開はお問い合わせください。それまでは自前の API キーのモデルに切り替えられます。クライアントは再試行しないでください。"
+      },
+      "foundIn": [
+        "shared/billing/errors.ts"
+      ]
+    },
+    {
+      "code": "no_binding",
+      "kind": "api",
+      "status": null,
+      "source": [
+        "server/ontology/action-integration.ts"
+      ],
+      "troubleshoot": "troubleshoot/confirm-runs",
+      "meaning": {
+        "zh": "集成动作还不能改这个平台的对象：没有绑定标准写动作，或绑的是读取工具。出现在动作预检的 errors[].code 里，执行时以 action_check 报错。",
+        "en": "The integration action can't change this platform's objects yet — no standard write action is bound, or a read tool is bound. Appears in errors[].code of the action pre-check; running it fails with action_check.",
+        "ja": "連携アクションがまだこの媒体のオブジェクトを変更できません（標準の書き込みアクションが紐づいていない、または読み取りツールが紐づいている）。アクションの事前チェックの errors[].code に現れ、実行すると action_check になります。"
+      },
+      "action": {
+        "zh": "在本体里给动作绑定平台的写动作（可以让 Kumi 来做），发布后再执行。",
+        "en": "Bind the platform's write action to the ontology action (Kumi can do it), publish, then run it.",
+        "ja": "オントロジーでアクションに媒体の書き込みアクションを紐づけ（Kumi に任せられます）、公開してから実行してください。"
+      },
+      "foundIn": [
+        "server/ontology/action-integration.ts"
+      ]
+    },
+    {
+      "code": "no_grouping_link",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/grouping.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "公共本体里还没有能用来分组的手动关联（例如「营销活动 包含 广告活动」）。",
+        "en": "The shared ontology has no manual relationship to group by (such as “Marketing initiative contains Campaigns”).",
+        "ja": "共通オントロジーに、グループ化に使える手動のリレーションシップ（「施策 が キャンペーン を含む」など）がまだありません。"
+      },
+      "action": {
+        "zh": "先在公共本体里建好这类关系并发布，再设分组规则。",
+        "en": "Create such a relationship in the shared ontology and publish it, then set up the grouping rule.",
+        "ja": "共通オントロジーにそのようなリレーションシップを作って公開してから、グループ化ルールを設定してください。"
+      },
+      "foundIn": [
+        "server/ontology/grouping.ts"
+      ]
+    },
+    {
+      "code": "no_owner",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/owners.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "这个对象类型还没有配置负责人，不能指定或认领负责人。",
+        "en": "The object type has no owner setup, so you can't assign or claim an owner.",
+        "ja": "このオブジェクトタイプには担当者の設定がないため、担当者を割り当てたり引き受けたりできません。"
+      },
+      "action": {
+        "zh": "先在本体里给这个类型配上负责人。",
+        "en": "Set up an owner for the type in the ontology first.",
+        "ja": "先にオントロジーでこのタイプに担当者を設定してください。"
+      },
+      "foundIn": [
+        "server/ontology/owners.ts"
+      ]
+    },
+    {
+      "code": "no_platform",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/templates/apply.ts"
+      ],
+      "troubleshoot": "troubleshoot/connections",
+      "meaning": {
+        "zh": "还没有能用的平台，不能从模板起步。",
+        "en": "No usable platform is connected yet, so you can't start from a template.",
+        "ja": "使える媒体がまだないため、テンプレートから始められません。"
+      },
+      "action": {
+        "zh": "先在会话里让 Kumi 接入至少一个平台（例如 Meta、Google Ads、Shopify），再从模板起步。",
+        "en": "Ask Kumi in a conversation to connect at least one platform (such as Meta, Google Ads or Shopify), then start from the template.",
+        "ja": "会話で Kumi に媒体（Meta、Google Ads、Shopify など）を少なくとも一つ接続してもらってから、テンプレートで始めてください。"
+      },
+      "foundIn": [
+        "server/ontology/templates/apply.ts"
+      ]
+    },
+    {
+      "code": "no_reviewers",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/ontology/action-review.ts"
+      ],
+      "troubleshoot": "troubleshoot/confirm-runs",
+      "meaning": {
+        "zh": "动作需要评审，但除了你没有别的评审人，改为请你自己确认。",
+        "en": "The action needs a review but there's no reviewer other than you, so it asks you to confirm instead.",
+        "ja": "アクションにはレビューが必要ですが、本人以外のレビュー担当者がいないため、本人の確認に切り替わります。"
+      },
+      "action": {
+        "zh": "在确认卡上确认即可；想要别人评审，就在动作的评审设置里加上评审人。",
+        "en": "Confirm it on the confirmation card. To have someone else review, add reviewers in the action's review settings.",
+        "ja": "確認カードで確認してください。他の人にレビューしてほしい場合は、アクションのレビュー設定に担当者を追加します。"
+      },
+      "foundIn": [
+        "server/ontology/action-review.ts"
+      ]
+    },
+    {
+      "code": "no_sheet",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/build/read-table.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "Excel 文件里没有你指定的工作表。",
+        "en": "The Excel file has no sheet with the name you gave.",
+        "ja": "Excel ファイルに、指定したシートがありません。"
+      },
+      "action": {
+        "zh": "检查工作表名，或不指定工作表（默认读第一个）。",
+        "en": "Check the sheet name, or omit it to read the first sheet.",
+        "ja": "シート名を確認するか、指定を省いてください（最初のシートを読みます）。"
+      },
+      "foundIn": [
+        "server/ontology/build/read-table.ts"
+      ]
+    },
+    {
+      "code": "no_source",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/live.ts"
+      ],
+      "troubleshoot": "troubleshoot/answers",
+      "meaning": {
+        "zh": "这个类型没有绑定数据来源，查不了实时数据。",
+        "en": "The type has no data source bound, so live data can't be queried.",
+        "ja": "このタイプにはデータソースが紐づいていないため、リアルタイムのデータを照会できません。"
+      },
+      "action": {
+        "zh": "在会话里让 Kumi 给这个类型接上来源，发布后再查。",
+        "en": "Ask Kumi in a conversation to bind a source to the type, publish, then query again.",
+        "ja": "会話で Kumi にこのタイプへソースを紐づけてもらい、公開してから照会してください。"
+      },
+      "foundIn": [
+        "server/ontology/live.ts"
+      ]
+    },
+    {
+      "code": "not_a_table",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/build/read-table.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "上传的文件不是表格：不是 CSV、TSV、Excel，或 JSON 不是一组记录。",
+        "en": "The uploaded file isn't a table — not CSV, TSV or Excel, or JSON that isn't a list of records.",
+        "ja": "アップロードしたファイルが表ではありません（CSV・TSV・Excel ではない、または JSON がレコードの配列ではない）。"
+      },
+      "action": {
+        "zh": "上传 CSV、TSV 或 Excel（.xlsx）；JSON 要是对象数组。",
+        "en": "Upload CSV, TSV or Excel (.xlsx). JSON must be an array of objects.",
+        "ja": "CSV・TSV・Excel（.xlsx）をアップロードしてください。JSON はオブジェクトの配列にします。"
+      },
+      "foundIn": [
+        "server/ontology/build/read-table.ts"
+      ]
+    },
+    {
+      "code": "not_auto_apply",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/auto-apply.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "你要撤销的版本不是自动应用出来的版本。",
+        "en": "The version you're trying to undo wasn't created by auto-apply.",
+        "ja": "取り消そうとしたバージョンは、自動適用で作られたものではありません。"
+      },
+      "action": {
+        "zh": "到「版本历史」里用回滚处理。",
+        "en": "Use rollback in \"Version history\" instead.",
+        "ja": "「バージョン履歴」からロールバックしてください。"
+      },
+      "foundIn": [
+        "server/ontology/auto-apply.ts"
+      ]
+    },
+    {
+      "code": "not_automatable",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/rules.ts"
+      ],
+      "troubleshoot": "troubleshoot/automations",
+      "meaning": {
+        "zh": "这个动作没有标「可在自动规则里自动执行」，规则里只能准备好等人确认。",
+        "en": "The action isn't marked as allowed to auto-run in automated rules, so a rule can only prepare it for someone to confirm.",
+        "ja": "このアクションは「自動ルールで自動実行可」になっていないため、ルールでは準備して確認待ちにすることしかできません。"
+      },
+      "action": {
+        "zh": "把规则里的动作改成准备好等人确认（mode prepare）；确需自动执行，请能编辑本体的人给动作打开这个标记。",
+        "en": "Set the rule's action to prepare for confirmation (mode prepare). If it must auto-run, ask someone who can edit the ontology to enable that flag on the action.",
+        "ja": "ルールのアクションを確認待ちの準備（mode prepare）にしてください。自動実行が必要なら、オントロジーを編集できる人にアクションのその設定を有効にしてもらいます。"
+      },
+      "foundIn": [
+        "server/ontology/rules.ts"
+      ]
+    },
+    {
+      "code": "not_connected",
+      "kind": "api",
+      "status": null,
+      "source": [
+        "server/ontology/live.ts",
+        "server/ontology/drift.ts",
+        "server/ontology/packs/index.ts"
+      ],
+      "troubleshoot": "troubleshoot/connections",
+      "meaning": {
+        "zh": "你还没连接（或没授权）这个集成 / MCP 连接，这次没取到数据。出现在实时查询、检查变化、平台模板检查结果的 code 里。",
+        "en": "You haven't connected or authorized this integration or MCP connection, so no data was fetched. Appears in the code of live-query, change-check and template-check results.",
+        "ja": "この連携や MCP 接続がまだ接続・認証されていないため、データを取れませんでした。リアルタイム照会、変化チェック、テンプレートチェックの結果の code に現れます。"
+      },
+      "action": {
+        "zh": "打开结果里的 next.connectUrl 连接账号，再查。",
+        "en": "Open next.connectUrl from the result to connect the account, then query again.",
+        "ja": "結果の next.connectUrl を開いてアカウントを接続してから、もう一度照会してください。"
+      },
+      "foundIn": [
+        "server/ontology/drift.ts",
+        "server/ontology/live.ts",
+        "server/ontology/packs/index.ts"
+      ]
+    },
+    {
+      "code": "not_found",
+      "kind": "api",
+      "status": 404,
+      "source": [
+        "server/ontology/defs.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "找不到你指定的本体。error 里列出了现有的本体。",
+        "en": "The ontology you specified can't be found. The error lists the existing ones.",
+        "ja": "指定したオントロジーが見つかりません。既存のものは error に一覧されています。"
+      },
+      "action": {
+        "zh": "改用 error 里列出的 id、名字或标识。",
+        "en": "Use an id, name or slug from the list in the error.",
+        "ja": "error に挙がっている id・名前・識別子を使ってください。"
+      },
+      "foundIn": [
+        "server/ontology/defs.ts"
+      ]
+    },
+    {
+      "code": "not_latest",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/ontology/auto-apply.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "自动应用之后又发布过新版本，不能直接撤销这次自动应用。",
+        "en": "A newer version was published after the auto-apply, so it can't be undone directly.",
+        "ja": "自動適用のあとに新しいバージョンが公開されたため、この自動適用を直接取り消せません。"
+      },
+      "action": {
+        "zh": "到「版本历史」里回滚到需要的版本。",
+        "en": "Roll back to the version you need in \"Version history\".",
+        "ja": "「バージョン履歴」で必要なバージョンにロールバックしてください。"
+      },
+      "foundIn": [
+        "server/ontology/auto-apply.ts"
+      ]
+    },
+    {
+      "code": "not_live",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/live.ts",
+        "server/ontology/ui-routes.ts"
+      ],
+      "troubleshoot": "troubleshoot/answers",
+      "meaning": {
+        "zh": "这个类型是团队维护的，数据存在 Kumi 里，不走实时查询。",
+        "en": "This type is team-maintained; its data is stored in Kumi and isn't read with live queries.",
+        "ja": "このタイプはチームが管理するもので、データは Kumi に保存されており、リアルタイム照会の対象ではありません。"
+      },
+      "action": {
+        "zh": "改用对象查询接口读取。",
+        "en": "Read it with the object query API instead.",
+        "ja": "オブジェクトの照会 API で読んでください。"
+      },
+      "foundIn": [
+        "server/ontology/live.ts",
+        "server/ontology/ui-routes.ts"
+      ]
+    },
+    {
+      "code": "not_member",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/owners.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "你指定的负责人不是工作空间成员，或找不到这个成员。",
+        "en": "The owner you specified isn't a workspace member, or the member can't be found.",
+        "ja": "指定した担当者がワークスペースのメンバーではないか、見つかりません。"
+      },
+      "action": {
+        "zh": "换成工作空间成员的用户 id 或名字。",
+        "en": "Use the user id or name of a workspace member.",
+        "ja": "ワークスペースのメンバーのユーザー id か名前を使ってください。"
+      },
+      "foundIn": [
+        "server/ontology/owners.ts"
+      ]
+    },
+    {
+      "code": "not_pickable",
+      "kind": "api",
+      "status": 404,
+      "source": [
+        "server/ontology/templates/apply.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "这项设置不能从平台里列出来选，要直接填写。",
+        "en": "This setting can't be picked from a list on the platform; enter it directly.",
+        "ja": "この設定は媒体から一覧して選べないため、直接入力してください。"
+      },
+      "action": {
+        "zh": "直接填写这项设置的值。",
+        "en": "Type the value for the setting.",
+        "ja": "設定の値を直接入力してください。"
+      },
+      "foundIn": [
+        "server/ontology/templates/apply.ts"
+      ]
+    },
+    {
+      "code": "not_published",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/ui-routes.ts"
+      ],
+      "troubleshoot": "troubleshoot/answers",
+      "meaning": {
+        "zh": "本体还没发布（或草稿是空的），没有可以试算的指标。",
+        "en": "The ontology isn't published yet (or the draft is empty), so there's no metric to try.",
+        "ja": "オントロジーがまだ公開されていない（または下書きが空）ため、試算できる指標がありません。"
+      },
+      "action": {
+        "zh": "先发布本体，或在草稿里加上指标再试算。",
+        "en": "Publish the ontology, or add metrics to the draft, then try again.",
+        "ja": "オントロジーを公開するか、下書きに指標を追加してから試算してください。"
+      },
+      "foundIn": [
+        "server/ontology/ui-routes.ts"
+      ]
+    },
+    {
+      "code": "not_row_creator",
+      "kind": "api",
+      "status": 403,
+      "source": [
+        "server/engine/tables/store.ts"
+      ],
+      "troubleshoot": "troubleshoot/apps-skills",
+      "meaning": {
+        "zh": "这张应用数据表设定为只能改、删自己添加的行，这一行不是你加的。",
+        "en": "This app data table only lets people change or delete rows they added, and you didn't add this one.",
+        "ja": "このアプリのデータテーブルは、自分が追加した行だけを変更・削除できる設定で、この行は自分が追加したものではありません。"
+      },
+      "action": {
+        "zh": "请添加这一行的人或能编辑全部数据的人来改。",
+        "en": "Ask the person who added the row, or someone who can edit all rows, to change it.",
+        "ja": "その行を追加した人か、すべての行を編集できる人に変更を頼んでください。"
+      },
+      "foundIn": [
+        "server/engine/tables/store.ts"
+      ]
+    },
+    {
+      "code": "not_runner",
+      "kind": "api",
+      "status": 403,
+      "source": [
+        "server/automations/service.ts",
+        "server/ontology/rules.ts"
+      ],
+      "troubleshoot": "troubleshoot/automations",
+      "meaning": {
+        "zh": "只有运行身份本人或工作空间所有者可以立刻运行 / 检查这个自动化或自动规则；API Key 也不行。",
+        "en": "Only the person it runs as or the workspace owner can run or check this automation or rule right away; API keys can't.",
+        "ja": "このオートメーションや自動ルールをすぐに実行・チェックできるのは、実行者本人かワークスペースのオーナーだけです。API キーではできません。"
+      },
+      "action": {
+        "zh": "请运行身份本人或工作空间所有者在 Kumi 里操作。",
+        "en": "Ask the person it runs as or the workspace owner to do it in Kumi.",
+        "ja": "実行者本人かワークスペースのオーナーに、Kumi で操作してもらってください。"
+      },
+      "foundIn": [
+        "server/automations/service.ts",
+        "server/ontology/rules.ts"
+      ]
+    },
+    {
+      "code": "nothing_to_publish",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/publish.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "草稿和已发布版本一样，没有要发布的改动。基准问题、导入的数据保存后就生效，不用发布。",
+        "en": "The draft matches the published version, so there's nothing to publish. Benchmark questions and imported data take effect when saved; they don't need publishing.",
+        "ja": "下書きと公開済みバージョンが同じで、公開する変更がありません。ベンチマークの質問や取り込んだデータは保存した時点で反映され、公開は不要です。"
+      },
+      "action": {
+        "zh": "不用处理；要发布就先改草稿。",
+        "en": "Nothing to do. Edit the draft first if you want to publish changes.",
+        "ja": "対応は不要です。公開したい変更があれば、先に下書きを編集してください。"
+      },
+      "foundIn": [
+        "server/ontology/publish.ts"
+      ]
+    },
+    {
+      "code": "number_format",
+      "kind": "api",
+      "status": null,
+      "source": [
+        "server/ontology/import.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "导入文件里某一列的数字写法分不清小数点是「.」还是「,」。出现在导入映射的问题列表（details.problems[].code）里。",
+        "en": "A column's numbers are ambiguous — the decimal separator could be \".\" or \",\". Appears in the import mapping problems (details.problems[].code).",
+        "ja": "取り込むファイルのある列で、小数点が「.」か「,」か判別できません。取り込みの対応付けの問題一覧（details.problems[].code）に現れます。"
+      },
+      "action": {
+        "zh": "为这一列选好小数点写法再导入。",
+        "en": "Choose the decimal separator for that column, then import.",
+        "ja": "その列の小数点の書き方を選んでから取り込んでください。"
+      },
+      "foundIn": [
+        "server/ontology/import.ts"
+      ]
+    },
+    {
+      "code": "oauth_request_expired",
+      "kind": "api",
+      "status": 410,
+      "source": [
+        "server/oauth-server/authorize.ts"
+      ],
+      "troubleshoot": "troubleshoot/access",
+      "meaning": {
+        "zh": "授权请求已失效：过期、已用过、换了浏览器，或发起连接的客户端已不存在。",
+        "en": "The authorization request is no longer valid — it expired, was already used, was opened in a different browser, or the client no longer exists.",
+        "ja": "認可リクエストが無効になりました（期限切れ、使用済み、別のブラウザーで開いた、クライアントがもう存在しない）。"
+      },
+      "action": {
+        "zh": "回到发起连接的外部 AI 客户端，重新连接。",
+        "en": "Go back to the external AI client that started the connection and connect again.",
+        "ja": "接続を始めた外部 AI クライアントに戻り、接続し直してください。"
+      },
+      "foundIn": [
+        "server/oauth-server/authorize.ts"
+      ]
+    },
+    {
+      "code": "object_not_found",
+      "kind": "api",
+      "status": 404,
+      "source": [
+        "server/ontology/objects.ts",
+        "server/ontology/object-routes.ts",
+        "server/ontology/actions.ts",
+        "server/ontology/owners.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "找不到这个对象，可能已被删除，或类型不对。",
+        "en": "The object can't be found — it may have been deleted, or the type doesn't match.",
+        "ja": "オブジェクトが見つかりません。削除されたか、タイプが合っていない可能性があります。"
+      },
+      "action": {
+        "zh": "重新查询拿最新的对象 id，并核对类型。",
+        "en": "Query again for a current object id and check the type.",
+        "ja": "照会し直して最新のオブジェクト id を取り、タイプを確認してください。"
+      },
+      "foundIn": [
+        "server/ontology/actions.ts",
+        "server/ontology/object-routes.ts",
+        "server/ontology/objects.ts",
+        "server/ontology/owners.ts"
+      ]
+    },
+    {
+      "code": "ontology_ambiguous",
+      "kind": "api",
+      "status": null,
+      "source": [
+        "server/mcp-server/ontology.ts",
+        "server/ontology/kumi-scope.ts"
+      ],
+      "troubleshoot": "troubleshoot/answers",
+      "meaning": {
+        "zh": "你要的名字在几套本体里都有，或这次对话用过不止一套本体，Kumi 不知道用哪一套。在 MCP 里以工具错误返回。",
+        "en": "The name exists in several ontologies, or this conversation has used more than one, so Kumi can't tell which to use. MCP returns it as a tool error.",
+        "ja": "指定した名前が複数のオントロジーにある、またはこの会話で複数のオントロジーを使ったため、どれを使うか判断できません。MCP ではツールエラーとして返ります。"
+      },
+      "action": {
+        "zh": "在 ontology 参数里写明本体的标识（目录里的 slug）。",
+        "en": "Set the ontology parameter to the ontology's slug from the catalog.",
+        "ja": "ontology パラメーターに、カタログにあるオントロジーの識別子（slug）を指定してください。"
+      },
+      "foundIn": [
+        "server/mcp-server/ontology.ts",
+        "server/ontology/kumi-scope.ts"
+      ]
+    },
+    {
+      "code": "ontology_forbidden",
+      "kind": "api",
+      "status": 403,
+      "source": [
+        "server/engine/apps/ontology-capability.ts"
+      ],
+      "troubleshoot": "troubleshoot/access",
+      "meaning": {
+        "zh": "应用要读的本体你还没有查看权限。details.ontology 是本体标识。",
+        "en": "You don't have permission to view the ontology the app wants to read. details.ontology is its slug.",
+        "ja": "アプリが読もうとしたオントロジーを閲覧する権限がありません。details.ontology がその識別子です。"
+      },
+      "action": {
+        "zh": "请这个本体的负责人分享给你。",
+        "en": "Ask the ontology's owner to share it with you.",
+        "ja": "このオントロジーの担当者に共有を頼んでください。"
+      },
+      "foundIn": [
+        "server/engine/apps/ontology-capability.ts"
+      ]
+    },
+    {
+      "code": "ontology_required",
+      "kind": "api",
+      "status": null,
+      "source": [
+        "server/mcp-server/ontology.ts",
+        "server/ontology/kumi-scope.ts"
+      ],
+      "troubleshoot": "troubleshoot/answers",
+      "meaning": {
+        "zh": "工作空间里有不止一套本体，这次调用需要指明用哪一套。在 MCP 里以工具错误返回。",
+        "en": "The workspace has more than one ontology and this call needs to say which. MCP returns it as a tool error.",
+        "ja": "ワークスペースに複数のオントロジーがあり、どれを使うかの指定が必要です。MCP ではツールエラーとして返ります。"
+      },
+      "action": {
+        "zh": "先用 kumi_describe_ontology 看目录，再在 ontology 参数里写本体的标识。",
+        "en": "Call kumi_describe_ontology to see the catalog, then pass the ontology's slug in the ontology parameter.",
+        "ja": "kumi_describe_ontology でカタログを確認し、ontology パラメーターにオントロジーの識別子を指定してください。"
+      },
+      "foundIn": [
+        "server/mcp-server/ontology.ts",
+        "server/ontology/kumi-scope.ts"
+      ]
+    },
+    {
+      "code": "ontology_unavailable",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/engine/apps/ontology-capability.ts",
+        "server/mcp-server/ontology.ts",
+        "server/mcp-server/tools/write.ts"
+      ],
+      "troubleshoot": "troubleshoot/answers",
+      "meaning": {
+        "zh": "没有能用的已发布本体：应用声明的本体现在都不能用（应用调用时 409，details.unavailable 列出原因），或工作空间还没有你能查看的已发布本体（MCP 里以工具错误返回）。",
+        "en": "No usable published ontology — none of the ontologies the app declares can be used now (409 for apps; details.unavailable lists why), or the workspace has no published ontology you can view (a tool error over MCP).",
+        "ja": "使える公開済みのオントロジーがありません。アプリが宣言したオントロジーがどれも使えない（アプリでは 409、理由は details.unavailable）か、閲覧できる公開済みのオントロジーがワークスペースにありません（MCP ではツールエラー）。"
+      },
+      "action": {
+        "zh": "先在 Kumi 里搭建并发布本体，或请有权限的人分享给你；应用按 details.unavailable 逐个处理。",
+        "en": "Build and publish an ontology in Kumi, or ask someone with access to share one. Apps can handle each entry in details.unavailable.",
+        "ja": "Kumi でオントロジーを作って公開するか、権限のある人に共有してもらってください。アプリは details.unavailable の各項目に対応します。"
+      },
+      "foundIn": [
+        "server/engine/apps/ontology-capability.ts",
+        "server/mcp-server/ontology.ts",
+        "server/mcp-server/tools/write.ts"
+      ]
+    },
+    {
+      "code": "owner_consent_required",
+      "kind": "api",
+      "status": 403,
+      "source": [
+        "server/ontology/consents.ts",
+        "server/ontology/import.ts"
+      ],
+      "troubleshoot": "troubleshoot/access",
+      "meaning": {
+        "zh": "保存个人信息需要工作空间所有者本人同意，其他成员和 API Key 不能代为同意、批准或拒绝。",
+        "en": "Storing personal information needs the workspace owner's own consent; other members and API keys can't consent, approve or reject on their behalf.",
+        "ja": "個人情報の保存にはワークスペースのオーナー本人の同意が必要です。他のメンバーや API キーが代わりに同意・承認・却下することはできません。"
+      },
+      "action": {
+        "zh": "请工作空间所有者在 Kumi 里看完同意书后处理。",
+        "en": "Ask the workspace owner to review the consent statement and decide in Kumi.",
+        "ja": "ワークスペースのオーナーに、Kumi で同意書を確認して対応してもらってください。"
+      },
+      "foundIn": [
+        "server/ontology/consents.ts",
+        "server/ontology/import.ts"
+      ]
+    },
+    {
+      "code": "owner_unknown",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/ontology/owners.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "现在查不到这个对象的负责人，暂时不能改。",
+        "en": "The object's current owner can't be determined right now, so it can't be changed yet.",
+        "ja": "現在このオブジェクトの担当者を確認できないため、今は変更できません。"
+      },
+      "action": {
+        "zh": "稍后再试。",
+        "en": "Try again later.",
+        "ja": "時間をおいて再試行してください。"
+      },
+      "foundIn": [
+        "server/ontology/owners.ts"
+      ]
+    },
+    {
+      "code": "payment_overdue",
+      "kind": "api",
+      "status": 402,
+      "source": [
+        "shared/billing/errors.ts",
+        "server/billing/credits.ts"
+      ],
+      "troubleshoot": "troubleshoot/plans-limits",
+      "meaning": {
+        "zh": "账单逾期超过规定天数，Kumi 模型暂停使用。自带 API Key 的模型照常可用。",
+        "en": "An invoice is overdue past the grace period, so Kumi models are paused. Models that use your own API key keep working.",
+        "ja": "請求の支払いが一定日数を超えて遅れているため、Kumi のモデルが一時停止されています。自前の API キーを使うモデルは引き続き使えます。"
+      },
+      "action": {
+        "zh": "工作空间所有者在「工作空间设置 → 套餐与账单」里付款，付款后恢复。调用方不要重试。",
+        "en": "The workspace owner pays in \"Workspace settings → Plans & billing\"; service resumes after payment. Clients should not retry.",
+        "ja": "ワークスペースのオーナーが「ワークスペース設定 → プランと請求」で支払うと再開します。クライアントは再試行しないでください。"
+      },
+      "foundIn": [
+        "shared/billing/errors.ts"
+      ]
+    },
+    {
+      "code": "permission_denied",
+      "kind": "api",
+      "status": 403,
+      "source": [
+        "server/engine/apps/ontology-capability.ts"
+      ],
+      "troubleshoot": "troubleshoot/apps-skills",
+      "meaning": {
+        "zh": "应用没有读本体的权限：kumi-app.json 里没有声明 ontology.use，或用户没有授予「ontology.read:…」权限。details.scope 是缺的权限，details.declared 表示清单里是否已声明。",
+        "en": "The app lacks permission to read the ontology — kumi-app.json doesn't declare ontology.use, or the user hasn't granted the ontology.read permission. details.scope is the missing scope; details.declared says whether the manifest declares it.",
+        "ja": "アプリにオントロジーを読む権限がありません。kumi-app.json に ontology.use が宣言されていないか、ユーザーが ontology.read の権限を許可していません。details.scope が足りない権限、details.declared はマニフェストで宣言済みかどうかです。"
+      },
+      "action": {
+        "zh": "应用作者在 kumi-app.json 里声明 ontology.use 和对应权限后重新发布；已声明的，请用户在应用里授予权限。",
+        "en": "App authors declare ontology.use and the permission in kumi-app.json and republish. If it's already declared, have the user grant the permission in the app.",
+        "ja": "アプリ作成者は kumi-app.json に ontology.use と権限を宣言して公開し直してください。宣言済みなら、ユーザーにアプリで権限を許可してもらいます。"
+      },
+      "foundIn": [
+        "server/engine/apps/ontology-capability.ts"
+      ]
+    },
+    {
+      "code": "pii_filter",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "shared/ontology/pii.ts",
+        "server/ontology/live.ts",
+        "server/ontology/objects.ts"
+      ],
+      "troubleshoot": "troubleshoot/answers",
+      "meaning": {
+        "zh": "这个属性是个人信息，只能按完整值筛选（不能模糊匹配、比大小）。",
+        "en": "This property is personal information and can only be filtered by an exact full value (no partial match or comparison).",
+        "ja": "この属性は個人情報のため、完全一致でしか絞り込めません（部分一致や大小比較は不可）。"
+      },
+      "action": {
+        "zh": "改成按完整值筛选，或按别的属性筛选。",
+        "en": "Filter by the exact full value, or by another property.",
+        "ja": "完全な値で絞り込むか、別の属性で絞り込んでください。"
+      },
+      "foundIn": [
+        "server/ontology/live.ts",
+        "shared/ontology/pii.ts"
+      ]
+    },
+    {
+      "code": "pii_group",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "shared/ontology/pii.ts",
+        "server/ontology/objects.ts"
+      ],
+      "troubleshoot": "troubleshoot/answers",
+      "meaning": {
+        "zh": "这个属性是个人信息，不能按它分组统计。",
+        "en": "This property is personal information and can't be used for grouping.",
+        "ja": "この属性は個人情報のため、グループ化の集計に使えません。"
+      },
+      "action": {
+        "zh": "改按别的属性分组。",
+        "en": "Group by another property.",
+        "ja": "別の属性でグループ化してください。"
+      },
+      "foundIn": [
+        "shared/ontology/pii.ts"
+      ]
+    },
+    {
+      "code": "pii_metric",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "shared/ontology/pii.ts",
+        "server/ontology/objects.ts"
+      ],
+      "troubleshoot": "troubleshoot/answers",
+      "meaning": {
+        "zh": "这个属性是个人信息，只能计数，不能算最大、最小这类值。",
+        "en": "This property is personal information; you can only count it, not compute values like max or min.",
+        "ja": "この属性は個人情報のため、件数しか数えられず、最大・最小などは計算できません。"
+      },
+      "action": {
+        "zh": "改用计数，或换一个属性计算。",
+        "en": "Use a count, or compute on another property.",
+        "ja": "件数を使うか、別の属性で計算してください。"
+      },
+      "foundIn": [
+        "shared/ontology/pii.ts"
+      ]
+    },
+    {
+      "code": "pii_sort",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "shared/ontology/pii.ts",
+        "server/ontology/objects.ts"
+      ],
+      "troubleshoot": "troubleshoot/answers",
+      "meaning": {
+        "zh": "这个属性是个人信息，不能按它排序。",
+        "en": "This property is personal information and can't be used for sorting.",
+        "ja": "この属性は個人情報のため、並べ替えに使えません。"
+      },
+      "action": {
+        "zh": "改按别的属性排序。",
+        "en": "Sort by another property.",
+        "ja": "別の属性で並べ替えてください。"
+      },
+      "foundIn": [
+        "shared/ontology/pii.ts"
+      ]
+    },
+    {
+      "code": "plan_required",
+      "kind": "api",
+      "status": 402,
+      "source": [
+        "shared/billing/errors.ts",
+        "server/billing/limits.ts",
+        "server/billing/credits.ts",
+        "server/billing/payments.ts"
+      ],
+      "troubleshoot": "troubleshoot/plans-limits",
+      "meaning": {
+        "zh": "当前套餐不包含这项功能（或这一档模型），或已经用到套餐上限。details.feature 是哪项权益，details.limit / details.used 是上限与已用，details.plan 是建议升级到的套餐，details.current 是当前套餐。",
+        "en": "Your current plan doesn't include this feature (or this model tier), or you've reached the plan's limit. details.feature names the entitlement, details.limit and details.used give the limit and usage, details.plan suggests a plan, and details.current is the current plan.",
+        "ja": "現在のプランにこの機能（またはこのモデルの区分）が含まれていないか、プランの上限に達しています。details.feature が対象の権利、details.limit / details.used が上限と使用量、details.plan が推奨プラン、details.current が現在のプランです。"
+      },
+      "action": {
+        "zh": "工作空间所有者在「工作空间设置 → 套餐与账单」里升级到 details.plan；或者删掉不用的内容、换一个套餐内的模型。调用方不要重试，把提示交给用户。",
+        "en": "The workspace owner can upgrade to details.plan in \"Workspace settings → Plans & billing\", or you can remove unused items or switch to a model your plan includes. Clients should not retry — pass the message to the user.",
+        "ja": "ワークスペースのオーナーが「ワークスペース設定 → プランと請求」で details.plan にアップグレードするか、使っていないものを削除する、プランに含まれるモデルに切り替えてください。クライアントは再試行せず、メッセージをユーザーに伝えます。"
+      },
+      "foundIn": [
+        "server/billing/payments.ts",
+        "shared/billing/errors.ts"
+      ]
+    },
+    {
+      "code": "platform_changed",
+      "kind": "api",
+      "status": null,
+      "source": [
+        "server/ontology/drift.ts"
+      ],
+      "troubleshoot": "troubleshoot/connections",
+      "meaning": {
+        "zh": "检查变化时平台的读动作返回 HTTP 400 / 404：平台接口可能改了，这个类型现在取不到数。出现在检查变化结果的 error.code 里。",
+        "en": "During a change check, the platform's read action returned HTTP 400/404 — the platform API may have changed, so this type can't be fetched now. Appears as error.code in change-check results.",
+        "ja": "変化チェックで媒体の読み取りアクションが HTTP 400 / 404 を返しました。媒体の API が変わった可能性があり、このタイプは今データを取れません。変化チェックの結果の error.code に現れます。"
+      },
+      "action": {
+        "zh": "在会话里让 Kumi 看看并修好这个集成动作。",
+        "en": "Ask Kumi in a conversation to look into it and fix the integration action.",
+        "ja": "会話で Kumi に確認と連携アクションの修正を頼んでください。"
+      },
+      "foundIn": [
+        "server/ontology/drift.ts"
+      ]
+    },
+    {
+      "code": "platform_error",
+      "kind": "api",
+      "status": 502,
+      "source": [
+        "server/ontology/build/sample.ts",
+        "server/ontology/templates/apply.ts",
+        "server/ontology/live.ts",
+        "server/ontology/drift.ts",
+        "server/ontology/traverse.ts"
+      ],
+      "troubleshoot": "troubleshoot/connections",
+      "meaning": {
+        "zh": "平台返回了错误（HTTP 状态写在 error 里）。取样、列出可选账户时是 502；实时查询、检查变化、关系遍历的结果里也会作为来源的 error.code 出现。",
+        "en": "The platform returned an error (the HTTP status is in the error text). Sampling and listing selectable accounts return 502; it also appears as a source's error.code in live-query, change-check and traversal results.",
+        "ja": "媒体がエラーを返しました（HTTP ステータスは error にあります）。サンプル取得や選べるアカウントの一覧では 502 で、リアルタイム照会、変化チェック、リレーションシップのたどりの結果ではソースの error.code として現れます。"
+      },
+      "action": {
+        "zh": "稍后再试；5xx 是平台那边的问题。一直这样就在会话里让 Kumi 检查这个动作。",
+        "en": "Try again later — 5xx errors are on the platform's side. If it keeps happening, ask Kumi in a conversation to check the action.",
+        "ja": "時間をおいて再試行してください。5xx は媒体側の問題です。続く場合は会話で Kumi にアクションの確認を頼みます。"
+      },
+      "foundIn": [
+        "server/ontology/build/sample.ts",
+        "server/ontology/drift.ts",
+        "server/ontology/live.ts",
+        "server/ontology/templates/apply.ts",
+        "server/ontology/traverse.ts"
+      ]
+    },
+    {
+      "code": "platform_rejected",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/action-integration.ts"
+      ],
+      "troubleshoot": "troubleshoot/confirm-runs",
+      "meaning": {
+        "zh": "平台没有接受这次修改（HTTP 4xx），这次没有改。error 里有平台给的原因。",
+        "en": "The platform didn't accept the change (HTTP 4xx), so nothing was changed. The error includes the platform's reason.",
+        "ja": "媒体がこの変更を受け付けませんでした（HTTP 4xx）。変更は行われていません。媒体の理由は error にあります。"
+      },
+      "action": {
+        "zh": "按平台给的原因调整参数（例如预算低于平台下限）后重新发起。",
+        "en": "Adjust the parameters to the platform's reason (for example a budget below the platform minimum) and submit again.",
+        "ja": "媒体の理由（予算が媒体の下限を下回る など）に合わせてパラメーターを直し、もう一度実行してください。"
+      },
+      "foundIn": [
+        "server/ontology/action-integration.ts"
+      ]
+    },
+    {
+      "code": "preview_token_expired",
+      "kind": "api",
+      "status": 401,
+      "source": [
+        "server/engine/apps/preview-app.ts"
+      ],
+      "troubleshoot": "troubleshoot/apps-skills",
+      "meaning": {
+        "zh": "应用预览的令牌已过期。",
+        "en": "The app preview token has expired.",
+        "ja": "アプリのプレビュー用トークンの期限が切れました。"
+      },
+      "action": {
+        "zh": "在 Kumi 里重新打开预览，拿新的预览地址。",
+        "en": "Open the preview again in Kumi to get a fresh preview link.",
+        "ja": "Kumi でプレビューを開き直し、新しいプレビューのリンクを使ってください。"
+      },
+      "foundIn": [
+        "server/engine/apps/preview-app.ts"
+      ]
+    },
+    {
+      "code": "preview_token_invalid",
+      "kind": "api",
+      "status": 401,
+      "source": [
+        "server/engine/apps/preview-app.ts"
+      ],
+      "troubleshoot": "troubleshoot/apps-skills",
+      "meaning": {
+        "zh": "应用预览的令牌无效（不完整或被改过）。",
+        "en": "The app preview token is invalid — incomplete or altered.",
+        "ja": "アプリのプレビュー用トークンが無効です（不完全、または改変されています）。"
+      },
+      "action": {
+        "zh": "在 Kumi 里重新打开预览，用完整的预览地址。",
+        "en": "Open the preview again in Kumi and use the full preview link.",
+        "ja": "Kumi でプレビューを開き直し、完全なプレビューのリンクを使ってください。"
+      },
+      "foundIn": [
+        "server/engine/apps/preview-app.ts"
+      ]
+    },
+    {
+      "code": "primary_key_immutable",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/engine/tables/store.ts",
+        "server/ontology/objects.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "主键不能修改（应用数据表的行或本体对象）。details 里是主键列 / 属性。",
+        "en": "The primary key can't be changed (for an app table row or an ontology object). details names the key column or properties.",
+        "ja": "主キーは変更できません（アプリのデータテーブルの行やオントロジーのオブジェクト）。details に主キーの列・属性があります。"
+      },
+      "action": {
+        "zh": "要换主键就新建一行 / 一个对象，再删掉旧的。",
+        "en": "To change the key, create a new row or object and delete the old one.",
+        "ja": "主キーを変えるには、新しい行・オブジェクトを作ってから古いものを削除してください。"
+      },
+      "foundIn": [
+        "server/engine/tables/store.ts",
+        "server/ontology/objects.ts"
+      ]
+    },
+    {
+      "code": "private_transfer_author_only",
+      "kind": "api",
+      "status": 403,
+      "source": [
+        "server/assets/ownership.ts"
+      ],
+      "troubleshoot": "troubleshoot/access",
+      "meaning": {
+        "zh": "成员的私有内容只能由作者本人转移，工作空间所有者也不能代为转给别人。",
+        "en": "A member's private content can only be transferred by its author; even the workspace owner can't transfer it.",
+        "ja": "メンバーの非公開コンテンツは作成者本人しか移管できず、ワークスペースのオーナーも代わりに移管できません。"
+      },
+      "action": {
+        "zh": "请作者本人转移；成员离开工作空间时，在移出成员的交接里处理。",
+        "en": "Ask the author to transfer it. When a member leaves, handle it in the hand-off while removing the member.",
+        "ja": "作成者本人に移管してもらってください。メンバーが離れる場合は、メンバーを外すときの引き継ぎで対応します。"
+      },
+      "foundIn": [
+        "server/assets/ownership.ts"
+      ]
+    },
+    {
+      "code": "provider_test_failed",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/runtime.ts"
+      ],
+      "troubleshoot": "troubleshoot/connections",
+      "meaning": {
+        "zh": "模型连接测试没通过（例如 API Key 无效、额度不足、模型名不对）。details.kind 是失败类别，details.detail 是对方返回的说明。",
+        "en": "The model connection test failed — for example an invalid API key, insufficient quota or a wrong model name. details.kind is the failure category and details.detail the provider's message.",
+        "ja": "モデル接続のテストに失敗しました（API キーが無効、利用枠の不足、モデル名の誤り など）。details.kind が失敗の種類、details.detail が相手からの説明です。"
+      },
+      "action": {
+        "zh": "按 error 检查 API Key、额度和模型名，改好后再测试。",
+        "en": "Check the API key, quota and model name as the error suggests, then test again.",
+        "ja": "error に沿って API キー、利用枠、モデル名を確認し、直してからもう一度テストしてください。"
+      },
+      "foundIn": [
+        "server/runtime.ts"
+      ]
+    },
+    {
+      "code": "publish_blocked",
+      "kind": "api",
+      "status": [
+        400,
+        409
+      ],
+      "source": [
+        "server/api.ts",
+        "server/ontology/publish.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "还不能发布。Agent：缺发布必需的内容（400，error 里列出）。本体：发布前检查有问题要先解决（409，details.problems 与 details.warnings）。",
+        "en": "It can't be published yet. For an Agent, required items are missing (400; listed in the error). For an ontology, the pre-publish check found problems (409; details.problems and details.warnings).",
+        "ja": "まだ公開できません。Agent は公開に必要な項目が足りません（400、error に一覧）。オントロジーは公開前チェックで問題が見つかりました（409、details.problems と details.warnings）。"
+      },
+      "action": {
+        "zh": "逐条解决 error 或 details.problems 里的问题后再发布；本体可以让 Kumi 帮你修。",
+        "en": "Resolve each item in the error or details.problems, then publish. For an ontology, Kumi can fix them for you.",
+        "ja": "error または details.problems の項目を一つずつ解決してから公開してください。オントロジーなら Kumi に修正を任せられます。"
+      },
+      "foundIn": [
+        "server/api.ts",
+        "server/ontology/publish.ts"
+      ]
+    },
+    {
+      "code": "queue_full",
+      "kind": "api",
+      "status": 429,
+      "source": [
+        "server/engine/run-queue.ts"
+      ],
+      "troubleshoot": "troubleshoot/plans-limits",
+      "meaning": {
+        "zh": "这个工作空间排队的任务已经满了，新的任务暂时不能发。响应带 Retry-After 头（秒）。",
+        "en": "The workspace's task queue is full, so new tasks can't be sent for now. The response includes a Retry-After header (seconds).",
+        "ja": "このワークスペースの待ち行列が満杯のため、新しいタスクを今は送れません。応答に Retry-After ヘッダー（秒）があります。"
+      },
+      "action": {
+        "zh": "等前面的任务完成；调用方按 Retry-After 的秒数退避后再发，不要立即重试。",
+        "en": "Wait for earlier tasks to finish. Clients should back off for the Retry-After seconds before sending again, not retry immediately.",
+        "ja": "先のタスクの完了を待ってください。クライアントは Retry-After の秒数だけ待ってから送り直し、すぐに再試行しないでください。"
+      },
+      "foundIn": [
+        "server/engine/run-queue.ts"
+      ]
+    },
+    {
+      "code": "quota_exceeded",
+      "kind": "api",
+      "status": 413,
+      "source": [
+        "server/engine/tables/store.ts",
+        "server/ontology/quota.ts"
+      ],
+      "troubleshoot": "troubleshoot/plans-limits",
+      "meaning": {
+        "zh": "达到存储上限：应用数据总量、本体对象数或本体关系数。上限来自套餐时改为返回 402 plan_required。",
+        "en": "A storage limit was reached — total app data, ontology objects or ontology links. When the limit comes from your plan, you get 402 plan_required instead.",
+        "ja": "保存の上限に達しました（アプリのデータ総量、オントロジーのオブジェクト数、リンク数）。上限がプランによるものの場合は、代わりに 402 plan_required が返ります。"
+      },
+      "action": {
+        "zh": "删掉不用的数据、对象或关联后再写。",
+        "en": "Remove unused data, objects or links, then write again.",
+        "ja": "使っていないデータ・オブジェクト・リンクを削除してから書き込んでください。"
+      },
+      "foundIn": [
+        "server/engine/tables/store.ts",
+        "server/ontology/quota.ts"
+      ]
+    },
+    {
+      "code": "rate_limited",
+      "kind": "api",
+      "status": 429,
+      "source": [
+        "server/ontology/action-integration.ts",
+        "server/ontology/live.ts"
+      ],
+      "troubleshoot": "troubleshoot/connections",
+      "meaning": {
+        "zh": "平台限流了（HTTP 429）。执行修改动作时返回 429，这次没有修改；实时查询结果里也会作为来源的 error.code 出现。",
+        "en": "The platform rate-limited the request (HTTP 429). Running a write action returns 429 and nothing was changed; it also appears as a source's error.code in live-query results.",
+        "ja": "媒体がレート制限をかけました（HTTP 429）。変更アクションの実行では 429 が返り、変更は行われていません。リアルタイム照会の結果ではソースの error.code として現れます。"
+      },
+      "action": {
+        "zh": "稍等几分钟再试。",
+        "en": "Wait a few minutes and try again.",
+        "ja": "数分おいてから再試行してください。"
+      },
+      "foundIn": [
+        "server/ontology/action-integration.ts",
+        "server/ontology/live.ts"
+      ]
+    },
+    {
+      "code": "recent_unknown",
+      "kind": "api",
+      "status": null,
+      "source": [
+        "server/ontology/actions.ts"
+      ],
+      "troubleshoot": "troubleshoot/confirm-runs",
+      "meaning": {
+        "zh": "提醒：10 分钟内对同一个对象执行过同一个动作，结果不明。出现在动作预检的 warnings[].code 里，确认卡上会提示。",
+        "en": "Warning — the same action ran on this object within the last 10 minutes and the result is unknown. Appears in warnings[].code of the action pre-check and on the confirmation card.",
+        "ja": "注意。10 分以内に同じオブジェクトへ同じアクションを実行し、結果が不明です。アクションの事前チェックの warnings[].code に現れ、確認カードにも表示されます。"
+      },
+      "action": {
+        "zh": "先到平台后台核对上次是否已经改过，确认没改再执行，避免重复修改。",
+        "en": "Check on the platform whether the last attempt already applied, and run it only if it didn't, to avoid a duplicate change.",
+        "ja": "媒体の管理画面で前回の変更が反映済みかを確認し、反映されていない場合だけ実行してください（二重の変更を防ぎます）。"
+      },
+      "foundIn": [
+        "server/ontology/actions.ts"
+      ]
+    },
+    {
+      "code": "reference_unavailable",
+      "kind": "api",
+      "status": 404,
+      "source": [
+        "server/engine/references.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "消息里引用的内容不存在，或你没有查看权限。",
+        "en": "Content referenced in the message doesn't exist, or you can't view it.",
+        "ja": "メッセージで参照したコンテンツが存在しないか、閲覧権限がありません。"
+      },
+      "action": {
+        "zh": "移除这个引用后再发送。",
+        "en": "Remove the reference and send again.",
+        "ja": "その参照を外してから送信してください。"
+      },
+      "foundIn": [
+        "server/engine/references.ts"
+      ]
+    },
+    {
+      "code": "required",
+      "kind": "api",
+      "status": null,
+      "source": [
+        "shared/ontology/build/column-map.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "导入时某个必填属性在表里找不到对应的列。出现在导入映射的问题列表（details.problems[].code）里。",
+        "en": "A required property has no matching column in the file. Appears in the import mapping problems (details.problems[].code).",
+        "ja": "取り込みで、必須の属性に対応する列が表にありません。取り込みの対応付けの問題一覧（details.problems[].code）に現れます。"
+      },
+      "action": {
+        "zh": "给这个属性对上一列，或在文件里补上这一列再导入。",
+        "en": "Map a column to the property, or add the column to the file and import again.",
+        "ja": "その属性に列を対応付けるか、ファイルに列を追加してから取り込んでください。"
+      },
+      "foundIn": [
+        "shared/ontology/build/column-map.ts"
+      ]
+    },
+    {
+      "code": "review_not_needed",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/action-review.ts"
+      ],
+      "troubleshoot": "troubleshoot/confirm-runs",
+      "meaning": {
+        "zh": "这个动作这次不需要评审，不能提交评审。",
+        "en": "This action doesn't need a review this time, so it can't be submitted for one.",
+        "ja": "このアクションは今回レビュー不要のため、レビューに出せません。"
+      },
+      "action": {
+        "zh": "直接走确认执行即可。",
+        "en": "Just confirm and run it.",
+        "ja": "そのまま確認して実行してください。"
+      },
+      "foundIn": [
+        "server/ontology/action-review.ts"
+      ]
+    },
+    {
+      "code": "row_limit",
+      "kind": "api",
+      "status": 413,
+      "source": [
+        "server/engine/tables/store.ts"
+      ],
+      "troubleshoot": "troubleshoot/plans-limits",
+      "meaning": {
+        "zh": "应用数据表的行数达到上限。上限来自套餐时改为返回 402 plan_required。",
+        "en": "The app data table reached its row limit. When the limit comes from your plan, you get 402 plan_required instead.",
+        "ja": "アプリのデータテーブルの行数が上限に達しました。上限がプランによるものの場合は、代わりに 402 plan_required が返ります。"
+      },
+      "action": {
+        "zh": "删掉不用的行，或把数据分到别的表。",
+        "en": "Delete rows you don't need, or split data into another table.",
+        "ja": "不要な行を削除するか、別のテーブルに分けてください。"
+      },
+      "foundIn": [
+        "server/engine/tables/store.ts"
+      ]
+    },
+    {
+      "code": "row_not_found",
+      "kind": "api",
+      "status": 404,
+      "source": [
+        "server/engine/tables/store.ts"
+      ],
+      "troubleshoot": "troubleshoot/apps-skills",
+      "meaning": {
+        "zh": "应用数据表里找不到这一行。",
+        "en": "The row can't be found in the app data table.",
+        "ja": "アプリのデータテーブルにその行が見つかりません。"
+      },
+      "action": {
+        "zh": "重新查询拿最新的行 id。",
+        "en": "Query again for a current row id.",
+        "ja": "照会し直して最新の行 id を取ってください。"
+      },
+      "foundIn": [
+        "server/engine/tables/store.ts"
+      ]
+    },
+    {
+      "code": "row_too_large",
+      "kind": "api",
+      "status": 413,
+      "source": [
+        "server/engine/tables/store.ts"
+      ],
+      "troubleshoot": "troubleshoot/apps-skills",
+      "meaning": {
+        "zh": "应用数据表的一行超过大小上限。",
+        "en": "A row in the app data table exceeds the size limit.",
+        "ja": "アプリのデータテーブルの 1 行がサイズの上限を超えています。"
+      },
+      "action": {
+        "zh": "把大的内容拆到多行，或另存为文件后引用。",
+        "en": "Split large content across rows, or save it as a file and reference it.",
+        "ja": "大きな内容を複数の行に分けるか、ファイルとして保存して参照してください。"
+      },
+      "foundIn": [
+        "server/engine/tables/store.ts"
+      ]
+    },
+    {
+      "code": "rule_auto_forbidden",
+      "kind": "api",
+      "status": null,
+      "source": [
+        "server/mcp-server/tools/write.ts"
+      ],
+      "troubleshoot": "troubleshoot/automations",
+      "meaning": {
+        "zh": "外部 AI 客户端不能建自动执行的规则，动作只能准备好等人确认。在 MCP 里以工具错误返回。",
+        "en": "External AI clients can't create rules that auto-run actions; actions can only be prepared for someone to confirm. MCP returns it as a tool error.",
+        "ja": "外部 AI クライアントは自動実行のルールを作れません。アクションは確認待ちの準備までです。MCP ではツールエラーとして返ります。"
+      },
+      "action": {
+        "zh": "把动作改成 mode prepare；要自动执行请在 Kumi 里设置。",
+        "en": "Set the action to mode prepare. To auto-run, set it up in Kumi.",
+        "ja": "アクションを mode prepare にしてください。自動実行は Kumi で設定します。"
+      },
+      "foundIn": [
+        "server/mcp-server/tools/write.ts"
+      ]
+    },
+    {
+      "code": "rule_check",
+      "kind": "api",
+      "status": null,
+      "source": [
+        "server/mcp-server/tools/write.ts"
+      ],
+      "troubleshoot": "troubleshoot/automations",
+      "meaning": {
+        "zh": "外部 AI 客户端提交的自动规则试跑没通过。在 MCP 里以工具错误返回，文字里写了原因。",
+        "en": "The automated rule submitted by the external AI client failed its test run. MCP returns it as a tool error with the reason.",
+        "ja": "外部 AI クライアントから送った自動ルールの試行に通りませんでした。MCP ではツールエラーとして返り、理由が書かれています。"
+      },
+      "action": {
+        "zh": "按原因改规则（指标名、条件、时间等）后再提交。",
+        "en": "Fix the rule (metric name, condition, timing and so on) as the reason says and submit again.",
+        "ja": "理由に沿ってルール（指標名、条件、時刻など）を直してから送り直してください。"
+      },
+      "foundIn": [
+        "server/mcp-server/tools/write.ts"
+      ]
+    },
+    {
+      "code": "rule_type_mismatch",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/rules.ts"
+      ],
+      "troubleshoot": "troubleshoot/automations",
+      "meaning": {
+        "zh": "规则挂在某个类型上逐个看，但用到的指标不能按这个类型拆。details.types 列出指标能拆的类型。",
+        "en": "The rule checks each object of a type, but the metric can't be split by that type. details.types lists the types the metric can split by.",
+        "ja": "ルールはあるタイプのオブジェクトごとに見ますが、使う指標はそのタイプで分けられません。details.types に分けられるタイプがあります。"
+      },
+      "action": {
+        "zh": "把规则挂到 details.types 里的类型上，或换一个能按这个类型拆的指标。",
+        "en": "Attach the rule to one of details.types, or use a metric that can split by this type.",
+        "ja": "ルールを details.types のタイプに付け直すか、このタイプで分けられる指標に替えてください。"
+      },
+      "foundIn": [
+        "server/ontology/rules.ts"
+      ]
+    },
+    {
+      "code": "run_as_required",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/automations/service.ts",
+        "server/ontology/rules.ts"
+      ],
+      "troubleshoot": "troubleshoot/automations",
+      "meaning": {
+        "zh": "你不是这个自动化 / 自动规则的运行身份。立刻运行或检查会改为以你的身份运行，原创建者会收到通知，需要你确认。",
+        "en": "You aren't the identity this automation or rule runs as. Running or checking it now would switch it to run as you and notify the creator, so you need to confirm.",
+        "ja": "このオートメーションや自動ルールの実行者ではありません。今すぐ実行・チェックすると実行者が自分に切り替わり、作成者に通知されるため、確認が必要です。"
+      },
+      "action": {
+        "zh": "确认接手后带上 takeover true 重新调用。",
+        "en": "If you want to take it over, call again with takeover set to true.",
+        "ja": "引き継ぐ場合は takeover を true にして呼び直してください。"
+      },
+      "foundIn": [
+        "server/automations/service.ts",
+        "server/ontology/rules.ts"
+      ]
+    },
+    {
+      "code": "scenario_settings_follow_core",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/defs.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "场景本体用公共本体的时区与币种，不能单独改。",
+        "en": "Scenario ontologies use the shared ontology's time zone and currency and can't change them separately.",
+        "ja": "シナリオ別オントロジーは共通オントロジーのタイムゾーンと通貨を使うため、個別には変更できません。"
+      },
+      "action": {
+        "zh": "要改就改公共本体的设置。",
+        "en": "Change them in the shared ontology's settings.",
+        "ja": "変える場合は共通オントロジーの設定を変更してください。"
+      },
+      "foundIn": [
+        "server/ontology/defs.ts"
+      ]
+    },
+    {
+      "code": "schema_change_refused",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/engine/tables/store.ts"
+      ],
+      "troubleshoot": "troubleshoot/apps-skills",
+      "meaning": {
+        "zh": "应用数据表的结构变更会让已有数据不合法（例如删列、改类型，或已有重复数据加不了唯一约束），应用没有发布。details.problems 与 details.duplicates 列出问题。",
+        "en": "The app's table structure change would make existing data invalid — removing a column, changing a type, or adding a unique constraint over duplicate data — so the app wasn't published. details.problems and details.duplicates list the issues.",
+        "ja": "アプリのデータテーブルの構造変更で既存データが不正になるため（列の削除、型の変更、重複データがあり一意制約を付けられない など）、アプリは公開されませんでした。details.problems と details.duplicates に問題があります。"
+      },
+      "action": {
+        "zh": "保留原来的列与类型，改用新加一列或新的表名；重复数据先在资产库的这张表里删掉或改掉，再重新发布。",
+        "en": "Keep existing columns and types and add a new column or table instead. For duplicates, fix or delete them in this table in the Library, then publish again.",
+        "ja": "既存の列と型は残し、新しい列やテーブル名を使ってください。重複はライブラリのこのテーブルで削除・修正してから公開し直します。"
+      },
+      "foundIn": [
+        "server/engine/tables/store.ts"
+      ]
+    },
+    {
+      "code": "seat_required",
+      "kind": "api",
+      "status": 402,
+      "source": [
+        "shared/billing/errors.ts",
+        "server/billing/limits.ts"
+      ],
+      "troubleshoot": "troubleshoot/plans-limits",
+      "meaning": {
+        "zh": "编辑者席位已用完，不能再增加编辑者。details.used / details.limit 是已用与上限；details.previewable 为 true 时可以自助加席位，为 false 时要联系我们。",
+        "en": "All Editor seats are in use, so you can't add another Editor. details.used and details.limit show usage; details.previewable true means you can add a seat yourself, false means contact us.",
+        "ja": "編集者シートを使い切ったため、編集者を追加できません。details.used / details.limit が使用数と上限で、details.previewable が true ならセルフで追加でき、false ならお問い合わせが必要です。"
+      },
+      "action": {
+        "zh": "工作空间所有者先加一个席位（或联系我们），再邀请编辑者；也可以把人设为成员或查看者。",
+        "en": "The workspace owner adds a seat (or contacts us) before inviting the Editor, or you can invite the person as a Member or Viewer.",
+        "ja": "ワークスペースのオーナーがシートを追加（またはお問い合わせ）してから編集者を招待するか、一般メンバーや閲覧者として招待してください。"
+      },
+      "foundIn": [
+        "shared/billing/errors.ts"
+      ]
+    },
+    {
+      "code": "segment_unavailable",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/segments.ts"
+      ],
+      "troubleshoot": "troubleshoot/answers",
+      "meaning": {
+        "zh": "分群暂不可算：它用到的指标暂不可算。error 里写了是哪个指标和原因。",
+        "en": "The segment can't be calculated yet because a metric it uses can't be calculated. The error names the metric and reason.",
+        "ja": "セグメントがまだ計算できません。使っている指標がまだ計算できないためです。指標と理由は error にあります。"
+      },
+      "action": {
+        "zh": "先让那个指标能算（补齐数据来源），再用这个分群。",
+        "en": "Make that metric calculable first (fix its data source), then use the segment.",
+        "ja": "先にその指標を計算できるようにして（データソースを整えて）から、このセグメントを使ってください。"
+      },
+      "foundIn": [
+        "server/ontology/segments.ts"
+      ]
+    },
+    {
+      "code": "server_error",
+      "kind": "oauth",
+      "status": 500,
+      "source": [
+        "server/oauth-server/http.ts"
+      ],
+      "troubleshoot": "troubleshoot/access",
+      "meaning": {
+        "zh": "Kumi 的授权服务内部出错。",
+        "en": "Kumi's authorization server hit an internal error.",
+        "ja": "Kumi の認可サーバーで内部エラーが発生しました。"
+      },
+      "action": {
+        "zh": "稍后再试；一直出错请联系我们。",
+        "en": "Try again later. If it persists, contact us.",
+        "ja": "時間をおいて再試行してください。続く場合はお問い合わせください。"
+      },
+      "foundIn": [
+        "server/oauth-server/http.ts"
+      ]
+    },
+    {
+      "code": "session_forbidden",
+      "kind": "api",
+      "status": 403,
+      "source": [
+        "server/store.ts"
+      ],
+      "troubleshoot": "troubleshoot/access",
+      "meaning": {
+        "zh": "你没有权限查看这个会话。error 里写了会话的所有者。",
+        "en": "You don't have permission to view this conversation. The error names its owner.",
+        "ja": "この会話を閲覧する権限がありません。会話のオーナーは error にあります。"
+      },
+      "action": {
+        "zh": "请会话的所有者分享给你。",
+        "en": "Ask the conversation's owner to share it with you.",
+        "ja": "会話のオーナーに共有を頼んでください。"
+      },
+      "foundIn": [
+        "server/store.ts"
+      ]
+    },
+    {
+      "code": "setting_missing",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/ontology/templates/apply.ts",
+        "server/ontology/packs/index.ts"
+      ],
+      "troubleshoot": "troubleshoot/connections",
+      "meaning": {
+        "zh": "要先选好另一项设置（例如先选广告账户），才能从列表里选这一项。平台模板检查的 problems[].code 里也会出现，表示缺本体设置。",
+        "en": "Another setting must be chosen first (such as the ad account) before picking this one from a list. Also appears in problems[].code of a template check, meaning an ontology setting is missing.",
+        "ja": "先に別の設定（広告アカウントなど）を選んでから、この項目を一覧から選んでください。テンプレートチェックの problems[].code にも現れ、オントロジーの設定が足りないことを表します。"
+      },
+      "action": {
+        "zh": "先填好 details.next.setting 指出的设置，再选这一项。",
+        "en": "Fill in the setting named in details.next.setting first, then pick this one.",
+        "ja": "details.next.setting が示す設定を先に入力してから、この項目を選んでください。"
+      },
+      "foundIn": [
+        "server/ontology/packs/index.ts",
+        "server/ontology/templates/apply.ts"
+      ]
+    },
+    {
+      "code": "signals_geocode_failed",
+      "kind": "api",
+      "status": 502,
+      "source": [
+        "server/ontology/signals/service.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "设置外部信号时，地区解析服务暂时连不上。",
+        "en": "While setting up external signals, the region lookup service couldn't be reached.",
+        "ja": "外部シグナルの設定中に、地域の解析サービスにつながりませんでした。"
+      },
+      "action": {
+        "zh": "稍后再试。",
+        "en": "Try again later.",
+        "ja": "時間をおいて再試行してください。"
+      },
+      "foundIn": [
+        "server/ontology/signals/service.ts"
+      ]
+    },
+    {
+      "code": "signals_no_keywords",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/signals/service.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "选了新闻热点或 X，但没有给关键词。",
+        "en": "You chose news or X signals but gave no keywords.",
+        "ja": "ニュースや X のシグナルを選びましたが、キーワードがありません。"
+      },
+      "action": {
+        "zh": "至少给一个品牌、品类或商品的关键词。",
+        "en": "Give at least one brand, category or product keyword.",
+        "ja": "ブランド・カテゴリー・商品のキーワードを少なくとも一つ指定してください。"
+      },
+      "foundIn": [
+        "server/ontology/signals/service.ts"
+      ]
+    },
+    {
+      "code": "signals_no_source",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/signals/service.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "没有选任何一种外部信号。",
+        "en": "No external signal type was chosen.",
+        "ja": "外部シグナルの種類が一つも選ばれていません。"
+      },
+      "action": {
+        "zh": "至少选一种：天气、节假日、新闻热点或 X。",
+        "en": "Choose at least one — weather, holidays, news or X.",
+        "ja": "天気・祝日・ニュース・X のうち少なくとも一つを選んでください。"
+      },
+      "foundIn": [
+        "server/ontology/signals/service.ts"
+      ]
+    },
+    {
+      "code": "signals_no_target",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/ontology/signals/service.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "没有能写入外部信号的类型：公共本体里还没有已发布的「外部事件」，或你指定的类型不符合背景信息类型的要求。",
+        "en": "There's no type to store external signals in — the shared ontology has no published external-event type, or the type you named doesn't meet the background-information requirements.",
+        "ja": "外部シグナルを書き込めるタイプがありません。共通オントロジーに公開済みの外部イベントのタイプがないか、指定したタイプが背景情報のタイプの条件を満たしていません。"
+      },
+      "action": {
+        "zh": "请能发布公共本体的人发布「外部事件」类型后再采集；或换一个有日期、标题和地区 / 关键词 / 摘要之一的已发布类型。",
+        "en": "Ask someone who can publish the shared ontology to publish the external-event type, or use a published type with a date, a title, and a region, keywords or a summary.",
+        "ja": "共通オントロジーを公開できる人に外部イベントのタイプを公開してもらうか、日付・タイトルと、地域 / キーワード / 要約のいずれかを持つ公開済みのタイプを使ってください。"
+      },
+      "foundIn": [
+        "server/ontology/signals/service.ts"
+      ]
+    },
+    {
+      "code": "signals_not_set_up",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/ontology/signals/service.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "还没有设置外部信号。",
+        "en": "External signals haven't been set up yet.",
+        "ja": "外部シグナルがまだ設定されていません。"
+      },
+      "action": {
+        "zh": "先告诉 Kumi 投放地区和关注的关键词。",
+        "en": "Tell Kumi your target regions and the keywords you care about first.",
+        "ja": "先に Kumi に配信地域と注目するキーワードを伝えてください。"
+      },
+      "foundIn": [
+        "server/ontology/signals/service.ts"
+      ]
+    },
+    {
+      "code": "signals_region_unknown",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/signals/service.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "没认出你写的投放地区。",
+        "en": "Kumi didn't recognize the target region you wrote.",
+        "ja": "指定した配信地域を認識できませんでした。"
+      },
+      "action": {
+        "zh": "换成城市的当地写法或英文再试（例如 東京 / Tokyo）。",
+        "en": "Try the city's local spelling or its English name (for example 東京 / Tokyo).",
+        "ja": "都市の現地表記か英語表記で試してください（例 東京 / Tokyo）。"
+      },
+      "foundIn": [
+        "server/ontology/signals/service.ts"
+      ]
+    },
+    {
+      "code": "source_readonly",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/objects.ts",
+        "server/ontology/import.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "这个类型的数据来自集成，不能在 Kumi 里直接改，也不能上传文件导入。",
+        "en": "This type's data comes from an integration, so it can't be edited directly in Kumi or imported from a file.",
+        "ja": "このタイプのデータは連携から来るため、Kumi で直接編集したりファイルから取り込んだりできません。"
+      },
+      "action": {
+        "zh": "在来源系统里修改；要在 Kumi 里改平台上的对象，用绑定的集成动作。",
+        "en": "Change it in the source system. To change platform objects from Kumi, use the bound integration action.",
+        "ja": "元のシステムで変更してください。Kumi から媒体のオブジェクトを変えるには、紐づいた連携アクションを使います。"
+      },
+      "foundIn": [
+        "server/ontology/import.ts",
+        "server/ontology/objects.ts"
+      ]
+    },
+    {
+      "code": "status_unknown",
+      "kind": "api",
+      "status": null,
+      "source": [
+        "server/ontology/actions.ts"
+      ],
+      "troubleshoot": "troubleshoot/confirm-runs",
+      "meaning": {
+        "zh": "提醒：这次没取到对象在平台上现在的状态。出现在动作预检的 warnings[].code 里，确认卡上会提示。",
+        "en": "Warning — Kumi couldn't fetch the object's current status on the platform. Appears in warnings[].code of the action pre-check and on the confirmation card.",
+        "ja": "注意。オブジェクトの媒体上の現在の状態を取得できませんでした。アクションの事前チェックの warnings[].code に現れ、確認カードにも表示されます。"
+      },
+      "action": {
+        "zh": "确认前可以先到平台后台看一眼现在的状态。",
+        "en": "Before confirming, check the current status on the platform.",
+        "ja": "確認する前に、媒体の管理画面で現在の状態を確かめてください。"
+      },
+      "foundIn": [
+        "server/ontology/actions.ts"
+      ]
+    },
+    {
+      "code": "summary_write",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/api.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "你要保存的是列表接口给的摘要，不是完整内容；保存会把提示词、动作参数抹掉，所以被拒绝。",
+        "en": "You're saving the summary returned by a list endpoint, not the full content. Saving it would wipe prompts and action parameters, so it's refused.",
+        "ja": "保存しようとしたのは一覧 API の要約で、完全な内容ではありません。保存するとプロンプトやアクションのパラメーターが消えるため、拒否されました。"
+      },
+      "action": {
+        "zh": "先按 id 读取完整内容，改完再保存。",
+        "en": "Fetch the full item by id, edit it, then save.",
+        "ja": "id で完全な内容を読み込み、編集してから保存してください。"
+      },
+      "foundIn": [
+        "server/api.ts"
+      ]
+    },
+    {
+      "code": "table_not_found",
+      "kind": "api",
+      "status": 404,
+      "source": [
+        "server/engine/apps/tables-capability.ts"
+      ],
+      "troubleshoot": "troubleshoot/apps-skills",
+      "meaning": {
+        "zh": "应用没有声明这张数据表。details.table 是表名。",
+        "en": "The app hasn't declared this data table. details.table is the table name.",
+        "ja": "アプリがこのデータテーブルを宣言していません。details.table がテーブル名です。"
+      },
+      "action": {
+        "zh": "先在 kumi-app.json 的 tables 里声明，再重新发布应用。",
+        "en": "Declare it under tables in kumi-app.json, then republish the app.",
+        "ja": "kumi-app.json の tables に宣言してから、アプリを公開し直してください。"
+      },
+      "foundIn": [
+        "server/engine/apps/tables-capability.ts"
+      ]
+    },
+    {
+      "code": "takeover_required",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/automations/service.ts"
+      ],
+      "troubleshoot": "troubleshoot/automations",
+      "meaning": {
+        "zh": "这个自动化要先接管才能恢复：接管后改由你的身份运行。",
+        "en": "You need to take over this automation before resuming it; after taking over it runs as you.",
+        "ja": "このオートメーションは、引き継いでからでないと再開できません。引き継ぐと自分として実行されます。"
+      },
+      "action": {
+        "zh": "先点「接管」，再恢复。",
+        "en": "Click \"Take over\" first, then resume.",
+        "ja": "先に「引き継ぐ」を押してから再開してください。"
+      },
+      "foundIn": [
+        "server/automations/service.ts"
+      ]
+    },
+    {
+      "code": "target_missing",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/grouping.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "分组规则要归到的目标对象还不存在。",
+        "en": "The target object the grouping rule assigns to doesn't exist yet.",
+        "ja": "グループ化ルールの振り分け先のオブジェクトがまだ存在しません。"
+      },
+      "action": {
+        "zh": "先建好这个目标对象，再设规则。",
+        "en": "Create the target object first, then set up the rule.",
+        "ja": "先に振り分け先のオブジェクトを作ってから、ルールを設定してください。"
+      },
+      "foundIn": [
+        "server/ontology/grouping.ts"
+      ]
+    },
+    {
+      "code": "temporarily_unavailable",
+      "kind": "oauth",
+      "status": 503,
+      "source": [
+        "server/oauth-server/http.ts"
+      ],
+      "troubleshoot": "troubleshoot/access",
+      "meaning": {
+        "zh": "这个 Kumi 部署还没开放外部 AI 客户端连接，OAuth 与 MCP 端点暂时不可用。",
+        "en": "This Kumi deployment hasn't opened external AI client connections yet, so the OAuth and MCP endpoints are unavailable.",
+        "ja": "この Kumi の環境では外部 AI クライアントの接続がまだ有効になっていないため、OAuth と MCP のエンドポイントは使えません。"
+      },
+      "action": {
+        "zh": "联系部署 Kumi 的管理员开放外部 AI 客户端连接后再连接。",
+        "en": "Ask the administrator who runs your Kumi deployment to enable external AI client connections, then connect.",
+        "ja": "Kumi を運用している管理者に外部 AI クライアントの接続を有効にしてもらってから、接続してください。"
+      },
+      "foundIn": [
+        "server/oauth-server/http.ts"
+      ]
+    },
+    {
+      "code": "too_large",
+      "kind": "api",
+      "status": 502,
+      "source": [
+        "server/ontology/build/sample.ts",
+        "server/ontology/live.ts"
+      ],
+      "troubleshoot": "troubleshoot/connections",
+      "meaning": {
+        "zh": "平台一次返回的数据太多，超过了 Kumi 能处理的大小。取样时是 502；实时查询结果里也会作为来源的 error.code 出现。",
+        "en": "The platform returned more data in one response than Kumi can handle. Sampling returns 502; it also appears as a source's error.code in live-query results.",
+        "ja": "媒体が 1 回で返したデータが多すぎて、Kumi が扱える大きさを超えました。サンプル取得では 502 で、リアルタイム照会の結果ではソースの error.code として現れます。"
+      },
+      "action": {
+        "zh": "缩短时间范围后再试；一直这样就在会话里让 Kumi 给这个集成动作加上分页（结果的 next 指向要修的动作）。",
+        "en": "Try a shorter period. If it persists, ask Kumi in a conversation to add paging to the integration action (next in the result points to it).",
+        "ja": "期間を短くして再試行してください。続く場合は会話で Kumi に連携アクションへのページング追加を頼みます（結果の next が対象のアクションを指します）。"
+      },
+      "foundIn": [
+        "server/ontology/build/sample.ts",
+        "server/ontology/live.ts"
+      ]
+    },
+    {
+      "code": "too_many_requests",
+      "kind": "oauth",
+      "status": 429,
+      "source": [
+        "server/oauth-server/token.ts"
+      ],
+      "troubleshoot": "troubleshoot/access",
+      "meaning": {
+        "zh": "令牌或撤销端点的请求太频繁。响应带 Retry-After 60。",
+        "en": "Too many requests to the token or revoke endpoint. The response includes Retry-After 60.",
+        "ja": "トークンまたは取り消しのエンドポイントへのリクエストが多すぎます。応答に Retry-After 60 があります。"
+      },
+      "action": {
+        "zh": "按 Retry-After 等待后再请求；缓存访问令牌，到期前不要反复刷新。",
+        "en": "Wait for the Retry-After period before retrying. Cache access tokens and don't refresh repeatedly before they expire.",
+        "ja": "Retry-After の時間だけ待ってから再リクエストしてください。アクセストークンはキャッシュし、期限前に何度も更新しないでください。"
+      },
+      "foundIn": [
+        "server/oauth-server/token.ts"
+      ]
+    },
+    {
+      "code": "unavailable",
+      "kind": "api",
+      "status": null,
+      "source": [
+        "server/ontology/rules.ts",
+        "shared/ontology/rules.ts"
+      ],
+      "troubleshoot": "troubleshoot/automations",
+      "meaning": {
+        "zh": "暂停原因：自动规则用到的分群或指标被删了，或暂不可算。出现在自动规则的 pausedReason.code 里，message 写了具体原因。",
+        "en": "Pause reason — a segment or metric the automated rule uses was deleted or can't be calculated yet. Appears in the rule's pausedReason.code; message gives the details.",
+        "ja": "一時停止の理由。自動ルールが使うセグメントや指標が削除されたか、まだ計算できません。自動ルールの pausedReason.code に現れ、message に詳細があります。"
+      },
+      "action": {
+        "zh": "修好或换掉那个分群 / 指标，再恢复规则。",
+        "en": "Fix or replace the segment or metric, then resume the rule.",
+        "ja": "そのセグメントや指標を直すか置き換えてから、ルールを再開してください。"
+      },
+      "foundIn": [
+        "server/ontology/rules.ts"
+      ]
+    },
+    {
+      "code": "unique_violation",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/engine/tables/store.ts",
+        "server/ontology/objects.ts",
+        "server/engine/tools.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "已经有相同主键或唯一列取值的行 / 对象。details.columns（数据表）或 details.properties（本体对象）是冲突的列。",
+        "en": "A row or object with the same primary key or unique values already exists. details.columns (tables) or details.properties (ontology objects) names the clashing fields.",
+        "ja": "同じ主キーや一意の値を持つ行・オブジェクトがすでにあります。重複した項目は details.columns（データテーブル）または details.properties（オントロジーのオブジェクト）にあります。"
+      },
+      "action": {
+        "zh": "不要用同样的值重试：先按这些列查出已有的那一行，再决定是修改它还是放弃。",
+        "en": "Don't retry with the same values. Look up the existing row by those fields, then decide whether to update it or drop the write.",
+        "ja": "同じ値で再試行しないでください。その項目で既存の行を探し、更新するか取りやめるかを決めます。"
+      },
+      "foundIn": [
+        "server/engine/tables/store.ts",
+        "server/engine/tools.ts",
+        "server/ontology/objects.ts"
+      ]
+    },
+    {
+      "code": "unknown_action",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/rules.ts",
+        "server/ontology/tools.ts"
+      ],
+      "troubleshoot": "troubleshoot/automations",
+      "meaning": {
+        "zh": "本体里没有这个动作。error 里列出可以用的动作（规则接口还在 details.actions 里给出名字）。",
+        "en": "The ontology has no such action. The error lists the available ones (the rule endpoint also returns their names in details.actions).",
+        "ja": "オントロジーにそのアクションはありません。使えるアクションは error にあります（ルールの API は details.actions にも名前を返します）。"
+      },
+      "action": {
+        "zh": "改用列出的动作名。",
+        "en": "Use one of the listed action names.",
+        "ja": "一覧にあるアクション名を使ってください。"
+      },
+      "foundIn": [
+        "server/ontology/rules.ts",
+        "server/ontology/tools.ts"
+      ]
+    },
+    {
+      "code": "unknown_column",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/engine/tables/query.ts",
+        "server/engine/tables/schema.ts",
+        "shared/ontology/build/column-map.ts"
+      ],
+      "troubleshoot": "troubleshoot/apps-skills",
+      "meaning": {
+        "zh": "应用数据表里没有这一列（details.column）。导入文件时，它也会出现在映射问题列表（details.problems[].code），表示文件里没有这一列。",
+        "en": "The app data table has no such column (details.column). When importing a file, it also appears in the mapping problems (details.problems[].code), meaning the file lacks that column.",
+        "ja": "アプリのデータテーブルにその列がありません（details.column）。ファイルの取り込みでは対応付けの問題一覧（details.problems[].code）にも現れ、ファイルにその列がないことを表します。"
+      },
+      "action": {
+        "zh": "改用 kumi-app.json 里声明过的列名；要新列就先在 tables 里声明并重新发布。导入时检查列名拼写。",
+        "en": "Use a column declared in kumi-app.json; for a new column, declare it under tables and republish. When importing, check the column name.",
+        "ja": "kumi-app.json で宣言した列名を使ってください。新しい列は tables に宣言して公開し直します。取り込みでは列名のつづりを確認してください。"
+      },
+      "foundIn": [
+        "server/engine/tables/query.ts",
+        "server/engine/tables/schema.ts",
+        "shared/ontology/build/column-map.ts"
+      ]
+    },
+    {
+      "code": "unknown_link",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/links.ts",
+        "server/ontology/traverse.ts",
+        "server/ontology/tools.ts"
+      ],
+      "troubleshoot": "troubleshoot/answers",
+      "meaning": {
+        "zh": "本体里没有这条关系。",
+        "en": "The ontology has no such relationship.",
+        "ja": "オントロジーにそのリレーションシップはありません。"
+      },
+      "action": {
+        "zh": "先看本体里的关系列表，用正确的名字。",
+        "en": "Check the ontology's relationships and use the correct name.",
+        "ja": "オントロジーのリレーションシップ一覧を確認し、正しい名前を使ってください。"
+      },
+      "foundIn": [
+        "server/ontology/links.ts",
+        "server/ontology/tools.ts",
+        "server/ontology/traverse.ts"
+      ]
+    },
+    {
+      "code": "unknown_metric",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/metrics.ts"
+      ],
+      "troubleshoot": "troubleshoot/answers",
+      "meaning": {
+        "zh": "本体里没有这个指标。details.available 列出可用的指标。",
+        "en": "The ontology has no such metric. details.available lists the available ones.",
+        "ja": "オントロジーにその指標はありません。使える指標は details.available にあります。"
+      },
+      "action": {
+        "zh": "改用 details.available 里的指标名。",
+        "en": "Use a metric name from details.available.",
+        "ja": "details.available にある指標名を使ってください。"
+      },
+      "foundIn": [
+        "server/ontology/metrics.ts"
+      ]
+    },
+    {
+      "code": "unknown_ontology",
+      "kind": "api",
+      "status": null,
+      "source": [
+        "server/mcp-server/ontology.ts",
+        "server/mcp-server/tools/write.ts",
+        "server/ontology/kumi-scope.ts"
+      ],
+      "troubleshoot": "troubleshoot/answers",
+      "meaning": {
+        "zh": "没有你指定的本体。在 MCP 里以工具错误返回，文字里列出可以用的本体。",
+        "en": "There's no ontology with the name you gave. MCP returns it as a tool error listing the available ontologies.",
+        "ja": "指定したオントロジーはありません。MCP ではツールエラーとして返り、使えるオントロジーが一覧されます。"
+      },
+      "action": {
+        "zh": "先用 kumi_describe_ontology 看目录，ontology 参数写目录里的标识。",
+        "en": "Call kumi_describe_ontology to see the catalog and pass a slug from it in the ontology parameter.",
+        "ja": "kumi_describe_ontology でカタログを確認し、ontology パラメーターにその識別子を指定してください。"
+      },
+      "foundIn": [
+        "server/mcp-server/ontology.ts",
+        "server/mcp-server/tools/write.ts",
+        "server/ontology/kumi-scope.ts"
+      ]
+    },
+    {
+      "code": "unknown_prop",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/grouping.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "分组规则要匹配的属性在类型里不存在。",
+        "en": "The property the grouping rule matches on doesn't exist on the type.",
+        "ja": "グループ化ルールが一致させる属性が、そのタイプにありません。"
+      },
+      "action": {
+        "zh": "改用这个类型现有的属性。",
+        "en": "Use an existing property of the type.",
+        "ja": "そのタイプにある属性を使ってください。"
+      },
+      "foundIn": [
+        "server/ontology/grouping.ts"
+      ]
+    },
+    {
+      "code": "unknown_property",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/normalize.ts",
+        "server/ontology/live.ts",
+        "shared/ontology/build/column-map.ts"
+      ],
+      "troubleshoot": "troubleshoot/answers",
+      "meaning": {
+        "zh": "类型没有这个属性（写入或筛选时）。error 里列出可用的属性；details.property 是写错的名字。导入时也会出现在映射问题列表（details.problems[].code）里。",
+        "en": "The type has no such property (when writing or filtering). The error lists the available properties and details.property is the wrong name. It also appears in import mapping problems (details.problems[].code).",
+        "ja": "タイプにその属性がありません（書き込み・絞り込み時）。使える属性は error に、誤った名前は details.property にあります。取り込みの対応付けの問題一覧（details.problems[].code）にも現れます。"
+      },
+      "action": {
+        "zh": "改用列出的属性名。",
+        "en": "Use one of the listed property names.",
+        "ja": "一覧にある属性名を使ってください。"
+      },
+      "foundIn": [
+        "server/ontology/live.ts",
+        "server/ontology/normalize.ts",
+        "shared/ontology/build/column-map.ts"
+      ]
+    },
+    {
+      "code": "unknown_recipient",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/automations/service.ts"
+      ],
+      "troubleshoot": "troubleshoot/automations",
+      "meaning": {
+        "zh": "自动化的收件人里有工作空间里找不到的人。error 里列出了可以发给谁。",
+        "en": "Some automation recipients aren't in the workspace. The error lists who you can send to.",
+        "ja": "オートメーションの宛先に、ワークスペースにいない人が含まれています。送れる相手は error にあります。"
+      },
+      "action": {
+        "zh": "改成 error 里列出的成员。",
+        "en": "Use members listed in the error.",
+        "ja": "error にあるメンバーを宛先にしてください。"
+      },
+      "foundIn": [
+        "server/automations/service.ts"
+      ]
+    },
+    {
+      "code": "unknown_scenario",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/objects.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "没有你指定的场景。",
+        "en": "The scenario you specified doesn't exist.",
+        "ja": "指定したシナリオはありません。"
+      },
+      "action": {
+        "zh": "改用存在的场景本体标识，或不指定场景。",
+        "en": "Use an existing scenario ontology's slug, or omit the scenario.",
+        "ja": "存在するシナリオ別オントロジーの識別子を使うか、シナリオの指定を省いてください。"
+      },
+      "foundIn": [
+        "server/ontology/objects.ts"
+      ]
+    },
+    {
+      "code": "unknown_segment",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/segments.ts"
+      ],
+      "troubleshoot": "troubleshoot/answers",
+      "meaning": {
+        "zh": "本体里没有这个分群。details.available 列出可用的分群。",
+        "en": "The ontology has no such segment. details.available lists the available ones.",
+        "ja": "オントロジーにそのセグメントはありません。使えるセグメントは details.available にあります。"
+      },
+      "action": {
+        "zh": "改用 details.available 里的分群名。",
+        "en": "Use a segment name from details.available.",
+        "ja": "details.available にあるセグメント名を使ってください。"
+      },
+      "foundIn": [
+        "server/ontology/segments.ts"
+      ]
+    },
+    {
+      "code": "unknown_type",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/objects.ts",
+        "server/ontology/live.ts",
+        "server/ontology/tools.ts",
+        "server/ontology/traverse.ts",
+        "server/ontology/resolve.ts",
+        "server/ontology/rules.ts",
+        "server/ontology/owners.ts"
+      ],
+      "troubleshoot": "troubleshoot/answers",
+      "meaning": {
+        "zh": "本体里没有这个对象类型，或它不在你指定的本体里。",
+        "en": "The ontology has no such object type, or it isn't in the ontology you specified.",
+        "ja": "オントロジーにそのオブジェクトタイプがないか、指定したオントロジーに含まれていません。"
+      },
+      "action": {
+        "zh": "先看本体里的类型列表，用正确的名字（error 里可能已列出可用类型）。",
+        "en": "Check the ontology's types and use the correct name (the error may list them).",
+        "ja": "オントロジーのタイプ一覧を確認し、正しい名前を使ってください（error に一覧がある場合があります）。"
+      },
+      "foundIn": [
+        "server/ontology/live.ts",
+        "server/ontology/objects.ts",
+        "server/ontology/owners.ts",
+        "server/ontology/resolve.ts",
+        "server/ontology/rules.ts",
+        "server/ontology/tools.ts",
+        "server/ontology/traverse.ts"
+      ]
+    },
+    {
+      "code": "unpublished",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/drift.ts",
+        "server/ontology/grouping.ts",
+        "server/ontology/rules.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "本体还没发布，不能检查变化、按分组规则归类或建自动规则。",
+        "en": "The ontology isn't published yet, so you can't run change checks, apply grouping rules or create automated rules.",
+        "ja": "オントロジーがまだ公開されていないため、変化チェック、グループ化ルールでの振り分け、自動ルールの作成はできません。"
+      },
+      "action": {
+        "zh": "先发布本体。",
+        "en": "Publish the ontology first.",
+        "ja": "先にオントロジーを公開してください。"
+      },
+      "foundIn": [
+        "server/ontology/drift.ts",
+        "server/ontology/grouping.ts",
+        "server/ontology/rules.ts"
+      ]
+    },
+    {
+      "code": "unreachable",
+      "kind": "api",
+      "status": null,
+      "source": [
+        "server/ontology/live.ts",
+        "server/ontology/drift.ts"
+      ],
+      "troubleshoot": "troubleshoot/connections",
+      "meaning": {
+        "zh": "这次连不上平台（超时或网关错误）。出现在实时查询、检查变化结果里某个来源的 error.code。",
+        "en": "Kumi couldn't reach the platform this time (timeout or gateway error). Appears as a source's error.code in live-query and change-check results.",
+        "ja": "今回は媒体につながりませんでした（タイムアウトやゲートウェイのエラー）。リアルタイム照会や変化チェックの結果で、ソースの error.code として現れます。"
+      },
+      "action": {
+        "zh": "稍后再试。",
+        "en": "Try again later.",
+        "ja": "時間をおいて再試行してください。"
+      },
+      "foundIn": [
+        "server/ontology/drift.ts",
+        "server/ontology/live.ts"
+      ]
+    },
+    {
+      "code": "unreadable",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/ontology/build/read-table.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "表格文件读不出来：可能损坏，或内容和扩展名不符。",
+        "en": "The spreadsheet can't be read — it may be corrupted, or its content doesn't match its extension.",
+        "ja": "表のファイルを読み込めません。破損しているか、中身が拡張子と合っていない可能性があります。"
+      },
+      "action": {
+        "zh": "另存为标准的 .xlsx 或 .csv 再上传。",
+        "en": "Save it as a standard .xlsx or .csv and upload again.",
+        "ja": "標準的な .xlsx か .csv で保存し直してアップロードしてください。"
+      },
+      "foundIn": [
+        "server/ontology/build/read-table.ts"
+      ]
+    },
+    {
+      "code": "unsupported_grant_type",
+      "kind": "oauth",
+      "status": 400,
+      "source": [
+        "server/oauth-server/token.ts"
+      ],
+      "troubleshoot": "troubleshoot/access",
+      "meaning": {
+        "zh": "令牌端点只支持 authorization_code 和 refresh_token 两种 grant_type。",
+        "en": "The token endpoint supports only the authorization_code and refresh_token grant types.",
+        "ja": "トークンのエンドポイントが対応する grant_type は authorization_code と refresh_token だけです。"
+      },
+      "action": {
+        "zh": "用授权码流程（带 PKCE）拿令牌，之后用 refresh_token 续期。",
+        "en": "Use the authorization code flow with PKCE, then renew with refresh_token.",
+        "ja": "PKCE 付きの認可コードフローでトークンを取得し、その後は refresh_token で更新してください。"
+      },
+      "foundIn": [
+        "server/oauth-server/token.ts"
+      ]
+    },
+    {
+      "code": "use_ontology_api",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/store.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "本体不能通过通用资源接口修改；草稿、发布、回滚有专门的本体接口。",
+        "en": "Ontologies can't be changed through the generic resource API; drafts, publishing and rollback have dedicated ontology endpoints.",
+        "ja": "オントロジーは汎用のリソース API では変更できません。下書き・公開・ロールバックには専用のオントロジー API があります。"
+      },
+      "action": {
+        "zh": "改用 /api/ontology 下的接口，或在本体页面里编辑和发布。",
+        "en": "Use the endpoints under /api/ontology, or edit and publish on the ontology page.",
+        "ja": "/api/ontology 配下の API を使うか、オントロジーのページで編集・公開してください。"
+      },
+      "foundIn": [
+        "server/store.ts"
+      ]
+    },
+    {
+      "code": "use_publish",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/api.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "新建的 Agent 是草稿，不能在创建时直接设为已发布。",
+        "en": "A new Agent starts as a draft and can't be created as published.",
+        "ja": "新しい Agent は下書きとして作られ、作成時に公開済みにはできません。"
+      },
+      "action": {
+        "zh": "先创建，再调用 POST /agents/:id/publish 发布（会做发布前检查）。",
+        "en": "Create it first, then call POST /agents/:id/publish, which runs the pre-publish check.",
+        "ja": "先に作成し、POST /agents/:id/publish で公開してください（公開前チェックが行われます）。"
+      },
+      "foundIn": [
+        "server/api.ts"
+      ]
+    },
+    {
+      "code": "value_too_large",
+      "kind": "api",
+      "status": 413,
+      "source": [
+        "server/ontology/quota.ts"
+      ],
+      "troubleshoot": "troubleshoot/plans-limits",
+      "meaning": {
+        "zh": "一个本体对象的数据超过大小上限。",
+        "en": "An ontology object's data exceeds the size limit.",
+        "ja": "オントロジーのオブジェクト 1 件のデータがサイズの上限を超えています。"
+      },
+      "action": {
+        "zh": "精简对象里的长文本，或把大内容存成文件再引用。",
+        "en": "Trim long text in the object, or store large content as a file and reference it.",
+        "ja": "オブジェクト内の長い文章を減らすか、大きな内容をファイルとして保存して参照してください。"
+      },
+      "foundIn": [
+        "server/ontology/quota.ts"
+      ]
+    },
+    {
+      "code": "viewer",
+      "kind": "api",
+      "status": null,
+      "source": [
+        "server/automations/service.ts",
+        "shared/automations.ts"
+      ],
+      "troubleshoot": "troubleshoot/automations",
+      "meaning": {
+        "zh": "暂停原因：自动化的创建者现在是查看者，不能再运行它。出现在自动化的 pausedReason.code 里。",
+        "en": "Pause reason — the automation's creator is now a Viewer and can't run it. Appears in the automation's pausedReason.code.",
+        "ja": "一時停止の理由。オートメーションの作成者が閲覧者になったため、実行できません。pausedReason.code に現れます。"
+      },
+      "action": {
+        "zh": "工作空间所有者点「接管」改由自己运行，或把创建者的角色改回编辑者 / 成员。",
+        "en": "The workspace owner can click \"Take over\" to run it as themselves, or change the creator's role back to Editor or Member.",
+        "ja": "ワークスペースのオーナーが「引き継ぐ」で自分として実行するか、作成者のロールを編集者 / 一般メンバーに戻してください。"
+      },
+      "foundIn": [
+        "server/automations/service.ts"
+      ]
+    },
+    {
+      "code": "workspace_app_unpublish_failed",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/workspace-delete.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "删除工作空间时，有个应用没能停用，删除没有继续。",
+        "en": "While deleting the workspace, an app couldn't be taken offline, so deletion stopped.",
+        "ja": "ワークスペースの削除中にアプリを停止できなかったため、削除を中断しました。"
+      },
+      "action": {
+        "zh": "稍后再删除工作空间；一直失败请联系我们。",
+        "en": "Try deleting the workspace again later. If it keeps failing, contact us.",
+        "ja": "時間をおいて削除し直してください。続けて失敗する場合はお問い合わせください。"
+      },
+      "foundIn": [
+        "server/workspace-delete.ts"
+      ]
+    },
+    {
+      "code": "workspace_busy",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/workspace-delete.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "工作空间里有会话正在运行或等待确认，或有后台任务在执行，现在不能删除。details.sessions 列出这些会话。",
+        "en": "Conversations are running or waiting for confirmation, or background tasks are running, so the workspace can't be deleted now. details.sessions lists the conversations.",
+        "ja": "実行中・確認待ちの会話や、実行中のバックグラウンド処理があるため、今はワークスペースを削除できません。details.sessions に会話の一覧があります。"
+      },
+      "action": {
+        "zh": "先在这些会话里停止运行；后台任务就过几分钟再删除。",
+        "en": "Stop the runs in those conversations. For background tasks, wait a few minutes and try again.",
+        "ja": "それらの会話で実行を止めてください。バックグラウンド処理の場合は数分おいてから削除します。"
+      },
+      "foundIn": [
+        "server/workspace-delete.ts"
+      ]
+    },
+    {
+      "code": "workspace_name_mismatch",
+      "kind": "api",
+      "status": 400,
+      "source": [
+        "server/workspace-delete.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "删除工作空间时输入的名称和工作空间名称不一致。",
+        "en": "The name you typed to delete the workspace doesn't match the workspace name.",
+        "ja": "ワークスペースの削除で入力した名前が、ワークスペース名と一致しません。"
+      },
+      "action": {
+        "zh": "逐字输入工作空间名称再确认。",
+        "en": "Type the workspace name exactly and confirm again.",
+        "ja": "ワークスペース名を正確に入力して、もう一度確認してください。"
+      },
+      "foundIn": [
+        "server/workspace-delete.ts"
+      ]
+    },
+    {
+      "code": "workspace_subscription_active",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/workspace-delete.ts"
+      ],
+      "troubleshoot": "troubleshoot/plans-limits",
+      "meaning": {
+        "zh": "工作空间还有在线付款的订阅，不能删除。",
+        "en": "The workspace still has an active online subscription, so it can't be deleted.",
+        "ja": "ワークスペースにオンライン決済の有効なサブスクリプションがあるため、削除できません。"
+      },
+      "action": {
+        "zh": "先在「工作空间设置 → 套餐与账单」里取消订阅，再删除工作空间。",
+        "en": "Cancel the subscription in \"Workspace settings → Plans & billing\", then delete the workspace.",
+        "ja": "「ワークスペース設定 → プランと請求」でサブスクリプションを解約してから、ワークスペースを削除してください。"
+      },
+      "foundIn": [
+        "server/workspace-delete.ts"
+      ]
+    },
+    {
+      "code": "write_action_missing",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/ontology/action-integration.ts"
+      ],
+      "troubleshoot": "troubleshoot/confirm-runs",
+      "meaning": {
+        "zh": "集成或 MCP 连接里没有动作要用的写动作 / 工具（还没开放，或已经不在了）。执行时是 409；动作预检的 errors[].code 里也会出现。",
+        "en": "The integration or MCP connection lacks the write action or tool the action needs — not offered yet, or removed. Running it returns 409; it also appears in errors[].code of the action pre-check.",
+        "ja": "連携や MCP 接続に、アクションが使う書き込みアクション / ツールがありません（未提供、または削除済み）。実行時は 409 で、アクションの事前チェックの errors[].code にも現れます。"
+      },
+      "action": {
+        "zh": "在会话里让 Kumi 补上写动作；MCP 连接在平台开放能力后点「连接测试」刷新工具，再重新发起。",
+        "en": "Ask Kumi in a conversation to add the write action. For an MCP connection, click \"Test connection\" once the platform offers it, then submit again.",
+        "ja": "会話で Kumi に書き込みアクションの追加を頼んでください。MCP 接続は、媒体がその機能を提供したあと「接続テスト」でツールを更新し、もう一度実行します。"
+      },
+      "foundIn": [
+        "server/ontology/action-integration.ts"
+      ]
+    },
+    {
+      "code": "write_scope_missing",
+      "kind": "api",
+      "status": 403,
+      "source": [
+        "server/ontology/action-integration.ts"
+      ],
+      "troubleshoot": "troubleshoot/connections",
+      "meaning": {
+        "zh": "平台拒绝了这次修改（HTTP 401 / 403）：授权过期，或连接时没开写权限、账号没有改广告的权限。执行时是 403；动作预检里也会作为 errors[] 或 warnings[] 的 code 出现。",
+        "en": "The platform refused the change (HTTP 401/403) — the authorization expired, write access wasn't turned on when connecting, or the account can't edit ads. Running it returns 403; it also appears as a code in errors[] or warnings[] of the action pre-check.",
+        "ja": "媒体がこの変更を拒否しました（HTTP 401 / 403）。認証の期限切れ、接続時に書き込み権限をオンにしていない、またはアカウントに広告を編集する権限がありません。実行時は 403 で、アクションの事前チェックの errors[] / warnings[] の code にも現れます。"
+      },
+      "action": {
+        "zh": "重新授权这个连接并「开启写权限」（details.next.connectUrl 是连接地址），确认账号有修改权限后再试。",
+        "en": "Reauthorize the connection and \"Turn on write access\" (details.next.connectUrl is the link), make sure the account can make changes, then try again.",
+        "ja": "接続を再認証して「書き込み権限をオンにする」を行い（details.next.connectUrl が接続先）、アカウントに変更権限があることを確かめてから再試行してください。"
+      },
+      "foundIn": [
+        "server/ontology/action-integration.ts"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+---
+// 稳定锚点：标题改了地址也不变（配方、llms.txt 里的「每行一个锚点」用它）。紧跟在标题下面写：
+//   ## 1. 查上周 ROAS 最差的 3 个广告活动
+//   <Anchor id="worst-roas-campaigns" />
+// id 只用小写字母、数字和 -；Markdown 版里输出成 <a id="…"></a>。
+interface Props {
+  id: string;
+}
+const { id } = Astro.props;
+if (!/^[a-z0-9][a-z0-9-]*$/.test(id)) throw new Error(`<Anchor id="${id}">：只能用小写字母、数字和 -`);
+---
+
+<span id={id} class="kumi-anchor"></span>

@@ -1,0 +1,480 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "manifestVersion": {
+      "type": "number",
+      "const": 2
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 60
+    },
+    "description": {
+      "default": "",
+      "type": "string",
+      "maxLength": 300
+    },
+    "icon": {
+      "type": "string",
+      "maxLength": 200,
+      "pattern": "^[^/\\\\][^\\\\]*$"
+    },
+    "entry": {
+      "default": "/",
+      "type": "string",
+      "maxLength": 200,
+      "pattern": "^\\/(?!\\/)[^\\\\]*$"
+    },
+    "agents": {
+      "default": {},
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "description": {
+            "default": "",
+            "type": "string",
+            "maxLength": 200
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "permissions": {
+      "default": [],
+      "maxItems": 50,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "maxLength": 100
+      }
+    },
+    "tools": {
+      "maxItems": 20,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,39}$"
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "parameters": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {}
+          },
+          "effect": {
+            "type": "string",
+            "enum": [
+              "read",
+              "write"
+            ]
+          },
+          "approval": {
+            "type": "boolean"
+          },
+          "ui": {
+            "type": "object",
+            "properties": {
+              "entry": {
+                "type": "string",
+                "maxLength": 200,
+                "pattern": "^\\/(?!\\/)[^\\\\]*$"
+              },
+              "prefersBorder": {
+                "type": "boolean"
+              },
+              "height": {
+                "type": "integer",
+                "minimum": 120,
+                "maximum": 560
+              }
+            },
+            "required": [
+              "entry"
+            ],
+            "additionalProperties": false
+          },
+          "visibility": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "model",
+                "app"
+              ]
+            }
+          },
+          "preview": {
+            "type": "object",
+            "properties": {
+              "component": {
+                "type": "string",
+                "enum": [
+                  "meta_ad",
+                  "google_ad",
+                  "email",
+                  "channel_post",
+                  "diff",
+                  "table"
+                ]
+              },
+              "fields": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "maxLength": 500
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "boolean"
+                    }
+                  ]
+                }
+              },
+              "lookups": {
+                "maxItems": 3,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9_]{0,39}$"
+                    },
+                    "action": {
+                      "type": "string",
+                      "maxLength": 40
+                    },
+                    "input": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 500
+                          },
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "boolean"
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "action"
+                  ]
+                }
+              },
+              "impact": {
+                "maxItems": 4,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "label": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 40
+                    },
+                    "value": {
+                      "type": "string",
+                      "maxLength": 500
+                    },
+                    "format": {
+                      "type": "string",
+                      "enum": [
+                        "count",
+                        "currency",
+                        "percent",
+                        "datetime",
+                        "text"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "label",
+                    "value"
+                  ]
+                }
+              },
+              "editable": {
+                "maxItems": 30,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 500
+                }
+              }
+            },
+            "required": [
+              "component",
+              "fields"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "parameters",
+          "effect"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "network": {
+      "default": [],
+      "maxItems": 20,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9-]+(\\.[a-z0-9-]+)+$"
+      }
+    },
+    "backend": {
+      "default": null,
+      "type": "null"
+    },
+    "tables": {
+      "default": [],
+      "maxItems": 20,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,39}$"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 60
+          },
+          "description": {
+            "default": "",
+            "type": "string",
+            "maxLength": 300
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "user",
+              "shared"
+            ]
+          },
+          "primaryKey": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,39}$"
+          },
+          "rowPolicy": {
+            "default": "anyone",
+            "type": "string",
+            "enum": [
+              "anyone",
+              "creator"
+            ]
+          },
+          "columns": {
+            "minItems": 1,
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_]{0,39}$"
+                },
+                "title": {
+                  "type": "string",
+                  "maxLength": 60
+                },
+                "description": {
+                  "type": "string",
+                  "maxLength": 300
+                },
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "text",
+                    "long_text",
+                    "number",
+                    "currency",
+                    "percentage",
+                    "date",
+                    "datetime",
+                    "boolean",
+                    "single_select",
+                    "multi_select",
+                    "link",
+                    "email",
+                    "user",
+                    "json"
+                  ]
+                },
+                "required": {
+                  "type": "boolean"
+                },
+                "default": {},
+                "options": {
+                  "maxItems": 100,
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "value": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 100
+                          },
+                          "label": {
+                            "type": "string",
+                            "maxLength": 100
+                          },
+                          "color": {
+                            "type": "string",
+                            "maxLength": 20
+                          }
+                        },
+                        "required": [
+                          "value"
+                        ],
+                        "additionalProperties": false
+                      }
+                    ]
+                  }
+                },
+                "index": {
+                  "type": "boolean"
+                },
+                "unique": {
+                  "type": "boolean"
+                },
+                "maxLength": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 10000
+                },
+                "currency": {
+                  "type": "string",
+                  "pattern": "^[A-Z]{3}$"
+                },
+                "renamedFrom": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_]{0,39}$"
+                }
+              },
+              "required": [
+                "name",
+                "type"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "unique": {
+            "maxItems": 10,
+            "type": "array",
+            "items": {}
+          }
+        },
+        "required": [
+          "name",
+          "scope",
+          "columns"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "ontology": {
+      "type": "object",
+      "properties": {
+        "use": {
+          "minItems": 1,
+          "maxItems": 10,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 40
+          }
+        },
+        "actions": {
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 80
+          }
+        },
+        "segments": {
+          "maxItems": 50,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 80
+          }
+        }
+      },
+      "required": [
+        "use"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "manifestVersion",
+    "name"
+  ],
+  "additionalProperties": false,
+  "$id": "https://kumi/agent/app-manifest.schema.json",
+  "title": "Kumi app manifest (kumi-app.json)",
+  "x-kumi-scopes": {
+    "fixed": [
+      "user.read",
+      "data.user",
+      "data.shared",
+      "assets.read",
+      "assets.write"
+    ],
+    "patterns": [
+      "agents.chat:<slot>",
+      "integrations.call:<integration-slug>",
+      "ontology.read:<core|scenario-slug>",
+      "ontology.action:<action-name>"
+    ]
+  }
+}

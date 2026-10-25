@@ -1,0 +1,39 @@
+{
+  "slug": "member-center",
+  "description": "团队自建的会员系统：查会员等级、给会员发优惠券",
+  "baseUrl": "https://members.example.com/api",
+  "auth": { "type": "bearer" },
+  "credentialScope": "workspace",
+  "actions": [
+    {
+      "name": "get_member",
+      "title": "查会员",
+      "description": "Look up a member's tier and points by member ID",
+      "method": "GET",
+      "path": "/members/{member_id}",
+      "input": {
+        "type": "object",
+        "properties": { "member_id": { "type": "string", "description": "Member ID" } },
+        "required": ["member_id"]
+      },
+      "effect": "read"
+    },
+    {
+      "name": "send_coupon",
+      "title": "发优惠券",
+      "description": "Send a coupon to a member",
+      "method": "POST",
+      "path": "/members/{member_id}/coupons",
+      "input": {
+        "type": "object",
+        "properties": {
+          "member_id": { "type": "string", "description": "Member ID" },
+          "amount": { "type": "number", "description": "Coupon amount" }
+        },
+        "required": ["member_id", "amount"]
+      },
+      "effect": "write"
+    }
+  ],
+  "status": "ready"
+}

@@ -1,0 +1,71 @@
+---
+// 资产类型卡（首页「资产一览」、资产概念页）：类型标签（静态 / 动态 / 应用 / 能力）、一句话说明、「说一句就能建」的例句。
+// 用法（放在 Starlight 的 <CardGrid> 里排成网格）：
+//   <AssetCard type="ontology" title="本体与口径" href="/zh/ontology/what-is-ontology/"
+//     desc="业务里有哪些东西、怎么算，并且实时取数。" say="帮我搭一个分析投放的本体" />
+// type：conversation | file | ontology | automation | app | connection | skill | agent | memory | layout | model
+import { assetKindLabel } from "../components-data";
+import { langOf, ui } from "../ui";
+
+interface Props {
+  type: string;
+  title: string;
+  href: string;
+  desc?: string;
+  say?: string;
+}
+const { type, title, href, desc, say } = Astro.props;
+const lang = langOf(Astro.locals.starlightRoute.locale);
+const kind = assetKindLabel(type, lang);
+if (!kind) throw new Error(`<AssetCard type="${type}">：不认识的资产类型`);
+---
+
+<a class="kumi-asset-card not-content" href={href}>
+  <span class="kind" data-kind={type}>{kind}</span>
+  <strong>{title}</strong>
+  {desc && <span class="desc">{desc}</span>}
+  {
+    say && (
+      <span class="say">
+        <span class="say-label">{ui(lang, "saySentence")}</span>「{say}」
+      </span>
+    )
+  }
+</a>
+
+<style>
+  .kumi-asset-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    padding: 1rem 1.1rem;
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: 0.6rem;
+    text-decoration: none;
+    color: var(--sl-color-white);
+    height: 100%;
+  }
+  .kumi-asset-card:hover {
+    border-color: var(--sl-color-accent);
+  }
+  .kind {
+    align-self: flex-start;
+    font-size: var(--sl-text-xs);
+    padding: 0.05rem 0.5rem;
+    border-radius: 999px;
+    background: var(--sl-color-accent-low);
+    color: var(--sl-color-accent-high);
+  }
+  .desc {
+    color: var(--sl-color-gray-2);
+    font-size: var(--sl-text-sm);
+  }
+  .say {
+    font-size: var(--sl-text-sm);
+    color: var(--sl-color-gray-3);
+  }
+  .say-label {
+    margin-inline-end: 0.35rem;
+    font-weight: 600;
+  }
+</style>

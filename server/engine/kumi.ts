@@ -21,6 +21,7 @@ import { hiddenAgentIdsOf } from "../../shared/assistant.ts";
 import { defaultAgent, RUN_LIMITS, type AgentConfig, type AssistantSettings, type KumiPermissions, type Resource } from "../../shared/types.ts";
 import { LOCALES, type Locale } from "../../shared/i18n/index.ts";
 import { startupStep } from "./run-startup.ts";
+import { helpPromptLine } from "./read-help.ts";
 
 /** 产品名即助手名（设计 §8：三语都写 Kumi） */
 export const KUMI_NAME = "Kumi";
@@ -300,9 +301,12 @@ export async function resolveKumiConfig(sender: Context, row: Resource, o: { ens
   }
   const { providerId, model } = await kumiModelChoice(sender.workspaceId, settings, base);
   const note = settings.teamNote.trim().slice(0, ASSISTANT_TEAM_NOTE_MAX);
+  // 配置了帮助中心（KUMI_HELP_URL）时多一句：回答 Kumi 的用法先用 read_help 查（server/engine/read-help.ts）
+  const help = helpPromptLine();
+  const prompt = help ? `${KUMI_PROMPT}\n${help}` : KUMI_PROMPT;
   return {
     ...base,
-    prompt: note ? `${KUMI_PROMPT}\n\n${TEAM_NOTE_HEADING}\n${note}` : KUMI_PROMPT,
+    prompt: note ? `${prompt}\n\n${TEAM_NOTE_HEADING}\n${note}` : prompt,
     providerId,
     model,
     skillIds: skills.map((r) => r.id),

@@ -1,0 +1,12 @@
+{
+  "path": {
+    "resourceId": "agent_d110002"
+  },
+  "query": {},
+  "headers": {
+    "Authorization": "Bearer kumi_xxxxxxxxxxxxxxxxxxxxxxxx"
+  },
+  "body": {
+    "version": 1
+  }
+}

@@ -127,7 +127,9 @@ function infoOf(row: OAuthClientRow): ClientInfo {
 
 // ---------------------------------------------------------------- DCR（RFC 7591）
 
-const registerWindow = new Window(() => 20, 3_600_000);
+/** 动态注册每个 IP 每小时最多几次（帮助站 OAuth 参考取这个值） */
+export const REGISTER_RATE_PER_HOUR = 20;
+const registerWindow = new Window(() => REGISTER_RATE_PER_HOUR, 3_600_000);
 export const _resetRegisterLimitForTests = () => registerWindow.clear();
 
 export type RegistrationResponse = Record<string, unknown>;

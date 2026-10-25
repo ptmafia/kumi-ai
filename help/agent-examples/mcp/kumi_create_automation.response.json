@@ -1,0 +1,32 @@
+{
+  "_meta": {
+    "kumi/untrusted": [
+      "/data"
+    ],
+    "io.modelcontextprotocol/serverInfo": {
+      "name": "kumi",
+      "title": "Kumi",
+      "version": "1.0.0"
+    }
+  },
+  "content": [
+    {
+      "type": "text",
+      "text": "已生成确认请求：请用户在 Kumi 里确认（https://kumi.example.com/confirm/act_example2）。没确认之前什么都没执行，不要说已经做了；之后用 kumi_action_status 查结果。"
+    }
+  ],
+  "structuredContent": {
+    "status": "awaiting_confirmation",
+    "actionId": "act_example2",
+    "confirmUrl": "https://kumi.example.com/confirm/act_example2",
+    "risk": "medium",
+    "data": {
+      "preview": {
+        "title": "新建自动化「周一投放复盘」",
+        "summary": "新建自动化「周一投放复盘」，按时运行：取上周（周一到周日）各平台、各广告活动的花费与 ROAS（平台口径），和前一周对比，列出 ROAS 最差的 3 个活动并给出调整建议。",
+        "risk": "medium"
+      }
+    }
+  },
+  "resultType": "complete"
+}

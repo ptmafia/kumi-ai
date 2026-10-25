@@ -321,7 +321,7 @@ const action = z
   .strict()
   .refine((a) => a.kind !== "open" || !!a.target, { message: "kind=open 要写 target（assetId 或 url）", path: ["target"] });
 
-const cardSpecSchema = z
+export const cardSpecSchema = z
   .object({
     type: z.enum(SHOW_CARD_TYPES),
     title: s(80).min(1),

@@ -1,0 +1,10 @@
+{
+  "automation": "automation_example1",
+  "schedule": {
+    "freq": "weekly",
+    "days": [
+      1
+    ],
+    "time": "09:00"
+  }
+}

@@ -1,0 +1,27 @@
+---
+title: MCP 工具参考
+description: Kumi MCP 的全部对外工具：参数、返回结构、所需权限范围、限流分组与是否要人确认，附请求与返回示例。
+type: reference
+audience: agent
+assets: [ontology, automation]
+capabilities: [O18, R02, R04, X02, X04]
+philosophy: [shared-understanding, proactive, one-gate]
+verified: 2026-10-25
+---
+
+import McpToolTable from "@components/ref/McpToolTable.astro";
+import GeneratedNote from "@components/ref/GeneratedNote.astro";
+
+外部 AI 客户端（Claude Code、Codex CLI、ChatGPT、Cursor 等）接入 Kumi 之后，能调用的就是这一页列出的工具。它们分三组：只读的口径工具（`kumi_describe_ontology`、`kumi_resolve_entity`、`kumi_compute_metric`、`kumi_find_context` 等，按团队已发布的本体取数和计算）；委派工具（`ask_kumi`、`kumi_run_status`、`kumi_cancel_run`，把多步分析整件交给 Kumi）；以及写工具（建自动化与自动规则、记录背景信息、执行本体动作）。例如外部 Agent 想知道「上周 ROAS 最差的 3 个活动」，应该先用 `kumi_resolve_entity` 把名字换成对象，再用 `kumi_compute_metric` 按活动分组排序，而不是自己拿原始数据心算。
+
+什么时候查这一页：写调用代码前确认参数名和取值范围；收到 `needs_choice`、`awaiting_confirmation` 这类状态时看返回结构；判断某个工具需要哪个权限范围（`kumi:read`、`kumi:run`、`kumi:write`）。写工具只会提交确认请求，执行要用户在卡片或 Kumi 里确认——这是「有后果的事都过同一道闸」在外部客户端里的样子。按任务组织的调用顺序见[配方：查数、解释与委派](/zh/dev/recipes/read/)和[配方：盯盘、自动化与写操作确认](/zh/dev/recipes/write/)；概念见 [Kumi MCP 怎么工作](/zh/dev/mcp-concepts/)。下面的表和示例由代码生成，示例来自双十一演示数据（地址、编号已换成占位），返回里的长文字有截断。
+
+怎么读下面的内容：先看总表找到工具，再点进它那一节。每节第一行写着它的标题、所需权限范围、限流分组（取数类工具另有每分钟上限）和是否要人确认；接着是工具说明原文（英文，和外部客户端看到的一字不差）；参数表列出每个参数的类型、是否必填、默认值和取值范围；最后是一对请求与返回示例，可以直接复制来改。
+
+## 全部工具
+
+<McpToolTable />
+
+## 这份参考从代码生成
+
+<GeneratedNote files="mcp.json" />

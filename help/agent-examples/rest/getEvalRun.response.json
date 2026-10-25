@@ -1,0 +1,106 @@
+{
+  "id": "evrun_d110002",
+  "workspaceId": "ws_kumi_demo",
+  "kind": "records",
+  "agentId": "agent_d110001",
+  "setId": null,
+  "day": null,
+  "config": {
+    "metrics": [
+      {
+        "id": "answer_relevancy",
+        "key": "answer_relevancy",
+        "threshold": 0.5
+      },
+      {
+        "id": "task_completion",
+        "key": "task_completion",
+        "threshold": 0.5
+      }
+    ],
+    "judge": {
+      "providerId": "provider_d110001",
+      "model": "deepseek-chat"
+    },
+    "filter": {}
+  },
+  "status": "completed",
+  "total": 1,
+  "done": 1,
+  "passed": 1,
+  "failed": 0,
+  "summary": {
+    "passRate": 1,
+    "metrics": {
+      "answer_relevancy": {
+        "name": "answer_relevancy",
+        "key": "answer_relevancy",
+        "avg": 1,
+        "passRate": 1,
+        "n": 1
+      },
+      "task_completion": {
+        "name": "task_completion",
+        "key": "task_completion",
+        "avg": 1,
+        "passRate": 1,
+        "n": 1
+      }
+    },
+    "errors": 0
+  },
+  "createdBy": "usr_li_na",
+  "createdAt": 1793755800660,
+  "finishedAt": 1793755801058,
+  "error": null,
+  "targetVersion": null,
+  "agentName": "双十一投放复盘",
+  "previous": null,
+  "comparison": null,
+  "results": [
+    {
+      "id": "evr_d110003",
+      "status": "done",
+      "caseId": null,
+      "sourceRunId": "run_d110001",
+      "sessionId": "session_d110001",
+      "input": "银灰跑鞋上周 ROAS 怎么样？",
+      "actualOutput": "银灰跑鞋上周 ROAS 3.2，预热期花费 ¥5,600。",
+      "expectedOutput": "",
+      "toolsCalled": [],
+      "ui": {
+        "signals": [],
+        "cards": 0,
+        "verified": 0,
+        "degraded": 0
+      },
+      "scores": [
+        {
+          "id": "answer_relevancy",
+          "key": "answer_relevancy",
+          "name": "answer_relevancy",
+          "threshold": 0.5,
+          "score": 1,
+          "success": true,
+          "reason": "yes"
+        },
+        {
+          "id": "task_completion",
+          "key": "task_completion",
+          "name": "task_completion",
+          "threshold": 0.5,
+          "score": 1,
+          "success": true,
+          "reason": ""
+        }
+      ],
+      "passed": true,
+      "error": null,
+      "createdAt": 1793755800660,
+      "finishedAt": 1793755801058,
+      "hidden": false,
+      "inputHidden": false
+    }
+  ],
+  "asOf": 1793755801068
+}

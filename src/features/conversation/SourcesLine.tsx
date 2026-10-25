@@ -6,7 +6,7 @@
  * - 没有用到任何来源时整行不显示。出处来自 sources_used 事件（server/engine/sources.ts）与会话详情的 runs[].sources。
  */
 import { useId, useState } from "react";
-import { Brain, ChevronDown, ChevronUp, FileText, Network, type LucideIcon } from "lucide-react";
+import { BookOpen, Brain, ChevronDown, ChevronUp, FileText, Network, type LucideIcon } from "lucide-react";
 import { go } from "@/app/useRoute";
 import { cn } from "@/lib/utils";
 import { joinList, locale, t } from "@/lib/i18n";
@@ -14,8 +14,8 @@ import { coreDisplayName } from "../../../shared/ontology/core-titles.ts";
 import { msg } from "../../../shared/i18n/index.ts";
 import { sourceChips, type SourceChip, type SourceKind, type SourceRef } from "../../../shared/sources";
 
-const ICON: Record<SourceKind, LucideIcon> = { ontology: Network, asset: FileText, memory: Brain };
-const KIND_LABEL: Record<SourceKind, string> = { ontology: msg("sources::本体"), asset: msg("sources::资产"), memory: msg("sources::记忆") };
+const ICON: Record<SourceKind, LucideIcon> = { ontology: Network, asset: FileText, memory: Brain, help: BookOpen };
+const KIND_LABEL: Record<SourceKind, string> = { ontology: msg("sources::本体"), asset: msg("sources::资产"), memory: msg("sources::记忆"), help: msg("sources::帮助中心") };
 
 /** 一个标签的文字：「本体·DTC 投放」；折叠的：「本体·3 个」 */
 export function chipLabel(c: SourceChip): string {
@@ -50,10 +50,19 @@ export function sourceDetail(s: SourceRef): string[] {
     const kind = s.assetKind && ASSET_KIND[s.assetKind] ? t(ASSET_KIND[s.assetKind]) : undefined;
     return kind ? [how, kind] : [how];
   }
+  if (s.kind === "help") return [t("引用了帮助中心的原文"), t("Kumi 的公开使用说明")];
   return [d.includes("search") ? t("按你的问题检索到的记忆") : t("关于你的记忆，每次对话都会带上"), t("从你的会话里记下，只对你生效")];
 }
 
+/** 帮助中心页面的地址：只认 http(s)（出处来自事件数据，不信任别的协议） */
+export const helpUrlOf = (s: SourceRef): string | null => (s.kind === "help" && typeof s.url === "string" && /^https?:\/\//i.test(s.url) ? s.url : null);
+
 function openSource(s: SourceRef) {
+  if (s.kind === "help") {
+    const url = helpUrlOf(s);
+    if (url) window.open(url, "_blank", "noopener,noreferrer");
+    return;
+  }
   if (s.kind === "ontology") return go(s.layer === "core" ? { name: "ontologyCore" } : { name: "ontologyScene", id: s.id });
   if (s.kind === "asset") return go({ name: "asset", assetId: s.id });
   return go({ name: "settings", tab: "personalization" });
@@ -86,7 +95,7 @@ export function SourcesPanel({ sources, onOpen = openSource }: { sources: Source
               ))}
             </div>
             {/* 会话主人的个人记忆（别人看时服务端已遮住，id 以 private: 开头）：没有可打开的 */}
-            {!(s.kind === "memory" && s.id.startsWith("private:")) && (
+            {!(s.kind === "memory" && s.id.startsWith("private:")) && !(s.kind === "help" && !helpUrlOf(s)) && (
               <button type="button" className="relative hit-area shrink-0 rounded-xs px-1.5 py-0.5 text-caption text-ink-2 outline-none hover:bg-hover hover:text-ink focus-visible:shadow-focus" onClick={() => onOpen(s)}>
                 {s.kind === "memory" ? t("管理") : t("打开")}
               </button>

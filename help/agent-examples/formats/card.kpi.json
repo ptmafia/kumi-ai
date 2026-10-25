@@ -1,0 +1,12 @@
+{
+  "type": "kpi",
+  "title": "双十一第一周投放",
+  "subtitle": "11/4–11/10 · 对比前 7 天 · CNY",
+  "data": {
+    "items": [
+      { "label": "花费", "value": { "$ref": "s1#/totals/spend" }, "unit": "currency:CNY", "compare": { "value": { "$ref": "s1#/previous/spend" }, "label": "前 7 天" }, "goodWhen": "down" },
+      { "label": "转化", "value": { "$ref": "s1#/totals/conversions" }, "compare": { "value": { "$ref": "s1#/previous/conversions" }, "label": "前 7 天" }, "goodWhen": "up" },
+      { "label": "ROAS", "value": { "$calc": { "op": "ratio", "args": [{ "$ref": "s1#/totals/revenue" }, { "$ref": "s1#/totals/spend" }] } } }
+    ]
+  }
+}

@@ -1,0 +1,23 @@
+---
+title: REST API 参考
+description: 用 API Key 调用 Kumi 的对外 REST 接口（OpenAPI 3.1）：运行、事件流、确认、会话、资产与评估。
+type: reference
+audience: agent
+capabilities: [T01, T09, X07]
+verified: 2026-10-25
+---
+
+import RestRef from "@components/ref/RestRef.astro";
+import GeneratedNote from "@components/ref/GeneratedNote.astro";
+
+这一页是 Kumi 对外 REST 接口的完整参考：用 API Key（`Authorization: Bearer kumi_…`）发起 Agent 运行并流式读取事件、断线续读、处理等待确认的步骤、管理会话与资产、把评估接进你的 CI。每个操作都写了需要的最低角色和 API Key 的 Agent 范围、请求参数、各状态码的含义，并附一对请求与返回示例。错误一律是同一种结构：`{ error, code?, details?, requestId? }`，`code` 的含义见[错误码](/zh/dev/ref/errors/)。
+
+什么时候查这一页：写集成代码时核对路径和字段；用 `Idempotency-Key` 做安全重试时确认 `reused: true` 的返回；运行停在 `awaiting_approval` 时找到确认接口。API Key 的权限上限是编辑者，所以需要「可管理」权限的操作（例如删除会话或资产）和只能登录后做的事（例如回答 Kumi 的提问卡）不在这份接口里。这份 OpenAPI 是手写的，但有契约测试逐个操作对照真实服务：路由或字段变了测试就会失败。上手步骤见[用 API Key 调用 Kumi](/zh/dev/api-guide/)，常见任务见[配方：REST API 与扩展 Kumi](/zh/dev/recipes/build/)；Key 每分钟的请求上限见[限额与配额](/zh/dev/ref/limits/)。
+
+怎么读下面的内容：总表按接口列出方法、路径和一句话说明，点路径跳到那个操作的一节。每节先写这个操作做什么、需要什么角色与 Key 范围，然后依次是路径与查询参数表、请求体字段表、各状态码的含义，最后是一对请求与返回示例。示例里的编号和时间已换成占位，结构与真实返回一致。
+
+<RestRef />
+
+## 这份参考从代码生成
+
+<GeneratedNote files="openapi.json" />

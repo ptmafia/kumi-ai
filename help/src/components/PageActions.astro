@@ -1,6 +1,9 @@
 ---
-// 文末一行：问 Kumi（带着这篇的标题）· 编辑此页 · 报告问题（配置了反馈地址才有）· Markdown 版（每页的 Markdown 原文，给 Agent 与「复制给 Kumi」用）。
+// 文末：「相关理念」（frontmatter 的 philosophy，链回理念页）；再一行操作：问 Kumi（带着这篇的标题）· 复制给 AI（整页 Markdown 原文 + 出处）·
+// 编辑此页 · 报告问题（配置了反馈地址才有）· Markdown 版（每页的 Markdown 原文，给 Agent 用）。
 import Default from "@astrojs/starlight/components/EditLink.astro";
+import { getEntry } from "astro:content";
+import CopyForAI from "./CopyForAI.astro";
 import { askHref } from "../ask.mjs";
 import { HELP_FEEDBACK_URL, KUMI_APP_URL } from "../config.mjs";
 import { langOf, ui } from "../ui";
@@ -12,6 +15,17 @@ const lang = langOf(route.locale);
 const article = route.entry.id !== "404" && route.entry.id.includes("/");
 const mdHref = article ? `/${route.entry.id}.md` : null;
 const ask = article ? askHref(KUMI_APP_URL, ui(lang, "askAboutPage", { title: route.entry.data.title })) : null;
+// 相关理念：当前语言的理念页标题，没有就用中文。正文里已经链过的理念页不再重复列（作者手写了「相关理念」时不会显示两遍）；本页自己不列
+const body = route.entry.body ?? "";
+const self = route.entry.id.replace(/^(zh|en|ja)\//, "");
+const philosophy = await Promise.all(
+  ((route.entry.data.philosophy ?? []) as string[])
+    .filter((p) => `philosophy/${p}` !== self && !body.includes(`/philosophy/${p}/`) && !body.includes(`/philosophy/${p})`))
+    .map(async (p) => {
+    const d = (await getEntry("docs", `${lang}/philosophy/${p}`)) ?? (await getEntry("docs", `zh/philosophy/${p}`));
+    return { href: `/${lang}/philosophy/${p}/`, title: d?.data.title ?? p };
+  }),
+);
 const pageUrl = new URL(Astro.url.pathname, Astro.site ?? Astro.url).href;
 // 反馈地址：没配置就不显示「报告问题」；是 GitHub 时预填标题与本页地址
 let feedback: URL | null = null;
@@ -26,6 +40,21 @@ if (feedback && (feedback.hostname === "github.com" || feedback.hostname.endsWit
 }
 ---
 
+{
+  philosophy.length > 0 && (
+    <nav class="related-philosophy" aria-label={ui(lang, "relatedPhilosophy")}>
+      <h2>{ui(lang, "relatedPhilosophy")}</h2>
+      <ul>
+        {philosophy.map((p) => (
+          <li>
+            <a href={p.href}>{p.title}</a>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  )
+}
+
 <div class="page-actions">
   {
     ask && (
@@ -35,6 +64,7 @@ if (feedback && (feedback.hostname === "github.com" || feedback.hostname.endsWit
       </a>
     )
   }
+  {article && <CopyForAI />}
   <Default />
   {
     feedback && (
@@ -55,6 +85,20 @@ if (feedback && (feedback.hostname === "github.com" || feedback.hostname.endsWit
 </div>
 
 <style>
+  .related-philosophy {
+    margin-bottom: 1.5rem;
+    padding: 1rem 1.25rem;
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: 0.5rem;
+  }
+  .related-philosophy h2 {
+    margin: 0 0 0.5rem;
+    font-size: var(--sl-text-base);
+  }
+  .related-philosophy ul {
+    margin: 0;
+    padding-inline-start: 1.25rem;
+  }
   .page-actions {
     display: flex;
     flex-wrap: wrap;

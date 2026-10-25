@@ -1,5 +1,6 @@
 // Kumi 帮助站（Astro Starlight）。独立构建：只依赖 help/ 里的 package.json，不读主项目代码。
 // 部署地址与外链都由环境变量决定，见 README.md「配置」。
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "astro/config";
 import starlight from "@astrojs/starlight";
 import starlightSidebarTopics from "starlight-sidebar-topics";
@@ -18,6 +19,8 @@ export default defineConfig({
   site: HELP_SITE_URL,
   trailingSlash: "always",
   redirects,
+  // 文章里引用组件：import Example from "@components/Example.astro"（不用数 ../ 的层数）
+  vite: { resolve: { alias: { "@components": fileURLToPath(new URL("./src/components", import.meta.url)) } } },
   integrations: [
     starlight({
       title: { "zh-CN": "Kumi 帮助中心", en: "Kumi Help Center", ja: "Kumi ヘルプセンター" },

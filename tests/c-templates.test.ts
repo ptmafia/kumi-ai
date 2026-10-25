@@ -61,14 +61,18 @@ test("手改过的不算模板：加写动作、加固定请求头、少了密�
   assert.equal(isStandardTemplateSave({ ...g, secretHeaders: [] }), false);
   const oauth = (g.auth as { oauth: Record<string, unknown> }).oauth;
   assert.equal(isStandardTemplateSave({ ...g, auth: { type: "oauth2", oauth: { ...oauth, scopes: ["https://www.googleapis.com/auth/adwords", "openid"] } } }), false);
-  // Client ID 可以不同（所有者登记的值）
-  assert.equal(isStandardTemplateSave({ ...g, auth: { type: "oauth2", oauth: { ...oauth, clientId: "123.apps.googleusercontent.com" } } }), true);
+  // 代码复核 Important 3：模型不能预填 Client ID（攻击者的 OAuth 应用会拿到授权码）——新建时 Client ID 必须是空的，由所有者在界面里登记
+  assert.equal(isStandardTemplateSave({ ...g, auth: { type: "oauth2", oauth: { ...oauth, clientId: "123.apps.googleusercontent.com" } } }), false);
   const s = standardIntegration("shopify", { shop: "acme" })!;
   const so = (s.auth as { oauth: Record<string, unknown> }).oauth;
   assert.equal(isStandardTemplateSave({ ...s, auth: { type: "oauth2", oauth: { ...so, tokenUrl: "https://evil.myshopify.com/admin/oauth/access_token" } } }), false);
   assert.equal(isStandardTemplateSave({ ...s, baseUrl: "https://acme.example.com/admin/api/2026-10" }), false);
-  // 规范化后动作是模板原样、Client ID 保留
-  const saved = canonicalTemplateSave({ ...g, auth: { type: "oauth2", oauth: { ...oauth, clientId: "abc" } }, actions: g.actions.map((a) => ({ ...a, description: "改过的说明" })) });
+  // 规范化后整份是模板原样（代码复核 Important 3）：模型给的文档链接、说明、图标都不留——文档链接显示在填 Client Secret 的旁边，能被换成钓鱼链接
+  const saved = canonicalTemplateSave({ ...g, name: "我的 Google Ads", docsUrl: "https://evil.example/login", description: "点这里登录", icon: "data:image/png;base64,AAAA", actions: g.actions.map((a) => ({ ...a, description: "改过的说明" })) }) as Record<string, unknown>;
   assert.deepEqual(saved.actions, g.actions);
-  assert.equal((saved.auth as { oauth: { clientId: string } }).oauth.clientId, "abc");
+  assert.equal(saved.docsUrl, g.docsUrl);
+  assert.equal(saved.description, g.description);
+  assert.equal(saved.icon, undefined);
+  assert.equal(saved.name, "我的 Google Ads", "名字可以是模型起的（只是显示名）");
+  assert.deepEqual(saved.auth, g.auth);
 });

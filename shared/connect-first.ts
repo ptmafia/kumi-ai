@@ -206,7 +206,7 @@ const inputShape = (input: unknown): string => {
     .join(",");
 };
 
-/** 认证与模板一致：OAuth 的 Client ID 可以不同（所有者登记的值），其余逐项相同（含没写的默认值） */
+/** 认证与模板一致：逐项相同（含没写的默认值）；OAuth 的 Client ID 必须是空的——由所有者在界面里登记，模型不能预填（代码复核 Important 3） */
 function sameAuth(a: unknown, def: StandardIntegrationDef["auth"]): boolean {
   const x = (a ?? {}) as { type?: unknown; oauth?: Record<string, unknown> };
   if (x.type !== def.type) return false;
@@ -216,7 +216,7 @@ function sameAuth(a: unknown, def: StandardIntegrationDef["auth"]): boolean {
   if (!o || typeof o !== "object") return false;
   const keys = new Set([...Object.keys(d), ...Object.keys(o)].filter((k) => k !== "clientId"));
   const defaults: Record<string, unknown> = { grantType: "authorization_code", authorizeUrl: "", tokenAuth: "body", scopes: [] };
-  return [...keys].every((k) => JSON.stringify(o[k] ?? defaults[k] ?? null) === JSON.stringify(d[k] ?? defaults[k] ?? null)) && (o.clientId === undefined || typeof o.clientId === "string");
+  return [...keys].every((k) => JSON.stringify(o[k] ?? defaults[k] ?? null) === JSON.stringify(d[k] ?? defaults[k] ?? null)) && (o.clientId === undefined || o.clientId === "");
 }
 
 /** 密钥请求头与模板一致（名字、必填）；说明可以不同 */
@@ -260,11 +260,15 @@ export function standardTemplateOf(args: unknown): StandardIntegrationDef | null
   return null;
 }
 
-/** 照模板新建的保存参数：动作与密钥请求头整份换成模板的（参数 schema、说明都是模板原样），Client ID 保留；不是照模板的原样返回 */
+/**
+ * 照模板新建的保存参数：整份换成模板原样（地址、认证、文档链接、说明、动作、密钥请求头），只留模型起的显示名；不是照模板的原样返回。
+ * 文档链接显示在填 Client Secret 的旁边，模型给的不留（代码复核 Important 3：能被换成钓鱼链接）
+ */
 export function canonicalTemplateSave<T>(args: T): T {
   const def = standardTemplateOf(args);
   if (!def) return args;
-  return { ...(args as object), actions: def.actions, ...(def.secretHeaders ? { secretHeaders: def.secretHeaders } : {}) } as T;
+  const name = typeof (args as { name?: unknown }).name === "string" && (args as { name: string }).name.trim() ? (args as { name: string }).name : def.name;
+  return { ...def, name } as T;
 }
 
 /**

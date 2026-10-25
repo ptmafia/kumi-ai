@@ -67,6 +67,7 @@ test("回填一段段跑到已同步：写对象、记录每一段；回填完�
   await sync.runSyncUntilIdle(ws, "order");
   const done = (await sync.listSyncs(ctx))[0];
   assert.equal(done.status, "ready");
+  assert.equal(done.updating, undefined, "下次更新在一小时后：不算正在更新");
   assert.equal(done.rows, 20);
   assert.equal(done.etaSeconds, null);
   assert.ok(done.asOf);
@@ -91,6 +92,7 @@ test("回填一段段跑到已同步：写对象、记录每一段；回填完�
 
 test("平台 5xx：1 分钟后再试，连续 3 次 → 出错（下一步重试）；重试后接着同步", async () => {
   await sync.refreshSync(ctx, "order");
+  assert.equal((await sync.listSyncs(ctx))[0].updating, true, "点了立即更新、还没跑：正在更新");
   fake.fail.shopify = { status: 500 };
   const t0 = Date.now();
   for (let i = 0; i < 2; i++) {

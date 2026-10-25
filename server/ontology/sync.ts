@@ -173,6 +173,8 @@ async function viewOf(st: OntoSyncStateRow, t: ObjectTypeDef | undefined, now: n
     nextAt: st.status === "ready" || st.status === "backfilling" ? (job?.nextRunAt ?? null) : null,
     etaSeconds: st.status === "backfilling" ? etaSeconds(c, today) : null,
     progress: progressOf(c, today),
+    // 状态行上记的下一次（每一段跑完写回；点「立即更新」时写成现在）
+    ...(st.status === "ready" && st.nextRunAt != null && Number(st.nextRunAt) <= now + 5000 ? { updating: true as const } : {}),
     ...(c.pausedReason && st.status === "paused" ? { pausedReason: c.pausedReason } : {}),
     ...(st.status === "paused" && c.pausedReason === "user" && c.pausedBy && st.pausedAt ? { paused: { by: (await userName(c.pausedBy)) || "", at: Number(st.pausedAt) } } : {}),
     ...(st.status === "error" ? { error: ownError(parseError(st.lastError), mine) } : {}),

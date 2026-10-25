@@ -27,10 +27,20 @@ export function minutesText(minutes: number): string {
 
 /** 之后怎么更新（按类型的种类） */
 export function cadenceText(kind: SyncKind): string {
-  return kind === "event" ? t("每小时更新最近 3 天，每天重对最近 35 天（退款、取消、平台回补）") : t("每天整体更新一次");
+  return kind === "event" ? t("每小时更新最近 3 天，每天重新核对最近 35 天（退款、取消、平台回补）") : t("每天整体更新一次");
 }
 
 const itemText = (x: SyncCardData["items"][number]) => (x.platforms.length ? t("{type}（{platforms}）", { type: x.title, platforms: joinList(x.platforms) }) : x.title);
+
+/** 带年份的日期，按界面语言（2025/9/25、9/25/2025） */
+export function dayText(ymd: string): string {
+  const [y, m, d] = ymd.split("-").map(Number);
+  if (!y || !m || !d) return ymd;
+  return new Intl.DateTimeFormat(locale() === "zh" ? "zh-CN" : locale() === "ja" ? "ja-JP" : "en-US", { year: "numeric", month: "numeric", day: "numeric", timeZone: "UTC" }).format(new Date(Date.UTC(y, m - 1, d)));
+}
+
+/** 确认卡里「随时停」那一行：可以点，直接打开本体页的同步抽屉 */
+export const SYNC_STOP_ROW = msg("随时停");
 
 /** 确认卡的几行：[标题, 内容]；warnings：会超过容量时的提醒 */
 export function syncCardRows(d: SyncCardData): { rows: [string, string][]; note: string; warnings: string[] } {
@@ -38,22 +48,23 @@ export function syncCardRows(d: SyncCardData): { rows: [string, string][]; note:
   const already = d.items.filter((x) => x.already);
   const rows: [string, string][] = [];
   rows.push([t("同步"), joinList(todo.map(itemText)) + (already.length ? t("；{types} 已在同步，不重复", { types: joinList(already.map((x) => x.title)) }) : "")]);
-  rows.push([t("回填"), t("从 {from} 起（约 {months} 个月），最近的先好", { from: d.from, months: d.months })]);
+  rows.push([t("回填"), t("从 {from} 起（约 {months} 个月）；从最近的日期往前补，补好的部分先能用", { from: dayText(d.from), months: d.months })]);
   const e = d.estimate;
   const size =
     e.rows === null
       ? e.limit === null
         ? t("条数开始同步后才知道")
-        : t("条数开始同步后才知道；本体对象已用 {used} / {limit}", { used: countText(e.used), limit: countText(e.limit) })
+        : t("条数开始同步后才知道；套餐存储额度已用 {used} / {limit} 条", { used: countText(e.used), limit: countText(e.limit) })
       : e.limit === null || e.percent === null
-        ? t("约 {rows} 条（你的套餐不限本体对象数）", { rows: countText(e.rows) })
-        : t("约 {rows} 条，用到本体对象上限的 {percent}（已用 {used} / {limit}）", { rows: countText(e.rows), percent: percentText(e.percent), used: countText(e.used), limit: countText(e.limit) });
+        ? t("约 {rows} 条（你的套餐不限存储条数）", { rows: countText(e.rows) })
+        : t("约 {rows} 条，占套餐存储额度的 {percent}（同步后 {after} / {limit} 条）", { rows: countText(e.rows), percent: percentText(e.percent), after: countText(e.used + e.rows), limit: countText(e.limit) });
   rows.push([t("预计"), e.minutes ? t("{size} · 回填{time}", { size, time: minutesText(e.minutes) }) : size]);
   const kinds = [...new Set(todo.map((x) => x.kind))];
   rows.push([t("之后"), kinds.length === 1 ? cadenceText(kinds[0]) : joinList(todo.map((x) => t("{type}{cadence}", { type: x.title, cadence: cadenceText(x.kind) })))]);
-  rows.push([t("连接"), t("用你的 {platforms} 连接取数；能用本体的成员都能用这些数据算", { platforms: joinList(d.platforms) })]);
-  rows.push([t("随时停"), t("在「本体 → 同步到 Kumi 的数据」里暂停，或停止并删除已同步的数据")]);
-  const warnings = e.over ? [t("按估算会超过本体对象上限：到上限时同步会暂停，已同步的照常能算。可以先缩短回填，或升级套餐")] : [];
+  rows.push([t("用谁的连接"), t("你的 {platforms} 连接", { platforms: joinList(d.platforms) })]);
+  rows.push([t("谁能用"), t("能用本体的成员都能用这些数据算")]);
+  rows.push([t(SYNC_STOP_ROW), t("在「同步到 Kumi 的数据」里暂停，或停止并删除已同步的数据")]);
+  const warnings = e.over ? [t("按估算会超过套餐存储额度：到上限时同步会暂停，已同步的照常能算。可以先缩短回填，或升级套餐")] : [];
   return { rows, note: t("邮箱、手机这类个人信息不存"), warnings };
 }
 
@@ -72,9 +83,11 @@ export function syncState(v: SyncView): SyncState {
   }
   if (v.status === "paused") {
     if (v.pausedReason === "quota") return { label: t("sync::已暂停"), tone: "warn", detail: v.error ? t(v.error.message, v.error.params) : t("本体对象数到了套餐上限，同步已暂停；已同步的数据照常能算") };
+    if (v.paused) return { label: t("sync::已暂停"), tone: "neutral", detail: t("{name} {time} 暂停 · 已同步的数据照常能算，不再更新", { name: v.paused.by, time: timeText(v.paused.at) }) };
     return { label: t("sync::已暂停"), tone: "neutral", detail: t("已同步的数据照常能算，不再更新") };
   }
   if (v.status === "error") return { label: t("sync::出错"), tone: "err", detail: v.error ? t(v.error.message, v.error.params) : t("同步出错了") };
+  if (v.updating) return { label: t("sync::正在更新"), tone: "info", detail: v.asOf ? t("正在取最新的数据 · 数据截至 {time}", { time: timeText(v.asOf) }) : t("正在取最新的数据") };
   return { label: t("sync::已同步"), tone: "ok", detail: v.asOf ? (v.nextAt ? t("数据截至 {time} · 下次更新 {next}", { time: timeText(v.asOf), next: timeText(v.nextAt) }) : t("数据截至 {time}", { time: timeText(v.asOf) })) : "" };
 }
 
@@ -82,7 +95,7 @@ export function syncState(v: SyncView): SyncState {
 export function syncRangeText(v: SyncView): string {
   const rows = t("{n} 条", { n: countText(v.rows) });
   if (v.kind === "snapshot" || !v.coveredFrom) return rows;
-  return t("{from} 至 {to} · {rows}", { from: v.coveredFrom, to: v.coveredTo ?? v.coveredFrom, rows });
+  return t("{from} 至 {to} · {rows}", { from: dayText(v.coveredFrom), to: dayText(v.coveredTo ?? v.coveredFrom), rows });
 }
 
 export type SyncAction = "pause" | "resume" | "refresh" | "stop" | "takeover" | "connect" | "plan";
@@ -98,11 +111,11 @@ export function syncActions(v: SyncView, canManage: boolean): { primary: SyncAct
     return { primary, more: ["stop"] };
   }
   if (v.status === "paused") return { primary: v.pausedReason === "quota" ? "plan" : "resume", more: v.pausedReason === "quota" ? ["resume", "stop"] : ["stop"] };
-  return { primary: null, more: v.status === "ready" ? ["refresh", "pause", "stop"] : ["pause", "stop"] };
+  return { primary: null, more: v.status === "ready" && !v.updating ? ["refresh", "pause", "stop"] : ["pause", "stop"] };
 }
 
 export const SYNC_ACTION_LABEL: Record<SyncAction, string> = {
-  pause: msg("暂停"),
+  pause: msg("sync::暂停"),
   resume: msg("sync::重试"),
   refresh: msg("立即更新"),
   stop: msg("停止并删除"),

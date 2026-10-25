@@ -6,6 +6,7 @@
  * 先剥附件块（shared/attachments.ts），再剥引用块。
  */
 import { stripAttachmentsBlock, type AttachmentRef } from "./attachments";
+import { stripSyncDoneBlock, type SyncDoneInfo } from "./sync-done";
 import { stripCardActionBlock, type CardActionBlock } from "./card-action";
 import { stripAppMessageBlock, type AppMessageSource } from "./app-message";
 import { stripReviewResultBlock, type ReviewResultBlock } from "./reviews";
@@ -42,13 +43,15 @@ export function stripReferencesBlock(text: string): { text: string; refs: Refere
 }
 
 /** 用户消息正文 → 用户原文 + 附件 + 引用 + 卡片动作（shared/card-action.ts）+ 应用界面的来源（shared/app-message.ts）+ 评审结论（shared/reviews.ts）+ 点名的 Agent（shared/mention.ts） */
-export function splitUserContent(content: string): { text: string; files: AttachmentRef[]; refs: ReferenceRef[]; cardAction?: CardActionBlock; appMessage?: AppMessageSource; reviewResult?: ReviewResultBlock; mention?: MentionRef } {
-  const a = stripAttachmentsBlock(content);
+export function splitUserContent(content: string): { text: string; files: AttachmentRef[]; refs: ReferenceRef[]; cardAction?: CardActionBlock; appMessage?: AppMessageSource; reviewResult?: ReviewResultBlock; mention?: MentionRef; syncDone?: SyncDoneInfo } {
+  // 回填完接着回答（shared/sync-done.ts）：块在最末尾，先剥
+  const sd = stripSyncDoneBlock(content);
+  const a = stripAttachmentsBlock(sd.text);
   const r = stripReferencesBlock(a.text);
   // 评审结论写回会话（shared/reviews.ts）、应用界面发来的消息（shared/app-message.ts）、卡片动作：都是消息末尾的 JSON 块，不会同时出现
   const v = stripReviewResultBlock(r.text);
   const am = stripAppMessageBlock(v.text);
   const c = stripCardActionBlock(am.text);
   const m = stripMentionBlock(c.text);
-  return { text: m.text, files: a.files, refs: r.refs, ...(c.action ? { cardAction: c.action } : {}), ...(am.source ? { appMessage: am.source } : {}), ...(v.result ? { reviewResult: v.result } : {}), ...(m.mention ? { mention: m.mention } : {}) };
+  return { text: m.text, files: a.files, refs: r.refs, ...(c.action ? { cardAction: c.action } : {}), ...(am.source ? { appMessage: am.source } : {}), ...(v.result ? { reviewResult: v.result } : {}), ...(m.mention ? { mention: m.mention } : {}), ...(sd.info ? { syncDone: sd.info } : {}) };
 }

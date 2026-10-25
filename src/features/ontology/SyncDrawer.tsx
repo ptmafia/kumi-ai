@@ -30,7 +30,8 @@ function useSyncs(enabled: boolean): [SyncList | null, string, () => Promise<voi
     if (!enabled) return;
     void load();
   }, [enabled]);
-  const filling = !!data?.syncs.some((v) => v.status === "backfilling");
+  // 回填中、正在更新时每隔几秒重读，直到完成
+  const filling = !!data?.syncs.some((v) => v.status === "backfilling" || v.updating);
   useEffect(() => {
     if (!enabled || !filling) return;
     const id = setInterval(() => void load(), POLL_MS);
@@ -111,7 +112,7 @@ export function SyncItem({ v, canManage, onChanged }: { v: SyncView; canManage: 
     setBusy(true);
     try {
       onChanged(await syncCommand(v.type, a));
-      toast.success(a === "refresh" ? t("开始更新") : a === "pause" ? t("已暂停") : a === "takeover" ? t("改用你的连接，接着同步") : t("接着同步"));
+      toast.success(a === "refresh" ? t("开始更新") : a === "pause" ? t("sync::已暂停") : a === "takeover" ? t("改用你的连接，接着同步") : t("接着同步"));
     } catch (e) {
       toast.error((e as Error).message);
     } finally {

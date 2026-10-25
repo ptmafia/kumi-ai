@@ -79,6 +79,8 @@ export type SyncView = {
   etaSeconds: number | null;
   progress: { done: number; total: number };
   pausedReason?: "user" | "quota" | "error";
+  /** 已同步、点了「立即更新」（或到了更新时间）这次还没跑完 */
+  updating?: true;
   /** 谁、什么时候暂停的（用户暂停时） */
   paused?: { by: string; at: number };
   error?: SyncErrorView;

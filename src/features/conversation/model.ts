@@ -270,6 +270,7 @@ export function buildTurns(input: BuildInput): Turn[] {
           ...(parts.refs.length ? { references: parts.refs } : {}),
           ...(parts.reviewResult ? { reviewResult: parts.reviewResult } : {}),
           ...(parts.mention ? { mention: parts.mention } : {}),
+          ...(parts.syncDone ? { syncDone: parts.syncDone } : {}),
           createdAt: m.createdAt,
           ...(m.siblings ? { siblings: m.siblings } : {}),
           ...(m.label ? { label: m.label } : {}),

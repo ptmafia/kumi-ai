@@ -19,7 +19,7 @@ export type NotificationItem = {
   assetAvailable: boolean;
   /** 点不开的原因：资产删了 / 你现在看不到了（撤销了分享、换了角色） */
   unavailable?: "deleted" | "no_access";
-  data: { name?: string; /** approval_pending：工具名（N9a-2，认得的工具按界面语言写名字） */ tool?: string; assetKind?: string; permission?: string; count?: number; viaLink?: boolean; role?: string; previous?: string; transfer?: boolean; topic?: string; settings?: string; workspace?: boolean; reason?: string; file?: string; rows?: number; v?: number; title?: string; ruleId?: string; outcome?: string; /** ontology_rule（P1 N5）：命中的对象（最多 20 个）与类型标题；ontology_rule_paused：暂停原因的句子 */ items?: { oid: string; title: string }[]; typeTitle?: string; sessionId?: string; note?: { message: string; params?: Record<string, string | number> }; /** ontology_rule（P1 N6）：这次除了通知还做了什么（只有创建者的那条有） */ response?: { prepared?: number; done?: number; review?: number; analysis?: boolean; action?: string; expired?: boolean }; /** billing 通知的事件（server/assets/notifications.ts 的 BillingNotificationEvent） */ event?: string; /** billing 的 invoice_overdue（B5）：付款通知书 14 天未到账、已回到原来的套餐 */ /** billing 的 trial_ending（B10）：试用还剩几天 */ days?: number; /** billing 发给平台管理员的（B10：models_paused、reconcile_mismatch）：哪个工作空间 */ admin?: boolean; wsName?: string; workspaceId?: string; /** automation（按时间的自动化）：这次的结果 done / failed / skipped、摘要、存到资产库的报告 */ status?: string; summary?: string; reportId?: string; /** integration_copied：带走了工作空间凭据；provider_copied：带走了 API Key */ credentials?: boolean; /** automation_takeover：工作空间所有者删除了（不是接管） */ deleted?: boolean; /** run_as_changed：怎么换的（edit 改了要做的事 / run 确认后立刻运行 / takeover 接管） */ via?: string };
+  data: { name?: string; /** approval_pending：工具名（N9a-2，认得的工具按界面语言写名字） */ tool?: string; assetKind?: string; permission?: string; count?: number; viaLink?: boolean; role?: string; previous?: string; transfer?: boolean; topic?: string; settings?: string; workspace?: boolean; reason?: string; file?: string; rows?: number; v?: number; title?: string; ruleId?: string; outcome?: string; /** ontology_rule（P1 N5）：命中的对象（最多 20 个）与类型标题；ontology_rule_paused：暂停原因的句子 */ items?: { oid: string; title: string }[]; typeTitle?: string; sessionId?: string; note?: { message: string; params?: Record<string, string | number> }; /** ontology_rule（P1 N6）：这次除了通知还做了什么（只有创建者的那条有） */ response?: { prepared?: number; done?: number; review?: number; analysis?: boolean; action?: string; expired?: boolean }; /** billing 通知的事件（server/assets/notifications.ts 的 BillingNotificationEvent） */ event?: string; /** billing 的 invoice_overdue（B5）：付款通知书 14 天未到账、已回到原来的套餐 */ /** billing 的 trial_ending（B10）：试用还剩几天 */ days?: number; /** billing 发给平台管理员的（B10：models_paused、reconcile_mismatch）：哪个工作空间 */ admin?: boolean; wsName?: string; workspaceId?: string; /** automation（按时间的自动化）：这次的结果 done / failed / skipped、摘要、存到资产库的报告 */ status?: string; summary?: string; reportId?: string; /** integration_copied：带走了工作空间凭据；provider_copied：带走了 API Key */ credentials?: boolean; /** automation_takeover：工作空间所有者删除了（不是接管） */ deleted?: boolean; /** run_as_changed：怎么换的（edit 改了要做的事 / run 确认后立刻运行 / takeover 接管） */ via?: string; /** ontology_sync：回填完后已在原对话（sessionId）里接着回答 */ continued?: boolean };
   createdAt: number;
   read: boolean;
 };
@@ -148,7 +148,7 @@ export function notificationText(n: Pick<NotificationItem, "kind" | "actorName" 
       // 按需同步（S）：回填完 / 出错 / 到容量上限暂停
       const title = n.data.title || name;
       const reason = noteText(n.data.note ?? null);
-      if (n.data.status === "done") return t("「{title}」已同步到 Kumi，可以接着问了", { title });
+      if (n.data.status === "done") return n.data.continued ? t("「{title}」已同步完，Kumi 已在原来的对话里接着回答", { title }) : t("「{title}」已同步到 Kumi，可以接着问了", { title });
       if (n.data.status === "paused") return reason ? t("「{title}」同步已暂停：{reason}", { title, reason }) : t("「{title}」同步已暂停", { title });
       return reason ? t("「{title}」同步出错：{reason}", { title, reason }) : t("「{title}」同步出错", { title });
     }
@@ -233,8 +233,8 @@ export function notificationTarget(n: Pick<NotificationItem, "kind" | "assetId" 
     if (n.data.sessionId) return { name: "chat", sessionId: n.data.sessionId };
     return { name: "ontologyScene", id: n.assetId, rules: n.data.ruleId };
   }
-  // 按需同步（S）：去公共本体概览并打开「同步到 Kumi 的数据」
-  if (n.kind === "ontology_sync") return { name: "ontologyCore", open: "sync" };
+  // 按需同步（S）：回填完、已在原对话里接着回答的去那个对话；其余（出错、暂停、没人在等的回填完）去公共本体概览并打开「同步到 Kumi 的数据」
+  if (n.kind === "ontology_sync") return n.data.status === "done" && n.data.continued && n.data.sessionId ? { name: "chat", sessionId: n.data.sessionId } : { name: "ontologyCore", open: "sync" };
   // 按时间的自动化：去详情（最近运行里有这次的结果、报告和过程）
   if (n.kind === "automation" || n.kind === "automation_paused" || n.kind === "automation_takeover" || n.kind === "run_as_changed") return { name: "automation", id: n.assetId };
   return assetRoute(n.data.assetKind, n.assetId);

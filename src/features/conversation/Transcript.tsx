@@ -6,6 +6,7 @@
  * 都挂在那一层上。数据由 useConversation 的 transcript 字段给出，原样展开即可。
  */
 import { McpNoticeLine } from "./McpNoticeLine";
+import { SyncDoneNote } from "./SyncDoneNote";
 import { Fragment, memo, useMemo, useRef } from "react";
 import type { AgentAvatar as AvatarValue } from "../../../shared/agent-avatar.ts";
 import type { AgentConfig, Resource, ArtifactConfig } from "../../../shared/types";
@@ -629,7 +630,8 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
   };
   return (
     <section className="flex flex-col gap-3">
-      {t.user && (
+      {t.user?.syncDone && <SyncDoneNote info={t.user.syncDone} />}
+      {t.user && !t.user.syncDone && (
         <MessageBoundary raw={t.user.text}>
           <UserMessage
             text={t.user.text}

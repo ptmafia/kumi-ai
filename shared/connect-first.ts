@@ -25,7 +25,7 @@ export function connectFirstPlatform(intent: { value: string; p: number } | null
   return p ? { platform: p, asked: "connect" } : null;
 }
 
-/** 标准动作的显示名与说明（建集成时写进动作；与 integration-creator 参考文件 meta.md 一致） */
+/** 标准动作的显示名与说明（建集成时写进动作；与 integration-creator 的参考文件一致） */
 const ACTION_TEXT: Record<string, { title: string; description: string }> = {
   // i18n-ignore：集成定义里的动作说明（中文，与参考文件一致）
   "meta.list_ad_accounts": { title: "广告账户列表", description: "列出令牌能访问的广告账户（id 带 act_ 前缀、币种、时区、状态）。翻页：把响应 paging.cursors.after 填进 after，响应里有 paging.next 才有下一页。" },
@@ -33,7 +33,52 @@ const ACTION_TEXT: Record<string, { title: string; description: string }> = {
   "meta.list_campaigns": { title: "广告系列列表", description: "列出一个广告账户下的广告系列。ad_account_id 带 act_ 前缀。daily_budget / lifetime_budget 是账户币种的最小单位（字符串）。翻页同 list_ad_accounts。" },
   // i18n-ignore：同上
   "meta.get_insights": { title: "广告效果报表", description: "按层级与日期取花费、展示、点击、转化。time_range 是 JSON 字符串 {\"since\":\"YYYY-MM-DD\",\"until\":\"YYYY-MM-DD\"}；time_increment=1 表示按天一行。不要把 purchase / omni_purchase / offsite_conversion.fb_pixel_purchase 相加。" },
+  // i18n-ignore：同上
+  "google_ads.list_accessible_customers": { title: "可访问的客户账号", description: "列出授权账号能直接访问的 Google Ads 客户账号，返回 resourceNames（customers/<10 位 id>）。" },
+  // i18n-ignore：同上
+  "google_ads.search": { title: "查询（GAQL）", description: "用 GAQL 查询一个客户账号的数据，例如 SELECT campaign.id, campaign.name, segments.date, metrics.cost_micros FROM campaign WHERE segments.date BETWEEN '2026-11-01' AND '2026-11-07'。customer_id 是不带 - 的 10 位数字。金额单位 micros。翻页：把响应 nextPageToken 填进 pageToken。" },
+  // i18n-ignore：同上
+  "ga4.run_report": { title: "报表", description: "按维度和指标取 GA4 报表。property_id 是数字媒体资源 id。dateRanges 例如 [{\"startDate\":\"2026-11-01\",\"endDate\":\"2026-11-11\"}]；dimensions / metrics 是 [{\"name\":\"sessionSource\"}] 这样的数组。每行的 dimensionValues / metricValues 按请求里的顺序排列，值都是字符串。翻页：offset 加 limit，直到 rowCount。" },
+  // i18n-ignore：同上
+  "shopify.get_shop": { title: "店铺信息", description: "读店铺名称、时区（ianaTimezone）与币种（currencyCode）。不用传参数。" },
+  // i18n-ignore：同上
+  "shopify.list_orders": { title: "订单列表", description: "按创建时间列订单。variables.query 用 Shopify 搜索语法筛选，例如 created_at:>=2026-11-01 created_at:<2026-11-12；variables.first 每页条数（最多 40）；翻页把 pageInfo.endCursor 填进 variables.after，hasNextPage 为 true 才有下一页。金额是字符串。默认只能读最近 60 天。" },
+  // i18n-ignore：同上
+  "shopify.list_customers": { title: "客户列表", description: "列客户（订单数、累计消费、默认邮箱）。variables.query 用 Shopify 搜索语法；variables.first 每页条数（最多 250）；翻页把 pageInfo.endCursor 填进 variables.after。" },
+  // i18n-ignore：同上
+  "shopify.list_products": { title: "商品列表", description: "列商品（标题、状态、类型、品牌、库存合计）。variables.query 用 Shopify 搜索语法，例如 status:active；variables.first 每页条数（最多 250）；翻页把 pageInfo.endCursor 填进 variables.after。" },
+  // i18n-ignore：同上
+  "shopify.list_product_variants": { title: "商品款式与库存", description: "列商品款式（可售数量、能不能下单、价格、所属商品的链接名 / 状态 / 品类 / 网店地址 / 主图）。variables.first 每页条数（最多 100）；翻页把 pageInfo.endCursor 填进 variables.after。" },
+  // i18n-ignore：同上
+  "shopify.get_product_inventory": { title: "按商品读库存", description: "一次取几件商品（最多 5 件）连同各自的款式与可售数量。variables.query 例如 handle:boots-a,boots-b 或 (id:101 OR id:102)；variables.first 填商品件数（最多 5）。" },
+  // i18n-ignore：同上
+  "shopify.count_orders": { title: "订单数", description: "按 Shopify 搜索语法数订单（不限 10,000 上限），用来核对订单总数。" },
 };
+
+/** 内置模板里的 Google OAuth（Google Ads、GA4 共用；Client ID 由所有者在集成详情里登记） */
+const googleOAuth = (scope: string) => ({
+  type: "oauth2",
+  oauth: {
+    grantType: "authorization_code",
+    authorizeUrl: "https://accounts.google.com/o/oauth2/v2/auth",
+    tokenUrl: "https://oauth2.googleapis.com/token",
+    scopes: [scope],
+    clientId: "",
+    authParams: { access_type: "offline", prompt: "consent" },
+    tokenAuth: "body",
+  },
+});
+
+/** Shopify 还没填店铺时用的占位店铺：人在「去连接」第一步填真实的（PUT /integrations/:id/shop） */
+export const SHOPIFY_PLACEHOLDER_SHOP = "your-store";
+/** 店铺名（xxx.myshopify.com 里的 xxx）的写法 */
+export const SHOPIFY_SHOP_RE = /^[a-z0-9][a-z0-9-]{0,59}$/;
+const shopifyHost = (shop: string) => `https://${shop}.myshopify.com`;
+/** 地址里的 Shopify 店铺名（https://xxx.myshopify.com/…）；不是 Shopify 地址 null */
+export function shopifyShopOf(url: unknown): string | null {
+  const m = /^https:\/\/([a-z0-9][a-z0-9-]{0,59})\.myshopify\.com(?:\/|$)/.exec(String(url ?? ""));
+  return m ? m[1] : null;
+}
 
 export type StandardIntegrationDef = {
   name: string;
@@ -41,37 +86,87 @@ export type StandardIntegrationDef = {
   description: string;
   docsUrl: string;
   baseUrl: string;
-  auth: { type: "bearer" };
+  auth: Record<string, unknown> & { type: string };
   credentialScope: "workspace";
   headers: Record<string, string>;
+  secretHeaders?: { name: string; description: string; required?: boolean }[];
   actions: { name: string; title: string; description: string; method: string; path: string; input: unknown; effect: "read" }[];
 };
 
-/** 能确定地建出来的标准集成（save_integration 的参数）；建不出来的平台 null */
-export function standardIntegration(platform: StandardPlatform): StandardIntegrationDef | null {
-  if (platform !== "meta") return null;
-  const actions = STANDARD_ACTIONS.filter((a) => a.platform === "meta").map((a) => ({
+const templateActions = (platform: StandardPlatform) =>
+  STANDARD_ACTIONS.filter((a) => a.platform === platform).map((a) => ({
     name: a.name,
-    title: ACTION_TEXT[`meta.${a.name}`]?.title ?? a.name,
-    description: ACTION_TEXT[`meta.${a.name}`]?.description ?? "",
+    title: ACTION_TEXT[`${platform}.${a.name}`]?.title ?? a.name,
+    description: ACTION_TEXT[`${platform}.${a.name}`]?.description ?? "",
     method: a.method,
     path: a.path,
     input: a.input ?? { type: "object", properties: {} },
     effect: "read" as const,
   }));
-  return {
-    // i18n-ignore：集成的名字与说明（工作空间里的资产名）
-    name: "Meta 广告",
-    slug: STANDARD_PLATFORMS.meta.slug,
-    // i18n-ignore：同上
-    description: "读取 Meta 广告账户、广告系列与按天的花费 / 转化（本体标准读动作，只读）。用系统用户令牌（权限 ads_read）。",
-    docsUrl: "https://developers.facebook.com/docs/marketing-api/insights",
-    baseUrl: STANDARD_PLATFORMS.meta.baseUrl.replace("{N}", "26.0"),
-    auth: { type: "bearer" },
-    credentialScope: "workspace",
-    headers: {},
-    actions,
-  };
+
+/**
+ * 代码内置的标准只读集成模板（save_integration 的参数）：Meta、Google Ads、GA4、Shopify（C 成熟连接：核心平台不再由模型现写定义）。
+ * 版本取 STANDARD_PLATFORMS[p].apiVersion；Shopify 的店铺不知道时用占位店铺（人在「去连接」里填）。走 MCP 的平台（Ptengine）返回 null
+ */
+export function standardIntegration(platform: StandardPlatform, o: { shop?: string } = {}): StandardIntegrationDef | null {
+  const v = STANDARD_PLATFORMS[platform]?.apiVersion ?? "";
+  const common = { slug: STANDARD_PLATFORMS[platform]?.slug ?? platform, credentialScope: "workspace" as const, headers: {}, actions: templateActions(platform) };
+  switch (platform) {
+    case "meta":
+      return {
+        // i18n-ignore：集成的名字与说明（工作空间里的资产名）
+        name: "Meta 广告",
+        // i18n-ignore：同上
+        description: "读取 Meta 广告账户、广告系列与按天的花费 / 转化（本体标准读动作，只读）。用系统用户令牌（权限 ads_read）。",
+        docsUrl: "https://developers.facebook.com/docs/marketing-api/insights",
+        baseUrl: STANDARD_PLATFORMS.meta.baseUrl.replace("v{N}", v),
+        auth: { type: "bearer" },
+        ...common,
+      };
+    case "google_ads":
+      return {
+        name: "Google Ads",
+        // i18n-ignore：同上
+        description: "读取 Google Ads 客户账号、广告系列与按天的花费 / 转化（本体标准读动作，只读）。Google 授权 + developer token。",
+        docsUrl: "https://developers.google.com/google-ads/api/rest/overview",
+        baseUrl: STANDARD_PLATFORMS.google_ads.baseUrl.replace("v{N}", v),
+        auth: googleOAuth("https://www.googleapis.com/auth/adwords"),
+        ...common,
+        secretHeaders: [
+          // i18n-ignore：集成定义里的请求头说明（给填的人看，与参考文件一致）
+          { name: "developer-token", description: "在 Google Ads 经理账号的「工具 → API 中心」里复制 developer token。只有测试权限时只能读测试账号，要读真实账号需在那里申请基本权限。" },
+          // i18n-ignore：同上
+          { name: "login-customer-id", description: "经理账号（MCC）代管广告账户时填经理账号的 10 位编号（不带 -）；直接用广告账户授权时留空。", required: false },
+        ],
+      };
+    case "ga4":
+      return {
+        name: "Google Analytics 4",
+        // i18n-ignore：同上
+        description: "读取 GA4 的访问、来源与落地页报表（本体标准读动作，只读）。Google 授权，权限 analytics.readonly。",
+        docsUrl: "https://developers.google.com/analytics/devguides/reporting/data/v1",
+        baseUrl: STANDARD_PLATFORMS.ga4.baseUrl,
+        auth: googleOAuth("https://www.googleapis.com/auth/analytics.readonly"),
+        ...common,
+      };
+    case "shopify": {
+      const shop = o.shop && SHOPIFY_SHOP_RE.test(o.shop) ? o.shop : SHOPIFY_PLACEHOLDER_SHOP;
+      return {
+        name: "Shopify",
+        // i18n-ignore：同上
+        description: "读取 Shopify 店铺、订单、客户、商品与库存（本体标准读动作，固定查询，只读）。用开发者后台应用的 Client ID 与 Client Secret。",
+        docsUrl: "https://shopify.dev/docs/apps/build/authentication-authorization/access-tokens/client-credentials-grant",
+        baseUrl: `${shopifyHost(shop)}/admin/api/${v}`,
+        auth: {
+          type: "oauth2",
+          oauth: { grantType: "client_credentials", authorizeUrl: "", tokenUrl: `${shopifyHost(shop)}/admin/oauth/access_token`, scopes: [], clientId: "", tokenAuth: "body", tokenHeader: "X-Shopify-Access-Token", tokenPrefix: "" },
+        },
+        ...common,
+      };
+    }
+    default:
+      return null;
+  }
 }
 
 /**
@@ -92,7 +187,7 @@ export function standardReadOnlyPlatform(actions: { name: string; method?: strin
 }
 
 /**
- * 新建的集成是不是逐项照 Kumi 内置的标准只读模板（standardIntegration）：不传 id（新建）、地址 / 认证 / 凭据范围与模板一致、没有固定请求头和密钥请求头、
+ * 新建的集成是不是逐项照 Kumi 内置的标准只读模板（standardIntegration）：不传 id（新建）、地址 / 认证 / 凭据范围 / 请求头与模板一致、
  * 动作与模板一一对应（名字、方法、路径、参数 schema、都是只读）。是的话保存不需要确认卡（乔布斯评审 P1-4：唯一的卡点是填凭据 / 授权）；
  * 只要有一处不同（换了地址、多了写动作、多了请求头……）就照旧出确认卡，安全不降级
  */
@@ -110,23 +205,49 @@ const inputShape = (input: unknown): string => {
     .join(",");
 };
 
+/** 认证与模板一致：OAuth 的 Client ID 可以不同（所有者登记的值），其余逐项相同（含没写的默认值） */
+function sameAuth(a: unknown, def: StandardIntegrationDef["auth"]): boolean {
+  const x = (a ?? {}) as { type?: unknown; oauth?: Record<string, unknown> };
+  if (x.type !== def.type) return false;
+  const d = def.oauth as Record<string, unknown> | undefined;
+  if (!d) return JSON.stringify(a) === JSON.stringify(def);
+  const o = x.oauth;
+  if (!o || typeof o !== "object") return false;
+  const keys = new Set([...Object.keys(d), ...Object.keys(o)].filter((k) => k !== "clientId"));
+  const defaults: Record<string, unknown> = { grantType: "authorization_code", authorizeUrl: "", tokenAuth: "body", scopes: [] };
+  return [...keys].every((k) => JSON.stringify(o[k] ?? defaults[k] ?? null) === JSON.stringify(d[k] ?? defaults[k] ?? null)) && (o.clientId === undefined || typeof o.clientId === "string");
+}
+
+/** 密钥请求头与模板一致（名字、必填）；说明可以不同 */
+const sameSecretHeaders = (a: unknown, def: StandardIntegrationDef["secretHeaders"]): boolean => {
+  const key = (l: unknown) =>
+    (Array.isArray(l) ? l : [])
+      .map((h: { name?: unknown; required?: unknown; shared?: unknown }) => `${String(h?.name ?? "").toLowerCase()}:${h?.required === false ? "opt" : "req"}:${h?.shared ? "s" : ""}`)
+      .sort()
+      .join(",");
+  return key(a) === key(def ?? []);
+};
+
 /**
  * 新建的集成照的是哪个内置标准只读模板（isStandardTemplateSave 的判断）：地址 / 认证 / 凭据范围 / 请求头与模板一致，动作一一对应（名字、方法、
  * 路径、只读、参数的名字与类型）。参数的说明、默认值、必填写法可以和模板不同（真实复测 r14：模型照参考文件抄，参数带 description、required
- * 挪到了动作上，严格比对不过、弹了确认卡）——保存时整份动作换成模板的（canonicalTemplateSave），存下来的就是模板原样，安全不降级。不是返回 null
+ * 挪到了动作上，严格比对不过、弹了确认卡）——保存时整份动作换成模板的（canonicalTemplateSave），存下来的就是模板原样，安全不降级。
+ * Shopify 的店铺可以是任何店铺，但地址与令牌地址必须是同一家。不是返回 null
  */
 export function standardTemplateOf(args: unknown): StandardIntegrationDef | null {
   if (!args || typeof args !== "object") return null;
   const a = args as Record<string, unknown>;
   if (a.id !== undefined) return null;
   for (const p of Object.keys(STANDARD_PLATFORMS) as StandardPlatform[]) {
-    const def = standardIntegration(p);
+    const shop = p === "shopify" ? shopifyShopOf(a.baseUrl) : undefined;
+    if (shop === null) continue;
+    const def = standardIntegration(p, shop ? { shop } : {});
     if (!def) continue;
     if (a.slug !== def.slug || a.baseUrl !== def.baseUrl) continue;
-    if (JSON.stringify(a.auth ?? null) !== JSON.stringify(def.auth)) return null;
+    if (!sameAuth(a.auth, def.auth)) return null;
     if ((a.credentialScope ?? "workspace") !== def.credentialScope) return null;
     if (a.headers && Object.keys(a.headers as object).length) return null;
-    if (Array.isArray(a.secretHeaders) && a.secretHeaders.length) return null;
+    if (!sameSecretHeaders(a.secretHeaders, def.secretHeaders)) return null;
     const acts = Array.isArray(a.actions) ? (a.actions as Record<string, unknown>[]) : [];
     if (acts.length !== def.actions.length) return null;
     const ok = def.actions.every((d) => {
@@ -138,10 +259,20 @@ export function standardTemplateOf(args: unknown): StandardIntegrationDef | null
   return null;
 }
 
-/** 照模板新建的保存参数：动作整份换成模板的（参数 schema、说明都是模板原样）；不是照模板的原样返回 */
+/** 照模板新建的保存参数：动作与密钥请求头整份换成模板的（参数 schema、说明都是模板原样），Client ID 保留；不是照模板的原样返回 */
 export function canonicalTemplateSave<T>(args: T): T {
   const def = standardTemplateOf(args);
-  return def ? ({ ...(args as object), actions: def.actions } as T) : args;
+  if (!def) return args;
+  return { ...(args as object), actions: def.actions, ...(def.secretHeaders ? { secretHeaders: def.secretHeaders } : {}) } as T;
+}
+
+/**
+ * 对话里写到的 Shopify 店铺（xxx.myshopify.com、后台网址 admin.shopify.com/store/xxx）：语言无关的确定性提取，只认这两种地址；没有 null
+ */
+export function shopFromText(text: string): string | null {
+  const t = String(text ?? "").toLowerCase();
+  const m = /\b([a-z0-9][a-z0-9-]{0,59})\.myshopify\.com\b/.exec(t) ?? /admin\.shopify\.com\/store\/([a-z0-9][a-z0-9-]{0,59})\b/.exec(t);
+  return m ? m[1] : null;
 }
 
 // ---------------------------------------------------------------- 缺平台时的按钮（乔布斯评审 P1-3）

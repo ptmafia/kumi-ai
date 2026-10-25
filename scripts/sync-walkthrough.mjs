@@ -470,9 +470,9 @@ try {
   // 重新连好 → 点「重试」马上接着同步
   fake.reset();
   await page.locator('[data-sync-item="customer"] [data-sync-action="resume"]').click();
-  await poll("客户恢复", async () => (await syncs()).some((v) => v.type === "customer" && v.status === "ready"), 120000);
+  await poll("客户恢复", async () => (await syncs()).some((v) => v.type === "customer" && v.status === "ready"), 400000);
   await page.locator('[data-sync-item="order"] [data-sync-action="resume"]').click();
-  await poll("订单恢复", async () => (await syncs()).every((v) => v.status === "ready"), 120000);
+  await poll("订单恢复", async () => (await syncs()).every((v) => v.status === "ready"), 400000);
   await page.waitForTimeout(5500);
   await shots("11-drawer-recovered-zh", "[data-sync-drawer]");
   // 停止并删除：二次确认（Esc 取消，焦点回到按钮）

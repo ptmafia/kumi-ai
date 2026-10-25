@@ -7,6 +7,7 @@ import type { AnswerFirstBlock, AnswerFirstChoice, AnswerFirstState, FirstAnswer
 import { formatChange, formatNumber } from "@/features/cards/format";
 import { periodText } from "@/features/home/answerFirstModel";
 import { openIntegration, onIntegrationChanged } from "./inlineIntegration";
+import { continueStep } from "./answerFirstContinue";
 import {
   requestIntegrationSetup,
   useOAuthDone,
@@ -247,10 +248,11 @@ function useAnswerFirstContinue(integration: IntegrationRef, o: { loaded: boolea
     if (override) return void say();
     void post<AnswerFirstState>("/ontology/answer-first", { integrationId: integration.id })
       .then((s) => {
-        if (s.state === "choose" && s.choices?.length) setChoices(s.choices);
-        else if (s.state === "blocked" && s.blocked?.length) setBlocked(s.blocked);
+        const step = continueStep(s);
+        if (step.kind === "choose") setChoices(step.choices);
+        else if (step.kind === "blocked") setBlocked(step.blocked);
         else {
-          if (s.answer) setAnswer(s.answer);
+          if (step.answer) setAnswer(step.answer);
           say();
         }
       })
@@ -261,9 +263,10 @@ function useAnswerFirstContinue(integration: IntegrationRef, o: { loaded: boolea
     void post<AnswerFirstState>("/ontology/answer-first", { picks: { [c.key]: value }, integrationId: integration.id })
       .then((s) => {
         // 填的编号没通过（格式 / 试调用）：卡片留着、写明原因，改了再试
-        if (s.state === "choose" && s.choices?.length) return setChoices(s.choices);
+        const step = continueStep(s);
+        if (step.kind === "choose") return setChoices(step.choices);
         setChoices(null);
-        if (s.answer) setAnswer(s.answer);
+        if (step.kind === "say" && step.answer) setAnswer(step.answer);
         say();
       })
       .catch((e) => toast.error((e as Error).message))

@@ -89,7 +89,8 @@ export async function handleOntologyApi(req: IncomingMessage, res: ServerRespons
       const d = integ ? detectPlatform(integ.data as never).platform : "unknown";
       if (d !== "unknown") platform = d;
     }
-    h.send(res, await answerFirst(ctx, locale, { ensure: true, picks: b.picks ?? {}, ...(platform ? { platform } : {}) }));
+    const out = await answerFirst(ctx, locale, { ensure: true, picks: b.picks ?? {}, ...(platform ? { platform } : {}) });
+    h.send(res, platform ? { ...out, forPlatform: platform } : out);
     return true;
   }
   if (parts[1] === "answer-first" && parts[2] === "confirm" && parts.length === 3 && method === "POST") {

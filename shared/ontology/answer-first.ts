@@ -64,6 +64,8 @@ export type AnswerFirstState = {
   /** 需要人定的口径（确认提示上列出） */
   decisions?: BasisDecision[];
   answer?: FirstAnswer | null;
+  /** 请求带着刚接好的集成来时，它是哪个平台（对话卡片只管这个平台的选择） */
+  forPlatform?: StandardPlatform;
   /** 第一个数取不到时的原因（不挡别的） */
   answerError?: string;
   /** 接着问的问题（按接好的平台） */

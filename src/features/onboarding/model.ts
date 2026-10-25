@@ -29,9 +29,9 @@ export function resumeView(turns: readonly TurnLike[], state: OnboardingState | 
   return { step: state.current, left: remaining(state).length, title: STEP_TITLE[state.current] };
 }
 
-/** 第几步（① ② ③…）：按这条线的步骤顺序；收尾那一句没有 */
-export function stepNumber(state: Pick<OnboardingState, "track"> | null, step: OnboardingNoteDetails["step"]): string | null {
-  if (!state || step === "closing") return null;
-  const i = TRACK_STEPS[state.track].indexOf(step);
+/** 第几步（① ② ③…）：按这条线的步骤顺序（这里没出现的步骤不占号）；收尾那一句、诞生记录没有 */
+export function stepNumber(state: Pick<OnboardingState, "track" | "na"> | null, step: OnboardingNoteDetails["step"]): string | null {
+  if (!state || step === "closing" || step === "birth") return null;
+  const i = TRACK_STEPS[state.track].filter((x) => !(state.na ?? []).includes(x)).indexOf(step);
   return i < 0 ? null : "①②③④⑤⑥⑦⑧"[i];
 }

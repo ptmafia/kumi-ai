@@ -5,25 +5,28 @@
  * （kumi.onboarding，server/onboarding/service.ts 写入）。步骤由这里的状态机推进，话术是固定模板，不交给模型自由发挥。
  *
  * 两条线（按身份自动选）：
- *   - owner（新建工作空间的所有者）：role 认识你 → connect 接上数据 → answer 第一个答案 → today 「今天」提醒 → invite 叫上同事
- *   - member（被邀请的编辑者 / 成员）：role 欢迎并问负责什么 → rules 团队口径 → try 试一个 → needs 需要你的时候
+ *   - owner（新建工作空间的所有者）：role 认识你 → hatch 长出你的 Kumi（孵化，shared/hatch.ts）→ connect 接上数据 → answer 第一个答案
+ *     → today 「今天」提醒 →（诞生记录）→ invite 叫上同事
+ *   - member（被邀请的编辑者 / 成员）：role 欢迎并问负责什么 → tune 你的界面（角色与团队默认不同时的个人微调）→ rules 团队口径 → try 试一个 → needs 需要你的时候
  *   - viewer（查看者）：role → rules → needs（不出现要写操作或要发起会话的步骤）
  */
 import { msg } from "./i18n/index.ts";
 import type { StandardPlatform } from "./ontology/standard-actions.ts";
+import type { UiConfig } from "./ui-config.ts";
+import type { BirthRecord } from "./hatch.ts";
 
 export const ONBOARDING_NOTE_TYPE = "kumi.onboarding";
 
 export const ONBOARDING_TRACKS = ["owner", "member", "viewer"] as const;
 export type OnboardingTrack = (typeof ONBOARDING_TRACKS)[number];
 
-export const ONBOARDING_STEPS = ["role", "connect", "answer", "today", "invite", "rules", "try", "needs"] as const;
+export const ONBOARDING_STEPS = ["role", "hatch", "connect", "answer", "today", "invite", "tune", "rules", "try", "needs"] as const;
 export type OnboardingStep = (typeof ONBOARDING_STEPS)[number];
 
 /** 每条线的步骤（按顺序） */
 export const TRACK_STEPS: Record<OnboardingTrack, readonly OnboardingStep[]> = {
-  owner: ["role", "connect", "answer", "today", "invite"],
-  member: ["role", "rules", "try", "needs"],
+  owner: ["role", "hatch", "connect", "answer", "today", "invite"],
+  member: ["role", "tune", "rules", "try", "needs"],
   viewer: ["role", "rules", "needs"],
 };
 
@@ -60,6 +63,8 @@ export const ROLE_TODAY_KINDS: Record<WorkRole, readonly ("connection" | "stock"
 /** 每一步的小标题（界面上 Kumi 那一条上方的一行；源文案，t(x)） */
 export const STEP_TITLE: Record<OnboardingStep, string> = {
   role: msg("认识你"),
+  hatch: msg("长出你的 Kumi"),
+  tune: msg("你的界面"),
   connect: msg("接上数据"),
   answer: msg("第一个答案"),
   today: msg("以后不用你来问"),
@@ -72,6 +77,8 @@ export const STEP_TITLE: Record<OnboardingStep, string> = {
 /** 每一步「跳过」那个快捷回复的叫法（源文案，t(x)；也是跳过后显示成用户说的那一句） */
 export const SKIP_LABEL: Record<OnboardingStep, string> = {
   role: msg("直接开始"),
+  hatch: msg("先不用"),
+  tune: msg("不用了"),
   connect: msg("以后再接"),
   answer: msg("先跳过"),
   today: msg("先不用"),
@@ -100,9 +107,16 @@ export type OnboardingState = {
   /** connect 是怎么完成的（platform = 接了平台；upload = 上传了表格；sample = 先看了示例数据） */
   via?: "platform" | "upload" | "sample";
   await?: OnboardingAwait | null;
+  /** 经过了、但这个人这里没有出现的步骤（已有团队默认的所有者没有孵化、角色和团队一样的成员没有微调）：编号跳过它 */
+  na?: OnboardingStep[];
+  /** 孵化（所有者、新工作空间）：开始与各格长出的时间，诞生记录与「已孵化」用 */
+  hatch?: HatchState;
   /** 每次推进 +1：界面据此判断要不要重新读会话 */
   rev: number;
 };
+
+/** 孵化的时间点（毫秒）：startedAt 进上手的时刻（真正的 0）；confirmedAt 确认界面；其余是各格长出的时刻；birthAt 写了诞生记录 */
+export type HatchState = { startedAt: number; confirmedAt?: number; connectedAt?: number; answeredAt?: number; ruleAt?: number; hatchedAt?: number; birthAt?: number; integrationId?: string };
 
 export function initialState(track: OnboardingTrack): OnboardingState {
   return { track, current: TRACK_STEPS[track][0], done: [], skipped: [], role: null, await: null, rev: 0 };
@@ -148,7 +162,7 @@ export type OnboardingAnswer =
 
 export type OnboardingNoteDetails = {
   v: 1;
-  step: OnboardingStep | "closing";
+  step: OnboardingStep | "closing" | "birth";
   /** 用户这一步之前点的那个快捷回复（显示成用户说的一句） */
   reply?: string;
   /** 刚接好的平台（这一条上方居中一行「Meta 广告已连接 · 只读」） */
@@ -164,6 +178,12 @@ export type OnboardingNoteDetails = {
   questions?: string[];
   /** today：能建规则时的规则一句话与默认检查时间（HH:mm） */
   rule?: { sentence: string; time: string } | null;
+  /** hatch：按角色长出的界面（确认卡）；name 默认是工作空间名 */
+  hatch?: { role: WorkRole; name: string; platform: StandardPlatform; config: UiConfig };
+  /** tune：成员的个人微调（现有界面对比卡） */
+  tune?: { before: UiConfig; after: UiConfig; labels: Record<string, string> };
+  /** birth：诞生记录 */
+  birth?: BirthRecord;
 };
 
 export const isOnboardingNote = (d: unknown): d is OnboardingNoteDetails =>
@@ -175,6 +195,9 @@ export type OnboardingView = { sessionId: string | null; state: OnboardingState 
 /** POST /api/onboarding/act 的选择 */
 export type OnboardingAct =
   | { step: "role"; choice: "pick"; role: WorkRole }
+  /** 确认卡：名字 + 怎么接着（platform 就用这个、接上首选平台 / choose 换个平台 / sample 先用示例数据 / later 以后再接 / edit 改一改） */
+  | { step: "hatch"; choice: "accept"; name: string; then: HatchThen }
+  | { step: "tune"; choice: "accept" }
   | { step: OnboardingStep; choice: "skip" }
   | { step: "connect"; choice: "platform"; platform: StandardPlatform }
   | { step: "connect"; choice: "check" }
@@ -187,6 +210,9 @@ export type OnboardingAct =
   | { step: "try"; choice: "ask"; text: string }
   | { step: "invite"; choice: "done" };
 
+export const HATCH_THEN = ["platform", "choose", "sample", "later", "edit"] as const;
+export type HatchThen = (typeof HATCH_THEN)[number];
+
 /** act 的结果：send = 界面接着把这句话当普通消息发出去（建规则、试一个问题、接没有内置模板的平台）；connect = 打开填凭据的抽屉 */
 export type OnboardingActResult = {
   state: OnboardingState;
@@ -194,6 +220,8 @@ export type OnboardingActResult = {
   connect?: { integrationId: string; name: string };
   /** upload：界面打开选文件，并把这句话放进输入框 */
   prefill?: string;
+  /** 放进输入框并把光标放进去（孵化「改一改」：说一句话改界面） */
+  draft?: string;
 };
 
 /** 检查时间：HH:mm（00:00–23:59，整 5 分钟不强求） */

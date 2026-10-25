@@ -3,13 +3,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { advance, initialState, remaining, rolesFor, roleQuestions, todayRulePlan, trackOf, TRACK_STEPS, WRITE_STEPS, answerPlans, isOnboardingNote, validTime } from "../shared/onboarding.ts";
 
-test("身份分流：所有者走 A（接数据 → 第一个答案 → 今天 → 邀请），编辑者 / 成员走 B，查看者只走 B 的 1、2、4", () => {
+test("身份分流：所有者走 A（孵化 → 接数据 → 第一个答案 → 今天 → 邀请），编辑者 / 成员走 B（多一步界面微调），查看者只走 1、2、4", () => {
   assert.equal(trackOf("owner"), "owner");
   assert.equal(trackOf("editor"), "member");
   assert.equal(trackOf("member"), "member");
   assert.equal(trackOf("viewer"), "viewer");
-  assert.deepEqual(TRACK_STEPS.owner, ["role", "connect", "answer", "today", "invite"]);
-  assert.deepEqual(TRACK_STEPS.member, ["role", "rules", "try", "needs"]);
+  assert.deepEqual(TRACK_STEPS.owner, ["role", "hatch", "connect", "answer", "today", "invite"]);
+  assert.deepEqual(TRACK_STEPS.member, ["role", "tune", "rules", "try", "needs"]);
   assert.deepEqual(TRACK_STEPS.viewer, ["role", "rules", "needs"]);
 });
 
@@ -24,6 +24,8 @@ test("状态机：一步步往下走；走完 current 为 null；rev 每步 +1",
   let s = initialState("owner");
   assert.equal(s.current, "role");
   s = advance(s, "role", "done");
+  assert.equal(s.current, "hatch");
+  s = advance(s, "hatch", "done");
   assert.equal(s.current, "connect");
   s = advance(s, "connect", "done");
   assert.equal(s.current, "answer");
@@ -32,15 +34,15 @@ test("状态机：一步步往下走；走完 current 为 null；rev 每步 +1",
   assert.equal(s.current, "invite");
   s = advance(s, "invite", "skipped");
   assert.equal(s.current, null);
-  assert.deepEqual(s.done, ["role", "connect", "answer", "today"]);
+  assert.deepEqual(s.done, ["role", "hatch", "connect", "answer", "today"]);
   assert.deepEqual(s.skipped, ["invite"]);
-  assert.equal(s.rev, 5);
+  assert.equal(s.rev, 6);
   assert.deepEqual(remaining(s), []);
 });
 
 test("只认当前这一步：重复点、点了别的步骤都不跳步（两个标签页同时点）", () => {
   const s = advance(initialState("member"), "role", "skipped");
-  assert.equal(s.current, "rules");
+  assert.equal(s.current, "tune");
   assert.equal(advance(s, "role", "done"), s, "已经过去的步骤再点：原样");
   assert.equal(advance(s, "try", "done"), s, "还没到的步骤：原样");
 });
@@ -92,4 +94,17 @@ test("说明的结构核对与时间格式", () => {
   assert.ok(!isOnboardingNote({ step: "role" }));
   assert.ok(validTime("09:00") && validTime("23:59"));
   assert.ok(!validTime("24:00") && !validTime("9:00"));
+});
+
+test("编号跳过没出现的步骤（已有团队默认的所有者没有孵化这一步）；诞生记录没有编号", async () => {
+  const { stepNumber } = await import("../src/features/onboarding/model.ts");
+  const s = { ...initialState("owner"), na: ["hatch" as const] };
+  assert.equal(stepNumber(s, "connect"), "②");
+  assert.equal(stepNumber(initialState("owner"), "connect"), "③");
+  assert.equal(stepNumber(s, "birth"), null);
+});
+
+test("查看者那条线没有孵化与界面微调；成员那条线不孵化", () => {
+  assert.ok(!TRACK_STEPS.viewer.includes("hatch") && !TRACK_STEPS.viewer.includes("tune"));
+  assert.ok(!TRACK_STEPS.member.includes("hatch"));
 });

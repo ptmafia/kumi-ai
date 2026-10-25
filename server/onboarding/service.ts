@@ -222,6 +222,9 @@ async function buildNote(ctx: Context, row: OnboardingRow, s: OnboardingState, s
     }
     case "needs":
       return { details: { v: 1, step, text: tr(s.track === "viewer" ? COPY.needsViewer : COPY.needsMember) }, complete: "done" };
+    case "hatch":
+    case "tune":
+      return { details: null, complete: "done" };
   }
 }
 

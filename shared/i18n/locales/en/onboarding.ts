@@ -10,6 +10,9 @@ const dict: Record<string, string> = {
   这里的规矩: "How the team counts",
   试一个: "Try one",
   需要你的时候: "When you're needed",
+  "长出你的 Kumi": "Hatch your Kumi",
+  "你的界面": "Your layout",
+  "不用了": "No thanks",
   // 角色
   广告投放: "Paid ads",
   电商运营: "E-commerce",

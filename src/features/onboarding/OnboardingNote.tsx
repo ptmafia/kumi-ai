@@ -56,7 +56,7 @@ export function OnboardingNote({ id, data, onAsk }: { id: string; data: Onboardi
       )}
       {!data.reply && data.connected && <AgentByline name="Kumi" kumi />}
       <div className="flex flex-col gap-2">
-        {n && data.step !== "closing" && (
+        {n && data.step !== "closing" && data.step !== "birth" && (
           <p className="m-0 text-micro font-medium tracking-wide text-accent-ink">
             {n} {t(STEP_TITLE[data.step])}
           </p>
@@ -135,7 +135,7 @@ function ChipRow({ label, children }: { label: string; children: ReactNode }) {
 
 function Controls({ data, ob }: { data: OnboardingNoteDetails; ob: OnboardingApi }) {
   const step = data.step;
-  if (step === "closing") return null;
+  if (step === "closing" || step === "birth") return null;
   const busy = ob.busy;
   const pick = (body: OnboardingAct, key: string) => void ob.act(body, key);
   const skip = <Chip ghost label={t(SKIP_LABEL[step])} busy={busy === "skip"} disabled={!!busy} onClick={() => pick({ step, choice: "skip" }, "skip")} />;

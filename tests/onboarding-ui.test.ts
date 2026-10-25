@@ -37,8 +37,8 @@ test("「接着做」：中途问了别的、上手停着时出；在等建规�
 
 test("步骤编号按这条线算（① ② ③…），收尾那一句没有", () => {
   assert.equal(stepNumber(st({}), "role"), "①");
-  assert.equal(stepNumber(st({}), "today"), "④");
-  assert.equal(stepNumber({ track: "member" }, "try"), "③");
+  assert.equal(stepNumber(st({}), "today"), "⑤");
+  assert.equal(stepNumber({ track: "member" }, "try"), "④");
   assert.equal(stepNumber(st({}), "closing"), null);
 });
 

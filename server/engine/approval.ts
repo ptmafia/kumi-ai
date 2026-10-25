@@ -346,7 +346,8 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
       if (old.status === "approved") return old.editedArgs ? runEdited(JSON.parse(old.editedArgs)) : undefined;
       if (old.status === "rejected")
         return {
-          block: { reason: old.reason || "用户拒绝了本次工具调用" },
+          // 「不，改成…」的拒绝（T 可信与可控）：重放时同样按「改成」交给模型
+          block: { reason: old.decidedBy && isReviseRow(old) && old.reason ? reviseReason(old.reason) : old.reason || "用户拒绝了本次工具调用" },
         };
       // 已经开始执行过（运行中 / 完成 / 失败 / 中断）：没有可等的决策，挂起等人只会让运行卡死、
       // 用户点批准也只会得到「已经处理或已过期」。直接拦下并告诉模型，不重复执行。

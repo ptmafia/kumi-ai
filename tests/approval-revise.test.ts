@@ -10,7 +10,7 @@ await setupTestDb("approval-revise");
 after(async () => { await teardownTestDb(); });
 
 const { now, id, addResource } = await import("../server/store");
-const { createApprovalHook, decideApproval, reviseReason, _setApprovalPollMsForTests } = await import("../server/engine/approval");
+const { createApprovalHook, decideApproval, reviseReason, computeActionId, _setApprovalPollMsForTests } = await import("../server/engine/approval");
 import type { Context } from "../server/store";
 import type { AgentConfig } from "../shared/types";
 
@@ -140,4 +140,14 @@ test("步骤行：「改成」认成拒绝（不算失败），写「你让 Kumi
   assert.equal((f as { revise?: string }).revise, "把「双 11」换成「618」");
   assert.deepEqual(toolFailureView(f), { key: "你让 Kumi 改成：「{text}」", params: { text: "把「双 11」换成「618」" } });
   assert.deepEqual(toolFailureView(toolFailure("用户拒绝了本次工具调用（用户在确认卡上没有确认）")), { key: "你拒绝了这一步" });
+});
+
+test("复核 I3：崩溃重放时这一行已经是「改成」的拒绝——照样按「改成」交给模型（不是只给原话）", async () => {
+  const runId = id("run");
+  await makeRun(runId);
+  const agent = await makeAgent();
+  const event = { lane: "main", runId, toolCallId: "tc_replay", toolName: "update_budget", args: { budget: 9 } };
+  await insertRow("actions", { id: computeActionId(runId, event.toolCallId, event.toolName, event.args), workspaceId, runId, toolCallId: event.toolCallId, name: event.toolName, args: JSON.stringify(event.args), status: "rejected", decidedBy: "u_fixture", reason: "预算改成 300", answer: JSON.stringify({ revise: true }), result: null, createdAt: now(), updatedAt: now() });
+  const r = await hookWith(agent).handler(event as never, chordContext);
+  assert.match(r?.block?.reason ?? "", /^用户拒绝了本次工具调用，并要求改成：「预算改成 300」/);
 });

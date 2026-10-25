@@ -217,7 +217,7 @@ export async function handleOntologyApi(req: IncomingMessage, res: ServerRespons
     }
     if (parts[2] === "benchmark" && parts[3] === "verify" && parts[4] === "undo" && parts.length === 5 && method === "POST") {
       requireInteractive(ctx);
-      const b = parse(z.object({ caseId: z.string().max(80), added: z.boolean() }).strict(), await h.json(req, 2000));
+      const b = parse(z.object({ caseId: z.string().max(80), added: z.boolean(), prev: z.object({ by: z.string().max(80), at: z.number() }).strict().optional() }).strict(), await h.json(req, 2000));
       h.send(res, await unverifyBenchmarkQuestion(ctx, ref, b));
       return true;
     }

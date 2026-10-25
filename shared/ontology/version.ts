@@ -56,10 +56,11 @@ export function identifiersIn(src: string): string[] {
 }
 
 /**
- * 发布时给指标记认证（T 可信与可控）：口径新增或变了（签名不同）的，人发布（human）记 { by, at }，否则不记；
+ * 发布时给指标记认证（T 可信与可控）：口径新增或变了（签名不同）的，人发布（human）记 { by, at }；
+ * 不是人发布的：自动应用（unattended）记成「没有认证」（by 为空串，不会退回成默认口径的确认人），默认本体不记（等确认默认口径）。
  * 口径没变的沿用上一个已发布版本的认证（上一版没有就没有）。草稿里带的 certified 一律不信。返回新的定义（不改入参）。
  */
-export function certifyMetrics(prev: OntologyDef | null, next: OntologyDef, o: { by: string; at: number; human: boolean }): OntologyDef {
+export function certifyMetrics(prev: OntologyDef | null, next: OntologyDef, o: { by: string; at: number; human: boolean; unattended?: boolean }): OntologyDef {
   return {
     ...next,
     metrics: next.metrics.map((m) => {
@@ -67,7 +68,7 @@ export function certifyMetrics(prev: OntologyDef | null, next: OntologyDef, o: {
       const { certified: _drop, ...rest } = m;
       const before = prev?.metrics.find((x) => !isMetricReuse(x) && x.name === m.name) as MetricDef | undefined;
       const same = !!before && !!prev && metricSignature(prev, m.name) === metricSignature(next, m.name);
-      const certified = same ? before!.certified : o.human ? { by: o.by, at: o.at } : undefined;
+      const certified = same ? before!.certified : o.human ? { by: o.by, at: o.at } : o.unattended ? { by: "", at: o.at } : undefined;
       return certified ? { ...rest, certified } : rest;
     }),
   };

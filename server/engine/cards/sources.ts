@@ -90,9 +90,9 @@ export function metricSourceOf(value: unknown, details?: unknown, titleOf?: (oid
 
 /** compute_metric details 里的认证（只给界面；坏数据丢掉） */
 function certifiedOf(details: unknown): { certified?: NonNullable<CardSourceMetric["certified"]> } {
-  const c = (details as { certified?: { by?: unknown; left?: unknown; at?: unknown } } | null | undefined)?.certified;
+  const c = (details as { certified?: { by?: unknown; left?: unknown; at?: unknown; id?: unknown } } | null | undefined)?.certified;
   if (!c || typeof c.at !== "number") return {};
-  return { certified: { by: typeof c.by === "string" ? c.by : null, ...(c.left === true ? { left: true as const } : {}), at: c.at } };
+  return { certified: { by: typeof c.by === "string" ? c.by : null, ...(c.left === true ? { left: true as const } : {}), at: c.at, ...(typeof c.id === "string" ? { id: c.id } : {}) } };
 }
 
 function explainOf(value: unknown, details: unknown, titleOf?: (oid: string) => string | undefined): { explain?: MetricExplain } {

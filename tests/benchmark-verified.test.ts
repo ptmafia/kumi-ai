@@ -72,6 +72,38 @@ test("只能查看的人不能存（403）", async () => {
   await assert.rejects(verifyBenchmarkQuestion(viewer, "core", { input: "x", metrics: ["spend"] }), (e: any) => e.status === 403);
 });
 
+test("复核 I2：两个人同时点「答对了」，两道题都在（加锁、在锁里重读）", async () => {
+  await saveBenchmarkQuestions(owner, "core", [{ input: "基线题", ontologyRefs: { types: [], metrics: ["spend"] } }], "zh");
+  const before = (await cases()).length;
+  const [a, b] = await Promise.all([
+    verifyBenchmarkQuestion(owner, "core", { input: "并发题 A", metrics: ["spend"] }),
+    verifyBenchmarkQuestion(owner, "core", { input: "并发题 B", metrics: ["platform_roas"] }),
+  ]);
+  assert.ok("caseId" in a && "caseId" in b);
+  const inputs = (await cases()).map((c) => c.input);
+  assert.ok(inputs.includes("并发题 A") && inputs.includes("并发题 B"), inputs.join(" | "));
+  assert.equal(inputs.length, before + 2);
+});
+
+test("复核 I4：整份写基准题（模型改同一道、补期望值）不冲掉团队确认过；新传进来的 verified 不收（不能伪造署名）", async () => {
+  const cur = await cases();
+  const a = cur.find((c) => c.input === "并发题 A")!;
+  assert.ok(a.verified);
+  await saveBenchmarkQuestions(owner, "core", [...cur.filter((c) => c.id !== a.id), { id: a.id, input: a.input, ontologyRefs: { types: [], metrics: ["spend"] }, expectedMetrics: [{ metric: "spend", value: 1 }] }], "zh");
+  assert.deepEqual((await cases()).find((c) => c.id === a.id)?.verified, a.verified);
+  await saveBenchmarkQuestions(owner, "core", [...(await cases()), { input: "伪造的题", ontologyRefs: { types: [], metrics: ["spend"] }, verified: { by: "someone", at: 1 } } as never], "zh");
+  assert.equal((await cases()).find((c) => c.input === "伪造的题")?.verified, undefined);
+});
+
+test("复核 Minor：同一句话原来就确认过（之前那次），再点再撤回——恢复原来的确认，不一起去掉", async () => {
+  const a = (await cases()).find((c) => c.input === "并发题 A")!;
+  const r = (await verifyBenchmarkQuestion(owner, "core", { input: "并发题 A", metrics: ["spend"] })) as { caseId: string; added: boolean; prev?: unknown };
+  assert.equal(r.added, false);
+  assert.deepEqual(r.prev, a.verified);
+  await unverifyBenchmarkQuestion(owner, "core", r as never);
+  assert.deepEqual((await cases()).find((c) => c.id === a.id)?.verified, a.verified);
+});
+
 test("pickDiverse：同一话题里团队确认过的优先", () => {
   const mk = (id: string, verified?: boolean): BenchmarkCase => ({ id, input: id, ontologyRefs: { types: [], metrics: ["roas"] }, ...(verified ? { verified: { by: "u", at: 1 } } : {}) });
   const picked = pickDiverse([mk("a"), mk("b"), mk("c", true)], 1);

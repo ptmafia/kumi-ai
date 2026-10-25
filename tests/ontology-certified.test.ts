@@ -91,6 +91,7 @@ test("certificationOf / certificationView：显示名；离开的成员；系统
   assert.equal(c?.by, "u_cert_owner");
   const v = await certificationView(owner, c!);
   assert.equal(v.by, "王小明", JSON.stringify(v));
+  assert.equal(v.id, "u_cert_owner");
   assert.equal(v.left, undefined);
   assert.deepEqual(await certificationView(owner, { by: "system", at: 5 }), { by: null, at: 5 });
   await repo(Memberships).delete({ workspaceId: ws, userId: "u_cert_editor" });
@@ -119,4 +120,17 @@ test("definitionHash 不含认证（发布时间不同、哈希不变；模型�
   const a = coreDef();
   const b = certifyMetrics(null, coreDef(), { by: "u1", at: 123, human: true });
   assert.equal(definitionHash(a), definitionHash(b));
+});
+
+test("复核 I1：自动应用改了 / 新增的指标记成「没有认证」（by 空串），不退回成默认口径的确认人；默认本体照旧不记；用草稿算时没有认证", () => {
+  const v1 = certifyMetrics(null, coreDef(), { by: "system", at: 1, human: false });
+  assert.equal(metricOf(v1, "platform_roas").certified, undefined, "默认本体不记，等确认");
+  const changed = mut(structuredClone(v1), (d) => ((d.metrics.find((m) => "name" in m && m.name === "platform_roas") as MetricDef).timezone = "UTC"));
+  const auto = certifyMetrics(v1, changed, { by: "system", at: 9, human: false, unattended: true });
+  assert.deepEqual(metricOf(auto, "platform_roas").certified, { by: "", at: 9 });
+  const fake = (def: Record<string, unknown>, draft = false) =>
+    ({ draft, core: { id: "c" }, metrics: new Map([["m", { def: { name: "m", ...def }, scope: "core" }]]), settings: { defaultBasis: { state: "confirmed", platforms: [], at: 1, v: 1, confirmedBy: "u9", confirmedAt: 777 } } }) as never;
+  assert.equal(certificationOf(fake({ certified: { by: "", at: 9 } }), "m"), null, "自动应用改过的不算认证、也不退回确认人");
+  assert.deepEqual(certificationOf(fake({}), "m"), { by: "u9", at: 777 });
+  assert.equal(certificationOf(fake({ certified: { by: "u1", at: 5 } }, true), "m"), null, "草稿运行不出认证");
 });

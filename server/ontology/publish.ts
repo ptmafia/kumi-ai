@@ -510,7 +510,7 @@ function assertCanPublish(l: Loaded) {
   if (!canPublishOf(l.layer, l.a.permission)) fail(403, "只有公共本体的管理者可以发布公共本体变更");
 }
 
-async function publishLocked(ctx: Context, id: string, o: { expectedDraftHash?: string; kind: PublishKind; draft?: OntologyDef; fromV?: number; keepDraft?: OntologyDef; expectV?: number; platforms?: string[] }) {
+async function publishLocked(ctx: Context, id: string, o: { expectedDraftHash?: string; kind: PublishKind; draft?: OntologyDef; fromV?: number; keepDraft?: OntologyDef; expectV?: number; platforms?: string[]; /** 认证记谁（自动应用里有人确认过时，T 可信与可控） */ certifyBy?: string }) {
   await lockOntology(ctx, id);
   const l = await loadFor(ctx, id, "edit", o.draft);
   assertCanPublish(l);
@@ -527,8 +527,9 @@ async function publishLocked(ctx: Context, id: string, o: { expectedDraftHash?: 
   const v = check.v;
   const t = now();
   // 认证（T 可信与可控）：人发布 / 回滚时口径新增或变了的指标记发布人；默认本体、自动应用不记；没变的沿用上一版
-  const human = (o.kind === "publish" || o.kind === "rollback") && !!ctx.userId && !ctx.system;
-  const next = certifyMetrics(l.published, checked, { by: ctx.userId || "system", at: t, human });
+  // certifyBy：系统身份发布、但有人在确认卡上确认过（自动应用 approved）时，按那个人记
+  const human = !!o.certifyBy || ((o.kind === "publish" || o.kind === "rollback") && !!ctx.userId && !ctx.system);
+  const next = certifyMetrics(l.published, checked, { by: o.certifyBy || ctx.userId || "system", at: t, human, unattended: o.kind === "auto_apply" });
   const hash = definitionHash(next);
   const { profiles: _p, reviewed, ...publishedDef } = next;
   const metricVersions = Object.fromEntries(Object.entries(check.plan.metricVersions).map(([k, x]) => [k, x.to]));
@@ -653,13 +654,13 @@ export async function versions(ctx: Context, ref: string): Promise<VersionEntry[
  * 发布一份给定的定义（不是草稿），草稿换成 keepDraft（计划 M2-7 自动应用 / 撤销自动应用用）。
  * 调用方负责事务外的准备；这里在事务里加锁、检查、写版本。kind = auto_apply 时发布门槛只提醒不拦（M2-6）。
  */
-export async function publishDefinition(ctx: Context, ref: string, o: { definition: OntologyDef; keepDraft: (current: OntologyDef) => OntologyDef; kind: PublishKind; fromV?: number; expectV?: number }) {
+export async function publishDefinition(ctx: Context, ref: string, o: { definition: OntologyDef; keepDraft: (current: OntologyDef) => OntologyDef; kind: PublishKind; fromV?: number; expectV?: number; certifyBy?: string }) {
   const id = await resolveOntologyId(ctx, ref);
   return transaction(async () => {
     await lockOntology(ctx, id);
     const a = await getAsset(ctx, id, { need: "edit", kinds: ["ontology"] });
     const data = ontologyData(a);
     if (o.expectV !== undefined && (data.v ?? 0) !== o.expectV) fail(409, "已发布的版本变了，请刷新后再试", undefined, { code: "conflict" });
-    return publishLocked(ctx, id, { kind: o.kind, draft: o.definition, fromV: o.fromV, keepDraft: o.keepDraft(data.draft ?? emptyDef()) });
+    return publishLocked(ctx, id, { kind: o.kind, draft: o.definition, fromV: o.fromV, keepDraft: o.keepDraft(data.draft ?? emptyDef()), ...(o.certifyBy ? { certifyBy: o.certifyBy } : {}) });
   });
 }

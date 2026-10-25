@@ -10,12 +10,15 @@ import type { OntologyRuntime } from "./runtime.ts";
 import { memberNames } from "./owners.ts";
 
 export type Certification = { by: string; at: number };
-export type CertificationView = { by: string | null; left?: true; at: number };
+export type CertificationView = { by: string | null; left?: true; at: number; /** 认证人的 id（界面上是自己时写「你」） */ id?: string };
 
 export function certificationOf(rt: OntologyRuntime, metricName: string): Certification | null {
+  // 用草稿算（变更前后对比、评估）：草稿里的认证不算数
+  if (rt.draft) return null;
   const m = rt.metrics.get(metricName);
   if (!m) return null;
-  if (m.def.certified?.by && typeof m.def.certified.at === "number") return { by: m.def.certified.by, at: m.def.certified.at };
+  // by 为空串 = 自动应用改过、没人认证（不退回成默认口径的确认人）
+  if (m.def.certified) return m.def.certified.by && typeof m.def.certified.at === "number" ? { by: m.def.certified.by, at: m.def.certified.at } : null;
   const basis = rt.settings?.defaultBasis;
   if (m.scope === "core" && rt.core && basis?.state === "confirmed" && basis.confirmedAt) return { by: basis.confirmedBy || "system", at: basis.confirmedAt };
   return null;
@@ -25,5 +28,5 @@ export async function certificationView(ctx: Context, c: Certification): Promise
   if (!c.by || c.by === "system") return { by: null, at: c.at };
   const n = (await memberNames(ctx, [c.by])).get(c.by);
   if (!n || n.left) return { by: null, left: true, at: c.at };
-  return { by: n.name, at: c.at };
+  return { by: n.name, at: c.at, id: c.by };
 }

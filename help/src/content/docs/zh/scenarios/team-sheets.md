@@ -7,12 +7,12 @@ assets: [ontology, file, conversation]
 capabilities: [O13, O12, C10, C11, L04]
 philosophy: [answer-first, shared-understanding, your-permissions]
 roles: [owner, editor, member]
-verified: 2026-10-25@84f2feba
+verified: 2026-10-25@fff2ba85
 ---
 
 不是所有数据都在平台里。达人合作的费用、线下门店的销售、市场部手里的活动预算，往往只存在团队自己维护的一张表格里。在「Kumi 演示」里，内容运营小周每个月和十几位跑步达人合作，费用、合作活动、发布日期都记在一张 Excel 里；投放负责人小林想知道「算上达人费用，银灰跑鞋这个月的整体投入产出是多少」，以前得把两边的表合在一起手算。现在小周把这张表丢给 Kumi，当场就能问；觉得以后常用，再说一句「导入本体」，这张表就成了团队维护的对象，和 Meta、Shopify 的数据一起按同一口径回答。
 
-为什么交给 Kumi？团队的表最大的问题是「只有做表的人看得懂、只有一份在他电脑里」。Kumi 的做法分两步：先答后建——先把表当附件直接回答，不要求你先建模（见 [先答后建](/zh/philosophy/answer-first/)）；确认常用以后，再导入成本体里的对象，列名对上属性、写清业务说明，全团队按同一本账用（见 [本体：团队对业务的共同理解](/zh/philosophy/shared-understanding/)）。表里有手机号、邮箱这类个人信息时，交给模型之前先打码，保存进本体要工作空间所有者同意（见 [一个 Kumi，按你的权限做事](/zh/philosophy/your-permissions/)）。
+团队的表最大的问题是「只有做表的人看得懂、只有一份在他电脑里」。Kumi 的做法分两步：先答后建——先把表当附件直接回答，不要求你先建模（见 [先答后建](/zh/philosophy/answer-first/)）；确认常用以后，再导入成本体里的对象，列名对上属性、写清业务说明，全团队按同一本账用（见 [本体：团队对业务的共同理解](/zh/philosophy/shared-understanding/)）。表里有手机号、邮箱这类个人信息时，交给模型之前先打码，保存进本体要工作空间所有者同意（见 [一个 Kumi，按你的权限做事](/zh/philosophy/your-permissions/)）。
 
 <!-- shot: scenario-team-sheets | 「上传文件导入」对话框：文件里的每一列对应「达人合作」的哪个属性，「请核对」「像个人信息」标记与预览前几行 -->
 
@@ -100,7 +100,7 @@ Kumi 用 Meta 的花费、达人合作的费用、Shopify 的订单金额，按�
 ## 常见问题
 
 <details>
-<summary>提示「文件有 N 行，一次最多导入 5000 行」？</summary>
+<summary>提示「「…」有 N 行，一次最多导入 5000 行：请拆成几个文件分别导入」？</summary>
 
 拆成几个文件分别导入，按主键会合并成同一批对象。
 </details>

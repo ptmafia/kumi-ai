@@ -88,7 +88,7 @@ While it's stopped, data already synced can still be used but isn't updated, and
 3. If you'd rather not upgrade, **Stop and delete** a sync you don't use much to free up room, or say "only backfill 6 months" in a conversation and sync again.
 4. If you clicked **Pause** yourself, click **Resume** to carry on.
 
-**If it still doesn't work**: only Owners and Editors can manage syncing; Members and Viewers see "Syncing is managed by owners and editors; you can see the status.", so ask one of them. Starting, pausing, switching connections and stopping are all in the audit log, so you can see who did what. See [Sync data to Kumi](/en/ontology/sync-to-kumi/).
+**If it still doesn't work**: only Owners and Editors can manage syncing; Members and Viewers can only see the status when they open sync management (the description reads "To sync new data, ask an Owner or Editor to tell Kumi in a conversation."), so ask one of them. Starting, pausing, switching connections and stopping are all in the audit log, so you can see who did what. See [Sync data to Kumi](/en/ontology/sync-to-kumi/).
 
 **For agents**: the sync status is `backfilling` / `ready` / `paused` / `error`; `error.code` is `not_connected`, `setup_required`, `integration_missing`, `platform` or `member_left`; `error.next.kind` is `connect`, `retry` or `takeover`, and `plan` when paused at the limit; for `not_connected`, `setup_required` and `platform`, the job stays scheduled and retries on its own with backoff. Only Owners and Editors can deal with it; external clients have no tools for managing syncs.
 

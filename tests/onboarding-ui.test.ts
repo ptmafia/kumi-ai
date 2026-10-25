@@ -13,7 +13,7 @@ import { buildTurns } from "../src/features/conversation/model.ts";
 
 const note = (id: string, data: Partial<OnboardingNoteDetails> & { step: OnboardingNoteDetails["step"] }) => ({ type: "onboarding", id, data: { v: 1, text: "…", ...data } as OnboardingNoteDetails });
 const st = (o: Partial<OnboardingState>): OnboardingState => ({ ...initialState("owner"), ...o });
-const api = (state: OnboardingState, activeId: string | null, o: Partial<OnboardingApi> = {}): OnboardingApi => ({ state, activeId, busy: null, focusNext: false, consumeFocus: () => {}, act: async () => {}, resume: async () => {}, canSend: true, ...o });
+const api = (state: OnboardingState, activeId: string | null, o: Partial<OnboardingApi> = {}): OnboardingApi => ({ state, activeId, busy: null, focusNext: false, consumeFocus: () => {}, act: async () => true, resume: async () => {}, canSend: true, describing: null, describe: async () => true, ...o });
 const render = (data: OnboardingNoteDetails, value: OnboardingApi | null, id = "n1") => renderToStaticMarkup(h(OnboardingProvider, { value, children: h(OnboardingNote, { id, data, onAsk: () => {} }) }));
 
 test("能点的那一条：会话里最后一条、步骤等于当前步骤；之前问过的同一步只留文字", () => {

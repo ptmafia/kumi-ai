@@ -35,3 +35,14 @@ export function stepNumber(state: Pick<OnboardingState, "track" | "na"> | null, 
   const i = TRACK_STEPS[state.track].filter((x) => !(state.na ?? []).includes(x)).indexOf(step);
   return i < 0 ? null : "①②③④⑤⑥⑦⑧"[i];
 }
+
+/**
+ * 角色这一步在输入框里打的一句话交给孵化（h 流第三节：模板对不上时）：只认一句普通的话——带附件、引用、/ 命令、@ 了别的 Agent、
+ * 选了「让 Kumi 搭」、正在运行、不在角色这一步时照常发（返回 null）。返回去掉首尾空白的那句话。
+ */
+export function describeText(state: Pick<OnboardingState, "current" | "await"> | null, o: { draft: string; attachments: number; references: number; running: boolean; mentioned: boolean; build: boolean }): string | null {
+  if (state?.current !== "role" || state.await) return null;
+  const text = o.draft.trim();
+  if (!text || text.startsWith("/") || o.attachments || o.references || o.running || o.mentioned || o.build) return null;
+  return text;
+}

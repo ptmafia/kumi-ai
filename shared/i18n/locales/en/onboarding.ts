@@ -202,7 +202,7 @@ const dict: Record<string, string> = {
   "hatch::回到对话": "Back to the conversation",
   "hatch::侧栏：{items}": "Sidebar: {items}",
   "hatch::{name}，{progress}。{cells}": "{name}, {progress}. {cells}",
-  "hatch::你的 Kumi 还是空的。在「开始使用 Kumi」里告诉我你负责什么，我们一起把它做出来。": "Your Kumi is still empty. Tell me what you work on in “Get started with Kumi,” and we'll build it together.",
+  "hatch::你的 Kumi 还是空的。在「开始使用 Kumi」里选一个你负责的事，或用一句话说你做什么，我们一起把它做出来。": "Your Kumi is still empty. In “Get started with Kumi,” pick what you work on or describe it in one sentence, and we'll build it together.",
   "hatch::{d} 天 {h} 小时": "{d} d {h} h",
   "hatch::{h} 小时 {m} 分": "{h} h {m} min",
   "Meta 广告": "Meta Ads",
@@ -223,5 +223,7 @@ const dict: Record<string, string> = {
   "这句我这次没读准，先按通用的样子长出来，确认后随时说一句就能改：自动化和连接提到侧栏，每天早上先看等你拍板的事，再看指标、规则提醒和授权。选一个数据来源就开始一格一格亮起来。": "I couldn't quite read that this time, so here's a general setup to start — you can change it any time with one sentence after you confirm: Automations and Connections are in the sidebar, and each morning you'll see decisions waiting for you first, then metrics, rule alerts and access. Choose a data source and it starts lighting up piece by piece.",
   "选一个数据来源": "choose a data source",
   "一句话要 1 到 500 个字": "Keep it to one sentence of 1–500 characters",
+  "Kumi 正在按你说的搭…": "Kumi is setting it up from what you said…",
+  "在对话里接 · 只读": "Connect in chat · read-only",
 };
 export default dict;

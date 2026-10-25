@@ -19,7 +19,8 @@ export function platformList(labels: string[], tr: Tr): string {
 }
 
 export const COPY = {
-  ownerHello: msg("你好 {name}，我是 Kumi。你说一句话，我把算对的数和下一步摆到你面前，你只需要点头或者改一处。"),
+  /** {narrative}：shared/narrative.ts 的同一句话（按界面语言） */
+  ownerHello: msg("你好 {name}，我是 Kumi。{narrative}"),
   ownerAsk: msg("先问一句：你平时主要负责什么？"),
   ownerHatchHint: msg("选好后，我按你的工作长出一个你自己的 Kumi——侧栏放什么、每天早上先看什么，都替你排好。"),
   hatchGrown: msg("好，按{role}的节奏，你的 Kumi 长出来了：常用的入口提到侧栏，每天早上先看等你拍板的事，再看指标、规则提醒和授权。确认之后它就是你的，接上 {platform} 就开始一格一格亮起来。"),

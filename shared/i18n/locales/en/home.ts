@@ -17,7 +17,8 @@ const dict: Record<string, string> = {
   "搜索 Agent（名称、描述、拼音）": "Search agents (name, description, pinyin)",
   "没有匹配「{q}」的 Agent": "No agents match \"{q}\"",
   // 单一主助手 S1-3：首页「问 Kumi」
-  "有什么想弄清的，直接问 Kumi。": "Anything you want to figure out? Just ask Kumi.",
+  // 叙事收窄（shared/narrative.ts）：首页副标题、上手第一句、「今天」起步卡共用的同一句话
+  "投放和销售的数，问一句就有答案；哪里变了，Kumi 每天主动告诉你；要调整的，你确认后它才动手。": "Ask about your ad and sales numbers and get the answer right away. Every day, Kumi tells you what changed. When something needs adjusting, it acts only after you confirm.",
   "问 Kumi…": "Ask Kumi…",
   "试试": "Try",
   "新建本体": "New ontology",

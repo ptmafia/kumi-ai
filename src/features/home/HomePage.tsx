@@ -40,6 +40,7 @@ import { AnswerFirst } from "./AnswerFirst";
 import { Skeleton } from "@/components/ui/skeleton";
 import { preloadConversationPage, whenIdle } from "@/app/preload";
 import { KumiMark } from "@/components/brand/KumiLogo";
+import { NARRATIVE } from "../../../shared/narrative.ts";
 
 const storageIO = { read: readStorage, write: writeStorage };
 
@@ -310,7 +311,7 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
           <h1 className="m-0 font-serif text-display font-medium text-ink">
             {t("{greeting}，{name}", { greeting: greeting(new Date()), name: data.user.name })}
           </h1>
-          <p className="mt-2 mb-0 text-body text-ink-3">{t("有什么想弄清的，直接问 Kumi。")}</p>
+          <p data-home-narrative className="mt-2 mb-0 max-w-[34rem] text-body text-balance text-ink-3">{t(NARRATIVE)}</p>
         </div>
         {/* 先答后建：接好平台后的第一个数、接着问、口径确认（server/ontology/default-core.ts）；不涉及「今天」 */}
         {canEdit && (

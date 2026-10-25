@@ -54,8 +54,7 @@ const dict: Record<string, string> = {
   先不提醒: "今は表示しない",
   // Kumi 说的话
   "{list}和{last}": "{list}と{last}",
-  "你好 {name}，我是 Kumi。你说一句话，我把算对的数和下一步摆到你面前，你只需要点头或者改一处。":
-    "{name} さん、こんにちは。Kumi です。ひとこと伝えてもらえれば、正しい数字と次の一手をそろえます。うなずくか、一か所直すだけで大丈夫です。",
+  "你好 {name}，我是 Kumi。{narrative}": "{name} さん、Kumi です。{narrative}",
   "先问一句：你平时主要负责什么？": "まずお聞きします。主に何を担当していますか？",
   "欢迎来到 {workspace}，{name}。{owner} 已经接好了 {platforms}，你直接问就行。": "{workspace} へようこそ、{name} さん。{owner} さんが {platforms} をつないであるので、すぐに質問できます。",
   "欢迎来到 {workspace}，{name}。团队已经接好了 {platforms}，你直接问就行。": "{workspace} へようこそ、{name} さん。チームが {platforms} をつないであるので、すぐに質問できます。",

@@ -41,6 +41,7 @@ import {
 } from "../../shared/onboarding.ts";
 import { platformLabel } from "../../shared/ontology/labels.ts";
 import type { StandardPlatform } from "../../shared/ontology/standard-actions.ts";
+import { NARRATIVE } from "../../shared/narrative.ts";
 import { COPY, platformList, roleQuestionsText, ruleCondition, trOf } from "./copy.ts";
 import { roleAnswer, sampleAnswer } from "./first-answer.ts";
 import { birthRecord, connectedPlatforms, renameWorkspace } from "./hatch.ts";
@@ -175,7 +176,7 @@ async function buildNote(ctx: Context, row: OnboardingRow, s: OnboardingState, s
         // 还能孵化（新工作空间、没有团队默认）：预告一句选了以后会长出什么
         const { teamUiInfo } = await import("../ui-config/service.ts");
         const hint = (await teamUiInfo(ctx)) ? "" : tr(COPY.ownerHatchHint);
-        return { details: { v: 1, step, text: para(tr(COPY.ownerHello, { name }), tr(COPY.ownerAsk), hint), roles: rolesFor("owner") } };
+        return { details: { v: 1, step, text: para(tr(COPY.ownerHello, { name, narrative: tr(NARRATIVE) }), tr(COPY.ownerAsk), hint), roles: rolesFor("owner") } };
       }
       const ws = (await repo(Workspaces).findOne({ where: { id: ctx.workspaceId }, select: { id: true, name: true } }))?.name ?? "";
       const { platforms } = await connectedPlatforms(ctx, locale);

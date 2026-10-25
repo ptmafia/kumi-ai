@@ -54,8 +54,7 @@ const dict: Record<string, string> = {
   先不提醒: "Don't remind me now",
   // Kumi 说的话
   "{list}和{last}": "{list} and {last}",
-  "你好 {name}，我是 Kumi。你说一句话，我把算对的数和下一步摆到你面前，你只需要点头或者改一处。":
-    "Hi {name}, I'm Kumi. Tell me what you need and I'll put the right numbers and the next step in front of you. You just approve or change one thing.",
+  "你好 {name}，我是 Kumi。{narrative}": "Hi {name}, I'm Kumi. {narrative}",
   "先问一句：你平时主要负责什么？": "First, what do you mostly work on?",
   "欢迎来到 {workspace}，{name}。{owner} 已经接好了 {platforms}，你直接问就行。": "Welcome to {workspace}, {name}. {owner} has already connected {platforms}, so you can just ask.",
   "欢迎来到 {workspace}，{name}。团队已经接好了 {platforms}，你直接问就行。": "Welcome to {workspace}, {name}. The team has already connected {platforms}, so you can just ask.",

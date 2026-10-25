@@ -232,3 +232,17 @@ test("本体摘要与数据状态标签：有同步到 Kumi 的类型时不再�
   assert.equal(m.label, "实时查询 + 同步到 Kumi");
   assert.doesNotMatch(m.hint, /不保存/);
 });
+
+test("对话里的回填状态条：这一轮确认过同步、还在回填时挂在回答下面，写进度与预计；回填完就不显示", async () => {
+  const { syncFollowTypes, syncFollowText } = await import("../src/features/ontology/syncModel.ts");
+  const result = JSON.stringify({ status: "backfilling", types: [{ type: "order", title: "订单" }, { type: "ad_spend_daily", title: "每日广告花费" }], next: "x" });
+  const steps = [
+    { id: "m", toolName: "compute_metric", status: "error", result: "x", children: [] },
+    { id: "s", toolName: "sync_data", status: "done", result, children: [] },
+  ] as any[];
+  assert.deepEqual(syncFollowTypes(steps), ["order", "ad_spend_daily"]);
+  assert.deepEqual(syncFollowTypes([{ ...steps[1], result: JSON.stringify({ status: "ready", types: [{ type: "order" }] }) }] as any[]), [], "这一步里已经同步完：不挂");
+  const views = [view({ type: "order", status: "backfilling", progress: { done: 80, total: 366 }, etaSeconds: 30 }), view({ type: "ad_spend_daily", title: "每日广告花费", status: "backfilling", progress: { done: 120, total: 366 }, etaSeconds: 200 }), view({ type: "customer", title: "客户", status: "backfilling" })];
+  assert.equal(syncFollowText(views, ["order", "ad_spend_daily"]), "订单、每日广告花费回填中 · 已回填 100 / 366 天 · 预计还要约 3 分钟");
+  assert.equal(syncFollowText([view({ type: "order" }), view({ type: "ad_spend_daily" })], ["order", "ad_spend_daily"]), null, "都回填完：不显示");
+});

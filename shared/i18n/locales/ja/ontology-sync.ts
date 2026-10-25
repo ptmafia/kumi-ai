@@ -137,5 +137,7 @@ const dict: Record<string, string> = {
   "来自集成的数据默认实时查询，已同步的类型在 Kumi 里存一份并按时更新；上传或新建的数据保存在 Kumi 里": "連携のデータは既定でリアルタイムに照会し、同期したタイプは Kumi にコピーを保存して定期的に更新します。アップロード・新規作成したデータは Kumi に保存されます",
   "{sources}；{types}已同步到 Kumi，其余实时查询。": "{sources}。{types} は Kumi に同期済みで、それ以外はリアルタイムに照会します。",
   "{reason}。重新连好后会自动接着同步": "{reason}。接続し直すと自動で同期を再開します",
+  " · 预计还要{time}": " · 残り{time}",
+  "{types}回填中 · 已回填 {done} / {total} 天{eta}": "{types} を取り込み中 · {done} / {total} 日分完了{eta}",
 };
 export default dict;

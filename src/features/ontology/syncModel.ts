@@ -145,3 +145,30 @@ export function syncRowStatus(views: SyncView[] | null): { text: string; warn: b
 
 /** 用谁的连接：自己的写「用你的连接」 */
 export const syncUserText = (v: SyncView): string => (v.syncUser?.me ? t("用你的连接") : v.syncUser?.name ? t("用 {name} 的连接", { name: v.syncUser.name }) : "");
+
+// ---------------------------------------------------------------- 对话里的回填状态条
+
+/** 这一轮里确认过的同步、那一步结束时还在回填的类型（sync_data 的结果）；没有时 [] */
+export function syncFollowTypes(steps: readonly { toolName: string; status: string; result?: string }[]): string[] {
+  const s = [...steps].reverse().find((x) => x.toolName === "sync_data" && x.status === "done" && x.result);
+  if (!s) return [];
+  try {
+    const r = JSON.parse(s.result!) as { status?: string; types?: { type?: unknown }[] };
+    if (r.status !== "backfilling") return [];
+    return (r.types ?? []).map((x) => String(x.type ?? "")).filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+/** 「订单、每日广告花费回填中 · 已回填 100 / 366 天 · 预计还要约 3 分钟」：天数取平均，预计取最慢的一类；都回填完时 null（不显示） */
+export function syncFollowText(views: SyncView[], types: string[]): string | null {
+  const mine = views.filter((v) => types.includes(v.type));
+  const filling = mine.filter((v) => v.status === "backfilling");
+  if (!filling.length) return null;
+  const done = Math.round(filling.reduce((n, v) => n + v.progress.done, 0) / filling.length);
+  const total = Math.max(...filling.map((v) => v.progress.total));
+  const seconds = Math.max(0, ...filling.map((v) => v.etaSeconds ?? 0));
+  const eta = seconds ? t(" · 预计还要{time}", { time: minutesText(Math.max(1, Math.round(seconds / 60))) }) : "";
+  return t("{types}回填中 · 已回填 {done} / {total} 天{eta}", { types: joinList(filling.map((v) => v.title)), done, total, eta });
+}

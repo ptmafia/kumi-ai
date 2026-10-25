@@ -137,5 +137,7 @@ const dict: Record<string, string> = {
   "来自集成的数据默认实时查询，已同步的类型在 Kumi 里存一份并按时更新；上传或新建的数据保存在 Kumi 里": "Data from integrations is queried live by default, and synced types keep a copy in Kumi that updates on schedule; uploaded or created data is stored in Kumi",
   "{sources}；{types}已同步到 Kumi，其余实时查询。": "{sources}; {types} are synced to Kumi, and the rest is queried live.",
   "{reason}。重新连好后会自动接着同步": "{reason}. Sync resumes on its own once reconnected",
+  " · 预计还要{time}": " · {time} to go",
+  "{types}回填中 · 已回填 {done} / {total} 天{eta}": "Backfilling {types} · {done} / {total} days done{eta}",
 };
 export default dict;

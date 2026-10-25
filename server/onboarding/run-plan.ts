@@ -9,7 +9,7 @@ import type { PrefillReply } from "../engine/durable/generation-params.ts";
 import { onRunFinished } from "../engine/run-hooks.ts";
 import { translate, type Locale } from "../../shared/i18n/index.ts";
 import { todayRulePlan, type OnboardingState } from "../../shared/onboarding.ts";
-import { COPY } from "./copy.ts";
+import { COPY, ruleCondition, trOf } from "./copy.ts";
 
 export type OnboardingRunPlan = { runId: string; input: string; locale: Locale; time: string; args: Record<string, unknown>; callId: string };
 
@@ -43,7 +43,8 @@ export async function planOnboardingRun(rec: RunRecord, content: unknown, tools:
     const p = todayRulePlan(s.role, new Set(rt.core ? rt.metrics.keys() : []));
     if (!p || !rt.core) return null;
     const time = w.check.replace(/^daily@/, "");
-    const args = { ontology: rt.core.id, when: { metric: { name: p.metric, period: p.period, op: p.op, value: p.value, ...(p.of ? { of: p.of } : {}) } }, check: w.check, then: [{ notify: ["creator"] }] };
+    // 规则名用上手里那句条件（按界面语言写；不写时规则按条件生成的中文标题，英文、日文界面上会出中文，诞生记录与自动化列表都显示它）
+    const args = { ontology: rt.core.id, title: ruleCondition(p, trOf(rec.locale ?? "zh")), when: { metric: { name: p.metric, period: p.period, op: p.op, value: p.value, ...(p.of ? { of: p.of } : {}) } }, check: w.check, then: [{ notify: ["creator"] }] };
     const plan: OnboardingRunPlan = { runId: rec.runId, input: text, locale: rec.locale ?? "zh", time, args, callId: callIdOf(rec.runId) };
     plans.set(rec.runId, plan);
     return plan;

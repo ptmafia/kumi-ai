@@ -57,10 +57,13 @@ export function BirthCard({ birth, text, ob, onAsk }: { birth: BirthRecord; text
                   onClick={() => (route ? go(route) : openAnswer())}
                   className="flex w-full min-w-0 items-center gap-3 rounded-lg bg-surface-2 px-3 py-2 text-left outline-none transition-colors duration-fast ease-standard hover:bg-hover focus-visible:shadow-focus"
                 >
-                  <span className="w-20 shrink-0 text-caption text-ink-3">{t(KIND[item.kind])}</span>
-                  <span className="line-clamp-2 min-w-0 flex-1 text-ui font-medium break-words text-ink">
-                    {item.label}
-                    {item.sample && <span className="font-normal text-ink-3">{t("hatch::（示例）")}</span>}
+                  {/* 窄时类别在上一行，宽时左边一列 */}
+                  <span className="flex min-w-0 flex-1 flex-col sm:flex-row sm:items-center sm:gap-3">
+                    <span className="shrink-0 text-caption text-ink-3 sm:w-32">{t(KIND[item.kind])}</span>
+                    <span className="line-clamp-2 min-w-0 flex-1 text-ui font-medium break-words text-ink">
+                      {item.label}
+                      {item.sample && <span className="font-normal text-ink-3">{t("hatch::（示例）")}</span>}
+                    </span>
                   </span>
                   <span className="shrink-0 text-micro text-ink-4 tabular-nums">{offsetText(item.at - birth.start)}</span>
                   <ChevronRight aria-hidden className="size-4 shrink-0 text-ink-4" />

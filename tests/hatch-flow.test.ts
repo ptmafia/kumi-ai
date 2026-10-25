@@ -247,6 +247,7 @@ test("接上 Meta → 连接、本体、第一个答案亮；建好第一条规�
   assert.equal(birth.birth.items[0].label, "团队默认 v1");
   assert.deepEqual(birth.birth.items[1].route, { name: "connection", id: integId });
   assert.equal(birth.birth.items[4].route.name, "rule");
+  assert.equal(birth.birth.items[4].label, "广告活动的 ROAS（平台口径）跌破 1.5", "规则名按上手时的那句、按界面语言写（英文、日文界面不出中文标题）");
   assert.ok(birth.birth.items[4].route.ruleId);
   assert.ok(birth.birth.next.length <= 2);
   assert.ok(birth.birth.next.every((n: any) => !n.resume), "接好了：不用再回到接数据");

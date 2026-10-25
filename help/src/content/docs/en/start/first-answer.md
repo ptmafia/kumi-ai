@@ -48,7 +48,7 @@ If the platform isn't connected yet, Kumi doesn't send you to a settings page. I
 
 **At the start: a true zero**
 
-Before your Kumi has grown, the sidebar has only what the product always has: "New conversation," Search, the conversation list, the "Workspace" menu and your account row. At the top of the sidebar is your workspace name, with a thin four-part progress line and "Hatching · 0 / 4" under it. The four parts are Layout, Connection, Ontology and Rule. If you open Home now, above "Today" there's a blank canvas: "Your Kumi is still empty. Tell me what you work on in the conversation on the left, and we'll build it together." Click **Back to the conversation** to return to "Get started with Kumi." Clicking the name at the top of the sidebar also takes you back to this conversation.
+Before your Kumi has grown, the sidebar has only what the product always has: "New conversation," Search, the conversation list, the "Workspace" menu and your account row. At the top of the sidebar is your workspace name, with a thin four-part progress line and "Hatching · 0 / 4" under it. The four parts are Layout, Connection, Ontology and Rule. If you open Home now, above "Today" there's a blank canvas: "Your Kumi is still empty. Tell me what you work on in “Get started with Kumi,” and we'll build it together." Click **Back to the conversation** to return to "Get started with Kumi." Until hatching is done, the "Try" suggestions on Home keep only "Continue: Get started with Kumi," so nothing pulls you off the main path. Clicking the name at the top of the sidebar also takes you back to this conversation.
 
 **① Getting to know you**
 
@@ -71,7 +71,7 @@ Kumi says: "Done. Here's your Kumi, shaped for Paid ads: the pages you'll use mo
 A line below the card says: "Saved as version 1 of your Layout asset and used as the team's default layout. Say the word anytime to change or undo it." Then choose one:
 
 - **Use this, connect Meta** (the main button; pressing Enter in the name box does the same): the layout becomes team default v1, the real sidebar switches over on the spot and the newly added pages light up briefly. At the same time Meta starts connecting and the credentials drawer opens. The progress becomes "Hatching · 1 / 4."
-- **Adjust it**: the layout is set as it is, and Kumi puts "Change my layout: " in the input box so you can say how you'd like it changed, for example "Show metric changes first on Home." Kumi shows a before-and-after card, and the change applies once you confirm (see [The interface is an asset too](/en/ui/ui-config/)). The conversation then continues with connecting data.
+- **Adjust it**: the layout is set as it is, and Kumi puts "Change the team layout: " in the input box so you can say how you'd like it changed, for example "Show metric changes first on Home." Kumi shows a before-and-after card, and the change applies once you confirm (see [The interface is an asset too](/en/ui/ui-config/)). The conversation then continues with connecting data.
 - **Use another platform**: the layout is set, and in the connect step you choose Meta, Shopify, Ptengine or a spreadsheet.
 - **Try sample data first**: the layout is set and Kumi answers with a fixed set of sample numbers; the Connection and Ontology blocks light up with sample data and are marked "sample."
 - **Connect later**: the layout is still set; the Connection and Ontology blocks stay waiting and say they light up once connected.
@@ -104,7 +104,7 @@ The card title reads like "Last week · Meta," each number has "… vs. previous
 
 If your token can see several ad accounts, Kumi first says "Connected. Your account can see more than one ad account. Pick one and I'll use it:"; click one and it calculates.
 
-When the platform is connected, the default definitions are saved into the shared ontology and the Ontology block lights up. The sidebar progress becomes "Hatching · 3 / 4." If you open Home now, above "Today" are the "Your Kumi" blocks, in the order of your Home "Today" sections: "Metric changes" says "Compares yesterday with the previous 7 days, counted your way," "Connections to re-authorize" says "Meta · access OK," and blocks that just lit up flash once and carry a "Just grew" badge (it stays while your browser is open). "Rule alerts," still waiting, says "Lights up once your first rule is set"; click **Create one** to continue in the conversation.
+When the platform is connected, the default definitions are saved into the shared ontology and the Ontology block lights up. The sidebar progress becomes "Hatching · 3 / 4." If you open Home now, above "Today" are the "Your Kumi" blocks, in the order of your Home "Today" sections: "Metric changes" says "Compares yesterday with the previous 7 days, counted your way," the lit connection block is titled "Connection" and says "Meta Ads · access OK," and blocks that just lit up flash once and carry a "Just grew" badge (it stays while your browser is open). "Rule alerts," still waiting, is marked "Not lit yet" and says "Lights up once your first rule is set"; click **Create one** to continue in the conversation.
 
 **⑤ No need to ask next time**
 
@@ -120,17 +120,17 @@ If you only connected Ptengine, only uploaded a spreadsheet or used sample data,
 
 ![The birth record: how long Kumi Demo took to go from 0 to 1, with the layout, connection, ontology, first answer and automated rule listed in order](/screenshots/en/onboarding-birth.webp)
 
-Before inviting your team, Kumi leaves a summary card: "Kumi Demo went from 0 to 1 in 2 min 47 s." Under "What grew," the assets that grew along the way are listed in time order, each with the moment it appeared counted from zero (for example "+0:42"). Click one to open it:
+Before inviting your team, Kumi leaves a summary card: "Kumi Demo went from 0 to 1 in 2 min 47 s." (if you waited a long time in between, it reads like "3 h 12 min" or "1 d 2 h"). Under "What grew," the assets that grew along the way are listed in time order, each with the moment it appeared counted from zero (for example "+0:42"). Click one to open it:
 
 | Item | Opens |
 |---|---|
 | Layout · Team default v1 | The Layout asset in the library, with the version note "Hatched for Paid ads" |
-| Connection · Meta | This connection under "Connections" |
+| Connection · Meta Ads | This connection under "Connections" |
 | Ontology · Shared ontology | The shared ontology |
-| Your first answer · Last week's numbers | Scrolls back to the answer card in this conversation |
+| Your first answer · Spend and ROAS last week (the numbers picked for your role) | Scrolls back to the answer card in this conversation |
 | Automated rule · the rule's name | This rule in the ontology |
 
-Only what actually grew is listed. With sample data it says "Last week's numbers (sample)," and the sample connection isn't listed. Below that: "All of these are in the library, where you can view, change or undo them anytime. Every question you ask from now on, I check them first: what you care about, how to count it, and when to speak up."
+Only what actually grew is listed. With sample data it says "Spend and ROAS last week (sample)," and the sample connection isn't listed. Below that: "All of these are in the library, where you can view, change or undo them anytime. Every question you ask from now on, I check them first: what you care about, how to count it, and when to speak up."
 
 "What can grow next" offers up to two items, and clicking one continues in this conversation: with sample data the first is **Connect real data** (back to the connect step); if you skipped connecting, **Connect Meta**; with an ontology but no rule, **Create your first automated rule**; with everything in place, another platform, such as **Also connect Shopify**. The summary card stays in this conversation, so you can come back to it any time.
 

@@ -189,7 +189,10 @@ try {
   await p.reload();
   const canvas = p.locator("[data-hatch-canvas]");
   await canvas.waitFor({ timeout: 15000 });
-  check(/你的 Kumi 还是空的/.test(await canvas.innerText()), "A1 首页：空白画布「你的 Kumi 还是空的……」");
+  check(/在「开始使用 Kumi」里告诉我你负责什么/.test(await canvas.innerText()), "A1 首页：空白画布指向「开始使用 Kumi」");
+  await sleep(800);
+  const tryTexts = await p.locator("main").innerText();
+  check(!/帮我建一套投放分析的本体|我有一份活动花费表/.test(tryTexts), "A1 首页：孵化完成前「试试」不放新建本体、上传文件，只留接着做");
   await shot(p, "A1-空白的0-首页");
   await canvas.getByRole("button", { name: "回到对话" }).click();
   await p.waitForURL(/#\/c\//, { timeout: 15000 });
@@ -315,6 +318,8 @@ try {
   check(/增长小队 从 0 到 1 用了 \d+ 分 \d+ 秒|增长小队 从 0 到 1 用了 \d+ 秒/.test(bt), "A5 诞生记录：「增长小队 从 0 到 1 用了 …」");
   const kinds = await birth.locator("[data-birth-item]").evaluateAll((els) => els.map((e) => e.getAttribute("data-birth-item")));
   check(JSON.stringify(kinds) === JSON.stringify(["ui", "connection", "ontology", "answer", "rule"]), `A5 诞生记录按时间列出 5 项（${kinds.join(",")}）`);
+  check(/Meta 广告/.test(bt) && /上周花费和 ROAS/.test(bt), "A5 诞生记录：连接写「Meta 广告」，第一个答案写「上周花费和 ROAS」");
+  check((await p.locator('[data-onboarding-step="hatch"] h3').innerText()).includes("增长小队"), "A5 确认过的卡片显示新名字「增长小队」");
   await until(async () => /已孵化/.test(await p.locator("[data-hatch-progress]").innerText()), "侧栏进度变成已孵化");
   check(/已孵化/.test(await p.locator("[data-hatch-progress]").innerText()), "A5 四格全亮：侧栏「已孵化 · 日期」");
   await shot(p, "A5-诞生记录", { scroll: "[data-hatch-birth]" });

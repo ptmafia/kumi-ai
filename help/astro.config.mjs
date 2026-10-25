@@ -4,15 +4,20 @@ import { defineConfig } from "astro/config";
 import starlight from "@astrojs/starlight";
 import starlightSidebarTopics from "starlight-sidebar-topics";
 import { HELP_REPO_URL, HELP_SITE_URL } from "./src/config.mjs";
-import { CHANGELOG, DEV_GROUPS, USE_GROUPS } from "./src/nav.mjs";
+import { DEV_GROUPS, REDIRECTS, TAIL, USE_GROUPS } from "./src/nav.mjs";
 
 /** nav.mjs 的一组 → Starlight 侧栏分组（标签三语） */
 const group = ([zh, en, ja, items]) => ({ label: zh, translations: { en, ja }, items });
-const changelog = { label: CHANGELOG[0], translations: { en: CHANGELOG[1], ja: CHANGELOG[2] }, link: `/${CHANGELOG[3]}/` };
+const tail = TAIL.map(([zh, en, ja, slug]) => ({ label: zh, translations: { en, ja }, link: `/${slug}/` }));
+/** 第一版地址 → 新地址，三种语言各一条 */
+const redirects = Object.fromEntries(
+  ["zh", "en", "ja"].flatMap((l) => Object.entries(REDIRECTS).map(([from, to]) => [`/${l}/${from}/`, `/${l}/${to}/`])),
+);
 
 export default defineConfig({
   site: HELP_SITE_URL,
   trailingSlash: "always",
+  redirects,
   integrations: [
     starlight({
       title: { "zh-CN": "Kumi 帮助中心", en: "Kumi Help Center", ja: "Kumi ヘルプセンター" },
@@ -43,14 +48,14 @@ export default defineConfig({
               label: { "zh-CN": "使用 Kumi", en: "Use Kumi", ja: "Kumi を使う" },
               link: "/start/first-answer/",
               icon: "open-book",
-              items: [...USE_GROUPS.map(group), changelog],
+              items: [...USE_GROUPS.map(group), ...tail],
             },
             {
               id: "dev",
               label: { "zh-CN": "开发者", en: "Developers", ja: "開発者" },
               link: "/dev/overview/",
               icon: "laptop",
-              items: [...DEV_GROUPS.map(group), changelog],
+              items: [...DEV_GROUPS.map(group), ...tail],
             },
           ],
           { exclude: ["zh", "en", "ja"] },

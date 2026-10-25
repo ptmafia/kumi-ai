@@ -1,10 +1,13 @@
 ---
 title: 定义一个指标口径（如 ROAS、毛利、复购率）
 description: 用一句话告诉 Kumi 一个指标怎么算，确认发布后全团队、所有自动规则和应用都按这个口径算。
-audience: business
 type: how-to
+audience: both
+assets: [ontology]
+capabilities: [O08]
+philosophy: [shared-understanding]
 roles: [owner, editor]
-updated: 2026-10-24
+verified: 2026-10-24
 ---
 
 用一句话写下一个指标怎么算，Kumi 用你自己的数据先试算给你看，确认发布后全团队都按这个口径回答。

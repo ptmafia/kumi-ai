@@ -1,10 +1,12 @@
 ---
 title: 5 分钟：问出你的第一个答案
 description: 第一次打开 Kumi，跟着「开始使用 Kumi」这段对话接上一个平台，当场拿到用你自己的数据算出的第一个答案。
-audience: business
-type: tutorial
+type: how-to
+audience: human
+capabilities: [T17]
+philosophy: [answer-first]
 roles: [owner, editor, member]
-updated: 2026-10-24
+verified: 2026-10-24
 ---
 
 跟着下面几步，5 分钟内你会看到 Kumi 用你自己的广告、店铺或网站数据算出的第一个答案，并把以后每天要注意的事交给 Kumi 盯着。
@@ -68,6 +70,6 @@ updated: 2026-10-24
 
 ## 相关文章
 
-- [Kumi 是怎么工作的：问 → 算 → 确认 → 执行](/zh/start/how-kumi-works/)
+- [Kumi 是怎么工作的：问 → 算 → 确认 → 执行](/zh/philosophy/everything-is-an-asset/)
 - [用一句话问数，并看懂答案里的口径与依据](/zh/ask/ask-data/)
 - [首页「今天」：每天该看什么、该做什么](/zh/today/today/)

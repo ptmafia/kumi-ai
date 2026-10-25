@@ -1,10 +1,13 @@
 ---
 title: 在对话里连接数据：缺什么连什么
 description: 问到一个还没接的平台时，Kumi 就在同一个对话里带你接上，接好后回来把问题答完；你只做填凭据、授权这类只有人能做的事。
-audience: business
 type: how-to
+audience: human
+assets: [connection]
+capabilities: [D02]
+philosophy: [answer-first]
 roles: [owner, editor]
-updated: 2026-10-24
+verified: 2026-10-24
 ---
 
 不用先去设置页配置数据源：直接问，缺哪个平台 Kumi 就在对话里带你接哪个，接好后自动回到对话把问题答完。

@@ -1,9 +1,11 @@
 ---
 title: 什么是本体：让 Kumi 懂你的生意
 description: 本体是团队业务的统一定义：有哪些对象、怎么关联、指标怎么算、能做哪些动作。Kumi 按它取数、回答和操作。
-audience: both
 type: concept
-updated: 2026-10-24
+audience: both
+assets: [ontology]
+capabilities: [O01, X14]
+verified: 2026-10-24
 ---
 
 本体（Ontology）是团队业务的统一定义：有哪些对象、怎么关联、指标怎么算、能做哪些动作。Kumi 按它取数、回答和操作，所以全团队问同一个问题会得到同一个数。

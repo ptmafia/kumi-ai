@@ -1,10 +1,12 @@
 ---
 title: 在你的 AI 助手里接入 Kumi（OAuth）
 description: 把 Kumi 作为远程 MCP 服务接进 Claude Code、Codex、Claude、ChatGPT、Cursor 或 VS Code，在原来的对话里按 Kumi 的口径问数、建提醒。
-audience: both
 type: how-to
+audience: both
+capabilities: [T10, X01]
+philosophy: [same-kumi-everywhere]
 roles: [owner, editor, member, viewer]
-updated: 2026-10-24
+verified: 2026-10-24
 ---
 
 已经在用别的 AI 助手？把 Kumi 接进去，在原来的对话里问「上周 ROAS 最差的 3 个活动」，对方的 AI 会按 Kumi 的口径取数；改预算、暂停广告这类事仍由你在 Kumi 里确认。
@@ -104,4 +106,4 @@ updated: 2026-10-24
 
 - [用开发者能力扩展 Kumi：技能 / MCP / 应用](/zh/dev/overview/)
 - [确认卡：什么时候会请你确认、怎么改、怎么撤回](/zh/ask/confirm-cards/)
-- [错误码与限额](/zh/dev/errors-limits/)
+- [错误码与限额](/zh/dev/ref/errors/)

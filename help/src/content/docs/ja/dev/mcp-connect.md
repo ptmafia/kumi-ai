@@ -1,10 +1,12 @@
 ---
 title: AI アシスタントに Kumi をつなぐ（OAuth）
 description: Kumi をリモート MCP サーバーとして Claude Code、Codex、Claude、ChatGPT、Cursor、VS Code に追加し、いつもの会話の中で Kumi の定義どおりに数字を聞いたり通知を設定したりします。
-audience: both
 type: how-to
+audience: both
+capabilities: [T10, X01]
+philosophy: [same-kumi-everywhere]
 roles: [owner, editor, member, viewer]
-updated: 2026-10-24
+verified: 2026-10-24
 ---
 
 ほかの AI アシスタントをすでに使っているなら、そこに Kumi をつなぎましょう。いつもの会話で「先週 ROAS がいちばん悪かったキャンペーン 3 つ」と聞くと、その AI が Kumi の定義どおりに数字を取得します。予算変更や広告の停止は、これまでどおり Kumi で確認します。
@@ -104,4 +106,4 @@ updated: 2026-10-24
 
 - [開発者向け機能で Kumi を拡張する：スキル・MCP・アプリ](/ja/dev/overview/)
 - [確認カード：確認を求められるとき・修正のしかた・取り消し方](/ja/ask/confirm-cards/)
-- [エラーコードと上限](/ja/dev/errors-limits/)
+- [エラーコードと上限](/ja/dev/ref/errors/)

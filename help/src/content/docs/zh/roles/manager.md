@@ -1,9 +1,9 @@
 ---
 title: 管理者：团队与口径
 description: 管团队的人从这里开始：把同事拉进来、分好角色，定下全团队统一的口径，让每个人问出来的数都一样。
-audience: business
-type: tutorial
-updated: 2026-10-24
+type: how-to
+audience: human
+verified: 2026-10-24
 ---
 
 你关心的是团队用得起来、数字说得清楚、改动有人把关。按下面的顺序走一遍。
@@ -12,8 +12,8 @@ updated: 2026-10-24
 2. **[什么是本体](/zh/ontology/what-is-ontology/)**：团队业务的统一定义，Kumi 按它回答。
 3. **[定义一个指标口径](/zh/ontology/define-metric/)**：确认默认口径，或写下团队自己的算法；改口径要能发布的人认可。
 4. **[确认卡](/zh/ask/confirm-cards/)**：在 **工作空间设置 → Kumi 助手 → 权限与执行** 里设默认的确认方式。
-5. **[界面配置：团队默认与个人调整](/zh/team/layout/)**：决定大家的侧栏和首页「今天」默认先看什么。
-6. **[套餐、积分与用量](/zh/account/plans-credits/)**：看积分用在了哪里。
+5. **[界面配置：团队默认与个人调整](/zh/ui/ui-config/)**：决定大家的侧栏和首页「今天」默认先看什么。
+6. **[套餐、积分与用量](/zh/account/plans-billing/)**：看积分用在了哪里。
 
 ## 可以这样问
 

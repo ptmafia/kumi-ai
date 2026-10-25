@@ -1,10 +1,13 @@
 ---
 title: "Confirmation cards: when Kumi asks, how to edit, how to undo"
 description: Before Kumi changes any outside system or team setting, it shows a confirmation card. Nothing runs until you allow it — you can also edit it first or deny it with a reason.
-audience: business
 type: how-to
+audience: both
+assets: [conversation]
+capabilities: [C15, C16]
+philosophy: [one-gate, you-decide]
 roles: [owner, editor, member]
-updated: 2026-10-24
+verified: 2026-10-24
 ---
 
 Confirmation cards let Kumi prepare the work while you make the call: see exactly what will change and by how much, then run it with one click.
@@ -78,6 +81,6 @@ The service was interrupted while the action was running, so it may already have
 
 ## Related articles
 
-- [How Kumi works: ask → calculate → confirm → act](/en/start/how-kumi-works/)
+- [How Kumi works: ask → calculate → confirm → act](/en/philosophy/everything-is-an-asset/)
 - [Create an automated rule in one sentence](/en/today/rules/)
 - [Invite members and set roles](/en/team/invite-roles/)

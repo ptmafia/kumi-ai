@@ -1,10 +1,13 @@
 ---
 title: 指標の定義を決める（ROAS、粗利、リピート率など）
 description: 指標の計算方法をひと言で Kumi に伝えます。確認して公開すると、チーム全員・すべての自動ルール・アプリがその定義で計算します。
-audience: business
 type: how-to
+audience: both
+assets: [ontology]
+capabilities: [O08]
+philosophy: [shared-understanding]
 roles: [owner, editor]
-updated: 2026-10-24
+verified: 2026-10-24
 ---
 
 指標の計算方法をひと言で書くと、Kumi が自社のデータでまず試算して見せます。確認して公開すれば、チーム全員がその定義で答えを得ます。

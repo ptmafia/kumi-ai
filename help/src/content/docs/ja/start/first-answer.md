@@ -1,10 +1,12 @@
 ---
 title: 5 分で最初の答えを得る
 description: Kumi を初めて開いたら「Kumi をはじめる」の会話に沿ってプラットフォームを 1 つ接続し、自社のデータで計算した最初の答えをその場で受け取ります。
-audience: business
-type: tutorial
+type: how-to
+audience: human
+capabilities: [T17]
+philosophy: [answer-first]
 roles: [owner, editor, member]
-updated: 2026-10-24
+verified: 2026-10-24
 ---
 
 この手順に沿えば、5 分以内に自社の広告・ストア・サイトのデータで計算した最初の答えが表示され、毎日気をつけるべきことを Kumi に任せられます。
@@ -68,6 +70,6 @@ Meta がまだ接続されていなければ、Kumi は聞き返さずに同じ�
 
 ## 関連記事
 
-- [Kumi のしくみ：聞く → 計算する → 確認する → 実行する](/ja/start/how-kumi-works/)
+- [Kumi のしくみ：聞く → 計算する → 確認する → 実行する](/ja/philosophy/everything-is-an-asset/)
 - [ひと言でデータを聞き、答えの定義と根拠を読み解く](/ja/ask/ask-data/)
 - [ホームの「今日」：毎日見ること・やること](/ja/today/today/)

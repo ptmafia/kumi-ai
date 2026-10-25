@@ -1,10 +1,12 @@
 ---
 title: 连接 Shopify
 description: 连接后，Kumi 能直接用订单、客户、商品和库存回答问题，主推款缺货时还会提醒你。
-audience: business
 type: how-to
+audience: human
+assets: [connection]
+capabilities: [D05]
 roles: [owner]
-updated: 2026-10-24
+verified: 2026-10-24
 ---
 
 连接 Shopify 后，你可以直接问「上周卖了多少，客单价多少」「哪些商品快缺货了」，Kumi 实时读你的店铺数据来回答。

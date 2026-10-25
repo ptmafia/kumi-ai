@@ -1,10 +1,12 @@
 ---
 title: クイックスタート：10 分でスクリプト付きのスキルを作る
 description: 外部の為替 API を呼んで、市場ごとの広告費を 1 つの通貨に換算するスキルを作りながら、SKILL.md・scripts/・metadata.env の書き方を覚えます。
-audience: developer
-type: tutorial
+type: how-to
+audience: both
+assets: [skill]
+capabilities: [S05, X10]
 roles: [owner, editor]
-updated: 2026-10-24
+verified: 2026-10-24
 ---
 
 この記事を終えると、動くスキル `fx-convert` ができあがります。「日本とアメリカの広告費を円にそろえて」と聞かれると、Kumi が自動でスクリプトを実行して最新レートを取得し、換算します。所要時間は約 10 分です。
@@ -148,6 +150,6 @@ ZIP の最上位のフォルダー名を `name` と完全に同じにしてく�
 
 ## 関連記事
 
-- [スキルパッケージのリファレンス：SKILL.md、scripts/、metadata.env](/ja/dev/skill-reference/)
-- [スキルとは・どんなときに使うか](/ja/apps/skills/)
-- [エラーコードと上限](/ja/dev/errors-limits/)
+- [スキルパッケージのリファレンス：SKILL.md、scripts/、metadata.env](/ja/dev/ref/skill-format/)
+- [スキルとは・どんなときに使うか](/ja/skills/what-are-skills/)
+- [エラーコードと上限](/ja/dev/ref/errors/)

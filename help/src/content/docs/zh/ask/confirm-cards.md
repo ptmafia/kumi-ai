@@ -1,10 +1,13 @@
 ---
 title: 确认卡：什么时候会请你确认、怎么改、怎么撤回
 description: Kumi 改动任何外部系统或团队配置之前，都会先出一张确认卡；你点允许才执行，也可以改了再执行或带理由拒绝。
-audience: business
 type: how-to
+audience: both
+assets: [conversation]
+capabilities: [C15, C16]
+philosophy: [one-gate, you-decide]
 roles: [owner, editor, member]
-updated: 2026-10-24
+verified: 2026-10-24
 ---
 
 确认卡让 Kumi 替你准备好要做的事，由你来拍板：看清楚要改什么、改多少，点一下就执行。
@@ -78,6 +81,6 @@ Kumi 会找出符合条件的活动，出 **一张** 确认卡列出名字和编
 
 ## 相关文章
 
-- [Kumi 是怎么工作的：问 → 算 → 确认 → 执行](/zh/start/how-kumi-works/)
+- [Kumi 是怎么工作的：问 → 算 → 确认 → 执行](/zh/philosophy/everything-is-an-asset/)
 - [用一句话创建自动规则](/zh/today/rules/)
 - [邀请成员与设置角色权限](/zh/team/invite-roles/)

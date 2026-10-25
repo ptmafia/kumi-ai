@@ -1,10 +1,12 @@
 ---
 title: 被邀请加入团队后，先做这三件事
 description: 打开邀请链接加入工作空间，看一眼团队的口径，问出第一个问题——1 分钟内就能开始用，不用碰任何配置。
-audience: business
-type: tutorial
+type: how-to
+audience: human
+capabilities: [T14, T17]
+philosophy: [answer-first]
 roles: [editor, member, viewer]
-updated: 2026-10-24
+verified: 2026-10-24
 ---
 
 同事已经把数据接好了，你要做的只是加入、看懂团队怎么算数、开始问。

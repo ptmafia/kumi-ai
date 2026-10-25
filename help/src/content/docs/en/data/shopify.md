@@ -1,10 +1,12 @@
 ---
 title: Connect Shopify
 description: Once connected, Kumi answers questions with your orders, customers, products and inventory — and alerts you when a featured product runs out.
-audience: business
 type: how-to
+audience: human
+assets: [connection]
+capabilities: [D05]
 roles: [owner]
-updated: 2026-10-24
+verified: 2026-10-24
 ---
 
 With Shopify connected you can ask "How much did we sell last week, and what was the average order value?" or "Which products are about to run out?", and Kumi reads your store data live to answer.

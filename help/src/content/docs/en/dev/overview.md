@@ -1,9 +1,10 @@
 ---
 title: "Extend Kumi with developer tools: skills, MCP and apps"
 description: What each of the three ways to extend Kumi is for and how to choose — write a way of working as a skill, add Kumi to your AI assistant, or build an app for the team.
-audience: developer
 type: concept
-updated: 2026-10-24
+audience: both
+capabilities: [T09, X07]
+verified: 2026-10-24
 ---
 
 Kumi already connects data, builds ontologies and makes apps on its own. When you want to lock in how your team works, or use Kumi's definitions and data from another AI tool, use these three developer options.
@@ -14,7 +15,7 @@ Kumi already connects data, builds ontologies and makes apps on its own. When yo
 |---|---|---|
 | Give Kumi a way of working, knowledge or a script to follow automatically on related tasks | **Skills** (Agent Skills: `SKILL.md` + `scripts/`) | [Quickstart: write a skill with a script in 10 minutes](/en/dev/skill-quickstart/) |
 | Ask Kumi's numbers and set up alerts from Claude Code, Codex, Claude, ChatGPT, Cursor or VS Code | **Kumi MCP server** (OAuth) | [Add Kumi to your AI assistant](/en/dev/mcp-connect/) |
-| Give the team a screen they open every day | **Apps** (generated in Kumi from one sentence, using the `kumi` SDK) | [Apps: build a reusable team tool from one sentence](/en/apps/apps/) |
+| Give the team a screen they open every day | **Apps** (generated in Kumi from one sentence, using the `kumi` SDK) | [Apps: build a reusable team tool from one sentence](/en/apps/what-are-apps/) |
 
 Two lower-level options, when you need them:
 
@@ -32,5 +33,5 @@ Two lower-level options, when you need them:
 
 - [Quickstart: write a skill with a script in 10 minutes](/en/dev/skill-quickstart/)
 - [Add Kumi to your AI assistant (OAuth)](/en/dev/mcp-connect/)
-- [Error codes and limits](/en/dev/errors-limits/)
-- [What are skills and when to use them](/en/apps/skills/)
+- [Error codes and limits](/en/dev/ref/errors/)
+- [What are skills and when to use them](/en/skills/what-are-skills/)

@@ -1,9 +1,11 @@
 ---
 title: "What is an ontology: teach Kumi how your business works"
 description: The ontology is your team's shared definition of the business — what exists, how it connects, how metrics are calculated and what actions can be taken. Kumi uses it to fetch data, answer and act.
-audience: both
 type: concept
-updated: 2026-10-24
+audience: both
+assets: [ontology]
+capabilities: [O01, X14]
+verified: 2026-10-24
 ---
 
 The ontology is your team's shared definition of the business: what exists, how things connect, how each metric is calculated and what actions can be taken. Kumi fetches data, answers and acts based on it, so everyone on the team gets the same number for the same question.

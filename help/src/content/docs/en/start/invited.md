@@ -1,10 +1,12 @@
 ---
 title: "Joined a team? Do these three things first"
 description: Open your invite link, look over the team's definitions, and ask your first question — you can start within a minute, without touching any settings.
-audience: business
-type: tutorial
+type: how-to
+audience: human
+capabilities: [T14, T17]
+philosophy: [answer-first]
 roles: [editor, member, viewer]
-updated: 2026-10-24
+verified: 2026-10-24
 ---
 
 Your teammates have already connected the data. All you need to do is join, see how the team counts things, and start asking.

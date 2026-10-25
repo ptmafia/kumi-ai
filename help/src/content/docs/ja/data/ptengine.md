@@ -1,10 +1,12 @@
 ---
 title: Ptengine を接続
 description: 接続すると、Kumi がサイトの流入元、離脱の多いランディングページ、広告が生んだ訪問とリードの数に答えます。
-audience: business
 type: how-to
+audience: human
+assets: [connection]
+capabilities: [D07]
 roles: [owner]
-updated: 2026-10-24
+verified: 2026-10-24
 ---
 
 Ptengine を接続すると「先週のサイトの流入元は？」「直帰がいちばん多かったランディングページは？」と聞くだけで、Kumi がサイトのデータをリアルタイムに読んで答え、広告や注文と並べて見ることもできます。

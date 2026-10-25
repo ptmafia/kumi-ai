@@ -1,10 +1,12 @@
 ---
 title: 快速开始：10 分钟写一个带脚本的技能
 description: 写一个调用第三方汇率接口、把各市场的广告花费换算成同一币种的技能，学会 SKILL.md、scripts/ 和 metadata.env 的写法。
-audience: developer
-type: tutorial
+type: how-to
+audience: both
+assets: [skill]
+capabilities: [S05, X10]
 roles: [owner, editor]
-updated: 2026-10-24
+verified: 2026-10-24
 ---
 
 做完这篇，你会得到一个能用的技能 `fx-convert`：问「把日本和美国的广告花费都换成人民币」时，Kumi 自动调用它的脚本取最新汇率并换算。大约需要 10 分钟。
@@ -148,6 +150,6 @@ ZIP 里的顶层目录名要和 `name` 完全一样，例如 `fx-convert/SKILL.m
 
 ## 相关文章
 
-- [技能包结构参考：SKILL.md、scripts/、metadata.env](/zh/dev/skill-reference/)
-- [技能是什么、什么时候用](/zh/apps/skills/)
-- [错误码与限额](/zh/dev/errors-limits/)
+- [技能包结构参考：SKILL.md、scripts/、metadata.env](/zh/dev/ref/skill-format/)
+- [技能是什么、什么时候用](/zh/skills/what-are-skills/)
+- [错误码与限额](/zh/dev/ref/errors/)

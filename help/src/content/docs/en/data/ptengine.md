@@ -1,10 +1,12 @@
 ---
 title: Connect Ptengine
 description: Once connected, Kumi answers where your site traffic comes from, which landing pages lose visitors, and how many visits and leads your ads bring.
-audience: business
 type: how-to
+audience: human
+assets: [connection]
+capabilities: [D07]
 roles: [owner]
-updated: 2026-10-24
+verified: 2026-10-24
 ---
 
 With Ptengine connected you can ask "Where did our site traffic come from last week?" or "Which landing page had the most bounces?", and Kumi reads your site data live — and can put it side by side with ads and orders.

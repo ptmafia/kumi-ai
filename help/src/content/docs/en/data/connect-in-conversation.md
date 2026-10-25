@@ -1,10 +1,13 @@
 ---
 title: "Connect data from a conversation: connect what's missing"
 description: When you ask about a platform that isn't connected yet, Kumi walks you through connecting it in the same conversation and then finishes the answer. You only do what a person has to — enter credentials or authorize.
-audience: business
 type: how-to
+audience: human
+assets: [connection]
+capabilities: [D02]
+philosophy: [answer-first]
 roles: [owner, editor]
-updated: 2026-10-24
+verified: 2026-10-24
 ---
 
 There's no need to set up data sources in settings first. Just ask: whichever platform is missing, Kumi connects it with you in the conversation and comes back to finish your question.

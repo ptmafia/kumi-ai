@@ -1,9 +1,10 @@
 ---
 title: 開発者向け機能で Kumi を拡張する：スキル・MCP・アプリ
 description: Kumi を拡張する 3 つの方法がそれぞれ何のためにあり、どう選ぶか。やり方をスキルにする、AI アシスタントに Kumi をつなぐ、チーム向けのアプリを作る。
-audience: developer
 type: concept
-updated: 2026-10-24
+audience: both
+capabilities: [T09, X07]
+verified: 2026-10-24
 ---
 
 Kumi はそれ自体でデータの接続、オントロジーの作成、アプリの作成ができます。チームのやり方を固定したいときや、ほかの AI ツールから Kumi の定義とデータを使いたいときに、次の 3 つの開発者向け機能を使います。
@@ -14,7 +15,7 @@ Kumi はそれ自体でデータの接続、オントロジーの作成、アプ
 |---|---|---|
 | やり方・知識・スクリプトを Kumi に渡し、関係する作業で自動で使わせる | **スキル**（Agent Skills：`SKILL.md` + `scripts/`） | [クイックスタート：10 分でスクリプト付きのスキルを作る](/ja/dev/skill-quickstart/) |
 | Claude Code、Codex、Claude、ChatGPT、Cursor、VS Code から Kumi の数字を聞き、通知を設定する | **Kumi MCP サーバー**（OAuth） | [AI アシスタントに Kumi をつなぐ](/ja/dev/mcp-connect/) |
-| チームが毎日開く画面を用意する | **アプリ**（Kumi でひと言から生成し、`kumi` SDK を使う） | [アプリ：ひと言でチームが使い回せるツールを作る](/ja/apps/apps/) |
+| チームが毎日開く画面を用意する | **アプリ**（Kumi でひと言から生成し、`kumi` SDK を使う） | [アプリ：ひと言でチームが使い回せるツールを作る](/ja/apps/what-are-apps/) |
 
 必要に応じて使える、より低レベルの方法も 2 つあります。
 
@@ -32,5 +33,5 @@ Kumi はそれ自体でデータの接続、オントロジーの作成、アプ
 
 - [クイックスタート：10 分でスクリプト付きのスキルを作る](/ja/dev/skill-quickstart/)
 - [AI アシスタントに Kumi をつなぐ（OAuth）](/ja/dev/mcp-connect/)
-- [エラーコードと上限](/ja/dev/errors-limits/)
-- [スキルとは・どんなときに使うか](/ja/apps/skills/)
+- [エラーコードと上限](/ja/dev/ref/errors/)
+- [スキルとは・どんなときに使うか](/ja/skills/what-are-skills/)

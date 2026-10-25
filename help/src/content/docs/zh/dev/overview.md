@@ -1,9 +1,10 @@
 ---
 title: 用开发者能力扩展 Kumi：技能 / MCP / 应用
 description: 三种扩展方式各解决什么问题、怎么选：把做法写成技能、在你的 AI 助手里接入 Kumi、做团队用的应用。
-audience: developer
 type: concept
-updated: 2026-10-24
+audience: both
+capabilities: [T09, X07]
+verified: 2026-10-24
 ---
 
 Kumi 本身就能接数据、搭本体、做应用；当你想把团队的做法固化下来，或者想在别的 AI 工具里用 Kumi 的口径和数据时，用下面三种开发者能力。
@@ -14,7 +15,7 @@ Kumi 本身就能接数据、搭本体、做应用；当你想把团队的做法
 |---|---|---|
 | 把一套做法、知识或脚本交给 Kumi，做相关任务时自动照着做 | **技能**（Agent Skills：`SKILL.md` + `scripts/`） | [快速开始：10 分钟写一个带脚本的技能](/zh/dev/skill-quickstart/) |
 | 在 Claude Code、Codex、Claude、ChatGPT、Cursor、VS Code 里直接问 Kumi 的数、建提醒 | **Kumi MCP 服务**（OAuth） | [在你的 AI 助手里接入 Kumi](/zh/dev/mcp-connect/) |
-| 给团队做一个天天打开用的界面 | **应用**（在 Kumi 里一句话生成，调用 `kumi` SDK） | [应用：一句话做出团队可复用的工具](/zh/apps/apps/) |
+| 给团队做一个天天打开用的界面 | **应用**（在 Kumi 里一句话生成，调用 `kumi` SDK） | [应用：一句话做出团队可复用的工具](/zh/apps/what-are-apps/) |
 
 还有两种更底层的接法，按需使用：
 
@@ -32,5 +33,5 @@ Kumi 本身就能接数据、搭本体、做应用；当你想把团队的做法
 
 - [快速开始：10 分钟写一个带脚本的技能](/zh/dev/skill-quickstart/)
 - [在你的 AI 助手里接入 Kumi（OAuth）](/zh/dev/mcp-connect/)
-- [错误码与限额](/zh/dev/errors-limits/)
-- [技能是什么、什么时候用](/zh/apps/skills/)
+- [错误码与限额](/zh/dev/ref/errors/)
+- [技能是什么、什么时候用](/zh/skills/what-are-skills/)

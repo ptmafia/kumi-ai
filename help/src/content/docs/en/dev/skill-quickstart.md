@@ -1,10 +1,12 @@
 ---
 title: "Quickstart: write a skill with a script in 10 minutes"
 description: Write a skill that calls a third-party exchange-rate API to convert ad spend from different markets into one currency, and learn how SKILL.md, scripts/ and metadata.env work.
-audience: developer
-type: tutorial
+type: how-to
+audience: both
+assets: [skill]
+capabilities: [S05, X10]
 roles: [owner, editor]
-updated: 2026-10-24
+verified: 2026-10-24
 ---
 
 By the end you'll have a working skill, `fx-convert`. When someone asks "convert our Japan and US ad spend to USD", Kumi runs its script automatically to fetch the latest rates and convert. It takes about 10 minutes.
@@ -148,6 +150,6 @@ No. If you only call an API, an integration is the better fit: the platform send
 
 ## Related articles
 
-- [Skill package reference: SKILL.md, scripts/, metadata.env](/en/dev/skill-reference/)
-- [What are skills and when to use them](/en/apps/skills/)
-- [Error codes and limits](/en/dev/errors-limits/)
+- [Skill package reference: SKILL.md, scripts/, metadata.env](/en/dev/ref/skill-format/)
+- [What are skills and when to use them](/en/skills/what-are-skills/)
+- [Error codes and limits](/en/dev/ref/errors/)

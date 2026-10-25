@@ -1,10 +1,12 @@
 ---
 title: 用一句话问数，并看懂答案里的口径与依据
 description: 用平时说话的方式问花费、ROAS、销售额，Kumi 按团队的口径算给你，每个数字都能点开看是怎么算的。
-audience: business
 type: how-to
+audience: human
+assets: [conversation]
+capabilities: [C01]
 roles: [owner, editor, member]
-updated: 2026-10-24
+verified: 2026-10-24
 ---
 
 用一句话问数，Kumi 按团队定好的口径实时取数、算出答案，并写明这个数从哪来、怎么算、替你做了哪些选择。
@@ -69,4 +71,4 @@ updated: 2026-10-24
 
 - [什么是本体：让 Kumi 懂你的生意](/zh/ontology/what-is-ontology/)
 - [定义一个指标口径](/zh/ontology/define-metric/)
-- [把好答案存进资产库](/zh/ask/library/)
+- [把好答案存进资产库](/zh/assets/library/)

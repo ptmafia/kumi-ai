@@ -1,10 +1,13 @@
 ---
 title: 確認カード：確認を求められるとき・修正のしかた・取り消し方
 description: Kumi は外部システムやチームの設定を変更する前に、必ず確認カードを出します。許可するまで何も実行されません。修正してから実行したり、理由を添えて拒否したりもできます。
-audience: business
 type: how-to
+audience: both
+assets: [conversation]
+capabilities: [C15, C16]
+philosophy: [one-gate, you-decide]
 roles: [owner, editor, member]
-updated: 2026-10-24
+verified: 2026-10-24
 ---
 
 確認カードを使えば、やることの準備は Kumi に任せ、判断だけを自分でできます。何をどれだけ変えるのかを確かめて、ワンクリックで実行します。
@@ -78,6 +81,6 @@ Kumi は条件に合うキャンペーンを探し、名前と ID の末尾を�
 
 ## 関連記事
 
-- [Kumi のしくみ：聞く → 計算する → 確認する → 実行する](/ja/start/how-kumi-works/)
+- [Kumi のしくみ：聞く → 計算する → 確認する → 実行する](/ja/philosophy/everything-is-an-asset/)
 - [ひと言で自動ルールを作る](/ja/today/rules/)
 - [メンバーを招待してロールを設定](/ja/team/invite-roles/)

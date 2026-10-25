@@ -1,10 +1,13 @@
 ---
 title: 会話からデータを接続：足りないものをその場でつなぐ
 description: まだ接続していないプラットフォームについて聞くと、Kumi が同じ会話の中で接続を案内し、つながったら質問に答えます。人がするのは認証情報の入力や認証など、人にしかできない操作だけです。
-audience: business
 type: how-to
+audience: human
+assets: [connection]
+capabilities: [D02]
+philosophy: [answer-first]
 roles: [owner, editor]
-updated: 2026-10-24
+verified: 2026-10-24
 ---
 
 先に設定画面でデータソースを用意する必要はありません。質問すれば、足りないプラットフォームを Kumi が会話の中で一緒に接続し、つながったら会話に戻って答えます。

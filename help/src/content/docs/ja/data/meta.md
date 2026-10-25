@@ -1,10 +1,12 @@
 ---
 title: Meta 広告を接続
 description: 接続すると、Kumi がキャンペーン別の広告費・ROAS・コンバージョンに答え、確認後にキャンペーンの停止や予算の調整もできます。
-audience: business
 type: how-to
+audience: human
+assets: [connection]
+capabilities: [D03, D13]
 roles: [owner]
-updated: 2026-10-24
+verified: 2026-10-24
 ---
 
 Meta 広告を接続すると「先週 ROAS がいちばん低かったキャンペーンは？」と聞くだけで、Kumi が Meta からリアルタイムにデータを取得し、チームの定義どおりに計算します。

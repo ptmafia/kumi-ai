@@ -1,10 +1,13 @@
 ---
 title: Define a metric (such as ROAS, gross margin or repeat rate)
 description: Tell Kumi in one sentence how a metric is calculated. Once you confirm and publish, the whole team, every automated rule and every app use that definition.
-audience: business
 type: how-to
+audience: both
+assets: [ontology]
+capabilities: [O08]
+philosophy: [shared-understanding]
 roles: [owner, editor]
-updated: 2026-10-24
+verified: 2026-10-24
 ---
 
 Write down how a metric is calculated in one sentence. Kumi tries it on your own data first; once you confirm and publish, the whole team gets answers with that definition.

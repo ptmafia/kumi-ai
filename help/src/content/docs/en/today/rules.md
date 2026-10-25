@@ -1,17 +1,20 @@
 ---
 title: Create an automated rule in one sentence
 description: Say "alert me when…" or "send me the review every Monday", and Kumi watches the numbers, sends reports and prepares the next step for you — on a condition or on a schedule.
-audience: business
 type: how-to
+audience: human
+assets: [automation]
+capabilities: [R02]
+philosophy: [proactive]
 roles: [owner, editor, member]
-updated: 2026-10-24
+verified: 2026-10-24
 ---
 
 Hand the things you check every day to Kumi: say one sentence and confirm one card. From then on Kumi alerts you or the owner when a condition is met, and sends reports on schedule.
 
 :::note[Before you start]
 - **Who can create**: owners, editors and members can create rules that only alert themselves, and scheduled reports. Alerting other people, having Kumi analyze, or preparing actions needs edit access to that ontology. Viewers can't create rules.
-- **How many**: each plan allows a different number of automated rules. See [Plans, credits and usage](/en/account/plans-credits/).
+- **How many**: each plan allows a different number of automated rules. See [Plans, credits and usage](/en/account/plans-billing/).
 :::
 
 ## The fastest way: say it in a conversation

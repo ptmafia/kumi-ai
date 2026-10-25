@@ -1,10 +1,12 @@
 ---
 title: Connect Meta ads
 description: Once connected, Kumi answers spend, ROAS and conversions by campaign — and, after you confirm, pauses campaigns and adjusts budgets.
-audience: business
 type: how-to
+audience: human
+assets: [connection]
+capabilities: [D03, D13]
 roles: [owner]
-updated: 2026-10-24
+verified: 2026-10-24
 ---
 
 With Meta ads connected you can ask "Which campaign had the lowest ROAS last week?" and Kumi pulls live data from Meta and calculates it with your team's definitions.

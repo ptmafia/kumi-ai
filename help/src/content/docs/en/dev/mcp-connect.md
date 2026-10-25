@@ -1,10 +1,12 @@
 ---
 title: Add Kumi to your AI assistant (OAuth)
 description: Connect Kumi as a remote MCP server in Claude Code, Codex, Claude, ChatGPT, Cursor or VS Code, then ask for numbers with Kumi's definitions and set up alerts right in the conversation you already use.
-audience: both
 type: how-to
+audience: both
+capabilities: [T10, X01]
+philosophy: [same-kumi-everywhere]
 roles: [owner, editor, member, viewer]
-updated: 2026-10-24
+verified: 2026-10-24
 ---
 
 Already using another AI assistant? Add Kumi to it. Ask "the 3 campaigns with the worst ROAS last week" in your usual conversation and that AI gets the numbers with Kumi's definitions — while budget changes and pausing ads are still confirmed by you in Kumi.
@@ -104,4 +106,4 @@ No. Tokens stop working as soon as a member is removed; someone changed to a vie
 
 - [Extend Kumi with developer tools: skills, MCP and apps](/en/dev/overview/)
 - [Confirmation cards: when Kumi asks, how to edit, how to undo](/en/ask/confirm-cards/)
-- [Error codes and limits](/en/dev/errors-limits/)
+- [Error codes and limits](/en/dev/ref/errors/)

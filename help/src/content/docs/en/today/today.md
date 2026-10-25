@@ -1,10 +1,13 @@
 ---
 title: "Home \"Today\": what to check and do each day"
 description: Every morning Kumi goes through your data and puts up to 3 things worth your attention on the home page. One click shows the reason or prepares what needs doing.
-audience: business
 type: how-to
+audience: human
+assets: [automation]
+capabilities: [R01]
+philosophy: [proactive]
 roles: [owner, editor, member]
-updated: 2026-10-24
+verified: 2026-10-24
 ---
 
 No more opening several dashboards every morning. Kumi checks your data for you and puts the things most worth a look under **Today**, below the input box on the home page — up to 3, and nothing if there's nothing to see.
@@ -52,7 +55,7 @@ They all come from fixed checks — not topics Kumi makes up — and every numbe
 
 - **Turn each kind on or off**: **Workspace settings → Personalization → Home "Today"**. Here you can also choose **Show daily again** for kinds that were slowed down.
 - **Automatic slow-down**: if you skip a kind several times in a row, Kumi shows it every 3 days, then every 7 days. Opening it once brings it back to daily.
-- **Change the order**: tell Kumi "put things waiting for me first on the home page". See [Layout: team default and personal changes](/en/team/layout/).
+- **Change the order**: tell Kumi "put things waiting for me first on the home page". See [Layout: team default and personal changes](/en/ui/ui-config/).
 
 ## FAQ
 

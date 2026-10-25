@@ -1,17 +1,20 @@
 ---
 title: 用一句话创建自动规则
 description: 说一句「当……时提醒我」或「每周一把复盘发给我」，Kumi 就按条件或按时间替你盯着、出报告、准备好要做的事。
-audience: business
 type: how-to
+audience: human
+assets: [automation]
+capabilities: [R02]
+philosophy: [proactive]
 roles: [owner, editor, member]
-updated: 2026-10-24
+verified: 2026-10-24
 ---
 
 把每天要盯的事交给 Kumi：说一句话，确认一张卡，之后条件满足时 Kumi 提醒你或负责人，到点就把报告发给你。
 
 :::note[开始前]
 - **谁能建**：所有者、编辑者、成员都能建只提醒自己的规则和定时报告。要通知别人、请 Kumi 分析或准备动作，需要这个本体的编辑权限。查看者不能建。
-- **条数**：每个套餐能建的自动规则条数不同，见 [套餐、积分与用量](/zh/account/plans-credits/)。
+- **条数**：每个套餐能建的自动规则条数不同，见 [套餐、积分与用量](/zh/account/plans-billing/)。
 :::
 
 ## 最快的方式：在对话里说一句

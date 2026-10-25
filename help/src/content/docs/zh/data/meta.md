@@ -1,10 +1,12 @@
 ---
 title: 连接 Meta 广告
 description: 连接后，Kumi 能直接按广告活动回答花费、ROAS、转化，并在你确认后暂停活动、调整预算。
-audience: business
 type: how-to
+audience: human
+assets: [connection]
+capabilities: [D03, D13]
 roles: [owner]
-updated: 2026-10-24
+verified: 2026-10-24
 ---
 
 连接 Meta 广告后，你可以直接问「上周哪个活动 ROAS 最低」，Kumi 实时向 Meta 取数、按团队的口径算给你。

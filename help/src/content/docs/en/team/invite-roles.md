@@ -1,17 +1,18 @@
 ---
 title: Invite members and set roles
 description: Create an invite link to bring teammates into the workspace, and give each one a role that fits their work — Owner, Editor, Member or Viewer.
-audience: business
 type: how-to
+audience: human
+capabilities: [T02]
 roles: [owner]
-updated: 2026-10-24
+verified: 2026-10-24
 ---
 
 Bring your teammates in — they can start asking right away without connecting the data again. Each person's role decides what they can ask, change and see.
 
 :::note[Before you start]
 - **Who can do this**: the workspace owner.
-- **Seats**: paid plans are billed by editor seats (owners and editors only); members and viewers don't take a seat. The Free plan has a limit on people. See [Plans, credits and usage](/en/account/plans-credits/).
+- **Seats**: paid plans are billed by editor seats (owners and editors only); members and viewers don't take a seat. The Free plan has a limit on people. See [Plans, credits and usage](/en/account/plans-billing/).
 :::
 
 ## The fastest way: say it in a conversation
@@ -62,11 +63,11 @@ The Free plan allows only 1 editor, and on paid plans you need to add a seat whe
 <details>
 <summary>Can I let only a few people see a particular asset?</summary>
 
-Yes. Roles decide what someone can do in the workspace; each asset and folder can also have its own visibility, with view, edit or manage access per person. See [Save good answers to the Library](/en/ask/library/).
+Yes. Roles decide what someone can do in the workspace; each asset and folder can also have its own visibility, with view, edit or manage access per person. See [Save good answers to the Library](/en/assets/library/).
 </details>
 
 ## Related articles
 
 - [Joined a team? Do these three things first](/en/start/invited/)
-- [Layout: team default and personal changes](/en/team/layout/)
-- [Plans, credits and usage](/en/account/plans-credits/)
+- [Layout: team default and personal changes](/en/ui/ui-config/)
+- [Plans, credits and usage](/en/account/plans-billing/)

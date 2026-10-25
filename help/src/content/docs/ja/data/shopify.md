@@ -1,10 +1,12 @@
 ---
 title: Shopify を接続
 description: 接続すると、Kumi が注文・顧客・商品・在庫を使って質問に答え、推し商品が在庫切れになると知らせます。
-audience: business
 type: how-to
+audience: human
+assets: [connection]
+capabilities: [D05]
 roles: [owner]
-updated: 2026-10-24
+verified: 2026-10-24
 ---
 
 Shopify を接続すると「先週の売上と客単価は？」「在庫切れになりそうな商品は？」と聞くだけで、Kumi がストアのデータをリアルタイムに読んで答えます。

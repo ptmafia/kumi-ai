@@ -1,10 +1,12 @@
 ---
 title: ひと言でデータを聞き、答えの定義と根拠を読み解く
 description: 広告費・ROAS・売上を普段の言葉で聞くと、Kumi がチームの定義で計算します。どの数字も計算方法を開いて確認できます。
-audience: business
 type: how-to
+audience: human
+assets: [conversation]
+capabilities: [C01]
 roles: [owner, editor, member]
-updated: 2026-10-24
+verified: 2026-10-24
 ---
 
 ひと言で聞くと、Kumi がチームで決めた定義どおりにリアルタイムでデータを取得して答えを計算し、数字の出どころ・計算方法・Kumi が代わりに決めたことを書き添えます。
@@ -69,4 +71,4 @@ updated: 2026-10-24
 
 - [オントロジーとは：Kumi にビジネスを理解させる](/ja/ontology/what-is-ontology/)
 - [指標の定義を決める](/ja/ontology/define-metric/)
-- [よい答えをライブラリに保存する](/ja/ask/library/)
+- [よい答えをライブラリに保存する](/ja/assets/library/)

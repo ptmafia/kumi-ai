@@ -1,9 +1,9 @@
 ---
 title: "Marketing: campaign reviews and budgets"
 description: Start here if you run paid ads — connect your ad platform, find out which campaigns make money and which to stop, and hand reviews and monitoring to Kumi.
-audience: business
-type: tutorial
-updated: 2026-10-24
+type: how-to
+audience: human
+verified: 2026-10-24
 ---
 
 The question you answer every day is "was the money well spent?" Follow this order, from connecting your ad platform to having Kumi send your weekly review — about half an hour.

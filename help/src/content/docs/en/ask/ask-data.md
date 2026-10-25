@@ -1,10 +1,12 @@
 ---
 title: Ask about your data in one sentence and understand the answer
 description: Ask about spend, ROAS or sales the way you'd ask a colleague. Kumi calculates it with your team's definitions, and every number shows how it was calculated.
-audience: business
 type: how-to
+audience: human
+assets: [conversation]
+capabilities: [C01]
 roles: [owner, editor, member]
-updated: 2026-10-24
+verified: 2026-10-24
 ---
 
 Ask in one sentence. Kumi pulls live data, calculates the answer using your team's definitions, and shows where each number came from, how it was calculated and which choices it made for you.
@@ -69,4 +71,4 @@ No. Every number on a card comes from a calculation result and has a source. A n
 
 - [What is an ontology: teach Kumi how your business works](/en/ontology/what-is-ontology/)
 - [Define a metric](/en/ontology/define-metric/)
-- [Save good answers to the Library](/en/ask/library/)
+- [Save good answers to the Library](/en/assets/library/)

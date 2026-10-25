@@ -1,10 +1,12 @@
 ---
 title: チームに招待されたら、まずこの 3 つ
 description: 招待リンクを開いてワークスペースに参加し、チームの定義を確認して、最初の質問をします。設定に触れずに 1 分で使い始められます。
-audience: business
-type: tutorial
+type: how-to
+audience: human
+capabilities: [T14, T17]
+philosophy: [answer-first]
 roles: [editor, member, viewer]
-updated: 2026-10-24
+verified: 2026-10-24
 ---
 
 データはすでにチームメンバーが接続しています。参加して、チームの数え方を確認し、質問を始めるだけです。

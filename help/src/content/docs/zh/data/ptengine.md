@@ -1,10 +1,12 @@
 ---
 title: 连接 Ptengine
 description: 连接后，Kumi 能回答网站访问从哪来、哪个落地页留不住人、广告带来了多少访问和留资。
-audience: business
 type: how-to
+audience: human
+assets: [connection]
+capabilities: [D07]
 roles: [owner]
-updated: 2026-10-24
+verified: 2026-10-24
 ---
 
 连接 Ptengine 后，你可以直接问「上周网站的访问从哪些来源来」「哪个落地页跳出最多」，Kumi 实时读你的站点数据来回答，并能和广告、订单放在一起看。

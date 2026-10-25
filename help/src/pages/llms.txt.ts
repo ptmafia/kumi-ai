@@ -2,7 +2,7 @@
 // 全文在 /<语言>/llms-full.txt。缺译的页面只列在中文里（中文是源语言）。
 import type { APIRoute } from "astro";
 import { getCollection } from "astro:content";
-import { CHANGELOG, DEV_GROUPS, USE_GROUPS } from "../nav.mjs";
+import { DEV_GROUPS, TAIL, USE_GROUPS } from "../nav.mjs";
 import { mdUrl, SITE } from "../markdown";
 
 const LANGS = [
@@ -37,8 +37,10 @@ export const GET: APIRoute = async () => {
         if (lines.length) out.push(`### ${area} · ${g[l.col]}`, "", ...lines, "");
       }
     }
-    const log = docs.get(`${l.key}/${CHANGELOG[3]}`);
-    if (log) out.push(`### ${CHANGELOG[l.col]}`, "", `- [${log.data.title}](${mdUrl(log.id)})`, "");
+    for (const t of TAIL) {
+      const d = docs.get(`${l.key}/${t[3]}`);
+      if (d) out.push(`### ${t[l.col]}`, "", `- [${d.data.title}](${mdUrl(d.id)})`, "");
+    }
   }
   return new Response(out.join("\n"), { headers: { "Content-Type": "text/plain; charset=utf-8" } });
 };

@@ -1,9 +1,9 @@
 ---
 title: 营销：投放复盘与预算
 description: 负责广告投放的人从这里开始：接上广告平台，问清哪些活动在赚钱、哪些该停，把复盘和盯盘交给 Kumi。
-audience: business
-type: tutorial
-updated: 2026-10-24
+type: how-to
+audience: human
+verified: 2026-10-24
 ---
 
 你每天要回答的是「钱花得值不值」。按下面的顺序，从接上广告平台到让 Kumi 每周替你出复盘，大约半小时。

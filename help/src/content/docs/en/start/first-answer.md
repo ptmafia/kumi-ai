@@ -1,10 +1,12 @@
 ---
 title: "5 minutes: get your first answer"
 description: The first time you open Kumi, follow the "Get started with Kumi" conversation, connect one platform, and get your first answer calculated from your own data.
-audience: business
-type: tutorial
+type: how-to
+audience: human
+capabilities: [T17]
+philosophy: [answer-first]
 roles: [owner, editor, member]
-updated: 2026-10-24
+verified: 2026-10-24
 ---
 
 Follow these steps and within 5 minutes you'll see Kumi's first answer from your own ad, store or website data — and hand Kumi the things you need to watch every day.
@@ -68,6 +70,6 @@ It's saved as a memory under **Workspace settings → Personalization**, where y
 
 ## Related articles
 
-- [How Kumi works: ask → calculate → confirm → act](/en/start/how-kumi-works/)
+- [How Kumi works: ask → calculate → confirm → act](/en/philosophy/everything-is-an-asset/)
 - [Ask about your data in one sentence and understand the answer](/en/ask/ask-data/)
 - [Home "Today": what to check and do each day](/en/today/today/)

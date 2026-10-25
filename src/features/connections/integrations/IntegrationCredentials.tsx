@@ -119,8 +119,12 @@ function SecretHeadersSection({
   const patches = secretHeaderPatches(rows, values);
   const dirty = Object.keys(patches).length > 0;
   const anyEditable = rows.some((r) => r.editable);
+  // 填齐后对话里按内置模板接入的集成会自动发布（autoPublished）；没发布时写明原因
+  const auto = { published: false, note: "" };
   const put_ = async (scope: CredentialScope, headers: Record<string, string>) => {
-    const c = await put<Connection>(`/integrations/${resource.id}/credentials/headers`, { scope, headers });
+    const { autoPublished, autoPublishNote, ...c } = await put<Connection & { autoPublished?: true; autoPublishNote?: string }>(`/integrations/${resource.id}/credentials/headers`, { scope, headers });
+    if (autoPublished) auto.published = true;
+    if (autoPublishNote) auto.note = autoPublishNote;
     onConnection(c);
   };
   const save = async () => {
@@ -130,7 +134,8 @@ function SecretHeadersSection({
       for (const [scope, headers] of Object.entries(patches) as [CredentialScope, Record<string, string>][]) await put_(scope, headers);
       setValues({});
       await refresh().catch(() => {});
-      toast.success(t("请求头已保存"));
+      toast.success(auto.published ? t("请求头已保存，试调用通过，已自动发布") : t("请求头已保存"));
+      if (auto.note) toast.error(t("还没发布：{reason}", { reason: auto.note }));
     } catch (e) {
       toast.error((e as Error).message);
     } finally {
@@ -337,10 +342,11 @@ export function IntegrationCredentials({
     let saved = false;
     await run("oauth-app", async () => {
       try {
-        const c = await put<Connection>(`/integrations/${resource.id}/oauth-app`, { clientId: v.clientId, ...(v.clientSecret ? { clientSecret: v.clientSecret } : {}) });
-        const { redirectUri: _uri, ...rest } = c;
+        const c = await put<Connection & { autoPublished?: true; autoPublishNote?: string }>(`/integrations/${resource.id}/oauth-app`, { clientId: v.clientId, ...(v.clientSecret ? { clientSecret: v.clientSecret } : {}) });
+        const { redirectUri: _uri, autoPublished, autoPublishNote, ...rest } = c;
         onConnection(rest);
-        toast.success(clientCredentials ? (c.connected ? t("已连接") : t("Client ID 已保存")) : t("OAuth 应用已登记"));
+        toast.success(autoPublished ? t("已连接，试调用通过，已自动发布") : clientCredentials ? (c.connected ? t("已连接") : t("Client ID 已保存")) : t("OAuth 应用已登记"));
+        if (autoPublishNote) toast.error(t("还没发布：{reason}", { reason: autoPublishNote }));
         saved = true;
       } catch (e) {
         if (clientCredentials) {

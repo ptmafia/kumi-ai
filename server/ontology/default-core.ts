@@ -65,9 +65,11 @@ const eligible = (c: CoreSnapshot) => (c.v === 0 && c.draftEmpty) || (c.basis?.s
 const connectedUsable = (s: PlatformSource) => platformUsable(s) && !s.problems.some((p) => p.code === "not_connected");
 
 /** 规范化人填的编号：Meta 广告账户只写数字时补上 act_；去掉首尾空白 */
-export function normalizeManual(value: string, how?: "meta_act"): string {
+export function normalizeManual(value: string, how?: "meta_act" | "digits"): string {
   const v = value.trim();
   if (how === "meta_act" && /^[0-9]+$/.test(v)) return `act_${v}`;
+  // Google Ads 客户编号：后台显示成 123-456-7890
+  if (how === "digits" && /^[0-9][0-9 -]*[0-9]$/.test(v)) return v.replace(/[ -]/g, "");
   return v;
 }
 
@@ -84,11 +86,14 @@ async function verifyManual(ctx: Context, platform: StandardPlatform, key: strin
   if (!integ) return { error: translate(locale, msg("还没有能用的 {platform} 集成"), { platform: platformLabel(platform, platform) }) };
   const frag = pack.fragment({ integration: integ.data.slug, settings: { ...values, [key]: value } });
   const ref = `{{setting.${key}}}`;
-  const src = frag.types.flatMap((t) => t.sources ?? []).find((x) => JSON.stringify(x.input ?? {}).includes(ref) && !/\{\{range\./.test(JSON.stringify(x.input ?? {})));
+  const uses = frag.types.flatMap((t) => t.sources ?? []).filter((x) => JSON.stringify(x.input ?? {}).includes(ref));
+  // 优先不带日期的来源（列表）；只有按日期取的（GA4 报表）时按昨天一天取一页
+  const src = uses.find((x) => !/\{\{range\./.test(JSON.stringify(x.input ?? {}))) ?? uses[0];
   if (!src) return null;
+  const day = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
   let input: Record<string, unknown>;
   try {
-    input = renderInput(structuredClone(src.input ?? {}), { setting: { ...values, [key]: value }, page: { size: 1 } }) as Record<string, unknown>;
+    input = renderInput(structuredClone(src.input ?? {}), { setting: { ...values, [key]: value }, page: { size: 1 }, range: { from: day, to: day } }) as Record<string, unknown>;
   } catch {
     return null;
   }
@@ -116,7 +121,7 @@ async function resolveSettings(ctx: Context, platform: StandardPlatform, values:
   for (const s of pack.settings) {
     if (values[s.key]?.trim()) continue;
     if (!s.required && !s.from) continue;
-    if (!s.from) {
+    if (!s.from && !s.manual) {
       if (s.default !== undefined) values[s.key] = s.default;
       else if (s.required)
         return { ok: false, block: { platform, label, message: translate(locale, msg("{platform} 还要填「{setting}」：{help}"), { platform: label, setting: translate(locale, s.title), help: translate(locale, s.help) }), next: { kind: "settings", setting: s.key } } };
@@ -126,11 +131,13 @@ async function resolveSettings(ctx: Context, platform: StandardPlatform, values:
     if (!s.required) continue;
     let opts: SettingOption[] = [];
     let listError: string | null = null;
-    try {
-      opts = (await settingOptions(ctx, s.key, values, locale)).options;
-    } catch (e) {
-      listError = e instanceof ApiError ? e.localized(locale) : e instanceof Error ? e.message : String(e);
-    }
+    // 没有可选列表、只能填的（GA4 媒体资源编号）：不列候选，直接填
+    if (s.from)
+      try {
+        opts = (await settingOptions(ctx, s.key, values, locale)).options;
+      } catch (e) {
+        listError = e instanceof ApiError ? e.localized(locale) : e instanceof Error ? e.message : String(e);
+      }
     const take = (o: SettingOption) => {
       values[s.key] = o.value;
       for (const [k, v] of Object.entries(o.also ?? {})) if (!values[k]?.trim()) values[k] = v;
@@ -251,19 +258,27 @@ export function followUps(platforms: StandardPlatform[], locale: Locale): string
   return q.slice(0, 3).map((s) => translate(locale, s));
 }
 
-/** 第一个数用哪个指标：广告花费 → 订单金额 → 网站访问次数（默认本体里有的第一个） */
-const FIRST_METRICS = ["spend", "order_total", "site_visits"];
+/** 第一个数用哪个指标：广告花费 → 订单金额 → 网站访问次数（Ptengine / GA4）（默认本体里有的第一个） */
+const FIRST_METRICS = ["spend", "order_total", "site_visits", "sessions"];
+/** 刚接好的是哪个平台时用它的指标（C 成熟连接：接上 GA4 时第一个数是访问次数，不是早就接着的广告花费） */
+const PLATFORM_FIRST: Partial<Record<StandardPlatform, string>> = { meta: "spend", google_ads: "spend", shopify: "order_total", ga4: "sessions", ptengine: "site_visits" };
 
-/** 第一个真实的数：昨天，对比前一天。取不到（平台出错、没连上）返回错误说明，不挡别的 */
-export async function firstAnswer(ctx: Context, locale: Locale): Promise<{ answer: FirstAnswer | null; error?: string }> {
+/**
+ * 第一个真实的数：昨天，对比前一天。取不到（平台出错、没连上）返回错误说明，不挡别的。
+ * platform：刚接好的平台——用它的指标；本体里还没有这个平台的来源时不给（不拿别的平台的数冒充）。广告平台按平台筛
+ */
+export async function firstAnswer(ctx: Context, locale: Locale, platform?: StandardPlatform): Promise<{ answer: FirstAnswer | null; error?: string }> {
   const { loadRuntime } = await import("./runtime.ts");
   const { computeMetric } = await import("./metrics.ts");
   try {
     const rt = await loadRuntime(ctx, { ids: ["core"] });
     if (!rt.core) return { answer: null };
-    const name = FIRST_METRICS.find((n) => rt.metrics.has(n));
+    const { sourcePlatform } = await import("../../shared/ontology/standard-actions.ts");
+    const hasPlatform = (p: StandardPlatform) => [...rt.types.values()].some((t) => (t.sources ?? []).some((x) => sourcePlatform(x) === p));
+    const name = platform ? (PLATFORM_FIRST[platform] && rt.metrics.has(PLATFORM_FIRST[platform]!) && hasPlatform(platform) ? PLATFORM_FIRST[platform] : undefined) : FIRST_METRICS.find((n) => rt.metrics.has(n));
     if (!name) return { answer: null };
-    const r = await computeMetric(ctx, rt, { metric: name, period: "yesterday", compare: "previous_period", locale });
+    const filters = platform === "meta" || platform === "google_ads" ? { filters: { platform } } : {};
+    const r = await computeMetric(ctx, rt, { metric: name, period: "yesterday", compare: "previous_period", locale, ...filters });
     const value = r.total.value ?? null;
     // 指标名按看的人的语言写（本体按生成时的语言存；英文、日文用术语词典的译名，和对话里卡片的出处一致）
     const { displayName } = await import("../../shared/ontology/term-dictionary.ts");
@@ -295,7 +310,7 @@ export async function firstAnswer(ctx: Context, locale: Locale): Promise<{ answe
  * 首页「接上就答」的状态；ensure = true 时（能发布公共本体的人打开首页、接好平台之后）该生成就生成。
  * picks：用户在首屏选的设置（多个广告账户时选的那个）。
  */
-export async function answerFirst(ctx: Context, locale: Locale, o: { ensure?: boolean; picks?: Record<string, string>; answer?: boolean } = {}): Promise<AnswerFirstState> {
+export async function answerFirst(ctx: Context, locale: Locale, o: { ensure?: boolean; picks?: Record<string, string>; answer?: boolean; platform?: StandardPlatform } = {}): Promise<AnswerFirstState> {
   if (!answerFirstEnabled()) return { state: "unavailable", canConfirm: false, platforms: [] };
   const c = await snapshot(ctx);
   if (!c) return { state: "unavailable", canConfirm: false, platforms: [] };
@@ -303,10 +318,16 @@ export async function answerFirst(ctx: Context, locale: Locale, o: { ensure?: bo
   const withAnswer = async (s: AnswerFirstState, platforms: StandardPlatform[], snap: CoreSnapshot): Promise<AnswerFirstState> => {
     const decisions = basisDecisions(platforms, { ...snap.values }, { timezone: snap.timezone, currency: snap.currency, weekStart: snap.weekStart }, locale);
     if (o.answer === false) return { ...s, decisions, questions: followUps(platforms, locale) };
-    const a = await firstAnswer(ctx, locale);
+    const a = await firstAnswer(ctx, locale, o.platform);
     return { ...s, decisions, answer: a.answer, ...(a.error ? { answerError: a.error } : {}), questions: followUps(platforms, locale) };
   };
-  if (c.basis?.state === "confirmed") return { state: "confirmed", canConfirm: c.canPublish, platforms: labelled(c.basis.platforms), ontologyId: c.id };
+  if (c.basis?.state === "confirmed") {
+    const s: AnswerFirstState = { state: "confirmed", canConfirm: c.canPublish, platforms: labelled(c.basis.platforms), ontologyId: c.id };
+    // 口径早就确认了、又接好一个平台（对话里的集成卡片带着它来）：照样给这个平台的第一个数（本体里还没有它时不给）
+    if (!o.platform || o.answer === false) return s;
+    const a = await firstAnswer(ctx, locale, o.platform);
+    return { ...s, answer: a.answer, ...(a.error ? { answerError: a.error } : {}) };
+  }
   if (c.v > 0 && !c.basis) return { state: "custom", canConfirm: c.canPublish, platforms: [], ontologyId: c.id };
   if (c.v === 0 && !c.draftEmpty) return { state: "building", canConfirm: c.canPublish, platforms: [], ontologyId: c.id };
 

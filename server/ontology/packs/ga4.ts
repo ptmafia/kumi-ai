@@ -28,6 +28,8 @@ export const ga4Pack: PlatformPack = {
       title: msg("GA4 媒体资源编号"),
       help: msg("GA4 媒体资源编号（纯数字），在 GA4「管理 → 媒体资源设置」里，不是 G- 开头的衡量 ID。"),
       required: true,
+      // 列不出候选（Data API 没有列媒体资源的接口）：在卡片上直接填，格式校验 + 只读试调用验证（C 成熟连接）
+      manual: { pattern: "^[0-9]{4,15}$", example: "123456789", help: msg("在 GA4「管理 → 媒体资源设置」里，纯数字的「媒体资源 ID」；不是 G- 开头的衡量 ID。") },
     },
   ],
   fragment(o): OntologyDef {

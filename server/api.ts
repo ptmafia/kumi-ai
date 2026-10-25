@@ -1409,7 +1409,10 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       const b = parse(z.object({ scope: z.enum(["workspace", "user"]), headers: z.record(z.string().max(4000)) }).strict(), await json(req, 100_000));
       const out = await setCredentialHeaders(ctx, parts[1], b.scope, b.headers);
       await audit(ctx, "integration.credentials.headers", parts[1], { scope: b.scope, headers: Object.keys(b.headers) });
-      return send(res, out);
+      // 额外请求头（Google Ads 的 developer-token）往往是最后填的一项：填齐了、对话里按内置模板接入的就自动发布（C 成熟连接）
+      const auto = await import("./integrations/auto-publish").then((m) => m.autoPublishConnected(ctx, parts[1], requestLocale(req))).catch(() => null);
+      platformConnected(ctx, requestLocale(req), parts[1]);
+      return send(res, { ...out, ...(auto && "published" in auto ? { autoPublished: true } : auto && "note" in auto ? { autoPublishNote: auto.note } : {}) });
     }
     // 系统集成的连接与试调用（server/integrations）：读集成要能看到它；凭据内容不进响应、审计与日志
     if (parts[0] === "integrations" && parts[1] && parts.length === 3) {
@@ -1456,11 +1459,15 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         const latest = (await resource(ctx, cur.id, "integration")) as Resource<IntegrationConfig>;
         // 客户端凭据：填了 Secret 就立即换一次 token，Client ID / Secret 不对当场报出来（令牌地址的正文与 Secret 不进错误）
         if (latest.data.auth.oauth?.grantType === "client_credentials") {
+          let auto: Awaited<ReturnType<typeof import("./integrations/auto-publish").autoPublishConnected>> = null;
           if (b.clientSecret) {
             const { clientCredentialsToken } = await import("./integrations/engine");
             await clientCredentialsToken(ctx, latest, "");
+            // 换到了令牌：对话里按内置模板接入的（Shopify）自动发布，和填令牌、OAuth 回调一样（C 成熟连接）
+            auto = await import("./integrations/auto-publish").then((m) => m.autoPublishConnected(ctx, cur.id, requestLocale(req))).catch(() => null);
+            platformConnected(ctx, requestLocale(req), cur.id);
           }
-          return send(res, await connectionOf(ctx, latest));
+          return send(res, { ...(await connectionOf(ctx, latest)), ...(auto && "published" in auto ? { autoPublished: true } : auto && "note" in auto ? { autoPublishNote: auto.note } : {}) });
         }
         return send(res, { ...(await connectionOf(ctx, latest)), redirectUri: integrationRedirectUri(req) });
       }

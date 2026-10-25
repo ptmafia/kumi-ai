@@ -583,5 +583,7 @@ const dict: Record<string, string> = {
   "先在第 1 步填店铺地址。": "Enter the store address in step 1 first.",
   "要填 myshopify.com 地址（在 Shopify 后台「设置 → 域名」里能看到），不是店铺的自定义域名": "Enter the myshopify.com address (shown under Settings → Domains in Shopify admin), not your store's custom domain",
   "店铺地址写成 你的店铺.myshopify.com，或者直接粘贴 Shopify 后台的网址": "Write the store address as your-store.myshopify.com, or paste the Shopify admin URL",
+  "请求头已保存，试调用通过，已自动发布": "Headers saved. The test call passed and the integration was published automatically",
+  "已连接，试调用通过，已自动发布": "Connected. The test call passed and the integration was published automatically",
 };
 export default dict;

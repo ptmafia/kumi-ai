@@ -1,0 +1,98 @@
+/**
+ * C 成熟连接 Task 5（设计 §2.4、§3 第 3–5 步）：接好就发布、能填编号、第一个数按刚接的平台。
+ *   - GA4 这类没有「不带参数就能试调」的读动作的内置模板：授权连上就自动发布（以前要人再找「发布」）；
+ *   - 填额外请求头（Google Ads 的 developer-token）、登记客户端凭据（Shopify）之后也会自动发布（以前只有填令牌、OAuth 回调会）；
+ *   - GA4 媒体资源编号可以在卡片上直接填（格式 + 只读试调用验证）；Google Ads 客户编号带「-」也认；
+ *   - 第一个数按刚接的平台挑指标（GA4 → 访问次数），只在本体里真有这个平台的来源时给。
+ */
+process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
+process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
+process.env.ONTOLOGY_LIVE_CACHE_TTL_MS = "0";
+import test, { after } from "node:test";
+import assert from "node:assert/strict";
+import { setupTestDb, teardownTestDb } from "./helpers/db.ts";
+import { startApp } from "./helpers/scripted-model.ts";
+import { startFakePlatforms, FAKE_IDS } from "./helpers/fake-ad-platforms.ts";
+import { standardIntegration } from "../shared/connect-first.ts";
+
+await setupTestDb("c-first-number");
+await import("../server/assets/hooks");
+const app = await startApp();
+const fake = await startFakePlatforms();
+after(async () => {
+  await app.close();
+  await fake.close();
+  await teardownTestDb();
+});
+await app.request("/settings/timezone", "PUT", { timezone: "Asia/Shanghai" });
+const { repo } = await import("../server/db/data-source.ts");
+const { Memberships } = await import("../server/db/entities.ts");
+const me = (await repo(Memberships).findOneBy({ workspaceId: app.workspace, role: "owner" }))!.userId;
+const ctx = { workspaceId: app.workspace, userId: me, role: "owner" } as never;
+const ymd = (offset: number) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(Date.now() + offset * 86_400_000)).replace(/-/g, "");
+fake.ga4.rows.push(
+  { dimensionValues: [{ value: ymd(-1) }, { value: "google / cpc" }, { value: "autumn" }], metricValues: [{ value: "120" }, { value: "80" }, { value: "5" }] },
+  { dimensionValues: [{ value: ymd(-1) }, { value: "facebook / paid_social" }, { value: "autumn" }], metricValues: [{ value: "30" }, { value: "10" }, { value: "1" }] },
+  { dimensionValues: [{ value: ymd(-2) }, { value: "google / cpc" }, { value: "autumn" }], metricValues: [{ value: "100" }, { value: "70" }, { value: "4" }] },
+);
+
+test("normalizeManual：Google Ads 客户编号去掉「-」和空格", async () => {
+  const { normalizeManual } = await import("../server/ontology/default-core.ts");
+  assert.equal(normalizeManual("123-456-7890", "digits"), "1234567890");
+  assert.equal(normalizeManual(" 1234567890 ", "digits"), "1234567890");
+  assert.equal(normalizeManual("act_1", "digits"), "act_1", "不是数字和 - 的不动");
+});
+
+let ga4Id = "";
+test("GA4 内置模板：授权连上就自动发布（没有不带参数的读动作也发）", async () => {
+  const t = standardIntegration("ga4")!;
+  // 所有者已经登记了 Client ID（授权前的一步）
+  const def = { ...t, baseUrl: fake.url + "/ga4/v1beta", auth: { ...t.auth, oauth: { ...t.auth.oauth, clientId: "cid.apps.googleusercontent.com" } }, status: "draft" };
+  const r = await app.request("/resources", "POST", { kind: "integration", name: def.name, data: def });
+  assert.equal(r.status, 201, r.text);
+  ga4Id = r.body.id;
+  const sid = (await app.request("/sessions", "POST", {})).body.id as string;
+  const { startBuild } = await import("../server/engine/build-modes.ts");
+  await startBuild(ctx, sid, "integration", { id: ga4Id, name: def.name });
+  const { autoPublishConnected } = await import("../server/integrations/auto-publish.ts");
+  const { resource } = await import("../server/store.ts");
+  assert.equal(await autoPublishConnected(ctx, ga4Id, "zh"), null, "还没连上：不发布");
+  const { saveOAuthTokens } = await import("../server/integrations/credentials.ts");
+  await saveOAuthTokens(ctx, (await resource(ctx, ga4Id, "integration")) as never, "workspace", { accessToken: "ga4-token-x1", refreshToken: "r1", expiresAt: Date.now() + 3600_000 } as never);
+  assert.deepEqual(await autoPublishConnected(ctx, ga4Id, "zh"), { published: true });
+  assert.equal(((await app.request(`/resources/${ga4Id}`)).body as { data: { status: string } }).data.status, "ready");
+});
+
+test("只接了 GA4：卡片上直接填媒体资源编号——填错的试调用不通过、写原因；填对了生成本体，第一个数是昨天的访问次数", async () => {
+  const s0 = (await app.request("/ontology/answer-first", "POST", { integrationId: ga4Id })).body;
+  assert.equal(s0.state, "choose", JSON.stringify(s0).slice(0, 500));
+  const c = s0.choices[0];
+  assert.equal(c.key, "ga4_property_id");
+  assert.ok(c.manual, "能直接填");
+  assert.equal(c.manual.pattern, "^[0-9]{4,15}$");
+  const bad = (await app.request("/ontology/answer-first", "POST", { integrationId: ga4Id, picks: { ga4_property_id: "999999" } })).body;
+  assert.equal(bad.state, "choose");
+  assert.ok(bad.choices[0].manual.error, JSON.stringify(bad.choices[0]));
+  const fmt = (await app.request("/ontology/answer-first", "POST", { integrationId: ga4Id, picks: { ga4_property_id: "G-ABC123" } })).body;
+  assert.match(fmt.choices[0].manual.error, /格式不对/);
+  const ok = (await app.request("/ontology/answer-first", "POST", { integrationId: ga4Id, picks: { ga4_property_id: FAKE_IDS.ga4Property } })).body;
+  assert.equal(ok.state, "default", JSON.stringify(ok).slice(0, 600));
+  assert.equal(ok.answer?.metric, "sessions", JSON.stringify(ok.answer));
+  assert.equal(ok.answer?.value, 150);
+  assert.equal(ok.answer?.previous, 100);
+});
+
+test("卡片上的第一个数：给了就显示（指标 · 昨天 · 平台，数值，和前一天比）", async () => {
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const { createElement: h } = await import("react");
+  const { FirstNumber } = await import("../src/features/conversation/IntegrationCard.tsx");
+  const html = renderToStaticMarkup(
+    h(FirstNumber, {
+      answer: { metric: "sessions", title: "访问次数", format: "number", value: 150, previous: 100, change: 0.5, period: { from: "2026-10-24", to: "2026-10-24" }, periodLabel: "昨天", provenance: { platforms: ["GA4"] } as never, ontologyId: "o" },
+    }),
+  );
+  assert.match(html, /data-integration-first-answer/);
+  assert.match(html, /访问次数/);
+  assert.match(html, /150/);
+  assert.match(html, /GA4/);
+});

@@ -3007,5 +3007,7 @@ const dict: Record<string, string> = {
   "找不到这家 Shopify 店铺：核对集成里的店铺地址（xxx.myshopify.com）": "This Shopify store can't be found: check the store address on the integration (xxx.myshopify.com)",
   "Shopify 店铺被锁定了：联系 Shopify 支持解锁后再试": "The Shopify store is locked: contact Shopify Support to unlock it, then try again",
   "这个集成用的 Meta API 版本已经下线：打开集成，点「让 Kumi 完善」把版本升到 {version}": "The Meta API version this integration uses has been retired: open the integration and click “Ask Kumi to refine” to move it to {version}",
+  "在 GA4「管理 → 媒体资源设置」里，纯数字的「媒体资源 ID」；不是 G- 开头的衡量 ID。": "The numeric Property ID under Admin → Property settings in GA4 — not the measurement ID that starts with G-.",
+  "Google Ads 右上角账户名下面的 10 位客户编号（123-456-7890 这样写也行）。经理账号代管时，还要在集成的「额外请求头」里填 login-customer-id。": "The 10-digit customer ID under the account name at the top right of Google Ads (123-456-7890 works too). If it's managed through a manager account, also enter login-customer-id under Extra headers on the integration.",
 };
 export default dict;

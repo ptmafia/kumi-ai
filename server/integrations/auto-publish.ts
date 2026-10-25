@@ -6,7 +6,7 @@
  *   - 是 Kumi 在对话里接入的：有一个还在接它的会话（会话标记 kind = integration、target.id 是它；先接后答或接入数据搭建）——
  *     用户在那张集成确认卡上已经确认过建它；人自己在集成页建的草稿不碰；
  *   - 填凭据的人能改这个集成（编辑者以上）；
- *   - 连上了，而且用不带参数的读动作试调用一次通过（不通过就不发布，把平台的原因写成人话返回）；
+ *   - 连上了，而且用不带参数的读动作试调用一次通过（不通过就不发布，把平台的原因写成人话返回）；没有这样的动作（GA4）时连上就算；
  *   - 发布检查没有问题（与「发布」按钮同一套）。
  * 发布后照常记审计 integration.publish（auto: true）。
  */
@@ -42,23 +42,25 @@ export async function autoPublishConnected(ctx: Context, integrationId: string, 
   if (!platform || !(await connectingSession(ctx.workspaceId, r.id))) return null;
   const { connectionOf } = await import("./credentials.ts");
   if (!(await connectionOf(ctx, r)).connected) return null;
-  // 试调用一次（不带参数的读动作，例如 Meta 的广告账户列表）：通过了才发布
+  // 试调用一次（不带参数的读动作，例如 Meta 的广告账户列表）：通过了才发布。
+  // 没有这样的动作（GA4 的报表要媒体资源编号，C 成熟连接）：连上（授权换到了令牌）就发布——编号在卡片上填、填的时候用试调用验证
   const { probeAction } = await import("./copy.ts");
   const action = probeAction(r.data);
-  if (!action) return null;
   const { callIntegration } = await import("./engine.ts");
   const { accountCheckError } = await import("../../shared/ontology/platform-errors.ts");
-  try {
-    const out = await callIntegration(ctx, r, action.name, {});
-    await audit(ctx, "integration.call", r.id, { action: action.name, status: out.status });
-    if (!out.ok) {
-      const v = accountCheckError(platform, out.status, out.data);
+  if (action) {
+    try {
+      const out = await callIntegration(ctx, r, action.name, {});
+      await audit(ctx, "integration.call", r.id, { action: action.name, status: out.status });
+      if (!out.ok) {
+        const v = accountCheckError(platform, out.status, out.data);
+        return { note: translate(locale, v.key, v.params) };
+      }
+    } catch (e) {
+      const status = (e as { status?: number }).status ?? 0;
+      const v = accountCheckError(platform, status, (e as { details?: unknown }).details);
       return { note: translate(locale, v.key, v.params) };
     }
-  } catch (e) {
-    const status = (e as { status?: number }).status ?? 0;
-    const v = accountCheckError(platform, status, (e as { details?: unknown }).details);
-    return { note: translate(locale, v.key, v.params) };
   }
   const { publishProblems } = await import("./publish.ts");
   const chk = await publishProblems(ctx, r);

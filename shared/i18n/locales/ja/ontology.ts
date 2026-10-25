@@ -3006,5 +3006,7 @@ const dict: Record<string, string> = {
   "找不到这家 Shopify 店铺：核对集成里的店铺地址（xxx.myshopify.com）": "この Shopify ストアが見つかりません：連携のストアのアドレス（xxx.myshopify.com）を確認してください",
   "Shopify 店铺被锁定了：联系 Shopify 支持解锁后再试": "Shopify ストアがロックされています：Shopify サポートに解除を依頼してからお試しください",
   "这个集成用的 Meta API 版本已经下线：打开集成，点「让 Kumi 完善」把版本升到 {version}": "この連携が使っている Meta API のバージョンは廃止されました：連携を開き、「Kumi に改善を依頼」でバージョンを {version} に上げてください",
+  "在 GA4「管理 → 媒体资源设置」里，纯数字的「媒体资源 ID」；不是 G- 开头的衡量 ID。": "GA4 の「管理 → プロパティの設定」にある数字の「プロパティ ID」です。G- で始まる測定 ID ではありません。",
+  "Google Ads 右上角账户名下面的 10 位客户编号（123-456-7890 这样写也行）。经理账号代管时，还要在集成的「额外请求头」里填 login-customer-id。": "Google Ads の右上のアカウント名の下にある 10 桁のお客様 ID です（123-456-7890 の形でもかまいません）。マネージャー アカウント経由で管理している場合は、連携の「追加リクエストヘッダー」に login-customer-id も入力してください。",
 };
 export default dict;

@@ -79,8 +79,17 @@ export async function handleOntologyApi(req: IncomingMessage, res: ServerRespons
       return true;
     }
     requireInteractive(ctx);
-    const b = parse(z.object({ picks: z.record(z.string().max(64), z.string().max(200)).optional() }).strict(), await h.json(req, 5000));
-    h.send(res, await answerFirst(ctx, locale, { ensure: true, picks: b.picks ?? {} }));
+    const b = parse(z.object({ picks: z.record(z.string().max(64), z.string().max(200)).optional(), integrationId: z.string().max(80).optional() }).strict(), await h.json(req, 5000));
+    // 对话里的集成卡片带着刚接好的集成来：第一个数用这个平台的指标（C 成熟连接）
+    let platform: import("../../shared/ontology/standard-actions.ts").StandardPlatform | undefined;
+    if (b.integrationId) {
+      const { detectPlatform } = await import("./packs/index.ts");
+      const { resource } = await import("../store.ts");
+      const integ = await resource(ctx, b.integrationId, "integration").catch(() => null);
+      const d = integ ? detectPlatform(integ.data as never).platform : "unknown";
+      if (d !== "unknown") platform = d;
+    }
+    h.send(res, await answerFirst(ctx, locale, { ensure: true, picks: b.picks ?? {}, ...(platform ? { platform } : {}) }));
     return true;
   }
   if (parts[1] === "answer-first" && parts[2] === "confirm" && parts.length === 3 && method === "POST") {

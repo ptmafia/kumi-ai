@@ -7,47 +7,50 @@ assets: [connection, ontology]
 capabilities: [D06]
 philosophy: [answer-first, traceable-numbers]
 roles: [owner, editor]
-verified: 2026-10-25@fff2ba85
+verified: 2026-10-25@c-connect
 ---
 
 Connecting GA4 lets Kumi use a Google account with view access to read, live, the daily sessions, engaged sessions and key events of your GA4 property, split by source / medium, campaign name and landing page. Once it's connected, when the ad lead at "Kumi Demo" asks "How many sessions did Meta ads bring in during Singles' Day week, and how many did the "Silver-Gray Runner" landing page catch?", Kumi gets the sessions from GA4 and the spend from Meta and answers with both side by side.
 
-Ad platforms only know how much was spent and how many clicks there were; what happens after a visitor lands on your site is web analytics territory. GA4 fills in exactly that gap, so "spend → sessions → key events → orders" can be read as one chain. Kumi drafts the connection from the official documentation, runs the test call, publishes, and merges GA4 data into the team's ontology. You only create an OAuth client on the Google side and authorize once. That's [answer first, build second](/en/philosophy/answer-first/). GA4 numbers have their quirks (the last two days still change, rows with few users are hidden), and Kumi states them in the answer. See [Get it right, and be able to say how](/en/philosophy/traceable-numbers/). This connection is read-only and only needs read-only permissions.
+Ad platforms only know how much was spent and how many clicks there were; what happens after a visitor lands on your site is web analytics territory. GA4 fills in exactly that gap, so "spend → sessions → key events → orders" can be read as one chain. GA4 is one of the platforms Kumi has a built-in template for: say one sentence and Kumi builds the connection on the spot from a read-only template written and tested in its code, with no confirmation card. It's published as soon as the authorization connects, and GA4 data joins the team's ontology. You only create an OAuth client on the Google side, authorize once, and tell Kumi the property ID. That's [answer first, build second](/en/philosophy/answer-first/). GA4 numbers have their quirks (the last two days still change, rows with few users are hidden), and Kumi states them in the answer. See [Get it right, and be able to say how](/en/philosophy/traceable-numbers/). This connection is read-only and only needs read-only permissions.
 
 :::note[Before you start]
 - **Who can do this**: an editor can have Kumi build the connection; the Client Secret and the team-shared authorization are handled by the workspace owner.
-- **What you need**: admin access to a Google Cloud project (to create an OAuth client), a Google account with at least the "Viewer" role on the GA4 property, and the property ID.
+- **What you need**: admin access to a Google Cloud project (to create an OAuth client), a Google account with at least the "Viewer" role on the GA4 property, and the property ID. The OAuth client is one you create yourself.
+- **How long**: about 10 minutes.
 - **Property ID**: digits only, found under **Admin → Property settings** in GA4. It's not the measurement ID starting with `G-`.
 :::
 
 ## The fastest way: tell Kumi in one sentence
 
-> Connect GA4. The property ID is 312345678.
+> Connect GA4.
 
-> Where did our website traffic come from last week? (If it isn't connected yet, **Connect GA4** appears under the answer.)
+> Where did our website traffic come from last week? (If it isn't connected yet, **Connect GA4** appears under the answer; clicking it does the same.)
 
 > Connect Google Analytics. I want to see the key event rate for each landing page.
 
-Kumi enters connect mode (the page header shows **Connecting GA4**) and drafts the integration from GA4's standard read actions. The confirmation card says "New integration "GA4": 1 action", the authentication method OAuth, and "A read-only integration built to the standard: once the credentials are in and a test call passes it's published automatically, so Kumi can use it right away". You click **Allow**, then **Connect** on the card.
+An integration card "Google Analytics 4" appears in the conversation right away, showing **Integrations · Draft · Not connected** with a **Connect** button. Below the card, Kumi says: "“Google Analytics 4” is set up — there's one step only you can do: click “Connect” on the card above and follow the steps there: create an OAuth client in Google Cloud and authorize it (read-only access is enough; it's entered on the integration page and I never see it). Once it's connected you can ask about your GA4 numbers right away." If you asked for a number, the last sentence becomes "Once it's connected I'll go straight on and answer “Where did our website traffic come from last week?”". It's followed by "If you have an exported sheet, you can also upload it in the message box first and I'll work from that."
 
 ## What Kumi does and what you do
 
 | Kumi does | You do |
 |---|---|
-| Drafts the integration from the official documentation: address, OAuth settings, read-only scope `analytics.readonly`, 1 read action | Click **Allow** on the confirmation card |
-| Lists the callback URL and the scopes to tick on the connection page | Enable the API and create an OAuth client in Google Cloud |
+| Builds the "Google Analytics 4" integration from the built-in template: Data API v1beta, Google authorization (read-only scope `analytics.readonly`), 1 read action | — |
+| Lists what to do in Google, the callback URL and the scopes to tick on the connection page | Enable the API and create an OAuth client in Google Cloud |
 | — | The owner enters the Client ID and Client Secret and authorizes |
-| Runs a test call and publishes automatically if it passes; generates the ontology from the GA4 data pack | Tell Kumi the property ID |
+| Publishes automatically as soon as the authorization connects | — |
+| Asks for the property ID and checks it by reading one day of data; shows the first number and returns to the conversation to answer | Enter the property ID |
 
 ## Connect step by step
 
-1. **Enable the API.** In the Google Cloud Console, pick or create a project and enable "Google Analytics Data API" under **APIs & Services → Library**.
-2. **Configure the OAuth consent screen.** Choose Internal or External. While an external app is in "Testing", add the accounts that will authorize as test users.
-3. **Create an OAuth client.** Go to **Credentials → Create credentials → OAuth client ID** and choose "Web application" as the type. Copy the **Callback URL** from step 1 of **OAuth setup steps** on Kumi's connection page and paste it into "Authorized redirect URIs".
-4. **Enter the Client ID and Client Secret.** Fill them in at step 2 and click **Save**.
-5. **Authorize.** The owner clicks **Authorize**, signs in with a Google account that has at least "Viewer" on this property, and consents.
-6. **Enter the property ID.** If you didn't tell Kumi at the start, it asks you for it. You can also fill it in under **GA4 property ID** in the ontology settings.
-7. **Go back to the conversation.** Click **Back to conversation**, and Kumi finishes the answer.
+1. **Open the connection page.** Click **Connect** on the card. The integration details open on top of the conversation, so you never leave it. While it isn't connected, **Auth and connection** sits at the top (above the name and description), and its first box, **What to do in Google**, is already expanded. It starts with "You'll need: a Google Cloud project and a Google account with at least Viewer access to the GA4 property. About 10 minutes.", followed by each step, with an **Enable the Google Analytics Data API** link. There's no **Publish** button at the top for now: it publishes automatically once connected.
+2. **Enable the API.** In Google Cloud Console, create (or pick) a project and enable the "Google Analytics Data API" under **APIs & Services → Library**.
+3. **Set up the OAuth consent screen.** Choose Internal if your company uses Google Workspace; otherwise choose External and set the publishing status to In production — while it stays in Testing, the authorization expires after 7 days. Read-only access doesn't need Google's review: if the consent screen says the app isn't verified, click Continue.
+4. **Create an OAuth client.** Go to **Credentials → Create credentials → OAuth client ID** and choose "Web application". In step 1 of **OAuth setup steps**, **Create an OAuth app on the platform**, copy the **Callback URL** and paste it into "Authorized redirect URIs".
+5. **Enter the Client ID and Client Secret.** Fill in both at step 2, **Enter the client ID and client secret** (the Client Secret is required), and click **Save**.
+6. **Authorize.** The owner clicks **Authorize** at step 3, signs in with a Google account that has at least "Viewer" on this property, and consents. GA4 reports can't be fetched without a property ID, so there's no test call at this point: as soon as the authorization connects, the integration is published automatically, and the connection page opened in the conversation closes by itself, leaving one message: "“Google Analytics 4” is connected".
+7. **Enter the property ID.** The card in the conversation says "Connected — now enter the GA4 property ID", and the field shows an example, `123456789` (digits only, 4–15 digits). Enter it and click **Verify and use**. Kumi reads one day (yesterday) with this ID and only uses it if that passes. If the ID itself is wrong (the property can't be found), the reason appears under the field. If the problem is on the platform side (no access, the API not enabled, rate limits), the field isn't marked wrong; the card says "No need to change the ID — the problem is on the platform side: …" with an **Open integration** button. If your team already confirmed the shared ontology's definitions, this step doesn't appear on the card; enter it under **GA4 property ID** in the ontology settings.
+8. **See the first number.** The card first shows the sessions of the GA4 property you just connected, for example "Sessions · Yesterday (10/24) · GA4", compared with the day before. Then Kumi finishes answering your original question.
 
 ## What you can get by default once connected
 
@@ -64,7 +67,7 @@ Metrics: Sessions, Engagement rate (engaged sessions ÷ sessions), Key events, K
 
 | Option | Where | Meaning | Default |
 |---|---|---|---|
-| **GA4 property ID** | Ontology settings | Which property to read, digits only | None; required |
+| **GA4 property ID** | Conversation card, ontology settings | Which property to read, digits only | None; required |
 | Credential mode: "One set of credentials for the whole workspace" | Connection page | The owner authorizes once and everyone shares that Google account | Use when the team shares it |
 | Credential mode: "Each person connects and uses their own account" | Connection page | Everyone authorizes with their own Google account and only sees the data they have access to | — |
 
@@ -72,7 +75,7 @@ The credential mode is part of the integration definition. To change it, click *
 
 ## What you'll see when it's done
 
-- The integration card shows **Connected**; "GA4" now appears under **Workspace → Connections → Integrations** with the status **Published**.
+- The integration card shows **Connected**; "Google Analytics 4" now appears under **Workspace → Connections → Integrations** with the status **Published**. On the connection page, **What to do in Google** collapses to one line reading "Connected with these steps".
 - Ask "Which landing page had the most sessions last week?" and the answer states which metric it used, and you can expand it to see how it was calculated.
 
 Once connected, you can ask:
@@ -91,21 +94,19 @@ Once connected, you can ask:
 - **"Conversions" are now called "key events"**: marking an event as a key event doesn't apply to past data.
 - **Revenue follows store orders**: GA4 purchase revenue is supporting evidence only. To calculate revenue, connect [Shopify](/en/data/shopify/).
 - **User-level detail isn't available**: the GA4 reporting API only returns aggregated numbers.
-- **While an external OAuth app is still in "Testing", authorization expires after 7 days.** For long-term use, publish it to production.
+- **While the consent screen stays in "Testing", authorization expires after 7 days** and you have to authorize again. Setting the publishing status to In production avoids this.
+
+## How to fix errors
+
+| What you see | What to do |
+|---|---|
+| "The authorized Google account has no access to this GA4 property…" | Give it Viewer or higher under **Admin → Property access management** in GA4, or check the property ID |
+| "This GA4 property can't be found: the ID is the number under Admin → Property settings, not the measurement ID that starts with G-" | Enter the numeric property ID instead |
+| "Google Analytics Data API isn't enabled in your Google Cloud project yet…" | Enable it under **APIs & Services → Library** in Cloud Console, then try again a few minutes later |
+| "Some required permissions weren't granted…" | Authorize again on the integration page and tick every box on the consent screen |
+| "The Google authorization has expired: authorize again on the integration page" | Open the integration and authorize again |
 
 ## Common questions
-
-<details>
-<summary>Authorization succeeded, but no numbers come back?</summary>
-
-The authorizing account doesn't have "Viewer" or higher on this property, or the property ID was entered as the measurement ID starting with `G-`. Check, then reauthorize with a different account or correct the ID.
-</details>
-
-<details>
-<summary>The message says the API isn't enabled?</summary>
-
-Enable "Google Analytics Data API" in your Google Cloud project, then try again a few minutes later.
-</details>
 
 <details>
 <summary>Both GA4 and Ptengine are connected. Which one is used when I ask about sessions?</summary>

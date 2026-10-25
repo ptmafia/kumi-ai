@@ -195,5 +195,6 @@ test("界面：「连接 X」点过、已经有集成的平台不再给按钮（
   assert.match(fresh, /连接 Meta/);
   const done = renderToStaticMarkup(h(ConnectOfferBar, { offers: [{ key: "meta", label: "Meta", prompt: "帮我接入 Meta 的数据", canConnect: true, integration: { id: "integration_x", name: "Meta 广告" } }], onAsk: () => {} }));
   assert.doesNotMatch(done, /data-connect-offer-platform/);
-  assert.match(done, /上传表格/);
+  // C 成熟连接（设计复核 I10）：点过的平台都换成集成卡片后整行不再显示，不留一个没有上下文的「上传表格」
+  assert.equal(done, "");
 });

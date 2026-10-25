@@ -16,6 +16,7 @@ import { post } from "@/api";
 import { t } from "@/lib/i18n";
 import { useCardEnv } from "../cards/CardImage";
 import { IntegrationCard, markIntegrationWaiting, openIntegration } from "./IntegrationCard";
+import { conversationReload } from "./inlineIntegration";
 
 type ConnectOutcome = { integration: { id: string; name: string; status: "draft" | "ready"; connected: boolean }; connectUrl: string } | { fallback: "ask"; prompt: string };
 
@@ -25,7 +26,9 @@ const BTN =
 export function ConnectOfferBar({ offers, onAsk }: { offers: readonly ConnectOffer[]; onAsk: (text: string) => void }) {
   const { sessionId } = useCardEnv();
   const [busy, setBusy] = useState<string | null>(null);
-  if (!offers.length) return null;
+  const pending = offers.filter((o) => !o.integration);
+  // 点过的平台都换成了集成卡片：整行不再显示（只剩一个「上传表格」没有上下文，设计复核 I10）
+  if (!pending.length) return null;
   const connect = async (o: ConnectOffer) => {
     if (busy) return;
     if (!sessionId) return onAsk(o.prompt);
@@ -35,6 +38,8 @@ export function ConnectOfferBar({ offers, onAsk }: { offers: readonly ConnectOff
       if ("fallback" in r) return onAsk(r.prompt || o.prompt);
       if (!(r.integration.status === "ready" && r.integration.connected)) markIntegrationWaiting(r.integration.id);
       openIntegration(r.integration.id);
+      // 那一轮记上了这个集成：重读会话，回答下面换成集成卡片（接好后由它出第一个数、接着答）
+      conversationReload();
     } catch (e) {
       toast.error((e as Error).message);
     } finally {
@@ -52,9 +57,12 @@ export function ConnectOfferBar({ offers, onAsk }: { offers: readonly ConnectOff
       data-connect-offer
       className="flex min-w-0 flex-wrap items-center gap-1.5 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-base motion-safe:ease-standard"
     >
-      <span data-connect-offer-note className="min-w-0 text-ui break-words text-ink-2">
-        {t("{names} 的数据还没接入", { names: offers.map((o) => o.label).join(t("、")) })}
-      </span>
+      {/* 只写还没点过「连接」的平台：点过的下面换成集成卡片（接好后写着「已连接」），不再说它「还没接入」 */}
+      {pending.length > 0 && (
+        <span data-connect-offer-note className="min-w-0 text-ui break-words text-ink-2">
+          {t("{names} 的数据还没接入", { names: pending.map((o) => o.label).join(t("、")) })}
+        </span>
+      )}
       {offers
         .filter((o) => o.canConnect && !o.integration)
         .map((o) => (

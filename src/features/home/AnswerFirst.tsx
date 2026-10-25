@@ -23,6 +23,7 @@ import type {
 } from "../../../shared/ontology/answer-first.ts";
 import { Input } from "@/components/ui/input";
 import { safeExternalUrl } from "@/lib/url";
+import { openIntegration } from "@/features/conversation/inlineIntegration";
 import { setBasisConfirmed } from "@/features/cards/basisState";
 import {
   answerFirstView,
@@ -248,7 +249,10 @@ function ManualEntry({
     tried && value.trim() && !ok
       ? t("格式不对：要写成 {example} 这样", { example: m.example })
       : null;
-  const error = formatError ?? m.error ?? null;
+  // 改了输入后，上次服务端的结论不再挂在新值上（设计复核 Minor）
+  const stale = value.trim() !== (m.value ?? "").trim();
+  const setupError = !formatError && !stale && m.errorKind === "setup" ? (m.error ?? null) : null;
+  const error = formatError ?? (stale || m.errorKind === "setup" ? null : (m.error ?? null));
   return (
     <div
       role="group"
@@ -257,20 +261,27 @@ function ManualEntry({
       data-answer-first-manual={c.key}
     >
       <h2 id={`${id}-title`} className="m-0 text-ui font-medium text-ink">
-        {m.reason === "empty"
-          ? t("这个 {platform} 令牌列不出 {setting}，请直接填编号", {
-              platform: c.label,
-              setting: c.title,
-            })
-          : t("没能列出 {setting}，请直接填编号", { setting: c.title })}
+        {m.reason === "enter"
+          ? t("接好了，再填一下 {setting}", { setting: c.title })
+          : m.reason === "empty"
+            ? c.platform === "meta"
+              ? t("这个 {platform} 令牌列不出 {setting}，请直接填编号", {
+                  platform: c.label,
+                  setting: c.title,
+                })
+              : t("列不出可选的 {setting}，请直接填编号", { setting: c.title })
+            : t("没能列出 {setting}，请直接填编号", { setting: c.title })}
       </h2>
-      <p className="m-0 text-caption text-ink-2">
-        {m.reason === "empty"
-          ? t(
-              "连接是好的，但广告账户列表是空的（常见于系统用户令牌还没分配广告账户）。",
-            )
-          : t("列出账户时出错：{detail}", { detail: m.detail ?? "" })}
-      </p>
+      {/* 本来就只能填的（GA4 媒体资源编号）：不解释「列表为什么是空的」，下面的说明写了去哪找 */}
+      {m.reason !== "enter" && (
+        <p className="m-0 text-caption text-ink-2">
+          {m.reason === "empty"
+            ? c.platform === "meta"
+              ? t("连接是好的，但广告账户列表是空的（常见于系统用户令牌还没分配广告账户）。")
+              : t("连接是好的，但 {platform} 返回的列表是空的。", { platform: c.label })
+            : t("列出账户时出错：{detail}", { detail: m.detail ?? "" })}
+        </p>
+      )}
       <form
         className="flex flex-wrap items-start gap-2"
         onSubmit={(e) => {
@@ -302,7 +313,17 @@ function ManualEntry({
               {error}
             </p>
           )}
-          {m.errorDetail && m.error && !formatError && (
+          {setupError && (
+            <div role="alert" data-answer-first-setup-error className="flex flex-col gap-1.5 rounded-md bg-warn-surface px-3 py-2 text-caption text-warn-fg">
+              <p className="m-0">{t("编号先不用改，卡在平台那边：{reason}", { reason: setupError })}</p>
+              {m.integrationId && (
+                <Button type="button" size="sm" variant="secondary" className="self-start" onClick={() => openIntegration(m.integrationId!)}>
+                  {t("打开集成")}
+                </Button>
+              )}
+            </div>
+          )}
+          {m.errorDetail && m.error && !formatError && !stale && (
             <details className="text-caption text-ink-3" data-answer-first-error-detail>
               <summary className="cursor-pointer select-none hover:text-ink-2">{t("技术细节")}</summary>
               <p className="m-0 mt-1 break-all whitespace-pre-wrap">

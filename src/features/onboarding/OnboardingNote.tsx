@@ -205,7 +205,7 @@ function ConnectControls({ data, ob, skip }: { data: OnboardingNoteDetails; ob: 
         {(data.platforms ?? []).map((p) => {
           const Icon = PLATFORM_ICON[p] ?? BarChart3;
           return (
-            <PlatformTile key={p} title={platformLabel(p as StandardPlatform, p)} sub={p === "ptengine" ? t("只读 · 授权") : t("只读 · 填令牌")} icon={<Icon aria-hidden className="size-4" />} busy={busy === p} disabled={!!busy || !ob.canSend} onClick={() => void ob.act({ step: "connect", choice: "platform", platform: p as "meta" | "shopify" | "ptengine" }, p)} />
+            <PlatformTile key={p} title={platformLabel(p as StandardPlatform, p)} sub={p === "ptengine" || p === "google_ads" || p === "ga4" ? t("只读 · 授权") : t("只读 · 填令牌")} icon={<Icon aria-hidden className="size-4" />} busy={busy === p} disabled={!!busy || !ob.canSend} onClick={() => void ob.act({ step: "connect", choice: "platform", platform: p as "meta" | "shopify" | "ptengine" | "google_ads" | "ga4" }, p)} />
           );
         })}
         <PlatformTile title={t("上传表格")} sub="CSV / Excel" icon={<FileSpreadsheet aria-hidden className="size-4" />} busy={busy === "upload"} disabled={!!busy || !ob.canSend} onClick={() => void ob.act({ step: "connect", choice: "upload" }, "upload")} />

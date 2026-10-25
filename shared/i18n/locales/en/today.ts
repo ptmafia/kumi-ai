@@ -140,6 +140,7 @@ const dict: Record<string, string> = {
   "today::我上传了一份表格，帮我看看哪里变了": "I've uploaded a spreadsheet. Show me what changed.",
   "today::每天早上先替你看一遍昨天的关键数；指标异常、规则提醒、要你拍板的事都放在这里，每条都写清为什么。": "Every morning Kumi checks yesterday's key numbers for you. Unusual changes, rule alerts and decisions waiting for you all land here, each with the reason why.",
   "today::{tile}。点了在对话里拆开看": "{tile}. Click to break it down in a conversation",
+  "today::连接是好的，但平台那边缺权限或没开通": "the connection works, but a permission is missing or something isn't enabled on the platform",
   // 广告落地页（P 流）
   "today::广告落地页": "Ad landing pages",
   "today::广告还在花钱、落地页却接不住时提醒：跳出率突然升高，或点了广告却没到网站。接好广告平台和 Ptengine 后才有。": "When ads keep spending but the landing page can't hold the traffic: bounce rate jumps, or ad clicks never reach the site. Needs an ad platform and Ptengine connected.",

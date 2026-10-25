@@ -79,8 +79,18 @@ export async function handleOntologyApi(req: IncomingMessage, res: ServerRespons
       return true;
     }
     requireInteractive(ctx);
-    const b = parse(z.object({ picks: z.record(z.string().max(64), z.string().max(200)).optional() }).strict(), await h.json(req, 5000));
-    h.send(res, await answerFirst(ctx, locale, { ensure: true, picks: b.picks ?? {} }));
+    const b = parse(z.object({ picks: z.record(z.string().max(64), z.string().max(200)).optional(), integrationId: z.string().max(80).optional() }).strict(), await h.json(req, 5000));
+    // 对话里的集成卡片带着刚接好的集成来：第一个数用这个平台的指标（C 成熟连接）
+    let platform: import("../../shared/ontology/standard-actions.ts").StandardPlatform | undefined;
+    if (b.integrationId) {
+      const { detectPlatform } = await import("./packs/index.ts");
+      const { resource } = await import("../store.ts");
+      const integ = await resource(ctx, b.integrationId, "integration").catch(() => null);
+      const d = integ ? detectPlatform(integ.data as never).platform : "unknown";
+      if (d !== "unknown") platform = d;
+    }
+    const out = await answerFirst(ctx, locale, { ensure: true, picks: b.picks ?? {}, ...(platform ? { platform } : {}) });
+    h.send(res, platform ? { ...out, forPlatform: platform } : out);
     return true;
   }
   // 默认口径的现状（T 可信与可控：卡片上的认证标记、「怎么算的」里的「认证为团队口径」）

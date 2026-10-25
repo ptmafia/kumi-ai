@@ -58,11 +58,15 @@ export type JsonSchemaFragment = { type?: string; properties?: Record<string, Js
  * 标准平台：建议标识与地址。transport = "mcp" 的平台（Ptengine）不建系统集成，接的是平台官方的 MCP 服务（OAuth 授权）：
  * baseUrl 是 MCP 地址，工作空间里地址的主机对得上的 MCP 连接就是这个平台的来源（server/ontology/mcp-source.ts），标识按 slug 认。
  */
-export const STANDARD_PLATFORMS: Record<StandardPlatform, { slug: string; baseUrl: string; transport?: "mcp"; auth?: "oauth"; docsUrl?: string }> = {
-  meta: { slug: "meta-ads", baseUrl: "https://graph.facebook.com/v{N}" },
-  google_ads: { slug: "google-ads", baseUrl: "https://googleads.googleapis.com/v{N}" },
-  shopify: { slug: "shopify", baseUrl: "https://{shop}.myshopify.com/admin/api/{YYYY-MM}" },
-  ga4: { slug: "ga4", baseUrl: "https://analyticsdata.googleapis.com/v1beta" },
+/**
+ * apiVersion：内置模板（shared/connect-first.ts standardIntegration）用的 API 版本——唯一出处，数据包的 apiVersion 必须与它一致（tests/c-templates.test.ts）。
+ * 升版本：按官方文档核过数据包后改这里与数据包的 verifiedAt（docs/ARCHITECTURE.md「平台数据包 · 维护节奏」）。
+ */
+export const STANDARD_PLATFORMS: Record<StandardPlatform, { slug: string; baseUrl: string; apiVersion?: string; transport?: "mcp"; auth?: "oauth"; docsUrl?: string }> = {
+  meta: { slug: "meta-ads", baseUrl: "https://graph.facebook.com/v{N}", apiVersion: "v26.0" },
+  google_ads: { slug: "google-ads", baseUrl: "https://googleads.googleapis.com/v{N}", apiVersion: "v25" },
+  shopify: { slug: "shopify", baseUrl: "https://{shop}.myshopify.com/admin/api/{YYYY-MM}", apiVersion: "2026-10" },
+  ga4: { slug: "ga4", baseUrl: "https://analyticsdata.googleapis.com/v1beta", apiVersion: "v1beta" },
   ptengine: { slug: "ptengine", baseUrl: "https://mcp.ptengine.com/open-api/v1/mcp", transport: "mcp", auth: "oauth", docsUrl: "https://helps.ptengine.com/en/ai/mcp" },
 };
 

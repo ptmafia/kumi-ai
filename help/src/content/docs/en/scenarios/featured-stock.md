@@ -35,7 +35,7 @@ The hard part is that the stock numbers are in the store admin, "which product i
 
 > **Jie**: Connect Shopify. I want to look at stock.
 
-Kumi walks Jie through connecting in the conversation; the header shows "Connecting Shopify." Shopify has no built-in read-only template, so the first time Kumi saves this connection it shows a confirmation card, "New integration "Shopify": N actions," listing each action as "Read-only." Jie clicks **Allow**, then enters the store address and access token (read-only is enough) as prompted; see [Connect Shopify](/en/data/shopify/). Once connected, the shared ontology gains stores, orders, customers, products and variants.
+Kumi walks Jie through connecting in the conversation; the header shows "Connecting Shopify." Shopify has a built-in read-only template, so Kumi builds the connection on the spot with no confirmation card. Jie clicks **Connect** on the card and follows the steps on the connection page to enter the store address and the Client ID and Client Secret (read-only is enough); see [Connect Shopify](/en/data/shopify/). Once connected, the shared ontology gains stores, orders, customers, products and variants.
 
 **Turn 2 · Take a look at where things stand**
 

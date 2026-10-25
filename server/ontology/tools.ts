@@ -279,7 +279,7 @@ export function nextText(next: LiveNext | undefined): string {
  * 把本体层的 ApiError 换成给模型的说明（code 不变）。有下一步（缺集成、没连接、缺设置……）时，文字末尾另起一行
  * 「[next] [...]」放结构化的下一步（shared/ontology/step-next.ts）：会话步骤的「去填写」「去连接」按 kind 出按钮，不匹配句子。
  */
-function explain(e: unknown): never {
+export function explain(e: unknown): never {
   if (e instanceof ExprError) fail(400, e.message, e.params, { code: "bad_query" });
   if (!(e instanceof ApiError)) throw e;
   const d = (e.details ?? {}) as Record<string, any>;
@@ -307,6 +307,9 @@ function explainText(e: ApiError, d: Record<string, any>): never {
       fail(409, "{reason}。告诉用户这份数据的来源还没有接入，现在查不了。下一步：{next}", { reason, next: nextText(d.next) }, { code: e.code, details: d });
     case "integration_not_connected":
       fail(409, "{reason}。告诉用户还没有连接这个来源的账号，现在查不了。下一步：{next}", { reason, next: nextText(d.next) || zh("请用户到「连接与能力 → 系统集成」里连接，然后再问") }, { code: e.code, details: d });
+    case "setup_required":
+      // 连接是好的，卡在平台那边的权限 / 开通（修法原文给模型照说，代码复核 Important 1）
+      fail(409, "连接是好的，但现在查不了：{reason}。把这条修法原样告诉用户（谁去哪里改什么），改好后再问；不要说「还没连接」，也不要编数字", { reason: zh(reason, e.params) }, { code: e.code, details: d });
     case "live_failed": {
       const sources = ((d.sources as LiveSourceReport[]) ?? []).filter((s) => s.error).map((s) => `${s.label || s.integration}：${zh(s.error!.message, s.error!.params)}${s.error!.next ? "（" + nextText(s.error!.next) + "）" : ""}`);
       fail(502, "实时查询失败：{sources}。如实告诉用户这次没取到数据和原因，不要编数字", { sources: sources.join("；") || reason }, { code: e.code, details: d });

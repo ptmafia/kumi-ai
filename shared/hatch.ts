@@ -13,6 +13,7 @@ import type { TodayKind } from "./today.ts";
 import { isWorkRole, type OnboardingStep, type WorkRole } from "./onboarding.ts";
 import type { StandardPlatform } from "./ontology/standard-actions.ts";
 import { platformLabel } from "./ontology/labels.ts";
+import { standardIntegration } from "./connect-first.ts";
 
 const nav = (...keys: UiNavKey[]) => keys.map((key) => ({ kind: "nav" as const, key }));
 /**
@@ -64,7 +65,9 @@ export function planSource(plan: Pick<HatchPlan, "platform" | "source">): { labe
   if (plan.source) return { label: plan.source, oneClick: null, chat: true };
   if (!plan.platform) return { label: null, oneClick: null, chat: false };
   const label = platformLabel(plan.platform, plan.platform);
-  return ONBOARDING_PLATFORMS.includes(plan.platform) ? { label, oneClick: plan.platform, chat: false } : { label, oneClick: null, chat: true };
+  // 上手的方块，或有代码内置模板的核心平台（Google Ads、GA4，C 成熟连接）：一键接（当场按模板建好、打开填凭据的抽屉）；其余在对话里接
+  const oneClick = ONBOARDING_PLATFORMS.includes(plan.platform) || !!standardIntegration(plan.platform);
+  return oneClick ? { label, oneClick: plan.platform, chat: false } : { label, oneClick: null, chat: true };
 }
 
 /**

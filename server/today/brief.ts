@@ -13,7 +13,7 @@ import { type Context } from "../store";
 import { translate, LOCALES, type Locale } from "../../shared/i18n/index.ts";
 import { ymdInZone } from "../../shared/automations.ts";
 import { periodPhrase, type FastPeriod } from "../../shared/fast-answer.ts";
-import { emptyTodayPrefs, isTodayKind, pickToday, plainMetricTitle, todayGapsView, todayView, type TodayAsk, type TodayData, type TodayGap, type TodayItem, type TodayPrefs, type Tr } from "../../shared/today.ts";
+import { emptyTodayPrefs, isTodayKind, pickToday, plainMetricTitle, todayGapsView, todayView, type SiteObject, type TodayAsk, type TodayData, type TodayGap, type TodayItem, type TodayPrefs, type Tr } from "../../shared/today.ts";
 import { listAssets } from "../assets/repo";
 import { schedulerNow } from "../engine/scheduler.ts";
 
@@ -93,6 +93,7 @@ export function briefItemOf(item: TodayItem, o: { locale: Locale; now: number; t
   const v = todayView(item, { tr: trOf(o.locale), locale: o.locale, now: o.now, ...(o.timeZone ? { timeZone: o.timeZone } : {}) });
   const d = item.data;
   const base: BriefItem = { key: item.key, kind: item.kind, sentence: v.title, detail: v.detail, data: {} };
+  if (d.kind === "site") return siteBrief(base, d, o.locale);
   if (d.kind !== "rule") {
     const { at: _at, ...rest } = d as TodayData & { at: number };
     void _at;
@@ -119,6 +120,38 @@ export function briefItemOf(item: TodayItem, o: { locale: Locale; now: number; t
     ...(d.typeTitle ? { typeTitle: d.typeTitle } : {}),
     count: d.count,
     columns: cols.map(({ src: _s, ...c }) => (void _s, c)),
+    objects,
+    ...(d.count > objects.length ? { more: d.count - objects.length } : {}),
+  };
+}
+
+/** 广告落地页：活动名单 + 昨天与前 7 天的数（「看看」的表；准备暂停按 oid） */
+function siteBrief(base: BriefItem, d: Extract<TodayData, { kind: "site" }>, locale: Locale): BriefItem {
+  const tr = trOf(locale);
+  // 表头短、不折行：「平时」= 前 7 天（副标题写明「昨天与前 7 天比」）；没到站的看到站率（每 100 次点击有几次到了网站）
+  const pct = (v: number | null) => (v === null ? null : v / 100);
+  const cols: (BriefColumn & { pick: (x: SiteObject) => number | null })[] =
+    d.signal === "bounce"
+      ? [
+          { key: "v1", label: tr("today::昨天花费"), format: "currency", pick: (x) => x.spend },
+          { key: "v2", label: tr("today::昨天跳出率"), format: "percent", pick: (x) => x.bounceRate },
+          { key: "v3", label: tr("today::平时跳出率"), format: "percent", pick: (x) => x.baseBounceRate },
+          { key: "v4", label: tr("today::昨天到站"), format: "number", pick: (x) => x.visits },
+        ]
+      : [
+          { key: "v1", label: tr("today::昨天花费"), format: "currency", pick: (x) => x.spend },
+          { key: "v2", label: tr("today::昨天点击"), format: "number", pick: (x) => x.clicks },
+          { key: "v3", label: tr("today::昨天到站"), format: "number", pick: (x) => x.visits },
+          { key: "v4", label: tr("today::昨天到站率"), format: "percent", pick: (x) => pct(x.per100) },
+          { key: "v5", label: tr("today::平时到站率"), format: "percent", pick: (x) => pct(x.basePer100) },
+        ];
+  const objects: BriefObject[] = d.objects.map((x) => ({ oid: x.oid, title: x.title, utm: x.utm, ...Object.fromEntries(cols.map((c) => [c.key, c.pick(x)])) }));
+  return {
+    ...base,
+    data: { ontologyId: d.ontologyId, signal: d.signal, day: d.day, platforms: d.platforms, ...(d.currency ? { currency: d.currency } : {}) },
+    typeTitle: tr("today::广告活动"),
+    count: d.count,
+    columns: cols.map(({ pick: _p, ...c }) => (void _p, c)),
     objects,
     ...(d.count > objects.length ? { more: d.count - objects.length } : {}),
   };
@@ -190,8 +223,8 @@ export async function todayAskOf(ctx: Context, text: string, now = schedulerNow(
   if (!t || t.length > 300 || !ctx.userId) return null;
   const row = await rowOf(ctx);
   for (const item of itemsOf(row?.items)) {
-    // 规则提醒（看看 / 准备暂停）与已达成目标的「看看」带着这一条
-    if (item.kind !== "rule" && item.kind !== "goal") continue;
+    // 规则提醒、广告落地页（看看 / 准备暂停）与已达成目标的「看看」带着这一条
+    if (item.kind !== "rule" && item.kind !== "goal" && item.kind !== "site") continue;
     for (const locale of LOCALES) {
       const v = todayView(item, { tr: trOf(locale), locale, now });
       for (const a of v.actions) if ("prompt" in a && a.today && a.prompt.trim() === t) return { ...a.today, item };

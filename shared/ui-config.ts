@@ -260,6 +260,25 @@ export const sameUiConfig = (a: UiConfig, b: UiConfig) => UI_AREAS.every((area) 
 /** 首页「今天」是不是按产品默认（全部板块、按重要性排）：是的话首页照旧按重要性排，不按板块顺序 */
 export const todayIsDefault = (c: UiConfig) => JSON.stringify(c.today.sections) === JSON.stringify(TODAY_KINDS);
 
+/** 「广告落地页」（site）加进来之前就有的板块：之前存下的配置没记 known 时按它算 */
+export const LEGACY_TODAY_SECTIONS: readonly TodayKind[] = ["connection", "stock", "rule", "pending", "goal", "anomaly"];
+
+/**
+ * 产品后来新加的「今天」板块补进已经存下的配置（团队默认）：只补存下时还不存在的（known 里没有的），
+ * 用户当时就有、自己去掉的不补回。补在产品默认里它前面最近的、配置里还在的那一项后面；前面都不在就放最前。纯函数
+ */
+export function withNewTodaySections(c: UiConfig, known: readonly string[] | undefined): UiConfig {
+  const k = known ?? LEGACY_TODAY_SECTIONS;
+  const fresh = TODAY_KINDS.filter((x) => !k.includes(x) && !c.today.sections.includes(x));
+  if (!fresh.length) return c;
+  const sections = [...c.today.sections];
+  for (const x of fresh) {
+    const before = TODAY_KINDS.slice(0, TODAY_KINDS.indexOf(x)).reverse().find((y) => sections.includes(y));
+    sections.splice(before ? sections.indexOf(before) + 1 : 0, 0, x);
+  }
+  return { ...c, today: { ...c.today, sections } };
+}
+
 /** 首页「今天」按板块顺序排（稳定排序：同一板块里保持重要性顺序）；产品默认时照旧按重要性 */
 export function todayBySections<T extends { kind: TodayKind }>(items: T[], c: UiConfig): T[] {
   if (todayIsDefault(c)) return items;

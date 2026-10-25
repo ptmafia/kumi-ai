@@ -33,13 +33,16 @@ import {
   type UiAssetView,
   type UiSidebarEntry,
   type UiState,
+  withNewTodaySections,
 } from "../../shared/ui-config.ts";
+import { TODAY_KINDS } from "../../shared/today.ts";
 
 export type UiScope = "me" | "team";
 type LayerContent = { config: UiConfig } | { patch: UiPatch };
 const sys = (ctx: Context): Context => ({ ...ctx, system: true });
 
-type Layer = { assetId: string; locatorId: string; version: number; ownerId: string; updatedAt: number; updatedBy: string; createdAt: number; createdBy: string; data: { config?: unknown; patch?: unknown; note?: UiChangeNote | null }; noticeAck: string };
+/** data.known：存下这份团队默认时产品有哪些「今天」板块（之后新加的板块读的时候补进来，withNewTodaySections） */
+type Layer = { assetId: string; locatorId: string; version: number; ownerId: string; updatedAt: number; updatedBy: string; createdAt: number; createdBy: string; data: { config?: unknown; patch?: unknown; note?: UiChangeNote | null; known?: string[] }; noticeAck: string };
 
 async function layerOf(workspaceId: string, scope: "team" | "personal", userId: string): Promise<Layer | null> {
   const details = await repo(AssetUiConfigs).find({ where: { workspaceId, scope, userId } });
@@ -69,7 +72,8 @@ const personalLayer = (ctx: Context) => layerOf(ctx.workspaceId, "personal", ctx
 const teamConfigOf = (l: Layer | null): UiConfig => {
   if (!l) return productDefaultUiConfig();
   try {
-    return parseUiConfig(l.data.config);
+    // 存下之后产品新加的板块（例如「广告落地页」）补进来，存下时就有、被去掉的不补
+    return withNewTodaySections(parseUiConfig(l.data.config), Array.isArray(l.data.known) ? l.data.known : undefined);
   } catch {
     return productDefaultUiConfig();
   }
@@ -208,7 +212,7 @@ async function userName(userId: string): Promise<string> {
 /** 写一层（新建或改；改的时候旧的进版本历史） */
 async function writeLayer(ctx: Context, scope: UiScope, content: LayerContent, note: UiChangeNote): Promise<void> {
   const existing = scope === "team" ? await teamLayer(ctx) : await personalLayer(ctx);
-  const data = scope === "team" ? { scope: "team", ...content, note } : { scope: "personal", userId: ctx.userId, ...content, note };
+  const data = scope === "team" ? { scope: "team", ...content, known: [...TODAY_KINDS], note } : { scope: "personal", userId: ctx.userId, ...content, note };
   if (existing) {
     await updateAsset(sys(ctx), existing.assetId, { data });
     return;

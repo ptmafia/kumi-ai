@@ -16,8 +16,11 @@ import { platformLabel } from "./ontology/labels.ts";
 import { standardIntegration } from "./connect-first.ts";
 
 const nav = (...keys: UiNavKey[]) => keys.map((key) => ({ kind: "nav" as const, key }));
-/** 「今天」只放上手里点得亮的板块（等你处理当场就是真的；指标异常、规则提醒、连接授权随后面的步骤亮起）；主推库存、目标进度点不亮，不放 */
-const TODAY: TodayKind[] = ["pending", "anomaly", "rule", "connection"];
+/**
+ * 「今天」只放上手里点得亮的板块（等你处理当场就是真的；指标异常、规则提醒、连接授权随后面的步骤亮起）；主推库存、目标进度点不亮，不放。
+ * 广告落地页（site）接好广告平台和 Ptengine 就有，放在指标异常前面（钱正在白花）
+ */
+const TODAY: TodayKind[] = ["pending", "site", "anomaly", "rule", "connection"];
 
 /** 按角色长出的界面（内置模板，不靠模型现编；过 parseUiConfig 校验） */
 export const ROLE_TEMPLATES: Record<WorkRole, UiConfig> = {
@@ -34,6 +37,8 @@ export const ROLE_PLATFORM = { ads: "meta", ecommerce: "shopify", content: "pten
 
 /** 「今天」里孵化能用的板块（同 TODAY；声明只能在这几个里排顺序） */
 export const HATCH_TODAY: readonly TodayKind[] = TODAY;
+/** 一句话孵化时让模型挑的板块（server/onboarding/describe.ts 的提示词里列的四个）；其余的孵化板块按模板位置补 */
+export const DECLARE_TODAY: readonly TodayKind[] = ["pending", "anomaly", "rule", "connection"];
 /** 通用模板（「直接开始」、声明失败时）：自动化与连接提到侧栏，「今天」四个板块 */
 export const GENERIC_TEMPLATE: UiConfig = { sidebar: { promoted: nav("automations", "connections") }, today: { sections: [...TODAY] } };
 
@@ -115,6 +120,13 @@ export function planFromDeclared(raw: unknown): { work: boolean; plan: HatchPlan
     : null;
   let today = Array.isArray(d.today) ? [...new Set(d.today.filter((x): x is TodayKind => typeof x === "string" && HATCH_TODAY.includes(x as TodayKind)))] : null;
   if (today) for (const k of REQUIRED_TODAY_SECTIONS) if (!today.includes(k)) today = [...today, k];
+  // 模型只从 DECLARE_TODAY 里挑；孵化模板里另外的板块（广告落地页，接好广告平台和 Ptengine 才有）按模板的位置补上
+  if (today)
+    for (const k of HATCH_TODAY)
+      if (!DECLARE_TODAY.includes(k) && !today.includes(k)) {
+        const before = HATCH_TODAY.slice(0, HATCH_TODAY.indexOf(k)).reverse().find((y) => today!.includes(y));
+        today.splice(before ? today.indexOf(before) + 1 : 0, 0, k);
+      }
   const config: UiConfig = { sidebar: sidebar ? { promoted: nav(...sidebar) } : fallback.sidebar, today: today ? { sections: today } : fallback.today };
   const src = typeof d.source === "string" && (HATCH_SOURCES as readonly string[]).includes(d.source) ? (d.source as (typeof HATCH_SOURCES)[number]) : "none";
   const name = src === "other" ? cleanText(d.source_name, SOURCE_NAME_MAX) : undefined;

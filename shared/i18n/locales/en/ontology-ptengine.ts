@@ -118,5 +118,7 @@ const dict: Record<string, string> = {
   "上周各广告活动带来了多少访问？": "How many visits did each ad campaign bring last week?",
   "落地页是商品页时，按网址里的商品链接名自动对应到 Shopify 商品；这样就知道哪个商品页接住了流量、现在有没有货。": "When the landing page is a product page, it's matched to the Shopify product by the product handle in the URL, so you can see which product page caught the traffic and whether it's in stock.",
   "广告活动的落地页带的活动参数（utm_campaign）自动对应到网站上的活动参数；从广告活动就能查到它带来的访问和留资。": "The campaign parameter (utm_campaign) on an ad campaign's landing page is matched to the site's campaign parameter automatically, so you can go from an ad campaign to the visits and leads it brought.",
+  "Ptengine 站点域名": "Ptengine site domain",
+  "选好站点时自动带上，用来和广告落地页对上；不用填。": "Filled in with the site you pick, to match it with your ad landing pages; nothing to enter.",
 };
 export default dict;

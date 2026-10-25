@@ -46,6 +46,11 @@ export type PackSetting = {
    * 填好后先用一次只读试调用验证（server/ontology/default-core.ts），通过了才用
    */
   manual?: { pattern: string; example: string; help: string; normalize?: "meta_act" | "digits" };
+  /**
+   * 这个值是网站域名（跟着同一条记录一起带上，不用人填）：列同一条记录的候选时，和广告落地页同域名的那一个标成推荐
+   * （server/ontology/landing-hosts.ts；Ptengine 站点）
+   */
+  siteDomain?: true;
 };
 
 /** 样本校验：原始记录里必须有的字段（JSON Pointer，相对每条记录）与类型 */

@@ -6,7 +6,7 @@ import type { ApiError } from "@/lib/apiClient";
 import { t } from "@/lib/i18n";
 import { isStepNext, type StepNext } from "../../../shared/ontology/step-next.ts";
 import { NextButton } from "./ProblemNote";
-import { loadSettingOptions, type SettingOption } from "./templateModel";
+import { loadSettingOptions, type SettingOption, type SettingOptions } from "./templateModel";
 
 /**
  * 「从账号里选」（计划 M2-8，修 M2-2 遗留）：用你自己连接的账号调一次集成的标准读动作（Meta 的广告账户列表、Google Ads 能访问的客户账号、
@@ -30,16 +30,20 @@ export function SettingPicker({
   context?: Record<string, string>;
   onPick: (value: string, also: Record<string, string>) => void;
 }) {
-  const [state, setState] = useState<{ loading: boolean; options: SettingOption[] | null; error: string; next: StepNext | null }>({ loading: false, options: null, error: "", next: null });
+  const [state, setState] = useState<{ loading: boolean; options: SettingOption[] | null; error: string; next: StepNext | null; suggested: SettingOptions["suggested"] | null; auto: boolean }>({ loading: false, options: null, error: "", next: null, suggested: null, auto: false });
   const load = async () => {
-    setState({ loading: true, options: null, error: "", next: null });
+    setState({ loading: true, options: null, error: "", next: null, suggested: null, auto: false });
     try {
       const r = await loadSettingOptions(settingKey, context);
-      setState({ loading: false, options: r.options, error: r.options.length ? "" : t("连接的账号里没有可选的账户，可以直接填写"), next: null });
+      // 推荐的那一项（Ptengine 站点和广告落地页同域名）：还没选时预先选好
+      const hit = r.suggested ? r.options.find((o) => o.value === r.suggested!.value) : undefined;
+      const auto = !value && (r.options.length === 1 || !!hit);
+      setState({ loading: false, options: r.options, error: r.options.length ? "" : t("连接的账号里没有可选的账户，可以直接填写"), next: null, suggested: hit ? r.suggested! : null, auto: auto && !!hit });
       if (r.options.length === 1 && !value) onPick(r.options[0].value, r.options[0].also ?? {});
+      else if (hit && !value) onPick(hit.value, hit.also ?? {});
     } catch (e) {
       const next = (e as ApiError).details?.next;
-      setState({ loading: false, options: null, error: (e as Error).message, next: isStepNext(next) ? next : null });
+      setState({ loading: false, options: null, error: (e as Error).message, next: isStepNext(next) ? next : null, suggested: null, auto: false });
     }
   };
   if (!state.options?.length)
@@ -57,7 +61,19 @@ export function SettingPicker({
         {state.next && <NextButton next={state.next} def={null} core={null} />}
       </div>
     );
-  const options = state.options.map((o) => ({ value: o.value, label: o.label === o.value ? o.value : `${o.label} · ${o.value}`, keywords: [o.label, o.value] }));
+  // 有补充（站点域名）时写补充，方便核对；否则名字后面写编号
+  const options = state.options.map((o) => ({ value: o.value, label: o.detail ? `${o.label} · ${o.detail}` : o.label === o.value ? o.value : `${o.label} · ${o.value}`, keywords: [o.label, o.value, ...(o.detail ? [o.detail] : [])] }));
+  const sug = state.suggested;
+  const sugName = sug ? (state.options.find((o) => o.value === sug.value)?.label ?? sug.value) : "";
+  const hint = !sug
+    ? ""
+    : value === sug.value
+      ? state.auto
+        ? t("和广告落地页同一个域名（{domain}），已帮你选好", { domain: sug.domain })
+        : t("和广告落地页同一个域名（{domain}）", { domain: sug.domain })
+      : value
+        ? t("广告落地页在 {domain}，和这个站点不是同一个域名", { domain: sug.domain })
+        : "";
   return (
     <div className="flex min-w-0 flex-col gap-1" data-ontology-setting-picker={settingKey}>
       <Pick
@@ -72,6 +88,28 @@ export function SettingPicker({
           onPick(v, hit?.also ?? {});
         }}
       />
+      {hint && (
+        <p className={`m-0 flex flex-wrap items-center gap-x-2 gap-y-1 text-caption ${value === sug?.value ? "text-ink-3" : "text-warn-fg"}`} data-ontology-setting-hint={settingKey}>
+          <span>{hint}</span>
+          {/* 选了别的站点：提示后面直接给「换成 …」，不用再去下拉里找（设计复核 I13） */}
+          {sug && value && value !== sug.value && (
+            <Button
+              type="button"
+              variant="link"
+              size="sm"
+              className="h-auto p-0 text-caption"
+              disabled={disabled}
+              data-ontology-setting-switch={settingKey}
+              onClick={() => {
+                const hit = state.options!.find((o) => o.value === sug.value);
+                if (hit) onPick(hit.value, hit.also ?? {});
+              }}
+            >
+              {t("换成「{name}」", { name: sugName })}
+            </Button>
+          )}
+        </p>
+      )}
     </div>
   );
 }

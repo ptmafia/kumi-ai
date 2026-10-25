@@ -14,7 +14,8 @@ test("读懂了：角色、概括、侧栏、「今天」顺序、其他来源�
   assert.equal(r.plan.role, "content");
   assert.equal(r.plan.summary, "护肤品牌的小红书和抖音投放");
   assert.deepEqual(r.plan.config.sidebar.promoted.map((x) => (x.kind === "nav" ? x.key : x.ref)), ["assets", "automations"]);
-  assert.deepEqual(r.plan.config.today.sections, ["anomaly", "pending", "rule", "connection"]);
+  // 模型只从四个板块里挑；「广告落地页」（site，接好广告平台和 Ptengine 才有）按模板的位置补上（排在「等你处理」后面）
+  assert.deepEqual(r.plan.config.today.sections, ["anomaly", "pending", "site", "rule", "connection"]);
   assert.equal(r.plan.platform, null);
   assert.equal(r.plan.source, "小红书");
   parseUiConfig(r.plan.config);

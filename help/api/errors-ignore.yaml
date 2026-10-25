@@ -16,3 +16,5 @@
   why: 运行时工具执行异常的诊断码，只写进给模型看的工具结果（<harness> 段），不对外
 - code: truncated
   why: 首页「今天」异常检测内部记录「数据取得不全」的原因码（server/today/detect.ts），只在服务端内部流转
+- code: site_drop
+  why: 首页「今天」广告落地页检测内部记录「网站访问整体一起掉了，这次不判断没到站」的原因码（server/today/site.ts），只在服务端内部流转，界面写成「没取到的数据」

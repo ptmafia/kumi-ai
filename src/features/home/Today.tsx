@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertCircle, ChevronDown, CircleCheck, CircleDashed, Inbox, MessageSquareText, Package, PlugZap, Settings2, Target, TrendingDown, TrendingUp, WifiOff, X, Zap } from "lucide-react";
+import { AlertCircle, ChevronDown, CircleCheck, CircleDashed, Inbox, MessageSquareText, MousePointerClick, Package, PlugZap, Settings2, Target, TrendingDown, TrendingUp, WifiOff, X, Zap } from "lucide-react";
 import { toast } from "sonner";
 import { api, post } from "@/api";
 import { go } from "@/app/useRoute";
@@ -26,6 +26,7 @@ function iconOf(item: TodayItem) {
   if (d.kind === "anomaly") return d.change < 0 ? TrendingDown : TrendingUp;
   if (d.kind === "goal") return d.status === "met" ? CircleCheck : Target;
   if (d.kind === "stock") return Package;
+  if (d.kind === "site") return MousePointerClick;
   if (d.kind === "rule") return Zap;
   if (d.kind === "pending") return Inbox;
   if (d.kind === "connection") return PlugZap;
@@ -351,13 +352,15 @@ export function TodayRow({ item, busy, onAct, onDismiss, onMute }: { item: Today
         <span className={cn("mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-md", TONE[item.tone])} aria-hidden>
           <Icon className="size-4" />
         </span>
-        <div className="flex min-w-0 flex-1 flex-col gap-2 @min-[34rem]/today:flex-row @min-[34rem]/today:items-center">
+        {/* 有名单可以展开时按钮对齐第一行，展开名单时不跳位（设计复核 I5） */}
+        <div className={cn("flex min-w-0 flex-1 flex-col gap-2 @min-[34rem]/today:flex-row", v.list?.length ? "@min-[34rem]/today:items-start" : "@min-[34rem]/today:items-center")}>
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <p id={`${id}-title`} className="m-0 line-clamp-2 text-ui font-medium text-ink" title={v.title}>
+            <p id={`${id}-title`} className="m-0 line-clamp-3 text-ui font-medium text-ink" title={v.title}>
               {v.title}
             </p>
             <p id={`${id}-detail`} className="m-0 text-caption text-ink-3">
-              <span className="line-clamp-2 @min-[34rem]/today:line-clamp-1" title={v.detail}>
+              {/* 出处最多三行：关键数字放在前半句，窄屏、英日文也看得到（P 流设计复核 C1） */}
+              <span className="line-clamp-3" title={v.detail}>
                 {v.detail}
               </span>
               {/* 为什么提醒这一条（h 流 2.2）：展开一句说明，键盘可达 */}

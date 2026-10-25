@@ -1,6 +1,6 @@
 ---
 title: "Home \"Today\": what to look at and what to do each day"
-description: Nothing to set up. Once your data is connected, Home "Today" shows yesterday's key numbers every day, plus at most 3 things worth your attention. Each item says why it's there, and one click lets you follow up, see the reason or prepare the action to take. Dashboards you check often can live here too.
+description: Nothing to set up. Once your data is connected, Home "Today" shows yesterday's key numbers every day, plus at most 3 things worth your attention — including what happens on your site after your ad money lands there. Each item says why it's there, and one click lets you follow up, see the reason or prepare the action to take. Dashboards you check often can live here too.
 type: how-to
 audience: human
 assets: [automation, ontology, connection]
@@ -10,9 +10,9 @@ roles: [owner, editor, member]
 verified: 2026-10-25@7bc02030
 ---
 
-"Today" on Home is a section under the message box: every morning Kumi goes through your data for you. The top row is **yesterday's numbers**: no setup needed, they're there from the day after you connect data. Below it go only the things most worth looking at, at most 3, each with a one-sentence conclusion, a one-line source with "Why this?", and one or two buttons. For example, the ad lead at "Kumi Demo" opens Kumi on Monday morning and sees, first, "2 campaigns: ROAS below 1.5 for 3 days in a row" with **Prepare to pause** next to it; second, "Featured product "Silver-Gray Runner" is low: 3 available"; third, "Yesterday's spend was ¥24,600, 30% above the 7-day average of ¥18,900" with **See why** next to it. The ad lead clicks **Prepare to pause**, unticks one item on the confirmation card, allows it, and is done in a minute. Along the way they glance at the row above, "Yesterday 10/24: ROAS 1.78 −39% vs. usual · Spend ¥9,408 about usual", click the ROAS cell, and keep asking in a conversation what changed.
+"Today" on Home is a section under the message box: every morning Kumi goes through your data for you. The top row is **yesterday's numbers**: no setup needed, they're there from the day after you connect data. Below it go only the things most worth looking at, at most 3, each with a one-sentence conclusion, a one-line source with "Why this?", and one or two buttons. For example, the ad lead at "Kumi Demo" opens Kumi on Monday morning and sees, first, "2 campaigns: ROAS below 1.5 for 3 days in a row" with **Prepare to pause** next to it; second, "Featured product "Silver-Gray Runner" is low: 3 available"; third, "Yesterday's spend was ¥24,600, 30% above the 7-day average of ¥18,900" with **See why** next to it. The ad lead clicks **Prepare to pause**, unticks one item on the confirmation card, allows it, and is done in a minute. Along the way they glance at the row above, "Yesterday 10/24: ROAS 1.78 −39% vs. usual · Spend ¥9,408 about usual", click the ROAS cell, and keep asking in a conversation what changed. Teams with Ptengine connected also see ad landing page alerts such as ""2611_retarget" bounce rate up to 78%, ads still spending".
 
-Dashboards only work if someone looks at them, and people don't look every day. Letting Kumi find topics on its own, on the other hand, means a pile of "findings" pushed every day until nobody reads them. "Today" works [without you having to ask](/en/philosophy/proactive/), but only from fixed checks: your rule alerts, significant changes in key metrics, goal progress, featured products running out, things waiting for you, connections that need reauthorizing. Every number in a sentence can be traced to the check result, and clicking "Take a look" uses the same numbers rather than recalculating. See [Get it right, and be able to say how](/en/philosophy/traceable-numbers/). It's where the team's assets come together for you: the ontology supplies the definitions, connections supply the data, automated rules supply the alerts, and every day they go through everything for you first.
+Dashboards only work if someone looks at them, and people don't look every day. Letting Kumi find topics on its own, on the other hand, means a pile of "findings" pushed every day until nobody reads them. "Today" works [without you having to ask](/en/philosophy/proactive/), but only from fixed checks: your rule alerts, significant changes in key metrics, goal progress, featured products running out, landing pages that can't hold ad traffic, things waiting for you, connections that need reauthorizing. Every number in a sentence can be traced to the check result, and clicking "Take a look" uses the same numbers rather than recalculating. See [Get it right, and be able to say how](/en/philosophy/traceable-numbers/). It's where the team's assets come together for you: the ontology supplies the definitions, connections supply the data, automated rules supply the alerts, and every day they go through everything for you first.
 
 :::note[Before you start]
 - **Who can see it**: Owners, Editors and Members. Viewers don't have this section.
@@ -46,6 +46,7 @@ The top row of "Today" says "Yesterday 10/24", with one cell per metric below it
 |---|---|---|
 | **Connections to re-authorize** | When a connection authorized with OAuth (for example Google Ads, GA4) fails to refresh its authorization and data can't be fetched | ""Google Ads" needs to be re-authorized" · "Until then, metrics and rules that use it can't get data" |
 | **Featured product stock** | When a featured product your team recorded is out of stock or running low | "Featured product "Silver-Gray Runner" is low: 3 available" |
+| **Ad landing pages** | Once an ad platform and Ptengine are both connected: ads keep spending but a campaign's visits suddenly bounce much more, or ad clicks don't reach the site | ""2611_retarget" bounce rate up to 78%, ads still spending" · "Spent ¥3,200 yesterday · 7-day bounce rate 52% · Meta × Ptengine" |
 | **Rule alerts** | When an automated rule you created or that alerts you fired in the last 24 hours | "2 campaigns: ROAS below 1.5 for 3 days in a row" · "From your alerts · {time}" |
 | **Waiting on you** | When reviews or prepared actions are waiting for you, or your automations stopped | ""Monday ad review" stopped" |
 | **Goal progress** | When goals and KPIs are behind, over, or met | "ROAS 2.1, still short of the 2.5 goal" · ""November ROAS" · 6 days left · about 2.2 by the end at the current pace" |
@@ -58,6 +59,8 @@ How items are ordered: each one gets a fixed score (0–100), and higher scores 
 | Connection needs reauthorization (nothing can be fetched until it's fixed) | 95 |
 | Featured product out of stock | 90 |
 | Automated rule has prepared an action | 88 |
+| Ad landing pages: clicks not reaching the site | 85 |
+| Ad landing pages: bounce rate jumped while ads keep spending | 80 |
 | Goal behind, or going to exceed a limit | 75–85, higher the further off the goal |
 | Reviews or prepared actions waiting for you | 80 |
 | Metric change | 55–80, higher the further from normal, plus 5 if it got worse |
@@ -68,7 +71,7 @@ How items are ordered: each one gets a fixed score (0–100), and higher scores 
 
 Ties are ordered by category, in the order of the "What appears" table above.
 
-There are at most 2 items per category; if other categories don't fill 3 slots, this category fills in. If you chose a role when you started using Kumi, categories related to that role get 10 extra points (for example ads → metric changes and rule alerts). If you or your team have reordered the "Today" sections or hidden some in the layout, the layout is followed.
+There are at most 2 items per category; if other categories don't fill 3 slots, this category fills in. If you chose a role when you started using Kumi, categories related to that role get 10 extra points (for example ads → ad landing pages, metric changes and rule alerts). If you or your team have reordered the "Today" sections or hidden some in the layout, the layout is followed.
 
 The bar for a metric change: compared with the 7-day average, yesterday changed by at least 15% and clearly beyond normal fluctuation, and at least 5 of the previous 7 days have data. When data wasn't fully fetched, a source errored, or several currencies are mixed, no conclusion is drawn.
 
@@ -82,6 +85,23 @@ The bar for a metric change: compared with the 7-day average, yesterday changed 
 | Goal progress | Which goal your team recorded; Kumi checks progress daily and says whether it's been reached, is over the limit, will go over, or hasn't kept up |
 | Waiting on you | These won't move forward until you decide; Kumi won't decide for you |
 | Connections to re-authorize | The platform rejected Kumi's authorization; until you reconnect, Kumi can't get any of these numbers |
+| Ad landing pages | Ads haven't slowed down but visitors from the campaign leave faster than usual; or ads got clicks but the site recorded far fewer visits (the page may be down, or the campaign parameter was lost on the way) |
+
+## Ad landing pages: the money keeps going, the site doesn't hold it
+
+Once an ad platform (Meta or Google Ads) and [Ptengine](/en/data/ptengine/) are connected, Kumi lines the two up by campaign every day to see what happens on your site after your ad money lands there. Two situations go into "Today":
+
+| Situation | When it counts | What an item looks like |
+|---|---|---|
+| **Bounce rate jumped while ads keep spending** | Visits from this campaign bounced at least 15 percentage points more yesterday than over the previous 7 days (and at least 1.25 times as much); at least 30 visits yesterday; yesterday's spend didn't drop below 80% of the 7-day daily average | ""2611_retarget" bounce rate up to 78%, ads still spending" |
+| **Ad clicks not reaching the site** | At least 50 ad clicks yesterday, but the site recorded less than half the usual visits per 100 clicks (previous 7 days); ads still spending | ""Brand Always On": 400 ad clicks yesterday, only 52 site visits" · "Spent ¥1,500 yesterday · usually ~85 visits per 100 clicks · Meta × Ptengine" |
+
+When several campaigns are affected they're combined into one item; click **See the list (N)** to see which, each with its before/after numbers and yesterday's spend (for example "2611_retarget · bounce rate 52% → 78% · spent ¥3,200 yesterday").
+
+- Bounce rate jumped: the main button is **Prepare to pause**, which shows a confirmation card to pause those campaigns; nothing happens until you allow it. **Take a look** gives a table: spend yesterday, bounce rate yesterday, usual bounce rate (previous 7 days), site visits yesterday.
+- Clicks not reaching the site: the main button is **Check landing page** — this can simply be a campaign parameter lost on the way while the ads still bring in business, so check before you decide. The table shows spend yesterday, clicks yesterday, site visits yesterday, visit rate yesterday and usual visit rate. **Prepare to pause** is the secondary button.
+
+How campaigns are matched: by the campaign parameter (utm_campaign) actually carried in the ad's landing-page link, otherwise by the campaign name, case-insensitive. If one parameter matches several campaigns, or nothing matches, there's no alert — Kumi doesn't guess. Right after you connect Ptengine, "Today" checks again immediately instead of waiting for 08:00 the next day.
 
 ## Handle an item
 
@@ -91,6 +111,7 @@ The bar for a metric change: compared with the 7-day average, yesterday changed 
 | Button | What it does |
 |---|---|
 | **Take a look** | Opens a conversation that gives the answer directly, using exactly the numbers on Home; if the rule already has a conversation, opens it |
+| **Check landing page** | For an ad landing page item where clicks aren't reaching the site: opens a conversation comparing clicks, site visits and visit rate, so you can check the page next |
 | **See why** | Sends "Yesterday's spend was …, … above the 7-day average. Why?" to Kumi for analysis |
 | **See what to adjust** | Sends "How is the goal going now? How far off is it, and what should we adjust?" to Kumi |
 | **Prepare to pause** | Shows a confirmation card that prepares all the campaigns on the list to be paused at once; you can untick some, then click allow |
@@ -116,16 +137,16 @@ Open **Workspace settings → Personalization**, or the gear next to "Today" on 
 
 | Setting | Meaning | Default | What changes if you change it |
 |---|---|---|---|
-| One switch for each of the six categories | Whether this category appears in your "Today" | All on | When off, this category no longer alerts; you can turn it back on any time |
+| One switch for each of the seven categories | Whether this category appears in your "Today" | All on | When off, this category no longer alerts; you can turn it back on any time |
 | **Show daily again** | Restores a category after it was automatically shown less often | — | Shows "Showing daily again" |
 
 **Automatically showing less often**: when a category appears 3 times in a row without you opening it, Kumi switches it to at most once every 3 days; after 6 times in a row, once every 7 days. The settings say "You haven't opened these lately, so they now show at most once every 3 days." Clicking any of its buttons restores daily.
 
-<!-- shot: today-settings | "Home "Today"" in "Workspace settings → Personalization": six category switches, one marked as shown less often with "Show daily again" -->
+<!-- shot: today-settings | "Home "Today"" in "Workspace settings → Personalization": seven category switches, one marked as shown less often with "Show daily again" -->
 
 ## When it checks
 
-- **The first check after 08:00 every day** (workspace time zone) is a full one covering all six categories.
+- **The first check after 08:00 every day** (workspace time zone) is a full one covering all seven categories.
 - **Every hour after that**, it checks rule alerts, things waiting for you and connection status again.
 - "Yesterday" follows the ontology's time zone.
 - It's only calculated for people who opened Home in the last 14 days. For someone who hasn't been around for a while, the next visit first shows "Kumi is looking at what changed today…", and the result arrives shortly.
@@ -142,13 +163,14 @@ Open **Workspace settings → Personalization**, or the gear next to "Today" on 
 - **When offline**: it says "You're offline. Showing the last results; this refreshes when you're back".
 - **"Waiting on you" and "Connections to re-authorize" can't be removed from the Home layout**; you can only turn their alerts off in settings.
 - **When a workspace-shared connection expires, only the owner is alerted**; when an account you connected yourself expires, you're alerted.
+- **Ad landing pages need both an ad platform and Ptengine connected**, and ads whose landing pages carry a campaign parameter (or campaign names that match the site's campaign parameters). With only one side connected, this category doesn't appear. It's most accurate when the ad account, the Ptengine site and the ontology use the same time zone; otherwise "yesterday" is cut differently and alerts may be missed or extra.
 
 ## Common questions
 
 <details>
 <summary>"Today" is always empty?</summary>
 
-Until data is connected, this is a getting-started card; it fills in once you connect. Once connected, when there are no changes worth looking at, it says "All clear today", with yesterday's numbers still at the top. If you've only just connected data and the 08:00 full check hasn't run yet, yesterday's numbers, metric changes, goal progress and stock won't appear yet; refresh later.
+Until data is connected, this is a getting-started card; it fills in once you connect. Once connected, when there are no changes worth looking at, it says "All clear today", with yesterday's numbers still at the top. If you've only just connected data and the 08:00 full check hasn't run yet, yesterday's numbers, metric changes, goal progress and stock won't appear yet; refresh later. After you connect a new platform (for example Ptengine), it checks again right away.
 </details>
 
 <details>

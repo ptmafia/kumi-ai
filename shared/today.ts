@@ -8,6 +8,7 @@
  *   - 自适应降频：某一类连续被忽略 3 天起改为每 3 天一次、6 天起每 7 天一次；点「不再提醒这类」就不再出现（可在「个性化」里恢复）。
  */
 import { LOCALE_TAG, msg, type Locale, type Params } from "./i18n/index.ts";
+import { addDays } from "./ontology/time.ts";
 import { collectNumbers, shownNumbers, unbackedNumbers } from "./ontology/build/number-provenance.ts";
 import type { MetricProvenance } from "./ontology/labels.ts";
 
@@ -397,7 +398,9 @@ export function todayView(item: TodayItem, o: { tr: Tr; locale: Locale; now: num
       const title = d.change < 0 ? tr("today::昨天{metric} {value}，比前 7 天均值 {mean} 低 {pct}", { metric, value, mean, pct: p }) : tr("today::昨天{metric} {value}，比前 7 天均值 {mean} 高 {pct}", { metric, value, mean, pct: p });
       const platforms = d.provenance?.platforms?.length ? d.provenance.platforms.join(tr("、")) : "";
       const detail = platforms ? tr("today::{platforms} · {day} 与前 7 天比", { platforms, day: mdText(d.day, locale) }) : tr("today::{day} 与前 7 天比", { day: mdText(d.day, locale) });
-      const ask = d.change < 0 ? tr("today::昨天（{day}）{metric}为什么比前 7 天均值低了 {pct}？", { day: d.day, metric: d.metricTitle, pct: p }) : tr("today::昨天（{day}）{metric}为什么比前 7 天均值高了 {pct}？", { day: d.day, metric: d.metricTitle, pct: p });
+      // 发给 Kumi 的那句话带上提醒自己的数与对比期间（3008 2026-10-25：只带变化幅度时模型自己除错了，回答「并没有高 16.1%」）
+      const askParams = { day: d.day, metric: d.metricTitle, value, mean, from: addDays(d.day, -7), to: addDays(d.day, -1), pct: p };
+      const ask = d.change < 0 ? tr("today::昨天（{day}）{metric}是 {value}，比前 7 天（{from}–{to}）均值 {mean} 低了 {pct}，为什么？", askParams) : tr("today::昨天（{day}）{metric}是 {value}，比前 7 天（{from}–{to}）均值 {mean} 高了 {pct}，为什么？", askParams);
       return { title, detail, actions: [{ id: "why", label: tr("today::看原因"), primary: true, prompt: ask }] };
     }
     case "goal": {

@@ -24,7 +24,7 @@ Kumi MCP サーバーは、Kumi が外部に提供するツール、リソース
 | 書き込みツール | `kumi_create_automation`、`kumi_update_automation`、`kumi_create_rule`、`kumi_update_rule`、`kumi_record_context`、`kumi_run_action`、`kumi_list_actions` | `kumi:write` | 「定期レポートを作る」「通知を作る」「背景を記録する」「予算を変える / 停止する」の確認リクエストを送る。`kumi_list_actions` は送れるアクションを一覧にするだけ |
 | 画面専用 | `kumi_confirm_view`、`kumi_confirm_decide` | `kumi:read` | Kumi の確認カードの画面専用で、モデルからは見えず呼べない |
 
-クライアントが `tools/list` を呼ぶと、トークンの権限内のツールしか見えません。読み取り専用で認可したクライアントには `ask_kumi` と書き込みツールはありません。どのツールにも見出し、説明、パラメータの JSON Schema、正直な注釈（読み取り専用のツールには `readOnlyHint`、書き込みツールには `destructiveHint`）があります。完全なパラメータと戻り値は [MCP ツールのリファレンス](/ja/dev/ref/mcp-tools/) を参照してください。
+クライアントが `tools/list` を呼ぶと、トークンの権限内のツールしか見えません。読み取り専用で認可したクライアントには `ask_kumi` と書き込みツールはありません。どのツールにも見出し、説明、パラメータの JSON Schema があり、構造化された結果には `outputSchema` が付き、必要な権限（`securitySchemes`）も宣言しています。注釈は 4 つとも明示します：`readOnlyHint`（読み取り専用）、`destructiveHint`（承認後に既存の設定を上書きしたりプラットフォームを変えたりする。オートメーションや予算の変更など。背景情報の記録やルールの作成のような追加だけのものは該当しない）、`openWorldHint`（ワークスペースの外に及ぶ。広告プラットフォームの変更や外部メールへの送信など）、`idempotentHint`。クライアントはこれを見て先に確認するかを決めます。読み取り専用なら通常は聞かず、破壊的なものは毎回聞きます。これはクライアント自身の確認で、Kumi の承認は別に必要です。ツールごとの注釈、パラメータと戻り値の全体は [MCP ツールのリファレンス](/ja/dev/ref/mcp-tools/) を参照してください。
 
 ### 数字が `kumi_compute_metric` の計算結果を正とする理由
 

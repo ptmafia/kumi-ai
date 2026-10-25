@@ -55,6 +55,7 @@ After disconnecting, you'll see "Disconnected "<client>"", and the audit log get
 
 Kumi has no button for "change permissions without reauthorizing": permissions are decided on the authorization page. To add or remove permissions, reconnect once in the client (most clients have "Reconnect" or "Sign in again" in their MCP settings, or remove and then add it), tick again on the authorization page, and allow.
 
+- All three items on the authorization page are ticked by default (Claude, ChatGPT and other clients request every permission); viewers only get read-only. To grant less, untick it on the authorization page. Ticking "Submit changes" never changes anything by itself — every change waits for your confirmation.
 - One person, one workspace and one client have only one connection; authorizing again updates it. Permissions follow this time's ticks, the validity period of 180 days starts over from now, and all old tokens are voided.
 - When a client calls a write tool without write permission, it receives HTTP 403, with `error="insufficient_scope"` and the full permission list (for example `scope="kumi:read kumi:write"`) in the `WWW-Authenticate` header. Clients that support step-up authorization automatically reopen the authorization page with this list.
 

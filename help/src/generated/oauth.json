@@ -46,7 +46,8 @@
     "scopes_supported": [
       "kumi:read",
       "kumi:run",
-      "kumi:write"
+      "kumi:write",
+      "offline_access"
     ],
     "client_id_metadata_document_supported": true,
     "authorization_response_iss_parameter_supported": true,

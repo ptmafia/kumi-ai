@@ -43,7 +43,7 @@ docker run -d --name kumi -p 3008:3008 -v kumi-data:/data \
 | 变量 | 缺了 | 说明 |
 |---|---|---|
 | `NODE_ENV=production` | — | 生产模式：默认监听 `0.0.0.0`、JSON 日志、`KUMI_PUBLIC_URL` 是 https 时 Cookie 自动 Secure、检查下面几项 |
-| `KUMI_PUBLIC_URL` | 拒绝启动（也必须是 https） | 用户访问的 https 地址。OAuth 回调（MCP 连接：`<KUMI_PUBLIC_URL>/api/mcp/oauth/callback`；系统集成：`/api/integrations/oauth/callback`）、应用工具回调、邀请与验证链接、Cookie 安全属性都依赖它。外部 AI 客户端经 MCP 连 Kumi 时，它就是 OAuth 授权服务的 `issuer` 和 MCP 地址 `<KUMI_PUBLIC_URL>/mcp` 的来源（不信任请求的 Host 头），没配时 `/mcp`、`/oauth/*`、`/.well-known/*` 一律 503 |
+| `KUMI_PUBLIC_URL` | 拒绝启动（也必须是 https） | 用户访问的 https 地址。OAuth 回调（MCP 连接：`<KUMI_PUBLIC_URL>/api/mcp/oauth/callback`；系统集成：`/api/integrations/oauth/callback`）、应用工具回调、邀请与验证链接、Cookie 安全属性都依赖它。外部 AI 客户端经 MCP 连 Kumi 时，它就是 OAuth 授权服务的 `issuer` 和 MCP 地址 `<KUMI_PUBLIC_URL>/mcp` 的来源（不信任请求的 Host 头），没配时 `/mcp`、`/oauth/*`、`/.well-known/*` 一律 503（ChatGPT 的域名验证 `/.well-known/openai-apps-challenge` 除外） |
 | `INSTANCE_ID` | 配了 `DATABASE_URL` 时拒绝启动 | 每个进程稳定且唯一的名字（StatefulSet 的 pod 名）。会话所有权租约、运行心跳都按它认实例；不设时缺省值存在 `DATA_DIR/.instance-id`，同机多进程 / 共享 `DATA_DIR` 卷时会相同，必须逐个设。同 id 另有活进程时日志告警并计入 `kumi_instance_id_conflicts_total` |
 | `SETUP_TOKEN` | 警告 | 首次初始化口令：空库只有带上它才能创建第一个所有者（防止谁先访问谁成为所有者） |
 | `DATABASE_URL` | 警告（不是多实例形态） | `postgres://…` |
@@ -119,6 +119,8 @@ docker run -d --name kumi -p 3008:3008 -v kumi-data:/data \
 | `APP_PREVIEW_TOKEN_TTL_MS` | 发布前预览里应用调 Kumi 用的预览令牌有效期，默认 900000（宿主过期前自动再换） |
 | `PUBLISH_LOCK_WAIT_MS` | 同一应用正在别处发布时最多等多久，默认 120000 |
 | `MCP_APPS_SANDBOX_DOMAIN` | 外部 MCP 界面的沙箱代理域名：用一个与 Kumi、应用子域名都不同的注册域名，泛域名 `*.<域名>` 的 DNS 指向 Kumi、配好 https 证书；Kumi 在 `https://<h>.<域名>/proxy.html` 提供代理页（不带 Cookie，只认 `KUMI_PUBLIC_URL` 的父窗口）。不设时外部 MCP 界面不可开 |
+| `KUMI_PRIVACY_URL` / `KUMI_TERMS_URL` | 隐私政策 / 服务条款的 https 地址（`site/privacy*.html`、`site/terms*.html` 发布后的地址）：外部 AI 客户端授权页页脚给入口；上架 Claude / ChatGPT 目录必填。不设时不显示 |
+| `KUMI_OPENAI_APPS_CHALLENGE` | ChatGPT 目录门户「Verify Domain」给的令牌，Kumi 在 `/.well-known/openai-apps-challenge` 以纯文本返回；验证通过后可以留着 |
 | `MCP_UI_RESOURCE_MAX_BYTES` | 外部 MCP 界面 HTML 的大小上限，默认 2097152 |
 | `KUMI_MCP_RPM` / `KUMI_MCP_USER_RPM` / `KUMI_MCP_DATA_RPM` | Kumi 作为 MCP 服务端：每个连接（授权）每分钟请求数、每个用户（跨所有连接）每分钟请求数、每个连接每分钟取数类工具次数，默认 120 / 240 / 60。超了返回工具错误（不回 429）；进程内计数，多实例各算各的 |
 | `KUMI_MCP_RUNS_CONCURRENT` / `KUMI_MCP_RUNS_PER_HOUR` / `KUMI_MCP_WRITES_PER_HOUR` | 每个连接同时进行的 `ask_kumi` 运行、每小时 `ask_kumi` 次数、每小时提交的写操作，默认 2 / 30 / 20 |

@@ -414,8 +414,9 @@ export type PreviewView = {
    *  automation：按时间的自动化（create_automation / update_automation，data 是 shared/automations.ts 的 AutomationCardData）；
    *  external_signals：接入 / 采集外部信号（setup_external_signals / collect_external_signals，data 是 server/ontology/signals/tools.ts 的 ExternalSignalsCardData：
    *  会访问的外部来源、地区、关键词；没有面板，确认卡写成摘要）；
-   *  ui_config：修改界面（update_ui_config，data 是 shared/ui-config.ts 的 UiConfigCardData：侧栏与首页「今天」的迷你前后对比） */
-  component: PreviewComponent | "review" | "app_publish" | "ontology_changes" | "ontology_enable_action" | "ontology_rule" | "integration_save" | "benchmark_save" | "ontology_publish" | "automation" | "agent_save" | "external_signals" | "ui_config";
+   *  ui_config：修改界面（update_ui_config，data 是 shared/ui-config.ts 的 UiConfigCardData：侧栏与首页「今天」的迷你前后对比）；
+   *  ontology_sync：把数据同步到 Kumi（sync_data，data 是 shared/ontology/sync-card.ts 的 SyncCardData：同步什么、回填多久、条数与容量、之后怎么更新） */
+  component: PreviewComponent | "review" | "app_publish" | "ontology_changes" | "ontology_enable_action" | "ontology_rule" | "integration_save" | "benchmark_save" | "ontology_publish" | "automation" | "agent_save" | "external_signals" | "ui_config" | "ontology_sync";
   data: Record<string, unknown>;
   impact: { label: string; value: unknown; format?: PreviewImpactFormat; failed?: boolean }[];
   editable: string[];

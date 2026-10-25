@@ -28,5 +28,12 @@ const dict: Record<string, string> = {
   "整体营销效率：净销售额（扣退款）÷ 全部广告花费，不分订单是不是广告带来的。要先把订单和每日广告花费同步到 Kumi 才能算。": "Overall marketing efficiency: net sales (after refunds) ÷ total ad spend, whether or not the orders came from ads. Orders and daily ad spend have to be synced to Kumi first.",
   "有 {n} 笔{type}没对上{target}（没带「{property}」，或对不上{target}的名称 / 编号），不算进分子": "{n} {type} records didn't match a {target} (no \"{property}\", or it doesn't match a {target} name or ID), so they aren't counted in the numerator",
   "有 {n} 笔{type}的「{property}」对上了不止一个{target}（同名），没有归到任何一个，不算进分子": "{n} {type} records have a \"{property}\" that matches more than one {target} (same name), so they weren't assigned and aren't counted in the numerator",
+  "同步数据到 Kumi": "Sync data to Kumi",
+  "正在同步 {platform}：已回填 {done}/{total} 天，预计还要约 {minutes} 分钟": "Syncing {platform}: {done}/{total} days backfilled, about {minutes} min left",
+  "正在同步 {platform}：已回填 {done}/{total} 天": "Syncing {platform}: {done}/{total} days backfilled",
+  "正在同步 {platform}": "Syncing {platform}",
+  "{reason}。告诉用户{types}正在同步、第一段还没好，过一两分钟再问；不要再调 sync_data，也不要用别的数字冒充它": "{reason}. Tell the user that {types} is being synced and the first part isn't ready yet, so ask again in a minute or two; don't call sync_data again, and don't pass off other numbers as this one",
+  "{reason}（要同步：{types}）。现在可以改用「{title}」（{name}）算，并在回答里写明那是另一个口径；同时用一句话告诉用户这个口径要先把这些数据同步到 Kumi，用户要的话{call}": "{reason} (needs syncing: {types}). For now you can use \"{title}\" ({name}) instead and say in the answer that it's a different basis; also tell the user in one sentence that this basis needs this data synced to Kumi first, and if they want it, {call}",
+  "{reason}（要同步：{types}）。不要用别的数字冒充它：{call}；同时用一句话告诉用户为什么要先同步": "{reason} (needs syncing: {types}). Don't pass off other numbers as this one: {call}; also tell the user in one sentence why syncing comes first",
 };
 export default dict;

@@ -21,6 +21,10 @@ function itemText(it: LiveProgressItem, at: number, now: number): string {
       return waitOver(it, at, now) ? fetching(it.platform) : t("{platform} 限流，等 {seconds} 秒后继续", { platform: it.platform, seconds: it.seconds });
     case "split":
       return t("数据量大，拆小了再取（第 {n} 次）", { n: it.attempt });
+    case "sync":
+      return it.seconds
+        ? t("正在同步 {platform}：已回填 {done}/{total} 天，预计还要约 {minutes} 分钟", { platform: it.platform, done: it.done, total: it.total, minutes: Math.max(1, Math.round(it.seconds / 60)) })
+        : t("正在同步 {platform}：已回填 {done}/{total} 天", { platform: it.platform, done: it.done, total: it.total });
     case "read":
       return it.count === 1 ? t("从 {platform} 读 1 件商品的库存", { platform: it.platform }) : t("从 {platform} 读 {count} 件商品的库存", { platform: it.platform, count: it.count });
   }
@@ -59,6 +63,7 @@ export function announceText(p: StepProgress, now: number): string {
       if (it.kind === "fetch" || (it.kind === "wait" && waitOver(it, p.at, now))) return fetching(it.platform);
       if (it.kind === "wait") return t("{platform} 限流，稍后继续", { platform: it.platform });
       if (it.kind === "split") return t("数据量大，拆小了再取");
+      if (it.kind === "sync") return t("正在同步 {platform}", { platform: it.platform });
       return itemText(it, p.at, now);
     }),
   );

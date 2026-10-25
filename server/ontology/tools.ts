@@ -13,7 +13,7 @@ import { ApiError, fail, resource, type Context } from "../store";
 import { pickName } from "./rt-names.ts";
 import { interpolate, translate, type Locale, type Params } from "../../shared/i18n/index.ts";
 import { metricSourceLabel, perspectiveLabel, platformLabel } from "../../shared/ontology/labels.ts";
-import { addDays, resolvePeriod, type DateRange, type Period } from "../../shared/ontology/time.ts";
+import { addDays, rangeDays, resolvePeriod, type DateRange, type Period } from "../../shared/ontology/time.ts";
 import { dateInZone } from "../../shared/ontology/expr.ts";
 import { ExprError } from "../../shared/ontology/expr.ts";
 import type { AgentConfig } from "../../shared/types.ts";
@@ -26,7 +26,8 @@ import { inLocale, ownerSentences, say, segmentSentence } from "../../shared/ont
 import { catalogOf } from "./catalog.ts";
 import { metricTrustOf, newMetricTrace, periodApplies, resolveTrustOf, type MetricResultTrace } from "./trust.ts";
 import type { ResolveTrustDetails } from "../../shared/ontology/trust.ts";
-import { computeMetric, contextFilters, declaredDimension, dimensionHow, dimensionTitle, findMetric, isUnnamedTitle, meaningfulSample, metricCostLimited, rankOptions, rankRows, resolveDimension, type MetricResult, type MetricRow, type MetricTotal, type RankTies, type SampleRule } from "./metrics.ts";
+import { computeMetric, contextFilters, declaredDimension, dimensionHow, dimensionTitle, findMetric, isUnnamedTitle, meaningfulSample, metricCostLimited, metricSourceTypes, rankOptions, syncNeeds, rankRows, resolveDimension, type MetricResult, type MetricRow, type MetricTotal, type RankTies, type SampleRule } from "./metrics.ts";
+import { LONG_PERIOD_DAYS } from "../../shared/ontology/sync.ts";
 import { findSegment, segmentMembers } from "./segments.ts";
 import { resolveEntity, RESOLVE_CONTEXT_MAX, type ResolveResult } from "./resolve.ts";
 import { noteMetricComputed, recordGap } from "./gaps.ts";
@@ -281,6 +282,17 @@ function explainText(e: ApiError, d: Record<string, any>): never {
   switch (e.code) {
     case "metric_unavailable": {
       const cp = d.counterpart as { name: string; title: string; available?: boolean } | undefined;
+      // 要先同步到 Kumi（S 按需同步）：出同步确认卡（sync_data），或改用能算的对照口径并告诉用户可以同步
+      const sync = d.sync as { types: { name: string; title: string; status: string }[] } | undefined;
+      if (sync?.types?.length) {
+        const types = sync.types.map((x) => `「${x.title}」`).join("");
+        const call = zh("调用 sync_data（metric 写「{metric}」，question 照抄用户原来的问题）出确认卡，用户确认后才开始同步", { metric: String(d.metric ?? "") });
+        if (sync.types.some((x) => x.status === "backfilling") && sync.types.every((x) => x.status === "backfilling" || x.status === "ready"))
+          fail(400, "{reason}。告诉用户{types}正在同步、第一段还没好，过一两分钟再问；不要再调 sync_data，也不要用别的数字冒充它", { reason, types }, { code: e.code, details: d });
+        if (cp && cp.available !== false)
+          fail(400, "{reason}（要同步：{types}）。现在可以改用「{title}」（{name}）算，并在回答里写明那是另一个口径；同时用一句话告诉用户这个口径要先把这些数据同步到 Kumi，用户要的话{call}", { reason, types, title: cp.title, name: cp.name, call }, { code: e.code, details: d });
+        fail(400, "{reason}（要同步：{types}）。不要用别的数字冒充它：{call}；同时用一句话告诉用户为什么要先同步", { reason, types, call }, { code: e.code, details: d });
+      }
       if (cp && cp.available !== false)
         fail(400, "{reason}。如实告诉用户这个指标现在算不了和原因，不要用别的数字冒充它；可以改用「{title}」（{name}）算，并在回答里写明那是另一个口径", { reason, title: cp.title, name: cp.name }, { code: e.code, details: d });
       fail(400, "{reason}。如实告诉用户这个指标现在算不了和原因，不要用别的数字冒充它", { reason }, { code: e.code, details: d });
@@ -1520,6 +1532,11 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
         }
         const out = await describe(toolContext.ctx, r, params);
         noteOntologyUse(toolContext, r, (out as { ontology?: { id?: string } }).ontology?.id ?? picked?.entry.id, ["describe"]);
+        // 本体里有要先同步才能算的指标：把 sync_data 加进这次运行（用户在新对话里直接说「把订单同步下来」时也能用）
+        if ([...r.metrics.values()].some((m) => syncNeeds(r, m).length)) {
+          const { activateSyncTool } = await import("./sync-tools.ts");
+          await activateSyncTool(toolContext, context);
+        }
         return kit.textResult(await withGlossary(toolContext, out));
       } catch (e) {
         await recordMissingMetric(toolContext, r, e, params.metric);
@@ -1722,7 +1739,22 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
           out = await metricResult(toolContext.ctx, r, params, { signal: context.abortSignal, userText: toolContext.userText, ...(lang !== "zh" ? { locale: lang } : {}), trace });
         } catch (e) {
           await recordMissingMetric(toolContext, r, e, params.metric);
+          // 要先同步：把 sync_data 加进这次运行（下一轮起可用，跨轮保留；用户之后说「同步下来」也能用）
+          if (e instanceof ApiError && e.code === "metric_unavailable" && (e.details as { sync?: unknown } | undefined)?.sync) {
+            const { activateSyncTool } = await import("./sync-tools.ts");
+            await activateSyncTool(toolContext, context);
+          }
           explain(e);
+        }
+        // 长期间实时取不全（例如一年的趋势）：同步到 Kumi 就能算全（S 按需同步）
+        if (out!.truncated && out!.mode === "live" && rangeDays(out!.period) > LONG_PERIOD_DAYS) {
+          const m = r.metrics.get(out!.metric.name);
+          const types = m ? metricSourceTypes(r, m).map((n) => r.types.get(n)?.title || n) : [];
+          if (types.length) {
+            const { activateSyncTool } = await import("./sync-tools.ts");
+            await activateSyncTool(toolContext, context);
+            out!.answerNotes.push(zh("This is a long period and live fetching couldn't get all of it. Besides saying the result is incomplete, tell the user in one sentence that syncing {types} to Kumi gets the full period; if they want that, call sync_data (metric \"{metric}\", question = the user's original question) to show the confirmation card", { types: types.join(", "), metric: out!.metric.name }));
+          }
         }
         if (basisNote) out!.answerNotes.unshift(basisNote);
         // i18n-ignore：给模型看的说明

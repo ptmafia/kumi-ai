@@ -15,7 +15,9 @@ export type LiveProgressItem =
   | { platform: string; kind: "fetch"; done: number; total: number }
   | { platform: string; kind: "wait"; seconds: number }
   | { platform: string; kind: "split"; attempt: number }
-  | { platform: string; kind: "read"; count: number };
+  | { platform: string; kind: "read"; count: number }
+  /** 同步到 Kumi 的回填（S 按需同步）：platform 是类型的显示名（订单），done / total 天，seconds 预计还要多久 */
+  | { platform: string; kind: "sync"; done: number; total: number; seconds?: number };
 
 export type ToolProgress = { callId: string; items: LiveProgressItem[] };
 
@@ -47,6 +49,11 @@ export function parseToolProgress(d: unknown): ToolProgress | null {
     } else if (it.kind === "split") {
       const attempt = count(it.attempt, 1000);
       if (attempt) out.push({ platform, kind: "split", attempt });
+    } else if (it.kind === "sync") {
+      const done = count(it.done);
+      const total = count(it.total);
+      const seconds = count(it.seconds, 30 * 86_400);
+      if (done !== null && total !== null) out.push({ platform, kind: "sync", done: Math.min(done, total), total, ...(seconds ? { seconds } : {}) });
     } else if (it.kind === "read") {
       const n = count(it.count, 1000);
       if (n) out.push({ platform, kind: "read", count: n });

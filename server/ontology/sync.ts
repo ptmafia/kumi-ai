@@ -127,7 +127,7 @@ async function userName(id: string | null): Promise<string> {
   return u?.name || u?.email || "";
 }
 
-const platformsOf = (t: ObjectTypeDef): string[] => [...new Set((t.sources ?? []).map((s) => platformLabel(sourcePlatform(s), s.integration)))];
+export const platformsOf = (t: Pick<ObjectTypeDef, "sources">): string[] => [...new Set((t.sources ?? []).map((s) => platformLabel(sourcePlatform(s), s.integration)))];
 
 async function viewOf(st: OntoSyncStateRow, t: ObjectTypeDef | undefined, now: number): Promise<SyncView | null> {
   const c = parseCursor(st.cursor);
@@ -154,7 +154,7 @@ async function viewOf(st: OntoSyncStateRow, t: ObjectTypeDef | undefined, now: n
   };
 }
 
-async function coreRuntime(ctx: Context): Promise<{ rt: OntologyRuntime; coreId: string }> {
+export async function coreRuntime(ctx: Context): Promise<{ rt: OntologyRuntime; coreId: string }> {
   const { getOntology } = await import("./defs.ts");
   const a = await getOntology(ctx, "core");
   return { rt: await loadRuntime({ ...ctx, trusted: false }, { ids: [a.id] }), coreId: a.id };

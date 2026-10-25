@@ -46,6 +46,23 @@ export async function handleOntologyApi(req: IncomingMessage, res: ServerRespons
     h.send(res, await listOntologies(ctx, locale));
     return true;
   }
+  // 按需同步（S，server/ontology/sync.ts）：GET /api/ontology/sync 列出同步的类型（能看本体的人都能看）；
+  // POST /api/ontology/sync/:type/{pause,resume,refresh,stop,takeover}（所有者、编辑者）
+  if (parts[1] === "sync") {
+    const sync = await import("./sync.ts");
+    if (parts.length === 2 && method === "GET") {
+      await getOntology(ctx, "core");
+      h.send(res, { syncs: await sync.listSyncs(ctx), canManage: (ctx.role === "owner" || ctx.role === "editor") && !ctx.apiKeyId });
+      return true;
+    }
+    const ops = { pause: sync.pauseSync, resume: sync.resumeSync, refresh: sync.refreshSync, stop: sync.stopSync, takeover: sync.takeoverSync } as const;
+    const op = parts[3] as keyof typeof ops;
+    if (parts.length === 4 && method === "POST" && op in ops) {
+      requireInteractive(ctx);
+      h.send(res, { syncs: await ops[op](ctx, decodeURIComponent(parts[2])), canManage: true });
+      return true;
+    }
+  }
   // ⌘K 的本体搜索索引（界面扫描 I3）：看得到的本体、对象类型与指标的名字（server/ontology/search-index.ts），只读
   if (parts[1] === "search-index" && parts.length === 2 && method === "GET") {
     const { ontologySearchIndex } = await import("./search-index.ts");

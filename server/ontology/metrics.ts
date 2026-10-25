@@ -320,6 +320,11 @@ export function syncNeeds(rt: OntologyRuntime, m: RuntimeMetric): string[] {
   return types.filter((t) => t.origin === "source" && t.storage === "stored").map((t) => t.name);
 }
 
+/** 指标落到的来源类型（长期间实时取不全时，同步它们就能算全） */
+export function metricSourceTypes(rt: OntologyRuntime, m: RuntimeMetric): string[] {
+  return [...new Set(baseMeasures(rt, m).filter((x): x is RuntimeMeasure => !!x).map((x) => x.onType))].filter((n) => rt.types.get(n)?.origin === "source");
+}
+
 const SYNC_PENDING = msg("「{metric}」要用的数据正在同步，第一段还没好，稍后就能算");
 
 /**

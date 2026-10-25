@@ -469,6 +469,35 @@ export function attributionRuntime(rt: OntologyRuntime, m: RuntimeMetric): Ontol
   return rt2;
 }
 
+/**
+ * 广告活动的落地页链接里实际带的活动参数：花费外键的值（JSON）→ 参数。只在归因用的是活动参数、本体里有「活动落地页」
+ * （有 utm_campaign 和与花费外键同名的属性）时取；动态宏（{{campaign.name}}）不算；取不到返回空（照旧按名称对）
+ */
+async function landingParams(ctx: Context, rt: OntologyRuntime, spec: { property: string; link: RuntimeLink }, signal?: AbortSignal): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  const t = rt.types.get("campaign_landing");
+  const fk = spec.link.foreignKey?.from ?? [];
+  if (!t || !/utm_campaign$/.test(spec.property) || !t.properties.some((p) => p.name === "utm_campaign") || !fk.every((n) => t.properties.some((p) => p.name === n))) return out;
+  try {
+    const r = await fetchLive(ctx, rt, "campaign_landing", { signal, limit: 1000 });
+    for (const row of r.rows) {
+      const raw = typeof row.utm_campaign === "string" ? row.utm_campaign : "";
+      let v = raw;
+      try {
+        v = decodeURIComponent(raw.replace(/\+/g, " "));
+      } catch {
+        /* 不是合法的网址编码：按原样 */
+      }
+      const vals = fk.map((n) => row[n]);
+      if (!v.trim() || /[{}]/.test(v) || vals.some((x) => x === null || x === undefined || x === "")) continue;
+      out.set(JSON.stringify(vals), v);
+    }
+  } catch {
+    /* 落地页取不到（平台出错、没接 Meta）：照旧按名称 / 编号对 */
+  }
+  return out;
+}
+
 const attrKey = (v: unknown) => (typeof v === "string" || typeof v === "number" ? String(v).trim().toLowerCase().replace(/\s+/g, " ") : "");
 
 /**
@@ -519,12 +548,17 @@ async function computeAttributed(ctx: Context, rt: OntologyRuntime, m: RuntimeMe
   const byKey = new Map<string, Set<string>>();
   const names = new Map<string, unknown>();
   const put = (k: string, key: string) => k && byKey.set(k, (byKey.get(k) ?? new Set()).add(key));
+  // 广告的落地页链接里实际带的活动参数（Meta「活动落地页」，P 流）：带了实际值的活动只按它对（不再按名称对，免得同名的邮件等流量对错），
+  // 和首页「广告落地页」同一个规则；取不到就照旧按名称 / 编号
+  const landing = await landingParams(ctx, rt, spec, a.signal);
   for (const r of spend.rows) {
     const vals = fk.map((n) => r[n]);
     if (vals.some((v) => v === null || v === undefined || v === "")) continue;
     const key = JSON.stringify(vals);
     put(attrKey(r[idProp]), key);
-    put(attrKey(r[nameProp]), key);
+    const own = landing.get(key);
+    if (own) put(attrKey(own), key);
+    else put(attrKey(r[nameProp]), key);
     if (r[nameProp] !== undefined && r[nameProp] !== null) names.set(key, r[nameProp]);
   }
   let unmatched = 0;

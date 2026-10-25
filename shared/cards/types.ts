@@ -262,6 +262,8 @@ export type CardSourceMetric = {
   fetchedAt?: number;
   /** 实际取到数据的来源（显示名） */
   platforms: string[];
+  /** 跨平台的口径每一边用了哪些量、来自哪里（P 流）：来源行写「已同步：花费、点击来自 Meta；活动访问次数来自 Ptengine」 */
+  parts?: { what: string[]; platforms: string[] }[];
   /** 算的时候公共本体还是没确认的默认口径（先答后建）：出处写「默认口径」；确认后界面不再写 */
   defaultBasis?: true;
   /** 认证（T 可信与可控）：谁、何时认证为团队口径（compute_metric 只给界面的 details）；by 是显示名，null = 系统 / 已离开的成员 */

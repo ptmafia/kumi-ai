@@ -50,18 +50,27 @@ sync._setSyncHooks({ continue: async () => {}, notify: async () => {} });
 // 近 10 天：Meta 两个活动（spring_sale 每天花 100、点 50；Summer Promo 每天花 60、点 30）；
 // 网站上 spring_sale 每天 40 次访问、2 个留资，summer promo（大小写不同也对得上）每天 15 次访问、1 个留资，(not set) 的直接访问不算
 const days = Array.from({ length: 10 }, (_, k) => addDays(today, -(k + 1)));
-fake.meta.campaigns.splice(0, Infinity, { id: "238500000701", name: "spring_sale", status: "ACTIVE", account_id: FAKE_IDS.metaAccount.slice(4) }, { id: "238500000702", name: "Summer Promo", status: "ACTIVE", account_id: FAKE_IDS.metaAccount.slice(4) });
+// 第三个活动 Brand Always On：名称和网站上的活动参数对不上，但落地页链接里带的是 utm_campaign=brand_ao（按落地页对上，和首页「今天」同一个规则）
+const creative = (link: string) => ({ data: [{ id: "ad1", creative: { object_story_spec: { link_data: { link } } } }] });
+fake.meta.campaigns.splice(
+  0,
+  Infinity,
+  { id: "238500000701", name: "spring_sale", status: "ACTIVE", account_id: FAKE_IDS.metaAccount.slice(4) },
+  { id: "238500000702", name: "Summer Promo", status: "ACTIVE", account_id: FAKE_IDS.metaAccount.slice(4) },
+  { id: "238500000703", name: "Brand Always On", status: "ACTIVE", account_id: FAKE_IDS.metaAccount.slice(4), ads: creative("https://kumi.example/lp?utm_source=facebook&utm_campaign=brand_ao") },
+);
 fake.meta.insights.splice(
   0,
   Infinity,
   ...days.flatMap((d) => [
     { campaign_id: "238500000701", campaign_name: "spring_sale", date_start: d, spend: "100", clicks: "50", account_currency: "CNY" } as never,
     { campaign_id: "238500000702", campaign_name: "Summer Promo", date_start: d, spend: "60", clicks: "30", account_currency: "CNY" } as never,
+    { campaign_id: "238500000703", campaign_name: "Brand Always On", date_start: d, spend: "40", clicks: "20", account_currency: "CNY" } as never,
   ]),
 );
 const row = (date: string, campaign: string, sessions: number, leads: number): PtRow => ({ date, source_channel: "Campaign $$ facebook", campaign, landing_page: "/", sessions, users: sessions, bounced: 0, durationMs: 30_000, base: sessions, goals: { "goal-lead-1": leads } });
 pt.rows.length = 0;
-for (const d of days) pt.rows.push(row(d, "spring_sale", 40, 2), row(d, "summer promo", 15, 1), { ...row(d, "", 100, 0), source_channel: "Direct" });
+for (const d of days) pt.rows.push(row(d, "spring_sale", 40, 2), row(d, "summer promo", 15, 1), row(d, "brand_ao", 10, 0), { ...row(d, "", 100, 0), source_channel: "Direct" });
 
 const settings = { meta_account_id: FAKE_IDS.metaAccount, meta_conversion_action: "purchase", meta_account_currency: "CNY", ptengine_profile_id: "pt_demo01", ptengine_goal_id: "goal-lead-1" };
 const def = templateCore(templateOf("b2b"), { platforms: { meta: "meta-ads", ptengine: "ptengine" }, settings, locale: "zh", timezone: "Asia/Shanghai", currency: "CNY" });
@@ -110,6 +119,7 @@ test("同步之后：按广告活动直接给数；来源行写清两边各自�
   const byC = Object.fromEntries(rate.rows.map((r) => [title(r.group.campaign), r]));
   assert.equal(byC.spring_sale.value, 0.8, "400 次访问 ÷ 500 次点击");
   assert.equal(byC["Summer Promo"].value, 0.5, "150 ÷ 300（活动参数大小写不同也对上）");
+  assert.equal(byC["Brand Always On"].value, 0.5, "100 ÷ 200（名称对不上，按落地页链接里的活动参数 brand_ao 对上）");
   const cpv = await computeMetric(ctx, rt, { metric: "cost_per_site_visit", groupBy: ["campaign"], period: P10 });
   const v = Object.fromEntries(cpv.rows.map((r) => [title(r.group.campaign), r.value]));
   near(v.spring_sale, 2.5, "1000 ÷ 400");
@@ -131,4 +141,12 @@ test("来源行（纯函数）：两边来源不同时分开写；只有一边�
   assert.equal(metricSourceLabel({ ...base, parts: [{ what: ["花费", "点击"], platforms: ["Meta"] }, { what: ["活动访问次数"], platforms: ["Ptengine"] }] }, "zh"), "每次到站访问成本 · 自有口径 · 已同步：花费、点击来自 Meta；活动访问次数来自 Ptengine");
   assert.equal(metricSourceLabel({ ...base, mode: "live", synced: undefined, parts: [{ what: ["花费"], platforms: ["Meta", "Google Ads"] }, { what: ["访问"], platforms: ["Ptengine"] }] } as never, "en"), "每次到站访问成本 · First-party · Live: 花费 from Meta, Google Ads; 访问 from Ptengine");
   assert.equal(metricSourceLabel({ ...base, parts: [{ what: ["花费"], platforms: ["Meta"] }] }, "zh"), "每次到站访问成本 · 自有口径 · 已同步 · 含 Meta、Ptengine");
+});
+
+test("卡片来源行也分开写：compute_metric 结果里的两边来源带到卡片出处", async () => {
+  const { metricSourceOf } = await import("../server/engine/cards/sources.ts");
+  const parts = [{ what: ["花费", "点击"], platforms: ["Meta"] }, { what: ["活动访问次数"], platforms: ["Ptengine"] }];
+  const src = metricSourceOf({ metric: { name: "cost_per_site_visit", title: "每次到站访问成本" }, provenance: { title: "每次到站访问成本", perspective: "ours", version: 1, scope: "core", mode: "stored", synced: true, platforms: ["Meta", "Ptengine"], parts } })!;
+  assert.deepEqual(src.parts, parts);
+  assert.equal(metricSourceLabel({ ...src }, "zh"), "每次到站访问成本 · 自有口径 · 已同步：花费、点击来自 Meta；活动访问次数来自 Ptengine");
 });

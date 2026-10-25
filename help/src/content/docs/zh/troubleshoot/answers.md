@@ -88,7 +88,7 @@ verified: 2026-10-25@fff2ba85
 3. 不想升级时，**停止并删除** 一类不常用的同步腾出容量，或在对话里说「只回填 6 个月」重新同步。
 4. 你自己点了 **暂停** 的，点 **恢复** 接着同步。
 
-**还是不行**：同步只有所有者、编辑者能管理，成员、查看者看到的是「同步由所有者或编辑者管理，你可以看状态。」，请他们处理。开始、暂停、换连接、停止都记在操作审计里，能查到是谁做的。见 [把数据同步到 Kumi](/zh/ontology/sync-to-kumi/)。
+**还是不行**：同步只有所有者、编辑者能管理，成员、查看者打开同步管理只能看状态（说明写「要同步新的数据，请所有者或编辑者在对话里跟 Kumi 说一句」），请他们处理。开始、暂停、换连接、停止都记在操作审计里，能查到是谁做的。见 [把数据同步到 Kumi](/zh/ontology/sync-to-kumi/)。
 
 **给 Agent**：同步状态是 `backfilling` / `ready` / `paused` / `error`；`error.code` 为 `not_connected`、`setup_required`、`integration_missing`、`platform`、`member_left`，`error.next.kind` 为 `connect`、`retry`、`takeover`，到上限暂停时为 `plan`；`not_connected`、`setup_required`、`platform` 的任务留着按退避自己再试。只有所有者、编辑者能处理，外部客户端没有管理同步的工具。
 

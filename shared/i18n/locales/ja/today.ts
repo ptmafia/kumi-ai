@@ -126,5 +126,17 @@ const dict: Record<string, string> = {
   "today::比平时 {delta}": "普段比 {delta}",
   "today::昨天（{day}）{metric}是 {value}，前 7 天（{from}–{to}）均值 {mean}，帮我拆开看看哪里变了": "昨日（{day}）の{metric}は {value}、直近 7 日（{from}–{to}）の平均は {mean} でした。内訳を見て、何が変わったか教えて",
   "today::昨天（{day}）{metric}是 {value}，帮我拆开看看": "昨日（{day}）の{metric}は {value} でした。内訳を見せて",
+  "today::接上数据后，Kumi 每天早上在这里告诉你哪里变了": "データをつなぐと、何が変わったかを Kumi が毎朝ここで知らせます",
+  "today::接上数据": "データをつなぐ",
+  "today::上传一份表格": "表をアップロード",
+  "today::接平台要所有者或编辑者来做": "プラットフォームの接続はオーナーか編集者が行います",
+  "today::昨天 {day}": "昨日 {day}",
+  "today::收起说明": "説明を閉じる",
+  "today::为什么是这几个": "なぜこの指標？",
+  "today::为什么提醒": "なぜ通知？",
+  "today::{label} {value}，{delta}": "{label} {value}、{delta}",
+  "today::{label} {value}": "{label} {value}",
+  "today::每天早上看一遍 Kumi 回答用的口径里的关键指标：目标里的优先，再按 ROAS、花费、销售额、订单。「比平时」是和前 7 天的均值比。": "Kumi が回答に使う定義の主要指標を毎朝確認します。目標の指標を優先し、次に ROAS、広告費、売上、注文の順です。「普段比」は直近 7 日の平均との比較です。",
+  "today::我上传了一份表格，帮我看看哪里变了": "表をアップロードしました。何が変わったか見て",
 };
 export default dict;

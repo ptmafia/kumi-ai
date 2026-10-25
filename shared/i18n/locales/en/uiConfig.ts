@@ -126,5 +126,8 @@ const dict: Record<string, string> = {
   "ui::（没有看板）": "(No dashboards)",
   "首页最多放 2 个看板，先拿掉一个": "Home holds up to 2 dashboards. Remove one first.",
   "不是应用：{ref}": "Not an app: {ref}",
+  "ui::已把「{name}」放到首页": "Added \"{name}\" to Home",
+  "ui::已从首页拿掉「{name}」": "Removed \"{name}\" from Home",
+  "ui::没能改首页：{error}": "Couldn't update Home: {error}",
 };
 export default dict;

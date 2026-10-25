@@ -62,6 +62,23 @@ export function uiConfigApplied(ev: UiConfigUpdatedEvent, refresh?: () => void) 
   });
 }
 
+/**
+ * 应用「放到首页 / 从首页拿掉」（⋯ 菜单、首页看板卡片，h 流 2.5）：只改我的界面，当场刷新，底部「撤回」（再点一次反过来）。
+ * 满了（首页最多 2 个）、应用打不开时照服务端的原因提示。
+ */
+export async function setAppOnHome(ref: string, on: boolean, name: string, undo = true): Promise<boolean> {
+  try {
+    await post("/ui-config/home-pin", { ref, pinned: on });
+    refreshAll();
+    if (on) markNew([`app:${ref}`]);
+    if (undo) toast.success(on ? t("ui::已把「{name}」放到首页") : t("ui::已从首页拿掉「{name}」"), { action: { label: t("ui::撤回"), onClick: () => void setAppOnHome(ref, !on, name, false) } });
+    return true;
+  } catch (e) {
+    toast.error(t("ui::没能改首页：{error}", { error: (e as Error).message }));
+    return false;
+  }
+}
+
 /** 资产页 / 表单改了界面之后：刷新全局数据，新加的高亮 */
 export function uiChangedLocally(added: string[] = []) {
   refreshAll();

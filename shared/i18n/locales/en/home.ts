@@ -124,5 +124,13 @@ const dict: Record<string, string> = {
   "还不能问数的平台": "Platforms you can't ask about yet",
   "{platform} 还不能问数：": "{platform} isn't ready for questions yet: ",
   "试试 · 按你的数据和最近在做的事": "Try · based on your data and recent work",
+  "home::首页的看板": "Dashboards on Home",
+  "home::打开": "Open",
+  "home::看板操作 · {name}": "Dashboard actions · {name}",
+  "home::正在打开看板": "Opening dashboard",
+  "home::这个看板要先在应用里完成授权，之后就能在首页直接看。": "Finish authorizing this dashboard in the app first, then you can see it right here on Home.",
+  "home::这个看板现在打不开：{reason}": "This dashboard can't open right now: {reason}",
+  "home::看板没能加载：{error}": "The dashboard couldn't load: {error}",
+  "home::打开应用完成授权": "Open the app to authorize",
 };
 export default dict;

@@ -33,6 +33,7 @@ import { Suggestions } from "./Suggestions";
 import { useOnboardingLanding } from "@/features/onboarding/useOnboardingLanding";
 import { loadOnboarding } from "@/features/onboarding/OnboardingContext";
 import { TodaySection } from "./Today";
+import { HomePins } from "./HomePins";
 import { HatchBoard } from "@/features/hatch/HatchBoard";
 import { useHatchFresh } from "@/features/hatch/live";
 import { pendingApprovalCount } from "@/app/sessions";
@@ -390,7 +391,27 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
             promoted={(data.ui?.sidebar ?? []).map((e) => e.id)}
           />
         )}
-        {canEdit && <TodaySection onAsk={(text) => void askNow(text)} busy={busy} />}
+        {/* 还没接数据：起步卡（孵化格子期间不出，格子已经讲了怎么接）；接上的人每天有「昨天的数」与提醒 */}
+        {canEdit && (
+          <TodaySection
+            onAsk={(text) => void askNow(text)}
+            busy={busy}
+            {...(!data.hatch
+              ? {
+                  start: {
+                    canConnect: canBuild,
+                    onConnect: () => openKumiBuild("integration"),
+                    onUpload: () => {
+                      prefill(t("today::我上传了一份表格，帮我看看哪里变了"));
+                      document.querySelector<HTMLInputElement>('[data-composer-root] input[type="file"]')?.click();
+                    },
+                  },
+                }
+              : {})}
+          />
+        )}
+        {/* 放到首页的看板（h 流 2.5）：真实运行的应用，「今天」下面 */}
+        {canEdit && <HomePins pins={data.ui?.home ?? []} />}
         {canEdit && homeError && !home && (
           <p role="alert" data-home-error className="m-0 mt-4 flex flex-wrap items-center gap-x-2 text-caption text-ink-3">
             {t("「试试」没能加载：{error}", { error: homeError })}

@@ -543,6 +543,8 @@ export type TodayResponse = {
   hasData: boolean;
   /** 昨天的数（上一次全量检测；没有时空或没有） */
   pulse?: TodayPulse[];
+  /** 真的还没有数据（没有看得到的已发布口径、也没有任何条目）：首页显示起步卡（h 流 2.4） */
+  noData?: boolean;
 };
 
 // ---------------------------------------------------------------- 没取到的数据（fix/today-partial）

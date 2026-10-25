@@ -700,6 +700,28 @@
       ]
     },
     {
+      "code": "basis_not_undoable",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/ontology/default-core.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "这次认证已经不能撤回：之后发布过新版本，或者不是在卡片上 / 首页点确认得来的。",
+        "en": "This certification can no longer be withdrawn — a newer version was published, or it didn't come from confirming on a card or the home page.",
+        "ja": "この認定はもう取り消せません。新しいバージョンが公開されたか、カードやホームでの確認によるものではありません。"
+      },
+      "action": {
+        "zh": "要改口径，直接在对话里告诉 Kumi 怎么算，走本体变更与发布。",
+        "en": "To change a definition, tell Kumi how it should be calculated; it goes through an ontology change and publish.",
+        "ja": "定義を変えるときは、計算方法を Kumi に伝えてください。オントロジーの変更と公開を通ります。"
+      },
+      "foundIn": [
+        "server/ontology/default-core.ts"
+      ]
+    },
+    {
       "code": "cardinality",
       "kind": "api",
       "status": 409,

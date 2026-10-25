@@ -8,7 +8,7 @@ capabilities: [A03, T09, X07]
 philosophy: [same-kumi-everywhere, one-gate, your-permissions]
 roles: [owner, editor, member]
 plans: [pro, enterprise]
-verified: 2026-10-25@84f2feba
+verified: 2026-10-25@fff2ba85
 ---
 
 做完这篇，你的系统能用一个 API Key 请 Kumi 干活：例如每周一 9 点，数据组的定时任务调用一次 `POST /api/agents/<Kumi 的编号>/runs`，内容是「复盘上周 Meta 与 Google Ads 的投放，先写结论，再列 ROAS 最低的 3 个活动」，边跑边把文字流式写进内部看板；运行中如果要暂停某个活动，它会停在「等你确认」，由你的系统转给负责人批。和在 Kumi 里发消息相比，结果一样，口径一样，只是发起人换成了你的系统。
@@ -110,7 +110,7 @@ Agent 要做有后果的事（暂停广告、调预算、发邮件、写数据�
 
   `approved: true` 时可以带 `args` 改参数后执行，但只能改预览里标为可修改的字段。只有发起这次运行的人能做决定，换了别人的 Key 返回 403「只有发起这次对话的人能确认这一步」。
 
-- **让人在 Kumi 里确认**：运行所在的会话在 Kumi 侧栏里能找到，确认卡就在里面。也可以把某个工具加入 Agent 的免确认名单（`POST /api/agents/:id/auto-approve`），但对会改外部平台的动作不建议这样做。
+- **让人在 Kumi 里确认**：运行所在的会话在 Kumi 侧栏里能找到，确认卡就在里面。免确认名单不能用 API Key 设置：Kumi 主助手的「以后自动执行」只能由本人在 Kumi 会话的确认卡上勾选，用 Key 调 `POST /api/agents/:id/auto-approve` 返回 403「这个操作需要登录使用，不接受 API Key」；专用 Agent 的免确认名单由有编辑权限的人登录后在 Agent 设置里改，对会改外部平台的动作不建议这样做。
 
 API Key 发起的运行没有界面：不出交互卡片、不向人提问、不带应用工具。
 

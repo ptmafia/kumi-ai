@@ -6,7 +6,7 @@ audience: agent
 assets: [connection, skill, app]
 capabilities: [X15, X16]
 philosophy: [same-kumi-everywhere, assets-as-context]
-verified: 2026-10-25@84f2feba
+verified: 2026-10-25@fff2ba85
 ---
 
 这个帮助站有两类读者：人，以及替人干活的 Agent——帮你写技能和应用的编程 Agent、连着 Kumi MCP 服务的外部 AI 客户端。给 Agent 的不是另一套内容，而是同一批文章的机器友好版本：一个 `llms.txt` 目录、每篇文章的 Markdown 版、每种语言一份全文，加上从代码生成的参考和按任务写好的配方。比如你在 Claude Code 里说「照 Kumi 的文档写一个调汇率接口的技能」，它先读 `llms.txt` 找到「快速开始：10 分钟写一个带脚本的技能」的 `.md` 地址，读完再去读技能包格式参考，写出的 `SKILL.md` 一次就能通过上传校验。

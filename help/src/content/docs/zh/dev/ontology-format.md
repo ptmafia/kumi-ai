@@ -7,10 +7,10 @@ assets: [ontology]
 capabilities: [O15, X14]
 philosophy: [shared-understanding, one-gate]
 roles: [owner, editor]
-verified: 2026-10-25@84f2feba
+verified: 2026-10-25@fff2ba85
 ---
 
-本体定义是一份 JSON：团队的业务里有哪些对象类型、它们怎么关联、指标怎么算、能做哪些动作、有哪些验证规则和 AI 指令。导出、修改、再导入，适合需要批量改或纳入版本管理的时候。比如数据工程师要给「Kumi 演示」的公共本体加一个「净 ROAS」口径，并给 12 个指标统一补上英文同义词：在界面里一个个改要十几分钟，导出 JSON 用脚本改完再导入只要一次，导入后是草稿，看过前后差异再发布。
+本体定义是一份 JSON：团队的业务里有哪些对象类型、它们怎么关联、指标怎么算、能做哪些动作、有哪些验证规则和 AI 指令。导出、修改、再导入，适合需要批量改或纳入版本管理的时候。比如数据工程师要给「Kumi 演示」的公共本体加一个「千次曝光成本（CPM）」指标，并给 12 个指标统一补上英文同义词：在界面里一个个改要十几分钟，导出 JSON 用脚本改完再导入只要一次，导入后是草稿，看过前后差异再发布。
 
 为什么导入只进草稿、不直接生效：本体是团队对业务的共同理解（「[本体：团队对业务的共同理解](/zh/philosophy/shared-understanding/)」），改一个口径会影响所有人的回答。所以导入只改草稿，发布前要过发布前检查、变更前后对比，公共本体还要有管理权限的人来发——改口径和改投放一样，过同一道闸（「[有后果的事都过同一道闸](/zh/philosophy/one-gate/)」）。日常改一两项，在会话里对 Kumi 说更快；这篇讲批量改和自动化的做法。
 
@@ -24,13 +24,13 @@ verified: 2026-10-25@84f2feba
 
 ## 最快的方式：对 Kumi 说一句
 
-> 在公共本体里加一个「净 ROAS」指标：去掉退款后的转化价值 ÷ 花费，和平台口径的 ROAS 互为对照。
+> 在公共本体里加一个「千次曝光成本」指标：花费 ÷ 曝光 × 1000，按平台、广告活动、日期都能看。
 
 > 给公共本体所有指标补上英文和日文的同义词，改完先别发布，让我看差异。
 
 > 把场景本体「双 11 复盘」的定义导出给我，我要存进版本库。
 
-前两句 Kumi 会改草稿并出一张「本体变更」确认卡，列出新增、修改了什么（指标写成「净 ROAS = 转化价值 ÷ 花费」这样的业务话），你确认后保存到草稿；发布时它会提醒你点页头的 **发布**。第三句它会把导出的 JSON 存成文件给你。
+前两句 Kumi 会改草稿并出一张「本体变更」确认卡，列出新增、修改了什么（指标写成「千次曝光成本 = 花费 ÷ 曝光 × 1000」这样的业务话），你确认后保存到草稿；发布时它会提醒你点页头的 **发布**。第三句它会把导出的 JSON 存成文件给你。
 
 ## Kumi 做什么，你做什么
 
@@ -97,29 +97,29 @@ jq '{definition: .definition, expectedDraftHash: "<上一步的值>"}' core-edit
 
 每个字段的类型、必填与取值范围见 [本体定义格式参考](/zh/dev/ref/ontology-schema/)。
 
-## 例子：加一个「净 ROAS」口径
+## 例子：加一个「千次曝光成本（CPM）」指标
 
-在 `definition.metrics` 里加一项（度量 `conversion_value`、`spend` 已经存在）：
+在 `definition.metrics` 里加一项（度量 `spend`、`impressions` 由广告平台数据包提供，已经在定义里）：
 
 ```json
 {
-  "name": "platform_roas_net",
-  "title": "ROAS（净值口径）",
-  "synonyms": ["净 ROAS"],
-  "description": "去掉退款后的转化价值 ÷ 花费",
+  "name": "cpm",
+  "title": "千次曝光成本",
+  "synonyms": ["CPM"],
+  "description": "平均每 1000 次曝光花多少钱：花费 ÷ 曝光 × 1000。",
   "type": "ratio",
-  "numerator": "conversion_value",
-  "denominator": "spend",
-  "dimensions": ["platform", "campaign", "marketing_initiative", "date"],
-  "grains": ["day"],
+  "numerator": "spend",
+  "denominator": "impressions",
+  "multiplier": 1000,
+  "dimensions": ["platform", "campaign", "date"],
+  "grains": ["day", "week", "month"],
   "timezone": "Asia/Shanghai",
-  "perspective": "ours",
-  "counterpart": "platform_roas",
-  "format": "ratio"
+  "perspective": "platform",
+  "format": "currency"
 }
 ```
 
-`counterpart` 指向平台口径的 ROAS，两者成为同一个说法下的两个口径：以后有人只说「ROAS」，Kumi 会先问用哪个（外部 AI 客户端会收到 `needs_choice`）。
+两个度量都是广告平台自报的，所以 `perspective` 写 `platform`（平台口径）；用店铺订单等自己的数据算的才写 `ours`（自有口径）。`multiplier` 让比率再乘 1000。发布后问「上周 Meta 的 CPM」，Kumi 按这个定义在服务端算，回答和卡片都带上口径与出处。
 
 ## 每个选项是什么意思
 

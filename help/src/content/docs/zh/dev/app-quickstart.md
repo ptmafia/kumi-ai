@@ -1,13 +1,13 @@
 ---
 title: 写一个读本体、带写工具的应用
-description: 让 Kumi 做一个「ROAS 盯盘」应用：按团队口径列出 ROAS 最低的广告活动、一键暂停（每次确认），并给 Agent 一个把活动加进待观察清单的写工具；讲清 kumi-app.json 怎么写、发布与授权怎么走。
+description: 让 Kumi 做一个「ROAS 盯盘」应用：按团队口径列出 ROAS 最低的广告活动、暂停（每次确认），并给 Agent 一个把活动加进待观察清单的写工具；讲清 kumi-app.json 怎么写、发布与授权怎么走。
 type: how-to
 audience: both
 assets: [app, ontology]
 capabilities: [P08, X11]
 philosophy: [say-it, same-kumi-everywhere, one-gate]
 roles: [owner, editor]
-verified: 2026-10-25@84f2feba
+verified: 2026-10-25@fff2ba85
 ---
 
 做完这篇，团队会有一个叫「ROAS 盯盘」的应用：打开就看到最近 7 天 ROAS（平台口径）最低的广告活动，每个数字旁边写着「ROAS（平台口径） · 实时 · 含 Meta、Google Ads」这样的出处；每行有一个「暂停」按钮，点了会弹出和 Kumi 会话里同一张确认卡，允许后才真的去 Meta 暂停；应用还给 Agent 提供一个写工具 `add_to_watchlist`，Kumi 分析时可以把可疑的活动加进团队共享的「待观察」清单。应用由 Kumi 在会话里写代码、构建、发布，你负责把需求和 `kumi-app.json` 说清楚、确认发布。
@@ -53,7 +53,7 @@ Kumi 会写好整个 `kumi-app.json`，但把下面这几项说清楚，最后�
 {
   "manifestVersion": 2,
   "name": "ROAS 盯盘",
-  "description": "最近 7 天 ROAS 最低的广告活动，一键暂停，加进待观察清单",
+  "description": "最近 7 天 ROAS 最低的广告活动，暂停（每次确认），加进待观察清单",
   "entry": "/",
   "agents": {},
   "permissions": ["user.read", "data.shared"],

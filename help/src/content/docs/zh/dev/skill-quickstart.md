@@ -7,7 +7,7 @@ assets: [skill]
 capabilities: [S05, X10]
 philosophy: [assets-as-context, say-it]
 roles: [owner, editor]
-verified: 2026-10-25@84f2feba
+verified: 2026-10-25@fff2ba85
 ---
 
 做完这篇，你的工作空间里会多一个能用的技能 `fx-convert`：团队里任何人问「上周日本花了 125,000 日元、美国花了 860 美元，都换成人民币是多少」，Kumi 会自动加载它、运行它的脚本取最新汇率并换算，回答里写明用的汇率和取汇率的时间。技能是一份 `SKILL.md`（写给 Kumi 看的做法）加上可选的 `scripts/`、`references/`、`assets/`，大约 10 分钟写完。

@@ -7,7 +7,7 @@ assets: [connection]
 capabilities: [T10, X05]
 philosophy: [same-kumi-everywhere, your-permissions, one-gate]
 roles: [owner, editor, member, viewer]
-verified: 2026-10-25@84f2feba
+verified: 2026-10-25@fff2ba85
 ---
 
 每次你在 Kumi 的授权页上点「允许」，就产生一个「连接」：某个外部 AI 客户端，以你的身份，在一个工作空间里，拿着你勾的那几项权限。比如投放负责人小林给 Claude Code 授了「查数和看背景」和「提交写操作」，给 ChatGPT 只授了只读；他换岗前可以在 Kumi 里把两个连接都断开，Claude Code 下一次调用就会失败。这篇讲怎么查看、调整和收回这些连接，以及所有者能在工作空间层面做哪些控制。

@@ -1,18 +1,18 @@
 ---
 title: Kumi MCP 怎么工作：口径工具、委派、确认通道、权限
-description: 外部 AI 客户端连上 Kumi 后能调哪些工具、数字为什么只能由 Kumi 算、写操作怎么一步步走到人确认、权限与限流怎么算——写客户端或配方前先读这一篇。
+description: 外部 AI 客户端连上 Kumi 后能调哪些工具、数字为什么以 Kumi 算好的为准、写操作怎么一步步走到人确认、权限与限流怎么算——写客户端或配方前先读这一篇。
 type: how-to
 audience: both
 assets: [connection, ontology, automation]
 capabilities: [X02, X03, X04, X05, X06]
 philosophy: [one-gate, traceable-numbers, same-kumi-everywhere]
 roles: [owner, editor, member, viewer]
-verified: 2026-10-25@84f2feba
+verified: 2026-10-25@fff2ba85
 ---
 
 Kumi MCP 服务是 Kumi 对外的一套工具、资源和提示词：外部 AI 客户端用它查团队的本体、按口径算指标、查背景信息、把整件事交给 Kumi，或者提交一个「等人确认」的写操作。比如投放负责人在 Cursor 里问「双十一 ROAS 最差的 3 个活动」，Cursor 里的模型依次调 `kumi_describe_ontology`、`kumi_compute_metric`，拿到的是 Kumi 服务端按「ROAS（平台口径）」算好的三行，模型只负责把它们写成一句话。
 
-这套设计的出发点是两条理念：数字要「[算对，并且说得出怎么算的](/zh/philosophy/traceable-numbers/)」，所以外部模型拿不到原始数据去自己加减，只能引用 Kumi 算好的值和出处；有后果的事要「[过同一道闸](/zh/philosophy/one-gate/)」，所以外部模型只能提交确认请求，批准永远在人手里，高风险的只能在 Kumi 里批。读完这篇，你会知道每类工具什么时候用、写操作会走哪条确认通道、权限和限额怎么算，写客户端或配方时就不会踩坑。
+这套设计的出发点是两条理念：数字要「[算对，并且说得出怎么算的](/zh/philosophy/traceable-numbers/)」，所以数字以 Kumi 在服务端算好的为准：`kumi_query_objects` 会返回对象的原始行，但服务说明和工具说明都要求外部模型不得自行加减、估算，只引用 Kumi 算好的值和出处；有后果的事要「[过同一道闸](/zh/philosophy/one-gate/)」，所以外部模型只能提交确认请求，批准永远在人手里，高风险的只能在 Kumi 里批。读完这篇，你会知道每类工具什么时候用、写操作会走哪条确认通道、权限和限额怎么算，写客户端或配方时就不会踩坑。
 
 ## 工具分成五层
 
@@ -26,7 +26,7 @@ Kumi MCP 服务是 Kumi 对外的一套工具、资源和提示词：外部 AI �
 
 客户端调 `tools/list` 时只看得到令牌权限内的工具：只读授权的客户端里没有 `ask_kumi` 和写工具。每个工具都有标题、说明、参数的 JSON Schema 和如实的注解（只读工具标 `readOnlyHint`，写工具标 `destructiveHint`）。完整的参数与返回见 [MCP 工具参考](/zh/dev/ref/mcp-tools/)。
 
-### 数字为什么只能由 `kumi_compute_metric` 算
+### 数字为什么以 `kumi_compute_metric` 算好的为准
 
 服务端算数，外部模型引用。`kumi_compute_metric` 的返回里除了数，还有三样东西，回答里都要用上：
 

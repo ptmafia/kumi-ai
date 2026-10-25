@@ -7,7 +7,7 @@ assets: [file, app, ontology]
 capabilities: [L04, P08, X11]
 philosophy: [same-kumi-everywhere, traceable-numbers, your-permissions]
 roles: [owner, editor, member]
-verified: 2026-10-25@84f2feba
+verified: 2026-10-25@fff2ba85
 ---
 
 应用 SDK 是应用页面和工具代码里那个 `kumi` 对象：一个零依赖的模块 `kumi-sdk.js`，让应用以**使用者本人**的身份调 Kumi 的能力。比如「大促备货」应用用 `kumi.ontology.query("product_variant", { segment: "featured_low_stock" })` 列出主推款里快缺货的 SKU，用 `kumi.tables.restock.insert(...)` 把补货申请写进团队共享表，用 `kumi.agents.chat("assistant", "按这 5 个 SKU 写一段补货说明")` 请 Agent 起草说明——每一步都只能拿到这个使用者本来就有权限看的东西。

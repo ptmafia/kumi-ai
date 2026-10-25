@@ -7,7 +7,7 @@ assets: [connection, skill, app, agent, ontology]
 capabilities: [T09, X07]
 philosophy: [same-kumi-everywhere, everything-is-an-asset]
 roles: [owner, editor, member, viewer]
-verified: 2026-10-25@84f2feba
+verified: 2026-10-25@fff2ba85
 ---
 
 Kumi 的开发者能力，是把团队在 Kumi 里攒下的资产——本体里的口径、记下的背景信息、自动化与规则、技能里的做法——开放给 Kumi 以外的地方用，同时允许你给 Kumi 添新的能力。举个例子：跑鞋品牌「Kumi 演示」的投放负责人习惯在 Claude Code 里写周报，他把 Kumi 接进去后，问一句「双十一期间 ROAS 最差的 3 个 Meta 活动」，拿到的数和在 Kumi 里问的完全一样，连「ROAS（平台口径）」这几个字都一样；数据组用 API Key 把每周一的复盘接进自己的流水线；运营把「换算多币种花费」的脚本写成技能，Kumi 以后遇到跨市场汇总就自动用上。
@@ -28,7 +28,7 @@ Kumi 的开发者能力，是把团队在 Kumi 里攒下的资产——本体里
 
 ## 怎么选
 
-- **「我想在别的 AI 工具里问 Kumi 的数」** → Kumi MCP 服务。不用写代码，十分钟内能用上；外部模型只能拿到按口径算好的数，算不了、编不了。
+- **「我想在别的 AI 工具里问 Kumi 的数」** → Kumi MCP 服务。不用写代码，十分钟内能用上；数字以 Kumi 按口径算好的为准，工具说明要求外部模型不得自行加减、估算。
 - **「我想让自己的系统定时让 Kumi 干活」** → API Key。适合没人在旁边的流程：夜里跑复盘、CI 里跑评估、把结果推到内部看板。
 - **「这套做法每次都要重复交代」** → 技能。周报的结构、归因的算法、跨币种换算的脚本，写一次，以后 Kumi 自己在合适的时候用。
 - **「团队需要一个固定的界面」** → 应用。比 Kumi 会话更适合每天打开、点按钮、填表的场景，读本体时的数字和 Kumi 卡片上的逐字一样。

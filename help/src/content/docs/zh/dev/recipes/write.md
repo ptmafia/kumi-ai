@@ -7,7 +7,7 @@ assets: [automation, ontology, connection]
 capabilities: [X02, X04]
 philosophy: [one-gate, proactive, you-decide]
 roles: [owner, editor, member]
-verified: 2026-10-25@84f2feba
+verified: 2026-10-25@fff2ba85
 ---
 
 这一页讲外部 Agent 怎样通过 Kumi 做「有后果的事」：建每周一的复盘报告、建「ROAS 连续 3 天低于 1.5 就提醒我」的规则、记下「本月主推是银灰跑鞋」、准备暂停 ROAS 最差的活动或批量调预算。每个配方先写目的和约束（要 `kumi:write`、角色上限、风险等级、走哪条确认通道、限流），再给调用顺序、真实返回、分支、完成判定、要交给人的和不要这样做的事。
@@ -67,6 +67,8 @@ verified: 2026-10-25@84f2feba
 
 **分支**：`executed` 时 `data.outcome.message` 写「已建好自动化「每周一投放复盘」，下次运行：…」，`data.outcome.data` 有 `id`、`status`、`nextRunAt`；`rejected` / `expired` 见配方 19；参数不合格时直接是工具错误（不会生成确认）。
 
+**限流与套餐**：工具错误「这个连接每分钟最多…次」→ 退避后再试；工具错误写明套餐不含这项（例如自动规则条数到上限、套餐不含写回广告平台）→ 照原文告诉用户需要升级，不要重试。
+
 **完成的判定**：`kumi_action_status` 返回 `executed`。
 
 **要交给人的**：确认链接或表单；`outcome.message` 里的下次运行时间。
@@ -77,13 +79,15 @@ verified: 2026-10-25@84f2feba
 
 **目的**：用户要条件提醒。**约束**：`kumi:write`；只提醒的规则是中风险；**外部客户端不能建自动执行的规则**，动作只能「准备好等人确认」；规则条数受套餐限制。
 
+**前置**：授权包含 `kumi:write`；本体里有 `platform_roas` 与对象类型 `campaign`（名字以 `kumi_describe_ontology` 为准）。
+
 **调用顺序**
 
-1. 提交（优先用本体里已有的分群；没有时按指标写条件，`of` 表示逐个对象检查）：
+1. 提交。「连续 3 天」要用逐天判断的条件 `daysInRow(指标, 比较符, 阈值) >= 天数`，写在对象类型的 `where` 里（营销起步模板的分群「ROAS 连续走低」就是这样写的）；本体里已有合适的分群时，优先用 `{ "segment": "<分群名>", "on": "enter" }`：
 
    ```json
    { "name": "kumi_create_rule", "arguments": {
-     "when": { "metric": { "name": "platform_roas", "period": "last_3_days", "op": "<", "value": 1.5, "of": "campaign" } },
+     "when": { "type": "campaign", "where": "daysInRow('platform_roas', '<', 1.5) >= 3" },
      "title": "ROAS 连续 3 天低于 1.5 提醒我"
    } }
    ```
@@ -93,18 +97,22 @@ verified: 2026-10-25@84f2feba
    ```json
    {
      "status": "awaiting_confirmation",
-     "actionId": "act_39c110b172aa414882dcaf7016e852df",
-     "confirmUrl": "https://kumi.example.com/confirm/act_39c110b172aa414882dcaf7016e852df",
+     "actionId": "act_db22eefeb26645f5ae2b9b9f9635a408",
+     "confirmUrl": "https://kumi.example.com/confirm/act_db22eefeb26645f5ae2b9b9f9635a408",
      "risk": "medium",
-     "data": { "preview": { "title": "建自动规则「ROAS 连续 3 天低于 1.5 提醒我」", "summary": "建自动规则：当出现最近 3 天 ROAS（平台口径）低于 1.5 的广告活动时，通知我。", "risk": "medium" } }
+     "data": { "preview": { "title": "建自动规则「ROAS 连续 3 天低于 1.5 提醒我」", "summary": "建自动规则：当出现 ROAS（平台口径）连续 3 天低于 1.5 的广告活动时，通知我。", "risk": "medium" } }
    }
    ```
 
    确认卡上还有试跑结果，例如「按过去 30 天的数据，这条规则会提醒 2 次」。
 
+   只要「最近 3 天合计低于 1.5」时，可以写成 `{ "metric": { "name": "platform_roas", "period": "last_3_days", "op": "<", "value": 1.5, "of": "campaign" } }`，但标题和对用户说的话要写「最近 3 天」，不要写「连续 3 天」。
+
 2. `then` 不写时默认通知用户本人。可选：`{ "notify": ["me", "owner"] }`、`{ "ask": "看看原因，给出建议" }`（请 Kumi 分析）、`{ "action": "pause_campaign", "mode": "prepare" }`（准备好动作等人确认）。`check` 默认 `daily@09:00`。
 
 **分支**：`then` 里写了 `"mode": "auto"` → 工具错误「外部 AI 客户端不能建自动执行的规则：动作只能「准备好等人确认」（mode: prepare），要自动执行请在 Kumi 里设置」。向用户说明原因：自动执行会在没人确认的情况下改广告平台，只能由他本人在 Kumi 里开。试跑没通过 → 工具错误「这条规则试跑没通过：…」，按原因改条件。
+
+**限流与套餐**：工具错误「这个连接每分钟最多…次」→ 退避后再试；工具错误写明套餐不含这项（例如自动规则条数到上限、套餐不含写回广告平台）→ 照原文告诉用户需要升级，不要重试。
 
 **完成的判定**：`kumi_action_status` 返回 `executed`，`outcome.message` 写「已建好自动规则「…」，开始按时检查（现在已经符合的不会补发通知）」。
 
@@ -115,6 +123,8 @@ verified: 2026-10-25@84f2feba
 ## 14. 改一条自动化或规则的时间、条件，或暂停它
 
 **目的**：「把那条 ROAS 提醒的阈值改成 1.2」「复盘改到周二」「先暂停这条规则」。**约束**：`kumi:write`；只能改自己有编辑权限的；中风险（改成会改投放的自动化则高）；只传要改的字段。
+
+**前置**：授权包含 `kumi:write`；要改的自动化或规则是你能编辑的。
 
 **调用顺序**
 
@@ -129,7 +139,7 @@ verified: 2026-10-25@84f2feba
 2. 改规则的阈值（`when` 要整个给出）：
 
    ```json
-   { "name": "kumi_update_rule", "arguments": { "id": "rule_…", "when": { "metric": { "name": "platform_roas", "period": "last_3_days", "op": "<", "value": 1.2, "of": "campaign" } } } }
+   { "name": "kumi_update_rule", "arguments": { "id": "rule_…", "when": { "type": "campaign", "where": "daysInRow('platform_roas', '<', 1.2) >= 3" } } }
    ```
 
    暂停规则：`{ "id": "rule_…", "status": "paused" }`；恢复：`"status": "active"`。
@@ -144,6 +154,8 @@ verified: 2026-10-25@84f2feba
 
 **分支**：「找不到你能改的自动化「…」：先用 kumi_list_automations 看有哪些」→ 名字写错或没有编辑权限；「没有要改的内容」→ 没传任何要改的字段；改的是别人建的自动化时，确认卡写明运行身份会换成确认的人。
 
+**限流与套餐**：工具错误「这个连接每分钟最多…次」→ 退避后再试；工具错误写明套餐不含这项（例如自动规则条数到上限、套餐不含写回广告平台）→ 照原文告诉用户需要升级，不要重试。
+
 **完成的判定**：`executed`，`outcome.data.status` 是新状态。
 
 **要交给人的**：确认；运行身份变化的提示。
@@ -154,30 +166,34 @@ verified: 2026-10-25@84f2feba
 
 **目的**：把团队要记住的背景写进 Kumi。**约束**：`kumi:write`；要对这类背景信息所在的本体有编辑权限；低风险，支持的客户端里可以在卡片或表单里确认；一次最多 20 条。
 
+**前置**：授权包含 `kumi:write`；本体里有背景信息类型（例如「本月主推」），你对它所在的本体有编辑权限。
+
 **调用顺序**
 
 1. 先看有哪些背景类型和字段：`kumi_find_context`（返回的记录带 `type`），或 `kumi_describe_ontology` 带 `type` 看字段。
 2. 提交（字段名或字段标题都行，日期写 `YYYY-MM-DD`）：
 
    ```json
-   { "name": "kumi_record_context", "arguments": { "type": "competitor", "entries": [ { "event": "A 品牌跑鞋降到 599", "event_date": "2026-11-05" } ] } }
+   { "name": "kumi_record_context", "arguments": { "type": "monthly_featured", "entries": [ { "product": "银灰跑鞋", "reason": "新品首发", "start_date": "2026-11-01", "end_date": "2026-11-30" } ] } }
    ```
 
    返回：
 
    ```json
-   { "status": "awaiting_confirmation", "actionId": "act_a43320ad3e9449f693fe0c8407eb4813", "confirmUrl": "https://kumi.example.com/confirm/act_a43320ad3e9449f693fe0c8407eb4813", "risk": "low", "data": { "preview": { "title": "记进背景信息「竞品动态」", "summary": "把 1 条记进背景信息「竞品动态」", "risk": "low" } } }
+   { "status": "awaiting_confirmation", "actionId": "act_40429149790749b8a424fb157f60616c", "confirmUrl": "https://kumi.example.com/confirm/act_40429149790749b8a424fb157f60616c", "risk": "low", "data": { "preview": { "title": "记进背景信息「本月主推」", "summary": "把 1 条记进背景信息「本月主推」", "risk": "low" } } }
    ```
 
 3. 用户确认后，`kumi_action_status` 返回：
 
    ```json
-   { "status": "executed", "actionId": "act_a43320ad3e9449f693fe0c8407eb4813", "data": { "outcome": { "status": "done", "message": "已记进背景信息「竞品动态」1 条", "data": { "entries": [ { "id": "obhnqiwjf76ptzkct7wm5", "title": "A 品牌跑鞋降到 599" } ] } } } }
+   { "status": "executed", "actionId": "act_40429149790749b8a424fb157f60616c", "data": { "outcome": { "status": "done", "message": "已记进背景信息「本月主推」1 条", "data": { "entries": [ { "id": "o…", "title": "银灰跑鞋" } ] } } } }
    ```
 
-记「本月主推」时把 `type` 换成团队的主推类型（例如「主推商品」），字段以本体为准。记录的来源会写成「外部 AI 客户端录入（<客户端名>）」。
+`monthly_featured` 是营销起步模板里的「本月主推」：字段 `product`（商品，必填）、`reason`（理由）、`start_date` / `end_date`（开始、结束日期）、`campaign`（主推活动，可选）；你们的本体里类型名或字段不同时以 `kumi_describe_ontology` 为准。记下之后，查数时 `filters: { "featured": true }` 就能按它认出主推商品（查数配方 4）。记录的来源会写成「外部 AI 客户端录入（<客户端名>）」。
 
 **分支**：「没有背景信息「X」：已有的是 …」→ 类型名不对，从列出的里选；「这条背景信息不合格：#1: …」→ 字段名或格式不对；「你不能改「X」：请有编辑权限的人来记」→ 角色不够。
+
+**限流与套餐**：工具错误「这个连接每分钟最多…次」→ 退避后再试；工具错误写明套餐不含这项（例如自动规则条数到上限、套餐不含写回广告平台）→ 照原文告诉用户需要升级，不要重试。
 
 **完成的判定**：`executed`。
 
@@ -188,6 +204,8 @@ verified: 2026-10-25@84f2feba
 ## 16. 准备暂停 ROAS 最差的活动，等用户确认
 
 **目的**：「把 ROAS 最差的那个活动暂停掉」。**约束**：`kumi:write`；执行本体动作要**编辑者以上**；改广告平台 = **高风险，只能在 Kumi 确认页由用户本人确认**；套餐要包含写回广告平台；平台写不自动重试。
+
+**前置**：授权包含 `kumi:write`；用户是编辑者以上；本体里有绑定了广告平台写动作的动作（例如「暂停广告活动」），平台连接开了写权限。
 
 **调用顺序**
 
@@ -218,6 +236,8 @@ verified: 2026-10-25@84f2feba
 
 **分支**：`executed` → `outcome.message` 写「已执行「暂停广告活动」」；`outcome.status` 为 `unknown` → 「结果不明：没有收到平台的确认，不知道改没改成。请到平台核对，不要重复操作」；`outcome.status` 为 `review` → 「还没有执行：已提交「…」评审，通过后会自动执行」；「执行本体动作需要编辑权限」→ 用户角色不够；「动作「X」不在本体的已发布版本里」→ 动作名写错，从第 2 步的列表里选。
 
+**限流与套餐**：工具错误「这个连接每分钟最多…次」→ 退避后再试；工具错误写明套餐不含这项（例如自动规则条数到上限、套餐不含写回广告平台）→ 照原文告诉用户需要升级，不要重试。
+
 **完成的判定**：`executed`，或明确告知用户结果不明 / 已转评审。
 
 **要交给人的**：确认链接；结果不明时请用户到平台核对。
@@ -227,6 +247,8 @@ verified: 2026-10-25@84f2feba
 ## 17. 批量调预算，一次确认
 
 **目的**：「把这 3 个活动的日预算都调到 800」。**约束**：同配方 16；`objects` 一次最多 50 个，批量一律高风险；一次确认覆盖全部对象。
+
+**前置**：同配方 16；先用 `kumi_list_actions` 确认动作名与参数范围。
 
 **调用顺序**
 
@@ -242,6 +264,16 @@ verified: 2026-10-25@84f2feba
 
 **分支**：参数超出范围（例如低于最小值）或某个对象不满足条件 → 提交这一步就返回工具错误「动作「调整日预算」这次不能执行：…」，不生成确认，按原因改了再提交；执行时 Kumi 以确认人的身份重新校验，平台写操作不重试，失败的就是失败了。
 
+终态示例（形状取自 `kumi_run_action` 的执行结果）：
+
+```json
+{ "status": "executed", "actionId": "act_…", "data": { "outcome": { "status": "done", "message": "已执行「调整日预算」：日预算", "data": { "changes": [ { "property": "daily_budget", "title": "日预算" } ] } } } }
+```
+
+`outcome.status` 也可能是 `unknown`（结果不明，请到平台核对）或 `review`（已转评审，还没执行）。
+
+**限流与套餐**：工具错误「这个连接每分钟最多…次」→ 退避后再试；工具错误写明套餐不含这项（例如自动规则条数到上限、套餐不含写回广告平台）→ 照原文告诉用户需要升级，不要重试。
+
 **完成的判定**：终态为 `executed` 或 `failed`，并已向用户逐个说明结果。
 
 **要交给人的**：一次确认；每个对象的结果。
@@ -252,6 +284,8 @@ verified: 2026-10-25@84f2feba
 
 **目的**：把确认链接正确地交给用户。**约束**：高风险操作（改广告平台、批量、会改投放的自动化）**只认 Kumi 页面上用户本人的点击**；外部 Agent、表单、对话里的卡片都批不了。
 
+**前置**：已经按配方 12–17 提交了一个写操作，手里有 `confirmUrl` 或 `input_required` 里的地址。
+
 **做法**
 
 1. 拿到 `confirmUrl`（或 `input_required` 里的 `url`），原样发给用户，并说明：打开后核对要改的内容，勾选「我已核对要改的内容」再点允许；只有授权这个连接的账号能确认；链接 24 小时内有效。
@@ -259,6 +293,8 @@ verified: 2026-10-25@84f2feba
 3. 用户说「我点了」时，以 `kumi_action_status` 为准，不以用户口头为准。
 
 **分支**：用户用别的账号打开 → 页面写「当前登录的账号不是授权这个连接的人」，请他换回授权时的账号；客户端支持网址式询问且用户同意打开页面 → 返回文字「请在打开的 Kumi 页面上确认……之后用 kumi_action_status 查结果」，这只表示页面打开了，不表示已批准。
+
+**限流与套餐**：工具错误「这个连接每分钟最多…次」→ 退避后再试；工具错误写明套餐不含这项（例如自动规则条数到上限、套餐不含写回广告平台）→ 照原文告诉用户需要升级，不要重试。
 
 **完成的判定**：`kumi_action_status` 返回终态。轮询时的请求与返回：
 
@@ -280,6 +316,8 @@ verified: 2026-10-25@84f2feba
 
 **目的**：正确处理用户拒绝和超时。**约束**：拒绝和过期都**没有执行**；可以重新提交，但要用户明确要求。
 
+**前置**：手里有一个已提交的确认请求的 `actionId`。
+
 **做法**
 
 1. `kumi_action_status` 返回 `rejected`：文字「你拒绝了，没有执行。」用户在确认页或表单里写了理由时，Kumi 会一并记下。告诉用户没有执行，问是否要改参数重新提交。
@@ -294,6 +332,8 @@ verified: 2026-10-25@84f2feba
 
 在 Kumi 里对已经处理过或已过期的请求再点一次，返回 409「这条审批已经处理或已过期」；这不是错误，按 `kumi_action_status` 的终态告诉用户即可。
 
+**限流与套餐**：工具错误「这个连接每分钟最多…次」→ 退避后再试；工具错误写明套餐不含这项（例如自动规则条数到上限、套餐不含写回广告平台）→ 照原文告诉用户需要升级，不要重试。
+
 **完成的判定**：已把终态和原因告诉用户，且没有擅自重新提交。
 
 **要交给人的**：是否重新提交的决定。
@@ -303,6 +343,8 @@ verified: 2026-10-25@84f2feba
 ## 20. 权限不够：insufficient_scope
 
 **目的**：只读授权的连接调了写工具。**约束**：用户只能授出自己有的权限；查看者只能授只读。
+
+**前置**：客户端支持按 `WWW-Authenticate` 重新发起授权（多数客户端支持）；用户在工作空间里的角色够用。
 
 **做法**
 
@@ -322,6 +364,8 @@ verified: 2026-10-25@84f2feba
 3. 授权完成后用新令牌重发原来的调用。
 
 **分支**：用户是查看者 → 授权页只能勾只读，告诉用户需要所有者调整角色；授权后调本体动作仍被拒「执行本体动作需要编辑权限」→ 有效角色是成员，scope 之外角色也要够。
+
+**限流与套餐**：工具错误「这个连接每分钟最多…次」→ 退避后再试；工具错误写明套餐不含这项（例如自动规则条数到上限、套餐不含写回广告平台）→ 照原文告诉用户需要升级，不要重试。
 
 **完成的判定**：重发的调用不再返回 403。
 

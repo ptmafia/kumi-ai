@@ -7,7 +7,7 @@ assets: [skill]
 capabilities: [S05, X10]
 philosophy: [assets-as-context, one-gate]
 roles: [owner, editor]
-verified: 2026-10-25@84f2feba
+verified: 2026-10-25@fff2ba85
 ---
 
 技能出问题大致分三类：上传时被拒（格式、命名、大小）、上传成功但 Kumi 没在该用的时候用、用了但脚本没跑通（没执行、拿不到环境变量、输出不对）。比如运营上传了 `Weekly-Review.zip`，提示「技能 name 需为 1–64 位小写字母、数字和单个连字符」——名字里有大写；改成 `weekly-review` 后传上去了，可问「帮我写上周复盘」时 Kumi 还是没用它，原因是 `description` 只写了「周报模板」，没写用户会怎么说。这篇按报错原文逐条讲原因和改法。

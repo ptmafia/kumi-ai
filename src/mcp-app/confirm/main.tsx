@@ -10,7 +10,7 @@ import { App } from "@modelcontextprotocol/ext-apps";
 import { normalizeLocale } from "../../../shared/i18n/index.ts";
 import { setLocaleInPlace, t } from "@/lib/i18n";
 import { McpConfirmCard } from "./ConfirmCard";
-import { confirmTokenOf, confirmViewOf, decideOutcome, toolResultInfo, type CardState, type ConfirmCardView, type ToolResultInfo } from "./model";
+import { confirmTokenOf, confirmViewOf, decideOutcome, hostDisplayName, modelContextText, toolResultInfo, type CardState, type ConfirmCardView, type ToolResultInfo } from "./model";
 import "./app.css";
 
 let token: string | null = null;
@@ -45,18 +45,9 @@ async function loadView(info: ToolResultInfo): Promise<void> {
   }
 }
 
-/** 告诉模型这张卡片上发生了什么（只有状态与结果一句话） */
-async function tellModel(view: ConfirmCardView, status: string, outcome: string | null) {
-  const what =
-    status === "executed" || status === "approved"
-      ? t("用户在确认卡上允许了「{name}」。", { name: view.name })
-      : status === "rejected"
-        ? t("用户在确认卡上拒绝了「{name}」，没有执行。", { name: view.name })
-        : status === "failed"
-          ? t("用户允许了「{name}」，但执行失败了（没有重试）。", { name: view.name })
-          : t("「{name}」的确认状态：{status}。", { name: view.name, status });
-  const text = [what, outcome ? t("结果：{text}", { text: outcome }) : ""].filter(Boolean).join("\n");
-  await app.updateModelContext({ content: [{ type: "text", text }] }).catch(() => undefined);
+/** 告诉模型这张卡片上发生了什么（状态、结果一句话、理由；不含凭据） */
+async function tellModel(view: ConfirmCardView, status: string, outcome: string | null, reason = "") {
+  await app.updateModelContext({ content: [{ type: "text", text: modelContextText(view, status, outcome, reason) }] }).catch(() => undefined);
 }
 
 async function decide(d: { approved: boolean; reason: string; args?: Record<string, unknown> }): Promise<void> {
@@ -74,7 +65,7 @@ async function decide(d: { approved: boolean; reason: string; args?: Record<stri
     }
     const status = (out.status ?? (d.approved ? "approved" : "rejected")) as ConfirmCardView["status"];
     set({ kind: "ready", info, view: { ...view, status, outcome: out.message ? { status, message: out.message } : view.outcome } }, out.message);
-    await tellModel(view, status, out.message);
+    await tellModel(view, status, out.message, d.reason);
   } catch (e) {
     token = null;
     set({ kind: "noPermission", info, view, message: (e as Error).message });
@@ -108,7 +99,7 @@ function Root() {
   const focus = typeof document !== "undefined" && document.hasFocus();
   return (
     <div className="p-0.5">
-      <McpConfirmCard state={state} hasToken={!!token} message={message} autoFocusAllow={focus} onDecide={decide} onOpenKumi={() => void openKumi()} />
+      <McpConfirmCard state={state} hasToken={!!token} answerer={hostDisplayName(app.getHostVersion()?.name)} message={message} autoFocusAllow={focus} onDecide={decide} onOpenKumi={() => void openKumi()} />
     </div>
   );
 }

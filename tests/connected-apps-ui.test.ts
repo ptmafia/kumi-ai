@@ -113,3 +113,10 @@ test("怎么连接：每个客户端都有步骤，命令与配置里带上 MCP 
   assert.match(html, /aria-pressed="true"[^>]*>ChatGPT</);
   assert.doesNotMatch(html, /Cloudflare|KUMI_PUBLIC_URL|OAuth 2\.1/);
 });
+
+test("设计复核 I11：怎么连接先列网页端（Claude、ChatGPT），终端命令放后面；代码在窄屏换行、不被裁掉", () => {
+  assert.deepEqual([...CONNECT_CLIENTS], ["claude", "chatgpt", "cursor", "vscode", "claude-code", "codex"]);
+  const html = render({ load: { status: "ready", data: { mine: [], team: null, settings: { enabled: true, inlineConfirm: true } } }, client: "claude-code" });
+  assert.match(html, /<pre[^>]*whitespace-pre-wrap[^>]*>claude mcp add/);
+  assert.doesNotMatch(html, /<pre[^>]*whitespace-pre /);
+});

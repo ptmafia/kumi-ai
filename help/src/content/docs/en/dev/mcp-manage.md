@@ -92,7 +92,7 @@ Two switches under **External connection settings**:
 | Switch | When on | When off | Default | Can it be undone |
 |---|---|---|---|---|
 | **Allow external AI clients** | Members can connect external AI clients to this workspace | Every member's external connections in this workspace stop working immediately, and calls in progress fail; the workspace is grayed out on the authorization page | On | Yes: when turned back on, earlier connections are restored without reauthorizing |
-| **Approve in external clients** | In verified clients, low- and medium-risk actions can be allowed right on the approval card in the conversation; high-risk actions always need approval in Kumi | All externally submitted operations need approval in Kumi | On | Yes: turn it back on at any time |
+| **Approve in external clients** | In clients that support confirmation cards (such as ChatGPT), low- and medium-risk actions can be allowed right in the conversation; other clients show a form or a confirmation link; high-risk actions always need approval in Kumi | All externally submitted operations need approval in Kumi | On | Yes: turn it back on at any time |
 
 Before turning off **Allow external AI clients**, "Turn off external AI clients?" pops up, stating "N external connections in this workspace stop working right away, and calls in progress will fail. Turning it back on restores them without reauthorizing." The switches only apply to this workspace, and changes are recorded in the audit log as "Changed external AI client connection settings".
 

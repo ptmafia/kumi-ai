@@ -201,7 +201,9 @@ test("G9 同意页的数据带隐私政策与服务条款地址：只认 https �
   process.env.KUMI_PRIVACY_URL = "https://kumi.example.com/privacy";
   process.env.KUMI_TERMS_URL = "javascript:alert(1)";
   try {
-    assert.deepEqual((await view()).legal, { privacy: "https://kumi.example.com/privacy" });
+    const v = await view();
+    assert.deepEqual(v.legal, { privacy: "https://kumi.example.com/privacy" });
+    assert.match(v.account.email, /@/, "同意页数据带当前登录的账号（设计复核 I1）");
   } finally {
     delete process.env.KUMI_PRIVACY_URL;
     delete process.env.KUMI_TERMS_URL;

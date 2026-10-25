@@ -77,7 +77,7 @@ test("选择：标题、自报名称、回跳域名（本机）、权限三项�
   assert.match(html, /让 Kumi 助手替你做事/);
   assert.match(html, /会用你的积分；Kumi 运行里要改东西时仍会问你/);
   assert.match(html, /提交写操作/);
-  assert.match(html, /每次都要你在卡片或 Kumi 里确认后才执行/);
+  assert.match(html, /每次都要你在对话里或 Kumi 里点「允许」才执行/);
   assert.match(html, /你允许的内容会发给 Claude Code/);
   assert.match(html, /随时可以在「工作空间设置 → 已连接的外部应用」里断开/);
   // 只读必选：勾着、不能去掉
@@ -147,5 +147,25 @@ test("隐私政策与服务条款入口：部署配了地址就在页脚给两�
   assert.match(withLegal, />隐私政策</);
   assert.match(withLegal, />服务条款</);
   const none = render({ state: { status: "ready", data: data() } });
-  assert.doesNotMatch(none, /隐私政策|服务条款/);
+  assert.doesNotMatch(none, /data-consent-legal|>隐私政策<|>服务条款</);
+});
+
+test("设计复核 I1 / I2：写出当前登录的账号与「换个账号」；权限下面先一句总述「它不能自己改任何东西」；写操作的说明不承诺一定有卡片", () => {
+  const html = render({ state: { status: "ready", data: data({ account: { email: "lin@brand.com", name: "林悦" } }) }, onSwitchAccount: noop });
+  assert.match(html, /以 lin@brand\.com 登录/);
+  assert.match(html, />换个账号</);
+  assert.match(html, /data-consent-safety[^>]*>Claude Code 不能自己改任何东西：每一个改动都要你点「允许」才会执行，也都记进操作审计。</);
+  assert.match(html, /每次都要你在对话里或 Kumi 里点「允许」才执行/);
+  assert.match(html, /按它自己的隐私政策处理/);
+});
+
+test("设计复核 C4：从外部 AI 客户端过来、还没登录时，登录页写清是在连接什么，并说怎么获得账号", async () => {
+  const { AuthPage } = await import("../src/features/auth/AuthPage.tsx");
+  const html = renderToStaticMarkup(h(AuthPage, { setup: false, onDone: noop, context: "oauth" } as any));
+  assert.match(html, /登录 Kumi，继续连接外部 AI 客户端/);
+  assert.match(html, /还没有 Kumi 账号/);
+  const plain = renderToStaticMarkup(h(AuthPage, { setup: false, onDone: noop } as any));
+  assert.doesNotMatch(plain, /继续连接外部 AI 客户端/);
+  const confirm = renderToStaticMarkup(h(AuthPage, { setup: false, onDone: noop, context: "confirm" } as any));
+  assert.match(confirm, /登录 Kumi，确认外部 AI 客户端提交的操作/);
 });

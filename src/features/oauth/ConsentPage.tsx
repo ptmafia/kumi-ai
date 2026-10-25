@@ -27,6 +27,8 @@ export type ConsentData = {
   expiresAt: number;
   /** 隐私政策与服务条款（部署配了才有） */
   legal?: { privacy?: string; terms?: string };
+  /** 当前登录的账号 */
+  account?: { email: string; name: string };
 };
 
 export type ConsentState =
@@ -79,6 +81,7 @@ export function ConsentView({
   onDecide,
   onRetry,
   onSignIn,
+  onSwitchAccount,
 }: {
   state: ConsentState;
   workspaceId: string;
@@ -92,6 +95,8 @@ export function ConsentView({
   onDecide: (approve: boolean) => void;
   onRetry: () => void;
   onSignIn: () => void;
+  /** 换个账号（登出后回到这一页） */
+  onSwitchAccount?: () => void;
 }) {
   return (
     <main className="relative flex min-h-dvh justify-center bg-canvas px-5 pt-14 pb-10 sm:items-center sm:py-12">
@@ -130,7 +135,7 @@ export function ConsentView({
           />
         )}
         {state.status === "ready" && (
-          <ConsentForm data={state.data} workspaceId={workspaceId} scopes={scopes} busy={busy} error={error} closed={closed} onWorkspace={onWorkspace} onScope={onScope} onDecide={onDecide} />
+          <ConsentForm data={state.data} workspaceId={workspaceId} scopes={scopes} busy={busy} error={error} closed={closed} onWorkspace={onWorkspace} onScope={onScope} onDecide={onDecide} onSwitchAccount={onSwitchAccount} />
         )}
       </div>
     </main>
@@ -157,6 +162,7 @@ function ConsentForm({
   onWorkspace,
   onScope,
   onDecide,
+  onSwitchAccount,
 }: {
   data: ConsentData;
   workspaceId: string;
@@ -167,6 +173,7 @@ function ConsentForm({
   onWorkspace: (id: string) => void;
   onScope: (s: McpScope, on: boolean) => void;
   onDecide: (approve: boolean) => void;
+  onSwitchAccount?: () => void;
 }) {
   const c = data.client;
   const name = c.name || c.redirectHost || t("未命名的应用");
@@ -202,6 +209,17 @@ function ConsentForm({
         </div>
       </section>
 
+      {data.account?.email && (
+        <p className="m-0 flex flex-wrap items-baseline gap-x-2 text-caption text-ink-3" data-consent-account>
+          <span className="break-all">{t("以 {account} 登录", { account: data.account.email })}</span>
+          {onSwitchAccount && (
+            <button type="button" onClick={onSwitchAccount} disabled={!!busy} className="cursor-pointer text-accent-ink underline-offset-2 hover:underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-ink disabled:opacity-50">
+              {t("换个账号")}
+            </button>
+          )}
+        </p>
+      )}
+
       <div className="flex flex-col gap-1.5">
         <label htmlFor="consent-workspace" className="text-ui font-medium text-ink">
           {t("oauth::工作空间")}
@@ -221,7 +239,11 @@ function ConsentForm({
       </div>
 
       <fieldset className="m-0 flex flex-col gap-3 border-0 p-0" disabled={!!busy}>
-        <legend className="mb-2 p-0 text-ui font-medium text-ink">{t("权限")}</legend>
+        <legend className="mb-1 p-0 text-ui font-medium text-ink">{t("权限")}</legend>
+        {/* 全勾也安全的一句总述（设计复核 I2）：用正文色，不埋在灰字里 */}
+        <p className="m-0 mb-1 text-ui break-words text-ink" data-consent-safety>
+          {t("{client} 不能自己改任何东西：每一个改动都要你点「允许」才会执行，也都记进操作审计。", { client: name })}
+        </p>
         {MCP_SCOPES.map((s) => {
           const locked = s === "kumi:read";
           const viewerLocked = !locked && ws?.role === "viewer";
@@ -243,7 +265,7 @@ function ConsentForm({
         })}
       </fieldset>
 
-      <p className="m-0 rounded-md bg-surface-2 px-3 py-2 text-caption break-words text-ink-2">{t("你允许的内容会发给 {client}，由它和它使用的模型处理。", { client: name })}</p>
+      <p className="m-0 rounded-md bg-surface-2 px-3 py-2 text-caption break-words text-ink-2">{t("你允许的内容会发给 {client}，按它自己的隐私政策处理。", { client: name })}</p>
 
       {error && (
         <Alert variant="destructive" data-consent-error>
@@ -367,6 +389,7 @@ export function ConsentPage({ req }: { req: string }) {
       onDecide={(a) => void onDecide(a)}
       onRetry={() => void load()}
       onSignIn={() => window.location.reload()}
+      onSwitchAccount={() => void post("/auth/logout", {}).finally(() => window.location.reload())}
     />
   );
 }

@@ -52,8 +52,8 @@
       },
       "description": {
         "zh": "建自动化、改预算这类事，每次都要你在卡片或 Kumi 里确认后才执行。",
-        "en": "Things like creating automations or changing budgets only run after you approve each one on a card or in Kumi.",
-        "ja": "オートメーションの作成や予算の変更などは、カードまたは Kumi で毎回承認してから実行されます。"
+        "en": "建自动化、改预算这类事，每次都要你在卡片或 Kumi 里确认后才执行。",
+        "ja": "建自动化、改预算这类事，每次都要你在卡片或 Kumi 里确认后才执行。"
       }
     }
   ],
@@ -699,7 +699,7 @@
       "confirmation": "none",
       "annotations": {
         "readOnlyHint": false,
-        "destructiveHint": false,
+        "destructiveHint": true,
         "idempotentHint": false,
         "openWorldHint": true
       },
@@ -755,9 +755,9 @@
       "rateGroup": "requests",
       "confirmation": "none",
       "annotations": {
-        "readOnlyHint": true,
-        "destructiveHint": false,
-        "openWorldHint": false,
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "openWorldHint": true,
         "idempotentHint": true
       },
       "inputSchema": {

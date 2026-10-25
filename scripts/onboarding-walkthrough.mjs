@@ -373,6 +373,7 @@ try {
   const tryNote = q.locator('[data-onboarding-step="try"][data-onboarding-active]');
   await tryNote.waitFor({ timeout: 15000 });
   const rules = await q.locator('[data-onboarding-step="rules"]').innerText();
+  await until(async () => (await q.locator('[data-promoted="nav:ontology"]').count()) === 1, "侧栏刷新出「本体」", 8000);
   check((await q.locator('[data-promoted="nav:ontology"]').count()) === 1, "B2 只改我的：自己的侧栏多了「本体」");
   check(/平台口径/.test(rules) && /看完整口径/.test(rules), "B2 团队口径（最多 3 条）+「看完整口径」");
   check((await tryNote.locator("[data-onboarding-controls] button").count()) === 4, "B3 试一个：三个问题 +「以后再说」");

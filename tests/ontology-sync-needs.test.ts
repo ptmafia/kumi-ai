@@ -79,3 +79,13 @@ test("来源类型标成 stored：要先同步这个类型", () => {
   assert.deepEqual(metricAvailability(d, scope).net_sales, { live: false, reason: STORAGE_REASON });
   assert.deepEqual(syncNeedTypes(d, scope, "net_sales"), ["order"]);
 });
+
+test("带归因、但订单上没有活动参数（或花费对不到广告活动）：同步也算不了，写明原因，不叫人去同步", async () => {
+  const { ATTRIBUTION_REASON } = await import("../server/ontology/publish.ts");
+  const d = def();
+  const o = d.types.find((t) => t.name === "order")!;
+  o.properties = o.properties.filter((p) => p.name !== "utm_campaign");
+  const a = metricAvailability(d, scope);
+  assert.equal(a.roas.reason, ATTRIBUTION_REASON);
+  assert.equal(metricAvailability(def(), scope).roas.reason, STORAGE_REASON, "有活动参数、花费能对到广告活动：要先同步");
+});

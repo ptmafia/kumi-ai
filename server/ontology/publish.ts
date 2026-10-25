@@ -80,6 +80,8 @@ export function onPublished(fn: PublishedHook): void {
  * 用户在对话里确认同步后就能算（S 按需同步，server/ontology/sync.ts）
  */
 export const STORAGE_REASON = msg("要先把数据同步到 Kumi 才能算");
+/** 带归因的比率，但订单上没有活动参数属性、或花费对不到广告活动（没有外键关系）：同步也算不了 */
+export const ATTRIBUTION_REASON = msg("找不到把订单归到广告活动的办法（订单上要有活动参数，花费要能对到广告活动）");
 /**
  * 分子、分母（或 derived 引用的指标）落在不同的类型上：暂时不能跨类型算（真实模型走查 10 严重 3：「按会员人数」写成「积分流水」÷「会员」，
  * 显示「需要先同意存储数据（P1 提供）」——露内部代号，用户也已经同意过个人信息）。按人数算要在同一类型上去重计数。
@@ -169,9 +171,24 @@ export function metricAvailability(def: OntologyDef, scope: NameScope): Record<s
     if (!r) return undefined;
     return (r.layer === scope.layer ? def : scope.core)?.measures.find((m) => m.name === r.name);
   };
+  // 归因要接得上（同 server/ontology/metrics.ts attributionRuntime）：分子类型上有活动参数属性，分母类型有外键关系连到广告活动
+  const allTypes = [...def.types, ...(scope.core?.types ?? [])];
+  const allLinks = [...def.links, ...(scope.core?.links ?? [])];
+  const typeNamed = (n: string) => allTypes.find((t) => t.name === n || t.name.split(".").pop() === n.split(".").pop());
+  const attributionWired = (m: MetricDef): boolean => {
+    const num = m.numerator ? measureOf(m.numerator) : undefined;
+    const den = m.denominator ? measureOf(m.denominator) : undefined;
+    const O = num ? typeNamed(num.on) : undefined;
+    const S = den ? typeNamed(den.on) : undefined;
+    if (m.type !== "ratio" || !O || !S || O.name === S.name) return false;
+    const cfg = m.attribution as { property?: string; to?: string };
+    const property = cfg.property || "utm_campaign";
+    if (!O.properties.some((p) => p.name === property && !p.retired)) return false;
+    return allLinks.some((l) => typeNamed(l.from)?.name === S.name && l.basis === "foreign_key" && !!l.foreignKey && (!cfg.to || typeNamed(l.to)?.name === typeNamed(cfg.to)?.name));
+  };
   const of = (m: MetricDef, seen: Set<string>): { live: boolean; reason?: string } => {
     if (out[m.name]) return out[m.name];
-    if (m.attribution) return { live: false, reason: STORAGE_REASON };
+    if (m.attribution) return { live: false, reason: attributionWired(m) ? STORAGE_REASON : ATTRIBUTION_REASON };
     if (m.type === "derived") {
       for (const dep of referencedMetrics(m.expr ?? "", { ...def, metrics: [...own, ...coreMetrics] })) {
         if (seen.has(dep)) continue;

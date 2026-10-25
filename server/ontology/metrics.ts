@@ -26,7 +26,7 @@ import { costLimitedSource, fetchLive, keysOfOids, liveEngineMaxRows, liveSlowTi
 import { followIds, foreignKeyValues, objectsByIds, peerRecords, LIVE_LOOKUP_MAX, LIVE_STEP_MAX } from "./traverse.ts";
 import { linkedIds } from "./links.ts";
 import { keyOf, objectId } from "../../shared/ontology/ids.ts";
-import { CROSS_TYPE_REASON, MISSING_MEASURE_REASON, STORAGE_REASON, UNMAPPED_REASON } from "./publish.ts";
+import { ATTRIBUTION_REASON, CROSS_TYPE_REASON, MISSING_MEASURE_REASON, STORAGE_REASON, UNMAPPED_REASON } from "./publish.ts";
 import { measureOf, type OntologyRuntime, type RuntimeLink, type RuntimeMeasure, type RuntimeMetric, type RuntimeType } from "./runtime.ts";
 import { LONG_PERIOD_DAYS, type SyncStatus } from "../../shared/ontology/sync.ts";
 import { platformLabel } from "../../shared/ontology/labels.ts";
@@ -229,6 +229,7 @@ const UNAVAILABLE: Record<string, string> = {
   [CROSS_TYPE_REASON]: msg("「{metric}」暂不可算：分子和分母在不同的业务对象上，而且两者之间没有直接的关系，对不齐"),
   [MISSING_MEASURE_REASON]: msg("「{metric}」暂不可算：引用的度量不存在"),
   [UNMAPPED_REASON]: msg("「{metric}」暂不可算：有来源没有映射需要的属性"),
+  [ATTRIBUTION_REASON]: msg("「{metric}」暂不可算：找不到把订单归到广告活动的办法（订单上要有活动参数，花费要能对到广告活动）"),
 };
 
 function unavailable(rt: OntologyRuntime, m: RuntimeMetric, reason: string, extra?: { message?: string; details?: Record<string, unknown> }): never {
@@ -329,7 +330,6 @@ export function metricSourceTypes(rt: OntologyRuntime, m: RuntimeMetric): string
   return [...new Set(baseMeasures(rt, m).filter((x): x is RuntimeMeasure => !!x).map((x) => x.onType))].filter((n) => rt.types.get(n)?.origin === "source");
 }
 
-const NO_ATTRIBUTION = msg("「{metric}」暂不可算：找不到把订单归到广告活动的办法（订单上要有活动参数，花费要能对到广告活动）");
 
 const SYNC_PENDING = msg("「{metric}」要用的数据正在同步，第一段还没好，稍后就能算");
 
@@ -1670,7 +1670,7 @@ async function computeAny(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric, a
   if (m.def.attribution) {
     // 带归因的指标只按归因算；归因的运行时没装上（定义对不上、或派生指标里引用了它）就不算，不悄悄算成不归因的数
     const rt2 = attributionSpecs.has(rt) && rt.metrics.get(m.name) === m ? rt : attributionRuntime(rt, m);
-    if (!rt2) unavailable(rt, m, NO_ATTRIBUTION);
+    if (!rt2) unavailable(rt, m, ATTRIBUTION_REASON);
     return computeAttributed(ctx, rt2, m, a);
   }
   if (m.def.type === "ratio" && crossRatio(rt, m)) return computeCross(ctx, rt, m, a);
@@ -1840,7 +1840,7 @@ export async function computeMetric(ctx: Context, rt: OntologyRuntime, input: Me
   // 带归因：这次计算用加了「订单 → 广告活动」关系的运行时（attributionRuntime）
   if (m.def.attribution) {
     const rt2 = attributionRuntime(rt, m);
-    if (!rt2) unavailable(rt, m, NO_ATTRIBUTION, { message: NO_ATTRIBUTION });
+    if (!rt2) unavailable(rt, m, ATTRIBUTION_REASON);
     rt = rt2;
   }
   const def = m.def;

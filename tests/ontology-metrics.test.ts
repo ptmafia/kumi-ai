@@ -172,12 +172,12 @@ test("混合币种：Google 账户是 JPY → 按币种分行、不出跨币种�
   }
 });
 
-test("自有口径 roas 暂不可算（要先同步到 Kumi），附原因与平台口径对照；跨类型的 derived 也暂不可算", async () => {
+test("自有口径 roas 暂不可算（订单上没有活动参数，同步也归不了因），附原因与平台口径对照；跨类型的 derived 要先同步", async () => {
   await assert.rejects(computeMetric(ctx, rt, { metric: "roas", period: NOV }), (e: any) => {
     assert.equal(e.status, 400);
     assert.equal(e.code, "metric_unavailable");
-    assert.equal(e.message, "「ROAS」暂不可算：要先把数据同步到 Kumi 才能算");
-    assert.equal(e.details.reason, "要先把数据同步到 Kumi 才能算");
+    assert.equal(e.message, "「ROAS」暂不可算：找不到把订单归到广告活动的办法（订单上要有活动参数，花费要能对到广告活动）");
+    assert.equal(e.details.reason, "找不到把订单归到广告活动的办法（订单上要有活动参数，花费要能对到广告活动）");
     assert.deepEqual(e.details.counterpart, { name: "platform_roas", title: "ROAS（平台口径）", available: true });
     return true;
   });

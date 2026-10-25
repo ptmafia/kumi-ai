@@ -140,5 +140,6 @@ const dict: Record<string, string> = {
   " · 预计还要{time}": " · {time} to go",
   "{types}回填中 · 已回填 {done} / {total} 天{eta}": "Backfilling {types} · {done} / {total} days done{eta}",
   "{reason}。补好后会自动接着同步": "{reason}. Sync resumes on its own once that is fixed",
+  "找不到把订单归到广告活动的办法（订单上要有活动参数，花费要能对到广告活动）": "there is no way to attribute orders to campaigns (orders need campaign parameters, and spend must map to campaigns)",
 };
 export default dict;

@@ -193,3 +193,25 @@ test("回填完接着回答的那条消息：不画成用户气泡，画成居�
   assert.match(html, /data-sync-done/);
   assert.doesNotMatch(html, /按完整数据接着回答：「/, "给模型的话不显示");
 });
+
+test("要先同步的那一步：后面出了同步确认卡时写中性的「要先同步数据」，不写「没成功，换了做法」、不算失败", async () => {
+  const { failureOutcomes } = await import("../src/features/conversation/workLayout.ts");
+  const steps = [
+    { id: "m", toolName: "compute_metric", name: "算 MER", status: "error", children: [] },
+    { id: "s", toolName: "sync_data", name: "同步数据到 Kumi", status: "awaiting", children: [] },
+  ] as any[];
+  assert.equal(failureOutcomes(steps, true).get("m"), "needs_sync");
+  assert.equal(failureOutcomes(steps, false).get("m"), "needs_sync");
+  // 后面没有同步确认卡的照旧
+  assert.equal(failureOutcomes([steps[0]], false).get("m"), "final");
+  const { OUTCOME_LABEL } = await import("../src/features/conversation/WorkCard.tsx");
+  assert.equal(OUTCOME_LABEL.needs_sync(), "要先同步数据");
+});
+
+test("对话里的回填进度：几类合成一句、整体预计取最慢的一类、用时写「已用」、数字格式和抽屉一致", async () => {
+  const { progressText } = await import("../src/features/conversation/toolProgress.ts");
+  const p = { since: 0, at: 0, items: [{ platform: "订单", kind: "sync", done: 0, total: 366 }, { platform: "每日广告花费", kind: "sync", done: 80, total: 366, seconds: 60 }] } as any;
+  assert.equal(progressText(p, 1000), "正在同步订单、每日广告花费 · 已回填 40 / 366 天 · 预计还要约 1 分钟 · 已用 1 秒");
+  const one = { since: 0, at: 0, items: [{ platform: "订单", kind: "sync", done: 80, total: 366 }] } as any;
+  assert.equal(progressText(one, 61_000), "正在同步订单 · 已回填 80 / 366 天 · 已用 1 分 01 秒");
+});

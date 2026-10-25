@@ -26,7 +26,6 @@ const dict: Record<string, string> = {
   "同步数据到 Kumi": "データを Kumi に同期",
   "正在同步 {platform}：已回填 {done}/{total} 天，预计还要约 {minutes} 分钟": "{platform} を同期中：{done}/{total} 日分を取り込み済み、残り約 {minutes} 分",
   "正在同步 {platform}：已回填 {done}/{total} 天": "{platform} を同期中：{done}/{total} 日分を取り込み済み",
-  "正在同步 {platform}": "{platform} を同期中",
   "{reason}。告诉用户{types}正在同步、第一段还没好，过一两分钟再问；不要再调 sync_data，也不要用别的数字冒充它": "{reason}。{types} を同期中で最初の分がまだ揃っていないので、1〜2 分後にもう一度聞くようユーザーに伝えてください。sync_data を再度呼ばず、別の数字で代用しないでください",
   "{reason}（要同步：{types}）。现在可以改用「{title}」（{name}）算，并在回答里写明那是另一个口径；同时用一句话告诉用户这个口径要先把这些数据同步到 Kumi，用户要的话{call}": "{reason}（同期が必要：{types}）。いまは「{title}」（{name}）で代わりに計算し、別の基準であることを回答に書いてください。あわせて、この基準には先にこれらのデータを Kumi に同期する必要があることを一文で伝え、ユーザーが望めば{call}",
   "{reason}（要同步：{types}）。不要用别的数字冒充它：{call}；同时用一句话告诉用户为什么要先同步": "{reason}（同期が必要：{types}）。別の数字で代用しないでください：{call}。あわせて、先に同期が必要な理由を一文でユーザーに伝えてください",
@@ -127,5 +126,9 @@ const dict: Record<string, string> = {
   "sync::暂停": "一時停止",
   "「{title}」已同步完，Kumi 已在原来的对话里接着回答": "「{title}」の同期が完了し、Kumi が元の会話で続きを回答しました",
   "{types}已同步完 · Kumi 按完整数据接着回答": "{types} の同期が完了 · Kumi が完全なデータで続きを回答します",
+  "要先同步数据": "先にデータの同期が必要",
+  " · 预计还要约 {minutes} 分钟": " · 残り約 {minutes} 分",
+  "正在同步{types} · 已回填 {done} / {total} 天{eta} · 已用 {elapsed}": "{types} を同期中 · {done} / {total} 日分を取り込み済み{eta} · 経過 {elapsed}",
+  "正在同步{types}": "{types} を同期中",
 };
 export default dict;

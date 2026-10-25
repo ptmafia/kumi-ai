@@ -134,13 +134,14 @@ const OutcomeContext = createContext<ReadonlyMap<string, FailureOutcome>>(new Ma
 /** 中途失败的那一步右侧写什么（中性小字）；最终没做成的写「没成功」（错误色） */
 /** 一步右侧的结局：失败后来怎样了，加上「没有执行」的两种——人拒绝了、确认过期了（中性小字，不算失败） */
 type ShownOutcome = FailureOutcome | "declined" | "expired";
-const OUTCOME_TEXT: Record<ShownOutcome, () => string> = {
+export const OUTCOME_LABEL: Record<ShownOutcome, () => string> = {
   declined: () => t("你拒绝了"),
   expired: () => t("确认过期，没有执行"),
   retried: () => t("没成功，已重试"),
   worked_around: () => t("没成功，换了做法"),
   pending: () => t("没成功，正在处理"),
   final: () => t("没成功"),
+  needs_sync: () => t("要先同步数据"),
 };
 
 /** 一步右侧的那一格：等你确认（警示色）、最终没做成（错误色）、中途失败（中性小字）、进行中、没做完，其余是用时 */
@@ -149,12 +150,12 @@ function StatusText({ status, current, outcome, durationMs, total, queued }: { s
   const base = "shrink-0 self-start whitespace-nowrap pt-px font-sans text-caption tabular-nums";
   if (queued && status === "running") return <span className={cn(base, "text-ink-4")} data-step-queued>{t("排队中")}</span>;
   if (status === "awaiting") return <span className={cn(base, "text-warn-fg")}>{waitingFor ? t("等待 {name} 确认", { name: waitingFor }) : t("等待你确认")}</span>;
-  if (status === "error") return <span className={cn(base, "text-err-fg")} data-step-outcome="final">{OUTCOME_TEXT.final()}</span>;
+  if (status === "error") return <span className={cn(base, "text-err-fg")} data-step-outcome="final">{OUTCOME_LABEL.final()}</span>;
   if (current || status === "running") return <span className={cn(base, "text-ink-4")}>{t("进行中")}</span>;
   if (outcome && outcome !== "final")
     return (
       <span className={cn(base, "text-ink-4")} data-step-outcome={outcome}>
-        {OUTCOME_TEXT[outcome]()}
+        {OUTCOME_LABEL[outcome]()}
       </span>
     );
   if (status === "stopped") return <span className={cn(base, "text-ink-4")}>{t("未完成")}</span>;

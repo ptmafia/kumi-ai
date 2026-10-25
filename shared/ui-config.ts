@@ -248,8 +248,8 @@ export const ignoredSignature = (ignored: { op: string; area: UiArea; item: stri
 
 // ---------------------------------------------------------------- 版本说明与给界面的状态
 
-/** 一版是怎么来的：change 在会话里说的 / edit 在资产页表单里改的 / undo 撤回 / revert 回退到某一版 / reset 恢复团队默认 / use 用了同事分享的界面 */
-export type UiNoteAction = "change" | "edit" | "undo" | "revert" | "reset" | "use";
+/** 一版是怎么来的：change 在会话里说的 / edit 在资产页表单里改的 / undo 撤回 / revert 回退到某一版 / reset 恢复团队默认 / use 用了同事分享的界面 / hatch 上手时按角色孵化（shared/hatch.ts） */
+export type UiNoteAction = "change" | "edit" | "undo" | "revert" | "reset" | "use" | "hatch";
 /** 每一版的改动说明（存在版本数据里；界面按语言写成一句话，见 src/features/ui-config/model.ts noteText） */
 export type UiChangeNote = {
   action: UiNoteAction;
@@ -259,6 +259,8 @@ export type UiChangeNote = {
   labels?: Record<string, string>;
   /** revert：回退到第几版 */
   version?: number;
+  /** hatch：按哪个角色孵化 */
+  role?: import("./onboarding.ts").WorkRole;
   /** use：用了谁的界面 */
   from?: string;
   /** 在会话里改的：哪个会话 */

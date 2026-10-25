@@ -164,3 +164,8 @@ test("前后对比：新增绿、移动蓝、去掉红；没变的 same", () => 
   assert.equal(d.today.before.find((r) => r.id === "anomaly")?.mark, "removed");
   assert.equal(d.today.changed, true);
 });
+
+test("版本说明：孵化写成「按「广告投放」孵化」", async () => {
+  const { noteText } = await import("../src/features/ui-config/model.ts");
+  assert.match(noteText({ action: "hatch", changes: [], role: "ads" }), /按「广告投放」孵化/);
+});

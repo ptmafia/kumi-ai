@@ -9,6 +9,7 @@ import { locale, t } from "@/lib/i18n";
 import type { PreviewView } from "../../../shared/cards/types";
 import type { Bootstrap } from "../../../shared/types";
 import { TODAY_KIND_LABEL, type TodayKind } from "../../../shared/today.ts";
+import { WORK_ROLE_LABEL } from "../../../shared/onboarding.ts";
 import { diffUiConfig, isTodaySection, type UiArea, type UiChangeNote, type UiConfigCardData, type UiSidebarEntry } from "../../../shared/ui-config.ts";
 
 /** 一项的名字：入口用「工作空间」菜单里的名字，应用用名字（没有时「应用」），首页板块用「今天」设置里的类名 */
@@ -42,7 +43,9 @@ export function noteText(note: UiChangeNote | null, labels: Record<string, strin
           ? t("ui::恢复团队默认")
           : note.action === "use"
             ? t("ui::用了 {name} 的界面", { name: note.from || t("ui::同事") })
-            : "";
+            : note.action === "hatch"
+              ? t("ui::按「{role}」孵化", { role: note.role ? t(WORK_ROLE_LABEL[note.role]) : "" })
+              : "";
   if (!head) return what || t("ui::没有变化");
   return what ? t("ui::{head}：{what}", { head, what }) : head;
 }

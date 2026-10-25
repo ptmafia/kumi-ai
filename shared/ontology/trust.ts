@@ -74,6 +74,8 @@ export type MetricTrustDetails = {
   featured?: TrustFeatured;
   sample?: TrustSample;
   basis?: TrustBasis;
+  /** 认证（T 可信与可控）：谁、何时认证为团队口径；by 是显示名，null = 系统 / 已离开的成员（left） */
+  certified?: { by: string | null; left?: true; at: number };
 };
 export type ResolveTrustDetails = { kind: "resolve_trust"; v: 1; featured: TrustFeatured };
 

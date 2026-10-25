@@ -258,6 +258,8 @@ export type CardSourceMetric = {
   platforms: string[];
   /** 算的时候公共本体还是没确认的默认口径（先答后建）：出处写「默认口径」；确认后界面不再写 */
   defaultBasis?: true;
+  /** 认证（T 可信与可控）：谁、何时认证为团队口径（compute_metric 只给界面的 details）；by 是显示名，null = 系统 / 已离开的成员 */
+  certified?: { by: string | null; left?: true; at: number };
   /** 口径一句话 */
   summary?: string;
   /** 实时查询有上限，数据不全 */

@@ -53,6 +53,24 @@ export function identifiersIn(src: string): string[] {
   return noStrings.match(/[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*/g) ?? [];
 }
 
+/**
+ * 发布时给指标记认证（T 可信与可控）：口径新增或变了（签名不同）的，人发布（human）记 { by, at }，否则不记；
+ * 口径没变的沿用上一个已发布版本的认证（上一版没有就没有）。草稿里带的 certified 一律不信。返回新的定义（不改入参）。
+ */
+export function certifyMetrics(prev: OntologyDef | null, next: OntologyDef, o: { by: string; at: number; human: boolean }): OntologyDef {
+  return {
+    ...next,
+    metrics: next.metrics.map((m) => {
+      if (isMetricReuse(m)) return m;
+      const { certified: _drop, ...rest } = m;
+      const before = prev?.metrics.find((x) => !isMetricReuse(x) && x.name === m.name) as MetricDef | undefined;
+      const same = !!before && !!prev && metricSignature(prev, m.name) === metricSignature(next, m.name);
+      const certified = same ? before!.certified : o.human ? { by: o.by, at: o.at } : undefined;
+      return certified ? { ...rest, certified } : rest;
+    }),
+  };
+}
+
 /** 下一个已发布版本里每个指标的 version：新指标 1；口径没变沿用；变了 +1 */
 export function bumpMetricVersions(prev: OntologyDef | null, next: OntologyDef): Record<string, number> {
   const out: Record<string, number> = {};

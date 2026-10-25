@@ -25,6 +25,7 @@ import { normalizeText } from "../../shared/ontology/normalize-text.ts";
 import { inLocale, ownerSentences, say, segmentSentence } from "../../shared/ontology/readable.ts";
 import { catalogOf } from "./catalog.ts";
 import { metricTrustOf, newMetricTrace, periodApplies, resolveTrustOf, type MetricResultTrace } from "./trust.ts";
+import { certificationOf, certificationView } from "./certification.ts";
 import type { ResolveTrustDetails } from "../../shared/ontology/trust.ts";
 import { computeMetric, contextFilters, declaredDimension, dimensionHow, dimensionTitle, findMetric, isUnnamedTitle, meaningfulSample, metricCostLimited, rankOptions, rankRows, resolveDimension, type MetricResult, type MetricRow, type MetricTotal, type RankTies, type SampleRule } from "./metrics.ts";
 import { findSegment, segmentMembers } from "./segments.ts";
@@ -1770,6 +1771,9 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
           const said = trust ? await heardPeriod(toolContext, params.periodQuote) : null;
           if (trust && said) trust.period.quote = said;
           if (trust && clippedFrom) trust.period.clippedFrom = clippedFrom;
+          // 认证（T 可信与可控）：谁、何时认证为团队口径——只给界面（来源行的标记、「怎么算的」的「认证」一行）
+          const cert = trust ? certificationOf(r, out!.metric.name) : null;
+          if (trust && cert) trust.certified = await certificationView(asUser(toolContext.ctx), cert);
         } catch (e) {
           console.warn("[ontology] 怎么算的说明没写出来：" + (e instanceof Error ? e.message : String(e)));
         }

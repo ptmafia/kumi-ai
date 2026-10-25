@@ -34,7 +34,7 @@ import { assignSlots } from "../../shared/ontology/slots.ts";
 import { emptyDef, isMetricReuse, type ChangeClass, type ChangeOp, type Layer, type MeasureDef, type MetricDef, type ObjectTypeDef, type OntologyDef } from "../../shared/ontology/types.ts";
 import { validateDef, type ExprCheck } from "../../shared/ontology/validate.ts";
 import { shapeIssues } from "../../shared/ontology/structure-check.ts";
-import { bumpMetricVersions, definitionHash, referencedMetrics } from "../../shared/ontology/version.ts";
+import { bumpMetricVersions, certifyMetrics, definitionHash, referencedMetrics } from "../../shared/ontology/version.ts";
 import { consentCoverage } from "./consents.ts";
 import { publishedReviews, versionReviews } from "./review-log.ts";
 import type { VersionReview } from "../../shared/ontology/review-log.ts";
@@ -522,10 +522,13 @@ async function publishLocked(ctx: Context, id: string, o: { expectedDraftHash?: 
   if (o.kind === "default" && (l.layer !== "core" || (l.published && data.settings?.defaultBasis?.state !== "default")))
     fail(409, "公共本体已经有人确认或发布过，不能再按默认口径自动发布", undefined, { code: "default_not_allowed" });
   if (o.kind === "publish" && l.published && data.draftHash === data.publishedHash) fail(400, "已经是最新版本：草稿和已发布的一样，没有要发布的改动（基准问题、导入的数据保存后就生效，不用发布）", undefined, { code: "nothing_to_publish" });
-  const { check, next } = await runChecks(ctx, l, o.kind);
+  const { check, next: checked } = await runChecks(ctx, l, o.kind);
   if (!check.ok) fail(409, "还不能发布：有 {n} 个问题要先解决", { n: check.problems.length }, { code: "publish_blocked", details: { problems: check.problems, warnings: check.warnings } });
   const v = check.v;
   const t = now();
+  // 认证（T 可信与可控）：人发布 / 回滚时口径新增或变了的指标记发布人；默认本体、自动应用不记；没变的沿用上一版
+  const human = (o.kind === "publish" || o.kind === "rollback") && !!ctx.userId && !ctx.system;
+  const next = certifyMetrics(l.published, checked, { by: ctx.userId || "system", at: t, human });
   const hash = definitionHash(next);
   const { profiles: _p, reviewed, ...publishedDef } = next;
   const metricVersions = Object.fromEntries(Object.entries(check.plan.metricVersions).map(([k, x]) => [k, x.to]));

@@ -16,10 +16,10 @@ const CONTACT_COL = /手机|电话|聯絡|联系方式|phone|mobile|tel\b|cell|�
 // i18n-ignore：按列名认个人信息（快路：命中即确定要全打码；没命中交给决策服务 pii_columns，没答的列逐格按格式打码）
 const PERSONAL_COL = /身份证|证件|護照|护照|passport|id ?card|national id|住址|地址|address|住所|银行卡|卡号|bank|card ?no|生日|出生|birth/i;
 
-const MOBILE = /(?<![\d*])(1[3-9]\d)\d{4}(\d{4})(?!\d)/g;
+const MOBILE = /(?<![A-Za-z0-9_*])(1[3-9]\d)\d{4}(\d{4})(?![A-Za-z0-9_])/g;
 const INTL = /(?<![\w*])\+\d{1,3}[\s-]?\d{2,4}[\s-]?\d{3,4}[\s-]?(\d{4})(?!\d)/g;
 const EMAIL = /([A-Za-z0-9])[A-Za-z0-9._%+-]*@([A-Za-z0-9.-]+\.[A-Za-z]{2,})/g;
-const ID18 = /(?<![\d*])\d{6}(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{3}[\dXx](?![\d])/g;
+const ID18 = /(?<![A-Za-z0-9_*])\d{6}(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{3}[\dXx](?![A-Za-z0-9_])/g;
 
 /** 一段文字里的手机号、国际电话、邮箱、身份证号打码（另有写法明确、校验位对得上的 CPF 与주민등록번호，shared/pii-formats.ts） */
 export function maskPersonalText(s: string): string {

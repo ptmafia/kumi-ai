@@ -61,7 +61,7 @@ test("首页「今天」的「等你处理的事」「连接需要重新授权�
     assert.throws(() => parseUiPatch({ ops: [{ op: "remove", area: "today", item: k }] }), /人必须看到的卡点/);
     assert.throws(() => parseUiConfig(cfg([], [...TODAY_KINDS].filter((x) => x !== k))), /人必须看到的卡点/);
   }
-  const moved = applyUiChanges(productDefaultUiConfig(), [{ op: "move", area: "today", item: "connection", position: 6 }]);
+  const moved = applyUiChanges(productDefaultUiConfig(), [{ op: "move", area: "today", item: "connection", position: 7 }]);
   assert.equal(moved.today.sections.at(-1), "connection");
 });
 
@@ -73,7 +73,7 @@ test("改动：加到第几个、移动、去掉；首页可以去掉板块和�
     { op: "remove", area: "today", item: "stock" },
   ]);
   assert.deepEqual(ids(a), ["nav:ontology", "nav:automations"]);
-  assert.deepEqual(a.today.sections, ["pending", "connection", "rule", "goal", "anomaly"]);
+  assert.deepEqual(a.today.sections, ["pending", "connection", "site", "rule", "goal", "anomaly"]);
   assert.throws(() => applyUiChanges(a, [{ op: "remove", area: "sidebar", item: "nav:assets" }]), /现在不在侧栏里/);
   assert.throws(() => applyUiChanges(a, [{ op: "move", area: "today", item: "stock", position: 1 }]), /要先加上/);
   const full = cfg(["nav:ontology", "nav:assets", "nav:automations", "nav:connections", "app:res:a1", "app:res:a2"]);

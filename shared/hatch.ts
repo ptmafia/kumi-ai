@@ -14,8 +14,11 @@ import type { OnboardingStep, WorkRole } from "./onboarding.ts";
 import type { StandardPlatform } from "./ontology/standard-actions.ts";
 
 const nav = (...keys: UiNavKey[]) => keys.map((key) => ({ kind: "nav" as const, key }));
-/** 「今天」只放上手里点得亮的板块（等你处理当场就是真的；指标异常、规则提醒、连接授权随后面的步骤亮起）；主推库存、目标进度点不亮，不放 */
-const TODAY: TodayKind[] = ["pending", "anomaly", "rule", "connection"];
+/**
+ * 「今天」只放上手里点得亮的板块（等你处理当场就是真的；指标异常、规则提醒、连接授权随后面的步骤亮起）；主推库存、目标进度点不亮，不放。
+ * 广告落地页（site）接好广告平台和 Ptengine 就有，放在指标异常前面（钱正在白花）
+ */
+const TODAY: TodayKind[] = ["pending", "site", "anomaly", "rule", "connection"];
 
 /** 按角色长出的界面（内置模板，不靠模型现编；过 parseUiConfig 校验） */
 export const ROLE_TEMPLATES: Record<WorkRole, UiConfig> = {

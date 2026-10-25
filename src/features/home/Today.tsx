@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertCircle, ChevronDown, CircleCheck, CircleDashed, Inbox, Package, PlugZap, Settings2, Target, TrendingDown, TrendingUp, WifiOff, X, Zap } from "lucide-react";
+import { AlertCircle, ChevronDown, CircleCheck, CircleDashed, Inbox, MousePointerClick, Package, PlugZap, Settings2, Target, TrendingDown, TrendingUp, WifiOff, X, Zap } from "lucide-react";
 import { toast } from "sonner";
 import { api, post } from "@/api";
 import { go } from "@/app/useRoute";
@@ -25,6 +25,7 @@ function iconOf(item: TodayItem) {
   if (d.kind === "anomaly") return d.change < 0 ? TrendingDown : TrendingUp;
   if (d.kind === "goal") return d.status === "met" ? CircleCheck : Target;
   if (d.kind === "stock") return Package;
+  if (d.kind === "site") return MousePointerClick;
   if (d.kind === "rule") return Zap;
   if (d.kind === "pending") return Inbox;
   if (d.kind === "connection") return PlugZap;

@@ -53,10 +53,10 @@ export const WORK_ROLE_MEMORY: Record<WorkRole, string> = {
 export const rolesFor = (track: OnboardingTrack): WorkRole[] => (track === "owner" ? [...WORK_ROLES] : ["ads", "ecommerce", "content"]);
 
 /** 「今天」按角色优先的板块（shared/today.ts pickToday 的 prefer） */
-export const ROLE_TODAY_KINDS: Record<WorkRole, readonly ("connection" | "stock" | "rule" | "pending" | "goal" | "anomaly")[]> = {
-  ads: ["anomaly", "rule"],
+export const ROLE_TODAY_KINDS: Record<WorkRole, readonly ("connection" | "stock" | "site" | "rule" | "pending" | "goal" | "anomaly")[]> = {
+  ads: ["site", "anomaly", "rule"],
   ecommerce: ["stock", "anomaly"],
-  content: ["anomaly"],
+  content: ["site", "anomaly"],
   lead: ["goal", "pending"],
 };
 

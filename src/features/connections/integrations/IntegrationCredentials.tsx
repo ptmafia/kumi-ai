@@ -257,6 +257,7 @@ export function IntegrationCredentials({
   connection,
   redirectUri,
   owner,
+  canEditDefinition,
   onConnection,
   refresh,
 }: {
@@ -264,6 +265,8 @@ export function IntegrationCredentials({
   connection: Connection | undefined;
   redirectUri: string | undefined;
   owner: boolean;
+  /** 能改集成定义（对它有编辑权限、角色是编辑者以上）：Shopify 店铺地址要它（成员看到表单再被拒，代码复核 Minor） */
+  canEditDefinition?: boolean;
   onConnection: (c: Connection) => void;
   refresh: () => Promise<void>;
 }) {
@@ -416,7 +419,7 @@ export function IntegrationCredentials({
           onDisconnect={(s) => void disconnect(s)}
           onRequestSetup={() => void requestSetup()}
           onChanged={refresh}
-          canEdit={resource.permission === "edit" || resource.permission === "manage"}
+          canEdit={canEditDefinition ?? (resource.permission === "edit" || resource.permission === "manage")}
         />
         {authHint}
         {headersGap}

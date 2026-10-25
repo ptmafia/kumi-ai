@@ -47,7 +47,7 @@ let ga4Id = "";
 test("GA4 内置模板：授权连上就自动发布（没有不带参数的读动作也发）", async () => {
   const t = standardIntegration("ga4")!;
   // 所有者已经登记了 Client ID（授权前的一步）
-  const def = { ...t, baseUrl: fake.url + "/ga4/v1beta", auth: { ...t.auth, oauth: { ...t.auth.oauth, clientId: "cid.apps.googleusercontent.com" } }, status: "draft" };
+  const def = { ...t, auth: { ...t.auth, oauth: { ...t.auth.oauth, clientId: "cid.apps.googleusercontent.com" } }, status: "draft" };
   const r = await app.request("/resources", "POST", { kind: "integration", name: def.name, data: def });
   assert.equal(r.status, 201, r.text);
   ga4Id = r.body.id;
@@ -61,6 +61,28 @@ test("GA4 内置模板：授权连上就自动发布（没有不带参数的读�
   await saveOAuthTokens(ctx, (await resource(ctx, ga4Id, "integration")) as never, "workspace", { accessToken: "ga4-token-x1", refreshToken: "r1", expiresAt: Date.now() + 3600_000 } as never);
   assert.deepEqual(await autoPublishConnected(ctx, ga4Id, "zh"), { published: true });
   assert.equal(((await app.request(`/resources/${ga4Id}`)).body as { data: { status: string } }).data.status, "ready");
+  // 之后的取数打到假 GA4（换地址会清掉凭据，再存一次令牌）
+  const { updateResource } = await import("../server/store.ts");
+  const cur = (await resource(ctx, ga4Id, "integration")) as { name: string; data: Record<string, unknown> };
+  await updateResource(ctx, ga4Id, cur.name, { ...cur.data, baseUrl: fake.url + "/ga4/v1beta" });
+  await saveOAuthTokens(ctx, (await resource(ctx, ga4Id, "integration")) as never, "workspace", { accessToken: "ga4-token-x1", refreshToken: "r1", expiresAt: Date.now() + 3600_000 } as never);
+});
+
+test("没有可试调的读动作时，换过地址的不自动发布（代码复核 Minor：没试调用，至少不发布换过地址的）", async () => {
+  const t = standardIntegration("ga4")!;
+  const def = { ...t, slug: "ga4-moved", baseUrl: fake.url + "/ga4/v1beta", auth: { ...t.auth, oauth: { ...t.auth.oauth, clientId: "cid" } }, status: "draft" };
+  const r = await app.request("/resources", "POST", { kind: "integration", name: "GA4 换了地址", data: def });
+  assert.equal(r.status, 201, r.text);
+  const sid = (await app.request("/sessions", "POST", {})).body.id as string;
+  const { startBuild } = await import("../server/engine/build-modes.ts");
+  await startBuild(ctx, sid, "integration", { id: r.body.id, name: def.slug });
+  const { saveOAuthTokens } = await import("../server/integrations/credentials.ts");
+  const { resource } = await import("../server/store.ts");
+  await saveOAuthTokens(ctx, (await resource(ctx, r.body.id, "integration")) as never, "workspace", { accessToken: "x", refreshToken: "r", expiresAt: Date.now() + 3600_000 } as never);
+  const { autoPublishConnected } = await import("../server/integrations/auto-publish.ts");
+  assert.equal(await autoPublishConnected(ctx, r.body.id, "zh"), null);
+  await app.request(`/resources/${r.body.id}`, "DELETE");
+  await app.request("/trash/purge", "POST", {}).catch(() => {});
 });
 
 test("只接了 GA4：卡片上直接填媒体资源编号——填错的试调用不通过、写原因；填对了生成本体，第一个数是昨天的访问次数", async () => {
@@ -160,4 +182,22 @@ test("填编号没通过、但问题在平台那边（developer token、权限�
   assert.match(html, /编号先不用改/);
   assert.match(html, /打开集成/);
   assert.doesNotMatch(html, /aria-invalid="true"/);
+});
+
+test("不自动发布（代码复核 Minor）：没有在对话里接它的会话（人在集成页自己建的）、或者带写动作的", async () => {
+  const t = standardIntegration("google_ads")!;
+  const mk = async (slug: string, extra: Record<string, unknown> = {}) => {
+    const def = { ...t, slug, baseUrl: fake.url + "/google/v25", auth: { type: "bearer" }, secretHeaders: [], status: "draft", ...extra };
+    const r = await app.request("/resources", "POST", { kind: "integration", name: slug, data: def, secret: JSON.stringify({ token: "google-token-x1" }) });
+    assert.equal(r.status, 201, r.text);
+    return r.body.id as string;
+  };
+  const { autoPublishConnected } = await import("../server/integrations/auto-publish.ts");
+  const noSession = await mk("gads-manual");
+  assert.equal(await autoPublishConnected(ctx, noSession, "zh"), null, "没有在对话里接它的会话");
+  const withWrite = await mk("gads-write", { actions: [...t.actions, { name: "mutate_campaign_status", title: "改状态", description: "", method: "POST", path: "/customers/{customer_id}/campaigns:mutate", input: { type: "object", properties: { customer_id: { type: "string" }, operations: { type: "array" } } }, effect: "write" }] });
+  const sid = (await app.request("/sessions", "POST", {})).body.id as string;
+  const { startBuild } = await import("../server/engine/build-modes.ts");
+  await startBuild(ctx, sid, "integration", { id: withWrite, name: "gads-write" });
+  assert.equal(await autoPublishConnected(ctx, withWrite, "zh"), null, "带写动作的不自动发布");
 });

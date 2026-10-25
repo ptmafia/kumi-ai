@@ -95,7 +95,8 @@ async function verifyManual(ctx: Context, platform: StandardPlatform, key: strin
   try {
     input = renderInput(structuredClone(src.input ?? {}), { setting: { ...values, [key]: value }, page: { size: 1 }, range: { from: day, to: day } }) as Record<string, unknown>;
   } catch {
-    return null;
+    // 拼不出验证用的参数：不放过没核对的值（代码复核 Minor）
+    return { error: translate(locale, msg("「{value}」暂时没法验证，请稍后再试"), { value }), kind: "setup" };
   }
   try {
     const res = await callSource(ctx, integ, src.action, input, { maxBytes: engineMaxResponseBytes() });

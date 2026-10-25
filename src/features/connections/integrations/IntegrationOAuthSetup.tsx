@@ -171,7 +171,7 @@ function ShopStep({ resource, canEdit, onChanged }: { resource: Resource; canEdi
             id={id}
             label={<span className="sr-only">{t("店铺地址")}</span>}
             error={error}
-            help={placeholder ? t("后台网址里的店铺名，或 xxx.myshopify.com；直接粘贴 Shopify 后台的网址也行。") : t("换店铺后要重新填 Client ID 与 Client Secret。")}
+            help={placeholder ? t("后台网址里的店铺名，或 xxx.myshopify.com；直接粘贴 Shopify 后台的网址也行。") : t("换店铺后要重新填 Client Secret。")}
           >
             {(a11y) => <Input {...a11y} value={value} spellCheck={false} autoComplete="off" placeholder="your-store.myshopify.com" className="font-mono" onChange={(e) => setValue(e.target.value)} />}
           </FormRow>

@@ -578,7 +578,6 @@ const dict: Record<string, string> = {
   "需要环境变量": "環境変数が必要",
   "店铺地址": "ストアのアドレス",
   "后台网址里的店铺名，或 xxx.myshopify.com；直接粘贴 Shopify 后台的网址也行。": "管理画面の URL にあるストア名、または xxx.myshopify.com。Shopify 管理画面の URL をそのまま貼り付けてもかまいません。",
-  "换店铺后要重新填 Client ID 与 Client Secret。": "ストアを変えたら、Client ID と Client Secret を入力し直してください。",
   "请编辑者或所有者填写店铺地址。": "ストアのアドレスは編集者またはオーナーに入力してもらってください。",
   "先在第 1 步填店铺地址。": "先にステップ 1 でストアのアドレスを入力してください。",
   "要填 myshopify.com 地址（在 Shopify 后台「Shopify 设置 → 域名」里能看到），不是店铺的自定义域名": "独自ドメインではなく myshopify.com のアドレスを入力してください（Shopify 管理画面の「設定 → ドメイン」に表示されています）",
@@ -614,5 +613,6 @@ const dict: Record<string, string> = {
   "需要：一个 Google Cloud 项目，和一个 Google Ads 经理账号（MCC，用来拿 developer token）。大约 15 分钟；developer token 第一次申请基本权限要等几个工作日，期间可以先上传花费表。": "必要なもの：Google Cloud のプロジェクトと、Google Ads のマネージャー アカウント（MCC、developer token の取得に使います）。所要時間は約 15 分です。developer token のベーシック アクセスは初回申請に数営業日かかるので、その間は費用の表をアップロードしておけます。",
   "需要：一个 Google Cloud 项目，和一个在 GA4 媒体资源上至少是「查看者」的 Google 账号。大约 10 分钟。": "必要なもの：Google Cloud のプロジェクトと、GA4 プロパティで「閲覧者」以上の権限がある Google アカウント。所要時間は約 10 分です。",
   "需要：店铺所在组织的 Shopify 开发者后台权限。大约 10 分钟。": "必要なもの：ストアが属する組織の Shopify Dev Dashboard の権限。所要時間は約 10 分です。",
+  "换店铺后要重新填 Client Secret。": "ストアを変えたら、Client Secret を入力し直してください。",
 };
 export default dict;

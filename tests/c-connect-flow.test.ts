@@ -109,19 +109,21 @@ for (const [say, platform, name, expect] of [
     assert.match(text, /建好了/);
     assert.match(text, expect);
     assert.doesNotMatch(text, /系统用户令牌/);
+    // 话里给了店铺：不再叫人先填店铺地址（代码复核 Minor）
+    if (platform === "shopify") assert.doesNotMatch(text, /先填店铺地址/);
   });
 
 test("回答下面的「连接 Shopify」：服务端直接按内置模板建（占位店铺），不再退回替用户说话", async () => {
   await clear();
   const sid = (await app.request("/sessions", "POST", {})).body.id as string;
-  await send(sid, "上周 Shopify 卖了多少");
-  const offer = (await app.request(`/sessions/${sid}`)).body.runs.at(-1)?.connectOffer;
-  // 意图有把握时这一轮本身就是先接后答（已经建了）；没有「连接 X」按钮时直接调 startStandardConnect 验证
-  if (offer?.offers?.some((o: { key: string }) => o.key === "shopify")) {
-    const r = await app.request(`/sessions/${sid}/connect`, "POST", { platform: "shopify" });
-    assert.equal(r.status, 200, r.text);
-    assert.ok(r.body.integration?.id, JSON.stringify(r.body));
-  }
+  // 意图判断拿不准（这句没设）：交给模型回答，回答下面给「连接 Shopify」
+  const { runId } = await send(sid, "Shopify 上周订单怎么样了");
+  const offer = (await app.request(`/sessions/${sid}`)).body.runs.find((x: { id: string }) => x.id === runId)?.connectOffer;
+  assert.ok(offer?.offers?.some((o: { key: string }) => o.key === "shopify"), JSON.stringify(offer));
+  const r = await app.request(`/sessions/${sid}/connect`, "POST", { platform: "shopify" });
+  assert.equal(r.status, 200, r.text);
+  assert.ok(r.body.integration?.id, JSON.stringify(r.body));
+  assert.equal(r.body.fallback, undefined, "不再退回替用户说话");
   const list = await integrations();
   assert.equal(list.length, 1, JSON.stringify(list.map((x) => x.name)));
   assert.equal(list[0].data.baseUrl, standardIntegration("shopify")!.baseUrl, "没写店铺时用占位店铺，人在「去连接」里填");

@@ -1438,10 +1438,15 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         const n = normalizeShop(b.shop);
         if ("error" in n && n.error === "custom_domain") fail(400, "要填 myshopify.com 地址（在 Shopify 后台「Shopify 设置 → 域名」里能看到），不是店铺的自定义域名");
         if ("error" in n) fail(400, "店铺地址写成 你的店铺.myshopify.com，或者直接粘贴 Shopify 后台的网址");
-        const swap = (u: string) => u.replace(`https://${from}.myshopify.com`, `https://${(n as { shop: string }).shop}.myshopify.com`);
+        const to = (n as { shop: string }).shop;
+        // 没变：不写、不记审计
+        if (from === to) return send(res, cur);
+        // 已发布的集成换店铺会清掉所有者填的凭据、让所有人的问数断掉：只有所有者能换（代码复核 Minor）
+        if (cur.data.status === "ready" && ctx.role !== "owner") fail(403, "已发布的集成换店铺会清掉所有者填的凭据，请工作空间所有者来换");
+        const swap = (u: string) => u.replace(`https://${from}.myshopify.com`, `https://${to}.myshopify.com`);
         const oauth = cur.data.auth.oauth!;
-        const updated = from === (n as { shop: string }).shop ? cur : await updateResource(ctx, cur.id, cur.name, { ...cur.data, baseUrl: swap(cur.data.baseUrl), auth: { ...cur.data.auth, oauth: { ...oauth, tokenUrl: swap(oauth.tokenUrl) } } });
-        await audit(ctx, "integration.shop", cur.id, { shop: (n as { shop: string }).shop });
+        const updated = await updateResource(ctx, cur.id, cur.name, { ...cur.data, baseUrl: swap(cur.data.baseUrl), auth: { ...cur.data.auth, oauth: { ...oauth, tokenUrl: swap(oauth.tokenUrl) } } });
+        await audit(ctx, "integration.shop", cur.id, { from, to });
         return send(res, updated);
       }
       // OAuth 应用登记（K-02 分步设置的第 2 步）：所有者填 Client ID（写进定义，不是密钥）与 Client Secret（工作空间凭据）。
@@ -1452,6 +1457,11 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         const b = parse(z.object({ clientId: z.string().trim().min(1, msg("请填写 Client ID")).max(500), clientSecret: z.string().trim().max(4000).optional() }).strict(), await json(req, 10_000));
         const cur = (await resource(ctx, parts[1], "integration")) as Resource<IntegrationConfig>;
         if (cur.data.auth?.type !== "oauth2" || !cur.data.auth.oauth) fail(400, "这个集成不使用 OAuth 授权");
+        // Shopify 内置模板还是占位店铺：先填店铺地址（不然 Client Secret 会被送到占位店铺的令牌地址，代码复核 Minor）
+        {
+          const { shopifyShopOf, SHOPIFY_PLACEHOLDER_SHOP } = await import("../shared/connect-first.ts");
+          if (shopifyShopOf(cur.data.baseUrl) === SHOPIFY_PLACEHOLDER_SHOP) fail(400, "先填店铺地址，再填 Client ID 与 Client Secret");
+        }
         if (cur.data.auth.oauth!.clientId !== b.clientId)
           await updateResource(ctx, cur.id, cur.name, { ...cur.data, auth: { ...cur.data.auth, oauth: { ...cur.data.auth.oauth, clientId: b.clientId } } });
         if (b.clientSecret) await setCredential(ctx, cur.id, "workspace", { clientSecret: b.clientSecret });

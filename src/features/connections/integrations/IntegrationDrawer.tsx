@@ -220,7 +220,7 @@ export function IntegrationDrawer({
         {t("认证与连接")}
       </h3>
       <PlatformGuidePanel resource={resource} connected={connected} />
-      <IntegrationCredentials resource={resource} connection={connection} redirectUri={redirectUri} owner={owner} onConnection={onConnection} refresh={refresh} />
+      <IntegrationCredentials resource={resource} connection={connection} redirectUri={redirectUri} owner={owner} canEditDefinition={can.edit && canEditRole(role)} onConnection={onConnection} refresh={refresh} />
     </section>
   );
   return (

@@ -1047,7 +1047,7 @@ async function runSource(
           handed = true;
           // 调用自己的时限：至少剩下的时限，最多两倍慢步骤时限（到时限的调用方先走，调用接着跑）
           const hardMs = Math.max(leftNow, 2 * liveSlowTimeoutMs());
-          res = await sharedCall<IntegrationCallResult>(ctx.workspaceId, shareKey, { signal: o.signal, deadline: o.deadline, keepMs: liveCacheTtlMs(), keep: (r) => r.ok && !r.truncated && !graphqlFailed(r.data, s.items), release }, (sig) =>
+          res = await sharedCall<IntegrationCallResult>(ctx.workspaceId, shareKey, { signal: o.signal, deadline: o.deadline, keepMs: liveCacheTtlMs(), keep: (r) => r.ok && !r.truncated && !(platform === "shopify" && graphqlFailed(r.data, s.items)), release }, (sig) =>
             callIntegration(ctx, integ, s.action, input, { signal: sig, maxBytes: engineMaxResponseBytes(), timeoutMs: hardMs }),
           );
         } else res = o.caller ? await o.caller.call(s.action, input, callOpts) : await callIntegration(ctx, integ, s.action, input, callOpts);
@@ -1072,7 +1072,7 @@ async function runSource(
       if (res) {
         // GraphQL 平台（Shopify）限流、没权限时 HTTP 仍是 200、错误在 errors 里、没有记录：按出错处理（以前当成空页，订单数算成 0）。
         // 有记录又带 errors（例如受保护的客户字段读不到）照常用
-        if (res.ok && graphqlFailed(res.data, s.items)) res = { ...res, ok: false, status: graphqlStatus(res.data) };
+        if (res.ok && platform === "shopify" && graphqlFailed(res.data, s.items)) res = { ...res, ok: false, status: graphqlStatus(res.data) };
         if (res.ok ? res.truncated : metaTooMuchData(platform, res.status, res.data)) why = "too_large";
         else if (!res.ok) {
           const detail = platformErrorDetail(res.status, res.data);

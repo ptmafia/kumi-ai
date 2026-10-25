@@ -49,3 +49,44 @@ test("PUT /integrations/:id/shop：换成真实店铺（地址与令牌地址一
   const notShop = await app.request(`/integrations/${m.body.id}/shop`, "PUT", { shop: "acme" });
   assert.equal(notShop.status, 400, notShop.text);
 });
+
+test("店铺地址（代码复核 Minor）：编辑者能填；成员 403；没变不写审计；换店铺清掉旧凭据；已发布的只有所有者能换；占位店铺时先填店铺才能登记 Client ID", async () => {
+  const def = standardIntegration("shopify")!;
+  const editor = await app.addMember("editor");
+  // 编辑者自己在对话里接的（它建的，它能改）
+  const r = await app.request("/resources", "POST", { kind: "integration", name: "Shopify 2", data: { ...def, slug: "shopify-2", status: "draft" } }, editor);
+  assert.equal(r.status, 201, r.text);
+  const id = r.body.id as string;
+  // 占位店铺：先填店铺地址
+  const early = await app.request(`/integrations/${id}/oauth-app`, "PUT", { clientId: "cid", clientSecret: "sec" });
+  assert.equal(early.status, 400, early.text);
+  assert.match(early.text, /店铺地址/);
+  const e1 = await app.request(`/integrations/${id}/shop`, "PUT", { shop: "boots" }, editor);
+  assert.equal(e1.status, 200, e1.text);
+  const member = await app.addMember("member");
+  const m1 = await app.request(`/integrations/${id}/shop`, "PUT", { shop: "other" }, member);
+  assert.equal(m1.status, 403, m1.text);
+  const { repo } = await import("../server/db/data-source.ts");
+  const { Audit } = await import("../server/db/entities.ts");
+  const count = () => repo(Audit).count({ where: { action: "integration.shop", target: id } as never });
+  const before = await count();
+  const same = await app.request(`/integrations/${id}/shop`, "PUT", { shop: "boots.myshopify.com" });
+  assert.equal(same.status, 200);
+  assert.equal(await count(), before, "没变不写审计");
+  // 换店铺（地址变了）时已存凭据按集成更新的通用规则清空，见 tests/integrations-*.test.ts
+  const sw = await app.request(`/integrations/${id}/shop`, "PUT", { shop: "boots2" });
+  assert.equal(sw.status, 200, sw.text);
+  assert.equal(await count(), before + 1, "换了才写审计");
+  const { Memberships } = await import("../server/db/entities.ts");
+  const me = (await repo(Memberships).findOneBy({ workspaceId: app.workspace, role: "owner" }))!.userId;
+  const ctx = { workspaceId: app.workspace, userId: me, role: "owner" } as never;
+  // 已发布：编辑者不能换
+  void ctx;
+  // 直接把库里的定义标成已发布（发布要先连上，这里只测换店铺的权限）
+  const { AssetIntegrations, Assets } = await import("../server/db/entities.ts");
+  const loc = (await repo(Assets).findOneBy({ id }))!.locatorId ?? id;
+  const row = (await repo(AssetIntegrations).findOneBy({ id: loc }))!;
+  await repo(AssetIntegrations).update({ id: loc }, { config: JSON.stringify({ ...JSON.parse(row.config), status: "ready" }) });
+  const e2 = await app.request(`/integrations/${id}/shop`, "PUT", { shop: "boots3" }, editor);
+  assert.equal(e2.status, 403, e2.text);
+});

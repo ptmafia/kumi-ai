@@ -756,5 +756,8 @@ const dict: Record<string, string> = {
   "店铺地址写成 你的店铺.myshopify.com，或者直接粘贴 Shopify 后台的网址": "Write the store address as your-store.myshopify.com, or paste the Shopify admin URL",
   "这个集成不是按 Shopify 内置模板建的，地址请让 Kumi 修改": "This integration wasn't created from the built-in Shopify template. Ask Kumi to change its address.",
   "连接是好的，但现在查不了：{reason}。把这条修法原样告诉用户（谁去哪里改什么），改好后再问；不要说「还没连接」，也不要编数字": "The connection works, but the data can't be fetched right now: {reason}. Pass this fix on to the user as written (who changes what, where), and ask again once it's done. Don't say it isn't connected, and don't make up numbers",
+  "在上面的卡片上点「去连接」，在 Shopify 开发者后台建一个只读应用、装到店铺，把 Client ID 和 Client Secret 填进来（只在集成页面里填，我看不到）": "click “Connect” on the card above, then create a read-only app in the Shopify Dev Dashboard, install it on your store, and paste in its Client ID and Client Secret (they're entered on the integration page and I never see them)",
+  "已发布的集成换店铺会清掉所有者填的凭据，请工作空间所有者来换": "Switching the store on a published integration clears the credentials the owner entered — ask a workspace owner to do it",
+  "先填店铺地址，再填 Client ID 与 Client Secret": "Enter the store address first, then the Client ID and Client Secret",
 };
 export default dict;

@@ -139,7 +139,8 @@ export function platformFix(platform: string, status: number, body: unknown): Pl
     if (platform === "ga4") {
       // i18n-ignore：结构（GA4 英文错误原文的固定写法；没命中 = 按 HTTP 状态说）
       if (/sufficient permissions for this property/i.test(text)) return f("setup", msg("授权的 Google 账号在这个 GA4 媒体资源上没有权限：在 GA4「管理 → 媒体资源访问权限管理」里给它「查看者」以上的角色，或者核对媒体资源编号"));
-      if ((status === 400 || status === 404) && /propert/i.test(text)) return f("not_found", msg("找不到这个 GA4 媒体资源：编号是「管理 → 媒体资源设置」里的纯数字，不是 G- 开头的衡量 ID"));
+      // i18n-ignore：结构（GA4 英文错误原文的固定写法；没命中 = 按 HTTP 状态说）
+      if ((has("NOT_FOUND") || has("INVALID_ARGUMENT") || status === 404) && /propert/i.test(text) && /invalid|not found|not a valid|does not exist/i.test(text)) return f("not_found", msg("找不到这个 GA4 媒体资源：编号是「管理 → 媒体资源设置」里的纯数字，不是 G- 开头的衡量 ID"));
     }
     if (status === 401 || has("UNAUTHENTICATED")) return f("auth", msg("Google 授权已经失效：在集成页面重新授权"));
     return null;

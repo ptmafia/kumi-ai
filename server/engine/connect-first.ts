@@ -17,7 +17,7 @@ import { getCurrentTools } from "@earendil-works/pi-ai";
 import type { RunRecord } from "./run-context.ts";
 import { isKumiConfig } from "../../shared/assistant.ts";
 import { splitUserContent } from "../../shared/references.ts";
-import { CONNECT_OFFER_EVENT, connectFirstPlatform, parseConnectOffer, shopFromText, standardIntegration, type ConnectOfferInfo } from "../../shared/connect-first.ts";
+import { CONNECT_OFFER_EVENT, connectFirstPlatform, parseConnectOffer, shopFromText, shopifyShopOf, SHOPIFY_PLACEHOLDER_SHOP, standardIntegration, type ConnectOfferInfo } from "../../shared/connect-first.ts";
 import { STANDARD_PLATFORMS } from "../../shared/ontology/standard-actions.ts";
 import { looselyNamedStandard, type PlatformName } from "../../shared/platform-names.ts";
 import type { IntentNow } from "./decide/submit.ts";
@@ -303,14 +303,25 @@ const STEP: Partial<Record<StandardPlatform, string>> = {
   ga4: msg("在上面的卡片上点「去连接」，按里面的步骤在 Google Cloud 建一个 OAuth 客户端并授权（只读就够；只在集成页面里填，我看不到）"),
   shopify: msg("在上面的卡片上点「去连接」，先填店铺地址，再在 Shopify 开发者后台建一个只读应用、装到店铺，把 Client ID 和 Client Secret 填进来（只在集成页面里填，我看不到）"),
 };
+/** Shopify 话里已经给了店铺（建好的就是那家店）：不再叫人填店铺地址（代码复核 Minor） */
+const SHOPIFY_STEP_KNOWN = msg("在上面的卡片上点「去连接」，在 Shopify 开发者后台建一个只读应用、装到店铺，把 Client ID 和 Client Secret 填进来（只在集成页面里填，我看不到）");
 const UPLOAD_HINT = msg("手上有导出的表格的话，也可以先在输入框上传，我按表算。");
 
-type TextPlan = Pick<ConnectPlan, "label" | "input" | "locale" | "asked"> & { platform?: StandardPlatform };
+type TextPlan = Pick<ConnectPlan, "label" | "input" | "locale" | "asked"> & { platform?: StandardPlatform; integration?: Record<string, unknown> | null };
+
+/** 这个平台人要做的那一步；Shopify 已经有真实店铺时不说「先填店铺地址」 */
+function stepOf(plan: TextPlan): string | undefined {
+  if (plan.platform === "shopify") {
+    const shop = shopifyShopOf(plan.integration?.baseUrl);
+    if (shop && shop !== SHOPIFY_PLACEHOLDER_SHOP) return SHOPIFY_STEP_KNOWN;
+  }
+  return plan.platform ? STEP[plan.platform] : undefined;
+}
 
 /** 收尾那段话（按界面语言）：停在人要做的那一步；「上传表格」只作为次要的一句。问数时说接好后把原问题答完，要接时说接好后就能问 */
 export function connectFinalText(plan: TextPlan, approved: boolean, name: string): string {
   const p = { platform: plan.label, name, question: plan.input.trim().slice(0, 80) };
-  const step = plan.platform ? STEP[plan.platform] : undefined;
+  const step = stepOf(plan);
   if (approved && step) {
     const head = translate(plan.locale, plan.asked === "connect" ? msg("「{name}」建好了，只差你来做一步：{step}。接好后就能直接问 {platform} 的数了。") : msg("「{name}」建好了，只差你来做一步：{step}。接好后我会直接把「{question}」答完。"), { ...p, step: translate(plan.locale, step) });
     return `${head}\n\n${translate(plan.locale, UPLOAD_HINT)}`;

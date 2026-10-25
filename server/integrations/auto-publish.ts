@@ -3,10 +3,11 @@
  * 什么时候自动发布：
  *   - 集成还是草稿；
  *   - 是按标准建的只读集成（standardReadOnlyPlatform：全是读动作、这个平台的标准读动作都在且写法对；没有写动作）；
- *   - 是 Kumi 在对话里接入的：有一个还在接它的会话（会话标记 kind = integration、target.id 是它；先接后答或接入数据搭建）——
- *     用户在那张集成确认卡上已经确认过建它；人自己在集成页建的草稿不碰；
+ *   - 是 Kumi 在对话里接入的：有一个还在接它的会话（会话标记 kind = integration、target.id 是它；先接后答、「连接 X」或接入数据搭建）——
+ *     要么用户在集成确认卡上确认过建它，要么它是代码内置的只读模板（免确认卡，shared/connect-first.ts isStandardTemplateSave）；人自己在集成页建的草稿不碰；
  *   - 填凭据的人能改这个集成（编辑者以上）；
- *   - 连上了，而且用不带参数的读动作试调用一次通过（不通过就不发布，把平台的原因写成人话返回）；没有这样的动作（GA4）时连上就算；
+ *   - 连上了，而且用不带参数的读动作试调用一次通过（不通过就不发布，把平台的原因写成人话返回）；没有这样的动作（GA4）时连上就算，
+ *     但地址必须就是内置模板的地址（代码复核 Minor：没试调用，至少不发布换过地址的）；
  *   - 发布检查没有问题（与「发布」按钮同一套）。
  * 发布后照常记审计 integration.publish（auto: true）。
  */
@@ -46,6 +47,10 @@ export async function autoPublishConnected(ctx: Context, integrationId: string, 
   // 没有这样的动作（GA4 的报表要媒体资源编号，C 成熟连接）：连上（授权换到了令牌）就发布——编号在卡片上填、填的时候用试调用验证
   const { probeAction } = await import("./copy.ts");
   const action = probeAction(r.data);
+  if (!action) {
+    const { standardIntegration } = await import("../../shared/connect-first.ts");
+    if (r.data.baseUrl !== standardIntegration(platform)?.baseUrl) return null;
+  }
   const { callIntegration } = await import("./engine.ts");
   const { accountCheckError } = await import("../../shared/ontology/platform-errors.ts");
   if (action) {

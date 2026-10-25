@@ -3009,5 +3009,6 @@ const dict: Record<string, string> = {
   "Google Ads 右上角账户名下面的 10 位客户编号（123-456-7890 这样写也行）。经理账号代管时，还要在集成的「额外请求头」里填 login-customer-id。": "The 10-digit customer ID under the account name at the top right of Google Ads (123-456-7890 works too). If it's managed through a manager account, also enter login-customer-id under Extra headers on the integration.",
   "找不到这个 Google Ads 客户账号：核对 10 位客户编号（Google Ads 右上角账户名下面那串）": "This Google Ads client account can't be found: check the 10-digit customer ID (shown under the account name at the top right of Google Ads)",
   "Shopify 应用缺少读取权限：在开发者后台给应用勾上 read_orders、read_customers、read_products、read_inventory，发布新版本并重新安装到店铺": "The Shopify app is missing read permissions: tick read_orders, read_customers, read_products and read_inventory in the Dev Dashboard, release a new version, and reinstall the app on your store",
+  "「{value}」暂时没法验证，请稍后再试": "Couldn't verify “{value}” right now — try again in a moment",
 };
 export default dict;

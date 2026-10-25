@@ -76,3 +76,15 @@ test("手改过的不算模板：加写动作、加固定请求头、少了密�
   assert.equal(saved.name, "我的 Google Ads", "名字可以是模型起的（只是显示名）");
   assert.deepEqual(saved.auth, g.auth);
 });
+
+test("模板负例（代码复核 Minor）：带 id（改已有的）、凭据范围换成每人、多一个令牌请求头设置、密钥请求头标成共享，都不算模板", () => {
+  const g = standardIntegration("google_ads")!;
+  const oauth = (g.auth as { oauth: Record<string, unknown> }).oauth;
+  assert.equal(isStandardTemplateSave({ ...g, id: "integration_x" }), false);
+  assert.equal(isStandardTemplateSave({ ...g, credentialScope: "user" }), false);
+  assert.equal(isStandardTemplateSave({ ...g, auth: { type: "oauth2", oauth: { ...oauth, tokenHeader: "X-Token" } } }), false);
+  assert.equal(isStandardTemplateSave({ ...g, secretHeaders: (g.secretHeaders ?? []).map((h) => ({ ...h, shared: true })) }), false);
+  const s = standardIntegration("shopify", { shop: "acme" })!;
+  const so = (s.auth as { oauth: Record<string, unknown> }).oauth;
+  assert.equal(isStandardTemplateSave({ ...s, auth: { type: "oauth2", oauth: { ...so, tokenPrefix: "Bearer" } } }), false);
+});

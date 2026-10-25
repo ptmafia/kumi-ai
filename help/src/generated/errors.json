@@ -3761,7 +3761,8 @@
         "ja": "エラーメッセージの対処法どおりにプラットフォーム側で直してから（details.next.connectUrl で連携を開けます）、もう一度聞いてください。再接続は不要です。"
       },
       "foundIn": [
-        "server/ontology/live.ts"
+        "server/ontology/live.ts",
+        "server/ontology/sync.ts"
       ]
     },
     {

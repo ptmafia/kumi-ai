@@ -301,7 +301,9 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
 
   // 孵化完成前（还在上手、没全亮）：「试试」只留接着做「开始使用 Kumi」
   const hatchSession = data.hatch && data.hatch.phase !== "hatched" && data.hatch.current !== null ? data.hatch.sessionId : undefined;
-  const suggestions = homeSuggestionsFor(home?.suggestions ?? [], { onboardingPending, ...(hatchSession ? { hatchSession } : {}) }).map(suggestionView);
+  // 还没有已发布的口径、也不在孵化格子里：「今天」是起步卡（接上数据 / 上传表格），「试试」不重复这两条
+  const todayStart = !!home && !home.hasPublishedOntology && !data.hatch;
+  const suggestions = homeSuggestionsFor(home?.suggestions ?? [], { onboardingPending, todayStart, ...(hatchSession ? { hatchSession } : {}) }).map(suggestionView);
   return (
     // data-home-agent：新会话建在谁名下（Kumi），走查用
     <div data-home-agent={main?.id} className="relative flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-6 pb-16">

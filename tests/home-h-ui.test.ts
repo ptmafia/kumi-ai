@@ -71,3 +71,10 @@ test("首页看板卡片的状态：加载中 / 正常 / 要先授权 / 不可�
   assert.equal(pinState({ available: true, install: { installed: false, pendingScopes: [] }, permissions: { scopes: ["data"] } } as any, null, () => true), "consent");
   assert.equal(pinState({ available: true } as any, null, () => false), "ready");
 });
+
+test("「今天」起步卡在的时候，「试试」不再重复「接入数据」「上传文件」", async () => {
+  const { homeSuggestionsFor } = await import("../src/features/home/homeModel.ts");
+  const list = ["connect", "upload", "about", "ontology"].map((starter) => ({ kind: "starter", starter })) as any;
+  assert.deepEqual(homeSuggestionsFor(list, { onboardingPending: false, todayStart: true }).map((s: any) => s.starter), ["about", "ontology"]);
+  assert.equal(homeSuggestionsFor(list, { onboardingPending: false }).length, 4);
+});

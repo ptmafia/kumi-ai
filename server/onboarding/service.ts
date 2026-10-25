@@ -202,7 +202,9 @@ async function buildNote(ctx: Context, row: OnboardingRow, s: OnboardingState, s
       const again = s.done.includes("answer") || s.via === "sample";
       // 孵化声明里不在内置平台的来源（小红书、Google Ads……）：多一块「在对话里接上 X」
       const src = s.track === "owner" && s.hatch?.plan ? planSource(s.hatch.plan) : null;
-      return { details: { v: 1, step, text: again ? tr(COPY.connectAgain) : para(lead, tr(COPY.connectAsk)), platforms: ONBOARDING_PLATFORMS, ...(src?.chat && src.label ? { source: src.label } : {}) } };
+      // 声明里说的是有内置模板、但不在方块里的核心平台（Google Ads、GA4，C 成熟连接）：排第一块，一点就按模板接
+      const extra = src?.oneClick && !ONBOARDING_PLATFORMS.includes(src.oneClick) ? [src.oneClick] : [];
+      return { details: { v: 1, step, text: again ? tr(COPY.connectAgain) : para(lead, tr(COPY.connectAsk)), platforms: [...extra, ...ONBOARDING_PLATFORMS], ...(src?.chat && src.label ? { source: src.label } : {}) } };
     }
     case "answer": {
       if (s.via === "sample") return { details: { v: 1, step, text: "", answer: sampleAnswer(s.role, locale) }, complete: "skipped" };
@@ -484,7 +486,9 @@ export async function actOnboarding(ctx: Context, b: OnboardingAct): Promise<Onb
       }
       if (b.choice === "platform") {
         const platform = (b as { platform: StandardPlatform }).platform;
-        if (!ONBOARDING_PLATFORMS.includes(platform)) fail(400, "没有这个选项");
+        // 方块里的平台，或孵化声明里说到的、有内置模板的核心平台（Google Ads、GA4）
+        const declared = s.hatch?.plan ? planSource(s.hatch.plan).oneClick : null;
+        if (!ONBOARDING_PLATFORMS.includes(platform) && platform !== declared) fail(400, "没有这个选项");
         return connectPlatform(ctx, row!, s, platform, locale);
       }
       fail(400, "没有这个选项");

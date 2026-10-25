@@ -46,7 +46,8 @@ after(async () => {
   await teardownTestDb();
 });
 const GADS = { describes_work: true, role: "ads", summary: "跑鞋品牌的 Google 搜索广告", sidebar: ["automations"], today: ["anomaly", "pending", "rule", "connection"], source: "google_ads", source_name: "" };
-model.setScript("kumi-hs", (i) => (/describes_work/.test(i.system) ? { text: JSON.stringify(GADS) } : /你是 Kumi/.test(i.system) ? { text: "这是回答。" } : { text: "标题" }));
+let declaredNow: Record<string, unknown> = GADS;
+model.setScript("kumi-hs", (i) => (/describes_work/.test(i.system) ? { text: JSON.stringify(declaredNow) } : /你是 Kumi/.test(i.system) ? { text: "这是回答。" } : { text: "标题" }));
 const pv = await app.request("/resources", "POST", { kind: "provider", name: "m", data: { protocol: "openai", baseUrl: model.base, model: "kumi-hs", contextWindow: 64000, maxRetries: 0 }, secret: "k" });
 assert.equal(pv.status, 201, pv.text);
 
@@ -63,4 +64,24 @@ test("一句话里说了 Google Ads：主按钮「就用这个，接上 Google A
   assert.ok(ok.body.connect?.integrationId, JSON.stringify(ok.body).slice(0, 300));
   const integ = (await app.request(`/resources/${ok.body.connect.integrationId}`, "GET", undefined, as)).body;
   assert.equal(integ.name, "Google Ads");
+});
+
+test("一句话里说了 GA4、确认卡选「换个平台」：接数据那一步 GA4 排第一块（只读 · 授权），点了一样按模板接；没说到的平台不能点", async () => {
+  const w = await app.request("/workspaces", "POST", { name: "内容站" });
+  const as = { headers: { "x-workspace-id": (w.body.id ?? w.body.workspace?.id) as string } };
+  await app.request("/onboarding/start", "POST", {}, as);
+  declaredNow = { ...GADS, source: "ga4", summary: "内容站的 GA4 流量" };
+  const r = await app.request("/onboarding/act", "POST", { step: "role", choice: "describe", text: "我看内容站的 GA4 流量" }, as);
+  assert.equal(r.status, 200, r.text);
+  const c = await app.request("/onboarding/act", "POST", { step: "hatch", choice: "accept", name: "内容站", then: "choose" }, as);
+  assert.equal(c.status, 200, c.text);
+  const sid = c.body.state.sessionId ?? (await app.request("/onboarding", "GET", undefined, as)).body.sessionId;
+  const d = (await app.request(`/sessions/${sid}`, "GET", undefined, as)).body;
+  const note = (d.messages as any[]).filter((m) => m.data?.details?.step === "connect").at(-1)?.data.details;
+  assert.deepEqual(note?.platforms?.slice(0, 2), ["ga4", "meta"], JSON.stringify(note).slice(0, 300));
+  const go = await app.request("/onboarding/act", "POST", { step: "connect", choice: "platform", platform: "ga4" }, as);
+  assert.equal(go.status, 200, go.text);
+  assert.ok(go.body.connect?.integrationId, JSON.stringify(go.body).slice(0, 300));
+  const no = await app.request("/onboarding/act", "POST", { step: "connect", choice: "platform", platform: "google_ads" }, as);
+  assert.equal(no.status, 400, "没在声明里说到的 Google Ads 不能点");
 });

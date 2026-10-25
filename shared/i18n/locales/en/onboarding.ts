@@ -199,5 +199,11 @@ const dict: Record<string, string> = {
   "hatch::其他选择": "Other options",
   "hatch::只读授权，不会改你的任何设置": "Read-only access; nothing in your settings gets changed",
   "hatch::{cell}：{state}": "{cell}: {state}",
+  "hatch::刚长出来": "Just grew",
+  "hatch::你的 Kumi": "Your Kumi",
+  "hatch::你的 Kumi 还是空的。在左边的对话里告诉我你负责什么，我们一起把它做出来。": "Your Kumi is still empty. Tell me what you work on in the conversation on the left, and we'll build it together.",
+  "hatch::回到对话": "Back to the conversation",
+  "hatch::侧栏：{items}": "Sidebar: {items}",
+  "hatch::{name}，{progress}。{cells}": "{name}, {progress}. {cells}",
 };
 export default dict;

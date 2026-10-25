@@ -33,6 +33,9 @@ import { Suggestions } from "./Suggestions";
 import { useOnboardingLanding } from "@/features/onboarding/useOnboardingLanding";
 import { loadOnboarding } from "@/features/onboarding/OnboardingContext";
 import { TodaySection } from "./Today";
+import { HatchBoard } from "@/features/hatch/HatchBoard";
+import { useHatchFresh } from "@/features/hatch/live";
+import { pendingApprovalCount } from "@/app/sessions";
 import { AnswerFirst } from "./AnswerFirst";
 import { Skeleton } from "@/components/ui/skeleton";
 import { preloadConversationPage, whenIdle } from "@/app/preload";
@@ -80,6 +83,8 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
   const [busy, setBusy] = useState(false);
   // 对话式上手：第一次进来（还没发起过会话）服务端建好「开始使用 Kumi」，换过去（src/features/onboarding）
   const landing = useOnboardingLanding(ws, () => void refresh().catch(() => {}));
+  // 孵化你的 Kumi（所有者）：「今天」上方是空白画布 / 格子
+  const hatchFresh = useHatchFresh(ws, data.hatch);
   // 上手还没走完：「试试」里不再放「接入数据」（和上手重复）
   const [onboardingPending, setOnboardingPending] = useState(false);
   useEffect(() => {
@@ -373,6 +378,15 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
           />
         </div>
         {/* 首页「今天」（体验北极星 ④）：输入框下最多 3 条值得看的事，只来自后台的确定检测；没有就整块不显示 */}
+        {data.hatch && data.workspace.role === "owner" && (
+          <HatchBoard
+            view={data.hatch}
+            sections={data.ui?.effective.today.sections ?? ["pending", "anomaly", "rule", "connection"]}
+            pending={pendingApprovalCount(data.activeSessions)}
+            fresh={hatchFresh}
+            promoted={(data.ui?.sidebar ?? []).map((e) => e.id)}
+          />
+        )}
         {canEdit && <TodaySection onAsk={(text) => void askNow(text)} busy={busy} />}
         {canEdit && homeError && !home && (
           <p role="alert" data-home-error className="m-0 mt-4 flex flex-wrap items-center gap-x-2 text-caption text-ink-3">

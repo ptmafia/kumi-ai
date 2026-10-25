@@ -54,7 +54,7 @@ function Preview({ hatch, animate }: { hatch: Hatch; animate: boolean }) {
             if (!line) return null;
             const g = grow(animate, promoted.length + i);
             return (
-              <li key={kind} data-hatch-section={kind} style={g.style} className={cn("flex min-w-0 flex-col gap-0.5 rounded-sm border bg-surface px-2.5 py-1.5", line.state === "lit" ? "border-border-strong" : "border-dashed border-border-soft", g.className)}>
+              <li key={kind} data-hatch-section={kind} style={g.style} className={cn("flex min-w-0 flex-col gap-0.5 rounded-md border bg-surface px-2.5 py-1.5", line.state === "lit" ? "border-border-strong" : "border-dashed border-border-soft", g.className)}>
                 <span className="flex min-w-0 items-center gap-2">
                   <span className="min-w-0 flex-1 truncate text-caption font-medium text-ink">{itemLabel(kind)}</span>
                   <span className={cn("shrink-0 rounded-xs px-1.5 text-micro", line.state === "lit" ? "bg-ok-bg text-ok-fg" : "bg-hover text-ink-3")}>{line.state === "lit" ? t("hatch::现在就有") : t("hatch::等接通")}</span>

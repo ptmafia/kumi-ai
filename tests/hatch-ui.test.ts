@@ -1,0 +1,86 @@
+// 孵化你的 Kumi 在真实界面里（docs/superpowers/specs/2026-10-25-hatch-your-kumi-design.md）：侧栏顶部名字与进度、首页空白画布 / 格子、
+// 「刚长出来」、产品保证的部件在任何状态下都在。
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createElement as h } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+
+(globalThis as any).localStorage ??= { getItem: () => null, setItem: () => {} };
+const { hatchCells } = await import("../shared/hatch.ts");
+const { formatHatchTime, progressText, sectionLine, rememberCells, cellsAria } = await import("../src/features/hatch/model.ts");
+const { HatchProgress } = await import("../src/features/hatch/HatchProgress.tsx");
+const { HatchBoard } = await import("../src/features/hatch/HatchBoard.tsx");
+const { Sidebar } = await import("../src/app/Sidebar.tsx");
+const { TooltipProvider } = await import("../src/components/ui/tooltip.tsx");
+
+const cells = (o: Partial<Record<"ui" | "connected" | "ontology" | "rule" | "sample", boolean>> = {}) => hatchCells({ ui: false, connected: false, ontology: false, rule: false, sample: false, ...o });
+const view = (o: any = {}) => ({ phase: "hatching", name: "增长小队", role: "ads", platform: "meta", cells: cells({ ui: true }), lit: 1, platforms: [], hatchedAt: null, sessionId: "s1", current: "connect", ...o });
+
+test("用时与进度：「2 分 5 秒」「42 秒」；孵化中 n / 4；全亮写「已孵化」与日期", () => {
+  assert.equal(formatHatchTime(125_000), "2 分 5 秒");
+  assert.equal(formatHatchTime(42_000), "42 秒");
+  assert.equal(progressText(view({ lit: 2 }) as any), "孵化中 · 2 / 4");
+  assert.match(progressText(view({ phase: "hatched", lit: 4, hatchedAt: Date.UTC(2026, 9, 25, 4) }) as any), /^已孵化 · /);
+  assert.match(cellsAria(cells({ ui: true })), /界面：已亮、连接：还没亮/);
+});
+
+test("每个格子的一句话与去处：等接通写「接上 Meta 后亮起」并能回到对话里接；示例标明；亮了能点开；等你处理当场就是真的", () => {
+  const v = view() as any;
+  const a = sectionLine("anomaly", v)!;
+  assert.equal(a.state, "waiting");
+  assert.match(a.text, /接上 Meta 后亮起/);
+  assert.deepEqual(a.action?.route, { name: "chat", sessionId: "s1" });
+  assert.match(sectionLine("connection", { ...v, cells: cells({ ui: true, sample: true }) })!.text, /示例数据/);
+  const rule = sectionLine("rule", { ...v, cells: cells({ ui: true, rule: true }) })!;
+  assert.equal(rule.state, "lit");
+  assert.deepEqual(rule.action?.route, { name: "automations" });
+  assert.deepEqual(sectionLine("pending", v), { state: "lit", text: "现在没有要你拍板的事" });
+  assert.match(sectionLine("pending", v, 2)!.text, /2 项等你拍板/);
+  assert.equal(sectionLine("stock", v), null, "上手里点不亮的板块不画");
+});
+
+test("刚长出来：第一次看到不算；从等待变亮记进本次会话，一直标着；又灭了就不标", () => {
+  const mem = new Map<string, string>();
+  const store = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) };
+  assert.deepEqual(rememberCells(store, "w", cells({ ui: true })), { fresh: [], changed: [] });
+  assert.deepEqual(rememberCells(store, "w", cells({ ui: true, connected: true, ontology: true })), { fresh: ["connection", "ontology"], changed: ["connection", "ontology"] });
+  assert.deepEqual(rememberCells(store, "w", cells({ ui: true, connected: true, ontology: true })), { fresh: ["connection", "ontology"], changed: [] });
+  assert.deepEqual(rememberCells(null, "w", cells()), { fresh: [], changed: [] }, "没有存储也不出错");
+});
+
+test("侧栏顶部：名字 + 四段进度 + 文字；读屏写清每格", () => {
+  const html = renderToStaticMarkup(h(HatchProgress, { view: view({ lit: 1 }) as any, fresh: [] }));
+  assert.match(html, /data-hatch-progress/);
+  assert.match(html, /增长小队/);
+  assert.match(html, /孵化中 · 1 \/ 4/);
+  assert.equal((html.match(/data-hatch-cell=/g) ?? []).length, 4);
+  assert.match(html, /data-hatch-cell="ui" data-state="lit"/);
+  assert.match(html, /aria-label="[^"]*界面：已亮/);
+});
+
+test("首页：空白的 0 是一块空白画布（一句话 + 回到对话）；孵化中按「今天」的板块顺序画格子，刚长出来的有角标", () => {
+  const empty = renderToStaticMarkup(h(HatchBoard, { view: view({ phase: "empty", lit: 0, cells: cells(), current: "role" }) as any, sections: ["pending", "connection"], pending: 0, fresh: [], promoted: [] }));
+  assert.match(empty, /data-hatch-canvas/);
+  assert.match(empty, /你的 Kumi 还是空的。在左边的对话里告诉我你负责什么，我们一起把它做出来。/);
+  assert.match(empty, /回到对话/);
+  const board = renderToStaticMarkup(
+    h(HatchBoard, { view: view({ cells: cells({ ui: true, connected: true, ontology: true }), lit: 3, platforms: ["Meta"] }) as any, sections: ["pending", "anomaly", "rule", "connection"], pending: 0, fresh: ["connection"], promoted: ["nav:automations", "nav:connections"] }),
+  );
+  const order = [...board.matchAll(/data-hatch-section="(\w+)"/g)].map((m) => m[1]);
+  assert.deepEqual(order, ["pending", "anomaly", "rule", "connection"]);
+  assert.match(board, /data-hatch-section="connection"[^>]*data-fresh/);
+  assert.match(board, /刚长出来/);
+  assert.match(board, /孵化中 · 3 \/ 4/);
+  assert.match(board, /自动化、连接与能力|自动化 · 连接与能力/);
+  assert.match(board, /建好第一条规则后亮起/);
+});
+
+test("侧栏：孵化中也有产品保证的部件（新会话、搜索、工作空间、账号行），名字与进度在顶部；不在孵化里时没有进度", () => {
+  const data = (hatch: any) =>
+    ({ user: { id: "u", name: "小王", email: "w@example.com" }, workspaces: [], workspace: { id: "w", name: "增长小队", role: "owner" }, resources: [], recentSessions: [], activeSessions: [], agentRuns7d: {}, settings: {}, hatch }) as any;
+  const render = (hatch: any) => renderToStaticMarkup(h(TooltipProvider, null, h(Sidebar, { data: data(hatch), route: { name: "home" }, refresh: async () => {}, onCollapse: () => {}, onSignedOut: () => {}, onSearch: () => {} })));
+  const on = render(view({ phase: "empty", lit: 0, cells: cells(), current: "role" }));
+  assert.match(on, /data-hatch-progress/);
+  for (const x of [/>新会话</, /aria-label="搜索"/, /工作空间/, /小王/]) assert.match(on, x);
+  assert.doesNotMatch(render(null), /data-hatch-progress/);
+});

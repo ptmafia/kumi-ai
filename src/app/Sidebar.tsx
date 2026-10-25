@@ -21,6 +21,8 @@ import { t } from "@/lib/i18n";
 import { AppIcon } from "@/features/apps/AppIcon";
 import { promotedActive, promotedItems, promotedRoute, type PromotedItem } from "@/features/ui-config/model";
 import { useIsNew } from "@/features/ui-config/live";
+import { HatchProgress } from "@/features/hatch/HatchProgress";
+import { useHatchFresh } from "@/features/hatch/live";
 
 function NavItem({
   active,
@@ -93,6 +95,8 @@ export function Sidebar({
   const pending = pendingApprovalCount(data.activeSessions);
   const canStart = canRun(data.workspace.role);
   const promoted = promotedItems(data);
+  // 孵化你的 Kumi（所有者）：名字与成长进度在顶部；不在孵化里时没有
+  const hatchFresh = useHatchFresh(data.workspace.id, data.hatch);
   return (
     <aside className="flex h-full w-[252px] shrink-0 flex-col gap-px bg-surface-2 px-2.5 pt-2.5 pb-2">
       <div className="flex items-center gap-2 px-1.5 pt-1 pb-2.5">
@@ -104,6 +108,7 @@ export function Sidebar({
           <PanelLeftClose />
         </Button>
       </div>
+      {data.hatch && <HatchProgress view={data.hatch} fresh={hatchFresh} />}
       {/* 方案 D：「新会话」右边并排一个方块搜索按钮（⌘K）；查看者没有「新会话」，搜索占整行 */}
       {canStart ? (
         <div className="mb-0.5 flex gap-1.5">

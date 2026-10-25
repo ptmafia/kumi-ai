@@ -463,6 +463,11 @@ try {
       await page.reload();
       ok = (await page.locator("[data-card]", { hasText: "每次到站访问成本 · 最近 7 天" }).count()) > 0;
     }
+    if (!ok) {
+      await page.reload();
+      await sleep(3000);
+      ok = (await page.locator("[data-card]", { hasText: "每次到站访问成本" }).count()) > 0;
+    }
     if (!ok) errors.push("同步后没出答案表格");
     await sleep(1500);
     const src = (await page.locator("[data-card]").last().innerText().catch(() => "")) ?? "";

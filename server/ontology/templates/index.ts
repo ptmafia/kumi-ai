@@ -169,6 +169,8 @@ export function withSiteMetrics(def: OntologyDef, o: { locale?: Locale; timezone
       def.metrics.push(
         metric(tx, io, {
           name: "click_to_visit_rate",
+          // 点击当天还在涨、Ptengine 今天的数还在增加（回补 1 天）
+          restatementDays: 1,
           title: msg("点击到站率"),
           synonyms: ["到站率", "点击到达率", "落地率", "click to visit rate", "landing rate", "到達率"],
           description: msg("广告点击了，有多少真的到了网站：网站上按活动参数（utm_campaign）记到这个广告活动的访问次数 ÷ 广告点击。活动参数对不上广告活动名称或编号的访问不算进分子。要先把每日广告花费和每日活动访问同步到 Kumi 才能算。"),
@@ -201,6 +203,8 @@ export function withSiteMetrics(def: OntologyDef, o: { locale?: Locale; timezone
       def.metrics.push(
         metric(tx, io, {
           name: "click_to_lead_rate",
+          // 点击当天还在涨、Ptengine 今天的数还在增加（回补 1 天）
+          restatementDays: 1,
           title: msg("点击留资率"),
           synonyms: ["点击转化率（网站）", "click to lead rate", "クリック CV 率"],
           description: msg("广告点击里有多少在网站上完成了留资 / 转化目标：网站上按活动参数记到这个广告活动的留资数 ÷ 广告点击。要先把每日广告花费和每日留资同步到 Kumi 才能算。"),

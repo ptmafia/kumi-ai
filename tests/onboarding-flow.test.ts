@@ -237,7 +237,9 @@ test("查看者：只走欢迎、团队口径、需要你的时候；没有写�
   assert.deepEqual(ns.map((n) => n.step), ["role", "rules", "needs"]);
   assert.equal(ns[1].reply, "直接开始");
   assert.match(ns[0].text, /你是查看者/);
-  assert.match(ns[2].text, /等你处理/);
+  // 侧栏「等你处理」只算确认与提问；评审请求走铃铛通知（查看者首页没有「今天」）
+  assert.match(ns[2].text, /铃铛/);
+  assert.doesNotMatch(ns[2].text, /等你处理/);
 });
 
 test("跳过与续做：所有者跳过接数据 → 不出答案，「今天」只讲清楚；看过示例数据后能回到接数据", async () => {

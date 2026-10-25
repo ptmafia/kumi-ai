@@ -65,3 +65,12 @@ test("概览「待处理」只有检查变化的发现时：不写变更的说�
   const src = readFileSync("src/features/ontology/ChangesPanel.tsx", "utf8");
   assert.match(src, /description=\{view\.groups\.length > 0 \|\| view\.review \?/, "没有变更时不写变更的说明");
 });
+
+test("撤销自动应用的确认按钮用「撤销操作」的译法（en Undo），不是吊销链接的 Revoke", async () => {
+  const { readFileSync } = await import("node:fs");
+  const drift = readFileSync("src/features/ontology/DriftPanel.tsx", "utf8");
+  assert.doesNotMatch(drift, /confirmLabel=\{t\("撤销"\)\}/);
+  const { DICTS } = await import("../shared/i18n/locales/index.ts");
+  assert.match(drift, /confirmLabel=\{t\("undo::撤销"\)\}/);
+  assert.equal(DICTS.en["undo::撤销"], "Undo");
+});

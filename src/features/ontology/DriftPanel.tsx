@@ -150,7 +150,7 @@ export function DriftSection({ detail, onChanged, onSettings, onGrouping }: { de
           tone="primary"
           title={t("撤销 v{v} 的自动应用？", { v: rec.v })}
           description={t("回到 v{prev} 的定义，发布成新版本 v{next}。草稿里别的未发布修改会留着。", { prev: rec.v - 1, next: rec.v + 1 })}
-          confirmLabel={t("撤销")}
+          confirmLabel={t("undo::撤销")}
           errorPrefix={t("没能撤销：")}
           successMessage={t("已撤销，发布成了 v{v}", { v: rec.v + 1 })}
           onConfirm={async () => {

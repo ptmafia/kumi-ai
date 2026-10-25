@@ -40,8 +40,8 @@ const dict: Record<string, string> = {
   "团队说明最多 4000 字": "Team instructions can be at most 4,000 characters",
   "这个模型连接不存在，请重新选择": "This model connection doesn't exist. Choose another one.",
   "Kumi 助手的设置刚被别人改过，刷新页面后再改": "Someone else just changed the Kumi assistant settings. Refresh the page and try again.",
-  "你是{role}：可以修改 Kumi 助手，查看模型连接、用量和数据与存储，其他设置只有工作空间所有者可以管理。":
-    "Your role is {role}: you can change the Kumi assistant and view model connections, usage, and data & storage. Only the workspace owner can manage other settings.",
+  "你是{role}：可以查看 Kumi 助手、模型连接、用量和数据与存储，其他设置只有工作空间所有者可以管理。":
+    "Your role is {role}: you can view the Kumi assistant, model connections, usage, and data & storage. Only the workspace owner can manage other settings.",
   "已保存，下一次对话起生效": "Saved. Takes effect from the next message.",
   "工作空间里每个人默认都和 Kumi 对话。这里的设置对整个工作空间生效。": "Everyone in the workspace talks to Kumi by default. These settings apply to the whole workspace.",
   "逐个设置": "Customize",

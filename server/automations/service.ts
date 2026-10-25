@@ -443,8 +443,8 @@ export async function setAutomationStatus(ctx: Context, id: string, status: "act
     if (!creator || creator.role === "viewer") {
       const { asset } = await automationOrFail(ctx, id, "manage").catch(() => ({ asset: null }));
       if (!asset || ctx.userId === rec.createdBy || ctx.role === "viewer") {
-        if (!creator) fail(409, "创建者已经离开工作空间：能管理这个自动化的人恢复后，改由他的身份运行");
-        fail(409, "创建者现在只能查看：能管理这个自动化的人恢复后，改由他的身份运行");
+        if (!creator) fail(409, "创建者已经离开工作空间：能管理这个自动化的人恢复后，改由对方的身份运行");
+        fail(409, "创建者现在只能查看：能管理这个自动化的人恢复后，改由对方的身份运行");
       }
       takeover = true;
     }

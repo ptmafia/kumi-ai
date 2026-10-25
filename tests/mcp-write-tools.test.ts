@@ -76,6 +76,21 @@ test("kumi_list_actions：动作名、参数、风险（集成动作 = 高）", 
   assert.equal(pause.risk, "high");
 });
 
+test("kumi_list_actions 带 object：按对象的真实类型列动作（_oid 没有类型前缀）", async () => {
+  const found = await call(tok.access_token, "kumi_resolve_entity", { text: "m1", type: "campaign" });
+  const oid = found.result.structuredContent.data.candidates.find((c: { oid: string }) => c.oid === metaOid("m1"))?.oid;
+  assert.ok(oid, JSON.stringify(found.result.structuredContent).slice(0, 400));
+  const r = await call(tok.access_token, "kumi_list_actions", { object: oid });
+  const names = r.result.structuredContent.data.actions.map((a: { name: string }) => a.name);
+  assert.ok(names.includes("pause_campaign"), JSON.stringify(r.result).slice(0, 400));
+  const byType = (await call(tok.access_token, "kumi_list_actions", { type: "campaign" })).result.structuredContent.data.actions.map((a: { name: string }) => a.name);
+  assert.deepEqual(names.sort(), byType.sort());
+  // 不认得的对象：说清楚，不假装「没有能提交的动作」
+  const unknown = await call(tok.access_token, "kumi_list_actions", { object: "oAAAAAAAAAAAAAAAAAAAA" });
+  assert.equal(unknown.result.isError, true, JSON.stringify(unknown.result).slice(0, 300));
+  assert.match(textOf(unknown.result), /kumi_resolve_entity/);
+});
+
 test("kumi_run_action（平台写）：高风险——白名单宿主也不发凭据，只给 Kumi 页面；确认后只调一次平台写，审计 via mcp:<grant>", async () => {
   fake.reset();
   const r = await call(tok.access_token, "kumi_run_action", { action: "pause_campaign", object: metaOid("m1") }, UI);

@@ -1323,6 +1323,8 @@ export function knownObject(ws: string, type: string, oid: string): Record<strin
   const hit = knownKeys.get(`${ws}|${oid}`);
   return hit && hit.type === type ? { ...hit.key, ...(hit.title ?? {}) } : null;
 }
+/** 最近取到过的实时对象是哪个类型（_oid 是哈希，看不出类型）；不认得返回 null */
+export const knownType = (ws: string, oid: string): string | null => knownKeys.get(`${ws}|${oid}`)?.type ?? null;
 /** 这些 _oid 的主键（都认得才返回；有一个不认得就 null，调用方照旧取一页按 _oid 对） */
 export function keysOfOids(ws: string, type: string, oids: string[]): Record<string, unknown>[] | null {
   const out: Record<string, unknown>[] = [];

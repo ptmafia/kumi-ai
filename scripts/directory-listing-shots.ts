@@ -61,14 +61,14 @@ const call = async (host: string, name: string, args: Record<string, unknown>) =
 const html = (await rawModern(base, tok, "resources/read", { uri: "ui://kumi/confirm.html" }, { clientName: "claude-ai", clientCaps: UI })).json.result.contents[0].text as string;
 const oid = (await call("claude-ai", "kumi_resolve_entity", { text: "Performance Max – Trench", type: "campaign" })).structuredContent.data.candidates[0].oid;
 
-const HOST = (width: number) => `<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0;padding:0;background:#fff}iframe{border:0;width:${width}px;height:120px;display:block}</style></head>
+const HOST = (width: number, hostName: string) => `<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0;padding:0;background:#fff}iframe{border:0;width:${width}px;height:120px;display:block}</style></head>
 <body><iframe id="f" sandbox="allow-scripts"></iframe><script>
 const f = document.getElementById("f");
 const send = (m) => f.contentWindow.postMessage(m, "*");
 window.addEventListener("message", async (e) => {
   if (e.source !== f.contentWindow) return;
   const m = e.data; if (!m || m.jsonrpc !== "2.0") return;
-  if (m.method === "ui/initialize") return send({ jsonrpc: "2.0", id: m.id, result: { protocolVersion: "2026-01-26", hostInfo: { name: "listing-shots", version: "1" }, hostCapabilities: { openLinks: {}, serverTools: {}, updateModelContext: { text: {} } }, hostContext: { theme: "light", locale: "en-US", displayMode: "inline", containerDimensions: { maxWidth: ${width} } } } });
+  if (m.method === "ui/initialize") return send({ jsonrpc: "2.0", id: m.id, result: { protocolVersion: "2026-01-26", hostInfo: { name: "${hostName}", version: "1" }, hostCapabilities: { openLinks: {}, serverTools: {}, updateModelContext: { text: {} } }, hostContext: { theme: "light", locale: "en-US", displayMode: "inline", containerDimensions: { maxWidth: ${width} } } } });
   if (m.method === "ui/notifications/initialized") return send({ jsonrpc: "2.0", method: "ui/notifications/tool-result", params: window.__toolResult });
   if (m.method === "ui/notifications/size-changed") { if (m.params && m.params.height) f.style.height = Math.ceil(m.params.height) + "px"; return; }
   if (m.method === "tools/call") { const r = await window.kumiCall(m.params.name, m.params.arguments || {}); return send({ jsonrpc: "2.0", id: m.id, result: r }); }
@@ -82,7 +82,7 @@ async function cardShot(name: string, host: string, width: number, scale: number
   const ctx = await browser.newContext({ viewport: { width, height: 1000 }, deviceScaleFactor: scale, reducedMotion: "reduce" });
   const page = await ctx.newPage();
   await page.exposeFunction("kumiCall", (n: string, a: Record<string, unknown>) => call(host, n, a));
-  await page.setContent(HOST(width));
+  await page.setContent(HOST(width, host));
   await page.evaluate(([h, r]) => (window as any).__start(h, r), [html, result] as const);
   const frame = page.frameLocator("#f");
   await frame.locator("section, [data-approval]").first().waitFor({ timeout: 15000 });

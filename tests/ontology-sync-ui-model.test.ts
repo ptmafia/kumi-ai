@@ -118,3 +118,13 @@ test("卡片出处：读同步数据的指标写「已同步 · 含 X」，「�
   assert.equal(sourceText({ stepId: "s", label: "x", metric: m } as never, "zh"), "MER（扣退款） · 自有口径 · 已同步 · 含 Shopify、Meta");
   assert.match(dataText(m as never, "zh").text, /^同步到 Kumi 的 Shopify、Meta 数据 · 截至 /);
 });
+
+test("卡片：同步数据还在回填时，卡片下面写明只含哪天以后", async () => {
+  const { metricSourceOf } = await import("../server/engine/cards/sources.ts");
+  const { sourceNotes } = await import("../src/features/cards/sources.ts");
+  const value = { metric: { name: "mer" }, provenance: { title: "MER（扣退款）", perspective: "ours", version: 1, scope: "core", mode: "stored", synced: true, platforms: ["Shopify"] }, sync: { status: "backfilling", coveredFrom: "2026-08-01", through: "2026-10-25", etaSeconds: 300, types: ["订单"] }, rows: [], total: { value: 1 } };
+  const m = metricSourceOf(value)!;
+  assert.deepEqual(m.syncPartial, { from: "2026-08-01", backfilling: true });
+  const notes = sourceNotes([{ stepId: "s", label: "x", metric: m } as never], "zh");
+  assert.ok(notes.some((n) => /还在同步历史数据：只含 .*8.*1.* 以后的，更早的部分不在里面/.test(n)), JSON.stringify(notes));
+});

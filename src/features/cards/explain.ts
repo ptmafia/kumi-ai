@@ -154,9 +154,13 @@ export function clock(ms: number, loc: Locale = locale(), now = Date.now()): str
 
 /** 没取全时写取到多少（出处那一行的提醒与「数据」这一行共用）；取全了返回 null。合计类写「数字偏小」，比率、平均这类写「只算了取到的部分，可能和全量有出入」 */
 export function incompleteText(m: Metric, loc: Locale = locale()): string | null {
+  // 同步数据还没覆盖整段（S 按需同步）：只含哪天以后
+  const sync = m.syncPartial
+    ? translate(loc, m.syncPartial.backfilling ? msg("还在同步历史数据：只含 {from} 以后的，更早的部分不在里面") : msg("只同步了 {from} 以后的数据，更早的部分不在里面"), { from: shortDate(m.syncPartial.from, loc) })
+    : null;
   const e = m.explain;
-  if (!e) return m.truncated ? translate(loc, msg("没取全，数字偏小")) : null;
-  if (e.complete) return null;
+  if (!e) return sync ?? (m.truncated ? translate(loc, msg("没取全，数字偏小")) : null);
+  if (e.complete) return sync;
   const effect = translate(loc, e.summable === false ? msg("只算了取到的部分，可能和全量有出入") : msg("数字偏小"));
   const parts: string[] = [];
   const c = e.coverage;
@@ -177,6 +181,7 @@ export function incompleteText(m: Metric, loc: Locale = locale()): string | null
   const days = gapLine([...g.partial, ...g.missing], new Map([...g.missing.map((d) => [d, "missing"] as const), ...g.partial.map((d) => [d, "partial"] as const)]), loc);
   if (days) parts.push(days);
   if (e.failedSources?.length) parts.push(translate(loc, msg("{sources} 这次没取到，结果里不含它"), { sources: list(e.failedSources, loc) }));
+  if (sync) parts.unshift(sync);
   return parts.length ? parts.join(translate(loc, msg("；"))) : null;
 }
 

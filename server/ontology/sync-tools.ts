@@ -92,7 +92,7 @@ async function estimate(ctx: Context, rt: OntologyRuntime, t: RuntimeType, from:
   }
 }
 
-export async function planSync(tc: Pick<ToolContext, "ctx">, a: Args): Promise<{ rt: OntologyRuntime; types: RuntimeType[]; since: string; data: SyncCardData }> {
+export async function planSync(tc: Pick<ToolContext, "ctx">, a: Args, o: { estimate?: boolean } = {}): Promise<{ rt: OntologyRuntime; types: RuntimeType[]; since: string; data: SyncCardData }> {
   const ctx = asUser(tc.ctx);
   if (!(ctx.role === "owner" || ctx.role === "editor")) throw new CallRefused("同步要工作空间所有者或编辑者确认，你这次不能发起。告诉用户：可以请所有者或编辑者在对话里说「同步下来」。");
   const { rt } = await coreRuntime(ctx);
@@ -108,7 +108,8 @@ export async function planSync(tc: Pick<ToolContext, "ctx">, a: Args): Promise<{
   if (types.every(already))
     throw new CallRefused(`这些数据已经在同步（${types.map((t) => t.title).join("、")}），不用再确认：直接用 compute_metric 算；还在回填时结果会写明只含哪天以后。`);
   const todo = types.filter((t) => !already(t));
-  const ests = await Promise.all(todo.map((t) => estimate(ctx, rt, t, from, today)));
+  // 确认之后执行时不再估一遍（卡上已经估过；不再多调一次平台）
+  const ests: { rows: number | null; ms: number | null; error?: ApiError }[] = o.estimate === false ? todo.map(() => ({ rows: null, ms: null })) : await Promise.all(todo.map((t) => estimate(ctx, rt, t, from, today)));
   const blocked = ests.find((e) => e.error);
   if (blocked?.error) {
     const d = (blocked.error.details ?? {}) as { next?: unknown; sources?: { error?: { next?: unknown } }[] };
@@ -168,7 +169,7 @@ export async function compileSyncTools(tc: ToolContext, kit: OntologyToolKit): P
       executionMode: "sequential",
       async execute(callId: string, a: Args, _u: unknown, t: ToolContext, _inv: unknown, context: ChordContext) {
         await kit.check(t, context);
-        const p = await planSync(t, a);
+        const p = await planSync(t, a, { estimate: false });
         const ctx = asUser(t.ctx);
         let views = await startSync(ctx, { types: p.types.map((x) => x.name), since: p.since, question: a.question?.trim() ? { sessionId: t.sessionId, text: a.question } : null });
         const { emit } = await import("../runtime.ts");

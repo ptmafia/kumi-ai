@@ -91,10 +91,12 @@ test("算不了 → 下一轮有 sync_data，出确认卡（同步什么、回�
   assert.ok(d.estimate.rows > 0);
   assert.equal(d.estimate.used >= 0, true);
   assert.equal(await repo(OntoSyncStates).countBy({ workspaceId: ws }), 0, "确认前不同步");
+  const callsBefore = fake.calls.length;
   const r = await app.request(`/actions/${act.id}/decision`, "POST", { approved: true });
   assert.equal(r.status, 200, r.text);
   const done = await app.waitRun(runId);
   assert.equal(done.status, "completed", done.error);
+  assert.equal(fake.calls.length, callsBefore, "确认后执行不再估一遍（卡上估过了，不多调平台）");
   assert.equal(await repo(OntoSyncStates).countBy({ workspaceId: ws }), 2);
   const out = JSON.parse(result.replace(/^\[step:[^\]]+\]\s*/, ""));
   assert.ok(["backfilling", "ready"].includes(out.status), result);

@@ -254,6 +254,8 @@ export type CardSourceMetric = {
   mode: "live" | "stored";
   /** 读的是同步到 Kumi 的来源数据（S 按需同步）：出处写「已同步 · 含 X」 */
   synced?: true;
+  /** 同步数据还没覆盖整段（回填中，或同步窗口晚于期间起点）：只含 from 以后的数据，卡片下面写明 */
+  syncPartial?: { from: string; backfilling: boolean };
   asOf?: number;
   fetchedAt?: number;
   /** 实际取到数据的来源（显示名） */

@@ -179,8 +179,8 @@ model.setScript("kumi-walk", (i) => {
       return { calls: [{ id: `c${++ids.n}`, name: "show_card", args: { type: "kpi", title: "MER（扣退款）· 过去 12 个月", data: { items: [{ label: "MER（扣退款）", value: { $ref: `${lastId}#/total/value` } }] } } }] };
     }
     const metricRes = i.toolResults.map((r) => String(r.content)).reverse().find((c) => /"metric"/.test(c) && /"total"/.test(c)) ?? "";
-    const m = /"coveredFrom":"(\d{4}-\d{2}-\d{2})"/.exec(metricRes);
-    return { text: /"sync":\{"status":"backfilling"/.test(metricRes) && m ? SAY.zh.partial(`只含 ${m[1]} 以后的数据，更早的还在回填，所以数字偏小`) : SAY.zh.full };
+    const m = /"coveredFrom":\s*"(\d{4}-\d{2}-\d{2})"/.exec(metricRes);
+    return { text: /"sync":\s*\{\s*"status":\s*"backfilling"/.test(metricRes) && m ? SAY.zh.partial(`只含 ${m[1]} 以后的数据，更早的还在回填，所以数字偏小`) : SAY.zh.full };
   }
   if (u.includes("按订单归因")) {
     if (n === 0) return { calls: [{ id: "r1", name: "compute_metric", args: { metric: "roas", groupBy: ["campaign"], period: "last_30_days" } }] };
@@ -388,6 +388,8 @@ try {
   await send(s3.id, "把客户也同步下来");
   await page.locator("[data-sync-preview]").waitFor({ timeout: 60000 });
   await page.locator("[data-approval]").last().getByRole("button", { name: BUTTON.zh }).first().click();
+  // 客户开始同步后再让 Shopify 授权失效（模拟同步途中连接被撤销）
+  await poll("客户开始同步", async () => (await syncs()).some((v) => v.type === "customer"), 60000);
   fake.fail.shopify = { status: 401 };
   await poll("客户同步出错", async () => (await syncs()).some((v) => v.type === "customer" && v.status === "error"), 180000);
   await waitIdle(s3.id).catch(() => {});

@@ -66,7 +66,7 @@ export function sourceHint(sources: CardSourceInfo[], loc: Locale = locale()): s
 export function sourceNotes(sources: CardSourceInfo[], loc: Locale = locale()): string[] {
   const out: string[] = [];
   // 带「怎么算的」的出处（feat/trust-explain）：写明取到多少（「没取全：时限内只取到约 40%（3,300 条），数字偏小」）
-  const explained = sources.filter((s) => s.metric?.explain);
+  const explained = sources.filter((s) => s.metric?.explain || s.metric?.syncPartial);
   for (const s of explained) {
     const why = incompleteText(s.metric!, loc);
     const line = why ? `${metricTitle(s.metric!, loc)} · ${why}` : null;

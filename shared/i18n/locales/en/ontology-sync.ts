@@ -102,5 +102,7 @@ const dict: Record<string, string> = {
   "换成用我的连接": "Use my connection",
   "读同步到 Kumi 的数据": "Uses data synced to Kumi",
   "同步到 Kumi 的 {platforms} 数据": "{platforms} data synced to Kumi",
+  "还在同步历史数据：只含 {from} 以后的，更早的部分不在里面": "Still syncing history: only data from {from} on is included; the earlier part isn't in yet",
+  "只同步了 {from} 以后的数据，更早的部分不在里面": "Only data from {from} on is synced; the earlier part isn't included",
 };
 export default dict;

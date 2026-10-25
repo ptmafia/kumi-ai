@@ -273,6 +273,7 @@ try {
   await page.getByRole("button", { name: "保存请求头" }).click();
   await until(async () => (await page.getByRole("dialog").count()) === 0, "G2 接好后抽屉自己关上，回到这条对话");
   check(new URL(page.url()).hash.startsWith(`#/c/${gsid}`), "G2 一直在这条对话里");
+  await sleep(900);
   const toasts = await page.locator("[data-sonner-toast]").count();
   check(toasts <= 1, `G2 接好只留一条提示（现在 ${toasts} 条，设计复核 C3）`);
   const sname = (await owner(`/sessions/${gsid}`)).body?.session?.name;

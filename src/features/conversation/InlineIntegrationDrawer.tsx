@@ -53,8 +53,12 @@ export function InlineIntegrationDrawer({ data }: { data: Bootstrap }) {
     }
     if (!wasReady.current && ready) {
       // 一次接好只留一条提示（复核 C3：保存凭据、自动发布、回到对话三条叠在一起，还压住内容）
-      toast.dismiss();
-      toast.success(t("「{name}」接好了", { name: resource.name }));
+      // 等保存凭据 / 请求头那一下自己的提示出完再收拢（它在重新取集成之后才弹）
+      const name = resource.name;
+      setTimeout(() => {
+        toast.dismiss();
+        toast.success(t("「{name}」接好了", { name }));
+      }, 500);
       integrationChanged(resource.id);
       // 接好后服务端已经退出接入模式：页头不再挂「正在接入」
       setTimeout(conversationReload, 600);

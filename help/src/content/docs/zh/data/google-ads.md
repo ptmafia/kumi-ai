@@ -7,12 +7,12 @@ assets: [connection, ontology]
 capabilities: [D04]
 philosophy: [answer-first, one-gate]
 roles: [owner, editor]
-verified: 2026-10-25@84f2feba
+verified: 2026-10-25@fff2ba85
 ---
 
 连接 Google Ads，就是让 Kumi 用你团队授权的 Google 账号，实时读取 Google Ads 客户账号里每个广告系列每天的花费、展示、点击、转化和转化价值。连好之后，「Kumi 演示」的投放负责人问「双十一那周 Google 和 Meta 哪边的 ROAS 高」，Kumi 两边各取 7 天的数，都按「ROAS（平台口径）」算，放在一张表里比给他看。
 
-和 Meta 不同，Google Ads 需要三样凭据：一个 OAuth 应用（Client ID 与 Client Secret）、一次账号授权，以及 Google Ads 的 developer token。这些都要在 Google 那边由人来拿，Kumi 拿不了；但其余的——照官方文档起草连接、写好要勾的权限和回调地址、试调用、发布、生成本体——都由 Kumi 在对话里完成，这就是[先答后建](/zh/philosophy/answer-first/)。做完你得到一个团队共用的只读连接，Google Ads 的数据并进同一套本体，和 Meta、Shopify 用同一个 ROAS 口径。默认只读，要暂停或调预算得另外开启写权限，每次执行都要你在确认卡上允许，见[同一道确认闸](/zh/philosophy/one-gate/)。
+和 Meta 不同，Google Ads 需要三样凭据：一个 OAuth 应用（Client ID 与 Client Secret）、一次账号授权，以及 Google Ads 的 developer token。这些都要在 Google 那边由人来拿，Kumi 拿不了；但其余的——照官方文档起草连接、写好要勾的权限和回调地址、试调用、发布、生成本体——都由 Kumi 在对话里完成，这就是[先答后建](/zh/philosophy/answer-first/)。做完你得到一个团队共用的只读连接，Google Ads 的数据并进同一套本体，和 Meta 用同一个 ROAS（平台口径）。默认只读，要暂停或调预算得另外开启写权限，每次执行都要你在确认卡上允许，见[同一道确认闸](/zh/philosophy/one-gate/)。
 
 :::note[开始前]
 - **谁能操作**：编辑者能让 Kumi 建好连接；Client Secret、developer token 和团队共用的授权要由工作空间所有者填写或完成（卡片和连接页上有 **通知所有者**）。

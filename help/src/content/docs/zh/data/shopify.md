@@ -7,12 +7,12 @@ assets: [connection, ontology]
 capabilities: [D05]
 philosophy: [answer-first, proactive]
 roles: [owner, editor]
-verified: 2026-10-25@84f2feba
+verified: 2026-10-25@fff2ba85
 ---
 
 连接 Shopify，就是让 Kumi 用你在 Shopify 开发者后台建的应用，实时读取店铺的订单、客户、商品款式和库存。连好之后，「Kumi 演示」的运营问「双十一那周卖了多少，客单价多少，新客占几成」，Kumi 直接按 Shopify 的订单算（排除测试单和已取消的单）；主推款「银灰跑鞋」42 码库存只剩 3 双时，首页 **今天** 会提醒「主推商品「银灰跑鞋」库存低：可售 3 件」，旁边就是 **准备暂停** 还在推它的广告。
 
-店铺数据是营销场景里的「自有口径」：广告平台自报的转化各有各的归因，订单才是实际收到的钱。接上 Shopify 后，Kumi 能把花费和订单放在一起算净 ROAS，也能盯着主推款的库存，这正是[先答后建](/zh/philosophy/answer-first/)和[主动提醒](/zh/philosophy/proactive/)的基础。你只需要在 Shopify 那边建一个只读应用、复制两项凭据，其余由 Kumi 完成；这个连接只读，Kumi 不会改店铺里的任何东西。
+店铺数据是营销场景里的「自有口径」：广告平台自报的转化各有各的归因，订单才是实际收到的钱。接上 Shopify 后，Kumi 能按订单回答订单金额、客单价、新客和复购，也能盯着主推款的库存，这正是[先答后建](/zh/philosophy/answer-first/)和[主动提醒](/zh/philosophy/proactive/)的基础。你只需要在 Shopify 那边建一个只读应用、复制两项凭据，其余由 Kumi 完成；这个连接只读，Kumi 不会改店铺里的任何东西。
 
 :::note[开始前]
 - **谁能操作**：编辑者能让 Kumi 建好连接；Client ID 和 Client Secret 是全团队共用的凭据，由工作空间所有者填写。

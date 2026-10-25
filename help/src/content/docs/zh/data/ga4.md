@@ -7,7 +7,7 @@ assets: [connection, ontology]
 capabilities: [D06]
 philosophy: [answer-first, traceable-numbers]
 roles: [owner, editor]
-verified: 2026-10-25@84f2feba
+verified: 2026-10-25@fff2ba85
 ---
 
 连接 GA4，就是让 Kumi 用一个有查看权限的 Google 账号，实时读取你 GA4 媒体资源里每天的访问次数、有效访问和关键事件，按来源 / 媒介、活动名称和落地页分开。连好之后，「Kumi 演示」的投放负责人问「双十一那周 Meta 广告带来了多少访问，落地页「银灰跑鞋」接住了多少」，Kumi 从 GA4 取访问数、从 Meta 取花费，放在一起回答。
@@ -51,7 +51,7 @@ Kumi 进入接入模式（页头 **正在接入 GA4**），按 GA4 的标准读�
 
 ## 连好后默认能取到什么
 
-GA4 只用一个读动作「运行报表」，按天聚合取数。本体里出现两个对象类型：
+GA4 只用一个读动作「报表」，按天聚合取数。本体里出现两个对象类型：
 
 | 对象类型 | 是什么 | 按什么分开 |
 |---|---|---|
@@ -111,6 +111,18 @@ GA4 只用一个读动作「运行报表」，按天聚合取数。本体里出�
 <summary>GA4 和 Ptengine 都接了，问访问时用哪个？</summary>
 
 两个都会出现在本体里，各有自己的指标名（例如「访问次数」和「网站访问次数」）。问的时候说清楚来源，或者在本体里定好团队默认看哪个，见 [定义一个指标口径](/zh/ontology/define-metric/)。
+</details>
+
+<details>
+<summary>GA4 里的「来源 / 媒介」和广告平台的活动对不上？</summary>
+
+GA4 按访问带的 UTM 或 Google Ads 自动标记识别活动；广告链接没加 utm_campaign 时，访问会记在「(not set)」或泛泛的来源下。请投放同事给每个广告的落地页加上活动参数，之后的访问就能按活动名对上；以前的数据不会补回来。Kumi 回答时如果发现 (not set) 比例偏高，会在答案里提醒你。
+</details>
+
+<details>
+<summary>换了一个媒体资源，以前问过的数会变吗？</summary>
+
+会。本体设置里的 GA4 媒体资源编号改了之后，之后所有 GA4 的指标都从新的媒体资源取，包括你重新打开的旧会话里再问一次的结果。存进资产库的答案保留当时的数字。
 </details>
 
 更多症状见 [连不上、授权过期、看不到数据](/zh/troubleshoot/connections/)。

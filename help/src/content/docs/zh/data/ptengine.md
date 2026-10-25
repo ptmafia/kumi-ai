@@ -7,7 +7,7 @@ assets: [connection, ontology]
 capabilities: [D07]
 philosophy: [answer-first]
 roles: [owner]
-verified: 2026-10-25@84f2feba
+verified: 2026-10-25@fff2ba85
 ---
 
 连接 Ptengine，就是让 Kumi 通过 Ptengine 官方的 MCP 服务，用你授权的 Ptengine 账号读取站点每天的访问、来源、活动参数（UTM）、落地页和留资。连好之后，「Kumi 演示」的投放负责人问「双十一那周 Meta 广告带来的访问里，哪个落地页跳出最多」，Kumi 从 Ptengine 取按活动参数和落地页分开的访问与跳出，再和 Meta 的花费对上，告诉他「银灰跑鞋 · 新品」这个落地页跳出率 71%，比站点平均高 18 个百分点。
@@ -126,6 +126,18 @@ MCP 连接和它的授权不会复制到其他工作空间。在那个工作空�
 <summary>我是编辑者，为什么没法接 Ptengine？</summary>
 
 MCP 服务只有工作空间所有者能接入。请所有者在对话里说「接上 Ptengine」，接好后你直接问就行。
+</details>
+
+<details>
+<summary>Ptengine 和 GA4 的访问数为什么不一样？</summary>
+
+两个工具统计访问的方式不同（会话怎么切分、哪些访问被过滤），数字有差距是正常的。团队定好以哪个为准，在问的时候说清来源，或者在本体里把常问的指标定成团队默认，见 [定义一个指标口径](/zh/ontology/define-metric/)。Kumi 回答时会写明这次用的是哪个指标，你可以展开看怎么算的。
+</details>
+
+<details>
+<summary>换了留资目标，以前的留资数会变吗？</summary>
+
+会。「留资 / 转化目标」改了之后，「留资数」「留资率」都按新的目标重新取，问过去的日期也一样。存进资产库的答案保留当时的数字。
 </details>
 
 ## 相关文章

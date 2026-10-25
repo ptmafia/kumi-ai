@@ -68,8 +68,8 @@ const dict: Record<string, string> = {
   "再运行下面这行完成登录：": "Then run this to sign in:",
   "在 Claude（网页或桌面版）的设置里打开「连接器」，点「添加自定义连接器」。": "In Claude (web or desktop) settings, open \"Connectors\" and click \"Add custom connector\".",
   "名称填 Kumi，地址填上面的 MCP 地址，保存后点「连接」。": "Enter Kumi as the name and the MCP address above as the URL. Save, then click \"Connect\".",
-  "在 ChatGPT 的设置里找到添加自定义连接器（MCP）的入口。": "In ChatGPT settings, find where to add a custom connector (MCP).",
-  "名称填 Kumi，地址填上面的 MCP 地址，认证方式选 OAuth，保存。": "Enter Kumi as the name and the MCP address above as the URL, choose OAuth for authentication, and save.",
+  "在 ChatGPT 的设置里打开「应用与连接器」，到最下面的「高级设置」打开开发者模式。": "In ChatGPT settings, open “Apps & Connectors”, then turn on Developer mode under “Advanced settings” at the bottom.",
+  "回到「应用与连接器」点「创建」：名称填 Kumi，MCP 地址填上面的地址，认证方式选 OAuth，保存。": "Back in “Apps & Connectors”, choose “Create”: enter Kumi as the name and the MCP address above as the URL, choose OAuth for authentication, and save.",
   "在 Cursor 的 MCP 设置里添加服务器，或者把下面这段加进 ~/.cursor/mcp.json：": "Add a server in Cursor's MCP settings, or add this to ~/.cursor/mcp.json:",
   "Cursor 提示需要登录时点登录。": "When Cursor says you need to sign in, click to sign in.",
   "运行命令「MCP: Add Server」，类型选 HTTP，地址填上面的 MCP 地址，名称填 kumi；或者把下面这段加进 .vscode/mcp.json：": "Run the \"MCP: Add Server\" command, choose HTTP, enter the MCP address above, and name it kumi. Or add this to .vscode/mcp.json:",
@@ -134,5 +134,7 @@ const dict: Record<string, string> = {
   "没有做任何改动。": "Nothing was changed.",
   "回到 {client}，说一句「好了」，它会查到结果。": "Go back to {client} and say “done” — it will find the result.",
   "回到 {client} 继续就行：它下次查的时候会知道你拒绝了。": "Go back to {client} and carry on: it will see that you denied this the next time it checks.",
+  "隐私政策": "Privacy policy",
+  "服务条款": "Terms of service",
 };
 export default dict;

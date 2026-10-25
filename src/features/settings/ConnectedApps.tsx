@@ -59,7 +59,7 @@ export function connectSteps(client: ConnectClient, url: string): Step[] {
     case "claude":
       return [{ text: t("在 Claude（网页或桌面版）的设置里打开「连接器」，点「添加自定义连接器」。") }, { text: t("名称填 Kumi，地址填上面的 MCP 地址，保存后点「连接」。") }, { text: allow }];
     case "chatgpt":
-      return [{ text: t("在 ChatGPT 的设置里找到添加自定义连接器（MCP）的入口。") }, { text: t("名称填 Kumi，地址填上面的 MCP 地址，认证方式选 OAuth，保存。") }, { text: allow }];
+      return [{ text: t("在 ChatGPT 的设置里打开「应用与连接器」，到最下面的「高级设置」打开开发者模式。") }, { text: t("回到「应用与连接器」点「创建」：名称填 Kumi，MCP 地址填上面的地址，认证方式选 OAuth，保存。") }, { text: allow }];
     case "cursor":
       return [{ text: t("在 Cursor 的 MCP 设置里添加服务器，或者把下面这段加进 ~/.cursor/mcp.json："), code: JSON.stringify({ mcpServers: { kumi: { url } } }, null, 2) }, { text: t("Cursor 提示需要登录时点登录。") }, { text: allow }];
     case "vscode":

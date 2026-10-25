@@ -183,3 +183,25 @@ test("G8 ChatGPT 域名验证：配了 KUMI_OPENAI_APPS_CHALLENGE 就纯文本�
   }
   assert.equal((await fetch(base + "/.well-known/openai-apps-challenge")).status, 404);
 });
+
+test("G9 同意页的数据带隐私政策与服务条款地址：只认 https 的 KUMI_PRIVACY_URL / KUMI_TERMS_URL，没配不给", async () => {
+  const { pkce: p2 } = await import("./helpers/mcp.ts");
+  const { registerClient } = await import("./helpers/mcp.ts");
+  const cid = (await registerClient(base, { redirect_uris: ["http://127.0.0.1:9999/callback"] })).json.client_id;
+  const view = async () => {
+    const u = `${base}/oauth/authorize?` + new URLSearchParams({ response_type: "code", client_id: cid, redirect_uri: "http://127.0.0.1:9999/callback", code_challenge: p2().challenge, code_challenge_method: "S256", state: "s" });
+    const r = await fetch(u, { redirect: "manual" });
+    const req = new URL(r.headers.get("location")!, base).searchParams.get("req");
+    const browser = /^([^;]+)/.exec(r.headers.get("set-cookie") ?? "")![1];
+    return (await fetch(`${base}/api/oauth/requests/${req}`, { headers: { cookie: `${OWNER}; ${browser}` } })).json();
+  };
+  process.env.KUMI_PRIVACY_URL = "https://kumi.example.com/privacy";
+  process.env.KUMI_TERMS_URL = "javascript:alert(1)";
+  try {
+    assert.deepEqual((await view()).legal, { privacy: "https://kumi.example.com/privacy" });
+  } finally {
+    delete process.env.KUMI_PRIVACY_URL;
+    delete process.env.KUMI_TERMS_URL;
+  }
+  assert.equal((await view()).legal, undefined);
+});

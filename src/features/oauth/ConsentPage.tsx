@@ -25,6 +25,8 @@ export type ConsentData = {
   workspaces: ConsentWorkspace[];
   defaultWorkspace: string | null;
   expiresAt: number;
+  /** 隐私政策与服务条款（部署配了才有） */
+  legal?: { privacy?: string; terms?: string };
 };
 
 export type ConsentState =
@@ -262,6 +264,20 @@ function ConsentForm({
           </Button>
         </div>
         <p className="m-0 text-center text-caption text-ink-3 sm:text-right">{t("随时可以在「{path}」里断开。", { path: `${SETTINGS_ENTRY} → ${SETTINGS_LABEL["connected-apps"]}` })}</p>
+        {data.legal && (
+          <p className="m-0 flex justify-center gap-3 text-caption text-ink-3 sm:justify-end" data-consent-legal>
+            {data.legal.privacy && (
+              <a href={data.legal.privacy} target="_blank" rel="noopener noreferrer" className="underline-offset-2 hover:text-ink hover:underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-ink">
+                {t("隐私政策")}
+              </a>
+            )}
+            {data.legal.terms && (
+              <a href={data.legal.terms} target="_blank" rel="noopener noreferrer" className="underline-offset-2 hover:text-ink hover:underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-ink">
+                {t("服务条款")}
+              </a>
+            )}
+          </p>
+        )}
       </div>
     </div>
   );

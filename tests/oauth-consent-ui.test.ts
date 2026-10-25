@@ -139,3 +139,13 @@ test("提交后：允许 / 取消都说明接下来会怎样", () => {
   assert.match(render({ state: { status: "done", approved: true, clientName: "Cursor" } }), /正在回到 Cursor/);
   assert.match(render({ state: { status: "done", approved: false, clientName: "Cursor" } }), /Cursor 没有拿到任何权限/);
 });
+
+test("隐私政策与服务条款入口：部署配了地址就在页脚给两个链接（新标签页打开），没配不显示（设计 2026-10-25-m G9）", () => {
+  const withLegal = render({ state: { status: "ready", data: data({ legal: { privacy: "https://kumi.example.com/privacy", terms: "https://kumi.example.com/terms" } }) } });
+  assert.match(tag(withLegal, 'href="https://kumi.example.com/privacy"'), /target="_blank"/);
+  assert.match(tag(withLegal, 'href="https://kumi.example.com/privacy"'), /rel="noopener noreferrer"/);
+  assert.match(withLegal, />隐私政策</);
+  assert.match(withLegal, />服务条款</);
+  const none = render({ state: { status: "ready", data: data() } });
+  assert.doesNotMatch(none, /隐私政策|服务条款/);
+});

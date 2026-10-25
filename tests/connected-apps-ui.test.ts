@@ -103,6 +103,12 @@ test("怎么连接：每个客户端都有步骤，命令与配置里带上 MCP 
   assert.equal(connectSteps("codex", url)[1].code, "codex mcp login kumi");
   assert.match(connectSteps("cursor", url)[0].code!, /"url": "https:\/\/kumi\.example\.com\/mcp"/);
   assert.match(connectSteps("vscode", url)[0].code!, /"type": "http"/);
+  // ChatGPT 现行入口（2026-10）：先在「应用与连接器 → 高级设置」打开开发者模式，再「创建」（设计 2026-10-25-m G12）
+  const gpt = connectSteps("chatgpt", url).map((s) => s.text);
+  assert.match(gpt[0], /开发者模式/);
+  assert.match(gpt[0], /应用与连接器/);
+  assert.match(gpt[1], /创建/);
+  assert.match(gpt[1], /OAuth/);
   const html = render({ load: { status: "ready", data: { mine: [], team: null, settings: { enabled: true, inlineConfirm: true } } }, client: "chatgpt" });
   assert.match(html, /aria-pressed="true"[^>]*>ChatGPT</);
   assert.doesNotMatch(html, /Cloudflare|KUMI_PUBLIC_URL|OAuth 2\.1/);

@@ -162,7 +162,7 @@ export async function creditForecast(workspaceId: string, o: { at?: number; loca
   const periodStart = Number(b.periodStart);
   const periodEnd = Number(b.periodEnd);
   const remaining = Math.max(0, periodEnd - at);
-  const [inPeriod, inWindow] = await Promise.all([creditsBySource(workspaceId, periodStart, at + 1), creditsBySource(workspaceId, at - window, at)]);
+  const [inPeriod, inWindow] = await Promise.all([creditsBySource(workspaceId, periodStart, at), creditsBySource(workspaceId, at - window, at)]);
   const sum = (m: Map<string, number>) => [...m.values()].reduce((s, v) => s + v, 0);
   const used = sum(inPeriod);
   const windowUsed = sum(inWindow);
@@ -184,7 +184,7 @@ export async function creditForecast(workspaceId: string, o: { at?: number; loca
     }
     bySource.sort((x, y) => y.projected - x.projected || y.used - x.used || x.key.localeCompare(y.key));
   }
-  return { windowDays: Math.max(1, Math.round(window / DAY_MS)), used, projected: project(used, windowUsed, remaining, window), available, runOutAt, periodEnd, bySource };
+  return { windowDays: Math.max(1, Math.floor(window / DAY_MS)), used, projected: project(used, windowUsed, remaining, window), available, runOutAt, periodEnd, bySource };
 }
 
 /** GET /api/usage */

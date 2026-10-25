@@ -387,9 +387,8 @@ export function UpgradeDialog({
             </DialogBody>
             <DialogFooter
               start={
-                <span className="flex flex-col gap-0.5 text-caption text-ink-3">
-                  <span data-upgrade-terms>{cancelPolicy()}</span>
-                  <span>{[taxNote(overview.currency), overview.testMode ? t("测试环境：付款页是模拟的，不会真实扣款") : null].filter(Boolean).join(" · ")}</span>
+                <span className="text-caption text-ink-3" data-upgrade-terms>
+                  {[tab === "plans" ? cancelPolicy(interval) : null, taxNote(overview.currency), overview.testMode ? t("测试环境：付款页是模拟的，不会真实扣款") : null].filter(Boolean).join(" · ")}
                 </span>
               }
             >

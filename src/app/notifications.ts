@@ -179,12 +179,13 @@ export function notificationText(n: Pick<NotificationItem, "kind" | "actorName" 
       if (n.data.event === "credits_100") return t("本月积分已用完，新的问题暂时不能发送");
       if (n.data.event === "credits_out") return t("积分和借用额度都已用完：正在进行的会话会先写出总结再停下。借用的部分不另收费；购买积分或升级后可以继续提问");
       // B 定价透明：按现在的用法会在周期结束前用完（billingTick credits_forecast；所有者与编辑者）
-      if (n.data.event === "credits_forecast" && n.data.runOutAt && n.data.periodEnd)
-        return t("按现在的用法，本周期积分约 {date} 用完（周期到 {end}）。用得最多的是「{source}」", {
-          date: formatBillingDate(n.data.runOutAt),
-          end: formatBillingDate(n.data.periodEnd),
-          source: usageSourceName(n.data.source ?? ""),
-        });
+      if (n.data.event === "credits_forecast" && n.data.runOutAt && n.data.periodEnd) {
+        const vars = { date: formatBillingDate(n.data.runOutAt), end: formatBillingDate(n.data.periodEnd), source: usageSourceName(n.data.source ?? "") };
+        // 编辑者（data.to = usage）：说他能做什么——调用法；加积分找所有者
+        return n.data.to === "usage"
+          ? t("按现在的用法，本周期积分约 {date} 用完（周期到 {end}），用得最多的是「{source}」。可以调低自动规则或 Agent 的用量；要加积分请找所有者", vars)
+          : t("按现在的用法，本周期积分约 {date} 用完（周期到 {end}）。用得最多的是「{source}」", vars);
+      }
       // 订阅与支付（B5）：续费失败、下一期付款通知书、到期未付、已到账、降为免费版
       if (n.data.event === "payment_failed") return t("续费扣款没有成功，请更新付款方式");
       if (n.data.event === "renewal_due") return t("下一期的付款通知书已生成，请在到期前完成对公转账");

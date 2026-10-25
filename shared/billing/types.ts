@@ -150,6 +150,8 @@ export type SubscriptionView = {
   overQuota: { key: keyof Entitlements; used: number; limit: number }[];
   price: PriceSnapshot | null;
   entitlements: Entitlements;
+  /** 套餐目录（这个版本）里包含的编辑者席位，不含平台管理员的权益覆盖：续费按它算额外席位（channels/stripe.ts、offline.ts），界面的「下次付款」合计同一口径 */
+  planSeatsIncluded?: number | null;
 };
 /**
  * 「用量」表的一行（server/billing/usage.ts）。tokens 口径同 runs / usage_events：inputTokens 不含缓存命中与缓存写入，

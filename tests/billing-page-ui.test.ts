@@ -193,9 +193,9 @@ test("402 分流：所有者弹升级对话框（积分用完停在「购买积�
 test("非所有者看不到「套餐与账单」；账号菜单那一行（不计费的不显示）", () => {
   for (const role of ["editor", "member", "viewer"] as const) assert.ok(!visibleSettingsTabs(role).includes("billing"), role);
   assert.ok(visibleSettingsTabs("owner").includes("billing"));
-  assert.equal(accountPlanLine({ plan: "pro", status: "trialing", trialEndsAt: NOW + 9 * DAY, available: 2000, periodEnd: null }, NOW), "专业版试用 · 还剩 9 天");
-  assert.equal(accountPlanLine({ plan: "free", status: "active", trialEndsAt: null, available: 500, periodEnd: null }, NOW), "免费版");
-  assert.equal(accountPlanLine({ plan: "internal", status: "active", trialEndsAt: null, available: null, periodEnd: null }, NOW), null);
+  assert.equal(accountPlanLine({ plan: "pro", status: "trialing", trialEndsAt: NOW + 9 * DAY, available: 2000, resetsAt: null }, NOW), "专业版试用 · 还剩 9 天");
+  assert.equal(accountPlanLine({ plan: "free", status: "active", trialEndsAt: null, available: 500, resetsAt: null }, NOW), "免费版");
+  assert.equal(accountPlanLine({ plan: "internal", status: "active", trialEndsAt: null, available: null, resetsAt: null }, NOW), null);
 });
 
 test("铃铛：成员请所有者处理的句子（按原因与权益）", () => {

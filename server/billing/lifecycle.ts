@@ -52,7 +52,7 @@ const MAIL: Partial<Record<BillingNotificationEvent, { subject: string; text: st
   // B 定价透明：按现在的用法，积分会在周期结束前用完（billingTick credits_forecast）
   credits_forecast: {
     subject: msg("Kumi：积分预计 {date} 用完"),
-    text: msg("按近 7 天的用法，「{workspace}」本周期的积分约 {date} 用完（周期到 {end}），用得最多的是「{source}」。可以提前买积分或升级；积分用完后新的问题会暂停，自带 API Key 的对话和查看数据照常，不会自动扣费。"),
+    text: msg("按近 7 天的用法，「{workspace}」本周期的积分约 {date} 用完（周期到 {end}），用得最多的是「{source}」。{next}积分用完后用 Kumi 模型的新问题会暂停，自带 API Key 的对话和查看数据照常，不会自动扣费。"),
   },
   trial_ending: { subject: msg("Kumi：专业版试用即将结束"), text: msg("「{workspace}」的专业版试用将于 {date} 结束，之后改为免费版，数据都会保留。想继续用专业版，请在 Kumi 的「套餐与账单」里升级。") },
 };
@@ -299,6 +299,9 @@ export async function subscriptionView(workspaceId: string): Promise<Subscriptio
     overQuota: await overQuota(workspaceId),
     price: parseJson<PriceSnapshot | null>(sub.price, null),
     entitlements: await entitlements(workspaceId),
+    planSeatsIncluded: await planAt(planOfRow(sub), sub.planVersion)
+      .then((d) => d.entitlements.editorSeatsIncluded)
+      .catch(() => null),
   };
 }
 

@@ -243,8 +243,9 @@ try {
     notes.push(`P1 首屏读到：${plan} / ${breakdown} / ${includes.split("\n")[0]} / ${forecast.split("\n").slice(0, 2).join(" ")} / 打开到全部可读 ${Date.now() - t0}ms`);
     check(/\$569（不含税）/.test(plan), "当前套餐写合计 $569（套餐 + 2 个额外席位）");
     check(/套餐 \$499 \+ 2 个额外编辑者席位 \$70/.test(breakdown), "合计拆开写");
-    check(/每月 40,000 积分/.test(includes) && /按月付，随时可以取消/.test(await page.locator("[data-billing-terms]").innerText()), "包含与取消规则");
-    check(/够用到/.test(forecast) && (await page.locator('[data-forecast-tone="neutral"]').count()) === 1, "够用时预计句为中性");
+    check(/每月 40,000 积分/.test(includes) && /随时可以取消/.test(await page.locator("[data-billing-terms]").innerText()), "包含与取消规则");
+    check((await page.locator("[data-billing-hero-price]").innerText()).includes("$569"), "标题旁写每月合计 $569");
+    check(/周期结束还剩约/.test(forecast) && (await page.locator('[data-forecast-tone="neutral"]').count()) === 1, "够用时预计句为中性");
     check(/会暂停/.test(whenOut) && /不会自动扣费/.test(whenOut), "积分用完后常驻");
     // 30 秒三问：三个答案都在 1440 首屏（不用滚动）之内或紧接着
     const box = await page.locator('[data-billing-section="when-out"]').boundingBox();
@@ -263,7 +264,7 @@ try {
     await page.keyboard.press("Enter");
     const opened = await page.locator("[data-billing-all-entitlements]").evaluate((d) => d.open);
     check(opened, "键盘回车展开「查看全部」（减少动态效果）");
-    const focusVisible = await summary.evaluate((el) => getComputedStyle(el).outlineStyle !== "none");
+    const focusVisible = await summary.evaluate((el) => getComputedStyle(el).boxShadow !== "none" || getComputedStyle(el).outlineStyle !== "none");
     check(focusVisible, "「查看全部」有键盘焦点框");
     await summary.scrollIntoViewIfNeeded();
     await shoot(page, "P1-查看全部-键盘展开", lang, vp);
@@ -290,7 +291,7 @@ try {
     await page.goto(base + "/#/settings/usage");
     await page.locator("[data-usage-forecast]").waitFor({ timeout: 15000 });
     const f = await page.locator("[data-usage-forecast]").innerText();
-    check(/本周期大约用/.test(f), `成员在用量页看到工作空间的预计：${f}`);
+    check(/本周期预计用约/.test(f), `成员在用量页看到工作空间的预计：${f}`);
     await shoot(page, "P2-用量-成员", "zh", VIEWPORTS[1]);
     await ctx.close();
   }
@@ -368,7 +369,7 @@ try {
           await page.keyboard.press("Enter");
           await page.locator("[data-credits-bar]").waitFor({ timeout: 15000 });
           const bar = await page.locator("[data-credits-bar]").innerText();
-          if (lang === "zh") check(/起恢复/.test(bar) && /自带 API Key/.test(bar), `${label}看到的提示：${bar.replace(/\s+/g, " ")}`);
+          if (lang === "zh") check(/恢复/.test(bar) && /自带 API Key/.test(bar), `${label}看到的提示：${bar.replace(/\s+/g, " ")}`);
           await shoot(page, `P5-会话-积分用完-${label}`, lang, vp);
         } catch (e) {
           errors.push(`[P5 会话 ${label} ${lang} ${vp.name}] ${String(e).split("\n")[0]}`);

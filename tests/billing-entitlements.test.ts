@@ -336,10 +336,10 @@ test("状态（账号菜单那一行）：套餐、状态、试用到期、可�
   // 周期还没过（B3 起读余额会顺带结转：过了期的周期会按套餐重发）
   await insertRow("credit_balances", { workspaceId: free.workspaceId, periodStart: T0, periodEnd: Date.now() + 20 * 86_400_000, monthly: 500_000, included: 120_400, purchased: 1_000, overdraftLimit: 200_000, usedThisPeriod: 0, notified: "{}", pausedAt: null, pausedReason: null, version: 0, updatedAt: T0 });
   const st = await L.billingStatus(free);
-  assert.deepEqual(st, { plan: "free", status: "active", trialEndsAt: null, available: 122, periodEnd: st.periodEnd });
-  assert.ok(st.periodEnd! > Date.now());
+  assert.deepEqual(st, { plan: "free", status: "active", trialEndsAt: null, available: 122, resetsAt: st.resetsAt });
+  assert.ok(st.resetsAt! > Date.now());
   const inner = await ws("internal");
-  assert.deepEqual(await L.billingStatus({ ...inner, role: "viewer" }), { plan: "internal", status: "active", trialEndsAt: null, available: null, periodEnd: null });
+  assert.deepEqual(await L.billingStatus({ ...inner, role: "viewer" }), { plan: "internal", status: "active", trialEndsAt: null, available: null, resetsAt: null });
 });
 
 test("HTTP：GET /api/billing/status 所有角色可读；402 带 code 与 details，提示按语言；POST /workspaces 的 plan 只对平台管理员生效", async () => {
@@ -371,9 +371,9 @@ test("HTTP：GET /api/billing/status 所有角色可读；402 带 code 与 detai
     const st = await call(viewer, "/billing/status");
     assert.equal(st.status, 200);
     // 没有余额行的工作空间：B3 读余额时按套餐建一行（免费版 500 积分）
-    // periodEnd：积分周期结束（输入框上方「积分已用完」写哪天恢复，B 定价透明）
-    assert.equal(typeof st.body.periodEnd, "number");
-    assert.deepEqual({ ...st.body, periodEnd: undefined }, { plan: "free", status: "active", trialEndsAt: null, available: 500, periodEnd: undefined });
+    // resetsAt：积分用完后哪天自动恢复（输入框上方提示写这个日期，B 定价透明）
+    assert.equal(typeof st.body.resetsAt, "number");
+    assert.deepEqual({ ...st.body, resetsAt: undefined }, { plan: "free", status: "active", trialEndsAt: null, available: 500, resetsAt: undefined });
     const k = await call(ctx.userId, "/api-keys", "POST", { name: "k", role: "member", agentIds: [] }, "en");
     assert.equal(k.status, 402);
     assert.equal(k.body.code, "plan_required");

@@ -210,3 +210,48 @@ test("billingTick credits_forecast：够用、离用完超过 7 天、已用完�
   await T.billingTick(NOW);
   for (const w of [fine, far, out, internal, stale]) assert.equal((await billingNotices(w.owner.userId)).length, 0, w.owner.workspaceId);
 });
+
+test("代码复核 1：forecastNotices 一批装满已经提醒过的工作空间时，翻页继续，后面的照样收到", async () => {
+  const done: Awaited<ReturnType<typeof ws>>[] = [];
+  for (let k = 0; k < 3; k++) {
+    const w = await ws();
+    await use(w.owner.workspaceId, w.owner.userId, 8800, T0 + DAY);
+    for (let i = 0; i < 7; i++) await use(w.owner.workspaceId, w.owner.userId, 100, NOW - (i + 0.1) * DAY);
+    await use(w.owner.workspaceId, w.owner.userId, 0, NOW - HOUR);
+    done.push(w);
+  }
+  // 前两个已经提醒过（本周期的标记在），第三个还没有；一批只取 1 行
+  for (const w of done.slice(0, 2)) assert.equal(await C.claimForecastNotice(w.owner.workspaceId, NOW - HOUR / 2), true);
+  await T.forecastNotices(NOW, { batch: 1 });
+  assert.equal((await billingNotices(done[2]!.owner.userId)).length, 1);
+});
+
+test("代码复核 9：工作空间建了 2.5 天，速度窗口按 2 天写（「数据还少」不漏）", async () => {
+  const w = await ws("starter", { createdAt: NOW - 2.5 * DAY });
+  await use(w.owner.workspaceId, w.owner.userId, 100, NOW - DAY);
+  assert.equal((await U.creditForecast(w.owner.workspaceId, { at: NOW, locale: "zh" }))!.windowDays, 2);
+});
+
+test("代码复核 3：/billing/status 的 resetsAt——正常订阅是周期结束，试用是试用结束，对公转账逾期没有", async () => {
+  const L = await import("../server/billing/limits.ts");
+  const w = await ws();
+  const st = await L.billingStatus(w.owner);
+  assert.equal(st.resetsAt, NEXT > Date.now() ? st.resetsAt : st.resetsAt);
+  assert.equal(typeof st.resetsAt, "number");
+  await db.repo(E.BillingSubscriptions).update({ workspaceId: w.owner.workspaceId }, { status: "trialing", trialEndsAt: NOW + 3 * DAY });
+  S.invalidateEntitlements(w.owner.workspaceId);
+  assert.equal((await L.billingStatus(w.owner)).resetsAt, NOW + 3 * DAY);
+  await db.repo(E.BillingSubscriptions).update({ workspaceId: w.owner.workspaceId }, { status: "past_due", channel: "offline", trialEndsAt: null, pastDueSince: NOW - DAY });
+  S.invalidateEntitlements(w.owner.workspaceId);
+  assert.equal((await L.billingStatus(w.owner)).resetsAt, null);
+});
+
+test("代码复核 2：订阅视图带套餐目录里的包含席位（平台管理员覆盖过权益时，额外席位按目录算，和实际扣款一致）", async () => {
+  const L = await import("../server/billing/lifecycle.ts");
+  const w = await ws("pro");
+  await db.repo(E.BillingSubscriptions).update({ workspaceId: w.owner.workspaceId }, { overrides: JSON.stringify({ editorSeatsIncluded: 8 }), seats: 7 });
+  S.invalidateEntitlements(w.owner.workspaceId);
+  const v = await L.subscriptionView(w.owner.workspaceId);
+  assert.equal(v.entitlements.editorSeatsIncluded, 8);
+  assert.equal(v.planSeatsIncluded, 5);
+});

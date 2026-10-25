@@ -19,9 +19,9 @@ Check these 3 things first:
 
 ## You've used all credits for this month. New questions can't be sent for now
 
-A line above the conversation message box says "You've used all credits for this period. New questions can't be sent until 2026-11-16; conversations on your own API key and viewing dashboards and data keep working." (the date is the end of your credit period); owners see **Buy credits** and **Upgrade** next to it, others see "The owner has been notified".
+A line above the conversation message box says "This period's credits are used up. Kumi models won't take new questions until 2026-11-16; dashboards, data and conversations on your own API key keep working." (the date is the end of your credit period; during a trial, the end of the trial; with an overdue payment there's no date); owners see **Buy credits** and **Upgrade** next to it, others see "The owner has been notified".
 
-**Why it happens**: this period's plan-included credits and purchased credits are all used up. New runs using Kumi models won't start; an answer being written first borrows some credits to finish (at most 10% of monthly credits, at least 200), and when the borrowed amount is also used up, this turn writes a summary first and then stops. Borrowed credits aren't charged: credits you buy this period cover them first, and they reset at the next period. Nothing is charged automatically and there are no overage fees. The **When credits run out** block on "Plans & billing" lists what pauses and what keeps working.
+**Why it happens**: this period's plan-included credits and purchased credits are all used up. New runs using Kumi models won't start; an answer being written first borrows some credits to finish (at most 10% of monthly credits, at least 200), and when the borrowed amount is also used up, this turn writes a summary first and then stops. Borrowed credits aren't charged: credits you buy this period cover them first, and the rest is forgiven when the new period starts. Nothing is charged automatically and there are no overage fees. The **When credits run out** block on "Plans & billing" lists what pauses and what keeps working.
 
 **What to do**:
 

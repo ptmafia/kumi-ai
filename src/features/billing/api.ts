@@ -74,7 +74,7 @@ export type Payee = { name: string; bank: string; account: string; branch?: stri
 export type OfflineInvoice = { invoice: InvoiceView; payee: Payee | null; details: BillingDetails | null; workspaceName: string; jpRegistrationNo: string | null };
 
 /** GET /api/billing/status（所有角色）：账号菜单那一行 */
-export type BillingStatus = { plan: PlanId; status: SubscriptionStatus; trialEndsAt: number | null; available: number | null; /** 积分周期结束（不限额为 null） */ periodEnd: number | null };
+export type BillingStatus = { plan: PlanId; status: SubscriptionStatus; trialEndsAt: number | null; available: number | null; /** 积分用完后哪天自动恢复（正常订阅是周期结束、试用是试用结束；逾期、不限额为 null） */ resetsAt: number | null };
 
 export type SeatPreview = { seats: number; amountNow: number; amountNext: number; currency: Currency; interval: Interval };
 

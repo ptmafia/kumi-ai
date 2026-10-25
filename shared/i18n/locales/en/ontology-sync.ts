@@ -100,5 +100,6 @@ const dict: Record<string, string> = {
   "{type}{cadence}": "{type}: {cadence}",
   "立即更新": "Update now",
   "换成用我的连接": "Use my connection",
+  "读同步到 Kumi 的数据": "Uses data synced to Kumi",
 };
 export default dict;

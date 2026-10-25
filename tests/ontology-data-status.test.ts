@@ -65,6 +65,10 @@ test("团队维护的类型：有数据 / 空；还没查到时不下结论", ()
 
 test("指标：暂不可算优先；否则取用到的类型里最差的；都好时写「可以计算」", () => {
   assert.equal(metricDataStatus(metric("roas"), dtc, null, env(), { live: false, reason: "要先把数据同步到 Kumi 才能算" })!.key, "unavailable");
+  // 要先同步的指标：用到的来源类型都已同步到 Kumi 时可以算（S 按需同步）；只同步了一部分仍是暂不可算
+  const synced = metricDataStatus(metric("roas"), dtc, null, env({ synced: ["order", "ad_spend_daily"] }), { live: false, reason: "要先把数据同步到 Kumi 才能算" })!;
+  assert.deepEqual([synced.key, synced.detail], ["live", "读同步到 Kumi 的数据"]);
+  assert.equal(metricDataStatus(metric("roas"), dtc, null, env({ synced: ["order"] }), { live: false, reason: "要先把数据同步到 Kumi 才能算" })!.key, "unavailable");
   const ok = metricDataStatus(metric("platform_roas"), dtc, null, env(), { live: true })!;
   assert.equal(ok.key, "live");
   assert.equal(ok.detail, "可以计算");

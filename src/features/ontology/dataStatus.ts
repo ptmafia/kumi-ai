@@ -9,6 +9,7 @@
  * 或授权不够时是「能读，不能改」——读数照常（指标不受影响），按钮是「让 Kumi 补上」（预填标准写动作）或「去连接」重新授权。
  */
 import { joinList, t } from "@/lib/i18n";
+import { msg } from "../../../shared/i18n/index.ts";
 import type { Tone } from "@/components/StatusPill";
 import { isMcpPlatform, sourcePlatform } from "../../../shared/ontology/standard-actions.ts";
 import type { ActionDef, MetricDef, ObjectTypeDef, OntologyDef } from "../../../shared/ontology/types.ts";
@@ -50,7 +51,12 @@ export type StatusEnv = {
   inUse?: string[];
   /** 团队维护的类型有没有对象（还没查到为 undefined） */
   hasData?: (type: string) => boolean | undefined;
+  /** 已同步到 Kumi 的来源类型（S 按需同步）；不给 = 没有 */
+  synced?: string[];
 };
+
+/** 「要先把数据同步到 Kumi 才能算」（server/ontology/publish.ts STORAGE_REASON 的源文案；前端不引服务端模块） */
+const STORAGE_REASON_TEXT = msg("要先把数据同步到 Kumi 才能算");
 
 export const STATUS_LABEL: Record<DataStatusKey, string> = {
   live: t("data-status::已接通"),
@@ -135,10 +141,13 @@ export function typeDataStatus(ty: Pick<ObjectTypeDef, "name" | "origin" | "sour
 
 /** 指标的数据状态：暂不可算优先；否则取它用到的类型里最差的 */
 export function metricDataStatus(m: MetricDef, def: OntologyDef, core: OntologyDef | null, env: StatusEnv, availability?: { live: boolean; reason?: string }): DataStatus | null {
-  if (availability && !availability.live) return status("unavailable", availability.reason ? t(availability.reason) : t("暂时算不了"));
   const types = metricTypes(m, def, core)
     .map((n) => def.types.find((x) => x.name === n) ?? core?.types.find((x) => x.name === n))
     .filter((x): x is ObjectTypeDef => !!x);
+  // 要先同步才能算（S 按需同步）：用到的来源类型都已同步到 Kumi 时可以算
+  const sources = types.filter((x) => x.origin === "source");
+  if (availability && !availability.live && availability.reason === STORAGE_REASON_TEXT && sources.length && sources.every((x) => env.synced?.includes(x.name))) return status("live", t("读同步到 Kumi 的数据"));
+  if (availability && !availability.live) return status("unavailable", availability.reason ? t(availability.reason) : t("暂时算不了"));
   const list = types.map((ty) => typeDataStatus(ty, env));
   if (list.some((x) => x === null)) return null;
   // 能读不能改不影响指标：按已接通算

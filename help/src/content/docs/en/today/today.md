@@ -131,7 +131,7 @@ Open **Workspace settings → Personalization**, or the gear next to "Today" on 
 - **When offline**: it says "You're offline. Showing the last results; this refreshes when you're back".
 - **"Waiting on you" and "Connections to re-authorize" can't be removed from the Home layout**; you can only turn their alerts off in settings.
 - **When a workspace-shared connection expires, only the owner is alerted**; when an account you connected yourself expires, you're alerted.
-- **Ad landing pages need both an ad platform and Ptengine connected**, and ads whose landing pages carry a campaign parameter (or campaign names that match the site's campaign parameters). With only one side connected, this category doesn't appear.
+- **Ad landing pages need both an ad platform and Ptengine connected**, and ads whose landing pages carry a campaign parameter (or campaign names that match the site's campaign parameters). With only one side connected, this category doesn't appear. It's most accurate when the ad account, the Ptengine site and the ontology use the same time zone; otherwise "yesterday" is cut differently and alerts may be missed or extra.
 
 ## Common questions
 

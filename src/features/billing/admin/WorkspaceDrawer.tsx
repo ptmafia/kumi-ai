@@ -566,7 +566,7 @@ function RiskSection({ d, open, setOpen, done }: SectionProps) {
         <ActionForm
           id="resume"
           title={t("恢复 Kumi 模型？")}
-          confirmLabel={t("恢复")}
+          confirmLabel={t("automations::恢复")}
           reasonHint={t("确认用量正常（或拒付已处理）后再恢复。")}
           onCancel={() => setOpen(null)}
           onSubmit={async (reason) => {

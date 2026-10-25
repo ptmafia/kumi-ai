@@ -139,11 +139,9 @@ try {
           if (!r.width) continue;
           if (r.left < row.left - 1 || r.right > row.right + 1 || r.top < row.top - 1 || r.bottom > row.bottom + 1) out.push(`「${(el.textContent || el.getAttribute("aria-label") || "").trim().slice(0, 16)}」出了这一条`);
         }
-        for (const p of li.querySelectorAll("p")) {
-          if (p.scrollWidth > p.clientWidth + 1) out.push(`「${p.textContent.slice(0, 16)}」横向溢出`);
-          // 标题、出处行被行数截断（关键数字看不到）
-          if (p.scrollHeight > p.clientHeight + 2) out.push(`「${p.textContent.slice(0, 24)}」被截断`);
-        }
+        for (const p of li.querySelectorAll("p")) if (p.scrollWidth > p.clientWidth + 1) out.push(`「${p.textContent.slice(0, 16)}」横向溢出`);
+        // 标题、出处行被行数截断（关键数字看不到）：只量限了行数的那几个元素（出处行里还有「为什么提醒」按钮，它的命中区会撑大外层的 scrollHeight）
+        for (const el of li.querySelectorAll('[class*="line-clamp"]')) if (el.scrollHeight > el.clientHeight + 2) out.push(`「${el.textContent.slice(0, 24)}」被截断`);
         const btns = [...li.querySelectorAll("button")].map((b) => b.getBoundingClientRect());
         for (let i = 0; i < btns.length; i++) for (let j = i + 1; j < btns.length; j++) if (btns[i].left < btns[j].right - 1 && btns[j].left < btns[i].right - 1 && btns[i].top < btns[j].bottom - 1 && btns[j].top < btns[i].bottom - 1) out.push("按钮互相压");
         for (const b of li.querySelectorAll("button")) {

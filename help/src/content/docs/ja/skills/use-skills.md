@@ -98,7 +98,7 @@ fx-convert/
 ```yaml
 ---
 name: fx-convert
-description: 把广告花费在美元、日元、人民币之间换算。用户要求按某个币种看花费、换算金额时使用。
+description: 広告費をドル、円、人民元のあいだで換算する。ユーザーが特定の通貨で広告費を見たいとき、金額を換算したいときに使う。
 metadata:
   env: "FX_API_KEY, FX_BASE_URL"
 ---

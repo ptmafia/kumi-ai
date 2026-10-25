@@ -41,6 +41,7 @@ import { scopedWhere } from "./scope.ts";
 import { addDays, chunkRange, inRange, localDate, rangeDays, type DateRange } from "../../shared/ontology/time.ts";
 import { dateInZone } from "../../shared/ontology/expr.ts";
 import { pageMaxFor, SHOPIFY_QUERIES, sourcePlatform, standardAction } from "../../shared/ontology/standard-actions.ts";
+import { graphqlErrorsOf, graphqlStatus, platformFix, type PlatformFix } from "../../shared/ontology/platform-errors.ts";
 import { log } from "../log";
 import { platformLabel } from "../../shared/ontology/labels.ts";
 import type { IntegrationConfig, Resource } from "../../shared/types";
@@ -374,9 +375,18 @@ function errorOfApi(e: ApiError, integ: Resource<IntegrationConfig>): LiveSource
   return { code: "platform_error", message: e.source, params: e.params, status: e.status };
 }
 
-/** 平台回了非 2xx → 来源错误（平台原文不进，可能带凭据回显） */
-function errorOfStatus(status: number, integ: Resource<IntegrationConfig>): LiveSourceError {
+/**
+ * 平台回了非 2xx → 来源错误（平台原文不进，可能带凭据回显）。fix：认得出的平台错误的具体修法（shared/ontology/platform-errors.ts platformFix，
+ * C 成熟连接）——凭据 / 开通 / 权限问题按 auth_failed 给「去连接」，编号对不上给「改设置」（setting：这个来源用到的设置），版本下线让 Kumi 改集成
+ */
+function errorOfStatus(status: number, integ: Resource<IntegrationConfig>, fix?: PlatformFix | null, o: { setting?: string; action?: string } = {}): LiveSourceError {
   const name = integ.name;
+  if (fix && fix.kind !== "rate") {
+    const params = { ...(fix.params ?? {}), name };
+    if (fix.kind === "auth" || fix.kind === "setup") return { code: "auth_failed", message: fix.key, params, status, next: { kind: "connect", integrationId: integ.id, connectUrl: connectUrlOf(integ.id) } };
+    if (fix.kind === "not_found" && o.setting) return { code: "platform_error", message: fix.key, params, status, next: { kind: "settings", setting: o.setting } };
+    return { code: "platform_error", message: fix.key, params, status, next: fix.kind === "version" && o.action ? { kind: "fix_integration", integrationId: integ.id, integration: integ.data.slug, action: o.action } : { kind: "connect", integrationId: integ.id, connectUrl: connectUrlOf(integ.id) } };
+  }
   if (status === 401 || status === 403)
     return { code: "auth_failed", message: msg("「{name}」拒绝了这次查询（HTTP {status}）：凭据可能已失效或缺少权限，重新连接后再试"), params: { name, status }, status, next: { kind: "connect", integrationId: integ.id, connectUrl: connectUrlOf(integ.id) } };
   if (status === 429) return { code: "rate_limited", message: msg("「{name}」限流了（HTTP 429），稍后再试"), params: { name }, status, next: { kind: "retry" } };
@@ -452,6 +462,13 @@ export function metaThrottled(platform: Platform, status: number, data: unknown)
   if (platform !== "meta" || status < 400 || !data || typeof data !== "object") return false;
   const code = Number((data as { error?: { code?: unknown } }).error?.code);
   return [4, 17, 32, 613].includes(code) || (code >= 80000 && code <= 80014);
+}
+
+/** GraphQL 响应带 errors、又取不到记录（items 指向的位置是空的）：算这次调用失败 */
+export function graphqlFailed(data: unknown, items: string | undefined): boolean {
+  if (!graphqlErrorsOf(data).length) return false;
+  const raw = data && typeof data === "object" ? getPointer(data, items ?? "") : undefined;
+  return raw === undefined || raw === null;
 }
 
 /** 从映射式里收集引用的 JSON Pointer（path / find.path 之外的常量不算） */
@@ -1027,7 +1044,7 @@ async function runSource(
           handed = true;
           // 调用自己的时限：至少剩下的时限，最多两倍慢步骤时限（到时限的调用方先走，调用接着跑）
           const hardMs = Math.max(leftNow, 2 * liveSlowTimeoutMs());
-          res = await sharedCall<IntegrationCallResult>(ctx.workspaceId, shareKey, { signal: o.signal, deadline: o.deadline, keepMs: liveCacheTtlMs(), keep: (r) => r.ok && !r.truncated, release }, (sig) =>
+          res = await sharedCall<IntegrationCallResult>(ctx.workspaceId, shareKey, { signal: o.signal, deadline: o.deadline, keepMs: liveCacheTtlMs(), keep: (r) => r.ok && !r.truncated && !graphqlFailed(r.data, s.items), release }, (sig) =>
             callIntegration(ctx, integ, s.action, input, { signal: sig, maxBytes: engineMaxResponseBytes(), timeoutMs: hardMs }),
           );
         } else res = o.caller ? await o.caller.call(s.action, input, callOpts) : await callIntegration(ctx, integ, s.action, input, callOpts);
@@ -1050,11 +1067,16 @@ async function runSource(
       }
       if (report.error) return;
       if (res) {
+        // GraphQL 平台（Shopify）限流、没权限时 HTTP 仍是 200、错误在 errors 里、没有记录：按出错处理（以前当成空页，订单数算成 0）。
+        // 有记录又带 errors（例如受保护的客户字段读不到）照常用
+        if (res.ok && graphqlFailed(res.data, s.items)) res = { ...res, ok: false, status: graphqlStatus(res.data) };
         if (res.ok ? res.truncated : metaTooMuchData(platform, res.status, res.data)) why = "too_large";
         else if (!res.ok) {
           const detail = platformErrorDetail(res.status, res.data);
-          const throttled = metaThrottled(platform, res.status, res.data);
-          const err: LiveSourceError = { ...errorOfStatus(throttled ? 429 : res.status, integ), detail };
+          const fix = platformFix(platform, res.status, res.data);
+          const throttled = metaThrottled(platform, res.status, res.data) || fix?.kind === "rate";
+          const setting = /\{\{setting\.([A-Za-z0-9_]+)\}\}/.exec(JSON.stringify(s.input ?? {}))?.[1];
+          const err: LiveSourceError = { ...errorOfStatus(throttled ? 429 : res.status, integ, fix, { setting, action: s.action }), detail };
           if (!throttled && metaHeavyRequest(platform, res.status, res.data)) {
             why = "heavy";
             shrinkErr = err;

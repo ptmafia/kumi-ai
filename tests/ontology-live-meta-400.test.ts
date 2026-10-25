@@ -171,7 +171,10 @@ for (const [name, body] of [
   test(`明确的${name}错误不降级：一次就停，记下平台的 code`, async () => {
     fake.fail.meta = { status: 400, body };
     const e = await computeMetric(ctx, rt, { metric: "spend", period: W7, grain: "day", filters: { platform: "meta" } }).catch((x) => x);
-    assert.equal(e.code, "live_failed", String(e));
+    // C 成熟连接：权限 / 凭据问题和 401 / 403 一样按「去连接」给（以前落到「返回了错误，让 Kumi 检查这个动作」）
+    const auth = body.error.code === 190 || body.error.code === 200;
+    assert.equal(e.code, auth ? "integration_not_connected" : "live_failed", String(e));
+    if (auth) assert.equal(e.details.sources[0].error.code, "auth_failed");
     assert.equal(insightCalls().length, 1);
     assert.equal(e.details.sources[0].error.detail.code, body.error.code);
     assert.doesNotMatch(String(e.message), /OAuthException|#\d+/);

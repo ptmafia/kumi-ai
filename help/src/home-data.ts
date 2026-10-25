@@ -5,15 +5,16 @@ import type { Lang } from "./ui";
 type L = Record<Lang, string>;
 
 export const HOME_TEXT = {
+  // 同一句话（与产品首页、上手第一句、README 一致；源在仓库 shared/narrative.ts）
   claim: {
-    zh: "说一句话，Kumi 就把算对的答案和下一步摆到你面前——你只需要点头，或者改一处。",
-    en: "Say one sentence, and Kumi puts the right answer and the next step in front of you. You just approve — or change one thing.",
-    ja: "ひと言伝えるだけで、Kumi が正しい答えと次の一手を目の前に出します。あなたはうなずくか、一か所直すだけです。",
+    zh: "投放和销售的数，问一句就有答案；哪里变了，Kumi 每天主动告诉你；要调整的，你确认后它才动手。",
+    en: "Ask about your ad and sales numbers and get the answer right away. Every day, Kumi tells you what changed. When something needs adjusting, it acts only after you confirm.",
+    ja: "広告と売上の数字は、聞けばすぐ答えが出ます。何が変わったかは、Kumi が毎日知らせます。調整が必要なものは、確認を受けてから実行します。",
   },
   sub: {
-    zh: "一切都是资产：答案、报告、本体与口径、自动化、应用、技能都能留下来，组合成你的场景，又成为 Kumi 下一次更懂你的上下文。",
-    en: "Everything is an asset: answers, reports, ontology and definitions, automations, apps and skills stay with you, combine into your scenarios, and become the context that helps Kumi understand you better next time.",
-    ja: "すべてはアセットです。回答、レポート、オントロジーと定義、オートメーション、アプリ、スキルが残り、シナリオとして組み合わさり、次に Kumi があなたをより理解するためのコンテキストになります。",
+    zh: "接上 Meta、Shopify、Ptengine（或上传一份表格），5 分钟拿到用你自己的数据算出的第一个答案；之后每天打开首页，昨天的数和值得注意的变化已经摆好。",
+    en: "Connect Meta, Shopify or Ptengine (or upload a spreadsheet) and get your first answer from your own data in 5 minutes. After that, yesterday's numbers and the changes worth a look are waiting on Home every day.",
+    ja: "Meta、Shopify、Ptengine をつなぐ（または表をアップロードする）と、5 分で自分のデータから最初の答えが出ます。そのあとは毎日ホームを開けば、昨日の数字と見ておくべき変化が並んでいます。",
   },
   roles: { zh: "按角色开始", en: "Start by role", ja: "役割から始める" },
   scenarios: { zh: "从场景开始", en: "Start from a scenario", ja: "シナリオから始める" },
@@ -21,6 +22,13 @@ export const HOME_TEXT = {
   assets: { zh: "资产一览", en: "Assets at a glance", ja: "アセット一覧" },
   agents: { zh: "给 Agent 的入口", en: "For agents", ja: "エージェント向け" },
 } satisfies Record<string, L>;
+
+/** 首页第一屏的三件事（同一句话拆开：问数、每天主动发现、确认后执行），每件连到讲它的那一篇 */
+export const HOME_OUTCOMES: { slug: string; title: L; desc: L }[] = [
+  { slug: "ask/ask-data", title: { zh: "问一句就有答案", en: "Ask, and get the answer", ja: "聞けばすぐ答えが出る" }, desc: { zh: "「上周哪个活动 ROAS 最低？」按团队口径算，每个数都写得出怎么算的", en: "\"Which campaign had the lowest ROAS last week?\" Calculated with your team's definitions, and every number shows how it was calculated", ja: "「先週 ROAS がいちばん低かったキャンペーンは？」チームの定義で計算し、どの数字も計算方法をたどれます" } },
+  { slug: "today/today", title: { zh: "每天主动告诉你哪里变了", en: "Every day, what changed", ja: "何が変わったかを毎日知らせる" }, desc: { zh: "首页「今天」：昨天的数、异常、规则提醒、要你拍板的事，每条写清为什么", en: "Today on Home: yesterday's numbers, unusual changes, rule alerts and decisions waiting for you, each with the reason why", ja: "ホームの「今日」：昨日の数字、異常、ルールの通知、判断待ちの事項。どれも理由つき" } },
+  { slug: "ask/confirm-cards", title: { zh: "你确认后才动手", en: "Acts only after you confirm", ja: "確認を受けてから実行" }, desc: { zh: "暂停广告、调预算、发报告，先出一张确认卡：做什么、影响谁，你点了才执行", en: "Pausing ads, changing budgets, sending reports: a confirmation card first shows what will happen and to whom, and nothing runs until you approve", ja: "広告の停止、予算の変更、レポート送信は、まず確認カードで内容と影響範囲を示し、承認してから実行します" } },
+];
 
 export const HOME_ROLES: { slug: string; title: L; desc: L }[] = [
   { slug: "roles/marketing", title: { zh: "广告投放", en: "Paid media", ja: "広告運用" }, desc: { zh: "从复盘到暂停拖后腿的活动、调预算", en: "From reviews to pausing laggards and shifting budget", ja: "振り返りから、足を引っ張るキャンペーンの停止、予算調整まで" } },

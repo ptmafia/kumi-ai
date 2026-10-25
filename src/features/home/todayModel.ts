@@ -3,16 +3,18 @@
  */
 import type { Route } from "@/app/routes";
 import { locale, localeTag, t } from "@/lib/i18n";
-import { todayView, type TodayItem, type TodayResponse, type TodayRoute, type TodayView } from "../../../shared/today.ts";
+import { pulseView, todayView, type PulseView, type TodayItem, type TodayPulse, type TodayResponse, type TodayRoute, type TodayView } from "../../../shared/today.ts";
 
 /**
  * 这一块现在显示什么：
  *   loading 第一次还在取；pending 后台第一次在看（几秒后再取）；items 有值得看的；clear 看过了、今天一切正常；
  *   hidden 不显示（还没有本体、什么都检测不了）；error 取不到；offline 连接断开（有上次的结果时照常显示，另加一行提示）
  */
-export type TodayState = "loading" | "pending" | "items" | "clear" | "hidden" | "error" | "offline";
-export function todayState(o: { data: TodayResponse | null; error: string; offline: boolean; shown: number }): TodayState {
+export type TodayState = "loading" | "pending" | "items" | "clear" | "hidden" | "error" | "offline" | "start";
+/** start：还没接数据（没有看得到的已发布口径、也没有条目）时显示起步卡（h 流 2.4）；孵化格子期间由首页传 false（格子已经讲了） */
+export function todayState(o: { data: TodayResponse | null; error: string; offline: boolean; shown: number; start?: boolean }): TodayState {
   if (!o.data) return o.offline ? "offline" : o.error ? "error" : "loading";
+  if (o.shown === 0 && o.data.noData) return o.start ? "start" : "hidden";
   if (o.data.status === "pending") return o.data.hasData ? "pending" : "hidden";
   if (o.shown > 0) return "items";
   return o.data.hasData ? "clear" : "hidden";
@@ -24,6 +26,9 @@ export const TODAY_POLL_MAX = 15;
 
 /** 一条怎么写（界面语言、浏览器时区） */
 export const todayViewOf = (item: TodayItem, now = Date.now()): TodayView => todayView(item, { tr: t, locale: locale(), now });
+
+/** 昨天的数的一格（界面语言） */
+export const pulseViewOf = (p: TodayPulse): PulseView => pulseView(p, { tr: t, locale: locale() });
 
 /** 「09:30 看过」：同一天只写时间，否则写日期 */
 export function checkedText(at: number | null, now = Date.now()): string {

@@ -1,15 +1,15 @@
 ---
-// 帮助站首页（蓝图 §1.4）：第一屏是一句主张 + 总纲闭环图 + 搜索 / 问 Kumi + 「5 分钟拿到第一个答案」；
+// 帮助站首页（蓝图 §1.4，叙事收窄 2026-10-25）：第一屏是同一句话 + 三件事（问数、每天主动发现、确认后执行）+ 搜索 / 问 Kumi + 「5 分钟拿到第一个答案」；
+// 「一切都是资产」的闭环图与理念放在二级（「Kumi 的设计理念」），首页不再讲概念；
 // 往下依次是按角色、从场景开始（每张卡写用到哪些资产）、资产一览、最近更新（更新日志最前面 3 条）、给 Agent 的入口。
 // 文案在 src/home-data.ts；index.mdx 里 <Home /> 之后可以接着写正文。
 import { CardGrid } from "@astrojs/starlight/components";
 import { getEntry } from "astro:content";
 import { KUMI_APP_URL } from "../config.mjs";
 import { USE_GROUPS } from "../nav.mjs";
-import { HOME_AGENT_LINKS, HOME_ASSETS, HOME_ROLES, HOME_SCENARIO_ASSETS, HOME_TEXT } from "../home-data";
+import { HOME_AGENT_LINKS, HOME_ASSETS, HOME_OUTCOMES, HOME_ROLES, HOME_SCENARIO_ASSETS, HOME_TEXT } from "../home-data";
 import { ui, type Lang } from "../ui";
 import AssetCard from "./AssetCard.astro";
-import LoopDiagram from "./LoopDiagram.astro";
 import RecentUpdates from "./RecentUpdates.astro";
 
 interface Props {
@@ -30,7 +30,17 @@ const scenarios = (
   <section class="hero">
     <h1>{HOME_TEXT.claim[lang]}</h1>
     <p class="sub">{HOME_TEXT.sub[lang]}</p>
-    <LoopDiagram />
+    <div class="grid three outcomes">
+      {
+        HOME_OUTCOMES.map((o, i) => (
+          <a class="card" href={p(o.slug)}>
+            <span class="num" aria-hidden="true">{i + 1}</span>
+            <strong>{o.title[lang]}</strong>
+            <span>{o.desc[lang]}</span>
+          </a>
+        ))
+      }
+    </div>
     <div class="search-row">
       <button type="button" class="search-btn" data-open-search>
         <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
@@ -237,6 +247,22 @@ const scenarios = (
   .grid {
     display: grid;
     gap: 0.75rem;
+  }
+  .grid.three {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+    margin-top: 1.5rem;
+  }
+  .outcomes .num {
+    display: inline-flex;
+    width: 1.5rem;
+    height: 1.5rem;
+    border-radius: 999px;
+    align-items: center;
+    justify-content: center;
+    background: var(--sl-color-accent-low);
+    color: var(--sl-color-text-accent);
+    font-size: var(--sl-text-xs);
+    font-weight: 600;
   }
   .grid.four {
     grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr));

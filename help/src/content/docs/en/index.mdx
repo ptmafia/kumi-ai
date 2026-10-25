@@ -1,25 +1,27 @@
 ---
 title: Kumi Help Center
-description: "Say one sentence, and Kumi puts the right answer and the next step in front of you. You just approve, or change one thing. Everything you make with Kumi is an asset: assets combine into scenarios and help Kumi understand you better the more you use it."
+description: "Ask about your ad and sales numbers and get the answer right away. Every day, Kumi tells you what changed. When something needs adjusting, it acts only after you confirm."
 template: splash
 type: reference
 audience: both
-philosophy: [everything-is-an-asset]
-verified: 2026-10-25@fff2ba85
+philosophy: [answer-first, proactive, one-gate]
+verified: 2026-10-25@7bc02030
 ---
 
 import Home from "../../../components/Home.astro";
 
 <Home lang="en" />
 
-## How the loop turns: a paid media lead's first month
+## A paid media lead's first week
 
-The diagram above is the core idea behind Kumi: **everything is an asset**. An asset can be static (a report, a table, a dataset), dynamic (an ontology that pulls live data, an automation that runs on its own), an app, or a capability (a connection, a skill, an agent, a layout). Here is one example that walks the whole loop.
+Kobayashi runs paid media for a DTC running-shoe brand.
 
-Kobayashi runs paid media for a DTC running-shoe brand. On day one, Kobayashi clicks Meta in "Get started with Kumi" and pastes a read-only token. Kumi builds the shared ontology from the Meta platform package's default definitions. That is Kobayashi's first **dynamic asset**. Next, Kobayashi asks "Which campaign had the lowest ROAS last week?" and saves the sourced table card with **Save to Library**. That is a **static asset**. On day three, Kobayashi says "Alert me when a campaign's ROAS stays below 1.5 for 3 days in a row, and look into why," clicks **Start** on the confirmation card, and an automated rule starts watching on Kobayashi's behalf. At the weekend, "Every Monday at 10:00, send last week's ad review to me and Manager Wang" becomes an automation. In week two, Kobayashi has Kumi build a "weekly ROAS for my campaigns" dashboard.
+**Day one: ask, and get the answer.** Kobayashi opens Kumi and, in "Get started with Kumi," says "I run Meta and Google ads for a running-shoe brand." Kumi sets up his layout from that sentence. He clicks **Use this, connect Meta**, pastes a read-only token, and in under 5 minutes sees last week's spend, ROAS and the campaign dragging results down. Then he asks "Which campaign had the lowest ROAS last week?" The answer uses the team's definitions, and every number shows which platform it came from, which definition it used and when it was pulled (see [Ask about your data in one sentence](/en/ask/ask-data/) and [Get your first answer in 5 minutes](/en/start/first-answer/)).
 
-Put together, these assets make up the "daily ad watch" **scenario**: the ontology supplies the definitions, connections supply the data, the rule does the watching, cards and confirmation cards deliver the results, and the dashboard is the tool the team uses every day. A month later Kobayashi asks "Why did ROAS drop this week?" Kumi answers with the definitions the team reviewed, the background info "This month's featured product: silver-gray running shoe" and its stockout, the conclusions of the last review, and Kobayashi's preference for "conclusion first." The assets built along the way become the **context** Kumi uses for this question, so this answer is more accurate than on day one and sounds more like someone on the team.
+**Day two, in the morning: Kumi tells you what changed.** Without configuring anything, Kobayashi opens Home. At the top of Today is a row of yesterday's numbers: ROAS 1.78, −39% vs. usual. Below it, "Yesterday ROAS 1.78, 39.4% below the 7-day average of 2.95." **Why this?** explains why it's worth a look, and **See why** has Kumi break down which campaign pulled it down in a conversation. He also adds the "Daily ads dashboard" he checks every day to Home, so it runs right under Today whenever he opens Kumi (see [Today on Home](/en/today/today/)).
 
-The more assets you have, the faster the loop turns. Every definition the team agrees on, every review you save, every method written down as a skill helps Kumi understand the next question better and build the next rule or dashboard faster. When a new colleague joins, these assets are team experience the colleague can use on day one.
+**Day three: it acts only after you confirm.** Kobayashi says "Alert me when a campaign's ROAS stays below 1.5 for 3 days in a row, and get ready to pause it." Each time it triggers, Kumi lists the campaigns to pause on a confirmation card: which ones and how much spend is affected. Kobayashi unticks one and clicks **Allow**, and only the rest are paused (see [Confirmation and question cards](/en/ask/confirm-cards/) and [Create an automated rule in one sentence](/en/today/rules/)).
 
-In this loop, people only do what Kumi can't: set definitions, confirm actions with consequences, enter credentials or authorize access, and make the call. Everything else, from pulling data and calculating to drafting and building, goes to Kumi. Start with [Everything is an asset: the core idea behind Kumi](/en/philosophy/everything-is-an-asset/), or go straight to [Get your first answer in 5 minutes](/en/start/first-answer/).
+After a week, the definitions Kobayashi settled, the reviews he saved and the rules he built stay with the team. The next time anyone asks "Why did ROAS drop this week?", Kumi answers with the same definitions and this background. People only do what Kumi can't: set definitions, confirm actions with consequences, enter credentials or authorize access, and make the call.
+
+To see why Kumi is designed this way, read [The ideas behind Kumi](/en/philosophy/everything-is-an-asset/).

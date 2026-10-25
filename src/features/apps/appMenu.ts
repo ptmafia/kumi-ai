@@ -7,7 +7,7 @@
  * 「接着改」打开应用页上的同一个「接着改」对话框。
  */
 import { useEffect, useRef, useSyncExternalStore } from "react";
-import type { AppDetail, AppRef, PinnedApp } from "../../../shared/types";
+import type { AppDetail, AppRef, Bootstrap, PinnedApp } from "../../../shared/types";
 import { go } from "@/app/useRoute";
 import { toHash, type AppSettingsSection, type Route } from "@/app/routes";
 import { t } from "@/lib/i18n";
@@ -17,9 +17,11 @@ export type AppMenuInfo = Pick<PinnedApp, "ref" | "name" | "iconUrl" | "source" 
   /** 装了才有固定 / 取消固定、权限（没装的在授权页里） */
   installed: boolean;
   pinned: boolean;
+  /** 放在了首页（界面资产的 home.pins，h 流 2.5）；不给 = 这里不提供「放到首页」（查看者、没有首页的地方） */
+  onHome?: boolean;
 };
 
-export type AppMenuAction = "iterate" | "pin" | "unpin" | "share" | "versions" | "open-window" | "settings";
+export type AppMenuAction = "iterate" | "pin" | "unpin" | "home-add" | "home-remove" | "share" | "versions" | "open-window" | "settings";
 export type AppMenuItem = { action: AppMenuAction; label: string; /** 右侧的补充：快捷键、当前范围、版本号 */ hint?: string; /** 分隔线后（设置一组） */ separated?: boolean };
 
 /** 可见范围的短标签（菜单右侧、设置对话框） */
@@ -29,6 +31,9 @@ export function scopeShortLabel(visibility: AppMenuInfo["visibility"]): string {
   if (visibility === "store") return t("app-scope::应用商店");
   return t("app-scope::仅自己");
 }
+
+/** 这个应用放没放在首页（查看者没有首页输入框与「今天」：undefined，菜单里不出现「放到首页」） */
+export const homeOf = (data: Pick<Bootstrap, "workspace" | "ui">, ref: string): boolean | undefined => (data.workspace.role === "viewer" ? undefined : (data.ui?.home ?? []).some((x) => x.ref === ref));
 
 /** 能「接着改」：本空间的应用、对它有编辑权、工作空间角色不是查看者（查看者不能发起会话） */
 export const canIterate = (app: Pick<AppMenuInfo, "source" | "canEdit">, canEditWorkspace: boolean) => app.source === "workspace" && app.canEdit && canEditWorkspace;
@@ -43,6 +48,8 @@ export function appMenuItems(app: AppMenuInfo, opts: { canEditWorkspace: boolean
   const out: AppMenuItem[] = [];
   if (canIterate(app, opts.canEditWorkspace)) out.push({ action: "iterate", label: t("接着改"), hint: "E" });
   if (app.installed) out.push(app.pinned ? { action: "unpin", label: t("取消固定") } : { action: "pin", label: t("固定") });
+  // 放到首页（「今天」下面，每天打开就能看）：打得开的应用才有
+  if (app.onHome !== undefined && app.available) out.push(app.onHome ? { action: "home-remove", label: t("从首页拿掉") } : { action: "home-add", label: t("放到首页") });
   if (app.source === "workspace" && app.mine) out.push({ action: "share", label: t("分享与可见范围"), hint: scopeShortLabel(app.visibility) });
   if (app.source === "workspace") out.push({ action: "versions", label: t("版本历史"), hint: `v${app.version}` });
   out.push({ action: "open-window", label: t("在新窗口打开") });

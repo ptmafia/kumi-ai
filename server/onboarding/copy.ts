@@ -19,9 +19,15 @@ export function platformList(labels: string[], tr: Tr): string {
 }
 
 export const COPY = {
-  ownerHello: msg("你好 {name}，我是 Kumi。你说一句话，我把算对的数和下一步摆到你面前，你只需要点头或者改一处。"),
+  /** {narrative}：shared/narrative.ts 的同一句话（按界面语言） */
+  ownerHello: msg("你好 {name}，我是 Kumi。{narrative}"),
   ownerAsk: msg("先问一句：你平时主要负责什么？"),
   ownerHatchHint: msg("选好后，我按你的工作长出一个你自己的 Kumi——侧栏放什么、每天早上先看什么，都替你排好。"),
+  hatchDescribed: msg("好，按你说的（{summary}），你的 Kumi 长出来了：常用的入口提到侧栏，每天早上要看的事按你的工作排好了。确认之后它就是你的，{next}就开始一格一格亮起来。"),
+  hatchGeneric: msg("好，先按通用的样子长出来：自动化和连接提到侧栏，每天早上先看等你拍板的事，再看指标、规则提醒和授权。确认之后它就是你的，选一个数据来源就开始一格一格亮起来。"),
+  hatchMisread: msg("这次没来得及按你说的细调，先按通用的样子长出来：自动化和连接提到侧栏，每天早上先看等你拍板的事，再看指标、规则提醒和授权。确认后随时说一句就能改；选一个数据来源就开始一格一格亮起来。"),
+  hatchNextConnect: msg("next::接上 {platform}"),
+  hatchNextChoose: msg("选一个数据来源"),
   hatchGrown: msg("好，按{role}的节奏，你的 Kumi 长出来了：常用的入口提到侧栏，每天早上先看等你拍板的事，再看指标、规则提醒和授权。确认之后它就是你的，接上 {platform} 就开始一格一格亮起来。"),
   memberHello: msg("欢迎来到 {workspace}，{name}。{owner} 已经接好了 {platforms}，你直接问就行。"),
   memberHelloTeam: msg("欢迎来到 {workspace}，{name}。团队已经接好了 {platforms}，你直接问就行。"),
@@ -39,7 +45,7 @@ export const COPY = {
     content: msg("好，内容和社媒的话我最常帮你看访问从哪来、哪些页面留不住人。"),
     lead: msg("好，看全局的话我把花费、销售和访问放在一起给你看。"),
   } satisfies Record<WorkRole, string>,
-  connectLeadNone: msg("好。"),
+  connectLeadDescribed: msg("好，{summary}——我先帮你把数据接上，之后每天替你盯花费、回报和哪里变了。"),
   connectAsk: msg("你的广告和店铺在哪里？点一下开始接，我只读，不会改你的任何设置。"),
   connectAlready: msg("你已经接好了 {platforms}，我直接用它们。"),
   connectAgain: msg("接着接入数据：你的广告和店铺在哪里？点一下开始接入，我只读，不会改你的任何设置。"),

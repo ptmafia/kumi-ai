@@ -42,7 +42,7 @@ import { keepScrollAfterPrepend } from "./history";
 import { IntegrationReadyContext } from "./IntegrationCard";
 import { OnboardingProvider, useOnboardingSession } from "@/features/onboarding/OnboardingContext";
 import { OnboardingResume } from "@/features/onboarding/OnboardingResume";
-import { activeNoteId, resumeView } from "@/features/onboarding/model";
+import { activeNoteId, describeText, resumeView } from "@/features/onboarding/model";
 
 /** 会话页（spec §7）：编排在 useConversation，内容区在 Transcript；这里只管页面布局、⋯ 菜单与资产分栏。 */
 export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap; sessionId: string; refresh: () => Promise<void> }) {
@@ -104,6 +104,20 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
     canSend: c.canEdit && !c.session?.archived,
     activeIdOf: (st) => activeNoteId(turns, st),
   });
+  // 上手停在「你负责什么」：输入框里打的一句普通的话交给孵化（模型声明孵化内容；不是在说自己做什么时照常发给 Kumi，h 流第三节）
+  const roleStep = !!onboarding.api && onboarding.state?.current === "role" && !onboarding.state.await;
+  const composerProps = roleStep
+    ? {
+        ...c.composer,
+        placeholder: onboarding.api!.busy === "describe" ? t("正在按你说的搭…") : t("用一句话说你做什么…"),
+        mode: onboarding.api!.busy === "describe" ? ("sending" as const) : c.composer.mode,
+        onSend: () => {
+          const text = describeText(onboarding.state, { draft: c.composer.value, attachments: c.composer.attachments.length, references: c.composer.references.length, running: c.live.running, mentioned: !!c.composer.mention?.current, build: !!c.composer.build?.value });
+          if (text) void onboarding.api!.describe(text);
+          else c.composer.onSend();
+        },
+      }
+    : c.composer;
   const [resumeDismissed, setResumeDismissed] = useState(false);
   const resume = resumeView(turns, onboarding.state, { dismissed: resumeDismissed, running: c.live.running });
   // 停在「接上数据」：集成卡片看到接好了，交给上手往下走（不替用户说「接着答」）
@@ -247,7 +261,7 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
             {canEdit && <MemoryNotice sessionId={sessionId} />}
             {resume && onboarding.api && <OnboardingResume title={resume.title} left={resume.left} busy={!!onboarding.api.busy} onResume={() => void onboarding.api!.resume()} onDismiss={() => setResumeDismissed(true)} />}
             {c.buildGateDialog}
-            <Composer {...c.composer} status={live.running || c.myAwaiting ? status : null} trailing={<JumpToLatest show={!atBottom} onClick={scrollToBottom} />} onUnarchive={canEdit ? () => actions.run("unarchive", session) : undefined} />
+            <Composer {...composerProps} status={live.running || c.myAwaiting ? status : null} trailing={<JumpToLatest show={!atBottom} onClick={scrollToBottom} />} onUnarchive={canEdit ? () => actions.run("unarchive", session) : undefined} />
           </div>
         </div>
       </section>

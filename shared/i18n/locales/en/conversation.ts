@@ -864,5 +864,7 @@ const dict: Record<string, string> = {
   "「{skill}」需要环境变量 {names}": "\"{skill}\" needs the environment variables {names}",
   "填好后回到对话点「继续」，Kumi 会重新执行这个技能的脚本。": "Once they're set, click \"Continue\" in the conversation and Kumi will run this skill's script again.",
   "填好了，继续": "Done, continue",
+  "用一句话说你做什么…": "Describe what you do in one sentence…",
+  "正在按你说的搭…": "Setting it up from what you said…",
 };
 export default dict;

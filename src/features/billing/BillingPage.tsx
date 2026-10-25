@@ -29,10 +29,10 @@ import {
 } from "./billingCopy";
 import { onBillingChanged } from "./billingEvents";
 import { formatMoney } from "./format";
-import { CREDITS_REFERENCE, CREDITS_REFERENCE_FREE, chargeBreakdown, entitlementValue, forecastRows, forecastView, planIncludes, termsLine, whenOutRows } from "./billingCopy";
+import { CREDITS_REFERENCE, CREDITS_REFERENCE_FREE, chargeBreakdown, roughCredits, entitlementValue, forecastRows, forecastView, planIncludes, termsLine, whenOutRows } from "./billingCopy";
 import { ENTITLEMENT_FIELDS } from "../../../shared/billing/entitlements";
-import { formatCredits } from "./format";
 import { OfflineInvoiceView } from "./OfflineInvoiceView";
+import { KeepDates } from "./KeepDates";
 import { BillingDetailsForm, UpgradeDialog, type UpgradeTab } from "./UpgradeDialog";
 
 /** 逾期时那张未付的付款通知书（最近的一张） */
@@ -137,26 +137,30 @@ export function BillingSections({ overview, now = Date.now(), h, detailsEditor }
             )}
           </p>
           <p className="m-0 text-ui text-ink-2" data-billing-plan-line>
-            {card.line}
+            <KeepDates text={card.line} />
           </p>
           {breakdown && (
             <p className="m-0 text-caption text-ink-3" data-billing-charge-breakdown>
               {breakdown}
             </p>
           )}
+          {terms && (
+            <p className="m-0 text-caption text-ink-3" data-billing-terms>
+              <KeepDates text={terms} />
+            </p>
+          )}
         </div>
         {/* 得到什么（B 定价透明）：按实际权益写几项，「查看全部」展开完整权益表（原生 details：键盘可达、不依赖动画） */}
         {!internal && (
           <div className="flex flex-col gap-1.5 border-t border-divider pt-3" data-billing-includes>
-            <p className="m-0 flex flex-wrap items-baseline gap-x-1.5 gap-y-1 text-ui text-ink">
-              <span className="text-ink-3">{t("这个套餐包含")}</span>
+            <p className="m-0 text-caption text-ink-3">{t("这个套餐包含")}</p>
+            <ul className="m-0 flex list-none flex-wrap gap-1.5 p-0">
               {planIncludes(sub.entitlements).map((x, i) => (
-                <span key={i} className="whitespace-nowrap">
-                  {i > 0 && <span aria-hidden className="mr-1.5 text-ink-4">·</span>}
+                <li key={i} className="rounded-full bg-surface-2 px-2.5 py-0.5 text-caption text-ink">
                   {x}
-                </span>
+                </li>
               ))}
-            </p>
+            </ul>
             <details className="group text-caption text-ink-3" data-billing-all-entitlements>
               <summary className="w-fit cursor-pointer rounded-sm text-ink-2 underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
                 <span className="group-open:hidden">{t("查看全部")}</span>
@@ -171,11 +175,6 @@ export function BillingSections({ overview, now = Date.now(), h, detailsEditor }
                 ))}
               </dl>
             </details>
-            {terms && (
-              <p className="m-0 text-caption text-ink-3" data-billing-terms>
-                {terms}
-              </p>
-            )}
           </div>
         )}
         {sub.overQuota.length > 0 && (
@@ -208,7 +207,7 @@ export function BillingSections({ overview, now = Date.now(), h, detailsEditor }
         ) : (
           <div className="flex flex-col gap-2">
             <p className="m-0 flex flex-wrap items-baseline gap-x-2 text-ui text-ink-2">
-              <span className="font-serif text-title-sm font-semibold text-ink tabular-nums">{fmtCredits(bal.available)}</span>
+              <span className={cn("font-serif text-title-sm font-semibold tabular-nums", out ? "text-err-fg" : "text-ink")} data-billing-available>{fmtCredits(bal.available)}</span>
               {t("可用积分")}
             </p>
             <div
@@ -262,19 +261,21 @@ export function BillingSections({ overview, now = Date.now(), h, detailsEditor }
               <div className={cn("mt-1 flex flex-col gap-2 rounded-md px-3 py-2.5", fv.tone === "warn" ? "bg-warn-bg" : "bg-surface-2")} data-billing-forecast data-forecast-tone={fv.tone}>
                 <p className="m-0 flex flex-col gap-0.5 text-ui">
                   <span className="text-caption font-medium text-ink-3">{t("本周期预计")}</span>
-                  <span className={fv.tone === "warn" ? "text-warn-fg" : "text-ink"}>{fv.text}</span>
+                  <span className={fv.tone === "warn" ? "text-warn-fg" : "text-ink"}>
+                    <KeepDates text={fv.text} />
+                  </span>
                 </p>
                 {frows.length > 0 && (
                   <ul className="m-0 flex list-none flex-col gap-1.5 p-0" aria-label={t("按来源")}>
                     {frows.map((r) => (
-                      <li key={r.key} data-forecast-source={r.key} className="grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)_auto] items-center gap-x-3 text-caption sm:grid-cols-[minmax(0,12rem)_minmax(0,1fr)_auto]">
+                      <li key={r.key} data-forecast-source={r.key} className="grid grid-cols-[minmax(0,8rem)_minmax(0,1fr)_4.5rem] items-center gap-x-3 text-caption sm:grid-cols-[minmax(0,12rem)_minmax(0,1fr)_5.5rem]">
                         <span className="truncate text-ink-2" title={r.label}>
                           {r.label}
                         </span>
                         <span aria-hidden className="h-1.5 overflow-hidden rounded-full bg-surface">
                           <span className="block h-full rounded-full bg-ink-3" style={{ width: `${fmax > 0 ? Math.max(2, Math.round((r.projected * 100) / fmax)) : 0}%` }} />
                         </span>
-                        <span className="text-right text-ink-2 tabular-nums">{t("约 {n}", { n: formatCredits(r.projected, l) })}</span>
+                        <span className="text-right text-ink-2 tabular-nums">{t("约 {n}", { n: roughCredits(r.projected) })}</span>
                       </li>
                     ))}
                   </ul>
@@ -309,7 +310,9 @@ export function BillingSections({ overview, now = Date.now(), h, detailsEditor }
                   <dt className="text-ink-3">{t("不会自动扣费")}</dt>
                   <dd className="m-0 text-ink-2">{r.nofee}</dd>
                   <dt className="text-ink-3">{t("怎么继续")}</dt>
-                  <dd className="m-0 text-ink">{r.next}</dd>
+                  <dd className="m-0 text-ink">
+                    <KeepDates text={r.next} />
+                  </dd>
                 </>
               );
             })()}

@@ -81,6 +81,54 @@ const ops: Record<string, (b: Op) => Promise<unknown>> = {
     await sm.sandboxMeter.closeKey(b.workspaceId, b.key);
     return { ok: true };
   },
+  /**
+   * 定价透明走查（scripts/pricing-walkthrough.mjs）：把工作空间设成某个套餐的正常订阅，周期从 periodStart 起一个月，
+   * 余额按新套餐整月重发（已用清零、提醒清零）。直接改表——相当于测试里种数据，不经付款
+   */
+  async setSubscription(b) {
+    const { CreditBalances } = await import("../server/db/entities.ts");
+    const { planDef } = await import("../shared/billing/plans.ts");
+    const { addMonths } = await import("../server/billing/credits.ts");
+    const def = planDef(b.plan);
+    const start = Number(b.periodStart);
+    const end = addMonths(start, 1);
+    await repo(BillingSubscriptions).update(
+      { workspaceId: b.workspaceId },
+      {
+        plan: b.plan, planVersion: def.version, status: b.status ?? "active", interval: b.interval ?? (b.plan === "free" ? "none" : "month"), currency: "USD",
+        seats: b.seats ?? def.entitlements.editorSeatsIncluded ?? 1, price: b.price ? JSON.stringify(b.price) : null, periodStart: start, periodEnd: b.plan === "free" ? null : end,
+        trialEndsAt: null, cancelAt: null, scheduled: null, channel: b.channel ?? (b.plan === "free" ? "none" : "stripe"),
+        paymentMethod: b.paymentMethod ? JSON.stringify(b.paymentMethod) : null, pastDueSince: null, freeMailTrial: 0, updatedAt: Date.now(),
+      },
+    );
+    invalidateEntitlements(b.workspaceId);
+    // 工作空间「建了一阵子」：预测按近 7 天算（新建不满 7 天时按实际天数）
+    const { Workspaces } = await import("../server/db/entities.ts");
+    if (b.createdAt || b.name) await repo(Workspaces).update({ id: b.workspaceId }, { ...(b.createdAt ? { createdAt: Number(b.createdAt) } : {}), ...(b.name ? { name: String(b.name) } : {}) });
+    const monthly = (def.entitlements.monthlyCredits ?? 0) * 1000;
+    await repo(CreditBalances).update(
+      { workspaceId: b.workspaceId },
+      { periodStart: start, periodEnd: end, monthly, included: monthly, purchased: 0, usedThisPeriod: 0, overdraftLimit: Math.max(Math.ceil(monthly * 0.1), 200_000), notified: "{}", updatedAt: Date.now() },
+    );
+    return balanceView(b.workspaceId);
+  },
+  /** 种用量：每条 { at, source, credits, userId } 写一条 usage_events 并按同样的积分扣余额（与真实计量一致） */
+  async seedUsage(b) {
+    const { UsageEvents } = await import("../server/db/entities.ts");
+    const { deduct } = await import("../server/billing/credits.ts");
+    let i = 0;
+    for (const e of b.events as { at: number; source: string; credits: number; userId: string }[]) {
+      const id = `ue_walk_${Date.now()}_${i++}`;
+      const sandbox = e.source === "sandbox";
+      await repo(UsageEvents).insert({
+        id, workspaceId: b.workspaceId, at: e.at, userId: e.userId, source: e.source, sourceRef: null, runId: null, agentId: null, kind: sandbox ? "sandbox" : "model",
+        providerId: sandbox ? null : "kumi", model: sandbox ? null : "deepseek-flash", managed: 1, inputTokens: sandbox ? 0 : 12_000, cacheReadTokens: 0, cacheWriteTokens: 0,
+        outputTokens: sandbox ? 0 : 900, minutes: sandbox ? Math.round(e.credits) : 0, costMicros: 0, credits: Math.round(e.credits * 1000),
+      } as never);
+      await deduct(b.workspaceId, Math.round(e.credits * 1000), { usageEventId: id, now: e.at });
+    }
+    return balanceView(b.workspaceId);
+  },
   /** 只读查询（断言用） */
   async query(b) {
     if (!/^\s*select\b/i.test(String(b.sql))) throw new Error("只允许 SELECT");

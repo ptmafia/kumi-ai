@@ -58,20 +58,8 @@ export function planCard(sub: SubscriptionView, o: { now?: number; openInvoice?:
     return { title: name, line: at ? t("已取消，{date} 后转为免费版；到期前可以恢复订阅", { date: formatBillingDate(at) }) : t("已取消，到期后转为免费版"), tone: "warn" };
   }
   // active
-  if (sub.plan === "free") {
-    // 按实际权益写（平台管理员可以改价目版本或单独覆盖）
-    const e = sub.entitlements;
-    return {
-      title: name,
-      line: t("{editors} 位编辑者、每月 {credits} 积分（用完要等下个周期或升级，免费版不能买积分）、只能用经济档模型（便宜，适合日常问答）、最多 {apps} 个应用和 {libs} 个业务指标库；升级后可以邀请更多编辑者、使用全部模型", {
-        editors: e.editorSeatsIncluded ?? 1,
-        credits: num(e.monthlyCredits ?? 0),
-        apps: e.apps ?? 0,
-        libs: e.ontologyScenarios ?? 0,
-      }),
-      tone: "neutral",
-    };
-  }
+  // 免费版包含什么在下面「这个套餐包含」里按实际权益列出，这里只说钱和升级后多什么
+  if (sub.plan === "free") return { title: name, line: t("不收费；升级后可以增加编辑者、使用全部模型档位、购买积分"), tone: "neutral" };
   const parts = [intervalName(sub.interval)].filter(Boolean);
   if (sub.channel === "offline") parts.push(t("对公转账"));
   if (end && price) parts.push(sub.channel === "offline" ? t("到期 {date} · {amount}", { date: end, amount: price }) : t("下次付款 {date} · {amount}", { date: end, amount: price }));
@@ -226,7 +214,10 @@ export function whenOutRows(sub: SubscriptionView, bal: Pick<BalanceView, "overd
   return {
     pause: t("用 Kumi 模型的新问题（会话、应用、API、外部 AI 客户端请 Kumi 做事）、执行服务、按时间的自动化、自动规则的「请 Agent 分析」"),
     keep: t("自带 API Key 的对话、查看看板与资产、实时查数、应用自己的数据、自动规则的检查与通知"),
-    nofee: t("没有超额费用。正在写的回答会借用一点积分写完（最多 {n} 积分），不另收费；本周期内再买积分会先抵掉，新周期清零", { n: num(bal.overdraftLimit) }),
+    nofee:
+      sub.plan === "free"
+        ? t("没有超额费用。正在写的回答会借用一点积分写完（最多 {n} 积分），不另收费，新周期清零", { n: num(bal.overdraftLimit) })
+        : t("没有超额费用。正在写的回答会借用一点积分写完（最多 {n} 积分），不另收费；本周期内再买积分会先抵掉，新周期清零", { n: num(bal.overdraftLimit) }),
     next:
       sub.status === "trialing"
         ? t("买积分或升级，马上可用")

@@ -7,6 +7,7 @@ import { useUpgradePrompt } from "@/features/billing/useUpgradePrompt";
 import type { AgentConfig, Bootstrap, Resource } from "../../../shared/types";
 
 import { formatBillingDate } from "@/features/billing/billingCopy";
+import { KeepDates } from "@/features/billing/KeepDates";
 
 /** 积分用完时输入框上方那一行的文案（设计 3.5） */
 export const CREDITS_OUT_TEXT = () => t("本月积分已用完，新的问题暂时不能发送");
@@ -52,7 +53,9 @@ export function CreditsBar({ owner, resetsAt = null }: { owner: boolean; resetsA
   const ask = (code: "credits_exhausted" | "plan_required") => prompt(Object.assign(new Error(CREDITS_OUT_TEXT()), { status: 402, code }));
   return (
     <div role="status" data-credits-bar className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md bg-warn-bg px-3 py-2 text-caption text-warn-fg">
-      <span className="min-w-0 flex-1 break-words">{creditsOutText(resetsAt)}</span>
+      <span className="min-w-0 flex-1 break-words">
+        <KeepDates text={creditsOutText(resetsAt)} />
+      </span>
       {owner ? (
         <span className="flex shrink-0 gap-1">
           <Button size="sm" variant="secondary" data-credits-buy onClick={() => ask("credits_exhausted")}>

@@ -70,8 +70,9 @@ test("得到什么：包含一行按实际权益生成；「查看全部」展�
   assert.match(text(html), /应用数据容量（MB） 100 MB/);
   // 平台管理员覆盖过的权益：照实写
   const custom = sub({ plan: "free", status: "active", channel: "none", interval: "none", price: null, paymentMethod: null, entitlements: { ...planDef("free").entitlements, monthlyCredits: 800, apps: 3 } });
-  assert.match(planCard(custom, { now: NOW }).line, /每月 800 积分/);
-  assert.match(planCard(custom, { now: NOW }).line, /最多 3 个应用/);
+  assert.equal(planCard(custom, { now: NOW }).line, "不收费；升级后可以增加编辑者、使用全部模型档位、购买积分");
+  assert.ok(planIncludes(custom.entitlements).includes("每月 800 积分"));
+  assert.ok(planIncludes(custom.entitlements).includes("3 个应用"));
   assert.match(cancelCopy(sub()), /每月 500 积分/);
 });
 
@@ -121,7 +122,9 @@ test("超了会怎样：「积分用完后」四行常驻；用完时高亮；�
   assert.match(r.nofee, /最多 4,000 积分/);
   assert.match(r.nofee, /新周期清零/);
   assert.equal(r.next, "买积分（马上可用）、升级（立即生效），或等 2026-11-11 新周期自动恢复");
-  assert.equal(whenOutRows(sub({ plan: "free", channel: "none", interval: "none", price: null }), bal({ monthly: 500, overdraftLimit: 200 })).next, "升级（立即生效），或等 2026-11-11 新周期自动恢复");
+  const free = whenOutRows(sub({ plan: "free", channel: "none", interval: "none", price: null }), bal({ monthly: 500, overdraftLimit: 200 }));
+  assert.equal(free.next, "升级（立即生效），或等 2026-11-11 新周期自动恢复");
+  assert.doesNotMatch(free.nofee, /买积分/);
   assert.equal(whenOutRows(sub({ status: "trialing", trialEndsAt: NOV11 }), bal()).next, "买积分或升级，马上可用");
 
   const html = render(overview(sub()));

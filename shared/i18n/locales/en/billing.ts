@@ -652,7 +652,6 @@ const dict: Record<string, string> = {
   "不会自动扣费": "No surprise charges",
   "怎么继续": "To continue",
   "其中 {n} 个是额外席位，每个 {price}/月；要减少请联系我们": "{n} of them are extra seats at {price}/month each; contact us to reduce them",
-  "{editors} 位编辑者、每月 {credits} 积分（用完要等下个周期或升级，免费版不能买积分）、只能用经济档模型（便宜，适合日常问答）、最多 {apps} 个应用和 {libs} 个业务指标库；升级后可以邀请更多编辑者、使用全部模型": "{editors} editor(s), {credits} credits a month (when they run out, wait for the next period or upgrade; Free can't buy credits), Economy models only (low cost, good for everyday questions), up to {apps} apps and {libs} metrics library(ies). Upgrade to invite more editors and use every model",
   "套餐 {base} + {n} 个额外编辑者席位 {seats}": "Plan {base} + {n} extra editor seat(s) {seats}",
   "免费版不收费，不需要付款方式。": "Free costs nothing and needs no payment method.",
   "合同套餐：续约与取消按合同，联系你的 Kumi 对接人。": "Contract plan: renewal and cancellation follow your contract. Contact your Kumi representative.",
@@ -682,5 +681,7 @@ const dict: Record<string, string> = {
   "本月积分已用完，新的问题暂时不能发送。自带 API Key 的对话、查看看板和数据照常。": "You've used all credits for this period. New questions can't be sent for now; conversations on your own API key and viewing dashboards and data keep working.",
   "Kumi：积分预计 {date} 用完": "Kumi: credits expected to run out around {date}",
   "按近 7 天的用法，「{workspace}」本周期的积分约 {date} 用完（周期到 {end}），用得最多的是「{source}」。可以提前买积分或升级；积分用完后新的问题会暂停，自带 API Key 的对话和查看数据照常，不会自动扣费。": "At the last 7 days' pace, \"{workspace}\" will run out of credits for this period around {date} (period ends {end}). Most credits go to \"{source}\". You can buy credits or upgrade ahead of time. When credits run out, new questions pause; conversations on your own API key and viewing data keep working, and nothing is charged automatically.",
+  "不收费；升级后可以增加编辑者、使用全部模型档位、购买积分": "Free of charge. Upgrade to add editors, use every model tier, and buy credits",
+  "没有超额费用。正在写的回答会借用一点积分写完（最多 {n} 积分），不另收费，新周期清零": "There are no overage fees. An answer in progress may borrow a few credits to finish (up to {n}) at no charge, and it resets at the next period",
 };
 export default dict;

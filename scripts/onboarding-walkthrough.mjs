@@ -401,6 +401,41 @@ try {
   await shot(v, "V-查看者", { scroll: '[data-onboarding-step="needs"]' });
   await V.ctx.close();
 
+  // =========================== S 示例数据：格子标「示例」，诞生记录写（示例），接上真实数据排第一 ===========================
+  {
+    const w = await owner("/workspaces", "POST", { name: "示例空间" });
+    const wid = w.body.id ?? w.body.workspace?.id;
+    const S = await open(ownerCookie, { ws: wid });
+    const sp = S.page;
+    await sp.goto(base + "/#/");
+    await sp.waitForURL(/#\/c\//, { timeout: 15000 });
+    const r1 = sp.locator('[data-onboarding-step="role"][data-onboarding-active]');
+    await r1.waitFor({ timeout: 15000 });
+    await r1.getByRole("button", { name: "电商运营" }).click();
+    const sh = sp.locator('[data-onboarding-step="hatch"][data-onboarding-active]');
+    await sh.waitFor({ timeout: 15000 });
+    check(/就用这个，接上 Shopify/.test(await sh.innerText()), "S 电商运营：主按钮按角色猜 Shopify");
+    await sh.getByRole("button", { name: "先用示例数据看看" }).click();
+    const sb = sp.locator("[data-hatch-birth]");
+    await sb.waitFor({ timeout: 15000 });
+    const st = await sb.innerText();
+    check(/（示例）/.test(st) && /接上真实数据/.test(st), "S 诞生记录：示例项写（示例），「接上真实数据」排在还能长出来的第一条");
+    await shot(sp, "S-示例-诞生记录", { scroll: "[data-hatch-birth]", themes: ["light"] });
+    await sp.goto(base + "/#/");
+    const sboard = sp.locator("[data-hatch-board]");
+    await sboard.waitFor({ timeout: 15000 });
+    const states = await sboard.locator("[data-hatch-section]").evaluateAll((els) => els.map((e) => `${e.getAttribute("data-hatch-section")}:${e.getAttribute("data-state")}`));
+    check(JSON.stringify(states) === JSON.stringify(["pending:lit", "anomaly:sample", "rule:waiting", "connection:sample"]), `S 首页格子用示例点亮并标「示例」（${states.join(",")}）`);
+    await shot(sp, "S-示例-首页", { top: "[data-hatch-board]", themes: ["light"] });
+    // 接上真实数据：回到对话里的接数据
+    await sboard.locator('[data-hatch-section="connection"]').getByRole("button", { name: "接上" }).click();
+    await sp.waitForURL(/#\/c\//, { timeout: 15000 });
+    await sp.locator("[data-hatch-birth]").getByRole("button", { name: "接上真实数据" }).click();
+    await sp.locator('[data-onboarding-step="connect"][data-onboarding-active]').waitFor({ timeout: 15000 });
+    check(true, "S 点「接上真实数据」：回到接数据这一步");
+    await S.ctx.close();
+  }
+
   // =========================== L 英文、日文 ===========================
   for (const [lang, locale] of [["en", "en-US"], ["ja", "ja-JP"]]) {
     const w = await owner("/workspaces", "POST", { name: `Walk ${lang}` }, { "x-locale": lang });

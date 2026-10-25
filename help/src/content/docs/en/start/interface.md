@@ -21,6 +21,7 @@ The interface is this minimal because in Kumi you get things done by starting wi
 | Position | What's there | When to use it |
 |---|---|---|
 | Top row | The Kumi logo, the notification bell, "Collapse sidebar" | Check notifications when the bell has a red dot; when collapsed, the sidebar becomes a column of icons |
+| Name and growth progress | Only for the workspace Owner when just starting out: the workspace name, with a four-part progress line and "Hatching · 2 / 4" under it; it reads "Hatched · date" once all four are lit, and stops showing after 7 days | See how far your Kumi has grown; click it to return to "Get started with Kumi." See [5 minutes: hatch your Kumi and get your first answer](/en/start/first-answer/) |
 | "New conversation" + search button | "New conversation" goes back to Home to start a new conversation; the square button next to it is search (⌘K) | Start something new, find something |
 | "Waiting for you N" | The combined count of confirmation cards waiting for your confirmation and question cards waiting for your answer, in your own conversations | Only appears when there's something; click it to open the most recent conversation waiting for you. Review requests from others aren't here; see the bell and Home "Today" |
 | Pinned entry points | Pages or apps you've pinned to the sidebar from the "Workspace" menu (up to 6) | Apps, automations and other things you use every day; see [Your layout is an asset too](/en/ui/ui-config/) |

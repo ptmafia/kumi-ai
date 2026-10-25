@@ -1,23 +1,23 @@
 ---
-title: "5 minutes: from \"Get started with Kumi\" to your first answer"
-description: The first time you open Kumi, follow the "Get started with Kumi" conversation to say what you work on and connect one platform, get your first answer calculated from your own data on the spot, then hand Kumi what needs watching every day.
+title: "5 minutes: hatch your Kumi and get your first answer"
+description: The first time you open Kumi, your Kumi is still empty. In the "Get started with Kumi" conversation, say what you work on, watch it grow around your work, give it a name and connect one platform, get your first answer calculated from your own data on the spot, then hand it what needs watching every day.
 type: how-to
 audience: human
-assets: [conversation, connection, ontology, automation, memory]
+assets: [conversation, layout, connection, ontology, automation, memory]
 capabilities: [T17, D02, O04]
-philosophy: [answer-first, you-decide, say-it]
+philosophy: [answer-first, you-decide, say-it, everything-is-an-asset]
 roles: [owner]
-verified: 2026-10-25@fff2ba85
+verified: 2026-10-25@35639269
 ---
 
-The first time you open Kumi, you don't see a settings page or a feature tour. You see a conversation called "Get started with Kumi." Kumi asks what you work on, asks you to click the platform you want to connect, and once it's connected immediately calculates last week from your own data: how much you spent, what ROAS was, how it compares with the week before, and which campaign is dragging things down most. Take Manager Wang, the Owner of the "Kumi Demo" workspace for a running-shoe brand. Manager Wang clicks "Paid ads" and "Meta" and pastes a token, and in under 5 minutes Kumi replies: "Connected. Here's your last week (…): spend ¥2,140,000, up 12% from the week before; ROAS (platform-reported) fell from 2.9 to 2.4; the worst performer was "BF_Commuter_Retargeting" (ROAS 0.8)." Below that are three questions you can follow up with.
+The first time you open Kumi, you don't see a settings page or a product already packed with features. You see a Kumi that's still empty: the sidebar has only New conversation, Search, the conversation list, the "Workspace" menu and your account, with your workspace name and "Hatching · 0 / 4" at the top, next to a conversation called "Get started with Kumi." Kumi asks what you work on, then grows a Kumi of your own around your work: which pages move up to the sidebar and what you see first each morning. You give it a name, click once to connect a platform, and it starts lighting up one block at a time. Take Manager Wang, the Owner of the "Kumi Demo" workspace for a running-shoe brand. Manager Wang clicks "Paid ads," watches "Automations" and "Connections" and the four Home "Today" sections grow in the confirmation card, keeps the workspace name "Kumi Demo," clicks "Use this, connect Meta" and pastes a token. In under 5 minutes Kumi replies: "Connected. Here's your last week (…): spend ¥2,140,000, up 12% from the week before; ROAS (platform-reported) fell from 2.9 to 2.4; the worst performer was "BF_Commuter_Retargeting" (ROAS 0.8)." The sidebar now reads "Hatching · 3 / 4," and three blocks on Home are lit, marked "Just grew."
 
-People only know whether a tool is worth investing in once they see a first number calculated from their own data; having to build a model and write metric definitions before you can ask is where most people give up. So Kumi answers first and builds later: whatever's missing gets filled in in this conversation, and the connection and default definitions it adds become team assets along the way (see [Answer first, build later](/en/philosophy/answer-first/)). Throughout, you only do the few steps only a person can do: say what you work on, enter a token or authorize, pick one account if you have several ad accounts, and decide whether Kumi should watch things every day (see [People only handle the checkpoints and confirmations](/en/philosophy/you-decide/)). When you're done, you have a connected platform, a usable set of default definitions, your first real answer and, optionally, an automated rule that checks every morning.
+People only know whether a tool is worth investing in once they see a first number calculated from their own data; having to build a model and write metric definitions before you can ask is where most people give up. So Kumi answers first and builds later: whatever's missing gets filled in in this conversation, and the connection and default definitions it adds become team assets along the way (see [Answer first, build later](/en/philosophy/answer-first/)). What you watch grow is real, too: the layout is version 1 of the Layout asset in the library, and the connection, ontology and rule are each an asset you can open, change or undo. Every question you ask from then on, Kumi checks them first (see [Everything is an asset](/en/philosophy/everything-is-an-asset/)). Throughout, you only do the few steps only a person can do: say what you work on, say "use this" and name it, enter a token or authorize, pick one account if you have several ad accounts, and decide whether Kumi should watch things every day (see [People only handle the checkpoints and confirmations](/en/philosophy/you-decide/)). When you're done, you have a layout arranged around your work (also the team default), a connected platform, a usable set of default definitions, your first real answer, optionally an automated rule that checks every morning, and a 0-to-1 birth record.
 
 :::note[Before you start]
-- **Who sees this**: the person who creates the workspace (the Owner) goes through all 5 steps. Invited Editors, Members and Viewers take a different, shorter path; see [After you're invited to a team](/en/start/invited/).
+- **Who sees this**: the person who creates the workspace (the Owner) goes through all 6 steps. Invited Editors, Members and Viewers don't hatch anything; they use the team's layout and take a different, shorter path. See [After you're invited to a team](/en/start/invited/).
 - **You need**: an account on any one of Meta Ads, Shopify or Ptengine. A spreadsheet alone works too.
-- **Not needed**: building an ontology or learning any configuration first. People who've already used Kumi in this workspace won't see this conversation again.
+- **Not needed**: building an ontology, learning any configuration or arranging the layout first. People who've already used Kumi in this workspace won't see this conversation again. If the workspace's layout was already changed before (it has a team default layout), nothing is hatched and step ② doesn't appear.
 :::
 
 ## The fastest way: just ask
@@ -37,37 +37,58 @@ If the platform isn't connected yet, Kumi doesn't send you to a settings page. I
 | Step | Kumi does | You do |
 |---|---|---|
 | ① Getting to know you | Asks what you work on, and uses it to pick suggested questions and what Home "Today" shows first | Click a role, or "Just start" |
-| ② Connect your data | Drafts the connection and makes a test call. For Meta, it publishes automatically once you enter the token; if the shared ontology is still empty, it generates default definitions from the platform package | Click a platform; for Shopify, first click "Allow" on the confirmation card; enter a token or authorize; with several accounts, pick one |
-| ③ Your first answer | Calculates last week and compares it with the week before, using the same calculation as when you ask for numbers | Look, and click a question below to follow up |
-| ④ No need to ask next time | Picks a daily-check rule based on your role and shows a confirmation card | Click "Yes, every morning at 09:00," then click "Start" on the confirmation card |
-| ⑤ Invite your team | Opens the invite panel and generates a link | Send the link to your colleagues |
+| ② Hatch your Kumi | Grows a layout for your role: the pages moved up to the sidebar and the Home "Today" sections, each saying whether it's live now or lights up once connected | Give it a name and click "Use this, connect Meta" (or use another platform, try sample data, connect later, adjust it) |
+| ③ Connect your data | Drafts the connection and makes a test call. For Meta, it publishes automatically once you enter the token; if the shared ontology is still empty, it generates default definitions from the platform package | Enter a token or authorize; for Shopify, first click "Allow" on the confirmation card; with several accounts, pick one |
+| ④ Your first answer | Calculates last week and compares it with the week before, using the same calculation as when you ask for numbers | Look, and click a question below to follow up |
+| ⑤ No need to ask next time | Picks a daily-check rule based on your role and shows a confirmation card | Click "Yes, every morning at 09:00," then click "Start" on the confirmation card |
+| Birth record | Lists how long 0 to 1 took and which assets grew | Open any item to take a look |
+| ⑥ Invite your team | Opens the invite panel and generates a link | Send the link to your colleagues |
 
 ## Step by step
+
+**At the start: a true zero**
+
+Before your Kumi has grown, the sidebar has only what the product always has: "New conversation," Search, the conversation list, the "Workspace" menu and your account row. At the top of the sidebar is your workspace name, with a thin four-part progress line and "Hatching · 0 / 4" under it. The four parts are Layout, Connection, Ontology and Rule. If you open Home now, above "Today" there's a blank canvas: "Your Kumi is still empty. Tell me what you work on in the conversation on the left, and we'll build it together." Click **Back to the conversation** to return to "Get started with Kumi." Clicking the name at the top of the sidebar also takes you back to this conversation.
 
 **① Getting to know you**
 
 ![The first step of the "Get started with Kumi" conversation: Kumi asks what you mostly work on](/screenshots/en/onboarding-role.webp)
 
-Kumi says hello, then asks "First, what do you mostly work on?" Click **Paid ads**, **E-commerce**, **Content / social** or **Leading the team**. If you'd rather not choose, click **Just start**.
+Kumi says hello, then asks "First, what do you mostly work on?" and adds: "Once you pick, I'll hatch a Kumi of your own around your work: what sits in the sidebar and what you see first each morning, all arranged for you." Click **Paid ads**, **E-commerce**, **Content / social** or **Leading the team**. Your choice is recorded in the "About you" personal memory and is used only to pick suggested questions and what Home "Today" shows first.
 
-Kumi replies with a line that matches your role. For example, if you chose Paid ads: "Got it. For paid ads I usually look at spend, ROAS and which campaigns to stop." Your choice is recorded in the "About you" personal memory and is used only to pick suggested questions and what Home "Today" shows first.
+If you'd rather not choose, click **Just start**: nothing is hatched, you keep the product's default layout and go straight to connecting data, and the sidebar no longer shows hatching progress. To arrange the layout around your role later, just say so (see [The interface is an asset too](/en/ui/ui-config/)).
 
-**② Connect your data**
+**② Hatch your Kumi**
 
-Kumi asks: "Where are your ads and store? Click to start connecting. I only read, and I won't change any of your settings." Below are four tiles:
+![After choosing "Paid ads," the confirmation card shows the layout grown for paid ads: the name, the pages moved up to the sidebar, and the four Home "Today" sections](/screenshots/en/onboarding-hatch.webp)
 
-- **Meta** (read-only · enter token): opens the credentials drawer. Enter a read-only access token; once Kumi's test call passes, it publishes the connection automatically. For detailed steps, see [Connect Meta Ads](/en/data/meta/).
+Kumi says: "Done. Here's your Kumi, shaped for Paid ads: the pages you'll use most move up to the sidebar, and each morning you see what needs your decision first, then metrics, rule alerts and connections. Once you confirm, it's yours. Connect Meta and it starts lighting up, one block at a time." In the confirmation card below, the layout grows one block at a time (a little over a second; if your system has "Reduce motion" on, it simply appears):
+
+- **Give it a name**: defaults to your workspace name, and you can change it. It's also the workspace name, which is what teammates see when they join; once you confirm, it shows at the top of the sidebar.
+- **Sidebar**: "New conversation," "Waiting for you," "Conversations…" and "Workspace" are always there; the pages moved up for your role are highlighted in green. For paid ads that's "Automations" and "Connections"; for e-commerce, "Ontology" and "Automations"; for content / social, "Library" and "Automations"; for leading the team, "Ontology," "Library" and "Automations."
+- **Home "Today"**: four sections, each with its status. "Waiting on you" is **Live now**; "Metric changes" and "Connections to re-authorize" say "Lights up once Meta is connected" (the platform is guessed from your role: Meta for paid ads and leading the team, Shopify for e-commerce, Ptengine for content / social); "Rule alerts" says "Lights up once your first rule is set."
+
+A line below the card says: "Saved as version 1 of your Layout asset and used as the team's default layout. Say the word anytime to change or undo it." Then choose one:
+
+- **Use this, connect Meta** (the main button; pressing Enter in the name box does the same): the layout becomes team default v1, the real sidebar switches over on the spot and the newly added pages light up briefly. At the same time Meta starts connecting and the credentials drawer opens. The progress becomes "Hatching · 1 / 4."
+- **Adjust it**: the layout is set as it is, and Kumi puts "Change my layout: " in the input box so you can say how you'd like it changed, for example "Show metric changes first on Home." Kumi shows a before-and-after card, and the change applies once you confirm (see [The interface is an asset too](/en/ui/ui-config/)). The conversation then continues with connecting data.
+- **Use another platform**: the layout is set, and in the connect step you choose Meta, Shopify, Ptengine or a spreadsheet.
+- **Try sample data first**: the layout is set and Kumi answers with a fixed set of sample numbers; the Connection and Ontology blocks light up with sample data and are marked "sample."
+- **Connect later**: the layout is still set; the Connection and Ontology blocks stay waiting and say they light up once connected.
+
+The last line of the card: "Read-only access; nothing in your settings gets changed."
+
+**③ Connect your data**
+
+If you clicked the main button, the Meta credentials drawer is already open: enter a read-only access token, and once Kumi's test call passes it publishes the connection automatically. For detailed steps, see [Connect Meta Ads](/en/data/meta/). If you clicked "Use another platform," Kumi asks: "Where are your ads and store? Click to start connecting. I only read, and I won't change any of your settings." Below are four tiles:
+
+- **Meta** (read-only · enter token): as above.
 - **Shopify** (read-only · enter token), **Ptengine** (read-only · authorize): Kumi says "Connect my X data" for you and walks you through connecting it in this conversation, with "I'm connecting X in this conversation. Follow the steps below." under the tile. Shopify has no built-in read-only template, so the first time the connection is saved a confirmation card appears first, "New integration "Shopify": N actions," listing each action as "Read-only." Click "Allow," then enter the store address and token. For Ptengine, authorize as prompted. See [Connect Shopify](/en/data/shopify/) and [Connect Ptengine](/en/data/ptengine/).
 - **Upload a spreadsheet** (CSV / Excel): opens a file picker and prefills the input box with "I've uploaded a spreadsheet. Take a look: …". Once you send it, Kumi answers from the sheet, and that answer is your first answer.
 
-Below those are two secondary options:
+This step also offers **Try sample data first** and **Connect later**, the same as the options on the confirmation card. Google Ads and GA4 aren't among these tiles. Once one platform is connected, just say "Connect Google Ads" (see [Connect Google Ads](/en/data/google-ads/) and [Connect GA4](/en/data/ga4/)). Once connected, a centered line "Meta connected · read-only" appears in the conversation, and the Connection block lights up.
 
-- **Try sample data first**: Kumi answers with a fixed set of sample numbers. The card is labeled "Sample data," and the source says "Sample data. Connect your platforms to see your real numbers." When you're done, click **Connect my data** to come back to this step.
-- **Connect later**: skips this step and the next. Later, when you ask about a platform that isn't connected, Kumi still walks you through connecting it.
-
-Google Ads and GA4 aren't among these tiles. Once one platform is connected, just say "Connect Google Ads" (see [Connect Google Ads](/en/data/google-ads/) and [Connect GA4](/en/data/ga4/)). Once connected, a centered line "Meta connected · read-only" appears in the conversation.
-
-**③ Your first answer**
+**④ Your first answer**
 
 ![After connecting Meta, Kumi gives last week's spend, ROAS and the worst-performing campaign](/screenshots/en/onboarding-answer.webp)
 
@@ -83,25 +104,49 @@ The card title reads like "Last week · Meta," each number has "… vs. previous
 
 If your token can see several ad accounts, Kumi first says "Connected. Your account can see more than one ad account. Pick one and I'll use it:"; click one and it calculates.
 
-**④ No need to ask next time**
+When the platform is connected, the default definitions are saved into the shared ontology and the Ontology block lights up. The sidebar progress becomes "Hatching · 3 / 4." If you open Home now, above "Today" are the "Your Kumi" blocks, in the order of your Home "Today" sections: "Metric changes" says "Compares yesterday with the previous 7 days, counted your way," "Connections to re-authorize" says "Meta · access OK," and blocks that just lit up flash once and carry a "Just grew" badge (it stays while your browser is open). "Rule alerts," still waiting, says "Lights up once your first rule is set"; click **Create one** to continue in the conversation.
+
+**⑤ No need to ask next time**
 
 Kumi goes on to ask: "Want me to put what needs your attention in "Today" on the home page every morning? For example, campaigns whose ROAS (platform-reported) drops below 1.5. Anything that needs your decision (pausing, budget changes) goes to "Waiting for you". You approve with one click, and I never act on my own." (If you chose E-commerce, the example becomes "products running low on stock.")
 
-- Click **Yes, every morning at 09:00**: Kumi sends this rule for you and shows a rule confirmation card with a trial-run result. The rule only takes effect after you click **Start**.
+- Click **Yes, every morning at 09:00**: Kumi sends this rule for you and shows a rule confirmation card with a trial-run result. The rule only takes effect after you click **Start**, and the Rule block lights up.
 - Click **Pick another time**: choose "Check every day at" and click "Use this time."
 - Click **Not now**: whenever you want Kumi to watch something later, just say "Tell me when…".
 
 If you only connected Ptengine, only uploaded a spreadsheet or used sample data, this step only explains what Home "Today" and "Waiting for you" in the sidebar are, and doesn't create a rule.
 
-**⑤ Invite your team**
+**Birth record**
 
-"You're all set. Want to bring your teammates in? They can ask right away without connecting the data again." Click **Invite teammates**, enter your colleague's email in the panel that opens, choose a role, click "Generate invite link," then click "Copy link" and send it to them (Kumi doesn't send email). The link is valid for 7 days, can be used only once, and only works for that email address. You can also click **Maybe later** and invite people any time under "Workspace settings → Members" (see [Invite members](/en/team/invite-roles/)).
+![The birth record: how long Kumi Demo took to go from 0 to 1, with the layout, connection, ontology, first answer and automated rule listed in order](/screenshots/en/onboarding-birth.webp)
+
+Before inviting your team, Kumi leaves a summary card: "Kumi Demo went from 0 to 1 in 2 min 47 s." Under "What grew," the assets that grew along the way are listed in time order, each with the moment it appeared counted from zero (for example "+0:42"). Click one to open it:
+
+| Item | Opens |
+|---|---|
+| Layout · Team default v1 | The Layout asset in the library, with the version note "Hatched for Paid ads" |
+| Connection · Meta | This connection under "Connections" |
+| Ontology · Shared ontology | The shared ontology |
+| Your first answer · Last week's numbers | Scrolls back to the answer card in this conversation |
+| Automated rule · the rule's name | This rule in the ontology |
+
+Only what actually grew is listed. With sample data it says "Last week's numbers (sample)," and the sample connection isn't listed. Below that: "All of these are in the library, where you can view, change or undo them anytime. Every question you ask from now on, I check them first: what you care about, how to count it, and when to speak up."
+
+"What can grow next" offers up to two items, and clicking one continues in this conversation: with sample data the first is **Connect real data** (back to the connect step); if you skipped connecting, **Connect Meta**; with an ontology but no rule, **Create your first automated rule**; with everything in place, another platform, such as **Also connect Shopify**. The summary card stays in this conversation, so you can come back to it any time.
+
+Once all four blocks are lit, the top of the sidebar reads "Hatched · Oct 25," and it stops showing after 7 days.
+
+**⑥ Invite your team**
+
+"You're all set. Want to bring your teammates in? They can ask right away without connecting the data again." Click **Invite teammates**, enter your colleague's email in the panel that opens, choose a role, click "Generate invite link," then click "Copy link" and send it to them (Kumi doesn't send email). The link is valid for 7 days, can be used only once, and only works for that email address. You can also click **Maybe later** and invite people any time under "Workspace settings → Members" (see [Invite members](/en/team/invite-roles/)). Teammates don't hatch anything again: their welcome opens with "Manager Wang hatched Kumi Demo; this is the team's layout."
 
 ## What each option means
 
 | Option | What it means | Default | What changes if you set it | Can you undo it? |
 |---|---|---|---|---|
-| What you work on | Recorded in your personal memory under "About you" | Not chosen ("Just start") | Affects suggested questions and the order of "Today" | Yes: change or delete this memory in "Personalization" |
+| What you work on | Recorded in your personal memory under "About you," and decides which layout grows | Not chosen ("Just start," nothing is hatched) | Affects suggested questions, the order of "Today" and the pages moved up to the sidebar | Yes: change or delete this memory in "Personalization" |
+| Name | The workspace name | The existing workspace name | Used at the top of the sidebar, in the account row and in teammates' welcome | Yes: just change it again |
+| Use this | The layout grown for your role becomes team default v1 | Your role's template | Everyone's sidebar and Home "Today" follow it; members can change only their own | Yes: say a sentence to change or undo it, or go back to an earlier version under the Layout asset in the library |
 | Which platform to connect | Creates a read-only connection and, under certain conditions, generates default definitions | Not connected ("Connect later") | The whole team can use it for questions from then on | Yes: disconnect or delete it in "Connections" |
 | Sample data | Only shows you how Kumi answers; these aren't your numbers | Not used | Doesn't count as your first real answer | Click "Connect my data" at any time |
 | Daily-check rule | An automated rule | Every day at 09:00; paid ads checks ROAS (platform-reported) dropping below 1.5, e-commerce checks low stock | When it fires, it appears in "Today" and notifies you | Yes: pause, change or delete it in "Automations" |
@@ -109,15 +154,16 @@ If you only connected Ptengine, only uploaded a spreadsheet or used sample data,
 
 ## Doing something else midway, skipping, continuing
 
-- Every step can be skipped: "Just start," "Connect later," "Skip for now," "Not now," "Maybe later."
+- Every step can be skipped: "Just start," "Connect later," "Skip for now," "Not now," "Maybe later." A skipped block stays waiting; the birth record lists only what grew and puts what you skipped under "What can grow next."
 - At any step you can type and ask something else. Kumi answers as usual, and getting started stays at the step you were on. After the answer, a line appears above the input box, "2 steps left in getting started. Next: No need to ask next time," with **Continue**. Click it and Kumi asks that step again at the end of the conversation. Click × to skip the reminder this time.
 - This conversation stays in your conversation list in the sidebar, so you can come back and continue any time.
 
 ## What you'll see when you're done
 
+- A few pages for your role are moved up to the sidebar, and the library has a Layout asset (team default v1, with the version note "Hatched for Paid ads"). The top of the sidebar shows the name and progress, and reads "Hatched" once all four blocks are lit.
 - Under the "Workspace" menu → "Connections" there's a published connection. If the shared ontology was empty (or still the unconfirmed default ontology) and you can publish the shared ontology, then under the "Workspace" menu → "Ontology" there's a shared ontology generated from the platform package, with definitions marked "Default definition." Home prompts you to "Confirm" it; once confirmed, the whole team calculates with it (see [Platform packages and default definitions](/en/ontology/data-packs/)).
 - If you created a rule: under the "Workspace" menu → Automations there's a new "On a condition" automated rule. When it fires the next morning, an alert appears in Home "Today."
-- The "Get started with Kumi" conversation keeps your first answer and stays in your conversation list in the sidebar.
+- The "Get started with Kumi" conversation keeps your first answer and the birth record, and stays in your conversation list in the sidebar.
 
 ## Common situations and limits
 
@@ -125,6 +171,8 @@ If you only connected Ptengine, only uploaded a spreadsheet or used sample data,
 - **"Couldn't get the numbers: the platform isn't responding."**: click "Try again," or just ask below.
 - **"The connected data doesn't have a metric I can calculate yet."**: for example, a newly opened store has no orders yet. Just ask in your own words.
 - **No model connection**: Home tells you. The Owner adds one under "Workspace settings → Model connections" (see [Model connections](/en/team/model-connections/)).
+- **The name can't be empty**: while the name box is empty, the buttons on the confirmation card can't be clicked.
+- **You changed the layout and want the hatched version back**: in the Layout asset in the library, choose v1 and click **Go back to this**.
 - **Read-only**: connections made during getting started are all read-only. To let Kumi pause ads or change budgets, turn on write access separately (see [Turn on write access](/en/data/write-permissions/)).
 
 ## If something goes wrong
@@ -135,6 +183,7 @@ If you only connected Ptengine, only uploaded a spreadsheet or used sample data,
 ## Related
 
 - [Getting around Kumi: the sidebar, the Workspace menu, ⌘K search and the account menu](/en/start/interface/)
+- [The interface is an asset too](/en/ui/ui-config/)
 - [Ask about your data in one sentence](/en/ask/ask-data/)
 - [Home "Today"](/en/today/today/)
 - [A scenario is a combination of assets](/en/scenarios/overview/)

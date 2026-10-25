@@ -35,14 +35,15 @@ After joining, you go straight into this workspace. If you already use Kumi in o
 
 ## Second: look at the definitions in "Get started with Kumi"
 
-The first time you open Home, Kumi opens a "Get started with Kumi" conversation. Editors and Members go through these 4 steps; Viewers go through 3 of them:
+The first time you open Home, Kumi opens a "Get started with Kumi" conversation. Editors and Members go through these 4 or 5 steps; Viewers go through 3 of them:
 
-1. **Getting to know you**: "What do you mostly work on? I'll suggest the questions people in that role ask most." Click **Paid ads**, **E-commerce** or **Content / social**; if you'd rather not choose, click **Just start**. Your choice is recorded in your personal memory, "About you," and is used only to pick suggested questions and what Home "Today" shows first.
-2. **How the team counts**: "A few things the team has agreed on. I follow them whenever you ask for numbers:" Below is a "Team definitions" box listing up to 3 items, for example "ROAS, conversions, and spend use the platform definition (the numbers Meta, Google Ads reports)." Click **See all definitions** to open the ontology. If the team hasn't written down its own definitions yet, Kumi says "The team hasn't written down its own definitions yet. I'll use each platform's default definitions and say so in my answers."
-3. **Try one** (Editors, Members): "People in E-commerce ask these the most. Try one:" The three questions are picked based on your role and the platforms the team has connected, for example "How much did we sell last week, and what was the AOV?" and "Which products are about to sell out?" Click one and Kumi answers as usual.
-4. **When you're needed**: Kumi tells you where to look in future for things that need your decision (see "Where to look from now on" below).
+1. **Getting to know you**: if the team's layout was hatched by the Owner, Kumi first says "Manager Wang hatched Kumi Demo; this is the team's layout." You don't hatch anything again; you use this one. Then it asks "What do you mostly work on? I'll suggest the questions people in that role ask most." Click **Paid ads**, **E-commerce** or **Content / social**; if you'd rather not choose, click **Just start**. Your choice is recorded in your personal memory, "About you," and is used only to pick suggested questions and what Home "Today" shows first.
+2. **Your layout** (Editors and Members; only when your role differs from the team's layout): "For E-commerce, I'd also put these pages in your sidebar. The team's layout stays the same; only yours changes:" Below is a before-and-after card, with the added pages in green. Click **Only mine** to change only your own sidebar (the team's stays the same, and you can change it back any time; see [The interface is an asset too](/en/ui/ui-config/)), or **No thanks** to skip.
+3. **How the team counts**: "A few things the team has agreed on. I follow them whenever you ask for numbers:" Below is a "Team definitions" box listing up to 3 items, for example "ROAS, conversions, and spend use the platform definition (the numbers Meta, Google Ads reports)." Click **See all definitions** to open the ontology. If the team hasn't written down its own definitions yet, Kumi says "The team hasn't written down its own definitions yet. I'll use each platform's default definitions and say so in my answers."
+4. **Try one** (Editors, Members): "People in E-commerce ask these the most. Try one:" The three questions are picked based on your role and the platforms the team has connected, for example "How much did we sell last week, and what was the AOV?" and "Which products are about to sell out?" Click one and Kumi answers as usual.
+5. **When you're needed**: Kumi tells you where to look in future for things that need your decision (see "Where to look from now on" below).
 
-Only two steps need a click from you: "Getting to know you" can be skipped with **Just start**, and "Try one" can be skipped with **Maybe later**. "How the team counts" and "When you're needed" are explanations from Kumi and move on automatically once you've read them. You can also type a different question midway; above the input box you'll see "N steps left in getting started. Next: …" and **Continue**.
+At most three steps need a click from you: "Getting to know you" can be skipped with **Just start**, "Your layout" with **No thanks**, and "Try one" with **Maybe later**. "How the team counts" and "When you're needed" are explanations from Kumi and move on automatically once you've read them. You can also type a different question midway; above the input box you'll see "N steps left in getting started. Next: …" and **Continue**.
 
 If the team hasn't connected any data yet, Kumi says "The team hasn't connected any data yet. You can upload a spreadsheet and ask me about it."
 
@@ -72,6 +73,7 @@ Every number card shows its source at the bottom: which metric and definition wa
 | Step | What you can click | What happens | Can you change it? |
 |---|---|---|---|
 | Getting to know you | Paid ads / E-commerce / Content / social, or "Just start" | Recorded in "About you," used to pick suggested questions and the order of "Today" | Yes: change or delete it in "Personalization" |
+| Your layout | "Only mine" or "No thanks" | Adds a few pages to your own sidebar only; the team's layout doesn't change | Yes: restore the team default in your own Layout asset in the library |
 | How the team counts | "See all definitions" | Opens the ontology with all definitions | View only, no changes |
 | Try one | One of the three questions, or "Maybe later" | Answers as usual | Ask in your own words any time afterwards |
 | When you're needed | Nothing to click | Explains where to look from now on | — |

@@ -141,7 +141,7 @@ frontmatter 的 `philosophy` 会在文末自动渲染成「相关理念」（正
 
 截图用主项目的生产构建 + 全新的临时数据目录（`mkdtemp` 在 `/tmp` 下新建、结束后删除）+ 脚本化的假模型 + 本地假平台（Meta、Google Ads、Shopify、GA4 用 `tests/helpers/fake-ad-platforms.ts`，Ptengine 用 `tests/helpers/fake-ptengine-mcp.ts`）生成，不碰 3008、不读 `.env`、不用任何真实凭据，服务进程结束时按 PID 关掉。演示设定与蓝图一致：DTC 跑鞋品牌、工作空间「Kumi 演示」、主推款「银灰跑鞋」。每种语言一个演示工作空间，先走一遍上手（「开始使用 Kumi」、接 Meta、第一个答案、规则确认卡、首页「今天」），再截各页面。
 
-- 第一版的 13 张在 `scripts/screenshots.mjs` 的主流程里截。
+- 主流程（上手、孵化、首页与几个列表页）的 15 张在 `scripts/screenshots.mjs` 里截。
 - 第二版蓝图（[PLAN-v2.md](PLAN-v2.md) §7）各写作包新增的截图，各在仓库根目录 `scripts/help-shots-w1.mjs` … `help-shots-w8.mjs` 里：每个文件导出 `NAMES`（截图名，照蓝图逐字）、可选的 `ENV`（服务要多带的环境变量）和 `run(c)`（每种语言跑一次；`c` 里有什么见 `screenshots.mjs` 的 `ctxFor` 注释）。需要直接在数据目录上造数的放在 `scripts/help-shots-<包>-*.ts`，由 `c.runTs()` 在服务运行时跑。
 - 蓝图里写明手绘 / 自绘的（W1 闭环示意图、W7 `roles-matrix`）不在脚本里。
 

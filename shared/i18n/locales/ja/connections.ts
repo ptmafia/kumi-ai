@@ -576,5 +576,12 @@ const dict: Record<string, string> = {
   "只给自己": "自分だけ",
   "只给自己用；工作空间共用的值由所有者填写。": "自分だけが使います。ワークスペース共有の値はオーナーが設定します。",
   "需要环境变量": "環境変数が必要",
+  "店铺地址": "ストアのアドレス",
+  "后台网址里的店铺名，或 xxx.myshopify.com；直接粘贴 Shopify 后台的网址也行。": "管理画面の URL にあるストア名、または xxx.myshopify.com。Shopify 管理画面の URL をそのまま貼り付けてもかまいません。",
+  "换店铺后要重新填 Client ID 与 Client Secret。": "ストアを変えたら、Client ID と Client Secret を入力し直してください。",
+  "请编辑者或所有者填写店铺地址。": "ストアのアドレスは編集者またはオーナーに入力してもらってください。",
+  "先在第 1 步填店铺地址。": "先にステップ 1 でストアのアドレスを入力してください。",
+  "要填 myshopify.com 地址（在 Shopify 后台「设置 → 域名」里能看到），不是店铺的自定义域名": "独自ドメインではなく myshopify.com のアドレスを入力してください（Shopify 管理画面の「設定 → ドメイン」に表示されています）",
+  "店铺地址写成 你的店铺.myshopify.com，或者直接粘贴 Shopify 后台的网址": "ストアのアドレスは your-store.myshopify.com の形で入力するか、Shopify 管理画面の URL を貼り付けてください",
 };
 export default dict;

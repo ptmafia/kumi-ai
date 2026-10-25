@@ -10,6 +10,9 @@ import { Spinner } from "@/components/ui/spinner";
 import { safeExternalUrl } from "@/lib/url";
 import { cn } from "@/lib/utils";
 import { t } from "@/lib/i18n";
+import { put } from "@/api";
+import { SHOPIFY_PLACEHOLDER_SHOP, shopifyShopOf } from "../../../../shared/connect-first";
+import { normalizeShop } from "../../../../shared/shopify-shop";
 import { clientCredentialsSteps, configOf, isClientCredentials, oauthSteps, type Connection } from "./model";
 
 /** 可复制的一行（回调地址、scope） */
@@ -62,6 +65,10 @@ type SetupProps = {
   onAuthorize: (scope: "workspace" | "user") => void;
   onDisconnect: (scope: "workspace" | "user") => void;
   onRequestSetup: () => void;
+  /** 定义改了（Shopify 填了店铺地址）之后重新取集成 */
+  onChanged?: () => Promise<void>;
+  /** 能改这个集成的定义（编辑者以上）：Shopify 店铺地址要它；不给时按 owner */
+  canEdit?: boolean;
 };
 
 /** 第 2 步的 Client ID / Client Secret 表单（授权码与客户端凭据共用）；secretRequired：客户端凭据必须有 Secret */
@@ -106,18 +113,103 @@ function AppCredentialsForm({ resource, busy, saved, secretRequired, onSaveApp }
   );
 }
 
+/** 店铺地址的错误说法（与服务端 PUT /integrations/:id/shop 同一套判断） */
+const shopError = (v: string): string | null => {
+  const n = normalizeShop(v);
+  if (!("error" in n)) return null;
+  return n.error === "custom_domain" ? t("要填 myshopify.com 地址（在 Shopify 后台「设置 → 域名」里能看到），不是店铺的自定义域名") : t("店铺地址写成 你的店铺.myshopify.com，或者直接粘贴 Shopify 后台的网址");
+};
+
+/**
+ * Shopify 内置模板的第 1 步：店铺地址（C 成熟连接）。占位店铺时是当前步骤；填过的显示 xxx.myshopify.com，能改（改了要重新填 Client Secret）。
+ * 能改集成的人（编辑者以上）才有输入框，其余人只看
+ */
+function ShopStep({ resource, canEdit, onChanged }: { resource: Resource; canEdit: boolean; onChanged?: () => Promise<void> }) {
+  const current = shopifyShopOf(configOf(resource).baseUrl);
+  const placeholder = current === SHOPIFY_PLACEHOLDER_SHOP;
+  const [value, setValue] = useState(placeholder ? "" : `${current}.myshopify.com`);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState(placeholder);
+  const id = `int-shop-${resource.id}`;
+  return (
+    <Step n={1} title={t("店铺地址")} done={!placeholder} active={placeholder}>
+      {!editing ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <code className="font-mono text-caption text-ink-2" data-shopify-shop>
+            {current}.myshopify.com
+          </code>
+          {canEdit && (
+            <Button size="sm" variant="ghost" onClick={() => setEditing(true)}>
+              {t("修改")}
+            </Button>
+          )}
+        </div>
+      ) : canEdit ? (
+        <form
+          noValidate
+          className="flex flex-col gap-3"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            const bad = shopError(value);
+            setError(bad);
+            if (bad || busy) return;
+            setBusy(true);
+            try {
+              await put(`/integrations/${resource.id}/shop`, { shop: value });
+              await onChanged?.();
+              setEditing(false);
+            } catch (err) {
+              setError((err as Error).message);
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          <FormRow
+            id={id}
+            label={t("店铺地址")}
+            error={error}
+            help={placeholder ? t("后台网址里的店铺名，或 xxx.myshopify.com；直接粘贴 Shopify 后台的网址也行。") : t("换店铺后要重新填 Client ID 与 Client Secret。")}
+          >
+            {(a11y) => <Input {...a11y} value={value} spellCheck={false} autoComplete="off" placeholder="your-store.myshopify.com" className="font-mono" onChange={(e) => setValue(e.target.value)} />}
+          </FormRow>
+          <FormActions>
+            {!placeholder && (
+              <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => setEditing(false)}>
+                {t("取消")}
+              </Button>
+            )}
+            <Button type="submit" size="sm" disabled={!value.trim() || busy}>
+              {busy && <Spinner aria-hidden className="size-3.5" />}
+              {busy ? t("保存中…") : t("保存")}
+            </Button>
+          </FormActions>
+        </form>
+      ) : (
+        <p className="m-0 text-caption text-ink-2">{t("请编辑者或所有者填写店铺地址。")}</p>
+      )}
+    </Step>
+  );
+}
+
 /**
  * OAuth 2.0 客户端凭据（client_credentials）的分步设置：① 在平台创建应用（配好权限、装到自己的账号或店铺，附平台文档；没有回调地址）
  * → ② 所有者填 Client ID 与 Client Secret，保存时服务端立即换一次访问令牌（之后自动获取、过期前续期）。没有「授权」这一步。
  */
-function ClientCredentialsSteps({ resource, connection, owner, busy, onSaveApp, onDisconnect, onRequestSetup }: SetupProps) {
+function ClientCredentialsSteps({ resource, connection, owner, busy, onSaveApp, onDisconnect, onRequestSetup, onChanged, canEdit = owner }: SetupProps) {
   const d = configOf(resource);
   const oauth = d.auth?.oauth;
   const steps = clientCredentialsSteps(resource, connection);
   const docs = safeExternalUrl(d.docsUrl);
+  // Shopify 内置模板：先填店铺地址（第 1 步），没填之前后面的表单不出现
+  const shop = shopifyShopOf(d.baseUrl) && shopifyShopOf(oauth?.tokenUrl) === shopifyShopOf(d.baseUrl) ? shopifyShopOf(d.baseUrl) : null;
+  const needShop = shop === SHOPIFY_PLACEHOLDER_SHOP;
+  const k = shop ? 1 : 0;
   return (
     <ol className="m-0 flex list-none flex-col gap-2 p-0" aria-label={t("OAuth 设置步骤")}>
-      <Step n={1} title={t("在平台创建应用")} done={steps.app} active={steps.current === "app"}>
+      {shop && <ShopStep resource={resource} canEdit={canEdit} onChanged={onChanged} />}
+      <Step n={1 + k} title={t("在平台创建应用")} done={steps.app} active={!needShop && steps.current === "app"}>
         <p className="m-0 text-caption text-ink-2">
           {t("这一步在「{name}」的开发者后台完成（通常要平台管理员）：新建一个应用，勾选需要的权限，安装到你自己的账号或店铺。完成后平台会给出 Client ID 和 Client Secret，填到第 2 步。不需要回调地址。", { name: resource.name })}
         </p>
@@ -130,8 +222,12 @@ function ClientCredentialsSteps({ resource, connection, owner, busy, onSaveApp, 
         {!!oauth?.scopes?.length && <CopyLine label={t("需要勾选的权限（平台里叫 scope，可以整段复制）")} value={oauth.scopes.join(" ")} />}
       </Step>
 
-      <Step n={2} title={t("填写 Client ID 与 Client Secret")} done={steps.credentials} active={steps.current !== null}>
+      <Step n={2 + k} title={t("填写 Client ID 与 Client Secret")} done={steps.credentials} active={!needShop && steps.current !== null}>
         <p className="m-0 text-caption text-ink-2">{t("保存后 Kumi 用它们自动获取访问令牌，过期前自动续期，不用再手动换。整个工作空间共用。")}</p>
+        {needShop ? (
+          <p className="m-0 text-caption text-ink-3">{t("先在第 1 步填店铺地址。")}</p>
+        ) : (
+          <>
         {connection?.needsReauth && <p className="m-0 rounded-md bg-warn-surface px-3 py-2 text-ui text-warn-fg">{t("令牌地址拒绝了这组 Client ID 与 Client Secret，请检查后重新填写。")}</p>}
         {steps.credentials && <p className="m-0 text-caption text-ok-fg">{t("已连接。")}</p>}
         {owner ? (
@@ -156,6 +252,8 @@ function ClientCredentialsSteps({ resource, connection, owner, busy, onSaveApp, 
               {busy === "request" ? t("处理中…") : t("通知所有者")}
             </Button>
           </div>
+        )}
+          </>
         )}
       </Step>
     </ol>

@@ -409,6 +409,8 @@ export function IntegrationCredentials({
           onAuthorize={(s) => void authorize(s)}
           onDisconnect={(s) => void disconnect(s)}
           onRequestSetup={() => void requestSetup()}
+          onChanged={refresh}
+          canEdit={resource.permission === "edit" || resource.permission === "manage"}
         />
         {authHint}
         {headersGap}

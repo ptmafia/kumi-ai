@@ -752,5 +752,8 @@ const dict: Record<string, string> = {
   "「{name}」建好了，只差你来做一步：{step}。接好后我会直接把「{question}」答完。": "“{name}” is set up — there's one step only you can do: {step}. Once it's connected I'll go straight on and answer “{question}”.",
   "工作空间里已经有「{name}」，只是还没连上，我接着用它：{step}。填好、试调用通过会自动发布，接好后就能直接问 {platform} 的数了。": "This workspace already has “{name}”, it just isn't connected yet, so I'll keep using it: {step}. Once that's filled in and a test call passes it's published automatically, and you can ask about your {platform} numbers right away.",
   "工作空间里已经有「{name}」，只是还没连上，我接着用它：{step}。填好、试调用通过会自动发布，接好后我会直接把「{question}」答完。": "This workspace already has “{name}”, it just isn't connected yet, so I'll keep using it: {step}. Once that's filled in and a test call passes it's published automatically, and I'll go straight on and answer “{question}”.",
+  "要填 myshopify.com 地址（在 Shopify 后台「设置 → 域名」里能看到），不是店铺的自定义域名": "Enter the myshopify.com address (shown under Settings → Domains in Shopify admin), not your store's custom domain",
+  "店铺地址写成 你的店铺.myshopify.com，或者直接粘贴 Shopify 后台的网址": "Write the store address as your-store.myshopify.com, or paste the Shopify admin URL",
+  "这个集成不是按 Shopify 内置模板建的，地址请让 Kumi 修改": "This integration wasn't created from the built-in Shopify template. Ask Kumi to change its address.",
 };
 export default dict;

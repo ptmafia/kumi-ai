@@ -576,5 +576,12 @@ const dict: Record<string, string> = {
   "只给自己": "Only me",
   "只给自己用；工作空间共用的值由所有者填写。": "Only for you. Shared workspace values are set by the owner.",
   "需要环境变量": "Needs environment variables",
+  "店铺地址": "Store address",
+  "后台网址里的店铺名，或 xxx.myshopify.com；直接粘贴 Shopify 后台的网址也行。": "The store name from your admin URL, or xxx.myshopify.com. You can also paste the Shopify admin URL.",
+  "换店铺后要重新填 Client ID 与 Client Secret。": "After switching stores, enter the Client ID and Client Secret again.",
+  "请编辑者或所有者填写店铺地址。": "Ask an editor or owner to enter the store address.",
+  "先在第 1 步填店铺地址。": "Enter the store address in step 1 first.",
+  "要填 myshopify.com 地址（在 Shopify 后台「设置 → 域名」里能看到），不是店铺的自定义域名": "Enter the myshopify.com address (shown under Settings → Domains in Shopify admin), not your store's custom domain",
+  "店铺地址写成 你的店铺.myshopify.com，或者直接粘贴 Shopify 后台的网址": "Write the store address as your-store.myshopify.com, or paste the Shopify admin URL",
 };
 export default dict;

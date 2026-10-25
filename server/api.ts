@@ -1420,6 +1420,27 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         // OAuth：带上要在平台登记的回调地址（与发起授权时实际用的同一个，界面不自己按浏览器地址拼）
         return send(res, { ...(await connectionOf(ctx, r)), ...(usesRedirect(r) ? { redirectUri: integrationRedirectUri(req) } : {}) });
       }
+      // Shopify 店铺地址（C 成熟连接：内置模板没写店铺时用占位店铺，人在「去连接」第一步填）：只认按 Shopify 内置模板建的集成（地址与令牌地址是同一家店），
+      // 两处一起换、版本保留；换了地址按 updateIntegration 的规则清空已有凭据（界面写明要重新填 Client Secret）
+      if (parts[2] === "shop" && method === "PUT") {
+        requireInteractive(ctx);
+        requireEdit(ctx);
+        const b = parse(z.object({ shop: z.string().max(300) }).strict(), await json(req, 2000));
+        const cur = (await resource(ctx, parts[1], "integration")) as Resource<IntegrationConfig>;
+        if (cur.permission !== "edit" && cur.permission !== "manage") fail(403, "你对系统集成「{name}」只有查看权限，不能修改", { name: cur.name });
+        const { shopifyShopOf } = await import("../shared/connect-first.ts");
+        const { normalizeShop } = await import("../shared/shopify-shop.ts");
+        const from = shopifyShopOf(cur.data.baseUrl);
+        if (!from || cur.data.auth?.type !== "oauth2" || shopifyShopOf(cur.data.auth.oauth?.tokenUrl) !== from) fail(400, "这个集成不是按 Shopify 内置模板建的，地址请让 Kumi 修改");
+        const n = normalizeShop(b.shop);
+        if ("error" in n && n.error === "custom_domain") fail(400, "要填 myshopify.com 地址（在 Shopify 后台「设置 → 域名」里能看到），不是店铺的自定义域名");
+        if ("error" in n) fail(400, "店铺地址写成 你的店铺.myshopify.com，或者直接粘贴 Shopify 后台的网址");
+        const swap = (u: string) => u.replace(`https://${from}.myshopify.com`, `https://${(n as { shop: string }).shop}.myshopify.com`);
+        const oauth = cur.data.auth.oauth!;
+        const updated = from === (n as { shop: string }).shop ? cur : await updateResource(ctx, cur.id, cur.name, { ...cur.data, baseUrl: swap(cur.data.baseUrl), auth: { ...cur.data.auth, oauth: { ...oauth, tokenUrl: swap(oauth.tokenUrl) } } });
+        await audit(ctx, "integration.shop", cur.id, { shop: (n as { shop: string }).shop });
+        return send(res, updated);
+      }
       // OAuth 应用登记（K-02 分步设置的第 2 步）：所有者填 Client ID（写进定义，不是密钥）与 Client Secret（工作空间凭据）。
       // 换 Client ID 走集成定义更新，按 updateIntegration 的规则清空已有凭据；同一次给了 Client Secret 就存新的
       if (parts[2] === "oauth-app" && method === "PUT") {

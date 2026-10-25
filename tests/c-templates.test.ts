@@ -41,7 +41,7 @@ test("Google Ads：Google OAuth（adwords，离线授权）+ developer-token 必
 
 test("GA4：Google OAuth 只读；Shopify：客户端凭据、令牌放 X-Shopify-Access-Token，店铺可指定", () => {
   const ga = standardIntegration("ga4")!;
-  assert.deepEqual((ga.auth as { oauth: { scopes: string[] } }).oauth.scopes, ["https://www.googleapis.com/auth/analytics.readonly"]);
+  assert.deepEqual((ga.auth as unknown as { oauth: { scopes: string[] } }).oauth.scopes, ["https://www.googleapis.com/auth/analytics.readonly"]);
   const sp = standardIntegration("shopify")!;
   const so = (sp.auth as { oauth: Record<string, unknown> }).oauth;
   assert.equal(so.grantType, "client_credentials");
@@ -50,7 +50,7 @@ test("GA4：Google OAuth 只读；Shopify：客户端凭据、令牌放 X-Shopif
   assert.equal(shopifyShopOf(sp.baseUrl), SHOPIFY_PLACEHOLDER_SHOP);
   const acme = standardIntegration("shopify", { shop: "acme" })!;
   assert.equal(acme.baseUrl, "https://acme.myshopify.com/admin/api/2026-10");
-  assert.equal((acme.auth as { oauth: { tokenUrl: string } }).oauth.tokenUrl, "https://acme.myshopify.com/admin/oauth/access_token");
+  assert.equal((acme.auth as unknown as { oauth: { tokenUrl: string } }).oauth.tokenUrl, "https://acme.myshopify.com/admin/oauth/access_token");
   assert.equal(isStandardTemplateSave(acme), true, "换了店铺仍是模板");
 });
 

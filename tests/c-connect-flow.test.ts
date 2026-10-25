@@ -130,7 +130,10 @@ test("回答下面的「连接 Shopify」：服务端直接按内置模板建（
 test("上手里接平台（startStandardConnect）：Google Ads、GA4 都直接建，不退回模型", async () => {
   await clear();
   const { startStandardConnect } = await import("../server/engine/connect-first.ts");
-  const ctx = { workspaceId: app.workspace, userId: app.userId, role: "owner" } as never;
+  const { repo } = await import("../server/db/data-source.ts");
+  const { Memberships } = await import("../server/db/entities.ts");
+  const me = (await repo(Memberships).findOneBy({ workspaceId: app.workspace, role: "owner" }))!.userId;
+  const ctx = { workspaceId: app.workspace, userId: me, role: "owner" } as never;
   for (const p of ["google_ads", "ga4"] as const) {
     const sid = (await app.request("/sessions", "POST", {})).body.id as string;
     const started = await startStandardConnect(ctx, sid, p);

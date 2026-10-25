@@ -86,7 +86,7 @@ export type StandardIntegrationDef = {
   description: string;
   docsUrl: string;
   baseUrl: string;
-  auth: Record<string, unknown> & { type: string };
+  auth: { type: string; oauth?: Record<string, unknown> } & Record<string, unknown>;
   credentialScope: "workspace";
   headers: Record<string, string>;
   secretHeaders?: { name: string; description: string; required?: boolean }[];

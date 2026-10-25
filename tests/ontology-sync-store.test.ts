@@ -83,6 +83,33 @@ test("容量到上限：写到上限为止，返回 quota", async () => {
   }
 });
 
+test("读到上限：范围外的行不占名额；取满了标截断（代码复核：放宽进来的行占了名额时漏标）", async () => {
+  // 1（10-01 15:30）、4、5（10-04 00:00）在范围外但离得近；范围内只有 2、3
+  const r = await readSynced(ws, order, { range: { from: "2026-10-02", to: "2026-10-03" }, tz: "UTC", max: 1 });
+  assert.equal(r.rows.length, 1);
+  assert.equal(r.truncated, true);
+  const all = await readSynced(ws, order, { range: { from: "2026-10-02", to: "2026-10-03" }, tz: "UTC", max: 2 });
+  assert.deepEqual(all.rows.map((x) => x.order_id).sort(), ["2", "3"]);
+  assert.equal(all.truncated, false, "范围内正好 2 行：不算截断");
+  // 东京：10-02 从 UTC 10-01 15:00 开始，1 号在里面
+  const tokyo = await readSynced(ws, order, { range: { from: "2026-10-02", to: "2026-10-02" }, tz: "Asia/Tokyo", max: 2 });
+  assert.deepEqual(tokyo.rows.map((x) => x.order_id).sort(), ["1", "2"]);
+  assert.equal(tokyo.truncated, false);
+  const roomy = await readSynced(ws, order, { range: { from: "2026-10-02", to: "2026-10-03" }, tz: "UTC", max: 10 });
+  assert.equal(roomy.truncated, false);
+  // 条件（where）照 stored 查询的写法，在读出来的行上筛
+  const w = await readSynced(ws, order, { range: { from: "2026-10-01", to: "2026-10-04" }, tz: "UTC", where: { subtotal: { gte: 60 } } });
+  assert.deepEqual(w.rows.map((x) => x.order_id).sort(), ["1", "2", "3"]);
+});
+
+test("同值再写：只批量刷新同步时刻", async () => {
+  const before = (await findRows("onto_objects", { workspaceId: ws, type: "order" })) as any[];
+  const r = await upsertSynced(ws, "onto_core", order, before.map((x) => ({ ...JSON.parse(x.value), _oid: x.id })), { at: 9000 });
+  assert.equal(r.unchanged, before.length);
+  const after2 = (await findRows("onto_objects", { workspaceId: ws, type: "order" })) as any[];
+  assert.ok(after2.every((x) => x.syncedAt === 9000 && x.version === before.find((b) => b.id === x.id).version));
+});
+
 test("删除一个类型的全部同步数据", async () => {
   assert.equal(await deleteSynced(ws, "order"), 5);
   assert.equal(await countSynced(ws, "order"), 0);

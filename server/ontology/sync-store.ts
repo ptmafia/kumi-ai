@@ -4,17 +4,18 @@
 // - 只存业务字段：个人信息属性（pii 不是 none）不存；唯一槽不写（来源才是事实，不拒绝来源的数据）；
 // - 同值跳过（valueHash 没变不加版本、不改 updatedAt，只刷新 syncedAt），改了 version + 1；不写 onto_object_versions（来源才是历史的主人）；
 // - 一条记录占一个本体对象，受套餐的本体对象上限（server/ontology/quota.ts）限制：写到上限为止，返回 quota；
-// - 读：按时间属性的槽位在 SQL 里先放宽一天筛（时区），调用方再按时区精确筛（指标计算本来就按时区过滤）。
-import { In } from "typeorm";
-import { repo } from "../db/data-source.ts";
+// - 读：专用查询——按类型与时间槽（有索引 workspaceId, type, d*；按时区换成起止时刻）筛、不排序、一次取完，再按条件在内存里筛；
+// - 写：每批一个事务；同值的只批量刷新同步时刻（一条 UPDATE … WHERE id IN）。
+import { Between, In, IsNull } from "typeorm";
+import { repo, tx } from "../db/data-source.ts";
 import { OntoObjects } from "../db/entities.ts";
 import { keyOf, objectId } from "../../shared/ontology/ids.ts";
 import { addDays, inRange, localDate, type DateRange } from "../../shared/ontology/time.ts";
 import type { ObjectTypeDef } from "../../shared/ontology/types.ts";
-import { scanRaw } from "../engine/tables/query.ts";
+import { matchWhere } from "../../shared/ontology/where.ts";
 import { objectSlots, valueHash } from "./normalize.ts";
 import { maxObjects } from "./quota.ts";
-import { objectTarget } from "./target.ts";
+import { objectTarget, recordOf } from "./target.ts";
 
 export const SYNC_ORIGIN = "sync";
 /** 一次写多少条（一批一个 IN 查询） */
@@ -69,13 +70,15 @@ export async function upsertSynced(ws: string, ontologyId: string, t: ObjectType
       if (fresh.length > room) out.quota = true;
     }
     let allowNew: number = room ?? 0;
-    for (const x of batch) {
+    const same: string[] = [];
+    const sources = JSON.stringify([{ source: o.source ?? "sync", fetchedAt: o.at }]);
+    await tx(async () => {
+      for (const x of batch) {
       const prev = existing.get(x.id);
       const slots = { ...objectSlots(t, x.value), u1: null, u2: null };
-      const sources = JSON.stringify([{ source: o.source ?? "sync", fetchedAt: o.at }]);
       if (prev && prev.valueHash === x.hash && (prev.deletedAt === null || prev.deletedAt === undefined)) {
         out.unchanged++;
-        await repo(OntoObjects).update({ id: x.id }, { syncedAt: o.at });
+        same.push(x.id);
         continue;
       }
       if (!prev) {
@@ -111,7 +114,9 @@ export async function upsertSynced(ws: string, ontologyId: string, t: ObjectType
         );
       }
       out.written++;
-    }
+      }
+      if (same.length) await repo(OntoObjects).update({ workspaceId: ws, id: In(same) }, { syncedAt: o.at });
+    });
     if (room !== null) room = allowNew;
   }
   return out;
@@ -120,30 +125,51 @@ export async function upsertSynced(ws: string, ontologyId: string, t: ObjectType
 /** 同步数据的查询目标（与团队维护的类型同一个 onto_objects 目标；同步的记录不写唯一槽，唯一属性按 value 里的值查） */
 export const syncedTarget = (ws: string, t: ObjectTypeDef) => objectTarget(ws, { ...t, properties: t.properties.map((p) => (p.slot?.startsWith("u") ? { ...p, slot: undefined } : p)) });
 
+/** 某时区里 ymd 那天 0 点的毫秒时刻（夏令时按当天的偏移） */
+export function dayStartMs(ymd: string, tz: string): number {
+  const utc = Date.parse(`${ymd}T00:00:00.000Z`);
+  const offset = (t: number) => {
+    const parts = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" }).formatToParts(new Date(t)).map((x) => [x.type, x.value]));
+    return Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day), Number(parts.hour), Number(parts.minute), Number(parts.second)) - t;
+  };
+  return utc - offset(utc - offset(utc));
+}
+
 /**
- * 读同步的记录（给引擎算，不给模型）：range 给了时按时间属性下推（两边放宽一天）再按 tz 精确筛；where 同 stored 查询的写法。
+ * 读同步的记录（给引擎算，不给模型）：一条专用查询——按类型、来源 = sync 与时间槽（按时区换成起止时刻，走索引）筛，不排序，最多取 max + 1 条；
+ * 再按 where（同 stored 查询的写法）在内存里筛、按时区再核一遍日子。取到 max + 1 条就标截断。
  * 返回的行带 _oid 等系统字段；个人信息属性本来就没存（读出来是 null）。
  */
+let reads = 0;
+/** 读了几次（测试看同一次计算里有没有重复读） */
+export const syncReadCount = () => reads;
+
 export async function readSynced(ws: string, t: ObjectTypeDef, o: { range?: DateRange; tz: string; where?: Record<string, unknown>; max?: number }): Promise<{ rows: Record<string, unknown>[]; truncated: boolean }> {
-  const where: Record<string, unknown> = { ...(o.where ?? {}) };
   const tp = t.timeProperty;
-  if (o.range && tp && where[tp] === undefined) {
-    const datetime = t.properties.find((p) => p.name === tp)?.type === "datetime";
-    where[tp] = { gte: addDays(o.range.from, -1), lte: datetime ? `${addDays(o.range.to, 1)}T23:59:59.999Z` : addDays(o.range.to, 1) };
-  }
+  const time = tp ? t.properties.find((p) => p.name === tp) : undefined;
+  const slot = time?.slot?.startsWith("d") && (time.type === "date" || time.type === "datetime") ? time.slot : null;
   const max = o.max ?? SYNC_READ_MAX;
+  const where: Record<string, unknown> = { workspaceId: ws, type: t.name, origin: SYNC_ORIGIN, deletedAt: IsNull() };
+  // 日期槽存的是那天 UTC 0 点；时间槽存的是时刻：按时区换成这段日子的起止时刻，SQL 里就筛准
+  if (o.range && slot)
+    where[slot] =
+      time!.type === "date"
+        ? Between(Date.parse(`${o.range.from}T00:00:00.000Z`), Date.parse(`${o.range.to}T00:00:00.000Z`))
+        : Between(dayStartMs(o.range.from, o.tz), dayStartMs(addDays(o.range.to, 1), o.tz) - 1);
+  reads++;
+  const raw = await repo(OntoObjects).find({ where: where as never, select: { id: true, key: true, type: true, origin: true, version: true, value: true, createdAt: true, updatedAt: true, createdBy: true, updatedBy: true }, take: max + 1 });
+  const truncated = raw.length > max;
+  const shape = { ...t, properties: t.properties.map((p) => (p.slot?.startsWith("u") ? { ...p, slot: undefined } : p)) };
+  const cond = o.where && Object.keys(o.where).length ? o.where : null;
   const rows: Record<string, unknown>[] = [];
-  let truncated = false;
-  for await (const r of scanRaw(syncedTarget(ws, t), { where }, max + 1)) {
+  for (const x of raw.slice(0, max)) {
+    const r = recordOf(shape, [], x as unknown as Record<string, unknown>) as Record<string, unknown>;
     if (o.range && tp) {
-      const day = localDate((r as Record<string, unknown>)[tp], o.tz);
+      const day = localDate(r[tp], o.tz);
       if (!day || !inRange(day, o.range)) continue;
     }
-    if (rows.length >= max) {
-      truncated = true;
-      break;
-    }
-    rows.push(r as Record<string, unknown>);
+    if (cond && !matchWhere(r, cond)) continue;
+    rows.push(r);
   }
   return { rows, truncated };
 }

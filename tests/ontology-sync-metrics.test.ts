@@ -128,3 +128,24 @@ test("同步暂停了：照常用已同步的数据算，写明数据截至什�
   assert.ok(r.warnings.some((w) => /同步已暂停，用的是/.test(w.message)), JSON.stringify(r.warnings));
   await sync.resumeSync(ctx, "order");
 });
+
+test("连接失效（同步自己隔一阵再试）：照常用已同步的数据算，写明同步出错、数据截至什么时候", async () => {
+  await sync.runSyncUntilIdle(ws, "order");
+  await sync.refreshSync(ctx, "order");
+  fake.fail.shopify = { status: 401 };
+  await sync.runSyncSlice(ws, "order");
+  fake.reset();
+  assert.equal((await sync.listSyncs(ctx)).find((v) => v.type === "order")!.error?.code, "not_connected");
+  const r = await computeMetric(ctx, rt, { metric: "mer", period: P10 });
+  assert.equal(r.total.value, 1.9);
+  assert.ok(r.warnings.some((w) => /同步出错了，用的是/.test(w.message)), JSON.stringify(r.warnings));
+  await sync.resumeSync(ctx, "order");
+  await sync.runSyncUntilIdle(ws, "order");
+});
+
+test("一次计算里同一类型、同一段只读一次同步数据（MER 的净销售额与退款都读订单）", async () => {
+  const store = await import("../server/ontology/sync-store.ts");
+  const before = store.syncReadCount();
+  await computeMetric(ctx, rt, { metric: "mer", period: P10 });
+  assert.equal(store.syncReadCount() - before, 2, "订单一次、每日广告花费一次");
+});

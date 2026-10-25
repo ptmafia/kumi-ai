@@ -4,7 +4,8 @@
 //   2. 中文：同样的问题 → 确认卡（1440 / 390、减少动态效果）→ 键盘确认 → 这一步显示回填进度 → 先给部分答案（写明只含哪天以后、预计多久）
 //      → 回填完自动在原对话里接着回答完整结果；
 //   3. 按订单归因到广告活动（ROAS 自有口径）；
-//   4. 本体页「同步到 Kumi 的数据」：回填中 / 已同步 / 出错（授权失效 → 去连接）三种状态，中英日，两宽；通知。
+//   4. 本体页「同步到 Kumi 的数据」：回填中 / 已同步 / 正在更新 / 出错（授权失效 → 去连接 → 重试）、停止并删除的二次确认，中英日，两宽；
+//      成员只能看；抽屉的 Tab 顺序与 Esc 后焦点回到「查看」；通知点开去原对话。
 // 用法：先 npm run build，再 node --import tsx scripts/sync-walkthrough.mjs；截图放 WALK_OUT（默认 ~/Downloads/kumi-research/roadmap-shots/s）。
 import { spawn } from "node:child_process";
 import http from "node:http";
@@ -155,7 +156,7 @@ const Q = {
   ja: "過去 12 か月、返金を差し引いた売上と広告費の比率は毎月どうでしたか？",
 };
 const SAY = {
-  zh: { need: "这个要先把订单和每日广告花费同步到 Kumi 才能算——实时取数只能稳拿最近一段，一年的按月对比要历史数据。", partial: (w) => `先给你已同步部分的结果：${w}。回填完我会在这里按完整 12 个月接着回答。`, full: "完整 12 个月的结果在上面的卡片里：扣掉退款后，每花 1 块广告费带回的销售额按月看都在卡片里；数据来自同步到 Kumi 的订单和花费。" },
+  zh: { need: "这个要先把订单和每日广告花费同步到 Kumi 才能算——实时取数只能稳拿最近一段，一年的按月对比要历史数据。", partial: (w) => `先给你已同步部分的结果：${w}。回填完我会在这里按完整 12 个月接着回答。`, full: "完整 12 个月的结果在上面的折线里：每个月扣掉退款后的销售额除以当月广告花费；数据来自同步到 Kumi 的订单和花费。" },
   en: { need: "This needs orders and daily ad spend synced to Kumi first — live fetching only reliably covers a recent window, and a 12-month monthly comparison needs history." },
   ja: { need: "これには注文と日別広告費を先に Kumi に同期する必要があります。リアルタイム取得で確実に取れるのは直近の期間だけで、12 か月の月別比較には履歴が必要です。" },
 };
@@ -176,7 +177,16 @@ model.setScript("kumi-walk", (i) => {
     if (lastTool === "compute_metric" && (/暂不可算/.test(last) || /can't be calculated/.test(last) || /まだ計算できません/.test(last))) return { text: SAY[L].need, calls: [{ id: `s${++ids.n}`, name: "sync_data", args: { metric: "mer", since: FROM, question: Q[L] } }] };
     if (lastTool === "sync_data") return /"status"/.test(last) ? { calls: [{ id: `m${++ids.n}`, name: "compute_metric", args: MER }] } : { text: L === "zh" ? "好，先不同步。" : L === "en" ? "OK, no sync for now." : "わかりました。今は同期しません。" };
     if (lastTool === "compute_metric") {
-      return { calls: [{ id: `c${++ids.n}`, name: "show_card", args: { type: "kpi", title: "MER（扣退款）· 过去 12 个月", data: { items: [{ label: "MER（扣退款）", value: { $ref: `${lastId}#/total/value` } }] } } }] };
+      // 按月的折线（问的是「每月怎么样」）：回填中只算了已同步的那几个月，卡片下面写明这次算了哪一段
+      return {
+        calls: [
+          {
+            id: `c${++ids.n}`,
+            name: "show_card",
+            args: { type: "chart", title: "MER（扣退款）· 按月", data: { kind: "line", x: { key: "month", label: "月份", type: "category" }, series: [{ key: "mer", label: "MER（扣退款）" }], rows: { $ref: `${lastId}#/rows`, map: { month: "/group/date", mer: "/value" } } } },
+          },
+        ],
+      };
     }
     const metricRes = i.toolResults.map((r) => String(r.content)).reverse().find((c) => /"metric"/.test(c) && /"total"/.test(c)) ?? "";
     const m = /"coveredFrom":\s*"(\d{4}-\d{2}-\d{2})"/.exec(metricRes);
@@ -198,7 +208,7 @@ model.setScript("kumi-walk", (i) => {
                   { key: "name", label: "广告活动", type: "text" },
                   { key: "sales", label: "归因的净销售额", type: "currency", unit: "currency:CNY" },
                   { key: "spend", label: "花费", type: "currency", unit: "currency:CNY" },
-                  { key: "roas", label: "ROAS（自有口径）", type: "number" },
+                  { key: "roas", label: "ROAS（自有口径）", type: "number", priority: 1 },
                 ],
                 rows: { $ref: "r1#/rows", map: { name: "/group/campaign/title", sales: "/numerator", spend: "/denominator", roas: "/value" } },
               },
@@ -206,7 +216,7 @@ model.setScript("kumi-walk", (i) => {
           },
         ],
       };
-    return { text: "按订单的活动参数归到广告活动后算的，每个活动一行在上面的表里。没带活动参数、或对不上广告活动的订单不算进分子，卡片下面写了有几笔。" };
+    return { text: "按订单的活动参数归到广告活动后算的，每个活动一行在上面的表里。没带活动参数、或对不上广告活动的订单不算进分子，卡片下面写了有几笔、多少钱。" };
   }
   if (u.includes("把客户也同步下来")) {
     if (n === 0) return { calls: [{ id: `k${++ids.n}`, name: "describe_ontology", args: {} }] };
@@ -293,7 +303,7 @@ const REJECT = { zh: /^拒绝/, en: /^Deny/, ja: /^拒否/ };
 try {
   // ================= 1. 英文、日文：确认卡（截图后拒绝）
   for (const L of ["en", "ja"]) {
-    await open(L);
+    await open(L, { reduce: true });
     const s = await api("POST", "/sessions", {});
     await send(s.id, Q[L]);
     await page.locator("[data-sync-preview]").waitFor({ timeout: 60000 });
@@ -304,6 +314,10 @@ try {
     if (await reject.count()) await reject.click();
     else errors.push(`${L}：确认卡上找不到拒绝按钮`);
     await waitIdle(s.id).catch(() => {});
+    if (L === "en") {
+      await page.waitForTimeout(800);
+      await shots("1b-declined-en", "[data-approval]");
+    }
   }
   check((await syncs()).length === 0, "拒绝后没有开始同步");
 
@@ -315,8 +329,10 @@ try {
   const card = await page.locator("[data-approval]").last().innerText();
   check(/需要你确认：同步数据到 Kumi/.test(card) && /订单（Shopify）/.test(card), "确认卡标题与同步什么");
   check(/要算「MER（扣退款）」/.test(card), "确认卡写了为了算哪个指标");
-  check(/从 \d{4}-\d{2}-\d{2} 起（约 12 个月），最近的先好/.test(card), "确认卡写了回填范围");
-  check(/约 [\d,]+ 条/.test(card), "确认卡写了预计条数");
+  check(/从 \d{4}\/\d{1,2}\/\d{1,2} 起（约 12 个月）；从最近的日期往前补/.test(card), "确认卡写了回填范围（日期按界面语言）");
+  check(/约 [\d,]+ 条，占套餐存储额度的/.test(card) && !/本体对象/.test(card), "确认卡写了预计条数与占套餐存储额度（不说「本体对象」）");
+  check(/用谁的连接/.test(card) && /谁能用/.test(card), "确认卡把「用谁的连接」「谁能用」分两行");
+  check((await page.locator("[data-approval] [data-sync-manage-link]").count()) > 0, "「随时停」能点开同步抽屉");
   check(/每小时更新最近 3 天/.test(card), "确认卡写了之后怎么更新");
   check(/邮箱、手机这类个人信息不存/.test(card), "确认卡写了不存个人信息");
   check(!/以后自动允许/.test(card), "确认卡没有「以后自动允许」（一律要人确认）");
@@ -327,7 +343,7 @@ try {
   check(await confirm.evaluate((el) => el === document.activeElement), "「开始同步」能用键盘聚焦");
   await page.keyboard.press("Enter");
   // 回填进度（这一步）
-  const progress = await poll("回填进度出现", async () => ((await page.locator("body").innerText()).match(/正在同步 [^：\n]+：已回填 \d+\/\d+ 天/) ?? [null])[0], 60000).catch(() => null);
+  const progress = await poll("回填进度出现", async () => ((await page.locator("body").innerText()).match(/正在同步[^\n·]+ · 已回填 \d+ \/ \d+ 天[^\n]*已用/) ?? [null])[0], 60000).catch(() => null);
   check(!!progress, `这一步显示回填进度（${progress}）`);
   await shots("3-progress-zh");
   await waitIdle(s1.id);
@@ -338,7 +354,13 @@ try {
   check(/先给你已同步部分的结果/.test(body1) || /完整 12 个月/.test(body1), "确认后接着回答（部分或完整）");
   const partial = /先给你已同步部分的结果/.test(body1);
   check(partial, "回填没完时先给部分答案，写明只含哪天以后");
-  if (partial) check(/还在回填/.test(body1), "卡片上的提醒写了还在回填");
+  if (partial) {
+    check(/回填中 · /.test(body1) && /还在同步历史数据：这次只算了 [^\n]+–[^\n]+/.test(body1), "卡片提醒写「回填中」与这次只算了哪一段（不写「没取全」）");
+    check(!/没取全/.test(body1), "部分答案不说「没取全」");
+    check(/要先同步数据/.test(body1) && !/没成功，换了做法/.test(body1), "要先同步的那一步写「要先同步数据」，不写失败");
+    check((await page.locator("[data-sync-follow]").count()) === 1 && /回填中 · 已回填 \d+ \/ \d+ 天/.test(await page.locator("[data-sync-follow]").innerText()), "回答下面挂着回填状态条");
+    check((await page.locator("[data-card] svg path").count()) > 0, "按月的折线画出来了");
+  }
   await shots("4-partial-answer-zh", "[data-card]");
   // 本体页：回填中
   await page.goto(base + "/#/ontology/core");
@@ -351,9 +373,20 @@ try {
   const drawer1 = await page.locator("[data-sync-drawer]").innerText();
   check(/回填中/.test(drawer1) && /已回填 \d+ \/ \d+ 天/.test(drawer1), "抽屉：回填中、已回填几天");
   check((await page.locator('[role="progressbar"]').count()) > 0, "抽屉：进度条（有 aria 值）");
+  const fill = await page.locator("[data-sync-progress-fill]").first().evaluate((el) => el.getBoundingClientRect().width).catch(() => 0);
+  check(fill > 0, `抽屉：进度条填充了（${Math.round(fill)}px）`);
   await shots("5-drawer-backfilling-zh", "[data-sync-drawer]");
+  // Tab 走一遍：焦点留在抽屉里
+  const tabbed = [];
+  for (let k = 0; k < 6; k++) {
+    await page.keyboard.press("Tab");
+    tabbed.push(await page.evaluate(() => ({ inDrawer: !!document.activeElement?.closest("[role=dialog]"), text: (document.activeElement?.textContent || document.activeElement?.getAttribute("aria-label") || "").trim().slice(0, 20) })));
+  }
+  check(tabbed.every((x) => x.inDrawer), `Tab 焦点留在抽屉里（${tabbed.map((x) => x.text).join(" → ")}）`);
   await page.keyboard.press("Escape");
   check((await page.locator("[data-sync-drawer]").count()) === 0, "Esc 关掉抽屉");
+  await page.waitForTimeout(300);
+  check(await page.evaluate(() => document.activeElement?.hasAttribute("data-ontology-sync-open")), "Esc 后焦点回到「查看」");
 
   // 回填完 → 原对话里自动接着回答
   await poll("回填完", async () => (await syncs()).every((v) => v.status === "ready"), 300000);
@@ -365,15 +398,23 @@ try {
   check(!!followed, "回填完在原对话里自动接着回答");
   await page.goto(base + `/#/c/${s1.id}`);
   await page.waitForTimeout(1500);
-  check(/完整 12 个月的结果/.test(await page.locator("body").innerText()), "接着回答给了完整结果");
-  await shots("6-full-answer-zh", "[data-card]");
+  const full = await page.locator("body").innerText();
+  check(/完整 12 个月的结果/.test(full), "接着回答给了完整结果");
+  check((await page.locator("[data-sync-done]").count()) === 1 && /已同步完 · Kumi 按完整数据接着回答/.test(full), "接着回答的那条显示成居中系统提示");
+  check(!/数据同步完成了/.test(full), "给模型的那句话不显示成用户气泡");
+  check((await page.locator("[data-sync-follow]").count()) === 0, "回填完：回填状态条消失");
+  await shots("6-full-answer-zh", "[data-sync-done]");
+  await shots("6b-full-chart-zh", "[data-card]");
   // 通知
   const notices = (await api("GET", "/notifications")).items;
-  check(notices.some((n) => n.kind === "ontology_sync" && n.data.status === "done"), "收到「已同步到 Kumi」的通知");
+  check(notices.some((n) => n.kind === "ontology_sync" && n.data.status === "done" && n.data.continued && n.data.sessionId === s1.id), "收到「已在原对话接着回答」的通知（带会话）");
   await page.locator('button[aria-label^="通知"]:visible').first().click().catch(() => {});
   await page.waitForTimeout(700);
+  check(/已同步完，Kumi 已在原来的对话里接着回答/.test(await page.locator("body").innerText()), "通知写明已在原对话接着回答");
   await page.screenshot({ path: join(out, "7-notification-zh-1440.png") });
-  await page.keyboard.press("Escape");
+  await page.getByText(/已同步完，Kumi 已在原来的对话里接着回答/).first().click().catch(() => {});
+  await page.waitForTimeout(800);
+  check(page.url().includes(`/c/${s1.id}`), "点通知去原对话");
 
   // ================= 3. 按订单归因
   const s2 = await api("POST", "/sessions", {});
@@ -385,7 +426,12 @@ try {
   }, 30000).catch(() => "");
   check(/ROAS（自有口径）/.test(body2) && /spring_sale/.test(body2), "归因 ROAS 按广告活动算出来了");
   check(/已同步 · 含/.test(body2), "卡片出处写「已同步 · 含 …」");
+  check(/\d+ 笔订单（[^）]+）没对上广告活动，不算进分子/.test(body2), "卡片下面写了没对上广告活动的订单笔数与金额");
   await shots("8-attribution-zh", "[data-card]");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForTimeout(500);
+  check(/ROAS/.test(await page.locator("[data-card] thead").last().innerText().catch(() => "")), "390 宽：表格里留着 ROAS 列");
+  await page.setViewportSize({ width: 1440, height: 900 });
 
   // ================= 4. 本体页：已同步 + 出错（授权失效）
   const s3 = await api("POST", "/sessions", {});
@@ -410,7 +456,55 @@ try {
     }
     await shots(`9-drawer-ready-error-${L}`, "[data-sync-drawer]");
   }
+  // 订单「立即更新」：正在更新（授权还失效着，更新完也会出错——同一个连接，和客户一致）
+  await open("zh");
+  await page.goto(base + "/#/ontology/core?open=sync");
+  await page.locator("[data-sync-drawer]").waitFor({ timeout: 30000 });
+  await page.locator('[data-sync-item="order"] [data-sync-action="refresh"]').click();
+  await page.waitForTimeout(400);
+  check(/正在更新/.test(await page.locator('[data-sync-item="order"]').innerText()), "点「立即更新」后马上显示「正在更新」");
+  await shots("10-drawer-updating-zh", "[data-sync-drawer]");
+  await poll("订单更新出错", async () => (await syncs()).some((v) => v.type === "order" && v.status === "error"), 120000);
+  await page.waitForTimeout(5500);
+  check(/重新连好后会自动接着同步/.test(await page.locator('[data-sync-item="order"]').innerText()), "订单也出错，写明重新连好后会自动接着同步");
+  // 重新连好 → 点「重试」马上接着同步
   fake.reset();
+  await page.locator('[data-sync-item="customer"] [data-sync-action="resume"]').click();
+  await poll("客户恢复", async () => (await syncs()).some((v) => v.type === "customer" && v.status === "ready"), 120000);
+  await page.locator('[data-sync-item="order"] [data-sync-action="resume"]').click();
+  await poll("订单恢复", async () => (await syncs()).every((v) => v.status === "ready"), 120000);
+  await page.waitForTimeout(5500);
+  await shots("11-drawer-recovered-zh", "[data-sync-drawer]");
+  // 停止并删除：二次确认（Esc 取消，焦点回到按钮）
+  const stop = page.locator('[data-sync-item="customer"] [data-sync-action="stop"]');
+  await stop.focus();
+  await page.keyboard.press("Enter");
+  await page.locator('[role="alertdialog"], [role="dialog"] >> text=停止并删除').last().waitFor({ timeout: 5000 }).catch(() => {});
+  check(/会删掉已同步的 [\d,]+ 条数据，不影响平台里的数据/.test(await page.locator("body").innerText()), "停止并删除有二次确认，写明删多少、不影响平台");
+  await shots("12-stop-confirm-zh");
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(300);
+  check((await syncs()).some((v) => v.type === "customer"), "取消后没有停止");
+  // 成员：只能看状态，没有按钮
+  const inv = await api("POST", "/members", { email: `member-${Date.now()}@kumi-sync.test`, role: "member" });
+  const token = String(inv.inviteUrl).split("/#/invite/")[1];
+  const acc = await fetch(base + `/api/invites/${token}/accept`, { method: "POST", headers: { "content-type": "application/json", origin: base }, body: JSON.stringify({ name: "周岚", password: "sync-walk-member-1" }) });
+  const memberCookie = acc.headers.get("set-cookie").split(";")[0];
+  if (ctx) await ctx.close();
+  ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "zh-CN" });
+  await ctx.addCookies([{ name: memberCookie.split("=")[0], value: memberCookie.split("=").slice(1).join("="), url: base }]);
+  await ctx.addInitScript(([w]) => {
+    localStorage.setItem("kumi-workspace", w);
+    localStorage.setItem("kumi-locale", "zh");
+    localStorage.setItem("kumi-locale-explicit", "1");
+  }, [prep.workspaceId]);
+  page = await ctx.newPage();
+  page.on("pageerror", (e) => errors.push(`页面错误（成员）：${e}`));
+  await page.goto(base + "/#/ontology/core?open=sync");
+  await page.locator("[data-sync-drawer]").waitFor({ timeout: 30000 });
+  await page.waitForTimeout(800);
+  check(/同步由所有者或编辑者管理，你可以看状态/.test(await page.locator("[data-sync-drawer]").innerText()) && (await page.locator("[data-sync-action]").count()) === 0, "成员：只能看状态，没有按钮");
+  await shots("13-drawer-member-zh", "[data-sync-drawer]");
 } catch (e) {
   errors.push(`走查中断：${e instanceof Error ? e.stack : e}`);
   try {

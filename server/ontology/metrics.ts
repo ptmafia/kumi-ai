@@ -306,7 +306,8 @@ export function crossRatio(rt: OntologyRuntime, m: RuntimeMetric): [RuntimeMeasu
 // ---------------------------------------------------------------- 按需同步（S）
 
 /** 读同步数据的类型：数据截至、来源平台（显示名） */
-export type SyncedRead = { asOf: number | null; platforms: string[] };
+/** reads：这次计算里读过的同步数据（同一类型、同一段、同一条件只读一次；一次计算一份，几个类型共用） */
+export type SyncedRead = { asOf: number | null; platforms: string[]; reads?: Map<string, Promise<{ rows: Record<string, unknown>[]; truncated: boolean }>> };
 type SyncPlan = { ok: boolean; stored: Map<string, SyncedRead>; partial?: NonNullable<MetricResult["sync"]>; /** 同步停了（暂停 / 出错）还在用旧数据 */ stale?: Note };
 
 /**
@@ -342,6 +343,7 @@ async function syncPlan(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric, ran
   const involved = [...new Set(baseMeasures(rt, m).filter((x): x is RuntimeMeasure => !!x).map((x) => x.onType))].filter((n) => rt.types.get(n)?.origin === "source");
   const long = rangeDays(range) > LONG_PERIOD_DAYS;
   const stored = new Map<string, SyncedRead>();
+  const reads: SyncedRead["reads"] = new Map();
   if (!ctx.workspaceId || (!needs.length && !long) || !involved.length) return { ok: !needs.length, stored };
   const { syncCoverage } = await import("./sync.ts");
   const covs = new Map(await Promise.all(involved.map(async (n) => [n, await syncCoverage(ctx.workspaceId, n)] as const)));
@@ -361,7 +363,7 @@ async function syncPlan(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric, ran
     let eta: number | null = null;
     for (const n of needs) {
       const c = covs.get(n)!;
-      stored.set(n, { asOf: c.asOf, platforms: platformsOf(rt.types.get(n)!) });
+      stored.set(n, { asOf: c.asOf, platforms: platformsOf(rt.types.get(n)!), reads });
       if (c.kind === "snapshot") continue;
       if (c.coveredFrom! > from) from = c.coveredFrom!;
       if (c.coveredFrom! > range.from || (c.coveredTo && c.coveredTo < range.to)) {
@@ -374,7 +376,8 @@ async function syncPlan(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric, ran
     }
     const partial = from > range.from || to < range.to ? { status, coveredFrom: from, through: to, etaSeconds: eta, types: [...short], ...(to < range.to ? { endClipped: true as const } : {}) } : undefined;
     // 同步停了（暂停 / 出错）：照常用已同步的数据算，写明数据截至什么时候
-    const halted = needs.filter((n) => ["paused", "error"].includes(covs.get(n)!.status) && !covs.get(n)!.retryable);
+    // 出错了但任务还在自己再试的（平台不响应、连接失效）也一样：数据停在上次同步的时候
+    const halted = needs.filter((n) => ["paused", "error"].includes(covs.get(n)!.status));
     const h0 = halted.length ? covs.get(halted[0])! : null;
     const stale: Note | undefined = h0
       ? {
@@ -390,7 +393,7 @@ async function syncPlan(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric, ran
     if (!c || c.status !== "ready" || !c.backfilled) return false;
     return c.kind === "snapshot" ? c.covered : !!c.coveredFrom && c.coveredFrom <= range.from && !!c.coveredTo && c.coveredTo >= range.to;
   });
-  if (all) for (const n of involved) stored.set(n, { asOf: covs.get(n)!.asOf, platforms: platformsOf(rt.types.get(n)!) });
+  if (all) for (const n of involved) stored.set(n, { asOf: covs.get(n)!.asOf, platforms: platformsOf(rt.types.get(n)!), reads });
   return { ok: true, stored };
 }
 
@@ -920,7 +923,13 @@ async function fetchRows(ctx: Context, rt: OntologyRuntime, t: RuntimeType, wher
   if (t.origin === "source" && synced) {
     // 同步下来的数据（S 按需同步）：按时间属性下推到 SQL，再按时区精确筛；不调平台
     const { readSynced } = await import("./sync-store.ts");
-    const r = await readSynced(ctx.workspaceId, t, { range, tz, where });
+    const key = JSON.stringify([t.name, range, tz, where]);
+    let p = synced.reads?.get(key);
+    if (!p) {
+      p = readSynced(ctx.workspaceId, t, { range, tz, where });
+      synced.reads?.set(key, p);
+    }
+    const r = await p;
     return { rows: r.rows, mode: "stored", synced: true, asOf: synced.asOf ?? Date.now(), truncated: r.truncated, platforms: synced.platforms, warnings: [], errors: [] };
   }
   if (t.origin === "source") {

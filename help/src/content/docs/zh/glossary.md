@@ -45,8 +45,8 @@ verified: 2026-10-25@fff2ba85
 | 等你处理 | 等你确认、回答、评审的事的合集，只在有事时出现在侧栏 | Waiting for you | 対応待ち |
 | 评审单 | 请同事评审一份结论或一组改动；结论是通过 / 退回 / 弃权 | review | レビュー |
 | 提及 / 引用 | 用 @ 提及一个 Agent 请它回答这一条；用 @ 引用一个资产带进这条消息 | Mention / Reference | メンション / 参照 |
-| 确认方式 | 会话的三档：始终询问 / 重要操作时询问 / 自动运行（英 Approval mode、日 確認方法） | Always ask / Ask for important actions / Auto-run | 常に確認 / 重要な操作で確認 / 確認なしで実行 |
-| 自动执行 | 在确认卡上勾「以后自动执行」后，你自己发起的同类操作不再询问；只对你自己生效 | Run automatically | 自動で実行 |
+| 确认方式 | 会话的三档：始终询问 / 重要操作时询问 / 自动运行（英 Approval mode、日 確認方法）；自动运行下改广告平台、建规则与自动化、发布本体等强制确认的操作仍每次出卡 | Always ask / Ask for important actions / Auto-run | 常に確認 / 重要な操作で確認 / 確認なしで実行 |
+| 自动执行 | 在确认卡上勾「以后自动执行」后，你自己发起的同类操作不再询问；只对你自己生效，强制确认的操作没有这个选项 | Run automatically | 自動で実行 |
 | 思考等级 | Kumi 回答前想多深；Kumi 默认「自动」 | Thinking level | 思考レベル |
 
 ## 本体与口径

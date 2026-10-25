@@ -7,6 +7,7 @@
 | `index.html` / `en.html` / `ja.html` | 首页（中 / 英 / 日）。「少说多看」：首屏一句话 + 重绘的产品演示动画；「你只做四件事」时间轴；三个真实场景的小动画；闭环动态图；价格；结尾。 |
 | `how.html` / `how-en.html` / `how-ja.html` | 二级页「看看怎么做到的」：三个场景的五步「AI 做了什么 / 你做了什么」、AI 做的事、需要你拍板的四件事、权限与价格细节，配真实截图。 |
 | `home.css` / `how.css` | 两个页面各自的样式（颜色、字体取自 `src/styles/tokens.css`）。 |
+| `privacy*.html` / `terms*.html` | 隐私政策与服务条款（中 / 英 / 日，自包含）。由 `src/legal.mjs` 生成；外部 AI 客户端目录（Claude、ChatGPT）上架必填，Kumi 的授权页页脚经 `KUMI_PRIVACY_URL` / `KUMI_TERMS_URL` 链到它们。现在是**草稿**：运营主体、联系邮箱、生效日期是占位，适用法律未定，发布前填好并经法务审阅：`KUMI_LEGAL_ENTITY=… KUMI_LEGAL_EMAIL=… KUMI_LEGAL_DATE=… node site/src/legal.mjs`（三项都给了页面上的「草稿」提示才消失）。 |
 
 页头和页脚的语言切换在同一页面的三种语言之间跳转。
 

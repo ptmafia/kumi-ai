@@ -7,7 +7,7 @@ assets: [ontology, automation]
 capabilities: [O18, O19, O20]
 philosophy: [shared-understanding, assets-as-context, traceable-numbers]
 roles: [owner, editor]
-verified: 2026-10-25@84f2feba
+verified: 2026-10-25@fff2ba85
 ---
 
 只有数字是不够的。「银灰跑鞋这周 ROAS 掉到 1.2」本身说明不了该不该动——如果代言人林晓的档期 11 月 1 日才开始、这周还没上素材，掉是正常的；如果主推款这周缺货了，该做的是先停活动；如果目标是「11 月 Meta ROAS 不低于 2.5」，那就离目标差得远。**背景信息**就是这些决定一个数「是好是坏、该不该动」的定性信息：代言人、季节主题、本月主推、活动主推商品、目标与 KPI、策略与原则、利润与成本、竞品动态、决策记录。**外部信号**是投放地区的天气、公共节假日、新闻和社交平台上的热点。它们都作为团队维护的对象类型记在本体里，Kumi 解释原因、给建议时按「时间 + 关联 + 来源」引用，写明出处和日期；没有记录就说没有。

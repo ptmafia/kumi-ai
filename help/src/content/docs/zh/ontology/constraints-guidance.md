@@ -7,7 +7,7 @@ assets: [ontology]
 capabilities: [O09]
 philosophy: [shared-understanding, assets-as-context]
 roles: [owner, editor]
-verified: 2026-10-25@84f2feba
+verified: 2026-10-25@fff2ba85
 ---
 
 本体页的 **约束与说明** 页签里有两样东西。**验证规则**在团队录入或导入数据时检查是否合规，例如「结束日期不能早于开始日期」「目标值要大于 0」「一个营销活动最多包含 200 个广告活动」，可以设成拦下或只提醒。**AI 指令**是写给 Kumi 和用这个本体的 Agent 的提醒，例如「退款单不算进销售额」「日本市场的金额是 JPY，不换算」「大促复盘只看营销活动关联的广告活动」，Kumi 取到相关的数、或者你问到相关的词时，提醒会和数据一起送到。

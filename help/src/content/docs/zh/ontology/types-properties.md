@@ -7,7 +7,7 @@ assets: [ontology]
 capabilities: [O06]
 philosophy: [shared-understanding, say-it]
 roles: [owner, editor]
-verified: 2026-10-25@84f2feba
+verified: 2026-10-25@fff2ba85
 ---
 
 对象类型是业务里的一类东西，属性是这类东西的每一项信息。比如「广告活动」是一个对象类型，它的属性有名称、渠道、状态、日预算；「双 11」「2611_银灰跑鞋_拉新」这些具体的活动是它的**对象**。跑鞋团队的公共本体里有广告活动、每日广告花费、订单、商品、商品款式；场景本体「大促复盘」里还有团队自己维护的「营销活动」和「大促目标」。

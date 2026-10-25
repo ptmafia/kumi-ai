@@ -7,7 +7,7 @@ assets: [ontology, connection]
 capabilities: [O05]
 philosophy: [say-it, you-decide, shared-understanding]
 roles: [owner, editor]
-verified: 2026-10-25@84f2feba
+verified: 2026-10-25@fff2ba85
 ---
 
 做完这件事，你会得到一份已发布的本体：团队的对象类型、关系、指标口径都写在里面，每一项配一句业务说明，并且已经用十几道「基准问题」验过——发布后，任何会话都按它回答。比如你对 Kumi 说「帮我搭一个分析双 11 投放的场景本体，我们用 Meta 和 Shopify」，Kumi 会先问三道选择题定范围，看看 Meta 和 Shopify 里的数据长什么样，再问「净销售额要不要扣退款？」——选项里写着用你上周的真实订单算出的两个数，你点一下就定了。

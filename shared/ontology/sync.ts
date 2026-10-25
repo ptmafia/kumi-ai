@@ -72,7 +72,8 @@ export type SyncView = {
   progress: { done: number; total: number };
   pausedReason?: "user" | "quota" | "error";
   error?: SyncErrorView;
-  syncUser?: { id: string; name: string };
+  /** 用谁的连接取数；me = 看的人就是他 */
+  syncUser?: { id: string; name: string; me?: boolean };
 };
 
 /** ymd 往前 n 个月的同一天（没有这一天时取那个月最后一天） */

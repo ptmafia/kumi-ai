@@ -119,6 +119,8 @@ test("授权失效：出错并停任务，下一步去连接", async () => {
   const v = (await sync.listSyncs(ctx)).find((x) => x.type === "customer")!;
   assert.equal(v.status, "error");
   assert.equal(v.error?.code, "not_connected");
+  assert.equal(v.syncUser?.me, true, "看的人就是同步账号");
+  assert.equal(v.error?.message, "{platform} 的连接失效或还没连接（同步用的是你的连接）", "同步账号本人看：写「你的连接」");
   fake.reset();
   await sync.resumeSync(ctx, "customer");
   await sync.runSyncUntilIdle(ws, "customer");

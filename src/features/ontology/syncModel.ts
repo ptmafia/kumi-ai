@@ -57,12 +57,6 @@ export function syncCardRows(d: SyncCardData): { rows: [string, string][]; note:
   return { rows, note: t("邮箱、手机这类个人信息不存"), warnings };
 }
 
-/** 确认卡标题 */
-export function syncCardTitle(d: SyncCardData | null): string {
-  const todo = (d?.items ?? []).filter((x) => !x.already);
-  return todo.length ? t("把{types}同步到 Kumi", { types: joinList(todo.map((x) => `「${x.title}」`)) }) : t("把数据同步到 Kumi");
-}
-
 // ---------------------------------------------------------------- 本体页
 
 export type SyncState = { label: string; tone: Tone; detail: string };
@@ -99,7 +93,7 @@ export function syncActions(v: SyncView, canManage: boolean): { primary: SyncAct
   if (v.status === "error") {
     const next = v.error?.next?.kind;
     const primary: SyncAction = next === "takeover" ? "takeover" : next === "connect" ? "connect" : "resume";
-    return { primary, more: primary === "connect" ? ["takeover", "stop"] : ["stop"] };
+    return { primary, more: primary === "connect" && !v.syncUser?.me ? ["takeover", "stop"] : ["stop"] };
   }
   if (v.status === "paused") return { primary: v.pausedReason === "quota" ? "plan" : "resume", more: v.pausedReason === "quota" ? ["resume", "stop"] : ["stop"] };
   return { primary: null, more: v.status === "ready" ? ["refresh", "pause", "stop"] : ["pause", "stop"] };
@@ -129,3 +123,6 @@ export function syncRowStatus(views: SyncView[] | null): { text: string; warn: b
   if (paused) return { text: t("{n} 类数据 · {k} 类已暂停", { n: views.length, k: paused }), warn: false };
   return { text: t("{n} 类数据 · 都已更新", { n: views.length }), warn: false };
 }
+
+/** 用谁的连接：自己的写「用你的连接」 */
+export const syncUserText = (v: SyncView): string => (v.syncUser?.me ? t("用你的连接") : v.syncUser?.name ? t("用 {name} 的连接", { name: v.syncUser.name }) : "");

@@ -30,7 +30,6 @@ const dict: Record<string, string> = {
   "{reason}。告诉用户{types}正在同步、第一段还没好，过一两分钟再问；不要再调 sync_data，也不要用别的数字冒充它": "{reason}. Tell the user that {types} is being synced and the first part isn't ready yet, so ask again in a minute or two; don't call sync_data again, and don't pass off other numbers as this one",
   "{reason}（要同步：{types}）。现在可以改用「{title}」（{name}）算，并在回答里写明那是另一个口径；同时用一句话告诉用户这个口径要先把这些数据同步到 Kumi，用户要的话{call}": "{reason} (needs syncing: {types}). For now you can use \"{title}\" ({name}) instead and say in the answer that it's a different basis; also tell the user in one sentence that this basis needs this data synced to Kumi first, and if they want it, {call}",
   "{reason}（要同步：{types}）。不要用别的数字冒充它：{call}；同时用一句话告诉用户为什么要先同步": "{reason} (needs syncing: {types}). Don't pass off other numbers as this one: {call}; also tell the user in one sentence why syncing comes first",
-  "{range} · 用 {name} 的连接": "{range} · uses {name}'s connection",
   "{size} · 回填{time}": "{size} · backfill takes {time}",
   "「{title}」同步出错": "Syncing \"{title}\" failed",
   "「{title}」同步出错：{reason}": "Syncing \"{title}\" failed: {reason}",
@@ -72,8 +71,6 @@ const dict: Record<string, string> = {
   "之后": "After that",
   "按估算会超过本体对象上限：到上限时同步会暂停，已同步的照常能算。可以先缩短回填，或升级套餐": "By this estimate you'd go over the ontology object limit: syncing pauses at the limit, and data already synced can still be used. You can shorten the backfill or upgrade your plan",
   "邮箱、手机这类个人信息不存": "Personal data such as emails and phone numbers isn't stored",
-  "把{types}同步到 Kumi": "Sync {types} to Kumi",
-  "把数据同步到 Kumi": "Sync data to Kumi",
   "sync::回填中": "Backfilling",
   "sync::已暂停": "Paused",
   "sync::出错": "Error",
@@ -102,5 +99,9 @@ const dict: Record<string, string> = {
   "「{types}」还在回填，这次只算了 {from} 起的部分，更早的等回填完再算；预计还要约 {minutes} 分钟": "\"{types}\" is still backfilling, so this only covers {from} onward; the earlier part comes once the backfill finishes, in about {minutes} min",
   "「{types}」还在回填，这次只算了 {from} 起的部分，更早的等回填完再算": "\"{types}\" is still backfilling, so this only covers {from} onward; the earlier part comes once the backfill finishes",
   "「{types}」只同步了 {from} 以后的数据，这次只算了 {from} 起的部分；要更早的，在对话里说把同步往前扩": "\"{types}\" is only synced from {from} on, so this only covers {from} onward; for earlier data, ask in the conversation to extend the sync back",
+  "用你的连接": "uses your connection",
+  "用 {name} 的连接": "uses {name}'s connection",
+  "{range} · {who}": "{range} · {who}",
+  "{platform} 的连接失效或还没连接（同步用的是你的连接）": "The {platform} connection has expired or isn't set up (the sync uses your connection)",
 };
 export default dict;

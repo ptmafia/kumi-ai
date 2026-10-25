@@ -121,6 +121,13 @@ export async function syncCoverage(ws: string, type: string, now = schedulerNow(
   return { status: st.status as SyncStatus, coveredFrom: c.coveredFrom, coveredTo: c.coveredTo, asOf: c.asOf, windowFrom: c.windowFrom, etaSeconds: etaSeconds(c, today), backfilled: backfilled(c), partialDays: c.partialDays ?? [] };
 }
 
+/** 看的人就是同步账号：连接失效的说明写「你的连接」，不写自己的名字 */
+function ownError(e: SyncErrorView | undefined, mine: boolean): SyncErrorView | undefined {
+  if (!e || !mine || e.code !== "not_connected") return e;
+  const { name: _n, ...params } = e.params ?? {};
+  return { ...e, message: T.notConnectedMine, params };
+}
+
 async function userName(id: string | null): Promise<string> {
   if (!id) return "";
   const u = await repo(Users).findOne({ where: { id }, select: { id: true, name: true, email: true } });
@@ -129,7 +136,8 @@ async function userName(id: string | null): Promise<string> {
 
 export const platformsOf = (t: Pick<ObjectTypeDef, "sources">): string[] => [...new Set((t.sources ?? []).map((s) => platformLabel(sourcePlatform(s), s.integration)))];
 
-async function viewOf(st: OntoSyncStateRow, t: ObjectTypeDef | undefined, now: number): Promise<SyncView | null> {
+async function viewOf(st: OntoSyncStateRow, t: ObjectTypeDef | undefined, now: number, viewer?: string): Promise<SyncView | null> {
+  const mine = !!viewer && st.syncUserId === viewer;
   const c = parseCursor(st.cursor);
   if (!c) return null;
   const today = dateInZone(now, c.timezone);
@@ -149,8 +157,8 @@ async function viewOf(st: OntoSyncStateRow, t: ObjectTypeDef | undefined, now: n
     etaSeconds: st.status === "backfilling" ? etaSeconds(c, today) : null,
     progress: progressOf(c, today),
     ...(c.pausedReason && st.status === "paused" ? { pausedReason: c.pausedReason } : {}),
-    ...(st.status === "error" ? { error: parseError(st.lastError) } : {}),
-    ...(st.syncUserId ? { syncUser: { id: st.syncUserId, name: await userName(st.syncUserId) } } : {}),
+    ...(st.status === "error" ? { error: ownError(parseError(st.lastError), mine) } : {}),
+    ...(st.syncUserId ? { syncUser: { id: st.syncUserId, name: await userName(st.syncUserId), ...(mine ? { me: true } : {}) } } : {}),
   };
 }
 
@@ -173,7 +181,7 @@ export async function listSyncs(ctx: Context, now = schedulerNow()): Promise<Syn
   }
   const out: SyncView[] = [];
   for (const st of states) {
-    const v = await viewOf(st, rt?.types.get(st.source), now);
+    const v = await viewOf(st, rt?.types.get(st.source), now, ctx.userId);
     if (v) out.push(v);
   }
   return out;
@@ -318,6 +326,7 @@ async function stopInternal(ws: string, type: string): Promise<number> {
 
 const T = {
   notConnected: msg("{platform} 的连接失效或还没连接（同步用的是 {name} 的连接）"),
+  notConnectedMine: msg("{platform} 的连接失效或还没连接（同步用的是你的连接）"),
   missing: msg("还没有接入 {platform}"),
   memberLeft: msg("同步用的成员已离开工作空间，或没有权限了"),
   platform: msg("平台连续 {n} 次没响应，同步已暂停"),

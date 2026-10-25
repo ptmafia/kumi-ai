@@ -313,7 +313,7 @@ try {
   await send(s1.id, Q.zh);
   await page.locator("[data-sync-preview]").waitFor({ timeout: 60000 });
   const card = await page.locator("[data-approval]").last().innerText();
-  check(/把「订单」、「每日广告花费」同步到 Kumi/.test(card), "确认卡标题：把「订单」、「每日广告花费」同步到 Kumi");
+  check(/需要你确认：同步数据到 Kumi/.test(card) && /订单（Shopify）/.test(card), "确认卡标题与同步什么");
   check(/要算「MER（扣退款）」/.test(card), "确认卡写了为了算哪个指标");
   check(/从 \d{4}-\d{2}-\d{2} 起（约 12 个月），最近的先好/.test(card), "确认卡写了回填范围");
   check(/约 [\d,]+ 条/.test(card), "确认卡写了预计条数");

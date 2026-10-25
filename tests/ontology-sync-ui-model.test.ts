@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { syncActions, syncCardRows, syncCardTitle, syncRowStatus, syncState, syncRangeText, countText, actionLabel } from "../src/features/ontology/syncModel.ts";
+import { syncActions, syncUserText, syncCardRows, syncRowStatus, syncState, syncRangeText, countText, actionLabel } from "../src/features/ontology/syncModel.ts";
 import { SyncCardView } from "../src/features/cards/bodies/SyncCard.tsx";
 import { notificationTarget, notificationText } from "../src/app/notifications.ts";
 import type { SyncCardData } from "../shared/ontology/sync-card.ts";
@@ -33,7 +33,6 @@ test("确认卡：同步什么、回填、预计（条数、容量占比、用�
   assert.equal(rows[4][1], "用你的 Shopify、Meta、Google Ads 连接取数；能用本体的成员都能用这些数据算");
   assert.equal(note, "邮箱、手机这类个人信息不存");
   assert.deepEqual(warnings, []);
-  assert.equal(syncCardTitle(card()), "把「订单」、「每日广告花费」同步到 Kumi");
 });
 
 test("确认卡：估不出条数、套餐不限、会超过容量、有一项已在同步", () => {
@@ -45,7 +44,6 @@ test("确认卡：估不出条数、套餐不限、会超过容量、有一项�
   const r = syncCardRows(already).rows;
   assert.equal(r[0][1], "客户（Shopify）；订单 已在同步，不重复");
   assert.equal(r[3][1], "每天整体更新一次");
-  assert.equal(syncCardTitle(already), "把「客户」同步到 Kumi");
   // 静态渲染：几行都在，没有表达式与类型名
   const html = renderToStaticMarkup(h(SyncCardView, { data: card() }));
   assert.match(html, /要算「MER（扣退款）」，需要先把下面的数据同步到 Kumi。/);
@@ -82,6 +80,10 @@ test("每种状态：标签、色调、一句话、按钮（成员没有按钮�
   const err = view({ status: "error", error: { code: "not_connected", message: "{platform} 的连接失效或还没连接（同步用的是 {name} 的连接）", params: { platform: "Shopify", name: "Aki" }, next: { kind: "connect", connectUrl: "#/connections/integrations?id=x" } } });
   assert.deepEqual([syncState(err).label, syncState(err).tone, syncState(err).detail], ["出错", "err", "Shopify 的连接失效或还没连接（同步用的是 Aki 的连接）"]);
   assert.deepEqual(syncActions(err, true), { primary: "connect", more: ["takeover", "stop"] });
+  // 同步用的就是你自己的连接：不给「换成用我的连接」
+  assert.deepEqual(syncActions({ ...err, syncUser: { id: "u1", name: "林夏", me: true } }, true), { primary: "connect", more: ["stop"] });
+  assert.equal(syncUserText({ ...err, syncUser: { id: "u1", name: "林夏", me: true } }), "用你的连接");
+  assert.equal(syncUserText({ ...err, syncUser: { id: "u2", name: "周岚" } }), "用 周岚 的连接");
   assert.deepEqual(syncActions(view({ status: "error", error: { code: "member_left", message: "x", next: { kind: "takeover" } } }), true).primary, "takeover");
   assert.deepEqual(syncActions(view({ status: "error", error: { code: "platform", message: "x", next: { kind: "retry" } } }), true).primary, "resume");
   assert.equal(actionLabel("resume", view({ status: "error" })), "重试");

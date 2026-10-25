@@ -10,7 +10,7 @@ import { joinList, t } from "@/lib/i18n";
 import type { SyncView } from "../../../shared/ontology/sync";
 import { loadSyncs, syncCommand, type SyncList } from "./api";
 import { LoadFailed, ManageRow } from "./parts";
-import { actionLabel, countText, syncActions, syncRangeText, syncRowStatus, syncState, SYNC_TITLE, type SyncAction } from "./syncModel";
+import { actionLabel, countText, syncActions, syncUserText, syncRangeText, syncRowStatus, syncState, SYNC_TITLE, type SyncAction } from "./syncModel";
 
 /** 回填中时每隔几秒重读一次（抽屉开着、或这一行在页面上时） */
 const POLL_MS = 5000;
@@ -137,7 +137,7 @@ function SyncItem({ v, canManage, onChanged }: { v: SyncView; canManage: boolean
         </div>
       )}
       <p className="m-0 break-words text-caption text-ink-3">
-        {v.syncUser?.name ? t("{range} · 用 {name} 的连接", { range: syncRangeText(v), name: v.syncUser.name }) : syncRangeText(v)}
+        {syncUserText(v) ? t("{range} · {who}", { range: syncRangeText(v), who: syncUserText(v) }) : syncRangeText(v)}
       </p>
       {(acts.primary || acts.more.length > 0) && (
         <div className="flex flex-wrap items-center gap-2">

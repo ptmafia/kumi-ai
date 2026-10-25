@@ -392,6 +392,19 @@
     zh: 刷新页面看当前口径；要改就直接编辑公共本体的设置。
     en: Refresh to see the current definitions. To change them, edit the shared ontology's settings directly.
     ja: ページを更新して現在の定義を確認してください。変える場合は共通オントロジーの設定を直接編集します。
+- code: basis_not_undoable
+  kind: api
+  status: 409
+  source: server/ontology/default-core.ts
+  troubleshoot: null
+  meaning:
+    zh: 这次认证已经不能撤回：之后发布过新版本，或者不是在卡片上 / 首页点确认得来的。
+    en: This certification can no longer be withdrawn — a newer version was published, or it didn't come from confirming on a card or the home page.
+    ja: この認定はもう取り消せません。新しいバージョンが公開されたか、カードやホームでの確認によるものではありません。
+  action:
+    zh: 要改口径，直接在对话里告诉 Kumi 怎么算，走本体变更与发布。
+    en: To change a definition, tell Kumi how it should be calculated; it goes through an ontology change and publish.
+    ja: 定義を変えるときは、計算方法を Kumi に伝えてください。オントロジーの変更と公開を通ります。
 - code: cardinality
   kind: api
   status: 409
@@ -808,6 +821,19 @@
     zh: 连接或重新连接这个集成（details.next.connectUrl 是连接地址）；凭据被拒时请工作空间所有者检查后重新填写。
     en: Connect or reconnect the integration (details.next.connectUrl is the link). If credentials were rejected, ask the workspace owner to check and re-enter them.
     ja: 連携を接続または再接続してください（details.next.connectUrl が接続先）。認証情報が拒否された場合は、オーナーに確認と再入力を頼みます。
+- code: setup_required
+  kind: api
+  status: 409
+  source: server/ontology/live.ts
+  troubleshoot: troubleshoot/connections
+  meaning:
+    zh: 集成是连上的，但平台那边缺权限或没开通（例如 Shopify 应用缺读取权限、Google Cloud 项目没启用接口、developer token 只有测试权限），这次取不到数。
+    en: The integration is connected, but something is missing on the platform side (for example the Shopify app lacks a read scope, the API isn't enabled in the Google Cloud project, or the developer token only has test access), so no data could be fetched.
+    ja: 連携は接続済みですが、プラットフォーム側で権限が足りないか有効になっていません（例：Shopify アプリに読み取り権限がない、Google Cloud プロジェクトで API が無効、developer token がテスト権限のみ）。今回はデータを取得できませんでした。
+  action:
+    zh: 照错误信息里的修法在平台那边改好（details.next.connectUrl 打开这个集成），改好后再问一次；不需要重新连接。
+    en: Fix it on the platform side as the error message describes (details.next.connectUrl opens the integration), then ask again; you don't need to reconnect.
+    ja: エラーメッセージの対処法どおりにプラットフォーム側で直してから（details.next.connectUrl で連携を開けます）、もう一度聞いてください。再接続は不要です。
 - code: integration_setup_required
   kind: api
   status: 409

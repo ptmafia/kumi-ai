@@ -1409,7 +1409,10 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       const b = parse(z.object({ scope: z.enum(["workspace", "user"]), headers: z.record(z.string().max(4000)) }).strict(), await json(req, 100_000));
       const out = await setCredentialHeaders(ctx, parts[1], b.scope, b.headers);
       await audit(ctx, "integration.credentials.headers", parts[1], { scope: b.scope, headers: Object.keys(b.headers) });
-      return send(res, out);
+      // 额外请求头（Google Ads 的 developer-token）往往是最后填的一项：填齐了、对话里按内置模板接入的就自动发布（C 成熟连接）
+      const auto = await import("./integrations/auto-publish").then((m) => m.autoPublishConnected(ctx, parts[1], requestLocale(req))).catch(() => null);
+      platformConnected(ctx, requestLocale(req), parts[1]);
+      return send(res, { ...out, ...(auto && "published" in auto ? { autoPublished: true } : auto && "note" in auto ? { autoPublishNote: auto.note } : {}) });
     }
     // 系统集成的连接与试调用（server/integrations）：读集成要能看到它；凭据内容不进响应、审计与日志
     if (parts[0] === "integrations" && parts[1] && parts.length === 3) {
@@ -1420,6 +1423,32 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         // OAuth：带上要在平台登记的回调地址（与发起授权时实际用的同一个，界面不自己按浏览器地址拼）
         return send(res, { ...(await connectionOf(ctx, r)), ...(usesRedirect(r) ? { redirectUri: integrationRedirectUri(req) } : {}) });
       }
+      // Shopify 店铺地址（C 成熟连接：内置模板没写店铺时用占位店铺，人在「去连接」第一步填）：只认按 Shopify 内置模板建的集成（地址与令牌地址是同一家店），
+      // 两处一起换、版本保留；换了地址按 updateIntegration 的规则清空已有凭据（界面写明要重新填 Client Secret）
+      if (parts[2] === "shop" && method === "PUT") {
+        requireInteractive(ctx);
+        requireEdit(ctx);
+        const b = parse(z.object({ shop: z.string().max(300) }).strict(), await json(req, 2000));
+        const cur = (await resource(ctx, parts[1], "integration")) as Resource<IntegrationConfig>;
+        if (cur.permission !== "edit" && cur.permission !== "manage") fail(403, "你对系统集成「{name}」只有查看权限，不能修改", { name: cur.name });
+        const { shopifyShopOf } = await import("../shared/connect-first.ts");
+        const { normalizeShop } = await import("../shared/shopify-shop.ts");
+        const from = shopifyShopOf(cur.data.baseUrl);
+        if (!from || cur.data.auth?.type !== "oauth2" || shopifyShopOf(cur.data.auth.oauth?.tokenUrl) !== from) fail(400, "这个集成不是按 Shopify 内置模板建的，地址请让 Kumi 修改");
+        const n = normalizeShop(b.shop);
+        if ("error" in n && n.error === "custom_domain") fail(400, "要填 myshopify.com 地址（在 Shopify 后台「Shopify 设置 → 域名」里能看到），不是店铺的自定义域名");
+        if ("error" in n) fail(400, "店铺地址写成 你的店铺.myshopify.com，或者直接粘贴 Shopify 后台的网址");
+        const to = (n as { shop: string }).shop;
+        // 没变：不写、不记审计
+        if (from === to) return send(res, cur);
+        // 已发布的集成换店铺会清掉所有者填的凭据、让所有人的问数断掉：只有所有者能换（代码复核 Minor）
+        if (cur.data.status === "ready" && ctx.role !== "owner") fail(403, "已发布的集成换店铺会清掉所有者填的凭据，请工作空间所有者来换");
+        const swap = (u: string) => u.replace(`https://${from}.myshopify.com`, `https://${to}.myshopify.com`);
+        const oauth = cur.data.auth.oauth!;
+        const updated = await updateResource(ctx, cur.id, cur.name, { ...cur.data, baseUrl: swap(cur.data.baseUrl), auth: { ...cur.data.auth, oauth: { ...oauth, tokenUrl: swap(oauth.tokenUrl) } } });
+        await audit(ctx, "integration.shop", cur.id, { from, to });
+        return send(res, updated);
+      }
       // OAuth 应用登记（K-02 分步设置的第 2 步）：所有者填 Client ID（写进定义，不是密钥）与 Client Secret（工作空间凭据）。
       // 换 Client ID 走集成定义更新，按 updateIntegration 的规则清空已有凭据；同一次给了 Client Secret 就存新的
       if (parts[2] === "oauth-app" && method === "PUT") {
@@ -1428,6 +1457,11 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         const b = parse(z.object({ clientId: z.string().trim().min(1, msg("请填写 Client ID")).max(500), clientSecret: z.string().trim().max(4000).optional() }).strict(), await json(req, 10_000));
         const cur = (await resource(ctx, parts[1], "integration")) as Resource<IntegrationConfig>;
         if (cur.data.auth?.type !== "oauth2" || !cur.data.auth.oauth) fail(400, "这个集成不使用 OAuth 授权");
+        // Shopify 内置模板还是占位店铺：先填店铺地址（不然 Client Secret 会被送到占位店铺的令牌地址，代码复核 Minor）
+        {
+          const { shopifyShopOf, SHOPIFY_PLACEHOLDER_SHOP } = await import("../shared/connect-first.ts");
+          if (shopifyShopOf(cur.data.baseUrl) === SHOPIFY_PLACEHOLDER_SHOP) fail(400, "先填店铺地址，再填 Client ID 与 Client Secret");
+        }
         if (cur.data.auth.oauth!.clientId !== b.clientId)
           await updateResource(ctx, cur.id, cur.name, { ...cur.data, auth: { ...cur.data.auth, oauth: { ...cur.data.auth.oauth, clientId: b.clientId } } });
         if (b.clientSecret) await setCredential(ctx, cur.id, "workspace", { clientSecret: b.clientSecret });
@@ -1435,11 +1469,15 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         const latest = (await resource(ctx, cur.id, "integration")) as Resource<IntegrationConfig>;
         // 客户端凭据：填了 Secret 就立即换一次 token，Client ID / Secret 不对当场报出来（令牌地址的正文与 Secret 不进错误）
         if (latest.data.auth.oauth?.grantType === "client_credentials") {
+          let auto: Awaited<ReturnType<typeof import("./integrations/auto-publish").autoPublishConnected>> = null;
           if (b.clientSecret) {
             const { clientCredentialsToken } = await import("./integrations/engine");
             await clientCredentialsToken(ctx, latest, "");
+            // 换到了令牌：对话里按内置模板接入的（Shopify）自动发布，和填令牌、OAuth 回调一样（C 成熟连接）
+            auto = await import("./integrations/auto-publish").then((m) => m.autoPublishConnected(ctx, cur.id, requestLocale(req))).catch(() => null);
+            platformConnected(ctx, requestLocale(req), cur.id);
           }
-          return send(res, await connectionOf(ctx, latest));
+          return send(res, { ...(await connectionOf(ctx, latest)), ...(auto && "published" in auto ? { autoPublished: true } : auto && "note" in auto ? { autoPublishNote: auto.note } : {}) });
         }
         return send(res, { ...(await connectionOf(ctx, latest)), redirectUri: integrationRedirectUri(req) });
       }
@@ -2376,6 +2414,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           args: z.record(z.unknown()).optional(),
           // 「这次搭建里不再询问构建命令」（走查 s4b）：只在 approved 时有效，记在这次运行所在会话进行中的应用搭建上
           scope: z.enum(["build"]).optional(),
+          // 「不，改成…」（T 可信与可控）：拒绝并把 reason 当修改意见交回给 Kumi，只在拒绝时有效
+          revise: z.boolean().optional(),
         }),
         await json(req, 2 * 1024 * 1024),
       );
@@ -2391,7 +2431,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       }
       // 外部 AI 客户端提交的写操作（挂起的确认，种类 mcp）由 server/mcp-server/confirm.ts 登记的处理函数执行：先确保已加载
       await import("./mcp-server/confirm.ts");
-      const decided = await decideKumiAction(ctx, parts[1], b.approved, b.reason, b.args);
+      const decided = await decideKumiAction(ctx, parts[1], b.approved, b.reason, b.args, { revise: b.revise === true });
       return send(res, decided.message ? { ...decided, message: translate(requestLocale(req), decided.message) } : decided);
     }
     if (parts[0] === "actions" && parts[2] === "answer" && method === "POST") {

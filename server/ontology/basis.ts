@@ -578,3 +578,17 @@ export function metricPartsHint(parts: { measure: string; metric: string; metric
     .map((p) => `「${p.measure}」不是单独的指标，是「${p.metric}」（${p.metricName}）的${p.part === "numerator" ? "分子" : "分母"}：用 compute_metric 算「${p.metric}」并写 part: "${p.part}"，结果里的 part.value（卡片 $ref 写 #/part/value）就是它，直接用这个数回答；不要去查明细自己加总。`)
     .join("\n");
 }
+
+/**
+ * 纠正之后存成个人记忆能不能真的改变下次的算法（T 可信与可控「纠正即沉淀」）：
+ * - 叫法不是本体里的指标（时间范围、活动范围这类说法）：记忆进提示词，模型下次照着理解 → true；
+ * - 是某个有几种口径的指标、「意思」对得上其中一种口径（和口径闸认记忆的同一套 basisFromMemories）→ true；
+ * - 是指标但只有一种口径、或意思对不上现有口径（要新口径）：记忆改不了算法，只能改本体 → false。
+ */
+export function memoryCanApply(rt: OntologyRuntime | null | undefined, term: string, expected: string): boolean {
+  if (!rt || !metricMentioned(rt, term)) return true;
+  const t = norm(term);
+  const f = basisFamilies(rt).find((x) => familyTerms(rt, x).some((w) => w === t || t.includes(w)));
+  if (!f) return false;
+  return !!basisFromMemories(rt, f, [`${term} ${expected}`]);
+}

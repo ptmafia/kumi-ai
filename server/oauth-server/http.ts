@@ -4,6 +4,7 @@
 //   GET  /.well-known/openid-configuration               同上（兼容入口）
 //   GET  /oauth/authorize                                 授权请求 → 同意页
 //   POST /oauth/token  /oauth/register  /oauth/revoke
+//   GET  /.well-known/openai-apps-challenge               ChatGPT 目录的域名验证：KUMI_OPENAI_APPS_CHALLENGE 原样以纯文本返回，没配 404
 // 生产没配 KUMI_PUBLIC_URL 时一律 503（MCP 不开放）。
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { requestLocale } from "../locale.ts";
@@ -28,6 +29,7 @@ const PATHS = new Set([
   "/oauth/token",
   "/oauth/register",
   "/oauth/revoke",
+  "/.well-known/openai-apps-challenge",
 ]);
 
 /** 这个路径归授权服务管 */
@@ -45,6 +47,12 @@ export async function handleOAuthServer(req: IncomingMessage, res: ServerRespons
   if (method === "OPTIONS") {
     res.writeHead(204, CORS_HEADERS);
     res.end();
+    return true;
+  }
+  if (path === "/.well-known/openai-apps-challenge") {
+    const token = String(process.env.KUMI_OPENAI_APPS_CHALLENGE ?? "").trim();
+    res.writeHead(token ? 200 : 404, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" });
+    res.end(token || "Not found");
     return true;
   }
   const base = mcpBase(req);

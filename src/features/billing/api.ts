@@ -1,7 +1,7 @@
 // 计费的前端接口（计划 §A.8、§A.10）：类型照服务端的返回写（server/billing/payments.ts、invoices.ts、offline.ts、limits.ts）。
 // 各任务只追加：B7「套餐与账单」、升级对话框、席位确认框；B8「用量」等在下面接着加。
 import { api, post, put } from "@/api";
-import type { BalanceView, BillingDetails, Currency, Entitlements, InvoiceKind, InvoiceStatus, Interval, PlanId, SubscriptionStatus, SubscriptionView } from "../../../shared/billing/types";
+import type { BalanceView, BillingDetails, CreditForecast, Currency, Entitlements, InvoiceKind, InvoiceStatus, Interval, PlanId, SubscriptionStatus, SubscriptionView } from "../../../shared/billing/types";
 
 // ---------------------------------------------------------------- B7 套餐与账单
 
@@ -64,6 +64,8 @@ export type BillingOverview = {
   currencies: Currency[];
   testMode: boolean;
   salesEmail: string | null;
+  /** 本周期积分预测（按来源拆开；不限额或读取失败时 null） */
+  forecast: CreditForecast | null;
 };
 
 /** 收款账户（没配时 null：界面写「请联系我们获取收款账户」） */
@@ -72,7 +74,7 @@ export type Payee = { name: string; bank: string; account: string; branch?: stri
 export type OfflineInvoice = { invoice: InvoiceView; payee: Payee | null; details: BillingDetails | null; workspaceName: string; jpRegistrationNo: string | null };
 
 /** GET /api/billing/status（所有角色）：账号菜单那一行 */
-export type BillingStatus = { plan: PlanId; status: SubscriptionStatus; trialEndsAt: number | null; available: number | null };
+export type BillingStatus = { plan: PlanId; status: SubscriptionStatus; trialEndsAt: number | null; available: number | null; /** 积分用完后哪天自动恢复（正常订阅是周期结束、试用是试用结束；逾期、不限额为 null） */ resetsAt: number | null };
 
 export type SeatPreview = { seats: number; amountNow: number; amountNext: number; currency: Currency; interval: Interval };
 
@@ -109,6 +111,8 @@ export type UsageResponse = {
   runOutAt: number | null;
   scope: "workspace" | "self";
   balance: { used: number; total: number; unlimited: boolean; periodStart: number; periodEnd: number };
+  /** 本周期积分预测（工作空间的积分池；成员、查看者不拆来源） */
+  forecast: CreditForecast | null;
 };
 
 export const usageApi = {

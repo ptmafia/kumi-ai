@@ -10,10 +10,9 @@ import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { t } from "@/lib/i18n";
 import { WORK_ROLE_LABEL, type HatchThen, type OnboardingNoteDetails } from "../../../shared/onboarding";
-import { platformLabel } from "../../../shared/ontology/labels";
-import { hatchCells } from "../../../shared/hatch";
+import { hatchCells, planSource, tightCjk } from "../../../shared/hatch";
 import { itemLabel } from "@/features/ui-config/model";
-import { sectionLine } from "@/features/hatch/model";
+import { sectionLine, sourceText } from "@/features/hatch/model";
 import type { OnboardingApi } from "./OnboardingContext";
 import { Chip, ChipRow } from "./Chips";
 
@@ -28,7 +27,8 @@ function Fixed({ children }: { children: string }) {
 /** 迷你预览：侧栏（提上来的入口标出来）+ 首页「今天」的板块（每格的状态） */
 function Preview({ hatch, animate }: { hatch: Hatch; animate: boolean }) {
   const promoted = hatch.config.sidebar.promoted.map((x) => (x.kind === "nav" ? `nav:${x.key}` : `app:${x.ref}`));
-  const view = { cells: hatchCells({ ui: false, connected: false, ontology: false, rule: false, sample: false }), platform: hatch.platform, platforms: [], sessionId: "", current: "hatch" as const };
+  const view = { cells: hatchCells({ ui: false, connected: false, ontology: false, rule: false, sample: false }), platform: hatch.platform, ...(hatch.source ? { source: hatch.source } : {}), platforms: [], sessionId: "", current: "hatch" as const };
+  const src = sourceText(view);
   return (
     <div className="@container/hatch min-w-0">
     <div data-hatch-preview className="grid min-w-0 grid-cols-1 gap-2 @min-[34rem]/hatch:grid-cols-[minmax(0,11rem)_minmax(0,1fr)]">
@@ -60,7 +60,7 @@ function Preview({ hatch, animate }: { hatch: Hatch; animate: boolean }) {
                   <span className="min-w-0 flex-1 truncate text-caption font-medium text-ink">{itemLabel(kind)}</span>
                   <span className={cn("shrink-0 rounded-xs px-1.5 text-micro", line.state === "lit" ? "bg-ok-bg text-ok-fg" : "bg-hover text-ink-3")}>{line.state === "lit" ? t("hatch::现在就有") : kind === "rule" ? t("hatch::还没亮") : t("hatch::等接通")}</span>
                 </span>
-                <span className="text-micro break-words text-ink-3">{kind === "pending" ? t("hatch::现在没有要你拍板的事") : kind === "rule" ? t("hatch::建好第一条规则后亮起") : t("hatch::接上 {platform} 后亮起", { platform: platformLabel(hatch.platform, hatch.platform) })}</span>
+                <span className="text-micro break-words text-ink-3">{kind === "pending" ? t("hatch::现在没有要你拍板的事") : kind === "rule" ? t("hatch::建好第一条规则后亮起") : src ? tightCjk(t("hatch::接上 {platform} 后亮起", { platform: src })) : t("hatch::接上数据后亮起")}</span>
               </li>
             );
           })}
@@ -73,11 +73,13 @@ function Preview({ hatch, animate }: { hatch: Hatch; animate: boolean }) {
 
 export function HatchCard({ hatch, ob, active }: { hatch: Hatch; ob: OnboardingApi | null; active: boolean }) {
   const [name, setName] = useState(hatch.name);
-  const platform = platformLabel(hatch.platform, hatch.platform);
+  const src = planSource(hatch);
   const busy = ob?.busy ?? null;
   const ready = !!name.trim() && !busy && !!ob?.canSend;
   const go = (then: HatchThen) => ob && ready && void ob.act({ step: "hatch", choice: "accept", name: name.trim(), then }, then);
-  const roleName = t(WORK_ROLE_LABEL[hatch.role]);
+  // 「你的 Kumi · X」：一句话的概括 / 角色名 / 通用
+  const roleName = hatch.summary ?? (hatch.role ? t(WORK_ROLE_LABEL[hatch.role]) : t("hatch::通用"));
+  const primary = tightCjk(src.oneClick ? t("就用这个，接上 {platform}", { platform: src.label! }) : src.chat && src.label ? t("就用这个，在对话里接上 {platform}", { platform: src.label }) : t("就用这个，选数据来源"));
   return (
     <section data-hatch-card aria-label={t("hatch::你的 Kumi · {role}", { role: roleName })} className="flex min-w-0 flex-col gap-3 rounded-xl border border-border-soft bg-surface px-4 py-3">
       {active && ob ? (
@@ -101,19 +103,22 @@ export function HatchCard({ hatch, ob, active }: { hatch: Hatch; ob: OnboardingA
       )}
       <p className="m-0 text-caption text-ink-3">{t("hatch::你的 Kumi · {role}", { role: roleName })}</p>
       <Preview hatch={hatch} animate={active} />
-      <p className="m-0 text-caption text-ink-3">{t("hatch::会存成「界面」资产的第一版，也是整个团队的默认界面；之后随时说一句就能改、能撤回")}</p>
+      <p className="m-0 text-caption text-ink-3">{t("hatch::会存成团队默认的界面（第 1 版）；之后随时说一句就能改、能撤回")}</p>
       {active && ob && (
         <div className="flex flex-col gap-2">
           <ChipRow label={t("hatch::就用这个吗")}>
-            <Chip primary label={t("就用这个，接上 {platform}", { platform })} busy={busy === "platform"} disabled={!ready} onClick={() => go("platform")} />
+            <Chip primary label={primary} busy={busy === "platform"} disabled={!ready} onClick={() => go("platform")} />
+            {/* 在对话里接的来源：也能先上传一份导出的表格，和主按钮放在一起 */}
+            {src.chat && <Chip label={t("上传表格")} busy={busy === "upload"} disabled={!ready} onClick={() => go("upload")} />}
             <Chip label={t("改一改")} busy={busy === "edit"} disabled={!ready} onClick={() => go("edit")} />
           </ChipRow>
           <div role="group" aria-label={t("hatch::其他选择")} className="flex flex-wrap items-center gap-1.5">
-            <Chip label={t("换个平台")} busy={busy === "choose"} disabled={!ready} onClick={() => go("choose")} />
+            {/* 没有首选来源时主按钮就是选数据来源，不再重复「换个平台」 */}
+            {src.label && <Chip label={t("换个平台")} busy={busy === "choose"} disabled={!ready} onClick={() => go("choose")} />}
             <Chip label={t("先用示例数据看看")} busy={busy === "sample"} disabled={!ready} onClick={() => go("sample")} />
             <Chip ghost label={t("以后再接")} busy={busy === "later"} disabled={!ready} onClick={() => go("later")} />
           </div>
-          <p className="m-0 text-micro text-ink-3">{t("hatch::只读授权，不会改你的任何设置")}</p>
+          <p className="m-0 text-micro text-ink-3">{src.chat ? t("hatch::Kumi 会在这段对话里一步步带你接上，只读，不会改你的任何设置") : t("hatch::只读授权，不会改你的任何设置")}</p>
         </div>
       )}
     </section>

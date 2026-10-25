@@ -14,11 +14,13 @@ type Helpers = { send: (res: ServerResponse, body: unknown, status?: number) => 
 
 const actSchema = z.union([
   z.object({ step: z.literal("role"), choice: z.literal("pick"), role: z.enum(WORK_ROLES) }).strict(),
+  // 一句话说你做什么：长度在服务里按字数核（1–500 字），这里只挡离谱的
+  z.object({ step: z.literal("role"), choice: z.literal("describe"), text: z.string().max(1200) }).strict(),
   z.object({ step: z.enum(ONBOARDING_STEPS), choice: z.literal("skip") }).strict(),
   z.object({ step: z.literal("hatch"), choice: z.literal("accept"), name: z.string().max(200), then: z.enum(HATCH_THEN) }).strict(),
   z.object({ step: z.literal("tune"), choice: z.literal("accept") }).strict(),
-  z.object({ step: z.literal("connect"), choice: z.literal("platform"), platform: z.enum(["meta", "shopify", "ptengine"]) }).strict(),
-  z.object({ step: z.literal("connect"), choice: z.enum(["check", "upload", "sample", "resume"]) }).strict(),
+  z.object({ step: z.literal("connect"), choice: z.literal("platform"), platform: z.enum(["meta", "shopify", "ptengine", "google_ads", "ga4"]) }).strict(),
+  z.object({ step: z.literal("connect"), choice: z.enum(["check", "upload", "sample", "resume", "source"]) }).strict(),
   z.object({ step: z.literal("answer"), choice: z.literal("pick"), key: z.string().min(1).max(80), value: z.string().min(1).max(200), label: z.string().max(200).optional() }).strict(),
   z.object({ step: z.literal("answer"), choice: z.literal("retry") }).strict(),
   z.object({ step: z.literal("today"), choice: z.literal("accept"), time: z.string().max(5) }).strict(),

@@ -45,7 +45,7 @@ Kobayashi clicks "Connect" and enters the Meta access token in the drawer that o
 
 > **Kobayashi**: Connect Google Ads too, so I can look at both from now on.
 
-Google Ads has no built-in read-only template, so the first time Kumi saves this connection it shows a confirmation card, "New integration "Google Ads": N actions," listing each action as "Read-only." Kobayashi clicks **Allow**. After that: the integration card → "Connect" → enter credentials or authorize as prompted → choose the customer account. The "campaigns" from both ad platforms merge into one type, so from then on ROAS covers both by default; you can also say "Google Ads only."
+Google Ads has a built-in read-only template, so Kumi builds the connection on the spot with no confirmation card. After that: the integration card → "Connect" → enter credentials and authorize following the steps on the connection page → choose the customer account. The "campaigns" from both ad platforms merge into one type, so from then on ROAS covers both by default; you can also say "Google Ads only."
 
 **Turn 4 · Hand the watching to Kumi**
 

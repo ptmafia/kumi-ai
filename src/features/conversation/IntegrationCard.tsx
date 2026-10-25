@@ -3,8 +3,11 @@ import { AlertTriangle, Cable, CheckCircle2 } from "lucide-react";
 import { toast } from "sonner";
 import { api, post } from "@/api";
 import { BlockedPanel, ChoicePicker } from "@/features/home/AnswerFirst";
-import type { AnswerFirstBlock, AnswerFirstChoice, AnswerFirstState } from "../../../shared/ontology/answer-first.ts";
-import { go } from "@/app/useRoute";
+import type { AnswerFirstBlock, AnswerFirstChoice, AnswerFirstState, FirstAnswer } from "../../../shared/ontology/answer-first.ts";
+import { formatChange, formatNumber } from "@/features/cards/format";
+import { periodText } from "@/features/home/answerFirstModel";
+import { openIntegration, onIntegrationChanged } from "./inlineIntegration";
+import { continueStep } from "./answerFirstContinue";
 import {
   requestIntegrationSetup,
   useOAuthDone,
@@ -16,7 +19,7 @@ import {
   type Connection,
 } from "@/features/connections/integrations/model";
 import { Button } from "@/components/ui/button";
-import { t } from "@/lib/i18n";
+import { locale, t } from "@/lib/i18n";
 import type { IntegrationRef } from "./types";
 
 /**
@@ -45,17 +48,13 @@ function useLiveConnection(id: string): Connection | null {
     };
   }, [load]);
   useOAuthDone(load);
+  // 对话里就地打开的抽屉接好了（同一页面，没有回到前台的事件）
+  useEffect(() => onIntegrationChanged((x) => x === id && load()), [id, load]);
   return live;
 }
 
-/** 打开集成详情：带上当前会话的地址，抽屉里能「回到对话」（走查 8） */
-export const openIntegration = (id: string) =>
-  go({
-    name: "connections",
-    tab: "integrations",
-    id,
-    ...(location.hash.startsWith("#/") && !location.hash.startsWith("#/connections") ? { back: location.hash } : {}),
-  });
+/** 打开集成详情：在对话页里就地打开（盖在对话上），别处去集成页（src/features/conversation/inlineIntegration.ts） */
+export { openIntegration };
 
 export function IntegrationCard({
   integration,
@@ -89,8 +88,10 @@ export function IntegrationCard({
     load();
     const onVisible = () => document.visibilityState === "visible" && load();
     document.addEventListener("visibilitychange", onVisible);
+    const off = onIntegrationChanged((x) => x === integration.id && load());
     return () => {
       live = false;
+      off();
       document.removeEventListener("visibilitychange", onVisible);
     };
   }, [integration.id]);
@@ -172,6 +173,7 @@ export function IntegrationCard({
           onDone={() => setPublished(true)}
         />
       )}
+      {continued.answer && <FirstNumber answer={continued.answer} />}
       {continued.choices && (
         <div className="w-full">
           <ChoicePicker choices={continued.choices} busy={continued.busy} onPick={continued.pick} />
@@ -210,6 +212,8 @@ export function markIntegrationWaiting(id: string): void {
 function useAnswerFirstContinue(integration: IntegrationRef, o: { loaded: boolean; ready: boolean; onContinue?: (text: string) => void }) {
   const [choices, setChoices] = useState<AnswerFirstChoice[] | null>(null);
   const [blocked, setBlocked] = useState<AnswerFirstBlock[] | null>(null);
+  /** 接好后的第一个数（按刚接的平台，C 成熟连接）：卡片上先给出来，再接着答 */
+  const [answer, setAnswer] = useState<FirstAnswer | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const fired = useRef(false);
   // 对话式上手停在「接上数据」：接好后不替用户说「接着答」，交给上手往下走（出第一个答案）
@@ -242,27 +246,47 @@ function useAnswerFirstContinue(integration: IntegrationRef, o: { loaded: boolea
     }
     // 上手接着出第一个答案（要选账户也在那里选），卡片上不再重复
     if (override) return void say();
-    void post<AnswerFirstState>("/ontology/answer-first", {})
+    void post<AnswerFirstState>("/ontology/answer-first", { integrationId: integration.id })
       .then((s) => {
-        if (s.state === "choose" && s.choices?.length) setChoices(s.choices);
-        else if (s.state === "blocked" && s.blocked?.length) setBlocked(s.blocked);
-        else say();
+        const step = continueStep(s);
+        if (step.kind === "choose") setChoices(step.choices);
+        else if (step.kind === "blocked") setBlocked(step.blocked);
+        else {
+          if (step.answer) setAnswer(step.answer);
+          say();
+        }
       })
       .catch(() => say());
   }, [o.loaded, o.ready, integration.id]);
   const pick = (c: AnswerFirstChoice, value: string) => {
     setBusy(value);
-    void post<AnswerFirstState>("/ontology/answer-first", { picks: { [c.key]: value } })
+    void post<AnswerFirstState>("/ontology/answer-first", { picks: { [c.key]: value }, integrationId: integration.id })
       .then((s) => {
         // 填的编号没通过（格式 / 试调用）：卡片留着、写明原因，改了再试
-        if (s.state === "choose" && s.choices?.length) return setChoices(s.choices);
+        const step = continueStep(s);
+        if (step.kind === "choose") return setChoices(step.choices);
         setChoices(null);
+        if (step.kind === "say" && step.answer) setAnswer(step.answer);
         say();
       })
       .catch((e) => toast.error((e as Error).message))
       .finally(() => setBusy(null));
   };
-  return { choices, blocked, busy, pick };
+  return { choices, blocked, busy, pick, answer };
+}
+
+/** 卡片上的第一个数：「访问次数 · 昨天 · GA4」+ 数值 + 和前一天比（数字来自服务端 compute_metric，同首页「接上就答」） */
+export function FirstNumber({ answer }: { answer: FirstAnswer }) {
+  const unit = answer.format === "currency" && answer.currency ? `currency:${answer.currency}` : answer.format === "percent" ? "percent" : undefined;
+  return (
+    <div data-integration-first-answer className="flex w-full flex-col gap-0.5 rounded-md bg-surface-2 px-3 py-2">
+      <p className="m-0 text-caption text-ink-3">{[answer.title, periodText(answer), answer.provenance.platforms.join(locale() === "en" ? ", " : "、")].filter(Boolean).join(" · ")}</p>
+      <p className="m-0 flex flex-wrap items-baseline gap-x-2">
+        <span className="text-title font-medium text-ink tabular-nums">{formatNumber(answer.value, unit)}</span>
+        {answer.change !== null && <span className="text-caption text-ink-2">{t("比前一天 {change}", { change: formatChange(answer.change) })}</span>}
+      </p>
+    </div>
+  );
 }
 
 /**

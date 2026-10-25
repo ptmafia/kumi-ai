@@ -25,8 +25,9 @@ export function routeTarget(agentId: string | undefined, o: { kumiId?: string; m
  * 「试试」里放哪些：对话式上手还没走完（「开始使用 Kumi」那段对话里在接数据、提醒等）时，不再放「接入数据」这条起步建议——和上手重复，
  * 接数据在那段对话里做（src/features/onboarding）。其余照服务端给的。
  */
-export function homeSuggestionsFor(list: readonly HomeSuggestion[], o: { onboardingPending: boolean; /** 孵化完成前：只留「接着做」这段上手对话，其余建议不把人从孵化主线上拉走 */ hatchSession?: string }): HomeSuggestion[] {
+export function homeSuggestionsFor(list: readonly HomeSuggestion[], o: { onboardingPending: boolean; /** 孵化完成前：只留「接着做」这段上手对话，其余建议不把人从孵化主线上拉走 */ hatchSession?: string; /** 「今天」起步卡在（还没接数据）：它已经有「接上数据」「上传一份表格」，这里不再重复 */ todayStart?: boolean }): HomeSuggestion[] {
   if (o.hatchSession) return list.filter((s) => s.kind === "session" && s.sessionId === o.hatchSession);
+  if (o.todayStart) list = list.filter((s) => !(s.kind === "starter" && (s.starter === "connect" || s.starter === "upload")));
   return o.onboardingPending ? list.filter((s) => !(s.kind === "starter" && s.starter === "connect")) : [...list];
 }
 
@@ -43,7 +44,7 @@ export type SuggestionView = {
 
 // 还没有已发布本体时的起步建议：营销人最常问的几件事，说法平实（不写通用聊天的例子）
 const STARTER_TEXT: Record<HomeStarter, () => { text: string; source: string }> = {
-  ontology: () => ({ text: t("帮我建一套投放分析的本体，看各渠道花了多少、回报多少"), source: t("新建本体") }),
+  ontology: () => ({ text: t("帮我定好各渠道花费和回报怎么算，以后都按这个来"), source: t("定口径") }),
   upload: () => ({ text: t("我有一份活动花费表，看看哪些活动不划算"), source: t("上传文件") }),
   connect: () => ({ text: t("把广告平台和店铺的数据接进来"), source: t("接入数据") }),
   about: () => ({ text: t("上个月各渠道花了多少钱、带来多少订单？"), source: t("常见问题") }),

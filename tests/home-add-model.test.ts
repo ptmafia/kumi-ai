@@ -50,6 +50,6 @@ test("首页、对话页都把提示放在输入框上方；对话页只在 Kumi
   assert.ok(home.indexOf("<NoModelBanner") > 0 && home.indexOf("<NoModelBanner") < home.indexOf("<Composer"), "首页在输入框上方");
   const conv = readFileSync(new URL("../src/features/conversation/ConversationPage.tsx", import.meta.url), "utf8");
   const at = conv.indexOf("<NoModelBanner");
-  assert.ok(at > 0 && at < conv.indexOf("<Composer {...c.composer}"), "对话页在输入框上方");
+  assert.ok(at > 0 && at < conv.indexOf("<Composer {...composerProps}"), "对话页在输入框上方");
   assert.match(conv.slice(conv.lastIndexOf("\n", at - 1) - 200, at), /c\.agent\.id === data\.assistant\?\.agentId/);
 });

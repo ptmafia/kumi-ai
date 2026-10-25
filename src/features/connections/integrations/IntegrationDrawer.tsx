@@ -24,6 +24,8 @@ import { integrationTags } from "@/features/agents/capabilities";
 import { buildIntegration } from "./api";
 import { IntegrationActionList, IntegrationTestPanel } from "./IntegrationActions";
 import { IntegrationCredentials } from "./IntegrationCredentials";
+import { PlatformGuidePanel } from "./PlatformGuide";
+import { templatePlatformOf } from "../../../../shared/platform-guides";
 import { CopyIntegrationDialog } from "./CopyIntegrationDialog";
 import { IntegrationPublishDialog, IntegrationStatusBar } from "./IntegrationPublish";
 import { basicsDirty, basicsError, basicsOf, configOf, connectionState, integrationAbilities, refinePrompt, type BasicsDraft, type Connection } from "./model";
@@ -52,6 +54,7 @@ export function IntegrationDrawer({
   copyTargets = [],
   startCopy = false,
   onCopyStarted,
+  inChat = false,
 }: {
   resource: Resource;
   open: boolean;
@@ -70,6 +73,8 @@ export function IntegrationDrawer({
   /** 列表里点了「复制到其他工作空间」：打开后直接弹出复制对话框 */
   startCopy?: boolean;
   onCopyStarted?: () => void;
+  /** 盖在对话上打开（src/features/conversation/InlineIntegrationDrawer.tsx）：接好后由宿主关上，不另外跳转 */
+  inChat?: boolean;
 }) {
   const [tab, setTab] = useState<IntegrationDrawerTab>("overview");
   const can = integrationAbilities(resource, role);
@@ -206,6 +211,18 @@ export function IntegrationDrawer({
     </Button>
   );
 
+  // 「认证与连接」：按内置模板建的集成还没连上时放到最上面（C 成熟连接：从对话点「去连接」来，要做的就是这一步），带平台步骤
+  const connected = connectionState(connection) === "connected";
+  const authFirst = !!templatePlatformOf(d as never) && !connected;
+  const authSection = (
+    <section className="flex flex-col gap-2" aria-labelledby="int-auth-title">
+      <h3 id="int-auth-title" className="m-0 text-ui font-semibold text-ink">
+        {t("认证与连接")}
+      </h3>
+      <PlatformGuidePanel resource={resource} connected={connected} />
+      <IntegrationCredentials resource={resource} connection={connection} redirectUri={redirectUri} owner={owner} canEditDefinition={can.edit && canEditRole(role)} onConnection={onConnection} refresh={refresh} />
+    </section>
+  );
   return (
     <>
       <Drawer open={open} onClose={guard.requestClose} busy={saving} eyebrow={t("系统集成")} title={resource.name} width={560} footer={footer} footerStart={footerStart}>
@@ -221,7 +238,9 @@ export function IntegrationDrawer({
           onPublish={() => setPublishMode("publish")}
           onUnpublish={() => setPublishMode("unpublish")}
           // 从对话里点「去连接」来的、按标准建的只读集成：填好凭据会自动发布（r13：确认写明，不再让人找「发布」）
-          autoPublish={!!back && backLabelKey(back) === "chat" && !!standardReadOnlyPlatform((d.actions ?? []) as never)}
+          autoPublish={(inChat || (!!back && backLabelKey(back) === "chat")) && !!standardReadOnlyPlatform((d.actions ?? []) as never)}
+          // 内置模板还没连上：「发布」不和下面要做的步骤抢第一眼（填好、试调用通过会自动发布，设计复核 I3）
+          hidePublish={authFirst}
         />
         <Tabs value={tab} onValueChange={(v) => setTab(v as IntegrationDrawerTab)} className="mt-3">
           <TabsList aria-label={t("详情分页")} className="-mx-5 mb-4 px-3">
@@ -235,6 +254,7 @@ export function IntegrationDrawer({
           </TabsList>
           <TabsContent value="overview">
             <div className="flex flex-col gap-5">
+              {authFirst && authSection}
               <div className="flex flex-col gap-1">
                 <p className="m-0 text-caption text-ink-3">
                   <code className="font-mono">{d.slug}</code>
@@ -277,12 +297,7 @@ export function IntegrationDrawer({
               ) : (
                 d.description && <p className="m-0 text-ui whitespace-pre-wrap text-ink-2">{d.description}</p>
               )}
-              <section className="flex flex-col gap-2" aria-labelledby="int-auth-title">
-                <h3 id="int-auth-title" className="m-0 text-ui font-semibold text-ink">
-                  {t("认证与连接")}
-                </h3>
-                <IntegrationCredentials resource={resource} connection={connection} redirectUri={redirectUri} owner={owner} onConnection={onConnection} refresh={refresh} />
-              </section>
+              {!authFirst && authSection}
               {/* 限定使用它的 Agent（只读）：发布后 Kumi 按发起人的权限就能用；专用 Agent 的范围在它的设置里改 */}
               <section className="flex flex-col gap-1" aria-labelledby="int-scoped-title" data-integration-scoped-agents>
                 <div className="flex flex-wrap items-baseline justify-between gap-x-3">

@@ -61,7 +61,7 @@ test("首页「今天」的「等你处理的事」「连接需要重新授权�
     assert.throws(() => parseUiPatch({ ops: [{ op: "remove", area: "today", item: k }] }), /人必须看到的卡点/);
     assert.throws(() => parseUiConfig(cfg([], [...TODAY_KINDS].filter((x) => x !== k))), /人必须看到的卡点/);
   }
-  const moved = applyUiChanges(productDefaultUiConfig(), [{ op: "move", area: "today", item: "connection", position: 6 }]);
+  const moved = applyUiChanges(productDefaultUiConfig(), [{ op: "move", area: "today", item: "connection", position: 7 }]);
   assert.equal(moved.today.sections.at(-1), "connection");
 });
 
@@ -73,7 +73,7 @@ test("改动：加到第几个、移动、去掉；首页可以去掉板块和�
     { op: "remove", area: "today", item: "stock" },
   ]);
   assert.deepEqual(ids(a), ["nav:ontology", "nav:automations"]);
-  assert.deepEqual(a.today.sections, ["pending", "connection", "rule", "goal", "anomaly"]);
+  assert.deepEqual(a.today.sections, ["pending", "connection", "site", "rule", "goal", "anomaly"]);
   assert.throws(() => applyUiChanges(a, [{ op: "remove", area: "sidebar", item: "nav:assets" }]), /现在不在侧栏里/);
   assert.throws(() => applyUiChanges(a, [{ op: "move", area: "today", item: "stock", position: 1 }]), /要先加上/);
   const full = cfg(["nav:ontology", "nav:assets", "nav:automations", "nav:connections", "app:res:a1", "app:res:a2"]);
@@ -168,4 +168,17 @@ test("前后对比：新增绿、移动蓝、去掉红；没变的 same", () => 
 test("版本说明：孵化写成「按「广告投放」孵化」", async () => {
   const { noteText } = await import("../src/features/ui-config/model.ts");
   assert.match(noteText({ action: "hatch", changes: [], role: "ads" }), /按「广告投放」孵化/);
+});
+
+// 新加的「今天」板块（P 流「广告落地页」）补进已经存下的配置：只补存下时还不存在的，用户自己去掉的不补回
+test("新板块补进旧配置：存下时还没有的板块按产品默认的位置补进来；存下时已经有、被去掉的不补", async () => {
+  const { withNewTodaySections, LEGACY_TODAY_SECTIONS } = await import("../shared/ui-config.ts");
+  const old = cfg([], ["pending", "anomaly", "rule", "connection"]);
+  // 没记 known（广告落地页之前存的）：按旧的六类算，site 是新的 → 补在它默认前面那一项（stock）之后；stock 不在就再往前找
+  assert.deepEqual(withNewTodaySections(old, undefined).today.sections, ["pending", "anomaly", "rule", "connection", "site"]);
+  assert.deepEqual(withNewTodaySections(cfg([], ["connection", "stock", "rule"]), undefined).today.sections, ["connection", "stock", "site", "rule"]);
+  // 存下时已经有 site（known 里有）、用户去掉了：不补回
+  assert.deepEqual(withNewTodaySections(cfg([], ["connection", "stock", "rule", "pending"]), [...LEGACY_TODAY_SECTIONS, "site"]).today.sections, ["connection", "stock", "rule", "pending"]);
+  // 产品默认不受影响
+  assert.deepEqual(withNewTodaySections(productDefaultUiConfig(), undefined).today.sections, productDefaultUiConfig().today.sections);
 });

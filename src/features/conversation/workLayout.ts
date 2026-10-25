@@ -197,6 +197,12 @@ export function failureOutcomes(steps: readonly Step[], running: boolean): Map<s
 
 /** 这一步是人在确认卡上拒绝的（不是出错）：不算失败，单独数「你拒绝了 N 步」（乔布斯评审 P0-6 收尾） */
 export const isDeclinedStep = (s: Pick<Step, "status" | "result">): boolean => s.status === "error" && toolFailure(s.result).kind === "denied";
+/** 这一步是人在确认卡上点了「不，改成…」（T 可信与可控）：不是失败，也不算「你拒绝了」——Kumi 会按意见重新准备 */
+export const isRevisedStep = (s: Pick<Step, "status" | "result">): boolean => {
+  if (s.status !== "error") return false;
+  const f = toolFailure(s.result);
+  return f.kind === "denied" && !!f.revise;
+};
 /** 这一步的确认卡等到时限没人点（没有执行）：同样不算失败，单独数「N 步确认过期」，并给「重新提交」 */
 export const isExpiredStep = (s: Pick<Step, "status" | "result">): boolean => s.status === "error" && toolFailure(s.result).kind === "expired";
 /** 没有执行（拒绝 / 确认过期）：不是出错 */
@@ -207,7 +213,7 @@ const finalCount = (steps: readonly Step[], outcomes: ReadonlyMap<string, Failur
   steps.reduce((n, s) => n + (s.status === "error" && !notRun(s) && outcomes.get(s.id) === "final" ? 1 : 0) + finalCount(s.children, outcomes), 0);
 /** 最终被拒绝、后来也没再做成的步骤（含子步骤）有几个 */
 const declinedCount = (steps: readonly Step[], outcomes: ReadonlyMap<string, FailureOutcome>): number =>
-  steps.reduce((n, s) => n + (isDeclinedStep(s) && outcomes.get(s.id) !== "retried" ? 1 : 0) + declinedCount(s.children, outcomes), 0);
+  steps.reduce((n, s) => n + (isDeclinedStep(s) && !isRevisedStep(s) && outcomes.get(s.id) !== "retried" ? 1 : 0) + declinedCount(s.children, outcomes), 0);
 /** 确认过期、后来也没再做成的步骤（含子步骤）有几个 */
 const expiredCount = (steps: readonly Step[], outcomes: ReadonlyMap<string, FailureOutcome>): number =>
   steps.reduce((n, s) => n + (isExpiredStep(s) && outcomes.get(s.id) !== "retried" ? 1 : 0) + expiredCount(s.children, outcomes), 0);

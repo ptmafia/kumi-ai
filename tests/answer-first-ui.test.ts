@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { answerFirstView, choiceOptionLine, manualValueOk, periodText } from "../src/features/home/answerFirstModel.ts";
-import { sourceLabel } from "../src/features/cards/sources.ts";
+import { trustMark, sourceLabel } from "../src/features/cards/sources.ts";
 import { setBasisConfirmed } from "../src/features/cards/basisState.ts";
 import { toolFailure, toolFailureView } from "../shared/tool-error.ts";
 import type { AnswerFirstState, FirstAnswer } from "../shared/ontology/answer-first.ts";
@@ -42,13 +42,15 @@ test("候选的第二行：编号 + 同一条记录带上的币种；期间：�
   assert.equal(periodText(answer), "昨天（10/16）");
 });
 
-test("出处：默认口径没确认时写「默认口径」；确认过后（确认不改定义）旧卡片也不再写", () => {
+test("出处：默认口径没确认时标「默认口径」（T 可信与可控：改成来源文字后面的标记，文字里不再写）；确认过后（确认不改定义）旧卡片也不再标", () => {
   const src = { stepId: "s1", label: "", metric: { name: "spend", title: "花费", perspective: "platform" as const, version: 1, scope: "core", mode: "live" as const, platforms: ["Meta"], defaultBasis: true as const } };
   setBasisConfirmed(false);
-  assert.equal(sourceLabel(src, "zh"), "花费 · 平台口径 · 默认口径 · 实时 · 只含 Meta", "界面的「来源：」不写版本号（乔布斯评审 P2-3）");
-  assert.equal(sourceLabel(src, "en"), "花费 · Platform-reported · Default definition · Live · Meta only");
+  assert.equal(sourceLabel(src, "zh"), "花费 · 平台口径 · 实时 · 只含 Meta", "界面的「来源：」不写版本号（乔布斯评审 P2-3）");
+  assert.equal(sourceLabel(src, "en"), "花费 · Platform-reported · Live · Meta only");
+  assert.equal(trustMark(src, "zh")?.label, "默认口径");
+  assert.equal(trustMark(src, "en")?.label, "Default definition");
   setBasisConfirmed(true);
-  assert.equal(sourceLabel(src, "zh"), "花费 · 平台口径 · 实时 · 只含 Meta");
+  assert.equal(trustMark(src, "zh"), null);
   setBasisConfirmed(false);
 });
 

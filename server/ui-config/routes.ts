@@ -4,13 +4,14 @@
 //   POST   /api/ui-config/undo               { scope, version? }：撤回最近一次修改（version 是「撤回」对应的版本，中间又改过就 409）
 //   POST   /api/ui-config/reset              恢复团队默认（清空个人补丁，新的一版）
 //   POST   /api/ui-config/notice             { signature }：失效提示看过了
+//   POST   /api/ui-config/home-pin           { ref, pinned }：应用放到首页 / 从首页拿掉（只改我的界面）
 //   GET    /api/ui-config/assets/:id         资产页：内容、版本（每版的样子与改动说明）
 //   POST   /api/ui-config/assets/:id/revert  { version }：回退到某一版
 //   POST   /api/ui-config/assets/:id/use     用这份界面（把同事的个人改动复制成自己的）
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { audit, parse, requireInteractive, type Context } from "../store";
-import { ackUiNotice, resetUi, revertUi, saveUi, uiAssetView, uiStateFor, undoUi, useSharedUi } from "./service.ts";
+import { ackUiNotice, pinHome, resetUi, revertUi, saveUi, uiAssetView, uiStateFor, undoUi, useSharedUi } from "./service.ts";
 
 type Helpers = { send: (res: ServerResponse, data: unknown, status?: number) => void; json: (req: IncomingMessage, max?: number) => Promise<any> };
 const scope = z.enum(["me", "team"]);
@@ -36,6 +37,10 @@ export async function handleUiConfigApi(req: IncomingMessage, res: ServerRespons
   if (parts.length === 2 && parts[1] === "notice" && method === "POST") {
     const b = parse(z.object({ signature: z.string().max(4000) }).strict(), await json(req, 8 * 1024));
     return send(res, await ackUiNotice(ctx, b.signature)), true;
+  }
+  if (parts.length === 2 && parts[1] === "home-pin" && method === "POST") {
+    const b = parse(z.object({ ref: z.string().min(1).max(120), pinned: z.boolean() }).strict(), await json(req, 2 * 1024));
+    return send(res, await pinHome(ctx, b.ref, b.pinned)), true;
   }
   if (parts[1] === "assets" && parts[2]) {
     const id = decodeURIComponent(parts[2]);

@@ -97,6 +97,8 @@ export async function autoApply(ctx: Context, ref: string, changes: ChangeOp[], 
   const sys = systemOf(ctx);
   const r = await publishDefinition(sys, id, {
     kind: "auto_apply",
+    // 能发布的人在确认卡上确认过（approved）：新增 / 改了的指标按他记认证；纯自动应用不记
+    ...(o.approved === true && ctx.userId && !ctx.system ? { certifyBy: ctx.userId } : {}),
     definition: { ...next, build: data.draft?.build },
     expectV: data.v,
     keepDraft: (cur) => {

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertCircle, ChevronDown, CircleCheck, CircleDashed, Inbox, Package, PlugZap, Settings2, Target, TrendingDown, TrendingUp, WifiOff, X, Zap } from "lucide-react";
+import { AlertCircle, ChevronDown, CircleCheck, CircleDashed, Inbox, MessageSquareText, MousePointerClick, Package, PlugZap, Settings2, Target, TrendingDown, TrendingUp, WifiOff, X, Zap } from "lucide-react";
 import { toast } from "sonner";
 import { api, post } from "@/api";
 import { go } from "@/app/useRoute";
@@ -10,8 +10,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
-import { TODAY_KIND_LABEL, todayGapsView, type TodayActionView, type TodayGap, type TodayItem, type TodayKind, type TodayResponse, type TodayTone } from "../../../shared/today.ts";
-import { checkedText, isOffline, requestTodaySettingsFocus, todayRoute, todayState, todayViewOf, TODAY_POLL_MAX, TODAY_POLL_MS } from "./todayModel";
+import { TODAY_KIND_LABEL, todayGapsView, type TodayActionView, type TodayGap, type TodayItem, type TodayKind, type TodayPulse, type TodayResponse, type TodayTone } from "../../../shared/today.ts";
+import { localeTag } from "@/lib/i18n";
+import { checkedText, isOffline, pulseViewOf, requestTodaySettingsFocus, todayRoute, todayState, todayViewOf, TODAY_POLL_MAX, TODAY_POLL_MS } from "./todayModel";
 
 const TONE: Record<TodayTone, string> = {
   bad: "bg-err-bg text-err-fg",
@@ -25,6 +26,7 @@ function iconOf(item: TodayItem) {
   if (d.kind === "anomaly") return d.change < 0 ? TrendingDown : TrendingUp;
   if (d.kind === "goal") return d.status === "met" ? CircleCheck : Target;
   if (d.kind === "stock") return Package;
+  if (d.kind === "site") return MousePointerClick;
   if (d.kind === "rule") return Zap;
   if (d.kind === "pending") return Inbox;
   if (d.kind === "connection") return PlugZap;
@@ -42,7 +44,10 @@ const openSettings = () => {
  * 只读后台检测好的结果（GET /home/today），不现算；第一次打开后台还在看时每 4 秒再取一次。
  * 状态：加载中（两行占位）/ 正在看 / 有 / 今天一切正常 / 出错（重试）/ 连接断开（恢复后自动刷新）/ 有的数据没取到（一行说明）。
  */
-export function TodaySection({ onAsk, busy }: { onAsk: (text: string) => void; busy: boolean }) {
+/** start：还没接数据时起步卡里的入口（不给 = 不显示起步卡，例如孵化格子期间） */
+export type TodayStartActions = { canConnect: boolean; onConnect: () => void; onUpload: () => void };
+
+export function TodaySection({ onAsk, busy, start, onStartShown }: { onAsk: (text: string) => void; busy: boolean; start?: TodayStartActions; /** 起步卡出没出现（首页据此决定「试试」要不要去掉重复的接入数据、上传文件） */ onStartShown?: (shown: boolean) => void }) {
   const [data, setData] = useState<TodayResponse | null>(null);
   const [error, setError] = useState("");
   const [offline, setOffline] = useState(() => typeof navigator !== "undefined" && navigator.onLine === false);
@@ -105,7 +110,9 @@ export function TodaySection({ onAsk, busy }: { onAsk: (text: string) => void; b
   }, []);
 
   const items = useMemo(() => (data?.items ?? []).filter((x) => !gone.has(x.key) && !mutedKinds.has(x.kind)), [data, gone, mutedKinds]);
-  const state = todayState({ data, error, offline, shown: items.length });
+  const state = todayState({ data, error, offline, shown: items.length, start: !!start });
+  const startShown = state === "start";
+  useEffect(() => onStartShown?.(startShown), [startShown, onStartShown]);
 
   // 显示出来了：告诉服务端（降频按「出现了却没点」算），同一组只报一次
   const reported = useRef("");
@@ -176,7 +183,7 @@ export function TodaySection({ onAsk, busy }: { onAsk: (text: string) => void; b
         <h2 id="home-today-title" ref={heading} tabIndex={-1} className="m-0 text-caption font-medium text-ink-2 outline-none">
           {t("today::今天")}
         </h2>
-        {checked && state !== "loading" && <span className="text-caption text-ink-3">· {checked}</span>}
+        {checked && state !== "loading" && state !== "start" && <span className="text-caption text-ink-3">· {checked}</span>}
         {settings}
       </div>
 
@@ -193,6 +200,11 @@ export function TodaySection({ onAsk, busy }: { onAsk: (text: string) => void; b
           {polls.current >= TODAY_POLL_MAX ? t("today::Kumi 还在看今天的变化，稍后刷新就有") : t("today::Kumi 正在看今天有什么变化…")}
         </p>
       )}
+
+      {state === "start" && start && <TodayStart {...start} />}
+
+      {/* 昨天的数：接上数据后每天都有的一行（h 流 2.1），有条目、一切正常时都在最上面 */}
+      {(state === "items" || state === "clear") && !!data?.pulse?.length && <PulseRow pulse={data.pulse} busy={busy} onAsk={onAsk} />}
 
       {state === "clear" && <ClearNote gaps={!!data?.gaps?.length || !!data?.partial} />}
 
@@ -222,6 +234,78 @@ export function TodaySection({ onAsk, busy }: { onAsk: (text: string) => void; b
 
       {(state === "items" || state === "clear") && <GapsNote gaps={data?.gaps ?? []} partial={!!data?.partial} />}
     </section>
+  );
+}
+
+/** 还没接数据：讲清接上以后这里每天有什么，给能做的那一步（h 流 2.4） */
+export function TodayStart({ canConnect, onConnect, onUpload }: TodayStartActions) {
+  return (
+    <div data-today-start className="flex flex-col gap-2.5 rounded-lg border border-dashed border-border-strong bg-surface px-4 py-3.5">
+      <p className="m-0 text-ui font-medium text-ink">{t("today::接上数据后，Kumi 每天早上在这里告诉你哪里变了")}</p>
+      <p className="m-0 text-caption text-ink-3">{t("today::每天早上先替你看一遍昨天的关键数；指标异常、规则提醒、要你拍板的事都放在这里，每条都写清为什么。")}</p>
+      <div className="flex flex-wrap items-center gap-2">
+        {canConnect && (
+          <Button size="sm" variant="primary" onClick={onConnect}>
+            {t("today::接上数据")}
+          </Button>
+        )}
+        <Button size="sm" variant="secondary" onClick={onUpload}>
+          {t("today::上传一份表格")}
+        </Button>
+        {!canConnect && <span className="text-caption text-ink-3">{t("today::接平台要所有者或编辑者来做")}</span>}
+      </div>
+    </div>
+  );
+}
+
+const PULSE_TONE: Record<TodayTone, string> = { bad: "text-err-fg", warn: "text-warn-fg", good: "text-ok-fg", info: "text-ink-3" };
+
+/**
+ * 昨天的数（h 流 2.1）：「今天」顶部一行，不用配置也有。每格是按钮——点了在对话里追问（带上数与对比期间）；
+ * 「为什么是这几个」展开一句说明。
+ */
+export function PulseRow({ pulse, busy, onAsk }: { pulse: TodayPulse[]; busy: boolean; onAsk: (text: string) => void }) {
+  const [why, setWhy] = useState(false);
+  const day = pulse[0]?.day;
+  const md = day ? new Intl.DateTimeFormat(localeTag(), { timeZone: "UTC", month: "numeric", day: "numeric" }).format(new Date(day + "T00:00:00Z")) : "";
+  return (
+    <div data-today-pulse className="flex flex-col gap-1.5">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2 px-1 text-caption text-ink-3">
+        <span>{t("today::昨天 {day}", { day: md })}</span>
+        <button type="button" aria-expanded={why} aria-controls="today-pulse-why" onClick={() => setWhy((v) => !v)} className="relative hit-area rounded-xs text-accent-ink outline-none hover:underline focus-visible:shadow-focus">
+          {why ? t("today::收起说明") : t("today::为什么是这几个")}
+        </button>
+      </div>
+      <ul role="list" className="m-0 grid list-none grid-cols-[repeat(auto-fit,minmax(min(100%,8.5rem),1fr))] gap-2 p-0">
+        {pulse.map((p) => {
+          const v = pulseViewOf(p);
+          return (
+            <li key={p.metric} className="min-w-0">
+              <button
+                type="button"
+                data-pulse={p.metric}
+                disabled={busy}
+                aria-label={t("today::{tile}。点了在对话里拆开看", { tile: v.delta ? t("today::{label} {value}，{delta}", { label: v.label, value: v.value, delta: v.delta }) : t("today::{label} {value}", { label: v.label, value: v.value }) })}
+                title={v.prompt}
+                onClick={() => onAsk(v.prompt)}
+                className="group/pulse relative flex w-full min-w-0 flex-col items-start gap-0.5 rounded-lg border border-border-soft bg-surface px-3 py-2 text-left outline-none transition-colors duration-fast ease-standard hover:border-border-strong hover:bg-hover focus-visible:shadow-focus disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {/* 能点：右上角一个「追问」的箭头，悬停 / 聚焦时更明显 */}
+                <MessageSquareText data-pulse-ask aria-hidden className="absolute top-2 right-2 size-3.5 text-ink-4 transition-colors duration-fast group-hover/pulse:text-accent-ink group-focus-visible/pulse:text-accent-ink" />
+                <span className="w-full truncate pr-5 text-caption text-ink-3">{v.label}</span>
+                <span className="w-full truncate text-body font-medium text-ink tabular-nums">{v.value}</span>
+                {v.delta && <span className={cn("w-full truncate text-micro tabular-nums", PULSE_TONE[v.tone])}>{v.delta}</span>}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      {why && (
+        <p id="today-pulse-why" className="m-0 px-1 text-caption text-ink-2">
+          {t("today::每天早上看一遍 Kumi 回答用的口径里的关键指标：目标里的优先，再按 ROAS、花费、销售额、订单。「比平时」是和前 7 天的均值比；点哪个数，就在对话里拆开看。")}
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -259,6 +343,7 @@ export function GapsNote({ gaps, partial }: { gaps: TodayGap[]; partial: boolean
 
 export function TodayRow({ item, busy, onAct, onDismiss, onMute }: { item: TodayItem; busy: boolean; onAct: (a: TodayActionView) => void; onDismiss: () => void; onMute: () => void }) {
   const v = todayViewOf(item);
+  const [why, setWhy] = useState(false);
   const Icon = iconOf(item);
   const id = `today-${item.key.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 80)}`;
   return (
@@ -267,14 +352,27 @@ export function TodayRow({ item, busy, onAct, onDismiss, onMute }: { item: Today
         <span className={cn("mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-md", TONE[item.tone])} aria-hidden>
           <Icon className="size-4" />
         </span>
-        <div className="flex min-w-0 flex-1 flex-col gap-2 @min-[34rem]/today:flex-row @min-[34rem]/today:items-center">
+        {/* 有名单可以展开时按钮对齐第一行，展开名单时不跳位（设计复核 I5） */}
+        <div className={cn("flex min-w-0 flex-1 flex-col gap-2 @min-[34rem]/today:flex-row", v.list?.length ? "@min-[34rem]/today:items-start" : "@min-[34rem]/today:items-center")}>
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <p id={`${id}-title`} className="m-0 line-clamp-2 text-ui font-medium text-ink" title={v.title}>
+            <p id={`${id}-title`} className="m-0 line-clamp-3 text-ui font-medium text-ink" title={v.title}>
               {v.title}
             </p>
-            <p id={`${id}-detail`} className="m-0 line-clamp-2 text-caption text-ink-3 @min-[34rem]/today:line-clamp-1" title={v.detail}>
-              {v.detail}
+            <p id={`${id}-detail`} className="m-0 text-caption text-ink-3">
+              {/* 出处最多三行：关键数字放在前半句，窄屏、英日文也看得到（P 流设计复核 C1） */}
+              <span className="line-clamp-3" title={v.detail}>
+                {v.detail}
+              </span>
+              {/* 为什么提醒这一条（h 流 2.2）：展开一句说明，键盘可达 */}
+              <button type="button" data-today-why aria-expanded={why} aria-controls={`${id}-why`} onClick={() => setWhy((x) => !x)} className="relative hit-area rounded-xs text-accent-ink outline-none hover:underline focus-visible:shadow-focus">
+                {why ? t("today::收起说明") : t("today::为什么提醒")}
+              </button>
             </p>
+            {why && (
+              <p id={`${id}-why`} className="m-0 text-caption text-ink-2">
+                {v.why}
+              </p>
+            )}
             {/* 规则命中的对象：标题只写几个，名字收在这里（展开看，键盘可达） */}
             {v.list && v.list.length > 0 && (
               <details data-today-list className="group/list text-caption text-ink-3">

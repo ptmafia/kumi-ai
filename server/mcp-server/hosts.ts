@@ -22,6 +22,11 @@ export function isVerifiedHost(name: string | undefined | null): boolean {
   return [...VERIFIED_HOSTS.map(norm), ...extra].includes(n);
 }
 
+/** 是不是 ChatGPT（确认卡资源的 _meta.ui.domain 只给它，设计 2026-10-25-m G7） */
+export function isChatGptHost(name: string | undefined | null): boolean {
+  return !!name && ["chatgpt", "openai-mcp"].includes(norm(name));
+}
+
 /** MCP Apps 扩展的 id 与界面资源的 MIME */
 export const UI_EXTENSION = "io.modelcontextprotocol/ui";
 export const UI_MIME = "text/html;profile=mcp-app";

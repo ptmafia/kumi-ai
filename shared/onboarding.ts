@@ -13,7 +13,7 @@
 import { msg } from "./i18n/index.ts";
 import type { StandardPlatform } from "./ontology/standard-actions.ts";
 import type { UiConfig } from "./ui-config.ts";
-import type { BirthRecord } from "./hatch.ts";
+import type { BirthRecord, HatchPlan, HatchVia } from "./hatch.ts";
 
 export const ONBOARDING_NOTE_TYPE = "kumi.onboarding";
 
@@ -53,10 +53,10 @@ export const WORK_ROLE_MEMORY: Record<WorkRole, string> = {
 export const rolesFor = (track: OnboardingTrack): WorkRole[] => (track === "owner" ? [...WORK_ROLES] : ["ads", "ecommerce", "content"]);
 
 /** 「今天」按角色优先的板块（shared/today.ts pickToday 的 prefer） */
-export const ROLE_TODAY_KINDS: Record<WorkRole, readonly ("connection" | "stock" | "rule" | "pending" | "goal" | "anomaly")[]> = {
-  ads: ["anomaly", "rule"],
+export const ROLE_TODAY_KINDS: Record<WorkRole, readonly ("connection" | "stock" | "site" | "rule" | "pending" | "goal" | "anomaly")[]> = {
+  ads: ["site", "anomaly", "rule"],
   ecommerce: ["stock", "anomaly"],
-  content: ["anomaly"],
+  content: ["site", "anomaly"],
   lead: ["goal", "pending"],
 };
 
@@ -95,7 +95,8 @@ export type OnboardingAwait =
   | { kind: "today"; text: string; at: number; check: string }
   | { kind: "try"; text: string; at: number }
   | { kind: "upload"; at: number }
-  | { kind: "connect"; at: number; platform: StandardPlatform; integrationId?: string };
+  /** platform：在接的标准平台；source：不在标准平台里、在对话里接的来源名（孵化声明的「小红书」） */
+  | { kind: "connect"; at: number; platform?: StandardPlatform; source?: string; integrationId?: string };
 
 export type OnboardingState = {
   track: OnboardingTrack;
@@ -116,7 +117,7 @@ export type OnboardingState = {
 };
 
 /** 孵化的时间点（毫秒）：startedAt 进上手的时刻（真正的 0）；confirmedAt 确认界面；其余是各格长出的时刻；birthAt 写了诞生记录 */
-export type HatchState = { startedAt: number; confirmedAt?: number; /** 确认时起的名字（确认过的卡片显示它） */ name?: string; /** 第一个答案算的指标（按界面语言的名字） */ answerMetrics?: string[]; connectedAt?: number; answeredAt?: number; ruleAt?: number; hatchedAt?: number; birthAt?: number; integrationId?: string };
+export type HatchState = { startedAt: number; /** 孵化方案（角色模板 / 一句话声明 / 通用；shared/hatch.ts HatchPlan）：孵化步骤与确认卡按它画、确认时按它写 */ plan?: HatchPlan; confirmedAt?: number; /** 确认时起的名字（确认过的卡片显示它） */ name?: string; /** 第一个答案算的指标（按界面语言的名字） */ answerMetrics?: string[]; connectedAt?: number; answeredAt?: number; ruleAt?: number; hatchedAt?: number; birthAt?: number; integrationId?: string };
 
 export function initialState(track: OnboardingTrack): OnboardingState {
   return { track, current: TRACK_STEPS[track][0], done: [], skipped: [], role: null, await: null, rev: 0 };
@@ -178,8 +179,10 @@ export type OnboardingNoteDetails = {
   questions?: string[];
   /** today：能建规则时的规则一句话与默认检查时间（HH:mm） */
   rule?: { sentence: string; time: string } | null;
-  /** hatch：按角色长出的界面（确认卡）；name 默认是工作空间名 */
-  hatch?: { role: WorkRole; name: string; platform: StandardPlatform; config: UiConfig };
+  /** hatch：长出的界面（确认卡）；name 默认是工作空间名；platform / source 是首选数据来源（都没有 = 让人选）；summary 是一句话声明的概括 */
+  hatch?: { role: WorkRole | null; name: string; platform: StandardPlatform | null; source?: string; summary?: string; via?: HatchVia; config: UiConfig };
+  /** connect：孵化声明里不在内置平台的来源（多一块「在对话里接上 X」） */
+  source?: string;
   /** tune：成员的个人微调（现有界面对比卡） */
   tune?: { before: UiConfig; after: UiConfig; labels: Record<string, string> };
   /** birth：诞生记录 */
@@ -195,6 +198,8 @@ export type OnboardingView = { sessionId: string | null; state: OnboardingState 
 /** POST /api/onboarding/act 的选择 */
 export type OnboardingAct =
   | { step: "role"; choice: "pick"; role: WorkRole }
+  /** 角色页用一句话说你做什么（1–500 字）：模型声明孵化内容；不是在说自己做什么时 send 原话 */
+  | { step: "role"; choice: "describe"; text: string }
   /** 确认卡：名字 + 怎么接着（platform 就用这个、接上首选平台 / choose 换个平台 / sample 先用示例数据 / later 以后再接 / edit 改一改） */
   | { step: "hatch"; choice: "accept"; name: string; then: HatchThen }
   | { step: "tune"; choice: "accept" }
@@ -204,13 +209,15 @@ export type OnboardingAct =
   | { step: "connect"; choice: "upload" }
   | { step: "connect"; choice: "sample" }
   | { step: "connect"; choice: "resume" }
+  /** 在对话里接孵化声明里的来源 */
+  | { step: "connect"; choice: "source" }
   | { step: "answer"; choice: "pick"; key: string; value: string; label?: string }
   | { step: "answer"; choice: "retry" }
   | { step: "today"; choice: "accept"; time: string }
   | { step: "try"; choice: "ask"; text: string }
   | { step: "invite"; choice: "done" };
 
-export const HATCH_THEN = ["platform", "choose", "sample", "later", "edit"] as const;
+export const HATCH_THEN = ["platform", "choose", "sample", "later", "edit", "upload"] as const;
 export type HatchThen = (typeof HATCH_THEN)[number];
 
 /** act 的结果：send = 界面接着把这句话当普通消息发出去（建规则、试一个问题、接没有内置模板的平台）；connect = 打开填凭据的抽屉 */

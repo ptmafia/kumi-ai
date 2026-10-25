@@ -7,7 +7,7 @@ assets: [ontology]
 capabilities: [O08]
 philosophy: [shared-understanding, traceable-numbers, you-decide]
 roles: [owner, editor]
-verified: 2026-10-25@fff2ba85
+verified: 2026-10-25@t-trust
 ---
 
 A metric definition is the team's agreement on "how a metric is calculated": which data to use, what to exclude, which time zone splits the days, and which currency to use. For example, the running-shoe team settles "Net sales = total product amount of valid orders, excluding shipping and tax, and excluding test and cancelled orders." From then on, whoever asks "What were net sales last month?", Kumi fetches from Shopify according to this definition and calculates it on the server, and the bottom of the card says "Net sales · First-party · Live · Shopify only." When you're done, you have a metric with a name, a one-line definition and a version number, and the whole team, every automated rule and every app calculates it this way.
@@ -85,7 +85,7 @@ Once you choose, Kumi shows an **ontology change confirmation card** with the me
 
 ## How default definitions are confirmed
 
-Right after a platform is connected, Kumi sets up definitions by the platform's standard usage (for example, ROAS is platform-reported and dates are split by the creator's time zone), and card sources say "Default definition." Once someone who can publish the shared ontology clicks **Confirm** on Home, sources no longer say "Default definition." Confirming only approves the definitions without changing them; to change them, have Kumi change them first and then publish. See [Platform packages and default definitions](/en/ontology/data-packs/).
+Right after a platform is connected, Kumi sets up definitions by the platform's standard usage (for example, ROAS is platform-reported and dates are split by the creator's time zone), and the metric name in card source lines is marked "Default definition." Once someone who can publish the shared ontology clicks **Confirm** on Home, or **Certify as team definition** in a card's "How it's calculated," the pill changes to "Certified." Confirming only approves the definitions without changing them; to change them, have Kumi change them first and then publish. See [Platform packages and default definitions](/en/ontology/data-packs/).
 
 ## Common situations and limits
 

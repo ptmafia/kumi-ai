@@ -3,6 +3,15 @@
 // 不写进 React 的展示数据、DOM、localStorage，也不出现在发给模型的上下文里。
 import type { PreviewView } from "../../../shared/cards/types";
 import type { PendingApproval } from "@/features/conversation/types";
+import { t } from "@/lib/i18n";
+
+/** 宿主自报的名字 → 给人看的名字（理由写「会一并告诉 X」；设计复核 I9） */
+export function hostDisplayName(name: string | undefined | null): string {
+  const n = String(name ?? "").trim().toLowerCase();
+  if (n === "chatgpt" || n === "openai-mcp") return "ChatGPT";
+  if (n.startsWith("claude")) return "Claude";
+  return name && name.trim() ? name.trim() : t("对话里的 AI");
+}
 
 export type Risk = "low" | "medium" | "high";
 export type CardStatus = "awaiting_confirmation" | "approved" | "rejected" | "expired" | "executed" | "failed";
@@ -134,4 +143,17 @@ export function decideOutcome(r: ToolResultLike): { status: CardStatus | null; m
   const st = str(sc.status) as CardStatus | null;
   const outcome = obj(obj(sc.data)?.outcome);
   return { status: st, message: str(outcome?.message), error: null };
+}
+
+/** 决定后告诉模型的话：状态、结果一句话、用户写的理由（不含凭据） */
+export function modelContextText(view: Pick<ConfirmCardView, "name">, status: string, outcome: string | null, reason?: string): string {
+  const what =
+    status === "executed" || status === "approved"
+      ? t("用户在确认卡上允许了「{name}」。", { name: view.name })
+      : status === "rejected"
+        ? t("用户在确认卡上拒绝了「{name}」，没有执行。", { name: view.name })
+        : status === "failed"
+          ? t("用户允许了「{name}」，但执行失败了（没有重试）。", { name: view.name })
+          : t("「{name}」的确认状态：{status}。", { name: view.name, status });
+  return [what, outcome ? t("结果：{text}", { text: outcome }) : "", reason ? t("理由：{reason}", { reason }) : ""].filter(Boolean).join("\n");
 }

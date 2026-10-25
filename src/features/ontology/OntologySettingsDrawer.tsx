@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { joinList, t } from "@/lib/i18n";
 import { patchOntology } from "./api";
 import { Code, SectionHead } from "./parts";
-import { settingFields, settingHelp, settingTypes, type SettingField } from "./settingsModel";
+import { companionsOf, settingFields, settingHelp, settingTypes, type SettingField } from "./settingsModel";
 import { SettingPicker } from "./SettingPicker";
 import { PICKABLE_SETTINGS } from "./templateModel";
 import type { OntologyDetail } from "./types";
@@ -116,7 +116,10 @@ export function SettingsForm({
                     disabled={!canEdit}
                     spellCheck={false}
                     autoComplete="off"
-                    onChange={(e) => onValue(f.key, e.target.value)}
+                    onChange={(e) => {
+                      onValue(f.key, e.target.value);
+                      for (const c of companionsOf(f.key)) if (values[c]) onValue(c, "");
+                    }}
                   />
                   {/* 能从连接的账号里选的（Meta 广告账户、Google Ads 客户账号）：点选，不用手填 ID（计划 M2-8） */}
                   {canEdit && PICKABLE_SETTINGS.includes(f.key) && (
@@ -128,6 +131,8 @@ export function SettingsForm({
                       onPick={(v, also) => {
                         onValue(f.key, v);
                         for (const [k, x] of Object.entries(also)) onValue(k, x);
+                        // 跟着这一项带上的值（站点域名）这次没有：清掉旧的，免得口径说明写成上一个站点（代码复核 m7）
+                        for (const c of companionsOf(f.key)) if (!(c in also) && values[c]) onValue(c, "");
                       }}
                     />
                   )}

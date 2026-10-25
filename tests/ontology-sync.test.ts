@@ -191,3 +191,18 @@ test("容量到上限：暂停，已同步的保留；停止并删除", async ()
   assert.equal((await sync.listSyncs(ctx)).some((x) => x.type === "order"), false);
   await assert.rejects(sync.pauseSync(member, "customer"), (e: any) => e.status === 403);
 });
+
+test("连接是好的但缺权限（setup_required）：出错写明缺什么、下一步去补，任务留着补好后自己接着同步", async () => {
+  await sync.startSync(ctx, { types: ["order"], since: addDays(today, -3) });
+  fake.fail.shopify = { status: 403 };
+  const r = await sync.runSyncSlice(ws, "order");
+  const v = (await sync.listSyncs(ctx)).find((x) => x.type === "order")!;
+  assert.equal(v.status, "error");
+  assert.equal(v.error?.code, "setup_required", JSON.stringify(v.error));
+  assert.equal(v.error?.next?.kind, "connect");
+  assert.ok(r.nextRunAt !== null, "任务留着");
+  fake.reset();
+  await sync.runSyncUntilIdle(ws, "order", r.nextRunAt! + 1);
+  assert.equal((await sync.listSyncs(ctx)).find((x) => x.type === "order")!.status, "ready");
+  await sync.stopSync(ctx, "order");
+});

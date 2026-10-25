@@ -200,5 +200,10 @@ const dict: Record<string, string> = {
   "把「{object}」的日预算调到 1.5 万": "Set the daily budget of \"{object}\" to 15,000",
   "把已经暂停的「{object}」再暂停一次": "Pause \"{object}\" again (it's already paused)",
   "template-status::接入不完整": "Setup incomplete",
+  "上周各广告活动带来的访问，跳出率多少？": "Last week, what was the bounce rate of visits from each ad campaign?",
+  "和广告落地页同一个域名（{domain}），已帮你选好": "Same domain as your ad landing pages ({domain}), so it's selected for you",
+  "和广告落地页同一个域名（{domain}）": "Same domain as your ad landing pages ({domain})",
+  "广告落地页在 {domain}，和这个站点不是同一个域名": "Your ad landing pages are on {domain}, a different domain from this site",
+  "换成「{name}」": "Switch to “{name}”",
 };
 export default dict;

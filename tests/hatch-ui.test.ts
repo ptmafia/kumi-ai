@@ -65,7 +65,7 @@ test("侧栏顶部：名字 + 四段进度 + 文字；读屏写清每格", () =>
 test("首页：空白的 0 是一块空白画布（一句话 + 回到对话）；孵化中按「今天」的板块顺序画格子，刚长出来的有角标", () => {
   const empty = renderToStaticMarkup(h(HatchBoard, { view: view({ phase: "empty", lit: 0, cells: cells(), current: "role" }) as any, sections: ["pending", "connection"], pending: 0, fresh: [], promoted: [] }));
   assert.match(empty, /data-hatch-canvas/);
-  assert.match(empty, /你的 Kumi 还是空的。在「开始使用 Kumi」里告诉我你负责什么，我们一起把它做出来。/);
+  assert.match(empty, /你的 Kumi 还是空的。在「开始使用 Kumi」里选一个你负责的事，或用一句话说你做什么，我们一起把它做出来。/);
   assert.match(empty, /回到对话/);
   const board = renderToStaticMarkup(
     h(HatchBoard, { view: view({ cells: cells({ ui: true, connected: true, ontology: true }), lit: 3, platforms: ["Meta"] }) as any, sections: ["pending", "anomaly", "rule", "connection"], pending: 0, fresh: ["connection"], promoted: ["nav:automations", "nav:connections"] }),

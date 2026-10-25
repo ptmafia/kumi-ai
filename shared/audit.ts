@@ -46,6 +46,7 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   "integration.credentials.set": msg("audit::设置系统集成凭据"),
   "integration.credentials.headers": msg("audit::设置系统集成的额外请求头"),
   "integration.oauth_app": msg("audit::登记系统集成的 OAuth 应用"),
+  "integration.shop": msg("audit::更换 Shopify 集成的店铺地址"),
   "integration.publish": msg("audit::发布系统集成"),
   "integration.unpublish": msg("audit::把系统集成改回草稿"),
   // 复制到另一个工作空间（server/integrations/copy.ts）：两边各一条，只有 id、名称、带了哪几类凭据
@@ -137,6 +138,7 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   "ontology.auto_apply": msg("audit::自动应用本体变更"),
   "ontology.default": msg("audit::按数据包的默认口径生成本体"),
   "ontology.basis.confirm": msg("audit::确认默认口径"),
+  "ontology.basis.unconfirm": msg("audit::撤回默认口径的认证"),
   "ontology.drift_check": msg("audit::检查本体来源的变化"),
   "ontology.grouping.apply": msg("audit::按分组规则关联"),
   "ontology.changes.save": msg("audit::保存本体变更"),

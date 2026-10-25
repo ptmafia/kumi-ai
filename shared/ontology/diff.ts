@@ -82,8 +82,8 @@ const propValue = (p: PropertyDef) => omit(p, ["slot"]);
 const propShell = (p: PropertyDef) => omit(p, ["slot", "synonyms", "description"]);
 const typeValue = (t: ObjectTypeDef): ObjectTypeDef => ({ ...omit(t, ["uniqueSlots"]), properties: t.properties.map(propValue) });
 const typeShell = (t: ObjectTypeDef) => omit(t, ["properties", "sources", "synonyms", "description", "uniqueSlots", "owner"]);
-const metricValue = (m: MetricDef | MetricReuse) => (isMetricReuse(m) ? m : omit(m, ["version", "availability"]));
-const metricShell = (m: MetricDef | MetricReuse) => (isMetricReuse(m) ? m : omit(m, ["version", "availability", "synonyms"]));
+const metricValue = (m: MetricDef | MetricReuse) => (isMetricReuse(m) ? m : omit(m, ["version", "availability", "certified"]));
+const metricShell = (m: MetricDef | MetricReuse) => (isMetricReuse(m) ? m : omit(m, ["version", "availability", "certified", "synonyms"]));
 const identityKey = (r: Record<string, unknown>, i: number) => (typeof r.name === "string" && r.name ? r.name : `#${i}`);
 const syn = (x: { synonyms?: string[] } | undefined) => x?.synonyms ?? [];
 const desc = (x: { description?: string } | undefined) => x?.description ?? "";
@@ -304,6 +304,7 @@ export function applyChanges(def: OntologyDef, cs: ChangeOp[]): OntologyDef {
           if (c.op === "update" && old.synonyms) next.synonyms = old.synonyms;
           if (old.version !== undefined) next.version = old.version;
           if (old.availability) next.availability = old.availability;
+          if (old.certified) next.certified = old.certified;
         }
         upsert(d.metrics, metricKey, c.name, next);
         break;

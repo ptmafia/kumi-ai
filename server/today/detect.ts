@@ -10,7 +10,8 @@
  *     - anomaly    Kumi 回答用的本体里的关键指标（目标里的指标优先，再按固定顺序取 ROAS、花费、销售额、订单）：
  *                  昨天 vs 前 7 天均值，|变化| ≥ 15% 且 |z| ≥ 2（样本标准差）；前 7 天至少 5 天有值、均值不为 0；
  *     - goal       「目标与 KPI」里今天生效的目标：落后（时间过了 20% 以后）、超出、按节奏会超出、已达成；
- *     - stock      今天生效的「主推」类记录对上的商品：缺货 / 有款式缺货 / 低于低库存阈值。
+ *     - stock      今天生效的「主推」类记录对上的商品：缺货 / 有款式缺货 / 低于低库存阈值；
+ *     - site       广告落地页（./site.ts）：广告还在花、活动带来的访问跳出率飙升，或点了广告却没到网站（广告平台与 Ptengine 都接了才有）。
  * 一个检测出错不影响别的，结果里 partial = true（「有的数据这次没取到」）。
  */
 import { In, IsNull, MoreThan, MoreThanOrEqual } from "typeorm";
@@ -22,7 +23,7 @@ import { listAssets } from "../assets/repo";
 import { addDays } from "../../shared/ontology/time.ts";
 import { dateInZone } from "../../shared/ontology/expr.ts";
 import { isContextType } from "../../shared/ontology/context.ts";
-import { mergeTodayGaps, todayGapOf, type TodayData, type TodayFormat, type TodayGap, type TodayKind } from "../../shared/today.ts";
+import { mergeTodayGaps, todayGapOf, TODAY_PULSE_MAX, type TodayData, type TodayFormat, type TodayGap, type TodayKind, type TodayPulse } from "../../shared/today.ts";
 import { sourcePlatform } from "../../shared/ontology/standard-actions.ts";
 import { platformLabel } from "../../shared/ontology/labels.ts";
 import { RULE_NOTIFY_LIST_MAX } from "../../shared/ontology/rules.ts";
@@ -51,7 +52,7 @@ export const HEADLINE_METRICS = ["platform_roas", "roas", "spend", "order_total"
 /** 指标高了好还是低了好（不认识的不判断，句子不写好坏） */
 const BETTER: Record<string, "up" | "down"> = { platform_roas: "up", roas: "up", net_sales: "up", order_total: "up", orders: "up", aov: "up", new_customers: "up", platform_conversions: "up", platform_conversion_value: "up", platform_cpa: "down", cpc: "down" };
 
-export type Detected = { items: TodayData[]; partial: boolean; errors: string[]; /** 没取到的：哪一类、哪个平台、为什么（fix/today-partial） */ gaps: TodayGap[] };
+export type Detected = { items: TodayData[]; partial: boolean; errors: string[]; /** 没取到的：哪一类、哪个平台、为什么（fix/today-partial） */ gaps: TodayGap[]; /** 昨天的数（h 流 2.1；与异常检测同一次计算） */ pulse?: TodayPulse[] };
 
 /** 检测过程中记下的问题：errors 只进日志，gaps 给界面写「哪一类、哪个平台没取到」 */
 type Sink = { errors: string[]; gaps: TodayGap[] };
@@ -258,6 +259,19 @@ export function anomalyOf(base: (number | null)[], y: number | null): { mean: nu
   return { mean, change, z, days: xs.length };
 }
 
+/**
+ * 昨天的数的一格（纯函数）：昨天没有值 → null；前 7 天至少 5 天有值、均值不为 0 时给均值与变化，否则只写昨天的值（mean / change 为 null）。
+ * 不看阈值（这不是异常，是每天都有的一行）。
+ */
+export function pulseStat(base: (number | null)[], y: number | null): { mean: number | null; change: number | null } | null {
+  if (y === null || !Number.isFinite(y)) return null;
+  const xs = base.filter((x): x is number => typeof x === "number" && Number.isFinite(x));
+  if (xs.length < ANOMALY_MIN_BASE_DAYS) return { mean: null, change: null };
+  const { mean } = meanSd(xs);
+  if (!mean) return { mean: null, change: null };
+  return { mean, change: (y - mean) / Math.abs(mean) };
+}
+
 type GoalRow = { metricName: string | null; direction: "at_least" | "at_most" };
 
 async function detectGoals(ctx: Context, rt: OntologyRuntime, today: string, o: { signal?: AbortSignal; now: number }, out: TodayData[], sink: Sink): Promise<GoalRow[]> {
@@ -310,7 +324,7 @@ async function detectGoals(ctx: Context, rt: OntologyRuntime, today: string, o: 
   return found;
 }
 
-async function detectAnomalies(ctx: Context, rt: OntologyRuntime, yesterday: string, goals: GoalRow[], o: { signal?: AbortSignal; now: number }, out: TodayData[], sink: Sink): Promise<void> {
+async function detectAnomalies(ctx: Context, rt: OntologyRuntime, yesterday: string, goals: GoalRow[], o: { signal?: AbortSignal; now: number }, out: TodayData[], sink: Sink, pulse: TodayPulse[] = []): Promise<void> {
   const { computeMetric, rankOptions } = await import("../ontology/metrics.ts");
   const daily = (name: string) => {
     const m = rt.metrics.get(name);
@@ -349,9 +363,14 @@ async function detectAnomalies(ctx: Context, rt: OntologyRuntime, yesterday: str
       // 可加总的指标某天没有记录就是 0（那天没花钱）；比率没有就是没有值
       const val = (d: string) => (byDay.has(d) ? byDay.get(d)! : additive && res.rows.length ? 0 : null);
       const base = Array.from({ length: ANOMALY_BASE_DAYS }, (_, i) => val(addDays(from, i)));
+      const m = rt.metrics.get(p.name)!;
+      const ps = pulseStat(base, val(yesterday));
+      if (ps && pulse.length < TODAY_PULSE_MAX) {
+        const currency = res.currency || res.total.currency;
+        pulse.push({ metric: p.name, title: m.def.title || m.name, ontologyId: m.ontologyId, day: yesterday, value: round(val(yesterday)!), mean: ps.mean === null ? null : round(ps.mean), change: ps.change === null ? null : round(ps.change), format: formatOf(m.def.format), ...(currency ? { currency } : {}), better: p.better, platforms: [...(res.provenance?.platforms ?? [])] });
+      }
       const a = anomalyOf(base, val(yesterday));
       if (!a) continue;
-      const m = rt.metrics.get(p.name)!;
       const value = val(yesterday)!;
       out.push({
         kind: "anomaly",
@@ -432,6 +451,7 @@ export async function detectData(ctx: Context, now: number, o: { signal?: AbortS
   const yesterday = addDays(today, -1);
   // 一个运行时里装着 Kumi 用的全部本体（公共本体 + 场景）：每种检测跑一次，各条记下属于哪个本体
   // 一类整个出错（或这个人的检测时限到了还没轮到）：整类没取到
+  const pulse: TodayPulse[] = [];
   const run = async (name: TodayKind, fn: () => Promise<unknown>) => {
     if (o.signal?.aborted) return note(sink, name, new Error("今天的检测超时"), { whole: true });
     try {
@@ -442,8 +462,13 @@ export async function detectData(ctx: Context, now: number, o: { signal?: AbortS
   };
   let goals: GoalRow[] = [];
   await run("goal", async () => (goals = await detectGoals(ctx, rt, today, { signal: o.signal, now }, items, sink)));
-  await run("anomaly", () => detectAnomalies(ctx, rt, yesterday, goals, { signal: o.signal, now }, items, sink));
+  await run("anomaly", () => detectAnomalies(ctx, rt, yesterday, goals, { signal: o.signal, now }, items, sink, pulse));
   await run("stock", () => detectStock(ctx, rt, { signal: o.signal, now }, items, sink));
+  // 广告落地页（广告 × Ptengine，./site.ts）：没接其中一边时直接跳过
+  await run("site", async () => {
+    const { detectSite } = await import("./site.ts");
+    await detectSite(ctx, rt, yesterday, { signal: o.signal, now }, items, (e, x) => note(sink, "site", e, x));
+  });
   const gaps = mergeTodayGaps(sink.gaps);
-  return { items, partial: gaps.length > 0 || !!o.signal?.aborted, errors, gaps, ontologies: ids.length };
+  return { items, partial: gaps.length > 0 || !!o.signal?.aborted, errors, gaps, ontologies: ids.length, pulse };
 }

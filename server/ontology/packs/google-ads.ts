@@ -35,6 +35,8 @@ export const googleAdsPack: PlatformPack = {
       help: msg("Google Ads 客户账号编号，10 位数字、不带「-」。可以从连接的账号能访问的客户账号里选。"),
       required: true,
       from: { action: "list_accessible_customers", items: "/resourceNames", value: { path: "", regex: "(\\d+)$" }, label: { path: "", regex: "(\\d+)$" } },
+      // 列表里没有（经理账号代管的客户账号不在「能直接访问」的列表里）：直接填，带不带「-」都行（C 成熟连接）
+      manual: { pattern: "^[0-9]{10}$", example: "1234567890", normalize: "digits", help: msg("Google Ads 右上角账户名下面的 10 位客户编号（123-456-7890 这样写也行）。经理账号代管时，还要在集成的「额外请求头」里填 login-customer-id。") },
     },
   ],
   fragment(o) {

@@ -305,6 +305,11 @@ export type MetricDef = {
   version?: number;
   /** 发布时由服务端算 */
   availability?: { live: boolean; reason?: string };
+  /**
+   * 认证（T 可信与可控）：谁、何时把这个口径定为团队口径。发布时由服务端维护（version.ts certifyMetrics）：
+   * 人发布（publish / rollback）时口径新增或变了的记发布人；没变的沿用；默认本体、自动应用不记。草稿里写的不信
+   */
+  certified?: { by: string; at: number };
 };
 /** 场景复用公共指标 */
 export type MetricReuse = { reuse: string };

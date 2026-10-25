@@ -196,6 +196,22 @@ export async function writeMemory(
 }
 
 /**
+ * 自己存一条（T 可信与可控：对话里纠正后「存成我的记忆」）：只给本人；记忆开关关着 409；内容过规则（被拒 400）；
+ * 来源是这个会话（会话要是自己能看到的，否则不记来源）。返回 id 与是新建还是更新了相似的那条（更新的不给撤回）。
+ */
+export async function addOwnMemory(ctx: Context, content: string, sessionId: string | null, at: number): Promise<{ id: string; action: "created" | "updated" }> {
+  requireInteractive(ctx);
+  const o = { workspaceId: ctx.workspaceId, userId: ctx.userId };
+  if (!String(content ?? "").trim()) fail(400, "记忆内容不能为空");
+  if (!(await memoryActive(o)).memory) fail(409, "你的个人记忆关着：先在个性化里打开");
+  const own = sessionId ? await repo(Sessions).findOne({ where: { id: sessionId, workspaceId: ctx.workspaceId, createdBy: ctx.userId }, select: { id: true } }) : null;
+  const r = await writeMemory(o, { content, category: "preference", sourceSessionId: own ? sessionId : null, origin: "user", confidence: 100 }, at);
+  if (!r.ok && r.reason === "too_long") fail(400, "这条太长了，记忆每条最多 {n} 字", { n: MEMORY_CONTENT_MAX }, { code: r.reason });
+  if (!r.ok) fail(400, "这条不适合记成记忆（比如含密钥、个人信息或只用一次的数字）", undefined, { code: r.reason });
+  return { id: (r as { id: string }).id, action: (r as { action: "created" | "updated" }).action };
+}
+
+/**
  * 在当前事务里按 (workspaceId, userId) 串行化个人记忆的写入：pg 用事务级 advisory lock（提交 / 回滚时自动释放）；
  * sqlite 的事务本就持进程内锁、整段串行，不用再做什么。必须在 tx() / transaction() 里调用。
  */

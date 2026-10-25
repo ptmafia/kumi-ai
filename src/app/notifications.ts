@@ -8,7 +8,7 @@ const toolLabeler = () => (labeler ??= createLabeler([]));
 import { assetRoute } from "./assetRoute";
 import type { Route } from "./routes";
 import { ROLE_LABEL, type Role } from "./permissions";
-import { upgradeRequestText } from "@/features/billing/billingCopy";
+import { formatBillingDate, upgradeRequestText, usageSourceName } from "@/features/billing/billingCopy";
 import { noteText } from "@/features/automations/model";
 
 export type NotificationItem = {
@@ -19,7 +19,7 @@ export type NotificationItem = {
   assetAvailable: boolean;
   /** 点不开的原因：资产删了 / 你现在看不到了（撤销了分享、换了角色） */
   unavailable?: "deleted" | "no_access";
-  data: { name?: string; /** approval_pending：工具名（N9a-2，认得的工具按界面语言写名字） */ tool?: string; assetKind?: string; permission?: string; count?: number; viaLink?: boolean; role?: string; previous?: string; transfer?: boolean; topic?: string; settings?: string; workspace?: boolean; reason?: string; file?: string; rows?: number; v?: number; title?: string; ruleId?: string; outcome?: string; /** ontology_rule（P1 N5）：命中的对象（最多 20 个）与类型标题；ontology_rule_paused：暂停原因的句子 */ items?: { oid: string; title: string }[]; typeTitle?: string; sessionId?: string; note?: { message: string; params?: Record<string, string | number> }; /** ontology_rule（P1 N6）：这次除了通知还做了什么（只有创建者的那条有） */ response?: { prepared?: number; done?: number; review?: number; analysis?: boolean; action?: string; expired?: boolean }; /** billing 通知的事件（server/assets/notifications.ts 的 BillingNotificationEvent） */ event?: string; /** billing 的 invoice_overdue（B5）：付款通知书 14 天未到账、已回到原来的套餐 */ /** billing 的 trial_ending（B10）：试用还剩几天 */ days?: number; /** billing 发给平台管理员的（B10：models_paused、reconcile_mismatch）：哪个工作空间 */ admin?: boolean; wsName?: string; workspaceId?: string; /** automation（按时间的自动化）：这次的结果 done / failed / skipped、摘要、存到资产库的报告 */ status?: string; summary?: string; reportId?: string; /** integration_copied：带走了工作空间凭据；provider_copied：带走了 API Key */ credentials?: boolean; /** automation_takeover：工作空间所有者删除了（不是接管） */ deleted?: boolean; /** run_as_changed：怎么换的（edit 改了要做的事 / run 确认后立刻运行 / takeover 接管） */ via?: string; /** ontology_sync：回填完后已在原对话（sessionId）里接着回答 */ continued?: boolean };
+  data: { name?: string; /** approval_pending：工具名（N9a-2，认得的工具按界面语言写名字） */ tool?: string; assetKind?: string; permission?: string; count?: number; viaLink?: boolean; role?: string; previous?: string; transfer?: boolean; topic?: string; settings?: string; workspace?: boolean; reason?: string; file?: string; rows?: number; v?: number; title?: string; ruleId?: string; outcome?: string; /** ontology_rule（P1 N5）：命中的对象（最多 20 个）与类型标题；ontology_rule_paused：暂停原因的句子 */ items?: { oid: string; title: string }[]; typeTitle?: string; sessionId?: string; note?: { message: string; params?: Record<string, string | number> }; /** ontology_rule（P1 N6）：这次除了通知还做了什么（只有创建者的那条有） */ response?: { prepared?: number; done?: number; review?: number; analysis?: boolean; action?: string; expired?: boolean }; /** billing 通知的事件（server/assets/notifications.ts 的 BillingNotificationEvent） */ event?: string; /** billing 的 invoice_overdue（B5）：付款通知书 14 天未到账、已回到原来的套餐 */ /** billing 的 trial_ending（B10）：试用还剩几天 */ days?: number; /** billing 发给平台管理员的（B10：models_paused、reconcile_mismatch）：哪个工作空间 */ admin?: boolean; wsName?: string; workspaceId?: string; /** automation（按时间的自动化）：这次的结果 done / failed / skipped、摘要、存到资产库的报告 */ status?: string; summary?: string; reportId?: string; /** integration_copied：带走了工作空间凭据；provider_copied：带走了 API Key */ credentials?: boolean; /** automation_takeover：工作空间所有者删除了（不是接管） */ deleted?: boolean; /** run_as_changed：怎么换的（edit 改了要做的事 / run 确认后立刻运行 / takeover 接管） */ via?: string; /** billing 的 credits_forecast（B 定价透明）：预计用完时间、周期结束、用得最多的来源；to = "usage" 是发给编辑者的（点开去「用量」） */ runOutAt?: number; periodEnd?: number; source?: string; to?: string; /** ontology_sync：回填完后已在原对话（sessionId）里接着回答 */ continued?: boolean };
   createdAt: number;
   read: boolean;
 };
@@ -185,7 +185,15 @@ export function notificationText(n: Pick<NotificationItem, "kind" | "actorName" 
       // 积分（B3）：用到 80%、用完、透支也用完
       if (n.data.event === "credits_80") return t("本月积分已用了 80%");
       if (n.data.event === "credits_100") return t("本月积分已用完，新的问题暂时不能发送");
-      if (n.data.event === "credits_out") return t("积分已用完。为了让正在进行的回答写完，又先借用了一点积分，之后发放或购买的积分会先补上这部分；正在进行的会话会先写出总结，购买积分或升级后可以继续提问");
+      if (n.data.event === "credits_out") return t("积分和借用额度都已用完：正在进行的会话会先写出总结再停下。借用的部分不另收费；购买积分或升级后可以继续提问");
+      // B 定价透明：按现在的用法会在周期结束前用完（billingTick credits_forecast；所有者与编辑者）
+      if (n.data.event === "credits_forecast" && n.data.runOutAt && n.data.periodEnd) {
+        const vars = { date: formatBillingDate(n.data.runOutAt), end: formatBillingDate(n.data.periodEnd), source: usageSourceName(n.data.source ?? "") };
+        // 编辑者（data.to = usage）：说他能做什么——调用法；加积分找所有者
+        return n.data.to === "usage"
+          ? t("按现在的用法，本周期积分约 {date} 用完（周期到 {end}），用得最多的是「{source}」。可以调低自动规则或 Agent 的用量；要加积分请找所有者", vars)
+          : t("按现在的用法，本周期积分约 {date} 用完（周期到 {end}）。用得最多的是「{source}」", vars);
+      }
       // 订阅与支付（B5）：续费失败、下一期付款通知书、到期未付、已到账、降为免费版
       if (n.data.event === "payment_failed") return t("续费扣款没有成功，请更新付款方式");
       if (n.data.event === "renewal_due") return t("下一期的付款通知书已生成，请在到期前完成对公转账");
@@ -225,6 +233,8 @@ export function notificationTarget(n: Pick<NotificationItem, "kind" | "assetId" 
   if (n.kind === "handover") return { name: "assets" };
   // 发给平台管理员的（Kumi 模型被暂停、对账不一致）：去平台管理「订阅」并打开那个工作空间的抽屉
   if (n.kind === "billing" && n.data.admin && n.data.workspaceId) return { name: "subscriptions", ws: n.data.workspaceId };
+  // 预计用完的提醒发给编辑者时去「用量」（编辑者看不到「套餐与账单」）
+  if (n.kind === "billing" && n.data.to === "usage") return { name: "settings", tab: "usage" };
   if (n.kind === "billing") return { name: "settings", tab: "billing" };
   if (n.kind === "role") return n.data.role === "owner" ? { name: "settings", tab: "members" } : null;
   if (!n.assetId || !n.assetAvailable) return null;

@@ -3,8 +3,12 @@
 // 术语按计划 §D（shared/billing/terms.ts）；界面不出现毫积分、目录价、渠道、internal 这些实现词。
 import { locale, t } from "@/lib/i18n";
 import { BILLING_TERMS } from "../../../shared/billing/terms";
-import { PLAN_LABEL } from "../../../shared/billing/plans";
-import type { Currency, Entitlements, InvoiceStatus, Interval, PlanId, SubscriptionStatus, SubscriptionView } from "../../../shared/billing/types";
+import { PLAN_LABEL, planDef } from "../../../shared/billing/plans";
+import type { BalanceView, CreditForecast, Currency, Entitlements, InvoiceStatus, Interval, PlanId, SubscriptionStatus, SubscriptionView } from "../../../shared/billing/types";
+import { FORECAST_MIN_RELIABLE_DAYS } from "../../../shared/billing/types";
+import { displayCredits } from "../../../shared/billing/credits";
+import { ENTITLEMENT_FIELDS } from "../../../shared/billing/entitlements";
+import { TIER_LABEL } from "../../../shared/billing/models";
 import { msg } from "../../../shared/i18n/index";
 import { formatMoney } from "./format";
 import type { BillingStatus, InvoiceView, PlanOffer, SeatPreview } from "./api";
@@ -32,7 +36,8 @@ export const withTax = (amount: string) => t("{amount}（不含税）", { amount
 export function planCard(sub: SubscriptionView, o: { now?: number; openInvoice?: InvoiceView | null; offers?: PlanOffer[]; currency?: Currency; salesEmail?: string | null } = {}): PlanCard {
   const now = o.now ?? Date.now();
   const name = planName(sub.plan);
-  const price = sub.price ? withTax(formatMoney(sub.price.base, sub.price.currency, locale())) : null;
+  const charge = nextCharge(sub);
+  const price = charge ? withTax(formatMoney(charge.total, charge.currency, locale())) : null;
   const end = sub.periodEnd ? formatBillingDate(sub.periodEnd) : null;
   const status = sub.status as SubscriptionStatus;
   if (sub.plan === "internal") return { title: t("不计费"), line: t("这个工作空间由平台管理员设为不计费，没有积分与功能上的限制"), tone: "neutral" };
@@ -53,7 +58,8 @@ export function planCard(sub: SubscriptionView, o: { now?: number; openInvoice?:
     return { title: name, line: at ? t("已取消，{date} 后转为免费版；到期前可以恢复订阅", { date: formatBillingDate(at) }) : t("已取消，到期后转为免费版"), tone: "warn" };
   }
   // active
-  if (sub.plan === "free") return { title: name, line: t("1 位编辑者、每月 500 积分（用完要等下个月或升级，免费版不能买积分）、只能用经济档模型（便宜，适合日常问答）、最多 2 个应用和 1 个业务指标库；升级后可以邀请更多编辑者、使用全部模型"), tone: "neutral" };
+  // 免费版包含什么在下面「这个套餐包含」里按实际权益列出，这里只说钱和升级后多什么
+  if (sub.plan === "free") return { title: name, line: t("免费，不需要付款方式。升级后可以增加编辑者、使用全部模型档位、购买积分。"), tone: "neutral" };
   const parts = [intervalName(sub.interval)].filter(Boolean);
   if (sub.channel === "offline") parts.push(t("对公转账"));
   if (end && price) parts.push(sub.channel === "offline" ? t("到期 {date} · {amount}", { date: end, amount: price }) : t("下次付款 {date} · {amount}", { date: end, amount: price }));
@@ -90,6 +96,180 @@ export function planCard(sub: SubscriptionView, o: { now?: number; openInvoice?:
   return { title: name, line: line || t("合同套餐，由 Kumi 为你设置"), tone: "ok" };
 }
 
+// ---------------------------------------------------------------- 三问（B 定价透明：docs/superpowers/specs/2026-10-25-b-design.md）
+
+const numTag = () => (locale() === "zh" ? "zh-CN" : locale() === "ja" ? "ja-JP" : "en-US");
+const num = (n: number) => n.toLocaleString(numTag());
+
+/** 下次付款的合计：套餐基础价 + 额外编辑者席位（订阅席位超出套餐包含的部分 × 单价；年付的单价在快照里已按 12 个月）。没有价格快照时 null */
+export function nextCharge(sub: Pick<SubscriptionView, "price" | "seats" | "entitlements" | "planSeatsIncluded">): { total: number; base: number; extra: number; seatAmount: number; currency: Currency } | null {
+  if (!sub.price) return null;
+  // 续费按套餐目录里包含的席位算额外席位（不看平台管理员的权益覆盖），与实际扣款一致
+  const included = sub.planSeatsIncluded !== undefined ? sub.planSeatsIncluded : sub.entitlements.editorSeatsIncluded;
+  const extra = included === null ? 0 : Math.max(0, sub.seats - included);
+  const seatAmount = extra * (sub.price.extraSeat ?? 0);
+  return { total: sub.price.base + seatAmount, base: sub.price.base, extra, seatAmount, currency: sub.price.currency };
+}
+
+/** 合计怎么来的：「套餐 $499 + 2 个额外编辑者席位 $70」；没有额外席位时 null */
+export function chargeBreakdown(sub: Pick<SubscriptionView, "price" | "seats" | "entitlements" | "planSeatsIncluded" | "scheduled">): string | null {
+  // 已安排换套餐：那天扣的是新套餐的钱（卡片那一句写了），不拆现在套餐的价
+  if (sub.scheduled) return null;
+  const c = nextCharge(sub);
+  if (!c || c.extra === 0 || c.seatAmount === 0) return null;
+  const l = locale();
+  return t("套餐 {base} + {n} 个额外编辑者席位 {seats}", { base: formatMoney(c.base, c.currency, l), n: c.extra, seats: formatMoney(c.seatAmount, c.currency, l) });
+}
+
+/**
+ * 「随时可以取消」的规则（与 server/billing/payments.ts cancelSubscription 的行为一致：期末生效、不退款、到期前可恢复）。
+ * 已取消、逾期（不能自助取消）、试用（到期自动转免费、不扣费）、不计费：不显示（null）
+ */
+export function termsLine(sub: SubscriptionView): string | null {
+  if (sub.plan === "internal" || sub.plan === "free" || sub.status === "canceled" || sub.status === "past_due" || sub.status === "trialing") return null;
+  if (sub.plan === "enterprise" || sub.plan === "agency_client") return t("合同套餐：续约与取消按合同，联系你的 Kumi 对接人。");
+  if (sub.channel === "offline") return t("对公转账不会自动续费：到期前 7 天在这里生成下一期付款通知书；不再续约就不用付款。");
+  // 不能自助取消的（平台管理员手动设的付费套餐）不写「随时可以取消」
+  if (!canCancel(sub) || !sub.periodEnd) return null;
+  const date = formatBillingDate(sub.periodEnd);
+  return sub.interval === "year"
+    ? t("随时可以取消：取消后仍可用到 {date}，不再续费；已付的年费不按月退。", { date })
+    : t("随时可以取消：取消后仍可用到 {date}，不再续费；本期已付的费用不退。", { date });
+}
+
+/** 取消规则（升级对话框底部常驻，跟着按月 / 按年切换；下单之前就看得到；与 termsLine 同一规则） */
+export const cancelPolicy = (interval: "month" | "year") =>
+  interval === "year" ? t("随时可以取消，用到这一年结束、不再续费；已付年费不按月退 · 积分用完不会自动扣费") : t("随时可以取消，用到本期结束、不再续费；已付的不退 · 积分用完不会自动扣费");
+
+/** 标题旁的价格（每月 / 每年合计，不含税另写）：正常付费订阅才有 */
+export function heroPrice(sub: SubscriptionView): string | null {
+  const c = nextCharge(sub);
+  if (!c || sub.status !== "active" || sub.scheduled || (sub.interval !== "month" && sub.interval !== "year")) return null;
+  const amount = formatMoney(c.total, c.currency, locale());
+  return sub.interval === "year" ? t("{amount} / 年", { amount }) : t("{amount} / 月", { amount });
+}
+
+/** 编辑者席位一块的说明：总数 = 套餐含 + 额外（每个多少钱），空着的也照收。没有额外席位时 null */
+export function seatsLine(sub: SubscriptionView): string | null {
+  const inc = sub.planSeatsIncluded !== undefined ? sub.planSeatsIncluded : sub.entitlements.editorSeatsIncluded;
+  if (inc === null || !sub.price?.extraSeat) return null;
+  const extra = Math.max(0, sub.seats - inc);
+  if (!extra) return null;
+  const monthly = sub.interval === "year" ? Math.round(sub.price.extraSeat / 12) : sub.price.extraSeat;
+  const vars = { total: sub.seats, inc, n: extra, price: formatMoney(monthly, sub.price.currency, locale()) };
+  const empty = Math.max(0, sub.seats - sub.editors);
+  return empty > 0 ? t("{total} 个席位 = 套餐含 {inc} 个 + 额外 {n} 个（每个 {price}/月），现在有 {empty} 个空着。", { ...vars, empty }) : t("{total} 个席位 = 套餐含 {inc} 个 + 额外 {n} 个（每个 {price}/月）。", vars);
+}
+
+/** 「包含」那一行的几项（按实际权益，含平台管理员覆盖） */
+export function planIncludes(e: Entitlements): string[] {
+  const tiers = e.modelTiers;
+  const all = tiers.length >= 4;
+  return [
+    e.monthlyCredits === null ? t("积分不限") : t("每月 {n} 积分", { n: num(e.monthlyCredits) }),
+    e.editorSeatsIncluded === null ? t("编辑者不限") : t("{n} 位编辑者（含所有者）", { n: e.editorSeatsIncluded }),
+    e.membersMax === null ? t("成员和查看者不限") : t("成员和查看者最多 {n} 人", { n: e.membersMax }),
+    e.apps === null ? t("应用不限") : t("{n} 个应用", { n: e.apps }),
+    all ? t("全部模型档位") : tiers.length === 1 && tiers[0] === "economy" ? t("只含经济档模型") : t("模型档位：{list}", { list: tiers.map((x) => t(TIER_LABEL[x])).join(t("、")) }),
+  ];
+}
+
+/** 完整权益表的一行值（「查看全部」） */
+export function entitlementValue(key: keyof Entitlements, e: Entitlements): string {
+  const f = ENTITLEMENT_FIELDS.find((x) => x.key === key)!;
+  const v = e[key];
+  if (f.kind === "bool") return v ? t("是") : t("否");
+  if (f.kind === "tiers") return (v as string[]).map((x) => t(TIER_LABEL[x as keyof typeof TIER_LABEL])).join(t("、"));
+  if (v === null) return t("不限额度");
+  if (f.kind === "bytes") return `${num(Math.round((v as number) / (1024 * 1024)))} MB`;
+  return num(v as number);
+}
+
+/** 「大约」的积分：一万以上取到千，一千以上取到百，一百以上取到十 */
+export function roughCredits(milli: number): string {
+  const c = displayCredits(milli);
+  const step = c >= 10_000 ? 1000 : c >= 1000 ? 100 : c >= 100 ? 10 : 1;
+  return num(Math.round(c / step) * step);
+}
+
+/** 本周期预计的一句（「套餐与账单」与「用量」页同一句）：给结论——够用写周期结束时还剩多少，会超写几天后用完、还差多少。已用完、读不到时 null */
+export function forecastView(f: CreditForecast | null, now = Date.now()): { tone: "neutral" | "warn"; text: string } | null {
+  if (!f || f.available <= 0) return null;
+  if (f.used <= 0 && f.projected <= 0) return { tone: "neutral", text: t("最近还没有用量，暂时估不出本周期会用多少。") };
+  const pool = f.used + f.available;
+  const end = formatBillingDate(f.periodEnd);
+  let out: { tone: "neutral" | "warn"; text: string };
+  if (f.runOutAt !== null) {
+    const days = Math.ceil((f.runOutAt - now) / DAY);
+    const vars = { n: f.windowDays, date: formatBillingDate(f.runOutAt), d: Math.max(1, Math.ceil((f.periodEnd - f.runOutAt) / DAY)), end, short: roughCredits(Math.max(0, f.projected - pool)) };
+    out = {
+      tone: "warn",
+      text: days <= 1
+        ? t("按近 {n} 天的用法，积分约 1 天内（{date}）用完，比周期结束早 {d} 天；要用到 {end} 还差约 {short} 积分。", vars)
+        : t("按近 {n} 天的用法，积分约 {days} 天后（{date}）用完，比周期结束早 {d} 天；要用到 {end} 还差约 {short} 积分。", { ...vars, days }),
+    };
+  } else out = { tone: "neutral", text: t("按近 {n} 天的用法，本周期预计用约 {x} 积分，到 {end} 周期结束还剩约 {left}。", { n: f.windowDays, x: roughCredits(f.projected), end, left: roughCredits(Math.max(0, pool - f.projected)) }) };
+  if (f.windowDays < FORECAST_MIN_RELIABLE_DAYS) out.text += t("（数据还少，仅供参考）");
+  return out;
+}
+
+/** 已经用完时：按近 N 天的用法，要用到周期结束还需要多少（买多少心里有数）。用不到、读不到时 null */
+export function outNeed(f: CreditForecast | null): string | null {
+  if (!f) return null;
+  const need = f.projected - f.used;
+  if (need <= 0) return null;
+  return t("按近 {n} 天的用法，要用到 {end} 还需要约 {x} 积分。", { n: f.windowDays, end: formatBillingDate(f.periodEnd), x: roughCredits(need) });
+}
+
+/** 按来源拆开：最多 4 行，其余合成「其他 N 项」（key = rest）；预计为 0 的不列。share = 占本周期预计的百分比（整数） */
+export function forecastRows(f: CreditForecast): { key: string; label: string; projected: number; share: number }[] {
+  let rows: { key: string; label: string; projected: number }[] = f.bySource.filter((s) => s.projected > 0).map((s) => ({ ...s, label: s.key === "sandbox" ? t("执行服务") : s.label }));
+  if (rows.length > 4) {
+    const rest = rows.slice(4);
+    rows = [...rows.slice(0, 4), { key: "rest", label: t("其他 {n} 项", { n: rest.length }), projected: rest.reduce((s, r) => s + r.projected, 0) }];
+  }
+  const total = rows.reduce((s, r) => s + r.projected, 0);
+  return rows.map((r) => ({ ...r, share: total > 0 ? Math.round((r.projected * 100) / total) : 0 }));
+}
+
+/** 用量来源的名字（铃铛里的来源 key → 文案；与 server/billing/usage.ts SOURCE_LABEL 同一组键） */
+const SOURCE_NAME: Record<string, string> = {
+  conversation: msg("usage::会话"),
+  app: msg("usage::应用"),
+  api: msg("usage::API Key"),
+  eval: msg("usage::评估"),
+  builder: msg("usage::搭建"),
+  draft: msg("usage::Agent 起草"),
+  title: msg("usage::会话标题"),
+  sandbox: msg("执行服务（分钟）"),
+  rule: msg("usage::自动规则"),
+  compare: msg("usage::变更前后对比"),
+  gap: msg("usage::整理没对上的叫法"),
+  memory: msg("usage::记忆整理"),
+  mcp: msg("usage::外部 AI 客户端"),
+  intent: msg("usage::意图判断"),
+};
+export const usageSourceName = (key: string) => (SOURCE_NAME[key] ? t(SOURCE_NAME[key]) : key);
+
+/** 「积分用完后」：会暂停 / 照常可用 / 不会自动扣费 / 怎么继续（逐项与 canStart、自动化、自动规则的实际行为一致，见设计第 1 节） */
+export function whenOutRows(sub: SubscriptionView, bal: Pick<BalanceView, "overdraftLimit" | "periodEnd">): { pause: string; keep: string; nofee: string; next: string } {
+  const date = formatBillingDate(bal.periodEnd);
+  return {
+    pause: t("用 Kumi 模型回答的新问题（来自会话、应用、API 和外部 AI 客户端）、执行服务，以及用 Kumi 模型的按时间自动化和自动规则里的「请 Agent 分析」"),
+    keep: t("自带 API Key 的对话、查看看板与资产、实时查数、应用自己的数据、自动规则的检查与通知"),
+    nofee:
+      sub.plan === "free"
+        ? t("没有超额费用。积分不够时，正在写的回答可以先借用最多 {n} 积分写完，不另收费，到新周期一笔勾销", { n: num(bal.overdraftLimit) })
+        : t("没有超额费用。积分不够时，正在写的回答可以先借用最多 {n} 积分写完，不另收费；借用的部分会先从本周期再买的积分里扣，到新周期一笔勾销", { n: num(bal.overdraftLimit) }),
+    next:
+      sub.status === "trialing"
+        ? t("买积分或升级，马上可用")
+        : sub.plan === "free"
+          ? t("升级（立即生效），或等 {date} 新周期自动恢复", { date })
+          : t("买积分（马上可用）、升级（立即生效），或等 {date} 新周期自动恢复", { date }),
+  };
+}
+
 /** 主按钮：免费版 / 试用 →「升级」；入门 / 专业 →「更改套餐」；已取消 →「恢复订阅」；逾期（银行卡）→「更新付款方式」；企业 / 客户工作空间 / 不计费 → 没有 */
 export type PrimaryAction = "upgrade" | "change" | "renew" | "update_payment" | "view_instructions" | null;
 export function primaryAction(sub: SubscriptionView, o: { openInvoice?: InvoiceView | null } = {}): PrimaryAction {
@@ -111,11 +291,14 @@ export const PRIMARY_LABEL: Record<Exclude<PrimaryAction, null>, () => string> =
 /** 能不能「取消订阅」：正常状态、付费、有到期日、还没取消 */
 export const canCancel = (sub: SubscriptionView) => sub.status === "active" && (sub.channel === "stripe" || sub.channel === "offline") && !!sub.periodEnd && sub.plan !== "free";
 
-/** 取消订阅的确认句（写清到期时间与之后的变化） */
-export const cancelCopy = (sub: SubscriptionView) =>
-  t("{date} 前照常使用{plan}；之后改为免费版：1 位编辑者、每月 500 积分、只能用经济档模型。现有的编辑者、应用和数据都保留、照常使用，但超出免费版的不能再新增（例如不能再加编辑者、应用超过 2 个时不能再建）。已经买的积分 12 个月内仍可使用。到期前可以恢复订阅。不退款。", {
+/** 取消订阅的确认句（写清到期时间与之后的变化）。免费版的权益按代码里的默认目录（取消后用的就是它） */
+export const cancelCopy = (sub: SubscriptionView, free: Entitlements = planDef("free").entitlements) =>
+  t("{date} 前照常使用{plan}；之后改为免费版：{editors} 位编辑者、每月 {credits} 积分、只能用经济档模型。现有的编辑者、应用和数据都保留、照常使用，但超出免费版的不能再新增（例如不能再加编辑者、应用超过 {apps} 个时不能再建）。已经买的积分 12 个月内仍可使用。到期前可以恢复订阅。不退款。", {
     date: sub.periodEnd ? formatBillingDate(sub.periodEnd) : "—",
     plan: planName(sub.plan),
+    editors: free.editorSeatsIncluded ?? 1,
+    credits: num(free.monthlyCredits ?? 0),
+    apps: free.apps ?? 0,
   });
 
 /** 超出配额（降级后）：「应用 7 / 5：不能再新建，现有的照常使用」 */

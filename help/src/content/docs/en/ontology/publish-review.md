@@ -1,18 +1,18 @@
 ---
 title: Changes, reviews, publishing, versions and rollback
-description: "Ontology changes go into a draft first: definition and action changes Kumi proposes must pass review; checks and a before/after comparison run before publishing; each publish creates a version you can view, compare, export and roll back to; and review history is always available. Also covers importing / exporting definitions, transferring and deleting."
+description: "Ontology changes go into a draft first: definition and action changes Kumi proposes must pass review; checks and a before/after comparison run before publishing, using real questions with verified answers first; publishing certifies definitions, and cards show “Certified”; each publish creates a version you can view, compare, export and roll back to; and review history is always available. Also covers importing / exporting definitions, transferring and deleting."
 type: how-to
 audience: human
 assets: [ontology]
 capabilities: [O14, O15, O21]
 philosophy: [you-decide, one-gate, traceable-numbers]
 roles: [owner, editor]
-verified: 2026-10-25@fff2ba85
+verified: 2026-10-25@t-trust
 ---
 
-Every change to an ontology goes into a **draft** first and only takes effect once published; each publish creates a **version**. For example, the running-shoe team's paid media lead asks Kumi in a conversation to change "Net sales" to subtract refunds. Kumi shows a confirmation card, and after **Allow** is clicked, the change goes into the shared ontology draft, marked "Pending." The workspace Owner sees "Pending · 1" on the Ontology page, looks at before and after and "Before / after: 2 better · 0 worse · no regressions," clicks **Approve**, then **Publish**. The version goes from v6 to v7, from then on the whole team's net sales are calculated with the new definition, and opening a card's source shows it used net sales definition v2. Once you've done what's on this page, you'll know which checkpoints a change goes through from being proposed to taking effect, where to handle it, and how to get back to an old version if something goes wrong.
+Every change to an ontology goes into a **draft** first and only takes effect once published; each publish creates a **version**. For example, the running-shoe team's paid media lead asks Kumi in a conversation to change "Net sales" to subtract refunds. Kumi shows a confirmation card, and after **Allow** is clicked, the change goes into the shared ontology draft, marked "Pending." Manager Wang, the workspace Owner, sees "Pending · 1" on the Ontology page and looks at before and after and the line "Before / after: 2 better · 0 worse · no regressions." One of the compared questions is marked "Answer verified": "What were net sales last week?", which the paid media lead confirmed as correct in "How it's calculated" the week before and saved. Manager Wang clicks **Approve**, then **Publish**. The version goes from v6 to v7, and from then on the whole team's net sales are calculated with the new definition. New cards show "Certified" in the source line, the hover reads "Certified as the team definition by Manager Wang on 10/25," and opening it shows the card used net sales definition v2. Once you've done what's on this page, you'll know which checkpoints a change goes through from being proposed to taking effect, where to handle it, and how to get back to an old version if something goes wrong.
 
-Why isn't it "changed and immediately live"? The ontology holds the definitions shared by the whole team and by every automated rule and app; changing one metric can change weekly reports, alerts and dashboards all at once. So Kumi runs every check it can automatically (is the structure right, are there business descriptions, can the benchmark questions still be answered, how far off is reconciliation with the platforms, do answers get worse after the change) and leaves only "do we accept this definition" for someone with permission to decide (see [People only handle the checkpoints and confirmations](/en/philosophy/you-decide/)). Versions let every number be traced to the definition version used at the time (see [Get it right, and be able to say how it was calculated](/en/philosophy/traceable-numbers/)). The ontology is an asset, so like other assets it has versions, reviews, Trash and transfer.
+Why isn't it "changed and immediately live"? The ontology holds the definitions shared by the whole team and by every automated rule and app; changing one metric can change weekly reports, alerts and dashboards all at once. So Kumi runs every check it can automatically (is the structure right, are there business descriptions, can the benchmark questions still be answered, how far off is reconciliation with the platforms, do answers get worse after the change) and leaves only "do we accept this definition" for someone with permission to decide (see [People only handle the checkpoints and confirmations](/en/philosophy/you-decide/)). That decision is the certification: whoever publishes a version of a definition is shown on cards as who certified it and when, so everyone can tell at a glance whether a number uses the definition the team agreed on. The test questions keep getting closer to real work too: questions whose answers team members verified in "How it's calculated" become the benchmark questions compared first when a definition changes. Versions let every number be traced to the definition version used at the time (see [Get it right, and be able to say how it was calculated](/en/philosophy/traceable-numbers/)). The ontology is an asset, so like other assets it has versions, reviews, Trash and transfer.
 
 :::note[Before you start]
 - **Who can do this**: Editors and above can change drafts, request reviews and withdraw changes. **Publishing, and approving or rejecting directly**: for the shared ontology, someone with manage permission (the workspace Owner, or the shared ontology's Owner); for scenario ontologies, an Editor is enough.
@@ -29,19 +29,21 @@ Why isn't it "changed and immediately live"? The ontology holds the definitions 
 
 > The net sales definition in the last version was wrong. Roll back to v6.
 
+> Save the correction I just made as the team definition: "Meta purchases" — only count website purchases.
+
 > Export the shared ontology's definition for me.
 
-Kumi shows a checklist card, a review, or a publish confirmation; for operations such as rollback that replace the draft, Kumi tells you the impact first and waits for your confirmation.
+Kumi shows a checklist card, a review, or a publish confirmation; for operations such as rollback that replace the draft, Kumi tells you the impact first and waits for your confirmation. You don't have to type the second-to-last one yourself: after you correct a definition in a conversation, click **Save as team definition** on the line under the answer (or **Have Kumi add it** when it's a new definition), and Kumi says it for you, then takes the path below.
 
 ## The path a change takes
 
 | Stage | What happens | Who does it |
 |---|---|---|
-| **Proposing** | You say a sentence in a conversation, and Kumi shows an ontology change confirmation card listing what will change by group (object types, relationships, metric definitions, validation rules, actions…), each with the business wording and before and after | You say it; Kumi writes it |
+| **Proposing** | You say a sentence in a conversation (or click **Save as team definition** / **Have Kumi add it** after correcting a definition), and Kumi shows an ontology change confirmation card listing what will change by group (object types, relationships, metric definitions, validation rules, actions…), each with the business wording and before and after | You say it; Kumi writes it |
 | **Confirming** | Click **Allow** and the change is written into the draft. Purely additive changes that don't change definitions (adding synonyms, adding segments, setting up owners for the first time, adding optional properties) are published directly as "Auto-apply," with the button **Save and apply** | You |
 | **Review** | Changes Kumi proposes to definitions, segments or actions, and any deletion or narrowing, must pass review before publishing; anything with personal information needs the workspace Owner's consent to store | Someone who can publish approves directly, or requests a review |
-| **Checks and comparison** | Before publishing, checks structure, descriptions, benchmark questions, reconciliation and pending reviews; when definitions, segments or actions changed, compares the draft's and the published version's answers to the benchmark questions in the background | Kumi |
-| **Publishing** | Creates a new version, and Kumi, automated rules, apps and agents use the new definitions immediately | Someone who can publish |
+| **Checks and comparison** | Before publishing, checks structure, descriptions, benchmark questions, reconciliation and pending reviews; when definitions, segments or actions changed, compares the draft's and the published version's answers to the benchmark questions in the background, questions with verified answers first | Kumi |
+| **Publishing** | Creates a new version, and Kumi, automated rules, apps and agents use the new definitions immediately; metrics whose definition is new or changed record the publisher and time, and cards show "Certified" | Someone who can publish |
 
 When someone who can publish clicks **Allow** on a confirmation card in a build conversation, that counts as review; those changes are marked as approved and can be published directly afterwards.
 
@@ -72,7 +74,7 @@ When there's nothing to handle, this section doesn't disappear; it shows a one-l
    - **Definition changes**: "Net sales: v1 → v2";
    - **Metrics that can't be calculated yet**, and why;
    - **Agents that will use the new version** and **Scenarios that use the shared ontology**;
-   - the before/after line, "Before / after: 3 better · 0 worse · no regressions," or while still comparing, "Comparing before / after (about N min)";
+   - the before/after line, "Before / after: 3 better · 0 worse · no regressions"; when the compared questions include real questions with verified answers, it adds "(incl. 2 real questions with verified answers)"; while still comparing, "Comparing before / after (about N min)";
    - "Once published, Kumi and the agents scoped to the shared ontology or to scenarios that reference it answer with the new definitions right away."
 5. Click **Publish**, and you'll see "Published v7." When the draft is the same as what's published, it says "The draft is the same as published v6, so there's nothing to publish. Benchmark questions and imported data take effect as soon as they're saved."
 
@@ -94,13 +96,29 @@ When there's nothing to handle, this section doesn't disappear; it shows a one-l
 
 When the draft has changes to definitions, segments or actions compared with what's published, Kumi starts about 1 minute after you stop editing. It has the draft and the published version each answer the **affected benchmark questions** (up to 20), and judges each question as **Better / No change / Worse / Regression** (after the change it can't answer, answers wrongly, errors, gives numbers not calculated by the definition, or prepares the wrong action). Questions that weren't compared state why. When everything is unchanged, it says "Before / after: answers unchanged." You don't have to do anything; if you change the draft again in the meantime, the timer restarts.
 
+Questions marked **Answer verified** are picked first: these are questions team members really asked and then confirmed with **Answer is right — save as a benchmark** in a card's "How it's calculated" (see ["How it's calculated" and "Choices I made for you"](/en/ask/how-calculated/)). In the comparison on the change card and in the publish dialog, they're marked "Answer verified," with the before and after numbers, for example "Before 2.31 → after 2.05"; the summary line says how many there are, for example "Before / after: 1 better · 1 worse · no regressions (incl. 2 real questions with verified answers)." When a question with a verified answer changes, it's the one most worth a look before publishing. In the benchmark question list, these questions are marked "Answer verified" too.
+
+<!-- shot: ontology-compare-verified | The before/after comparison in the publish dialog: per-question results, two marked "Answer verified," and the summary "(incl. 2 real questions with verified answers)" -->
+
+### Who certifies a definition when you publish
+
+Publishing is certifying: in a card's source line, the metric name has a **Certified** pill in front of it, and the hover reads "Certified as the team definition by {name} on {date}."
+
+| How the version was created | Metrics whose definition is new or changed | Metrics whose definition didn't change |
+|---|---|---|
+| **Published**, **Rollback** (someone clicked publish or roll back) | Records the publisher and publish time | Keep their existing certification |
+| **Auto-applied** (additions only, no definition changes) | No certification recorded | Keep their existing certification |
+| **Defaults** (generated automatically when a platform is connected) | No certification recorded; cards show "Default definition" | — |
+
+While the shared ontology is still on default definitions, someone who can publish the shared ontology can certify them in two ways: click **Confirm** on Home, or click **Certify as team definition** in the certification line of a card's "How it's calculated" (all default definitions in the shared ontology are certified together; whoever certifies, and when, is recorded as the certification, and cards calculated earlier show "Certified" too). Publishing a version of the shared ontology as usual also counts as confirming. Confirming only changes the definitions' status; it doesn't change definitions or versions.
+
 ## Version history and rollback
 
 On the Ontology page, **⋯ → Version history**, or "Manage → Version" on the overview:
 
 <!-- shot: ontology-versions | The version history drawer: each version's origin, who, when, how many changes, plus view and roll back -->
 
-- One row per version: version number, publish time, origin (**Published** / **Auto-applied** / **Rollback** / **Defaults**), number of changes, and who reviewed or confirmed it. The version in effect is marked "Current."
+- One row per version: version number, publish time, origin (**Published** / **Auto-applied** / **Rollback** / **Defaults**), number of changes, and who reviewed or confirmed it. The version in effect is marked "Current." In **Published** and **Rollback** versions, metrics whose definition changed are certified by that version's publisher.
 - **View vN**: what's in this version, and "What changed from vN to the current vM," grouped by object types / relationships / metrics / validation rules, with business names.
 - **Export**: download this version's definition (JSON).
 - **Roll back to this version…**: "The definition from v5 is copied to the draft and published as v8. Version numbers keep going up, and earlier versions are kept." When there are currently unpublished changes, it warns "Your current unpublished changes are replaced and can't be recovered; export the definition first if you need it." When the old version can't pass the publish check now (for example, an integration it uses has been deleted), it says "Can't roll back to v5: that version's definition doesn't pass the publish check now," and lists the problems.
@@ -131,13 +149,15 @@ See [Shared ontology and scenario ontologies](/en/ontology/public-and-scenario/)
 - **Someone else just changed the draft**: publishing and importing check again ("Someone just changed the draft, so it was checked again"); look at the differences before continuing.
 - **What you change yourself on this page doesn't need review**: only changes Kumi proposes that must be reviewed need review; once content changes, any earlier review outcome no longer applies.
 - **Changes in a scenario that affect the shared ontology**: aren't in the scenario's Pending; it says "N changes are in the shared ontology: review and publish them under Pending in the shared ontology."
-- **Default definition versions**: versions generated automatically when a platform is connected have the origin "Defaults"; publishing a version as usual afterwards counts as confirming the definitions.
+- **Default definition versions**: versions generated automatically when a platform is connected have the origin "Defaults," and the metrics on cards are marked "Default definition." Confirming the default definitions, or publishing a version as usual, counts as certifying them: the "Default definition" pills change to "Certified," on earlier cards too.
+- **The person who certified has left the workspace**: the card hover reads "Certified as the team definition by Former member on 10/20," and the certification still stands. To put the current owner's name on it, change the definition and publish again.
+- **30 benchmark questions already**: clicking **Answer is right — save as a benchmark** in "How it's calculated" shows "There are already 30 benchmark questions, so this one wasn't saved. Remove a few first." Existing questions aren't pushed out.
 - **Ontology settings aren't versioned**: time zone, currency and source parameters take effect as soon as they're saved and don't appear in version history.
 - **Benchmark questions and imported data don't need publishing**: they take effect as soon as they're saved.
 
 ## If something goes wrong
 
-- Publishing keeps being blocked by the before/after comparison: look at the questions that got worse, and have Kumi fix them one by one, or ask in a conversation why they got worse.
+- Publishing keeps being blocked by the before/after comparison: look at the questions that got worse, starting with the ones marked "Answer verified," and have Kumi fix them one by one, or ask in a conversation why they got worse.
 - Rollback fails: fix the listed problems first (usually an integration that was deleted or renamed).
 - Numbers changed after publishing: open the card's source to see which definition version the card used and switch to view the current one; see [Wrong numbers, incomplete data, two people getting different results](/en/troubleshoot/answers/).
 

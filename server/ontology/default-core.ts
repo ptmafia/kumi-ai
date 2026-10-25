@@ -65,9 +65,11 @@ const eligible = (c: CoreSnapshot) => (c.v === 0 && c.draftEmpty) || (c.basis?.s
 const connectedUsable = (s: PlatformSource) => platformUsable(s) && !s.problems.some((p) => p.code === "not_connected");
 
 /** 规范化人填的编号：Meta 广告账户只写数字时补上 act_；去掉首尾空白 */
-export function normalizeManual(value: string, how?: "meta_act"): string {
+export function normalizeManual(value: string, how?: "meta_act" | "digits"): string {
   const v = value.trim();
   if (how === "meta_act" && /^[0-9]+$/.test(v)) return `act_${v}`;
+  // Google Ads 客户编号：后台显示成 123-456-7890
+  if (how === "digits" && /^[0-9][0-9 -]*[0-9]$/.test(v)) return v.replace(/[ -]/g, "");
   return v;
 }
 
@@ -75,7 +77,7 @@ export function normalizeManual(value: string, how?: "meta_act"): string {
  * 人填的设置值先用一次只读试调用验证：数据包里用到这个设置的来源（例如 Meta 的广告活动列表 list_campaigns），按这个值、页大小 1 调一次。
  * 通过返回 null；没通过返回给人看的原因（按语言）
  */
-async function verifyManual(ctx: Context, platform: StandardPlatform, key: string, value: string, values: Record<string, string>, locale: Locale): Promise<{ error: string; detail?: string } | null> {
+async function verifyManual(ctx: Context, platform: StandardPlatform, key: string, value: string, values: Record<string, string>, locale: Locale): Promise<{ error: string; detail?: string; kind?: "value" | "setup"; integrationId?: string } | null> {
   const { renderInput } = await import("../../shared/ontology/template.ts");
   const pack = packOf(platform);
   const { byPlatform, integrations } = await platformCandidates(ctx);
@@ -84,13 +86,17 @@ async function verifyManual(ctx: Context, platform: StandardPlatform, key: strin
   if (!integ) return { error: translate(locale, msg("还没有能用的 {platform} 集成"), { platform: platformLabel(platform, platform) }) };
   const frag = pack.fragment({ integration: integ.data.slug, settings: { ...values, [key]: value } });
   const ref = `{{setting.${key}}}`;
-  const src = frag.types.flatMap((t) => t.sources ?? []).find((x) => JSON.stringify(x.input ?? {}).includes(ref) && !/\{\{range\./.test(JSON.stringify(x.input ?? {})));
+  const uses = frag.types.flatMap((t) => t.sources ?? []).filter((x) => JSON.stringify(x.input ?? {}).includes(ref));
+  // 优先不带日期的来源（列表）；只有按日期取的（GA4 报表）时按昨天一天取一页
+  const src = uses.find((x) => !/\{\{range\./.test(JSON.stringify(x.input ?? {}))) ?? uses[0];
   if (!src) return null;
+  const day = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
   let input: Record<string, unknown>;
   try {
-    input = renderInput(structuredClone(src.input ?? {}), { setting: { ...values, [key]: value }, page: { size: 1 } }) as Record<string, unknown>;
+    input = renderInput(structuredClone(src.input ?? {}), { setting: { ...values, [key]: value }, page: { size: 1 }, range: { from: day, to: day } }) as Record<string, unknown>;
   } catch {
-    return null;
+    // 拼不出验证用的参数：不放过没核对的值（代码复核 Minor）
+    return { error: translate(locale, msg("「{value}」暂时没法验证，请稍后再试"), { value }), kind: "setup" };
   }
   try {
     const res = await callSource(ctx, integ, src.action, input, { maxBytes: engineMaxResponseBytes() });
@@ -98,7 +104,9 @@ async function verifyManual(ctx: Context, platform: StandardPlatform, key: strin
     // 平台的错误按错误码写成人话（r12：英文原文夹在提示里、链接被截断）；原文完整收进技术细节
     const { accountCheckError } = await import("../../shared/ontology/platform-errors.ts");
     const v = accountCheckError(platform, res.status, res.data);
-    return { error: translate(locale, msg("「{value}」没通过验证：{reason}"), { value, reason: translate(locale, v.key, v.params) }), ...(v.detail ? { detail: v.detail } : {}) };
+    // 卡在平台那边（凭据、权限、开通、限流）：不说编号没通过——编号多半没错（设计复核 C4）
+    if (v.kind === "setup") return { error: translate(locale, v.key, v.params), kind: "setup", integrationId: integ.id, ...(v.detail ? { detail: v.detail } : {}) };
+    return { error: translate(locale, msg("「{value}」没通过验证：{reason}"), { value, reason: translate(locale, v.key, v.params) }), kind: "value", ...(v.detail ? { detail: v.detail } : {}) };
   } catch (e) {
     return { error: translate(locale, msg("「{value}」没通过验证：{reason}"), { value, reason: e instanceof ApiError ? e.localized(locale) : translate(locale, msg("暂时连不上平台，请稍后再试")) }), ...(e instanceof Error && !(e instanceof ApiError) ? { detail: e.message } : {}) };
   }
@@ -116,7 +124,7 @@ async function resolveSettings(ctx: Context, platform: StandardPlatform, values:
   for (const s of pack.settings) {
     if (values[s.key]?.trim()) continue;
     if (!s.required && !s.from) continue;
-    if (!s.from) {
+    if (!s.from && !s.manual) {
       if (s.default !== undefined) values[s.key] = s.default;
       else if (s.required)
         return { ok: false, block: { platform, label, message: translate(locale, msg("{platform} 还要填「{setting}」：{help}"), { platform: label, setting: translate(locale, s.title), help: translate(locale, s.help) }), next: { kind: "settings", setting: s.key } } };
@@ -125,27 +133,35 @@ async function resolveSettings(ctx: Context, platform: StandardPlatform, values:
     // 可选、能选的设置（例如 Meta 账户币种）通常跟着必填的那一项一起带上（also），这里不单独问
     if (!s.required) continue;
     let opts: SettingOption[] = [];
+    let suggested: string | undefined;
     let listError: string | null = null;
-    try {
-      opts = (await settingOptions(ctx, s.key, values, locale)).options;
-    } catch (e) {
-      listError = e instanceof ApiError ? e.localized(locale) : e instanceof Error ? e.message : String(e);
-    }
+    // 没有可选列表、只能填的（GA4 媒体资源编号）：不列候选，直接填
+    if (s.from)
+      try {
+        const r = await settingOptions(ctx, s.key, values, locale);
+        opts = r.options;
+        suggested = r.suggested?.value;
+      } catch (e) {
+        listError = e instanceof ApiError ? e.localized(locale) : e instanceof Error ? e.message : String(e);
+      }
+    // 同一条记录上的其他设置：空的才补（币种这类人可能改过）；网站域名跟着站点走，总是覆盖、没有就清掉（代码复核 m7）
     const take = (o: SettingOption) => {
       values[s.key] = o.value;
       for (const [k, v] of Object.entries(o.also ?? {})) if (!values[k]?.trim()) values[k] = v;
+      for (const x of pack.settings) if (x.siteDomain && x.from?.action === s.from!.action) values[x.key] = o.also?.[x.key] ?? "";
     };
     const base: AnswerFirstChoice = { key: s.key, platform, label, title: translate(locale, s.title), options: opts };
-    const manualChoice = (extra: { error?: string; errorDetail?: string; value?: string } = {}): Resolved =>
+    const manualChoice = (extra: { error?: string; errorDetail?: string; value?: string; errorKind?: "value" | "setup"; integrationId?: string } = {}): Resolved =>
       s.manual
         ? {
             ok: false,
             choice: {
               ...base,
               manual: {
-                reason: listError ? "unavailable" : "empty",
+                reason: !s.from ? "enter" : listError ? "unavailable" : "empty",
                 example: s.manual.example,
                 pattern: s.manual.pattern,
+                ...(s.manual.normalize ? { normalize: s.manual.normalize } : {}),
                 help: translate(locale, s.manual.help),
                 ...(listError ? { detail: listError } : {}),
                 ...extra,
@@ -161,9 +177,11 @@ async function resolveSettings(ctx: Context, platform: StandardPlatform, values:
       const v = normalizeManual(pick, s.manual.normalize);
       if (!new RegExp(s.manual.pattern).test(v)) return manualChoice({ value: pick, error: translate(locale, msg("格式不对：要写成 {example} 这样"), { example: s.manual.example }) });
       const bad = await verifyManual(ctx, platform, s.key, v, values, locale);
-      if (bad) return manualChoice({ value: v, error: bad.error, ...(bad.detail ? { errorDetail: bad.detail } : {}) });
+      if (bad) return manualChoice({ value: v, error: bad.error, ...(bad.detail ? { errorDetail: bad.detail } : {}), ...(bad.kind ? { errorKind: bad.kind } : {}), ...(bad.integrationId ? { integrationId: bad.integrationId } : {}) });
       values[s.key] = v;
     } else if (opts.length === 1) take(opts[0]);
+    // 几个候选里有推荐的（Ptengine 站点和广告落地页同一个域名）：直接用，口径说明里写清是哪个站点，不对随时在本体设置里改
+    else if (suggested && opts.some((o) => o.value === suggested)) take(opts.find((o) => o.value === suggested)!);
     else if (!opts.length) return manualChoice();
     else return { ok: false, choice: base };
   }
@@ -224,7 +242,10 @@ export function basisDecisions(platforms: StandardPlatform[], values: Record<str
       out.push({ id: `setting:${s.key}`, text: tr(msg("{setting}：{value}"), { setting: tr(s.title), value: s.words?.[v] ? tr(s.words[v]) : v }) });
     }
   if (platforms.includes("shopify")) out.push({ id: "sales", text: tr(msg("销售额按 Shopify 有效订单的实付金额（含运费和税，不含测试单和已取消的单）")) });
-  if (platforms.includes("ptengine")) out.push({ id: "visits", text: tr(msg("网站访问按 Ptengine 统计的访问次数")) });
+  if (platforms.includes("ptengine")) {
+    const domain = values.ptengine_site_domain?.trim();
+    out.push({ id: "visits", text: domain ? tr(msg("网站访问按 Ptengine 站点 {domain} 统计的访问次数"), { domain }) : tr(msg("网站访问按 Ptengine 统计的访问次数")) });
+  }
   out.push({ id: "timezone", text: tr(msg("日期按{timezone}划分"), { timezone: timezoneName(o.timezone, locale) }) });
   out.push({ id: "currency", text: tr(msg("金额按 {currency} 记"), { currency: o.currency }) });
   out.push({ id: "week", text: tr(o.weekStart === "sunday" ? msg("一周从周日开始") : msg("一周从周一开始")) });
@@ -245,25 +266,38 @@ export function timezoneName(tz: string, locale: Locale): string {
 /** 接着问的问题（按接好的平台；点一下就是一句话） */
 export function followUps(platforms: StandardPlatform[], locale: Locale): string[] {
   const q: string[] = [];
-  if (platforms.some((p) => p === "meta" || p === "google_ads")) q.push(msg("上周哪些活动在亏？"), msg("最近 7 天每天花了多少？"));
+  const ads = platforms.some((p) => p === "meta" || p === "google_ads");
+  if (ads) q.push(msg("上周哪些活动在亏？"));
+  // 广告 × 网站（Ptengine 按活动参数分开的跳出率，单一来源、实时可算）：两边都接了才问
+  if (ads && platforms.includes("ptengine")) q.push(msg("上周各广告活动带来的访问，跳出率多少？"));
+  // 接了店铺的问题排在第二个广告问题前面：三个平台都接时也留得下（代码复核 m8）
   if (platforms.includes("shopify")) q.push(msg("上周卖了多少，客单价多少？"));
+  if (ads) q.push(msg("最近 7 天每天花了多少？"));
   if (platforms.includes("ptengine")) q.push(msg("上周网站的访问从哪些来源来？"));
   return q.slice(0, 3).map((s) => translate(locale, s));
 }
 
-/** 第一个数用哪个指标：广告花费 → 订单金额 → 网站访问次数（默认本体里有的第一个） */
-const FIRST_METRICS = ["spend", "order_total", "site_visits"];
+/** 第一个数用哪个指标：广告花费 → 订单金额 → 网站访问次数（Ptengine / GA4）（默认本体里有的第一个） */
+const FIRST_METRICS = ["spend", "order_total", "site_visits", "sessions"];
+/** 刚接好的是哪个平台时用它的指标（C 成熟连接：接上 GA4 时第一个数是访问次数，不是早就接着的广告花费） */
+const PLATFORM_FIRST: Partial<Record<StandardPlatform, string>> = { meta: "spend", google_ads: "spend", shopify: "order_total", ga4: "sessions", ptengine: "site_visits" };
 
-/** 第一个真实的数：昨天，对比前一天。取不到（平台出错、没连上）返回错误说明，不挡别的 */
-export async function firstAnswer(ctx: Context, locale: Locale): Promise<{ answer: FirstAnswer | null; error?: string }> {
+/**
+ * 第一个真实的数：昨天，对比前一天。取不到（平台出错、没连上）返回错误说明，不挡别的。
+ * platform：刚接好的平台——用它的指标；本体里还没有这个平台的来源时不给（不拿别的平台的数冒充）。广告平台按平台筛
+ */
+export async function firstAnswer(ctx: Context, locale: Locale, platform?: StandardPlatform): Promise<{ answer: FirstAnswer | null; error?: string }> {
   const { loadRuntime } = await import("./runtime.ts");
   const { computeMetric } = await import("./metrics.ts");
   try {
     const rt = await loadRuntime(ctx, { ids: ["core"] });
     if (!rt.core) return { answer: null };
-    const name = FIRST_METRICS.find((n) => rt.metrics.has(n));
+    const { sourcePlatform } = await import("../../shared/ontology/standard-actions.ts");
+    const hasPlatform = (p: StandardPlatform) => [...rt.types.values()].some((t) => (t.sources ?? []).some((x) => sourcePlatform(x) === p));
+    const name = platform ? (PLATFORM_FIRST[platform] && rt.metrics.has(PLATFORM_FIRST[platform]!) && hasPlatform(platform) ? PLATFORM_FIRST[platform] : undefined) : FIRST_METRICS.find((n) => rt.metrics.has(n));
     if (!name) return { answer: null };
-    const r = await computeMetric(ctx, rt, { metric: name, period: "yesterday", compare: "previous_period", locale });
+    const filters = platform === "meta" || platform === "google_ads" ? { filters: { platform } } : {};
+    const r = await computeMetric(ctx, rt, { metric: name, period: "yesterday", compare: "previous_period", locale, ...filters });
     const value = r.total.value ?? null;
     // 指标名按看的人的语言写（本体按生成时的语言存；英文、日文用术语词典的译名，和对话里卡片的出处一致）
     const { displayName } = await import("../../shared/ontology/term-dictionary.ts");
@@ -295,7 +329,7 @@ export async function firstAnswer(ctx: Context, locale: Locale): Promise<{ answe
  * 首页「接上就答」的状态；ensure = true 时（能发布公共本体的人打开首页、接好平台之后）该生成就生成。
  * picks：用户在首屏选的设置（多个广告账户时选的那个）。
  */
-export async function answerFirst(ctx: Context, locale: Locale, o: { ensure?: boolean; picks?: Record<string, string>; answer?: boolean } = {}): Promise<AnswerFirstState> {
+export async function answerFirst(ctx: Context, locale: Locale, o: { ensure?: boolean; picks?: Record<string, string>; answer?: boolean; platform?: StandardPlatform } = {}): Promise<AnswerFirstState> {
   if (!answerFirstEnabled()) return { state: "unavailable", canConfirm: false, platforms: [] };
   const c = await snapshot(ctx);
   if (!c) return { state: "unavailable", canConfirm: false, platforms: [] };
@@ -303,10 +337,16 @@ export async function answerFirst(ctx: Context, locale: Locale, o: { ensure?: bo
   const withAnswer = async (s: AnswerFirstState, platforms: StandardPlatform[], snap: CoreSnapshot): Promise<AnswerFirstState> => {
     const decisions = basisDecisions(platforms, { ...snap.values }, { timezone: snap.timezone, currency: snap.currency, weekStart: snap.weekStart }, locale);
     if (o.answer === false) return { ...s, decisions, questions: followUps(platforms, locale) };
-    const a = await firstAnswer(ctx, locale);
+    const a = await firstAnswer(ctx, locale, o.platform);
     return { ...s, decisions, answer: a.answer, ...(a.error ? { answerError: a.error } : {}), questions: followUps(platforms, locale) };
   };
-  if (c.basis?.state === "confirmed") return { state: "confirmed", canConfirm: c.canPublish, platforms: labelled(c.basis.platforms), ontologyId: c.id };
+  if (c.basis?.state === "confirmed") {
+    const s: AnswerFirstState = { state: "confirmed", canConfirm: c.canPublish, platforms: labelled(c.basis.platforms), ontologyId: c.id };
+    // 口径早就确认了、又接好一个平台（对话里的集成卡片带着它来）：照样给这个平台的第一个数（本体里还没有它时不给）
+    if (!o.platform || o.answer === false) return s;
+    const a = await firstAnswer(ctx, locale, o.platform);
+    return { ...s, answer: a.answer, ...(a.error ? { answerError: a.error } : {}) };
+  }
   if (c.v > 0 && !c.basis) return { state: "custom", canConfirm: c.canPublish, platforms: [], ontologyId: c.id };
   if (c.v === 0 && !c.draftEmpty) return { state: "building", canConfirm: c.canPublish, platforms: [], ontologyId: c.id };
 
@@ -407,6 +447,26 @@ export async function confirmDefaultBasis(ctx: Context, locale: Locale): Promise
     const t = Date.now();
     await writeOntology(ctx, a, { settings: { ...d.settings, defaultBasis: { ...basis!, state: "confirmed", confirmedAt: t, confirmedBy: ctx.userId, confirmedVia: "confirm" } } }, "edit");
     await audit(ctx, "ontology.basis.confirm", a.id, { name: a.name, v: d.v, platforms: basis!.platforms });
+  });
+  return answerFirst(ctx, locale, { answer: false });
+}
+
+/**
+ * 撤回刚才的确认（T 可信与可控：「认证为团队口径」可撤回）：能发布公共本体的人；只撤「点确认」得来的、而且之后没有发布过新版本
+ * （发布过就算正常发布认证了，409）。回到默认口径，记审计。
+ */
+export async function unconfirmDefaultBasis(ctx: Context, locale: Locale): Promise<AnswerFirstState> {
+  await transaction(async () => {
+    const a0 = await getOntology(ctx, "core", { need: "view" });
+    await lockOntology(ctx, a0.id);
+    const a = await getOntology(ctx, "core", { need: "view" });
+    if (ctx.apiKeyId || !canPublishOf("core", a.permission)) fail(403, "只有能发布公共本体的人可以撤回认证");
+    const d = ontologyData(a);
+    const basis = d.settings?.defaultBasis;
+    if (!basis || basis.state !== "confirmed" || basis.confirmedVia !== "confirm" || d.v !== basis.v) fail(409, "这次认证已经不能撤回了：之后发布过新版本，或不是在这里认证的", undefined, { code: "basis_not_undoable" });
+    const { confirmedAt: _a, confirmedBy: _b, confirmedVia: _c, ...rest } = basis!;
+    await writeOntology(ctx, a, { settings: { ...d.settings, defaultBasis: { ...rest, state: "default" } } }, "edit");
+    await audit(ctx, "ontology.basis.unconfirm", a.id, { name: a.name, v: d.v });
   });
   return answerFirst(ctx, locale, { answer: false });
 }

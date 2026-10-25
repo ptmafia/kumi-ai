@@ -405,6 +405,9 @@ function classify(e: unknown, t: ObjectTypeDef, userName: string): SliceError {
   const nextOf = (x: unknown) => (x && typeof x === "object" ? (x as SyncErrorView["next"]) : undefined);
   if (e instanceof ApiError && e.code === "integration_not_connected") return { fatal: true, error: { code: "not_connected", message: T.notConnected, params: { platform, name: userName }, next: nextOf((e.details as { next?: unknown })?.next) } };
   if (e instanceof ApiError && e.code === "integration_missing") return { fatal: true, error: { code: "integration_missing", message: T.missing, params: { platform }, next: nextOf((e.details as { next?: unknown })?.next) } };
+  // 连接是好的、缺权限或平台那边没开通（live.ts 的 setup_required）：照平台说的写缺什么，下一步去补
+  const setup = reports.find((s) => s.error?.code === "setup_required");
+  if (setup?.error) return { fatal: true, error: { code: "setup_required", message: setup.error.message, params: setup.error.params, next: nextOf(setup.error.next) } };
   const auth = reports.find((s) => s.error?.code === "auth_failed" || s.error?.code === "not_connected");
   if (auth) return { fatal: true, error: { code: "not_connected", message: T.notConnected, params: { platform: auth.label || platform, name: userName }, next: nextOf(auth.error?.next) } };
   const first = reports[0]?.error;
@@ -490,7 +493,9 @@ const backoffMs = (failures: number) => (failures <= SYNC_MAX_FAILURES ? 3_600_0
 /** 连接失效后自己再看一次的间隔：5 分钟起，每次翻倍，最多 6 小时 */
 const reconnectBackoffMs = (n: number) => Math.min(6 * 3_600_000, 5 * 60_000 * 2 ** Math.max(0, n - 1));
 /** 出错后任务还留着、到点自己再试的：平台不响应、连接失效（重新连好后自己接着同步） */
-const retryable = (st: OntoSyncStateRow) => st.status === "error" && ["platform", "not_connected"].includes(parseError(st.lastError)?.code ?? "");
+/** 人在别处修好（重新连接、补权限）后自己就好的出错：任务留着隔一阵再试 */
+const SELF_HEALING = new Set(["not_connected", "setup_required"]);
+const retryable = (st: OntoSyncStateRow) => st.status === "error" && (parseError(st.lastError)?.code === "platform" || SELF_HEALING.has(parseError(st.lastError)?.code ?? ""));
 
 /** 一段做完后要合进最新游标的字段（进度；别的——问题、窗口、暂停——以最新的为准） */
 const PROGRESS_KEYS = ["coveredFrom", "coveredTo", "chunkDays", "doneDays", "backfillMs", "fullAt", "refreshFrom", "asOf", "partialDays"] as const;
@@ -522,8 +527,8 @@ export async function runSyncSlice(ws: string, type: string, now = schedulerNow(
     const failures = st.failures + 1;
     await recordRun(st, { status: "failed", phase: slice.phase, range: slice.range, counts: {}, calls: 0, error: x.error, startedAt: now, finishedAt: Date.now() });
     // 连接失效：任务留着，隔一阵（5 分钟起、每次翻倍、最多 6 小时）自己再试——重新连好以后不用点「重试」就接着同步；只在第一次出错时通知
-    if (x.fatal && x.error.code === "not_connected") {
-      const again = st.status === "error" && parseError(st.lastError)?.code === "not_connected";
+    if (x.fatal && SELF_HEALING.has(x.error.code)) {
+      const again = st.status === "error" && parseError(st.lastError)?.code === x.error.code;
       const n = again ? failures : 1;
       await repo(OntoSyncStates).update({ id: st.id }, { failures: n });
       return setError(st, x.error, now, { retryAt: now + reconnectBackoffMs(n), notify: !again });

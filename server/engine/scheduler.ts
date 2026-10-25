@@ -106,6 +106,9 @@ function kick(): void {
   timer = setTimeout(() => void loop(), 0);
 }
 
+/** 叫醒一次定时任务循环（事务提交后补一次：事务里排的任务，pg 下提交前看不到） */
+export const kickScheduler = (): void => kick();
+
 /** 启动定时任务（服务启动后调用一次）；返回停止函数：停止认领新的（在途的照常跑完，见 schedulerSettled） */
 export function startScheduler(): () => void {
   started = true;

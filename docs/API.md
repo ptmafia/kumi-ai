@@ -71,6 +71,7 @@
 | 方法 | 路径 | 用途 |
 |---|---|---|
 | GET | /me/memory | `{ settings: { workspaceEnabled, memory, chatHistory }, items }`。`items` 是自己在这个工作空间的条目（新确认的在前）：`{ id, content, category: role \| project \| preference \| routine \| other, origin: auto \| agent \| user, confidence, createdAt, confirmedAt, structure, source }`。`structure` 是写入时模型声明的结构 `{ kind: preference \| definition \| format_rule \| fact, term?, aliases?, rule?, role? }`，用户自己写的、还没补声明的为 `null`；`role` 是对话式上手里点选的「负责什么」（`ads` / `ecommerce` / `content` / `lead`，类别 `role`），只用来挑推荐问题与「今天」的默认板块。`source`：`{ sessionId, title }`、`{ deleted: true }` 或 `null` |
+| POST | /me/memory | `{ content, sessionId? }` 自己存一条（对话里纠正口径后「存成我的记忆」）：`origin = user`、`category = preference`；`sessionId` 是自己的会话时记成来源。空内容 400；记忆开关关着 409；内容不适合记（密钥、个人信息、一次性数字……）400（`code` 是原因）。返回 201 `{ id, action: created \| updated }`（和已有的相似条目合并时是 `updated`） |
 | PATCH | /me/memory/settings | `{ memory?, chatHistory? }` 自己的「参考已保存的记忆」「参考聊天记录」开关；审计 `memory.settings` |
 | PATCH | /me/memory/:id | `{ content?, category? }` 改自己的一条（内容过格式规则：像密钥的串、邮箱、电话、证件号、卡号 400）；改完 `origin = user`，内容变了 `structure` 清空（后台整理再补） |
 | DELETE | /me/memory/:id | 删自己的一条；不是自己的 404 |
@@ -358,6 +359,10 @@ OAuth 2.0 的选项（`auth.oauth`）：
 |---|---|---|
 | GET | /ontology/:id/benchmark?draft=1 | 基准问题的现状（查看权限）：`{ setId, visible, questions: [{ id, input, needsStored }], answerability, lastRun }`。`answerability` 按已发布定义（`draft=1` 按草稿）确定性检查每道题要用的类型和指标在不在、能不能算：`{ rate, answerable, total, excluded, awaitingPlatform, byPlatform: [{ platform, n }], cases: [{ caseId, input, status: answerable / unanswerable / needs_stored / needs_platform, reasons, platforms?, step? }] }`，`rate` = 能答的 ÷（全部 − 同意存储后可答 − 接入平台后可答），分母 0 时 `null`。原因里写业务名称；`step` 是该回到构建的第几步。`visible: false` = 看不到评估集。`lastRun` 是最近一次跑基准问题的评估任务 |
 | PUT | /ontology/:id/benchmark | `{ cases }` 写基准问题（编辑权限，整份替换，用例格式同评估集，带 `ontologyRefs` / `expectedMetrics` / `needsStored` / `expectedAction`）。没有评估集就建一个「{本体名} · 基准问题」，`settings.benchmarkSetId` 指向它。写入前去重与挑选：只差全角半角、大小写、空白、句末标点的题算同一道（`benchmarkKey`），按来源 `origin` 留 `user > history > generated`；超过 30 道时按话题轮流挑 30 道。返回 `{ setId, count, removedDuplicates, dropped }`。经评估集改了 `generated` / `history` 题的题目或期望值时记成 `user` |
+| POST | /ontology/answer-first/unconfirm | 撤回刚才「确认 / 认证为团队口径」：能发布公共本体的人；只撤点确认得来的、之后没发布过新版本的（否则 409 `basis_not_undoable`），回到默认口径；审计 `ontology.basis.unconfirm` |
+| GET | /ontology/basis | 默认口径的现状（只读、不取数）：`{ state: none \| default \| confirmed, canConfirm, defaults, confirmed?: { by, left?, at, id? }, me }`；卡片据此把确认前算的出处也显示成已认证 |
+| POST | /ontology/:id/benchmark/verify | `{ input, metrics }`「答对了，存为基准问题」（编辑权限）：团队真实问过、有人确认答对的题。同一句话（`benchmarkKey`）已有就补 `verified: { by, at }` 并合并指标，返回 `{ caseId, added: false }`；题库已满 30 道时 `{ full: true }`、不存、不挤掉已有的题；否则追加 `origin: history` + `verified`，返回 `{ caseId, added: true }`。不写期望数值。变更前后对比优先挑 `verified` 的题，逐题结果带 `verified` |
+| POST | /ontology/:id/benchmark/verify/undo | `{ caseId, added }` 撤回：`added` 为真删掉这道题，否则只去掉 `verified` |
 | POST | /ontology/:id/benchmark/run | `{ draft? }`（默认 `true`）跑一遍基准问题：建评估任务（`config.ontology`），返回 201 `{ evalRunId, answerability }`，进度看 `GET /evals/runs/:id`。用 Kumi 的配置提供模型；指标：回答相关性、指标口径一致（0.9）、有期望数值时 `expected_metrics`（1）、有期望动作时 `expected_action`（1）、有期望输出时正确性。没有题 400 |
 | GET | /ontology/answer-first | 先答后建（[ARCHITECTURE.md](ARCHITECTURE.md)「默认本体」）的状态，不生成：`{ state, canConfirm, platforms, choices?, decisions?, answer?, answerError?, questions?, published?, ontologyId?, blocked? }`。`state`：`unavailable` / `custom`（人搭的公共本体）/ `building` / `no_platform` / `ready` / `choose`（先选广告账户或站点，`choices` 带候选；列不出候选时 `choices[].manual` 让人直接填）/ `waiting`（不能发布公共本体的人）/ `blocked`（`[{ platform, label, message, next? }]`，`next.kind` 是 connect / integration / settings）/ `default`（默认口径已生效、没确认）/ `confirmed` |
 | POST | /ontology/answer-first | 同上，能发布公共本体的人调用时该生成就生成（仅登录）：`{ picks?: { <设置键>: <值> } }`（首屏选的广告账户或人填的编号——先查格式、再只读试调用验证）。按数据包默认口径生成公共本体并发布（版本 `kind: default`，审计 `ontology.default`）；`state = default` 时带第一个数（昨天对比前一天，`answer.provenance.defaultBasis = true`）、要人定的口径（`decisions`）与接着问（`questions`） |
@@ -568,7 +573,7 @@ Kumi 在本体搭建模式里的工具（不是 HTTP 接口；`server/ontology/b
 - 委派出去的子 Agent 跟 Kumi 会话的确认方式，不因子 Agent 自己开着 Solo 放宽；子 Agent 的运行跟随所在会话。运行中修改，下一次工具调用就按新方式。审计 `session.approvalMode`（`{ from, to, agentId }`）。
 - 免确认名单在 `ask` / `sandbox` 下照常生效（Kumi 按人，见 `POST /agents/:id/auto-approve`）。`approval_required` 带 `alwaysAsk: true` 时这次调用永远要确认（团队记忆、读到外部内容后写记忆、自动规则会话、本体动作强制确认），不给「以后自动执行」。
 
-**确认**（`POST /actions/:id/decision`）：`{ approved, reason?, args? }`。要能编辑这次运行所在的会话，而且**只有发起这次运行的人**（委派链顶层运行的 `run_started.startedBy`）能做决定——会话分享给别人编辑、工作空间所有者也不能替他批，403；`approval_required` 带 `requestedBy: { id, name }`，别人的确认卡上写「等待 <名字> 确认」、不给按钮。`approval_required.notice`（`team_memory` / `external_content`）是卡片上「为什么要你确认」的代码。自动规则准备好的挂起确认（`detached`）没有运行在等：允许时由服务端以你的身份重新检查并执行一次（要能编辑这个本体），返回 `{ ok, resumed: false, executed, status }`（`status`：done / unknown / failed / skipped / review / rejected）；过期 409。确认卡点「允许执行」时先查套餐，402 时确认不变、还在等。
+**确认**（`POST /actions/:id/decision`）：`{ approved, reason?, args?, revise? }`。`revise: true`（只和 `approved: false` 一起，`reason` 必填，否则 400）是「不，改成…」：这次不执行，`reason` 作为修改意见交回给模型，模型按它改好后重新调用、出新的确认卡；`approval_decided` 带 `revise: true`。要能编辑这次运行所在的会话，而且**只有发起这次运行的人**（委派链顶层运行的 `run_started.startedBy`）能做决定——会话分享给别人编辑、工作空间所有者也不能替他批，403；`approval_required` 带 `requestedBy: { id, name }`，别人的确认卡上写「等待 <名字> 确认」、不给按钮。`approval_required.notice`（`team_memory` / `external_content`）是卡片上「为什么要你确认」的代码。自动规则准备好的挂起确认（`detached`）没有运行在等：允许时由服务端以你的身份重新检查并执行一次（要能编辑这个本体），返回 `{ ok, resumed: false, executed, status }`（`status`：done / unknown / failed / skipped / review / rejected）；过期 409。确认卡点「允许执行」时先查套餐，402 时确认不变、还在等。
 
 **先预览后确认**（[CARDS.md](CARDS.md) 第 5 节）：系统集成的写操作声明了 `preview` 时，确认记录的 `preview` 是「发出去的样子」与影响面。带 `args` 时服务端只采纳 `preview.editable` 路径上的改动——别的路径改了返回 400「只能修改预览里标出的内容」；改后的参数按动作的参数 schema 校验，不通过 400；通过后原参数留在 `args`、改后的写进 `editedArgs`，审计 `action.edit`（`{ actionId, tool, changes: [{ path, before, after }] }`，值已脱敏），工具按改后的参数执行。
 
@@ -789,10 +794,13 @@ Kumi 在本体搭建模式里的工具（不是 HTTP 接口；`server/ontology/b
 | GET | /.well-known/oauth-authorization-server（同内容：/.well-known/openid-configuration，及各自的 `/mcp` 后缀形式） | RFC 8414：`issuer = KUMI_PUBLIC_URL`、只收 `S256`、只收公开客户端（`none`）、`client_id_metadata_document_supported: true`、`authorization_response_iss_parameter_supported: true` |
 | POST | /oauth/register | RFC 7591 动态注册（Cursor / VS Code 仍要）：必须带 `application_type`（web / native），只发公开客户端；`web` 回调只收 https（回环 http 例外），`native` 另收自定义 scheme；拒 `javascript:` / `data:` / `file:`；每 IP 每小时 20 次（429） |
 | GET | /oauth/authorize | `response_type=code`、`client_id`（DCR 的 `kc_…`，或 CIMD 文档的 https 地址）、`redirect_uri`（与登记的一条精确匹配，回环地址忽略端口）、`code_challenge` + `code_challenge_method=S256`（必填）、`state`、`scope`、`resource`（给了就必须是 `/mcp`）。client 或回调不合法：本页报错、不跳转；其余错误跳回客户端（`error`、`state`、`iss`）。合法时存同意请求（10 分钟、一次性、绑定浏览器 Cookie `kumi_oauth` / 生产 `__Host-kumi_oauth`），302 到同意页 `/oauth/consent?req=…` |
-| GET | /api/oauth/requests/:id | 同意页数据（登录 Cookie + 同一浏览器）：客户端名、类型（dcr / cimd）、是否已验证、提供方域名、回调域名、请求的权限、可选工作空间（含是否允许外部连接）；过期 / 用过 / 换了浏览器 410 `oauth_request_expired` |
+| GET | /api/oauth/requests/:id | 同意页数据（登录 Cookie + 同一浏览器）：客户端名、类型（dcr / cimd）、是否已验证、提供方域名、回调域名、请求的权限、可选工作空间（含是否允许外部连接）、`legal?: { privacy?, terms? }`（`KUMI_PRIVACY_URL` / `KUMI_TERMS_URL`，只认 https）；过期 / 用过 / 换了浏览器 410 `oauth_request_expired` |
 | POST | /api/oauth/requests/:id/decision | `{ approve, workspaceId?, scopes? }` → `{ redirect }`（允许：`code`、`state`、`iss`；取消：`error=access_denied`）。查看者只能授 `kumi:read`；工作空间关了外部连接 403 `mcp_disabled` |
 | POST | /oauth/token | `authorization_code`（核 PKCE、redirect_uri、client、resource；授权码 60 秒一次性，重放 → 撤销整个授权并审计 `oauth.code.reuse`）、`refresh_token`（每次轮换；旧刷新令牌再被用 → 撤销整个授权，审计 `oauth.refresh.reuse`）。返回 `access_token`（`kat_…`，1 小时）、`refresh_token`（`krt_…`，30 天，不超过授权的 180 天）、`token_type: Bearer`、`expires_in`、`scope`；每 IP 每分钟 60 次 |
 | POST | /oauth/revoke | RFC 7009：访问令牌只撤它，刷新令牌连带整个授权；认不得的令牌也回 200 |
+| GET | /.well-known/openai-apps-challenge | ChatGPT 目录的域名验证：纯文本返回 `KUMI_OPENAI_APPS_CHALLENGE`，没配 404 |
+
+授权服务元数据的 `scopes_supported` 是三项权限加 `offline_access`（Kumi 总是发刷新令牌）。CIMD 只收公开客户端：文档的 `token_endpoint_auth_method` 是 `none`，或 `token_endpoint_auth_methods_supported` 里有 `none`（ChatGPT 的文档默认 `private_key_jwt`、也支持 `none`），一律按 PKCE，`client_assertion` 不验也不用。
 
 权限（scope）：`kumi:read`（只读：查本体、算指标、看背景、技能、资源、prompts；总是包含）、`kumi:run`（`ask_kumi` 等运行工具）、`kumi:write`（写工具，每次都要你确认）。有效角色 = min(成员当前角色, scope 上限)，再经资产 ACL；成员被移出 → 令牌失效，被降为查看者 → 只剩只读。令牌只认 `Authorization: Bearer` 请求头，库里只存哈希；**MCP 令牌调 `/api/*` 一律 403**（`mcp_token_rejected`）。
 
@@ -808,8 +816,8 @@ Kumi 在本体搭建模式里的工具（不是 HTTP 接口；`server/ontology/b
 **MCP 端点：`POST /mcp`**
 
 - 协议：`2026-07-28`（无状态，`server/discover`，多轮往返 `input_required`，列表带 `ttlMs` / `cacheScope`）与握手式旧版 `2025-11-25` / `2025-06-18`（`initialize` + `Mcp-Session-Id`，会话存在本进程、30 分钟无活动过期，会话号绑定授权）。2026-07-28 的 GET 回 405；`MCP-Protocol-Version` 与 `_meta` 不一致回 400；`Origin` 不是 Kumi / 回环 / 已知客户端 / `KUMI_MCP_ALLOWED_ORIGINS` 时 403；请求体上限 1 MB。
-- 没令牌：401 + `WWW-Authenticate: Bearer resource_metadata="…/.well-known/oauth-protected-resource/mcp", scope="kumi:read"`；scope 不够的 `tools/call`：403 `error="insufficient_scope"`，`scope` 写全（已授权 ∪ 需要的），客户端据此重新授权。
-- 工具（`server/mcp-server/tools/`，`tools/list` 只列令牌允许的）：
+- 没令牌 / 令牌无效：401 + `WWW-Authenticate: Bearer resource_metadata="…/.well-known/oauth-protected-resource/mcp", scope="kumi:read kumi:run kumi:write"`（要全部权限，同意页按角色收紧、用户可去掉）；scope 不够的 `tools/call`：403 `error="insufficient_scope"`，`scope` 写全（已授权 ∪ 需要的），客户端据此重新授权。
+- 工具（`server/mcp-server/tools/`，`tools/list` 只列令牌允许的）：每个工具四个注解（`readOnlyHint` / `destructiveHint` / `openWorldHint` / `idempotentHint`）都显式给出，有结构化结果的带 `outputSchema`，并带 `securitySchemes: [{ "type": "oauth2", "scopes": ["<它要的 scope>"] }]`（`_meta.securitySchemes` 同值）。确认卡资源只对 ChatGPT 带 `_meta.ui.domain`（`KUMI_PUBLIC_URL` 的 origin）。
 
 | scope | 工具 |
 |---|---|

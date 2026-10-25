@@ -1,5 +1,6 @@
 import { Fragment, useCallback, useRef, type ReactNode } from "react";
-import { ExternalLink, History, Pencil, Pin, PinOff, Settings, Users } from "lucide-react";
+import { ExternalLink, History, House, HousePlus, Pencil, Pin, PinOff, Settings, Users } from "lucide-react";
+import { setAppOnHome } from "@/features/ui-config/live";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { toast } from "sonner";
 import { patch } from "@/api";
@@ -7,7 +8,7 @@ import { t } from "@/lib/i18n";
 import { go } from "@/app/useRoute";
 import { appMenuItems, menuRoute, openAppInNewWindow, requestAppAction, type AppMenuAction, type AppMenuInfo } from "./appMenu";
 
-const ICON: Record<AppMenuAction, typeof Pencil> = { iterate: Pencil, pin: Pin, unpin: PinOff, share: Users, versions: History, "open-window": ExternalLink, settings: Settings };
+const ICON: Record<AppMenuAction, typeof Pencil> = { iterate: Pencil, pin: Pin, unpin: PinOff, "home-add": HousePlus, "home-remove": House, share: Users, versions: History, "open-window": ExternalLink, settings: Settings };
 
 /**
  * 应用条目的菜单（侧边栏固定的应用、临时出现的应用、收起时图标栏的应用都用这一个）：⋯ 点开，右键 / Shift+F10 / 菜单键也打开同一个菜单。
@@ -39,6 +40,7 @@ export function AppItemMenu({
   const content = useRef<HTMLDivElement>(null);
   const run = (action: AppMenuAction) => {
     if (action === "pin" || action === "unpin") onPin(action === "pin");
+    else if (action === "home-add" || action === "home-remove") void setAppOnHome(app.ref, action === "home-add", app.name);
     else if (action === "open-window") openAppInNewWindow(app.ref);
     else if (action === "iterate") requestAppAction(app.ref, "iterate");
     else go(menuRoute(app, action));

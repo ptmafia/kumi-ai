@@ -288,6 +288,8 @@ export async function startFakePlatforms(): Promise<FakePlatforms> {
         }
         return json(200, { results });
       }
+      // 授权账号能直接访问的客户账号（内置模板的试调用动作）
+      if (u.pathname.endsWith("/customers:listAccessibleCustomers")) return json(200, { resourceNames: [`customers/${FAKE_IDS.googleCustomer}`] });
       if (!u.pathname.endsWith(`/customers/${FAKE_IDS.googleCustomer}/googleAds:search`)) return json(404, { error: { code: 404, message: "not found" } });
       const q = String(body?.query ?? "");
       const between = /segments\.date\s+BETWEEN\s+'(\d{4}-\d{2}-\d{2})'\s+AND\s+'(\d{4}-\d{2}-\d{2})'/i.exec(q);

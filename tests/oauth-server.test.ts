@@ -83,7 +83,7 @@ test("/mcp 没令牌：401 + WWW-Authenticate（resource_metadata、scope）；�
   const w = r.headers.get("www-authenticate") ?? "";
   assert.match(w, /^Bearer /);
   assert.ok(w.includes(`resource_metadata="${base}/.well-known/oauth-protected-resource/mcp"`));
-  assert.ok(w.includes('scope="kumi:read"'));
+  assert.ok(w.includes('scope="kumi:read kumi:run kumi:write"'), "要全部 scope（同意页按角色收紧，写操作每次另要确认）");
   const bad = await mcpPost("kat_nope");
   assert.equal(bad.status, 401);
   assert.match(bad.headers.get("www-authenticate") ?? "", /error="invalid_token"/);

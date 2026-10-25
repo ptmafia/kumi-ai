@@ -1,5 +1,5 @@
-import { lazy, Suspense, useId, useMemo, useState, type ComponentType } from "react";
-import { AlertTriangle, Bookmark, BookmarkCheck, ClipboardList, ExternalLink, MoreHorizontal } from "lucide-react";
+import { lazy, Suspense, useEffect, useId, useMemo, useState, type ComponentType } from "react";
+import { AlertTriangle, BadgeCheck, Bookmark, BookmarkCheck, CircleDashed, ClipboardList, ExternalLink, MoreHorizontal } from "lucide-react";
 import { isReviewableCard, isServerReviewCard } from "../../../shared/reviews";
 import type { CardActionState } from "../../../shared/card-action";
 import type { CardAction, CardDetails, CardSourceInfo, CardType, ChannelWarning } from "../../../shared/cards/types";
@@ -25,10 +25,11 @@ import { Spinner } from "@/components/ui/spinner";
 import { NameDialog } from "@/components/NameDialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { joinList, t } from "@/lib/i18n";
-import { metricDrawerTarget, sourceHint, sourceLabel, sourceNotes, uniqueSources, type MetricDrawerTarget } from "./sources";
+import { metricDrawerTarget, sourceHint, sourceLabel, sourceNotes, trustMark, uniqueSources, type MetricDrawerTarget } from "./sources";
 import { anyIncomplete, narrowSources, shortDate, syncingSources } from "./explain";
 import { tidyLongDecimals } from "./format";
 import { ExplainPanel } from "./ExplainPanel";
+import { checkBasisOnce, useBasisConfirmed } from "./basisState";
 import { CardCellGapsContext, CardGapsContext, gapLine, gapsOf } from "./gaps";
 import { cn } from "@/lib/utils";
 
@@ -118,13 +119,15 @@ export type CardViewProps = {
   saved?: boolean;
   /** 发起评审（review 按钮与 ⋯ 菜单，交互卡片 §6.2）：能评审的卡片、对会话有编辑权限、这张卡片没有进行中的评审时才给 */
   onRequestReview?: () => void;
+  /** 这张卡回答的那句提问（会话里这一轮用户的原话）：「怎么算的」里给能编辑本体的人「答对了，存为基准问题」（T 可信与可控） */
+  question?: string;
 };
 
 /**
  * 一张交互卡片（spec §3.4、§3.8）：统一外壳——标题、副标题、降级说明、正文、渠道提示、说明、出处、动作栏。
  * 卡片宽度 = 会话正文列宽，不横向滚动；长文本一律换行，只有带 title 的单行标签可以省略号。
  */
-export function CardView({ details, onAction, onSave, saved, onRequestReview }: CardViewProps) {
+export function CardView({ details, onAction, onSave, saved, onRequestReview, question }: CardViewProps) {
   const env = useCardEnv();
   const { card: raw, verification } = details;
   // 服务端生成的卡片（本体变更清单）：标题与按钮按界面语言重写（存的是发起人语言的文字）
@@ -284,7 +287,7 @@ export function CardView({ details, onAction, onSave, saved, onRequestReview }: 
           )}
         </footer>
       )}
-      {canExplain && explaining && <ExplainPanel id={explainId} sources={sources} onOpenStep={env.onOpenStep} />}
+      {canExplain && explaining && <ExplainPanel id={explainId} sources={sources} onOpenStep={env.onOpenStep} question={readOnly ? undefined : question} />}
       {naming && (
         <NameDialog
           title={t("存到资产库")}
@@ -297,6 +300,36 @@ export function CardView({ details, onAction, onSave, saved, onRequestReview }: 
         />
       )}
     </section>
+  );
+}
+
+/**
+ * 来源行每个指标前面的认证标记（T 可信与可控，设计 §1.2）：小胶囊，和后面「平台口径 · 实时」那串字分开——
+ * 已认证：绿底 + 勾 +「已认证」；默认口径：暖色虚线框 + 虚线圈 +「默认口径」。悬停与读屏是完整的一句（谁、何时认证 / 还没确认）。
+ * 第一次出现时查一次默认口径的现状（确认前算的卡片也按确认人显示已认证、认证人是自己时写「你」）。
+ */
+export function TrustMarkView({ source }: { source: CardSourceInfo }) {
+  useBasisConfirmed();
+  const mark = trustMark(source);
+  const has = !!source.metric && (!!source.metric.defaultBasis || !!source.metric.certified);
+  useEffect(() => {
+    if (has) void checkBasisOnce();
+  }, [has]);
+  if (!mark) return null;
+  const Icon = mark.kind === "certified" ? BadgeCheck : CircleDashed;
+  return (
+    <span
+      data-trust-mark={mark.kind}
+      title={mark.title}
+      className={cn(
+        "mr-1 inline-flex items-center gap-0.5 rounded-full px-1.5 align-[0.05em] text-micro leading-5 font-medium whitespace-nowrap",
+        mark.kind === "certified" ? "bg-ok-bg text-ok-fg" : "border border-dashed border-warn-border bg-warn-surface text-warn-fg",
+      )}
+    >
+      <Icon aria-hidden className="size-3 shrink-0" />
+      {mark.label}
+      <span className="sr-only"> · {mark.title}</span>
+    </span>
   );
 }
 
@@ -314,8 +347,9 @@ function Sources({ sources, onOpen, explain }: { sources: CardSourceInfo[]; onOp
   const incomplete = anyIncomplete(sources);
   return (
     <div className="flex min-w-0 flex-1 basis-48 flex-col gap-0.5">
-      <div className="flex min-w-0 items-baseline justify-between gap-x-3 gap-y-1">
-      <p data-card-sources className={cn("m-0 min-w-0 text-caption break-words", incomplete ? "text-warn-fg" : "text-ink-3")}>
+      {/* 来源文字至少占 14rem，放不下时「怎么算的」换到下一行（窄屏日文「「計算方法」を閉じる」很长，挤得来源一字一行） */}
+      <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+      <p data-card-sources className={cn("m-0 min-w-0 flex-1 basis-56 text-caption break-words", incomplete ? "text-warn-fg" : "text-ink-3")}>
         {incomplete && <span className="font-semibold">{syncingSources(sources) ? t("sync::回填中") : t("没取全")} · </span>}
         {before}
         {uniqueSources(sources).map((s, i) => {
@@ -326,8 +360,9 @@ function Sources({ sources, onOpen, explain }: { sources: CardSourceInfo[]; onOp
           return (
             <span key={s.stepId}>
               {i > 0 && sep}
+              <TrustMarkView source={s} />
               {open ? (
-                <button type="button" title={hint} onClick={open} data-card-source={target ? "metric" : "step"} className={cn("relative hit-area rounded-xs underline decoration-border-strong underline-offset-2 outline-none focus-visible:shadow-focus", incomplete ? "text-warn-fg" : "text-ink-2 hover:text-ink")}>
+                <button type="button" title={hint} onClick={open} data-card-source={target ? "metric" : "step"} className={cn("relative hit-area rounded-xs text-left underline decoration-border-strong underline-offset-2 outline-none focus-visible:shadow-focus", incomplete ? "text-warn-fg" : "text-ink-2 hover:text-ink")}>
                   {label}
                 </button>
               ) : (

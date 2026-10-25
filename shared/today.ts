@@ -11,9 +11,10 @@ import { LOCALE_TAG, msg, type Locale, type Params } from "./i18n/index.ts";
 import { addDays } from "./ontology/time.ts";
 import { collectNumbers, shownNumbers, unbackedNumbers } from "./ontology/build/number-provenance.ts";
 import type { MetricProvenance } from "./ontology/labels.ts";
+import { displayName } from "./ontology/term-dictionary.ts";
 
 /** 排序打平时按这个顺序（越靠前越先）；也是设置里的顺序 */
-export const TODAY_KINDS = ["connection", "stock", "rule", "pending", "goal", "anomaly"] as const;
+export const TODAY_KINDS = ["connection", "stock", "site", "rule", "pending", "goal", "anomaly"] as const;
 export type TodayKind = (typeof TODAY_KINDS)[number];
 export const isTodayKind = (x: unknown): x is TodayKind => typeof x === "string" && (TODAY_KINDS as readonly string[]).includes(x);
 
@@ -28,6 +29,7 @@ export const TODAY_CANDIDATES_MAX = 12;
 export const TODAY_KIND_LABEL: Record<TodayKind, string> = {
   connection: msg("today::连接需要重新授权"),
   stock: msg("today::主推商品库存"),
+  site: msg("today::广告落地页"),
   rule: msg("today::自动规则提醒"),
   pending: msg("today::等你处理的事"),
   goal: msg("today::目标进度"),
@@ -36,6 +38,7 @@ export const TODAY_KIND_LABEL: Record<TodayKind, string> = {
 export const TODAY_KIND_HELP: Record<TodayKind, string> = {
   connection: msg("today::平台授权过期、数据取不到时提醒你重新连接。"),
   stock: msg("today::团队记下的主推商品缺货或库存低时提醒。"),
+  site: msg("today::广告还在花钱、落地页却接不住时提醒：跳出率突然升高，或点了广告却没到网站。接好广告平台和 Ptengine 后才有。"),
   rule: msg("today::你建的或提醒你的自动规则最近 24 小时触发了。"),
   pending: msg("today::有评审、准备好的动作在等你，或你的自动化停了。"),
   goal: msg("today::目标与 KPI 落后、超出或已达成。"),
@@ -115,10 +118,21 @@ export type TodayData =
       currency?: string;
       at: number;
     }
+  /**
+   * 广告落地页（server/today/site.ts）：钱还在花、网站却接不住——bounce：活动带来的访问跳出率比前 7 天明显升高、广告没收量；
+   * arrival：广告点击了，网站上按活动参数记到的访问比平时少一半以上。objects 按昨天花费从高到低，最多 5 个；count 是全部几个
+   */
+  | { kind: "site"; ontologyId: string; signal: "bounce" | "arrival"; day: string; count: number; objects: SiteObject[]; currency?: string; platforms: string[]; at: number }
   /** 等你处理：评审、准备好等你确认的动作、你的自动化 / 自动规则停了 */
   | { kind: "pending"; reviews: { id: string; name: string }[]; prepared: { sessionId: string; title: string; count: number }[]; paused: { kind: "automation" | "rule"; id: string; title: string; ontologyId?: string }[]; at: number }
   /** 连接需要重新授权（系统集成的授权被平台拒绝 / MCP 连接出错） */
   | { kind: "connection"; items: { id: string; name: string; mcp: boolean }[]; at: number };
+
+/**
+ * 广告落地页（site，P 流）：一个广告活动昨天的广告数据（花费、点击）和网站上按活动参数对上的访问（访问、跳出率），与前 7 天比。
+ * per100 / basePer100：每 100 次广告点击网站记到几次访问（昨天 / 前 7 天合计）
+ */
+export type SiteObject = { oid: string; title: string; utm: string; spend: number; clicks: number | null; visits: number; bounceRate: number | null; baseBounceRate: number | null; per100: number | null; basePer100: number | null };
 
 /** 规则命中的一个对象：编号（_oid）、名字、规则这次算的数 */
 export type TodayObject = { oid: string; title: string; values?: Record<string, number | null> };
@@ -141,6 +155,8 @@ export function todayScore(d: TodayData): number {
       return 95;
     case "stock":
       return d.level === "out" ? 90 : 70;
+    case "site":
+      return d.signal === "arrival" ? 85 : 80;
     case "rule":
       return d.prepared ? 88 : 72;
     case "pending":
@@ -168,6 +184,8 @@ export function todayTone(d: TodayData): TodayTone {
       return "bad";
     case "stock":
       return d.level === "out" ? "bad" : "warn";
+    case "site":
+      return "bad";
     case "rule":
       return "warn";
     case "pending":
@@ -186,6 +204,8 @@ export function todayKey(d: TodayData): string {
       return "connection:" + d.items.map((x) => x.id).sort().join(",");
     case "stock":
       return `stock:${d.ontologyId}:${d.handle}:${d.level}`;
+    case "site":
+      return `site:${d.ontologyId}:${d.signal}:${d.day}`;
     case "rule":
       return `rule:${d.ruleId}:${d.at}`;
     case "pending":
@@ -322,8 +342,8 @@ export type TodayAsk = { key: string; intent: "look" | "prepare_pause" };
 export const TODAY_ASK_INTENTS = ["look", "prepare_pause"] as const;
 /** prompt：发给 Kumi 的那句话（用户气泡里显示的就是它，短句，不带名单）；today：带上的这一条 */
 export type TodayActionView = { id: TodayActionId; label: string; primary: boolean } & ({ prompt: string; today?: TodayAsk } | { route: TodayRoute });
-/** list：展开看的名单（规则命中的对象名，标题里不再列名字） */
-export type TodayView = { title: string; detail: string; actions: TodayActionView[]; list?: string[] };
+/** list：展开看的名单（规则命中的对象名，标题里不再列名字）；why：为什么提醒这一条（「为什么提醒」展开的一句，h 流 2.2） */
+export type TodayView = { title: string; detail: string; actions: TodayActionView[]; list?: string[]; why: string };
 
 /** 「09:00」/「10/16 09:00」：同一天只写时间 */
 function whenText(at: number, now: number, locale: Locale, timeZone?: string): string {
@@ -371,7 +391,8 @@ export function todayView(item: TodayItem, o: { tr: Tr; locale: Locale; now: num
           : { id: "look", label: tr("today::看看"), primary: false, prompt: tr("today::看看「{title}」提醒的 {n} 个{type}", { title: d.title, n: d.count, type }), today: { key: item.key, intent: "look" } },
       );
       const list = d.objects.map((x) => x.title).filter(Boolean);
-      return { title, detail, actions, ...(list.length ? { list } : {}) };
+      const why = tr("today::你的自动规则「{title}」条件满足了。规则在「自动化」里，随时能停、能改。", { title: d.title });
+      return { title, detail, actions, why, ...(list.length ? { list } : {}) };
     }
     case "stock": {
       const title =
@@ -384,24 +405,28 @@ export function todayView(item: TodayItem, o: { tr: Tr; locale: Locale; now: num
       return {
         title,
         detail,
+        why: tr("today::这件商品记在「{record}」里，是正在主推的；库存不够时广告还在推它，钱就白花了。", { record: d.record }),
         actions: [
           { id: "look", label: tr("today::看看"), primary: false, prompt: tr("today::主推商品「{product}」现在库存怎么样？哪些在投的广告活动还在推它？", { product: d.product }) },
           { id: "prepare_pause", label: tr("today::准备暂停"), primary: true, prompt: tr("today::把还在推主推商品「{product}」的在投广告活动准备暂停，先给我确认", { product: d.product }) },
         ],
       };
     }
+    case "site":
+      return siteView(item.key, d, o);
     case "anomaly": {
       const value = todayNumber(d.value, d.format, locale, d.currency);
       const mean = todayNumber(d.mean, d.format, locale, d.currency);
       const p = pct(d.change, locale);
-      const metric = spaced(plainMetricTitle(d.metricTitle), locale);
+      const metric = spaced(plainMetricTitle(displayName(d.metricTitle, locale)), locale);
       const title = d.change < 0 ? tr("today::昨天{metric} {value}，比前 7 天均值 {mean} 低 {pct}", { metric, value, mean, pct: p }) : tr("today::昨天{metric} {value}，比前 7 天均值 {mean} 高 {pct}", { metric, value, mean, pct: p });
       const platforms = d.provenance?.platforms?.length ? d.provenance.platforms.join(tr("、")) : "";
       const detail = platforms ? tr("today::{platforms} · {day} 与前 7 天比", { platforms, day: mdText(d.day, locale) }) : tr("today::{day} 与前 7 天比", { day: mdText(d.day, locale) });
       // 发给 Kumi 的那句话带上提醒自己的数与对比期间（3008 2026-10-25：只带变化幅度时模型自己除错了，回答「并没有高 16.1%」）
       const askParams = { day: d.day, metric: d.metricTitle, value, mean, from: addDays(d.day, -7), to: addDays(d.day, -1), pct: p };
       const ask = d.change < 0 ? tr("today::昨天（{day}）{metric}是 {value}，比前 7 天（{from}–{to}）均值 {mean} 低了 {pct}，为什么？", askParams) : tr("today::昨天（{day}）{metric}是 {value}，比前 7 天（{from}–{to}）均值 {mean} 高了 {pct}，为什么？", askParams);
-      return { title, detail, actions: [{ id: "why", label: tr("today::看原因"), primary: true, prompt: ask }] };
+      const why = d.change < 0 ? tr("today::昨天比前 7 天均值低了 {pct}，超出了平时的波动（变化超过 15%，且超过平时波动的 2 倍才提醒）。", { pct: p }) : tr("today::昨天比前 7 天均值高了 {pct}，超出了平时的波动（变化超过 15%，且超过平时波动的 2 倍才提醒）。", { pct: p });
+      return { title, detail, why, actions: [{ id: "why", label: tr("today::看原因"), primary: true, prompt: ask }] };
     }
     case "goal": {
       // 数字放在前半句（窄屏只显示一行时也看得到），目标名放进出处行
@@ -425,7 +450,15 @@ export function todayView(item: TodayItem, o: { tr: Tr; locale: Locale; now: num
           ? // 已达成：首页这一条就是答案，「看看」带上这一条，对话里直接用同一份进度（r14：点了还要等 78 秒重算、数还和首页差 0.01）
             [{ id: "look", label: tr("today::看看"), primary: false, prompt: tr("today::「{goal}」现在进度怎么样？", { goal: d.goal }), today: { key: item.key, intent: "look" } }]
           : [{ id: "adjust", label: tr("today::看怎么调"), primary: true, prompt: tr("today::「{goal}」现在进度怎么样？离目标还差多少、该怎么调？", { goal: d.goal }) }];
-      return { title, detail, actions };
+      const why =
+        d.status === "met"
+          ? tr("today::「{goal}」是团队记下的目标，Kumi 每天对一次进度：已经达成。", { goal: d.goal })
+          : d.status === "exceeded"
+            ? tr("today::「{goal}」是团队记下的目标，Kumi 每天对一次进度：已经超出上限。", { goal: d.goal })
+            : d.status === "at_risk"
+              ? tr("today::「{goal}」是团队记下的目标，Kumi 每天对一次进度：按现在的节奏，期末会超出上限。", { goal: d.goal })
+              : tr("today::「{goal}」是团队记下的目标，Kumi 每天对一次进度：时间已经过了一部分，进度还没跟上。", { goal: d.goal });
+      return { title, detail, actions, why };
     }
     case "pending": {
       const parts: string[] = [];
@@ -442,17 +475,78 @@ export function todayView(item: TodayItem, o: { tr: Tr; locale: Locale; now: num
         const p = d.paused[0];
         actions.push({ id: "open", label: tr("today::看看"), primary: !actions.length, route: d.paused.length > 1 ? { name: "automations", tab: "paused" } : p.kind === "rule" ? { name: "rules", ontologyId: p.ontologyId ?? "", ruleId: p.id } : { name: "automation", id: p.id } });
       }
-      return { title, detail, actions };
+      const why = d.reviews.length || preparedN ? tr("today::这些事要你拍板才会继续，Kumi 不会替你做决定。") : tr("today::停了的自动化不会再替你做事，看看原因再决定要不要恢复。");
+      return { title, detail, actions, why };
     }
     case "connection": {
       const title = d.items.length === 1 ? tr("today::「{name}」的连接需要重新授权", { name: d.items[0].name }) : tr("today::{n} 个连接需要重新授权", { n: d.items.length });
       return {
         title,
         detail: tr("today::授权过期后，用到它的指标、自动规则都取不到数据"),
+        why: tr("today::平台拒绝了 Kumi 的授权，不重新授权，这些数 Kumi 一个都取不到。"),
         actions: [{ id: "reconnect", label: tr("today::重新授权"), primary: true, route: { name: "connection", id: d.items[0].id, mcp: d.items[0].mcp } }],
       };
     }
   }
+}
+
+/**
+ * 广告落地页的一条：一个活动写名字和数，多个活动写几个、名字和数进展开的名单。
+ * 没到站（arrival）可能只是活动参数丢了、广告其实在带来生意：主按钮先「检查落地页」，暂停是次要的（设计复核 C2）
+ */
+function siteView(key: string, d: Extract<TodayData, { kind: "site" }>, o: { tr: Tr; locale: Locale }): TodayView {
+  const { tr, locale } = o;
+  const one = d.objects.length === 1 && d.count === 1 ? d.objects[0] : null;
+  const platforms = d.platforms.join(" × ");
+  const num = (v: number) => todayNumber(v, "number", locale);
+  const money = (v: number) => todayNumber(v, "currency", locale, d.currency);
+  const rate = (v: number | null) => (v === null ? "" : todayNumber(v, "percent", locale));
+  const bounce = d.signal === "bounce";
+  let title: string;
+  let detail: string;
+  let look: string;
+  let pause: string;
+  if (one) {
+    title = bounce
+      ? tr("today::「{campaign}」落地页跳出率升到 {rate}，广告还在花钱", { campaign: one.title, rate: rate(one.bounceRate) })
+      : tr("today::「{campaign}」昨天广告点击 {clicks} 次，网站只记到 {visits} 次访问", { campaign: one.title, clicks: num(one.clicks ?? 0), visits: num(one.visits) });
+    detail = bounce
+      ? tr("today::昨天花费 {spend} · 前 7 天跳出率 {base} · {platforms}", { spend: money(one.spend), base: rate(one.baseBounceRate), platforms })
+      : tr("today::昨天花费 {spend} · 平时每 100 次点击约 {n} 次到站 · {platforms}", { spend: money(one.spend), n: num(Math.round(one.basePer100 ?? 0)), platforms });
+    look = bounce ? tr("today::看看「{campaign}」落地页跳出率为什么升高", { campaign: one.title }) : tr("today::检查「{campaign}」的落地页：点了广告为什么没到网站？", { campaign: one.title });
+    pause = tr("today::准备暂停「{campaign}」", { campaign: one.title });
+  } else {
+    title = bounce ? tr("today::{n} 个广告活动的落地页跳出率升高，广告还在花钱", { n: d.count }) : tr("today::{n} 个广告活动点了广告却没到网站", { n: d.count });
+    detail = tr("today::{platforms} · {day} 与前 7 天比", { platforms, day: mdText(d.day, locale) });
+    look = bounce ? tr("today::看看落地页跳出率升高的 {n} 个广告活动", { n: d.count }) : tr("today::检查点了广告却没到网站的 {n} 个广告活动的落地页", { n: d.count });
+    // 名单比总数少（超过显示上限）：写清只暂停名单里花费最高的这几个（代码复核 I3）
+    const m = d.objects.length;
+    pause =
+      m < d.count
+        ? bounce
+          ? tr("today::准备暂停落地页跳出率升高、昨天花费最高的 {n} 个广告活动", { n: m })
+          : tr("today::准备暂停点了广告却没到网站、昨天花费最高的 {n} 个广告活动", { n: m })
+        : bounce
+          ? tr("today::准备暂停落地页跳出率升高的 {n} 个广告活动", { n: m })
+          : tr("today::准备暂停点了广告却没到网站的 {n} 个广告活动", { n: m });
+  }
+  const actions: TodayActionView[] = [
+    { id: "look", label: bounce ? tr("today::看看") : tr("today::检查落地页"), primary: !bounce, prompt: look, today: { key, intent: "look" } },
+    { id: "prepare_pause", label: tr("today::准备暂停"), primary: bounce, prompt: pause, today: { key, intent: "prepare_pause" } },
+  ];
+  // 名单带上数（一眼看出哪个更严重，设计复核 I4）
+  const list = one
+    ? undefined
+    : d.objects.map((x) =>
+        bounce
+          ? tr("today::{campaign} · 跳出率 {base} → {rate} · 昨天花费 {spend}", { campaign: x.title, base: rate(x.baseBounceRate), rate: rate(x.bounceRate), spend: money(x.spend) })
+          : tr("today::{campaign} · 点击 {clicks} → 到站 {visits} · 昨天花费 {spend}", { campaign: x.title, clicks: num(x.clicks ?? 0), visits: num(x.visits), spend: money(x.spend) }),
+      );
+  // 为什么提醒（「为什么提醒」展开的一句，h 流 2.2）
+  const why = bounce
+    ? tr("today::广告没收量，活动带来的访问却比平时更快离开：钱还在花，落地页没接住。昨天跳出率比前 7 天高 15 个百分点以上、至少 30 次访问才提醒。")
+    : tr("today::广告点击了，网站上按活动参数却记不到相应的访问：落地页可能打不开，或跳转时丢了活动参数。比平时少一半以上、昨天至少 50 次点击才提醒。");
+  return { title, detail, actions, why, ...(list ? { list } : {}) };
 }
 
 /**
@@ -480,6 +574,45 @@ export function todayUnbacked(item: TodayItem, o: { tr: Tr; locale: Locale; now:
   return unbackedNumbers([v.title, v.detail, ...v.actions.map((a) => ("prompt" in a ? a.prompt : ""))], todayFacts(item));
 }
 
+// ---------------------------------------------------------------- 昨天的数（h 流 2.1：无配置也有内容）
+
+/**
+ * 「今天」顶部一行「昨天的数」的一格：全量检测给异常算的同一组关键指标（目标里的优先，再按 ROAS、花费、销售额、订单），
+ * 不论有没有异常都留下来。mean / change：前 7 天至少 5 天有值、均值不为 0 时才有（不够时只写昨天的值）。
+ */
+export type TodayPulse = { metric: string; title: string; ontologyId: string; day: string; value: number; mean: number | null; change: number | null; format: TodayFormat; currency?: string; better: "up" | "down" | null; platforms: string[] };
+export type PulseView = { label: string; value: string; delta: string | null; tone: TodayTone; prompt: string };
+/** 一格最多放几个指标（与异常检测看的指标数一致） */
+export const TODAY_PULSE_MAX = 3;
+/** 变化小于这个比例写「和平时差不多」 */
+const PULSE_FLAT = 0.005;
+
+/** 一格怎么写：名字（去掉口径）、值、「比平时 +3%」、好坏、点了追问的那句话（带上数与对比期间，同「看原因」） */
+export function pulseView(p: TodayPulse, o: { tr: Tr; locale: Locale }): PulseView {
+  const { tr, locale } = o;
+  const value = todayNumber(p.value, p.format, locale, p.currency);
+  let delta: string | null = null;
+  let tone: TodayTone = "info";
+  if (p.change !== null && p.mean !== null) {
+    if (Math.abs(p.change) < PULSE_FLAT) delta = tr("today::和平时差不多");
+    else {
+      // 与指标异常那一条同一精度（最多 1 位小数），同一个数两处写法一样
+      const pctText = pct(p.change, locale);
+      delta = tr("today::比平时 {delta}", { delta: (p.change > 0 ? "+" : "−") + pctText });
+      if (p.better) tone = (p.change > 0) === (p.better === "up") ? "good" : "bad";
+    }
+  }
+  // 指标名是本体里的（建的人的语言）：按界面语言换成词典里的叫法（「花费」→ spend / 広告費），同首页其余地方
+  const metric = displayName(p.title, locale);
+  const prompt =
+    p.mean !== null
+      ? tr("today::昨天（{day}）{metric}是 {value}，前 7 天（{from}–{to}）均值 {mean}，帮我拆开看看哪里变了", { day: p.day, metric, value, mean: todayNumber(p.mean, p.format, locale, p.currency), from: addDays(p.day, -7), to: addDays(p.day, -1) })
+      : tr("today::昨天（{day}）{metric}是 {value}，帮我拆开看看", { day: p.day, metric, value });
+  const label = plainMetricTitle(metric);
+  // 英文词典里的叫法是小写（spend）：放在格子标题上首字母大写
+  return { label: locale === "en" ? label.charAt(0).toUpperCase() + label.slice(1) : label, value, delta, tone, prompt };
+}
+
 /** GET /home/today */
 export type TodayResponse = {
   /** pending：第一次打开，后台正在看（几秒后再取）；ready：已经看过 */
@@ -491,14 +624,18 @@ export type TodayResponse = {
   partial: boolean;
   /** 没取到的是哪些（哪一类、哪个平台、为什么；整类都没取到时 whole）；界面按 todayGapsView 写成一行 */
   gaps: TodayGap[];
-  /** 有没有可看的东西（有已发布的本体，或有过检测结果）；没有时首页不显示这一块 */
+  /** 有没有可看的东西（有已发布的本体，或有过检测结果）；没有时首页显示起步卡（h 流 2.4） */
   hasData: boolean;
+  /** 昨天的数（上一次全量检测；没有时空或没有） */
+  pulse?: TodayPulse[];
+  /** 真的还没有数据（没有看得到的已发布口径、也没有任何条目）：首页显示起步卡（h 流 2.4） */
+  noData?: boolean;
 };
 
 // ---------------------------------------------------------------- 没取到的数据（fix/today-partial）
 
 /** 一项没取到的：哪一类检测、哪个平台（认不出为 null）、为什么、这一类是不是整个都没取到（那这一类的提醒这次不会出现） */
-export type TodayGapReason = "timeout" | "rate_limited" | "auth" | "error";
+export type TodayGapReason = "timeout" | "rate_limited" | "auth" | "setup" | "error";
 export type TodayGap = { check: TodayKind; platform: string | null; reason: TodayGapReason; whole: boolean };
 
 /** 来源名里认平台（显示名照写） */
@@ -513,7 +650,8 @@ const platformIn = (s: string): string | null => PLATFORMS.find(([re]) => re.tes
 
 /**
  * 检测里的一个错误 → 一项没取到的：错误可以是来源报告（{ source, code, status?, detail? }，compute_metric 的 sourceErrors）、
- * 「来源名：错误码」的字符串（库存取数），或者异常。原因：超时（超时 / 中止）> 限流（rate_limited / 429）> 授权（auth_failed / not_connected / 401 / 403）> 出错。
+ * 「来源名：错误码」的字符串（库存取数），或者异常。原因：超时（超时 / 中止）> 限流（rate_limited / 429）> 平台那边缺权限或没开通（setup_required，
+ * 连接是好的，C 成熟连接）> 授权（auth_failed / not_connected / 401 / 403）> 出错。
  */
 export function todayGapOf(check: TodayKind, e: unknown, o: { whole?: boolean; platform?: string | null } = {}): TodayGap {
   const r = e && typeof e === "object" && !(e instanceof Error) ? (e as { source?: unknown; code?: unknown; status?: unknown; message?: unknown; detail?: { status?: unknown; timeout?: unknown } }) : null;
@@ -524,9 +662,11 @@ export function todayGapOf(check: TodayKind, e: unknown, o: { whole?: boolean; p
       ? "timeout"
       : /rate_limited|rate limit|too many|限流/i.test(text) || status === 429
         ? "rate_limited"
-        : /auth_failed|not_connected|unauthori|forbidden|授权/i.test(text) || status === 401 || status === 403
-          ? "auth"
-          : "error";
+        : /setup_required/i.test(text)
+          ? "setup"
+          : /auth_failed|not_connected|unauthori|forbidden|授权/i.test(text) || status === 401 || status === 403
+            ? "auth"
+            : "error";
   const platform = (r && typeof r.source === "string" ? platformIn(r.source) : null) ?? platformIn(text) ?? o.platform ?? null;
   return { check, platform, reason, whole: !!o.whole };
 }
@@ -546,6 +686,7 @@ export function mergeTodayGaps(gaps: TodayGap[]): TodayGap[] {
 /** 每一类检测没取到时说的是什么数据（人话：「库存」「关键指标」，不写「指标数据」） */
 const GAP_WHAT: Record<TodayKind, string> = {
   stock: msg("today::库存"),
+  site: msg("today::落地页数据"),
   anomaly: msg("today::关键指标"),
   goal: msg("today::目标进度"),
   rule: msg("today::提醒"),
@@ -557,6 +698,7 @@ const GAP_REASON: Record<TodayGapReason, string> = {
   timeout: msg("today::平台这次响应太慢"),
   rate_limited: msg("today::平台这会儿请求太多"),
   auth: msg("today::授权过期了，要重新连接"),
+  setup: msg("today::连接是好的，但平台那边缺权限或没开通"),
   error: msg("today::平台这次出错了"),
 };
 

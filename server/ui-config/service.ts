@@ -19,6 +19,11 @@ import {
   sameUiConfig,
   sidebarItemOf,
   uiStamp,
+  applyUiChanges,
+  areaIds,
+  UI_HOME_PINS_MAX,
+  type UiArea,
+  type UiHomePin,
   UiConfigError,
   UI_PROMOTED_MAX,
   type UiChangeNote,
@@ -28,13 +33,16 @@ import {
   type UiAssetView,
   type UiSidebarEntry,
   type UiState,
+  withNewTodaySections,
 } from "../../shared/ui-config.ts";
+import { TODAY_KINDS } from "../../shared/today.ts";
 
 export type UiScope = "me" | "team";
 type LayerContent = { config: UiConfig } | { patch: UiPatch };
 const sys = (ctx: Context): Context => ({ ...ctx, system: true });
 
-type Layer = { assetId: string; locatorId: string; version: number; ownerId: string; updatedAt: number; updatedBy: string; createdAt: number; createdBy: string; data: { config?: unknown; patch?: unknown; note?: UiChangeNote | null }; noticeAck: string };
+/** data.known：存下这份团队默认时产品有哪些「今天」板块（之后新加的板块读的时候补进来，withNewTodaySections） */
+type Layer = { assetId: string; locatorId: string; version: number; ownerId: string; updatedAt: number; updatedBy: string; createdAt: number; createdBy: string; data: { config?: unknown; patch?: unknown; note?: UiChangeNote | null; known?: string[] }; noticeAck: string };
 
 async function layerOf(workspaceId: string, scope: "team" | "personal", userId: string): Promise<Layer | null> {
   const details = await repo(AssetUiConfigs).find({ where: { workspaceId, scope, userId } });
@@ -64,7 +72,8 @@ const personalLayer = (ctx: Context) => layerOf(ctx.workspaceId, "personal", ctx
 const teamConfigOf = (l: Layer | null): UiConfig => {
   if (!l) return productDefaultUiConfig();
   try {
-    return parseUiConfig(l.data.config);
+    // 存下之后产品新加的板块（例如「广告落地页」）补进来，存下时就有、被去掉的不补
+    return withNewTodaySections(parseUiConfig(l.data.config), Array.isArray(l.data.known) ? l.data.known : undefined);
   } catch {
     return productDefaultUiConfig();
   }
@@ -101,9 +110,13 @@ type Effective = {
   base: UiConfig;
   config: UiConfig;
   sidebar: UiSidebarEntry[];
-  ignored: { op: string; area: "sidebar" | "today"; item: string }[];
+  ignored: { op: string; area: UiArea; item: string }[];
   /** 团队默认里这个人打不开的应用（侧栏里不画）：他存自己的界面时原样放回，不当成他去掉的 */
   hidden: string[];
+  /** 首页放上来的看板（打得开的，带名字） */
+  home: UiHomePin[];
+  /** 团队默认首页里这个人打不开的看板：同 hidden，存自己的界面时放回 */
+  hiddenHome: string[];
 };
 
 /** 生效 = 团队默认 ⊕ 个人补丁；侧栏里打不开的应用拿掉（个人加的记进失效，团队默认里的静默拿掉） */
@@ -132,7 +145,23 @@ async function effectiveOf(ctx: Context): Promise<Effective> {
     sidebar.push({ id: `app:${item.ref}`, kind: "app", ref: item.ref, ...app });
     out.sidebar.promoted.push(item);
   }
-  return { team, personal, base, config: out, sidebar, ignored: lost, hidden };
+  // 首页的看板：打不开的（删了、不再分享、下架）不画；自己放的记进失效，团队默认里的静默拿掉
+  const home: UiHomePin[] = [];
+  const hiddenHome: string[] = [];
+  const addedHome = new Set(patch.ops.filter((o) => o.op !== "remove" && o.area === "home").map((o) => o.item));
+  for (const id of areaIds(config, "home")) {
+    const ref = id.slice(4);
+    const app = await appEntry(ctx, ref);
+    if (!app) {
+      if (addedHome.has(id)) lost.push({ op: "add", area: "home", item: id });
+      else hiddenHome.push(id);
+      continue;
+    }
+    home.push({ id, ref, ...app });
+  }
+  if (home.length) out.home = { pins: home.map((x) => x.id) };
+  else delete out.home;
+  return { team, personal, base, config: out, sidebar, ignored: lost, hidden, home, hiddenHome };
 }
 
 /** 生效的界面（首页「今天」排序、工具说明用） */
@@ -155,6 +184,7 @@ export async function uiStateFor(ctx: Context): Promise<UiState> {
   return {
     effective: e.config,
     sidebar: e.sidebar,
+    home: e.home,
     team: { assetId: e.team?.assetId ?? null, version: e.team?.version ?? 0 },
     personal: { assetId: e.personal?.assetId ?? null, version: e.personal?.version ?? 0, customized: patchOf(e.personal).ops.length > 0 },
     canEditTeam: canEditTeam(ctx),
@@ -182,7 +212,7 @@ async function userName(userId: string): Promise<string> {
 /** 写一层（新建或改；改的时候旧的进版本历史） */
 async function writeLayer(ctx: Context, scope: UiScope, content: LayerContent, note: UiChangeNote): Promise<void> {
   const existing = scope === "team" ? await teamLayer(ctx) : await personalLayer(ctx);
-  const data = scope === "team" ? { scope: "team", ...content, note } : { scope: "personal", userId: ctx.userId, ...content, note };
+  const data = scope === "team" ? { scope: "team", ...content, known: [...TODAY_KINDS], note } : { scope: "personal", userId: ctx.userId, ...content, note };
   if (existing) {
     await updateAsset(sys(ctx), existing.assetId, { data });
     return;
@@ -193,7 +223,14 @@ async function writeLayer(ctx: Context, scope: UiScope, content: LayerContent, n
 }
 
 /** 把团队默认里这个人打不开的应用放回原来的位置（排在默认里它前面那一项后面），再和团队默认比出补丁；放不下（超上限）就不放 */
-export function withHidden(target: UiConfig, e: Pick<Effective, "hidden" | "base">): UiConfig {
+export function withHidden(target: UiConfig, e: Pick<Effective, "hidden" | "base"> & { hiddenHome?: string[] }): UiConfig {
+  // 首页：团队默认里他打不开的看板按原来的先后放回（放不下就不放）
+  const lostHome = (e.hiddenHome ?? []).filter((h) => !areaIds(target, "home").includes(h));
+  if (lostHome.length) {
+    const pins = [...areaIds(target, "home")];
+    for (const h of lostHome) if (pins.length < UI_HOME_PINS_MAX) pins.splice(Math.min(areaIds(e.base, "home").indexOf(h), pins.length), 0, h);
+    target = { ...target, home: { pins } };
+  }
   if (!e.hidden.length) return target;
   const base = e.base.sidebar.promoted.map((x) => (x.kind === "nav" ? `nav:${x.key}` : `app:${x.ref}`));
   let ids = target.sidebar.promoted.map((x) => (x.kind === "nav" ? `nav:${x.key}` : `app:${x.ref}`));
@@ -210,13 +247,18 @@ export function withHidden(target: UiConfig, e: Pick<Effective, "hidden" | "base
 async function visibleTo(ctx: Context, c: UiConfig): Promise<UiConfig> {
   const promoted: UiConfig["sidebar"]["promoted"] = [];
   for (const x of c.sidebar.promoted) if (x.kind === "nav" || (await appEntry(ctx, x.ref))) promoted.push(x);
-  return { ...c, sidebar: { promoted } };
+  const pins: string[] = [];
+  for (const id of areaIds(c, "home")) if (await appEntry(ctx, id.slice(4))) pins.push(id);
+  const { home: _h, ...rest } = c;
+  return { ...rest, sidebar: { promoted }, ...(pins.length ? { home: { pins } } : {}) };
 }
 
 /** 新加的应用必须是这个人打得开的（团队默认按所有者自己的权限看） */
 async function checkApps(ctx: Context, before: UiConfig, target: UiConfig) {
   const had = new Set(before.sidebar.promoted.map((x) => (x.kind === "app" ? x.ref : "")));
   for (const x of target.sidebar.promoted) if (x.kind === "app" && !had.has(x.ref) && !(await appEntry(ctx, x.ref))) fail(400, "找不到这个应用，或你打不开它：{ref}", { ref: x.ref });
+  const hadHome = new Set(areaIds(before, "home"));
+  for (const id of areaIds(target, "home")) if (!hadHome.has(id) && !(await appEntry(ctx, id.slice(4)))) fail(400, "找不到这个应用，或你打不开它：{ref}", { ref: id.slice(4) });
 }
 
 const asBad = (e: unknown): never => {
@@ -257,10 +299,33 @@ export async function saveUi(ctx: Context, scope: UiScope, rawTarget: unknown, o
   if (sameUiConfig(before, target)) return uiStateFor(ctx);
   const labels = labelsOf(e.sidebar, e.personal?.data.note?.labels);
   for (const x of target.sidebar.promoted) if (x.kind === "app" && !labels[`app:${x.ref}`]) labels[`app:${x.ref}`] = (await appEntry(ctx, x.ref))?.name ?? x.ref;
+  for (const x of e.home) labels[x.id] = x.name;
+  for (const id of areaIds(target, "home")) if (!labels[id]) labels[id] = (await appEntry(ctx, id.slice(4)))?.name ?? id.slice(4);
   const note = noteOf(before, target, o.action ?? "change", { labels, ...(o.sessionId ? { sessionId: o.sessionId } : {}), ...o.extra });
   if (scope === "team") await writeLayer(ctx, "team", { config: target }, note);
   else await writeLayer(ctx, "me", { patch: diffUiPatch(e.base, withHidden(target, e)) }, note);
   return uiStateFor(ctx);
+}
+
+/**
+ * 「放到首页 / 从首页拿掉」（应用 ⋯ 菜单，h 流 2.5）：只改我的界面（个人补丁，新的一版、能撤回）。
+ * 已经在 / 本来就不在：原样返回；满了：400「首页最多放 2 个看板，先拿掉一个」；打不开的应用：404。
+ */
+export async function pinHome(ctx: Context, ref: string, pinned: boolean): Promise<UiState> {
+  const id = `app:${ref}`;
+  if (sidebarItemOf(id)?.kind !== "app") fail(400, "不是应用：{ref}", { ref });
+  const e = await effectiveOf(ctx);
+  const has = areaIds(e.config, "home").includes(id);
+  if (pinned === has) return uiStateFor(ctx);
+  if (pinned && !(await appEntry(ctx, ref))) fail(404, "找不到这个应用，或你打不开它：{ref}", { ref });
+  if (pinned && areaIds(e.config, "home").length >= UI_HOME_PINS_MAX) fail(400, "首页最多放 2 个看板，先拿掉一个");
+  let target: UiConfig;
+  try {
+    target = applyUiChanges(e.config, [{ op: pinned ? "add" : "remove", area: "home", item: id }]);
+  } catch (err) {
+    return asBad(err);
+  }
+  return saveUi(ctx, "me", target, { action: "change" });
 }
 
 /** 恢复团队默认：清空个人补丁（新的一版） */

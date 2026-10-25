@@ -45,7 +45,7 @@ Your browser opens Kumi's authorization page, "{client} wants to connect to your
 |---|---|---|
 | Look up data and context (read-only) | Look up business objects, calculate metrics the way Kumi defines them, and read context. Nothing gets changed. | Required |
 | Let the Kumi assistant do tasks for you | Uses your credits. Kumi still asks you before it changes anything during a run. | Hand a whole complex job to Kumi |
-| Submit changes | Things like creating automations or changing budgets only run after you approve each one on a card or in Kumi. | Create automations and rules, record background, change budgets |
+| Submit changes | Things like creating automations or changing budgets; each one runs only after you click “Allow” in the conversation or in Kumi. | Create automations and rules, record background, change budgets |
 
 If you're a Viewer in this workspace, you can only grant read-only permission. A connection request is valid for 10 minutes and can be used only once.
 

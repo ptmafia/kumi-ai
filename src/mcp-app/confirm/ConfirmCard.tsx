@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { ApprovalCard, type ApprovalDecisionApi } from "@/features/conversation/ApprovalCard";
 import { t } from "@/lib/i18n";
-import { canDecideInline, cardApproval, type CardState, type ConfirmCardView } from "./model";
+import { canDecideInline, cardApproval, hostDisplayName, type CardState, type ConfirmCardView } from "./model";
 
 /** Enter 不自动提交（要显式点击或按空格）：焦点从「允许」开始，误按回车不会批准 */
 export function blockEnter(e: KeyboardEvent<HTMLButtonElement>): void {
@@ -106,6 +106,7 @@ export function McpConfirmCard({
   hasToken,
   message = null,
   autoFocusAllow = false,
+  answerer,
   onDecide,
   onOpenKumi,
 }: {
@@ -114,6 +115,8 @@ export function McpConfirmCard({
   /** 刚做完决定时服务端给的结果一句话 */
   message?: string | null;
   autoFocusAllow?: boolean;
+  /** 理由写「会一并告诉 X」的 X：宿主的名字（ChatGPT…） */
+  answerer?: string;
   onDecide: (d: { approved: boolean; reason: string; args?: Record<string, unknown> }) => Promise<void>;
   onOpenKumi: () => void;
 }) {
@@ -147,6 +150,7 @@ export function McpConfirmCard({
       timeoutSeconds={0}
       canEdit={inline}
       canAutoApprove={false}
+      answerer={answerer ?? hostDisplayName(null)}
       onDecide={onDecide}
       renderDecision={inline ? (d) => <InlineDecision api={d} autoFocusAllow={autoFocusAllow} onOpenKumi={onOpenKumi} /> : undefined}
       footer={inline ? undefined : <KumiOnly reason={kumiOnlyReason(view, hasToken)} onOpenKumi={onOpenKumi} />}

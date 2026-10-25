@@ -128,7 +128,7 @@ Once you confirm publishing, Kumi replies "Published. You can ask now," and give
 
 ## Common situations and limits
 
-- **Missing platform data**: Kumi helps you connect it in the same conversation and goes back to building once connected, with no page-hopping. Only Meta has a built-in template: Kumi can create the integration directly and stop at the step where you enter a token or authorize; for Google Ads, Shopify and GA4, the first time the integration is saved you confirm it on a confirmation card. Connecting Ptengine needs the workspace Owner to authorize.
+- **Missing platform data**: Kumi helps you connect it in the same conversation and goes back to building once connected, with no page-hopping. Meta, Google Ads, GA4 and Shopify all have built-in templates: Kumi creates the integration on the spot with no confirmation card and stops at the step where you enter credentials or authorize; for platforms without a built-in template, Kumi drafts the integration and you confirm it on a confirmation card. Connecting Ptengine needs the workspace Owner to authorize.
 - **No automations unless you ask**: during a build, Kumi doesn't create automated rules or scheduled tasks on its own; only when you say "Alert me when ROAS is below 1.5" does it create one.
 - **Building a scenario doesn't ask about time zone and currency**: scenarios use the shared ontology's settings. Only the first time a workspace builds an ontology does Kumi ask about the time zone once, in step 1.
 - **Changes to the shared ontology aren't saved with the scenario**: the confirmation card says "N more item(s) would change the shared ontology …." See [Shared ontology and scenario ontologies](/en/ontology/public-and-scenario/).

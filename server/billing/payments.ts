@@ -3,13 +3,14 @@
 import type { Locale } from "../../shared/i18n/index.ts";
 import { publicPlans } from "../../shared/billing/plans.ts";
 import { planFrom } from "../../shared/billing/catalog.ts";
-import type { BalanceView, Currency, Interval, PlanId, SubscriptionView } from "../../shared/billing/types.ts";
+import type { BalanceView, CreditForecast, Currency, Interval, PlanId, SubscriptionView } from "../../shared/billing/types.ts";
 import { log } from "../log.ts";
 import { audit, fail, type Context } from "../store.ts";
 import { creditPacks, loadCatalog, planAt } from "./catalog.ts";
 import { stripeChannel } from "./channels/index.ts";
 import { billingNow } from "./clock.ts";
 import { balanceView } from "./credits.ts";
+import { creditForecast } from "./usage.ts";
 import { recentInvoices, type InvoiceView } from "./invoices.ts";
 import { changeTiming, requireBillingOwner, subscriptionView, syncStripeSubscription, updateSubscription } from "./lifecycle.ts";
 import { defaultCurrency } from "./defaults.ts";
@@ -179,6 +180,8 @@ export type BillingOverview = {
   testMode: boolean;
   /** 企业版「联系我们」的邮箱（BILLING_SALES_EMAIL；没配时 null，界面不给邮件链接）（B7） */
   salesEmail: string | null;
+  /** 本周期积分预测（按来源拆开；B 定价透明）。不限额或读取失败时 null（页面不显示预测，余额照常） */
+  forecast: CreditForecast | null;
 };
 
 /** GET /api/billing（所有者）：当前套餐、积分、最近账单、可升级的套餐与积分包（按当前币种的价格） */
@@ -203,6 +206,12 @@ export async function billingOverview(ctx: Context, locale: Locale, requested?: 
     if (e instanceof ApiError) throw e;
     log.warn("读积分余额失败", { workspaceId: ctx.workspaceId, err: e });
   }
+  let forecast: CreditForecast | null = null;
+  try {
+    forecast = await creditForecast(ctx.workspaceId, { locale });
+  } catch (e) {
+    log.warn("积分预测失败", { workspaceId: ctx.workspaceId, err: e });
+  }
   return {
     subscription: await subscriptionView(ctx.workspaceId),
     balance,
@@ -224,5 +233,6 @@ export async function billingOverview(ctx: Context, locale: Locale, requested?: 
     currencies,
     testMode: stripeMode() !== "live",
     salesEmail: String(process.env.BILLING_SALES_EMAIL ?? "").trim() || null,
+    forecast,
   };
 }

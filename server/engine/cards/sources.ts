@@ -84,12 +84,20 @@ export function metricSourceOf(value: unknown, details?: unknown, titleOf?: (oid
     ...(typeof p.fetchedAt === "number" ? { fetchedAt: p.fetchedAt } : {}),
     platforms: Array.isArray(p.platforms) ? p.platforms.map(String) : [],
     ...(p.defaultBasis === true ? { defaultBasis: true as const } : {}),
+    ...certifiedOf(details),
     ...(typeof m.summary === "string" && m.summary ? { summary: m.summary } : {}),
     ...(v.truncated === true ? { truncated: true } : {}),
     ...(currencies.length > 1 ? { currencies } : {}),
     ...(typeof v.display?.title === "string" && (v.display.lang === "en" || v.display.lang === "ja") ? { display: { title: v.display.title, lang: v.display.lang } } : {}),
     ...explainOf(value, details, titleOf),
   };
+}
+
+/** compute_metric details 里的认证（只给界面；坏数据丢掉） */
+function certifiedOf(details: unknown): { certified?: NonNullable<CardSourceMetric["certified"]> } {
+  const c = (details as { certified?: { by?: unknown; left?: unknown; at?: unknown; id?: unknown } } | null | undefined)?.certified;
+  if (!c || typeof c.at !== "number") return {};
+  return { certified: { by: typeof c.by === "string" ? c.by : null, ...(c.left === true ? { left: true as const } : {}), at: c.at, ...(typeof c.id === "string" ? { id: c.id } : {}) } };
 }
 
 function explainOf(value: unknown, details: unknown, titleOf?: (oid: string) => string | undefined): { explain?: MetricExplain } {

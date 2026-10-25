@@ -21,7 +21,7 @@ import { log } from "../log";
 export type NotificationKind = "share" | "transfer" | "handover" | "role" | "setup_request" | "approval_pending" | "question_pending" | "review_requested" | "review_responded" | "review_closed" | "ontology_auto_apply" | "ontology_rule" | "ontology_rule_paused" | "automation" | "automation_paused" | "automation_takeover" | "run_as_changed" | "billing" | "integration_copied" | "provider_copied" | "ontology_sync";
 /** billing 通知的 data.event（计费计划 §A.6；各任务发的时候用这里的值） */
 export type BillingNotificationEvent =
-  | "credits_80" | "credits_100" | "credits_out" | "trial_ending" | "trial_ended" | "payment_failed" | "renewal_due"
+  | "credits_80" | "credits_100" | "credits_out" | "credits_forecast" | "trial_ending" | "trial_ended" | "payment_failed" | "renewal_due"
   | "invoice_overdue" | "payment_received" | "models_paused" | "upgrade_requested" | "downgraded"
   // B10：对账不一致（只发给平台管理员）
   | "reconcile_mismatch";

@@ -35,7 +35,7 @@ export function authRequest(
  * 成功后由调用方先 setWorkspace("") 再 init()（App.tsx）。
  * 提交前的整理见 authRequest。
  */
-export function AuthPage({ setup, onDone }: { setup: boolean; onDone: () => void }) {
+export function AuthPage({ setup, onDone, context }: { setup: boolean; onDone: () => void; /** 从外部 AI 客户端的授权页 / 确认页过来（设计 2026-10-25-m C4）：写清登录是为了什么、怎么获得账号 */ context?: "oauth" | "confirm" }) {
   return (
     <main className="relative flex min-h-dvh items-center justify-center bg-canvas p-6">
       <LocaleSwitcher className="absolute top-4 right-4" />
@@ -44,8 +44,10 @@ export function AuthPage({ setup, onDone }: { setup: boolean; onDone: () => void
           <KumiLogo height={28} />
         </div>
         <h1 className="m-0 text-center font-serif text-title font-semibold text-ink">{setup ? t("创建你的账号") : t("欢迎回来")}</h1>
-        <p className="mt-1 mb-5 text-center text-ui text-ink-3">{setup ? t("这个账号将成为第一个工作空间的所有者。") : t("登录后继续构建和运行你的 Agent。")}</p>
+        <p className="mt-1 mb-5 text-center text-ui text-ink-3">{setup ? t("这个账号将成为第一个工作空间的所有者。") : context === "oauth" ? t("登录 Kumi，继续连接外部 AI 客户端。") : context === "confirm" ? t("登录 Kumi，确认外部 AI 客户端提交的操作。") : t("登录后继续构建和运行你的 Agent。")}</p>
         <AuthForm setup={setup} onDone={onDone} />
+        {/* 从外部 AI 客户端来的新用户：Kumi 的账号由工作空间所有者邀请（没有公开注册） */}
+        {context && !setup && <p className="mt-4 mb-0 text-center text-caption text-ink-3">{t("还没有 Kumi 账号？请让你们工作空间的所有者邀请你，接受邀请后再回来连接。")}</p>}
       </div>
     </main>
   );

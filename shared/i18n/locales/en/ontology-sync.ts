@@ -139,5 +139,6 @@ const dict: Record<string, string> = {
   "{reason}。重新连好后会自动接着同步": "{reason}. Sync resumes on its own once reconnected",
   " · 预计还要{time}": " · {time} to go",
   "{types}回填中 · 已回填 {done} / {total} 天{eta}": "Backfilling {types} · {done} / {total} days done{eta}",
+  "{reason}。补好后会自动接着同步": "{reason}. Sync resumes on its own once that is fixed",
 };
 export default dict;

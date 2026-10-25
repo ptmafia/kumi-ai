@@ -40,7 +40,7 @@ Kumi pulls data and calculates with the shared ontology's definitions, and gives
 
 > **Kobayashi**: For reviews I want to see Meta's spend and ROAS alongside Shopify's order amount and new customers. Build me a scenario ontology for ad reviews.
 
-If Shopify isn't connected yet, Kumi first walks Kobayashi through connecting it in the conversation. Shopify has no built-in read-only template, so the first time the connection is saved Kumi shows a confirmation card, "New integration "Shopify": N actions," listing each action as "Read-only." Kobayashi clicks **Allow**, then enters the store address and access token as prompted (see [Connect Shopify](/en/data/shopify/)).
+If Shopify isn't connected yet, Kumi first walks Kobayashi through connecting it in the conversation. Shopify has a built-in read-only template, so Kumi builds the connection on the spot with no confirmation card. Kobayashi clicks **Connect** on the card and follows the steps on the connection page to enter the store address and the Client ID and Client Secret (see [Connect Shopify](/en/data/shopify/)).
 
 Then the build starts. The header shows "Building scenario ontology" and which step it's on; the 5 steps are: set the scope, see where the data lives, settle objects and relationships, settle metric definitions, then check and publish. The first confirmation card is "New scenario ontology "Ad review"," with "Uses N types from the shared ontology" and "You'll be the owner; it starts as a draft" underneath. Wherever Kobayashi needs to make a call, Kumi uses a question card with options and a recommendation, and Kobayashi can click "Use all recommendations."
 

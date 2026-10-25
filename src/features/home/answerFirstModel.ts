@@ -38,6 +38,8 @@ export function periodText(a: Pick<FirstAnswer, "period" | "periodLabel">): stri
 export function manualValueOk(c: AnswerFirstChoice, raw: string): boolean {
   if (!c.manual) return false;
   const v = raw.trim();
-  const norm = c.manual.example.startsWith("act_") && /^[0-9]+$/.test(v) ? `act_${v}` : v;
+  const how = c.manual.normalize ?? (c.manual.example.startsWith("act_") ? "meta_act" : undefined);
+  // 与服务端 normalizeManual 同一套：Meta 只写数字补 act_；Google Ads 客户编号 123-456-7890 去掉「-」
+  const norm = how === "meta_act" && /^[0-9]+$/.test(v) ? `act_${v}` : how === "digits" && /^[0-9][0-9 -]*[0-9]$/.test(v) ? v.replace(/[ -]/g, "") : v;
   return new RegExp(c.manual.pattern).test(norm);
 }

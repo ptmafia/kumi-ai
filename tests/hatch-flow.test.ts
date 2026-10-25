@@ -135,14 +135,16 @@ test("「就用这个，接上 Meta」：起名、写成团队默认 v1（版本
   assert.equal((await boot()).workspace.name, "增长小队");
 });
 
-test("「直接开始」：不孵化——没有确认卡、侧栏不出进度、首页不出空白画布", async () => {
+test("「直接开始」也孵化（h 流）：通用模板的确认卡，空白画布照旧等确认", async () => {
   const { as, sid } = await freshWorkspace("直接开始的空间");
   assert.equal((await boot(as)).hatch.phase, "empty");
   const r = await act({ step: "role", choice: "skip" }, as);
-  assert.equal(r.body.state.current, "connect");
-  assert.ok(r.body.state.na.includes("hatch"));
-  assert.ok(!(await notes(sid, as)).some((n) => n.step === "hatch"));
-  assert.equal((await boot(as)).hatch, null);
+  assert.equal(r.body.state.current, "hatch");
+  const n = (await notes(sid, as)).at(-1);
+  assert.equal(n.step, "hatch");
+  assert.equal(n.hatch.via, "generic");
+  assert.equal(n.hatch.platform, null);
+  assert.equal((await boot(as)).hatch.phase, "empty");
 });
 
 test("已经有团队默认界面的所有者：不再孵化", async () => {

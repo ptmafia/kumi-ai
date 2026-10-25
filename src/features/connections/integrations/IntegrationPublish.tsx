@@ -37,6 +37,7 @@ export function IntegrationStatusBar({
   onPublish,
   onUnpublish,
   autoPublish = false,
+  hidePublish = false,
 }: {
   resource: Pick<Resource, "data">;
   canEdit: boolean;
@@ -44,6 +45,8 @@ export function IntegrationStatusBar({
   onUnpublish: () => void;
   /** 从对话里接入、按标准建的只读集成（server/integrations/auto-publish.ts）：填好凭据、试调用通过会自动发布——写明，不用再找「发布」 */
   autoPublish?: boolean;
+  /** 不显示「发布」（还没连上的内置模板：接好会自动发布） */
+  hidePublish?: boolean;
 }) {
   const tag = integrationTags(resource);
   return (
@@ -53,6 +56,7 @@ export function IntegrationStatusBar({
       </StatusPill>
       <span className="min-w-0 flex-1 text-caption text-ink-3">{tag.draft ? (autoPublish ? t("草稿：填好凭据、试调用通过后会自动发布，Kumi 马上就能用。") : t("草稿：Kumi、Agent 和应用还不能调用它的动作。")) : t("已发布：Kumi、限定使用它的 Agent 和应用可以调用。")}</span>
       {canEdit &&
+        !(tag.draft && hidePublish) &&
         (tag.draft ? (
           <Button size="sm" onClick={onPublish}>
             {t("发布")}

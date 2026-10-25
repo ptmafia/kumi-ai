@@ -5,7 +5,7 @@
  * 快捷回复是一组按钮：Tab 依次到达、Enter / 空格选；点了以后新出来的那一条把焦点放到它的第一个按钮上。
  */
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowRight, BarChart3, Check, Clock, FileSpreadsheet, ShoppingBag, UserPlus } from "lucide-react";
+import { ArrowRight, BarChart3, Check, Clock, FileSpreadsheet, MessageSquarePlus, ShoppingBag, UserPlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
@@ -22,6 +22,7 @@ import type { StandardPlatform } from "../../../shared/ontology/standard-actions
 import { useOnboarding, type OnboardingApi } from "./OnboardingContext";
 import { Chip, ChipRow } from "./Chips";
 import { HatchCard } from "./HatchCard";
+import { tightCjk } from "../../../shared/hatch";
 import { BirthCard } from "./BirthCard";
 import { UiConfigCompare } from "@/features/ui-config/UiConfigCard";
 import { stepNumber } from "./model";
@@ -78,6 +79,21 @@ export function OnboardingNote({ id, data, onAsk }: { id: string; data: Onboardi
   );
 }
 
+/** 「Kumi 正在按你说的搭…」；8 秒后还没好（思考型模型常要 10–20 秒）换成「还在细调，再等几秒」，不让人以为卡住了 */
+function DescribingStatus() {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const id = setTimeout(() => setSlow(true), 8000);
+    return () => clearTimeout(id);
+  }, []);
+  return (
+    <p role="status" className="m-0 flex items-center gap-2 text-caption text-ink-3">
+      <Spinner aria-hidden className="size-3.5 motion-reduce:hidden" />
+      {slow ? t("还在按你说的细调，再等几秒…") : t("Kumi 正在按你说的搭…")}
+    </p>
+  );
+}
+
 function Paragraphs({ text }: { text: string }) {
   return (
     <div className="flex flex-col gap-2 text-body text-ink">
@@ -122,12 +138,25 @@ function Controls({ data, ob }: { data: OnboardingNoteDetails; ob: OnboardingApi
   switch (step) {
     case "role":
       return (
-        <ChipRow label={t("你平时主要负责什么")}>
-          {(data.roles ?? []).map((r) => (
-            <Chip key={r} label={t(WORK_ROLE_LABEL[r])} busy={busy === r} disabled={!!busy} onClick={() => pick({ step: "role", choice: "pick", role: r }, r)} />
-          ))}
-          {skip}
-        </ChipRow>
+        <>
+          <ChipRow label={t("你平时主要负责什么")}>
+            {(data.roles ?? []).map((r) => (
+              <Chip key={r} label={t(WORK_ROLE_LABEL[r])} busy={busy === r} disabled={!!busy} onClick={() => pick({ step: "role", choice: "pick", role: r }, r)} />
+            ))}
+            {skip}
+          </ChipRow>
+          {/* 四个都不像：在输入框里用一句话说（模型声明孵化内容，h 流第三节）；正在读那一句时不重复 */}
+          {busy !== "describe" && ob.canSend && <p className="m-0 text-caption text-ink-3">{t("都不像？在下面输入框用一句话说你做什么，比如「我负责一家护肤品牌的小红书和抖音投放」。")}</p>}
+          {/* 在输入框里说的那一句正在交给孵化：用户的话显示成气泡，下面一行在做什么（h 流第三节） */}
+          {busy === "describe" && ob.describing && (
+            <div data-onboarding-describing className="flex flex-col gap-2">
+              <div className="flex justify-end">
+                <p className="m-0 max-w-[80%] rounded-xl rounded-br-xs bg-user-bubble px-3.5 py-2 text-body break-words whitespace-pre-wrap text-ink">{ob.describing}</p>
+              </div>
+              <DescribingStatus />
+            </div>
+          )}
+        </>
       );
     case "connect":
       return <ConnectControls data={data} ob={ob} skip={skip} />;
@@ -164,17 +193,26 @@ function ConnectControls({ data, ob, skip }: { data: OnboardingNoteDetails; ob: 
   const waiting = w?.kind === "connect" ? w : null;
   return (
     <div className="flex flex-col gap-2.5">
+      {/* 正在这段对话里接（Shopify、Ptengine、声明里的其他来源）：不再摆一排方块，接着看下面 Kumi 的提示 */}
+      {!(waiting && !waiting.integrationId) && (
       <div role="group" aria-label={t("接上数据")} data-onboarding-controls className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {/* 孵化声明里不在内置平台的来源（用户自己说的）：排第一，在这段对话里接 */}
+        {data.source && (
+          <span data-onboarding-source className="contents">
+            <PlatformTile title={data.source} sub={t("在对话里接 · 只读")} icon={<MessageSquarePlus aria-hidden className="size-4" />} busy={busy === "source"} disabled={!!busy || !ob.canSend} onClick={() => void ob.act({ step: "connect", choice: "source" }, "source")} />
+          </span>
+        )}
         {(data.platforms ?? []).map((p) => {
           const Icon = PLATFORM_ICON[p] ?? BarChart3;
           return (
-            <PlatformTile key={p} title={platformLabel(p as StandardPlatform, p)} sub={p === "ptengine" ? t("只读 · 授权") : t("只读 · 填令牌")} icon={<Icon aria-hidden className="size-4" />} busy={busy === p} disabled={!!busy || !ob.canSend} onClick={() => void ob.act({ step: "connect", choice: "platform", platform: p as "meta" | "shopify" | "ptengine" }, p)} />
+            <PlatformTile key={p} title={platformLabel(p as StandardPlatform, p)} sub={p === "ptengine" || p === "google_ads" || p === "ga4" ? t("只读 · 授权") : t("只读 · 填令牌")} icon={<Icon aria-hidden className="size-4" />} busy={busy === p} disabled={!!busy || !ob.canSend} onClick={() => void ob.act({ step: "connect", choice: "platform", platform: p as "meta" | "shopify" | "ptengine" | "google_ads" | "ga4" }, p)} />
           );
         })}
         <PlatformTile title={t("上传表格")} sub="CSV / Excel" icon={<FileSpreadsheet aria-hidden className="size-4" />} busy={busy === "upload"} disabled={!!busy || !ob.canSend} onClick={() => void ob.act({ step: "connect", choice: "upload" }, "upload")} />
       </div>
-      {waiting?.integrationId && <IntegrationCard integration={{ id: waiting.integrationId, name: platformLabel(waiting.platform, waiting.platform), status: "draft" }} onContinue={() => {}} />}
-      {waiting && !waiting.integrationId && <p className="m-0 text-caption text-ink-3">{t("我在这个对话里帮你接 {platform}，按下面的提示做就行。", { platform: platformLabel(waiting.platform, waiting.platform) })}</p>}
+      )}
+      {waiting?.integrationId && <IntegrationCard integration={{ id: waiting.integrationId, name: waiting.source ?? platformLabel(waiting.platform, waiting.platform), status: "draft" }} onContinue={() => {}} />}
+      {waiting && !waiting.integrationId && <p className="m-0 text-caption text-ink-3">{tightCjk(t("我在这个对话里帮你接 {platform}，按下面的提示做就行。", { platform: waiting.source ?? platformLabel(waiting.platform, waiting.platform) }))}</p>}
       <ChipRow label={t("其他选择")}>
         <Chip label={t("先用示例数据看看")} busy={busy === "sample"} disabled={!!busy} onClick={() => void ob.act({ step: "connect", choice: "sample" }, "sample")} />
         {skip}

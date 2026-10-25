@@ -9,7 +9,7 @@ import { requestLocale } from "../locale";
 import { createScenario, deleteOntology, exportDefinition, getOntology, importDefinition, isOntologyRef, listOntologies, patchOntology, presentOntology, saveDraft } from "./defs.ts";
 import { publish, publishCheck, rollback, versions } from "./publish.ts";
 import { handleOntologyObjectsApi } from "./object-routes.ts";
-import { benchmarkStatus, runBenchmark, saveBenchmarkQuestions } from "./benchmark.ts";
+import { benchmarkStatus, runBenchmark, saveBenchmarkQuestions, unverifyBenchmarkQuestion, verifyBenchmarkQuestion } from "./benchmark.ts";
 import { handleOntologyUiApi } from "./ui-routes.ts";
 import { handleOntologyImportApi } from "./import-routes.ts";
 import { applyTemplate, dataAccess, settingOptions, templatesOverview } from "./templates/apply.ts";
@@ -96,8 +96,30 @@ export async function handleOntologyApi(req: IncomingMessage, res: ServerRespons
       return true;
     }
     requireInteractive(ctx);
-    const b = parse(z.object({ picks: z.record(z.string().max(64), z.string().max(200)).optional() }).strict(), await h.json(req, 5000));
-    h.send(res, await answerFirst(ctx, locale, { ensure: true, picks: b.picks ?? {} }));
+    const b = parse(z.object({ picks: z.record(z.string().max(64), z.string().max(200)).optional(), integrationId: z.string().max(80).optional() }).strict(), await h.json(req, 5000));
+    // 对话里的集成卡片带着刚接好的集成来：第一个数用这个平台的指标（C 成熟连接）
+    let platform: import("../../shared/ontology/standard-actions.ts").StandardPlatform | undefined;
+    if (b.integrationId) {
+      const { detectPlatform } = await import("./packs/index.ts");
+      const { resource } = await import("../store.ts");
+      const integ = await resource(ctx, b.integrationId, "integration").catch(() => null);
+      const d = integ ? detectPlatform(integ.data as never).platform : "unknown";
+      if (d !== "unknown") platform = d;
+    }
+    const out = await answerFirst(ctx, locale, { ensure: true, picks: b.picks ?? {}, ...(platform ? { platform } : {}) });
+    h.send(res, platform ? { ...out, forPlatform: platform } : out);
+    return true;
+  }
+  // 默认口径的现状（T 可信与可控：卡片上的认证标记、「怎么算的」里的「认证为团队口径」）
+  if (parts[1] === "basis" && parts.length === 2 && method === "GET") {
+    const { basisStatus } = await import("./certification.ts");
+    h.send(res, await basisStatus(ctx));
+    return true;
+  }
+  if (parts[1] === "answer-first" && parts[2] === "unconfirm" && parts.length === 3 && method === "POST") {
+    requireInteractive(ctx);
+    const { unconfirmDefaultBasis } = await import("./default-core.ts");
+    h.send(res, await unconfirmDefaultBasis(ctx, locale));
     return true;
   }
   if (parts[1] === "answer-first" && parts[2] === "confirm" && parts.length === 3 && method === "POST") {
@@ -223,6 +245,19 @@ export async function handleOntologyApi(req: IncomingMessage, res: ServerRespons
     if (parts[2] === "benchmark" && parts.length === 3 && method === "PUT") {
       const b = parse(z.object({ cases: z.array(z.unknown()).max(500) }), await h.json(req, 1_000_000));
       h.send(res, await saveBenchmarkQuestions(ctx, ref, b.cases, locale));
+      return true;
+    }
+    // 「答对了，存为基准问题」与撤回（T 可信与可控）
+    if (parts[2] === "benchmark" && parts[3] === "verify" && parts.length === 4 && method === "POST") {
+      requireInteractive(ctx);
+      const b = parse(z.object({ input: z.string().trim().min(1).max(2000), metrics: z.array(z.string().max(200)).max(20) }).strict(), await h.json(req, 20_000));
+      h.send(res, await verifyBenchmarkQuestion(ctx, ref, b, locale));
+      return true;
+    }
+    if (parts[2] === "benchmark" && parts[3] === "verify" && parts[4] === "undo" && parts.length === 5 && method === "POST") {
+      requireInteractive(ctx);
+      const b = parse(z.object({ caseId: z.string().max(80), added: z.boolean(), prev: z.object({ by: z.string().max(80), at: z.number() }).strict().optional() }).strict(), await h.json(req, 2000));
+      h.send(res, await unverifyBenchmarkQuestion(ctx, ref, b));
       return true;
     }
     if (parts[2] === "benchmark" && parts[3] === "run" && parts.length === 4 && method === "POST") {

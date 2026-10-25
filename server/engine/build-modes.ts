@@ -204,7 +204,7 @@ export function newBuild(kind: SessionBuildKind, target?: BuildTarget | null, at
  * 进入搭建模式（start_build、POST /sessions 的 build）：写会话标记、记审计。已经在同一种搭建里时只补上目标，不重置步数。
  * runId 有值时发 build_mode 事件（页头与会话列表跟着变）。
  */
-export async function startBuild(ctx: Context, sessionId: string, kind: SessionBuildKind, target?: BuildTarget | null, runId?: string): Promise<SessionBuild> {
+export async function startBuild(ctx: Context, sessionId: string, kind: SessionBuildKind, target?: BuildTarget | null, runId?: string, o: { keepName?: boolean } = {}): Promise<SessionBuild> {
   if (!SESSION_BUILD_KINDS.includes(kind)) fail(400, "不支持的搭建类型");
   const cur = await readSessionBuild(ctx.workspaceId, sessionId);
   // 本体搭建没说改哪套、也没说层：公共本体已经发布过（有类型）时默认新建场景本体，在公共本体上叠加；公共本体还是空的才搭公共本体。
@@ -217,6 +217,8 @@ export async function startBuild(ctx: Context, sessionId: string, kind: SessionB
     cur?.active && cur.kind === kind
       ? { ...withoutPause(cur), ...(target && (target.id || target.name || target.layer) ? { target: { ...cur.target, ...newBuild(kind, target).target } } : {}) }
       : { ...newBuild(kind, target), ...(cur?.kind === kind && cur.skillGiven ? { skillGiven: true } : {}) };
+  // keepName：会话是在问数（回答下面点了「连接 X」），会话名留着用户的问题，不改成平台名（C 成熟连接，设计复核 C1）
+  if (o.keepName) next.keepName = true;
   await writeSessionBuild(ctx.workspaceId, sessionId, next);
   if (!(cur?.active && cur.kind === kind)) await audit(ctx, "build.start", sessionId, { kind, ...(next.target ? { target: next.target } : {}) });
   await nameBuildSession(ctx, sessionId, next);

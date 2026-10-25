@@ -305,6 +305,8 @@ paths:
         Already decided or expired → 409. Plan checks for write actions may return 402 (the approval
         stays pending). `resumed: false` + `message` means the decision was recorded and the run
         continues shortly; detached automation approvals return `executed` and `status`.
+        `revise: true` (only with `approved: false`, `reason` required) is "No, change it to…": the call
+        is not run and the agent receives `reason` as the change to make, then prepares a new approval.
       x-kumi-min-role: member
       x-kumi-agent-scope: true
       parameters:
@@ -323,6 +325,7 @@ paths:
                 approved: { type: boolean }
                 reason: { type: string, maxLength: 500 }
                 args: { type: object, description: Edited arguments (only paths listed in preview.editable). }
+                revise: { type: boolean, description: "With approved false: reject and hand reason back to the agent as the change to make (400 if reason is empty)." }
       responses:
         "200":
           description: Decision recorded.

@@ -104,3 +104,62 @@ test("首页：不再有新用户卡（上手改在对话里），第一次进�
   assert.match(page, /<OnboardingProvider value=\{onboarding\.api\}>/);
   assert.match(page, /<OnboardingResume /);
 });
+
+// ---------------------------------------------------------------- 孵化你的 Kumi（docs/superpowers/specs/2026-10-25-hatch-your-kumi-design.md）
+
+const hatchNote = (): OnboardingNoteDetails =>
+  ({
+    v: 1,
+    step: "hatch",
+    text: "好，按广告投放的节奏，你的 Kumi 长出来了…",
+    reply: "广告投放",
+    hatch: { role: "ads", name: "增长小队", platform: "meta", config: { sidebar: { promoted: [{ kind: "nav", key: "automations" }, { kind: "nav", key: "connections" }] }, today: { sections: ["pending", "anomaly", "rule", "connection"] } } },
+  }) as OnboardingNoteDetails;
+
+test("孵化确认卡（能点）：第一行起名字（默认工作空间名）、迷你预览一块块长出来、每格写清现在有 / 接上后亮起；主按钮「就用这个，接上 Meta」和三个次要出口", () => {
+  const html = render(hatchNote(), api(st({ current: "hatch", role: "ads" }), "n1"));
+  assert.match(html, /② 长出你的 Kumi/);
+  assert.match(html, /给它起个名字/);
+  assert.match(html, /<input[^>]*value="增长小队"/);
+  assert.match(html, /data-hatch-preview/);
+  assert.ok((html.match(/hatch-grow/g) ?? []).length >= 6, "侧栏与四个板块逐块长出");
+  for (const x of ["自动化", "连接与能力", "等你处理的事", "现在就有", "接上 Meta 后亮起", "建好第一条规则后亮起", "就用这个，接上 Meta", "改一改", "换个平台", "先用示例数据看看", "以后再接", "整个团队的默认界面"]) assert.match(html, new RegExp(x), x);
+  assert.match(html, /bg-ink[^"]*"[^>]*>(<[^>]+>)*<span>就用这个，接上 Meta/, "主按钮是实心的");
+});
+
+test("孵化确认卡（已经确认过）：名字只是文字，没有输入框、按钮，也不再播组装动画", () => {
+  const html = render(hatchNote(), api(st({ current: "connect", role: "ads" }), "other"));
+  assert.doesNotMatch(html, /<input/);
+  assert.doesNotMatch(html, /data-onboarding-controls/);
+  assert.doesNotMatch(html, /hatch-grow/);
+  assert.match(html, /增长小队/);
+});
+
+test("诞生记录：「增长小队 从 0 到 1 用了 2 分 5 秒」、按时间列出长出来的资产（每项能点开，示例标明）、还能长出来的", () => {
+  const birth = {
+    name: "增长小队",
+    start: 0,
+    ms: 125_000,
+    items: [
+      { kind: "ui", at: 1000, label: "团队默认 v1", route: { name: "asset", assetId: "a1" } },
+      { kind: "connection", at: 40_000, label: "Meta", route: { name: "connection", id: "i1" } },
+      { kind: "answer", at: 60_000, label: "上周的数", sample: true, route: { name: "answer" } },
+    ],
+    next: [{ label: "接上真实数据", resume: true }, { label: "建第一条自动规则", send: "帮我建一条每天检查的自动规则" }],
+  };
+  const html = render({ v: 1, step: "birth", text: "这些都在资产库里…", birth } as OnboardingNoteDetails, api(st({ current: "invite", hatch: { startedAt: 0 } }), null));
+  assert.match(html, /增长小队 从 0 到 1 用了 2 分 5 秒/);
+  assert.match(html, /data-hatch-birth/);
+  assert.equal((html.match(/data-birth-item/g) ?? []).length, 3);
+  for (const x of ["界面", "团队默认 v1", "连接", "Meta", "第一个答案", "（示例）", "还能长出来的", "接上真实数据", "建第一条自动规则"]) assert.match(html, new RegExp(x), x);
+  assert.doesNotMatch(html, /[①②③④⑤⑥]/, "诞生记录没有编号");
+});
+
+test("成员的界面微调：现有的界面对比卡 +「只改我的」「不用了」", () => {
+  const base = { sidebar: { promoted: [{ kind: "nav", key: "automations" }] }, today: { sections: ["pending", "connection"] } };
+  const after = { ...base, sidebar: { promoted: [{ kind: "nav", key: "automations" }, { kind: "nav", key: "ontology" }] } };
+  const html = render({ v: 1, step: "tune", text: "…", tune: { before: base, after, labels: {} } } as OnboardingNoteDetails, api(st({ track: "member", current: "tune" }), "n1"));
+  assert.match(html, /data-ui-pane="sidebar-after"/);
+  assert.match(html, /只改我的/);
+  assert.match(html, /不用了/);
+});

@@ -95,7 +95,8 @@ export type BirthRoute = { name: "asset"; assetId: string } | { name: "connectio
 export type BirthItem = { kind: "ui" | "connection" | "ontology" | "answer" | "rule"; at: number; label: string; sample?: boolean; route: BirthRoute };
 /** 「还能长出来的」：resume = 回到接数据这一步；send = 在这段对话里替用户说这句话 */
 export type BirthNext = { label: string; resume?: true; send?: string };
-export type BirthRecord = { name: string; ms: number; items: BirthItem[]; next: BirthNext[] };
+/** start：真正的 0（进上手的时刻）；ms：从 0 到写下这份记录用了多久 */
+export type BirthRecord = { name: string; start: number; ms: number; items: BirthItem[]; next: BirthNext[] };
 
 const OTHER_PLATFORMS: Record<WorkRole | "none", StandardPlatform[]> = {
   ads: ["shopify", "ptengine"],

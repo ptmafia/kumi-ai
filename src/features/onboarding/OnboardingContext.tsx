@@ -9,6 +9,9 @@ import { api, post } from "@/api";
 import { t } from "@/lib/i18n";
 import { markIntegrationWaiting, openIntegration } from "@/features/conversation/IntegrationCard";
 import type { OnboardingAct, OnboardingActResult, OnboardingState, OnboardingView } from "../../../shared/onboarding";
+import { ROLE_TEMPLATES } from "../../../shared/hatch";
+import { sidebarId } from "../../../shared/ui-config";
+import { uiChangedLocally } from "@/features/ui-config/live";
 
 export type OnboardingApi = {
   state: OnboardingState;
@@ -118,7 +121,20 @@ export function useOnboardingSession(o: {
         const changed = r.state.rev !== revRef.current;
         setView((v) => (v ? { ...v, state: r.state } : v));
         seedOnboarding(latest.current.workspaceId, { sessionId: latest.current.sessionId, state: r.state });
-        setFocusNext(true);
+        // 改一改：焦点去输入框，不去下一条的按钮
+        setFocusNext(!r.draft);
+        // 孵化确认了 / 成员改了自己的界面：真实侧栏与首页当场换上，新提上来的入口短暂高亮
+        if (body.step === "hatch" && r.state.hatch?.confirmedAt) uiChangedLocally(r.state.role ? ROLE_TEMPLATES[r.state.role].sidebar.promoted.map(sidebarId) : []);
+        else if (body.step === "tune" && body.choice === "accept") uiChangedLocally();
+        if (r.draft) {
+          // 改一改：把一句话放进输入框，光标放到末尾，让人接着说怎么改
+          latest.current.setDraft(r.draft);
+          requestAnimationFrame(() => {
+            const el = document.querySelector<HTMLTextAreaElement>("[data-composer-root] textarea");
+            el?.focus();
+            el?.setSelectionRange(el.value.length, el.value.length);
+          });
+        }
         if (r.send) latest.current.send(r.send);
         else if (r.connect) {
           // 回来时卡片认得出是刚接好的（同「连接 X」）

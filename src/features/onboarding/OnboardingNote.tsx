@@ -20,6 +20,10 @@ import { SKIP_LABEL, STEP_TITLE, WORK_ROLE_LABEL, validTime, type OnboardingAct,
 import { platformLabel } from "../../../shared/ontology/labels";
 import type { StandardPlatform } from "../../../shared/ontology/standard-actions";
 import { useOnboarding, type OnboardingApi } from "./OnboardingContext";
+import { Chip, ChipRow } from "./Chips";
+import { HatchCard } from "./HatchCard";
+import { BirthCard } from "./BirthCard";
+import { UiConfigCompare } from "@/features/ui-config/UiConfigCard";
 import { stepNumber } from "./model";
 
 /** 平台方块的说明（一键授权 / 在对话里接） */
@@ -61,7 +65,10 @@ export function OnboardingNote({ id, data, onAsk }: { id: string; data: Onboardi
             {n} {t(STEP_TITLE[data.step])}
           </p>
         )}
-        {data.text && <Paragraphs text={data.text} />}
+        {data.text && !data.birth && <Paragraphs text={data.text} />}
+        {data.hatch && <HatchCard hatch={data.hatch} ob={ob} active={active} />}
+        {data.birth && <BirthCard birth={data.birth} text={data.text} ob={ob} onAsk={onAsk} />}
+        {data.tune && <UiConfigCompare before={data.tune.before} after={data.tune.after} labels={data.tune.labels} beforeTitle={t("ui::团队默认")} afterTitle={t("ui::你的界面")} />}
         {data.rules && data.rules.length > 0 && <Rules items={data.rules} ontologyId={data.ontologyId} />}
         {data.answer && <Answer data={data} ob={ob} onAsk={onAsk} />}
         {/* 在等那次运行（建规则的确认卡、试一个的回答）：按钮先收起，答完以后服务端写下一步 */}
@@ -106,33 +113,6 @@ function Rules({ items, ontologyId }: { items: string[]; ontologyId?: string }) 
   );
 }
 
-/** 快捷回复：一组药丸按钮（与回答下面的「接着可以问」同一种样子）；primary = 推荐的那个（实心） */
-function Chip({ label, onClick, busy, disabled, primary, ghost, icon }: { label: string; onClick: () => void; busy?: boolean; disabled?: boolean; primary?: boolean; ghost?: boolean; icon?: ReactNode }) {
-  return (
-    <button
-      type="button"
-      disabled={disabled || busy}
-      aria-busy={busy || undefined}
-      onClick={onClick}
-      className={cn(
-        "relative hit-area inline-flex max-w-full items-center gap-1.5 rounded-full border px-3 py-1 text-left text-ui break-words outline-none transition-colors duration-fast ease-standard focus-visible:shadow-focus disabled:cursor-not-allowed disabled:opacity-60",
-        primary ? "border-ink bg-ink text-surface hover:bg-ink/90" : ghost ? "border-transparent bg-transparent text-ink-3 hover:bg-hover hover:text-ink" : "border-border-strong bg-surface text-ink hover:bg-hover",
-      )}
-    >
-      {busy ? <Spinner aria-hidden className="size-3.5" /> : icon}
-      <span>{label}</span>
-    </button>
-  );
-}
-
-function ChipRow({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div role="group" aria-label={label} data-onboarding-controls className="flex flex-wrap items-center gap-1.5">
-      {children}
-    </div>
-  );
-}
-
 function Controls({ data, ob }: { data: OnboardingNoteDetails; ob: OnboardingApi }) {
   const step = data.step;
   if (step === "closing" || step === "birth") return null;
@@ -157,6 +137,13 @@ function Controls({ data, ob }: { data: OnboardingNoteDetails; ob: OnboardingApi
       return data.rule ? <TodayControls time={data.rule.time} ob={ob} skip={skip} /> : null;
     case "invite":
       return <InviteControls ob={ob} skip={skip} />;
+    case "tune":
+      return (
+        <ChipRow label={t("你的界面")}>
+          <Chip primary label={t("只改我的")} busy={busy === "tune"} disabled={!!busy} onClick={() => pick({ step: "tune", choice: "accept" }, "tune")} />
+          {skip}
+        </ChipRow>
+      );
     case "try":
       return (
         <ChipRow label={t("试一个")}>

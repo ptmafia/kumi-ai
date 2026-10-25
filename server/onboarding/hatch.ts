@@ -133,5 +133,5 @@ export async function birthRecord(ctx: Context, row: Pick<OnboardingRow, "create
           ? { label: tr(msg("建第一条自动规则")), send: tr(RULE_PROMPT) }
           : { label: tr(msg("再接上 {platform}"), { platform: platformLabel(n.platform!, n.platform!) }), send: tr(CONNECT_PROMPT, { platform: platformLabel(n.platform!, n.platform!) }) },
   );
-  return { name: await workspaceName(ctx.workspaceId), ms: Math.max(0, now - start), items, next };
+  return { name: await workspaceName(ctx.workspaceId), start, ms: Math.max(0, now - start), items, next };
 }

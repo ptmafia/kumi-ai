@@ -38,6 +38,13 @@ export function syncedSourceLabel(platforms: string[], locale: Locale = "zh"): s
   return translate(locale, msg("已同步 · 含 {sources}"), { sources: list.join(LIST_SEP[locale]) });
 }
 
+/** 跨平台口径的出处：「已同步：花费、点击来自 Meta；活动访问次数来自 Ptengine」（一段，不含「 · 」，结果的 sourceLabel 取最后一段） */
+function partsSourceLabel(p: Pick<MetricProvenance, "mode" | "synced" | "parts">, locale: Locale): string {
+  const mode = p.mode === "live" ? translate(locale, msg("实时")) : p.synced ? translate(locale, msg("已同步")) : translate(locale, msg("团队维护"));
+  const parts = (p.parts ?? []).map((x) => translate(locale, msg("{what}来自 {platforms}"), { what: x.what.join(LIST_SEP[locale]), platforms: x.platforms.join(LIST_SEP[locale]) }));
+  return translate(locale, msg("{mode}：{parts}"), { mode, parts: parts.join(locale === "en" ? "; " : "；") });
+}
+
 /** 指标结果的出处（computeMetric 的 provenance；M1-8 卡片「来源：」用） */
 export type MetricProvenance = {
   title: string;
@@ -59,6 +66,11 @@ export type MetricProvenance = {
   defaultBasis?: true;
   /** 读的是同步到 Kumi 的来源数据（S 按需同步）：出处写「已同步 · 含 Shopify、Meta」 */
   synced?: true;
+  /**
+   * 跨平台的口径（P 流：花费来自广告平台、访问来自 Ptengine）：每一边用了哪些量、来自哪里（量的名字是本体里的叫法）。
+   * 两边以上才有；出处写「已同步：花费、点击来自 Meta；活动访问次数来自 Ptengine」
+   */
+  parts?: { what: string[]; platforms: string[] }[];
 };
 
 /** 口径：平台口径 / 自有口径 / 「{场景}口径」（场景自己声明的自有口径）；带变体标签时加在后面 */
@@ -82,7 +94,7 @@ export const DEFAULT_BASIS_TAG = msg("默认口径");
  */
 export function metricSourceLabel(p: MetricProvenance, locale: Locale = "zh", o: { versions?: boolean } = {}): string {
   const versions = o.versions === true;
-  const mode = p.mode === "live" ? liveSourceLabel(p.platforms, locale) : p.synced ? syncedSourceLabel(p.platforms, locale) : translate(locale, msg("团队维护"));
+  const mode = p.parts && p.parts.length > 1 ? partsSourceLabel(p, locale) : p.mode === "live" ? liveSourceLabel(p.platforms, locale) : p.synced ? syncedSourceLabel(p.platforms, locale) : translate(locale, msg("团队维护"));
   const segment = p.segment ? [versions ? translate(locale, msg("分群：{title} v{v}"), { title: p.segment.title, v: p.segment.v }) : translate(locale, msg("分群：{title}"), { title: p.segment.title })] : [];
   const basis = p.defaultBasis ? [translate(locale, DEFAULT_BASIS_TAG)] : [];
   const persp = perspectiveLabel(p, locale);

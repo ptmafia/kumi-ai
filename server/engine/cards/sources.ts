@@ -83,6 +83,7 @@ export function metricSourceOf(value: unknown, details?: unknown, titleOf?: (oid
     ...(typeof p.asOf === "number" ? { asOf: p.asOf } : {}),
     ...(typeof p.fetchedAt === "number" ? { fetchedAt: p.fetchedAt } : {}),
     platforms: Array.isArray(p.platforms) ? p.platforms.map(String) : [],
+    ...(Array.isArray(p.parts) && p.parts.length > 1 ? { parts: (p.parts as { what?: unknown; platforms?: unknown }[]).map((x) => ({ what: Array.isArray(x.what) ? x.what.map(String) : [], platforms: Array.isArray(x.platforms) ? x.platforms.map(String) : [] })) } : {}),
     ...(p.defaultBasis === true ? { defaultBasis: true as const } : {}),
     ...certifiedOf(details),
     ...(typeof m.summary === "string" && m.summary ? { summary: m.summary } : {}),

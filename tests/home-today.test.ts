@@ -181,6 +181,27 @@ test("全量检测：ROAS 异常（花费没变不提）、目标三条（落后
   assert.equal(stock.find((s) => s.handle === "silk-dress").available, 3);
 });
 
+test("昨天的数（h 流 2.1）：全量检测把看的关键指标都留下来（不论有没有异常）；存进表、接口带出；整点增量照留", async () => {
+  const got = await D.detectData(owner, clock);
+  const pulse = got.pulse ?? [];
+  assert.deepEqual(pulse.slice(0, 2).map((p) => p.metric), ["platform_roas", "spend"], "目标里的指标优先");
+  const roas = pulse[0];
+  assert.equal(roas.day, "2026-10-16");
+  assert.equal(roas.value, 2.1);
+  assert.ok(roas.change! < -0.15, String(roas.change));
+  const spend = pulse[1];
+  assert.equal(spend.value, 1000);
+  assert.ok(Math.abs(spend.change!) < 0.01, "花费没变也在");
+  assert.equal(spend.currency, "CNY");
+  assert.deepEqual(spend.platforms, ["Meta"]);
+  await T.refreshUser(owner, { now: clock, full: true });
+  const r = await T.todayFor(owner, { now: clock });
+  assert.deepEqual(r.pulse!.slice(0, 2).map((p) => p.metric), ["platform_roas", "spend"]);
+  await T.refreshUser(owner, { now: clock + HOUR, full: false });
+  const r2 = await T.todayFor(owner, { now: clock + HOUR });
+  assert.equal(r2.pulse!.length, r.pulse!.length, "增量不重算、照留");
+});
+
 test("目标的落后要等时间过了 20%：10 月 4 日 ROAS 还没到 3 不提「落后」", async () => {
   const early = Date.parse("2026-10-04T01:30:00Z");
   const got = await D.detectData(owner, early);

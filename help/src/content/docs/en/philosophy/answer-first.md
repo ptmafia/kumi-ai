@@ -7,7 +7,7 @@ assets: [connection, ontology]
 capabilities: [D02, T17]
 philosophy: [everything-is-an-asset, say-it]
 roles: [owner, editor]
-verified: 2026-10-25@fff2ba85
+verified: 2026-10-25@t-trust
 ---
 
 Kumi doesn't make you configure before you use it. You ask a question; whatever's missing, Kumi fills in **in this conversation**, then finishes answering. What it fills in, such as an integration or a set of default definitions, becomes an asset you keep along the way. For example, Kobayashi's first question is "How much did we spend on Meta ads yesterday?" and the workspace hasn't connected Meta yet. Kumi doesn't reply "Please go to the settings page and connect first." It starts connecting right in this conversation, asks Kobayashi to click "Connect" on the card and paste a token, and once connected, comes back to the conversation and answers "how much did we spend yesterday."
@@ -35,7 +35,7 @@ Home shows "Meta connected — ask away," the first number (yesterday's spend co
 
 ![Home after connecting a platform: the first real number, follow-up questions and the definitions note](/screenshots/en/answer-first.webp)
 
-Until they're confirmed, numbers calculated with default definitions say "Default definition" in the source line, reminding everyone that nobody has approved these definitions yet.
+Until they're confirmed, numbers calculated with default definitions have the metric name in the source line marked "Default definition," reminding everyone that nobody has approved these definitions yet; once confirmed, it changes to "Certified," with who certified it and when.
 
 ### Get your first answer the first time you come in
 
@@ -66,7 +66,7 @@ Answer first, build later hides "building assets" inside "using": you're just as
 
 <details><summary>Can I take numbers calculated with default definitions into a meeting?</summary>
 
-You can, but know that they're calculated with the platform package's standard definitions: ROAS, for example, uses the conversion value the platform reports. When the source line says "Default definition," the team hasn't confirmed these definitions yet. If the team wants a different calculation, have someone who can publish the shared ontology change and publish the definition first, then take the new numbers to the meeting. See [Define a metric](/en/ontology/define-metric/).
+You can, but know that they're calculated with the platform package's standard definitions: ROAS, for example, uses the conversion value the platform reports. When the source line is marked "Default definition," the team hasn't confirmed these definitions yet; when it's marked "Certified," it's the definition the team settled on. If the team wants a different calculation, have someone who can publish the shared ontology change and publish the definition first, then take the new numbers to the meeting. See [Define a metric](/en/ontology/define-metric/).
 </details>
 
 <details><summary>I picked the wrong ad account when connecting. How do I change it?</summary>

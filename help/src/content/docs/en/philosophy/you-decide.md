@@ -7,7 +7,7 @@ assets: [conversation, automation]
 capabilities: [C04, C16, R09]
 philosophy: [everything-is-an-asset, one-gate]
 roles: [owner, editor, member]
-verified: 2026-10-25@fff2ba85
+verified: 2026-10-25@t-trust
 ---
 
 There's a clear division of labor between you and Kumi: **Kumi pulls data, calculates, drafts and executes; you only do what Kumi can't.** That means setting definitions, confirming actions that change the outside world, entering credentials or authorizing access, reviewing a conclusion, and making the final call. Say Kobayashi says "Pause the 3 campaigns with the lowest ROAS last week." Kumi works out which days "last week" means, calculates each campaign's ROAS with the team's definition, picks the lowest 3 and gets the pause ready. Kobayashi has exactly one thing to do: glance at the list on the confirmation card and click **Pause 3**, or untick one and then run it.
@@ -21,7 +21,7 @@ Why split it this way? People's attention is the most expensive resource on a te
 | Asking for numbers | Identifies the metric, time range and definition, pulls the data, calculates, shows cards | When the same number has several definitions, pick one |
 | Bringing in data | Finds the platform, drafts the integration, makes a test call, publishes | Authorize or enter credentials; with several ad accounts, choose once |
 | Building an ontology | Takes stock of the data, samples it, applies the platform package, asks multiple-choice questions from your data | Choose definitions, publish |
-| Changing ads | Prepares the objects and parameters to change, lists what's affected, writes up "what will be sent" | Allow it, change one number and run it, or deny |
+| Changing ads | Prepares the objects and parameters to change, lists what's affected, writes up "what will be sent" | Allow it, change one number and run it, have Kumi redo it with "No, change it to…," or deny |
 | Watching performance | Checks every day; when something fires, analyzes why and prepares an action | Take a look and decide whether to act |
 | Writing a review | Pulls data, compares, drafts, saves to the Library | Ask your manager to review it, or just use it |
 
@@ -41,7 +41,7 @@ Some choices aren't worth interrupting you for, so Kumi goes with the most reaso
 
 ### Confirmation cards: anything with consequences stops first
 
-Before writing to an external system, changing the ontology, sending email or changing team memory, Kumi always shows a confirmation card first: what it's going to do, who it affects, and what will be sent. You can **Allow**, **Edit and run**, or **Deny** (with a reason if you like). The exception is when you (or the Owner, for the team) set the approval mode to **Auto-run**. Then most write actions run directly and each step is recorded in the audit log. But actions that always require confirmation still show a card every time, and those cards have no "Run automatically from now on" option: integration actions that change an ad platform (pausing or resuming campaigns, changing budgets), creating or changing automated rules, creating or changing automations, publishing the ontology, changing the layout, changing team memory, a skill script getting environment variables for the first time, imports that contain personal information, external signal settings, and system-level installs. Conversations started by automations, automated rules and external AI clients (through Kumi's MCP service) are always set to "Always ask." For how confirmation cards work, see [Everything with consequences goes through the same gate](/en/philosophy/one-gate/).
+Before writing to an external system, changing the ontology, sending email or changing team memory, Kumi always shows a confirmation card first: what it's going to do, who it affects, and what will be sent. You can **Allow**, **Edit and run**, have Kumi prepare it again with a sentence via **No, change it to…**, or **Deny**. The exception is when you (or the Owner, for the team) set the approval mode to **Auto-run**. Then most write actions run directly and each step is recorded in the audit log. But actions that always require confirmation still show a card every time, and those cards have no "Run automatically from now on" option: integration actions that change an ad platform (pausing or resuming campaigns, changing budgets), creating or changing automated rules, creating or changing automations, publishing the ontology, changing the layout, changing team memory, a skill script getting environment variables for the first time, imports that contain personal information, external signal settings, and system-level installs. Conversations started by automations, automated rules and external AI clients (through Kumi's MCP service) are always set to "Always ask." For how confirmation cards work, see [Everything with consequences goes through the same gate](/en/philosophy/one-gate/).
 
 ### Onboarding only asks you for "the steps only a person can do"
 

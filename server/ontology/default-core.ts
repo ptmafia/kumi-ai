@@ -426,6 +426,26 @@ export async function confirmDefaultBasis(ctx: Context, locale: Locale): Promise
   return answerFirst(ctx, locale, { answer: false });
 }
 
+/**
+ * 撤回刚才的确认（T 可信与可控：「认证为团队口径」可撤回）：能发布公共本体的人；只撤「点确认」得来的、而且之后没有发布过新版本
+ * （发布过就算正常发布认证了，409）。回到默认口径，记审计。
+ */
+export async function unconfirmDefaultBasis(ctx: Context, locale: Locale): Promise<AnswerFirstState> {
+  await transaction(async () => {
+    const a0 = await getOntology(ctx, "core", { need: "view" });
+    await lockOntology(ctx, a0.id);
+    const a = await getOntology(ctx, "core", { need: "view" });
+    if (ctx.apiKeyId || !canPublishOf("core", a.permission)) fail(403, "只有能发布公共本体的人可以撤回认证");
+    const d = ontologyData(a);
+    const basis = d.settings?.defaultBasis;
+    if (!basis || basis.state !== "confirmed" || basis.confirmedVia !== "confirm" || d.v !== basis.v) fail(409, "这次认证已经不能撤回了：之后发布过新版本，或不是在这里认证的", undefined, { code: "basis_not_undoable" });
+    const { confirmedAt: _a, confirmedBy: _b, confirmedVia: _c, ...rest } = basis!;
+    await writeOntology(ctx, a, { settings: { ...d.settings, defaultBasis: { ...rest, state: "default" } } }, "edit");
+    await audit(ctx, "ontology.basis.unconfirm", a.id, { name: a.name, v: d.v });
+  });
+  return answerFirst(ctx, locale, { answer: false });
+}
+
 /** 接好平台之后（OAuth 回调、填好凭据、MCP 授权、Kumi 运行开始前）：该生成就在后台生成，失败只记日志 */
 export async function ensureDefaultQuietly(ctx: Context, locale: Locale = "zh"): Promise<void> {
   try {

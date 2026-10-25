@@ -7,7 +7,7 @@ assets: [conversation, connection]
 capabilities: [C03, C05, D12]
 philosophy: [everything-is-an-asset, shared-understanding]
 roles: [owner, editor, member, viewer]
-verified: 2026-10-25@fff2ba85
+verified: 2026-10-25@t-trust
 ---
 
 Every number Kumi gives can be traced to its **definition, scope, data sources and every row used in the calculation**. When the data didn't all come through, Kumi says so instead of handing you a number that looks complete. For example, Kobayashi asks "What was ROAS on Meta and Google Ads last week?" The metric card in the answer says "Source: ROAS (platform-reported) · Live · includes Meta, Google Ads" underneath. Open **How it's calculated** and you can see the calculation is "ROAS = conversion value (platform-reported) ÷ spend," that last week means the 7 days from 10/12 to 10/18, which time zone is used, what time the data was pulled from which two platforms, whether it all came through, and every campaign that went into the calculation.
@@ -26,7 +26,8 @@ Every card calculated from an ontology metric has a source line at the bottom:
 
 - "ROAS (platform-reported) · Live · includes Meta, Google Ads": platform-reported definition, pulled live from two platforms.
 - "Spend · Platform-reported · Live · Meta only": Meta data only.
-- Scenario definitions show the scenario's name, and data the team maintains shows "Maintained in Kumi." While the shared ontology is still on unconfirmed default definitions, "Default definition" is added.
+- Scenario definitions show the scenario's name, and data the team maintains shows "Maintained in Kumi."
+- The metric name has a small pill in front of it: definitions the team has published or confirmed show "Certified," with who certified them and when on hover; while the shared ontology is still on unconfirmed default definitions, they show "Default definition."
 
 When the period includes today or yesterday, a line of gray text is added at the end of the source line: "Platform data may still be updating." Platforms usually backfill conversion data with a delay, so the number may still change.
 

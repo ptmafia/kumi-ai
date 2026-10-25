@@ -31,6 +31,8 @@ export type BenchmarkCase = {
   needsStored?: boolean;
   origin?: BenchmarkOrigin;
   expectedAction?: ExpectedAction;
+  /** 团队确认答对过（T 可信与可控：「怎么算的」里点了「答对了，存为基准问题」）：谁、何时。前后对比优先挑、结果里标出 */
+  verified?: { by: string; at: number };
 };
 /** 基准题最多几道（P1 E5） */
 export const BENCHMARK_MAX = 30;
@@ -89,7 +91,8 @@ export function pickDiverse<T extends BenchmarkCase>(cases: T[], max: number): T
   });
   const queues = [...topics.values()]
     .sort((a, b) => b.length - a.length || a[0]! - b[0]!)
-    .map((q) => q.sort((a, b) => originRank(cases[a]!) - originRank(cases[b]!) || a - b));
+    // 话题内：团队确认答对过的优先，再按来源、原顺序
+    .map((q) => q.sort((a, b) => Number(!cases[a]!.verified) - Number(!cases[b]!.verified) || originRank(cases[a]!) - originRank(cases[b]!) || a - b));
   const picked = new Set<number>();
   for (let round = 0; picked.size < max; round++) {
     let any = false;

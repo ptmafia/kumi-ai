@@ -227,6 +227,7 @@ async function finish(sys: Context, s: State, rec: CompareRecord): Promise<{ out
       }
     }
     const o = judgeCase({ id: c.id, input: c.input, draft: d, published: p, pairwise });
+    if (c.verified) o.verified = true;
     // 这道题只算出一个数：发布对话框写「45.4% → 40.1%」
     if (d.values?.length === 1 && p.values?.length === 1) o.numbers = { before: p.values[0]!, after: d.values[0]!, ...(d.percent || p.percent ? { percent: true as const } : {}) };
     outcomes.push(o);
@@ -366,7 +367,7 @@ export function compareView(r: CompareRecord | null, o: { needed: boolean; fresh
     line: o.needed ? compareLine(r ?? ({ status: "waiting" } as CompareRecord), o.locale) : "",
     bad: !!r?.result && (r.result.hard > 0 || (r.result.worse >= r.result.better && r.result.worse > 0)),
     etaMinutes: o.needed ? (eta ?? (r ? null : work)) : null,
-    cases: (r?.result?.cases ?? []).map((c) => ({ caseId: c.caseId, input: c.input, outcome: c.outcome, reason: noteText(c.reason, o.locale), ...(c.numbers ? { numbers: c.numbers } : {}) })),
+    cases: (r?.result?.cases ?? []).map((c) => ({ caseId: c.caseId, input: c.input, outcome: c.outcome, reason: noteText(c.reason, o.locale), ...(c.numbers ? { numbers: c.numbers } : {}), ...(c.verified ? { verified: true as const } : {}) })),
   };
 }
 

@@ -160,14 +160,15 @@ test("ApprovalCard：有摘要时显示人话，原始参数折叠在「查看�
   assert.match(html, /允许执行/);
 });
 
-test("ApprovalCard：命令卡主行是人话，命令不在摘要框里，在「查看详情」里（UX 审查 #24）；理由「会一并告诉 Kumi」", () => {
+test("ApprovalCard：命令卡主行是人话，命令不在摘要框里，在「查看详情」里（UX 审查 #24）；要怎么改用「不，改成…」交给 Kumi（T 可信与可控，原「附上理由」并进它）", () => {
   const approval = { actionId: "a2", name: "执行命令", tool: "bash", agentId: "ag", args: { command: "npm i\nnpm run build" } };
   const summary = summarizeApproval("bash", approval.args)!;
   const html = renderToStaticMarkup(h(ApprovalCard, { approval, source: null, label: "执行命令", summary, timeoutSeconds: 300, canEdit: true, onDecide: noop }));
   assert.match(html, /在执行环境里执行一段命令（2 行）/);
   assert.doesNotMatch(html, /npm run build/, "收起时看不到命令");
   assert.match(html, /查看详情/);
-  assert.match(html, /附上理由（会一并告诉 Kumi）/);
+  assert.match(html, /不，改成…/);
+  assert.doesNotMatch(html, /附上理由/);
   assert.match(html, /data-approval-bar[^>]*flex-col[^>]*@\[36rem\]\/approval:flex-row/, "卡片窄时勾选一行、按钮一行（按卡片宽度）");
   assert.match(html, /@container\/approval/);
 });

@@ -2988,6 +2988,12 @@ const dict: Record<string, string> = {
   "收起版本与发布状态": "Hide versions and publishing status",
   "显示版本与发布状态": "Show versions and publishing status",
   "显示版本与发布状态（{n} 项待处理）": "Show versions and publishing status ({n} to review)",
+  "没有题目": "No question",
+  "{line}（含 {n} 道答案核对过的真实问题）": "{line} (incl. {n} real questions with verified answers)",
+  "{line}（含 1 道答案核对过的真实问题）": "{line} (incl. 1 real question with a verified answer)",
+  "audit::撤回默认口径的认证": "Withdrew certification of the default definitions",
+  "只有能发布公共本体的人可以撤回认证": "Only people who can publish the shared ontology can withdraw the certification",
+  "这次认证已经不能撤回了：之后发布过新版本，或不是在这里认证的": "This certification can no longer be withdrawn: a newer version was published, or it wasn't certified here",
   "网站访问按 Ptengine 站点 {domain} 统计的访问次数": "Site visits are the visits Ptengine counts for {domain}",
 };
 export default dict;

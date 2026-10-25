@@ -400,18 +400,18 @@ export function metricAnswerNotes(r: MetricResult): string[] {
       sourceErrors: (r.sourceErrors ?? []).map((s) => ({ label: s.source, message: zh(s.message, s.params), next: s.next })),
     }).map(shareText),
   );
-  // 读的是同步数据、还没覆盖整段（S 按需同步）：如实说只含哪天以后、预计多久回填完
+  // 读的是同步数据、还没覆盖整段（S 按需同步）：期间已收到都覆盖的那段，如实说只算了哪天起、预计多久回填完
   if (r.sync) {
     const minutes = r.sync.etaSeconds ? Math.max(1, Math.round(r.sync.etaSeconds / 60)) : null;
     out.push(
       r.sync.status === "backfilling"
-        ? zh("The data ({types}) is still being backfilled into Kumi: only data from {from} on is included, the earlier part of this period isn't in the result yet. Say plainly that the result is incomplete ({effect}){eta}; don't present it as the full period", {
+        ? zh("{types} is still being backfilled into Kumi, so only {from}–{to} was computed (period in the result), not the whole period the user asked for. Say so plainly and give the numbers as covering {from}–{to} only{eta}; don't present them as the full period", {
             types: r.sync.types.join(", "),
             from: r.sync.coveredFrom,
-            effect: share ? "the ratio only covers the synced part" : "sums are understated",
-            eta: minutes ? `, and that the backfill should finish in about ${minutes} minutes` : "",
+            to: r.period.to,
+            eta: minutes ? `; the backfill should finish in about ${minutes} minutes` : "",
           })
-        : zh("Only data from {from} on is synced into Kumi ({types}); the earlier part of this period isn't included. Say so in your answer; to cover it, call sync_data with since set to the start of the period", { types: r.sync.types.join(", "), from: r.sync.coveredFrom }),
+        : zh("Only data from {from} on is synced into Kumi ({types}), so only {from}–{to} was computed. Say so in your answer; to cover the earlier part, call sync_data with since set to the start of the period the user asked for", { types: r.sync.types.join(", "), from: r.sync.coveredFrom, to: r.period.to }),
     );
   }
   if (r.totals?.length) out.push(zh("数据里有多个币种，已按币种分行（totals），没有跨币种合计：按币种分别报，不要自己相加或换算"));

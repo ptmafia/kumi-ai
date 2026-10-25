@@ -68,6 +68,10 @@ test("回填中：先用已有的部分算，结果写明只含哪天以后、�
   assert.deepEqual(r.sync?.types, ["每日广告花费"]);
   assert.equal(r.sync?.coveredFrom, addDays(today, -6));
   assert.ok(r.warnings.some((w) => w.message.includes("还在回填")), JSON.stringify(r.warnings));
+  // 分子、分母的同步覆盖不一样时只算两边都有的那段（订单已全、花费只到 6 天前起）：不拿一年的花费去除几天的订单
+  assert.deepEqual(r.period, { from: addDays(today, -6), to: P10.to }, "期间收到两边都覆盖的那段");
+  // 订单 1–6 天前：净销售额 600，退款 30（2、4、6 号单各 10）；花费 6 天 × 50 = 300 → (600 − 30) ÷ 300 = 1.9
+  assert.equal(r.total.value, 1.9);
 });
 
 test("同步好：MER（扣退款）=（净销售额 − 退款）÷ 花费，出处「已同步」，不调平台", async () => {

@@ -372,15 +372,15 @@ async function syncPlan(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric, ran
   return { ok: true, stored };
 }
 
-/** 回填中的提醒（卡片 warnings）：哪些数据还在回填 / 同步窗口从哪天开始、数字偏小（比率不一定）、预计还要多久 */
-function syncWarning(p: NonNullable<MetricResult["sync"]>, summable: boolean): Note {
+/** 回填中的提醒（卡片 warnings）：这次只算了哪天起的部分（期间已收到所有类型都覆盖的那段）、预计还要多久 */
+function syncWarning(p: NonNullable<MetricResult["sync"]>): Note {
   const types = p.types.join("、");
   const minutes = p.etaSeconds ? Math.max(1, Math.round(p.etaSeconds / 60)) : null;
   if (p.status === "backfilling")
     return minutes
-      ? { message: summable ? msg("「{types}」还在回填：只含 {from} 以后的数据，这段时间更早的部分还没同步，数字偏小；预计还要约 {minutes} 分钟") : msg("「{types}」还在回填：只含 {from} 以后的数据，这段时间更早的部分还没同步，比率只按已同步的部分算；预计还要约 {minutes} 分钟"), params: { types, from: p.coveredFrom, minutes } }
-      : { message: summable ? msg("「{types}」还在回填：只含 {from} 以后的数据，这段时间更早的部分还没同步，数字偏小") : msg("「{types}」还在回填：只含 {from} 以后的数据，这段时间更早的部分还没同步，比率只按已同步的部分算"), params: { types, from: p.coveredFrom } };
-  return { message: msg("「{types}」只同步了 {from} 以后的数据，这段时间更早的部分不在里面；要更早的数据，在对话里说把同步往前扩"), params: { types, from: p.coveredFrom } };
+      ? { message: msg("「{types}」还在回填，这次只算了 {from} 起的部分，更早的等回填完再算；预计还要约 {minutes} 分钟"), params: { types, from: p.coveredFrom, minutes } }
+      : { message: msg("「{types}」还在回填，这次只算了 {from} 起的部分，更早的等回填完再算"), params: { types, from: p.coveredFrom } };
+  return { message: msg("「{types}」只同步了 {from} 以后的数据，这次只算了 {from} 起的部分；要更早的，在对话里说把同步往前扩"), params: { types, from: p.coveredFrom } };
 }
 
 // ---------------------------------------------------------------- 归因（S 按需同步，设计 §3）
@@ -1739,6 +1739,11 @@ export async function computeMetric(ctx: Context, rt: OntologyRuntime, input: Me
   // 要先同步的指标：同步了才放行；长期间读同步数据（S 按需同步）
   const plan = await syncPlan(ctx, rt, m, range);
   assertAvailable(rt, m, plan.ok && syncNeeds(rt, m).length > 0);
+  // 同步数据还没覆盖整段：只算所有要用的类型都覆盖到的那段（不拿一年的花费去除几天的订单）；这段时间一天都还没同步到就是还不能算
+  if (plan.partial) {
+    if (plan.partial.coveredFrom > range.to) unavailable(rt, m, STORAGE_REASON, { message: SYNC_PENDING, details: { sync: { types: plan.partial.types.map((title) => ({ title, status: plan.partial!.status })) } } });
+    range = { from: plan.partial.coveredFrom, to: range.to };
+  }
   const base = baseMeasures(rt, m)[0]!;
   // 分组名按统一规则认（全名、短名、自己的属性都行），换成指标声明里的写法（走查 12 N6）
   const declaredDims = [...(def.dimensions ?? []), "date"];
@@ -1840,7 +1845,7 @@ export async function computeMetric(ctx: Context, rt: OntologyRuntime, input: Me
   if (f.truncated) warnings.unshift(truncationWarning(f.coverage, { summable: summableMetric }));
   // 同步数据还没覆盖整段（回填中）：提醒写在最前面；按月 / 周分桶时只覆盖了一部分的那一桶不给数
   if (plan.partial) {
-    warnings.unshift(syncWarning(plan.partial, summableMetric));
+    warnings.unshift(syncWarning(plan.partial));
     if (grain && grain !== "day" && bucketOf(addDays(plan.partial.coveredFrom, -1), grain) === bucketOf(plan.partial.coveredFrom, grain))
       markIncompleteRows(now.rows, groupBy, grain, { rows: 0, ratio: null, partialDays: [plan.partial.coveredFrom] });
   }

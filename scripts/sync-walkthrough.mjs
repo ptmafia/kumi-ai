@@ -180,7 +180,7 @@ model.setScript("kumi-walk", (i) => {
     }
     const metricRes = i.toolResults.map((r) => String(r.content)).reverse().find((c) => /"metric"/.test(c) && /"total"/.test(c)) ?? "";
     const m = /"coveredFrom":\s*"(\d{4}-\d{2}-\d{2})"/.exec(metricRes);
-    return { text: /"sync":\s*\{\s*"status":\s*"backfilling"/.test(metricRes) && m ? SAY.zh.partial(`只含 ${m[1]} 以后的数据，更早的还在回填，所以数字偏小`) : SAY.zh.full };
+    return { text: /"sync":\s*\{\s*"status":\s*"backfilling"/.test(metricRes) && m ? SAY.zh.partial(`订单还在回填，这次只算了 ${m[1]} 起的部分（MER 按这段的销售额和花费算），更早的月份还没算`) : SAY.zh.full };
   }
   if (u.includes("按订单归因")) {
     if (n === 0) return { calls: [{ id: "r1", name: "compute_metric", args: { metric: "roas", groupBy: ["campaign"], period: "last_30_days" } }] };
@@ -331,8 +331,10 @@ try {
   check(!!progress, `这一步显示回填进度（${progress}）`);
   await shots("3-progress-zh");
   await waitIdle(s1.id);
-  await page.waitForTimeout(1500);
-  const body1 = await page.locator("body").innerText();
+  const body1 = await poll("回答出现", async () => {
+    const t = await page.locator("body").innerText();
+    return /先给你已同步部分的结果|完整 12 个月的结果/.test(t) ? t : null;
+  }, 30000).catch(() => "");
   check(/先给你已同步部分的结果/.test(body1) || /完整 12 个月/.test(body1), "确认后接着回答（部分或完整）");
   const partial = /先给你已同步部分的结果/.test(body1);
   check(partial, "回填没完时先给部分答案，写明只含哪天以后");
@@ -377,8 +379,10 @@ try {
   const s2 = await api("POST", "/sessions", {});
   await send(s2.id, "按订单归因，最近 30 天各广告活动的 ROAS 怎么样？");
   await waitIdle(s2.id);
-  await page.waitForTimeout(1500);
-  const body2 = await page.locator("body").innerText();
+  const body2 = await poll("归因回答出现", async () => {
+    const t = await page.locator("body").innerText();
+    return /按订单的活动参数归到广告活动后算的/.test(t) ? t : null;
+  }, 30000).catch(() => "");
   check(/ROAS（自有口径）/.test(body2) && /spring_sale/.test(body2), "归因 ROAS 按广告活动算出来了");
   check(/已同步 · 含/.test(body2), "卡片出处写「已同步 · 含 …」");
   await shots("8-attribution-zh", "[data-card]");

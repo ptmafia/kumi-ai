@@ -10,11 +10,6 @@ const dict: Record<string, string> = {
   "数据同步完成了（{types}），按完整数据接着回答：「{question}」": "The data has finished syncing ({types}). Please continue with the full data: \"{question}\"",
   "平台这次没响应": "The platform didn't respond this time",
   "「{metric}」要用的数据正在同步，第一段还没好，稍后就能算": "The data \"{metric}\" needs is being synced; the first part isn't ready yet, so it can be calculated shortly",
-  "「{types}」还在回填：只含 {from} 以后的数据，这段时间更早的部分还没同步，数字偏小；预计还要约 {minutes} 分钟": "\"{types}\" is still backfilling: only data from {from} on is included and the earlier part of this period isn't synced yet, so the numbers are understated; about {minutes} min left",
-  "「{types}」还在回填：只含 {from} 以后的数据，这段时间更早的部分还没同步，比率只按已同步的部分算；预计还要约 {minutes} 分钟": "\"{types}\" is still backfilling: only data from {from} on is included and the earlier part of this period isn't synced yet, so the ratio covers only the synced part; about {minutes} min left",
-  "「{types}」还在回填：只含 {from} 以后的数据，这段时间更早的部分还没同步，数字偏小": "\"{types}\" is still backfilling: only data from {from} on is included and the earlier part of this period isn't synced yet, so the numbers are understated",
-  "「{types}」还在回填：只含 {from} 以后的数据，这段时间更早的部分还没同步，比率只按已同步的部分算": "\"{types}\" is still backfilling: only data from {from} on is included and the earlier part of this period isn't synced yet, so the ratio covers only the synced part",
-  "「{types}」只同步了 {from} 以后的数据，这段时间更早的部分不在里面；要更早的数据，在对话里说把同步往前扩": "\"{types}\" is only synced from {from} on, so the earlier part of this period isn't included; to get earlier data, ask in the conversation to extend the sync back",
   "已同步": "Synced",
   "已同步 · 只含 {sources}": "Synced · {sources} only",
   "已同步 · 含 {sources}": "Synced · {sources}",
@@ -104,5 +99,8 @@ const dict: Record<string, string> = {
   "同步到 Kumi 的 {platforms} 数据": "{platforms} data synced to Kumi",
   "还在同步历史数据：只含 {from} 以后的，更早的部分不在里面": "Still syncing history: only data from {from} on is included; the earlier part isn't in yet",
   "只同步了 {from} 以后的数据，更早的部分不在里面": "Only data from {from} on is synced; the earlier part isn't included",
+  "「{types}」还在回填，这次只算了 {from} 起的部分，更早的等回填完再算；预计还要约 {minutes} 分钟": "\"{types}\" is still backfilling, so this only covers {from} onward; the earlier part comes once the backfill finishes, in about {minutes} min",
+  "「{types}」还在回填，这次只算了 {from} 起的部分，更早的等回填完再算": "\"{types}\" is still backfilling, so this only covers {from} onward; the earlier part comes once the backfill finishes",
+  "「{types}」只同步了 {from} 以后的数据，这次只算了 {from} 起的部分；要更早的，在对话里说把同步往前扩": "\"{types}\" is only synced from {from} on, so this only covers {from} onward; for earlier data, ask in the conversation to extend the sync back",
 };
 export default dict;

@@ -107,3 +107,14 @@ test("通知：回填完 / 出错 / 暂停的文案；点开去公共本体并�
   assert.equal(notificationText(n({ status: "failed", title: "订单", note: { message: "平台连续 {n} 次没响应，同步已暂停", params: { n: 3 } } })), "「订单」同步出错：平台连续 3 次没响应，同步已暂停");
   assert.deepEqual(notificationTarget(n({ status: "done" })), { name: "ontologyCore", open: "sync" });
 });
+
+test("卡片出处：读同步数据的指标写「已同步 · 含 X」，「怎么算的」写同步到 Kumi 的数据与截至时间", async () => {
+  const { metricSourceOf } = await import("../server/engine/cards/sources.ts");
+  const { sourceLabel: sourceText } = await import("../src/features/cards/sources.ts");
+  const { dataText } = await import("../src/features/cards/explain.ts");
+  const value = { metric: { name: "mer", summary: "x" }, provenance: { title: "MER（扣退款）", perspective: "ours", version: 1, scope: "core", mode: "stored", synced: true, asOf: Date.UTC(2026, 9, 25, 1), platforms: ["Shopify", "Meta"] }, rows: [], total: { value: 1 } };
+  const m = metricSourceOf(value)!;
+  assert.equal(m.synced, true);
+  assert.equal(sourceText({ stepId: "s", label: "x", metric: m } as never, "zh"), "MER（扣退款） · 自有口径 · 已同步 · 含 Shopify、Meta");
+  assert.match(dataText(m as never, "zh").text, /^同步到 Kumi 的 Shopify、Meta 数据 · 截至 /);
+});

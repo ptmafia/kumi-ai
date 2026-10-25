@@ -252,6 +252,8 @@ export type CardSourceMetric = {
   scenarioTitle?: string;
   variantLabel?: string;
   mode: "live" | "stored";
+  /** 读的是同步到 Kumi 的来源数据（S 按需同步）：出处写「已同步 · 含 X」 */
+  synced?: true;
   asOf?: number;
   fetchedAt?: number;
   /** 实际取到数据的来源（显示名） */

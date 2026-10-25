@@ -26,7 +26,7 @@ import { inLocale, ownerSentences, say, segmentSentence } from "../../shared/ont
 import { catalogOf } from "./catalog.ts";
 import { metricTrustOf, newMetricTrace, periodApplies, resolveTrustOf, type MetricResultTrace } from "./trust.ts";
 import type { ResolveTrustDetails } from "../../shared/ontology/trust.ts";
-import { computeMetric, contextFilters, declaredDimension, dimensionHow, dimensionTitle, findMetric, isUnnamedTitle, meaningfulSample, metricCostLimited, metricSourceTypes, rankOptions, syncNeeds, rankRows, resolveDimension, type MetricResult, type MetricRow, type MetricTotal, type RankTies, type SampleRule } from "./metrics.ts";
+import { computeMetric, contextFilters, declaredDimension, dimensionHow, dimensionTitle, findMetric, isUnnamedTitle, meaningfulSample, metricCostLimited, metricSourceTypes, rankOptions, rankRows, resolveDimension, type MetricResult, type MetricRow, type MetricTotal, type RankTies, type SampleRule } from "./metrics.ts";
 import { LONG_PERIOD_DAYS } from "../../shared/ontology/sync.ts";
 import { findSegment, segmentMembers } from "./segments.ts";
 import { resolveEntity, RESOLVE_CONTEXT_MAX, type ResolveResult } from "./resolve.ts";
@@ -1514,6 +1514,9 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
     executionMode: "sequential",
     async execute(_id, raw, _u, toolContext, _inv, context) {
       const params = raw as DescribeArgs & { ontology?: string; query?: string };
+      // 公共本体里有要先同步才能算的指标：把 sync_data 加进这次运行（用户在新对话里直接说「把订单同步下来」时也能用；S 按需同步）
+      const { activateSyncIfNeeded } = await import("./sync-tools.ts");
+      await activateSyncIfNeeded(toolContext, context);
       const cat = toolContext.ontologyCatalog;
       const detailAsked = !!(params.type || params.metric || params.link || params.action);
       if (cat) {
@@ -1532,11 +1535,6 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
         }
         const out = await describe(toolContext.ctx, r, params);
         noteOntologyUse(toolContext, r, (out as { ontology?: { id?: string } }).ontology?.id ?? picked?.entry.id, ["describe"]);
-        // 本体里有要先同步才能算的指标：把 sync_data 加进这次运行（用户在新对话里直接说「把订单同步下来」时也能用）
-        if ([...r.metrics.values()].some((m) => syncNeeds(r, m).length)) {
-          const { activateSyncTool } = await import("./sync-tools.ts");
-          await activateSyncTool(toolContext, context);
-        }
         return kit.textResult(await withGlossary(toolContext, out));
       } catch (e) {
         await recordMissingMetric(toolContext, r, e, params.metric);

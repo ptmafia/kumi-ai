@@ -101,5 +101,6 @@ const dict: Record<string, string> = {
   "立即更新": "Update now",
   "换成用我的连接": "Use my connection",
   "读同步到 Kumi 的数据": "Uses data synced to Kumi",
+  "同步到 Kumi 的 {platforms} 数据": "{platforms} data synced to Kumi",
 };
 export default dict;

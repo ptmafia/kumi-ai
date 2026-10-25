@@ -190,6 +190,10 @@ export function dataText(m: Metric, loc: Locale = locale(), now = Date.now()): {
     // 只说多久前取的，不讲缓存策略（乔布斯评审 P2-4）
     if (age !== undefined && age > 0) parts.push(age < 60 ? translate(loc, msg("{n} 秒前取的"), { n: age }) : translate(loc, msg("{n} 分钟前取的"), { n: Math.floor(age / 60) }));
     else if (m.fetchedAt) parts.push(translate(loc, msg("{time} 取的"), { time: clock(m.fetchedAt, loc, now) }));
+  } else if (m.synced) {
+    // 同步到 Kumi 的来源数据（S 按需同步）
+    parts.push(m.platforms.length ? translate(loc, msg("同步到 Kumi 的 {platforms} 数据"), { platforms: list(m.platforms, loc) }) : translate(loc, msg("同步到 Kumi 的数据")));
+    if (m.asOf) parts.push(translate(loc, msg("截至 {time}"), { time: clock(m.asOf, loc, now) }));
   } else {
     parts.push(translate(loc, msg("团队维护的数据")));
     if (m.asOf) parts.push(translate(loc, msg("截至 {time}"), { time: clock(m.asOf, loc, now) }));

@@ -204,3 +204,14 @@ export async function activateSyncTool(tc: ToolContext, context: ChordContext): 
   await activateDeferred(tc, context, [SYNC_TOOL]).catch((e) => console.warn("[ontology] 激活同步工具失败：" + (e instanceof Error ? e.message : String(e))));
 }
 
+
+/** 读本体时：公共本体里有要先同步才能算的指标就激活 sync_data（没编译它时什么都不做；出错不影响读本体） */
+export async function activateSyncIfNeeded(tc: ToolContext, context: ChordContext): Promise<void> {
+  if (!tc.labels.has(SYNC_TOOL)) return;
+  try {
+    const { rt } = await coreRuntime(asUser(tc.ctx));
+    if ([...rt.metrics.values()].some((m) => syncNeeds(rt, m).length)) await activateSyncTool(tc, context);
+  } catch {
+    /* 没有公共本体、看不到：不激活 */
+  }
+}

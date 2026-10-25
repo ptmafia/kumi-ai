@@ -75,6 +75,7 @@ export function metricSourceOf(value: unknown, details?: unknown, titleOf?: (oid
     ...(typeof p.scenarioTitle === "string" ? { scenarioTitle: p.scenarioTitle } : {}),
     ...(typeof p.variantLabel === "string" ? { variantLabel: p.variantLabel } : {}),
     mode: p.mode === "stored" ? "stored" : "live",
+    ...(p.mode === "stored" && p.synced === true ? { synced: true as const } : {}),
     ...(typeof p.asOf === "number" ? { asOf: p.asOf } : {}),
     ...(typeof p.fetchedAt === "number" ? { fetchedAt: p.fetchedAt } : {}),
     platforms: Array.isArray(p.platforms) ? p.platforms.map(String) : [],

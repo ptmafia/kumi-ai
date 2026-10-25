@@ -7,7 +7,7 @@ assets: [conversation, app, automation, model]
 capabilities: [T12]
 philosophy: [traceable-numbers, everything-is-an-asset]
 roles: [owner, editor, member, viewer]
-verified: 2026-10-25@84f2feba
+verified: 2026-10-25@fff2ba85
 ---
 
 「用量」页回答一个问题：积分花在哪儿了。比如月中你发现 40,000 积分已经用了 70%，打开用量按来源看，发现「自动规则」占了三成；再按成员看，原来是小林给「银灰跑鞋 ROAS 掉到 2 以下」那条规则打开了「请 Agent 分析」、又设成每小时检查。知道了原因，你可以调规则、换模型档位，或者提前买积分，而不是等到积分用完才发现。

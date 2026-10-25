@@ -8,7 +8,7 @@ capabilities: [T05]
 philosophy: [everything-is-an-asset, your-permissions]
 roles: [owner]
 plans: [free, starter, pro, enterprise]
-verified: 2026-10-25@84f2feba
+verified: 2026-10-25@fff2ba85
 ---
 
 模型连接决定 Kumi 和各个 Agent 用哪个模型来思考和回答。每个工作空间都自带一条「Kumi 模型」：由 Kumi 提供，用积分计费，不用填 API Key，分经济、标准、高级、旗舰四档；你也可以填上自己公司模型账号的地址和密钥（自带 API Key），这部分调用不扣 Kumi 的积分。比如团队日常问「昨天各渠道花费多少」用经济档就够；季度复盘要 Kumi 对比几个平台、找原因、出方案时，换成高级档会想得更周全。
@@ -72,7 +72,7 @@ verified: 2026-10-25@84f2feba
 | 选项 | 含义 | 默认 | 改了会怎样 |
 |---|---|---|---|
 | **连接名称** | 列表里显示的名字，最多 80 个字 | 空 | 只影响显示 |
-| **接口协议** | 常用服务商（从列表选）/ OpenAI 及 OpenAI 兼容接口 / Anthropic Messages / OpenRouter | 常用服务商 | 切换协议时 Base URL 换成这个协议的默认地址 |
+| **接口协议** | 常用服务商（从列表选）/ OpenAI / OpenAI 兼容接口 / Anthropic Messages / OpenRouter | 常用服务商 | 切换协议时 Base URL 换成这个协议的默认地址 |
 | **Base URL** | 模型服务的地址，要以 `http://` 或 `https://` 开头 | 按协议 | 换了地址，原来的 API Key 在保存时清除，要重新填 |
 | **模型 / 模型 ID** | 用哪个模型，填模型服务提供的准确名称 | 空 | 选列表里的模型时单价、上下文窗口和能力自动填好 |
 | **API Key** | 模型服务的密钥，加密保存 | 空 | 已保存时留空表示不变 |

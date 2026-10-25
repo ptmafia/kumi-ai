@@ -7,7 +7,7 @@ assets: [conversation, memory]
 capabilities: [C21, T13, T14]
 philosophy: [same-kumi-everywhere, your-permissions]
 roles: [owner, editor, member, viewer]
-verified: 2026-10-25@84f2feba
+verified: 2026-10-25@fff2ba85
 ---
 
 账号是你这个人，工作空间是你所在的团队。一个账号可以同时在好几个工作空间里，在每个工作空间里有不同的角色：比如你在「Kumi 演示」是所有者，在代理商的「品牌 A 投放」里是成员。账号菜单（侧栏最下面你的名字）管的是跟着你走的东西：显示名、邮箱、密码、界面语言；以及在工作空间之间切换、新建工作空间。

@@ -23,7 +23,7 @@ const src = (m: CardSourceMetric): CardSourceInfo => ({ stepId: "call_m", label:
 test("trustMark：已认证 / 默认口径 / 默认口径确认过之后不再标 / 没有信息不标", () => {
   setBasisConfirmed(false);
   assert.equal(trustMark(src(certified), "zh")?.kind, "certified");
-  assert.match(trustMark(src(certified), "zh")!.title, /王小明 在 .*认证为团队口径/);
+  assert.match(trustMark(src(certified), "zh")!.title, /王小明 · .*认证为团队口径/);
   assert.equal(trustMark(src(dflt), "zh")?.kind, "default");
   assert.equal(trustMark(src(dflt), "zh")?.title, "按数据包的通行算法算的，团队还没确认");
   assert.equal(trustMark(src(base), "zh"), null);
@@ -46,7 +46,7 @@ test("sourceLabel 不再把「默认口径」写进来源文字（改成标记�
 });
 
 test("certificationText：三种语言", () => {
-  assert.match(certificationText(certified, "zh")!, /^王小明 .* 认证为团队口径$/);
+  assert.match(certificationText(certified, "zh")!, /^王小明 · .* 认证为团队口径$/);
   assert.match(certificationText(certified, "en")!, /^Certified as the team definition by 王小明 on /);
   assert.match(certificationText(certified, "ja")!, /^王小明 が .* にチームの定義として認定$/);
   assert.equal(certificationText(dflt, "zh"), "按数据包的通行算法算的，团队还没确认");
@@ -65,7 +65,7 @@ const render = (d: CardDetails) => renderToStaticMarkup(h(CardEnvContext.Provide
 test("来源行：已认证画绿色勾 + 「已认证」，默认口径画「默认口径」，悬停写清是什么", () => {
   setBasisConfirmed(false);
   const a = render(details(certified));
-  assert.match(a, /data-trust-mark="certified"[^>]*title="王小明 在 [^"]*认证为团队口径"/);
+  assert.match(a, /data-trust-mark="certified"[^>]*title="王小明 · [^"]*认证为团队口径"/);
   assert.match(a, />已认证</);
   const b = render(details(dflt));
   assert.match(b, /data-trust-mark="default"[^>]*title="按数据包的通行算法算的，团队还没确认"/);

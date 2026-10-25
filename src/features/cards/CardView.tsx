@@ -342,8 +342,9 @@ function Sources({ sources, onOpen, explain }: { sources: CardSourceInfo[]; onOp
   const incomplete = anyIncomplete(sources);
   return (
     <div className="flex min-w-0 flex-1 basis-48 flex-col gap-0.5">
-      <div className="flex min-w-0 items-baseline justify-between gap-x-3 gap-y-1">
-      <p data-card-sources className={cn("m-0 min-w-0 text-caption break-words", incomplete ? "text-warn-fg" : "text-ink-3")}>
+      {/* 来源文字至少占 14rem，放不下时「怎么算的」换到下一行（窄屏日文「「計算方法」を閉じる」很长，挤得来源一字一行） */}
+      <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+      <p data-card-sources className={cn("m-0 min-w-0 flex-1 basis-56 text-caption break-words", incomplete ? "text-warn-fg" : "text-ink-3")}>
         {incomplete && <span className="font-semibold">{t("没取全")} · </span>}
         {before}
         {uniqueSources(sources).map((s, i) => {
@@ -355,7 +356,7 @@ function Sources({ sources, onOpen, explain }: { sources: CardSourceInfo[]; onOp
             <span key={s.stepId}>
               {i > 0 && sep}
               {open ? (
-                <button type="button" title={hint} onClick={open} data-card-source={target ? "metric" : "step"} className={cn("relative hit-area rounded-xs underline decoration-border-strong underline-offset-2 outline-none focus-visible:shadow-focus", incomplete ? "text-warn-fg" : "text-ink-2 hover:text-ink")}>
+                <button type="button" title={hint} onClick={open} data-card-source={target ? "metric" : "step"} className={cn("relative hit-area rounded-xs text-left underline decoration-border-strong underline-offset-2 outline-none focus-visible:shadow-focus", incomplete ? "text-warn-fg" : "text-ink-2 hover:text-ink")}>
                   {label}
                 </button>
               ) : (

@@ -73,7 +73,8 @@ export function ReviseBox({ answerer, text, busy, onText, onCancel, onSubmit }: 
   const id = useId();
   const ready = !!text.trim() && !busy;
   return (
-    <div data-approval-revise-box className="flex flex-col gap-1.5">
+    // 和按钮行一样贴在卡片底部（卡片比屏幕高时，写的地方和「让 Kumi 重改」始终看得到）
+    <div data-approval-revise-box data-sticky-actions className="sticky bottom-0 -mx-4 -mb-3 flex flex-col gap-1.5 rounded-b-lg bg-warn-surface px-4 pt-2 pb-3">
       <label htmlFor={id} className="text-ui font-medium text-ink">
         {t("要怎么改？")}
       </label>

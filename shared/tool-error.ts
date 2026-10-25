@@ -227,6 +227,7 @@ export function toolFailure(result: string | undefined): ToolFailure {
   if (/^Tool "?[\w.-]+"? was aborted\b|AgentHarness was closed/.test(r)) return { kind: "aborted" };
   if (/^用户拒绝了本次工具调用/.test(r)) {
     // 「不，改成…」（server/engine/approval.ts reviseReason）：取出用户写的那句
+    // i18n-ignore：结构——认服务端自己写的固定格式（reviseReason），不是用户的话；没命中只会写成「你拒绝了」
     const said = /^用户拒绝了本次工具调用，并要求改成：「([\s\S]*)」。这一步没有执行/.exec(r);
     return said ? { kind: "denied", revise: said[1] } : { kind: "denied" };
   }

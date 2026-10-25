@@ -296,7 +296,7 @@ const dict: Record<string, string> = {
   "已经告诉 Kumi 接着做。": "Kumi has been told to carry on.",
   "{n} 秒前取的": "fetched {n} seconds ago",
   "{n} 分钟前取的": "fetched {n} min ago",
-  "{name} 在 {date} 认证为团队口径": "Certified as the team definition by {name} on {date}",
+  "{name} · {date} 认证为团队口径": "Certified as the team definition by {name} on {date}",
   "{date} 认证为团队口径": "Certified as the team definition on {date}",
   "按数据包的通行算法算的，团队还没确认": "Uses the data pack's standard formula; the team hasn't confirmed it yet",
   "已认证": "Certified",

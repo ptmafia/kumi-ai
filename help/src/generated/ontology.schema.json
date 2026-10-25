@@ -1243,6 +1243,21 @@
                     "required": [
                       "live"
                     ]
+                  },
+                  "certified": {
+                    "type": "object",
+                    "properties": {
+                      "by": {
+                        "type": "string"
+                      },
+                      "at": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "by",
+                      "at"
+                    ]
                   }
                 },
                 "required": [

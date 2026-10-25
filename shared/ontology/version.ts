@@ -1,6 +1,6 @@
 /**
  * 定义哈希与指标版本（设计 §1.5「版本」）。
- * - definitionHash：规范化 JSON（键排序）的 sha256 前 16 位。构建过程的元数据（build、profiles、reviewed）不算定义，不进哈希。
+ * - definitionHash：规范化 JSON（键排序）的 sha256 前 16 位。构建过程的元数据（build、profiles、reviewed）与指标的认证（certified）不算定义，不进哈希。
  * - bumpMetricVersions：口径字段（度量及其过滤 / 时间、公式、归因、时区、币种、维度、口径视角、覆盖对象）变了才 +1；
  *   只改标题、说明、同义词、格式、粒度不加。derived 指标引用的指标变了，它也 +1。
  */
@@ -9,7 +9,9 @@ import { isMetricReuse, type MeasureDef, type MetricDef, type OntologyDef } from
 
 export function definitionHash(def: OntologyDef): string {
   const { build: _b, profiles: _p, reviewed: _r, ...rest } = def;
-  return sha256Hex(canonicalJson(rest)).slice(0, 16);
+  // 指标的认证（谁、何时认证，certifyMetrics）是发布元数据，不是定义：不进哈希（否则每次发布时间不同、哈希就变）
+  const metrics = rest.metrics?.map((m) => (isMetricReuse(m) || !m.certified ? m : (({ certified: _c, ...x }) => x)(m)));
+  return sha256Hex(canonicalJson({ ...rest, ...(metrics ? { metrics } : {}) })).slice(0, 16);
 }
 
 const measureSig = (m: MeasureDef | undefined) => (m ? { on: m.on, agg: m.agg, property: m.property, filter: m.filter, time: m.time } : null);

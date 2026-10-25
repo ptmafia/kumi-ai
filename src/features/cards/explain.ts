@@ -227,7 +227,7 @@ export function certificationText(m: Metric, loc: Locale = locale(), now = Date.
   if (c) {
     const date = certDay(c.at, loc, now);
     if (!c.by && !c.left) return translate(loc, msg("{date} 认证为团队口径"), { date });
-    return translate(loc, msg("{name} 在 {date} 认证为团队口径"), { name: c.by ?? translate(loc, msg("已离开的成员")), date });
+    return translate(loc, msg("{name} · {date} 认证为团队口径"), { name: c.by ?? translate(loc, msg("已离开的成员")), date });
   }
   return m.defaultBasis ? translate(loc, DEFAULT_BASIS_NOTE) : null;
 }

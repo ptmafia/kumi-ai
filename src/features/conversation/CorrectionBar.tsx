@@ -62,11 +62,11 @@ export function CorrectionBarView({ offer, state, onTeam, onMemory, onDismiss, o
         <BookmarkCheck aria-hidden className="size-4 shrink-0 text-ok-fg" />
         <span className="min-w-0 break-words">{t("已存进你的记忆：以后你问到「{term}」都按这个算", { term: offer.term })}</span>
         {state.undoable !== false && (
-          <button type="button" onClick={onUndo} className="relative hit-area rounded-xs text-caption text-accent-ink outline-none hover:underline focus-visible:shadow-focus">
+          <button type="button" onClick={onUndo} className="relative hit-area shrink-0 rounded-xs px-1 whitespace-nowrap text-caption text-accent-ink outline-none hover:underline focus-visible:shadow-focus">
             {t("撤回")}
           </button>
         )}
-        <button type="button" onClick={() => go({ name: "settings", tab: "personalization" })} className="relative hit-area rounded-xs text-caption text-ink-3 outline-none hover:text-ink hover:underline focus-visible:shadow-focus">
+        <button type="button" onClick={() => go({ name: "settings", tab: "personalization" })} className="relative hit-area shrink-0 rounded-xs whitespace-nowrap text-caption text-ink-3 outline-none hover:text-ink hover:underline focus-visible:shadow-focus">
           {t("管理记忆")}
         </button>
       </div>

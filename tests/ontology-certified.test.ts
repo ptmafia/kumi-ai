@@ -113,3 +113,10 @@ test("metricSourceOf：details 里的认证带到卡片出处", () => {
   assert.deepEqual(s?.certified, { by: "王小明", at: 9 });
   assert.equal(metricSourceOf(value, undefined)?.certified, undefined);
 });
+
+test("definitionHash 不含认证（发布时间不同、哈希不变；模型看到的结果不变）", async () => {
+  const { definitionHash } = await import("../shared/ontology/version.ts");
+  const a = coreDef();
+  const b = certifyMetrics(null, coreDef(), { by: "u1", at: 123, human: true });
+  assert.equal(definitionHash(a), definitionHash(b));
+});

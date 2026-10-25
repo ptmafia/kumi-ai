@@ -60,3 +60,12 @@ test("flows.decideApproval：改成时带 revise；挂起的确认处理后替�
   await decideApproval(deps, { ...approval, expiresAt: 9 } as never, { approved: false, reason: "改成 300", alwaysAllow: false, revise: true });
   assert.deepEqual(asked, ["不，改成：改成 300"]);
 });
+
+test("工作卡片：「不，改成…」的那一步不算失败、也不算「你拒绝了」（isRevisedStep）", async () => {
+  const { isRevisedStep, isDeclinedStep } = await import("../src/features/conversation/workLayout.ts");
+  const { reviseReason } = await import("../server/engine/approval.ts");
+  const revised = { status: "error", result: reviseReason("改成 3000") } as never;
+  assert.equal(isRevisedStep(revised), true);
+  assert.equal(isDeclinedStep(revised), true);
+  assert.equal(isRevisedStep({ status: "error", result: "用户拒绝了本次工具调用（用户在确认卡上没有确认）" } as never), false);
+});

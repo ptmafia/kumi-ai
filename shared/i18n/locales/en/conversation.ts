@@ -881,5 +881,6 @@ const dict: Record<string, string> = {
   "不用": "No thanks",
   "没存上：{error}": "Couldn't save: {error}",
   "没撤回：{error}": "Couldn't undo: {error}",
+  "你让 Kumi 改了": "You asked Kumi to change it",
 };
 export default dict;

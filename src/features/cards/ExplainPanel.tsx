@@ -58,7 +58,7 @@ export function VerifyRowView({ state, onVerify, onUndo }: { state: VerifyState;
       <p role="status" data-card-verify="saved" className="m-0 flex flex-wrap items-center gap-x-2 gap-y-1 text-caption text-ink-2">
         <BadgeCheck aria-hidden className="size-3.5 shrink-0 text-ok-fg" />
         <span>{t("已存为基准问题：以后改口径，会先拿这道题检查答案变没变")}</span>
-        <button type="button" onClick={onUndo} className="relative hit-area rounded-xs text-accent-ink outline-none hover:underline focus-visible:shadow-focus">
+        <button type="button" onClick={onUndo} className="relative hit-area shrink-0 rounded-xs px-1 whitespace-nowrap text-accent-ink outline-none hover:underline focus-visible:shadow-focus">
           {t("撤回")}
         </button>
       </p>
@@ -175,9 +175,13 @@ function MetricExplainView({ source, heading, onOpenStep }: { source: CardSource
   );
 }
 
-/** 能不能在这里确认默认口径（GET /ontology/answer-first 的 canConfirm；同一页只取一次） */
+/**
+ * 能不能在这里确认默认口径：公共本体能发布、口径还是默认（GET /ontology/core，只读、不取数；同一页只取一次）。
+ * 不用 GET /ontology/answer-first：它会顺带去平台取「第一个数」
+ */
 let canConfirmOnce: Promise<boolean> | null = null;
-const canConfirmBasis = () => (canConfirmOnce ??= api<{ state: string; canConfirm?: boolean }>("/ontology/answer-first").then((s) => s.state === "default" && !!s.canConfirm, () => false));
+const canConfirmBasis = () =>
+  (canConfirmOnce ??= api<{ canPublish?: boolean; data?: { settings?: { defaultBasis?: { state?: string } } } }>("/ontology/core").then((d) => !!d.canPublish && d.data?.settings?.defaultBasis?.state === "default", () => false));
 
 /**
  * 「认证」一行（T 可信与可控，设计 §1.2）：已认证写谁、何时认证为团队口径；默认口径写还没确认，能发布公共本体的人可以就地确认

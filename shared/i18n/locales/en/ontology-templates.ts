@@ -205,5 +205,13 @@ const dict: Record<string, string> = {
   "和广告落地页同一个域名（{domain}）": "Same domain as your ad landing pages ({domain})",
   "广告落地页在 {domain}，和这个站点不是同一个域名": "Your ad landing pages are on {domain}, a different domain from this site",
   "换成「{name}」": "Switch to “{name}”",
+  "点击到站率": "Click-to-visit rate",
+  "广告点击了，有多少真的到了网站：网站上按活动参数（utm_campaign）记到这个广告活动的访问次数 ÷ 广告点击。活动参数对不上广告活动名称或编号的访问不算进分子。要先把每日广告花费和每日活动访问同步到 Kumi 才能算。": "How many ad clicks actually reached the site: site visits recorded for this campaign by campaign parameter (utm_campaign) ÷ ad clicks. Visits whose campaign parameter doesn't match a campaign name or ID aren't counted. Needs daily ad spend and daily campaign visits synced to Kumi first.",
+  "每次到站访问成本": "Cost per site visit",
+  "广告每带来一次网站访问花多少钱：单次点击成本 ÷ 点击到站率，按广告活动就是花费 ÷ 网站上归到这个活动的访问。要先把每日广告花费和每日活动访问同步到 Kumi 才能算。": "What each site visit from ads costs: cost per click ÷ click-to-visit rate — per campaign, spend ÷ the site visits attributed to it. Needs daily ad spend and daily campaign visits synced to Kumi first.",
+  "点击留资率": "Click-to-lead rate",
+  "广告点击里有多少在网站上完成了留资 / 转化目标：网站上按活动参数记到这个广告活动的留资数 ÷ 广告点击。要先把每日广告花费和每日留资同步到 Kumi 才能算。": "How many ad clicks turned into a lead or conversion goal on the site: leads recorded for this campaign by campaign parameter ÷ ad clicks. Needs daily ad spend and daily leads synced to Kumi first.",
+  "每个留资成本（网站口径）": "Cost per lead (site)",
+  "广告每带来一个网站上的留资花多少钱：单次点击成本 ÷ 点击留资率，按广告活动就是花费 ÷ 网站上归到这个活动的留资。和平台自报的单次转化成本不是一个口径。要先把每日广告花费和每日留资同步到 Kumi 才能算。": "What each lead recorded on the site costs: cost per click ÷ click-to-lead rate — per campaign, spend ÷ the site leads attributed to it. Not the same as the platform-reported cost per conversion. Needs daily ad spend and daily leads synced to Kumi first.",
 };
 export default dict;

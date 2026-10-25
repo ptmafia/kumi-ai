@@ -3017,5 +3017,7 @@ const dict: Record<string, string> = {
   "只有能发布公共本体的人可以撤回认证": "認定を取り消せるのは共通オントロジーを公開できる人だけです",
   "这次认证已经不能撤回了：之后发布过新版本，或不是在这里认证的": "この認定はもう取り消せません。新しいバージョンが公開されたか、ここで認定されたものではありません",
   "网站访问按 Ptengine 站点 {domain} 统计的访问次数": "サイト訪問は Ptengine が {domain} で計測した訪問数",
+  "{what}来自 {platforms}": "{what}は {platforms} から",
+  "{mode}：{parts}": "{mode}：{parts}",
 };
 export default dict;

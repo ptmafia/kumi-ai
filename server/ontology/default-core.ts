@@ -25,7 +25,7 @@ import { canPublishOf, getOntology, lockOntology, ontologyData, patchOntology, w
 import { PACKS, packOf } from "./packs/index.ts";
 import { applyPackFor, platformCandidates, platformSources, type PlatformSource } from "./packs/sources.ts";
 import { platformUsable, settingOptions, type SettingOption } from "./templates/apply.ts";
-import { withSiteLinks, withStoreMetrics } from "./templates/index.ts";
+import { withSiteLinks, withSiteMetrics, withStoreMetrics } from "./templates/index.ts";
 import { callSource } from "./mcp-source.ts";
 import { engineMaxResponseBytes } from "../integrations/engine.ts";
 
@@ -215,7 +215,7 @@ async function defaultDefinition(ctx: Context, platforms: StandardPlatform[], va
     const r = await applyPackFor(ctx, p, { settings: values, locale, timezone, currency });
     def = mergeDefs(def, r.fragment);
   }
-  def = withStoreMetrics(withSiteLinks(def, locale), { locale, timezone, currency });
+  def = withSiteMetrics(withStoreMetrics(withSiteLinks(def, locale), { locale, timezone, currency }), { locale, timezone, currency });
   def.description = translate(locale, msg("按 {platforms} 数据包的默认口径自动生成，接上就能问；确认口径后全团队都按这个算，要定制就在这里接着搭。"), {
     platforms: platforms.map((p) => platformLabel(p, p)).join(locale === "en" ? ", " : "、"),
   });

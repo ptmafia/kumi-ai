@@ -99,7 +99,7 @@ test("同步好：MER（扣退款）=（净销售额 − 退款）÷ 花费，�
   assert.equal(r.sync, undefined, "完整：没有回填说明");
   assert.equal(r.provenance.synced, true);
   assert.equal(fake.calls.length, 0, "不调平台");
-  assert.match(metricSourceLabel(r.provenance), /已同步 · 含 Shopify、Meta、Google Ads$/);
+  assert.match(metricSourceLabel(r.provenance), /已同步：净销售额、退款金额来自 Shopify；花费来自 Meta、Google Ads$/);
   const { describeForTests } = await import("../server/ontology/tools.ts");
   const desc = (await describeForTests(ctx, rt, { metric: "mer" })) as any;
   assert.equal(desc.metric.available, true, "同步好了：指标细节写能算");

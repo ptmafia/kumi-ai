@@ -79,6 +79,11 @@ test("回填一段段跑到已同步：写对象、记录每一段；回填完�
   assert.equal(continued[0].sessionId, "sess_1");
   assert.equal(continued[0].user, ctx.userId);
   assert.match(continued[0].text, /数据同步完成了（订单），按完整数据接着回答：「过去 20 天每天的订单」/);
+  // 这次运行「用户说的原话」（口径判断、工作卡片的兜底标题、会话标题）按原来的问题算，不按给模型的那句说明
+  const { stripSyncDoneBlock } = await import("../shared/sync-done.ts");
+  assert.equal(stripSyncDoneBlock(continued[0].text).info?.question, "过去 20 天每天的订单");
+  const { runRequestSummary } = await import("../server/engine/wiring.ts");
+  assert.equal(runRequestSummary({ kind: "prompt", text: continued[0].text }), "过去 20 天每天的订单");
   assert.ok(notes.some((n) => n.data.status === "done" && n.data.type === "order"));
   // 再开始：不重复建状态、不再接着回答
   await sync.startSync(ctx, { types: ["order"] });

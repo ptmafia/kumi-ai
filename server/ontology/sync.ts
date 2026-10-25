@@ -470,7 +470,7 @@ async function maybeContinue(st: OntoSyncStateRow, c: SyncCursor, rt: OntologyRu
     const locale = await userLocale(q.userId);
     const titles = peers.map((r) => rt.types.get(r.source)?.title || r.source).join(locale === "en" ? ", " : "、");
     await notifyPeople(st, c, { status: "done", type: st.source, title: titles, sessionId: q.sessionId, continued: true }, [q.userId]);
-    const text = buildSyncDoneMessage(translate(locale, T.done, { types: titles, question: q.text }), { types: peers.map((r) => rt.types.get(r.source)?.title || r.source) });
+    const text = buildSyncDoneMessage(translate(locale, T.done, { types: titles, question: q.text }), { types: peers.map((r) => rt.types.get(r.source)?.title || r.source), question: q.text });
     await continuer(ctx, q.sessionId, text).catch((e) => log.warn("同步完成后接着回答没发出去", { err: e }));
   }
 }

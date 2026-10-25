@@ -9,7 +9,7 @@ import { repo } from "../db/data-source.ts";
 import { Onboarding, OntoRules, Workspaces, type OnboardingRow } from "../db/entities.ts";
 import { fail, type Context } from "../store";
 import { msg, translate, normalizeLocale, type Locale } from "../../shared/i18n/index.ts";
-import { allReal, birthNext, hatchCells, hatchPhase, HATCH_VISIBLE_MS, litCount, ROLE_PLATFORM, type BirthItem, type BirthRecord, type HatchFacts, type HatchView } from "../../shared/hatch.ts";
+import { allReal, birthNext, hatchCells, hatchPhase, HATCH_VISIBLE_MS, litCount, planOf, planSource, type BirthItem, type BirthRecord, type HatchFacts, type HatchView } from "../../shared/hatch.ts";
 import type { OnboardingState } from "../../shared/onboarding.ts";
 import { platformLabel } from "../../shared/ontology/labels.ts";
 import { platformList } from "./copy.ts";
@@ -73,7 +73,8 @@ export async function hatchView(ctx: Context): Promise<HatchView | null> {
     phase,
     name: await workspaceName(ctx.workspaceId),
     role: s.role,
-    platform: s.role ? ROLE_PLATFORM[s.role] : "meta",
+    platform: planOf(s).platform,
+    ...(planOf(s).source ? { source: planOf(s).source } : {}),
     cells,
     lit: litCount(cells),
     platforms: f.platforms.map((p) => integrationName(p.platform, locale)),
@@ -134,15 +135,16 @@ export async function birthRecord(ctx: Context, row: Pick<OnboardingRow, "create
   if (answered || s.via === "sample" || s.via === "upload") items.push({ kind: "answer", at: answered ?? connectedAt + 2, label: answerTopic(s, locale), ...(s.via === "sample" && cells.connection !== "lit" ? { sample: true } : {}), route: { name: "answer" } });
   if (f.rule) items.push({ kind: "rule", at: h.ruleAt ?? Number(f.rule.createdAt), label: f.rule.title, route: { name: "rule", ontologyId: f.rule.ontologyId, ruleId: f.rule.id } });
   items.sort((a, b) => a.at - b.at);
-  const platform = s.role ? ROLE_PLATFORM[s.role] : "meta";
+  const src = planSource(planOf(s));
+  const connectLabel = src.label ? tr(msg("接上 {platform}"), { platform: src.label }) : tr(msg("接上数据"));
   const next = birthNext({ cells, sample: s.via === "sample", role: s.role, connected: f.platforms.map((p) => p.platform) }).map((n) =>
     n.kind === "real"
       ? { label: tr(msg("接上真实数据")), resume: true as const }
       : n.kind === "connect"
         ? // 跳过了接数据：回到那一步；接过别的（上传了表格）：在这段对话里接
-          s.skipped.includes("connect")
-          ? { label: tr(msg("接上 {platform}"), { platform: platformLabel(platform, platform) }), resume: true as const }
-          : { label: tr(msg("接上 {platform}"), { platform: platformLabel(platform, platform) }), send: tr(CONNECT_PROMPT, { platform: platformLabel(platform, platform) }) }
+          s.skipped.includes("connect") || !src.label
+          ? { label: connectLabel, resume: true as const }
+          : { label: connectLabel, send: tr(CONNECT_PROMPT, { platform: src.label }) }
         : n.kind === "rule"
           ? { label: tr(msg("建第一条自动规则")), send: tr(RULE_PROMPT) }
           : { label: tr(msg("再接上 {platform}"), { platform: platformLabel(n.platform!, n.platform!) }), send: tr(CONNECT_PROMPT, { platform: platformLabel(n.platform!, n.platform!) }) },

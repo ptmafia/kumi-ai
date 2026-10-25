@@ -50,22 +50,26 @@ const chat = (v: Pick<HatchView, "sessionId">): Route => ({ name: "chat", sessio
  * 首页「今天」一个板块在孵化里的样子（确认卡的预览、首页格子共用）：状态、一句话、能点的那个（等接通的「接上」「建一条」回到上手那段对话）。
  * 不对应格子的板块（主推库存、目标）返回 null，不画。
  */
-export function sectionLine(kind: TodayKind, v: Pick<HatchView, "cells" | "platform" | "platforms" | "sessionId" | "current">, pending = 0): { state: HatchCellState; text: string; action?: { label: string; route: Route } } | null {
-  const platform = platformLabel(v.platform, v.platform);
+/** 「接上 X 后亮起」的 X：不在标准平台里的来源名 / 标准平台名；都没有 null（写「接上数据后亮起」） */
+export const sourceText = (v: Pick<HatchView, "platform" | "source">): string | null => v.source ?? (v.platform ? platformLabel(v.platform, v.platform) : null);
+
+export function sectionLine(kind: TodayKind, v: Pick<HatchView, "cells" | "platform" | "source" | "platforms" | "sessionId" | "current">, pending = 0): { state: HatchCellState; text: string; action?: { label: string; route: Route } } | null {
+  const platform = sourceText(v);
+  const sampleText = () => (platform ? t("hatch::示例数据 · 接上 {platform} 后换成真的", { platform }) : t("hatch::示例数据 · 接上真实数据后换成真的"));
   if (kind === "pending") return { state: "lit", text: pending ? t("hatch::{n} 项等你拍板", { n: pending }) : t("hatch::现在没有要你拍板的事") };
   const cell = SECTION_CELL[kind];
   if (!cell) return null;
   const state = v.cells[cell];
-  const named = v.platforms.length ? v.platforms.join(" · ") : platform;
+  const named = v.platforms.length ? v.platforms.join(" · ") : (platform ?? "");
   if (kind === "connection") {
     if (state === "lit") return { state, text: t("hatch::{platforms} · 授权正常", { platforms: named }), action: { label: t("hatch::看连接"), route: { name: "connections", tab: "integrations" } } };
-    if (state === "sample") return { state, text: t("hatch::示例数据 · 接上 {platform} 后换成真的", { platform }), action: { label: t("hatch::接上"), route: chat(v) } };
-    return { state, text: t("hatch::接上 {platform} 后亮起：授权掉了第一时间告诉你", { platform }), action: { label: t("hatch::接上"), route: chat(v) } };
+    if (state === "sample") return { state, text: sampleText(), action: { label: t("hatch::接上"), route: chat(v) } };
+    return { state, text: platform ? t("hatch::接上 {platform} 后亮起：授权掉了第一时间告诉你", { platform }) : t("hatch::接上数据后亮起：授权掉了第一时间告诉你"), action: { label: t("hatch::接上"), route: chat(v) } };
   }
   if (kind === "anomaly") {
     if (state === "lit") return { state, text: t("hatch::按你的口径，每天对比昨天和前 7 天"), action: { label: t("hatch::看本体"), route: { name: "ontologyCore" } } };
-    if (state === "sample") return { state, text: t("hatch::示例数据 · 接上 {platform} 后换成真的", { platform }), action: { label: t("hatch::接上"), route: chat(v) } };
-    return { state, text: t("hatch::接上 {platform} 后亮起：你的第一个答案会出在这", { platform }), action: { label: t("hatch::接上"), route: chat(v) } };
+    if (state === "sample") return { state, text: sampleText(), action: { label: t("hatch::接上"), route: chat(v) } };
+    return { state, text: platform ? t("hatch::接上 {platform} 后亮起：你的第一个答案会出在这", { platform }) : t("hatch::接上数据后亮起：你的第一个答案会出在这"), action: { label: t("hatch::接上"), route: chat(v) } };
   }
   if (state === "lit") return { state, text: t("hatch::自动规则在替你盯着"), action: { label: t("hatch::看规则"), route: { name: "automations" } } };
   return { state, text: t("hatch::建好第一条规则后亮起"), action: { label: t("hatch::建一条"), route: chat(v) } };

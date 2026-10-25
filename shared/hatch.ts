@@ -12,6 +12,7 @@ import { REQUIRED_TODAY_SECTIONS, UI_NAV_KEYS, UI_PROMOTED_MAX, sidebarId, type 
 import type { TodayKind } from "./today.ts";
 import { isWorkRole, type OnboardingStep, type WorkRole } from "./onboarding.ts";
 import type { StandardPlatform } from "./ontology/standard-actions.ts";
+import { platformLabel } from "./ontology/labels.ts";
 
 const nav = (...keys: UiNavKey[]) => keys.map((key) => ({ kind: "nav" as const, key }));
 /** 「今天」只放上手里点得亮的板块（等你处理当场就是真的；指标异常、规则提醒、连接授权随后面的步骤亮起）；主推库存、目标进度点不亮，不放 */
@@ -44,6 +45,22 @@ export type HatchVia = "role" | "describe" | "generic" | "fallback";
 export type HatchPlan = { config: UiConfig; role: WorkRole | null; platform: StandardPlatform | null; source?: string; summary?: string; via: HatchVia };
 export const rolePlan = (role: WorkRole): HatchPlan => ({ config: ROLE_TEMPLATES[role], role, platform: ROLE_PLATFORM[role], via: "role" });
 export const genericPlan = (via: "generic" | "fallback" = "generic"): HatchPlan => ({ config: GENERIC_TEMPLATE, role: null, platform: null, via });
+
+/** 上手里能一键接的平台（有数据包；Meta 有内置只读模板，Shopify、Ptengine 由 Kumi 在对话里接） */
+export const ONBOARDING_PLATFORMS: StandardPlatform[] = ["meta", "shopify", "ptengine"];
+
+/** 这个人现在的孵化方案：记下的（一句话声明 / 通用）→ 按角色 → 通用 */
+export const planOf = (s: { role: WorkRole | null; hatch?: { plan?: HatchPlan } }): HatchPlan => s.hatch?.plan ?? (s.role ? rolePlan(s.role) : genericPlan());
+/**
+ * 方案的首选来源：label 是显示名（不在标准平台里的来源名，或标准平台名；都没有 null = 让人选）；
+ * oneClick 是上手里能一键接的平台（Meta、Shopify、Ptengine）；其余（Google Ads、GA4、小红书……）在对话里接（chat = true）。
+ */
+export function planSource(plan: Pick<HatchPlan, "platform" | "source">): { label: string | null; oneClick: StandardPlatform | null; chat: boolean } {
+  if (plan.source) return { label: plan.source, oneClick: null, chat: true };
+  if (!plan.platform) return { label: null, oneClick: null, chat: false };
+  const label = platformLabel(plan.platform, plan.platform);
+  return ONBOARDING_PLATFORMS.includes(plan.platform) ? { label, oneClick: plan.platform, chat: false } : { label, oneClick: null, chat: true };
+}
 
 /** 声明里的数据来源 */
 export const HATCH_SOURCES = ["meta", "shopify", "ptengine", "google_ads", "ga4", "other", "none"] as const;
@@ -144,8 +161,9 @@ export type HatchView = {
   /** 名字 = 工作空间名 */
   name: string;
   role: WorkRole | null;
-  /** 还没接时「接上 X 后亮起」的 X */
-  platform: StandardPlatform;
+  /** 还没接时「接上 X 后亮起」的 X：标准平台；不在标准平台里的来源名在 source；都没有 = 「接上数据后亮起」 */
+  platform: StandardPlatform | null;
+  source?: string;
   cells: HatchCells;
   lit: number;
   /** 接好的平台名（「连接需要重新授权」格子里写） */

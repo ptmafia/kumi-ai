@@ -16,3 +16,15 @@
   why: 运行时工具执行异常的诊断码，只写进给模型看的工具结果（<harness> 段），不对外
 - code: truncated
   why: 首页「今天」异常检测内部记录「数据取得不全」的原因码（server/today/detect.ts），只在服务端内部流转
+- code: sync_forbidden
+  why: 按需同步的管理接口（/api/ontology/sync，只给产品界面用，不在对外 REST 里）拒绝成员、查看者与 API Key；界面上成员只读、没有按钮，对话里由 sync_data 改成「请所有者或编辑者说『同步下来』」
+- code: not_syncable
+  why: 按需同步开始时类型不是来自平台的数据（server/ontology/sync.ts startSync），只出现在产品界面的管理接口与 sync_data 的工具结果里，不对外
+- code: sync_not_found
+  why: 按需同步的管理接口（暂停 / 恢复 / 立即更新 / 停止）找不到这个类型的同步，只给产品界面用，不对外
+- code: unknown
+  why: 按需同步状态里记的出错种类（SyncErrorView.code，读旧记录时的兜底），界面按 message 显示，不是 HTTP 错误码
+- code: platform
+  why: 按需同步状态里记的出错种类（平台连续没响应），界面按 message 显示「平台连续 N 次没响应，同步已暂停」，不是 HTTP 错误码
+- code: quota
+  why: 按需同步状态里记的暂停原因（到了套餐的本体对象上限），界面按 message 显示并给「查看套餐」，不是 HTTP 错误码

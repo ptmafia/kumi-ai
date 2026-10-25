@@ -685,6 +685,20 @@
       ]
     },
     {
+      "id": "O24",
+      "name": "按需同步：确认卡、回填、增量更新、同步状态与管理（暂停 / 恢复 / 立即更新 / 停止并删除 / 换成用我的连接）",
+      "audience": "human",
+      "concept": [
+        "ontology/sync-to-kumi"
+      ],
+      "how_to": [
+        "ontology/sync-to-kumi"
+      ],
+      "troubleshooting": [
+        "troubleshoot/answers"
+      ]
+    },
+    {
       "id": "R01",
       "name": "首页「今天」：6 个板块、最多 3 条、按钮、降频、设置",
       "audience": "human",

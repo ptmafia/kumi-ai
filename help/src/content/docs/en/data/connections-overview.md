@@ -81,7 +81,7 @@ Connections are the data layer and execution layer of a scenario. "[Watch your a
 - **An integration and an MCP connection are not the same thing.** Kumi builds an integration from API documentation, defining actions one by one. An MCP connection is a complete set of tools the provider already offers; you only tick which ones are allowed. When a platform offers both, go with the one the platform officially recommends (Ptengine only offers MCP).
 - **A connection is not the ontology.** A connection only takes care of "being able to get the numbers". "How ROAS is calculated and whether returns count" is written in the ontology. To change a definition, go to [Define a metric](/en/ontology/define-metric/); you don't need to touch the connection.
 - **"Connected" doesn't mean "Published".** Connected means the credentials are filled in; an integration in draft still can't be called by Kumi (the page says "Draft: Kumi, agents, and apps can't call its actions yet.").
-- **This isn't data sync.** Kumi doesn't copy platform data in wholesale. It fetches live each time you ask (identical queries within a short period reuse the result).
+- **Live by default, not a wholesale copy.** Kumi doesn't copy platform data in wholesale. It fetches live each time you ask (identical queries within a short period reuse the result). Only for questions that can't be calculated or fetched in full live does Kumi ask you to confirm syncing the kinds of data that question needs to Kumi; see [Sync data to Kumi](/en/ontology/sync-to-kumi/).
 
 ## Where you'll see it
 

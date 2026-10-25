@@ -95,7 +95,7 @@ Packages provide the "platform layer" of the shared ontology, and almost every m
 
 - [Daily ad watch](/en/scenarios/daily-ad-watch/) uses campaigns, daily ad spend and ROAS (platform-reported), plus the pause and budget actions;
 - [Stocking up for a sale and featured-product stockouts](/en/scenarios/featured-stock/) uses Shopify's products, variants and available stock;
-- [The weekly review](/en/scenarios/weekly-review/) references these types in a scenario ontology and adds its own marketing campaigns and goals.
+- [The weekly review](/en/scenarios/weekly-review/) references these types in a scenario ontology and adds its own marketing initiatives and goals.
 
 ## How it helps Kumi understand you better next time
 

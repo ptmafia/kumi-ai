@@ -1,6 +1,6 @@
 ---
 title: People only handle the checkpoints and confirmations
-description: Kumi pulls data, calculates, drafts and executes. People only do what Kumi can't: set definitions, confirm write actions, enter credentials or authorize access, review conclusions and make the call.
+description: "Kumi pulls data, calculates, drafts and executes. People only do what Kumi can't: set definitions, confirm write actions, enter credentials or authorize access, review conclusions and make the call."
 type: philosophy
 audience: both
 assets: [conversation, automation]

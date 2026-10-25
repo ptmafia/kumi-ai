@@ -1,6 +1,6 @@
 ---
 title: Say it, and Kumi makes it
-description: Everything can start with one sentence. Building an ontology, bringing in data, making an app, creating a rule: Kumi does it in the conversation, and you only confirm the few steps that have consequences.
+description: "Everything can start with one sentence. Building an ontology, bringing in data, making an app, creating a rule: Kumi does it in the conversation, and you only confirm the few steps that have consequences."
 type: philosophy
 audience: both
 assets: [conversation, ontology, app]

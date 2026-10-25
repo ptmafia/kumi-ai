@@ -11,7 +11,7 @@ plans: [free, starter, pro, enterprise]
 verified: 2026-10-25@fff2ba85
 ---
 
-Each workspace has one **shared ontology**, used by the whole team: the object types that come from platforms (campaign, daily ad spend, order, product), metrics and data sources all live here. On top of it, each area of the business can have its own **scenario ontology**, such as "Promotion review." It references campaigns and spend from the shared ontology, then adds things that belong only to that area of the business: a "Promotion target" object type, a validation rule "The target value must be greater than 0," and an AI instruction "Promotion reviews only look at campaigns linked to a marketing campaign." The paid media team's ROAS definition is set once in the shared ontology, and scenarios such as the promotion review, creator marketing and offline stores all use it directly.
+Each workspace has one **shared ontology**, used by the whole team: the object types that come from platforms (campaign, daily ad spend, order, product), metrics and data sources all live here. On top of it, each area of the business can have its own **scenario ontology**, such as "Promotion review." It references campaigns and spend from the shared ontology, then adds things that belong only to that area of the business: a "Promotion target" object type, a validation rule "The target value must be greater than 0," and an AI instruction "Promotion reviews only look at campaigns linked to a marketing initiative." The paid media team's ROAS definition is set once in the shared ontology, and scenarios such as the promotion review, creator marketing and offline stores all use it directly.
 
 Why two layers? Definitions need to be consistent across the team, but each area of the business also has its own objects and questions. Put everything into one, and changing something for one scenario means touching the whole team's definitions; let everyone build their own, and the same ROAS ends up with several calculations. The two-layer approach is: **what's shared exists only once, and scenarios only add, never change**. A scenario ontology is an asset you can publish on its own and hand to a particular agent on its own, combined into a specific scenario (for example, the [weekly review](/en/scenarios/weekly-review/) uses the scenario ontology "Ad review"), while the definitions it uses always come from the same shared ontology (see [Ontology: your team's shared understanding of the business](/en/philosophy/shared-understanding/)).
 
@@ -37,7 +37,7 @@ Open a scenario ontology's **Object types** tab and you'll see two groups:
 A scenario can do two things to shared types:
 
 1. **Add extension properties**: for example, add a "Promotion group" column to the shared "Campaign." This column exists only in this scenario, is marked "Scenario extension" in the property table, and other scenarios can't see it.
-2. **Add relationships**: for example, "Each promotion target maps to a marketing campaign by marketing campaign ID."
+2. **Add relationships**: for example, "Each promotion target maps to a marketing initiative by marketing initiative ID."
 
 Metrics work the same way: a scenario can **reuse** the shared ontology's metrics (the same definition, marked "Reused from shared" and "Same definition as the shared ontology" on the Metrics tab), or declare a **scenario definition**, but it must state why it differs from the shared ontology, for example "During the promotion, count by payment time rather than order time." A scenario definition appears in card sources as "Promotion review definition," clearly distinct from platform-reported and first-party.
 
@@ -109,7 +109,7 @@ While the shared ontology is in Trash, the top of the ontology overview says "Th
 ## How it helps Kumi understand you better next time
 
 - **Definitions set once**: ROAS and net sales defined in the shared ontology are used directly by every scenario and every conversation; when creating a new scenario, Kumi first looks at what the shared ontology already has and doesn't ask you about anything it can reuse.
-- **Scenarios bring their own background**: a scenario's AI instructions (for example "Promotion reviews only look at campaigns linked to a marketing campaign") are always included when calculating that scenario's metrics, without relying on trigger words, so questions asked in the scenario fit that area of the business more closely.
+- **Scenarios bring their own background**: a scenario's AI instructions (for example "Promotion reviews only look at campaigns linked to a marketing initiative") are always included when calculating that scenario's metrics, without relying on trigger words, so questions asked in the scenario fit that area of the business more closely.
 - **Dedicated agents stay focused**: an agent bound only to a scenario ontology sees just that scenario and the shared types it references, so unrelated types don't get in the way of its answers.
 - **Synonyms and suggestions are recorded on the ontology**: new names people come up with in each scenario are added to the matching shared types or metrics, so the next scenario benefits too.
 

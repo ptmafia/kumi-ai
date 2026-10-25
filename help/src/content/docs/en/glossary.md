@@ -56,7 +56,7 @@ Terms are grouped by [asset](/en/philosophy/everything-is-an-asset/) type: first
 | Ontology | The single definition of your team's business: which objects exist, how they relate, how metrics are calculated and which actions are possible. Kumi pulls data, answers and acts according to it | 本体 | オントロジー |
 | Shared ontology / Scenario ontology | The one the whole team shares / the one each area of the business adds on top of the shared ontology | 公共本体 / 场景本体 | 共通オントロジー / シナリオ別オントロジー |
 | Object types / Objects / Properties | A kind of thing in the business (campaigns) / one of them / its fields | 对象类型 / 对象 / 属性 | オブジェクトタイプ / オブジェクト / プロパティ |
-| Relationships / Graph | How objects connect, for example "one marketing campaign contains several ad campaigns" / the diagram that draws those relationships | 关系 / 关系图 | リレーションシップ / グラフ |
+| Relationships / Graph | How objects connect, for example "one marketing initiative contains several campaigns" / the diagram that draws those relationships | 关系 / 关系图 | リレーションシップ / グラフ |
 | Metrics / definition | The numbers you watch / how each one is defined (how it's calculated) | 指标 / 口径 | 指標 / 定義 |
 | Platform-reported / First-party | Calculated from the numbers the platform reports / calculated from your own data | 平台口径 / 自有口径 | 媒体報告値 / 自社計測値 |
 | Default definition | A definition generated automatically from a platform package when you connect a platform. Until it's confirmed, the source says so | 默认口径 | 既定の定義 |

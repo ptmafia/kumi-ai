@@ -31,6 +31,7 @@ import { ShareDialog } from "../assets/ShareDialog";
 import { useComposerPrefill } from "@/lib/composerBus";
 import { AddToSetDialog, StartEvalDialog } from "../evals/parts";
 import { Transcript } from "./Transcript";
+import { InlineIntegrationDrawer } from "./InlineIntegrationDrawer";
 import { emptySessionStarters } from "./starters";
 import { useConversation } from "./useConversation";
 import { AppViewEnvContext, type AppViewEnv } from "../ui-host/AppViewEnv";
@@ -280,6 +281,8 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
       )}
       {evalTarget?.mode === "addToSet" && <AddToSetDialog source={{ runId: evalTarget.runId }} answer={evalTarget.answer} passed={null} onClose={() => setEvalTarget(null)} />}
       {sharing && <ShareDialog assetId={sessionId} name={c.title} kind="conversation" onClose={() => setSharing(false)} />}
+      {/* 「连接 X」「去连接」「打开集成」：集成详情就地盖在对话上打开（C 成熟连接，设计复核 C1） */}
+      <InlineIntegrationDrawer data={data} />
       <RunTraceDialog runId={live.runId ?? c.detail.runs.at(-1)?.id ?? null} open={traceOpen} onClose={() => setTraceOpen(false)} />
     </div>
   );

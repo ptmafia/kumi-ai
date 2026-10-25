@@ -221,7 +221,7 @@ export async function startStandardConnect(ctx: RunRecord["ctx"], sessionId: str
     }
   }
   const it = integ!;
-  const build = await startBuild(ctx, sessionId, "integration", { id: it.id, name: it.name });
+  const build = await startBuild(ctx, sessionId, "integration", { id: it.id, name: it.name }, undefined, { keepName: true });
   const s = await repo(Sessions).findOne({ where: { id: sessionId, workspaceId: ctx.workspaceId }, select: { id: true, activeRun: true } });
   if (s?.activeRun) await syncRunBuild(s.activeRun, build);
   const { connectionOf } = await import("../integrations/credentials.ts");

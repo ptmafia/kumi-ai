@@ -126,5 +126,6 @@ const dict: Record<string, string> = {
   "连接是好的，但 {platform} 返回的列表是空的。": "接続は正常ですが、{platform} から返ってきた一覧が空でした。",
   "接好了，再填一下{setting}": "接続できました。続けて{setting}を入力してください",
   "列不出可选的{setting}，请直接填编号": "選べる{setting}が見つかりませんでした。番号を直接入力してください",
+  "编号先不用改，卡在平台那边：{reason}": "番号は変えなくて大丈夫です。止まっているのはプラットフォーム側です：{reason}",
 };
 export default dict;

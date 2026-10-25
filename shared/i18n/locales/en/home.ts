@@ -126,5 +126,6 @@ const dict: Record<string, string> = {
   "连接是好的，但 {platform} 返回的列表是空的。": "The connection works, but {platform} returned an empty list.",
   "接好了，再填一下{setting}": "Connected — now enter the {setting}",
   "列不出可选的{setting}，请直接填编号": "No {setting} to choose from — enter the ID directly",
+  "编号先不用改，卡在平台那边：{reason}": "No need to change the ID — the problem is on the platform side: {reason}",
 };
 export default dict;

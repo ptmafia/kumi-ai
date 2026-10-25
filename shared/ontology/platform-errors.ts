@@ -10,6 +10,11 @@ export type PlatformErrorView = {
   params?: Record<string, string | number>;
   /** 平台原文（错误信息 + 错误码），技术细节里显示；没有时不给 */
   detail?: string;
+  /**
+   * 卡在哪：value = 填的编号本身不对（找不到、不存在、选了经理账号）；setup = 编号没法验证，问题在平台那边的凭据、权限、开通或限流
+   * （界面不把输入框标红，改在卡片上写修法、给「打开集成」，设计复核 C4）
+   */
+  kind?: "value" | "setup";
 };
 
 type MetaError = { message?: unknown; code?: unknown; error_subcode?: unknown; type?: unknown; fbtrace_id?: unknown };
@@ -37,25 +42,26 @@ function detailOf(e: MetaError | null, status: number, body: unknown): string | 
 export function accountCheckError(platform: string, status: number, body: unknown): PlatformErrorView {
   // 能说出具体修法的先说（Google Ads、GA4、Shopify 的开通与权限问题；Meta 的版本下线）；Meta 的其余错误按下面账户编号的说法
   const fix = platformFix(platform, status, body);
-  if (fix && (platform !== "meta" || fix.kind === "version")) return { key: fix.key, ...(fix.params ? { params: fix.params } : {}), ...(fix.detail ? { detail: fix.detail } : {}) };
+  if (fix && (platform !== "meta" || fix.kind === "version"))
+    return { key: fix.key, ...(fix.params ? { params: fix.params } : {}), ...(fix.detail ? { detail: fix.detail } : {}), kind: fix.kind === "not_found" ? "value" : "setup" };
   const e = platform === "meta" ? metaErrorOf(body) : null;
   const detail = detailOf(e ?? metaErrorOf(body), status, body);
   const code = e ? Number(e.code) : NaN;
   const text = typeof e?.message === "string" ? e.message : "";
-  const v = (key: string): PlatformErrorView => ({ key, ...(detail ? { detail } : {}) });
+  const v = (key: string, kind: "value" | "setup" = "setup"): PlatformErrorView => ({ key, ...(detail ? { detail } : {}), kind });
   if (platform === "meta" && Number.isFinite(code)) {
     if (code === 190) return v(msg("这个令牌已经失效或被撤销：请在集成页面重新填一份令牌"));
     if (code === 200 || code === 10 || code === 294 || /ads_read|ads_management|permission/i.test(text))
       return v(msg("这个令牌没有这个广告账户的读取权限（ads_read）：请在 Business Manager 里把这个广告账户分配给令牌所属的系统用户，并勾选 ads_read，或者换一个能访问它的令牌"));
-    if (code === 100) return v(msg("找不到这个广告账户：编号可能写错了，或者这个令牌看不到它。请对照 Ads Manager 里的账户编号再填一次"));
+    if (code === 100) return v(msg("找不到这个广告账户：编号可能写错了，或者这个令牌看不到它。请对照 Ads Manager 里的账户编号再填一次"), "value");
     if ([4, 17, 32, 613, 80004].includes(code)) return v(msg("Meta 暂时限流了：请过几分钟再试"));
     if (code === 1 || code === 2) return v(msg("Meta 暂时出错了：请稍后再试"));
   }
   if (status === 401 || status === 403) return v(msg("平台拒绝了这次调用：这个令牌可能没有这个账户的权限，请确认令牌能访问它"));
-  if (status === 404) return v(msg("找不到这个账户：编号可能写错了，或者这个令牌看不到它"));
+  if (status === 404) return v(msg("找不到这个账户：编号可能写错了，或者这个令牌看不到它"), "value");
   if (status === 429) return v(msg("平台暂时限流了：请过几分钟再试"));
   if (status >= 500) return v(msg("平台暂时出错了：请稍后再试"));
-  return { key: msg("试调用没通过（平台返回 {status}）：请核对编号，并确认这个令牌能访问这个账户"), params: { status }, ...(detail ? { detail } : {}) };
+  return { key: msg("试调用没通过（平台返回 {status}）：请核对编号，并确认这个令牌能访问这个账户"), params: { status }, ...(detail ? { detail } : {}), kind: "value" };
 }
 
 // ---------------------------------------------------------------- 平台错误 → 具体修法（C 成熟连接）
@@ -65,7 +71,7 @@ export function accountCheckError(platform: string, status: number, body: unknow
  * not_found：编号、店铺、媒体资源对不上（改设置）；rate：限流（退避重试）；version：API 版本下线
  */
 export type FixKind = "auth" | "setup" | "not_found" | "rate" | "version";
-export type PlatformFix = PlatformErrorView & { kind: FixKind };
+export type PlatformFix = Omit<PlatformErrorView, "kind"> & { kind: FixKind };
 
 type GoogleErr = { code?: unknown; message?: unknown; status?: unknown; details?: unknown };
 const googleErrOf = (body: unknown): GoogleErr | null => {
@@ -128,7 +134,7 @@ export function platformFix(platform: string, status: number, body: unknown): Pl
       if (has("USER_PERMISSION_DENIED")) return f("setup", msg("授权的 Google 账号不能直接访问这个客户账号：经理账号代管时，在集成「额外请求头」的 login-customer-id 里填经理账号的 10 位编号；或者用能直接访问它的账号重新授权"));
       if (has("NOT_ADS_USER")) return f("auth", msg("授权的 Google 账号没有关联任何 Google Ads 账号：换一个能登录 Google Ads 的账号重新授权"));
       if (has("CUSTOMER_NOT_ENABLED")) return f("not_found", msg("这个 Google Ads 客户账号没有启用（被取消或还没开通）：换一个在用的客户账号"));
-      if (has("CUSTOMER_NOT_FOUND") || has("INVALID_CUSTOMER_ID")) return f("not_found", msg("找不到这个 Google Ads 客户账号：核对 10 位编号（不带 -）"));
+      if (has("CUSTOMER_NOT_FOUND") || has("INVALID_CUSTOMER_ID")) return f("not_found", msg("找不到这个 Google Ads 客户账号：核对 10 位客户编号（Google Ads 右上角账户名下面那串）"));
     }
     if (platform === "ga4") {
       // i18n-ignore：结构（GA4 英文错误原文的固定写法；没命中 = 按 HTTP 状态说）
@@ -145,7 +151,7 @@ export function platformFix(platform: string, status: number, body: unknown): Pl
     if (codes.includes("ACCESS_DENIED") || status === 403) {
       const m = gql.map((x) => String(x.message ?? "")).join(" ");
       const scope = /`?(read_[a-z_]+)`?/.exec(m)?.[1];
-      return scope ? f("setup", msg("Shopify 应用缺少读取权限 {scope}：在开发者后台给应用的新版本勾上它，发布并重新安装到店铺"), { scope }) : f("setup", msg("Shopify 应用缺少读取权限：在开发者后台给应用勾上 read_orders、read_customers、read_products，发布新版本并重新安装到店铺"));
+      return scope ? f("setup", msg("Shopify 应用缺少读取权限 {scope}：在开发者后台给应用的新版本勾上它，发布并重新安装到店铺"), { scope }) : f("setup", msg("Shopify 应用缺少读取权限：在开发者后台给应用勾上 read_orders、read_customers、read_products、read_inventory，发布新版本并重新安装到店铺"));
     }
     if (status === 401) return f("auth", msg("Shopify 不认这个访问令牌：应用可能被卸载了，或 Client Secret 换过了。在集成页面重新填 Client ID 与 Client Secret"));
     if (status === 402) return f("setup", msg("Shopify 店铺处于冻结状态（账单没付或已暂停）：在 Shopify 后台恢复店铺后再试"));

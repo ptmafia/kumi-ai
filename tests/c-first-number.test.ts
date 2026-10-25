@@ -144,3 +144,20 @@ test("卡片上填编号：GA4 只能填时标题写「接好了，再填一下�
   const gh = renderToStaticMarkup(h(ChoicePicker, { choices: [g], busy: null, onPick: () => {} }));
   assert.doesNotMatch(gh, /令牌/, "Google Ads 用的是授权，不说「令牌」");
 });
+
+test("填编号没通过、但问题在平台那边（developer token、权限）：不标红输入框、不说「编号没通过」，卡片上写修法并给「打开集成」（设计复核 C4）", async () => {
+  const { accountCheckError } = await import("../shared/ontology/platform-errors.ts");
+  const notApproved = { error: { code: 403, status: "PERMISSION_DENIED", details: [{ errors: [{ errorCode: { authorizationError: "DEVELOPER_TOKEN_NOT_APPROVED" } }] }] } };
+  assert.equal(accountCheckError("google_ads", 403, notApproved).kind, "setup");
+  assert.equal(accountCheckError("google_ads", 400, { error: { code: 400, details: [{ errors: [{ errorCode: { queryError: "REQUESTED_METRICS_FOR_MANAGER" } }] }] } }).kind, "value");
+  assert.equal(accountCheckError("meta", 400, { error: { code: 100 } }).kind, "value");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const { createElement: h } = await import("react");
+  const { ChoicePicker } = await import("../src/features/home/AnswerFirst.tsx");
+  const c = { key: "google_customer_id", platform: "google_ads", label: "Google Ads", title: "Google Ads 客户账号", options: [], manual: { reason: "empty", example: "1234567890", pattern: "^[0-9]{10}$", help: "", normalize: "digits", value: "1234567890", error: "Google Ads 的 developer token 只有测试权限", errorKind: "setup", integrationId: "integration_g" } } as never;
+  const html = renderToStaticMarkup(h(ChoicePicker, { choices: [c], busy: null, onPick: () => {} }));
+  assert.match(html, /data-answer-first-setup-error/);
+  assert.match(html, /编号先不用改/);
+  assert.match(html, /打开集成/);
+  assert.doesNotMatch(html, /aria-invalid="true"/);
+});

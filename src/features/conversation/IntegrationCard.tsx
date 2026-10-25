@@ -6,7 +6,7 @@ import { BlockedPanel, ChoicePicker } from "@/features/home/AnswerFirst";
 import type { AnswerFirstBlock, AnswerFirstChoice, AnswerFirstState, FirstAnswer } from "../../../shared/ontology/answer-first.ts";
 import { formatChange, formatNumber } from "@/features/cards/format";
 import { periodText } from "@/features/home/answerFirstModel";
-import { go } from "@/app/useRoute";
+import { openIntegration, onIntegrationChanged } from "./inlineIntegration";
 import {
   requestIntegrationSetup,
   useOAuthDone,
@@ -47,17 +47,13 @@ function useLiveConnection(id: string): Connection | null {
     };
   }, [load]);
   useOAuthDone(load);
+  // 对话里就地打开的抽屉接好了（同一页面，没有回到前台的事件）
+  useEffect(() => onIntegrationChanged((x) => x === id && load()), [id, load]);
   return live;
 }
 
-/** 打开集成详情：带上当前会话的地址，抽屉里能「回到对话」（走查 8） */
-export const openIntegration = (id: string) =>
-  go({
-    name: "connections",
-    tab: "integrations",
-    id,
-    ...(location.hash.startsWith("#/") && !location.hash.startsWith("#/connections") ? { back: location.hash } : {}),
-  });
+/** 打开集成详情：在对话页里就地打开（盖在对话上），别处去集成页（src/features/conversation/inlineIntegration.ts） */
+export { openIntegration };
 
 export function IntegrationCard({
   integration,
@@ -91,8 +87,10 @@ export function IntegrationCard({
     load();
     const onVisible = () => document.visibilityState === "visible" && load();
     document.addEventListener("visibilitychange", onVisible);
+    const off = onIntegrationChanged((x) => x === integration.id && load());
     return () => {
       live = false;
+      off();
       document.removeEventListener("visibilitychange", onVisible);
     };
   }, [integration.id]);

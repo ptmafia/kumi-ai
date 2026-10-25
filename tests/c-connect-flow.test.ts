@@ -142,3 +142,18 @@ test("上手里接平台（startStandardConnect）：Google Ads、GA4 都直接�
   }
   assert.equal((await integrations()).length, 2);
 });
+
+test("回答下面点「连接 X」：会话名留着用户的问题，不改成平台名（设计复核 C1）", async () => {
+  await clear();
+  const sid = (await app.request("/sessions", "POST", {})).body.id as string;
+  await send(sid, "上周 TikTok 和 Shopify 各卖了多少");
+  const { repo } = await import("../server/db/data-source.ts");
+  const { Sessions, Memberships } = await import("../server/db/entities.ts");
+  await repo(Sessions).update({ id: sid }, { name: "上周卖了多少" } as never);
+  const me = (await repo(Memberships).findOneBy({ workspaceId: app.workspace, role: "owner" }))!.userId;
+  const { startStandardConnect } = await import("../server/engine/connect-first.ts");
+  const started = await startStandardConnect({ workspaceId: app.workspace, userId: me, role: "owner" } as never, sid, "shopify");
+  assert.ok(started);
+  const row = await repo(Sessions).findOneBy({ id: sid });
+  assert.equal(row?.name, "上周卖了多少");
+});

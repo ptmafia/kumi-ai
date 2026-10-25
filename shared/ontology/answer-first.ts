@@ -19,7 +19,10 @@ export type AnswerFirstChoice = {
   label: string;
   title: string;
   options: AnswerFirstOption[];
-  manual?: { reason: "empty" | "unavailable" | "enter"; example: string; pattern: string; help: string; normalize?: "meta_act" | "digits"; detail?: string; error?: string; /** 平台原文（错误信息、错误码，不截断）：界面收进可展开的「技术细节」 */ errorDetail?: string; value?: string };
+  manual?: { reason: "empty" | "unavailable" | "enter"; example: string; pattern: string; help: string; normalize?: "meta_act" | "digits"; detail?: string; error?: string; /** 平台原文（错误信息、错误码，不截断）：界面收进可展开的「技术细节」 */ errorDetail?: string; value?: string;
+    /** 上次没通过卡在哪（shared/ontology/platform-errors.ts accountCheckError 的 kind）：setup 时编号没错、问题在平台那边，界面不标红输入框、给「打开集成」 */
+    errorKind?: "value" | "setup";
+    integrationId?: string };
 };
 /** 生成不了的原因（不悄悄吞掉）：哪个平台、卡在哪里、下一步（去连接 / 去集成页 / 去填设置） */
 export type AnswerFirstBlock = { platform: StandardPlatform; label: string; message: string; next?: { kind: "connect" | "integration" | "settings"; integrationId?: string; setting?: string } };

@@ -54,6 +54,7 @@ export function IntegrationDrawer({
   copyTargets = [],
   startCopy = false,
   onCopyStarted,
+  inChat = false,
 }: {
   resource: Resource;
   open: boolean;
@@ -72,6 +73,8 @@ export function IntegrationDrawer({
   /** 列表里点了「复制到其他工作空间」：打开后直接弹出复制对话框 */
   startCopy?: boolean;
   onCopyStarted?: () => void;
+  /** 盖在对话上打开（src/features/conversation/InlineIntegrationDrawer.tsx）：接好后由宿主关上，不另外跳转 */
+  inChat?: boolean;
 }) {
   const [tab, setTab] = useState<IntegrationDrawerTab>("overview");
   const can = integrationAbilities(resource, role);
@@ -235,7 +238,9 @@ export function IntegrationDrawer({
           onPublish={() => setPublishMode("publish")}
           onUnpublish={() => setPublishMode("unpublish")}
           // 从对话里点「去连接」来的、按标准建的只读集成：填好凭据会自动发布（r13：确认写明，不再让人找「发布」）
-          autoPublish={!!back && backLabelKey(back) === "chat" && !!standardReadOnlyPlatform((d.actions ?? []) as never)}
+          autoPublish={(inChat || (!!back && backLabelKey(back) === "chat")) && !!standardReadOnlyPlatform((d.actions ?? []) as never)}
+          // 内置模板还没连上：「发布」不和下面要做的步骤抢第一眼（填好、试调用通过会自动发布，设计复核 I3）
+          hidePublish={authFirst}
         />
         <Tabs value={tab} onValueChange={(v) => setTab(v as IntegrationDrawerTab)} className="mt-3">
           <TabsList aria-label={t("详情分页")} className="-mx-5 mb-4 px-3">

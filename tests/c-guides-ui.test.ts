@@ -59,3 +59,25 @@ test("回答下面：点过「连接 X」、已经有集成的平台不再写「
   assert.match(two, /Meta 的数据还没接入/);
   assert.doesNotMatch(two, /Google Ads.{0,3}的数据还没接入|Google Ads、Meta/);
 });
+
+test("对话里点「连接 X / 去连接 / 打开集成」：集成详情就地盖在对话上打开，不切到集成页（设计复核 C1）", async () => {
+  const g = globalThis as { location?: { hash: string } };
+  const prev = g.location;
+  g.location = { hash: "#/c/session_1" };
+  try {
+    const m = await import("../src/features/conversation/inlineIntegration.ts");
+    const opened: string[] = [];
+    m.registerIntegrationHost((id) => opened.push(id));
+    m.openIntegration("integration_x");
+    assert.deepEqual(opened, ["integration_x"]);
+    const seen: string[] = [];
+    const off = m.onIntegrationChanged((id) => seen.push(id));
+    m.integrationChanged("integration_x");
+    off();
+    m.integrationChanged("integration_y");
+    assert.deepEqual(seen, ["integration_x"]);
+    m.registerIntegrationHost(null);
+  } finally {
+    g.location = prev;
+  }
+});

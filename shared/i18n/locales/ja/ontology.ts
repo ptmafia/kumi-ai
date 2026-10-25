@@ -2996,11 +2996,9 @@ const dict: Record<string, string> = {
   "授权的 Google 账号不能直接访问这个客户账号：经理账号代管时，在集成「额外请求头」的 login-customer-id 里填经理账号的 10 位编号；或者用能直接访问它的账号重新授权": "認可した Google アカウントはこのクライアント アカウントに直接アクセスできません：マネージャー アカウント経由で管理している場合は、連携の「追加リクエストヘッダー」の login-customer-id にマネージャー アカウントの 10 桁の番号を入力するか、直接アクセスできるアカウントで認可し直してください",
   "授权的 Google 账号没有关联任何 Google Ads 账号：换一个能登录 Google Ads 的账号重新授权": "認可した Google アカウントにはどの Google Ads アカウントも紐づいていません：Google Ads にログインできるアカウントで認可し直してください",
   "这个 Google Ads 客户账号没有启用（被取消或还没开通）：换一个在用的客户账号": "この Google Ads クライアント アカウントは有効になっていません（解約済みか未開設）：使用中のクライアント アカウントに替えてください",
-  "找不到这个 Google Ads 客户账号：核对 10 位编号（不带 -）": "この Google Ads クライアント アカウントが見つかりません：10 桁の番号（- なし）を確認してください",
   "授权的 Google 账号在这个 GA4 媒体资源上没有权限：在 GA4「管理 → 媒体资源访问权限管理」里给它「查看者」以上的角色，或者核对媒体资源编号": "認可した Google アカウントにはこの GA4 プロパティの権限がありません：GA4 の「管理 → プロパティのアクセス管理」で閲覧者以上の役割を付与するか、プロパティ ID を確認してください",
   "找不到这个 GA4 媒体资源：编号是「管理 → 媒体资源设置」里的纯数字，不是 G- 开头的衡量 ID": "この GA4 プロパティが見つかりません：番号は「管理 → プロパティの設定」にある数字で、G- で始まる測定 ID ではありません",
   "Shopify 应用缺少读取权限 {scope}：在开发者后台给应用的新版本勾上它，发布并重新安装到店铺": "Shopify アプリに読み取り権限 {scope} がありません：Dev Dashboard でアプリの新しいバージョンにこの権限を追加してリリースし、ストアに再インストールしてください",
-  "Shopify 应用缺少读取权限：在开发者后台给应用勾上 read_orders、read_customers、read_products，发布新版本并重新安装到店铺": "Shopify アプリに読み取り権限がありません：Dev Dashboard で read_orders、read_customers、read_products を追加し、新しいバージョンをリリースしてストアに再インストールしてください",
   "Shopify 不认这个访问令牌：应用可能被卸载了，或 Client Secret 换过了。在集成页面重新填 Client ID 与 Client Secret": "Shopify がアクセストークンを受け付けません：アプリがアンインストールされたか、Client Secret が変更された可能性があります。連携ページで Client ID と Client Secret を入力し直してください",
   "Shopify 店铺处于冻结状态（账单没付或已暂停）：在 Shopify 后台恢复店铺后再试": "Shopify ストアが凍結されています（請求の未払いまたは一時停止）：Shopify 管理画面でストアを再開してからお試しください",
   "找不到这家 Shopify 店铺：核对集成里的店铺地址（xxx.myshopify.com）": "この Shopify ストアが見つかりません：連携のストアのアドレス（xxx.myshopify.com）を確認してください",
@@ -3008,5 +3006,7 @@ const dict: Record<string, string> = {
   "这个集成用的 Meta API 版本已经下线：打开集成，点「让 Kumi 完善」把版本升到 {version}": "この連携が使っている Meta API のバージョンは廃止されました：連携を開き、「Kumi に改善を依頼」でバージョンを {version} に上げてください",
   "在 GA4「管理 → 媒体资源设置」里，纯数字的「媒体资源 ID」；不是 G- 开头的衡量 ID。": "GA4 の「管理 → プロパティの設定」にある数字の「プロパティ ID」です。G- で始まる測定 ID ではありません。",
   "Google Ads 右上角账户名下面的 10 位客户编号（123-456-7890 这样写也行）。经理账号代管时，还要在集成的「额外请求头」里填 login-customer-id。": "Google Ads の右上のアカウント名の下にある 10 桁のお客様 ID です（123-456-7890 の形でもかまいません）。マネージャー アカウント経由で管理している場合は、連携の「追加リクエストヘッダー」に login-customer-id も入力してください。",
+  "找不到这个 Google Ads 客户账号：核对 10 位客户编号（Google Ads 右上角账户名下面那串）": "この Google Ads クライアント アカウントが見つかりません：10 桁のお客様 ID（Google Ads の右上、アカウント名の下）を確認してください",
+  "Shopify 应用缺少读取权限：在开发者后台给应用勾上 read_orders、read_customers、read_products、read_inventory，发布新版本并重新安装到店铺": "Shopify アプリに読み取り権限がありません：Dev Dashboard で read_orders、read_customers、read_products、read_inventory を追加し、新しいバージョンをリリースしてストアに再インストールしてください",
 };
 export default dict;

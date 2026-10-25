@@ -2997,11 +2997,9 @@ const dict: Record<string, string> = {
   "授权的 Google 账号不能直接访问这个客户账号：经理账号代管时，在集成「额外请求头」的 login-customer-id 里填经理账号的 10 位编号；或者用能直接访问它的账号重新授权": "The authorized Google account can't access this client account directly: if it's managed through a manager account, enter the manager's 10-digit ID in login-customer-id under Extra headers on the integration, or authorize again with an account that has direct access",
   "授权的 Google 账号没有关联任何 Google Ads 账号：换一个能登录 Google Ads 的账号重新授权": "The authorized Google account isn't linked to any Google Ads account: authorize again with an account that can sign in to Google Ads",
   "这个 Google Ads 客户账号没有启用（被取消或还没开通）：换一个在用的客户账号": "This Google Ads client account isn't enabled (it was canceled or never activated): use an active client account instead",
-  "找不到这个 Google Ads 客户账号：核对 10 位编号（不带 -）": "This Google Ads client account can't be found: check the 10-digit ID (without dashes)",
   "授权的 Google 账号在这个 GA4 媒体资源上没有权限：在 GA4「管理 → 媒体资源访问权限管理」里给它「查看者」以上的角色，或者核对媒体资源编号": "The authorized Google account has no access to this GA4 property: give it Viewer or higher under Admin → Property access management in GA4, or check the property ID",
   "找不到这个 GA4 媒体资源：编号是「管理 → 媒体资源设置」里的纯数字，不是 G- 开头的衡量 ID": "This GA4 property can't be found: the ID is the number under Admin → Property settings, not the measurement ID that starts with G-",
   "Shopify 应用缺少读取权限 {scope}：在开发者后台给应用的新版本勾上它，发布并重新安装到店铺": "The Shopify app is missing the {scope} read permission: tick it in a new app version in the Dev Dashboard, release it, and reinstall the app on your store",
-  "Shopify 应用缺少读取权限：在开发者后台给应用勾上 read_orders、read_customers、read_products，发布新版本并重新安装到店铺": "The Shopify app is missing read permissions: tick read_orders, read_customers and read_products in the Dev Dashboard, release a new version, and reinstall the app on your store",
   "Shopify 不认这个访问令牌：应用可能被卸载了，或 Client Secret 换过了。在集成页面重新填 Client ID 与 Client Secret": "Shopify doesn't accept the access token: the app may have been uninstalled or its Client Secret rotated. Enter the Client ID and Client Secret again on the integration page",
   "Shopify 店铺处于冻结状态（账单没付或已暂停）：在 Shopify 后台恢复店铺后再试": "The Shopify store is frozen (unpaid bill or paused): reactivate it in Shopify admin, then try again",
   "找不到这家 Shopify 店铺：核对集成里的店铺地址（xxx.myshopify.com）": "This Shopify store can't be found: check the store address on the integration (xxx.myshopify.com)",
@@ -3009,5 +3007,7 @@ const dict: Record<string, string> = {
   "这个集成用的 Meta API 版本已经下线：打开集成，点「让 Kumi 完善」把版本升到 {version}": "The Meta API version this integration uses has been retired: open the integration and click “Ask Kumi to refine” to move it to {version}",
   "在 GA4「管理 → 媒体资源设置」里，纯数字的「媒体资源 ID」；不是 G- 开头的衡量 ID。": "The numeric Property ID under Admin → Property settings in GA4 — not the measurement ID that starts with G-.",
   "Google Ads 右上角账户名下面的 10 位客户编号（123-456-7890 这样写也行）。经理账号代管时，还要在集成的「额外请求头」里填 login-customer-id。": "The 10-digit customer ID under the account name at the top right of Google Ads (123-456-7890 works too). If it's managed through a manager account, also enter login-customer-id under Extra headers on the integration.",
+  "找不到这个 Google Ads 客户账号：核对 10 位客户编号（Google Ads 右上角账户名下面那串）": "This Google Ads client account can't be found: check the 10-digit customer ID (shown under the account name at the top right of Google Ads)",
+  "Shopify 应用缺少读取权限：在开发者后台给应用勾上 read_orders、read_customers、read_products、read_inventory，发布新版本并重新安装到店铺": "The Shopify app is missing read permissions: tick read_orders, read_customers, read_products and read_inventory in the Dev Dashboard, release a new version, and reinstall the app on your store",
 };
 export default dict;

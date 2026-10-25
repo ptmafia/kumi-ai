@@ -90,7 +90,10 @@ function Outcome({ view, onOpenSession }: { view: McpConfirmView; onOpenSession:
   const title =
     s === "executed" ? t("已执行") : s === "failed" ? t("执行失败") : s === "approved" ? t("已允许，正在执行…") : s === "expired" ? t("已过期，没有执行") : t("已拒绝，没有执行");
   const fallback =
-    s === "executed" ? t("结果已经告诉 {client}。", { client: view.source.clientName }) : s === "failed" ? t("没有重试。可以回到 {client} 重新提交。", { client: view.source.clientName }) : s === "approved" ? t("执行完会在这里显示结果。") : s === "expired" ? t("24 小时内没有处理，这个请求已失效。需要的话回到 {client} 重新提交。", { client: view.source.clientName }) : t("{client} 会知道你拒绝了。", { client: view.source.clientName });
+    s === "executed" ? t("已经按你确认的内容做好了。") : s === "failed" ? t("没有重试。可以回到 {client} 重新提交。", { client: view.source.clientName }) : s === "approved" ? t("执行完会在这里显示结果。") : s === "expired" ? t("24 小时内没有处理，这个请求已失效。需要的话回到 {client} 重新提交。", { client: view.source.clientName }) : t("没有做任何改动。");
+  // 下一步：走链接确认时客户端不会自动知道结果，要等它下次查（kumi_action_status）——告诉人回去说一句（设计 2026-10-25-m G11）
+  const next =
+    s === "executed" ? t("回到 {client}，说一句「好了」，它会查到结果。", { client: view.source.clientName }) : s === "rejected" ? t("回到 {client} 继续就行：它下次查的时候会知道你拒绝了。", { client: view.source.clientName }) : null;
   return (
     <section aria-live="polite" data-confirm-outcome={s} className="flex flex-col gap-3 rounded-lg border border-border-soft bg-surface px-4 py-4">
       <div className="flex items-start gap-2.5">
@@ -103,6 +106,11 @@ function Outcome({ view, onOpenSession }: { view: McpConfirmView; onOpenSession:
       <p className={s === "failed" ? "m-0 text-ui break-words text-err-fg" : "m-0 text-ui break-words text-ink-2"} data-confirm-message>
         {view.outcome?.message || fallback}
       </p>
+      {next && (
+        <p className="m-0 text-ui font-medium break-words text-ink" data-confirm-next>
+          {next}
+        </p>
+      )}
       {view.sessionId && (
         <div className="flex justify-end">
           <Button variant="secondary" size="sm" asChild>

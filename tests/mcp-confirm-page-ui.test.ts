@@ -83,6 +83,15 @@ test("已执行 / 已拒绝 / 已过期 / 失败 / 已允许正在执行：结�
   assert.match(render({ state: { status: "ready", view: view({ status: "approved" }) } }), /已允许，正在执行…/);
 });
 
+test("处理完之后告诉人下一步：已执行（即使有结果说明）/ 已拒绝 → 回到客户端说一句；过期、失败、执行中不给这一句（设计 2026-10-25-m G11）", () => {
+  const next = (html: string) => html.match(/<p[^>]*data-confirm-next[^>]*>([^<]*)</)?.[1] ?? "";
+  const done = render({ state: { status: "ready", view: view({ status: "executed", outcome: { status: "done", message: "已建好自动化「每周投放复盘」" } }) } });
+  assert.equal(next(done), "回到 Claude Code，说一句「好了」，它会查到结果。");
+  assert.doesNotMatch(done, /结果已经告诉/);
+  assert.equal(next(render({ state: { status: "ready", view: view({ status: "rejected" }) } })), "回到 Claude Code 继续就行：它下次查的时候会知道你拒绝了。");
+  for (const status of ["expired", "failed", "approved"]) assert.equal(next(render({ state: { status: "ready", view: view({ status }) } })), "", status);
+});
+
 test("加载中、无权限、不存在、未登录、出错", () => {
   assert.match(render({ state: { status: "loading" } }), /正在读取确认请求/);
   assert.match(render({ state: { status: "forbidden", message: "x" } }), /这一步只有授权这个连接的人能确认/);

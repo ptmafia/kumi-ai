@@ -9,11 +9,9 @@ const dict: Record<string, string> = {
   "执行失败": "Couldn't run",
   "已允许，正在执行…": "Allowed. Running…",
   "已拒绝，没有执行": "Denied. Nothing was run",
-  "结果已经告诉 {client}。": "{client} has been told the result.",
   "没有重试。可以回到 {client} 重新提交。": "It wasn't retried. You can go back to {client} and submit it again.",
   "执行完会在这里显示结果。": "The result will show here when it's done.",
   "24 小时内没有处理，这个请求已失效。需要的话回到 {client} 重新提交。": "This request wasn't handled within 24 hours and has expired. If you still need it, submit it again from {client}.",
-  "{client} 会知道你拒绝了。": "{client} will know you denied it.",
   "正在读取确认请求": "Loading the approval request",
   "这一步只有授权这个连接的人能确认": "Only the person who authorized this connection can approve this",
   "当前登录的账号不是授权这个连接的人。请用授权时的账号登录 Kumi 再打开这个链接。": "The account you're signed in with didn't authorize this connection. Sign in to Kumi with the account that did, then open this link again.",
@@ -132,5 +130,9 @@ const dict: Record<string, string> = {
   "结果：{text}": "Result: {text}",
   "这次结果里没有要确认的内容。": "This result has nothing to approve.",
   "没能连上对话窗口。请在 Kumi 里确认。": "Couldn't connect to the conversation window. Approve it in Kumi.",
+  "已经按你确认的内容做好了。": "Done exactly as you confirmed.",
+  "没有做任何改动。": "Nothing was changed.",
+  "回到 {client}，说一句「好了」，它会查到结果。": "Go back to {client} and say “done” — it will find the result.",
+  "回到 {client} 继续就行：它下次查的时候会知道你拒绝了。": "Go back to {client} and carry on: it will see that you denied this the next time it checks.",
 };
 export default dict;

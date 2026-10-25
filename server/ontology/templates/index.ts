@@ -58,7 +58,8 @@ export function templateCore(t: MarketingTemplate, b: TemplateBuild): OntologyDe
   const base = t.base(b, rolesOf(t, platforms));
   def = mergeDefs(def, base);
   def.description = base.description;
-  return withStoreMetrics(withSiteLinks(withLandingProduct(withCampaignOwner(withInitiativeDimension(def)), b.locale), b.locale), { locale: b.locale, timezone: b.timezone, currency: b.currency });
+  const io = { locale: b.locale, timezone: b.timezone, currency: b.currency };
+  return withSiteMetrics(withStoreMetrics(withSiteLinks(withLandingProduct(withCampaignOwner(withInitiativeDimension(def)), b.locale), b.locale), io), io);
 }
 
 /** 有效订单（与 Shopify 数据包、DTC 模板同一个口径） */
@@ -145,6 +146,89 @@ export function withStoreMetrics(def: OntologyDef, o: { locale?: Locale; timezon
         attribution: { model: "last_visit_utm" },
       }),
     );
+  return def;
+}
+
+/**
+ * 广告 × 网站的跨平台口径（P 流设计 §二 E；接 S 按需同步，docs/superpowers/specs/2026-10-25-s-design.md §8）：广告平台与 Ptengine 都接了才有。
+ * 网站上按活动参数（utm_campaign）记到的访问、留资，用 S 的归因（attribution）对到同期花费里的广告活动名称或编号：
+ * - 点击到站率 = 访问 ÷ 点击、点击留资率 = 留资 ÷ 点击（带归因的比率：分子在网站，分母在广告）；
+ * - 每次到站访问成本 = 单次点击成本 ÷ 点击到站率、每个留资成本（网站口径）= 单次点击成本 ÷ 点击留资率（按广告活动 = 花费 ÷ 归到它的访问 / 留资）。
+ * 跨了两个来源类型，发布时标「要先把数据同步到 Kumi 才能算」；用户在对话里确认同步后就能算。已有同名的不动。
+ */
+export function withSiteMetrics(def: OntologyDef, o: { locale?: Locale; timezone?: string; currency?: string }): OntologyDef {
+  const hasMeasure = (n: string, on: string) => def.measures.some((m) => m.name === n && m.on === on);
+  const hasMetric = (n: string) => def.metrics.some((m) => !isMetricReuse(m) && (m as MetricDef).name === n);
+  if (!hasMeasure("clicks", "ad_spend_daily") || !hasMetric("cpc")) return def;
+  const tx = txOf(o.locale);
+  const io = { integration: "", settings: {}, locale: o.locale, timezone: o.timezone ?? "UTC", currency: o.currency ?? "USD" };
+  const dims = ["date", "platform", "campaign"];
+  const attribution = { model: "utm_campaign", property: "utm_campaign" };
+  if (hasMeasure("campaign_visits", "campaign_visit_daily")) {
+    if (!hasMetric("click_to_visit_rate"))
+      def.metrics.push(
+        metric(tx, io, {
+          name: "click_to_visit_rate",
+          title: msg("点击到站率"),
+          synonyms: ["到站率", "点击到达率", "落地率", "click to visit rate", "landing rate", "到達率"],
+          description: msg("广告点击了，有多少真的到了网站：网站上按活动参数（utm_campaign）记到这个广告活动的访问次数 ÷ 广告点击。活动参数对不上广告活动名称或编号的访问不算进分子。要先把每日广告花费和每日活动访问同步到 Kumi 才能算。"),
+          type: "ratio",
+          numerator: "campaign_visits",
+          denominator: "clicks",
+          dimensions: dims,
+          perspective: "ours",
+          format: "percent",
+          attribution,
+        }),
+      );
+    if (!hasMetric("cost_per_site_visit"))
+      def.metrics.push(
+        metric(tx, io, {
+          name: "cost_per_site_visit",
+          title: msg("每次到站访问成本"),
+          synonyms: ["到站成本", "每次访问成本", "访问成本", "cost per site visit", "cost per visit", "訪問単価"],
+          description: msg("广告每带来一次网站访问花多少钱：单次点击成本 ÷ 点击到站率，按广告活动就是花费 ÷ 网站上归到这个活动的访问。要先把每日广告花费和每日活动访问同步到 Kumi 才能算。"),
+          type: "derived",
+          expr: "cpc / click_to_visit_rate",
+          dimensions: dims,
+          perspective: "ours",
+          format: "currency",
+        }),
+      );
+  }
+  if (hasMeasure("goal_converters", "goal_conversion_daily")) {
+    if (!hasMetric("click_to_lead_rate"))
+      def.metrics.push(
+        metric(tx, io, {
+          name: "click_to_lead_rate",
+          title: msg("点击留资率"),
+          synonyms: ["点击转化率（网站）", "click to lead rate", "クリック CV 率"],
+          description: msg("广告点击里有多少在网站上完成了留资 / 转化目标：网站上按活动参数记到这个广告活动的留资数 ÷ 广告点击。要先把每日广告花费和每日留资同步到 Kumi 才能算。"),
+          type: "ratio",
+          numerator: "goal_converters",
+          denominator: "clicks",
+          dimensions: dims,
+          perspective: "ours",
+          format: "percent",
+          attribution,
+        }),
+      );
+    if (!hasMetric("cost_per_site_lead"))
+      def.metrics.push(
+        metric(tx, io, {
+          name: "cost_per_site_lead",
+          title: msg("每个留资成本（网站口径）"),
+          synonyms: ["留资成本", "线索成本", "获客成本（网站）", "CPL", "cost per lead", "リード単価"],
+          description: msg("广告每带来一个网站上的留资花多少钱：单次点击成本 ÷ 点击留资率，按广告活动就是花费 ÷ 网站上归到这个活动的留资。和平台自报的单次转化成本不是一个口径。要先把每日广告花费和每日留资同步到 Kumi 才能算。"),
+          type: "derived",
+          expr: "cpc / click_to_lead_rate",
+          dimensions: dims,
+          perspective: "ours",
+          format: "currency",
+          ...(hasMetric("platform_cpa") ? { counterpart: "platform_cpa" } : {}),
+        }),
+      );
+  }
   return def;
 }
 

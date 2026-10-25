@@ -272,6 +272,26 @@ export function metricCostLimited(rt: OntologyRuntime, m: RuntimeMetric): boolea
   });
 }
 
+/**
+ * 跨平台的口径每一边用了哪些量、来自哪里（P 流：花费、点击来自 Meta；活动访问次数来自 Ptengine）：
+ * 按指标最终落到的度量所在类型分组，类型的来源平台不同的才分开写；只有一边（或分不出平台）时返回 null
+ */
+export function metricParts(rt: OntologyRuntime, m: RuntimeMetric): { what: string[]; platforms: string[] }[] | null {
+  const groups = new Map<string, { what: string[]; platforms: string[] }>();
+  for (const x of baseMeasures(rt, m)) {
+    if (!x) return null;
+    const t = rt.types.get(x.onType);
+    const platforms = [...new Set((t?.sources ?? []).map((s) => sourcePlatform(s)).filter((p) => p !== "unknown").map((p) => platformLabel(p, p)))];
+    if (!platforms.length) return null;
+    const key = platforms.join("|");
+    const g = groups.get(key) ?? { what: [], platforms };
+    const title = x.title || x.name;
+    if (!g.what.includes(title)) g.what.push(title);
+    groups.set(key, g);
+  }
+  return groups.size > 1 ? [...groups.values()] : null;
+}
+
 /** 排名合计（topTotal）怎么算：比率指标的乘数；简单指标的度量能不能直接相加（求和 / 计数可以，平均、去重计数、最大最小不行） */
 export function rankOptions(rt: OntologyRuntime, name: string): { multiplier?: number; additive: boolean } {
   const m = rt.metrics.get(name);
@@ -1954,6 +1974,10 @@ export async function computeMetric(ctx: Context, rt: OntologyRuntime, input: Me
     ...(f.mode === "stored" ? { asOf: f.asOf } : { fetchedAt: f.fetchedAt }),
     platforms: f.platforms,
     ...(f.mode === "stored" && f.synced ? { synced: true as const } : {}),
+    ...(() => {
+      const parts = metricParts(rt, m);
+      return parts ? { parts } : {};
+    })(),
     ...(seg ? { segment: seg.provenance } : {}),
     // 先答后建：公共本体的指标、口径还是没确认的默认口径
     ...(m.scope === "core" && rt.core && rt.settings.defaultBasis?.state === "default" ? { defaultBasis: true as const } : {}),

@@ -3018,5 +3018,7 @@ const dict: Record<string, string> = {
   "只有能发布公共本体的人可以撤回认证": "Only people who can publish the shared ontology can withdraw the certification",
   "这次认证已经不能撤回了：之后发布过新版本，或不是在这里认证的": "This certification can no longer be withdrawn: a newer version was published, or it wasn't certified here",
   "网站访问按 Ptengine 站点 {domain} 统计的访问次数": "Site visits are the visits Ptengine counts for {domain}",
+  "{what}来自 {platforms}": "{what} from {platforms}",
+  "{mode}：{parts}": "{mode}: {parts}",
 };
 export default dict;

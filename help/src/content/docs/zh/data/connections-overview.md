@@ -10,7 +10,7 @@ roles: [owner, editor, member, viewer]
 verified: 2026-10-25@fff2ba85
 ---
 
-连接决定 Kumi 能读写哪些系统：你的 Meta 广告账户、Google Ads、Shopify 店铺、GA4、Ptengine 站点，或者团队自己的业务接口。以 DTC 跑鞋品牌「Kumi 演示」为例：投放负责人接上 Meta 之后，问「上周哪个活动 ROAS 最低」，Kumi 直接向 Meta 实时取数、按团队口径算给他；再接上 Shopify，同一个问题就能和订单、主推款「银灰跑鞋」的库存放在一起看。
+连接决定 Kumi 能读写哪些系统：你的 Meta 广告账户、Google Ads、Shopify 店铺、GA4、Ptengine 站点，或者团队自己的业务接口。以 DTC 跑鞋品牌「Kumi 演示」为例：投放负责人接上 Meta 之后，问「上周哪个活动 ROAS 最低」，Kumi 直接向 Meta 实时取数、按团队口径算给投放负责人；再接上 Shopify，同一个问题就能和订单、主推款「银灰跑鞋」的库存放在一起看。
 
 连接是一类**能力资产**：它不记录结论，而是决定 Kumi 能做什么。传统做法是先找技术同事对接口、建数据仓库，几周后才能看到第一张报表；Kumi 的做法是[先答后建](/zh/philosophy/answer-first/)——你问到一个还没接的平台，Kumi 就在同一个对话里带你接上，接好马上回答原来的问题。接上的平台同时是[本体](/zh/ontology/what-is-ontology/)的数据来源：本体给口径，连接给实时数据，两者组合起来，才是「每天盯投放」这类场景的数据层和执行层。读和写分开，只读的连接什么都不会改；要改平台里的设置，必须另外开启写权限，而且每次都过[同一道确认闸](/zh/philosophy/one-gate/)。
 

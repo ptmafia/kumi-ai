@@ -240,7 +240,7 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
             <LiveHint activity={c.transcript.liveRun?.activity ?? null} />
             {/* 正在跑的那一步滚出视野时：输入框正上方一条「正在做」，点了跳过去（「回到最新」在输入框底栏里，不重叠） */}
             <LiveStripSlot turns={c.transcript.turns} scrollRoot={scrollEl} since={c.transcript.liveRun?.activity?.since ?? null} onShown={setStripShown} />
-            {creditsOut && canEdit && !live.running && <CreditsBar owner={data.workspace.role === "owner"} />}
+            {creditsOut && canEdit && !live.running && <CreditsBar owner={data.workspace.role === "owner"} resetsAt={creditsOut.resetsAt} />}
             {/* Kumi 的会话、Kumi 会落到演示模型：输入框上方说清楚（与首页同一条） */}
             {canEdit && !!c.agent && c.agent.id === data.assistant?.agentId && <NoModelBanner data={data} refresh={refresh} className="mb-2" />}
             {/* 个人记忆：后台整理改了关于你的记忆，下次打开这段对话时安静地提示一次 */}

@@ -19,6 +19,7 @@ import { cn } from "@/lib/utils";
 import { LoadError, SettingsHeader } from "@/features/settings/SettingsHeader";
 import { usageApi, type UsageBy, type UsageRange, type UsageResponse, type UsageRowView } from "./api";
 import { formatUsageCredits } from "./format";
+import { forecastView } from "./billingCopy";
 
 /**
  * 设置 · 用量（计费 B8；设计 7.2）：所有角色都有。所有者、编辑者看整个工作空间，成员与查看者只看自己（没有「按成员」）。
@@ -37,11 +38,16 @@ export const usageGroupings = (self: boolean): UsageBy[] => (self ? ["source", "
 
 const monthDay = (ms: number) => new Date(ms).toLocaleDateString(localeTag(), { month: "long", day: "numeric" });
 
-/** 进度条下面的那句话：用完了 / 按近 7 天的速度约哪天用完 / 周期哪天结束；不限额度（内部套餐）只写周期哪天结束 */
-export function usageForecast(r: Pick<UsageResponse, "balance" | "runOutAt">): string {
+/**
+ * 进度条下面的那句话：用完了 / 本周期预计（与「套餐与账单」同一句：按近 N 天的用法大约用多少、够用到哪天或约哪天用完）/
+ * 没有预测时（不限额、旧接口）写周期哪天结束
+ */
+export function usageForecast(r: Pick<UsageResponse, "balance" | "runOutAt"> & { forecast?: UsageResponse["forecast"] }): string {
   if (r.balance.unlimited) return t("本周期到 {date} 结束", { date: monthDay(r.balance.periodEnd) });
   const left = r.balance.total - r.balance.used;
   if (left <= 0) return t("本月积分已用完");
+  const f = forecastView(r.forecast ?? null);
+  if (f) return f.text;
   if (r.runOutAt) return t("按近 7 天的速度，约 {date} 用完", { date: monthDay(r.runOutAt) });
   return t("本周期到 {date} 结束", { date: monthDay(r.balance.periodEnd) });
 }

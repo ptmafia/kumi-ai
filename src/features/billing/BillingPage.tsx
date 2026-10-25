@@ -29,7 +29,9 @@ import {
 } from "./billingCopy";
 import { onBillingChanged } from "./billingEvents";
 import { formatMoney } from "./format";
-import { CREDITS_REFERENCE, CREDITS_REFERENCE_FREE } from "./billingCopy";
+import { CREDITS_REFERENCE, CREDITS_REFERENCE_FREE, chargeBreakdown, entitlementValue, forecastRows, forecastView, planIncludes, termsLine, whenOutRows } from "./billingCopy";
+import { ENTITLEMENT_FIELDS } from "../../../shared/billing/entitlements";
+import { formatCredits } from "./format";
 import { OfflineInvoiceView } from "./OfflineInvoiceView";
 import { BillingDetailsForm, UpgradeDialog, type UpgradeTab } from "./UpgradeDialog";
 
@@ -88,6 +90,16 @@ export function BillingSections({ overview, now = Date.now(), h, detailsEditor }
   const bank = sub.paymentMethod && "kind" in sub.paymentMethod;
   const details = sub.billingDetails;
   const fmtCredits = (n: number) => n.toLocaleString(l === "zh" ? "zh-CN" : l === "ja" ? "ja-JP" : "en-US");
+  const breakdown = chargeBreakdown(sub);
+  const terms = termsLine(sub);
+  const out = !!bal && !unlimitedCredits && bal.available <= 0;
+  const forecast = unlimitedCredits ? null : overview.forecast;
+  const fv = forecastView(forecast ?? null, now);
+  const frows = forecast && fv ? forecastRows(forecast) : [];
+  const fmax = frows.reduce((m, r) => Math.max(m, r.projected), 0);
+  // 额外编辑者席位的每月单价（年付快照里是 12 个月的价）
+  const extraSeats = seatLimit === null || sub.entitlements.editorSeatsIncluded === null ? 0 : Math.max(0, sub.seats - sub.entitlements.editorSeatsIncluded);
+  const seatMonthly = sub.price?.extraSeat ? (sub.interval === "year" ? Math.round(sub.price.extraSeat / 12) : sub.price.extraSeat) : null;
   // 没带 trial 的旧数据：试用中按加购那一档都是试用积分算
   const trial = bal ? Math.min(bal.trial ?? (sub.status === "trialing" ? bal.purchased : 0), bal.purchased) : 0;
   const bought = bal ? Math.max(0, bal.purchased - trial) : 0;
@@ -127,7 +139,45 @@ export function BillingSections({ overview, now = Date.now(), h, detailsEditor }
           <p className="m-0 text-ui text-ink-2" data-billing-plan-line>
             {card.line}
           </p>
+          {breakdown && (
+            <p className="m-0 text-caption text-ink-3" data-billing-charge-breakdown>
+              {breakdown}
+            </p>
+          )}
         </div>
+        {/* 得到什么（B 定价透明）：按实际权益写几项，「查看全部」展开完整权益表（原生 details：键盘可达、不依赖动画） */}
+        {!internal && (
+          <div className="flex flex-col gap-1.5 border-t border-divider pt-3" data-billing-includes>
+            <p className="m-0 flex flex-wrap items-baseline gap-x-1.5 gap-y-1 text-ui text-ink">
+              <span className="text-ink-3">{t("这个套餐包含")}</span>
+              {planIncludes(sub.entitlements).map((x, i) => (
+                <span key={i} className="whitespace-nowrap">
+                  {i > 0 && <span aria-hidden className="mr-1.5 text-ink-4">·</span>}
+                  {x}
+                </span>
+              ))}
+            </p>
+            <details className="group text-caption text-ink-3" data-billing-all-entitlements>
+              <summary className="w-fit cursor-pointer rounded-sm text-ink-2 underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
+                <span className="group-open:hidden">{t("查看全部")}</span>
+                <span className="hidden group-open:inline">{t("收起")}</span>
+              </summary>
+              <dl className="m-0 mt-2 grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1 sm:max-w-md">
+                {ENTITLEMENT_FIELDS.map((f) => (
+                  <div key={f.key} className="contents">
+                    <dt className="min-w-0 text-ink-3">{t(f.label)}</dt>
+                    <dd className="m-0 text-right text-ink-2 tabular-nums">{entitlementValue(f.key, sub.entitlements)}</dd>
+                  </div>
+                ))}
+              </dl>
+            </details>
+            {terms && (
+              <p className="m-0 text-caption text-ink-3" data-billing-terms>
+                {terms}
+              </p>
+            )}
+          </div>
+        )}
         {sub.overQuota.length > 0 && (
           <ul className="m-0 flex list-none flex-col gap-1 rounded-md bg-warn-bg p-0 px-3 py-2 text-ui text-warn-fg" data-billing-over-quota>
             {sub.overQuota.map((q) => (
@@ -197,7 +247,7 @@ export function BillingSections({ overview, now = Date.now(), h, detailsEditor }
               )}
               {/* 用超的部分（透支，记在套餐包含那一档的负数）：之后有了积分先补上它（B11 通读：可用数和各档加起来对不上） */}
               {bal.included < 0 && (
-                <span>{t("上次积分不够时先借用了 {n} 积分（让正在进行的回答写完），已从现在的积分里补上", { n: fmtCredits(-bal.included) })}</span>
+                <span>{t("积分不够时让正在写的回答借用了 {n} 积分写完，不另收费：本周期内买的积分会先抵掉这部分，新周期清零", { n: fmtCredits(-bal.included) })}</span>
               )}
               {sub.status === "trialing" ? (
                 <span>{t("试用期间用的是试用积分和加购的积分；升级后按套餐每月发放积分（不结转），加购的 12 个月内有效")}</span>
@@ -207,9 +257,65 @@ export function BillingSections({ overview, now = Date.now(), h, detailsEditor }
             </p>
             <p className="m-0 text-caption text-ink-3">{t(sub.plan === "free" ? CREDITS_REFERENCE_FREE : CREDITS_REFERENCE)}</p>
             {sub.plan === "free" && <p className="m-0 text-caption text-ink-3">{t("免费版不能购买积分：升级后可以购买")}</p>}
+            {/* 会不会超（B 定价透明）：按近 7 天的用法预测本周期，按来源拆开 */}
+            {fv && (
+              <div className={cn("mt-1 flex flex-col gap-2 rounded-md px-3 py-2.5", fv.tone === "warn" ? "bg-warn-bg" : "bg-surface-2")} data-billing-forecast data-forecast-tone={fv.tone}>
+                <p className="m-0 flex flex-col gap-0.5 text-ui">
+                  <span className="text-caption font-medium text-ink-3">{t("本周期预计")}</span>
+                  <span className={fv.tone === "warn" ? "text-warn-fg" : "text-ink"}>{fv.text}</span>
+                </p>
+                {frows.length > 0 && (
+                  <ul className="m-0 flex list-none flex-col gap-1.5 p-0" aria-label={t("按来源")}>
+                    {frows.map((r) => (
+                      <li key={r.key} data-forecast-source={r.key} className="grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)_auto] items-center gap-x-3 text-caption sm:grid-cols-[minmax(0,12rem)_minmax(0,1fr)_auto]">
+                        <span className="truncate text-ink-2" title={r.label}>
+                          {r.label}
+                        </span>
+                        <span aria-hidden className="h-1.5 overflow-hidden rounded-full bg-surface">
+                          <span className="block h-full rounded-full bg-ink-3" style={{ width: `${fmax > 0 ? Math.max(2, Math.round((r.projected * 100) / fmax)) : 0}%` }} />
+                        </span>
+                        <span className="text-right text-ink-2 tabular-nums">{t("约 {n}", { n: formatCredits(r.projected, l) })}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {fv.tone === "warn" && <p className="m-0 text-caption text-warn-fg">{t("提前买积分或升级，或在「用量」里看看是什么在耗积分")}</p>}
+              </div>
+            )}
           </div>
         )}
       </Block>
+
+      {/* 超了会怎样（B 定价透明）：常驻说明；已经用完时高亮 */}
+      {bal && !unlimitedCredits && (
+        <section
+          data-billing-section="when-out"
+          data-when-out={out ? "now" : "later"}
+          aria-labelledby="billing-when-out"
+          className={cn("flex flex-col gap-2 rounded-lg border bg-surface p-4", out ? "border-err-fg" : "border-border-soft")}
+        >
+          <h2 id="billing-when-out" className="m-0 text-ui font-semibold text-ink">
+            {out ? t("积分用完后 · 现在就是这样") : t("积分用完后")}
+          </h2>
+          <dl className="m-0 grid grid-cols-1 gap-x-4 gap-y-1.5 text-ui sm:grid-cols-[7rem_1fr]">
+            {(() => {
+              const r = whenOutRows(sub, bal);
+              return (
+                <>
+                  <dt className="text-ink-3">{t("会暂停")}</dt>
+                  <dd className="m-0 text-ink-2">{r.pause}</dd>
+                  <dt className="text-ink-3">{t("照常可用")}</dt>
+                  <dd className="m-0 text-ink-2">{r.keep}</dd>
+                  <dt className="text-ink-3">{t("不会自动扣费")}</dt>
+                  <dd className="m-0 text-ink-2">{r.nofee}</dd>
+                  <dt className="text-ink-3">{t("怎么继续")}</dt>
+                  <dd className="m-0 text-ink">{r.next}</dd>
+                </>
+              );
+            })()}
+          </dl>
+        </section>
+      )}
 
       <Block
         id="seats"
@@ -224,6 +330,11 @@ export function BillingSections({ overview, now = Date.now(), h, detailsEditor }
           {seatLimit === null ? t("编辑者 {n} 位 · 不限", { n: sub.editors }) : t("编辑者 {used} / {limit}", { used: sub.editors, limit: seatLimit })}
           <span className="ml-2 text-caption text-ink-3">{t("（含所有者；成员和查看者不占席位）")}</span>
         </p>
+        {extraSeats > 0 && seatMonthly !== null && sub.price && (
+          <p className="m-0 text-caption text-ink-3" data-billing-extra-seats>
+            {t("其中 {n} 个是额外席位，每个 {price}/月；要减少请联系我们", { n: extraSeats, price: formatMoney(seatMonthly, sub.price.currency, l) })}
+          </p>
+        )}
       </Block>
 
       {/* 不计费（内部套餐，走查 12 建议）：不付款、不开票，「付款方式与开票信息」整块不显示；账单没有时也不显示（有过的照常列出） */}

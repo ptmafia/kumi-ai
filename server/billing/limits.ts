@@ -153,7 +153,8 @@ export async function overQuota(workspaceId: string): Promise<OverQuotaItem[]> {
   return out;
 }
 
-export type BillingStatus = { plan: PlanId; status: SubscriptionStatus; trialEndsAt: number | null; available: number | null };
+/** periodEnd：积分周期结束（下次发放套餐积分的时间）；不限额时 null */
+export type BillingStatus = { plan: PlanId; status: SubscriptionStatus; trialEndsAt: number | null; available: number | null; periodEnd: number | null };
 /**
  * 账号菜单那一行（GET /api/billing/status，所有角色）：套餐、状态、试用到期、可用积分（积分，向上取整；不限额度的 internal 为 null）。
  * 可用积分 = balanceView(ws).available（B3：顺带结转周期、清掉过期的加购）。
@@ -162,11 +163,17 @@ export async function billingStatus(ctx: Context): Promise<BillingStatus> {
   const sub = await subscriptionOf(ctx.workspaceId);
   const ent = await entitlements(ctx.workspaceId);
   let available: number | null = null;
-  if (ent.monthlyCredits !== null) available = (await balanceView(ctx.workspaceId)).available;
+  let periodEnd: number | null = null;
+  if (ent.monthlyCredits !== null) {
+    const b = await balanceView(ctx.workspaceId);
+    available = b.available;
+    periodEnd = Number(b.periodEnd);
+  }
   return {
     plan: planOfRow(sub),
     status: sub.status as SubscriptionStatus,
     trialEndsAt: sub.trialEndsAt == null ? null : Number(sub.trialEndsAt),
     available,
+    periodEnd,
   };
 }

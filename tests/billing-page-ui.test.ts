@@ -51,7 +51,7 @@ function overview(s: SubscriptionView, o: Partial<BillingOverview> = {}): Billin
     balance: { periodStart: NOW, periodEnd: NOV11, monthly: 40_000, included: 30_000, purchased: 10_000, available: 40_000, overdraftLimit: 4_000, usedThisPeriod: 10_000, paused: null },
     invoices: [], plans: (["starter", "pro", "enterprise"] as PlanId[]).map(offer),
     packs: [{ id: "pack_10k", credits: 10_000, price: 6_500, validDays: 365 }, { id: "pack_100k", credits: 100_000, price: 58_000, validDays: 365 }],
-    currency: "USD", currencies: ["USD", "JPY"], testMode: false, salesEmail: "sales@example.com", ...o,
+    currency: "USD", currencies: ["USD", "JPY"], testMode: false, salesEmail: "sales@example.com", forecast: null, ...o,
   };
 }
 const noop = () => {};
@@ -193,9 +193,9 @@ test("402 分流：所有者弹升级对话框（积分用完停在「购买积�
 test("非所有者看不到「套餐与账单」；账号菜单那一行（不计费的不显示）", () => {
   for (const role of ["editor", "member", "viewer"] as const) assert.ok(!visibleSettingsTabs(role).includes("billing"), role);
   assert.ok(visibleSettingsTabs("owner").includes("billing"));
-  assert.equal(accountPlanLine({ plan: "pro", status: "trialing", trialEndsAt: NOW + 9 * DAY, available: 2000 }, NOW), "专业版试用 · 还剩 9 天");
-  assert.equal(accountPlanLine({ plan: "free", status: "active", trialEndsAt: null, available: 500 }, NOW), "免费版");
-  assert.equal(accountPlanLine({ plan: "internal", status: "active", trialEndsAt: null, available: null }, NOW), null);
+  assert.equal(accountPlanLine({ plan: "pro", status: "trialing", trialEndsAt: NOW + 9 * DAY, available: 2000, periodEnd: null }, NOW), "专业版试用 · 还剩 9 天");
+  assert.equal(accountPlanLine({ plan: "free", status: "active", trialEndsAt: null, available: 500, periodEnd: null }, NOW), "免费版");
+  assert.equal(accountPlanLine({ plan: "internal", status: "active", trialEndsAt: null, available: null, periodEnd: null }, NOW), null);
 });
 
 test("铃铛：成员请所有者处理的句子（按原因与权益）", () => {

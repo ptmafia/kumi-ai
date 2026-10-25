@@ -10,6 +10,7 @@
  */
 import test, { after, before } from "node:test";
 import assert from "node:assert/strict";
+import { planDef } from "../shared/billing/plans.ts";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { deleteRows, insertRow, seedWorkspace, setupTestDb, teardownTestDb } from "./helpers/db.ts";
@@ -199,7 +200,7 @@ test("「套餐与账单」积分一块：试用积分与加购分开写、写�
   const { BillingSections } = await import("../src/features/billing/BillingPage.tsx");
   const { CREDITS_REFERENCE } = await import("../src/features/billing/billingCopy.ts");
   const now = Date.UTC(2026, 9, 12);
-  const sub: any = { plan: "pro", planVersion: "2026-10", status: "trialing", interval: "none", currency: "USD", seats: 0, editors: 1, periodStart: now, periodEnd: null, trialEndsAt: now + 14 * 86_400_000, cancelAt: null, scheduled: null, channel: "none", paymentMethod: null, billingDetails: null, pastDueSince: null, overQuota: [], price: null, entitlements: { editorSeatsIncluded: 5, monthlyCredits: 40_000, extraEditors: true } };
+  const sub: any = { plan: "pro", planVersion: "2026-10", status: "trialing", interval: "none", currency: "USD", seats: 0, editors: 1, periodStart: now, periodEnd: null, trialEndsAt: now + 14 * 86_400_000, cancelAt: null, scheduled: null, channel: "none", paymentMethod: null, billingDetails: null, pastDueSince: null, overQuota: [], price: null, entitlements: planDef("pro").entitlements };
   const overview: any = { subscription: sub, balance: { periodStart: now, periodEnd: now + 31 * 86_400_000, monthly: 0, included: 0, purchased: 11_995, trial: 1995, available: 11_995, overdraftLimit: 200, usedThisPeriod: 5, paused: null }, invoices: [], plans: [], packs: [], currency: "USD", currencies: ["USD"], payment: "card" };
   const noop = () => {};
   const html = renderToStaticMarkup(h(BillingSections, { overview, now, h: { primary: noop, cancel: noop, buyCredits: noop, manageMembers: noop, openPortal: noop, editDetails: noop, viewInvoice: noop } }));
@@ -220,10 +221,10 @@ test("换套餐的金额连额外编辑者席位一起算：入门版 $159 + 1 �
 test("「套餐与账单」积分一块：用超的部分写出来，可用数和各档对得上", async () => {
   const { BillingSections } = await import("../src/features/billing/BillingPage.tsx");
   const now = Date.UTC(2026, 9, 12);
-  const sub: any = { plan: "pro", planVersion: "2026-10", status: "active", interval: "month", currency: "USD", seats: 5, editors: 1, periodStart: now, periodEnd: now + 31 * 86_400_000, trialEndsAt: null, cancelAt: null, scheduled: null, channel: "stripe", paymentMethod: null, billingDetails: null, pastDueSince: null, overQuota: [], price: { currency: "USD", base: 49_900, extraSeat: 3_500 }, entitlements: { editorSeatsIncluded: 5, monthlyCredits: 40_000, extraEditors: true } };
+  const sub: any = { plan: "pro", planVersion: "2026-10", status: "active", interval: "month", currency: "USD", seats: 5, editors: 1, periodStart: now, periodEnd: now + 31 * 86_400_000, trialEndsAt: null, cancelAt: null, scheduled: null, channel: "stripe", paymentMethod: null, billingDetails: null, pastDueSince: null, overQuota: [], price: { currency: "USD", base: 49_900, extraSeat: 3_500 }, entitlements: planDef("pro").entitlements };
   const overview: any = { subscription: sub, balance: { periodStart: now, periodEnd: now + 31 * 86_400_000, monthly: 40_000, included: -258, purchased: 9995, trial: 0, available: 9737, overdraftLimit: 4000, usedThisPeriod: 40_258, paused: null }, invoices: [], plans: [], packs: [], currency: "USD", currencies: ["USD"], salesEmail: null };
   const noop = () => {};
   const html = renderToStaticMarkup(h(BillingSections, { overview, now, h: { primary: noop, cancel: noop, buyCredits: noop, manageMembers: noop, openPortal: noop, editDetails: noop, viewInvoice: noop } }));
   assert.match(html, /9,737/);
-  assert.match(html, /上次积分不够时先借用了 258 积分（让正在进行的回答写完），已从现在的积分里补上/);
+  assert.match(html, /让正在写的回答借用了 258 积分写完，不另收费：本周期内买的积分会先抵掉这部分，新周期清零/);
 });

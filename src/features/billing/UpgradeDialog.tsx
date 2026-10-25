@@ -14,7 +14,7 @@ import { BILLING_TERMS } from "../../../shared/billing/terms";
 import { msg } from "../../../shared/i18n/index";
 import type { BillingDetails, Currency, PlanId, SubscriptionView } from "../../../shared/billing/types";
 import { billingApi, type BillingOverview, type PackOffer, type PlanOffer } from "./api";
-import { CREDITS_REFERENCE, CREDITS_REFERENCE_FREE, planTotal, withTax, changeTiming, downgradeCopy, formatBillingDate, offerFeatures, offerPrice, packName, planName, taxNote, yearlySaving } from "./billingCopy";
+import { CREDITS_REFERENCE, CREDITS_REFERENCE_FREE, cancelPolicy, planTotal, withTax, changeTiming, downgradeCopy, formatBillingDate, offerFeatures, offerPrice, packName, planName, taxNote, yearlySaving } from "./billingCopy";
 import { formatMoney } from "./format";
 
 export type UpgradeTab = "plans" | "credits";
@@ -385,7 +385,7 @@ export function UpgradeDialog({
                 <CreditPacksPanel overview={overview} busy={busy} onBuy={(p) => void buyPack(p)} onShowPlans={() => setTab("plans")} />
               </TabsContent>
             </DialogBody>
-            <DialogFooter start={<span className="text-caption text-ink-3">{[taxNote(overview.currency), overview.testMode ? t("测试环境：付款页是模拟的，不会真实扣款") : null].filter(Boolean).join(" · ")}</span>}>
+            <DialogFooter start={<span className="text-caption text-ink-3" data-upgrade-terms>{[taxNote(overview.currency), cancelPolicy(), overview.testMode ? t("测试环境：付款页是模拟的，不会真实扣款") : null].filter(Boolean).join(" · ")}</span>}>
               <Button variant="secondary" onClick={close}>
                 {t("关闭")}
               </Button>

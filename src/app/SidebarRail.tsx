@@ -3,6 +3,7 @@ import { Clock, MessagesSquare, PanelLeftOpen, Search } from "lucide-react";
 import { AppIcon } from "@/features/apps/AppIcon";
 import { KumiMark } from "@/components/brand/KumiLogo";
 import { AppItemMenu, setAppPinned } from "@/features/apps/AppItemMenu";
+import { homeOf } from "@/features/apps/appMenu";
 import { appRouteRef, isMenuKey, useCurrentApp, type AppMenuInfo } from "@/features/apps/appMenu";
 import { canEdit } from "./permissions";
 import type { Bootstrap } from "../../shared/types";
@@ -166,7 +167,7 @@ export function SidebarRail({
         <RailPromoted key={item.id} item={item} route={route} />
       ))}
       <div className="mt-auto flex flex-col items-center gap-1 pt-1">
-        {app && <RailApp app={{ ...app, pinned: !app.temp }} active canEditWorkspace={canEdit(data.workspace.role)} refresh={refresh} />}
+        {app && <RailApp app={{ ...app, pinned: !app.temp, onHome: homeOf(data, app.ref) }} active canEditWorkspace={canEdit(data.workspace.role)} refresh={refresh} />}
         <WorkspaceRailButton data={data} route={route} />
         <Divider />
         {/* 底部是账号头像（悬停提示名字与工作空间），点开就是展开时的账号菜单，向右弹出 */}

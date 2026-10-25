@@ -43,7 +43,8 @@ export function composeSuggestions(o: {
   const session: HomeSuggestion[] = o.session ? [{ kind: "session", ...o.session }] : [];
   if (!o.hasPublishedOntology) {
     const starter = (s: HomeStarter): HomeSuggestion => ({ kind: "starter", starter: s });
-    return [starter("ontology"), ...session, starter("upload"), starter("connect"), starter("about")].slice(0, max);
+    // 讲结果在前：接数据、上传表格、常问的问题；「新建本体」这类概念词放最后（h 流叙事收窄）
+    return [starter("connect"), ...session, starter("upload"), starter("about"), starter("ontology")].slice(0, max);
   }
   // 基准问题：各本体轮流取（同一个问题只出现一次），先给每个本体一次机会
   const queue: HomeSuggestion[] = [];

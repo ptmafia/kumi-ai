@@ -162,12 +162,13 @@ export function encodeDetail(kind: AssetKind, data: any): Record<string, unknown
         publishedAt: typeof data?.publishedAt === "number" ? data.publishedAt : null,
       };
     case "ui_config":
-      // data：{ scope: "team", config } 或 { scope: "personal", userId, patch }，另带这一版的改动说明 note（shared/ui-config.ts UiChangeNote，版本列表用）；workspaceId 由 repo 补上
+      // data：{ scope: "team", config, known? } 或 { scope: "personal", userId, patch }，另带这一版的改动说明 note（shared/ui-config.ts UiChangeNote，版本列表用）；workspaceId 由 repo 补上
       return {
         workspaceId: str(data?.workspaceId),
         scope: data?.scope === "team" ? "team" : "personal",
         userId: data?.scope === "team" ? "" : str(data?.userId),
-        content: json({ ...(data?.scope === "team" ? { config: data?.config ?? null } : { patch: data?.patch ?? { ops: [] } }), note: data?.note ?? null }),
+        // known（团队默认）：存下时产品有哪些「今天」板块，之后新加的板块读的时候补进来（server/ui-config/service.ts）
+        content: json({ ...(data?.scope === "team" ? { config: data?.config ?? null, ...(Array.isArray(data?.known) ? { known: data.known } : {}) } : { patch: data?.patch ?? { ops: [] } }), note: data?.note ?? null }),
       };
     case "template":
       return { prompt: str(data?.prompt).slice(0, 8000), sourceSha: str(data?.sourceSha), sourceAppId: str(data?.sourceAppId), sourceVersion: num(data?.sourceVersion), iconData: str(data?.iconData).slice(0, 60_000) };
@@ -253,7 +254,7 @@ export function decodeDetail(kind: AssetKind, row: any, asset: { description: st
     case "ui_config": {
       const c = parse(row?.content, {});
       const team = row?.scope === "team";
-      return { scope: team ? "team" : "personal", ...(team ? { config: c.config ?? null } : { userId: str(row?.userId), patch: c.patch ?? { ops: [] } }), note: c.note ?? null };
+      return { scope: team ? "team" : "personal", ...(team ? { config: c.config ?? null, ...(Array.isArray(c.known) ? { known: c.known } : {}) } : { userId: str(row?.userId), patch: c.patch ?? { ops: [] } }), note: c.note ?? null };
     }
     case "template":
       return { prompt: str(row?.prompt), sourceSha: str(row?.sourceSha), sourceAppId: str(row?.sourceAppId), sourceVersion: num(row?.sourceVersion), iconData: str(row?.iconData), description: asset.description };

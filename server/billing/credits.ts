@@ -87,7 +87,7 @@ export const overdraftFor = (monthlyMilli: number, unlimited: boolean): number =
 
 // ---------------------------------------------------------------- 余额行（事务内）
 
-type Notified = Partial<Record<"credits_80" | "credits_100" | "credits_out", true>>;
+type Notified = Partial<Record<"credits_80" | "credits_100" | "credits_out" | "credits_forecast", true>>;
 const parseNotified = (s: string | null | undefined): Notified => {
   try {
     const v = JSON.parse(s || "{}");
@@ -352,6 +352,20 @@ async function sendThresholdNotice(workspaceId: string, event: BillingNotificati
   }
 }
 
+/**
+ * 预计用完的提前提醒（billingTick 的 credits_forecast；B 定价透明）：本周期还没发过、也还没用完（credits_100）时，
+ * 条件更新记下 credits_forecast，成功（多实例下只有一个）返回 true，由调用方发提醒。周期结转与买积分 / 升级时清掉
+ */
+export async function claimForecastNotice(workspaceId: string, at: number = billingNow()): Promise<boolean> {
+  return transaction(async () => {
+    const b = await readLocked(workspaceId);
+    if (!b) return false;
+    const n = parseNotified(b.notified);
+    if (n.credits_forecast || n.credits_100 || at >= b.periodEnd) return false;
+    return casUpdate(b, { notified: JSON.stringify({ ...n, credits_forecast: true }) }, at);
+  });
+}
+
 // ---------------------------------------------------------------- 开始前检查
 
 const CREDITS_EXHAUSTED = msg("本月积分已用完，新的问题暂时不能发送：购买积分或升级套餐后继续");
@@ -462,6 +476,8 @@ export const isCreditsExhausted = (e: unknown): boolean => e instanceof ApiError
 /** 余额变多以后，已经不成立的提醒标记清掉（买了积分之后再用完还会再提醒） */
 function relaxNotified(n: Notified, available: number, used: number, overdraft: number): Notified {
   const next = { ...n };
+  // 预计用完的提前提醒（B 定价透明）：余额变了就重新判断，之后仍会在周期结束前用完时再提醒一次
+  delete next.credits_forecast;
   if (available > -overdraft) delete next.credits_out;
   if (available > 0) delete next.credits_100;
   if (!reached80(used, available)) delete next.credits_80;

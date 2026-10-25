@@ -264,3 +264,24 @@ test("合并：团队默认更新后个人改动保留；引用失效提示一�
   assert.deepEqual(sidebarIds(reset.body), ["nav:assets"]);
   assert.equal(reset.body.personal.customized, false);
 });
+
+// P 流 × H 流：产品后来新加的「今天」板块（广告落地页）补进已经存下的团队默认；存下时已经有、所有者去掉的不补回
+test("新板块补进旧的团队默认：旧配置（没记 known）读出来带上「广告落地页」；新存的去掉了就不补", async () => {
+  const { repo } = await import("../server/db/data-source.ts");
+  const { Memberships } = await import("../server/db/entities.ts");
+  const { saveUi, effectiveUiConfig } = await import("../server/ui-config/service.ts");
+  const { updateAsset } = await import("../server/assets/repo");
+  const ownerId = (await repo(Memberships).findOneByOrFail({ workspaceId: app.workspace, role: "owner" })).userId;
+  const owner = { workspaceId: app.workspace, userId: ownerId, role: "owner" as const };
+  const noSite = { sidebar: { promoted: [] }, today: { sections: ["pending", "connection", "anomaly"] } };
+  await saveUi(owner, "team", noSite);
+  // 新存的：存下时已经有 site，所有者没放 → 不补
+  assert.deepEqual((await effectiveUiConfig(owner)).today.sections.includes("site"), false);
+  // 模拟「广告落地页」之前存下的旧团队默认：去掉 known
+  const { teamUiInfo } = await import("../server/ui-config/service.ts");
+  const team = await teamUiInfo(owner);
+  assert.ok(team, "找到团队默认");
+  const data = { scope: "team", config: team!.config, note: null };
+  await updateAsset({ ...owner, system: true, trusted: true } as never, team!.assetId, { data });
+  assert.deepEqual((await effectiveUiConfig(owner)).today.sections, ["pending", "connection", "site", "anomaly"]);
+});

@@ -13,7 +13,7 @@ import { msg, type Locale } from "../../shared/i18n/index.ts";
 import type { McpSettings } from "../oauth-server/grants.ts";
 import { errorResult, type ToolResult } from "./format.ts";
 import { takeData, takeRequest } from "./rate.ts";
-import { isVerifiedHost, supportsUi, UI_EXTENSION } from "./hosts.ts";
+import { isChatGptHost, isVerifiedHost, supportsUi, UI_EXTENSION } from "./hosts.ts";
 import { openState, stateMatches } from "./state.ts";
 import { READ_TOOLS } from "./tools/read.ts";
 import { WRITE_TOOLS } from "./tools/write.ts";
@@ -84,7 +84,9 @@ export function visibleTools(info: McpRequestInfo, client: ClientView): McpTool[
 /** 对外的工具定义 */
 function toolDef(t: McpTool, client: ClientView) {
   const ui = !t.appOnly && t.scope === "kumi:write" && client.ui ? { ui: { resourceUri: CONFIRM_RESOURCE } } : {};
-  const meta = { ...(t._meta ?? {}), ...ui };
+  // 每个工具要哪个 scope（ChatGPT 按它发起授权；_meta 里是给只读 _meta 的客户端的镜像）
+  const securitySchemes = [{ type: "oauth2", scopes: [t.scope] }];
+  const meta = { ...(t._meta ?? {}), ...ui, securitySchemes };
   return {
     name: t.name,
     title: t.title,
@@ -92,7 +94,8 @@ function toolDef(t: McpTool, client: ClientView) {
     inputSchema: t.inputSchema,
     ...(t.outputSchema ? { outputSchema: t.outputSchema } : {}),
     annotations: { title: t.title, ...t.annotations },
-    ...(Object.keys(meta).length ? { _meta: meta } : {}),
+    securitySchemes,
+    _meta: meta,
   };
 }
 
@@ -175,7 +178,9 @@ export function buildServer(era: "modern" | "legacy"): Server {
     const uri = String(req.params.uri ?? "");
     let r: Awaited<ReturnType<typeof readResource>>;
     try {
-      r = await readResource(info.ctx, uri, info.lang, confirmAppHtml);
+      // 确认卡的专属 origin 只给 ChatGPT（它提交带界面的插件时必填）；Claude 要求的是另一种固定格式，填错会坏，不给
+      const client = clientOf(server, sctx, era);
+      r = await readResource(info.ctx, uri, info.lang, confirmAppHtml, { uiDomain: isChatGptHost(client.name) ? new URL(info.base).origin : undefined, widgetDomain: new URL(info.base).origin });
     } catch (e) {
       throw new ProtocolError(ProtocolErrorCode.InvalidParams, e instanceof ApiError ? e.localized(info.lang) : `Cannot read ${uri.slice(0, 200)}`);
     }

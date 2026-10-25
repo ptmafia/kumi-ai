@@ -9,7 +9,7 @@ import { CreditsBar } from "../src/features/conversation/CreditsBar.tsx";
 test("所有者：一句话 + 「购买积分」「升级」两个按钮", () => {
   const html = renderToStaticMarkup(h(CreditsBar, { owner: true }));
   assert.match(html, /data-credits-bar/);
-  assert.match(html, /本月积分已用完，新的问题暂时不能发送/);
+  assert.match(html, /本周期积分已用完，Kumi 模型暂停接新问题/);
   assert.match(html, /data-credits-buy[^>]*>购买积分</);
   assert.match(html, /data-credits-upgrade[^>]*>升级</);
   assert.doesNotMatch(html, /已通知所有者/);
@@ -17,7 +17,7 @@ test("所有者：一句话 + 「购买积分」「升级」两个按钮", () =>
 
 test("其他角色：一句话 +「已通知所有者」，没有按钮", () => {
   const html = renderToStaticMarkup(h(CreditsBar, { owner: false }));
-  assert.match(html, /本月积分已用完，新的问题暂时不能发送/);
+  assert.match(html, /本周期积分已用完，Kumi 模型暂停接新问题/);
   assert.match(html, /已通知所有者/);
   assert.doesNotMatch(html, /<button/);
 });

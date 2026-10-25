@@ -789,10 +789,13 @@ Kumi 在本体搭建模式里的工具（不是 HTTP 接口；`server/ontology/b
 | GET | /.well-known/oauth-authorization-server（同内容：/.well-known/openid-configuration，及各自的 `/mcp` 后缀形式） | RFC 8414：`issuer = KUMI_PUBLIC_URL`、只收 `S256`、只收公开客户端（`none`）、`client_id_metadata_document_supported: true`、`authorization_response_iss_parameter_supported: true` |
 | POST | /oauth/register | RFC 7591 动态注册（Cursor / VS Code 仍要）：必须带 `application_type`（web / native），只发公开客户端；`web` 回调只收 https（回环 http 例外），`native` 另收自定义 scheme；拒 `javascript:` / `data:` / `file:`；每 IP 每小时 20 次（429） |
 | GET | /oauth/authorize | `response_type=code`、`client_id`（DCR 的 `kc_…`，或 CIMD 文档的 https 地址）、`redirect_uri`（与登记的一条精确匹配，回环地址忽略端口）、`code_challenge` + `code_challenge_method=S256`（必填）、`state`、`scope`、`resource`（给了就必须是 `/mcp`）。client 或回调不合法：本页报错、不跳转；其余错误跳回客户端（`error`、`state`、`iss`）。合法时存同意请求（10 分钟、一次性、绑定浏览器 Cookie `kumi_oauth` / 生产 `__Host-kumi_oauth`），302 到同意页 `/oauth/consent?req=…` |
-| GET | /api/oauth/requests/:id | 同意页数据（登录 Cookie + 同一浏览器）：客户端名、类型（dcr / cimd）、是否已验证、提供方域名、回调域名、请求的权限、可选工作空间（含是否允许外部连接）；过期 / 用过 / 换了浏览器 410 `oauth_request_expired` |
+| GET | /api/oauth/requests/:id | 同意页数据（登录 Cookie + 同一浏览器）：客户端名、类型（dcr / cimd）、是否已验证、提供方域名、回调域名、请求的权限、可选工作空间（含是否允许外部连接）、`legal?: { privacy?, terms? }`（`KUMI_PRIVACY_URL` / `KUMI_TERMS_URL`，只认 https）；过期 / 用过 / 换了浏览器 410 `oauth_request_expired` |
 | POST | /api/oauth/requests/:id/decision | `{ approve, workspaceId?, scopes? }` → `{ redirect }`（允许：`code`、`state`、`iss`；取消：`error=access_denied`）。查看者只能授 `kumi:read`；工作空间关了外部连接 403 `mcp_disabled` |
 | POST | /oauth/token | `authorization_code`（核 PKCE、redirect_uri、client、resource；授权码 60 秒一次性，重放 → 撤销整个授权并审计 `oauth.code.reuse`）、`refresh_token`（每次轮换；旧刷新令牌再被用 → 撤销整个授权，审计 `oauth.refresh.reuse`）。返回 `access_token`（`kat_…`，1 小时）、`refresh_token`（`krt_…`，30 天，不超过授权的 180 天）、`token_type: Bearer`、`expires_in`、`scope`；每 IP 每分钟 60 次 |
 | POST | /oauth/revoke | RFC 7009：访问令牌只撤它，刷新令牌连带整个授权；认不得的令牌也回 200 |
+| GET | /.well-known/openai-apps-challenge | ChatGPT 目录的域名验证：纯文本返回 `KUMI_OPENAI_APPS_CHALLENGE`，没配 404 |
+
+授权服务元数据的 `scopes_supported` 是三项权限加 `offline_access`（Kumi 总是发刷新令牌）。CIMD 只收公开客户端：文档的 `token_endpoint_auth_method` 是 `none`，或 `token_endpoint_auth_methods_supported` 里有 `none`（ChatGPT 的文档默认 `private_key_jwt`、也支持 `none`），一律按 PKCE，`client_assertion` 不验也不用。
 
 权限（scope）：`kumi:read`（只读：查本体、算指标、看背景、技能、资源、prompts；总是包含）、`kumi:run`（`ask_kumi` 等运行工具）、`kumi:write`（写工具，每次都要你确认）。有效角色 = min(成员当前角色, scope 上限)，再经资产 ACL；成员被移出 → 令牌失效，被降为查看者 → 只剩只读。令牌只认 `Authorization: Bearer` 请求头，库里只存哈希；**MCP 令牌调 `/api/*` 一律 403**（`mcp_token_rejected`）。
 
@@ -808,8 +811,8 @@ Kumi 在本体搭建模式里的工具（不是 HTTP 接口；`server/ontology/b
 **MCP 端点：`POST /mcp`**
 
 - 协议：`2026-07-28`（无状态，`server/discover`，多轮往返 `input_required`，列表带 `ttlMs` / `cacheScope`）与握手式旧版 `2025-11-25` / `2025-06-18`（`initialize` + `Mcp-Session-Id`，会话存在本进程、30 分钟无活动过期，会话号绑定授权）。2026-07-28 的 GET 回 405；`MCP-Protocol-Version` 与 `_meta` 不一致回 400；`Origin` 不是 Kumi / 回环 / 已知客户端 / `KUMI_MCP_ALLOWED_ORIGINS` 时 403；请求体上限 1 MB。
-- 没令牌：401 + `WWW-Authenticate: Bearer resource_metadata="…/.well-known/oauth-protected-resource/mcp", scope="kumi:read"`；scope 不够的 `tools/call`：403 `error="insufficient_scope"`，`scope` 写全（已授权 ∪ 需要的），客户端据此重新授权。
-- 工具（`server/mcp-server/tools/`，`tools/list` 只列令牌允许的）：
+- 没令牌 / 令牌无效：401 + `WWW-Authenticate: Bearer resource_metadata="…/.well-known/oauth-protected-resource/mcp", scope="kumi:read kumi:run kumi:write"`（要全部权限，同意页按角色收紧、用户可去掉）；scope 不够的 `tools/call`：403 `error="insufficient_scope"`，`scope` 写全（已授权 ∪ 需要的），客户端据此重新授权。
+- 工具（`server/mcp-server/tools/`，`tools/list` 只列令牌允许的）：每个工具四个注解（`readOnlyHint` / `destructiveHint` / `openWorldHint` / `idempotentHint`）都显式给出，有结构化结果的带 `outputSchema`，并带 `securitySchemes: [{ "type": "oauth2", "scopes": ["<它要的 scope>"] }]`（`_meta.securitySchemes` 同值）。确认卡资源只对 ChatGPT 带 `_meta.ui.domain`（`KUMI_PUBLIC_URL` 的 origin）。
 
 | scope | 工具 |
 |---|---|

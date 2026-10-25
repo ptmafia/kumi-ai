@@ -121,7 +121,7 @@ test("form elicitation（两种协议版本）：中风险弹表单 → 允许 �
       const r: any = await c.callTool({ name: "kumi_create_automation", arguments: autoArgs() });
       await c.close();
       assert.equal(seen?.mode ?? "form", "form", mode);
-      assert.match(String(seen.message), /^Kumi：新建自动化/);
+      assert.match(String(seen.message), /^Kumi 要确认一个改动：新建自动化.*24 小时内不处理会作废。$/);
       assert.deepEqual(Object.keys(seen.requestedSchema.properties).sort(), ["decision", "reason"]);
       for (const p of Object.values(seen.requestedSchema.properties) as { type: string }[]) assert.ok(["string", "number", "boolean"].includes(p.type), "表单只有基本类型");
       assert.ok(!JSON.stringify(seen.requestedSchema).match(/password|token|secret|api.?key/i), "不索要凭据");

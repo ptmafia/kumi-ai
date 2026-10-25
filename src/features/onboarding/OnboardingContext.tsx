@@ -9,7 +9,7 @@ import { api, post } from "@/api";
 import { t } from "@/lib/i18n";
 import { markIntegrationWaiting, openIntegration } from "@/features/conversation/IntegrationCard";
 import type { OnboardingAct, OnboardingActResult, OnboardingState, OnboardingView } from "../../../shared/onboarding";
-import { ROLE_TEMPLATES } from "../../../shared/hatch";
+import { planOf } from "../../../shared/hatch";
 import { sidebarId } from "../../../shared/ui-config";
 import { uiChangedLocally } from "@/features/ui-config/live";
 
@@ -22,7 +22,12 @@ export type OnboardingApi = {
   /** 刚点过：新出来的那一条把焦点放到第一个按钮上 */
   focusNext: boolean;
   consumeFocus: () => void;
-  act: (body: OnboardingAct, key: string) => Promise<void>;
+  /** 返回这次有没有成功（失败时已经提示过） */
+  act: (body: OnboardingAct, key: string) => Promise<boolean>;
+  /** 角色这一步在输入框里说的那句话（正在交给孵化时显示成气泡）；没有 null */
+  describing: string | null;
+  /** 把一句话交给孵化（h 流第三节）：先从输入框拿走，失败时放回 */
+  describe: (text: string) => Promise<boolean>;
   resume: () => Promise<void>;
   /** 能不能发消息（查看者、已归档、运行中不能） */
   canSend: boolean;
@@ -56,6 +61,7 @@ export function useOnboardingSession(o: {
   const [view, setView] = useState<OnboardingView | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [focusNext, setFocusNext] = useState(false);
+  const [describing, setDescribing] = useState<string | null>(null);
   const latest = useRef(o);
   latest.current = o;
   useEffect(() => {
@@ -114,7 +120,7 @@ export function useOnboardingSession(o: {
 
   const act = useCallback(
     async (body: OnboardingAct, key: string) => {
-      if (busy) return;
+      if (busy) return false;
       setBusy(key);
       try {
         const r = await post<OnboardingActResult>("/onboarding/act", body);
@@ -124,7 +130,7 @@ export function useOnboardingSession(o: {
         // 改一改：焦点去输入框，不去下一条的按钮
         setFocusNext(!r.draft);
         // 孵化确认了 / 成员改了自己的界面：真实侧栏与首页当场换上，新提上来的入口短暂高亮
-        if (body.step === "hatch" && r.state.hatch?.confirmedAt) uiChangedLocally(r.state.role ? ROLE_TEMPLATES[r.state.role].sidebar.promoted.map(sidebarId) : []);
+        if (body.step === "hatch" && r.state.hatch?.confirmedAt) uiChangedLocally(planOf(r.state).config.sidebar.promoted.map(sidebarId));
         else if (body.step === "tune" && body.choice === "accept") uiChangedLocally();
         if (r.draft) {
           // 改一改：把一句话放进输入框，光标放到末尾，让人接着说怎么改
@@ -148,13 +154,29 @@ export function useOnboardingSession(o: {
           latest.current.reload();
           latest.current.refreshApp();
         }
+        return true;
       } catch (e) {
         toast.error(t("没能继续：{message}", { message: (e as Error).message }));
+        return false;
       } finally {
         setBusy(null);
       }
     },
     [busy],
+  );
+  const describe = useCallback(
+    async (text: string) => {
+      if (busy) return false;
+      setDescribing(text);
+      latest.current.setDraft("");
+      const ok = await act({ step: "role", choice: "describe", text }, "describe");
+      setDescribing(null);
+      // 失败时放回输入框；等的这段时间里又打了别的就不覆盖
+      const cur = typeof document !== "undefined" ? (document.querySelector<HTMLTextAreaElement>("[data-composer-root] textarea")?.value ?? "") : "";
+      if (!ok && !cur.trim()) latest.current.setDraft(text);
+      return ok;
+    },
+    [act, busy],
   );
   const resume = useCallback(async () => {
     try {
@@ -170,8 +192,8 @@ export function useOnboardingSession(o: {
   const state = mine ? view!.state : null;
   const activeId = o.activeIdOf(state);
   const value = useMemo<OnboardingApi | null>(
-    () => (state ? { state, activeId, busy, focusNext, consumeFocus: () => setFocusNext(false), act, resume, canSend: o.canSend && !o.running } : null),
-    [state, activeId, busy, focusNext, act, resume, o.canSend, o.running],
+    () => (state ? { state, activeId, busy, focusNext, consumeFocus: () => setFocusNext(false), act, resume, canSend: o.canSend && !o.running, describing, describe } : null),
+    [state, activeId, busy, focusNext, act, resume, o.canSend, o.running, describing, describe],
   );
   return { api: value, state };
 }

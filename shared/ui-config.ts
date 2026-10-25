@@ -19,8 +19,15 @@ export const UI_PROMOTED_MAX = 6;
 const APP_REF = /^(res|store):[A-Za-z0-9_-]{1,100}$/;
 
 export type UiSidebarItem = { kind: "nav"; key: UiNavKey } | { kind: "app"; ref: string };
-export type UiConfig = { sidebar: { promoted: UiSidebarItem[] }; today: { sections: TodayKind[] } };
-export type UiArea = "sidebar" | "today";
+/**
+ * home（可选，h 流 2.5）：首页「今天」下面放的看板（应用标识 `app:<ref>`，有序，最多 UI_HOME_PINS_MAX 个）。
+ * 没有这个键 = 首页不放看板（以前的配置照常合法）。会话里的「修改界面」工具不改这一区（模型可见内容不变），只在 ⋯ 菜单与资产页改。
+ */
+export type UiConfig = { sidebar: { promoted: UiSidebarItem[] }; today: { sections: TodayKind[] }; home?: { pins: string[] } };
+export type UiArea = "sidebar" | "today" | "home";
+/** 首页最多放几个看板 */
+export const UI_HOME_PINS_MAX = 2;
+export const HOME_PINS_FULL_MESSAGE = "首页最多放 2 个看板，先拿掉一个";
 
 /** 产品默认：侧栏方案 D（什么都不提到侧栏）、首页「今天」全部板块（按重要性排，与没有配置时一样） */
 export const productDefaultUiConfig = (): UiConfig => ({ sidebar: { promoted: [] }, today: { sections: [...TODAY_KINDS] } });
@@ -50,11 +57,17 @@ export function sidebarItemOf(id: string): UiSidebarItem | null {
 }
 export const isTodaySection = (x: string): x is TodayKind => (TODAY_KINDS as readonly string[]).includes(x);
 /** 这个标识在这一区是不是可改的项 */
-export const validItemId = (area: UiArea, id: string): boolean => (area === "sidebar" ? sidebarItemOf(id) !== null : isTodaySection(id));
+export const validItemId = (area: UiArea, id: string): boolean => (area === "sidebar" ? sidebarItemOf(id) !== null : area === "home" ? sidebarItemOf(id)?.kind === "app" : isTodaySection(id));
 
-const listOf = (c: UiConfig, area: UiArea): string[] => (area === "sidebar" ? c.sidebar.promoted.map(sidebarId) : [...c.today.sections]);
-const withList = (c: UiConfig, area: UiArea, ids: string[]): UiConfig =>
-  area === "sidebar" ? { ...c, sidebar: { promoted: ids.map((i) => sidebarItemOf(i)!).filter(Boolean) } } : { ...c, today: { sections: ids.filter(isTodaySection) } };
+const listOf = (c: UiConfig, area: UiArea): string[] => (area === "sidebar" ? c.sidebar.promoted.map(sidebarId) : area === "home" ? [...(c.home?.pins ?? [])] : [...c.today.sections]);
+const withList = (c: UiConfig, area: UiArea, ids: string[]): UiConfig => {
+  if (area === "sidebar") return { ...c, sidebar: { promoted: ids.map((i) => sidebarItemOf(i)!).filter(Boolean) } };
+  if (area === "today") return { ...c, today: { sections: ids.filter(isTodaySection) } };
+  const pins = ids.filter((i) => validItemId("home", i));
+  if (pins.length) return { ...c, home: { pins } };
+  const { home: _drop, ...rest } = c;
+  return rest;
+};
 
 // ---------------------------------------------------------------- 白名单 schema
 
@@ -74,14 +87,18 @@ export const uiConfigSchema = z
           .refine((xs) => REQUIRED_TODAY_SECTIONS.every((k) => xs.includes(k)), REQUIRED_SECTION_MESSAGE),
       })
       .strict(),
+    home: z
+      .object({ pins: z.array(z.string().regex(/^app:/).refine((x) => sidebarItemOf(x)?.kind === "app", "首页只能放应用")).max(UI_HOME_PINS_MAX, HOME_PINS_FULL_MESSAGE).refine(unique(String), "首页同一个看板只能放一次") })
+      .strict()
+      .optional(),
   })
   .strict();
 
 const opItem = z.string().min(1).max(120);
 export const uiPatchOpSchema = z.discriminatedUnion("op", [
-  z.object({ op: z.literal("add"), area: z.enum(["sidebar", "today"]), item: opItem, after: opItem.nullable() }).strict(),
-  z.object({ op: z.literal("move"), area: z.enum(["sidebar", "today"]), item: opItem, after: opItem.nullable() }).strict(),
-  z.object({ op: z.literal("remove"), area: z.enum(["sidebar", "today"]), item: opItem }).strict(),
+  z.object({ op: z.literal("add"), area: z.enum(["sidebar", "today", "home"]), item: opItem, after: opItem.nullable() }).strict(),
+  z.object({ op: z.literal("move"), area: z.enum(["sidebar", "today", "home"]), item: opItem, after: opItem.nullable() }).strict(),
+  z.object({ op: z.literal("remove"), area: z.enum(["sidebar", "today", "home"]), item: opItem }).strict(),
 ]);
 export type UiPatchOp = z.infer<typeof uiPatchOpSchema>;
 export const uiPatchSchema = z.object({ ops: z.array(uiPatchOpSchema).max(40) }).strict();
@@ -142,6 +159,11 @@ export function applyUiPatch(base: UiConfig, patch: UiPatch): { config: UiConfig
     for (const item of promoted.slice(UI_PROMOTED_MAX)) ignored.push({ op: "add", area: "sidebar", item, after: null });
     out = withList(out, "sidebar", promoted.slice(0, UI_PROMOTED_MAX));
   }
+  const pins = listOf(out, "home");
+  if (pins.length > UI_HOME_PINS_MAX) {
+    for (const item of pins.slice(UI_HOME_PINS_MAX)) ignored.push({ op: "add", area: "home", item, after: null });
+    out = withList(out, "home", pins.slice(0, UI_HOME_PINS_MAX));
+  }
   return { config: out, ignored };
 }
 
@@ -164,7 +186,7 @@ function lcs(a: string[], b: string[]): Set<string> {
  */
 export function diffUiPatch(base: UiConfig, target: UiConfig): UiPatch {
   const ops: UiPatchOp[] = [];
-  for (const area of ["sidebar", "today"] as const) {
+  for (const area of UI_AREAS) {
     const from = listOf(base, area);
     const to = listOf(target, area);
     for (const item of from) if (!to.includes(item)) ops.push({ op: "remove", area, item });
@@ -180,6 +202,10 @@ export function diffUiPatch(base: UiConfig, target: UiConfig): UiPatch {
 
 // ---------------------------------------------------------------- 改动与对比
 
+/** 三区（运算顺序） */
+export const UI_AREAS: readonly UiArea[] = ["sidebar", "today", "home"];
+const AREA_NAME: Record<UiArea, string> = { sidebar: "侧栏", today: "首页「今天」", home: "首页的看板" };
+
 /** 工具 / 表单给的一处改动：position 是改完后在那一区里的第几个（从 1 起）；加的时候不给 = 放到最后 */
 export type UiChange = { op: "add" | "remove" | "move"; area: UiArea; item: string; position?: number };
 
@@ -187,21 +213,22 @@ export type UiChange = { op: "add" | "remove" | "move"; area: UiArea; item: stri
 export function applyUiChanges(current: UiConfig, changes: UiChange[]): UiConfig {
   let out = current;
   for (const c of changes) {
-    if (!validItemId(c.area, c.item)) throw new UiConfigError(`「${c.item}」不是${c.area === "sidebar" ? "侧栏" : "首页「今天」"}里可以改的项。${LOCKED_MESSAGE}`);
+    if (!validItemId(c.area, c.item)) throw new UiConfigError(`「${c.item}」不是${AREA_NAME[c.area]}里可以改的项。${c.area === "home" ? "首页只能放应用。" : LOCKED_MESSAGE}`);
     const list = listOf(out, c.area);
     const has = list.includes(c.item);
     if (c.op === "remove") {
       if (c.area === "today" && isRequiredSection(c.item)) throw new UiConfigError(REQUIRED_SECTION_MESSAGE);
-      if (!has) throw new UiConfigError(`「${c.item}」现在不在${c.area === "sidebar" ? "侧栏" : "首页「今天」"}里`);
+      if (!has) throw new UiConfigError(`「${c.item}」现在不在${AREA_NAME[c.area]}里`);
       out = withList(out, c.area, list.filter((x) => x !== c.item));
       continue;
     }
-    if (c.op === "move" && !has) throw new UiConfigError(`「${c.item}」现在不在${c.area === "sidebar" ? "侧栏" : "首页「今天」"}里，要先加上`);
+    if (c.op === "move" && !has) throw new UiConfigError(`「${c.item}」现在不在${AREA_NAME[c.area]}里，要先加上`);
     const rest = list.filter((x) => x !== c.item);
     const at = c.position === undefined ? rest.length : Math.min(Math.max(1, Math.trunc(c.position)), rest.length + 1) - 1;
     out = withList(out, c.area, [...rest.slice(0, at), c.item, ...rest.slice(at)]);
   }
   if (out.sidebar.promoted.length > UI_PROMOTED_MAX) throw new UiConfigError(`侧栏最多放 ${UI_PROMOTED_MAX} 个入口或应用`);
+  if (listOf(out, "home").length > UI_HOME_PINS_MAX) throw new UiConfigError(HOME_PINS_FULL_MESSAGE);
   return parseUiConfig(out);
 }
 
@@ -225,12 +252,32 @@ export function diffArea(before: string[], after: string[]): UiAreaDiff {
 export const diffUiConfig = (before: UiConfig, after: UiConfig): Record<UiArea, UiAreaDiff> => ({
   sidebar: diffArea(listOf(before, "sidebar"), listOf(after, "sidebar")),
   today: diffArea(listOf(before, "today"), listOf(after, "today")),
+  home: diffArea(listOf(before, "home"), listOf(after, "home")),
 });
 
-export const sameUiConfig = (a: UiConfig, b: UiConfig) => JSON.stringify(listOf(a, "sidebar")) === JSON.stringify(listOf(b, "sidebar")) && JSON.stringify(a.today.sections) === JSON.stringify(b.today.sections);
+export const sameUiConfig = (a: UiConfig, b: UiConfig) => UI_AREAS.every((area) => JSON.stringify(listOf(a, area)) === JSON.stringify(listOf(b, area)));
 
 /** 首页「今天」是不是按产品默认（全部板块、按重要性排）：是的话首页照旧按重要性排，不按板块顺序 */
 export const todayIsDefault = (c: UiConfig) => JSON.stringify(c.today.sections) === JSON.stringify(TODAY_KINDS);
+
+/** 「广告落地页」（site）加进来之前就有的板块：之前存下的配置没记 known 时按它算 */
+export const LEGACY_TODAY_SECTIONS: readonly TodayKind[] = ["connection", "stock", "rule", "pending", "goal", "anomaly"];
+
+/**
+ * 产品后来新加的「今天」板块补进已经存下的配置（团队默认）：只补存下时还不存在的（known 里没有的），
+ * 用户当时就有、自己去掉的不补回。补在产品默认里它前面最近的、配置里还在的那一项后面；前面都不在就放最前。纯函数
+ */
+export function withNewTodaySections(c: UiConfig, known: readonly string[] | undefined): UiConfig {
+  const k = known ?? LEGACY_TODAY_SECTIONS;
+  const fresh = TODAY_KINDS.filter((x) => !k.includes(x) && !c.today.sections.includes(x));
+  if (!fresh.length) return c;
+  const sections = [...c.today.sections];
+  for (const x of fresh) {
+    const before = TODAY_KINDS.slice(0, TODAY_KINDS.indexOf(x)).reverse().find((y) => sections.includes(y));
+    sections.splice(before ? sections.indexOf(before) + 1 : 0, 0, x);
+  }
+  return { ...c, today: { ...c.today, sections } };
+}
 
 /** 首页「今天」按板块顺序排（稳定排序：同一板块里保持重要性顺序）；产品默认时照旧按重要性 */
 export function todayBySections<T extends { kind: TodayKind }>(items: T[], c: UiConfig): T[] {
@@ -270,7 +317,7 @@ export type UiChangeNote = {
 export function noteOf(before: UiConfig, after: UiConfig, action: UiNoteAction, extra: Omit<UiChangeNote, "action" | "changes"> = {}): UiChangeNote {
   const d = diffUiConfig(before, after);
   const changes: UiChangeNote["changes"] = [];
-  for (const area of ["sidebar", "today"] as const) {
+  for (const area of UI_AREAS) {
     for (const r of d[area].after) if (r.mark !== "same") changes.push({ area, id: r.id, mark: r.mark });
     for (const r of d[area].before) if (r.mark === "removed") changes.push({ area, id: r.id, mark: "removed" });
   }
@@ -280,10 +327,15 @@ export function noteOf(before: UiConfig, after: UiConfig, action: UiNoteAction, 
 /** 侧栏要画的项（服务端已经把应用解析成名字与图标；打不开的应用不在里面） */
 export type UiSidebarEntry = { id: string; kind: "nav"; key: UiNavKey } | { id: string; kind: "app"; ref: string; name: string; iconUrl?: string };
 
+/** 首页放上来的看板（服务端已经解析成名字与图标；打不开的应用不在里面） */
+export type UiHomePin = { id: string; ref: string; name: string; iconUrl?: string };
+
 /** bootstrap 的 ui：生效的界面与它从哪来 */
 export type UiState = {
   effective: UiConfig;
   sidebar: UiSidebarEntry[];
+  /** 首页「今天」下面放的看板（h 流 2.5） */
+  home: UiHomePin[];
   /** 团队默认：assetId 没有 = 产品默认；version 是当前版本号（产品默认为 0） */
   team: { assetId: string | null; version: number };
   /** 我的界面：assetId 没有 = 还没改过；customized = 补丁里有改动 */
@@ -343,5 +395,5 @@ export type UiAssetView = {
   updatedByName: string;
 };
 
-export const uiStamp = (c: UiConfig) => `${listOf(c, "sidebar").join(",")}|${c.today.sections.join(",")}`;
+export const uiStamp = (c: UiConfig) => `${listOf(c, "sidebar").join(",")}|${c.today.sections.join(",")}|${listOf(c, "home").join(",")}`;
 export const areaIds = listOf;

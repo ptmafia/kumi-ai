@@ -1,6 +1,6 @@
 // 客户端身份（设计 §4.3）：CIMD（client_id 是 https 地址，抓文档）、DCR（POST /oauth/register，RFC 7591）、已知客户端、回调地址规则。
 // - CIMD：经 safeFetch 抓（禁内网、限时、不跟随重定向），限 64 KB；client_id 必须与地址完全一致、要有 client_name 与 redirect_uris；
-//   只收公开客户端（token_endpoint_auth_method 缺省或 none）；按缓存头缓存，5 分钟到 24 小时。
+//   只收公开客户端（token_endpoint_auth_method 缺省或 none，或 token_endpoint_auth_methods_supported 里有 none）；按缓存头缓存，5 分钟到 24 小时。
 // - DCR：按 IP 每小时 20 次；必须带 application_type；只发公开客户端（不发 client_secret）。
 // - 回调地址：https 任何类型都收；http 只收回环地址（127.0.0.1 / [::1] / localhost，比较时忽略端口，RFC 8252 §7.3）；
 //   自定义 scheme（cursor://、vscode://…）只给 native，拒 javascript / data / file 等。授权请求里的 redirect_uri 必须与登记的一条匹配。
@@ -230,8 +230,10 @@ async function fetchCimd(url: string): Promise<ClientInfo> {
   if (!name) throw new ClientError("invalid_client", "Client metadata document must include client_name");
   const uris = doc.redirect_uris;
   if (!Array.isArray(uris) || !uris.length || uris.length > 20 || !uris.every((x) => typeof x === "string")) throw new ClientError("invalid_client", "Client metadata document must include redirect_uris");
+  // 只收公开客户端（PKCE）。文档默认用别的认证方式、但声明也支持 none 的（ChatGPT：private_key_jwt + none）按公开客户端收
   const auth = doc.token_endpoint_auth_method ?? "none";
-  if (auth !== "none") throw new ClientError("invalid_client", 'Only public clients are supported (token_endpoint_auth_method "none")');
+  const alsoNone = Array.isArray(doc.token_endpoint_auth_methods_supported) && doc.token_endpoint_auth_methods_supported.includes("none");
+  if (auth !== "none" && !alsoNone) throw new ClientError("invalid_client", 'Only public clients are supported (token_endpoint_auth_method "none")');
   const type = doc.application_type === "web" || doc.application_type === "native" ? doc.application_type : inferType(uris as string[]);
   for (const u of uris as string[]) {
     const p = redirectProblem(u, type);

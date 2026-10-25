@@ -24,7 +24,7 @@ Kumi MCP 服务是 Kumi 对外的一套工具、资源和提示词：外部 AI �
 | 写工具 | `kumi_create_automation`、`kumi_update_automation`、`kumi_create_rule`、`kumi_update_rule`、`kumi_record_context`、`kumi_run_action`、`kumi_list_actions` | `kumi:write` | 提交「建定时报告」「建提醒」「记背景」「改预算 / 暂停」的确认请求；`kumi_list_actions` 只列能提交的动作 |
 | 只给界面 | `kumi_confirm_view`、`kumi_confirm_decide` | `kumi:read` | 只给 Kumi 的确认卡界面用，模型看不到、调不了 |
 
-客户端调 `tools/list` 时只看得到令牌权限内的工具：只读授权的客户端里没有 `ask_kumi` 和写工具。每个工具都有标题、说明、参数的 JSON Schema 和如实的注解（只读工具标 `readOnlyHint`，写工具标 `destructiveHint`）。完整的参数与返回见 [MCP 工具参考](/zh/dev/ref/mcp-tools/)。
+客户端调 `tools/list` 时只看得到令牌权限内的工具：只读授权的客户端里没有 `ask_kumi` 和写工具。每个工具都有标题、说明、参数的 JSON Schema，结构化结果有 `outputSchema`，并声明自己要哪个权限范围（`securitySchemes`）。注解四项都明确写出：`readOnlyHint`（只读）、`destructiveHint`（确认后会覆盖原设置或改到平台，例如改自动化、改预算；只新增的记背景、建规则不算）、`openWorldHint`（会碰到工作空间以外，例如改广告平台、把结果发到外部邮箱）、`idempotentHint`。客户端据此决定要不要先问你一句：只读工具一般不问，破坏性的每次都问——那是客户端自己的提示，Kumi 的确认照样要走。逐个工具的注解见 [MCP 工具参考](/zh/dev/ref/mcp-tools/)。完整的参数与返回见 [MCP 工具参考](/zh/dev/ref/mcp-tools/)。
 
 ### 数字为什么以 `kumi_compute_metric` 算好的为准
 

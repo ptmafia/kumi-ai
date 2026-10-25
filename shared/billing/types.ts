@@ -150,6 +150,8 @@ export type SubscriptionView = {
   overQuota: { key: keyof Entitlements; used: number; limit: number }[];
   price: PriceSnapshot | null;
   entitlements: Entitlements;
+  /** 套餐目录（这个版本）里包含的编辑者席位，不含平台管理员的权益覆盖：续费按它算额外席位（channels/stripe.ts、offline.ts），界面的「下次付款」合计同一口径 */
+  planSeatsIncluded?: number | null;
 };
 /**
  * 「用量」表的一行（server/billing/usage.ts）。tokens 口径同 runs / usage_events：inputTokens 不含缓存命中与缓存写入，
@@ -157,3 +159,22 @@ export type SubscriptionView = {
  */
 export type UsageRow = { key: string; label: string; credits: number; inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; minutes: number; calls: number; byok: boolean };
 export type UsageReport = { range: { from: number; to: number }; by: "source" | "member" | "agent" | "model"; total: number; rows: UsageRow[]; runOutAt: number | null };
+/** 积分预计在周期结束前用完、且离用完不超过这么多天时提前提醒（B 定价透明：billingTick 的 credits_forecast） */
+export const FORECAST_NOTICE_DAYS = 7;
+/** 速度窗口不到这么多天时，预测写「数据还少，仅供参考」 */
+export const FORECAST_MIN_RELIABLE_DAYS = 3;
+/**
+ * 本周期积分预测（server/billing/usage.ts creditForecast；B 定价透明）。都是毫积分：
+ * used = 本周期已用（usage_events，[周期开始, 现在)）；projected = used + 近 windowDays 天的速度 × 到周期结束的剩余时间；
+ * available = 现在可用（套餐包含 + 加购）；runOutAt = 按同一速度什么时候用完（够用到周期结束、没在用为 null，已用完 = 现在）；
+ * bySource 按来源同样算，按 projected 从高到低（只列本周期或窗口里扣过积分的来源）
+ */
+export type CreditForecast = {
+  windowDays: number;
+  used: number;
+  projected: number;
+  available: number;
+  runOutAt: number | null;
+  periodEnd: number;
+  bySource: { key: string; label: string; used: number; projected: number }[];
+};

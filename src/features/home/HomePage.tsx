@@ -33,6 +33,7 @@ import { Suggestions } from "./Suggestions";
 import { useOnboardingLanding } from "@/features/onboarding/useOnboardingLanding";
 import { loadOnboarding } from "@/features/onboarding/OnboardingContext";
 import { TodaySection } from "./Today";
+import { HomePins } from "./HomePins";
 import { HatchBoard } from "@/features/hatch/HatchBoard";
 import { useHatchFresh } from "@/features/hatch/live";
 import { pendingApprovalCount } from "@/app/sessions";
@@ -40,6 +41,7 @@ import { AnswerFirst } from "./AnswerFirst";
 import { Skeleton } from "@/components/ui/skeleton";
 import { preloadConversationPage, whenIdle } from "@/app/preload";
 import { KumiMark } from "@/components/brand/KumiLogo";
+import { NARRATIVE } from "../../../shared/narrative.ts";
 
 const storageIO = { read: readStorage, write: writeStorage };
 
@@ -87,6 +89,8 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
   const hatchFresh = useHatchFresh(ws, data.hatch);
   // 上手还没走完：「试试」里不再放「接入数据」（和上手重复）
   const [onboardingPending, setOnboardingPending] = useState(false);
+  // 「今天」起步卡出现了：「试试」不再重复接入数据、上传文件
+  const [todayStart, setTodayStart] = useState(false);
   useEffect(() => {
     if (landing !== "stay") return;
     let alive = true;
@@ -299,7 +303,9 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
 
   // 孵化完成前（还在上手、没全亮）：「试试」只留接着做「开始使用 Kumi」
   const hatchSession = data.hatch && data.hatch.phase !== "hatched" && data.hatch.current !== null ? data.hatch.sessionId : undefined;
-  const suggestions = homeSuggestionsFor(home?.suggestions ?? [], { onboardingPending, ...(hatchSession ? { hatchSession } : {}) }).map(suggestionView);
+  // 还没有已发布的口径、也不在孵化格子里：「今天」是起步卡（接上数据 / 上传表格），「试试」不重复这两条
+  // （todayStart 由「今天」报上来：起步卡真的出现了才去重）
+  const suggestions = homeSuggestionsFor(home?.suggestions ?? [], { onboardingPending, todayStart, ...(hatchSession ? { hatchSession } : {}) }).map(suggestionView);
   return (
     // data-home-agent：新会话建在谁名下（Kumi），走查用
     <div data-home-agent={main?.id} className="relative flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-6 pb-16">
@@ -310,7 +316,7 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
           <h1 className="m-0 font-serif text-display font-medium text-ink">
             {t("{greeting}，{name}", { greeting: greeting(new Date()), name: data.user.name })}
           </h1>
-          <p className="mt-2 mb-0 text-body text-ink-3">{t("有什么想弄清的，直接问 Kumi。")}</p>
+          <p data-home-narrative className="mt-2 mb-0 max-w-[40rem] text-body text-balance text-ink-3">{t(NARRATIVE)}</p>
         </div>
         {/* 先答后建：接好平台后的第一个数、接着问、口径确认（server/ontology/default-core.ts）；不涉及「今天」 */}
         {canEdit && (
@@ -379,7 +385,27 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
             }
           />
         </div>
-        {/* 首页「今天」（体验北极星 ④）：输入框下最多 3 条值得看的事，只来自后台的确定检测；没有就整块不显示 */}
+        {/* 还没接数据：起步卡（孵化格子期间不出，格子已经讲了怎么接）；接上的人每天有「昨天的数」与提醒 */}
+        {canEdit && (
+          <TodaySection
+            onAsk={(text) => void askNow(text)}
+            busy={busy}
+            onStartShown={setTodayStart}
+            {...(!data.hatch
+              ? {
+                  start: {
+                    canConnect: canBuild,
+                    onConnect: () => openKumiBuild("integration"),
+                    onUpload: () => {
+                      prefill(t("today::我上传了一份表格，帮我看看哪里变了"));
+                      document.querySelector<HTMLInputElement>('[data-composer-root] input[type="file"]')?.click();
+                    },
+                  },
+                }
+              : {})}
+          />
+        )}
+        {/* 孵化格子（所有者、7 天内）：放在「今天」后面——有数据时先看真实的「今天」，格子是进度（h 流 2.6） */}
         {data.hatch && data.workspace.role === "owner" && (
           <HatchBoard
             view={data.hatch}
@@ -389,7 +415,8 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
             promoted={(data.ui?.sidebar ?? []).map((e) => e.id)}
           />
         )}
-        {canEdit && <TodaySection onAsk={(text) => void askNow(text)} busy={busy} />}
+        {/* 放到首页的看板（h 流 2.5）：真实运行的应用，「今天」下面 */}
+        {canEdit && <HomePins pins={data.ui?.home ?? []} />}
         {canEdit && homeError && !home && (
           <p role="alert" data-home-error className="m-0 mt-4 flex flex-wrap items-center gap-x-2 text-caption text-ink-3">
             {t("「试试」没能加载：{error}", { error: homeError })}

@@ -25,6 +25,7 @@ const report = (o: Partial<UsageResponse> = {}): UsageResponse => ({
   runOutAt: null,
   scope: "workspace",
   balance: { used: 21_445, total: 10_000_000, unlimited: false, periodStart: T0, periodEnd: T0 + 31 * DAY },
+  forecast: null,
   ...o,
 });
 const noop = () => undefined;

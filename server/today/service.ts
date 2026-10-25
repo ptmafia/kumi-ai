@@ -45,6 +45,7 @@ import {
   type TodayPrefs,
   type TodayPrefsView,
   type TodayResponse,
+  type TodayPulse,
   type Tr,
 } from "../../shared/today.ts";
 import { detectConnections, detectData, detectPending, detectRules } from "./detect.ts";
@@ -80,6 +81,7 @@ const json = <T>(s: string | null | undefined, fallback: T): T => {
 };
 const prefsOf = (row: Pick<HomeTodayRow, "prefs"> | null): TodayPrefs => ({ ...emptyTodayPrefs(), ...json<Partial<TodayPrefs>>(row?.prefs, {}) });
 const gapsOf = (row: Pick<HomeTodayRow, "gaps"> | null): TodayGap[] => json<TodayGap[]>(row?.gaps, []).filter((x) => x && isTodayKind(x.check));
+const pulseOf = (row: Pick<HomeTodayRow, "pulse"> | null): TodayPulse[] => json<TodayPulse[]>(row?.pulse, []).filter((x) => x && typeof x.metric === "string" && typeof x.value === "number");
 const itemsOf = (row: Pick<HomeTodayRow, "items"> | null): TodayItem[] => json<TodayItem[]>(row?.items, []).filter((x) => x && isTodayKind(x.kind));
 
 /** 工作空间的整点错开（0–9 分钟，按 id 定） */
@@ -132,7 +134,7 @@ function dedupe(data: TodayData[]): TodayData[] {
  * 算一个人：增量只重算只读库的三类，上一次全量的结果（异常、目标、库存）照留；全量全部重算。
  * 返回写进表里的东西（测试直接调）
  */
-export async function refreshUser(ctx: Context, o: { now: number; full: boolean; signal?: AbortSignal }): Promise<{ items: TodayItem[]; partial: boolean; gaps: TodayGap[] }> {
+export async function refreshUser(ctx: Context, o: { now: number; full: boolean; signal?: AbortSignal }): Promise<{ items: TodayItem[]; partial: boolean; gaps: TodayGap[]; pulse: TodayPulse[] }> {
   const row = await repo(HomeToday).findOneBy({ workspaceId: ctx.workspaceId, userId: ctx.userId });
   const errors: string[] = [];
   let gaps: TodayGap[] = [];
@@ -151,6 +153,8 @@ export async function refreshUser(ctx: Context, o: { now: number; full: boolean;
     }
   let data: TodayData[];
   let partial = errors.length > 0;
+  // 昨天的数：全量重算；增量照留上一次（全量整个失败时也留着上一次的，比空着好——它写明是哪天的）
+  let pulse: TodayPulse[] = pulseOf(row);
   if (o.full) {
     const ac = new AbortController();
     const timer = setTimeout(() => ac.abort(new Error("今天的检测超时")), TODAY_USER_BUDGET_MS);
@@ -159,6 +163,7 @@ export async function refreshUser(ctx: Context, o: { now: number; full: boolean;
     try {
       const got = await detectData(ctx, o.now, { signal: ac.signal });
       data = [...cheap, ...got.items];
+      pulse = got.pulse ?? [];
       partial ||= got.partial;
       gaps.push(...got.gaps);
       if (got.errors.length) log.info("[today] 部分检测没取到数据", { workspaceId: ctx.workspaceId, errors: got.errors.slice(0, 5) });
@@ -181,10 +186,10 @@ export async function refreshUser(ctx: Context, o: { now: number; full: boolean;
   gaps = mergeTodayGaps(gaps);
   partial ||= gaps.length > 0;
   const items = rankToday(verifiedItems(dedupe(data), o.now));
-  const patch = { items: JSON.stringify(items), partial: partial ? 1 : 0, gaps: gaps.length ? JSON.stringify(gaps) : null, computedAt: o.now, ...(o.full ? { fullAt: o.now } : {}) };
+  const patch = { items: JSON.stringify(items), partial: partial ? 1 : 0, gaps: gaps.length ? JSON.stringify(gaps) : null, pulse: pulse.length ? JSON.stringify(pulse) : null, computedAt: o.now, ...(o.full ? { fullAt: o.now } : {}) };
   if (row) await repo(HomeToday).update({ workspaceId: ctx.workspaceId, userId: ctx.userId }, patch);
   else await repo(HomeToday).insert({ workspaceId: ctx.workspaceId, userId: ctx.userId, prefs: "{}", seenAt: o.now, createdAt: o.now, fullAt: null, ...patch });
-  return { items, partial, gaps };
+  return { items, partial, gaps, pulse };
 }
 
 /** 一次任务：最近 14 天打开过首页的人，这个整点还没算过的（按上次算的时间先后），最多 25 人 */
@@ -295,7 +300,7 @@ export async function todayFor(ctx: Context, o: { now?: number } = {}): Promise<
   // 界面配置（shared/ui-config.ts）：只看显示的板块，按板块顺序排（没改过时照旧按重要性）；一个板块都不显示时整块不出现
   const ui = await (await import("../ui-config/service.ts")).effectiveUiConfig(ctx);
   // 还没算过，或上次算是一天多以前（很久没打开首页、不在检测名单里）：旧结果不给，按「正在看」等这次的
-  if (!row?.computedAt || now - Number(row.computedAt) > TODAY_STALE_MS) return { status: "pending", items: [], computedAt: null, partial: false, gaps: [], hasData: ui.today.sections.length > 0 && vis.published > 0 };
+  if (!row?.computedAt || now - Number(row.computedAt) > TODAY_STALE_MS) return { status: "pending", items: [], computedAt: null, partial: false, gaps: [], hasData: ui.today.sections.length > 0 && vis.published > 0, noData: vis.published === 0 };
   const { workspaceTimezone } = await import("../workspace-timezone.ts");
   const day = ymdInZone(now, await workspaceTimezone(ctx.workspaceId));
   const items = itemsOf(row).filter((x) => {
@@ -306,7 +311,11 @@ export async function todayFor(ctx: Context, o: { now?: number } = {}): Promise<
   // 角色（个人记忆里的 role，对话式上手里选的）：同等重要时先放这个角色关心的板块；最后照这个人的板块顺序排（ui_config）
   const role = await (await import("../onboarding/service.ts")).roleOf(ctx);
   const { ROLE_TODAY_KINDS } = await import("../../shared/onboarding.ts");
-  return { status: "ready", items: todayBySections(pickToday(shown, prefsOf(row), day, undefined, role ? ROLE_TODAY_KINDS[role] : []), ui), computedAt: Number(row.computedAt), partial: !!row.partial, gaps: gapsOf(row), hasData: ui.today.sections.length > 0 && (vis.published > 0 || items.length > 0) };
+  // 昨天的数：本体还看得到的才给
+  // 已经不是「昨天」的那一份（过了一天、当天的全量还没跑）不给，免得把前天写成昨天
+  const { addDays } = await import("../../shared/ontology/time.ts");
+  const pulse = pulseOf(row).filter((p) => vis.all.has(p.ontologyId) && p.day >= addDays(day, -1));
+  return { status: "ready", items: todayBySections(pickToday(shown, prefsOf(row), day, undefined, role ? ROLE_TODAY_KINDS[role] : []), ui), computedAt: Number(row.computedAt), partial: !!row.partial, gaps: gapsOf(row), hasData: ui.today.sections.length > 0 && (vis.published > 0 || items.length > 0), noData: vis.published === 0 && items.length === 0, pulse };
 }
 
 async function updatePrefs(ctx: Context, fn: (p: TodayPrefs, day: string, items: TodayItem[]) => TodayPrefs): Promise<TodayPrefs> {

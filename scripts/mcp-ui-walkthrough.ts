@@ -5,8 +5,9 @@
 //   - 确认页：用令牌经 /mcp 调 kumi_create_automation（中风险）与 writes: true（高风险），在页面上允许；
 //   - 确认卡：clientInfo 自报 chatgpt + 声明 MCP Apps 扩展（白名单宿主），从服务端读 ui://kumi/confirm.html，放进一个最小的
 //     postMessage 测试宿主（只用于截图）：ui/initialize、tool-result、把 tools/call 转给真实的 /mcp；360 / 760 两种宽度、亮 / 暗主题。
-// 每个页面 1280 / 420（确认卡 360 / 760）× zh / en / ja 截图，量几何（横向溢出、按钮出视口），结果写到 report.json。
-// 用法：node --import tsx scripts/mcp-ui-walkthrough.ts（先 npm run build:mcp-app）。截图在 /tmp/kumi-mcp-walk/ui-<时间戳>/。
+// 每个页面两种宽度（默认 1280 / 420，确认卡 360 / 760）× zh / en / ja 截图，量几何（横向溢出、按钮出视口），结果写到 report.json。
+// 用法：node --import tsx scripts/mcp-ui-walkthrough.ts（先 npm run build:mcp-app）。截图在 /tmp/kumi-mcp-walk/ui-<时间戳>/（WALK_OUT 可改）；
+// WALK_WIDTHS=1440,390 换页面宽度，WALK_REDUCED_MOTION=1 开「减少动态效果」。
 import { spawn, type ChildProcess } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
@@ -18,7 +19,7 @@ import { walkthroughEnv } from "./walkthrough-env.mjs";
 import { pkce, rawModern, registerClient } from "../tests/helpers/mcp.ts";
 
 const CHROME = process.env.CHROME_PATH || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
-const OUT = `/tmp/kumi-mcp-walk/ui-${new Date().toISOString().replace(/[:.]/g, "-")}`;
+const OUT = process.env.WALK_OUT || `/tmp/kumi-mcp-walk/ui-${new Date().toISOString().replace(/[:.]/g, "-")}`;
 mkdirSync(OUT, { recursive: true });
 const T0 = Date.now();
 const log = (s: string) => process.stderr.write(`[mcp-ui-walk ${((Date.now() - T0) / 1000).toFixed(1)}s] ${s}\n`);
@@ -210,7 +211,7 @@ const browser = await chromium.launch({ executablePath: CHROME, headless: true }
 async function contextFor(acc: ReturnType<typeof account>, lang: Lang, width: number, height = 900): Promise<BrowserContext> {
   // 账号上的语言优先（不一致会整页刷新一次）：先把账号与本机都设成这次的语言
   await acc.call("/auth/locale", "PATCH", { locale: lang });
-  const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, locale: lang === "zh" ? "zh-CN" : lang === "ja" ? "ja-JP" : "en-US" });
+  const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, ...(process.env.WALK_REDUCED_MOTION ? { reducedMotion: "reduce" as const } : {}), locale: lang === "zh" ? "zh-CN" : lang === "ja" ? "ja-JP" : "en-US" });
   await ctx.addCookies([{ name: "kumi_session", value: acc.cookie.split("=")[1], url: base }]);
   await ctx.addInitScript(([l, ws]) => {
     localStorage.setItem("kumi-locale", l);
@@ -219,7 +220,8 @@ async function contextFor(acc: ReturnType<typeof account>, lang: Lang, width: nu
   return ctx;
 }
 
-const WIDTHS = [1280, 420] as const;
+/** 页面宽度：默认 1280 / 420；WALK_WIDTHS=1440,390 换成别的两档（第一档当「宽」，第二档当「窄」） */
+const WIDTHS = (process.env.WALK_WIDTHS ? process.env.WALK_WIDTHS.split(",").map(Number) : [1280, 420]) as [number, number];
 
 // ---------------------------------------------------------------- 1. 同意页
 log("同意页");
@@ -262,11 +264,11 @@ for (const lang of LANGS)
   }
 // 没登录：先显示登录页，登录后回到同意页（地址不变）
 {
-  const ctx = await browser.newContext({ viewport: { width: 420, height: 900 }, locale: "zh-CN" });
+  const ctx = await browser.newContext({ viewport: { width: WIDTHS[1], height: 900 }, locale: "zh-CN" });
   const page = await ctx.newPage();
   await page.goto(consentCC.url);
   await page.waitForSelector('input[type="password"]');
-  await shot(page, "consent-zh-420-signed-out");
+  await shot(page, `consent-zh-${WIDTHS[1]}-signed-out`);
   await page.locator('input[type="email"]').fill("linyue@kumi-walk.test");
   await page.locator('input[type="password"]').fill("walk-password-123");
   await page.locator('button[type="submit"]').click();
@@ -324,7 +326,7 @@ for (const w of WIDTHS) {
 }
 // 真的断开一个（张伟断开自己的 Cursor）：即时反馈、列表变空状态
 {
-  const ctx = await contextFor(zhang, "zh", 1280);
+  const ctx = await contextFor(zhang, "zh", WIDTHS[0]);
   const page = await ctx.newPage();
   await page.goto(base + "/#/settings/connected-apps");
   await page.waitForSelector("[data-grant]");
@@ -332,7 +334,7 @@ for (const w of WIDTHS) {
   await page.getByRole("alertdialog").getByRole("button", { name: "断开" }).click();
   await page.waitForSelector("text=还没有连接外部应用");
   check(true, "断开后列表即时变成空状态");
-  await shot(page, "connected-apps-member-zh-1280-after-disconnect");
+  await shot(page, `connected-apps-member-zh-${WIDTHS[0]}-after-disconnect`);
   await ctx.close();
 }
 
@@ -366,7 +368,7 @@ for (const lang of LANGS)
     [medium, "medium"],
     [high, "high"],
   ] as const) {
-    const ctx = await contextFor(lin, "zh", 1280);
+    const ctx = await contextFor(lin, "zh", WIDTHS[0]);
     const page = await ctx.newPage();
     await page.goto(`${base}/confirm/${id}`);
     await page.waitForSelector("[data-approval]");
@@ -375,24 +377,24 @@ for (const lang of LANGS)
     await page.waitForSelector("[data-confirm-outcome]", { timeout: 20000 });
     const outcome = await page.locator("[data-confirm-outcome]").getAttribute("data-confirm-outcome");
     check(outcome === "executed" || outcome === "failed", `确认页：允许${label === "high" ? "（高风险两步）" : ""}后显示结果（${outcome}）`);
-    await shot(page, `confirm-zh-1280-${label}-after-allow`);
-    await page.setViewportSize({ width: 420, height: 900 });
-    await shot(page, `confirm-zh-420-${label}-after-allow`);
+    await shot(page, `confirm-zh-${WIDTHS[0]}-${label}-after-allow`);
+    await page.setViewportSize({ width: WIDTHS[1], height: 900 });
+    await shot(page, `confirm-zh-${WIDTHS[1]}-${label}-after-allow`);
     await ctx.close();
   }
   // 拒绝一个
   const rej = (await submit(ccToken, autoArgs("周五品牌报告", { schedule: { freq: "weekly", days: [5], time: "09:00" } }))).structuredContent.actionId;
-  const ctx = await contextFor(lin, "zh", 420);
+  const ctx = await contextFor(lin, "zh", WIDTHS[1]);
   const page = await ctx.newPage();
   await page.goto(`${base}/confirm/${rej}`);
   await page.waitForSelector("[data-approval]");
   await page.getByRole("button", { name: "拒绝" }).click();
   await page.waitForSelector('[data-confirm-outcome="rejected"]');
-  await shot(page, "confirm-zh-420-rejected");
+  await shot(page, `confirm-zh-${WIDTHS[1]}-rejected`);
   // 不存在
   await page.goto(`${base}/confirm/act_does_not_exist`);
   await page.waitForSelector("text=找不到这个确认请求");
-  await shot(page, "confirm-zh-420-not-found");
+  await shot(page, `confirm-zh-${WIDTHS[1]}-not-found`);
   await ctx.close();
   // 别人打开：没有权限
   const other = (await submit(ccToken, autoArgs("给张伟看的"))).structuredContent.actionId;

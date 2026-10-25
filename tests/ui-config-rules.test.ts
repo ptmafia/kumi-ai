@@ -169,3 +169,16 @@ test("版本说明：孵化写成「按「广告投放」孵化」", async () =>
   const { noteText } = await import("../src/features/ui-config/model.ts");
   assert.match(noteText({ action: "hatch", changes: [], role: "ads" }), /按「广告投放」孵化/);
 });
+
+// 新加的「今天」板块（P 流「广告落地页」）补进已经存下的配置：只补存下时还不存在的，用户自己去掉的不补回
+test("新板块补进旧配置：存下时还没有的板块按产品默认的位置补进来；存下时已经有、被去掉的不补", async () => {
+  const { withNewTodaySections, LEGACY_TODAY_SECTIONS } = await import("../shared/ui-config.ts");
+  const old = cfg([], ["pending", "anomaly", "rule", "connection"]);
+  // 没记 known（广告落地页之前存的）：按旧的六类算，site 是新的 → 补在它默认前面那一项（stock）之后；stock 不在就再往前找
+  assert.deepEqual(withNewTodaySections(old, undefined).today.sections, ["pending", "anomaly", "rule", "connection", "site"]);
+  assert.deepEqual(withNewTodaySections(cfg([], ["connection", "stock", "rule"]), undefined).today.sections, ["connection", "stock", "site", "rule"]);
+  // 存下时已经有 site（known 里有）、用户去掉了：不补回
+  assert.deepEqual(withNewTodaySections(cfg([], ["connection", "stock", "rule", "pending"]), [...LEGACY_TODAY_SECTIONS, "site"]).today.sections, ["connection", "stock", "rule", "pending"]);
+  // 产品默认不受影响
+  assert.deepEqual(withNewTodaySections(productDefaultUiConfig(), undefined).today.sections, productDefaultUiConfig().today.sections);
+});

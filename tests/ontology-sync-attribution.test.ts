@@ -88,3 +88,36 @@ test("同名活动对上不止一个：不归、写明", async () => {
   assert.equal(rows["Summer Promo"].numerator, 110, "只剩按编号对上的那 1 笔");
   assert.ok(r.warnings.some((w) => w.message.includes("不止一个{target}") && w.params?.n === 2), JSON.stringify(r.warnings));
 });
+
+test("归因按广告活动、按渠道筛：在对上活动之后再筛（不下推成订单上没有的字段，不会算成 0）", async () => {
+  // 上一个测试加了一个同名的 Google 活动：花费一侧多了它，这里只看 Meta
+  const { objectId } = await import("../shared/ontology/ids.ts");
+  const m1 = objectId(ws, "campaign", `meta|${metaCampaignId("m1")}`);
+  const byCampaign = await computeMetric(ctx, rt, { metric: "roas", filters: { campaign: m1 }, period: P10 });
+  assert.equal(byCampaign.total.numerator, 440);
+  assert.equal(byCampaign.total.denominator, 500);
+  const meta = await computeMetric(ctx, rt, { metric: "roas", filters: { platform: "meta" }, period: P10 });
+  assert.equal(meta.total.numerator, 550, "Meta：spring_sale 4 笔 + 按编号对上 m2 的 1 笔（同名的 summer promo 不归）");
+  assert.equal(meta.total.denominator, 800);
+});
+
+test("归因结果写明没对上的笔数与金额（卡片用）", async () => {
+  const r = await computeMetric(ctx, rt, { metric: "roas", period: P10 });
+  assert.equal(r.attribution?.unmatched, 3);
+  assert.equal(r.attribution?.unmatchedAmount, 330);
+});
+
+test("分子分母币种不同（店铺 CNY、广告账户 USD）：不给比值，写明没有换算", async () => {
+  fake.meta.insights.forEach((x) => (x.account_currency = "USD"));
+  fake.google.rows.splice(0, Infinity);
+  await sync.stopSync(ctx, "ad_spend_daily");
+  await sync.startSync(ctx, { types: ["ad_spend_daily"], since: addDays(today, -30) });
+  await sync.runSyncUntilIdle(ws, "ad_spend_daily");
+  const r = await computeMetric(ctx, rt, { metric: "roas", period: P10 });
+
+  assert.equal(r.total.value, null);
+  assert.match(r.currencyWarning?.message ?? "", /币种不同/);
+  const mer = await computeMetric(ctx, rt, { metric: "mer", period: P10 });
+  assert.equal(mer.total.value, null);
+  assert.match(mer.currencyWarning?.message ?? "", /币种不同/);
+});

@@ -255,7 +255,9 @@ export type CardSourceMetric = {
   /** 读的是同步到 Kumi 的来源数据（S 按需同步）：出处写「已同步 · 含 X」 */
   synced?: true;
   /** 同步数据还没覆盖整段（回填中，或同步窗口晚于期间起点）：只含 from 以后的数据，卡片下面写明 */
-  syncPartial?: { from: string; backfilling: boolean };
+  syncPartial?: { from: string; backfilling: boolean; /** 回填预计还要多久（秒） */ etaSeconds?: number; /** 实际算的期间（只算了都覆盖到的那段） */ to?: string };
+  /** 按订单归因：没对上广告活动的订单笔数与金额、同名对上多个的笔数（卡片下面写明） */
+  attribution?: { unmatched: number; ambiguous: number; unmatchedAmount?: number; currency?: string; type: string; target: string };
   asOf?: number;
   fetchedAt?: number;
   /** 实际取到数据的来源（显示名） */

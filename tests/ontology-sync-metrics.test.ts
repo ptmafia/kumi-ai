@@ -110,3 +110,21 @@ test("能实时算的指标：超过 31 天且已同步覆盖读同步数据；7
   assert.equal(short.mode, "live");
   assert.ok(fake.callsOf("meta").length > 0);
 });
+
+test("和上一期比：上一期不在同步窗口里——能实时算的上一期实时取；要同步的指标上一期标不完整、不比涨跌", async () => {
+  fake.reset();
+  const spend = await computeMetric(ctx, rt, { metric: "spend", period: { from: addDays(today, -40), to: addDays(today, -1) }, compare: "previous_period" });
+  assert.equal(spend.mode, "stored", "这一期读同步数据");
+  assert.ok(fake.callsOf("meta").length > 0, "上一期（不在同步窗口里）实时取");
+  const mer = await computeMetric(ctx, rt, { metric: "mer", period: { from: addDays(today, -55), to: addDays(today, -46) }, compare: "previous_period" });
+  assert.equal(mer.previous?.incomplete, true, "上一期没同步：不完整");
+  assert.equal(mer.previous?.direction, undefined, "不比涨跌");
+});
+
+test("同步暂停了：照常用已同步的数据算，写明数据截至什么时候", async () => {
+  await sync.pauseSync(ctx, "order");
+  const r = await computeMetric(ctx, rt, { metric: "mer", period: P10 });
+  assert.equal(r.total.value, 1.9);
+  assert.ok(r.warnings.some((w) => /同步已暂停，用的是/.test(w.message)), JSON.stringify(r.warnings));
+  await sync.resumeSync(ctx, "order");
+});

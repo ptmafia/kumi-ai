@@ -155,9 +155,10 @@ export function clock(ms: number, loc: Locale = locale(), now = Date.now()): str
 /** 没取全时写取到多少（出处那一行的提醒与「数据」这一行共用）；取全了返回 null。合计类写「数字偏小」，比率、平均这类写「只算了取到的部分，可能和全量有出入」 */
 export function incompleteText(m: Metric, loc: Locale = locale()): string | null {
   // 同步数据还没覆盖整段（S 按需同步）：只含哪天以后
-  const sync = m.syncPartial
-    ? translate(loc, m.syncPartial.backfilling ? msg("还在同步历史数据：只含 {from} 以后的，更早的部分不在里面") : msg("只同步了 {from} 以后的数据，更早的部分不在里面"), { from: shortDate(m.syncPartial.from, loc) })
-    : null;
+  const sp = m.syncPartial;
+  const span = sp ? (sp.to ? translate(loc, msg("{from}–{to}"), { from: shortDate(sp.from, loc), to: shortDate(sp.to, loc) }) : translate(loc, msg("{from} 起"), { from: shortDate(sp.from, loc) })) : "";
+  const eta = sp?.etaSeconds ? translate(loc, msg("，预计还要约 {minutes} 分钟"), { minutes: Math.max(1, Math.round(sp.etaSeconds / 60)) }) : "";
+  const sync = sp ? (sp.backfilling ? translate(loc, msg("还在同步历史数据：这次只算了 {span}{eta}"), { span, eta }) : translate(loc, msg("只同步了这一段：这次只算了 {span}"), { span })) : null;
   const e = m.explain;
   if (!e) return sync ?? (m.truncated ? translate(loc, msg("没取全，数字偏小")) : null);
   if (e.complete) return sync;
@@ -245,6 +246,8 @@ export function narrowSources(sources: CardSourceInfo[]): CardSourceInfo[] {
 }
 
 /** 出处那一行要不要变成提醒色：有指标没取全 */
+/** 出处里有同步数据还在回填（卡片的提醒写「回填中」，不写「没取全」） */
+export const syncingSources = (sources: CardSourceInfo[]): boolean => sources.some((s) => !!s.metric?.syncPartial);
 export const anyIncomplete = (sources: CardSourceInfo[]): boolean => sources.some((s) => !!s.metric && incompleteText(s.metric) !== null);
 
 /** 筛选里的对象说法（商品名带链接名），用来区分同一指标的几次计算 */

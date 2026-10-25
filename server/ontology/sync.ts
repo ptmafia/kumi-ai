@@ -134,6 +134,7 @@ export async function syncCoverage(ws: string, type: string, now = schedulerNow(
     etaSeconds: etaSeconds(c, today),
     backfilled: backfilled(c),
     partialDays: c.partialDays ?? [],
+    retryable: retryable(st),
   };
 }
 

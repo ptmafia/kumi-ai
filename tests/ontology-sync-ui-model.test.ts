@@ -127,9 +127,21 @@ test("卡片：同步数据还在回填时，卡片下面写明只含哪天以�
   const { sourceNotes } = await import("../src/features/cards/sources.ts");
   const value = { metric: { name: "mer" }, provenance: { title: "MER（扣退款）", perspective: "ours", version: 1, scope: "core", mode: "stored", synced: true, platforms: ["Shopify"] }, sync: { status: "backfilling", coveredFrom: "2026-08-01", through: "2026-10-25", etaSeconds: 300, types: ["订单"] }, rows: [], total: { value: 1 } };
   const m = metricSourceOf(value)!;
-  assert.deepEqual(m.syncPartial, { from: "2026-08-01", backfilling: true });
+  assert.deepEqual(m.syncPartial, { from: "2026-08-01", backfilling: true, etaSeconds: 300, to: "2026-10-25" });
   const notes = sourceNotes([{ stepId: "s", label: "x", metric: m } as never], "zh");
-  assert.ok(notes.some((n) => /还在同步历史数据：只含 .*8.*1.* 以后的，更早的部分不在里面/.test(n)), JSON.stringify(notes));
+  assert.ok(notes.some((n) => /还在同步历史数据：这次只算了 .*8.*1.*–.*10.*25.*，预计还要约 5 分钟/.test(n)), JSON.stringify(notes));
+  const { syncingSources } = await import("../src/features/cards/explain.ts");
+  assert.equal(syncingSources([{ stepId: "s", label: "x", metric: m } as never]), true, "卡片出处的提醒写「回填中」，不写「没取全」");
+});
+
+test("卡片：归因没对上的订单写明笔数与金额", async () => {
+  const { metricSourceOf } = await import("../server/engine/cards/sources.ts");
+  const { sourceNotes } = await import("../src/features/cards/sources.ts");
+  const value = { metric: { name: "roas" }, provenance: { title: "ROAS（自有口径）", perspective: "ours", version: 1, scope: "core", mode: "stored", synced: true, platforms: ["Shopify", "Meta"] }, attribution: { unmatched: 3, ambiguous: 2, unmatchedAmount: 330, currency: "CNY", type: "订单", target: "广告活动" }, rows: [], total: { value: 1 } };
+  const m = metricSourceOf(value)!;
+  const notes = sourceNotes([{ stepId: "s", label: "x", metric: m } as never], "zh");
+  assert.ok(notes.some((n) => /3 笔订单（.*330.*）没对上广告活动，不算进分子/.test(n)), JSON.stringify(notes));
+  assert.ok(notes.some((n) => /2 笔订单的活动参数对上了不止一个广告活动/.test(n)), JSON.stringify(notes));
 });
 
 test("抽屉：回填进度条按比例填充（墨靛实心、只动 transform）", async () => {

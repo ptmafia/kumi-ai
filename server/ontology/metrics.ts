@@ -10,7 +10,7 @@
 import { ApiError, type Context } from "../store";
 import { pickName } from "./rt-names.ts";
 import { LOCALES, msg, translate, type Locale, type Params } from "../../shared/i18n/index.ts";
-import { ExprError, evalBool, evalExpr, exprRefs, lintExpr, parseExpr, type Expr, type ExprIssue } from "../../shared/ontology/expr.ts";
+import { dateInZone, ExprError, evalBool, evalExpr, exprRefs, lintExpr, parseExpr, type Expr, type ExprIssue } from "../../shared/ontology/expr.ts";
 import { identifiersIn } from "../../shared/ontology/version.ts";
 import { addDays, bucketOf, isYmd, localDate, inRange, previousPeriod, rangeDays, resolvePeriod, type DateRange, type Period } from "../../shared/ontology/time.ts";
 import { FLAT } from "../../shared/cards/compare-facts.ts";
@@ -25,6 +25,7 @@ import { assertPiiQuery, storedQuery } from "./objects.ts";
 import { costLimitedSource, fetchLive, keysOfOids, liveEngineMaxRows, liveSlowTimeoutMs, partialWarning, ratioPartialWarning, LIVE_PARTIAL_WARNINGS, LIVE_SLOW_WARNING, type LiveCoverage, type LiveSourceError } from "./live.ts";
 import { followIds, foreignKeyValues, objectsByIds, peerRecords, LIVE_LOOKUP_MAX, LIVE_STEP_MAX } from "./traverse.ts";
 import { linkedIds } from "./links.ts";
+import { keyOf, objectId } from "../../shared/ontology/ids.ts";
 import { CROSS_TYPE_REASON, MISSING_MEASURE_REASON, STORAGE_REASON, UNMAPPED_REASON } from "./publish.ts";
 import { measureOf, type OntologyRuntime, type RuntimeLink, type RuntimeMeasure, type RuntimeMetric, type RuntimeType } from "./runtime.ts";
 import { LONG_PERIOD_DAYS, type SyncStatus } from "../../shared/ontology/sync.ts";
@@ -205,7 +206,9 @@ export type MetricResult = {
    * 读的是同步数据、而且这段时间还没全同步下来（回填中，或同步窗口晚于期间起点）：只含 coveredFrom 以后的数据；
    * types 是没覆盖全的类型（显示名），etaSeconds 是回填预计还要多久（S 按需同步）
    */
-  sync?: { status: SyncStatus; coveredFrom: string; through: string | null; etaSeconds: number | null; types: string[] };
+  /** 按订单归因的比率：没对上广告活动的订单笔数（与金额）、同名对上多个的笔数（卡片下面写明） */
+  attribution?: { unmatched: number; ambiguous: number; unmatchedAmount?: number; currency?: string; /** 订单、广告活动这两个类型的显示名 */ type: string; target: string };
+  sync?: { status: SyncStatus; coveredFrom: string; through: string | null; etaSeconds: number | null; types: string[]; /** 终点也收了（同步只到 through） */ endClipped?: true };
 };
 
 // ---------------------------------------------------------------- 找指标与可算性
@@ -304,7 +307,7 @@ export function crossRatio(rt: OntologyRuntime, m: RuntimeMetric): [RuntimeMeasu
 
 /** 读同步数据的类型：数据截至、来源平台（显示名） */
 export type SyncedRead = { asOf: number | null; platforms: string[] };
-type SyncPlan = { ok: boolean; stored: Map<string, SyncedRead>; partial?: NonNullable<MetricResult["sync"]> };
+type SyncPlan = { ok: boolean; stored: Map<string, SyncedRead>; partial?: NonNullable<MetricResult["sync"]>; /** 同步停了（暂停 / 出错）还在用旧数据 */ stale?: Note };
 
 /**
  * 指标要先同步哪些来源类型（与 shared/ontology/sync-needs.ts 同一套判断，按运行时的定义）：带归因 → 落到的全部来源类型；
@@ -325,6 +328,8 @@ export function metricSourceTypes(rt: OntologyRuntime, m: RuntimeMetric): string
   return [...new Set(baseMeasures(rt, m).filter((x): x is RuntimeMeasure => !!x).map((x) => x.onType))].filter((n) => rt.types.get(n)?.origin === "source");
 }
 
+const NO_ATTRIBUTION = msg("「{metric}」暂不可算：找不到把订单归到广告活动的办法（订单上要有活动参数，花费要能对到广告活动）");
+
 const SYNC_PENDING = msg("「{metric}」要用的数据正在同步，第一段还没好，稍后就能算");
 
 /**
@@ -342,31 +347,48 @@ async function syncPlan(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric, ran
   const covs = new Map(await Promise.all(involved.map(async (n) => [n, await syncCoverage(ctx.workspaceId, n)] as const)));
   const platformsOf = (t: RuntimeType) => [...new Set((t.sources ?? []).map((x) => platformLabel(sourcePlatform(x), x.integration)))];
   if (needs.length) {
-    const missing = needs.filter((n) => !covs.get(n)?.coveredFrom);
+    const missing = needs.filter((n) => !covs.get(n)?.covered);
     if (missing.length) {
       const types = needs.map((n) => ({ name: n, title: rt.types.get(n)?.title || n, status: covs.get(n)?.status ?? "none" }));
       const pending = missing.every((n) => covs.get(n)?.status === "backfilling");
       unavailable(rt, m, STORAGE_REASON, { ...(pending ? { message: SYNC_PENDING } : {}), details: { sync: { types } } });
     }
-    let partial: SyncPlan["partial"];
+    // 只算所有要用的类型都覆盖到的那段：起点取最晚的 coveredFrom，终点取最早的 coveredTo（没有时间属性的类型不按日期看）
+    let from = range.from;
+    let to = range.to;
+    const short = new Set<string>();
+    let status: SyncStatus = "ready";
+    let eta: number | null = null;
     for (const n of needs) {
       const c = covs.get(n)!;
-      const t = rt.types.get(n)!;
-      stored.set(n, { asOf: c.asOf, platforms: platformsOf(t) });
-      if (c.coveredFrom! > range.from) {
-        partial ??= { status: c.status, coveredFrom: c.coveredFrom!, through: c.coveredTo, etaSeconds: c.etaSeconds, types: [] };
-        if (c.coveredFrom! > partial.coveredFrom) partial.coveredFrom = c.coveredFrom!;
-        if (c.status === "backfilling") partial.status = "backfilling";
-        if ((c.etaSeconds ?? 0) > (partial.etaSeconds ?? 0)) partial.etaSeconds = c.etaSeconds;
-        partial.types.push(t.title || n);
+      stored.set(n, { asOf: c.asOf, platforms: platformsOf(rt.types.get(n)!) });
+      if (c.kind === "snapshot") continue;
+      if (c.coveredFrom! > from) from = c.coveredFrom!;
+      if (c.coveredFrom! > range.from || (c.coveredTo && c.coveredTo < range.to)) {
+        short.add(rt.types.get(n)?.title || n);
+        if (c.status === "backfilling") status = "backfilling";
+        else if (status !== "backfilling") status = c.status;
+        if ((c.etaSeconds ?? 0) > (eta ?? 0)) eta = c.etaSeconds;
       }
+      if (c.coveredTo && c.coveredTo < to) to = c.coveredTo;
     }
-    return { ok: true, stored, ...(partial ? { partial } : {}) };
+    const partial = from > range.from || to < range.to ? { status, coveredFrom: from, through: to, etaSeconds: eta, types: [...short], ...(to < range.to ? { endClipped: true as const } : {}) } : undefined;
+    // 同步停了（暂停 / 出错）：照常用已同步的数据算，写明数据截至什么时候
+    const halted = needs.filter((n) => ["paused", "error"].includes(covs.get(n)!.status) && !covs.get(n)!.retryable);
+    const h0 = halted.length ? covs.get(halted[0])! : null;
+    const stale: Note | undefined = h0
+      ? {
+          message: h0.status === "paused" ? msg("「{types}」的同步已暂停，用的是 {date} 之前同步的数据") : msg("「{types}」的同步出错了，用的是 {date} 之前同步的数据"),
+          params: { types: halted.map((n) => rt.types.get(n)?.title || n).join("、"), date: h0.asOf ? dateInZone(h0.asOf, rt.settings.timezone || "UTC") : "—" },
+        }
+      : undefined;
+    return { ok: true, stored, ...(partial ? { partial } : {}), ...(stale ? { stale } : {}) };
   }
-  // 能实时算的长期间：每个来源类型都已同步、覆盖整段才读同步数据（一半同步一半实时的不混）
+  // 能实时算的长期间：每个来源类型都已同步、正常更新、覆盖整段才读同步数据（一半同步一半实时的不混；停了的同步不用，照旧实时取）
   const all = involved.every((n) => {
     const c = covs.get(n);
-    return !!c && c.backfilled && !!c.coveredFrom && c.coveredFrom <= range.from && (c.status === "ready" || c.status === "paused");
+    if (!c || c.status !== "ready" || !c.backfilled) return false;
+    return c.kind === "snapshot" ? c.covered : !!c.coveredFrom && c.coveredFrom <= range.from && !!c.coveredTo && c.coveredTo >= range.to;
   });
   if (all) for (const n of involved) stored.set(n, { asOf: covs.get(n)!.asOf, platforms: platformsOf(rt.types.get(n)!) });
   return { ok: true, stored };
@@ -380,6 +402,7 @@ function syncWarning(p: NonNullable<MetricResult["sync"]>): Note {
     return minutes
       ? { message: msg("「{types}」还在回填，这次只算了 {from} 起的部分，更早的等回填完再算；预计还要约 {minutes} 分钟"), params: { types, from: p.coveredFrom, minutes } }
       : { message: msg("「{types}」还在回填，这次只算了 {from} 起的部分，更早的等回填完再算"), params: { types, from: p.coveredFrom } };
+  if (p.endClipped) return { message: msg("「{types}」只同步到 {through}，这次只算到 {through}"), params: { types, through: p.through ?? "" } };
   return { message: msg("「{types}」只同步了 {from} 以后的数据，这次只算了 {from} 起的部分；要更早的，在对话里说把同步往前扩"), params: { types, from: p.coveredFrom } };
 }
 
@@ -435,6 +458,36 @@ async function computeAttributed(ctx: Context, rt: OntologyRuntime, m: RuntimeMe
   const den = measureOf(rt, m, m.def.denominator!)!;
   for (const g of a.groupBy) if (!resolveDimension(rt, spec.spendType, g)) throw crossDimError(rt, m, [num, den], g, "group");
   for (const k of Object.keys(a.filters)) if (!resolveDimension(rt, spec.spendType, k)) throw crossDimError(rt, m, [num, den], k, "filter");
+  // 分子一侧按归因出来的字段（渠道、活动编号）或广告活动 / 营销活动筛：订单上本来没有这些，要在对上活动之后再筛（代码复核 C3）
+  const synthetic = new Set([...spec.fkProps, ...(spec.nameProp ? [spec.nameProp] : [])]);
+  const target = rt.types.get(spec.link.toType)!;
+  const post: ((r: Record<string, unknown>) => boolean)[] = [];
+  const numFilters: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(a.filters)) {
+    const d = resolveDimension(rt, spec.orderType, k);
+    if (d?.kind === "prop" && synthetic.has(d.prop.name)) {
+      const vals = new Set(filterValues(v).map((x) => lower(String(x))));
+      post.push((r) => vals.has(lower(String(r[d.prop.name] ?? ""))));
+      continue;
+    }
+    if (d?.kind === "path" && d.hops[0].link.name === ATTR_LINK) {
+      let ids = filterValues(v).map(String).filter(isOid);
+      if (d.prop || !ids.length || d.hops.length > 2) throw crossDimError(rt, m, [num, den], k, "filter");
+      if (d.hops.length === 2) {
+        const h = d.hops[1];
+        if (h.link.basis !== "manual") throw crossDimError(rt, m, [num, den], k, "filter");
+        const back = await linkedIds(ctx, h.link.name, ids, h.dir === "out" ? "in" : "out");
+        ids = [...new Set([...back.values()].flat())];
+      }
+      const want = new Set(ids);
+      post.push((r) => {
+        const key = keyOf(target, Object.fromEntries(spec.link.foreignKey!.to.map((tp, i) => [tp, r[spec.fkProps[i]]])));
+        return !!key && want.has(objectId(ctx.workspaceId, target.name, key));
+      });
+      continue;
+    }
+    numFilters[k] = v;
+  }
   const S = rt.types.get(spec.spendType)!;
   const spend = await fetchRows(ctx, rt, S, {}, a.range, a.tz, a.signal, false, undefined, a.stored?.get(S.name));
   const fk = spec.link.foreignKey!.from;
@@ -453,11 +506,17 @@ async function computeAttributed(ctx: Context, rt: OntologyRuntime, m: RuntimeMe
   }
   let unmatched = 0;
   let ambiguous = 0;
+  let unmatchedAmount = 0;
+  const amountProp = num.property;
+  const currencies = new Set<string>();
   const enrich = (rows: Record<string, unknown>[]) =>
     rows.flatMap((r) => {
       const hits = byKey.get(attrKey(r[spec.property]));
       if (!hits) {
         unmatched++;
+        const n = amountProp ? Number(r[amountProp]) : NaN;
+        if (Number.isFinite(n)) unmatchedAmount += n;
+        if (typeof r.currency === "string") currencies.add(r.currency);
         return [];
       }
       if (hits.size > 1) {
@@ -471,9 +530,9 @@ async function computeAttributed(ctx: Context, rt: OntologyRuntime, m: RuntimeMe
       if (spec.nameProp) out[spec.nameProp] = names.get(key) ?? null;
       return [out];
     });
-  const out = await computeCross(ctx, rt, m, a, { numArgs: { ...a, enrich: new Map([[spec.orderType, enrich]]) }, denArgs: a });
+  const out = await computeCross(ctx, rt, m, a, { numArgs: { ...a, filters: numFilters, enrich: new Map([[spec.orderType, (rows: Record<string, unknown>[]) => enrich(rows).filter((r) => post.every((f) => f(r)))]]) }, denArgs: a });
   const O = rt.types.get(spec.orderType)!;
-  const target = rt.types.get(spec.link.toType)!;
+  out.attribution = { unmatched, ambiguous, ...(unmatched && amountProp ? { unmatchedAmount: tidy(unmatchedAmount) } : {}), ...(currencies.size === 1 ? { currency: [...currencies][0] } : {}), type: O.title || O.name, target: target.title || target.name };
   const what = { type: O.title || O.name, target: target.title || target.name, property: O.properties.find((p) => p.name === spec.property)?.title || spec.property };
   if (unmatched) out.fetched.warnings.push({ message: msg("有 {n} 笔{type}没对上{target}（没带「{property}」，或对不上{target}的名称 / 编号），不算进分子"), params: { n: unmatched, ...what } });
   if (ambiguous) out.fetched.warnings.push({ message: msg("有 {n} 笔{type}的「{property}」对上了不止一个{target}（同名），没有归到任何一个，不算进分子"), params: { n: ambiguous, ...what } });
@@ -970,6 +1029,8 @@ type Computed = {
   totals?: MetricTotal[];
   currency?: string;
   currencyWarning?: Note;
+  /** 归因（computeAttributed）：没对上 / 同名对上多个的订单笔数、没对上的金额 */
+  attribution?: NonNullable<MetricResult["attribution"]>;
   fetched: Pick<Fetched, "mode" | "synced" | "fetchedAt" | "asOf" | "cacheAgeMs" | "truncated" | "coverage" | "platforms" | "warnings" | "errors">;
 };
 
@@ -1527,12 +1588,43 @@ const groupKey = (g: Record<string, GroupValue>, currency?: string) =>
  * 分子、分母在两个有关系相连的类型上的比率：两边各算一遍（分母一侧维度可以是类型本身、没写 time 的不按期间切），
  * 按同一个维度名的分组值对齐（对象按 _oid，属性按值）。分母那边有、分子没有的组，分子按 0 / 空算。
  */
+/** 几部分的金额币种不同（或某一部分本身就有多个币种）：返回把结果改成「不给数 + 币种提醒」的函数；币种一致或没有币种返回 null */
+function currencyClash(parts: Computed[]): ((m: RuntimeMetric, ...ps: Computed[]) => Computed) | null {
+  const cur = new Set<string>();
+  let multi = false;
+  for (const p of parts) {
+    if (p.totals) {
+      multi = true;
+      for (const t of p.totals) if (t.currency) cur.add(t.currency);
+    } else if (p.currency) cur.add(p.currency);
+  }
+  if (!multi && cur.size <= 1) return null;
+  return (m, ...ps) => ({
+    rows: [],
+    total: { value: null },
+    currencyWarning: { message: msg("「{metric}」用到的金额币种不同（{currencies}），没有换算，不给比值"), params: { metric: m.def.title, currencies: [...cur].sort().join("、") } },
+    fetched: {
+      mode: ps.some((p) => p.fetched.mode === "live") ? "live" : "stored",
+      ...(ps.some((p) => p.fetched.synced) ? { synced: true } : {}),
+      truncated: ps.some((p) => p.fetched.truncated),
+      platforms: [...new Set(ps.flatMap((p) => p.fetched.platforms))],
+      warnings: ps.flatMap((p) => p.fetched.warnings),
+      errors: ps.flatMap((p) => p.fetched.errors),
+      asOf: ps.map((p) => p.fetched.asOf).find(Boolean),
+      fetchedAt: Math.max(0, ...ps.map((p) => p.fetched.fetchedAt ?? 0)) || undefined,
+    },
+  });
+}
+
 async function computeCross(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric, a: BaseArgs, o: { numArgs?: BaseArgs; denArgs?: BaseArgs } = {}): Promise<Computed> {
   const one = (measure: string): RuntimeMetric => ({ ...m, def: { ...m.def, type: "simple", measure, numerator: undefined, denominator: undefined, multiplier: undefined, attribution: undefined } });
   const num = await computeBase(ctx, rt, one(m.def.numerator!), o.numArgs ?? a);
   const den = await computeBase(ctx, rt, one(m.def.denominator!), o.denArgs ?? { ...a, crossSide: true });
   const numMeasure = measureOf(rt, m, m.def.numerator!)!;
   const empty = numMeasure.agg === "sum" || numMeasure.agg === "count" || numMeasure.agg === "count_distinct" ? 0 : null;
+  // 分子分母在两个类型上、币种不同（店铺 CNY、广告账户 USD）：不换算、不给比值（代码复核 I6）
+  const clash = currencyClash([num, den]);
+  if (clash) return clash(m, num, den);
   const plain = (g: Record<string, GroupValue>) => groupKey(g);
   const denBy = new Map(den.rows.map((r) => [plain(r.group), r.value]));
   const value = (n: number | null, d: number | null): MetricTotal => {
@@ -1566,7 +1658,12 @@ async function computeCross(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric,
 }
 
 async function computeAny(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric, a: BaseArgs, depth = 0): Promise<Computed> {
-  if (m.def.attribution && attributionSpecs.has(rt)) return computeAttributed(ctx, rt, m, a);
+  if (m.def.attribution) {
+    // 带归因的指标只按归因算；归因的运行时没装上（定义对不上、或派生指标里引用了它）就不算，不悄悄算成不归因的数
+    const rt2 = attributionSpecs.has(rt) && rt.metrics.get(m.name) === m ? rt : attributionRuntime(rt, m);
+    if (!rt2) unavailable(rt, m, NO_ATTRIBUTION);
+    return computeAttributed(ctx, rt2, m, a);
+  }
   if (m.def.type === "ratio" && crossRatio(rt, m)) return computeCross(ctx, rt, m, a);
   if (m.def.type !== "derived") return computeBase(ctx, rt, m, a);
   if (depth > 3) unavailable(rt, m, MISSING_MEASURE_REASON);
@@ -1578,6 +1675,9 @@ async function computeAny(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric, a
   }
   const deps = depsOf(rt, m);
   const parts = await Promise.all(deps.map((d) => computeAny(ctx, rt, d, a, depth + 1)));
+  // 派生指标跨了两个币种（扣退款净销售额 CNY ÷ 花费 USD）：不给数
+  const clash = parts.length > 1 && m.def.format !== "currency" ? currencyClash(parts) : null;
+  if (clash) return clash(m, ...parts);
   const localName = (d: RuntimeMetric) => (d.scope === "core" ? d.name : d.name.slice(d.scope.length + 1));
   const evalWith = (vals: (number | null)[]) => {
     const env: Record<string, unknown> = {};
@@ -1608,10 +1708,13 @@ async function computeAny(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric, a
     warnings: parts.flatMap((p) => p.fetched.warnings),
     errors: parts.flatMap((p) => p.fetched.errors),
   };
+  // 金额类的派生（净销售额 − 退款）：各部分是同一个币种时结果也带上它（再往上一层派生、跨类型时好比对币种）
+  const curs = new Set(parts.map((p) => p.currency).filter((x): x is string => !!x));
   return {
     rows,
     total: split ? { value: null } : { value: evalWith(parts.map((p) => p.total.value)) },
     ...(split ? { currencyWarning: parts.find((p) => p.currencyWarning)!.currencyWarning } : {}),
+    ...(!split && m.def.format === "currency" && curs.size === 1 ? { currency: [...curs][0] } : {}),
     fetched,
   };
 }
@@ -1726,7 +1829,11 @@ function markIncompleteRows(rows: MetricRow[], groupBy: string[], grain: Grain |
 export async function computeMetric(ctx: Context, rt: OntologyRuntime, input: MetricInput): Promise<MetricResult> {
   const m = findMetric(rt, input.metric);
   // 带归因：这次计算用加了「订单 → 广告活动」关系的运行时（attributionRuntime）
-  rt = attributionRuntime(rt, m) ?? rt;
+  if (m.def.attribution) {
+    const rt2 = attributionRuntime(rt, m);
+    if (!rt2) unavailable(rt, m, NO_ATTRIBUTION, { message: NO_ATTRIBUTION });
+    rt = rt2;
+  }
   const def = m.def;
   const tz = def.timezone || rt.settings.timezone || "UTC";
   let range: DateRange;
@@ -1741,8 +1848,8 @@ export async function computeMetric(ctx: Context, rt: OntologyRuntime, input: Me
   assertAvailable(rt, m, plan.ok && syncNeeds(rt, m).length > 0);
   // 同步数据还没覆盖整段：只算所有要用的类型都覆盖到的那段（不拿一年的花费去除几天的订单）；这段时间一天都还没同步到就是还不能算
   if (plan.partial) {
-    if (plan.partial.coveredFrom > range.to) unavailable(rt, m, STORAGE_REASON, { message: SYNC_PENDING, details: { sync: { types: plan.partial.types.map((title) => ({ title, status: plan.partial!.status })) } } });
-    range = { from: plan.partial.coveredFrom, to: range.to };
+    if (plan.partial.coveredFrom > (plan.partial.through ?? range.to)) unavailable(rt, m, STORAGE_REASON, { message: SYNC_PENDING, details: { sync: { types: plan.partial.types.map((title) => ({ title, status: plan.partial!.status })) } } });
+    range = { from: plan.partial.coveredFrom, to: plan.partial.through ?? range.to };
   }
   const base = baseMeasures(rt, m)[0]!;
   // 分组名按统一规则认（全名、短名、自己的属性都行），换成指标声明里的写法（走查 12 N6）
@@ -1793,11 +1900,27 @@ export async function computeMetric(ctx: Context, rt: OntologyRuntime, input: Me
   // 和上一期比：两段同时取（r14 验收前复测「上个月转化」每个指标两段先后取，订单数 60 + 60 秒）。来源按查询成本限流（Shopify 一路一路取）时
   // 两段同时取只会互相抢额度、各自取到的更少，照旧先后取。这一期出错时上一期的取数跟着停
   const prevRange = input.compare === "previous_period" ? comparePeriod(input.period, range) : null;
+  // 上一期另看同步覆盖（代码复核 C2）：没同步到的那段能实时算的照旧实时取，要同步的指标没覆盖全就不比（上一期标不完整）
+  let prevMissing = false;
+  let prevStored: Map<string, SyncedRead> | undefined;
+  if (prevRange) {
+    try {
+      const pp = await syncPlan(ctx, rt, m, prevRange);
+      if (syncNeeds(rt, m).length && pp.partial) prevMissing = true;
+      if (pp.stored.size) prevStored = pp.stored;
+    } catch (e) {
+      if (!(e instanceof ApiError && e.code === "metric_unavailable")) throw e;
+      prevMissing = true;
+    }
+  }
+  const { stored: _now, ...rest } = args as typeof args & { stored?: Map<string, SyncedRead> };
+  const prevArgs = prevRange ? { ...rest, range: prevRange, ...(prevStored ? { stored: prevStored } : {}) } : null;
+  const missingPrev: Computed = { rows: [], total: { value: null }, fetched: { mode: "stored", truncated: true, platforms: [], warnings: [], errors: [] } };
   let prevRun: { ac: AbortController; p: Promise<Computed> } | null = null;
-  if (prevRange && !metricCostLimited(rt, m)) {
+  if (prevArgs && !prevMissing && !metricCostLimited(rt, m)) {
     const ac = new AbortController();
     const signal = input.signal ? AbortSignal.any([input.signal, ac.signal]) : ac.signal;
-    const p = computeAny(ctx, rt, m, { ...args, range: prevRange, signal });
+    const p = computeAny(ctx, rt, m, { ...prevArgs, signal });
     p.catch(() => undefined);
     prevRun = { ac, p };
   }
@@ -1844,6 +1967,7 @@ export async function computeMetric(ctx: Context, rt: OntologyRuntime, input: Me
       if (LIVE_PARTIAL_WARNINGS.includes(w.message)) warnings[i] = ratioPartialWarning(w);
   if (f.truncated) warnings.unshift(truncationWarning(f.coverage, { summable: summableMetric }));
   // 同步数据还没覆盖整段（回填中）：提醒写在最前面；按月 / 周分桶时只覆盖了一部分的那一桶不给数
+  if (plan.stale) warnings.unshift(plan.stale);
   if (plan.partial) {
     warnings.unshift(syncWarning(plan.partial));
     if (grain && grain !== "day" && bucketOf(addDays(plan.partial.coveredFrom, -1), grain) === bucketOf(plan.partial.coveredFrom, grain))
@@ -1875,9 +1999,10 @@ export async function computeMetric(ctx: Context, rt: OntologyRuntime, input: Me
     ...(f.errors.length ? { sourceErrors: f.errors } : {}),
     ...(f.mode === "live" && f.cacheAgeMs !== undefined ? { dataAgeSeconds: Math.round(f.cacheAgeMs / 1000) } : {}),
     ...(plan.partial ? { sync: plan.partial } : {}),
+    ...(now.attribution ? { attribution: now.attribution } : {}),
   };
   if (prevRange) {
-    const prev = prevRun ? await prevRun.p : await computeAny(ctx, rt, m, { ...args, range: prevRange });
+    const prev = prevMissing ? missingPrev : prevRun ? await prevRun.p : await computeAny(ctx, rt, m, prevArgs!);
     comparePrevious(out, prev, { groupBy, grain, range, prevRange });
   } else if (input.compare === "counterpart" && def.counterpart) {
     const cp = rt.metrics.get(def.counterpart) ?? (m.scope !== "core" ? rt.metrics.get(scopedName("scenario", m.scope, def.counterpart)) : undefined) ?? findCoreMetric(rt, def.counterpart);

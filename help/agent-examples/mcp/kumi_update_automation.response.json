@@ -1,0 +1,32 @@
+{
+  "_meta": {
+    "kumi/untrusted": [
+      "/data"
+    ],
+    "io.modelcontextprotocol/serverInfo": {
+      "name": "kumi",
+      "title": "Kumi",
+      "version": "1.0.0"
+    }
+  },
+  "content": [
+    {
+      "type": "text",
+      "text": "已生成确认请求：请用户在 Kumi 里确认（https://kumi.example.com/confirm/act_example4）。没确认之前什么都没执行，不要说已经做了；之后用 kumi_action_status 查结果。"
+    }
+  ],
+  "structuredContent": {
+    "status": "awaiting_confirmation",
+    "actionId": "act_example4",
+    "confirmUrl": "https://kumi.example.com/confirm/act_example4",
+    "risk": "medium",
+    "data": {
+      "preview": {
+        "title": "修改自动化「周一投放复盘」",
+        "summary": "修改自动化「周一投放复盘」",
+        "risk": "medium"
+      }
+    }
+  },
+  "resultType": "complete"
+}

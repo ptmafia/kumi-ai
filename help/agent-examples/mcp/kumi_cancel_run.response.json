@@ -1,0 +1,19 @@
+{
+  "content": [
+    {
+      "type": "text",
+      "text": "已停止。"
+    }
+  ],
+  "structuredContent": {
+    "ok": true
+  },
+  "resultType": "complete",
+  "_meta": {
+    "io.modelcontextprotocol/serverInfo": {
+      "name": "kumi",
+      "title": "Kumi",
+      "version": "1.0.0"
+    }
+  }
+}

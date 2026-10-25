@@ -1,0 +1,12 @@
+{
+  "type": "monthly_featured",
+  "entries": [
+    {
+      "product": "银灰跑鞋",
+      "reason": "双11 主推新品，库存充足",
+      "start_date": "2026-11-01",
+      "end_date": "2026-11-30",
+      "campaign": "双11 Meta m8"
+    }
+  ]
+}

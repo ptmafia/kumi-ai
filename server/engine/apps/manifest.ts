@@ -63,7 +63,7 @@ const toolSchema = z
   })
   .strict();
 
-const schema = z
+export const manifestSchema = z
   .object({
     manifestVersion: z.literal(2, { errorMap: () => ({ message: "manifestVersion 只能是 2（用新版模板的 kumi-app.json）" }) }),
     name: z.string().trim().min(1, "name 不能为空").max(60),
@@ -100,7 +100,7 @@ const schema = z
 export function parseManifest(raw: unknown): AppManifest {
   if (raw && typeof raw === "object" && !Array.isArray(raw) && "backend" in raw && (raw as { backend: unknown }).backend != null)
     fail(400, "kumi-app.json 不合法：暂不支持应用后端，backend 先填 null");
-  const r = schema.safeParse(raw);
+  const r = manifestSchema.safeParse(raw);
   if (!r.success) {
     const i = r.error.issues[0];
     const where = i.path.length ? `${i.path.join(".")}：` : "";

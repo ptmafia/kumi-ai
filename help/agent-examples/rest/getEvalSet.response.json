@@ -1,0 +1,24 @@
+{
+  "id": "evalset_d110001",
+  "workspaceId": "ws_kumi_demo",
+  "kind": "evalset",
+  "name": "双十一问答",
+  "data": {
+    "cases": [
+      {
+        "input": "银灰跑鞋上周 ROAS？",
+        "expectedOutput": "3.2",
+        "id": "c_d110001"
+      }
+    ],
+    "description": ""
+  },
+  "hasSecret": false,
+  "createdAt": 1793755800649,
+  "updatedAt": 1793755800649,
+  "assetKind": "evalset",
+  "ownerId": "usr_li_na",
+  "visibility": "view",
+  "parentId": null,
+  "permission": "edit"
+}

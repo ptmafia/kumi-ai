@@ -1,0 +1,112 @@
+{
+  "session": {
+    "id": "session_d110003",
+    "workspaceId": "ws_kumi_demo",
+    "agentId": "agent_d110001",
+    "name": "双十一预热复盘",
+    "archived": 0,
+    "activeRun": null,
+    "createdAt": 1793755800561,
+    "updatedAt": 1793755800586,
+    "storagePath": null,
+    "activeBranch": null,
+    "lastPreview": "银灰跑鞋上周 ROAS？",
+    "needsResume": 0,
+    "migratedAt": null,
+    "appRef": null,
+    "appUserId": null,
+    "kind": "conversation",
+    "createdBy": "usr_li_na",
+    "approvalMode": null,
+    "lastFinishedAt": 1793755800586,
+    "build": null,
+    "effectiveApprovalMode": "sandbox"
+  },
+  "messages": [
+    {
+      "id": "8",
+      "role": "user",
+      "content": "银灰跑鞋上周 ROAS？",
+      "data": {
+        "role": "user",
+        "content": "银灰跑鞋上周 ROAS？",
+        "timestamp": 1793755800578
+      },
+      "runId": "run_d110004",
+      "createdAt": 1793755800578,
+      "siblings": {
+        "index": 0,
+        "total": 1,
+        "targets": [
+          "branch:1"
+        ]
+      }
+    },
+    {
+      "id": "12",
+      "role": "assistant",
+      "content": "银灰跑鞋上周 ROAS 3.2，预热期花费 ¥5,600。",
+      "data": {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "银灰跑鞋上周 ROAS 3.2，预热期花费 ¥5,600。"
+          }
+        ],
+        "api": "openai-completions",
+        "provider": "provider_d110001",
+        "model": "deepseek-chat",
+        "usage": {
+          "input": 5,
+          "output": 3,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "reasoning": 0,
+          "totalTokens": 8,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "total": 0
+          }
+        },
+        "stopReason": "stop",
+        "timestamp": 1793755800580,
+        "responseId": "chatcmpl-scripted",
+        "rawStopReason": "stop",
+        "durationMs": 3
+      },
+      "runId": "run_d110004",
+      "createdAt": 1793755800580,
+      "durationMs": 3
+    }
+  ],
+  "runs": [
+    {
+      "id": "run_d110004",
+      "sessionId": "session_d110003",
+      "status": "completed",
+      "mode": "live",
+      "inputTokens": 5,
+      "outputTokens": 3,
+      "turns": 1,
+      "toolCalls": 0,
+      "error": null,
+      "createdAt": 1793755800569,
+      "finishedAt": 1793755800586,
+      "cost": 0,
+      "agentId": "agent_d110001",
+      "reasoningMs": 0,
+      "waitedMs": 0,
+      "cacheReadTokens": 0,
+      "cacheWriteTokens": 0,
+      "credits": 0,
+      "agentName": "双十一投放复盘"
+    }
+  ],
+  "subRuns": [],
+  "otherBranchUserMessages": 0,
+  "reviews": []
+}

@@ -1,0 +1,1844 @@
+{
+  "capabilities": [
+    {
+      "id": "C01",
+      "name": "一句话问数、快速回答（单指标先出数）",
+      "audience": "both",
+      "concept": [
+        "ask/conversations"
+      ],
+      "how_to": [
+        "ask/ask-data"
+      ],
+      "troubleshooting": [
+        "troubleshoot/answers"
+      ]
+    },
+    {
+      "id": "C02",
+      "name": "工作卡片与最终回答、实时进度（「正在从 Meta 取数 · 3/8」）",
+      "audience": "human",
+      "concept": [
+        "ask/conversations"
+      ],
+      "how_to": [
+        "ask/running"
+      ],
+      "troubleshooting": [
+        "troubleshoot/confirm-runs"
+      ]
+    },
+    {
+      "id": "C03",
+      "name": "「怎么算的」、口径版本切换、计算步骤",
+      "audience": "both",
+      "concept": [
+        "philosophy/traceable-numbers"
+      ],
+      "how_to": [
+        "ask/how-calculated"
+      ],
+      "reference": [
+        "dev/ref/cards"
+      ],
+      "troubleshooting": [
+        "troubleshoot/answers"
+      ]
+    },
+    {
+      "id": "C04",
+      "name": "「我替你做了这些选择」与改了重算",
+      "audience": "human",
+      "concept": [
+        "philosophy/you-decide"
+      ],
+      "how_to": [
+        "ask/how-calculated"
+      ],
+      "troubleshooting": [
+        "troubleshoot/answers"
+      ]
+    },
+    {
+      "id": "C05",
+      "name": "数字核对、没取全提示",
+      "audience": "both",
+      "concept": [
+        "philosophy/traceable-numbers"
+      ],
+      "how_to": [
+        "ask/how-calculated"
+      ],
+      "reference": [
+        "dev/ref/cards"
+      ],
+      "troubleshooting": [
+        "troubleshoot/answers"
+      ]
+    },
+    {
+      "id": "C06",
+      "name": "交互卡片：kpi、chart、table、compare、diff、timeline、checklist、email、google_ad、meta_ad、channel_post",
+      "audience": "both",
+      "concept": [
+        "ask/cards"
+      ],
+      "how_to": [
+        "ask/cards"
+      ],
+      "reference": [
+        "dev/ref/cards"
+      ]
+    },
+    {
+      "id": "C07",
+      "name": "卡片分享图（分享预览，数据层隐去敏感信息）",
+      "audience": "human",
+      "concept": [
+        "ask/cards"
+      ],
+      "how_to": [
+        "ask/cards"
+      ]
+    },
+    {
+      "id": "C08",
+      "name": "输入框「+」菜单、@ 引用资产、/ 技能与模板",
+      "audience": "human",
+      "concept": [
+        "philosophy/say-it"
+      ],
+      "how_to": [
+        "ask/composer"
+      ]
+    },
+    {
+      "id": "C09",
+      "name": "思考等级、会话确认方式、发送键",
+      "audience": "human",
+      "concept": [
+        "ask/composer"
+      ],
+      "how_to": [
+        "ask/composer"
+      ]
+    },
+    {
+      "id": "C10",
+      "name": "附件：每条最多 8 个、单个 20 MB、合计 40 MB；表格精确引用到格",
+      "audience": "human",
+      "concept": [
+        "ask/attachments"
+      ],
+      "how_to": [
+        "ask/attachments"
+      ],
+      "reference": [
+        "dev/ref/limits"
+      ],
+      "troubleshooting": [
+        "troubleshoot/apps-skills"
+      ]
+    },
+    {
+      "id": "C11",
+      "name": "个人信息打码（列名、判定、格式三路）",
+      "audience": "both",
+      "concept": [
+        "account/privacy-security"
+      ],
+      "how_to": [
+        "ask/attachments"
+      ]
+    },
+    {
+      "id": "C12",
+      "name": "插话、排队、下一轮再问、停止、继续",
+      "audience": "human",
+      "concept": [
+        "ask/conversations"
+      ],
+      "how_to": [
+        "ask/running"
+      ],
+      "troubleshooting": [
+        "troubleshoot/confirm-runs"
+      ]
+    },
+    {
+      "id": "C13",
+      "name": "编辑重发、重新生成、分支",
+      "audience": "human",
+      "concept": [
+        "ask/conversations"
+      ],
+      "how_to": [
+        "ask/running"
+      ]
+    },
+    {
+      "id": "C14",
+      "name": "并行子任务（并行数设置）",
+      "audience": "human",
+      "concept": [
+        "ask/conversations"
+      ],
+      "how_to": [
+        "ask/running"
+      ],
+      "reference": [
+        "dev/ref/limits"
+      ]
+    },
+    {
+      "id": "C15",
+      "name": "确认卡（允许 / 修改后执行 / 拒绝、过期、批量、以后自动执行）",
+      "audience": "both",
+      "concept": [
+        "philosophy/one-gate"
+      ],
+      "how_to": [
+        "ask/confirm-cards"
+      ],
+      "troubleshooting": [
+        "troubleshoot/confirm-runs"
+      ]
+    },
+    {
+      "id": "C16",
+      "name": "提问卡（全部按推荐、跳过）",
+      "audience": "human",
+      "concept": [
+        "philosophy/you-decide"
+      ],
+      "how_to": [
+        "ask/confirm-cards"
+      ]
+    },
+    {
+      "id": "C17",
+      "name": "评审单（发起、逐项通过 / 退回、结论写回）",
+      "audience": "human",
+      "concept": [
+        "ask/reviews"
+      ],
+      "how_to": [
+        "ask/reviews"
+      ]
+    },
+    {
+      "id": "C18",
+      "name": "会话管理：重命名、导出、归档、回收站、全部会话页的筛选",
+      "audience": "human",
+      "concept": [
+        "ask/conversations"
+      ],
+      "how_to": [
+        "ask/conversations"
+      ]
+    },
+    {
+      "id": "C19",
+      "name": "查看运行追踪",
+      "audience": "human",
+      "concept": [
+        "ask/conversations"
+      ],
+      "how_to": [
+        "ask/running"
+      ],
+      "troubleshooting": [
+        "troubleshoot/confirm-runs"
+      ]
+    },
+    {
+      "id": "C20",
+      "name": "会话内提示条：连接、写权限、技能环境变量、MCP 连不上、积分用完",
+      "audience": "human",
+      "concept": [
+        "ask/conversations"
+      ],
+      "how_to": [
+        "skills/use-skills",
+        "account/plans-billing"
+      ]
+    },
+    {
+      "id": "C21",
+      "name": "回复语言（跟随提问语言）",
+      "audience": "human",
+      "concept": [
+        "ask/conversations"
+      ],
+      "how_to": [
+        "account/profile"
+      ]
+    },
+    {
+      "id": "L01",
+      "name": "资产库：范围、类型、排序、目录、搜索正文",
+      "audience": "human",
+      "concept": [
+        "assets/what-are-assets"
+      ],
+      "how_to": [
+        "assets/library"
+      ],
+      "troubleshooting": [
+        "troubleshoot/access"
+      ]
+    },
+    {
+      "id": "L02",
+      "name": "存到资产库：新建，或更新为已有资产的新版本",
+      "audience": "human",
+      "concept": [
+        "assets/what-are-assets"
+      ],
+      "how_to": [
+        "assets/save-answers"
+      ]
+    },
+    {
+      "id": "L03",
+      "name": "页面与文件预览、版本、PDF、项目包「启动预览」",
+      "audience": "human",
+      "concept": [
+        "assets/what-are-assets"
+      ],
+      "how_to": [
+        "assets/library"
+      ]
+    },
+    {
+      "id": "L04",
+      "name": "数据表：筛选、增删改行、导出 CSV",
+      "audience": "human",
+      "concept": [
+        "assets/what-are-assets"
+      ],
+      "how_to": [
+        "assets/library"
+      ],
+      "reference": [
+        "dev/app-sdk"
+      ]
+    },
+    {
+      "id": "L05",
+      "name": "回收站 30 天、恢复、彻底删除",
+      "audience": "human",
+      "concept": [
+        "assets/what-are-assets"
+      ],
+      "how_to": [
+        "assets/library"
+      ],
+      "troubleshooting": [
+        "troubleshoot/access"
+      ]
+    },
+    {
+      "id": "L06",
+      "name": "分享：可查看 / 可编辑 / 可管理、跟随目录、移动时权限变化",
+      "audience": "human",
+      "concept": [
+        "philosophy/your-permissions"
+      ],
+      "how_to": [
+        "assets/share-permissions"
+      ],
+      "troubleshooting": [
+        "troubleshoot/access"
+      ]
+    },
+    {
+      "id": "L07",
+      "name": "工作空间链接与公开链接（7 / 30 / 90 天或不过期）",
+      "audience": "human",
+      "concept": [
+        "assets/share-permissions"
+      ],
+      "how_to": [
+        "assets/share-permissions"
+      ],
+      "troubleshooting": [
+        "troubleshoot/access"
+      ]
+    },
+    {
+      "id": "L08",
+      "name": "转移所有权、成员离开时交接",
+      "audience": "human",
+      "concept": [
+        "assets/transfer"
+      ],
+      "how_to": [
+        "assets/transfer"
+      ]
+    },
+    {
+      "id": "L09",
+      "name": "发布为应用（从资产）",
+      "audience": "human",
+      "concept": [
+        "apps/what-are-apps"
+      ],
+      "how_to": [
+        "apps/create-app"
+      ]
+    },
+    {
+      "id": "O01",
+      "name": "本体总概念",
+      "audience": "both",
+      "concept": [
+        "ontology/what-is-ontology"
+      ],
+      "reference": [
+        "dev/ref/ontology-schema"
+      ]
+    },
+    {
+      "id": "O02",
+      "name": "公共本体与场景本体、引用与扩展",
+      "audience": "both",
+      "concept": [
+        "ontology/public-and-scenario"
+      ],
+      "how_to": [
+        "ontology/public-and-scenario"
+      ],
+      "reference": [
+        "dev/ref/ontology-schema"
+      ]
+    },
+    {
+      "id": "O03",
+      "name": "本体设置：来源参数、时区、币种、每周开始于",
+      "audience": "human",
+      "concept": [
+        "ontology/public-and-scenario"
+      ],
+      "how_to": [
+        "ontology/public-and-scenario"
+      ],
+      "troubleshooting": [
+        "troubleshoot/answers"
+      ]
+    },
+    {
+      "id": "O04",
+      "name": "平台数据包与默认口径（Meta、Google Ads、Shopify、GA4、Ptengine）",
+      "audience": "both",
+      "concept": [
+        "ontology/data-packs"
+      ],
+      "how_to": [
+        "ontology/data-packs"
+      ],
+      "reference": [
+        "dev/ref/ontology-schema"
+      ]
+    },
+    {
+      "id": "O05",
+      "name": "在对话里搭本体：模板、取样、选择题、基准问题；营销起步模板",
+      "audience": "human",
+      "concept": [
+        "philosophy/say-it"
+      ],
+      "how_to": [
+        "ontology/build-in-conversation"
+      ]
+    },
+    {
+      "id": "O06",
+      "name": "对象类型与属性：主键、时间属性、标题属性、同义词、来源",
+      "audience": "both",
+      "concept": [
+        "ontology/types-properties"
+      ],
+      "how_to": [
+        "ontology/types-properties"
+      ],
+      "reference": [
+        "dev/ref/ontology-schema"
+      ]
+    },
+    {
+      "id": "O07",
+      "name": "关系、业务地图、关系图 / 数据视图 / 表、大本体浏览",
+      "audience": "both",
+      "concept": [
+        "ontology/relationships"
+      ],
+      "how_to": [
+        "ontology/relationships"
+      ],
+      "reference": [
+        "dev/ref/ontology-schema"
+      ]
+    },
+    {
+      "id": "O08",
+      "name": "指标口径：度量与指标、平台口径 / 自有口径、试算、版本",
+      "audience": "both",
+      "concept": [
+        "philosophy/shared-understanding"
+      ],
+      "how_to": [
+        "ontology/define-metric"
+      ],
+      "reference": [
+        "dev/ref/ontology-schema"
+      ],
+      "troubleshooting": [
+        "troubleshoot/answers"
+      ]
+    },
+    {
+      "id": "O09",
+      "name": "验证规则（拦下或只提醒）与 AI 指令",
+      "audience": "both",
+      "concept": [
+        "ontology/constraints-guidance"
+      ],
+      "how_to": [
+        "ontology/constraints-guidance"
+      ],
+      "reference": [
+        "dev/ref/ontology-schema"
+      ]
+    },
+    {
+      "id": "O10",
+      "name": "动作：集成动作 / 内部动作、确认条件、评审条件、可自动执行",
+      "audience": "both",
+      "concept": [
+        "philosophy/one-gate"
+      ],
+      "how_to": [
+        "ontology/actions"
+      ],
+      "reference": [
+        "dev/ref/ontology-schema"
+      ],
+      "troubleshooting": [
+        "troubleshoot/confirm-runs"
+      ]
+    },
+    {
+      "id": "O11",
+      "name": "分群、分组规则（开头是 / 正则）、负责人（认领 / 指定）",
+      "audience": "human",
+      "concept": [
+        "ontology/segments-owners"
+      ],
+      "how_to": [
+        "ontology/segments-owners"
+      ]
+    },
+    {
+      "id": "O12",
+      "name": "对象列表：实时 / 团队维护、筛选、导出、对象抽屉",
+      "audience": "human",
+      "concept": [
+        "ontology/objects-import"
+      ],
+      "how_to": [
+        "ontology/objects-import"
+      ],
+      "troubleshooting": [
+        "troubleshoot/answers"
+      ]
+    },
+    {
+      "id": "O13",
+      "name": "上传文件导入（CSV / xlsx / JSON，20 MB，5,000 行）、小数点、个人信息同意",
+      "audience": "human",
+      "concept": [
+        "ontology/objects-import"
+      ],
+      "how_to": [
+        "ontology/objects-import"
+      ],
+      "reference": [
+        "dev/ref/limits"
+      ],
+      "troubleshooting": [
+        "troubleshoot/answers"
+      ]
+    },
+    {
+      "id": "O14",
+      "name": "变更清单、评审、发布前检查、前后对比、版本历史、回滚、评审记录",
+      "audience": "human",
+      "concept": [
+        "ontology/publish-review"
+      ],
+      "how_to": [
+        "ontology/publish-review"
+      ]
+    },
+    {
+      "id": "O15",
+      "name": "导入 / 导出定义（kumi.ontology/1）",
+      "audience": "both",
+      "concept": [
+        "ontology/publish-review"
+      ],
+      "how_to": [
+        "dev/ontology-format"
+      ],
+      "reference": [
+        "dev/ref/ontology-schema"
+      ]
+    },
+    {
+      "id": "O16",
+      "name": "检查平台字段变化、自动应用、撤销",
+      "audience": "human",
+      "concept": [
+        "ontology/drift-improve"
+      ],
+      "how_to": [
+        "ontology/drift-improve"
+      ]
+    },
+    {
+      "id": "O17",
+      "name": "改进建议、同义词自动补、缺口进「待处理」",
+      "audience": "human",
+      "concept": [
+        "philosophy/assets-as-context"
+      ],
+      "how_to": [
+        "ontology/drift-improve"
+      ]
+    },
+    {
+      "id": "O18",
+      "name": "背景信息：代言人、季节主题、本月主推、活动主推商品、目标与 KPI、策略、利润与成本、竞品、决策记录、新加一类",
+      "audience": "both",
+      "concept": [
+        "philosophy/shared-understanding"
+      ],
+      "how_to": [
+        "ontology/context-signals"
+      ],
+      "reference": [
+        "dev/ref/mcp-tools"
+      ]
+    },
+    {
+      "id": "O19",
+      "name": "库存与主推缺货（接了 Shopify 时）",
+      "audience": "human",
+      "concept": [
+        "ontology/context-signals"
+      ],
+      "how_to": [
+        "scenarios/featured-stock"
+      ]
+    },
+    {
+      "id": "O20",
+      "name": "外部信号：天气、节假日、新闻热点、X",
+      "audience": "human",
+      "concept": [
+        "ontology/context-signals"
+      ],
+      "how_to": [
+        "ontology/context-signals"
+      ]
+    },
+    {
+      "id": "O21",
+      "name": "本体转移所有权、删除与恢复公共本体",
+      "audience": "human",
+      "concept": [
+        "ontology/public-and-scenario"
+      ],
+      "how_to": [
+        "ontology/publish-review"
+      ]
+    },
+    {
+      "id": "O22",
+      "name": "限定使用本体的 Agent",
+      "audience": "human",
+      "concept": [
+        "agents/what-are-agents"
+      ],
+      "how_to": [
+        "ontology/public-and-scenario"
+      ]
+    },
+    {
+      "id": "O23",
+      "name": "套餐：场景本体数、对象数 / 关系数上限",
+      "audience": "human",
+      "concept": [
+        "account/plans-billing"
+      ],
+      "reference": [
+        "dev/ref/limits"
+      ],
+      "troubleshooting": [
+        "troubleshoot/plans-limits"
+      ]
+    },
+    {
+      "id": "R01",
+      "name": "首页「今天」：6 个板块、最多 3 条、按钮、降频、设置",
+      "audience": "human",
+      "concept": [
+        "philosophy/proactive"
+      ],
+      "how_to": [
+        "today/today"
+      ],
+      "troubleshooting": [
+        "troubleshoot/automations"
+      ]
+    },
+    {
+      "id": "R02",
+      "name": "自动规则：一句话建、30 天试跑、检查频率",
+      "audience": "both",
+      "concept": [
+        "philosophy/proactive"
+      ],
+      "how_to": [
+        "today/rules"
+      ],
+      "reference": [
+        "dev/ref/mcp-tools"
+      ],
+      "troubleshooting": [
+        "troubleshoot/automations"
+      ]
+    },
+    {
+      "id": "R03",
+      "name": "规则响应：通知、请 Agent 分析、准备动作、自动执行、撤回、90 天到期续期",
+      "audience": "human",
+      "concept": [
+        "philosophy/one-gate"
+      ],
+      "how_to": [
+        "today/rule-responses"
+      ],
+      "troubleshooting": [
+        "troubleshoot/automations"
+      ]
+    },
+    {
+      "id": "R04",
+      "name": "按时间的自动化：每天 / 每周 / 每月、发给谁、存资产库、写操作停下等确认",
+      "audience": "both",
+      "concept": [
+        "philosophy/proactive"
+      ],
+      "how_to": [
+        "today/automations"
+      ],
+      "reference": [
+        "dev/ref/mcp-tools"
+      ],
+      "troubleshooting": [
+        "troubleshoot/automations"
+      ]
+    },
+    {
+      "id": "R05",
+      "name": "运行身份、改动后换身份、创建者离开后暂停、接管",
+      "audience": "human",
+      "concept": [
+        "philosophy/your-permissions"
+      ],
+      "how_to": [
+        "today/manage-automations"
+      ],
+      "troubleshooting": [
+        "troubleshoot/automations"
+      ]
+    },
+    {
+      "id": "R06",
+      "name": "立刻运行、暂停、恢复、错过补跑（6 小时内）、连续失败 3 次暂停",
+      "audience": "human",
+      "concept": [
+        "today/automations"
+      ],
+      "how_to": [
+        "today/manage-automations"
+      ],
+      "reference": [
+        "dev/ref/limits"
+      ],
+      "troubleshooting": [
+        "troubleshoot/automations"
+      ]
+    },
+    {
+      "id": "R07",
+      "name": "额度：每天 50 次、最多 100 个、规则条数（按套餐）",
+      "audience": "both",
+      "how_to": [
+        "today/manage-automations"
+      ],
+      "reference": [
+        "dev/ref/limits"
+      ],
+      "troubleshooting": [
+        "troubleshoot/plans-limits"
+      ]
+    },
+    {
+      "id": "R08",
+      "name": "通知：类型、按钮（看看 / 静默 7 天 / 不再提醒我 / 续期）、全部标为已读；规则提醒每日邮件",
+      "audience": "human",
+      "concept": [
+        "today/notifications"
+      ],
+      "how_to": [
+        "today/notifications"
+      ]
+    },
+    {
+      "id": "R09",
+      "name": "「等你处理」",
+      "audience": "human",
+      "concept": [
+        "philosophy/you-decide"
+      ],
+      "how_to": [
+        "today/notifications"
+      ]
+    },
+    {
+      "id": "D01",
+      "name": "连接与能力四个页签总览；读与写的区别",
+      "audience": "both",
+      "concept": [
+        "data/connections-overview"
+      ]
+    },
+    {
+      "id": "D02",
+      "name": "先接后答：在会话里接，答完原问题",
+      "audience": "human",
+      "concept": [
+        "philosophy/answer-first"
+      ],
+      "how_to": [
+        "data/connect-in-conversation"
+      ],
+      "troubleshooting": [
+        "troubleshoot/connections"
+      ]
+    },
+    {
+      "id": "D03",
+      "name": "Meta 广告",
+      "audience": "human",
+      "concept": [
+        "data/connections-overview"
+      ],
+      "how_to": [
+        "data/meta"
+      ],
+      "troubleshooting": [
+        "troubleshoot/connections"
+      ]
+    },
+    {
+      "id": "D04",
+      "name": "Google Ads",
+      "audience": "human",
+      "concept": [
+        "data/connections-overview"
+      ],
+      "how_to": [
+        "data/google-ads"
+      ],
+      "troubleshooting": [
+        "troubleshoot/connections"
+      ]
+    },
+    {
+      "id": "D05",
+      "name": "Shopify",
+      "audience": "human",
+      "concept": [
+        "data/connections-overview"
+      ],
+      "how_to": [
+        "data/shopify"
+      ],
+      "troubleshooting": [
+        "troubleshoot/connections"
+      ]
+    },
+    {
+      "id": "D06",
+      "name": "GA4",
+      "audience": "human",
+      "concept": [
+        "data/connections-overview"
+      ],
+      "how_to": [
+        "data/ga4"
+      ],
+      "troubleshooting": [
+        "troubleshoot/connections"
+      ]
+    },
+    {
+      "id": "D07",
+      "name": "Ptengine（走 MCP）",
+      "audience": "human",
+      "concept": [
+        "data/connections-overview"
+      ],
+      "how_to": [
+        "data/ptengine"
+      ],
+      "troubleshooting": [
+        "troubleshoot/connections"
+      ]
+    },
+    {
+      "id": "D08",
+      "name": "其他平台：能被点名识别、没有数据包的平台（TikTok、LINE 広告等）与任意 HTTP API",
+      "audience": "both",
+      "concept": [
+        "data/connections-overview"
+      ],
+      "how_to": [
+        "data/other-platforms"
+      ],
+      "reference": [
+        "dev/ref/integration"
+      ],
+      "troubleshooting": [
+        "troubleshoot/connections"
+      ]
+    },
+    {
+      "id": "D09",
+      "name": "系统集成：凭据方式（无 / 每人 / 共用）、六种认证、额外请求头、OAuth 设置、动作、试调用、历史、发布、复制、限定 Agent",
+      "audience": "both",
+      "concept": [
+        "data/connections-overview"
+      ],
+      "how_to": [
+        "data/other-platforms"
+      ],
+      "reference": [
+        "dev/ref/integration"
+      ],
+      "troubleshooting": [
+        "troubleshoot/connections"
+      ]
+    },
+    {
+      "id": "D10",
+      "name": "MCP 连接：Bearer / OAuth 2.1 / 无认证、工具勾选、按工具设确认方式、MCP 界面、版本回滚、健康提示",
+      "audience": "both",
+      "concept": [
+        "data/connections-overview"
+      ],
+      "how_to": [
+        "data/mcp-connections"
+      ],
+      "troubleshooting": [
+        "troubleshoot/connections"
+      ]
+    },
+    {
+      "id": "D11",
+      "name": "写权限：开启、标准写动作（Meta / Google Ads 的活动状态与预算）、套餐 writeActions",
+      "audience": "human",
+      "concept": [
+        "philosophy/one-gate"
+      ],
+      "how_to": [
+        "data/write-permissions"
+      ],
+      "reference": [
+        "dev/ref/limits"
+      ],
+      "troubleshooting": [
+        "troubleshoot/plans-limits"
+      ]
+    },
+    {
+      "id": "D12",
+      "name": "实时取数：分块并行、缓存 2 分钟、限流退避、取不全说明",
+      "audience": "both",
+      "concept": [
+        "philosophy/traceable-numbers"
+      ],
+      "how_to": [
+        "ask/how-calculated"
+      ],
+      "reference": [
+        "dev/ref/limits"
+      ],
+      "troubleshooting": [
+        "troubleshoot/answers"
+      ]
+    },
+    {
+      "id": "D13",
+      "name": "授权过期：只在真的要用时提醒、重新授权",
+      "audience": "human",
+      "concept": [
+        "data/connections-overview"
+      ],
+      "how_to": [
+        "data/mcp-connections",
+        "data/meta"
+      ],
+      "troubleshooting": [
+        "troubleshoot/connections"
+      ]
+    },
+    {
+      "id": "D14",
+      "name": "复制系统集成到其他工作空间",
+      "audience": "human",
+      "concept": [
+        "data/other-platforms"
+      ],
+      "how_to": [
+        "data/other-platforms"
+      ]
+    },
+    {
+      "id": "P01",
+      "name": "应用是什么、全部应用页（探索 / 我的 / 已安装）",
+      "audience": "both",
+      "concept": [
+        "apps/what-are-apps"
+      ],
+      "how_to": [
+        "apps/use-install"
+      ]
+    },
+    {
+      "id": "P02",
+      "name": "新建：一句话、从模板（8 个示例）、从资产、修改已有；前置条件",
+      "audience": "human",
+      "concept": [
+        "philosophy/say-it"
+      ],
+      "how_to": [
+        "apps/create-app"
+      ],
+      "troubleshooting": [
+        "troubleshoot/apps-skills"
+      ]
+    },
+    {
+      "id": "P03",
+      "name": "接着改（E 键、菜单、⌘K）、版本与回滚",
+      "audience": "human",
+      "concept": [
+        "apps/what-are-apps"
+      ],
+      "how_to": [
+        "apps/iterate-versions"
+      ]
+    },
+    {
+      "id": "P04",
+      "name": "安装同意、权限、选 Agent、固定、卸载、停用后重新启用",
+      "audience": "human",
+      "concept": [
+        "philosophy/your-permissions"
+      ],
+      "how_to": [
+        "apps/use-install"
+      ],
+      "reference": [
+        "dev/ref/app-manifest"
+      ],
+      "troubleshooting": [
+        "troubleshoot/apps-skills"
+      ]
+    },
+    {
+      "id": "P05",
+      "name": "应用设置：谁能用、权限撤回、给 Agent 用的工具、嵌入、修改地址、存为团队模板、停用与删除",
+      "audience": "human",
+      "concept": [
+        "apps/what-are-apps"
+      ],
+      "how_to": [
+        "apps/app-settings"
+      ]
+    },
+    {
+      "id": "P06",
+      "name": "应用嵌在会话里、侧边展开、外链询问、写操作确认",
+      "audience": "human",
+      "concept": [
+        "apps/what-are-apps"
+      ],
+      "how_to": [
+        "apps/use-install"
+      ]
+    },
+    {
+      "id": "P07",
+      "name": "上架商店（平台管理员）",
+      "excluded": true
+    },
+    {
+      "id": "P08",
+      "name": "SDK、manifest、数据表、读本体、应用工具",
+      "audience": "agent",
+      "concept": [
+        "apps/what-are-apps"
+      ],
+      "how_to": [
+        "dev/app-quickstart",
+        "dev/app-sdk"
+      ],
+      "reference": [
+        "dev/ref/app-manifest"
+      ],
+      "troubleshooting": [
+        "troubleshoot/apps-skills"
+      ]
+    },
+    {
+      "id": "P09",
+      "name": "套餐：应用数、数据容量、行数",
+      "audience": "human",
+      "concept": [
+        "account/plans-billing"
+      ],
+      "reference": [
+        "dev/ref/limits"
+      ],
+      "troubleshooting": [
+        "troubleshoot/plans-limits"
+      ]
+    },
+    {
+      "id": "S01",
+      "name": "技能是什么、什么时候用",
+      "audience": "both",
+      "concept": [
+        "skills/what-are-skills"
+      ]
+    },
+    {
+      "id": "S02",
+      "name": "新建（交给 Kumi）、上传 SKILL.md / ZIP、下载示例、删除",
+      "audience": "both",
+      "concept": [
+        "skills/what-are-skills"
+      ],
+      "how_to": [
+        "skills/use-skills"
+      ],
+      "reference": [
+        "dev/ref/skill-format"
+      ],
+      "troubleshooting": [
+        "troubleshoot/apps-skills"
+      ]
+    },
+    {
+      "id": "S03",
+      "name": "环境变量：共用 / 我自己的、缺了「填写」、第一次使用要确认",
+      "audience": "both",
+      "concept": [
+        "skills/what-are-skills"
+      ],
+      "how_to": [
+        "skills/use-skills"
+      ],
+      "reference": [
+        "dev/ref/skill-format"
+      ],
+      "troubleshooting": [
+        "troubleshoot/apps-skills"
+      ]
+    },
+    {
+      "id": "S04",
+      "name": "在会话里用技能（/、+）",
+      "audience": "human",
+      "concept": [
+        "skills/what-are-skills"
+      ],
+      "how_to": [
+        "ask/composer"
+      ]
+    },
+    {
+      "id": "S05",
+      "name": "写技能：结构、scripts/、metadata.env、校验",
+      "audience": "agent",
+      "concept": [
+        "skills/what-are-skills"
+      ],
+      "how_to": [
+        "dev/skill-quickstart",
+        "dev/skill-debug"
+      ],
+      "reference": [
+        "dev/ref/skill-format"
+      ],
+      "troubleshooting": [
+        "troubleshoot/apps-skills"
+      ]
+    },
+    {
+      "id": "S06",
+      "name": "内置技能（卡片、应用制作等，用户不直接管理）",
+      "audience": "both",
+      "concept": [
+        "skills/what-are-skills"
+      ]
+    },
+    {
+      "id": "A01",
+      "name": "专用 Agent 与 Kumi 的区别；@ 请 Agent 回答",
+      "audience": "both",
+      "concept": [
+        "agents/what-are-agents"
+      ],
+      "how_to": [
+        "agents/what-are-agents"
+      ]
+    },
+    {
+      "id": "A02",
+      "name": "让 Kumi 建 Agent；编辑页：基本 / 能力 / 高级 / 质量；开关；运行参数；试用；版本；发布",
+      "audience": "human",
+      "concept": [
+        "agents/what-are-agents"
+      ],
+      "how_to": [
+        "agents/create-agent"
+      ]
+    },
+    {
+      "id": "A03",
+      "name": "质量：评估集、评估任务、自动评估抽样、通过率、评判模型；加入评估集",
+      "audience": "both",
+      "concept": [
+        "agents/quality"
+      ],
+      "how_to": [
+        "agents/quality"
+      ],
+      "reference": [
+        "dev/api-guide"
+      ]
+    },
+    {
+      "id": "A04",
+      "name": "个性化与记忆：参考已保存的记忆、参考聊天记录、「关于你」、导出、清空；所有者的全局开关",
+      "audience": "both",
+      "concept": [
+        "philosophy/assets-as-context"
+      ],
+      "how_to": [
+        "memory/memory"
+      ]
+    },
+    {
+      "id": "A05",
+      "name": "团队说明（≤ 4,000 字）、团队记忆（改动要确认）",
+      "audience": "human",
+      "concept": [
+        "philosophy/assets-as-context"
+      ],
+      "how_to": [
+        "memory/memory",
+        "team/kumi-settings"
+      ]
+    },
+    {
+      "id": "A06",
+      "name": "界面配置：侧栏最多 6 个、「今天」板块顺序、团队默认与个人、对比、回退、恢复默认、「用这份界面」",
+      "audience": "human",
+      "concept": [
+        "philosophy/everything-is-an-asset"
+      ],
+      "how_to": [
+        "ui/ui-config"
+      ]
+    },
+    {
+      "id": "T01",
+      "name": "四种角色与权限对照",
+      "audience": "both",
+      "concept": [
+        "team/roles"
+      ],
+      "how_to": [
+        "team/roles"
+      ],
+      "reference": [
+        "dev/ref/rest"
+      ],
+      "troubleshooting": [
+        "troubleshoot/access"
+      ]
+    },
+    {
+      "id": "T02",
+      "name": "邀请成员：一次性链接、7 天有效、Kumi 不发邮件",
+      "audience": "human",
+      "concept": [
+        "team/roles"
+      ],
+      "how_to": [
+        "team/invite-roles"
+      ],
+      "troubleshooting": [
+        "troubleshoot/access"
+      ]
+    },
+    {
+      "id": "T03",
+      "name": "改角色、席位、移除成员与交接、转让所有者",
+      "audience": "human",
+      "concept": [
+        "team/roles"
+      ],
+      "how_to": [
+        "team/members-manage"
+      ],
+      "troubleshooting": [
+        "troubleshoot/plans-limits"
+      ]
+    },
+    {
+      "id": "T04",
+      "name": "Kumi 助手设置：团队说明、团队记忆、默认模型、时区、可用连接与技能、权限与执行（确认方式、允许成员自动执行、运行代码、委派、运行上限、并行子任务）、我的自动执行操作",
+      "audience": "human",
+      "concept": [
+        "philosophy/one-gate"
+      ],
+      "how_to": [
+        "team/kumi-settings"
+      ]
+    },
+    {
+      "id": "T05",
+      "name": "模型连接：Kumi 模型（经济 / 标准 / 高级 / 旗舰）与自带 Key、高级设置、设为默认、复制、没有模型时",
+      "audience": "human",
+      "concept": [
+        "team/model-connections"
+      ],
+      "how_to": [
+        "team/model-connections"
+      ],
+      "troubleshooting": [
+        "troubleshoot/plans-limits"
+      ]
+    },
+    {
+      "id": "T06",
+      "name": "操作审计：筛选、导出 CSV",
+      "audience": "human",
+      "concept": [
+        "philosophy/one-gate"
+      ],
+      "how_to": [
+        "team/audit-data"
+      ]
+    },
+    {
+      "id": "T07",
+      "name": "数据与存储：加密、保留期、发给模型的内容、执行服务状态、删除工作空间",
+      "audience": "both",
+      "concept": [
+        "account/privacy-security"
+      ],
+      "how_to": [
+        "team/audit-data"
+      ]
+    },
+    {
+      "id": "T08",
+      "name": "分享设置（允许公开链接）、应用发布开关",
+      "audience": "human",
+      "concept": [
+        "assets/share-permissions"
+      ],
+      "how_to": [
+        "team/sharing-publish"
+      ],
+      "troubleshooting": [
+        "troubleshoot/apps-skills"
+      ]
+    },
+    {
+      "id": "T09",
+      "name": "API Key：权限、可访问的 Agent、有效期、只显示一次、吊销",
+      "audience": "both",
+      "concept": [
+        "dev/overview"
+      ],
+      "how_to": [
+        "dev/api-guide"
+      ],
+      "reference": [
+        "dev/ref/rest"
+      ],
+      "troubleshooting": [
+        "troubleshoot/plans-limits"
+      ]
+    },
+    {
+      "id": "T10",
+      "name": "已连接的外部应用：MCP 地址、各客户端步骤、你的连接 / 团队的连接、允许外部连接、在外部客户端直接确认",
+      "audience": "both",
+      "concept": [
+        "philosophy/same-kumi-everywhere"
+      ],
+      "how_to": [
+        "dev/mcp-connect",
+        "dev/mcp-manage"
+      ],
+      "reference": [
+        "dev/ref/oauth"
+      ],
+      "troubleshooting": [
+        "troubleshoot/connections"
+      ]
+    },
+    {
+      "id": "T11",
+      "name": "套餐与权益、积分包、席位、按月 / 按年、付款方式、开票信息、账单、取消与恢复、试用、逾期",
+      "audience": "human",
+      "concept": [
+        "account/plans-billing"
+      ],
+      "how_to": [
+        "account/plans-billing"
+      ],
+      "reference": [
+        "dev/ref/limits"
+      ],
+      "troubleshooting": [
+        "troubleshoot/plans-limits"
+      ]
+    },
+    {
+      "id": "T12",
+      "name": "用量：本周期 / 上周期 / 近 30 天，按来源 / 成员 / 助手 / 模型，导出",
+      "audience": "human",
+      "concept": [
+        "account/plans-billing"
+      ],
+      "how_to": [
+        "account/usage"
+      ]
+    },
+    {
+      "id": "T13",
+      "name": "账号：显示名、邮箱验证、改密码、语言、规则提醒每日邮件、切换与新建工作空间",
+      "audience": "human",
+      "how_to": [
+        "account/profile"
+      ],
+      "troubleshooting": [
+        "troubleshoot/access"
+      ]
+    },
+    {
+      "id": "T14",
+      "name": "登录、注册、初始化口令、接受邀请",
+      "audience": "human",
+      "how_to": [
+        "start/invited",
+        "account/profile"
+      ],
+      "troubleshooting": [
+        "troubleshoot/access"
+      ]
+    },
+    {
+      "id": "T15",
+      "name": "数据安全与隐私：加密、个人信息打码、外部内容只当资料、提示注入防护、记忆只自己可见",
+      "audience": "both",
+      "concept": [
+        "philosophy/your-permissions"
+      ],
+      "how_to": [
+        "account/privacy-security"
+      ]
+    },
+    {
+      "id": "T16",
+      "name": "侧栏、工作空间菜单、⌘K 搜索（拼音与假名）、账号菜单、快捷键",
+      "audience": "human",
+      "how_to": [
+        "start/interface"
+      ]
+    },
+    {
+      "id": "T17",
+      "name": "对话式上手：三条路线、每步跳过、接着做",
+      "audience": "human",
+      "concept": [
+        "philosophy/answer-first"
+      ],
+      "how_to": [
+        "start/first-answer",
+        "start/invited"
+      ]
+    },
+    {
+      "id": "T18",
+      "name": "平台管理（订阅、回答质量、商店）",
+      "excluded": true
+    },
+    {
+      "id": "X01",
+      "name": "Kumi MCP：接入（Claude Code、Codex CLI、Claude、ChatGPT、Cursor、VS Code）",
+      "audience": "both",
+      "concept": [
+        "philosophy/same-kumi-everywhere"
+      ],
+      "how_to": [
+        "dev/mcp-connect"
+      ],
+      "reference": [
+        "dev/ref/oauth"
+      ],
+      "troubleshooting": [
+        "troubleshoot/connections"
+      ]
+    },
+    {
+      "id": "X02",
+      "name": "MCP 工具：kumi_guide、describe_ontology、resolve_entity、query_objects、compute_metric、find_context、list_automations、action_status、search、fetch、ask_kumi、run_status、cancel_run、create/update_automation、create/update_rule、record_context、run_action、list_actions",
+      "audience": "agent",
+      "concept": [
+        "dev/mcp-concepts"
+      ],
+      "how_to": [
+        "dev/recipes/read",
+        "dev/recipes/write",
+        "dev/recipes/build"
+      ],
+      "reference": [
+        "dev/ref/mcp-tools"
+      ],
+      "troubleshooting": [
+        "troubleshoot/connections"
+      ]
+    },
+    {
+      "id": "X03",
+      "name": "MCP 资源、技能（skills/list、skills/get）、prompts、MCP Apps 确认卡",
+      "audience": "agent",
+      "concept": [
+        "dev/mcp-concepts"
+      ],
+      "how_to": [
+        "dev/recipes/read"
+      ],
+      "reference": [
+        "dev/ref/mcp-resources"
+      ]
+    },
+    {
+      "id": "X04",
+      "name": "确认通道：MCP Apps 卡片 → 表单 → URL → 链接；风险分级；action_status",
+      "audience": "both",
+      "concept": [
+        "philosophy/one-gate"
+      ],
+      "how_to": [
+        "dev/mcp-concepts",
+        "dev/recipes/write"
+      ],
+      "reference": [
+        "dev/ref/mcp-tools"
+      ],
+      "troubleshooting": [
+        "troubleshoot/confirm-runs"
+      ]
+    },
+    {
+      "id": "X05",
+      "name": "权限范围 kumi:read / run / write、令牌有效期、撤销、insufficient_scope",
+      "audience": "both",
+      "concept": [
+        "dev/mcp-concepts"
+      ],
+      "how_to": [
+        "dev/mcp-manage"
+      ],
+      "reference": [
+        "dev/ref/oauth"
+      ],
+      "troubleshooting": [
+        "troubleshoot/access"
+      ]
+    },
+    {
+      "id": "X06",
+      "name": "MCP 限流（每分钟 120 次等）",
+      "audience": "agent",
+      "how_to": [
+        "dev/mcp-concepts"
+      ],
+      "reference": [
+        "dev/ref/limits"
+      ],
+      "troubleshooting": [
+        "troubleshoot/plans-limits"
+      ]
+    },
+    {
+      "id": "X07",
+      "name": "REST：API Key、发起运行、SSE 事件、Idempotency-Key、awaiting_approval、/actions/:id/decision、sessions、resources、evals",
+      "audience": "both",
+      "concept": [
+        "dev/overview"
+      ],
+      "how_to": [
+        "dev/api-guide",
+        "dev/recipes/build"
+      ],
+      "reference": [
+        "dev/ref/rest"
+      ],
+      "troubleshooting": [
+        "troubleshoot/plans-limits"
+      ]
+    },
+    {
+      "id": "X08",
+      "name": "错误格式与错误码（402 计费码、409、429 queue_full 等）",
+      "audience": "both",
+      "reference": [
+        "dev/ref/errors"
+      ]
+    },
+    {
+      "id": "X09",
+      "name": "限额与配额（上传、技能包、本体、自动化、MCP、API Key 每分钟 60 次）",
+      "audience": "both",
+      "reference": [
+        "dev/ref/limits"
+      ],
+      "troubleshooting": [
+        "troubleshoot/plans-limits"
+      ]
+    },
+    {
+      "id": "X10",
+      "name": "技能包格式",
+      "audience": "both",
+      "concept": [
+        "skills/what-are-skills"
+      ],
+      "how_to": [
+        "dev/skill-quickstart",
+        "dev/skill-debug"
+      ],
+      "reference": [
+        "dev/ref/skill-format"
+      ],
+      "troubleshooting": [
+        "troubleshoot/apps-skills"
+      ]
+    },
+    {
+      "id": "X11",
+      "name": "应用 manifest、SDK、权限范围",
+      "audience": "agent",
+      "concept": [
+        "apps/what-are-apps"
+      ],
+      "how_to": [
+        "dev/app-quickstart",
+        "dev/app-sdk"
+      ],
+      "reference": [
+        "dev/ref/app-manifest"
+      ],
+      "troubleshooting": [
+        "troubleshoot/apps-skills"
+      ]
+    },
+    {
+      "id": "X12",
+      "name": "卡片 JSON 与数字出处规则（技能和应用作者用）",
+      "audience": "agent",
+      "concept": [
+        "ask/cards"
+      ],
+      "how_to": [
+        "dev/recipes/build"
+      ],
+      "reference": [
+        "dev/ref/cards"
+      ]
+    },
+    {
+      "id": "X13",
+      "name": "系统集成定义（actions、input schema、effect、preview）",
+      "audience": "agent",
+      "concept": [
+        "data/other-platforms"
+      ],
+      "how_to": [
+        "dev/recipes/build"
+      ],
+      "reference": [
+        "dev/ref/integration"
+      ]
+    },
+    {
+      "id": "X14",
+      "name": "本体定义格式",
+      "audience": "agent",
+      "concept": [
+        "ontology/what-is-ontology"
+      ],
+      "how_to": [
+        "dev/ontology-format"
+      ],
+      "reference": [
+        "dev/ref/ontology-schema"
+      ]
+    },
+    {
+      "id": "X15",
+      "name": "帮助站给 Agent 的入口：llms.txt、llms-full、.md、/agent/*.json",
+      "audience": "agent",
+      "concept": [
+        "dev/agent-readable"
+      ]
+    },
+    {
+      "id": "X16",
+      "name": "Kumi 在产品里查帮助站",
+      "audience": "both",
+      "concept": [
+        "dev/agent-readable"
+      ]
+    }
+  ],
+  "sources": {
+    "routes": {
+      "home": "C01",
+      "chat": "C01",
+      "sessions": "C18",
+      "agent": "A02",
+      "connections": "D01",
+      "assets": "L01",
+      "asset": "L03",
+      "settings": "T04",
+      "apps": "P01",
+      "store": "T18",
+      "quality": "T18",
+      "subscriptions": "T18",
+      "evalRun": "A03",
+      "evalSet": "A03",
+      "ontology": "O01",
+      "ontologyCore": "O02",
+      "ontologyScene": "O02",
+      "review": "C17",
+      "automations": "R04",
+      "automation": "R04",
+      "app": "P06",
+      "appSettings": "P05",
+      "invite": "T14",
+      "verifyEmail": "T13",
+      "link": "L07",
+      "publicLink": "L07",
+      "oauthConsent": "X05",
+      "mcpConfirm": "X04"
+    },
+    "settings": {
+      "assistant": "T04",
+      "models": "T05",
+      "members": "T03",
+      "billing": "T11",
+      "usage": "T12",
+      "api-keys": "T09",
+      "connected-apps": "T10",
+      "publish": "T08",
+      "sharing": "T08",
+      "audit": "T06",
+      "data": "T07",
+      "personalization": "A04"
+    },
+    "connection_tabs": {
+      "integrations": "D09",
+      "skills": "S02",
+      "mcp": "D10",
+      "agents": "A02"
+    },
+    "mcp_tools": {
+      "kumi_guide": "X02",
+      "kumi_describe_ontology": "X02",
+      "kumi_resolve_entity": "X02",
+      "kumi_query_objects": "X02",
+      "kumi_compute_metric": "X02",
+      "kumi_find_context": "O18",
+      "kumi_list_automations": "X02",
+      "kumi_action_status": "X04",
+      "search": "X02",
+      "fetch": "X02",
+      "ask_kumi": "X02",
+      "kumi_run_status": "X02",
+      "kumi_cancel_run": "X02",
+      "kumi_create_automation": "R04",
+      "kumi_update_automation": "R04",
+      "kumi_create_rule": "R02",
+      "kumi_update_rule": "R02",
+      "kumi_record_context": "O18",
+      "kumi_run_action": "X04",
+      "kumi_list_actions": "X04",
+      "kumi_confirm_view": "X04",
+      "kumi_confirm_decide": "X04"
+    },
+    "billing_errors": {
+      "plan_required": "T11",
+      "credits_exhausted": "T11",
+      "seat_required": "T03",
+      "payment_overdue": "T11",
+      "models_paused": "T05"
+    },
+    "entitlements": {
+      "monthlyCredits": "T11",
+      "modelTiers": "T05",
+      "editorSeatsIncluded": "T03",
+      "extraEditors": "T03",
+      "membersMax": "T03",
+      "ontologyScenarios": "O23",
+      "ontologyMaxObjects": "O23",
+      "ontologyMaxLinks": "O23",
+      "apps": "P09",
+      "appDataBytes": "P09",
+      "appTableRows": "P09",
+      "evals": "A03",
+      "apiKeys": "T09",
+      "rules": "R07",
+      "ruleAgent": "R03",
+      "ruleAgentRunsPerDay": "R03",
+      "ruleChecksPerDay": "R02",
+      "writeActions": "D11"
+    }
+  }
+}

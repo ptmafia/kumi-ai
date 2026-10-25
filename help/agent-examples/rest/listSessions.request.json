@@ -1,0 +1,10 @@
+{
+  "path": {},
+  "query": {
+    "kind": "all",
+    "limit": 10
+  },
+  "headers": {
+    "Authorization": "Bearer kumi_xxxxxxxxxxxxxxxxxxxxxxxx"
+  }
+}

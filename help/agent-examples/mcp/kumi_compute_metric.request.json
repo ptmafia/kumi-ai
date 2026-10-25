@@ -1,0 +1,13 @@
+{
+  "metric": "platform_roas",
+  "basis": "platform_roas",
+  "period": {
+    "from": "2026-11-04",
+    "to": "2026-11-10"
+  },
+  "groupBy": [
+    "campaign"
+  ],
+  "order": "asc",
+  "limit": 3
+}

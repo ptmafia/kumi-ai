@@ -57,6 +57,15 @@ export function safePath(path: string) {
     fail(400, "技能包包含不安全的文件路径");
   return p;
 }
+/** 技能包格式的上限（帮助站「技能包格式」参考从这里取值：scripts/help-ref/gen.mjs；改了要跑 npm run gen:help-ref） */
+export const SKILL_NAME_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+export const SKILL_NAME_MAX = 64;
+export const SKILL_DESCRIPTION_MAX = 1024;
+export const SKILL_COMPATIBILITY_MAX = 500;
+export const SKILL_UPLOAD_MAX_BYTES = 4 * 1024 * 1024;
+export const SKILL_ZIP_MAX_FILES = 80;
+export const SKILL_FILE_MAX_BYTES = 1024 * 1024;
+export const SKILL_TOTAL_MAX_BYTES = 8 * 1024 * 1024;
 export function parseSkill(text: string) {
   const normalized = text.replace(/^\uFEFF/, "").replaceAll("\r\n", "\n");
   const match = normalized.match(/^---\n([\s\S]*?)\n---(?:\n|$)([\s\S]*)$/);
@@ -79,19 +88,19 @@ export function parseSkill(text: string) {
     fail(400, "技能元信息必须是对象");
   if (
     typeof meta.name !== "string" ||
-    !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(meta.name) ||
-    meta.name.length > 64
+    !SKILL_NAME_PATTERN.test(meta.name) ||
+    meta.name.length > SKILL_NAME_MAX
   )
     fail(400, "技能 name 需为 1–64 位小写字母、数字和单个连字符");
   if (
     typeof meta.description !== "string" ||
     !meta.description.trim() ||
-    meta.description.length > 1024
+    meta.description.length > SKILL_DESCRIPTION_MAX
   )
     fail(400, "技能 description 需为 1–1024 个字符");
   if (
     meta.compatibility &&
-    (typeof meta.compatibility !== "string" || meta.compatibility.length > 500)
+    (typeof meta.compatibility !== "string" || meta.compatibility.length > SKILL_COMPATIBILITY_MAX)
   )
     fail(400, "compatibility 不能超过 500 个字符");
   if (meta["allowed-tools"] && typeof meta["allowed-tools"] !== "string")
@@ -118,7 +127,7 @@ export function parseSkill(text: string) {
   };
 }
 export function unpackSkill(filename: string, bytes: Uint8Array) {
-  if (bytes.length > 4 * 1024 * 1024) fail(400, "技能包上传上限为 4 MB");
+  if (bytes.length > SKILL_UPLOAD_MAX_BYTES) fail(400, "技能包上传上限为 4 MB");
   let files: Record<string, Uint8Array> = Object.create(null);
   if (filename.toLowerCase().endsWith(".md")) files["SKILL.md"] = bytes;
   else if (filename.toLowerCase().endsWith(".zip")) {
@@ -140,7 +149,7 @@ export function unpackSkill(filename: string, bytes: Uint8Array) {
         file.terminate();
         return;
       }
-      if (++count > 80) {
+      if (++count > SKILL_ZIP_MAX_FILES) {
         error = new Error("一个技能包最多包含 80 个文件");
         file.terminate();
         return;
@@ -156,7 +165,7 @@ export function unpackSkill(filename: string, bytes: Uint8Array) {
         }
         fileSize += chunk.length;
         total += chunk.length;
-        if (fileSize > 1024 * 1024 || total > 8 * 1024 * 1024) {
+        if (fileSize > SKILL_FILE_MAX_BYTES || total > SKILL_TOTAL_MAX_BYTES) {
           error = new Error(
             "解压后单文件不能超过 1 MB，整个技能包不能超过 8 MB",
           );

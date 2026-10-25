@@ -1,0 +1,64 @@
+{
+  "items": [
+    {
+      "id": "evrun_d110002",
+      "workspaceId": "ws_kumi_demo",
+      "kind": "records",
+      "agentId": "agent_d110001",
+      "setId": null,
+      "day": null,
+      "config": {
+        "metrics": [
+          {
+            "id": "answer_relevancy",
+            "key": "answer_relevancy",
+            "threshold": 0.5
+          },
+          {
+            "id": "task_completion",
+            "key": "task_completion",
+            "threshold": 0.5
+          }
+        ],
+        "judge": {
+          "providerId": "provider_d110001",
+          "model": "deepseek-chat"
+        },
+        "filter": {}
+      },
+      "status": "completed",
+      "total": 1,
+      "done": 1,
+      "passed": 1,
+      "failed": 0,
+      "summary": {
+        "passRate": 1,
+        "metrics": {
+          "answer_relevancy": {
+            "name": "answer_relevancy",
+            "key": "answer_relevancy",
+            "avg": 1,
+            "passRate": 1,
+            "n": 1
+          },
+          "task_completion": {
+            "name": "task_completion",
+            "key": "task_completion",
+            "avg": 1,
+            "passRate": 1,
+            "n": 1
+          }
+        },
+        "errors": 0
+      },
+      "createdBy": "usr_li_na",
+      "createdAt": 1793755800660,
+      "finishedAt": 1793755801058,
+      "error": null,
+      "targetVersion": null,
+      "agentName": "双十一投放复盘"
+    }
+  ],
+  "nextCursor": null,
+  "total": 1
+}

@@ -1,0 +1,372 @@
+{
+  "format": "kumi.ontology/1",
+  "name": "公共本体",
+  "layer": "core",
+  "slug": "core",
+  "v": 3,
+  "definitionHash": "eeb3b942f5189408",
+  "definition": {
+    "description": "DTC 营销",
+    "types": [
+      {
+        "name": "campaign",
+        "title": "广告活动",
+        "synonyms": [
+          "投放计划"
+        ],
+        "kind": "entity",
+        "origin": "source",
+        "primaryKey": [
+          "platform",
+          "external_id"
+        ],
+        "titleProperty": "name",
+        "properties": [
+          {
+            "name": "platform",
+            "title": "platform",
+            "type": "single_select",
+            "required": true,
+            "options": [
+              {
+                "value": "meta"
+              },
+              {
+                "value": "google_ads"
+              }
+            ],
+            "synonyms": [
+              "渠道"
+            ]
+          },
+          {
+            "name": "external_id",
+            "title": "external_id",
+            "type": "identifier",
+            "required": true
+          },
+          {
+            "name": "name",
+            "title": "name",
+            "type": "text",
+            "required": true,
+            "index": true
+          },
+          {
+            "name": "status",
+            "title": "status",
+            "type": "single_select",
+            "options": [
+              {
+                "value": "active"
+              },
+              {
+                "value": "paused"
+              },
+              {
+                "value": "archived"
+              }
+            ],
+            "index": true
+          },
+          {
+            "name": "utm_campaign",
+            "title": "utm_campaign",
+            "type": "text",
+            "index": true
+          }
+        ],
+        "sources": [
+          {
+            "id": "meta_campaigns",
+            "integration": "meta-ads",
+            "action": "list_campaigns",
+            "input": {
+              "ad_account_id": "{{setting.meta_account_id}}",
+              "fields": "id,name,status",
+              "limit": "{{page.size}}"
+            },
+            "items": "/data",
+            "map": {
+              "platform": {
+                "const": "meta"
+              },
+              "external_id": "/id",
+              "name": "/name",
+              "status": {
+                "path": "/status",
+                "lower": true
+              }
+            },
+            "page": {
+              "style": "cursor",
+              "param": "/after",
+              "next": "/paging/cursors/after",
+              "hasNext": "/paging/next"
+            },
+            "pack": {
+              "platform": "meta",
+              "version": "1"
+            }
+          }
+        ],
+        "storage": "live"
+      },
+      {
+        "name": "ad_spend_daily",
+        "title": "每日花费",
+        "kind": "event",
+        "origin": "source",
+        "primaryKey": [
+          "platform",
+          "campaign_id",
+          "date"
+        ],
+        "titleProperty": "campaign_id",
+        "timeProperty": "date",
+        "properties": [
+          {
+            "name": "platform",
+            "title": "platform",
+            "type": "single_select",
+            "required": true,
+            "options": [
+              {
+                "value": "meta"
+              },
+              {
+                "value": "google_ads"
+              }
+            ]
+          },
+          {
+            "name": "campaign_id",
+            "title": "campaign_id",
+            "type": "identifier",
+            "required": true
+          },
+          {
+            "name": "date",
+            "title": "date",
+            "type": "date",
+            "required": true
+          },
+          {
+            "name": "spend",
+            "title": "spend",
+            "type": "currency",
+            "currency": "CNY"
+          },
+          {
+            "name": "conversion_value",
+            "title": "conversion_value",
+            "type": "currency",
+            "currency": "CNY"
+          }
+        ],
+        "sources": [
+          {
+            "id": "meta_insights",
+            "integration": "meta-ads",
+            "action": "get_insights",
+            "input": {
+              "level": "campaign",
+              "time_range": "{\"since\":\"{{range.from}}\",\"until\":\"{{range.to}}\"}"
+            },
+            "items": "/data",
+            "map": {
+              "platform": {
+                "const": "meta"
+              },
+              "campaign_id": "/campaign_id",
+              "date": {
+                "path": "/date_start",
+                "parseDate": "ymd"
+              },
+              "spend": "/spend",
+              "conversion_value": {
+                "path": "/action_values",
+                "find": {
+                  "where": {
+                    "action_type": "purchase"
+                  },
+                  "path": "/value"
+                },
+                "default": 0
+              }
+            }
+          }
+        ],
+        "storage": "live"
+      },
+      {
+        "name": "marketing_initiative",
+        "title": "营销活动",
+        "kind": "entity",
+        "origin": "native",
+        "primaryKey": [
+          "key"
+        ],
+        "titleProperty": "name",
+        "properties": [
+          {
+            "name": "key",
+            "title": "key",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "name",
+            "title": "name",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "start_date",
+            "title": "start_date",
+            "type": "date"
+          },
+          {
+            "name": "end_date",
+            "title": "end_date",
+            "type": "date"
+          }
+        ],
+        "storage": "stored"
+      }
+    ],
+    "links": [
+      {
+        "name": "spend_campaign",
+        "from": "ad_spend_daily",
+        "to": "campaign",
+        "title": "属于",
+        "inverseTitle": "每日花费",
+        "cardinality": "many_to_one",
+        "basis": "foreign_key",
+        "foreignKey": {
+          "from": [
+            "platform",
+            "campaign_id"
+          ],
+          "to": [
+            "platform",
+            "external_id"
+          ]
+        }
+      },
+      {
+        "name": "initiative_campaigns",
+        "from": "marketing_initiative",
+        "to": "campaign",
+        "title": "包含",
+        "inverseTitle": "属于",
+        "cardinality": "one_to_many",
+        "basis": "manual"
+      }
+    ],
+    "constraints": [
+      {
+        "name": "dates_ordered",
+        "on": "marketing_initiative",
+        "check": "end_date == null || end_date >= start_date",
+        "severity": "error",
+        "message": "结束日期不能早于开始日期"
+      }
+    ],
+    "guidance": [
+      {
+        "name": "jpy",
+        "text": "日本市场的金额单位是 JPY，不要换算"
+      }
+    ],
+    "measures": [
+      {
+        "name": "spend",
+        "on": "ad_spend_daily",
+        "agg": "sum",
+        "property": "spend",
+        "title": "花费"
+      },
+      {
+        "name": "conversion_value",
+        "on": "ad_spend_daily",
+        "agg": "sum",
+        "property": "conversion_value",
+        "title": "转化价值"
+      }
+    ],
+    "metrics": [
+      {
+        "name": "platform_roas",
+        "title": "ROAS（平台口径）",
+        "synonyms": [
+          "投产比"
+        ],
+        "description": "平台自报转化价值 ÷ 花费",
+        "type": "ratio",
+        "numerator": "conversion_value",
+        "denominator": "spend",
+        "dimensions": [
+          "platform",
+          "campaign",
+          "campaign.platform",
+          "marketing_initiative",
+          "date"
+        ],
+        "grains": [
+          "day",
+          "week"
+        ],
+        "timezone": "Asia/Shanghai",
+        "perspective": "platform",
+        "format": "ratio"
+      },
+      {
+        "name": "spend_total",
+        "title": "花费",
+        "description": "广告花费",
+        "type": "simple",
+        "measure": "spend",
+        "dimensions": [
+          "platform",
+          "date"
+        ],
+        "grains": [
+          "day"
+        ],
+        "timezone": "Asia/Shanghai",
+        "currency": "CNY",
+        "perspective": "platform",
+        "format": "currency"
+      }
+    ],
+    "actions": [
+      {
+        "name": "create_initiative",
+        "title": "新建营销活动",
+        "on": "marketing_initiative",
+        "kind": "internal",
+        "op": "create",
+        "parameters": {
+          "type": "object",
+          "properties": {}
+        }
+      }
+    ],
+    "groupingRules": [
+      {
+        "name": "by_prefix",
+        "link": "initiative_campaigns",
+        "target": {
+          "type": "marketing_initiative",
+          "key": "double11"
+        },
+        "match": {
+          "property": "name",
+          "prefix": "1111_"
+        }
+      }
+    ]
+  }
+}

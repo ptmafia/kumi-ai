@@ -1,0 +1,32 @@
+{
+  "_meta": {
+    "kumi/untrusted": [
+      "/data"
+    ],
+    "io.modelcontextprotocol/serverInfo": {
+      "name": "kumi",
+      "title": "Kumi",
+      "version": "1.0.0"
+    }
+  },
+  "content": [
+    {
+      "type": "text",
+      "text": "已生成确认请求：请用户在 Kumi 里确认（https://kumi.example.com/confirm/act_example1）。没确认之前什么都没执行，不要说已经做了；之后用 kumi_action_status 查结果。"
+    }
+  ],
+  "structuredContent": {
+    "status": "awaiting_confirmation",
+    "actionId": "act_example1",
+    "confirmUrl": "https://kumi.example.com/confirm/act_example1",
+    "risk": "low",
+    "data": {
+      "preview": {
+        "title": "记进背景信息「本月主推」",
+        "summary": "把 1 条记进背景信息「本月主推」",
+        "risk": "low"
+      }
+    }
+  },
+  "resultType": "complete"
+}

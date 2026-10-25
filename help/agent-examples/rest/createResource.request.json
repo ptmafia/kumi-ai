@@ -1,0 +1,17 @@
+{
+  "path": {},
+  "query": {},
+  "headers": {
+    "Authorization": "Bearer kumi_xxxxxxxxxxxxxxxxxxxxxxxx"
+  },
+  "body": {
+    "kind": "agent",
+    "name": "大促预算助手",
+    "data": {
+      "prompt": "你帮团队分配大促预算",
+      "providerId": "provider_d110001",
+      "model": "deepseek-chat",
+      "memoryEnabled": false
+    }
+  }
+}

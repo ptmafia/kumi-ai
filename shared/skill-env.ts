@@ -16,7 +16,7 @@ export const SKILL_ENV_MAX_NAME = 64;
 export const SKILL_ENV_MAX_VALUE = 32_000;
 
 /** 系统变量（解释器、加载器、Shell 自己要用的）与平台自己注入的 SKILL_NAME：技能不能声明，免得覆盖 */
-const RESERVED = new Set([
+export const RESERVED_ENV_NAMES = new Set([
   "PATH",
   "HOME",
   "USER",
@@ -43,10 +43,10 @@ const RESERVED = new Set([
   "PYTHONSTARTUP",
   "SKILL_NAME",
 ]);
-const RESERVED_PREFIX = ["LD_", "DYLD_", "LC_", "BASH_"];
+export const RESERVED_ENV_PREFIXES = ["LD_", "DYLD_", "LC_", "BASH_"];
 
 export function isReservedEnvName(name: string): boolean {
-  return RESERVED.has(name) || RESERVED_PREFIX.some((p) => name.startsWith(p));
+  return RESERVED_ENV_NAMES.has(name) || RESERVED_ENV_PREFIXES.some((p) => name.startsWith(p));
 }
 
 /** metadata.env 格式不对的原因（服务端 server/skills.ts 按它给出文案）：不是字符串、名字不合规、是系统变量、超过上限 */

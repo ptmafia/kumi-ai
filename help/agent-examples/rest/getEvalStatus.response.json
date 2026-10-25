@@ -1,0 +1,18 @@
+{
+  "available": true,
+  "judge": {
+    "providerId": "provider_d110001",
+    "model": "deepseek-chat",
+    "name": "投放分析模型",
+    "auto": true
+  },
+  "providers": [
+    {
+      "id": "provider_d110001",
+      "name": "投放分析模型",
+      "model": "deepseek-chat"
+    }
+  ],
+  "isOwner": false,
+  "caseTimeoutMinutes": 30
+}

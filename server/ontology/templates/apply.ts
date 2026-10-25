@@ -196,7 +196,8 @@ const OPTIONS_MAX = 200;
 
 /** 能从标准动作结果里选的设置项：key → 平台与动作 */
 export function pickableSettings(): { key: string; platform: StandardPlatform; action: string }[] {
-  return PACKS.flatMap((p) => p.settings.filter((s) => s.from).map((s) => ({ key: s.key, platform: p.platform, action: s.from!.action })));
+  // 跟着别的设置带上的网站域名（siteDomain）不单独点选
+  return PACKS.flatMap((p) => p.settings.filter((s) => s.from && !s.siteDomain).map((s) => ({ key: s.key, platform: p.platform, action: s.from!.action })));
 }
 
 const notConnected = (id: string, name: string): never =>

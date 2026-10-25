@@ -24,6 +24,7 @@ export function normHost(s: string): string {
 export function hostsIn(data: unknown): string[] {
   const text = JSON.stringify(data ?? null);
   const out: string[] = [];
+  // i18n-ignore：结构 · Meta 创意 JSON 的固定字段名（link / link_url / website_url），不是自然语言；没命中就是没有落地页，不推荐站点
   for (const m of text.matchAll(/"(?:link|link_url|website_url)":"(https?:\/\/[^"\s]+)"/g)) {
     const h = normHost(m[1].replace(/\\\//g, "/"));
     if (h && !out.includes(h)) out.push(h);

@@ -78,7 +78,7 @@ test("一句话 → 对比卡 → 确认 → 当场生效 → 撤回 → 回退�
   assert.equal(d.scope, "me");
   assert.deepEqual(d.before.sidebar.promoted, []);
   assert.deepEqual(d.after.sidebar.promoted, [{ kind: "nav", key: "automations" }]);
-  assert.deepEqual(d.after.today.sections, ["pending", "connection", "stock", "rule", "goal"]);
+  assert.deepEqual(d.after.today.sections, ["pending", "connection", "stock", "site", "rule", "goal"]);
   assert.equal(d.nextVersion, 1);
   // 确认前不生效
   assert.deepEqual(sidebarIds(await ui()), []);
@@ -89,7 +89,7 @@ test("一句话 → 对比卡 → 确认 → 当场生效 → 撤回 → 回退�
   // 生效：bootstrap 里就是新的界面
   const boot = (await app.request("/bootstrap")).body;
   assert.deepEqual(sidebarIds(boot.ui), ["nav:automations"]);
-  assert.deepEqual(boot.ui.effective.today.sections, ["pending", "connection", "stock", "rule", "goal"]);
+  assert.deepEqual(boot.ui.effective.today.sections, ["pending", "connection", "stock", "site", "rule", "goal"]);
   assert.equal(boot.ui.personal.version, 1);
   assert.equal(boot.ui.personal.customized, true);
   // 前端据此当场换界面、高亮新项、给「撤回」

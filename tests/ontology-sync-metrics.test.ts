@@ -149,3 +149,18 @@ test("一次计算里同一类型、同一段只读一次同步数据（MER 的�
   await computeMetric(ctx, rt, { metric: "mer", period: P10 });
   assert.equal(store.syncReadCount() - before, 2, "订单一次、每日广告花费一次");
 });
+
+test("群组复购：客户同步好后，按首次下单月份看新客复购率读同步数据（长期间、按月），不调平台", async () => {
+  // 70 个客户：每天 1 个，偶数天的下过 2 单
+  fake.shopify.customers.splice(0, Infinity, ...Array.from({ length: 70 }, (_, i) => ({ id: `gid://shopify/Customer/${i}`, legacyResourceId: String(i), createdAt: `${addDays(today, -i - 1)}T04:00:00Z`, numberOfOrders: String(i % 2 ? 1 : 2), amountSpent: { amount: "10", currencyCode: "CNY" } })));
+  await sync.startSync(ctx, { types: ["customer"], since: addDays(today, -80) });
+  await sync.runSyncUntilIdle(ws, "customer");
+  fake.reset();
+  const r = await computeMetric(ctx, rt, { metric: "repeat_rate", period: { from: addDays(today, -70), to: addDays(today, -1) }, grain: "month" });
+  assert.equal(r.mode, "stored");
+  assert.equal(r.provenance.synced, true);
+  assert.equal(fake.callsOf("shopify").length, 0, "不调平台");
+  assert.equal(r.total.value, 0.5);
+  assert.ok(r.rows.length >= 3, "按首次下单月份分了几个月");
+  await sync.stopSync(ctx, "customer");
+});

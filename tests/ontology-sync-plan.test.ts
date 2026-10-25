@@ -4,7 +4,7 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { advance, backfilled, etaSeconds, monthsAgo, newCursor, nextDueAt, planSlice, progressOf, windowFromOf, SYNC_FULL_MS, SYNC_RECENT_MS } from "../shared/ontology/sync.ts";
+import { type SyncCursor, advance, backfilled, etaSeconds, monthsAgo, newCursor, nextDueAt, planSlice, progressOf, windowFromOf, SYNC_FULL_MS, SYNC_RECENT_MS } from "../shared/ontology/sync.ts";
 
 const today = "2026-10-25";
 const H = 3_600_000;
@@ -62,7 +62,7 @@ test("已同步的事件：每小时重取最近 3 天，每天重取最近 35 �
 });
 
 test("有时间属性的实体：每天把整个窗口按段往前重走，走完才算重取完", () => {
-  let c = { ...newCursor({ kind: "entity", timezone: "UTC", today, since: "2026-10-01", requestedBy: "u" }), coveredFrom: "2026-10-01", coveredTo: "2026-10-24", recentAt: 0, fullAt: 0, chunkDays: 10 };
+  let c: SyncCursor = { ...newCursor({ kind: "entity", timezone: "UTC", today, since: "2026-10-01", requestedBy: "u" }), coveredFrom: "2026-10-01", coveredTo: "2026-10-24", recentAt: 0, fullAt: 0, chunkDays: 10 };
   let s = planSlice(c, today, SYNC_FULL_MS)!;
   assert.deepEqual(s, { phase: "full", range: { from: "2026-10-16", to: today } });
   c = advance(c, s, { now: SYNC_FULL_MS, ms: 1, today });

@@ -66,7 +66,7 @@ export async function upsertSynced(ws: string, ontologyId: string, t: ObjectType
       if (room === null) room = Math.max(0, (await maxObjects(ws)) - (await repo(OntoObjects).count({ where: { workspaceId: ws } })));
       if (fresh.length > room) out.quota = true;
     }
-    let allowNew = room ?? 0;
+    let allowNew: number = room ?? 0;
     for (const x of batch) {
       const prev = existing.get(x.id);
       const slots = { ...objectSlots(t, x.value), u1: null, u2: null };

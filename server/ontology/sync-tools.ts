@@ -26,7 +26,8 @@ import type { SyncCardData } from "../../shared/ontology/sync-card.ts";
 import { fetchLive } from "./live.ts";
 import { findMetric, syncNeeds, metricSourceTypes } from "./metrics.ts";
 import type { OntologyRuntime, RuntimeType } from "./runtime.ts";
-import { coreRuntime, listSyncs, platformsOf, startSync, syncable, syncKindOf } from "./sync.ts";
+import { coreRuntime, listSyncs, platformsOf, settleQuestion, startSync, syncable, syncKindOf } from "./sync.ts";
+import { randomUUID } from "node:crypto";
 import { maxObjects } from "./quota.ts";
 
 export const SYNC_TOOL = "sync_data";
@@ -171,7 +172,10 @@ export async function compileSyncTools(tc: ToolContext, kit: OntologyToolKit): P
         await kit.check(t, context);
         const p = await planSync(t, a, { estimate: false });
         const ctx = asUser(t.ctx);
-        let views = await startSync(ctx, { types: p.types.map((x) => x.name), since: p.since, question: a.question?.trim() ? { sessionId: t.sessionId, text: a.question } : null });
+        // 这一步等回填的这段时间里回填完了，就由这一步自己接着答（不再另外在对话里接着回答一次）
+        const group = randomUUID();
+        const asked = !!a.question?.trim();
+        let views = await startSync(ctx, { types: p.types.map((x) => x.name), since: p.since, question: asked ? { sessionId: t.sessionId, text: a.question!, group, waitingUntil: Date.now() + syncWaitMs() + 60_000 } : null });
         const { emit } = await import("../runtime.ts");
         const push = (vs: SyncView[]) => {
           const items = progressItems(vs);
@@ -184,6 +188,8 @@ export async function compileSyncTools(tc: ToolContext, kit: OntologyToolKit): P
           views = (await listSyncs(ctx)).filter((v) => p.types.some((x) => x.name === v.type));
           push(views);
         }
+        // 等完了：都回填完 → 标成这一步已答；还没完 → 去掉等待标记，回填完时在对话里接着回答
+        if (asked && (await settleQuestion(t.ctx.workspaceId, group))) views = (await listSyncs(ctx)).filter((v) => p.types.some((x) => x.name === v.type));
         const backfilling = views.filter((v) => v.status === "backfilling");
         const failed = views.filter((v) => v.status === "error" || v.status === "paused");
         const types = views.map((v) => ({ type: v.type, title: v.title, status: v.status, coveredFrom: v.coveredFrom, through: v.coveredTo, rows: v.rows, ...(v.etaSeconds ? { etaMinutes: Math.max(1, Math.round(v.etaSeconds / 60)) } : {}), ...(v.error ? { error: zh(new ApiError(400, v.error.message, { params: v.error.params })) } : {}) }));

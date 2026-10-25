@@ -103,7 +103,7 @@ test("算不了 → 下一轮有 sync_data，出确认卡（同步什么、回�
   assert.deepEqual(out.types.map((x: any) => x.type).sort(), ["ad_spend_daily", "order"]);
   assert.match(out.next, /compute_metric/);
   const st = (await repo(OntoSyncStates).findOneBy({ workspaceId: ws, source: "order" }))!;
-  assert.equal(JSON.parse(st.cursor!).question.text, QUESTION, "记下原问题，回填完接着回答");
+  assert.equal(JSON.parse(st.cursor!).questions[0].text, QUESTION, "记下原问题，回填完接着回答");
 });
 
 test("新对话里：读过本体后有 sync_data；已经在同步时不出卡、叫模型直接算", async () => {

@@ -41,7 +41,7 @@ export type UpsertResult = { written: number; unchanged: number; skipped: number
  * 写一批同步记录（幂等：同主键覆盖）。at = 这次同步的时刻（syncedAt）。
  * 容量：新增的条数超过剩余额度时只写到上限，返回 quota: true（已有记录的更新不受影响）。
  */
-export async function upsertSynced(ws: string, ontologyId: string, t: ObjectTypeDef, rows: Record<string, unknown>[], o: { at: number; source?: string }): Promise<UpsertResult> {
+export async function upsertSynced(ws: string, ontologyId: string, t: ObjectTypeDef, rows: Record<string, unknown>[], o: { at: number; source?: string; signal?: AbortSignal }): Promise<UpsertResult> {
   const out: UpsertResult = { written: 0, unchanged: 0, skipped: 0 };
   const items: { id: string; key: string; value: Record<string, unknown>; hash: string }[] = [];
   const seen = new Set<string>();
@@ -59,6 +59,8 @@ export async function upsertSynced(ws: string, ontologyId: string, t: ObjectType
   }
   let room: number | null = null;
   for (let i = 0; i < items.length; i += BATCH) {
+    // 任务被中止（超时、停机）：不再接着写（下次从同一段重来，写入是幂等的）
+    o.signal?.throwIfAborted();
     const batch = items.slice(i, i + BATCH);
     const existing = new Map((await repo(OntoObjects).find({ where: { workspaceId: ws, id: In(batch.map((x) => x.id)) }, select: { id: true, valueHash: true, version: true, deletedAt: true, createdAt: true } })).map((x) => [x.id, x]));
     const fresh = batch.filter((x) => !existing.has(x.id));

@@ -45,8 +45,13 @@ export type SyncCursor = {
   refreshFrom: string | null;
   /** 最近一次成功写入的时刻（结果里的「数据截至」） */
   asOf: number | null;
-  /** 回填完要接着回答的原问题；group：同一次确认的几个类型共用，都好了才接着回答一次 */
-  question?: { sessionId: string; text: string; group: string; sent?: boolean } | null;
+  /**
+   * 回填完要接着回答的原问题（可以有几个：不同的人、不同的对话各确认过一次）。group：同一次确认的几个类型共用，都好了才接着回答一次；
+   * userId：问的人（以他的身份接着回答、通知他）；waitingUntil：确认后对话那一步还在等回填的截止时刻（这之前回填完由那一步自己答，不另外接着回答）
+   */
+  questions?: SyncQuestion[];
+  /** 谁暂停的（暂停时） */
+  pausedBy?: string;
   requestedBy: string;
   /** 类型的显示名（通知里写；开始同步时记下） */
   title?: string;
@@ -54,6 +59,8 @@ export type SyncCursor = {
   partialDays?: string[];
   pausedReason?: "user" | "quota" | "error";
 };
+
+export type SyncQuestion = { sessionId: string; text: string; group: string; userId: string; sent?: boolean; waitingUntil?: number };
 
 export type SyncErrorView = { code: string; message: string; params?: Params; next?: { kind: string; [k: string]: unknown } };
 
@@ -72,6 +79,8 @@ export type SyncView = {
   etaSeconds: number | null;
   progress: { done: number; total: number };
   pausedReason?: "user" | "quota" | "error";
+  /** 谁、什么时候暂停的（用户暂停时） */
+  paused?: { by: string; at: number };
   error?: SyncErrorView;
   /** 用谁的连接取数；me = 看的人就是他 */
   syncUser?: { id: string; name: string; me?: boolean };
@@ -94,7 +103,7 @@ export function windowFromOf(today: string, since?: string | null): string {
   return since < floor ? floor : since > today ? today : since;
 }
 
-export function newCursor(o: { kind: SyncKind; timezone: string; today: string; since?: string | null; requestedBy: string; question?: SyncCursor["question"]; title?: string }): SyncCursor {
+export function newCursor(o: { kind: SyncKind; timezone: string; today: string; since?: string | null; requestedBy: string; question?: SyncQuestion | null; title?: string }): SyncCursor {
   return {
     ...(o.title ? { title: o.title } : {}),
     kind: o.kind,
@@ -109,7 +118,7 @@ export function newCursor(o: { kind: SyncKind; timezone: string; today: string; 
     fullAt: null,
     refreshFrom: null,
     asOf: null,
-    question: o.question ?? null,
+    questions: o.question ? [o.question] : [],
     requestedBy: o.requestedBy,
   };
 }

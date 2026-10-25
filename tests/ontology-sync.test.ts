@@ -99,12 +99,20 @@ test("平台 5xx：1 分钟后再试，连续 3 次 → 出错（下一步重试
     assert.equal((await sync.listSyncs(ctx))[0].status, "ready", "还没到 3 次：状态不变");
   }
   const r3 = await sync.runSyncSlice(ws, "order", t0);
-  assert.equal(r3.nextRunAt, null);
+  assert.ok(r3.nextRunAt && r3.nextRunAt >= t0 + 3_600_000, "连续 3 次：不停掉，1 小时后自动再试");
+  assert.ok(await getJob(ws, sync.SYNC_JOB, "order"), "任务还在");
   const v = (await sync.listSyncs(ctx))[0];
   assert.equal(v.status, "error");
   assert.equal(v.error?.code, "platform");
   assert.equal(v.error?.next?.kind, "retry");
   assert.ok(notes.some((n) => n.data.status === "failed"));
+  // 平台恢复后自动再试那一次就好了（不用人点重试）
+  fake.reset();
+  await sync.runSyncUntilIdle(ws, "order", t0 + 3_600_001);
+  assert.equal((await sync.listSyncs(ctx))[0].status, "ready", "自动再试成功：回到已同步");
+  await sync.refreshSync(ctx, "order");
+  fake.fail.shopify = { status: 500 };
+  for (let i = 0; i < 3; i++) await sync.runSyncSlice(ws, "order", t0);
   fake.reset();
   await sync.resumeSync(ctx, "order");
   await sync.runSyncUntilIdle(ws, "order");

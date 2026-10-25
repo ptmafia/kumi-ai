@@ -66,3 +66,9 @@ test("每条都说得清为什么提醒：六类都有一句，带这一条自�
   assert.match(why(DATA[2]), /本月主推/);
   assert.match(why(DATA[3]), /10 月 ROAS/);
 });
+
+test("指标名按界面语言：英文、日文界面里「花费」写成词典里的叫法（不夹中文）", () => {
+  assert.equal(pulseView(spend, { tr: tr("en"), locale: "en" }).label.toLowerCase(), "spend");
+  assert.equal(pulseView(spend, { tr: tr("ja"), locale: "ja" }).label, "広告費");
+  assert.doesNotMatch(pulseView(spend, { tr: tr("en"), locale: "en" }).prompt, /花费/);
+});

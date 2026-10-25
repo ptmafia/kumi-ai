@@ -11,6 +11,7 @@ import { LOCALE_TAG, msg, type Locale, type Params } from "./i18n/index.ts";
 import { addDays } from "./ontology/time.ts";
 import { collectNumbers, shownNumbers, unbackedNumbers } from "./ontology/build/number-provenance.ts";
 import type { MetricProvenance } from "./ontology/labels.ts";
+import { displayName } from "./ontology/term-dictionary.ts";
 
 /** 排序打平时按这个顺序（越靠前越先）；也是设置里的顺序 */
 export const TODAY_KINDS = ["connection", "stock", "rule", "pending", "goal", "anomaly"] as const;
@@ -396,7 +397,7 @@ export function todayView(item: TodayItem, o: { tr: Tr; locale: Locale; now: num
       const value = todayNumber(d.value, d.format, locale, d.currency);
       const mean = todayNumber(d.mean, d.format, locale, d.currency);
       const p = pct(d.change, locale);
-      const metric = spaced(plainMetricTitle(d.metricTitle), locale);
+      const metric = spaced(plainMetricTitle(displayName(d.metricTitle, locale)), locale);
       const title = d.change < 0 ? tr("today::昨天{metric} {value}，比前 7 天均值 {mean} 低 {pct}", { metric, value, mean, pct: p }) : tr("today::昨天{metric} {value}，比前 7 天均值 {mean} 高 {pct}", { metric, value, mean, pct: p });
       const platforms = d.provenance?.platforms?.length ? d.provenance.platforms.join(tr("、")) : "";
       const detail = platforms ? tr("today::{platforms} · {day} 与前 7 天比", { platforms, day: mdText(d.day, locale) }) : tr("today::{day} 与前 7 天比", { day: mdText(d.day, locale) });
@@ -520,12 +521,13 @@ export function pulseView(p: TodayPulse, o: { tr: Tr; locale: Locale }): PulseVi
       if (p.better) tone = (p.change > 0) === (p.better === "up") ? "good" : "bad";
     }
   }
-  const metric = p.title;
+  // 指标名是本体里的（建的人的语言）：按界面语言换成词典里的叫法（「花费」→ spend / 広告費），同首页其余地方
+  const metric = displayName(p.title, locale);
   const prompt =
     p.mean !== null
       ? tr("today::昨天（{day}）{metric}是 {value}，前 7 天（{from}–{to}）均值 {mean}，帮我拆开看看哪里变了", { day: p.day, metric, value, mean: todayNumber(p.mean, p.format, locale, p.currency), from: addDays(p.day, -7), to: addDays(p.day, -1) })
       : tr("today::昨天（{day}）{metric}是 {value}，帮我拆开看看", { day: p.day, metric, value });
-  return { label: plainMetricTitle(p.title), value, delta, tone, prompt };
+  return { label: plainMetricTitle(metric), value, delta, tone, prompt };
 }
 
 /** GET /home/today */

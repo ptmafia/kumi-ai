@@ -46,8 +46,7 @@ capabilities:
   - id: C07
     name: "卡片分享图（分享预览，数据层隐去敏感信息）"
     audience: human
-    concept: [ask/cards]
-    how_to: [ask/cards]
+    excluded: true   # 产品尚未实现（2026-10-25 核实），实现后再写
   - id: C08
     name: "输入框「+」菜单、@ 引用资产、/ 技能与模板"
     audience: human

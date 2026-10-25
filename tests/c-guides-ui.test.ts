@@ -46,4 +46,16 @@ test("Shopify 占位店铺：第 1 步店铺地址（当前步骤、有输入框
   assert.match(filled, /data-shopify-shop/);
   assert.match(filled, /acme\.myshopify\.com/);
   assert.match(filled, /int-oauth-cid/);
+  // 平台那边的步骤写在「在 Shopify 上要做的事」里，通用说明不再重复；编号跟着店铺地址往后挪
+  assert.match(filled, /填到第 3 步/);
+  assert.doesNotMatch(filled, /开发者后台完成（通常要平台管理员）/);
+});
+
+test("回答下面：点过「连接 X」、已经有集成的平台不再写「X 的数据还没接入」（下面的集成卡片会写已连接）", async () => {
+  const { ConnectOfferBar } = await import("../src/features/conversation/ConnectOfferBar.tsx");
+  const html = renderToStaticMarkup(h(ConnectOfferBar, { offers: [{ key: "google_ads", label: "Google Ads", prompt: "帮我接入 Google Ads 的数据", canConnect: true, integration: { id: "integration_g", name: "Google Ads" } }], onAsk: () => {} }));
+  assert.doesNotMatch(html, /还没接入/);
+  const two = renderToStaticMarkup(h(ConnectOfferBar, { offers: [{ key: "google_ads", label: "Google Ads", prompt: "x", canConnect: true, integration: { id: "integration_g", name: "Google Ads" } }, { key: "meta", label: "Meta", prompt: "y", canConnect: true }], onAsk: () => {} }));
+  assert.match(two, /Meta 的数据还没接入/);
+  assert.doesNotMatch(two, /Google Ads.{0,3}的数据还没接入|Google Ads、Meta/);
 });

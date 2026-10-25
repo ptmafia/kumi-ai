@@ -608,5 +608,7 @@ const dict: Record<string, string> = {
   "把应用安装到你的店铺，在应用的「设置」里复制 Client ID 与 Client Secret，填到下面。": "アプリをストアにインストールし、アプリの「設定」で Client ID と Client Secret をコピーして下に入力します。",
   "打开 Shopify 开发者后台": "Shopify の Dev Dashboard を開く",
   "Shopify 官方说明": "Shopify の公式ガイド",
+  "按上面「在 {platform} 上要做的事」做完，平台会给出 Client ID 和 Client Secret，填到第 {n} 步。不需要回调地址。": "上の「{platform} 側でやること」を済ませると Client ID と Client Secret が発行されるので、手順 {n} に入力してください。コールバック URL は不要です。",
+  "按上面「在 {platform} 上要做的事」做；要复制的回调地址和权限在下面。完成后把 Client ID 和 Client Secret 填到第 2 步。": "上の「{platform} 側でやること」に沿って進めてください。コピーするコールバック URL と権限は下にあります。終わったら Client ID と Client Secret を手順 2 に入力してください。",
 };
 export default dict;

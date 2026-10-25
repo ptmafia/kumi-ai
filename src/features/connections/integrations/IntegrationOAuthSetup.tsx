@@ -13,6 +13,7 @@ import { t } from "@/lib/i18n";
 import { put } from "@/api";
 import { SHOPIFY_PLACEHOLDER_SHOP, shopifyShopOf } from "../../../../shared/connect-first";
 import { normalizeShop } from "../../../../shared/shopify-shop";
+import { platformGuide, templatePlatformOf } from "../../../../shared/platform-guides";
 import { clientCredentialsSteps, configOf, isClientCredentials, oauthSteps, type Connection } from "./model";
 
 /** 可复制的一行（回调地址、scope） */
@@ -168,7 +169,7 @@ function ShopStep({ resource, canEdit, onChanged }: { resource: Resource; canEdi
         >
           <FormRow
             id={id}
-            label={t("店铺地址")}
+            label={<span className="sr-only">{t("店铺地址")}</span>}
             error={error}
             help={placeholder ? t("后台网址里的店铺名，或 xxx.myshopify.com；直接粘贴 Shopify 后台的网址也行。") : t("换店铺后要重新填 Client ID 与 Client Secret。")}
           >
@@ -206,12 +207,16 @@ function ClientCredentialsSteps({ resource, connection, owner, busy, onSaveApp, 
   const shop = shopifyShopOf(d.baseUrl) && shopifyShopOf(oauth?.tokenUrl) === shopifyShopOf(d.baseUrl) ? shopifyShopOf(d.baseUrl) : null;
   const needShop = shop === SHOPIFY_PLACEHOLDER_SHOP;
   const k = shop ? 1 : 0;
+  // 内置模板：平台那边的步骤写在上面的「在 X 上要做的事」，这里不再重复一遍通用说明
+  const guide = platformGuide(templatePlatformOf(d as never));
   return (
     <ol className="m-0 flex list-none flex-col gap-2 p-0" aria-label={t("OAuth 设置步骤")}>
       {shop && <ShopStep resource={resource} canEdit={canEdit} onChanged={onChanged} />}
       <Step n={1 + k} title={t("在平台创建应用")} done={steps.app} active={!needShop && steps.current === "app"}>
         <p className="m-0 text-caption text-ink-2">
-          {t("这一步在「{name}」的开发者后台完成（通常要平台管理员）：新建一个应用，勾选需要的权限，安装到你自己的账号或店铺。完成后平台会给出 Client ID 和 Client Secret，填到第 2 步。不需要回调地址。", { name: resource.name })}
+          {guide
+            ? t("按上面「在 {platform} 上要做的事」做完，平台会给出 Client ID 和 Client Secret，填到第 {n} 步。不需要回调地址。", { platform: guide.label, n: 2 + k })
+            : t("这一步在「{name}」的开发者后台完成（通常要平台管理员）：新建一个应用，勾选需要的权限，安装到你自己的账号或店铺。完成后平台会给出 Client ID 和 Client Secret，填到第 2 步。不需要回调地址。", { name: resource.name })}
         </p>
         {docs && (
           <a href={docs} target="_blank" rel="noopener noreferrer" className="relative hit-area inline-flex w-fit items-center gap-0.5 text-caption text-accent-ink underline underline-offset-4">
@@ -280,13 +285,14 @@ function AuthorizationCodeSteps({
   const scope = d.credentialScope === "user" ? "user" : "workspace";
   const steps = oauthSteps(resource, connection);
   const docs = safeExternalUrl(d.docsUrl);
+  const guide = platformGuide(templatePlatformOf(d as never));
   // 授权本身做没做（额外请求头没填完时 connected 是 false，但授权已经有了）
   const connected = !!(connection?.authorized ?? connection?.connected);
 
   return (
     <ol className="m-0 flex list-none flex-col gap-2 p-0" aria-label={t("OAuth 设置步骤")}>
       <Step n={1} title={t("在平台创建 OAuth 应用")} done={steps.app} active={steps.current === "app"}>
-        <p className="m-0 text-caption text-ink-2">{t("这一步在「{name}」的开发者后台完成（通常要平台管理员）：新建一个应用，把下面的「回调地址」原样粘贴进去，勾选下面列出的权限。完成后平台会给出 Client ID 和 Client Secret，填到第 2 步。", { name: resource.name })}</p>
+        <p className="m-0 text-caption text-ink-2">{guide ? t("按上面「在 {platform} 上要做的事」做；要复制的回调地址和权限在下面。完成后把 Client ID 和 Client Secret 填到第 2 步。", { platform: guide.label }) : t("这一步在「{name}」的开发者后台完成（通常要平台管理员）：新建一个应用，把下面的「回调地址」原样粘贴进去，勾选下面列出的权限。完成后平台会给出 Client ID 和 Client Secret，填到第 2 步。", { name: resource.name })}</p>
         {docs && (
           <a href={docs} target="_blank" rel="noopener noreferrer" className="relative hit-area inline-flex w-fit items-center gap-0.5 text-caption text-accent-ink underline underline-offset-4">
             {t("平台文档")}

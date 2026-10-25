@@ -26,6 +26,7 @@ export function ConnectOfferBar({ offers, onAsk }: { offers: readonly ConnectOff
   const { sessionId } = useCardEnv();
   const [busy, setBusy] = useState<string | null>(null);
   if (!offers.length) return null;
+  const pending = offers.filter((o) => !o.integration);
   const connect = async (o: ConnectOffer) => {
     if (busy) return;
     if (!sessionId) return onAsk(o.prompt);
@@ -52,9 +53,12 @@ export function ConnectOfferBar({ offers, onAsk }: { offers: readonly ConnectOff
       data-connect-offer
       className="flex min-w-0 flex-wrap items-center gap-1.5 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-base motion-safe:ease-standard"
     >
-      <span data-connect-offer-note className="min-w-0 text-ui break-words text-ink-2">
-        {t("{names} 的数据还没接入", { names: offers.map((o) => o.label).join(t("、")) })}
-      </span>
+      {/* 只写还没点过「连接」的平台：点过的下面换成集成卡片（接好后写着「已连接」），不再说它「还没接入」 */}
+      {pending.length > 0 && (
+        <span data-connect-offer-note className="min-w-0 text-ui break-words text-ink-2">
+          {t("{names} 的数据还没接入", { names: pending.map((o) => o.label).join(t("、")) })}
+        </span>
+      )}
       {offers
         .filter((o) => o.canConnect && !o.integration)
         .map((o) => (

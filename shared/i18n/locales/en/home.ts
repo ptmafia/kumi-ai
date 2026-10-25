@@ -123,8 +123,8 @@ const dict: Record<string, string> = {
   "还不能问数的平台": "Platforms you can't ask about yet",
   "{platform} 还不能问数：": "{platform} isn't ready for questions yet: ",
   "试试 · 按你的数据和最近在做的事": "Try · based on your data and recent work",
-  "{platform} 接好了，再填一下 {setting}": "{platform} is connected — now enter the {setting}",
   "连接是好的，但 {platform} 返回的列表是空的。": "The connection works, but {platform} returned an empty list.",
-  "{platform} 列不出 {setting}，请直接填编号": "{platform} couldn't list any {setting} — enter the ID directly",
+  "接好了，再填一下{setting}": "Connected — now enter the {setting}",
+  "列不出可选的{setting}，请直接填编号": "No {setting} to choose from — enter the ID directly",
 };
 export default dict;

@@ -136,7 +136,7 @@ test("卡片上填编号：GA4 只能填时标题写「接好了，再填一下�
   const { manualValueOk } = await import("../src/features/home/answerFirstModel.ts");
   const ga4 = { key: "ga4_property_id", platform: "ga4", label: "GA4", title: "GA4 媒体资源编号", options: [], manual: { reason: "enter", example: "123456789", pattern: "^[0-9]{4,15}$", help: "在 GA4「管理 → 媒体资源设置」里" } } as never;
   const html = renderToStaticMarkup(h(ChoicePicker, { choices: [ga4], busy: null, onPick: () => {} }));
-  assert.match(html, /GA4 接好了，再填一下 GA4 媒体资源编号/);
+  assert.match(html, /接好了，再填一下GA4 媒体资源编号/);
   assert.doesNotMatch(html, /列表是空的|系统用户令牌/);
   const g = { key: "google_customer_id", platform: "google_ads", label: "Google Ads", title: "Google Ads 客户账号", options: [], manual: { reason: "empty", example: "1234567890", pattern: "^[0-9]{10}$", help: "", normalize: "digits" } } as never;
   assert.equal(manualValueOk(g, "123-456-7890"), true);

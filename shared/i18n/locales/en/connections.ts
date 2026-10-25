@@ -608,5 +608,7 @@ const dict: Record<string, string> = {
   "把应用安装到你的店铺，在应用的「设置」里复制 Client ID 与 Client Secret，填到下面。": "Install the app on your store, then copy the Client ID and Client Secret from the app's Settings into the fields below.",
   "打开 Shopify 开发者后台": "Open the Shopify Dev Dashboard",
   "Shopify 官方说明": "Shopify's guide",
+  "按上面「在 {platform} 上要做的事」做完，平台会给出 Client ID 和 Client Secret，填到第 {n} 步。不需要回调地址。": "Follow “What to do in {platform}” above. The platform then gives you a Client ID and Client Secret — enter them in step {n}. No callback URL is needed.",
+  "按上面「在 {platform} 上要做的事」做；要复制的回调地址和权限在下面。完成后把 Client ID 和 Client Secret 填到第 2 步。": "Follow “What to do in {platform}” above — the callback URL and scopes to copy are below. Then enter the Client ID and Client Secret in step 2.",
 };
 export default dict;

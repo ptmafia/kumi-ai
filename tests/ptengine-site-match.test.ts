@@ -104,3 +104,11 @@ test("两个站点都和落地页同域名：不推荐，先答后建照旧停�
     pt.profiles[1].domain = saved;
   }
 });
+
+test("本体设置：站点域名是跟着站点带上的，不单独列成一项（不写「可以清空」）；手改站点编号时清掉旧的域名", async () => {
+  const { settingFields, companionsOf } = await import("../src/features/ontology/settingsModel.ts");
+  const f = settingFields([], { ptengine_profile_id: "pt_demo01", ptengine_site_domain: "kumi.example" });
+  assert.deepEqual(f.map((x) => x.key), ["ptengine_profile_id"]);
+  assert.deepEqual(companionsOf("ptengine_profile_id"), ["ptengine_site_domain"]);
+  assert.deepEqual(companionsOf("meta_account_id"), []);
+});

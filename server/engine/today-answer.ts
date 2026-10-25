@@ -189,23 +189,38 @@ export function lookCard(plan: TodayPlan, item: Record<string, unknown>): Record
   });
   const ruleTitle = String((item.data as { ruleTitle?: string } | undefined)?.ruleTitle ?? "");
   const currency = String((item.data as { currency?: string } | undefined)?.currency ?? "");
+  const signal = (item.data as { signal?: string } | undefined)?.signal;
+  const keyColumn = item.kind === "site" ? (signal === "bounce" ? "v2" : "v3") : null;
   // 广告落地页不是「你的提醒」：副标题写对比的是哪两段
   const subtitle = item.kind === "site" ? msg("today::{n} 个{type} · 昨天与前 7 天比") : msg("today::{n} 个{type} · 来自你的提醒");
   return {
     type: "table",
-    title: ruleTitle || String(item.sentence ?? ""),
+    // 卡片标题最多 80 字（英文的首页句子会超）：超了截短，完整的句子首页与回答里都有
+    title: clipTitle(ruleTitle || String(item.sentence ?? "")),
     subtitle: translate(plan.locale, subtitle, { n: Number(item.count ?? objects.length), type: typeTitle }),
     data: {
       columns: [
         { key: "name", label: typeTitle.slice(0, 40), type: "text", priority: 1 },
         // 金额列带币种（广告落地页的「昨天花费」）；不知道币种的按数字
-        ...columns.map((c) => (c.format === "currency" && currency ? { key: c.key, label: c.label.slice(0, 40), type: "currency", unit: currency } : { key: c.key, label: c.label.slice(0, 40), type: c.format === "percent" ? "percent" : "number" })),
+        ...columns.map((c) => ({
+          ...(c.format === "currency" && currency ? { key: c.key, label: c.label.slice(0, 40), type: "currency", unit: currency } : { key: c.key, label: c.label.slice(0, 40), type: c.format === "percent" ? "percent" : "number" }),
+          // 窄屏留下说明问题的那一列（广告落地页：跳出率飙升看昨天跳出率，没到站看昨天到站访问）
+          ...(c.key === keyColumn ? { priority: 1 } : {}),
+        })),
       ],
       rows,
     },
     sources: [{ stepId: plan.ids.brief }],
   };
 }
+
+/** 截到 80 字以内：在词边界截（不把数字截成半个），没有空格的（中日文）按字截 */
+const clipTitle = (s: string) => {
+  if (s.length <= 80) return s;
+  const cut = s.slice(0, 79);
+  const sp = cut.lastIndexOf(" ");
+  return (sp > 40 ? cut.slice(0, sp) : cut).replace(/[\s,，、·]+$/, "") + "…";
+};
 
 /** today_brief 执行完记下结果（只记这次计划里的那一次） */
 export function noteTodayResult(runId: string, toolCallId: string, result: unknown): void {

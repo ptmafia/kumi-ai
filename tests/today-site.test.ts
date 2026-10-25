@@ -161,6 +161,7 @@ test("「看看」：today_brief 给活动名单与昨天、前 7 天的数（�
   const cols = (card!.data as { columns: { key: string; type: string; unit?: string }[] }).columns;
   assert.deepEqual(cols[1], { key: "v1", label: "昨天花费", type: "currency", unit: "CNY" });
   assert.equal(cols[2].type, "percent");
+  assert.equal((cols[2] as { priority?: number }).priority, 1, "窄屏留下昨天跳出率");
 });
 
 // ---------------------------------------------------------------- 接上新平台发布后马上重算
@@ -189,4 +190,16 @@ test("发布时多了平台（刚接上 Ptengine）→ 「今天」全量重算�
   assert.equal((await repo(HomeToday).findOneByOrFail({ workspaceId: ws, userId: ownerId })).fullAt, null);
   const job = await sched.getJob(ws, T.TODAY_JOB, "ws");
   assert.ok(job && job.nextRunAt <= clock, "排到现在");
+});
+
+test("「看看」的表：句子比卡片标题上限（80 字）长时在词边界截短，不让卡片被退回", async () => {
+  const key = `site:${(await getOntology(owner, "core")).id}:arrival:${Y}`;
+  const brief = await B.todayBrief(owner, { key, locale: "en", metric: () => null, now: clock });
+  const it = { ...brief.items[0], sentence: "“Brand Always On Retargeting Q4 Lookalike 3%”: 400 ad clicks yesterday, only 52 site visits" };
+  assert.ok(it.sentence.length > 80);
+  const plan = { locale: "en", ids: { brief: "call_b", card: "call_c", act: "call_a" } } as never;
+  const card = A.lookCard(plan, JSON.parse(JSON.stringify(it)));
+  assert.equal(card!.title, "“Brand Always On Retargeting Q4 Lookalike 3%”: 400 ad clicks yesterday, only…");
+  const { cardSpecSchema } = await import("../shared/cards/schema.ts");
+  assert.equal(cardSpecSchema.safeParse(card).success, true, JSON.stringify(cardSpecSchema.safeParse(card).error?.issues?.slice(0, 2)));
 });

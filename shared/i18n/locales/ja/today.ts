@@ -118,7 +118,7 @@ const dict: Record<string, string> = {
   "today::「{campaign}」落地页跳出率升到 {rate}，广告还在花钱": "「{campaign}」の LP 直帰率が {rate} に上昇、広告は配信中",
   "today::「{campaign}」昨天广告点击 {clicks} 次，网站只记到 {visits} 次访问": "「{campaign}」昨日の広告クリック {clicks} 回に対し、サイトの訪問は {visits} 回のみ",
   "today::昨天花费 {spend} · 前 7 天跳出率 {base} · {platforms}": "昨日の広告費 {spend} · 直前 7 日の直帰率 {base} · {platforms}",
-  "today::前 7 天每 100 次点击约有 {n} 次访问 · 可能是落地页打不开或活动参数丢了": "直前 7 日はクリック 100 回あたり約 {n} 回の訪問 · LP が開けないかキャンペーンパラメータが失われている可能性",
+  "today::前 7 天每 100 次点击约有 {n} 次访问 · 可能是落地页打不开或活动参数丢了": "普段は 100 クリックで約 {n} 訪問 · LP 停止かパラメータ欠落の可能性",
   "today::看看「{campaign}」落地页跳出率为什么升高": "「{campaign}」の LP 直帰率が上がった理由を見る",
   "today::看看「{campaign}」点了广告为什么没到网站": "「{campaign}」の広告クリックがサイトに届かない理由を見る",
   "today::准备暂停「{campaign}」": "「{campaign}」の停止を準備",

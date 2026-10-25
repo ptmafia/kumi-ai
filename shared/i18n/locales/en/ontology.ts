@@ -2990,5 +2990,6 @@ const dict: Record<string, string> = {
   "显示版本与发布状态（{n} 项待处理）": "Show versions and publishing status ({n} to review)",
   "没有题目": "No question",
   "{line}（含 {n} 道答案核对过的真实问题）": "{line} (incl. {n} real questions with verified answers)",
+  "{line}（含 1 道答案核对过的真实问题）": "{line} (incl. 1 real question with a verified answer)",
 };
 export default dict;

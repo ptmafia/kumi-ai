@@ -117,7 +117,7 @@ test("compareLine：摘要写其中几道是团队确认答对的真实问题", 
   });
   assert.equal(compareLine(rec([{ outcome: "better", verified: true }, { outcome: "same", verified: true }, { outcome: "same" }]), "zh"), "前后对比：1 道变好 · 0 道退步 · 没有严重退步（含 2 道答案核对过的真实问题）");
   assert.equal(compareLine(rec([{ outcome: "better" }]), "zh"), "前后对比：1 道变好 · 0 道退步 · 没有严重退步");
-  assert.match(compareLine(rec([{ outcome: "better", verified: true }]), "en"), /verified answers/);
+  assert.match(compareLine(rec([{ outcome: "better", verified: true }, { outcome: "same", verified: true }]), "en"), /2 real questions with verified answers/);
 });
 
 // ---------------------------------------------------------------- 界面
@@ -155,4 +155,9 @@ test("复核 I5：Kumi 替用户发的话（不，改成… / 存成团队口径
   assert.equal(isGeneratedAsk("把刚才的纠正存成团队口径：「ROAS」——按订单金额算"), true);
   assert.equal(isGeneratedAsk("把时间范围换成「最近 30 天」，按这个重算"), true);
   assert.equal(isGeneratedAsk("上周 Meta 的 ROAS 多少？"), false);
+});
+
+test("compareLine 英文单复数：1 道写单数", () => {
+  const rec = { draftHash: "h", baseV: 1, caseIds: [], runs: null, status: "done", startAt: 0, startedAt: 0, finishedAt: 1, result: { better: 1, worse: 0, same: 0, hard: 0, skipped: 0, cases: [{ caseId: "1", input: "q", outcome: "better", reason: { message: "" }, verified: true }] } } as never;
+  assert.match(compareLine(rec, "en"), /incl\. 1 real question with a verified answer\)$/);
 });

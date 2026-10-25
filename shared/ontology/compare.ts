@@ -251,6 +251,7 @@ export const LINE = {
   hard: msg("前后对比：{better} 道变好 · {worse} 道退步 · {hard} 道严重退步"),
   skipped: msg("{line} · {n} 道没比较"),
   verified: msg("{line}（含 {n} 道答案核对过的真实问题）"),
+  verifiedOne: msg("{line}（含 1 道答案核对过的真实问题）"),
 } as const;
 
 /** 评审卡、发布对话框、检查卡共用的一行；没有记录时空串 */
@@ -264,7 +265,8 @@ export function compareLine(r: CompareRecord | null, locale: Locale): string {
   const line = x.skipped ? translate(locale, LINE.skipped, { line: head, n: x.skipped }) : head;
   // 团队确认答对过的题（比较了的）：写明其中几道——这几道变了最值得看
   const verified = x.cases.filter((c) => c.verified && c.outcome !== "skipped").length;
-  return verified ? translate(locale, LINE.verified, { line, n: verified }) : line;
+  if (!verified) return line;
+  return verified === 1 ? translate(locale, LINE.verifiedOne, { line }) : translate(locale, LINE.verified, { line, n: verified });
 }
 
 /** GET /ontology/:id/compare 的结果（评审卡、发布对话框、检查卡用） */

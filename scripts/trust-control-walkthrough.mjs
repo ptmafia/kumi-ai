@@ -205,7 +205,8 @@ try {
       for (const el of document.querySelectorAll("[data-approval]")) inCol(el, "确认卡");
       for (const b of document.querySelectorAll("[data-correction-offer] button, [data-card-explain] button, [data-approval] button")) {
         const r = b.getBoundingClientRect();
-        if (!r.width) continue;
+        // 勾选框靠整行 label 点（命中区是那一行），不按按钮量
+        if (!r.width || b.getAttribute("role") === "checkbox") continue;
         const before = getComputedStyle(b, "::before");
         const hw = Math.max(r.width, parseFloat(before.width) || 0);
         const hh = Math.max(r.height, parseFloat(before.height) || 0);
@@ -365,7 +366,6 @@ try {
     await card().locator('[data-card-certification="certified"]').waitFor({ timeout: 10000 });
     const row = await card().locator("[data-card-certification]").innerText();
     if (!/已认证/.test(row) || !/你/.test(row)) throw new Error("确认后认证一行不对：" + row);
-    if ((await card().locator("[data-trust-mark]").count()) !== 0) notes.push("确认后：来源行确认前算的卡片不再标默认口径（没有认证人信息，不标已认证）");
     await card().scrollIntoViewIfNeeded();
     await geom("S4 确认后 1440");
     await shot("S4-确认后已认证-1440", card());
@@ -458,7 +458,8 @@ try {
   await step("S4 存成团队口径", async () => {
     await open(sidA2, 1440);
     const bar = page.locator("[data-correction-offer]");
-    await bar.getByRole("button", { name: "存成团队口径" }).click();
+    // 这里要的是新口径（define）：按钮是「交给 Kumi 加进本体」
+    await bar.getByRole("button", { name: "交给 Kumi 加进本体" }).click();
     await page.getByText("把刚才的纠正存成团队口径：「ROAS」——按 Shopify 订单金额 ÷ 广告花费算").first().waitFor({ timeout: 15000 });
     await sleep(2500);
     if (await page.locator("[data-correction-offer]").count()) throw new Error("交给 Kumi 之后纠正条还在");

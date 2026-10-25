@@ -19,15 +19,107 @@ const ROWS_SHOWN = 5;
  * 卡片出处的「怎么算的」（feat/trust-explain）：每个本体指标出处一块，固定三行——口径 · 范围 · 数据（没有独立核对，不写「核对」）；
  * 下面是参与计算的结果行（按天 / 按分组，前几行，「看全部」在原地展开），最底下一行灰字放技术标识，「查看步骤」滚到那次计算。
  */
-export function ExplainPanel({ id, sources, onOpenStep }: { id: string; sources: CardSourceInfo[]; onOpenStep?: (stepId: string) => void }) {
+export function ExplainPanel({ id, sources, onOpenStep, question }: { id: string; sources: CardSourceInfo[]; onOpenStep?: (stepId: string) => void; /** 这一轮用户的原话：给能编辑本体的人「答对了，存为基准问题」（T 可信与可控）；没有时不给 */ question?: string }) {
   // 每次计算一块（同一指标算了几次——不同日期、不同商品——各自成块，标题写明是哪段日期或哪件）
   const blocks = explainBlocks(sources);
+  const target = question ? verifyTarget(sources) : null;
   return (
     <div id={id} role="region" aria-label={t("怎么算的")} data-card-explain className="@container/explain flex flex-col gap-4 rounded-b-lg border-t border-divider bg-canvas px-4 pt-3 pb-3.5">
       {blocks.map((b) => (
         <MetricExplainView key={b.source.stepId} source={b.source} heading={b.heading} onOpenStep={onOpenStep} />
       ))}
+      {question && target && <VerifyRow question={question} target={target} />}
     </div>
+  );
+}
+
+/** 存成基准题时用哪套本体、哪些指标（本体里的名字：场景指标去掉运行时加的场景前缀）；第一个有本体 id 的指标所在的那套 */
+export function verifyTarget(sources: CardSourceInfo[]): { ontologyId: string; metrics: string[] } | null {
+  const ms = sources.map((s) => s.metric).filter((m): m is NonNullable<CardSourceInfo["metric"]> => !!m?.ontologyId);
+  if (!ms.length) return null;
+  const ontologyId = ms[0].ontologyId!;
+  const names = ms.filter((m) => m.ontologyId === ontologyId).map((m) => (m.scope !== "core" && m.name.startsWith(`${m.scope}.`) ? m.name.slice(m.scope.length + 1) : m.name));
+  return { ontologyId, metrics: [...new Set(names)] };
+}
+
+/** 能不能编辑这套本体（GET /ontology/:id 的 canEdit；同一页同一套只取一次） */
+const canEditOnce = new Map<string, Promise<boolean>>();
+const canEditOntology = (id: string) => {
+  if (!canEditOnce.has(id)) canEditOnce.set(id, api<{ canEdit?: boolean }>(`/ontology/${encodeURIComponent(id)}`).then((d) => !!d.canEdit, () => false));
+  return canEditOnce.get(id)!;
+};
+
+export type VerifyState = { kind: "idle" } | { kind: "busy" } | { kind: "saved"; caseId: string; added: boolean } | { kind: "full" } | { kind: "error"; message: string };
+
+/** 「答对了，存为基准问题」这一行的样子（可静态渲染测试） */
+export function VerifyRowView({ state, onVerify, onUndo }: { state: VerifyState; onVerify: () => void; onUndo: () => void }) {
+  if (state.kind === "saved")
+    return (
+      <p role="status" data-card-verify="saved" className="m-0 flex flex-wrap items-center gap-x-2 gap-y-1 text-caption text-ink-2">
+        <BadgeCheck aria-hidden className="size-3.5 shrink-0 text-ok-fg" />
+        <span>{t("已存为基准问题：以后改口径，会先拿这道题检查答案变没变")}</span>
+        <button type="button" onClick={onUndo} className="relative hit-area rounded-xs text-accent-ink outline-none hover:underline focus-visible:shadow-focus">
+          {t("撤回")}
+        </button>
+      </p>
+    );
+  if (state.kind === "full")
+    return (
+      <p role="status" data-card-verify="full" className="m-0 text-caption text-warn-fg">
+        {t("基准问题满 30 道了，这道没存进去：先去基准问题里删几道")}
+      </p>
+    );
+  return (
+    <div data-card-verify="idle" className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-divider pt-2.5">
+      <Button size="sm" variant="secondary" disabled={state.kind === "busy"} onClick={onVerify} data-card-verify-button>
+        {state.kind === "busy" ? <Spinner label={t("处理中…")} /> : <BadgeCheck aria-hidden />}
+        {t("答对了，存为基准问题")}
+      </Button>
+      <span className="min-w-0 flex-1 basis-48 text-caption text-ink-3">{t("以后改口径，会先拿这道题检查答案变没变")}</span>
+      {state.kind === "error" && (
+        <span role="alert" className="basis-full text-caption text-err-fg">
+          {state.message}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** 只给能编辑这套本体的人；存进去的是这一轮用户的原话 + 这张卡用到的指标 */
+function VerifyRow({ question, target }: { question: string; target: { ontologyId: string; metrics: string[] } }) {
+  const [can, setCan] = useState(false);
+  const [state, setState] = useState<VerifyState>({ kind: "idle" });
+  useEffect(() => {
+    let live = true;
+    void canEditOntology(target.ontologyId).then((x) => live && setCan(x));
+    return () => {
+      live = false;
+    };
+  }, [target.ontologyId]);
+  if (!can) return null;
+  const base = `/ontology/${encodeURIComponent(target.ontologyId)}/benchmark/verify`;
+  return (
+    <VerifyRowView
+      state={state}
+      onVerify={async () => {
+        setState({ kind: "busy" });
+        try {
+          const r = await post<{ caseId: string; added: boolean } | { full: true }>(base, { input: question, metrics: target.metrics });
+          setState("full" in r ? { kind: "full" } : { kind: "saved", caseId: r.caseId, added: r.added });
+        } catch (e) {
+          setState({ kind: "error", message: t("没存上：{error}", { error: (e as Error).message }) });
+        }
+      }}
+      onUndo={async () => {
+        if (state.kind !== "saved") return;
+        try {
+          await post(`${base}/undo`, { caseId: state.caseId, added: state.added });
+          setState({ kind: "idle" });
+        } catch (e) {
+          setState({ kind: "error", message: t("没撤回：{error}", { error: (e as Error).message }) });
+        }
+      }}
+    />
   );
 }
 

@@ -305,5 +305,11 @@ const dict: Record<string, string> = {
   "公共本体里的默认口径会一起确认": "All default definitions in the shared ontology are confirmed together",
   "要能发布公共本体的人来确认": "Someone who can publish the shared ontology needs to confirm",
   "没确认上：{error}": "Couldn't confirm: {error}",
+  "已存为基准问题：以后改口径，会先拿这道题检查答案变没变": "Saved as a benchmark question: when a definition changes, this question is checked first",
+  "基准问题满 30 道了，这道没存进去：先去基准问题里删几道": "There are already 30 benchmark questions, so this one wasn't saved. Remove a few first",
+  "答对了，存为基准问题": "Correct — save as a benchmark question",
+  "以后改口径，会先拿这道题检查答案变没变": "When a definition changes, this question is checked first",
+  "没存上：{error}": "Couldn't save: {error}",
+  "没撤回：{error}": "Couldn't undo: {error}",
 };
 export default dict;

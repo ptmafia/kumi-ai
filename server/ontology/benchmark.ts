@@ -75,6 +75,7 @@ export async function casesOf(ctx: Context, setId: string | null): Promise<Bench
       needsStored: c.needsStored,
       ...(c.origin ? { origin: c.origin } : {}),
       ...(c.expectedAction ? { expectedAction: c.expectedAction } : {}),
+      ...(c.verified ? { verified: c.verified } : {}),
     }));
   } catch {
     return null;
@@ -336,6 +337,54 @@ export function mergeBenchmarkCases(existing: StoredCase[], incoming: StoredCase
   if (o.replace) out.forEach((_, k) => !touched.has(k) && drop.add(k));
   for (const r of o.remove ?? []) out.forEach((c, k) => (c.id === r || sameQuestion(c.input, r)) && drop.add(k));
   return { cases: out.filter((_, k) => !drop.has(k)), removed: out.filter((_, k) => drop.has(k)), added, updated };
+}
+
+/**
+ * 「答对了，存为基准问题」（T 可信与可控，设计 §3）：团队真实问过、有人确认答对的问题进基准题——
+ * 同一句话（benchmarkKey）已经在题库里的只补 verified（指标合进 ontologyRefs）；否则加一道 origin history + verified。
+ * 题库满了（BENCHMARK_MAX 道）时返回 { full: true }，不存、不挤掉已有的题。要能编辑这个本体。
+ */
+export async function verifyBenchmarkQuestion(ctx: Context, ref: string, b: { input: string; metrics: string[] }, locale: Locale = "zh"): Promise<{ caseId: string; added: boolean } | { full: true }> {
+  const input = String(b.input ?? "").trim();
+  if (!input) fail(400, "没有题目");
+  const verified = { by: ctx.userId || "system", at: Date.now() };
+  const { cases: refs } = await normalizeBenchmarkRefs(ctx, ref, [{ input, ontologyRefs: { types: [], metrics: [...new Set(b.metrics.filter(Boolean))] } }]);
+  const metrics = refs[0]!.ontologyRefs!.metrics;
+  const setId = await ensureBenchmarkSet(ctx, ref, locale);
+  const { getEvalSet, saveEvalSetCases } = await import("../evals/service.ts");
+  const current: (BenchmarkCase & Record<string, unknown>)[] = (await getEvalSet(ctx, setId)).data.cases ?? [];
+  const same = current.find((c) => benchmarkKey(c.input) === benchmarkKey(input));
+  if (same) {
+    const merged = [...new Set([...(same.ontologyRefs?.metrics ?? []), ...metrics])];
+    await saveEvalSetCases(ctx, setId, current.map((c) => (c === same ? { ...c, ontologyRefs: { types: c.ontologyRefs?.types ?? [], metrics: merged }, verified } : c)));
+    return { caseId: same.id, added: false };
+  }
+  // 题库满了：不挤掉团队已有的题（让人自己去删），直接说满了
+  if (current.length >= BENCHMARK_MAX) return { full: true };
+  const r = await saveBenchmarkQuestions(ctx, ref, [...current, { input, ontologyRefs: { types: [], metrics }, origin: "history", verified }], locale);
+  if (r.dropped.some((x) => benchmarkKey(x) === benchmarkKey(input))) return { full: true };
+  const saved: BenchmarkCase[] = (await getEvalSet(ctx, setId)).data.cases ?? [];
+  const c = saved.find((x) => benchmarkKey(x.input) === benchmarkKey(input));
+  if (!c) return { full: true };
+  return { caseId: c.id, added: true };
+}
+
+/** 撤回「答对了」：新加的题删掉；原来就有的题只去掉 verified */
+export async function unverifyBenchmarkQuestion(ctx: Context, ref: string, b: { caseId: string; added: boolean }): Promise<{ ok: true }> {
+  const a = await getOntology(ctx, ref, { need: "edit" });
+  const setId = ontologyData(a).settings?.benchmarkSetId;
+  if (!setId) return { ok: true };
+  const { getEvalSet, saveEvalSetCases } = await import("../evals/service.ts");
+  const current: (BenchmarkCase & Record<string, unknown>)[] = (await getEvalSet(ctx, setId)).data.cases ?? [];
+  const next = b.added
+    ? current.filter((c) => c.id !== b.caseId)
+    : current.map((c) => {
+        if (c.id !== b.caseId) return c;
+        const { verified: _v, ...rest } = c;
+        return rest;
+      });
+  await saveEvalSetCases(ctx, setId, next);
+  return { ok: true };
 }
 
 /** 一个本体的基准问题评估集里现在的题（还没有评估集时空） */

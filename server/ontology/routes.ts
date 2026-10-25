@@ -9,7 +9,7 @@ import { requestLocale } from "../locale";
 import { createScenario, deleteOntology, exportDefinition, getOntology, importDefinition, isOntologyRef, listOntologies, patchOntology, presentOntology, saveDraft } from "./defs.ts";
 import { publish, publishCheck, rollback, versions } from "./publish.ts";
 import { handleOntologyObjectsApi } from "./object-routes.ts";
-import { benchmarkStatus, runBenchmark, saveBenchmarkQuestions } from "./benchmark.ts";
+import { benchmarkStatus, runBenchmark, saveBenchmarkQuestions, unverifyBenchmarkQuestion, verifyBenchmarkQuestion } from "./benchmark.ts";
 import { handleOntologyUiApi } from "./ui-routes.ts";
 import { handleOntologyImportApi } from "./import-routes.ts";
 import { applyTemplate, dataAccess, settingOptions, templatesOverview } from "./templates/apply.ts";
@@ -206,6 +206,19 @@ export async function handleOntologyApi(req: IncomingMessage, res: ServerRespons
     if (parts[2] === "benchmark" && parts.length === 3 && method === "PUT") {
       const b = parse(z.object({ cases: z.array(z.unknown()).max(500) }), await h.json(req, 1_000_000));
       h.send(res, await saveBenchmarkQuestions(ctx, ref, b.cases, locale));
+      return true;
+    }
+    // 「答对了，存为基准问题」与撤回（T 可信与可控）
+    if (parts[2] === "benchmark" && parts[3] === "verify" && parts.length === 4 && method === "POST") {
+      requireInteractive(ctx);
+      const b = parse(z.object({ input: z.string().trim().min(1).max(2000), metrics: z.array(z.string().max(200)).max(20) }).strict(), await h.json(req, 20_000));
+      h.send(res, await verifyBenchmarkQuestion(ctx, ref, b, locale));
+      return true;
+    }
+    if (parts[2] === "benchmark" && parts[3] === "verify" && parts[4] === "undo" && parts.length === 5 && method === "POST") {
+      requireInteractive(ctx);
+      const b = parse(z.object({ caseId: z.string().max(80), added: z.boolean() }).strict(), await h.json(req, 2000));
+      h.send(res, await unverifyBenchmarkQuestion(ctx, ref, b));
       return true;
     }
     if (parts[2] === "benchmark" && parts[3] === "run" && parts.length === 4 && method === "POST") {

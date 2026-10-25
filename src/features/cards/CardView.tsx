@@ -119,13 +119,15 @@ export type CardViewProps = {
   saved?: boolean;
   /** 发起评审（review 按钮与 ⋯ 菜单，交互卡片 §6.2）：能评审的卡片、对会话有编辑权限、这张卡片没有进行中的评审时才给 */
   onRequestReview?: () => void;
+  /** 这张卡回答的那句提问（会话里这一轮用户的原话）：「怎么算的」里给能编辑本体的人「答对了，存为基准问题」（T 可信与可控） */
+  question?: string;
 };
 
 /**
  * 一张交互卡片（spec §3.4、§3.8）：统一外壳——标题、副标题、降级说明、正文、渠道提示、说明、出处、动作栏。
  * 卡片宽度 = 会话正文列宽，不横向滚动；长文本一律换行，只有带 title 的单行标签可以省略号。
  */
-export function CardView({ details, onAction, onSave, saved, onRequestReview }: CardViewProps) {
+export function CardView({ details, onAction, onSave, saved, onRequestReview, question }: CardViewProps) {
   const env = useCardEnv();
   const { card: raw, verification } = details;
   // 服务端生成的卡片（本体变更清单）：标题与按钮按界面语言重写（存的是发起人语言的文字）
@@ -285,7 +287,7 @@ export function CardView({ details, onAction, onSave, saved, onRequestReview }: 
           )}
         </footer>
       )}
-      {canExplain && explaining && <ExplainPanel id={explainId} sources={sources} onOpenStep={env.onOpenStep} />}
+      {canExplain && explaining && <ExplainPanel id={explainId} sources={sources} onOpenStep={env.onOpenStep} question={readOnly ? undefined : question} />}
       {naming && (
         <NameDialog
           title={t("存到资产库")}

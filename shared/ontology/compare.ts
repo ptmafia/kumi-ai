@@ -37,7 +37,7 @@ export const HARD_KINDS = ["unanswerable", "wrong_number", "errored", "made_up_n
 export type HardKind = (typeof HARD_KINDS)[number];
 /** 改前改后各算出的一个数（这道题的指标只有一个数时；percent = 百分比指标，算出来是小数） */
 export type CaseNumbers = { before: number; after: number; percent?: true };
-export type CaseOutcome = { caseId: string; input: string; outcome: "better" | "worse" | "same" | "hard" | "skipped"; hard?: HardKind; reason: BuildNote; numbers?: CaseNumbers };
+export type CaseOutcome = { caseId: string; input: string; outcome: "better" | "worse" | "same" | "hard" | "skipped"; hard?: HardKind; reason: BuildNote; numbers?: CaseNumbers; /** 团队确认答对过的真实问题（T 可信与可控） */ verified?: true };
 export type CompareResult = { better: number; worse: number; same: number; hard: number; skipped: number; cases: CaseOutcome[] };
 export type CompareStatus = "waiting" | "running" | "done" | "error" | "none";
 export type CompareRecord = {
@@ -250,6 +250,7 @@ export const LINE = {
   clean: msg("前后对比：{better} 道变好 · {worse} 道退步 · 没有严重退步"),
   hard: msg("前后对比：{better} 道变好 · {worse} 道退步 · {hard} 道严重退步"),
   skipped: msg("{line} · {n} 道没比较"),
+  verified: msg("{line}（含 {n} 道团队确认答对的真实问题）"),
 } as const;
 
 /** 评审卡、发布对话框、检查卡共用的一行；没有记录时空串 */
@@ -260,7 +261,10 @@ export function compareLine(r: CompareRecord | null, locale: Locale): string {
   if (r.status === "error" || !r.result) return translate(locale, LINE.error);
   const x = r.result;
   const head = x.hard === 0 && x.better === 0 && x.worse === 0 && x.same > 0 ? translate(locale, LINE.unchanged) : translate(locale, x.hard ? LINE.hard : LINE.clean, { better: x.better, worse: x.worse, hard: x.hard });
-  return x.skipped ? translate(locale, LINE.skipped, { line: head, n: x.skipped }) : head;
+  const line = x.skipped ? translate(locale, LINE.skipped, { line: head, n: x.skipped }) : head;
+  // 团队确认答对过的题（比较了的）：写明其中几道——这几道变了最值得看
+  const verified = x.cases.filter((c) => c.verified && c.outcome !== "skipped").length;
+  return verified ? translate(locale, LINE.verified, { line, n: verified }) : line;
 }
 
 /** GET /ontology/:id/compare 的结果（评审卡、发布对话框、检查卡用） */
@@ -277,7 +281,7 @@ export type CompareView = {
   /** 还要大约几分钟（等待或在跑时） */
   etaMinutes: number | null;
   /** 逐题：题目、结论、原因（按请求语言） */
-  cases: { caseId: string; input: string; outcome: CaseOutcome["outcome"]; reason: string; numbers?: CaseNumbers }[];
+  cases: { caseId: string; input: string; outcome: CaseOutcome["outcome"]; reason: string; numbers?: CaseNumbers; verified?: true }[];
 };
 
 /**

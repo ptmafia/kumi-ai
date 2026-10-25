@@ -60,6 +60,7 @@ import { NextSteps } from "./NextSteps";
 import { ConnectOfferBar, OfferIntegrationCards } from "./ConnectOfferBar";
 import { OnboardingNote } from "@/features/onboarding/OnboardingNote";
 import { CorrectionBar, correctionOffer, type CorrectionOffer } from "./CorrectionBar";
+import { splitUserContent } from "../../../shared/references";
 import { WriteGapBar, writeGapsOf } from "./WriteGapBar";
 import { SkillEnvBar, skillEnvGapsOf } from "./SkillEnvBar";
 import type { ConnectOffer } from "../../../shared/connect-first";
@@ -437,6 +438,7 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
         saved={!!(s.resultEntryId && v.savedMessages?.has(s.resultEntryId))}
         // 同一张卡片同时只有一张进行中的评审单
         onRequestReview={canEdit && cb.requestReview && review?.status !== "open" ? () => cb.requestReview!(s.id, details.card.title) : undefined}
+        question={canEdit && t.user ? splitUserContent(t.user.text).text.trim() || undefined : undefined}
       />
     );
   };

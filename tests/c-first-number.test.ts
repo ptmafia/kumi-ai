@@ -135,6 +135,9 @@ test("Google Ads 内置模板：授权之后最后填 developer-token——填�
   assert.equal(h.status, 200, h.text);
   assert.equal(h.body.autoPublished, true, JSON.stringify(h.body));
   assert.equal(h.body.connected, true);
+  // 接好就退出接入模式，而且在接口返回之前做完：界面接着刷新侧栏时，这条会话不再写「搭建中」（已知小问题 1）
+  const { readSessionBuild } = await import("../server/engine/build-modes.ts");
+  assert.equal((await readSessionBuild(app.workspace, sid))?.active, false, "接口返回时接入模式已经退出");
 });
 
 test("Shopify 内置模板：登记 Client ID 与 Client Secret、换到令牌就自动发布（以前要再点发布）", async () => {

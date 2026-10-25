@@ -6,7 +6,7 @@ import { go } from "@/app/useRoute";
 import { t } from "@/lib/i18n";
 import { IntegrationDrawer } from "@/features/connections/integrations/IntegrationDrawer";
 import { configOf, connectionState, type Connection } from "@/features/connections/integrations/model";
-import { conversationReload, integrationChanged, registerIntegrationHost } from "./inlineIntegration";
+import { afterConnected, integrationChanged, registerIntegrationHost } from "./inlineIntegration";
 
 /** Sheet 的退场动画时长（同集成页） */
 const EXIT_MS = 180;
@@ -15,7 +15,7 @@ const EXIT_MS = 180;
  * 对话页里的集成详情抽屉（设计复核 C1）：盖在对话上打开，背后还是这条对话。接好（已发布 + 已连接）就关上，只留一条「接好了」，
  * 通知卡片重新取状态——卡片接着出第一个数、替用户接着答。删除、复制这些不常用的操作去集成页做
  */
-export function InlineIntegrationDrawer({ data }: { data: Bootstrap }) {
+export function InlineIntegrationDrawer({ data, refresh }: { data: Bootstrap; /** 刷新侧栏等全局数据（接好后会话不再写「搭建中」） */ refresh?: () => Promise<void> }) {
   const [id, setId] = useState<string | null>(null);
   const [resource, setResource] = useState<Resource | null>(null);
   const [connection, setConnection] = useState<Connection | undefined>(undefined);
@@ -52,16 +52,9 @@ export function InlineIntegrationDrawer({ data }: { data: Bootstrap }) {
       return;
     }
     if (!wasReady.current && ready) {
-      // 一次接好只留一条提示（复核 C3：保存凭据、自动发布、回到对话三条叠在一起，还压住内容）
-      // 等保存凭据 / 请求头那一下自己的提示出完再收拢（它在重新取集成之后才弹）
+      // 一次接好只留一条提示（复核 C3）；通知卡片、重读会话、刷新侧栏
       const name = resource.name;
-      setTimeout(() => {
-        toast.dismiss();
-        toast.success(t("「{name}」接好了", { name }));
-      }, 500);
-      integrationChanged(resource.id);
-      // 接好后服务端已经退出接入模式：页头不再挂「正在接入」
-      setTimeout(conversationReload, 600);
+      afterConnected(resource.id, { dismiss: () => toast.dismiss(), toast: () => toast.success(t("「{name}」接好了", { name })), refreshApp: refresh });
       setOpen(false);
     }
     wasReady.current = ready;

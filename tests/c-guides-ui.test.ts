@@ -107,3 +107,25 @@ test("Google 内置模板的 OAuth 步骤：同一时间只高亮一个当前步
   assert.doesNotMatch(html, /可以留空/);
   assert.match(html, /与 Client ID 在同一个页面/);
 });
+
+test("就地抽屉接好后：通知卡片、重读会话、刷新侧栏（会话不再写「搭建中」，已知小问题 1），提示收拢成一条", async () => {
+  const m = await import("../src/features/conversation/inlineIntegration.ts");
+  const calls: string[] = [];
+  const offA = m.onIntegrationChanged((id) => calls.push(`changed:${id}`));
+  const offB = m.onConversationReload(() => calls.push("reload"));
+  m.afterConnected("integration_g", { dismiss: () => calls.push("dismiss"), toast: () => calls.push("toast"), refreshApp: () => calls.push("refreshApp"), schedule: (fn) => fn() });
+  offA();
+  offB();
+  assert.deepEqual(calls, ["changed:integration_g", "dismiss", "toast", "reload", "refreshApp"]);
+});
+
+test("「今天」没取到的原因：setup_required（连接是好的，缺权限或没开通）单独一类，不归到「出错」，也不说「授权过期」（已知小问题 2）", async () => {
+  const { todayGapOf, todayGapsView } = await import("../shared/today.ts");
+  const g = todayGapOf("anomaly", { source: "Shopify", code: "setup_required", status: 403 });
+  assert.equal(g.reason, "setup");
+  assert.equal(todayGapOf("anomaly", { source: "Meta", code: "setup_required", status: 400 }).reason, "setup");
+  assert.equal(todayGapOf("anomaly", { source: "Meta", code: "auth_failed", status: 401 }).reason, "auth", "真的授权失效照旧");
+  const view = todayGapsView([g], (s: string, p?: Record<string, unknown>) => s.replace(/^today::/, "").replace(/\{(\w+)\}/g, (_, k) => String(p?.[k] ?? "")));
+  assert.match(view.full[0], /缺权限或没开通/);
+  assert.doesNotMatch(view.full[0], /授权过期/);
+});

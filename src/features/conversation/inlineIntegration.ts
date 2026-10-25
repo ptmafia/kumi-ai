@@ -47,3 +47,18 @@ export function onConversationReload(fn: () => void): () => void {
 export function conversationReload(): void {
   for (const fn of reloads) fn();
 }
+
+/**
+ * 对话里就地打开的集成接好了（已发布 + 已连接）之后做的事：通知卡片、重读会话（页头不再挂「正在接入」）、刷新侧栏的会话列表
+ * （服务端在接口返回前已经退出接入模式，侧栏不再写「搭建中」——已知小问题 1）、提示收拢成一条。delay 之后做，等保存那一下自己的提示出完
+ */
+export function afterConnected(id: string, deps: { toast: (text: string) => void; dismiss: () => void; refreshApp?: () => unknown; schedule?: (fn: () => void, ms: number) => unknown }): void {
+  const later = deps.schedule ?? ((fn: () => void, ms: number) => setTimeout(fn, ms));
+  integrationChanged(id);
+  later(() => {
+    deps.dismiss();
+    deps.toast(id);
+    conversationReload();
+    void deps.refreshApp?.();
+  }, 500);
+}

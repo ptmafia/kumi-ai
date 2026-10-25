@@ -555,7 +555,7 @@ export type TodayResponse = {
 // ---------------------------------------------------------------- 没取到的数据（fix/today-partial）
 
 /** 一项没取到的：哪一类检测、哪个平台（认不出为 null）、为什么、这一类是不是整个都没取到（那这一类的提醒这次不会出现） */
-export type TodayGapReason = "timeout" | "rate_limited" | "auth" | "error";
+export type TodayGapReason = "timeout" | "rate_limited" | "auth" | "setup" | "error";
 export type TodayGap = { check: TodayKind; platform: string | null; reason: TodayGapReason; whole: boolean };
 
 /** 来源名里认平台（显示名照写） */
@@ -570,7 +570,8 @@ const platformIn = (s: string): string | null => PLATFORMS.find(([re]) => re.tes
 
 /**
  * 检测里的一个错误 → 一项没取到的：错误可以是来源报告（{ source, code, status?, detail? }，compute_metric 的 sourceErrors）、
- * 「来源名：错误码」的字符串（库存取数），或者异常。原因：超时（超时 / 中止）> 限流（rate_limited / 429）> 授权（auth_failed / not_connected / 401 / 403）> 出错。
+ * 「来源名：错误码」的字符串（库存取数），或者异常。原因：超时（超时 / 中止）> 限流（rate_limited / 429）> 平台那边缺权限或没开通（setup_required，
+ * 连接是好的，C 成熟连接）> 授权（auth_failed / not_connected / 401 / 403）> 出错。
  */
 export function todayGapOf(check: TodayKind, e: unknown, o: { whole?: boolean; platform?: string | null } = {}): TodayGap {
   const r = e && typeof e === "object" && !(e instanceof Error) ? (e as { source?: unknown; code?: unknown; status?: unknown; message?: unknown; detail?: { status?: unknown; timeout?: unknown } }) : null;
@@ -581,9 +582,11 @@ export function todayGapOf(check: TodayKind, e: unknown, o: { whole?: boolean; p
       ? "timeout"
       : /rate_limited|rate limit|too many|限流/i.test(text) || status === 429
         ? "rate_limited"
-        : /auth_failed|not_connected|unauthori|forbidden|授权/i.test(text) || status === 401 || status === 403
-          ? "auth"
-          : "error";
+        : /setup_required/i.test(text)
+          ? "setup"
+          : /auth_failed|not_connected|unauthori|forbidden|授权/i.test(text) || status === 401 || status === 403
+            ? "auth"
+            : "error";
   const platform = (r && typeof r.source === "string" ? platformIn(r.source) : null) ?? platformIn(text) ?? o.platform ?? null;
   return { check, platform, reason, whole: !!o.whole };
 }
@@ -614,6 +617,7 @@ const GAP_REASON: Record<TodayGapReason, string> = {
   timeout: msg("today::平台这次响应太慢"),
   rate_limited: msg("today::平台这会儿请求太多"),
   auth: msg("today::授权过期了，要重新连接"),
+  setup: msg("today::连接是好的，但平台那边缺权限或没开通"),
   error: msg("today::平台这次出错了"),
 };
 

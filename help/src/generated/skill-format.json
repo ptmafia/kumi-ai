@@ -8,7 +8,9 @@
     "maxBytes": 4194304,
     "zipMaxFiles": 80,
     "unpackedFileMaxBytes": 1048576,
-    "unpackedTotalMaxBytes": 8388608
+    "unpackedTotalMaxBytes": 8388608,
+    "skillMdMaxBytes": 120000,
+    "skillMdTooLongError": "SKILL.md 正文过长，请将参考资料拆分到 references/"
   },
   "frontmatter": [
     {

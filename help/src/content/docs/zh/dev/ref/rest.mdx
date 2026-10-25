@@ -1,6 +1,6 @@
 ---
 title: REST API 参考
-description: 用 API Key 调用 Kumi 的对外 REST 接口（OpenAPI 3.1）：运行、事件流、确认、会话、资产与评估。
+description: 用 API Key 调用 Kumi 的对外 REST 接口（OpenAPI 3.1）：运行、事件流、确认、会话、资产、评估，以及上传技能、导出导入与发布本体、试调用与发布系统集成。
 type: reference
 audience: agent
 capabilities: [T01, T09, X07]
@@ -10,7 +10,7 @@ verified: 2026-10-25
 import RestRef from "@components/ref/RestRef.astro";
 import GeneratedNote from "@components/ref/GeneratedNote.astro";
 
-这一页是 Kumi 对外 REST 接口的完整参考：用 API Key（`Authorization: Bearer kumi_…`）发起 Agent 运行并流式读取事件、断线续读、处理等待确认的步骤、管理会话与资产、把评估接进你的 CI。每个操作都写了需要的最低角色和 API Key 的 Agent 范围、请求参数、各状态码的含义，并附一对请求与返回示例。错误一律是同一种结构：`{ error, code?, details?, requestId? }`，`code` 的含义见[错误码](/zh/dev/ref/errors/)。
+这一页是 Kumi 对外 REST 接口的完整参考：用 API Key（`Authorization: Bearer kumi_…`）发起 Agent 运行并流式读取事件、断线续读、处理等待确认的步骤、管理会话与资产、把评估接进你的 CI，以及上传技能包、导出 / 导入 / 发布本体定义、试调用和发布系统集成。每个操作都写了需要的最低角色和 API Key 的 Agent 范围、请求参数、各状态码的含义，并附一对请求与返回示例。错误一律是同一种结构：`{ error, code?, details?, requestId? }`，`code` 的含义见[错误码](/zh/dev/ref/errors/)。
 
 什么时候查这一页：写集成代码时核对路径和字段；用 `Idempotency-Key` 做安全重试时确认 `reused: true` 的返回；运行停在 `awaiting_approval` 时找到确认接口。API Key 的权限上限是编辑者，所以需要「可管理」权限的操作（例如删除会话或资产）和只能登录后做的事（例如回答 Kumi 的提问卡）不在这份接口里。这份 OpenAPI 是手写的，但有契约测试逐个操作对照真实服务：路由或字段变了测试就会失败。上手步骤见[用 API Key 调用 Kumi](/zh/dev/api-guide/)，常见任务见[配方：REST API 与扩展 Kumi](/zh/dev/recipes/build/)；Key 每分钟的请求上限见[限额与配额](/zh/dev/ref/limits/)。
 

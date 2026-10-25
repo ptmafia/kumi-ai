@@ -1,0 +1,9 @@
+{
+  "path": {
+    "skillId": "skill_d110021"
+  },
+  "query": {},
+  "headers": {
+    "Authorization": "Bearer kumi_xxxxxxxxxxxxxxxxxxxxxxxx"
+  }
+}

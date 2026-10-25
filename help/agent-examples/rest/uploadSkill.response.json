@@ -1,0 +1,34 @@
+{
+  "id": "skill_d110021",
+  "workspaceId": "ws_kumi_demo",
+  "kind": "skill",
+  "name": "d11-review",
+  "data": {
+    "description": "双十一投放复盘：按平台口径列 ROAS 最低的活动。用户说「复盘双十一」时用。",
+    "body": "# 双十一复盘\n\n先写结论，再列 ROAS 最低的 3 个活动。",
+    "frontmatter": {
+      "name": "d11-review",
+      "description": "双十一投放复盘：按平台口径列 ROAS 最低的活动。用户说「复盘双十一」时用。",
+      "metadata": {
+        "env": "MARKET_API_KEY"
+      }
+    },
+    "files": [
+      {
+        "path": "SKILL.md",
+        "size": 248,
+        "type": "text/plain"
+      }
+    ],
+    "version": "1.0",
+    "digest": "79131a8aa6ad8cf46f6c18cb2e497659373733c4ada16559c1a844274dcd700c"
+  },
+  "hasSecret": false,
+  "createdAt": 1792909293135,
+  "updatedAt": 1792909293135,
+  "assetKind": "skill",
+  "ownerId": "usr_li_na",
+  "visibility": "edit",
+  "parentId": null,
+  "permission": "edit"
+}

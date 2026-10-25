@@ -98,8 +98,9 @@ export function resolveHelpPath(base: string, input: string): { page: string; md
   path = path.replace(/\/+$/, "").replace(/\.(md|html)$/i, "");
   // 站内路径只允许常见的路径字符（结构：与语言无关的格式校验）
   if (path === "" || path === "/" || !/^[\w\-./~%]+$/.test(path) || path.split("/").some((s) => s === "." || s === "..")) return null;
-  const page = root.origin + root.pathname.replace(/\/$/, "") + path;
-  return { page, md: page + ".md", path };
+  const at = root.origin + root.pathname.replace(/\/$/, "") + path;
+  // 页面地址带末尾斜杠（帮助站 trailingSlash: "always"，不带的会 404）；.md 地址不带
+  return { page: at + "/", md: at + ".md", path };
 }
 
 /**

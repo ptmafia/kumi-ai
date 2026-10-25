@@ -1,0 +1,48 @@
+{
+  "path": {
+    "ontologyRef": "ontology_d110021"
+  },
+  "query": {},
+  "headers": {
+    "Authorization": "Bearer kumi_xxxxxxxxxxxxxxxxxxxxxxxx"
+  },
+  "body": {
+    "definition": {
+      "types": [
+        {
+          "name": "d11.target",
+          "title": "大促目标",
+          "kind": "entity",
+          "origin": "native",
+          "primaryKey": [
+            "_auto"
+          ],
+          "titleProperty": "label",
+          "properties": [
+            {
+              "name": "label",
+              "title": "目标",
+              "type": "text",
+              "required": true
+            },
+            {
+              "name": "amount",
+              "title": "金额",
+              "type": "currency",
+              "currency": "CNY"
+            }
+          ],
+          "storage": "stored"
+        }
+      ],
+      "links": [],
+      "constraints": [],
+      "guidance": [],
+      "measures": [],
+      "metrics": [],
+      "actions": [],
+      "uses": []
+    },
+    "expectedDraftHash": "916bcdd4098ede8e"
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "vars": [
+    {
+      "name": "MARKET_API_KEY",
+      "workspace": null,
+      "user": null
+    }
+  ],
+  "canEditWorkspace": false
+}

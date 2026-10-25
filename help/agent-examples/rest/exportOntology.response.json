@@ -1,0 +1,18 @@
+{
+  "format": "kumi.ontology/1",
+  "name": "双十一大促",
+  "layer": "scenario",
+  "slug": "d11",
+  "v": null,
+  "definitionHash": "916bcdd4098ede8e",
+  "definition": {
+    "types": [],
+    "links": [],
+    "constraints": [],
+    "guidance": [],
+    "measures": [],
+    "metrics": [],
+    "actions": [],
+    "uses": []
+  }
+}

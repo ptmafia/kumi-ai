@@ -13,6 +13,7 @@ import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { createServer } from "node:http";
 import { parse as parseYaml } from "yaml";
 import { AjvJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/ajv";
 import { setupTestDb, teardownTestDb, stopInflightRuns } from "./helpers/db.ts";
@@ -210,6 +211,55 @@ test("资源：列、读、建、改、版本、回滚", async () => {
   const versions = await hit("listResourceVersions", `/api/resources/${nr.id}/versions`);
   assert.ok(versions.length >= 1);
   await hit("rollbackResource", `/api/resources/${nr.id}/rollback`, { version: versions[0].version });
+});
+
+test("技能：上传、看环境变量", async () => {
+  const md = "---\nname: d11-review\ndescription: 双十一投放复盘：按平台口径列 ROAS 最低的活动。用户说「复盘双十一」时用。\nmetadata:\n  env: MARKET_API_KEY\n---\n\n# 双十一复盘\n\n先写结论，再列 ROAS 最低的 3 个活动。\n";
+  const sk = await hit("uploadSkill", "/api/skills", { filename: "SKILL.md", base64: Buffer.from(md).toString("base64") }, 201);
+  const env = await hit("getSkillEnv", `/api/skills/${sk.id}/env`);
+  assert.deepEqual(env.vars.map((v: any) => v.name), ["MARKET_API_KEY"]);
+});
+
+test("本体：读、导出、导入、发布前检查、发布（场景本体）", async () => {
+  await hit("getOntology", "/api/ontology/core");
+  const sc = await call("POST", "/api/ontology/scenarios", { name: "双十一大促", slug: "d11" });
+  assert.equal(sc.status, 201, sc.text);
+  const ref = sc.body.id as string;
+  const cur = await hit("getOntology", `/api/ontology/${ref}`);
+  const ex = await hit("exportOntology", `/api/ontology/${ref}/export`);
+  const definition = {
+    ...ex.definition,
+    types: [{ name: "d11.target", title: "大促目标", kind: "entity", origin: "native", primaryKey: ["_auto"], titleProperty: "label", storage: "stored", properties: [{ name: "label", title: "目标", type: "text", required: true }, { name: "amount", title: "金额", type: "currency", currency: "CNY" }] }],
+  };
+  const imp = await hit("importOntology", `/api/ontology/${ref}/import`, { definition, expectedDraftHash: cur.data.draftHash });
+  const chk = await hit("checkOntologyPublish", `/api/ontology/${ref}/publish-check`);
+  assert.equal(chk.ok, true, JSON.stringify(chk.problems));
+  const pub = await hit("publishOntology", `/api/ontology/${ref}/publish`, { expectedDraftHash: imp.data.draftHash });
+  assert.equal(pub.v, 1);
+});
+
+test("系统集成：试调用、发布前检查、发布", async () => {
+  const crm = createServer((req, res) => {
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({ id: "L1", name: "双十一老客", member_count: 1280 }));
+  });
+  await new Promise<void>((r) => crm.listen(0, "127.0.0.1", r));
+  try {
+    const nr = await created("integration", "Acme CRM", {
+      slug: "acme-crm",
+      description: "团队自建的客户管理系统",
+      baseUrl: `http://127.0.0.1:${(crm.address() as any).port}/api`,
+      auth: { type: "none" },
+      actions: [{ name: "get_list", title: "查看客户分组", method: "GET", path: "/lists/{list_id}", input: { type: "object", properties: { list_id: { type: "string" } }, required: ["list_id"] }, effect: "read" }],
+    });
+    const r = await hit("testIntegration", `/api/integrations/${nr.id}/test`, { action: "get_list", input: { list_id: "L1" } });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    await hit("checkIntegrationPublish", `/api/integrations/${nr.id}/publish-check`);
+    await hit("publishIntegration", `/api/integrations/${nr.id}/publish`);
+  } finally {
+    crm.closeAllConnections();
+    crm.close();
+  }
 });
 
 test("评估：状态、评估集、追加用例、评估运行记录、列表、详情、取消", async () => {

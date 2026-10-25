@@ -1,0 +1,9 @@
+{
+  "path": {
+    "integrationId": "integration_d110021"
+  },
+  "query": {},
+  "headers": {
+    "Authorization": "Bearer kumi_xxxxxxxxxxxxxxxxxxxxxxxx"
+  }
+}

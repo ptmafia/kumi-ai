@@ -525,6 +525,20 @@
       "source": "shared/cards/schema.ts#MAX_TABLE_ROWS"
     },
     {
+      "id": "cards.per_run",
+      "group": "apps",
+      "capability": "X12",
+      "name": {
+        "zh": "一次运行最多卡片数",
+        "en": "Cards per run",
+        "ja": "1 回の実行で出せるカードの上限"
+      },
+      "value": 8,
+      "unit": "count",
+      "adjustable": false,
+      "source": "server/engine/cards/show-card.ts#MAX_CARDS_PER_RUN"
+    },
+    {
       "id": "team.invite_ttl_ms",
       "group": "team",
       "capability": "T02",

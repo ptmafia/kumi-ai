@@ -66,6 +66,7 @@ export const SKILL_UPLOAD_MAX_BYTES = 4 * 1024 * 1024;
 export const SKILL_ZIP_MAX_FILES = 80;
 export const SKILL_FILE_MAX_BYTES = 1024 * 1024;
 export const SKILL_TOTAL_MAX_BYTES = 8 * 1024 * 1024;
+export const SKILL_MD_MAX_BYTES = 120_000;
 export function parseSkill(text: string) {
   const normalized = text.replace(/^\uFEFF/, "").replaceAll("\r\n", "\n");
   const match = normalized.match(/^---\n([\s\S]*?)\n---(?:\n|$)([\s\S]*)$/);
@@ -209,7 +210,7 @@ export function unpackSkill(filename: string, bytes: Uint8Array) {
   } catch {
     fail(400, "SKILL.md 必须使用 UTF-8 编码");
   }
-  if (files["SKILL.md"].length > 120_000)
+  if (files["SKILL.md"].length > SKILL_MD_MAX_BYTES)
     fail(400, "SKILL.md 正文过长，请将参考资料拆分到 references/");
   const meta = parseSkill(text);
   if (root && root.split("/").filter(Boolean).at(-1) !== meta.name)

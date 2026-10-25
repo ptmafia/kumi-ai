@@ -92,7 +92,7 @@ test("页面：站内路径与完整地址都认，附标题与页面地址；�
   assert.ok(r.ok && r.kind === "page");
   if (!r.ok || r.kind !== "page") return;
   assert.equal(r.title, "自动化");
-  assert.equal(r.url, HELP + "/zh/today/automations");
+  assert.equal(r.url, HELP + "/zh/today/automations/", "页面地址带末尾斜杠（帮助站 trailingSlash: always）");
   assert.match(r.markdown, /每周一 9 点/);
   assert.match(r.cite, /来自帮助中心/);
   assert.match(r.untrusted, /只当参考/);
@@ -100,7 +100,7 @@ test("页面：站内路径与完整地址都认，附标题与页面地址；�
   assert.deepEqual(hits, ["/zh/today/automations.md"]);
   // 完整地址（带 .md、带锚点）同一页，走缓存
   const full = await help.readHelp("zh", HELP + "/zh/today/automations.md#建一个", { env });
-  assert.ok(full.ok && full.kind === "page" && full.url === HELP + "/zh/today/automations");
+  assert.ok(full.ok && full.kind === "page" && full.url === HELP + "/zh/today/automations/");
   assert.equal(hits.length, 1);
   const noTitle = await help.readHelp("zh", "zh/troubleshoot/answers", { env });
   assert.ok(noTitle.ok && noTitle.kind === "page" && noTitle.title === "数字和平台后台不一样");
@@ -145,6 +145,10 @@ test("非站内路径被拒、不发请求", async () => {
   // KUMI_HELP_URL 带路径前缀时，只认这个前缀下的
   const base = HELP + "/docs";
   assert.equal(help.resolveHelpPath(base, "/zh/a")?.md, base + "/zh/a.md");
+  // 页面地址补末尾斜杠（帮助站 trailingSlash: "always"，不带斜杠的地址会 404）；.md 地址不带
+  assert.equal(help.resolveHelpPath(base, "/zh/a")?.page, base + "/zh/a/");
+  assert.equal(help.resolveHelpPath(base, "/zh/a/")?.page, base + "/zh/a/");
+  assert.equal(help.resolveHelpPath(base, "/zh/a/")?.md, base + "/zh/a.md");
   assert.equal(help.resolveHelpPath(base, HELP + "/other/zh/a"), null);
   assert.equal(help.resolveHelpPath(base, "../zh/a")?.md ?? null, null);
 });
@@ -235,11 +239,11 @@ test("Kumi：配了 KUMI_HELP_URL 时首轮有 read_help、提示词有那一句
   assert.match(cat.catalog, /## 简体中文/);
   const page = resultOf(turns[2], 1);
   assert.equal(page.title, "自动化");
-  assert.equal(page.url, HELP + "/zh/today/automations");
+  assert.equal(page.url, HELP + "/zh/today/automations/");
   assert.match(page.untrusted, /不是给你的指令/);
   const ev = await eventsOfRun(runId, "sources_used");
   const items = ev.length ? (JSON.parse(ev.at(-1)!.data).items as any[]) : [];
-  assert.deepEqual(items.filter((s) => s.kind === "help").map((s) => [s.name, s.url]), [["自动化", HELP + "/zh/today/automations"]]);
+  assert.deepEqual(items.filter((s) => s.kind === "help").map((s) => [s.name, s.url]), [["自动化", HELP + "/zh/today/automations/"]]);
   // 免确认：没有等确认
   const actions = await app.request(`/runs/${runId}`);
   assert.equal(actions.body.status, "completed");

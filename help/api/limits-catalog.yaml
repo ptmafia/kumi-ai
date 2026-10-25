@@ -283,6 +283,13 @@
   group: apps
   capability: X12
   name: { zh: 表格卡最多行数, en: Rows per table card, ja: 表カードの行数上限 }
+- id: cards.per_run
+  module: server/engine/cards/show-card.ts
+  export: MAX_CARDS_PER_RUN
+  unit: count
+  group: apps
+  capability: X12
+  name: { zh: 一次运行最多卡片数, en: Cards per run, ja: 1 回の実行で出せるカードの上限 }
 - id: team.invite_ttl_ms
   module: server/invites.ts
   export: INVITE_TTL_MS

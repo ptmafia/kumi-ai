@@ -1,0 +1,9 @@
+{
+  "path": {
+    "ontologyRef": "ontology_d110021"
+  },
+  "query": {},
+  "headers": {
+    "Authorization": "Bearer kumi_xxxxxxxxxxxxxxxxxxxxxxxx"
+  }
+}

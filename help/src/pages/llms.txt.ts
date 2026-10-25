@@ -1,12 +1,12 @@
 // llms.txt（https://llmstxt.org/，蓝图 §5.6）：给 Agent 的全站目录。
-// - 「For agents: start here」放最前：机器可读参考（/agent/*.json）、配方（每个配方一行，带稳定锚点）、开发者全文。
+// - 「For agents: start here」放最前：机器可读参考（/agent/*.json）、配方（每个配方一行：页面地址#标题锚点，附 Markdown 版地址）、开发者全文。
 // - 然后三种语言各一节，分区顺序与侧栏一致（理念 → 开始 → 场景 → 各类资产 → 团队与账户 → 排查 → 开发者），
 //   每篇一行「[标题](Markdown 地址): 一句话（type · for）」。缺译的页面只列在中文节里（中文是源语言）。
 // Kumi 产品内的 read_help 工具读这个文件挑页面（server/engine/read-help.ts）：节标题「## 简体中文 / ## English / ## 日本語」不要改。
 import type { APIRoute } from "astro";
-import { getCollection, type CollectionEntry } from "astro:content";
+import { getCollection, render, type CollectionEntry } from "astro:content";
 import { DEV_GROUPS, TAIL, USE_GROUPS } from "../nav.mjs";
-import { mdUrl, SITE } from "../markdown";
+import { mdUrl, pageUrl, SITE } from "../markdown";
 
 const LANGS = [
   { key: "zh", name: "简体中文", col: 0, use: "使用 Kumi", dev: "开发者" },
@@ -28,23 +28,10 @@ const AGENT_FILES: [string, string][] = [
   ["cards.schema.json", "Interactive cards"],
 ];
 
-/** 配方页里每个配方：<Anchor id="…" /> 上面那行标题 */
-function recipes(d: CollectionEntry<"docs">): { title: string; id: string }[] {
-  const out: { title: string; id: string }[] = [];
-  const lines = (d.body ?? "").split("\n");
-  lines.forEach((l, i) => {
-    const m = /<Anchor\s+id="([a-z0-9-]+)"\s*\/>/.exec(l);
-    if (!m) return;
-    for (let j = i - 1; j >= 0; j--) {
-      const h = /^#{2,4}\s+(.+?)\s*$/.exec(lines[j]);
-      if (h) {
-        out.push({ title: h[1], id: m[1] });
-        return;
-      }
-      if (lines[j].trim()) break;
-    }
-  });
-  return out;
+/** 配方页里每个配方：编号开头的二级标题（「## 12. 建……」「## 7a. ……」），锚点用页面渲染时生成的标题 id（和页面上的一致） */
+async function recipes(d: CollectionEntry<"docs">): Promise<{ title: string; id: string }[]> {
+  const { headings } = await render(d);
+  return headings.filter((h) => h.depth === 2 && /^\d+[a-z]?\.\s/.test(h.text)).map((h) => ({ title: h.text, id: h.slug }));
 }
 
 export const GET: APIRoute = async () => {
@@ -62,10 +49,11 @@ export const GET: APIRoute = async () => {
     `- Full text per language: ${LANGS.map((l) => `${SITE}/${l.key}/llms-full.txt`).join(" ")}`,
   ];
   for (const l of LANGS) {
-    const rs = ["dev/recipes/read", "dev/recipes/write", "dev/recipes/build"].flatMap((s) => {
+    const rs: string[] = [];
+    for (const s of ["dev/recipes/read", "dev/recipes/write", "dev/recipes/build"]) {
       const d = docs.get(`${l.key}/${s}`);
-      return d ? recipes(d).map((r) => `- ${r.title}: ${mdUrl(d.id)}#${r.id}`) : [];
-    });
+      if (d) for (const r of await recipes(d)) rs.push(`- ${r.title}: ${pageUrl(d.id)}#${r.id} (Markdown: ${mdUrl(d.id)})`);
+    }
     if (rs.length) out.push("", `### Recipes (${l.name})`, "", ...rs);
   }
   out.push("");

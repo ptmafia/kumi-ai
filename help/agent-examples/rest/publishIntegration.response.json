@@ -1,0 +1,46 @@
+{
+  "id": "integration_d110021",
+  "workspaceId": "ws_kumi_demo",
+  "kind": "integration",
+  "name": "Acme CRM",
+  "data": {
+    "slug": "acme-crm",
+    "description": "团队自建的客户管理系统",
+    "baseUrl": "https://crm.example.com/api",
+    "auth": {
+      "type": "none"
+    },
+    "credentialScope": "workspace",
+    "headers": {},
+    "actions": [
+      {
+        "name": "get_list",
+        "title": "查看客户分组",
+        "description": "",
+        "method": "GET",
+        "path": "/lists/{list_id}",
+        "input": {
+          "type": "object",
+          "properties": {
+            "list_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "list_id"
+          ]
+        },
+        "effect": "read"
+      }
+    ],
+    "status": "ready"
+  },
+  "hasSecret": false,
+  "createdAt": 1792909293175,
+  "updatedAt": 1792909293187,
+  "assetKind": "integration",
+  "ownerId": "usr_li_na",
+  "visibility": "view",
+  "parentId": null,
+  "permission": "edit"
+}

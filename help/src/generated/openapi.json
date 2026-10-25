@@ -3,7 +3,7 @@
   "info": {
     "title": "Kumi REST API (external calls)",
     "version": "2026-10",
-    "description": "The part of Kumi's HTTP API meant for your own systems: start an Agent run, follow its events,\nsteer / cancel / approve it, and manage sessions, configuration resources and evaluations.\n\n**Authentication.** Send `Authorization: Bearer kumi_…`. A key carries its workspace, a role\n(`editor`, `member` or `viewer`, never higher than its creator's current role) and an optional\nAgent scope. No `x-workspace-id` header is needed. Keys are created by the workspace owner in\nSettings → API Keys (login only).\n\n**Agent scope.** A key limited to some Agents can only see and act on those Agents' sessions,\nruns, approvals and evaluations, can only modify those Agents themselves, and cannot create other\nresources. The main assistant Kumi must be ticked explicitly in the key's scope (an empty scope\ndoes not include Kumi).\n\n**Rate limit.** 60 requests per minute per key; over the limit you get `429` with a message.\n\n**Errors.** Every error body is `Error`. Unknown or invisible resources are `404` (also across\nworkspaces), missing permission `403`, bad/expired/revoked key `401`, busy session / already\ndecided / still processing `409`, plan or credits `402`, rate or concurrency limits `429` with\n`Retry-After`, service starting / draining `503`.\n\n**Language.** `x-locale: zh|en|ja` (then `Accept-Language`, default Simplified Chinese) picks\nthe language of error messages.\n\nNot callable with an API Key (login only, always 403): answering an Agent's question\n(`POST /api/actions/{id}/answer`), deleting sessions or resources (needs manage permission,\nwhich a key never has), and owner-only settings such as `PUT /api/evals/settings`.\n"
+    "description": "The part of Kumi's HTTP API meant for your own systems: start an Agent run, follow its events,\nsteer / cancel / approve it, and manage sessions, configuration resources and evaluations;\nupload skills, export / import / publish ontology definitions, and try / publish system integrations.\n\n**Authentication.** Send `Authorization: Bearer kumi_…`. A key carries its workspace, a role\n(`editor`, `member` or `viewer`, never higher than its creator's current role) and an optional\nAgent scope. No `x-workspace-id` header is needed. Keys are created by the workspace owner in\nSettings → API Keys (login only).\n\n**Agent scope.** A key limited to some Agents can only see and act on those Agents' sessions,\nruns, approvals and evaluations, can only modify those Agents themselves, and cannot create other\nresources. The main assistant Kumi must be ticked explicitly in the key's scope (an empty scope\ndoes not include Kumi).\n\n**Rate limit.** 60 requests per minute per key; over the limit you get `429` with a message and\nno `Retry-After` — back off yourself (for example 60 seconds).\n\n**Errors.** Every error body is `Error`. Unknown or invisible resources are `404` (also across\nworkspaces), missing permission `403`, bad/expired/revoked key `401`, busy session / already\ndecided / still processing `409`, plan or credits `402`, rate or concurrency limits `429`, service starting / draining `503`.\n`Retry-After` comes with concurrency limits (`429` from `createAgentRun`, 5 s — that endpoint\ndoes not queue), a full queue (`429 queue_full` from `createSessionRun`, 10 s) and an\nIdempotency-Key still being processed (`409`, 1 s); not with the per-minute rate limit.\n\n**Language.** `x-locale: zh|en|ja` (then `Accept-Language`, default Simplified Chinese) picks\nthe language of error messages.\n\nNot callable with an API Key (login only, always 403): answering an Agent's question\n(`POST /api/actions/{id}/answer`), deleting sessions or resources (needs manage permission,\nwhich a key never has), and owner-only settings such as `PUT /api/evals/settings`.\n"
   },
   "servers": [
     {
@@ -28,6 +28,18 @@
     {
       "name": "Resources",
       "description": "Configuration assets (Agents, memories, integrations, …) and their versions."
+    },
+    {
+      "name": "Skills",
+      "description": "Upload skill packages and check their environment variables."
+    },
+    {
+      "name": "Ontology",
+      "description": "Export, import, check and publish ontology definitions."
+    },
+    {
+      "name": "Integrations",
+      "description": "Try and publish system integrations (credentials are login-only)."
     },
     {
       "name": "Evals",
@@ -1351,6 +1363,494 @@
         }
       }
     },
+    "/api/skills": {
+      "post": {
+        "tags": [
+          "Skills"
+        ],
+        "operationId": "uploadSkill",
+        "summary": "Upload a skill package",
+        "description": "Uploads a skill: a single `SKILL.md` (`filename` ends with `.md`) or a ZIP package (`.zip`),\nbase64-encoded. Key role `editor`. The package is checked in order (format, sizes, paths,\nUTF-8, SKILL.md length, then frontmatter `name` → `description` → `compatibility` →\n`allowed-tools` → `metadata.env` → other metadata → body); only the first problem is\nreported (400). A skill with the same name already exists → 409; a built-in skill name → 400.\nLimits: see the skill format reference (/agent/skill-format.json).\n",
+        "x-kumi-min-role": "editor",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "filename",
+                  "base64"
+                ],
+                "properties": {
+                  "filename": {
+                    "type": "string",
+                    "maxLength": 200,
+                    "description": "`SKILL.md` or `<name>.zip`; the extension picks the format."
+                  },
+                  "base64": {
+                    "type": "string",
+                    "maxLength": 5600000,
+                    "description": "The file's bytes, base64-encoded (upload limit 4 MB before encoding)."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created (a `skill` resource).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Resource"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/skills/{skillId}/env": {
+      "get": {
+        "tags": [
+          "Skills"
+        ],
+        "operationId": "getSkillEnv",
+        "summary": "See which environment variables a skill declares and whether they are filled",
+        "description": "For each variable the skill declares in `metadata.env`: whether a workspace-wide value and\nyour own value are set, who set them and when. Values are never returned. Setting or clearing\na value is login-only (an API Key gets 403).\n",
+        "x-kumi-min-role": "viewer",
+        "parameters": [
+          {
+            "name": "skillId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Declared variables and their status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillEnvStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/ontology/{ontologyRef}": {
+      "get": {
+        "tags": [
+          "Ontology"
+        ],
+        "operationId": "getOntology",
+        "summary": "Read an ontology (draft and published state)",
+        "description": "`ontologyRef` is `core` (the workspace's shared ontology, created on first access) or a\nscenario ontology id (`ontology_…`). Returns the draft definition, its `draftHash` (needed to\nimport or publish), the published version `v`, and what the caller may do (`canEdit`,\n`canPublish`).\n",
+        "x-kumi-min-role": "viewer",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OntologyRef"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The ontology.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OntologyDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/ontology/{ontologyRef}/export": {
+      "get": {
+        "tags": [
+          "Ontology"
+        ],
+        "operationId": "exportOntology",
+        "summary": "Export an ontology definition (kumi.ontology/1)",
+        "description": "Without `v`: the current draft. With `v`: that published version (404 if it does not exist).\nBuild metadata is stripped. The `definition` can be edited and sent back to `importOntology`.\n",
+        "x-kumi-min-role": "viewer",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OntologyRef"
+          },
+          {
+            "name": "v",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "Published version to export; omit for the draft."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The definition.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OntologyExport"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/ontology/{ontologyRef}/import": {
+      "post": {
+        "tags": [
+          "Ontology"
+        ],
+        "operationId": "importOntology",
+        "summary": "Import a whole definition as the new draft",
+        "description": "Replaces the draft with `definition` (format: /agent/ontology.schema.json) and returns the\nchanges relative to the previous draft. Needs edit permission on the ontology (key role\n`editor`). Pass the `draftHash` you read as `expectedDraftHash`: if someone changed the draft\nsince, 409 `conflict` (with the current hash in `details.draftHash`). A malformed definition\n→ 400 with `details.issues`. Importing does not publish.\n",
+        "x-kumi-min-role": "editor",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OntologyRef"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "definition"
+                ],
+                "properties": {
+                  "definition": {
+                    "type": "object",
+                    "description": "The `definition` object of an export (kumi.ontology/1)."
+                  },
+                  "expectedDraftHash": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "description": "The draft hash you based the edit on (recommended)."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The ontology with the new draft, plus `changes`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OntologyDetailWithChanges"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/ontology/{ontologyRef}/publish-check": {
+      "get": {
+        "tags": [
+          "Ontology"
+        ],
+        "operationId": "checkOntologyPublish",
+        "summary": "Check whether the draft can be published",
+        "description": "Runs the same checks as publishing without publishing: `ok`, blocking `problems`,\nnon-blocking `warnings`, the next version `v`, the `draftHash` to publish, and the change\n`plan`. Needs edit permission on the ontology.\n",
+        "x-kumi-min-role": "editor",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OntologyRef"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Check result.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OntologyPublishCheck"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/ontology/{ontologyRef}/publish": {
+      "post": {
+        "tags": [
+          "Ontology"
+        ],
+        "operationId": "publishOntology",
+        "summary": "Publish the draft as a new version",
+        "description": "Publishes the draft whose hash is `expectedDraftHash`. A scenario ontology needs edit\npermission; the shared (`core`) ontology needs manage permission, which an API Key never\nhas (403). Draft changed since → 409 `conflict`; checks fail → 409 `publish_blocked` with\n`details.problems`; nothing changed → 400 `nothing_to_publish`.\n",
+        "x-kumi-min-role": "editor",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OntologyRef"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "expectedDraftHash"
+                ],
+                "properties": {
+                  "expectedDraftHash": {
+                    "type": "string",
+                    "maxLength": 64
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Published; `v` is the new version.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OntologyPublished"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/integrations/{integrationId}/test": {
+      "post": {
+        "tags": [
+          "Integrations"
+        ],
+        "operationId": "testIntegration",
+        "summary": "Try one action of a system integration",
+        "description": "Calls one action of the integration with the stored credentials and returns the platform's\nanswer. Keys limited to some Agents cannot do this (403). A write action needs key role\n`editor`, and an action that needs confirmation (write actions by default) needs\n`\"confirm\": true` in the body, otherwise 400 — the call really runs against the external\nsystem. Unknown action → 404. Credentials themselves can only be filled in after logging in.\n",
+        "x-kumi-min-role": "viewer",
+        "x-kumi-agent-scope": "forbidden",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IntegrationId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "action"
+                ],
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100,
+                    "description": "The action's `name`."
+                  },
+                  "input": {
+                    "type": "object",
+                    "description": "The action's parameters (default `{}`)."
+                  },
+                  "confirm": {
+                    "type": "boolean",
+                    "description": "Required (`true`) for actions that need confirmation."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The call's result (`ok` is false when the platform answered with an error status).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationCallResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/integrations/{integrationId}/publish-check": {
+      "get": {
+        "tags": [
+          "Integrations"
+        ],
+        "operationId": "checkIntegrationPublish",
+        "summary": "Check whether an integration can be published",
+        "description": "`problems` block publishing (no actions, credentials missing, …); `warnings` are reminders\n(for example no successful test call yet). `usage` counts the Agents and apps using it.\n",
+        "x-kumi-min-role": "viewer",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IntegrationId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Check result.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationPublishCheck"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/integrations/{integrationId}/publish": {
+      "post": {
+        "tags": [
+          "Integrations"
+        ],
+        "operationId": "publishIntegration",
+        "summary": "Publish a system integration",
+        "description": "Moves the integration from draft to published so Kumi, Agents and apps can use it. Key role\n`editor` and edit permission on the integration (403 otherwise). Already published → returned\nunchanged. No request body.\n",
+        "x-kumi-min-role": "editor",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IntegrationId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The integration resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Resource"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
     "/api/evals/status": {
       "get": {
         "tags": [
@@ -1930,6 +2430,23 @@
         "schema": {
           "type": "string"
         }
+      },
+      "OntologyRef": {
+        "name": "ontologyRef",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        },
+        "description": "`core` or a scenario ontology id (`ontology_…`)."
+      },
+      "IntegrationId": {
+        "name": "integrationId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
       }
     },
     "responses": {
@@ -1994,7 +2511,7 @@
         }
       },
       "TooManyRequests": {
-        "description": "Rate limit (60/min per key) or concurrency limit; see the Retry-After header.",
+        "description": "Rate limit (60/min per key, no Retry-After: back off yourself), concurrency limit (Retry-After: 5) or full queue (`queue_full`, Retry-After: 10).",
         "headers": {
           "Retry-After": {
             "schema": {
@@ -2013,6 +2530,312 @@
       }
     },
     "schemas": {
+      "SkillEnvValueInfo": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "required": [
+          "updatedAt",
+          "updatedBy"
+        ],
+        "properties": {
+          "updatedAt": {
+            "type": "integer"
+          },
+          "updatedBy": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "SkillEnvStatus": {
+        "type": "object",
+        "required": [
+          "vars",
+          "canEditWorkspace"
+        ],
+        "properties": {
+          "vars": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "workspace",
+                "user"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "workspace": {
+                  "$ref": "#/components/schemas/SkillEnvValueInfo"
+                },
+                "user": {
+                  "$ref": "#/components/schemas/SkillEnvValueInfo"
+                }
+              }
+            }
+          },
+          "canEditWorkspace": {
+            "type": "boolean",
+            "description": "Whether the caller may set workspace-wide values (owner, after logging in)."
+          }
+        }
+      },
+      "OntologyDetail": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "data",
+          "canEdit",
+          "canPublish"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "ownerId": {
+            "type": "string"
+          },
+          "canEdit": {
+            "type": "boolean"
+          },
+          "canPublish": {
+            "type": "boolean"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "layer",
+              "v",
+              "draftHash"
+            ],
+            "properties": {
+              "layer": {
+                "type": "string",
+                "enum": [
+                  "core",
+                  "scenario"
+                ]
+              },
+              "slug": {
+                "type": "string"
+              },
+              "v": {
+                "type": "integer",
+                "description": "Published version (0 = never published)."
+              },
+              "draftHash": {
+                "type": "string"
+              },
+              "publishedHash": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "draft": {
+                "type": "object",
+                "description": "The draft definition (kumi.ontology/1)."
+              }
+            }
+          }
+        }
+      },
+      "OntologyDetailWithChanges": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/OntologyDetail"
+          },
+          {
+            "type": "object",
+            "required": [
+              "changes"
+            ],
+            "properties": {
+              "changes": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                },
+                "description": "What the import changed relative to the previous draft."
+              }
+            }
+          }
+        ]
+      },
+      "OntologyExport": {
+        "type": "object",
+        "required": [
+          "format",
+          "name",
+          "layer",
+          "slug",
+          "v",
+          "definitionHash",
+          "definition"
+        ],
+        "properties": {
+          "format": {
+            "const": "kumi.ontology/1"
+          },
+          "name": {
+            "type": "string"
+          },
+          "layer": {
+            "type": "string",
+            "enum": [
+              "core",
+              "scenario"
+            ]
+          },
+          "slug": {
+            "type": "string"
+          },
+          "v": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The exported published version; null for the draft."
+          },
+          "definitionHash": {
+            "type": "string"
+          },
+          "definition": {
+            "type": "object"
+          }
+        }
+      },
+      "OntologyPublishCheck": {
+        "type": "object",
+        "required": [
+          "ok",
+          "problems",
+          "warnings",
+          "v",
+          "draftHash",
+          "plan"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "problems": {
+            "type": "array",
+            "items": {}
+          },
+          "warnings": {
+            "type": "array",
+            "items": {}
+          },
+          "v": {
+            "type": "integer",
+            "description": "The version publishing would create."
+          },
+          "draftHash": {
+            "type": "string"
+          },
+          "plan": {
+            "type": "object"
+          }
+        }
+      },
+      "OntologyPublished": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/OntologyDetail"
+          },
+          {
+            "type": "object",
+            "required": [
+              "v",
+              "warnings",
+              "plan"
+            ],
+            "properties": {
+              "v": {
+                "type": "integer"
+              },
+              "warnings": {
+                "type": "array",
+                "items": {}
+              },
+              "plan": {
+                "type": "object"
+              }
+            }
+          }
+        ]
+      },
+      "IntegrationCallResult": {
+        "type": "object",
+        "required": [
+          "status",
+          "ok",
+          "data",
+          "truncated"
+        ],
+        "properties": {
+          "status": {
+            "type": "integer",
+            "description": "HTTP status from the platform."
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "data": {},
+          "truncated": {
+            "type": "boolean"
+          }
+        }
+      },
+      "IntegrationPublishCheck": {
+        "type": "object",
+        "required": [
+          "problems",
+          "warnings",
+          "usage"
+        ],
+        "properties": {
+          "problems": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "usage": {
+            "type": "object",
+            "properties": {
+              "agents": {
+                "type": "integer"
+              },
+              "apps": {
+                "type": "integer"
+              }
+            }
+          }
+        }
+      },
       "Error": {
         "type": "object",
         "required": [

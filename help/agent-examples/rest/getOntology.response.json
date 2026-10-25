@@ -1,0 +1,53 @@
+{
+  "id": "ontology_d110021",
+  "name": "双十一大促",
+  "description": "",
+  "ownerId": "usr_li_na",
+  "updatedAt": 1792909293144,
+  "permission": "edit",
+  "data": {
+    "layer": "scenario",
+    "slug": "d11",
+    "draft": {
+      "types": [],
+      "links": [],
+      "constraints": [],
+      "guidance": [],
+      "measures": [],
+      "metrics": [],
+      "actions": [],
+      "uses": []
+    },
+    "published": null,
+    "v": 0,
+    "draftHash": "916bcdd4098ede8e",
+    "publishedHash": null,
+    "settings": {
+      "autoApply": true,
+      "values": {},
+      "timezone": "UTC",
+      "currency": "USD",
+      "access": {
+        "mode": "all"
+      }
+    },
+    "publishedAt": null
+  },
+  "canEdit": true,
+  "canPublish": true,
+  "counts": {
+    "types": 0,
+    "links": 0,
+    "constraints": 0,
+    "metrics": 0,
+    "actions": 0,
+    "objects": 0
+  },
+  "boundAgents": [],
+  "core": {
+    "id": "ontology_d110022",
+    "v": 0
+  },
+  "corePending": 0,
+  "actionsInUse": []
+}

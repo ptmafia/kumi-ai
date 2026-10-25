@@ -19,8 +19,8 @@ verified: 2026-10-25@fff2ba85
 
 - **地址**：REST 前缀是 `https://<你的 Kumi 地址>/api`，下面写作 `$KUMI`。
 - **认证**：`Authorization: Bearer kumi_…`。Key 由所有者在 **工作空间设置 → API Key** 创建（专业版、企业版），权限不超过创建人；调 Kumi 主助手时 Key 必须勾选 Kumi。见「[用 API Key 调用 Kumi](/zh/dev/api-guide/)」。
-- **错误格式**：`{ "error": "说明", "code"?: "…", "details"?: {…} }`，说明按 `x-locale: zh|en|ja` 请求头的语言给出；限流带 `Retry-After`。
-- **限额**：每个 Key 每分钟 60 次请求；工作空间排队的运行最多 20 个。以 [限额与配额](/zh/dev/ref/limits/) 为准。
+- **错误格式**：`{ "error": "说明", "code"?: "…", "details"?: {…} }`，说明按 `x-locale: zh|en|ja` 请求头的语言给出。并发满（429，5 秒）、排队满（429 `queue_full`，10 秒）、同一个 Idempotency-Key 正在处理（409，1 秒）带 `Retry-After`；每分钟 60 次的 429 不带，自己退避。
+- **限额**：每个 Key 每分钟 60 次请求；`POST /agents/:id/runs` 不排队，名额满了直接 429；`POST /sessions/:id/runs` 会排队，工作空间排队的运行最多 20 个。以 [限额与配额](/zh/dev/ref/limits/) 为准。
 - 完整接口见 [REST 参考](/zh/dev/ref/rest/)，错误码见 [错误码参考](/zh/dev/ref/errors/)。
 
 ## 21. 用 API Key 发起一次运行并流式读结果
@@ -56,7 +56,7 @@ verified: 2026-10-25@fff2ba85
 
 **分支**：`data` 是 `{ "type": "reconnect" }` → 服务端重启，按配方 22 续读；注释行 `: ping` → 心跳，忽略；`approval_required` → 配方 23；403「这个 API Key 没有勾选 Kumi」→ 请所有者重建 Key 并勾选 Kumi；HTTP 402 / 409 / 429 → 配方 25。
 
-**限流与套餐**：429（每个 Key 每分钟 60 次、`queue_full`）→ 按 `Retry-After` 退避；402 `plan_required` / `credits_exhausted` → 提示用户，不要重试（配方 25）。
+**限流与套餐**：429 并发满（`POST /agents/:id/runs` 发起时）→ 按 `Retry-After`（5 秒）重试；429 `queue_full`（`POST /sessions/:id/runs`）→ 按 `Retry-After`（10 秒）退避；429 每个 Key 每分钟 60 次 → 没有 `Retry-After`，自己退避（例如等 60 秒）；402 `plan_required` / `credits_exhausted` → 提示用户，不要重试（配方 25）。
 
 **完成的判定**：收到 `run_finished` 且 `data.status === "completed"`。
 
@@ -92,7 +92,7 @@ verified: 2026-10-25@fff2ba85
 
 **分支**：起运行失败（例如 402）时占位会释放，可以用同一个键重试；键超过 255 个字符 → 400，必须在发请求前截短或换成哈希（服务端不会替你截断，避免两个不同的键被当成同一个）。
 
-**限流与套餐**：429（每个 Key 每分钟 60 次、`queue_full`）→ 按 `Retry-After` 退避；402 `plan_required` / `credits_exhausted` → 提示用户，不要重试（配方 25）。
+**限流与套餐**：429 并发满（`POST /agents/:id/runs` 发起时）→ 按 `Retry-After`（5 秒）重试；429 `queue_full`（`POST /sessions/:id/runs`）→ 按 `Retry-After`（10 秒）退避；429 每个 Key 每分钟 60 次 → 没有 `Retry-After`，自己退避（例如等 60 秒）；402 `plan_required` / `credits_exhausted` → 提示用户，不要重试（配方 25）。
 
 **完成的判定**：同一个键最多对应一个 `runId`；读到了 `run_finished`。
 
@@ -130,7 +130,7 @@ verified: 2026-10-25@fff2ba85
 
 **分支**：403「只有发起这次对话的人能确认这一步」→ 换成发起人建的 Key；402 → 套餐不含这项写操作，确认保持等待（配方 25）；400「只能修改预览里标出的内容」→ `args` 改了不可编辑的字段。免确认名单不能用 API Key 设置：Kumi 主助手的「以后自动执行」只能由本人在会话的确认卡上勾选（用 Key 调 `POST $KUMI/agents/:id/auto-approve` 返回 403「这个操作需要登录使用，不接受 API Key」）；专用 Agent 的名单由有编辑权限的人登录后在 Agent 设置里改。
 
-**限流与套餐**：429（每个 Key 每分钟 60 次、`queue_full`）→ 按 `Retry-After` 退避；402 `plan_required` / `credits_exhausted` → 提示用户，不要重试（配方 25）。
+**限流与套餐**：429 并发满（`POST /agents/:id/runs` 发起时）→ 按 `Retry-After`（5 秒）重试；429 `queue_full`（`POST /sessions/:id/runs`）→ 按 `Retry-After`（10 秒）退避；429 每个 Key 每分钟 60 次 → 没有 `Retry-After`，自己退避（例如等 60 秒）；402 `plan_required` / `credits_exhausted` → 提示用户，不要重试（配方 25）。
 
 **完成的判定**：收到 `approval_decided`，之后 `run_finished`。
 
@@ -173,7 +173,7 @@ verified: 2026-10-25@fff2ba85
 
 **分支**：402 `plan_required`（`feature: "evals"`）→ 套餐不含评估；每条用例超过时限会记为出错，`summary.timeouts` 计数；用例里遇到需要确认的写操作会被拒绝执行（带预览的写操作记为「出了预览」），不会真的改平台。
 
-**限流与套餐**：429（每个 Key 每分钟 60 次、`queue_full`）→ 按 `Retry-After` 退避；402 `plan_required` / `credits_exhausted` → 提示用户，不要重试（配方 25）。
+**限流与套餐**：429 并发满（`POST /agents/:id/runs` 发起时）→ 按 `Retry-After`（5 秒）重试；429 `queue_full`（`POST /sessions/:id/runs`）→ 按 `Retry-After`（10 秒）退避；429 每个 Key 每分钟 60 次 → 没有 `Retry-After`，自己退避（例如等 60 秒）；402 `plan_required` / `credits_exhausted` → 提示用户，不要重试（配方 25）。
 
 **完成的判定**：`status === "completed"` 且已按 `summary.passRate` 给出通过 / 失败。
 
@@ -194,8 +194,9 @@ verified: 2026-10-25@fff2ba85
 | 402 `payment_overdue` / `models_paused` | 订阅逾期超过 14 天 / 风控暂停了 Kumi 模型 | 请所有者处理账单或联系平台；自带 API Key 的模型照常 |
 | 409（同一个 Idempotency-Key 正在处理） | 见配方 22 | 按 `Retry-After`（1 秒）重试 |
 | 409「这个会话正在运行，请等待完成或停止当前任务」 | 同一个会话一次只能跑一个运行 | 等 `run_finished`，或不带 `sessionId` 开新会话 |
-| 429 `queue_full` | 工作空间排队的运行已经 20 个 | 按 `Retry-After`（10 秒）指数退避 |
-| 429（每分钟 60 次） | 这个 Key 请求太频繁 | 退避；轮询改成事件流 |
+| 429（没有 `code`）「当前运行数量已达上限，请稍后重试」或「这个工作空间同时运行的任务已达上限（N 个）…」 | `POST /agents/:id/runs` 发起时并发名额满了（这个接口不排队） | 按 `Retry-After`（5 秒）重试 |
+| 429 `queue_full` | 只出现在 `POST /sessions/:id/runs`：工作空间排队的运行已经 20 个 | 按 `Retry-After`（10 秒）指数退避 |
+| 429（没有 `code`）「这个 API Key 每分钟最多 60 次请求，请稍后重试」 | 这个 Key 请求太频繁 | 响应不带 `Retry-After`，自己退避（例如等 60 秒）；轮询改成事件流 |
 
 例：
 
@@ -205,7 +206,7 @@ verified: 2026-10-25@fff2ba85
 
 **分支**：402 发生在确认时（允许执行前查套餐）→ 确认保持等待，升级后再点一次即可。
 
-**完成的判定**：每种错误都有对应的用户提示，402 不重试，429 有退避。
+**完成的判定**：每种错误都有对应的用户提示，402 不重试，429 有退避（有 `Retry-After` 按它，没有就自己等）。
 
 **要交给人的**：升级、购买积分的决定。
 
@@ -243,7 +244,7 @@ verified: 2026-10-25@fff2ba85
 
 **分支**：400 的原文与改法见「[技能调试与常见报错](/zh/dev/skill-debug/)」（名字含大写、描述超过 1024 字、`env` 写成列表、目录名不一致）；409「已有同名技能」→ 换名字或在 Kumi 里更新原技能；回答下面出现「「fx-convert」需要环境变量 FX_API_KEY」→ 还没人填值。
 
-**限流与套餐**：429（每个 Key 每分钟 60 次、`queue_full`）→ 按 `Retry-After` 退避；402 `plan_required` / `credits_exhausted` → 提示用户，不要重试（配方 25）。
+**限流与套餐**：429 并发满（`POST /agents/:id/runs` 发起时）→ 按 `Retry-After`（5 秒）重试；429 `queue_full`（`POST /sessions/:id/runs`）→ 按 `Retry-After`（10 秒）退避；429 每个 Key 每分钟 60 次 → 没有 `Retry-After`，自己退避（例如等 60 秒）；402 `plan_required` / `credits_exhausted` → 提示用户，不要重试（配方 25）。
 
 **完成的判定**：上传返回 201，环境变量已填，用户问跨币种问题时 Kumi 加载了这个技能。
 
@@ -281,7 +282,7 @@ verified: 2026-10-25@fff2ba85
 
 **分支**：409 `conflict`「草稿已被别人改过，请刷新后再改」→ 重新导出、合并后再导入；400 `invalid_definition`（`details.issues`）→ 按问题清单改；400「定义太大了：最多 2 MB」；场景本体可以继续 `GET $KUMI/ontology/<slug>/publish-check` 再 `POST $KUMI/ontology/<slug>/publish { "expectedDraftHash": "…" }`。
 
-**限流与套餐**：429（每个 Key 每分钟 60 次、`queue_full`）→ 按 `Retry-After` 退避；402 `plan_required` / `credits_exhausted` → 提示用户，不要重试（配方 25）。
+**限流与套餐**：429 并发满（`POST /agents/:id/runs` 发起时）→ 按 `Retry-After`（5 秒）重试；429 `queue_full`（`POST /sessions/:id/runs`）→ 按 `Retry-After`（10 秒）退避；429 每个 Key 每分钟 60 次 → 没有 `Retry-After`，自己退避（例如等 60 秒）；402 `plan_required` / `credits_exhausted` → 提示用户，不要重试（配方 25）。
 
 **完成的判定**：导入返回 200，`changes` 里有新增的指标。
 
@@ -318,9 +319,9 @@ verified: 2026-10-25@fff2ba85
 3. `tools.js` 导出 `add_to_watchlist(args, { kumi })`，用 `kumi.tables.watchlist.insert(...)`。
 4. Kumi 发布前出确认卡，用户允许后发布。
 
-**分支**：发布被拒「应用用到的权限还没申请」→ 代码用到的 `data.*` / `assets.*` 要写进 `permissions`；`ontology_unavailable` → 本体没发布；使用者执行动作 403 → 他对本体没有编辑权限。详见「[写一个读本体、带写工具的应用](/zh/dev/app-quickstart/)」与「[应用 SDK](/zh/dev/app-sdk/)」。
+**分支**：发布被拒「应用用到的权限还没申请」→ 代码用到的 `data.*` / `assets.*` 要写进 `permissions`；`ontology_unavailable` → 本体没发布；使用者执行动作 403 → 这位使用者对本体没有编辑权限。详见「[写一个读本体、带写工具的应用](/zh/dev/app-quickstart/)」与「[应用 SDK](/zh/dev/app-sdk/)」。
 
-**限流与套餐**：429（每个 Key 每分钟 60 次、`queue_full`）→ 按 `Retry-After` 退避；402 `plan_required` / `credits_exhausted` → 提示用户，不要重试（配方 25）。
+**限流与套餐**：429 并发满（`POST /agents/:id/runs` 发起时）→ 按 `Retry-After`（5 秒）重试；429 `queue_full`（`POST /sessions/:id/runs`）→ 按 `Retry-After`（10 秒）退避；429 每个 Key 每分钟 60 次 → 没有 `Retry-After`，自己退避（例如等 60 秒）；402 `plan_required` / `credits_exhausted` → 提示用户，不要重试（配方 25）。
 
 **完成的判定**：应用已发布，打开时授权页列出「读取公共本体（指标、对象）」「执行本体动作「暂停广告活动」（每次会先请你确认）」。
 
@@ -357,7 +358,7 @@ verified: 2026-10-25@fff2ba85
 
 **分支**：要派生指标（CPA、环比）时用 `$calc`，例如 `{ "$calc": { "op": "pct_change", "args": [ { "$ref": "s4#/total/value" }, { "$ref": "s4#/previous/total/value" } ] } }`；数字没核对上 → 卡片顶部写「这些数字没有找到出处，只按文字显示」，Kumi 会收到退回原因、用同一个标题重发；`$calc` 的 `op` 只有 `sum`、`avg`、`min`、`max`、`ratio`、`diff`、`pct_change`、`share`，没有乘法；一次运行最多 8 张卡片。
 
-**限流与套餐**：429（每个 Key 每分钟 60 次、`queue_full`）→ 按 `Retry-After` 退避；402 `plan_required` / `credits_exhausted` → 提示用户，不要重试（配方 25）。
+**限流与套餐**：429 并发满（`POST /agents/:id/runs` 发起时）→ 按 `Retry-After`（5 秒）重试；429 `queue_full`（`POST /sessions/:id/runs`）→ 按 `Retry-After`（10 秒）退避；429 每个 Key 每分钟 60 次 → 没有 `Retry-After`，自己退避（例如等 60 秒）；402 `plan_required` / `credits_exhausted` → 提示用户，不要重试（配方 25）。
 
 **完成的判定**：卡片核对通过，底部有出处。
 
@@ -419,12 +420,22 @@ verified: 2026-10-25@fff2ba85
    }
    ```
 
-2. 在 **连接与能力 → 系统集成** 里打开它填凭据（工作空间共用的凭据由所有者填），试调用 `get_list`（`POST $KUMI/integrations/:id/test`），再发布（`POST $KUMI/integrations/:id/publish`）。
+2. 在 **连接与能力 → 系统集成** 里打开它填凭据（凭据只能登录后在界面里填，API Key 不行；工作空间共用的凭据由所有者填）。然后试调用 `get_list`：
+
+   ```bash
+   curl -X POST "$KUMI/integrations/$INTEGRATION_ID/test" \
+     -H "Authorization: Bearer $KUMI_API_KEY" -H "Content-Type: application/json" \
+     -d '{ "action": "get_list", "input": { "list_id": "L1" } }'
+   ```
+
+   返回这次调用的结果。试调用写动作（这里的 `send_followup`）要编辑者以上，还要在请求体里加 `"confirm": true`，否则返回 400「这个动作需要确认：请带上 confirm: true 再试」；试调用写动作会真的改外部系统，用测试数据。限定了 Agent 的 API Key 不能试调用，返回 403「限定了 Agent 的 API Key 不能试调用系统集成」。
+
+   发布前可以先 `GET $KUMI/integrations/:id/publish-check` 看还有哪些问题（`problems`）和提醒（`warnings`），没问题再发布（`POST $KUMI/integrations/:id/publish`，要对这个集成有编辑权限）。
 3. 之后 Kumi、Agent、应用调 `send_followup` 时，确认卡上显示邮件的样子、收件人数和发送时间，用户可以改主题、正文、发送时间后再执行。
 
 **分支**：保存时校验失败（例如预览字段写成了 `"subject"` 而不是 `"/subject"`、`lookups` 调了写动作、`editable` 路径不在参数里）→ 400 写明哪一项；用 `PUT`、`PATCH`、`DELETE` 的动作必须标 `effect: "write"`；定义里不能放密钥（固定请求头里出现像密钥的值会被拒，改用 `secretHeaders`）；没填凭据或没有动作时不能发布。
 
-**限流与套餐**：429（每个 Key 每分钟 60 次、`queue_full`）→ 按 `Retry-After` 退避；402 `plan_required` / `credits_exhausted` → 提示用户，不要重试（配方 25）。
+**限流与套餐**：429 并发满（`POST /agents/:id/runs` 发起时）→ 按 `Retry-After`（5 秒）重试；429 `queue_full`（`POST /sessions/:id/runs`）→ 按 `Retry-After`（10 秒）退避；429 每个 Key 每分钟 60 次 → 没有 `Retry-After`，自己退避（例如等 60 秒）；402 `plan_required` / `credits_exhausted` → 提示用户，不要重试（配方 25）。
 
 **完成的判定**：集成状态为已发布，试调用读动作成功。
 

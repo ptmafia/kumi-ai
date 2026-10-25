@@ -1,0 +1,10 @@
+{
+  "status": 200,
+  "ok": true,
+  "data": {
+    "id": "L1",
+    "name": "双十一老客",
+    "member_count": 1280
+  },
+  "truncated": false
+}

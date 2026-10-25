@@ -385,6 +385,7 @@ function skillFormatSections(lang: Lang): Section[] {
             ["Files in a ZIP", String(f.upload.zipMaxFiles)],
             ["Unpacked file", formatValue(f.upload.unpackedFileMaxBytes, "bytes", lang)],
             ["Unpacked package", formatValue(f.upload.unpackedTotalMaxBytes, "bytes", lang)],
+            ["SKILL.md", `${formatValue(f.upload.skillMdMaxBytes, "bytes", lang)} · ${code(f.upload.skillMdTooLongError)}`],
             ["Scripts", `${code(f.scripts.dir)} · ${code(f.scripts.extensions)}`],
             ["Spec folders", f.scripts.specDirs.map(code).join(", ")],
             ["Reserved skill names", f.reservedNames.map(code).join(", ")],

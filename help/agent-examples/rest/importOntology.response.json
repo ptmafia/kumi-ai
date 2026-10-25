@@ -1,0 +1,113 @@
+{
+  "id": "ontology_d110021",
+  "name": "双十一大促",
+  "description": "",
+  "ownerId": "usr_li_na",
+  "updatedAt": 1792909293149,
+  "permission": "edit",
+  "data": {
+    "layer": "scenario",
+    "slug": "d11",
+    "draft": {
+      "types": [
+        {
+          "name": "d11.target",
+          "title": "大促目标",
+          "kind": "entity",
+          "origin": "native",
+          "primaryKey": [
+            "_auto"
+          ],
+          "titleProperty": "label",
+          "properties": [
+            {
+              "name": "label",
+              "title": "目标",
+              "type": "text",
+              "required": true
+            },
+            {
+              "name": "amount",
+              "title": "金额",
+              "type": "currency",
+              "currency": "CNY"
+            }
+          ],
+          "storage": "stored"
+        }
+      ],
+      "links": [],
+      "constraints": [],
+      "guidance": [],
+      "measures": [],
+      "metrics": [],
+      "actions": [],
+      "uses": []
+    },
+    "published": null,
+    "v": 0,
+    "draftHash": "c93b12e270652cd0",
+    "publishedHash": null,
+    "settings": {
+      "autoApply": true,
+      "values": {},
+      "timezone": "UTC",
+      "currency": "USD",
+      "access": {
+        "mode": "all"
+      }
+    },
+    "publishedAt": null
+  },
+  "canEdit": true,
+  "canPublish": true,
+  "counts": {
+    "types": 1,
+    "links": 0,
+    "constraints": 0,
+    "metrics": 0,
+    "actions": 0,
+    "objects": 0
+  },
+  "boundAgents": [],
+  "core": {
+    "id": "ontology_d110022",
+    "v": 0
+  },
+  "corePending": 0,
+  "actionsInUse": [],
+  "changes": [
+    {
+      "id": "567c1aa339cd",
+      "op": "add",
+      "kind": "type",
+      "name": "d11.target",
+      "group": "structure",
+      "value": {
+        "name": "d11.target",
+        "title": "大促目标",
+        "kind": "entity",
+        "origin": "native",
+        "primaryKey": [
+          "_auto"
+        ],
+        "titleProperty": "label",
+        "properties": [
+          {
+            "name": "label",
+            "title": "目标",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "amount",
+            "title": "金额",
+            "type": "currency",
+            "currency": "CNY"
+          }
+        ],
+        "storage": "stored"
+      }
+    }
+  ]
+}

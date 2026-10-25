@@ -1,0 +1,11 @@
+{
+  "path": {},
+  "query": {},
+  "headers": {
+    "Authorization": "Bearer kumi_xxxxxxxxxxxxxxxxxxxxxxxx"
+  },
+  "body": {
+    "filename": "SKILL.md",
+    "base64": "LS0tCm5hbWU6IGQxMS1yZXZpZXcKZGVzY3JpcHRpb246IOWPjOWNgeS4gOaKleaUvuWkjeebmO+8muaMieW5s+WPsOWPo+W+hOWIlyBST0FTIOacgOS9jueahOa0u+WKqOOAgueUqOaIt+ivtOOAjOWkjeebmOWPjOWNgeS4gOOAjeaXtueUqOOAggptZXRhZGF0YToKICBlbnY6IE1BUktFVF9BUElfS0VZCi0tLQoKIyDlj4zljYHkuIDlpI3nm5gKCuWFiOWGmee7k+iuuu+8jOWGjeWIlyBST0FTIOacgOS9jueahCAzIOS4qua0u+WKqOOAggo="
+  }
+}

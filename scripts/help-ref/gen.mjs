@@ -178,9 +178,12 @@ try {
   const sk = await import("../../server/skills.ts");
   const env = await import("../../shared/skill-env.ts");
   const scripts = await import("../../shared/skill-scripts.ts");
+  // SKILL.md 过长的报错照抄服务端原文：原文改了这里要跟着改
+  const SKILL_MD_TOO_LONG = "SKILL.md 正文过长，请将参考资料拆分到 references/";
+  if (!readFileSync(join(ROOT, "server/skills.ts"), "utf8").includes(`"${SKILL_MD_TOO_LONG}"`)) problems.push("skill-format：server/skills.ts 里找不到「SKILL.md 正文过长」的报错原文，改 gen.mjs 里的 SKILL_MD_TOO_LONG");
   files["skill-format.json"] = {
     file: "SKILL.md",
-    upload: { formats: [".md", ".zip"], maxBytes: sk.SKILL_UPLOAD_MAX_BYTES, zipMaxFiles: sk.SKILL_ZIP_MAX_FILES, unpackedFileMaxBytes: sk.SKILL_FILE_MAX_BYTES, unpackedTotalMaxBytes: sk.SKILL_TOTAL_MAX_BYTES },
+    upload: { formats: [".md", ".zip"], maxBytes: sk.SKILL_UPLOAD_MAX_BYTES, zipMaxFiles: sk.SKILL_ZIP_MAX_FILES, unpackedFileMaxBytes: sk.SKILL_FILE_MAX_BYTES, unpackedTotalMaxBytes: sk.SKILL_TOTAL_MAX_BYTES, skillMdMaxBytes: sk.SKILL_MD_MAX_BYTES, skillMdTooLongError: SKILL_MD_TOO_LONG },
     frontmatter: [
       { field: "name", required: true, rule: `${sk.SKILL_NAME_PATTERN.source}, at most ${sk.SKILL_NAME_MAX} characters`, pattern: sk.SKILL_NAME_PATTERN.source, maxLength: sk.SKILL_NAME_MAX },
       { field: "description", required: true, rule: `1–${sk.SKILL_DESCRIPTION_MAX} characters`, maxLength: sk.SKILL_DESCRIPTION_MAX },

@@ -1,0 +1,15 @@
+{
+  "path": {
+    "integrationId": "integration_d110021"
+  },
+  "query": {},
+  "headers": {
+    "Authorization": "Bearer kumi_xxxxxxxxxxxxxxxxxxxxxxxx"
+  },
+  "body": {
+    "action": "get_list",
+    "input": {
+      "list_id": "L1"
+    }
+  }
+}

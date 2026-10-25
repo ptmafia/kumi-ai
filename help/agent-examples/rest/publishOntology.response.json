@@ -1,0 +1,177 @@
+{
+  "id": "ontology_d110021",
+  "name": "双十一大促",
+  "description": "",
+  "ownerId": "usr_li_na",
+  "updatedAt": 1792909293164,
+  "permission": "edit",
+  "data": {
+    "layer": "scenario",
+    "slug": "d11",
+    "draft": {
+      "types": [
+        {
+          "name": "d11.target",
+          "title": "大促目标",
+          "kind": "entity",
+          "origin": "native",
+          "primaryKey": [
+            "_auto"
+          ],
+          "titleProperty": "label",
+          "properties": [
+            {
+              "name": "label",
+              "title": "目标",
+              "type": "text",
+              "required": true,
+              "slot": "t1"
+            },
+            {
+              "name": "amount",
+              "title": "金额",
+              "type": "currency",
+              "currency": "CNY"
+            }
+          ],
+          "storage": "stored"
+        }
+      ],
+      "links": [],
+      "constraints": [],
+      "guidance": [],
+      "measures": [],
+      "metrics": [],
+      "actions": [],
+      "uses": []
+    },
+    "published": {
+      "types": [
+        {
+          "name": "d11.target",
+          "title": "大促目标",
+          "kind": "entity",
+          "origin": "native",
+          "primaryKey": [
+            "_auto"
+          ],
+          "titleProperty": "label",
+          "properties": [
+            {
+              "name": "label",
+              "title": "目标",
+              "type": "text",
+              "required": true,
+              "slot": "t1"
+            },
+            {
+              "name": "amount",
+              "title": "金额",
+              "type": "currency",
+              "currency": "CNY"
+            }
+          ],
+          "storage": "stored"
+        }
+      ],
+      "links": [],
+      "constraints": [],
+      "guidance": [],
+      "measures": [],
+      "metrics": [],
+      "actions": [],
+      "uses": []
+    },
+    "v": 1,
+    "draftHash": "62916bc313863afe",
+    "publishedHash": "62916bc313863afe",
+    "settings": {
+      "autoApply": true,
+      "values": {},
+      "timezone": "UTC",
+      "currency": "USD",
+      "access": {
+        "mode": "all"
+      }
+    },
+    "publishedAt": 1792909293164
+  },
+  "canEdit": true,
+  "canPublish": true,
+  "counts": {
+    "types": 1,
+    "links": 0,
+    "constraints": 0,
+    "metrics": 0,
+    "actions": 0,
+    "objects": 0
+  },
+  "boundAgents": [],
+  "core": {
+    "id": "ontology_d110022",
+    "v": 0
+  },
+  "corePending": 0,
+  "actionsInUse": [],
+  "v": 1,
+  "warnings": [
+    {
+      "code": "lint_no_description",
+      "severity": "warn",
+      "path": "types",
+      "message": "{n} 个对象类型还没有业务说明：{names}。补一句话，不懂技术的同事才知道它是什么",
+      "params": {
+        "n": 1,
+        "names": "大促目标"
+      }
+    },
+    {
+      "code": "benchmark_none",
+      "severity": "warn",
+      "path": "benchmark",
+      "message": "还没有基准问题。下一步：让 Kumi 写 10–20 道你们常问的问题，发布前会检查有多少道能回答"
+    }
+  ],
+  "plan": {
+    "changes": [
+      {
+        "id": "567c1aa339cd",
+        "op": "add",
+        "kind": "type",
+        "name": "d11.target",
+        "group": "structure",
+        "value": {
+          "name": "d11.target",
+          "title": "大促目标",
+          "kind": "entity",
+          "origin": "native",
+          "primaryKey": [
+            "_auto"
+          ],
+          "titleProperty": "label",
+          "properties": [
+            {
+              "name": "label",
+              "title": "目标",
+              "type": "text",
+              "required": true
+            },
+            {
+              "name": "amount",
+              "title": "金额",
+              "type": "currency",
+              "currency": "CNY"
+            }
+          ],
+          "storage": "stored"
+        },
+        "class": "review"
+      }
+    ],
+    "metricVersions": {},
+    "availability": {},
+    "affectedScenarios": [],
+    "affectedAgents": [],
+    "needsOwner": false
+  }
+}

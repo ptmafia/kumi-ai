@@ -164,7 +164,7 @@ export async function refreshUser(ctx: Context, o: { now: number; full: boolean;
       // 运行时都装不起来（本体被删、定义坏了）：只保留只读库的
       data = cheap;
       partial = true;
-      for (const k of ["goal", "anomaly", "stock"] as const) gaps.push(todayGapOf(k, e, { whole: true }));
+      for (const k of ["goal", "anomaly", "stock", "site"] as const) gaps.push(todayGapOf(k, e, { whole: true }));
       log.warn("[today] 全量检测失败", { workspaceId: ctx.workspaceId, err: e });
     } finally {
       clearTimeout(timer);

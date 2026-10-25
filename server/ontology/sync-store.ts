@@ -23,7 +23,8 @@ const BATCH = 200;
 /** 一次最多读这么多条（同指标计算的 stored 上限） */
 export const SYNC_READ_MAX = 200_000;
 
-const isPii = (p: { pii?: string }) => !!p.pii && p.pii !== "none";
+/** 个人信息：标了 pii 的，以及邮箱、电话类型的（没标也不存） */
+const isPii = (p: { pii?: string; type?: string }) => (!!p.pii && p.pii !== "none") || p.type === "email" || p.type === "phone";
 
 /** 一条来源记录 → 存的值（只有生效的、非个人信息、有值的属性；键按属性定义顺序） */
 export function syncedValue(t: Pick<ObjectTypeDef, "properties">, row: Record<string, unknown>): Record<string, unknown> {

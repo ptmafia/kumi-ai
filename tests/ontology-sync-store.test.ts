@@ -54,6 +54,15 @@ test("写入：origin = sync、_oid 同实时取数、个人信息不存、唯�
   assert.equal(await countSynced(ws, "order"), 3);
 });
 
+test("邮箱、电话类型的属性没标个人信息也不存", async () => {
+  const t = assignSlots(undefined, { ...order, name: "lead", title: "线索", properties: [prop("order_id", "identifier", { unique: true }), prop("created_at", "datetime"), prop("mail", "email"), prop("tel", "phone")] }) as ObjectTypeDef;
+  await upsertSynced(ws, "onto_core", t, [{ order_id: "x1", created_at: "2026-10-01T00:00:00Z", mail: "a@x.com", tel: "+81 90" }], { at: 1 });
+  const v = JSON.parse(((await findRows("onto_objects", { workspaceId: ws, type: "lead" })) as any[])[0].value);
+  assert.equal(v.mail, undefined);
+  assert.equal(v.tel, undefined);
+  assert.equal(await deleteSynced(ws, "lead"), 1);
+});
+
 test("没有主键的记录跳过", async () => {
   const r = await upsertSynced(ws, "onto_core", order, [{ created_at: "2026-10-01T00:00:00Z", subtotal: 1 }], { at: 3000 });
   assert.deepEqual(r, { written: 0, unchanged: 0, skipped: 1 });

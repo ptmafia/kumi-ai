@@ -97,7 +97,8 @@ test("instructions：前 512 字符含四条关键规则；全文 ≤ 4096；每
   for (const t of r.tools) {
     assert.ok(t.title, t.name);
     assert.equal(t.annotations.title, t.title);
-    if (t.name.startsWith("kumi_create") || t.name.startsWith("kumi_update") || t.name === "kumi_record_context" || t.name === "kumi_run_action") assert.equal(t.annotations.destructiveHint, true, t.name);
+    // 会覆盖原设置、会改平台的算破坏性；只新增的（记背景、建规则）不算（逐个工具的表见 tests/mcp-directory-ready.test.ts）
+    if (t.name.startsWith("kumi_update") || t.name === "kumi_create_automation" || t.name === "kumi_run_action") assert.equal(t.annotations.destructiveHint, true, t.name);
     if (["kumi_describe_ontology", "kumi_compute_metric", "kumi_query_objects", "search", "fetch"].includes(t.name)) assert.equal(t.annotations.readOnlyHint, true, t.name);
     // 描述是写给外部模型的：不露内部工具名、卡片写法
     assert.ok(!/show_card|\$ref|ask_user|compute_metric\b(?!s)/.test(t.description.replace(/kumi_compute_metric/g, "")), t.name);

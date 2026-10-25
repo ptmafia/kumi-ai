@@ -67,7 +67,7 @@ const guide: McpTool = {
     "Read how to use Kumi before answering marketing/business-data questions with it. Topics: basics (always read first), metrics, context, automations, actions, delegate. Same text as the skill files (skill://kumi-*/SKILL.md).",
   inputSchema: { type: "object", properties: { topic: { type: "string", enum: ["basics", ...SKILL_NAMES.map((n) => n.replace(/^kumi-/, "")).filter((n) => n !== "basics")], description: "Defaults to basics" } }, additionalProperties: false },
   outputSchema: looseOut({ topic: { type: "string" }, markdown: { type: "string" } }, ["topic", "markdown"]),
-  annotations: { readOnlyHint: true, openWorldHint: false, idempotentHint: true },
+  annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false, idempotentHint: true },
   scope: "kumi:read",
   async run(c) {
     const topic = String(c.args.topic ?? "basics");
@@ -100,7 +100,7 @@ const describeOntology: McpTool = {
     additionalProperties: false,
   },
   outputSchema: looseOut({}),
-  annotations: { readOnlyHint: true, openWorldHint: false, idempotentHint: true },
+  annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false, idempotentHint: true },
   scope: "kumi:read",
   async run(c) {
     const a = c.args as { ontology?: string; query?: string; type?: string; metric?: string; page?: number };
@@ -160,7 +160,7 @@ const resolveEntity: McpTool = {
     additionalProperties: false,
   },
   outputSchema: looseOut({ coverage: { type: "string" } }),
-  annotations: { readOnlyHint: true, openWorldHint: false, idempotentHint: true },
+  annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false, idempotentHint: true },
   scope: "kumi:read",
   data: true,
   async run(c) {
@@ -204,7 +204,7 @@ const queryObjects: McpTool = {
     additionalProperties: false,
   },
   outputSchema: looseOut({}),
-  annotations: { readOnlyHint: true, openWorldHint: false, idempotentHint: true },
+  annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false, idempotentHint: true },
   scope: "kumi:read",
   data: true,
   async run(c) {
@@ -345,7 +345,7 @@ const computeMetric: McpTool = {
     additionalProperties: false,
   },
   outputSchema: looseOut({ status: { type: "string" } }, ["status"]),
-  annotations: { readOnlyHint: true, openWorldHint: false, idempotentHint: true },
+  annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false, idempotentHint: true },
   scope: "kumi:read",
   data: true,
   async run(c) {
@@ -450,7 +450,7 @@ const findContextTool: McpTool = {
     additionalProperties: false,
   },
   outputSchema: looseOut({}),
-  annotations: { readOnlyHint: true, openWorldHint: false, idempotentHint: true },
+  annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false, idempotentHint: true },
   scope: "kumi:read",
   data: true,
   async run(c) {
@@ -481,7 +481,7 @@ const listAutomationsTool: McpTool = {
   description: "List the scheduled automations (\"every Monday send the weekly review\") and condition rules (\"alert me when ROAS < 1\") you can see in Kumi, with status and next run.",
   inputSchema: { type: "object", properties: { status: { type: "string", enum: ["active", "paused", "all"] } }, additionalProperties: false },
   outputSchema: looseOut({}),
-  annotations: { readOnlyHint: true, openWorldHint: false, idempotentHint: true },
+  annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false, idempotentHint: true },
   scope: "kumi:read",
   async run(c) {
     const { listAutomations } = await import("../../automations/routes.ts");
@@ -513,7 +513,7 @@ const actionStatus: McpTool = {
   description: "Check whether a write request you submitted (an action, automation, rule or context record) has been confirmed by the user and what happened. Write requests only run after the user confirms them in Kumi or in a confirmation card.",
   inputSchema: { type: "object", properties: { actionId: { type: "string", maxLength: 80 } }, required: ["actionId"], additionalProperties: false },
   outputSchema: looseOut({ status: { type: "string" } }, ["status"]),
-  annotations: { readOnlyHint: true, openWorldHint: false, idempotentHint: true },
+  annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false, idempotentHint: true },
   scope: "kumi:read",
   async run(c) {
     const id = String(c.args.actionId ?? "");

@@ -15,7 +15,7 @@ import { followRunEvents } from "../../engine/run-follow.ts";
 import { runFamily } from "../../engine/approval.ts";
 import { confirmUrl, fence, kumiLink, result, type ToolResult } from "../format.ts";
 import { giveRun, LIMITS, takeRun } from "../rate.ts";
-import { consumeConfirmToken, decideAs, decisionForm, newMcpSession, mintConfirmToken, CONFIRM_META_KEY, CONFIRM_RESOURCE, type Risk } from "../confirm.ts";
+import { consumeConfirmToken, decideAs, decisionForm, newMcpSession, mintConfirmToken, CONFIRM_META_KEY, CONFIRM_RESOURCE, WRITE_OUTPUT_SCHEMA, type Risk } from "../confirm.ts";
 import { hashArgs, mintState } from "../state.ts";
 import { progressText } from "./read.ts";
 import type { InputRequiredOut, McpState, McpTool, ToolCall } from "../types.ts";
@@ -270,7 +270,7 @@ const runStatus: McpTool = {
   description: "Keep waiting for a task started with ask_kumi and get its result (same result shape as ask_kumi). Use the runId it returned.",
   inputSchema: { type: "object", properties: { runId: { type: "string", maxLength: 80 }, waitSeconds: { type: "integer", minimum: 1, maximum: MAX_WAIT } }, required: ["runId"], additionalProperties: false },
   outputSchema: askKumi.outputSchema,
-  annotations: { readOnlyHint: true, openWorldHint: false, idempotentHint: true },
+  annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false, idempotentHint: true },
   scope: "kumi:run",
   async run(c) {
     if (c.state?.k === "run") return resumeRun(c, c.state);
@@ -284,7 +284,9 @@ const cancelRun: McpTool = {
   title: "Stop a Kumi task",
   description: "Stop a task started with ask_kumi.",
   inputSchema: { type: "object", properties: { runId: { type: "string", maxLength: 80 } }, required: ["runId"], additionalProperties: false },
-  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  outputSchema: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] },
+  // 停了不能接着跑：按 ChatGPT 的口径「取消」算破坏性
+  annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
   scope: "kumi:run",
   async run(c) {
     const { cancelKumiRun } = await import("../../engine/wiring.ts");
@@ -303,7 +305,12 @@ const confirmView: McpTool = {
   title: "Confirmation card data",
   description: "Used by Kumi's confirmation card UI only.",
   inputSchema: { type: "object", properties: { actionId: { type: "string", maxLength: 80 } }, required: ["actionId"], additionalProperties: false },
-  annotations: { readOnlyHint: true, openWorldHint: false, idempotentHint: true },
+  outputSchema: {
+    type: "object",
+    properties: { actionId: { type: "string" }, status: { type: "string" }, name: { type: "string" }, risk: { type: "string" }, args: {}, preview: {}, expiresAt: { type: ["number", "null"] }, outcome: {}, confirmUrl: { type: "string" }, inline: { type: "boolean" } },
+    required: ["actionId", "status"],
+  },
+  annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false, idempotentHint: true },
   scope: "kumi:read",
   appOnly: true,
   _meta: { ui: { visibility: ["app"] } },
@@ -351,6 +358,7 @@ const confirmDecide: McpTool = {
     required: ["actionId", "confirmToken", "approved"],
     additionalProperties: false,
   },
+  outputSchema: WRITE_OUTPUT_SCHEMA,
   annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
   scope: "kumi:read",
   appOnly: true,

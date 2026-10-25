@@ -732,7 +732,8 @@ export function summaryHiddenTypes(def: OntologyDef, core: OntologyDef | null = 
  * 「营销活动由团队在 Kumi 里维护。」「定义了 9 个指标，例如 ROAS（平台口径）、ROAS、新客复购率。」
  * 类型多时（超过 SUMMARY_NAMES）只列前几个 +「还有 N 类」；全部是团队维护的不再把同一串名字列第二遍。full = 列全（界面「显示全部」）。
  */
-export function ontologySummary(def: OntologyDef, core: OntologyDef | null = null, o: { full?: boolean } = {}): Phrase[] {
+/** synced：已同步到 Kumi 的类型显示名（S 按需同步）：有时不再说「不保存副本」 */
+export function ontologySummary(def: OntologyDef, core: OntologyDef | null = null, o: { full?: boolean; synced?: string[] } = {}): Phrase[] {
   const { types, titles } = summaryTypes(def, core);
   const out: Phrase[] = [];
   if (!types.length) return out;
@@ -750,7 +751,9 @@ export function ontologySummary(def: OntologyDef, core: OntologyDef | null = nul
   }
   // 英文里这半句在句首（「Ad data comes from …」），首字母大写（P1 营销人员通读）
   const joined = sources.join(locale() === "en" ? "; " : "；"); // i18n-ignore
-  if (sources.length) out.push(P(msg("{sources}，都是实时查询，不保存副本。"), { sources: locale() === "en" ? joined.charAt(0).toUpperCase() + joined.slice(1) : joined }));
+  const lead = locale() === "en" ? joined.charAt(0).toUpperCase() + joined.slice(1) : joined;
+  if (sources.length && o.synced?.length) out.push(P(msg("{sources}；{types}已同步到 Kumi，其余实时查询。"), { sources: lead, types: joinList(o.synced) }));
+  else if (sources.length) out.push(P(msg("{sources}，都是实时查询，不保存副本。"), { sources: lead }));
   const team = [...new Set(types.filter((x) => x.origin === "native").map((x) => x.title || x.name))];
   if (team.length && team.length === titles.length && titles.length > 1) out.push(P(msg("这些业务对象都由团队在 Kumi 里维护。")));
   else if (team.length && !o.full && team.length > SUMMARY_NAMES) out.push(P(msg("{types}等 {n} 类由团队在 Kumi 里维护。"), { types: joinList(team.slice(0, SUMMARY_NAMES)), n: team.length }));

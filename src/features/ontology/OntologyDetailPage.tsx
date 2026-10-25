@@ -116,6 +116,8 @@ export function OntologyDetailPage({
   }, [start]);
   const loaded = !!detail;
   const [syncOpen, setSyncOpen] = useState(false);
+  // 已同步到 Kumi 的类型（「管理」里那一行读到后报上来）：摘要与数据状态标签不再说「不保存副本」
+  const [synced, setSynced] = useState<string[]>([]);
   useEffect(() => {
     if (!open || !loaded) return;
     if (open === "publish") {
@@ -240,7 +242,7 @@ export function OntologyDetailPage({
                 {t("本体总览")}
               </Button>
               <StatusLine
-                mode={dataModeOf(detail.data.draft, core)}
+                mode={dataModeOf(detail.data.draft, core, { synced: isCore && synced.length > 0 })}
                 v={detail.data.v}
                 dirty={status.dirty}
                 empty={status.empty}
@@ -339,6 +341,7 @@ export function OntologyDetailPage({
             <SectionBoundary source="ontology:overview" resetKey={sectionKey}>
               <OverviewTab
                 detail={detail}
+                synced={isCore ? synced : undefined}
                 core={core}
                 changes={changes}
                 onStart={() => setPending("start")}
@@ -365,7 +368,7 @@ export function OntologyDetailPage({
                     )}
                     {isCore && detail.data.v > 0 && <GroupingSection detail={detail} onChanged={load} open={grouping} onOpenChange={setGrouping} />}
                     {detail.data.v > 0 && <RulesRow ontologyRef={ref} ontologyName={detail.name} focus={rules} onFocusDone={() => replaceRoute(routeOf("overview"))} />}
-                    {isCore && detail.data.v > 0 && <SyncRow ontologyName={detail.name} open={syncOpen} onOpenDone={() => setSyncOpen(false)} />}
+                    {isCore && detail.data.v > 0 && <SyncRow ontologyName={detail.name} open={syncOpen} onOpenDone={() => setSyncOpen(false)} onSynced={setSynced} />}
                     <ConsentsSection isOwner={isOwner} canImport={data.workspace.role !== "viewer"} ontologyId={detail.id} ontologyRef={ref} ontologyTitle={detail.name} def={detail.data.draft} propTitle={propTitle} propMarked={propMarked} core={!isCore && detail.core ? { id: detail.core.id, types: detail.data.draft.uses ?? [] } : null} onChanged={load} />
                   </>
                 }

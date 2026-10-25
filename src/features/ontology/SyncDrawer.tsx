@@ -44,9 +44,13 @@ function useSyncs(enabled: boolean): [SyncList | null, string, () => Promise<voi
  * 本体页「管理」里的「同步到 Kumi 的数据」（S 按需同步，设计 §4 第 7 步、§5）：没有同步的类型时不显示；
  * 有时一行现状（几类数据、几类回填中 / 要处理），点「查看」打开抽屉。open：通知点开（?sync=1）时直接打开。
  */
-export function SyncRow({ ontologyName, open: openProp, onOpenDone }: { ontologyName: string; open?: boolean; onOpenDone?: () => void }) {
+export function SyncRow({ ontologyName, open: openProp, onOpenDone, onSynced }: { ontologyName: string; open?: boolean; onOpenDone?: () => void; /** 读到后报上已同步的类型显示名（本体摘要用） */ onSynced?: (titles: string[]) => void }) {
   const [open, setOpen] = useState(!!openProp);
   const [data, , load] = useSyncs(true);
+  const titles = (data?.syncs ?? []).map((v) => v.title).join("\n");
+  useEffect(() => {
+    onSynced?.(titles ? titles.split("\n") : []);
+  }, [titles]);
   useEffect(() => {
     if (openProp) setOpen(true);
   }, [openProp]);

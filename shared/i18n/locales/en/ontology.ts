@@ -2659,7 +2659,6 @@ const dict: Record<string, string> = {
   "导入到 Kumi": "Imported to Kumi",
   "上传或新建的数据保存在 Kumi 里，团队一起维护": "Uploaded or created records are stored in Kumi and maintained by your team",
   "实时查询 + 导入": "Live queries + imported",
-  "来自集成的数据每次实时查询，不保存；上传或新建的数据保存在 Kumi 里": "Data from integrations is queried live each time and not stored; uploaded or created records are stored in Kumi",
   "把{member}归到{target}": "group {member} into {target}",
   "接着搭建本体：公共本体已经按营销起步模板起好草稿。帮我定口径、{grouping}、检查基准问题，然后告诉我能不能发布。": "Continue building the ontology: the shared ontology already has a draft from the marketing starter template. Help me settle definitions, {grouping}, check the benchmark questions, then tell me whether it can be published.",
   "接着搭建本体：公共本体已经按营销起步模板起好草稿。帮我定口径、检查基准问题，然后告诉我能不能发布。": "Continue building the ontology: the shared ontology already has a draft from the marketing starter template. Help me settle definitions, check the benchmark questions, then tell me whether it can be published.",

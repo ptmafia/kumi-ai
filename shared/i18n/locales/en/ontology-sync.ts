@@ -130,5 +130,11 @@ const dict: Record<string, string> = {
   " · 预计还要约 {minutes} 分钟": " · about {minutes} min to go",
   "正在同步{types} · 已回填 {done} / {total} 天{eta} · 已用 {elapsed}": "Syncing {types} · {done} / {total} days backfilled{eta} · {elapsed} elapsed",
   "正在同步{types}": "Syncing {types}",
+  "来自集成的数据默认实时查询，要历史、归因时可同步到 Kumi；上传或新建的数据保存在 Kumi 里": "Data from integrations is queried live by default and can be synced to Kumi for history or attribution; uploaded or created data is stored in Kumi",
+  "实时查询 + 同步到 Kumi": "Live queries + synced to Kumi",
+  "来自集成的数据默认实时查询；已同步的类型在 Kumi 里存一份并按时更新": "Data from integrations is queried live by default; synced types keep a copy in Kumi that updates on schedule",
+  "实时查询 + 同步 + 导入": "Live queries + sync + import",
+  "来自集成的数据默认实时查询，已同步的类型在 Kumi 里存一份并按时更新；上传或新建的数据保存在 Kumi 里": "Data from integrations is queried live by default, and synced types keep a copy in Kumi that updates on schedule; uploaded or created data is stored in Kumi",
+  "{sources}；{types}已同步到 Kumi，其余实时查询。": "{sources}; {types} are synced to Kumi, and the rest is queried live.",
 };
 export default dict;

@@ -215,3 +215,20 @@ test("对话里的回填进度：几类合成一句、整体预计取最慢的�
   const one = { since: 0, at: 0, items: [{ platform: "订单", kind: "sync", done: 80, total: 366 }] } as any;
   assert.equal(progressText(one, 61_000), "正在同步订单 · 已回填 80 / 366 天 · 已用 1 分 01 秒");
 });
+
+test("本体摘要与数据状态标签：有同步到 Kumi 的类型时不再说「不保存副本」", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { ontologySummary, say } = await import("../shared/ontology/readable.ts");
+  const { dataModeOf } = await import("../src/features/ontology/contentModel.ts");
+  const dtc = JSON.parse(readFileSync(new URL("./fixtures/ontology/dtc-core.json", import.meta.url), "utf8"));
+  const live = { ...dtc, types: dtc.types.filter((x: any) => x.origin === "source") };
+  const text = (o?: any) => ontologySummary(live, null, o).map((p: any) => say(p)).join("");
+  assert.match(text(), /都是实时查询，不保存副本/);
+  const synced = text({ synced: ["订单", "每日广告花费"] });
+  assert.doesNotMatch(synced, /不保存副本/);
+  assert.match(synced, /订单、每日广告花费已同步到 Kumi，其余实时查询/);
+  assert.equal(dataModeOf(live).label, "只实时查询");
+  const m = dataModeOf(live, null, { synced: true });
+  assert.equal(m.label, "实时查询 + 同步到 Kumi");
+  assert.doesNotMatch(m.hint, /不保存/);
+});

@@ -33,15 +33,21 @@ export type DataModeKey = "live" | "stored" | "mixed";
 const MODE: Record<DataModeKey, { label: () => string; hint: () => string }> = {
   live: { label: () => t("只实时查询"), hint: () => t("来自集成的数据每次实时查询；要历史、归因或跨平台对比时，在对话里确认后同步到 Kumi") },
   stored: { label: () => t("导入到 Kumi"), hint: () => t("上传或新建的数据保存在 Kumi 里，团队一起维护") },
-  mixed: { label: () => t("实时查询 + 导入"), hint: () => t("来自集成的数据每次实时查询，不保存；上传或新建的数据保存在 Kumi 里") },
+  mixed: { label: () => t("实时查询 + 导入"), hint: () => t("来自集成的数据默认实时查询，要历史、归因时可同步到 Kumi；上传或新建的数据保存在 Kumi 里") },
+};
+/** 有类型已同步到 Kumi 时（S 按需同步） */
+const SYNCED: Record<"live" | "mixed", { label: () => string; hint: () => string }> = {
+  live: { label: () => t("实时查询 + 同步到 Kumi"), hint: () => t("来自集成的数据默认实时查询；已同步的类型在 Kumi 里存一份并按时更新") },
+  mixed: { label: () => t("实时查询 + 同步 + 导入"), hint: () => t("来自集成的数据默认实时查询，已同步的类型在 Kumi 里存一份并按时更新；上传或新建的数据保存在 Kumi 里") },
 };
 
 /** 数据怎么存：只有平台来源 → 只实时查询；只有团队维护的 → 导入到 Kumi；都有 → 两种都写。还没有类型时 key 为 null */
-export function dataModeOf(def: OntologyDef, core: OntologyDef | null = null): { key: DataModeKey | null; label: string; hint: string } {
+export function dataModeOf(def: OntologyDef, core: OntologyDef | null = null, o: { synced?: boolean } = {}): { key: DataModeKey | null; label: string; hint: string } {
   const types = typesOf(def, core);
   const live = types.some((x) => x.origin !== "native");
   const stored = types.some((x) => x.origin === "native");
   const key: DataModeKey | null = live && stored ? "mixed" : live ? "live" : stored ? "stored" : null;
+  if (o.synced && (key === "live" || key === "mixed")) return { key, label: SYNCED[key].label(), hint: SYNCED[key].hint() };
   return key ? { key, label: MODE[key].label(), hint: MODE[key].hint() } : { key, label: "", hint: "" };
 }
 

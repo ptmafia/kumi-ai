@@ -6,6 +6,9 @@
  * 都挂在那一层上。数据由 useConversation 的 transcript 字段给出，原样展开即可。
  */
 import { McpNoticeLine } from "./McpNoticeLine";
+import { SyncDoneNote } from "./SyncDoneNote";
+import { SyncFollowLine } from "@/features/ontology/SyncFollowLine";
+import { syncFollowTypes } from "@/features/ontology/syncModel";
 import { Fragment, memo, useMemo, useRef } from "react";
 import type { AgentAvatar as AvatarValue } from "../../../shared/agent-avatar.ts";
 import type { AgentConfig, Resource, ArtifactConfig } from "../../../shared/types";
@@ -44,7 +47,7 @@ import { InterruptedItem, NoticeLine, PublishFailedCard, ReconnectingLine, RuleN
 import { publishFailureReason } from "./publishFailure";
 import { StepGroup } from "./Steps";
 import { WorkCard, WorkThinking, workTitle } from "./WorkCard";
-import { isExpiredStep, workLayout, type BodyItem } from "./workLayout";
+import { isExpiredStep, turnStepsInOrder, workLayout, type BodyItem } from "./workLayout";
 import { answerUngrounded, poolsByTurn, type NumberPool } from "./answerGrounding";
 import { Assumptions } from "./Assumptions";
 import { sampleNextSteps, turnAssumptions, turnSteps } from "./assumptionView";
@@ -359,6 +362,7 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
   const cards = integrationCards(t);
   // 工作卡片（workLayout.ts）：最终回答之前的过程话与工具步骤合成一张卡片；正文按 layout.body 的顺序渲染
   const layout = useMemo(() => workLayout(t, v.ended), [t, v.ended]);
+  const syncFollow = useMemo(() => syncFollowTypes(turnStepsInOrder(t)), [t]);
   const work = layout.card;
   // 按先后分的段（workLayout「分段」）：多段时每段的标题是这段做了什么、用时是这段的；活动、计时、运行详情只给最后一段
   const segments = layout.segments;
@@ -637,7 +641,8 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
   };
   return (
     <section className="flex flex-col gap-3">
-      {t.user && (
+      {t.user?.syncDone && <SyncDoneNote info={t.user.syncDone} />}
+      {t.user && !t.user.syncDone && (
         <MessageBoundary raw={t.user.text}>
           <UserMessage
             text={t.user.text}
@@ -685,6 +690,8 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
           <MessageBoundary raw={i.type === "work" ? workTitle(segments[i.segment], t.task, who) : i.type === "step_outputs" || i.type === "superseded" ? "" : rawTextOf(i)}>{renderItem(i)}</MessageBoundary>
         </Fragment>
       ))}
+      {/* 这一轮确认过同步、还在回填：回答下面挂一条回填状态（S 按需同步），回填完自己消失 */}
+      {!t.running && syncFollow.length > 0 && <SyncFollowLine types={syncFollow} />}
       {/* 卡片刚出来、下一段还没开始：在想下一步写在卡片下面（不回到上面那段里） */}
       {layout.pending && v.activity && (v.activity.kind === "think" || v.activity.kind === "reason" || v.activity.kind === "prepare") && <WorkThinking activity={v.activity} />}
       {!layout.body.some((i) => i.id === "last-run-notice") && guardLines}

@@ -13,13 +13,13 @@ import { ApiError, fail, resource, type Context } from "../store";
 import { pickName } from "./rt-names.ts";
 import { interpolate, translate, type Locale, type Params } from "../../shared/i18n/index.ts";
 import { metricSourceLabel, perspectiveLabel, platformLabel } from "../../shared/ontology/labels.ts";
-import { addDays, resolvePeriod, type DateRange, type Period } from "../../shared/ontology/time.ts";
+import { addDays, rangeDays, resolvePeriod, type DateRange, type Period } from "../../shared/ontology/time.ts";
 import { dateInZone } from "../../shared/ontology/expr.ts";
 import { ExprError } from "../../shared/ontology/expr.ts";
 import type { AgentConfig } from "../../shared/types.ts";
 import { emptyDef, type ObjectTypeDef } from "../../shared/ontology/types.ts";
 import { getOntology } from "./defs.ts";
-import { loadRuntime, measureOf, type OntologyRuntime, type RuntimeMeasure, type RuntimeSegment, type RuntimeType } from "./runtime.ts";
+import { loadRuntime, measureOf, type OntologyRuntime, type RuntimeMeasure, type RuntimeMetric, type RuntimeSegment, type RuntimeType } from "./runtime.ts";
 import { firstSentence } from "./summary.ts";
 import { normalizeText } from "../../shared/ontology/normalize-text.ts";
 import { inLocale, ownerSentences, say, segmentSentence } from "../../shared/ontology/readable.ts";
@@ -27,7 +27,9 @@ import { catalogOf } from "./catalog.ts";
 import { metricTrustOf, newMetricTrace, periodApplies, resolveTrustOf, type MetricResultTrace } from "./trust.ts";
 import { certificationOf, certificationView } from "./certification.ts";
 import type { ResolveTrustDetails } from "../../shared/ontology/trust.ts";
-import { computeMetric, contextFilters, declaredDimension, dimensionHow, dimensionTitle, findMetric, isUnnamedTitle, meaningfulSample, metricCostLimited, rankOptions, rankRows, resolveDimension, type MetricResult, type MetricRow, type MetricTotal, type RankTies, type SampleRule } from "./metrics.ts";
+import { computeMetric, contextFilters, declaredDimension, dimensionHow, dimensionTitle, findMetric, isUnnamedTitle, meaningfulSample, metricCostLimited, metricSourceTypes, rankOptions, syncNeeds, rankRows, resolveDimension, type MetricResult, type MetricRow, type MetricTotal, type RankTies, type SampleRule } from "./metrics.ts";
+import { LONG_PERIOD_DAYS } from "../../shared/ontology/sync.ts";
+import { STORAGE_REASON } from "./publish.ts";
 import { findSegment, segmentMembers } from "./segments.ts";
 import { resolveEntity, RESOLVE_CONTEXT_MAX, type ResolveResult } from "./resolve.ts";
 import { noteMetricComputed, recordGap } from "./gaps.ts";
@@ -297,6 +299,17 @@ function explainText(e: ApiError, d: Record<string, any>): never {
   switch (e.code) {
     case "metric_unavailable": {
       const cp = d.counterpart as { name: string; title: string; available?: boolean } | undefined;
+      // 要先同步到 Kumi（S 按需同步）：出同步确认卡（sync_data），或改用能算的对照口径并告诉用户可以同步
+      const sync = d.sync as { types: { name: string; title: string; status: string }[] } | undefined;
+      if (sync?.types?.length) {
+        const types = sync.types.map((x) => `「${x.title}」`).join("");
+        const call = zh("调用 sync_data（metric 写「{metric}」，question 照抄用户原来的问题）出确认卡，用户确认后才开始同步", { metric: String(d.metric ?? "") });
+        if (sync.types.some((x) => x.status === "backfilling") && sync.types.every((x) => x.status === "backfilling" || x.status === "ready"))
+          fail(400, "{reason}。告诉用户{types}正在同步、第一段还没好，过一两分钟再问；不要再调 sync_data，也不要用别的数字冒充它", { reason, types }, { code: e.code, details: d });
+        if (cp && cp.available !== false)
+          fail(400, "{reason}（要同步：{types}）。现在可以改用「{title}」（{name}）算，并在回答里写明那是另一个口径；同时用一句话告诉用户这个口径要先把这些数据同步到 Kumi，用户要的话{call}", { reason, types, title: cp.title, name: cp.name, call }, { code: e.code, details: d });
+        fail(400, "{reason}（要同步：{types}）。不要用别的数字冒充它：{call}；同时用一句话告诉用户为什么要先同步", { reason, types, call }, { code: e.code, details: d });
+      }
       if (cp && cp.available !== false)
         fail(400, "{reason}。如实告诉用户这个指标现在算不了和原因，不要用别的数字冒充它；可以改用「{title}」（{name}）算，并在回答里写明那是另一个口径", { reason, title: cp.title, name: cp.name }, { code: e.code, details: d });
       fail(400, "{reason}。如实告诉用户这个指标现在算不了和原因，不要用别的数字冒充它", { reason }, { code: e.code, details: d });
@@ -407,6 +420,20 @@ export function metricAnswerNotes(r: MetricResult): string[] {
       sourceErrors: (r.sourceErrors ?? []).map((s) => ({ label: s.source, message: zh(s.message, s.params), next: s.next })),
     }).map(shareText),
   );
+  // 读的是同步数据、还没覆盖整段（S 按需同步）：期间已收到都覆盖的那段，如实说只算了哪天起、预计多久回填完
+  if (r.sync) {
+    const minutes = r.sync.etaSeconds ? Math.max(1, Math.round(r.sync.etaSeconds / 60)) : null;
+    out.push(
+      r.sync.status === "backfilling"
+        ? zh("{types} is still being backfilled into Kumi, so only {from}–{to} was computed (period in the result), not the whole period the user asked for. Say so plainly and give the numbers as covering {from}–{to} only{eta}; don't present them as the full period", {
+            types: r.sync.types.join(", "),
+            from: r.sync.coveredFrom,
+            to: r.period.to,
+            eta: minutes ? `; the backfill should finish in about ${minutes} minutes` : "",
+          })
+        : zh("Only data from {from} on is synced into Kumi ({types}), so only {from}–{to} was computed. Say so in your answer; to cover the earlier part, call sync_data with since set to the start of the period the user asked for", { types: r.sync.types.join(", "), from: r.sync.coveredFrom, to: r.period.to }),
+    );
+  }
   if (r.totals?.length) out.push(zh("数据里有多个币种，已按币种分行（totals），没有跨币种合计：按币种分别报，不要自己相加或换算"));
   if (r.counterpart?.unavailable) out.push(zh("对照指标「{title}」算不了：{reason}", { title: r.counterpart.title, reason: zh(r.counterpart.unavailable.message, r.counterpart.unavailable.params) }));
   return out;
@@ -507,6 +534,27 @@ const metricParams = Type.Object({
 
 export type DescribeArgs = { type?: string; metric?: string; link?: string; action?: string; q?: string; page?: number };
 
+/** 测试用：describe_ontology 的细节（不经过工具外壳） */
+export const describeForTests = (ctx: Context, rt: OntologyRuntime, p: DescribeArgs) => describe(ctx, rt, p);
+
+/**
+ * 指标能不能算（describe 的细节）：要先同步的指标按同步状态说（S 按需同步）——都同步了就能算、读同步数据；
+ * 还没同步时告诉模型怎么走（照样调 compute_metric 看要同步什么，再用 sync_data 出确认卡），不要拆开自己算
+ */
+async function syncAvailability(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric): Promise<{ available: boolean; reason?: string; howToCompute?: string }> {
+  const d = m.def;
+  const needs = syncNeeds(rt, m);
+  if (!needs.length) return { available: d.availability?.live !== false && !d.attribution, ...(d.availability?.reason ? { reason: zh(d.availability.reason) } : {}) };
+  const { syncCoverage } = await import("./sync.ts");
+  const covs = ctx.workspaceId ? await Promise.all(needs.map((n) => syncCoverage(ctx.workspaceId, n))) : needs.map(() => null);
+  if (covs.every((c) => c?.coveredFrom)) return { available: true, howToCompute: zh("Computed from data synced to Kumi ({types}); call compute_metric as usual", { types: needs.map((n) => rt.types.get(n)?.title || n).join(", ") }) };
+  return {
+    available: false,
+    reason: zh(STORAGE_REASON),
+    howToCompute: zh("Needs {types} synced to Kumi first. Call compute_metric for \"{name}\" anyway (it says what needs syncing), then call sync_data (metric \"{name}\", question = the user's own question) to show the sync confirmation card. Don't compute its parts separately and combine them yourself", { types: needs.map((n) => rt.types.get(n)?.title || n).join(", "), name: m.name }),
+  };
+}
+
 async function describe(ctx: Context, rt: OntologyRuntime, p: DescribeArgs) {
   const ontologyOf = (id: string) => {
     const u = id === rt.core?.id ? rt.core : rt.scenarios.find((s) => s.id === id);
@@ -580,8 +628,7 @@ async function describe(ctx: Context, rt: OntologyRuntime, p: DescribeArgs) {
         perspectiveLabel: perspectiveLabel({ perspective: d.perspective, scope: m!.scope, scenarioTitle: m!.scenarioTitle, variantLabel: d.variantLabel }),
         scope: m!.scope,
         ...(m!.scenarioTitle ? { scenarioTitle: m!.scenarioTitle } : {}),
-        available: d.availability?.live !== false && !d.attribution,
-        ...(d.availability?.reason ? { reason: zh(d.availability.reason) } : {}),
+        ...(await syncAvailability(ctx, rt, m!)),
         // 维度的标题：回答里写标题，不写英文名（走查 8：回答里出现 publish_date）
         ...(d.dimensions?.length && base ? { dimensionTitles: Object.fromEntries(d.dimensions.map((x) => [x, dimensionTitle(rt, base.onType, x)])) } : {}),
         // 每个维度按什么拆（「商品」每件一行、同名的也分开；「商品名称」同名的合成一行）：问「各颜色 / 每件」时选对维度（真实复测 r5 q4b）
@@ -1507,6 +1554,9 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
     executionMode: "sequential",
     async execute(_id, raw, _u, toolContext, _inv, context) {
       const params = raw as DescribeArgs & { ontology?: string; query?: string };
+      // 公共本体里有要先同步才能算的指标：把 sync_data 加进这次运行（用户在新对话里直接说「把订单同步下来」时也能用；S 按需同步）
+      const { activateSyncIfNeeded } = await import("./sync-tools.ts");
+      await activateSyncIfNeeded(toolContext, context);
       const cat = toolContext.ontologyCatalog;
       const detailAsked = !!(params.type || params.metric || params.link || params.action);
       if (cat) {
@@ -1727,7 +1777,22 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
           out = await metricResult(toolContext.ctx, r, params, { signal: context.abortSignal, userText: toolContext.userText, ...(lang !== "zh" ? { locale: lang } : {}), trace });
         } catch (e) {
           await recordMissingMetric(toolContext, r, e, params.metric);
+          // 要先同步：把 sync_data 加进这次运行（下一轮起可用，跨轮保留；用户之后说「同步下来」也能用）
+          if (e instanceof ApiError && e.code === "metric_unavailable" && (e.details as { sync?: unknown } | undefined)?.sync) {
+            const { activateSyncTool } = await import("./sync-tools.ts");
+            await activateSyncTool(toolContext, context);
+          }
           explain(e);
+        }
+        // 长期间实时取不全（例如一年的趋势）：同步到 Kumi 就能算全（S 按需同步）
+        if (out!.truncated && out!.mode === "live" && rangeDays(out!.period) > LONG_PERIOD_DAYS) {
+          const m = r.metrics.get(out!.metric.name);
+          const types = m ? metricSourceTypes(r, m).map((n) => r.types.get(n)?.title || n) : [];
+          if (types.length) {
+            const { activateSyncTool } = await import("./sync-tools.ts");
+            await activateSyncTool(toolContext, context);
+            out!.answerNotes.push(zh("This is a long period and live fetching couldn't get all of it. Besides saying the result is incomplete, tell the user in one sentence that syncing {types} to Kumi gets the full period; if they want that, call sync_data (metric \"{metric}\", question = the user's original question) to show the confirmation card", { types: types.join(", "), metric: out!.metric.name }));
+          }
         }
         if (basisNote) out!.answerNotes.unshift(basisNote);
         // i18n-ignore：给模型看的说明

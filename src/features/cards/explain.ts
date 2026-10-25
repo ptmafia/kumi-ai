@@ -155,9 +155,14 @@ export function clock(ms: number, loc: Locale = locale(), now = Date.now()): str
 
 /** 没取全时写取到多少（出处那一行的提醒与「数据」这一行共用）；取全了返回 null。合计类写「数字偏小」，比率、平均这类写「只算了取到的部分，可能和全量有出入」 */
 export function incompleteText(m: Metric, loc: Locale = locale()): string | null {
+  // 同步数据还没覆盖整段（S 按需同步）：只含哪天以后
+  const sp = m.syncPartial;
+  const span = sp ? (sp.to ? translate(loc, msg("{from}–{to}"), { from: shortDate(sp.from, loc), to: shortDate(sp.to, loc) }) : translate(loc, msg("{from} 起"), { from: shortDate(sp.from, loc) })) : "";
+  const eta = sp?.etaSeconds ? translate(loc, msg("，预计还要约 {minutes} 分钟"), { minutes: Math.max(1, Math.round(sp.etaSeconds / 60)) }) : "";
+  const sync = sp ? (sp.backfilling ? translate(loc, msg("还在同步历史数据：这次只算了 {span}{eta}"), { span, eta }) : translate(loc, msg("只同步了这一段：这次只算了 {span}"), { span })) : null;
   const e = m.explain;
-  if (!e) return m.truncated ? translate(loc, msg("没取全，数字偏小")) : null;
-  if (e.complete) return null;
+  if (!e) return sync ?? (m.truncated ? translate(loc, msg("没取全，数字偏小")) : null);
+  if (e.complete) return sync;
   const effect = translate(loc, e.summable === false ? msg("只算了取到的部分，可能和全量有出入") : msg("数字偏小"));
   const parts: string[] = [];
   const c = e.coverage;
@@ -178,6 +183,7 @@ export function incompleteText(m: Metric, loc: Locale = locale()): string | null
   const days = gapLine([...g.partial, ...g.missing], new Map([...g.missing.map((d) => [d, "missing"] as const), ...g.partial.map((d) => [d, "partial"] as const)]), loc);
   if (days) parts.push(days);
   if (e.failedSources?.length) parts.push(translate(loc, msg("{sources} 这次没取到，结果里不含它"), { sources: list(e.failedSources, loc) }));
+  if (sync) parts.unshift(sync);
   return parts.length ? parts.join(translate(loc, msg("；"))) : null;
 }
 
@@ -191,6 +197,10 @@ export function dataText(m: Metric, loc: Locale = locale(), now = Date.now()): {
     // 只说多久前取的，不讲缓存策略（乔布斯评审 P2-4）
     if (age !== undefined && age > 0) parts.push(age < 60 ? translate(loc, msg("{n} 秒前取的"), { n: age }) : translate(loc, msg("{n} 分钟前取的"), { n: Math.floor(age / 60) }));
     else if (m.fetchedAt) parts.push(translate(loc, msg("{time} 取的"), { time: clock(m.fetchedAt, loc, now) }));
+  } else if (m.synced) {
+    // 同步到 Kumi 的来源数据（S 按需同步）
+    parts.push(m.platforms.length ? translate(loc, msg("同步到 Kumi 的 {platforms} 数据"), { platforms: list(m.platforms, loc) }) : translate(loc, msg("同步到 Kumi 的数据")));
+    if (m.asOf) parts.push(translate(loc, msg("截至 {time}"), { time: clock(m.asOf, loc, now) }));
   } else {
     parts.push(translate(loc, msg("团队维护的数据")));
     if (m.asOf) parts.push(translate(loc, msg("截至 {time}"), { time: clock(m.asOf, loc, now) }));
@@ -267,6 +277,8 @@ export function narrowSources(sources: CardSourceInfo[]): CardSourceInfo[] {
 }
 
 /** 出处那一行要不要变成提醒色：有指标没取全 */
+/** 出处里有同步数据还在回填（卡片的提醒写「回填中」，不写「没取全」） */
+export const syncingSources = (sources: CardSourceInfo[]): boolean => sources.some((s) => !!s.metric?.syncPartial);
 export const anyIncomplete = (sources: CardSourceInfo[]): boolean => sources.some((s) => !!s.metric && incompleteText(s.metric) !== null);
 
 /** 筛选里的对象说法（商品名带链接名），用来区分同一指标的几次计算 */

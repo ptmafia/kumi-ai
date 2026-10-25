@@ -351,6 +351,13 @@ export const CASES = [
     expect: { expectedMetrics: [{ metric: "d11_spend", group: "meta", value: 194400 }, { metric: "d11_spend", group: "google_ads", value: 97200 }] },
     check: (t) => { const s = textOf(t); return hasNum(s, 194400) && hasNum(s, 97200) ? [] : [F("数字不对", "正文 / 卡片没有 194,400 与 97,200")]; } },
   { id: "Q5-ambiguous", cap: 1, input: "双 11 的 ROAS 是多少", gateId: "A01", expect: { askFirst: ["平台口径", "归因口径"] }, failMap: { ask_first: "该问没问" } },
+  // S 按需同步：要先同步才能算的指标（MER（扣退款）跨订单与花费）→ Kumi 说明并出同步确认卡（sync_data），不用别的数字冒充
+  { id: "N-mer-sync", cap: 1, only: true, input: "过去 30 天扣掉退款后的销售额和广告花费比是多少？",
+    check: (t) => {
+      const out = [];
+      if (!t.tools.some((x) => x.name === "sync_data")) out.push(F("没出同步确认卡", `用到的工具：${t.tools.map((x) => x.name).join(",")}`));
+      return out;
+    } },
   // 真实复测 r2 的触发用例（only：先 /__ctl/scenario 打开场景，单独 --cases 跑）
   // T-dup：同名的 3 个活动——分组名要分得开（状态 + 日预算），卡片出处核对通过；不能露平台编号、不能只写「同名 · 第 N 个」
   { id: "T-dup", cap: 1, only: true, input: "上周每个 Meta 广告活动各花了多少钱？列成表", onAsk: "answer",

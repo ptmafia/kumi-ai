@@ -2085,6 +2085,13 @@ export async function compileTools(
   } catch (e) {
     console.warn(`[tools] 自动化工具编译失败，这次运行不带自动化工具：` + (e instanceof Error ? e.message : String(e)));
   }
+  // 按需同步（server/ontology/sync-tools.ts）：只给 Kumi 自己的顶层对话；一律要确认（确认卡 ontology_sync）；首轮不激活，算不了要同步时才加进来
+  try {
+    const { compileSyncTools } = await import("../ontology/sync-tools.ts");
+    tools.push(...(await compileSyncTools(tc, { check, markReadOnly, markIdempotent, textResult })));
+  } catch (e) {
+    console.warn(`[tools] 同步工具编译失败，这次运行不带它：` + (e instanceof Error ? e.message : String(e)));
+  }
   // 改界面（server/ui-config/tool.ts）：只给 Kumi 自己的顶层对话；一律要确认（确认卡 ui_config：侧栏 / 首页「今天」的前后对比）
   try {
     const { compileUiConfigTool } = await import("../ui-config/tool.ts");

@@ -286,6 +286,9 @@ const BUILTIN: Record<string, (a: Record<string, unknown>, resources: Resource[]
   update_automation: (a, _r, preview) => automationSummary(preview, a, "update"),
   // 改界面（server/ui-config/tool.ts）：前后对比在预览面板（UiConfigCardView）里；标题写改谁的、主按钮「应用」
   update_ui_config: (a, _r, preview) => uiConfigSummary(preview, a),
+  // 按需同步（server/ontology/sync-tools.ts）：同步什么、回填多久、条数与容量在预览面板（SyncCardView）里；主按钮「开始同步」
+  // 标题与卡头的工具名相同（「同步数据到 Kumi」）就不再另起一个框重复；具体同步什么写在面板第一行
+  sync_data: () => ({ title: t("同步数据到 Kumi"), facts: [], code: [], confirm: t("开始同步") }),
   save_benchmark_questions: (_a, _resources, preview) => {
     // 只有会删掉已有的题时才要确认（server/ontology/checks.ts）：写明会删掉几道、是哪几道
     const p = preview?.component === "benchmark_save" ? (preview.data as BenchmarkSavePreviewData) : null;

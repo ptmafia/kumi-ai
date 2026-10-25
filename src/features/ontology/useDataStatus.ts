@@ -7,7 +7,7 @@ import { useIntegrationConnections } from "@/features/connections/integrations/a
 import type { IntegrationConfig, Resource } from "../../../shared/types";
 import type { Layer, OntologyDef } from "../../../shared/ontology/types.ts";
 import { api } from "@/api";
-import { queryObjects } from "./api";
+import { loadSyncs, queryObjects } from "./api";
 import type { IntegrationLite, StatusEnv } from "./dataStatus";
 import { STANDARD_ACTIONS, STANDARD_PLATFORMS, STANDARD_WRITE_ACTIONS, hasStandardWriteAction, mcpPlatformOf, writeScopeGranted } from "../../../shared/ontology/standard-actions.ts";
 import { mcpDeclaredReadOnly } from "../../../shared/mcp-tools.ts";
@@ -122,8 +122,21 @@ export function useDataStatus(o: {
       live = false;
     };
   }, [key, tick]); // eslint-disable-line react-hooks/exhaustive-deps
+  // 已同步到 Kumi 的来源类型（S 按需同步）：要先同步才能算的指标同步后按「可以计算」显示
+  const [synced, setSynced] = useState<string[]>([]);
+  useEffect(() => {
+    let live = true;
+    loadSyncs().then(
+      (r) => live && setSynced(r.syncs.filter((v) => v.coveredFrom || v.kind === "snapshot").filter((v) => v.status !== "error" || v.rows > 0).map((v) => v.type)),
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [tick]);
   return useMemo<StatusEnv>(
     () => ({
+      synced,
       integrations: fresh && (conns.loaded || !integrations.length) ? integrations : null,
       connections: { ...conns.map, ...mcpConns },
       settings: o.settings,
@@ -132,6 +145,6 @@ export function useDataStatus(o: {
       // 没发布过的类型还没有对象
       hasData: (type) => (natives.includes(type) ? has[type] : false),
     }),
-    [integrations, conns.loaded, conns.map, mcpConns, o.settings, has, natives, o.published, o.actionsInUse],
+    [integrations, conns.loaded, conns.map, mcpConns, o.settings, has, natives, o.published, o.actionsInUse, synced],
   );
 }

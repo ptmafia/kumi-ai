@@ -49,6 +49,7 @@ import {
 import { emit, eventsFlushed, redactSecrets } from "../runtime";
 import { agentContextWindow, answeredAgentIds, assertMentionable, compactionForRun, contextFloor, sessionParticipants, type MentionPrompt } from "./mention";
 import { scrubMentions, stripMentionBlock, withMention } from "../../shared/mention";
+import { stripSyncDoneBlock } from "../../shared/sync-done";
 import {
   compileAllTools,
   type ToolContext,
@@ -290,7 +291,8 @@ export function normalizeRunRequest(input: string | RunRequest): RunRequest {
 
 /** 给会话标题、日志用的一句话概括。 */
 export function runRequestSummary(req: RunRequest): string {
-  if (req.kind === "prompt") return stripMentionBlock(req.text).text;
+  // 回填完接着回答（shared/sync-done.ts）：用户说的原话是原来的问题，不是给模型的那句说明
+  if (req.kind === "prompt") return syncDoneQuestion(stripMentionBlock(req.text).text);
   if (req.kind === "skill") {
     const extra = req.additionalInstructions ? stripMentionBlock(req.additionalInstructions).text.trim() : "";
     return `/${req.name}${extra ? " " + extra : ""}`;
@@ -1025,10 +1027,12 @@ async function resumedUserText(workspaceId: string, runId: string): Promise<stri
     }
     if (d.role !== "user") continue;
     const text = typeof d.content === "string" ? d.content : Array.isArray(d.content) ? (d.content as { type?: string; text?: string }[]).filter((b) => b?.type === "text").map((b) => b.text ?? "").join("") : "";
-    return stripMentionBlock(text).text;
+    return syncDoneQuestion(stripMentionBlock(text).text);
   }
   return "";
 }
+
+const syncDoneQuestion = (text: string): string => stripSyncDoneBlock(text).info?.question ?? text;
 
 /** 自动规则会话里的运行上限（设计 §4.5）：轮数 ≤ RULE_AGENT_MAX_TURNS、超时 ≤ RULE_AGENT_TIMEOUT_MS；Agent 自己的更小就用 Agent 的 */
 function automationCapped(a: Resource<AgentConfig>): Resource<AgentConfig> {

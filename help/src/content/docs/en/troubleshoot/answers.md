@@ -1,10 +1,10 @@
 ---
 title: Numbers are wrong, incomplete, or two people got different results
-description: How to troubleshoot when the numbers in an answer don't match what you expected - incomplete or truncated results, "Can't calculate yet", numbers that don't match the platform's console, two people getting different numbers, numbers with no source, multiple currencies, and numbers that changed after importing.
+description: How to troubleshoot when the numbers in an answer don't match what you expected - incomplete or truncated results, "Can't calculate yet", syncing that failed or paused, numbers that don't match the platform's console, two people getting different numbers, numbers with no source, multiple currencies, and numbers that changed after importing.
 type: troubleshooting
 audience: both
 assets: [conversation, ontology, connection]
-capabilities: [C01, C03, C04, C05, O03, O08, O12, O13, D12]
+capabilities: [C01, C03, C04, C05, O03, O08, O12, O13, O24, D12]
 philosophy: [traceable-numbers, you-decide, shared-understanding]
 roles: [owner, editor, member, viewer]
 verified: 2026-10-25@fff2ba85
@@ -42,29 +42,55 @@ Check these three things first; most problems become clear here:
 2. For long-term trends, ask month by month, then have Kumi summarize.
 3. When viewing a list on the Objects tab, narrow it with filters and segments first, then "Load more".
 
-**If it still doesn't work**: calculations over long periods on large accounts will keep hitting the limit; this is a known limitation of live fetching. Ask your administrator to assess it if needed.
+**If it still doesn't work**: calculations over long periods (more than 31 days) on large accounts will keep hitting the limit; that's where live fetching stops. In that case Kumi adds a sentence to its answer saying that syncing this data to Kumi would cover the whole period: an Owner or Editor replies "sync it", clicks **Start syncing** on the confirmation card, and once the backfill finishes Kumi answers again in the same conversation for the full period; after that, long periods read the synced data directly. See [Sync data to Kumi](/en/ontology/sync-to-kumi/). Members and Viewers ask an Owner or Editor to say "sync it" in a conversation.
 
-**For agents**: `coverage.reason` is `rows` or `budget`; the result carries `truncated` and the covered dates. `query_objects` defaults to 50 rows, at most 200.
+**For agents**: `coverage.reason` is `rows` or `budget`; the result carries `truncated` and the covered dates. `query_objects` defaults to 50 rows, at most 200. When a period over 31 days is truncated live, the result's `answerNotes` mention that syncing is possible; inside Kumi, `sync_data` shows the confirmation card, and external clients don't have this tool.
 
 ## A metric shows "Can't calculate yet"
 
 **Why it happens**: the metric can't be calculated with its current definition, and the reason follows:
 
-- "The data has to be synced and stored first, and that isn't available yet": for example ROAS (first-party) attributing store orders to campaigns needs orders stored first and then attributed; look at the platform-reported one for now.
-- "The numerator and denominator are on different business objects that aren't directly linked, so they can't be lined up": for example the numerator is on points records and the denominator on members, with no relationship between them.
+- "The data has to be synced to Kumi first": for example MER (after refunds) compares orders with ad spend, and ROAS (first-party) assigns each order to a campaign; both need orders and daily ad spend calculated together, which can't be done live.
+- "there is no way to attribute orders to campaigns (orders need campaign parameters, and spend must map to campaigns)": a metric with attribution, but in the ontology the orders have no campaign parameter (utm_campaign), or daily spend has no relationship to campaigns. Syncing doesn't fix this either; add what's missing to the ontology first.
+- "The numerator and denominator are on different business objects that aren't directly linked, so they can't be lined up": for example the numerator is on points records and the denominator on members, both team-maintained, with no relationship between them. Syncing doesn't fix this one.
 - "A referenced measure doesn't exist", "A source doesn't map a required property": the definition is incomplete.
 - The data status is "Integration missing", "Not connected", "Settings missing": the data isn't connected yet.
 
 **What to do**:
 
-1. When there's a counterpart metric, the metric drawer has **Use the counterpart metric**; look at the other definition first (for example platform-reported ROAS).
-2. Data not connected: click **Connect** / **Fill in** / **Let Kumi connect it** next to it.
-3. Objects can't be lined up: tell Kumi "Add a relationship between points records and members", or switch to counting distinct people on the same object.
-4. Definition incomplete: click **Ask Kumi to refine** and say which metric can't be calculated.
+1. Needs syncing: ask about the metric in a conversation, or say "sync it", and Kumi shows the "Sync data to Kumi" confirmation card with what gets synced, how far back, and what share of your plan's storage it takes. Click **Start syncing** and you first get an answer from what's synced so far; when the backfill finishes, Kumi adds the full result in the same conversation. Only Owners and Editors can confirm; when a Member asks, have an Owner or Editor say "sync it" in a conversation. See [Sync data to Kumi](/en/ontology/sync-to-kumi/).
+2. When there's a counterpart metric, the metric drawer has **Use the counterpart metric**; look at the other definition first (for example platform-reported ROAS).
+3. Data not connected: click **Connect** / **Fill in** / **Let Kumi connect it** next to it.
+4. Objects can't be lined up: tell Kumi "Add a relationship between points records and members", or switch to counting distinct people on the same object.
+5. Definition incomplete: click **Ask Kumi to refine** and say which metric can't be calculated.
 
 **If it still doesn't work**: see [Define a metric](/en/ontology/define-metric/).
 
-**For agents**: `compute_metric` returns 400 `metric_unavailable`, with the reason and counterpart metric. Explain honestly and offer the counterpart metric; don't calculate it yourself from other data.
+**For agents**: `compute_metric` returns 400 `metric_unavailable`, with the reason and counterpart metric; when syncing is needed, `details.sync.types` lists the types to sync and each one's status (`none`, `backfilling`, `ready`, `paused`, `error`). Explain honestly and offer the counterpart metric; don't calculate it yourself from other data.
+
+## "Syncing "Order" failed: …" or "Syncing "Order" is paused: …"
+
+**Why it happens**: data synced to Kumi is updated in the background on a schedule, using the connection of the person who confirmed the sync. These situations stop it, and both the person who confirmed and the person whose connection is used get this notification (only once for the same reason):
+
+- "The Shopify connection has expired or isn't set up (the sync uses Kobayashi's connection)": that person's authorization expired or was disconnected. Syncing checks again every so often (starting at 5 minutes, growing longer, up to 6 hours), and carries on by itself once the connection is fixed, without anyone clicking anything.
+- The platform says which permission is missing or what isn't enabled (followed by "Sync resumes on its own once that is fixed"): the connection works, but the account lacks read permission. Once that's fixed, syncing also carries on by itself.
+- "Shopify isn't connected to Kumi yet": the integration for this platform was removed.
+- "The platform didn't respond 3 times in a row; it will retry automatically, or you can retry now": platform timeouts, errors or rate limits; each failure is retried automatically a minute later, it's marked as an error after 3 in a row, and after that it retries automatically after 1 hour and then 6 hours.
+- "The member whose connection the sync uses has left the workspace or no longer has access": the person who confirmed the sync left the workspace or became a Viewer.
+- "The ontology object limit for your plan (…) has been reached, so syncing is paused; data already synced can still be used": each synced record takes up one ontology object, and syncing pauses when it reaches the limit.
+
+While it's stopped, data already synced can still be used but isn't updated, and the card's note says "Sync for "Order" hit an error; using data synced before 10/25" (when paused, it says the sync "is paused" instead); for a kind of data with an error, metrics that work live go back to being fetched live.
+
+**What to do**:
+
+1. Click the notification, or open **Workspace → Ontology → Shared ontology → Overview → Manage**, click **View** on "Data synced to Kumi", and find the kind marked "Error" or "Paused".
+2. Click its main button: for an expired connection or a missing permission, click **Connect** to reauthorize or add the permission; once it's fixed, syncing carries on by itself, or click **Retry** to carry on straight away (if the sync doesn't use your connection, you can click **Use my connection** and your connection is used from then on); if the platform didn't respond, wait for it to recover or click **Retry**; if the member left, **Use my connection**; at the plan limit, **See plans**.
+3. If you'd rather not upgrade, **Stop and delete** a sync you don't use much to free up room, or say "only backfill 6 months" in a conversation and sync again.
+4. If you clicked **Pause** yourself, click **Resume** to carry on.
+
+**If it still doesn't work**: only Owners and Editors can manage syncing; Members and Viewers see "Syncing is managed by owners and editors; you can see the status.", so ask one of them. Starting, pausing, switching connections and stopping are all in the audit log, so you can see who did what. See [Sync data to Kumi](/en/ontology/sync-to-kumi/).
+
+**For agents**: the sync status is `backfilling` / `ready` / `paused` / `error`; `error.code` is `not_connected`, `setup_required`, `integration_missing`, `platform` or `member_left`; `error.next.kind` is `connect`, `retry` or `takeover`, and `plan` when paused at the limit; for `not_connected`, `setup_required` and `platform`, the job stays scheduled and retries on its own with backoff. Only Owners and Editors can deal with it; external clients have no tools for managing syncs.
 
 ## It doesn't match the Meta / Shopify console
 
@@ -74,7 +100,7 @@ Check these three things first; most problems become clear here:
 - **Which conversion counts**: "Meta purchase conversion type" in the ontology settings defaults to omni-channel purchases, while the console may be showing website purchases or Pixel purchases.
 - **Time zone**: Kumi splits dates by the time zone set in the ontology, while the ad account may use another, so the boundaries of "yesterday" differ.
 - **Platforms backfill**: Meta backfills conversions for up to 28 days, Google Ads backfills by conversion window, so the last few days' numbers will still change; spend and clicks keep rising during the day.
-- **Order scope**: Shopify order counts and sales exclude test and cancelled orders; refunded amounts aren't deducted. Order total includes shipping and tax; "Net sales" doesn't.
+- **Order scope**: Shopify order counts and sales exclude test and cancelled orders; refunded amounts aren't deducted; to subtract them use "Net sales (after refunds)", and to see how much was refunded use "Refunds". Order total includes shipping and tax; "Net sales" doesn't.
 - **Account**: the ad account (or Google Ads customer ID) set in the ontology settings isn't the one you're looking at in the console.
 - **Cache**: the same question within 2 minutes (within 1 minute when it includes today) uses the cache, and the card says "fetched N seconds ago".
 

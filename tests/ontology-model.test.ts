@@ -110,7 +110,7 @@ test("槽位上限在校验里：文本 6、数值 4、时间 2（事件时间�
 test("来源与存储：P0 来源类型只能实时；团队维护的类型不能有个人信息；映射与模板变量", () => {
   const stored = core(mut(coreDef(), (d) => (campaign(d).storage = "stored")));
   has(stored, "stored_unavailable");
-  assert.equal(stored.find((i) => i.code === "stored_unavailable")!.message, "同步与存储同意还没开放，这个类型先按实时查询");
+  assert.equal(stored.find((i) => i.code === "stored_unavailable")!.message, "来源类型保持实时查询；要存进 Kumi 时在对话里确认同步就行，不用改定义");
   has(core(mut(coreDef(), (d) => initiative(d).properties.push(prop("owner_email", "email", { pii: "contact" })))), "native_pii");
   has(core(mut(coreDef(), (d) => (initiative(d).sources = campaign(d).sources))), "native_sources");
   has(core(mut(coreDef(), (d) => (campaign(d).sources = []))), "source_required");

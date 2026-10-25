@@ -4,6 +4,7 @@ import templates from "./ontology-templates.ts";
 import context from "./ontology-context.ts";
 import signals from "./ontology-signals.ts";
 import ptengine from "./ontology-ptengine.ts";
+import sync from "./ontology-sync.ts";
 
 const dict: Record<string, string> = {
   // M2-8：营销起步模板与一键起步（单独一个文件，减少并行追加的冲突）
@@ -14,6 +15,8 @@ const dict: Record<string, string> = {
   ...context,
   // 外部信号与背景信息（单独一个文件）
   ...signals,
+  // 按需同步与存储（S，单独一个文件）
+  ...sync,
   // ── P1 E1：改进建议（依据句子、处理结果、同义词、记下要改进的地方） ──
   "记下了「{term}」，之后用来改进本体": "Noted \"{term}\" to improve the ontology later",
   "记下本体要改进的地方": "Note something the ontology should improve",
@@ -48,7 +51,7 @@ const dict: Record<string, string> = {
   "基准问题最多 {max} 道，按话题挑了 {max} 道，没保存的：{questions}": "A benchmark can have at most {max} questions, so {max} were picked across topics. Not saved: {questions}",
   "基准问题：{answerable} / {total} 道能回答（{rate}）": "Benchmark questions: {answerable} of {total} can be answered ({rate})",
   "基准问题：已接入的平台上 {answerable} / {total} 道能回答（{rate}）": "Benchmark questions on connected platforms: {answerable} of {total} can be answered ({rate})",
-  " · 另有 {n} 道同意存储后可答": " · {n} more after data storage consent",
+  " · 另有 {n} 道同步数据后可答": " · {n} more once the data is synced",
   " · 另有 {n} 道接入 {platform} 后可答": " · {n} more once {platform} is connected",
   "另有 {n} 道接入 {platform} 后可答，发布时不算进可答率": "{n} more questions can be answered once {platform} is connected; they don't count toward the answer rate when publishing",
   "另有 {n} 道接入 {platform} 后可答，不算在内": "{n} more can be answered once {platform} is connected; they aren't counted",
@@ -180,6 +183,7 @@ const dict: Record<string, string> = {
   "类型「{type}」的时间索引属性最多 {n} 个（事件的时间属性占一个）": "Object type \"{type}\" can have up to {n} indexed date properties (an event's time property uses one)",
   "团队维护的类型「{type}」不能有来源绑定": "Object type \"{type}\" is maintained in Kumi, so it can't have sources",
   "来自集成的类型「{type}」至少要有一个来源": "Object type \"{type}\" comes from integrations, so it needs at least one source",
+  "来源类型保持实时查询；要存进 Kumi 时在对话里确认同步就行，不用改定义": "Object types from a source stay live; to keep their data in Kumi, confirm a sync in the conversation, no definition change needed",
   "同步与存储同意还没开放，这个类型先按实时查询": "Sync and storage consent aren't available yet, so this object type is queried live for now",
   "团队维护的类型「{type}」有个人信息属性「{name}」：要工作空间所有者先同意保存": "Object type \"{type}\" is maintained in Kumi and has the personal information property \"{name}\": the workspace owner needs to agree to store it first",
   "来源「{id}」的「{field}」要是 JSON Pointer（以 / 开头）": "\"{field}\" in source \"{id}\" must be a JSON Pointer (starting with /)",
@@ -235,7 +239,7 @@ const dict: Record<string, string> = {
   "已有标识为「{slug}」的场景，请换一个标识": "A scenario with the ID \"{slug}\" already exists. Use a different ID",
   "标识「{slug}」已经被新建的场景用了：先给那个场景换个标识或删掉它，再恢复这个场景": "The ID \"{slug}\" is now used by a newer scenario. Change that scenario's ID or delete it, then restore this one",
   "先删除全部场景，再删除公共本体": "Delete all scenarios before deleting the shared ontology",
-  "要先把数据同步存储下来才能算，这项功能还没开放": "The data has to be synced and stored first, and that isn't available yet",
+  "要先把数据同步到 Kumi 才能算": "The data has to be synced to Kumi first",
   "引用的度量不存在": "A referenced measure doesn't exist",
   "找不到这个指标用的计算方式": "The calculation this metric uses can't be found",
   "虚线框：引用的公共类型": "Dashed box: shared type used here",
@@ -509,7 +513,7 @@ const dict: Record<string, string> = {
   "人工关联": "Linked manually",
   "接入 {slug}，给本体用：按标准读动作 {actions} 建": "Connect {slug} for the ontology: build it with the standard read actions {actions}",
   "当前生效的版本": "Version currently in effect",
-  "同意存储数据之前，来自集成的数据每次实时查询，不保存": "Until data storage is approved, data from integrations is queried live each time and not stored",
+  "来自集成的数据每次实时查询；要历史、归因或跨平台对比时，在对话里确认后同步到 Kumi": "Data from integrations is queried live each time; for history, attribution or cross-platform comparisons, confirm in the conversation to sync it to Kumi",
   "和已发布的版本相比": "Compared with the published version",
   "动作让 Kumi 能改团队维护的对象，例如新建营销活动、把广告活动关联进来；改之前检查验证规则。": "Actions let Kumi change objects maintained in Kumi, like creating a marketing initiative or linking campaigns to it. Validation rules are checked before changes.",
   "改 Kumi 里团队维护的对象，不调用外部系统": "Changes objects maintained in Kumi; doesn't call external systems",
@@ -583,7 +587,7 @@ const dict: Record<string, string> = {
   "没给日期范围，按最近 {days} 天查": "No date range was given, so the last {days} days were queried",
   "平台响应慢：{seconds} 秒内只取到一部分（{rows} 条），结果不完整": "The platform responded slowly: only part of the data ({rows} records) came back within {seconds} seconds, so the results are incomplete",
   "没有指标「{name}」": "There's no metric \"{name}\"",
-  "「{metric}」暂不可算：要先把数据同步存储下来，这项功能还没开放": "\"{metric}\" can't be calculated yet: the data has to be synced and stored first, and that isn't available yet",
+  "「{metric}」暂不可算：要先把数据同步到 Kumi 才能算": "\"{metric}\" can't be calculated yet: the data has to be synced to Kumi first",
   "指标「{name}」的乘数只能写在比例指标上，而且要是正数": "The multiplier on metric \"{name}\" only works on ratio metrics and must be a positive number",
   "「{metric}」暂不可算：引用的度量不存在": "\"{metric}\" can't be calculated yet: a measure it uses doesn't exist",
   "「{metric}」暂不可算：有来源没有映射需要的属性": "\"{metric}\" can't be calculated yet: a source doesn't map a property it needs",
@@ -1341,7 +1345,6 @@ const dict: Record<string, string> = {
   "link-verb::下了": "placed",
   "订单按客户编号自动对应到下单的客户；游客下的单没有客户。": "Orders are matched to the customer who placed them by customer ID; guest orders have no customer.",
   "订单的日期按店铺时区划分；和广告账户的时区不一样时，同一天的数字会有出入。": "Order dates follow the store's time zone. When it differs from the ad accounts' time zone, numbers for the same day won't line up exactly.",
-  "订单数和销售额只算有效订单：不含测试单和已取消的单。已退款的金额没有扣掉，要看退款单独问。": "Orders and sales only count valid orders: test and cancelled orders are excluded. Refunds aren't subtracted; ask about refunds separately.",
   "订单数": "Orders",
   "新客首单数": "First orders",
   "新客数": "New customers",
@@ -1893,7 +1896,6 @@ const dict: Record<string, string> = {
   "提议本体变更": "Propose ontology changes",
   "提议修改本体": "Propose changes to the ontology",
   "提议修改本体「{name}」（写进草稿，评审后由人发布）": "Propose changes to the ontology “{name}” (written to the draft; published by a person after review)",
-  "同步并保存平台数据还没开放，这个类型先按实时查询": "Syncing and storing platform data isn't available yet; this type is queried live for now",
   "同意保存": "Consent to store",
   "退回意见：{comment}": "Feedback: {comment}",
   "已自动加上按「{name}」拆": "Also broken down by {name} (added automatically)",
@@ -2657,7 +2659,6 @@ const dict: Record<string, string> = {
   "导入到 Kumi": "Imported to Kumi",
   "上传或新建的数据保存在 Kumi 里，团队一起维护": "Uploaded or created records are stored in Kumi and maintained by your team",
   "实时查询 + 导入": "Live queries + imported",
-  "来自集成的数据每次实时查询，不保存；上传或新建的数据保存在 Kumi 里": "Data from integrations is queried live each time and not stored; uploaded or created records are stored in Kumi",
   "把{member}归到{target}": "group {member} into {target}",
   "接着搭建本体：公共本体已经按营销起步模板起好草稿。帮我定口径、{grouping}、检查基准问题，然后告诉我能不能发布。": "Continue building the ontology: the shared ontology already has a draft from the marketing starter template. Help me settle definitions, {grouping}, check the benchmark questions, then tell me whether it can be published.",
   "接着搭建本体：公共本体已经按营销起步模板起好草稿。帮我定口径、检查基准问题，然后告诉我能不能发布。": "Continue building the ontology: the shared ontology already has a draft from the marketing starter template. Help me settle definitions, check the benchmark questions, then tell me whether it can be published.",

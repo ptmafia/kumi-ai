@@ -126,7 +126,7 @@ test("场景 75% 时只提醒，可以发布", async () => {
   const a = await createScenario(ctx, { name: "大促复盘", slug: "promo", uses: def.uses });
   const cur = await getOntology(ctx, a.id);
   await saveDraft(ctx, a.id, { definition: def, expectedDraftHash: cur.data.draftHash });
-  const put = await app.request(`/ontology/${a.id}/benchmark`, "PUT", { cases: [q("双 11 ROAS", ["platform_roas"]), q("双 11 花费", ["spend"]), q("双 11 订单", ["orders"]), q("双 11 退款", ["refunds"])] });
+  const put = await app.request(`/ontology/${a.id}/benchmark`, "PUT", { cases: [q("双 11 ROAS", ["platform_roas"]), q("双 11 花费", ["spend"]), q("双 11 订单", ["orders"]), q("双 11 拒付", ["chargebacks"])] });
   assert.equal(put.status, 200, put.text);
   const check = await publishCheck(ctx, a.id);
   assert.equal(check.ok, true, JSON.stringify(check.problems));
@@ -134,7 +134,7 @@ test("场景 75% 时只提醒，可以发布", async () => {
   assert.ok(w);
   assert.equal(w.severity, "warn");
   assert.match(w.message, /可以照样发布/);
-  assert.ok(check.warnings.some((x) => x.code === "benchmark_case" && x.params?.name === "refunds"));
+  assert.ok(check.warnings.some((x) => x.code === "benchmark_case" && x.params?.name === "chargebacks"));
   const set = await app.request(`/evals/sets/${(await getOntology(ctx, a.id)).data.settings.benchmarkSetId}`);
   assert.equal(set.body.name, "大促复盘 · 基准问题");
   await publish(ctx, a.id);

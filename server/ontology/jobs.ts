@@ -11,3 +11,5 @@ import "./rule-respond.ts";
 import "./compare.ts";
 // 改进建议的每日步骤与自动规则 when.gap 的来源（P1 E1，server/ontology/gap-jobs.ts）
 import "./gap-jobs.ts";
+// - onto_sync：按需同步的回填与增量更新（S，server/ontology/sync.ts）
+import "./sync.ts";

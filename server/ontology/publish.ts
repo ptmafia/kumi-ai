@@ -36,6 +36,7 @@ import { validateDef, type ExprCheck } from "../../shared/ontology/validate.ts";
 import { shapeIssues } from "../../shared/ontology/structure-check.ts";
 import { bumpMetricVersions, certifyMetrics, definitionHash, referencedMetrics } from "../../shared/ontology/version.ts";
 import { consentCoverage } from "./consents.ts";
+import { linkedTypes, syncNeedTypes } from "../../shared/ontology/sync-needs.ts";
 import { publishedReviews, versionReviews } from "./review-log.ts";
 import type { VersionReview } from "../../shared/ontology/review-log.ts";
 import { boundAgents, canPublishOf, coreRow, lockOntology, ontologyData, resolveOntologyId, writeOntology } from "./defs.ts";
@@ -74,8 +75,13 @@ export function onPublished(fn: PublishedHook): void {
   if (!afterPublish.includes(fn)) afterPublish.push(fn);
 }
 
-/** 要先把数据同步存储下来才能算（带归因、来自集成却要落盘的）：这项功能还没开放 */
-export const STORAGE_REASON = msg("要先把数据同步存储下来才能算，这项功能还没开放");
+/**
+ * 要先把数据同步到 Kumi 才能算（带归因、跨类型且有来源类型、来源类型标成 stored；shared/ontology/sync-needs.ts）。
+ * 用户在对话里确认同步后就能算（S 按需同步，server/ontology/sync.ts）
+ */
+export const STORAGE_REASON = msg("要先把数据同步到 Kumi 才能算");
+/** 带归因的比率，但订单上没有活动参数属性、或花费对不到广告活动（没有外键关系）：同步也算不了 */
+export const ATTRIBUTION_REASON = msg("找不到把订单归到广告活动的办法（订单上要有活动参数，花费要能对到广告活动）");
 /**
  * 分子、分母（或 derived 引用的指标）落在不同的类型上：暂时不能跨类型算（真实模型走查 10 严重 3：「按会员人数」写成「积分流水」÷「会员」，
  * 显示「需要先同意存储数据（P1 提供）」——露内部代号，用户也已经同意过个人信息）。按人数算要在同一类型上去重计数。
@@ -165,9 +171,24 @@ export function metricAvailability(def: OntologyDef, scope: NameScope): Record<s
     if (!r) return undefined;
     return (r.layer === scope.layer ? def : scope.core)?.measures.find((m) => m.name === r.name);
   };
+  // 归因要接得上（同 server/ontology/metrics.ts attributionRuntime）：分子类型上有活动参数属性，分母类型有外键关系连到广告活动
+  const allTypes = [...def.types, ...(scope.core?.types ?? [])];
+  const allLinks = [...def.links, ...(scope.core?.links ?? [])];
+  const typeNamed = (n: string) => allTypes.find((t) => t.name === n || t.name.split(".").pop() === n.split(".").pop());
+  const attributionWired = (m: MetricDef): boolean => {
+    const num = m.numerator ? measureOf(m.numerator) : undefined;
+    const den = m.denominator ? measureOf(m.denominator) : undefined;
+    const O = num ? typeNamed(num.on) : undefined;
+    const S = den ? typeNamed(den.on) : undefined;
+    if (m.type !== "ratio" || !O || !S || O.name === S.name) return false;
+    const cfg = m.attribution as { property?: string; to?: string };
+    const property = cfg.property || "utm_campaign";
+    if (!O.properties.some((p) => p.name === property && !p.retired)) return false;
+    return allLinks.some((l) => typeNamed(l.from)?.name === S.name && l.basis === "foreign_key" && !!l.foreignKey && (!cfg.to || typeNamed(l.to)?.name === typeNamed(cfg.to)?.name));
+  };
   const of = (m: MetricDef, seen: Set<string>): { live: boolean; reason?: string } => {
     if (out[m.name]) return out[m.name];
-    if (m.attribution) return { live: false, reason: STORAGE_REASON };
+    if (m.attribution) return { live: false, reason: attributionWired(m) ? STORAGE_REASON : ATTRIBUTION_REASON };
     if (m.type === "derived") {
       for (const dep of referencedMetrics(m.expr ?? "", { ...def, metrics: [...own, ...coreMetrics] })) {
         if (seen.has(dep)) continue;
@@ -176,8 +197,8 @@ export function metricAvailability(def: OntologyDef, scope: NameScope): Record<s
         const r = d.availability && !own.includes(d) ? d.availability : of(d, new Set([...seen, dep]));
         if (!r.live) return r;
       }
-      // 引用的指标落在不同的类型上 = 跨来源（例如花费 ÷ 订单数），P0 不算（计划 §0 第 1 条）
-      if (baseTypes(m, new Set([m.name])).size > 1) return { live: false, reason: CROSS_TYPE_REASON };
+      // 引用的指标落在不同的类型上 = 跨来源（例如花费 ÷ 订单数）：有来源类型时同步后能算，全是团队维护的类型是对不齐
+      if (baseTypes(m, new Set([m.name])).size > 1) return { live: false, reason: syncNeedTypes(def, scope, m.name).length ? STORAGE_REASON : CROSS_TYPE_REASON };
       return { live: true };
     }
     const names = [m.measure, m.numerator, m.denominator].filter((x): x is string => !!x);
@@ -192,7 +213,8 @@ export function metricAvailability(def: OntologyDef, scope: NameScope): Record<s
       byType.set(t.name, e);
     }
     // 分子、分母在不同类型上：只有比率、而且两个类型之间有直接的关系时算得出（按共同维度对齐，走查 11 严重 1）
-    if (byType.size > 1 && !(m.type === "ratio" && byType.size === 2 && linkedTypes(def, scope, [...byType.keys()] as [string, string]))) return { live: false, reason: CROSS_TYPE_REASON };
+    if (byType.size > 1 && !(m.type === "ratio" && byType.size === 2 && linkedTypes(def, scope, [...byType.keys()] as [string, string])))
+      return { live: false, reason: [...byType.values()].some((x) => x.t.origin === "source") ? STORAGE_REASON : CROSS_TYPE_REASON };
     for (const { t, ms } of byType.values()) {
       if (t.origin === "native") continue;
       if (t.storage === "stored") return { live: false, reason: STORAGE_REASON };
@@ -223,16 +245,6 @@ export function metricAvailability(def: OntologyDef, scope: NameScope): Record<s
   }
   for (const m of own) out[m.name] = of(m, new Set([m.name]));
   return out;
-}
-
-/** 两个类型（全名）之间有没有直接的关系（本体自己的、场景里引用的公共本体的关系都算） */
-function linkedTypes(def: OntologyDef, scope: NameScope, [a, b]: [string, string]): boolean {
-  const links = [...def.links, ...(scope.layer === "scenario" ? (scope.core?.links ?? []) : [])];
-  return links.some((l) => {
-    const from = findType(def, scope, l.from)?.name;
-    const to = findType(def, scope, l.to)?.name;
-    return (from === a && to === b) || (from === b && to === a);
-  });
 }
 
 const propsOf = (def: OntologyDef, scope: NameScope, t: ObjectTypeDef) =>

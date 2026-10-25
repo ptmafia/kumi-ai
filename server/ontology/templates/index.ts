@@ -7,7 +7,7 @@
  * 没就绪的平台不放进公共本体：它们的集成还不存在，放进去发布检查会拦住；界面在「数据接入」里写接通后能多回答哪些问题。
  */
 import { msg, translate, type Locale } from "../../../shared/i18n/index.ts";
-import { txOf } from "../packs/build.ts";
+import { metric, txOf } from "../packs/build.ts";
 import { mergeDefs } from "../../../shared/ontology/merge.ts";
 import type { StandardPlatform } from "../../../shared/ontology/standard-actions.ts";
 import { emptyDef, isMetricReuse, type MetricDef, type OntologyDef } from "../../../shared/ontology/types.ts";
@@ -58,7 +58,94 @@ export function templateCore(t: MarketingTemplate, b: TemplateBuild): OntologyDe
   const base = t.base(b, rolesOf(t, platforms));
   def = mergeDefs(def, base);
   def.description = base.description;
-  return withSiteLinks(withLandingProduct(withCampaignOwner(withInitiativeDimension(def)), b.locale), b.locale);
+  return withStoreMetrics(withSiteLinks(withLandingProduct(withCampaignOwner(withInitiativeDimension(def)), b.locale), b.locale), { locale: b.locale, timezone: b.timezone, currency: b.currency });
+}
+
+/** 有效订单（与 Shopify 数据包、DTC 模板同一个口径） */
+const VALID_ORDER = "is_test == false && cancelled_at == null";
+
+/**
+ * 订单的退款与订单 × 花费的指标（S 按需同步，设计 §2「同步什么」）：已有同名的不动（DTC 模板自己写了净销售额、自有口径 ROAS）。
+ * - 有订单（带商品小计、已退款）：净销售额、净销售额（扣退款）——同一类型，实时就能算；
+ * - 订单与每日广告花费都在：MER（扣退款）= 净销售额（扣退款）÷ 花费；ROAS（自有口径）= 按订单的活动参数归因到广告活动的净销售额 ÷ 花费。
+ *   两个都跨类型，要先把订单和每日广告花费同步到 Kumi 才能算（发布时标「要先把数据同步到 Kumi 才能算」）。
+ */
+export function withStoreMetrics(def: OntologyDef, o: { locale?: Locale; timezone?: string; currency?: string }): OntologyDef {
+  const order = def.types.find((t) => t.name === "order");
+  const props = new Set(order?.properties.map((p) => p.name) ?? []);
+  if (!order || !props.has("subtotal") || !props.has("refunded")) return def;
+  const tx = txOf(o.locale);
+  const io = { integration: "", settings: {}, locale: o.locale, timezone: o.timezone ?? "UTC", currency: o.currency ?? "USD" };
+  const hasMeasure = (n: string) => def.measures.some((m) => m.name === n);
+  const hasMetric = (n: string) => def.metrics.some((m) => !isMetricReuse(m) && (m as MetricDef).name === n);
+  const orderDims = ["date", "source_name", "utm_source", "utm_medium", "utm_campaign"].filter((d) => d === "date" || props.has(d));
+  if (!hasMeasure("net_sales")) def.measures.push({ name: "net_sales", on: "order", agg: "sum", property: "subtotal", filter: VALID_ORDER, title: tx(msg("净销售额")) });
+  if (!hasMeasure("refunds")) def.measures.push({ name: "refunds", on: "order", agg: "sum", property: "refunded", filter: VALID_ORDER, title: tx(msg("退款金额")) });
+  if (!hasMetric("refunds"))
+    def.metrics.push(metric(tx, io, { name: "refunds", title: msg("退款金额"), synonyms: ["退款", "refunds", "返金額"], description: msg("期间里下单的有效订单，到现在一共退给顾客多少钱（按下单日期算，不是退款发生的日期）。"), type: "simple", measure: "refunds", dimensions: orderDims, perspective: "ours", format: "currency" }));
+  if (!hasMetric("net_sales"))
+    def.metrics.push(
+      metric(tx, io, {
+        name: "net_sales",
+        title: msg("净销售额"),
+        synonyms: ["净销售", "商品销售额", "net sales", "純売上"],
+        description: msg("有效订单的商品金额合计（扣了折扣，不含运费和税）；不含测试单和取消单，已退款的金额没有扣掉。"),
+        type: "simple",
+        measure: "net_sales",
+        dimensions: orderDims,
+        perspective: "ours",
+        format: "currency",
+      }),
+    );
+  if (!hasMetric("net_sales_after_refunds"))
+    def.metrics.push(
+      metric(tx, io, {
+        name: "net_sales_after_refunds",
+        title: msg("净销售额（扣退款）"),
+        synonyms: ["扣退款销售额", "退款后销售额", "net sales after refunds", "返金控除後売上"],
+        description: msg("净销售额减去这些订单到现在已退款的金额（按下单日期算；退款里含退回的运费和税时会多扣一点）。"),
+        type: "derived",
+        expr: "net_sales - refunds",
+        dimensions: ["date"],
+        perspective: "ours",
+        format: "currency",
+      }),
+    );
+  const spend = def.metrics.some((m) => !isMetricReuse(m) && (m as MetricDef).name === "spend") && def.measures.some((m) => m.name === "spend" && m.on === "ad_spend_daily");
+  if (!spend) return def;
+  if (!hasMetric("mer"))
+    def.metrics.push(
+      metric(tx, io, {
+        name: "mer",
+        title: msg("MER（扣退款）"),
+        synonyms: ["MER", "营销效率", "销售额与花费比", "退款后销售额 ÷ 花费", "blended ROAS", "marketing efficiency ratio", "全体 ROAS", "MER（返金控除）"],
+        description: msg("整体营销效率：净销售额（扣退款）÷ 全部广告花费，不分订单是不是广告带来的。要先把订单和每日广告花费同步到 Kumi 才能算。"),
+        type: "derived",
+        expr: "net_sales_after_refunds / spend",
+        dimensions: ["date"],
+        perspective: "ours",
+        format: "ratio",
+      }),
+    );
+  if (!hasMetric("roas") && props.has("utm_campaign"))
+    def.metrics.push(
+      metric(tx, io, {
+        name: "roas",
+        restatementDays: 1,
+        title: msg("ROAS（自有口径）"),
+        synonyms: ["我方 ROAS", "真实 ROAS", "our ROAS", "自社 ROAS"],
+        description: msg("店铺订单按顾客最后一次访问带的活动参数（UTM）归到广告活动后，净销售额 ÷ 花费；对不上广告活动的订单不算。要先把订单和每日广告花费同步到 Kumi 才能算，现在可以先看平台口径。"),
+        type: "ratio",
+        numerator: "net_sales",
+        denominator: "spend",
+        dimensions: ["date", "platform", "campaign", ...(def.types.some((t) => t.name === "marketing_initiative") ? ["marketing_initiative"] : [])],
+        perspective: "ours",
+        ...(def.metrics.some((m) => !isMetricReuse(m) && (m as MetricDef).name === "platform_roas") ? { counterpart: "platform_roas" } : {}),
+        format: "ratio",
+        attribution: { model: "last_visit_utm" },
+      }),
+    );
+  return def;
 }
 
 /**

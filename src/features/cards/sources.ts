@@ -5,6 +5,7 @@
  */
 import type { CardSourceInfo } from "../../../shared/cards/types";
 import { metricSourceLabel } from "../../../shared/ontology/labels.ts";
+import { LOCALE_TAG } from "../../../shared/i18n/index.ts";
 import { msg, translate, type Locale } from "../../../shared/i18n/index.ts";
 import { locale } from "@/lib/i18n";
 import { certificationText, incompleteText } from "./explain";
@@ -92,11 +93,25 @@ export function sourceHint(sources: CardSourceInfo[], loc: Locale = locale()): s
 export function sourceNotes(sources: CardSourceInfo[], loc: Locale = locale()): string[] {
   const out: string[] = [];
   // 带「怎么算的」的出处（feat/trust-explain）：写明取到多少（「没取全：时限内只取到约 40%（3,300 条），数字偏小」）
-  const explained = sources.filter((s) => s.metric?.explain);
+  const explained = sources.filter((s) => s.metric?.explain || s.metric?.syncPartial);
   for (const s of explained) {
     const why = incompleteText(s.metric!, loc);
     const line = why ? `${metricTitle(s.metric!, loc)} · ${why}` : null;
     if (line && !out.includes(line)) out.push(line);
+  }
+  // 按订单归因：没对上 / 同名对上多个的订单写明（ROAS 只算了对上的那些）
+  for (const s of sources) {
+    const a = s.metric?.attribution;
+    if (!a) continue;
+    if (a.unmatched) {
+      const amount = a.unmatchedAmount !== undefined ? translate(loc, msg("（{amount}）"), { amount: `${a.currency ? `${a.currency} ` : ""}${a.unmatchedAmount.toLocaleString(LOCALE_TAG[loc])}` }) : "";
+      const line = translate(loc, msg("{n} 笔{type}{amount}没对上{target}，不算进分子"), { n: a.unmatched, type: a.type, target: a.target, amount });
+      if (!out.includes(line)) out.push(line);
+    }
+    if (a.ambiguous) {
+      const line = translate(loc, msg("{n} 笔{type}的活动参数对上了不止一个{target}（同名），没有归"), { n: a.ambiguous, type: a.type, target: a.target });
+      if (!out.includes(line)) out.push(line);
+    }
   }
   const truncated = [...new Set(sources.filter((s) => s.metric?.truncated && !s.metric.explain).map((s) => metricTitle(s.metric!, loc)))];
   if (truncated.length) out.push(translate(loc, msg("{metrics} 的数据被截断（实时查询有上限），数字偏小"), { metrics: list(truncated, loc) }));

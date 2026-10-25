@@ -83,6 +83,7 @@ export const USE_GROUPS = [
       "ontology/actions",
       "ontology/segments-owners",
       "ontology/objects-import",
+      "ontology/sync-to-kumi",
       "ontology/publish-review",
       "ontology/drift-improve",
       "ontology/context-signals",

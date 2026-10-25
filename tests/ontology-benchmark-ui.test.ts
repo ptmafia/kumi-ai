@@ -46,7 +46,7 @@ test("「可以问的问题」优先列基准问题，不够再按定义举例",
 
 test("发布确认框的一行：可答率、同意存储后可答的题数；低于 80% 标出来；没有题时不显示", () => {
   const line = benchmarkLine(status())!;
-  assert.equal(line.text, "基准问题：2 / 3 道能回答（67%） · 另有 1 道同意存储后可答");
+  assert.equal(line.text, "基准问题：2 / 3 道能回答（67%） · 另有 1 道同步数据后可答");
   assert.equal(line.low, true);
   assert.equal(benchmarkLine(status({ answerability: { rate: null, answerable: 0, total: 0, excluded: 0, awaitingPlatform: 0, byPlatform: [], cases: [] } })), null);
 });

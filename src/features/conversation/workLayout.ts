@@ -76,7 +76,7 @@ export type WorkRow = {
  * 失败的一步后来怎样了：retried 又做了一次（同一个工具、同一件事）· worked_around 换了做法（后面还有别的步骤）·
  * pending 运行还在继续、Kumi 正在处理 · final 运行结束时仍没做成（真正的失败）
  */
-export type FailureOutcome = "retried" | "worked_around" | "pending" | "final";
+export type FailureOutcome = "retried" | "worked_around" | "pending" | "final" | "needs_sync";
 
 /** 目标类的工具：它最终没做成，这次运行要交付的东西就没交付（发布应用）——即使后面还有别的步骤，也算最终没做成 */
 export const GOAL_TOOLS: ReadonlySet<string> = new Set(["publish_app"]);
@@ -184,6 +184,8 @@ export function failureOutcomes(steps: readonly Step[], running: boolean): Map<s
     // 目标类工具（发布这类要交付的东西）、提问、卡片：后面又做了一次就是重试，结果看最后那次。别的工具：后面失败的步骤不算「重试过 /
     // 换了做法」，重试或换的做法做成了（或还在做）才算；后面几次也都失败了，每一次都如实算失败
     //（真实复测 r4 q4b：换参数试了 6 次都报错、之后没有做成的步骤，卡片只写「1 个失败」）
+    // 指标要先同步到 Kumi、Kumi 接着出了同步确认卡（S 按需同步）：预期内的分支，不是失败
+    if (s.toolName === "compute_metric" && later.some((x) => x.toolName === "sync_data")) return void out.set(s.id, "needs_sync");
     const whole = RETRY_BY_TOOL.has(s.toolName);
     const after = whole ? later : later.filter((x) => x.status !== "error");
     if (after.some((x) => x.toolName === s.toolName && (whole || x.name === s.name))) out.set(s.id, "retried");

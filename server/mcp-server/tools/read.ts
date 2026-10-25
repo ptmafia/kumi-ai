@@ -247,6 +247,10 @@ export function progressText(lang: Locale, items: LiveProgressItem[]): string {
       if (it.kind === "fetch") return it.total > 1 ? T(lang, msg("正在从 {platform} 取数 · 已取 {done}/{total} 段"), { platform: it.platform, done: it.done, total: it.total }) : T(lang, msg("正在从 {platform} 取数…"), { platform: it.platform });
       if (it.kind === "wait") return T(lang, msg("{platform} 限流，等 {seconds} 秒后继续"), { platform: it.platform, seconds: it.seconds });
       if (it.kind === "split") return T(lang, msg("数据量大，拆小了再取（第 {n} 次）"), { n: it.attempt });
+      if (it.kind === "sync")
+        return it.seconds
+          ? T(lang, msg("正在同步 {platform}：已回填 {done}/{total} 天，预计还要约 {minutes} 分钟"), { platform: it.platform, done: it.done, total: it.total, minutes: Math.max(1, Math.round(it.seconds / 60)) })
+          : T(lang, msg("正在同步 {platform}：已回填 {done}/{total} 天"), { platform: it.platform, done: it.done, total: it.total });
       return it.count === 1 ? T(lang, msg("从 {platform} 读 1 件商品的库存"), { platform: it.platform }) : T(lang, msg("从 {platform} 读 {count} 件商品的库存"), { platform: it.platform, count: it.count });
     })
     .join(" · ");

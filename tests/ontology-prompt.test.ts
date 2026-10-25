@@ -39,7 +39,7 @@ test("位置：在「## 运行约束」之后、技能目录之前；两次构�
   assert.match(a, /营销活动 —包含→ 广告活动 `initiative_campaigns`/);
   assert.match(a, /ROAS（平台口径） `platform_roas`@1/);
   // 自有口径 ROAS 暂不可算，附原因与对照指标
-  assert.match(a, /ROAS `roas`@1.*暂不可算：要先把数据同步存储下来才能算，这项功能还没开放 · 可以改用「ROAS（平台口径）」`platform_roas`/);
+  assert.match(a, /ROAS `roas`@1.*暂不可算：要先把数据同步到 Kumi 才能算 · 可以改用「ROAS（平台口径）」`platform_roas`/);
   // 挂在类型上的说明不进摘要（P1 E3：取数时随结果给出），只写条数
   assert.doesNotMatch(a, /平台口径的 ROAS 是各平台自报的转化价值除以花费/);
   assert.match(a, /## AI 指令\n- AI 指令 1 条：取数时随结果给出\n/);

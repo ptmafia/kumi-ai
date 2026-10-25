@@ -252,6 +252,12 @@ export type CardSourceMetric = {
   scenarioTitle?: string;
   variantLabel?: string;
   mode: "live" | "stored";
+  /** 读的是同步到 Kumi 的来源数据（S 按需同步）：出处写「已同步 · 含 X」 */
+  synced?: true;
+  /** 同步数据还没覆盖整段（回填中，或同步窗口晚于期间起点）：只含 from 以后的数据，卡片下面写明 */
+  syncPartial?: { from: string; backfilling: boolean; /** 回填预计还要多久（秒） */ etaSeconds?: number; /** 实际算的期间（只算了都覆盖到的那段） */ to?: string };
+  /** 按订单归因：没对上广告活动的订单笔数与金额、同名对上多个的笔数（卡片下面写明） */
+  attribution?: { unmatched: number; ambiguous: number; unmatchedAmount?: number; currency?: string; type: string; target: string };
   asOf?: number;
   fetchedAt?: number;
   /** 实际取到数据的来源（显示名） */
@@ -416,8 +422,9 @@ export type PreviewView = {
    *  automation：按时间的自动化（create_automation / update_automation，data 是 shared/automations.ts 的 AutomationCardData）；
    *  external_signals：接入 / 采集外部信号（setup_external_signals / collect_external_signals，data 是 server/ontology/signals/tools.ts 的 ExternalSignalsCardData：
    *  会访问的外部来源、地区、关键词；没有面板，确认卡写成摘要）；
-   *  ui_config：修改界面（update_ui_config，data 是 shared/ui-config.ts 的 UiConfigCardData：侧栏与首页「今天」的迷你前后对比） */
-  component: PreviewComponent | "review" | "app_publish" | "ontology_changes" | "ontology_enable_action" | "ontology_rule" | "integration_save" | "benchmark_save" | "ontology_publish" | "automation" | "agent_save" | "external_signals" | "ui_config";
+   *  ui_config：修改界面（update_ui_config，data 是 shared/ui-config.ts 的 UiConfigCardData：侧栏与首页「今天」的迷你前后对比）；
+   *  ontology_sync：把数据同步到 Kumi（sync_data，data 是 shared/ontology/sync-card.ts 的 SyncCardData：同步什么、回填多久、条数与容量、之后怎么更新） */
+  component: PreviewComponent | "review" | "app_publish" | "ontology_changes" | "ontology_enable_action" | "ontology_rule" | "integration_save" | "benchmark_save" | "ontology_publish" | "automation" | "agent_save" | "external_signals" | "ui_config" | "ontology_sync";
   data: Record<string, unknown>;
   impact: { label: string; value: unknown; format?: PreviewImpactFormat; failed?: boolean }[];
   editable: string[];

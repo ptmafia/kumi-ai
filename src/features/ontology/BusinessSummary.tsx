@@ -22,6 +22,7 @@ export function BusinessSummary({
   status,
   actions,
   questionsOnly = false,
+  synced,
 }: {
   def: OntologyDef;
   core?: OntologyDef | null;
@@ -30,11 +31,13 @@ export function BusinessSummary({
   status?: ReactNode;
   actions?: ReactNode;
   questionsOnly?: boolean;
+  /** 已同步到 Kumi 的类型显示名（S 按需同步） */
+  synced?: string[];
 }) {
   // 类型多时（40+）摘要只列前几个，「显示全部」再展开：「可以这样问」保持在首屏（稳定性 I12）
   const [full, setFull] = useState(false);
   const hidden = summaryHiddenTypes(def, core);
-  const lines = ontologySummary(def, core, { full });
+  const lines = ontologySummary(def, core, { full, synced });
   const availability = new Map(def.metrics.flatMap((m) => (isMetricReuse(m) ? [] : [[m.name, m.availability] as const])));
   const questions = sampleQuestions(def, { benchmarks, core, available: (n) => availability.get(n)?.live !== false });
   const canAsk = published;

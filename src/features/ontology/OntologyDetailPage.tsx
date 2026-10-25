@@ -46,6 +46,7 @@ import { TypesTab } from "./tabs/TypesTab";
 import type { OntologyDetail, Person } from "./types";
 import { VersionsDrawer } from "./VersionsDrawer";
 import { RulesRow } from "./RulesDrawer";
+import { SyncRow } from "./SyncDrawer";
 import { useDataStatus } from "./useDataStatus";
 import { scrollMotion } from "@/lib/motion";
 
@@ -114,11 +115,16 @@ export function OntologyDetailPage({
     replaceRoute({ name: "ontologyCore" });
   }, [start]);
   const loaded = !!detail;
+  const [syncOpen, setSyncOpen] = useState(false);
+  // 已同步到 Kumi 的类型（「管理」里那一行读到后报上来）：摘要与数据状态标签不再说「不保存副本」
+  const [synced, setSynced] = useState<string[]>([]);
   useEffect(() => {
     if (!open || !loaded) return;
     if (open === "publish") {
       if (detail?.canPublish) setPending("publish");
     }
+    // 同步到 Kumi 的数据（S 按需同步；同步通知点开）：打开抽屉
+    else if (open === "sync") setSyncOpen(true);
     else setTimeout(() => document.querySelector("[data-ontology-changes-pending], [data-ontology-changes-empty]")?.scrollIntoView({ block: "start", behavior: scrollMotion() }), 300);
     replaceRoute(ontologyRef === "core" ? { name: "ontologyCore" } : { name: "ontologyScene", id: ontologyRef });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 详情第一次读到时做一次
@@ -236,7 +242,7 @@ export function OntologyDetailPage({
                 {t("本体总览")}
               </Button>
               <StatusLine
-                mode={dataModeOf(detail.data.draft, core)}
+                mode={dataModeOf(detail.data.draft, core, { synced: isCore && synced.length > 0 })}
                 v={detail.data.v}
                 dirty={status.dirty}
                 empty={status.empty}
@@ -335,6 +341,7 @@ export function OntologyDetailPage({
             <SectionBoundary source="ontology:overview" resetKey={sectionKey}>
               <OverviewTab
                 detail={detail}
+                synced={isCore ? synced : undefined}
                 core={core}
                 changes={changes}
                 onStart={() => setPending("start")}
@@ -361,6 +368,7 @@ export function OntologyDetailPage({
                     )}
                     {isCore && detail.data.v > 0 && <GroupingSection detail={detail} onChanged={load} open={grouping} onOpenChange={setGrouping} />}
                     {detail.data.v > 0 && <RulesRow ontologyRef={ref} ontologyName={detail.name} focus={rules} onFocusDone={() => replaceRoute(routeOf("overview"))} />}
+                    {isCore && detail.data.v > 0 && <SyncRow ontologyName={detail.name} open={syncOpen} onOpenDone={() => setSyncOpen(false)} onSynced={setSynced} />}
                     <ConsentsSection isOwner={isOwner} canImport={data.workspace.role !== "viewer"} ontologyId={detail.id} ontologyRef={ref} ontologyTitle={detail.name} def={detail.data.draft} propTitle={propTitle} propMarked={propMarked} core={!isCore && detail.core ? { id: detail.core.id, types: detail.data.draft.uses ?? [] } : null} onChanged={load} />
                   </>
                 }

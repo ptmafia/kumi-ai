@@ -141,3 +141,8 @@ export const ruleCommand = (ruleId: string, cmd: "copy" | "takeover" | "renew") 
 /** 「在会话里修改」：打开 Kumi（rulesOverview 的 editAgent），输入框预填「修改自动规则『…』：」（不是搭建，日常对话里就能改） */
 export const ruleEditPrompt = (title: string) => t("修改自动规则「{title}」：", { title });
 export const openRuleEditor = (title: string) => askKumi(ruleEditPrompt(title));
+
+/** 按需同步（S）：同步到 Kumi 的数据 */
+export type SyncList = { syncs: import("../../../shared/ontology/sync.ts").SyncView[]; canManage: boolean };
+export const loadSyncs = () => api<SyncList>(`/ontology/sync`);
+export const syncCommand = (type: string, cmd: "pause" | "resume" | "refresh" | "stop" | "takeover") => post<SyncList>(`/ontology/sync/${enc(type)}/${cmd}`, {});

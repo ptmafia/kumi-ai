@@ -1441,6 +1441,7 @@
         "server/ontology/drift.ts",
         "server/ontology/live.ts",
         "server/ontology/packs/index.ts",
+        "server/ontology/sync.ts",
         "server/ontology/templates/apply.ts"
       ]
     },
@@ -1951,7 +1952,8 @@
         "ja": "details.sources の各ソースの code に沿って対応してください（再接続、時間をおいて再試行、連携アクションの修正）。429 の場合は少し待ってから照会します。"
       },
       "foundIn": [
-        "server/ontology/rules.ts"
+        "server/ontology/rules.ts",
+        "server/ontology/sync.ts"
       ]
     },
     {
@@ -2111,7 +2113,8 @@
       },
       "foundIn": [
         "server/automations/service.ts",
-        "server/ontology/rules.ts"
+        "server/ontology/rules.ts",
+        "server/ontology/sync.ts"
       ]
     },
     {
@@ -2470,7 +2473,8 @@
       "foundIn": [
         "server/ontology/drift.ts",
         "server/ontology/live.ts",
-        "server/ontology/packs/index.ts"
+        "server/ontology/packs/index.ts",
+        "server/ontology/sync.ts"
       ]
     },
     {
@@ -3757,7 +3761,8 @@
         "ja": "エラーメッセージの対処法どおりにプラットフォーム側で直してから（details.next.connectUrl で連携を開けます）、もう一度聞いてください。再接続は不要です。"
       },
       "foundIn": [
-        "server/ontology/live.ts"
+        "server/ontology/live.ts",
+        "server/ontology/sync.ts"
       ]
     },
     {

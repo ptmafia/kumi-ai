@@ -46,8 +46,6 @@ const dict: Record<string, string> = {
   "不含运费和税": "Excluding shipping and tax",
   "看商品本身卖了多少钱时用；要看顾客实付总额用「订单金额」。": "Use it to see what the products themselves sold for; for what customers actually paid, use Order total.",
   "ROAS（自有口径）": "ROAS (first-party)",
-  "店铺订单按顾客最后一次访问带的活动参数（UTM）归到广告活动后，净销售额 ÷ 花费。要先同意存储数据才能算（之后提供），现在先看平台口径。":
-    "Net sales ÷ spend, after crediting store orders to campaigns by the UTM tags of the customer's last visit. It needs consent to store data first (coming later); use platform-reported for now.",
   "大促复盘": "Promotion review",
   "按营销活动复盘大促：各渠道花了多少、ROAS（平台口径）多少、目标完成得怎么样。": "Review promotions by marketing initiative: spend by channel, ROAS (platform-reported), and progress against targets.",
   "大促目标": "Promotion target",

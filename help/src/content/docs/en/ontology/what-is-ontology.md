@@ -37,7 +37,7 @@ There are also two things that don't have their own tab but belong to the ontolo
 
 Data arrives in one of two ways, and the interface always makes it clear which:
 
-- **Live**: types from platforms such as Meta, Google Ads, Shopify and Ptengine are queried live every time they're asked about, using **the asking person's own integration credentials**, with no copy stored. The object list says "Live · from Meta."
+- **Live**: types from platforms such as Meta, Google Ads, Shopify and Ptengine are queried live every time they're asked about, using **the asking person's own integration credentials**, with no copy stored by default. The object list says "Live · from Meta." Only for questions that can't be calculated or fetched in full live (refunds vs. spend, orders attributed to campaigns, a year-long trend) are the kinds of data needed synced to Kumi, after you confirm; see [Sync data to Kumi](/en/ontology/sync-to-kumi/).
 - **Maintained in Kumi**: things the platforms don't have (marketing initiatives, budget sheets, creator lists, background info) are created and edited in Kumi, or imported from uploaded spreadsheets.
 
 ## How it helps Kumi get it right

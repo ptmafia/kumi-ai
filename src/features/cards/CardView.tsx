@@ -26,7 +26,7 @@ import { NameDialog } from "@/components/NameDialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { joinList, t } from "@/lib/i18n";
 import { metricDrawerTarget, sourceHint, sourceLabel, sourceNotes, trustMark, uniqueSources, type MetricDrawerTarget } from "./sources";
-import { anyIncomplete, narrowSources, shortDate } from "./explain";
+import { anyIncomplete, narrowSources, shortDate, syncingSources } from "./explain";
 import { tidyLongDecimals } from "./format";
 import { ExplainPanel } from "./ExplainPanel";
 import { checkBasisOnce, useBasisConfirmed } from "./basisState";
@@ -350,7 +350,7 @@ function Sources({ sources, onOpen, explain }: { sources: CardSourceInfo[]; onOp
       {/* 来源文字至少占 14rem，放不下时「怎么算的」换到下一行（窄屏日文「「計算方法」を閉じる」很长，挤得来源一字一行） */}
       <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
       <p data-card-sources className={cn("m-0 min-w-0 flex-1 basis-56 text-caption break-words", incomplete ? "text-warn-fg" : "text-ink-3")}>
-        {incomplete && <span className="font-semibold">{t("没取全")} · </span>}
+        {incomplete && <span className="font-semibold">{syncingSources(sources) ? t("sync::回填中") : t("没取全")} · </span>}
         {before}
         {uniqueSources(sources).map((s, i) => {
           const label = sourceLabel(s);

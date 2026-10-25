@@ -45,6 +45,7 @@ export function OverviewTab({
   blocking = 0,
   consentPending = 0,
   manage,
+  synced,
 }: {
   detail: OntologyDetail;
   /** 场景页：公共本体的已发布定义（摘要里引用的公共类型） */
@@ -67,6 +68,8 @@ export function OverviewTab({
   consentPending?: number;
   /** 「管理」里的其余几行：检查变化、分组规则、个人信息与同意（OntologyDetailPage 传入） */
   manage?: ReactNode;
+  /** 已同步到 Kumi 的类型显示名（S 按需同步）：摘要里不再说「不保存副本」 */
+  synced?: string[];
 }) {
   const status = detailStatus(detail);
   const core = detail.data.layer === "core";
@@ -195,6 +198,7 @@ export function OverviewTab({
           core={coreDef}
           published={detail.data.v > 0}
           benchmarks={questions}
+          synced={synced}
           status={readiness}
           actions={actions}
         />

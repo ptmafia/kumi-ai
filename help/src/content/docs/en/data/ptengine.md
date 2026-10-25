@@ -148,6 +148,23 @@ The two tools count sessions differently (how sessions are split, which visits a
 Yes. Once the "Lead / conversion goal" changes, "Leads" and "Lead rate" are fetched again with the new goal, including for past dates. Answers saved to the Library keep the numbers from that time.
 </details>
 
+## Ads × site: what each site visit and lead costs
+
+With an ad platform connected too, the ontology gains four definitions you can break down by campaign, channel or date:
+
+| Definition | How it's calculated |
+|---|---|
+| **Click-to-visit rate** | Site visits recorded for this campaign by campaign parameter ÷ ad clicks |
+| **Click-to-lead rate** | Site leads recorded for this campaign by campaign parameter ÷ ad clicks (pick a lead / conversion goal first) |
+| **Cost per site visit** | Cost per click ÷ click-to-visit rate — per campaign, spend ÷ the visits attributed to it |
+| **Cost per lead (site)** | Cost per click ÷ click-to-lead rate — per campaign, spend ÷ the leads attributed to it; not the same as the platform-reported cost per conversion |
+
+Site visits and leads are matched to campaigns by the campaign parameter actually carried in the ad's landing-page link first, otherwise by campaign name (case-insensitive); anything unmatched isn't counted, and the card says how many. These need daily ad spend and the site data synced to Kumi: the first time you ask, Kumi shows a "Sync data to Kumi" confirmation card, and after you click **Start syncing** it answers from what's synced while backfilling — see [Sync data to Kumi](/en/ontology/sync-to-kumi/). The answer card's source line says where each side comes from, for example "Cost per site visit · First-party · Synced: spend, clicks from Meta; campaign visits from Ptengine".
+
+> What did each site visit cost per campaign over the last 7 days?
+
+> Which campaign had the most expensive leads last month?
+
 ## Related articles
 
 - [Connect data in a conversation: connect what's missing](/en/data/connect-in-conversation/)

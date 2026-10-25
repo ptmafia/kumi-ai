@@ -56,9 +56,36 @@ for (let back = 10; back >= 1; back--) {
 
 // ---- 脚本化模型 ------------------------------------------------------------------------------------------------
 const model = await startScriptedModel();
+const JOINT_Q = "最近 7 天各广告活动每次到站访问成本是多少？";
+const JOINT = { metric: "cost_per_site_visit", groupBy: ["campaign"], period: "last_7_days" };
+const jid = { n: 0 };
 model.setScript("p-walk", (i) => {
   if (!/Kumi/.test(i.system)) return { text: "落地页跳出率升高" };
   const u = i.lastUser;
+  // 跨平台口径（接 S 按需同步）：算不了 → 同步确认卡 → 确认后接着算 → 表格
+  if (u.includes(JOINT_Q) || /数据同步完成了/.test(u)) {
+    const last = String(i.toolResults.at(-1)?.content ?? "");
+    const lastId = i.toolResults.at(-1)?.id;
+    const lastTool = lastId ? i.messages.flatMap((m) => m.tool_calls ?? []).find((c) => c.id === lastId)?.function?.name : null;
+    if (!i.toolResults.length) return { calls: [{ id: `j${++jid.n}`, name: "compute_metric", args: JOINT }] };
+    if (lastTool === "compute_metric" && /暂不可算|要先同步/.test(last)) return { text: "这个要把每日广告花费和网站上的活动访问同步到 Kumi 才能算。", calls: [{ id: `j${++jid.n}`, name: "sync_data", args: { metric: "cost_per_site_visit", since: ymdAt(Date.now() - 14 * 86_400_000), question: JOINT_Q } }] };
+    if (lastTool === "sync_data") return /"status"/.test(last) ? { calls: [{ id: `j${++jid.n}`, name: "compute_metric", args: JOINT }] } : { text: "好，先不同步。" };
+    if (lastTool === "compute_metric")
+      return {
+        calls: [
+          {
+            id: `j${++jid.n}`,
+            name: "show_card",
+            args: {
+              type: "table",
+              title: "每次到站访问成本 · 最近 7 天 · 按广告活动",
+              data: { columns: [{ key: "name", label: "广告活动", type: "text" }, { key: "v", label: "每次到站访问成本", type: "currency", unit: "currency:CNY", priority: 1 }], rows: { $ref: `${lastId}#/rows`, map: { name: "/group/campaign/title", v: "/value" } } },
+            },
+          },
+        ],
+      };
+    return { text: "「Brand Always On」每次到站访问最贵——点了广告的人大多没到网站；先查它的落地页。" };
+  }
   const brand = /Brand Always On/.test(u);
   if (/[ぁ-んァ-ン]/.test(u)) return { text: brand ? "昨日は広告クリック 400 回に対し訪問は 52 回だけでした。LP が開けるか、URL のキャンペーンパラメータが残っているかを先に確認しましょう。" : "2 件とも広告費はいつも通りですが、LP の直帰率が上がっています。広告費が最も多い 2611_retarget から確認しましょう。" };
   if (!/[一-鿿]/.test(u)) return { text: brand ? "Yesterday 400 ad clicks turned into only 52 site visits. Check first whether the landing page loads and still carries the campaign parameter." : "Both campaigns are still spending at their usual pace while their landing pages lose visitors right away. Start with 2611_retarget: it spends the most." };
@@ -409,6 +436,54 @@ try {
     });
   }
   await setLang("zh");
+
+  // 7b. 跨平台口径：对话里问「每次到站访问成本」→ 要先同步 → 同步确认卡（S）→ 确认 → 答案表格，来源写清两边各自是什么
+  await page.setViewportSize({ width: 1440, height: 900 });
+  {
+    const sess = await api("POST", "/sessions", {});
+    await page.goto(`${base}/#/c/${sess.id}`);
+    await page.reload();
+    await page.locator("[data-composer]").waitFor({ timeout: 20000 });
+    await page.locator("[data-composer]").fill(JOINT_Q);
+    await page.keyboard.press("Enter");
+    await page.locator("[data-sync-preview]").waitFor({ timeout: 90000 }).catch(() => errors.push("问跨平台口径时没出同步确认卡"));
+    const card = (await page.locator("[data-approval]").last().innerText().catch(() => "")) ?? "";
+    notes.push(`同步确认卡：${card.replace(/\s+/g, " ").slice(0, 240)}`);
+    if (!/每次到站访问成本/.test(card)) errors.push("同步确认卡没写为了算哪个指标");
+    if (!/Ptengine/.test(card) || !/Meta/.test(card)) errors.push("同步确认卡没写两边的来源");
+    await both("joint-sync-card", async () => {
+      await page.locator("[data-approval]").last().scrollIntoViewIfNeeded();
+    });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.locator("[data-approval]").last().getByRole("button", { name: /^开始同步/ }).first().click();
+    // 回填完会在原对话里接着回答；等到表格出来
+    let ok = false;
+    for (let k = 0; k < 120 && !ok; k++) {
+      await sleep(3000);
+      await page.reload();
+      ok = (await page.locator("[data-card]", { hasText: "每次到站访问成本 · 最近 7 天" }).count()) > 0;
+    }
+    if (!ok) errors.push("同步后没出答案表格");
+    await sleep(1500);
+    const src = (await page.locator("[data-card]").last().innerText().catch(() => "")) ?? "";
+    notes.push(`答案卡：${src.replace(/\s+/g, " ").slice(0, 300)}`);
+    await both("joint-answer", async () => {
+      await page.locator("[data-card]").last().scrollIntoViewIfNeeded();
+    });
+    // 「怎么算的」/ 来源行：两边各自是什么
+    const how = page.locator("[data-card]").last().getByRole("button", { name: /怎么算的|来源/ }).first();
+    if (await how.count()) {
+      await how.click().catch(() => {});
+      await sleep(600);
+    }
+    const all = await page.locator("body").innerText();
+    const line = (all.match(/已同步：[^\n]+/) ?? [""])[0];
+    notes.push(`来源行：${line}`);
+    if (!/花费、点击来自 Meta/.test(line) || !/来自 Ptengine/.test(line)) errors.push(`来源行没写清两边：${line || "（没找到）"}`);
+    await both("joint-source", async () => {
+      await page.locator("[data-card]").last().scrollIntoViewIfNeeded();
+    });
+  }
 
   // 8. 减少动态效果：首页与名单展开
   await ctx.close();

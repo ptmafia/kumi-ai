@@ -6,9 +6,9 @@
 // - id：模型传了条目 id（之前查到的）就总给、排最前，不受期间和对象限制；
 // - 策略、进行中的目标：总是给（给建议必须符合策略；目标给出实际值、达成率和差距）。
 // 只读；每条都带来源（对话录入 / 上传的文件 / 同步的表格或页面）和录入时间，Kumi 引用时照写，没有条目就不说。
-import type { Context } from "../../store";
+import { ApiError, type Context } from "../../store";
 import { addDays, resolvePeriod, type DateRange, type Period } from "../../../shared/ontology/time.ts";
-import { dateInZone } from "../../../shared/ontology/expr.ts";
+import { dateInZone, ExprError } from "../../../shared/ontology/expr.ts";
 import { CONTEXT_ENTRIES_MAX, CONTEXT_SOURCE_PROP, contextRole, isContextType, overlaps, textLang, type ContextEntry, type ContextQuery, type ContextWhy } from "../../../shared/ontology/context.ts";
 import { maskRecord } from "../../../shared/ontology/pii.ts";
 import { fold } from "../../../shared/text/fold.ts";
@@ -393,7 +393,21 @@ export async function findContext(ctx: Context, rt: OntologyRuntime, q: ContextQ
 /** Kumi 工具参数里的期间（预设或 {from,to}）→ 日期范围 */
 export function contextPeriod(rt: OntologyRuntime, p: Period | undefined, now = Date.now()): DateRange | undefined {
   if (!p) return undefined;
-  return resolvePeriod(p, rt.settings.timezone || "UTC", now, { weekStart: rt.settings.weekStart });
+  // 写成 JSON 串（"{\"from\": …}"，DeepSeek 常这样写；compute_metric 同样认，normalizeMetricArgs）：解析后再用
+  if (typeof p === "string" && p.trim().startsWith("{")) {
+    try {
+      p = JSON.parse(p) as Period;
+    } catch {
+      /* 原样交给期间解析报错 */
+    }
+  }
+  try {
+    return resolvePeriod(p, rt.settings.timezone || "UTC", now, { weekStart: rt.settings.weekStart });
+  } catch (e) {
+    // 期间写错：转成带参数的接口错误（ExprError 原样抛出时，给模型的原因里露「{period}」「{presets}」占位符）
+    if (e instanceof ExprError) throw new ApiError(400, e.message, { params: e.params, code: "bad_period" });
+    throw e;
+  }
 }
 
 /**

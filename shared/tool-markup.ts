@@ -17,6 +17,7 @@
 //     代码块里的不动（用户要的示例）；
 //   - 思考过程（M3）：`<think>…</think>`（没收尾去到末尾；单独的 `</think>` 只去标签）；
 //   - 步骤标记（I6）：`[step:<调用号>]`——给模型引用出处的约定，界面不显示。
+//   - 下一步记号 `{{next:…}}`；单独占一行、不是已知指令的 `{{…}}`（模型造的，合并标签 `{{unsubscribe}}` 这类不算）。
 // 流式（createToolMarkupStream）：可能是标记开头的尾巴先压着，等能判断了再放出去；放出去的始终是整段去掉标记后的前缀。
 
 import { NEXT_TOKEN_SOURCE } from "./next-steps.ts";
@@ -49,6 +50,13 @@ const THINK = /<(\/?)(think|thinking)>/g;
 const STEP = /\[step:[^\]\s]{1,200}\]/g;
 /** 下一步按钮的记号（shared/next-steps.ts）：界面收成按钮，给人看的文字里不留 */
 const NEXT = new RegExp(NEXT_TOKEN_SOURCE, "gi");
+/**
+ * 单独占一行的 {{…}}（3008 2026-10-25：DeepSeek Flash 在回答末尾写了「{{on the Deleting conditionless code comments}}」）：
+ * 不是已知指令（下一步记号）就不显示。只认整行：行内的、合并标签（{{unsubscribe}}、{{ customer.name }}）、代码里的不动
+ */
+// i18n-ignore：结构（记号语法）
+const STRAY_BRACE = /(?<=^|\n)[ \t]*\{\{([^{}\n]{1,200})\}\}[ \t]*(?=\n|$)/g;
+const MERGE_TAG = /^\s*[A-Za-z_][\w.]*\s*$/;
 const JSON_PARA = /(?:^|\n[ \t]*\n)([ \t]*\{[\s\S]*?)(?=\n[ \t]*\n|$)/g;
 const MAYBE = /function_call|tool_call|invoke|parameter|">|<[｜|]|\[TOOL_CALLS\]|<function=|<arg_|think|\[step:|"name"|\{\{/;
 
@@ -179,6 +187,7 @@ function hits(text: string, tools: ReadonlySet<string>): Hit[] {
   each(THINK, (m) => ({ start: m.index, end: m[1] ? m.index + m[0].length : until(new RegExp(String.raw`<\/${m[2]}>`), m.index + m[0].length), kind: "think" }));
   each(STEP, (m) => ({ start: m.index, end: m.index + m[0].length, kind: "step" }));
   each(NEXT, (m) => ({ start: m.index, end: m.index + m[0].length, kind: "next" }));
+  each(STRAY_BRACE, (m) => (MERGE_TAG.test(m[1]) || /^\s*next\s*:/i.test(m[1]) ? null : { start: m.index, end: m.index + m[0].length, kind: "token" }));
   each(JSON_PARA, (m) => {
     const start = m.index + m[0].length - m[1].length;
     return isJsonCall(m[1], tools) ? { start, end: start + m[1].length, kind: "call" } : null;
@@ -254,6 +263,9 @@ function holdFrom(raw: string): number {
   // 下一步按钮的记号写了一半：「{」「{{nex」「{{next:看每天」
   const brace = /(\{(?:\{(?:\s*n(?:e(?:x(?:t(?:\s*:[^{}\n]{0,200})?)?)?)?)?)?)$/i.exec(raw);
   if (brace) cut = Math.min(cut, raw.length - brace[1].length);
+  // 以「{{」开头的一行还没写完：整行写完（换行）再判断是不是要去掉的 {{…}}
+  const braceLine = /(?:^|\n)([ \t]*\{\{[^{}\n]{0,200}(?:\}\}?)?[ \t]*)$/.exec(raw);
+  if (braceLine) cut = Math.min(cut, raw.length - braceLine[1].length);
   // 一段以「{」开头（可能是 JSON 伪调用）：整段写完（空行）再判断
   const para = /(?:^|\n[ \t]*\n)([ \t]*\{(?:(?!\n[ \t]*\n)[\s\S])*)$/.exec(raw);
   if (para && para[1].length <= 8000) cut = Math.min(cut, raw.length - para[1].length);

@@ -71,3 +71,44 @@ test("卡片：整行引用多包了一层数组（rows: [{ $ref, map }]）照�
   assert.ok(p.ok, p.ok ? "" : p.error);
   assert.deepEqual((prepareCardArgs(raw) as any).data.rows, { $ref: "s1#/rows", map: { d: "/date", v: "/value" } });
 });
+
+// 3008 2026-10-25（session_40b90fc4… seq 315）：DeepSeek Flash 重写回答时在末尾单独一行写了「{{on the Deleting conditionless code comments}}」，
+// 不是下一步记号，原样显示在回答末尾。单独占一行的 {{…}} 不是已知指令就不显示（整段与流式都一样）；合并标签 {{unsubscribe}}、行内、代码里的不动
+const STRAY_BODY = "结论先说：昨天（10/24）花费是 US$13,050。\n\n如果你说的 7 天是另一个区间，告诉我，我按新的区间重新算。";
+const STRAY = `${STRAY_BODY}\n\n{{on the Deleting conditionless code comments}}`;
+
+test("单独一行、不认识的 {{…}} 不显示（整段、humanText、和下一步记号混在一起）", () => {
+  assert.equal(stripToolMarkup(STRAY), STRAY_BODY);
+  assert.equal(humanText(STRAY), STRAY_BODY);
+  const mixed = `${STRAY_BODY}\n\n{{next:按 10/20 重算}}\n  {{下一步：看 ROAS}}  \n{{next:看 ROAS}}`;
+  assert.equal(stripToolMarkup(mixed), STRAY_BODY);
+  assert.deepEqual(nextLabels(mixed), ["按 10/20 重算", "看 ROAS"]);
+});
+
+test("合并标签、行内的、代码里的 {{…}} 照留", () => {
+  const mail = "邮件正文：\n\n你好 {{first_name}}，新品上架了。\n{{unsubscribe}}\n{{ customer.name }}";
+  assert.equal(stripToolMarkup(mail), mail);
+  const code = "模板这样写：\n\n```\n{{on the left side}}\n```";
+  assert.equal(stripToolMarkup(code), code);
+  assert.equal(stripToolMarkup("按 {{on the left}} 写"), "按 {{on the left}} 写");
+});
+
+test("流式：单独一行的 {{…}} 写完前先压着，不闪现；合并标签写完后照常放出去", () => {
+  for (const size of [1, 2, 3, 7, 50]) {
+    for (const text of [STRAY, STRAY.replace("\n\n{{", "\n{{")]) {
+      let out = "";
+      const s = createToolMarkupStream((d) => (out += d));
+      for (let i = 0; i < text.length; i += size) {
+        s.push(text.slice(i, i + size));
+        assert.doesNotMatch(out, /\{/, `分块 ${size}：不推出去`);
+      }
+      s.flush();
+      assert.equal(out.trim(), STRAY_BODY, `分块 ${size}`);
+    }
+    let mail = "";
+    const m = createToolMarkupStream((d) => (mail += d));
+    for (let i = 0; i < "你好\n{{unsubscribe}}\n谢谢".length; i += size) m.push("你好\n{{unsubscribe}}\n谢谢".slice(i, i + size));
+    m.flush();
+    assert.equal(mail, "你好\n{{unsubscribe}}\n谢谢", `分块 ${size}`);
+  }
+});

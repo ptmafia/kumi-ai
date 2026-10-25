@@ -157,3 +157,15 @@ test("快速通道 / 推测取数仍按快路认口径（原样说了族里恰�
   const loose = recognizeLoose("上周 ROAS 怎么样", [{ name: "core.platform_roas", terms: ["ROAS"] }]);
   assert.equal(loose?.periodText, "上周");
 });
+
+// 3008 2026-10-25（session_40b90fc4…）：find_context 的 period 写成 JSON 串（DeepSeek 常这样写，compute_metric 早已认），
+// 被当成预设名报「不认识的期间「{period}」（可以用：{presets}…」——占位符没填进去，模型只好不带期间重查
+test("find_context 的期间：JSON 串照样解析；写错时报错带参数（不露占位符）", async () => {
+  const rt = { settings: { timezone: "Asia/Shanghai" } } as never;
+  assert.deepEqual(retrieve.contextPeriod(rt, '{"from":"2026-10-17","to":"2026-10-24"}' as never), { from: "2026-10-17", to: "2026-10-24" });
+  const { ApiError } = await import("../server/store.ts");
+  assert.throws(
+    () => retrieve.contextPeriod(rt, "上周三" as never),
+    (e: unknown) => e instanceof ApiError && e.status === 400 && /上周三/.test(e.message) && !/\{period\}|\{presets\}/.test(e.message),
+  );
+});

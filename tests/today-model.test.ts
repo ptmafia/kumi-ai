@@ -125,6 +125,11 @@ test("句子：每类一句话 + 出处行 + 一两个操作；中英日都有�
   assert.equal(view(goal("met")).detail, "「10 月 ROAS」 · 还剩 14 天");
   assert.equal(view(pending).title, "「暂停春季拉新 A」在等你评审");
   assert.equal(view(anomaly(), "en").title.startsWith("Yesterday"), true, view(anomaly(), "en").title);
+  // 「看原因」发给 Kumi 的那句话带上提醒自己的数和对比期间（3008 2026-10-25：只带了 16.1%，模型自己除错了，回答「并没有高 16.1%」）
+  const why = (it: TodayItem, locale: Locale = "zh") => (view(it, locale).actions[0] as { prompt: string }).prompt;
+  assert.equal(why(anomaly()), "昨天（2026-10-16）ROAS（平台口径）是 2.10，比前 7 天（2026-10-09–2026-10-15）均值 2.56 低了 18.1%，为什么？");
+  assert.equal(why(anomaly(), "en"), "Yesterday (2026-10-16) ROAS（平台口径） was 2.10, 18.1% below the average of 2.56 for the previous 7 days (2026-10-09–2026-10-15). Why?");
+  assert.match(why(anomaly({ change: 0.161, changePct: 16.1, value: 13049.52, mean: 11243.09, format: "currency", currency: "USD" }), "ja"), /13,050.*11,243.*16\.1%/);
 });
 
 test("出处核对认得出编出来的数：句子里的数不在检测结果里就报出来", () => {

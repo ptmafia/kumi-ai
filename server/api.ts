@@ -2414,6 +2414,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           args: z.record(z.unknown()).optional(),
           // 「这次搭建里不再询问构建命令」（走查 s4b）：只在 approved 时有效，记在这次运行所在会话进行中的应用搭建上
           scope: z.enum(["build"]).optional(),
+          // 「不，改成…」（T 可信与可控）：拒绝并把 reason 当修改意见交回给 Kumi，只在拒绝时有效
+          revise: z.boolean().optional(),
         }),
         await json(req, 2 * 1024 * 1024),
       );
@@ -2429,7 +2431,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       }
       // 外部 AI 客户端提交的写操作（挂起的确认，种类 mcp）由 server/mcp-server/confirm.ts 登记的处理函数执行：先确保已加载
       await import("./mcp-server/confirm.ts");
-      const decided = await decideKumiAction(ctx, parts[1], b.approved, b.reason, b.args);
+      const decided = await decideKumiAction(ctx, parts[1], b.approved, b.reason, b.args, { revise: b.revise === true });
       return send(res, decided.message ? { ...decided, message: translate(requestLocale(req), decided.message) } : decided);
     }
     if (parts[0] === "actions" && parts[2] === "answer" && method === "POST") {

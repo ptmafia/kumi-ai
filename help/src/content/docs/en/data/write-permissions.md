@@ -63,7 +63,7 @@ The run confirmation card spells out:
 - **What it changes to**: pause / resume; or "Current daily budget" and "New daily budget" side by side.
 - **Preconditions**: only campaigns not yet paused can be paused, and only paused ones can be resumed; only campaigns using "campaign budget" have a daily budget to adjust. Anything that doesn't qualify is skipped with the reason stated.
 - **Expiry**: "Expires at {time} if not handled; nothing will run". After it expires it says "Expired; nothing was run", and you can start it again.
-- **Buttons**: **Allow**, **Edit** (after editing, the button changes to **Edit and run**), **Deny**.
+- **Buttons**: **Allow**, **Edit directly** (after editing, the button changes to **Edit and run**), **No, change it to…** (say in a sentence what to change; this card won't run and Kumi prepares a new one), **Deny**.
 
 Changes these three ad actions make to the platform **always need a person to confirm**: even with the conversation set to "Auto-run" the card still appears, these cards have no "run automatically" option, and automated rules can only prepare the change and wait for a person to confirm.
 

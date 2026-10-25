@@ -3010,5 +3010,11 @@ const dict: Record<string, string> = {
   "找不到这个 Google Ads 客户账号：核对 10 位客户编号（Google Ads 右上角账户名下面那串）": "This Google Ads client account can't be found: check the 10-digit customer ID (shown under the account name at the top right of Google Ads)",
   "Shopify 应用缺少读取权限：在开发者后台给应用勾上 read_orders、read_customers、read_products、read_inventory，发布新版本并重新安装到店铺": "The Shopify app is missing read permissions: tick read_orders, read_customers, read_products and read_inventory in the Dev Dashboard, release a new version, and reinstall the app on your store",
   "「{value}」暂时没法验证，请稍后再试": "Couldn't verify “{value}” right now — try again in a moment",
+  "没有题目": "No question",
+  "{line}（含 {n} 道答案核对过的真实问题）": "{line} (incl. {n} real questions with verified answers)",
+  "{line}（含 1 道答案核对过的真实问题）": "{line} (incl. 1 real question with a verified answer)",
+  "audit::撤回默认口径的认证": "Withdrew certification of the default definitions",
+  "只有能发布公共本体的人可以撤回认证": "Only people who can publish the shared ontology can withdraw the certification",
+  "这次认证已经不能撤回了：之后发布过新版本，或不是在这里认证的": "This certification can no longer be withdrawn: a newer version was published, or it wasn't certified here",
 };
 export default dict;

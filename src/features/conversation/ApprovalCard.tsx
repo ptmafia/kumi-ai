@@ -1,6 +1,6 @@
-import { Fragment, useState, type ReactNode } from "react";
+import { Fragment, useId, useRef, useState, type ReactNode } from "react";
 import { readableKey } from "../../../shared/human-text.ts";
-import { AlertTriangle, ChevronDown, ChevronRight, Pencil, Plus } from "lucide-react";
+import { AlertTriangle, ChevronDown, ChevronRight, MessageSquareReply, Pencil, Plus } from "lucide-react";
 import { PreviewPanel } from "../cards/PreviewPanel";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -14,6 +14,7 @@ import { cn } from "@/lib/utils";
 import { splitForwardedName } from "./labels";
 import type { PendingApproval } from "./types";
 import type { ApprovalCode, ApprovalSummary } from "./approvalSummary";
+import { nameIn, tidyName } from "./nameInText";
 import { t } from "@/lib/i18n";
 
 export function splitApprovalName(name: string): { source: string | null; name: string } {
@@ -57,6 +58,59 @@ export function approvalNoticeText(notice: NonNullable<PendingApproval["notice"]
   return notice === "team_memory"
     ? t("这是团队共享的记忆：工作空间里每个人用 Kumi 时都会用到，所以每次改动都要确认。")
     : t("这次对话读到了外部内容（连接的服务、上传的文件或代码执行的结果）。为防止里面夹带的指令悄悄改动记忆，保存前请看一眼内容。");
+}
+
+/**
+ * 「不，改成…」走哪条路（T 可信与可控，设计 §4.2）：运行还在等这张卡 → run（拒绝 + 修改意见交回这次运行）；
+ * 挂起的确认（自动规则准备的动作，有 expiresAt，没有运行在等）→ 能发消息时 message（拒绝 + 替用户说一句），不能时 null（不给这个按钮）
+ */
+export function reviseMode(a: Pick<PendingApproval, "expiresAt">, canAsk: boolean): "run" | "message" | null {
+  if (!a.expiresAt) return "run";
+  return canAsk ? "message" : null;
+}
+
+/** 「不，改成…」展开后的输入区（可静态渲染测试）：要怎么改？+ 举例占位 + 说明这张不执行；取消 / 让 Kumi 重改（没写字时禁用） */
+export function ReviseBox({ answerer, text, busy, onText, onCancel, onSubmit }: { answerer: string; text: string; busy: boolean; onText: (s: string) => void; onCancel: () => void; onSubmit: () => void }) {
+  const id = useId();
+  const ready = !!text.trim() && !busy;
+  return (
+    // 和按钮行一样贴在卡片底部（卡片比屏幕高时，写的地方和「让 Kumi 重改」始终看得到）
+    <div data-approval-revise-box data-sticky-actions className="sticky bottom-0 -mx-4 -mb-3 flex flex-col gap-1.5 rounded-b-lg border-t border-warn-border bg-warn-surface px-4 pt-2 pb-3 before:pointer-events-none before:absolute before:inset-x-0 before:-top-5 before:h-4 before:bg-gradient-to-t before:from-warn-surface before:to-transparent before:content-['']">
+      <label htmlFor={id} className="text-ui font-medium text-ink">
+        {t("要怎么改？")}
+      </label>
+      <Textarea
+        id={id}
+        rows={2}
+        maxLength={500}
+        value={text}
+        autoFocus
+        placeholder={t("说说要改哪里，比如：数字改成 3000、只针对前两个、换到下周一")}
+        onChange={(e) => onText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") {
+            e.preventDefault();
+            onCancel();
+          } else if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && ready) {
+            e.preventDefault();
+            onSubmit();
+          }
+        }}
+      />
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="min-w-0 flex-1 basis-48 text-caption text-ink-3">{tidyName(t("这张不会执行，{name}按你说的重新准备一张", { name: nameIn(answerer) }))}</span>
+        <div className="ml-auto flex items-center gap-2">
+          <Button variant="secondary" size="sm" disabled={busy} onClick={onCancel}>
+            {t("取消")}
+          </Button>
+          <Button size="sm" disabled={!ready} onClick={onSubmit} data-approval-revise-send>
+            {busy && <Spinner label={t("处理中…")} />}
+            {tidyName(t("让{name}重改", { name: nameIn(answerer) }))}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 /** 自定义按钮区（renderDecision）拿到的东西：决定、进行中的是哪个、主按钮该写什么、是否被拦下 */
@@ -104,6 +158,7 @@ export function ApprovalCard({
   onDecide,
   renderDecision,
   footer,
+  canRevise = true,
 }: {
   approval: PendingApproval;
   /** 子 Agent 转发来的审批：子 Agent 的名字；本会话 Agent 自己的调用为 null */
@@ -122,7 +177,9 @@ export function ApprovalCard({
   autoApproveNote?: string;
   /** 回答者名：理由「会一并告诉 Kumi」（UX 审查 #24） */
   answerer?: string;
-  onDecide: (d: { approved: boolean; reason: string; alwaysAllow: boolean; buildScope?: boolean; args?: Record<string, unknown> }) => Promise<void>;
+  onDecide: (d: { approved: boolean; reason: string; alwaysAllow: boolean; buildScope?: boolean; args?: Record<string, unknown>; revise?: boolean }) => Promise<void>;
+  /** 能不能「不，改成…」（挂起的确认又不能发消息时 false；见 reviseMode）。默认能 */
+  canRevise?: boolean;
   /**
    * 可选：换掉右下角的「拒绝 / 允许」按钮（在 Kumi 里确认页的高风险两步、MCP Apps 确认卡）。不传时外观与行为不变。
    * 理由、修改、过期说明仍由卡片自己画。
@@ -146,6 +203,25 @@ export function ApprovalCard({
   const buildOffer = approval.buildScope === "app" && !retry;
   const [buildAll, setBuildAll] = useState(true);
   const [busy, setBusy] = useState<null | "allow" | "deny">(null);
+  // 「不，改成…」（T 可信与可控）：打开后别的选择收起；换了按钮区的确认页（外部 AI 的写操作）不给，照旧用理由框
+  const reviseOffered = canRevise && !renderDecision && !retry;
+  const [revising, setRevising] = useState(false);
+  const [reviseText, setReviseText] = useState("");
+  const reviseButton = useRef<HTMLButtonElement | null>(null);
+  const closeRevise = () => {
+    setRevising(false);
+    requestAnimationFrame(() => reviseButton.current?.focus());
+  };
+  const sendRevise = async () => {
+    const text = reviseText.trim();
+    if (!text) return;
+    setBusy("deny");
+    try {
+      await onDecide({ approved: false, reason: text, alwaysAllow: false, revise: true });
+    } finally {
+      setBusy(null);
+    }
+  };
   const entries = isPlainObject(approval.args) ? Object.entries(approval.args) : null;
   // 修改后执行（交互卡片 §3.7.3）：预览声明了可修改的参数时，确认前可以改
   const preview = approval.preview;
@@ -290,7 +366,9 @@ export function ApprovalCard({
         </p>
       ) : canEdit ? (
         <>
-          {reasonOpen ? (
+          {revising ? (
+            <ReviseBox answerer={answerer} text={reviseText} busy={busy === "deny"} onText={setReviseText} onCancel={closeRevise} onSubmit={() => void sendRevise()} />
+          ) : reviseOffered ? null : reasonOpen ? (
             <Textarea
               rows={2}
               maxLength={500}
@@ -307,12 +385,12 @@ export function ApprovalCard({
             </Button>
           )}
           {/* 卡片窄（手机、预览分栏旁）：勾选与说明一行，按钮另起一行靠右（UX 审查 #21）；卡片宽时同一行。按卡片宽度（容器查询），不按窗口 */}
-          <div data-approval-bar data-sticky-actions className="sticky bottom-0 -mx-4 -mb-3 flex flex-col gap-2 rounded-b-lg bg-warn-surface px-4 pt-2 pb-3 @[36rem]/approval:flex-row @[36rem]/approval:flex-wrap @[36rem]/approval:items-center">
+          {!revising && <div data-approval-bar data-sticky-actions className="sticky bottom-0 -mx-4 -mb-3 flex flex-col gap-2 rounded-b-lg border-t border-warn-border bg-warn-surface px-4 pt-2 pb-3 before:pointer-events-none before:absolute before:inset-x-0 before:-top-5 before:h-4 before:bg-gradient-to-t before:from-warn-surface before:to-transparent before:content-[''] @[36rem]/approval:flex-row @[36rem]/approval:flex-wrap @[36rem]/approval:items-center">
             <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 @[36rem]/approval:flex-1">
               {canModify && (
-                <Button variant="ghost" size="sm" aria-pressed={editing} onClick={() => setEditing(!editing)}>
+                <Button variant="ghost" size="sm" aria-pressed={editing} onClick={() => setEditing(!editing)} title={t("自己直接改卡上的数，改完点「修改后执行」")}>
                   <Pencil />
-                  {editing ? t("收起修改") : t("approval::修改")}
+                  {editing ? t("收起修改") : t("approval::直接改")}
                 </Button>
               )}
               {changed && (
@@ -354,13 +432,20 @@ export function ApprovalCard({
                   {busy === "deny" && <Spinner label={t("处理中…")} />}
                   {t("拒绝")}
                 </Button>
+                {/* 让 Kumi 改（用一句话说怎么改）：自己动手改卡上的数时（修改中）不给，免得两条路一起出现 */}
+                {reviseOffered && !editing && (
+                  <Button ref={reviseButton} variant="secondary" size="sm" disabled={!!busy} onClick={() => setRevising(true)} data-approval-revise title={tidyName(t("用一句话告诉{name}要怎么改，它重新准备一张", { name: nameIn(answerer) }))}>
+                    <MessageSquareReply aria-hidden />
+                    {t("不，改成…")}
+                  </Button>
+                )}
                 <Button size="sm" disabled={!!busy || (!!summary?.blocked && !retry)} onClick={() => void decide(true)} data-approval-allow>
                   {busy === "allow" && <Spinner label={t("处理中…")} />}
                   {allowLabel}
                 </Button>
               </div>
             )}
-          </div>
+          </div>}
         </>
       ) : (
         <p className="m-0 text-caption text-ink-3">{t("查看者无法处理审批。")}</p>

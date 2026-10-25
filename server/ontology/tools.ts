@@ -25,6 +25,7 @@ import { normalizeText } from "../../shared/ontology/normalize-text.ts";
 import { inLocale, ownerSentences, say, segmentSentence } from "../../shared/ontology/readable.ts";
 import { catalogOf } from "./catalog.ts";
 import { metricTrustOf, newMetricTrace, periodApplies, resolveTrustOf, type MetricResultTrace } from "./trust.ts";
+import { certificationOf, certificationView } from "./certification.ts";
 import type { ResolveTrustDetails } from "../../shared/ontology/trust.ts";
 import { computeMetric, contextFilters, declaredDimension, dimensionHow, dimensionTitle, findMetric, isUnnamedTitle, meaningfulSample, metricCostLimited, rankOptions, rankRows, resolveDimension, type MetricResult, type MetricRow, type MetricTotal, type RankTies, type SampleRule } from "./metrics.ts";
 import { findSegment, segmentMembers } from "./segments.ts";
@@ -109,6 +110,21 @@ const reportGapParams = Type.Object({
   term: Type.String({ minLength: 1, maxLength: 200, description: "用户说的叫法（概括成一个词或短语，不要整句话），例如「双 11」「复购率」" }),
   expected: Type.Optional(Type.String({ maxLength: 400, description: "correction 时写用户期望的意思（一句话），例如「还要算上预热期」" })),
 });
+/** 纠正的 details（只给界面）：能改团队口径 = 发起人能编辑这套本体；记忆开着 = 能存成个人记忆 */
+async function correctionDetails(tc: ToolContext, rt: OntologyRuntime, ontologyId: string, term: string, expected: string) {
+  const user = asUser(tc.ctx);
+  if (!user.userId) return null;
+  const { getOntology } = await import("./defs.ts");
+  const { memoryActive } = await import("../memory/store.ts");
+  const canTeam = await getOntology(user, ontologyId, { need: "edit" }).then(() => true, () => false);
+  // 存成个人记忆要真的能改变下次的算法才给（记忆只能在现有口径里选；要新口径只能改本体）
+  const { memoryCanApply } = await import("./basis.ts");
+  const applies = memoryCanApply(rt, term.trim(), expected.trim());
+  const canMemory = applies && (await memoryActive({ workspaceId: user.workspaceId, userId: user.userId }).catch(() => ({ memory: false }))).memory;
+  // choose：这次已按现有的某种口径 / 说法算，问「下次也按这个算？」；define：要新口径，只能加进本体
+  return { kind: "correction" as const, v: 1 as const, term: term.trim(), expected: expected.trim(), ontologyId, canTeam, canMemory, mode: applies ? ("choose" as const) : ("define" as const) };
+}
+
 /** partial 时最多给几个候选让用户选（ask_user） */
 const ASK_CHOICES_MAX = 4;
 
@@ -1773,6 +1789,9 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
           const said = trust ? await heardPeriod(toolContext, params.periodQuote) : null;
           if (trust && said) trust.period.quote = said;
           if (trust && clippedFrom) trust.period.clippedFrom = clippedFrom;
+          // 认证（T 可信与可控）：谁、何时认证为团队口径——只给界面（来源行的标记、「怎么算的」的「认证」一行）
+          const cert = trust ? certificationOf(r, out!.metric.name) : null;
+          if (trust && cert) trust.certified = await certificationView(asUser(toolContext.ctx), cert);
         } catch (e) {
           console.warn("[ontology] 怎么算的说明没写出来：" + (e instanceof Error ? e.message : String(e)));
         }
@@ -1804,7 +1823,11 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
           await resolveGaps
             .record(toolContext, { ontologyId, kind: params.kind === "correction" ? "correction" : "resolve_none", term: params.term, ...(params.expected ? { detail: { expected: params.expected } } : {}) })
             .catch((e) => console.warn("[ontology] recordGap failed", e));
-        return kit.textResult({ recorded: true, note: REPORT_GAP_NOTE });
+        const result = kit.textResult({ recorded: true, note: REPORT_GAP_NOTE });
+        // 纠正即沉淀（T 可信与可控，设计 §2）：只给界面的 details——回答下面问一句「下次也按这个算？」，按发起人的权限出「存成团队口径 / 存成我的记忆」
+        if (params.kind !== "correction" || !ontologyId || !params.expected?.trim()) return result;
+        const details = await correctionDetails(toolContext, r, ontologyId, params.term, params.expected).catch(() => null);
+        return details ? ({ ...result, details } as unknown as typeof result) : result;
       },
     } as KumiTool<ToolContext, typeof reportGapParams, Record<string, never>> as never);
   }

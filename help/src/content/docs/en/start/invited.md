@@ -7,7 +7,7 @@ assets: [conversation, ontology, memory]
 capabilities: [T14, T17]
 philosophy: [answer-first, shared-understanding, your-permissions]
 roles: [editor, member, viewer]
-verified: 2026-10-25@fff2ba85
+verified: 2026-10-25@t-trust
 ---
 
 When a colleague invites you to Kumi, you only have three things to do: join with the invite link, take a look at the definitions your team has settled, and ask your first question. Take "Kumi Demo" as an example. The workspace Owner, Manager Wang, connected Meta, Google Ads and Shopify long ago. Jie, who has just joined the operations team, opens the link Manager Wang sent and sets a password, and Kumi opens a "Get started with Kumi" conversation: "Welcome to Kumi Demo, Jie. Manager Wang has already connected Meta, Google Ads and Shopify, so you can just ask." Then it lists the three definitions the team has settled and gives Jie the three questions operations colleagues ask most. Jie clicks "Which products are about to sell out?" and has the answer within a minute.
@@ -57,7 +57,7 @@ After that, just ask in your own words in the Home input box. You don't need to 
 
 > How much stock of the silver-gray running shoe is left?
 
-Every number card shows its source at the bottom: which metric and definition was used (ones the team hasn't confirmed yet are marked "Default definition") and which platforms the data came from. To see exactly how it was calculated, expand "How it's calculated" (see [Ask about your data in one sentence](/en/ask/ask-data/)).
+Every number card shows its source at the bottom: which metric and definition was used and which platforms the data came from; the metric name is marked "Certified" (a definition the team has settled on) or "Default definition" (not confirmed by the team yet). To see exactly how it was calculated, expand "How it's calculated" (see [Ask about your data in one sentence](/en/ask/ask-data/)).
 
 ## What Kumi does, what you do
 

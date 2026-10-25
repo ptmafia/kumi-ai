@@ -477,7 +477,7 @@
         ],
         "operationId": "decideAction",
         "summary": "Approve or reject a tool call",
-        "description": "Decides an action in `awaiting_approval` (the `actionId` from `approval_required` or from\n`GET /api/runs/{runId}` → `actions[]`). Only the person who started the run may decide — with\nan API Key that is the key's creator, so a key can decide the runs it started (403 otherwise).\nNeeds edit access to the session; Agent-scoped keys only within scope (404). `args` (only with\n`approved: true`) edits the paths marked `preview.editable` and is re-validated (400).\nAlready decided or expired → 409. Plan checks for write actions may return 402 (the approval\nstays pending). `resumed: false` + `message` means the decision was recorded and the run\ncontinues shortly; detached automation approvals return `executed` and `status`.\n",
+        "description": "Decides an action in `awaiting_approval` (the `actionId` from `approval_required` or from\n`GET /api/runs/{runId}` → `actions[]`). Only the person who started the run may decide — with\nan API Key that is the key's creator, so a key can decide the runs it started (403 otherwise).\nNeeds edit access to the session; Agent-scoped keys only within scope (404). `args` (only with\n`approved: true`) edits the paths marked `preview.editable` and is re-validated (400).\nAlready decided or expired → 409. Plan checks for write actions may return 402 (the approval\nstays pending). `resumed: false` + `message` means the decision was recorded and the run\ncontinues shortly; detached automation approvals return `executed` and `status`.\n`revise: true` (only with `approved: false`, `reason` required) is \"No, change it to…\": the call\nis not run and the agent receives `reason` as the change to make, then prepares a new approval.\n",
         "x-kumi-min-role": "member",
         "x-kumi-agent-scope": true,
         "parameters": [
@@ -510,6 +510,10 @@
                   "args": {
                     "type": "object",
                     "description": "Edited arguments (only paths listed in preview.editable)."
+                  },
+                  "revise": {
+                    "type": "boolean",
+                    "description": "With approved false: reject and hand reason back to the agent as the change to make (400 if reason is empty)."
                   }
                 }
               }

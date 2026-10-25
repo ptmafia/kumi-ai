@@ -138,6 +138,7 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   "ontology.auto_apply": msg("audit::自动应用本体变更"),
   "ontology.default": msg("audit::按数据包的默认口径生成本体"),
   "ontology.basis.confirm": msg("audit::确认默认口径"),
+  "ontology.basis.unconfirm": msg("audit::撤回默认口径的认证"),
   "ontology.drift_check": msg("audit::检查本体来源的变化"),
   "ontology.grouping.apply": msg("audit::按分组规则关联"),
   "ontology.changes.save": msg("audit::保存本体变更"),

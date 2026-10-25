@@ -8,7 +8,7 @@ capabilities: [A03, T09, X07]
 philosophy: [same-kumi-everywhere, one-gate, your-permissions]
 roles: [owner, editor, member]
 plans: [pro, enterprise]
-verified: 2026-10-25@fff2ba85
+verified: 2026-10-25@t-trust
 ---
 
 By the end of this article, your system can ask Kumi to do work with an API key. For example, every Monday at 9, the data team's scheduled job calls `POST /api/agents/<Kumi's ID>/runs` once with "Review last week's Meta and Google Ads performance: conclusion first, then the 3 campaigns with the lowest ROAS", streaming the text into an internal dashboard as it runs. If the run needs to pause a campaign, it stops at "waiting for you to confirm", and your system forwards it to the person responsible for approval. Compared with sending a message in Kumi, the result and the definitions are the same; only the sender is your system.
@@ -30,7 +30,7 @@ Once the key is created, you can just say in Kumi:
 
 > Our CI needs to run the "Ad analysis agent" eval set every night. Write the GitHub Actions steps for me, failing if the pass rate is below 0.8.
 
-> When a run stops at awaiting_approval, how do I deny it with a reason through the API? Give me curl.
+> When a run stops at awaiting_approval, how do I have Kumi prepare that step again my way through the API? Give me curl.
 
 Kumi writes ready-to-adapt code based on this page and the [REST reference](/en/dev/ref/rest/). Don't paste the key itself into the conversation; read it from an environment variable in the code.
 
@@ -108,7 +108,7 @@ When an agent wants to do something with consequences (pause ads, adjust budgets
     -d '{"approved": false, "reason": "Not pausing during the big sale; revisit on Monday"}'
   ```
 
-  With `approved: true` you can include `args` to change parameters before running, but only fields marked as editable in the preview. Only the person who started this run can decide; using someone else's key returns 403 "Only the person who started this run can confirm this step".
+  With `approved: true` you can include `args` to change parameters before running, but only fields marked as editable in the preview. To have Kumi prepare it again from one sentence (the same as **No, change it to…** on a confirmation card), send `"approved": false, "revise": true` with a `reason` that says what to change (required; an empty one returns 400 "Say what should change"): this step doesn't run, Kumi prepares it again following `reason`, and you get a new confirmation. `revise` only works together with `approved: false`. Only the person who started this run can decide; using someone else's key returns 403 "Only the person who started this run can confirm this step".
 
 - **Have a person confirm in Kumi**: the run's conversation can be found in Kumi's sidebar, with the confirmation card in it. The auto-approval list can't be set with an API key: the Kumi main assistant's "run automatically" can only be ticked by the person themselves on a confirmation card in a Kumi conversation, and calling `POST /api/agents/:id/auto-approve` with a key returns 403 "This action requires signing in; API keys aren't accepted". A dedicated agent's auto-approval list is changed in the agent's settings by someone with edit access while signed in; doing so isn't recommended for actions that change external platforms.
 

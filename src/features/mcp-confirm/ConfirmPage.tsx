@@ -225,6 +225,8 @@ export function ConfirmPageView({
               answerer={v.source.clientName}
               onDecide={(d) => onDecide({ approved: d.approved, reason: d.reason, ...(d.args ? { args: d.args } : {}) })}
               renderDecision={high ? (d) => <HighRiskDecision api={d} checked={checked} onCheck={onCheck} /> : undefined}
+              // 外部 AI 的写操作：改法由外部 AI 重新提交，不给「不，改成…」，照旧用理由框（T 可信与可控不改这一页）
+              canRevise={false}
             />
           </>
         ) : (

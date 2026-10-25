@@ -198,7 +198,7 @@ test("确认卡带预览：影响面、渠道组件、提示；有可修改字�
   assert.match(html, /没能取到/);
   assert.match(html, /没有找到退订链接/);
   assert.match(html, /<iframe[^>]*sandbox=""/);
-  assert.match(html, />修改</);
+  assert.match(html, />直接改</);
   assert.match(html, />允许执行</);
   assert.match(html, /sticky bottom-0/, "按钮栏在卡片底部吸住，卡片高于视口时仍可点");
   const editing = renderToStaticMarkup(h(PreviewPanel, { preview, args: approval.args, editing: true, onArgs: () => {} }));
@@ -208,7 +208,7 @@ test("确认卡带预览：影响面、渠道组件、提示；有可修改字�
   assert.match(editing, /时区 \+08:00/);
   assert.doesNotMatch(editing, /<textarea/, "html 不在 editable 里，不给输入框");
   const viewer = renderToStaticMarkup(h(ApprovalCard, { approval, source: null, label: "x", timeoutSeconds: 1800, canEdit: false, onDecide: async () => {} }));
-  assert.doesNotMatch(viewer, />修改</);
+  assert.doesNotMatch(viewer, />直接改</);
 });
 
 test("真实模型走查 #5：有动作的卡片，动作栏吸在滚动区底部（长的对比卡片滚动时按钮一直看得见），「回到最新」不盖住它", () => {

@@ -235,6 +235,14 @@ export function EvalSetPage({ setId, data }: { setId: string; data: Bootstrap })
                         </StatusPill>
                       </span>
                     )}
+                    {c.verified && (
+                      // 本体基准题：有人在「怎么算的」里确认答对过（T 可信与可控）——改口径时前后对比优先拿它检查
+                      <span data-verified-case className="mr-1.5 inline-block align-middle">
+                        <StatusPill tone="ok" icon={null}>
+                          {t("答案已核对")}
+                        </StatusPill>
+                      </span>
+                    )}
                     {c.input}
                   </p>
                   <p className="m-0 line-clamp-1 text-caption text-ink-3 [overflow-wrap:anywhere]">

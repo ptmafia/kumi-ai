@@ -591,7 +591,12 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
   // 「连接 X」之后（抽屉就地打开、不离开会话）：重读一次，那一轮下面换成集成卡片
   useEffect(() => onConversationReload(reloadDetail), [sessionId]);
   const decide = (a: PendingApproval, d: ApprovalDecision) =>
-    decideApproval({ post, dismiss: a.expiresAt ? reloadDetail : dismissApproval, refreshQuietly: quietRefresh, toastError: (m) => toast.error(m) }, a, a.expiresAt ? { ...d, alwaysAllow: false } : d);
+    decideApproval(
+      // 挂起的确认点了「不，改成…」：处理完替用户说一句，Kumi 新开一轮重新准备（T 可信与可控）
+      { post, dismiss: a.expiresAt ? reloadDetail : dismissApproval, refreshQuietly: quietRefresh, toastError: (m) => toast.error(m), ...(canEdit && !session?.archived ? { ask: (text: string) => void doSend(text) } : {}) },
+      a,
+      a.expiresAt ? { ...d, alwaysAllow: false } : d,
+    );
   /** 撤回一次自动执行（本体 P1 N6）：为反向动作准备一张确认卡；在这个会话就重新读，在别的会话就打开它 */
   const undoRule = async (ruleId: string, runId: string, objectId: string) => {
     try {
@@ -851,7 +856,10 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     mode: composerMode({ draft, running: live.running, sending, archived: !!session?.archived, canEdit, attachments: attachments.length }),
     // Kumi 会话一律「问 Kumi…」，与首页同一句（一致性审查附录 A-2；运行中也一样，补充要求照常发；选了「+ → 让 Kumi 搭」时标签已经写明要搭什么）；
     // @ 了别的 Agent 时写给它
-    placeholder: responderAgent && !live.running
+    // 有确认卡在等我：要改它走卡上的「不，改成…」（T 可信与可控），不让输入框成第四条路
+    placeholder: myApprovals > 0
+      ? t("要改确认卡上的内容，点卡上的「不，改成…」")
+      : responderAgent && !live.running
         ? t("给 {name} 发消息", { name: responderAgent.name })
         : kumiSession
           ? t("问 Kumi…")

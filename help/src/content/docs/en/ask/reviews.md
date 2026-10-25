@@ -29,7 +29,7 @@ People only handle the checkpoints and confirmations: Kumi can write drafts and 
 
 > Have Lawyer Li from legal go over this member win-back email. I need the result by end of day tomorrow, and revise it based on Lawyer Li's comments afterwards.
 
-Kumi shows a confirmation card, "Ask teammates to review this card. Reviewers are notified once you confirm," showing what the review will look like: reviewers, deadline and note. If it doesn't know who the reviewers are, it leaves that empty for you to choose. You can click **Edit** to change the reviewers, deadline and note, then run it.
+Kumi shows a confirmation card, "Ask teammates to review this card. Reviewers are notified once you confirm," showing what the review will look like: reviewers, deadline and note. If it doesn't know who the reviewers are, it leaves that empty for you to choose. You can click **Edit directly** to change the reviewers, deadline and note, then run it.
 
 ## What Kumi does, what you do
 

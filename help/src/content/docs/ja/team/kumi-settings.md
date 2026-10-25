@@ -115,6 +115,6 @@ Kumi が出す確認カードには、これが「チームのメモリ」であ
 
 - [メモリとチームへの指示](/ja/memory/memory/)
 - [確認カード](/ja/ask/confirm-cards/)
-- [モデル接続：Kumi モデルと自前の API キー](/ja/team/model-connections/)
+- [モデル接続：Kumi モデルと独自の API キー](/ja/team/model-connections/)
 - [専用エージェントとは](/ja/agents/what-are-agents/)
 - 関連する考え方：[アセットはコンテキスト](/ja/philosophy/assets-as-context/)、[影響のあることはすべて同じゲートを通す](/ja/philosophy/one-gate/)

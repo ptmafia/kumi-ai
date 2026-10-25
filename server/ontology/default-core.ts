@@ -150,9 +150,10 @@ async function resolveSettings(ctx: Context, platform: StandardPlatform, values:
             choice: {
               ...base,
               manual: {
-                reason: listError ? "unavailable" : "empty",
+                reason: !s.from ? "enter" : listError ? "unavailable" : "empty",
                 example: s.manual.example,
                 pattern: s.manual.pattern,
+                ...(s.manual.normalize ? { normalize: s.manual.normalize } : {}),
                 help: translate(locale, s.manual.help),
                 ...(listError ? { detail: listError } : {}),
                 ...extra,

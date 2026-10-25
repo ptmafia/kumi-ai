@@ -70,6 +70,7 @@ test("只接了 GA4：卡片上直接填媒体资源编号——填错的试调�
   assert.equal(c.key, "ga4_property_id");
   assert.ok(c.manual, "能直接填");
   assert.equal(c.manual.pattern, "^[0-9]{4,15}$");
+  assert.equal(c.manual.reason, "enter", "本来就只能填：不说「列表是空的」");
   const bad = (await app.request("/ontology/answer-first", "POST", { integrationId: ga4Id, picks: { ga4_property_id: "999999" } })).body;
   assert.equal(bad.state, "choose");
   assert.ok(bad.choices[0].manual.error, JSON.stringify(bad.choices[0]));
@@ -126,4 +127,20 @@ test("Shopify 内置模板：登记 Client ID 与 Client Secret、换到令牌�
   assert.equal(o.status, 200, o.text);
   assert.equal(o.body.connected, true);
   assert.equal(o.body.autoPublished, true, JSON.stringify(o.body));
+});
+
+test("卡片上填编号：GA4 只能填时标题写「接好了，再填一下」、不解释列表为什么空；Google Ads 编号带「-」界面先认（与服务端同一套规范）", async () => {
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const { createElement: h } = await import("react");
+  const { ChoicePicker } = await import("../src/features/home/AnswerFirst.tsx");
+  const { manualValueOk } = await import("../src/features/home/answerFirstModel.ts");
+  const ga4 = { key: "ga4_property_id", platform: "ga4", label: "GA4", title: "GA4 媒体资源编号", options: [], manual: { reason: "enter", example: "123456789", pattern: "^[0-9]{4,15}$", help: "在 GA4「管理 → 媒体资源设置」里" } } as never;
+  const html = renderToStaticMarkup(h(ChoicePicker, { choices: [ga4], busy: null, onPick: () => {} }));
+  assert.match(html, /GA4 接好了，再填一下 GA4 媒体资源编号/);
+  assert.doesNotMatch(html, /列表是空的|系统用户令牌/);
+  const g = { key: "google_customer_id", platform: "google_ads", label: "Google Ads", title: "Google Ads 客户账号", options: [], manual: { reason: "empty", example: "1234567890", pattern: "^[0-9]{10}$", help: "", normalize: "digits" } } as never;
+  assert.equal(manualValueOk(g, "123-456-7890"), true);
+  assert.equal(manualValueOk(g, "123-456-789"), false);
+  const gh = renderToStaticMarkup(h(ChoicePicker, { choices: [g], busy: null, onPick: () => {} }));
+  assert.doesNotMatch(gh, /令牌/, "Google Ads 用的是授权，不说「令牌」");
 });

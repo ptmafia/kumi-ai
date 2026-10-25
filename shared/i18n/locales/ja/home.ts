@@ -123,5 +123,8 @@ const dict: Record<string, string> = {
   "还不能问数的平台": "まだ質問できないプラットフォーム",
   "{platform} 还不能问数：": "{platform} はまだ質問できません：",
   "试试 · 按你的数据和最近在做的事": "試してみる · データと最近の作業から",
+  "{platform} 接好了，再填一下 {setting}": "{platform} に接続できました。続けて{setting}を入力してください",
+  "连接是好的，但 {platform} 返回的列表是空的。": "接続は正常ですが、{platform} から返ってきた一覧が空でした。",
+  "{platform} 列不出 {setting}，请直接填编号": "{platform} から{setting}を一覧できませんでした。番号を直接入力してください",
 };
 export default dict;

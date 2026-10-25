@@ -257,20 +257,27 @@ function ManualEntry({
       data-answer-first-manual={c.key}
     >
       <h2 id={`${id}-title`} className="m-0 text-ui font-medium text-ink">
-        {m.reason === "empty"
-          ? t("这个 {platform} 令牌列不出 {setting}，请直接填编号", {
-              platform: c.label,
-              setting: c.title,
-            })
-          : t("没能列出 {setting}，请直接填编号", { setting: c.title })}
+        {m.reason === "enter"
+          ? t("{platform} 接好了，再填一下 {setting}", { platform: c.label, setting: c.title })
+          : m.reason === "empty"
+            ? c.platform === "meta"
+              ? t("这个 {platform} 令牌列不出 {setting}，请直接填编号", {
+                  platform: c.label,
+                  setting: c.title,
+                })
+              : t("{platform} 列不出 {setting}，请直接填编号", { platform: c.label, setting: c.title })
+            : t("没能列出 {setting}，请直接填编号", { setting: c.title })}
       </h2>
-      <p className="m-0 text-caption text-ink-2">
-        {m.reason === "empty"
-          ? t(
-              "连接是好的，但广告账户列表是空的（常见于系统用户令牌还没分配广告账户）。",
-            )
-          : t("列出账户时出错：{detail}", { detail: m.detail ?? "" })}
-      </p>
+      {/* 本来就只能填的（GA4 媒体资源编号）：不解释「列表为什么是空的」，下面的说明写了去哪找 */}
+      {m.reason !== "enter" && (
+        <p className="m-0 text-caption text-ink-2">
+          {m.reason === "empty"
+            ? c.platform === "meta"
+              ? t("连接是好的，但广告账户列表是空的（常见于系统用户令牌还没分配广告账户）。")
+              : t("连接是好的，但 {platform} 返回的列表是空的。", { platform: c.label })
+            : t("列出账户时出错：{detail}", { detail: m.detail ?? "" })}
+        </p>
+      )}
       <form
         className="flex flex-wrap items-start gap-2"
         onSubmit={(e) => {

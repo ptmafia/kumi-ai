@@ -10,7 +10,8 @@ export type AnswerFirstOption = { value: string; label: string; also?: Record<st
 
 /**
  * 要人定的一项设置：options 有多个时点一个；列不出候选时（manual）直接填，填好后服务端先只读试调用验证再用。
- * manual.reason：empty = 列表是空的（令牌没分配账户），unavailable = 列表取不到（error 是原因）；manual.error：上次填的没通过（格式 / 试调用）
+ * manual.reason：empty = 列表是空的（令牌没分配账户），unavailable = 列表取不到（error 是原因），enter = 这一项本来就没有可选的列表、只能填（GA4 媒体资源编号）；
+ * manual.normalize：填的值怎么规范（meta_act 补 act_、digits 去掉「-」与空格），界面按它先查格式；manual.error：上次填的没通过（格式 / 试调用）
  */
 export type AnswerFirstChoice = {
   key: string;
@@ -18,7 +19,7 @@ export type AnswerFirstChoice = {
   label: string;
   title: string;
   options: AnswerFirstOption[];
-  manual?: { reason: "empty" | "unavailable"; example: string; pattern: string; help: string; detail?: string; error?: string; /** 平台原文（错误信息、错误码，不截断）：界面收进可展开的「技术细节」 */ errorDetail?: string; value?: string };
+  manual?: { reason: "empty" | "unavailable" | "enter"; example: string; pattern: string; help: string; normalize?: "meta_act" | "digits"; detail?: string; error?: string; /** 平台原文（错误信息、错误码，不截断）：界面收进可展开的「技术细节」 */ errorDetail?: string; value?: string };
 };
 /** 生成不了的原因（不悄悄吞掉）：哪个平台、卡在哪里、下一步（去连接 / 去集成页 / 去填设置） */
 export type AnswerFirstBlock = { platform: StandardPlatform; label: string; message: string; next?: { kind: "connect" | "integration" | "settings"; integrationId?: string; setting?: string } };

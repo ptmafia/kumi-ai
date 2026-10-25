@@ -271,7 +271,7 @@ export function PulseRow({ pulse, busy, onAsk }: { pulse: TodayPulse[]; busy: bo
     <div data-today-pulse className="flex flex-col gap-1.5">
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 px-1 text-caption text-ink-3">
         <span>{t("today::昨天 {day}", { day: md })}</span>
-        <button type="button" aria-expanded={why} aria-controls="today-pulse-why" onClick={() => setWhy((v) => !v)} className="rounded-xs text-accent-ink outline-none hover:underline focus-visible:shadow-focus">
+        <button type="button" aria-expanded={why} aria-controls="today-pulse-why" onClick={() => setWhy((v) => !v)} className="relative hit-area rounded-xs text-accent-ink outline-none hover:underline focus-visible:shadow-focus">
           {why ? t("today::收起说明") : t("today::为什么是这几个")}
         </button>
       </div>
@@ -361,7 +361,7 @@ export function TodayRow({ item, busy, onAct, onDismiss, onMute }: { item: Today
                 {v.detail}
               </span>
               {/* 为什么提醒这一条（h 流 2.2）：展开一句说明，键盘可达 */}
-              <button type="button" data-today-why aria-expanded={why} aria-controls={`${id}-why`} onClick={() => setWhy((x) => !x)} className="rounded-xs text-accent-ink outline-none hover:underline focus-visible:shadow-focus">
+              <button type="button" data-today-why aria-expanded={why} aria-controls={`${id}-why`} onClick={() => setWhy((x) => !x)} className="relative hit-area rounded-xs text-accent-ink outline-none hover:underline focus-visible:shadow-focus">
                 {why ? t("today::收起说明") : t("today::为什么提醒")}
               </button>
             </p>

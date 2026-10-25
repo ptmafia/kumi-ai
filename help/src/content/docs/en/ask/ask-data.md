@@ -7,7 +7,7 @@ assets: [conversation, ontology, connection]
 capabilities: [C01]
 philosophy: [answer-first, traceable-numbers]
 roles: [owner, editor, member]
-verified: 2026-10-25@fff2ba85
+verified: 2026-10-25@t-trust
 ---
 
 Asking about your data means asking for a business number in an ordinary sentence. Kumi pulls live data with the definitions your team has settled, calculates it on the server, and gives it to you as a metric card or table, stating where the number came from, how it was calculated and which choices it made for you. For example, Zhou, who runs paid media, asks on Home "What was Meta's ROAS last week?" A few seconds later there's a metric card: ROAS 2.31, with a source line underneath, "ROAS (platform-reported) · Live · Meta only," and below that three follow-up buttons: "Break down by campaign," "Daily trend" and "Compare with the week before last."
@@ -78,7 +78,9 @@ A complete exchange looks roughly like this:
 | "Used:" above the answer (under the byline) | Whether this used the shared ontology or a scenario ontology, queried data, and which memories it used | Click to see the specifics |
 | "Ask next" | Up to 3 next steps, such as "Break down by campaign" or "Compare with target" | Click one to send it as your next message |
 
-The source line is written in a fixed order: the metric name; the definition (if the metric name already includes it, as in "ROAS (platform-reported)," it isn't repeated); "Default definition" (only while the shared ontology is still the default one nobody has confirmed); "Segment: High-potential campaigns" (only when just one segment was counted); and finally where the data came from: "Live · Meta only" or "Live · includes Meta, Google Ads" for live data, and "Maintained in Kumi" for data the team maintains. For example: "ROAS (platform-reported) · Default definition · Segment: High-potential campaigns · Live · Meta only."
+The source line is written in a fixed order: the metric name; the definition (if the metric name already includes it, as in "ROAS (platform-reported)," it isn't repeated); "Segment: High-potential campaigns" (only when just one segment was counted); and finally where the data came from: "Live · Meta only" or "Live · includes Meta, Google Ads" for live data, and "Maintained in Kumi" for data the team maintains. For example: "ROAS (platform-reported) · Segment: High-potential campaigns · Live · Meta only."
+
+In front of the metric name is a small pill telling you whether this is a definition the team has agreed on: **✓ Certified** (green; the hover reads "Certified as the team definition by Wang Xiaoming on 10/20"), or **◌ Default definition** (a warm dashed outline; the hover reads "Uses the data pack's standard formula; the team hasn't confirmed it yet"). Someone who can publish the shared ontology can click **Certify as team definition** right in "How it's calculated"; see ["How it's calculated" and "Choices I made for you"](/en/ask/how-calculated/).
 
 Cards don't show the definition's version number. Version numbers appear in three places: step names on the work card (for example "Calculated ROAS (platform-reported v1)"), the technical details at the very bottom of "How it's calculated," and the metric's drawer in the ontology. When a definition's calculation changes (formula, filters, attribution, time zone, currency and so on), the version number goes up by 1 when published; changing only the name, description or format doesn't.
 
@@ -94,7 +96,7 @@ When you ask about a platform that isn't connected, Kumi doesn't just reply "Ple
 
 1. Click **Connect Meta** (or just say "Connect Meta"), and Kumi walks you through authorizing and choosing an ad account in this conversation.
 2. Once connected, Kumi goes back to your original question and answers it.
-3. If the shared ontology is still empty, or still the default ontology nobody has confirmed, and you have permission to publish ontologies, Kumi adds this platform's objects and metrics to the shared ontology from its platform package, using default definitions. The answer's source will include "Default definition," and you can change and review them as usual afterwards.
+3. If the shared ontology is still empty, or still the default ontology nobody has confirmed, and you have permission to publish ontologies, Kumi adds this platform's objects and metrics to the shared ontology from its platform package, using default definitions. In the answer's source line, the metric name is marked "Default definition," and you can certify, change and review them as usual afterwards.
 
 If you'd rather not connect the platform, you can **Upload a spreadsheet**, and Kumi answers from the spreadsheet. For details, see [Connect data in conversation](/en/data/connect-in-conversation/).
 

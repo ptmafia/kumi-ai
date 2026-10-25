@@ -72,7 +72,7 @@ When something is unclear, Kumi asks you, for example "Should it check each camp
    - **Matching now**: "The 3 that already match won't get a catch-up alert: …".
    - **Data source**: "Queries Meta Ads live · about 4 calls per check", or "Reads data stored in Kumi; no ad platform calls".
    - If an agent is asked to analyze, how many times per day at most, and "billed at the agent's model rates under your name".
-3. **Edit if needed.** Click **Edit** to change the threshold, the **Daily check time**, **Who to alert** ("Each item's owner" or "Only me"), and whether to also ask an agent to analyze. The card notes "The trial run and current matches use "the condition before your edits"; once confirmed, the rule runs with "the edited condition"". After editing, the button changes to **Edit and run**.
+3. **Edit if needed.** Click **Edit directly** to change the threshold, the **Daily check time**, **Who to alert** ("Each item's owner" or "Only me"), and whether to also ask an agent to analyze. The card notes "The trial run and current matches use "the condition before your edits"; once confirmed, the rule runs with "the edited condition"". After editing, the button changes to **Edit and run**.
 4. **Click "Start".** The rule runs from the next check.
 5. **Receive alerts.** When it fires, "Your alerts" appears in the bell, and alerts from the last 24 hours also appear in **Today** on Home.
 

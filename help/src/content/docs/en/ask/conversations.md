@@ -7,7 +7,7 @@ assets: [conversation]
 capabilities: [C01, C02, C12, C13, C14, C18, C19, C20, C21]
 philosophy: [everything-is-an-asset, assets-as-context]
 roles: [owner, editor, member, viewer]
-verified: 2026-10-25@fff2ba85
+verified: 2026-10-25@t-trust
 ---
 
 A conversation is where you and Kumi get a job done together: you say a sentence, Kumi pulls data, calculates and shows cards, stops to ask you when it needs your decision, and finally gives a conclusion. For example, Zhou, who runs paid media in the "Kumi Demo" workspace, asks "What was Meta's ROAS last week, and which campaigns dragged it down?" This conversation keeps: Zhou's question, every step of Kumi fetching from Meta, a ROAS metric card, a table broken down by campaign, notes on the definition and dates, and a second-round conclusion after Zhou's follow-up. When the conversation ends, all of it is still there, and you can open it next week and keep asking.
@@ -36,7 +36,7 @@ A conversation has only one answerer, which can't be changed once the conversati
 | Understanding the question | Identifies the metric, time and definition, and decides whether to ask first | Say what you want the way you normally talk |
 | Fetching and calculating | Pulls live data with the team ontology's definitions, calculated on the server, no mental math | Nothing; pick one when there are several definitions |
 | Showing | Shows cards, checks the source of every number, and states which choices it made for you | Look at the cards; click "How it's calculated" when needed |
-| Changing things | Prepares what will change and a preview, and shows a confirmation card. When the conversation is set to "Auto-run," most write actions run directly and are recorded in the audit log, but always-confirmed actions such as changing ad platforms, creating rules and automations, and publishing the ontology still show a card | Allow, Edit and run, or Deny with a reason |
+| Changing things | Prepares what will change and a preview, and shows a confirmation card. When the conversation is set to "Auto-run," most write actions run directly and are recorded in the audit log, but always-confirmed actions such as changing ad platforms, creating rules and automations, and publishing the ontology still show a card | Allow, Edit and run, have Kumi redo it with "No, change it to…," or Deny |
 | Keeping things | Names the conversation automatically; organizes the conversation summary into memory | Save answers worth reusing to the Library, and share them with colleagues |
 
 ## Start a conversation with one sentence

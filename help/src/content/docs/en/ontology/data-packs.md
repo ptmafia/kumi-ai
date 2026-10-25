@@ -7,7 +7,7 @@ assets: [ontology, connection]
 capabilities: [O04]
 philosophy: [answer-first, shared-understanding]
 roles: [owner, editor]
-verified: 2026-10-25@fff2ba85
+verified: 2026-10-25@t-trust
 ---
 
 A platform package is a definition Kumi provides in advance for a common marketing platform, describing "how to read this platform": which objects it has (ad account, campaign, daily ad spend), what each field means, how metrics are calculated by the platform's standard usage (spend, click-through rate, ROAS (platform-reported)), and the pitfalls when fetching data (Meta backfills conversions for up to 28 days; Shopify can only read the last 60 days of orders by default). For example, when the running-shoe team connects Meta on day one, without defining anything, Kumi generates and publishes a shared ontology from the Meta platform package, and Home immediately shows "Meta connected — ask away" and yesterday's spend.
@@ -39,7 +39,7 @@ A few notes:
 2. **Kumi generates the default ontology**: if the shared ontology is still empty (or is still the unconfirmed default ontology) and the person who triggered it can publish the shared ontology, Kumi merges the packages of every connected platform into one shared ontology and publishes it directly, with this version labeled "Default definition" in the version history. The time zone comes from the creator, and the currency from what the platform returns.
 3. **What can be chosen automatically is chosen automatically**: when there's only one candidate Meta ad account or Ptengine site, it's used directly; when there are several, the candidates are listed on the integration card on Home or in the conversation, and you click one before it generates. If no candidates can be listed, you can enter the ID by hand; Kumi checks the format first, then makes one read-only test call to verify, and if it fails, writes the reason under the input box.
 4. **Home gives you your first number**: "Meta connected — ask away" + the first number card (yesterday's spend, compared with the day before) + 2–3 follow-up questions + two definitions to settle, with "Once confirmed, the whole team uses them."
-5. **Cards are marked "Default definition"**: until someone confirms, every card's source line says "Default definition."
+5. **Cards are marked "Default definition"**: until someone confirms, the metric name in every card's source line has a "Default definition" pill in front of it, and the hover reads "Uses the data pack's standard formula; the team hasn't confirmed it yet."
 
 When it can't generate, the reason isn't swallowed: Home and the integration card say "Meta isn't ready for questions yet: …" with a button, for example when the integration is still a draft, a needed action is missing, or a setting that can't be chosen from the platform is still needed.
 
@@ -50,8 +50,8 @@ When it can't generate, the reason isn't swallowed: Home and the integration car
 Default definitions are set up "by the platform's standard usage": ROAS is platform-reported, dates are split by the creator's time zone, and Meta purchase conversions count all-channel purchases. They're usable, but they aren't the team's decision yet.
 
 - **Who confirms**: someone who can publish the shared ontology (the workspace Owner, or the shared ontology's Owner).
-- **Where to confirm**: click **Confirm** on the definitions note on Home. Publishing a version of the shared ontology as usual later also counts as confirming.
-- **What confirming changes**: it only changes the definitions' status from "default" to "confirmed," without changing any definition. After that, card sources no longer say "Default definition."
+- **Where to confirm**: click **Confirm** on the definitions note on Home, or expand "How it's calculated" on any card marked "Default definition" and click **Certify as team definition** in the "Certification" line (all default definitions in the shared ontology are certified together). Publishing a version of the shared ontology as usual later also counts as confirming.
+- **What confirming changes**: it only changes the definitions' status from "default" to "confirmed," without changing any definition. Whoever confirms, and when, becomes these definitions' certification: cards calculated both before and after show "Certified," with who certified it and the date.
 - **To change a definition**: don't confirm right away; click **Have Kumi refine the ontology** (or the entry with the same name under a number card), and say in the conversation how you want it changed, for example "Count Meta purchase conversions as website purchases." The change goes through a confirmation card, review and publishing as usual.
 
 ## What Kumi does for you, what you do

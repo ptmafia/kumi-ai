@@ -42,7 +42,8 @@ export type GrantsLoad = { status: "loading" } | { status: "error"; message: str
 export const grantScopesText = (scopes: string[]) => joinList(MCP_SCOPES.filter((s) => scopes.includes(s) && isMcpScope(s)).map(scopeShort));
 
 /** 客户端的种类（每种的连接步骤不同） */
-export const CONNECT_CLIENTS = ["claude-code", "codex", "claude", "chatgpt", "cursor", "vscode"] as const;
+/** 网页端（营销人最常用、从目录来的也是它们）在前，终端命令在后（设计复核 I11） */
+export const CONNECT_CLIENTS = ["claude", "chatgpt", "cursor", "vscode", "claude-code", "codex"] as const;
 export type ConnectClient = (typeof CONNECT_CLIENTS)[number];
 const CLIENT_NAME: Record<ConnectClient, string> = { "claude-code": "Claude Code", codex: "Codex CLI", claude: "Claude", chatgpt: "ChatGPT", cursor: "Cursor", vscode: "VS Code" };
 
@@ -59,7 +60,7 @@ export function connectSteps(client: ConnectClient, url: string): Step[] {
     case "claude":
       return [{ text: t("在 Claude（网页或桌面版）的设置里打开「连接器」，点「添加自定义连接器」。") }, { text: t("名称填 Kumi，地址填上面的 MCP 地址，保存后点「连接」。") }, { text: allow }];
     case "chatgpt":
-      return [{ text: t("在 ChatGPT 的设置里找到添加自定义连接器（MCP）的入口。") }, { text: t("名称填 Kumi，地址填上面的 MCP 地址，认证方式选 OAuth，保存。") }, { text: allow }];
+      return [{ text: t("在 ChatGPT 的设置里打开「应用与连接器」，到最下面的「高级设置」打开开发者模式。") }, { text: t("回到「应用与连接器」点「创建」：名称填 Kumi，MCP 地址填上面的地址，认证方式选 OAuth，保存。") }, { text: allow }];
     case "cursor":
       return [{ text: t("在 Cursor 的 MCP 设置里添加服务器，或者把下面这段加进 ~/.cursor/mcp.json："), code: JSON.stringify({ mcpServers: { kumi: { url } } }, null, 2) }, { text: t("Cursor 提示需要登录时点登录。") }, { text: allow }];
     case "vscode":
@@ -160,7 +161,7 @@ export function HowToConnect({ url, client, onClient }: { url: string; client: C
             {s.text}
             {s.code && (
               <div className="mt-1.5 flex min-w-0 items-start gap-1 rounded-md border border-divider bg-surface-2 py-1.5 pr-1 pl-2.5">
-                <pre className="m-0 min-w-0 flex-1 overflow-x-auto py-0.5 font-mono text-caption whitespace-pre text-ink">{s.code}</pre>
+                <pre className="m-0 min-w-0 flex-1 py-0.5 font-mono text-caption break-all whitespace-pre-wrap text-ink">{s.code}</pre>
                 <CopyButton text={s.code} label={t("复制")} labelClassName="sr-only" className="shrink-0" />
               </div>
             )}
@@ -238,7 +239,7 @@ export function ConnectedAppsView({
               <SwitchRow title={t("允许外部 AI 客户端连接")} description={t("关闭后，这个工作空间里所有成员的外部连接立即失效；重新打开后恢复，不用重新授权。")}>
                 <Switch checked={ready.settings.enabled} disabled={saving !== null} onCheckedChange={(v) => onToggle("enabled", v)} aria-label={t("允许外部 AI 客户端连接")} />
               </SwitchRow>
-              <SwitchRow title={t("在外部客户端里直接确认")} description={t("已验证的客户端里，中低风险的操作可以在对话里的确认卡上直接允许；高风险的始终要到 Kumi 里确认。关闭后都要到 Kumi 里确认。")}>
+              <SwitchRow title={t("在外部客户端里直接确认")} description={t("在支持确认卡的客户端里（例如 ChatGPT），中低风险的操作可以在对话里直接允许；其他客户端会弹出确认表单或给出 Kumi 的确认链接。高风险的始终要到 Kumi 里确认。关闭后都要到 Kumi 里确认。")}>
                 <Switch checked={ready.settings.inlineConfirm} disabled={saving !== null || !ready.settings.enabled} onCheckedChange={(v) => onToggle("inlineConfirm", v)} aria-label={t("在外部客户端里直接确认")} />
               </SwitchRow>
             </div>
@@ -267,7 +268,7 @@ export function disconnectConfirm(g: GrantView, mine: boolean): { title: string;
 export function ConnectedAppsPage({ data }: { data: Bootstrap }) {
   const owner = isOwner(data.workspace.role);
   const [load, setLoad] = useState<GrantsLoad>({ status: "loading" });
-  const [client, setClient] = useState<ConnectClient>("claude-code");
+  const [client, setClient] = useState<ConnectClient>("claude");
   const [saving, setSaving] = useState<null | keyof McpSettings>(null);
   const [disconnecting, setDisconnecting] = useState<GrantView | null>(null);
   const [shown, setShown] = useState<GrantView | null>(null);

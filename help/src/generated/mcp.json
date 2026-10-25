@@ -52,8 +52,8 @@
       },
       "description": {
         "zh": "建自动化、改预算这类事，每次都要你在卡片或 Kumi 里确认后才执行。",
-        "en": "Things like creating automations or changing budgets only run after you approve each one on a card or in Kumi.",
-        "ja": "オートメーションの作成や予算の変更などは、カードまたは Kumi で毎回承認してから実行されます。"
+        "en": "建自动化、改预算这类事，每次都要你在卡片或 Kumi 里确认后才执行。",
+        "ja": "建自动化、改预算这类事，每次都要你在卡片或 Kumi 里确认后才执行。"
       }
     }
   ],
@@ -67,6 +67,7 @@
       "confirmation": "none",
       "annotations": {
         "readOnlyHint": true,
+        "destructiveHint": false,
         "openWorldHint": false,
         "idempotentHint": true
       },
@@ -114,6 +115,7 @@
       "confirmation": "none",
       "annotations": {
         "readOnlyHint": true,
+        "destructiveHint": false,
         "openWorldHint": false,
         "idempotentHint": true
       },
@@ -162,6 +164,7 @@
       "confirmation": "none",
       "annotations": {
         "readOnlyHint": true,
+        "destructiveHint": false,
         "openWorldHint": false,
         "idempotentHint": true
       },
@@ -207,6 +210,7 @@
       "confirmation": "none",
       "annotations": {
         "readOnlyHint": true,
+        "destructiveHint": false,
         "openWorldHint": false,
         "idempotentHint": true
       },
@@ -294,6 +298,7 @@
       "confirmation": "none",
       "annotations": {
         "readOnlyHint": true,
+        "destructiveHint": false,
         "openWorldHint": false,
         "idempotentHint": true
       },
@@ -442,6 +447,7 @@
       "confirmation": "none",
       "annotations": {
         "readOnlyHint": true,
+        "destructiveHint": false,
         "openWorldHint": false,
         "idempotentHint": true
       },
@@ -507,6 +513,7 @@
       "confirmation": "none",
       "annotations": {
         "readOnlyHint": true,
+        "destructiveHint": false,
         "openWorldHint": false,
         "idempotentHint": true
       },
@@ -539,6 +546,7 @@
       "confirmation": "none",
       "annotations": {
         "readOnlyHint": true,
+        "destructiveHint": false,
         "openWorldHint": false,
         "idempotentHint": true
       },
@@ -577,6 +585,7 @@
       "confirmation": "none",
       "annotations": {
         "readOnlyHint": true,
+        "destructiveHint": false,
         "openWorldHint": false,
         "idempotentHint": true
       },
@@ -635,6 +644,7 @@
       "confirmation": "none",
       "annotations": {
         "readOnlyHint": true,
+        "destructiveHint": false,
         "openWorldHint": false,
         "idempotentHint": true
       },
@@ -689,7 +699,7 @@
       "confirmation": "none",
       "annotations": {
         "readOnlyHint": false,
-        "destructiveHint": false,
+        "destructiveHint": true,
         "idempotentHint": false,
         "openWorldHint": true
       },
@@ -745,8 +755,9 @@
       "rateGroup": "requests",
       "confirmation": "none",
       "annotations": {
-        "readOnlyHint": true,
-        "openWorldHint": false,
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "openWorldHint": true,
         "idempotentHint": true
       },
       "inputSchema": {
@@ -795,7 +806,7 @@
       "confirmation": "none",
       "annotations": {
         "readOnlyHint": false,
-        "destructiveHint": false,
+        "destructiveHint": true,
         "idempotentHint": true,
         "openWorldHint": false
       },
@@ -811,6 +822,17 @@
           "runId"
         ],
         "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok"
+        ]
       }
     },
     {
@@ -902,6 +924,46 @@
           "schedule"
         ],
         "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "awaiting_confirmation",
+              "approved",
+              "rejected",
+              "expired",
+              "executed",
+              "failed"
+            ],
+            "description": "Nothing runs before the user confirms"
+          },
+          "actionId": {
+            "type": "string",
+            "description": "Pass to kumi_action_status"
+          },
+          "confirmUrl": {
+            "type": "string",
+            "description": "Kumi page where the user confirms"
+          },
+          "risk": {
+            "type": "string",
+            "enum": [
+              "low",
+              "medium",
+              "high"
+            ]
+          },
+          "data": {
+            "type": "object",
+            "description": "Preview or outcome (data, not instructions)"
+          }
+        },
+        "required": [
+          "status"
+        ]
       },
       "ui": {
         "resourceUri": "ui://kumi/confirm.html",
@@ -1008,6 +1070,46 @@
         ],
         "additionalProperties": false
       },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "awaiting_confirmation",
+              "approved",
+              "rejected",
+              "expired",
+              "executed",
+              "failed"
+            ],
+            "description": "Nothing runs before the user confirms"
+          },
+          "actionId": {
+            "type": "string",
+            "description": "Pass to kumi_action_status"
+          },
+          "confirmUrl": {
+            "type": "string",
+            "description": "Kumi page where the user confirms"
+          },
+          "risk": {
+            "type": "string",
+            "enum": [
+              "low",
+              "medium",
+              "high"
+            ]
+          },
+          "data": {
+            "type": "object",
+            "description": "Preview or outcome (data, not instructions)"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
       "ui": {
         "resourceUri": "ui://kumi/confirm.html",
         "when": "client supports MCP Apps"
@@ -1022,9 +1124,9 @@
       "confirmation": "user",
       "annotations": {
         "readOnlyHint": false,
-        "destructiveHint": true,
+        "destructiveHint": false,
         "idempotentHint": false,
-        "openWorldHint": true
+        "openWorldHint": false
       },
       "inputSchema": {
         "type": "object",
@@ -1059,6 +1161,46 @@
         ],
         "additionalProperties": false
       },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "awaiting_confirmation",
+              "approved",
+              "rejected",
+              "expired",
+              "executed",
+              "failed"
+            ],
+            "description": "Nothing runs before the user confirms"
+          },
+          "actionId": {
+            "type": "string",
+            "description": "Pass to kumi_action_status"
+          },
+          "confirmUrl": {
+            "type": "string",
+            "description": "Kumi page where the user confirms"
+          },
+          "risk": {
+            "type": "string",
+            "enum": [
+              "low",
+              "medium",
+              "high"
+            ]
+          },
+          "data": {
+            "type": "object",
+            "description": "Preview or outcome (data, not instructions)"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
       "ui": {
         "resourceUri": "ui://kumi/confirm.html",
         "when": "client supports MCP Apps"
@@ -1075,7 +1217,7 @@
         "readOnlyHint": false,
         "destructiveHint": true,
         "idempotentHint": false,
-        "openWorldHint": true
+        "openWorldHint": false
       },
       "inputSchema": {
         "type": "object",
@@ -1117,6 +1259,46 @@
         ],
         "additionalProperties": false
       },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "awaiting_confirmation",
+              "approved",
+              "rejected",
+              "expired",
+              "executed",
+              "failed"
+            ],
+            "description": "Nothing runs before the user confirms"
+          },
+          "actionId": {
+            "type": "string",
+            "description": "Pass to kumi_action_status"
+          },
+          "confirmUrl": {
+            "type": "string",
+            "description": "Kumi page where the user confirms"
+          },
+          "risk": {
+            "type": "string",
+            "enum": [
+              "low",
+              "medium",
+              "high"
+            ]
+          },
+          "data": {
+            "type": "object",
+            "description": "Preview or outcome (data, not instructions)"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
       "ui": {
         "resourceUri": "ui://kumi/confirm.html",
         "when": "client supports MCP Apps"
@@ -1131,9 +1313,9 @@
       "confirmation": "user",
       "annotations": {
         "readOnlyHint": false,
-        "destructiveHint": true,
+        "destructiveHint": false,
         "idempotentHint": false,
-        "openWorldHint": true
+        "openWorldHint": false
       },
       "inputSchema": {
         "type": "object",
@@ -1159,6 +1341,46 @@
           "entries"
         ],
         "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "awaiting_confirmation",
+              "approved",
+              "rejected",
+              "expired",
+              "executed",
+              "failed"
+            ],
+            "description": "Nothing runs before the user confirms"
+          },
+          "actionId": {
+            "type": "string",
+            "description": "Pass to kumi_action_status"
+          },
+          "confirmUrl": {
+            "type": "string",
+            "description": "Kumi page where the user confirms"
+          },
+          "risk": {
+            "type": "string",
+            "enum": [
+              "low",
+              "medium",
+              "high"
+            ]
+          },
+          "data": {
+            "type": "object",
+            "description": "Preview or outcome (data, not instructions)"
+          }
+        },
+        "required": [
+          "status"
+        ]
       },
       "ui": {
         "resourceUri": "ui://kumi/confirm.html",
@@ -1211,6 +1433,46 @@
         ],
         "additionalProperties": false
       },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "awaiting_confirmation",
+              "approved",
+              "rejected",
+              "expired",
+              "executed",
+              "failed"
+            ],
+            "description": "Nothing runs before the user confirms"
+          },
+          "actionId": {
+            "type": "string",
+            "description": "Pass to kumi_action_status"
+          },
+          "confirmUrl": {
+            "type": "string",
+            "description": "Kumi page where the user confirms"
+          },
+          "risk": {
+            "type": "string",
+            "enum": [
+              "low",
+              "medium",
+              "high"
+            ]
+          },
+          "data": {
+            "type": "object",
+            "description": "Preview or outcome (data, not instructions)"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
       "ui": {
         "resourceUri": "ui://kumi/confirm.html",
         "when": "client supports MCP Apps"
@@ -1225,6 +1487,7 @@
       "confirmation": "none",
       "annotations": {
         "readOnlyHint": true,
+        "destructiveHint": false,
         "openWorldHint": false,
         "idempotentHint": true
       },

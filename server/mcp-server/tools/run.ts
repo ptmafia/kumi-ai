@@ -15,7 +15,7 @@ import { followRunEvents } from "../../engine/run-follow.ts";
 import { runFamily } from "../../engine/approval.ts";
 import { confirmUrl, fence, kumiLink, result, type ToolResult } from "../format.ts";
 import { giveRun, LIMITS, takeRun } from "../rate.ts";
-import { consumeConfirmToken, decideAs, decisionForm, newMcpSession, mintConfirmToken, CONFIRM_META_KEY, CONFIRM_RESOURCE, type Risk } from "../confirm.ts";
+import { consumeConfirmToken, decideAs, decisionForm, newMcpSession, mintConfirmToken, CONFIRM_META_KEY, CONFIRM_RESOURCE, WRITE_OUTPUT_SCHEMA, type Risk } from "../confirm.ts";
 import { hashArgs, mintState } from "../state.ts";
 import { progressText } from "./read.ts";
 import type { InputRequiredOut, McpState, McpTool, ToolCall } from "../types.ts";
@@ -192,7 +192,7 @@ async function pendingResult(c: ToolCall, view: RunView, p: Pending): Promise<To
     return result(c.lang, [T(c.lang, msg("Kumi 要做一件需要你确认的事：{step}。请在下方的卡片里确认，也可以在 Kumi 里确认（{link}）。"), { step: summary, link })], { ...view, status: "needs_confirmation", pending, data: { preview: { title: summary, risk } } }, { untrusted: ["/data"], meta: { ui: { resourceUri: CONFIRM_RESOURCE }, [CONFIRM_META_KEY]: { actionId: p.row.id, confirmToken: token } } });
   }
   if (risk !== "high" && c.client.elicitation.form)
-    return { resultType: "input_required", inputRequests: { confirm: { method: "elicitation/create", params: { mode: "form", message: T(c.lang, msg("Kumi：{summary}（确认后才执行）"), { summary }), requestedSchema: decisionForm(c.lang) } } }, requestState: state("form") };
+    return { resultType: "input_required", inputRequests: { confirm: { method: "elicitation/create", params: { mode: "form", message: T(c.lang, msg("Kumi 要确认一个改动：{summary}。选「允许执行」后立即执行；24 小时内不处理会作废。"), { summary }), requestedSchema: decisionForm(c.lang) } } }, requestState: state("form") };
   if (c.client.elicitation.url)
     return { resultType: "input_required", inputRequests: { confirm: { method: "elicitation/create", params: { mode: "url", message: T(c.lang, msg("Kumi：这一步要在 Kumi 里由你本人确认：{summary}"), { summary }), url: link } } }, requestState: state("url") };
   return result(c.lang, [T(c.lang, msg("Kumi 要做一件需要用户确认的事：{step}。请用户在 Kumi 里确认（{link}），确认后用 kumi_run_status 接着等。不要说已经做了。"), { step: summary, link })], { ...view, status: "needs_confirmation", pending, confirmUrl: link });
@@ -234,7 +234,8 @@ const askKumi: McpTool = {
     additionalProperties: false,
   },
   outputSchema: { type: "object", properties: { status: { type: "string" }, runId: { type: "string" }, sessionId: { type: "string" } }, required: ["status"], additionalProperties: true },
-  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+  // 新开会话是新增；但运行里经你确认后可能改平台（预算、开停）——按「确认后会发生什么」标破坏性（设计 2026-10-25-m §3）
+  annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
   scope: "kumi:run",
   async run(c) {
     if (c.state?.k === "run") return resumeRun(c, c.state);
@@ -270,7 +271,8 @@ const runStatus: McpTool = {
   description: "Keep waiting for a task started with ask_kumi and get its result (same result shape as ask_kumi). Use the runId it returned.",
   inputSchema: { type: "object", properties: { runId: { type: "string", maxLength: 80 }, waitSeconds: { type: "integer", minimum: 1, maximum: MAX_WAIT } }, required: ["runId"], additionalProperties: false },
   outputSchema: askKumi.outputSchema,
-  annotations: { readOnlyHint: true, openWorldHint: false, idempotentHint: true },
+  // 带着表单回答重发时，会把你的决定（允许 / 拒绝 / 回答）交给 Kumi 执行：不算只读
+  annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true, idempotentHint: true },
   scope: "kumi:run",
   async run(c) {
     if (c.state?.k === "run") return resumeRun(c, c.state);
@@ -284,7 +286,9 @@ const cancelRun: McpTool = {
   title: "Stop a Kumi task",
   description: "Stop a task started with ask_kumi.",
   inputSchema: { type: "object", properties: { runId: { type: "string", maxLength: 80 } }, required: ["runId"], additionalProperties: false },
-  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  outputSchema: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] },
+  // 停了不能接着跑：按 ChatGPT 的口径「取消」算破坏性
+  annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
   scope: "kumi:run",
   async run(c) {
     const { cancelKumiRun } = await import("../../engine/wiring.ts");
@@ -303,7 +307,12 @@ const confirmView: McpTool = {
   title: "Confirmation card data",
   description: "Used by Kumi's confirmation card UI only.",
   inputSchema: { type: "object", properties: { actionId: { type: "string", maxLength: 80 } }, required: ["actionId"], additionalProperties: false },
-  annotations: { readOnlyHint: true, openWorldHint: false, idempotentHint: true },
+  outputSchema: {
+    type: "object",
+    properties: { actionId: { type: "string" }, status: { type: "string" }, name: { type: "string" }, risk: { type: "string" }, args: {}, preview: {}, expiresAt: { type: ["number", "null"] }, outcome: {}, confirmUrl: { type: "string" }, inline: { type: "boolean" } },
+    required: ["actionId", "status"],
+  },
+  annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false, idempotentHint: true },
   scope: "kumi:read",
   appOnly: true,
   _meta: { ui: { visibility: ["app"] } },
@@ -351,6 +360,7 @@ const confirmDecide: McpTool = {
     required: ["actionId", "confirmToken", "approved"],
     additionalProperties: false,
   },
+  outputSchema: WRITE_OUTPUT_SCHEMA,
   annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
   scope: "kumi:read",
   appOnly: true,

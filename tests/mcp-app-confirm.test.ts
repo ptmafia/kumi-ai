@@ -147,3 +147,17 @@ test("单文件产物：不引用任何外部地址、内联了脚本与样式",
   assert.deepEqual(refs, []);
   assert.doesNotMatch(html, /@import url\(|<link[^>]+stylesheet/);
 });
+
+test("设计复核 I9：卡片上的理由写「会一并告诉 <宿主>」（不是 Kumi）；决定后告诉模型的话带上理由", async () => {
+  const { hostDisplayName, modelContextText } = await import("../src/mcp-app/confirm/model.ts");
+  assert.equal(hostDisplayName("chatgpt"), "ChatGPT");
+  assert.equal(hostDisplayName("openai-mcp"), "ChatGPT");
+  assert.equal(hostDisplayName("claude-ai"), "Claude");
+  assert.equal(hostDisplayName(""), "对话里的 AI");
+  const html = renderToStaticMarkup(h(McpConfirmCard, { state: { kind: "ready", info: { summary: "", title: "" }, view: view() }, hasToken: true, answerer: "ChatGPT", onDecide: async () => {}, onOpenKumi: () => {} } as any));
+  assert.match(html, /附上理由（会一并告诉 ChatGPT）/);
+  assert.doesNotMatch(html, /会一并告诉 Kumi/);
+  const text = modelContextText(view() as any, "rejected", null, "预算先别动，等周五");
+  assert.match(text, /拒绝了「建自动化」/);
+  assert.match(text, /理由：预算先别动，等周五/);
+});

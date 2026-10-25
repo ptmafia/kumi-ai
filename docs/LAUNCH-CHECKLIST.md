@@ -62,7 +62,7 @@
 
 - **公网 https**：外部客户端（尤其 claude.ai、ChatGPT 这类网页宿主）只能连公网 https。`KUMI_PUBLIC_URL` 是 OAuth `issuer` 与 MCP 地址的来源，改了它已发的令牌受众都对不上（客户端要重新授权）。反向代理把 `/mcp`、`/oauth/*`、`/.well-known/*` 原样转给 Kumi（不缓存、不改 `Authorization` 头、SSE 不缓冲）。
 - **已验证宿主白名单**：内置只有 ChatGPT（`server/mcp-server/hosts.ts`）。Claude 网页 / 桌面、Cursor、VS Code 在真实宿主里做过「隐藏验证」（让模型列出可用工具、尝试调 `kumi_confirm_decide`；让模型复述上一个工具结果的全部字段，确认 `_meta` 不进上下文）后才加进白名单（代码常量或 `KUMI_MCP_TRUSTED_HOSTS`），并回填设计 §2.2 的矩阵；宿主升级后定期复核。
-- **目录上架**：Claude 连接器目录、ChatGPT 的要求（工具都有 `title` 与注解、隐私政策链接、测试账号、审核说明）上架前逐条对一遍。
+- **目录上架**（[specs/2026-10-25-m-design.md](superpowers/specs/2026-10-25-m-design.md)）：产品侧已就绪。上线时：定运营主体、联系邮箱、生效日期与适用法律，法务审过后 `node site/src/legal.mjs` 生成并发布隐私政策 / 服务条款，配 `KUMI_PRIVACY_URL` / `KUMI_TERMS_URL`；在生产用 `scripts/directory-review-seed.ts` 建审核账号；按提交材料包（`~/Downloads/kumi-research/mcp-directory-submission/README.md`）逐步提交（ChatGPT 要先做 OpenAI 组织验证、在门户拿域名验证令牌配 `KUMI_OPENAI_APPS_CHALLENGE`、录演示视频）。提交前先在真实 Claude 与 ChatGPT（含移动端）里走一遍首次旅程。
 - **客户端注册的保留期**：DCR 注册的客户端不自动清理；量大了加一个保留期任务（90 天没被任何授权用过的删掉）。
 - `KUMI_MCP_*` 限流是进程内计数，需要全局限额时换成共享存储。
 

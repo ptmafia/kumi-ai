@@ -26,7 +26,8 @@ export function authorizationServerMetadata(base: string) {
     code_challenge_methods_supported: ["S256"],
     token_endpoint_auth_methods_supported: ["none"],
     revocation_endpoint_auth_methods_supported: ["none"],
-    scopes_supported: [...SCOPES],
+    // offline_access：Claude 看到它才在授权请求里追加（Kumi 总是发刷新令牌）；受保护资源元数据不带
+    scopes_supported: [...SCOPES, "offline_access"],
     client_id_metadata_document_supported: true,
     authorization_response_iss_parameter_supported: true,
     service_documentation: `${base}/#/settings/connected-apps`,
@@ -36,9 +37,12 @@ export function authorizationServerMetadata(base: string) {
 /** 受保护资源元数据的地址（401 的 WWW-Authenticate 里给它） */
 export const resourceMetadataUrl = (base: string) => `${base}/.well-known/oauth-protected-resource/mcp`;
 
-/** 401 / 403 的 WWW-Authenticate 头 */
+/**
+ * 401 / 403 的 WWW-Authenticate 头。401 默认要全部 scope：Claude 等客户端按它申请权限，只要只读的话同意页上写操作默认不勾、
+ * 写工具不出现在工具列表里，用户第一次提交写操作就走不通（设计 2026-10-25-m G2）。同意页仍按角色收紧、用户可以去掉；写操作每次另要人确认。
+ */
 export function bearerChallenge(base: string, o: { scope?: string; error?: "invalid_token" | "insufficient_scope"; description?: string } = {}): string {
-  const parts = [`resource_metadata="${resourceMetadataUrl(base)}"`, `scope="${o.scope ?? "kumi:read"}"`];
+  const parts = [`resource_metadata="${resourceMetadataUrl(base)}"`, `scope="${o.scope ?? SCOPES.join(" ")}"`];
   if (o.error) parts.unshift(`error="${o.error}"`);
   if (o.description) parts.push(`error_description="${o.description.replace(/["\\]/g, "")}"`);
   return `Bearer ${parts.join(", ")}`;

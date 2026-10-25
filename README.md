@@ -129,10 +129,11 @@ codex mcp add kumi --url https://kumi.example.com/mcp
 codex mcp login kumi
 ```
 
-地址是 `<Kumi 的地址>/mcp`（本地开发 `http://127.0.0.1:3008/mcp`），「工作空间设置 → 已连接的外部应用」里有可复制的地址和各客户端的步骤。第一次连接打开 Kumi 的同意页：选工作空间，勾权限——查数和看背景（只读，必选）、让 Kumi 助手替你做事、提交写操作；只能授出自己本来就有的权限。
+地址是 `<Kumi 的地址>/mcp`（本地开发 `http://127.0.0.1:3008/mcp`），「工作空间设置 → 已连接的外部应用」里有可复制的地址和各客户端的步骤。第一次连接打开 Kumi 的同意页：选工作空间，核对权限——查数和看背景（只读，必选）、让 Kumi 助手替你做事、提交写操作，默认都勾上，可以去掉；只能授出自己本来就有的权限，勾着写操作也不会自动改任何东西。
 
 - **工具**：`kumi_resolve_entity` → `kumi_compute_metric`（服务端按 Kumi 口径算）→ `kumi_find_context`；`kumi_create_automation` / `kumi_create_rule`、`kumi_record_context`、`kumi_list_actions` → `kumi_run_action`；复杂的事整件交给 `ask_kumi`（长任务用 `kumi_run_status` 接着等）。Kumi 的使用技能以 Skills 扩展、资源（`skill://kumi-basics/SKILL.md` 等）、prompts（`/kumi:weekly_review` 等）和 `kumi_guide` 提供；工作空间里自建的技能不对外。
 - **确认**：写操作一律先生成确认请求，AI 自己批不了。经过验证的宿主（目前是 ChatGPT）直接在卡片上点「允许」；Claude Code 这类终端客户端弹表单；改预算、暂停广告这类高风险操作只能在 Kumi 的 `…/confirm/<编号>` 页面上勾「我已核对」再允许。
+- **上架 Claude / ChatGPT 目录**：服务端已按两个目录的要求就绪（注解、输出结构、权限声明、ChatGPT 的客户端身份与域名验证、隐私政策与条款入口）；审核账号用 `scripts/directory-review-seed.ts` 建（演示投放数据，不连外部平台），隐私政策与条款草稿在 `site/privacy*.html`、`site/terms*.html`。提交由人确认后在两边的开发者门户里做，见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)「Kumi 作为 MCP 服务端」。
 - 「工作空间设置 → 已连接的外部应用」里随时看、断开自己的连接；所有者能看全员的连接、关掉外部客户端接入。部署要求（`KUMI_PUBLIC_URL` 必须是 https）见 [docs/DEPLOY.md](docs/DEPLOY.md)，接口见 [docs/API.md](docs/API.md)「MCP 服务与 OAuth」。
 
 ## 3. 运行时与可靠性
@@ -160,6 +161,8 @@ codex mcp login kumi
 | `ALLOW_PRIVATE_INTEGRATIONS` / `PRIVATE_INTEGRATION_HOSTS` | `false` / — | 允许连内网的确切主机（本地模型、本地 MCP），如 `localhost,127.0.0.1` |
 | `KUMI_PUBLIC_URL` | — | 公网地址（OAuth 回调、邀请链接、应用回调、MCP 服务）；生产必填 |
 | `KUMI_HELP_URL` | — | 帮助站地址；配了后 Kumi 回答自身用法时用 `read_help` 查帮助站原文并附链接，MCP 说明也带上它的 llms.txt |
+| `KUMI_PRIVACY_URL` / `KUMI_TERMS_URL` | — | 隐私政策 / 服务条款（https）：外部 AI 客户端授权页页脚的入口；上架 Claude / ChatGPT 目录必填 |
+| `KUMI_OPENAI_APPS_CHALLENGE` | — | ChatGPT 目录的域名验证令牌，出现在 `/.well-known/openai-apps-challenge` |
 | `KUMI_PUBLIC_TUNNEL` | — | 用真实 Cloudflare 账号调试本机 Kumi 时设 `cloudflared` 自动开临时隧道（本地云不需要） |
 | `INSTANCE_ID` | `DATA_DIR/.instance-id` | 多实例时每个进程唯一且稳定 |
 | `MAX_CONCURRENT_RUNS` / `MAX_RUNS_PER_WORKSPACE` / `MAX_QUEUED_PER_WORKSPACE` | 12 / 6 / 20 | 每实例并发、每工作空间并发、满额时排队上限 |

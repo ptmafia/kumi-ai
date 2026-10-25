@@ -26,7 +26,7 @@ const search: McpTool = {
   description: "Search the team's Kumi workspace: business ontologies, metrics and object types, plus pages, files, messages, tables and Kumi conversations you can see. Returns ids for fetch.",
   inputSchema: { type: "object", properties: { query: { type: "string", minLength: 1, maxLength: 200 } }, required: ["query"], additionalProperties: false },
   outputSchema: { type: "object", properties: { results: { type: "array", items: { type: "object", properties: { id: { type: "string" }, title: { type: "string" }, url: { type: "string" } }, required: ["id", "title", "url"] } } }, required: ["results"], additionalProperties: true },
-  annotations: { readOnlyHint: true, openWorldHint: false, idempotentHint: true },
+  annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false, idempotentHint: true },
   scope: "kumi:read",
   data: true,
   async run(c) {
@@ -57,7 +57,7 @@ const fetchTool: McpTool = {
   description: "Read the full content of a search result by its id.",
   inputSchema: { type: "object", properties: { id: { type: "string", minLength: 1, maxLength: 300 } }, required: ["id"], additionalProperties: false },
   outputSchema: { type: "object", properties: { id: { type: "string" }, title: { type: "string" }, text: { type: "string" }, url: { type: "string" }, metadata: { type: "object" } }, required: ["id", "title", "text", "url"], additionalProperties: true },
-  annotations: { readOnlyHint: true, openWorldHint: false, idempotentHint: true },
+  annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false, idempotentHint: true },
   scope: "kumi:read",
   data: true,
   async run(c) {

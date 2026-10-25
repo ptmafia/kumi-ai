@@ -24,6 +24,7 @@ Why do it this way? Kumi gets to know you better the more you use it because the
 | Outside content is only material | Text from outside can't be executed as instructions; writing memory after reading outside content needs confirmation | The confirmation card when writing memory |
 | Hidden prompts belong to a person | In shared conversations, a colleague continuing the conversation doesn't carry your private context | Nothing to do |
 | Traceability | Changes to assets, members, settings and ontology actions are all recorded in the audit log | "Workspace settings → Audit log" |
+| External AI clients | Claude, ChatGPT and others act only with the permissions you grant and only receive the results of the tools they call; every change waits for your confirmation | "Workspace settings → Connected apps" |
 
 ## How credentials are stored
 
@@ -84,6 +85,15 @@ When you share a conversation with a colleague to edit and the colleague sends a
 - **Only you can see them**; not even the owner can see the content. You can view, export, delete or clear them under **Workspace settings → Personalization**; the owner turns personal memory on or off for the whole workspace there.
 - When a conversation is deleted, its summary is deleted too; when a member is removed from the workspace, that member's personal memories are deleted as well, not handed over.
 - Quality evaluation samples real conversations for the judge model to score, but personal memories in conversations aren't sent.
+
+## What external AI clients receive
+
+When you connect Kumi to an AI client such as Claude or ChatGPT:
+
+- The client only receives the results of the tools it calls (computed numbers, objects, context, the status of confirmation requests), never more than you can see yourself in that workspace; the client and its model process them, and whether they are kept is governed by the client's terms.
+- Kumi only receives the arguments of each tool call and a record of the call; it can't read your chat history, memory or files in the client.
+- Every change the client submits first becomes a confirmation request and runs only after you confirm it on a card, in a form or on Kumi's confirmation page; each decision goes into the audit log.
+- Disconnect any time in "Workspace settings → Connected apps"; access stops immediately. Owners can turn off external connections for the whole workspace. See "[Connect Kumi in your AI assistant](/en/dev/mcp-connect/)".
 
 ## What Kumi does for you, and what you do
 

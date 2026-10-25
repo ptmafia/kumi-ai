@@ -1,0 +1,435 @@
+{
+ "_note": "Demo ontology for directory reviewers (scripts/directory-review-seed.ts). Team-maintained types only: no external platform is called.",
+ "description": "Demo ad account for reviewing Kumi in Claude and ChatGPT: four campaigns with 35 days of spend and conversions.",
+ "types": [
+  {
+   "name": "campaign",
+   "title": "Campaign",
+   "synonyms": [
+    "ad campaign",
+    "campaigns"
+   ],
+   "description": "An ad campaign in the demo account.",
+   "kind": "entity",
+   "origin": "native",
+   "storage": "stored",
+   "primaryKey": [
+    "platform",
+    "external_id"
+   ],
+   "titleProperty": "name",
+   "properties": [
+    {
+     "name": "platform",
+     "title": "Platform",
+     "type": "single_select",
+     "required": true,
+     "description": "Ad platform the campaign runs on",
+     "options": [
+      {
+       "value": "meta",
+       "label": "Meta"
+      },
+      {
+       "value": "google_ads",
+       "label": "Google Ads"
+      }
+     ]
+    },
+    {
+     "name": "external_id",
+     "title": "Campaign ID",
+     "type": "identifier",
+     "required": true,
+     "description": "Campaign ID on the platform"
+    },
+    {
+     "name": "name",
+     "title": "Campaign name",
+     "type": "text",
+     "required": true,
+     "description": "Campaign name"
+    },
+    {
+     "name": "daily_budget",
+     "title": "Daily budget",
+     "type": "currency",
+     "currency": "USD",
+     "description": "Daily budget in USD"
+    },
+    {
+     "name": "status",
+     "title": "Status",
+     "type": "single_select",
+     "description": "Whether the campaign is running",
+     "options": [
+      {
+       "value": "active",
+       "label": "Active"
+      },
+      {
+       "value": "paused",
+       "label": "Paused"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "campaign_daily",
+   "title": "Daily campaign results",
+   "synonyms": [
+    "daily spend",
+    "daily results"
+   ],
+   "description": "Spend, conversions and conversion value per campaign per day.",
+   "kind": "event",
+   "origin": "native",
+   "storage": "stored",
+   "primaryKey": [
+    "_auto"
+   ],
+   "titleProperty": "campaign_id",
+   "timeProperty": "date",
+   "properties": [
+    {
+     "name": "platform",
+     "title": "Platform",
+     "type": "single_select",
+     "required": true,
+     "description": "Ad platform the campaign runs on",
+     "options": [
+      {
+       "value": "meta",
+       "label": "Meta"
+      },
+      {
+       "value": "google_ads",
+       "label": "Google Ads"
+      }
+     ]
+    },
+    {
+     "name": "campaign_id",
+     "title": "Campaign ID",
+     "type": "identifier",
+     "required": true,
+     "description": "Which campaign"
+    },
+    {
+     "name": "date",
+     "title": "Date",
+     "type": "date",
+     "required": true,
+     "description": "Day"
+    },
+    {
+     "name": "spend",
+     "title": "Spend",
+     "type": "currency",
+     "currency": "USD",
+     "description": "Ad spend"
+    },
+    {
+     "name": "conversions",
+     "title": "Conversions",
+     "type": "number",
+     "description": "Purchases reported by the platform"
+    },
+    {
+     "name": "conversion_value",
+     "title": "Conversion value",
+     "type": "currency",
+     "currency": "USD",
+     "description": "Purchase value reported by the platform"
+    }
+   ]
+  },
+  {
+   "name": "monthly_featured",
+   "title": "Featured product",
+   "synonyms": [
+    "featured",
+    "hero product",
+    "this month's focus"
+   ],
+   "description": "The product the team is pushing for a period, and why.",
+   "kind": "entity",
+   "origin": "native",
+   "storage": "stored",
+   "primaryKey": [
+    "_auto"
+   ],
+   "titleProperty": "product",
+   "properties": [
+    {
+     "name": "product",
+     "title": "Product",
+     "description": "Featured product name",
+     "type": "text",
+     "required": true
+    },
+    {
+     "name": "reason",
+     "title": "Reason",
+     "description": "Why it is featured",
+     "type": "long_text"
+    },
+    {
+     "name": "start_date",
+     "title": "Start date",
+     "description": "From",
+     "type": "date"
+    },
+    {
+     "name": "end_date",
+     "title": "End date",
+     "description": "Until (empty = ongoing)",
+     "type": "date"
+    },
+    {
+     "name": "campaign",
+     "title": "Campaign",
+     "description": "Campaign that promotes it (optional)",
+     "type": "text"
+    },
+    {
+     "name": "source",
+     "title": "Source",
+     "description": "Where this entry came from",
+     "type": "text"
+    }
+   ],
+   "context": {
+    "kind": "fact",
+    "template": "monthly_featured",
+    "usage": "Cited when explaining why a product gets more spend, or what to promote.",
+    "time": {
+     "from": "start_date",
+     "to": "end_date"
+    },
+    "relates": [
+     {
+      "property": "campaign",
+      "type": "campaign"
+     }
+    ],
+    "feeds": [
+     "chat",
+     "upload",
+     "sheets"
+    ]
+   }
+  }
+ ],
+ "links": [
+  {
+   "name": "daily_campaign",
+   "from": "campaign_daily",
+   "to": "campaign",
+   "title": "belongs to",
+   "inverseTitle": "has",
+   "cardinality": "many_to_one",
+   "basis": "foreign_key",
+   "foreignKey": {
+    "from": [
+     "platform",
+     "campaign_id"
+    ],
+    "to": [
+     "platform",
+     "external_id"
+    ]
+   },
+   "description": "Matched by platform and campaign ID"
+  }
+ ],
+ "constraints": [],
+ "guidance": [],
+ "measures": [
+  {
+   "name": "spend",
+   "on": "campaign_daily",
+   "agg": "sum",
+   "property": "spend",
+   "title": "Spend"
+  },
+  {
+   "name": "conversion_value",
+   "on": "campaign_daily",
+   "agg": "sum",
+   "property": "conversion_value",
+   "title": "Conversion value"
+  },
+  {
+   "name": "conversions",
+   "on": "campaign_daily",
+   "agg": "sum",
+   "property": "conversions",
+   "title": "Conversions"
+  }
+ ],
+ "metrics": [
+  {
+   "name": "spend",
+   "title": "Spend",
+   "synonyms": [
+    "ad spend",
+    "cost"
+   ],
+   "description": "Total ad spend reported by the platforms",
+   "type": "simple",
+   "measure": "spend",
+   "dimensions": [
+    "campaign",
+    "campaign.platform",
+    "date"
+   ],
+   "grains": [
+    "day",
+    "week",
+    "month"
+   ],
+   "timezone": "UTC",
+   "currency": "USD",
+   "perspective": "platform",
+   "format": "currency"
+  },
+  {
+   "name": "conversion_value",
+   "title": "Conversion value",
+   "synonyms": [
+    "revenue",
+    "purchase value"
+   ],
+   "description": "Purchase value reported by the platforms",
+   "type": "simple",
+   "measure": "conversion_value",
+   "dimensions": [
+    "campaign",
+    "campaign.platform",
+    "date"
+   ],
+   "grains": [
+    "day",
+    "week",
+    "month"
+   ],
+   "timezone": "UTC",
+   "currency": "USD",
+   "perspective": "platform",
+   "format": "currency"
+  },
+  {
+   "name": "roas",
+   "title": "ROAS",
+   "synonyms": [
+    "return on ad spend"
+   ],
+   "description": "Conversion value ÷ spend (platform-reported)",
+   "type": "ratio",
+   "numerator": "conversion_value",
+   "denominator": "spend",
+   "dimensions": [
+    "campaign",
+    "campaign.platform",
+    "date"
+   ],
+   "grains": [
+    "day",
+    "week",
+    "month"
+   ],
+   "timezone": "UTC",
+   "perspective": "platform",
+   "format": "ratio"
+  },
+  {
+   "name": "cpa",
+   "title": "Cost per acquisition",
+   "synonyms": [
+    "CPA",
+    "cost per purchase"
+   ],
+   "description": "Spend ÷ conversions",
+   "type": "ratio",
+   "numerator": "spend",
+   "denominator": "conversions",
+   "dimensions": [
+    "campaign",
+    "campaign.platform",
+    "date"
+   ],
+   "grains": [
+    "day",
+    "week",
+    "month"
+   ],
+   "timezone": "UTC",
+   "perspective": "platform",
+   "format": "currency"
+  }
+ ],
+ "actions": [
+  {
+   "name": "set_daily_budget",
+   "title": "Change daily budget",
+   "description": "Set a campaign's daily budget (demo data only).",
+   "on": "campaign",
+   "kind": "internal",
+   "op": "update",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "amount": {
+      "type": "number",
+      "title": "Daily budget (USD)",
+      "minimum": 1,
+      "maximum": 5000
+     }
+    },
+    "required": [
+     "amount"
+    ]
+   },
+   "effects": [
+    {
+     "set": {
+      "daily_budget": "{{params.amount}}"
+     }
+    }
+   ]
+  },
+  {
+   "name": "set_status",
+   "title": "Pause or resume",
+   "description": "Pause or resume a campaign (demo data only).",
+   "on": "campaign",
+   "kind": "internal",
+   "op": "update",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "status": {
+      "type": "string",
+      "title": "Status",
+      "enum": [
+       "active",
+       "paused"
+      ]
+     }
+    },
+    "required": [
+     "status"
+    ]
+   },
+   "effects": [
+    {
+     "set": {
+      "status": "{{params.status}}"
+     }
+    }
+   ]
+  }
+ ]
+}

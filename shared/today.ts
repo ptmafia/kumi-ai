@@ -476,12 +476,16 @@ export function todayView(item: TodayItem, o: { tr: Tr; locale: Locale; now: num
   }
 }
 
-/** 广告落地页的一条：一个活动写名字和数，多个活动写几个、名字进展开的名单 */
+/**
+ * 广告落地页的一条：一个活动写名字和数，多个活动写几个、名字和数进展开的名单。
+ * 没到站（arrival）可能只是活动参数丢了、广告其实在带来生意：主按钮先「检查落地页」，暂停是次要的（设计复核 C2）
+ */
 function siteView(key: string, d: Extract<TodayData, { kind: "site" }>, o: { tr: Tr; locale: Locale }): TodayView {
   const { tr, locale } = o;
   const one = d.objects.length === 1 && d.count === 1 ? d.objects[0] : null;
   const platforms = d.platforms.join(" × ");
   const num = (v: number) => todayNumber(v, "number", locale);
+  const money = (v: number) => todayNumber(v, "currency", locale, d.currency);
   const rate = (v: number | null) => (v === null ? "" : todayNumber(v, "percent", locale));
   const bounce = d.signal === "bounce";
   let title: string;
@@ -493,21 +497,38 @@ function siteView(key: string, d: Extract<TodayData, { kind: "site" }>, o: { tr:
       ? tr("today::「{campaign}」落地页跳出率升到 {rate}，广告还在花钱", { campaign: one.title, rate: rate(one.bounceRate) })
       : tr("today::「{campaign}」昨天广告点击 {clicks} 次，网站只记到 {visits} 次访问", { campaign: one.title, clicks: num(one.clicks ?? 0), visits: num(one.visits) });
     detail = bounce
-      ? tr("today::昨天花费 {spend} · 前 7 天跳出率 {base} · {platforms}", { spend: todayNumber(one.spend, "currency", locale, d.currency), base: rate(one.baseBounceRate), platforms })
-      : tr("today::前 7 天每 100 次点击约有 {n} 次访问 · 可能是落地页打不开或活动参数丢了", { n: num(Math.round(one.basePer100 ?? 0)) });
-    look = bounce ? tr("today::看看「{campaign}」落地页跳出率为什么升高", { campaign: one.title }) : tr("today::看看「{campaign}」点了广告为什么没到网站", { campaign: one.title });
+      ? tr("today::昨天花费 {spend} · 前 7 天跳出率 {base} · {platforms}", { spend: money(one.spend), base: rate(one.baseBounceRate), platforms })
+      : tr("today::昨天花费 {spend} · 平时每 100 次点击约 {n} 次到站 · {platforms}", { spend: money(one.spend), n: num(Math.round(one.basePer100 ?? 0)), platforms });
+    look = bounce ? tr("today::看看「{campaign}」落地页跳出率为什么升高", { campaign: one.title }) : tr("today::检查「{campaign}」的落地页：点了广告为什么没到网站？", { campaign: one.title });
     pause = tr("today::准备暂停「{campaign}」", { campaign: one.title });
   } else {
     title = bounce ? tr("today::{n} 个广告活动的落地页跳出率升高，广告还在花钱", { n: d.count }) : tr("today::{n} 个广告活动点了广告却没到网站", { n: d.count });
     detail = tr("today::{platforms} · {day} 与前 7 天比", { platforms, day: mdText(d.day, locale) });
-    look = bounce ? tr("today::看看落地页跳出率升高的 {n} 个广告活动", { n: d.count }) : tr("today::看看点了广告却没到网站的 {n} 个广告活动", { n: d.count });
-    pause = bounce ? tr("today::准备暂停落地页跳出率升高的 {n} 个广告活动", { n: d.count }) : tr("today::准备暂停点了广告却没到网站的 {n} 个广告活动", { n: d.count });
+    look = bounce ? tr("today::看看落地页跳出率升高的 {n} 个广告活动", { n: d.count }) : tr("today::检查点了广告却没到网站的 {n} 个广告活动的落地页", { n: d.count });
+    // 名单比总数少（超过显示上限）：写清只暂停名单里花费最高的这几个（代码复核 I3）
+    const m = d.objects.length;
+    pause =
+      m < d.count
+        ? bounce
+          ? tr("today::准备暂停落地页跳出率升高、昨天花费最高的 {n} 个广告活动", { n: m })
+          : tr("today::准备暂停点了广告却没到网站、昨天花费最高的 {n} 个广告活动", { n: m })
+        : bounce
+          ? tr("today::准备暂停落地页跳出率升高的 {n} 个广告活动", { n: m })
+          : tr("today::准备暂停点了广告却没到网站的 {n} 个广告活动", { n: m });
   }
   const actions: TodayActionView[] = [
-    { id: "look", label: tr("today::看看"), primary: false, prompt: look, today: { key, intent: "look" } },
-    { id: "prepare_pause", label: tr("today::准备暂停"), primary: true, prompt: pause, today: { key, intent: "prepare_pause" } },
+    { id: "look", label: bounce ? tr("today::看看") : tr("today::检查落地页"), primary: !bounce, prompt: look, today: { key, intent: "look" } },
+    { id: "prepare_pause", label: tr("today::准备暂停"), primary: bounce, prompt: pause, today: { key, intent: "prepare_pause" } },
   ];
-  return { title, detail, actions, ...(one ? {} : { list: d.objects.map((x) => x.title) }) };
+  // 名单带上数（一眼看出哪个更严重，设计复核 I4）
+  const list = one
+    ? undefined
+    : d.objects.map((x) =>
+        bounce
+          ? tr("today::{campaign} · 跳出率 {base} → {rate} · 昨天花费 {spend}", { campaign: x.title, base: rate(x.baseBounceRate), rate: rate(x.bounceRate), spend: money(x.spend) })
+          : tr("today::{campaign} · 点击 {clicks} → 到站 {visits} · 昨天花费 {spend}", { campaign: x.title, clicks: num(x.clicks ?? 0), visits: num(x.visits), spend: money(x.spend) }),
+      );
+  return { title, detail, actions, ...(list ? { list } : {}) };
 }
 
 /**

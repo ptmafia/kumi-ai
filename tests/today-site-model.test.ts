@@ -47,18 +47,24 @@ test("多个活动 · 跳出率飙升：标题只写几个，名字放进展开�
   const v = view(site("bounce", [obj(), obj({ oid: "o_b", title: "双11_brand", utm: "双11_brand" })]));
   assert.equal(v.title, "2 个广告活动的落地页跳出率升高，广告还在花钱");
   assert.equal(v.detail, "Meta × Ptengine · 10/16 与前 7 天比");
-  assert.deepEqual(v.list, ["2611_retarget", "双11_brand"]);
+  // 名单带上数：一眼看出哪个更严重（设计复核 I4）
+  assert.deepEqual(v.list, ["2611_retarget · 跳出率 52% → 78% · 昨天花费 ¥3,200", "双11_brand · 跳出率 52% → 78% · 昨天花费 ¥3,200"]);
   assert.deepEqual(v.actions.map((x) => ("prompt" in x ? x.prompt : "")), ["看看落地页跳出率升高的 2 个广告活动", "准备暂停落地页跳出率升高的 2 个广告活动"]);
 });
 
 test("一个 / 多个活动 · 点了广告没到网站", () => {
   const one = view(site("arrival", [obj({ visits: 300, per100: 25 })]));
   assert.equal(one.title, "「2611_retarget」昨天广告点击 1,200 次，网站只记到 300 次访问");
-  assert.equal(one.detail, "前 7 天每 100 次点击约有 85 次访问 · 可能是落地页打不开或活动参数丢了");
-  assert.deepEqual(one.actions.map((x) => ("prompt" in x ? x.prompt : "")), ["看看「2611_retarget」点了广告为什么没到网站", "准备暂停「2611_retarget」"]);
+  assert.equal(one.detail, "昨天花费 ¥3,200 · 平时每 100 次点击约 85 次到站 · Meta × Ptengine");
+  // 没到站可能只是活动参数丢了（广告其实在带来生意）：主按钮先查落地页，暂停降为次要（设计复核 C2）
+  assert.deepEqual(one.actions.map((x) => [x.id, x.label, x.primary, "prompt" in x ? x.prompt : ""]), [
+    ["look", "检查落地页", true, "检查「2611_retarget」的落地页：点了广告为什么没到网站？"],
+    ["prepare_pause", "准备暂停", false, "准备暂停「2611_retarget」"],
+  ]);
   const two = view(site("arrival", [obj(), obj({ oid: "o_b", title: "B" })]));
   assert.equal(two.title, "2 个广告活动点了广告却没到网站");
-  assert.deepEqual(two.actions.map((x) => ("prompt" in x ? x.prompt : "")), ["看看点了广告却没到网站的 2 个广告活动", "准备暂停点了广告却没到网站的 2 个广告活动"]);
+  assert.deepEqual(two.actions.map((x) => ("prompt" in x ? x.prompt : "")), ["检查点了广告却没到网站的 2 个广告活动的落地页", "准备暂停点了广告却没到网站的 2 个广告活动"]);
+  assert.deepEqual(two.list, ["2611_retarget · 点击 1,200 → 到站 800 · 昨天花费 ¥3,200", "B · 点击 1,200 → 到站 800 · 昨天花费 ¥3,200"]);
 });
 
 test("三种语言写出来的数字都找得到出处；英文不留中文、日文另写", () => {
@@ -129,4 +135,39 @@ test("按落地页实际带的活动参数对上（名字对不上时）；多�
   const r = run(ads, site);
   assert.equal(r.bounce.length, 7);
   assert.deepEqual(r.bounce.slice(0, 2).map((x) => x.oid), ["o6", "o5"]);
+});
+
+test("代码复核：落地页实际带的活动参数优先于名称（名称恰好和邮件的参数同名时不对错）；两边的参数都先解码", () => {
+  // 活动叫 brand，落地页带 brand_fb；网站上 brand（邮件）跳出飙升、brand_fb 正常 → 不报
+  const ok = visits({ utm: "brand_fb", visits: flat(100, 100), bounced: flat(50, 50) });
+  const mail = visits({ utm: "brand", visits: flat(100, 100), bounced: flat(50, 90) });
+  assert.equal(run([ad({ title: "brand", landingUtm: "brand_fb" })], [ok, mail]).bounce.length, 0);
+  // 落地页写的是动态宏（{{campaign.name}}）：按名称对
+  assert.equal(run([ad({ title: "brand", landingUtm: "{{campaign.name}}" })], [mail]).bounce.length, 1);
+  assert.equal(matchKey("Summer%20Sale"), "summer sale");
+  assert.equal(matchKey("Summer+Sale"), "summer sale");
+});
+
+test("代码复核：网站访问整体都掉了一半（数据还没处理完、全站埋点挂了）→ 不报「没到站」，交给缺数据", () => {
+  const a1 = ad({ oid: "a1", title: "c1", clicks: flat(100, 200) });
+  const a2 = ad({ oid: "a2", title: "c2", clicks: flat(100, 100) });
+  const r = run([a1, a2], [visits({ utm: "c1", visits: flat(100, 10), bounced: flat(50, 5) }), visits({ utm: "c2", visits: flat(100, 10), bounced: flat(50, 5) })]);
+  assert.equal(r.arrival.length, 0);
+  assert.equal(r.siteDrop, true);
+  // 只有一个活动掉了：照报
+  const r2 = run([a1, a2], [visits({ utm: "c1", visits: flat(100, 10), bounced: flat(50, 5) }), visits({ utm: "c2", visits: flat(100, 100), bounced: flat(50, 50) }), visits({ utm: "other", visits: flat(400, 400), bounced: flat(100, 100) })]);
+  assert.deepEqual(r2.arrival.map((x) => x.oid), ["a1"]);
+  assert.equal(r2.siteDrop, false);
+  // 给了全站访问时按全站判断（全站照常、只有这两个活动掉了：照报）
+  const r3 = siteSignals({ day: DAY, base: BASE, ads: [a1, a2], site: [visits({ utm: "c1", visits: flat(100, 10), bounced: flat(50, 5) }), visits({ utm: "c2", visits: flat(100, 10), bounced: flat(50, 5) })], total: flat(1000, 900) });
+  assert.equal(r3.siteDrop, false);
+  assert.deepEqual(r3.arrival.map((x) => x.oid).sort(), ["a1", "a2"]);
+});
+
+test("代码复核：名单超过显示上限时，准备暂停的那句话写实际会暂停几个", () => {
+  const objs = Array.from({ length: 3 }, (_, i) => obj({ oid: `o${i}`, title: `c${i}` }));
+  const it = todayItem({ kind: "site", ontologyId: "o1", signal: "bounce", day: "2026-10-16", count: 25, objects: objs, currency: "CNY", platforms: ["Meta", "Ptengine"], at: NOW } as TodayData);
+  const v = view(it);
+  assert.equal(v.title, "25 个广告活动的落地页跳出率升高，广告还在花钱");
+  assert.equal(("prompt" in v.actions[1] && v.actions[1].prompt) || "", "准备暂停落地页跳出率升高、昨天花费最高的 3 个广告活动");
 });

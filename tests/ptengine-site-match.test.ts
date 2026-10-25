@@ -63,6 +63,8 @@ test("「从账号里选」Ptengine 站点：候选带上站点域名；广告�
   const r = await settingOptions(A.ctx, "ptengine_profile_id", { meta_account_id: FAKE_IDS.metaAccount });
   assert.deepEqual(r.options.map((o) => [o.value, o.also?.ptengine_site_domain]), [["pt_demo01", "kumi.example"], ["pt_demo02", "jp.kumi.example"]]);
   assert.deepEqual(r.suggested, { value: "pt_demo01", domain: "kumi.example" });
+  // 下拉里能核对域名（设计复核 I13）
+  assert.deepEqual(r.options.map((o) => o.detail), ["kumi.example", "jp.kumi.example"]);
   // 没有 Meta 广告账户可看（还没选账户）：不推荐，照旧让人选
   const none = await settingOptions(A.ctx, "ptengine_profile_id", {});
   assert.equal(none.suggested, undefined);
@@ -82,6 +84,7 @@ test("先答后建：两个站点里有推荐 → 直接用，不停下来问；
 test("接着问与口径说明（纯函数）：只接 Ptengine 不出联合问题；没有域名时照旧写", () => {
   assert.ok(!followUps(["ptengine"], "zh").includes("上周各广告活动带来的访问，跳出率多少？"));
   assert.equal(followUps(["meta", "ptengine"], "zh")[1], "上周各广告活动带来的访问，跳出率多少？");
+  assert.deepEqual(followUps(["meta", "shopify", "ptengine"], "zh"), ["上周哪些活动在亏？", "上周各广告活动带来的访问，跳出率多少？", "上周卖了多少，客单价多少？"], "三个平台都接时店铺的问题留得下");
   assert.equal(followUps(["meta", "ptengine"], "en")[1], "Last week, what was the bounce rate of visits from each ad campaign?");
   const o = { timezone: "Asia/Shanghai", currency: "CNY" };
   assert.ok(basisDecisions(["ptengine"], {}, o, "zh").some((x) => x.text === "网站访问按 Ptengine 统计的访问次数"));

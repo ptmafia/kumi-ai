@@ -205,6 +205,7 @@ const dict: Record<string, string> = {
   "上周各广告活动带来的访问，跳出率多少？": "Last week, what was the bounce rate of visits from each ad campaign?",
   "和广告落地页同一个域名（{domain}），已帮你选好": "Same domain as your ad landing pages ({domain}), so it's selected for you",
   "和广告落地页同一个域名（{domain}）": "Same domain as your ad landing pages ({domain})",
-  "广告落地页在 {domain}，要看投放带来的访问，选「{name}」": "Your ad landing pages are on {domain}. To see visits from your ads, pick “{name}”",
+  "广告落地页在 {domain}，和这个站点不是同一个域名": "Your ad landing pages are on {domain}, a different domain from this site",
+  "换成「{name}」": "Switch to “{name}”",
 };
 export default dict;

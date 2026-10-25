@@ -18,7 +18,7 @@ import { authorize, fail, type Context } from "../store";
 import { log } from "../log";
 import { todayBySections } from "../../shared/ui-config.ts";
 import { envNonNegativeInt } from "../env-number.ts";
-import { consumeDailyQuota, ensureJob, registerJobKind, schedulerNow } from "../engine/scheduler.ts";
+import { consumeDailyQuota, ensureJob, kickScheduler, registerJobKind, schedulerNow } from "../engine/scheduler.ts";
 import { registerMemberRemoved } from "../ontology/owners.ts";
 import { onPublished } from "../ontology/publish.ts";
 import type { OntologyDef } from "../../shared/ontology/types.ts";
@@ -242,13 +242,17 @@ export async function markTodayStale(workspaceId: string, now: number): Promise<
 
 /** 一份定义里用到的平台（来源绑定的数据包平台） */
 const platformsOf = (def: OntologyDef | null): Set<string> => new Set((def?.types ?? []).flatMap((t) => (t.sources ?? []).map((x) => x.pack?.platform ?? "")).filter(Boolean));
-/** 这次发布多了平台（例如默认本体补上了刚接的 Ptengine）；平时改口径不算 */
-export const gainedPlatform = (published: OntologyDef | null, next: OntologyDef): boolean => {
+/** 公共本体这次发布多了平台（例如默认本体补上了刚接的 Ptengine）；平时改口径、场景发布不算（代码复核 I5） */
+export const gainedPlatform = (published: OntologyDef | null, next: OntologyDef, layer: string): boolean => {
+  if (layer !== "core") return false;
   const before = platformsOf(published);
   return [...platformsOf(next)].some((p) => !before.has(p));
 };
 onPublished(async (input) => {
-  if (gainedPlatform(input.published, input.next)) await markTodayStale(input.ctx.workspaceId, schedulerNow());
+  if (!gainedPlatform(input.published, input.next, input.ontology.layer)) return;
+  await markTodayStale(input.ctx.workspaceId, schedulerNow());
+  // 发布事务提交后再叫醒一次定时任务（pg 下事务里排的任务提交前看不到，不然要等下一轮空闲轮询）
+  setTimeout(() => kickScheduler(), 1000).unref?.();
 });
 
 // 成员离开：删掉他的这一行

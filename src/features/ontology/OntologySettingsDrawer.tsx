@@ -131,6 +131,8 @@ export function SettingsForm({
                       onPick={(v, also) => {
                         onValue(f.key, v);
                         for (const [k, x] of Object.entries(also)) onValue(k, x);
+                        // 跟着这一项带上的值（站点域名）这次没有：清掉旧的，免得口径说明写成上一个站点（代码复核 m7）
+                        for (const c of companionsOf(f.key)) if (!(c in also) && values[c]) onValue(c, "");
                       }}
                     />
                   )}

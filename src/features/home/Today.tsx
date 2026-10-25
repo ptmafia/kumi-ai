@@ -268,12 +268,13 @@ export function TodayRow({ item, busy, onAct, onDismiss, onMute }: { item: Today
         <span className={cn("mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-md", TONE[item.tone])} aria-hidden>
           <Icon className="size-4" />
         </span>
-        <div className="flex min-w-0 flex-1 flex-col gap-2 @min-[34rem]/today:flex-row @min-[34rem]/today:items-center">
+        {/* 有名单可以展开时按钮对齐第一行，展开名单时不跳位（设计复核 I5） */}
+        <div className={cn("flex min-w-0 flex-1 flex-col gap-2 @min-[34rem]/today:flex-row", v.list?.length ? "@min-[34rem]/today:items-start" : "@min-[34rem]/today:items-center")}>
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <p id={`${id}-title`} className="m-0 line-clamp-2 text-ui font-medium text-ink" title={v.title}>
+            <p id={`${id}-title`} className="m-0 line-clamp-3 text-ui font-medium text-ink" title={v.title}>
               {v.title}
             </p>
-            <p id={`${id}-detail`} className="m-0 line-clamp-2 text-caption text-ink-3 @min-[34rem]/today:line-clamp-1" title={v.detail}>
+            <p id={`${id}-detail`} className="m-0 line-clamp-2 text-caption text-ink-3" title={v.detail}>
               {v.detail}
             </p>
             {/* 规则命中的对象：标题只写几个，名字收在这里（展开看，键盘可达） */}

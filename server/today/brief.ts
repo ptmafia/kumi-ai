@@ -128,19 +128,22 @@ export function briefItemOf(item: TodayItem, o: { locale: Locale; now: number; t
 /** 广告落地页：活动名单 + 昨天与前 7 天的数（「看看」的表；准备暂停按 oid） */
 function siteBrief(base: BriefItem, d: Extract<TodayData, { kind: "site" }>, locale: Locale): BriefItem {
   const tr = trOf(locale);
+  // 表头短、不折行：「平时」= 前 7 天（副标题写明「昨天与前 7 天比」）；没到站的看到站率（每 100 次点击有几次到了网站）
+  const pct = (v: number | null) => (v === null ? null : v / 100);
   const cols: (BriefColumn & { pick: (x: SiteObject) => number | null })[] =
     d.signal === "bounce"
       ? [
           { key: "v1", label: tr("today::昨天花费"), format: "currency", pick: (x) => x.spend },
           { key: "v2", label: tr("today::昨天跳出率"), format: "percent", pick: (x) => x.bounceRate },
-          { key: "v3", label: tr("today::前 7 天跳出率"), format: "percent", pick: (x) => x.baseBounceRate },
-          { key: "v4", label: tr("today::昨天到站访问"), format: "number", pick: (x) => x.visits },
+          { key: "v3", label: tr("today::平时跳出率"), format: "percent", pick: (x) => x.baseBounceRate },
+          { key: "v4", label: tr("today::昨天到站"), format: "number", pick: (x) => x.visits },
         ]
       : [
           { key: "v1", label: tr("today::昨天花费"), format: "currency", pick: (x) => x.spend },
           { key: "v2", label: tr("today::昨天点击"), format: "number", pick: (x) => x.clicks },
-          { key: "v3", label: tr("today::昨天到站访问"), format: "number", pick: (x) => x.visits },
-          { key: "v4", label: tr("today::前 7 天每 100 次点击的访问"), format: "number", pick: (x) => x.basePer100 },
+          { key: "v3", label: tr("today::昨天到站"), format: "number", pick: (x) => x.visits },
+          { key: "v4", label: tr("today::昨天到站率"), format: "percent", pick: (x) => pct(x.per100) },
+          { key: "v5", label: tr("today::平时到站率"), format: "percent", pick: (x) => pct(x.basePer100) },
         ];
   const objects: BriefObject[] = d.objects.map((x) => ({ oid: x.oid, title: x.title, utm: x.utm, ...Object.fromEntries(cols.map((c) => [c.key, c.pick(x)])) }));
   return {

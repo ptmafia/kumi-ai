@@ -180,7 +180,8 @@ const stop = (plan: TodayPlan, why: string) => {
 export function lookCard(plan: TodayPlan, item: Record<string, unknown>): Record<string, unknown> | null {
   const objects = (item.objects as { title?: string }[] | undefined) ?? [];
   if (!objects.length) return null;
-  const columns = ((item.columns as { key: string; label: string; format: string }[] | undefined) ?? []).slice(0, 4);
+  // 广告落地页的没到站要 5 列（花费、点击、到站、昨天与平时的到站率）；其余照旧最多 4 列
+  const columns = ((item.columns as { key: string; label: string; format: string }[] | undefined) ?? []).slice(0, item.kind === "site" ? 5 : 4);
   const typeTitle = String(item.typeTitle ?? "") || translate(plan.locale, "today::对象");
   const rows = objects.slice(0, 50).map((o, i) => {
     const row: Record<string, unknown> = { name: String(o.title ?? "") };
@@ -190,14 +191,15 @@ export function lookCard(plan: TodayPlan, item: Record<string, unknown>): Record
   const ruleTitle = String((item.data as { ruleTitle?: string } | undefined)?.ruleTitle ?? "");
   const currency = String((item.data as { currency?: string } | undefined)?.currency ?? "");
   const signal = (item.data as { signal?: string } | undefined)?.signal;
-  const keyColumn = item.kind === "site" ? (signal === "bounce" ? "v2" : "v3") : null;
+  const keyColumn = item.kind === "site" ? (signal === "bounce" ? "v2" : "v4") : null;
   // 广告落地页不是「你的提醒」：副标题写对比的是哪两段
-  const subtitle = item.kind === "site" ? msg("today::{n} 个{type} · 昨天与前 7 天比") : msg("today::{n} 个{type} · 来自你的提醒");
+  const n = Number(item.count ?? objects.length);
+  const subtitle = item.kind === "site" ? (n === 1 ? msg("today::这个广告活动 · 昨天与前 7 天比") : msg("today::{n} 个广告活动 · 昨天与前 7 天比")) : msg("today::{n} 个{type} · 来自你的提醒");
   return {
     type: "table",
     // 卡片标题最多 80 字（英文的首页句子会超）：超了截短，完整的句子首页与回答里都有
     title: clipTitle(ruleTitle || String(item.sentence ?? "")),
-    subtitle: translate(plan.locale, subtitle, { n: Number(item.count ?? objects.length), type: typeTitle }),
+    subtitle: translate(plan.locale, subtitle, { n, type: typeTitle }),
     data: {
       columns: [
         { key: "name", label: typeTitle.slice(0, 40), type: "text", priority: 1 },

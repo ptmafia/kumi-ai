@@ -134,9 +134,11 @@ async function resolveSettings(ctx: Context, platform: StandardPlatform, values:
     } catch (e) {
       listError = e instanceof ApiError ? e.localized(locale) : e instanceof Error ? e.message : String(e);
     }
+    // 同一条记录上的其他设置：空的才补（币种这类人可能改过）；网站域名跟着站点走，总是覆盖、没有就清掉（代码复核 m7）
     const take = (o: SettingOption) => {
       values[s.key] = o.value;
       for (const [k, v] of Object.entries(o.also ?? {})) if (!values[k]?.trim()) values[k] = v;
+      for (const x of pack.settings) if (x.siteDomain && x.from?.action === s.from!.action) values[x.key] = o.also?.[x.key] ?? "";
     };
     const base: AnswerFirstChoice = { key: s.key, platform, label, title: translate(locale, s.title), options: opts };
     const manualChoice = (extra: { error?: string; errorDetail?: string; value?: string } = {}): Resolved =>
@@ -257,8 +259,9 @@ export function followUps(platforms: StandardPlatform[], locale: Locale): string
   if (ads) q.push(msg("上周哪些活动在亏？"));
   // 广告 × 网站（Ptengine 按活动参数分开的跳出率，单一来源、实时可算）：两边都接了才问
   if (ads && platforms.includes("ptengine")) q.push(msg("上周各广告活动带来的访问，跳出率多少？"));
-  if (ads) q.push(msg("最近 7 天每天花了多少？"));
+  // 接了店铺的问题排在第二个广告问题前面：三个平台都接时也留得下（代码复核 m8）
   if (platforms.includes("shopify")) q.push(msg("上周卖了多少，客单价多少？"));
+  if (ads) q.push(msg("最近 7 天每天花了多少？"));
   if (platforms.includes("ptengine")) q.push(msg("上周网站的访问从哪些来源来？"));
   return q.slice(0, 3).map((s) => translate(locale, s));
 }

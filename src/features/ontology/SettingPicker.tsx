@@ -61,7 +61,8 @@ export function SettingPicker({
         {state.next && <NextButton next={state.next} def={null} core={null} />}
       </div>
     );
-  const options = state.options.map((o) => ({ value: o.value, label: o.label === o.value ? o.value : `${o.label} · ${o.value}`, keywords: [o.label, o.value] }));
+  // 有补充（站点域名）时写补充，方便核对；否则名字后面写编号
+  const options = state.options.map((o) => ({ value: o.value, label: o.detail ? `${o.label} · ${o.detail}` : o.label === o.value ? o.value : `${o.label} · ${o.value}`, keywords: [o.label, o.value, ...(o.detail ? [o.detail] : [])] }));
   const sug = state.suggested;
   const sugName = sug ? (state.options.find((o) => o.value === sug.value)?.label ?? sug.value) : "";
   const hint = !sug
@@ -71,7 +72,7 @@ export function SettingPicker({
         ? t("和广告落地页同一个域名（{domain}），已帮你选好", { domain: sug.domain })
         : t("和广告落地页同一个域名（{domain}）", { domain: sug.domain })
       : value
-        ? t("广告落地页在 {domain}，要看投放带来的访问，选「{name}」", { domain: sug.domain, name: sugName })
+        ? t("广告落地页在 {domain}，和这个站点不是同一个域名", { domain: sug.domain })
         : "";
   return (
     <div className="flex min-w-0 flex-col gap-1" data-ontology-setting-picker={settingKey}>
@@ -88,8 +89,25 @@ export function SettingPicker({
         }}
       />
       {hint && (
-        <p className={`m-0 text-caption ${value === sug?.value ? "text-ink-3" : "text-warn-fg"}`} data-ontology-setting-hint={settingKey}>
-          {hint}
+        <p className={`m-0 flex flex-wrap items-center gap-x-2 gap-y-1 text-caption ${value === sug?.value ? "text-ink-3" : "text-warn-fg"}`} data-ontology-setting-hint={settingKey}>
+          <span>{hint}</span>
+          {/* 选了别的站点：提示后面直接给「换成 …」，不用再去下拉里找（设计复核 I13） */}
+          {sug && value && value !== sug.value && (
+            <Button
+              type="button"
+              variant="link"
+              size="sm"
+              className="h-auto p-0 text-caption"
+              disabled={disabled}
+              data-ontology-setting-switch={settingKey}
+              onClick={() => {
+                const hit = state.options!.find((o) => o.value === sug.value);
+                if (hit) onPick(hit.value, hit.also ?? {});
+              }}
+            >
+              {t("换成「{name}」", { name: sugName })}
+            </Button>
+          )}
         </p>
       )}
     </div>

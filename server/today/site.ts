@@ -5,7 +5,8 @@
  *   - 广告：花费、点击按「广告活动 × 天」；
  *   - 网站（Ptengine）：活动访问次数、活动跳出率按「活动参数（utm_campaign）× 天」。
  * 活动怎么对上（确定规则，不猜）：活动的落地页链接里实际带的 utm_campaign（Meta「活动落地页」，取得到时），否则活动名称；
- * 两边按 matchKey 规范化后相等。同一个活动参数对上几个活动的不下结论；对不上的不提。
+ * 两边按 matchKey 规范化后相等。落地页带了实际的参数就只认它（不是动态宏）；同一个活动参数对上几个活动的不下结论；对不上的不提。
+ * 网站上全部活动参数的访问昨天一起掉了一半以上（数据没处理完、全站埋点出问题）时不报「没到站」。
  *
  * 两种信号（阈值见下方常量）：
  *   - bounce：昨天跳出率比前 7 天（按访问次数加权）高 ≥ 15 个百分点且 ≥ 1.25 倍；昨天 ≥ 30 次访问；前 7 天 ≥ 5 天有访问；
@@ -25,21 +26,27 @@ export const SITE_MIN_CLICKS = 50;
 export const SITE_ARRIVAL_DROP = 0.5;
 export const SITE_ARRIVAL_BASE_MIN = 0.2;
 export const SITE_BASE_MIN_DAYS = 5;
-export const SITE_OBJECTS_MAX = 5;
+/** 名单最多几个（准备暂停按名单里的编号；超出的在句子里写清只暂停花费最高的这些） */
+export const SITE_OBJECTS_MAX = 20;
+/** 网站上全部活动参数的访问昨天比前 7 天日均少了一半以上：多半是数据还没处理完或全站埋点出问题，不报「没到站」 */
+export const SITE_DROP = 0.5;
 const BASE_DAYS = 7;
 
-/** 活动名 / 活动参数的对比键：Unicode NFKC、去首尾空白、合并空白、不分大小写 */
-export const matchKey = (s: string): string => String(s ?? "").normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
+/** 活动名 / 活动参数的对比键：先按网址解码（%20、+ 都是空格），再 Unicode NFKC、去首尾空白、合并空白、不分大小写 */
+export const matchKey = (s: string): string => decoded(String(s ?? "")).normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
+/** 落地页里写的是投放平台的动态宏（{{campaign.name}}）：不是实际的值，按名称对 */
+const isMacro = (s: string) => /[{}]/.test(s);
 
 export type SiteAd = { oid: string; title: string; spend: Map<string, number>; clicks: Map<string, number> | null; landingUtm?: string | null };
 export type SiteVisits = { utm: string; visits: Map<string, number>; bounced: Map<string, number> };
-export type SiteInput = { day: string; base: string[]; ads: SiteAd[]; site: SiteVisits[] };
+/** total：全站每天的访问（Ptengine 网站每日访问）；没有时按活动参数合计（至少两个活动参数时才判断全站下跌） */
+export type SiteInput = { day: string; base: string[]; ads: SiteAd[]; site: SiteVisits[]; total?: Map<string, number> };
 
 const r3 = (v: number) => Math.round(v * 1000) / 1000;
 const sum = (m: Map<string, number> | null | undefined, days: string[]) => days.reduce((a, d) => a + (m?.get(d) ?? 0), 0);
 
 /** 两种信号各自的活动（按昨天花费从高到低，全部；调用方截到 SITE_OBJECTS_MAX）。纯函数 */
-export function siteSignals(i: SiteInput): { bounce: SiteObject[]; arrival: SiteObject[] } {
+export function siteSignals(i: SiteInput): { bounce: SiteObject[]; arrival: SiteObject[]; siteDrop: boolean } {
   // 网站一侧按对比键合并（大小写不同的同一个参数算一个）
   const site = new Map<string, SiteVisits>();
   for (const s of i.site) {
@@ -54,12 +61,19 @@ export function siteSignals(i: SiteInput): { bounce: SiteObject[]; arrival: Site
       ] as const)
         for (const [d, v] of from) m.set(d, (m.get(d) ?? 0) + v);
   }
-  // 活动 → 活动参数：落地页实际带的优先，再按名称；同一个参数对上几个活动的都不要
+  // 活动 → 活动参数：落地页实际带的（不是动态宏）就只认它，名称只在落地页没带时用（名称恰好和邮件等别的流量同名时不对错，代码复核 I1）；
+  // 同一个参数对上几个活动的都不要
   const claim = new Map<string, SiteAd[]>();
   for (const a of i.ads) {
-    const k = [a.landingUtm, a.title].map((x) => matchKey(x ?? "")).find((x) => x && site.has(x));
-    if (k) claim.set(k, [...(claim.get(k) ?? []), a]);
+    const landing = a.landingUtm && !isMacro(a.landingUtm) ? matchKey(a.landingUtm) : "";
+    const k = landing || matchKey(a.title);
+    if (k && site.has(k)) claim.set(k, [...(claim.get(k) ?? []), a]);
   }
+  // 全站同步下跌（全部活动参数的访问合计昨天比前 7 天日均少一半以上）：多半是数据还没处理完、全站埋点出问题，不是哪个落地页的事（代码复核 I2）
+  const all = [...site.values()];
+  const totalY = i.total ? (i.total.get(i.day) ?? 0) : all.reduce((x, v) => x + (v.visits.get(i.day) ?? 0), 0);
+  const totalBase = (i.total ? sum(i.total, i.base) : all.reduce((x, v) => x + sum(v.visits, i.base), 0)) / i.base.length;
+  const siteDrop = (!!i.total || all.length >= 2) && totalBase > 0 && totalY <= totalBase * SITE_DROP;
   const bounce: SiteObject[] = [];
   const arrival: SiteObject[] = [];
   for (const [k, ads] of claim) {
@@ -101,10 +115,10 @@ export function siteSignals(i: SiteInput): { bounce: SiteObject[]; arrival: Site
       spend >= spendMean * SITE_SPEND_KEEP - 1e-9
     )
       bounce.push(o);
-    if (yc !== null && yc >= SITE_MIN_CLICKS && baseRatio !== null && clickDays.length >= SITE_BASE_MIN_DAYS && baseRatio >= SITE_ARRIVAL_BASE_MIN && yv / yc <= baseRatio * SITE_ARRIVAL_DROP + 1e-9) arrival.push(o);
+    if (!siteDrop && yc !== null && yc >= SITE_MIN_CLICKS && baseRatio !== null && clickDays.length >= SITE_BASE_MIN_DAYS && baseRatio >= SITE_ARRIVAL_BASE_MIN && yv / yc <= baseRatio * SITE_ARRIVAL_DROP + 1e-9) arrival.push(o);
   }
   const bySpend = (x: SiteObject, y: SiteObject) => y.spend - x.spend || (x.title < y.title ? -1 : 1);
-  return { bounce: bounce.sort(bySpend), arrival: arrival.sort(bySpend) };
+  return { bounce: bounce.sort(bySpend), arrival: arrival.sort(bySpend), siteDrop };
 }
 
 type Note = (e: unknown, o: { whole?: boolean; platform?: string | null }) => void;
@@ -114,7 +128,7 @@ const groupId = (g: unknown): string => (g && typeof g === "object" ? String((g 
 
 /**
  * 跑一次联合检测，结果推进 out（最多每种信号一条）。缺指标（没接广告平台或 Ptengine）直接返回；
- * 有来源出错、没取全、多个币种：不下结论，记进 note（首页缺数据那一行）。
+ * 有来源出错、没取全：不下结论，记进 note（首页缺数据那一行）；多个币种：不下结论（花费不能跨币种比）。
  */
 export async function detectSite(ctx: Context, rt: OntologyRuntime, yesterday: string, o: { signal?: AbortSignal; now: number }, out: TodayData[], note: Note): Promise<void> {
   const need = ["spend", "campaign_visits", "campaign_bounce_rate"];
@@ -123,27 +137,28 @@ export async function detectSite(ctx: Context, rt: OntologyRuntime, yesterday: s
   const from = addDays(yesterday, -BASE_DAYS);
   const base = Array.from({ length: BASE_DAYS }, (_, i) => addDays(from, i));
   const period = { from, to: yesterday };
-  const run = async (metric: string, groupBy: string[], platform: string | null) => {
+  const run = async (metric: string, groupBy: string[], platform: string | null, whole = true) => {
     try {
       const res = await computeMetric(ctx, rt, { metric, period, groupBy, grain: "day", signal: o.signal });
       if (res.sourceErrors?.length) {
-        for (const e of res.sourceErrors) note(e, { whole: true, platform });
+        for (const e of res.sourceErrors) note(e, { whole, platform });
         return null;
       }
       if (res.truncated) {
-        note({ code: (res.coverage?.failed ?? []).some((f) => f.timeout) ? "timeout" : "truncated" }, { whole: true, platform });
+        note({ code: (res.coverage?.failed ?? []).some((f) => f.timeout) ? "timeout" : "truncated" }, { whole, platform });
         return null;
       }
       return res;
     } catch (e) {
       if (o.signal?.aborted) throw e;
-      note(e, { whole: true, platform });
+      note(e, { whole, platform });
       return null;
     }
   };
   const spend = await run("spend", ["campaign", "date"], null);
   if (!spend || spend.totals?.length) return;
-  const clicks = rt.metrics.has("clicks") ? await run("clicks", ["campaign", "date"], null) : null;
+  // 点击取不到只影响「没到站」，跳出率照常看：记成部分没取到（代码复核 m2）
+  const clicks = rt.metrics.has("clicks") ? await run("clicks", ["campaign", "date"], null, false) : null;
   const visits = await run("campaign_visits", ["utm_campaign", "date"], "Ptengine");
   if (!visits) return;
   const bounced = await run("campaign_bounce_rate", ["utm_campaign", "date"], "Ptengine");
@@ -181,12 +196,19 @@ export async function detectSite(ctx: Context, rt: OntologyRuntime, yesterday: s
     const s = siteOf(r.group);
     if (s && typeof r.group.date === "string" && typeof r.numerator === "number") s.bounced.set(r.group.date, r.numerator);
   }
-  // 名称对不上的活动：按落地页实际带的活动参数再对一次（Meta「活动落地页」；取不到就算了，不报）
-  const keys = new Set([...site.keys()].map(matchKey));
-  const unmatched = [...ads.values()].filter((a) => (a.spend.get(yesterday) ?? 0) > 0 && !keys.has(matchKey(a.title)));
-  if (unmatched.length && rt.types.has("campaign_landing")) await landingUtms(ctx, rt, unmatched, o.signal).catch(() => undefined);
+  // 昨天在花钱的活动：取一次落地页实际带的活动参数（Meta「活动落地页」，按编号批量取；取不到就按名称，不报）
+  const spending = [...ads.values()].filter((a) => (a.spend.get(yesterday) ?? 0) > 0);
+  if (spending.length && rt.types.has("campaign_landing")) await landingUtms(ctx, rt, spending, o.signal).catch(() => undefined);
 
-  const { bounce, arrival } = siteSignals({ day: yesterday, base, ads: [...ads.values()], site: [...site.values()] });
+  // 全站每天的访问（判断是不是全站一起掉；取不到就按活动参数合计）
+  let total: Map<string, number> | undefined;
+  if (rt.metrics.has("site_visits")) {
+    const t = await run("site_visits", ["date"], "Ptengine", false);
+    if (t) total = new Map(t.rows.flatMap((r) => (typeof r.group.date === "string" && typeof r.value === "number" ? [[r.group.date, r.value] as [string, number]] : [])));
+  }
+  const { bounce, arrival, siteDrop } = siteSignals({ day: yesterday, base, ads: [...ads.values()], site: [...site.values()], ...(total ? { total } : {}) });
+  // 全站一起掉：「没到站」这次不下结论，写进没取到的数据（下个整点再看）
+  if (siteDrop) note({ source: "ptengine_campaign_daily", code: "site_drop" }, { whole: false, platform: "Ptengine" });
   const platforms = [...new Set([...(spend.provenance?.platforms ?? []), ...(visits.provenance?.platforms ?? [])])];
   const currency = spend.currency || spend.total.currency;
   const ontologyId = rt.metrics.get("campaign_visits")!.ontologyId;
@@ -200,13 +222,18 @@ export async function detectSite(ctx: Context, rt: OntologyRuntime, yesterday: s
 /** 这些活动的落地页实际带的 utm_campaign（写进 landingUtm）：按活动编号一次取 */
 async function landingUtms(ctx: Context, rt: OntologyRuntime, ads: SiteAd[], signal?: AbortSignal): Promise<void> {
   const { keysOfOids, fetchLive } = await import("../ontology/live.ts");
-  const keys = keysOfOids(ctx.workspaceId, "campaign", ads.map((a) => a.oid));
-  if (!keys) return;
-  const byKey = new Map(keys.map((k, i) => [`${k.platform}|${k.external_id}`, ads[i]]));
+  // 逐个认（缓存里没有的、不是 Meta 的跳过，不让一个认不出拖累整批，代码复核 m5）
+  const byKey = new Map<string, SiteAd>();
+  for (const a of ads) {
+    const k = keysOfOids(ctx.workspaceId, "campaign", [a.oid])?.[0];
+    if (k && k.platform === "meta") byKey.set(`${k.platform}|${k.external_id}`, a);
+  }
+  if (!byKey.size) return;
+  const keys = [...byKey.keys()].map((k) => ({ external_id: k.split("|")[1] }));
   const r = await fetchLive(ctx, rt, "campaign_landing", { where: { campaign_id: { in: keys.map((k) => String(k.external_id)) } }, signal });
   for (const row of r.rows) {
     const a = byKey.get(`${row.platform}|${row.campaign_id}`);
-    const utm = typeof row.utm_campaign === "string" ? decoded(row.utm_campaign) : "";
+    const utm = typeof row.utm_campaign === "string" ? row.utm_campaign : "";
     if (a && utm) a.landingUtm = utm;
   }
 }

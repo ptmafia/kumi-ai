@@ -151,12 +151,21 @@ test("「看看」：today_brief 给活动名单与昨天、前 7 天的数（�
   assert.equal(brief.items.length, 1);
   const it = brief.items[0];
   assert.equal(it.sentence, "「2611_retarget」落地页跳出率升到 80%，广告还在花钱");
-  assert.deepEqual(it.columns!.map((c) => [c.label, c.format]), [["昨天花费", "currency"], ["昨天跳出率", "percent"], ["前 7 天跳出率", "percent"], ["昨天到站访问", "number"]]);
+  // 没到站的表：花费、点击、到站、昨天与平时的到站率（5 列，窄屏留昨天到站率）
+  const arr = (await B.todayBrief(owner, { key: key.replace(":bounce:", ":arrival:"), locale: "zh", metric: () => null, now: clock })).items[0];
+  assert.deepEqual(arr.columns!.map((c) => c.label), ["昨天花费", "昨天点击", "昨天到站", "昨天到站率", "平时到站率"]);
+  assert.deepEqual(arr.objects!.map((o) => [o.v1, o.v2, o.v3, o.v4, o.v5]), [[500, 100, 20, 0.2, 0.9]]);
+  const arrCard = A.lookCard({ locale: "en", ids: { brief: "b", card: "c", act: "a" } } as never, JSON.parse(JSON.stringify(arr)));
+  const arrCols = (arrCard!.data as { columns: { key: string; priority?: number }[] }).columns;
+  assert.equal(arrCols.length, 6);
+  assert.equal(arrCols.find((c) => c.key === "v4")?.priority, 1);
+  assert.equal(arrCard!.subtitle, "This campaign · yesterday vs. the previous 7 days");
+  assert.deepEqual(it.columns!.map((c) => [c.label, c.format]), [["昨天花费", "currency"], ["昨天跳出率", "percent"], ["平时跳出率", "percent"], ["昨天到站", "number"]]);
   assert.deepEqual(it.objects!.map((o) => [o.title, o.v1, o.v2, o.v3, o.v4]), [["2611_retarget", 1000, 0.8, 0.5, 160]]);
   assert.ok(it.objects![0].oid);
   const plan = { locale: "zh", ids: { brief: "call_b", card: "call_c", act: "call_a" } } as never;
   const card = A.lookCard(plan, JSON.parse(JSON.stringify(it)));
-  assert.equal(card!.subtitle, "1 个广告活动 · 昨天与前 7 天比");
+  assert.equal(card!.subtitle, "这个广告活动 · 昨天与前 7 天比");
   assert.equal(card!.title, it.sentence);
   const cols = (card!.data as { columns: { key: string; type: string; unit?: string }[] }).columns;
   assert.deepEqual(cols[1], { key: "v1", label: "昨天花费", type: "currency", unit: "CNY" });
@@ -169,9 +178,9 @@ test("「看看」：today_brief 给活动名单与昨天、前 7 天的数（�
 test("发布时多了平台（刚接上 Ptengine）→ 「今天」全量重算排到现在；同样的平台再发布不动", async () => {
   const meta = templateCore(templateOf("dtc"), { platforms: { meta: "meta-ads" }, settings, locale: "zh", timezone: "Asia/Shanghai", currency: "CNY" });
   const both = templateCore(templateOf("dtc"), { platforms: { meta: "meta-ads", ptengine: "ptengine" }, settings, locale: "zh", timezone: "Asia/Shanghai", currency: "CNY" });
-  assert.equal(T.gainedPlatform(meta, both), true);
-  assert.equal(T.gainedPlatform(both, both), false);
-  assert.equal(T.gainedPlatform(null, meta), true, "第一次发布也算");
+  assert.equal(T.gainedPlatform(meta, both, "core"), true);
+  assert.equal(T.gainedPlatform(both, both, "core"), false);
+  assert.equal(T.gainedPlatform(null, meta, "core"), true, "第一次发布也算");
   await repo(HomeToday).update({ workspaceId: ws, userId: ownerId }, { fullAt: clock });
   // 同样的平台再发一版：不动
   const cur = await getOntology(owner, "core");
@@ -202,4 +211,10 @@ test("「看看」的表：句子比卡片标题上限（80 字）长时在词�
   assert.equal(card!.title, "“Brand Always On Retargeting Q4 Lookalike 3%”: 400 ad clicks yesterday, only…");
   const { cardSpecSchema } = await import("../shared/cards/schema.ts");
   assert.equal(cardSpecSchema.safeParse(card).success, true, JSON.stringify(cardSpecSchema.safeParse(card).error?.issues?.slice(0, 2)));
+});
+
+test("代码复核：场景本体发布不算「接上新平台」（只看公共本体）", async () => {
+  const both = templateCore(templateOf("dtc"), { platforms: { meta: "meta-ads", ptengine: "ptengine" }, settings, locale: "zh", timezone: "Asia/Shanghai", currency: "CNY" });
+  assert.equal(T.gainedPlatform(null, both, "scenario"), false);
+  assert.equal(T.gainedPlatform(null, both, "core"), true);
 });

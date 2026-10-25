@@ -188,7 +188,7 @@ async function campaignSamples(ctx: Context, fragment: OntologyDef, build: Templ
 
 // ---------------------------------------------------------------- 从标准动作结果里选设置
 
-export type SettingOption = { value: string; label: string; /** 同一条记录上的其他设置（例如选 Meta 广告账户时一起带上账户币种） */ also?: Record<string, string> };
+export type SettingOption = { value: string; label: string; /** 同一条记录上的其他设置（例如选 Meta 广告账户时一起带上账户币种） */ also?: Record<string, string>; /** 列表里跟在名字后面的补充（Ptengine 站点的域名，方便核对） */ detail?: string };
 /** suggested：推荐的那一项（Ptengine 站点和广告落地页同一个域名，server/ontology/landing-hosts.ts）；没有就不带 */
 export type SettingOptions = { key: string; platform: StandardPlatform; integration: { id: string; name: string }; options: SettingOption[]; truncated: boolean; suggested?: { value: string; domain: string } };
 
@@ -236,6 +236,9 @@ export async function settingOptions(ctx: Context, key: string, values: Record<s
     const title = packSettingTitle(need);
     fail(409, "先选好「{setting}」，再从列表里选这一项", { setting: title ? translate(locale, title) : need }, { code: "setting_missing", details: { next: { kind: "settings", setting: need } satisfies StepNext } });
   }
+  // 带网站域名的设置（Ptengine 站点）：广告落地页的主机和平台列表同时取，不让推荐拖慢列表（代码复核 m6）；取不到是 []
+  const domainKey = pack!.settings.find((x) => x.key !== key && x.siteDomain && x.from?.action === from.action && x.from.items === from.items)?.key;
+  const hostsP = domainKey ? import("../landing-hosts.ts").then((m) => m.adLandingHosts(ctx, known)).catch(() => [] as string[]) : null;
   let res;
   try {
     res = await callSource(ctx, integ, from.action, input, { maxBytes: engineMaxResponseBytes() });
@@ -261,11 +264,11 @@ export async function settingOptions(ctx: Context, key: string, values: Record<s
     if (options.length >= OPTIONS_MAX) break;
   }
   // 同一条记录上带着网站域名（Ptengine 站点）：几个候选里和广告落地页同域名的那一个标成推荐
-  const domainKey = siblings.find((x) => x.siteDomain)?.key;
   let suggested: SettingOptions["suggested"];
-  if (domainKey && options.length > 1) {
-    const { adLandingHosts, suggestSite } = await import("../landing-hosts.ts");
-    suggested = suggestSite(options, domainKey, await adLandingHosts(ctx, known)) ?? undefined;
+  if (domainKey) for (const o of options) if (o.also?.[domainKey]) o.detail = o.also[domainKey];
+  if (domainKey && hostsP && options.length > 1) {
+    const { suggestSite } = await import("../landing-hosts.ts");
+    suggested = suggestSite(options, domainKey, await hostsP) ?? undefined;
   }
   return { key, platform: pack!.platform, integration: { id: integ.id, name: integ.name }, options, truncated: items.length > options.length && options.length >= OPTIONS_MAX, ...(suggested ? { suggested } : {}) };
 }

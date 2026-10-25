@@ -19,6 +19,8 @@ after(async () => {
 const base = srv.base;
 const { seedReviewWorkspace, REVIEW_WORKSPACE_NAME } = await import("../scripts/directory-review-seed.ts");
 
+// 生产的默认套餐是试用：审核空间不能吃到 14 天试用（会过期），也不能占企业域名的试用名额
+process.env.KUMI_BILLING_DEFAULT_PLAN = "trial";
 const EMAIL = "reviewer@kumi-review.test";
 const first = await seedReviewWorkspace({ email: EMAIL, password: "review-password-123", locale: "en" });
 const cookie = await loginCookie(first.userId);
@@ -65,8 +67,50 @@ test("第一次写操作：改日预算 → 等确认（中风险）→ 在 Kumi
   assert.equal(d.status, 200, await d.text());
   const st = await call("kumi_action_status", { actionId });
   assert.equal(st.structuredContent.status, "executed", JSON.stringify(st).slice(0, 800));
-  const q = await call("kumi_query_objects", { type: "campaign", filters: { name: "Spring Launch" } });
-  assert.match(JSON.stringify(q.structuredContent), /180/);
+  const { findRows } = await import("./helpers/db.ts");
+  const rows = (await findRows("onto_objects", { workspaceId: first.workspaceId, type: "campaign" })) as { value: string }[];
+  const spring = rows.map((r) => JSON.parse(r.value)).find((d) => d.name === "Spring Launch");
+  assert.equal(spring.daily_budget, 180);
+});
+
+test("不过期：审核空间是不限期的套餐（不是 14 天试用），不占这个邮箱 / 域名的试用名额；每周复盘自动化有截止日期", async () => {
+  const { findRow, findRows } = await import("./helpers/db.ts");
+  const sub = (await findRow("billing_subscriptions", { workspaceId: first.workspaceId })) as { plan: string; trialEndsAt: number | null; status: string };
+  assert.equal(sub.plan, "internal");
+  assert.ok(!sub.trialEndsAt);
+  assert.equal((await findRows("trial_claims", { workspaceId: first.workspaceId })).length, 0);
+  const auto = (await findRow("automations", { workspaceId: first.workspaceId })) as { endsAt: number | null };
+  assert.ok(auto.endsAt && auto.endsAt > Date.now() && auto.endsAt < Date.now() + 70 * 86_400_000, "约 60 天后结束");
+});
+
+test("已有账号（不是脚本建的）：拒绝，不往别人的账号里加空间；平台管理员邮箱拒绝", async () => {
+  const { insertRow } = await import("./helpers/db.ts");
+  await insertRow("users", { id: "usr_colleague", email: "colleague@kumi-review.test", name: "Colleague", password: "x", createdAt: Date.now() });
+  await assert.rejects(seedReviewWorkspace({ email: "colleague@kumi-review.test", password: "review-password-123" }), /已经有账号/);
+  process.env.PLATFORM_ADMIN_EMAILS = "ops@kumi-review.test";
+  try {
+    await assert.rejects(seedReviewWorkspace({ email: "ops@kumi-review.test", password: "review-password-123" }), /平台管理员/);
+  } finally {
+    delete process.env.PLATFORM_ADMIN_EMAILS;
+  }
+});
+
+test("重跑补数据：最近的投放数据补到昨天，本月主推覆盖今天（审核拖得久也不会查不到数）", async () => {
+  const { findRows, updateRows } = await import("./helpers/db.ts");
+  // 模拟过了 10 天：删掉最近 10 天的数据
+  const all = (await findRows("onto_objects", { workspaceId: first.workspaceId, type: "campaign_daily" })) as { id: string; value: string }[];
+  const cutoff = new Date(Date.now() - 10 * 86_400_000).toISOString().slice(0, 10);
+  const { deleteRows } = await import("./helpers/db.ts");
+  for (const r of all) if (JSON.parse(r.value).date > cutoff) await deleteRows("onto_objects", { id: r.id });
+  void updateRows;
+  const again = await seedReviewWorkspace({ email: EMAIL, password: "review-password-123", locale: "en" });
+  assert.equal(again.created, false);
+  const after = (await findRows("onto_objects", { workspaceId: first.workspaceId, type: "campaign_daily" })) as { value: string }[];
+  const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+  assert.ok(after.some((r) => JSON.parse(r.value).date === yesterday), "补到昨天");
+  assert.equal(after.length, all.length, "补的天数正好是删掉的");
+  const r = await call("kumi_compute_metric", { metric: "roas", period: "last_7_days", groupBy: ["campaign"], order: "asc", limit: 3 });
+  assert.equal((r.structuredContent.data?.rows ?? r.structuredContent.rows).length, 3);
 });
 
 test("重跑：不重复建（created: false），对象数不变", async () => {

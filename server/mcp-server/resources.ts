@@ -28,10 +28,10 @@ export function listTemplates() {
 }
 
 /** resources/read：不认得的 URI → null（调用方回 -32602） */
-export async function readResource(ctx: Context, uri: string, lang: Locale, confirmHtml: () => Promise<string>, o: { /** 确认卡的专属 origin（只给 ChatGPT） */ uiDomain?: string } = {}): Promise<{ uri: string; mimeType: string; text: string; _meta?: Record<string, unknown> } | null> {
+export async function readResource(ctx: Context, uri: string, lang: Locale, confirmHtml: () => Promise<string>, o: { /** 确认卡的专属 origin（ui.domain 只给 ChatGPT） */ uiDomain?: string; /** ChatGPT 专用的旧键，总是给（扫描时的客户端名不一定是 chatgpt；Claude 不认它） */ widgetDomain?: string } = {}): Promise<{ uri: string; mimeType: string; text: string; _meta?: Record<string, unknown> } | null> {
   const skill = readSkillFile(uri);
   if (skill) return { uri, mimeType: skill.mimeType, text: skill.text };
-  if (uri === CONFIRM_RESOURCE) return { uri, mimeType: UI_MIME, text: await confirmHtml(), _meta: { ui: { csp: { connectDomains: [], resourceDomains: [] }, prefersBorder: true, ...(o.uiDomain ? { domain: o.uiDomain } : {}) } } };
+  if (uri === CONFIRM_RESOURCE) return { uri, mimeType: UI_MIME, text: await confirmHtml(), _meta: { ui: { csp: { connectDomains: [], resourceDomains: [] }, prefersBorder: true, ...(o.uiDomain ? { domain: o.uiDomain } : {}) }, ...(o.widgetDomain ? { "openai/widgetDomain": o.widgetDomain } : {}) } };
   if (uri === "kumi://ontology") {
     const cat = await loadCatalog(ctx);
     if (!cat.rt) return { uri, mimeType: "text/markdown", text: translate(lang, msg("这个工作空间还没有你能查看的已发布本体：先在 Kumi 里搭建并发布本体（或请有权限的人分享给你）")) };

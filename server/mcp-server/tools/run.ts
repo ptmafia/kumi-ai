@@ -234,7 +234,8 @@ const askKumi: McpTool = {
     additionalProperties: false,
   },
   outputSchema: { type: "object", properties: { status: { type: "string" }, runId: { type: "string" }, sessionId: { type: "string" } }, required: ["status"], additionalProperties: true },
-  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+  // 新开会话是新增；但运行里经你确认后可能改平台（预算、开停）——按「确认后会发生什么」标破坏性（设计 2026-10-25-m §3）
+  annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
   scope: "kumi:run",
   async run(c) {
     if (c.state?.k === "run") return resumeRun(c, c.state);
@@ -270,7 +271,8 @@ const runStatus: McpTool = {
   description: "Keep waiting for a task started with ask_kumi and get its result (same result shape as ask_kumi). Use the runId it returned.",
   inputSchema: { type: "object", properties: { runId: { type: "string", maxLength: 80 }, waitSeconds: { type: "integer", minimum: 1, maximum: MAX_WAIT } }, required: ["runId"], additionalProperties: false },
   outputSchema: askKumi.outputSchema,
-  annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false, idempotentHint: true },
+  // 带着表单回答重发时，会把你的决定（允许 / 拒绝 / 回答）交给 Kumi 执行：不算只读
+  annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true, idempotentHint: true },
   scope: "kumi:run",
   async run(c) {
     if (c.state?.k === "run") return resumeRun(c, c.state);

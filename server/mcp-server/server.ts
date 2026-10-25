@@ -180,7 +180,7 @@ export function buildServer(era: "modern" | "legacy"): Server {
     try {
       // 确认卡的专属 origin 只给 ChatGPT（它提交带界面的插件时必填）；Claude 要求的是另一种固定格式，填错会坏，不给
       const client = clientOf(server, sctx, era);
-      r = await readResource(info.ctx, uri, info.lang, confirmAppHtml, { uiDomain: isChatGptHost(client.name) ? new URL(info.base).origin : undefined });
+      r = await readResource(info.ctx, uri, info.lang, confirmAppHtml, { uiDomain: isChatGptHost(client.name) ? new URL(info.base).origin : undefined, widgetDomain: new URL(info.base).origin });
     } catch (e) {
       throw new ProtocolError(ProtocolErrorCode.InvalidParams, e instanceof ApiError ? e.localized(info.lang) : `Cannot read ${uri.slice(0, 200)}`);
     }

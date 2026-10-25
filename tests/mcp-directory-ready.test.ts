@@ -118,10 +118,11 @@ const EXPECTED: Record<string, [boolean, boolean, boolean, boolean]> = {
   kumi_action_status: [true, false, false, true],
   search: [true, false, false, true],
   fetch: [true, false, false, true],
-  kumi_run_status: [true, false, false, true],
   kumi_list_actions: [true, false, false, true],
   kumi_confirm_view: [true, false, false, true],
-  ask_kumi: [false, false, true, false],
+  // ask_kumi：运行里经你确认后可能改平台；kumi_run_status：带着表单回答重发时会把你的决定交给 Kumi 执行——都按「确认后会发生什么」标
+  ask_kumi: [false, true, true, false],
+  kumi_run_status: [false, true, true, true],
   kumi_cancel_run: [false, true, false, true],
   kumi_create_automation: [false, true, true, false],
   kumi_update_automation: [false, true, true, false],
@@ -166,6 +167,8 @@ test("G7 确认卡资源：ChatGPT 带 ui.domain（Kumi 的 origin），其他�
   const gpt = await read("ChatGPT");
   assert.equal(gpt.domain, new URL(base).origin);
   assert.deepEqual(gpt.csp, { connectDomains: [], resourceDomains: [] });
+  const claudeRes = (await rawModern(base, tok.access_token, "resources/read", { uri: "ui://kumi/confirm.html" }, { clientName: "claude-ai", clientCaps: UI_CAPS })).json.result.contents[0]._meta;
+  assert.equal(claudeRes["openai/widgetDomain"], new URL(base).origin, "ChatGPT 专用的旧键总是给（扫描时客户端名不一定是 chatgpt；Claude 不认它）");
   const claude = await read("claude-ai");
   assert.equal(claude.domain, undefined);
   assert.deepEqual(claude.csp, { connectDomains: [], resourceDomains: [] });

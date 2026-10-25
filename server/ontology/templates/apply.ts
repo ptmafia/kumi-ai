@@ -189,7 +189,8 @@ async function campaignSamples(ctx: Context, fragment: OntologyDef, build: Templ
 // ---------------------------------------------------------------- 从标准动作结果里选设置
 
 export type SettingOption = { value: string; label: string; /** 同一条记录上的其他设置（例如选 Meta 广告账户时一起带上账户币种） */ also?: Record<string, string> };
-export type SettingOptions = { key: string; platform: StandardPlatform; integration: { id: string; name: string }; options: SettingOption[]; truncated: boolean };
+/** suggested：推荐的那一项（Ptengine 站点和广告落地页同一个域名，server/ontology/landing-hosts.ts）；没有就不带 */
+export type SettingOptions = { key: string; platform: StandardPlatform; integration: { id: string; name: string }; options: SettingOption[]; truncated: boolean; suggested?: { value: string; domain: string } };
 
 const OPTIONS_MAX = 200;
 
@@ -259,7 +260,14 @@ export async function settingOptions(ctx: Context, key: string, values: Record<s
     options.push({ value: v, label: lb === null || lb === undefined || lb === "" ? v : String(lb), ...(Object.keys(also).length ? { also } : {}) });
     if (options.length >= OPTIONS_MAX) break;
   }
-  return { key, platform: pack!.platform, integration: { id: integ.id, name: integ.name }, options, truncated: items.length > options.length && options.length >= OPTIONS_MAX };
+  // 同一条记录上带着网站域名（Ptengine 站点）：几个候选里和广告落地页同域名的那一个标成推荐
+  const domainKey = siblings.find((x) => x.siteDomain)?.key;
+  let suggested: SettingOptions["suggested"];
+  if (domainKey && options.length > 1) {
+    const { adLandingHosts, suggestSite } = await import("../landing-hosts.ts");
+    suggested = suggestSite(options, domainKey, await adLandingHosts(ctx, known)) ?? undefined;
+  }
+  return { key, platform: pack!.platform, integration: { id: integ.id, name: integ.name }, options, truncated: items.length > options.length && options.length >= OPTIONS_MAX, ...(suggested ? { suggested } : {}) };
 }
 
 const packSettingTitle = (key: string) => PACKS.flatMap((p) => p.settings).find((s) => s.key === key)?.title;

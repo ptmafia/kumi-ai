@@ -125,9 +125,12 @@ async function resolveSettings(ctx: Context, platform: StandardPlatform, values:
     // 可选、能选的设置（例如 Meta 账户币种）通常跟着必填的那一项一起带上（also），这里不单独问
     if (!s.required) continue;
     let opts: SettingOption[] = [];
+    let suggested: string | undefined;
     let listError: string | null = null;
     try {
-      opts = (await settingOptions(ctx, s.key, values, locale)).options;
+      const r = await settingOptions(ctx, s.key, values, locale);
+      opts = r.options;
+      suggested = r.suggested?.value;
     } catch (e) {
       listError = e instanceof ApiError ? e.localized(locale) : e instanceof Error ? e.message : String(e);
     }
@@ -164,6 +167,8 @@ async function resolveSettings(ctx: Context, platform: StandardPlatform, values:
       if (bad) return manualChoice({ value: v, error: bad.error, ...(bad.detail ? { errorDetail: bad.detail } : {}) });
       values[s.key] = v;
     } else if (opts.length === 1) take(opts[0]);
+    // 几个候选里有推荐的（Ptengine 站点和广告落地页同一个域名）：直接用，口径说明里写清是哪个站点，不对随时在本体设置里改
+    else if (suggested && opts.some((o) => o.value === suggested)) take(opts.find((o) => o.value === suggested)!);
     else if (!opts.length) return manualChoice();
     else return { ok: false, choice: base };
   }
@@ -224,7 +229,10 @@ export function basisDecisions(platforms: StandardPlatform[], values: Record<str
       out.push({ id: `setting:${s.key}`, text: tr(msg("{setting}：{value}"), { setting: tr(s.title), value: s.words?.[v] ? tr(s.words[v]) : v }) });
     }
   if (platforms.includes("shopify")) out.push({ id: "sales", text: tr(msg("销售额按 Shopify 有效订单的实付金额（含运费和税，不含测试单和已取消的单）")) });
-  if (platforms.includes("ptengine")) out.push({ id: "visits", text: tr(msg("网站访问按 Ptengine 统计的访问次数")) });
+  if (platforms.includes("ptengine")) {
+    const domain = values.ptengine_site_domain?.trim();
+    out.push({ id: "visits", text: domain ? tr(msg("网站访问按 Ptengine 站点 {domain} 统计的访问次数"), { domain }) : tr(msg("网站访问按 Ptengine 统计的访问次数")) });
+  }
   out.push({ id: "timezone", text: tr(msg("日期按{timezone}划分"), { timezone: timezoneName(o.timezone, locale) }) });
   out.push({ id: "currency", text: tr(msg("金额按 {currency} 记"), { currency: o.currency }) });
   out.push({ id: "week", text: tr(o.weekStart === "sunday" ? msg("一周从周日开始") : msg("一周从周一开始")) });
@@ -245,7 +253,11 @@ export function timezoneName(tz: string, locale: Locale): string {
 /** 接着问的问题（按接好的平台；点一下就是一句话） */
 export function followUps(platforms: StandardPlatform[], locale: Locale): string[] {
   const q: string[] = [];
-  if (platforms.some((p) => p === "meta" || p === "google_ads")) q.push(msg("上周哪些活动在亏？"), msg("最近 7 天每天花了多少？"));
+  const ads = platforms.some((p) => p === "meta" || p === "google_ads");
+  if (ads) q.push(msg("上周哪些活动在亏？"));
+  // 广告 × 网站（Ptengine 按活动参数分开的跳出率，单一来源、实时可算）：两边都接了才问
+  if (ads && platforms.includes("ptengine")) q.push(msg("上周各广告活动带来的访问，跳出率多少？"));
+  if (ads) q.push(msg("最近 7 天每天花了多少？"));
   if (platforms.includes("shopify")) q.push(msg("上周卖了多少，客单价多少？"));
   if (platforms.includes("ptengine")) q.push(msg("上周网站的访问从哪些来源来？"));
   return q.slice(0, 3).map((s) => translate(locale, s));

@@ -2987,5 +2987,6 @@ const dict: Record<string, string> = {
   "收起版本与发布状态": "バージョンと公開状況を隠す",
   "显示版本与发布状态": "バージョンと公開状況を表示",
   "显示版本与发布状态（{n} 项待处理）": "バージョンと公開状況を表示（要対応 {n} 件）",
+  "网站访问按 Ptengine 站点 {domain} 统计的访问次数": "サイト訪問は Ptengine が {domain} で計測した訪問数",
 };
 export default dict;

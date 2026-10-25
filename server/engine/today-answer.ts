@@ -23,7 +23,7 @@ import { emit } from "../runtime.ts";
 import { isKumiConfig } from "../../shared/assistant.ts";
 import { FAST_ANSWER_EVENT, type FastAnswerInfo, type FastNextStep } from "../../shared/fast-answer.ts";
 import { todayIntent, todayView, type TodayItem } from "../../shared/today.ts";
-import { translate, type Locale } from "../../shared/i18n/index.ts";
+import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
 import type { ToolContext } from "./tools.ts";
 import type { OntologyToolKit } from "../ontology/tools.ts";
 
@@ -190,7 +190,7 @@ export function lookCard(plan: TodayPlan, item: Record<string, unknown>): Record
   const ruleTitle = String((item.data as { ruleTitle?: string } | undefined)?.ruleTitle ?? "");
   const currency = String((item.data as { currency?: string } | undefined)?.currency ?? "");
   // 广告落地页不是「你的提醒」：副标题写对比的是哪两段
-  const subtitle = item.kind === "site" ? "today::{n} 个{type} · 昨天与前 7 天比" : "today::{n} 个{type} · 来自你的提醒";
+  const subtitle = item.kind === "site" ? msg("today::{n} 个{type} · 昨天与前 7 天比") : msg("today::{n} 个{type} · 来自你的提醒");
   return {
     type: "table",
     title: ruleTitle || String(item.sentence ?? ""),

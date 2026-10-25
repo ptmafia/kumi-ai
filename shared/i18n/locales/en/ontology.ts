@@ -2988,5 +2988,6 @@ const dict: Record<string, string> = {
   "收起版本与发布状态": "Hide versions and publishing status",
   "显示版本与发布状态": "Show versions and publishing status",
   "显示版本与发布状态（{n} 项待处理）": "Show versions and publishing status ({n} to review)",
+  "网站访问按 Ptengine 站点 {domain} 统计的访问次数": "Site visits are the visits Ptengine counts for {domain}",
 };
 export default dict;

@@ -324,8 +324,13 @@ try {
     await p2.goto(base);
     await p2.evaluate((ws) => localStorage.setItem("kumi-workspace", ws), setup.workspaceId);
     await p2.goto(`${base}/#/c/${sidA}`);
+    await p2.reload();
+    await p2.locator("[data-transcript]").waitFor({ timeout: 20000 });
     const bar = p2.locator("[data-correction-offer]");
-    await bar.waitFor({ timeout: 20000 });
+    await bar.waitFor({ timeout: 20000 }).catch(async (e) => {
+      await p2.screenshot({ path: join(out, "fail-减少动态效果-p2.png") });
+      throw e;
+    });
     const op = await bar.evaluate((el) => getComputedStyle(el.parentElement).opacity);
     const anim = await bar.evaluate((el) => getComputedStyle(el.parentElement).animationName);
     if (op !== "1" || (anim && anim !== "none")) throw new Error(`减少动态效果时纠正条还有动画：opacity ${op} animation ${anim}`);
@@ -347,6 +352,12 @@ try {
     await card().scrollIntoViewIfNeeded();
     await geom("S4 确认后 1440");
     await shot("S4-确认后已认证-1440", card());
+    // 重开页面：确认前算的卡片不再标「默认口径」（按公共本体现在的状态），「怎么算的」里也不再要人确认
+    await open(sidA, 1440);
+    await sleep(800);
+    if (await card().locator("[data-trust-mark]").count()) throw new Error("确认后重开页面，旧卡片还标着默认口径");
+    await expand();
+    if (await card().locator("[data-card-certification]").count()) throw new Error("确认后重开页面，旧卡片的「怎么算的」还写默认口径");
     // 新问一次：来源行标「已认证」
     const sid = await newSession();
     await say(sid, "最近 7 天每天的 ROAS 怎么样？");

@@ -3,7 +3,7 @@ import { BadgeCheck, CircleDashed } from "lucide-react";
 import { api, post } from "@/api";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { basisConfirmed, setBasisConfirmed, useBasisConfirmed } from "./basisState";
+import { checkBasisOnce, resetBasisCheck, setBasisConfirmed, useBasisConfirmed } from "./basisState";
 import type { CardSourceInfo } from "../../../shared/cards/types";
 import type { ExplainRow } from "../../../shared/ontology/trust.ts";
 import { t } from "@/lib/i18n";
@@ -175,13 +175,6 @@ function MetricExplainView({ source, heading, onOpenStep }: { source: CardSource
   );
 }
 
-/**
- * 能不能在这里确认默认口径：公共本体能发布、口径还是默认（GET /ontology/core，只读、不取数；同一页只取一次）。
- * 不用 GET /ontology/answer-first：它会顺带去平台取「第一个数」
- */
-let canConfirmOnce: Promise<boolean> | null = null;
-const canConfirmBasis = () =>
-  (canConfirmOnce ??= api<{ canPublish?: boolean; data?: { settings?: { defaultBasis?: { state?: string } } } }>("/ontology/core").then((d) => !!d.canPublish && d.data?.settings?.defaultBasis?.state === "default", () => false));
 
 /**
  * 「认证」一行（T 可信与可控，设计 §1.2）：已认证写谁、何时认证为团队口径；默认口径写还没确认，能发布公共本体的人可以就地确认
@@ -197,7 +190,7 @@ function CertificationRow({ metric }: { metric: NonNullable<CardSourceInfo["metr
   useEffect(() => {
     if (!isDefault) return;
     let live = true;
-    void canConfirmBasis().then((x) => live && setCan(x));
+    void checkBasisOnce().then((x) => live && setCan(x.canConfirm));
     return () => {
       live = false;
     };
@@ -213,7 +206,7 @@ function CertificationRow({ metric }: { metric: NonNullable<CardSourceInfo["metr
     setError(null);
     try {
       await post("/ontology/answer-first/confirm", {});
-      canConfirmOnce = null;
+      resetBasisCheck();
       setMine(Date.now());
       setBasisConfirmed(true);
     } catch (e) {

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useId, useMemo, useState, type ComponentType } from "react";
+import { lazy, Suspense, useEffect, useId, useMemo, useState, type ComponentType } from "react";
 import { AlertTriangle, BadgeCheck, Bookmark, BookmarkCheck, CircleDashed, ClipboardList, ExternalLink, MoreHorizontal } from "lucide-react";
 import { isReviewableCard, isServerReviewCard } from "../../../shared/reviews";
 import type { CardActionState } from "../../../shared/card-action";
@@ -29,7 +29,7 @@ import { metricDrawerTarget, sourceHint, sourceLabel, sourceNotes, trustMark, un
 import { anyIncomplete, narrowSources, shortDate } from "./explain";
 import { tidyLongDecimals } from "./format";
 import { ExplainPanel } from "./ExplainPanel";
-import { useBasisConfirmed } from "./basisState";
+import { checkBasisOnce, useBasisConfirmed } from "./basisState";
 import { CardCellGapsContext, CardGapsContext, gapLine, gapsOf } from "./gaps";
 import { cn } from "@/lib/utils";
 
@@ -310,6 +310,11 @@ export function CardView({ details, onAction, onSave, saved, onRequestReview, qu
 export function TrustMarkView({ source }: { source: CardSourceInfo }) {
   useBasisConfirmed();
   const mark = trustMark(source);
+  // 标着「默认口径」：查一次公共本体现在的状态，已经确认过就不再标（确认前算的卡片数不变，只是口径状态变了）
+  const isDefault = mark?.kind === "default";
+  useEffect(() => {
+    if (isDefault) void checkBasisOnce();
+  }, [isDefault]);
   if (!mark) return null;
   const Icon = mark.kind === "certified" ? BadgeCheck : CircleDashed;
   return (

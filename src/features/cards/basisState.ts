@@ -19,3 +19,26 @@ const subscribe = (l: () => void) => {
 };
 /** 订阅默认口径确认状态（变了重新渲染） */
 export const useBasisConfirmed = (): boolean => useSyncExternalStore(subscribe, basisConfirmed, basisConfirmed);
+
+/**
+ * 公共本体现在的口径状态（GET /ontology/core，只读、不取数；同一页只取一次）：卡片上标着「默认口径」时查一次——
+ * 已经确认过（在首页或别的卡片上，或者重开页面之前）就不再标；canConfirm = 还是默认口径、我能发布公共本体（「怎么算的」里给「确认为团队口径」）。
+ */
+let checked: Promise<{ canConfirm: boolean }> | null = null;
+export function checkBasisOnce(): Promise<{ canConfirm: boolean }> {
+  checked ??= import("@/api")
+    .then(({ api }) => api<{ canPublish?: boolean; data?: { settings?: { defaultBasis?: { state?: string } } } }>("/ontology/core"))
+    .then(
+      (d) => {
+        const state = d.data?.settings?.defaultBasis?.state;
+        if (state === "confirmed") setBasisConfirmed(true);
+        return { canConfirm: !!d.canPublish && state === "default" };
+      },
+      () => ({ canConfirm: false }),
+    );
+  return checked;
+}
+/** 确认之后（状态变了）下次重新查 */
+export const resetBasisCheck = (): void => {
+  checked = null;
+};

@@ -1,0 +1,24 @@
+---
+title: スキルパッケージの形式と metadata.env
+description: SKILL.md の frontmatter のフィールド、スキル名のルール、予約名、ファイルと大きさの上限、scripts/ ディレクトリ、metadata.env で環境変数を宣言するルール。
+type: reference
+audience: both
+assets: [skill]
+capabilities: [S02, S03, S05, X10]
+verified: 2026-10-25
+---
+
+import SchemaDoc from "@components/ref/SchemaDoc.astro";
+import GeneratedNote from "@components/ref/GeneratedNote.astro";
+
+スキルは再利用できるやり方です。1 つの `SKILL.md`（YAML frontmatter + 本文）に、`scripts/` のスクリプト、`references/` の参考資料、`assets/` のテンプレートを添えられます。たとえばチームが「11 月 11 日セールの振り返りの進め方」をスキルとして書いておけば、Kumi は適切なときにそれを読み込み、同じ手順と定義でレポートを出します。このページには、Kumi が受け付けるスキルパッケージの形式が並んでいます。frontmatter の各フィールドのルール、スキル名の書き方と使えない予約名、アップロード時と展開後の大きさの上限、どの拡張子が実行可能なスクリプトとみなされるか、そしてスクリプトが使う環境変数を `metadata.env` で宣言する方法（値はスキルの詳細の「環境変数」で人が入力し、このスキルのスクリプトを実行するときだけ渡されます）です。
+
+このページを見る場面：スキルのアップロードが拒否され、形式が正しくないと言われたので、1 項目ずつ照らし合わせたい。外部の API を呼び出し、専用のキーが必要なスキルを書くときに、`metadata.env` の書き方と宣言できないシステム変数名を確認したい。アップロードの失敗やスクリプトのエラーへの対処は [スキルのデバッグとよくあるエラー](/ja/dev/skill-debug/)、ゼロからスキルを書くなら [10 分でスクリプト付きのスキルを作る](/ja/dev/skill-quickstart/) を参照してください。
+
+下の内容の読み方：最初の表は `SKILL.md` の冒頭の frontmatter の各フィールドで、必須かどうかとルールが書かれています。2 つ目の表は、ファイルと大きさの上限、実行可能なスクリプトの場所と拡張子、スキル名に使えない予約名です。3 つ目の表は `metadata.env` のルールで、変数名の書き方、最大いくつまでか、宣言できないシステム変数名と接頭辞が含まれます。
+
+<SchemaDoc schema="skill-format" />
+
+## このリファレンスはコードから生成されています
+
+<GeneratedNote files="skill-format.json" />

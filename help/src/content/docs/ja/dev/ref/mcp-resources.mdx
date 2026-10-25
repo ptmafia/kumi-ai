@@ -1,0 +1,23 @@
+---
+title: MCP のリソース、スキル、prompts のリファレンス
+description: Kumi MCP が提供するリソース、リソーステンプレート、スキル（skills/list、skills/get）、prompts、サーバーの説明（instructions）。
+type: reference
+audience: agent
+capabilities: [X03]
+verified: 2026-10-25
+---
+
+import McpResources from "@components/ref/McpResources.astro";
+import GeneratedNote from "@components/ref/GeneratedNote.astro";
+
+ツールのほかに、Kumi MCP は外部のエージェントが「まず理解してから動く」ための材料をいくつか提供しています。リソース（例：`kumi://ontology` で使えるオントロジーを一覧にし、リソーステンプレート `kumi://ontology/{id}/summary`、`kumi://metric/{ontology}/{name}` で特定のオントロジーの要約と特定の指標の定義を読む）。スキル（`skill://kumi-basics/SKILL.md` など。外部のエージェントに Kumi の正しい使い方を教えるもので、`skills/list`、`skills/get`、`resources/read` で読め、各ファイルに sha256 のダイジェストとバイト数が付きます）。prompts（週次の振り返り、指標の照会、通知の設定などのよく使う出だし）。そして接続時にサーバーが渡す instructions です。オントロジーを読むリソースは呼び出した本人の権限で返すので、あなたに見えないオントロジーは外部のエージェントにも読めません。
+
+このページを見る場面：新しい外部のエージェントにまず Kumi の使い方を覚えさせたい（`kumi-basics` スキルを読ませる）。答える前に、どんなオブジェクトや指標があるかをはっきりさせたい。ある指標の定義の原文をユーザーに引用したい。レシピ 6〜8 でこれらのリソースの使い方を示しています。[レシピ：照会、説明、委任](/ja/dev/recipes/read/) を参照してください。ツールそのものは [MCP ツールのリファレンス](/ja/dev/ref/mcp-tools/) を参照してください。
+
+下の内容の読み方：リソースのセクションは固定のアドレスで、そのまま読めます。リソーステンプレートは、波かっこの部分を実際のオントロジーの識別子や指標名に置き換えます（オントロジーの識別子は `kumi://ontology` の結果から取り、共通オントロジーは `core` です）。スキルのセクションには各スキルに含まれるファイルとバイト数が並び、クライアントはダイジェストでキャッシュがまだ有効かを判断できます。prompts のセクションには各出だしで入力するパラメータが書かれ、アスタリスク付きは必須です。最後はサーバーの説明の全文で、外部クライアントが接続したときに受け取るものです。
+
+<McpResources />
+
+## このリファレンスはコードから生成されています
+
+<GeneratedNote files="mcp.json" />

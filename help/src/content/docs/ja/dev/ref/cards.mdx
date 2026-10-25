@@ -1,0 +1,25 @@
+---
+title: カードの JSON
+description: スキルやアプリの作者が使うインタラクティブカードの形式：カードの種類、種類ごとの data のフィールド、数字の出典の書き方。
+type: reference
+audience: agent
+assets: [conversation]
+capabilities: [C03, C05, C06, X12]
+philosophy: [traceable-numbers]
+verified: 2026-10-25
+---
+
+import SchemaDoc from "@components/ref/SchemaDoc.astro";
+import GeneratedNote from "@components/ref/GeneratedNote.astro";
+
+Kumi の回答に出てくる指標カード、表、グラフ、比較、リスト、広告やメールのプレビューは、どれも同じカードの JSON から描画されています。スキルやアプリもカードを出せます。カードの種類（`type`）、見出し、`data` をはっきり書けば、Kumi が統一したスタイルで表示し、数字の横に「計算方法」を添えます。カードの数字は出典までたどれる必要があります。計算済みの数字を直接書き込むのではなく、`$ref` でツールの戻り値の値を参照してください。そうすることで Kumi が数字を照合し、出典が変わったときに知らせられます。たとえば「先週 ROAS が最も低かった 3 つのキャンペーン」という表のカードでは、各行が `kumi_compute_metric` の戻り値の該当する行を参照します。
+
+このページを見る場面：スキルやアプリでカードを出すときにフィールドを確認する。カードが拒否され、あるフィールドが不正と言われたら、エラーのパス（例：`data.items.0.value`）で下から該当するルールを探す。上の表はカード全体のフィールドで、その後に種類ごとのセクションがあり、それぞれの `data` が並んでいます。会話でのカードの使い方や共有のしかたは [インタラクティブなカード](/ja/ask/cards/)、出典のルールの背景は [正しく計算し、計算方法を説明できる](/ja/philosophy/traceable-numbers/) を参照してください。
+
+下の表の読み方：最初の表は、どのカードにもあるフィールド（種類、見出し、データ、出典、操作ボタンなど）で、パスはドットでつなぎます。その後の種類ごとのセクションには、その種類のカードの `data` に何を書けるか、どれが必須か、長さと個数の上限が並びます。カード全体のサイズや表の行数にも上限があり、上限とクォータに載っています。
+
+<SchemaDoc schema="cards" />
+
+## このリファレンスはコードから生成されています
+
+<GeneratedNote files="cards.schema.json" />

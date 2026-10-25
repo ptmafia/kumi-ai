@@ -1,0 +1,68 @@
+---
+title: 上限とクォータ
+description: アップロード、スキルパッケージ、オントロジー、オートメーション、外部接続（MCP）、API の上限と、プランごとの権利の対照。
+type: reference
+audience: both
+assets: [conversation, ontology, automation, connection, app]
+capabilities: [C10, C14, O13, O23, R06, R07, D11, D12, P09, T11, X06, X09]
+philosophy: [one-gate, traceable-numbers]
+verified: 2026-10-25
+---
+
+import LimitTable from "@components/ref/LimitTable.astro";
+import PlanTable from "@components/ref/PlanTable.astro";
+import GeneratedNote from "@components/ref/GeneratedNote.astro";
+
+このページは、Kumi のあらゆる「最大いくつまで」を 1 か所にまとめたものです。1 つのメッセージに付けられる添付ファイルの数と大きさ、表の取り込み 1 回の最大行数、リアルタイム取得の結果をどれだけキャッシュするか、ワークスペースごとに 1 日何回オートメーションを動かせるか、スキルパッケージの大きさ、外部の AI クライアントが 1 分間に何回呼び出せるか、API キーで 1 分間に何回リクエストできるか、そしてプランごとの権利（毎月のクレジット、編集者シート、シナリオ別オントロジーの数、アプリ数、自動ルールの数、書き込み権限をオンにできるかなど）です。表の値はコードの定数から読み出した実際の値で、「デプロイで調整可能」の印が付いたものは、あなたの環境で既定値が変えられている可能性があります。
+
+このページを見る場面：「上限を超えた」「1 分あたり最大」のような案内に出会い、上限がいくつで何を基準に数えているのかを知りたい。外部のエージェントで呼び出しのペースを計画し、レート制限を避けたい（上限を超えると Kumi MCP はツールのエラーを返し、HTTP 429 ではありません）。プランを比べたい。制限にぶつかったあとの対処は [クレジットを使い切った、プランの上限に達した、シートが足りない](/ja/troubleshoot/plans-limits/)、対応するエラーコードは [エラーコード](/ja/dev/ref/errors/)、プランと請求は [プラン、クレジット、シート、請求](/ja/account/plans-billing/) を参照してください。
+
+下の表の読み方：機能ごとにグループ分けされ、各行に名前、現在の値、デプロイで調整できるかどうかが書かれています。時間は日、時間、分に換算し、大きさは MB か KB で表示します。プランの権利の表で「無制限」はその項目に上限がないこと、「—」はそのプランにその機能が含まれないことを表し、価格は米ドル / 月です。
+
+## 会話と添付ファイル
+
+<LimitTable group="conversation" />
+
+## ライブラリ
+
+<LimitTable group="assets" />
+
+## オントロジーとリアルタイム取得
+
+<LimitTable group="ontology" />
+
+## 自動ルールとオートメーション
+
+<LimitTable group="automations" />
+
+## 接続
+
+<LimitTable group="connections" />
+
+## スキル
+
+<LimitTable group="skills" />
+
+## カードとアプリ
+
+<LimitTable group="apps" />
+
+## チーム
+
+<LimitTable group="team" />
+
+## 外部の AI クライアント（Kumi MCP と OAuth）
+
+<LimitTable group="mcp" />
+
+## API
+
+<LimitTable group="api" />
+
+## プランごとの権利
+
+<PlanTable />
+
+## このリファレンスはコードから生成されています
+
+<GeneratedNote files="limits.json,plans.json" />

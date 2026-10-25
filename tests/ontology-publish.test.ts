@@ -14,7 +14,7 @@ after(teardownTestDb);
 const { addResource } = await import("../server/store");
 const { addMember } = await import("./helpers/apps.ts");
 const { saveDraft, getOntology, createScenario } = await import("../server/ontology/defs.ts");
-const { publish, publishCheck, rollback, versions, registerPublishCheck, STORAGE_REASON } = await import("../server/ontology/publish.ts");
+const { publish, publishCheck, rollback, versions, registerPublishCheck, STORAGE_REASON, ATTRIBUTION_REASON } = await import("../server/ontology/publish.ts");
 const { currentPublished, clearRuntimeCache, runtimeCacheSize } = await import("../server/ontology/runtime-cache.ts");
 
 const ws = "ws_onto_pub";
@@ -56,7 +56,8 @@ test("公共本体 v1：通过发布检查；槽位、指标版本 1、可算性
   assert.ok(campaign.properties.find((p) => p.name === "name")!.slot, "索引属性分配了槽位");
   assert.equal(metric(d.published, "platform_roas").version, 1);
   assert.deepEqual(metric(d.published, "platform_roas").availability, { live: true });
-  assert.deepEqual(metric(d.published, "roas").availability, { live: false, reason: STORAGE_REASON });
+  // 分子分母都在花费上（conversion_value ÷ spend）：没有订单可归因，同步也算不了（S 按需同步）
+  assert.deepEqual(metric(d.published, "roas").availability, { live: false, reason: ATTRIBUTION_REASON });
   assert.equal(await countRows("onto_versions", { workspaceId: ws, v: 1 }), 1);
 });
 

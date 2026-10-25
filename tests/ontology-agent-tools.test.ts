@@ -191,8 +191,8 @@ test("暂不可算：自有口径 ROAS 返回原因与可改用的平台口径�
   const { messages } = await run(agent.id, "双 11 ROAS 多少");
   const u = resultOf(messages, "call_u");
   assert.equal(u.isError, true);
-  // 订单上没有活动参数：同步也归不了因（S 按需同步），如实说原因，可以改用对照口径
-  assert.match(textOf(u), /「ROAS」暂不可算：找不到把订单归到广告活动的办法（订单上要有活动参数，花费要能对到广告活动）。如实告诉用户这个指标现在算不了和原因，不要用别的数字冒充它；可以改用「ROAS（平台口径）」（platform_roas）算/);
+  // 要先同步（S 按需同步）：先改用对照口径算，并说明可以同步、用户要时出同步确认卡
+  assert.match(textOf(u), /「ROAS」暂不可算：要先把数据同步到 Kumi 才能算（要同步：「订单」「每日广告花费」）。现在可以改用「ROAS（平台口径）」（platform_roas）算/);
   const d = jsonOf(textOf(resultOf(messages, "call_d")));
   assert.equal(d.metric.name, "roas");
   assert.equal(d.metric.available, false);

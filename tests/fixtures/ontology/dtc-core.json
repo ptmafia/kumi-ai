@@ -122,7 +122,8 @@
         { "name": "customer_id", "title": "客户 ID", "type": "identifier" },
         { "name": "customer_order_index", "title": "第几单", "type": "number" },
         { "name": "email", "title": "邮箱", "type": "email", "pii": "contact" },
-        { "name": "is_test", "title": "测试订单", "type": "boolean" }
+        { "name": "is_test", "title": "测试订单", "type": "boolean" },
+        { "name": "utm_campaign", "title": "活动（UTM）", "type": "text", "description": "顾客下单前最后一次访问带的 utm_campaign，可以用来对到广告活动。" }
       ],
       "sources": [
         {
@@ -138,7 +139,8 @@
             "customer_id": { "path": "/customer/id", "regex": "(\\d+)$" },
             "customer_order_index": { "path": "/customerJourneySummary/customerOrderIndex" },
             "email": "/email",
-            "is_test": "/test"
+            "is_test": "/test",
+            "utm_campaign": "/customerJourneySummary/lastVisit/utmParameters/campaign"
           },
           "page": { "style": "cursor", "param": "/variables/after", "next": "/data/orders/pageInfo/endCursor", "hasNext": "/data/orders/pageInfo/hasNextPage", "size": { "param": "/variables/first", "value": 40 } },
           "filters": [{ "property": "order_name", "ops": ["eq"], "param": "/variables/query", "template": "name:{{value}}" }],

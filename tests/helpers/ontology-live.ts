@@ -51,11 +51,11 @@ export async function publishPromo(ctx: Context): Promise<string> {
   return a.id;
 }
 
-/** 订单带商品小计、退款、UTM；MER（扣退款）= 净销售额（扣退款）÷ 花费 */
+/** 订单带商品小计、退款（夹具里已有 UTM）；MER（扣退款）= 净销售额（扣退款）÷ 花费 */
 export function withStoreMetrics(d: OntologyDef): void {
   const order = d.types.find((t) => t.name === "order")!;
-  order.properties.push({ name: "subtotal", title: "商品小计", type: "currency" }, { name: "refunded", title: "已退款", type: "currency" }, { name: "utm_campaign", title: "活动（UTM）", type: "text" });
-  Object.assign(order.sources![0].map, { subtotal: { path: "/subtotalPriceSet/shopMoney/amount", scale: 1 }, refunded: { path: "/totalRefundedSet/shopMoney/amount", scale: 1 }, utm_campaign: "/customerJourneySummary/lastVisit/utmParameters/campaign" });
+  order.properties.push({ name: "subtotal", title: "商品小计", type: "currency" }, { name: "refunded", title: "已退款", type: "currency" });
+  Object.assign(order.sources![0].map, { subtotal: { path: "/subtotalPriceSet/shopMoney/amount", scale: 1 }, refunded: { path: "/totalRefundedSet/shopMoney/amount", scale: 1 } });
   d.measures.push({ name: "goods", on: "order", agg: "sum", property: "subtotal", filter: "is_test == false", title: "净销售额" }, { name: "refunds", on: "order", agg: "sum", property: "refunded", filter: "is_test == false", title: "退款金额" });
   const base = { dimensions: ["date"], grains: ["day", "month"] as ("day" | "month")[], timezone: "Asia/Shanghai", perspective: "ours" as const };
   d.metrics.push(

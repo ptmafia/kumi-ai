@@ -69,7 +69,7 @@ test("还没保存的选项：换一个度量（只算 Meta）和一个新指标
 test("暂不可算的选项：返回原因，不抛错；不认识的指标照常报错", async () => {
   const p = await previewMetric(ctx, { metric: "roas", period: NOV });
   assert.equal(p.result, undefined);
-  assert.equal(p.unavailable?.message, "「{metric}」暂不可算：找不到把订单归到广告活动的办法（订单上要有活动参数，花费要能对到广告活动）");
+  assert.equal(p.unavailable?.message, "「{metric}」暂不可算：要先把数据同步到 Kumi 才能算");
   await assert.rejects(previewMetric(ctx, { metric: "nope", period: NOV }), (e: any) => e.code === "unknown_metric");
 });
 

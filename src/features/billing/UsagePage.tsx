@@ -19,6 +19,8 @@ import { cn } from "@/lib/utils";
 import { LoadError, SettingsHeader } from "@/features/settings/SettingsHeader";
 import { usageApi, type UsageBy, type UsageRange, type UsageResponse, type UsageRowView } from "./api";
 import { formatUsageCredits } from "./format";
+import { forecastView } from "./billingCopy";
+import { KeepDates } from "./KeepDates";
 
 /**
  * 设置 · 用量（计费 B8；设计 7.2）：所有角色都有。所有者、编辑者看整个工作空间，成员与查看者只看自己（没有「按成员」）。
@@ -37,11 +39,16 @@ export const usageGroupings = (self: boolean): UsageBy[] => (self ? ["source", "
 
 const monthDay = (ms: number) => new Date(ms).toLocaleDateString(localeTag(), { month: "long", day: "numeric" });
 
-/** 进度条下面的那句话：用完了 / 按近 7 天的速度约哪天用完 / 周期哪天结束；不限额度（内部套餐）只写周期哪天结束 */
-export function usageForecast(r: Pick<UsageResponse, "balance" | "runOutAt">): string {
+/**
+ * 进度条下面的那句话：用完了 / 本周期预计（与「套餐与账单」同一句：按近 N 天的用法大约用多少、够用到哪天或约哪天用完）/
+ * 没有预测时（不限额、旧接口）写周期哪天结束
+ */
+export function usageForecast(r: Pick<UsageResponse, "balance" | "runOutAt"> & { forecast?: UsageResponse["forecast"] }, now = Date.now()): string {
   if (r.balance.unlimited) return t("本周期到 {date} 结束", { date: monthDay(r.balance.periodEnd) });
   const left = r.balance.total - r.balance.used;
   if (left <= 0) return t("本月积分已用完");
+  const f = forecastView(r.forecast ?? null, now);
+  if (f) return f.text;
   if (r.runOutAt) return t("按近 7 天的速度，约 {date} 用完", { date: monthDay(r.runOutAt) });
   return t("本周期到 {date} 结束", { date: monthDay(r.balance.periodEnd) });
 }
@@ -180,6 +187,8 @@ function UsageMeter({ report: r, self }: { report: UsageResponse; self: boolean 
   const { used, total, unlimited } = r.balance;
   const pct = total > 0 ? Math.min(100, Math.round((used * 100) / total)) : used > 0 ? 100 : 0;
   const out = !unlimited && total - used <= 0;
+  // 预计会在周期结束前用完：与「套餐与账单」同一个提醒色（编辑者从提醒点进来看到的是这里）
+  const warn = !out && !unlimited && !!r.forecast?.runOutAt;
   return (
     <section aria-label={t("本周期积分")} data-usage-meter={unlimited ? "unlimited" : "limited"} className="mx-4 md:mx-8 mb-2 flex max-w-2xl flex-col gap-1.5">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-ui">
@@ -192,10 +201,10 @@ function UsageMeter({ report: r, self }: { report: UsageResponse; self: boolean 
       {!unlimited && (
         <>
           <div role="progressbar" aria-label={t("本周期积分")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} className="h-1.5 overflow-hidden rounded-full bg-surface-2">
-            <div className={cn("h-full rounded-full", out ? "bg-err-fg" : pct >= 80 ? "bg-warn-fg" : "bg-accent-ink")} style={{ width: `${pct}%` }} />
+            <div className={cn("h-full rounded-full", out ? "bg-err-fg" : warn || pct >= 80 ? "bg-warn-fg" : "bg-accent-ink")} style={{ width: `${pct}%` }} />
           </div>
-          <p className={cn("m-0 text-caption", out ? "text-err-fg" : "text-ink-3")} data-usage-forecast>
-            {usageForecast(r)}
+          <p className={cn("m-0 text-caption", out ? "text-err-fg" : warn ? "text-warn-fg" : "text-ink-3")} data-usage-forecast data-usage-forecast-tone={out ? "out" : warn ? "warn" : "neutral"}>
+            <KeepDates text={usageForecast(r)} />
           </p>
         </>
       )}

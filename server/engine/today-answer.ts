@@ -78,6 +78,13 @@ export function pauseActionFor(tc: Pick<ToolContext, "ontology">, typeName: stri
   return hit.name;
 }
 
+/** 一条「今天」里的对象是哪类（准备暂停找这类的暂停动作）：规则提醒按规则的类型，广告落地页是广告活动；别的没有对象 */
+export function todayObjectType(d: TodayItem["data"]): string | null {
+  if (d.kind === "rule") return d.typeName ?? null;
+  if (d.kind === "site") return "campaign";
+  return null;
+}
+
 /** 这次运行要不要走「今天」：返回计划（并登记），不走返回 null。只读、不写库；出错一律按不走处理 */
 export async function planTodayAnswer(rec: RunRecord, content: unknown, tools: ReadonlySet<string>): Promise<TodayPlan | null> {
   try {
@@ -96,7 +103,7 @@ export async function planTodayAnswer(rec: RunRecord, content: unknown, tools: R
     const base = { runId: rec.runId, input: text, locale, ids: { brief: callId(rec.runId, "b"), card: callId(rec.runId, "c"), act: callId(rec.runId, "a") }, nextSteps: [] as FastNextStep[], startedAt: rec.startedAt ?? Date.now() };
     if (ask) {
       const d = ask.item.data;
-      const actionTool = ask.intent === "prepare_pause" && d.kind === "rule" ? pauseActionFor(tc, d.typeName) : null;
+      const actionTool = ask.intent === "prepare_pause" ? pauseActionFor(tc, todayObjectType(d) ?? undefined) : null;
       const { actionToolName } = await import("../ontology/action-tools.ts");
       plan = { ...base, intent: ask.intent, key: ask.key, kind: ask.item.kind, ...(actionTool ? { actionTool: actionToolName(actionTool) } : {}), nextSteps: ask.intent === "look" ? lookNextSteps(ask.item, locale) : [] };
     } else if (todayIntent(text)) plan = { ...base, intent: "overview" };
@@ -181,12 +188,19 @@ export function lookCard(plan: TodayPlan, item: Record<string, unknown>): Record
     return row;
   });
   const ruleTitle = String((item.data as { ruleTitle?: string } | undefined)?.ruleTitle ?? "");
+  const currency = String((item.data as { currency?: string } | undefined)?.currency ?? "");
+  // 广告落地页不是「你的提醒」：副标题写对比的是哪两段
+  const subtitle = item.kind === "site" ? "today::{n} 个{type} · 昨天与前 7 天比" : "today::{n} 个{type} · 来自你的提醒";
   return {
     type: "table",
     title: ruleTitle || String(item.sentence ?? ""),
-    subtitle: translate(plan.locale, "today::{n} 个{type} · 来自你的提醒", { n: Number(item.count ?? objects.length), type: typeTitle }),
+    subtitle: translate(plan.locale, subtitle, { n: Number(item.count ?? objects.length), type: typeTitle }),
     data: {
-      columns: [{ key: "name", label: typeTitle.slice(0, 40), type: "text", priority: 1 }, ...columns.map((c) => ({ key: c.key, label: c.label.slice(0, 40), type: c.format === "percent" ? "percent" : "number" }))],
+      columns: [
+        { key: "name", label: typeTitle.slice(0, 40), type: "text", priority: 1 },
+        // 金额列带币种（广告落地页的「昨天花费」）；不知道币种的按数字
+        ...columns.map((c) => (c.format === "currency" && currency ? { key: c.key, label: c.label.slice(0, 40), type: "currency", unit: currency } : { key: c.key, label: c.label.slice(0, 40), type: c.format === "percent" ? "percent" : "number" })),
+      ],
       rows,
     },
     sources: [{ stepId: plan.ids.brief }],

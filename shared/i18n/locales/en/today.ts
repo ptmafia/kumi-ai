@@ -135,5 +135,6 @@ const dict: Record<string, string> = {
   "today::昨天点击": "Clicks yesterday",
   "today::前 7 天每 100 次点击的访问": "7-day visits per 100 clicks",
   "today::{n} 个{type} · 昨天与前 7 天比": "{n} {type} · yesterday vs. the previous 7 days",
+  "today::广告活动": "campaigns",
 };
 export default dict;

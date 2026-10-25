@@ -125,3 +125,68 @@ test("Ptengine 出错：不下结论，缺数据那一行写 Ptengine 落地页�
     pt.fail = null;
   }
 });
+
+// ---------------------------------------------------------------- 对话：首页按钮的那句话、「看看」的表、准备暂停
+
+const T = await import("../server/today/service.ts");
+const B = await import("../server/today/brief.ts");
+const A = await import("../server/engine/today-answer.ts");
+
+test("首页按钮发的那句话认得出来：看看 / 准备暂停，都带着这一条（广告活动）", async () => {
+  await T.refreshUser(owner, { now: clock, full: true });
+  const look = await B.todayAskOf(owner, "看看「2611_retarget」落地页跳出率为什么升高", clock);
+  assert.equal(look?.intent, "look");
+  assert.equal(look?.item.kind, "site");
+  const pause = await B.todayAskOf(owner, "准备暂停「Brand Always On」", clock);
+  assert.equal(pause?.intent, "prepare_pause");
+  assert.equal(A.todayObjectType(pause!.item.data), "campaign", "准备暂停找广告活动的暂停动作");
+  assert.equal(await B.todayAskOf(owner, "准备暂停「日常拉新」", clock), null, "不在「今天」里的不认");
+  const en = await B.todayAskOf(owner, "Prepare to pause “Brand Always On”", clock);
+  assert.equal(en?.intent, "prepare_pause", "英文按钮的话也认");
+});
+
+test("「看看」：today_brief 给活动名单与昨天、前 7 天的数（编号能直接拿去暂停）；表格副标题写对比的是哪两段、花费带币种", async () => {
+  const key = `site:${(await getOntology(owner, "core")).id}:bounce:${Y}`;
+  const brief = await B.todayBrief(owner, { key, locale: "zh", metric: () => null, now: clock });
+  assert.equal(brief.items.length, 1);
+  const it = brief.items[0];
+  assert.equal(it.sentence, "「2611_retarget」落地页跳出率升到 80%，广告还在花钱");
+  assert.deepEqual(it.columns!.map((c) => [c.label, c.format]), [["昨天花费", "currency"], ["昨天跳出率", "percent"], ["前 7 天跳出率", "percent"], ["昨天到站访问", "number"]]);
+  assert.deepEqual(it.objects!.map((o) => [o.title, o.v1, o.v2, o.v3, o.v4]), [["2611_retarget", 1000, 0.8, 0.5, 160]]);
+  assert.ok(it.objects![0].oid);
+  const plan = { locale: "zh", ids: { brief: "call_b", card: "call_c", act: "call_a" } } as never;
+  const card = A.lookCard(plan, JSON.parse(JSON.stringify(it)));
+  assert.equal(card!.subtitle, "1 个广告活动 · 昨天与前 7 天比");
+  assert.equal(card!.title, it.sentence);
+  const cols = (card!.data as { columns: { key: string; type: string; unit?: string }[] }).columns;
+  assert.deepEqual(cols[1], { key: "v1", label: "昨天花费", type: "currency", unit: "CNY" });
+  assert.equal(cols[2].type, "percent");
+});
+
+// ---------------------------------------------------------------- 接上新平台发布后马上重算
+
+test("发布时多了平台（刚接上 Ptengine）→ 「今天」全量重算排到现在；同样的平台再发布不动", async () => {
+  const meta = templateCore(templateOf("dtc"), { platforms: { meta: "meta-ads" }, settings, locale: "zh", timezone: "Asia/Shanghai", currency: "CNY" });
+  const both = templateCore(templateOf("dtc"), { platforms: { meta: "meta-ads", ptengine: "ptengine" }, settings, locale: "zh", timezone: "Asia/Shanghai", currency: "CNY" });
+  assert.equal(T.gainedPlatform(meta, both), true);
+  assert.equal(T.gainedPlatform(both, both), false);
+  assert.equal(T.gainedPlatform(null, meta), true, "第一次发布也算");
+  await repo(HomeToday).update({ workspaceId: ws, userId: ownerId }, { fullAt: clock });
+  // 同样的平台再发一版：不动
+  const cur = await getOntology(owner, "core");
+  const again = structuredClone(cur.data.draft) as typeof both;
+  again.description = (again.description ?? "") + " ";
+  await saveDraft(owner, "core", { definition: again, expectedDraftHash: cur.data.draftHash });
+  await publish(owner, "core");
+  assert.equal(Number((await repo(HomeToday).findOneByOrFail({ workspaceId: ws, userId: ownerId })).fullAt), clock);
+  // 先退回只有 Meta，再补上 Ptengine 发布：发布本身就把「今天」排成重算
+  for (const def of [meta, both]) {
+    const c = await getOntology(owner, "core");
+    await saveDraft(owner, "core", { definition: def, expectedDraftHash: c.data.draftHash });
+    if (def === both) await repo(HomeToday).update({ workspaceId: ws, userId: ownerId }, { fullAt: clock });
+    await publish(owner, "core");
+  }
+  assert.equal((await repo(HomeToday).findOneByOrFail({ workspaceId: ws, userId: ownerId })).fullAt, null);
+  const job = await sched.getJob(ws, T.TODAY_JOB, "ws");
+  assert.ok(job && job.nextRunAt <= clock, "排到现在");
+});

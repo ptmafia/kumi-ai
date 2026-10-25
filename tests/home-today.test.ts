@@ -393,7 +393,7 @@ test("降频：一类连续 3 天出现却没点，之后每 3 天出现一次�
     assert.equal(bad.status, 400);
     const ok = await app.request("/home/today/prefs");
     assert.equal(ok.status, 200);
-    assert.deepEqual(ok.body.kinds.map((k: any) => k.kind), ["connection", "stock", "rule", "pending", "goal", "anomaly"]);
+    assert.deepEqual(ok.body.kinds.map((k: any) => k.kind), ["connection", "stock", "site", "rule", "pending", "goal", "anomaly"]);
   } finally {
     clock = day0;
     // 清掉偏好，免得影响后面的用例

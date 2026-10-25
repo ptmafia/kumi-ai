@@ -20,6 +20,8 @@ import { todayBySections } from "../../shared/ui-config.ts";
 import { envNonNegativeInt } from "../env-number.ts";
 import { consumeDailyQuota, ensureJob, registerJobKind, schedulerNow } from "../engine/scheduler.ts";
 import { registerMemberRemoved } from "../ontology/owners.ts";
+import { onPublished } from "../ontology/publish.ts";
+import type { OntologyDef } from "../../shared/ontology/types.ts";
 import { listAssets } from "../assets/repo";
 import { translate, LOCALES, type Locale } from "../../shared/i18n/index.ts";
 import { zonedTime, ymdInZone } from "../../shared/automations.ts";
@@ -227,6 +229,26 @@ registerJobKind(TODAY_JOB, {
     if (!r.active) return { nextRunAt: null };
     return { nextRunAt: r.more ? now + 30_000 : nextTick(ctx.workspaceId, now) };
   },
+});
+
+/**
+ * 接上新平台后马上重算（P 流）：这个工作空间所有人的「今天」标成要全量、任务排到现在——刚接上 Ptengine 的人不用等到第二天 08:00
+ * 才看到第一条联合发现。全量额度照旧（HOME_TODAY_FULL_PER_DAY）。
+ */
+export async function markTodayStale(workspaceId: string, now: number): Promise<void> {
+  await repo(HomeToday).update({ workspaceId }, { fullAt: null });
+  await ensureJob(workspaceId, TODAY_JOB, JOB_KEY, now);
+}
+
+/** 一份定义里用到的平台（来源绑定的数据包平台） */
+const platformsOf = (def: OntologyDef | null): Set<string> => new Set((def?.types ?? []).flatMap((t) => (t.sources ?? []).map((x) => x.pack?.platform ?? "")).filter(Boolean));
+/** 这次发布多了平台（例如默认本体补上了刚接的 Ptengine）；平时改口径不算 */
+export const gainedPlatform = (published: OntologyDef | null, next: OntologyDef): boolean => {
+  const before = platformsOf(published);
+  return [...platformsOf(next)].some((p) => !before.has(p));
+};
+onPublished(async (input) => {
+  if (gainedPlatform(input.published, input.next)) await markTodayStale(input.ctx.workspaceId, schedulerNow());
 });
 
 // 成员离开：删掉他的这一行

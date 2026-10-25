@@ -8,7 +8,8 @@
 import { McpNoticeLine } from "./McpNoticeLine";
 import { SyncDoneNote } from "./SyncDoneNote";
 import { SyncFollowLine } from "@/features/ontology/SyncFollowLine";
-import { syncFollowTypes } from "@/features/ontology/syncModel";
+import { syncFollowTypes, syncSupersededTurns } from "@/features/ontology/syncModel";
+import { SyncSupersededContext } from "@/features/cards/syncSuperseded";
 import { Fragment, memo, useMemo, useRef } from "react";
 import type { AgentAvatar as AvatarValue } from "../../../shared/agent-avatar.ts";
 import type { AgentConfig, Resource, ArtifactConfig } from "../../../shared/types";
@@ -691,7 +692,7 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
         </Fragment>
       ))}
       {/* 这一轮确认过同步、还在回填：回答下面挂一条回填状态（S 按需同步），回填完自己消失 */}
-      {!t.running && syncFollow.length > 0 && <SyncFollowLine types={syncFollow} />}
+      {!t.running && syncFollow && <SyncFollowLine types={syncFollow.types} group={syncFollow.group} />}
       {/* 卡片刚出来、下一段还没开始：在想下一步写在卡片下面（不回到上面那段里） */}
       {layout.pending && v.activity && (v.activity.kind === "think" || v.activity.kind === "reason" || v.activity.kind === "prepare") && <WorkThinking activity={v.activity} />}
       {!layout.body.some((i) => i.id === "last-run-notice") && guardLines}
@@ -774,11 +775,14 @@ export function Transcript(p: TranscriptProps) {
   const pools = useMemo(() => poolsByTurn(turns), [turns]);
   // 纠正即沉淀（T 可信与可控）：只看最后一轮——用户接着说下一句，这一行就随那一轮留在历史里、不再显示
   const correction = useMemo(() => (turns.length ? correctionOffer(turns, turns.length - 1) : null), [turns]);
+  // 回填完接着回答之前的那些轮：卡片是部分结果，不再写「回填中」（S 按需同步，复评 I5）
+  const syncSuperseded = useMemo(() => syncSupersededTurns(turns), [turns]);
   const cardEnv = useMemo<CardEnv>(() => ({ sessionId: p.sessionId, readOnly: !canEdit || !!p.archived, onOpenStep: openStep }), [p.sessionId, canEdit, p.archived]);
   return (
     <CardEnvContext.Provider value={cardEnv}>
     <div className={cn("flex flex-col", LAYOUT[p.variant])} data-transcript={p.variant}>
       {turns.map((t) => {
+        const superseded = syncSuperseded.has(t.id);
         const by = p.bylineOf?.(t);
         const numbers = pools.get(t.id);
         const isLast = t === last;
@@ -787,8 +791,8 @@ export function Transcript(p: TranscriptProps) {
         const ended = !live?.activity && info ? (info.status === "failed" ? "failed" : info.status === "cancelled" ? "stopped" : info.status === "completed" && limitedSummary(info.guard) ? "limited" : undefined) : undefined;
         const mv = t.user?.mention ? (p.mentionView?.(t.user.mention) ?? { name: t.user.mention.name }) : null;
         return (
+        <SyncSupersededContext.Provider key={t.id} value={superseded}>
         <TurnView
-          key={t.id}
           turn={t}
           numbers={numbers}
           isLast={isLast}
@@ -844,6 +848,7 @@ export function Transcript(p: TranscriptProps) {
           correction={isLast ? correction : null}
           cb={cb}
         />
+        </SyncSupersededContext.Provider>
         );
       })}
       {artifacts.orphans.map((r) => (

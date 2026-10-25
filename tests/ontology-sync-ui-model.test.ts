@@ -52,7 +52,9 @@ test("确认卡：估不出条数、套餐不限、会超过容量、有一项�
   assert.match(html, /邮箱、手机这类个人信息不存/);
   assert.doesNotMatch(html, /ad_spend_daily/);
   assert.doesNotMatch(html, /本体对象/, "不用「本体对象」这个术语");
-  assert.match(html, /<a [^>]*href="#\/ontology\/core\?open=sync"[^>]*>在「同步到 Kumi 的数据」里暂停/, "「随时停」能点，直接打开同步抽屉");
+  // 确认前还没有同步：「随时停」只说明去哪停，不放链接（复评 I2：点了会离开等确认的对话、落到空抽屉）
+  assert.doesNotMatch(html, /<a [^>]*open=sync/);
+  assert.match(html, /开始同步后，在本体页「同步到 Kumi 的数据」里随时暂停，或停止并删除已同步的数据/);
 });
 
 const view = (o: Partial<SyncView> = {}): SyncView => ({
@@ -85,7 +87,6 @@ test("每种状态：标签、色调、一句话、按钮（成员没有按钮�
   const updating = view({ updating: true });
   assert.deepEqual([syncState(updating).label, syncState(updating).tone], ["正在更新", "info"]);
   assert.match(syncState(updating).detail, /^正在取最新的数据 · 数据截至 /);
-  assert.deepEqual(syncActions(updating, true), { primary: null, more: ["pause", "stop"] });
   const err = view({ status: "error", error: { code: "not_connected", message: "{platform} 的连接失效或还没连接（同步用的是 {name} 的连接）", params: { platform: "Shopify", name: "Aki" }, next: { kind: "connect", connectUrl: "#/connections/integrations?id=x" } } });
   assert.deepEqual([syncState(err).label, syncState(err).tone, syncState(err).detail], ["出错", "err", "Shopify 的连接失效或还没连接（同步用的是 Aki 的连接）。重新连好后会自动接着同步"]);
   // 连接失效：主按钮去连接；连好以后要能「重试」接着同步
@@ -93,7 +94,7 @@ test("每种状态：标签、色调、一句话、按钮（成员没有按钮�
   // 同步用的就是你自己的连接：不给「换成用我的连接」
   assert.deepEqual(syncActions({ ...err, syncUser: { id: "u1", name: "林夏", me: true } }, true), { primary: "connect", more: ["resume", "stop"] });
   assert.equal(syncUserText({ ...err, syncUser: { id: "u1", name: "林夏", me: true } }), "用你的连接");
-  assert.equal(syncUserText({ ...err, syncUser: { id: "u2", name: "周岚" } }), "用 周岚 的连接");
+  assert.equal(syncUserText({ ...err, syncUser: { id: "u2", name: "周岚" } }), "用周岚的连接", "中文名字两侧不夹空格");
   assert.deepEqual(syncActions(view({ status: "error", error: { code: "member_left", message: "x", next: { kind: "takeover" } } }), true).primary, "takeover");
   assert.deepEqual(syncActions(view({ status: "error", error: { code: "platform", message: "x", next: { kind: "retry" } } }), true).primary, "resume");
   assert.equal(actionLabel("resume", view({ status: "error" })), "重试");
@@ -148,6 +149,9 @@ test("卡片：同步数据还在回填时，卡片下面写明只含哪天以�
   assert.deepEqual(m.syncPartial, { from: "2026-08-01", backfilling: true, etaSeconds: 300, to: "2026-10-25" });
   const notes = sourceNotes([{ stepId: "s", label: "x", metric: m } as never], "zh");
   assert.ok(notes.some((n) => /还在同步历史数据：这次只算了 .*8.*1.*–.*10.*25.*，预计还要约 5 分钟/.test(n)), JSON.stringify(notes));
+  // 按月看但已同步的不到两个月：服务端先按周给，卡片写明
+  const weekly = metricSourceOf({ ...value, sync: { ...value.sync, grainFrom: "month" }, grain: "week" })!;
+  assert.match(sourceNotes([{ stepId: "s", label: "x", metric: weekly } as never], "zh").join("\n"), /已同步的不到两个月，先按周给出/);
   const { syncingSources } = await import("../src/features/cards/explain.ts");
   assert.equal(syncingSources([{ stepId: "s", label: "x", metric: m } as never]), true, "卡片出处的提醒写「回填中」，不写「没取全」");
 });
@@ -158,7 +162,7 @@ test("卡片：归因没对上的订单写明笔数与金额", async () => {
   const value = { metric: { name: "roas" }, provenance: { title: "ROAS（自有口径）", perspective: "ours", version: 1, scope: "core", mode: "stored", synced: true, platforms: ["Shopify", "Meta"] }, attribution: { unmatched: 3, ambiguous: 2, unmatchedAmount: 330, currency: "CNY", type: "订单", target: "广告活动" }, rows: [], total: { value: 1 } };
   const m = metricSourceOf(value)!;
   const notes = sourceNotes([{ stepId: "s", label: "x", metric: m } as never], "zh");
-  assert.ok(notes.some((n) => /3 笔订单（.*330.*）没对上广告活动，不算进分子/.test(n)), JSON.stringify(notes));
+  assert.ok(notes.some((n) => /另有 3 笔订单（.*330.*）对不上广告活动，没算进任何一个广告活动/.test(n)), JSON.stringify(notes));
   assert.ok(notes.some((n) => /2 笔订单的活动参数对上了不止一个广告活动/.test(n)), JSON.stringify(notes));
 });
 
@@ -240,9 +244,79 @@ test("对话里的回填状态条：这一轮确认过同步、还在回填时�
     { id: "m", toolName: "compute_metric", status: "error", result: "x", children: [] },
     { id: "s", toolName: "sync_data", status: "done", result, children: [] },
   ] as any[];
-  assert.deepEqual(syncFollowTypes(steps), ["order", "ad_spend_daily"]);
-  assert.deepEqual(syncFollowTypes([{ ...steps[1], result: JSON.stringify({ status: "ready", types: [{ type: "order" }] }) }] as any[]), [], "这一步里已经同步完：不挂");
-  const views = [view({ type: "order", status: "backfilling", progress: { done: 80, total: 366 }, etaSeconds: 30 }), view({ type: "ad_spend_daily", title: "每日广告花费", status: "backfilling", progress: { done: 120, total: 366 }, etaSeconds: 200 }), view({ type: "customer", title: "客户", status: "backfilling" })];
-  assert.equal(syncFollowText(views, ["order", "ad_spend_daily"]), "订单、每日广告花费回填中 · 已回填 100 / 366 天 · 预计还要约 3 分钟");
-  assert.equal(syncFollowText([view({ type: "order" }), view({ type: "ad_spend_daily" })], ["order", "ad_spend_daily"]), null, "都回填完：不显示");
+  // 那一步的编号就是等回答的问题那一组（server/ontology/sync-tools.ts 用调用编号当 group）
+  assert.deepEqual(syncFollowTypes(steps), { types: ["order", "ad_spend_daily"], group: "s" });
+  assert.equal(syncFollowTypes([{ ...steps[1], result: JSON.stringify({ status: "ready", types: [{ type: "order" }] }) }] as any[]), null, "这一步里已经同步完：不挂");
+  assert.deepEqual(syncFollowTypes([{ ...steps[1], result: JSON.stringify({ status: "error", types: [{ type: "order" }] }) }] as any[])?.types, ["order"], "这一步结束时已经出错：照样挂（写原因）");
+  const f = { types: ["order", "ad_spend_daily"], group: "s" };
+  const pend = { pending: ["s"] };
+  const views = [view({ type: "order", status: "backfilling", progress: { done: 80, total: 366 }, etaSeconds: 30, ...pend }), view({ type: "ad_spend_daily", title: "每日广告花费", status: "backfilling", progress: { done: 120, total: 366 }, etaSeconds: 200, ...pend }), view({ type: "customer", title: "客户", status: "backfilling" })];
+  assert.deepEqual(syncFollowText(views, f), { phase: "filling", tone: "info", text: "订单、每日广告花费回填中 · 已回填 100 / 366 天 · 预计还要约 3 分钟" });
+  assert.equal(syncFollowText([view({ type: "order" }), view({ type: "ad_spend_daily" })], f), null, "都回填完：不显示");
+  // 复评 C1：回填途中出错 / 暂停时不能无声消失（看起来像回填完了）
+  const errView = (o: Partial<SyncView> = {}) => view({ type: "order", status: "error", progress: { done: 80, total: 366 }, error: { code: "not_connected", message: "{platform} 的连接失效或还没连接（同步用的是你的连接）", params: { platform: "Shopify" } }, ...o });
+  const err = syncFollowText([errView(pend), view({ type: "ad_spend_daily", status: "backfilling", ...pend })], f);
+  assert.equal(err?.phase, "error");
+  assert.equal(err?.tone, "warn");
+  assert.match(err!.text, /^订单同步出错：Shopify 的连接失效或还没连接（同步用的是你的连接） · 修好后会在这里接着回答$/);
+  const paused = syncFollowText([view({ type: "order", status: "paused", progress: { done: 80, total: 366 }, pausedReason: "user", paused: { by: "林夏", at: 0 }, ...pend })], { types: ["order"], group: "s" });
+  assert.equal(paused?.phase, "paused");
+  assert.match(paused!.text, /^订单同步已暂停 · 恢复后会在这里接着回答$/);
+  assert.equal(syncFollowText([], { types: ["order"], group: "s" }), null, "停止并删除了：不显示");
+  // 复评 N1：只在真的还会接着回答时才这么说
+  assert.equal(syncFollowText([errView({ progress: { done: 366, total: 366 } })], { types: ["order"], group: "s" }), null, "那个问题已经接着回答过了（回填完、不在 pending 里），之后才出错：不挂");
+  assert.equal(syncFollowText([errView({ progress: { done: 366, total: 366 }, pending: ["s"] })], { types: ["order"], group: "s" })?.phase, "error", "还在等的问题：照常挂");
+  const noAsk = syncFollowText([errView()], { types: ["order"] });
+  assert.match(noAsk!.text, /^订单同步出错：.+ · 修好后会自动接着同步$/, "没有在等的问题：不许诺接着回答");
+  assert.equal(syncFollowText([errView({ progress: { done: 366, total: 366 } })], { types: ["order"] }), null, "早就回填完、之后才出错的旧对话：不挂");
+});
+
+
+test("回填状态条：看得见的文字不进读屏播报（每 5 秒变一次），读屏只在开始、出错、完成时播一句", async () => {
+  const { followAnnouncement } = await import("../src/features/ontology/syncModel.ts");
+  assert.equal(followAnnouncement({ phase: "filling", tone: "info", text: "x" }, ["订单"], true), "正在回填订单");
+  assert.equal(followAnnouncement({ phase: "error", tone: "warn", text: "订单同步出错：y" }, ["订单"], true), "订单同步出错：y");
+  assert.equal(followAnnouncement(null, ["订单"], true), "订单回填完了，Kumi 会接着回答");
+  assert.equal(followAnnouncement(null, ["订单"], false), "订单回填完了，可以接着问了");
+});
+
+test("点「立即更新」后按钮不换走：原位置变成禁用的「更新中…」，焦点和位置都不变（复评 N2）", async () => {
+  const updating = view({ updating: true });
+  assert.deepEqual(syncActions(updating, true), { primary: null, more: ["refresh", "pause", "stop"] });
+  assert.equal(actionLabel("refresh", updating), "更新中…");
+  const { SyncItem } = await import("../src/features/ontology/SyncDrawer.tsx");
+  const html = renderToStaticMarkup(h(SyncItem, { v: updating, canManage: true, onChanged: () => {} }));
+  assert.match(html, /<button[^>]*disabled=""[^>]*data-sync-action="refresh"[^>]*>更新中…<\/button>|<button[^>]*data-sync-action="refresh"[^>]*disabled=""[^>]*>更新中…<\/button>/);
+});
+
+test("抽屉列表顺序固定：按类型名，不随更新时间跳位置", async () => {
+  const { sortSyncViews } = await import("../src/features/ontology/syncModel.ts");
+  const list = [view({ type: "order", title: "订单" }), view({ type: "customer", title: "客户" }), view({ type: "ad_spend_daily", title: "每日广告花费" })];
+  assert.deepEqual(sortSyncViews(list).map((v) => v.type), ["order", "customer", "ad_spend_daily"], "按界面语言排类型名（中文按拼音：订单、客户、每日广告花费）");
+  assert.deepEqual(sortSyncViews([list[2], list[0], list[1]]).map((v) => v.type), ["order", "customer", "ad_spend_daily"], "和原来的顺序无关");
+});
+
+test("回填完以后：这一轮之前的部分答案卡不再写「回填中」，改成灰字「早先的部分结果」并说明完整结果在后面", async () => {
+  const { supersededSources, anyIncomplete } = await import("../src/features/cards/explain.ts");
+  const { sourceNotes } = await import("../src/features/cards/sources.ts");
+  const src = [{ stepId: "s", label: "x", metric: { name: "mer", title: "MER", syncPartial: { from: "2026-09-08", backfilling: true, etaSeconds: 120, to: "2026-10-25" } } }] as never[];
+  const after = supersededSources(src);
+  assert.equal(anyIncomplete(after), false);
+  const notes = sourceNotes(after, "zh");
+  assert.deepEqual(notes, [], "不是提醒（不画提醒色和三角）");
+  const { supersededNote } = await import("../src/features/cards/sources.ts");
+  assert.match(supersededNote(after, "zh") ?? "", /^这是回填中途先给的部分结果（只含 .*9.*8.*–.*10.*25.*），完整结果在后面的回答里$/);
+  assert.equal(supersededNote(src, "zh"), null);
+  const { syncSupersededTurns } = await import("../src/features/ontology/syncModel.ts");
+  const turns = [{ id: "t1", user: { text: "q" } }, { id: "t2", user: { text: "", syncDone: { types: ["订单"] } } }, { id: "t3", user: { text: "q2" } }] as never[];
+  assert.deepEqual([...syncSupersededTurns(turns)], ["t1"]);
+});
+
+test("归因说明：不说「分子」，写占比与对结果的影响", async () => {
+  const { metricSourceOf } = await import("../server/engine/cards/sources.ts");
+  const { sourceNotes } = await import("../src/features/cards/sources.ts");
+  const value = { metric: { name: "roas" }, provenance: { title: "ROAS（自有口径）", perspective: "ours", version: 1, scope: "core", mode: "stored", synced: true, platforms: ["Shopify", "Meta"] }, attribution: { unmatched: 18, ambiguous: 0, unmatchedAmount: 7311, currency: "CNY", share: 0.2, type: "订单", target: "广告活动" }, rows: [], total: { value: 1 } };
+  const notes = sourceNotes([{ stepId: "s", label: "x", metric: metricSourceOf(value)! } as never], "zh");
+  assert.ok(notes.some((n) => /^另有 18 笔订单（.*7,311.*，约占 20%）对不上广告活动，没算进任何一个广告活动，各广告活动的比值可能偏低$/.test(n)), JSON.stringify(notes));
+  assert.ok(!notes.some((n) => /分子/.test(n)));
 });

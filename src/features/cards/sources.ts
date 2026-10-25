@@ -8,7 +8,7 @@ import { metricSourceLabel } from "../../../shared/ontology/labels.ts";
 import { LOCALE_TAG } from "../../../shared/i18n/index.ts";
 import { msg, translate, type Locale } from "../../../shared/i18n/index.ts";
 import { locale } from "@/lib/i18n";
-import { certificationText, incompleteText } from "./explain";
+import { certificationText, incompleteText, shortDate } from "./explain";
 import { basisConfirmed, basisStatusNow } from "./basisState";
 
 /** 出处标「平台口径」 */
@@ -89,6 +89,14 @@ export function sourceHint(sources: CardSourceInfo[], loc: Locale = locale()): s
   return sources.some((s) => recentLive(s.metric)) ? translate(loc, msg("平台数据可能还在更新")) : null;
 }
 
+/** 回填完以后，更早给的部分结果（复评 I5）：一句灰字说明（不是提醒）；不是这种卡时 null */
+export function supersededNote(sources: CardSourceInfo[], loc: Locale = locale()): string | null {
+  const sp = sources.find((s) => s.metric?.syncSuperseded)?.metric?.syncSuperseded;
+  if (!sp) return null;
+  const span = sp.to ? translate(loc, msg("{from}–{to}"), { from: shortDate(sp.from, loc), to: shortDate(sp.to, loc) }) : translate(loc, msg("{from} 起"), { from: shortDate(sp.from, loc) });
+  return translate(loc, msg("这是回填中途先给的部分结果（只含 {span}），完整结果在后面的回答里"), { span });
+}
+
 /** 截断、多币种的提示（按指标去重） */
 export function sourceNotes(sources: CardSourceInfo[], loc: Locale = locale()): string[] {
   const out: string[] = [];
@@ -99,13 +107,16 @@ export function sourceNotes(sources: CardSourceInfo[], loc: Locale = locale()): 
     const line = why ? `${metricTitle(s.metric!, loc)} · ${why}` : null;
     if (line && !out.includes(line)) out.push(line);
   }
-  // 按订单归因：没对上 / 同名对上多个的订单写明（ROAS 只算了对上的那些）
+  // 按订单归因：没对上 / 同名对上多个的订单写明（比值只算了对上的那些）
   for (const s of sources) {
     const a = s.metric?.attribution;
     if (!a) continue;
     if (a.unmatched) {
-      const amount = a.unmatchedAmount !== undefined ? translate(loc, msg("（{amount}）"), { amount: `${a.currency ? `${a.currency} ` : ""}${a.unmatchedAmount.toLocaleString(LOCALE_TAG[loc])}` }) : "";
-      const line = translate(loc, msg("{n} 笔{type}{amount}没对上{target}，不算进分子"), { n: a.unmatched, type: a.type, target: a.target, amount });
+      // 金额写法和表格一致（¥7,311），不写「CNY 7,311」
+      const money = a.unmatchedAmount !== undefined ? (a.currency ? new Intl.NumberFormat(LOCALE_TAG[loc], { style: "currency", currency: a.currency, maximumFractionDigits: 0 }).format(a.unmatchedAmount) : a.unmatchedAmount.toLocaleString(LOCALE_TAG[loc])) : "";
+      const share = typeof a.share === "number" && a.share > 0 ? `${a.share < 0.01 ? "<1" : Math.round(a.share * 100)}%` : "";
+      const amount = money && share ? translate(loc, msg("（{amount}，约占 {share}）"), { amount: money, share }) : money ? translate(loc, msg("（{amount}）"), { amount: money }) : "";
+      const line = translate(loc, msg("另有 {n} 笔{type}{amount}对不上{target}，没算进任何一个{target}，各{target}的比值可能偏低"), { n: a.unmatched, type: a.type, target: a.target, amount });
       if (!out.includes(line)) out.push(line);
     }
     if (a.ambiguous) {

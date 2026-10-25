@@ -77,7 +77,7 @@ export function metricSourceOf(value: unknown, details?: unknown, titleOf?: (oid
     mode: p.mode === "stored" ? "stored" : "live",
     ...(p.mode === "stored" && p.synced === true ? { synced: true as const } : {}),
     ...(v.sync && typeof v.sync.coveredFrom === "string"
-      ? { syncPartial: { from: v.sync.coveredFrom, backfilling: v.sync.status === "backfilling", ...(typeof v.sync.etaSeconds === "number" ? { etaSeconds: v.sync.etaSeconds } : {}), ...(typeof v.sync.through === "string" ? { to: v.sync.through } : {}) } }
+      ? { syncPartial: { from: v.sync.coveredFrom, backfilling: v.sync.status === "backfilling", ...(typeof v.sync.etaSeconds === "number" ? { etaSeconds: v.sync.etaSeconds } : {}), ...(typeof v.sync.through === "string" ? { to: v.sync.through } : {}), ...(v.sync.grainFrom === "month" || v.sync.grainFrom === "week" ? { grainFrom: v.sync.grainFrom, grainTo: v.grain === "week" ? "week" : "day" } : {}) } }
       : {}),
     ...(v.attribution && typeof v.attribution.unmatched === "number" && (v.attribution.unmatched > 0 || v.attribution.ambiguous > 0) ? { attribution: v.attribution } : {}),
     ...(typeof p.asOf === "number" ? { asOf: p.asOf } : {}),

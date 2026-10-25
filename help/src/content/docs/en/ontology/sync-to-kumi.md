@@ -66,7 +66,7 @@ The first four are plain questions; Kumi shows the card when it works out that s
 > | After that | Refreshes the last 3 days every hour and rechecks the last 35 days daily (refunds, cancellations, late platform updates) |
 > | Connections used | Your Shopify, Meta, Google Ads connections |
 > | Who can use it | Anyone who can use the ontology can compute with this data |
-> | Stop anytime | Pause in "Data synced to Kumi", or stop and delete the synced data (click to open it directly) |
+> | Stop anytime | Once syncing starts, pause anytime in "Data synced to Kumi" on the ontology page, or stop and delete the synced data |
 >
 > **Start syncing** · **Deny**
 
@@ -92,23 +92,23 @@ This card appears whatever confirmation setting you use, including conversations
 | **After that** | How the data stays current after the backfill | Data that happens by date (orders, daily ad spend): last 3 days updated hourly, last 35 days rechecked daily; data such as customers: fully refreshed once a day | The schedule can't be changed; click **Update now** to update straight away |
 | **Connections used** | Whose platform authorization the background fetching uses | The connection of the person who confirms | Later you can switch with **Use my connection** |
 | **Who can use it** | Who can calculate with this data | Members who can use the ontology | — |
-| **Stop anytime** | Where to stop it; clicking this row opens sync management directly | — | After pausing, synced data can still be used; stop and delete removes the synced data |
+| **Stop anytime** | Where to stop it once syncing starts | — | After pausing, synced data can still be used; stop and delete removes the synced data |
 
-When the estimate would take you over your plan's storage, a warning appears below the card: "By this estimate it will exceed your plan's storage: sync pauses at the limit, and what's already synced can still be used. You can shorten the backfill first, or upgrade your plan". You can still confirm.
+When the estimate would take you over your plan's storage, a warning appears below the card: "By this estimate it will exceed your plan's storage: sync pauses at the limit, and what's already synced can still be used. Click "No, change it to…" to say how many months back to start, or upgrade your plan". You can still confirm.
 
 ## After you confirm: an answer from what's synced, then the full result
 
 1. Click **Start syncing**. That step on the work card shows the progress: "Syncing Order, Daily ad spend · 45 / 396 days backfilled · about 5 min to go · 20s elapsed" (several kinds of data are combined into one line, and the time left follows the slowest).
 2. Kumi waits up to about 45 seconds. If the backfill finishes in that time, it answers with the full data.
-3. If it hasn't finished, Kumi only calculates the stretch where everything it needs has been synced. For example, if orders are backfilled back to September 11 and spend goes further back, it calculates MER from 9/11 only, rather than dividing a year of spend by a few weeks of orders. The card's source line starts with "Backfilling" in the warning color, and below it reads "Still syncing history: this only covers 9/11–10/25, about 5 min to go"; when you look month by month, the month that's only partly synced is marked incomplete. Under the answer, a backfill progress line reads "Backfilling Order, Daily ad spend · 45 / 396 days done · about 5 min to go · View"; it updates every few seconds, and **View** opens sync management. If not even the first part is ready, Kumi asks you to ask again in a minute or two.
-4. When the backfill finishes, the backfill progress line goes away; a centered note appears in the same conversation, "Order, Daily ad spend finished syncing · Kumi is answering with the full data", and Kumi gives the full result, so you don't need to ask again. The person who asked also gets a notification ""Order, Daily ad spend" finished syncing; Kumi continued answering in the original conversation", which opens that conversation. If the conversation is busy with something else, the follow-up answer waits until it's done. If several people confirmed in different conversations, each of those conversations gets its own follow-up answer.
+3. If it hasn't finished, Kumi only calculates the stretch where everything it needs has been synced. For example, if orders are backfilled back to September 11 and spend goes further back, it calculates MER from 9/11 only, rather than dividing a year of spend by a few weeks of orders. The card's source line starts with "Backfilling" in the warning color, and below it reads "Still syncing history: this only covers 9/11–10/25, about 5 min to go". When you look month by month but less than two months is synced, Kumi gives it by week for now (by day for metrics that can't go by week), and the line says "(less than two months synced, shown by week for now)", so a chart isn't left with only one or two points; when you look month by month, the month that's only partly synced is marked incomplete. Under the answer, a backfill progress line reads "Backfilling Order, Daily ad spend · 45 / 396 days done · about 5 min to go · View"; it updates every few seconds, and **View** opens sync management over the conversation, so you don't leave it. If the backfill hits an error or is paused partway, the line doesn't go away; it switches to the warning color and gives the reason, for example "Syncing Order failed: The Shopify connection has expired… · once fixed, the answer continues here", and **Fix it** opens sync management. It only says "the answer continues here" while a question from this turn is still waiting for the full answer; if you only said "sync it" and no question is waiting, it reads "sync resumes on its own once fixed", and when the backfill finishes it says "you can ask now". Older conversations whose backfill finished long ago and only hit an error later no longer show this line (check notifications and sync management for errors). If not even the first part is ready, Kumi asks you to ask again in a minute or two.
+4. When the backfill finishes, the backfill progress line goes away, and the source line of the earlier partial answer card turns gray and reads "Earlier partial result", with "This is a partial result from partway through the backfill (covers 9/11–10/25 only); the full result is in a later answer" below it; a centered note appears in the same conversation, "Order, Daily ad spend finished syncing · Kumi is answering with the full data", and Kumi gives the full result, so you don't need to ask again. The person who asked also gets a notification ""Order, Daily ad spend" finished syncing; Kumi continued answering in the original conversation", which opens that conversation. If the conversation is busy with something else, the follow-up answer waits until it's done. If several people confirmed in different conversations, each of those conversations gets its own follow-up answer.
 
 ## What you'll see when it's done
 
 - Ask this kind of question again and Kumi calculates it straight away, with no card. When data from two platforms is used, the card's source says where each side comes from: "Source: MER (after refunds) · First-party · Synced: net sales, refunds from Shopify; spend from Meta", or "Cost per site visit · First-party · Synced: spend, clicks from Meta; campaign visits from Ptengine"; when only one platform is used, "Synced · Shopify only".
 - Open "How it's calculated" and the data row reads "Shopify, Meta data synced to Kumi · as of 10:42".
 - On the Metrics tab of the Ontology page, these metrics change from "Can't calculate yet" to "Uses data synced to Kumi".
-- ROAS (first-party) can be broken down by campaign, marketing initiative, channel and date, and can also be narrowed to a single campaign or marketing initiative. Orders that don't match a campaign aren't counted in the numerator, and below the card it says "Order: 120 (CNY 23,400) matched no Campaign and are left out of the numerator"; orders whose campaign name matches more than one campaign aren't assigned either: "Order: 8 have a campaign parameter matching more than one Campaign (same name), so they weren't attributed".
+- ROAS (first-party) can be broken down by campaign, marketing initiative, channel and date, and can also be narrowed to a single campaign or marketing initiative. Orders that don't match a campaign aren't assigned to any campaign, and below the card it says "Another 120 Order (CN¥23,400, about 18%) couldn't be matched to any Campaign, so they aren't counted toward any Campaign; each Campaign's ratio may be understated"; orders whose campaign name matches more than one campaign aren't assigned either: "Order: 8 have a campaign parameter matching more than one Campaign (same name), so they weren't attributed".
 - The ontology overview summary reads "Order, Daily ad spend are synced to Kumi, and the rest is queried live", and the data status label reads "Live queries + synced to Kumi".
 
 ## How it stays up to date, and which data is used
@@ -128,7 +128,7 @@ When syncing reaches the limit, it pauses on its own, and data already synced ca
 
 ## Where to see the status and manage it
 
-Open **Workspace → Ontology → Shared ontology → Overview**, find the "Data synced to Kumi" row under **Manage**, and click **View**. The row only appears once something is being synced. The "Stop anytime" row on the confirmation card, **View** on the backfill progress under an answer, and the error and pause notifications all open it directly.
+Open **Workspace → Ontology → Shared ontology → Overview**, find the "Data synced to Kumi" row under **Manage**, and click **View**. The row only appears once something is being synced. The error and pause notifications open it directly; **View** / **Fix it** on the backfill progress in a conversation opens the same drawer over the conversation. In the drawer, kinds of data are sorted by name and don't move when their status changes.
 
 The row shows the current state: "2 kinds of data · all up to date", "2 kinds of data · 1 backfilling", "2 kinds of data · 1 paused"; when something has an error or is paused at the limit, "2 kinds of data · 1 need attention" in the warning color.
 
@@ -138,12 +138,12 @@ The drawer has one item per kind of data: "Order · Shopify", its status, one li
 |---|---|---|
 | **Backfilling** | "45 / 396 days backfilled, about 5 min left", with a progress bar; data without dates says "First fetch in progress" | **Pause**, **Stop and delete** |
 | **Synced** | "Data as of 10/25, 10:42 · next update 10/25, 11:42" | **Update now**, **Pause**, **Stop and delete** |
-| **Updating** | Right after you click **Update now**: "Fetching the latest data · data as of 10/25, 10:42"; the drawer refreshes every few seconds and goes back to "Synced" when the fetch is done | **Pause**, **Stop and delete** |
+| **Updating** | Right after you click **Update now**: "Fetching the latest data · data as of 10/25, 10:42"; the drawer refreshes every few seconds and goes back to "Synced" when the fetch is done | **Updating…** (disabled in place), **Pause**, **Stop and delete** |
 | **Paused** (by someone) | "Paused by Kobayashi at 10/25, 11:02 · synced data can still be used but won't update" | **Resume**, **Stop and delete** |
 | **Paused** (plan limit reached) | "The ontology object limit for your plan (…) has been reached, so syncing is paused; data already synced can still be used" | **See plans**, **Resume**, **Stop and delete** |
 | **Error** | The reason (see the next section) | One main button: **Connect** / **Use my connection** / **Retry**; plus **Stop and delete** |
 
-Members and Viewers see the same status in the drawer, with "Syncing is managed by owners and editors; you can see the status." at the top and no buttons. Starting, pausing, resuming, switching connections, and stopping and deleting are all recorded in the audit log.
+Members and Viewers see the same status in the drawer, with the description "To sync new data, ask an Owner or Editor to tell Kumi in a conversation." and no buttons. Starting, pausing, resuming, switching connections, and stopping and deleting are all recorded in the audit log.
 
 ## If syncing fails
 

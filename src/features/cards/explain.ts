@@ -159,7 +159,8 @@ export function incompleteText(m: Metric, loc: Locale = locale()): string | null
   const sp = m.syncPartial;
   const span = sp ? (sp.to ? translate(loc, msg("{from}–{to}"), { from: shortDate(sp.from, loc), to: shortDate(sp.to, loc) }) : translate(loc, msg("{from} 起"), { from: shortDate(sp.from, loc) })) : "";
   const eta = sp?.etaSeconds ? translate(loc, msg("，预计还要约 {minutes} 分钟"), { minutes: Math.max(1, Math.round(sp.etaSeconds / 60)) }) : "";
-  const sync = sp ? (sp.backfilling ? translate(loc, msg("还在同步历史数据：这次只算了 {span}{eta}"), { span, eta }) : translate(loc, msg("只同步了这一段：这次只算了 {span}"), { span })) : null;
+  const step = sp?.grainFrom ? translate(loc, sp.grainFrom === "month" ? (sp.grainTo === "day" ? msg("（已同步的不到两个月，先按天给出）") : msg("（已同步的不到两个月，先按周给出）")) : msg("（已同步的不到两周，先按天给出）")) : "";
+  const sync = sp ? (sp.backfilling ? translate(loc, msg("还在同步历史数据：这次只算了 {span}{step}{eta}"), { span, step, eta }) : translate(loc, msg("只同步了这一段：这次只算了 {span}{step}"), { span, step })) : null;
   const e = m.explain;
   if (!e) return sync ?? (m.truncated ? translate(loc, msg("没取全，数字偏小")) : null);
   if (e.complete) return sync;
@@ -277,6 +278,20 @@ export function narrowSources(sources: CardSourceInfo[]): CardSourceInfo[] {
 }
 
 /** 出处那一行要不要变成提醒色：有指标没取全 */
+/**
+ * 回填完以后，更早给的部分结果（复评 I5）：去掉「回填中」与预计时间，换成「早先的部分结果」（灰字，sourceNotes 写明完整结果在后面）。
+ * 只动带 syncPartial 的出处；没有时原样返回。
+ */
+export function supersededSources(sources: CardSourceInfo[]): CardSourceInfo[] {
+  if (!sources.some((s) => s.metric?.syncPartial?.backfilling)) return sources;
+  return sources.map((s) => {
+    const sp = s.metric?.syncPartial;
+    // 只换回填中途的；同步窗口本来就晚于期间起点的那种（不会补全）照旧写清楚
+    if (!sp?.backfilling) return s;
+    const { syncPartial: _done, ...metric } = s.metric!;
+    return { ...s, metric: { ...metric, syncSuperseded: { from: sp.from, ...(sp.to ? { to: sp.to } : {}) } } };
+  });
+}
 /** 出处里有同步数据还在回填（卡片的提醒写「回填中」，不写「没取全」） */
 export const syncingSources = (sources: CardSourceInfo[]): boolean => sources.some((s) => !!s.metric?.syncPartial);
 export const anyIncomplete = (sources: CardSourceInfo[]): boolean => sources.some((s) => !!s.metric && incompleteText(s.metric) !== null);

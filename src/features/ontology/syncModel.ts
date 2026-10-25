@@ -39,7 +39,7 @@ export function dayText(ymd: string): string {
   return new Intl.DateTimeFormat(locale() === "zh" ? "zh-CN" : locale() === "ja" ? "ja-JP" : "en-US", { year: "numeric", month: "numeric", day: "numeric", timeZone: "UTC" }).format(new Date(Date.UTC(y, m - 1, d)));
 }
 
-/** 确认卡里「随时停」那一行：可以点，直接打开本体页的同步抽屉 */
+/** 确认卡里「随时停」那一行（只说明去哪停：确认前还没有同步，不放链接，复评 I2） */
 export const SYNC_STOP_ROW = msg("随时停");
 
 /** 确认卡的几行：[标题, 内容]；warnings：会超过容量时的提醒 */
@@ -63,8 +63,8 @@ export function syncCardRows(d: SyncCardData): { rows: [string, string][]; note:
   rows.push([t("之后"), kinds.length === 1 ? cadenceText(kinds[0]) : joinList(todo.map((x) => t("{type}{cadence}", { type: x.title, cadence: cadenceText(x.kind) })))]);
   rows.push([t("用谁的连接"), t("你的 {platforms} 连接", { platforms: joinList(d.platforms) })]);
   rows.push([t("谁能用"), t("能用本体的成员都能用这些数据算")]);
-  rows.push([t(SYNC_STOP_ROW), t("在「同步到 Kumi 的数据」里暂停，或停止并删除已同步的数据")]);
-  const warnings = e.over ? [t("按估算会超过套餐存储额度：到上限时同步会暂停，已同步的照常能算。可以先缩短回填，或升级套餐")] : [];
+  rows.push([t(SYNC_STOP_ROW), t("开始同步后，在本体页「同步到 Kumi 的数据」里随时暂停，或停止并删除已同步的数据")]);
+  const warnings = e.over ? [t("按估算会超过套餐存储额度：到上限时同步会暂停，已同步的照常能算。可以点「不，改成…」说从几个月前开始回填，或升级套餐")] : [];
   return { rows, note: t("邮箱、手机这类个人信息不存"), warnings };
 }
 
@@ -98,7 +98,7 @@ export function syncState(v: SyncView): SyncState {
 
 /** 范围与条数一行：「2025-09-25 至 2026-10-25 · 3.2 万条」 */
 export function syncRangeText(v: SyncView): string {
-  const rows = t("{n} 条", { n: countText(v.rows) });
+  const rows = t("sync::{n} 条", { n: countText(v.rows) });
   if (v.kind === "snapshot" || !v.coveredFrom) return rows;
   return t("{from} 至 {to} · {rows}", { from: dayText(v.coveredFrom), to: dayText(v.coveredTo ?? v.coveredFrom), rows });
 }
@@ -116,7 +116,8 @@ export function syncActions(v: SyncView, canManage: boolean): { primary: SyncAct
     return { primary, more: ["stop"] };
   }
   if (v.status === "paused") return { primary: v.pausedReason === "quota" ? "plan" : "resume", more: v.pausedReason === "quota" ? ["resume", "stop"] : ["stop"] };
-  return { primary: null, more: v.status === "ready" && !v.updating ? ["refresh", "pause", "stop"] : ["pause", "stop"] };
+  // 正在更新时「立即更新」留在原位、变成禁用的「更新中…」（复评 N2：换走后鼠标下面成了「暂停」、键盘焦点丢失）
+  return { primary: null, more: v.status === "ready" ? ["refresh", "pause", "stop"] : ["pause", "stop"] };
 }
 
 export const SYNC_ACTION_LABEL: Record<SyncAction, string> = {
@@ -130,7 +131,7 @@ export const SYNC_ACTION_LABEL: Record<SyncAction, string> = {
 };
 
 /** 「恢复」与「重试」：暂停的写恢复，出错的写重试 */
-export const actionLabel = (a: SyncAction, v: SyncView) => (a === "resume" && v.status === "paused" ? t("automations::恢复") : t(SYNC_ACTION_LABEL[a]));
+export const actionLabel = (a: SyncAction, v: SyncView) => (a === "resume" && v.status === "paused" ? t("automations::恢复") : a === "refresh" && v.updating ? t("更新中…") : t(SYNC_ACTION_LABEL[a]));
 
 /** 本体页「管理」里那一行的现状：没有同步的类型时 null（不显示这一行） */
 export function syncRowStatus(views: SyncView[] | null): { text: string; warn: boolean } | null {
@@ -145,31 +146,71 @@ export function syncRowStatus(views: SyncView[] | null): { text: string; warn: b
 }
 
 /** 用谁的连接：自己的写「用你的连接」 */
-export const syncUserText = (v: SyncView): string => (v.syncUser?.me ? t("用你的连接") : v.syncUser?.name ? t("用 {name} 的连接", { name: v.syncUser.name }) : "");
+export const syncUserText = (v: SyncView): string => (v.syncUser?.me ? t("用你的连接") : v.syncUser?.name ? t("用{name}的连接", { name: v.syncUser.name }) : "");
 
 // ---------------------------------------------------------------- 对话里的回填状态条
 
-/** 这一轮里确认过的同步、那一步结束时还在回填的类型（sync_data 的结果）；没有时 [] */
-export function syncFollowTypes(steps: readonly { toolName: string; status: string; result?: string }[]): string[] {
+/** 这一轮里确认过的同步：那一步结束时还没同步完（回填中、出错、暂停）的类型，和这一组的编号（= 那一步的调用编号）；没有时 null */
+export function syncFollowTypes(steps: readonly { id: string; toolName: string; status: string; result?: string }[]): { types: string[]; group: string } | null {
   const s = [...steps].reverse().find((x) => x.toolName === "sync_data" && x.status === "done" && x.result);
-  if (!s) return [];
+  if (!s) return null;
   try {
     const r = JSON.parse(s.result!) as { status?: string; types?: { type?: unknown }[] };
-    if (r.status !== "backfilling") return [];
-    return (r.types ?? []).map((x) => String(x.type ?? "")).filter(Boolean);
+    // 那一步结束时还在回填、或已经出错 / 暂停：挂状态条（出错时写原因）；已同步完的不挂
+    if (r.status === "ready" || !r.status) return null;
+    const types = (r.types ?? []).map((x) => String(x.type ?? "")).filter(Boolean);
+    return types.length ? { types, group: s.id } : null;
   } catch {
-    return [];
+    return null;
   }
 }
 
-/** 「订单、每日广告花费回填中 · 已回填 100 / 366 天 · 预计还要约 3 分钟」：天数取平均，预计取最慢的一类；都回填完时 null（不显示） */
-export function syncFollowText(views: SyncView[], types: string[]): string | null {
-  const mine = views.filter((v) => types.includes(v.type));
-  const filling = mine.filter((v) => v.status === "backfilling");
+export type FollowState = { phase: "filling" | "error" | "paused"; tone: "info" | "warn"; text: string };
+
+/**
+ * 回答下面那条回填状态：回填中写进度与预计（天数取平均，预计取最慢的一类）；有一类出错 / 暂停时提醒色写原因（复评 C1：不能无声消失）。
+ * 只在这一轮的问题还在等回填完接着回答（SyncView.pending 里有这一组）时才说「会在这里接着回答」；没有在等的问题时只说「修好后会自动接着同步」，
+ * 而且只看第一次回填还没完的类型——早就回填完、之后才出错的旧对话不再冒出来（复评 N1）。都回填完、或停止并删除了时 null（不显示）。
+ */
+export function syncFollowText(views: SyncView[], follow: { types: string[]; group?: string }): FollowState | null {
+  const mine = views.filter((v) => follow.types.includes(v.type));
+  const waiting = !!follow.group && mine.some((v) => v.pending?.includes(follow.group!));
+  const relevant = waiting ? mine : mine.filter((v) => v.status === "backfilling" || v.progress.done < v.progress.total);
+  const broken = relevant.filter((v) => v.status === "error");
+  if (broken.length) {
+    const why = broken[0].error ? t(broken[0].error.message, broken[0].error.params) : t("同步出错了");
+    const types = joinList(broken.map((v) => v.title));
+    return { phase: "error", tone: "warn", text: waiting ? t("{types}同步出错：{reason} · 修好后会在这里接着回答", { types, reason: why }) : t("{types}同步出错：{reason} · 修好后会自动接着同步", { types, reason: why }) };
+  }
+  const paused = relevant.filter((v) => v.status === "paused");
+  if (paused.length) {
+    const types = joinList(paused.map((v) => v.title));
+    return { phase: "paused", tone: "warn", text: waiting ? t("{types}同步已暂停 · 恢复后会在这里接着回答", { types }) : t("{types}同步已暂停 · 恢复后接着同步", { types }) };
+  }
+  const filling = relevant.filter((v) => v.status === "backfilling");
   if (!filling.length) return null;
   const done = Math.round(filling.reduce((n, v) => n + v.progress.done, 0) / filling.length);
   const total = Math.max(...filling.map((v) => v.progress.total));
   const seconds = Math.max(0, ...filling.map((v) => v.etaSeconds ?? 0));
   const eta = seconds ? t(" · 预计还要{time}", { time: minutesText(Math.max(1, Math.round(seconds / 60))) }) : "";
-  return t("{types}回填中 · 已回填 {done} / {total} 天{eta}", { types: joinList(filling.map((v) => v.title)), done, total, eta });
+  return { phase: "filling", tone: "info", text: t("{types}回填中 · 已回填 {done} / {total} 天{eta}", { types: joinList(filling.map((v) => v.title)), done, total, eta }) };
+}
+
+/** 读屏播报（复评 I7）：只在开始回填、出错 / 暂停、回填完时说一句，天数变化不播；asked：这一轮的问题会接着回答 */
+export function followAnnouncement(s: FollowState | null, titles: string[], asked: boolean): string {
+  if (!s) return asked ? t("{types}回填完了，Kumi 会接着回答", { types: joinList(titles) }) : t("{types}回填完了，可以接着问了", { types: joinList(titles) });
+  if (s.phase === "filling") return t("正在回填{types}", { types: joinList(titles) });
+  return s.text;
+}
+
+/** 抽屉里的顺序固定按类型名（复评 I4：按更新时间排，点完按钮就跳位置） */
+export const sortSyncViews = (views: SyncView[]): SyncView[] => [...views].sort((a, b) => a.title.localeCompare(b.title, locale()) || a.type.localeCompare(b.type));
+
+/** 会话里在「回填完接着回答」之前的那些轮（它们的卡片是部分结果，复评 I5） */
+export function syncSupersededTurns(turns: readonly { id: string; user?: { syncDone?: unknown } | null }[]): Set<string> {
+  let last = -1;
+  turns.forEach((t, i) => {
+    if (t.user?.syncDone) last = i;
+  });
+  return new Set(turns.slice(0, Math.max(0, last)).map((t) => t.id));
 }

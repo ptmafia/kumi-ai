@@ -174,6 +174,7 @@ async function viewOf(st: OntoSyncStateRow, t: ObjectTypeDef | undefined, now: n
     etaSeconds: st.status === "backfilling" ? etaSeconds(c, today) : null,
     progress: progressOf(c, today),
     // 状态行上记的下一次（每一段跑完写回；点「立即更新」时写成现在）
+    ...((c.questions ?? []).some((q) => !q.sent) ? { pending: [...new Set((c.questions ?? []).filter((q) => !q.sent).map((q) => q.group))] } : {}),
     ...(st.status === "ready" && st.nextRunAt != null && Number(st.nextRunAt) <= now + 5000 ? { updating: true as const } : {}),
     ...(c.pausedReason && st.status === "paused" ? { pausedReason: c.pausedReason } : {}),
     ...(st.status === "paused" && c.pausedReason === "user" && c.pausedBy && st.pausedAt ? { paused: { by: (await userName(c.pausedBy)) || "", at: Number(st.pausedAt) } } : {}),

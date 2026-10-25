@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useId, useMemo, useState, type ComponentType } from "react";
+import { lazy, Suspense, useContext, useEffect, useId, useMemo, useState, type ComponentType } from "react";
 import { AlertTriangle, BadgeCheck, Bookmark, BookmarkCheck, CircleDashed, ClipboardList, ExternalLink, MoreHorizontal } from "lucide-react";
 import { isReviewableCard, isServerReviewCard } from "../../../shared/reviews";
 import type { CardActionState } from "../../../shared/card-action";
@@ -25,8 +25,9 @@ import { Spinner } from "@/components/ui/spinner";
 import { NameDialog } from "@/components/NameDialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { joinList, t } from "@/lib/i18n";
-import { metricDrawerTarget, sourceHint, sourceLabel, sourceNotes, trustMark, uniqueSources, type MetricDrawerTarget } from "./sources";
-import { anyIncomplete, narrowSources, shortDate, syncingSources } from "./explain";
+import { metricDrawerTarget, sourceHint, sourceLabel, sourceNotes, supersededNote, trustMark, uniqueSources, type MetricDrawerTarget } from "./sources";
+import { anyIncomplete, narrowSources, shortDate, supersededSources, syncingSources } from "./explain";
+import { SyncSupersededContext } from "./syncSuperseded";
 import { tidyLongDecimals } from "./format";
 import { ExplainPanel } from "./ExplainPanel";
 import { checkBasisOnce, useBasisConfirmed } from "./basisState";
@@ -337,7 +338,10 @@ export function TrustMarkView({ source }: { source: CardSourceInfo }) {
  * 「来源：A、B」：每个出处可以点，滚到会话里对应的步骤；本体指标的出处点开只读的指标抽屉看口径（抽屉里「查看步骤」再滚到步骤）。本体指标的出处按界面语言写口径「ROAS（平台口径）· 平台口径 v1 · 实时 · 含 Meta、Google Ads」，
  * 悬停看口径一句话；标了自有口径指标名却引用平台自报字段的出处加「平台口径」；结果被截断、含多个币种时下面另起一行提示。
  */
-function Sources({ sources, onOpen, explain }: { sources: CardSourceInfo[]; onOpen?: (stepId: string) => void; explain?: { open: boolean; toggle: () => void; controls: string } }) {
+function Sources({ sources: given, onOpen, explain }: { sources: CardSourceInfo[]; onOpen?: (stepId: string) => void; explain?: { open: boolean; toggle: () => void; controls: string } }) {
+  // 回填完以后，这张是更早给的部分结果：不再写「回填中」（复评 I5）
+  const superseded = useContext(SyncSupersededContext) && given.some((s) => !!s.metric?.syncPartial?.backfilling);
+  const sources = superseded ? supersededSources(given) : given;
   const [before, after] = t("来源：{sources}", { sources: "\u0000" }).split("\u0000");
   const sep = joinList(["", ""]);
   const notes = sourceNotes(sources);
@@ -351,6 +355,7 @@ function Sources({ sources, onOpen, explain }: { sources: CardSourceInfo[]; onOp
       <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
       <p data-card-sources className={cn("m-0 min-w-0 flex-1 basis-56 text-caption break-words", incomplete ? "text-warn-fg" : "text-ink-3")}>
         {incomplete && <span className="font-semibold">{syncingSources(sources) ? t("sync::回填中") : t("没取全")} · </span>}
+        {superseded && !incomplete && <span className="font-semibold">{t("早先的部分结果")} · </span>}
         {before}
         {uniqueSources(sources).map((s, i) => {
           const label = sourceLabel(s);
@@ -383,6 +388,7 @@ function Sources({ sources, onOpen, explain }: { sources: CardSourceInfo[]; onOp
         </button>
       )}
       </div>
+      {supersededNote(sources) && <p className="m-0 text-caption break-words text-ink-3" data-sync-superseded>{supersededNote(sources)}</p>}
       {notes.map((n) => (
         <p key={n} className="m-0 flex items-start gap-1 text-caption break-words text-warn-fg">
           <AlertTriangle aria-hidden className="mt-0.5 size-3 shrink-0" />

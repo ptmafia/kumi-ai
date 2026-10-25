@@ -79,6 +79,8 @@ export type SyncView = {
   etaSeconds: number | null;
   progress: { done: number; total: number };
   pausedReason?: "user" | "quota" | "error";
+  /** 还在等回填完接着回答的问题（组，= 对话里 sync_data 那一步的调用编号） */
+  pending?: string[];
   /** 已同步、点了「立即更新」（或到了更新时间）这次还没跑完 */
   updating?: true;
   /** 谁、什么时候暂停的（用户暂停时） */

@@ -58,7 +58,7 @@ export function BirthCard({ birth, text, ob, onAsk }: { birth: BirthRecord; text
                   className="flex w-full min-w-0 items-center gap-3 rounded-lg bg-surface-2 px-3 py-2 text-left outline-none transition-colors duration-fast ease-standard hover:bg-hover focus-visible:shadow-focus"
                 >
                   <span className="w-20 shrink-0 text-caption text-ink-3">{t(KIND[item.kind])}</span>
-                  <span className="min-w-0 flex-1 truncate text-ui font-medium text-ink">
+                  <span className="line-clamp-2 min-w-0 flex-1 text-ui font-medium break-words text-ink">
                     {item.label}
                     {item.sample && <span className="font-normal text-ink-3">{t("hatch::（示例）")}</span>}
                   </span>

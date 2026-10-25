@@ -113,7 +113,5 @@ const dict: Record<string, string> = {
   "ui::显示板块": "Show section",
   "ui::人必须看到的卡点，只能调顺序": "A checkpoint you must see; you can only reorder it",
   "ui::侧栏最多 {n} 个": "Up to {n} in the sidebar",
-  "ui::团队默认": "Team default",
-  "ui::你的界面": "Your layout",
 };
 export default dict;

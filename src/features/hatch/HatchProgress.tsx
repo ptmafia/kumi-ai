@@ -1,7 +1,7 @@
 /**
  * 侧栏顶部的名字与成长进度（孵化你的 Kumi，所有者）：名字（= 工作空间名）下面一行四段细进度（界面、连接、本体、规则）与
  * 「孵化中 · 2 / 4」；全亮后「已孵化 · 日期」，7 天后不再出现（服务端 hatchView 决定）。点了回到「开始使用 Kumi」那段对话。
- * 刚亮的那一段短暂高亮（data-ui-new），本次会话里带一圈细框（data-fresh）。
+ * 刚亮的那一段短暂高亮（data-ui-new）；本次会话里刚长出来的记在 data-fresh（「刚长出来」角标在首页格子上）。
  */
 import { HATCH_CELLS, type HatchCell, type HatchCellState, type HatchView } from "../../../shared/hatch.ts";
 import { cn } from "@/lib/utils";
@@ -14,7 +14,7 @@ const SEG: Record<HatchCellState, string> = { lit: "bg-accent-ink", sample: "bg-
 
 function Segment({ cell, state, fresh }: { cell: HatchCell; state: HatchCellState; fresh: boolean }) {
   const isNew = useIsNew(`hatch:${cell}`);
-  return <span data-hatch-cell={cell} data-state={state} data-fresh={fresh ? "" : undefined} data-ui-new={isNew ? "" : undefined} className={cn("relative h-1 w-4 rounded-full", SEG[state], fresh && "outline outline-1 outline-offset-1 outline-accent-ink/50")} />;
+  return <span data-hatch-cell={cell} data-state={state} data-fresh={fresh ? "" : undefined} data-ui-new={isNew ? "" : undefined} className={cn("relative h-1 w-4 rounded-full", SEG[state])} />;
 }
 
 export function HatchProgress({ view, fresh }: { view: HatchView; fresh: HatchCell[] }) {

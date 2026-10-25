@@ -1,11 +1,12 @@
-// 对话式上手走查（docs/superpowers/specs/2026-10-24-conversational-onboarding-design.md；静态稿 2026-10-24-对话式上手-方案.html）：
+// 对话式上手 + 孵化你的 Kumi 走查（docs/superpowers/specs/2026-10-24-conversational-onboarding-design.md、2026-10-25-hatch-your-kumi-design.md）：
 // 生产构建 + 随机端口 + 全新数据目录 + KUMI_SKIP_DOTENV=1（不碰 3008、不读 .env）+ 脚本化假模型 + 假 Meta（tests/helpers/fake-ad-platforms.ts）。
 // 每一步先断言真实行为再截图（1440×900 与 390×844；浅色 + 暗色取值预览——应用本体还没有暗色主题，注入 src/styles/tokens-dark.css 只看新组件在暗色下的样子）：
-//   A1 注册后第一次进来：直接是「开始使用 Kumi」，Kumi 问负责什么（键盘：Tab 到「广告投放」回车，焦点落到下一条的第一个按钮）
-//   A2 接上数据：三个平台方块 + 上传表格；点 Meta → 填凭据的抽屉（等同在抽屉里填好令牌：经接口填，假 Meta）→ 回到对话
-//   A3 第一个答案（上周花费 / ROAS / 最拖后腿）与「今天」提醒；中途打字问别的 → 照常回答，输入框上方「接着做」
-//   A4 好，每天早上 09:00 → 建规则确认卡（服务端代答，不经模型）→ 确认 → 叫上同事 → 邀请抽屉 → 生成链接 → 收尾
-//   B  被邀请的成员：欢迎（谁接好了什么）→ 电商运营 → 团队口径 + 试一个 → 点一个问题得到答案 → 需要你的时候
+//   A1 真正的 0：第一次进来就是「开始使用 Kumi」，侧栏只有产品保证的部件 +「孵化中 · 0 / 4」；首页是一块空白画布
+//   A2 键盘回车选「广告投放」→ 界面一块一块长出来（≤ 1.5 秒；减少动态效果时直接出现）→ 确认卡（起名字、每格的状态、出口）
+//   A3 起名「增长小队」回车 = 就用这个，接上 Meta：真实侧栏当场换上、名字出现在侧栏顶部、填凭据（经接口填，假 Meta）
+//   A4 第一个答案；侧栏 3 / 4；首页格子按模板亮起、「刚长出来」；「建一条」回到对话
+//   A5 规则确认 → 诞生记录（用时、5 项资产，每项能点开）→ 已孵化；A6 首页已孵化
+//   B  被邀请的成员：欢迎（谁孵化的、谁接好了什么）→ 电商运营 → 界面微调卡（只改我的）→ 团队口径 + 试一个 → 需要你的时候
 //   V  查看者：只有欢迎、团队口径、需要你的时候
 //   L  英文、日文：第一步与接数据那一步
 // 用法：npm run build 后 node --import tsx scripts/onboarding-walkthrough.mjs；截图目录 WALK_OUT（默认 docs/product-review/onboarding/shots）。
@@ -138,7 +139,7 @@ try {
       const geo = await page.evaluate(() => {
         const doc = document.scrollingElement;
         const over = doc.scrollWidth > doc.clientWidth + 1;
-        const clipped = [...document.querySelectorAll("[data-onboarding-controls] button, [data-onboarding-resume] button")].filter((b) => {
+        const clipped = [...document.querySelectorAll("[data-onboarding-controls] button, [data-onboarding-resume] button, [data-hatch-card] button, [data-hatch-birth] button, [data-hatch-board] button")].filter((b) => {
           const r = b.getBoundingClientRect();
           return r.width > 0 && (r.right > window.innerWidth + 1 || r.left < -1);
         }).length;
@@ -149,6 +150,8 @@ try {
       for (const theme of o.themes ?? ["light", "dark"]) {
         await setDark(page, theme === "dark");
         if (o.scroll) await page.locator(o.scroll).last().scrollIntoViewIfNeeded().catch(() => {});
+        if (o.top) await page.locator(o.top).first().evaluate((el) => el.scrollIntoView({ block: "start" })).catch(() => {});
+        if (o.before) await o.before();
         await page.screenshot({ path: join(out, `${name}-${w}-${theme}.png`) });
       }
       await setDark(page, false);
@@ -166,7 +169,7 @@ try {
     return false;
   };
 
-  // =========================== A 所有者 ===========================
+  // =========================== A 所有者：孵化你的 Kumi ===========================
   const A = await open(ownerCookie);
   const p = A.page;
   const t0 = Date.now();
@@ -175,36 +178,77 @@ try {
   const role = p.locator('[data-onboarding-step="role"][data-onboarding-active]');
   await role.waitFor({ timeout: 15000 });
   check(/你好 Nathan，我是 Kumi/.test(await role.innerText()), "A1 第一次进来就是「开始使用 Kumi」：Kumi 先打招呼、问负责什么");
-  check((await p.locator("h1, [data-conversation-title]").allInnerTexts()).some((x) => x.includes("开始使用 Kumi")) || (await p.title()).includes("开始使用 Kumi"), "A1 会话名「开始使用 Kumi」");
-  check((await p.locator("aside, nav").getByText("开始使用 Kumi").count()) > 0, "A1 侧栏里有这段会话");
+  check(/长出一个你自己的 Kumi/.test(await role.innerText()), "A1 预告：选好后长出一个你自己的 Kumi");
+  const progress = p.locator("[data-hatch-progress]");
+  check(/孵化中 · 0 \/ 4/.test(await progress.innerText()), "A1 真正的 0：侧栏顶部名字下面「孵化中 · 0 / 4」");
+  check((await p.locator("[data-promoted]").count()) === 0, "A1 真正的 0：侧栏没有提上来的入口，只有产品保证的部件");
+  for (const [sel, what] of [["[data-sidebar-search]", "搜索"], ["aside >> text=新会话", "新会话"], ["aside >> text=工作空间", "工作空间"]]) check((await p.locator(sel).count()) > 0, `A1 产品保证的部件在：${what}`);
   await shot(p, "A1-认识你");
-  // 键盘：Tab 到「广告投放」回车；新出来的那一条把焦点放到它的第一个按钮
+  // 首页：「今天」的位置是一块空白画布
+  await p.goto(base + "/#/");
+  await p.reload();
+  const canvas = p.locator("[data-hatch-canvas]");
+  await canvas.waitFor({ timeout: 15000 });
+  check(/你的 Kumi 还是空的/.test(await canvas.innerText()), "A1 首页：空白画布「你的 Kumi 还是空的……」");
+  await shot(p, "A1-空白的0-首页");
+  await canvas.getByRole("button", { name: "回到对话" }).click();
+  await p.waitForURL(/#\/c\//, { timeout: 15000 });
+  await role.waitFor({ timeout: 15000 });
+
+  // 键盘：Tab 到「广告投放」回车 → 界面一块一块长出来，焦点落到主按钮
   const ads = role.getByRole("button", { name: "广告投放" });
   await ads.focus();
   await p.keyboard.press("Enter");
-  const connect = p.locator('[data-onboarding-step="connect"][data-onboarding-active]');
-  await connect.waitFor({ timeout: 15000 });
+  const hatch = p.locator('[data-onboarding-step="hatch"][data-onboarding-active]');
+  await hatch.waitFor({ timeout: 15000 });
+  const growing = await p.locator(".hatch-grow").count();
+  check(growing >= 6, `A2 组装：侧栏入口与「今天」板块逐块长出（${growing} 块）`);
+  const total = await p.evaluate(() => Math.max(...[...document.querySelectorAll(".hatch-grow")].map((el) => { const cs = getComputedStyle(el); return parseFloat(cs.animationDelay) + parseFloat(cs.animationDuration); })));
+  check(total <= 1.5, `A2 组装总时长 ≤ 1.5 秒（${total.toFixed(2)} 秒）`);
   await sleep(300);
   const focused = await p.evaluate(() => document.activeElement?.textContent ?? "");
-  check(/Meta/.test(focused), `A2 回车选了以后焦点到下一条的第一个按钮（${focused.trim().slice(0, 20)}）`);
-  check((await connect.locator("[data-onboarding-reply]").innerText()) === "广告投放", "A2 选的那个显示成用户说的一句");
-  await shot(p, "A2-接上数据", { scroll: '[data-onboarding-step="connect"]' });
-  const mem = (await owner("/me/memory")).body.items.find((m) => m.structure?.role === "ads");
-  check(!!mem && mem.category === "role", "A2「负责什么」存进了个人记忆（类别角色、结构 role = ads）");
-
-  // 点 Meta：建好只读集成、打开填凭据的抽屉
-  await connect.getByRole("button", { name: /Meta/ }).click();
+  check(/就用这个，接上 Meta/.test(focused), `A2 回车选了以后焦点到主按钮（${focused.trim().slice(0, 20)}）`);
+  // 组装中：每张截图前重播一次动画，截在长到一半的时候
+  const replay = async () => {
+    await p.evaluate(() => document.querySelectorAll(".hatch-grow").forEach((el) => { el.classList.remove("hatch-grow"); void el.offsetWidth; el.classList.add("hatch-grow"); }));
+    await sleep(420);
+  };
+  await shot(p, "A2-组装中", { scroll: "[data-hatch-card]", before: replay, settle: 0 });
+  // 减少动态效果：直接出现
+  await p.emulateMedia({ reducedMotion: "reduce" });
+  const anim = await p.evaluate(() => getComputedStyle(document.querySelector(".hatch-grow")).animationName);
+  check(anim === "none", `A2 减少动态效果时没有组装动画（animation-name = ${anim}）`);
+  await shot(p, "A2-减少动态效果", { scroll: "[data-hatch-card]", themes: ["light"] });
+  await p.emulateMedia({ reducedMotion: "no-preference" });
+  // 换回来会重播一次组装：等它长完
+  await sleep(1600);
+  const shown = await p.evaluate(() => [...document.querySelectorAll(".hatch-grow")].every((el) => getComputedStyle(el).opacity === "1"));
+  check(shown, "A2 组装结束后每一块都完全显示");
+  const twoCol = await p.evaluate(() => getComputedStyle(document.querySelector("[data-hatch-preview]")).gridTemplateColumns.split(" ").length);
+  check(twoCol === 2, `A2 1440 宽：预览侧栏与「今天」左右并排（${twoCol} 栏）`);
+  const card = await hatch.innerText();
+  check(/给它起个名字/.test(card) && /现在就有/.test(card) && /接上 Meta 后亮起/.test(card) && /建好第一条规则后亮起/.test(card), "A2 确认卡：起名字、每格写清现在有 / 接上后亮起");
+  for (const x of ["改一改", "换个平台", "先用示例数据看看", "以后再接"]) check((await hatch.getByRole("button", { name: x }).count()) === 1, `A2 次要出口：${x}`);
+  await shot(p, "A2-确认卡", { scroll: "[data-hatch-card]" });
+  // 起名字 → 回车 = 就用这个，接上 Meta
+  const nameBox = hatch.getByLabel("给它起个名字");
+  await nameBox.fill("增长小队");
+  await nameBox.press("Enter");
   await p.waitForURL(/#\/connections/, { timeout: 15000 });
-  await sleep(600);
-  await shot(p, "A2-填凭据抽屉", { themes: ["light"] });
+  await sleep(800);
+  check((await p.locator("[data-hatch-progress]").innerText()).includes("增长小队"), "A3 名字当场出现在侧栏顶部");
+  check((await p.locator('[data-promoted="nav:automations"]').count()) === 1 && (await p.locator('[data-promoted="nav:connections"]').count()) === 1, "A3 真实侧栏当场换了：「自动化」「连接与能力」提上来");
+  check(/孵化中 · 1 \/ 4/.test(await p.locator("[data-hatch-progress]").innerText()), "A3 「界面」格亮：孵化中 · 1 / 4");
+  await shot(p, "A3-接上Meta-填凭据", { themes: ["light"] });
   const st = (await view(owner)).state;
   const integId = st.await?.integrationId;
-  check(!!integId, "A2 点 Meta：服务端按内置只读模板建好集成、进入接入");
-  // 等同在抽屉里填好令牌（假 Meta 的地址与令牌经接口填）
+  check(!!integId, "A3 主按钮：界面写成团队默认 v1，同时开始接 Meta");
+  const ui = (await owner("/ui-config")).body;
+  check(ui.team.version === 1, "A3 团队默认 v1");
   const full = (await owner(`/resources/${integId}`)).body;
   await owner(`/resources/${integId}`, "PUT", { kind: "integration", name: full.name, data: { ...full.data, baseUrl: META.data.baseUrl } });
   const cred = await owner(`/integrations/${integId}/credentials`, "PUT", { scope: "workspace", credentials: JSON.parse(META.secret) });
-  check(cred.body?.autoPublished === true, "A2 填好令牌、试调用通过就自动发布");
+  check(cred.body?.autoPublished === true, "A3 填好令牌、试调用通过就自动发布");
   await p.goBack();
   await p.waitForURL(/#\/c\//, { timeout: 15000 });
   const today = p.locator('[data-onboarding-step="today"][data-onboarding-active]');
@@ -212,33 +256,46 @@ try {
   const t1 = Date.now();
   const answer = p.locator('[data-onboarding-step="answer"]');
   const at = await answer.innerText();
-  check(/Meta 已连接 · 只读/.test(at), "A3 接好的平台写在答案上方");
-  check(/花费/.test(at) && /ROAS/.test(at) && /秋季清仓 F/.test(at), "A3 第一个答案：上周花费、ROAS、最拖后腿的活动");
-  check(/来源：/.test(at), "A3 写明出处");
-  check(/等你处理/.test(await today.innerText()), "A3 「今天」与「等你处理」讲清楚");
-  log(`  注册 → 第一个真实答案：${((t1 - t0) / 1000).toFixed(1)} 秒（走查里含构建好的服务与假平台）`);
-  await shot(p, "A3-第一个答案", { scroll: '[data-onboarding-step="answer"]' });
-  await shot(p, "A3-今天提醒", { scroll: '[data-onboarding-step="today"]' });
+  check(/Meta 已连接 · 只读/.test(at) && /花费/.test(at) && /秋季清仓 F/.test(at), "A4 第一个答案：上周花费、ROAS、最拖后腿的活动");
+  check(t1 - t0 < 5 * 60_000, `A4 注册 → 第一个真实答案 < 5 分钟（走查里 ${((t1 - t0) / 1000).toFixed(1)} 秒，含截图）`);
+  await until(async () => /3 \/ 4/.test(await p.locator("[data-hatch-progress]").innerText()), "侧栏进度到 3 / 4");
+  check(/孵化中 · 3 \/ 4/.test(await p.locator("[data-hatch-progress]").innerText()), "A4 连接、本体亮：侧栏「孵化中 · 3 / 4」");
+  // 等确认时那一下高亮过去（2.4 秒），截半亮的样子
+  await sleep(2500);
+  check((await p.locator("aside [data-ui-new]").count()) === 0, "A4 侧栏的高亮只亮一下，过后消失");
+  await shot(p, "A4-半亮-对话", { scroll: '[data-onboarding-step="answer"]' });
+  // 首页：格子在真实界面里亮了，刚亮的有「刚长出来」
+  await p.goto(base + "/#/");
+  const board = p.locator("[data-hatch-board]");
+  await board.waitFor({ timeout: 15000 });
+  const states = await board.locator("[data-hatch-section]").evaluateAll((els) => els.map((e) => `${e.getAttribute("data-hatch-section")}:${e.getAttribute("data-state")}`));
+  check(JSON.stringify(states) === JSON.stringify(["pending:lit", "anomaly:lit", "rule:waiting", "connection:lit"]), `A4 首页格子按模板顺序、该亮的亮（${states.join(",")}）`);
+  check((await board.getByText("刚长出来").count()) >= 2, "A4 刚亮的格子有「刚长出来」角标（本次会话）");
+  await shot(p, "A4-半亮-首页", { top: "[data-hatch-board]" });
+  // 390：打开菜单看侧栏顶部的进度
+  await p.setViewportSize({ width: 390, height: 844 });
+  await p.getByRole("button", { name: "打开菜单" }).click();
+  await sleep(400);
+  const pw = await p.locator("[data-hatch-progress]").last().evaluate((el) => ({ sw: el.scrollWidth, cw: el.clientWidth }));
+  check(pw.sw <= pw.cw + 1, "A4 390 宽：侧栏进度不溢出");
+  for (const theme of ["light", "dark"]) {
+    await setDark(p, theme === "dark");
+    await p.screenshot({ path: join(out, `A4-半亮-侧栏-390-${theme}.png`) });
+  }
+  await setDark(p, false);
+  await p.keyboard.press("Escape");
+  await p.setViewportSize({ width: 1440, height: 900 });
+  // 「建一条」回到对话里接着做
+  await board.locator('[data-hatch-section="rule"]').getByRole("button", { name: "建一条" }).click();
+  await p.waitForURL(/#\/c\//, { timeout: 15000 });
+  await today.waitFor({ timeout: 15000 });
 
-  // 中途打字：照常回答，步骤留着，输入框上方「接着做」
-  const box = p.locator("[data-composer-root] textarea");
-  await box.fill("Kumi 能做什么？");
-  await box.press("Enter");
-  await p.getByText("我能帮你问数", { exact: false }).waitFor({ timeout: 20000 });
-  const resume = p.locator("[data-onboarding-resume]");
-  await resume.waitFor({ timeout: 10000 });
-  check(/以后不用你来问/.test(await resume.innerText()), "A3 中途问了别的：照常回答，输入框上方一行「接着做」");
-  await shot(p, "A3-中途提问后接着做");
-  await resume.getByRole("button", { name: "接着做" }).click();
-  await until(async () => (await p.locator('[data-onboarding-step="today"]').count()) === 2 && (await resume.count()) === 0, "「接着做」把这一步再问一次");
-  check((await p.locator('[data-onboarding-step="today"][data-onboarding-active]').count()) === 1, "A3「接着做」：这一步在会话最后再问一次，只有它能点");
-
-  // 好，每天早上 09:00 → 建规则确认卡 → 确认
-  await p.locator('[data-onboarding-step="today"][data-onboarding-active]').getByRole("button", { name: /好，每天早上 09:00/ }).click();
+  // 好，每天早上 09:00 → 建规则确认卡 → 确认 → 诞生记录 → 叫上同事
+  await today.getByRole("button", { name: /好，每天早上 09:00/ }).click();
   const approval = p.locator("[data-approval]").last();
   await approval.waitFor({ timeout: 30000 });
-  check(/ROAS/.test(await approval.innerText()), "A4 建规则走现有的确认卡（条件按角色定好）");
-  await shot(p, "A4-规则确认卡", { scroll: "[data-approval]" });
+  check(/ROAS/.test(await approval.innerText()), "A5 建规则走现有的确认卡（条件按角色定好）");
+  await shot(p, "A5-规则确认卡", { scroll: "[data-approval]", themes: ["light"] });
   const buttons = approval.locator("[data-approval-bar] button");
   let clicked = false;
   for (let i = 0; i < (await buttons.count()); i++) {
@@ -249,28 +306,41 @@ try {
       break;
     }
   }
-  check(clicked, "A4 点确认");
+  check(clicked, "A5 点确认");
   const invite = p.locator('[data-onboarding-step="invite"][data-onboarding-active]');
   await invite.waitFor({ timeout: 30000 });
-  check((await p.getByText("建好了：每天 09:00 检查", { exact: false }).count()) > 0, "A4 确认后固定的一句收尾（不经模型）");
-  check(((await owner("/automations")).body?.items ?? (await owner("/automations")).body ?? []).length !== 0, "A4 规则出现在「自动化」里");
-  await shot(p, "A5-叫上同事", { scroll: '[data-onboarding-step="invite"]' });
-  await invite.getByRole("button", { name: "邀请同事" }).click();
-  const drawer = p.getByRole("dialog");
-  await drawer.waitFor({ timeout: 10000 });
-  await drawer.locator('input[type="email"]').fill("teammate@example.test");
-  await shot(p, "A5-邀请抽屉", { themes: ["light"] });
-  await drawer.getByRole("button", { name: "生成邀请链接" }).click();
-  await drawer.getByRole("button", { name: "完成" }).click();
-  const closing = p.locator('[data-onboarding-step="closing"]');
-  await closing.waitFor({ timeout: 15000 });
-  check(/邀请链接生成好了/.test(await closing.innerText()), "A5 生成链接后收一句，上手走完");
-  await shot(p, "A5-走完", { scroll: '[data-onboarding-step="closing"]' });
-  // 再打开首页：不再跳
+  const birth = p.locator("[data-hatch-birth]");
+  await birth.waitFor({ timeout: 15000 });
+  const bt = await birth.innerText();
+  check(/增长小队 从 0 到 1 用了 \d+ 分 \d+ 秒|增长小队 从 0 到 1 用了 \d+ 秒/.test(bt), "A5 诞生记录：「增长小队 从 0 到 1 用了 …」");
+  const kinds = await birth.locator("[data-birth-item]").evaluateAll((els) => els.map((e) => e.getAttribute("data-birth-item")));
+  check(JSON.stringify(kinds) === JSON.stringify(["ui", "connection", "ontology", "answer", "rule"]), `A5 诞生记录按时间列出 5 项（${kinds.join(",")}）`);
+  await until(async () => /已孵化/.test(await p.locator("[data-hatch-progress]").innerText()), "侧栏进度变成已孵化");
+  check(/已孵化/.test(await p.locator("[data-hatch-progress]").innerText()), "A5 四格全亮：侧栏「已孵化 · 日期」");
+  await shot(p, "A5-诞生记录", { scroll: "[data-hatch-birth]" });
+  // 每项能点开：界面 → 资产页
+  await birth.locator('[data-birth-item="ui"] button').click();
+  await p.waitForURL(/#\/assets\//, { timeout: 15000 });
+  await until(async () => /按「广告投放」孵化/.test(await p.locator("body").innerText()), "资产页加载出版本说明");
+  check(/按「广告投放」孵化/.test(await p.locator("body").innerText()), "A5 点「界面」打开资产页，版本说明「按「广告投放」孵化」");
+  await shot(p, "A5-界面资产页", { themes: ["light"] });
+  await p.goBack();
+  await p.waitForURL(/#\/c\//, { timeout: 15000 });
+  await birth.locator('[data-birth-item="answer"] button').click();
+  await sleep(500);
+  check(await p.evaluate(() => document.activeElement?.hasAttribute("data-onboarding-answer") ?? false), "A5 点「第一个答案」：滚到这段对话里的答案并聚焦");
+  // 键盘：Tab 能走到诞生记录的每一项
+  await birth.locator('[data-birth-item="ui"] button').focus();
+  await p.keyboard.press("Tab");
+  check(await p.evaluate(() => document.activeElement?.closest("[data-birth-item]")?.getAttribute("data-birth-item") === "connection"), "A5 键盘：Tab 依次走到诞生记录的下一项");
+  await invite.getByRole("button", { name: "以后再说" }).click();
+  await p.locator('[data-onboarding-step="closing"]').waitFor({ timeout: 15000 });
   await p.goto(base + "/#/");
   await p.reload();
   await sleep(1500);
   check(!/#\/c\//.test(p.url()), "A 走完后再打开首页：不再跳到上手");
+  await p.locator("[data-hatch-board]").waitFor({ timeout: 15000 });
+  await shot(p, "A6-已孵化-首页", { top: "[data-hatch-board]" });
   await A.ctx.close();
 
   // =========================== B 被邀请的成员 ===========================
@@ -289,13 +359,21 @@ try {
   await q.waitForURL(/#\/c\//, { timeout: 15000 });
   const welcome = q.locator('[data-onboarding-step="role"][data-onboarding-active]');
   await welcome.waitFor({ timeout: 15000 });
+  check(/增长小队 是 Nathan 孵化的，这是团队的界面/.test(await welcome.innerText()), "B1 欢迎第一句：增长小队是 Nathan 孵化的，这是团队的界面");
   check(/Nathan 已经接好了 Meta/.test(await welcome.innerText()), "B1 欢迎：写明谁接好了哪些数据");
   check((await welcome.getByRole("button", { name: "管团队、看全局" }).count()) === 0, "B1 被邀请的人不列「管团队」");
+  check((await q.locator("[data-hatch-progress]").count()) === 0 && (await q.locator('[data-promoted="nav:automations"]').count()) === 1, "B1 成员不孵化：继承团队界面，侧栏没有孵化进度");
   await shot(q, "B1-欢迎");
-  await welcome.getByRole("button", { name: "广告投放" }).click();
+  await welcome.getByRole("button", { name: "电商运营" }).click();
+  const tune = q.locator('[data-onboarding-step="tune"][data-onboarding-active]');
+  await tune.waitFor({ timeout: 15000 });
+  check((await tune.locator('[data-ui-pane="sidebar-after"]').count()) === 1, "B2 角色和团队默认不同：出现有的界面对比卡（只改我的）");
+  await shot(q, "B2-界面微调", { scroll: '[data-onboarding-step="tune"]' });
+  await tune.getByRole("button", { name: "只改我的" }).click();
   const tryNote = q.locator('[data-onboarding-step="try"][data-onboarding-active]');
   await tryNote.waitFor({ timeout: 15000 });
   const rules = await q.locator('[data-onboarding-step="rules"]').innerText();
+  check((await q.locator('[data-promoted="nav:ontology"]').count()) === 1, "B2 只改我的：自己的侧栏多了「本体」");
   check(/平台口径/.test(rules) && /看完整口径/.test(rules), "B2 团队口径（最多 3 条）+「看完整口径」");
   check((await tryNote.locator("[data-onboarding-controls] button").count()) === 4, "B3 试一个：三个问题 +「以后再说」");
   await shot(q, "B2-规矩与试一个", { scroll: '[data-onboarding-step="try"]' });
@@ -319,6 +397,7 @@ try {
   await v.locator('[data-onboarding-step="needs"]').waitFor({ timeout: 15000 });
   const steps = await v.locator("[data-onboarding-step]").evaluateAll((els) => els.map((e) => e.getAttribute("data-onboarding-step")));
   check(JSON.stringify(steps) === JSON.stringify(["role", "rules", "needs"]), `V 查看者只走欢迎、团队口径、需要你的时候（${steps.join(",")}）`);
+  check((await v.locator("[data-hatch-progress], [data-hatch-card], [data-hatch-canvas]").count()) === 0, "V 查看者不孵化、不出改界面");
   await shot(v, "V-查看者", { scroll: '[data-onboarding-step="needs"]' });
   await V.ctx.close();
 
@@ -337,6 +416,13 @@ try {
     check(!/[一-鿿]{3,}/.test(lang === "en" ? text : ""), `L ${lang}：没有残留中文`);
     await shot(lp, `L-${lang}-认识你`, { themes: ["light"] });
     await r1.locator("[data-onboarding-controls] button").first().click();
+    const lh = lp.locator('[data-onboarding-step="hatch"][data-onboarding-active]');
+    await lh.waitFor({ timeout: 15000 });
+    await sleep(1500);
+    const lt = await lh.innerText();
+    check(!/[一-鿿]{2,}/.test(lang === "en" ? lt.replace(/Walk en/g, "") : ""), `L ${lang}：确认卡没有残留中文`);
+    await shot(lp, `L-${lang}-确认卡`, { themes: ["light"], scroll: "[data-hatch-card]" });
+    await lh.locator("[data-onboarding-controls] button").nth(1).click();
     await lp.locator('[data-onboarding-step="connect"][data-onboarding-active]').waitFor({ timeout: 15000 });
     await shot(lp, `L-${lang}-接上数据`, { themes: ["light"], scroll: '[data-onboarding-step="connect"]' });
     await L.ctx.close();

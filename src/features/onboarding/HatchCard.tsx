@@ -30,7 +30,8 @@ function Preview({ hatch, animate }: { hatch: Hatch; animate: boolean }) {
   const promoted = hatch.config.sidebar.promoted.map((x) => (x.kind === "nav" ? `nav:${x.key}` : `app:${x.ref}`));
   const view = { cells: hatchCells({ ui: false, connected: false, ontology: false, rule: false, sample: false }), platform: hatch.platform, platforms: [], sessionId: "", current: "hatch" as const };
   return (
-    <div data-hatch-preview className="@container/hatch grid min-w-0 grid-cols-1 gap-2 @min-[34rem]/hatch:grid-cols-[minmax(0,11rem)_minmax(0,1fr)]">
+    <div className="@container/hatch min-w-0">
+    <div data-hatch-preview className="grid min-w-0 grid-cols-1 gap-2 @min-[34rem]/hatch:grid-cols-[minmax(0,11rem)_minmax(0,1fr)]">
       <figure className="m-0 flex min-w-0 flex-col gap-1 rounded-md border border-border-soft bg-surface-2 p-2">
         <figcaption className="px-2 text-micro font-medium text-ink-3">{t("hatch::侧栏")}</figcaption>
         <ul role="list" className="m-0 flex list-none flex-col gap-0.5 p-0">
@@ -65,6 +66,7 @@ function Preview({ hatch, animate }: { hatch: Hatch; animate: boolean }) {
           })}
         </ul>
       </figure>
+    </div>
     </div>
   );
 }

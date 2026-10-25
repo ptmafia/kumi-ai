@@ -68,7 +68,7 @@ export function OnboardingNote({ id, data, onAsk }: { id: string; data: Onboardi
         {data.text && !data.birth && <Paragraphs text={data.text} />}
         {data.hatch && <HatchCard hatch={data.hatch} ob={ob} active={active} />}
         {data.birth && <BirthCard birth={data.birth} text={data.text} ob={ob} onAsk={onAsk} />}
-        {data.tune && <UiConfigCompare before={data.tune.before} after={data.tune.after} labels={data.tune.labels} beforeTitle={t("ui::团队默认")} afterTitle={t("ui::你的界面")} />}
+        {data.tune && <UiConfigCompare before={data.tune.before} after={data.tune.after} labels={data.tune.labels} />}
         {data.rules && data.rules.length > 0 && <Rules items={data.rules} ontologyId={data.ontologyId} />}
         {data.answer && <Answer data={data} ob={ob} onAsk={onAsk} />}
         {/* 在等那次运行（建规则的确认卡、试一个的回答）：按钮先收起，答完以后服务端写下一步 */}

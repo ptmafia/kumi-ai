@@ -6,6 +6,7 @@
  * 不依赖 React 的部分在 flows.ts / runEvents.ts / model.ts，有单测；这里只做接线。
  */
 import { downloadFileAsset } from "../assets/FileAssetPreview";
+import { onConversationReload } from "./inlineIntegration";
 import { createElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CardDetails } from "../../../shared/cards/types";
 import { toast } from "sonner";
@@ -587,6 +588,8 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
 
   // 挂起的确认（自动规则准备好的动作）处理完重新读会话：结果是写回会话的一条说明
   const reloadDetail = () => void stream.reload().then(setDetail).catch(() => {});
+  // 「连接 X」之后（抽屉就地打开、不离开会话）：重读一次，那一轮下面换成集成卡片
+  useEffect(() => onConversationReload(reloadDetail), [sessionId]);
   const decide = (a: PendingApproval, d: ApprovalDecision) =>
     decideApproval({ post, dismiss: a.expiresAt ? reloadDetail : dismissApproval, refreshQuietly: quietRefresh, toastError: (m) => toast.error(m) }, a, a.expiresAt ? { ...d, alwaysAllow: false } : d);
   /** 撤回一次自动执行（本体 P1 N6）：为反向动作准备一张确认卡；在这个会话就重新读，在别的会话就打开它 */

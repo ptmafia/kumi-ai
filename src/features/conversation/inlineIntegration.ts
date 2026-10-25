@@ -34,3 +34,16 @@ export function onIntegrationChanged(fn: (id: string) => void): () => void {
 export function integrationChanged(id: string): void {
   for (const fn of changed) fn(id);
 }
+
+/**
+ * 会话详情要重新读（「连接 X」之后服务端把建好的集成记到了那一轮上）：以前打开集成页、回来时整页重读；现在抽屉就地打开，
+ * 不重读的话那一轮下面不出集成卡片，接好后没人接着答
+ */
+const reloads = new Set<() => void>();
+export function onConversationReload(fn: () => void): () => void {
+  reloads.add(fn);
+  return () => void reloads.delete(fn);
+}
+export function conversationReload(): void {
+  for (const fn of reloads) fn();
+}

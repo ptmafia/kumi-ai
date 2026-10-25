@@ -16,6 +16,7 @@ import { post } from "@/api";
 import { t } from "@/lib/i18n";
 import { useCardEnv } from "../cards/CardImage";
 import { IntegrationCard, markIntegrationWaiting, openIntegration } from "./IntegrationCard";
+import { conversationReload } from "./inlineIntegration";
 
 type ConnectOutcome = { integration: { id: string; name: string; status: "draft" | "ready"; connected: boolean }; connectUrl: string } | { fallback: "ask"; prompt: string };
 
@@ -37,6 +38,8 @@ export function ConnectOfferBar({ offers, onAsk }: { offers: readonly ConnectOff
       if ("fallback" in r) return onAsk(r.prompt || o.prompt);
       if (!(r.integration.status === "ready" && r.integration.connected)) markIntegrationWaiting(r.integration.id);
       openIntegration(r.integration.id);
+      // 那一轮记上了这个集成：重读会话，回答下面换成集成卡片（接好后由它出第一个数、接着答）
+      conversationReload();
     } catch (e) {
       toast.error((e as Error).message);
     } finally {

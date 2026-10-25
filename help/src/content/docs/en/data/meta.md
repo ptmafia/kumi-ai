@@ -12,7 +12,7 @@ verified: 2026-10-25@fff2ba85
 
 Connecting Meta Ads lets Kumi use your team's system user token to read, live, the daily spend, impressions, clicks and purchase conversions of every campaign in your Meta ad account. Once it's connected, when the ad lead at "Kumi Demo" asks "Which campaign had the lowest ROAS during Singles' Day week?", Kumi fetches those 7 days from Meta, calculates the team's "ROAS (platform-reported)", answers "Silver-Gray Runner · Retargeting" with a ROAS of 1.2, and writes the calculation under the answer.
 
-The point of this step is [answer first, build second](/en/philosophy/answer-first/): Meta is the only platform where Kumi has a complete built-in template, so you only do the one thing Kumi can't: generate a token in Meta Business Manager and paste it in. Kumi does the rest: building the connection, the test call and publishing. You end up with a read-only connection the whole team shares (a capability asset) and a question that's already answered. If the shared ontology is still empty (or is still an unconfirmed default ontology) and you can publish the shared ontology, you also get an ontology generated from Meta's default definitions, so from then on everyone who asks about ROAS gets the same calculation. It's read-only by default and Kumi won't change your ads. To pause or adjust budgets, you have to turn on write access separately, and every run still needs you to click allow on a confirmation card. That's [the same confirmation gate](/en/philosophy/one-gate/).
+The point of this step is [answer first, build second](/en/philosophy/answer-first/): Meta is one of the platforms Kumi has a built-in template for (the other three are Google Ads, GA4 and Shopify), so you only do the one thing Kumi can't: generate a token in Meta Business Manager and paste it in. Kumi does the rest: building the connection, the test call and publishing. You end up with a read-only connection the whole team shares (a capability asset) and a question that's already answered. If the shared ontology is still empty (or is still an unconfirmed default ontology) and you can publish the shared ontology, you also get an ontology generated from Meta's default definitions, so from then on everyone who asks about ROAS gets the same calculation. It's read-only by default and Kumi won't change your ads. To pause or adjust budgets, you have to turn on write access separately, and every run still needs you to click allow on a confirmation card. That's [the same confirmation gate](/en/philosophy/one-gate/).
 
 :::note[Before you start]
 - **Who can do this**: the workspace owner. The token is a workspace credential shared by the whole team, so only the owner can enter it. An editor can have Kumi build the connection, then click **Notify owner** on the card.
@@ -44,16 +44,16 @@ Kumi builds a read-only connection from the built-in template, without a confirm
 
 ## Connect step by step
 
-1. **Create a system user in Meta.** In Business Manager, open **Business settings → Users → System users** and create a system user (or pick an existing one).
+1. **Create a system user in Meta.** In Business Manager, open **Business settings → Users → System users** and create a system user (or pick an existing one). Steps 1–3 are also listed under **What to do in Meta** at the top of **Auth and connection** on the connection page, starting with "You'll need: admin access to Meta Business Suite. About 5 minutes.", with an **Open system user settings** link.
 2. **Assign ad accounts.** Assign the ad accounts you want to analyze to this system user. If you skip this, the accounts can't be read later.
 3. **Generate a token.** Click **Generate token** and tick only `ads_read`. System user tokens can be set to never expire, which suits long-term team use. Copy it.
-4. **Enter the token in Kumi.** Click **Connect** on the card in the conversation, paste the token into the **Token** field in the **Auth and connection** section, and click **Save credentials**. The token is entered only on the connection page; neither Kumi nor the conversation can see it. Saved values aren't shown again, and entering a new value replaces them.
+4. **Enter the token in Kumi.** Click **Connect** on the card in the conversation; the connection page opens on top of the conversation. Paste the token into the **Token** field in the **Auth and connection** section, and click **Save credentials**. The token is entered only on the connection page; neither Kumi nor the conversation can see it. Saved values aren't shown again, and entering a new value replaces them.
 
    ![The Meta Ads connection page: paste the system user token here](/screenshots/en/meta-credentials.webp)
 
-5. **Wait for the test call.** On success you'll see "Credentials saved, test call passed — published automatically", and the integration card changes to **Connected**.
+5. **Wait for the test call.** If it passes, the integration is published automatically: the connection page opened in the conversation closes by itself, leaving one message, "“Meta Ads” is connected", and the integration card changes to **Connected**. If you opened the connection page from elsewhere, you'll see "Credentials saved, test call passed — published automatically".
 6. **Pick an ad account.** If the token can see only one account, it's used directly. If it can see several, Home or the conversation lists the account names; click one to choose.
-7. **Go back to the conversation.** Click **Back to conversation** at the top of the connection page. Kumi finishes answering your original question.
+7. **Kumi carries on.** The card first shows yesterday's Meta spend, then Kumi finishes answering your original question. If you opened the connection page from elsewhere, click **Back to conversation** at the top to return.
 
 ## What you can get by default once connected
 
@@ -140,6 +140,12 @@ The ID may be wrong, or this token can't see it. Check the account ID in Ads Man
 <summary>The message says "Meta is rate-limiting requests right now. Try again in a few minutes"?</summary>
 
 Meta limits call frequency per app and per ad account. Wait a few minutes and ask again; **Today** on Home retries automatically at the next hour.
+</details>
+
+<details>
+<summary>The message says "The Meta API version this integration uses has been retired"?</summary>
+
+Meta has retired the API version this integration uses. Open the integration, click **Ask Kumi to refine**, and have Kumi move it to the version named in the message (the built-in template now uses v26.0).
 </details>
 
 <details>

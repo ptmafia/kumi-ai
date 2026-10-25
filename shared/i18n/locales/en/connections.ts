@@ -586,7 +586,7 @@ const dict: Record<string, string> = {
   "已连接，试调用通过，已自动发布": "Connected. The test call passed and the integration was published automatically",
   "在 {platform} 上要做的事": "What to do in {platform}",
   "已按这些步骤接好": "Connected with these steps",
-  "在 Meta Business Suite 的「业务设置 → 用户 → 系统用户」里新建一个系统用户（员工角色就够）。": "In Meta Business Suite, go to Settings → Users → System users and add a system user (the Employee role is enough).",
+  "在 Meta Business Suite 的「业务设置 → 用户 → 系统用户」里新建一个系统用户（员工角色就够）。": "In Meta Business Suite, go to Business settings → Users → System users and add a system user (the Employee role is enough).",
   "点「分配资产」，把要看的广告账户分配给它，只读就够。": "Click Assign assets and give it the ad accounts you want to read — view-only access is enough.",
   "点「生成令牌」，选一个应用、勾选 ads_read，复制令牌填到下面。": "Click Generate token, choose an app, tick ads_read, then copy the token into the field below.",
   "打开系统用户设置": "Open system user settings",

@@ -34,7 +34,7 @@ verified: 2026-10-25@fff2ba85
 | 平台数据包 | Kumi 内置的、把某个平台的数据整理成本体对象和指标的做法 | Meta 的数据包生成「广告账户」「广告活动」「每日广告花费」和「ROAS（平台口径）」等指标 |
 | 凭据 | 令牌、密钥或授权。加密保存，只在连接页里填，Kumi 和对话里都看不到 | Meta 系统用户令牌、Shopify 的 Client ID 与 Client Secret |
 
-现在有数据包的平台有五个：**Meta 广告、Google Ads、Shopify、GA4、Ptengine**。前四个走系统集成，Ptengine 走 MCP。没有数据包的平台（TikTok、LINE 広告、Amazon Ads 等）也能接，只是 Kumi 要按平台文档起草集成，接好后不会自动生成本体，见 [接入其他平台与自建系统](/zh/data/other-platforms/)。
+现在有数据包的平台有五个：**Meta 广告、Google Ads、Shopify、GA4、Ptengine**。前四个走系统集成，Kumi 代码里有它们的只读模板，说一句就当场建好、不出确认卡；Ptengine 走 MCP。没有数据包的平台（TikTok、LINE 広告、Amazon Ads 等）也能接，只是 Kumi 要按平台文档起草集成，接好后不会自动生成本体，见 [接入其他平台与自建系统](/zh/data/other-platforms/)。
 
 ## 读和写为什么分开
 
@@ -78,7 +78,7 @@ verified: 2026-10-25@fff2ba85
 
 ## 容易混淆的
 
-- **系统集成和 MCP 连接不是一回事**。系统集成由 Kumi 按接口文档建，动作一个个定义；MCP 连接是服务方已经提供好的一整组工具，你只勾选允许用哪些。平台同时提供两种时，以平台官方推荐的为准（Ptengine 只提供 MCP）。
+- **系统集成和 MCP 连接不是一回事**。系统集成的动作一个个定义（Meta、Google Ads、GA4、Shopify 用内置模板，其他平台由 Kumi 按接口文档起草）；MCP 连接是服务方已经提供好的一整组工具，你只勾选允许用哪些。平台同时提供两种时，以平台官方推荐的为准（Ptengine 只提供 MCP）。
 - **连接不是本体**。连接只负责「能取到数」；「ROAS 怎么算、退货算不算」写在本体里。改口径去 [定义一个指标口径](/zh/ontology/define-metric/)，不用动连接。
 - **「已连接」不等于「已发布」**。已连接说的是凭据填好了；草稿状态的集成仍然不能被 Kumi 调用（页面写着「草稿：Kumi、Agent 和应用还不能调用它的动作。」）。
 - **这不是数据同步**：Kumi 不把平台数据整份搬进来，每次问的时候实时去取（短时间内同样的查询会复用结果）。

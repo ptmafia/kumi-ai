@@ -114,7 +114,10 @@ await new Promise((r) => probe.close(r));
 const base = `http://127.0.0.1:${port}`;
 const dataDir = mkdtempSync(join(tmpdir(), "kumi-c-walk-"));
 const env = walkthroughEnv({ KUMI_ANSWER_FIRST: "on", HOST: "127.0.0.1", PORT: String(port), DATA_DIR: dataDir, COOKIE_SECURE: "false", KUMI_PUBLIC_TUNNEL: "0", KUMI_PUBLIC_URL: base, ALLOW_PRIVATE_INTEGRATIONS: "true", PRIVATE_INTEGRATION_HOSTS: "127.0.0.1", TZ });
-const server = spawn(process.execPath, ["dist/server.js", "--production"], { env, stdio: ["ignore", "pipe", "pipe"] });
+// 服务带一个假的意图判断（scripts/c-walk-server.ts）：字面的「接上 Google Ads」走先接后答（设计复核 C2）
+env.KUMI_CLIENT_DIR = join(process.cwd(), "dist/client/");
+env.WALK_INTENTS = JSON.stringify({ "接上 Google Ads": { "connect_platform:google_ads": 0.97 } });
+const server = spawn(process.execPath, ["--import", "tsx", "scripts/c-walk-server.ts", "--production"], { env, stdio: ["ignore", "pipe", "pipe"] });
 let logs = "";
 server.stdout.on("data", (d) => (logs = (logs + d).slice(-200000)));
 server.stderr.on("data", (d) => (logs = (logs + d).slice(-200000)));
@@ -207,8 +210,20 @@ try {
   };
   const integrationByName = async (name) => ((await owner("/resources?kind=integration")).body ?? []).find((x) => x.name === name);
 
-  // =========================== G Google Ads ===========================
+  // =========================== G0 字面的「接上 Google Ads」（设计复核 C2） ===========================
   const { page } = await open();
+  const g0 = await newSession(page);
+  const tz0 = Date.now();
+  await ask(page, "接上 Google Ads");
+  await until(() => page.getByText(/建好了，只差你来做一步/).first().isVisible(), "G0 说「接上 Google Ads」：当场建好、停在人要做的一步");
+  const g0text = await page.locator("main").innerText();
+  check(/developer token/.test(g0text) && /Google Cloud/.test(g0text) && !/系统用户令牌/.test(g0text), "G0 收尾话按 Google Ads 写（Google Cloud 授权 + developer token）");
+  check((await page.locator("[data-approval-allow]").count()) === 0, "G0 没有「保存集成」确认卡");
+  check((await page.getByRole("button", { name: "去连接" }).count()) > 0, "G0 卡片上有「去连接」");
+  check(Date.now() - tz0 < 15000, `G0 从发送到卡片出来 ${Math.round((Date.now() - tz0) / 100) / 10} 秒（不等模型写定义）`);
+  await shot(page, "G0-说接上GoogleAds", { center: "text=建好了，只差你来做一步" });
+
+  // =========================== G 问数时回答下面的「连接 Google Ads」 ===========================
   const gsid = await newSession(page);
   await ask(page, "上周 Google Ads 花了多少？");
   const offer = page.locator('[data-connect-offer-platform="google_ads"]');
@@ -217,8 +232,9 @@ try {
   const t0 = Date.now();
   await offer.click();
   const drawer = page.getByRole("dialog");
-  await until(() => drawer.locator('[data-platform-guide="google_ads"]').isVisible(), "抽屉里「在 Google Ads 上要做的事」");
+  await until(() => drawer.locator('[data-platform-guide="google_ads"]').isVisible(), "抽屉里「在 Google 上要做的事」");
   check(Date.now() - t0 < 5000, `G1 点「连接 Google Ads」到抽屉打开 ${Date.now() - t0} ms（不等模型写定义）`);
+  check(new URL(page.url()).hash.startsWith(`#/c/${gsid}`), "G1 抽屉盖在这条对话上打开，没有跳到「连接与能力」（设计复核 C1）");
   check((await page.locator("[data-approval-allow]").count()) === 0, "G1 没有「保存集成」确认卡");
   const order = await drawer.evaluate((d) => {
     const auth = d.querySelector("#int-auth-title");
@@ -227,23 +243,24 @@ try {
   });
   check(order, "G1 没连上时「认证与连接」排在名称、说明前面");
   const guideText = await drawer.locator('[data-platform-guide="google_ads"]').innerText();
-  check(/developer token/.test(guideText) && /回调地址/.test(guideText) && /Google Ads API/.test(guideText), "G1 平台步骤写到启用 API、回调地址、developer token");
+  check(/developer token/.test(guideText) && /回调地址/.test(guideText) && /Google Ads API/.test(guideText) && /正式版/.test(guideText) && /需要：/.test(guideText), "G1 平台步骤写到需要什么、启用 API、发布成正式版、回调地址、developer token");
   check((await drawer.locator('[data-platform-guide="google_ads"]').getAttribute("open")) !== null, "G1 没连上时步骤是展开的");
+  check((await drawer.getByRole("button", { name: "发布", exact: true }).count()) === 0, "G1 没连上时不显示「发布」（设计复核 I3）");
   const dtext = await drawer.innerText();
   check(/developer-token/.test(dtext) && /login-customer-id/.test(dtext), "G1 额外请求头里有 developer-token（必填）与 login-customer-id（可选）");
-  await shot(page, "G1b-抽屉-在GoogleAds上要做的事");
-  await drawer.locator("text=回调地址").first().scrollIntoViewIfNeeded().catch(() => {});
-  await shot(page, "G1c-抽屉-OAuth三步与额外请求头", { center: "text=额外请求头" });
+  await shot(page, "G1b-抽屉-在Google上要做的事");
+  await shot(page, "G1c-抽屉-OAuth三步", { center: "text=填写 Client ID 与 Client Secret" });
+  await shot(page, "G1d-抽屉-额外请求头", { center: 'section[aria-labelledby^="int-headers-"]' });
 
-  // ---- G2：假平台地址（模拟所有者在 Google 那边做完、授权回来）：令牌与 developer-token 在抽屉里填
+  // ---- G2：假平台地址（模拟所有者在 Google 那边做完、授权回来）：令牌与 developer-token 在对话里的抽屉里填
   const gi = await integrationByName("Google Ads");
-  check(!!gi, "G2 建好了「Google Ads」集成（内置模板）");
+  check(!!gi, "G2 建好了「Google Ads」集成（内置模板，「接上」与「连接」复用同一个）");
   const full = (await owner(`/resources/${gi.id}`)).body;
   const put = await owner(`/resources/${gi.id}`, "PUT", { kind: "integration", name: full.name, data: { ...full.data, baseUrl: GOOGLE.data.baseUrl, auth: { type: "bearer" } } });
   check(put.status < 300, "G2 换成假平台地址（只为走查）");
   await page.keyboard.press("Escape");
-  await page.goto(`${base}/#/connections/integrations?id=${encodeURIComponent(gi.id)}&back=${encodeURIComponent(`#/c/${gsid}`)}`);
-  await page.reload();
+  await sleep(400);
+  await page.getByRole("button", { name: "去连接" }).last().click();
   const token = page.locator('section[aria-label="工作空间凭据"] input').first();
   await token.waitFor({ timeout: 15000 });
   await token.fill(JSON.parse(GOOGLE.secret).token);
@@ -254,8 +271,12 @@ try {
   // 客户账号列表是空的（经理账号代管的常见情况）：卡片上直接填
   fake.fail.google_ads = { status: 200, body: { resourceNames: [] }, match: (c) => c.path.endsWith(":listAccessibleCustomers") };
   await page.getByRole("button", { name: "保存请求头" }).click();
-  await until(() => page.getByText(/已自动发布/).first().isVisible(), "G2 填好 developer-token 后自动发布");
-  await until(async () => /#\/c\//.test(page.url()), "G2 接好后自动回到对话");
+  await until(async () => (await page.getByRole("dialog").count()) === 0, "G2 接好后抽屉自己关上，回到这条对话");
+  check(new URL(page.url()).hash.startsWith(`#/c/${gsid}`), "G2 一直在这条对话里");
+  const toasts = await page.locator("[data-sonner-toast]").count();
+  check(toasts <= 1, `G2 接好只留一条提示（现在 ${toasts} 条，设计复核 C3）`);
+  const sname = (await owner(`/sessions/${gsid}`)).body?.session?.name;
+  check(!!sname && sname !== "Google Ads", `G2 会话名留着问题（${sname}），不改成平台名（设计复核 C1）`);
   const manual = page.locator('[data-answer-first-manual="google_customer_id"]');
   await until(() => manual.isVisible(), "G2 卡片上「直接填客户编号」");
   await shot(page, "G2-卡片上填客户编号", { center: "[data-answer-first-manual]" });
@@ -268,9 +289,11 @@ try {
   };
   await page.locator("[data-answer-first-manual-input]").fill("123-456-7890");
   await page.locator("[data-answer-first-manual-submit]").click();
-  await until(() => page.getByText(/只有测试权限/).first().isVisible(), "G3 写出 developer token 只有测试权限、去 API 中心申请");
-  const errText = await manual.innerText();
-  check(/API 中心/.test(errText) && !/HTTP 403|PERMISSION_DENIED/.test(errText.split("技术细节")[0]), "G3 修法指到 API 中心，正文不露 HTTP 码");
+  await until(() => page.locator("[data-answer-first-setup-error]").isVisible(), "G3 卡片上写出 developer token 只有测试权限");
+  const errText = await page.locator("[data-answer-first-setup-error]").innerText();
+  check(/API 中心/.test(errText) && /编号先不用改/.test(errText) && !/HTTP 403|PERMISSION_DENIED/.test(errText), "G3 修法指到 API 中心、说明编号没错，正文不露 HTTP 码（设计复核 C4）");
+  check((await page.locator("[data-answer-first-manual-input]").getAttribute("aria-invalid")) !== "true", "G3 输入框不标红（问题不在编号）");
+  check((await page.locator("[data-answer-first-setup-error]").getByRole("button", { name: "打开集成" }).count()) === 1, "G3 修法旁有「打开集成」");
   await shot(page, "G3-出错给修法", { center: "[data-answer-first-manual]" });
 
   // ---- G4：修好（假平台恢复）→ 再填 → 第一个数 → 接着答
@@ -294,6 +317,7 @@ try {
   const shop = page.getByRole("dialog").locator('input[id^="int-shop-"]');
   await until(() => shop.isVisible(), "S1 第 1 步店铺地址");
   check((await page.getByRole("dialog").locator('input[id^="int-oauth-cid"]').count()) === 0, "S1 没填店铺前不出 Client ID 表单");
+  check(new URL(page.url()).hash.startsWith("#/c/"), "S1 店铺地址也在对话上就地填");
   await shot(page, "S1-店铺地址", { top: "#int-auth-title" });
   await shop.fill("www.acme-boots.com");
   await shop.press("Enter");

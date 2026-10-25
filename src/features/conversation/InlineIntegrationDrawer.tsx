@@ -6,7 +6,7 @@ import { go } from "@/app/useRoute";
 import { t } from "@/lib/i18n";
 import { IntegrationDrawer } from "@/features/connections/integrations/IntegrationDrawer";
 import { configOf, connectionState, type Connection } from "@/features/connections/integrations/model";
-import { integrationChanged, registerIntegrationHost } from "./inlineIntegration";
+import { conversationReload, integrationChanged, registerIntegrationHost } from "./inlineIntegration";
 
 /** Sheet 的退场动画时长（同集成页） */
 const EXIT_MS = 180;
@@ -56,6 +56,8 @@ export function InlineIntegrationDrawer({ data }: { data: Bootstrap }) {
       toast.dismiss();
       toast.success(t("「{name}」接好了", { name: resource.name }));
       integrationChanged(resource.id);
+      // 接好后服务端已经退出接入模式：页头不再挂「正在接入」
+      setTimeout(conversationReload, 600);
       setOpen(false);
     }
     wasReady.current = ready;

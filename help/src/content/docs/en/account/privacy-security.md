@@ -1,6 +1,6 @@
 ---
-title: Data security and privacy
-description: How Kumi protects your data: credentials are encrypted, personal information is masked before the model sees it, code runs in an isolated environment, outside content is treated only as material, shared conversations don't carry other people's hidden prompts, and memories are visible only to you.
+title: "Data security and privacy"
+description: "How Kumi protects your data: credentials are encrypted, personal information is masked before the model sees it, code runs in an isolated environment, outside content is treated only as material, shared conversations don't carry other people's hidden prompts, and memories are visible only to you."
 type: concept
 audience: both
 assets: [conversation, file, memory, connection, model]

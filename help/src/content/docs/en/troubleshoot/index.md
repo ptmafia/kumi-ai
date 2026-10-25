@@ -1,6 +1,6 @@
 ---
-title: Find by symptom
-description: Find the right troubleshooting page from the sentence or behavior you see in the interface: wrong numbers, connections and authorization, confirmations and runs, automations and rules, apps and skills, plans and credits, permissions and sign-in.
+title: "Find by symptom"
+description: "Find the right troubleshooting page from the sentence or behavior you see in the interface: wrong numbers, connections and authorization, confirmations and runs, automations and rules, apps and skills, plans and credits, permissions and sign-in."
 type: troubleshooting
 audience: both
 assets: [conversation, connection, automation, app, model]

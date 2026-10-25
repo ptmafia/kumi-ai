@@ -1,6 +1,6 @@
 ---
 title: "Usage: broken down by source, member, assistant and model"
-description: In "Workspace settings → Usage", see where credits went: this period, last period or the last 30 days, broken down by source, member, assistant or model, and export the details as CSV.
+description: "In \"Workspace settings → Usage\", see where credits went: this period, last period or the last 30 days, broken down by source, member, assistant or model, and export the details as CSV."
 type: how-to
 audience: human
 assets: [conversation, app, automation, model]

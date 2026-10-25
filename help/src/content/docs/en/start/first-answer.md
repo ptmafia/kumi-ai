@@ -76,8 +76,8 @@ Without going through the model, Kumi uses the same calculation as when you ask 
 | What you connected | Your first answer includes |
 |---|---|
 | An ad platform | Spend, ROAS (platform-reported), and the campaign with the lowest ROAS |
-| Shopify | Order amount, number of orders, average order value |
-| Ptengine | Visits, visitors, page views |
+| Shopify | Order total, orders, average order value |
+| Ptengine | Site sessions, site visitors, site pageviews |
 
 The card title reads like "Last week · Meta," each number has "… vs. previous week" underneath, and the bottom line says "Source: …". Below that are three "Ask next" questions, such as "Which campaign had the lowest ROAS last week?" and "How much did we spend each day over the last 7 days?" Click one to follow up.
 

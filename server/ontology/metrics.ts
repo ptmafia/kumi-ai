@@ -378,6 +378,103 @@ function syncWarning(p: NonNullable<MetricResult["sync"]>, summable: boolean): N
   return { message: msg("「{types}」只同步了 {from} 以后的数据，这段时间更早的部分不在里面；要更早的数据，在对话里说把同步往前扩"), params: { types, from: p.coveredFrom } };
 }
 
+// ---------------------------------------------------------------- 归因（S 按需同步，设计 §3）
+
+type AttributionSpec = { orderType: string; spendType: string; property: string; link: RuntimeLink; fkProps: string[]; nameProp: string | null };
+const attributionSpecs = new WeakMap<OntologyRuntime, AttributionSpec>();
+const ATTR_LINK = "__attributed";
+
+/**
+ * 带归因的比率（订单的净销售额 ÷ 花费，attribution: { model: "last_visit_utm", property?, to? }）：给这次计算一份加了「订单 → 广告活动」
+ * 外键关系的运行时——订单上多几个取值属性（广告活动的键，名字和花费一侧相同，例如 platform、campaign_id；撞名时加 attr_ 前缀），
+ * 这样按广告活动、渠道、营销活动（经活动的手动关联）分组、筛选照常按维度写，两边按同一个维度名对齐。
+ * 键的值在算的时候按订单的活动参数对出来（computeAttributed）。不是这种指标返回 null。
+ */
+export function attributionRuntime(rt: OntologyRuntime, m: RuntimeMetric): OntologyRuntime | null {
+  if (!m.def.attribution || m.def.type !== "ratio" || !m.def.numerator || !m.def.denominator) return null;
+  const num = measureOf(rt, m, m.def.numerator);
+  const den = measureOf(rt, m, m.def.denominator);
+  if (!num || !den || num.onType === den.onType) return null;
+  const O = rt.types.get(num.onType);
+  const S = rt.types.get(den.onType);
+  if (!O || !S) return null;
+  const cfg = m.def.attribution as { property?: string; to?: string };
+  const property = typeof cfg.property === "string" && cfg.property ? cfg.property : "utm_campaign";
+  if (!O.properties.some((p) => p.name === property && !p.retired)) return null;
+  const link = [...rt.links.values()].find((l) => l.fromType === S.name && l.basis === "foreign_key" && !!l.foreignKey && (!cfg.to || l.toType === cfg.to || local(l.toType) === cfg.to));
+  const T = link ? rt.types.get(link.toType) : undefined;
+  if (!link || !T) return null;
+  const sProps = new Map(S.properties.map((p) => [p.name, p]));
+  const oNames = new Set(O.properties.map((p) => p.name));
+  const fkProps = link.foreignKey!.from.map((n) => (oNames.has(n) ? `attr_${n}` : n));
+  const extra: PropertyDef[] = link.foreignKey!.from.map((n, i) => ({ ...(sProps.get(n) ?? { name: n, title: n, type: "text" as const }), name: fkProps[i], slot: undefined }));
+  const nameProp = `${local(T.name)}_${T.titleProperty}`;
+  const carry = sProps.has(nameProp) && !oNames.has(nameProp);
+  if (carry) extra.push({ ...sProps.get(nameProp)!, slot: undefined });
+  const rt2: OntologyRuntime = { ...rt, types: new Map(rt.types), links: new Map(rt.links) };
+  rt2.types.set(O.name, { ...O, properties: [...O.properties, ...extra] });
+  rt2.links.set(ATTR_LINK, { ...link, name: ATTR_LINK, from: O.name, fromType: O.name, cardinality: "many_to_one", foreignKey: { from: fkProps, to: link.foreignKey!.to } });
+  attributionSpecs.set(rt2, { orderType: O.name, spendType: S.name, property, link, fkProps, nameProp: carry ? nameProp : null });
+  return rt2;
+}
+
+const attrKey = (v: unknown) => (typeof v === "string" || typeof v === "number" ? String(v).trim().toLowerCase().replace(/\s+/g, " ") : "");
+
+/**
+ * 归因的比率：订单的活动参数（不分大小写、去空白）对同期花费记录里的广告活动名称或编号——对上一个的算进那个活动，
+ * 对不上的、同名对上不止一个的都不算进分子（结果写明几笔）；分母是全部花费。两边各算一遍、按维度对齐（同 computeCross）。
+ */
+async function computeAttributed(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric, a: BaseArgs): Promise<Computed> {
+  const spec = attributionSpecs.get(rt)!;
+  const num = measureOf(rt, m, m.def.numerator!)!;
+  const den = measureOf(rt, m, m.def.denominator!)!;
+  for (const g of a.groupBy) if (!resolveDimension(rt, spec.spendType, g)) throw crossDimError(rt, m, [num, den], g, "group");
+  for (const k of Object.keys(a.filters)) if (!resolveDimension(rt, spec.spendType, k)) throw crossDimError(rt, m, [num, den], k, "filter");
+  const S = rt.types.get(spec.spendType)!;
+  const spend = await fetchRows(ctx, rt, S, {}, a.range, a.tz, a.signal, false, undefined, a.stored?.get(S.name));
+  const fk = spec.link.foreignKey!.from;
+  const idProp = fk[fk.length - 1];
+  const nameProp = `${local(spec.link.toType)}_${rt.types.get(spec.link.toType)?.titleProperty ?? "name"}`;
+  const byKey = new Map<string, Set<string>>();
+  const names = new Map<string, unknown>();
+  const put = (k: string, key: string) => k && byKey.set(k, (byKey.get(k) ?? new Set()).add(key));
+  for (const r of spend.rows) {
+    const vals = fk.map((n) => r[n]);
+    if (vals.some((v) => v === null || v === undefined || v === "")) continue;
+    const key = JSON.stringify(vals);
+    put(attrKey(r[idProp]), key);
+    put(attrKey(r[nameProp]), key);
+    if (r[nameProp] !== undefined && r[nameProp] !== null) names.set(key, r[nameProp]);
+  }
+  let unmatched = 0;
+  let ambiguous = 0;
+  const enrich = (rows: Record<string, unknown>[]) =>
+    rows.flatMap((r) => {
+      const hits = byKey.get(attrKey(r[spec.property]));
+      if (!hits) {
+        unmatched++;
+        return [];
+      }
+      if (hits.size > 1) {
+        ambiguous++;
+        return [];
+      }
+      const key = [...hits][0];
+      const vals = JSON.parse(key) as unknown[];
+      const out: Record<string, unknown> = { ...r };
+      spec.fkProps.forEach((p, i) => (out[p] = vals[i]));
+      if (spec.nameProp) out[spec.nameProp] = names.get(key) ?? null;
+      return [out];
+    });
+  const out = await computeCross(ctx, rt, m, a, { numArgs: { ...a, enrich: new Map([[spec.orderType, enrich]]) }, denArgs: a });
+  const O = rt.types.get(spec.orderType)!;
+  const target = rt.types.get(spec.link.toType)!;
+  const what = { type: O.title || O.name, target: target.title || target.name, property: O.properties.find((p) => p.name === spec.property)?.title || spec.property };
+  if (unmatched) out.fetched.warnings.push({ message: msg("有 {n} 笔{type}没对上{target}（没带「{property}」，或对不上{target}的名称 / 编号），不算进分子"), params: { n: unmatched, ...what } });
+  if (ambiguous) out.fetched.warnings.push({ message: msg("有 {n} 笔{type}的「{property}」对上了不止一个{target}（同名），没有归到任何一个，不算进分子"), params: { n: ambiguous, ...what } });
+  return out;
+}
+
 // ---------------------------------------------------------------- 维度
 
 type Hop = { link: RuntimeLink; dir: "out" | "in" };
@@ -997,6 +1094,8 @@ type BaseArgs = {
   crossSide?: boolean;
   /** 这些来源类型读同步的数据（syncPlan；S 按需同步） */
   stored?: Map<string, SyncedRead>;
+  /** 取到行之后先过一遍（归因：给每条订单写上对上的广告活动的键，对不上的去掉） */
+  enrich?: Map<string, (rows: Record<string, unknown>[]) => Record<string, unknown>[]>;
 };
 
 /**
@@ -1137,6 +1236,8 @@ async function computeBase(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric, 
   const fetched: Fetched = emptyByFilter
     ? { rows: [], mode: t.origin === "source" ? "live" : "stored", fetchedAt: Date.now(), truncated: false, platforms: [], warnings: pushNotes, errors: [] }
     : await fetchRows(ctx, rt, t, where, a.range, a.tz, a.signal, summable(rt, t, measures, filters, a, dimFilters), neededFields(measures, filters, where, a), a.stored?.get(t.name));
+  const enrich = a.enrich?.get(t.name);
+  if (enrich) fetched.rows = enrich(fetched.rows);
 
   // 维度取值
   const dims = a.groupBy.map((g) => resolveDimension(rt, t.name, g)!);
@@ -1421,10 +1522,10 @@ const groupKey = (g: Record<string, GroupValue>, currency?: string) =>
  * 分子、分母在两个有关系相连的类型上的比率：两边各算一遍（分母一侧维度可以是类型本身、没写 time 的不按期间切），
  * 按同一个维度名的分组值对齐（对象按 _oid，属性按值）。分母那边有、分子没有的组，分子按 0 / 空算。
  */
-async function computeCross(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric, a: BaseArgs): Promise<Computed> {
-  const one = (measure: string): RuntimeMetric => ({ ...m, def: { ...m.def, type: "simple", measure, numerator: undefined, denominator: undefined, multiplier: undefined } });
-  const num = await computeBase(ctx, rt, one(m.def.numerator!), a);
-  const den = await computeBase(ctx, rt, one(m.def.denominator!), { ...a, crossSide: true });
+async function computeCross(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric, a: BaseArgs, o: { numArgs?: BaseArgs; denArgs?: BaseArgs } = {}): Promise<Computed> {
+  const one = (measure: string): RuntimeMetric => ({ ...m, def: { ...m.def, type: "simple", measure, numerator: undefined, denominator: undefined, multiplier: undefined, attribution: undefined } });
+  const num = await computeBase(ctx, rt, one(m.def.numerator!), o.numArgs ?? a);
+  const den = await computeBase(ctx, rt, one(m.def.denominator!), o.denArgs ?? { ...a, crossSide: true });
   const numMeasure = measureOf(rt, m, m.def.numerator!)!;
   const empty = numMeasure.agg === "sum" || numMeasure.agg === "count" || numMeasure.agg === "count_distinct" ? 0 : null;
   const plain = (g: Record<string, GroupValue>) => groupKey(g);
@@ -1460,6 +1561,7 @@ async function computeCross(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric,
 }
 
 async function computeAny(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric, a: BaseArgs, depth = 0): Promise<Computed> {
+  if (m.def.attribution && attributionSpecs.has(rt)) return computeAttributed(ctx, rt, m, a);
   if (m.def.type === "ratio" && crossRatio(rt, m)) return computeCross(ctx, rt, m, a);
   if (m.def.type !== "derived") return computeBase(ctx, rt, m, a);
   if (depth > 3) unavailable(rt, m, MISSING_MEASURE_REASON);
@@ -1618,6 +1720,8 @@ function markIncompleteRows(rows: MetricRow[], groupBy: string[], grain: Grain |
 
 export async function computeMetric(ctx: Context, rt: OntologyRuntime, input: MetricInput): Promise<MetricResult> {
   const m = findMetric(rt, input.metric);
+  // 带归因：这次计算用加了「订单 → 广告活动」关系的运行时（attributionRuntime）
+  rt = attributionRuntime(rt, m) ?? rt;
   const def = m.def;
   const tz = def.timezone || rt.settings.timezone || "UTC";
   let range: DateRange;

@@ -11,8 +11,7 @@ import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { setupTestDb, teardownTestDb, seedWorkspace } from "./helpers/db.ts";
 import { startFakePlatforms, metaCampaignId } from "./helpers/fake-ad-platforms.ts";
-import { addFakeIntegrations, publishDtcCore } from "./helpers/ontology-live.ts";
-import type { OntologyDef } from "../shared/ontology/types.ts";
+import { addFakeIntegrations, publishDtcCore, withStoreMetrics } from "./helpers/ontology-live.ts";
 
 await setupTestDb("ontology-sync-metrics");
 await import("../server/assets/hooks");
@@ -29,20 +28,6 @@ const { computeMetric } = await import("../server/ontology/metrics.ts");
 const sync = await import("../server/ontology/sync.ts");
 const { metricSourceLabel } = await import("../shared/ontology/labels.ts");
 
-/** 订单带商品小计、退款、UTM；MER（扣退款）= 净销售额（扣退款）÷ 花费 */
-export function withStoreMetrics(d: OntologyDef): void {
-  const order = d.types.find((t) => t.name === "order")!;
-  order.properties.push({ name: "subtotal", title: "商品小计", type: "currency" }, { name: "refunded", title: "已退款", type: "currency" }, { name: "utm_campaign", title: "活动（UTM）", type: "text" });
-  Object.assign(order.sources![0].map, { subtotal: { path: "/subtotalPriceSet/shopMoney/amount", scale: 1 }, refunded: { path: "/totalRefundedSet/shopMoney/amount", scale: 1 }, utm_campaign: "/customerJourneySummary/lastVisit/utmParameters/campaign" });
-  d.measures.push({ name: "goods", on: "order", agg: "sum", property: "subtotal", filter: "is_test == false", title: "净销售额" }, { name: "refunds", on: "order", agg: "sum", property: "refunded", filter: "is_test == false", title: "退款金额" });
-  const base = { dimensions: ["date"], grains: ["day", "month"] as ("day" | "month")[], timezone: "Asia/Shanghai", perspective: "ours" as const };
-  d.metrics.push(
-    { ...base, name: "goods", title: "净销售额", description: "商品小计", type: "simple", measure: "goods", currency: "CNY", format: "currency" },
-    { ...base, name: "refunds", title: "退款金额", description: "已退款", type: "simple", measure: "refunds", currency: "CNY", format: "currency" },
-    { ...base, name: "net_after", title: "净销售额（扣退款）", description: "净销售额 − 退款", type: "derived", expr: "goods - refunds", currency: "CNY", format: "currency" },
-    { ...base, name: "mer", title: "MER（扣退款）", description: "净销售额（扣退款）÷ 花费", type: "derived", expr: "net_after / spend", format: "ratio" },
-  );
-}
 
 const ws = "ws_onto_sync_metrics";
 const { ctx } = await seedWorkspace({ workspaceId: ws, userId: "u_sm_owner", name: "SM" });

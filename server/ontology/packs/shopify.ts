@@ -327,7 +327,7 @@ export const shopifyPack: PlatformPack = {
       constraints: [],
       guidance: [
         { name: "shop_timezone_note", on: "shop", text: tx(msg("订单的日期按店铺时区划分；和广告账户的时区不一样时，同一天的数字会有出入。")) },
-        { name: "order_validity_note", on: "order", text: tx(msg("订单数和销售额只算有效订单：不含测试单和已取消的单。已退款的金额没有扣掉，要看退款单独问。")) },
+        { name: "order_validity_note", on: "order", text: tx(msg("订单数和销售额只算有效订单：不含测试单和已取消的单。已退款的金额没有扣掉；要看退款用「退款金额」，要扣掉退款看「净销售额（扣退款）」。")) },
         {
           name: "stock_now_note",
           on: "product_variant",
@@ -339,6 +339,7 @@ export const shopifyPack: PlatformPack = {
         { name: "orders", on: "order", agg: "count", filter: VALID, title: tx(msg("订单数")) },
         { name: "order_total", on: "order", agg: "sum", property: "total", filter: VALID, title: tx(msg("订单金额")) },
         { name: "first_orders", on: "order", agg: "count", filter: `${VALID} && customer_order_index == 1`, title: tx(msg("新客首单数")) },
+        { name: "refunds", on: "order", agg: "sum", property: "refunded", filter: VALID, title: tx(msg("退款金额")) },
         { name: "new_customers", on: "customer", agg: "count", title: tx(msg("新客数")) },
         { name: "returning_customers", on: "customer", agg: "count", filter: "orders_count >= 2", title: tx(msg("复购客户数")) },
         { name: "stock_units", on: "product_variant", agg: "sum", property: "available", filter: `${SELLING} && available > 0`, title: tx(msg("可售库存")) },
@@ -349,6 +350,7 @@ export const shopifyPack: PlatformPack = {
         metric(tx, o, { name: "orders", title: msg("订单数"), synonyms: ["单量", "orders", "注文数"], description: msg("期间里的有效订单数，不含测试单和已取消的单。"), type: "simple", measure: "orders", dimensions: orderDims, perspective: "ours", format: "number" }),
         metric(tx, o, { name: "order_total", title: msg("订单金额"), synonyms: ["销售额", "GMV", "收入", "revenue", "sales", "売上"], description: msg("期间里有效订单的实付金额合计（含运费和税），不含测试单和已取消的单。"), type: "simple", measure: "order_total", dimensions: orderDims, perspective: "ours", format: "currency" }),
         metric(tx, o, { name: "aov", title: msg("客单价"), synonyms: ["AOV", "平均订单金额", "客単価"], description: msg("平均每笔订单多少钱：订单金额 ÷ 订单数。"), type: "ratio", numerator: "order_total", denominator: "orders", dimensions: orderDims, perspective: "ours", format: "currency" }),
+        metric(tx, o, { name: "refunds", title: msg("退款金额"), synonyms: ["退款", "refunds", "返金額"], description: msg("期间里下单的有效订单，到现在一共退给顾客多少钱（按下单日期算，不是退款发生的日期）。"), type: "simple", measure: "refunds", dimensions: orderDims, perspective: "ours", format: "currency" }),
         metric(tx, o, { name: "first_orders", title: msg("新客首单数"), synonyms: ["首单", "first orders", "初回注文"], description: msg("期间里客户的第一笔订单有多少笔，看拉新带来多少新买家。"), type: "simple", measure: "first_orders", dimensions: orderDims, perspective: "ours", format: "number" }),
         metric(tx, o, { name: "new_customers", title: msg("新客数"), synonyms: ["新客", "new customers", "新規顧客"], description: msg("期间里第一次出现的客户数。"), type: "simple", measure: "new_customers", dimensions: ["date"], perspective: "ours", format: "number" }),
         metric(tx, o, { name: "returning_customers", title: msg("复购客户数"), synonyms: ["复购客户", "returning customers", "リピーター"], description: msg("期间里第一次出现、到现在下过至少 2 单的客户数。"), type: "simple", measure: "returning_customers", dimensions: ["date"], perspective: "ours", format: "number" }),

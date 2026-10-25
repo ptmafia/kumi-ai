@@ -18,5 +18,15 @@ const dict: Record<string, string> = {
   "已同步": "Synced",
   "已同步 · 只含 {sources}": "Synced · {sources} only",
   "已同步 · 含 {sources}": "Synced · {sources}",
+  "订单数和销售额只算有效订单：不含测试单和已取消的单。已退款的金额没有扣掉；要看退款用「退款金额」，要扣掉退款看「净销售额（扣退款）」。": "Orders and sales only count valid orders: test and cancelled orders are excluded. Refunds aren't subtracted; for refunds use \"Refunds\", and to subtract them use \"Net sales (after refunds)\".",
+  "店铺订单按顾客最后一次访问带的活动参数（UTM）归到广告活动后，净销售额 ÷ 花费；对不上广告活动的订单不算。要先把订单和每日广告花费同步到 Kumi 才能算，现在可以先看平台口径。": "Store orders are attributed to ad campaigns by the campaign parameters (UTM) of the customer's last visit, then net sales ÷ spend; orders that don't match a campaign aren't counted. Orders and daily ad spend have to be synced to Kumi first; until then, use the platform-reported basis.",
+  "MER（扣退款）": "MER (after refunds)",
+  "净销售额（扣退款）": "Net sales (after refunds)",
+  "退款金额": "Refunds",
+  "净销售额减去这些订单到现在已退款的金额（按下单日期算；退款里含退回的运费和税时会多扣一点）。": "Net sales minus what has been refunded on these orders so far (by order date; slightly more is subtracted when a refund includes shipping and tax).",
+  "期间里下单的有效订单，到现在一共退给顾客多少钱（按下单日期算，不是退款发生的日期）。": "How much has been refunded so far on valid orders placed in the period (by order date, not refund date).",
+  "整体营销效率：净销售额（扣退款）÷ 全部广告花费，不分订单是不是广告带来的。要先把订单和每日广告花费同步到 Kumi 才能算。": "Overall marketing efficiency: net sales (after refunds) ÷ total ad spend, whether or not the orders came from ads. Orders and daily ad spend have to be synced to Kumi first.",
+  "有 {n} 笔{type}没对上{target}（没带「{property}」，或对不上{target}的名称 / 编号），不算进分子": "{n} {type} records didn't match a {target} (no \"{property}\", or it doesn't match a {target} name or ID), so they aren't counted in the numerator",
+  "有 {n} 笔{type}的「{property}」对上了不止一个{target}（同名），没有归到任何一个，不算进分子": "{n} {type} records have a \"{property}\" that matches more than one {target} (same name), so they weren't assigned and aren't counted in the numerator",
 };
 export default dict;

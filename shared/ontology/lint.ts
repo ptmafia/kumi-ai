@@ -85,9 +85,9 @@ export function lintDef(def: OntologyDef): Issue[] {
       if (n && !measureNames.has(n) && !measureNames.has(local(n))) err("lint_unknown_measure", `${p0}.${f}`, msg("找不到度量「{name}」"), { name: n });
     }
     if (m.counterpart && !metricNames.has(m.counterpart)) err("lint_unknown_metric", `${p0}.counterpart`, msg("找不到指标「{name}」"), { name: m.counterpart });
-    const base = measures.find((x) => x.name === (m.measure ?? m.numerator));
-    const t = base ? types.find((x) => x.name === base.on) : undefined;
-    if (t)
+    // 和 validate 同一个口径：分子、分母任一边的类型认得这个维度就行（比率、带归因的比率按两边对齐）
+    const bases = [m.measure ?? m.numerator, m.denominator].map((n) => measures.find((x) => x.name === n)).map((b) => (b ? types.find((x) => x.name === b.on) : undefined)).filter((x): x is NonNullable<typeof x> => !!x);
+    for (const t of bases.slice(0, 1))
       for (const d of m.dimensions ?? []) {
         // 和 validate / 运行时同一套拆法：类型、关系名可能带场景前缀（member_points.member），先整体比，再按最后一个点拆
         // （真实模型走查 10 阻断 1：按第一个点拆，「member_points.member.dengji」永远对不上）
@@ -95,7 +95,7 @@ export function lintDef(def: OntologyDef): Issue[] {
         const heads = dot > 0 ? [d, d.slice(0, dot)] : [d];
         const known =
           d === "date" ||
-          (t.properties ?? []).some((p) => p.name === d) ||
+          bases.some((b) => (b.properties ?? []).some((p) => p.name === d)) ||
           heads.some((head) => types.some((x) => x.name === head || local(x.name) === head) || links.some((l) => l.name === head || local(l.name) === head));
         if (!known) err("lint_unknown_dimension", `${p0}.dimensions`, msg("指标「{name}」的维度「{dim}」对不上属性或关系"), { name: m.name, dim: d });
       }

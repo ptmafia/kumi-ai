@@ -1345,7 +1345,6 @@ const dict: Record<string, string> = {
   "link-verb::下了": "placed",
   "订单按客户编号自动对应到下单的客户；游客下的单没有客户。": "Orders are matched to the customer who placed them by customer ID; guest orders have no customer.",
   "订单的日期按店铺时区划分；和广告账户的时区不一样时，同一天的数字会有出入。": "Order dates follow the store's time zone. When it differs from the ad accounts' time zone, numbers for the same day won't line up exactly.",
-  "订单数和销售额只算有效订单：不含测试单和已取消的单。已退款的金额没有扣掉，要看退款单独问。": "Orders and sales only count valid orders: test and cancelled orders are excluded. Refunds aren't subtracted; ask about refunds separately.",
   "订单数": "Orders",
   "新客首单数": "First orders",
   "新客数": "New customers",

@@ -872,5 +872,14 @@ const dict: Record<string, string> = {
   "不，改成…": "No, change it to…",
   "用一句话告诉 {name} 要怎么改，它重新准备一张": "Tell {name} in a sentence what to change; it will prepare a new one",
   "不，改成：{text}": "No, change it to: {text}",
+  "把刚才的纠正存成团队口径：「{term}」——{expected}": "Save the correction I just made as the team definition: “{term}” — {expected}",
+  "「{term}」：{expected}": "“{term}”: {expected}",
+  "已存进你的记忆：以后你问到「{term}」都按这个算": "Saved to your memory: from now on “{term}” is calculated this way for you",
+  "下次也按这个算？": "Use this next time too?",
+  "存成团队口径": "Save as team definition",
+  "存成我的记忆": "Save to my memory",
+  "不用": "No thanks",
+  "没存上：{error}": "Couldn't save: {error}",
+  "没撤回：{error}": "Couldn't undo: {error}",
 };
 export default dict;

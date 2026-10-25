@@ -73,5 +73,7 @@ const dict: Record<string, string> = {
   "整个工作空间": "Whole workspace",
   "整个工作空间的个人记忆": "Personal memory for the whole workspace",
   "你关闭了整个工作空间的个人记忆（在本页最下面）：Kumi 不会整理或使用这些内容。已有的记忆保留，你仍可以查看、修改和删除。": "You turned off personal memory for the whole workspace (at the bottom of this page), so Kumi won't update or use it. Existing memories are kept, and you can still view, edit and delete them.",
+  "你的个人记忆关着：先在个性化里打开": "Your personal memory is off. Turn it on in Personalization first",
+  "这条不适合记成记忆（比如含密钥、个人信息或只用一次的数字）": "This isn't suitable for memory (for example it contains a secret, personal information or a one-off number)",
 };
 export default dict;

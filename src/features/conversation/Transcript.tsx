@@ -23,7 +23,7 @@ import { appUiOf } from "../ui-host/inline";
 import { CardView } from "../cards/CardView";
 import { SupersededCard } from "../cards/SupersededCard";
 import { QuestionCard, type AnswerOutcome, type Question, type QuestionResult } from "../cards/QuestionCard";
-import { CardEnvContext, type CardEnv } from "../cards/CardImage";
+import { CardEnvContext, useCardEnv, type CardEnv } from "../cards/CardImage";
 import { ReviewResultCard } from "../reviews/ReviewResultCard";
 import { ReviewStatusLine } from "../reviews/ReviewStatusLine";
 import type { SessionReview } from "../reviews/types";
@@ -59,6 +59,7 @@ import type { FastAnswerInfo, FastNextStep } from "../../../shared/fast-answer";
 import { NextSteps } from "./NextSteps";
 import { ConnectOfferBar, OfferIntegrationCards } from "./ConnectOfferBar";
 import { OnboardingNote } from "@/features/onboarding/OnboardingNote";
+import { CorrectionBar, correctionOffer, type CorrectionOffer } from "./CorrectionBar";
 import { WriteGapBar, writeGapsOf } from "./WriteGapBar";
 import { SkillEnvBar, skillEnvGapsOf } from "./SkillEnvBar";
 import type { ConnectOffer } from "../../../shared/connect-first";
@@ -286,6 +287,8 @@ type TurnViewProps = {
   mentionGone?: boolean;
   canEdit: boolean;
   canConfigure: boolean;
+  /** 这一轮纠正了口径 / 叫法：回答下面问「下次也按这个算？」（只给最后一轮，CorrectionBar） */
+  correction?: CorrectionOffer | null;
   canManageConnections?: boolean;
   canAutoApprove?: boolean;
   branchOps: boolean;
@@ -346,6 +349,7 @@ type TurnViewProps = {
  */
 const TurnView = memo(function TurnView(v: TurnViewProps) {
   const { turn: t, agent, canEdit, artifacts, cb, branchOps } = v;
+  const { sessionId } = useCardEnv();
   // 「重新生成」放在最后一段回复的操作行里（日文评审 #13）；这一轮没有文字回复（只有步骤）时单独一行
   const canRegen = v.isLast && !!t.user && branchOps && v.canRegenerate && t.items.some((i) => i.type === "text" || i.type === "steps");
   const needs = connectionNeeds(t);
@@ -684,6 +688,7 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
       {!layout.body.some((i) => i.id === "last-run-notice") && guardLines}
       {/* 本体动作因为集成里没有写动作被拦（能读不能改，fix/pause-readonly）：紧跟回答、在下一步之前：一句话 +「开启写权限」（在这个对话里补上，保存时照旧要人确认） */}
       {v.isLast && !t.running && !v.running && <WriteGapBar gaps={writeGaps} {...(v.canAsk && !v.ended ? { onAsk: cb.ask } : {})} />}
+      {v.isLast && !t.running && !v.running && v.canAsk && !v.ended && v.correction && <CorrectionBar offer={v.correction} sessionId={sessionId} onAsk={cb.ask} />}
       {/* 技能脚本缺环境变量（feat/skill-env）：「「技能」需要环境变量 X」+ 就地填写，填好后「继续」 */}
       {v.isLast && !t.running && !v.running && <SkillEnvBar gaps={skillEnvGaps} {...(v.canAsk && !v.ended ? { onAsk: cb.ask } : {})} />}
       {/* 顺手的下一步（快速通道）：最后一轮、运行结束、能发消息时，挂在回答下面；点一下就是一句普通消息 */}
@@ -758,6 +763,8 @@ export function Transcript(p: TranscriptProps) {
   const branchOps = canEdit && !p.running && !p.archived;
 
   const pools = useMemo(() => poolsByTurn(turns), [turns]);
+  // 纠正即沉淀（T 可信与可控）：只看最后一轮——用户接着说下一句，这一行就随那一轮留在历史里、不再显示
+  const correction = useMemo(() => (turns.length ? correctionOffer(turns, turns.length - 1) : null), [turns]);
   const cardEnv = useMemo<CardEnv>(() => ({ sessionId: p.sessionId, readOnly: !canEdit || !!p.archived, onOpenStep: openStep }), [p.sessionId, canEdit, p.archived]);
   return (
     <CardEnvContext.Provider value={cardEnv}>
@@ -825,6 +832,7 @@ export function Transcript(p: TranscriptProps) {
           askBlocked={p.askBlocked}
           savedMessages={p.savedMessages}
           reviews={p.reviews}
+          correction={isLast ? correction : null}
           cb={cb}
         />
         );

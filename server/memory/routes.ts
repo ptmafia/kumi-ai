@@ -1,6 +1,7 @@
 // 个人记忆的 HTTP 接口（docs/API.md「个性化」）：只给登录的本人（API Key 一律 403）。
 //   GET    /api/me/memory                          { settings, items }：开关与「关于你」列表（带来源对话）
 //   PATCH  /api/me/memory/settings                 { memory?, chatHistory? }：改自己的开关（审计记切换）
+//   POST   /api/me/memory                          { content, sessionId? }：自己存一条（对话里纠正后「存成我的记忆」，T 可信与可控）
 //   PATCH  /api/me/memory/:id                      { content?, category? }：改一条
 //   DELETE /api/me/memory/:id                      删一条
 //   DELETE /api/me/memory?confirm=1                清空全部（审计记条数）
@@ -12,7 +13,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { fail, parse, requireInteractive, type Context } from "../store";
 import { MEMORY_CATEGORIES, MEMORY_CONTENT_MAX } from "../../shared/personal-memory.ts";
-import { clearMemories, deleteMemory, dismissMemoryNotice, exportMemories, listMemories, memoryNotice, memorySettings, setMemorySettings, setWorkspaceMemoryEnabled, updateMemory } from "./store";
+import { addOwnMemory, clearMemories, deleteMemory, dismissMemoryNotice, exportMemories, listMemories, memoryNotice, memorySettings, setMemorySettings, setWorkspaceMemoryEnabled, updateMemory } from "./store";
 
 type Helpers = { send: (res: ServerResponse, data: unknown, status?: number) => void; json: (req: IncomingMessage, max?: number) => Promise<any> };
 
@@ -27,6 +28,11 @@ export async function handleMemoryApi(req: IncomingMessage, res: ServerResponse,
   requireInteractive(ctx);
   if (method === "GET" && parts.length === 2) {
     h.send(res, { settings: await memorySettings(ctx), items: await listMemories(ctx) });
+    return true;
+  }
+  if (method === "POST" && parts.length === 2) {
+    const b = parse(z.object({ content: z.string().max(MEMORY_CONTENT_MAX * 2), sessionId: z.string().max(120).optional() }).strict(), await h.json(req, 5000));
+    h.send(res, await addOwnMemory(ctx, b.content, b.sessionId ?? null, Date.now()), 201);
     return true;
   }
   if (method === "PATCH" && parts[2] === "settings" && parts.length === 3) {

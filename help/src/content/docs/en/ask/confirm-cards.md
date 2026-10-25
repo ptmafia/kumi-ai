@@ -1,86 +1,148 @@
 ---
-title: "Confirmation cards: when Kumi asks, how to edit, how to undo"
-description: Before Kumi changes any outside system or team setting, it shows a confirmation card. Nothing runs until you allow it — you can also edit it first or deny it with a reason.
+title: "Confirmation cards: when Kumi asks you to confirm, how to edit, how to undo"
+description: Before Kumi changes an external system, the team's definitions or something others can see, it shows a confirmation card first. It only runs once you allow it; you can also edit it before running or deny it with a reason. When information is missing, Kumi asks with a question card, prefilled with the values it's most confident about.
 type: how-to
 audience: both
 assets: [conversation]
 capabilities: [C15, C16]
 philosophy: [one-gate, you-decide]
 roles: [owner, editor, member]
-verified: 2026-10-24
+verified: 2026-10-25@fff2ba85
 ---
 
-Confirmation cards let Kumi prepare the work while you make the call: see exactly what will change and by how much, then run it with one click.
+A confirmation card is where Kumi stops and shows you what it's about to change: what it will do, which objects are affected, what will be sent, and the time by which it expires if not handled. It only actually runs when you click **Allow**; you can also click **Edit** to change a few numbers and then run it, or **Deny** it with a reason. For example, Zhou says "Pause every campaign with ROAS below 1 last week." Kumi finds 4 campaigns and shows **one** confirmation card: titled "Approval needed: Pause campaign · 4 campaigns," listing each campaign's name and ID ending, and noting that 1 more is already paused and was skipped. Zhou clicks **Pause 4** once, and Kumi runs them one by one and tells Zhou how many succeeded and which didn't. Question cards are the other half: when information is missing, Kumi asks you with a small form, prefilled with values you've already given.
+
+Everything with consequences goes through the same gate, and people only step in where judgment is needed (see [Everything with consequences goes through the same gate](/en/philosophy/one-gate/) and [People only handle the checkpoints and confirmations](/en/philosophy/you-decide/)). With only one way of confirming, you can learn it and trust it; with the gate on consequences rather than on every action, reading data never interrupts you. The confirmation card itself is also a record in the conversation: who allowed what and when, and which parameters were changed, all go into the audit log so you can trace them later. After reading this, you'll know what shows a confirmation card, what each button does, what to do when one expires, and how to stop similar small actions from asking every time.
 
 :::note[Before you start]
-- **Who can confirm**: the person who started the conversation. Viewers can't handle confirmations.
-- **Writing back to ad platforms** (pausing campaigns, changing budgets) needs a paid plan and a connection with write access turned on. See [Connect Meta ads](/en/data/meta/).
+- **Who can confirm**: the person who started this run. Viewers see "Viewers can't handle approvals."; for runs started by someone else, the card says "Approval needed from Zhou: …".
+- **Writing back to ad platforms** (pausing campaigns, changing budgets): requires Starter or above; on Free, running it shows "The Free plan can't change ad platform settings through integrations. Upgrade to use it." The platform's connection also needs write access turned on; see [Turn on write access](/en/data/write-permissions/).
+- **Approval timeout**: 30 minutes by default. The workspace Owner can change it under the run limits in **Workspace settings → Kumi assistant → Permissions & execution** (30 seconds to 60 minutes).
 :::
 
-## When you'll see a confirmation card
+## When a confirmation card appears
 
-Reading data never interrupts you. These always start with a confirmation card:
+Reading data, calculating and showing cards don't interrupt you. The following show a confirmation card first:
 
-- Changes to outside systems: pausing or resuming campaigns, changing daily budgets, sending email, calling integration or MCP tools that write.
-- Changes to shared team settings: ontology changes (new metrics, definitions, segments) and team memory.
-- Creating automations and automated rules: the card says when it runs, what it does and who gets the results.
-- The first time a skill's script receives environment variables.
+| Category | Examples | Main button on the card |
+|---|---|---|
+| Changing ad platforms | Pausing or resuming campaigns, changing daily budgets (ontology actions) | "Allow" for one object; for several at once, a verb plus a count, such as **Pause 4** |
+| Other external writes | Sending email, write-type integration actions or MCP tools | Allow |
+| Changing the team's definitions | Ordinary ontology changes (new metrics, new definitions) | Allow; when you can publish this ontology, **Save and approve**; when every change takes effect directly (such as adding a segment), **Save and apply** |
+| Publishing the ontology | Publishing the shared ontology or a scenario ontology | Publish |
+| Creating automated rules / automations | "Alert me when ROAS stays below 1.5 for 3 days in a row," "A review every Monday at 10:00" | Start / Create |
+| Changing automated rules / automations | Changing a condition or a time | Save changes |
+| Saving an agent | Creating or changing an agent | Save / Save and publish |
+| Saving other configuration | Creating a skill, saving an integration, connecting MCP, publishing an app | Allow |
+| Changing the layout | Changing the sidebar and Home "Today" | Apply |
+| Memory | Changes to team memory; saving memory after the conversation has read external content | Allow |
+| Skill scripts | A skill's script getting environment variables for the first time | Allow |
+| Requesting a review | Kumi asks a colleague to review a card on your behalf | Allow |
 
-## The fastest way: say it in a conversation
+Whether running code and changing files in the execution environment asks first depends on the conversation's approval mode; see [The input box](/en/ask/composer/).
 
-> Pause every campaign with a ROAS below 1 last week.
+## The fastest way: just ask Kumi
 
-Kumi finds the matching campaigns and shows **one** card listing their names and the last digits of their IDs; campaigns that are already paused are skipped, with the reason. Choose **Allow** once and Kumi runs them one by one, then tells you how many succeeded and which didn't.
+> Pause every campaign with ROAS below 1 last week.
 
-## Steps
+> Increase the daily budget of the silver-gray running shoe campaign by 20%.
 
-1. The card starts with **Approval needed:** and the action. Check the scope and the preview of what will be sent.
+> Send VIP members an early-access email for Singles' Day. Let me see it first.
 
-   ![The confirmation card for a new automated rule: when it checks, the condition and who gets notified](/screenshots/en/rule-confirm.webp)
+Kumi prepares the objects and parameters to change and shows a confirmation card. Changing several objects at once needs only one confirmation.
 
-2. Choose one:
-   - **Allow**: run it as shown (for automations and automated rules, this button is **Start**).
-   - **Edit**: opens the fields you can change (for example, a 10% cut instead of 20%). Then choose **Edit and run**.
-   - **Deny**: you can add a reason under **Add a reason**. Kumi sees it and tries a different approach.
-3. The card shows when it expires. After that it changes to "Confirmation expired: … didn't run" and nothing changes. Choose **Submit again** if you still need it.
+## What Kumi does, what you do
 
-Anything still waiting adds **Waiting for you** to the sidebar, and the input box shows **Waiting for you to confirm**. Leaving the page doesn't lose it.
+| Stage | Kumi does | You do |
+|---|---|---|
+| Preparing | Finds the objects to change, lists what's affected, and generates "what will be sent" (ad and email previews) | See clearly what will change |
+| Waiting for you | Stops at this step, and "Waiting for you" appears in the sidebar; if nobody has handled it after 1 minute, it sends an in-app notification | Allow, Edit and run, or Deny |
+| Running | Runs with the parameters you allowed; anything that doesn't meet the conditions is skipped, with that stated | — |
+| Reporting | Says how many succeeded, which didn't, and why | Check the ad platform if needed |
+| Recording | Writes an audit log entry: who allowed it, which parameters changed | — |
 
-## Stop being asked for the same kind of action
+## Handle a confirmation card step by step
 
-Tick **Run "X" automatically from now on** on the card, and similar actions that **you** start won't ask again. This applies only to your own conversations. You can switch it back any time with **Ask again** under **Workspace settings → Personalization → Actions that run automatically**.
+1. The top of the card says "Approval needed:" and what it will do. Look at what's affected and the preview first: when several objects change at once, the card lists each one (name and ID ending; scroll if there are many). If any were skipped, it says "1 skipped:" with the reason.
 
-To choose how a whole conversation confirms things, use **Message settings** in the input box: **Always ask**, **Ask for important actions** or **Auto-run**. The owner sets the default and the loosest mode allowed under **Workspace settings → Kumi assistant → Permissions & execution**.
+   ![The confirmation card when creating an automated rule: spells out what time it checks every day, the condition, and who it alerts](/screenshots/en/rule-confirm.webp)
 
-## How to undo
+2. Choose how to handle it:
+   - **Allow**: runs it as written on the card (see the table above for each card's main button; for example, batch pausing is **Pause 4** and creating an automated rule is **Start**).
+   - **Edit**: the editable fields marked on the card become input boxes, for example a budget percentage, an email subject or a send time. The preview updates as you edit, and channel hints (such as over-length text) update in real time. When you're done, click **Edit and run**; click **Undo edits** to restore the original values, and **Hide edits** to collapse. The card says "Only these fields can be edited; everything else runs as shown."
+   - **Deny**: you can write a reason under **Add a reason (Kumi will see it)**, and Kumi tries a different approach based on it.
+   - To change fewer objects on a batch card: click **Edit** first, checkboxes appear in front of the list, untick the objects you don't want changed (at least one must remain), and the main button becomes **Run for the checked ones**; click it.
+3. The bottom right of the card says "Expires at 14:30 if not handled; nothing will run." If it isn't handled in time, the card turns into a single line, "Confirmation expired: "Pause campaign" didn't run, and nothing was saved," with **Submit again** next to it.
 
-- **Platform actions that already ran** aren't reversed automatically. To revert, say "resume the campaigns you just paused" — Kumi shows another confirmation card.
-- **Ontology changes**: open an older version in the ontology's version history and ask Kumi to change it back. Publishing still needs confirmation.
-- **Layout changes** (sidebar, home "Today"): choose **Undo** in the notice right after confirming, or say "undo my last layout change".
-- **Automatic actions**: choose **Ask again** under **Personalization → Actions that run automatically**. It takes effect right away.
+<!-- shot: approval-batch | The confirmation card for pausing 4 campaigns: the 4 campaigns listed, "1 skipped: already paused," the main button "Pause 4," and the expiry time at the bottom right -->
 
-## FAQ
+Pending confirmations make "Waiting for you" appear in the sidebar, the bottom bar of the input box says "Waiting for you to confirm" (or "2 waiting for you" for several), and the browser tab title shows a hint too. Leaving the page doesn't lose them; you can handle them when you come back.
 
-<details>
-<summary>I chose "Allow" and was asked to upgrade the plan.</summary>
+## Question cards: when Kumi needs more information from you
 
-The Free plan doesn't include writing back to ad platforms. The card keeps waiting: once the owner upgrades, choose **Allow** again. Other roles see a note that the workspace owner has been notified.
-</details>
+When a question is ambiguous (which ROAS definition?) or key information is missing (what's the campaign budget?), Kumi shows a question card titled "Needs your answer: …":
 
-<details>
-<summary>Kumi says a platform "is read-only for now".</summary>
+1. Fill in the form. Values you've already given in your messages are prefilled, and the field description marks them "from your message"; key numbers you haven't given, such as budgets or targets, are never prefilled for you.
+2. Questions with a recommended option are marked "Recommended" with the reason ("Why we recommend it: …"). When the form has **Use all recommendations** at the bottom, one click fills in all recommended values and submits.
+3. Click **Submit**. When the card has **Skip and let Kumi decide** (some question cards can't be skipped), clicking it lets Kumi continue on the most reasonable assumptions, and the answer states which assumptions it made.
+4. You can also skip the form and reply directly in the input box; the card says "You replied in the message box; continuing with what you said."
 
-Connections are read-only by default. A **Turn on write access** button appears under the answer; choose it and Kumi adds the write actions to that connection in the conversation. Saving them also needs your confirmation.
-</details>
+After you answer, the card collapses to "Your answer: …". Like confirmation cards, question cards wait 30 minutes by default; when nobody answers, it says "No one answered. Kumi continued with its own judgment."
 
-<details>
-<summary>The card says the last run's result is unknown.</summary>
+## When you don't want to be asked every time for similar actions
 
-The service was interrupted while the action was running, so it may already have taken effect. Check the platform first; if it still needs to run, choose **Run again**.
-</details>
+For write actions that don't change ad platforms, such as write-type integration actions ("Update member tags") or internal actions in the ontology, the confirmation card has **Run "Update member tags" automatically from now on**. Tick it in a Kumi conversation (next to it: "applies only to your conversations"), and from then on similar actions **you yourself** start in Kumi conversations no longer ask; nobody else is affected.
+
+- To view and take it back: **Workspace settings → Personalization → Actions that run automatically**, click **Ask again**; it takes effect immediately.
+- This option only appears when the workspace Owner has "Allow members to set actions to run automatically" turned on under **Kumi assistant → Permissions & execution** (on by default). When off, everyone's automatic actions (the Owner's included) are paused and everything asks every time; the lists are kept and resume when it's turned back on.
+- Ticking it in a conversation with an agent writes it into that agent's settings, applies to everyone who uses that agent, and only people who can edit the agent can tick it.
+- **Always-confirmed actions don't offer this option**: they show a card every time, even when the conversation is set to "Auto-run": changing ad platform settings through an integration (pausing, resuming, changing budgets), creating or changing automated rules, creating or changing automations, publishing the ontology, changing the layout, changing team memory, a skill script getting environment variables for the first time, importing data that contains personal information, connecting or collecting external signals, system-level installs in the execution environment, actions marked in the ontology as always requiring confirmation, and actions in conversations created by automated rules. Re-confirmation cards for "The last attempt's outcome is unknown" and confirmations with an expiry time don't offer it either.
+- **Saving personal memory after the conversation has read external content (connected services, uploaded files, code execution results)**: normally shows a card every time, with no "Run automatically from now on"; when the conversation is set to "Auto-run," it's saved directly and recorded in the audit log.
+- It's not the same as "Auto-run": "Auto-run" is the whole conversation's approval mode, under which everything except the always-confirmed actions above runs without asking first; "Run automatically from now on" only covers the kind of action you ticked.
+
+## What each option means
+
+| Option | Default | What happens | Can you undo it? |
+|---|---|---|---|
+| Allow (or the card's main button) | — | Runs what's on the card and records it in the audit log | Changes on the platform aren't undone automatically; see the next section |
+| Edit → Edit and run | No edits | Runs with your edited parameters; the audit log records before and after for each change | Click **Undo edits** before running to restore the original values |
+| Untick → Run for the checked ones | All ticked | Runs only the ticked objects | Tick them again before running |
+| Deny (with a reason) | Reason optional | Doesn't run; the reason goes to Kumi, which tries something else | You can have Kumi submit again |
+| Run "X" automatically from now on | Unticked | Similar actions stop asking from then on | **Ask again** under **Personalization → Actions that run automatically** |
+| Do nothing | — | Treated as denied when it expires; nothing changes | Click **Submit again** |
+
+## What you'll see when it's done
+
+- After you allow it, the confirmation card collapses and this step in the work card says "Done"; Kumi's answer says how many succeeded and which didn't.
+- If you edited and ran it, the audit log shows which parameters changed, and Kumi goes by the edited values from then on.
+- If you denied it, the work card says "You declined," the end of the answer says "Stopped: you declined "Pause campaign"," and Kumi offers another approach based on your reason.
+- If it expired, the card is replaced by "Confirmation expired: "…" didn't run, and nothing was saved" and **Submit again**.
+
+## How to undo after it's run
+
+| What changed | How to undo it |
+|---|---|
+| Actions on a platform (pausing, changing budgets) | Not undone automatically. Just say "Resume the campaigns you just paused," and Kumi shows another confirmation card |
+| Actions run automatically by an automated rule | Click **Undo** in the alert, and Kumi prepares a confirmation card for the reverse action |
+| Ontology changes | Look at the old version in the ontology's version history and have Kumi change it back to that version; this also needs confirmation |
+| Layout changes (sidebar, Home "Today") | Click **Undo** in the notice after confirming, or say "Undo the layout change I just made" |
+| Permission to run automatically | **Ask again** under **Personalization → Actions that run automatically** |
+
+## Common situations and limits
+
+- **Platform write actions aren't retried**: if something fails halfway, it isn't redone automatically; Kumi explains which ones didn't succeed, and you decide whether to try again.
+- **The last attempt's outcome is unknown**: if the service was interrupted while an action was halfway through, the card says "The last attempt's outcome is unknown. Run it again?" Check the ad platform first, and only click **Run again** if it's needed.
+- **"Read-only for now, so this can't be done yet: pause campaigns"**: connections are read-only by default. Under the answer there's **Turn on write access**, and Kumi adds write actions to the connection in the conversation; saving them also needs your confirmation.
+- **When the conversation is on "Auto-run"**: most write actions don't ask first; they run directly and each step is recorded in the audit log. The always-confirmed actions listed above still show a card every time.
+- **Write actions started by external AI clients**: write actions started through Kumi's MCP service only create a confirmation request, which you must confirm yourself on Kumi's confirmation page; see [Confirmation for external AI clients](/en/dev/mcp-concepts/).
+
+## If something goes wrong
+
+If a confirmation card expired, nothing happens when you click, or the outcome is unknown, see [Confirmation cards expired, runs stuck, result unknown, queueing](/en/troubleshoot/confirm-runs/).
 
 ## Related articles
 
-- [How Kumi works: ask → calculate → confirm → act](/en/philosophy/everything-is-an-asset/)
-- [Create an automated rule in one sentence](/en/today/rules/)
-- [Invite members and set roles](/en/team/invite-roles/)
+- [Create an automated rule with one sentence](/en/today/rules/)
+- [Turn on write access: let Kumi pause ads and change budgets](/en/data/write-permissions/)
+- ["Kumi assistant" settings](/en/team/kumi-settings/)
+- [Reviews: ask colleagues to review a conclusion](/en/ask/reviews/)

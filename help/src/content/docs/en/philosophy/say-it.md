@@ -29,7 +29,7 @@ Open Kumi and the input box sits in the middle of Home, with Home "Today" below 
 
 ### No need to choose: say what you want and the build starts
 
-You don't have to choose from "+" first. Just say "Build me an ontology for ad analysis," and Kumi starts the matching build based on what you meant. A progress label appears in the header, for example "Building an ontology · step 2/5," with a small **Finish building** button on the right. The 5 steps of an ontology build are: set the scope, see where the data lives, settle objects and relationships, settle metric definitions, then check and publish. Kumi asks you step by step, using multiple-choice questions built from your own data. You answer and confirm; Kumi writes the definitions and asks you to publish.
+You don't have to choose from "+" first. Just say "Build me an ontology for ad analysis," and Kumi starts the matching build based on what you meant. A progress label appears in the header, for example "Building ontology · Step 2 of 5," with a small **Finish building** button on the right. The 5 steps of an ontology build are: set the scope, see where the data lives, settle objects and relationships, settle metric definitions, then check and publish. Kumi asks you step by step, using multiple-choice questions built from your own data. You answer and confirm; Kumi writes the definitions and asks you to publish.
 
 ### Every "New" button on a page leads back to the conversation
 

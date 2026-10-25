@@ -58,7 +58,7 @@ After the team changes the ROAS definition from v1 to v2, what about the card sa
 
 ### Numbers in the answer text have to check out too
 
-Not just the cards: numbers in the body of the answer are checked too. Business-data-like numbers (with decimals, in the hundreds or above, percentages) must have a source in the results pulled this turn or in something you said. Any that don't are flagged, and the answer says underneath "The … in the answer has no source in the fetched results. Go by the numbers on the cards and in "How it's calculated"."
+Not just the cards: numbers in the body of the answer are checked too. Business-data-like numbers (with decimals, in the hundreds or above, percentages) must have a source in the results pulled this turn or in something you said. Any that don't are flagged, and the answer says underneath "… in this answer cannot be found in the fetched results; rely on the numbers in the card and in "How it's calculated"."
 
 ### Choices made for you are out in the open
 

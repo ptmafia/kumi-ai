@@ -690,7 +690,7 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
       {!layout.body.some((i) => i.id === "last-run-notice") && guardLines}
       {/* 本体动作因为集成里没有写动作被拦（能读不能改，fix/pause-readonly）：紧跟回答、在下一步之前：一句话 +「开启写权限」（在这个对话里补上，保存时照旧要人确认） */}
       {v.isLast && !t.running && !v.running && <WriteGapBar gaps={writeGaps} {...(v.canAsk && !v.ended ? { onAsk: cb.ask } : {})} />}
-      {v.isLast && !t.running && !v.running && v.canAsk && !v.ended && v.correction && <CorrectionBar offer={v.correction} sessionId={sessionId} onAsk={cb.ask} />}
+      {v.isLast && !t.running && !v.running && v.canAsk && !v.ended && v.correction && <CorrectionBar offer={v.correction} sessionId={sessionId} onAsk={cb.ask} answerer={who} />}
       {/* 技能脚本缺环境变量（feat/skill-env）：「「技能」需要环境变量 X」+ 就地填写，填好后「继续」 */}
       {v.isLast && !t.running && !v.running && <SkillEnvBar gaps={skillEnvGaps} {...(v.canAsk && !v.ended ? { onAsk: cb.ask } : {})} />}
       {/* 顺手的下一步（快速通道）：最后一轮、运行结束、能发消息时，挂在回答下面；点一下就是一句普通消息 */}

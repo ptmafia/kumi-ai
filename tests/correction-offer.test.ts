@@ -112,6 +112,7 @@ test("CorrectionBarView：问一句 + 两个按钮 + 不用；不能改团队口
 test("替用户说的话与记忆内容", () => {
   assert.equal(correctionTeamPrompt("ROAS", "按自有口径算"), "把刚才的纠正存成团队口径：「ROAS」——按自有口径算");
   assert.equal(correctionMemoryText("ROAS", "按自有口径算"), "「ROAS」：按自有口径算");
+  assert.equal(correctionTeamPrompt("ROAS", "按订单金额算", "define"), "把这个口径加进团队本体：「ROAS」——按订单金额算", "要新口径时说「加进团队本体」，和按钮一致");
 });
 
 test("复核 C2：memoryCanApply——不是指标的说法 true；几种口径里对得上一种 true；只有一种口径 / 要新口径 false", async () => {
@@ -126,12 +127,13 @@ test("复核 C2：memoryCanApply——不是指标的说法 true；几种口径�
 });
 
 test("复核 C2：要新口径（define）时问「要把这个口径加进团队本体吗？」，只有「交给 Kumi 加进本体」和「不用」；choose 时「存成我的记忆」是主按钮", () => {
-  const view = (offer: Record<string, unknown>) => renderToStaticMarkup(h(CorrectionBarView, { offer: offer as never, state: { kind: "idle" }, onTeam: () => {}, onMemory: () => {}, onDismiss: () => {}, onUndo: () => {} }));
+  const view = (offer: Record<string, unknown>) => renderToStaticMarkup(h(CorrectionBarView, { offer: offer as never, state: { kind: "idle" }, onTeam: () => {}, onMemory: () => {}, onDismiss: () => {}, onUndo: () => {}, ...(offer.answerer ? { answerer: String(offer.answerer) } : {}) }));
   const d = view({ term: "ROAS", expected: "按订单金额 ÷ 花费算", canTeam: true, canMemory: false, mode: "define" });
   assert.match(d, /要把这个口径加进团队本体吗？/);
   assert.match(d, />交给 Kumi 加进本体</);
   assert.doesNotMatch(d, /存成我的记忆|下次也按这个算/);
   const c = view({ term: "ROAS", expected: "按自有口径算", canTeam: true, canMemory: true, mode: "choose" });
   assert.match(c, /data-correction-memory[^>]*class="[^"]*bg-ink/);
-  assert.match(c, /团队口径要经过本体变更卡/);
+  assert.match(c, /团队口径会先给你确认、检查过再生效/);
+  assert.match(view({ term: "ROAS", expected: "x", canTeam: true, canMemory: false, mode: "define", answerer: "投放助手" } as never), />交给投放助手加进本体</);
 });

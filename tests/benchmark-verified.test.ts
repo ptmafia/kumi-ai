@@ -154,6 +154,7 @@ test("复核 I5：Kumi 替用户发的话（不，改成… / 存成团队口径
   assert.equal(isGeneratedAsk("不，改成：改成 3000"), true);
   assert.equal(isGeneratedAsk("把刚才的纠正存成团队口径：「ROAS」——按订单金额算"), true);
   assert.equal(isGeneratedAsk("把时间范围换成「最近 30 天」，按这个重算"), true);
+  assert.equal(isGeneratedAsk("把这个口径加进团队本体：「ROAS」——按订单金额算"), true);
   assert.equal(isGeneratedAsk("上周 Meta 的 ROAS 多少？"), false);
 });
 

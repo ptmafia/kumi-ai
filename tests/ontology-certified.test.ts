@@ -155,3 +155,25 @@ test("复核 C1：GET 默认口径现状——还没确认：能认证、会一�
   assert.equal(s2.confirmed?.id, "u_cert_b");
   assert.ok((s2.confirmed?.at ?? 0) > 0);
 });
+
+test("复评 I1：刚认证的默认口径可以撤回——回到默认口径；之后发布过新版本就不能撤（409）；不能发布的人不能撤（403）", async () => {
+  const { basisStatus } = await import("../server/ontology/certification.ts");
+  const { publishDefault } = await import("../server/ontology/publish.ts");
+  const { confirmDefaultBasis, unconfirmDefaultBasis } = await import("../server/ontology/default-core.ts");
+  const ws3 = "ws_onto_cert_c";
+  const { ctx: o3 } = await seedWorkspace({ workspaceId: ws3, userId: "u_cert_c", name: "C" });
+  const viewer3 = await addMember(ws3, "u_cert_c_view", "viewer");
+  await addResource(o3, "integration", "Meta Ads", { slug: "meta-ads", status: "ready", actions: [{ name: "list_campaigns" }, { name: "get_insights" }] });
+  await publishDefault(o3, coreDef(), { platforms: ["meta"], expectV: 0 });
+  await confirmDefaultBasis(o3, "zh");
+  assert.equal((await basisStatus(o3)).state, "confirmed");
+  await assert.rejects(unconfirmDefaultBasis(viewer3, "zh"), (e: any) => e.status === 403);
+  await unconfirmDefaultBasis(o3, "zh");
+  const s = await basisStatus(o3);
+  assert.equal(s.state, "default");
+  assert.equal(s.confirmed, undefined);
+  await confirmDefaultBasis(o3, "zh");
+  await saveDraft(o3, "core", { definition: mut(coreDef(), (d) => ((d.metrics.find((m) => "name" in m && m.name === "platform_roas") as MetricDef).description = "改了说明")), expectedDraftHash: (await getOntology(o3, "core")).data.draftHash });
+  await publish(o3, "core");
+  await assert.rejects(unconfirmDefaultBasis(o3, "zh"), (e: any) => e.status === 409);
+});

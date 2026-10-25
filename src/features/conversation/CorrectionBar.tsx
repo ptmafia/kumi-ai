@@ -16,6 +16,7 @@ import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { readStorage, writeStorage } from "@/lib/storage";
 import { normalizeText } from "../../../shared/ontology/normalize-text.ts";
+import { nameIn, tidyName } from "./nameInText";
 import type { Turn } from "./types";
 
 /**
@@ -50,8 +51,9 @@ export function correctionOffer(turns: readonly Turn[], index: number): Correcti
   return offer;
 }
 
-/** 「存成团队口径」替用户对 Kumi 说的话 */
-export const correctionTeamPrompt = (term: string, expected: string) => t("把刚才的纠正存成团队口径：「{term}」——{expected}", { term, expected });
+/** 「存成团队口径」替用户说的话；要新口径（define）时说「加进团队本体」，和按钮说的一致 */
+export const correctionTeamPrompt = (term: string, expected: string, mode: CorrectionOffer["mode"] = "choose") =>
+  mode === "define" ? t("把这个口径加进团队本体：「{term}」——{expected}", { term, expected }) : t("把刚才的纠正存成团队口径：「{term}」——{expected}", { term, expected });
 /** 存进个人记忆的那句 */
 export const correctionMemoryText = (term: string, expected: string) => t("「{term}」：{expected}", { term, expected });
 
@@ -61,7 +63,7 @@ const CHIP =
   "relative hit-area inline-flex max-w-full items-center gap-1.5 rounded-full border px-3 py-0.5 text-left text-ui break-words outline-none transition-colors duration-fast ease-standard focus-visible:shadow-focus disabled:opacity-60";
 
 /** 这一行的样子（可静态渲染测试） */
-export function CorrectionBarView({ offer, state, onTeam, onMemory, onDismiss, onUndo }: { offer: CorrectionOffer; state: CorrectionState; onTeam: () => void; onMemory: () => void; onDismiss: () => void; onUndo: () => void }) {
+export function CorrectionBarView({ offer, state, onTeam, onMemory, onDismiss, onUndo, answerer = "Kumi" }: { offer: CorrectionOffer; state: CorrectionState; onTeam: () => void; onMemory: () => void; onDismiss: () => void; onUndo: () => void; /** 回答者名（「交给投放助手加进本体」） */ answerer?: string }) {
   if (state.kind === "saved")
     return (
       <div role="status" data-correction-offer="saved" className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-ui text-ink-2">
@@ -99,14 +101,14 @@ export function CorrectionBarView({ offer, state, onTeam, onMemory, onDismiss, o
         )}
         {offer.canTeam && (
           <button type="button" disabled={busy} onClick={onTeam} data-correction-team className={cn(CHIP, memoryPrimary ? "border-border-strong bg-surface text-ink-2 hover:bg-hover" : "border-transparent bg-ink text-ink-inverse hover:bg-ink/90")}>
-            {define ? t("交给 Kumi 加进本体") : t("存成团队口径")}
+            {define ? tidyName(t("交给{name}加进本体", { name: nameIn(answerer) })) : t("存成团队口径")}
           </button>
         )}
         <button type="button" disabled={busy} onClick={onDismiss} data-correction-dismiss className="relative hit-area rounded-xs px-1 text-caption text-ink-3 outline-none hover:text-ink hover:underline focus-visible:shadow-focus">
           {t("不用")}
         </button>
       </div>
-      {offer.canTeam && <p className="m-0 pl-6 text-caption text-ink-3">{t("团队口径要经过本体变更卡：Kumi 准备好后由你确认，回归检查过再发布")}</p>}
+      {offer.canTeam && <p className="m-0 pl-6 text-caption text-ink-3">{t("团队口径会先给你确认、检查过再生效")}</p>}
       {state.kind === "error" && (
         <p role="alert" className="m-0 pl-6 text-caption text-err-fg">
           {state.message}
@@ -119,7 +121,7 @@ export function CorrectionBarView({ offer, state, onTeam, onMemory, onDismiss, o
 const storageKey = (sessionId: string, term: string) => `kumi-correction:${sessionId}:${normalizeText(term)}`;
 
 /** 回答下面的那一行：处理过（存了 / 不用 / 交给 Kumi）记在本机，之后不再出 */
-export function CorrectionBar({ offer, sessionId, onAsk }: { offer: CorrectionOffer; sessionId?: string; onAsk: (text: string) => void }) {
+export function CorrectionBar({ offer, sessionId, onAsk, answerer }: { offer: CorrectionOffer; sessionId?: string; onAsk: (text: string) => void; answerer?: string }) {
   const key = sessionId ? storageKey(sessionId, offer.term) : null;
   const [done, setDone] = useState(() => !!key && !!readStorage(key));
   const [state, setState] = useState<CorrectionState>({ kind: "idle" });
@@ -131,12 +133,13 @@ export function CorrectionBar({ offer, sessionId, onAsk }: { offer: CorrectionOf
   return (
     <div className="motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-base motion-safe:ease-standard">
       <CorrectionBarView
+        answerer={answerer}
         offer={offer}
         state={state}
         onTeam={() => {
           finish("team");
           setDone(true);
-          onAsk(correctionTeamPrompt(offer.term, offer.expected));
+          onAsk(correctionTeamPrompt(offer.term, offer.expected, offer.mode));
         }}
         onMemory={async () => {
           setState({ kind: "busy", which: "memory" });

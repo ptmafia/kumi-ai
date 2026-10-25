@@ -3,7 +3,7 @@ import { BadgeCheck, CircleDashed } from "lucide-react";
 import { api, post } from "@/api";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { basisStatusNow, checkBasisOnce, markConfirmedByMe, useBasisConfirmed } from "./basisState";
+import { basisStatusNow, checkBasisOnce, markConfirmedByMe, markUnconfirmed, useBasisConfirmed } from "./basisState";
 import { effectiveCertification } from "./sources";
 import type { CardSourceInfo } from "../../../shared/cards/types";
 import type { ExplainRow } from "../../../shared/ontology/trust.ts";
@@ -39,7 +39,11 @@ export function ExplainPanel({ id, sources, onOpenStep, question }: { id: string
 export function isGeneratedAsk(text: string): boolean {
   const head = (filled: string) => filled.split("\u0000")[0];
   const s = text.trim();
-  const heads = [head(t("不，改成：{text}", { text: "\u0000" })), head(t("把刚才的纠正存成团队口径：「{term}」——{expected}", { term: "\u0000", expected: "\u0000" }))];
+  const heads = [
+    head(t("不，改成：{text}", { text: "\u0000" })),
+    head(t("把刚才的纠正存成团队口径：「{term}」——{expected}", { term: "\u0000", expected: "\u0000" })),
+    head(t("把这个口径加进团队本体：「{term}」——{expected}", { term: "\u0000", expected: "\u0000" })),
+  ];
   return heads.some((h) => !!h && s.startsWith(h)) || s.endsWith(t("按这个重算"));
 }
 
@@ -197,6 +201,8 @@ function CertificationRow({ metric }: { metric: NonNullable<CardSourceInfo["metr
   useBasisConfirmed();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // 刚在这里认证的：给「撤回」（影响整个公共本体的默认口径，要能反悔）
+  const [mine, setMine] = useState(false);
   // 按现在的状态：确认前算的卡片也按确认人显示已认证（effectiveCertification）
   const m = effectiveCertification(metric) ?? metric;
   const isDefault = !!m.defaultBasis && !m.certified;
@@ -215,8 +221,22 @@ function CertificationRow({ metric }: { metric: NonNullable<CardSourceInfo["metr
     try {
       await post("/ontology/answer-first/confirm", {});
       markConfirmedByMe(Date.now());
+      setMine(true);
     } catch (e) {
       setError(t("没认证上：{error}", { error: (e as Error).message }));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const undo = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await post("/ontology/answer-first/unconfirm", {});
+      markUnconfirmed();
+      setMine(false);
+    } catch (e) {
+      setError(t("没撤回：{error}", { error: (e as Error).message }));
     } finally {
       setBusy(false);
     }
@@ -230,6 +250,11 @@ function CertificationRow({ metric }: { metric: NonNullable<CardSourceInfo["metr
           {certified ? t("已认证") : t("默认口径")}
         </span>
         <span>· {text}</span>
+        {certified && mine && (
+          <button type="button" disabled={busy} onClick={() => void undo()} data-card-certify-undo className="relative hit-area ml-2 shrink-0 rounded-xs px-1 whitespace-nowrap text-caption text-accent-ink outline-none hover:underline focus-visible:shadow-focus">
+            {t("撤回")}
+          </button>
+        )}
         {isDefault && (
           <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
             {can ? (

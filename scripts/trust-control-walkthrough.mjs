@@ -51,7 +51,7 @@ model.setScript("trust-control", (i) => {
   if (!i.tools.includes("compute_metric")) return { text: "投放可信" };
   const q = stripReminder(i.lastUser);
   const n = i.toolResults.length;
-  if (/^把刚才的纠正存成团队口径/.test(q)) return { text: "好的。我先把「ROAS 按订单金额 ÷ 广告花费算」整理成本体变更，你在变更卡上确认后，会先用基准问题回归，再请你确认发布，发布后全队都按这个算。" };
+  if (/^把刚才的纠正存成团队口径|^把这个口径加进团队本体/.test(q)) return { text: "好的。我先把「ROAS 按订单金额 ÷ 广告花费算」整理成本体变更，你在变更卡上确认后，会先用基准问题回归，再请你确认发布，发布后全队都按这个算。" };
   if (/不对，说上周/.test(q)) {
     if (n === 0) return call("c_gap2", "report_ontology_gap", { kind: "correction", term: "上周", expected: "从周日开始算的自然周" });
     return { text: "明白了：你说的「上周」是从周日开始的自然周。" };
@@ -237,9 +237,9 @@ try {
 
   // ---------------- 先把三种语言、两种宽度的「处理之前」都拍下来（处理后状态会变） ----------------
   const L = {
-    zh: { mark: "默认口径", cert: "认证", confirm: "认证为团队口径", verify: "答对了，存为基准问题", offer: "下次也按这个算？", team: "存成团队口径", mem: "存成我的记忆", define: "要把这个口径加进团队本体吗？", add: "交给 Kumi 加进本体", revise: "不，改成…", deny: "拒绝", allow: /允许|确认|建/ },
-    en: { mark: "Default definition", cert: "Certification", confirm: "Certify as team definition", verify: "Answer is right — save as a benchmark", offer: "Use this next time too?", team: "Save as team definition", mem: "Save to my memory", define: "Add this definition to the team ontology?", add: "Have Kumi add it", revise: "No, change it to…", deny: "Deny", allow: /./ },
-    ja: { mark: "既定の定義", cert: "認定", confirm: "チームの定義として認定", verify: "この回答は正しい：ベンチマーク質問に追加", offer: "次回もこの計算にしますか？", team: "チームの定義にする", mem: "自分のメモリに保存", define: "この定義をチームのオントロジーに追加しますか？", add: "Kumi に追加してもらう", revise: "いいえ、こう変えて…", deny: "拒否", allow: /./ },
+    zh: { mark: "默认口径", cert: "认证", confirm: "认证为团队口径", verify: "答对了，存为基准问题", offer: "下次也按这个算？", team: "存成团队口径", mem: "存成我的记忆", define: "要把这个口径加进团队本体吗？", add: "交给投放助手加进本体", revise: "不，改成…", deny: "拒绝", allow: /允许|确认|建/ },
+    en: { mark: "Default definition", cert: "Certification", confirm: "Certify as team definition", verify: "Answer is right — save as a benchmark", offer: "Use this next time too?", team: "Save as team definition", mem: "Save to my memory", define: "Add this definition to the team ontology?", add: "Have 投放助手 add it", revise: "No, change it to…", deny: "Deny", allow: /./ },
+    ja: { mark: "既定の定義", cert: "認定", confirm: "チームの定義として認定", verify: "この回答は正しい：ベンチマーク質問に追加", offer: "次回もこの計算にしますか？", team: "チームの定義にする", mem: "自分のメモリに保存", define: "この定義をチームのオントロジーに追加しますか？", add: "投放助手に追加してもらう", revise: "いいえ、こう変えて…", deny: "拒否", allow: /./ },
   };
   for (const lang of ["zh", "en", "ja"]) {
     await setLang(lang);
@@ -369,6 +369,13 @@ try {
     await card().scrollIntoViewIfNeeded();
     await geom("S4 确认后 1440");
     await shot("S4-确认后已认证-1440", card());
+    // 撤回：回到默认口径，按钮又出来；再认证一次
+    await card().locator("[data-card-certify-undo]").click();
+    await card().locator('[data-card-certification="default"]').waitFor({ timeout: 10000 });
+    await card().getByRole("button", { name: "认证为团队口径" }).waitFor({ timeout: 5000 });
+    await shot("S4-撤回认证回到默认口径-1440", card());
+    await card().getByRole("button", { name: "认证为团队口径" }).click();
+    await card().locator('[data-card-certification="certified"]').waitFor({ timeout: 10000 });
     // 重开页面：确认前算的卡片不再标「默认口径」（按公共本体现在的状态），「怎么算的」里也不再要人确认
     await open(sidA, 1440);
     await sleep(800);
@@ -459,8 +466,8 @@ try {
     await open(sidA2, 1440);
     const bar = page.locator("[data-correction-offer]");
     // 这里要的是新口径（define）：按钮是「交给 Kumi 加进本体」
-    await bar.getByRole("button", { name: "交给 Kumi 加进本体" }).click();
-    await page.getByText("把刚才的纠正存成团队口径：「ROAS」——按 Shopify 订单金额 ÷ 广告花费算").first().waitFor({ timeout: 15000 });
+    await bar.getByRole("button", { name: "交给投放助手加进本体" }).click();
+    await page.getByText("把这个口径加进团队本体：「ROAS」——按 Shopify 订单金额 ÷ 广告花费算").first().waitFor({ timeout: 15000 });
     await sleep(2500);
     if (await page.locator("[data-correction-offer]").count()) throw new Error("交给 Kumi 之后纠正条还在");
     await geom("S4 团队 1440");

@@ -55,10 +55,20 @@ export function checkBasisOnce(): Promise<BasisStatusView | null> {
 }
 
 /** 我刚在「怎么算的」里认证了：本页的卡片马上按「你 · 刚刚」显示，之后再查要重新取 */
+let lastDefaults = 0;
 export function markConfirmedByMe(at: number): void {
   const me = status?.me ?? "";
+  lastDefaults = status?.defaults ?? lastDefaults;
   status = { state: "confirmed", canConfirm: false, defaults: 0, me, confirmed: { by: null, at, ...(me ? { id: me } : {}) } };
   confirmed = true;
+  checked = Promise.resolve(status);
+  notify();
+}
+
+/** 撤回了刚才的认证：回到默认口径（还能再认证） */
+export function markUnconfirmed(): void {
+  status = { state: "default", canConfirm: true, defaults: lastDefaults, me: status?.me ?? "" };
+  confirmed = false;
   checked = Promise.resolve(status);
   notify();
 }

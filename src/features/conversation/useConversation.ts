@@ -853,7 +853,10 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     mode: composerMode({ draft, running: live.running, sending, archived: !!session?.archived, canEdit, attachments: attachments.length }),
     // Kumi 会话一律「问 Kumi…」，与首页同一句（一致性审查附录 A-2；运行中也一样，补充要求照常发；选了「+ → 让 Kumi 搭」时标签已经写明要搭什么）；
     // @ 了别的 Agent 时写给它
-    placeholder: responderAgent && !live.running
+    // 有确认卡在等我：要改它走卡上的「不，改成…」（T 可信与可控），不让输入框成第四条路
+    placeholder: myApprovals > 0
+      ? t("要改确认卡上的内容，点卡上的「不，改成…」")
+      : responderAgent && !live.running
         ? t("给 {name} 发消息", { name: responderAgent.name })
         : kumiSession
           ? t("问 Kumi…")

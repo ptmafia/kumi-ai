@@ -89,6 +89,12 @@ export async function handleOntologyApi(req: IncomingMessage, res: ServerRespons
     h.send(res, await basisStatus(ctx));
     return true;
   }
+  if (parts[1] === "answer-first" && parts[2] === "unconfirm" && parts.length === 3 && method === "POST") {
+    requireInteractive(ctx);
+    const { unconfirmDefaultBasis } = await import("./default-core.ts");
+    h.send(res, await unconfirmDefaultBasis(ctx, locale));
+    return true;
+  }
   if (parts[1] === "answer-first" && parts[2] === "confirm" && parts.length === 3 && method === "POST") {
     requireInteractive(ctx);
     const { confirmDefaultBasis } = await import("./default-core.ts");

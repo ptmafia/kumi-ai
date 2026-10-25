@@ -14,6 +14,7 @@ import { cn } from "@/lib/utils";
 import { splitForwardedName } from "./labels";
 import type { PendingApproval } from "./types";
 import type { ApprovalCode, ApprovalSummary } from "./approvalSummary";
+import { nameIn, tidyName } from "./nameInText";
 import { t } from "@/lib/i18n";
 
 export function splitApprovalName(name: string): { source: string | null; name: string } {
@@ -74,7 +75,7 @@ export function ReviseBox({ answerer, text, busy, onText, onCancel, onSubmit }: 
   const ready = !!text.trim() && !busy;
   return (
     // 和按钮行一样贴在卡片底部（卡片比屏幕高时，写的地方和「让 Kumi 重改」始终看得到）
-    <div data-approval-revise-box data-sticky-actions className="sticky bottom-0 -mx-4 -mb-3 flex flex-col gap-1.5 rounded-b-lg border-t border-warn-border bg-warn-surface px-4 pt-2 pb-3">
+    <div data-approval-revise-box data-sticky-actions className="sticky bottom-0 -mx-4 -mb-3 flex flex-col gap-1.5 rounded-b-lg border-t border-warn-border bg-warn-surface px-4 pt-2 pb-3 before:pointer-events-none before:absolute before:inset-x-0 before:-top-5 before:h-4 before:bg-gradient-to-t before:from-warn-surface before:to-transparent before:content-['']">
       <label htmlFor={id} className="text-ui font-medium text-ink">
         {t("要怎么改？")}
       </label>
@@ -97,14 +98,14 @@ export function ReviseBox({ answerer, text, busy, onText, onCancel, onSubmit }: 
         }}
       />
       <div className="flex flex-wrap items-center gap-2">
-        <span className="min-w-0 flex-1 basis-48 text-caption text-ink-3">{t("这张不会执行，{name} 按你说的重新准备一张", { name: answerer })}</span>
+        <span className="min-w-0 flex-1 basis-48 text-caption text-ink-3">{tidyName(t("这张不会执行，{name}按你说的重新准备一张", { name: nameIn(answerer) }))}</span>
         <div className="ml-auto flex items-center gap-2">
           <Button variant="secondary" size="sm" disabled={busy} onClick={onCancel}>
             {t("取消")}
           </Button>
           <Button size="sm" disabled={!ready} onClick={onSubmit} data-approval-revise-send>
             {busy && <Spinner label={t("处理中…")} />}
-            {t("让 {name} 重改", { name: answerer })}
+            {tidyName(t("让{name}重改", { name: nameIn(answerer) }))}
           </Button>
         </div>
       </div>
@@ -384,7 +385,7 @@ export function ApprovalCard({
             </Button>
           )}
           {/* 卡片窄（手机、预览分栏旁）：勾选与说明一行，按钮另起一行靠右（UX 审查 #21）；卡片宽时同一行。按卡片宽度（容器查询），不按窗口 */}
-          {!revising && <div data-approval-bar data-sticky-actions className="sticky bottom-0 -mx-4 -mb-3 flex flex-col gap-2 rounded-b-lg border-t border-warn-border bg-warn-surface px-4 pt-2 pb-3 @[36rem]/approval:flex-row @[36rem]/approval:flex-wrap @[36rem]/approval:items-center">
+          {!revising && <div data-approval-bar data-sticky-actions className="sticky bottom-0 -mx-4 -mb-3 flex flex-col gap-2 rounded-b-lg border-t border-warn-border bg-warn-surface px-4 pt-2 pb-3 before:pointer-events-none before:absolute before:inset-x-0 before:-top-5 before:h-4 before:bg-gradient-to-t before:from-warn-surface before:to-transparent before:content-[''] @[36rem]/approval:flex-row @[36rem]/approval:flex-wrap @[36rem]/approval:items-center">
             <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 @[36rem]/approval:flex-1">
               {canModify && (
                 <Button variant="ghost" size="sm" aria-pressed={editing} onClick={() => setEditing(!editing)} title={t("自己直接改卡上的数，改完点「修改后执行」")}>
@@ -433,7 +434,7 @@ export function ApprovalCard({
                 </Button>
                 {/* 让 Kumi 改（用一句话说怎么改）：自己动手改卡上的数时（修改中）不给，免得两条路一起出现 */}
                 {reviseOffered && !editing && (
-                  <Button ref={reviseButton} variant="secondary" size="sm" disabled={!!busy} onClick={() => setRevising(true)} data-approval-revise title={t("用一句话告诉 {name} 要怎么改，它重新准备一张", { name: answerer })}>
+                  <Button ref={reviseButton} variant="secondary" size="sm" disabled={!!busy} onClick={() => setRevising(true)} data-approval-revise title={tidyName(t("用一句话告诉{name}要怎么改，它重新准备一张", { name: nameIn(answerer) }))}>
                     <MessageSquareReply aria-hidden />
                     {t("不，改成…")}
                   </Button>

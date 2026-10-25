@@ -69,3 +69,12 @@ test("工作卡片：「不，改成…」的那一步不算失败、也不算�
   assert.equal(isDeclinedStep(revised), true);
   assert.equal(isRevisedStep({ status: "error", result: "用户拒绝了本次工具调用（用户在确认卡上没有确认）" } as never), false);
 });
+
+test("复评：中文里名字两侧不夹空格（投放助手），拉丁名字照常留空格（Kumi）；英文模板不变", async () => {
+  const { nameIn, tidyName } = await import("../src/features/conversation/nameInText.ts");
+  const html = renderToStaticMarkup(h(ReviseBox, { answerer: "投放助手", text: "x", busy: false, onText: () => {}, onCancel: () => {}, onSubmit: () => {} }));
+  assert.match(html, />让投放助手重改</);
+  assert.match(html, /这张不会执行，投放助手按你说的重新准备一张/);
+  assert.equal(tidyName(`让${nameIn("Kumi", "zh")}重改`), "让 Kumi 重改");
+  assert.equal(nameIn("Kumi", "en"), "Kumi");
+});

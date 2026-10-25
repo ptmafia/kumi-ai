@@ -96,3 +96,34 @@ test("卡片上的第一个数：给了就显示（指标 · 昨天 · 平台，
   assert.match(html, /150/);
   assert.match(html, /GA4/);
 });
+
+test("Google Ads 内置模板：授权之后最后填 developer-token——填齐、试调用通过就自动发布", async () => {
+  const t = standardIntegration("google_ads")!;
+  const def = { ...t, baseUrl: fake.url + "/google/v25", auth: { ...t.auth, oauth: { ...t.auth.oauth, clientId: "cid.apps.googleusercontent.com" } }, status: "draft" };
+  const r = await app.request("/resources", "POST", { kind: "integration", name: def.name, data: def });
+  assert.equal(r.status, 201, r.text);
+  const sid = (await app.request("/sessions", "POST", {})).body.id as string;
+  const { startBuild } = await import("../server/engine/build-modes.ts");
+  await startBuild(ctx, sid, "integration", { id: r.body.id, name: def.name });
+  const { saveOAuthTokens } = await import("../server/integrations/credentials.ts");
+  const { resource } = await import("../server/store.ts");
+  await saveOAuthTokens(ctx, (await resource(ctx, r.body.id, "integration")) as never, "workspace", { accessToken: "google-token-x1", refreshToken: "r1", expiresAt: Date.now() + 3600_000 } as never);
+  const h = await app.request(`/integrations/${r.body.id}/credentials/headers`, "PUT", { scope: "workspace", headers: { "developer-token": "dev-x" } });
+  assert.equal(h.status, 200, h.text);
+  assert.equal(h.body.autoPublished, true, JSON.stringify(h.body));
+  assert.equal(h.body.connected, true);
+});
+
+test("Shopify 内置模板：登记 Client ID 与 Client Secret、换到令牌就自动发布（以前要再点发布）", async () => {
+  const t = standardIntegration("shopify")!;
+  const def = { ...t, baseUrl: fake.url + "/shopify/admin/api/2026-10", auth: { ...t.auth, oauth: { ...t.auth.oauth, tokenUrl: fake.url + "/shopify/admin/oauth/access_token" } }, status: "draft" };
+  const r = await app.request("/resources", "POST", { kind: "integration", name: def.name, data: def });
+  assert.equal(r.status, 201, r.text);
+  const sid = (await app.request("/sessions", "POST", {})).body.id as string;
+  const { startBuild } = await import("../server/engine/build-modes.ts");
+  await startBuild(ctx, sid, "integration", { id: r.body.id, name: def.name });
+  const o = await app.request(`/integrations/${r.body.id}/oauth-app`, "PUT", { clientId: "shop-client-id", clientSecret: "shpss_fake-secret-1" });
+  assert.equal(o.status, 200, o.text);
+  assert.equal(o.body.connected, true);
+  assert.equal(o.body.autoPublished, true, JSON.stringify(o.body));
+});

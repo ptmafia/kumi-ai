@@ -33,17 +33,20 @@ test("正在读这一句：用户的话显示成气泡，下面「Kumi 正在按
   assert.match(html, /Kumi 正在按你说的搭…/);
   assert.match(html, /role="status"/);
   assert.match(html, /<button[^>]*disabled=""[^>]*>[\s\S]*?广告投放/);
+  assert.doesNotMatch(html, /都不像？/, "正在读那一句时不再提示");
+  const idle = renderToStaticMarkup(h(OnboardingProvider as any, { value: ob() }, h(OnboardingNote, { id: "n1", data: data as any })));
+  assert.match(idle, /都不像？在下面输入框用一句话说你做什么/, "四个角色下面一行：用一句话说你做什么");
 });
 
 const hatch = (o: any = {}) => ({ role: "content", name: "护肤空间", platform: null, source: "小红书", summary: "护肤品牌的小红书和抖音投放", via: "describe", config: ROLE_TEMPLATES.content, ...o });
 
-test("确认卡：来源不在内置平台 → 「就用这个，在对话里接上 小红书」+「上传表格」；概括写在「你的 Kumi · …」", () => {
+test("确认卡：来源不在内置平台 → 「就用这个，在对话里接上小红书」+「上传表格」；概括写在「你的 Kumi · …」", () => {
   const html = renderToStaticMarkup(h(HatchCard, { hatch: hatch() as any, ob: ob({ state: state({ current: "hatch" }) }) as any, active: true }));
-  assert.match(html, /就用这个，在对话里接上 小红书/);
+  assert.match(html, /就用这个，在对话里接上小红书/);
   assert.match(html, /上传表格/);
   assert.match(html, /换个平台/);
   assert.match(html, /你的 Kumi · 护肤品牌的小红书和抖音投放/);
-  assert.match(html, /接上 小红书 后亮起/);
+  assert.match(html, /接上小红书后亮起/);
   assert.match(html, /一步步带你接上/);
 });
 
@@ -67,7 +70,7 @@ test("接数据那一步：声明的来源多一块「在对话里接上 小红�
   assert.match(html, /小红书/);
   assert.match(html, /在对话里接/);
   const v = { cells: hatchCells({ ui: true, connected: false, ontology: false, rule: false, sample: false }), platform: null, source: "小红书", platforms: [], sessionId: "s", current: "connect" };
-  assert.match(sectionLine("connection", v as any)!.text, /接上 小红书 后亮起/);
+  assert.match(sectionLine("connection", v as any)!.text, /接上小红书后亮起/);
   assert.match(sectionLine("anomaly", { ...v, source: undefined } as any)!.text, /接上数据后亮起/);
 });
 

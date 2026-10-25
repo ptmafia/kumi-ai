@@ -62,6 +62,13 @@ export function planSource(plan: Pick<HatchPlan, "platform" | "source">): { labe
   return ONBOARDING_PLATFORMS.includes(plan.platform) ? { label, oneClick: plan.platform, chat: false } : { label, oneClick: null, chat: true };
 }
 
+/**
+ * 来源名是中日文时去掉模板里为英文名留的空格：「接上 小红书 后亮起」→「接上小红书后亮起」；「接上 Meta 后亮起」不动。
+ * 只去掉两个中日文字符之间的一个半角空格（中日文里这个位置本来就不该有空格），与语言无关。
+ */
+// i18n-ignore：结构（按字符类别去空格，不判断语言或意思）
+export const tightCjk = (s: string): string => s.replace(/([\u3040-\u30ff\u3400-\u9fff\uff01-\uff60\u3000-\u303f]) (?=[\u3040-\u30ff\u3400-\u9fff\uff01-\uff60\u3000-\u303f])/g, "$1");
+
 /** 声明里的数据来源 */
 export const HATCH_SOURCES = ["meta", "shopify", "ptengine", "google_ads", "ga4", "other", "none"] as const;
 /** 概括最多几个字（太长就不要，确认卡上写角色名） */

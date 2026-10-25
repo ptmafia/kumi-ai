@@ -49,10 +49,8 @@ const fresh = async (name: string) => {
 };
 const XHS = { describes_work: true, role: "content", summary: "护肤品牌的小红书和抖音投放", sidebar: ["assets", "automations"], today: ["anomaly", "pending", "rule", "connection"], source: "other", source_name: "小红书" };
 
-test("角色页写明能用一句话说；说了 → 按声明长出界面（概括、来源小红书）；「就用这个，在对话里接上 小红书」写团队默认并替用户说接入", async () => {
+test("角色页说了一句 → 按声明长出界面（概括、来源小红书）；「就用这个，在对话里接上 小红书」写团队默认并替用户说接入", async () => {
   const { as, sid } = await fresh("护肤空间");
-  const role = (await notes(sid, as))[0];
-  assert.match(role.text, /用一句话说你做什么/);
   declared = JSON.stringify(XHS);
   const r = await act({ step: "role", choice: "describe", text: "我负责一家护肤品牌的小红书和抖音投放" }, as);
   assert.equal(r.status, 200, r.text);
@@ -66,10 +64,10 @@ test("角色页写明能用一句话说；说了 → 按声明长出界面（概
   assert.equal(n.hatch.platform, null);
   assert.equal(n.hatch.via, "describe");
   assert.match(n.text, /按你说的（护肤品牌的小红书和抖音投放）/);
-  assert.match(n.text, /接上 小红书/);
+  assert.match(n.text, /接上小红书就开始/);
   const ok = await act({ step: "hatch", choice: "accept", name: "护肤空间", then: "platform" }, as);
   assert.equal(ok.status, 200, ok.text);
-  assert.equal(ok.body.send, "帮我接入 小红书 的数据");
+  assert.equal(ok.body.send, "帮我接入小红书的数据");
   assert.equal(ok.body.state.current, "connect");
   assert.equal(ok.body.state.await.kind, "connect");
   assert.equal(ok.body.state.await.source, "小红书");
@@ -77,7 +75,7 @@ test("角色页写明能用一句话说；说了 → 按声明长出界面（概
   assert.deepEqual(ui.effective.today.sections, XHS.today);
   assert.deepEqual(ui.sidebar.map((e: any) => e.id), ["nav:assets", "nav:automations"]);
   const last = (await notes(sid, as)).at(-1);
-  assert.equal(last.reply, "就用这个，在对话里接上 小红书");
+  assert.equal(last.reply, "就用这个，在对话里接上小红书");
   const b = await boot(as);
   assert.equal(b.hatch.source, "小红书");
   assert.equal(b.hatch.platform, null);
@@ -93,7 +91,7 @@ test("接数据那一步也给声明的来源一块：点了替用户说接入�
   assert.equal(n.step, "connect");
   assert.equal(n.source, "小红书");
   const s = await act({ step: "connect", choice: "source" }, as);
-  assert.equal(s.body.send, "帮我接入 小红书 的数据");
+  assert.equal(s.body.send, "帮我接入小红书的数据");
 });
 
 test("确认卡「上传表格」：界面照样写，停在接数据，打开选文件", async () => {

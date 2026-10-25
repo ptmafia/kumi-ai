@@ -37,11 +37,11 @@ const owner: Ctx = { workspaceId: ws, userId: ownerRow.userId, role: "owner" };
 const member = await addMember(ws, "u_hs_member", "editor");
 const kumiId: string = (await app.request("/bootstrap")).body.assistant.agentId;
 
-test("新用户：没有已发布的本体——新建本体 / 上传文件 / 接入数据 / 常见问题；scope 与 Kumi 运行时的有效配置一致", async () => {
+test("新用户：没有已发布的本体——接入数据 / 上传文件 / 常见问题 / 新建本体（概念词放最后）；scope 与 Kumi 运行时的有效配置一致", async () => {
   const r = await app.request("/home/suggestions");
   assert.equal(r.status, 200, r.text);
   assert.equal(r.body.hasPublishedOntology, false);
-  assert.deepEqual(r.body.suggestions, ["ontology", "upload", "connect", "about"].map((starter) => ({ kind: "starter", starter })));
+  assert.deepEqual(r.body.suggestions, ["connect", "upload", "about", "ontology"].map((starter) => ({ kind: "starter", starter })));
   const cfg = await resolveKumiConfig(owner, await resource({ ...owner, trusted: true }, kumiId, "agent"));
   assert.deepEqual(r.body.scope, { ontologies: [], integrations: cfg.integrationIds.length, skills: cfg.skillIds.length, tools: cfg.toolIds.length + cfg.mcpIds.length });
 });

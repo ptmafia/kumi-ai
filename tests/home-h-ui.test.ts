@@ -21,10 +21,10 @@ test("还没接数据（没有已发布的口径、也没有条目）：显示�
   assert.equal(todayState({ data: ready({ hasData: false, noData: false }) as any, error: "", offline: false, shown: 0, start: true }), "hidden");
 });
 
-test("起步卡：讲同一句话；能接数据的人有「接上数据」「上传一份表格」，成员只有上传并写明接平台找谁", () => {
+test("起步卡：讲清接上以后每天这里有什么；能接数据的人有「接上数据」「上传一份表格」，成员只有上传并写明接平台找谁", () => {
   const owner = renderToStaticMarkup(h(TodayStart, { canConnect: true, onConnect: () => {}, onUpload: () => {} }));
   assert.match(owner, /接上数据后，Kumi 每天早上在这里告诉你哪里变了/);
-  assert.match(owner, /问一句就有答案/);
+  assert.match(owner, /每条都写清为什么/);
   assert.match(owner, /接上数据/);
   assert.match(owner, /上传一份表格/);
   const member = renderToStaticMarkup(h(TodayStart, { canConnect: false, onConnect: () => {}, onUpload: () => {} }));

@@ -71,7 +71,7 @@ export async function setAppOnHome(ref: string, on: boolean, name: string, undo 
     await post("/ui-config/home-pin", { ref, pinned: on });
     refreshAll();
     if (on) markNew([`app:${ref}`]);
-    if (undo) toast.success(on ? t("ui::已把「{name}」放到首页") : t("ui::已从首页拿掉「{name}」"), { action: { label: t("ui::撤回"), onClick: () => void setAppOnHome(ref, !on, name, false) } });
+    if (undo) toast.success(on ? t("ui::已把「{name}」放到首页", { name }) : t("ui::已从首页拿掉「{name}」", { name }), { action: { label: t("ui::撤回"), onClick: () => void setAppOnHome(ref, !on, name, false) } });
     return true;
   } catch (e) {
     toast.error(t("ui::没能改首页：{error}", { error: (e as Error).message }));

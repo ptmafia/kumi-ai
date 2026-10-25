@@ -45,7 +45,7 @@ import { NARRATIVE } from "../../shared/narrative.ts";
 import { COPY, platformList, roleQuestionsText, ruleCondition, trOf } from "./copy.ts";
 import { roleAnswer, sampleAnswer } from "./first-answer.ts";
 import { birthRecord, connectedPlatforms, renameWorkspace } from "./hatch.ts";
-import { genericPlan, memberTune, ONBOARDING_PLATFORMS as HATCH_ONE_CLICK, planOf, planSource, type HatchPlan } from "../../shared/hatch.ts";
+import { genericPlan, memberTune, ONBOARDING_PLATFORMS as HATCH_ONE_CLICK, planOf, planSource, tightCjk, type HatchPlan } from "../../shared/hatch.ts";
 import type { HatchThen } from "../../shared/onboarding.ts";
 
 /** 「开始使用 Kumi」：会话名（源文案） */
@@ -176,7 +176,7 @@ async function buildNote(ctx: Context, row: OnboardingRow, s: OnboardingState, s
         // 还能孵化（新工作空间、没有团队默认）：预告一句选了以后会长出什么
         const { teamUiInfo } = await import("../ui-config/service.ts");
         const hint = (await teamUiInfo(ctx)) ? "" : tr(COPY.ownerHatchHint);
-        return { details: { v: 1, step, text: para(tr(COPY.ownerHello, { name, narrative: tr(NARRATIVE) }), tr(COPY.ownerAsk), hint, tr(COPY.roleDescribeHint)), roles: rolesFor("owner") } };
+        return { details: { v: 1, step, text: para(tr(COPY.ownerHello, { name, narrative: tr(NARRATIVE) }), tr(COPY.ownerAsk), hint), roles: rolesFor("owner") } };
       }
       const ws = (await repo(Workspaces).findOne({ where: { id: ctx.workspaceId }, select: { id: true, name: true } }))?.name ?? "";
       const { platforms } = await connectedPlatforms(ctx, locale);
@@ -191,7 +191,7 @@ async function buildNote(ctx: Context, row: OnboardingRow, s: OnboardingState, s
       // 团队的 Kumi 是所有者孵化的：成员第一句说清楚（这是团队的界面，不用再孵化）
       const { teamUiInfo } = await import("../ui-config/service.ts");
       const hatched = s.track === "member" && (await teamUiInfo(ctx))?.action === "hatch" ? tr(owner ? COPY.memberHatched : COPY.memberHatchedTeam, { workspace: ws, owner }) : "";
-      return { details: { v: 1, step, text: para(hatched, hello, tr(s.track === "viewer" ? COPY.viewerAsk : COPY.memberAsk), tr(COPY.roleDescribeHint)), roles: rolesFor(s.track) } };
+      return { details: { v: 1, step, text: para(hatched, hello, tr(s.track === "viewer" ? COPY.viewerAsk : COPY.memberAsk)), roles: rolesFor(s.track) } };
     }
     case "connect": {
       const { platforms } = await connectedPlatforms(ctx, locale);
@@ -252,7 +252,7 @@ async function buildNote(ctx: Context, row: OnboardingRow, s: OnboardingState, s
               ? tr(COPY.hatchMisread)
               : tr(COPY.hatchGeneric);
       return {
-        details: { v: 1, step, text, hatch: { role: plan.role, name: ws, platform: plan.platform, ...(plan.source ? { source: plan.source } : {}), ...(plan.summary ? { summary: plan.summary } : {}), via: plan.via, config: plan.config } },
+        details: { v: 1, step, text: tightCjk(text), hatch: { role: plan.role, name: ws, platform: plan.platform, ...(plan.source ? { source: plan.source } : {}), ...(plan.summary ? { summary: plan.summary } : {}), via: plan.via, config: plan.config } },
         patch: { hatch: { ...(s.hatch ?? { startedAt: Number(row.createdAt) }), plan } },
       };
     }
@@ -477,7 +477,7 @@ export async function actOnboarding(ctx: Context, b: OnboardingAct): Promise<Onb
         const src = s.hatch?.plan ? planSource(s.hatch.plan) : null;
         if (!src?.chat || !src.label) fail(400, "没有这个选项");
         s = await patchState(row!, s, { await: { kind: "connect", at: Date.now(), ...(s.hatch!.plan!.source ? { source: src!.label! } : { platform: s.hatch!.plan!.platform! }) } });
-        return { state: s, send: tr(CONNECT_PROMPT, { platform: src!.label! }) };
+        return { state: s, send: tightCjk(tr(CONNECT_PROMPT, { platform: src!.label! })) };
       }
       if (b.choice === "platform") {
         const platform = (b as { platform: StandardPlatform }).platform;
@@ -608,12 +608,13 @@ async function acceptHatch(ctx: Context, row: OnboardingRow, s: OnboardingState,
   // 确认卡开着时团队默认已经被改过（说一句话改了界面）：不覆盖
   if (!(await teamUiInfo(ctx))) await saveUi(ctx, "team", plan.config, { action: "hatch", ...(row.sessionId ? { sessionId: row.sessionId } : {}), extra: plan.role ? { role: plan.role } : {} });
   // 主按钮：能一键接的「就用这个，接上 X」；要在对话里接的「就用这个，在对话里接上 X」；没有首选来源的「就用这个，选数据来源」
-  const reply =
+  const reply = tightCjk(
     then === "platform" && src.chat && src.label
       ? tr(msg("就用这个，在对话里接上 {platform}"), { platform: src.label })
       : then === "platform" && !src.label
         ? tr(msg("就用这个，选数据来源"))
-        : tr(HATCH_REPLY[then], { platform: src.label ?? "" });
+        : tr(HATCH_REPLY[then], { platform: src.label ?? "" }),
+  );
   inc("onboarding_hatched_total", { role: plan.role ?? plan.via, then });
   const fresh = (await rowOf(ctx))!;
   const cs = parseState(fresh);
@@ -631,7 +632,7 @@ async function acceptHatch(ctx: Context, row: OnboardingRow, s: OnboardingState,
   if (src.chat && src.label) {
     // 不在内置平台里：替用户说一句，由 Kumi 在这个对话里接（先接后答）
     const st = await patchState(after, parseState(after), { await: { kind: "connect", at: Date.now(), ...(plan.source ? { source: src.label } : { platform: plan.platform! }) } });
-    return { state: st, send: tr(CONNECT_PROMPT, { platform: src.label }) };
+    return { state: st, send: tightCjk(tr(CONNECT_PROMPT, { platform: src.label })) };
   }
   return { state: next };
 }

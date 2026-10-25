@@ -312,7 +312,7 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
           <h1 className="m-0 font-serif text-display font-medium text-ink">
             {t("{greeting}，{name}", { greeting: greeting(new Date()), name: data.user.name })}
           </h1>
-          <p data-home-narrative className="mt-2 mb-0 max-w-[34rem] text-body text-balance text-ink-3">{t(NARRATIVE)}</p>
+          <p data-home-narrative className="mt-2 mb-0 max-w-[40rem] text-body text-balance text-ink-3">{t(NARRATIVE)}</p>
         </div>
         {/* 先答后建：接好平台后的第一个数、接着问、口径确认（server/ontology/default-core.ts）；不涉及「今天」 */}
         {canEdit && (
@@ -381,16 +381,6 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
             }
           />
         </div>
-        {/* 首页「今天」（体验北极星 ④）：输入框下最多 3 条值得看的事，只来自后台的确定检测；没有就整块不显示 */}
-        {data.hatch && data.workspace.role === "owner" && (
-          <HatchBoard
-            view={data.hatch}
-            sections={data.ui?.effective.today.sections ?? ["pending", "anomaly", "rule", "connection"]}
-            pending={pendingApprovalCount(data.activeSessions)}
-            fresh={hatchFresh}
-            promoted={(data.ui?.sidebar ?? []).map((e) => e.id)}
-          />
-        )}
         {/* 还没接数据：起步卡（孵化格子期间不出，格子已经讲了怎么接）；接上的人每天有「昨天的数」与提醒 */}
         {canEdit && (
           <TodaySection
@@ -408,6 +398,16 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
                   },
                 }
               : {})}
+          />
+        )}
+        {/* 孵化格子（所有者、7 天内）：放在「今天」后面——有数据时先看真实的「今天」，格子是进度（h 流 2.6） */}
+        {data.hatch && data.workspace.role === "owner" && (
+          <HatchBoard
+            view={data.hatch}
+            sections={data.ui?.effective.today.sections ?? ["pending", "anomaly", "rule", "connection"]}
+            pending={pendingApprovalCount(data.activeSessions)}
+            fresh={hatchFresh}
+            promoted={(data.ui?.sidebar ?? []).map((e) => e.id)}
           />
         )}
         {/* 放到首页的看板（h 流 2.5）：真实运行的应用，「今天」下面 */}

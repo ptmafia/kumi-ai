@@ -3,7 +3,7 @@
  * 「刚长出来」（本次浏览器会话里，从等待变亮的格子；sessionStorage 记上次看到的样子）。node 测试直接加载。
  */
 import { msg } from "../../../shared/i18n/index.ts";
-import { HATCH_CELLS, SECTION_CELL, freshDiff, type HatchCell, type HatchCellState, type HatchCells, type HatchView } from "../../../shared/hatch.ts";
+import { HATCH_CELLS, SECTION_CELL, freshDiff, tightCjk, type HatchCell, type HatchCellState, type HatchCells, type HatchView } from "../../../shared/hatch.ts";
 import type { TodayKind } from "../../../shared/today.ts";
 import { platformLabel } from "../../../shared/ontology/labels.ts";
 import type { Route } from "@/app/routes";
@@ -54,6 +54,11 @@ const chat = (v: Pick<HatchView, "sessionId">): Route => ({ name: "chat", sessio
 export const sourceText = (v: Pick<HatchView, "platform" | "source">): string | null => v.source ?? (v.platform ? platformLabel(v.platform, v.platform) : null);
 
 export function sectionLine(kind: TodayKind, v: Pick<HatchView, "cells" | "platform" | "source" | "platforms" | "sessionId" | "current">, pending = 0): { state: HatchCellState; text: string; action?: { label: string; route: Route } } | null {
+  const line = sectionLineRaw(kind, v, pending);
+  return line ? { ...line, text: tightCjk(line.text) } : null;
+}
+
+function sectionLineRaw(kind: TodayKind, v: Pick<HatchView, "cells" | "platform" | "source" | "platforms" | "sessionId" | "current">, pending: number): { state: HatchCellState; text: string; action?: { label: string; route: Route } } | null {
   const platform = sourceText(v);
   const sampleText = () => (platform ? t("hatch::示例数据 · 接上 {platform} 后换成真的", { platform }) : t("hatch::示例数据 · 接上真实数据后换成真的"));
   if (kind === "pending") return { state: "lit", text: pending ? t("hatch::{n} 项等你拍板", { n: pending }) : t("hatch::现在没有要你拍板的事") };

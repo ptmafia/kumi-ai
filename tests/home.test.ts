@@ -40,8 +40,8 @@ test("composeSuggestions：有已发布本体时 基准问题（各本体轮流�
   assert.equal(composeSuggestions({ ontologies: [{ ontologyId: "o", ontologyName: "x", questions: ["a", "A", " "] }], hasPublishedOntology: true }).length, 1, "重复、空白的题去掉");
 });
 
-test("composeSuggestions：还没有已发布的本体（新用户）——新建本体 / 上传文件 / 接入数据 / 常见问题；有最近的会话时排第二", () => {
-  assert.deepEqual(composeSuggestions({ ontologies: [], hasPublishedOntology: false }).map((s) => (s as any).starter), ["ontology", "upload", "connect", "about"]);
+test("composeSuggestions：还没有已发布的本体（新用户）——接入数据 / 上传文件 / 常见问题 / 新建本体（概念词放最后）；有最近的会话时排第二", () => {
+  assert.deepEqual(composeSuggestions({ ontologies: [], hasPublishedOntology: false }).map((s) => (s as any).starter), ["connect", "upload", "about", "ontology"]);
   const withSession = composeSuggestions({ ontologies: [], hasPublishedOntology: false, session: { sessionId: "s1", name: "复盘" } });
   assert.deepEqual(withSession.map((s) => s.kind), ["starter", "session", "starter", "starter"]);
 });

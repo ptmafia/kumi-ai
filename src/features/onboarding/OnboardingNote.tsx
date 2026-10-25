@@ -22,6 +22,7 @@ import type { StandardPlatform } from "../../../shared/ontology/standard-actions
 import { useOnboarding, type OnboardingApi } from "./OnboardingContext";
 import { Chip, ChipRow } from "./Chips";
 import { HatchCard } from "./HatchCard";
+import { tightCjk } from "../../../shared/hatch";
 import { BirthCard } from "./BirthCard";
 import { UiConfigCompare } from "@/features/ui-config/UiConfigCard";
 import { stepNumber } from "./model";
@@ -129,6 +130,8 @@ function Controls({ data, ob }: { data: OnboardingNoteDetails; ob: OnboardingApi
             ))}
             {skip}
           </ChipRow>
+          {/* 四个都不像：在输入框里用一句话说（模型声明孵化内容，h 流第三节）；正在读那一句时不重复 */}
+          {busy !== "describe" && <p className="m-0 text-caption text-ink-3">{t("都不像？在下面输入框用一句话说你做什么，比如「我负责一家护肤品牌的小红书和抖音投放」。")}</p>}
           {/* 在输入框里说的那一句正在交给孵化：用户的话显示成气泡，下面一行在做什么（h 流第三节） */}
           {busy === "describe" && ob.describing && (
             <div data-onboarding-describing className="flex flex-col gap-2">
@@ -179,22 +182,22 @@ function ConnectControls({ data, ob, skip }: { data: OnboardingNoteDetails; ob: 
   return (
     <div className="flex flex-col gap-2.5">
       <div role="group" aria-label={t("接上数据")} data-onboarding-controls className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {/* 孵化声明里不在内置平台的来源（用户自己说的）：排第一，在这段对话里接 */}
+        {data.source && (
+          <span data-onboarding-source className="contents">
+            <PlatformTile title={data.source} sub={t("在对话里接 · 只读")} icon={<MessageSquarePlus aria-hidden className="size-4" />} busy={busy === "source"} disabled={!!busy || !ob.canSend} onClick={() => void ob.act({ step: "connect", choice: "source" }, "source")} />
+          </span>
+        )}
         {(data.platforms ?? []).map((p) => {
           const Icon = PLATFORM_ICON[p] ?? BarChart3;
           return (
             <PlatformTile key={p} title={platformLabel(p as StandardPlatform, p)} sub={p === "ptengine" ? t("只读 · 授权") : t("只读 · 填令牌")} icon={<Icon aria-hidden className="size-4" />} busy={busy === p} disabled={!!busy || !ob.canSend} onClick={() => void ob.act({ step: "connect", choice: "platform", platform: p as "meta" | "shopify" | "ptengine" }, p)} />
           );
         })}
-        {/* 孵化声明里不在内置平台的来源：在这段对话里接 */}
-        {data.source && (
-          <span data-onboarding-source className="contents">
-            <PlatformTile title={data.source} sub={t("在对话里接 · 只读")} icon={<MessageSquarePlus aria-hidden className="size-4" />} busy={busy === "source"} disabled={!!busy || !ob.canSend} onClick={() => void ob.act({ step: "connect", choice: "source" }, "source")} />
-          </span>
-        )}
         <PlatformTile title={t("上传表格")} sub="CSV / Excel" icon={<FileSpreadsheet aria-hidden className="size-4" />} busy={busy === "upload"} disabled={!!busy || !ob.canSend} onClick={() => void ob.act({ step: "connect", choice: "upload" }, "upload")} />
       </div>
       {waiting?.integrationId && <IntegrationCard integration={{ id: waiting.integrationId, name: waiting.source ?? platformLabel(waiting.platform, waiting.platform), status: "draft" }} onContinue={() => {}} />}
-      {waiting && !waiting.integrationId && <p className="m-0 text-caption text-ink-3">{t("我在这个对话里帮你接 {platform}，按下面的提示做就行。", { platform: waiting.source ?? platformLabel(waiting.platform, waiting.platform) })}</p>}
+      {waiting && !waiting.integrationId && <p className="m-0 text-caption text-ink-3">{tightCjk(t("我在这个对话里帮你接 {platform}，按下面的提示做就行。", { platform: waiting.source ?? platformLabel(waiting.platform, waiting.platform) }))}</p>}
       <ChipRow label={t("其他选择")}>
         <Chip label={t("先用示例数据看看")} busy={busy === "sample"} disabled={!!busy} onClick={() => void ob.act({ step: "connect", choice: "sample" }, "sample")} />
         {skip}

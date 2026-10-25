@@ -480,7 +480,10 @@ const findContextTool: McpTool = {
     const { contextPeriod, findContext } = await import("../../ontology/context/retrieve.ts");
     const period = contextPeriod(rt, a.period as never);
     const words = (a.query ?? "").split(/[\s,，、]+/).filter(Boolean).slice(0, 10);
-    const r = await findContext(asUser(c.ctx), rt, { ...(period ? { period } : {}), ...(words.length ? { objects: words } : {}), ...(a.query ? { about: a.query } : {}), ...(a.type ? { types: [a.type] } : {}), ...(a.region?.trim() ? { region: a.region.trim() } : {}) }, { signal: c.signal });
+    const base = { ...(period ? { period } : {}), ...(a.query ? { about: a.query } : {}), ...(a.type ? { types: [a.type] } : {}), ...(a.region?.trim() ? { region: a.region.trim() } : {}) };
+    let r = await findContext(asUser(c.ctx), rt, { ...base, ...(words.length ? { objects: words } : {}) }, { signal: c.signal });
+    // 查询词按对象名收窄后一条都没有（例如问「featured」这种类别词，它不是对象名）：改成只按关键词排序再查一次，不让类别词把条目全筛掉
+    if (!r.entries.length && words.length) r = await findContext(asUser(c.ctx), rt, { ...base, keywords: words }, { signal: c.signal });
     const records = r.entries.map((e) => ({ id: e.id, type: e.typeTitle, kind: e.kind, title: e.title, fields: e.fields, ...(e.time ? { time: e.time } : {}), ...(e.source?.url ? { source: { name: e.source.label, url: e.source.url } } : {}), ...(e.external ? { external: true } : {}), cite: e.cite }));
     const head = records.length ? T(c.lang, msg("找到 {n} 条相关的背景信息："), { n: records.length }) : T(c.lang, msg("没有相关的背景记录（不要推测或编造）。"));
     const body = records.map((x) => `- ${x.cite}${x.external ? ` [${T(c.lang, msg("外部事件，可能有关"))}]` : ""}`).join("\n");

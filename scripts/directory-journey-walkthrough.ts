@@ -37,7 +37,8 @@ const freePort = async () => {
 const port = await freePort();
 const base = `http://127.0.0.1:${port}`;
 const dataDir = mkdtempSync(join(tmpdir(), "kumi-directory-walk-"));
-const env = walkthroughEnv({ PORT: String(port), HOST: "127.0.0.1", DATA_DIR: dataDir, KUMI_PUBLIC_URL: base, COOKIE_SECURE: "false", NODE_ENV: "development" });
+// 隐私政策 / 服务条款配上（授权页页脚的入口要在截图里）
+const env = walkthroughEnv({ PORT: String(port), HOST: "127.0.0.1", DATA_DIR: dataDir, KUMI_PUBLIC_URL: base, COOKIE_SECURE: "false", NODE_ENV: "development", KUMI_PRIVACY_URL: "https://kumi.example.com/privacy-en.html", KUMI_TERMS_URL: "https://kumi.example.com/terms-en.html" });
 let server: ChildProcess | null = null;
 let serverLog = "";
 process.on("exit", () => {
@@ -163,10 +164,29 @@ async function hostShot(page: Page, name: string, lang: Lang, turns: { you: stri
 }
 
 const ASK = { zh: "上周哪个广告活动的 ROAS 最低？", en: "Which campaign had the lowest ROAS last week?", ja: "先週 ROAS がいちばん低かったキャンペーンは？" };
-const WRITE = { zh: "把「Spring Launch」的日预算改成 180 美元。", en: "Set the daily budget of “Spring Launch” to $180.", ja: "「Spring Launch」の日予算を 180 ドルにして。" };
+// 第一次写操作用设计 §2 的「记本月主推」（低风险）：演示空间的活动是 Kumi 里维护的数据，改它的预算是中风险，
+// 和「改广告平台的预算是高风险、只能在 Kumi 里确认」容易混（设计复核 I7），所以首次旅程不用它
+const WRITE = { zh: "把下个月的主推记成「Linen shirt」，理由是夏季预售。", en: "Record next month's featured product: “Linen shirt”, for the summer pre-sale.", ja: "来月の推し商品を「Linen shirt」として記録して。理由は夏の先行販売。" };
 const DONE = { zh: "好了", en: "Done", ja: "できたよ" };
 
-let budget = 180;
+const nextMonth = (() => {
+  const n = new Date();
+  return new Date(Date.UTC(n.getUTCFullYear(), n.getUTCMonth() + 1, 1)).toISOString().slice(0, 10);
+})();
+// 没登录时从外部客户端过来：登录页写清在连接什么（设计复核 C4）
+for (const lang of LANGS)
+  for (const w of WIDTHS) {
+    const ctx = await browser.newContext({ viewport: { width: w, height: 900 }, deviceScaleFactor: 1, reducedMotion: "reduce", locale: lang === "zh" ? "zh-CN" : lang === "ja" ? "ja-JP" : "en-US" });
+    await ctx.addInitScript((l) => localStorage.setItem("kumi-locale", l), lang);
+    const page = await ctx.newPage();
+    const { challenge: ch } = pkce();
+    await page.goto(`${base}/oauth/authorize?` + new URLSearchParams({ response_type: "code", client_id: claude, redirect_uri: CALLBACK, code_challenge: ch, code_challenge_method: "S256", state: "j", scope: askedScope, resource: base + "/mcp" }));
+    await page.waitForSelector('input[type="password"]');
+    check((await page.getByText(lang === "zh" ? "继续连接外部 AI 客户端" : lang === "en" ? "finish connecting your AI client" : "外部 AI クライアントとの接続を続けます").count()) === 1, `没登录 ${lang}-${w}：登录页写清在连接什么`);
+    await shot(page, `j0-signin-${lang}-${w}`);
+    await ctx.close();
+  }
+
 for (const lang of LANGS)
   for (const w of WIDTHS) {
     const tag = `${lang}-${w}`;
@@ -202,10 +222,7 @@ for (const lang of LANGS)
     report.transcripts[`metric-${lang}`] = metric.content[0].text;
     await hostShot(page, `j2-first-number-${tag}`, lang, [{ you: ASK[lang], tool: "kumi_compute_metric", text: metric.content[0].text }]);
     // 3. 第一次提交写操作 → 4. 在 Kumi 里确认 → 5. 回客户端查到结果
-    const found = await call("kumi_resolve_entity", { text: "Spring Launch", type: "campaign" });
-    const oid = (found.structuredContent.data?.candidates ?? found.structuredContent.candidates)[0].oid as string;
-    budget += 5;
-    const write = await call("kumi_run_action", { action: "set_daily_budget", object: oid, params: { amount: budget } });
+    const write = await call("kumi_record_context", { type: "Featured product", entries: [{ product: "Linen shirt", reason: lang === "zh" ? "夏季预售" : lang === "ja" ? "夏の先行販売" : "Summer pre-sale", start_date: nextMonth }] });
     check(write.structuredContent?.status === "awaiting_confirmation", `第一次写操作 ${tag}：生成确认请求、没执行`);
     report.transcripts[`write-${lang}`] = write.content[0].text;
     await hostShot(page, `j3-write-submitted-${tag}`, lang, [{ you: WRITE[lang], tool: "kumi_run_action", text: write.content[0].text }]);
@@ -222,6 +239,11 @@ for (const lang of LANGS)
     const status = await call("kumi_action_status", { actionId: write.structuredContent.actionId });
     check(status.structuredContent?.status === "executed", `回到客户端 ${tag}：查到已执行`);
     await hostShot(page, `j6-status-${tag}`, lang, [{ you: DONE[lang], tool: "kumi_action_status", text: status.content[0].text }]);
+    // 支持表单的客户端（终端类）：表单里给人看的那句（设计复核 I4）
+    if (w === 1440) {
+      const form = (await rawModern(base, tok.access_token, "tools/call", { name: "kumi_record_context", arguments: { type: "Featured product", entries: [{ product: "Trench coat (form)", start_date: nextMonth }] } }, { clientName: "claude-code", clientCaps: { elicitation: { form: {} } } })).json.result;
+      report.transcripts[`form-${lang}`] = form?.inputRequests?.confirm?.params?.message ?? JSON.stringify(form).slice(0, 300);
+    }
     // 6. 已连接的外部应用
     await page.goto(base + "/#/settings/connected-apps");
     await page.waitForSelector("[data-grant]");

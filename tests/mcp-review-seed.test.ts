@@ -55,7 +55,8 @@ test("经 /mcp 拿到数：按活动排的 ROAS（最差在前、3 行、都是�
 
 test("背景信息与自动化：主推查得到；有一条每周复盘自动化", async () => {
   // 按类型、按时间、按相关活动都查得到（按「featured product」这种类别词查不到，测试用例的提示词避开它）
-  for (const args of [{ type: "Featured product" }, { period: "this_month" }, { query: "Performance Max – Trench" }]) {
+  // 设计复核后补：按「featured」这种类别词问（目录测试用例「What are we featuring this month」）也要查得到，不能因为它不是对象名就全被筛掉
+  for (const args of [{ type: "Featured product" }, { period: "this_month" }, { query: "Performance Max – Trench" }, { query: "featured", period: "this_month" }, { query: "featured product" }]) {
     const ctx = await call("kumi_find_context", args);
     assert.ok(!ctx.isError, JSON.stringify(ctx).slice(0, 500));
     assert.match(ctx.content[0].text, /Trench coat/i, JSON.stringify(args));

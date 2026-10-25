@@ -108,6 +108,6 @@ Kumi はメールを送りません。招待はリンクだけです。「承諾
 
 - [ロールと権限の一覧](/ja/team/roles/)
 - [ロールの変更、メンバーの削除と引き継ぎ、オーナーの譲渡](/ja/team/members-manage/)
-- [チームに招待されたら、まずこの 3 つ](/ja/start/invited/)
+- [チームに招待されたら](/ja/start/invited/)
 - [プラン、クレジット、シート、請求](/ja/account/plans-billing/)
 - 関連する考え方：[ひとつの Kumi が、あなたの権限で動く](/ja/philosophy/your-permissions/)、[アセットはコンテキスト](/ja/philosophy/assets-as-context/)

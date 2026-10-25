@@ -108,7 +108,7 @@ verified: 2026-10-25@fff2ba85
 
 - [ロールと権限の一覧](/ja/team/roles/)
 - [メンバーを招待する](/ja/team/invite-roles/)
-- [アセットを譲渡する](/ja/assets/transfer/)
+- [所有権の移転とメンバーが離れるときの引き継ぎ](/ja/assets/transfer/)
 - [オートメーションを管理する](/ja/today/manage-automations/)
 - [操作ログ、データとストレージ、ワークスペースの削除](/ja/team/audit-data/)
 - 関連する考え方：[ひとつの Kumi が、あなたの権限で動く](/ja/philosophy/your-permissions/)、[すべてはアセット](/ja/philosophy/everything-is-an-asset/)

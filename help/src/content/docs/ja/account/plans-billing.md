@@ -155,4 +155,4 @@ Kumi は「ワークスペースのプラン + 編集者シート + 毎月のク
 - [モデル接続：Kumi モデルと独自の API キー](/ja/team/model-connections/)
 - [メンバーを招待する](/ja/team/invite-roles/)
 - [上限とクォータ](/ja/dev/ref/limits/)
-- 関連する考え方：[すべてはアセット](/ja/philosophy/everything-is-an-asset/)、[影響のあることはすべて同じゲートを通す](/ja/philosophy/one-gate/)
+- 関連する考え方：[すべてはアセット](/ja/philosophy/everything-is-an-asset/)、[影響のあることはすべて同じ関門を通る](/ja/philosophy/one-gate/)

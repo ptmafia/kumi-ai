@@ -147,5 +147,5 @@ AI クライアントから Kumi に接続するとき、認証ページの権�
 
 - [ロールと権限の一覧](/ja/team/roles/)
 - [共有と権限](/ja/assets/share-permissions/)
-- [チームに招待されたら、まずこの 3 つ](/ja/start/invited/)
+- [チームに招待されたら](/ja/start/invited/)
 - [症状から探す](/ja/troubleshoot/)

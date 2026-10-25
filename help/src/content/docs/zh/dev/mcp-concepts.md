@@ -1,7 +1,7 @@
 ---
 title: Kumi MCP 怎么工作：口径工具、委派、确认通道、权限
 description: 外部 AI 客户端连上 Kumi 后能调哪些工具、数字为什么以 Kumi 算好的为准、写操作怎么一步步走到人确认、权限与限流怎么算——写客户端或配方前先读这一篇。
-type: how-to
+type: concept
 audience: both
 assets: [connection, ontology, automation]
 capabilities: [X02, X03, X04, X05, X06]
@@ -115,7 +115,7 @@ Kumi 把「怎么用 Kumi」写成 6 个技能，同时用四种方式提供，�
 
 ## 常见情况与边界
 
-- **几套场景本体里都有同名指标**：不指明 `ontology` 时，Kumi 先用公共本体里的；只在一套场景里有就用那套；几套都有会返回「请在 ontology 参数里指明用哪一套」（`server/mcp-server/ontology.ts`）。
+- **几套场景本体里都有同名指标**：不指明 `ontology` 时，Kumi 先用公共本体里的；只在一套场景里有就用那套；几套都有会返回「请在 ontology 参数里指明用哪一套」。
 - **认对象认出好几个**：`kumi_resolve_entity` 的 `coverage` 是 `partial`，文字写「分不出是哪个：请让用户从下面选一个，不要猜」。
 - **背景里没有记录**：`kumi_find_context` 返回「没有相关的背景记录（不要推测或编造）」，回答里照实说没有。
 - **实时取数被截断**：`truncated: true`，回答里要说数字偏小，建议缩短日期或加筛选。

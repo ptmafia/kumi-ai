@@ -57,7 +57,7 @@ const me = await kumi!.user.get();          // { user: { id, name }, workspace: 
 | 模块 | 方法 | 需要的权限 | 说明 |
 |---|---|---|---|
 | 用户 | `user.get()` | `user.read` | 名字、工作空间、角色 |
-| 键值数据 | `data.user.get / set / list / delete`、`data.shared.…` | `data.user` / `data.shared` | 偏好、草稿、界面状态；单值 ≤ 256 KB；共享数据写入要编辑权限 |
+| 键值数据 | `data.user.get / set / list / delete`、`data.shared.…` | `data.user` / `data.shared` | 偏好、草稿、界面状态；单值 ≤ 256 KB；共享数据写入要成员以上（查看者只能写自己的那份） |
 | 数据表 | `tables.<表名>.insert / insertMany / get / update / delete / query / count / aggregate`、`tables.list()` | 个人表 `data.user`，共享表 `data.shared` | 表在 `kumi-app.json` 的 `tables` 里声明；共享表写入要成员以上 |
 | 资产 | `assets.search / read / query / file / list` | `assets.read` | 只读，以使用者的权限检索、读取页面、文件、数据表、对话 |
 | 资产 | `assets.save` | `assets.write` | 把结果存成新的页面或文件资产 |

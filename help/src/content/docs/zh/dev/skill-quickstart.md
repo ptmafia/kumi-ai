@@ -160,7 +160,7 @@ Kumi 会加载 `fx-convert`，准备运行脚本。第一次让这个技能的�
 
 ## 常见情况与边界
 
-- **上传时提示「技能包目录名必须与 frontmatter 的 name 一致」**：ZIP 里的顶层目录名要和 `name` 完全一样，例如 `fx-convert/SKILL.md`（`server/skills.ts`）。
+- **上传时提示「技能包目录名必须与 frontmatter 的 name 一致」**：ZIP 里的顶层目录名要和 `name` 完全一样，例如 `fx-convert/SKILL.md`。
 - **提示「metadata.env 要写成一个字符串……」**：`env` 不能写成 YAML 列表，写成 `env: "FX_API_KEY, OTHER_KEY"`。
 - **提示「已有同名技能。请先移除旧版本，或使用新的技能名称」**：上传不会覆盖同名技能。删掉旧的再传，或者让 Kumi 改（它保存时会更新原技能并留版本）。
 - **回答下面出现「「fx-convert」需要环境变量 FX_API_KEY」**：还没人填这个值。点旁边的 **填写**，填好后点 **继续**，Kumi 接着运行。

@@ -6,6 +6,7 @@ audience: both
 assets: [conversation, ontology, connection]
 capabilities: [C01, C03, C04, C05, O03, O08, O12, O13, D12]
 philosophy: [traceable-numbers, you-decide, shared-understanding]
+roles: [owner, editor, member, viewer]
 verified: 2026-10-25@fff2ba85
 ---
 
@@ -101,7 +102,7 @@ verified: 2026-10-25@fff2ba85
 **怎么办**：
 
 1. 两个人都点开「怎么算的」，对照口径名、版本、范围、含哪些平台、取于几点。
-2. 版本不同：点开卡片的来源，会写「这是当前的口径 v3，卡片用的是 v2。」，可以切换查看当前口径；以当前版本为准再问一次。
+2. 版本不同：点开卡片的来源，顶部默认写「这是卡片计算时的口径 v2。当前已是 v3。」；点 **查看当前口径** 后改成「这是当前的口径 v3，卡片用的是 v2。」。以当前版本为准再问一次。
 3. 期间不同：说清楚日期再问，例如「10 月 20 日到 26 日」。
 4. 凭据不同：在 **连接与能力 → 系统集成** 里看各自连的是哪个账号。
 

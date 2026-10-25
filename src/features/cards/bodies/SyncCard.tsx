@@ -1,8 +1,7 @@
 import { AlertTriangle } from "lucide-react";
 import { t } from "@/lib/i18n";
 import type { SyncCardData } from "../../../../shared/ontology/sync-card";
-import { syncCardRows, SYNC_STOP_ROW } from "@/features/ontology/syncModel";
-import { toHash } from "@/app/routes";
+import { syncCardRows } from "@/features/ontology/syncModel";
 
 /**
  * 把数据同步到 Kumi 的确认卡（sync_data，组件 ontology_sync；S 按需同步，设计 §6）：为了算哪个指标、同步什么、回填多久、
@@ -18,13 +17,7 @@ export function SyncCardView({ data }: { data: SyncCardData }) {
           <div key={k} className="contents">
             <dt className="text-ink-3">{k}</dt>
             <dd className="m-0 min-w-0 break-words text-ink" data-sync-row={i}>
-              {k === t(SYNC_STOP_ROW) ? (
-                <a href={toHash({ name: "ontologyCore", open: "sync" })} className="text-accent-ink underline-offset-2 hover:underline focus-visible:underline" data-sync-manage-link>
-                  {v}
-                </a>
-              ) : (
-                v
-              )}
+              {v}
               {i === 0 && <span className="block text-caption text-ink-3">{note}</span>}
             </dd>
           </div>

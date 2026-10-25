@@ -80,6 +80,14 @@ test("回填中：先用已有的部分算，结果写明只含哪天以后、�
   assert.deepEqual(r.period, { from: addDays(today, -6), to: P10.to }, "期间收到两边都覆盖的那段");
   // 订单 1–6 天前：净销售额 600，退款 30（2、4、6 号单各 10）；花费 6 天 × 50 = 300 → (600 − 30) ÷ 300 = 1.9
   assert.equal(r.total.value, 1.9);
+  // 按月看、已同步的还不到两个整月：先按细一级给出（不然只剩一个点），写明是先按细一级
+  const monthly = await computeMetric(ctx, rt, { metric: "mer", period: { from: addDays(today, -59), to: P10.to }, grain: "month" });
+  assert.equal(monthly.grain, "day", "这个指标不能按周：退到按天");
+  assert.deepEqual(monthly.sync?.grainFrom, "month");
+  assert.ok(monthly.rows.length >= 1);
+  const { metricSourceOf } = await import("../server/engine/cards/sources.ts");
+  assert.equal(metricSourceOf(monthly)!.syncPartial?.grainFrom, "month");
+  assert.equal(metricSourceOf(monthly)!.syncPartial?.grainTo, "day");
 });
 
 test("同步好：MER（扣退款）=（净销售额 − 退款）÷ 花费，出处「已同步」，不调平台", async () => {

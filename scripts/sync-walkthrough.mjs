@@ -332,7 +332,7 @@ try {
   check(/从 \d{4}\/\d{1,2}\/\d{1,2} 起（约 12 个月）；从最近的日期往前补/.test(card), "确认卡写了回填范围（日期按界面语言）");
   check(/约 [\d,]+ 条，占套餐存储额度的/.test(card) && !/本体对象/.test(card), "确认卡写了预计条数与占套餐存储额度（不说「本体对象」）");
   check(/用谁的连接/.test(card) && /谁能用/.test(card), "确认卡把「用谁的连接」「谁能用」分两行");
-  check((await page.locator("[data-approval] [data-sync-manage-link]").count()) > 0, "「随时停」能点开同步抽屉");
+  check(/开始同步后，在本体页「同步到 Kumi 的数据」里随时暂停/.test(card) && (await page.locator("[data-approval] a[href*='open=sync']").count()) === 0, "「随时停」只说明去哪停，不放离开对话的链接");
   check(/每小时更新最近 3 天/.test(card), "确认卡写了之后怎么更新");
   check(/邮箱、手机这类个人信息不存/.test(card), "确认卡写了不存个人信息");
   check(!/以后自动允许/.test(card), "确认卡没有「以后自动允许」（一律要人确认）");
@@ -359,6 +359,13 @@ try {
     check(!/没取全/.test(body1), "部分答案不说「没取全」");
     check(/要先同步数据/.test(body1) && !/没成功，换了做法/.test(body1), "要先同步的那一步写「要先同步数据」，不写失败");
     check((await page.locator("[data-sync-follow]").count()) === 1 && /回填中 · 已回填 \d+ \/ \d+ 天/.test(await page.locator("[data-sync-follow]").innerText()), "回答下面挂着回填状态条");
+    check((await page.locator("[data-sync-follow][role=status]").count()) === 0, "状态条的文字不进读屏播报（只在阶段变化时播一句）");
+    // 「查看」就在对话上打开同步抽屉，不离开这个对话
+    await page.locator("[data-sync-follow-open]").click();
+    await page.locator("[data-sync-drawer]").waitFor({ timeout: 10000 });
+    check(page.url().includes(`/c/${s1.id}`), "状态条「查看」在对话上打开抽屉，不离开对话");
+    await shots("4b-follow-drawer-zh", "[data-sync-drawer]");
+    await page.keyboard.press("Escape");
     check((await page.locator("[data-card] svg path").count()) > 0, "按月的折线画出来了");
   }
   await shots("4-partial-answer-zh", "[data-card]");
@@ -403,6 +410,7 @@ try {
   check((await page.locator("[data-sync-done]").count()) === 1 && /已同步完 · Kumi 按完整数据接着回答/.test(full), "接着回答的那条显示成居中系统提示");
   check(!/数据同步完成了/.test(full), "给模型的那句话不显示成用户气泡");
   check((await page.locator("[data-sync-follow]").count()) === 0, "回填完：回填状态条消失");
+  check(/早先的部分结果/.test(full) && /这是回填中途先给的部分结果/.test(full) && !/预计还要约/.test(full), "回填完以后，前面的部分答案卡改成「早先的部分结果」，不再写回填中、预计");
   await shots("6-full-answer-zh", "[data-sync-done]");
   await shots("6b-full-chart-zh", "[data-card]");
   // 通知
@@ -426,7 +434,7 @@ try {
   }, 30000).catch(() => "");
   check(/ROAS（自有口径）/.test(body2) && /spring_sale/.test(body2), "归因 ROAS 按广告活动算出来了");
   check(/已同步 · 含/.test(body2), "卡片出处写「已同步 · 含 …」");
-  check(/\d+ 笔订单（[^）]+）没对上广告活动，不算进分子/.test(body2), "卡片下面写了没对上广告活动的订单笔数与金额");
+  check(/另有 \d+ 笔订单（¥[\d,]+，约占 \d+%）对不上广告活动，没算进任何一个广告活动/.test(body2) && !/分子/.test(body2.split("按订单的活动参数")[0]), "卡片下面写了没对上广告活动的订单笔数、金额与占比（不说「分子」）");
   await shots("8-attribution-zh", "[data-card]");
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForTimeout(500);
@@ -443,6 +451,11 @@ try {
   fake.fail.shopify = { status: 401 };
   await poll("客户同步出错", async () => (await syncs()).some((v) => v.type === "customer" && v.status === "error"), 180000);
   await waitIdle(s3.id).catch(() => {});
+  // 回填途中出错：对话里的状态条不消失，提醒色写原因与「修好后会在这里接着回答」
+  await page.goto(base + `/#/c/${s3.id}`);
+  const followErr = await poll("状态条出错", async () => ((await page.locator('[data-sync-follow="error"]').count()) ? await page.locator('[data-sync-follow="error"]').innerText() : null), 30000).catch(() => "");
+  check(/客户同步出错：.+修好后会在这里接着回答/.test(followErr), "回填途中出错：状态条写原因、修好后会在这里接着回答");
+  await shots("9b-follow-error-zh", "[data-sync-follow]");
   for (const L of ["zh", "en", "ja"]) {
     await open(L, { reduce: L === "zh" });
     await page.goto(base + "/#/ontology/core?open=sync");

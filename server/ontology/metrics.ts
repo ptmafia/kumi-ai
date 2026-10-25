@@ -207,8 +207,8 @@ export type MetricResult = {
    * types 是没覆盖全的类型（显示名），etaSeconds 是回填预计还要多久（S 按需同步）
    */
   /** 按订单归因的比率：没对上广告活动的订单笔数（与金额）、同名对上多个的笔数（卡片下面写明） */
-  attribution?: { unmatched: number; ambiguous: number; unmatchedAmount?: number; currency?: string; /** 订单、广告活动这两个类型的显示名 */ type: string; target: string };
-  sync?: { status: SyncStatus; coveredFrom: string; through: string | null; etaSeconds: number | null; types: string[]; /** 终点也收了（同步只到 through） */ endClipped?: true };
+  attribution?: { unmatched: number; ambiguous: number; unmatchedAmount?: number; /** 没对上的金额占全部订单金额的比例 */ share?: number; currency?: string; /** 订单、广告活动这两个类型的显示名 */ type: string; target: string };
+  sync?: { status: SyncStatus; coveredFrom: string; through: string | null; etaSeconds: number | null; types: string[]; /** 终点也收了（同步只到 through） */ endClipped?: true; /** 问的是按月 / 周，已同步的不到两个整段：先按细一级给（grain 是实际用的） */ grainFrom?: "month" | "week" };
 };
 
 // ---------------------------------------------------------------- 找指标与可算性
@@ -510,10 +510,13 @@ async function computeAttributed(ctx: Context, rt: OntologyRuntime, m: RuntimeMe
   let unmatched = 0;
   let ambiguous = 0;
   let unmatchedAmount = 0;
+  let allAmount = 0;
   const amountProp = num.property;
   const currencies = new Set<string>();
   const enrich = (rows: Record<string, unknown>[]) =>
     rows.flatMap((r) => {
+      const amount = amountProp ? Number(r[amountProp]) : NaN;
+      if (Number.isFinite(amount)) allAmount += amount;
       const hits = byKey.get(attrKey(r[spec.property]));
       if (!hits) {
         unmatched++;
@@ -535,7 +538,7 @@ async function computeAttributed(ctx: Context, rt: OntologyRuntime, m: RuntimeMe
     });
   const out = await computeCross(ctx, rt, m, a, { numArgs: { ...a, filters: numFilters, enrich: new Map([[spec.orderType, (rows: Record<string, unknown>[]) => enrich(rows).filter((r) => post.every((f) => f(r)))]]) }, denArgs: a });
   const O = rt.types.get(spec.orderType)!;
-  out.attribution = { unmatched, ambiguous, ...(unmatched && amountProp ? { unmatchedAmount: tidy(unmatchedAmount) } : {}), ...(currencies.size === 1 ? { currency: [...currencies][0] } : {}), type: O.title || O.name, target: target.title || target.name };
+  out.attribution = { unmatched, ambiguous, ...(unmatched && amountProp ? { unmatchedAmount: tidy(unmatchedAmount), ...(allAmount > 0 ? { share: Math.round((unmatchedAmount / allAmount) * 1000) / 1000 } : {}) } : {}), ...(currencies.size === 1 ? { currency: [...currencies][0] } : {}), type: O.title || O.name, target: target.title || target.name };
   const what = { type: O.title || O.name, target: target.title || target.name, property: O.properties.find((p) => p.name === spec.property)?.title || spec.property };
   if (unmatched) out.fetched.warnings.push({ message: msg("有 {n} 笔{type}没对上{target}（没带「{property}」，或对不上{target}的名称 / 编号），不算进分子"), params: { n: unmatched, ...what } });
   if (ambiguous) out.fetched.warnings.push({ message: msg("有 {n} 笔{type}的「{property}」对上了不止一个{target}（同名），没有归到任何一个，不算进分子"), params: { n: ambiguous, ...what } });
@@ -1881,8 +1884,16 @@ export async function computeMetric(ctx: Context, rt: OntologyRuntime, input: Me
   };
   const groupBy = [...new Set((input.groupBy ?? []).map(dimOf))];
   if (input.grain && !groupBy.includes("date")) groupBy.push("date");
-  const grain = groupBy.includes("date") ? (input.grain ?? "day") : undefined;
+  let grain = groupBy.includes("date") ? (input.grain ?? "day") : undefined;
   if (grain && def.grains?.length && !def.grains.includes(grain)) throw new ApiError(400, msg("「{metric}」不能按「{grain}」分桶（可以按：{grains}）"), { params: { metric: def.title, grain, grains: def.grains.join(", ") }, code: "bad_grain" });
+  // 回填中、问的是按月 / 周、已同步的不到两个整段：先按细一级给（不然只剩一两个点、看不出走势），结果写明（S 按需同步）
+  if (plan.partial && (grain === "month" || grain === "week")) {
+    const finer = ((grain === "month" ? ["week", "day"] : ["day"]) as Grain[]).find((g) => !def.grains?.length || def.grains.includes(g));
+    if (finer && rangeDays(range) < (grain === "month" ? 62 : 14)) {
+      plan.partial = { ...plan.partial, grainFrom: grain };
+      grain = finer;
+    }
+  }
   const cross = crossRatio(rt, m);
   // 跨对象比率：分组、筛选都要两边对得齐（分母一侧可以按类型本身）
   const aligned = (g: string) => !cross || !!resolveDimension(rt, cross[1].onType, g, { self: true });

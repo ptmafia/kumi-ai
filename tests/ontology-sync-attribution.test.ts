@@ -105,6 +105,8 @@ test("归因结果写明没对上的笔数与金额（卡片用）", async () =>
   const r = await computeMetric(ctx, rt, { metric: "roas", period: P10 });
   assert.equal(r.attribution?.unmatched, 3);
   assert.equal(r.attribution?.unmatchedAmount, 330);
+  // 占比：没对上的金额 ÷ 全部订单金额（卡片写「约占 N%」）
+  assert.ok(typeof r.attribution?.share === "number" && r.attribution.share > 0 && r.attribution.share < 1, JSON.stringify(r.attribution));
 });
 
 test("分子分母币种不同（店铺 CNY、广告账户 USD）：不给比值，写明没有换算", async () => {

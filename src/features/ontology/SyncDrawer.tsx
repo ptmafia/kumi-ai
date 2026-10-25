@@ -10,7 +10,7 @@ import { joinList, t } from "@/lib/i18n";
 import type { SyncView } from "../../../shared/ontology/sync";
 import { loadSyncs, syncCommand, type SyncList } from "./api";
 import { LoadFailed, ManageRow } from "./parts";
-import { actionLabel, countText, syncActions, syncUserText, syncRangeText, syncRowStatus, syncState, SYNC_TITLE, type SyncAction } from "./syncModel";
+import { actionLabel, countText, sortSyncViews, syncActions, syncUserText, syncRangeText, syncRowStatus, syncState, SYNC_TITLE, type SyncAction } from "./syncModel";
 
 /** 回填中时每隔几秒重读一次（抽屉开着、或这一行在页面上时） */
 const POLL_MS = 5000;
@@ -83,7 +83,7 @@ export function SyncRow({ ontologyName, open: openProp, onOpenDone, onSynced }: 
 export function SyncDrawer({ ontologyName, onClose }: { ontologyName: string; onClose: () => void }) {
   const [data, error, load, setData] = useSyncs(true);
   return (
-    <Drawer open onClose={onClose} eyebrow={ontologyName} title={t(SYNC_TITLE)} description={t("需要历史、归因或跨平台对比的问题读这里的数据，其余问题照旧实时取数。要同步新的数据，在对话里跟 Kumi 说一句。")} width={560}>
+    <Drawer open onClose={onClose} eyebrow={ontologyName} title={t(SYNC_TITLE)} description={data && !data.canManage ? t("需要历史、归因或跨平台对比的问题读这里的数据，其余问题照旧实时取数。要同步新的数据，请所有者或编辑者在对话里跟 Kumi 说一句。") : t("需要历史、归因或跨平台对比的问题读这里的数据，其余问题照旧实时取数。要同步新的数据，在对话里跟 Kumi 说一句。")} width={560}>
       <div data-sync-drawer className="flex flex-col gap-3">
         {error && <LoadFailed message={error} onRetry={() => void load()} />}
         {!data && !error && <Skeleton className="h-24 w-full" />}
@@ -91,7 +91,7 @@ export function SyncDrawer({ ontologyName, onClose }: { ontologyName: string; on
         {data && !data.canManage && data.syncs.length > 0 && <p className="m-0 text-caption text-ink-3">{t("同步由所有者或编辑者管理，你可以看状态。")}</p>}
         {data && data.syncs.length > 0 && (
           <ul className="m-0 flex list-none flex-col gap-2 p-0">
-            {data.syncs.map((v) => (
+            {sortSyncViews(data.syncs).map((v) => (
               <SyncItem key={v.type} v={v} canManage={data.canManage} onChanged={setData} />
             ))}
           </ul>

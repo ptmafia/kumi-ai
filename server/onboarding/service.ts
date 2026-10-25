@@ -607,10 +607,10 @@ async function acceptHatch(ctx: Context, row: OnboardingRow, s: OnboardingState,
   const tr = trOf(locale);
   const plan = planOf(s);
   const src = planSource(plan);
-  // 先抢下这一次确认（比较后写）：两个标签页同时点、慢网络重试时只有一次往下写界面、改名、接平台
-  const confirmedAt = Date.now();
-  const claimed = await patchState(row, s, { hatch: { ...(s.hatch ?? { startedAt: Number(row.createdAt) }), confirmedAt, name: clean } });
-  if (claimed.hatch?.confirmedAt !== confirmedAt) return { state: claimed };
+  // 先抢下这一次确认（比较后写）：两个标签页同时点、慢网络重试时只有一次往下写界面、改名、接平台。
+  // 输赢只看这次条件更新写没写进去（影响行数）；不能拿确认时间比——两个请求落在同一毫秒时时间一样，输的一方会以为自己赢了
+  const claimed: OnboardingState = { ...s, hatch: { ...(s.hatch ?? { startedAt: Number(row.createdAt) }), confirmedAt: Date.now(), name: clean }, rev: s.rev + 1 };
+  if (!(await saveState(row, claimed))) return { state: parseState((await rowOf(ctx))!) };
   await renameWorkspace(ctx, clean);
   const { saveUi, teamUiInfo } = await import("../ui-config/service.ts");
   // 确认卡开着时团队默认已经被改过（说一句话改了界面）：不覆盖

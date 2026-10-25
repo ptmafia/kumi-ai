@@ -276,6 +276,7 @@ try {
   await sleep(900);
   const toasts = await page.locator("[data-sonner-toast]").count();
   check(toasts <= 1, `G2 接好只留一条提示（现在 ${toasts} 条，设计复核 C3）`);
+  await until(async () => !/搭建中/.test(await page.locator("aside").first().innerText()), "G2 接好后侧栏不再写「搭建中」（已知小问题 1）");
   const sname = (await owner(`/sessions/${gsid}`)).body?.session?.name;
   check(!!sname && sname !== "Google Ads", `G2 会话名留着问题（${sname}），不改成平台名（设计复核 C1）`);
   const manual = page.locator('[data-answer-first-manual="google_customer_id"]');

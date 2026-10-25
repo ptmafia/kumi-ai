@@ -233,6 +233,24 @@ try {
   check(/给它起个名字/.test(card) && /现在就有/.test(card) && /接上 Meta 后亮起/.test(card) && /建好第一条规则后亮起/.test(card), "A2 确认卡：起名字、每格写清现在有 / 接上后亮起");
   for (const x of ["改一改", "换个平台", "先用示例数据看看", "以后再接"]) check((await hatch.getByRole("button", { name: x }).count()) === 1, `A2 次要出口：${x}`);
   await shot(p, "A2-确认卡", { scroll: "[data-hatch-card]" });
+  // 390 宽、对话滚到最底：主按钮不能被输入框压住
+  {
+    await p.setViewportSize({ width: 390, height: 844 });
+    await sleep(300);
+    await p.evaluate(() => {
+      let el = document.querySelector("[data-hatch-card]");
+      while (el && !(el.scrollHeight > el.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(el).overflowY))) el = el.parentElement;
+      if (el) el.scrollTop = el.scrollHeight;
+    });
+    await sleep(500);
+    const btn = await hatch.getByRole("button", { name: "就用这个，接上 Meta" }).boundingBox();
+    const comp = await p.locator("[data-composer-root]").boundingBox();
+    const overlap = !!btn && !!comp && btn.y + btn.height > comp.y && btn.y < comp.y + comp.height;
+    log(`  390 滚到底：主按钮 y=${btn?.y.toFixed(1)}–${(btn ? btn.y + btn.height : 0).toFixed(1)}，输入框 y=${comp?.y.toFixed(1)}–${(comp ? comp.y + comp.height : 0).toFixed(1)}`);
+    check(!overlap, "A2 390 宽滚到底：主按钮「就用这个，接上 Meta」不被输入框挡住");
+    await p.screenshot({ path: join(out, "A2-确认卡-390-滚到底.png") });
+    await p.setViewportSize({ width: 1440, height: 900 });
+  }
   // 起名字 → 回车 = 就用这个，接上 Meta
   const nameBox = hatch.getByLabel("给它起个名字");
   await nameBox.fill("增长小队");

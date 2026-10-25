@@ -38,13 +38,13 @@ const cid = (i: number) => `1202474322580${String(90000 + i).padStart(5, "0")}`;
 fake.meta.campaigns.splice(0, Infinity);
 fake.meta.insights.splice(0, Infinity);
 fake.google.rows.splice(0, Infinity);
-// 最后一个活动不在活动列表里（取不到名字）
+// 最后一个活动不在活动列表里、花费行也不带名字（取不到名字）
 for (let i = 0; i < CAMPAIGNS - 1; i++) fake.meta.campaigns.push({ id: cid(i), name: `活动 ${i}`, status: "ACTIVE" });
 for (const d of DAYS)
   for (let i = 0; i < CAMPAIGNS; i++)
     fake.meta.insights.push({
       campaign_id: cid(i),
-      campaign_name: `活动 ${i}`,
+      ...(i < CAMPAIGNS - 1 ? { campaign_name: `活动 ${i}` } : {}),
       date_start: d,
       spend: "10",
       account_currency: "CNY",

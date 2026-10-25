@@ -127,3 +127,22 @@ test("只有包含式命中且多于一个、没给上下文：partial 追问；
   assert.equal(results[0].ambiguous, true);
   assert.ok(results[0].candidates.length > 1);
 });
+
+test("系统写的占位名（「未命名广告活动（尾号 …）」，各语言）：不按名字找、不记缺口，note 说明用分组里的编号", async () => {
+  recorded.length = 0;
+  const { results } = await callResolve([
+    { id: "c_unnamed", args: { text: "未命名广告活动（尾号 260009）" } },
+    { id: "c_unnamed_en", args: { text: "Unnamed Campaign (ID ending in 260009)" } },
+    { id: "c_real", args: { text: "未命名的新品活动" } },
+  ]);
+  const [unnamed, unnamedEn, real] = results;
+  for (const r of [unnamed, unnamedEn]) {
+    assert.equal(r.coverage, "none");
+    assert.equal(r.candidates.length, 0);
+    assert.match(r.note, /占位/);
+    assert.match(r.note, /_oid/);
+  }
+  // 只按模板结构认：普通的叫法照旧记缺口
+  assert.equal(real.coverage, "none");
+  assert.deepEqual(recorded.map((e) => e.term), ["未命名的新品活动"]);
+});

@@ -9,7 +9,7 @@
 // - 暂不可算（发布时算好的 availability，或 derived 跨类型）→ 400 metric_unavailable，文案「{指标} 暂不可算：{原因}」。
 import { ApiError, type Context } from "../store";
 import { pickName } from "./rt-names.ts";
-import { msg, translate, type Locale, type Params } from "../../shared/i18n/index.ts";
+import { LOCALES, msg, translate, type Locale, type Params } from "../../shared/i18n/index.ts";
 import { ExprError, evalBool, evalExpr, exprRefs, lintExpr, parseExpr, type Expr, type ExprIssue } from "../../shared/ontology/expr.ts";
 import { identifiersIn } from "../../shared/ontology/version.ts";
 import { addDays, bucketOf, isYmd, localDate, inRange, previousPeriod, rangeDays, resolvePeriod, type DateRange, type Period } from "../../shared/ontology/time.ts";
@@ -505,6 +505,17 @@ function unnamedTitle(t: RuntimeType, key: Record<string, unknown> | undefined, 
   return translate(locale, UNNAMED_TITLE, { type: t.title || t.name, tail: String(last ?? id).slice(-6) });
 }
 
+/**
+ * 这段文字是不是 unnamedTitle 造的占位名：按同一个模板（UNNAMED_TITLE）各语言的译文比对结构，不是猜自然语言。
+ * 模型会把占位名当名字去调 resolve_entity（3008 真实例），那不是本体缺口，不记
+ */
+const UNNAMED_PATTERNS = LOCALES.map((l) => {
+  const [T, N] = ["\u0001", "\u0002"];
+  const s = translate(l, UNNAMED_TITLE, { type: T, tail: N }).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`^${s.replace(T, "(.+)").replace(N, "\\S{1,6}")}$`);
+});
+export const isUnnamedTitle = (text: string): boolean => UNNAMED_PATTERNS.some((re) => re.test(text.trim()));
+
 const SAME_NAME_ORDINAL = msg("同名 · 第 {n} 个");
 /** 平台编号这类长串数字：放进名称里没有意义，不拿来区分同名对象 */
 const RAW_ID = /^\d{6,}$/;
@@ -558,7 +569,7 @@ export function sameNameTails(t: RuntimeType, items: { id: string; key: Record<s
   return out;
 }
 
-/** 对端对象的标题 / 属性值（取不到时用「未命名类型（尾号 …）」兜底）。live 一次最多取 LIVE_LOOKUP_MAX 个（与分组上限一致） */
+/** 对端对象的标题 / 属性值（取不到时先用记录里自带的名字，再用「未命名类型（尾号 …）」兜底）。live 一次最多取 LIVE_LOOKUP_MAX 个（与分组上限一致） */
 async function targetValues(
   ctx: Context,
   rt: OntologyRuntime,
@@ -567,6 +578,8 @@ async function targetValues(
   keysById: Map<string, Record<string, unknown>>,
   signal?: AbortSignal,
   locale: Locale = "zh",
+  /** 取数记录里自带的对端名字（按编号查不到对象时用） */
+  carriedNames?: Map<string, string>,
 ): Promise<{ values: Map<string, DimValue>; truncated: boolean; failed: boolean }> {
   const values = new Map<string, DimValue>();
   const t = dim.target;
@@ -591,7 +604,7 @@ async function targetValues(
       values.set(id, { key: `v:${v === undefined || v === null ? "" : String(v)}`, value: v === undefined || v === null ? null : String(v) });
     } else {
       const name = obj?.[t.titleProperty];
-      const title = name !== undefined && name !== null && name !== "" ? String(name) : unnamedTitle(t, keysById.get(id), id, locale);
+      const title = name !== undefined && name !== null && name !== "" ? String(name) : (carriedNames?.get(id) ?? unnamedTitle(t, keysById.get(id), id, locale));
       values.set(id, { key: `o:${id}`, value: { id, title } });
     }
   }
@@ -1051,16 +1064,24 @@ async function computeBase(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric, 
     dimTruncated ||= truncated;
     const ids = [...new Set([...[...targets.values()].flat(), ...(zeroFill?.dim === d.name ? zeroFill.ids : [])])];
     const keysById = new Map<string, Record<string, unknown>>();
+    // 记录里自带的对端名字（每日花费行的 campaign_name，与 resolve.ts 的 profileOf 同一约定：「对端类型名_对端标题属性」）：
+    // 按编号查对端取不到名字时用它，不写「未命名…」
+    const namesById = new Map<string, string>();
     if (d.hops.length === 1 && d.hops[0].link.basis === "foreign_key") {
       const fk = d.hops[0].link;
+      const nameProp = `${local(d.target.name)}_${d.target.titleProperty}`;
+      const carried = t.properties.some((p) => !p.retired && p.name === nameProp);
       for (const r of fetched.rows) {
         const tid = targets.get(String(r._oid))?.[0];
-        if (tid) keysById.set(tid, foreignKeyValues(fk, r));
+        if (!tid) continue;
+        keysById.set(tid, foreignKeyValues(fk, r));
+        const name = carried ? r[nameProp] : undefined;
+        if (typeof name === "string" && name.trim()) namesById.set(tid, name);
       }
     }
     // 只用来筛选（不按它分组）、筛选值都是对象编号：按编号比就够，不为取名称再请求一次对端（按商品问库存只发一次调用）
     const idsOnly = !d.prop && !dims.some((x) => x.name === d.name) && dimFilters.filter((f) => f.dim.name === d.name).every((f) => [...f.values].every(isOid));
-    const tv = idsOnly ? { values: new Map(ids.map((id) => [id, { key: `o:${id}`, value: { id, title: id } } as DimValue])), truncated: false, failed: false } : await targetValues(ctx, rt, d, ids, keysById, a.signal, a.locale);
+    const tv = idsOnly ? { values: new Map(ids.map((id) => [id, { key: `o:${id}`, value: { id, title: id } } as DimValue])), truncated: false, failed: false } : await targetValues(ctx, rt, d, ids, keysById, a.signal, a.locale, namesById);
     if (tv.failed) fetched.warnings.push({ message: msg("「{dim}」的名称取不到，先用编号显示"), params: { dim: d.target.title || d.target.name } });
     const perRow = new Map<string, DimValue[]>();
     for (const [rowId, list] of targets) {

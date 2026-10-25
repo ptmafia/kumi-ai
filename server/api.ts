@@ -496,13 +496,17 @@ function ruleNoteId(messages: any[]): string | undefined {
  * 接好一个平台（OAuth 回调、填好凭据、发布集成、MCP 授权）之后：公共本体还是空的，就在后台按数据包的默认口径生成并发布（先答后建，
  * server/ontology/default-core.ts）。不等它、不影响这次请求；首页打开时也会再检查一次
  */
-function platformConnected(ctx: Context, locale: Locale, integrationId?: string): void {
+/**
+ * 接好一个平台之后：先在接口返回前让还在接它的会话退出搭建模式（界面紧接着刷新侧栏，不能还写「搭建中」），
+ * 其余（默认本体、对话式上手往下走）放后台。调用处 await 它。
+ */
+async function platformConnected(ctx: Context, locale: Locale, integrationId?: string): Promise<void> {
+  // 这次接入做完了（集成已发布、已连上）：还在接它的会话退出搭建模式（server/integrations/finish-builds.ts）
+  if (integrationId)
+    await import("./integrations/finish-builds.ts")
+      .then((m) => m.finishIntegrationBuilds(ctx, integrationId))
+      .catch((e) => console.warn("[integrations] 接入收尾失败：" + (e instanceof Error ? e.message : String(e))));
   void (async () => {
-    // 这次接入做完了（集成已发布、已连上）：还在接它的会话退出搭建模式（server/integrations/finish-builds.ts）
-    if (integrationId)
-      await import("./integrations/finish-builds.ts")
-        .then((m) => m.finishIntegrationBuilds(ctx, integrationId))
-        .catch((e) => console.warn("[integrations] 接入收尾失败：" + (e instanceof Error ? e.message : String(e))));
     await import("./ontology/default-core.ts").then((m) => m.ensureDefaultQuietly(ctx, locale));
     // 对话式上手停在「接上数据」：接好了就往下走，出第一个答案（server/onboarding/service.ts）
     await import("./onboarding/service.ts").then((m) => m.onPlatformConnected(ctx));
@@ -685,7 +689,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         await audit(authCtx, "mcp.authorize.complete", entry.resourceId);
         // 重新授权好了：「最近一次使用时凭据无效」的记录作废（连接页卡片、会话提醒随之消失；server/mcp-health.ts）
         (await import("./mcp-health.ts")).markMcpHealthy(authCtx.workspaceId, entry.resourceId);
-        platformConnected(authCtx, lang);
+        await platformConnected(authCtx, lang);
       } catch (e) {
         if (e instanceof OAuthIssuerMismatchError)
           return sendOAuthPage(res, 400, { ...page, reason: translate(lang, "授权响应不是来自这个 MCP 服务的授权服务器，请回到 Kumi 重新发起授权。") });
@@ -715,7 +719,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         const done = await completeIntegrationAuth(entry, code);
         await audit(done.ctx, "integration.authorize.complete", done.integration.id, { scope: done.scope });
         await import("./integrations/auto-publish").then((m) => m.autoPublishConnected(done.ctx, done.integration.id, lang)).catch(() => null);
-        platformConnected(done.ctx, lang, done.integration.id);
+        await platformConnected(done.ctx, lang, done.integration.id);
         const capabilities = integrationCapabilitiesOf(lang, done.integration);
         return sendOAuthPage(res, 200, {
           ...page,
@@ -1411,7 +1415,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       await audit(ctx, "integration.credentials.headers", parts[1], { scope: b.scope, headers: Object.keys(b.headers) });
       // 额外请求头（Google Ads 的 developer-token）往往是最后填的一项：填齐了、对话里按内置模板接入的就自动发布（C 成熟连接）
       const auto = await import("./integrations/auto-publish").then((m) => m.autoPublishConnected(ctx, parts[1], requestLocale(req))).catch(() => null);
-      platformConnected(ctx, requestLocale(req), parts[1]);
+      await platformConnected(ctx, requestLocale(req), parts[1]);
       return send(res, { ...out, ...(auto && "published" in auto ? { autoPublished: true } : auto && "note" in auto ? { autoPublishNote: auto.note } : {}) });
     }
     // 系统集成的连接与试调用（server/integrations）：读集成要能看到它；凭据内容不进响应、审计与日志
@@ -1475,7 +1479,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
             await clientCredentialsToken(ctx, latest, "");
             // 换到了令牌：对话里按内置模板接入的（Shopify）自动发布，和填令牌、OAuth 回调一样（C 成熟连接）
             auto = await import("./integrations/auto-publish").then((m) => m.autoPublishConnected(ctx, cur.id, requestLocale(req))).catch(() => null);
-            platformConnected(ctx, requestLocale(req), cur.id);
+            await platformConnected(ctx, requestLocale(req), cur.id);
           }
           return send(res, { ...(await connectionOf(ctx, latest)), ...(auto && "published" in auto ? { autoPublished: true } : auto && "note" in auto ? { autoPublishNote: auto.note } : {}) });
         }
@@ -1496,7 +1500,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         const status = parts[2] === "publish" ? "ready" : "draft";
         if (r.data.status === status) return send(res, r);
         const updated = await updateResource(ctx, r.id, r.name, { ...r.data, status });
-        if (status === "ready") platformConnected(ctx, requestLocale(req), r.id);
+        if (status === "ready") await platformConnected(ctx, requestLocale(req), r.id);
         return send(res, updated);
       }
       // 复制到调用者管理的另一个工作空间（server/integrations/copy.ts）：两边都要是所有者；凭据服务端重新加密，不进响应、日志、审计
@@ -1527,7 +1531,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         await audit(ctx, "integration.credentials.set", parts[1], { scope: b.scope });
         // 对话里按标准接入的只读集成：填好凭据、试调用通过就自动发布（server/integrations/auto-publish.ts；r12 不再多点一次「发布」）
         const auto = await import("./integrations/auto-publish").then((m) => m.autoPublishConnected(ctx, parts[1], requestLocale(req))).catch(() => null);
-        platformConnected(ctx, requestLocale(req), parts[1]);
+        await platformConnected(ctx, requestLocale(req), parts[1]);
         return send(res, { ...out, ...(auto && "published" in auto ? { autoPublished: true } : auto && "note" in auto ? { autoPublishNote: auto.note } : {}) });
       }
       if (parts[2] === "credentials" && method === "DELETE") {

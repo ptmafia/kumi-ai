@@ -49,5 +49,8 @@ const dict: Record<string, string> = {
   "learn::已记下 {n} 条，团队以后都按这个来": "Saved {n}. The team follows them from now on",
   "learn::撤回": "Undo",
   "learn::已撤回，回到原来的版本": "Undone — back to the previous version",
+  "learn::学一下": "Learn this",
+  "learn::记下从「{title}」学到的内容": "Save what was learned from \"{title}\"",
+  "learn::记下学到的内容": "Save what was learned",
 };
 export default dict;

@@ -189,6 +189,8 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
     kindLabel: t("kind::界面"),
     name: a.action === "undo" ? t("撤回界面修改") : a.action === "reset" ? t("恢复团队默认界面") : a.scope === "team" ? t("修改团队默认界面") : t("修改界面"),
   }),
+  // 学一下（server/learn/tool.ts）
+  save_learnings: (a) => ({ kind: "tool", kindLabel: t("learn::学一下"), name: str(a.title) ? t("learn::记下从「{title}」学到的内容", { title: str(a.title) }) : t("learn::记下学到的内容") }),
   enable_ontology_action: () => ({ kind: "ontology", kindLabel: t("本体"), name: t("打开本体动作") }),
   // 按需同步（server/ontology/sync-tools.ts）
   sync_data: () => ({ kind: "ontology", kindLabel: t("本体"), name: t("同步数据到 Kumi") }),

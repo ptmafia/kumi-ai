@@ -499,3 +499,46 @@
     --hit-min: 40px;
   }
 }
+
+/*
+ * 页面内容列（docs/ARCHITECTURE.md「前端版式」、docs/design-system.md「页面内容列」）：页头和正文共用同一条居中的列。
+ * 只在这里实现（列宽变量也在这里），页面不各写一套：
+ *   - PageHeader / StickyPageBar 在页头上写 data-page-width（wide / standard / reading，默认 wide）。它的父元素（页面根的滚动容器，
+ *     或包着页头和正文的页签根）就是内容列的宿主：左右补白 = (宽 − 列宽) / 2，页头和后面的正文块一起落进这条列，各自的 px-4 md:px-8 / mx-4 md:mx-8 边距不变；
+ *   - 设置的内容区自己写 data-page-column="standard"：权限说明、各分区的页头和正文都在这一条列里；
+ *   - 固定页头（data-slot="page-bar"，在滚动容器外面）写 data-page-width：页头自己左右留边，和下面 mx-auto 的阅读列对齐。
+ * 补白放在滚动容器里面：滚动条仍贴着窗口右边，鼠标在两侧空白处也能滚。主区域比列宽窄时补白是 0，布局和以前完全一样。
+ * 宿主的宽度要等于它的包含块（百分比按包含块算）：页面根、页签根、设置内容区里的整宽 div 都满足。
+ * 自己写了 data-page-column 的宿主（设置内容区）以它为准，里面各分区页头默认的 wide 不覆盖它。
+ */
+@layer base {
+  /* 三档列宽（含两侧边距）：wide 列表、表格、卡片网格（正文 1376 + 2×32）；standard 自动化、设置各分区（正文 1040 + 2×32）；
+     reading 评审单、应用设置、存下来的消息 / 界面 / 模板（正文 720 + 2×24）。是页面版式，不是配色字号——放在这里，不进应用模板的主题（kumi-theme.css 逐个镜像 tokens.css） */
+  :root {
+    --page-col-wide: 1440px;
+    --page-col-standard: 1104px;
+    --page-col-reading: 768px;
+  }
+  [data-page-column="wide"],
+  :not([data-page-column]):has(> [data-page-width="wide"]:not([data-slot="page-bar"])),
+  [data-slot="page-bar"][data-page-width="wide"] {
+    --page-col: var(--page-col-wide);
+  }
+  [data-page-column="standard"],
+  :not([data-page-column]):has(> [data-page-width="standard"]:not([data-slot="page-bar"])),
+  [data-slot="page-bar"][data-page-width="standard"] {
+    --page-col: var(--page-col-standard);
+  }
+  [data-page-column="reading"],
+  :not([data-page-column]):has(> [data-page-width="reading"]:not([data-slot="page-bar"])),
+  [data-slot="page-bar"][data-page-width="reading"] {
+    --page-col: var(--page-col-reading);
+  }
+  [data-page-column],
+  :not([data-page-column]):has(> [data-page-width]:not([data-slot="page-bar"])) {
+    padding-inline: max(0px, calc((100% - var(--page-col)) / 2));
+  }
+  [data-slot="page-bar"][data-page-width] {
+    margin-inline: max(0px, calc((100% - var(--page-col)) / 2));
+  }
+}

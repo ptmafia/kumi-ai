@@ -56,6 +56,7 @@ import { displayName, foreignReplyNamesNote, glossaryFor, translateTerms, type T
 import type { ToolContext } from "../engine/tools.ts";
 import type { MetricVocab } from "../../shared/ontology/metric-consistency.ts";
 import { nextTrailer, uniqueNexts } from "../../shared/ontology/step-next.ts";
+import { STANDARD_WRITE_ACTIONS } from "../../shared/ontology/standard-actions.ts";
 import { CATALOG_QUERY_DESCRIPTION, entryView, noteOntologyUse, ontologySummaryForScope, pickScope, searchCatalog, useScope, type KumiOntologyCatalog } from "./kumi-scope.ts";
 
 /** compileTools 里的私有工具函数（避免 server/engine/tools.ts ↔ 本文件循环引用） */
@@ -108,10 +109,56 @@ export const REPORT_GAP_TOOL = "report_ontology_gap";
 /** 步骤名（界面不出现「缺口」这个词） */
 export const REPORT_GAP_LABEL = "记下本体要改进的地方";
 const reportGapParams = Type.Object({
-  kind: Type.Union([Type.Literal("correction"), Type.Literal("missing_concept")], { description: "correction：用户纠正了你对本体数据的理解（叫法、口径、范围）；missing_concept：用户问到本体里没有的概念" }),
-  term: Type.String({ minLength: 1, maxLength: 200, description: "用户说的叫法（概括成一个词或短语，不要整句话），例如「双 11」「复购率」" }),
-  expected: Type.Optional(Type.String({ maxLength: 400, description: "correction 时写用户期望的意思（一句话），例如「还要算上预热期」" })),
+  kind: Type.Union(
+    [Type.Literal("correction"), Type.Literal("missing_concept"), Type.Literal("connection"), Type.Literal("action"), Type.Literal("dashboard"), Type.Literal("report"), Type.Literal("skill")],
+    {
+      description:
+        "correction：用户纠正了你对本体数据的理解（叫法、口径、范围）；missing_concept：用户问到本体里没有的概念。" +
+        "以下是这次做不成、但 Kumi 能自己补上的（记下后所有者在「等你处理」点「补上」，Kumi 去建）：connection 缺某个平台的数据（term 写平台名）；action 平台上能看不能改（term 写平台和操作，如「Meta 改预算」）；" +
+        "dashboard 想要一个固定看的看板；report 想定期收到的报告；skill 想以后都按同一串步骤做",
+    },
+  ),
+  term: Type.String({ minLength: 1, maxLength: 200, description: "用户说的叫法（概括成一个词或短语，不要整句话），例如「双 11」「复购率」「各渠道周对比」" }),
+  expected: Type.Optional(Type.String({ maxLength: 400, description: "correction 时写用户期望的意思（一句话），例如「还要算上预热期」；dashboard / report / skill 写要做成什么样（一句话）" })),
+  wish: Type.Optional(Type.Boolean({ description: "用户明确说想要（「要是能…就好了」「以后每周都发我」）时为 true" })),
 });
+/** report_ontology_gap 里 Kumi 能自己补上的种类（缺什么自己提，流 g；记进 server/suggestions/，不进本体改进建议） */
+const SUGGEST_GAP_KINDS = new Set(["connection", "action", "dashboard", "report", "skill"]);
+/**
+ * 缺什么自己提（流 g）：report_ontology_gap 的新种类记进 server/suggestions/。连接：认出标准平台、且这个空间还没接好才记；
+ * 动作：只认有标准写动作的平台（Meta、Google Ads）。种类由模型声明，这里只做语言无关的确定性校验。
+ */
+async function recordSuggestGap(tc: ToolContext, params: { kind: string; term: string; expected?: string; wish?: boolean }): Promise<void> {
+  const { recordFromRun } = await import("../suggestions/record.ts");
+  const { standardPlatformOf } = await import("../suggestions/service.ts");
+  const kind = params.kind as "connection" | "action" | "dashboard" | "report" | "skill";
+  const term = params.term.trim();
+  let platform: string | undefined;
+  let integrationId: string | undefined;
+  let integrationName: string | undefined;
+  if (kind === "connection" || kind === "action") {
+    platform = standardPlatformOf(term) ?? undefined;
+    if (!platform) return;
+    if (kind === "action" && !STANDARD_WRITE_ACTIONS.some((w) => w.platform === platform)) return;
+    if (kind === "action") {
+      // 要补到哪个集成：这个平台在空间里已有的集成（没有就不记——那是缺连接，回答下面已有「X 的数据还没接入」）
+      const { platformCandidates } = await import("./packs/sources.ts");
+      const { byPlatform, integrations } = await platformCandidates(asUser(tc.ctx));
+      const pick = ((byPlatform as Record<string, { id: string; name?: string }[]>)[platform] ?? [])[0];
+      if (!pick) return;
+      const integ = integrations.get(pick.id) as { name?: string } | undefined;
+      integrationId = pick.id;
+      integrationName = integ?.name ?? pick.name;
+    }
+    if (kind === "connection") {
+      const { platformStatus } = await import("../engine/platform-status.ts");
+      const st = await platformStatus(tc);
+      if (st.connected.some((p) => p.standard === platform)) return;
+    }
+  }
+  await recordFromRun(tc, { kind, term, ...(platform ? { platform } : {}), ...(integrationId ? { integrationId, ...(integrationName ? { integrationName } : {}) } : {}), ...(params.expected?.trim() && kind !== "connection" ? { need: params.expected } : {}), ...(params.wish ? { wished: true } : {}) });
+}
+
 /** 纠正的 details（只给界面）：能改团队口径 = 发起人能编辑这套本体；记忆开着 = 能存成个人记忆 */
 async function correctionDetails(tc: ToolContext, rt: OntologyRuntime, ontologyId: string, term: string, expected: string) {
   const user = asUser(tc.ctx);
@@ -155,6 +202,8 @@ const zh = (message: string, params?: Params) => interpolate(message, params);
 /** 指标结果里一个数都没有（全是空或 0） */
 const emptyResult = (r: { rows?: { value: number | null }[]; total?: { value: number | null } }): boolean => !(r.rows ?? []).some((x) => x.value !== null && x.value !== 0) && (r.total?.value == null || r.total.value === 0);
 /** report_ontology_gap 的结果说明（给模型看）：不用特意提「记下了」；本体里确实没有的先说缺什么、怎么补（门槛 C05） */
+/** 新种类（缺什么自己提）的结果说明：回答下面系统会写进展，模型不要承诺 */
+export const REPORT_SUGGEST_NOTE = zh("已记下。照常回答用户；不要说会补上或已经提给谁——回答下面系统会写这一行");
 export const REPORT_GAP_NOTE = zh("已记下。照常回答用户，不用特意提「记下了」这件事；问到的东西本体里确实没有（不只是叫法不同）时，回答或提问之前先说缺什么、怎么补（接入数据或上传表格）");
 
 /**
@@ -1878,11 +1927,16 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
       description:
         "用户纠正你对本体数据的理解（叫法、口径、范围），或问到本体里没有的概念时，调它记一笔（只记叫法，不记整句话；不用确认），然后照常回答。" +
         "攒够几次后，本体的编辑者会在「待处理」里看到并决定怎么补。不要为同一个叫法在一次对话里反复记。" +
+        "用户想要的东西这次做不成（没接的平台、能看不能改、没有搭建权限做不了看板 / 技能），也用它记（kind 见参数）——不要只让用户去找所有者；这次就能做的（接平台、建自动化、做看板）直接去做，不用记。" +
         "用户说「X 的负责人就是 Y」（指定谁负责）不是叫法缺口：有 propose_ontology_changes 时提一条负责人变更（kind: owner，Y 是文字列就写 byName），没有就告诉用户请能编辑本体的人让 Kumi 在搭建本体时配。",
       parameters: reportGapParams,
       executionMode: "sequential",
       async execute(_id, params, _u, toolContext, _inv, context) {
         const r = await guard(kit, toolContext, context);
+        if (SUGGEST_GAP_KINDS.has(params.kind)) {
+          await recordSuggestGap(toolContext, params);
+          return kit.textResult({ recorded: true, note: REPORT_SUGGEST_NOTE });
+        }
         const ontologyId = gapUnit(r);
         if (ontologyId)
           await resolveGaps

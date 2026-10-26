@@ -828,6 +828,17 @@
       ]
     },
     {
+      "id": "R10",
+      "name": "建议补上：Kumi 缺什么自己提（连接、平台动作、看板、定期报告、技能），所有者一次拍板、Kumi 自己建、原会话「已补上 · 重新回答」",
+      "audience": "human",
+      "concept": [
+        "philosophy/you-decide"
+      ],
+      "how_to": [
+        "today/suggestions"
+      ]
+    },
+    {
       "id": "D01",
       "name": "连接与能力四个页签总览；读与写的区别",
       "audience": "both",

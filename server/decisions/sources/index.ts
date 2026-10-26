@@ -3,5 +3,6 @@
  * 决策台（../service.ts）第一次用到时 import 这个文件。
  */
 import "./learned.ts";
+import "./suggestion.ts";
 
 export {};

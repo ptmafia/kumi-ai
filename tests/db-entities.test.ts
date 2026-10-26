@@ -50,7 +50,8 @@ test("共 109 张表", () => {
   // 对话式上手 onboarding（迁移 1758000077300，feat/onboarding，106 → 107）
   // 「等你处理」拍板回执 decision_receipts（迁移 1758000079000，决策台契约，107 → 108）
   // 学一下 learn_items（迁移 1758000079200，feat/l-learn-this，108 → 109）
-  assert.equal(buildEntities("better-sqlite3").length, 109);
+  // 缺什么自己提 suggestions、suggestion_hits（迁移 1758000079400，流 g，109 → 111）
+  assert.equal(buildEntities("better-sqlite3").length, 111);
 });
 
 test("messages 与 audit 以自增 seq 为主键，id 降为唯一列", () => {

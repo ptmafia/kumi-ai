@@ -82,6 +82,17 @@
 | PATCH | /settings/personal-memory | `{ enabled }`（所有者）工作空间整体打开 / 关闭个人记忆（默认开，存在 `settings.personalMemory`）；关掉后不整理、不注入，已有条目保留。审计 `settings.personalMemory` |
 | PATCH | /me/membership | `{ ruleMail: boolean }` 自己在当前工作空间收不收自动规则的每日汇总邮件（`memberships.ruleMail`）；返回 `{ ruleMail }` |
 
+## 建议补上（缺什么自己提）
+
+Kumi 补得上的缺口（`server/suggestions/`，设计 `docs/superpowers/specs/2026-10-26-g-design.md`）：记从哪来见上面 `report_ontology_gap`；另外回答下面「X 的数据还没接入」那一刻、本体动作因为缺写动作被拦下那一刻服务端也记一笔。过门槛（最近 7 天第 2 次 / 2 个人 / 明说想要，同时最多 3 条）的进所有者的「等你处理」（来源 `suggestion`：`GET /decisions`、`POST /decisions/decide` 的 `actionId` 是 `fill`（补上）/ `as_report`（看板改成每周一发给你）/ `not_now`（30 天不再提）/ `mute`（不再提），都能 `POST /decisions/receipts/:id/revert` 撤回）。会话详情 `runs[].suggestions` 是那一轮的进展（`SuggestionLineView`：`state` 是 `proposed` / `building` / `done` / `failed`，`owners`、`week`、`by`、`at`，所有者另有 `fillSessionId`、`canFill`）。
+
+| 方法 | 路径 | 用途 |
+|---|---|---|
+| GET | /suggestions/muted | 「设置 → 个性化 → 不再提的建议」（所有者，别的角色 403）：`{ items: [{ id, kind, title, at }] }`，`title` 是 `DecisionText`（`{ m, p }`，前端按语言写） |
+| POST | /suggestions/:id/unmute | 恢复一条「不再提」（所有者）：回到 `open`、从头算；不是「不再提」的 404 |
+
+「学一下」（流 l）读到材料依赖还没有的东西时调 `proposeSuggestion(ctx, { kind, term, need?, via: { kind: "learn", title, sessionId? } })`（服务端函数，不是接口），算明说想要。
+
 ## 首页
 
 | 方法 | 路径 | 用途 |
@@ -436,7 +447,7 @@ OAuth 2.0 的选项（`auth.oauth`）：
   - 只有一种口径、用户没说口径的指标，「我替你做了这些选择」记 `details.basis.why: "only"`。
 - **`query_objects`**：`{ type, typeTitle, mode, fetchedAt | asOf, ontology: { id, v }, sources?, range?, total?, nextCursor, truncated, rows, segment?, answerNotes?, notes? }`（默认 50 行、最多 200 行；超过 64 KB 从末尾截掉、`truncated: true`；实时类型不翻页；`where` 只按编号筛且这些对象最近取到过时按主键下推，要的都取回来了就是 `truncated: false`）。参数 `segment`（分群的类型要和 `type` 一致，否则 400 `bad_segment`）；类型配了负责人时每行带 `owner` 与 `ownerName`，`where.owner` 可以写 `"me"`、成员 id、名字或邮箱（对不上 400 `not_member`）。
 - **`resolve_entity { text, type?, limit?, context? }`**（`context`：用户的原话，最多 300 字，用来分辨同名对象）：`{ text, candidates: [{ _oid, type, typeTitle, title, score, matchedBy, exact, mode }], coverage, ambiguous, confident, note, warnings? }`。`matchedBy` 是 `name` / `synonym` / `identifier` / `alias`（对象别名，规范化后相等）/ `segment`（`_oid` 是 `segment:<分群名>`）；精确命中排在包含式候选前面。`coverage`：`full`（唯一精确命中、只有一个候选，或用 `context` 分出了唯一一个）/ `partial`（分不出，`ambiguous: true`）/ `none`；`confident` 等于 `coverage === "full"`。消歧是确定性的（画像文字与 `context` 的词重合数，唯一最大且 > 0 才选）。`note`：`full` 直接用第一个并在回答里说明选了哪个；`partial` 用 `ask_user` 从前 4 个里请用户选；`none` 照实说没找到。
-- **改进建议**：绑定了本体的运行（基准问题评估除外）多一个免确认的 `report_ontology_gap { kind: "correction" | "missing_concept", term（≤ 200 字，存 80 字）, expected? }`，结果 `{ recorded: true, note }`；`resolve_entity` 的 `none` / `partial` 记 `resolve_none` / `resolve_partial`，`unknown_metric` 记 `metric_missing`，`compute_metric` 成功的顶层运行结束时记一次「成功的提问」（只存问题哈希）（`server/ontology/gaps.ts` 的 `recordGap`）。评估 / 调试会话、搭建模式里的运行不记。
+- **改进建议与建议补上**：绑定了本体的运行（基准问题评估除外）多一个免确认的 `report_ontology_gap { kind, term（≤ 200 字，存 80 字）, expected?, wish? }`，结果 `{ recorded: true, note }`。`kind` 是 `correction` / `missing_concept`（本体改进建议）或 Kumi 能自己补上的五种（`connection` / `action` / `dashboard` / `report` / `skill`，记进 `suggestions`，见下面「建议补上」；`wish: true` = 用户明说想要，一次就提；连接只认有内置模板的平台、已接好的不记）；`resolve_entity` 的 `none` / `partial` 记 `resolve_none` / `resolve_partial`，`unknown_metric` 记 `metric_missing`，`compute_metric` 成功的顶层运行结束时记一次「成功的提问」（只存问题哈希）（`server/ontology/gaps.ts` 的 `recordGap`）。评估 / 调试会话、搭建模式里的运行不记。
 - **自动规则**（`server/ontology/rule-tools.ts`；基准问题评估里没有）：`create_rule { ontology?, title?, titleFromUser?, when, then?, check?, limits? }` 与 `update_rule { id, … }` 一律要人确认（Solo、免确认名单都不放行），确认卡是 `ontology_rule`（见 [CARDS.md](CARDS.md)），确认时把「现在已经符合的」记成基线、不补发通知；`titleFromUser: true` = 标题是用户亲口给的，原样用。`then` 不写时只通知（能编辑本体的人默认通知负责人，其余只提醒自己）；`{ agent?, ask }` 请 Agent 分析；`notify` 里的 `"me"` 等于 `creator`。建不了时不发确认卡，原因交给模型。`pause_rule { id, resume? }` 要确认；`list_rules { ontology? }` 只读，返回 `{ rules: [{ id, ontologyId, title, status, mine, sentence }] }`。
 - **负责人与分群的写法**：`save_ontology` / `propose_ontology_changes` 的变更种类有 `owner`（`value` 是完整的 `{ property?, from?, rules? }`，规则里的 `user` 可以写成员名字或邮箱，保存前换成 id）与分群；确认卡数据带 `owners: [{ type, typeTitle, op, lines, rules: [{ sentence, count, sample }], kept, changed, changedSample, truncated?, error? }]`。
 

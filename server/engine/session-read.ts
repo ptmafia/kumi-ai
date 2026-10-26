@@ -184,6 +184,16 @@ async function readSessionDetailRaw(
       const g = parseRunGuard(guard);
       return g ? { ...rest, guard: g } : rest;
     });
+  // 缺什么自己提（流 g，server/suggestions/service.ts）：这一轮碰到的「建议补上」的进展（已提给谁 / 正在补 / 已补上 · 重新回答）：runs[].suggestions
+  if (runs.length) {
+    try {
+      const { suggestionLinesFor } = await import("../suggestions/service.ts");
+      const lines = await suggestionLinesFor(ctx, s.id);
+      for (const r of runs) if (lines.has(r.id)) (r as { suggestions?: unknown }).suggestions = lines.get(r.id);
+    } catch (e) {
+      console.warn("[session-read] 建议补上的进展没取到：" + (e instanceof Error ? e.message : String(e)));
+    }
+  }
   // 回答的出处（server/engine/sources.ts）：每次运行取最后一条 sources_used 事件（带这次运行的全部出处）
   if (runs.length) {
     // 同一次查询顺带取任务标题的兜底（task_title 事件，server/engine/durable/kumi-run.ts noteTaskTitle）：runs[].autoTask

@@ -65,6 +65,7 @@ import { withSubagentUsage } from "../../../shared/run-usage.ts";
 import { parseAutoTaskTitle } from "../../../shared/auto-task-title";
 import type { FastAnswerInfo } from "../../../shared/fast-answer";
 import type { ConnectOfferInfo } from "../../../shared/connect-first";
+import type { SuggestionLineView } from "../../../shared/suggestions";
 import type { TaskTitle } from "../../../shared/final-answer";
 import { autoTaskText } from "./autoTask";
 
@@ -683,7 +684,9 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     const fast = (r as { fast?: FastAnswerInfo }).fast ?? liveFastOf(r.id);
     // 问到没接的平台：「连接 X」「上传表格」（shared/connect-first.ts，同上：详情 runs[].connectOffer 或 connect_offer 事件）
     const connectOffer = (r as { connectOffer?: ConnectOfferInfo }).connectOffer ?? liveOfferOf(r.id);
-    return { ...(fast ? { fast } : {}), ...(connectOffer ? { connectOffer } : {}), status: r.status, durationMs: r.finishedAt ? Math.max(0, r.finishedAt - r.createdAt - (r.waitedMs ?? 0)) : null, reasoningMs: r.reasoningMs ?? 0, waitedMs: r.waitedMs ?? 0, ...(r.guard ? { guard: r.guard } : {}), ...((c) => (c > 0 ? { credits: c } : {}))(withSubagentUsage(r).credits), ...(sources?.length ? { sources } : {}) };
+    // 缺什么自己提（流 g）：这一轮碰到的「建议补上」的进展（只来自会话详情 runs[].suggestions）
+    const suggestions = (r as { suggestions?: SuggestionLineView[] }).suggestions;
+    return { ...(fast ? { fast } : {}), ...(connectOffer ? { connectOffer } : {}), ...(suggestions?.length ? { suggestions } : {}), status: r.status, durationMs: r.finishedAt ? Math.max(0, r.finishedAt - r.createdAt - (r.waitedMs ?? 0)) : null, reasoningMs: r.reasoningMs ?? 0, waitedMs: r.waitedMs ?? 0, ...(r.guard ? { guard: r.guard } : {}), ...((c) => (c > 0 ? { credits: c } : {}))(withSubagentUsage(r).credits), ...(sources?.length ? { sources } : {}) };
   };
   const bylineOf = (turn: TurnT) => {
     const run = turn.runId ? runAgents.get(turn.runId) : undefined;

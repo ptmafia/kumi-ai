@@ -227,6 +227,9 @@ export async function applyLearning(tc: { ctx: Context; sessionId: string; runId
     await repo(LearnItems).insert(row);
     out.push({ index: it.index, kind: it.kind, route: it.route, status, title: it.title, ...(error ? { error } : {}) });
   }
+  // 学到的东西依赖还没接的平台（「按 Shopify 成本价算」而 Shopify 没接）：生成一条「建议补上」，写明出自这份材料（流 g 设计 §7）
+  const { suggestFromLearned } = await import("../suggestions/learn-hook.ts");
+  await suggestFromLearned(ctx, todo.filter((x) => out.find((o) => o.index === x.index)?.status !== "failed"), { name: plan.source.name, sessionId: tc.sessionId || null }, now);
   return { batchId, assetId, items: out };
 }
 

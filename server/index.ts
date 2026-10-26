@@ -29,6 +29,8 @@ const SHUTDOWN_GRACE_MS = num("SHUTDOWN_GRACE_MS", 5_000);
 const PRESTOP_DELAY_MS = num("PRESTOP_DELAY_MS", production ? 5_000 : 0);
 
 const { handleApi, closeAllRunStreams } = await import("./api");
+// 缺什么自己提（流 g）：补上之后的运行结束钩子（核对补上了没有）启动时就登记，不等第一次用到
+await import("./suggestions/fill.ts");
 const { serveStatic } = await import("./http-static");
 const { requestLocale } = await import("./locale");
 const { translate } = await import("../shared/i18n/index.ts");

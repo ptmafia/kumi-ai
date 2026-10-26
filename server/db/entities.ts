@@ -379,6 +379,12 @@ export type McpHealthRow = { mcpId: string; workspaceId: string; problem: string
 export type SkillEnvValueRow = { skillId: string; name: string; userId: string; workspaceId: string; secret: string; updatedBy: string; updatedAt: number };
 /** 某人同意过「这个技能的脚本拿到这组环境变量」（第一次带着环境变量执行时的确认）：一人一个技能一行，varsKey 是技能内容摘要 + 变量名的哈希 */
 export type SkillEnvConsentRow = { skillId: string; userId: string; workspaceId: string; varsKey: string; createdAt: number };
+/**
+ * 「等你处理」的回执（迁移 1758000079000-DecisionReceipts，server/decisions/service.ts；契约 docs/superpowers/specs/2026-10-26-decision-contract.md）：
+ * 一次拍板一行。title / done / result / link 是 shared/decisions.ts 的 DecisionText / DecisionRoute（JSON）；revert 是来源给的撤回数据 { label, data }（JSON，可空 = 不能撤回）。
+ * actionId = "defer" 是「先不」：until 之前这件事不出现在清单里。
+ */
+export type DecisionReceiptRow = { id: string; workspaceId: string; userId: string; itemId: string; kind: string; actionId: string; title: string; done: string; revert: string | null; revertDelay: number; revertedAt: number | null; result: string | null; until: number | null; link: string | null; createdAt: number };
 export type HomeTodayRow = { workspaceId: string; userId: string; items: string; prefs: string; partial: number; /** 没取到的数据（JSON，shared/today.ts TodayGap[]；迁移 1758000072500-HomeTodayGaps） */ gaps?: string | null; /** 昨天的数（JSON，shared/today.ts TodayPulse[]；迁移 1758000078300-HomeTodayPulse） */ pulse?: string | null; computedAt: number | null; fullAt: number | null; seenAt: number; createdAt: number };
 /**
  * 对话式上手（迁移 1758000077300-Onboarding，server/onboarding/service.ts）：一人一个工作空间一行。sessionId 为空 = 第一次进来时已经用过 Kumi，不出现上手。
@@ -546,6 +552,7 @@ export let EmailVerifications: EntitySchema<EmailVerificationRow>;
 export let UserMemories: EntitySchema<UserMemoryRow>;
 export let SessionDigests: EntitySchema<SessionDigestRow>;
 export let HomeToday: EntitySchema<HomeTodayRow>;
+export let DecisionReceipts: EntitySchema<DecisionReceiptRow>;
 export let Onboarding: EntitySchema<OnboardingRow>;
 export let IntegrationUsage: EntitySchema<IntegrationUsageRow>;
 export let QualityDaily: EntitySchema<QualityDailyRow>;
@@ -2139,6 +2146,31 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     indices: [{ name: "idx_home_today_seen", columns: ["workspaceId", "seenAt"] }],
   });
 
+  DecisionReceipts = new EntitySchema<DecisionReceiptRow>({
+    name: "decision_receipts",
+    columns: {
+      id: key({ primary: true, length: 64 }),
+      workspaceId: key({ length: 64 }),
+      userId: key({ length: 64 }),
+      itemId: key(),
+      kind: key({ length: 64 }),
+      actionId: key({ length: 128 }),
+      title: text({ nullable: false }),
+      done: text({ nullable: false }),
+      revert: text({ nullable: true }),
+      revertDelay: int({ nullable: false, default: 0 }),
+      revertedAt: ms({ nullable: true }),
+      result: text({ nullable: true }),
+      until: ms({ nullable: true }),
+      link: text({ nullable: true }),
+      createdAt: ms({ nullable: false }),
+    },
+    indices: [
+      { name: "idx_decision_receipts_user", columns: ["workspaceId", "userId", "createdAt"] },
+      { name: "idx_decision_receipts_item", columns: ["workspaceId", "userId", "itemId"] },
+    ],
+  });
+
   Onboarding = new EntitySchema<OnboardingRow>({
     name: "onboarding",
     columns: {
@@ -2369,7 +2401,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
 
   return [Users, AuthSessions, Workspaces, Memberships, Sessions, Runs,
     Messages, Events, Actions, ApiKeys, OAuthStates, Audit, Idempotency,
-    InterruptedEffects, Spans, RunCommands, SessionMeta, SessionCommits, SessionOwners, AppInstalls, StoreListings, AppTokens, SessionReferences, SessionUiContext, McpUiResources, PublishLocks, Invites, EmailVerifications, SystemMeta, UserMemories, SessionDigests, HomeToday, Onboarding, IntegrationUsage, QualityDaily, McpHealth, SkillEnvValues, SkillEnvConsents,
+    InterruptedEffects, Spans, RunCommands, SessionMeta, SessionCommits, SessionOwners, AppInstalls, StoreListings, AppTokens, SessionReferences, SessionUiContext, McpUiResources, PublishLocks, Invites, EmailVerifications, SystemMeta, UserMemories, SessionDigests, HomeToday, DecisionReceipts, Onboarding, IntegrationUsage, QualityDaily, McpHealth, SkillEnvValues, SkillEnvConsents,
     Assets, AssetGrants, AssetPaths, AssetLinks, Notifications, AssetVersions, BlobHolders, AssetAgents, AssetSkills, AssetTools, AssetMcps, AssetProviders, AssetMemories,
     AssetPages, AssetFiles, AssetApps, AssetMessages, AssetTables, TableRows, AssetTemplates, AppBuilds, AssetEvalsets, AssetUiConfigs, EvalRuns, EvalResults, EvalPolicies, AssetIntegrations, IntegrationCredentials, AssetReviews, ReviewReviewers, ReviewResponses, SessionReads,
     AssetOntologies, OntoVersions, OntoObjects, OntoLinks, OntoExtensions, OntoObjectVersions, OntoViolations,

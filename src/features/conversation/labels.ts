@@ -139,7 +139,7 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   // 缺什么自己提（流 g）：Kumi 补得上的种类写「记下了要补的」，不说改进本体
   report_ontology_gap: (a) =>
     ["connection", "action", "dashboard", "report", "skill"].includes(str(a.kind))
-      ? { kind: "ontology", kindLabel: t("建议补上"), name: str(a.term) ? t("记下了要补的「{term}」", { term: str(a.term) }) : t("记下了要补的东西") }
+      ? { kind: "ontology", kindLabel: t("nav::等你处理"), name: str(a.term) ? t("记下了「{term}」", { term: str(a.term) }) : t("记下了要补的东西") }
       : { kind: "ontology", kindLabel: t("本体"), name: a.kind === "correction" ? t("记下了这次纠正") : str(a.term) ? t("记下了「{term}」，之后用来改进本体", { term: str(a.term) }) : t("记下本体要改进的地方") },
   // 上传文件导入（server/ontology/import-tools.ts）
   list_import_files: () => ({ kind: "ontology", kindLabel: t("本体"), name: t("查看可导入的文件") }),

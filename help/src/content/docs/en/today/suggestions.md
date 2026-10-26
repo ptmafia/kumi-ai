@@ -64,10 +64,10 @@ One line under the answer where it came up (in a conversation, only under the la
 
 | Situation | The owner sees | Everyone else sees |
 | --- | --- | --- |
-| Suggested | the "…" weekly report: added to Waiting for you · **Set it up now** (opens what you'd get, what you do, and the cost; nothing starts until you click **Set it up**; you can also choose **Not now**) | Google Ads data: Asked Nathan (request #2 this week). You'll see an update here |
-| Being set up | Kumi is setting up … · **See progress** (or **Open automation**) · **Stop** | Kumi is setting up … (Nathan approved) |
+| Suggested | the "…" weekly report: added to Waiting for you · **Set it up now** (opens what you'd get, what you do, and the cost; nothing starts until you click **Set it up**; you can also choose **Not now** or **Don't suggest again**) | Google Ads data: Asked Nathan (request #2 this week). You'll see an update here |
+| Being set up | Setting up: … · **See progress** · **Withdraw**; a scheduled report says "… is set up. Running the first one now · Open automation" | Setting up: … (Nathan approved); a connection waiting on authorization says "…: waiting for Nathan to finish authorizing on the platform" |
 | Ready | … is ready · 10/27, plus the next step for that kind: connections **Answer again with …**, dashboards **Open dashboard**, scheduled reports **Open automation** | Same, signed Nathan |
-| Couldn't set up | … · Couldn't set this up: reason · **See why** · **Try again** | Nothing |
+| Couldn't set up | … · Couldn't set this up: reason · **Try again** · **See why** | …: this attempt didn't finish. Nathan can try again |
 | The owner said not now | Nothing | …: Nathan isn't setting this up for now |
 
 **Answer again with …** asks that turn's original question once more. After you use it, the button no longer appears. Once a platform is connected, the answer no longer says it isn't connected.

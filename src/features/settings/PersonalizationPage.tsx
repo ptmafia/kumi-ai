@@ -151,7 +151,7 @@ export function MutedSuggestions() {
       <h2 id="muted-suggestions" className="m-0 text-ui font-semibold text-ink">
         {t("不再提的建议")}
       </h2>
-      <p className="m-0 text-caption text-ink-3">{t("在「等你处理」里选了「不再提」的建议补上。恢复后从头算：再有人碰到、过了门槛才会重新提。")}</p>
+      <p className="m-0 text-caption text-ink-3">{t("你在「等你处理」里点了「不再提」的建议都在这里。恢复后从头算：再有人碰到、过了门槛才会重新提。")}</p>
       <ul aria-label={t("不再提的建议")} className="m-0 list-none rounded-lg border border-border-soft bg-surface px-4">
         {items.map((x) => (
           <li key={x.id} data-muted-suggestion className="flex min-w-0 items-center gap-3 border-b border-divider py-2.5 last:border-b-0">

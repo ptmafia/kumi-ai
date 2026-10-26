@@ -211,7 +211,7 @@ export async function suggestionLinesFor(ctx: Context, sessionId: string, now = 
   for (const r of rows) {
     const o = open.get(r.id);
     const state: SuggestionLineView["state"] | null =
-      r.status === "building" ? "building" : r.status === "done" ? "done" : r.status === "failed" ? (isOwner ? "failed" : o ? "proposed" : null) : o ? "proposed" : (r.status === "dismissed" || r.status === "muted") && !isOwner && r.decidedBy ? "declined" : null;
+      r.status === "building" ? "building" : r.status === "done" ? "done" : r.status === "failed" ? "failed" : o ? "proposed" : (r.status === "dismissed" || r.status === "muted") && !isOwner && r.decidedBy ? "declined" : null;
     if (!state) continue;
     if (state === "proposed" && isOwner && r.kind === "connection") continue;
     const d = detailOf(r);
@@ -233,7 +233,8 @@ export async function suggestionLinesFor(ctx: Context, sessionId: string, now = 
       ...(mine && r.fillSessionId && (state === "building" || state === "failed") ? { fillSessionId: r.fillSessionId } : {}),
       ...(mine && state === "building" && r.receiptId ? { receiptId: r.receiptId } : {}),
       ...(state === "done" && res.automationId ? { target: { name: "automation" as const, id: res.automationId } } : state === "done" && res.appId ? { target: { name: "app" as const, id: res.appId } } : state === "building" && mine && res.automationId ? { target: { name: "automation" as const, id: res.automationId } } : {}),
-      ...(state === "failed" && res.reason ? { reason: res.reason } : {}),
+      ...(state === "failed" && res.reason && isOwner ? { reason: res.reason } : {}),
+      ...(state === "failed" && isOwner && res.automationId ? { target: { name: "automation" as const, id: res.automationId } } : {}),
       canFill: !!offer?.canFill,
       ...(offer?.canFill ? { offer: { after: offer.after, todo: offer.todo, cost: offer.cost } } : {}),
     };

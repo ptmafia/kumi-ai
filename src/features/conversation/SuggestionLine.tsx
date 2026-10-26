@@ -2,7 +2,7 @@
  * 缺什么自己提（流 g，设计 docs/superpowers/specs/2026-10-26-g-design.md §5）：碰到 Kumi 补得上的缺口时，那一轮回答下面的一行进展。
  *   - 已提：别人看到「Google Ads 数据：已提给 Nathan（这周第 2 次有人问到）· 补上后这里会写一句」（连接类紧跟在「X 的数据还没接入」下面时不再重复主语）；
  *     所有者看到「…：已放进「等你处理」」+「现在补上」——点了先展开与「等你处理」同一份三行（补上之后 / 你要做的 / 花多少），再点「补上」才开工；
- *   - 正在补：「Kumi 正在补上 Google Ads 数据」（拍板的人有「看过程」/「看自动化」与「停下」）；
+ *   - 正在补：「Kumi 正在补上 Google Ads 数据」（拍板的人有「看过程」/「看自动化」与「撤回」；连接类在等人授权时写「等 Nathan 在平台上完成授权」；报告建好后写「已建好，正在跑第一份」）；
  *   - 补上了：「Google Ads 数据已补上 · Nathan 10/27」+ 按种类的下一步（连接：带上它再答一次；看板：打开看板；报告：看自动化）；
  *   - 没建成（只给所有者）：原因 +「看原因」+「再试」；所有者先不补（只给别人）：「这次先不补」。
  * 数据来自会话详情 runs[].suggestions（server/suggestions/service.ts suggestionLinesFor）；不弹窗、不发通知。
@@ -26,19 +26,21 @@ const LINK = "relative hit-area rounded-xs px-1 text-ui text-ink-2 underline und
 
 const tx = (x: DecisionText) => t(x.m, x.p);
 /** 中文里主语前后的空格：拉丁字母前留一个，「」前后不留（「Kumi 正在补上 Google Ads 数据」「Kumi 正在补上「周报」」） */
-const tight = (x: string) => x.replace(/ (?=「)/g, "").replace(/(?<=」) (?=[\u4e00-\u9fff])/g, "");
+const tight = (x: string) => x.replace(/ (?=「)/g, "").replace(/(?<=」) (?=[\u4e00-\u9fff·])/g, "");
 
 /** 一行的说明文字（纯函数，可测）。merged：连接类紧跟在「X 的数据还没接入」下面，不再重复主语 */
 export function suggestionNote(s: SuggestionLineView, o: { merged?: boolean } = {}): string {
   const subject = tx(s.subject);
   const owners = s.owners.join(t("、"));
   if (s.state === "done") return t("{subject}已补上", { subject });
+  if (s.state === "building" && s.kind === "report" && s.target) return tight(t("{subject}已建好，正在跑第一份", { subject }));
+  if (s.state === "building" && s.kind === "connection" && s.by !== undefined && !s.receiptId) return tight(t("{subject}：等 {by} 在平台上完成授权", { subject, by: s.by || owners }));
   if (s.state === "building") return s.by ? tight(t("Kumi 正在补上 {subject}（{by} 同意的）", { subject, by: s.by })) : tight(t("Kumi 正在补上 {subject}", { subject }));
-  if (s.state === "failed") return s.reason ? t("{subject} · {reason}", { subject, reason: tx(s.reason) }) : t("{subject}没建成", { subject });
+  if (s.state === "failed") return s.reason ? tight(t("{subject} · {reason}", { subject, reason: tx(s.reason) })) : tight(t("{subject}：这次没补成，{owners} 可以再试", { subject, owners }));
   if (s.state === "declined") return t("{subject}：{by} 这次先不补", { subject, by: s.by || owners });
   if (s.canFill) return t("{subject}：已放进「等你处理」", { subject });
   const head = o.merged ? "" : t("{subject}：", { subject });
-  if (s.week >= 2) return head + t("已提给 {owners}（这周第 {n} 次有人问到）· 补上后这里会写一句", { owners, n: s.week });
+  if (s.week >= 2) return head + t("已提给 {owners}（这周第 {n} 次有人问到） · 补上后这里会写一句", { owners, n: s.week });
   if (s.wishedBy) return head + t("{name} 说过想要，已提给 {owners} · 补上后这里会写一句", { name: s.wishedBy, owners });
   return head + t("已提给 {owners} · 补上后这里会写一句", { owners });
 }
@@ -93,6 +95,13 @@ export function SuggestionLine({ items, question, onAsk, offered }: { items: rea
       toast.success(tx(r.done));
       conversationReload();
     });
+  const mute = (s: SuggestionLineView) =>
+    act(s, async () => {
+      const r = await post<DecisionReceipt>("/decisions/decide", { itemId: s.itemId, actionId: "mute" });
+      setOpen(null);
+      toast.success(tx(r.done));
+      conversationReload();
+    });
   const stop = (s: SuggestionLineView) =>
     act(s, async () => {
       const r = await post<DecisionReceipt>(`/decisions/receipts/${encodeURIComponent(s.receiptId!)}/revert`, {});
@@ -142,10 +151,15 @@ export function SuggestionLine({ items, question, onAsk, offered }: { items: rea
                   {s.state === "failed" ? t("看原因") : t("suggest::看过程")}
                 </button>
               )}
+              {s.state === "failed" && s.target && (
+                <button type="button" data-suggestion-target onClick={() => go({ name: "automation", id: s.target!.id })} className={LINK}>
+                  {t("看原因")}
+                </button>
+              )}
               {s.receiptId && s.state === "building" && (
                 <button type="button" data-suggestion-stop aria-busy={busy === s.id || undefined} disabled={!!busy} onClick={() => void stop(s)} className={BTN}>
                   {busy === s.id && <Loader2 aria-hidden className="size-3.5 shrink-0 motion-safe:animate-spin" />}
-                  <span>{t("停下")}</span>
+                  <span>{t("撤回")}</span>
                 </button>
               )}
             </div>
@@ -161,6 +175,9 @@ export function SuggestionLine({ items, question, onAsk, offered }: { items: rea
                   </button>
                   <button type="button" data-suggestion-not-now disabled={!!busy} onClick={() => void notNow(s)} className={BTN}>
                     <span>{t("先不")}</span>
+                  </button>
+                  <button type="button" data-suggestion-mute disabled={!!busy} onClick={() => void mute(s)} className={LINK}>
+                    {t("不再提")}
                   </button>
                   <button type="button" data-suggestion-collapse onClick={() => setOpen(null)} className={LINK}>
                     {t("收起")}

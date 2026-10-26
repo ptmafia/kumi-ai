@@ -350,7 +350,7 @@ async function checkOne(s: SuggestionRow, now: number): Promise<void> {
     // 第一次运行：以自动化自己的记录为准（运行完成后它还会判定成没成）
     const ar = (await repo(AutomationRuns).find({ where: { automationId: r.automationId }, order: { createdAt: "DESC" }, take: 1 }))[0];
     if (ar?.status === "done") done = r;
-    else if (ar?.status === "failed" || ar?.status === "skipped") failed = dt(msg("没建成：第一次运行没成功，在自动化里看原因"));
+    else if (ar?.status === "failed" || ar?.status === "skipped") failed = dt(msg("没建成：第一次运行没成功"));
     else if (!ar && s.status === "building" && now - Number(s.decidedAt ?? now) > HOUR) failed = dt(msg("没建成：第一次运行没发起（可能是积分或每日次数不够）"));
   } else if (s.kind === "connection" && d.platform) {
     const id = await platformUsable(actor, d.platform).catch(() => null);
@@ -370,7 +370,7 @@ async function checkOne(s: SuggestionRow, now: number): Promise<void> {
   if (!done && !failed && s.status === "building") {
     const sess = s.fillSessionId ? await repo(Sessions).findOne({ where: { id: s.fillSessionId, workspaceId: s.workspaceId }, select: { id: true, activeRun: true } }) : null;
     const last = s.fillSessionId ? (await repo(Runs).find({ where: { workspaceId: s.workspaceId, sessionId: s.fillSessionId }, order: { createdAt: "DESC" }, take: 5, select: { id: true, status: true, parentRunId: true } })).find((x) => !x.parentRunId) : undefined;
-    if (last?.status === "failed" && s.kind !== "connection") failed = dt(msg("没建成：搭建会话里那一轮出错了，在会话里看原因"));
+    if (last?.status === "failed" && s.kind !== "connection") failed = dt(msg("没建成：搭建会话里那一轮出错了"));
     else if (!sess?.activeRun && !r.automationId && now - Number(s.decidedAt ?? now) > FILL_STALE_MS) failed = dt(msg("没建成：补到一半停了 3 天，在搭建会话里接着说一句，或者再试一次"));
   }
   const { noteDecisionResult } = await import("../decisions/service.ts");

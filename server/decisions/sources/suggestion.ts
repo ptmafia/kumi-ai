@@ -22,7 +22,7 @@ import { fillable, offerOf } from "../../suggestions/copy.ts";
 async function othersOf(ids: string[], me: string): Promise<string> {
   const uniq = [...new Set(ids.filter((id) => id !== me))].slice(0, 3);
   const users = uniq.length ? await repo(Users).find({ where: { id: In(uniq) }, select: { id: true, name: true, email: true } }) : [];
-  return uniq.map((id) => users.find((u) => u.id === id)?.name || users.find((u) => u.id === id)?.email?.split("@")[0] || "—").join(", ");
+  return uniq.map((id) => users.find((u) => u.id === id)?.name || users.find((u) => u.id === id)?.email?.split("@")[0] || "—").join("、");
 }
 
 /** 为什么（第二行）：上次没建成 / 学一下的出处 / 谁说过想要 / 这周几次、谁问到 */

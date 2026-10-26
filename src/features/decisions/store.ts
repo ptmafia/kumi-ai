@@ -183,6 +183,8 @@ async function runDecide(item: DecisionItem, action: DecisionAction, input?: str
     if (ws !== workspaceId) return null;
     set({ done: { ...state.done, [item.id]: r }, doneItems: { ...state.doneItems, [item.id]: item }, busy: omit(state.busy, item.id), announce: tx(r.done) });
     void refreshDecisions();
+    // 拍板后要你在某个连接里接着做（「补上」一个有内置模板的平台）：当场打开那个连接
+    if (r.link?.name === "connections" && r.link.integrationId) go(routeOf(r.link));
     return r;
   } catch (e) {
     const err = e as Error & { status?: number };

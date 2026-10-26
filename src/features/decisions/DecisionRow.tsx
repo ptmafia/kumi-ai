@@ -62,6 +62,11 @@ export function DoneLine({ r, itemId, busy }: { r: DecisionReceipt; itemId: stri
         {!reverted && r.result && <span className={cn("ml-1.5", failed ? "text-err-fg" : "text-ink-3")}>· {tx(r.result.text)}</span>}
         <span className="ml-1.5 text-caption whitespace-nowrap text-ink-3">· {whenText(r.revertedAt ?? r.at, Date.now())}</span>
       </span>
+      {r.link && !reverted && (
+        <Button size="sm" variant="link" data-decision-open className="h-auto p-0 max-md:h-10" onClick={() => go(routeOf(r.link!))}>
+          {r.link.name === "chat" ? t("decisions::在会话里看") : t("decisions::打开看看")}
+        </Button>
+      )}
       {r.revertLabel && !reverted && (
         <Button size="sm" variant="secondary" data-decision-revert className="focus:shadow-focus max-md:h-10" disabled={busy} onClick={() => void revertReceipt(itemId, r)}>
           {busy ? <Spinner className="size-3.5" /> : null}

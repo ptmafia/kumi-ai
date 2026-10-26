@@ -96,8 +96,10 @@ async function decide(rec: RunRecord, content: unknown, tools: ReadonlySet<strin
   // 点的是上一轮回答下面的「连接 X」（发来的就是那一轮 connect_offer 里服务端写好的那句，逐字一样）：确定是要接 X，不等意图判断
   // （真实复测 r14：新空间没有意图判断可用，点了按钮只是又发一句话，模型再现写一遍集成）
   const offered = await offeredPlatform(rec, text);
+  // 「等你处理」里点了「补上」开的会话（缺什么自己提，流 g）：确定是要接这个平台，不等意图判断
+  const filling = offered ? null : await (await import("../suggestions/fill.ts")).fillPlatformOf(rec.ctx.workspaceId, rec.sessionId).catch(() => null);
   const { submitIntent } = await import("./decide/submit.ts");
-  const want = offered ? { platform: offered, asked: "connect" as const } : connectFirstPlatform(await submitIntent(tc), text);
+  const want = offered ? { platform: offered, asked: "connect" as const } : filling && named.includes(filling) ? { platform: filling, asked: "connect" as const } : connectFirstPlatform(await submitIntent(tc), text);
   if (!want || !missing.has(want.platform)) return null;
   const platform = want.platform;
   const kind = platform === "ptengine" ? "mcp" : "integration";
@@ -286,6 +288,9 @@ export async function offerMissing(rec: RunRecord, platforms: PlatformName[], te
   rec.connectOffer = info;
   const { emit } = await import("../runtime.ts");
   emit(rec.ctx, rec.runId, CONNECT_OFFER_EVENT, info);
+  // 缺什么自己提（流 g）：有内置模板的平台记一笔「建议补上」（同一轮模型再用 report_ontology_gap 记同一个平台只算一次）
+  const { recordFromRun } = await import("../suggestions/record.ts");
+  for (const p of add) if (p.standard) await recordFromRun({ ...tc, ctx: rec.ctx, sessionId: rec.sessionId, runId: rec.runId }, { kind: "connection", term: p.label, platform: p.standard });
 }
 
 /** 中日文平台名两边不留空格（「帮我接入 抖音 的数据」→「帮我接入抖音的数据」；TikTok 这类拉丁字母名照留） */

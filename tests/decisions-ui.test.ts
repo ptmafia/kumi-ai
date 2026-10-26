@@ -119,3 +119,9 @@ test("对话里的卡：按步骤的工具名（today_brief）与结果的 detai
   assert.equal(turnHasDecisions(steps("today_brief")), false);
   assert.equal(turnHasDecisions(steps("show_card", "decisions")), false);
 });
+
+test("拍板后要在某个连接里接着做（补上有内置模板的平台）：当场打开那个连接；回执行有「在会话里看 / 打开看看」", () => {
+  const src = readFileSync(new URL("../src/features/decisions/store.ts", import.meta.url), "utf8");
+  assert.match(src, /r\.link\?\.name === "connections" && r\.link\.integrationId\) go\(routeOf\(r\.link\)\)/);
+  assert.match(readFileSync(new URL("../src/features/decisions/DecisionRow.tsx", import.meta.url), "utf8"), /data-decision-open/);
+});

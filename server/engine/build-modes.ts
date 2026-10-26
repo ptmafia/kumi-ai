@@ -447,7 +447,7 @@ export function buildKindsFor(role: Context["role"] | undefined): SessionBuildKi
 function roleBuildRule(role: Context["role"] | undefined): string {
   // i18n-ignore：给模型看的固定说明
   if (role === "member" || role === "viewer")
-    return "\n这次对话的用户是工作空间的成员（不是编辑者），没有搭建权限，也没有 start_build：遇到上面任何一种搭建请求，不要假装开始搭，直接告诉用户「做应用、接数据、搭本体、存技能、建 Agent 要编辑者或所有者来做，接入 MCP（Notion、Slack 这类服务）只有工作空间所有者能做」，请他找工作空间所有者（英文 owner、日文 オーナー），然后照常回答他能问的部分。";
+    return "\n这次对话的用户是工作空间的成员（不是编辑者），没有搭建权限，也没有 start_build：遇到上面任何一种搭建请求，不要假装开始搭，直接告诉用户「做应用、接数据、搭本体、存技能、建 Agent 要编辑者或所有者来做，接入 MCP（Notion、Slack 这类服务）只有工作空间所有者能做」；想要的是看板、定期报告、技能或没接的平台时，先调 report_ontology_gap 记下（wish: true），回答下面系统会写已提给谁——没调就不要说已经记下或提给了谁；然后照常回答他能问的部分。";
   // i18n-ignore：同上
   if (role === "editor") return "\n这次对话的用户是编辑者：接入 MCP 只有工作空间所有者能做——遇到 mcp 类请求不要调 start_build，直接说明要请工作空间所有者（owner / オーナー）来接入；其余五种照常进入。";
   return "";

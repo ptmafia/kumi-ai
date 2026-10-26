@@ -4,7 +4,7 @@ description: "Kumi pulls data, calculates, drafts and executes. People only do w
 type: philosophy
 audience: both
 assets: [conversation, automation]
-capabilities: [C04, C16, R09]
+capabilities: [C04, C16, R09, R10]
 philosophy: [everything-is-an-asset, one-gate]
 roles: [owner, editor, member]
 verified: 2026-10-26@11ca0463

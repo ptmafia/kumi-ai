@@ -757,11 +757,24 @@ Kumi 的本体搭建模式（见「搭建模式」），内置技能 `ontology-b
 
 P1 设计 §12.1。代码：`shared/ontology/gaps.ts`（类型、门槛常量、`gapKey`、句子、`parseGapProposal`），`server/ontology/gaps.ts`（记、处理、别名），`gap-jobs.ts`（登记每日步骤与自动规则的事件来源）；界面不加入口，界面与模型看到的文字都不出现「缺口」。
 
-- **记什么**（`recordGap(tc, e)`，失败只记日志）：`resolve_entity` 的 `none` / `partial`；`compute_metric` / `describe_ontology` 报「没有这个指标」（`metric_missing`）；Agent 调 `report_ontology_gap`（`{ kind: "correction" | "missing_concept", term, expected? }`）。成功的提问：`compute_metric` 成功时 `noteMetricComputed` 记下指标，运行结束钩子 `recordAsked` 写 `asked` 行（只存问题哈希）给补基准题用。
+- **记什么**（`recordGap(tc, e)`，失败只记日志）：`resolve_entity` 的 `none` / `partial`；`compute_metric` / `describe_ontology` 报「没有这个指标」（`metric_missing`）；Agent 调 `report_ontology_gap`（`{ kind: "correction" | "missing_concept", term, expected? }`；另外五种 Kumi 能自己补上的种类不进这里，见下节「建议补上」）。成功的提问：`compute_metric` 成功时 `noteMetricComputed` 记下指标，运行结束钩子 `recordAsked` 写 `asked` 行（只存问题哈希）给补基准题用。
 - **隐私边界**：每条只存叫法（≤ 80 字）、次数、去重的提问人（最多 20 个）、首次 / 最近出现；`expected` ≤ 200 字。**不记**：评估、试用、搭建里的运行、基准问题评估；每次运行最多 10 条。`dismissed` 且 30 天内的再被问到只累计次数。
 - **处理**（`processGaps(ctx, ontologyId, now)`；每日任务的 `gaps` 步骤，公共本体「检查变化」末尾也跑）：① 对一遍上次的结果（发布了算 `applied`、撤回了算 `dismissed`，挂 30 天没人处理 → `dismissed`）；② 取 `open`、最近 30 天、次数 ≥ 3（`correction` ≥ 2）的，最多 10 条，同义词 / 别名要 ≥ `GAP_AUTO_USERS_MIN`（2）个人用过才自动写；③ 评判模型（评估设置里的，`judgeCompleter`）对每条只选一种假设并写一句理由（只给本体的精简目录，`GAP_PROPOSAL_SCHEMA`）；④ 确定性校验（目标存在、叫法不和别的名字 / 标题 / 同义词撞、`resolveEntity` 试解析不精确命中别的对象），不合格的降级为待处理；⑤ 分流：同义词 → 变更交给 `autoApply`（只新增 → 自动发布、可撤销）；别名 → 写 `onto_aliases`（`source: gap`，不出版本；撤销 = 删别名，30 天内不再自动加）；说明 → 进草稿待评审；缺指标 → 「待处理」，「让助手处理」预填「补指标「X」……」。审计 `ontology.gap.process` / `ontology.gap.dismiss` / `ontology.alias.add` / `ontology.alias.remove`。计量来源 `gap`。
 - **结果放哪**：草稿 `build.gaps = { report: { at, items: DriftItem[] }, evidence }`，条目复用检查变化的 `DriftItem`（`usage_gap`、`usage_alias`、`benchmark_added`）；`pendingDriftItems` 把它们并进「待处理」。评审卡条目多一行依据「最近 30 天有 4 次问到「复购」没找到 · 3 个人」；对象抽屉有别名时多一行「同义词」。
 - **自动规则的事件来源**：`setGapSource(newProposedGaps)`。**保留期**（`retention.ts` 的 `pruneGaps`）：90 天没再出现的删掉；`asked` 行 30 天。
+
+### 建议补上（缺什么自己提）
+
+设计 `docs/superpowers/specs/2026-10-26-g-design.md`；契约 `docs/superpowers/specs/2026-10-26-decision-contract.md`。代码：`shared/suggestions.ts`（种类、门槛、分数、标题、对话里那一行的数据），`server/suggestions/`（`service.ts` 记与门槛、`record.ts` 从运行里记、`fill.ts` 补上 / 核对 / 撤回、`cost.ts` 积分估计与应用名额），来源 `server/decisions/sources/suggestion.ts`，界面 `src/features/conversation/SuggestionLine.tsx` 与个性化里的「不再提的建议」。表 `suggestions`（一件事一行，工作空间 + 种类 + 键唯一）与 `suggestion_hits`（碰到一次一行，建议 + 运行唯一）。
+
+- **哪几种、从哪来**：`connection`（缺有内置模板的平台的数据：回答下面「X 的数据还没接入」那一刻 `offerMissing` 记，模型也可以用 `report_ontology_gap` 记）、`action`（本体动作因为集成缺标准写动作被拦下那一刻 `noteWriteGaps` 记）、`dashboard` / `report` / `skill`（模型声明，`wish` = 明说想要）；「学一下」确认记下之后，条目里点名了还没接的标准平台时调 `proposeSuggestion`（`server/suggestions/learn-hook.ts`，算明说想要、写明出自哪份材料）。种类由模型声明或来自服务端确定的检测，不按关键词猜；平台名按专名表认（`standardPlatformOf`）。跳过与本体改进建议同一条（`recordingSkipped`：评估、调试、搭建模式、基准问题评估）再加自动化会话。只存叫法、人、会话、运行、时间。
+- **门槛**：最近 7 天第 2 次、或最近 30 天 2 个人、或有人明说想要；同时最多 3 条（次数 × 人数排）；先不 30 天（期间只累计），过了冷却再碰到从头算（`since`）；不再提永久，个性化里恢复；补上了的不再记。
+- **「等你处理」**：只给所有者；字段写法、按钮、名额不够时换成「改成每周一发给你」见设计 §4。积分按同类搭建会话最近 90 天的平均估（`runs.credits` 按会话加总），没有记录用固定估计。
+- **补上**（`startFill`）：先原子地占住（`open` / `failed` → `building`，两处同时点只有一个开工），再建会话发第一句；开不了工退回原来的状态。连接 = 新 Kumi 会话发「（来自「等你处理」的建议补上）帮我接入 X 的数据」，先接后答认 `fillPlatformOf` 确定地走（复用草稿 / 按内置只读模板建，停在「去连接」），先记下这个平台各集成原来的状态供撤回；动作 = 接入模式（目标是那个集成），记下原有动作名，按标准写动作补、预演不真改；看板 = `startAppBuild`（发布前核对每个数）；技能 = 技能搭建会话；定时报告 = `createAutomation`（每周一 9:00 发给拍板的人）并 `runAutomationNow` 先跑一次，再试时复用同一条。
+- **免确认**（`fillToolAllowedForRun`，审批钩子里 `decidedBy: "auto"`）：只认那一张（动作 `save_integration`、看板 `publish_app`、技能 `create_skill`）、只认拍板的人自己在搭建会话里的顶层运行、参数要对得上（同一个集成且只多了标准写动作 / 新看板不带 `appId` / 新技能不 `replace_existing`）、只放行一次（`result.autoApprovedAt` 条件更新占住）；别的写操作照常问，自动规则会话（strict）、强制确认、中断重试不放行。
+- **核对**（`reconcileSuggestions`）：运行结束钩子（只核对那个搭建会话 / 那条自动化的）、列清单、读会话时（只核对这个会话碰到的）跑。连接：平台在空间里可用（`platformSources`）——包括没经过「补上」、所有者在对话里直接连上的；动作：集成里有标准写动作且授权范围够；看板：搭建会话的目标应用在；技能：会话里有 `skill_created`；报告：自动化第一次运行判成 `done`。补上 → `noteDecisionResult(done)`；搭建运行出错、报告第一次没成功（自动化先停下）、一小时没发起、停在半路 3 天（`FILL_STALE_MS`）→ `failed`（回到清单，第二行写「上次没建成」，能再试）。回执结果先于回执写入落空的，列清单时补写。
+- **撤回**（决策回执的 `revert`，带回执号，之后又点过补上的旧回执不动新的）：正在补 = 停下（先核对一次；取消运行、退出搭建，已经发布的看板下线、已建的报告删掉、已补的写动作拿掉），回到清单；已补上 = 拿掉（连接回到补之前的状态、动作只拿掉新加的标准写动作、看板下线、报告删掉、技能删掉）。先不 / 不再提的撤回 = 只在还是先不 / 不再提时回到清单。补上了的东西后来没了（连接断了、看板删了），再碰到时从头算（`stillFilled`）。
+- **对话里那一行**（`suggestionLinesFor` → 会话详情 `runs[].suggestions`，主语是名词 `suggestionSubject`）：挂在同一会话里最近碰到它的那一轮；所有者「…：已放进「等你处理」· 现在补上」（点了先展开与「等你处理」同一份三行 `offerOf`：补上之后 / 你要做的 / 花多少，再点「补上」；条件不够时不给；连接类不写，回答下面已有「连接 X」）、别人「已提给 Nathan（这周第 N 次有人问到）· 补上后这里会写一句」（紧跟在「X 的数据还没接入」下面时不重复主语）；正在补（拍板的人有看过程 / 看自动化与停下）/ 已补上 · 按种类的下一步（带上 X 再答一次 / 打开看板 / 看自动化）/ 没建成 · 看原因 · 再试 / 所有者先不补时别人看到「这次先不补」；补上的平台回答下面不再写「还没接入」。不发通知。
 
 ### 本体变更清单与评审
 
@@ -955,6 +968,7 @@ P1 设计 §12.1。代码：`shared/ontology/gaps.ts`（类型、门槛常量、
 | user_memories / session_digests | 个人记忆「关于你」与对话摘要、整理进度 |
 | onboarding | 对话式上手：每人每个工作空间一行（会话、状态、界面语言、埋点时间） |
 | home_today | 首页「今天」：每人每个工作空间一行（候选、降频、缺口、检测时间） |
+| suggestions / suggestion_hits | 建议补上：一件 Kumi 补得上的事一行（种类、键、叫法、状态、先不到哪天、补上用的会话与回执、建出来的东西）；碰到一次一行（人、会话、运行、时间，不存原话） |
 | skill_env_values / skill_env_consents | 技能环境变量的值（加密）与调用者对变量组的同意 |
 | mcp_health / quality_daily | MCP 连接最近一次使用时的健康；回答质量按天计数 |
 | oauth_states / oauth_clients / oauth_requests / oauth_codes / oauth_grants / oauth_tokens / mcp_confirmations | 集成与 MCP 的 OAuth state；Kumi 作为 MCP 服务端的授权服务与确认 |

@@ -110,7 +110,7 @@ export const USE_GROUPS = [
     "主动：今天、自动规则与自动化",
     "Proactive: Today, rules and automations",
     "プロアクティブ：今日・自動ルール・オートメーション",
-    ["today/today", "today/rules", "today/rule-responses", "today/automations", "today/manage-automations", "today/notifications"],
+    ["today/today", "today/rules", "today/rule-responses", "today/suggestions", "today/automations", "today/manage-automations", "today/notifications"],
   ],
   [
     "应用",

@@ -64,6 +64,8 @@ import type { FastAnswerInfo, FastNextStep } from "../../../shared/fast-answer";
 import { NextSteps } from "./NextSteps";
 import { ConnectOfferBar, OfferIntegrationCards } from "./ConnectOfferBar";
 import { OnboardingNote } from "@/features/onboarding/OnboardingNote";
+import { reaskedLater, SuggestionLine, visibleConnectOffers } from "./SuggestionLine";
+import type { SuggestionLineView } from "../../../shared/suggestions";
 import { CorrectionBar, correctionOffer, type CorrectionOffer } from "./CorrectionBar";
 import { splitUserContent } from "../../../shared/references";
 import { WriteGapBar, writeGapsOf } from "./WriteGapBar";
@@ -94,7 +96,7 @@ export type ConversationArtifacts = {
 
 /** 一轮所属运行的结果（GET /sessions/:id 的 runs[]） */
 /** durationMs 不算等你的时间；waitedMs 是等你确认 / 回答的时间（「另等你 N」） */
-export type TurnRunInfo = { status: string; durationMs: number | null; reasoningMs: number; waitedMs?: number; guard?: RunGuard; /** 用 Kumi 模型扣的毫积分（计费 B8：「约 X 积分」） */ credits?: number; /** 用到的本体、资产、记忆（回答上方「用到：」，SourcesLine） */ sources?: SourceRef[]; /** 单指标问数的快速通道：首张卡片的时间、回答下面的下一步（shared/fast-answer.ts） */ fast?: FastAnswerInfo; /** 问到没接的平台：回答下面的「连接 X」「上传表格」（shared/connect-first.ts） */ connectOffer?: { offers: ConnectOffer[] } };
+export type TurnRunInfo = { status: string; durationMs: number | null; reasoningMs: number; waitedMs?: number; guard?: RunGuard; /** 用 Kumi 模型扣的毫积分（计费 B8：「约 X 积分」） */ credits?: number; /** 用到的本体、资产、记忆（回答上方「用到：」，SourcesLine） */ sources?: SourceRef[]; /** 单指标问数的快速通道：首张卡片的时间、回答下面的下一步（shared/fast-answer.ts） */ fast?: FastAnswerInfo; /** 问到没接的平台：回答下面的「连接 X」「上传表格」（shared/connect-first.ts） */ connectOffer?: { offers: ConnectOffer[] }; /** 这一轮碰到的「建议补上」的进展（缺什么自己提，shared/suggestions.ts） */ suggestions?: SuggestionLineView[] };
 
 /** waitingFor：这一步只有发起人能确认、而我不是他时，他的名字（卡片上写「等待 <名字> 确认」，不给按钮） */
 export type ApprovalView = { source: string | null; label: string; timeoutSeconds: number; summary?: ApprovalSummary | null; waitingFor?: string | null };
@@ -343,6 +345,10 @@ type TurnViewProps = {
   nextSteps?: readonly FastNextStep[];
   /** 问到没接的平台时给的「连接 X」「上传表格」（同一份数组：来自会话详情或运行事件） */
   connectOffers?: readonly ConnectOffer[];
+  /** 这一轮碰到的「建议补上」的进展（同一份数组：来自会话详情） */
+  suggestions?: readonly SuggestionLineView[];
+  /** 这一轮的原问题后面已经又问过一次（点过「重新回答」）：不再给「重新回答」 */
+  reasked?: boolean;
   /** 这一轮走的是单指标问数的快速通道：工作卡片做完后只留一个小勾（WorkCard compact） */
   fast?: boolean;
   reviews?: ReadonlyMap<string, SessionReview>;
@@ -360,6 +366,8 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
   const canRegen = v.isLast && !!t.user && branchOps && v.canRegenerate && t.items.some((i) => i.type === "text" || i.type === "steps");
   const needs = connectionNeeds(t);
   const writeGaps = useMemo(() => writeGapsOf(t), [t]);
+  // 已经补上的平台（缺什么自己提）：回答下面不再写「X 的数据还没接入」
+  const connectOffers = useMemo(() => visibleConnectOffers(v.connectOffers, v.suggestions), [v.connectOffers, v.suggestions]);
   const skillEnvGaps = useMemo(() => skillEnvGapsOf(t), [t]);
   const cards = integrationCards(t);
   // 工作卡片（workLayout.ts）：最终回答之前的过程话与工具步骤合成一张卡片；正文按 layout.body 的顺序渲染
@@ -707,7 +715,9 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
       {/* 顺手的下一步（快速通道）：最后一轮、运行结束、能发消息时，挂在回答下面；点一下就是一句普通消息 */}
       {v.isLast && !t.running && !v.running && v.canAsk && !v.ended && !!nextSteps.length && <NextSteps steps={nextSteps} onAsk={cb.ask} />}
       {/* 问到没接的平台（乔布斯评审 P1-3）：回答下面两个按钮——「连接 X」替你说「帮我接入 X 的数据」，「上传表格」打开输入框的选文件 */}
-      {v.isLast && !t.running && !v.running && v.canAsk && !v.ended && !!v.connectOffers?.length && <ConnectOfferBar offers={v.connectOffers} onAsk={cb.ask} />}
+      {v.isLast && !t.running && !v.running && v.canAsk && !v.ended && !!connectOffers.length && <ConnectOfferBar offers={connectOffers} onAsk={cb.ask} />}
+      {/* 缺什么自己提（流 g）：这一轮碰到的「建议补上」——已提给谁 / 正在补 / 已补上 · 重新回答（每一轮都挂，运行结束后） */}
+      {!t.running && !!v.suggestions?.length && <SuggestionLine items={v.suggestions} question={t.user?.text} offered={v.isLast && !v.running && v.canAsk && !v.ended ? connectOffers.map((o) => o.key) : undefined} {...(v.canAsk && !v.ended && !v.running && !v.reasked ? { onAsk: cb.ask } : {})} />}
       {/* 点过「连接 X」、服务端建好 / 复用的集成（这一轮里没有它的集成卡片时）：同一张集成卡片——去连接、接好后替用户接着答（最后一轮、能发消息时） */}
       {!!v.connectOffers?.length && (
         <OfferIntegrationCards
@@ -784,7 +794,7 @@ export function Transcript(p: TranscriptProps) {
   return (
     <CardEnvContext.Provider value={cardEnv}>
     <div className={cn("flex flex-col", LAYOUT[p.variant])} data-transcript={p.variant}>
-      {turns.map((t) => {
+      {turns.map((t, ti) => {
         const superseded = syncSuperseded.has(t.id);
         const by = p.bylineOf?.(t);
         const numbers = pools.get(t.id);
@@ -812,6 +822,8 @@ export function Transcript(p: TranscriptProps) {
           sources={info?.sources}
           nextSteps={info?.fast?.nextSteps}
           connectOffers={info?.connectOffer?.offers}
+          suggestions={info?.suggestions}
+          reasked={!!info?.suggestions?.length && reaskedLater(turns, ti)}
           fast={!!info?.fast}
           agent={agent}
           bylineName={by?.name}

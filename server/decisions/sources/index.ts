@@ -11,3 +11,4 @@ import "./paused.ts";
 import "./uncertified-metric.ts";
 import "./ontology-change.ts";
 import "./learned.ts";
+import "./suggestion.ts";

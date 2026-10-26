@@ -10,6 +10,7 @@ import { ApiError, type Context } from "../store";
 import { translate } from "../../shared/i18n/index.ts";
 import { maskPersonalText } from "../../shared/pii-text.ts";
 import { stripAttachmentsBlock } from "../../shared/attachments.ts";
+import { paragraphsOf } from "../../shared/learn.ts";
 
 export type LearnSource =
   | { kind: "conversation" }
@@ -18,7 +19,8 @@ export type LearnSource =
   | { kind: "integration"; integration: string; action: string; input?: Record<string, unknown> };
 
 export type SourceText = {
-  /** 原话在其中任何一段里都算（对话里是每条用户消息分开，不跨消息拼） */
+  kind: LearnSource["kind"];
+  /** 原话要整句落在其中一段里（对话里是每条用户消息，别的来源是每一段；不跨段拼） */
   texts: string[];
   /** 存进资产库的全文 */
   full: string;
@@ -41,7 +43,7 @@ export async function sourceTexts(tc: Tc, s: LearnSource): Promise<SourceText> {
     const texts = (await sessionUserTexts(tc).catch(() => (tc.userText ? [tc.userText] : []))).map((t) => stripAttachmentsBlock(t).text).filter((t) => t.trim());
     if (!texts.length) throw new CallRefused("这个对话里没有用户粘贴的内容：原文在附件里用 attachment，在资产库里用 asset。");
     // 存档按先后：最长的几条（粘贴的正文）放在前面没意义，原样按出现顺序
-    return { texts, full: texts.join("\n\n").slice(0, FULL_MAX_CHARS) };
+    return { kind: "conversation", texts, full: texts.join("\n\n").slice(0, FULL_MAX_CHARS) };
   }
   if (s.kind === "attachment") {
     const { readUpload, isTextLike } = await import("../engine/uploads.ts");
@@ -56,7 +58,7 @@ export async function sourceTexts(tc: Tc, s: LearnSource): Promise<SourceText> {
     if (!text?.trim())
       throw new CallRefused(`「${up.meta.name}」读不出文字（PDF、图片、扫描件这类现在读不了）：请用户把正文复制粘贴过来，或者存成 Word（.docx）/ 文本文件再传。不要调用 save_learnings。`);
     const full = maskPersonalText(text).slice(0, FULL_MAX_CHARS);
-    return { texts: [full], full, name: up.meta.name.replace(/\.[^.]+$/, "") };
+    return { kind: "attachment", texts: paragraphsOf(full), full, name: up.meta.name.replace(/\.[^.]+$/, "") };
   }
   if (s.kind === "asset") {
     const { workspaceAsset } = await import("../engine/workspace-assets.ts");
@@ -70,7 +72,7 @@ export async function sourceTexts(tc: Tc, s: LearnSource): Promise<SourceText> {
     const c = await referenceContent(tc.ctx, a);
     if (c.type !== "text" || !c.text.trim()) throw new CallRefused(`「${a.name}」读不出文字：请用户把要学的内容粘贴过来。不要调用 save_learnings。`);
     const full = maskPersonalText(c.text).slice(0, FULL_MAX_CHARS);
-    return { texts: [full], full, assetId: a.id, name: a.name };
+    return { kind: "asset", texts: paragraphsOf(full), full, assetId: a.id, name: a.name };
   }
   if (s.kind === "integration") {
     const { integrationOf, documentText } = await import("../ontology/context/tools.ts");
@@ -89,7 +91,7 @@ export async function sourceTexts(tc: Tc, s: LearnSource): Promise<SourceText> {
     const text = documentText(res.data);
     if (!text.trim()) throw new CallRefused(`「${integ.name}」这一页没读到文字：确认动作返回的是页面内容。`);
     const full = maskPersonalText(text).slice(0, FULL_MAX_CHARS);
-    return { texts: [full], full, name: full.split("\n")[0].slice(0, 80) };
+    return { kind: "integration", texts: paragraphsOf(full), full, name: full.split("\n")[0].slice(0, 80) };
   }
   throw new CallRefused("source.kind 只能是 conversation、attachment、asset、integration。公开网页现在读不了：请用户把正文粘贴过来。");
 }

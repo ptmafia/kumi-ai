@@ -12,7 +12,7 @@ import { runOf } from "../engine/run-context.ts";
 import { repo } from "../db/data-source.ts";
 import { Sessions } from "../db/entities.ts";
 import { ApiError } from "../store";
-import { translate, type Locale } from "../../shared/i18n/index.ts";
+import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
 import { isKumiConfig } from "../../shared/assistant.ts";
 import { LEARN_KINDS, LEARN_MAX_ITEMS, LEARN_TOOL, type LearnedDetails } from "../../shared/learn.ts";
 import { planLearning, type SaveArgs } from "./plan.ts";
@@ -61,6 +61,8 @@ export const LEARN_DESCRIPTION =
   "会出一张对比卡给用户确认，确认后逐条写进去（策略与原则、决策记录、主推、团队记忆、个人记忆），能逐条撤回；成员的团队条目交给所有者确认。" +
   "没有新东西、原文读不了（公开网页、PDF）时不要调用：直接说明，请用户粘贴正文或上传 Word / 文本。口径类确认后接着在这个对话里出本体变更卡（检查过、发布后才生效）。";
 
+/** 「+ → 学一下」加在消息前面的字（src/features/learn/model.ts learnPrefix） */
+const LEARN_PREFIXES = (["zh", "en", "ja"] as const).map((l) => translate(l, msg("learn::学一下：")).trim()).filter(Boolean);
 /** 一段「长」消息（粘贴的讨论、纪要）至少多少字 */
 const PASTED_MIN_CHARS = 200;
 /**
@@ -69,6 +71,9 @@ const PASTED_MIN_CHARS = 200;
  */
 export async function learnMaterialPresent(tc: Pick<ToolContext, "ctx" | "sessionId" | "userText" | "messageBlocks">): Promise<boolean> {
   if (tc.messageBlocks) return true;
+  // 选了「+ → 学一下」发出的话带着界面加的前缀（三种界面语言之一）：用户明确要学，材料可能是资产名、已接的 Notion 页
+  const said = (tc.userText ?? "").trim();
+  if (LEARN_PREFIXES.some((p) => said.startsWith(p))) return true;
   const rich = (t: string) => t.length >= PASTED_MIN_CHARS || t.trim().split(/\n+/).length >= 3 || /https?:\/\//i.test(t);
   if (rich(tc.userText ?? "")) return true;
   if (!tc.sessionId) return false;

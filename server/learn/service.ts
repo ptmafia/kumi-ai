@@ -15,6 +15,7 @@ import { CONTEXT_SOURCE_PROP } from "../../shared/ontology/context.ts";
 import { paragraphsOf, type LearnBatchItem, type LearnBatchView, type LearnKind, type LearnRoute, type LearnStatus, type LearnText } from "../../shared/learn.ts";
 import type { LearnPlan, PlannedItem } from "./plan.ts";
 import { userName } from "./plan.ts";
+import { verifyQuote } from "../../shared/declared/quote.ts";
 
 const asUser = (ctx: Context): Context => ({ ...ctx, trusted: false });
 const newId = (p: string) => `${p}_${randomUUID().replaceAll("-", "")}`;
@@ -29,10 +30,10 @@ const errText = (e: unknown): LearnText => (e instanceof ApiError ? { m: e.messa
 
 /** 写进了哪（撤回按它） */
 export type LearnTarget =
-  | { type: "context"; typeName: string; inserted: string[]; replaced?: { oid: string; prev: Record<string, unknown> } }
+  | { type: "context"; typeName: string; inserted: string[]; replaced?: { oid: string; prev: Record<string, unknown>; version?: number } }
   | { type: "team_memory"; id: string }
   | { type: "personal_memory"; id: string }
-  | { type: "ontology"; term: string };
+  | { type: "ontology"; term: string; /** 学的时候这个叫法的指标定义（没有为 null）：定义变了、发布了才算生效 */ sig?: string | null };
 
 /** 存在 input 列里的：模型给的一条 + 算好的写法（所有者事后点头时照它写） */
 type Stored = { input: PlannedItem["input"]; rows?: Record<string, unknown>[]; typeName?: string; templateId?: string; replaceOid?: string; replaceRow?: Record<string, unknown>; locale: Locale; sourceLabel: string; personalContent?: string };
@@ -49,7 +50,10 @@ export function sourcePageHtml(name: string, full: string): string {
 async function storeSource(ctx: Context, plan: LearnPlan, sessionId: string | null, team: boolean, locale: Locale): Promise<string | null> {
   if (plan.source.assetId) return plan.source.assetId;
   const { createAsset } = await import("../assets/repo.ts");
-  const a = await createAsset(asUser(ctx), "page", plan.source.name.slice(0, 120), { content: sourcePageHtml(plan.source.name, plan.source.full), description: translate(locale, msg("learn::学一下的原文")), agentId: "", sessionId: sessionId ?? "" }, { visibility: team ? "view" : "private" });
+  const { maskPersonalText } = await import("../../shared/pii-text.ts");
+  // 对话来源：只存含原话的那几条消息（不把同一会话里别的话公开出去），一律打码
+  const full = plan.source.kind === "conversation" ? plan.source.texts.filter((t) => plan.items.some((x) => verifyQuote(x.quote, [t]))).join("\n\n") : plan.source.full;
+  const a = await createAsset(asUser(ctx), "page", plan.source.name.slice(0, 120), { content: sourcePageHtml(plan.source.name, maskPersonalText(full)), description: translate(locale, msg("learn::学一下的原文")), agentId: "", sessionId: sessionId ?? "" }, { visibility: team ? "view" : "private" });
   return a.id;
 }
 
@@ -69,21 +73,45 @@ async function writeContext(ctx: Context, s: Stored, tcLike: { ctx: Context; ses
   const irt = await loadInstanceRuntime(ctx.workspaceId);
   const rows = (s.rows ?? []).map((r) => ({ ...r, [CONTEXT_SOURCE_PROP]: s.sourceLabel }));
   // 带结束日期的新原则、旧的一直有效：两条都留（这段时间按新的，过了自然回到旧的）；否则改写旧的那条
-  const old = s.replaceRow;
-  const keepOld = !!old && !!s.input.end && !old.end_date;
-  if (old && s.replaceOid && !keepOld && rows.length === 1) {
-    const prev = Object.fromEntries(Object.keys(rows[0]).map((k) => [k, old[k] ?? null]));
-    await updateObject(asUser(ctx), irt, s.replaceOid, rows[0]);
-    return { type: "context", typeName, inserted: [], replaced: { oid: s.replaceOid, prev } };
+  const keepOld = !!s.replaceRow && !!s.input.end && !s.replaceRow.end_date;
+  if (s.replaceOid && !keepOld && rows.length === 1) {
+    // 现取那一条（出卡后可能有人改过、删了）：改之前的值按现在的记，撤回时按写入后的版本核对
+    const { getObject } = await import("../ontology/objects.ts");
+    const cur = await getObject(asUser(ctx), irt, s.replaceOid);
+    if (!cur) fail(404, "要替换的那条已经不在了");
+    const values = cur as Record<string, unknown>;
+    // 时间字段一起写（新的没写就清空），不然旧的结束日期会让新原则悄悄失效
+    const patch = { ...Object.fromEntries((TIME_FIELDS[s.templateId ?? ""] ?? []).map((k) => [k, null])), ...rows[0] };
+    const prev = Object.fromEntries(Object.keys(patch).map((k) => [k, values[k] ?? null]));
+    const w = await updateObject(asUser(ctx), irt, s.replaceOid, patch);
+    return { type: "context", typeName, inserted: [], replaced: { oid: s.replaceOid, prev, version: Number(w.object._version) } };
   }
   const inserted: string[] = [];
   for (const r of rows) inserted.push(String((await insertObject(asUser(ctx), irt, typeName, r)).object._oid));
   return { type: "context", typeName, inserted };
 }
 
+/** 各模板的时间字段（替换时一起写） */
+const TIME_FIELDS: Record<string, string[]> = { strategy: ["start_date", "end_date"], monthly_featured: ["start_date", "end_date"], decision_log: ["decision_date"] };
+
+/** 这个叫法现在的指标定义（标题或同义词对上的那一个；没有为 null） */
+async function metricSig(ctx: Context, term: string): Promise<string | null> {
+  try {
+    const { getOntology, ontologyData } = await import("../ontology/defs.ts");
+    const d = ontologyData(await getOntology({ ...ctx, system: true }, "core"));
+    const t = term.trim().toLowerCase();
+    const m = (d.published?.metrics ?? []).find((x) => "title" in x && [x.title, ...((x as { synonyms?: string[] }).synonyms ?? [])].some((y) => String(y ?? "").trim().toLowerCase() === t));
+    if (!m) return null;
+    const { version: _v, certified: _c, ...def } = m as unknown as Record<string, unknown>;
+    return JSON.stringify(def);
+  } catch {
+    return null;
+  }
+}
+
 /** 写团队的那份（所有者自己学、或在「等你处理」里点头） */
 async function writeTeam(ctx: Context, kind: LearnKind, s: Stored, title: string, after: string, tcLike: { ctx: Context; sessionId: string; runId: string }): Promise<{ status: LearnStatus; target: LearnTarget }> {
-  if (kind === "definition") return { status: "awaiting_check", target: { type: "ontology", term: s.input.term ?? title } };
+  if (kind === "definition") return { status: "awaiting_check", target: { type: "ontology", term: s.input.term ?? title, sig: await metricSig(ctx, s.input.term ?? title) } };
   if (kind === "note") {
     const { addResource } = await import("../store");
     const m = await addResource(asUser(ctx), "memory", title.slice(0, 80), { content: after, scope: "workspace", agentId: "", enabled: true, source: "learn" });
@@ -92,9 +120,14 @@ async function writeTeam(ctx: Context, kind: LearnKind, s: Stored, title: string
   return { status: "active", target: await writeContext(ctx, s, tcLike) };
 }
 
+/** 写一条个人记忆：单独一行（不和已有的合并、不挤掉旧的；满了先拦），撤回只删它自己 */
 async function writePersonal(ctx: Context, userId: string, content: string, sessionId: string | null): Promise<string> {
-  const { writeMemory } = await import("../memory/store.ts");
-  const w = await writeMemory({ workspaceId: ctx.workspaceId, userId }, { content, category: "preference", sourceSessionId: sessionId, origin: "user", confidence: 100 }, Date.now());
+  const { writeMemory, ownMemories } = await import("../memory/store.ts");
+  const { MEMORY_PER_USER_MAX, MEMORY_CONTENT_MAX } = await import("../../shared/personal-memory.ts");
+  const o = { workspaceId: ctx.workspaceId, userId };
+  if ((await ownMemories(o)).length >= MEMORY_PER_USER_MAX) fail(409, "个人记忆满了：先在「个性化」里删几条");
+  const w = await writeMemory(o, { content, category: "preference", sourceSessionId: sessionId, origin: "user", confidence: 100, noMerge: true }, Date.now());
+  if (!w.ok && w.reason === "too_long") fail(400, "这条太长了，记忆每条最多 {n} 字", { n: MEMORY_CONTENT_MAX }, { code: w.reason });
   if (!w.ok) fail(400, "这条不适合记成记忆（比如含密钥、个人信息或只用一次的数字）", undefined, { code: w.reason });
   return (w as { id: string }).id;
 }
@@ -107,7 +140,12 @@ async function undoTarget(ctx: Context, t: LearnTarget | null, owner: { userId: 
     const { deleteObject, updateObject } = await import("../ontology/objects.ts");
     const irt = await loadInstanceRuntime(ctx.workspaceId);
     for (const oid of t.inserted) await deleteObject(asUser(ctx), irt, oid, "user");
-    if (t.replaced) await updateObject(asUser(ctx), irt, t.replaced.oid, t.replaced.prev);
+    if (t.replaced)
+      await updateObject(asUser(ctx), irt, t.replaced.oid, t.replaced.prev, t.replaced.version ? { expectedVersion: t.replaced.version } : {}).catch((e) => {
+        if (e instanceof ApiError && e.status === 409) fail(409, "这条后来又被改过，不能自动撤回：在本体页手动改回");
+        if (e instanceof ApiError && e.status === 404) return null;
+        throw e;
+      });
   } else if (t.type === "team_memory") {
     const { purgeAsset } = await import("../assets/repo.ts");
     await purgeAsset(asUser(ctx), t.id).catch((e) => {
@@ -145,9 +183,14 @@ export async function applyLearning(tc: { ctx: Context; sessionId: string; runId
       else {
         status = "pending_owner";
         // 所有者点头前先作为他自己的记忆生效（口径类不先生效：定下来之前仍按现在的口径算；个人记忆关着时只交给所有者）
+        // 个人那份写不进去（太长、满了……）也照样交给所有者，只是不先对他生效
         if (it.kind !== "definition" && !it.personalOff) {
           stored.personalContent = translate(locale, msg("learn::团队还没定（已交给 {owner}）：{text}"), { owner: plan.ownerName, text: it.after });
-          personalId = await writePersonal(ctx, ctx.userId, stored.personalContent, tc.sessionId || null);
+          personalId = await writePersonal(ctx, ctx.userId, stored.personalContent, tc.sessionId || null).catch((e) => {
+            log.warn("learn.personal_copy_failed", { error: String(e instanceof Error ? e.message : e).slice(0, 200) });
+            return null;
+          });
+          if (!personalId) delete stored.personalContent;
         }
       }
     } catch (e) {
@@ -193,18 +236,11 @@ async function batchRows(ctx: Context, batchId: string): Promise<LearnItemRow[]>
   return rows;
 }
 
-/** 口径类：公共本体已发布的指标里有这个叫法（标题或同义词），且是学了之后才发布的 → 已生效 */
-async function definitionLive(ctx: Context, term: string, since: number): Promise<boolean> {
-  try {
-    const { getOntology, ontologyData } = await import("../ontology/defs.ts");
-    const o = await getOntology({ ...ctx, system: true }, "core");
-    const d = ontologyData(o);
-    const t = term.trim().toLowerCase();
-    const hit = (d.published?.metrics ?? []).some((m) => "title" in m && [m.title, ...((m as { synonyms?: string[] }).synonyms ?? [])].some((x) => String(x ?? "").trim().toLowerCase() === t));
-    return hit && Number((o as unknown as { updatedAt?: number }).updatedAt ?? 0) >= since;
-  } catch {
-    return false;
-  }
+/** 口径类：这个叫法的指标定义和学的时候不一样了（新加了、或改了），而且已经发布 → 已生效 */
+async function definitionLive(ctx: Context, t: LearnTarget | null): Promise<boolean> {
+  if (t?.type !== "ontology") return false;
+  const now = await metricSig(ctx, t.term);
+  return now !== null && now !== (t.sig ?? null);
 }
 
 const OPEN: Record<LearnKind, LearnBatchItem["open"]> = { strategy: "context", decision: "context", featured: "context", note: "team_memory", definition: "ontology", preference: "personal_memory" };
@@ -224,12 +260,11 @@ export async function batchView(ctx: Context, batchId: string): Promise<LearnBat
   const items: LearnBatchItem[] = [];
   for (const r of rows) {
     let status = r.status as LearnStatus;
-    if (status === "awaiting_check" && (await definitionLive(ctx, parse<LearnTarget | null>(r.target, null)?.type === "ontology" ? (parse<{ term: string }>(r.target, { term: r.title }).term) : r.title, Number(r.createdAt)))) {
-      status = "active";
-      await repo(LearnItems).update({ id: r.id }, { status });
-    }
+    // 只读：不在这里改库（每次打开现算）
+    if (status === "awaiting_check" && (await definitionLive(ctx, parse<LearnTarget | null>(r.target, null)))) status = "active";
     const decidedByOther = r.route === "owner" && !!r.decidedBy;
-    const canRevert = mine && (status === "pending_owner" || status === "declined" || status === "awaiting_check" || (status === "active" && !decidedByOther && r.kind !== "definition"));
+    const canRevert = mine && !decidedByOther && (status === "pending_owner" || status === "awaiting_check" || (status === "active" && r.kind !== "definition"));
+    const declinedMine = mine && status === "declined";
     items.push({
       id: r.id,
       index: Number(r.idx),
@@ -239,7 +274,7 @@ export async function batchView(ctx: Context, batchId: string): Promise<LearnBat
       status,
       ...(r.error ? { error: parse<LearnText>(r.error, { m: "" }) } : {}),
       ...(r.decidedBy ? { decidedBy: await nameOf(r.decidedBy) } : {}),
-      canRevert,
+      canRevert: canRevert || declinedMine,
       ...(r.personalId ? { personal: true } : {}),
       open: OPEN[r.kind as LearnKind],
     });
@@ -260,8 +295,8 @@ async function revertRow(ctx: Context, r: LearnItemRow): Promise<void> {
   if (r.userId !== ctx.userId) fail(403, "只有学的人能撤回");
   if (r.status === "reverted") fail(409, "已经撤回过了");
   if (r.status === "failed") fail(409, "这一条没记进去，不用撤回");
-  if (r.route === "owner" && r.decidedBy && r.status === "active") fail(403, "团队的那份是所有者定的：要撤回请找他在「等你处理」里撤回");
-  if (r.kind === "definition" && r.status === "active") fail(409, "这个口径已经发布生效：要回到原来的口径，在本体页回滚到上一版");
+  if (r.route === "owner" && r.decidedBy && r.status !== "declined") fail(403, "团队的那份是所有者定的：要撤回请找他在「等你处理」里撤回");
+  if (r.kind === "definition" && (r.status === "active" || (r.status === "awaiting_check" && (await definitionLive(ctx, parse<LearnTarget | null>(r.target, null)))))) fail(409, "这个口径已经发布生效：要回到原来的口径，在本体页回滚到上一版");
   // 先占住（防两次撤回同时进来）
   const claimed = await repo(LearnItems).update({ id: r.id, status: r.status }, { status: "reverted" });
   if (!claimed.affected) fail(409, "已经撤回过了");
@@ -295,28 +330,47 @@ export async function pendingTeamBatches(ctx: Context): Promise<{ batchId: strin
 }
 
 /** 所有者点头（ids：只记这几条；不给 = 全部还在等的）：团队那份写进去、成员自己那份收回；返回撤回要的数据 */
-export async function acceptTeam(ctx: Context, batchId: string, ids?: string[], o: { now?: number } = {}): Promise<{ accepted: string[]; definitions: { id: string; term: string; after: string; quote: string; who: string; source: string }[] }> {
+export async function acceptTeam(ctx: Context, batchId: string, ids?: string[], o: { now?: number } = {}): Promise<{ accepted: string[]; failed: LearnText[]; definitions: { id: string; term: string; after: string; quote: string; who: string; source: string }[] }> {
   const now = o.now ?? Date.now();
   const rows = (await batchRows(ctx, batchId)).filter((r) => r.status === "pending_owner" && (!ids || ids.includes(r.id)));
   const accepted: string[] = [];
+  const failed: LearnText[] = [];
   const definitions: { id: string; term: string; after: string; quote: string; who: string; source: string }[] = [];
   for (const r of rows) {
+    // 先占住（成员同时撤回、两处同时记下时只有一处能写）：没占到就跳过
+    const claimed = await repo(LearnItems).update({ id: r.id, status: "pending_owner" }, { status: "accepting" });
+    if (!claimed.affected) continue;
     const s = parse<Stored>(r.input, null as never);
-    const { status, target } = await writeTeam(ctx, r.kind as LearnKind, s, r.title, r.after, { ctx, sessionId: r.sessionId ?? "", runId: "" });
-    if (r.personalId) await undoTarget(ctx, { type: "personal_memory", id: r.personalId }, { userId: r.userId }).catch(() => {});
-    await repo(LearnItems).update({ id: r.id }, { status, target: JSON.stringify(target), personalId: null, decidedBy: ctx.userId, decidedAt: now });
-    accepted.push(r.id);
-    if (r.kind === "definition") definitions.push({ id: r.id, term: s.input.term ?? r.title, after: r.after, quote: r.quote, who: (await userName(r.userId)) || "—", source: r.sourceName });
+    try {
+      const { status, target } = await writeTeam(ctx, r.kind as LearnKind, s, r.title, r.after, { ctx, sessionId: r.sessionId ?? "", runId: "" });
+      if (r.personalId) await undoTarget(ctx, { type: "personal_memory", id: r.personalId }, { userId: r.userId }).catch(() => {});
+      await repo(LearnItems).update({ id: r.id }, { status, target: JSON.stringify(target), personalId: null, error: null, decidedBy: ctx.userId, decidedAt: now });
+      accepted.push(r.id);
+      if (r.kind === "definition") definitions.push({ id: r.id, term: s.input.term ?? r.title, after: r.after, quote: r.quote, who: (await userName(r.userId)) || "—", source: r.sourceName });
+    } catch (e) {
+      // 这一条没记下：留在清单里（写明原因），别的照常
+      const err = errText(e);
+      failed.push(err);
+      await repo(LearnItems).update({ id: r.id }, { status: "pending_owner", error: JSON.stringify(err) });
+      log.warn("learn.accept_failed", { error: String(e instanceof Error ? e.message : e).slice(0, 300) });
+    }
   }
-  return { accepted, definitions };
+  return { accepted, failed, definitions };
 }
 
-/** 所有者撤回点头：团队那份拿掉、成员自己那份恢复、这件事回到清单 */
+/** 所有者撤回点头：团队那份拿掉、成员自己那份恢复、这件事回到清单（成员已经撤回的不动） */
 export async function undoAccept(ctx: Context, ids: string[]): Promise<void> {
   const rows = await repo(LearnItems).find({ where: { workspaceId: ctx.workspaceId, id: In(ids) } });
   for (const r of rows) {
-    if (r.route !== "owner" || !r.decidedBy) continue;
-    await undoTarget(ctx, parse<LearnTarget | null>(r.target, null), { userId: r.userId });
+    if (r.route !== "owner" || !r.decidedBy || (r.status !== "active" && r.status !== "awaiting_check")) continue;
+    const claimed = await repo(LearnItems).update({ id: r.id, status: r.status }, { status: "accepting" });
+    if (!claimed.affected) continue;
+    try {
+      await undoTarget(ctx, parse<LearnTarget | null>(r.target, null), { userId: r.userId });
+    } catch (e) {
+      await repo(LearnItems).update({ id: r.id }, { status: r.status });
+      throw e;
+    }
     const s = parse<Stored>(r.input, null as never);
     let personalId: string | null = null;
     if (s?.personalContent) personalId = await writePersonal({ ...ctx, userId: r.userId }, r.userId, s.personalContent, r.sessionId).catch(() => null);
@@ -324,11 +378,21 @@ export async function undoAccept(ctx: Context, ids: string[]): Promise<void> {
   }
 }
 
-/** 所有者不用：成员自己那份留着（他可以自己撤回） */
+/** 所有者不用：成员自己那份留着（他可以自己撤回），改写成「只对你」——不再写「团队还没定」 */
 export async function dismissTeam(ctx: Context, batchId: string, o: { now?: number } = {}): Promise<number> {
   const rows = (await batchRows(ctx, batchId)).filter((r) => r.status === "pending_owner");
-  if (rows.length) await repo(LearnItems).update({ id: In(rows.map((r) => r.id)) }, { status: "declined", decidedBy: ctx.userId, decidedAt: o.now ?? Date.now() });
-  return rows.length;
+  const { updateMemory } = await import("../memory/store.ts");
+  let n = 0;
+  for (const r of rows) {
+    const claimed = await repo(LearnItems).update({ id: r.id, status: "pending_owner" }, { status: "declined", decidedBy: ctx.userId, decidedAt: o.now ?? Date.now() });
+    if (!claimed.affected) continue;
+    n++;
+    if (r.personalId) {
+      const s = parse<Stored>(r.input, null as never);
+      await updateMemory({ workspaceId: ctx.workspaceId, userId: r.userId }, r.personalId, { content: translate(s?.locale ?? "zh", msg("learn::只对你：{text}"), { text: r.after }) }, Date.now()).catch((e) => log.warn("learn.dismiss_rewrite_failed", { error: String(e instanceof Error ? e.message : e).slice(0, 200) }));
+    }
+  }
+  return n;
 }
 
 /** 回答用到了学来的背景信息：条目 id → 学到的那一条（来源行「学到的」，server/ontology/context/tools.ts find_context） */

@@ -11,6 +11,9 @@ import { repo } from "../db/data-source.ts";
 import { Users } from "../db/entities.ts";
 import { msg } from "../../shared/i18n/index.ts";
 import { verifyQuote } from "../../shared/declared/quote.ts";
+import { fold } from "../../shared/text/fold.ts";
+import { graphemeLength } from "../../shared/text/segment.ts";
+import { MEMORY_CONTENT_MAX, memoryRejectReason } from "../../shared/personal-memory.ts";
 import type { ObjectTypeDef } from "../../shared/ontology/types.ts";
 import { LEARN_CONTEXT_TEMPLATE, LEARN_MAX_ITEMS, isContextKind, isLearnKind, paragraphOf, type LearnCardData, type LearnCardItem, type LearnItemInput, type LearnRoute, type LearnText } from "../../shared/learn.ts";
 import { sourceTexts, type LearnSource, type SourceText } from "./source-text.ts";
@@ -31,6 +34,8 @@ export type LearnPlan = { card: LearnCardData; items: PlannedItem[]; source: Sou
 
 const asUser = (ctx: Context): Context => ({ ...ctx, trusted: false });
 const YMD = /^\d{4}-\d{2}-\d{2}$/;
+/** 原话最少几个字（字素） */
+export const QUOTE_MIN = 6;
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
 const isTeamWriter = (ctx: Context) => ctx.role === "owner" || ctx.role === "editor";
 
@@ -71,7 +76,8 @@ export async function planLearning(tc: ToolContext, a: SaveArgs): Promise<LearnP
   if (bad.length) throw new CallRefused(`没出确认卡：${bad.join("；")}。`);
 
   const src = await sourceTexts(tc, a.source);
-  const quoteBad = items.map((it, i) => (verifyQuote(it.quote, src.texts) ? null : i + 1)).filter((x): x is number => x !== null);
+  // 原话至少 QUOTE_MIN 个字（两三个字的「预算」「Meta」给不了出处），整句落在原文的一段里
+  const quoteBad = items.map((it, i) => (graphemeLength(fold(String(it.quote ?? ""))) >= QUOTE_MIN && verifyQuote(it.quote, src.texts) ? null : i + 1)).filter((x): x is number => x !== null);
   if (quoteBad.length)
     throw new CallRefused(`没出确认卡：第 ${quoteBad.join("、")} 条的 quote 在原文里找不到。quote 要从原文里照抄一句（原文的语言、原样的字），不要改写、翻译或拼接两处。`);
 
@@ -157,7 +163,10 @@ export async function planLearning(tc: ToolContext, a: SaveArgs): Promise<LearnP
       continue;
     }
     if (it.kind === "preference") {
-      out.push({ ...base, route: "personal", ...(memOff ? { disabled: memOff } : {}) });
+      // 记忆写不进去的（太长、含密钥或个人信息）出卡前就写明原因
+      const why = memOff ? null : memoryRejectReason(base.after, { agentWritten: false });
+      const bad: LearnText | null = memOff ?? (why === "too_long" ? { m: msg("learn::太长了，记忆每条最多 {n} 字"), p: { n: MEMORY_CONTENT_MAX } } : why ? { m: msg("learn::这条不适合记成记忆（含密钥、个人信息之类）") } : null);
+      out.push({ ...base, route: "personal", ...(bad ? { disabled: bad } : {}) });
       continue;
     }
     // 团队记忆、口径：编辑者以上直接写（口径在对话里经本体变更卡），成员交给所有者

@@ -54,7 +54,7 @@ test("成员确认：团队条目先对他生效（口径不先生效），交�
   assert.equal(decisionText("zh", it.title), "u_learn_dm想让团队记住「双 11 复盘会纪要」里的 3 条");
   assert.equal(decisionText("zh", it.blocker), "学一下 · 记给对方自己的已经生效");
   assert.equal(decisionText("zh", it.recommendation!.text), "推荐记下 3 条（口径 1 条检查过才生效）");
-  assert.equal(decisionText("zh", it.recommendation!.reason), "第 1 条会替换现有的「Meta 花费占比不超过 60%」；每条都有「双 11 复盘会纪要」里的原话出处");
+  assert.equal(decisionText("zh", it.recommendation!.reason), "要记的：双 11 期间 Meta 不超过 70%：11/1–11/11 Meta 花费占比不超过 70%；文案不写「最低价」：广告和落地页文案不写「最低价」「全网最低」；大促 ROAS：大促期间自有口径销售额（含定金）÷ 花费。第 1 条会替换现有的「Meta 花费占比不超过 60%」");
   for (const l of ["en", "ja"] as const) {
     for (const x of [it.title, it.blocker, it.recommendation!.text, it.recommendation!.reason, ...it.actions.map((a) => a.label)]) assert.notEqual(decisionText(l, x), decisionText("zh", x), `${l}: ${x.m}`);
   }
@@ -78,7 +78,7 @@ test("所有者记下：团队那份写进去、成员那份收回、口径交�
   assert.ok(m.some((x) => x.includes("周日开始")), "只关于他的不动");
   assert.ok(!(await D.listDecisions(env.owner)).items.some((x) => x.id === id), "不再列出");
   const v = await S.batchView(member, id.slice(8));
-  assert.deepEqual(v.items.map((x) => [x.status, x.decidedBy ?? null, x.canRevert]), [["active", "owner", false], ["active", "owner", false], ["awaiting_check", "owner", true], ["active", null, true]]);
+  assert.deepEqual(v.items.map((x) => [x.status, x.decidedBy ?? null, x.canRevert]), [["active", "owner", false], ["active", "owner", false], ["awaiting_check", "owner", false], ["active", null, true]]);
   await D.revertDecision(env.owner, rec.id);
   assert.equal(await strategies(), 1);
   assert.ok(!(await teamNote()));
@@ -90,7 +90,7 @@ test("所有者不用：成员那份留着、结果卡写没采用；成员自�
   const id = (await D.listDecisions(env.owner)).items.find((x) => x.kind === "learned")!.id;
   const rec = await D.decide(env.owner, id, "dismiss");
   assert.equal(decisionText("zh", rec.done), "不记了，对方自己的那份还在");
-  assert.ok((await mine()).some((x) => x.startsWith("团队还没定")));
+  assert.ok((await mine()).some((x) => x.startsWith("只对你：11/1–11/11")), "成员那份留着，改写成只对他生效");
   const v = await S.batchView(member, id.slice(8));
   assert.deepEqual(v.items.slice(0, 3).map((x) => x.status), ["declined", "declined", "declined"]);
   const r2 = await learn();

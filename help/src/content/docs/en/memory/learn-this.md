@@ -24,7 +24,7 @@ After the review meeting, the team settled a few things: Meta goes up to 70% for
 
 Drop the notes into the composer or paste them, and say it. Kumi understands the meaning, so "remember this" or "follow this from now on" work too, in any language.
 
-Not sure you can phrase it that way? Click **+** at the bottom left of the composer → **Learn this**. A blue **Learn this** tag appears above the composer, prompting you to paste a discussion, upload a document, or say which one. The difference from **Upload attachments**: an upload is used only in this conversation; Learn this makes Kumi follow it from now on.
+Not sure you can phrase it that way? Click **+** at the bottom left of the composer → **Learn this**. A blue **Learn this** tag appears above the composer, with the hint "Paste text, upload a doc, or name one". The difference from **Upload attachments**: an upload is used only in this conversation; Learn this makes Kumi follow it from now on.
 
 ## Steps
 
@@ -53,15 +53,15 @@ On a phone the card stacks vertically: only the conflicting item and items that 
 | New definition | Ontology definition, via an ontology change card | After the check and publishing, numbers use the new definition |
 | Personal | Your personal memory | Affects only your own answers |
 
-The first time a type of background info is written, Kumi creates it from the built-in template, and the card says "first time — this type is created too". Definitions are never changed directly: after you confirm, Kumi continues in the conversation with an ontology change card, checks it against benchmark questions, and it takes effect only after you publish. Until then the result card shows **Waiting for check and publish**.
+The first time a type of background info is written, Kumi creates it from the built-in template, and the card says "first time — this type is created too". Definitions are never changed directly: after you confirm, Kumi continues in the conversation with an ontology change card, checks it against benchmark questions, and it takes effect only after you publish. Until then the result card shows **Waiting for check and publish**; if no change card appears in the conversation, click **Ask Kumi to prepare the change card** on that row.
 
 ## Team items learned by a member
 
 Members can't change the team's strategy, featured products, team memory or definitions directly. When a member uses Learn this, each item says who decides:
 
-- **Team · sent to Nathan** (Nathan is the owner): in effect for the member right away as their own memory — when they ask, Kumi uses the new version and says it isn't decided yet — and sent to the owner to confirm. If the member's personal memory is off, it only goes to the owner.
+- **Team · goes to Nathan** (Nathan is the owner): in effect for the member right away as their own memory — when they ask, Kumi uses the new version and says it isn't decided yet — and sent to the owner to confirm. If the member's personal memory is off, it only goes to the owner.
 - **Just for you · in effect now**: items only about the member.
-- Definitions say **Sent to Nathan · the current definition applies until decided** and take effect for no one until then.
+- Definitions say **Goes to Nathan · the current definition applies until decided** and take effect for no one until then.
 
 The owner opens **Waiting for you** in the sidebar and sees "Xiaolin wants the team to remember N things from …", with each item and anything it would replace listed in the recommendation. **Save N as recommended** writes the team version and removes the member's own copy; if there are definitions, Kumi opens a new conversation to prepare the ontology change card. **No thanks** keeps the member's copy, in effect only for them. The owner can undo a save later, and the item returns to the list.
 

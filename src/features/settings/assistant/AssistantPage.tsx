@@ -11,7 +11,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { useDiscardGuard } from "@/components/useDiscardGuard";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { go } from "@/app/useRoute";
 import type { EvalTab } from "@/app/routes";
 import { QualityTab } from "@/features/evals/EvalsPage";
@@ -77,7 +77,8 @@ export function AssistantPage({ data, refresh, quality }: { data: Bootstrap; ref
   return (
     <>
       {guard.dialog}
-      {/* 两个页签：设置（团队说明、模型、连接与技能、权限与执行）与质量（评估，附录 A-6）；Kumi 只在这里配置（附录 A-1） */}
+      {/* 两个页签：设置（团队说明、模型、连接与技能、权限与执行）与质量（评估，附录 A-6）；Kumi 只在这里配置（附录 A-1）。
+          正文也放在 Tabs 里：吸顶工具条（页签在里面）的 sticky 只在父元素里滑，父元素只包住页头时滚动起来就跟着走了 */}
       <Tabs value={quality ? "quality" : "settings"} onValueChange={(v) => go(v === "quality" ? { name: "settings", tab: "assistant", quality: { tab: "overview" } } : { name: "settings", tab: "assistant" })}>
         <SettingsHeader title={t("Kumi 助手")} description={t("工作空间里每个人默认都和 Kumi 对话。这里的设置对整个工作空间生效。")}>
           <TabsList aria-label={t("Kumi 助手")} className="-mx-4 px-4 md:-mx-8 md:px-8">
@@ -85,21 +86,21 @@ export function AssistantPage({ data, refresh, quality }: { data: Bootstrap; ref
             <TabsTrigger value="quality">{t("tab::质量")}</TabsTrigger>
           </TabsList>
         </SettingsHeader>
+        {quality ? (
+          <TabsContent value="quality" className="pt-4">
+            <QualityTab tab={quality.tab} agentId={quality.agentId} data={data} />
+          </TabsContent>
+        ) : (
+          settingsBody()
+        )}
       </Tabs>
-      {quality ? (
-        <div className="pt-4">
-          <QualityTab tab={quality.tab} agentId={quality.agentId} data={data} />
-        </div>
-      ) : (
-        settingsBody()
-      )}
     </>
   );
 
   // 普通函数（不是组件）：每次渲染不换组件类型，表单不会被重新挂载、丢焦点
   function settingsBody() {
     return (
-      <div className="pt-4">
+      <TabsContent value="settings" className="pt-4">
       {error && <LoadError what={t("Kumi 助手")} message={error} onRetry={() => void load()} />}
       {!view && !error && (
         <div className="mx-4 md:mx-8 flex items-center gap-2 text-ui text-ink-3">
@@ -120,7 +121,7 @@ export function AssistantPage({ data, refresh, quality }: { data: Bootstrap; ref
           refresh={refresh}
         />
       )}
-      </div>
+      </TabsContent>
     );
   }
 }

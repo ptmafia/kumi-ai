@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { assistantModelFromValue, assistantModelOptions, assistantModelValue, draftChanged, draftOf, groupSummary, limitError, permissionsValid, savePayload, toggleOff } from "../src/features/settings/assistant/model.ts";
-import { AssistantSettingsForm } from "../src/features/settings/assistant/AssistantPage.tsx";
+import { AssistantPage, AssistantSettingsForm } from "../src/features/settings/assistant/AssistantPage.tsx";
 import { TeamNoteCard, teamNoteOf } from "../src/features/settings/assistant/TeamNoteCard.tsx";
 import { DEFAULT_KUMI_PERMISSIONS, defaultAssistantSettings } from "../shared/assistant.ts";
 
@@ -170,4 +170,32 @@ test("会话页头 Kumi 小卡片的团队说明：成员只读；能改的人�
   const empty = renderToStaticMarkup(h(TeamNoteCard, { data: boot("member", { assistant: { agentId: "agent_kumi" } }) }));
   assert.match(empty, /还没有团队说明。所有者可以在「工作空间设置 → Kumi 助手」里写。/);
   assert.match(renderToStaticMarkup(h(TeamNoteCard, { data: boot("owner", { assistant: { agentId: "agent_kumi" } }) })), /写团队说明/);
+});
+
+/** 从 at 处的 <div 开始，按 div 的嵌套找到它的结束位置，返回这个元素的整段 HTML */
+function elementAt(html: string, at: number): string {
+  const re = /<(\/?)div\b[^>]*?(\/?)>/g;
+  re.lastIndex = at;
+  let depth = 0;
+  for (let m = re.exec(html); m; m = re.exec(html)) {
+    if (m[2]) continue;
+    depth += m[1] ? -1 : 1;
+    if (depth === 0) return html.slice(at, re.lastIndex);
+  }
+  return html.slice(at);
+}
+
+test("页签栏能吸顶：吸顶的工具条（页签在里面）和正文在同一个父元素（Tabs）里——只包住页头时工具条的 sticky 没有可滑的余地（设置、质量两个页签都是）", () => {
+  (globalThis as any).localStorage ??= { getItem: () => null, setItem: () => {} };
+  for (const quality of [undefined, { tab: "overview" as const }]) {
+    const html = renderToStaticMarkup(h(AssistantPage, { data: boot("owner"), refresh: async () => {}, quality }));
+    const at = html.search(/<div[^>]*data-slot="tabs"/);
+    assert.ok(at >= 0, "有 Tabs");
+    const tabs = elementAt(html, at);
+    assert.match(tabs, /<header data-slot="page-toolbar"[^>]*class="[^"]*\bsticky\b[\s\S]*role="tablist"/, "页签在吸顶工具条里");
+    const body = tabs.slice(tabs.indexOf("</header>"));
+    assert.match(body, /role="tabpanel"/, "工具条后面接着正文（同一个父元素里）");
+    assert.match(body, quality ? /data-quality/ : /加载中…/, quality ? "质量页签的正文在 Tabs 里" : "设置页签的正文在 Tabs 里");
+    assert.equal(html.slice(at + tabs.length).replace(/<\/div>/g, "").trim(), "", "Tabs 后面没有游离在外的正文");
+  }
 });

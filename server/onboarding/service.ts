@@ -439,7 +439,9 @@ export async function actOnboarding(ctx: Context, b: OnboardingAct): Promise<Onb
     if (s.track !== "owner" || s.current === "connect" || !s.skipped.includes("connect")) return { state: s };
     // 孵化过的：「叫上同事」重新打开，走到那里时重写一份诞生记录（上手已经走完、邀请点过「以后再说」时也一样）
     const hatch = s.hatch ? { ...s.hatch, birthAt: undefined, birthClosed: undefined } : undefined;
-    const again = (x: OnboardingStep) => x !== "connect" && x !== "answer" && !(hatch?.confirmedAt && x === "invite");
+    // 「今天」当初只讲清楚（接数据跳过了，没建规则）：一起撤回，接通、出第一个答案后接着提议建规则；已经建过规则的（上手里建的 ruleAt，或工作空间里已有规则，孵化环的「规则」格已亮）不撤回
+    const todayAgain = s.done.includes("today") && !s.hatch?.ruleAt && !(await repo(OntoRules).count({ where: { workspaceId: ctx.workspaceId } }));
+    const again = (x: OnboardingStep) => x !== "connect" && x !== "answer" && !(hatch?.confirmedAt && x === "invite") && !(todayAgain && x === "today");
     const reopened: OnboardingState = { ...s, current: "connect", done: s.done.filter(again), skipped: s.skipped.filter(again), via: undefined, await: null, rev: s.rev + 1, ...(hatch ? { hatch } : {}) };
     const built = await buildNote(ctx, row!, reopened, "connect");
     if (!(await saveState(row!, reopened, { finishedAt: null }))) return { state: parseState((await rowOf(ctx))!) };

@@ -447,3 +447,76 @@ test("复核 I1：上手停在「今天」那一步没点、在别处建了规�
   births = (await notes(sid, as)).filter((n) => n.step === "birth");
   assert.equal(births.length, 1, "走到叫上同事不再重写");
 });
+
+/** 在别的工作空间里等运行（as 带 x-workspace-id） */
+const waitRunIn = async (runId: string, as: As, done = (r: any) => !["running", "awaiting_approval", "queued"].includes(r.status)) => {
+  for (let n = 0; n < 600; n++) {
+    const r = (await app.request("/runs/" + runId, "GET", undefined, as)).body;
+    if (done(r)) return r;
+    await new Promise((res) => setTimeout(res, 25));
+  }
+  assert.fail("运行没结束");
+};
+
+test("以后再接 →「今天」只讲清楚 → 接上我的数据：「今天」一起撤回；接通、出第一个答案后接着提议建「今天」的规则，建好后规则格亮", async () => {
+  const { as, sid } = await freshWorkspace("以后再接后接上的空间");
+  await act({ step: "role", choice: "pick", role: "ads" }, as);
+  const later = await act({ step: "hatch", choice: "accept", name: "以后再接后接上的空间", then: "later" }, as);
+  assert.equal(later.status, 200, later.text);
+  assert.equal(later.body.state.current, "invite");
+  assert.ok(later.body.state.done.includes("today"), "以后再接：「今天」只讲清楚就记为完成");
+  assert.ok((await notes(sid, as)).some((n) => n.step === "today" && !n.rule));
+  const back = await act({ step: "connect", choice: "resume" }, as);
+  assert.equal(back.body.state.current, "connect");
+  assert.ok(!back.body.state.done.includes("today"), "「今天」当初只讲清楚、没建规则：一起撤回");
+  const r = await act({ step: "connect", choice: "platform", platform: "meta" }, as);
+  const integId = r.body.connect.integrationId;
+  assert.ok(integId, r.text);
+  const full = (await app.request(`/resources/${integId}`, "GET", undefined, as)).body;
+  await app.request(`/resources/${integId}`, "PUT", { kind: "integration", name: full.name, data: { ...full.data, baseUrl: fake.integrations().meta.data.baseUrl } }, as);
+  const cred = await app.request(`/integrations/${integId}/credentials`, "PUT", { scope: "workspace", credentials: JSON.parse(fake.integrations().meta.secret) }, as);
+  assert.equal(cred.status, 200, cred.text);
+  await until(async () => (await view(as)).state.current === "today", "接通、出第一个答案后停在「今天」");
+  const ns = await notes(sid, as);
+  assert.equal(ns.filter((n) => n.step === "answer").at(-1).answer.kind, "result");
+  const today = ns.at(-1);
+  assert.equal(today.step, "today");
+  assert.equal(today.rule.time, "09:00", "这次提议建规则");
+  const ok = await act({ step: "today", choice: "accept", time: "09:00" }, as);
+  const run = await app.request(`/sessions/${sid}/runs`, "POST", { input: ok.body.send }, as);
+  assert.equal(run.status, 201, run.text);
+  const waiting = await waitRunIn(run.body.runId, as, (x) => x.status === "awaiting_approval" || !["running", "queued"].includes(x.status));
+  const action = waiting.actions.find((a: any) => a.status === "awaiting_approval");
+  assert.ok(action, JSON.stringify(waiting).slice(0, 400));
+  await app.request(`/actions/${action.id}/decision`, "POST", { approved: true }, as);
+  await waitRunIn(run.body.runId, as);
+  await until(async () => (await view(as)).state.current === "invite", "建好规则后到「叫上同事」");
+  assert.ok((await view(as)).state.hatch.ruleAt);
+  assert.equal((await boot(as)).hatch.cells.rule, "lit");
+});
+
+test("以后再接 → 已经在别处建过规则 → 接上我的数据：「今天」不撤回（不再提议建规则）", async () => {
+  const { as, sid } = await freshWorkspace("建过规则再接的空间");
+  await act({ step: "role", choice: "pick", role: "ads" }, as);
+  await act({ step: "hatch", choice: "accept", name: "建过规则再接的空间", then: "later" }, as);
+  const { OntoRules } = await import("../server/db/entities.ts");
+  const wsId = (await repo(Onboarding).findOneByOrFail({ sessionId: sid })).workspaceId;
+  const src = await repo(OntoRules).findOneOrFail({ where: {}, order: { createdAt: "ASC" } });
+  await repo(OntoRules).insert({ ...src, id: "rule_before_resume_" + Date.now(), workspaceId: wsId, createdAt: Date.now() });
+  const back = await act({ step: "connect", choice: "resume" }, as);
+  assert.equal(back.body.state.current, "connect");
+  assert.ok(back.body.state.done.includes("today"), "已经有规则：「今天」仍算完成");
+});
+
+test("孵化里建过「今天」的规则（hatch.ruleAt）：接上我的数据时「今天」不撤回", async () => {
+  const { as, sid } = await freshWorkspace("记过规则时间的空间");
+  await act({ step: "role", choice: "pick", role: "ads" }, as);
+  await act({ step: "hatch", choice: "accept", name: "记过规则时间的空间", then: "later" }, as);
+  const row = await repo(Onboarding).findOneByOrFail({ sessionId: sid });
+  const st = JSON.parse(row.state);
+  st.hatch.ruleAt = Date.now();
+  await repo(Onboarding).update({ workspaceId: row.workspaceId, userId: row.userId }, { state: JSON.stringify(st) });
+  const back = await act({ step: "connect", choice: "resume" }, as);
+  assert.equal(back.body.state.current, "connect");
+  assert.ok(back.body.state.done.includes("today"));
+});

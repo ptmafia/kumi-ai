@@ -179,6 +179,7 @@ export async function writeMemory(
     /** 用户自己写过的话（里面的词不算实现细节） */ userText?: string;
     /** 模型声明的结构（remember / 后台整理；shared/personal-memory.ts parseMemoryDeclaration 核对过的） */ structure?: MemoryStructure | null;
     /** 模型声明的拦截标记：任一为真就不记 */ flags?: MemoryFlags;
+    /** 不和已有的相似记忆合并、也不挤掉旧的（学一下：每条单独一行，撤回只删它自己；满了由调用方先拦） */ noMerge?: boolean;
   },
   at: number,
 ): Promise<WriteResult> {
@@ -191,7 +192,7 @@ export async function writeMemory(
   // 在整理事务里调用时加入外层事务（锁已在事务开头拿过，重复拿同一把事务级锁不阻塞）
   return tx(async () => {
     await lockMemoryOwner(o);
-    return writeLocked(o, { content, category, confidence, sourceSessionId: m.sourceSessionId, origin: m.origin, structure: m.structure ?? null }, at);
+    return writeLocked(o, { content, category, confidence, sourceSessionId: m.sourceSessionId, origin: m.origin, structure: m.structure ?? null, noMerge: m.noMerge }, at);
   });
 }
 
@@ -220,9 +221,9 @@ export async function lockMemoryOwner(o: MemoryOwner): Promise<void> {
   await tx((m) => m.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`user_memories:${o.workspaceId}:${o.userId}`]));
 }
 
-async function writeLocked(o: MemoryOwner, m: { content: string; category: MemoryCategory; confidence: number; sourceSessionId?: string | null; origin: MemoryOrigin; structure: MemoryStructure | null }, at: number): Promise<WriteResult> {
+async function writeLocked(o: MemoryOwner, m: { content: string; category: MemoryCategory; confidence: number; sourceSessionId?: string | null; origin: MemoryOrigin; structure: MemoryStructure | null; noMerge?: boolean }, at: number): Promise<WriteResult> {
   const { content, category, confidence } = m;
-  const existing = await ownMemories(o);
+  const existing = m.noMerge ? [] : await ownMemories(o);
   // 同一件事：定义的是同一个说法（按声明，与语言无关：「新客」的别名里有 new customer 也算），或文字足够像
   const same =
     (m.structure ? existing.find((e) => sameDefinedTerm(structureOf(e), m.structure)) : undefined) ??

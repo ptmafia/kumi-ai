@@ -1,7 +1,7 @@
 // 回答的出处（单一主助手设计 §3.2「出处」、§4.2；计划 S1-2）：服务端 server/engine/sources.ts 汇总、发 sources_used 事件，
 // 前端 src/features/conversation/SourcesLine.tsx 在回答上方显示「用到：本体·X vN　资产·Y　记忆·Z」，点开是来源面板。
 
-export type SourceKind = "ontology" | "asset" | "memory" | /** 帮助中心的页面（server/engine/read-help.ts read_help） */ "help";
+export type SourceKind = "ontology" | "asset" | "memory" | /** 帮助中心的页面（server/engine/read-help.ts read_help） */ "help" | /** 学一下学来的背景信息（server/learn/、查背景信息时用到） */ "learned";
 
 /**
  * 一条出处。detail 是用到的方式（给界面拼说明）：
@@ -21,6 +21,8 @@ export type SourceRef = {
   assetKind?: string;
   /** 帮助中心：页面地址（id 也是它） */
   url?: string;
+  /** 学到的（kind learned）：哪一类（shared/learn.ts LearnKind）、原文名、原文资产、原话与段号、哪天学的 */
+  learn?: { kind: string; source: string; assetId?: string; quote: string; paragraph?: number; at: number };
   detail?: string[];
 };
 
@@ -29,7 +31,7 @@ export const MAX_SOURCES = 30;
 /** 同类多于这个数时「用到」一行折叠成「本体·N 个」 */
 export const SOURCES_FOLD_OVER = 2;
 
-export const SOURCE_KINDS: readonly SourceKind[] = ["ontology", "asset", "memory", "help"];
+export const SOURCE_KINDS: readonly SourceKind[] = ["ontology", "learned", "asset", "memory", "help"];
 
 /** 事件 / 会话详情里的出处清单（坏数据丢掉） */
 export function parseSources(v: unknown): SourceRef[] {

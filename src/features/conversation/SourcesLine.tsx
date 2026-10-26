@@ -6,16 +6,18 @@
  * - 没有用到任何来源时整行不显示。出处来自 sources_used 事件（server/engine/sources.ts）与会话详情的 runs[].sources。
  */
 import { useId, useState } from "react";
-import { BookOpen, Brain, ChevronDown, ChevronUp, FileText, Network, type LucideIcon } from "lucide-react";
+import { BookOpen, Brain, ChevronDown, ChevronUp, FileText, GraduationCap, Network, type LucideIcon } from "lucide-react";
 import { go } from "@/app/useRoute";
 import { cn } from "@/lib/utils";
 import { joinList, locale, t } from "@/lib/i18n";
 import { coreDisplayName } from "../../../shared/ontology/core-titles.ts";
 import { msg } from "../../../shared/i18n/index.ts";
 import { sourceChips, type SourceChip, type SourceKind, type SourceRef } from "../../../shared/sources";
+import { isLearnKind, learnTargetLabel } from "../../../shared/learn.ts";
+import { formatDay } from "@/lib/format";
 
-const ICON: Record<SourceKind, LucideIcon> = { ontology: Network, asset: FileText, memory: Brain, help: BookOpen };
-const KIND_LABEL: Record<SourceKind, string> = { ontology: msg("sources::本体"), asset: msg("sources::资产"), memory: msg("sources::记忆"), help: msg("sources::帮助中心") };
+const ICON: Record<SourceKind, LucideIcon> = { ontology: Network, asset: FileText, memory: Brain, help: BookOpen, learned: GraduationCap };
+const KIND_LABEL: Record<SourceKind, string> = { ontology: msg("sources::本体"), asset: msg("sources::资产"), memory: msg("sources::记忆"), help: msg("sources::帮助中心"), learned: msg("learn::学到的") };
 
 /** 一个标签的文字：「本体·DTC 投放」；折叠的：「本体·3 个」 */
 export function chipLabel(c: SourceChip): string {
@@ -51,6 +53,16 @@ export function sourceDetail(s: SourceRef): string[] {
     return kind ? [how, kind] : [how];
   }
   if (s.kind === "help") return [t("引用了帮助中心的原文"), t("Kumi 的公开使用说明")];
+  // 学一下学来的（设计 docs/superpowers/specs/2026-10-26-l-design.md §5）：写进哪 · 来自哪份原文 · 哪天；原话
+  if (s.kind === "learned") {
+    const l = s.learn;
+    if (!l) return [t("learn::学一下学来的")];
+    const target = isLearnKind(l.kind) ? t(learnTargetLabel(l.kind)) : t("learn::学一下学来的");
+    return [
+      t("learn::{target} · 来自「{source}」· {date}", { target, source: l.source, date: formatDay(l.at) }),
+      l.paragraph ? t("learn::第 {n} 段：「{quote}」", { n: l.paragraph, quote: l.quote }) : t("learn::原话：「{quote}」", { quote: l.quote }),
+    ];
+  }
   return [d.includes("search") ? t("按你的问题检索到的记忆") : t("关于你的记忆，每次对话都会带上"), t("从你的会话里记下，只对你生效")];
 }
 
@@ -65,6 +77,7 @@ function openSource(s: SourceRef) {
   }
   if (s.kind === "ontology") return go(s.layer === "core" ? { name: "ontologyCore" } : { name: "ontologyScene", id: s.id });
   if (s.kind === "asset") return go({ name: "asset", assetId: s.id });
+  if (s.kind === "learned") return s.learn?.assetId ? go({ name: "asset", assetId: s.learn.assetId }) : undefined;
   return go({ name: "settings", tab: "personalization" });
 }
 
@@ -82,7 +95,7 @@ export function SourcesPanel({ sources, onOpen = openSource }: { sources: Source
             </span>
             <div className="min-w-0 flex-1">
               <div className="flex min-w-0 items-center gap-1.5 text-ui text-ink">
-                <span className="min-w-0 truncate" data-user-content>
+                <span className={cn("min-w-0", s.kind === "learned" ? "break-words" : "truncate")} data-user-content>
                   {t("{kind} · {name}", { kind: t(KIND_LABEL[s.kind]), name: s.name })}
                 </span>
                 {s.kind === "ontology" && !!s.version && <span className="shrink-0 rounded-xs bg-ok-bg px-1.5 text-micro text-ok-fg">v{s.version}</span>}
@@ -95,9 +108,9 @@ export function SourcesPanel({ sources, onOpen = openSource }: { sources: Source
               ))}
             </div>
             {/* 会话主人的个人记忆（别人看时服务端已遮住，id 以 private: 开头）：没有可打开的 */}
-            {!(s.kind === "memory" && s.id.startsWith("private:")) && !(s.kind === "help" && !helpUrlOf(s)) && (
+            {!(s.kind === "memory" && s.id.startsWith("private:")) && !(s.kind === "help" && !helpUrlOf(s)) && !(s.kind === "learned" && !s.learn?.assetId) && (
               <button type="button" className="relative hit-area shrink-0 rounded-xs px-1.5 py-0.5 text-caption text-ink-2 outline-none hover:bg-hover hover:text-ink focus-visible:shadow-focus" onClick={() => onOpen(s)}>
-                {s.kind === "memory" ? t("管理") : t("打开")}
+                {s.kind === "memory" ? t("管理") : s.kind === "learned" ? t("learn::打开原文") : t("打开")}
               </button>
             )}
           </li>
@@ -129,7 +142,7 @@ export function SourcesLine({ sources: raw, defaultOpen = false }: { sources: So
               type="button"
               data-source-chip={c.kind}
               title={c.folded ? joinList(c.items.map((s) => s.name)) : undefined}
-              className="relative hit-area inline-flex max-w-[16rem] min-w-0 items-center gap-1 rounded-xs bg-surface-2 px-1.5 py-0.5 text-ink-2 outline-none hover:bg-hover hover:text-ink focus-visible:shadow-focus"
+              className={cn("relative hit-area inline-flex max-w-[16rem] min-w-0 items-center gap-1 rounded-xs px-1.5 py-0.5 outline-none hover:bg-hover hover:text-ink focus-visible:shadow-focus", c.kind === "learned" ? "bg-info-bg text-info-fg hover:bg-info-bg hover:text-info-fg hover:brightness-95" : "bg-surface-2 text-ink-2")}
               onClick={() => setOpen(true)}
             >
               <Icon aria-hidden className="size-3.5 shrink-0" />

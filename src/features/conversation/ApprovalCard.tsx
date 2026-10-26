@@ -228,6 +228,8 @@ export function ApprovalCard({
   // 有单独的预览面板（发出去的样子）时，摘要只留一句标题；发布应用的预览直接写进摘要，没有面板
   const panel = !!preview && preview.component !== "app_publish" && preview.component !== "ontology_enable_action" && preview.component !== "integration_save" && preview.component !== "benchmark_save" && preview.component !== "agent_save" && preview.component !== "external_signals";
   const canModify = !!preview?.editable.length && !retry && canEdit;
+  // 预览面板里直接改参数（学一下的勾选框）：一直可改，不出「直接改」开关
+  const inline = canModify && !!summary?.inlineEdit;
   const [editing, setEditing] = useState(false);
   const original = isPlainObject(approval.args) ? approval.args : {};
   const [edited, setEdited] = useState<Record<string, unknown>>(original);
@@ -236,7 +238,10 @@ export function ApprovalCard({
   const summaryTitle = !!summary && summary.title !== name;
   const summaryBox = !!summary && (summaryTitle || (!panel && (summary.facts.length > 0 || summary.code.length > 0)));
 
-  const allowLabel = retry ? t("确认再执行一次") : changed ? (summary?.confirmEdited ?? t("修改后执行")) : buildOffer && buildAll ? t("允许构建命令") : (summary?.confirm ?? t("允许执行"));
+  const dynamic = summary?.confirmFor && !retry ? summary.confirmFor(edited) : undefined;
+  const allowLabel = retry ? t("确认再执行一次") : dynamic ? dynamic : dynamic === null && summary?.confirmEmpty ? summary.confirmEmpty : changed ? (summary?.confirmEdited ?? t("修改后执行")) : buildOffer && buildAll ? t("允许构建命令") : (summary?.confirm ?? t("允许执行"));
+  // 主按钮随参数变、现在不能确认（学一下一条都没勾）：和 blocked 一样禁用并写原因
+  const blockedNow = summary?.blocked ?? (dynamic === null ? (summary?.blockedFor ?? "") : undefined);
   const decide = async (approved: boolean) => {
     setBusy(approved ? "allow" : "deny");
     try {
@@ -330,7 +335,7 @@ export function ApprovalCard({
           </AlertDescription>
         </Alert>
       )}
-      {preview && <PreviewPanel preview={preview} args={edited} editing={editing} onArgs={setEdited} />}
+      {preview && <PreviewPanel preview={preview} args={edited} editing={editing || inline} onArgs={canModify ? setEdited : () => {}} />}
       {summary ? (
         <>
           {summaryBox && (
@@ -387,13 +392,13 @@ export function ApprovalCard({
           {/* 卡片窄（手机、预览分栏旁）：勾选与说明一行，按钮另起一行靠右（UX 审查 #21）；卡片宽时同一行。按卡片宽度（容器查询），不按窗口 */}
           {!revising && <div data-approval-bar data-sticky-actions className="sticky bottom-0 -mx-4 -mb-3 flex flex-col gap-2 rounded-b-lg border-t border-warn-border bg-warn-surface px-4 pt-2 pb-3 before:pointer-events-none before:absolute before:inset-x-0 before:-top-5 before:h-4 before:bg-gradient-to-t before:from-warn-surface before:to-transparent before:content-[''] @[36rem]/approval:flex-row @[36rem]/approval:flex-wrap @[36rem]/approval:items-center">
             <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 @[36rem]/approval:flex-1">
-              {canModify && (
+              {canModify && !inline && (
                 <Button variant="ghost" size="sm" aria-pressed={editing} onClick={() => setEditing(!editing)} title={t("自己直接改卡上的数，改完点「修改后执行」")}>
                   <Pencil />
                   {editing ? t("收起修改") : t("approval::直接改")}
                 </Button>
               )}
-              {changed && (
+              {changed && !inline && (
                 <Button variant="ghost" size="sm" onClick={() => setEdited(original)}>
                   {t("撤销修改")}
                 </Button>
@@ -416,21 +421,21 @@ export function ApprovalCard({
                   {autoApproveNote && <span className="text-ink-3">· {autoApproveNote}</span>}
                 </label>
               )}
-              {summary?.blocked ? (
+              {blockedNow ? (
                 <span data-approval-blocked className="text-caption break-words text-warn-fg @[36rem]/approval:ml-auto">
-                  {summary.blocked}
+                  {blockedNow}
                 </span>
               ) : (
                 <span className="text-caption text-ink-3 @[36rem]/approval:ml-auto">{approval.expiresAt ? t("{time} 前没处理会过期，不执行", { time: formatTime(approval.expiresAt) }) : approval.createdAt && timeoutSeconds ? t("{time} 前没处理会过期，不执行", { time: formatTime(approval.createdAt + timeoutSeconds * 1000) }) : timeoutText(timeoutSeconds)}</span>
               )}
             </div>
             {renderDecision ? (
-              renderDecision({ decide, busy, allowLabel, blocked: !!summary?.blocked && !retry })
+              renderDecision({ decide, busy, allowLabel, blocked: blockedNow !== undefined && !retry })
             ) : (
-              <div className="flex items-center justify-end gap-2">
+              <div className="flex flex-wrap items-center justify-end gap-2">
                 <Button variant="secondary" size="sm" disabled={!!busy} onClick={() => void decide(false)}>
                   {busy === "deny" && <Spinner label={t("处理中…")} />}
-                  {t("拒绝")}
+                  {summary?.deny ?? t("拒绝")}
                 </Button>
                 {/* 让 Kumi 改（用一句话说怎么改）：自己动手改卡上的数时（修改中）不给，免得两条路一起出现 */}
                 {reviseOffered && !editing && (
@@ -439,7 +444,7 @@ export function ApprovalCard({
                     {t("不，改成…")}
                   </Button>
                 )}
-                <Button size="sm" disabled={!!busy || (!!summary?.blocked && !retry)} onClick={() => void decide(true)} data-approval-allow>
+                <Button size="sm" disabled={!!busy || (blockedNow !== undefined && !retry)} onClick={() => void decide(true)} data-approval-allow>
                   {busy === "allow" && <Spinner label={t("处理中…")} />}
                   {allowLabel}
                 </Button>

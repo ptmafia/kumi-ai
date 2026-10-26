@@ -21,6 +21,7 @@ import { randomBytes } from "node:crypto";
 import { dataDir, fail, type Context } from "../store";
 import type { SandboxEnv } from "./sandbox";
 import { inlineTableStats, parseTableFile, tableFormatOf, type ParsedTableFile } from "./tabular";
+import { docxText, isDocx } from "./docx-text.ts";
 
 export type RunFile = { name: string; mimeType: string; data: string };
 /** pending：已上传、还没随消息发出（输入框里的附件）；发出时 claimUploads 去掉这个标记 */
@@ -33,6 +34,8 @@ export const FILE_MAX_TOTAL_BYTES = 40 * 1024 * 1024;
 export const SANDBOX_UPLOADS_DIR = "/home/user/uploads";
 const INLINE_MAX_BYTES = 64 * 1024;
 const INLINE_TOTAL_MAX_BYTES = 160 * 1024;
+/** Word 文档多大以内读正文内联（解压后另有上限，server/engine/docx-text.ts） */
+const DOCX_INLINE_MAX_BYTES = 10 * 1024 * 1024;
 const PENDING_MAX_COUNT = 32;
 /** 首页附件（还没有会话时上传的）多久不认领就过期 */
 export const HOME_UPLOAD_TTL_MS = 24 * 3600_000;
@@ -448,6 +451,7 @@ export async function attachmentsBlock(
   const lines: string[] = ["<attachments>"];
   let inlined = 0;
   const lazy = o.lazySandbox ? "，首次调用沙箱工具时会先放好" : "";
+  let docx: string | null = null;
   for (const u of uploads) {
     const head = `<file id="${attr(u.id)}" name="${attr(u.name)}" type="${attr(u.mimeType)}" size="${u.size}"${o.sandboxDir ? ` path="${attr(`${o.sandboxDir}/${u.sandboxName}`)}"` : ""}>`;
     let body = "";
@@ -466,6 +470,13 @@ export async function attachmentsBlock(
         body += `\n${stats.text}`;
         o.onTableStats?.(stats.result);
       }
+    } else if (isDocx(u) && u.size <= DOCX_INLINE_MAX_BYTES && inlined < INLINE_TOTAL_MAX_BYTES && (docx = docxText((await readUpload(ctx, sessionId, u.id)).bytes))) {
+      // Word 文档（学一下，docs/superpowers/specs/2026-10-26-l-design.md §1）：正文按段落内联（与文本类同一个总量上限），打码同文本类
+      const room = Math.min(INLINE_MAX_BYTES, INLINE_TOTAL_MAX_BYTES - inlined);
+      const text = maskPersonalText(docx);
+      const cut = Buffer.byteLength(text) > room ? Buffer.from(text).subarray(0, room).toString("utf8").replace(/\uFFFD+$/, "") : text;
+      body = cut === text ? text : `${cut}\n（正文太长，只放了前一部分）`;
+      inlined += Buffer.byteLength(cut);
     } else if (o.sandboxDir) {
       body = `（${fmtSize(u.size)}，文件在 path 所示的沙箱路径${lazy}，可用 bash / read 等工具按路径处理）`;
     } else if (tableFormatOf(u)) {

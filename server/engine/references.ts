@@ -20,6 +20,7 @@ import { getAsset, listAssets, type LoadedAsset } from "../assets/repo";
 import { atLeast, permissionsOf } from "../assets/acl";
 import { readAssetFile } from "./assets";
 import { isTextLike, sanitizeFileName } from "./uploads";
+import { docxText, isDocx } from "./docx-text.ts";
 import { inlineTableStats, readTable, tableFormatOf, TABLE_MAX_FILE_BYTES } from "./tabular";
 import type { SandboxEnv } from "./sandbox";
 import { formatBytes } from "../../shared/attachments";
@@ -181,6 +182,11 @@ export async function referenceContent(ctx: Context, a: LoadedAsset): Promise<Re
   if (isTextLike({ name: f.fileName, mimeType: f.mimeType }) && f.size <= TEXT_FILE_MAX_BYTES) {
     const { bytes } = await readAssetFile(asUser(ctx), a.id);
     return { type: "text", text: bytes.toString("utf8") };
+  }
+  // Word 文档：正文（段落文字）
+  if (isDocx({ name: f.fileName, mimeType: f.mimeType }) && f.size <= TEXT_FILE_MAX_BYTES) {
+    const text = docxText((await readAssetFile(asUser(ctx), a.id)).bytes);
+    if (text) return { type: "text", text };
   }
   return { type: "binary", ...f };
 }

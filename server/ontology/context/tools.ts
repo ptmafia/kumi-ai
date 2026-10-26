@@ -429,7 +429,7 @@ type SyncArgs = Static<typeof syncParams>;
 
 type SyncPlan = { type: ObjectTypeDef & { ontologyId: string }; integration: Resource<IntegrationConfig>; action: string; label: string; rows: Record<string, unknown>[]; unmatched: string[]; previous: number; truncated: boolean };
 
-async function integrationOf(ctx: Context, ref: string): Promise<Resource<IntegrationConfig>> {
+export async function integrationOf(ctx: Context, ref: string): Promise<Resource<IntegrationConfig>> {
   const list = (await resources(asUser(ctx), "integration")) as Resource<IntegrationConfig>[];
   const r = list.find((x) => x.id === ref) ?? list.find((x) => x.data?.slug === ref) ?? list.find((x) => x.name === ref);
   if (!r) fail(404, "找不到集成「{name}」：先在这个对话里接入（Google Sheets、Notion 等），连接账号后再同步", { name: String(ref).slice(0, 60) });

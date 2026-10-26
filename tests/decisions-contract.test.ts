@@ -22,6 +22,8 @@ const { repo } = await import("../server/db/data-source.ts");
 const { Memberships } = await import("../server/db/entities.ts");
 const { _setDecisionSourceForTests, registerDecisionSource } = await import("../server/decisions/registry.ts");
 const S = await import("../server/decisions/service.ts");
+// 先加载真实来源，再用假来源替换要测的两类（不然真实来源晚加载时会和假来源撞「注册两次」）
+await import("../server/decisions/sources/index.ts");
 type Ctx = import("../server/store.ts").Context;
 
 const ws = app.workspace;

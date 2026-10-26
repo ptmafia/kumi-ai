@@ -251,10 +251,14 @@ const dict: Record<string, string> = {
   "hatch::接上数据后自己长出来": "Grows on its own once data is connected",
   "hatch::建第一条规则": "Set up your first rule",
   "hatch::看看它是怎么长出来的": "See how it grew",
-  "hatch::四样都是真的，环就合上：规则盯到的变化会回到「今天」": "When all four are real, the ring closes: what your rules catch comes back to Today.",
   "hatch::看诞生记录": "View the birth record",
-  "hatch::你的 Kumi 的四个部分": "The four parts of your Kumi",
   "hatch-tag::孵化中": "Hatching",
   "hatch-tag::已孵化": "Hatched",
+  "hatch::你的 Kumi · 四个部分": "Your Kumi · four parts",
+  "hatch::接上真实数据，点线就变实线": "Connect real data and the dotted parts turn solid",
+  "hatch::四样都长出来，环就合上": "When all four have grown, the ring closes",
+  "hatch::四样都长齐了，这是按现在的资产重写的诞生记录。": "All four have grown. Here's the birth record, rewritten with what you have now.",
+  "hatch::{name} 已经长出 {n} / 4 · 用了 {time}": "{name} has grown {n} / 4 · in {time}",
+  "hatch::已经更新，见下面最新的诞生记录": "Updated: see the latest birth record below",
 };
 export default dict;

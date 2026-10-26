@@ -83,12 +83,12 @@ export function HatchRing({
         {closed && (
           <>
             <circle data-ring-closed cx={C} cy={C} r={R} className="hatch-ring-full stroke-accent-ink" strokeWidth={2.5} />
-            {closing && <circle cx={C} cy={C} r={R} className="hatch-ring-light stroke-surface" strokeWidth={2} strokeLinecap="round" pathLength={100} strokeDasharray="16 84" />}
+            {closing && <circle cx={C} cy={C} r={R} className="hatch-ring-light stroke-accent-ink" strokeWidth={6} strokeLinecap="round" pathLength={100} strokeDasharray="14 86" />}
           </>
         )}
       </svg>
       {glyph ? (
-        <span data-ring-glyph className="relative leading-none font-semibold text-ink" style={{ fontSize: fontPx }}>
+        <span data-ring-glyph className="relative font-sans leading-none font-semibold text-ink" style={{ fontSize: fontPx }}>
           {glyph.text}
         </span>
       ) : (
@@ -119,7 +119,8 @@ export function HatchTag({ tag, className }: { tag: { text: string; closed: bool
     <span data-session-hatch className={cn("inline-flex shrink-0 items-center gap-1 rounded-full bg-surface-2 px-1.5 text-micro leading-4 text-ink-3", className)}>
       {tag.closed && (
         <svg aria-hidden viewBox="0 0 32 32" width={10} height={10} fill="none" className="shrink-0">
-          <circle cx={C} cy={C} r={R} className="stroke-accent-ink" strokeWidth={4} />
+          <circle cx={C} cy={C} r={R - 1} className="stroke-accent-ink" strokeWidth={6} />
+          <circle cx={C} cy={C} r={5.5} className="fill-accent-ink" />
         </svg>
       )}
       {tag.text}

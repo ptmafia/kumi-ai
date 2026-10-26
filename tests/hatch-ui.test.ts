@@ -145,3 +145,26 @@ test("会话标签：「开始使用 Kumi」跟着孵化写「孵化中 / 已孵
   assert.match(html, /接 Shopify[\s\S]*?data-session-build[^>]*>搭建</);
   assert.equal((html.match(/data-session-build/g) ?? []).length, 1, "上手会话不挂「搭建」");
 });
+
+test("复核 I7–I9：没合上的诞生记录标题写已经长出几格；对话以外合上重写的那份顶上说明为什么；已经合上后旧记录的「还能长出来的」收起并指向下面最新那份", async () => {
+  const { BirthCard } = await import("../src/features/onboarding/BirthCard.tsx");
+  const items = [{ kind: "ui", at: 1, label: "团队默认 v1", route: { name: "asset", assetId: "a" } }];
+  const open = renderToStaticMarkup(h(BirthCard, { birth: { name: "示例的空间", start: 0, ms: 1000, items, next: [{ label: "接上真实数据", resume: true }], cells: cells({ ui: true, sample: true }), skipped: [] } as any, text: "", ob: null }));
+  assert.match(open, /示例的空间 已经长出 1 \/ 4 · 用了 1 秒/);
+  assert.doesNotMatch(open, /从 0 到 1/);
+  const later = renderToStaticMarkup(h(BirthCard, { birth: { name: "增长小队", start: 0, ms: 1000, items, next: [], cells: cells({ ui: true, connected: true, ontology: true, rule: true }), skipped: [], later: true } as any, text: "", ob: null }));
+  assert.match(later, /四样都长齐了，这是按现在的资产重写的诞生记录/);
+  const ob = { state: { hatch: { birthClosed: true } }, busy: null, canSend: true, act: async () => {} } as any;
+  const stale = renderToStaticMarkup(h(BirthCard, { birth: { name: "增长小队", start: 0, ms: 1000, items, next: [{ label: "建第一条自动规则", send: "x" }], cells: cells({ ui: true, connected: true, ontology: true }), skipped: ["rule"] } as any, text: "", ob }));
+  assert.doesNotMatch(stale, /建第一条自动规则/, "已经合上：旧记录里过期的去做收起");
+  assert.match(stale, /已经更新，见下面最新的诞生记录/);
+});
+
+test("复核 I11 与卡片标题：卡底写「四样都长出来，环就合上」，有示例时写「接上真实数据，点线就变实线」；标题「你的 Kumi · 四个部分」", async () => {
+  const { cardFooter } = await import("../src/features/hatch/model.ts");
+  assert.equal(cardFooter(view() as any), "四样都长出来，环就合上");
+  assert.equal(cardFooter(view({ cells: cells({ ui: true, sample: true }) }) as any), "接上真实数据，点线就变实线");
+  const html = renderToStaticMarkup(h(HatchProgress, { view: view() as any, fresh: [], ws: "w" }));
+  assert.doesNotMatch(html, /aria-expanded/, "整行是跳转按钮，不标展开");
+  assert.match(html, /aria-keyshortcuts="ArrowDown"/);
+});

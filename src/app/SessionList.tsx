@@ -14,6 +14,7 @@ import { groupSessionsByDate, sameNameHints, sessionBadges, sessionDisplayName, 
 import { go } from "./useRoute";
 import { buildListHint, buildListLabel, buildListTag } from "@/features/conversation/buildBadge";
 import { hatchListTag } from "@/features/hatch/model";
+import { useHatchSwapPending } from "@/features/hatch/live";
 import { HatchTag } from "@/features/hatch/HatchRing";
 import type { Route } from "./routes";
 import { t } from "@/lib/i18n";
@@ -31,6 +32,8 @@ export function SessionList({
 }) {
   // 对话列表 = bootstrap 的 recentSessions：服务端按类型取的真实会话（未归档、最近 30 个），评估 / 调试会话再多也挤不掉
   const groups = useMemo(() => groupSessionsByDate(data.recentSessions, Date.now()), [data.recentSessions]);
+  // 侧栏正在播合环、还没换字：「开始使用 Kumi」的标签同一刻再换
+  const swapPending = useHatchSwapPending();
   const currentId = route.name === "chat" ? route.sessionId : null;
   const { run, dialogs } = useSessionActions({ data, refresh, currentSessionId: currentId });
   // 运行状态以运行中的会话（轮询更新）为准：「最近」只在运行开始 / 结束时刷新
@@ -72,7 +75,7 @@ export function SessionList({
               hint={hints.get(s.id)}
               badges={sessionBadges({ ...liveOf(s), unread: s.unread }, currentId)}
               role={data.workspace.role}
-              hatch={hatchListTag(data.hatch, s.id)}
+              hatch={hatchListTag(data.hatch, s.id, swapPending)}
               onAction={(a) => run(a, s)}
               roving={roving.itemProps(s.id)}
             />

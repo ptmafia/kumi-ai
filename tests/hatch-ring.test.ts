@@ -86,3 +86,25 @@ test("只播一次：本地记过就不再播；孵化中不播；看看它是�
   markBirthSeen(store, "w");
   assert.equal(birthSeen(store, "w"), true);
 });
+
+test("复核：非 BMP 的数字（Adlam、Osmanya）不切出半个代理项", () => {
+  assert.equal(ringGlyph("𞥑𞥒")?.text, "𞥑");
+  assert.equal(ringGlyph("𐒠")?.text, "𐒠");
+});
+
+test("复核 I2：合环中途被打断（组件卸载 / 严格模式重挂）时直接收尾成定格，不卡在「孵化中」", async () => {
+  const { ClosingRun } = await import("../src/features/hatch/live.ts");
+  const timers: (() => void)[] = [];
+  const states: any[] = [];
+  const run = new ClosingRun((s) => states.push(s), (fn) => (timers.push(fn), timers.length), () => {});
+  run.start("增长小队 孵化好了");
+  assert.deepEqual(states.at(-1), { closing: true, swapped: false, announce: "" });
+  run.cancel();
+  assert.deepEqual(states.at(-1), { closing: false, swapped: true, announce: "增长小队 孵化好了" }, "收尾：定格、照常播报");
+});
+
+test("复核 I5：抽屉补播时会话标签和环同一刻（960ms）换字", async () => {
+  const { hatchListTag } = await import("../src/features/hatch/model.ts");
+  assert.deepEqual(hatchListTag(view({ phase: "hatched" }) as any, "s1", true), { text: "孵化中", closed: false }, "还没换字时标签也还是孵化中");
+  assert.deepEqual(hatchListTag(view({ phase: "hatched" }) as any, "s1", false), { text: "已孵化", closed: true });
+});

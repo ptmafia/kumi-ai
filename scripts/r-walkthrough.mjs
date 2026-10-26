@@ -210,13 +210,14 @@ try {
     await connectMeta(w.c, n.name);
     await p.reload();
     await until(async () => /3 \/ 4/.test(await text(p)), `${n.key} 3 / 4`);
+    await sleep(2500);
     check((await p.locator('[data-ring-cell][data-state="lit"]').count()) === 3, `${n.key} 3 / 4：三段实线`);
     const tag = await p.locator("[data-session-hatch]").first().innerText();
     check(n.loc !== "zh" || tag.includes("孵化中"), `${n.key} 会话标签：${tag}`);
     check((await p.locator(`[data-session-build]`).count()) === 0, `${n.key} 「开始使用 Kumi」不挂「搭建」`);
     await shot(p, `N-${n.key}-2-3of4`);
     // 键盘：Tab 到孵化行，↓ 打开四格卡，焦点在第一个还没长出来的格子（规则）；Esc 收起、焦点回到孵化行
-    const row = progress(p).locator("button[aria-expanded]");
+    const row = progress(p).locator("[data-hatch-row]");
     await row.focus();
     await p.keyboard.press("ArrowDown");
     await p.locator("[data-hatch-parts]").first().waitFor({ timeout: 5000 });
@@ -228,7 +229,7 @@ try {
     await shot(p, `N-${n.key}-3-3of4-键盘卡片`, { wide: true, tall: 330 });
     await p.keyboard.press("Escape");
     await sleep(200);
-    check((await p.evaluate(() => document.activeElement?.getAttribute("aria-expanded"))) === "false", `${n.key} Esc 收起，焦点回到孵化行`);
+    check((await p.evaluate(() => document.activeElement?.hasAttribute("data-hatch-row"))), `${n.key} Esc 收起，焦点回到孵化行`);
 
     await buildRule(w.c, sid);
     await until(async () => (await hatchView(w.c)).phase === "hatched", `${n.key} 已孵化`);
@@ -257,20 +258,13 @@ try {
     await sleep(500);
     await shot(p, `N-${n.key}-6-诞生记录`, { crop: false });
     check((await p.locator("[data-hatch-birth-link]").count()) === 0, `${n.key} 链接点过收起`);
-    if (n.key === "zh") {
-      // 深色
-      await p.evaluate(() => (document.documentElement.dataset.theme = "dark"));
-      await sleep(200);
-      await shot(p, `N-zh-6b-诞生记录-深色`, { crop: false });
-      await p.evaluate(() => delete document.documentElement.dataset.theme);
-    }
   }
 
   // =========================== M 390 宽：抽屉 ===========================
   if (want("M") && made.zh) {
     const { page: p, id } = made.zh;
     await p.setViewportSize({ width: 390, height: 844 });
-    await p.evaluate((k) => localStorage.removeItem(k), `kumi-hatch-closed:${id}`);
+    await p.evaluate((ks) => ks.forEach((k) => localStorage.removeItem(k)), [`kumi-hatch-closed:${id}`, `kumi-hatch-birth-seen:${id}`]);
     await p.goto(base + "/#/");
     await sleep(1500);
     check((await p.evaluate((k) => localStorage.getItem(k), `kumi-hatch-closed:${id}`)) === null, "M 抽屉关着时不播（本地没记已播）");
@@ -281,6 +275,7 @@ try {
     await p.evaluate(() => document.getAnimations().forEach((a) => a.play()));
     await sleep(1500);
     check((await p.evaluate((k) => localStorage.getItem(k), `kumi-hatch-closed:${id}`)) !== null, "M 打开抽屉补播一次，记下已播");
+    check((await p.locator("[data-hatch-birth-link]").count()) === 1, "M 手机上定格后也有「看看它是怎么长出来的」");
     await shot(p, "M-390-抽屉-定格", { crop: false });
     await p.locator("[data-hatch-ring-button]").click();
     await p.locator("[data-hatch-parts]").first().waitFor({ timeout: 5000 });
@@ -292,13 +287,14 @@ try {
   if (want("R") && made.ja) {
     const { page: p, id } = made.ja;
     await p.emulateMedia({ reducedMotion: "reduce" });
-    await p.evaluate((k) => localStorage.removeItem(k), `kumi-hatch-closed:${id}`);
+    await p.evaluate((ks) => ks.forEach((k) => localStorage.removeItem(k)), [`kumi-hatch-closed:${id}`, `kumi-hatch-birth-seen:${id}`]);
     await p.reload();
     await progress(p).waitFor();
     check((await p.locator("[data-hatch-ring][data-closing]").count()) === 0 && (await p.locator("[data-ring-closed]").count()) >= 1, "R 减少动态效果：不播动画，直接是合上的样子");
     await sleep(400);
     const live = await p.locator("[data-hatch-progress] [role=status]").innerText();
     check(live.length > 10, `R 读屏照常播报：${live}`);
+    check((await p.locator("[data-hatch-birth-link]").count()) === 1, "R 减少动态效果：链接当场出现");
     await shot(p, "R-减少动态效果-ja");
   }
 
@@ -326,9 +322,10 @@ try {
     await w.c("/onboarding/act", "POST", { step: "hatch", choice: "accept", name: "示例的空间", then: "sample" });
     await p.reload();
     await until(async () => /还差真实数据 · 1 \/ 4/.test(await text(p)), "S 还差真实数据 · 1 / 4");
+    await sleep(2500);
     check((await p.locator('[data-ring-cell][data-state="sample"]').count()) === 2, "S 连接、本体两段点线");
     await shot(p, "S-示例-还差真实数据");
-    await progress(p).locator("button[aria-expanded]").hover();
+    await progress(p).locator("[data-hatch-row]").hover();
     await p.locator("[data-hatch-parts]").first().waitFor({ timeout: 3000 });
     await sleep(300);
     await sleep(800);
@@ -349,9 +346,10 @@ try {
     await w.c("/onboarding/act", "POST", { step: "invite", choice: "skip" });
     await p.reload();
     await until(async () => /还差规则 · 3 \/ 4/.test(await text(p)), "K 还差规则 · 3 / 4");
+    await sleep(2500);
     check((await p.locator('[data-ring-cell="rule"][data-state="skipped"]').count()) === 1, "K 规则段画虚线");
     await shot(p, "K-跳过-还差规则");
-    await progress(p).locator("button[aria-expanded]").hover();
+    await progress(p).locator("[data-hatch-row]").hover();
     await p.locator("[data-hatch-parts]").first().waitFor({ timeout: 3000 });
     await sleep(300);
     const kc = await p.locator("[data-hatch-parts]").first().innerText();

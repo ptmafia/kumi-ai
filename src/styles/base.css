@@ -411,10 +411,10 @@
 }
 @keyframes hatch-ring-segs {
   0%,
-  60% {
+  62% {
     opacity: 1;
   }
-  80%,
+  64%,
   100% {
     opacity: 0;
   }
@@ -424,7 +424,7 @@
   60% {
     opacity: 0;
   }
-  80%,
+  62%,
   100% {
     opacity: 1;
   }
@@ -436,10 +436,10 @@
     transform: rotate(-90deg);
   }
   24% {
-    opacity: 1;
+    opacity: 0.35;
   }
   56% {
-    opacity: 1;
+    opacity: 0.35;
   }
   60%,
   100% {
@@ -478,6 +478,25 @@
   animation: hatch-ring-light 1.2s linear both;
 }
 
+/* 孵化的环：一格刚长出来时环外淡淡亮一下强调色（约 0.8 秒淡出；只动 opacity），减少动态效果时不亮 */
+@keyframes ring-new {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+[data-ring-new]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  box-shadow: 0 0 0 4px var(--accent-ring);
+  pointer-events: none;
+  animation: ring-new 0.8s ease-out both;
+}
+
 /* 从侧栏「看看它是怎么长出来的」过来：诞生记录卡外框亮一下（src/features/hatch/live.ts openBirth，2 秒后取消）；
    只渐隐外框这一层的 opacity；减少动态效果时静态高亮 2 秒 */
 @keyframes birth-flash {
@@ -512,6 +531,9 @@
   .hatch-ring-light,
   [data-birth-flash]::after {
     animation: none !important;
+  }
+  [data-ring-new]::after {
+    display: none;
   }
   .hatch-ring-light,
   [data-closing] .hatch-ring-segs {

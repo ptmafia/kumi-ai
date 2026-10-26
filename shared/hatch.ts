@@ -222,7 +222,8 @@ export type BirthItem = { kind: "ui" | "connection" | "ontology" | "answer" | "r
 export type BirthNext = { label: string; resume?: true; send?: string };
 /** start：真正的 0（进上手的时刻）；ms：从 0 到写下这份记录用了多久 */
 /** cells / skipped：写这份记录时四格的样子（标题前的环按它画；四格都是真的 = 合上的环） */
-export type BirthRecord = { name: string; start: number; ms: number; items: BirthItem[]; next: BirthNext[]; cells: HatchCells; skipped: HatchCell[] };
+/** later：环在对话以外合上时重写的那份（卡片顶上说明为什么出现） */
+export type BirthRecord = { name: string; start: number; ms: number; items: BirthItem[]; next: BirthNext[]; cells: HatchCells; skipped: HatchCell[]; later?: true };
 
 const OTHER_PLATFORMS: Record<WorkRole | "none", StandardPlatform[]> = {
   ads: ["shopify", "ptengine"],

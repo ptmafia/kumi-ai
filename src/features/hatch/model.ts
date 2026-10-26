@@ -90,7 +90,7 @@ export function ringGlyph(name: string): { text: string; size: number } | null {
     return { text: letter, size: 13 };
   }
   const digit = gs.find((g) => /^\p{Nd}/u.test(g));
-  return digit ? { text: digit[0]!, size: 13.5 } : null;
+  return digit ? { text: [...digit][0]!, size: 13.5 } : null;
 }
 
 const chat = (v: Pick<HatchView, "sessionId">): Route => ({ name: "chat", sessionId: v.sessionId });
@@ -158,6 +158,9 @@ export function cardLine(c: HatchCell, v: Pick<HatchView, "cells" | "platform" |
   return { state, status, text: t("hatch::建第一条规则"), action: { label: t("hatch::建一条"), route: chat(v) } };
 }
 
+/** 悬停卡底部一句：有示例时说怎么把点线变实线；其余说四样都长出来环就合上 */
+export const cardFooter = (v: Pick<HatchView, "cells">) => (HATCH_CELLS.some((c) => v.cells[c] === "sample") ? t("hatch::接上真实数据，点线就变实线") : t("hatch::四样都长出来，环就合上"));
+
 // ---------------------------------------------------------------- 合环只播一次（浏览器本地）
 
 type LocalStore = { getItem(k: string): string | null; setItem(k: string, v: string): void } | null;
@@ -211,9 +214,10 @@ export function rememberCells(store: Store | null, ws: string, cells: HatchCells
 
 /**
  * 会话列表里「开始使用 Kumi」的标签（2026-10-26 孵化闭环）：跟着孵化走——孵化中「孵化中」，合上「已孵化」（带合上的环）；不再显示「搭建」。
- * 别的会话、孵化行收走后（7 天后没有 hatch）返回 null（照旧用搭建标签）。
+ * 别的会话、孵化行收走后（7 天后没有 hatch）返回 null（照旧用搭建标签）。swapPending：侧栏正在播合环、还没到换字的那一刻。
  */
-export function hatchListTag(v: Pick<HatchView, "phase" | "sessionId"> | null | undefined, sessionId: string): { text: string; closed: boolean } | null {
+export function hatchListTag(v: Pick<HatchView, "phase" | "sessionId"> | null | undefined, sessionId: string, swapPending = false): { text: string; closed: boolean } | null {
   if (!v || v.sessionId !== sessionId) return null;
-  return v.phase === "hatched" ? { text: t("hatch-tag::已孵化"), closed: true } : { text: t("hatch-tag::孵化中"), closed: false };
+  // 合环换字前（960ms 内）还写「孵化中」，和环同一刻换
+  return v.phase === "hatched" && !swapPending ? { text: t("hatch-tag::已孵化"), closed: true } : { text: t("hatch-tag::孵化中"), closed: false };
 }

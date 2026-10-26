@@ -13,7 +13,7 @@ import { go } from "@/app/useRoute";
 import { useIsNew } from "@/features/ui-config/live";
 import { useViewport } from "@/lib/useViewport";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
-import { CELL_LABEL, birthSeen, cardLine, cellState, markBirthSeen, progressText, rowAria, type RingState } from "./model";
+import { CELL_LABEL, birthSeen, cardFooter, cardLine, cellState, markBirthSeen, progressText, rowAria, type RingState } from "./model";
 import { HatchRing, HatchSegmentIcon } from "./HatchRing";
 import { openBirth, useHatchClosing } from "./live";
 
@@ -27,7 +27,7 @@ const local = () => {
 const HOVER_OPEN_MS = 300;
 const HOVER_CLOSE_MS = 150;
 
-/** 刚亮的格子（任意一格）：环后面短暂一圈浅绿（复用界面配置的 data-ui-new） */
+/** 刚亮的格子（任意一格）：环外淡淡亮一下强调色（data-ring-new，约 0.8 秒淡出；合环时不叠加） */
 function useAnyNew() {
   const a = useIsNew("hatch:ui");
   const b = useIsNew("hatch:connection");
@@ -111,7 +111,7 @@ export function HatchProgress({ view, fresh, ws }: { view: HatchView; fresh: Hat
 
   const card = (
     <div data-hatch-parts className="flex flex-col gap-1.5">
-      <p className="m-0 px-1.5 text-micro font-medium text-ink-3">{t("hatch::你的 Kumi 的四个部分")}</p>
+      <p className="m-0 px-1.5 text-micro font-medium text-ink-3">{t("hatch::你的 Kumi · 四个部分")}</p>
       <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
         {HATCH_CELLS.map((c, i) => {
           const line = cardLine(c, view);
@@ -157,7 +157,7 @@ export function HatchProgress({ view, fresh, ws }: { view: HatchView; fresh: Hat
           {t("hatch::看诞生记录")} →
         </button>
       ) : (
-        <p className="m-0 px-1.5 text-micro break-words text-ink-3">{t("hatch::四样都是真的，环就合上：规则盯到的变化会回到「今天」")}</p>
+        <p className="m-0 px-1.5 text-micro break-words text-ink-3">{cardFooter(view)}</p>
       )}
     </div>
   );
@@ -167,24 +167,27 @@ export function HatchProgress({ view, fresh, ws }: { view: HatchView; fresh: Hat
       <Popover open={open && !narrow} onOpenChange={(o) => (o ? setOpen(true) : close())} modal={false}>
         <PopoverAnchor asChild>
           <div className="flex w-full min-w-0 items-center gap-2.5 rounded-md px-2 py-1.5 transition-colors duration-fast ease-standard hover:bg-selected/60">
-            {/* 点环：展开四格的卡（手机上没有悬停，就靠它）；键盘从整行按 ↓ 打开，环不进 Tab 顺序 */}
+            {/* 点环：展开四格的卡（手机上没有悬停也没有方向键，就靠它：窄屏时进 Tab 顺序、读屏读得到）；宽屏键盘从整行按 ↓ 打开，环不进 Tab 顺序 */}
             <button
               type="button"
-              tabIndex={-1}
-              aria-hidden
+              tabIndex={narrow ? 0 : -1}
+              aria-hidden={narrow ? undefined : true}
+              aria-label={narrow ? t("hatch::你的 Kumi · 四个部分") : undefined}
+              aria-expanded={narrow ? open : undefined}
               data-hatch-ring-button
-              data-ui-new={isNew ? "" : undefined}
+              data-ring-new={isNew && !closing ? "" : undefined}
               onClick={() => (open ? close() : show(false))}
               onPointerMove={(e) => e.pointerType === "mouse" && open && onRingMove(e)}
-              className="relative hit-area -m-0.5 inline-flex rounded-full p-0.5 outline-none"
+              className="relative hit-area -m-0.5 inline-flex rounded-full p-0.5 outline-none focus-visible:shadow-focus max-md:[--hit-min:44px]"
             >
               <HatchRing name={view.name} states={states} closed={hatched} closing={closing} drawCell={drawCell} hot={open ? hot : null} />
             </button>
             <button
               ref={rowRef}
               type="button"
+              data-hatch-row
               aria-label={rowAria(shown)}
-              aria-expanded={open}
+              aria-keyshortcuts={narrow ? undefined : "ArrowDown"}
               onClick={onRow}
               onKeyDown={onRowKey}
               className="relative hit-area flex min-w-0 flex-1 flex-col gap-0.5 rounded-md text-left outline-none focus-visible:shadow-focus"

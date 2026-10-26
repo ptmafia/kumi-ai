@@ -165,7 +165,7 @@ test("诞生记录：「增长小队 从 0 到 1 用了 2 分 5 秒」、按时�
     skipped: [],
   };
   const html = render({ v: 1, step: "birth", text: "这些都在资产库里…", birth } as OnboardingNoteDetails, api(st({ current: "invite", hatch: { startedAt: 0 } }), null));
-  assert.match(html, /增长小队 从 0 到 1 用了 2 分 5 秒/);
+  assert.match(html, /增长小队 已经长出 2 \/ 4 · 用了 2 分 5 秒/);
   assert.match(html, /data-hatch-birth/);
   assert.equal((html.match(/data-birth-item/g) ?? []).length, 3);
   for (const x of ["界面", "团队默认 v1", "连接", "Meta", "第一个答案", "（示例）", "还能长出来的", "接上真实数据", "建第一条自动规则"]) assert.match(html, new RegExp(x), x);

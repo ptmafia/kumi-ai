@@ -694,14 +694,15 @@ export async function resumeOnboarding(ctx: Context): Promise<OnboardingState | 
 
 /**
  * 环在对话以外合上（2026-10-26 孵化闭环）：四格都是真的、最近那份诞生记录还没合上时，按当时的资产重写一份（同「回到接数据后重写一份」：
- * birthRecord + 诞生记录说明，写进「开始使用 Kumi」）。只在已经写过诞生记录、或上手已走完、且没有在等的运行时写（不和运行结束钩子、
- * 点选抢比较后写；在对话里合上时由叫上同事前那份负责）。只写诞生记录，不再问叫上同事。比较后写：并发读 bootstrap 只有一个写成。
+ * birthRecord + 诞生记录说明，写进「开始使用 Kumi」）。没有在等的运行时写（不和运行结束钩子抢比较后写；在对话里建规则时由运行结束后、
+ * 叫上同事前那份负责）；上手还停在中途（「今天」的建规则卡没点）也当场写，记下 birthAt，之后走到叫上同事不再重写、上手停在原来那一步。
+ * 只写诞生记录，不再问叫上同事。比较后写：并发读 bootstrap 只有一个写成。
  */
 export async function closeBirth(ctx: Context, row: OnboardingRow, s: OnboardingState): Promise<boolean> {
   const h = s.hatch;
-  if (!row.sessionId || s.track !== "owner" || !h?.confirmedAt || h.birthClosed || s.await || !(h.birthAt || s.current === null)) return false;
+  if (!row.sessionId || s.track !== "owner" || !h?.confirmedAt || h.birthClosed || s.await) return false;
   const locale = localeOf(row);
-  const birth = await birthRecord(ctx, row, s, locale);
+  const birth = { ...(await birthRecord(ctx, row, s, locale)), later: true as const };
   if (!allReal(birth.cells)) return false;
   const next: OnboardingState = { ...s, rev: s.rev + 1, hatch: { ...h, birthAt: Date.now(), birthClosed: true } };
   if (!(await saveState(row, next))) return false;

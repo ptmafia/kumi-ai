@@ -423,3 +423,27 @@ test("对话以外合上：跳过了规则走完上手 → 过几天在别处建
   await Promise.all([boot(as), boot(as)]);
   assert.equal((await notes(sid, as)).filter((n) => n.step === "birth").length, 2, "再读、并发读都不再写");
 });
+
+test("复核 I1：上手停在「今天」那一步没点、在别处建了规则 → 环合上时诞生记录当场写一份（不等回去点），之后走到叫上同事不再重写；第一次合上时并发读 bootstrap 只写一份", async () => {
+  const { as, sid } = await freshWorkspace("停在今天的空间");
+  await act({ step: "role", choice: "pick", role: "ads" }, as);
+  const r = await act({ step: "hatch", choice: "accept", name: "停在今天的空间", then: "platform" }, as);
+  const integId = r.body.connect.integrationId;
+  const full = (await app.request(`/resources/${integId}`, "GET", undefined, as)).body;
+  await app.request(`/resources/${integId}`, "PUT", { kind: "integration", name: full.name, data: { ...full.data, baseUrl: fake.integrations().meta.data.baseUrl } }, as);
+  await app.request(`/integrations/${integId}/credentials`, "PUT", { scope: "workspace", credentials: JSON.parse(fake.integrations().meta.secret) }, as);
+  await until(async () => (await view(as)).state.current === "today", "接好后到「今天」");
+  const { OntoRules } = await import("../server/db/entities.ts");
+  const wsId = (await repo(Onboarding).findOneByOrFail({ sessionId: sid })).workspaceId;
+  const src = await repo(OntoRules).findOneOrFail({ where: {}, order: { createdAt: "ASC" } });
+  await repo(OntoRules).insert({ ...src, id: "rule_today_" + Date.now(), workspaceId: wsId, createdAt: Date.now() });
+  const bs = await Promise.all([boot(as), boot(as), boot(as)]);
+  assert.ok(bs.every((b) => b.hatch.phase === "hatched"));
+  let births = (await notes(sid, as)).filter((n) => n.step === "birth");
+  assert.equal(births.length, 1, "合上的同一刻就有诞生记录（并发读只写一份）");
+  assert.equal(births[0].birth.cells.rule, "lit");
+  assert.equal((await view(as)).state.current, "today", "上手停在原来那一步，不改状态机");
+  await act({ step: "today", choice: "skip" }, as);
+  births = (await notes(sid, as)).filter((n) => n.step === "birth");
+  assert.equal(births.length, 1, "走到叫上同事不再重写");
+});

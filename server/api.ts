@@ -917,6 +917,12 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       }
       if (parts[1] === "receipts" && parts[3] === "revert" && parts.length === 4 && method === "POST") return send(res, await D.revertDecision(ctx, parts[2]));
     }
+    // 缺什么自己提（流 g，server/suggestions/service.ts）：「不再提」的建议与恢复（设置 → 个性化；只给所有者）
+    if (parts[0] === "suggestions") {
+      const SG = await import("./suggestions/service.ts");
+      if (parts[1] === "muted" && parts.length === 2 && method === "GET") return send(res, { items: await SG.mutedSuggestions(ctx) });
+      if (parts[2] === "unmute" && parts.length === 3 && method === "POST") return send(res, await SG.unmuteSuggestion(ctx, parts[1]));
+    }
     if (parts[0] === "bootstrap" && method === "GET") {
       const list = await workspaces(user.id);
       // 会话不再全量下发（规模化审查 S-04 / S-05）：只带侧边栏「最近」（真实会话、未归档、最近 30 个）与运行中的会话；

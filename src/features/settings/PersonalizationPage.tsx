@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Check, Download, Pencil, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
-import { api, del, download, patch } from "@/api";
+import { api, del, download, patch, post } from "@/api";
 import { go } from "@/app/useRoute";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { SwitchRow } from "@/components/FormRow";
@@ -117,6 +117,53 @@ export function MemoryRow({ item, onSaved, onDelete }: { item: PersonalMemoryIte
         </div>
       )}
     </li>
+  );
+}
+
+/**
+ * 不再提的建议（缺什么自己提，流 g）：所有者在「等你处理」里点过「不再提」的建议，在这里能恢复；恢复后从头算，再碰到、过了门槛才提。
+ * 没有时整段不出现。
+ */
+type MutedSuggestion = { id: string; title: { m: string; p?: Record<string, string | number> }; at: number };
+export function MutedSuggestions() {
+  const [items, setItems] = useState<MutedSuggestion[] | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  useEffect(() => {
+    api<{ items: MutedSuggestion[] }>("/suggestions/muted")
+      .then((r) => setItems(r.items))
+      .catch(() => setItems([]));
+  }, []);
+  if (!items?.length) return null;
+  const restore = async (x: MutedSuggestion) => {
+    setBusy(x.id);
+    try {
+      await post(`/suggestions/${encodeURIComponent(x.id)}/unmute`, {});
+      setItems((l) => (l ?? []).filter((y) => y.id !== x.id));
+      toast.success(t("已恢复：再碰到时 Kumi 会重新提"));
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <section aria-labelledby="muted-suggestions" className="flex flex-col gap-2 border-t border-divider pt-5">
+      <h2 id="muted-suggestions" className="m-0 text-ui font-semibold text-ink">
+        {t("不再提的建议")}
+      </h2>
+      <p className="m-0 text-caption text-ink-3">{t("你在「等你处理」里点过「不再提」的建议补上。恢复后从头算：再有人碰到、过了门槛才会重新提。")}</p>
+      <ul aria-label={t("不再提的建议")} className="m-0 list-none rounded-lg border border-border-soft bg-surface px-4">
+        {items.map((x) => (
+          <li key={x.id} data-muted-suggestion className="flex min-w-0 items-center gap-3 border-b border-divider py-2.5 last:border-b-0">
+            <span className="min-w-0 flex-1 text-ui break-words text-ink">{t(x.title.m, x.title.p)}</span>
+            <span className="shrink-0 text-caption text-ink-3">{formatListTime(x.at)}</span>
+            <Button size="sm" variant="ghost" disabled={busy === x.id} onClick={() => void restore(x)}>
+              {t("恢复")}
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -246,6 +293,7 @@ export function PersonalizationPage({ owner = false, today = false, refresh, dat
           </section>
           {today && <TodaySettings />}
           {boot && <MyAutoApprove data={boot} refresh={refresh} />}
+          {owner && <MutedSuggestions />}
           {owner && s && <WorkspaceMemorySwitch enabled={s.workspaceEnabled} busy={busy} onChange={(v) => void setWorkspace(v)} />}
         </div>
       )}

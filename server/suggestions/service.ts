@@ -216,3 +216,23 @@ export async function suggestionLinesFor(ctx: Context, sessionId: string, now = 
   }
   return out;
 }
+
+/** 「不再提」的建议（设置 → 个性化 → 不再提的建议；只给所有者） */
+export async function mutedSuggestions(ctx: Context): Promise<{ id: string; kind: SuggestionKind; title: import("../../shared/decisions.ts").DecisionText; at: number }[]> {
+  if (ctx.role !== "owner") {
+    const { fail } = await import("../store.ts");
+    fail(403, "只有所有者能管理建议补上");
+  }
+  const { suggestionTitle } = await import("../../shared/suggestions.ts");
+  const rows = await repo(Suggestions).find({ where: { workspaceId: ctx.workspaceId, status: "muted" }, order: { decidedAt: "DESC" }, take: 100 });
+  return rows.map((r) => ({ id: r.id, kind: r.kind as SuggestionKind, title: suggestionTitle(r.kind as SuggestionKind, detailOf(r)), at: Number(r.decidedAt ?? r.lastSeenAt) }));
+}
+
+/** 恢复一条「不再提」：从头算（再碰到、过了门槛才提） */
+export async function unmuteSuggestion(ctx: Context, sid: string, now = Date.now()): Promise<{ ok: true }> {
+  const { fail } = await import("../store.ts");
+  if (ctx.role !== "owner") fail(403, "只有所有者能管理建议补上");
+  const r = await repo(Suggestions).update({ id: sid, workspaceId: ctx.workspaceId, status: "muted" }, { status: "open", since: now, until: null, wishedBy: null, decidedBy: null, decidedAt: null });
+  if (!r.affected) fail(404, "这条建议已经不在了");
+  return { ok: true };
+}

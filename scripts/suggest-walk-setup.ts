@@ -42,7 +42,7 @@ await request("/resources", "POST", { kind: "provider", name: "假模型", data:
 const integrations = JSON.parse(env.WALK_INTEGRATIONS ?? "{}") as Record<string, { name: string; data: Record<string, unknown>; secret: string }>;
 const { addResource } = await import("../server/store.ts");
 await addResource(ctx, "integration", integrations.shopify.name, integrations.shopify.data, integrations.shopify.secret);
-await addResource(ctx, "integration", integrations.meta.name, { ...integrations.meta.data, slug: "meta-ads-walk" }, integrations.meta.secret);
+await addResource(ctx, "integration", integrations.meta.name, { ...integrations.meta.data, slug: "meta-ads-walkthrough8" }, integrations.meta.secret);
 // Google Ads：草稿、没连上（问到它时「还没接入」；补上时先接后答复用这个草稿，填好凭据自动发布）
 const { standardIntegration } = await import("../shared/connect-first.ts");
 const gdef = { ...standardIntegration("google_ads")!, baseUrl: integrations.google_ads.data.baseUrl, status: "draft" };

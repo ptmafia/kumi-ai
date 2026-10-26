@@ -90,6 +90,8 @@ export type SuggestionLineView = {
   /** 决策台里的 id（「现在补上」用） */
   itemId: string;
   kind: SuggestionKind;
+  /** 连接类：哪个平台（补上后回答下面不再写「X 的数据还没接入」） */
+  platform?: string;
   /** proposed：已提（在「等你处理」里）；building：正在补；done：补上了；failed：没建成 */
   state: "proposed" | "building" | "done" | "failed";
   title: DecisionText;
@@ -106,6 +108,6 @@ export type SuggestionLineView = {
   fillSessionId?: string;
   /** 没建成的原因 */
   reason?: DecisionText;
-  /** 看的人能不能当场「现在补上」（所有者，且这条在清单里） */
+  /** 看的人能不能当场「现在补上」/「再试」（所有者，且这条在清单里） */
   canFill: boolean;
 };

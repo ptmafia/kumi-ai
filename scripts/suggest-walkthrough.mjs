@@ -245,7 +245,8 @@ try {
         const sec = P.owner.locator("section[aria-labelledby='muted-suggestions']");
         await sec.waitFor({ timeout: 15000 });
         if (!(await sec.innerText()).includes(T[lang].muted)) throw new Error("个性化里没有不再提的建议");
-        await geom(P.owner, `S7 ${lang} ${width}`).catch(() => {});
+        const over = await P.owner.evaluate(() => document.scrollingElement.scrollWidth - document.scrollingElement.clientWidth);
+        if (over > 1) errors.push(`[S7 ${lang} ${width}] 页面横向滚动 ${over}`);
         await shot(P.owner, `个性化-不再提的建议-${lang}-${width}`, sec);
       });
     }
@@ -254,7 +255,8 @@ try {
 
   // ---------------- 键盘：Tab 到「现在补上」，Enter 拍板；减少动态效果下同一行 ----------------
   await step("S2 键盘与减少动态效果", P.owner, async () => {
-    const reduced = await mkPage(owner, true);
+    const reduced = P.owner;
+    await reduced.emulateMedia({ reducedMotion: "reduce" });
     await open(reduced, sidOwn, 1440);
     const btn = line(reduced, "proposed").locator("[data-suggestion-fill]");
     await btn.focus();
@@ -266,7 +268,7 @@ try {
     await reduced.keyboard.press("Enter");
     await reduced.locator("[data-sonner-toast]").first().waitFor({ timeout: 15000 });
     await shot(reduced, "所有者-补上之后的提示");
-    await reduced.context().close();
+    await reduced.emulateMedia({ reducedMotion: "no-preference" });
   });
 
   // ---------------- 补上：自动化先跑一次 → 已补上 · 重新回答 ----------------
@@ -319,7 +321,7 @@ try {
   await step("S5 已补上 · 重新回答", P.lin, async () => {
     const g = fake.integrations().google_ads;
     const cur = await owner.api("GET", `/resources/${setup.googleAdsId}`);
-    await owner.api("PUT", `/resources/${setup.googleAdsId}`, { name: cur.name, data: { ...g.data, status: "draft" } });
+    await owner.api("PUT", `/resources/${setup.googleAdsId}`, { kind: "integration", name: cur.name, data: { ...g.data, status: "draft" } });
     const cred = await owner.api("PUT", `/integrations/${setup.googleAdsId}/credentials`, { scope: "workspace", credentials: JSON.parse(g.secret) });
     if (!cred.autoPublished) throw new Error("没有自动发布：" + JSON.stringify(cred).slice(0, 300));
     for (const lang of ["zh", "en", "ja"]) {

@@ -47,3 +47,10 @@ test("标题按种类写，用户内容只进参数", () => {
   assert.equal(decisionTextRaw(suggestionTitle("action", { integrationName: "Meta 广告", actionTitle: "调整日预算", term: "Meta 改预算" })), "让 Kumi 能在「Meta 广告」上调整日预算");
   assert.equal(decisionTextRaw(suggestionTitle("action", { term: "Meta 改预算" })), "让 Kumi 能做「Meta 改预算」");
 });
+
+test("浏览器的译文分块也带上建议补上的字典（src/lib/locale-en / locale-ja，走查发现界面上漏译）", async () => {
+  const en = (await import("../src/lib/locale-en.ts")).default;
+  const ja = (await import("../src/lib/locale-ja.ts")).default;
+  assert.equal(en["补上 {platform} 数据"], "Add {platform} data");
+  assert.equal(ja["补上 {platform} 数据"], "{platform} のデータを補う");
+});

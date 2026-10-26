@@ -80,5 +80,6 @@ const dict: Record<string, string> = {
   "没建成：搭建会话里那一轮出错了，在会话里看原因": "Couldn't add: the build conversation hit an error. See why in the conversation",
   "只有所有者能管理建议补上": "Only the owner can manage suggestions",
   "suggest::看过程": "See progress",
+  "再试": "Try again",
 };
 export default dict;

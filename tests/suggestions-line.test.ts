@@ -87,3 +87,24 @@ test("正在补：所有者看得到搭建会话；补上了写谁、哪天、�
   await repo(Suggestions).update({ id: conn.id }, { status: "dismissed", until: at + 1e10 });
   assert.equal(await lineOf(member, "connection"), undefined);
 });
+
+test("走查修复：补上了的平台回答下面不再写「还没接入」；没建成带标题、所有者能再试；点了「现在补上」先写成正在补上", async () => {
+  const { visibleConnectOffers } = await import("../src/features/conversation/SuggestionLine.tsx");
+  const offers = [{ key: "google_ads" }, { key: "tiktok" }];
+  const done = { id: "x", itemId: "suggestion:x", kind: "connection", platform: "google_ads", state: "done", title: { m: "补上 {platform} 数据", p: { platform: "Google Ads" } }, owners: [], week: 0, canFill: false } as SuggestionLineView;
+  assert.deepEqual(visibleConnectOffers(offers, [done]).map((o) => o.key), ["tiktok"]);
+  assert.equal(visibleConnectOffers(offers, [{ ...done, state: "building" }]).length, 2);
+  const failed = { ...done, kind: "skill", platform: undefined, state: "failed", title: { m: "把「{term}」存成技能", p: { term: "周报整理" } }, reason: { m: "没建成：搭建会话里那一轮出错了，在会话里看原因" }, canFill: true } as SuggestionLineView;
+  assert.equal(suggestionNote(failed), "把「周报整理」存成技能 · 没建成：搭建会话里那一轮出错了，在会话里看原因");
+  assert.match(renderToStaticMarkup(h(SuggestionLine, { items: [failed] })), /再试/);
+});
+
+test("走查修复：点过「重新回答」后不再给；正在补时看的人是拍板的人不写自己的名字", async () => {
+  const { reaskedLater } = await import("../src/features/conversation/SuggestionLine.tsx");
+  const turns = [{ user: { text: "上周 Google Ads 和 Meta 哪个 ROAS 高？" } }, { user: { text: "上周 Google Ads 和 Meta 哪个 ROAS 高？ " } }];
+  assert.equal(reaskedLater(turns, 0), true);
+  assert.equal(reaskedLater(turns, 1), false);
+  await repo(Suggestions).update({ id: rep.id }, { status: "building", decidedBy: ownerId, doneAt: null });
+  assert.equal((await lineOf(owner, "report"))!.by, undefined);
+  assert.equal((await lineOf(member, "report"))!.by, "Nathan");
+});

@@ -206,16 +206,18 @@ export async function suggestionLinesFor(ctx: Context, sessionId: string, now = 
       id: r.id,
       itemId: `suggestion:${r.id}`,
       kind: r.kind as SuggestionKind,
+      ...(r.kind === "connection" && d.platform ? { platform: d.platform } : {}),
       state,
       title: suggestionTitle(r.kind as SuggestionKind, d),
       owners: owners.map((x) => nameOf(x.userId)).filter(Boolean),
       week: o?.facts.week ?? 0,
       ...(r.wishedBy ? { wishedBy: r.wishedBy === ctx.userId ? "" : nameOf(r.wishedBy) } : {}),
-      ...(r.decidedBy && state !== "proposed" ? { by: nameOf(r.decidedBy) } : {}),
+      // 正在补：看的人就是拍板的人时不写「（自己）」
+      ...(r.decidedBy && state !== "proposed" && !(state === "building" && r.decidedBy === ctx.userId) ? { by: nameOf(r.decidedBy) } : {}),
       ...(state === "done" && r.doneAt ? { at: Number(r.doneAt) } : state === "building" && r.decidedAt ? { at: Number(r.decidedAt) } : {}),
       ...(isOwner && r.fillSessionId && (state === "building" || state === "failed") ? { fillSessionId: r.fillSessionId } : {}),
       ...(state === "failed" && res.reason ? { reason: res.reason } : {}),
-      canFill: isOwner && state === "proposed",
+      canFill: isOwner && (state === "proposed" || (state === "failed" && !!o)),
     } satisfies import("../../shared/suggestions.ts").SuggestionLineView;
     const runId = latest.get(r.id)!;
     out.set(runId, [...(out.get(runId) ?? []), line]);

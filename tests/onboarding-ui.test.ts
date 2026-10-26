@@ -134,7 +134,7 @@ test("孵化确认卡（已经确认过）：显示确认时起的名字（不�
 });
 
 test("同一段对话里两张诞生记录：标题的 id 不重复", () => {
-  const birth = { name: "x", start: 0, ms: 1000, items: [], next: [] };
+  const birth = { name: "x", start: 0, ms: 1000, items: [], next: [], cells: { ui: "lit", connection: "lit", ontology: "lit", rule: "waiting" } as const, skipped: [] };
   const one = render({ v: 1, step: "birth", text: "", birth } as OnboardingNoteDetails, api(st({ current: null }), null), "a");
   const two = render({ v: 1, step: "birth", text: "", birth } as OnboardingNoteDetails, api(st({ current: null }), null), "b");
   const id = (h: string) => h.match(/aria-labelledby="([^"]+)"/)![1];
@@ -161,9 +161,11 @@ test("诞生记录：「增长小队 从 0 到 1 用了 2 分 5 秒」、按时�
       { kind: "answer", at: 60_000, label: "上周的数", sample: true, route: { name: "answer" } },
     ],
     next: [{ label: "接上真实数据", resume: true }, { label: "建第一条自动规则", send: "帮我建一条每天检查的自动规则" }],
+    cells: { ui: "lit", connection: "lit", ontology: "waiting", rule: "waiting" },
+    skipped: [],
   };
   const html = render({ v: 1, step: "birth", text: "这些都在资产库里…", birth } as OnboardingNoteDetails, api(st({ current: "invite", hatch: { startedAt: 0 } }), null));
-  assert.match(html, /增长小队 从 0 到 1 用了 2 分 5 秒/);
+  assert.match(html, /增长小队 已经长出 2 \/ 4 · 用了 2 分 5 秒/);
   assert.match(html, /data-hatch-birth/);
   assert.equal((html.match(/data-birth-item/g) ?? []).length, 3);
   for (const x of ["界面", "团队默认 v1", "连接", "Meta", "第一个答案", "（示例）", "还能长出来的", "接上真实数据", "建第一条自动规则"]) assert.match(html, new RegExp(x), x);

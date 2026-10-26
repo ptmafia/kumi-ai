@@ -10,11 +10,11 @@ import { confirmOf } from "./model";
 
 export function learnSummary(preview: PreviewView | undefined, args: Record<string, unknown>): ApprovalSummary {
   const data = preview?.component === "learn" ? (preview.data as unknown as LearnCardData) : null;
-  const title = typeof args.title === "string" && args.title.trim() ? t("learn::记下从「{title}」学到的内容", { title: args.title.trim() }) : t("learn::记下学到的内容");
+  const title = t("learn::记下学到的内容");
   if (!data) return { title, facts: [], code: [] };
   const label = (a: Record<string, unknown>) => {
     const c = confirmOf(data, a);
     return c ? t(c.m, c.p) : null;
   };
-  return { title, facts: [], code: [], confirm: label(args) ?? undefined, confirmFor: label, blockedFor: t("learn::一条都没勾"), deny: t("learn::不用"), inlineEdit: true };
+  return { title, facts: [], code: [], confirm: label(args) ?? undefined, confirmFor: label, blockedFor: t("learn::一条都没勾"), confirmEmpty: t("learn::记下"), deny: t("learn::不用"), inlineEdit: true };
 }

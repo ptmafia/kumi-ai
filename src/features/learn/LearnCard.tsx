@@ -5,8 +5,8 @@
  *   - LearnedCard：结果卡（save_learnings 的结果 details）——现取批次（口径发布了吗、所有者点头了吗），每行写进了哪 · 状态 · 去看 · 撤回，
  *     底部「全部撤回」；原文在资产库里能打开。别人看这个会话时只读。
  */
-import { useCallback, useEffect, useId, useState } from "react";
-import { ArrowDown, ArrowRight, Check, CircleDashed, CornerUpRight, FileText, Undo2, X } from "lucide-react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { ArrowDown, ArrowRight, Check, ChevronDown, ChevronRight, CircleDashed, CornerUpRight, FileText, Undo2, X } from "lucide-react";
 import { api, post } from "@/api";
 import { go } from "@/app/useRoute";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -16,7 +16,7 @@ import { formatDay } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { learnKindLabel, learnTargetLabel, type LearnBatchItem, type LearnBatchView, type LearnCardData, type LearnCardItem, type LearnText } from "../../../shared/learn.ts";
-import { isChecked, ownerNote, resultTitle, rowStatus, skipOf, targetLine, toggleItem, type RowTone } from "./model";
+import { cardNote, conflictNote, isChecked, ownerNote, resultTitle, rowStatus, skipOf, targetLine, toggleItem, usageText, type RowTone } from "./model";
 
 /** 写出一段文案；参数里本身是源文案的（「写进：{target}」的去处名）也翻译 */
 const tx = (x: LearnText | null | undefined) => (x ? t(x.m, x.p ? Object.fromEntries(Object.entries(x.p).map(([k, v]) => [k, typeof v === "string" && v.startsWith("learn::") ? t(v) : v])) : undefined) : "");
@@ -61,26 +61,32 @@ function BeforeAfter({ it }: { it: LearnCardItem }) {
   );
 }
 
-function PreviewItem({ it, card, checked, onToggle }: { it: LearnCardItem; card: LearnCardData; checked: boolean; onToggle: (on: boolean) => void }) {
+function PreviewItem({ it, card, checked, collapsed, onExpand, onToggle }: { it: LearnCardItem; card: LearnCardData; checked: boolean; collapsed?: boolean; onExpand: (open: boolean) => void; onToggle: (on: boolean) => void }) {
   const id = useId();
   const note = ownerNote(it, card.owner);
+  const conflict = conflictNote(it);
   return (
-    <li data-learn-item={it.kind} data-learn-route={it.route} className={cn("flex min-w-0 gap-2.5 py-2.5", it.disabled && "opacity-70")}>
+    <li data-learn-item={it.kind} data-learn-route={it.route} data-learn-collapsed={collapsed || undefined} data-learn-unchecked={!checked || undefined} className="flex min-w-0 gap-2.5 py-2.5">
       {/* 勾选框点击区 44px（hit-area）；记不进去的不能勾 */}
       <Checkbox id={id} className="relative mt-0.5 hit-area" checked={checked} disabled={!!it.disabled} onCheckedChange={(v) => onToggle(!!v)} aria-describedby={`${id}-target`} />
-      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-        <label htmlFor={id} className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-          <KindTag kind={it.kind} />
-          <span className="min-w-0 text-ui font-medium break-words text-ink" data-user-content>
-            {it.title}
-          </span>
-        </label>
-        <div id={`${id}-target`} className={cn("text-caption", it.route === "owner" ? "text-warn-fg" : "text-ink-3")}>
+      {/* 勾掉的、记不进去的变淡（勾选框照常清楚） */}
+      <div className={cn("flex min-w-0 flex-1 flex-col gap-1.5 transition-opacity duration-fast motion-reduce:transition-none", !checked && "opacity-55")}>
+        <div className="flex min-w-0 items-start gap-1">
+          <label htmlFor={id} className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+            <KindTag kind={it.kind} />
+            <span className="min-w-0 text-ui font-medium break-words text-ink" data-user-content>
+              {it.title}
+            </span>
+          </label>
+          {/* 窄时收起的条目：点开看现在 / 学完、以后、出处 */}
+          {collapsed !== undefined && <ExpandToggle collapsed={collapsed} onClick={() => onExpand(collapsed)} />}
+        </div>
+        <div id={`${id}-target`} className="text-caption text-ink-3">
           {tx(targetLine(it, card.owner))}
-          {it.conflict && (
+          {conflict && (
             <span className="text-warn-fg">
               {" · "}
-              {t("learn::会替换现在这条")}
+              {t(conflict)}
             </span>
           )}
         </div>
@@ -88,7 +94,7 @@ function PreviewItem({ it, card, checked, onToggle }: { it: LearnCardItem; card:
           <p data-learn-disabled className="m-0 text-caption text-warn-fg">
             {tx(it.disabled)}
           </p>
-        ) : (
+        ) : collapsed ? null : (
           <>
             {it.kind !== "preference" && <BeforeAfter it={it} />}
             {it.kind === "preference" && (
@@ -96,34 +102,76 @@ function PreviewItem({ it, card, checked, onToggle }: { it: LearnCardItem; card:
                 {it.after}
               </div>
             )}
-            <p className="m-0 text-caption break-words text-ink-2">{t("learn::以后：{usage}", { usage: it.usage })}</p>
+            {/* 成员的口径：定下来之前仍按现在的口径算，不写「以后怎么用」 */}
+            {!(it.route === "owner" && it.kind === "definition") && <p className="m-0 text-caption break-words text-ink-2">{t("learn::以后：{usage}", { usage: usageText(it.usage) })}</p>}
             {note && <p className="m-0 text-caption text-ink-3">{tx(note)}</p>}
           </>
         )}
-        <p className="m-0 flex min-w-0 items-start gap-1 text-micro text-ink-3">
-          <FileText aria-hidden className="mt-px size-3 shrink-0" />
-          <span className="min-w-0 break-words" data-user-content>
-            {it.paragraph ? t("learn::第 {n} 段 · {quote}", { n: it.paragraph, quote: it.quote }) : it.quote}
-          </span>
-        </p>
+        {!collapsed && (
+          <p className="m-0 flex min-w-0 items-start gap-1 text-micro text-ink-3">
+            <FileText aria-hidden className="mt-px size-3 shrink-0" />
+            <span className="min-w-0 break-words" data-user-content>
+              {it.paragraph ? t("learn::第 {n} 段 · {quote}", { n: it.paragraph, quote: it.quote }) : it.quote}
+            </span>
+          </p>
+        )}
       </div>
     </li>
   );
 }
 
-/** 确认卡正文 */
-export function LearnPreview({ data, args, onArgs }: { data: LearnCardData; args: Record<string, unknown>; onArgs: (next: Record<string, unknown>) => void }) {
-  const skip = skipOf(args);
+function ExpandToggle({ collapsed, onClick }: { collapsed: boolean; onClick: () => void }) {
   return (
-    <div data-learn-preview className="flex min-w-0 flex-col rounded-md border border-warn-border bg-surface px-3 py-2.5">
+    <button type="button" aria-expanded={!collapsed} onClick={onClick} className="relative hit-area inline-flex shrink-0 items-center gap-0.5 rounded-xs px-1 py-0.5 text-caption text-ink-3 outline-none hover:bg-hover hover:text-ink focus-visible:shadow-focus">
+      {collapsed ? <ChevronRight aria-hidden className="size-3.5" /> : <ChevronDown aria-hidden className="size-3.5" />}
+      {collapsed ? t("learn::展开") : t("learn::收起")}
+    </button>
+  );
+}
+
+/** 卡片窄（手机、分栏旁，< 34rem）时收起不冲突的条目；compact 给静态测试用 */
+function useNarrow(compact?: boolean) {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const [narrow, setNarrow] = useState(!!compact);
+  useEffect(() => {
+    if (compact !== undefined || !ref.current || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(([e]) => setNarrow(e.contentRect.width < 544));
+    ro.observe(ref.current);
+    return () => ro.disconnect();
+  }, [compact]);
+  return { ref, narrow: compact ?? narrow };
+}
+
+/** 确认卡正文 */
+export function LearnPreview({ data, args, onArgs, compact }: { data: LearnCardData; args: Record<string, unknown>; onArgs: (next: Record<string, unknown>) => void; compact?: boolean }) {
+  const skip = skipOf(args);
+  const { ref, narrow } = useNarrow(compact);
+  // 窄时默认展开的：冲突的、记不进去的（要人看清的）；其余收成一行，点开看
+  const [open, setOpen] = useState<Set<number>>(() => new Set());
+  const note = cardNote(data);
+  return (
+    <div ref={ref} data-learn-preview className="flex min-w-0 flex-col rounded-md border border-warn-border bg-surface px-3 py-2.5">
       <div className="flex min-w-0 flex-col gap-0.5 border-b border-divider pb-2">
         <h4 className="m-0 text-ui font-semibold break-words text-ink">{t("learn::从「{source}」学到 {n} 条", { source: data.source, n: data.items.length })}</h4>
         <p className="m-0 text-caption text-ink-3">{data.same ? t("learn::另有 {n} 条和现在记下的一致，没列出来 · 勾掉的不记", { n: data.same }) : t("learn::勾掉的不记")}</p>
+        {note && <p className="m-0 text-caption text-ink-2">{tx(note)}</p>}
       </div>
       <ul className="m-0 flex list-none flex-col divide-y divide-divider p-0">
-        {data.items.map((it) => (
-          <PreviewItem key={it.index} it={it} card={data} checked={isChecked(it, skip)} onToggle={(on) => onArgs(toggleItem(args, it.index, on))} />
-        ))}
+        {data.items.map((it) => {
+          const pinned = !!it.conflict || !!it.disabled;
+          const collapsed = narrow && !pinned ? !open.has(it.index) : undefined;
+          return (
+            <PreviewItem
+              key={it.index}
+              it={it}
+              card={data}
+              checked={isChecked(it, skip)}
+              collapsed={collapsed}
+              onExpand={(wasCollapsed) => setOpen((cur) => { const n = new Set(cur); if (wasCollapsed) n.add(it.index); else n.delete(it.index); return n; })}
+              onToggle={(on) => onArgs(toggleItem(args, it.index, on))}
+            />
+          );
+        })}
       </ul>
       {data.unclear.length > 0 && (
         <div data-learn-unclear className="border-t border-divider pt-2 text-caption text-ink-2">
@@ -149,7 +197,9 @@ const TONE_ICON = { ok: Check, wait: CircleDashed, muted: Undo2, err: X } as con
 function openOf(it: LearnBatchItem): (() => void) | null {
   if (it.status === "reverted" || it.status === "failed") return null;
   if (it.route === "owner" && it.status !== "active") return it.personal ? () => go({ name: "settings", tab: "personalization" }) : null;
-  if (it.open === "context") return () => go({ name: "ontologyCore", tab: "objects" });
+  // 口径还在等检查和发布：变更卡就在这个对话里（或所有者的新对话里），这里没有可看的
+  if (it.status === "awaiting_check") return null;
+  if (it.open === "context") return () => go(it.ref ? { name: "ontologyCore", tab: "objects", type: it.ref.type, oid: it.ref.oid } : { name: "ontologyCore", tab: "objects" });
   if (it.open === "team_memory") return () => go({ name: "settings", tab: "assistant" });
   if (it.open === "personal_memory") return () => go({ name: "settings", tab: "personalization" });
   if (it.open === "ontology") return () => go({ name: "ontologyCore", tab: "metrics" });
@@ -162,6 +212,10 @@ export function LearnedCard({ batchId, initial, readOnly }: { batchId: string; i
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [rowError, setRowError] = useState<{ id: string; message: string } | null>(null);
+  // 读屏播报（撤回了几条）；全部撤回先在原位确认一次
+  const [said, setSaid] = useState("");
+  const [confirmAll, setConfirmAll] = useState(false);
+  const box = useRef<HTMLElement | null>(null);
   const load = useCallback(() => {
     api<LearnBatchView>(`/learnings/batches/${batchId}`)
       .then((v) => (setView(v), setError(null)))
@@ -174,7 +228,13 @@ export function LearnedCard({ batchId, initial, readOnly }: { batchId: string; i
     setBusy(id);
     setRowError(null);
     try {
-      setView(await post<LearnBatchView>(id === "all" ? `/learnings/batches/${batchId}/revert` : `/learnings/items/${id}/revert`, {}));
+      const before = view?.items.filter((x) => x.status === "reverted").length ?? 0;
+      const next = await post<LearnBatchView>(id === "all" ? `/learnings/batches/${batchId}/revert` : `/learnings/items/${id}/revert`, {});
+      setView(next);
+      setConfirmAll(false);
+      setSaid(t("learn::已撤回 {n} 条", { n: next.items.filter((x) => x.status === "reverted").length - before }));
+      // 撤回的那一行按钮没了：焦点放到卡片上（不落到页面开头）
+      requestAnimationFrame(() => box.current?.focus());
     } catch (e) {
       setRowError({ id, message: (e as Error).message });
     } finally {
@@ -193,10 +253,14 @@ export function LearnedCard({ batchId, initial, readOnly }: { batchId: string; i
       <div data-learned-card="loading" aria-busy className="h-10 max-w-2xl rounded-lg border border-border-soft bg-surface-2 motion-safe:animate-pulse" />
     );
   const mine = view.mine && !readOnly;
-  const all = mine && view.items.filter((x) => x.canRevert).length > 1;
+  const revertable = view.items.filter((x) => x.canRevert).length;
+  const all = mine && revertable > 1;
   const live = view.items.some((x) => x.status !== "reverted" && x.status !== "failed");
   return (
-    <section data-learned-card aria-label={t("learn::学到的内容")} className="flex max-w-2xl min-w-0 flex-col gap-2 rounded-lg border border-border-soft bg-surface px-4 py-3">
+    <section ref={box} tabIndex={-1} data-learned-card aria-label={t("learn::学到的内容")} className="flex max-w-2xl min-w-0 flex-col gap-2 rounded-lg border border-border-soft bg-surface px-4 py-3 outline-none focus-visible:shadow-focus">
+      <span className="sr-only" aria-live="polite">
+        {said}
+      </span>
       <header className="flex min-w-0 flex-col gap-0.5">
         <p className="m-0 flex min-w-0 items-start gap-1.5 text-ui font-medium text-ink">
           {live && <Check aria-hidden className="mt-0.5 size-4 shrink-0 text-ok-fg" />}
@@ -247,10 +311,22 @@ export function LearnedCard({ batchId, initial, readOnly }: { batchId: string; i
       {all && (
         <div className="flex flex-wrap items-center justify-end gap-2 border-t border-divider pt-2">
           {rowError?.id === "all" && <span className="text-caption text-err-fg">{t("learn::没撤回：{reason}", { reason: rowError.message })}</span>}
-          <Button variant="secondary" size="sm" disabled={!!busy} onClick={() => void revert("all")} data-learned-revert-all>
-            {busy === "all" && <Spinner label={t("处理中…")} />}
-            {t("learn::全部撤回")}
-          </Button>
+          {confirmAll ? (
+            <>
+              <span className="text-caption text-ink-2">{t("learn::撤回这 {n} 条？写进去的都会拿掉", { n: revertable })}</span>
+              <Button variant="ghost" size="sm" disabled={!!busy} onClick={() => setConfirmAll(false)}>
+                {t("取消")}
+              </Button>
+              <Button variant="secondary" size="sm" autoFocus disabled={!!busy} onClick={() => void revert("all")} data-learned-revert-all-confirm>
+                {busy === "all" && <Spinner label={t("处理中…")} />}
+                {t("learn::撤回")}
+              </Button>
+            </>
+          ) : (
+            <Button variant="secondary" size="sm" disabled={!!busy} onClick={() => setConfirmAll(true)} data-learned-revert-all>
+              {t("learn::撤回这 {n} 条", { n: revertable })}
+            </Button>
+          )}
         </div>
       )}
     </section>

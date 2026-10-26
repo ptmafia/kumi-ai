@@ -40,6 +40,8 @@ export type ApprovalSummary = {
   confirmFor?: (args: Record<string, unknown>) => string | null;
   /** confirmFor 返回 null 时旁边写的原因 */
   blockedFor?: string;
+  /** confirmFor 返回 null 时主按钮（不能点）上的字 */
+  confirmEmpty?: string;
   /** 预览面板里直接改参数（勾选框），不出「直接改」开关 */
   inlineEdit?: boolean;
 };

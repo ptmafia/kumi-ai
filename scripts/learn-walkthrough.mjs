@@ -255,6 +255,7 @@ try {
         await page.locator("button[aria-label]").filter({ has: page.locator("svg.lucide-plus") }).first().click();
         const item = page.locator("[data-learn-option]");
         await item.waitFor({ timeout: 8000 });
+        await sleep(450); // 菜单淡入结束再拍
         const txt = await item.innerText();
         if (!txt.includes(w.learn) || !txt.includes(w.hint)) throw new Error("「学一下」一项不对：" + txt);
         const items = await page.locator('[role="menu"] [role^="menuitem"]').allInnerTexts();
@@ -264,6 +265,7 @@ try {
         await item.click();
         const chip = page.locator('[data-composer-chip="learn"]');
         await chip.waitFor({ timeout: 5000 });
+        await sleep(450); // 菜单淡出结束再拍
         const ph = await page.locator("textarea").first().getAttribute("placeholder");
         if (!ph?.includes(w.ph)) throw new Error("提示语没换：" + ph);
         await shot(page, `S1-选了学一下的输入框-${lang}-${width}`);
@@ -278,7 +280,23 @@ try {
         if ((await ap.locator("[data-learn-item]").count()) !== 5) throw new Error("不是 5 条");
         if (await ap.getByRole("button", { name: /直接改|Edit directly|直接編集/ }).count()) throw new Error("出现了「直接改」");
         await geom(page, `S2 ${lang} ${width}`);
+        if (width === 390) {
+          const collapsed = await ap.locator('[data-learn-collapsed="true"]').count();
+          if (collapsed < 3) throw new Error("390 宽没把不冲突的条目收起：" + collapsed);
+        }
         await shot(page, `S2-学到的5条确认卡-${lang}-${width}`, ap);
+        if (lang === "zh") {
+          await page.evaluate(() => document.querySelector("[data-learn-preview]")?.scrollIntoView({ block: "start" }));
+          await sleep(300);
+          await shot(page, `S2-会话里的确认卡整页-${lang}-${width}`);
+          if (width === 390) {
+            const tog = ap.locator('[data-learn-collapsed="true"] button[aria-expanded="false"]').first();
+            await tog.click();
+            await sleep(200);
+            await shot(page, `S2-点开一条收起的-${lang}-${width}`, ap);
+            await tog.click();
+          }
+        }
       });
     }
   }
@@ -296,7 +314,7 @@ try {
         const ap = card(mpage);
         await ap.locator("[data-learn-preview]").waitFor({ timeout: 15000 });
         const text = await ap.innerText();
-        const need = lang === "zh" ? ["团队的 · 交给 Nathan", "记给你 · 马上生效", "交给 Nathan · 定下来之前仍按现在的口径算", "Nathan 点头前", "记下：1 条给我，4 条交给 Nathan"] : ["Team · sent to Nathan", "Just for you", "Save: 1 for me, 4 to Nathan"];
+        const need = lang === "zh" ? ["团队的 · 交给 Nathan", "记给你 · 马上生效", "交给 Nathan · 定下来之前仍按现在的口径算", "对方点头前", "记下：1 条给我，4 条交给 Nathan"] : ["Team · sent to Nathan", "Just for you", "Save: 1 for me, 4 to Nathan"];
         for (const k of need) if (!text.includes(k)) throw new Error(`成员的卡缺「${k}」`);
         await geom(mpage, `S5 ${lang} ${width}`);
         await shot(mpage, `S5-成员的卡交给所有者-${lang}-${width}`, ap);
@@ -335,7 +353,7 @@ try {
     const res = page.locator("[data-learned-card]");
     await res.waitFor({ timeout: 15000 });
     const t = await res.innerText();
-    for (const k of ["记下了 4 条", "原文存进了资产库「双 11 复盘会纪要」", "等检查和发布", "全部撤回"]) if (!t.includes(k)) throw new Error(`结果卡缺「${k}」：${t.slice(0, 200)}`);
+    for (const k of ["记下了 4 条", "原文存进了资产库「双 11 复盘会纪要」", "等检查和发布", "撤回这 4 条"]) if (!t.includes(k)) throw new Error(`结果卡缺「${k}」：${t.slice(0, 200)}`);
     await geom(page, "S3 结果 1440");
     await shot(page, "S3-记下之后的结果卡-1440", res);
     await page.setViewportSize({ width: 390, height: 900 });
@@ -351,7 +369,12 @@ try {
     const row = res.locator("[data-learned-row]").filter({ hasText: "文案不写" });
     await row.locator("[data-learned-revert]").click();
     await res.locator('[data-learned-row="reverted"]').waitFor({ timeout: 8000 });
+    if ((await page.evaluate(() => document.activeElement?.hasAttribute("data-learned-card"))) !== true) throw new Error("撤回后焦点没回到结果卡");
     await shot(page, "S3-撤回一条-1440", res);
+    await res.locator("[data-learned-revert-all]").click();
+    await res.locator("[data-learned-revert-all-confirm]").waitFor({ timeout: 3000 });
+    await shot(page, "S3-全部撤回先确认-1440", res);
+    await res.getByRole("button", { name: "取消" }).click();
   });
 
   // ---------------- 来源行「学到的」 ----------------
@@ -401,6 +424,36 @@ try {
     await res.waitFor({ timeout: 15000 });
     if (!/Nathan 定了，全队都按这个来/.test(await res.innerText())) throw new Error("所有者点头后成员的结果卡没变");
     await shot(mpage, "S5-所有者点头后成员看到的结果卡-1440", res);
+  });
+
+  // ---------------- 成员个人记忆关着、所有者不用 ----------------
+  await step(mpage, "S5 个人记忆关着 / 所有者不用", async () => {
+    await apiM("PATCH", "/me/memory/settings", { memory: false });
+    const M2 = await learnRun(apiM, "帮我学一下，这是昨天双 11 复盘会的纪要");
+    for (const width of [1440, 390]) {
+      await open(mpage, M2.sid, width);
+      const ap = card(mpage);
+      await ap.locator("[data-learn-preview]").waitFor({ timeout: 15000 });
+      const text = await ap.innerText();
+      for (const k of ["你的个人记忆关着：Nathan 定了以后才生效", "你的个人记忆关着（在「个性化」里打开）"]) if (!text.includes(k)) throw new Error(`记忆关着的卡缺「${k}」`);
+      // 390：把收起的都点开再拍（按钮可能被底部固定的操作栏挡住，直接触发点击）
+      if (width === 390) await ap.evaluate((el) => el.querySelectorAll('[data-learn-collapsed="true"] button[aria-expanded="false"]').forEach((b) => b.click()));
+      await sleep(200);
+      await geom(mpage, `S5 记忆关着 ${width}`);
+      await shot(mpage, `S5-成员个人记忆关着-${width}`, ap);
+    }
+    await card(mpage).locator("[data-approval-allow]").click();
+    await waitRun(apiM, M2.runId);
+    const desk = await api("GET", "/decisions");
+    const item = desk.items.find((x) => x.kind === "learned");
+    if (!item) throw new Error("所有者那边没有这一件");
+    await api("POST", "/decisions/decide", { itemId: item.id, actionId: "dismiss" });
+    await open(mpage, M2.sid, 1440);
+    const res = mpage.locator("[data-learned-card]");
+    await res.waitFor({ timeout: 15000 });
+    if (!/Nathan 没采用/.test(await res.innerText())) throw new Error("所有者不用之后成员的结果卡没写没采用");
+    await shot(mpage, "S5-所有者没采用-1440", res);
+    await apiM("PATCH", "/me/memory/settings", { memory: true });
   });
 
   // ---------------- 减少动态效果 ----------------

@@ -33,11 +33,30 @@ export function targetLine(it: LearnCardItem, owner?: string): LearnText {
   return it.newType ? { m: msg("learn::写进：{target}（第一次用，会一起建好这一类）"), p: { target: learnTargetLabel(it.kind) } } : { m: msg("learn::写进：{target}"), p: { target: learnTargetLabel(it.kind) } };
 }
 
-/** 成员团队条目下面那一行（交给所有者以后，这几天他自己怎么用） */
+/** 成员团队条目下面那一行：只在个人记忆关着时写（不能先对他生效）；平常的说法在卡头说一次（cardNote） */
 export function ownerNote(it: LearnCardItem, owner?: string): LearnText | null {
-  if (it.route !== "owner" || it.kind === "definition") return null;
-  return it.personalOff ? { m: msg("learn::你的个人记忆关着：{owner} 定了以后才生效"), p: { owner: owner ?? "" } } : { m: msg("learn::{owner} 点头前，你问到时先按这个算，并说明还没定"), p: { owner: owner ?? "" } };
+  if (it.route !== "owner" || it.kind === "definition" || !it.personalOff) return null;
+  return { m: msg("learn::你的个人记忆关着：{owner} 定了以后才生效"), p: { owner: owner ?? "" } };
 }
+
+/** 卡头一句（成员）：团队的由所有者定，先记给他、同时交给所有者；点头前他问到时先按新的算 */
+export function cardNote(card: LearnCardData): LearnText | null {
+  const team = card.items.filter((x) => x.route === "owner");
+  if (!team.length) return null;
+  // 个人记忆关着（或只有口径）：不能先对他生效，只说交给所有者
+  if (team.every((x) => x.kind === "definition" || x.personalOff)) return { m: msg("learn::团队的策略、记忆、主推和口径由 {owner} 定：我交给对方确认，定下来之后全队都按新的来"), p: { owner: card.owner ?? "" } };
+  return { m: msg("learn::团队的策略、记忆和主推由 {owner} 定：我先记给你，同时交给对方确认。对方点头前，你问到时先按新的算，并说明还没定"), p: { owner: card.owner ?? "" } };
+}
+
+/** 冲突那一句：带期限的临时取代；改写的会替换；成员的写和团队记录冲突（他改不了团队的） */
+export function conflictNote(it: LearnCardItem): string | null {
+  if (!it.conflict) return null;
+  if (it.route === "owner") return msg("learn::和现在的团队记录冲突");
+  return it.override ? msg("learn::这段时间临时取代现在这条，过了回到原来的") : msg("learn::会替换现在这条");
+}
+
+/** 「以后」那一行的内容：模型写的 usage 自带「以后」开头时去掉（卡上已经有「以后：」） */
+export const usageText = (usage: string) => usage.replace(/^\s*(以后|今後|from now on)[\s：:，,]*/i, "");
 
 /** 结果卡标题 */
 export function resultTitle(v: LearnBatchView): LearnText {

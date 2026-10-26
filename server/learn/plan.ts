@@ -157,7 +157,7 @@ export async function planLearning(tc: ToolContext, a: SaveArgs): Promise<LearnP
         typeName: t?.name ?? contextTemplateOf(templateId)!.name,
         rows,
         ...(t ? {} : team ? { newType: true } : {}),
-        ...(replaceRow ? { replaceOid, replaceRow, conflict: true, before: String(replaceRow[def.titleProperty] ?? base.before ?? "").slice(0, 400) || base.before, beforeAt: Number(replaceRow._createdAt) || undefined } : {}),
+        ...(replaceRow ? { replaceOid, replaceRow, conflict: true, ...(it.end && !replaceRow.end_date ? { override: true } : {}), before: String(replaceRow[def.titleProperty] ?? base.before ?? "").slice(0, 400) || base.before, beforeAt: Number(replaceRow._createdAt) || undefined } : {}),
         ...(route === "owner" && memOff ? { personalOff: true } : {}),
       });
       continue;

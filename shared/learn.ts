@@ -69,6 +69,8 @@ export type LearnCardItem = {
   beforeAt?: number;
   /** 和已有记录冲突（会替换它） */
   conflict?: boolean;
+  /** 冲突但不改写：新的带期限、旧的一直有效——这段时间临时取代，过了回到原来的 */
+  override?: boolean;
   route: LearnRoute;
   /** owner 路线下个人记忆关着：不先对他生效，只交给所有者 */
   personalOff?: boolean;
@@ -115,6 +117,8 @@ export type LearnBatchItem = {
   personal?: boolean;
   /** 「去看」：背景信息在本体页、团队记忆在 Kumi 助手、个人记忆在个性化 */
   open?: "context" | "team_memory" | "personal_memory" | "ontology";
+  /** 背景信息：写进的那一条（「去看」直接打开它） */
+  ref?: { type: string; oid: string };
 };
 
 /** 结果卡（GET /api/learnings/batches/:id） */

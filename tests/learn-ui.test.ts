@@ -46,7 +46,7 @@ test("成员：团队的写「交给 Nathan」+ 点头前怎么用；口径写�
   const member: LearnCardData = { ...OWNER, owner: "Nathan", unclear: [], items: [{ ...OWNER.items[0], route: "owner" }, { ...OWNER.items[1], route: "owner" }, { ...OWNER.items[2], route: "personal", kind: "preference", newType: undefined }] };
   const html = renderToStaticMarkup(h(LearnPreview, { data: member, args: {}, onArgs: () => {} }));
   assert.match(html, /团队的 · 交给 Nathan/);
-  assert.match(html, /Nathan 点头前，你问到时先按这个算，并说明还没定/);
+  assert.match(html, /对方点头前，你问到时先按新的算，并说明还没定/);
   assert.match(html, /交给 Nathan · 定下来之前仍按现在的口径算/);
   assert.match(html, /记给你 · 马上生效/);
   assert.deepEqual(confirmOf(member, {}), { m: "learn::记下：{a} 条给我，{b} 条交给 {owner}", p: { a: 1, b: 2, owner: "Nathan" } });
@@ -101,7 +101,7 @@ test("结果卡：标题、原文入口、每行状态（已生效 / 等检查�
   assert.match(html, /已撤回/);
   assert.match(html, /没记进去：对象数到上限/);
   assert.equal((html.match(/data-learned-revert="/g) ?? []).length, 2);
-  assert.match(html, /全部撤回/);
+  assert.match(html, /撤回这 2 条/);
   const ro = renderToStaticMarkup(h(LearnedCard, { batchId: "lb_1", initial: { ...VIEW, mine: false } }));
   assert.doesNotMatch(ro, /data-learned-revert/);
 });
@@ -124,4 +124,56 @@ test("成员的结果卡：标题写几条已对你生效、几条在所有者�
 test("选了「学一下」发出去的话：前面带「学一下：」；只传了文件时就是「学一下」", () => {
   assert.equal(learnPrefix("  这是昨天的纪要 ", t), "学一下：这是昨天的纪要");
   assert.equal(learnPrefix("", t), "学一下");
+});
+
+// ---------------- 设计复核的修复（每条先失败后通过） ----------------
+test("窄（手机）：只展开冲突和记不进去的那几条，其余收成一行、能点开", () => {
+  const html = renderToStaticMarkup(h(LearnPreview, { data: OWNER, args: {}, onArgs: () => {}, compact: true }));
+  assert.equal((html.match(/data-learn-collapsed="true"/g) ?? []).length, 2, "新口径、决定收起；冲突那条与记不进去的展开");
+  assert.match(html, /aria-expanded="false"/);
+  assert.equal((html.match(/以后：/g) ?? []).length, 1, "收起的不显示以后");
+});
+
+test("全勾掉：主按钮写「记下」（不写「修改后执行」）", () => {
+  const preview = { component: "learn", data: OWNER, impact: [], editable: ["/skip"], schema: {}, fields: {}, warnings: [] };
+  const approval = { actionId: "a1", name: "save_learnings", tool: "save_learnings", args: { title: "x", skip: [0, 1, 2] }, preview, alwaysAsk: true, createdAt: Date.now() } as any;
+  const html = renderToStaticMarkup(h(ApprovalCard, { approval, source: null, label: "记下学到的内容", summary: learnSummary(preview as never, { title: "x" }), timeoutSeconds: 1800, canEdit: true, onDecide: async () => {} }));
+  assert.doesNotMatch(html, /修改后执行/);
+});
+
+test("冲突的说法：带期限的写临时取代；成员写和团队记录冲突；勾掉的条目变淡", () => {
+  const over = renderToStaticMarkup(h(LearnPreview, { data: { ...OWNER, items: [{ ...OWNER.items[0], override: true }] }, args: {}, onArgs: () => {} }));
+  assert.match(over, /这段时间临时取代现在这条，过了回到原来的/);
+  assert.doesNotMatch(over, /会替换现在这条/);
+  const mem = renderToStaticMarkup(h(LearnPreview, { data: { ...OWNER, owner: "Nathan", items: [{ ...OWNER.items[0], route: "owner" }] }, args: {}, onArgs: () => {} }));
+  assert.match(mem, /和现在的团队记录冲突/);
+  const off = renderToStaticMarkup(h(LearnPreview, { data: OWNER, args: { skip: [0] }, onArgs: () => {} }));
+  assert.match(off, /data-learn-unchecked="true"/);
+});
+
+test("成员：「点头前先按这个算」只在卡头说一次；口径那条不写「以后」", () => {
+  const member: LearnCardData = { ...OWNER, owner: "Nathan", unclear: [], items: [{ ...OWNER.items[0], route: "owner", conflict: false }, { ...OWNER.items[1], route: "owner" }, { ...OWNER.items[2], route: "owner", newType: undefined }] };
+  const html = renderToStaticMarkup(h(LearnPreview, { data: member, args: {}, onArgs: () => {} }));
+  assert.equal((html.match(/点头前/g) ?? []).length, 1);
+  assert.match(html, /团队的策略、记忆和主推由 Nathan 定：我先记给你，同时交给对方确认/);
+  assert.equal((html.match(/以后：/g) ?? []).length, 2, "口径那条不写以后");
+});
+
+test("「以后：」不重复：模型写的 usage 自带「以后」时去掉", () => {
+  const html = renderToStaticMarkup(h(LearnPreview, { data: { ...OWNER, items: [{ ...OWNER.items[2], usage: "以后问「11 月 TikTok 花费为什么降了」会引用这条" }] }, args: {}, onArgs: () => {} }));
+  assert.match(html, /以后：问「11 月 TikTok/);
+});
+
+test("结果卡：全部撤回写清几条、有读屏播报区；等检查的口径不给「去看」；背景信息去看带对象", () => {
+  const html = renderToStaticMarkup(h(LearnedCard, { batchId: "lb_1", initial: VIEW }));
+  assert.match(html, /撤回这 2 条/);
+  assert.match(html, /aria-live="polite"/);
+  const awaiting = html.split("data-learned-row=").find((x) => x.startsWith('"awaiting_check"'))!;
+  assert.doesNotMatch(awaiting, /去看/);
+});
+
+test("成员个人记忆关着：卡头不说「先记给你」，只说交给所有者", () => {
+  const html = renderToStaticMarkup(h(LearnPreview, { data: { ...OWNER, owner: "Nathan", unclear: [], items: [{ ...OWNER.items[0], route: "owner", personalOff: true }] }, args: {}, onArgs: () => {} }));
+  assert.doesNotMatch(html, /我先记给你/);
+  assert.match(html, /我交给对方确认，定下来之后全队都按新的来/);
 });

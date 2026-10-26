@@ -239,7 +239,7 @@ export function ApprovalCard({
   const summaryBox = !!summary && (summaryTitle || (!panel && (summary.facts.length > 0 || summary.code.length > 0)));
 
   const dynamic = summary?.confirmFor && !retry ? summary.confirmFor(edited) : undefined;
-  const allowLabel = retry ? t("确认再执行一次") : dynamic ? dynamic : changed ? (summary?.confirmEdited ?? t("修改后执行")) : buildOffer && buildAll ? t("允许构建命令") : (summary?.confirm ?? t("允许执行"));
+  const allowLabel = retry ? t("确认再执行一次") : dynamic ? dynamic : dynamic === null && summary?.confirmEmpty ? summary.confirmEmpty : changed ? (summary?.confirmEdited ?? t("修改后执行")) : buildOffer && buildAll ? t("允许构建命令") : (summary?.confirm ?? t("允许执行"));
   // 主按钮随参数变、现在不能确认（学一下一条都没勾）：和 blocked 一样禁用并写原因
   const blockedNow = summary?.blocked ?? (dynamic === null ? (summary?.blockedFor ?? "") : undefined);
   const decide = async (approved: boolean) => {

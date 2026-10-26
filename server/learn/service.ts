@@ -53,7 +53,7 @@ async function storeSource(ctx: Context, plan: LearnPlan, sessionId: string | nu
   const { maskPersonalText } = await import("../../shared/pii-text.ts");
   // 对话来源：只存含原话的那几条消息（不把同一会话里别的话公开出去），一律打码
   const full = plan.source.kind === "conversation" ? plan.source.texts.filter((t) => plan.items.some((x) => verifyQuote(x.quote, [t]))).join("\n\n") : plan.source.full;
-  const a = await createAsset(asUser(ctx), "page", plan.source.name.slice(0, 120), { content: sourcePageHtml(plan.source.name, maskPersonalText(full)), description: translate(locale, msg("learn::学一下的原文")), agentId: "", sessionId: sessionId ?? "" }, { visibility: team ? "view" : "private" });
+  const a = await createAsset(asUser(ctx), "page", plan.source.name.slice(0, 120), { content: sourcePageHtml(plan.source.name, maskPersonalText(full)), description: translate(locale, msg("learn::学一下的原文")), agentId: "", sessionId: "" }, { visibility: team ? "view" : "private" });
   return a.id;
 }
 
@@ -276,6 +276,11 @@ export async function batchView(ctx: Context, batchId: string): Promise<LearnBat
       ...(r.decidedBy ? { decidedBy: await nameOf(r.decidedBy) } : {}),
       canRevert: canRevert || declinedMine,
       ...(r.personalId ? { personal: true } : {}),
+      ...((): { ref?: { type: string; oid: string } } => {
+        const t = parse<LearnTarget | null>(r.target, null);
+        const oid = t?.type === "context" ? (t.inserted[0] ?? t.replaced?.oid) : undefined;
+        return t?.type === "context" && oid ? { ref: { type: t.typeName, oid } } : {};
+      })(),
       open: OPEN[r.kind as LearnKind],
     });
   }

@@ -669,7 +669,7 @@ export function Composer(p: Props) {
                 <Plus />
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent ref={plusContent} side="top" align="start" collisionPadding={8} className="min-w-56"
+            <DropdownMenuContent ref={plusContent} side="top" align="start" collisionPadding={8} className="min-w-56 max-w-[min(22rem,calc(100vw-1rem))]"
               onKeyDown={(e) => {
                 // ← 回到上一层；→ 进「创建」
                 if (e.key === "ArrowLeft" && plusView !== "root") {
@@ -707,7 +707,7 @@ export function Composer(p: Props) {
                 <DropdownMenuItem disabled={!canAttach} onSelect={() => fileInput.current?.click()}>
                   <Paperclip />
                   <span className="flex-1">{t("上传附件")}</span>
-                  <span className="text-micro text-ink-3">{t("也可以粘贴或拖进来")}</span>
+                  <span className="text-right text-micro text-ink-3">{t("也可以粘贴或拖进来")}</span>
                 </DropdownMenuItem>
               )}
               {p.onAddReference && (

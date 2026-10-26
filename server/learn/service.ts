@@ -240,6 +240,7 @@ export async function batchView(ctx: Context, batchId: string): Promise<LearnBat
       ...(r.error ? { error: parse<LearnText>(r.error, { m: "" }) } : {}),
       ...(r.decidedBy ? { decidedBy: await nameOf(r.decidedBy) } : {}),
       canRevert,
+      ...(r.personalId ? { personal: true } : {}),
       open: OPEN[r.kind as LearnKind],
     });
   }

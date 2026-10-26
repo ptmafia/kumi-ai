@@ -1,0 +1,78 @@
+/**
+ * 学一下界面的纯函数（设计 docs/superpowers/specs/2026-10-26-l-design.md §4）：确认卡勾选与主按钮、每条「写进」那一行、结果卡每行的状态字。
+ * 文案都是源文案（t() 在组件里写），这里只决定用哪一句、带什么参数，方便静态测试。
+ */
+import { learnConfirmLabel, learnTargetLabel, type LearnBatchItem, type LearnBatchView, type LearnCardData, type LearnCardItem, type LearnText } from "../../../shared/learn.ts";
+import { msg } from "../../../shared/i18n/index.ts";
+
+/** 参数里的 skip（用户勾掉的序号）；记不进去的那几条本来就不写，也算「没勾」 */
+export const skipOf = (args: Record<string, unknown>): Set<number> => new Set((Array.isArray(args.skip) ? args.skip : []).map(Number).filter(Number.isFinite));
+export const isChecked = (it: LearnCardItem, skip: Set<number>) => !it.disabled && !skip.has(it.index);
+
+/** 勾 / 不勾一条：返回新的参数 */
+export function toggleItem(args: Record<string, unknown>, index: number, on: boolean): Record<string, unknown> {
+  const s = skipOf(args);
+  if (on) s.delete(index);
+  else s.add(index);
+  const { skip: _old, ...rest } = args;
+  return s.size ? { ...rest, skip: [...s].sort((a, b) => a - b) } : rest;
+}
+
+/** 主按钮：所有者「记下这 N 条」；成员「记下：A 条给我，B 条交给 X」；一条都没勾为 null（按钮不能点） */
+export function confirmOf(card: LearnCardData, args: Record<string, unknown>): LearnText | null {
+  const skip = skipOf(args);
+  const on = card.items.filter((x) => isChecked(x, skip));
+  return learnConfirmLabel({ self: on.filter((x) => x.route !== "owner").length, owner: on.filter((x) => x.route === "owner").length, ownerName: card.owner });
+}
+
+/** 「写进」那一行 */
+export function targetLine(it: LearnCardItem, owner?: string): LearnText {
+  if (it.route === "owner") return it.kind === "definition" ? { m: msg("learn::交给 {owner} · 定下来之前仍按现在的口径算"), p: { owner: owner ?? "" } } : { m: msg("learn::团队的 · 交给 {owner}"), p: { owner: owner ?? "" } };
+  if (it.route === "personal") return { m: msg("learn::记给你 · 马上生效") };
+  if (it.kind === "definition") return { m: msg("learn::写进：本体口径 · 检查过再生效") };
+  return it.newType ? { m: msg("learn::写进：{target}（第一次用，会一起建好这一类）"), p: { target: learnTargetLabel(it.kind) } } : { m: msg("learn::写进：{target}"), p: { target: learnTargetLabel(it.kind) } };
+}
+
+/** 成员团队条目下面那一行（交给所有者以后，这几天他自己怎么用） */
+export function ownerNote(it: LearnCardItem, owner?: string): LearnText | null {
+  if (it.route !== "owner" || it.kind === "definition") return null;
+  return it.personalOff ? { m: msg("learn::你的个人记忆关着：{owner} 定了以后才生效"), p: { owner: owner ?? "" } } : { m: msg("learn::{owner} 点头前，你问到时先按这个算，并说明还没定"), p: { owner: owner ?? "" } };
+}
+
+/** 结果卡标题 */
+export function resultTitle(v: LearnBatchView): LearnText {
+  const live = v.items.filter((x) => x.status !== "reverted" && x.status !== "failed");
+  const owner = live.filter((x) => x.route === "owner" && x.status === "pending_owner");
+  if (!live.length) return { m: msg("learn::都撤回了") };
+  if (owner.length) {
+    const self = live.filter((x) => x.route !== "owner" || x.personal).length;
+    return self ? { m: msg("learn::{n} 条已对你生效。团队的 {m} 条在 {owner} 的「等你处理」里，对方点头后全队都按这个来"), p: { n: self, m: owner.length, owner: v.owner ?? "" } } : { m: msg("learn::团队的 {m} 条在 {owner} 的「等你处理」里，对方点头后全队都按这个来"), p: { m: owner.length, owner: v.owner ?? "" } };
+  }
+  return { m: msg("learn::记下了 {n} 条，以后回答和执行都会用上"), p: { n: live.length } };
+}
+
+export type RowTone = "ok" | "wait" | "muted" | "err";
+/** 结果卡一行的状态字与色调 */
+export function rowStatus(it: LearnBatchItem, owner?: string): { text: LearnText; tone: RowTone } {
+  switch (it.status) {
+    case "reverted":
+      return { text: { m: msg("learn::已撤回") }, tone: "muted" };
+    case "failed":
+      return { text: it.error ?? { m: msg("learn::没记进去") }, tone: "err" };
+    case "awaiting_check":
+      return { text: { m: msg("learn::等检查和发布") }, tone: "wait" };
+    case "pending_owner":
+      return { text: it.kind === "definition" ? { m: msg("learn::交给 {owner} · 定下来之前仍按现在的口径算"), p: { owner: owner ?? "" } } : it.personal ? { m: msg("learn::交给 {owner} · 先对你生效"), p: { owner: owner ?? "" } } : { m: msg("learn::交给 {owner}"), p: { owner: owner ?? "" } }, tone: "wait" };
+    case "declined":
+      return { text: it.personal ? { m: msg("learn::{owner} 没采用，只对你生效"), p: { owner: it.decidedBy ?? owner ?? "" } } : { m: msg("learn::{owner} 没采用"), p: { owner: it.decidedBy ?? owner ?? "" } }, tone: "muted" };
+    default:
+      return { text: it.route === "owner" && it.decidedBy ? { m: msg("learn::{who} 定了，全队都按这个来"), p: { who: it.decidedBy } } : { m: msg("learn::已生效") }, tone: "ok" };
+  }
+}
+
+/** 选了「+ → 学一下」时发出去的话：前面带上「学一下：」；什么都没写（只传了文件）时就是「学一下」 */
+export function learnPrefix(text: string, tr: (m: string) => string): string {
+  const body = text.trim();
+  const head = tr(msg("learn::学一下："));
+  return body ? head + body : tr(msg("learn::学一下"));
+}

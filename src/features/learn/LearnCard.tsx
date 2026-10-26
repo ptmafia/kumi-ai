@@ -1,0 +1,248 @@
+/**
+ * 学一下的两张卡（设计 docs/superpowers/specs/2026-10-26-l-design.md §2、§4）：
+ *   - LearnPreview：确认卡正文（预览组件 learn）——「从「X」学到 N 条」，每条勾选框 + 类别 + 是什么 + 写进哪 / 交给谁 +
+ *     现在 → 学完（窄时上下排）+ 以后 + 出处（第 N 段 · 原话）；记不进去的写原因、不能勾；没读懂的写在最后。勾选直接改参数 skip。
+ *   - LearnedCard：结果卡（save_learnings 的结果 details）——现取批次（口径发布了吗、所有者点头了吗），每行写进了哪 · 状态 · 去看 · 撤回，
+ *     底部「全部撤回」；原文在资产库里能打开。别人看这个会话时只读。
+ */
+import { useCallback, useEffect, useId, useState } from "react";
+import { ArrowDown, ArrowRight, Check, CircleDashed, CornerUpRight, FileText, Undo2, X } from "lucide-react";
+import { api, post } from "@/api";
+import { go } from "@/app/useRoute";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
+import { formatDay } from "@/lib/format";
+import { t } from "@/lib/i18n";
+import { cn } from "@/lib/utils";
+import { learnKindLabel, learnTargetLabel, type LearnBatchItem, type LearnBatchView, type LearnCardData, type LearnCardItem, type LearnText } from "../../../shared/learn.ts";
+import { isChecked, ownerNote, resultTitle, rowStatus, skipOf, targetLine, toggleItem, type RowTone } from "./model";
+
+/** 写出一段文案；参数里本身是源文案的（「写进：{target}」的去处名）也翻译 */
+const tx = (x: LearnText | null | undefined) => (x ? t(x.m, x.p ? Object.fromEntries(Object.entries(x.p).map(([k, v]) => [k, typeof v === "string" && v.startsWith("learn::") ? t(v) : v])) : undefined) : "");
+
+function KindTag({ kind }: { kind: LearnCardItem["kind"] }) {
+  return <span className="shrink-0 rounded-xs bg-info-bg px-1.5 py-0.5 text-micro font-medium text-info-fg">{t(learnKindLabel(kind))}</span>;
+}
+
+/** 现在 → 学完：宽时左右两格，窄（卡片 < 34rem）时上下排、箭头朝下 */
+function BeforeAfter({ it }: { it: LearnCardItem }) {
+  return (
+    <div className="@container/ba">
+      <div className="grid grid-cols-1 gap-1.5 @[34rem]/ba:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] @[34rem]/ba:items-stretch">
+        <div data-learn-before className="min-w-0 rounded-md border border-border-soft bg-surface-2 px-2.5 py-1.5">
+          <div className="text-micro text-ink-3">{it.beforeAt ? t("learn::现在 · {date} 记下的", { date: formatDay(it.beforeAt) }) : t("learn::现在")}</div>
+          <div className="text-caption break-words text-ink-2" data-user-content>
+            {it.before ?? t("learn::没有")}
+          </div>
+        </div>
+        <span aria-hidden className="flex items-center justify-center text-ink-4">
+          <ArrowDown className="size-3.5 @[34rem]/ba:hidden" />
+          <ArrowRight className="hidden size-3.5 @[34rem]/ba:block" />
+        </span>
+        <div data-learn-after className="min-w-0 rounded-md border border-transparent bg-info-bg px-2.5 py-1.5">
+          <div className="text-micro text-info-fg">{t("learn::学完")}</div>
+          <div className="text-caption break-words text-ink" data-user-content>
+            {it.after}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function PreviewItem({ it, card, checked, onToggle }: { it: LearnCardItem; card: LearnCardData; checked: boolean; onToggle: (on: boolean) => void }) {
+  const id = useId();
+  const note = ownerNote(it, card.owner);
+  return (
+    <li data-learn-item={it.kind} data-learn-route={it.route} className={cn("flex min-w-0 gap-2.5 py-2.5", it.disabled && "opacity-70")}>
+      {/* 勾选框点击区 44px（hit-area）；记不进去的不能勾 */}
+      <Checkbox id={id} className="relative mt-0.5 hit-area" checked={checked} disabled={!!it.disabled} onCheckedChange={(v) => onToggle(!!v)} aria-describedby={`${id}-target`} />
+      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+        <label htmlFor={id} className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+          <KindTag kind={it.kind} />
+          <span className="min-w-0 text-ui font-medium break-words text-ink" data-user-content>
+            {it.title}
+          </span>
+        </label>
+        <div id={`${id}-target`} className={cn("text-caption", it.route === "owner" ? "text-warn-fg" : "text-ink-3")}>
+          {tx(targetLine(it, card.owner))}
+          {it.conflict && (
+            <span className="text-warn-fg">
+              {" · "}
+              {t("learn::会替换现在这条")}
+            </span>
+          )}
+        </div>
+        {it.disabled ? (
+          <p data-learn-disabled className="m-0 text-caption text-warn-fg">
+            {tx(it.disabled)}
+          </p>
+        ) : (
+          <>
+            {it.kind !== "preference" && <BeforeAfter it={it} />}
+            {it.kind === "preference" && (
+              <div className="text-caption break-words text-ink-2" data-user-content>
+                {it.after}
+              </div>
+            )}
+            <p className="m-0 text-caption break-words text-ink-2">{t("learn::以后：{usage}", { usage: it.usage })}</p>
+            {note && <p className="m-0 text-caption text-ink-3">{tx(note)}</p>}
+          </>
+        )}
+        <p className="m-0 flex min-w-0 items-start gap-1 text-micro text-ink-3">
+          <FileText aria-hidden className="mt-px size-3 shrink-0" />
+          <span className="min-w-0 break-words" data-user-content>
+            {it.paragraph ? t("learn::第 {n} 段 · {quote}", { n: it.paragraph, quote: it.quote }) : it.quote}
+          </span>
+        </p>
+      </div>
+    </li>
+  );
+}
+
+/** 确认卡正文 */
+export function LearnPreview({ data, args, onArgs }: { data: LearnCardData; args: Record<string, unknown>; onArgs: (next: Record<string, unknown>) => void }) {
+  const skip = skipOf(args);
+  return (
+    <div data-learn-preview className="flex min-w-0 flex-col rounded-md border border-warn-border bg-surface px-3 py-2.5">
+      <div className="flex min-w-0 flex-col gap-0.5 border-b border-divider pb-2">
+        <h4 className="m-0 text-ui font-semibold break-words text-ink">{t("learn::从「{source}」学到 {n} 条", { source: data.source, n: data.items.length })}</h4>
+        <p className="m-0 text-caption text-ink-3">{data.same ? t("learn::另有 {n} 条和现在记下的一致，没列出来 · 勾掉的不记", { n: data.same }) : t("learn::勾掉的不记")}</p>
+      </div>
+      <ul className="m-0 flex list-none flex-col divide-y divide-divider p-0">
+        {data.items.map((it) => (
+          <PreviewItem key={it.index} it={it} card={data} checked={isChecked(it, skip)} onToggle={(on) => onArgs(toggleItem(args, it.index, on))} />
+        ))}
+      </ul>
+      {data.unclear.length > 0 && (
+        <div data-learn-unclear className="border-t border-divider pt-2 text-caption text-ink-2">
+          <p className="m-0 font-medium">{t("learn::没读懂、先不记：")}</p>
+          <ul className="m-0 list-disc pl-4">
+            {data.unclear.map((u, i) => (
+              <li key={i} data-user-content>
+                {u}
+              </li>
+            ))}
+          </ul>
+          <p className="m-0 text-ink-3">{t("learn::要记的话，点「不，改成…」告诉 Kumi 是什么意思")}</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const TONE: Record<RowTone, string> = { ok: "text-ok-fg", wait: "text-warn-fg", muted: "text-ink-3", err: "text-err-fg" };
+const TONE_ICON = { ok: Check, wait: CircleDashed, muted: Undo2, err: X } as const;
+
+/** 「去看」去哪：背景信息在公共本体的对象页、团队记忆在「Kumi 助手」、个人记忆在个性化、口径在公共本体的指标页 */
+function openOf(it: LearnBatchItem): (() => void) | null {
+  if (it.status === "reverted" || it.status === "failed") return null;
+  if (it.route === "owner" && it.status !== "active") return it.personal ? () => go({ name: "settings", tab: "personalization" }) : null;
+  if (it.open === "context") return () => go({ name: "ontologyCore", tab: "objects" });
+  if (it.open === "team_memory") return () => go({ name: "settings", tab: "assistant" });
+  if (it.open === "personal_memory") return () => go({ name: "settings", tab: "personalization" });
+  if (it.open === "ontology") return () => go({ name: "ontologyCore", tab: "metrics" });
+  return null;
+}
+
+/** 结果卡（可静态渲染测试：传 view 就不去取） */
+export function LearnedCard({ batchId, initial, readOnly }: { batchId: string; initial?: LearnBatchView; readOnly?: boolean }) {
+  const [view, setView] = useState<LearnBatchView | null>(initial ?? null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [rowError, setRowError] = useState<{ id: string; message: string } | null>(null);
+  const load = useCallback(() => {
+    api<LearnBatchView>(`/learnings/batches/${batchId}`)
+      .then((v) => (setView(v), setError(null)))
+      .catch((e) => setError((e as Error).message));
+  }, [batchId]);
+  useEffect(() => {
+    if (!initial) load();
+  }, [initial, load]);
+  const revert = async (id: string | "all") => {
+    setBusy(id);
+    setRowError(null);
+    try {
+      setView(await post<LearnBatchView>(id === "all" ? `/learnings/batches/${batchId}/revert` : `/learnings/items/${id}/revert`, {}));
+    } catch (e) {
+      setRowError({ id, message: (e as Error).message });
+    } finally {
+      setBusy(null);
+    }
+  };
+  if (!view)
+    return error ? (
+      <p data-learned-card="error" className="m-0 flex flex-wrap items-center gap-2 text-caption text-ink-3">
+        {t("learn::学到的内容暂时取不到")}
+        <Button variant="ghost" size="sm" onClick={load}>
+          {t("重试")}
+        </Button>
+      </p>
+    ) : (
+      <div data-learned-card="loading" aria-busy className="h-10 max-w-2xl rounded-lg border border-border-soft bg-surface-2 motion-safe:animate-pulse" />
+    );
+  const mine = view.mine && !readOnly;
+  const all = mine && view.items.filter((x) => x.canRevert).length > 1;
+  const live = view.items.some((x) => x.status !== "reverted" && x.status !== "failed");
+  return (
+    <section data-learned-card aria-label={t("learn::学到的内容")} className="flex max-w-2xl min-w-0 flex-col gap-2 rounded-lg border border-border-soft bg-surface px-4 py-3">
+      <header className="flex min-w-0 flex-col gap-0.5">
+        <p className="m-0 flex min-w-0 items-start gap-1.5 text-ui font-medium text-ink">
+          {live && <Check aria-hidden className="mt-0.5 size-4 shrink-0 text-ok-fg" />}
+          <span className="min-w-0 break-words">{tx(resultTitle(view))}</span>
+        </p>
+        {view.source.assetId ? (
+          <p className="m-0 text-caption text-ink-3">
+            {t("learn::原文存进了资产库「{name}」", { name: view.source.name })}
+            {" · "}
+            <button type="button" className="relative hit-area rounded-xs text-ink-2 underline-offset-2 outline-none hover:text-ink hover:underline focus-visible:shadow-focus" onClick={() => go({ name: "asset", assetId: view.source.assetId! })}>
+              {t("打开")}
+            </button>
+          </p>
+        ) : null}
+      </header>
+      <ul className="m-0 flex list-none flex-col divide-y divide-divider p-0">
+        {view.items.map((it) => {
+          const st = rowStatus(it, view.owner);
+          const Icon = TONE_ICON[st.tone];
+          const open = openOf(it);
+          return (
+            <li key={it.id} data-learned-row={it.status} className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 py-2">
+              <Icon aria-hidden className={cn("size-3.5 shrink-0", TONE[st.tone])} />
+              <span className="shrink-0 text-micro text-ink-3">{t(learnTargetLabel(it.kind))}</span>
+              <span className={cn("min-w-0 flex-1 basis-40 text-caption break-words", it.status === "reverted" ? "text-ink-3 line-through decoration-ink-4" : "text-ink")} data-user-content>
+                {it.title}
+              </span>
+              <span className={cn("text-micro", TONE[st.tone])}>{tx(st.text)}</span>
+              <span className="ml-auto flex shrink-0 items-center gap-1">
+                {open && (
+                  <Button variant="ghost" size="sm" onClick={open}>
+                    <CornerUpRight aria-hidden />
+                    {t("learn::去看")}
+                  </Button>
+                )}
+                {mine && it.canRevert && (
+                  <Button variant="ghost" size="sm" disabled={!!busy} onClick={() => void revert(it.id)} data-learned-revert>
+                    {busy === it.id ? <Spinner label={t("处理中…")} /> : <Undo2 aria-hidden />}
+                    {t("learn::撤回")}
+                  </Button>
+                )}
+              </span>
+              {rowError?.id === it.id && <p className="m-0 w-full text-caption text-err-fg">{t("learn::没撤回：{reason}", { reason: rowError.message })}</p>}
+            </li>
+          );
+        })}
+      </ul>
+      {all && (
+        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-divider pt-2">
+          {rowError?.id === "all" && <span className="text-caption text-err-fg">{t("learn::没撤回：{reason}", { reason: rowError.message })}</span>}
+          <Button variant="secondary" size="sm" disabled={!!busy} onClick={() => void revert("all")} data-learned-revert-all>
+            {busy === "all" && <Spinner label={t("处理中…")} />}
+            {t("learn::全部撤回")}
+          </Button>
+        </div>
+      )}
+    </section>
+  );
+}

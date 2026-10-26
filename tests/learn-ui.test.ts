@@ -1,0 +1,127 @@
+// 学一下的界面（src/features/learn/）：确认卡正文（每条四行、成员写交给谁、记不进去的不能勾、没读懂的）、主按钮随勾选变、
+// 确认卡用「不用」不出「直接改」、结果卡各状态、选了「学一下」发出去的话。静态渲染。
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createElement as h } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+
+(globalThis as any).localStorage ??= { getItem: () => null, setItem: () => {} };
+const { LearnPreview, LearnedCard } = await import("../src/features/learn/LearnCard.tsx");
+const { confirmOf, toggleItem, learnPrefix, rowStatus, resultTitle } = await import("../src/features/learn/model.ts");
+const { learnSummary } = await import("../src/features/learn/summary.ts");
+const { ApprovalCard } = await import("../src/features/conversation/ApprovalCard.tsx");
+const { t } = await import("../src/lib/i18n.ts");
+import type { LearnCardData, LearnBatchView } from "../shared/learn.ts";
+
+const OWNER: LearnCardData = {
+  source: "双 11 复盘会纪要",
+  same: 3,
+  unclear: ["「下周起按新口径看转化」是哪个口径？"],
+  items: [
+    { index: 0, kind: "strategy", title: "双 11 期间 Meta 不超过 70%", after: "11/1–11/11 不超过 70%", usage: "这 11 天按 70% 算", quote: "双 11 这十天 Meta 放到七成", paragraph: 3, before: "Meta 花费占比不超过 60%", beforeAt: Date.parse("2026-10-12T02:00:00Z"), conflict: true, route: "team" },
+    { index: 1, kind: "definition", title: "大促 ROAS", after: "自有口径销售额（含定金）÷ 花费", usage: "问「大促 ROAS」按这个算", quote: "大促看 ROAS 一律按我们自己的订单", paragraph: 5, before: null, route: "team" },
+    { index: 2, kind: "decision", title: "11/1 起暂停 TikTok 拉新", after: "预算给 Google 品牌词", usage: "解释花费为什么降了", quote: "11/1 起暂停 TikTok 拉新", paragraph: 7, before: null, route: "team", newType: true },
+    { index: 3, kind: "featured", title: "双 11 主推 3 款大衣", after: "双 11 主推", usage: "首页盯库存", quote: "双 11 主推羊毛大衣", paragraph: 8, before: null, route: "team", disabled: { m: "learn::还没有公共本体，接上数据后才能记进背景信息" } },
+  ],
+};
+
+test("确认卡正文：标题与「另有 3 条一致」；每条类别、写进哪、现在 → 学完、以后、第 N 段原话；记不进去的不能勾；没读懂的", () => {
+  const html = renderToStaticMarkup(h(LearnPreview, { data: OWNER, args: {}, onArgs: () => {} }));
+  assert.match(html, /从「双 11 复盘会纪要」学到 4 条/);
+  assert.match(html, /另有 3 条和现在记下的一致，没列出来 · 勾掉的不记/);
+  assert.match(html, /新策略/);
+  assert.match(html, /写进：策略与原则/);
+  assert.match(html, /会替换现在这条/);
+  assert.match(html, /Meta 花费占比不超过 60%/);
+  assert.match(html, /写进：本体口径 · 检查过再生效/);
+  assert.match(html, /写进：决策记录（第一次用，会一起建好这一类）/);
+  assert.match(html, /以后：这 11 天按 70% 算/);
+  assert.match(html, /第 3 段 · 双 11 这十天 Meta 放到七成/);
+  assert.match(html, /还没有公共本体，接上数据后才能记进背景信息/);
+  assert.equal((html.match(/data-disabled=""/g) ?? []).length >= 1 || /disabled=""/.test(html), true, "记不进去的那条勾选框不可用");
+  assert.match(html, /没读懂、先不记/);
+});
+
+test("成员：团队的写「交给 Nathan」+ 点头前怎么用；口径写定下来之前仍按现在的口径算；主按钮分开数", () => {
+  const member: LearnCardData = { ...OWNER, owner: "Nathan", unclear: [], items: [{ ...OWNER.items[0], route: "owner" }, { ...OWNER.items[1], route: "owner" }, { ...OWNER.items[2], route: "personal", kind: "preference", newType: undefined }] };
+  const html = renderToStaticMarkup(h(LearnPreview, { data: member, args: {}, onArgs: () => {} }));
+  assert.match(html, /团队的 · 交给 Nathan/);
+  assert.match(html, /Nathan 点头前，你问到时先按这个算，并说明还没定/);
+  assert.match(html, /交给 Nathan · 定下来之前仍按现在的口径算/);
+  assert.match(html, /记给你 · 马上生效/);
+  assert.deepEqual(confirmOf(member, {}), { m: "learn::记下：{a} 条给我，{b} 条交给 {owner}", p: { a: 1, b: 2, owner: "Nathan" } });
+  const off: LearnCardData = { ...member, items: [{ ...member.items[0], personalOff: true }] };
+  assert.match(renderToStaticMarkup(h(LearnPreview, { data: off, args: {}, onArgs: () => {} })), /你的个人记忆关着：Nathan 定了以后才生效/);
+});
+
+test("勾选：勾掉一条主按钮变成「记下这 2 条」；全勾掉时不能确认；记不进去的不算", () => {
+  assert.equal(t(confirmOf(OWNER, {})!.m, confirmOf(OWNER, {})!.p), "记下这 3 条");
+  const a1 = toggleItem({ title: "x" }, 1, false);
+  assert.deepEqual(a1, { title: "x", skip: [1] });
+  assert.equal(t(confirmOf(OWNER, a1)!.m, confirmOf(OWNER, a1)!.p), "记下这 2 条");
+  assert.deepEqual(toggleItem(a1, 1, true), { title: "x" });
+  assert.equal(confirmOf(OWNER, { skip: [0, 1, 2] }), null);
+  const s = learnSummary({ component: "learn", data: OWNER as never, impact: [], editable: ["/skip"], schema: {}, fields: {}, warnings: [] }, { title: "双 11 复盘会纪要" });
+  assert.equal(s.deny, "不用");
+  assert.equal(s.inlineEdit, true);
+  assert.equal(s.confirmFor!({ skip: [0, 1, 2] }), null);
+  assert.equal(s.blockedFor, "一条都没勾");
+});
+
+test("确认卡：主按钮「记下这 3 条」、拒绝写「不用」、有「不，改成…」、没有「直接改」和「以后自动执行」", () => {
+  const preview = { component: "learn", data: OWNER, impact: [], editable: ["/skip"], schema: {}, fields: {}, warnings: [] };
+  const approval = { actionId: "a1", name: "save_learnings", tool: "save_learnings", args: { title: "双 11 复盘会纪要" }, preview, alwaysAsk: true, createdAt: Date.now() } as any;
+  const html = renderToStaticMarkup(h(ApprovalCard, { approval, source: null, label: "记下从「双 11 复盘会纪要」学到的内容", summary: learnSummary(preview as never, approval.args), timeoutSeconds: 1800, canEdit: true, onDecide: async () => {} }));
+  assert.match(html, /记下这 3 条/);
+  assert.match(html, /不用/);
+  assert.match(html, /不，改成…/);
+  assert.doesNotMatch(html, /直接改/);
+  assert.doesNotMatch(html, /以后自动执行/);
+});
+
+const VIEW: LearnBatchView = {
+  batchId: "lb_1",
+  source: { name: "双 11 复盘会纪要", assetId: "artifact_1" },
+  mine: true,
+  at: Date.now(),
+  items: [
+    { id: "a", index: 0, kind: "strategy", title: "双 11 期间 Meta 不超过 70%", route: "team", status: "active", canRevert: true, open: "context" },
+    { id: "b", index: 1, kind: "definition", title: "大促 ROAS", route: "team", status: "awaiting_check", canRevert: true, open: "ontology" },
+    { id: "c", index: 2, kind: "note", title: "文案不写「最低价」", route: "team", status: "reverted", canRevert: false, open: "team_memory" },
+    { id: "d", index: 3, kind: "featured", title: "双 11 主推", route: "team", status: "failed", error: { m: "learn::没记进去：{reason}", p: { reason: "对象数到上限" } }, canRevert: false, open: "context" },
+  ],
+};
+
+test("结果卡：标题、原文入口、每行状态（已生效 / 等检查和发布 / 已撤回 / 没记进去）、撤回与全部撤回；别人只读", () => {
+  const html = renderToStaticMarkup(h(LearnedCard, { batchId: "lb_1", initial: VIEW }));
+  assert.match(html, /记下了 2 条，以后回答和执行都会用上/, "撤回的、没记进去的不算");
+  assert.match(html, /原文存进了资产库「双 11 复盘会纪要」/);
+  assert.match(html, /已生效/);
+  assert.match(html, /等检查和发布/);
+  assert.match(html, /已撤回/);
+  assert.match(html, /没记进去：对象数到上限/);
+  assert.equal((html.match(/data-learned-revert="/g) ?? []).length, 2);
+  assert.match(html, /全部撤回/);
+  const ro = renderToStaticMarkup(h(LearnedCard, { batchId: "lb_1", initial: { ...VIEW, mine: false } }));
+  assert.doesNotMatch(ro, /data-learned-revert/);
+});
+
+test("成员的结果卡：标题写几条已对你生效、几条在所有者那里；所有者定了 / 没采用", () => {
+  const v: LearnBatchView = { ...VIEW, owner: "Nathan", items: [
+    { id: "a", index: 0, kind: "strategy", title: "Meta 70%", route: "owner", status: "pending_owner", personal: true, canRevert: true },
+    { id: "b", index: 1, kind: "definition", title: "大促 ROAS", route: "owner", status: "pending_owner", canRevert: true },
+    { id: "c", index: 2, kind: "preference", title: "周报周日开始", route: "personal", status: "active", canRevert: true },
+  ] };
+  assert.equal(t(resultTitle(v).m, resultTitle(v).p), "2 条已对你生效。团队的 2 条在 Nathan 的「等你处理」里，对方点头后全队都按这个来");
+  assert.equal(t(rowStatus(v.items[0], "Nathan").text.m, rowStatus(v.items[0], "Nathan").text.p), "交给 Nathan · 先对你生效");
+  assert.equal(t(rowStatus(v.items[1], "Nathan").text.m, rowStatus(v.items[1], "Nathan").text.p), "交给 Nathan · 定下来之前仍按现在的口径算");
+  const yes = rowStatus({ ...v.items[0], status: "active", decidedBy: "Nathan" }, "Nathan");
+  assert.equal(t(yes.text.m, yes.text.p), "Nathan 定了，全队都按这个来");
+  const no = rowStatus({ ...v.items[0], status: "declined", decidedBy: "Nathan" }, "Nathan");
+  assert.equal(t(no.text.m, no.text.p), "Nathan 没采用，只对你生效");
+});
+
+test("选了「学一下」发出去的话：前面带「学一下：」；只传了文件时就是「学一下」", () => {
+  assert.equal(learnPrefix("  这是昨天的纪要 ", t), "学一下：这是昨天的纪要");
+  assert.equal(learnPrefix("", t), "学一下");
+});

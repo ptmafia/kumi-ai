@@ -30,6 +30,8 @@ import { UiConfigCardView } from "@/features/ui-config/UiConfigCard";
 import { SyncCardView } from "./bodies/SyncCard";
 import type { SyncCardData } from "../../../shared/ontology/sync-card";
 import type { UiConfigCardData } from "../../../shared/ui-config.ts";
+import { LearnPreview } from "@/features/learn/LearnCard";
+import type { LearnCardData } from "../../../shared/learn.ts";
 
 /** 影响面的一项：数量、金额、比例、时间按界面语言格式化；查数失败写「没能取到」 */
 function impactText(i: PreviewView["impact"][number]): string {
@@ -76,6 +78,8 @@ export function PreviewPanel(p: { preview: PreviewView; args: Record<string, unk
   if (p.preview.component === "ui_config") return <UiConfigCardView data={p.preview.data as unknown as UiConfigCardData} />;
   // 把数据同步到 Kumi（sync_data，S 按需同步）：同步什么、回填多久、条数与容量、之后怎么更新
   if (p.preview.component === "ontology_sync") return <SyncCardView data={p.preview.data as unknown as SyncCardData} />;
+  // 学一下（save_learnings）：学到的 N 条，勾选直接改参数 skip（src/features/learn/LearnCard.tsx）
+  if (p.preview.component === "learn") return <LearnPreview data={p.preview.data as unknown as LearnCardData} args={p.args} onArgs={p.editing ? p.onArgs : () => {}} />;
   return <ChannelPreview {...p} preview={p.preview as PreviewView & { component: PreviewComponent }} />;
 }
 

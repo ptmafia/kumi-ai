@@ -88,7 +88,7 @@ registerDecisionSource({
         score: 90,
         recommendation: blocked
           ? { text: dt(msg("decisions::{action}要升级套餐（写回广告平台）"), { action: g.actionTitle }), reason, actionId: "plan" }
-          : { text: dt(msg("decisions::{action} {names}"), { action: g.actionTitle }, names), reason, source: dt(msg("decisions::自动规则 · {rule}"), { rule }), actionId: "approve" },
+          : { text: dt(msg("decisions::{action}：{names}"), { action: g.actionTitle }, names), reason, source: dt(msg("decisions::自动规则 · {rule}"), { rule }), actionId: "approve" },
         actions: blocked
           ? [{ id: "plan", label: dt(msg("decisions::看套餐")), undo: "none", open: { name: "settings", tab: "billing" } }, { id: "reject", label: dt(msg("decisions::不做")), undo: "none" }, deferAction()]
           : [{ id: "approve", label: dt(msg("decisions::{action}这 {n} 个"), { action: g.actionTitle, n }), undo: "delay" }, { id: "reject", label: dt(msg("decisions::不做")), undo: "none" }, deferAction()],

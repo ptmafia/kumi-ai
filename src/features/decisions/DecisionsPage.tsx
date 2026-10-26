@@ -13,12 +13,12 @@ import { DECISION_KIND_LABEL, type DecisionDesk, type DecisionItem, type Decisio
 import { DoneLine } from "./DecisionRow";
 import { focusAfter, GapLines, Rows } from "./Lists";
 import { badgeView, deskView, tx } from "./model";
-import { cancelPending, hiddenIds, refreshDecisions, useDecisions, type DecisionsState } from "./store";
+import { cancelPending, hiddenIds, refreshDecisions, shownDesk, useDecisions, type DecisionsState } from "./store";
 
 /** 「Kumi 在替你盯」：空着也让人放心 */
 function Watching({ w }: { w: DecisionDesk["watching"] }) {
   if (!w) return null;
-  const parts = [w.rules ? t("decisions::{n} 条自动规则", { n: w.rules }) : "", w.automations ? t("decisions::{n} 个自动化", { n: w.automations }) : "", w.connections ? t("decisions::{n} 个连接", { n: w.connections }) : ""].filter(Boolean);
+  const parts = [w.rules ? t("decisions::自动规则 {n} 条", { n: w.rules }) : "", w.automations ? t("decisions::自动化 {n} 个", { n: w.automations }) : "", w.connections ? t("decisions::连接 {n} 个", { n: w.connections }) : ""].filter(Boolean);
   if (!parts.length) return null;
   return <p data-decisions-watching className="m-0 px-1 text-caption text-ink-3">{t("decisions::Kumi 在替你盯：{what}", { what: parts.join(" · ") })}</p>;
 }
@@ -50,7 +50,8 @@ export function DecisionsPage({ data }: { data: Bootstrap }) {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
   const hidden = hiddenIds(s);
-  const v = s.desk ? deskView(s.desk, new Set()) : null;
+  const shown = shownDesk(s);
+  const v = shown ? deskView(shown, new Set()) : null;
   const badge = badgeView(s.desk, hidden);
   const visibleBlocking = v ? v.blocking.filter((x) => !hidden.has(x.id) || s.pending.some((p) => p.itemId === x.id) || !!s.done[x.id]) : [];
   const liveBlocking = v ? v.blocking.filter((x) => !hidden.has(x.id)).length : 0;
@@ -73,7 +74,7 @@ export function DecisionsPage({ data }: { data: Bootstrap }) {
           </span>
         }
         description={t("decisions::要你拍板的事都在这里。Kumi 写好了推荐和理由，你点一下就定。")}
-        actions={
+        titleActions={
           handled.length ? (
             <Button size="sm" variant="ghost" aria-expanded={showHandled} aria-controls="decisions-handled" onClick={() => setShowHandled((x) => !x)}>
               {t("decisions::今天处理过 {n} 件", { n: handled.length })}
@@ -138,7 +139,7 @@ export function DecisionsPage({ data }: { data: Bootstrap }) {
           <section aria-labelledby="decisions-blocking" data-decisions-group="blocking" className="flex flex-col gap-2.5">
             <div className="flex flex-wrap items-baseline gap-x-2 px-1">
               <h2 id="decisions-blocking" className="m-0 text-ui font-semibold text-ink">
-                {v.blockingGaps.length ? t("decisions::卡着事情 · 至少 {n} 件", { n: liveBlocking }) : t("decisions::卡着事情 · {n} 件", { n: liveBlocking })}
+                {v.blockingGaps.length ? (liveBlocking ? t("decisions::卡着事情 · 至少 {n} 件", { n: liveBlocking }) : t("decisions::卡着事情")) : t("decisions::卡着事情 · {n} 件", { n: liveBlocking })}
               </h2>
               <span className="text-caption text-ink-3">{t("decisions::有人或有钱在等，急的在前")}</span>
             </div>
@@ -159,7 +160,7 @@ export function DecisionsPage({ data }: { data: Bootstrap }) {
             >
               <h2 id="decisions-later" className="m-0 flex items-center gap-1 text-ui font-semibold text-ink-2">
                 {laterExpanded ? <ChevronDown aria-hidden className="size-3.5" /> : <ChevronRight aria-hidden className="size-3.5" />}
-                {v.laterGaps.length ? t("decisions::有空再看 · 至少 {n} 件", { n: liveLater }) : t("decisions::有空再看 · {n} 件", { n: liveLater })}
+                {v.laterGaps.length ? (liveLater ? t("decisions::有空再看 · 至少 {n} 件", { n: liveLater }) : t("decisions::有空再看")) : t("decisions::有空再看 · {n} 件", { n: liveLater })}
               </h2>
               <span className="text-caption text-ink-3">{t("decisions::没人在等，做完手上的事再看")}</span>
             </button>

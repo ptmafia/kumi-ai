@@ -45,7 +45,7 @@ registerDecisionSource({
         blocker: dt(msg("decisions::会话「{session}」· Kumi 做到一半，等你点头"), { session: sessionName }),
         since: Number(row.createdAt),
         score: 80,
-        ...(reason ? { recommendation: { text: title, reason, actionId: "approve" } } : {}),
+        ...(reason ? { recommendation: { text: dt(msg("decisions::按卡上准备好的执行")), reason, actionId: "approve" } } : {}),
         actions: [
           { id: "approve", label: dt(msg("decisions::允许执行")), undo: "delay", primary: true },
           { id: "revise", label: dt(msg("decisions::不，改成…")), undo: "none", input: { placeholder: dt(msg("decisions::写下要怎么改，Kumi 按你说的重新准备")), required: true } },

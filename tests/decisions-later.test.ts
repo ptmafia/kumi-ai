@@ -45,3 +45,9 @@ test("today_brief 带的「等你处理」：按会话语言写好；不急的�
   assert.deepEqual(b, { blocking: [], later: 1 });
   assert.equal(await decisionsBrief(member, "en"), null);
 });
+
+test("有没有卡着的事（today_brief 让位的顺序按它）：只有不急的不算", async () => {
+  const { hasBlockingDecisions } = await import("../server/decisions/service.ts");
+  assert.equal(await hasBlockingDecisions(owner), false);
+  assert.equal(await hasBlockingDecisions({ ...owner, apiKeyId: "k" }), false);
+});

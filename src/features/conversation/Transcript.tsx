@@ -898,6 +898,6 @@ function openStep(stepId: string) {
 
 
 /** 这一轮有没有带回「等你处理」的 today_brief（details.kind = decisions，server/engine/today-answer.ts） */
-function turnHasDecisions(turn: { items: readonly { type: string; steps?: readonly { name?: string; details?: unknown }[] }[] }): boolean {
-  return turn.items.some((x) => x.type === "steps" && (x.steps ?? []).some((s) => s.name === "today_brief" && (s.details as { kind?: string } | undefined)?.kind === "decisions"));
+export function turnHasDecisions(turn: { items: readonly { type: string; steps?: readonly { toolName?: string; details?: unknown }[] }[] }): boolean {
+  return turn.items.some((x) => x.type === "steps" && (x.steps ?? []).some((s) => s.toolName === "today_brief" && (s.details as { kind?: string } | undefined)?.kind === "decisions"));
 }

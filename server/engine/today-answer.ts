@@ -317,6 +317,8 @@ export async function compileTodayTool(tc: ToolContext, kit: OntologyToolKit): P
   if (!tc.effectiveCfg || !isKumiConfig(tc.effectiveCfg) || tc.ontologyEval || !tc.ctx.userId || tc.ctx.apiKeyId || tc.ctx.role === "viewer") return null;
   if (process.env.KUMI_TODAY_ANSWER === "off") return null;
   const optional = !(await todayRelevant(tc));
+  // 有卡着的事时不让位：问「现在有什么要我决定」要用它（按有没有卡着的事判断，不按问法猜；server/engine/tools.ts）
+  const late = optional && (await import("../decisions/service.ts").then((m) => m.hasBlockingDecisions(tc.ctx)).catch(() => false));
   tc.labels.set(TODAY_TOOL, TODAY_TOOL_LABEL);
   tc.approvalPolicy.set(TODAY_TOOL, () => false);
   kit.markIdempotent(tc, TODAY_TOOL, true);
@@ -360,6 +362,6 @@ export async function compileTodayTool(tc: ToolContext, kit: OntologyToolKit): P
       return decisions ? ({ ...r, details: { kind: "decisions", v: 1 } } as unknown as typeof r) : r;
     },
   } as unknown as KumiTool<ToolContext>;
-  if (optional) (tool as unknown as Record<symbol, boolean>)[TODAY_OPTIONAL] = true;
+  if (optional) (tool as unknown as Record<symbol, unknown>)[TODAY_OPTIONAL] = late ? "late" : true;
   return tool;
 }

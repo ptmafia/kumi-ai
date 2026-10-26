@@ -193,7 +193,7 @@ export function DecisionRow({
               {tx(defer.label)}
             </Button>
           )}
-          {item.link && !compact && (
+          {item.link && !compact && !item.actions.some((a) => a.open) && (
             <Button size="sm" variant="link" className="ml-auto" onClick={() => go(routeOf(item.link!))}>
               {item.link.name === "chat" ? t("decisions::在会话里看") : t("decisions::打开看看")}
               <ChevronRight />

@@ -20,6 +20,8 @@ export type DecisionsState = {
   pending: Pending[];
   /** 这次拍过的（按这件事的 id）：行收起后显示 */
   done: Record<string, DecisionReceipt>;
+  /** 拍过的那件事本身（清单刷新后它已经不在了，这一行仍留在原位显示「✓ 已…」） */
+  doneItems: Record<string, DecisionItem>;
   /** 正在提交的（按钮转圈、同一行其他按钮禁用） */
   busy: Record<string, string>;
   /** 拍板失败（行内红字） */
@@ -28,7 +30,7 @@ export type DecisionsState = {
   announce: string;
 };
 
-let state: DecisionsState = { desk: null, status: "idle", error: null, pending: [], done: {}, busy: {}, failed: {}, announce: "" };
+let state: DecisionsState = { desk: null, status: "idle", error: null, pending: [], done: {}, doneItems: {}, busy: {}, failed: {}, announce: "" };
 const listeners = new Set<() => void>();
 const set = (patch: Partial<DecisionsState>) => {
   state = { ...state, ...patch };
@@ -51,7 +53,8 @@ export function refreshDecisions(): Promise<void> {
       lastAt = Date.now();
       // 已经不在清单里的回执留着（这一行显示「✓ 已…」），还在清单里的说明撤回了，去掉
       const done = Object.fromEntries(Object.entries(state.done).filter(([id]) => !desk.items.some((x) => x.id === id)));
-      set({ desk, status: "ready", error: null, done });
+      const doneItems = Object.fromEntries(Object.entries(state.doneItems).filter(([id]) => id in done));
+      set({ desk, status: "ready", error: null, done, doneItems });
     })
     .catch((e) => set({ status: state.desk ? "ready" : "error", error: (e as Error).message }))
     .finally(() => {
@@ -71,6 +74,9 @@ export function useDecisions(maxAgeMs = 20_000): DecisionsState {
   }, [maxAgeMs]);
   return s;
 }
+
+/** 要画的清单：服务端的 + 这次拍过、已经不在清单里的（留在原位显示结果） */
+export const shownDesk = (s: DecisionsState): DecisionDesk | null => (s.desk ? { ...s.desk, items: [...s.desk.items, ...Object.values(s.doneItems).filter((x) => !s.desk!.items.some((y) => y.id === x.id))] } : null);
 
 /** 现在从清单里拿掉的（等 5 秒的、刚拍过的） */
 export const hiddenIds = (s: DecisionsState): Set<string> => new Set([...s.pending.map((p) => p.itemId), ...Object.keys(s.done)]);
@@ -110,7 +116,7 @@ async function runDecide(item: DecisionItem, action: DecisionAction, input?: str
   set({ busy: { ...state.busy, [item.id]: action.id }, failed: omit(state.failed, item.id) });
   try {
     const r = await post<DecisionReceipt>("/decisions/decide", { itemId: item.id, actionId: action.id, ...(input ? { input } : {}) });
-    set({ done: { ...state.done, [item.id]: r }, busy: omit(state.busy, item.id), announce: tx(r.done) });
+    set({ done: { ...state.done, [item.id]: r }, doneItems: { ...state.doneItems, [item.id]: item }, busy: omit(state.busy, item.id), announce: tx(r.done) });
     void refreshDecisions();
     return r;
   } catch (e) {
@@ -170,5 +176,5 @@ export function _resetDecisionsForTests() {
   timers.clear();
   toastIds = new Map();
   lastAt = 0;
-  state = { desk: null, status: "idle", error: null, pending: [], done: {}, busy: {}, failed: {}, announce: "" };
+  state = { desk: null, status: "idle", error: null, pending: [], done: {}, doneItems: {}, busy: {}, failed: {}, announce: "" };
 }

@@ -108,9 +108,6 @@ const dict: Record<string, string> = {
   "decisions::在会话里看": "View in conversation",
   "decisions::Kumi 推荐：{text}": "Kumi recommends: {text}",
   "decisions::打开看看": "Open",
-  "decisions::{n} 条自动规则": "{n} rules",
-  "decisions::{n} 个自动化": "{n} automations",
-  "decisions::{n} 个连接": "{n} connections",
   "decisions::Kumi 在替你盯：{what}": "Kumi is keeping watch: {what}",
   "decisions::等你处理 {n}": "Waiting for you {n}",
   "decisions::要你拍板的事都在这里。Kumi 写好了推荐和理由，你点一下就定。": "Everything that needs your call is here. Kumi has written a recommendation and the reason — one click decides.",
@@ -151,5 +148,12 @@ const dict: Record<string, string> = {
   "decisions::这件已经在别处处理了": "This was already handled elsewhere",
   "decisions::5 秒后{action}": "{action} in 5 seconds",
   "decisions::已撤回": "Undone",
+  "decisions::卡着事情": "Blocking",
+  "decisions::有空再看": "When you have time",
+  "decisions::自动规则 {n} 条": "rules: {n}",
+  "decisions::自动化 {n} 个": "automations: {n}",
+  "decisions::连接 {n} 个": "connections: {n}",
+  "decisions::{action}：{names}": "{action}: {names}",
+  "decisions::按卡上准备好的执行": "Run what's on the card",
 };
 export default dict;

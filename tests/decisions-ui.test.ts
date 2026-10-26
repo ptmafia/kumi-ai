@@ -39,6 +39,7 @@ test("侧栏数字：只数卡着的；卡着的类取不到时「N+」；只剩
   assert.deepEqual(badgeView({ ...desk, gaps: [{ kind: "review" }] }), { show: true, count: 2, plus: true, text: "2+" });
   assert.deepEqual(badgeView({ ...desk, gaps: [{ kind: "learned" }] }).text, "2", "不急的类取不到不加「+」");
   assert.deepEqual(badgeView({ items: [later], gaps: [] }), { show: true, count: 0, plus: false, text: "" });
+  assert.deepEqual(badgeView({ items: [], gaps: [{ kind: "review" }] }), { show: true, count: 0, plus: true, text: "" }, "一件都没取到时不写「0+」");
   assert.deepEqual(badgeView({ items: [], gaps: [] }), { show: false, count: 0, plus: false, text: "" });
   assert.deepEqual(badgeView(null, new Set(), 3), { show: true, count: 3, plus: false, text: "3" });
   assert.equal(badgeView(desk, new Set(["approval:1"])).count, 1);
@@ -109,4 +110,12 @@ test("接线：侧栏、窄栏、标签页标题、首页孵化格子用同一�
   assert.match(read("src/features/home/HomePage.tsx"), /top=\{<DecisionsHomeLine \/>\}/);
   assert.match(read("src/features/home/Today.tsx"), /x\.kind !== "pending"/);
   assert.match(read("src/features/conversation/Transcript.tsx"), /turnHasDecisions\(t\) && <DecisionsInline \/>/);
+});
+
+test("对话里的卡：按步骤的工具名（today_brief）与结果的 details.kind 认，不按显示名", async () => {
+  const { turnHasDecisions } = await import("../src/features/conversation/Transcript.tsx");
+  const steps = (toolName: string, kind?: string) => ({ items: [{ type: "steps", steps: [{ name: "看今天的提醒", toolName, ...(kind ? { details: { kind } } : {}) }] }] });
+  assert.equal(turnHasDecisions(steps("today_brief", "decisions")), true);
+  assert.equal(turnHasDecisions(steps("today_brief")), false);
+  assert.equal(turnHasDecisions(steps("show_card", "decisions")), false);
 });

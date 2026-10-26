@@ -108,9 +108,6 @@ const dict: Record<string, string> = {
   "decisions::在会话里看": "会話で見る",
   "decisions::Kumi 推荐：{text}": "Kumi のおすすめ：{text}",
   "decisions::打开看看": "開いて見る",
-  "decisions::{n} 条自动规则": "自動ルール {n} 件",
-  "decisions::{n} 个自动化": "自動化 {n} 件",
-  "decisions::{n} 个连接": "接続 {n} 件",
   "decisions::Kumi 在替你盯：{what}": "Kumi が見守っています：{what}",
   "decisions::等你处理 {n}": "対応待ち {n}",
   "decisions::要你拍板的事都在这里。Kumi 写好了推荐和理由，你点一下就定。": "判断が必要なことはすべてここにあります。Kumi がおすすめと理由を用意しているので、クリックひとつで決められます。",
@@ -151,5 +148,12 @@ const dict: Record<string, string> = {
   "decisions::这件已经在别处处理了": "この件はすでに別の場所で処理されています",
   "decisions::5 秒后{action}": "5 秒後に{action}",
   "decisions::已撤回": "取り消しました",
+  "decisions::卡着事情": "止まっていること",
+  "decisions::有空再看": "時間があるときに",
+  "decisions::自动规则 {n} 条": "自動ルール {n} 件",
+  "decisions::自动化 {n} 个": "自動化 {n} 件",
+  "decisions::连接 {n} 个": "接続 {n} 件",
+  "decisions::{action}：{names}": "{action}：{names}",
+  "decisions::按卡上准备好的执行": "カードの内容で実行",
 };
 export default dict;

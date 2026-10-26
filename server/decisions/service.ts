@@ -12,6 +12,7 @@ import { addDays } from "../../shared/ontology/time.ts";
 import { ymdInZone, zonedTime } from "../../shared/automations.ts";
 import { msg } from "../../shared/i18n/index.ts";
 import {
+  DECISION_DEFAULT_URGENCY,
   DECISION_KINDS,
   dt,
   isDecisionKind,
@@ -136,6 +137,19 @@ async function watchingFor(ctx: Context): Promise<DecisionDesk["watching"]> {
     listAssets({ ...ctx, trusted: false, system: false }, { kinds: ["integration", "mcp"], withData: false }).then((l) => l.length),
   ]);
   return rules || automations || conns ? { rules, automations, connections: conns } : undefined;
+}
+
+/**
+ * 有没有卡着的事（只问卡着那几类来源，都只读库）：today_brief 在首轮工具满了时会让位，有卡着的事时不让——
+ * 用户问「现在有什么要我决定」时它得在（按数据判断，不按问法猜）。出错当没有。
+ */
+export async function hasBlockingDecisions(ctx: Context, now = Date.now()): Promise<boolean> {
+  if (ctx.apiKeyId || !ctx.userId) return false;
+  await loadSources();
+  const kinds = decisionSources().map((x) => x.kind).filter((k) => DECISION_DEFAULT_URGENCY[k] === "blocking");
+  const deferred = await deferredIds(ctx, now).catch(() => new Set<string>());
+  for (const k of kinds) if ((await listKind(ctx, k, now)).items.some((x) => !deferred.has(x.id) && x.urgency === "blocking")) return true;
+  return false;
 }
 
 /** 今天（工作空间时区）处理过的，最新的在前；「先不」不算处理 */

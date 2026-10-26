@@ -64,7 +64,8 @@ export function badgeView(desk: Pick<DecisionDesk, "items" | "gaps"> | null, hid
   const v = deskView(desk, hidden);
   const plus = v.blockingGaps.length > 0;
   const count = v.blocking.length;
-  return { show: count > 0 || plus || v.later.length > 0, count, plus, text: count || plus ? `${count}${plus ? "+" : ""}` : "" };
+  // 卡着的一件都没取到、只知道有一类取不到：不写「0+」，出项不出数
+  return { show: count > 0 || plus || v.later.length > 0, count, plus, text: count ? `${count}${plus ? "+" : ""}` : "" };
 }
 
 /** 首页「今天」顶部一行 */

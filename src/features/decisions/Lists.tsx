@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 import { DECISION_KIND_LABEL, type DecisionItem, type DecisionKind } from "../../../shared/decisions.ts";
 import { DecisionRow, DoneLine, PendingLine } from "./DecisionRow";
 import { deskView, tx } from "./model";
-import { hiddenIds, refreshDecisions, useDecisions, type DecisionsState } from "./store";
+import { hiddenIds, refreshDecisions, shownDesk, useDecisions, type DecisionsState } from "./store";
 
 /** 拍板后把焦点交给下一件的主按钮；没有下一件交给页标题（键盘一件件过：Tab、Enter、⌘Z） */
 export function focusAfter(root: HTMLElement | null, id: string) {
@@ -60,10 +60,13 @@ export function GapLines({ kinds }: { kinds: DecisionKind[] }) {
 export function DecisionsInline() {
   const s = useDecisions(5_000);
   const root = useRef<HTMLDivElement>(null);
+  // 在别处（页面、别的卡）早先拍过的不在这张卡上显示；只显示这张卡出现后在这里拍的结果
+  const before = useRef<Set<string> | null>(null);
+  before.current ??= new Set(Object.keys(s.done));
   if (!s.desk) return null;
   const hidden = hiddenIds(s);
-  const v = deskView(s.desk);
-  const blocking = v.blocking.filter((x) => !hidden.has(x.id) || !!s.done[x.id] || s.pending.some((p) => p.itemId === x.id));
+  const v = deskView(shownDesk(s)!);
+  const blocking = v.blocking.filter((x) => !before.current!.has(x.id) && (!hidden.has(x.id) || !!s.done[x.id] || s.pending.some((p) => p.itemId === x.id)));
   const later = v.later.filter((x) => !hidden.has(x.id));
   if (!blocking.length && !later.length) return null;
   return (

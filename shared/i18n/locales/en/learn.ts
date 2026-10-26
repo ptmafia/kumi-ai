@@ -18,5 +18,17 @@ const dict: Record<string, string> = {
   "learn::你的个人记忆关着（在「个性化」里打开）": "Your personal memory is off (turn it on in Personalization)",
   "learn::个人记忆在这个工作空间关着": "Personal memory is turned off in this workspace",
   "learn::还没有公共本体，接上数据后才能记进背景信息": "There's no shared ontology yet — connect data first to save this as background info",
+  "learn::没记进去：{reason}": "Couldn't save: {reason}",
+  "learn::学一下的原文": "Original material taught to Kumi",
+  "「{type}」这一类还没生效：{reason}": "\"{type}\" isn't in effect yet: {reason}",
+  "一条都没勾：没有要记的": "Nothing is checked, so there's nothing to save",
+  "learn::学一下 · {name}": "Learned · {name}",
+  "learn::团队还没定（已交给 {owner}）：{text}": "Not yet decided by the team (sent to {owner}): {text}",
+  "找不到这次学一下": "Couldn't find this learning",
+  "找不到这一条": "Couldn't find this item",
+  "只有学的人能撤回": "Only the person who taught it can undo it",
+  "这一条没记进去，不用撤回": "This item wasn't saved, so there's nothing to undo",
+  "团队的那份是所有者定的：要撤回请找他在「等你处理」里撤回": "The owner approved the team version. Ask them to undo it in \"Waiting for you\"",
+  "这个口径已经发布生效：要回到原来的口径，在本体页回滚到上一版": "This definition is already published. To go back, roll back to the previous version on the ontology page",
 };
 export default dict;

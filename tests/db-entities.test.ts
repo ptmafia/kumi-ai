@@ -48,7 +48,9 @@ test("共 107 张表", () => {
   // 技能的环境变量 skill_env_values、skill_env_consents（迁移 1758000076000，feat/skill-env，103 → 105）
   // 界面配置资产 asset_ui_configs（迁移 1758000076600，feat/ui-config-asset，105 → 106）
   // 对话式上手 onboarding（迁移 1758000077300，feat/onboarding，106 → 107）
-  assert.equal(buildEntities("better-sqlite3").length, 107);
+  // 「等你处理」的回执 decision_receipts（迁移 1758000079000，107 → 108）
+  // 缺什么自己提 suggestions、suggestion_hits（迁移 1758000079400，流 g，108 → 110）
+  assert.equal(buildEntities("better-sqlite3").length, 110);
 });
 
 test("messages 与 audit 以自增 seq 为主键，id 降为唯一列", () => {

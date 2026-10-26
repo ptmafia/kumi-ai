@@ -385,6 +385,13 @@ export type SkillEnvConsentRow = { skillId: string; userId: string; workspaceId:
  * actionId = "defer" 是「先不」：until 之前这件事不出现在清单里。
  */
 export type DecisionReceiptRow = { id: string; workspaceId: string; userId: string; itemId: string; kind: string; actionId: string; title: string; done: string; revert: string | null; revertDelay: number; revertedAt: number | null; result: string | null; until: number | null; link: string | null; createdAt: number };
+/**
+ * 缺什么自己提（迁移 1758000079400-Suggestions，server/suggestions/service.ts；设计 docs/superpowers/specs/2026-10-26-g-design.md §8）：
+ * 一件 Kumi 补得上的事一行。detail 是 shared/suggestions.ts SuggestionDetail（JSON）；result 是补上 / 没建成的结果（JSON：建出来的东西、撤回要的快照、原因）。
+ */
+export type SuggestionRow = { id: string; workspaceId: string; kind: string; key: string; term: string; detail: string; wishedBy: string | null; status: string; until: number | null; since: number; fillSessionId: string | null; receiptId: string | null; decidedBy: string | null; decidedAt: number | null; doneAt: number | null; result: string | null; firstSeenAt: number; lastSeenAt: number };
+/** 碰到一次（建议 + 运行唯一）：对话里那一行的出处、门槛的次数与人数 */
+export type SuggestionHitRow = { id: string; workspaceId: string; suggestionId: string; sessionId: string; runId: string; userId: string; at: number };
 export type HomeTodayRow = { workspaceId: string; userId: string; items: string; prefs: string; partial: number; /** 没取到的数据（JSON，shared/today.ts TodayGap[]；迁移 1758000072500-HomeTodayGaps） */ gaps?: string | null; /** 昨天的数（JSON，shared/today.ts TodayPulse[]；迁移 1758000078300-HomeTodayPulse） */ pulse?: string | null; computedAt: number | null; fullAt: number | null; seenAt: number; createdAt: number };
 /**
  * 对话式上手（迁移 1758000077300-Onboarding，server/onboarding/service.ts）：一人一个工作空间一行。sessionId 为空 = 第一次进来时已经用过 Kumi，不出现上手。
@@ -553,6 +560,8 @@ export let UserMemories: EntitySchema<UserMemoryRow>;
 export let SessionDigests: EntitySchema<SessionDigestRow>;
 export let HomeToday: EntitySchema<HomeTodayRow>;
 export let DecisionReceipts: EntitySchema<DecisionReceiptRow>;
+export let Suggestions: EntitySchema<SuggestionRow>;
+export let SuggestionHits: EntitySchema<SuggestionHitRow>;
 export let Onboarding: EntitySchema<OnboardingRow>;
 export let IntegrationUsage: EntitySchema<IntegrationUsageRow>;
 export let QualityDaily: EntitySchema<QualityDailyRow>;
@@ -2171,6 +2180,51 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     ],
   });
 
+  Suggestions = new EntitySchema<SuggestionRow>({
+    name: "suggestions",
+    columns: {
+      id: key({ primary: true, length: 64 }),
+      workspaceId: key({ length: 64 }),
+      kind: key({ length: 32 }),
+      key: key(),
+      term: text({ nullable: false }),
+      detail: text({ nullable: false }),
+      wishedBy: key({ nullable: true, length: 64 }),
+      status: key({ length: 16 }),
+      until: ms({ nullable: true }),
+      since: ms({ nullable: false }),
+      fillSessionId: key({ nullable: true, length: 64 }),
+      receiptId: key({ nullable: true, length: 64 }),
+      decidedBy: key({ nullable: true, length: 64 }),
+      decidedAt: ms({ nullable: true }),
+      doneAt: ms({ nullable: true }),
+      result: text({ nullable: true }),
+      firstSeenAt: ms({ nullable: false }),
+      lastSeenAt: ms({ nullable: false }),
+    },
+    indices: [
+      { name: "uq_suggestions_key", columns: ["workspaceId", "kind", "key"], unique: true },
+      { name: "idx_suggestions_status", columns: ["workspaceId", "status"] },
+    ],
+  });
+
+  SuggestionHits = new EntitySchema<SuggestionHitRow>({
+    name: "suggestion_hits",
+    columns: {
+      id: key({ primary: true, length: 64 }),
+      workspaceId: key({ length: 64 }),
+      suggestionId: key({ length: 64 }),
+      sessionId: key({ length: 64 }),
+      runId: key({ length: 64 }),
+      userId: key({ length: 64 }),
+      at: ms({ nullable: false }),
+    },
+    indices: [
+      { name: "uq_suggestion_hits_run", columns: ["suggestionId", "runId"], unique: true },
+      { name: "idx_suggestion_hits_session", columns: ["workspaceId", "sessionId"] },
+    ],
+  });
+
   Onboarding = new EntitySchema<OnboardingRow>({
     name: "onboarding",
     columns: {
@@ -2401,7 +2455,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
 
   return [Users, AuthSessions, Workspaces, Memberships, Sessions, Runs,
     Messages, Events, Actions, ApiKeys, OAuthStates, Audit, Idempotency,
-    InterruptedEffects, Spans, RunCommands, SessionMeta, SessionCommits, SessionOwners, AppInstalls, StoreListings, AppTokens, SessionReferences, SessionUiContext, McpUiResources, PublishLocks, Invites, EmailVerifications, SystemMeta, UserMemories, SessionDigests, HomeToday, DecisionReceipts, Onboarding, IntegrationUsage, QualityDaily, McpHealth, SkillEnvValues, SkillEnvConsents,
+    InterruptedEffects, Spans, RunCommands, SessionMeta, SessionCommits, SessionOwners, AppInstalls, StoreListings, AppTokens, SessionReferences, SessionUiContext, McpUiResources, PublishLocks, Invites, EmailVerifications, SystemMeta, UserMemories, SessionDigests, HomeToday, DecisionReceipts, Suggestions, SuggestionHits, Onboarding, IntegrationUsage, QualityDaily, McpHealth, SkillEnvValues, SkillEnvConsents,
     Assets, AssetGrants, AssetPaths, AssetLinks, Notifications, AssetVersions, BlobHolders, AssetAgents, AssetSkills, AssetTools, AssetMcps, AssetProviders, AssetMemories,
     AssetPages, AssetFiles, AssetApps, AssetMessages, AssetTables, TableRows, AssetTemplates, AppBuilds, AssetEvalsets, AssetUiConfigs, EvalRuns, EvalResults, EvalPolicies, AssetIntegrations, IntegrationCredentials, AssetReviews, ReviewReviewers, ReviewResponses, SessionReads,
     AssetOntologies, OntoVersions, OntoObjects, OntoLinks, OntoExtensions, OntoObjectVersions, OntoViolations,

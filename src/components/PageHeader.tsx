@@ -137,7 +137,16 @@ type Props = {
   className?: string;
   /** 设置分区用小一号的大标题 */
   size?: "page" | "section";
+  /**
+   * 页面内容列（docs/design-system.md「页面内容列」）：页头和正文共用的居中列有多宽。
+   * wide（默认）：列表、表格、卡片网格；standard：自动化这类正文 1040 的页面（设置各分区由设置内容区统一给）；reading：阅读列。
+   * 页头的父元素按它左右补白（src/styles/base.css），正文不用再自己写 max-w。
+   */
+  width?: PageWidth;
 };
+
+/** 页面内容列的三档（宽度在 src/styles/base.css 的 --page-col-*） */
+export type PageWidth = "wide" | "standard" | "reading";
 
 /**
  * 页头的样子（stuck 由 PageHeader 按滚动决定；单独导出给渲染测试）。两部分：
@@ -154,6 +163,7 @@ export function PageHeaderView({
   children,
   className,
   size = "page",
+  width = "wide",
   stuck,
   sticky = true,
   titleRef,
@@ -168,7 +178,7 @@ export function PageHeaderView({
   );
   return (
     <>
-      <div ref={titleRef} data-slot="page-title" className={cn("flex shrink-0 flex-col gap-3 px-4 md:px-8", size === "page" ? "pt-5 md:pt-7" : "pt-6")}>
+      <div ref={titleRef} data-slot="page-title" data-page-width={width} className={cn("flex shrink-0 flex-col gap-3 px-4 md:px-8", size === "page" ? "pt-5 md:pt-7" : "pt-6")}>
         {titleActions ? (
           <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
             <div className="min-w-0 flex-[1_1_16rem]">{heading}</div>
@@ -257,11 +267,12 @@ export function FilterRow({ className, children, layout = "scroll", ...props }: 
 
 /**
  * 详情页那种本来就是一行的紧凑页头（评估集、评估任务）：吸顶，同样写 --page-header-h 与滚动容器的 scroll-padding；不收紧。
+ * 和 PageHeader 一样落在页面内容列里（width），返回、标题和右侧操作与下面的正文对齐。
  */
-export function StickyPageBar({ className, children }: { className?: string; children: ReactNode }) {
+export function StickyPageBar({ className, width = "wide", children }: { className?: string; /** 页面内容列，同 PageHeader 的 width */ width?: PageWidth; children: ReactNode }) {
   const { bar, sticky } = useStickyToolbar();
   return (
-    <header ref={bar} data-slot="page-toolbar" className={cn("top-0 z-20 shrink-0 border-b border-divider bg-canvas", sticky ? "sticky" : "relative", className)}>
+    <header ref={bar} data-slot="page-toolbar" data-page-width={width} className={cn("top-0 z-20 shrink-0 border-b border-divider bg-canvas", sticky ? "sticky" : "relative", className)}>
       {children}
     </header>
   );

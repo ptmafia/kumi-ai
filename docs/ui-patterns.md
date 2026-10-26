@@ -165,6 +165,7 @@
 - **表头**：贴在工具条下面——`sticky top-(--page-header-h)`。工具条把自己的高度写到父元素的 `--page-header-h`。表头所在的容器不能有 `overflow`（sticky 只相对最近的滚动容器）：审计日志在宽屏把表格容器设成 `overflow-visible`，窄屏表格横向滚动、表头随表格走。
 - **页签下的工具条**（连接与能力各页签的搜索与「添加」）：`StickyBar`，同样贴在工具条下面，高度算进滚动容器的 `scroll-padding-top`。
 - **详情页的一行页头**（评估集、评估任务、评审单、自动化详情）：`StickyPageBar`，本来就是固定高度的一行，直接吸顶。
+- **大屏内容列**：页头和正文共用一条居中的列（`PageHeader` / `StickyPageBar` 的 `width`，固定页头的 `data-page-width`），超宽屏上页头的操作按钮和正文右边缘对齐，不被推到屏幕最右边。三档列宽与例外见 [design-system.md](design-system.md)「页面内容列」、[ARCHITECTURE.md](ARCHITECTURE.md)「前端版式」。
 - **带页签的详情页**（公共本体页、场景页）：`PageHeader` 的 `titleActions` 放「发布」与 ⋯——和大标题同一行、在右侧，随内容滚走；工具条里只有页签。
 - **编辑页与详情页的固定页头**（Agent 编辑页、资产详情、应用设置）：页头在滚动容器外面（页面根 `flex-col`，页头后面是 `overflow-y-auto` 的内容区或应用 iframe），本来就不滚。页头元素带 `data-slot="page-bar"`。
 - **键盘与定位**：滚动容器的 `scroll-padding-top` = 工具条高度 + 贴在它下面的元素高度（表头、`StickyBar` 用 `useStickyBelow` 把自己的高度报给滚动容器，几个相加写进 `--sticky-below`），Tab 到某一行、`scrollIntoView` 时它停在表头下面，不被盖住。

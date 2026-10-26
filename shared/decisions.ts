@@ -156,7 +156,7 @@ export type DecisionDesk = {
   /** 今天处理过的（最新的在前） */
   handled: DecisionReceipt[];
   /** Kumi 在替你盯什么（空状态也让人放心）；没有可写的就不给 */
-  watching?: { rules: number; connections: number; ontologyCheck?: string };
+  watching?: { rules: number; automations: number; connections: number };
   at: number;
 };
 

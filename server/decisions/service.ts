@@ -112,7 +112,7 @@ export async function listDecisions(ctx: Context, o: { now?: number } = {}): Pro
   await loadSources();
   const now = o.now ?? Date.now();
   const kinds = decisionSources().map((s) => s.kind);
-  const [lists, deferred, handled] = await Promise.all([Promise.all(kinds.map((k) => listKind(ctx, k, now))), deferredIds(ctx, now), handledToday(ctx, now)]);
+  const [lists, deferred, handled, watching] = await Promise.all([Promise.all(kinds.map((k) => listKind(ctx, k, now))), deferredIds(ctx, now), handledToday(ctx, now), watchingFor(ctx).catch(() => undefined)]);
   const seen = new Set<string>();
   const items: DecisionItem[] = [];
   for (const l of lists)
@@ -122,7 +122,20 @@ export async function listDecisions(ctx: Context, o: { now?: number } = {}): Pro
       items.push(x);
     }
   const gaps = lists.flatMap((l) => (l.gap ? [l.gap] : [])).sort((a, b) => DECISION_KINDS.indexOf(a.kind) - DECISION_KINDS.indexOf(b.kind));
-  return { items: rankDecisions(items), gaps, handled, at: now };
+  return { items: rankDecisions(items), gaps, handled, ...(watching ? { watching } : {}), at: now };
+}
+
+/** Kumi 在替你盯什么（空着也让人放心）：我建的、在跑的自动规则与自动化，我看得到的连接；都没有不给 */
+async function watchingFor(ctx: Context): Promise<DecisionDesk["watching"]> {
+  if (ctx.role === "viewer") return undefined;
+  const { OntoRules, Automations } = await import("../db/entities.ts");
+  const { listAssets } = await import("../assets/repo.ts");
+  const [rules, automations, conns] = await Promise.all([
+    repo(OntoRules).count({ where: { workspaceId: ctx.workspaceId, createdBy: ctx.userId, status: "active" } }),
+    repo(Automations).count({ where: { workspaceId: ctx.workspaceId, createdBy: ctx.userId, status: "active" } }),
+    listAssets({ ...ctx, trusted: false, system: false }, { kinds: ["integration", "mcp"], withData: false }).then((l) => l.length),
+  ]);
+  return rules || automations || conns ? { rules, automations, connections: conns } : undefined;
 }
 
 /** 今天（工作空间时区）处理过的，最新的在前；「先不」不算处理 */

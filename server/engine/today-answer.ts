@@ -286,6 +286,23 @@ export async function todayRelevant(tc: Pick<ToolContext, "ctx" | "userText">): 
   }
 }
 
+// i18n-ignore：给模型看的固定句子
+const DECISIONS_NOTE = "decisions 是「等你处理」里同一份清单，你的回答下面会显示成能直接拍板的卡片：回答用一两句说有几件卡着、最急的是哪件和为什么（照 blocking 里的写法），不急的只说件数；不要逐条重列，不要替用户拍板。";
+
+/** 「等你处理」给模型看的那份：卡着的逐条（标题、卡在哪、在花钱、推荐与理由），不急的只给件数；什么都没有时 null */
+export async function decisionsBrief(ctx: ToolContext["ctx"], locale: Locale): Promise<{ blocking: { title: string; blocker: string; hot?: string; recommend?: string; reason?: string }[]; later: number; partial?: true } | null> {
+  const { listDecisions } = await import("../decisions/service.ts");
+  const { decisionText, blockingDecisions, laterDecisions } = await import("../../shared/decisions.ts");
+  const desk = await listDecisions(ctx);
+  if (!desk.items.length && !desk.gaps.length) return null;
+  const say = (x: Parameters<typeof decisionText>[1]) => decisionText(locale, x);
+  return {
+    blocking: blockingDecisions(desk).map((x) => ({ title: say(x.title), blocker: say(x.blocker), ...(x.hot ? { hot: say(x.hot) } : {}), ...(x.recommendation ? { recommend: say(x.recommendation.text), reason: say(x.recommendation.reason) } : {}) })),
+    later: laterDecisions(desk).length,
+    ...(desk.gaps.length ? { partial: true as const } : {}),
+  };
+}
+
 /** today_brief 是不是这次的「可让位」工具（快路没命中）：首轮工具满了时先撤它 */
 export const TODAY_OPTIONAL = Symbol("today_optional");
 
@@ -309,7 +326,8 @@ export async function compileTodayTool(tc: ToolContext, kit: OntologyToolKit): P
     label: TODAY_TOOL_LABEL,
     description:
       "看首页「今天」已经算好的结果（和首页同一份：同样的句子、同一口径、同一数字）：最多 3 条值得注意的事（sentence 是首页上的原句），规则提醒的对象名单（对象编号 oid 与这次的数），这次没取到的数据（missing）。" +
-      "用户问今天有什么要注意、今天怎么样，或者从首页「今天」点进来时先用它，不要从头重算；要暂停名单里的对象时直接用这里的 oid（动作的 objects 参数一次调），不要让用户提供编号。",
+      "用户问今天有什么要注意、今天怎么样，或者从首页「今天」点进来时先用它，不要从头重算；要暂停名单里的对象时直接用这里的 oid（动作的 objects 参数一次调），不要让用户提供编号。" +
+      "用户问现在有什么要他决定、有什么在等他处理时也用它：decisions 是「等你处理」里同一份清单。",
     parameters: params,
     executionMode: "sequential",
     async execute(toolCallId: string, p: { key?: string }, _u: unknown, toolContext: ToolContext, _inv: unknown, context: ChordContext) {
@@ -329,13 +347,17 @@ export async function compileTodayTool(tc: ToolContext, kit: OntologyToolKit): P
         const { activateOntologyActions } = await import("../ontology/kumi-scope.ts");
         await activateOntologyActions(toolContext, context, ids).catch((e) => warn("激活本体动作失败", e));
       }
+      // 「等你处理」（server/decisions/）：同一份清单，按会话语言写好；回答下面界面画成能直接拍板的卡片
+      const decisions = p.key ? null : await decisionsBrief(toolContext.ctx, locale).catch((e) => (warn("等你处理没取到", e), null));
       const out = {
         ...brief,
+        ...(decisions ? { decisions } : {}),
         // i18n-ignore：给模型看的工具结果
-        note: brief.notFound ? "这一条已经处理过或更新了，首页上已经没有它：如实告诉用户，问要不要看今天现在的情况。" : "这是首页「今天」上同一份结果；照 sentence 说、数字照抄，不重算。",
+        note: brief.notFound ? "这一条已经处理过或更新了，首页上已经没有它：如实告诉用户，问要不要看今天现在的情况。" : "这是首页「今天」上同一份结果；照 sentence 说、数字照抄，不重算。" + (decisions ? DECISIONS_NOTE : ""),
       };
       noteTodayResult(toolContext.runId, toolCallId, out);
-      return kit.textResult(out);
+      const r = kit.textResult(out);
+      return decisions ? ({ ...r, details: { kind: "decisions", v: 1 } } as unknown as typeof r) : r;
     },
   } as unknown as KumiTool<ToolContext>;
   if (optional) (tool as unknown as Record<symbol, boolean>)[TODAY_OPTIONAL] = true;

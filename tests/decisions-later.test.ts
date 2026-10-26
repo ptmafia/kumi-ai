@@ -38,3 +38,10 @@ test("公共口径还没认证：能发布的人看得到，理由带数；认�
   await S.revertDecision(owner, r.id);
   assert.equal((await basisStatus(owner)).state, "default");
 });
+
+test("today_brief 带的「等你处理」：按会话语言写好；不急的只给件数；什么都没有时不带", async () => {
+  const { decisionsBrief } = await import("../server/engine/today-answer.ts");
+  const b = await decisionsBrief(owner, "en");
+  assert.deepEqual(b, { blocking: [], later: 1 });
+  assert.equal(await decisionsBrief(member, "en"), null);
+});

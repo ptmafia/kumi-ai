@@ -165,3 +165,54 @@ export async function openSuggestions(workspaceId: string, now = Date.now(), o: 
 
 /** 先不：冷却到 now + 30 天 */
 export const cooldownUntil = (now: number) => now + SUGGEST_COOLDOWN_DAYS * DAY;
+
+/**
+ * 对话里那一行（会话详情 runs[].suggestions，设计 §5）：这个会话碰到过的建议，挂在最近碰到它的那一轮。
+ * 没过门槛 / 先不 / 不再提的不写；所有者看到的连接类「已提」不写（回答下面已有「连接 X」）；搭建会话只给所有者。出错不影响会话详情。
+ */
+export async function suggestionLinesFor(ctx: Context, sessionId: string, now = Date.now()): Promise<Map<string, import("../../shared/suggestions.ts").SuggestionLineView[]>> {
+  const out = new Map<string, import("../../shared/suggestions.ts").SuggestionLineView[]>();
+  const hits = await repo(SuggestionHits).find({ where: { workspaceId: ctx.workspaceId, sessionId }, order: { at: "ASC" } });
+  if (!hits.length) return out;
+  const latest = new Map<string, string>();
+  for (const h of hits) latest.set(h.suggestionId, h.runId);
+  const rows = await repo(Suggestions).find({ where: { workspaceId: ctx.workspaceId, id: In([...latest.keys()]) } });
+  if (!rows.some((r) => r.status !== "muted" && r.status !== "dismissed")) return out;
+  const { Memberships, Users } = await import("../db/entities.ts");
+  const owners = await repo(Memberships).find({ where: { workspaceId: ctx.workspaceId, role: "owner" }, select: { userId: true } });
+  const ids = [...new Set([...owners.map((o) => o.userId), ...rows.flatMap((r) => [r.decidedBy, r.wishedBy]).filter((x): x is string => !!x)])];
+  const users = ids.length ? await repo(Users).find({ where: { id: In(ids) }, select: { id: true, name: true, email: true } }) : [];
+  const nameOf = (id: string) => {
+    const u = users.find((x) => x.id === id);
+    return u?.name || u?.email?.split("@")[0] || "";
+  };
+  const open = new Map((await openSuggestions(ctx.workspaceId, now)).map((x) => [x.row.id, x]));
+  const isOwner = ctx.role === "owner";
+  const { suggestionTitle } = await import("../../shared/suggestions.ts");
+  for (const r of rows) {
+    const o = open.get(r.id);
+    const state = r.status === "building" ? "building" : r.status === "done" ? "done" : r.status === "failed" && isOwner ? "failed" : o ? "proposed" : null;
+    if (!state) continue;
+    if (state === "proposed" && isOwner && r.kind === "connection") continue;
+    const d = detailOf(r);
+    const res = parseJson<{ reason?: import("../../shared/decisions.ts").DecisionText }>(r.result, {});
+    const line = {
+      id: r.id,
+      itemId: `suggestion:${r.id}`,
+      kind: r.kind as SuggestionKind,
+      state,
+      title: suggestionTitle(r.kind as SuggestionKind, d),
+      owners: owners.map((x) => nameOf(x.userId)).filter(Boolean),
+      week: o?.facts.week ?? 0,
+      ...(r.wishedBy ? { wishedBy: r.wishedBy === ctx.userId ? "" : nameOf(r.wishedBy) } : {}),
+      ...(r.decidedBy && state !== "proposed" ? { by: nameOf(r.decidedBy) } : {}),
+      ...(state === "done" && r.doneAt ? { at: Number(r.doneAt) } : state === "building" && r.decidedAt ? { at: Number(r.decidedAt) } : {}),
+      ...(isOwner && r.fillSessionId && (state === "building" || state === "failed") ? { fillSessionId: r.fillSessionId } : {}),
+      ...(state === "failed" && res.reason ? { reason: res.reason } : {}),
+      canFill: isOwner && state === "proposed",
+    } satisfies import("../../shared/suggestions.ts").SuggestionLineView;
+    const runId = latest.get(r.id)!;
+    out.set(runId, [...(out.get(runId) ?? []), line]);
+  }
+  return out;
+}

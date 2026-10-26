@@ -110,7 +110,7 @@ export function HatchProgress({ view, fresh, ws }: { view: HatchView; fresh: Hat
   };
 
   const card = (
-    <div data-hatch-card className="flex flex-col gap-1.5">
+    <div data-hatch-parts className="flex flex-col gap-1.5">
       <p className="m-0 px-1.5 text-micro font-medium text-ink-3">{t("hatch::你的 Kumi 的四个部分")}</p>
       <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
         {HATCH_CELLS.map((c, i) => {

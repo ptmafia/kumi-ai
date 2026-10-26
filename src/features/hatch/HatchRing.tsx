@@ -27,7 +27,7 @@ const STROKE: Record<RingState, { cls: string; width: number; dash?: string }> =
   lit: { cls: "stroke-accent-ink", width: 2.5 },
   sample: { cls: "stroke-accent-ink", width: 2.5, dash: "0.01 4" },
   skipped: { cls: "stroke-ink-3", width: 1.25, dash: "2.5 2.5" },
-  waiting: { cls: "stroke-border-strong", width: 1.5 },
+  waiting: { cls: "stroke-ink-4/40", width: 1.5 },
 };
 
 export function HatchRing({
@@ -83,7 +83,7 @@ export function HatchRing({
         {closed && (
           <>
             <circle data-ring-closed cx={C} cy={C} r={R} className="hatch-ring-full stroke-accent-ink" strokeWidth={2.5} />
-            {closing && <circle cx={C} cy={C} r={R} className="hatch-ring-light stroke-accent-soft" strokeWidth={2.5} strokeLinecap="round" pathLength={100} strokeDasharray="16 84" />}
+            {closing && <circle cx={C} cy={C} r={R} className="hatch-ring-light stroke-surface" strokeWidth={2} strokeLinecap="round" pathLength={100} strokeDasharray="16 84" />}
           </>
         )}
       </svg>
@@ -107,7 +107,7 @@ export function HatchSegmentIcon({ cell, state = "lit", size = 14 }: { cell: Hat
   return (
     <svg aria-hidden data-segment-icon={cell} viewBox="0 0 32 32" width={size} height={size} fill="none" className="shrink-0">
       {HATCH_CELLS.map((c, j) => (
-        <path key={c} d={arcPath(j)} className={j === i ? st.cls : "stroke-border-strong"} strokeWidth={j === i ? 4 : 2.5} strokeLinecap="round" strokeDasharray={j === i ? st.dash : undefined} />
+        <path key={c} d={arcPath(j)} className={j === i ? st.cls : "stroke-ink-4/30"} strokeWidth={j === i ? 4 : 2.5} strokeLinecap="round" strokeDasharray={j === i ? st.dash : undefined} />
       ))}
     </svg>
   );

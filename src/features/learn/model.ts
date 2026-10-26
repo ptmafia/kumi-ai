@@ -66,6 +66,7 @@ export function conflictNote(it: LearnCardItem, owner?: string): LearnText | nul
 }
 
 /** 「以后」那一行的内容：模型写的 usage 自带「以后」开头时去掉（卡上已经有「以后：」） */
+// i18n-ignore：快路——去掉模型在 usage 开头重复写的「以后」（中日英三种写法）；没命中就照原样显示，只是多一个「以后」
 export const usageText = (usage: string) => usage.replace(/^\s*(以后|今後|from now on)[\s：:，,]*/i, "");
 
 /** 结果卡标题 */

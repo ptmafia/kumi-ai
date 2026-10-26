@@ -264,7 +264,8 @@ export async function batchView(ctx: Context, batchId: string): Promise<LearnBat
     if (status === "awaiting_check" && (await definitionLive(ctx, parse<LearnTarget | null>(r.target, null)))) status = "active";
     const decidedByOther = r.route === "owner" && !!r.decidedBy;
     const canRevert = mine && !decidedByOther && (status === "pending_owner" || status === "awaiting_check" || (status === "active" && r.kind !== "definition"));
-    const declinedMine = mine && status === "declined";
+    // 所有者没采用、但还留给他的那份（个人记忆）才能撤回
+    const declinedMine = mine && status === "declined" && !!r.personalId;
     items.push({
       id: r.id,
       index: Number(r.idx),
@@ -276,6 +277,10 @@ export async function batchView(ctx: Context, batchId: string): Promise<LearnBat
       ...(r.decidedBy ? { decidedBy: await nameOf(r.decidedBy) } : {}),
       canRevert: canRevert || declinedMine,
       ...(r.personalId ? { personal: true } : {}),
+      ...((): { start?: string } => {
+        const st = parse<Stored | null>(r.input, null)?.input?.start;
+        return st && r.kind !== "decision" ? { start: st } : {};
+      })(),
       ...((): { ref?: { type: string; oid: string } } => {
         const t = parse<LearnTarget | null>(r.target, null);
         const oid = t?.type === "context" ? (t.inserted[0] ?? t.replaced?.oid) : undefined;

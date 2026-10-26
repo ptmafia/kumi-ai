@@ -115,6 +115,8 @@ export type LearnBatchItem = {
   canRevert: boolean;
   /** 成员的团队条目：有没有先给他自己记一份（口径类、个人记忆关着时没有） */
   personal?: boolean;
+  /** 生效日期（YYYY-MM-DD，还没到时结果卡写「几号起生效」） */
+  start?: string;
   /** 「去看」：背景信息在本体页、团队记忆在 Kumi 助手、个人记忆在个性化 */
   open?: "context" | "team_memory" | "personal_memory" | "ontology";
   /** 背景信息：写进的那一条（「去看」直接打开它） */

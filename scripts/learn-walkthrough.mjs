@@ -237,9 +237,9 @@ try {
   const card = (p) => p.locator("[data-approval]").last();
 
   const L = {
-    zh: { learn: "学一下", hint: "把讨论、文档或链接教给 Kumi，以后都按它来", ph: "贴一段讨论、上传文档，或说是哪份资料", head: "从「双 11 复盘会纪要」学到 5 条", save5: "记下这 5 条", no: "不用", revise: "不，改成…", target: "写进：策略与原则", check: "检查过再生效", plus: /添加附件/ },
-    en: { learn: "Learn this", hint: "Teach Kumi a discussion, document or link", ph: "Paste a discussion, upload a document, or say which one", head: "5 things learned from", save5: "Save these 5", no: "No thanks", revise: "No, change it to…", target: "Goes to: Strategy & principles", check: "takes effect after the check", plus: /attach|Attach/ },
-    ja: { learn: "覚えさせる", hint: "議論・資料・リンクを Kumi に覚えさせる", ph: "議論を貼り付けるか", head: "から学んだ 5 件", save5: "この 5 件を記録", no: "記録しない", revise: "いいえ、こう変えて…", target: "記録先：戦略と原則", check: "チェック後に有効", plus: /添付|アセット/ },
+    zh: { learn: "学一下", hint: "把讨论、文档或 Notion 页教给 Kumi，以后都按它来", ph: "贴一段讨论、上传文档，或说是哪份资料", head: "从「双 11 复盘会纪要」学到 5 条", save5: "记下这 5 条", no: "不用", revise: "不，改成…", target: "写进：策略与原则", check: "检查过再生效", plus: /添加附件/ },
+    en: { learn: "Learn this", hint: "Teach Kumi a discussion, document or Notion page", ph: "Paste text, upload a doc, or name one", head: "5 things learned from", save5: "Save these 5", no: "No thanks", revise: "No, change it to…", target: "Goes to: Strategy & principles", check: "takes effect after the check", plus: /attach|Attach/ },
+    ja: { learn: "覚えさせる", hint: "議論・資料・Notion のページを Kumi に覚えさせる", ph: "貼り付け・アップロード・資料名で", head: "から覚えた 5 件", save5: "この 5 件を記録", no: "記録しない", revise: "いいえ、こう変えて…", target: "記録先：戦略と原則", check: "チェック後に有効", plus: /添付|アセット/ },
   };
 
   // ---------------- 处理之前：三种语言、两种宽度 ----------------
@@ -314,7 +314,7 @@ try {
         const ap = card(mpage);
         await ap.locator("[data-learn-preview]").waitFor({ timeout: 15000 });
         const text = await ap.innerText();
-        const need = lang === "zh" ? ["团队的 · 交给 Nathan", "记给你 · 马上生效", "交给 Nathan · 定下来之前仍按现在的口径算", "对方点头前", "记下：1 条给我，4 条交给 Nathan"] : ["Team · sent to Nathan", "Just for you", "Save: 1 for me, 4 to Nathan"];
+        const need = lang === "zh" ? ["团队的 · 交给 Nathan", "记给你 · 马上生效", "交给 Nathan · 定下来之前仍按现在的口径算", "对方点头前", "记下：1 条给我，4 条交给 Nathan"] : ["Team · goes to Nathan", "Just for you", "Save: 1 for me, 4 to Nathan"];
         for (const k of need) if (!text.includes(k)) throw new Error(`成员的卡缺「${k}」`);
         await geom(mpage, `S5 ${lang} ${width}`);
         await shot(mpage, `S5-成员的卡交给所有者-${lang}-${width}`, ap);
@@ -353,7 +353,7 @@ try {
     const res = page.locator("[data-learned-card]");
     await res.waitFor({ timeout: 15000 });
     const t = await res.innerText();
-    for (const k of ["记下了 4 条", "原文存进了资产库「双 11 复盘会纪要」", "等检查和发布", "撤回这 4 条"]) if (!t.includes(k)) throw new Error(`结果卡缺「${k}」：${t.slice(0, 200)}`);
+    for (const k of ["记下了 3 条，以后回答和执行都会用上；口径 1 条等检查和发布", "原文存进了资产库「双 11 复盘会纪要」", "等检查和发布", "2026-11-01 起生效", "撤回这 4 条"]) if (!t.includes(k)) throw new Error(`结果卡缺「${k}」：${t.slice(0, 200)}`);
     await geom(page, "S3 结果 1440");
     await shot(page, "S3-记下之后的结果卡-1440", res);
     await page.setViewportSize({ width: 390, height: 900 });
@@ -369,6 +369,7 @@ try {
     const row = res.locator("[data-learned-row]").filter({ hasText: "文案不写" });
     await row.locator("[data-learned-revert]").click();
     await res.locator('[data-learned-row="reverted"]').waitFor({ timeout: 8000 });
+    await sleep(300);
     if ((await page.evaluate(() => document.activeElement?.hasAttribute("data-learned-card"))) !== true) throw new Error("撤回后焦点没回到结果卡");
     await shot(page, "S3-撤回一条-1440", res);
     await res.locator("[data-learned-revert-all]").click();
@@ -407,7 +408,7 @@ try {
     const res = mpage.locator("[data-learned-card]");
     await res.waitFor({ timeout: 15000 });
     const t = await res.innerText();
-    if (!/在 Nathan 的「等你处理」里/.test(t)) throw new Error("成员结果卡没写交给 Nathan：" + t.slice(0, 200));
+    if (!/交给 Nathan 4 条/.test(t)) throw new Error("成员结果卡没写交给 Nathan：" + t.slice(0, 200));
     await geom(mpage, "S5 结果 1440");
     await shot(mpage, "S5-成员确认后的结果卡-1440", res);
     await mpage.setViewportSize({ width: 390, height: 900 });
@@ -435,7 +436,7 @@ try {
       const ap = card(mpage);
       await ap.locator("[data-learn-preview]").waitFor({ timeout: 15000 });
       const text = await ap.innerText();
-      for (const k of ["你的个人记忆关着：Nathan 定了以后才生效", "你的个人记忆关着（在「个性化」里打开）"]) if (!text.includes(k)) throw new Error(`记忆关着的卡缺「${k}」`);
+      for (const k of ["你的个人记忆关着，所以先不对你生效", "你的个人记忆关着（在「个性化」里打开）", "打开个性化"]) if (!text.includes(k)) throw new Error(`记忆关着的卡缺「${k}」`);
       // 390：把收起的都点开再拍（按钮可能被底部固定的操作栏挡住，直接触发点击）
       if (width === 390) await ap.evaluate((el) => el.querySelectorAll('[data-learn-collapsed="true"] button[aria-expanded="false"]').forEach((b) => b.click()));
       await sleep(200);
@@ -451,7 +452,8 @@ try {
     await open(mpage, M2.sid, 1440);
     const res = mpage.locator("[data-learned-card]");
     await res.waitFor({ timeout: 15000 });
-    if (!/Nathan 没采用/.test(await res.innerText())) throw new Error("所有者不用之后成员的结果卡没写没采用");
+    if (!/Nathan 没采用，这次没有记下/.test(await res.innerText())) throw new Error("所有者不用之后成员的结果卡没写没采用");
+    if (await res.locator("[data-learned-revert]").count()) throw new Error("什么都没记下时还给撤回");
     await shot(mpage, "S5-所有者没采用-1440", res);
     await apiM("PATCH", "/me/memory/settings", { memory: true });
   });
@@ -465,8 +467,15 @@ try {
     await p2.evaluate((ws) => localStorage.setItem("kumi-workspace", ws), setup.workspaceId);
     await p2.goto(`${base}/#/c/${O.sid}`);
     await p2.reload();
-    const res = p2.locator("[data-learned-card]");
-    await res.waitFor({ timeout: 20000 });
+    await p2.locator("[data-transcript]").waitFor({ timeout: 30000 }).catch(async (e) => {
+      await p2.screenshot({ path: join(out, "fail-减少动态效果-p2-transcript.png") });
+      throw e;
+    });
+    const res = p2.locator("[data-learned-card]").first();
+    await res.waitFor({ timeout: 30000 }).catch(async (e) => {
+      await p2.screenshot({ path: join(out, "fail-减少动态效果-p2.png") });
+      throw e;
+    });
     const anim = await p2.evaluate(() => [...document.querySelectorAll("[data-learned-card], [data-learned-card] *")].map((el) => getComputedStyle(el).animationName).filter((x) => x && x !== "none"));
     if (anim.length) throw new Error("减少动态效果时结果卡还有动画：" + anim.join(","));
     await res.scrollIntoViewIfNeeded();

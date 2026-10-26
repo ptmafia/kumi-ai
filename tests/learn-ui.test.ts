@@ -51,7 +51,7 @@ test("成员：团队的写「交给 Nathan」+ 点头前怎么用；口径写�
   assert.match(html, /记给你 · 马上生效/);
   assert.deepEqual(confirmOf(member, {}), { m: "learn::记下：{a} 条给我，{b} 条交给 {owner}", p: { a: 1, b: 2, owner: "Nathan" } });
   const off: LearnCardData = { ...member, items: [{ ...member.items[0], personalOff: true }] };
-  assert.match(renderToStaticMarkup(h(LearnPreview, { data: off, args: {}, onArgs: () => {} })), /你的个人记忆关着：Nathan 定了以后才生效/);
+  assert.match(renderToStaticMarkup(h(LearnPreview, { data: off, args: {}, onArgs: () => {} })), /你的个人记忆关着，所以先不对你生效/);
 });
 
 test("勾选：勾掉一条主按钮变成「记下这 2 条」；全勾掉时不能确认；记不进去的不算", () => {
@@ -94,7 +94,7 @@ const VIEW: LearnBatchView = {
 
 test("结果卡：标题、原文入口、每行状态（已生效 / 等检查和发布 / 已撤回 / 没记进去）、撤回与全部撤回；别人只读", () => {
   const html = renderToStaticMarkup(h(LearnedCard, { batchId: "lb_1", initial: VIEW }));
-  assert.match(html, /记下了 2 条，以后回答和执行都会用上/, "撤回的、没记进去的不算");
+  assert.match(html, /记下了 1 条，以后回答和执行都会用上；口径 1 条等检查和发布/, "撤回的、没记进去的不算，口径单说");
   assert.match(html, /原文存进了资产库「双 11 复盘会纪要」/);
   assert.match(html, /已生效/);
   assert.match(html, /等检查和发布/);
@@ -112,7 +112,7 @@ test("成员的结果卡：标题写几条已对你生效、几条在所有者�
     { id: "b", index: 1, kind: "definition", title: "大促 ROAS", route: "owner", status: "pending_owner", canRevert: true },
     { id: "c", index: 2, kind: "preference", title: "周报周日开始", route: "personal", status: "active", canRevert: true },
   ] };
-  assert.equal(t(resultTitle(v).m, resultTitle(v).p), "2 条已对你生效。团队的 2 条在 Nathan 的「等你处理」里，对方点头后全队都按这个来");
+  assert.equal(t(resultTitle(v).m, resultTitle(v).p), "对你已生效 2 条 · 交给 Nathan 2 条，对方点头后全队都按这个来");
   assert.equal(t(rowStatus(v.items[0], "Nathan").text.m, rowStatus(v.items[0], "Nathan").text.p), "交给 Nathan · 先对你生效");
   assert.equal(t(rowStatus(v.items[1], "Nathan").text.m, rowStatus(v.items[1], "Nathan").text.p), "交给 Nathan · 定下来之前仍按现在的口径算");
   const yes = rowStatus({ ...v.items[0], status: "active", decidedBy: "Nathan" }, "Nathan");
@@ -146,7 +146,7 @@ test("冲突的说法：带期限的写临时取代；成员写和团队记录�
   assert.match(over, /这段时间临时取代现在这条，过了回到原来的/);
   assert.doesNotMatch(over, /会替换现在这条/);
   const mem = renderToStaticMarkup(h(LearnPreview, { data: { ...OWNER, owner: "Nathan", items: [{ ...OWNER.items[0], route: "owner" }] }, args: {}, onArgs: () => {} }));
-  assert.match(mem, /和现在的团队记录冲突/);
+  assert.match(mem, /Nathan 定了以后会替换现在这条/);
   const off = renderToStaticMarkup(h(LearnPreview, { data: OWNER, args: { skip: [0] }, onArgs: () => {} }));
   assert.match(off, /data-learn-unchecked="true"/);
 });
@@ -175,5 +175,39 @@ test("结果卡：全部撤回写清几条、有读屏播报区；等检查的�
 test("成员个人记忆关着：卡头不说「先记给你」，只说交给所有者", () => {
   const html = renderToStaticMarkup(h(LearnPreview, { data: { ...OWNER, owner: "Nathan", unclear: [], items: [{ ...OWNER.items[0], route: "owner", personalOff: true }] }, args: {}, onArgs: () => {} }));
   assert.doesNotMatch(html, /我先记给你/);
-  assert.match(html, /我交给对方确认，定下来之后全队都按新的来/);
+  assert.match(html, /你的个人记忆关着，所以先不对你生效/);
+});
+
+// ---------------- 设计第二轮复核 ----------------
+const tt = (x: { m: string; p?: any }) => t(x.m, x.p);
+test("结果卡状态说真话：所有者没采用又没对你生效时不说记下了；口径没生效不算进「都会用上」；未来才生效的写几号起", () => {
+  const declined: LearnBatchView = { ...VIEW, owner: "Nathan", items: [{ id: "a", index: 0, kind: "strategy", title: "x", route: "owner", status: "declined", decidedBy: "Nathan", canRevert: false }] };
+  assert.equal(tt(resultTitle(declined)), "Nathan 没采用，这次没有记下");
+  const mixed: LearnBatchView = { ...VIEW, items: [VIEW.items[0], VIEW.items[1]] };
+  assert.equal(tt(resultTitle(mixed)), "记下了 1 条，以后回答和执行都会用上；口径 1 条等检查和发布");
+  const future = rowStatus({ ...VIEW.items[0], start: "2099-11-01" } as any);
+  assert.equal(tt(future.text), "2099-11-01 起生效");
+  assert.equal(future.tone, "wait");
+});
+
+test("成员的结果卡标题：对你生效几条、交给所有者几条分开写", () => {
+  const v: LearnBatchView = { ...VIEW, owner: "Nathan", items: [
+    { id: "a", index: 0, kind: "strategy", title: "a", route: "owner", status: "pending_owner", personal: true, canRevert: true },
+    { id: "b", index: 1, kind: "definition", title: "b", route: "owner", status: "pending_owner", canRevert: true },
+    { id: "c", index: 2, kind: "preference", title: "c", route: "personal", status: "active", canRevert: true },
+  ] };
+  assert.equal(tt(resultTitle(v)), "对你已生效 2 条 · 交给 Nathan 2 条，对方点头后全队都按这个来");
+});
+
+test("成员卡：记不进去的那条不写「马上生效」；个人记忆关着只在卡头说；冲突写所有者定了以后怎样", () => {
+  const data: LearnCardData = { ...OWNER, owner: "Nathan", unclear: [], items: [
+    { ...OWNER.items[0], route: "owner", personalOff: true, override: true },
+    { ...OWNER.items[2], route: "owner", personalOff: true, newType: undefined },
+    { ...OWNER.items[3], kind: "preference", route: "personal", disabled: { m: "learn::你的个人记忆关着（在「个性化」里打开）" } },
+  ] };
+  const html = renderToStaticMarkup(h(LearnPreview, { data, args: {}, onArgs: () => {} }));
+  assert.doesNotMatch(html, /马上生效/);
+  assert.equal((html.match(/你的个人记忆关着：Nathan 定了以后才生效/g) ?? []).length, 0);
+  assert.match(html, /Nathan 定了以后，这段时间临时取代现在这条/);
+  assert.match(html, /打开个性化/);
 });

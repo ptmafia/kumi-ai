@@ -1278,6 +1278,17 @@
       ]
     },
     {
+      "id": "A07",
+      "name": "学一下：把讨论 / 文档 / 已接的 Notion 页教给 Kumi，学到的 N 条对比卡、写进策略 / 决策 / 主推 / 团队记忆 / 个人记忆、口径走变更卡、成员交给所有者、来源行「学到的」、逐条撤回",
+      "audience": "both",
+      "concept": [
+        "philosophy/assets-as-context"
+      ],
+      "how_to": [
+        "memory/learn-this"
+      ]
+    },
+    {
       "id": "A06",
       "name": "界面配置：侧栏最多 6 个、「今天」板块顺序、团队默认与个人、对比、回退、恢复默认、「用这份界面」",
       "audience": "human",

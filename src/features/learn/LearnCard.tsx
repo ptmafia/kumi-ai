@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { formatDay } from "@/lib/format";
 import { t } from "@/lib/i18n";
+import { msg } from "../../../shared/i18n/index.ts";
 import { cn } from "@/lib/utils";
 import { learnKindLabel, learnTargetLabel, type LearnBatchItem, type LearnBatchView, type LearnCardData, type LearnCardItem, type LearnText } from "../../../shared/learn.ts";
 import { cardNote, conflictNote, isChecked, ownerNote, resultTitle, rowStatus, skipOf, targetLine, toggleItem, usageText, type RowTone } from "./model";
@@ -26,6 +27,13 @@ function KindTag({ kind }: { kind: LearnCardItem["kind"] }) {
 }
 
 /** 现在 → 学完：宽时左右两格，窄（卡片 < 34rem）时上下排、箭头朝下 */
+/** 生效期 / 决定日期（策略、主推写起止，决定写哪天） */
+function DateLine({ it }: { it: LearnCardItem }) {
+  if (!it.start && !it.end) return null;
+  const text = it.start && it.end ? t("learn::{from}–{to}", { from: it.start, to: it.end }) : it.start ? t("learn::{date} 起", { date: it.start }) : t("learn::到 {date}", { date: it.end! });
+  return <div className="text-micro text-info-fg">{text}</div>;
+}
+
 function BeforeAfter({ it }: { it: LearnCardItem }) {
   // 新增的（现在没有）：只一格「新增」，不画空着的「现在」
   if (!it.before)
@@ -35,6 +43,7 @@ function BeforeAfter({ it }: { it: LearnCardItem }) {
         <div className="text-caption break-words text-ink" data-user-content>
           {it.after}
         </div>
+        <DateLine it={it} />
       </div>
     );
   return (
@@ -55,6 +64,7 @@ function BeforeAfter({ it }: { it: LearnCardItem }) {
           <div className="text-caption break-words text-ink" data-user-content>
             {it.after}
           </div>
+          <DateLine it={it} />
         </div>
       </div>
     </div>
@@ -64,7 +74,7 @@ function BeforeAfter({ it }: { it: LearnCardItem }) {
 function PreviewItem({ it, card, checked, collapsed, onExpand, onToggle }: { it: LearnCardItem; card: LearnCardData; checked: boolean; collapsed?: boolean; onExpand: (open: boolean) => void; onToggle: (on: boolean) => void }) {
   const id = useId();
   const note = ownerNote(it, card.owner);
-  const conflict = conflictNote(it);
+  const conflict = conflictNote(it, card.owner);
   return (
     <li data-learn-item={it.kind} data-learn-route={it.route} data-learn-collapsed={collapsed || undefined} data-learn-unchecked={!checked || undefined} className="flex min-w-0 gap-2.5 py-2.5">
       {/* 勾选框点击区 44px（hit-area）；记不进去的不能勾 */}
@@ -72,27 +82,33 @@ function PreviewItem({ it, card, checked, collapsed, onExpand, onToggle }: { it:
       {/* 勾掉的、记不进去的变淡（勾选框照常清楚） */}
       <div className={cn("flex min-w-0 flex-1 flex-col gap-1.5 transition-opacity duration-fast motion-reduce:transition-none", !checked && "opacity-55")}>
         <div className="flex min-w-0 items-start gap-1">
-          <label htmlFor={id} className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+          <label htmlFor={id} className="flex min-w-0 flex-1 items-start gap-x-2">
             <KindTag kind={it.kind} />
-            <span className="min-w-0 text-ui font-medium break-words text-ink" data-user-content>
+            <span className="min-w-0 flex-1 basis-0 text-ui font-medium break-words text-ink" data-user-content>
               {it.title}
             </span>
           </label>
           {/* 窄时收起的条目：点开看现在 / 学完、以后、出处 */}
-          {collapsed !== undefined && <ExpandToggle collapsed={collapsed} onClick={() => onExpand(collapsed)} />}
+          {collapsed !== undefined && <ExpandToggle collapsed={collapsed} title={it.title} onClick={() => onExpand(collapsed)} />}
         </div>
         <div id={`${id}-target`} className="text-caption text-ink-3">
           {tx(targetLine(it, card.owner))}
           {conflict && (
-            <span className="text-warn-fg">
+            <span className={it.route === "owner" ? "text-ink-2" : "text-warn-fg"}>
               {" · "}
-              {t(conflict)}
+              {tx(conflict)}
             </span>
           )}
         </div>
         {it.disabled ? (
-          <p data-learn-disabled className="m-0 text-caption text-warn-fg">
+          <p data-learn-disabled className="m-0 flex flex-wrap items-center gap-x-2 text-caption text-warn-fg">
             {tx(it.disabled)}
+            {/* 个人记忆关着：直接去个性化打开 */}
+            {it.disabled.m === msg("learn::你的个人记忆关着（在「个性化」里打开）") && (
+              <button type="button" className="relative hit-area inline-flex rounded-xs px-1 py-0.5 text-ink-2 underline underline-offset-2 outline-none hover:text-ink focus-visible:shadow-focus" onClick={() => go({ name: "settings", tab: "personalization" })}>
+                {t("learn::打开个性化")}
+              </button>
+            )}
           </p>
         ) : collapsed ? null : (
           <>
@@ -120,9 +136,9 @@ function PreviewItem({ it, card, checked, collapsed, onExpand, onToggle }: { it:
   );
 }
 
-function ExpandToggle({ collapsed, onClick }: { collapsed: boolean; onClick: () => void }) {
+function ExpandToggle({ collapsed, title, onClick }: { collapsed: boolean; title: string; onClick: () => void }) {
   return (
-    <button type="button" aria-expanded={!collapsed} onClick={onClick} className="relative hit-area inline-flex shrink-0 items-center gap-0.5 rounded-xs px-1 py-0.5 text-caption text-ink-3 outline-none hover:bg-hover hover:text-ink focus-visible:shadow-focus">
+    <button type="button" aria-expanded={!collapsed} aria-label={collapsed ? t("learn::展开「{title}」", { title }) : t("learn::收起「{title}」", { title })} onClick={onClick} className="relative hit-area inline-flex shrink-0 items-center gap-0.5 rounded-xs px-1 py-0.5 text-caption text-ink-3 outline-none hover:bg-hover hover:text-ink focus-visible:shadow-focus">
       {collapsed ? <ChevronRight aria-hidden className="size-3.5" /> : <ChevronDown aria-hidden className="size-3.5" />}
       {collapsed ? t("learn::展开") : t("learn::收起")}
     </button>
@@ -250,7 +266,7 @@ export function LearnedCard({ batchId, initial, readOnly }: { batchId: string; i
         </Button>
       </p>
     ) : (
-      <div data-learned-card="loading" aria-busy className="h-10 max-w-2xl rounded-lg border border-border-soft bg-surface-2 motion-safe:animate-pulse" />
+      <div data-learned-card="loading" aria-busy className="h-10 max-w-2xl rounded-lg border border-border-soft bg-surface-2 " />
     );
   const mine = view.mine && !readOnly;
   const revertable = view.items.filter((x) => x.canRevert).length;
@@ -270,7 +286,7 @@ export function LearnedCard({ batchId, initial, readOnly }: { batchId: string; i
           <p className="m-0 text-caption text-ink-3">
             {t("learn::原文存进了资产库「{name}」", { name: view.source.name })}
             {" · "}
-            <button type="button" className="relative hit-area inline-flex rounded-xs px-1 py-0.5 text-ink-2 underline-offset-2 outline-none hover:bg-hover hover:text-ink focus-visible:shadow-focus" onClick={() => go({ name: "asset", assetId: view.source.assetId! })}>
+            <button type="button" className="relative hit-area inline-flex rounded-xs px-1 py-0.5 text-ink-2 underline underline-offset-2 outline-none hover:bg-hover hover:text-ink focus-visible:shadow-focus" onClick={() => go({ name: "asset", assetId: view.source.assetId! })}>
               {t("打开")}
             </button>
           </p>
@@ -291,13 +307,13 @@ export function LearnedCard({ batchId, initial, readOnly }: { batchId: string; i
               <span className={cn("text-micro", TONE[st.tone])}>{tx(st.text)}</span>
               <span className="ml-auto flex shrink-0 items-center gap-1">
                 {open && (
-                  <Button variant="ghost" size="sm" onClick={open}>
+                  <Button variant="ghost" size="sm" onClick={open} aria-label={t("learn::去看「{title}」", { title: it.title })}>
                     <CornerUpRight aria-hidden />
                     {t("learn::去看")}
                   </Button>
                 )}
                 {mine && it.canRevert && (
-                  <Button variant="ghost" size="sm" disabled={!!busy} onClick={() => void revert(it.id)} data-learned-revert>
+                  <Button variant="ghost" size="sm" disabled={!!busy} onClick={() => void revert(it.id)} aria-label={t("learn::撤回「{title}」", { title: it.title })} data-learned-revert>
                     {busy === it.id ? <Spinner label={t("处理中…")} /> : <Undo2 aria-hidden />}
                     {t("learn::撤回")}
                   </Button>
@@ -314,10 +330,10 @@ export function LearnedCard({ batchId, initial, readOnly }: { batchId: string; i
           {confirmAll ? (
             <>
               <span className="text-caption text-ink-2">{t("learn::撤回这 {n} 条？写进去的都会拿掉", { n: revertable })}</span>
-              <Button variant="ghost" size="sm" disabled={!!busy} onClick={() => setConfirmAll(false)}>
+              <Button variant="ghost" size="sm" autoFocus disabled={!!busy} onClick={() => setConfirmAll(false)} onKeyDown={(e) => e.key === "Escape" && setConfirmAll(false)}>
                 {t("取消")}
               </Button>
-              <Button variant="secondary" size="sm" autoFocus disabled={!!busy} onClick={() => void revert("all")} data-learned-revert-all-confirm>
+              <Button variant="secondary" size="sm" disabled={!!busy} onClick={() => void revert("all")} onKeyDown={(e) => e.key === "Escape" && setConfirmAll(false)} data-learned-revert-all-confirm>
                 {busy === "all" && <Spinner label={t("处理中…")} />}
                 {t("learn::撤回")}
               </Button>

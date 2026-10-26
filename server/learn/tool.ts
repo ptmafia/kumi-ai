@@ -133,7 +133,7 @@ export async function compileLearnTool(tc: ToolContext, kit: OntologyToolKit): P
           note:
             "卡片下面已经出了结果卡（每条写进了哪、能撤回），不要再逐条复述；用一两句话说记下了什么、以后怎么用。" +
             (by("pending_owner").length ? `交给 ${plan.ownerName} 的几条：他点头前用户自己的回答先按新的来（口径类除外），写明还没定。` : "") +
-            (defs.length ? "口径类还没生效：接着在这个对话里把它们加进团队本体（需要时 start_build 进搭建本体），出本体变更卡，检查过、用户发布后才生效。" : ""),
+            (defs.length ? "口径类还没生效：接着在这个对话里先调用 start_build（kind: ontology）进入搭建本体，再把它们加进公共本体、出本体变更卡，检查过、用户发布后才生效；不要让用户自己去搭建。" : ""),
         }),
         details: details as never,
       };

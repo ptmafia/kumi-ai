@@ -538,7 +538,7 @@ export function Composer(p: Props) {
             </span>
           )}
           {learnOn && (
-            <span data-composer-chip="learn" title={t("learn::把讨论、文档或链接教给 Kumi，以后都按它来")} className={cn(CHIP, "border-transparent bg-info-bg text-info-fg")}>
+            <span data-composer-chip="learn" title={t("learn::把讨论、文档或 Notion 页教给 Kumi，以后都按它来")} className={cn(CHIP, "border-transparent bg-info-bg text-info-fg")}>
               <GraduationCap className="size-3.5 shrink-0" aria-hidden />
               <span className="min-w-0 truncate">{t("learn::学一下")}</span>
               {!readonly && (
@@ -723,7 +723,7 @@ export function Composer(p: Props) {
                   <GraduationCap />
                   <span className="flex min-w-0 flex-1 flex-col">
                     <span>{t("learn::学一下")}</span>
-                    <span className="text-micro whitespace-normal text-ink-3">{t("learn::把讨论、文档或链接教给 Kumi，以后都按它来")}</span>
+                    <span className="text-micro whitespace-normal text-ink-3">{t("learn::把讨论、文档或 Notion 页教给 Kumi，以后都按它来")}</span>
                   </span>
                   {learnOn && <Check className="size-3.5 text-ink-3" aria-hidden />}
                 </DropdownMenuItem>

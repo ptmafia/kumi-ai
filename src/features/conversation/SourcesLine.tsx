@@ -95,7 +95,7 @@ export function SourcesPanel({ sources, onOpen = openSource }: { sources: Source
             </span>
             <div className="min-w-0 flex-1">
               <div className="flex min-w-0 items-center gap-1.5 text-ui text-ink">
-                <span className="min-w-0 truncate" data-user-content>
+                <span className={cn("min-w-0", s.kind === "learned" ? "break-words" : "truncate")} data-user-content>
                   {t("{kind} · {name}", { kind: t(KIND_LABEL[s.kind]), name: s.name })}
                 </span>
                 {s.kind === "ontology" && !!s.version && <span className="shrink-0 rounded-xs bg-ok-bg px-1.5 text-micro text-ok-fg">v{s.version}</span>}

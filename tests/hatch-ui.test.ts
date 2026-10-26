@@ -113,3 +113,35 @@ test("侧栏：孵化中也有产品保证的部件（新会话、搜索、工�
   for (const x of [/>新会话</, /aria-label="搜索"/, /工作空间/, /小王/]) assert.match(on, x);
   assert.doesNotMatch(render(null), /data-hatch-progress/);
 });
+
+test("诞生记录：标题前是同一个环（四格都是真的 = 合上的）；四格对应的项前有各自那一段的小图标，「第一个答案」缩进挂在本体下面", async () => {
+  const { BirthCard } = await import("../src/features/onboarding/BirthCard.tsx");
+  const items = [
+    { kind: "ui", at: 1, label: "团队默认 v1", route: { name: "asset", assetId: "a" } },
+    { kind: "connection", at: 2, label: "Meta 广告", route: { name: "connection", id: "i" } },
+    { kind: "ontology", at: 3, label: "公共本体", route: { name: "ontologyCore" } },
+    { kind: "answer", at: 4, label: "上周花费和 ROAS", route: { name: "answer" } },
+    { kind: "rule", at: 5, label: "ROAS 跌破 1.5", route: { name: "rule", ontologyId: "o", ruleId: "r" } },
+  ];
+  const closed = renderToStaticMarkup(h(BirthCard, { birth: { name: "增长小队", start: 0, ms: 372_000, items, next: [], cells: cells({ ui: true, connected: true, ontology: true, rule: true }), skipped: [] } as any, text: "", ob: null }));
+  assert.match(closed, /<h3[^>]*>[\s\S]*data-hatch-ring[^>]*data-closed[\s\S]*增长小队 从 0 到 1 用了 6 分 12 秒/);
+  for (const k of ["ui", "connection", "ontology", "rule"]) assert.match(closed, new RegExp(`data-birth-item="${k}"[\\s\\S]*?data-segment-icon="${k}"`));
+  assert.match(closed, /data-birth-item="answer" data-indent/);
+  const open = renderToStaticMarkup(h(BirthCard, { birth: { name: "增长小队", start: 0, ms: 1000, items: items.slice(0, 1), next: [], cells: cells({ ui: true }), skipped: [] } as any, text: "", ob: null }));
+  assert.doesNotMatch(open, /data-closed/, "没合上的记录画没合上的环");
+  assert.doesNotMatch(open, /data-indent/);
+});
+
+test("会话标签：「开始使用 Kumi」跟着孵化写「孵化中 / 已孵化」，不再显示「搭建」；别的搭建会话不受影响；7 天后（没有 hatch）回到原样", async () => {
+  const { hatchListTag } = await import("../src/features/hatch/model.ts");
+  assert.deepEqual(hatchListTag(view() as any, "s1"), { text: "孵化中", closed: false });
+  assert.deepEqual(hatchListTag(view({ phase: "hatched" }) as any, "s1"), { text: "已孵化", closed: true });
+  assert.equal(hatchListTag(view() as any, "other"), null);
+  assert.equal(hatchListTag(null, "s1"), null);
+  const session = (id: string, name: string) => ({ id, name, agentId: "k", kind: "conversation", status: "idle", createdAt: 1, updatedAt: 1, build: { kind: "integration", active: false } });
+  const data = { user: { id: "u", name: "小王", email: "w@example.com" }, workspaces: [], workspace: { id: "w", name: "增长小队", role: "owner" }, resources: [], recentSessions: [session("s1", "开始使用 Kumi"), session("s2", "接 Shopify")], activeSessions: [], agentRuns7d: {}, settings: {}, assistant: { agentId: "k" }, hatch: view({ phase: "hatched", cells: cells({ ui: true, connected: true, ontology: true, rule: true }), lit: 4, hatchedAt: 1 }) } as any;
+  const html = renderToStaticMarkup(h(TooltipProvider, null, h(Sidebar, { data, route: { name: "home" }, refresh: async () => {}, onCollapse: () => {}, onSignedOut: () => {}, onSearch: () => {} })));
+  assert.match(html, /开始使用 Kumi[\s\S]*?data-session-hatch[^>]*>[\s\S]*?已孵化/);
+  assert.match(html, /接 Shopify[\s\S]*?data-session-build[^>]*>搭建</);
+  assert.equal((html.match(/data-session-build/g) ?? []).length, 1, "上手会话不挂「搭建」");
+});

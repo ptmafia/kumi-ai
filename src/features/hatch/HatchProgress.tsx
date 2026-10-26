@@ -153,7 +153,7 @@ export function HatchProgress({ view, fresh, ws }: { view: HatchView; fresh: Hat
         })}
       </ul>
       {hatched ? (
-        <button type="button" onClick={toBirth} className="self-start rounded-sm px-1.5 text-caption font-medium text-accent-ink outline-none hover:underline focus-visible:shadow-focus">
+        <button type="button" onClick={toBirth} className="relative hit-area self-start rounded-md px-1.5 text-caption font-medium text-accent-ink outline-none hover:underline focus-visible:shadow-focus">
           {t("hatch::看诞生记录")} →
         </button>
       ) : (
@@ -176,7 +176,7 @@ export function HatchProgress({ view, fresh, ws }: { view: HatchView; fresh: Hat
               data-ui-new={isNew ? "" : undefined}
               onClick={() => (open ? close() : show(false))}
               onPointerMove={(e) => e.pointerType === "mouse" && open && onRingMove(e)}
-              className="relative -m-0.5 inline-flex rounded-full p-0.5 outline-none"
+              className="relative hit-area -m-0.5 inline-flex rounded-full p-0.5 outline-none"
             >
               <HatchRing name={view.name} states={states} closed={hatched} closing={closing} drawCell={drawCell} hot={open ? hot : null} />
             </button>
@@ -187,7 +187,7 @@ export function HatchProgress({ view, fresh, ws }: { view: HatchView; fresh: Hat
               aria-expanded={open}
               onClick={onRow}
               onKeyDown={onRowKey}
-              className="flex min-w-0 flex-1 flex-col gap-0.5 rounded-sm text-left outline-none focus-visible:shadow-focus"
+              className="relative hit-area flex min-w-0 flex-1 flex-col gap-0.5 rounded-md text-left outline-none focus-visible:shadow-focus"
             >
               <span className="w-full truncate text-ui font-semibold text-ink" title={view.name}>
                 {view.name}
@@ -214,7 +214,7 @@ export function HatchProgress({ view, fresh, ws }: { view: HatchView; fresh: Hat
       </Popover>
       {narrow && open && <div className="mx-1 mt-1 rounded-lg border border-border-soft bg-surface p-1.5">{card}</div>}
       {hatched && swapped && !seen && (
-        <button type="button" data-hatch-birth-link onClick={toBirth} className="mt-0.5 ml-[48px] flex items-center gap-1 rounded-sm px-0.5 text-caption font-medium text-accent-ink outline-none hover:underline focus-visible:shadow-focus">
+        <button type="button" data-hatch-birth-link onClick={toBirth} className="relative hit-area mt-0.5 ml-[48px] flex items-center gap-1 rounded-md px-0.5 text-caption font-medium text-accent-ink outline-none hover:underline focus-visible:shadow-focus">
           {t("hatch::看看它是怎么长出来的")}
           <ArrowRight aria-hidden className="size-3.5" />
         </button>

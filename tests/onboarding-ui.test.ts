@@ -161,6 +161,8 @@ test("诞生记录：「增长小队 从 0 到 1 用了 2 分 5 秒」、按时�
       { kind: "answer", at: 60_000, label: "上周的数", sample: true, route: { name: "answer" } },
     ],
     next: [{ label: "接上真实数据", resume: true }, { label: "建第一条自动规则", send: "帮我建一条每天检查的自动规则" }],
+    cells: { ui: "lit", connection: "lit", ontology: "waiting", rule: "waiting" },
+    skipped: [],
   };
   const html = render({ v: 1, step: "birth", text: "这些都在资产库里…", birth } as OnboardingNoteDetails, api(st({ current: "invite", hatch: { startedAt: 0 } }), null));
   assert.match(html, /增长小队 从 0 到 1 用了 2 分 5 秒/);

@@ -208,3 +208,12 @@ export function rememberCells(store: Store | null, ws: string, cells: HatchCells
   }
   return { fresh, changed };
 }
+
+/**
+ * 会话列表里「开始使用 Kumi」的标签（2026-10-26 孵化闭环）：跟着孵化走——孵化中「孵化中」，合上「已孵化」（带合上的环）；不再显示「搭建」。
+ * 别的会话、孵化行收走后（7 天后没有 hatch）返回 null（照旧用搭建标签）。
+ */
+export function hatchListTag(v: Pick<HatchView, "phase" | "sessionId"> | null | undefined, sessionId: string): { text: string; closed: boolean } | null {
+  if (!v || v.sessionId !== sessionId) return null;
+  return v.phase === "hatched" ? { text: t("hatch-tag::已孵化"), closed: true } : { text: t("hatch-tag::孵化中"), closed: false };
+}

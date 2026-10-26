@@ -112,3 +112,17 @@ export function HatchSegmentIcon({ cell, state = "lit", size = 14 }: { cell: Hat
     </svg>
   );
 }
+
+/** 会话列表里「开始使用 Kumi」的小标签：「孵化中」/ 合上的小环 +「已孵化」（hatchListTag） */
+export function HatchTag({ tag, className }: { tag: { text: string; closed: boolean }; className?: string }) {
+  return (
+    <span data-session-hatch className={cn("inline-flex shrink-0 items-center gap-1 rounded-full bg-surface-2 px-1.5 text-micro leading-4 text-ink-3", className)}>
+      {tag.closed && (
+        <svg aria-hidden viewBox="0 0 32 32" width={10} height={10} fill="none" className="shrink-0">
+          <circle cx={C} cy={C} r={R} className="stroke-accent-ink" strokeWidth={4} />
+        </svg>
+      )}
+      {tag.text}
+    </span>
+  );
+}

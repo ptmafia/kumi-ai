@@ -13,6 +13,8 @@ import { SessionActionItems, useSessionActions } from "./sessionActions";
 import { groupSessionsByDate, sameNameHints, sessionBadges, sessionDisplayName, type SessionAction } from "./sessions";
 import { go } from "./useRoute";
 import { buildListHint, buildListLabel, buildListTag } from "@/features/conversation/buildBadge";
+import { hatchListTag } from "@/features/hatch/model";
+import { HatchTag } from "@/features/hatch/HatchRing";
 import type { Route } from "./routes";
 import { t } from "@/lib/i18n";
 import { useRovingFocus } from "@/lib/useRovingFocus";
@@ -70,6 +72,7 @@ export function SessionList({
               hint={hints.get(s.id)}
               badges={sessionBadges({ ...liveOf(s), unread: s.unread }, currentId)}
               role={data.workspace.role}
+              hatch={hatchListTag(data.hatch, s.id)}
               onAction={(a) => run(a, s)}
               roving={roving.itemProps(s.id)}
             />
@@ -96,6 +99,7 @@ function SessionRow({
   onAction,
   roving,
   hint,
+  hatch,
 }: {
   session: Session;
   /** 同名会话的区分（开始时间） */
@@ -108,6 +112,8 @@ function SessionRow({
   role: Role;
   onAction: (a: SessionAction) => void;
   roving: ReturnType<ReturnType<typeof useRovingFocus>["itemProps"]>;
+  /** 「开始使用 Kumi」跟着孵化的标签（孵化中 / 已孵化），有它时不显示搭建标签 */
+  hatch?: { text: string; closed: boolean } | null;
 }) {
   const name = sessionDisplayName(session);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -131,7 +137,7 @@ function SessionRow({
     roving.onKeyDown(e);
   };
   // 搭建过的会话（UX 审查 #10，与全部会话页一致）：行文字是会话名，旁边一个小标签「搭建中 / 搭建」
-  const build = buildListTag(session.build);
+  const build = hatch ? null : buildListTag(session.build);
   const agentName = kumi ? "Kumi" : (agent?.name ?? t("已删除的 Agent"));
   const full = hint ? `${name} · ${hint}` : name;
   return (
@@ -160,6 +166,7 @@ function SessionRow({
               {hint}
             </span>
           )}
+          {hatch && <HatchTag tag={hatch} />}
           {build !== null && (
             <span data-session-build className="shrink-0 rounded-full bg-surface-2 px-1.5 text-micro leading-4 text-ink-3">
               {build}

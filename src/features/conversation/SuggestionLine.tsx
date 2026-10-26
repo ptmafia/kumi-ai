@@ -65,7 +65,7 @@ export function SuggestionLine({ items, question, onAsk, offered }: { items: rea
   const [busy, setBusy] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   // 刚点了「补上」：会话详情重读回来之前先写成「正在补上」，按钮收起（不让人以为没点上）
-  const [started, setStarted] = useState<ReadonlySet<string>>(() => new Set());
+  const [started, setStarted] = useState<ReadonlyMap<string, SuggestionLineView["target"] | undefined>>(() => new Map());
   if (!items.length) return null;
   const act = async (s: SuggestionLineView, fn: () => Promise<void>) => {
     if (busy) return;
@@ -81,7 +81,8 @@ export function SuggestionLine({ items, question, onAsk, offered }: { items: rea
   const fill = (s: SuggestionLineView) =>
     act(s, async () => {
       const r = await post<DecisionReceipt>("/decisions/decide", { itemId: s.itemId, actionId: "fill" });
-      setStarted((x) => new Set(x).add(s.id));
+      // 报告：自动化已经建好，行内直接写「已建好，正在跑第一份 · 看自动化」，与 toast 一致
+      setStarted((x) => new Map(x).set(s.id, r.link?.name === "automation" ? { name: "automation", id: r.link.id } : undefined));
       setOpen(null);
       toast.success(tx(r.done), {
         action: { label: t("撤回"), onClick: () => void post(`/decisions/receipts/${encodeURIComponent(r.id)}/revert`, {}).then(() => conversationReload(), (e) => toast.error((e as Error).message)) },
@@ -111,7 +112,7 @@ export function SuggestionLine({ items, question, onAsk, offered }: { items: rea
   return (
     <div data-suggestion-lines className="flex min-w-0 flex-col gap-1.5 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-base motion-safe:ease-standard">
       {items.map((raw) => {
-        const s: SuggestionLineView = started.has(raw.id) && (raw.state === "proposed" || raw.state === "failed") ? { ...raw, state: "building", canFill: false, by: "" } : raw;
+        const s: SuggestionLineView = started.has(raw.id) && (raw.state === "proposed" || raw.state === "failed") ? { ...raw, state: "building", canFill: false, by: "", ...(started.get(raw.id) ? { target: started.get(raw.id) } : {}) } : raw;
         const merged = s.kind === "connection" && s.state === "proposed" && !!s.platform && !!offered?.includes(s.platform);
         const Icon = s.state === "done" ? Check : s.state === "building" ? CircleDashed : s.state === "failed" ? TriangleAlert : s.state === "declined" ? CircleSlash : Inbox;
         const panel = open === s.id && !!s.offer;

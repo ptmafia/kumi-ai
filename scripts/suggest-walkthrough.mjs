@@ -123,7 +123,7 @@ try {
     const db = new DatabaseSync(join(dataDir, "kumi.sqlite"));
     const now = Date.now();
     db.prepare(`INSERT INTO suggestions (id, workspaceId, kind, key, term, detail, wishedBy, status, until, since, fillSessionId, receiptId, decidedBy, decidedAt, doneAt, result, firstSeenAt, lastSeenAt) VALUES (?, ?, 'skill', '周报整理', '周报整理', '{}', ?, 'failed', NULL, ?, ?, NULL, ?, ?, NULL, ?, ?, ?)`).run(
-      "sg_walk_fail", setup.workspaceId, setup.userId, now, sidFail, setup.userId, now, JSON.stringify({ reason: { m: "没建成：搭建会话里那一轮出错了，在会话里看原因" } }), now, now,
+      "sg_walk_fail", setup.workspaceId, setup.userId, now, sidFail, setup.userId, now, JSON.stringify({ reason: { m: "没建成：搭建会话里那一轮出错了" } }), now, now,
     );
     db.prepare(`INSERT INTO suggestion_hits (id, workspaceId, suggestionId, sessionId, runId, userId, at) VALUES ('sgh_walk_fail', ?, 'sg_walk_fail', ?, ?, ?, ?)`).run(setup.workspaceId, sidFail, failRun, setup.userId, now);
     // 不再提的一条（个性化里恢复）
@@ -326,7 +326,7 @@ try {
     await open(P.lin, sidLin, 1440);
     const l = line(P.lin, "building");
     await l.waitFor({ timeout: 15000 });
-    if (!(await l.innerText()).includes("（Nathan 同意的）")) throw new Error("小林那边没写谁同意的：" + (await l.innerText()));
+    if (!(await l.innerText()).includes("等 Nathan 在平台上完成授权")) throw new Error("小林那边没写在等谁授权：" + (await l.innerText()));
     if (await l.locator("[data-suggestion-open]").count()) throw new Error("成员不该看到搭建会话入口");
     await geom(P.lin, "S4");
     await shot(P.lin, "成员-正在补上", l);

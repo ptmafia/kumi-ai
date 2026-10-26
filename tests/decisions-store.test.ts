@@ -18,6 +18,7 @@ const calls: string[] = [];
   const r = await queue.splice(i, 1)[0].res();
   return new Response(JSON.stringify(r.body), { status: r.status, headers: { "content-type": "application/json" } });
 };
+(globalThis as any).requestAnimationFrame ??= (f: () => void) => setTimeout(f, 0);
 const api = await import("../src/api.ts");
 const S = await import("../src/features/decisions/store.ts");
 
@@ -61,4 +62,21 @@ test("换了工作空间：上一个空间的清单与回执清掉，取的是�
     S.decisionsState().desk!.items.map((x) => x.id),
     ["approval:z"],
   );
+});
+
+test("等 5 秒时换了工作空间：倒计时与每秒刷新都停掉，不在新空间里执行（复核 N1 / N2）", async () => {
+  api.setWorkspace("ws_c");
+  S._resetDecisionsForTests();
+  queue.push({ match: /GET \/api\/decisions$/, res: async () => ({ status: 200, body: desk(["approval:p"], 500) }) });
+  await S.refreshDecisions();
+  const it = { ...item("approval:p"), actions: [{ id: "approve", label: dt("允许执行"), undo: "delay" as const }] };
+  await S.actOn(it, it.actions[0]);
+  assert.deepEqual(S._timersForTests(), { timers: 1, ticks: 1 });
+  api.setWorkspace("ws_d");
+  queue.push({ match: /GET \/api\/decisions$/, res: async () => ({ status: 200, body: desk([], 600) }) });
+  await S.refreshDecisions();
+  assert.deepEqual(S._timersForTests(), { timers: 0, ticks: 0 });
+  const before = calls.length;
+  await new Promise((r) => setTimeout(r, 5300));
+  assert.ok(!calls.slice(before).some((c) => c.includes("/decisions/decide")), "没有在新空间里拍板");
 });

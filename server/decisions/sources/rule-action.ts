@@ -82,18 +82,18 @@ registerDecisionSource({
       const expires = g.rows.map((r) => r.expiresAt).filter((x): x is number => x !== null);
       const blocked = g.rows.some((r) => r.integration) && !canWrite;
       // 理由带数：落地页检测里有这些活动时写每个的跳出率（前 7 天 → 昨天）与昨天合计花费；没有时写规则命中了几个
-      const bounce = site?.signal === "bounce" && site.objects.some((o) => o.bounce !== null) ? site.objects.map((o) => `「${o.title}」${pct(o.base)} → ${pct(o.bounce)}`).join("、") : "";
-      const reason = bounce
-        ? dt(msg("decisions::跳出率比前 7 天高一截：{rates}；昨天合计还花了 {amount}"), { rates: bounce, amount })
+      const bounce = site?.signal === "bounce" && site.objects.some((o) => o.bounce !== null) ? site.objects.map((o) => `${o.title} ${pct(o.base)} → ${pct(o.bounce)}`) : [];
+      const reason = bounce.length
+        ? dt(msg("decisions::跳出率（前 7 天 → 昨天）：{rates}；昨天合计还花了 {amount}"), { amount }, undefined, { rates: bounce })
         : site
           ? dt(msg("decisions::点了广告却没几次到网站；这些活动昨天合计还花了 {amount}"), { amount })
           : dt(msg("decisions::自动规则「{rule}」这次命中了 {n} 个，Kumi 准备好了「{action}」"), { rule, n, action: g.actionTitle });
-      const source = site ? dt(msg("decisions::自动规则「{rule}」· 广告落地页 {day} 与前 7 天比"), { rule, day: md(site.day) }) : dt(msg("decisions::自动规则「{rule}」"), { rule });
+      const source = site ? dt(msg("decisions::广告落地页 · {day} 与前 7 天比"), { day: md(site.day) }) : dt(msg("decisions::自动规则「{rule}」"), { rule });
       // 标题写要定的那件事（有落地页数据时写问题本身），推荐写对谁做什么，按钮写动作——三处不重复
       const title = site
         ? site.signal === "bounce"
-          ? dt(msg("decisions::{n} 个广告活动落地页接不住，还在花钱"), { n })
-          : dt(msg("decisions::{n} 个广告活动点了却没到网站，还在花钱"), { n })
+          ? dt(msg("decisions::{n} 个广告活动落地页接不住"), { n })
+          : dt(msg("decisions::{n} 个广告活动点了却没到网站"), { n })
         : dt(msg("decisions::自动规则「{rule}」命中 {n} 个，准备好了{action}"), { rule, n, action: g.actionTitle });
       out.push({
         id: `rule_action:${g.key}`,
@@ -126,6 +126,7 @@ registerDecisionSource({
       return { done: dt(msg("decisions::没有{action}，这 {n} 个照旧"), { action: g!.actionTitle, n: g!.rows.length }) };
     }
     const ok: string[] = [];
+    const reviewed: string[] = [];
     const failed: string[] = [];
     for (const r of g!.rows) {
       try {
@@ -133,6 +134,7 @@ registerDecisionSource({
         const row = await repo(Actions).findOneBy({ id: r.id, workspaceId: ctx.workspaceId });
         const st = json<{ outcome?: { status?: string } }>(row?.result, {}).outcome?.status;
         if (st === "done") ok.push(r.id);
+        else if (st === "review") reviewed.push(r.id);
         else failed.push(r.id);
       } catch (e) {
         // 第一个就被拦下（套餐、权限）：什么都没做，原样报错，这件事还在
@@ -140,6 +142,7 @@ registerDecisionSource({
         failed.push(r.id);
       }
     }
+    if (!ok.length && reviewed.length && !failed.length) return { done: dt(msg("decisions::要先评审：已提交 {n} 个，评审通过后执行"), { n: reviewed.length }), link: item.link };
     if (!ok.length) return { done: dt(msg("decisions::没有做成：去会话里看原因")), link: item.link };
     const okNames = { names: g!.rows.filter((r) => ok.includes(r.id)).map((r) => r.title) };
     const done = failed.length ? dt(msg("decisions::{ok} 个已{action}，{failed} 个没成，去会话里看原因"), { ok: ok.length, failed: failed.length, action: g!.actionTitle }) : dt(msg("decisions::已{action}：{names}"), { action: g!.actionTitle }, okNames);
@@ -160,7 +163,7 @@ registerDecisionSource({
     for (const id of ids) {
       try {
         const r = await restorePrepared(ctx, id);
-        title = r.title === "" ? title : r.title;
+        if (r.title) title = r.title;
         (r.status === "review" ? reviewed : names).push(r.object);
       } catch (e) {
         failed++;

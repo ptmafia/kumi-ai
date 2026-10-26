@@ -45,7 +45,7 @@ registerDecisionSource({
         blocker: dt(msg("decisions::会话「{session}」· Kumi 做到一半，等你点头"), { session: sessionName }),
         since: Number(row.createdAt),
         score: 80,
-        ...(reason ? { recommendation: { text: est ? dt(msg("decisions::按卡上的执行：{estimate}"), { estimate: est }) : dt(msg("decisions::按卡上准备好的执行")), reason: lastWords ? dt(msg("decisions::你在会话里说：「{words}」"), { words: lastWords }) : reason, source: dt(msg("decisions::会话「{session}」"), { session: sessionName }), actionId: "approve" } } : {}),
+        ...(reason ? { recommendation: { text: est ? dt(msg("decisions::{estimate}（按你说的）"), { estimate: est }) : dt(msg("decisions::按卡上准备好的执行")), reason: lastWords ? dt(msg("decisions::你在会话里说：「{words}」"), { words: lastWords }) : reason, source: dt(msg("decisions::会话「{session}」"), { session: sessionName }), actionId: "approve" } } : {}),
         actions: [
           { id: "approve", label: dt(msg("decisions::允许执行")), undo: "delay", primary: true },
           { id: "revise", label: dt(msg("decisions::不，改成…")), undo: "none", input: { placeholder: dt(msg("decisions::比如：改成降到 ¥1,000，周末再看")), required: true, submit: dt(msg("decisions::发给 Kumi")), hint: dt(msg("decisions::Kumi 会按这句重新准备，在会话「{session}」里接着做"), { session: sessionName }) } },

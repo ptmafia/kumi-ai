@@ -185,9 +185,10 @@ test("落地页检测里这些活动昨天还在花钱：写「还在花钱」�
   const d = await S.listDecisions(owner, { now: clock + 1 });
   const it = d.items.find((x) => zh(x.blocker).includes("花钱的"))!;
   assert.equal(zh(it.hot), "还在花钱：昨天 ¥5,300");
-  assert.equal(zh(it.title), "1 个广告活动落地页接不住，还在花钱");
-  assert.equal(zh(it.recommendation!.reason), "跳出率比前 7 天高一截：「双11 Meta m7」50% → 78%；昨天合计还花了 ¥5,300");
-  assert.match(zh(it.recommendation!.source), /广告落地页 10\/25 与前 7 天比/);
+  assert.equal(zh(it.title), "1 个广告活动落地页接不住");
+  assert.equal(zh(it.recommendation!.reason), "跳出率（前 7 天 → 昨天）：双11 Meta m7 50% → 78%；昨天合计还花了 ¥5,300");
+  assert.equal(decisionText("en", it.recommendation!.reason), "Bounce rate (previous 7 days → yesterday): 双11 Meta m7 50% → 78%. They still spent ¥5,300 in total yesterday", "英文里没有中文标点");
+  assert.match(zh(it.recommendation!.source), /广告落地页 · 10\/25 与前 7 天比/);
   assert.equal(d.items[0].id, it.id);
 });
 

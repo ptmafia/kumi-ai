@@ -14,9 +14,13 @@ export const PAUSED_LOOKBACK_MS = 14 * 86_400_000;
 /** 「不要了」：放很久（等于不再提），撤回马上回来 */
 const NEVER_DAYS = 3650;
 
-const reasonOf = (raw: string | null): DecisionText => {
+const md = (ms: number) => {
+  const d = new Date(ms);
+  return `${d.getUTCMonth() + 1}/${d.getUTCDate()}`;
+};
+const reasonOf = (raw: string | null, since: number): DecisionText => {
   const r = json<{ message?: string; params?: Record<string, string | number> } | null>(raw, null);
-  return r?.message ? { m: r.message, ...(r.params ? { p: r.params } : {}) } : dt(msg("decisions::是手动停的；恢复后按原来的时间接着跑"));
+  return r?.message ? { m: r.message, ...(r.params ? { p: r.params } : {}) } : dt(msg("decisions::{date} 手动停的，之后到点都没跑；恢复后按原来的时间接着跑"), { date: md(since) });
 };
 
 registerDecisionSource({
@@ -28,11 +32,11 @@ registerDecisionSource({
     const names = new Map((autos.length ? await repo(Assets).find({ where: { id: In(autos.map((a) => a.id)), workspaceId: ctx.workspaceId, deletedAt: IsNull() }, select: { id: true, name: true } }) : []).map((a) => [a.id, a.name]));
     for (const a of autos) {
       if (!names.has(a.id)) continue;
-      out.push(item(now, `automation:${a.id}`, names.get(a.id)!, dt(msg("decisions::自动化停了，到点不会再发")), reasonOf(a.pausedReason), Number(a.updatedAt), { name: "automation", id: a.id }));
+      out.push(item(now, `automation:${a.id}`, names.get(a.id)!, dt(msg("decisions::自动化停了，到点不会再发")), reasonOf(a.pausedReason, Number(a.updatedAt)), Number(a.updatedAt), { name: "automation", id: a.id }));
     }
     const rules = await repo(OntoRules).find({ where: { workspaceId: ctx.workspaceId, createdBy: ctx.userId, status: "paused", updatedAt: MoreThanOrEqual(now - PAUSED_LOOKBACK_MS) }, select: { id: true, title: true, ontologyId: true, pausedReason: true, updatedAt: true }, take: 20 });
     const live = new Set((rules.length ? await repo(Assets).find({ where: { id: In([...new Set(rules.map((r) => r.ontologyId))]), workspaceId: ctx.workspaceId, deletedAt: IsNull() }, select: { id: true } }) : []).map((a) => a.id));
-    for (const r of rules) if (live.has(r.ontologyId)) out.push(item(now, `rule:${r.id}`, r.title, dt(msg("decisions::自动规则停了，不会再检查")), reasonOf(r.pausedReason), Number(r.updatedAt), { name: "rules", ontologyId: r.ontologyId, ruleId: r.id }));
+    for (const r of rules) if (live.has(r.ontologyId)) out.push(item(now, `rule:${r.id}`, r.title, dt(msg("decisions::自动规则停了，不会再检查")), reasonOf(r.pausedReason, Number(r.updatedAt)), Number(r.updatedAt), { name: "rules", ontologyId: r.ontologyId, ruleId: r.id }));
     return out;
   },
   async decide(ctx, { item: it, action, now }) {

@@ -248,7 +248,7 @@ try {
   await line.waitFor({ timeout: 20000 });
   const lt = await line.innerText();
   check(/5 件事等你决定/.test(lt), `H1 首页一行写件数（${lt.split("\n")[0]}）`);
-  check(/最急的：2 个广告活动落地页接不住，还在花钱/.test(lt) && /还在花钱：昨天 ¥5,300/.test(lt), "H1 最急的是在花钱的那件，带上昨天花了多少");
+  check(/最急的：2 个广告活动落地页接不住，还在花钱：昨天 ¥5,300/.test(lt) && (lt.match(/还在花钱/g) ?? []).length === 1, "H1 最急的是在花钱的那件，带上昨天花了多少");
   check((await p.locator('[data-today-action="decisions"]').count()) === 1, "H1 「今天」里同样这 2 个活动的落地页提醒不再另给「准备暂停」，指到等你处理");
   check(/另有 1 件不急/.test(lt), "H1 不急的只写件数");
   check(/5/.test(await badge(p)), `H1 侧栏「等你处理」只数卡着的 5 件（${await badge(p)}）`);
@@ -265,9 +265,9 @@ try {
   check((await first.getAttribute("data-decision-kind")) === "rule_action", "P1 最急的在最上面（还在花钱的规则动作）");
   const ft = await first.innerText();
   check(/Kumi 推荐：暂停广告活动：「2611_retarget」「秋冬新品种草」/.test(ft), "P1 推荐写清要做什么（名字按语言加引号）");
-  check(/跳出率比前 7 天高一截：「2611_retarget」51\.9% → 78\.1%、「秋冬新品种草」44% → 71%；昨天合计还花了 ¥5,300/.test(ft) && /广告落地页 \d+\/\d+ 与前 7 天比/.test(ft), "P1 理由带数与出处（每个活动的跳出率、昨天花费、比较期间）");
+  check(/跳出率（前 7 天 → 昨天）：2611_retarget 51\.9% → 78\.1%、秋冬新品种草 44% → 71%；昨天合计还花了 ¥5,300/.test(ft) && /广告落地页 · \d+\/\d+ 与前 7 天比/.test(ft), "P1 理由带数与出处（每个活动的跳出率、昨天花费、比较期间）");
   const ap0 = await p.locator('[data-decision-kind="approval"]').innerText();
-  check(/调整日预算：秋冬新品种草/.test(ap0) && /按卡上的执行：日预算 1200 → 800/.test(ap0) && /你在会话里说：「把「秋冬新品种草」日预算降到 ¥800」/.test(ap0), "P1 确认：写清对谁、前后多少、你的原话");
+  check(/调整日预算：秋冬新品种草/.test(ap0) && /日预算 1200 → 800（按你说的）/.test(ap0) && /你在会话里说：「把「秋冬新品种草」日预算降到 ¥800」/.test(ap0), "P1 确认：写清对谁、前后多少、你的原话");
   check(/打开评审/.test(await p.locator('[data-decision-kind="review"] [data-primary]').innerText()), "P1 评审不写推荐：主按钮是「打开评审」");
   check(/自动规则「落地页跳出率升高」准备好的 · (刚刚|等了 \d+ 分钟) · 明天 \d\d:\d\d 前没处理就作废/.test(ft), "P1 卡在哪 · 等了多久 · 几点作废");
   const kinds = await rows.evaluateAll((els) => els.map((e) => e.getAttribute("data-decision-kind")));
@@ -417,7 +417,7 @@ try {
     const hl = lp.locator("[data-decisions-home]").first();
     await hl.waitFor({ timeout: 20000 });
     const ht = await hl.innerText();
-    check(ui === "en" ? /decisions waiting on you/.test(ht) : /対応待ち/.test(ht), `L ${ui} 首页一行（${ht.split("\n")[0]}）`);
+    check(ui === "en" ? /Decisions waiting on you: \d/.test(ht) : /対応待ち/.test(ht), `L ${ui} 首页一行（${ht.split("\n")[0]}）`);
     await shot(lp, `L-${ui}-首页一行`);
     await hl.click();
     await lp.locator("[data-decision]").first().waitFor({ timeout: 15000 });

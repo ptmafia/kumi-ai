@@ -870,12 +870,12 @@ export async function inverseTitleOf(ctx: Context, actionId: string): Promise<st
 export async function restorePrepared(ctx: Context, actionId: string): Promise<{ title: string; object: string; status: "done" | "review" | "already" }> {
   const row = await repo(Actions).findOneBy({ id: actionId, workspaceId: ctx.workspaceId });
   const meta = row ? metaOf(row) : null;
-  const res = json<{ outcome?: { status?: string }; restored?: { at: number; status: string } }>(row?.result, {});
+  const res = json<{ outcome?: { status?: string }; restored?: { at: number; status: string; title?: string; object?: string } }>(row?.result, {});
   const outcome = res.outcome;
   if (!row || !meta || row.status !== "completed" || outcome?.status !== "done") fail(409, "这一步没有执行成功，不用恢复");
   // 已经恢复过（上次撤回做到一半）：不再做一遍
-  if (res.restored) return { title: meta!.actionTitle, object: meta!.title, status: "already" };
-  const markRestored = (status: string) => repo(Actions).update({ id: actionId }, { result: JSON.stringify({ ...res, restored: { at: Date.now(), status } }) });
+  if (res.restored) return { title: res.restored.title ?? "", object: res.restored.object ?? meta!.title, status: "already" };
+  const markRestored = (status: string, title: string, object: string) => repo(Actions).update({ id: actionId }, { result: JSON.stringify({ ...res, restored: { at: Date.now(), status, title, object } }) });
   const run = await repo(OntoRuleRuns).findOne({ where: { id: meta!.runId, workspaceId: ctx.workspaceId } });
   const entry = json<RuleRunAction[]>(run?.actions, []).filter(isRuleActionEntry).find((e) => e.actionId === actionId);
   const user = asUser(ctx);
@@ -900,11 +900,11 @@ export async function restorePrepared(ctx: Context, actionId: string): Promise<{
   const route = await reviewRoute(user, inv!, plan);
   if (route && "reviewers" in route) {
     await submitActionReview(user, rt!, inv!, plan, args, { sessionId: run?.sessionId ?? "", via: `decisions:restore:${meta!.ruleId}`, reviewers: route.reviewers, locale: await userLocale(ctx.userId) });
-    await markRestored("review");
+    await markRestored("review", inv!.title, plan.object?.title ?? meta!.title);
     return { title: inv!.title, object: plan.object?.title ?? meta!.title, status: "review" };
   }
   await executeAction(user, rt!, inv!, plan, args, { actionId: newId("act"), via: "decisions:restore", audit: { ruleId: meta!.ruleId, ruleRunId: meta!.runId, undoOf: actionId } });
-  await markRestored("done");
+  await markRestored("done", inv!.title, plan.object?.title ?? meta!.title);
   await audit(ctx, "ontology.action.undo", meta!.ruleId, { runId: meta!.runId, objectId: object, action: inv!.name, of: meta!.action, via: "decisions" });
   return { title: inv!.title, object: plan.object?.title ?? meta!.title, status: "done" };
 }

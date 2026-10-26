@@ -57,6 +57,8 @@ function ensureWorkspace() {
   const hadPending = state.pending.length > 0;
   for (const x of timers.values()) clearTimeout(x);
   timers.clear();
+  for (const x of ticks.values()) clearInterval(x);
+  ticks.clear();
   for (const id of toastIds.values()) toast.dismiss(id);
   toastIds.clear();
   stateWs = workspaceId;
@@ -125,6 +127,7 @@ const toastIds = new Map<string, string | number>();
 export const countdownText = (action: string, seconds: number) => t("decisions::{n} 秒后{action}", { n: seconds, action });
 
 function startDelay(p: Pending, run: () => Promise<void>) {
+  const ws = workspaceId;
   // 同一件又点了一次（例如连点「恢复原样」）：先清掉上一个，不提前执行
   clearTimeout(timers.get(p.key));
   clearInterval(ticks.get(p.key));
@@ -137,12 +140,16 @@ function startDelay(p: Pending, run: () => Promise<void>) {
       ticks.delete(p.key);
       if (!state.pending.some((x) => x.key === p.key)) return;
       set({ pending: state.pending.filter((x) => x.key !== p.key) });
+      // 等的这 5 秒里换了工作空间：不在新空间里执行上一个空间的事
+      if (ws !== workspaceId) return;
       toast.dismiss(toastIds.get(p.key));
       toastIds.delete(p.key);
       void run();
     }, DECISION_DELAY_MS),
   );
-  const show = (n: number) => toast(countdownText(p.label, n), { id: toastIds.get(p.key), duration: DECISION_DELAY_MS + 1000, description: t("decisions::⌘Z 或 Ctrl+Z 也能撤销"), action: { label: t("decisions::撤销"), onClick: () => cancelPending(p.key) } });
+  // 触屏上不写键盘快捷键
+  const touch = typeof window !== "undefined" && !!window.matchMedia?.("(pointer: coarse)").matches;
+  const show = (n: number) => toast(countdownText(p.label, n), { id: toastIds.get(p.key), duration: DECISION_DELAY_MS + 1000, ...(touch ? {} : { description: t("decisions::⌘Z 或 Ctrl+Z 也能撤销") }), action: { label: t("decisions::撤销"), onClick: () => cancelPending(p.key) } });
   toastIds.set(p.key, show(DECISION_DELAY_MS / 1000));
   ticks.set(
     p.key,
@@ -168,9 +175,12 @@ export function cancelPending(key?: string): boolean {
 }
 
 async function runDecide(item: DecisionItem, action: DecisionAction, input?: string): Promise<DecisionReceipt | null> {
+  const ws = workspaceId;
   set({ busy: { ...state.busy, [item.id]: action.id }, failed: omit(state.failed, item.id) });
   try {
     const r = await post<DecisionReceipt>("/decisions/decide", { itemId: item.id, actionId: action.id, ...(input ? { input } : {}) });
+    // 结果回来时已经换了工作空间：不写进新空间的状态
+    if (ws !== workspaceId) return null;
     set({ done: { ...state.done, [item.id]: r }, doneItems: { ...state.doneItems, [item.id]: item }, busy: omit(state.busy, item.id), announce: tx(r.done) });
     void refreshDecisions();
     return r;
@@ -224,6 +234,9 @@ export async function revertReceipt(itemId: string, r: DecisionReceipt): Promise
 export function forgetDone(itemId: string) {
   set({ done: omit(state.done, itemId) });
 }
+
+/** 测试用：还在跑的计时器（倒计时、每秒刷新） */
+export const _timersForTests = () => ({ timers: timers.size, ticks: ticks.size });
 
 /** 测试用：重置 */
 export function _resetDecisionsForTests() {

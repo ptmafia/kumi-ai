@@ -31,9 +31,9 @@ export const DECISION_DEFAULT_URGENCY: Record<DecisionKind, DecisionUrgency> = {
 };
 
 /** 一段要翻译的文案：m 是源文案（简体中文，msg() 标出的字面量），p 是参数（用户内容、数字都放这里） */
-/** names：名字清单参数（活动名、商品名），按语言加引号（中日「A」「B」，英文 “A”, “B”）后填进同名占位符 */
-export type DecisionText = { m: string; p?: Params; names?: Record<string, string[]> };
-export const dt = (m: string, p?: Params, names?: Record<string, string[]>): DecisionText => ({ m, ...(p ? { p } : {}), ...(names ? { names } : {}) });
+/** names：名字清单参数（活动名、商品名），按语言加引号（中日「A」「B」，英文 “A”, “B”）后填进同名占位符；lists：一般清单，按语言的分隔符连起来（中日「、」，英文「, 」） */
+export type DecisionText = { m: string; p?: Params; names?: Record<string, string[]>; lists?: Record<string, string[]> };
+export const dt = (m: string, p?: Params, names?: Record<string, string[]>, lists?: Record<string, string[]>): DecisionText => ({ m, ...(p ? { p } : {}), ...(names ? { names } : {}), ...(lists ? { lists } : {}) });
 /** 名字清单按语言写：中日「A」「B」，英文 “A”, “B”；超过 max 个写「等 N 个」 */
 export function quotedNames(locale: Locale, names: string[], max = 3): string {
   const shown = names.slice(0, max);
@@ -41,7 +41,10 @@ export function quotedNames(locale: Locale, names: string[], max = 3): string {
   if (locale === "en") return shown.map((x) => `“${x}”`).join(", ") + (more > 0 ? ` and ${more} more` : "");
   return shown.map((x) => `「${x}」`).join("") + (more > 0 ? (locale === "ja" ? `ほか ${more} 件` : `等 ${more} 个`) : "");
 }
-const withNames = (locale: Locale, x: DecisionText): Params | undefined => (x.names ? { ...x.p, ...Object.fromEntries(Object.entries(x.names).map(([k, v]) => [k, quotedNames(locale, v)])) } : x.p);
+const withNames = (locale: Locale, x: DecisionText): Params | undefined =>
+  x.names || x.lists
+    ? { ...x.p, ...Object.fromEntries(Object.entries(x.names ?? {}).map(([k, v]) => [k, quotedNames(locale, v)])), ...Object.fromEntries(Object.entries(x.lists ?? {}).map(([k, v]) => [k, v.join(locale === "en" ? ", " : "、")])) }
+    : x.p;
 /** 按语言写出来：服务端、对话里、界面里都用它（同一份写法） */
 export const decisionText = (locale: Locale, x: DecisionText | undefined): string => (x ? translate(locale, x.m, withNames(locale, x)) : "");
 /** 不翻译、只插值（测试与日志用） */

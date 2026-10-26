@@ -219,7 +219,7 @@ test("停了的自动化：有空再看、推荐恢复（手动停的写明）�
   assert.ok(it);
   assert.equal(it.urgency, "later");
   assert.equal(zh(it.title), "「周一投放复盘」停了");
-  assert.match(zh(it.recommendation?.reason), /是手动停的/);
+  assert.match(zh(it.recommendation?.reason), /手动停的，之后到点都没跑/);
   const d = await decide(it.id, "resume");
   assert.equal(d.status, 200, d.text);
   const { Automations } = await import("../server/db/entities.ts");

@@ -102,6 +102,8 @@ export function DecisionRow({
   useEffect(() => {
     if (asking) input.current?.focus();
   }, [asking]);
+  // 收起 / 展开跟着外面变（窄屏只展开最急的一件；拍完一件后下一件成了最急的就展开）
+  useEffect(() => setOpen(!collapsed), [collapsed]);
   const ordered = [...item.actions.filter((a) => a.primary), ...item.actions.filter((a) => !a.primary && a.id !== "defer")];
   const defer = item.actions.find((a) => a.id === "defer");
   const click = async (a: DecisionAction, value?: string) => {

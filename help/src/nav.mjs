@@ -129,6 +129,7 @@ export const USE_GROUPS = [
       "agents/create-agent",
       "agents/quality",
       "memory/memory",
+      "memory/learn-this",
       "ui/ui-config",
     ],
   ],

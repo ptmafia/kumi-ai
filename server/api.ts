@@ -917,6 +917,13 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       }
       if (parts[1] === "receipts" && parts[3] === "revert" && parts.length === 4 && method === "POST") return send(res, await D.revertDecision(ctx, parts[2]));
     }
+    // 学一下（server/learn/service.ts，设计 docs/superpowers/specs/2026-10-26-l-design.md §7）：结果卡现取、逐条 / 全部撤回
+    if (parts[0] === "learnings") {
+      const L = await import("./learn/service.ts");
+      if (parts[1] === "batches" && parts.length === 3 && method === "GET") return send(res, await L.batchView(ctx, parts[2]));
+      if (parts[1] === "batches" && parts[3] === "revert" && parts.length === 4 && method === "POST") return send(res, await L.revertBatch(ctx, parts[2]));
+      if (parts[1] === "items" && parts[3] === "revert" && parts.length === 4 && method === "POST") return send(res, await L.revertItem(ctx, parts[2]));
+    }
     // 缺什么自己提（流 g，server/suggestions/service.ts）：「不再提」的建议与恢复（设置 → 个性化；只给所有者）
     if (parts[0] === "suggestions") {
       const SG = await import("./suggestions/service.ts");

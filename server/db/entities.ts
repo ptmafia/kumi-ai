@@ -386,6 +386,11 @@ export type SkillEnvConsentRow = { skillId: string; userId: string; workspaceId:
  */
 export type DecisionReceiptRow = { id: string; workspaceId: string; userId: string; itemId: string; kind: string; actionId: string; title: string; done: string; revert: string | null; revertDelay: number; revertedAt: number | null; result: string | null; until: number | null; link: string | null; createdAt: number };
 /**
+ * 学一下（迁移 1758000079200-LearnItems，server/learn/）：学到的一条一行，同一次学一下同一个 batchId；idx 是确认卡上的序号。
+ * input 是模型给的那一条（shared/learn.ts LearnItemInput，JSON）；target 是写进了哪（JSON，撤回按它）；personalId 是成员的团队条目先给他自己写的那条个人记忆。
+ */
+export type LearnItemRow = { id: string; workspaceId: string; batchId: string; idx: number; userId: string; sessionId: string | null; sourceName: string; sourceAssetId: string | null; kind: string; route: string; status: string; title: string; before: string | null; after: string; usage: string; quote: string; paragraph: number | null; input: string; target: string | null; personalId: string | null; error: string | null; decidedBy: string | null; decidedAt: number | null; createdAt: number };
+/**
  * 缺什么自己提（迁移 1758000079400-Suggestions，server/suggestions/service.ts；设计 docs/superpowers/specs/2026-10-26-g-design.md §8）：
  * 一件 Kumi 补得上的事一行。detail 是 shared/suggestions.ts SuggestionDetail（JSON）；result 是补上 / 没建成的结果（JSON：建出来的东西、撤回要的快照、原因）。
  */
@@ -560,6 +565,7 @@ export let UserMemories: EntitySchema<UserMemoryRow>;
 export let SessionDigests: EntitySchema<SessionDigestRow>;
 export let HomeToday: EntitySchema<HomeTodayRow>;
 export let DecisionReceipts: EntitySchema<DecisionReceiptRow>;
+export let LearnItems: EntitySchema<LearnItemRow>;
 export let Suggestions: EntitySchema<SuggestionRow>;
 export let SuggestionHits: EntitySchema<SuggestionHitRow>;
 export let Onboarding: EntitySchema<OnboardingRow>;
@@ -2180,6 +2186,40 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     ],
   });
 
+  LearnItems = new EntitySchema<LearnItemRow>({
+    name: "learn_items",
+    columns: {
+      id: key({ primary: true, length: 64 }),
+      workspaceId: key({ length: 64 }),
+      batchId: key({ length: 64 }),
+      idx: int({ nullable: false }),
+      userId: key({ length: 64 }),
+      sessionId: text({ nullable: true }),
+      sourceName: text({ nullable: false }),
+      sourceAssetId: text({ nullable: true }),
+      kind: key({ length: 32 }),
+      route: key({ length: 32 }),
+      status: key({ length: 32 }),
+      title: text({ nullable: false }),
+      before: text({ nullable: true }),
+      after: text({ nullable: false }),
+      usage: text({ nullable: false }),
+      quote: text({ nullable: false }),
+      paragraph: int({ nullable: true }),
+      input: text({ nullable: false }),
+      target: text({ nullable: true }),
+      personalId: text({ nullable: true }),
+      error: text({ nullable: true }),
+      decidedBy: text({ nullable: true }),
+      decidedAt: ms({ nullable: true }),
+      createdAt: ms({ nullable: false }),
+    },
+    indices: [
+      { name: "idx_learn_items_batch", columns: ["workspaceId", "batchId"] },
+      { name: "idx_learn_items_status", columns: ["workspaceId", "status"] },
+    ],
+  });
+
   Suggestions = new EntitySchema<SuggestionRow>({
     name: "suggestions",
     columns: {
@@ -2455,7 +2495,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
 
   return [Users, AuthSessions, Workspaces, Memberships, Sessions, Runs,
     Messages, Events, Actions, ApiKeys, OAuthStates, Audit, Idempotency,
-    InterruptedEffects, Spans, RunCommands, SessionMeta, SessionCommits, SessionOwners, AppInstalls, StoreListings, AppTokens, SessionReferences, SessionUiContext, McpUiResources, PublishLocks, Invites, EmailVerifications, SystemMeta, UserMemories, SessionDigests, HomeToday, DecisionReceipts, Suggestions, SuggestionHits, Onboarding, IntegrationUsage, QualityDaily, McpHealth, SkillEnvValues, SkillEnvConsents,
+    InterruptedEffects, Spans, RunCommands, SessionMeta, SessionCommits, SessionOwners, AppInstalls, StoreListings, AppTokens, SessionReferences, SessionUiContext, McpUiResources, PublishLocks, Invites, EmailVerifications, SystemMeta, UserMemories, SessionDigests, HomeToday, DecisionReceipts, LearnItems, Suggestions, SuggestionHits, Onboarding, IntegrationUsage, QualityDaily, McpHealth, SkillEnvValues, SkillEnvConsents,
     Assets, AssetGrants, AssetPaths, AssetLinks, Notifications, AssetVersions, BlobHolders, AssetAgents, AssetSkills, AssetTools, AssetMcps, AssetProviders, AssetMemories,
     AssetPages, AssetFiles, AssetApps, AssetMessages, AssetTables, TableRows, AssetTemplates, AppBuilds, AssetEvalsets, AssetUiConfigs, EvalRuns, EvalResults, EvalPolicies, AssetIntegrations, IntegrationCredentials, AssetReviews, ReviewReviewers, ReviewResponses, SessionReads,
     AssetOntologies, OntoVersions, OntoObjects, OntoLinks, OntoExtensions, OntoObjectVersions, OntoViolations,

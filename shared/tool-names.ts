@@ -80,6 +80,7 @@ export const BUILTIN_TOOL_NAMES: ReadonlySet<string> = new Set([
   "update_automation",
   // 改界面（server/ui-config/tool.ts）
   "update_ui_config",
+  "save_learnings",
   "enable_ontology_action",
   // 按需同步（server/ontology/sync-tools.ts）
   "sync_data",

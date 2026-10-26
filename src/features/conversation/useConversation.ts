@@ -11,6 +11,7 @@ import { createElement, useCallback, useEffect, useMemo, useRef, useState } from
 import type { CardDetails } from "../../../shared/cards/types";
 import { toast } from "sonner";
 import { api, apiFetch, del, patch, post, workspaceId } from "@/api";
+import { learnPrefix } from "@/features/learn/model";
 import { buildChip, buildIntentHint, buildOptionsFor } from "@/features/home/kumiBuild";
 import { useBuildGate } from "@/features/home/useBuildGate";
 import { freshBuild, staleBuild } from "./buildBadge";
@@ -231,6 +232,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
   }, []);
   /** 「+ → 让 Kumi 搭」选中的搭建（发送时先进入它；发出去就清掉） */
   const [buildChoice, setBuildChoice] = useState<SessionBuildKind | null>(null);
+  const [learnOn, setLearnOn] = useState(false);
   /** 选「做应用」先查前置条件（与应用页「新建应用」同一个说明对话框） */
   const buildGate = useBuildGate(buildOptionsFor(data.workspace.role).some((o) => o.id === "app"));
   /** 刚才的发送被 402 credits_exhausted 拒绝（CreditsBar） */
@@ -909,6 +911,8 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
             ...(buildChoice ? { chip: buildChip({ kind: buildChoice }) } : {}),
           }
         : undefined,
+    // 「+」菜单的「学一下」：Kumi 自己回答的会话、能发消息的人；@ 了别的 Agent 时不给
+    learn: kumiSession && !responderAgent && canEdit ? { value: learnOn, onChange: setLearnOn } : undefined,
     agentGroup: mentionable.length
       ? {
           forQuery: (q: string, limit?: number) => agentGroup(mentionable, { query: q, recentIds: recentMentions, popularIds: data.popularAgentIds ?? [], locale: locale(), limit }),
@@ -928,7 +932,8 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     reasoning: reasoningSupported && answering ? { value: reasoning, agentLevel: answering.data.reasoningLevel ?? "off", onChange: setReasoning } : undefined,
     approval: detail && agent ? { value: approvalMode, canChange: canChangeApproval && canEdit, onChange: changeApproval, ...(approvalCap ? { cap: approvalCap } : {}), sandbox: builtinEnv.sandbox && ((kumiSession && !responderAgent) || (answering?.data as { sandboxTools?: boolean } | undefined)?.sandboxTools === true), ...(approvalNote ? { note: approvalNote } : {}) } : undefined,
     onSend: () => {
-      const text = draft.trim();
+      // 选了「+ → 学一下」：发出去的话前面带上「学一下：」（src/features/learn/model.ts learnPrefix）；编辑重发不带
+      const text = learnOn && !editing ? learnPrefix(draft, t) : draft.trim();
       if (editing) {
         setSending(true);
         void resend(editing.entryId, text, text, { agentId: responderAgent?.id ?? null, mention: mentionOf(responderAgent) })
@@ -979,6 +984,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
         return;
       }
       setBuildChoice(null);
+      setLearnOn(false);
       go();
     },
     onSteer: async (m: "steer" | "followUp" | "nextRun") => {

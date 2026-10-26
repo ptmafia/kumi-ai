@@ -30,5 +30,6 @@ import fastAnswer from "../../shared/i18n/locales/ja/fastAnswer.ts";
 import uiConfig from "../../shared/i18n/locales/ja/uiConfig.ts";
 import onboarding from "../../shared/i18n/locales/ja/onboarding.ts";
 import decisions from "../../shared/i18n/locales/ja/decisions.ts";
+import learn from "../../shared/i18n/locales/ja/learn.ts";
 import suggestions from "../../shared/i18n/locales/ja/suggestions.ts";
-export default Object.assign({}, common, app, components, auth, home, sessions, conversation, agents, connections, assets, apps, settings, server, evals, cards, reviews, mention, agentCreate, tables, ontology, billing, memory, assistant, automations, mcp, mcpUi, today, fastAnswer, uiConfig, onboarding, decisions, suggestions) as Record<string, string>;
+export default Object.assign({}, common, app, components, auth, home, sessions, conversation, agents, connections, assets, apps, settings, server, evals, cards, reviews, mention, agentCreate, tables, ontology, billing, memory, assistant, automations, mcp, mcpUi, today, fastAnswer, uiConfig, onboarding, decisions, learn, suggestions) as Record<string, string>;

@@ -1,6 +1,6 @@
 import { formatBytes, isPreviewImage } from "../../../shared/attachments";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ArrowLeftRight, ArrowUp, AtSign, BookOpen, BookPlus, Bot, Brain, Check, ChevronDown, ChevronLeft, ChevronRight, Compass, Hammer, ChevronUp, CircleAlert, CornerDownLeft, FileText, Network, Paperclip, Pencil, Plug, Plus, RotateCw, ShieldCheck, SlidersHorizontal, Square, X, type LucideIcon } from "lucide-react";
+import { ArrowLeftRight, ArrowUp, AtSign, BookOpen, BookPlus, Bot, Brain, Check, ChevronDown, ChevronLeft, ChevronRight, Compass, GraduationCap, Hammer, ChevronUp, CircleAlert, CornerDownLeft, FileText, Network, Paperclip, Pencil, Plug, Plus, RotateCw, ShieldCheck, SlidersHorizontal, Square, X, type LucideIcon } from "lucide-react";
 import type { AgentConfig } from "../../../shared/types";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
@@ -115,6 +115,11 @@ type Props = {
     /** 标签上显示的（入口按钮带来的对象名，例如「接数据 · Shopify」「搭本体 · 场景本体」）与悬停说明；不给就用选项名 */
     chip?: { label: string; title?: string; /** 入口带来的搭建对象（写进 data- 属性，走查与测试读它；意图不再存本地存储） */ target?: { id?: string; name?: string; layer?: string } };
   };
+  /**
+   * 「+」菜单的「学一下」（设计 docs/superpowers/specs/2026-10-26-l-design.md §2）：选了输入框上方出现蓝色标签、提示语换成怎么交材料；
+   * 发出去的消息前面带上「学一下：」（调用方拼，learnPrefix）——标签只是给不知道能这么说的人看的，意思仍由 Kumi 理解
+   */
+  learn?: { value: boolean; onChange: (on: boolean) => void };
 };
 /**
  * 菜单就地换一层（「+ → 创建」「这条消息的设置 → 思考等级」）：换完把焦点放到新一层的第一项（方向键接着能用）。
@@ -390,8 +395,9 @@ export function Composer(p: Props) {
   };
   // 「+」的名字写全里面有什么：有「让 Kumi 搭」时也写上（读屏与悬停）
   const plusLabel = buildOptions.length ? t("添加附件、引用资产、使用技能，或让 Kumi 搭") : t("添加附件、引用资产、使用技能或模板");
-  const plusMenu = !!p.onAttach || !!p.onAddReference || commands.length > 0 || canAskOther || buildOptions.length > 0;
-  const chips = !!chosen || references.length > 0 || attachments.length > 0 || !!buildChosen;
+  const plusMenu = !!p.onAttach || !!p.onAddReference || commands.length > 0 || canAskOther || buildOptions.length > 0 || !!p.learn;
+  const learnOn = !!p.learn?.value;
+  const chips = !!chosen || references.length > 0 || attachments.length > 0 || !!buildChosen || learnOn;
   const BuildChipIcon = buildChosen ? buildIcon(buildChosen.id) : Hammer;
   const buildChipLabel = buildChosen ? (p.build?.chip?.label ?? buildChosen.label) : "";
   /** 取消「让 Kumi 搭」：标签的 × 卸载了，焦点回到输入框（不落到 <body>） */
@@ -531,6 +537,17 @@ export function Composer(p: Props) {
               )}
             </span>
           )}
+          {learnOn && (
+            <span data-composer-chip="learn" title={t("learn::把讨论、文档或 Notion 页教给 Kumi，以后都按它来")} className={cn(CHIP, "border-transparent bg-info-bg text-info-fg")}>
+              <GraduationCap className="size-3.5 shrink-0" aria-hidden />
+              <span className="min-w-0 truncate">{t("learn::学一下")}</span>
+              {!readonly && (
+                <button type="button" aria-label={t("取消「{name}」", { name: t("learn::学一下") })} title={t("移除")} className={CHIP_X} onClick={() => (p.learn?.onChange(false), focusText())}>
+                  <X className="size-3" />
+                </button>
+              )}
+            </span>
+          )}
           {chosen && (
             <CommandChip
               command={chosen.command}
@@ -576,7 +593,7 @@ export function Composer(p: Props) {
         }}
         aria-label={t("发送给 Agent 的消息")}
         aria-expanded={inlinePicker ? true : undefined}
-        placeholder={readonly ? p.readonlyText : chosen ? chipPlaceholder(chosen.command, !!formSchema) : p.placeholder}
+        placeholder={readonly ? p.readonlyText : chosen ? chipPlaceholder(chosen.command, !!formSchema) : learnOn ? t("learn::贴一段讨论、上传文档，或说是哪份资料") : p.placeholder}
         onChange={(e) => {
           setText(e.target.value);
           const caret = e.target.selectionStart ?? e.target.value.length;
@@ -652,7 +669,7 @@ export function Composer(p: Props) {
                 <Plus />
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent ref={plusContent} side="top" align="start" collisionPadding={8} className="min-w-56"
+            <DropdownMenuContent ref={plusContent} side="top" align="start" collisionPadding={8} className="min-w-56 max-w-[min(22rem,calc(100vw-1rem))]"
               onKeyDown={(e) => {
                 // ← 回到上一层；→ 进「创建」
                 if (e.key === "ArrowLeft" && plusView !== "root") {
@@ -690,7 +707,7 @@ export function Composer(p: Props) {
                 <DropdownMenuItem disabled={!canAttach} onSelect={() => fileInput.current?.click()}>
                   <Paperclip />
                   <span className="flex-1">{t("上传附件")}</span>
-                  <span className="text-micro text-ink-3">{t("也可以粘贴或拖进来")}</span>
+                  <span className="text-right text-micro text-ink-3">{t("也可以粘贴或拖进来")}</span>
                 </DropdownMenuItem>
               )}
               {p.onAddReference && (
@@ -698,6 +715,17 @@ export function Composer(p: Props) {
                   <AtSign />
                   <span className="flex-1">{t("引用资产")}</span>
                   <kbd className="font-sans text-micro text-ink-3">@</kbd>
+                </DropdownMenuItem>
+              )}
+              {/* 学一下：排在上传附件、引用资产后面；说明行写清和「上传附件」的差别（上传只是这次对话用，学一下是以后都按它来） */}
+              {p.learn && (
+                <DropdownMenuItem data-learn-option role="menuitemcheckbox" aria-checked={learnOn} onSelect={() => p.learn!.onChange(!learnOn)}>
+                  <GraduationCap />
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span>{t("learn::学一下")}</span>
+                    <span className="text-micro whitespace-normal text-ink-3">{t("learn::把讨论、文档或 Notion 页教给 Kumi，以后都按它来")}</span>
+                  </span>
+                  {learnOn && <Check className="size-3.5 text-ink-3" aria-hidden />}
                 </DropdownMenuItem>
               )}
               {buildOptions.filter((o) => PRIMARY_BUILDS.has(o.id)).map((o) => buildItem(o))}

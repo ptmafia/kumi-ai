@@ -32,6 +32,7 @@ A general-purpose assistant doesn't know your business, so you have to explain e
 | 30 minutes after a conversation ends, notes your role, projects and preferences in the background, along with a conversation summary | Chat as usual |
 | Remembers or deletes on the spot when you say "Remember …" or "Forget …" | Just say it when you want it to remember or forget something |
 | After you correct a definition, a term or a scope, asks "Use this next time too?" under the answer; when you want a definition the ontology doesn't have yet, asks "Add this definition to the team ontology?" | To calculate it this way just for yourself, click **Save to my memory**; for the whole team, click **Save as team definition** or **Have Kumi add it** |
+| When you hand over meeting notes or a document and say "learn this", pulls out what differs from today and shows a before-and-after card; once confirmed, writes each item to Strategy & principles, Decision log, Featured this month, Team memory or your memory — definitions go through an ontology change card (see [Learn this](/en/memory/learn-this/)) | Look over the card, uncheck what you don't want, click **Save these N** |
 | Reads the team instructions and team memory before every answer | The owner writes the team instructions |
 | Shows a confirmation card when team memory is about to change | Look at the content and confirm or deny |
 | Doesn't remember keys and passwords, personal details like email addresses and phone numbers, other people's personal information, changing business numbers, or one-off requests | — |
@@ -115,6 +116,7 @@ Memory is the backdrop to every scenario. In [Watch your ads every day](/en/scen
 
 ## Next steps
 
+- [Learn this: teach Kumi a discussion or document](/en/memory/learn-this/)
 - ["Kumi assistant" settings: team instructions, confirmation mode, delegation](/en/team/kumi-settings/)
 - [Data security and privacy](/en/account/privacy-security/)
 - [Skills: save your methods](/en/skills/what-are-skills/)

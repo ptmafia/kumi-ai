@@ -397,9 +397,125 @@
   animation-delay: calc(var(--hatch-i, 0) * 0.18s);
 }
 
+/* 孵化的环合上（src/features/hatch/HatchRing.tsx，2026-10-26 孵化闭环）：整段 1.2 秒，只播一次。
+   ① 0–240ms 补上最后一段（画线）；② 240–720ms 一道光绕环一圈；③ 720–960ms 段间缝隙合拢成整圆、环轻微放大回弹；④ 960–1200ms 定格。
+   只动 opacity / transform（画线用 stroke-dashoffset，30px 的小 SVG）；减少动态效果时没有过程，直接是合上的样子 */
+@keyframes hatch-ring-draw {
+  from {
+    stroke-dashoffset: 100;
+  }
+  20%,
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes hatch-ring-segs {
+  0%,
+  60% {
+    opacity: 1;
+  }
+  80%,
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes hatch-ring-full {
+  0%,
+  60% {
+    opacity: 0;
+  }
+  80%,
+  100% {
+    opacity: 1;
+  }
+}
+@keyframes hatch-ring-light {
+  0%,
+  20% {
+    opacity: 0;
+    transform: rotate(-90deg);
+  }
+  24% {
+    opacity: 1;
+  }
+  56% {
+    opacity: 1;
+  }
+  60%,
+  100% {
+    opacity: 0;
+    transform: rotate(270deg);
+  }
+}
+@keyframes hatch-ring-pop {
+  0%,
+  60% {
+    transform: scale(1);
+  }
+  70% {
+    transform: scale(1.08);
+  }
+  80%,
+  100% {
+    transform: scale(1);
+  }
+}
+[data-closing] .hatch-ring {
+  animation: hatch-ring-pop 1.2s var(--ease-standard) both;
+}
+[data-closing] .hatch-ring-draw {
+  animation: hatch-ring-draw 1.2s linear both;
+}
+[data-closing] .hatch-ring-segs {
+  animation: hatch-ring-segs 1.2s linear both;
+}
+[data-closing] .hatch-ring-full {
+  animation: hatch-ring-full 1.2s linear both;
+}
+.hatch-ring-light {
+  transform-box: view-box;
+  transform-origin: 16px 16px;
+  animation: hatch-ring-light 1.2s linear both;
+}
+
+/* 从侧栏「看看它是怎么长出来的」过来：诞生记录卡外框亮一下（src/features/hatch/live.ts openBirth，2 秒后取消）；
+   只渐隐外框这一层的 opacity；减少动态效果时静态高亮 2 秒 */
+@keyframes birth-flash {
+  0%,
+  60% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+[data-birth-flash]::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  box-shadow:
+    0 0 0 2px var(--accent-ink),
+    0 0 0 6px var(--accent-ring);
+  pointer-events: none;
+  animation: birth-flash 2s ease-out both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .hatch-grow {
     animation: none;
+  }
+  [data-closing] .hatch-ring,
+  [data-closing] .hatch-ring-draw,
+  [data-closing] .hatch-ring-segs,
+  [data-closing] .hatch-ring-full,
+  .hatch-ring-light,
+  [data-birth-flash]::after {
+    animation: none !important;
+  }
+  .hatch-ring-light,
+  [data-closing] .hatch-ring-segs {
+    opacity: 0;
   }
   [data-ui-new]::after {
     animation: none !important;

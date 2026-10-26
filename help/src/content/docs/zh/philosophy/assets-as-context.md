@@ -4,7 +4,7 @@ description: 你留下的资产就是 Kumi 的上下文——本体给口径、�
 type: philosophy
 audience: both
 assets: [ontology, memory, file, skill]
-capabilities: [O17, A04, A05]
+capabilities: [O17, A04, A05, A07]
 philosophy: [everything-is-an-asset, shared-understanding]
 roles: [owner, editor, member, viewer]
 verified: 2026-10-25@fff2ba85

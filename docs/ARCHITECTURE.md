@@ -776,6 +776,18 @@ P1 设计 §12.1。代码：`shared/ontology/gaps.ts`（类型、门槛常量、
 - **首页**（`AnswerFirst`，在问候语和输入框之间）：要选账户 → 候选列表；默认口径已生效 → 「Meta 接好了，现在就能问」+ 第一个数卡（昨天的花费，对比前一天；按广告花费 → 订单金额 → 网站访问次数（Ptengine / GA4）取第一个有的指标）+ 2–3 个接着问 + 口径提示（两条要定的口径 +「确认后全团队都按这个算」）+「让 Kumi 帮你完善本体」。新人的第一个答案出在「开始使用 Kumi」会话里。
 - **会话自动标题不加原文没有的意思**（`server/engine/session-title.ts`）：提示词写明这是营销与增长团队的工作空间、平台名是广告或电商平台；标题里出现原文没有的金融说法（`driftsFrom`）就不用这个标题，保留按原文截的临时标题。
 
+### 学一下
+
+设计：[2026-10-26-l-design.md](superpowers/specs/2026-10-26-l-design.md)；决策台接入按 [2026-10-26-decision-contract.md](superpowers/specs/2026-10-26-decision-contract.md)。用户交来一段讨论 / 文档 / 已接的 Notion 页说「学一下」，确认一张「学到的 N 条」对比卡，逐条写进已有的地方，能逐条撤回。
+
+- **工具 `save_learnings`**（`server/learn/tool.ts`，标签「学一下」）：只给 Kumi 自己回答的顶层对话（评估、自动化会话、API Key、查看者没有）。流程说明写在工具说明里（常量，不按人变），**系统提示词不变**。参数：原文名、`source`（`conversation` / `attachment` / `asset` / `integration` 读动作）、`items[]`（`kind` = strategy / decision / featured / note / definition / preference，是什么、学完、现在、以后、原话 `quote`，替换的条目 `replaces`，`start` / `end`，主推 `products`，口径 `term`）、`same`、`unclear`、界面用的 `skip`。一律确认（`tc.forced`）；预览组件 `learn`（`shared/learn.ts` `LearnCardData`），`editable: ["/skip"]`，勾选即改参数；结果 details `{ kind: "learned", batchId }`，会话里挂结果卡（`src/features/cards/registry.tsx`）。首轮工具超过上限时它排在让位顺序最后，且只在这个对话里还没有材料（附件、@ 引用、链接、≥ 200 字或 ≥ 3 行、带「学一下：」前缀）时让位（`learnMaterialPresent`，只看结构）。
+- **读原文**（`server/learn/source-text.ts`）：对话里用户说过的话（`sessionUserTexts`）、附件（文本类、.docx——`server/engine/docx-text.ts` 用限量的 `safeUnzip` 取 `word/document.xml`；附件块与 `referenceContent` 也内联 / 读出 .docx 正文）、资产、已接集成的读动作（`callIntegration` + `documentText`，与 `sync_context` 文档模式同一条，写动作拒绝）。公开网页没有现成读法，不支持。
+- **算一遍**（`server/learn/plan.ts` `planLearning`，出卡前与执行前各一次）：条目合格；原话至少 6 个字素、整句落在原文的一段里（`verifyQuote`，与语言无关）；段号 `paragraphOf`；去处——背景信息按能否编辑公共本体、团队记忆与口径按编辑者以上，否则 `owner`（交给所有者）；偏好写个人记忆（记忆关着、内容不合格时带原因不能勾）；冲突由服务端读出 `replaces` 或 `similarTo` 命中的条目（带期限的新原则、旧的一直有效 → `override`，两条并存）。
+- **写入与撤回**（`server/learn/service.ts`，表 `learn_items`，迁移 `1758000079200`）：原文存成页面资产（对话来源只存含原话的消息并打码；有团队条目时全员可看）；背景信息需要时按模板建类（`defineContextType`），替换时现取那一条记改前值与写入后版本；团队记忆 `addResource(memory, scope workspace)`；个人记忆 `writeMemory(..., noMerge)` 单独一行；口径不写（`awaiting_check`，`target.sig` 记当时的指标定义，定义变了且已发布才算生效）；成员的团队条目先写一条个人副本（写不进去也照样交给所有者）。撤回只能学的人：新增删掉、替换按版本还原（之后被改过就拒绝）、记忆删掉；所有者定过的团队那份由所有者撤回。接口：`GET /api/learnings/batches/:id`、`POST /api/learnings/items/:id/revert`、`POST /api/learnings/batches/:id/revert`。
+- **等你处理来源 `learned`**（`server/decisions/sources/learned.ts`）：所有者 / 编辑者看得到别人交上来的批（含背景信息的批只给能改公共本体的人），推荐「按推荐记下 N 条」，理由逐条写是什么：学完与会替换哪条。记下逐条占位（`pending_owner → accepting`），失败的留在清单写明原因；含口径时替拍板的人新开一个 Kumi 对话准备本体变更卡。撤回 = 团队那份拿掉、成员副本恢复、回到清单；不用 = 成员副本改写成「只对你」。
+- **来源行「学到的」**：`find_context` 返回的条目里有学来的（`learnedByOids`），记一条 `SourceRef { kind: "learned", learn: { kind, source, assetId, quote, paragraph, at } }`，`SourcesLine` 画蓝色标签，面板写去处、原文名、日期、第 N 段原话、「打开原文」。
+- **输入框**：「+」菜单「学一下」（`Composer` 的 `learn` 属性）只加一个蓝色标签，发送时在消息前加「学一下：」（`learnPrefix`），意思仍由模型理解。
+
 ### 认证口径、纠正即沉淀与确认答对的基准
 
 设计：[2026-10-25-t-design.md](superpowers/specs/2026-10-25-t-design.md)。都挂在现有机制上，模型看到的内容不变。

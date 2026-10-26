@@ -106,7 +106,6 @@ const dict: Record<string, string> = {
   "learn::已记下 {n} 条；{m} 条没记下，还在清单里": "Saved {n}. {m} couldn't be saved and are still in the list",
   "这几条没能记下：{reason}": "Couldn't save these: {reason}",
   "个人记忆满了：先在「个性化」里删几条": "Your personal memory is full — delete a few in Personalization first",
-  "这条太长了，记忆每条最多 {n} 字": "This is too long — each memory can be at most {n} characters",
   "要替换的那条已经不在了": "The entry to replace no longer exists",
   "这条后来又被改过，不能自动撤回：在本体页手动改回": "This entry was changed afterwards, so it can't be undone automatically — change it back on the ontology page",
 };

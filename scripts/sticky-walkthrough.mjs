@@ -136,6 +136,8 @@ async function measure() {
   }
   m.mini = mini ? getComputedStyle(mini).opacity : null;
   m.barTop = Math.round(r.top);
+  // 吸顶工具条滚到底时贴着滚动容器的上沿（0 = 吸住了）
+  if (sc && !fixed) m.stuckGap = Math.round(r.top - sc.getBoundingClientRect().top);
   const de = document.documentElement;
   if (de.scrollWidth > de.clientWidth + 1) bad.push(`页面横向滚动（${de.scrollWidth} > ${de.clientWidth}）`);
   if (sc && sc.scrollWidth > sc.clientWidth + 1) bad.push(`滚动容器横向滚动（${sc.scrollWidth} > ${sc.clientWidth}）`);
@@ -183,7 +185,14 @@ try {
   await page.locator('input[type="email"]').fill("sticky@example.com");
   await page.locator('input[type="password"]').fill("sticky-walk-pass-1");
   await page.locator('button[type="submit"]').click();
-  await page.getByText("好，吸顶走查", { exact: false }).first().waitFor({ timeout: 15000 });
+  // 新账号第一次进来会跳进「开始使用 Kumi」（对话式上手），首页的问候语等不到：等登录生效（bootstrap 能读），再把上手的每一步跳过（这条走查只量页头）
+  await page.locator('input[type="password"]').waitFor({ state: "detached", timeout: 15000 });
+  for (let i = 0; i < 150 && (await api("GET", "/bootstrap").catch(() => ({ status: 0 }))).status !== 200; i++) await page.waitForTimeout(100);
+  await page.waitForTimeout(1500);
+  await api("POST", "/onboarding/start", {});
+  for (const step of ["role", "hatch", "connect", "answer", "today", "invite"]) await api("POST", "/onboarding/act", { step, choice: "skip" });
+  const ob = await must("读取上手状态", api("GET", "/onboarding"));
+  if (ob.state && ob.state.current !== null) throw new Error(`上手没跳完：停在 ${ob.state.current}`);
 
   const boot = await must("读取 bootstrap", api("GET", "/bootstrap"));
   // 单一主助手 S1-1：新工作空间没有示例 Agent，bootstrap 里只有 Kumi（不在 Agent 列表里）。灌的 Agent 用一份普通配置，计数不算 Kumi
@@ -269,6 +278,11 @@ try {
   await check("探索应用-我的", "#/apps/mine");
   await check("全部会话", "#/sessions");
   for (const tab of ["models", "members", "api-keys", "publish", "sharing", "audit", "data"]) await check(`设置-${tab}`, `#/settings/${tab}`);
+  // Kumi 助手（设置 / 质量两个页签）：页签在吸顶工具条里，滚到底时页签栏贴着滚动容器的上沿（以前 Tabs 只包住页头，工具条跟着滚走）
+  await check("设置-Kumi助手", "#/settings/assistant");
+  await check("设置-Kumi助手-质量", "#/settings/assistant/quality/sets");
+  for (const r of report.filter((x) => x.name.startsWith("设置-Kumi助手") && x.scrollable > 0))
+    if (r.stuckGap !== 0) errors.push(`[${r.name} ${r.vp}] 滚到底页签栏没有吸在顶上（离滚动容器上沿 ${r.stuckGap}px）`);
   // #/agents/new 不再是页面（打开 Kumi 会话并预填），不量
   await check("Agent编辑页", `#/agents/${demoAgent.id}`);
 
@@ -312,8 +326,8 @@ try {
   await openDrawer("工具详情抽屉", "#/connections/skills", async () => {
     const row = page.getByText("走查工具 1", { exact: true }).first();
     await row.scrollIntoViewIfNeeded();
-    // 列表行用「编辑」打开详情抽屉
-    await row.locator("xpath=ancestor::*[.//button[normalize-space()='编辑']][1]").getByRole("button", { name: "编辑", exact: true }).click();
+    // 列表行用「编辑」打开详情抽屉；灌的工具复制自示例工具，示例是内置工具时那一行只有「查看」（UX 审查 #14）
+    await row.locator("xpath=ancestor::*[.//button[normalize-space()='编辑' or normalize-space()='查看']][1]").getByRole("button", { name: /^(编辑|查看)$/ }).click();
   });
   const skill = boot.resources.find((r) => r.kind === "skill");
   if (skill) await openDrawer("技能详情抽屉", "#/connections/skills", () => page.getByRole("button", { name: "查看", exact: true }).first().click());

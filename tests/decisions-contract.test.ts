@@ -225,3 +225,16 @@ test("HTTP：GET /decisions、POST /decisions/decide、POST /decisions/receipts/
   assert.equal(v.status, 200, v.text);
   assert.ok(v.body.revertedAt);
 });
+
+test("导航按钮（open）合格，但不能拿来拍板", async () => {
+  const x = normalizeDecisionItem(item({ id: "approval:nav", kind: "approval", actions: [{ id: "go", label: dt("去开通"), undo: "none", open: { name: "connections" } }] }));
+  assert.ok(x);
+  state.approvals.set("p6", "去开通");
+  const prev = _setDecisionSourceForTests("approval", null)!;
+  registerDecisionSource({ ...prev, list: async () => [item({ id: "approval:nav", kind: "approval", actions: [{ id: "go", label: dt("去开通"), undo: "none", open: { name: "connections" } }] })] });
+  try {
+    await assert.rejects(S.decide(owner, "approval:nav", "go", undefined, { now: NOW }), /没有这个选项/);
+  } finally {
+    _setDecisionSourceForTests("approval", prev);
+  }
+});

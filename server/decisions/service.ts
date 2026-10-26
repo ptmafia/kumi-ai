@@ -153,7 +153,7 @@ export async function decide(ctx: Context, itemId: string, actionId: string, inp
     const item = items.find((x) => x.id === itemId);
     if (!item) fail(409, "这件事已经处理过了，或者已经不需要你定了");
     const action = item.actions.find((a) => a.id === actionId);
-    if (!action) fail(400, "没有这个选项");
+    if (!action || action.open) fail(400, "没有这个选项");
     const text = typeof input === "string" ? input.trim().slice(0, 2000) : "";
     if (action.input?.required && !text) fail(400, "先写一句再提交");
     const receiptId = id("dr");

@@ -578,6 +578,19 @@ export async function defineContextType(t: ToolContext, p: DefineArgs): Promise<
   return { type, published, pendingNote };
 }
 
+/** 查到的条目里有学一下学来的：记成出处「学到的」（同一条只记一次） */
+async function noteLearned(t: ToolContext, oids: string[]): Promise<void> {
+  const { learnedByOids } = await import("../../learn/service.ts");
+  const hits = await learnedByOids(t.ctx.workspaceId, oids);
+  if (!hits.size) return;
+  const { noteSources } = await import("../../engine/sources.ts");
+  const seen = new Set<string>();
+  const refs = [...hits.values()]
+    .filter((r) => (seen.has(r.id) ? false : (seen.add(r.id), true)))
+    .map((r) => ({ kind: "learned" as const, id: r.id, name: r.title.slice(0, 60), learn: { kind: r.kind, source: r.sourceName, ...(r.sourceAssetId ? { assetId: r.sourceAssetId } : {}), quote: r.quote.slice(0, 200), ...(r.paragraph != null ? { paragraph: Number(r.paragraph) } : {}), at: Number(r.createdAt) } }));
+  noteSources(t, refs);
+}
+
 /** 这次运行看得到的本体里按内置模板建的那一类背景信息（学一下按模板找「策略与原则」等）；没有为 null */
 export function contextTypeByTemplate(rt: OntologyRuntime, templateId: string): (ObjectTypeDef & { ontologyId: string }) | null {
   const tpl = contextTemplateOf(templateId);
@@ -616,6 +629,8 @@ export async function compileContextTools(tc: ToolContext, kit: OntologyToolKit)
       const period = contextPeriod(rt, p.period as never);
       const r = await findContext(asUser(t.ctx), rt, { ...(period ? { period } : {}), ...(p.objects?.length ? { objects: p.objects } : {}), ...(p.ids?.length ? { ids: p.ids } : {}), ...(p.keywords?.length ? { keywords: p.keywords } : {}), ...(p.about ? { about: p.about } : {}), ...(p.types?.length ? { types: p.types } : {}), ...(p.region?.trim() ? { region: p.region.trim() } : {}), ...(p.kinds?.length ? { kinds: p.kinds } : {}) }, { signal: context?.abortSignal });
       const strategies = r.entries.filter((e) => e.kind === "strategy");
+      // 学一下学来的条目：回答上方「用到：」记一条「学到的」（设计 docs/superpowers/specs/2026-10-26-l-design.md §5）
+      await noteLearned(t, r.entries.filter((e) => !e.external).map((e) => e.id)).catch(() => {});
       // 外部信号才有的：大促时段、实时天气（server/ontology/signals/find.ts）
       const { signalExtras, UNTRUSTED_NOTE } = await import("../signals/find.ts");
       const today = new Date().toISOString().slice(0, 10);

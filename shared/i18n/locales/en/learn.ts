@@ -52,5 +52,11 @@ const dict: Record<string, string> = {
   "learn::学一下": "Learn this",
   "learn::记下从「{title}」学到的内容": "Save what was learned from \"{title}\"",
   "learn::记下学到的内容": "Save what was learned",
+  "learn::学到的": "Learned",
+  "learn::学一下学来的": "Learned from material you shared",
+  "learn::{target} · 来自「{source}」· {date}": "{target} · from \"{source}\" · {date}",
+  "learn::第 {n} 段：「{quote}」": "Paragraph {n}: \"{quote}\"",
+  "learn::原话：「{quote}」": "Original: \"{quote}\"",
+  "learn::打开原文": "Open original",
 };
 export default dict;

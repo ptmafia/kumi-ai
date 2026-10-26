@@ -52,5 +52,11 @@ const dict: Record<string, string> = {
   "learn::学一下": "覚えて",
   "learn::记下从「{title}」学到的内容": "「{title}」から学んだ内容を記録",
   "learn::记下学到的内容": "学んだ内容を記録",
+  "learn::学到的": "学習済み",
+  "learn::学一下学来的": "共有された資料から学習",
+  "learn::{target} · 来自「{source}」· {date}": "{target} · 「{source}」より · {date}",
+  "learn::第 {n} 段：「{quote}」": "第 {n} 段落：「{quote}」",
+  "learn::原话：「{quote}」": "原文：「{quote}」",
+  "learn::打开原文": "原文を開く",
 };
 export default dict;

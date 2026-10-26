@@ -353,7 +353,7 @@ try {
     const res = page.locator("[data-learned-card]");
     await res.waitFor({ timeout: 15000 });
     const t = await res.innerText();
-    for (const k of ["记下了 3 条，以后回答和执行都会用上；口径 1 条等检查和发布", "原文存进了资产库「双 11 复盘会纪要」", "等检查和发布", "2026-11-01 起生效", "撤回这 4 条"]) if (!t.includes(k)) throw new Error(`结果卡缺「${k}」：${t.slice(0, 200)}`);
+    for (const k of ["记下了 3 条，以后回答和执行都会用上；口径 1 条等检查和发布", "原文存进了资产库「双 11 复盘会纪要」", "等检查和发布", "11/1 起生效", "撤回这 4 条", "让 Kumi 准备变更卡"]) if (!t.includes(k)) throw new Error(`结果卡缺「${k}」：${t.slice(0, 200)}`);
     await geom(page, "S3 结果 1440");
     await shot(page, "S3-记下之后的结果卡-1440", res);
     await page.setViewportSize({ width: 390, height: 900 });
@@ -436,7 +436,7 @@ try {
       const ap = card(mpage);
       await ap.locator("[data-learn-preview]").waitFor({ timeout: 15000 });
       const text = await ap.innerText();
-      for (const k of ["你的个人记忆关着，所以先不对你生效", "你的个人记忆关着（在「个性化」里打开）", "打开个性化"]) if (!text.includes(k)) throw new Error(`记忆关着的卡缺「${k}」`);
+      for (const k of ["你的个人记忆关着，所以先不对你生效", "你的个人记忆关着", "打开个性化"]) if (!text.includes(k)) throw new Error(`记忆关着的卡缺「${k}」`);
       // 390：把收起的都点开再拍（按钮可能被底部固定的操作栏挡住，直接触发点击）
       if (width === 390) await ap.evaluate((el) => el.querySelectorAll('[data-learn-collapsed="true"] button[aria-expanded="false"]').forEach((b) => b.click()));
       await sleep(200);

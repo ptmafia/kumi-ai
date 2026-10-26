@@ -4,6 +4,15 @@
  */
 import { learnConfirmLabel, learnTargetLabel, type LearnBatchItem, type LearnBatchView, type LearnCardData, type LearnCardItem, type LearnText } from "../../../shared/learn.ts";
 import { msg } from "../../../shared/i18n/index.ts";
+import { formatDay } from "@/lib/format";
+
+/** YYYY-MM-DD → 界面的日期写法（10/26，不是今年的带年份） */
+export const fmtYmd = (ymd: string) => formatDay(Date.parse(`${ymd}T00:00:00`));
+/** 今天（本机日期 YYYY-MM-DD） */
+export const todayYmd = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
 
 /** 参数里的 skip（用户勾掉的序号）；记不进去的那几条本来就不写，也算「没勾」 */
 export const skipOf = (args: Record<string, unknown>): Set<number> => new Set((Array.isArray(args.skip) ? args.skip : []).map(Number).filter(Number.isFinite));
@@ -45,8 +54,8 @@ export function cardNote(card: LearnCardData): LearnText | null {
   if (!team.length) return null;
   // 个人记忆关着（或只有口径）：不能先对他生效，只说交给所有者
   if (team.every((x) => x.kind === "definition" || x.personalOff))
-    return team.some((x) => x.personalOff) ? { m: msg("learn::团队的策略、记忆、主推和口径由 {owner} 定：你的个人记忆关着，所以先不对你生效，{owner} 定了以后全队都按新的来"), p: { owner: card.owner ?? "" } } : { m: msg("learn::团队的策略、记忆、主推和口径由 {owner} 定：我交给对方确认，定下来之后全队都按新的来"), p: { owner: card.owner ?? "" } };
-  return { m: msg("learn::团队的策略、记忆和主推由 {owner} 定：我先记给你，同时交给对方确认。对方点头前，你问到时先按新的算，并说明还没定"), p: { owner: card.owner ?? "" } };
+    return team.some((x) => x.personalOff) ? { m: msg("learn::团队的策略、记忆、主推和口径由 {owner} 定：你的个人记忆关着，所以先不对你生效，{owner} 定了以后全队都按新的来"), p: { owner: card.owner ?? "" } } : { m: msg("learn::团队的策略、记忆、主推和口径由 {owner} 定：Kumi 交给对方确认，定下来之后全队都按新的来"), p: { owner: card.owner ?? "" } };
+  return { m: msg("learn::团队的策略、记忆和主推由 {owner} 定：Kumi 先记给你，同时交给对方确认。对方点头前，你问到时先按新的算（有生效日期的从那天起），并说明还没定"), p: { owner: card.owner ?? "" } };
 }
 
 /** 冲突那一句：带期限的临时取代；改写的会替换；成员的写和团队记录冲突（他改不了团队的） */
@@ -65,7 +74,11 @@ export function resultTitle(v: LearnBatchView): LearnText {
   const forYou = v.items.filter((x) => x.status === "active" || ((x.status === "pending_owner" || x.status === "declined") && x.personal));
   const toOwner = v.items.filter((x) => x.status === "pending_owner");
   const waiting = v.items.filter((x) => x.status === "awaiting_check");
-  if (toOwner.length) return { m: msg("learn::对你已生效 {n} 条 · 交给 {owner} {m} 条，对方点头后全队都按这个来"), p: { n: forYou.length, m: toOwner.length, owner: v.owner ?? "" } };
+  if (toOwner.length) {
+    // 交给所有者的在前；对你已生效的只数现在就生效的（11/1 才开始的不算）
+    const now = forYou.filter((x) => !(x.start && x.start > todayYmd())).length;
+    return now ? { m: msg("learn::交给 {owner} {m} 条，等对方点头；{n} 条已对你生效"), p: { n: now, m: toOwner.length, owner: v.owner ?? "" } } : { m: msg("learn::交给 {owner} {m} 条，等对方点头"), p: { m: toOwner.length, owner: v.owner ?? "" } };
+  }
   if (!forYou.length && !waiting.length) {
     const declined = v.items.find((x) => x.status === "declined");
     return declined ? { m: msg("learn::{owner} 没采用，这次没有记下"), p: { owner: declined.decidedBy ?? v.owner ?? "" } } : { m: msg("learn::都撤回了") };
@@ -75,11 +88,6 @@ export function resultTitle(v: LearnBatchView): LearnText {
 }
 
 export type RowTone = "ok" | "wait" | "muted" | "err";
-/** 今天（本机日期 YYYY-MM-DD） */
-const todayYmd = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-};
 /** 结果卡一行的状态字与色调 */
 export function rowStatus(it: LearnBatchItem, owner?: string): { text: LearnText; tone: RowTone } {
   switch (it.status) {
@@ -88,14 +96,17 @@ export function rowStatus(it: LearnBatchItem, owner?: string): { text: LearnText
     case "failed":
       return { text: it.error ?? { m: msg("learn::没记进去") }, tone: "err" };
     case "awaiting_check":
+      // 成员的口径：变更卡在所有者那边，他做不了什么
+      if (it.route === "owner") return { text: { m: msg("learn::{owner} 定了 · 等 {owner} 检查和发布"), p: { owner: it.decidedBy ?? owner ?? "" } }, tone: "wait" };
       return { text: { m: msg("learn::等检查和发布 · 在对话里确认变更卡") }, tone: "wait" };
     case "pending_owner":
+      if (it.kind !== "definition" && it.personal && it.start && it.start > todayYmd()) return { text: { m: msg("learn::交给 {owner} · {date} 起先对你生效"), p: { owner: owner ?? "", date: fmtYmd(it.start) } }, tone: "wait" };
       return { text: it.kind === "definition" ? { m: msg("learn::交给 {owner} · 定下来之前仍按现在的口径算"), p: { owner: owner ?? "" } } : it.personal ? { m: msg("learn::交给 {owner} · 先对你生效"), p: { owner: owner ?? "" } } : { m: msg("learn::交给 {owner}"), p: { owner: owner ?? "" } }, tone: "wait" };
     case "declined":
       return { text: it.personal ? { m: msg("learn::{owner} 没采用，只对你生效"), p: { owner: it.decidedBy ?? owner ?? "" } } : { m: msg("learn::{owner} 没采用"), p: { owner: it.decidedBy ?? owner ?? "" } }, tone: "muted" };
     default:
       // 带生效日期、还没到的（双 11 期间的原则）：写几号起生效
-      if (it.start && it.start > todayYmd()) return { text: { m: msg("learn::{date} 起生效"), p: { date: it.start } }, tone: "wait" };
+      if (it.start && it.start > todayYmd()) return { text: { m: msg("learn::{date} 起生效"), p: { date: fmtYmd(it.start) } }, tone: "wait" };
       return { text: it.route === "owner" && it.decidedBy ? { m: msg("learn::{who} 定了，全队都按这个来"), p: { who: it.decidedBy } } : { m: msg("learn::已生效") }, tone: "ok" };
   }
 }

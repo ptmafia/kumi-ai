@@ -6,7 +6,7 @@
  *     底部「全部撤回」；原文在资产库里能打开。别人看这个会话时只读。
  */
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { ArrowDown, ArrowRight, Check, ChevronDown, ChevronRight, CircleDashed, CornerUpRight, FileText, Undo2, X } from "lucide-react";
+import { ArrowDown, ArrowRight, Check, ChevronDown, ChevronRight, CircleDashed, CornerUpRight, FileText, MessageSquarePlus, Minus, Undo2, X } from "lucide-react";
 import { api, post } from "@/api";
 import { go } from "@/app/useRoute";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -17,7 +17,7 @@ import { t } from "@/lib/i18n";
 import { msg } from "../../../shared/i18n/index.ts";
 import { cn } from "@/lib/utils";
 import { learnKindLabel, learnTargetLabel, type LearnBatchItem, type LearnBatchView, type LearnCardData, type LearnCardItem, type LearnText } from "../../../shared/learn.ts";
-import { cardNote, conflictNote, isChecked, ownerNote, resultTitle, rowStatus, skipOf, targetLine, toggleItem, usageText, type RowTone } from "./model";
+import { fmtYmd, cardNote, conflictNote, isChecked, ownerNote, resultTitle, rowStatus, skipOf, targetLine, toggleItem, usageText, type RowTone } from "./model";
 
 /** 写出一段文案；参数里本身是源文案的（「写进：{target}」的去处名）也翻译 */
 const tx = (x: LearnText | null | undefined) => (x ? t(x.m, x.p ? Object.fromEntries(Object.entries(x.p).map(([k, v]) => [k, typeof v === "string" && v.startsWith("learn::") ? t(v) : v])) : undefined) : "");
@@ -30,7 +30,8 @@ function KindTag({ kind }: { kind: LearnCardItem["kind"] }) {
 /** 生效期 / 决定日期（策略、主推写起止，决定写哪天） */
 function DateLine({ it }: { it: LearnCardItem }) {
   if (!it.start && !it.end) return null;
-  const text = it.start && it.end ? t("learn::{from}–{to}", { from: it.start, to: it.end }) : it.start ? t("learn::{date} 起", { date: it.start }) : t("learn::到 {date}", { date: it.end! });
+  if (it.kind === "decision") return it.start ? <div className="text-micro text-info-fg">{t("learn::{date} 决定", { date: fmtYmd(it.start) })}</div> : null;
+  const text = it.start && it.end ? t("learn::{from}–{to}", { from: fmtYmd(it.start), to: fmtYmd(it.end) }) : it.start ? t("learn::{date} 起", { date: fmtYmd(it.start) }) : t("learn::到 {date}", { date: fmtYmd(it.end!) });
   return <div className="text-micro text-info-fg">{text}</div>;
 }
 
@@ -80,7 +81,7 @@ function PreviewItem({ it, card, checked, collapsed, onExpand, onToggle }: { it:
       {/* 勾选框点击区 44px（hit-area）；记不进去的不能勾 */}
       <Checkbox id={id} className="relative mt-0.5 hit-area" checked={checked} disabled={!!it.disabled} onCheckedChange={(v) => onToggle(!!v)} aria-describedby={`${id}-target`} />
       {/* 勾掉的、记不进去的变淡（勾选框照常清楚） */}
-      <div className={cn("flex min-w-0 flex-1 flex-col gap-1.5 transition-opacity duration-fast motion-reduce:transition-none", !checked && "opacity-55")}>
+      <div className={cn("flex min-w-0 flex-1 flex-col gap-1.5 transition-opacity duration-fast motion-reduce:transition-none", !checked && !it.disabled && "opacity-55")}>
         <div className="flex min-w-0 items-start gap-1">
           <label htmlFor={id} className="flex min-w-0 flex-1 items-start gap-x-2">
             <KindTag kind={it.kind} />
@@ -104,7 +105,7 @@ function PreviewItem({ it, card, checked, collapsed, onExpand, onToggle }: { it:
           <p data-learn-disabled className="m-0 flex flex-wrap items-center gap-x-2 text-caption text-warn-fg">
             {tx(it.disabled)}
             {/* 个人记忆关着：直接去个性化打开 */}
-            {it.disabled.m === msg("learn::你的个人记忆关着（在「个性化」里打开）") && (
+            {it.disabled.m === msg("learn::你的个人记忆关着") && (
               <button type="button" className="relative hit-area inline-flex rounded-xs px-1 py-0.5 text-ink-2 underline underline-offset-2 outline-none hover:text-ink focus-visible:shadow-focus" onClick={() => go({ name: "settings", tab: "personalization" })}>
                 {t("learn::打开个性化")}
               </button>
@@ -223,7 +224,7 @@ function openOf(it: LearnBatchItem): (() => void) | null {
 }
 
 /** 结果卡（可静态渲染测试：传 view 就不去取） */
-export function LearnedCard({ batchId, initial, readOnly }: { batchId: string; initial?: LearnBatchView; readOnly?: boolean }) {
+export function LearnedCard({ batchId, initial, readOnly, onAsk }: { batchId: string; initial?: LearnBatchView; readOnly?: boolean; /** 替用户在这个对话里说一句（口径还没出变更卡时「让 Kumi 准备变更卡」）；不能发消息时不给 */ onAsk?: (text: string) => void }) {
   const [view, setView] = useState<LearnBatchView | null>(initial ?? null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -232,6 +233,11 @@ export function LearnedCard({ batchId, initial, readOnly }: { batchId: string; i
   const [said, setSaid] = useState("");
   const [confirmAll, setConfirmAll] = useState(false);
   const box = useRef<HTMLElement | null>(null);
+  const allBtn = useRef<HTMLButtonElement | null>(null);
+  const closeConfirm = () => {
+    setConfirmAll(false);
+    requestAnimationFrame(() => allBtn.current?.focus());
+  };
   const load = useCallback(() => {
     api<LearnBatchView>(`/learnings/batches/${batchId}`)
       .then((v) => (setView(v), setError(null)))
@@ -271,7 +277,7 @@ export function LearnedCard({ batchId, initial, readOnly }: { batchId: string; i
   const mine = view.mine && !readOnly;
   const revertable = view.items.filter((x) => x.canRevert).length;
   const all = mine && revertable > 1;
-  const live = view.items.some((x) => x.status !== "reverted" && x.status !== "failed");
+  const live = view.items.some((x) => x.status === "active" || x.status === "awaiting_check" || ((x.status === "pending_owner" || x.status === "declined") && x.personal));
   return (
     <section ref={box} tabIndex={-1} data-learned-card aria-label={t("learn::学到的内容")} className="flex max-w-2xl min-w-0 flex-col gap-2 rounded-lg border border-border-soft bg-surface px-4 py-3 outline-none focus-visible:shadow-focus">
       <span className="sr-only" aria-live="polite">
@@ -295,7 +301,7 @@ export function LearnedCard({ batchId, initial, readOnly }: { batchId: string; i
       <ul className="m-0 flex list-none flex-col divide-y divide-divider p-0">
         {view.items.map((it) => {
           const st = rowStatus(it, view.owner);
-          const Icon = TONE_ICON[st.tone];
+          const Icon = it.status === "declined" ? Minus : TONE_ICON[st.tone];
           const open = openOf(it);
           return (
             <li key={it.id} data-learned-row={it.status} className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 py-2">
@@ -310,6 +316,13 @@ export function LearnedCard({ batchId, initial, readOnly }: { batchId: string; i
                   <Button variant="ghost" size="sm" onClick={open} aria-label={t("learn::去看「{title}」", { title: it.title })}>
                     <CornerUpRight aria-hidden />
                     {t("learn::去看")}
+                  </Button>
+                )}
+                {/* 口径还没变更卡：替你在这个对话里说一句，让 Kumi 准备（所有者自己学的才有） */}
+                {mine && onAsk && it.status === "awaiting_check" && it.route === "team" && (
+                  <Button variant="ghost" size="sm" onClick={() => onAsk(t("learn::把「{term}」这个口径加进团队本体：先进入搭建本体，再出本体变更卡", { term: it.title }))} data-learned-ask-change>
+                    <MessageSquarePlus aria-hidden />
+                    {t("learn::让 Kumi 准备变更卡")}
                   </Button>
                 )}
                 {mine && it.canRevert && (
@@ -330,16 +343,16 @@ export function LearnedCard({ batchId, initial, readOnly }: { batchId: string; i
           {confirmAll ? (
             <>
               <span className="text-caption text-ink-2">{t("learn::撤回这 {n} 条？写进去的都会拿掉", { n: revertable })}</span>
-              <Button variant="ghost" size="sm" autoFocus disabled={!!busy} onClick={() => setConfirmAll(false)} onKeyDown={(e) => e.key === "Escape" && setConfirmAll(false)}>
+              <Button variant="ghost" size="sm" autoFocus disabled={!!busy} onClick={closeConfirm} onKeyDown={(e) => e.key === "Escape" && closeConfirm()}>
                 {t("取消")}
               </Button>
-              <Button variant="secondary" size="sm" disabled={!!busy} onClick={() => void revert("all")} onKeyDown={(e) => e.key === "Escape" && setConfirmAll(false)} data-learned-revert-all-confirm>
+              <Button variant="secondary" size="sm" disabled={!!busy} onClick={() => void revert("all")} onKeyDown={(e) => e.key === "Escape" && closeConfirm()} data-learned-revert-all-confirm>
                 {busy === "all" && <Spinner label={t("处理中…")} />}
                 {t("learn::撤回")}
               </Button>
             </>
           ) : (
-            <Button variant="secondary" size="sm" disabled={!!busy} onClick={() => setConfirmAll(true)} data-learned-revert-all>
+            <Button ref={allBtn} variant="secondary" size="sm" disabled={!!busy} onClick={() => setConfirmAll(true)} data-learned-revert-all>
               {t("learn::撤回这 {n} 条", { n: revertable })}
             </Button>
           )}

@@ -88,7 +88,7 @@ export async function planLearning(tc: ToolContext, a: SaveArgs): Promise<LearnP
   const ownerName = (await userName(ownerId)) || "—";
   const { memoryActive, workspaceMemoryEnabled } = await import("../memory/store.ts");
   const memOn = (await memoryActive({ workspaceId: ctx.workspaceId, userId: ctx.userId })).memory;
-  const memOff: LearnText | null = memOn ? null : (await workspaceMemoryEnabled(ctx.workspaceId)) ? { m: msg("learn::你的个人记忆关着（在「个性化」里打开）") } : { m: msg("learn::个人记忆在这个工作空间关着") };
+  const memOff: LearnText | null = memOn ? null : (await workspaceMemoryEnabled(ctx.workspaceId)) ? { m: msg("learn::你的个人记忆关着") } : { m: msg("learn::个人记忆在这个工作空间关着") };
 
   // 背景信息：公共本体在不在、能不能改
   const ctxTools = await import("../ontology/context/tools.ts");

@@ -83,7 +83,7 @@ test("成员：团队条目交给所有者（写所有者的名字），只关�
   await repo(Memberships).update({ workspaceId: env.ws, userId: member.userId }, { memoryOn: 0 });
   const off = await planLearning(env.tcFor(member, { userText: MINUTES }), args());
   assert.deepEqual(off.card.items.map((x) => !!x.personalOff), [true, false, true, true, true, false], "口径类本来就不先对他生效");
-  assert.equal(off.card.items[5].disabled?.m, "learn::你的个人记忆关着（在「个性化」里打开）");
+  assert.equal(off.card.items[5].disabled?.m, "learn::你的个人记忆关着");
   await repo(Memberships).update({ workspaceId: env.ws, userId: member.userId }, { memoryOn: 1 });
   const w = await repo(Workspaces).findOneByOrFail({ id: env.ws });
   await repo(Workspaces).update({ id: env.ws }, { settings: JSON.stringify({ ...JSON.parse(w.settings || "{}"), personalMemory: { enabled: false } }) });

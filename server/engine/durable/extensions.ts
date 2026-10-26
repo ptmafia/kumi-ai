@@ -34,7 +34,7 @@ import {
   type Tx,
 } from "@earendil-works/pi-durable";
 import type { Context } from "@earendil-works/chord";
-import type { ToolCall, UserMessage } from "@earendil-works/pi-ai";
+import type { AssistantMessage, ToolCall, UserMessage } from "@earendil-works/pi-ai";
 import { toDurableTool, type DurableToolOptions, type KumiToolLike, type ReplayMarks } from "./tools";
 import { deferredToolNames } from "../deferred-tools";
 import type { DeferredGroup } from "../deferred-tools";
@@ -50,8 +50,27 @@ export const KUMI_TOOLS = "kumi-tools";
 export const KUMI_APPROVAL = "kumi-approval";
 export const KUMI_SOURCES = "kumi-sources";
 export const KUMI_PROMPT = "kumi-prompt";
+export const KUMI_STOP_REASON = "kumi-stop-reason";
 
 const warn = (what: string, e: unknown) => console.warn(`[durable] ${what}：` + (e instanceof Error ? e.message : String(e)));
+
+// ---------------------------------------------------------------- kumi-stop-reason
+
+/**
+ * 带着工具调用却报 stop 的回答按调工具算（3008 上手「接上数据」，运行 run_1eab8ae3…）：Gemini 等 OpenAI 兼容服务会在
+ * finish_reason 为 stop 时照样返回 tool_calls，pi-ai 原样映射成 stopReason stop，pi-durable 只在 toolUse 时执行工具——
+ * 这一轮就被当成最终回答结束，工具一次都没跑（回答说「已经开始」，工作卡片挂着「未完成」）。
+ * pi-durable 在 classify 里先跑 afterResponse、再用同一条消息判断 stopReason，所以在这里改写；记下来的这条回答也是 toolUse。
+ * 装在每个会话扩展的最前面（kumi-run.ts sessionExtensions）：所有服务商、顶层与子 Agent 的每次生成都经过它，
+ * 后面的钩子（运行追踪等）看到的已是改好的。只认 stop：length（被截断）的调用参数可能不完整，照旧不执行。
+ */
+export function toolUseStopReason(message: AssistantMessage): void {
+  if (message.stopReason === "stop" && message.content.some((c) => c.type === "toolCall")) message.stopReason = "toolUse";
+}
+
+export function kumiStopReasonExtension(): Extension {
+  return defineExtension({ name: KUMI_STOP_REASON, hooks: [hook(GenerationTask, { afterResponse: (message: AssistantMessage) => toolUseStopReason(message) })] });
+}
 
 // ---------------------------------------------------------------- kumi-tools
 

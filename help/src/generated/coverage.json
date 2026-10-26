@@ -818,7 +818,7 @@
     },
     {
       "id": "R09",
-      "name": "「等你处理」",
+      "name": "「等你处理」：要你拍板的事一页看全（卡着事情 / 有空再看）、推荐与理由、5 秒撤销与恢复原样、首页一行、对话里问一句",
       "audience": "human",
       "concept": [
         "philosophy/you-decide"
@@ -1780,6 +1780,7 @@
       "review": "C17",
       "automations": "R04",
       "automation": "R04",
+      "decisions": "R09",
       "app": "P06",
       "appSettings": "P05",
       "invite": "T14",

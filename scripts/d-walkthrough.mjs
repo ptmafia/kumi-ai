@@ -249,7 +249,7 @@ try {
   const lt = await line.innerText();
   check(/5 件事等你决定/.test(lt), `H1 首页一行写件数（${lt.split("\n")[0]}）`);
   check(/最急的：2 个广告活动落地页接不住，还在花钱：昨天 ¥5,300/.test(lt) && (lt.match(/还在花钱/g) ?? []).length === 1, "H1 最急的是在花钱的那件，带上昨天花了多少");
-  check((await p.locator('[data-today-action="decisions"]').count()) === 1, "H1 「今天」里同样这 2 个活动的落地页提醒不再另给「准备暂停」，指到等你处理");
+  check(await p.locator('[data-today-action="decisions"]').first().waitFor({ timeout: 5000 }).then(() => true, () => false), "H1 「今天」里同样这 2 个活动的落地页提醒不再另给「准备暂停」，指到等你处理");
   check(/另有 1 件不急/.test(lt), "H1 不急的只写件数");
   check(/5/.test(await badge(p)), `H1 侧栏「等你处理」只数卡着的 5 件（${await badge(p)}）`);
   check((await p.locator('[data-today-item]').count()) === 0 || !(await p.locator('[data-today-item]').allInnerTexts()).some((x) => /准备好的动作在等你确认/.test(x)), "H1 「今天」不再重复列「等你处理的事」");

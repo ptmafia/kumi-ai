@@ -28,6 +28,8 @@ export type DecisionSource = {
   list(ctx: Context, now: number): Promise<DecisionItem[]>;
   decide(ctx: Context, req: DecideRequest): Promise<DecisionOutcome>;
   revert?(ctx: Context, req: RevertRequest): Promise<{ done: DecisionText }>;
+  /** 可选：这个人请别人做、还在等的（成员请所有者开通……）——只给进展，不是要他拍板的事；页面上「你在等的」一行 */
+  waiting?(ctx: Context, now: number): Promise<{ text: DecisionText; since: number }[]>;
 };
 
 const sources = new Map<DecisionKind, DecisionSource>();

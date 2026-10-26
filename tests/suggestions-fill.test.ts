@@ -68,8 +68,9 @@ test("连接：补上 → 新会话里先接后答确定地走、停在「去连
   assert.ok(await itemOf(a.id));
   kumiCalls.length = 0;
   const r = await D.decide(owner, `suggestion:${a.id}`, "fill");
-  assert.equal(r.link?.name, "chat");
-  const sid = (r.link as { sessionId: string }).sessionId;
+  // 有内置模板的平台：回执直接指到那个连接（界面当场打开它填凭据，d 流）
+  assert.deepEqual(r.link, { name: "connections", integrationId: dr.body.id });
+  const sid = (await repo(Suggestions).findOneByOrFail({ id: a.id })).fillSessionId!;
   await settle(sid);
   const row = await repo(Suggestions).findOneByOrFail({ id: a.id });
   assert.equal(row.status, "building");

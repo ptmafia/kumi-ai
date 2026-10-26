@@ -273,8 +273,8 @@ const beforeOf = (plan: ActionPlan): Record<string, unknown> | undefined => {
 };
 
 /** 挂起的确认行里存的上下文（还没处理时放在 result 列） */
-type PreparedMeta = { ruleId: string; runId: string; action: string; ids: string[]; title: string; actionTitle: string; undoOf?: string };
-const metaOf = (row: Pick<ActionRow, "result">): PreparedMeta | null => json<{ rule?: PreparedMeta } | null>(row.result, null)?.rule ?? null;
+export type PreparedMeta = { ruleId: string; runId: string; action: string; ids: string[]; title: string; actionTitle: string; undoOf?: string };
+export const metaOf = (row: Pick<ActionRow, "result">): PreparedMeta | null => json<{ rule?: PreparedMeta } | null>(row.result, null)?.rule ?? null;
 
 type State = {
   ctx: Ctx;
@@ -848,6 +848,65 @@ export async function undoRuleAction(ctx: Context, ruleId: string, o: { runId: s
   await appendNote(ctx, st.sessionId, P(NOTE.undo, { item: P(NOTE.item, { action: inv!.title, object: plan.object?.title ?? entry!.title }) }), locale, { ruleId, runId: run!.id });
   await audit(ctx, "ontology.action.undo", ruleId, { runId: run!.id, objectId: o.objectId, action: inv!.name, of: entry!.action, actionId, sessionId: st.sessionId });
   return { sessionId: st.sessionId, actionId: actionId! };
+}
+
+/**
+ * 「等你处理」里点了「恢复原样」（server/decisions/sources/rule-action.ts）：把一条已经在这里允许执行过的准备动作做回去——
+ * 反向动作（inverse）按执行前的值（改回原预算）直接执行一次，点击本身就是确认（界面先等 5 秒能撤销）。只有点「允许」的那个人或本体编辑者能做；
+ * 只认已经执行成功（outcome.status = done）的行。返回反向动作的标题，失败抛 ApiError（文案三语）。审计 ontology.action.undo（via decisions）。
+ */
+/** 一条准备动作的反向动作标题（「恢复广告活动」）；没有反向动作时 null */
+export async function inverseTitleOf(ctx: Context, actionId: string): Promise<string | null> {
+  const row = await repo(Actions).findOneBy({ id: actionId, workspaceId: ctx.workspaceId });
+  const meta = row ? metaOf(row) : null;
+  if (!meta) return null;
+  const rt = await loadRuntime(asUser(ctx), { ids: meta.ids }).catch(() => null);
+  const a = rt ? findAction(rt, meta.action) : undefined;
+  if (!rt || !a?.inverse) return null;
+  const inv = findAction(rt, a.name.includes(".") ? `${a.name.slice(0, a.name.lastIndexOf("."))}.${a.inverse}` : a.inverse) ?? findAction(rt, a.inverse);
+  return inv?.title ?? null;
+}
+
+export async function restorePrepared(ctx: Context, actionId: string): Promise<{ title: string; object: string; status: "done" | "review" | "already" }> {
+  const row = await repo(Actions).findOneBy({ id: actionId, workspaceId: ctx.workspaceId });
+  const meta = row ? metaOf(row) : null;
+  const res = json<{ outcome?: { status?: string }; restored?: { at: number; status: string; title?: string; object?: string } }>(row?.result, {});
+  const outcome = res.outcome;
+  if (!row || !meta || row.status !== "completed" || outcome?.status !== "done") fail(409, "这一步没有执行成功，不用恢复");
+  // 已经恢复过（上次撤回做到一半）：不再做一遍
+  if (res.restored) return { title: res.restored.title ?? "", object: res.restored.object ?? meta!.title, status: "already" };
+  const markRestored = (status: string, title: string, object: string) => repo(Actions).update({ id: actionId }, { result: JSON.stringify({ ...res, restored: { at: Date.now(), status, title, object } }) });
+  const run = await repo(OntoRuleRuns).findOne({ where: { id: meta!.runId, workspaceId: ctx.workspaceId } });
+  const entry = json<RuleRunAction[]>(run?.actions, []).filter(isRuleActionEntry).find((e) => e.actionId === actionId);
+  const user = asUser(ctx);
+  const rt = await loadRuntime(user, { ids: meta!.ids }).catch(() => null);
+  const a = rt ? findAction(rt, meta!.action) : undefined;
+  const inverseName = a?.inverse;
+  const inv = rt && inverseName ? (findAction(rt, a!.name.includes(".") ? `${a!.name.slice(0, a!.name.lastIndexOf("."))}.${inverseName}` : inverseName) ?? findAction(rt, inverseName)) : undefined;
+  if (!rt || !a || !inv) fail(400, "动作「{action}」没有设撤回用的反向动作", { action: meta!.actionTitle });
+  if (!(await canEdit(ctx, rt!, inv!))) fail(403, "你没有编辑本体的权限，不能执行动作「{name}」", { name: inv!.title });
+  const props = Object.keys(((inv!.parameters as { properties?: Record<string, unknown> } | undefined)?.properties ?? {}) as Record<string, unknown>);
+  const params: Record<string, unknown> = {};
+  for (const k of props) {
+    const v = entry?.before?.[k] ?? entry?.params?.[k];
+    if (v !== undefined) params[k] = v;
+  }
+  const object = entry?.oid ?? json<ActionArgs>(row!.args, {} as ActionArgs).object;
+  const args: ActionArgs = { object, ...(Object.keys(params).length ? { params } : {}) } as ActionArgs;
+  const plan = await planAction(user, rt!, inv!, args);
+  if (plan.errors.length) fail(409, "现在不能撤回：{reason}", { reason: issueReason(plan, await userLocale(ctx.userId)) });
+  // 与允许执行同样的规矩：写回广告平台要套餐含集成动作；要评审的提交评审，不直接执行
+  if (inv!.kind === "integration") await requireEntitlement(ctx, "writeActions");
+  const route = await reviewRoute(user, inv!, plan);
+  if (route && "reviewers" in route) {
+    await submitActionReview(user, rt!, inv!, plan, args, { sessionId: run?.sessionId ?? "", via: `decisions:restore:${meta!.ruleId}`, reviewers: route.reviewers, locale: await userLocale(ctx.userId) });
+    await markRestored("review", inv!.title, plan.object?.title ?? meta!.title);
+    return { title: inv!.title, object: plan.object?.title ?? meta!.title, status: "review" };
+  }
+  await executeAction(user, rt!, inv!, plan, args, { actionId: newId("act"), via: "decisions:restore", audit: { ruleId: meta!.ruleId, ruleRunId: meta!.runId, undoOf: actionId } });
+  await markRestored("done", inv!.title, plan.object?.title ?? meta!.title);
+  await audit(ctx, "ontology.action.undo", meta!.ruleId, { runId: meta!.runId, objectId: object, action: inv!.name, of: meta!.action, via: "decisions" });
+  return { title: inv!.title, object: plan.object?.title ?? meta!.title, status: "done" };
 }
 
 // ---------------------------------------------------------------- 到期提醒、费用

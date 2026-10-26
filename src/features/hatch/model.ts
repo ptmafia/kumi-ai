@@ -110,7 +110,8 @@ export function sectionLine(kind: TodayKind, v: Pick<HatchView, "cells" | "platf
 function sectionLineRaw(kind: TodayKind, v: Pick<HatchView, "cells" | "platform" | "source" | "platforms" | "sessionId" | "current">, pending: number): { state: HatchCellState; text: string; action?: { label: string; route: Route } } | null {
   const platform = sourceText(v);
   const sampleText = () => (platform ? t("hatch::示例数据 · 接上 {platform} 后换成真的", { platform }) : t("hatch::示例数据 · 接上真实数据后换成真的"));
-  if (kind === "pending") return { state: "lit", text: pending ? t("hatch::{n} 项等你拍板", { n: pending }) : t("hatch::现在没有要你拍板的事") };
+  // 点了进「等你处理」（与侧栏同一页、同一个数）
+  if (kind === "pending") return { state: "lit", text: pending ? t("hatch::{n} 项等你拍板", { n: pending }) : t("hatch::现在没有要你拍板的事"), ...(pending ? { action: { label: t("decisions::去处理"), route: { name: "decisions" } } } : {}) };
   const cell = SECTION_CELL[kind];
   if (!cell) return null;
   const state = v.cells[cell];

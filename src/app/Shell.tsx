@@ -15,7 +15,8 @@ import { HiddenAgentsProvider, hiddenAgentIds } from "./hiddenAgents";
 import { NewConversationButton } from "./NewConversationButton";
 import { SearchDialog } from "./SearchDialog";
 import { isSearchShortcut } from "./search";
-import { pendingApprovalCount, titleWithPending } from "./sessions";
+import { titleWithPending } from "./sessions";
+import { useDecisionBadge } from "@/features/decisions/badge";
 import { titleWith, unreadForTitle } from "./unread";
 import { documentTitle, routeTitleName, tagline, usePublishedTitle } from "./pageTitle";
 import { NotificationBell } from "./NotificationsPopover";
@@ -95,7 +96,8 @@ function ShellLayout({
   };
   const unread = data.unreadNotifications ?? 0;
   // K-31：有会话在等人确认时，浏览器标签标题前面提醒（切到别的标签页也看得到）
-  const pendingApprovals = pendingApprovalCount(data.activeSessions);
+  // 与侧栏「等你处理 N」同一个数（只数卡着的事，src/features/decisions/badge.ts）
+  const pendingApprovals = useDecisionBadge(data).count;
   // 有新结果的会话（运行在你离开时结束了）也算进去：「（N 项等你处理 · M 个新结果）」，规则见 docs/ui-patterns.md「运行中与等待」
   const unreadResults = unreadForTitle(data, route.name === "chat" ? route.sessionId : null);
   // 标签页标题「<页面或对象名> · Kumi」，首页是标语（src/app/pageTitle.ts）；对象名由详情页加载后报上来，之前用导航名

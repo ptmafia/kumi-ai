@@ -102,7 +102,7 @@ OAuth（`server/oauth.ts`）：`KumiOAuthProvider` 实现 pi-mcp 的 `OAuthClien
 - **一次运行给模型的工具安全上限 100 个**（`TOOL_SAFE_LIMIT`）：OpenAI 兼容协议单次请求最多 128 个工具，留 28 个给运行中再激活的工具；工具定义也占上下文，再多模型更容易选错、更慢更贵。激活总数硬上限 128（`TOOL_HARD_LIMIT`）。
 - **超过时 MCP 工具按需加载**（`server/engine/deferred-tools.ts`）：MCP 工具照常编译、装进 kumi-tools，但按服务分组记在 `ToolContext.deferred`、首轮不激活；另加只读元工具 `load_mcp_tools(server, tools?)`，描述里列出每个服务的名称、工具数和说明。模型调用后用 `configure({ tools })` 把这组工具加进可用工具，下一次请求就带上（工具变化以位置条目写进记录，Anthropic 协议走 inline 工具，提示缓存不断）。会超过 128 个时不加载，结果列出这组的全部工具，模型用 `tools` 只挑要用的再调一次。已加载的工具在运行之间保留：下一次运行开始时宿主把可用工具复位成 `initialActiveTools` 加上「之前加载过、这次发起人仍可用」的按需工具（`host.ts` 的 `resetTools` / `kumi-run.ts` 的 `keepLoadedTools`），这次编译里没有的一律撤掉；留下的与首轮工具合计要给最大的一组留出空间，否则全部复位。没超上限时不加元工具。子 Agent 的工具集各自判断。
 - 分组（`DeferredGroup`，family `mcp` / `integration` / `ontology`）、`initialActiveTools`、`activateDeferred` 不绑定 MCP；`deferMcpTools(…, { force: true })` 让某个 Agent 一律按需加载。编辑页「能力」页签按绑定估算工具数（`estimateAgentToolCount`），超过 100 时提示「工具较多，Kumi 会在需要时再加载 MCP 工具」。
-- **Kumi 一律按需加载**：MCP 走 `deferMcpTools(…, { force: true })`；系统集成的动作按集成分组（family `integration`）首轮不激活，另加只读元工具 `load_integration(name, actions?)`（`deferIntegrationTools`，在 `compileTools` 末尾做，搭建模式切换重编译时一并更新）；本体动作按本体分组（见「Kumi 主助手 → 本体：目录 + 按需描述」）。Kumi 首轮工具不超过 `KUMI_FIRST_ROUND_TOOLS`（40）：满了时 `today_brief` 先撤出首轮（`TODAY_OPTIONAL`，留在 `tc.todayDeferred`），意图判断判出「问今天」时在第一次请求前装上。撤了它仍超上限时 `run_subtasks` 也撤出首轮（只是并行提速；这句话按固定说法就是几件独立的事时不撤，`SUBTASK_PINNED`），留在 `tc.subtaskDeferred`，意图判断判出几件相互独立的事（`parallel`）时同一步装上。
+- **Kumi 一律按需加载**：MCP 走 `deferMcpTools(…, { force: true })`；系统集成的动作按集成分组（family `integration`）首轮不激活，另加只读元工具 `load_integration(name, actions?)`（`deferIntegrationTools`，在 `compileTools` 末尾做，搭建模式切换重编译时一并更新）；本体动作按本体分组（见「Kumi 主助手 → 本体：目录 + 按需描述」）。Kumi 首轮工具不超过 `KUMI_FIRST_ROUND_TOOLS`（40）：满了时 `today_brief` 先撤出首轮（`TODAY_OPTIONAL`，留在 `tc.todayDeferred`），意图判断判出「问今天」时在第一次请求前装上；发起人有卡着的事（「等你处理」，`hasBlockingDecisions` 只读库）时它不撤（`TODAY_OPTIONAL = "late"`）——问「现在有什么要我决定」要用它，按数据判断、不按问法猜。撤了它仍超上限时 `run_subtasks` 也撤出首轮（只是并行提速；这句话按固定说法就是几件独立的事时不撤，`SUBTASK_PINNED`），留在 `tc.subtaskDeferred`，意图判断判出几件相互独立的事（`parallel`）时同一步装上。
 
 ### 运行保护
 
@@ -398,7 +398,7 @@ OAuth（`server/oauth.ts`）：`KumiOAuthProvider` 实现 pi-mcp 的 `OAuthClien
 
 ## 侧栏与首页
 
-侧栏（方案 D，`src/app/Sidebar.tsx`、`sidebarNav.ts`、`WorkspaceMenu.tsx`、`SidebarRail.tsx`）只放每天要用的：「新会话」与搜索（⌘K）、「等你处理 N」（确认与提问合起来的待办，有事时才出现）、界面配置里提上来的入口（见下节）、会话列表（`RECENT_PATH`：普通会话与自动化会话）、底部一行「工作空间」——点开是菜单：本体、资产库、自动化（后面是数量）、连接与能力（`teamNav()`），固定的应用（前 `WORKSPACE_PINNED_VISIBLE` = 3 个，正在看的应用不在里面时接在后面），「全部应用」（应用目录与商店，`#/apps`）；再下面是账号行（账号菜单里有工作空间设置、个性化、语言等）。展开的侧栏、窄屏抽屉、收起后的图标栏共用同一张表与判断。应用另有两条直达路：⌘K 按名字打开、在会话里让 Kumi 打开。
+侧栏（方案 D，`src/app/Sidebar.tsx`、`sidebarNav.ts`、`WorkspaceMenu.tsx`、`SidebarRail.tsx`）只放每天要用的：「新会话」与搜索（⌘K）、「等你处理 N」（打开「等你处理」页；数字只数卡着的事，只剩不急的出项不出数，什么都没有不出，见「等你处理（决策台）」）、界面配置里提上来的入口（见下节）、会话列表（`RECENT_PATH`：普通会话与自动化会话）、底部一行「工作空间」——点开是菜单：本体、资产库、自动化（后面是数量）、连接与能力（`teamNav()`），固定的应用（前 `WORKSPACE_PINNED_VISIBLE` = 3 个，正在看的应用不在里面时接在后面），「全部应用」（应用目录与商店，`#/apps`）；再下面是账号行（账号菜单里有工作空间设置、个性化、语言等）。展开的侧栏、窄屏抽屉、收起后的图标栏共用同一张表与判断。应用另有两条直达路：⌘K 按名字打开、在会话里让 Kumi 打开。
 
 首页（`src/features/home/HomePage.tsx`）：问候语与同一句话（`shared/narrative.ts` 的 `NARRATIVE`：问数、每天主动发现、确认后执行——首页、上手第一句、空白画布、帮助站首页、README 用同一句）、模型提示条（`NoModelBanner`）、先答后建的接上就答（`AnswerFirst.tsx`，见「默认本体」）、输入框、首页「今天」（`Today.tsx`，见「首页「今天」」）、孵化格子（所有者、7 天内，`HatchBoard`）、放到首页的看板（`HomePins.tsx`，见「界面配置资产」）与「试试」（`Suggestions.tsx`；还没接数据时「接入数据」排第一、「新建本体」这类概念词放最后，「今天」起步卡在时不重复接入数据、上传文件）。新人的上手在「开始使用 Kumi」会话里，不在首页（见「对话式上手」）。
 
@@ -714,7 +714,7 @@ Kumi 的本体搭建模式（见「搭建模式」），内置技能 `ontology-b
 
 - **只来自确定的检测**（不让模型找话题，也不让模型写句子），每个检测都以**这个人自己的身份**读数据，只存给他自己：
   - `rule`：最近 24 小时给他的 `ontology_rule` 通知（每条规则取最新一条）；广告活动类给「准备暂停」，带了准备好的动作给「去确认」；
-  - `pending`：等他评审的、他最近 7 天会话里等他确认的操作（挂起确认与停在确认卡上的运行）、他建的最近 14 天里停了的自动化 / 自动规则；
+  - `pending`：等他评审的、他最近 7 天会话里等他确认的操作（挂起确认与停在确认卡上的运行）、他建的最近 14 天里停了的自动化 / 自动规则；界面上不再单独出条目（`Today.tsx` 取到后去掉 `pending`），由「今天」顶部「等你处理」的一行汇总代替（见「等你处理（决策台）」），同一件事不出现两次；`today_brief` 照旧带它；
   - `connection`：他看得到的系统集成授权被平台拒绝（全空间凭据只给所有者），所有者另看 OAuth MCP 连接出错；
   - `anomaly`：Kumi 用的本体里的关键指标（「目标与 KPI」里的优先，再按固定顺序取 `platform_roas`、`roas`、`spend`、`order_total`、`net_sales`、`orders`，最多 3 个）按天取昨天与前 7 天：前 7 天至少 5 天有值、|变化| ≥ 15% 且 |z| ≥ 2（`anomalyOf`）；「看原因」发给 Kumi 的那句话带上提醒自己的昨天值、前 7 天均值、对比期间（日期）与变化幅度，追问和提醒用同一份数、同一段期间；取得不全、有来源出错、多币种不下结论；
   - **昨天的数**（`pulse`，不是一类提醒）：异常检测看的那几个指标，不论有没有异常都留下来（`pulseStat`：昨天的值；前 7 天至少 5 天有值时再给均值与变化），最多 3 个，存在 `home_today.pulse`（迁移 1758000078300），整点增量照留上一次；读的时候本体看不到了的不给。界面 `PulseRow`：「昨天 10/24 · 为什么是这几个」+ 每格一个按钮（名字按界面语言 `displayName`、值、「比平时 +3% / 和平时差不多」、好坏按指标方向着色），点了在对话里追问（带上昨天的值、前 7 天的期间与均值）。
@@ -832,6 +832,25 @@ P1 设计 §12.1。代码：`shared/ontology/gaps.ts`（类型、门槛常量、
 - **问到没接的平台：两个按钮**（`connect-first.ts` 的 `offerMissing`、`shared/platform-names.ts` 的 `namedPlatforms`、`server/engine/platform-status.ts`、`src/features/conversation/ConnectOfferBar.tsx`）：这句话按专名点名了的平台（有数据包的五个，加 TikTok、抖音、小红书、LINE 広告、Amazon Ads、LinkedIn 等；同时是普通词的 meta / x / line 只认专名写法）在空间里没有可用的集成——隐藏提示那一步（`intent-hints.ts`）发运行事件 `connect_offer`（会话详情 `runs[].connectOffer`），回答下面固定一行「X 的数据还没接入」+「连接 X」（成员 / 查看者不给）+「上传表格」。意图判断判成问定义、闲聊、写文案、搭建、愿望时不给（`notAskingData`），拿不准时照给。Kumi 自己的对话里隐藏提示另带一行「已接 / 未接平台」（`platformLineWanted` 决定带不带）。
 - **「连接 X」不发消息**：按钮调 `POST /sessions/:id/connect { platform }`（`connectFromOffer`）。只认这个会话最近一轮 `connect_offer` 里发起人能接入的平台（否则 409 / 403）。有内置只读模板的平台（Meta、Google Ads、GA4、Shopify）：复用或按 `standardIntegration` 原样建草稿、进入接入模式，返回 `{ integration, connectUrl }`，界面直接打开填凭据的抽屉（带「回到对话」），填好、试调用通过自动发布，卡片先给刚接平台的第一个数（`POST /ontology/answer-first { integrationId }` → `firstAnswer(ctx, locale, platform)`：广告平台按平台筛的花费、Shopify 订单金额、GA4 访问次数，昨天对前一天；本体里还没有这个平台的来源时不给），再替用户说「接好了，接着答」把原问题答完。回答下面那行只写还没点过「连接」的平台（点过的换成集成卡片）。没有内置模板的平台返回 `{ fallback: "ask", prompt }`，界面替用户说那句话、走先接后答 / 接入技能。
 - **接入的工作卡片照实写**（`src/features/conversation/WorkCard.tsx` 的 `notDoneOf`）：接入类任务的标题除了「正在接入 / 接入了」，还有「先不接「X」」（有被拒绝的步骤）、「没接上「X」」、「还差一步：连接「X」」，图标是「—」。人在确认卡上拒绝的步骤不算失败（`workLayout.isDeclinedStep`），收起时写「你拒绝了 N 步」；确认过期同样中性，回答下面给「重新提交」。模型自己走的接入还什么都没建、人拒绝了，运行结束时退出接入模式。
+
+## 等你处理（决策台）
+
+[设计](superpowers/specs/2026-10-26-d-design.md)；共用契约（「学一下」「缺什么自己提」按它接入）：[decision-contract](superpowers/specs/2026-10-26-decision-contract.md)。要人拍板的事只有一份清单：侧栏「等你处理」打开的页（`#/decisions`）、首页「今天」顶部一行、对话里 `today_brief` 的结果读的是同一个 `listDecisions`。代码：`shared/decisions.ts`（事项结构、文案 `DecisionText`、校验与排序、侧栏数字、首页一行，纯函数）、`server/decisions/registry.ts`（来源注册）、`server/decisions/service.ts`（汇总、拍板、撤回、先不、回执）、`server/decisions/sources/*.ts`（每类一个来源）、`src/features/decisions/`（页面、行、对话卡、首页一行、前端仓与侧栏数字）。
+
+- **一件事**（`DecisionItem`）：`id = <kind>:<编号>`（稳定）、`urgency`（`blocking` 卡着事情 / `later` 有空再看）、要定什么、卡在哪、从什么时候等、几点过期、`hot`（还在花钱）、推荐 `{ text, reason, source?, actionId }`、按钮、去处、`score`。文案一律 `{ m: msg("…"), p, names? }`，用户内容只在参数里，`decisionText(locale, x)` 按语言写（名字清单按语言加引号）；服务端、界面、对话同一个写法。`normalizeDecisionItem` 丢掉不合格的：有空再看说不出理由的不进清单；推荐指向的按钮是唯一主按钮。排序 `rankDecisions`：卡着在前，同组 `hot` 在前，再按 `score`、等得久。
+- **来源**（`registerDecisionSource({ kind, list, decide, revert? })`，`sources/index.ts` 一行 import）：`list(ctx, now)` 以这个人自己的身份只读库、不调模型、不调平台（超过 8 秒算这类取不到，记 `gaps`，界面写「这部分暂时取不到」、侧栏 `N+`）；`decide` 之前服务端重新 `list` 一次确认这件事还在、按钮存在、要写的话写了（不信前端）；同一件同时只处理一次（进程内锁），已经不在了 409。本流的八类：
+  - `approval` 会话里停在确认卡上的运行（只给运行发起人，`runInitiator`）：推荐「按卡上准备好的执行」，理由 = 会话最后一条提问（打码后，截 60 字）+ 预览第一行「前 → 后」；`decideApproval`（允许 / 不，改成… / 拒绝）。
+  - `question` 等回答的提问卡（同上只给发起人）：推荐只在 Kumi 发问时标了 `x-kumi-recommended` 时写，理由 = 题上的 `x-kumi-reason`（`ask_user` 工具说明里一句，模型声明），没写用推荐项的说明；一题单选、其余题有默认值或不必填、选项 ≤ 4 时选项直接是按钮（`answerQuestion`），否则「在会话里回答」。
+  - `rule_action` 自动规则准备好的挂起确认（detached，只给会话主人，未过期）：同一次检查的同一种动作合成一件；`hot` 取首页「今天」落地页检测（`site`）里这些活动昨天的花费；套餐不含写回时主按钮换成「看套餐」。允许逐个走 `decideApproval`（套餐检查、以点的人身份重新计划、要评审的提交评审），部分没成写清；**恢复原样**：`rule-respond.ts` 的 `restorePrepared` 用动作的反向动作（`inverse`）按执行前的值（运行记录里的 `before`）直接执行，点击本身就是确认，审计 `ontology.action.undo`（`via: decisions`）。
+  - `review` 我是评审人、还开着、没过截止：不写推荐；通过 / 退回并写意见走 `submitReviewResponses`；评审还开着时撤回 = `withdrawReviewResponses`（删掉我的意见、回到没提交）。
+  - `setup_request` 成员请所有者开通（未读 `setup_request` 通知，只给所有者）：「去开通」导航（`open`），「不开」标为已读、撤回 = 标回未读。
+  - `paused` 我建的、14 天内停了的自动化 / 规则：推荐恢复，理由 = 停的原因（手动停的写明）；撤回 = 再停；「不要了」= 长期「先不」。
+  - `uncertified_metric` 公共口径还在默认口径、我能发布：理由 = 最近 7 天按这些口径回答过的问题数（本体用量 `asked`）+ 用通行算法的指标数；`confirmDefaultBasis` / `unconfirmDefaultBasis`。
+  - `ontology_change` 我能决定变更、本体「待处理」有东西、没有进行中的评审：去本体页「待处理」交给 Kumi 整理。
+- **撤回方式**（按钮的 `undo`）：`delay` 平台操作——界面先等 `DECISION_DELAY_MS`（5 秒）再调用 `decide`，行内与底部提示条能撤销（⌘Z），关掉页面 = 没执行；执行后回执带「恢复原样」，同样先等 5 秒；`revert` 写进资产的——立即生效，随时撤回；`none` 本身就是不做（拒绝、不用）。`defer` 是决策台保留的「先不」：记回执的 `until`（工作空间时区 `deferDays` 天后 0 点），到点前列表里不出现，撤回马上回来。
+- **回执**（表 `decision_receipts`，迁移 `1758000079000-DecisionReceipts`）：一次拍板一行——哪件、哪个按钮、写成什么、撤回数据（来源自己的 `data`）、撤回了没有、来源补写的结果（`noteDecisionResult`：例如「补上」之后后台建好了 / 没建成）。撤回先用条件更新占住 `revertedAt`，来源出错再放回。「今天处理过」= 今天（工作空间时区）的回执，「先不」不算。
+- **三个入口**：页面（`DecisionsPage.tsx`：卡着在上、有空再看在下（窄屏默认收起）、拍板后焦点到下一件的主按钮、`aria-live` 播报、加载超过 0.3 秒才出骨架、整页出错时给「去最近一个在等的会话」）；首页「今天」顶部一行（`Lists.tsx` 的 `DecisionsHomeLine`）；对话里 `today_brief` 结果多带 `decisions`（卡着的逐条写好、不急的件数）与 `details.kind = decisions`，回答下面画同一份清单卡（`DecisionsInline`，按步骤的工具名认），工具结果提示模型只用一两句说最急的一件、不逐条重列。侧栏、窄栏、标签页标题、孵化格子「等你拍板」都用 `useDecisionBadge`：还没取到时先用会话里在等的数，运行状态变化、窗口聚焦、拍板后再取，不闪成 0。
+- **不推送**：不新增通知类型、邮件、弹窗；铃铛规则不动。
 
 ## 计费
 

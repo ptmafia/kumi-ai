@@ -163,6 +163,18 @@ export async function startFill(ctx: Context, s: SuggestionRow, mode: "fill" | "
       const f = await fillSession(ctx, name, text, locale);
       await set({ fillSessionId: f.sid, result: JSON.stringify({ prevStatus } satisfies FillResult) });
       await f.run();
+      // 有内置模板的平台（Meta、Google Ads、GA4、Shopify）：会话里先接后答确定地建好集成、停在「去连接」——等它定下目标（最多几秒），
+      // 回执直接指到那个连接，界面当场打开它填凭据 / 授权（d 流）；定不下来照旧指到会话
+      const { standardIntegration } = await import("../../shared/connect-first.ts");
+      if (standardIntegration(platform as StandardPlatform)) {
+        const { parseSessionBuild } = await import("../../shared/assistant.ts");
+        for (let i = 0; i < 25; i++) {
+          const row = await repo(Sessions).findOne({ where: { id: f.sid, workspaceId: ctx.workspaceId }, select: { id: true, build: true } });
+          const target = row?.build ? parseSessionBuild(row.build)?.target?.id : undefined;
+          if (target) return { done: dt(msg("已开始补上：在打开的连接里完成 {platform} 的授权，剩下的 Kumi 来"), { platform: label }), revert, link: { name: "connections", integrationId: target } };
+          await new Promise((r) => setTimeout(r, 200));
+        }
+      }
       return { done: dt(msg("已开始补上：在会话里完成 {platform} 的授权，剩下的 Kumi 来"), { platform: label }), revert, link: { name: "chat", sessionId: f.sid } };
     }
 

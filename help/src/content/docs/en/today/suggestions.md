@@ -25,7 +25,7 @@ Only things Kumi can build itself:
 
 | What's missing | Example | What Kumi does after you click Set it up | What you do |
 | --- | --- | --- | --- |
-| Platform data | Questions about Meta, Google Ads, GA4, Shopify, or Ptengine before they're connected | Opens a build conversation, connects it with the built-in template (read-only), and stops at authorization | Authorize the platform once (Ptengine about 1 minute; Meta system user token about 5 minutes; GA4 and Shopify about 10 minutes; Google Ads also needs a developer token, about 15–30 minutes) |
+| Platform data | Questions about Meta, Google Ads, GA4, Shopify, or Ptengine before they're connected | Opens a build conversation, connects it with the built-in template (read-only), and stops at authorization; for Meta, Google Ads, GA4, and Shopify the connection opens right away so you can enter credentials and authorize | Authorize the platform once (Ptengine about 1 minute; Meta system user token about 5 minutes; GA4 and Shopify about 10 minutes; Google Ads also needs a developer token, about 15–30 minutes) |
 | A platform action | Kumi can read Meta but can't change budgets | Adds the standard write action to the existing connection and does a dry run, with no real changes | Re-authorize if the platform needs more permission |
 | A dashboard | You want a "Weekly channel comparison" you can open any day | Builds the dashboard and checks every number on the page against Q&A before publishing | Nothing |
 | A scheduled report | "It would be great to get this every Monday" | Creates an automation for Mondays at 9:00 and runs it once right away | Nothing |

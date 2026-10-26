@@ -65,6 +65,7 @@ const dict: Record<string, string> = {
   "补上：接入 {platform}": "Set up: connect {platform}",
   "（来自「等你处理」的建议补上）帮我接入 {platform} 的数据，接好后大家问到 {platform} 就能直接答": "(From a suggestion in Waiting for you) Connect our {platform} data so questions about {platform} get answered directly",
   "已开始补上：在会话里完成 {platform} 的授权，剩下的 Kumi 来": "Started: finish authorizing {platform} in the conversation, and Kumi does the rest",
+  "已开始补上：在打开的连接里完成 {platform} 的授权，剩下的 Kumi 来": "Started: finish authorizing {platform} in the connection that just opened, and Kumi does the rest",
   "这条建议缺少要补的集成，没法开工": "This suggestion is missing the integration to add to, so it can't start",
   "补上：{title}": "Set up: {title}",
   "给「{name}」补上能{action}的写动作：按内置的标准写动作原样补（动作名、路径、参数照抄），保存后预演一次、确认参数对得上，不要真的改平台上的任何东西；授权范围不够时告诉我在平台上要重新授权哪一步。": "Add the write action to \"{name}\" so Kumi can {action}: add the built-in standard write action exactly as defined (same action name, path, and parameters), then do a dry run after saving to confirm the parameters match. Don't change anything on the platform. If the authorization scope isn't enough, tell me which step to re-authorize on the platform.",

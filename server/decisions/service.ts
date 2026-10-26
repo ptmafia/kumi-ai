@@ -12,6 +12,7 @@ import { addDays } from "../../shared/ontology/time.ts";
 import { ymdInZone, zonedTime } from "../../shared/automations.ts";
 import { msg } from "../../shared/i18n/index.ts";
 import {
+  DECISION_DEFAULT_URGENCY,
   DECISION_KINDS,
   dt,
   isDecisionKind,
@@ -112,7 +113,13 @@ export async function listDecisions(ctx: Context, o: { now?: number } = {}): Pro
   await loadSources();
   const now = o.now ?? Date.now();
   const kinds = decisionSources().map((s) => s.kind);
-  const [lists, deferred, handled] = await Promise.all([Promise.all(kinds.map((k) => listKind(ctx, k, now))), deferredIds(ctx, now), handledToday(ctx, now)]);
+  const [lists, deferred, handled, watching, waiting] = await Promise.all([
+    Promise.all(kinds.map((k) => listKind(ctx, k, now))),
+    deferredIds(ctx, now),
+    handledToday(ctx, now),
+    watchingFor(ctx).catch(() => undefined),
+    Promise.all(decisionSources().map((s) => (s.waiting ? s.waiting(ctx, now).catch(() => []) : Promise.resolve([])))).then((x) => x.flat()),
+  ]);
   const seen = new Set<string>();
   const items: DecisionItem[] = [];
   for (const l of lists)
@@ -122,7 +129,33 @@ export async function listDecisions(ctx: Context, o: { now?: number } = {}): Pro
       items.push(x);
     }
   const gaps = lists.flatMap((l) => (l.gap ? [l.gap] : [])).sort((a, b) => DECISION_KINDS.indexOf(a.kind) - DECISION_KINDS.indexOf(b.kind));
-  return { items: rankDecisions(items), gaps, handled, at: now };
+  return { items: rankDecisions(items), gaps, handled, ...(watching ? { watching } : {}), ...(waiting.length ? { waiting } : {}), at: now };
+}
+
+/** Kumi 在替你盯什么（空着也让人放心）：我建的、在跑的自动规则与自动化，我看得到的连接；都没有不给 */
+async function watchingFor(ctx: Context): Promise<DecisionDesk["watching"]> {
+  if (ctx.role === "viewer") return undefined;
+  const { OntoRules, Automations } = await import("../db/entities.ts");
+  const { listAssets } = await import("../assets/repo.ts");
+  const [rules, automations, conns] = await Promise.all([
+    repo(OntoRules).count({ where: { workspaceId: ctx.workspaceId, createdBy: ctx.userId, status: "active" } }),
+    repo(Automations).count({ where: { workspaceId: ctx.workspaceId, createdBy: ctx.userId, status: "active" } }),
+    listAssets({ ...ctx, trusted: false, system: false }, { kinds: ["integration", "mcp"], withData: false }).then((l) => l.length),
+  ]);
+  return rules || automations || conns ? { rules, automations, connections: conns } : undefined;
+}
+
+/**
+ * 有没有卡着的事（只问卡着那几类来源，都只读库）：today_brief 在首轮工具满了时会让位，有卡着的事时不让——
+ * 用户问「现在有什么要我决定」时它得在（按数据判断，不按问法猜）。出错当没有。
+ */
+export async function hasBlockingDecisions(ctx: Context, now = Date.now()): Promise<boolean> {
+  if (ctx.apiKeyId || !ctx.userId) return false;
+  await loadSources();
+  const kinds = decisionSources().map((x) => x.kind).filter((k) => DECISION_DEFAULT_URGENCY[k] === "blocking");
+  const deferred = await deferredIds(ctx, now).catch(() => new Set<string>());
+  const lists = await Promise.all(kinds.map((k) => listKind(ctx, k, now)));
+  return lists.some((l) => l.items.some((x) => !deferred.has(x.id) && x.urgency === "blocking"));
 }
 
 /** 今天（工作空间时区）处理过的，最新的在前；「先不」不算处理 */

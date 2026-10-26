@@ -284,6 +284,23 @@ export async function submitReviewResponses(ctx: Context, id: string, responses:
   return getReview(ctx, id);
 }
 
+/**
+ * 撤回我的意见（「等你处理」里拍板后的撤回，server/decisions/sources/review.ts）：评审还开着时删掉我的意见、回到没提交的状态；结束了 409。
+ */
+export async function withdrawReviewResponses(ctx: Context, id: string): Promise<void> {
+  if (ctx.apiKeyId) fail(403, "评审单需要登录 Kumi");
+  const r = await rowOf(ctx, id);
+  const me = await repo(ReviewReviewers).findOneBy({ reviewId: id, userId: ctx.userId });
+  if (!me) fail(403, "你不是这张评审单的评审人");
+  if (r.status !== "open") fail(409, "评审已经结束，不能撤回");
+  await transaction(async () => {
+    await repo(ReviewResponses).delete({ reviewId: id, userId: ctx.userId });
+    await repo(ReviewReviewers).update({ reviewId: id, userId: ctx.userId }, { respondedAt: null });
+    await repo(AssetReviews).update({ id }, { updatedAt: now() });
+  });
+  await emitUpdate(ctx.workspaceId, id);
+}
+
 /** review_responded：通知发起人，同一评审单 10 分钟内（还没读）合并成一条 */
 async function notifyResponded(ctx: Context, r: ReviewDetailRow): Promise<void> {
   if (r.createdBy === ctx.userId) return;

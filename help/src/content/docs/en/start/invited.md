@@ -66,7 +66,7 @@ Every number card shows its source at the bottom: which metric and definition wa
 | Joining | Checks the link, email and role, and takes you straight into the workspace after joining | Set a password or sign in |
 | Getting started | Explains the platforms and definitions the team has already set up, and picks three common questions for your role | Click a role, click a question |
 | Asking for numbers | Pulls data and calculates according to the team's ontology, and states the source | Ask in your own words |
-| When you're needed | Puts confirmation cards and question cards in "Waiting for you," and sends notifications for review requests | Click once: allow, answer or review |
+| When you're needed | Puts confirmation cards, question cards and reviews you're asked to give in "Waiting for you," with a recommendation and the reason | Click once: allow, answer or review |
 
 ## Options at each step
 
@@ -90,8 +90,8 @@ If you need more permissions, ask the workspace Owner to change your role under 
 
 ## Where to look from now on
 
-- **"Waiting for you" in the sidebar**: appears when a confirmation card in your own conversations is waiting for your confirmation or a question card is waiting for your answer, with a count next to it. Click it to open the most recent conversation waiting for you. It isn't shown when there's nothing.
-- **Review requests from others**: there's a notification in the bell, and Editors' and Members' Home "Today" also shows ""…" is waiting for your review" with "Review."
+- **"Waiting for you" in the sidebar**: confirmations and questions waiting for you in your own conversations, and reviews others ask you to give, are all on this page; the number next to it is how many are blocking. Each item has Kumi's recommendation and the reason, and a click decides. It isn't shown when there's nothing. Viewers only have this entry when they're asked to review.
+- **Review requests from others**: there's a notification in the bell, and the item is also in "Waiting for you," where you can **Approve** or **Send back with a note** directly; for Editors and Members, the top line of Home "Today" counts it too.
 - **Home "Today"** (under the input box): Kumi takes a look in the background every morning and on every hour, and picks at most 3 things worth your attention. Viewers' Home doesn't have this block; they see "Shared with me" instead.
 - **The bell** (top of the sidebar): notifications when someone shares an asset with you, when an automated rule alerts you, and when an automation finishes.
 - **⌘K search**: find conversations, apps, ontologies, assets and settings by name; see [Getting around Kumi](/en/start/interface/).

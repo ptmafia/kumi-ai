@@ -1,0 +1,103 @@
+/**
+ * 「等你处理」前端的纯函数（docs/superpowers/specs/2026-10-26-d-design.md）：文案按界面语言写、等了多久、几点过期、分组、侧栏数字、首页一行、
+ * DecisionRoute → 页面路由。页面、侧栏、首页、对话卡片都用这里的写法，三处一致。
+ */
+import { keepNumberWithUnit } from "../../../shared/i18n/index.ts";
+import { DECISION_DEFAULT_URGENCY, decisionText, rankDecisions, type DecisionDesk, type DecisionGap, type DecisionItem, type DecisionKind, type DecisionRoute, type DecisionText } from "../../../shared/decisions.ts";
+import type { Route } from "@/app/routes";
+import { locale, localeTag, t } from "@/lib/i18n";
+
+/** DecisionText → 界面语言的一句话（日文数字与单位不断开） */
+export const tx = (x: DecisionText | undefined): string => {
+  const s = decisionText(locale(), x);
+  return locale() === "ja" ? keepNumberWithUnit(s) : s;
+};
+
+const MIN = 60_000;
+const HOUR = 60 * MIN;
+const DAY = 24 * HOUR;
+
+/** 等了多久：不到 1 分钟「刚刚」；分钟 / 小时 / 天 */
+export function waitedText(since: number, now: number): string {
+  const d = Math.max(0, now - since);
+  if (d < MIN) return t("decisions::刚刚");
+  if (d < HOUR) return t("decisions::等了 {n} 分钟", { n: Math.floor(d / MIN) });
+  if (d < DAY) return t("decisions::等了 {n} 小时", { n: Math.floor(d / HOUR) });
+  return t("decisions::等了 {n} 天", { n: Math.floor(d / DAY) });
+}
+
+/** 时刻：今天写「今天 23:00」、明天「明天 12:00」，再远写日期 */
+export function whenText(at: number, now: number): string {
+  const d = new Date(at);
+  const n = new Date(now);
+  const time = d.toLocaleTimeString(localeTag(), { hour: "2-digit", minute: "2-digit", hour12: false });
+  const sameDay = (a: Date, b: Date) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+  if (sameDay(d, n)) return t("decisions::今天 {time}", { time });
+  if (sameDay(d, new Date(now + DAY))) return t("decisions::明天 {time}", { time });
+  return d.toLocaleString(localeTag(), { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
+}
+
+/** 过期 / 截止：评审写「截止」，其余写「没处理就作废」 */
+export function expiresText(item: Pick<DecisionItem, "kind" | "expiresAt">, now: number): string | null {
+  if (!item.expiresAt) return null;
+  const when = whenText(item.expiresAt, now);
+  return item.kind === "review" ? t("decisions::{when} 截止", { when }) : t("decisions::{when} 前没处理就作废", { when });
+}
+
+/** 第二行：卡在哪 · 等了多久 · 过期（暖色的「还在花钱」单独画） */
+export function blockerLine(item: DecisionItem, now: number): string {
+  return [tx(item.blocker), waitedText(item.since, now), expiresText(item, now)].filter(Boolean).join(" · ");
+}
+
+/** hidden：本地已经拍板 / 正在等 5 秒的（不等重新取就从清单与数字里拿掉） */
+export type DeskView = { blocking: DecisionItem[]; later: DecisionItem[]; blockingGaps: DecisionKind[]; laterGaps: DecisionKind[] };
+export function deskView(desk: Pick<DecisionDesk, "items" | "gaps">, hidden: ReadonlySet<string> = new Set()): DeskView {
+  const items = rankDecisions(desk.items.filter((x) => !hidden.has(x.id)));
+  const gap = (u: "blocking" | "later") => desk.gaps.filter((g: DecisionGap) => DECISION_DEFAULT_URGENCY[g.kind] === u).map((g) => g.kind);
+  return { blocking: items.filter((x) => x.urgency === "blocking"), later: items.filter((x) => x.urgency === "later"), blockingGaps: gap("blocking"), laterGaps: gap("later") };
+}
+
+/** 侧栏：数字只数卡着的；有卡着的类取不到时「N+」；只剩不急的出项不出数；都没有不出这一项 */
+export type BadgeView = { show: boolean; count: number; plus: boolean; text: string };
+export function badgeView(desk: Pick<DecisionDesk, "items" | "gaps"> | null, hidden: ReadonlySet<string> = new Set(), fallback = 0): BadgeView {
+  if (!desk) return { show: fallback > 0, count: fallback, plus: false, text: fallback > 0 ? String(fallback) : "" };
+  const v = deskView(desk, hidden);
+  const plus = v.blockingGaps.length > 0;
+  const count = v.blocking.length;
+  // 卡着的一件都没取到、只知道有一类取不到：不写「0+」，出项不出数
+  return { show: count > 0 || plus || v.later.length > 0, count, plus, text: count ? `${count}${plus ? "+" : ""}` : "" };
+}
+
+/** 首页「今天」顶部一行 */
+export type HomeLine = { state: "blocking"; count: string; top: DecisionItem; later: number } | { state: "later"; later: number } | { state: "none" };
+export function homeLine(desk: Pick<DecisionDesk, "items" | "gaps"> | null, hidden: ReadonlySet<string> = new Set()): HomeLine {
+  if (!desk) return { state: "none" };
+  const v = deskView(desk, hidden);
+  if (v.blocking.length) return { state: "blocking", count: `${v.blocking.length}${v.blockingGaps.length ? "+" : ""}`, top: v.blocking[0], later: v.later.length };
+  if (v.later.length) return { state: "later", later: v.later.length };
+  return { state: "none" };
+}
+
+/** DecisionRoute → 页面路由（与首页「今天」、通知同一个去处） */
+export function routeOf(r: DecisionRoute): Route {
+  switch (r.name) {
+    case "chat":
+      return { name: "chat", sessionId: r.sessionId };
+    case "review":
+      return { name: "review", reviewId: r.reviewId };
+    case "automation":
+      return { name: "automation", id: r.id };
+    case "rules":
+      return { name: "ontologyScene", id: r.ontologyId, rules: r.ruleId };
+    case "ontology":
+      return { name: "ontologyScene", id: r.ontologyId, ...(r.tab === "metrics" ? { tab: "metrics" as const } : { open: "pending" as const }) };
+    case "connections":
+      return { name: "connections", tab: "integrations", ...(r.integrationId ? { id: r.integrationId } : {}) };
+    case "settings":
+      return { name: "settings", tab: r.tab };
+  }
+}
+
+/** 本地 5 秒等待：到点才真的拍板；这段时间里能撤销 */
+export type Pending = { key: string; itemId: string; actionId?: string; receiptId?: string; input?: string; label: string; until: number };
+export const secondsLeft = (p: Pick<Pending, "until">, now: number) => Math.max(0, Math.ceil((p.until - now) / 1000));

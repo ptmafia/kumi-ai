@@ -3611,11 +3611,15 @@ export async function compileAllTools(
     const { initialActiveTools } = await import("./deferred-tools.ts");
     const { SUBTASK_PINNED } = await import("./subtasks.ts");
     const { SUBTASK_TOOL } = await import("../../shared/subtasks.ts");
-    const today = out.find((t) => (t as unknown as Record<symbol, boolean>)[TODAY_OPTIONAL]);
+    const today = out.find((t) => (t as unknown as Record<symbol, unknown>)[TODAY_OPTIONAL]);
     if (today && initialActiveTools(out, tc).length > firstRoundTools()) {
-      out = out.filter((t) => t !== today);
-      tc.labels.delete("today_brief");
-      tc.todayDeferred = withJsonArgs([today])[0];
+      // 有卡着的事（「等你处理」）时 today_brief 不让位：问「现在有什么要我决定」要用它（多一个工具，换来一句话就能看全要拍板的事）
+      const keep = (today as unknown as Record<symbol, unknown>)[TODAY_OPTIONAL];
+      if (!(typeof keep === "function" && (await (keep as () => Promise<boolean>)()))) {
+        out = out.filter((t) => t !== today);
+        tc.labels.delete("today_brief");
+        tc.todayDeferred = withJsonArgs([today])[0];
+      }
     }
     // 还满着时 run_subtasks 也让位（只是并行提速，不并行照样做得完）：留在 tc.subtaskDeferred，意图判断判出「几件相互独立的事」
     // （subtaskIntent 的固定说法或意图 parallel）时同一步装上（server/engine/intent-hints.ts）

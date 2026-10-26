@@ -138,6 +138,17 @@ export async function changeList(ctx: Context, ref: string, locale: Locale): Pro
   };
 }
 
+/**
+ * 「等你处理」用的轻量版（server/decisions/sources/ontology-change.ts）：只算待处理几项、几项是检查发现、能不能决定、有没有进行中的评审；
+ * 不算差异分组、评审记录与变更前后（那些只有本体页要）。
+ */
+export async function pendingSummary(ctx: Context, ref: string): Promise<{ id: string; name: string; pending: number; findings: number; canDecide: boolean; reviewing: boolean }> {
+  const { a, d, draft, piiConsented } = await loaded(ctx, ref);
+  const p = pendingOverview({ published: d.published, draft, layer: d.layer, piiConsented });
+  const reviewing = p.count > 0 ? !!(await repo(AssetReviews).findOne({ where: { workspaceId: ctx.workspaceId, sessionId: "", stepId: pageReviewStepId(a.id), status: "open" }, select: { id: true } })) : false;
+  return { id: a.id, name: a.name, pending: p.count, findings: p.drift.length, canDecide: canPublishOf(d.layer, a.permission), reviewing };
+}
+
 /** 变更前后的一行（读不出来时不显示，不影响清单） */
 async function compareOf(ctx: Context, id: string, locale: Locale): Promise<CompareView | null> {
   try {

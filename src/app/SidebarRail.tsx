@@ -17,7 +17,7 @@ import { NotificationBell } from "./NotificationsPopover";
 import { searchShortcut } from "./search";
 import { workspaceMenuModel } from "./sidebarNav";
 import { WorkspaceRailButton } from "./WorkspaceMenu";
-import { nextPendingSession, pendingApprovalCount } from "./sessions";
+import { useDecisionBadge } from "@/features/decisions/badge";
 import { nextUnreadSession, unreadForTitle } from "./unread";
 import { go } from "./useRoute";
 import { promotedActive, promotedItems, promotedRoute, type PromotedItem } from "@/features/ui-config/model";
@@ -108,7 +108,7 @@ export function SidebarRail({
   onSignedOut?: () => void;
 }) {
   const shortcut = searchShortcut();
-  const pending = pendingApprovalCount(data.activeSessions);
+  const decisions = useDecisionBadge(data);
   const currentSessionId = route.name === "chat" ? route.sessionId : null;
   // 新结果数与标签页标题同一个口径（正在看的、在等你处理的不算）
   const unread = unreadForTitle(data, currentSessionId);
@@ -131,17 +131,11 @@ export function SidebarRail({
       <RailButton label={t("搜索")} hint={shortcut.hint} keyshortcuts={shortcut.aria} onClick={onSearch}>
         <Search />
       </RailButton>
-      {pending > 0 && (
-        <RailButton
-          label={t("{n} 项等你处理", { n: pending })}
-          onClick={() => {
-            const s = nextPendingSession(data.activeSessions);
-            if (s) go({ name: "chat", sessionId: s.id });
-          }}
-        >
+      {(decisions.show || route.name === "decisions") && (
+        <RailButton label={decisions.text ? t("{n} 项等你处理", { n: decisions.text }) : t("nav::等你处理")} onClick={() => go({ name: "decisions" })}>
           <Clock />
-          {/* 数量在名字和悬停提示里（「N 项等你处理」），图标上只放一个点，与通知的未读点一致 */}
-          <span aria-hidden className="absolute top-1 right-1 size-2 rounded-full bg-warn-fg" />
+          {/* 数量在名字和悬停提示里（「N 项等你处理」），图标上只放一个点，与通知的未读点一致；只剩不急的不放点 */}
+          {!!decisions.text && <span aria-hidden className="absolute top-1 right-1 size-2 rounded-full bg-warn-fg" />}
         </RailButton>
       )}
       {/* 「对话」入口：展开时的对话列表收起后就是它。有新结果时名字写数量、图标上一个墨靛点（与会话行「有新结果」同色），点了去最新的那个 */}

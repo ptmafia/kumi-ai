@@ -25,7 +25,7 @@ verified: 2026-10-26@dd35d51f
 
 | 缺什么 | 例子 | 点「补上」后 Kumi 做什么 | 你要做的 |
 | --- | --- | --- | --- |
-| 平台数据 | 问到还没接的 Meta、Google Ads、GA4、Shopify、Ptengine | 开一个搭建会话，按内置模板接上（只读），停在授权那一步 | 在平台授权一次（Ptengine 约 1 分钟；Meta 填系统用户令牌约 5 分钟；GA4、Shopify 约 10 分钟；Google Ads 还要 developer token，约 15–30 分钟） |
+| 平台数据 | 问到还没接的 Meta、Google Ads、GA4、Shopify、Ptengine | 开一个搭建会话，按内置模板接上（只读），停在授权那一步；Meta、Google Ads、GA4、Shopify 当场打开这个连接让你填凭据、授权 | 在平台授权一次（Ptengine 约 1 分钟；Meta 填系统用户令牌约 5 分钟；GA4、Shopify 约 10 分钟；Google Ads 还要 developer token，约 15–30 分钟） |
 | 平台上的动作 | 能看 Meta 但不能改预算 | 在已有连接上按标准写动作补上，预演一次，不真改 | 平台要更大权限时重新授权 |
 | 看板 | 想要一个每天打开就能看的「各渠道周对比」 | 做成看板，发布前把页面上的每个数和问答核对一遍 | 不用做什么 |
 | 定期报告 | 「要是每周一都能自动发我就好了」 | 建一条每周一 9:00 的自动化，立刻先跑一次给你看 | 不用做什么 |

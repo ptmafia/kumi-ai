@@ -37,7 +37,8 @@ import { TodaySection } from "./Today";
 import { HomePins } from "./HomePins";
 import { HatchBoard } from "@/features/hatch/HatchBoard";
 import { useHatchFresh } from "@/features/hatch/live";
-import { pendingApprovalCount } from "@/app/sessions";
+import { useDecisionBadge } from "@/features/decisions/badge";
+import { DecisionsHomeLine } from "@/features/decisions/Lists";
 import { AnswerFirst } from "./AnswerFirst";
 import { Skeleton } from "@/components/ui/skeleton";
 import { preloadConversationPage, whenIdle } from "@/app/preload";
@@ -60,6 +61,8 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
   // 能不能在首页发起会话：除了查看者都能（成员也能问 Kumi；查看者在下面换成「共享给我的」）。搭建入口另按编辑者以上
   const canEdit = canRun(data.workspace.role);
   const canBuild = canEditRole(data.workspace.role);
+  // 「等你处理」的数（只数卡着的事）：孵化格子里「等你拍板」那一格与侧栏同一个数
+  const decisionCount = useDecisionBadge(data).count;
   const kumiId = data.assistant?.agentId;
   const kumiRow = data.resources.find((r) => r.kind === "agent" && r.id === kumiId) as Resource<AgentConfig> | undefined;
   // 技能与模型按运行时同一规则补上（kumiView）：/ 选择、推理深度与实际运行一致
@@ -393,6 +396,7 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
         {/* 还没接数据：起步卡（孵化格子期间不出，格子已经讲了怎么接）；接上的人每天有「昨天的数」与提醒 */}
         {canEdit && (
           <TodaySection
+            top={<DecisionsHomeLine />}
             onAsk={(text) => void askNow(text)}
             busy={busy}
             onStartShown={setTodayStart}
@@ -415,7 +419,7 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
           <HatchBoard
             view={data.hatch}
             sections={data.ui?.effective.today.sections ?? ["pending", "anomaly", "rule", "connection"]}
-            pending={pendingApprovalCount(data.activeSessions)}
+            pending={decisionCount}
             fresh={hatchFresh}
             promoted={(data.ui?.sidebar ?? []).map((e) => e.id)}
           />

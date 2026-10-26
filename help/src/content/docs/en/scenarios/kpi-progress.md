@@ -94,7 +94,7 @@ When a goal is met, that item in "Today" reads "…, goal of … met," and its b
 
 - Recording goals requires being able to edit the ontology (Editor or above); Members can ask about progress.
 - "Today" checks against the ontologies and data each person can see; Viewers' Home has no "Today."
-- Anyone can change their own layout; only the Owner can change the team's default layout. The "Waiting on you" and "Connections to re-authorize" sections must stay: they can be reordered but not removed.
+- Anyone can change their own layout; only the Owner can change the team's default layout. The "Waiting on you" and "Connections to re-authorize" sections must stay and can't be removed; "Waiting on you" is always the top line of "Today".
 
 ## FAQ
 

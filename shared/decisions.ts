@@ -31,12 +31,24 @@ export const DECISION_DEFAULT_URGENCY: Record<DecisionKind, DecisionUrgency> = {
 };
 
 /** 一段要翻译的文案：m 是源文案（简体中文，msg() 标出的字面量），p 是参数（用户内容、数字都放这里） */
-export type DecisionText = { m: string; p?: Params };
-export const dt = (m: string, p?: Params): DecisionText => (p ? { m, p } : { m });
-/** 按语言写出来（服务端、对话里用；界面里用 t(x.m, x.p) 一样） */
-export const decisionText = (locale: Locale, x: DecisionText | undefined): string => (x ? translate(locale, x.m, x.p) : "");
+/** names：名字清单参数（活动名、商品名），按语言加引号（中日「A」「B」，英文 “A”, “B”）后填进同名占位符；lists：一般清单，按语言的分隔符连起来（中日「、」，英文「, 」） */
+export type DecisionText = { m: string; p?: Params; names?: Record<string, string[]>; lists?: Record<string, string[]> };
+export const dt = (m: string, p?: Params, names?: Record<string, string[]>, lists?: Record<string, string[]>): DecisionText => ({ m, ...(p ? { p } : {}), ...(names ? { names } : {}), ...(lists ? { lists } : {}) });
+/** 名字清单按语言写：中日「A」「B」，英文 “A”, “B”；超过 max 个写「等 N 个」 */
+export function quotedNames(locale: Locale, names: string[], max = 3): string {
+  const shown = names.slice(0, max);
+  const more = names.length - shown.length;
+  if (locale === "en") return shown.map((x) => `“${x}”`).join(", ") + (more > 0 ? ` and ${more} more` : "");
+  return shown.map((x) => `「${x}」`).join("") + (more > 0 ? (locale === "ja" ? `ほか ${more} 件` : `等 ${more} 个`) : "");
+}
+const withNames = (locale: Locale, x: DecisionText): Params | undefined =>
+  x.names || x.lists
+    ? { ...x.p, ...Object.fromEntries(Object.entries(x.names ?? {}).map(([k, v]) => [k, quotedNames(locale, v)])), ...Object.fromEntries(Object.entries(x.lists ?? {}).map(([k, v]) => [k, v.join(locale === "en" ? ", " : "、")])) }
+    : x.p;
+/** 按语言写出来：服务端、对话里、界面里都用它（同一份写法） */
+export const decisionText = (locale: Locale, x: DecisionText | undefined): string => (x ? translate(locale, x.m, withNames(locale, x)) : "");
 /** 不翻译、只插值（测试与日志用） */
-export const decisionTextRaw = (x: DecisionText | undefined): string => (x ? interpolate(x.m.replace(/^[a-z][a-z-]*::/, ""), x.p) : "");
+export const decisionTextRaw = (x: DecisionText | undefined): string => (x ? interpolate(x.m.replace(/^[a-z][a-z-]*::/, ""), withNames("zh", x)) : "");
 
 /** 「在会话里看」「打开评审」等点了去哪（前端换成路由；与首页「今天」的 TodayRoute 同一套名字） */
 export type DecisionRoute =
@@ -66,7 +78,7 @@ export type DecisionAction = {
   primary?: boolean;
   undo: DecisionUndo;
   /** 要人写一句话（「不，改成…」「我来说…」「退回并写意见」）：点了先展开输入框，提交时作为 input 交给 decide */
-  input?: { placeholder: DecisionText; required?: boolean };
+  input?: { placeholder: DecisionText; required?: boolean; /** 提交按钮的字（「发给 Kumi」「退回」）；不给时用按钮本身的字 */ submit?: DecisionText; /** 输入框下一行说明（提交后会怎样） */ hint?: DecisionText };
   /** 「先不」放几天（只对 id = "defer" 有用；默认 1 = 明天再看） */
   deferDays?: number;
   /** 只是去一个地方（「去开通」「看套餐」「在会话里回答」）：界面直接跳转，不调用 decide */
@@ -99,6 +111,8 @@ export type DecisionItem = {
   link?: DecisionRoute;
   /** 同组里的急迫程度 0–100（越大越靠前）；来源按自己的规则给，打平时按 since 早的在前 */
   score: number;
+  /** 这件事涉及的对象编号（_oid，可选）：首页「今天」里同样这些对象的提醒不再另给「准备暂停」，改成指到这里 */
+  refs?: string[];
 };
 
 /** 拍板后的结果（来源 decide / revert 的返回值） */
@@ -147,7 +161,9 @@ export type DecisionDesk = {
   /** 今天处理过的（最新的在前） */
   handled: DecisionReceipt[];
   /** Kumi 在替你盯什么（空状态也让人放心）；没有可写的就不给 */
-  watching?: { rules: number; connections: number; ontologyCheck?: string };
+  watching?: { rules: number; automations: number; connections: number };
+  /** 你请别人做、还在等的（成员请所有者开通……）：只给进展 */
+  waiting?: { text: DecisionText; since: number }[];
   at: number;
 };
 
@@ -216,4 +232,4 @@ export const DECISION_KIND_LABEL: Record<DecisionKind, string> = {
 };
 
 /** 「先不」按钮（决策台自己记：deferDays 天后的 0 点再出现）；来源要「明天再看」就放它 */
-export const deferAction = (deferDays = 1): DecisionAction => ({ id: "defer", label: dt(msg("decisions::先不")), undo: "none", ...(deferDays !== 1 ? { deferDays } : {}) });
+export const deferAction = (deferDays = 1): DecisionAction => ({ id: "defer", label: dt(msg("decisions::明天再说")), undo: "none", ...(deferDays !== 1 ? { deferDays } : {}) });

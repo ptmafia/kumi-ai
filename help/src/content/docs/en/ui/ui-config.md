@@ -8,10 +8,10 @@ capabilities: [A06]
 philosophy: [everything-is-an-asset, say-it]
 roles: [owner, editor, member, viewer]
 plans: [free, starter, pro, enterprise]
-verified: 2026-10-25@fff2ba85
+verified: 2026-10-26@11ca0463
 ---
 
-The Kumi you see every day (which shortcuts sit right in the sidebar, which kinds of alerts "Today" on Home shows you first) is itself an asset, called a "Layout". For example, Zhou, who runs ads, checks automations and the big-sale dashboard every day. Zhou says "Put automations and the big-sale dashboard in the sidebar, and show things waiting for me first on Home". Kumi shows a before/after comparison card, Zhou clicks **Apply**, and the sidebar and Home change right there to how Zhou wants them; if it doesn't feel right, click **Undo**.
+The Kumi you see every day (which shortcuts sit right in the sidebar, which kinds of alerts "Today" on Home shows you first) is itself an asset, called a "Layout". For example, Zhou, who runs ads, checks automations and the big-sale dashboard every day. Zhou says "Put automations and the big-sale dashboard in the sidebar, and put goal progress first on Home". Kumi shows a before/after comparison card, Zhou clicks **Apply**, and the sidebar and Home change right there to how Zhou wants them; if it doesn't feel right, click **Undo**.
 
 Why manage the interface as an asset? Because, like the ontology and skills, it shapes how each day's work begins: the owner sets a default layout for the team, so newcomers see what the team most needs to look at; then everyone adjusts it to suit themselves on top of the default, without affecting each other. Since it's an asset, it has versions and can be compared, rolled back and shared. If a colleague's sidebar is laid out well, you can just "Use this layout" (see [Everything is an asset](/en/philosophy/everything-is-an-asset/)). Changing the interface doesn't require finding a settings page either; one sentence is enough (see [You say it, Kumi builds it](/en/philosophy/say-it/)).
 
@@ -24,7 +24,7 @@ Why manage the interface as an asset? Because, like the ontology and skills, it 
 
 ## The fastest way: tell Kumi in one sentence
 
-> I check automations every day. Put them back in the sidebar, and show things waiting for me first on Home.
+> I check automations every day. Put them back in the sidebar, and put goal progress first on Home.
 
 > Put "Big-sale dashboard" first in the sidebar, and remove metric changes from Home.
 
@@ -38,7 +38,7 @@ Kumi doesn't change it directly. It shows a comparison card first:
 
 > **Change your layout: sidebar and Home**
 > Now · Sidebar ｜ After · Sidebar ("Automations" marked **Added**)
-> Now · Home "Today" ｜ After · Home "Today" ("Waiting on you" marked **Moved**)
+> Now · Home "Today" ｜ After · Home "Today" ("Goal progress" marked **Moved**)
 > Only affects you · Becomes your layout v3, based on team default v2
 > **Apply**
 
@@ -74,7 +74,7 @@ This card appears every time you change the interface: even when the conversatio
 | Connections to re-authorize | When a platform authorization expires and data can't be fetched | No, it can only be reordered |
 | Featured product stock | When a featured product your team recorded is out of stock or running low | Yes |
 | Rule alerts | When an automated rule you created or that alerts you fired in the last 24 hours | Yes |
-| Waiting on you | When reviews or prepared actions are waiting for you, or your automations stopped | No, it can only be reordered |
+| Waiting on you | When something needs your call, it always shows as the top line of "Today", "Decisions waiting on you: N · Most urgent: …", which opens "Waiting for you" | No |
 | Goal progress | When goals and KPIs are behind, over, or met | Yes |
 | Metric changes | When a key metric yesterday differs clearly from its 7-day average | Yes |
 
@@ -84,9 +84,9 @@ For how the content of each section is produced, see [Home "Today"](/en/today/to
 
 Layout configuration only governs "what you see first and where it goes", not "whether you can see the things that need your decision". None of the following can be changed, however you phrase it:
 
-- **New conversation**, **Waiting for you** (the item that appears in the sidebar when something is waiting for you), the conversation list, the **Workspace** entry, the account row;
+- **New conversation**, **Waiting for you** (the item that appears in the sidebar when something needs your call, and opens the "Waiting for you" page), the conversation list, the **Workspace** entry, the account row;
 - Confirmation cards, permission and security notices;
-- **Waiting on you** and **Connections to re-authorize** in "Today" on Home can only be reordered, not removed: confirmations and authorizations are checkpoints people must see.
+- **Waiting on you** and **Connections to re-authorize** in "Today" on Home can't be removed: confirmations and authorizations are checkpoints people must see. "Waiting on you" is always the top line; **Connections to re-authorize** can be reordered.
 
 If you say "Remove waiting for you", Kumi explains that this item can't be removed, and makes the other changes in the same sentence as usual.
 

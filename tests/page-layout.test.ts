@@ -65,6 +65,7 @@ const ROUTES: Record<string, { layout: Layout; files?: Files; why?: string }> = 
   ontologyScene: { layout: "wide", files: { "src/features/ontology/OntologyDetailPage.tsx": "wide" } },
   review: { layout: "reading", files: { "src/features/reviews/ReviewPage.tsx": "reading" } },
   automations: { layout: "standard", files: { "src/features/automations/AutomationsPage.tsx": "standard" } },
+  decisions: { layout: "standard", files: { "src/features/decisions/DecisionsPage.tsx": "standard" } },
   automation: { layout: "standard", files: { "src/features/automations/AutomationDetailPage.tsx": "standard" } },
   link: { layout: "screen", why: "空间内分享链接的中转页：切到资产所在的空间后就地换成资产地址，不停留" },
   invite: { layout: "screen", why: "邀请页不在应用框架里，是整屏居中的卡片" },

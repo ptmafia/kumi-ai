@@ -68,7 +68,7 @@ In the Library you can filter by type to find these: pages, files, apps, app tem
 - **One set of versions and Trash**: deleted pages, files, messages, conversations, folders and ontologies go to Trash and can be restored within 30 days. Not every asset goes to Trash: deleting an automation, for example, removes it for good. See [The Library](/en/assets/library/).
 - **One source line**: whichever assets Kumi used for an answer are listed in the "Used:" line above it.
 
-Even the layout is an asset. Tell Kumi "I check automations every day, put it back in the sidebar; show what's waiting for me first on Home," and Kumi shows a before/after confirmation card; click **Apply** and it takes effect immediately. This "your layout" is stored in the Library, where you can compare it, **Go back to this** or **Restore default**. If colleagues like it, they can **Use this layout** too. See [Your layout is an asset too](/en/ui/ui-config/).
+Even the layout is an asset. Tell Kumi "I check automations every day, put it back in the sidebar; put goal progress first on Home," and Kumi shows a before/after confirmation card; click **Apply** and it takes effect immediately. This "your layout" is stored in the Library, where you can compare it, **Go back to this** or **Restore default**. If colleagues like it, they can **Use this layout** too. See [Your layout is an asset too](/en/ui/ui-config/).
 
 ## Combine assets, and you have a scenario
 

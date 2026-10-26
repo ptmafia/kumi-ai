@@ -62,7 +62,7 @@ Kumi gives a **comparison card** with the three versions side by side. External 
 
 **Turn 6 · Ask your manager to review**
 
-Kobayashi clicks **Request review** on the second version's card, chooses Manager Wang as reviewer, keeps the default deadline of 2 days, and adds a note: "Focus on the ambassador asset restrictions." Manager Wang gets a notification in the bell, and Home "Today" also shows ""…" is waiting for your review" and **Review**. Manager Wang opens the review, gives each item stars or comments and writes a conclusion; when the review ends, the conclusion is written back to Kobayashi's conversation.
+Kobayashi clicks **Request review** on the second version's card, chooses Manager Wang as reviewer, keeps the default deadline of 2 days, and adds a note: "Focus on the ambassador asset restrictions." Manager Wang gets a notification in the bell, and the item is also in "Waiting for you" in the sidebar; Manager Wang clicks **Open review**. Manager Wang opens the review, gives each item stars or comments and writes a conclusion; when the review ends, the conclusion is written back to Kobayashi's conversation.
 
 > **Kobayashi**: Following Manager Wang's comments, make the second version's headline a bit shorter and give me another preview.
 

@@ -45,8 +45,8 @@ export type DecisionRoute =
   | { name: "automation"; id: string }
   | { name: "rules"; ontologyId: string; ruleId: string }
   | { name: "ontology"; ontologyId: string; tab?: "pending" | "metrics" }
-  | { name: "connections" }
-  | { name: "members" };
+  | { name: "connections"; integrationId?: string }
+  | { name: "settings"; tab: "billing" | "publish" | "members" };
 
 /**
  * 拍板之后怎么撤回（拍板事项 3）：
@@ -69,6 +69,8 @@ export type DecisionAction = {
   input?: { placeholder: DecisionText; required?: boolean };
   /** 「先不」放几天（只对 id = "defer" 有用；默认 1 = 明天再看） */
   deferDays?: number;
+  /** 只是去一个地方（「去开通」「看套餐」「在会话里回答」）：界面直接跳转，不调用 decide */
+  open?: DecisionRoute;
 };
 
 export type DecisionItem = {

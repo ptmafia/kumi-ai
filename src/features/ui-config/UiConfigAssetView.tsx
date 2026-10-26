@@ -53,7 +53,7 @@ export function UiConfigAssetView({ assetId, onChanged }: { assetId: string; onC
 
   if (state.status === "loading")
     return (
-      <div aria-busy="true" aria-label={t("正在加载…")} className="mx-auto flex max-w-[760px] flex-col gap-3">
+      <div aria-busy="true" aria-label={t("正在加载…")} className="mx-auto flex max-w-[720px] flex-col gap-3">
         <Skeleton className="h-6 w-64" />
         <Skeleton className="h-16" />
         <Skeleton className="h-16" />
@@ -94,7 +94,7 @@ export function UiConfigAssetView({ assetId, onChanged }: { assetId: string; onC
 
   const canReset = v.mine && v.customized;
   return (
-    <div data-ui-config-asset={v.scope} className="mx-auto flex max-w-[760px] flex-col gap-4">
+    <div data-ui-config-asset={v.scope} className="mx-auto flex max-w-[720px] flex-col gap-4">
       <p className="m-0 text-ui text-ink-2">
         {v.scope === "team"
           ? t("ui::团队默认：工作空间所有人从它开始，各自的改动叠在上面；团队默认更新后，个人改动照样保留。")

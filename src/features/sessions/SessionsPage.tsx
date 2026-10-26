@@ -15,6 +15,8 @@ import { SessionActionItems, useSessionActions } from "@/app/sessionActions";
 import { SessionBadges } from "@/app/SessionBadges";
 import { sessionBadges, sessionDisplayName } from "@/app/sessions";
 import { buildListHint, buildListLabel, buildListTag } from "@/features/conversation/buildBadge";
+import { hatchListTag } from "@/features/hatch/model";
+import { HatchTag } from "@/features/hatch/HatchRing";
 import { go } from "@/app/useRoute";
 import { onSessionRead } from "@/app/unread";
 import type { SessionPageKind } from "@/app/routes";
@@ -152,7 +154,9 @@ export function SessionsPage({ data, refresh, q: initialQ = "", kind: initialKin
                           </span>
                         </SessionBadges>
                         {/* 搭建过的会话（UX 审查 #10，与侧栏一致）：小标签「搭建中 / 搭建」，悬停看「搭建 · 双 11 投放」 */}
-                        {s.build && (
+                        {hatchListTag(data.hatch, s.id) ? (
+                          <HatchTag tag={hatchListTag(data.hatch, s.id)!} className="px-2 py-px text-caption" />
+                        ) : s.build && (
                           <span data-session-build className="shrink-0 rounded-full bg-surface-2 px-2 py-px text-caption text-ink-3" title={[buildListLabel(s.build), buildListHint(s.build)].filter(Boolean).join("\n") || undefined}>
                             {buildListTag(s.build)}
                           </span>

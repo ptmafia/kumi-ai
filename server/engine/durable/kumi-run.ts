@@ -6,6 +6,7 @@
 // 一个进程一个 DurableHost（kumiHost()），一个会话一个 Harness。扩展按会话构造一次（sessionExtensions），被多次运行复用；
 // 钩子按 run-state.ts 的 currentRun(sessionId) 拿这次运行的登记（ctx / agent / tc / guard / meter）。安装顺序：
 //   kumi-tools      compileAllTools 的结果（toDurableTool）；每次运行 registry.install 同名替换（R1），工具集按会话 configure（R7）
+//   kumi-stop-reason afterResponse：带着工具调用却报 stop 的回答（Gemini 等 OpenAI 兼容服务）按 toolUse 算，工具照常执行（排在所有 afterResponse 之前）
 //   kumi-guard      beforeTool：运行保护的重复调用判定（排在审批之前）；afterTool：记下工具的原始结果（排在加 [step] 之前）
 //   kumi-approval   审批 port → approval.ts 的审批钩子（actions 表、human-wait 等人决定）
 //   kumi-edit-note  修改后执行的说明（tool-hooks.ts 登记的），排在 [step] 之后、原内容之前
@@ -91,6 +92,7 @@ import {
   kumiApprovalExtension,
   kumiPromptExtension,
   kumiSourcesExtension,
+  kumiStopReasonExtension,
   kumiToolsExtension,
   noteSourcesTx,
   type ApprovalDecision,
@@ -380,6 +382,8 @@ function stepIdPort(sessionId: string): StepIdPort {
 export function sessionExtensions(sessionId: string, promptExtensions: Extension[]): Extension[] {
   return [
     defineExtension({ name: KUMI_TOOLS, tools: [] }),
+    // 带着工具调用却报 stop 的回答按调工具算（Gemini 等 OpenAI 兼容服务）：排在所有 afterResponse 钩子之前
+    kumiStopReasonExtension(),
     // 运行追踪：模型请求、工具任务号、压缩（只记、不改；排在审批之前，被拦下的调用也记到任务号；收尾批 E2）
     kumiTelemetryExtension(sessionId),
     guardExtension(sessionId),

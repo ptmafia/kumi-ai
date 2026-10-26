@@ -73,6 +73,7 @@ export function AutomationsPage({ tab = "all" }: { tab?: AutomationTab }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
       <PageHeader
+        width="standard"
         title={t("kind::自动化")}
         description={t("让 Kumi 按时间或条件替你做事：盯数、出报告、提醒你处理。")}
         actions={

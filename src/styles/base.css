@@ -397,9 +397,147 @@
   animation-delay: calc(var(--hatch-i, 0) * 0.18s);
 }
 
+/* 孵化的环合上（src/features/hatch/HatchRing.tsx，2026-10-26 孵化闭环）：整段 1.2 秒，只播一次。
+   ① 0–240ms 补上最后一段（画线）；② 240–720ms 一道光绕环一圈；③ 720–960ms 段间缝隙合拢成整圆、环轻微放大回弹；④ 960–1200ms 定格。
+   只动 opacity / transform（画线用 stroke-dashoffset，30px 的小 SVG）；减少动态效果时没有过程，直接是合上的样子 */
+@keyframes hatch-ring-draw {
+  from {
+    stroke-dashoffset: 100;
+  }
+  20%,
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes hatch-ring-segs {
+  0%,
+  62% {
+    opacity: 1;
+  }
+  64%,
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes hatch-ring-full {
+  0%,
+  60% {
+    opacity: 0;
+  }
+  62%,
+  100% {
+    opacity: 1;
+  }
+}
+@keyframes hatch-ring-light {
+  0%,
+  20% {
+    opacity: 0;
+    transform: rotate(-90deg);
+  }
+  24% {
+    opacity: 0.35;
+  }
+  56% {
+    opacity: 0.35;
+  }
+  60%,
+  100% {
+    opacity: 0;
+    transform: rotate(270deg);
+  }
+}
+@keyframes hatch-ring-pop {
+  0%,
+  60% {
+    transform: scale(1);
+  }
+  70% {
+    transform: scale(1.08);
+  }
+  80%,
+  100% {
+    transform: scale(1);
+  }
+}
+[data-closing] .hatch-ring {
+  animation: hatch-ring-pop 1.2s var(--ease-standard) both;
+}
+[data-closing] .hatch-ring-draw {
+  animation: hatch-ring-draw 1.2s linear both;
+}
+[data-closing] .hatch-ring-segs {
+  animation: hatch-ring-segs 1.2s linear both;
+}
+[data-closing] .hatch-ring-full {
+  animation: hatch-ring-full 1.2s linear both;
+}
+.hatch-ring-light {
+  transform-box: view-box;
+  transform-origin: 16px 16px;
+  animation: hatch-ring-light 1.2s linear both;
+}
+
+/* 孵化的环：一格刚长出来时环外淡淡亮一下强调色（约 0.8 秒淡出；只动 opacity），减少动态效果时不亮 */
+@keyframes ring-new {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+[data-ring-new]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  box-shadow: 0 0 0 4px var(--accent-ring);
+  pointer-events: none;
+  animation: ring-new 0.8s ease-out both;
+}
+
+/* 从侧栏「看看它是怎么长出来的」过来：诞生记录卡外框亮一下（src/features/hatch/live.ts openBirth，2 秒后取消）；
+   只渐隐外框这一层的 opacity；减少动态效果时静态高亮 2 秒 */
+@keyframes birth-flash {
+  0%,
+  60% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+[data-birth-flash]::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  box-shadow:
+    0 0 0 2px var(--accent-ink),
+    0 0 0 6px var(--accent-ring);
+  pointer-events: none;
+  animation: birth-flash 2s ease-out both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .hatch-grow {
     animation: none;
+  }
+  [data-closing] .hatch-ring,
+  [data-closing] .hatch-ring-draw,
+  [data-closing] .hatch-ring-segs,
+  [data-closing] .hatch-ring-full,
+  .hatch-ring-light,
+  [data-birth-flash]::after {
+    animation: none !important;
+  }
+  [data-ring-new]::after {
+    display: none;
+  }
+  .hatch-ring-light,
+  [data-closing] .hatch-ring-segs {
+    opacity: 0;
   }
   [data-ui-new]::after {
     animation: none !important;
@@ -497,5 +635,48 @@
   }
   @media (pointer: coarse) {
     --hit-min: 40px;
+  }
+}
+
+/*
+ * 页面内容列（docs/ARCHITECTURE.md「前端版式」、docs/design-system.md「页面内容列」）：页头和正文共用同一条居中的列。
+ * 只在这里实现（列宽变量也在这里），页面不各写一套：
+ *   - PageHeader / StickyPageBar 在页头上写 data-page-width（wide / standard / reading，默认 wide）。它的父元素（页面根的滚动容器，
+ *     或包着页头和正文的页签根）就是内容列的宿主：左右补白 = (宽 − 列宽) / 2，页头和后面的正文块一起落进这条列，各自的 px-4 md:px-8 / mx-4 md:mx-8 边距不变；
+ *   - 设置的内容区自己写 data-page-column="standard"：权限说明、各分区的页头和正文都在这一条列里；
+ *   - 固定页头（data-slot="page-bar"，在滚动容器外面）写 data-page-width：页头自己左右留边，和下面 mx-auto 的阅读列对齐。
+ * 补白放在滚动容器里面：滚动条仍贴着窗口右边，鼠标在两侧空白处也能滚。主区域比列宽窄时补白是 0，布局和以前完全一样。
+ * 宿主的宽度要等于它的包含块（百分比按包含块算）：页面根、页签根、设置内容区里的整宽 div 都满足。
+ * 自己写了 data-page-column 的宿主（设置内容区）以它为准，里面各分区页头默认的 wide 不覆盖它。
+ */
+@layer base {
+  /* 三档列宽（含两侧边距）：wide 列表、表格、卡片网格（正文 1376 + 2×32）；standard 自动化、设置各分区（正文 1040 + 2×32）；
+     reading 评审单、应用设置、存下来的消息 / 界面 / 模板（正文 720 + 2×24）。是页面版式，不是配色字号——放在这里，不进应用模板的主题（kumi-theme.css 逐个镜像 tokens.css） */
+  :root {
+    --page-col-wide: 1440px;
+    --page-col-standard: 1104px;
+    --page-col-reading: 768px;
+  }
+  [data-page-column="wide"],
+  :not([data-page-column]):has(> [data-page-width="wide"]:not([data-slot="page-bar"])),
+  [data-slot="page-bar"][data-page-width="wide"] {
+    --page-col: var(--page-col-wide);
+  }
+  [data-page-column="standard"],
+  :not([data-page-column]):has(> [data-page-width="standard"]:not([data-slot="page-bar"])),
+  [data-slot="page-bar"][data-page-width="standard"] {
+    --page-col: var(--page-col-standard);
+  }
+  [data-page-column="reading"],
+  :not([data-page-column]):has(> [data-page-width="reading"]:not([data-slot="page-bar"])),
+  [data-slot="page-bar"][data-page-width="reading"] {
+    --page-col: var(--page-col-reading);
+  }
+  [data-page-column],
+  :not([data-page-column]):has(> [data-page-width]:not([data-slot="page-bar"])) {
+    padding-inline: max(0px, calc((100% - var(--page-col)) / 2));
+  }
+  [data-slot="page-bar"][data-page-width] {
+    margin-inline: max(0px, calc((100% - var(--page-col)) / 2));
   }
 }

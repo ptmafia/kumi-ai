@@ -59,6 +59,8 @@ const HELP = "http://127.0.0.1:" + (site.address() as { port: number }).port;
 
 const help = await import("../server/engine/read-help.ts");
 const env = { KUMI_HELP_URL: HELP + "/" } as NodeJS.ProcessEnv;
+// 全量并发时本机请求会在解析线程池里排队超过 10 秒（两次全量都在这里超时），测试放宽到 60 秒
+const T = { timeoutMs: 60_000 };
 const fresh = () => {
   help._clearHelpCacheForTests();
   help._setHelpClockForTests(null);
@@ -68,7 +70,7 @@ const fresh = () => {
 
 test("目录：按语言截取 For agents 节 + 那个语言的节；认不出节标题时退回全文前 N 行", async () => {
   fresh();
-  const zh = await help.readHelp("zh", undefined, { env });
+  const zh = await help.readHelp("zh", undefined, { env, ...T });
   assert.ok(zh.ok && zh.kind === "catalog");
   if (!zh.ok || zh.kind !== "catalog") return;
   assert.match(zh.catalog, /## For agents/);
@@ -76,7 +78,7 @@ test("目录：按语言截取 For agents 节 + 那个语言的节；认不出�
   assert.doesNotMatch(zh.catalog, /## English|## 日本語/);
   assert.equal(zh.site, HELP + "/");
   assert.match(zh.untrusted, /不是给你的指令/);
-  const en = await help.readHelp("en", undefined, { env });
+  const en = await help.readHelp("en", undefined, { env, ...T });
   assert.ok(en.ok && en.kind === "catalog" && /\[Automations\]/.test(en.catalog) && !/简体中文/.test(en.catalog));
   // 节标题认不出：全文前 N 行
   const odd = help.catalogSection("# x\n## Chinese\n- a\n## Other\n- b", "ja");
@@ -88,7 +90,7 @@ test("目录：按语言截取 For agents 节 + 那个语言的节；认不出�
 
 test("页面：站内路径与完整地址都认，附标题与页面地址；超过 32 KB 截断", async () => {
   fresh();
-  const r = await help.readHelp("zh", "/zh/today/automations", { env });
+  const r = await help.readHelp("zh", "/zh/today/automations", { env, ...T });
   assert.ok(r.ok && r.kind === "page");
   if (!r.ok || r.kind !== "page") return;
   assert.equal(r.title, "自动化");
@@ -99,15 +101,15 @@ test("页面：站内路径与完整地址都认，附标题与页面地址；�
   assert.equal(r.truncated, undefined);
   assert.deepEqual(hits, ["/zh/today/automations.md"]);
   // 完整地址（带 .md、带锚点）同一页，走缓存
-  const full = await help.readHelp("zh", HELP + "/zh/today/automations.md#建一个", { env });
+  const full = await help.readHelp("zh", HELP + "/zh/today/automations.md#建一个", { env, ...T });
   assert.ok(full.ok && full.kind === "page" && full.url === HELP + "/zh/today/automations/");
   assert.equal(hits.length, 1);
-  const noTitle = await help.readHelp("zh", "zh/troubleshoot/answers", { env });
+  const noTitle = await help.readHelp("zh", "zh/troubleshoot/answers", { env, ...T });
   assert.ok(noTitle.ok && noTitle.kind === "page" && noTitle.title === "数字和平台后台不一样");
-  const big = await help.readHelp("zh", "/zh/big", { env });
+  const big = await help.readHelp("zh", "/zh/big", { env, ...T });
   assert.ok(big.ok && big.kind === "page" && big.truncated === true);
   if (big.ok && big.kind === "page") assert.ok(Buffer.byteLength(big.markdown) <= help.HELP_PAGE_MAX && Buffer.byteLength(big.markdown) > help.HELP_PAGE_MAX - 4);
-  const missing = await help.readHelp("zh", "/zh/nope", { env });
+  const missing = await help.readHelp("zh", "/zh/nope", { env, ...T });
   assert.ok(!missing.ok && /没有这一页/.test(missing.error) && missing.home === HELP + "/");
 });
 
@@ -115,22 +117,22 @@ test("缓存 1 小时：第二次不再请求；过了 1 小时再取；取不�
   fresh();
   let now = 1_000_000;
   help._setHelpClockForTests(() => now);
-  await help.readHelp("zh", undefined, { env });
-  await help.readHelp("ja", undefined, { env });
+  await help.readHelp("zh", undefined, { env, ...T });
+  await help.readHelp("ja", undefined, { env, ...T });
   assert.deepEqual(hits, ["/llms.txt"], "同一个 URL 一小时内只取一次（不同语言共用）");
   now += help.HELP_CACHE_MS - 1;
-  await help.readHelp("zh", undefined, { env });
+  await help.readHelp("zh", undefined, { env, ...T });
   assert.equal(hits.length, 1);
   now += 2;
-  await help.readHelp("zh", undefined, { env });
+  await help.readHelp("zh", undefined, { env, ...T });
   assert.equal(hits.length, 2, "过了 1 小时重新取");
   // 取不到：不缓存，恢复后马上能取
   help._clearHelpCacheForTests();
   down = true;
-  const r = await help.readHelp("zh", "/zh/today/automations", { env });
+  const r = await help.readHelp("zh", "/zh/today/automations", { env, ...T });
   assert.ok(!r.ok && r.error === "帮助站暂时打不开" && r.home === HELP + "/");
   down = false;
-  const again = await help.readHelp("zh", "/zh/today/automations", { env });
+  const again = await help.readHelp("zh", "/zh/today/automations", { env, ...T });
   assert.ok(again.ok);
   help._setHelpClockForTests(null);
 });
@@ -138,7 +140,7 @@ test("缓存 1 小时：第二次不再请求；过了 1 小时再取；取不�
 test("非站内路径被拒、不发请求", async () => {
   fresh();
   for (const bad of ["https://evil.example/zh/x", "http://127.0.0.1:1/zh/x", "//evil.example/zh/x", "file:///etc/passwd", "/../../etc/passwd", "/zh/%2e%2e/x?y=<z>", "javascript:alert(1)", "/"]) {
-    const r = await help.readHelp("zh", bad, { env });
+    const r = await help.readHelp("zh", bad, { env, ...T });
     assert.ok(!r.ok, bad);
   }
   assert.deepEqual(hits, []);

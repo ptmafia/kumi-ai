@@ -108,7 +108,7 @@ export function Sidebar({
           <PanelLeftClose />
         </Button>
       </div>
-      {data.hatch && <HatchProgress view={data.hatch} fresh={hatchFresh} />}
+      {data.hatch && <HatchProgress view={data.hatch} fresh={hatchFresh} ws={data.workspace.id} />}
       {/* 方案 D：「新会话」右边并排一个方块搜索按钮（⌘K）；查看者没有「新会话」，搜索占整行 */}
       {canStart ? (
         <div className="mb-0.5 flex gap-1.5">

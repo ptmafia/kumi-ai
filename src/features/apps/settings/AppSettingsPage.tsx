@@ -194,8 +194,8 @@ export function AppSettingsPage({ appRef, section, data, refresh }: { appRef: `r
     return (
       <div className="flex flex-1 flex-col gap-4 p-6" aria-busy>
         <Skeleton className="h-8 w-56" />
-        <Skeleton className="h-48 w-full max-w-[760px] self-center" />
-        <Skeleton className="h-40 w-full max-w-[760px] self-center" />
+        <Skeleton className="h-48 w-full max-w-(--page-col-reading) self-center" />
+        <Skeleton className="h-40 w-full max-w-(--page-col-reading) self-center" />
       </div>
     );
 
@@ -296,7 +296,7 @@ export function AppSettingsPage({ appRef, section, data, refresh }: { appRef: `r
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header data-slot="page-bar" className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-divider px-4 py-3 sm:px-6">
+      <header data-slot="page-bar" data-page-width="reading" className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-divider px-4 py-3 sm:px-6">
         <div className="min-w-0 flex-1">
           <nav aria-label={t("所在位置")} className="flex min-w-0 items-center text-caption text-ink-3">
             <button type="button" className="relative hit-area flex min-w-0 rounded-xs text-ink-3 outline-none hover:text-ink focus-visible:shadow-focus" onClick={() => go({ name: "app", ref: appRef })} title={d.name}>
@@ -330,7 +330,7 @@ export function AppSettingsPage({ appRef, section, data, refresh }: { appRef: `r
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto" data-app-settings-scroll>
-        <div className="mx-auto flex w-full max-w-[760px] flex-col gap-4 px-3 py-5 sm:gap-5 sm:px-6 sm:py-6">
+        <div className="mx-auto flex w-full max-w-(--page-col-reading) flex-col gap-4 px-3 py-5 sm:gap-5 sm:px-6 sm:py-6">
           {settings.disabled && (
             <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-warn-border bg-warn-surface px-4 py-3 text-ui text-warn-fg">
               <span className="min-w-0 flex-1 basis-60">{manage ? t("应用已停用：大家暂时打不开，数据、安装和版本都还在。") : t("作者暂时停用了这个应用，恢复后就能接着用。")}</span>

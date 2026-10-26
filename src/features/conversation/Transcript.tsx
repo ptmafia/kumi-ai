@@ -5,6 +5,7 @@
  * 滚动容器不在这里：调用方包一层可滚动的容器，贴底跟随（useStickToBottom）与运行状态条
  * 都挂在那一层上。数据由 useConversation 的 transcript 字段给出，原样展开即可。
  */
+import { DecisionsInline } from "@/features/decisions/Lists";
 import { McpNoticeLine } from "./McpNoticeLine";
 import { SyncDoneNote } from "./SyncDoneNote";
 import { SyncFollowLine } from "@/features/ontology/SyncFollowLine";
@@ -570,6 +571,8 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
               // 只给每轮的最终回答（运行结束后）；评估的是整次运行（输入、回答、工具调用）
               onAddToEvalSet={cb.evalRun && i.runId && isAnswer && !(t.running) ? () => cb.evalRun!(i.runId!, layout.answerMarkdown, "addToSet") : undefined}
             />
+            {/* 问「现在有什么要我决定」：today_brief 带回了「等你处理」→ 回答下面是同一份清单（同一组按钮，拍板后页面与侧栏同步） */}
+            {isAnswer && !t.running && turnHasDecisions(t) && <DecisionsInline />}
             {isAnswer && ungrounded.length > 0 && (
               <p data-ungrounded className="m-0 text-caption text-warn-fg">
                 {tr("回答里的 {numbers} 在取到的结果里找不到出处，以卡片和「怎么算的」里的数为准", { numbers: joinList(ungrounded) })}
@@ -891,4 +894,10 @@ export function Transcript(p: TranscriptProps) {
 function openStep(stepId: string) {
   const el = document.querySelector(`[data-step-id="${CSS.escape(stepId)}"]`) ?? document.querySelector(`[data-step-group-ids~="${CSS.escape(stepId)}"]`);
   el?.scrollIntoView({ behavior: scrollMotion(), block: "center" });
+}
+
+
+/** 这一轮有没有带回「等你处理」的 today_brief（details.kind = decisions，server/engine/today-answer.ts） */
+function turnHasDecisions(turn: { items: readonly { type: string; steps?: readonly { name?: string; details?: unknown }[] }[] }): boolean {
+  return turn.items.some((x) => x.type === "steps" && (x.steps ?? []).some((s) => s.name === "today_brief" && (s.details as { kind?: string } | undefined)?.kind === "decisions"));
 }

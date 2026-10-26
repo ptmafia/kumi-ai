@@ -39,6 +39,7 @@ const OntologyPage = page(() => import("@/features/ontology/OntologyPage"), "Ont
 const OntologyDetailPage = page(() => import("@/features/ontology/OntologyDetailPage"), "OntologyDetailPage");
 const ReviewPage = page(() => import("@/features/reviews/ReviewPage"), "ReviewPage");
 const AutomationsPage = page(() => import("@/features/automations/AutomationsPage"), "AutomationsPage");
+const DecisionsPage = page(() => import("@/features/decisions/DecisionsPage"), "DecisionsPage");
 const AutomationDetailPage = page(() => import("@/features/automations/AutomationDetailPage"), "AutomationDetailPage");
 const LinkLandingPage = page(() => import("./LinkLandingPage"), "LinkLandingPage");
 import type { Route } from "./routes";
@@ -127,6 +128,8 @@ function RouteSwitch({
       return <ReviewPage key={route.reviewId} reviewId={route.reviewId} />;
     case "automations":
       return <AutomationsPage tab={route.tab} />;
+    case "decisions":
+      return <DecisionsPage key={ws} data={data} />;
     case "automation":
       return <AutomationDetailPage key={route.id} id={route.id} refresh={refresh} />;
     case "link":

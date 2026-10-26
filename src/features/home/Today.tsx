@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AlertCircle, ChevronDown, CircleCheck, CircleDashed, Inbox, MessageSquareText, MousePointerClick, Package, PlugZap, Settings2, Target, TrendingDown, TrendingUp, WifiOff, X, Zap } from "lucide-react";
 import { toast } from "sonner";
 import { api, post } from "@/api";
@@ -47,7 +47,7 @@ const openSettings = () => {
 /** start：还没接数据时起步卡里的入口（不给 = 不显示起步卡，例如孵化格子期间） */
 export type TodayStartActions = { canConnect: boolean; onConnect: () => void; onUpload: () => void };
 
-export function TodaySection({ onAsk, busy, start, onStartShown }: { onAsk: (text: string) => void; busy: boolean; start?: TodayStartActions; /** 起步卡出没出现（首页据此决定「试试」要不要去掉重复的接入数据、上传文件） */ onStartShown?: (shown: boolean) => void }) {
+export function TodaySection({ onAsk, busy, start, onStartShown, top }: { onAsk: (text: string) => void; busy: boolean; start?: TodayStartActions; /** 起步卡出没出现（首页据此决定「试试」要不要去掉重复的接入数据、上传文件） */ onStartShown?: (shown: boolean) => void; /** 标题下面最上面一行（「等你处理」的汇总，src/features/decisions/Lists.tsx） */ top?: ReactNode }) {
   const [data, setData] = useState<TodayResponse | null>(null);
   const [error, setError] = useState("");
   const [offline, setOffline] = useState(() => typeof navigator !== "undefined" && navigator.onLine === false);
@@ -63,7 +63,8 @@ export function TodaySection({ onAsk, busy, start, onStartShown }: { onAsk: (tex
     void api<TodayResponse>("/home/today")
       .then((v) => {
         if (!alive) return;
-        setData(v);
+        // 「等你处理的事」不再单独出条目：首页顶部那一行（等你处理的汇总）已经包含，同一件事不出现两次
+        setData({ ...v, items: v.items.filter((x) => x.kind !== "pending") });
         setError("");
         setOffline(false);
       })
@@ -169,7 +170,8 @@ export function TodaySection({ onAsk, busy, start, onStartShown }: { onAsk: (tex
     );
   };
 
-  if (state === "hidden") return null;
+  // 「今天」没东西可写时整块不出现，但「等你处理」那一行照样出现（没有数据也会有要拍板的事）
+  if (state === "hidden") return top ? <section aria-label={t("decisions::等你处理")} className="flex flex-col gap-2">{top}</section> : null;
   const checked = checkedText(data?.computedAt ?? null);
   const settings = (
     <Button variant="ghost" size="icon-sm" className="ml-auto text-ink-3" aria-label={t("today::「今天」的提醒设置")} title={t("today::「今天」的提醒设置")} onClick={openSettings}>
@@ -186,6 +188,8 @@ export function TodaySection({ onAsk, busy, start, onStartShown }: { onAsk: (tex
         {checked && state !== "loading" && state !== "start" && <span className="text-caption text-ink-3">· {checked}</span>}
         {settings}
       </div>
+
+      {top}
 
       {state === "loading" && (
         <div data-home-today-loading aria-busy="true" aria-label={t("today::正在加载「今天」")} className="flex flex-col gap-2">

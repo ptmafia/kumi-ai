@@ -13,8 +13,7 @@ import { AccountMenu } from "./AccountMenu";
 import { canRun } from "./permissions";
 import { WorkspaceRow } from "./WorkspaceMenu";
 import { go } from "./useRoute";
-import { badgeText } from "./notifications";
-import { nextPendingSession, pendingApprovalCount } from "./sessions";
+import { useDecisionBadge } from "@/features/decisions/badge";
 import { NotificationBell } from "./NotificationsPopover";
 import type { Route } from "./routes";
 import { t } from "@/lib/i18n";
@@ -92,7 +91,7 @@ export function Sidebar({
 }) {
   const shortcut = searchShortcut();
   // 计数只在需要你处理时出现：等你处理的确认与提问数
-  const pending = pendingApprovalCount(data.activeSessions);
+  const decisions = useDecisionBadge(data);
   const canStart = canRun(data.workspace.role);
   const promoted = promotedItems(data);
   // 孵化你的 Kumi（所有者）：名字与成长进度在顶部；不在孵化里时没有
@@ -131,17 +130,14 @@ export function Sidebar({
         </NavItem>
       )}
       {/* 等你处理的确认与提问总数：与标签页标题、会话里运行状态条的「N 项等你处理」同一个口径；只在有的时候出现；点了去最近一个在等人的会话（调试会话不在列表里，也从这里进） */}
-      {pending > 0 && (
+      {decisions.show && (
         <NavItem
-          active={false}
+          active={route.name === "decisions"}
           icon={<Clock />}
-          badge={badgeText(pending)}
+          badge={decisions.text || undefined}
           badgeTone="warn"
-          aria-label={t("{n} 项等你处理", { n: pending })}
-          onClick={() => {
-            const s = nextPendingSession(data.activeSessions);
-            if (s) go({ name: "chat", sessionId: s.id });
-          }}
+          aria-label={decisions.text ? t("{n} 项等你处理", { n: decisions.text }) : t("nav::等你处理")}
+          onClick={() => go({ name: "decisions" })}
         >
           {t("nav::等你处理")}
         </NavItem>

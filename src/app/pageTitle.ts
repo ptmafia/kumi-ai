@@ -77,6 +77,8 @@ export function routeTitleName(route: Route, data: Pick<Bootstrap, "recentSessio
     case "automations":
     case "automation":
       return t("kind::自动化");
+    case "decisions":
+      return t("decisions::等你处理");
   }
 }
 

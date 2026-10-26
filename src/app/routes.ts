@@ -67,6 +67,8 @@ export type Route =
     }
   | { name: "apps"; tab: AppTab }
   | { name: "store" }
+  /** 等你处理（决策台）：要你拍板的事都在一页 */
+  | { name: "decisions" }
   /** 平台管理 · 回答质量（质量把关按天的命中率，只读） */
   | { name: "quality" }
   /** 平台管理 · 订阅（计费 B9，只有平台管理员能进；页面带着设置的左侧导航） */
@@ -174,6 +176,8 @@ export function toHash(r: Route): string {
       return r.tab === "discover" ? "#/apps" : `#/apps/${r.tab}`;
     case "store":
       return "#/store";
+    case "decisions":
+      return "#/decisions";
     case "quality":
       return "#/quality";
     case "subscriptions":
@@ -330,6 +334,8 @@ function parse(raw: string): Route {
     }
     case "store":
       return { name: "store" };
+    case "decisions":
+      return { name: "decisions" };
     case "quality":
       return { name: "quality" };
     case "subscriptions": {

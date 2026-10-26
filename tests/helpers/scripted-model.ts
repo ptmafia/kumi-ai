@@ -17,6 +17,7 @@ export type ScriptedReply = ({ text: string } | { calls: ScriptedCall[]; text?: 
   /** 缓存命中 / 缓存写入的 tokens（计费计量测试）：OpenAI 兼容报在 prompt_tokens_details（prompt_tokens 另加上它们，pi-ai 的 input 仍是 usage），
    * Anthropic 报 cache_read_input_tokens / cache_creation_input_tokens。不给时请求体与以前完全一样 */ cacheRead?: number; cacheWrite?: number;
   /** 第一个分片之前等多久（毫秒）：模拟模型首字慢 */ delayMs?: number;
+  /** 结束分片的 finish_reason（默认调工具 tool_calls、文字 stop）：重放 Gemini 等 OpenAI 兼容服务带着 tool_calls 却报 stop */ finishReason?: string;
   /** 不回内容，直接回这个 HTTP 状态（模拟服务商报错，例如 400 请求不合法） */ httpError?: number;
   /** httpError 的响应体（默认 invalid_request_error）：模拟网关的 429 并发上限、503 暂时不可用 */ httpErrorBody?: unknown;
   /** 推理块之后、正文 / 工具调用之前等多久（毫秒）：让推理时长可测 */ reasoningDelayMs?: number;
@@ -139,7 +140,7 @@ export async function startScriptedModel() {
           if (c.pause && n + 1 === c.pause.after) await c.pause.until;
         }
       }
-      chunk({}, "tool_calls");
+      chunk({}, reply.finishReason ?? "tool_calls");
     } else {
       chunk({ content: reply.text });
       for (const c of reply.chunks ?? []) {
@@ -148,7 +149,7 @@ export async function startScriptedModel() {
         await sleep(c.delayMs);
         chunk({ content: c.text });
       }
-      chunk({}, "stop");
+      chunk({}, reply.finishReason ?? "stop");
     }
     const cached = (reply.cacheRead ?? 0) + (reply.cacheWrite ?? 0);
     const promptTokens = (reply.usage ?? 5) + cached;

@@ -18,6 +18,7 @@ import { chromium } from "playwright-core";
 import { walkthroughEnv, stripReminder } from "./walkthrough-env.mjs";
 import { startScriptedModel } from "../tests/helpers/scripted-model.ts";
 import { startFakePlatforms, FAKE_IDS } from "../tests/helpers/fake-ad-platforms.ts";
+import { objectId } from "../shared/ontology/ids.ts";
 
 const CHROME = process.env.CHROME_PATH || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const SERVER_JS = resolve(process.env.KUMI_SERVER_JS || "dist/server.js");
@@ -40,11 +41,13 @@ const CAMPS = [
   { id: "23850000000102", name: "秋冬新品种草" },
   { id: "23850000000103", name: "品牌词" },
 ];
-fake.meta.campaigns.splice(0, Infinity, ...CAMPS.map((c) => ({ ...c, status: "ACTIVE", account_id: FAKE_IDS.metaAccount.slice(4), daily_budget: "50000" })));
+// 「秋冬新品种草」日预算 ¥1,200（会话里让投放助手降到 ¥800，确认卡上是「日预算 1200 → 800」）
+fake.meta.campaigns.splice(0, Infinity, ...CAMPS.map((c) => ({ ...c, status: "ACTIVE", account_id: FAKE_IDS.metaAccount.slice(4), daily_budget: c.id.endsWith("102") ? "120000" : "50000" })));
 const posts = () => fake.callsOf("meta").filter((c) => c.method === "POST");
 
 // ---------------------------------------------------------------- 假模型
 const model = await startScriptedModel();
+let BUDGET_OID = "";
 const DECIDE = /需要我决定|要我决定|decide|決め/i;
 const ANSWER = {
   zh: "有 5 件卡着事情，最急的是暂停 2 个落地页接不住的广告活动——还在花钱，昨天合计 ¥5,300。下面每件都写了推荐和理由，点一下就定。",
@@ -72,10 +75,20 @@ const compareCard = { type: "compare", title: "下周 Meta 预算分配", data: 
 model.setScript("kumi-d-walk", (i) => {
   const u = stripReminder(i.lastUser);
   if (/你是 Kumi/.test(i.system)) {
-    if (DECIDE.test(u)) return i.toolResults.length ? { text: ANSWER[lang(u)] } : { calls: [{ id: "c_brief", name: (t) => t.find((n) => n === "today_brief"), args: {} }] };
+    if (DECIDE.test(u)) {
+      if (!i.toolResults.length) return { calls: [{ id: "c_brief", name: (t) => t.find((n) => n === "today_brief"), args: {} }] };
+      // 照工具结果说（和真模型一样只说件数与最急的一件）：卡上画的是同一份
+      const raw = String(i.toolResults.at(-1).content).replace(/^\[step:[^\]]*\]\s*/, "");
+      const d = JSON.parse(raw.slice(raw.indexOf("{"))).decisions ?? { blocking: [], later: 0 };
+      const n = d.blocking.length;
+      const top = d.blocking[0];
+      const l = lang(u);
+      if (!n) return { text: l === "en" ? "Nothing is blocked right now." : l === "ja" ? "いま止まっていることはありません。" : "现在没有卡着的事。" };
+      return { text: l === "en" ? `${n} things are blocked. Most urgent: ${top.title} — ${top.blocker}.` : l === "ja" ? `止まっていることが ${n} 件あります。いちばん急ぐのは「${top.title}」です。` : `有 ${n} 件卡着事情，最急的是「${top.title}」——${top.recommend ? `推荐${top.recommend}，${top.reason}` : top.blocker}。` };
+    }
     return { text: "好的。" };
   }
-  if (/日预算/.test(u)) return i.toolResults.length ? { text: "已按你说的调整。" } : { calls: [{ id: "c_budget", name: (t) => t.find((n) => n.startsWith("tool_")), args: {} }] };
+  if (/日预算/.test(u)) return i.toolResults.length ? { text: "已按你说的调整。" } : { calls: [{ id: "c_budget", name: (t) => t.find((n) => /adjust_campaign_budget$/.test(n)) ?? t.find((n) => n.startsWith("tool_")), args: { object: BUDGET_OID, params: { daily_budget: 800 } } }] };
   if (/备货/.test(u)) return i.toolResults.length ? { text: "收到，按你选的接着算。" } : { calls: [{ id: "c_ask", name: "ask_user", args: { title: "「双 11 主推」按哪一批商品算？", form: askForm } }] };
   if (/预算分配/.test(u)) return i.toolResults.length ? { text: "两版方案都在上面，可以请人评审。" } : { calls: [{ id: "call_cmp", name: "show_card", args: compareCard }] };
   return { text: "好的。" };
@@ -145,7 +158,10 @@ log("准备好了：" + prep.trim().split("\n").at(-1));
 // 会话里的确认与提问（所有者自己发起）、成员请所有者评审
 const tool = must(await own("/resources", "POST", { kind: "tool", name: "调整日预算", data: { description: "调整活动日预算", type: "builtin", builtin: "current_time", url: "", method: "POST", schema: { type: "object", properties: {} }, headers: {}, approval: true, enabled: true } }), "建工具");
 const providerId = boot0.resources?.find?.((r) => r.kind === "provider")?.id ?? (await own("/bootstrap")).body.resources.find((r) => r.kind === "provider").id;
-const agent = must(await own("/resources", "POST", { kind: "agent", name: "投放助手", data: { prompt: "你是投放助手", providerId, model: "kumi-d-walk", toolIds: [tool.id], memoryEnabled: false } }), "建 Agent");
+const coreId = JSON.parse(prep.trim().split("\n").at(-1)).coreId;
+BUDGET_OID = objectId(ws, "campaign", `meta|${CAMPS[1].id}`);
+// 投放助手能用本体里的调预算动作：确认卡上是「调整日预算「秋冬新品种草」：日预算 1200 → 800」
+const agent = must(await own("/resources", "POST", { kind: "agent", name: "投放助手", data: { prompt: "你是投放助手", providerId, model: "kumi-d-walk", toolIds: [tool.id], memoryEnabled: false, ontology: { ids: [coreId], actions: ["adjust_campaign_budget", "pause_campaign", "resume_campaign"] } } }), "建 Agent");
 await own(`/agents/${agent.id}/publish`, "POST", {});
 await own(`/assets/${agent.id}/sharing`, "PUT", { visibility: "edit" });
 const startRun = async (c, input, name) => {
@@ -232,7 +248,8 @@ try {
   await line.waitFor({ timeout: 20000 });
   const lt = await line.innerText();
   check(/5 件事等你决定/.test(lt), `H1 首页一行写件数（${lt.split("\n")[0]}）`);
-  check(/最急的：暂停广告活动 2 个/.test(lt) && /还在花钱：昨天 ¥5,300/.test(lt), "H1 最急的是在花钱的那件，带上昨天花了多少");
+  check(/最急的：2 个广告活动落地页接不住，还在花钱/.test(lt) && /还在花钱：昨天 ¥5,300/.test(lt), "H1 最急的是在花钱的那件，带上昨天花了多少");
+  check((await p.locator('[data-today-action="decisions"]').count()) === 1, "H1 「今天」里同样这 2 个活动的落地页提醒不再另给「准备暂停」，指到等你处理");
   check(/另有 1 件不急/.test(lt), "H1 不急的只写件数");
   check(/5/.test(await badge(p)), `H1 侧栏「等你处理」只数卡着的 5 件（${await badge(p)}）`);
   check((await p.locator('[data-today-item]').count()) === 0 || !(await p.locator('[data-today-item]').allInnerTexts()).some((x) => /准备好的动作在等你确认/.test(x)), "H1 「今天」不再重复列「等你处理的事」");
@@ -248,7 +265,10 @@ try {
   check((await first.getAttribute("data-decision-kind")) === "rule_action", "P1 最急的在最上面（还在花钱的规则动作）");
   const ft = await first.innerText();
   check(/Kumi 推荐：暂停广告活动：「2611_retarget」「秋冬新品种草」/.test(ft), "P1 推荐写清要做什么（名字按语言加引号）");
-  check(/这些活动昨天合计花了 ¥5,300/.test(ft), "P1 理由带数与出处");
+  check(/跳出率比前 7 天高一截：「2611_retarget」51\.9% → 78\.1%、「秋冬新品种草」44% → 71%；昨天合计还花了 ¥5,300/.test(ft) && /广告落地页 \d+\/\d+ 与前 7 天比/.test(ft), "P1 理由带数与出处（每个活动的跳出率、昨天花费、比较期间）");
+  const ap0 = await p.locator('[data-decision-kind="approval"]').innerText();
+  check(/调整日预算：秋冬新品种草/.test(ap0) && /按卡上的执行：日预算 1200 → 800/.test(ap0) && /你在会话里说：「把「秋冬新品种草」日预算降到 ¥800」/.test(ap0), "P1 确认：写清对谁、前后多少、你的原话");
+  check(/打开评审/.test(await p.locator('[data-decision-kind="review"] [data-primary]').innerText()), "P1 评审不写推荐：主按钮是「打开评审」");
   check(/自动规则「落地页跳出率升高」准备好的 · (刚刚|等了 \d+ 分钟) · 明天 \d\d:\d\d 前没处理就作废/.test(ft), "P1 卡在哪 · 等了多久 · 几点作废");
   const kinds = await rows.evaluateAll((els) => els.map((e) => e.getAttribute("data-decision-kind")));
   check(["approval", "question", "review", "setup_request"].every((k) => kinds.includes(k)), `P1 会话里的确认、提问、评审、成员请你开通都在（${kinds.join(",")}）`);
@@ -261,6 +281,17 @@ try {
   check(/Kumi 在替你盯/.test(await p.locator("[data-decisions-watching]").innerText().catch(() => "")), "P1 最底下写 Kumi 在替你盯什么");
   await shot(p, "P1-等你处理", { full: true });
 
+  // =========================== S5 成员（所有者处理开通请求之前看）
+  {
+    const { page: mp } = await open({ cookie: member.cookie });
+    await mp.goto(base + "/#/decisions");
+    await mp.locator("[data-decisions-empty], [data-decision]").first().waitFor({ timeout: 15000 });
+    const mt = await mp.locator("main, [data-decisions-page]").first().innerText();
+    check(!/暂停广告活动|去开通|口径/.test(mt), "S5 成员：看不到所有者的规则动作、开通请求、团队口径");
+    check(/你请Nathan开通「TikTok Ads」· 在等他/.test(mt), "S5 成员：看得到自己请所有者开通、还在等");
+    await shot(mp, "S5-成员");
+  }
+
   // =========================== K 键盘：5 秒撤销、⌘Z、执行后焦点 ===========================
   const primary = first.locator("[data-primary]");
   await primary.focus();
@@ -268,7 +299,7 @@ try {
   await p.keyboard.press("Enter");
   const pend = p.locator("[data-decision-pending]").first();
   await pend.waitFor({ timeout: 3000 });
-  check(/5 秒后暂停广告活动这 2 个/.test(await pend.innerText()), "K2 点了先收成「5 秒后…」，行内能撤销");
+  check(/\d 秒后暂停广告活动这 2 个/.test(await pend.innerText()), "K2 点了先收成「N 秒后…」（每秒倒数），行内能撤销");
   check(/4/.test(await badge(p)), `K2 侧栏数字当场减 1（${await badge(p)}）`);
   check(await p.locator("[data-sonner-toast]").filter({ hasText: /撤销/ }).first().waitFor({ timeout: 2500 }).then(() => true, () => false), "K2 底部提示条带「撤销」");
   await shot(p, "K2-5秒倒计时", { widths: [[1440, 900], [390, 844]] });
@@ -277,7 +308,8 @@ try {
   check(posts().length === 0, "K3 撤销后平台上什么都没做");
   await first.locator("[data-primary]").click();
   await sleep(6000);
-  await until(async () => /已暂停广告活动 2 个/.test(await p.locator('[data-decision-done]').first().innerText()), "K4 5 秒后真的执行，这一行变成「✓ 已…」");
+  await until(async () => /已暂停广告活动：「2611_retarget」「秋冬新品种草」/.test(await p.locator('[data-decision-done]').first().innerText()), "K4 5 秒后真的执行，这一行变成「✓ 已暂停…」并写出名字");
+  check(/恢复广告活动/.test(await p.locator("[data-decision-done] [data-decision-revert]").first().innerText()), "K4 撤回按钮写成反向动作本身（恢复广告活动）");
   check(posts().length === 2 && posts().every((x) => x.body?.status === "PAUSED"), `K4 假 Meta 上暂停了 2 个（${posts().length} 次写）`);
   const focused = await p.evaluate(() => document.activeElement?.hasAttribute("data-primary") ?? false);
   check(focused, "K4 焦点到下一件的主按钮");
@@ -286,7 +318,7 @@ try {
   // =========================== U 恢复原样、提问、不，改成… ===========================
   await p.locator("[data-decision-done] [data-decision-revert]").first().click();
   await sleep(6000);
-  await until(async () => /已恢复原样/.test(await p.locator("[data-decision-done]").first().innerText()), "U1 恢复原样（同样等 5 秒）");
+  await until(async () => /已恢复广告活动：「2611_retarget」「秋冬新品种草」/.test(await p.locator("[data-decision-done]").first().innerText()), "U1 恢复原样（同样等 5 秒）");
   check(posts().slice(2).filter((x) => x.body?.status === "ACTIVE").length === 2, `U1 假 Meta 上恢复了 2 个（${posts().slice(2).map((x) => x.body?.status)}）`);
   await shot(p, "U1-已恢复原样", { widths: [[1440, 900]] });
   await q.locator('[data-decision-action="option:0"]').click();
@@ -315,6 +347,9 @@ try {
   }
   const it = await inline.innerText();
   check(/评审|开通/.test(it), "C1 卡上是同一份清单（评审、开通）");
+  const said = Number(/有 (\d+) 件卡着事情/.exec(await p.locator("main").innerText())?.[1] ?? -1);
+  const shown = await inline.locator("[data-decision]").count();
+  check(said === shown, `C1 回答里的件数和卡上一致（${said} / ${shown}）`);
   check(/另有 1 件不急/.test(it) && /全部在「等你处理」/.test(it), "C1 不急的只写件数，最后一行去「等你处理」");
   await shot(p, "C1-对话里问一句", { bottom: true });
   const b0 = await badge(p);
@@ -364,15 +399,12 @@ try {
     const { page: vp } = await open({ cookie: viewer.cookie });
     await vp.goto(base + "/#/decisions");
     await vp.locator("[data-decisions-empty]").waitFor({ timeout: 15000 });
-    check(/查看者没有要拍板的事/.test(await vp.locator("[data-decisions-empty]").innerText()), "S4 查看者：没有要拍板的事，被请去评审时才有");
-    check((await vp.locator("aside").getByRole("button", { name: /等你处理/ }).count()) === 0, "S4 查看者：侧栏不出这一项");
+    check(/你现在是查看者，没有要你拍板的事/.test(await vp.locator("[data-decisions-empty]").innerText()), "S4 查看者：没有要拍板的事，被请去评审时才有");
+    await vp.goto(base + "/#/");
+    await vp.waitForTimeout(1500);
+    check((await vp.locator("aside").getByRole("button", { name: /等你处理/ }).count()) === 0, "S4 查看者：不在这一页时侧栏不出这一项");
+    await vp.goto(base + "/#/decisions");
     await shot(vp, "S4-查看者");
-    const { page: mp } = await open({ cookie: member.cookie });
-    await mp.goto(base + "/#/decisions");
-    await mp.locator("[data-decisions-empty], [data-decision]").first().waitFor({ timeout: 15000 });
-    const mt = await mp.locator("main, [data-decisions-page]").first().innerText();
-    check(!/暂停广告活动|开通|口径/.test(mt), "S5 成员：看不到所有者的规则动作、开通请求、团队口径");
-    await shot(mp, "S5-成员");
   }
 
   // =========================== L 英文、日文 ===========================
@@ -385,7 +417,7 @@ try {
     const hl = lp.locator("[data-decisions-home]").first();
     await hl.waitFor({ timeout: 20000 });
     const ht = await hl.innerText();
-    check(ui === "en" ? /waiting for your call/.test(ht) : /判断待ち/.test(ht), `L ${ui} 首页一行（${ht.split("\n")[0]}）`);
+    check(ui === "en" ? /decisions waiting on you/.test(ht) : /対応待ち/.test(ht), `L ${ui} 首页一行（${ht.split("\n")[0]}）`);
     await shot(lp, `L-${ui}-首页一行`);
     await hl.click();
     await lp.locator("[data-decision]").first().waitFor({ timeout: 15000 });

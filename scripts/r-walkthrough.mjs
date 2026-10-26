@@ -204,14 +204,14 @@ try {
     made[n.key] = { ...w, sid, page: p };
     check((await p.locator("[data-ring-glyph]").first().innerText()) === n.glyph, `${n.key} 环心是「${n.glyph}」`);
     check(/0 \/ 4/.test(await text(p)), `${n.key} 0 / 4：${await text(p)}`);
-    check((await p.locator('[data-ring-cell][data-state="waiting"]').count()) === 4, `${n.key} 0 / 4：四段都是灰轨`);
+    check((await progress(p).locator('[data-ring-cell][data-state="waiting"]').count()) === 4, `${n.key} 0 / 4：四段都是灰轨`);
     await shot(p, `N-${n.key}-1-0of4`);
 
     await connectMeta(w.c, n.name);
     await p.reload();
     await until(async () => /3 \/ 4/.test(await text(p)), `${n.key} 3 / 4`);
     await sleep(2500);
-    check((await p.locator('[data-ring-cell][data-state="lit"]').count()) === 3, `${n.key} 3 / 4：三段实线`);
+    check((await progress(p).locator('[data-ring-cell][data-state="lit"]').count()) === 3, `${n.key} 3 / 4：三段实线`);
     const tag = await p.locator("[data-session-hatch]").first().innerText();
     check(n.loc !== "zh" || tag.includes("孵化中"), `${n.key} 会话标签：${tag}`);
     check((await p.locator(`[data-session-build]`).count()) === 0, `${n.key} 「开始使用 Kumi」不挂「搭建」`);
@@ -323,7 +323,7 @@ try {
     await p.reload();
     await until(async () => /还差真实数据 · 1 \/ 4/.test(await text(p)), "S 还差真实数据 · 1 / 4");
     await sleep(2500);
-    check((await p.locator('[data-ring-cell][data-state="sample"]').count()) === 2, "S 连接、本体两段点线");
+    check((await progress(p).locator('[data-ring-cell][data-state="sample"]').count()) === 2, "S 连接、本体两段点线");
     await shot(p, "S-示例-还差真实数据");
     await progress(p).locator("[data-hatch-row]").hover();
     await p.locator("[data-hatch-parts]").first().waitFor({ timeout: 3000 });
@@ -347,7 +347,7 @@ try {
     await p.reload();
     await until(async () => /还差规则 · 3 \/ 4/.test(await text(p)), "K 还差规则 · 3 / 4");
     await sleep(2500);
-    check((await p.locator('[data-ring-cell="rule"][data-state="skipped"]').count()) === 1, "K 规则段画虚线");
+    check((await progress(p).locator('[data-ring-cell="rule"][data-state="skipped"]').count()) === 1, "K 规则段画虚线");
     await shot(p, "K-跳过-还差规则");
     await progress(p).locator("[data-hatch-row]").hover();
     await p.locator("[data-hatch-parts]").first().waitFor({ timeout: 3000 });

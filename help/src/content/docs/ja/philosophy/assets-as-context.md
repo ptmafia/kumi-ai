@@ -4,7 +4,7 @@ description: あなたが残したアセットが Kumi のコンテキストに�
 type: philosophy
 audience: both
 assets: [ontology, memory, file, skill]
-capabilities: [O17, A04, A05]
+capabilities: [O17, A04, A05, A07]
 philosophy: [everything-is-an-asset, shared-understanding]
 roles: [owner, editor, member, viewer]
 verified: 2026-10-25@fff2ba85

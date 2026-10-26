@@ -15,6 +15,7 @@ import type { OntologyChangesData } from "../../../shared/ontology/changes";
 import { appliesOnConfirm } from "../cards/bodies/ontologyChangesModel";
 import { automationSummary } from "../automations/cardSummary";
 import { uiConfigSummary } from "../ui-config/model";
+import { learnSummary } from "../learn/summary";
 import { coreDisplayName, isDefaultCoreName } from "../../../shared/ontology/core-titles.ts";
 
 /** label：代码块的无障碍名；toggle：折叠时展开按钮上的字（「查看内容（120 行）」） */
@@ -33,6 +34,16 @@ export type ApprovalSummary = {
   warnings?: string[];
   /** 不能确认的原因（例如自动规则试跑没能完成）：确认按钮禁用，旁边写原因；只能拒绝 */
   blocked?: string;
+  /** 拒绝按钮的字（不写 =「拒绝」；学一下是「不用」） */
+  deny?: string;
+  /** 主按钮随参数变的字（学一下：勾掉几条，「记下这 N 条」跟着变）；返回 null = 现在不能确认（一条都没勾），写 blockedFor */
+  confirmFor?: (args: Record<string, unknown>) => string | null;
+  /** confirmFor 返回 null 时旁边写的原因 */
+  blockedFor?: string;
+  /** confirmFor 返回 null 时主按钮（不能点）上的字 */
+  confirmEmpty?: string;
+  /** 预览面板里直接改参数（勾选框），不出「直接改」开关 */
+  inlineEdit?: boolean;
 };
 
 /** 超过这么多行（或字符）的代码块默认折叠 */
@@ -286,6 +297,8 @@ const BUILTIN: Record<string, (a: Record<string, unknown>, resources: Resource[]
   update_automation: (a, _r, preview) => automationSummary(preview, a, "update"),
   // 改界面（server/ui-config/tool.ts）：前后对比在预览面板（UiConfigCardView）里；标题写改谁的、主按钮「应用」
   update_ui_config: (a, _r, preview) => uiConfigSummary(preview, a),
+  // 学一下（server/learn/tool.ts）：学到的 N 条在预览面板（LearnPreview）里，勾选直接改参数；主按钮「记下这 N 条」随勾选变，拒绝写「不用」
+  save_learnings: (a, _r, preview) => learnSummary(preview, a),
   // 按需同步（server/ontology/sync-tools.ts）：同步什么、回填多久、条数与容量在预览面板（SyncCardView）里；主按钮「开始同步」
   // 标题与卡头的工具名相同（「同步数据到 Kumi」）就不再另起一个框重复；具体同步什么写在面板第一行
   sync_data: () => ({ title: t("同步数据到 Kumi"), facts: [], code: [], confirm: t("开始同步") }),

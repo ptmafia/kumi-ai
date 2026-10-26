@@ -917,6 +917,13 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       }
       if (parts[1] === "receipts" && parts[3] === "revert" && parts.length === 4 && method === "POST") return send(res, await D.revertDecision(ctx, parts[2]));
     }
+    // 学一下（server/learn/service.ts，设计 docs/superpowers/specs/2026-10-26-l-design.md §7）：结果卡现取、逐条 / 全部撤回
+    if (parts[0] === "learnings") {
+      const L = await import("./learn/service.ts");
+      if (parts[1] === "batches" && parts.length === 3 && method === "GET") return send(res, await L.batchView(ctx, parts[2]));
+      if (parts[1] === "batches" && parts[3] === "revert" && parts.length === 4 && method === "POST") return send(res, await L.revertBatch(ctx, parts[2]));
+      if (parts[1] === "items" && parts[3] === "revert" && parts.length === 4 && method === "POST") return send(res, await L.revertItem(ctx, parts[2]));
+    }
     if (parts[0] === "bootstrap" && method === "GET") {
       const list = await workspaces(user.id);
       // 会话不再全量下发（规模化审查 S-04 / S-05）：只带侧边栏「最近」（真实会话、未归档、最近 30 个）与运行中的会话；

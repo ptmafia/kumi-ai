@@ -2100,6 +2100,14 @@ export async function compileTools(
   } catch (e) {
     console.warn(`[tools] 改界面工具编译失败，这次运行不带它：` + (e instanceof Error ? e.message : String(e)));
   }
+  // 学一下（server/learn/tool.ts）：只给 Kumi 自己的顶层对话；一律要确认（确认卡 learn：学到的 N 条，可逐条勾掉）
+  try {
+    const { compileLearnTool } = await import("../learn/tool.ts");
+    const t = await compileLearnTool(tc, { check, markReadOnly, markIdempotent, textResult });
+    if (t) tools.push(t);
+  } catch (e) {
+    console.warn(`[tools] 学一下工具编译失败，这次运行不带它：` + (e instanceof Error ? e.message : String(e)));
+  }
   // 外部信号与背景信息（server/ontology/signals/tools.ts）：接入（确认）、现在采集（对话里确认，自动化会话里不等人）、按时间 / 地区 / 关联查
   try {
     const { compileSignalTools } = await import("../ontology/signals/tools.ts");
@@ -3628,6 +3636,14 @@ export async function compileAllTools(
     if (helpTool && initialActiveTools(out, tc).length > firstRoundTools()) {
       out = out.filter((t) => t !== helpTool);
       tc.labels.delete(READ_HELP);
+    }
+    // 还满着时学一下（server/learn/tool.ts）让位——只在这个对话里还没有可学的材料（附件、@ 资产、链接、一大段文字）时：
+    // 用户贴了材料的那一轮照样有（设计 docs/superpowers/specs/2026-10-26-l-design.md §6）
+    const { LEARN_TOOL } = await import("../../shared/learn.ts");
+    const learnTool = out.find((t) => t.name === LEARN_TOOL);
+    if (learnTool && initialActiveTools(out, tc).length > firstRoundTools() && !(await (await import("../learn/tool.ts")).learnMaterialPresent(tc))) {
+      out = out.filter((t) => t !== learnTool);
+      tc.labels.delete(LEARN_TOOL);
     }
   }
   // 运行保护：判定为重复的只读调用直接返回之前的结果（server/engine/loop-guard.ts）

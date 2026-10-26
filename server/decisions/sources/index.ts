@@ -10,3 +10,4 @@ import "./setup-request.ts";
 import "./paused.ts";
 import "./uncertified-metric.ts";
 import "./ontology-change.ts";
+import "./learned.ts";

@@ -66,7 +66,7 @@ async function isEvalSession(tc: ToolContext): Promise<boolean> {
 }
 
 /** 这次运行看得到的本体（每次现取：同一个对话里刚新加的一类马上能用） */
-async function runtimeOf(tc: ToolContext): Promise<OntologyRuntime> {
+export async function runtimeOf(tc: ToolContext): Promise<OntologyRuntime> {
   const cfg = await agentCfgOf(tc);
   const ids = cfg.ontology?.ids ?? [];
   if (!ids.length) fail(400, "还没有已发布的本体：先搭建公共本体，再记背景信息");
@@ -182,7 +182,7 @@ function entryBrief(t: ObjectTypeDef, r: Record<string, unknown>): string {
 }
 
 /** 「对话录入 · 10/15」：来源写清怎么来的 */
-function chatSource(): string {
+export function chatSource(): string {
   // i18n-ignore：写进数据的来源说明（团队内容）
   return "对话录入";
 }
@@ -218,7 +218,7 @@ const defineParams = Type.Object({
   sync: Type.Optional(Type.Object({ integration: Type.String({ description: "集成的 id 或标识" }), action: Type.String({ description: "读动作名" }), input: Type.Optional(Type.Record(Type.String(), Type.Unknown())), mode: Type.Union([Type.Literal("table"), Type.Literal("document")]), items: Type.Optional(Type.String()) })),
   defaultMargin: Type.Optional(Type.Number({ minimum: 0.01, maximum: 0.99, description: "利润与成本模板：平均毛利率（0–1，例如 0.45），给了就同时加「毛利 ROAS」指标" })),
 });
-type DefineArgs = Static<typeof defineParams>;
+export type DefineArgs = Static<typeof defineParams>;
 
 /**
  * 自己写的一类和哪个内置模板对上：strong = 类型名就是模板的名字 / id，或显示名就是模板的显示名 / 常见叫法；
@@ -429,7 +429,7 @@ type SyncArgs = Static<typeof syncParams>;
 
 type SyncPlan = { type: ObjectTypeDef & { ontologyId: string }; integration: Resource<IntegrationConfig>; action: string; label: string; rows: Record<string, unknown>[]; unmatched: string[]; previous: number; truncated: boolean };
 
-async function integrationOf(ctx: Context, ref: string): Promise<Resource<IntegrationConfig>> {
+export async function integrationOf(ctx: Context, ref: string): Promise<Resource<IntegrationConfig>> {
   const list = (await resources(asUser(ctx), "integration")) as Resource<IntegrationConfig>[];
   const r = list.find((x) => x.id === ref) ?? list.find((x) => x.data?.slug === ref) ?? list.find((x) => x.name === ref);
   if (!r) fail(404, "找不到集成「{name}」：先在这个对话里接入（Google Sheets、Notion 等），连接账号后再同步", { name: String(ref).slice(0, 60) });
@@ -551,6 +551,53 @@ function goalLine(g: GoalProgress): string {
   return `目标「${g.goal}」${scope}：${g.metric} ${dir} ${fmt(g.target)}，${g.measured.from}–${g.measured.to} 实际 ${fmt(g.actual)}${g.currency ? ` ${g.currency}` : ""}${pct}${gap}${proj}`;
 }
 
+/**
+ * 新加一类背景信息并尽量直接生效（define_context_type 确认后、学一下第一次写某一类时共用）：只新增的类型自动应用；
+ * 带新指标时能发布的人确认即评审通过，否则进草稿待评审（pendingNote 写原因）。
+ */
+export async function defineContextType(t: ToolContext, p: DefineArgs): Promise<{ type: ObjectTypeDef; published: boolean; pendingNote: string }> {
+  const { changes, type, coreId } = await defineChanges(t, p);
+  const user = asUser(t.ctx);
+  const saved = await saveChangeSet(user, { target: "core", changes }, { by: t.ctx.userId ?? "", via: "assistant", sessionId: t.sessionId }, { locale: localeOf(t) });
+  let published = !!saved.autoApplied && saved.autoApplied.count >= changes.length;
+  let pendingNote = "";
+  if (!published) {
+    // 带着新指标（必须评审）：能发布的人在确认卡上确认过，就是评审通过（§3.3「同一张卡，不叠加」）
+    if (await canPublishOntology(user, coreId).catch(() => false)) {
+      const d = ontologyData(await getOntology(user, coreId));
+      const open = changes.filter((c) => !(d.published?.types ?? []).some((x) => x.name === c.name) && !(d.published?.metrics ?? []).some((m) => "name" in m && m.name === c.name));
+      const { normalizeChange } = await import("../../../shared/ontology/diff.ts");
+      const ops = open.map((c) => normalizeChange(c as never));
+      const r = await autoApply(user, coreId, ops, { approved: true }).catch((e) => {
+        pendingNote = zh(e);
+        return null;
+      });
+      published = r?.status === "applied" || (!open.length && !!saved.autoApplied);
+    } else pendingNote = "带着新指标，要能发布公共本体的人评审通过后才生效";
+  }
+  return { type, published, pendingNote };
+}
+
+/** 查到的条目里有学一下学来的：记成出处「学到的」（同一条只记一次） */
+async function noteLearned(t: ToolContext, oids: string[]): Promise<void> {
+  const { learnedByOids } = await import("../../learn/service.ts");
+  const hits = await learnedByOids(t.ctx.workspaceId, oids);
+  if (!hits.size) return;
+  const { noteSources } = await import("../../engine/sources.ts");
+  const seen = new Set<string>();
+  const refs = [...hits.values()]
+    .filter((r) => (seen.has(r.id) ? false : (seen.add(r.id), true)))
+    .map((r) => ({ kind: "learned" as const, id: r.id, name: r.title.slice(0, 60), learn: { kind: r.kind, source: r.sourceName, ...(r.sourceAssetId ? { assetId: r.sourceAssetId } : {}), quote: r.quote.slice(0, 200), ...(r.paragraph != null ? { paragraph: Number(r.paragraph) } : {}), at: Number(r.createdAt) } }));
+  noteSources(t, refs);
+}
+
+/** 这次运行看得到的本体里按内置模板建的那一类背景信息（学一下按模板找「策略与原则」等）；没有为 null */
+export function contextTypeByTemplate(rt: OntologyRuntime, templateId: string): (ObjectTypeDef & { ontologyId: string }) | null {
+  const tpl = contextTemplateOf(templateId);
+  const all = [...rt.types.values()].filter((t) => isContextType(t));
+  return all.find((t) => t.context?.template === templateId) ?? (tpl ? (all.find((t) => t.name === tpl.name) ?? null) : null);
+}
+
 // ---------------------------------------------------------------- 编译
 
 export async function compileContextTools(tc: ToolContext, kit: OntologyToolKit): Promise<KumiTool<ToolContext>[]> {
@@ -582,6 +629,8 @@ export async function compileContextTools(tc: ToolContext, kit: OntologyToolKit)
       const period = contextPeriod(rt, p.period as never);
       const r = await findContext(asUser(t.ctx), rt, { ...(period ? { period } : {}), ...(p.objects?.length ? { objects: p.objects } : {}), ...(p.ids?.length ? { ids: p.ids } : {}), ...(p.keywords?.length ? { keywords: p.keywords } : {}), ...(p.about ? { about: p.about } : {}), ...(p.types?.length ? { types: p.types } : {}), ...(p.region?.trim() ? { region: p.region.trim() } : {}), ...(p.kinds?.length ? { kinds: p.kinds } : {}) }, { signal: context?.abortSignal });
       const strategies = r.entries.filter((e) => e.kind === "strategy");
+      // 学一下学来的条目：回答上方「用到：」记一条「学到的」（设计 docs/superpowers/specs/2026-10-26-l-design.md §5）
+      await noteLearned(t, r.entries.filter((e) => !e.external).map((e) => e.id)).catch(() => {});
       // 外部信号才有的：大促时段、实时天气（server/ontology/signals/find.ts）
       const { signalExtras, UNTRUSTED_NOTE } = await import("../signals/find.ts");
       const today = new Date().toISOString().slice(0, 10);
@@ -654,25 +703,7 @@ export async function compileContextTools(tc: ToolContext, kit: OntologyToolKit)
     async execute(id: string, p: DefineArgs, _u: unknown, t: ToolContext, _inv: unknown, context: ChordContext) {
       await kit.check(t, context);
       if (await isEvalSession(t)) fail(403, "评估运行：写操作不执行。不要重试，直接说明你本来要做什么。");
-      const { changes, type, coreId } = await defineChanges(t, p);
-      const user = asUser(t.ctx);
-      const saved = await saveChangeSet(user, { target: "core", changes }, { by: t.ctx.userId ?? "", via: "assistant", sessionId: t.sessionId }, { locale: localeOf(t) });
-      let published = !!saved.autoApplied && saved.autoApplied.count >= changes.length;
-      let pendingNote = "";
-      if (!published) {
-        // 带着新指标（必须评审）：能发布的人在确认卡上确认过，就是评审通过（§3.3「同一张卡，不叠加」）
-        if (await canPublishOntology(user, coreId).catch(() => false)) {
-          const d = ontologyData(await getOntology(user, coreId));
-          const open = changes.filter((c) => !(d.published?.types ?? []).some((x) => x.name === c.name) && !(d.published?.metrics ?? []).some((m) => "name" in m && m.name === c.name));
-          const { normalizeChange } = await import("../../../shared/ontology/diff.ts");
-          const ops = open.map((c) => normalizeChange(c as never));
-          const r = await autoApply(user, coreId, ops, { approved: true }).catch((e) => {
-            pendingNote = zh(e);
-            return null;
-          });
-          published = r?.status === "applied" || (!open.length && !!saved.autoApplied);
-        } else pendingNote = "带着新指标，要能发布公共本体的人评审通过后才生效";
-      }
+      const { type, published, pendingNote } = await defineContextType(t, p);
       void id;
       return kit.textResult({
         // 字段带必填与单选的可选值：之后 record_context 只能写这些值

@@ -15,6 +15,7 @@ import { useComposerAttachments } from "@/features/conversation/useComposerAttac
 import { isPreviewImage } from "../../../shared/attachments";
 import { setOutbox } from "@/features/conversation/outbox";
 import { addReference, type ReferenceRef } from "@/features/conversation/references";
+import { learnPrefix } from "@/features/learn/model";
 import { commandRequest, commandsFor, kumiView, lockedCommandOf, looksLikeCommand, usableCommands } from "@/features/conversation/slash";
 import { enableRouteFor } from "@/features/conversation/enableBuiltin";
 import { agentGroup, mentionableAgents, readRecentMentions, rememberMention } from "@/features/conversation/mentionAgents";
@@ -256,8 +257,10 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
   };
 
   /** text：首页「接上就答」里点的接着问（点一下就发出，不先放进输入框） */
+  const [learnOn, setLearnOn] = useState(false);
   const send = async (text?: string) => {
-    const input = (text ?? draft).trim();
+    // 选了「+ → 学一下」：发出去的话前面带上「学一下：」（src/features/learn/model.ts learnPrefix）
+    const input = text === undefined && learnOn ? learnPrefix(draft, t) : (text ?? draft).trim();
     if (!input || busy) return;
     // 没开启的内置技能：输入框里已经写明原因、发送键不可用；键盘等路径再兜一次，不当普通消息发出去
     if (lockedCommandOf(input, commands)) return;
@@ -287,6 +290,7 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
       handOffAttachments(new Set(sent.map((a) => a.id)));
       setReasoning(null);
       if (text === undefined) setDraft("");
+      if (text === undefined) setLearnOn(false);
       setReferences([]);
       setMentionId(null);
       go({ name: "chat", sessionId: s.id });
@@ -371,6 +375,7 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
                 : undefined
             }
             // 「+」菜单的「让 Kumi 搭」：选了就是这条消息显式进入搭建；入口按钮带来的意图也显示成同一个标签
+            learn={!mentioned && canEdit ? { value: learnOn, onChange: setLearnOn } : undefined}
             build={!mentioned ? { options: buildOptions, value: sendIntent?.kind ?? null, onChange: (id) => (id ? chooseBuild(id as SessionBuildKind) : removeIntent()), ...(sendIntent ? { chip: { ...buildChip(sendIntent), ...(sendIntent.target ? { target: sendIntent.target } : {}) } } : {}) } : undefined}
             reasoning={reasoningSupported && answering ? { value: reasoning, agentLevel: answering.data.reasoningLevel ?? "off", onChange: setReasoning } : undefined}
             approval={

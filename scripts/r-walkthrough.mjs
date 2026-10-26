@@ -246,6 +246,12 @@ try {
     const live = await p.locator("[data-hatch-progress] [role=status]").innerText();
     check(live.includes(n.name) && live.length > 20, `${n.key} 读屏播报：${live}`);
     await shot(p, `N-${n.key}-5-定格`);
+    const fits = await p.evaluate(() => {
+      const tag = document.querySelector("[data-session-hatch]");
+      const title = tag?.parentElement?.querySelector("span.truncate");
+      return !!title && title.scrollWidth <= title.clientWidth + 1;
+    });
+    check(fits, `${n.key} 会话名不被「已孵化」标签挤成省略号（放不下时标签只留记号）`);
     // 刷新不再播
     await p.reload();
     await progress(p).waitFor();
@@ -280,6 +286,7 @@ try {
     await p.locator("[data-hatch-ring-button]").click();
     await p.locator("[data-hatch-parts]").first().waitFor({ timeout: 5000 });
     await shot(p, "M-390-抽屉-点环展开四格", { crop: false });
+    check((await p.locator("[data-hatch-birth-link]").count()) === 0, "M 点环展开四格时链接行收起（卡底已有「看诞生记录」，不重复、不被挤到卡片下面）");
     await p.setViewportSize({ width: 1440, height: 900 });
   }
 

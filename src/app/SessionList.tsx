@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { MoreHorizontal } from "lucide-react";
 import type { AgentConfig, Bootstrap, Resource, Session } from "../../shared/types";
 import { AgentAvatar, agentAvatarProps } from "@/components/AgentAvatar";
@@ -141,6 +141,16 @@ function SessionRow({
   };
   // 搭建过的会话（UX 审查 #10，与全部会话页一致）：行文字是会话名，旁边一个小标签「搭建中 / 搭建」
   const build = hatch ? null : buildListTag(session.build);
+  // 「孵化中 / 已孵化」标签把会话名挤成省略号时（英文、日文常见）只留记号：会话名优先
+  const titleRef = useRef<HTMLSpanElement>(null);
+  const fitKey = `${name}|${hatch?.text ?? ""}`;
+  const [compactFor, setCompactFor] = useState<string | null>(null);
+  const compact = !!hatch && compactFor === fitKey;
+  useLayoutEffect(() => {
+    const el = titleRef.current;
+    if (!hatch || compact || !el) return;
+    if (el.scrollWidth > el.clientWidth + 1) setCompactFor(fitKey);
+  });
   const agentName = kumi ? "Kumi" : (agent?.name ?? t("已删除的 Agent"));
   const full = hint ? `${name} · ${hint}` : name;
   return (
@@ -163,13 +173,13 @@ function SessionRow({
       >
         {kumi ? <KumiMark size={16} /> : <AgentAvatar {...agentAvatarProps(agent)} gone={!agent} size="2xs" />}
         <SessionBadges badges={badges} dense>
-          <span className="min-w-0 flex-1 truncate">{name}</span>
+          <span ref={titleRef} className="min-w-0 flex-1 truncate">{name}</span>
           {hint && (
             <span data-session-hint className="shrink-0 text-micro tabular-nums text-ink-3">
               {hint}
             </span>
           )}
-          {hatch && <HatchTag tag={hatch} />}
+          {hatch && <HatchTag tag={hatch} compact={compact} />}
           {build !== null && (
             <span data-session-build className="shrink-0 rounded-full bg-surface-2 px-1.5 text-micro leading-4 text-ink-3">
               {build}

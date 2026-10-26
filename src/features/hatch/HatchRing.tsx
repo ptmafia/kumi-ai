@@ -113,17 +113,26 @@ export function HatchSegmentIcon({ cell, state = "lit", size = 14 }: { cell: Hat
   );
 }
 
-/** 会话列表里「开始使用 Kumi」的小标签：「孵化中」/ 合上的小环 +「已孵化」（hatchListTag） */
-export function HatchTag({ tag, className }: { tag: { text: string; closed: boolean }; className?: string }) {
+/**
+ * 会话列表里「开始使用 Kumi」的小标签：「孵化中」/ 合上的小环 +「已孵化」（hatchListTag）。compact：会话名放不下时只留记号
+ * （孵化中是没合上的小环），文字放进悬停提示与读屏——会话名优先，不被标签挤成省略号。
+ */
+export function HatchTag({ tag, className, compact = false }: { tag: { text: string; closed: boolean }; className?: string; compact?: boolean }) {
   return (
-    <span data-session-hatch className={cn("inline-flex shrink-0 items-center gap-1 rounded-full bg-surface-2 px-1.5 text-micro leading-4 text-ink-3", className)}>
-      {tag.closed && (
+    <span data-session-hatch data-compact={compact ? "" : undefined} title={compact ? tag.text : undefined} className={cn("inline-flex shrink-0 items-center gap-1 rounded-full bg-surface-2 text-micro leading-4 text-ink-3", compact ? "px-1 py-[3px]" : "px-1.5", className)}>
+      {tag.closed ? (
         <svg aria-hidden viewBox="0 0 32 32" width={10} height={10} fill="none" className="shrink-0">
           <circle cx={C} cy={C} r={R - 1} className="stroke-accent-ink" strokeWidth={6} />
           <circle cx={C} cy={C} r={5.5} className="fill-accent-ink" />
         </svg>
+      ) : (
+        compact && (
+          <svg aria-hidden viewBox="0 0 32 32" width={10} height={10} fill="none" className="shrink-0">
+            <path d={`M ${point(0)} A ${R} ${R} 0 1 1 ${point(-80)}`} className="stroke-ink-3" strokeWidth={5} strokeLinecap="round" />
+          </svg>
+        )
       )}
-      {tag.text}
+      <span className={compact ? "sr-only" : undefined}>{tag.text}</span>
     </span>
   );
 }

@@ -14,7 +14,7 @@ import { msg } from "../../../shared/i18n/index.ts";
 import type { BirthItem, BirthRecord, BirthRoute } from "../../../shared/hatch";
 import { cellState, formatHatchTime, offsetText } from "@/features/hatch/model";
 import { HatchRing, HatchSegmentIcon } from "@/features/hatch/HatchRing";
-import { HATCH_CELLS, allReal, type HatchCell } from "../../../shared/hatch";
+import { HATCH_CELLS, allReal, type HatchCell, type HatchCells } from "../../../shared/hatch";
 import type { OnboardingApi } from "./OnboardingContext";
 import { Chip, ChipRow } from "./Chips";
 
@@ -47,12 +47,14 @@ function openAnswer() {
 export function BirthCard({ birth, text, ob, onAsk }: { birth: BirthRecord; text: string; ob: OnboardingApi | null; onAsk?: (text: string) => void }) {
   // 同一段对话里可能有两张（回到接数据后重写一份）：标题 id 不能重复
   const titleId = useId();
-  const states = Object.fromEntries(HATCH_CELLS.map((c) => [c, cellState({ cells: birth.cells, skipped: birth.skipped }, c)])) as Record<HatchCell, ReturnType<typeof cellState>>;
+  // 早先写下的记录没有 cells / skipped（孵化闭环之前）：按列出的项推出四格
+  const cells = birth.cells ?? (Object.fromEntries(HATCH_CELLS.map((c) => [c, birth.items.some((x) => x.kind === c && !x.sample) ? "lit" : "waiting"])) as HatchCells);
+  const states = Object.fromEntries(HATCH_CELLS.map((c) => [c, cellState({ cells, skipped: birth.skipped ?? [] }, c)])) as Record<HatchCell, ReturnType<typeof cellState>>;
   const afterOntology = (i: number) => birth.items.slice(0, i).some((x) => x.kind === "ontology");
-  const closed = allReal(birth.cells);
+  const closed = allReal(cells);
   // 已经合上（之后重写过一份合上的）：这份旧记录里的「还能长出来的」过期了，收起并指向下面最新那份
   const stale = !closed && !!ob?.state?.hatch?.birthClosed;
-  const grown = HATCH_CELLS.filter((c) => birth.cells[c] === "lit").length;
+  const grown = HATCH_CELLS.filter((c) => cells[c] === "lit").length;
   return (
     <section data-hatch-birth aria-labelledby={titleId} className="relative flex min-w-0 flex-col gap-3 rounded-xl border border-border-soft bg-surface px-4 py-3 outline-none">
       {birth.later && <p className="m-0 text-caption text-ink-2">{t("hatch::四样都长齐了，这是按现在的资产重写的诞生记录。")}</p>}

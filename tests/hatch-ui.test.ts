@@ -168,3 +168,13 @@ test("复核 I11 与卡片标题：卡底写「四样都长出来，环就合上
   assert.doesNotMatch(html, /aria-expanded/, "整行是跳转按钮，不标展开");
   assert.match(html, /aria-keyshortcuts="ArrowDown"/);
 });
+
+test("复核 M4：上线前写下的诞生记录没有 cells（3008 的演示数据）：按列出的项推出四格，不报错", async () => {
+  const { BirthCard } = await import("../src/features/onboarding/BirthCard.tsx");
+  const items = [
+    { kind: "ui", at: 1, label: "团队默认 v1", route: { name: "asset", assetId: "a" } },
+    { kind: "connection", at: 2, label: "Meta 广告", route: { name: "connection", id: "i" } },
+  ];
+  const html = renderToStaticMarkup(h(BirthCard, { birth: { name: "旧空间", start: 0, ms: 1000, items, next: [] } as any, text: "", ob: null }));
+  assert.match(html, /旧空间 已经长出 2 \/ 4/);
+});

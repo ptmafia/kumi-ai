@@ -216,7 +216,7 @@ export function HatchProgress({ view, fresh, ws }: { view: HatchView; fresh: Hat
         </PopoverContent>
       </Popover>
       {narrow && open && <div className="mx-1 mt-1 rounded-lg border border-border-soft bg-surface p-1.5">{card}</div>}
-      {hatched && swapped && !seen && (
+      {hatched && swapped && !seen && !(narrow && open) && (
         <button type="button" data-hatch-birth-link onClick={toBirth} className="relative hit-area mt-0.5 ml-[48px] flex items-center gap-1 rounded-md px-0.5 text-caption font-medium text-accent-ink outline-none hover:underline focus-visible:shadow-focus">
           {t("hatch::看看它是怎么长出来的")}
           <ArrowRight aria-hidden className="size-3.5" />

@@ -136,7 +136,11 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   compute_metric: (a) => ontologyStep("compute_metric", a),
   // 改进建议（P1 E1）：Agent 记下用户的纠正、问到本体里没有的概念（界面不出现「缺口」这个词）
   // 纠正（kind = correction）：回答下面另有「下次也按这个算？」，这一步只说记下了（T 可信与可控，不和那一行说两遍）
-  report_ontology_gap: (a) => ({ kind: "ontology", kindLabel: t("本体"), name: a.kind === "correction" ? t("记下了这次纠正") : str(a.term) ? t("记下了「{term}」，之后用来改进本体", { term: str(a.term) }) : t("记下本体要改进的地方") }),
+  // 缺什么自己提（流 g）：Kumi 补得上的种类写「记下了要补的」，不说改进本体
+  report_ontology_gap: (a) =>
+    ["connection", "action", "dashboard", "report", "skill"].includes(str(a.kind))
+      ? { kind: "ontology", kindLabel: t("本体"), name: str(a.term) ? t("记下了要补的「{term}」", { term: str(a.term) }) : t("记下了要补的东西") }
+      : { kind: "ontology", kindLabel: t("本体"), name: a.kind === "correction" ? t("记下了这次纠正") : str(a.term) ? t("记下了「{term}」，之后用来改进本体", { term: str(a.term) }) : t("记下本体要改进的地方") },
   // 上传文件导入（server/ontology/import-tools.ts）
   list_import_files: () => ({ kind: "ontology", kindLabel: t("本体"), name: t("查看可导入的文件") }),
   preview_import: () => ({ kind: "ontology", kindLabel: t("本体"), name: t("预览导入") }),

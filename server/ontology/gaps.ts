@@ -172,6 +172,15 @@ export async function recordGap(tc: ToolContext, e: Omit<GapEvent, "userId" | "r
   }
 }
 
+/** 这次运行记不记缺口 / 建议（评估、调试、搭建模式、基准问题评估都不记；缺什么自己提 server/suggestions/ 共用这一条） */
+export async function recordingSkipped(tc: ToolContext): Promise<boolean> {
+  try {
+    return (await runState(tc)).skip;
+  } catch {
+    return true;
+  }
+}
+
 /** compute_metric 算成功了一次（ontologyId 是指标所属的本体，metric 是规范名）：运行结束时写 asked 行 */
 export async function noteMetricComputed(tc: ToolContext, ontologyId: string, metric: string): Promise<void> {
   try {

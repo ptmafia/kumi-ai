@@ -286,6 +286,9 @@ export async function offerMissing(rec: RunRecord, platforms: PlatformName[], te
   rec.connectOffer = info;
   const { emit } = await import("../runtime.ts");
   emit(rec.ctx, rec.runId, CONNECT_OFFER_EVENT, info);
+  // 缺什么自己提（流 g）：有内置模板的平台记一笔「建议补上」（同一轮模型再用 report_ontology_gap 记同一个平台只算一次）
+  const { recordFromRun } = await import("../suggestions/record.ts");
+  for (const p of add) if (p.standard) await recordFromRun({ ...tc, ctx: rec.ctx, sessionId: rec.sessionId, runId: rec.runId }, { kind: "connection", term: p.label, platform: p.standard });
 }
 
 /** 中日文平台名两边不留空格（「帮我接入 抖音 的数据」→「帮我接入抖音的数据」；TikTok 这类拉丁字母名照留） */

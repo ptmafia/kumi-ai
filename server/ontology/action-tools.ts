@@ -120,12 +120,14 @@ function idTail(plan: ActionPlan): string {
 async function previewBatch(tc: ToolContext, rt: OntologyRuntime, a: RuntimeAction, args: ActionArgs, oids: string[], schema: Record<string, unknown>): Promise<PreviewView> {
   if (a.review?.when) throw new CallRefused(`动作「${a.title}」要先请别人评审，一次只能对一个对象调用（用 object），不能用 objects。`);
   const bp = await planBatch(asUser(tc.ctx), rt, a, args, oids);
-  if (!bp.ok.length)
+  if (!bp.ok.length) {
+    await noteWriteGaps(tc, bp.skipped.map((x) => x.next));
     throw new CallRefused(
       [`动作「${a.title}」这 ${oids.length} 个都不能执行：`, ...bp.skipped.slice(0, 10).map((x, i) => `${i + 1}. 「${x.title}」：${x.reason}`), "如实告诉用户原因（例如都已经是这个状态了），不要再调。"].join("\n") +
         // 结构化的下一步（缺写动作 → 回答下面「只能读」+「开启写权限」，fix/pause-readonly）：与单个对象的拒绝一样放在末尾
         nextTrailer(bp.skipped.map((x) => x.next)),
     );
+  }
   const first = bp.ok[0].plan;
   // 集成动作：卡上写「会改 Meta 里的设置」与前置条件（与单个对象的确认卡同一份说明，取第一个对象的）
   let base: OntologyActionPreview | null = null;
@@ -256,6 +258,17 @@ async function canEdit(ctx: Context, rt: OntologyRuntime, a: RuntimeAction): Pro
   }
 }
 
+/** 缺什么自己提（流 g）：动作因为集成里缺写动作被拦下（能看不能改）时记一笔「建议补上」；记不上不影响拒绝 */
+async function noteWriteGaps(tc: ToolContext, nexts: (ActionIssue["next"] | undefined)[]): Promise<void> {
+  const { recordFromRun } = await import("../suggestions/record.ts");
+  const seen = new Set<string>();
+  for (const n of nexts) {
+    if (!n || n.kind !== "add_actions" || n.write !== true || seen.has(n.integrationId)) continue;
+    seen.add(n.integrationId);
+    await recordFromRun(tc, { kind: "action", term: `${n.name || n.integration} · ${n.actionTitle ?? ""}`.trim(), integrationId: n.integrationId, integrationName: n.name || n.integration, ...(n.actionTitle ? { actionTitle: n.actionTitle } : {}), ...(n.platform ? { platform: n.platform } : {}) });
+  }
+}
+
 /** 给模型的拒绝原因：逐条写违反了什么，改了再调 */
 export function refusalText(a: Pick<RuntimeAction, "title">, plan: ActionPlan): string {
   const list = plan.errors.map((e, i) => `${i + 1}. ${issueText(e)}`).join("\n");
@@ -326,7 +339,10 @@ async function compileActionTool(tc: ToolContext, kit: OntologyToolKit, rt: Onto
       if (oids) return previewBatch(tc, fresh, action, (args ?? {}) as ActionArgs, oids, schema as unknown as Record<string, unknown>);
       if (a.op === "update" && !(args as ActionArgs | undefined)?.object) throw new CallRefused(`动作「${action.title}」要写 object（一个对象的 _oid），或者 objects（多个对象的 _oid）。`);
       const plan = await planAction(asUser(tc.ctx), fresh, action, (args ?? {}) as ActionArgs);
-      if (plan.errors.length) throw new CallRefused(refusalText(action, plan));
+      if (plan.errors.length) {
+        await noteWriteGaps(tc, plan.errors.map((e) => e.next));
+        throw new CallRefused(refusalText(action, plan));
+      }
       const view =
         action.kind === "integration" && plan.integrationRef ? await integrationActionPreview(asUser(tc.ctx), action, plan, actionType(fresh, action), schema as unknown as Record<string, unknown>) : actionPreview(action, plan, schema as unknown as Record<string, unknown>);
       // 不是刚才名单里的那个、只是同名（真实复测 r15 P0）：卡上提醒

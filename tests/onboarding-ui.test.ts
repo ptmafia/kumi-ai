@@ -134,7 +134,7 @@ test("孵化确认卡（已经确认过）：显示确认时起的名字（不�
 });
 
 test("同一段对话里两张诞生记录：标题的 id 不重复", () => {
-  const birth = { name: "x", start: 0, ms: 1000, items: [], next: [] };
+  const birth = { name: "x", start: 0, ms: 1000, items: [], next: [], cells: { ui: "lit", connection: "lit", ontology: "lit", rule: "waiting" } as const, skipped: [] };
   const one = render({ v: 1, step: "birth", text: "", birth } as OnboardingNoteDetails, api(st({ current: null }), null), "a");
   const two = render({ v: 1, step: "birth", text: "", birth } as OnboardingNoteDetails, api(st({ current: null }), null), "b");
   const id = (h: string) => h.match(/aria-labelledby="([^"]+)"/)![1];

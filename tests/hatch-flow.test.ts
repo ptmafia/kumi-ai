@@ -171,6 +171,8 @@ test("「先用示例数据看看」：界面照样写、接数据跳过；连�
   const b = await boot(as);
   assert.equal(b.workspace.name, "示例的空间", "名字没改：不改名");
   assert.deepEqual(b.hatch.cells, { ui: "lit", connection: "sample", ontology: "sample", rule: "waiting" });
+  assert.equal(b.hatch.lit, 1, "示例不算进度");
+  assert.deepEqual(b.hatch.skipped, [], "示例点亮的不是跳过");
   const ns = await notes(sid, as);
   assert.equal(ns.find((n) => n.step === "answer")?.answer?.sample, true);
   assert.equal((await app.request("/ui-config", "GET", undefined, as)).body.team.version, 1);
@@ -183,6 +185,10 @@ test("「以后再接」：界面照样启用，格子保持等待", async () =>
   assert.ok(r.body.state.skipped.includes("connect"));
   const b = await boot(as);
   assert.deepEqual(b.hatch.cells, { ui: "lit", connection: "waiting", ontology: "waiting", rule: "waiting" });
+  assert.deepEqual(b.hatch.skipped, ["connection"], "跳过了接数据：连接画虚线、写「还差连接」");
+  assert.ok(b.hatch.startedAt > 0);
+  assert.ok(b.hatch.detail.uiAssetId);
+  assert.equal(b.hatch.detail.uiVersion, 1);
   assert.deepEqual(b.ui.effective, ROLE_TEMPLATES.content);
 });
 
@@ -258,11 +264,14 @@ test("接上 Meta → 连接、本体、第一个答案亮；建好第一条规�
   assert.ok(birth.birth.items[4].route.ruleId);
   assert.ok(birth.birth.next.length <= 2);
   assert.ok(birth.birth.next.every((n: any) => !n.resume), "接好了：不用再回到接数据");
+  assert.deepEqual(birth.birth.cells, { ui: "lit", connection: "lit", ontology: "lit", rule: "lit" }, "合上的记录：标题前画合上的环");
+  assert.equal((await view()).state.hatch.birthClosed, true, "在对话里合上：记下最近那份是合上的，bootstrap 不再重写");
   // 读 bootstrap 不改上手状态（以前全亮时在读里写 hatchedAt，会和运行结束钩子的比较后写撞上，「今天」那一步卡住）
   const before = (await repo(Onboarding).findOneByOrFail({ sessionId: ownerSession })).state;
   b = await boot();
   assert.equal(b.hatch.phase, "hatched");
   assert.ok(b.hatch.hatchedAt);
+  assert.equal(b.hatch.detail.rule, "广告活动的 ROAS（平台口径）跌破 1.5");
   assert.equal((await repo(Onboarding).findOneByOrFail({ sessionId: ownerSession })).state, before, "bootstrap 只读");
   // 再走一次（重复的 invite 推进）不会再写一份
   await act({ step: "invite", choice: "skip" });
@@ -377,4 +386,40 @@ test("示例数据 → 叫上同事点了「以后再说」（上手走完）→
   const ns = await notes(sid, as);
   assert.equal(ns.filter((n) => n.step === "birth").length, 2, "重写一份");
   assert.equal(ns.at(-1).step, "invite", "又问一次叫上同事");
+});
+
+test("对话以外合上：跳过了规则走完上手 → 过几天在别处建了第一条规则 → 读 bootstrap 时按当时的资产重写一份合上的诞生记录，只写一次", async () => {
+  const { as, sid } = await freshWorkspace("后来合上的空间");
+  await act({ step: "role", choice: "pick", role: "ads" }, as);
+  const r = await act({ step: "hatch", choice: "accept", name: "后来合上的空间", then: "platform" }, as);
+  const integId = r.body.connect.integrationId;
+  const full = (await app.request(`/resources/${integId}`, "GET", undefined, as)).body;
+  await app.request(`/resources/${integId}`, "PUT", { kind: "integration", name: full.name, data: { ...full.data, baseUrl: fake.integrations().meta.data.baseUrl } }, as);
+  const cred = await app.request(`/integrations/${integId}/credentials`, "PUT", { scope: "workspace", credentials: JSON.parse(fake.integrations().meta.secret) }, as);
+  assert.equal(cred.status, 200, cred.text);
+  await until(async () => (await view(as)).state.current === "today", "接好后到「今天」");
+  await act({ step: "today", choice: "skip" }, as);
+  assert.equal((await view(as)).state.current, "invite");
+  let b = await boot(as);
+  assert.deepEqual(b.hatch.skipped, ["rule"], "跳过了规则：环上画虚线、写「还差规则」");
+  await act({ step: "invite", choice: "skip" }, as);
+  let ns = await notes(sid, as);
+  assert.equal(ns.filter((n) => n.step === "birth").length, 1);
+  assert.equal(ns.find((n) => n.step === "birth").birth.cells.rule, "waiting");
+  // 在别处（本体页、另一段对话）建了第一条规则：复制一条现成的规则到这个工作空间
+  const { OntoRules } = await import("../server/db/entities.ts");
+  const wsId = (await repo(Onboarding).findOneByOrFail({ sessionId: sid })).workspaceId;
+  const src = await repo(OntoRules).findOneOrFail({ where: {}, order: { createdAt: "ASC" } });
+  await repo(OntoRules).insert({ ...src, id: "rule_outside_" + Date.now(), workspaceId: wsId, createdAt: Date.now() });
+  b = await boot(as);
+  assert.equal(b.hatch.phase, "hatched");
+  ns = await notes(sid, as);
+  const births = ns.filter((n) => n.step === "birth");
+  assert.equal(births.length, 2, "按当时的资产重写一份");
+  assert.deepEqual(births[1].birth.cells, { ui: "lit", connection: "lit", ontology: "lit", rule: "lit" });
+  assert.ok(births[1].birth.items.some((x: any) => x.kind === "rule"));
+  assert.equal(ns.at(-1).step, "birth", "只写诞生记录，不再问叫上同事");
+  assert.equal((await view(as)).state.hatch.birthClosed, true);
+  await Promise.all([boot(as), boot(as)]);
+  assert.equal((await notes(sid, as)).filter((n) => n.step === "birth").length, 2, "再读、并发读都不再写");
 });

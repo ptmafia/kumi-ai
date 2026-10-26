@@ -146,8 +146,18 @@ export function hatchCells(f: HatchFacts): HatchCells {
   const soft = (real: boolean): HatchCellState => (real ? "lit" : f.sample ? "sample" : "waiting");
   return { ui: f.ui ? "lit" : "waiting", connection: soft(f.connected), ontology: soft(f.ontology), rule: f.rule ? "lit" : "waiting" };
 }
-/** 亮了几格（示例也算亮，进度「孵化中 · n / 4」用） */
-export const litCount = (c: HatchCells) => HATCH_CELLS.filter((k) => c[k] !== "waiting").length;
+/** 长出了几格：只数真实资产（示例点亮的不算进度，2026-10-26 孵化闭环：「还差真实数据 · 1 / 4」） */
+export const litCount = (c: HatchCells) => HATCH_CELLS.filter((k) => c[k] === "lit").length;
+/**
+ * 先跳过了的格子：上手里跳过了、现在还没长出来的。连接 = 跳过了接数据（示例点亮的不算）；规则 = 跳过了「今天」的规则。
+ * 本体跟着连接走，不单独算。steps 是上手状态的 skipped（步骤名）。
+ */
+export function hatchSkipped(c: HatchCells, steps: readonly string[]): HatchCell[] {
+  const out: HatchCell[] = [];
+  if (c.connection === "waiting" && steps.includes("connect")) out.push("connection");
+  if (c.rule === "waiting" && steps.includes("today")) out.push("rule");
+  return out;
+}
 /** 四格都是真实资产 = 已孵化 */
 export const allReal = (c: HatchCells) => HATCH_CELLS.every((k) => c[k] === "lit");
 
@@ -187,7 +197,14 @@ export type HatchView = {
   platform: StandardPlatform | null;
   source?: string;
   cells: HatchCells;
+  /** 长出了几格（只数真实资产） */
   lit: number;
+  /** 先跳过了、现在还没长出来的格子（hatchSkipped）：环上画虚线，第二行写「还差 X」 */
+  skipped: HatchCell[];
+  /** 真正的 0（进上手的时刻）：合环播报「用了 m 分 s 秒」 */
+  startedAt: number;
+  /** 悬停卡里写的：团队默认的资产与版本（「团队默认 v1 → 看界面」）、第一条规则名 */
+  detail: { uiAssetId?: string; uiVersion?: number; rule?: string };
   /** 接好的平台名（「连接需要重新授权」格子里写） */
   platforms: string[];
   hatchedAt: number | null;
@@ -204,7 +221,8 @@ export type BirthItem = { kind: "ui" | "connection" | "ontology" | "answer" | "r
 /** 「还能长出来的」：resume = 回到接数据这一步；send = 在这段对话里替用户说这句话 */
 export type BirthNext = { label: string; resume?: true; send?: string };
 /** start：真正的 0（进上手的时刻）；ms：从 0 到写下这份记录用了多久 */
-export type BirthRecord = { name: string; start: number; ms: number; items: BirthItem[]; next: BirthNext[] };
+/** cells / skipped：写这份记录时四格的样子（标题前的环按它画；四格都是真的 = 合上的环） */
+export type BirthRecord = { name: string; start: number; ms: number; items: BirthItem[]; next: BirthNext[]; cells: HatchCells; skipped: HatchCell[] };
 
 const OTHER_PLATFORMS: Record<WorkRole | "none", StandardPlatform[]> = {
   ads: ["shopify", "ptengine"],

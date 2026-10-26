@@ -127,6 +127,8 @@ Kumi goes on to ask: "Want me to put what needs your attention in "Today" on the
 
 If you only connected Ptengine, only uploaded a spreadsheet or used sample data, this step only explains what Home "Today" and "Waiting for you" in the sidebar are, and doesn't create a rule.
 
+If you chose "Connect later" or used sample data and this step only explained things, then once you click "Connect my data", connect real data and get your first answer, Kumi comes back to this step and offers the daily rule as above; once it's set, the Rule block lights up. If the workspace already has an automated rule, Kumi doesn't ask again.
+
 **Birth record**
 
 ![The birth record: how long Kumi Demo took to go from 0 to 1, with the layout, connection, ontology, first answer and automated rule listed in order](/screenshots/en/onboarding-birth.webp)

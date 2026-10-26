@@ -8,7 +8,7 @@
  *   - 「学一下」读到材料依赖它（流 l 调 proposeSuggestion，算明说想要）。
  * 只存叫法、人、会话、运行、时间，不存原话。开工、核对、撤回在 ./fill.ts；「等你处理」的来源在 server/decisions/sources/suggestion.ts。
  */
-import { In } from "typeorm";
+import { In, MoreThanOrEqual } from "typeorm";
 import { repo, isUniqueViolation } from "../db/data-source.ts";
 import { SuggestionHits, Suggestions, type SuggestionRow } from "../db/entities.ts";
 import { id, type Context } from "../store.ts";
@@ -16,6 +16,8 @@ import { normalizeText } from "../../shared/ontology/normalize-text.ts";
 import { GAP_TERM_MAX, GAP_WINDOW_DAYS } from "../../shared/ontology/gaps.ts";
 import { PLATFORM_NAMES } from "../../shared/platform-names.ts";
 import { STANDARD_PLATFORMS, type StandardPlatform } from "../../shared/ontology/standard-actions.ts";
+import type { SuggestionLineView } from "../../shared/suggestions.ts";
+import type { DecisionText } from "../../shared/decisions.ts";
 import { isEligible, SUGGEST_MAX_OPEN, SUGGEST_COOLDOWN_DAYS, suggestionFacts, type SuggestionDetail, type SuggestionFacts, type SuggestionKind } from "../../shared/suggestions.ts";
 
 const DAY = 86_400_000;
@@ -49,7 +51,7 @@ export function standardPlatformOf(term: string): StandardPlatform | null {
   const t = String(term ?? "");
   if (!t.trim()) return null;
   const direct = t.trim().toLowerCase().replace(/[\s-]+/g, "_");
-  if (direct in STANDARD_PLATFORMS) return direct as StandardPlatform;
+  if (Object.hasOwn(STANDARD_PLATFORMS, direct)) return direct as StandardPlatform;
   for (const p of PLATFORM_NAMES) if (p.standard && (p.re.test(t) || p.loose?.test(t))) return p.standard;
   return null;
 }
@@ -68,7 +70,7 @@ function keyOf(e: SuggestionEvent, platform: StandardPlatform | null): string {
 export async function recordSuggestion(w: SuggestionWhere, e: SuggestionEvent, now = Date.now()): Promise<{ id: string; status: string } | null> {
   const term = String(e.term ?? "").trim().slice(0, GAP_TERM_MAX);
   if (!term || !w.workspaceId || !w.userId) return null;
-  const platform = e.kind === "connection" || e.kind === "action" ? ((e.platform && e.platform in STANDARD_PLATFORMS ? (e.platform as StandardPlatform) : null) ?? standardPlatformOf(term)) : null;
+  const platform = e.kind === "connection" || e.kind === "action" ? ((e.platform && Object.hasOwn(STANDARD_PLATFORMS, e.platform) ? (e.platform as StandardPlatform) : null) ?? standardPlatformOf(term)) : null;
   if (e.kind === "connection" && !platform) return null;
   if (e.kind === "action" && !platform && !e.integrationId) return null;
   const key = keyOf(e, platform).slice(0, 255);
@@ -97,14 +99,22 @@ export async function recordSuggestion(w: SuggestionWhere, e: SuggestionEvent, n
     }
   }
   const r = row!;
-  if (r.status === "muted" || r.status === "done") return null;
+  if (r.status === "muted") return null;
+  // 补上了的又碰到：先看建出来的还在不在（连接断了、看板删了就从头算）；还在就不记
+  if (r.status === "done") {
+    const { stillFilled } = await import("./fill.ts");
+    if (await stillFilled(r)) return null;
+  }
   const patch: Partial<SuggestionRow> = { lastSeenAt: now };
   const prev = parseJson<Partial<SuggestionDetail>>(r.detail, {});
-  if (r.status === "dismissed" && (r.until ?? 0) <= now) {
+  if (r.status === "done") {
+    Object.assign(patch, { status: "open", until: null, since: now, wishedBy: e.wished ? w.userId : null, receiptId: null, decidedBy: null, decidedAt: null, doneAt: null, fillSessionId: null, result: null, detail: JSON.stringify({ ...add, ...prev, ...(add.integrationId ? { integrationId: add.integrationId } : {}) }) });
+  } else if (r.status === "dismissed" && (r.until ?? 0) <= now) {
     Object.assign(patch, { status: "open", until: null, since: now, wishedBy: e.wished ? w.userId : null, term, detail: JSON.stringify({ ...prev, ...add }) });
   } else {
     if (e.wished && !r.wishedBy) patch.wishedBy = w.userId;
-    const merged = { ...prev, ...add };
+    // 先记下的「要做成什么样」不被后来别人的说法覆盖；平台、集成这类结构字段以最新的为准
+    const merged = { ...prev, ...add, ...(prev.need ? { need: prev.need } : {}), ...(prev.via ? { via: prev.via } : {}) };
     if (JSON.stringify(merged) !== JSON.stringify(prev)) patch.detail = JSON.stringify(merged);
   }
   await rows.update({ id: r.id, workspaceId: w.workspaceId }, patch);
@@ -136,7 +146,7 @@ export type OpenSuggestion = { row: SuggestionRow; detail: SuggestionDetail; fac
 /** 这些建议这一轮（since 之后）的命中（最近 30 天内） */
 export async function hitsOf(workspaceId: string, rows: SuggestionRow[], now: number) {
   if (!rows.length) return new Map<string, OpenSuggestion["hits"]>();
-  const hits = await repo(SuggestionHits).find({ where: { workspaceId, suggestionId: In(rows.map((r) => r.id)) }, order: { at: "ASC" } });
+  const hits = await repo(SuggestionHits).find({ where: { workspaceId, suggestionId: In(rows.map((r) => r.id)), at: MoreThanOrEqual(now - GAP_WINDOW_DAYS * DAY) }, order: { at: "ASC" } });
   const since = new Map(rows.map((r) => [r.id, Math.max(r.since, now - GAP_WINDOW_DAYS * DAY)]));
   const out = new Map<string, OpenSuggestion["hits"]>();
   for (const h of hits) {
@@ -150,7 +160,7 @@ export async function hitsOf(workspaceId: string, rows: SuggestionRow[], now: nu
 
 /** 过了门槛的建议，按「次数 × 人数」排，最多 3 条（o.limit 只给内部判断用） */
 export async function openSuggestions(workspaceId: string, now = Date.now(), o: { limit?: number } = {}): Promise<OpenSuggestion[]> {
-  const rows = await repo(Suggestions).find({ where: { workspaceId, status: In(["open", "failed"]) } });
+  const rows = await repo(Suggestions).find({ where: { workspaceId, status: In(["open", "failed"]), lastSeenAt: MoreThanOrEqual(now - GAP_WINDOW_DAYS * DAY) } });
   const hits = await hitsOf(workspaceId, rows, now);
   const out: OpenSuggestion[] = [];
   for (const r of rows) {
@@ -168,57 +178,65 @@ export const cooldownUntil = (now: number) => now + SUGGEST_COOLDOWN_DAYS * DAY;
 
 /**
  * 对话里那一行（会话详情 runs[].suggestions，设计 §5）：这个会话碰到过的建议，挂在最近碰到它的那一轮。
- * 没过门槛 / 先不 / 不再提的不写；所有者看到的连接类「已提」不写（回答下面已有「连接 X」）；搭建会话只给所有者。出错不影响会话详情。
+ * 没过门槛的不写；所有者先不 / 不再提的，所有者自己不写、别人写一句「这次先不补」；所有者的连接类「已提」不写（回答下面已有「连接 X」）；
+ * 搭建会话、行内「停下」只给拍板的那个人；「现在补上」带上与「等你处理」同一份三行（补上之后 / 你要做的 / 花多少），条件不够时不给。出错不影响会话详情。
  */
-export async function suggestionLinesFor(ctx: Context, sessionId: string, now = Date.now()): Promise<Map<string, import("../../shared/suggestions.ts").SuggestionLineView[]>> {
-  const out = new Map<string, import("../../shared/suggestions.ts").SuggestionLineView[]>();
+export async function suggestionLinesFor(ctx: Context, sessionId: string, now = Date.now()): Promise<Map<string, SuggestionLineView[]>> {
+  const out = new Map<string, SuggestionLineView[]>();
   const hits = await repo(SuggestionHits).find({ where: { workspaceId: ctx.workspaceId, sessionId }, order: { at: "ASC" } });
   if (!hits.length) return out;
   const latest = new Map<string, string>();
   for (const h of hits) latest.set(h.suggestionId, h.runId);
-  let rows = await repo(Suggestions).find({ where: { workspaceId: ctx.workspaceId, id: In([...latest.keys()]) } });
-  if (!rows.some((r) => r.status !== "muted" && r.status !== "dismissed")) return out;
-  // 正在补的：先核对一遍（授权填好、自动发布后不一定有新的一轮），回到这个会话就能看到「已补上」
+  const load = () => repo(Suggestions).find({ where: { workspaceId: ctx.workspaceId, id: In([...latest.keys()]) } });
+  let rows = await load();
+  // 正在补的：只核对这个会话碰到的这几条（授权填好、自动发布后不一定有新的一轮），回到这个会话就能看到「已补上」
   if (rows.some((r) => r.status === "building")) {
     const { reconcileSuggestions } = await import("./fill.ts");
-    await reconcileSuggestions(ctx.workspaceId, now);
-    rows = await repo(Suggestions).find({ where: { workspaceId: ctx.workspaceId, id: In([...latest.keys()]) } });
+    await reconcileSuggestions(ctx.workspaceId, now, { rows });
+    rows = await load();
   }
+  const isOwner = ctx.role === "owner";
   const { Memberships, Users } = await import("../db/entities.ts");
   const owners = await repo(Memberships).find({ where: { workspaceId: ctx.workspaceId, role: "owner" }, select: { userId: true } });
   const ids = [...new Set([...owners.map((o) => o.userId), ...rows.flatMap((r) => [r.decidedBy, r.wishedBy]).filter((x): x is string => !!x)])];
   const users = ids.length ? await repo(Users).find({ where: { id: In(ids) }, select: { id: true, name: true, email: true } }) : [];
-  const nameOf = (id: string) => {
-    const u = users.find((x) => x.id === id);
-    return u?.name || u?.email?.split("@")[0] || "";
+  const nameOf = (uid: string) => {
+    if (uid === ctx.userId) return "";
+    const u = users.find((x) => x.id === uid);
+    return u?.name || u?.email?.split("@")[0] || "—";
   };
   const open = new Map((await openSuggestions(ctx.workspaceId, now)).map((x) => [x.row.id, x]));
-  const isOwner = ctx.role === "owner";
-  const { suggestionTitle } = await import("../../shared/suggestions.ts");
+  const { suggestionSubject } = await import("../../shared/suggestions.ts");
+  const { fillable, offerOf } = await import("./copy.ts");
   for (const r of rows) {
     const o = open.get(r.id);
-    const state = r.status === "building" ? "building" : r.status === "done" ? "done" : r.status === "failed" && isOwner ? "failed" : o ? "proposed" : null;
+    const state: SuggestionLineView["state"] | null =
+      r.status === "building" ? "building" : r.status === "done" ? "done" : r.status === "failed" ? (isOwner ? "failed" : o ? "proposed" : null) : o ? "proposed" : (r.status === "dismissed" || r.status === "muted") && !isOwner && r.decidedBy ? "declined" : null;
     if (!state) continue;
     if (state === "proposed" && isOwner && r.kind === "connection") continue;
     const d = detailOf(r);
-    const res = parseJson<{ reason?: import("../../shared/decisions.ts").DecisionText }>(r.result, {});
-    const line = {
+    const res = parseJson<{ reason?: DecisionText; automationId?: string; appId?: string }>(r.result, {});
+    const mine = !!r.decidedBy && r.decidedBy === ctx.userId;
+    const offer = isOwner && (state === "proposed" || state === "failed") && o && fillable(r.kind as SuggestionKind, d) ? await offerOf(ctx, r.kind as SuggestionKind, d, now) : null;
+    const line: SuggestionLineView = {
       id: r.id,
       itemId: `suggestion:${r.id}`,
       kind: r.kind as SuggestionKind,
       ...(r.kind === "connection" && d.platform ? { platform: d.platform } : {}),
       state,
-      title: suggestionTitle(r.kind as SuggestionKind, d),
+      subject: suggestionSubject(r.kind as SuggestionKind, d),
       owners: owners.map((x) => nameOf(x.userId)).filter(Boolean),
       week: o?.facts.week ?? 0,
-      ...(r.wishedBy ? { wishedBy: r.wishedBy === ctx.userId ? "" : nameOf(r.wishedBy) } : {}),
-      // 正在补：看的人就是拍板的人时不写「（自己）」
-      ...(r.decidedBy && state !== "proposed" && !(state === "building" && r.decidedBy === ctx.userId) ? { by: nameOf(r.decidedBy) } : {}),
+      ...(r.wishedBy ? { wishedBy: nameOf(r.wishedBy) } : {}),
+      ...(r.decidedBy && state !== "proposed" ? { by: nameOf(r.decidedBy) } : {}),
       ...(state === "done" && r.doneAt ? { at: Number(r.doneAt) } : state === "building" && r.decidedAt ? { at: Number(r.decidedAt) } : {}),
-      ...(isOwner && r.fillSessionId && (state === "building" || state === "failed") ? { fillSessionId: r.fillSessionId } : {}),
+      ...(mine && r.fillSessionId && (state === "building" || state === "failed") ? { fillSessionId: r.fillSessionId } : {}),
+      ...(mine && state === "building" && r.receiptId ? { receiptId: r.receiptId } : {}),
+      ...(state === "done" && res.automationId ? { target: { name: "automation" as const, id: res.automationId } } : state === "done" && res.appId ? { target: { name: "app" as const, id: res.appId } } : state === "building" && mine && res.automationId ? { target: { name: "automation" as const, id: res.automationId } } : {}),
       ...(state === "failed" && res.reason ? { reason: res.reason } : {}),
-      canFill: isOwner && (state === "proposed" || (state === "failed" && !!o)),
-    } satisfies import("../../shared/suggestions.ts").SuggestionLineView;
+      canFill: !!offer?.canFill,
+      ...(offer?.canFill ? { offer: { after: offer.after, todo: offer.todo, cost: offer.cost } } : {}),
+    };
     const runId = latest.get(r.id)!;
     out.set(runId, [...(out.get(runId) ?? []), line]);
   }

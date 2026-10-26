@@ -23,7 +23,7 @@ test("所有者列出不再提的、恢复后从头算；成员 403", async () =
   assert.equal(list.status, 200, list.text);
   assert.deepEqual(
     list.body.items.map((x: { id: string; title: { m: string } }) => [x.id, x.title.m]),
-    [[r.id, "把「{term}」存成技能"]],
+    [[r.id, "新建技能「{term}」"]],
   );
   const member = await addMember(ws, "u_mute_member", "member");
   const { mutedSuggestions, unmuteSuggestion } = S;

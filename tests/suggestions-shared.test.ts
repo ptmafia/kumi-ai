@@ -43,7 +43,7 @@ test("标题按种类写，用户内容只进参数", () => {
   assert.equal(decisionTextRaw(suggestionTitle("connection", { platform: "google_ads", term: "Google Ads" })), "补上 Google Ads 数据");
   assert.equal(decisionTextRaw(suggestionTitle("dashboard", { term: "各渠道周对比" })), "做一个「各渠道周对比」看板");
   assert.equal(decisionTextRaw(suggestionTitle("report", { term: "各渠道周对比" })), "每周一把「各渠道周对比」发给你");
-  assert.equal(decisionTextRaw(suggestionTitle("skill", { term: "周报整理" })), "把「周报整理」存成技能");
+  assert.equal(decisionTextRaw(suggestionTitle("skill", { term: "周报整理" })), "新建技能「周报整理」");
   assert.equal(decisionTextRaw(suggestionTitle("action", { integrationName: "Meta 广告", actionTitle: "调整日预算", term: "Meta 改预算" })), "让 Kumi 能在「Meta 广告」上调整日预算");
   assert.equal(decisionTextRaw(suggestionTitle("action", { term: "Meta 改预算" })), "让 Kumi 能做「Meta 改预算」");
 });
@@ -51,6 +51,6 @@ test("标题按种类写，用户内容只进参数", () => {
 test("浏览器的译文分块也带上建议补上的字典（src/lib/locale-en / locale-ja，走查发现界面上漏译）", async () => {
   const en = (await import("../src/lib/locale-en.ts")).default;
   const ja = (await import("../src/lib/locale-ja.ts")).default;
-  assert.equal(en["补上 {platform} 数据"], "Add {platform} data");
-  assert.equal(ja["补上 {platform} 数据"], "{platform} のデータを補う");
+  assert.equal(en["补上 {platform} 数据"], "Connect {platform}");
+  assert.equal(ja["补上 {platform} 数据"], "{platform} を接続する");
 });

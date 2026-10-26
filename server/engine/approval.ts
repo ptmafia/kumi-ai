@@ -386,7 +386,7 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
       }
       // 缺什么自己提（流 g）：所有者在「等你处理」里点了「补上」，Kumi 在那个搭建会话里建的那一样（看板发布、技能保存、集成补写动作）不再问第二次；
       // 只认这一张，别的写操作照常问（server/suggestions/fill.ts fillToolAllowed）
-      const filling = !isRetry && !forced && !strict && !solo && (await import("../suggestions/fill.ts").then((m) => m.fillToolAllowedForRun(ctx.workspaceId, rid, name)).catch(() => false));
+      const filling = !isRetry && !forced && !strict && !solo && (await import("../suggestions/fill.ts").then((m) => m.fillToolAllowedForRun(ctx.workspaceId, rid, name, args)).catch(() => false));
       const autoApproved = !isRetry && !forced && !strict && (solo || filling || ((cfg.autoApprove || []).includes(name) && !grantBlocked));
       // Solo 下没人能回答"结果未知要不要再执行一次"：直接拒绝并告诉模型原因，不挂起、不重复执行
       if (solo && isRetry) {

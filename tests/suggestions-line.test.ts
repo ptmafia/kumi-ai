@@ -51,60 +51,82 @@ test("没过门槛不写", async () => {
   assert.equal(await lineOf(owner, "report"), undefined);
 });
 
-test("过了门槛：别人看到已提给谁、这周第几次；所有者能「现在补上」，连接类不写", async () => {
+test("过了门槛：别人看到已提给谁、这周第几次（主语是名词）；所有者能「现在补上」，先展开三行再补；连接类不写", async () => {
   for (const k of ["connection", "report"] as const) await S.recordSuggestion({ workspaceId: ws, userId: "u_x", sessionId: "s_x", runId: "r_x_" + k }, { kind: k, term: k === "connection" ? "Google Ads" : "各渠道周对比", platform: "google_ads" }, at + 1);
   const m = (await lineOf(member, "connection"))!;
   assert.equal(m.state, "proposed");
   assert.deepEqual(m.owners, ["Nathan"]);
   assert.equal(m.week, 2);
   assert.equal(m.canFill, false);
-  assert.equal(suggestionNote(m), "补上 Google Ads 数据 · 已提给 Nathan：这周第 2 次有人碰到。补上后这里会写一句");
+  assert.equal(m.offer, undefined, "成员没有三行");
+  assert.equal(suggestionNote(m), "Google Ads 数据：已提给 Nathan（这周第 2 次有人问到）· 补上后这里会写一句");
+  assert.equal(suggestionNote(m, { merged: true }), "已提给 Nathan（这周第 2 次有人问到）· 补上后这里会写一句", "紧跟在「还没接入」下面不重复主语");
+  assert.doesNotMatch(renderToStaticMarkup(h(SuggestionLine, { items: [m] })), /<button/, "成员的这一行没有按钮");
   assert.equal(await lineOf(owner, "connection"), undefined, "所有者的连接类：回答下面已有「连接 X」");
   const o = (await lineOf(owner, "report"))!;
   assert.equal(o.canFill, true);
-  assert.equal(suggestionNote(o), "每周一把「各渠道周对比」发给你 · 已放进「等你处理」");
-  assert.match(renderToStaticMarkup(h(SuggestionLine, { items: [o] })), /现在补上/);
+  assert.equal(suggestionNote(o), "「各渠道周对比」周报：已放进「等你处理」");
+  assert.match(o.offer!.cost.m, /每次发送约 \{n\} 积分/, "现在补上之前写清花多少");
+  assert.match(o.offer!.after.m, /补上之后/);
+  const html = renderToStaticMarkup(h(SuggestionLine, { items: [o] }));
+  assert.match(html, /现在补上/);
+  assert.match(html, /aria-expanded="false"/, "点了先展开，不是直接开工");
+  assert.doesNotMatch(html, /data-suggestion-confirm/);
 });
 
-test("正在补：所有者看得到搭建会话；补上了写谁、哪天、「重新回答」（不能发消息时没有按钮）；先不 / 不再提不写", async () => {
-  await repo(Suggestions).update({ id: rep.id }, { status: "building", fillSessionId: "s_fill", decidedBy: ownerId, decidedAt: at });
+test("正在补：拍板的人看得到搭建会话与「停下」，别人写谁同意的；补上了写谁、哪天；连接类「带上它再答一次」（不能发消息时没有）；先不了给别人留一句", async () => {
+  await repo(Suggestions).update({ id: rep.id }, { status: "building", fillSessionId: "s_fill", decidedBy: ownerId, decidedAt: at, receiptId: "dr_x" });
   const ob = (await lineOf(owner, "report"))!;
   assert.equal(ob.state, "building");
   assert.equal(ob.fillSessionId, "s_fill");
-  assert.match(renderToStaticMarkup(h(SuggestionLine, { items: [ob] })), /看过程/);
+  assert.equal(ob.receiptId, "dr_x");
+  assert.equal(ob.by, "", "看的人就是拍板的人：不写自己的名字");
+  assert.equal(suggestionNote(ob), "Kumi 正在补上「各渠道周对比」周报");
+  const obHtml = renderToStaticMarkup(h(SuggestionLine, { items: [ob] }));
+  assert.match(obHtml, /看过程/);
+  assert.match(obHtml, /停下/);
   const mb = (await lineOf(member, "report"))!;
   assert.equal(mb.fillSessionId, undefined);
-  assert.equal(suggestionNote(mb), "正在补上：每周一把「各渠道周对比」发给你（Nathan）");
-  await repo(Suggestions).update({ id: rep.id }, { status: "done", doneAt: Date.UTC(new Date().getFullYear(), 9, 27, 3) });
+  assert.equal(mb.receiptId, undefined);
+  assert.equal(suggestionNote(mb), "Kumi 正在补上「各渠道周对比」周报（Nathan 同意的）");
+  await repo(Suggestions).update({ id: rep.id }, { status: "done", doneAt: Date.UTC(new Date().getFullYear(), 9, 27, 3), result: JSON.stringify({ automationId: "auto_x" }) });
   const md = (await lineOf(member, "report"))!;
   assert.equal(md.state, "done");
   assert.equal(md.by, "Nathan");
-  assert.match(suggestionNote(md), /^每周一把「各渠道周对比」发给你 · 已补上 · Nathan 10\/27$/);
-  const asked: string[] = [];
-  const html = renderToStaticMarkup(h(SuggestionLine, { items: [md], question: "上周 Google Ads 和 Meta 哪个 ROAS 高", onAsk: (q: string) => asked.push(q) }));
-  assert.match(html, /重新回答/);
-  assert.doesNotMatch(renderToStaticMarkup(h(SuggestionLine, { items: [md], question: "q" })), /重新回答/, "不能发消息：只有说明");
-  await repo(Suggestions).update({ id: conn.id }, { status: "dismissed", until: at + 1e10 });
-  assert.equal(await lineOf(member, "connection"), undefined);
+  assert.deepEqual(md.target, { name: "automation", id: "auto_x" });
+  assert.equal(suggestionNote(md), "「各渠道周对比」周报已补上");
+  const htmlR = renderToStaticMarkup(h(SuggestionLine, { items: [md], question: "q", onAsk: () => {} }));
+  assert.match(htmlR, /看自动化/);
+  assert.doesNotMatch(htmlR, /再答一次/, "报告补上后不是再问一次，而是去看自动化");
+  await repo(Suggestions).update({ id: conn.id }, { status: "done", decidedBy: ownerId, doneAt: Date.UTC(new Date().getFullYear(), 9, 27, 3), result: null });
+  const mc = (await lineOf(member, "connection"))!;
+  assert.match(renderToStaticMarkup(h(SuggestionLine, { items: [mc], question: "上周 Google Ads 和 Meta 哪个 ROAS 高", onAsk: () => {} })), /带上 Google Ads 数据再答一次/);
+  assert.doesNotMatch(renderToStaticMarkup(h(SuggestionLine, { items: [mc], question: "q" })), /再答一次/, "不能发消息：只有说明");
+  assert.match(renderToStaticMarkup(h(SuggestionLine, { items: [mc] })), /whitespace-nowrap[^>]*> · <!-- -->Nathan 10\/27|Nathan 10\/27/);
+  await repo(Suggestions).update({ id: conn.id }, { status: "dismissed", until: at + 1e10, decidedBy: ownerId });
+  const declined = (await lineOf(member, "connection"))!;
+  assert.equal(declined.state, "declined");
+  assert.equal(suggestionNote(declined), "Google Ads 数据：Nathan 这次先不补");
+  assert.equal(await lineOf(owner, "connection"), undefined, "所有者自己先不的，不写");
 });
 
-test("走查修复：补上了的平台回答下面不再写「还没接入」；没建成带标题、所有者能再试；点了「现在补上」先写成正在补上", async () => {
+test("走查修复：补上了的平台回答下面不再写「还没接入」；没建成带主语与原因、所有者能再试", async () => {
   const { visibleConnectOffers } = await import("../src/features/conversation/SuggestionLine.tsx");
   const offers = [{ key: "google_ads" }, { key: "tiktok" }];
-  const done = { id: "x", itemId: "suggestion:x", kind: "connection", platform: "google_ads", state: "done", title: { m: "补上 {platform} 数据", p: { platform: "Google Ads" } }, owners: [], week: 0, canFill: false } as SuggestionLineView;
+  const done = { id: "x", itemId: "suggestion:x", kind: "connection", platform: "google_ads", state: "done", subject: { m: "{platform} 数据", p: { platform: "Google Ads" } }, owners: [], week: 0, canFill: false } as SuggestionLineView;
   assert.deepEqual(visibleConnectOffers(offers, [done]).map((o) => o.key), ["tiktok"]);
   assert.equal(visibleConnectOffers(offers, [{ ...done, state: "building" }]).length, 2);
-  const failed = { ...done, kind: "skill", platform: undefined, state: "failed", title: { m: "把「{term}」存成技能", p: { term: "周报整理" } }, reason: { m: "没建成：搭建会话里那一轮出错了，在会话里看原因" }, canFill: true } as SuggestionLineView;
-  assert.equal(suggestionNote(failed), "把「周报整理」存成技能 · 没建成：搭建会话里那一轮出错了，在会话里看原因");
-  assert.match(renderToStaticMarkup(h(SuggestionLine, { items: [failed] })), /再试/);
+  const failed = { ...done, kind: "skill", platform: undefined, state: "failed", subject: { m: "技能「{term}」", p: { term: "周报整理" } }, reason: { m: "没建成：搭建会话里那一轮出错了，在会话里看原因" }, canFill: true, offer: { after: { m: "补上之后" }, todo: { m: "你要做的" }, cost: { m: "约 15 积分" } }, fillSessionId: "s1" } as SuggestionLineView;
+  assert.equal(suggestionNote(failed), "技能「周报整理」 · 没建成：搭建会话里那一轮出错了，在会话里看原因");
+  const html = renderToStaticMarkup(h(SuggestionLine, { items: [failed] }));
+  assert.match(html, /再试/);
+  assert.match(html, /看原因/);
+  assert.doesNotMatch(html, /看过程/);
 });
 
-test("走查修复：点过「重新回答」后不再给；正在补时看的人是拍板的人不写自己的名字", async () => {
+test("走查修复：点过「再答一次」后不再给", async () => {
   const { reaskedLater } = await import("../src/features/conversation/SuggestionLine.tsx");
   const turns = [{ user: { text: "上周 Google Ads 和 Meta 哪个 ROAS 高？" } }, { user: { text: "上周 Google Ads 和 Meta 哪个 ROAS 高？ " } }];
   assert.equal(reaskedLater(turns, 0), true);
   assert.equal(reaskedLater(turns, 1), false);
-  await repo(Suggestions).update({ id: rep.id }, { status: "building", decidedBy: ownerId, doneAt: null });
-  assert.equal((await lineOf(owner, "report"))!.by, undefined);
-  assert.equal((await lineOf(member, "report"))!.by, "Nathan");
 });

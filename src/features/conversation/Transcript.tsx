@@ -714,7 +714,7 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
       {/* 问到没接的平台（乔布斯评审 P1-3）：回答下面两个按钮——「连接 X」替你说「帮我接入 X 的数据」，「上传表格」打开输入框的选文件 */}
       {v.isLast && !t.running && !v.running && v.canAsk && !v.ended && !!connectOffers.length && <ConnectOfferBar offers={connectOffers} onAsk={cb.ask} />}
       {/* 缺什么自己提（流 g）：这一轮碰到的「建议补上」——已提给谁 / 正在补 / 已补上 · 重新回答（每一轮都挂，运行结束后） */}
-      {!t.running && !!v.suggestions?.length && <SuggestionLine items={v.suggestions} question={t.user?.text} {...(v.canAsk && !v.ended && !v.running && !v.reasked ? { onAsk: cb.ask } : {})} />}
+      {!t.running && !!v.suggestions?.length && <SuggestionLine items={v.suggestions} question={t.user?.text} offered={v.isLast && !v.running && v.canAsk && !v.ended ? connectOffers.map((o) => o.key) : undefined} {...(v.canAsk && !v.ended && !v.running && !v.reasked ? { onAsk: cb.ask } : {})} />}
       {/* 点过「连接 X」、服务端建好 / 复用的集成（这一轮里没有它的集成卡片时）：同一张集成卡片——去连接、接好后替用户接着答（最后一轮、能发消息时） */}
       {!!v.connectOffers?.length && (
         <OfferIntegrationCards

@@ -134,17 +134,29 @@ async function recordSuggestGap(tc: ToolContext, params: { kind: string; term: s
   const kind = params.kind as "connection" | "action" | "dashboard" | "report" | "skill";
   const term = params.term.trim();
   let platform: string | undefined;
+  let integrationId: string | undefined;
+  let integrationName: string | undefined;
   if (kind === "connection" || kind === "action") {
     platform = standardPlatformOf(term) ?? undefined;
     if (!platform) return;
     if (kind === "action" && !STANDARD_WRITE_ACTIONS.some((w) => w.platform === platform)) return;
+    if (kind === "action") {
+      // 要补到哪个集成：这个平台在空间里已有的集成（没有就不记——那是缺连接，回答下面已有「X 的数据还没接入」）
+      const { platformCandidates } = await import("./packs/sources.ts");
+      const { byPlatform, integrations } = await platformCandidates(asUser(tc.ctx));
+      const pick = ((byPlatform as Record<string, { id: string; name?: string }[]>)[platform] ?? [])[0];
+      if (!pick) return;
+      const integ = integrations.get(pick.id) as { name?: string } | undefined;
+      integrationId = pick.id;
+      integrationName = integ?.name ?? pick.name;
+    }
     if (kind === "connection") {
       const { platformStatus } = await import("../engine/platform-status.ts");
       const st = await platformStatus(tc);
       if (st.connected.some((p) => p.standard === platform)) return;
     }
   }
-  await recordFromRun(tc, { kind, term, ...(platform ? { platform } : {}), ...(params.expected?.trim() && kind !== "connection" ? { need: params.expected } : {}), ...(params.wish ? { wished: true } : {}) });
+  await recordFromRun(tc, { kind, term, ...(platform ? { platform } : {}), ...(integrationId ? { integrationId, ...(integrationName ? { integrationName } : {}) } : {}), ...(params.expected?.trim() && kind !== "connection" ? { need: params.expected } : {}), ...(params.wish ? { wished: true } : {}) });
 }
 
 /** 纠正的 details（只给界面）：能改团队口径 = 发起人能编辑这套本体；记忆开着 = 能存成个人记忆 */

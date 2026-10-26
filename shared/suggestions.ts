@@ -80,7 +80,23 @@ export function suggestionTitle(kind: SuggestionKind, d: SuggestionDetail): Deci
     case "report":
       return dt(msg("每周一把「{term}」发给你"), { term: d.term });
     case "skill":
-      return dt(msg("把「{term}」存成技能"), { term: d.term });
+      return dt(msg("新建技能「{term}」"), { term: d.term });
+  }
+}
+
+/** 对话里那一行的主语（名词，不是指令：「Google Ads 数据已补上」） */
+export function suggestionSubject(kind: SuggestionKind, d: SuggestionDetail): DecisionText {
+  switch (kind) {
+    case "connection":
+      return dt(msg("{platform} 数据"), { platform: platformLabel(d.platform, d.term) });
+    case "action":
+      return d.integrationName && d.actionTitle ? dt(msg("「{name}」的{action}"), { name: d.integrationName, action: d.actionTitle }) : dt(msg("「{term}」"), { term: d.term });
+    case "dashboard":
+      return dt(msg("「{term}」看板"), { term: d.term });
+    case "report":
+      return dt(msg("「{term}」周报"), { term: d.term });
+    case "skill":
+      return dt(msg("技能「{term}」"), { term: d.term });
   }
 }
 
@@ -92,22 +108,29 @@ export type SuggestionLineView = {
   kind: SuggestionKind;
   /** 连接类：哪个平台（补上后回答下面不再写「X 的数据还没接入」） */
   platform?: string;
-  /** proposed：已提（在「等你处理」里）；building：正在补；done：补上了；failed：没建成 */
-  state: "proposed" | "building" | "done" | "failed";
-  title: DecisionText;
+  /** proposed：已提（在「等你处理」里）；building：正在补；done：补上了；failed：没建成（只给所有者）；declined：所有者先不补（只给别人） */
+  state: "proposed" | "building" | "done" | "failed" | "declined";
+  /** 主语（名词）：「Google Ads 数据」「「各渠道周对比」周报」 */
+  subject: DecisionText;
   /** 提给了谁（所有者的名字） */
   owners: string[];
   /** 最近 7 天几次 */
   week: number;
-  /** 明说想要的人（名字） */
+  /** 明说想要的人（名字；空串 = 看的人自己） */
   wishedBy?: string;
-  /** 拍板 / 补上的人与时间 */
+  /** 拍板 / 补上的人（空串 = 看的人自己）与时间 */
   by?: string;
   at?: number;
-  /** 搭建会话（只给所有者） */
+  /** 搭建会话（只给拍板的那个所有者） */
   fillSessionId?: string;
+  /** 拍板的回执（只给拍板的人：行内「停下」用） */
+  receiptId?: string;
+  /** 补上了的东西在哪看（看板、定时报告） */
+  target?: { name: "automation"; id: string } | { name: "app"; id: string };
   /** 没建成的原因 */
   reason?: DecisionText;
-  /** 看的人能不能当场「现在补上」/「再试」（所有者，且这条在清单里） */
+  /** 看的人能不能当场「现在补上」/「再试」（所有者，且这条在清单里、条件够） */
   canFill: boolean;
+  /** 当场补上之前展开的三行（与「等你处理」里同一份）：补上之后 / 你要做的 / 花多少 */
+  offer?: { after: DecisionText; todo: DecisionText; cost: DecisionText };
 };

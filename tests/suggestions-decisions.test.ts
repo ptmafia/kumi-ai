@@ -37,9 +37,10 @@ test("只给所有者；标题、为什么、补上之后、你要做的、花�
   const it = items[0];
   assert.equal(it.urgency, "later");
   assert.equal(decisionTextRaw(it.title), "补上 Google Ads 数据");
-  assert.equal(decisionTextRaw(it.blocker), "建议补上 · 这周 2 次答不了 · 2 个人");
+  assert.match(decisionTextRaw(it.blocker), /^这周 2 次答不了 · /, "为什么：几次、谁问到（名字，不摘原话）");
+  assert.match(decisionTextRaw(it.blocker), /u_sg_member/);
   assert.match(decisionTextRaw(it.recommendation!.text), /补上之后：问到 Google Ads/);
-  assert.match(decisionTextRaw(it.recommendation!.reason), /你要做的：在 Google Ads 授权一次/);
+  assert.match(decisionTextRaw(it.recommendation!.reason), /你要做的：在 Google Cloud 建一次 OAuth 凭据并授权，再填 Google Ads 的 developer token，约 15–30 分钟/, "按平台写真实要做的那一步与时间");
   assert.equal(decisionTextRaw(it.recommendation!.source), "约 5 积分，一次性 · 不占套餐名额");
   assert.deepEqual(
     it.actions.map((a) => [a.id, !!a.primary]),
@@ -82,7 +83,7 @@ test("看板：名额 / 条件不够时没有「补上」，主按钮换成「�
   assert.equal(it.recommendation!.actionId, "as_report");
   assert.match(decisionTextRaw(it.recommendation!.source), /做不了看板|应用名额/);
   assert.deepEqual(it.link, { name: "chat", sessionId: "s_owner_dash" }, "所有者自己的会话：给链接");
-  assert.equal(decisionTextRaw(it.blocker), "建议补上 · 你说过想要");
+  assert.equal(decisionTextRaw(it.blocker), "你说过想要");
 });
 
 test("同时最多 3 条", async () => {

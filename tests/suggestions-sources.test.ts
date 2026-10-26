@@ -102,3 +102,12 @@ test("搭建模式里不记", async () => {
   await runHooksSettled();
   assert.equal((await rows()).filter((x) => x.kind === "skill").length, 0);
 });
+
+test("I2 模型声明的「能看不能改」：补到空间里已有的那个集成上（没有集成的不记），这样「补上」点了不会报错", async () => {
+  await ask("把 Meta 上花费最高的活动预算调低一点", [{ id: "g6", name: "report_ontology_gap", args: { kind: "action", term: "Meta 改预算", wish: true } }]);
+  const a = (await rows()).find((x) => x.kind === "action");
+  assert.ok(a, "记了动作");
+  assert.ok(JSON.parse(a!.detail).integrationId, "带上了要补的集成");
+  await ask("Google Ads 暂停一个活动", [{ id: "g7", name: "report_ontology_gap", args: { kind: "action", term: "TikTok 改预算" } }]);
+  assert.equal((await rows()).filter((x) => x.kind === "action").length, 1, "没有标准写动作的平台不记");
+});

@@ -202,10 +202,11 @@ try {
   };
   const line = (page, state) => page.locator(`[data-suggestion-line="${state}"]`).last();
   const T = {
-    zh: { proposedLin: "已提给 Nathan：这周第 2 次有人碰到", proposedOwn: "已放进「等你处理」", fill: "现在补上", building: "正在补上", done: "已补上", re: "重新回答", muted: "不再提的建议", failed: "没建成" },
-    en: { proposedLin: "Suggested to Nathan: this came up 2 times this week", proposedOwn: "Added to Waiting for you", fill: "Add it now", building: "Adding", done: "Added", re: "Answer again", muted: "Suggestions you turned off", failed: "Couldn't add" },
-    ja: { proposedLin: "Nathan に提案しました：今週 2 回目です", proposedOwn: "「対応待ち」に入れました", fill: "今すぐ補う", building: "補っています", done: "補いました", re: "もう一度回答", muted: "提案しないことにした項目", failed: "補えませんでした" },
+    zh: { proposedLin: "已提给 Nathan（这周第 2 次有人问到）", proposedOwn: "已放进「等你处理」", fill: "现在补上", building: "正在补上", done: "已补上", re: "再答一次", muted: "不再提的建议", failed: "没建成", offer: "你要做的" },
+    en: { proposedLin: "Asked Nathan (request #2 this week)", proposedOwn: "added to Waiting for you", fill: "Set it up now", building: "setting up", done: "is ready", re: "Answer again", muted: "Suggestions you turned off", failed: "Couldn't set", offer: "What you do" },
+    ja: { proposedLin: "Nathan さんに依頼しました", proposedOwn: "「対応待ち」に入れました", fill: "今すぐ設定", building: "準備しています", done: "準備ができました", re: "もう一度回答", muted: "提案しないことにした項目", failed: "設定できませんでした", offer: "やること" },
   };
+
 
   // ---------------- 「已提」：三语 × 两宽（成员、所有者），没建成（所有者） ----------------
   for (const lang of ["zh", "en", "ja"]) {
@@ -229,6 +230,13 @@ try {
         if (!txt.includes(T[lang].proposedOwn) || !txt.includes(T[lang].fill)) throw new Error("所有者那一行不对：" + txt);
         await geom(P.owner, `S2 ${lang} ${width}`);
         await shot(P.owner, `所有者-已放进等你处理-${lang}-${width}`, l);
+        await l.locator("[data-suggestion-fill]").click();
+        const panel = l.locator("[data-suggestion-offer]");
+        await panel.waitFor({ timeout: 5000 });
+        if (!(await panel.innerText()).includes(T[lang].offer)) throw new Error("展开的三行不对：" + (await panel.innerText()));
+        await geom(P.owner, `S2 展开 ${lang} ${width}`);
+        await shot(P.owner, `所有者-现在补上展开三行-${lang}-${width}`, l);
+        await l.locator("[data-suggestion-collapse]").click();
       });
       await step(`S6 没建成 ${lang} ${width}`, P.owner, async () => {
         await open(P.owner, sidFail, width);
@@ -260,9 +268,16 @@ try {
     await open(reduced, sidOwn, 1440);
     const btn = line(reduced, "proposed").locator("[data-suggestion-fill]");
     await btn.focus();
-    const ring = await btn.evaluate((b) => getComputedStyle(b).boxShadow);
+    await reduced.keyboard.press("Tab");
+    await reduced.keyboard.press("Shift+Tab");
+    const ring = await btn.evaluate((b) => getComputedStyle(b).outlineStyle);
     if (!ring || ring === "none") throw new Error("「现在补上」聚焦时没有焦点环");
     await shot(reduced, "所有者-键盘聚焦现在补上-减少动态效果", line(reduced, "proposed"));
+    await reduced.keyboard.press("Enter");
+    const confirm = line(reduced, "proposed").locator("[data-suggestion-confirm]");
+    await confirm.waitFor({ timeout: 5000 });
+    await confirm.focus();
+    await shot(reduced, "所有者-键盘展开后聚焦补上", line(reduced, "proposed"));
     const anim = await reduced.evaluate(() => [...document.querySelectorAll("[data-suggestion-lines]")].map((x) => getComputedStyle(x).animationName));
     if (anim.some((a) => a && a !== "none")) throw new Error("减少动态效果时仍有动画：" + anim.join(","));
     await reduced.keyboard.press("Enter");
@@ -284,7 +299,7 @@ try {
       const l = line(P.owner, "done");
       await l.waitFor({ timeout: 15000 });
       const txt = await l.innerText();
-      if (!txt.includes("已补上") || !txt.includes("Nathan") || !txt.includes("重新回答")) throw new Error("已补上那一行不对：" + txt);
+      if (!txt.includes("已补上") || !txt.includes("看自动化")) throw new Error("已补上那一行不对：" + txt);
       await geom(P.owner, `S3 ${width}`);
       await shot(P.owner, `所有者-定时报告已补上-${width}`, l);
     }
@@ -311,7 +326,7 @@ try {
     await open(P.lin, sidLin, 1440);
     const l = line(P.lin, "building");
     await l.waitFor({ timeout: 15000 });
-    if (!(await l.innerText()).includes("（Nathan）")) throw new Error("小林那边没写谁在补：" + (await l.innerText()));
+    if (!(await l.innerText()).includes("（Nathan 同意的）")) throw new Error("小林那边没写谁同意的：" + (await l.innerText()));
     if (await l.locator("[data-suggestion-open]").count()) throw new Error("成员不该看到搭建会话入口");
     await geom(P.lin, "S4");
     await shot(P.lin, "成员-正在补上", l);

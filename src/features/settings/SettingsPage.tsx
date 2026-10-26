@@ -94,7 +94,10 @@ export function SettingsPage({ tab, add, quality, data, refresh, focusWorkspace 
           </div>
         ))}
       </nav>
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
+      {/* 内容区是一条标准内容列（docs/design-system.md「页面内容列」）：权限说明、各分区的页头和正文都落在里面，宽屏时在导航右边居中。
+          外面多一层不滚的 div：内容列的补白按包含块的宽度算，包含块要和滚动区一样宽（不能把左侧导航算进去） */}
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <div data-page-column="standard" className="flex min-h-0 flex-1 flex-col overflow-y-auto">
         {blockedFrom && shown !== blockedFrom && (
           <p role="status" data-settings-blocked={blockedFrom} className="m-0 mx-4 mt-6 flex items-start gap-2 rounded-md bg-warn-bg px-3 py-2 text-ui text-warn-fg md:mx-8">
             <Lock aria-hidden className="mt-0.5 size-4 shrink-0" />
@@ -144,6 +147,7 @@ export function SettingsPage({ tab, add, quality, data, refresh, focusWorkspace 
         ) : (
           <DataPage data={data} refresh={refresh} />
         )}
+      </div>
       </div>
     </div>
   );

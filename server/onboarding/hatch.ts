@@ -9,7 +9,7 @@ import { repo } from "../db/data-source.ts";
 import { Onboarding, OntoRules, Workspaces, type OnboardingRow } from "../db/entities.ts";
 import { fail, type Context } from "../store";
 import { msg, translate, normalizeLocale, type Locale } from "../../shared/i18n/index.ts";
-import { allReal, birthNext, hatchCells, hatchPhase, HATCH_VISIBLE_MS, litCount, planOf, planSource, tightCjk, type BirthItem, type BirthRecord, type HatchFacts, type HatchView } from "../../shared/hatch.ts";
+import { allReal, birthNext, hatchCells, hatchPhase, hatchSkipped, HATCH_VISIBLE_MS, litCount, planOf, planSource, tightCjk, type BirthItem, type BirthRecord, type HatchFacts, type HatchView } from "../../shared/hatch.ts";
 import type { OnboardingState } from "../../shared/onboarding.ts";
 import { platformLabel } from "../../shared/ontology/labels.ts";
 import { platformList } from "./copy.ts";
@@ -69,6 +69,8 @@ export async function hatchView(ctx: Context): Promise<HatchView | null> {
   const hatchedAt = s.hatch?.confirmedAt && allReal(cells) ? Math.max(s.hatch.confirmedAt, s.hatch.connectedAt ?? 0, s.hatch.ruleAt ?? 0, f.rule?.createdAt ?? 0) : null;
   const phase = hatchPhase({ confirmed: !!s.hatch?.confirmedAt, cells, hatchedAt, finishedAt: row.finishedAt ? Number(row.finishedAt) : null, now: Date.now() });
   if (!phase) return null;
+  // 环在对话以外合上（过几天在连接页接上平台、在别处建了规则）：按当时的资产重写一份诞生记录（只写一次，比较后写）
+  if (phase === "hatched") await (await import("./service.ts")).closeBirth(ctx, row, s).catch(() => false);
   return {
     phase,
     name: await workspaceName(ctx.workspaceId),
@@ -77,6 +79,9 @@ export async function hatchView(ctx: Context): Promise<HatchView | null> {
     ...(planOf(s).source ? { source: planOf(s).source } : {}),
     cells,
     lit: litCount(cells),
+    skipped: hatchSkipped(cells, s.skipped),
+    startedAt: s.hatch?.startedAt || Number(row.createdAt),
+    detail: { ...(f.ui ? { uiAssetId: f.ui.assetId, uiVersion: f.ui.version } : {}), ...(f.rule ? { rule: f.rule.title } : {}) },
     platforms: f.platforms.map((p) => integrationName(p.platform, locale)),
     hatchedAt,
     sessionId: row.sessionId,
@@ -150,5 +155,5 @@ export async function birthRecord(ctx: Context, row: Pick<OnboardingRow, "create
           ? { label: tr(msg("建第一条自动规则")), send: tr(RULE_PROMPT) }
           : { label: tr(msg("再接上 {platform}"), { platform: platformLabel(n.platform!, n.platform!) }), send: tr(CONNECT_PROMPT, { platform: platformLabel(n.platform!, n.platform!) }) },
   );
-  return { name: await workspaceName(ctx.workspaceId), start, ms: Math.max(0, now - start), items, next };
+  return { name: await workspaceName(ctx.workspaceId), start, ms: Math.max(0, now - start), items, next, cells, skipped: hatchSkipped(cells, s.skipped) };
 }

@@ -174,7 +174,7 @@ export function AutomationDetailView({ d: it, busy, onAct, onDelete, onShare, ch
   const sub = [cond ? t("按条件") : t("按时间"), whenText(it), it.nextAt && live ? t("下次 {time}", { time: formatTime(it.nextAt) }) : st.label].join(" · ");
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-      <StickyPageBar className="flex flex-wrap items-center gap-2 px-4 py-3 md:px-6">
+      <StickyPageBar width="standard" className="flex flex-wrap items-center gap-2 px-4 py-3 md:px-8">
         <Button variant="ghost" size="icon-sm" aria-label={t("返回")} onClick={() => (history.length > 1 ? history.back() : go({ name: "automations" }))}>
           <ArrowLeft />
         </Button>
@@ -303,7 +303,7 @@ export function RestrictedAutomationView({ d, onTakeover, onDelete, children }: 
   const reason = noteText(d.pausedReason);
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-      <StickyPageBar className="flex flex-wrap items-center gap-2 px-4 py-3 md:px-6">
+      <StickyPageBar width="standard" className="flex flex-wrap items-center gap-2 px-4 py-3 md:px-8">
         <Button variant="ghost" size="icon-sm" aria-label={t("返回")} onClick={() => (history.length > 1 ? history.back() : go({ name: "automations" }))}>
           <ArrowLeft />
         </Button>

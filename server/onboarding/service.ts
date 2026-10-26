@@ -45,7 +45,7 @@ import { NARRATIVE_FIRST } from "../../shared/narrative.ts";
 import { COPY, platformList, roleQuestionsText, ruleCondition, trOf } from "./copy.ts";
 import { roleAnswer, sampleAnswer } from "./first-answer.ts";
 import { birthRecord, connectedPlatforms, renameWorkspace } from "./hatch.ts";
-import { genericPlan, memberTune, ONBOARDING_PLATFORMS as HATCH_ONE_CLICK, planOf, planSource, tightCjk, type HatchPlan } from "../../shared/hatch.ts";
+import { allReal, genericPlan, memberTune, ONBOARDING_PLATFORMS as HATCH_ONE_CLICK, planOf, planSource, tightCjk, type HatchPlan } from "../../shared/hatch.ts";
 import type { HatchThen } from "../../shared/onboarding.ts";
 
 /** 「开始使用 Kumi」：会话名（源文案） */
@@ -223,7 +223,9 @@ async function buildNote(ctx: Context, row: OnboardingRow, s: OnboardingState, s
       // 孵化过的所有者：邀请前先写诞生记录（回到接数据后再走到这里会重写一份）
       if (s.hatch?.confirmedAt && !s.hatch.birthAt) {
         const birth = await birthRecord(ctx, row, s, locale);
-        return { details: { v: 1, step, text: tr(COPY.invite) }, pre: [{ v: 1, step: "birth", text: tr(COPY.birthClosing), birth }], patch: { hatch: { ...s.hatch, birthAt: Date.now() } } };
+        // 这份是合上的（四格都是真的）：对话以外不再重写；这段对话是上手，留下的搭建标记清掉（7 天后标签收走，不回到「搭建」）
+        await clearEndedBuild(row);
+        return { details: { v: 1, step, text: tr(COPY.invite) }, pre: [{ v: 1, step: "birth", text: tr(COPY.birthClosing), birth }], patch: { hatch: { ...s.hatch, birthAt: Date.now(), ...(allReal(birth.cells) ? { birthClosed: true as const } : {}) } } };
       }
       return { details: { v: 1, step, text: tr(COPY.invite) } };
     }
@@ -436,7 +438,7 @@ export async function actOnboarding(ctx: Context, b: OnboardingAct): Promise<Onb
   if (b.step === "connect" && b.choice === "resume") {
     if (s.track !== "owner" || s.current === "connect" || !s.skipped.includes("connect")) return { state: s };
     // 孵化过的：「叫上同事」重新打开，走到那里时重写一份诞生记录（上手已经走完、邀请点过「以后再说」时也一样）
-    const hatch = s.hatch ? { ...s.hatch, birthAt: undefined } : undefined;
+    const hatch = s.hatch ? { ...s.hatch, birthAt: undefined, birthClosed: undefined } : undefined;
     const again = (x: OnboardingStep) => x !== "connect" && x !== "answer" && !(hatch?.confirmedAt && x === "invite");
     const reopened: OnboardingState = { ...s, current: "connect", done: s.done.filter(again), skipped: s.skipped.filter(again), via: undefined, await: null, rev: s.rev + 1, ...(hatch ? { hatch } : {}) };
     const built = await buildNote(ctx, row!, reopened, "connect");
@@ -688,6 +690,25 @@ export async function resumeOnboarding(ctx: Context): Promise<OnboardingState | 
   if (!(await saveState(row, next))) return parseState((await rowOf(ctx))!);
   if (b.details) await appendNotes(row, [b.details]);
   return next;
+}
+
+/**
+ * 环在对话以外合上（2026-10-26 孵化闭环）：四格都是真的、最近那份诞生记录还没合上时，按当时的资产重写一份（同「回到接数据后重写一份」：
+ * birthRecord + 诞生记录说明，写进「开始使用 Kumi」）。没有在等的运行时写（不和运行结束钩子抢比较后写；在对话里建规则时由运行结束后、
+ * 叫上同事前那份负责）；上手还停在中途（「今天」的建规则卡没点）也当场写，记下 birthAt，之后走到叫上同事不再重写、上手停在原来那一步。
+ * 只写诞生记录，不再问叫上同事。比较后写：并发读 bootstrap 只有一个写成。
+ */
+export async function closeBirth(ctx: Context, row: OnboardingRow, s: OnboardingState): Promise<boolean> {
+  const h = s.hatch;
+  if (!row.sessionId || s.track !== "owner" || !h?.confirmedAt || h.birthClosed || s.await) return false;
+  const locale = localeOf(row);
+  const birth = { ...(await birthRecord(ctx, row, s, locale)), later: true as const };
+  if (!allReal(birth.cells)) return false;
+  const next: OnboardingState = { ...s, rev: s.rev + 1, hatch: { ...h, birthAt: Date.now(), birthClosed: true } };
+  if (!(await saveState(row, next))) return false;
+  await appendNotes(row, [{ v: 1, step: "birth", text: trOf(locale)(COPY.birthClosing), birth }]);
+  await clearEndedBuild(row);
+  return true;
 }
 
 // ---------------------------------------------------------------- 钩子

@@ -113,7 +113,7 @@ For agents: run status `failed`.
 **Why it happens**: when the status says "Waiting for you to confirm", the run is stopped at a confirmation card and hasn't run the write yet. Conversations started by automations are fixed to the "Always ask" confirmation mode; neither Auto-run nor "run automatically" lets them through. When it needs to change your ads (for example pause a campaign), it stops at a confirmation card; if nobody handles it for a while, the person it runs as is notified; if nobody confirms before the timeout, it's treated as denied and doesn't run.
 
 **What to do**:
-1. Click **Waiting for you** in the sidebar: this step is under "Blocking", showing which conversation it's in and how long it has waited. You can also click "An action is waiting for your approval" in the notification to open that conversation directly.
+1. Click **Waiting for you** in the sidebar: this step is under "Holding things up", showing which conversation it's in and how long it has waited. You can also click "An action is waiting for your approval" in the notification to open that conversation directly.
 2. Click **Allow**, **No, change it to…** or **Reject**; to change a number on the card, click **View in conversation** and use **Edit directly** on the confirmation card.
 
 **If it still doesn't work**: if the confirmation has expired, see [Expired confirmation cards, stalled runs](/en/troubleshoot/confirm-runs/). Platform writes such as pausing and adjusting budgets need a person to confirm everywhere; once a rule fires, it can "prepare for your confirmation". See [After a rule fires](/en/today/rule-responses/).

@@ -7,10 +7,10 @@ assets: [automation, ontology, connection]
 capabilities: [R01]
 philosophy: [proactive, traceable-numbers]
 roles: [owner, editor, member]
-verified: 2026-10-26@5bea2726
+verified: 2026-10-26@11ca0463
 ---
 
-"Today" on Home is a section under the message box: every morning Kumi goes through your data for you. When something needs your call, the very top is one line, "3 waiting for your call · Most urgent: …", which opens "Waiting for you"; next comes **yesterday's numbers**: no setup needed, they're there from the day after you connect data. Below it go only the things most worth looking at, at most 3, each with a one-sentence conclusion, a one-line source with "Why this?", and one or two buttons. For example, the ad lead at "Kumi Demo" opens Kumi on Monday morning and sees, first, "2 campaigns: ROAS below 1.5 for 3 days in a row" with **Prepare to pause** next to it; second, "Featured product "Silver-Gray Runner" is low: 3 available"; third, "Yesterday's spend was ¥24,600, 30% above the 7-day average of ¥18,900" with **See why** next to it. The ad lead clicks **Prepare to pause**, unticks one item on the confirmation card, allows it, and is done in a minute. Along the way they glance at the row above, "Yesterday 10/24: ROAS 1.78 −39% vs. usual · Spend ¥9,408 about usual", click the ROAS cell, and keep asking in a conversation what changed. Teams with Ptengine connected also see ad landing page alerts such as ""2611_retarget" bounce rate up to 78%, ads still spending".
+"Today" on Home is a section under the message box: every morning Kumi goes through your data for you. When something needs your call, the very top is one line, "Decisions waiting on you: 3 · Most urgent: …", which opens "Waiting for you"; next comes **yesterday's numbers**: no setup needed, they're there from the day after you connect data. Below it go only the things most worth looking at, at most 3, each with a one-sentence conclusion, a one-line source with "Why this?", and one or two buttons. For example, the ad lead at "Kumi Demo" opens Kumi on Monday morning and sees, first, "2 campaigns: ROAS below 1.5 for 3 days in a row" with **Prepare to pause** next to it; second, "Featured product "Silver-Gray Runner" is low: 3 available"; third, "Yesterday's spend was ¥24,600, 30% above the 7-day average of ¥18,900" with **See why** next to it. The ad lead clicks **Prepare to pause**, unticks one item on the confirmation card, allows it, and is done in a minute. Along the way they glance at the row above, "Yesterday 10/24: ROAS 1.78 −39% vs. usual · Spend ¥9,408 about usual", click the ROAS cell, and keep asking in a conversation what changed. Teams with Ptengine connected also see ad landing page alerts such as ""2611_retarget" bounce rate up to 78%, ads still spending".
 
 Dashboards only work if someone looks at them, and people don't look every day. Letting Kumi find topics on its own, on the other hand, means a pile of "findings" pushed every day until nobody reads them. "Today" works [without you having to ask](/en/philosophy/proactive/), but only from fixed checks: your rule alerts, significant changes in key metrics, goal progress, featured products running out, landing pages that can't hold ad traffic, connections that need reauthorizing; things waiting for your decision are summed up in the top line. Every number in a sentence can be traced to the check result, and clicking "Take a look" uses the same numbers rather than recalculating. See [Get it right, and be able to say how](/en/philosophy/traceable-numbers/). It's where the team's assets come together for you: the ontology supplies the definitions, connections supply the data, automated rules supply the alerts, and every day they go through everything for you first.
 
@@ -32,11 +32,11 @@ Dashboards only work if someone looks at them, and people don't look every day. 
 
 For the first two, Kumi answers with this same Home result first (same definitions, same sentence, in a few seconds), then expands as needed; when you ask what you need to decide, the "Waiting for you" list appears as a card under the answer, and you can decide right there. The last one rearranges "Today". See [Layout: team defaults and personal adjustments](/en/ui/ui-config/).
 
-## The top line: how many things are waiting for your call
+## The top line: how many decisions are waiting on you
 
 Confirmations waiting for your go-ahead in conversations, questions waiting for your answer, actions prepared by automated rules, reviews you're asked to give and access requests from members are all gathered in ["Waiting for you"](/en/today/notifications/). "Today" no longer lists them one by one; it puts one line at the top:
 
-- When something is blocking: "**3 waiting for your call** · Most urgent: Pause campaign (2): …, Still spending: ¥5,300 yesterday · 2 more can wait", with **Review ›** on the right. The whole line is a button that opens "Waiting for you", with the most urgent item at the top.
+- When something is blocking: "**Decisions waiting on you: 3** · Most urgent: Landing pages not converting — campaigns: 2, Still spending: ¥5,300 yesterday · 2 more can wait", with **Open ›** on the right. The whole line is a button that opens "Waiting for you", with the most urgent item at the top.
 - When only items that can wait are left (stopped automations, uncertified metric definitions, ontology changes to review): a lighter line, "2 can wait — look when you have time".
 - When there's nothing: the line doesn't appear.
 - Before any data is connected, when "Today" has nothing else to show, this line still appears: there can be things needing your call even without data.
@@ -107,7 +107,7 @@ Once an ad platform (Meta or Google Ads) and [Ptengine](/en/data/ptengine/) are 
 
 When several campaigns are affected they're combined into one item; click **See the list (N)** to see which, each with its before/after numbers and yesterday's spend (for example "2611_retarget · bounce rate 52% → 78% · spent ¥3,200 yesterday").
 
-- Bounce rate jumped: the main button is **Prepare to pause**, which shows a confirmation card to pause those campaigns; nothing happens until you allow it. **Take a look** gives a table: spend yesterday, bounce rate yesterday, usual bounce rate (previous 7 days), site visits yesterday.
+- Bounce rate jumped: the main button is **Prepare to pause**, which shows a confirmation card to pause those campaigns; nothing happens until you allow it. (If an automated rule has already prepared pausing these campaigns in "Waiting for you", there's a single button instead, **Ready — in Waiting for you**, which takes you there to decide, so the same thing isn't done twice.) **Take a look** gives a table: spend yesterday, bounce rate yesterday, usual bounce rate (previous 7 days), site visits yesterday.
 - Clicks not reaching the site: the main button is **Check landing page** — this can simply be a campaign parameter lost on the way while the ads still bring in business, so check before you decide. The table shows spend yesterday, clicks yesterday, site visits yesterday, visit rate yesterday and usual visit rate. **Prepare to pause** is the secondary button.
 
 How campaigns are matched: by the campaign parameter (utm_campaign) actually carried in the ad's landing-page link, otherwise by the campaign name, case-insensitive. If one parameter matches several campaigns, or nothing matches, there's no alert — Kumi doesn't guess. Right after you connect Ptengine, "Today" checks again immediately instead of waiting for 08:00 the next day.
@@ -124,6 +124,7 @@ How campaigns are matched: by the campaign parameter (utm_campaign) actually car
 | **See why** | Sends "Yesterday's spend was …, … above the 7-day average. Why?" to Kumi for analysis |
 | **See what to adjust** | Sends "How is the goal going now? How far off is it, and what should we adjust?" to Kumi |
 | **Prepare to pause** | Shows a confirmation card that prepares all the campaigns on the list to be paused at once; you can untick some, then click allow |
+| **Ready — in Waiting for you** | Replaces the buttons above when every object in a rule alert or landing-page item already has a prepared action in "Waiting for you"; opens "Waiting for you" |
 | **Review and confirm** | Opens the conversation containing the action the rule prepared |
 | **Re-authorize** | Opens the corresponding connection in **Connections** |
 

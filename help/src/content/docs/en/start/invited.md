@@ -90,7 +90,7 @@ If you need more permissions, ask the workspace Owner to change your role under 
 
 ## Where to look from now on
 
-- **"Waiting for you" in the sidebar**: confirmations and questions waiting for you in your own conversations, and reviews others ask you to give, are all on this page; the number next to it is how many are blocking. Each item has Kumi's recommendation and the reason, and one click decides. It isn't shown when there's nothing. Viewers only have this entry when they're asked to review.
+- **"Waiting for you" in the sidebar**: confirmations and questions waiting for you in your own conversations, and reviews others ask you to give, are all on this page; the number next to it is how many are blocking. Each item has Kumi's recommendation and the reason, and a click decides. It isn't shown when there's nothing. Viewers only have this entry when they're asked to review.
 - **Review requests from others**: there's a notification in the bell, and the item is also in "Waiting for you," where you can **Approve** or **Send back with a note** directly; for Editors and Members, the top line of Home "Today" counts it too.
 - **Home "Today"** (under the input box): Kumi takes a look in the background every morning and on every hour, and picks at most 3 things worth your attention. Viewers' Home doesn't have this block; they see "Shared with me" instead.
 - **The bell** (top of the sidebar): notifications when someone shares an asset with you, when an automated rule alerts you, and when an automation finishes.

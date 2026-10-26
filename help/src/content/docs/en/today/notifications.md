@@ -1,6 +1,6 @@
 ---
 title: Notifications and "Waiting for you"
-description: Notifications tell you what happened (rule alerts, automation results, shares, reviews, billing). "Waiting for you" gathers everything that needs your call on one page, each with Kumi's recommendation and the reason, so one click decides.
+description: Notifications tell you what happened (rule alerts, automation results, shares, reviews, billing). "Waiting for you" gathers everything that needs your call on one page, each with Kumi's recommendation and the reason, so a click decides.
 type: how-to
 audience: human
 assets: [automation]
@@ -8,15 +8,15 @@ capabilities: [R08, R09]
 philosophy: [you-decide, proactive]
 roles: [owner, editor, member, viewer]
 plans: [free, starter, pro, enterprise]
-verified: 2026-10-26@5bea2726
+verified: 2026-10-26@11ca0463
 ---
 
 Notifications and "Waiting for you" are the two ways Kumi gets in touch with you. A notification is "just letting you know": the automated rule "ROAS below 1.5 for 3 days in a row" matched 4 campaigns, the weekly review automation finished running, a colleague shared the big-sale dashboard with you. "Waiting for you" means "it can't go on without you": an automated rule has prepared pausing 2 campaigns whose landing pages can't hold the traffic, and they still spent ¥5,300 yesterday; Kumi is partway through an analysis and asks which products count as the "Singles' Day featured" batch; Kobayashi asks you to review next week's Meta budget split. You can take or leave the first; if you don't handle the second, things stop right there.
 
-They're kept separate because people's attention is the most expensive thing there is. Kumi fetches data, calculates and prepares actions by itself, and only stops to find you where a real judgment is needed (see [People only handle checkpoints and confirmation](/en/philosophy/you-decide/)). So "Waiting for you" collects everything waiting for your go-ahead, scattered across conversations, rules and reviews, onto one page. Each item says what Kumi recommends and why, so you read one line and decide with one click. Rule alerts in notifications can also be snoozed or turned off with one click, so the same kind of alert doesn't keep interrupting you (see [Not having to ask: the proactive "Today" and automations](/en/philosophy/proactive/)).
+They're kept separate because people's attention is the most expensive thing there is. Kumi fetches data, calculates and prepares actions by itself, and only stops to find you where a real judgment is needed (see [People only handle checkpoints and confirmation](/en/philosophy/you-decide/)). So "Waiting for you" collects everything waiting for your go-ahead, scattered across conversations, rules and reviews, onto one page. Each item says what Kumi recommends and why, so you read one line and decide with a click. Rule alerts in notifications can also be snoozed or turned off with a click, so the same kind of alert doesn't keep interrupting you (see [Not having to ask: the proactive "Today" and automations](/en/philosophy/proactive/)).
 
 :::note[Before you start]
-- **Who sees them**: everyone sees the notifications sent to them and the things waiting for their decision. Members only see confirmations and questions in their own conversations and reviews assigned to them; Viewers only see something here when they're asked to review.
+- **Who sees them**: everyone sees the notifications sent to them and the things waiting for their decision. Members only see confirmations and questions in their own conversations, reviews assigned to them, and their own requests to the Owner that are still waiting; Viewers only see something here when they're asked to review.
 - **What you need**: nothing to set up. "Waiting for you" doesn't send new notifications or emails, and doesn't pop up. To also get automated rule alerts by email, see "Email alerts" below.
 :::
 
@@ -74,49 +74,50 @@ When the asset has been deleted or you no longer have access, the notification i
 
 ## The "Waiting for you" page: everything that needs your call
 
-Under the page title it says "Everything that needs your call is here. Kumi has written a recommendation and the reason — one click decides." The page has two groups:
+Under the page title it says "Everything that needs your call is here, each with Kumi's recommendation and the reason. Pick one and it's done." The page has these parts:
 
-- **Blocking · N** ("Someone or some spend is waiting — most urgent first"): things where someone is stuck or money keeps going out until you act. Anything still spending comes first, then actions prepared by rules, confirmations in conversations, questions, access requests and reviews; within a kind, whatever has waited longest comes first.
-- **When you have time · N** ("Nobody is waiting — look after what you're doing"): lighter. Each item shows only its title and one line "Recommended: …" until you click **Expand**; on narrow screens the whole group starts collapsed, and you click the group title to open it.
-- At the very bottom, one line such as "Kumi is keeping watch: rules: 3 · connections: 2" tells you what's being watched for you, which is reassuring even when there's nothing to decide.
+- **Holding things up · N** ("People or ad spend are waiting — most urgent first"): things where someone is stuck or money keeps going out until you act. Anything still spending comes first, then actions prepared by rules, confirmations in conversations, questions, access requests and reviews; within a kind, whatever has waited longest comes first. On a phone only the most urgent item is expanded; the rest show one line of recommendation until you click **Expand**.
+- **When you have time · N** ("Nobody's blocked — check these when you're free"): lighter. Each item shows only its title and one line with the recommendation and reason, such as "Recommended: Resume — Stopped by hand on 10/26; it hasn't run since. Resuming picks up the original schedule", until you click **Expand**; on narrow screens the whole group starts collapsed, and you click the group title to open it.
+- **Waiting on others** (only if you aren't the Owner): things you asked the Owner to set up that are still pending, for example "You asked Nathan to set up "TikTok Ads" · waiting on them · waiting 2 h". It only tells you where things stand; there's nothing for you to do.
+- At the very bottom, one line such as "Kumi is keeping watch · rules 3 · connections 2" tells you what's being watched for you, which is reassuring even when there's nothing to decide.
 
-<!-- shot: decisions | The "Waiting for you" page: Blocking 5; the first item, pausing 2 campaigns, with the warm "Still spending: ¥5,300 yesterday", the grey "Kumi recommends" box and "Pause campaign these 2 / Don't do it / Not now"; When you have time 1 below; "Kumi is keeping watch" at the bottom -->
+<!-- shot: decisions | The "Waiting for you" page: Holding things up 5; the first item, "Landing pages not converting — campaigns: 2", with the warm "Still spending: ¥5,300 yesterday", the grey "Kumi recommends" box and "Pause campaign (2) / Don't: Pause campaign / Tomorrow"; When you have time 1 below; "Kumi is keeping an eye on" at the bottom -->
 
 Each item has three layers:
 
-1. **What to decide**: for example "Pause campaign (2): "2611_retarget", "Autumn-winter new arrivals"".
+1. **What to decide**: for example "Landing pages not converting — campaigns: 2" or "Adjust daily budget: Autumn-winter new arrivals".
 2. **Where it's stuck, how long it has waited, when it expires**: for example "Prepared by rule "Landing page bounce rate up" · waiting 2 h · expires tomorrow 19:17 if not handled". If it's still spending money, the line starts with "Still spending: ¥5,300 yesterday" in a warm color.
-3. **Kumi's recommendation**: a grey box with "Kumi recommends: …" and the reason on the next line. The numbers come from the check results or the estimate on the card, not something the model made up. Where there's a source, one more line names it (for example "Rule · Landing page bounce rate up").
+3. **Kumi's recommendation**: a grey box with "Kumi recommends: Pause campaign: "2611_retarget", "Autumn-winter new arrivals"", the reason on the next line, for example "Bounce rate (previous 7 days → yesterday): 2611_retarget 51.9% → 78.1%, Autumn-winter new arrivals 44% → 71%. They still spent ¥5,300 in total yesterday", and the source on the last line, for example "Landing pages · 10/25 vs. previous 7 days". The numbers in the reason come from the check results or the estimate on the card, not something the model made up.
 
-Below are the buttons, and **the primary button is the recommended action**. The **⋯** menu in the top-right has **View in conversation** and **Not now** (where available); items that come from a conversation also have **View in conversation ›** at the end of the row.
+Below are the buttons, and **the primary button is the recommended action**. The **⋯** menu in the top-right has **View in conversation** and **Tomorrow** (where available); on wide screens, items that come from a conversation also have **View in conversation ›** at the end of the row, while on a phone it's only in the **⋯** menu.
 
 ### What shows up here
 
 | Kind | Group | Who sees it | Kumi's recommendation and reason | Buttons |
 |---|---|---|---|---|
-| Confirmation in a conversation | Blocking | Whoever started that run | "Run what's on the card"; the reason is what you said in the conversation plus the estimate on the card | **Allow** · **No, change it to…** · **Reject** |
-| Question in a conversation | Blocking | Whoever started that run | Only when Kumi marked a recommended option, for example "Go with "This month's 6 featured products"" plus a one-line reason | When it's a single choice question (up to 4 options), the options are the buttons; otherwise **Answer in the conversation** |
-| Action prepared by a rule | Blocking | The rule's creator | The action and the objects (by name); the reason is how many the rule matched this time, plus "These campaigns spent ¥5,300 in total yesterday" when there's spend | **Pause campaign these 2** (named after the action) · **Don't do it** · **Not now** |
-| Review | Blocking | The person asked to review | No recommendation; the verdict is yours | **Approve** · **Send back with a note** · **Open review** |
-| Access request | Blocking | Owner | "Set it up"; the reason is that only the Owner can do it (enter credentials, turn on app publishing, consent to importing data with personal information) | **Set it up** (opens the right page) · **Not now** |
-| Stopped automation or rule | When you have time | The creator (stopped in the last 14 days) | "Resume"; the reason is why it stopped, or "It was stopped by hand. Resuming picks up the original schedule" | **Resume** · **Leave it stopped** |
-| Uncertified metric | When you have time | Owners and Editors who can publish shared definitions | "Certify them as team definitions"; the reason is how many questions in the last 7 days were answered with these definitions and how many metrics use the standard definition | **Certify** · **Not now** |
-| Ontology change to review | When you have time | Owners and Editors who can decide ontology changes | "Let Kumi sort them out"; the reason is how many changes are waiting for a decision and how many check findings there are | **Review** (opens the ontology's "Pending") · **Not now** |
+| Confirmation in a conversation | Holding things up | Whoever started that run | Written from the numbers on the card, for example "Daily budget 1200 → 800 (as you asked)"; the reason is what you said in the conversation, and the source is that conversation | **Allow** · **No, change it to…** · **Reject** |
+| Question in a conversation | Holding things up | Whoever started that run | Only when Kumi marked a recommended option, for example "Go with "This month's 6 featured products"" plus a one-line reason | When it's a single choice question (up to 4 options), the options are the buttons; otherwise **Answer in the conversation** |
+| Action prepared by a rule | Holding things up | The rule's creator | What to do to which objects (by name). With landing-page data, the reason gives each campaign's bounce rate before → after and yesterday's total spend, and the title states the problem ("Landing pages not converting — campaigns: 2"); without it, the title reads "Rule "X" matched (2); Kumi prepared: Pause campaign" | **Pause campaign (2)** (named after the action) · **Don't: Pause campaign** · **Tomorrow** |
+| Review | Holding things up | The person asked to review | No recommendation; the second line says "Kumi leaves this call to you — look at the proposal first" | **Open review** (primary) · **Approve** · **Send back with a note** |
+| Access request | Holding things up | Owner | "Set it up"; the reason says where the member is stuck and why only the Owner can do it (enter credentials and authorize, turn on app publishing, consent to importing data with personal information) | **Set it up** (opens the right page) · **Not now** |
+| Stopped automation or rule | When you have time | The creator (stopped in the last 14 days) | "Resume"; the reason is why it stopped, or "Stopped by hand on 10/26; it hasn't run since. Resuming picks up the original schedule"; the title says how long it has been stopped (""Weekly ad review" is stopped (for 3d)") | **Resume** · **Leave it stopped** |
+| Uncertified metric | When you have time | Owners and Editors who can publish shared definitions | "Certify them as team definitions"; the reason is how many questions in the last 7 days were answered with these definitions and how many metrics use the standard definition | **Certify** · **Tomorrow** |
+| Ontology change to review | When you have time | Owners and Editors who can decide ontology changes | "Let Kumi sort them out"; the reason is how many changes are waiting for a decision and how many check findings there are | **Open** (opens the ontology's "Pending") · **Tomorrow** |
 
 When an action prepared by a rule needs to write back to an ad platform and your plan doesn't include write access, the recommendation box says "Pause campaign needs a plan upgrade (writing back to ad platforms)" and the primary button becomes **See plans**, rather than a button that only fails once you click it. Team knowledge Kumi learns and suggested additions will also land in "When you have time" later.
 
 ## Decide, undo and restore
 
 1. **Read the recommendation and reason**, and if you agree, click the primary button. With a keyboard, Tab to a button and press Enter; afterwards focus moves to the next item's primary button, so you can work through them one by one.
-2. **Anything that changes something outside waits 5 seconds first**: after **Allow** or **Pause campaign these 2**, the row shrinks to "Pause campaign these 2 in 5 seconds" with a countdown ("4s left") and **Undo**, and the same message appears at the bottom of the page with **Undo**. Press ⌘Z (Ctrl+Z on Windows) to undo the most recent one. Closing the page within those 5 seconds also means nothing runs. The sidebar count drops by one right away and comes back if you undo.
-3. **Restore after it runs**: once an action prepared by a rule has run, the row becomes "✓ Pause campaign: 2 done · today 10:42" with **Restore** next to it. Restore runs the reverse action with the values from before (for example resuming the campaigns), also after a 5-second wait you can undo. A general confirmation card in a conversation has no **Restore** after it runs, only the 5-second undo.
+2. **Anything that changes something outside waits 5 seconds first**: after **Allow**, **Pause campaign (2)**, or approving a review that decides something (a review of an ontology action, which runs as soon as the first reviewer gives a verdict), the row shrinks to "Pause campaign (2) in 5s" and counts down every second ("…in 4s"), with **Undo** next to it. The same countdown appears at the bottom of the page, with "⌘Z or Ctrl+Z also undoes" (not shown on touch devices). Closing the page within those 5 seconds means nothing runs; switching workspaces within them also means nothing runs, and you'll see "You switched workspaces, so the action still in its 5-second wait wasn't run". The sidebar count drops by one right away and comes back if you undo.
+3. **Restore after it runs**: (if the action itself needs a review first, clicking submits it for review instead of running it, and the row says "Needs a review first: submitted (2), runs once approved".) Once an action prepared by a rule has run, the row becomes "✓ Done — Pause campaign: "2611_retarget", "Autumn-winter new arrivals" · today 10:42", and the button next to it is named after the reverse action, for example **Resume campaign** (**Restore** when there's no reverse action to name). Clicking it runs the reverse action with the values from before, also after a 5-second wait you can undo. If the reverse action needs a review, it's submitted for review instead of running ("Restoring needs a review first: 2 submitted, they run once approved"). If some don't go through, the row says "1 restored, 1 didn't go through. Click again to continue, or see why in the conversation"; clicking again only does the ones that weren't restored. A general confirmation card in a conversation has no such button after it runs, only the 5-second undo.
 4. **Anything written to assets can be undone**: while a review is still open, after **Approve** or **Send back with a note** you can **Withdraw my response**; after **Certify**, **Undo certification**; after **Resume** on a stopped automation, **Stop again**; after declining an access request, **Undo**.
-5. **If you don't agree**: on a confirmation, choose **No, change it to…** and write a sentence ("Say what to change — Kumi will prepare it again your way"). The sentence goes back to the original conversation, nothing runs, and Kumi prepares it again your way. **Reject** means nothing runs. On an action prepared by a rule, **Don't do it** leaves those objects as they are.
-6. **If you don't want to decide now**: click **Not now** and the item comes back tomorrow ("Set aside — it will come back later", with **Undo** next to it). On a stopped automation, **Leave it stopped** means it won't be raised again; it stays stopped, and you can resume it from "Automations" any time.
+5. **If you don't agree**: on a confirmation, click **No, change it to…** and a box opens (for example "For example: lower it to ¥1,000 and check again on the weekend"), with "Kumi prepares it again your way and carries on in "…"" below it. Write your sentence and click **Send to Kumi** (Enter sends, Shift+Enter starts a new line). Nothing runs; the sentence goes back to the original conversation, and Kumi prepares it again your way. **Reject** means nothing runs. On a review, click **Send back with a note**, write it and click **Send back** ("Your note goes to the requester; you can withdraw it until the review ends"). On an action prepared by a rule, **Don't: Pause campaign** leaves those objects as they are.
+6. **If you don't want to decide now**: click **Tomorrow** and the item comes back tomorrow ("Set aside — it will come back later", with **Undo** next to it). On a stopped automation, **Leave it stopped** means it won't be raised again; it stays stopped, and you can resume it from "Automations" any time.
 
-**Handled today: N ›** to the right of the title expands what you decided today, newest first, each as "✓ result · time"; the ones that can be undone have **Undo** or **Restore**.
+**Handled today: N ›** to the right of the title expands what you decided today, newest first, each as "✓ result · time"; the ones that can be undone have a button such as **Undo**, **Undo certification** or **Resume campaign**.
 
-<!-- shot: decisions-undo | After clicking "Pause campaign these 2": the row reads "Pause campaign these 2 in 5 seconds 4s left" with "Undo", and a bottom bar with "Undo" -->
+<!-- shot: decisions-undo | After clicking "Pause campaign (2)": the row reads "Pause campaign (2) in 4s" with "Undo", and a bottom bar with "⌘Z or Ctrl+Z also undoes" and "Undo" -->
 
 ## What the page shows in each situation
 
@@ -124,12 +125,12 @@ When an action prepared by a rule needs to write back to an ad platform and your
 |---|---|
 | Loading | Three grey placeholders (they don't shimmer when your system has "Reduce motion" on) |
 | Nothing to decide | "Nothing needs your call right now", and "Waiting for you" isn't in the sidebar |
-| Only items that can wait | The blocking group says "Nothing is blocked right now"; "When you have time" is listed below as usual |
-| One kind can't be loaded | That group's title says "Blocking · at least N", with a line ""Review" can't be loaded right now · Retry" inside; the sidebar count shows "N+" |
+| Only items that can wait | The "Holding things up" group says "Nothing is blocked right now"; "When you have time" is listed below as usual |
+| One kind can't be loaded | That group's title says "Holding things up · at least N", with a line ""Review" can't be loaded right now; everything else is listed" and **Retry** inside; the sidebar count shows "N+", or no number at all when not a single item could be loaded |
 | The whole page can't load | ""Waiting for you" can't be opened right now" and "Everything that needs your confirmation is still in its conversation — you can handle it there before it expires.", with **Retry** and **Go to the latest waiting conversation** |
-| Already handled somewhere else | The row says "This was already handled elsewhere", and the list refreshes |
+| Already handled somewhere else | The row shows the reason the server gives, for example "This has already been handled, or no longer needs your decision.", and the list refreshes |
 | A decision didn't go through | The row stays as it was, with the reason in red below; you can click again |
-| Viewer | "Viewers have nothing to decide" and "When someone asks you to review, it shows up here." |
+| Viewer | "You're a viewer here, so nothing needs your call" and "When someone asks you to review, it shows up here." |
 
 ## What Kumi does and what you do
 
@@ -137,7 +138,7 @@ When an action prepared by a rule needs to write back to an ad platform and your
 |---|---|
 | Runs daily checks, matches rules, runs automations, and writes the results as one-sentence notifications | Glance at them when you have time |
 | Gathers everything waiting for your go-ahead onto one page, orders it, and writes the recommendation, reason and source | Read one line and click the primary button; if you disagree, write a sentence |
-| Waits 5 seconds before platform actions, and keeps **Restore** available after they run | Undo or restore if you clicked the wrong thing |
+| Waits 5 seconds before platform actions, and afterwards keeps a button named after the reverse action (for example **Resume campaign**) | Undo or restore if you clicked the wrong thing |
 | Once you snooze or turn off a kind of alert, stops bothering you with it | If it's noisy, click **Snooze 7 days** or **Stop notifying me** |
 
 Confirmation cards have a time limit and won't run once expired: the card says "Auto-denied if not handled within N minutes", and "Waiting for you" says "expires … if not handled". For actions prepared by automations and automated rules, if nobody handles them for a while, another notification reminds you. For what to do after expiry, see [Expired confirmation cards, stalled runs](/en/troubleshoot/confirm-runs/).

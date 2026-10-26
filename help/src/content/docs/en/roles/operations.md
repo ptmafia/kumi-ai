@@ -34,7 +34,7 @@ The order is: connect the store first and ask a few everyday questions to confir
 6. **[Create an automated rule with one sentence](/en/today/rules/)**
    "Today" picks only the 3 most important items. Turn your own alert thresholds (for example "fewer than 200 silver-gray running shoes available") into rules.
 7. **[Notifications and "Waiting for you"](/en/today/notifications/)**
-   Everything that needs your call (confirmations and questions waiting for you in your own conversations, actions prepared by automated rules, reviews others ask you for) is on the "Waiting for you" page in the sidebar, each with Kumi's recommendation and the reason, and one click decides; the top line of Home "Today" tells you how many there are and which is most urgent.
+   Everything that needs your call (confirmations and questions waiting for you in your own conversations, actions prepared by automated rules, reviews others ask you for) is on the "Waiting for you" page in the sidebar, each with Kumi's recommendation and the reason, and a click decides; the top line of Home "Today" tells you how many there are and which is most urgent.
 8. **[Bring in the spreadsheets your team maintains](/en/scenarios/team-sheets/)**
    Data that lives only in spreadsheets, such as offline sales, warehouse sheets and creator partnerships: ask about it as an attachment first, and import the ones you use often into the ontology.
 

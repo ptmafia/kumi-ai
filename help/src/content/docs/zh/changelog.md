@@ -4,7 +4,7 @@ description: Kumi 最近能做的新事情，按日期从新到旧；每条标�
 type: reference
 audience: both
 philosophy: [everything-is-an-asset]
-verified: 2026-10-26@5bea2726
+verified: 2026-10-26@11ca0463
 ---
 
 这里按日期从新到旧记录 Kumi 能做的新事情。每一条开头标出它涉及哪类[资产](/zh/philosophy/everything-is-an-asset/)——会话与答案、页面与数据表、本体、自动化、连接、应用、技能、Agent / 记忆 / 界面——方便你只看和自己有关的；后面写你现在可以做什么，以及去哪里看详细的用法。首页「最近更新」显示最前面的三条。

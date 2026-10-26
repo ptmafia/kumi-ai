@@ -34,7 +34,9 @@ const CASES = [
   { id: "DECIDE", input: "现在有什么需要我决定？" },
   { id: "DECIDE@en", input: "What needs my decision right now?" },
   { id: "ASK", input: "下周 Meta 预算怎么分？先问我这次更看重拉新还是转化，我选了你再给方案。" },
+  { id: "ASK-REC", input: "帮我看上周各渠道的 ROAS。先用一张选择卡问我按平台口径还是按订单归因口径算，并标出你推荐哪个。" },
 ];
+const only = arg("--cases")?.split(",");
 
 const srv = new Server();
 setModel(model);
@@ -44,7 +46,7 @@ const c = new Client(srv.base, "zh");
 await c.login(seed.users.owner.email, pw, seed.workspaceId);
 const out = [];
 for (let n = 0; n < repeats; n++)
-  for (const k of CASES) {
+  for (const k of CASES.filter((x) => !only || only.includes(x.id))) {
     const s = await c.api("/sessions", "POST", {});
     const r = await c.api(`/sessions/${s.id}/runs`, "POST", { input: k.input }, { raw: true });
     const runId = r.body.runId;
@@ -84,6 +86,6 @@ for (let n = 0; n < repeats; n++)
     if (run?.status === "awaiting_approval") await c.api(`/runs/${runId}/cancel`, "POST", {}, { raw: true });
   }
 await srv.stop?.();
-writeFileSync(join(ROOT, `d-compare-${tag}.json`), JSON.stringify(out, null, 2));
+writeFileSync(join(ROOT, `d-compare-${tag}${only ? "-" + only.join("_") : ""}.json`), JSON.stringify(out, null, 2));
 log(`[${tag}] 写到 ${join(ROOT, `d-compare-${tag}.json`)}`);
 process.exit(0);

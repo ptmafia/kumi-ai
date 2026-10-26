@@ -7,7 +7,7 @@ assets: [conversation]
 capabilities: [C15, C16]
 philosophy: [one-gate, you-decide]
 roles: [owner, editor, member]
-verified: 2026-10-26@5bea2726
+verified: 2026-10-26@11ca0463
 ---
 
 A confirmation card is where Kumi stops and shows you what it's about to change: what it will do, which objects are affected, what will be sent, and the time by which it expires if not handled. It only actually runs when you click **Allow**. To change a few numbers yourself, click **Edit directly**; to have Kumi take a different approach, click **No, change it to…** and say how in one sentence; if you don't want it done at all, click **Deny**. For example, Zhou says "Pause every campaign with ROAS below 1 last week." Kumi finds 4 campaigns and shows **one** confirmation card: titled "Approval needed: Pause campaign · 4 campaigns," listing each campaign's name and ID ending, and noting that 1 more is already paused and was skipped. Zhou doesn't want to touch the one testing new creative, so Zhou clicks **No, change it to…** and writes "Leave "2610_new creative test" alone and pause the other 3." Kumi prepares a new card with only 3 campaigns; Zhou clicks **Pause 3** once, and Kumi runs them one by one and tells Zhou how many succeeded and which didn't. Question cards are the other half: when information is missing, Kumi asks you with a small form, prefilled with values you've already given.
@@ -87,7 +87,7 @@ Kumi prepares the objects and parameters to change and shows a confirmation card
 
 <!-- shot: approval-revise | The confirmation card with "No, change it to…" open: the "What should change?" box, the note "This one won't run. Kumi will prepare a new one your way," and "Cancel" / "Ask Kumi to redo it" -->
 
-Pending confirmations appear on the "Waiting for you" page, marked "Conversation "…" · Kumi is partway through and needs your go-ahead", with Kumi's recommendation ("Run what's on the card"; the reason is what you said in the conversation plus the estimate on the card). From there you can **Allow** (it waits 5 seconds first, and you can undo), **No, change it to…** (the sentence you write goes back to this conversation) or **Reject**; to **Edit directly** on the card, click **View in conversation** to come back to it. Clicking **Waiting for you** in the sidebar opens that page rather than jumping into the conversation. In the conversation, the bottom bar of the input box says "Waiting for you to confirm" (or "2 waiting for you" for several), and the browser tab title shows a hint too. Leaving the page doesn't lose them; you can handle them when you come back. See [Notifications and "Waiting for you"](/en/today/notifications/).
+Pending confirmations appear on the "Waiting for you" page, titled with the action and its object (for example "Adjust daily budget: Autumn-winter new arrivals"), marked "Conversation "…" · Kumi is partway through and needs your go-ahead", with Kumi's recommendation (for example "Daily budget 1200 → 800 (as you asked)"; the reason is what you said in the conversation). From there you can **Allow** (it waits 5 seconds first, and you can undo), **No, change it to…** (write a sentence and click **Send to Kumi**; it goes back to this conversation, where Kumi prepares it again) or **Reject**; to **Edit directly** on the card, click **View in conversation** to come back to it. Clicking **Waiting for you** in the sidebar opens that page rather than jumping into the conversation. In the conversation, the bottom bar of the input box says "Waiting for you to confirm" (or "2 waiting for you" for several), and the browser tab title shows a hint too. Leaving the page doesn't lose them; you can handle them when you come back. See [Notifications and "Waiting for you"](/en/today/notifications/).
 
 ## Question cards: when Kumi needs more information from you
 
@@ -136,7 +136,7 @@ For write actions that don't change ad platforms, such as write-type integration
 | What changed | How to undo it |
 |---|---|
 | Actions on a platform (pausing, changing budgets) | Not undone automatically. Just say "Resume the campaigns you just paused," and Kumi shows another confirmation card. After **Allow** on the "Waiting for you" page, you have 5 seconds to **Undo** |
-| Actions prepared by an automated rule and allowed on the "Waiting for you" page | **Restore** on that row (for the rest of the day you can also find it under **Handled today: N**), which runs the reverse action with the values from before, also after a 5-second wait |
+| Actions prepared by an automated rule and allowed on the "Waiting for you" page | The button on that row named after the reverse action, for example **Resume campaign** (for the rest of the day you can also find it under **Handled today: N**), which runs the reverse action with the values from before, also after a 5-second wait; if the reverse action needs a review, it is submitted for review instead |
 | Actions run automatically by an automated rule | Click **Undo** in the alert, and Kumi prepares a confirmation card for the reverse action |
 | Ontology changes | Look at the old version in the ontology's version history and have Kumi change it back to that version; this also needs confirmation |
 | Layout changes (sidebar, Home "Today") | Click **Undo** in the notice after confirming, or say "Undo the layout change I just made" |

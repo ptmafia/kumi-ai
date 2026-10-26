@@ -28,7 +28,7 @@ Each category in "Today" is a deterministic check, not a topic the model came up
 | Goal progress | "Goals & KPIs" are behind, ahead or achieved | Take a look, See what to adjust |
 | Metric changes | Yesterday's key metric compared with the 7-day average changed by at least 15% and by a large enough margin | See why |
 
-Things that need your call (reviews, prepared actions, stopped automations) don't take up these items; they're summed up in the top line of "Today", "N waiting for your call · Most urgent: …", which opens ["Waiting for you"](/en/today/notifications/).
+Things that need your call (reviews, prepared actions, stopped automations) don't take up these items; they're summed up in the top line of "Today", "Decisions waiting on you: N · Most urgent: …", which opens ["Waiting for you"](/en/today/notifications/).
 
 Every day after 08:00 in the workspace time zone, Kumi runs all these checks in the background, then tops up with an incremental run on every hour. When you open Home, it only reads the results, so there's no waiting. Each item gets one sentence of conclusion, one line of source and one or two buttons. Clicking a button such as "See why" or "Prepare to pause" opens a new conversation and sends that sentence to Kumi. "Take a look" uses the same numbers as Home and doesn't recalculate; "Prepare to pause" shows a confirmation card directly. When there's nothing worth a look, it says "All clear today — nothing needs your attention." When some data couldn't be fetched this time, it says "Couldn't get X this time. Kumi will check again on the hour," instead of pretending all is well.
 

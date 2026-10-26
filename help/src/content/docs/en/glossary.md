@@ -4,7 +4,7 @@ description: Kumi terms in English, Chinese and Japanese, with a one-line explan
 type: reference
 audience: both
 philosophy: [everything-is-an-asset]
-verified: 2026-10-26@5bea2726
+verified: 2026-10-26@11ca0463
 ---
 
 This page lists the terms used in the Kumi interface and the Help Center. Each term gets a one-line explanation of what it is, plus what it's called in the Chinese and Japanese interface. The product interface, help articles and Kumi's answers all use the same terms, so a word you look up here is the word you'll see on screen. Please use the terms in this table when you translate help articles, write skills or instructions for Kumi, or call Kumi from an external AI tool.
@@ -46,7 +46,7 @@ Terms are grouped by [asset](/en/philosophy/everything-is-an-asset/) type: first
 | No, change it to… / Ask Kumi to redo it | The way to have Kumi change a confirmation card: say how in one sentence; this card doesn't run, and Kumi prepares a new one your way. The work card says "You asked for changes" | 不，改成… / 让 Kumi 重改 | いいえ、こう変えて… / Kumi に作り直してもらう |
 | Use this next time too? | The line under an answer after you correct a definition, a term or a scope in a conversation: Save to my memory / Save as team definition / No thanks; when you want a definition the ontology doesn't have yet, it asks "Add this definition to the team ontology?" (Have Kumi add it) | 下次也按这个算？ | 次回もこの計算にしますか？ |
 | question / Needs your answer | The form Kumi shows when it's missing information. Anything it can infer is prefilled; you can submit, or choose "Skip and let Kumi decide" | 提问 / 需要你回答 | 質問 / 回答が必要です |
-| Waiting for you / Blocking / When you have time | The one page with everything that needs your call: confirmations and questions in conversations, actions prepared by automated rules, reviews and access requests (Blocking); stopped automations, uncertified metric definitions and ontology changes (When you have time). Each item has Kumi's recommendation and the reason. The sidebar number only counts blocking items | 等你处理 / 卡着事情 / 有空再看 | 対応待ち / 止まっていること / 時間があるときに |
+| Waiting for you / Holding things up / When you have time | The one page with everything that needs your call: confirmations and questions in conversations, actions prepared by automated rules, reviews and access requests (Holding things up); stopped automations, uncertified metric definitions and ontology changes (When you have time). Each item has Kumi's recommendation and the reason. The sidebar number only counts blocking items | 等你处理 / 卡着事情 / 有空再看 | 対応待ち / 止まっていること / 時間があるときに |
 | review | Asks a colleague to review a conclusion or a set of changes. The outcome is Approve / Reject / Abstain | 评审单 | レビュー |
 | Mention / Reference | Use @ to mention an agent and have it answer this message; use @ to reference an asset and bring it into this message | 提及 / 引用 | メンション / 参照 |
 | Approval mode | A conversation's three levels: Always ask / Ask for important actions / Auto-run. Even on Auto-run, actions that always require confirmation (changing an ad platform, creating rules and automations, publishing the ontology) still show a card every time | 确认方式 | 確認方法 |

@@ -8,7 +8,7 @@ capabilities: [A06]
 philosophy: [everything-is-an-asset, say-it]
 roles: [owner, editor, member, viewer]
 plans: [free, starter, pro, enterprise]
-verified: 2026-10-26@5bea2726
+verified: 2026-10-26@11ca0463
 ---
 
 你每天看到的 Kumi——侧栏上直接摆着哪几个入口、首页「今天」先给你看哪类提醒——本身也是一份资产，叫「界面」。比如投放负责人小周每天都要看自动化和大促看板，小周说一句「自动化和大促看板放到侧栏，首页先放目标进度」，Kumi 给出一张改前改后的对比卡，小周点 **应用**，侧栏和首页当场变成想要的样子；觉得不对，点 **撤回**。

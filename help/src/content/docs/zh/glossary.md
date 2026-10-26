@@ -4,7 +4,7 @@ description: Kumi 的中文、English、日本語术语对照，每个词一句�
 type: reference
 audience: both
 philosophy: [everything-is-an-asset]
-verified: 2026-10-26@5bea2726
+verified: 2026-10-26@11ca0463
 ---
 
 这一页收录 Kumi 界面和帮助中心里用到的术语：每个词一句话说明它是什么，并给出英文、日文界面上的叫法。产品界面、帮助文章和 Kumi 的回答都用同一套叫法，所以你在这里查到的词，就是你在界面上会看到的词。翻译帮助文章、给 Kumi 写技能或指令、在外部 AI 工具里调用 Kumi 时，也请按这张表用词。

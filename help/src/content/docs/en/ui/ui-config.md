@@ -8,7 +8,7 @@ capabilities: [A06]
 philosophy: [everything-is-an-asset, say-it]
 roles: [owner, editor, member, viewer]
 plans: [free, starter, pro, enterprise]
-verified: 2026-10-26@5bea2726
+verified: 2026-10-26@11ca0463
 ---
 
 The Kumi you see every day (which shortcuts sit right in the sidebar, which kinds of alerts "Today" on Home shows you first) is itself an asset, called a "Layout". For example, Zhou, who runs ads, checks automations and the big-sale dashboard every day. Zhou says "Put automations and the big-sale dashboard in the sidebar, and put goal progress first on Home". Kumi shows a before/after comparison card, Zhou clicks **Apply**, and the sidebar and Home change right there to how Zhou wants them; if it doesn't feel right, click **Undo**.
@@ -74,7 +74,7 @@ This card appears every time you change the interface: even when the conversatio
 | Connections to re-authorize | When a platform authorization expires and data can't be fetched | No, it can only be reordered |
 | Featured product stock | When a featured product your team recorded is out of stock or running low | Yes |
 | Rule alerts | When an automated rule you created or that alerts you fired in the last 24 hours | Yes |
-| Waiting on you | When something needs your call, it always shows as the top line of "Today", "N waiting for your call · Most urgent: …", which opens "Waiting for you" | No |
+| Waiting on you | When something needs your call, it always shows as the top line of "Today", "Decisions waiting on you: N · Most urgent: …", which opens "Waiting for you" | No |
 | Goal progress | When goals and KPIs are behind, over, or met | Yes |
 | Metric changes | When a key metric yesterday differs clearly from its 7-day average | Yes |
 

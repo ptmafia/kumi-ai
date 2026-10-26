@@ -15,30 +15,34 @@ import { json } from "./common.ts";
 registerDecisionSource({
   kind: "review",
   async list(ctx, now) {
-    const mine = await repo(ReviewReviewers).find({ where: { userId: ctx.userId, respondedAt: IsNull() }, select: { reviewId: true } });
-    if (!mine.length) return [];
-    const open = await repo(AssetReviews).find({ where: { id: In(mine.map((x) => x.reviewId).slice(0, 200)), workspaceId: ctx.workspaceId, status: "open", dueAt: MoreThan(now) }, select: { id: true, createdAt: true, createdBy: true, dueAt: true, snapshot: true } });
+    // 我还没提交的评审（全部，不先截断），分批对到这个工作空间里还开着、没过截止的
+    const mine = (await repo(ReviewReviewers).find({ where: { userId: ctx.userId, respondedAt: IsNull() }, select: { reviewId: true } })).map((x) => x.reviewId);
+    const open: { id: string; createdAt: number; createdBy: string; dueAt: number; snapshot: string }[] = [];
+    for (let i = 0; i < mine.length && open.length < 100; i += 500)
+      open.push(...(await repo(AssetReviews).find({ where: { id: In(mine.slice(i, i + 500)), workspaceId: ctx.workspaceId, status: "open", dueAt: MoreThan(now) }, select: { id: true, createdAt: true, createdBy: true, dueAt: true, snapshot: true } })));
     if (!open.length) return [];
     const names = new Map((await repo(Assets).find({ where: { id: In(open.map((r) => r.id)), workspaceId: ctx.workspaceId, deletedAt: IsNull() }, select: { id: true, name: true } })).map((a) => [a.id, a.name]));
     const who = new Map((await repo(Users).find({ where: { id: In([...new Set(open.map((r) => r.createdBy))]) }, select: { id: true, name: true } })).map((u) => [u.id, u.name]));
     return open
       .filter((r) => names.has(r.id))
       .map((r): DecisionItem => {
+        // 要做决定的评审（本体动作）：第一位给出结论就执行写操作——通过也先等 5 秒；其余评审开着时能撤回意见
         const decisive = isServerReviewCard(json<{ card?: { type?: string } }>(r.snapshot, {}).card?.type ?? "");
-        const undo = decisive ? ("none" as const) : ("revert" as const);
+        const undo = decisive ? ("delay" as const) : ("revert" as const);
         return {
           id: `review:${r.id}`,
           kind: "review",
           urgency: "blocking",
           title: dt(msg("decisions::{who}请你评审：{name}"), { who: who.get(r.createdBy) ?? "", name: names.get(r.id)! }),
-          blocker: dt(msg("decisions::评审 · {who}在等你的意见"), { who: who.get(r.createdBy) ?? "" }),
+          // 不写推荐：评审要你看方案再定，Kumi 不替你判断（主按钮是「打开评审」）
+          blocker: dt(msg("decisions::评审 · {who}在等你的意见 · Kumi 不替你判断，先看方案再定"), { who: who.get(r.createdBy) ?? "" }),
           since: Number(r.createdAt),
           expiresAt: Number(r.dueAt),
           score: 65,
           actions: [
-            { id: "approve", label: dt(msg("decisions::通过")), undo, primary: true },
-            { id: "reject", label: dt(msg("decisions::退回并写意见")), undo, input: { placeholder: dt(msg("decisions::写下要改什么")), required: true } },
-            { id: "open", label: dt(msg("decisions::打开评审")), undo: "none", open: { name: "review", reviewId: r.id } },
+            { id: "open", label: dt(msg("decisions::打开评审")), undo: "none", primary: true, open: { name: "review", reviewId: r.id } },
+            { id: "approve", label: dt(msg("decisions::通过")), undo },
+            { id: "reject", label: dt(msg("decisions::退回并写意见")), undo, input: { placeholder: dt(msg("decisions::写下要改什么")), required: true, submit: dt(msg("decisions::退回")), hint: dt(msg("decisions::意见会交给发起人，评审结束前你还能撤回")) } },
           ],
           link: { name: "review", reviewId: r.id },
         };

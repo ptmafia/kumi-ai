@@ -23,7 +23,9 @@ export function focusAfter(root: HTMLElement | null, id: string) {
 }
 
 /** 一组里的行：等 5 秒的、刚拍过的、还没定的按原来的顺序 */
-export function Rows({ items, s, collapsed, compact, onSettled }: { items: DecisionItem[]; s: DecisionsState; collapsed: boolean; compact?: boolean; onSettled: (id: string) => void }) {
+/** collapsed："rest" = 只展开第一件还没定的（窄屏：最急的一件展开，其余一句推荐，点开再看） */
+export function Rows({ items, s, collapsed, compact, onSettled }: { items: DecisionItem[]; s: DecisionsState; collapsed: boolean | "rest"; compact?: boolean; onSettled: (id: string) => void }) {
+  const firstLive = items.find((it) => !s.done[it.id] && !s.pending.some((x) => x.itemId === it.id))?.id;
   return (
     <ul role="list" className="m-0 flex list-none flex-col gap-2 p-0">
       {items.map((it) => {
@@ -31,7 +33,7 @@ export function Rows({ items, s, collapsed, compact, onSettled }: { items: Decis
         const done = s.done[it.id];
         return (
           <li key={it.id}>
-            {p ? <PendingLine p={p} item={it} /> : done ? <DoneLine r={done} itemId={it.id} busy={!!s.busy[it.id]} /> : <DecisionRow item={it} busy={s.busy[it.id]} failed={s.failed[it.id]} collapsed={collapsed} compact={compact} onSettled={onSettled} />}
+            {p ? <PendingLine p={p} item={it} /> : done ? <DoneLine r={done} itemId={it.id} busy={!!s.busy[it.id]} /> : <DecisionRow item={it} busy={s.busy[it.id]} failed={s.failed[it.id]} collapsed={collapsed === "rest" ? it.id !== firstLive : collapsed} compact={compact} onSettled={onSettled} />}
           </li>
         );
       })}
@@ -46,7 +48,7 @@ export function GapLines({ kinds }: { kinds: DecisionKind[] }) {
     <ul role="list" className="m-0 flex list-none flex-col gap-1 p-0">
       {kinds.map((k) => (
         <li key={k} data-decision-gap={k} className="flex flex-wrap items-center gap-x-2 rounded-lg border border-dashed border-border-strong px-3 py-2 text-caption text-ink-3">
-          {t("decisions::「{kind}」这部分暂时取不到", { kind: t(DECISION_KIND_LABEL[k]) })}
+          {t("decisions::「{kind}」这部分暂时取不到，其余的都已列出", { kind: t(DECISION_KIND_LABEL[k]) })}
           <Button size="sm" variant="link" className="h-auto p-0" onClick={() => void refreshDecisions()}>
             {t("重试")}
           </Button>

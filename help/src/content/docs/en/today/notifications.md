@@ -1,6 +1,6 @@
 ---
 title: Notifications and "Waiting for you"
-description: Notifications tell you what happened (rule alerts, automation results, shares, reviews, billing). "Waiting for you" only appears when a confirmation or question is waiting on you, and one click takes you to that conversation.
+description: Notifications tell you what happened (rule alerts, automation results, shares, reviews, billing). "Waiting for you" gathers everything that needs your call on one page, each with Kumi's recommendation and the reason, so one click decides.
 type: how-to
 audience: human
 assets: [automation]
@@ -8,19 +8,25 @@ capabilities: [R08, R09]
 philosophy: [you-decide, proactive]
 roles: [owner, editor, member, viewer]
 plans: [free, starter, pro, enterprise]
-verified: 2026-10-25@fff2ba85
+verified: 2026-10-26@5bea2726
 ---
 
-Notifications and "Waiting for you" are the two ways Kumi gets in touch with you. A notification is "just letting you know": the automated rule "ROAS below 1.5 for 3 days in a row" matched 4 campaigns, the weekly review automation finished running, a colleague shared the big-sale dashboard with you. "Waiting for you" means "it can't go on without you": Kumi has prepared pausing 3 campaigns and is waiting for you to click allow on the confirmation card, or it asked you which definition to use for ROAS and is waiting for your answer. You can take or leave the first; if you don't handle the second, things stop right there.
+Notifications and "Waiting for you" are the two ways Kumi gets in touch with you. A notification is "just letting you know": the automated rule "ROAS below 1.5 for 3 days in a row" matched 4 campaigns, the weekly review automation finished running, a colleague shared the big-sale dashboard with you. "Waiting for you" means "it can't go on without you": an automated rule has prepared pausing 2 campaigns whose landing pages can't hold the traffic, and they still spent ¥5,300 yesterday; Kumi is partway through an analysis and asks which products count as the "Singles' Day featured" batch; Kobayashi asks you to review next week's Meta budget split. You can take or leave the first; if you don't handle the second, things stop right there.
 
-They're kept separate because people's attention is the most expensive thing there is. Kumi fetches data, calculates and prepares actions by itself, and only stops to find you where a real judgment is needed (see [People only handle checkpoints and confirmation](/en/philosophy/you-decide/)). So "Waiting for you" only appears when there's something to do, and you don't have to look for it. Rule alerts in notifications can also be snoozed or turned off with one click, so the same kind of alert doesn't keep interrupting you (see [Not having to ask: the proactive "Today" and automations](/en/philosophy/proactive/)).
+They're kept separate because people's attention is the most expensive thing there is. Kumi fetches data, calculates and prepares actions by itself, and only stops to find you where a real judgment is needed (see [People only handle checkpoints and confirmation](/en/philosophy/you-decide/)). So "Waiting for you" collects everything waiting for your go-ahead, scattered across conversations, rules and reviews, onto one page. Each item says what Kumi recommends and why, so you read one line and decide with one click. Rule alerts in notifications can also be snoozed or turned off with one click, so the same kind of alert doesn't keep interrupting you (see [Not having to ask: the proactive "Today" and automations](/en/philosophy/proactive/)).
 
 :::note[Before you start]
-- **Who sees them**: everyone sees the notifications sent to them and the things waiting for them.
-- **What you need**: nothing to set up. To also get automated rule alerts by email, see "Email alerts" below.
+- **Who sees them**: everyone sees the notifications sent to them and the things waiting for their decision. Members only see confirmations and questions in their own conversations and reviews assigned to them; Viewers only see something here when they're asked to review.
+- **What you need**: nothing to set up. "Waiting for you" doesn't send new notifications or emails, and doesn't pop up. To also get automated rule alerts by email, see "Email alerts" below.
 :::
 
-## Tell Kumi in one sentence: change who gets them and how often
+## Tell Kumi in one sentence
+
+In any conversation, ask:
+
+> What do I need to decide right now?
+
+Kumi reads the same "Waiting for you" list. Its answer only spends a sentence or two on the most urgent item; below it is a "Waiting for you" card listing each blocking item with the same buttons as the page. Items that can wait are summed up in one line, "2 more that can wait: …", next to **All in "Waiting for you"**, which opens the full page. Decide on the card and the page and the sidebar count update with it.
 
 How many notifications you get depends on how your rules and automations are set up. If it's too noisy or too quiet, just tell Kumi:
 
@@ -35,7 +41,8 @@ The first two change automated rules, and Kumi shows a confirmation card with a 
 ## The fastest way: click the bell, or click "Waiting for you"
 
 - **The bell** is at the top of the sidebar, showing a count when there are unread items ("Notifications (3 unread)"). It opens the **Notifications** list, newest first, with unread ones marked, and **Load more** at the bottom. **Mark all as read** is in the top-right.
-- **Waiting for you** is in the sidebar below "New conversation" and search. It only appears when a confirmation or question is waiting for you, with a count ("2 waiting for you"). Clicking it opens the most recent conversation that's waiting for you, with the confirmation card or question card right there.
+- **Waiting for you** is in the sidebar below "New conversation" and search. Clicking it opens the "Waiting for you" page. The number next to it only counts **blocking** items ("Waiting for you 3"); when one blocking category can't be loaded right now, it shows "3+". When only items that can wait are left, the entry stays but without a number; when there's nothing at all, it doesn't appear. The browser tab title uses the same number ("(3 waiting for you) Kumi").
+- The top line of "Today" on Home also tells you how many there are and which is most urgent; click it to open the same page. See [Home "Today"](/en/today/today/).
 
 <!-- shot: notifications | The notifications panel: a rule alert with "Take a look / Snooze 7 days / Stop notifying me", an automation finished item, a share item; "Mark all as read" at the top -->
 
@@ -65,25 +72,75 @@ What the three buttons on a rule alert do:
 
 When the asset has been deleted or you no longer have access, the notification is marked "Deleted" or "No access", and the buttons no longer appear.
 
-## What's in "Waiting for you"
+## The "Waiting for you" page: everything that needs your call
 
-**Waiting for you** in the sidebar only counts two things: **confirmation cards** (before Kumi writes to an external system, changes the ontology, or sends something out) and **question cards** (when Kumi needs your answer to continue). Both stay in their own conversations:
+Under the page title it says "Everything that needs your call is here. Kumi has written a recommendation and the reason — one click decides." The page has two groups:
 
-1. Click **Waiting for you** to open the most recent conversation that's waiting for you.
-2. On a confirmation card, choose **Allow**, **Edit and run** or **Deny**; on a question card, pick an answer or add a sentence.
-3. Each one you handle reduces the count by one; when there are none left, the item disappears from the sidebar.
+- **Blocking · N** ("Someone or some spend is waiting — most urgent first"): things where someone is stuck or money keeps going out until you act. Anything still spending comes first, then actions prepared by rules, confirmations in conversations, questions, access requests and reviews; within a kind, whatever has waited longest comes first.
+- **When you have time · N** ("Nobody is waiting — look after what you're doing"): lighter. Each item shows only its title and one line "Recommended: …" until you click **Expand**; on narrow screens the whole group starts collapsed, and you click the group title to open it.
+- At the very bottom, one line such as "Kumi is keeping watch: rules: 3 · connections: 2" tells you what's being watched for you, which is reassuring even when there's nothing to decide.
 
-"Today" on Home also has a **Waiting on you** section with a wider scope: reviews or prepared actions waiting for you, or your automations that stopped. This section can't be removed from Home; you can only reorder it (see [The interface is an asset too](/en/ui/ui-config/)).
+<!-- shot: decisions | The "Waiting for you" page: Blocking 5; the first item, pausing 2 campaigns, with the warm "Still spending: ¥5,300 yesterday", the grey "Kumi recommends" box and "Pause campaign these 2 / Don't do it / Not now"; When you have time 1 below; "Kumi is keeping watch" at the bottom -->
 
-Confirmation cards have a time limit and won't run once expired: the card says "Auto-denied if not handled within N minutes". For actions prepared by automations and automated rules, if nobody handles them for a while, another notification reminds you. For what to do after expiry, see [Expired confirmation cards, stalled runs](/en/troubleshoot/confirm-runs/).
+Each item has three layers:
+
+1. **What to decide**: for example "Pause campaign (2): "2611_retarget", "Autumn-winter new arrivals"".
+2. **Where it's stuck, how long it has waited, when it expires**: for example "Prepared by rule "Landing page bounce rate up" · waiting 2 h · expires tomorrow 19:17 if not handled". If it's still spending money, the line starts with "Still spending: ¥5,300 yesterday" in a warm color.
+3. **Kumi's recommendation**: a grey box with "Kumi recommends: …" and the reason on the next line. The numbers come from the check results or the estimate on the card, not something the model made up. Where there's a source, one more line names it (for example "Rule · Landing page bounce rate up").
+
+Below are the buttons, and **the primary button is the recommended action**. The **⋯** menu in the top-right has **View in conversation** and **Not now** (where available); items that come from a conversation also have **View in conversation ›** at the end of the row.
+
+### What shows up here
+
+| Kind | Group | Who sees it | Kumi's recommendation and reason | Buttons |
+|---|---|---|---|---|
+| Confirmation in a conversation | Blocking | Whoever started that run | "Run what's on the card"; the reason is what you said in the conversation plus the estimate on the card | **Allow** · **No, change it to…** · **Reject** |
+| Question in a conversation | Blocking | Whoever started that run | Only when Kumi marked a recommended option, for example "Go with "This month's 6 featured products"" plus a one-line reason | When it's a single choice question (up to 4 options), the options are the buttons; otherwise **Answer in the conversation** |
+| Action prepared by a rule | Blocking | The rule's creator | The action and the objects (by name); the reason is how many the rule matched this time, plus "These campaigns spent ¥5,300 in total yesterday" when there's spend | **Pause campaign these 2** (named after the action) · **Don't do it** · **Not now** |
+| Review | Blocking | The person asked to review | No recommendation; the verdict is yours | **Approve** · **Send back with a note** · **Open review** |
+| Access request | Blocking | Owner | "Set it up"; the reason is that only the Owner can do it (enter credentials, turn on app publishing, consent to importing data with personal information) | **Set it up** (opens the right page) · **Not now** |
+| Stopped automation or rule | When you have time | The creator (stopped in the last 14 days) | "Resume"; the reason is why it stopped, or "It was stopped by hand. Resuming picks up the original schedule" | **Resume** · **Leave it stopped** |
+| Uncertified metric | When you have time | Owners and Editors who can publish shared definitions | "Certify them as team definitions"; the reason is how many questions in the last 7 days were answered with these definitions and how many metrics use the standard definition | **Certify** · **Not now** |
+| Ontology change to review | When you have time | Owners and Editors who can decide ontology changes | "Let Kumi sort them out"; the reason is how many changes are waiting for a decision and how many check findings there are | **Review** (opens the ontology's "Pending") · **Not now** |
+
+When an action prepared by a rule needs to write back to an ad platform and your plan doesn't include write access, the recommendation box says "Pause campaign needs a plan upgrade (writing back to ad platforms)" and the primary button becomes **See plans**, rather than a button that only fails once you click it. Team knowledge Kumi learns and suggested additions will also land in "When you have time" later.
+
+## Decide, undo and restore
+
+1. **Read the recommendation and reason**, and if you agree, click the primary button. With a keyboard, Tab to a button and press Enter; afterwards focus moves to the next item's primary button, so you can work through them one by one.
+2. **Anything that changes something outside waits 5 seconds first**: after **Allow** or **Pause campaign these 2**, the row shrinks to "Pause campaign these 2 in 5 seconds" with a countdown ("4s left") and **Undo**, and the same message appears at the bottom of the page with **Undo**. Press ⌘Z (Ctrl+Z on Windows) to undo the most recent one. Closing the page within those 5 seconds also means nothing runs. The sidebar count drops by one right away and comes back if you undo.
+3. **Restore after it runs**: once an action prepared by a rule has run, the row becomes "✓ Pause campaign: 2 done · today 10:42" with **Restore** next to it. Restore runs the reverse action with the values from before (for example resuming the campaigns), also after a 5-second wait you can undo. A general confirmation card in a conversation has no **Restore** after it runs, only the 5-second undo.
+4. **Anything written to assets can be undone**: while a review is still open, after **Approve** or **Send back with a note** you can **Withdraw my response**; after **Certify**, **Undo certification**; after **Resume** on a stopped automation, **Stop again**; after declining an access request, **Undo**.
+5. **If you don't agree**: on a confirmation, choose **No, change it to…** and write a sentence ("Say what to change — Kumi will prepare it again your way"). The sentence goes back to the original conversation, nothing runs, and Kumi prepares it again your way. **Reject** means nothing runs. On an action prepared by a rule, **Don't do it** leaves those objects as they are.
+6. **If you don't want to decide now**: click **Not now** and the item comes back tomorrow ("Set aside — it will come back later", with **Undo** next to it). On a stopped automation, **Leave it stopped** means it won't be raised again; it stays stopped, and you can resume it from "Automations" any time.
+
+**Handled today: N ›** to the right of the title expands what you decided today, newest first, each as "✓ result · time"; the ones that can be undone have **Undo** or **Restore**.
+
+<!-- shot: decisions-undo | After clicking "Pause campaign these 2": the row reads "Pause campaign these 2 in 5 seconds 4s left" with "Undo", and a bottom bar with "Undo" -->
+
+## What the page shows in each situation
+
+| Situation | What you'll see |
+|---|---|
+| Loading | Three grey placeholders (they don't shimmer when your system has "Reduce motion" on) |
+| Nothing to decide | "Nothing needs your call right now", and "Waiting for you" isn't in the sidebar |
+| Only items that can wait | The blocking group says "Nothing is blocked right now"; "When you have time" is listed below as usual |
+| One kind can't be loaded | That group's title says "Blocking · at least N", with a line ""Review" can't be loaded right now · Retry" inside; the sidebar count shows "N+" |
+| The whole page can't load | ""Waiting for you" can't be opened right now" and "Everything that needs your confirmation is still in its conversation — you can handle it there before it expires.", with **Retry** and **Go to the latest waiting conversation** |
+| Already handled somewhere else | The row says "This was already handled elsewhere", and the list refreshes |
+| A decision didn't go through | The row stays as it was, with the reason in red below; you can click again |
+| Viewer | "Viewers have nothing to decide" and "When someone asks you to review, it shows up here." |
 
 ## What Kumi does and what you do
 
 | Kumi does | You do |
 |---|---|
 | Runs daily checks, matches rules, runs automations, and writes the results as one-sentence notifications | Glance at them when you have time |
-| Prepares actions and stops at the confirmation card | Click "Waiting for you" and decide |
+| Gathers everything waiting for your go-ahead onto one page, orders it, and writes the recommendation, reason and source | Read one line and click the primary button; if you disagree, write a sentence |
+| Waits 5 seconds before platform actions, and keeps **Restore** available after they run | Undo or restore if you clicked the wrong thing |
 | Once you snooze or turn off a kind of alert, stops bothering you with it | If it's noisy, click **Snooze 7 days** or **Stop notifying me** |
+
+Confirmation cards have a time limit and won't run once expired: the card says "Auto-denied if not handled within N minutes", and "Waiting for you" says "expires … if not handled". For actions prepared by automations and automated rules, if nobody handles them for a while, another notification reminds you. For what to do after expiry, see [Expired confirmation cards, stalled runs](/en/troubleshoot/confirm-runs/).
 
 ## Email alerts
 
@@ -93,15 +150,18 @@ Confirmation cards have a time limit and won't run once expired: the card says "
 
 ## What you'll see when it's done
 
-- A confirmation card you've handled changes to approved or declined, and the matching notification changes to "Approved: …" or "Declined: …".
-- The **Waiting for you** count in the sidebar goes down; once everything is handled, the item disappears.
+- The row you decided shrinks to "✓ …" and stays in place; the **Waiting for you** count in the sidebar and the browser tab title go down, and once nothing is blocking, the number disappears.
+- The matching confirmation card in the conversation changes to approved or declined, and the notification changes to "Approved: …" or "Declined: …"; what you wrote with **No, change it to…** appears in that conversation, and Kumi prepares it again.
 - After **Mark all as read**, the count on the bell disappears.
 - For a rule where you clicked **Snooze 7 days** or **Stop notifying me**, you'll see "Snoozed for 7 days: no alerts during this time" or "This rule won't notify you anymore", and it no longer appears in your notifications.
 
 ## Common situations and limits
 
 - **Too many notifications**: first click **Snooze 7 days** on the noisiest rule; if you don't need it long-term, **Stop notifying me**, or change the check frequency and threshold in the rule details. See [Create an automated rule with one sentence](/en/today/rules/).
-- **"Waiting for you" disappeared**: there's no confirmation or question waiting for you right now. Reviews and stopped automations are in **Waiting on you** under "Today" on Home.
+- **No "Waiting for you" in the sidebar**: there's nothing blocking and nothing that can wait either.
+- **"Waiting for you" in the sidebar with no number**: only items under "When you have time" are left; nobody and no spend is waiting on you.
+- **Members don't see metric certification or ontology changes**: those go to Owners and Editors; access requests from members only show up for the Owner.
+- **You want to change a parameter before it runs**: the page only has **Allow**, **No, change it to…** and **Reject**. To **Edit directly** on the card, click **View in conversation** to go back to the confirmation card.
 - **A notification opens as "Deleted"**: the asset was deleted later; the notification is kept as a record.
 - **Didn't get a rule alert**: see [Automations didn't run, rules didn't alert, or got paused](/en/troubleshoot/automations/).
 

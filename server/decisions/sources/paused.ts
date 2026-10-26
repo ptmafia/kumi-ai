@@ -28,11 +28,11 @@ registerDecisionSource({
     const names = new Map((autos.length ? await repo(Assets).find({ where: { id: In(autos.map((a) => a.id)), workspaceId: ctx.workspaceId, deletedAt: IsNull() }, select: { id: true, name: true } }) : []).map((a) => [a.id, a.name]));
     for (const a of autos) {
       if (!names.has(a.id)) continue;
-      out.push(item(`automation:${a.id}`, names.get(a.id)!, dt(msg("decisions::自动化停了，到点不会再发")), reasonOf(a.pausedReason), Number(a.updatedAt), { name: "automation", id: a.id }));
+      out.push(item(now, `automation:${a.id}`, names.get(a.id)!, dt(msg("decisions::自动化停了，到点不会再发")), reasonOf(a.pausedReason), Number(a.updatedAt), { name: "automation", id: a.id }));
     }
     const rules = await repo(OntoRules).find({ where: { workspaceId: ctx.workspaceId, createdBy: ctx.userId, status: "paused", updatedAt: MoreThanOrEqual(now - PAUSED_LOOKBACK_MS) }, select: { id: true, title: true, ontologyId: true, pausedReason: true, updatedAt: true }, take: 20 });
     const live = new Set((rules.length ? await repo(Assets).find({ where: { id: In([...new Set(rules.map((r) => r.ontologyId))]), workspaceId: ctx.workspaceId, deletedAt: IsNull() }, select: { id: true } }) : []).map((a) => a.id));
-    for (const r of rules) if (live.has(r.ontologyId)) out.push(item(`rule:${r.id}`, r.title, dt(msg("decisions::自动规则停了，不会再检查")), reasonOf(r.pausedReason), Number(r.updatedAt), { name: "rules", ontologyId: r.ontologyId, ruleId: r.id }));
+    for (const r of rules) if (live.has(r.ontologyId)) out.push(item(now, `rule:${r.id}`, r.title, dt(msg("decisions::自动规则停了，不会再检查")), reasonOf(r.pausedReason), Number(r.updatedAt), { name: "rules", ontologyId: r.ontologyId, ruleId: r.id }));
     return out;
   },
   async decide(ctx, { item: it, action, now }) {
@@ -50,12 +50,13 @@ registerDecisionSource({
   },
 });
 
-function item(ref: string, name: string, blocker: DecisionText, reason: DecisionText, since: number, link: DecisionItem["link"]): DecisionItem {
+function item(now: number, ref: string, name: string, blocker: DecisionText, reason: DecisionText, since: number, link: DecisionItem["link"]): DecisionItem {
+  const days = Math.floor((now - since) / 86_400_000);
   return {
     id: `paused:${ref}`,
     kind: "paused",
     urgency: "later",
-    title: dt(msg("decisions::「{name}」停了"), { name }),
+    title: days >= 1 ? dt(msg("decisions::「{name}」停了 {n} 天"), { name, n: days }) : dt(msg("decisions::「{name}」停了"), { name }),
     blocker,
     since,
     score: 40,

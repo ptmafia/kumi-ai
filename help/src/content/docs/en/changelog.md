@@ -4,10 +4,14 @@ description: New things Kumi can do, newest first. Each entry marks which kind o
 type: reference
 audience: both
 philosophy: [everything-is-an-asset]
-verified: 2026-10-25@fff2ba85
+verified: 2026-10-26@5bea2726
 ---
 
 This page records new things Kumi can do, newest first. Each entry starts by marking which kind of [asset](/en/philosophy/everything-is-an-asset/) it involves (conversations and answers, pages and data tables, ontology, automations, connections, apps, skills, or agents / memory / layout) so you can read only what matters to you. Then it says what you can do now and where to find the details. The "Recently updated" section on the Help Center home page shows the three newest entries.
+
+## 2026-10-26 · Everything that needs your call on one page: "Waiting for you"
+
+**Assets: conversations and answers, automations, ontology.** When you click "Waiting for you" in the sidebar, it now opens one page. Confirmations and questions waiting for your go-ahead in conversations, actions prepared by automated rules, reviews you're asked to give and access requests from members sit at the top under "Blocking", with anything still spending money first; stopped automations, uncertified metric definitions and ontology changes to review sit below under "When you have time". Each item says what Kumi recommends and why, and the primary button is the recommended action; platform actions such as pausing ads wait 5 seconds so you can undo, and can be restored after they run. The top line of Home "Today" tells you how many there are and which is most urgent; ask "What do I need to decide right now?" in any conversation and the same list appears under the answer. See [Notifications and "Waiting for you"](/en/today/notifications/).
 
 ## 2026-10-25 · "See why" follows up with the same numbers as Home
 

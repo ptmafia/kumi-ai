@@ -6,7 +6,7 @@
  */
 import { useEffect, useSyncExternalStore } from "react";
 import { toast } from "sonner";
-import { api, post } from "@/api";
+import { api, post, workspaceId } from "@/api";
 import { go } from "@/app/useRoute";
 import { t } from "@/lib/i18n";
 import { DECISION_DELAY_MS, type DecisionAction, type DecisionDesk, type DecisionItem, type DecisionReceipt } from "../../../shared/decisions.ts";
@@ -30,7 +30,10 @@ export type DecisionsState = {
   announce: string;
 };
 
-let state: DecisionsState = { desk: null, status: "idle", error: null, pending: [], done: {}, doneItems: {}, busy: {}, failed: {}, announce: "" };
+const EMPTY: DecisionsState = { desk: null, status: "idle", error: null, pending: [], done: {}, doneItems: {}, busy: {}, failed: {}, announce: "" };
+let state: DecisionsState = EMPTY;
+/** 这份状态属于哪个工作空间：换了工作空间（不整页刷新）就清掉，别把 A 的事画在 B 里 */
+let stateWs = "";
 const listeners = new Set<() => void>();
 const set = (patch: Partial<DecisionsState>) => {
   state = { ...state, ...patch };
@@ -43,24 +46,58 @@ const subscribe = (l: () => void) => {
 export const decisionsState = () => state;
 
 let inflight: Promise<void> | null = null;
+let inflightWs = "";
+/** 请求发出之后又拍过板：这次结果可能是拍板之前读的，回来后再取一次 */
+let dirty = false;
 let lastAt = 0;
+
+/** 换了工作空间：清掉上一个空间的清单、回执与还在等 5 秒的（那几件不执行，提示一句） */
+function ensureWorkspace() {
+  if (stateWs === workspaceId) return;
+  const hadPending = state.pending.length > 0;
+  for (const x of timers.values()) clearTimeout(x);
+  timers.clear();
+  for (const id of toastIds.values()) toast.dismiss(id);
+  toastIds.clear();
+  stateWs = workspaceId;
+  lastAt = 0;
+  state = { ...EMPTY };
+  for (const l of listeners) l();
+  if (hadPending) toast(t("decisions::换了工作空间，刚才还在等 5 秒的没有执行"));
+}
+
 /** 取一次清单（同时只有一个请求；出错保留上次的结果） */
 export function refreshDecisions(): Promise<void> {
-  if (inflight) return inflight;
+  ensureWorkspace();
+  if (inflight && inflightWs === workspaceId) {
+    dirty = true;
+    return inflight;
+  }
   if (state.status === "idle") set({ status: "loading" });
-  inflight = api<DecisionDesk>("/decisions")
+  const ws = workspaceId;
+  inflightWs = ws;
+  dirty = false;
+  const p: Promise<void> = api<DecisionDesk>("/decisions")
     .then((desk) => {
+      if (ws !== workspaceId) return;
       lastAt = Date.now();
-      // 已经不在清单里的回执留着（这一行显示「✓ 已…」），还在清单里的说明撤回了，去掉
-      const done = Object.fromEntries(Object.entries(state.done).filter(([id]) => !desk.items.some((x) => x.id === id)));
+      // 回执留着（这一行显示「✓ 已…」）；只有在这次清单读出之后才拍 / 撤回的不算，清单里又有它、而且是在拍板（或撤回）之后读的，才说明撤回了
+      const done = Object.fromEntries(Object.entries(state.done).filter(([id, r]) => !desk.items.some((x) => x.id === id) || desk.at <= (r.revertedAt ?? r.at)));
       const doneItems = Object.fromEntries(Object.entries(state.doneItems).filter(([id]) => id in done));
       set({ desk, status: "ready", error: null, done, doneItems });
     })
-    .catch((e) => set({ status: state.desk ? "ready" : "error", error: (e as Error).message }))
+    .catch((e) => {
+      if (ws === workspaceId) set({ status: state.desk ? "ready" : "error", error: (e as Error).message });
+    })
     .finally(() => {
-      inflight = null;
+      if (inflight === p) inflight = null;
+      if (dirty && ws === workspaceId) {
+        dirty = false;
+        void refreshDecisions();
+      }
     });
-  return inflight;
+  inflight = p;
+  return p;
 }
 
 /** 订阅；第一次用、或上次取到已经过了 maxAgeMs 时再取 */
@@ -82,14 +119,22 @@ export const shownDesk = (s: DecisionsState): DecisionDesk | null => (s.desk ? {
 export const hiddenIds = (s: DecisionsState): Set<string> => new Set([...s.pending.map((p) => p.itemId), ...Object.keys(s.done)]);
 
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
-let toastIds = new Map<string, string | number>();
+const ticks = new Map<string, ReturnType<typeof setInterval>>();
+const toastIds = new Map<string, string | number>();
+/** 倒计时那一句（「4 秒后暂停…」）：行内与底部提示条每秒一起变 */
+export const countdownText = (action: string, seconds: number) => t("decisions::{n} 秒后{action}", { n: seconds, action });
 
 function startDelay(p: Pending, run: () => Promise<void>) {
-  set({ pending: [...state.pending.filter((x) => x.key !== p.key), p], announce: p.label });
+  // 同一件又点了一次（例如连点「恢复原样」）：先清掉上一个，不提前执行
+  clearTimeout(timers.get(p.key));
+  clearInterval(ticks.get(p.key));
+  set({ pending: [...state.pending.filter((x) => x.key !== p.key), p], announce: countdownText(p.label, DECISION_DELAY_MS / 1000) });
   timers.set(
     p.key,
     setTimeout(() => {
       timers.delete(p.key);
+      clearInterval(ticks.get(p.key));
+      ticks.delete(p.key);
       if (!state.pending.some((x) => x.key === p.key)) return;
       set({ pending: state.pending.filter((x) => x.key !== p.key) });
       toast.dismiss(toastIds.get(p.key));
@@ -97,7 +142,15 @@ function startDelay(p: Pending, run: () => Promise<void>) {
       void run();
     }, DECISION_DELAY_MS),
   );
-  toastIds.set(p.key, toast(p.label, { duration: DECISION_DELAY_MS, action: { label: t("decisions::撤销"), onClick: () => cancelPending(p.key) } }));
+  const show = (n: number) => toast(countdownText(p.label, n), { id: toastIds.get(p.key), duration: DECISION_DELAY_MS + 1000, description: t("decisions::⌘Z 或 Ctrl+Z 也能撤销"), action: { label: t("decisions::撤销"), onClick: () => cancelPending(p.key) } });
+  toastIds.set(p.key, show(DECISION_DELAY_MS / 1000));
+  ticks.set(
+    p.key,
+    setInterval(() => {
+      const n = Math.max(1, Math.ceil((p.until - Date.now()) / 1000));
+      show(n);
+    }, 1000),
+  );
 }
 
 /** 撤销还在 5 秒里的（不给 key 时撤最近一次，⌘Z） */
@@ -106,6 +159,8 @@ export function cancelPending(key?: string): boolean {
   if (!p) return false;
   clearTimeout(timers.get(p.key));
   timers.delete(p.key);
+  clearInterval(ticks.get(p.key));
+  ticks.delete(p.key);
   toast.dismiss(toastIds.get(p.key));
   toastIds.delete(p.key);
   set({ pending: state.pending.filter((x) => x.key !== p.key), announce: t("decisions::已撤销，没有执行") });
@@ -121,8 +176,8 @@ async function runDecide(item: DecisionItem, action: DecisionAction, input?: str
     return r;
   } catch (e) {
     const err = e as Error & { status?: number };
-    // 别处已经处理了：说一句，刷新清单
-    const message = err.status === 409 ? t("decisions::这件已经在别处处理了") : err.message;
+    // 服务端的话原样给（「这件事已经处理过了」「已过期，没有执行」……）；409 时过一会儿刷新清单
+    const message = err.message || t("decisions::这件已经在别处处理了");
     set({ busy: omit(state.busy, item.id), failed: { ...state.failed, [item.id]: message }, announce: message });
     if (err.status === 409) setTimeout(() => void refreshDecisions(), 2000);
     return null;
@@ -141,7 +196,7 @@ export async function actOn(item: DecisionItem, action: DecisionAction, input?: 
     return false;
   }
   if (action.undo === "delay") {
-    startDelay({ key: `d:${item.id}`, itemId: item.id, actionId: action.id, ...(input ? { input } : {}), label: t("decisions::5 秒后{action}", { action: tx(action.label) }), until: Date.now() + DECISION_DELAY_MS }, async () => {
+    startDelay({ key: `d:${item.id}`, itemId: item.id, actionId: action.id, ...(input ? { input } : {}), label: tx(action.label), until: Date.now() + DECISION_DELAY_MS }, async () => {
       await runDecide(item, action, input);
     });
     return true;
@@ -161,7 +216,7 @@ export async function revertReceipt(itemId: string, r: DecisionReceipt): Promise
       set({ busy: omit(state.busy, itemId), failed: { ...state.failed, [itemId]: (e as Error).message }, announce: (e as Error).message });
     }
   };
-  if (r.revertDelay) startDelay({ key: `r:${r.id}`, itemId: `__revert:${itemId}`, receiptId: r.id, label: t("decisions::5 秒后{action}", { action: tx(r.revertLabel) }), until: Date.now() + DECISION_DELAY_MS }, run);
+  if (r.revertDelay) startDelay({ key: `r:${r.id}`, itemId: `__revert:${itemId}`, receiptId: r.id, label: tx(r.revertLabel), until: Date.now() + DECISION_DELAY_MS }, run);
   else await run();
 }
 
@@ -174,7 +229,10 @@ export function forgetDone(itemId: string) {
 export function _resetDecisionsForTests() {
   for (const x of timers.values()) clearTimeout(x);
   timers.clear();
-  toastIds = new Map();
+  for (const x of ticks.values()) clearInterval(x);
+  ticks.clear();
+  toastIds.clear();
   lastAt = 0;
-  state = { desk: null, status: "idle", error: null, pending: [], done: {}, doneItems: {}, busy: {}, failed: {}, announce: "" };
+  stateWs = workspaceId;
+  state = { ...EMPTY };
 }

@@ -108,7 +108,7 @@ The number of scheduled automations and daily runs don't depend on your plan; th
 - **Only the person it runs as or an owner can run someone else's automation now** ("Only the person it runs as or a workspace owner can run it now. Once you change what it does, it runs as you").
 - **"Actions" can only be changed in a conversation**, not directly in the details page.
 - **Expired automations can't simply be resumed**: "This automation has ended. Change the end date before resuming it".
-- **"Today" on Home reminds you of stopped automations**: ""Monday ad review" stopped". Click **Take a look** to open the details.
+- **"Waiting for you" reminds you of stopped automations**: under "When you have time" it says ""Monday ad review" has stopped" with the reason. Click **Resume** to pick up the original schedule (you can **Stop again** afterwards), or **Leave it stopped** so it isn't raised again. It only covers automations you created that stopped in the last 14 days.
 
 ## Common questions
 

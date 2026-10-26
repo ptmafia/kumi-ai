@@ -6,21 +6,23 @@ import { msg } from "../../../shared/i18n/index.ts";
 import { deferAction, dt, type DecisionItem } from "../../../shared/decisions.ts";
 import { registerDecisionSource } from "../registry.ts";
 
-/** 最多看几个本体（控制每次打开的开销） */
-const ONTOLOGIES_MAX = 6;
+/** 最多看几个本体（控制每次打开的开销；只算待处理数，并行） */
+const ONTOLOGIES_MAX = 50;
 
 registerDecisionSource({
   kind: "ontology_change",
   async list(ctx, now) {
     if (ctx.role === "viewer" || ctx.role === "member") return [];
     const { listAssets } = await import("../../assets/repo.ts");
-    const { changeList } = await import("../../ontology/change-review.ts");
+    const { pendingSummary } = await import("../../ontology/change-review.ts");
     const all = (await listAssets({ ...ctx, trusted: false, system: false }, { kinds: ["ontology"], withData: false })).slice(0, ONTOLOGIES_MAX);
+    const sums = await Promise.all(all.map((a) => pendingSummary(ctx, a.id).then((v) => ({ a, v })).catch(() => null)));
     const out: DecisionItem[] = [];
-    for (const a of all) {
-      const v = await changeList(ctx, a.id, "zh").catch(() => null);
-      if (!v || !v.can.decide || v.pending <= 0 || v.review) continue;
-      const findings = v.findings.length;
+    for (const x of sums) {
+      if (!x) continue;
+      const { a, v } = x;
+      if (!v.canDecide || v.pending <= 0 || v.reviewing) continue;
+      const findings = v.findings;
       const changes = Math.max(0, v.pending - findings);
       out.push({
         id: `ontology_change:${a.id}`,

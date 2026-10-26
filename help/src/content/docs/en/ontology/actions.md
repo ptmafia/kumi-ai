@@ -95,7 +95,7 @@ See [Reviews: ask colleagues to review a conclusion](/en/ask/reviews/).
 
 When an automated rule spots a problem, it can respond from light to heavy: just notify → ask an agent to analyze → **prepare an action** for you to confirm → **act automatically**.
 
-- **Prepare an action**: when the rule fires, Kumi prepares the action and attaches it to the automation conversation; if it isn't handled within 24 hours, it expires and doesn't run. Home "Today" shows "Review and confirm."
+- **Prepare an action**: when the rule fires, Kumi prepares the action and attaches it to the automation conversation; if it isn't handled within 24 hours, it expires and doesn't run. The rule alert in Home "Today" has "Review and confirm"; the item is also in "Waiting for you", showing how much was still spent yesterday, where one click decides and **Restore** is available after it runs.
 - **Act automatically**: only actions marked "Can run automatically in automated rules" can, and the rule's Runs as user must be able to edit the ontology, be within the run limits, and the confirmation condition must not hold; if any one isn't met, it falls back to preparing the action and states why. Rules with automatic actions expire after 90 days, with a renewal reminder 7 days before.
 - **Undo**: objects acted on automatically can be undone: Kumi prepares a confirmation card using the reverse action and the values from before, which only runs once you confirm.
 

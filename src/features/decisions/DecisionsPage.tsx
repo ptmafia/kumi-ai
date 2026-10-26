@@ -145,7 +145,7 @@ export function DecisionsPage({ data }: { data: Bootstrap }) {
             </div>
             {visibleBlocking.length === 0 && !v.blockingGaps.length && <p className="m-0 px-1 text-caption text-ink-3">{t("decisions::现在没有卡着的事")}</p>}
             <GapLines kinds={v.blockingGaps} />
-            <Rows items={visibleBlocking} s={s} collapsed={false} onSettled={onSettled} />
+            <Rows items={visibleBlocking} s={s} collapsed={narrow ? "rest" : false} onSettled={onSettled} />
           </section>
         )}
 
@@ -156,7 +156,7 @@ export function DecisionsPage({ data }: { data: Bootstrap }) {
               aria-expanded={laterExpanded}
               aria-controls="decisions-later-list"
               onClick={() => setLaterOpen(!laterExpanded)}
-              className="flex flex-wrap items-baseline gap-x-2 rounded-sm px-1 text-left outline-none focus-visible:shadow-focus"
+              className="relative hit-area flex flex-wrap items-baseline gap-x-2 rounded-md px-1 text-left outline-none focus-visible:shadow-focus"
             >
               <h2 id="decisions-later" className="m-0 flex items-center gap-1 text-ui font-semibold text-ink-2">
                 {laterExpanded ? <ChevronDown aria-hidden className="size-3.5" /> : <ChevronRight aria-hidden className="size-3.5" />}

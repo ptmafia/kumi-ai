@@ -18,16 +18,17 @@ Why be proactive? Dashboards need someone to look at them, and people don't look
 
 ### Home "Today": at most 3 items, only from deterministic checks
 
-"Today" has six categories. Each one is a deterministic check, not a topic the model came up with:
+Each category in "Today" is a deterministic check, not a topic the model came up with:
 
 | Category | When it appears | Common buttons |
 |---|---|---|
 | Connections to re-authorize | A platform's authorization expired and data can't be fetched | Reauthorize |
 | Featured product stock | A featured product the team recorded is out of stock or low (needs Shopify connected) | Take a look, Prepare to pause |
 | Rule alerts | An automated rule you created, or that alerts you, fired in the last 24 hours | Take a look, Prepare to pause, Review and confirm |
-| Waiting on you | A review or a prepared action is waiting for you, or one of your automations stopped | Review, Review and confirm |
 | Goal progress | "Goals & KPIs" are behind, ahead or achieved | Take a look, See what to adjust |
 | Metric changes | Yesterday's key metric compared with the 7-day average changed by at least 15% and by a large enough margin | See why |
+
+Things that need your call (reviews, prepared actions, stopped automations) don't take up these items; they're summed up in the top line of "Today", "N waiting for your call · Most urgent: …", which opens ["Waiting for you"](/en/today/notifications/).
 
 Every day after 08:00 in the workspace time zone, Kumi runs all these checks in the background, then tops up with an incremental run on every hour. When you open Home, it only reads the results, so there's no waiting. Each item gets one sentence of conclusion, one line of source and one or two buttons. Clicking a button such as "See why" or "Prepare to pause" opens a new conversation and sends that sentence to Kumi. "Take a look" uses the same numbers as Home and doesn't recalculate; "Prepare to pause" shows a confirmation card directly. When there's nothing worth a look, it says "All clear today — nothing needs your attention." When some data couldn't be fetched this time, it says "Couldn't get X this time. Kumi will check again on the hour," instead of pretending all is well.
 
@@ -63,7 +64,7 @@ The worst thing about something running in the background is that it stops quiet
 
 - If the service was offline and missed a run, it catches up on the most recent one if it's within 6 hours; anything older is recorded as "Missed."
 - After 3 failures in a row it pauses and notifies you, with the reason in plain language, for example "A data source's authorization expired. Reconnect it to recover."
-- When an automation you created stops, it appears under "Waiting on you" in "Today."
+- When an automation you created stops, it appears under "When you have time" in "Waiting for you", with the reason it stopped; click **Resume** and it picks up the original schedule.
 - If the creator leaves the workspace or is downgraded to Viewer, the automation pauses, and the Owner can take it over or delete it.
 
 ## Where people come in

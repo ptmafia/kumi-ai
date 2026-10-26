@@ -75,7 +75,7 @@ export type DecisionAction = {
   primary?: boolean;
   undo: DecisionUndo;
   /** 要人写一句话（「不，改成…」「我来说…」「退回并写意见」）：点了先展开输入框，提交时作为 input 交给 decide */
-  input?: { placeholder: DecisionText; required?: boolean };
+  input?: { placeholder: DecisionText; required?: boolean; /** 提交按钮的字（「发给 Kumi」「退回」）；不给时用按钮本身的字 */ submit?: DecisionText; /** 输入框下一行说明（提交后会怎样） */ hint?: DecisionText };
   /** 「先不」放几天（只对 id = "defer" 有用；默认 1 = 明天再看） */
   deferDays?: number;
   /** 只是去一个地方（「去开通」「看套餐」「在会话里回答」）：界面直接跳转，不调用 decide */
@@ -108,6 +108,8 @@ export type DecisionItem = {
   link?: DecisionRoute;
   /** 同组里的急迫程度 0–100（越大越靠前）；来源按自己的规则给，打平时按 since 早的在前 */
   score: number;
+  /** 这件事涉及的对象编号（_oid，可选）：首页「今天」里同样这些对象的提醒不再另给「准备暂停」，改成指到这里 */
+  refs?: string[];
 };
 
 /** 拍板后的结果（来源 decide / revert 的返回值） */
@@ -157,6 +159,8 @@ export type DecisionDesk = {
   handled: DecisionReceipt[];
   /** Kumi 在替你盯什么（空状态也让人放心）；没有可写的就不给 */
   watching?: { rules: number; automations: number; connections: number };
+  /** 你请别人做、还在等的（成员请所有者开通……）：只给进展 */
+  waiting?: { text: DecisionText; since: number }[];
   at: number;
 };
 
@@ -225,4 +229,4 @@ export const DECISION_KIND_LABEL: Record<DecisionKind, string> = {
 };
 
 /** 「先不」按钮（决策台自己记：deferDays 天后的 0 点再出现）；来源要「明天再看」就放它 */
-export const deferAction = (deferDays = 1): DecisionAction => ({ id: "defer", label: dt(msg("decisions::先不")), undo: "none", ...(deferDays !== 1 ? { deferDays } : {}) });
+export const deferAction = (deferDays = 1): DecisionAction => ({ id: "defer", label: dt(msg("decisions::明天再说")), undo: "none", ...(deferDays !== 1 ? { deferDays } : {}) });

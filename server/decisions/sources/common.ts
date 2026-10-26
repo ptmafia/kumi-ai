@@ -18,10 +18,11 @@ export type Waiting = { row: ActionRow; sessionId: string; sessionName: string; 
 export async function myWaitingActions(ctx: Context, now: number, kind: "approval" | "question"): Promise<Waiting[]> {
   const rows = await repo(Actions).find({
     where: { workspaceId: ctx.workspaceId, kind, status: kind === "approval" ? "awaiting_approval" : "awaiting_input", createdAt: MoreThan(now - WAITING_LOOKBACK_MS) },
-    order: { createdAt: "ASC" },
-    take: 100,
+    // 最新的在前取（忙的工作空间里不把自己的新卡截掉），再按先后排
+    order: { createdAt: "DESC" },
+    take: 300,
   });
-  const live = rows.filter((r) => !r.detached);
+  const live = rows.filter((r) => !r.detached).reverse();
   if (!live.length) return [];
   const runs = new Map((await repo(Runs).find({ where: { workspaceId: ctx.workspaceId, id: In([...new Set(live.map((r) => r.runId))]) }, select: { id: true, sessionId: true, status: true } })).map((r) => [r.id, r]));
   const sessionIds = [...new Set([...runs.values()].map((r) => r.sessionId))];

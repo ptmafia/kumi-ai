@@ -15,7 +15,7 @@ const shown = (v: unknown) => (v === null || v === undefined || v === "" ? "—"
 /** 要定什么：本体动作写「{动作}「{对象}」」，其余用卡片的名字 */
 export function approvalTitle(name: string, p: Preview | null): DecisionText {
   const oa = p?.data?.ontologyAction;
-  if (oa?.title && oa.object?.title) return dt(msg("decisions::{action}：{object}"), { action: oa.title, object: oa.object.title });
+  if (oa?.title && oa.object?.title) return dt(msg("decisions::{action}「{object}」"), { action: oa.title, object: oa.object.title });
   if (oa?.title) return dt(msg("decisions::{action}"), { action: oa.title });
   return { m: name };
 }
@@ -45,10 +45,10 @@ registerDecisionSource({
         blocker: dt(msg("decisions::会话「{session}」· Kumi 做到一半，等你点头"), { session: sessionName }),
         since: Number(row.createdAt),
         score: 80,
-        ...(reason ? { recommendation: { text: dt(msg("decisions::按卡上准备好的执行")), reason, actionId: "approve" } } : {}),
+        ...(reason ? { recommendation: { text: est ? dt(msg("decisions::按卡上的执行：{estimate}"), { estimate: est }) : dt(msg("decisions::按卡上准备好的执行")), reason: lastWords ? dt(msg("decisions::你在会话里说：「{words}」"), { words: lastWords }) : reason, source: dt(msg("decisions::会话「{session}」"), { session: sessionName }), actionId: "approve" } } : {}),
         actions: [
           { id: "approve", label: dt(msg("decisions::允许执行")), undo: "delay", primary: true },
-          { id: "revise", label: dt(msg("decisions::不，改成…")), undo: "none", input: { placeholder: dt(msg("decisions::写下要怎么改，Kumi 按你说的重新准备")), required: true } },
+          { id: "revise", label: dt(msg("decisions::不，改成…")), undo: "none", input: { placeholder: dt(msg("decisions::比如：改成降到 ¥1,000，周末再看")), required: true, submit: dt(msg("decisions::发给 Kumi")), hint: dt(msg("decisions::Kumi 会按这句重新准备，在会话「{session}」里接着做"), { session: sessionName }) } },
           { id: "reject", label: dt(msg("decisions::拒绝")), undo: "none" },
         ],
         link: { name: "chat", sessionId },

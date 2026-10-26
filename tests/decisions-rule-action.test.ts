@@ -141,20 +141,21 @@ test("准备好的暂停：合成一件、写清理由；成员看不到；允�
   const desk = await S.listDecisions(owner, { now: clock + 1 });
   const it = desk.items.find((x) => x.kind === "rule_action")!;
   assert.ok(it, JSON.stringify(desk.items.map((x) => x.id)));
-  assert.equal(zh(it.title), "暂停广告活动 2 个：「双11 Meta m3」「双11 Meta m4」");
+  assert.equal(zh(it.title), "自动规则「跳出率升高」命中 2 个，准备好了暂停广告活动");
+  assert.equal(zh(it.recommendation!.text), "暂停广告活动：「双11 Meta m3」「双11 Meta m4」");
   assert.equal(zh(it.blocker), "自动规则「跳出率升高」准备好的");
   assert.match(zh(it.recommendation!.reason), /自动规则「跳出率升高」这次命中了 2 个/);
   assert.equal(it.expiresAt, clock + DAY);
-  assert.deepEqual(it.actions.map((a) => [a.id, a.undo]), [["approve", "delay"], ["reject", "none"], ["defer", "none"]]);
+  assert.deepEqual(it.actions.map((a) => [a.id, a.undo, zh(a.label)]), [["approve", "delay", "暂停广告活动这 2 个"], ["reject", "none", "不暂停广告活动"], ["defer", "none", "明天再说"]]);
   assert.ok(!(await S.listDecisions({ workspaceId: ws, userId: "u_member", role: "member" }, { now: clock + 1 })).items.some((x) => x.kind === "rule_action"));
   const done = await S.decide(owner, it.id, "approve", undefined, { now: clock + 2 });
-  assert.equal(zh(done.done), "已暂停广告活动 2 个");
+  assert.equal(zh(done.done), "已暂停广告活动：「双11 Meta m3」「双11 Meta m4」");
   assert.deepEqual(posts().map((p) => p.body), [{ status: "PAUSED" }, { status: "PAUSED" }]);
   assert.ok(!(await S.listDecisions(owner, { now: clock + 3 })).items.some((x) => x.id === it.id));
-  assert.equal(zh(done.revertLabel), "恢复原样");
+  assert.equal(zh(done.revertLabel), "恢复广告活动");
   assert.equal(done.revertDelay, true);
   const back = await S.revertDecision(owner, done.id, { now: clock + 4 });
-  assert.match(zh(back.result?.text), /已恢复原样：.+ 2 个/);
+  assert.equal(zh(back.result?.text), "已恢复广告活动：「双11 Meta m3」「双11 Meta m4」");
   assert.deepEqual(posts().slice(2).map((p) => p.body), [{ status: "ACTIVE" }, { status: "ACTIVE" }]);
 });
 
@@ -184,6 +185,25 @@ test("落地页检测里这些活动昨天还在花钱：写「还在花钱」�
   const d = await S.listDecisions(owner, { now: clock + 1 });
   const it = d.items.find((x) => zh(x.blocker).includes("花钱的"))!;
   assert.equal(zh(it.hot), "还在花钱：昨天 ¥5,300");
-  assert.match(zh(it.recommendation!.reason), /这些活动昨天合计花了 ¥5,300/);
+  assert.equal(zh(it.title), "1 个广告活动落地页接不住，还在花钱");
+  assert.equal(zh(it.recommendation!.reason), "跳出率比前 7 天高一截：「双11 Meta m7」50% → 78%；昨天合计还花了 ¥5,300");
+  assert.match(zh(it.recommendation!.source), /广告落地页 10\/25 与前 7 天比/);
   assert.equal(d.items[0].id, it.id);
+});
+
+
+test("恢复原样做到一半：已恢复的不再做一遍，再撤回只做没恢复的", async () => {
+  reseed();
+  const rule = await makeRule({ title: "半途", when: WHERE, then: [{ action: "pause_campaign", mode: "prepare" }] });
+  await fire(rule.id, ["m1", "m2"]);
+  const it = (await S.listDecisions(owner, { now: clock + 1 })).items.find((x) => x.kind === "rule_action" && zh(x.title).includes("半途"))!;
+  const done = await S.decide(owner, it.id, "approve", undefined, { now: clock + 2 });
+  const before = posts().length;
+  // 先单独恢复第一个（模拟上次撤回做到一半）
+  const ids = (await repo(Actions).find({ where: { workspaceId: ws, detached: 1, status: "completed" } })).filter((a) => JSON.parse(a.result!).rule?.ruleId === rule.id).map((a) => a.id);
+  await RR.restorePrepared(owner, ids[0]);
+  assert.equal(posts().length, before + 1);
+  const back = await S.revertDecision(owner, done.id, { now: clock + 3 });
+  assert.equal(posts().length, before + 2, "第一个不再恢复一遍");
+  assert.match(zh(back.result?.text), /已恢复广告活动/);
 });

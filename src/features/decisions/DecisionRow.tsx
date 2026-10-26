@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { BookmarkCheck, Check, ChevronRight, CircleHelp, Ellipsis, PauseCircle, PenLine, Plus, Shapes, Sparkles, UserRoundPlus, Zap, type LucideIcon } from "lucide-react";
+import { BookmarkCheck, Check, ChevronDown, ChevronRight, CircleHelp, Ellipsis, PauseCircle, PenLine, Plus, Shapes, Sparkles, UserRoundPlus, Zap, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Spinner } from "@/components/ui/spinner";
@@ -8,7 +8,7 @@ import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { DecisionAction, DecisionItem, DecisionKind, DecisionReceipt } from "../../../shared/decisions.ts";
 import { blockerLine, routeOf, secondsLeft, tx, whenText, type Pending } from "./model";
-import { actOn, cancelPending, revertReceipt } from "./store";
+import { actOn, cancelPending, countdownText, revertReceipt } from "./store";
 
 const ICON: Record<DecisionKind, LucideIcon> = {
   approval: Check,
@@ -41,11 +41,9 @@ export function PendingLine({ p, item }: { p: Pending; item?: DecisionItem }) {
   return (
     <div data-decision-pending className="flex min-h-11 items-center gap-2.5 rounded-lg border border-border-soft bg-surface px-3 py-2">
       <Icon aria-hidden className="size-4 shrink-0 text-ink-3" />
-      <span className="min-w-0 flex-1 text-ui text-ink-2">
-        {p.label}
-        <span className="ml-1.5 text-caption text-ink-3 tabular-nums">{t("decisions::还剩 {n} 秒", { n: secondsLeft(p, now) })}</span>
-      </span>
-      <Button size="sm" variant="secondary" data-decision-undo onClick={() => cancelPending(p.key)}>
+      <span className="min-w-0 flex-1 text-ui text-ink-2 tabular-nums">{countdownText(p.label, Math.max(1, secondsLeft(p, now)))}</span>
+      <kbd aria-hidden className="hidden font-sans text-caption text-ink-3 md:inline">⌘Z</kbd>
+      <Button size="sm" variant="secondary" data-decision-undo className="focus:shadow-focus max-md:h-10" onClick={() => cancelPending(p.key)}>
         {t("decisions::撤销")}
       </Button>
     </div>
@@ -57,15 +55,15 @@ export function DoneLine({ r, itemId, busy }: { r: DecisionReceipt; itemId: stri
   const reverted = r.revertedAt != null;
   const failed = r.result?.state === "failed";
   return (
-    <div data-decision-done={reverted ? "reverted" : "done"} className="flex min-h-11 flex-wrap items-center gap-x-2.5 gap-y-1 rounded-lg border border-border-soft bg-surface px-3 py-2">
+    <div data-decision-done={reverted ? "reverted" : "done"} className="flex min-h-11 flex-wrap items-center gap-x-2.5 gap-y-1 rounded-lg bg-surface-2 px-3 py-2">
       <Check aria-hidden className={cn("size-4 shrink-0", reverted ? "text-ink-3" : "text-ok-fg")} />
       <span className="min-w-0 flex-1 text-ui text-ink-2">
         {reverted && r.result ? tx(r.result.text) : tx(r.done)}
         {!reverted && r.result && <span className={cn("ml-1.5", failed ? "text-err-fg" : "text-ink-3")}>· {tx(r.result.text)}</span>}
-        <span className="ml-1.5 text-caption text-ink-3">· {whenText(r.revertedAt ?? r.at, Date.now())}</span>
+        <span className="ml-1.5 text-caption whitespace-nowrap text-ink-3">· {whenText(r.revertedAt ?? r.at, Date.now())}</span>
       </span>
       {r.revertLabel && !reverted && (
-        <Button size="sm" variant="ghost" data-decision-revert disabled={busy} onClick={() => void revertReceipt(itemId, r)}>
+        <Button size="sm" variant="secondary" data-decision-revert className="focus:shadow-focus max-md:h-10" disabled={busy} onClick={() => void revertReceipt(itemId, r)}>
           {busy ? <Spinner className="size-3.5" /> : null}
           {tx(r.revertLabel)}
         </Button>
@@ -140,12 +138,12 @@ export function DecisionRow({
               {blockerLine(item, now)}
             </p>
           )}
-          {!open && rec && <p className="m-0 text-caption break-words text-ink-3">{t("decisions::推荐：{text}", { text: tx(rec.text) })}</p>}
+          {!open && rec && <p className="m-0 line-clamp-2 text-caption break-words text-ink-3">{t("decisions::推荐{text}：{reason}", { text: tx(rec.text), reason: tx(rec.reason) })}</p>}
         </div>
         {!open ? (
           <Button size="sm" variant="ghost" className="shrink-0" aria-expanded={false} aria-label={t("decisions::展开「{title}」", { title: tx(item.title) })} onClick={() => setOpen(true)}>
             {t("decisions::展开")}
-            <ChevronRight />
+            <ChevronDown />
           </Button>
         ) : (
           (defer || (item.link && !compact)) && (
@@ -156,7 +154,7 @@ export function DecisionRow({
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                {item.link && !compact && <DropdownMenuItem onSelect={() => go(routeOf(item.link!))}>{t("decisions::在会话里看")}</DropdownMenuItem>}
+                {item.link && !compact && <DropdownMenuItem onSelect={() => go(routeOf(item.link!))}>{item.link.name === "chat" ? t("decisions::在会话里看") : t("decisions::打开看看")}</DropdownMenuItem>}
                 {defer && <DropdownMenuItem onSelect={() => void click(defer)}>{tx(defer.label)}</DropdownMenuItem>}
               </DropdownMenuContent>
             </DropdownMenu>
@@ -181,6 +179,7 @@ export function DecisionRow({
               variant={a.primary ? "primary" : "secondary"}
               data-primary={a.primary ? "" : undefined}
               data-decision-action={a.id}
+              className={cn("focus:shadow-focus max-md:h-10", a.primary && "max-md:w-full")}
               disabled={!!busy}
               onClick={() => void click(a)}
             >
@@ -189,12 +188,12 @@ export function DecisionRow({
             </Button>
           ))}
           {defer && !compact && (
-            <Button size="sm" variant="ghost" data-decision-action="defer" disabled={!!busy} onClick={() => void click(defer)}>
+            <Button size="sm" variant="ghost" data-decision-action="defer" className="focus:shadow-focus max-md:h-10" disabled={!!busy} onClick={() => void click(defer)}>
               {tx(defer.label)}
             </Button>
           )}
           {item.link && !compact && !item.actions.some((a) => a.open) && (
-            <Button size="sm" variant="link" className="ml-auto" onClick={() => go(routeOf(item.link!))}>
+            <Button size="sm" variant="link" className="ml-auto max-md:hidden" onClick={() => go(routeOf(item.link!))}>
               {item.link.name === "chat" ? t("decisions::在会话里看") : t("decisions::打开看看")}
               <ChevronRight />
             </Button>
@@ -224,14 +223,19 @@ export function DecisionRow({
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Escape") setAsking(null);
-              if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) e.currentTarget.form?.requestSubmit();
+              // Enter 发送，Shift+Enter 换行（输入法组字时不发）
+              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                e.currentTarget.form?.requestSubmit();
+              }
             }}
             className="w-full resize-y rounded-md border border-border-strong bg-surface px-2.5 py-1.5 text-ui text-ink outline-none placeholder:text-ink-4 focus-visible:shadow-focus"
           />
+          {asking.input?.hint && <p className="m-0 text-caption text-ink-3">{tx(asking.input.hint)}</p>}
           <div className="flex items-center gap-2">
-            <Button size="sm" type="submit" disabled={!!busy || (asking.input?.required && !text.trim())}>
+            <Button size="sm" type="submit" className="focus:shadow-focus max-md:h-10" disabled={!!busy || (asking.input?.required && !text.trim())}>
               {busy === asking.id && <Spinner className="size-3.5" />}
-              {tx(asking.label)}
+              {tx(asking.input?.submit ?? asking.label)}
             </Button>
             <Button size="sm" variant="ghost" type="button" onClick={() => setAsking(null)}>
               {t("取消")}

@@ -82,7 +82,7 @@ Kumi goes into "Building app," and once it's done publishes it as an app. The da
 - **Notifications**: rule alerts in the bell have "Take a look," "Snooze 7 days" and "Stop notifying me." Turn on "Also email me automated rule alerts (once a day)" in the account menu, and the day's alerts are combined into one email.
 - **Ask an agent to analyze** (optional): with "Also ask "Ad analysis" to analyze" ticked, when the rule fires the agent looks into the cause first, and the result is written into an "Automated rule · …" conversation; at most 3 times a day per rule.
 - **Prepare an action**: change the rule to "prepare a pause when it fires," and Kumi prepares the confirmation card in advance; Home "Today" shows "Review and confirm." A prepared confirmation that isn't handled within 24 hours expires and doesn't run (see [After a rule fires](/en/today/rule-responses/)).
-- **When something fails**: if a metric it uses is deleted or can't be calculated yet, or its creator leaves, the rule pauses and notifies you. Platform rate limits only skip that one run. 3 failures in a row also pause it. Paused rules appear under "Waiting on you" in "Today."
+- **When something fails**: if a metric it uses is deleted or can't be calculated yet, or its creator leaves, the rule pauses and notifies you. Platform rate limits only skip that one run. 3 failures in a row also pause it. Paused rules appear under "When you have time" in "Waiting for you", with the reason they stopped; click **Resume** and they start checking again.
 
 ## What gets more accurate the longer you use it
 

@@ -113,7 +113,13 @@ export async function listDecisions(ctx: Context, o: { now?: number } = {}): Pro
   await loadSources();
   const now = o.now ?? Date.now();
   const kinds = decisionSources().map((s) => s.kind);
-  const [lists, deferred, handled, watching] = await Promise.all([Promise.all(kinds.map((k) => listKind(ctx, k, now))), deferredIds(ctx, now), handledToday(ctx, now), watchingFor(ctx).catch(() => undefined)]);
+  const [lists, deferred, handled, watching, waiting] = await Promise.all([
+    Promise.all(kinds.map((k) => listKind(ctx, k, now))),
+    deferredIds(ctx, now),
+    handledToday(ctx, now),
+    watchingFor(ctx).catch(() => undefined),
+    Promise.all(decisionSources().map((s) => (s.waiting ? s.waiting(ctx, now).catch(() => []) : Promise.resolve([])))).then((x) => x.flat()),
+  ]);
   const seen = new Set<string>();
   const items: DecisionItem[] = [];
   for (const l of lists)
@@ -123,7 +129,7 @@ export async function listDecisions(ctx: Context, o: { now?: number } = {}): Pro
       items.push(x);
     }
   const gaps = lists.flatMap((l) => (l.gap ? [l.gap] : [])).sort((a, b) => DECISION_KINDS.indexOf(a.kind) - DECISION_KINDS.indexOf(b.kind));
-  return { items: rankDecisions(items), gaps, handled, ...(watching ? { watching } : {}), at: now };
+  return { items: rankDecisions(items), gaps, handled, ...(watching ? { watching } : {}), ...(waiting.length ? { waiting } : {}), at: now };
 }
 
 /** Kumi 在替你盯什么（空着也让人放心）：我建的、在跑的自动规则与自动化，我看得到的连接；都没有不给 */
@@ -148,8 +154,8 @@ export async function hasBlockingDecisions(ctx: Context, now = Date.now()): Prom
   await loadSources();
   const kinds = decisionSources().map((x) => x.kind).filter((k) => DECISION_DEFAULT_URGENCY[k] === "blocking");
   const deferred = await deferredIds(ctx, now).catch(() => new Set<string>());
-  for (const k of kinds) if ((await listKind(ctx, k, now)).items.some((x) => !deferred.has(x.id) && x.urgency === "blocking")) return true;
-  return false;
+  const lists = await Promise.all(kinds.map((k) => listKind(ctx, k, now)));
+  return lists.some((l) => l.items.some((x) => !deferred.has(x.id) && x.urgency === "blocking"));
 }
 
 /** 今天（工作空间时区）处理过的，最新的在前；「先不」不算处理 */

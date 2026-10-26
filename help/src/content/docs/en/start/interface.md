@@ -7,10 +7,10 @@ assets: [conversation, layout]
 capabilities: [T16]
 philosophy: [say-it, everything-is-an-asset]
 roles: [owner, editor, member, viewer]
-verified: 2026-10-25@fff2ba85
+verified: 2026-10-26@5bea2726
 ---
 
-Kumi's interface is minimal: a sidebar on the left, and Home or the conversation you're looking at on the right. The sidebar holds only what you use every day ("New conversation," Search, "Waiting for you" and your conversation list). Pages for "managing things" (Ontology, Library, Automations, Connections) live in the "Workspace" menu at the bottom, and personal and workspace settings are in the account menu at the very bottom. For example, Kobayashi, who runs paid media, has a three-step morning routine: open Home and look at "Today," click "Waiting for you 2" in the sidebar to handle two confirmation cards, then ask the day's questions in the input box. Only once or twice a week does Kobayashi open the "Workspace" menu to look at automations.
+Kumi's interface is minimal: a sidebar on the left, and Home or the conversation you're looking at on the right. The sidebar holds only what you use every day ("New conversation," Search, "Waiting for you" and your conversation list). Pages for "managing things" (Ontology, Library, Automations, Connections) live in the "Workspace" menu at the bottom, and personal and workspace settings are in the account menu at the very bottom. For example, Kobayashi, who runs paid media, has a three-step morning routine: open Home and look at "Today," click "Waiting for you 2" in the sidebar and, on one page, approve a pause and answer a question following Kumi's recommendations, then ask the day's questions in the input box. Only once or twice a week does Kobayashi open the "Workspace" menu to look at automations.
 
 The interface is this minimal because in Kumi you get things done by starting with a sentence. Pages are where you "see results and manage things," not a second way of getting things done (see [Say it, and Kumi makes it](/en/philosophy/say-it/)). So the interface doesn't need rows of menus: to do something, say it in the input box; to find something, press ⌘K. The interface itself is an asset too: which entry points are pinned to the sidebar and what Home "Today" shows first can be changed with one sentence, have versions and can be undone (see [Your layout is an asset too](/en/ui/ui-config/) and [Everything is an asset](/en/philosophy/everything-is-an-asset/)).
 
@@ -23,7 +23,7 @@ The interface is this minimal because in Kumi you get things done by starting wi
 | Top row | The Kumi logo, the notification bell, "Collapse sidebar" | Check notifications when the bell has a red dot; when collapsed, the sidebar becomes a column of icons |
 | Name and growth progress | Only for the workspace Owner when just starting out: the workspace name, with a four-part progress line and "Hatching · 2 / 4" under it; it reads "Hatched · date" once all four are lit, and stops showing after 7 days | See how far your Kumi has grown; click it to return to "Get started with Kumi." See [5 minutes: hatch your Kumi and get your first answer](/en/start/first-answer/) |
 | "New conversation" + search button | "New conversation" goes back to Home to start a new conversation; the square button next to it is search (⌘K) | Start something new, find something |
-| "Waiting for you N" | The combined count of confirmation cards waiting for your confirmation and question cards waiting for your answer, in your own conversations | Only appears when there's something; click it to open the most recent conversation waiting for you. Review requests from others aren't here; see the bell and Home "Today" |
+| "Waiting for you N" | Things that need your call: confirmations and questions waiting for you in conversations, actions prepared by automated rules, reviews you're asked to give, and access requests from members. N only counts these blocking items; it shows "N+" when one kind can't be loaded right now | Click it to open the "Waiting for you" page, where each item has Kumi's recommendation and the reason and one click decides (see [Notifications and "Waiting for you"](/en/today/notifications/)). With only items that can wait, it has no number; with nothing at all, it doesn't appear |
 | Pinned entry points | Pages or apps you've pinned to the sidebar from the "Workspace" menu (up to 6) | Apps, automations and other things you use every day; see [Your layout is an asset too](/en/ui/ui-config/) |
 | "Conversations · All ›" | The conversation list, grouped into "Today," "Previous 7 days" and "Older." Conversations produced by automations are here too | Go back to an earlier conversation; "All ›" opens the page with all conversations |
 | "Workspace" | A menu that opens upward (see the next section) | Manage ontologies, assets, automations, connections and apps |
@@ -106,7 +106,7 @@ From top to bottom: a greeting; after a platform is connected, "… connected �
 |---|---|---|
 | Start something | Carries on in a new conversation, starting a build when needed | Click "New conversation" and say one sentence |
 | Find something | Searches each group by name and keyword | Press ⌘K and type a few characters |
-| Handle checkpoints | Puts what's waiting for your confirmation or answer into "Waiting for you" | Click once: allow, answer or deny |
+| Handle checkpoints | Gathers everything waiting for your go-ahead into "Waiting for you", puts it in order, and writes the recommendation and reason | Click once: allow, answer, approve or reject; undo if you clicked the wrong thing |
 | Adjust the layout | Shows a "Now / After" comparison confirmation card; takes effect as soon as you confirm | Say how you want it arranged; confirm or undo |
 
 ## Not sure where something is? Just say it
@@ -127,7 +127,7 @@ The sidebar and "Today" are both drawn from your layout. Say "I check automation
 
 - **The "Workspace" menu isn't "Workspace settings."** The former is at the bottom of the sidebar and holds the team's ontologies, assets, automations, connections and apps; the latter is in the account menu and holds settings such as members, models and plans.
 - **"Pinning" an app isn't the same as putting it in the sidebar.** Pinned apps appear in the "Workspace" menu. To have one appear directly in the sidebar, say "Put the stocking list in the sidebar." That changes your layout.
-- **"Waiting for you" isn't notifications.** Notifications tell you what happened, and reading them is enough. "Waiting for you" holds things in your own conversations that only continue once you click (confirm, answer), and they disappear automatically once handled. Review requests from others come through bell notifications and "Review" in Home "Today."
+- **"Waiting for you" isn't notifications.** Notifications tell you what happened, and reading them is enough. "Waiting for you" holds things that only continue once you click (confirmations, answers, reviews, actions prepared by rules), and they leave the list once you've decided.
 - **Counterexample**: looking for a "Create automation" or "New ontology" form on a settings page. There's no such form. Just tell Kumi, or click "Ask Kumi to create" on the relevant page.
 
 ## Permissions

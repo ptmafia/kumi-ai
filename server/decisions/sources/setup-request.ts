@@ -35,7 +35,12 @@ registerDecisionSource({
       const name = who.get(r.actorId) ?? "";
       const title =
         w.kind === "apps" ? dt(msg("decisions::{who}想发布应用，要你先开通应用发布"), { who: name }) : w.kind === "consent" ? dt(msg("decisions::{who}要导入「{what}」，里面有个人信息，要你同意"), { who: name, what: w.what }) : dt(msg("decisions::{who}想用「{what}」，要你先开通"), { who: name, what: w.what });
-      const reason = w.kind === "consent" ? dt(msg("decisions::个人信息只有所有者能同意保存；同意后他的导入接着做")) : dt(msg("decisions::开通要填凭据或改工作空间设置，只有所有者能做；开通后他就能接着用"));
+      const reason =
+        w.kind === "consent"
+          ? dt(msg("decisions::个人信息只有所有者能同意保存；同意后{who}的导入接着做"), { who: name })
+          : w.kind === "apps"
+            ? dt(msg("decisions::{who}在等你打开应用发布才能发布；这个开关只有所有者能改"), { who: name })
+            : dt(msg("decisions::{who}在等「{what}」才能接着做；凭据和授权只有所有者能填"), { who: name, what: w.what });
       out.push({
         id: `setup_request:${r.id}`,
         kind: "setup_request",
@@ -50,6 +55,25 @@ registerDecisionSource({
           { id: "dismiss", label: dt(msg("decisions::不开")), undo: "none" },
         ],
       });
+    }
+    return out;
+  },
+  // 成员这边：自己请所有者开通、还在等的（只给进展，不是要他拍板的事）
+  async waiting(ctx) {
+    if (ctx.role === "owner") return [];
+    const rows = await repo(Notifications).find({ where: { workspaceId: ctx.workspaceId, actorId: ctx.userId, kind: "setup_request", readAt: IsNull() }, order: { createdAt: "ASC" }, take: 50 });
+    const owners = new Map((rows.length ? await repo(Users).find({ where: { id: In([...new Set(rows.map((r) => r.userId))]) }, select: { id: true, name: true } }) : []).map((u) => [u.id, u.name]));
+    const seen = new Set<string>();
+    const out: { text: ReturnType<typeof dt>; since: number }[] = [];
+    for (const r of rows) {
+      const d = json<Data>(r.data, {});
+      const key = `${r.assetId ?? ""}:${d.topic ?? ""}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const w = whatOf(d, r.assetId ?? null);
+      if (!w) continue;
+      const owner = owners.get(r.userId) ?? "";
+      out.push({ text: w.kind === "apps" ? dt(msg("decisions::你请{owner}打开应用发布 · 在等他"), { owner }) : dt(msg("decisions::你请{owner}开通「{what}」· 在等他"), { owner, what: w.what }), since: Number(r.createdAt) });
     }
     return out;
   },

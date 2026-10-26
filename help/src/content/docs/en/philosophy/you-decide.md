@@ -7,7 +7,7 @@ assets: [conversation, automation]
 capabilities: [C04, C16, R09]
 philosophy: [everything-is-an-asset, one-gate]
 roles: [owner, editor, member]
-verified: 2026-10-25@t-trust
+verified: 2026-10-26@5bea2726
 ---
 
 There's a clear division of labor between you and Kumi: **Kumi pulls data, calculates, drafts and executes; you only do what Kumi can't.** That means setting definitions, confirming actions that change the outside world, entering credentials or authorizing access, reviewing a conclusion, and making the final call. Say Kobayashi says "Pause the 3 campaigns with the lowest ROAS last week." Kumi works out which days "last week" means, calculates each campaign's ROAS with the team's definition, picks the lowest 3 and gets the pause ready. Kobayashi has exactly one thing to do: glance at the list on the confirmation card and click **Pause 3**, or untick one and then run it.
@@ -51,9 +51,11 @@ The first time you enter a workspace, the "Get started with Kumi" conversation a
 
 Kobayashi's review needs to go to Manager Wang, so Kobayashi clicks **Request review** in the conversation. Manager Wang gives each item **Approve**, **Reject** or **Abstain**, and the outcome is written back to the conversation. Definition-related ontology changes go through review too: changes proposed by an agent that require review can't be published until the review passes. See [Reviews](/en/ask/reviews/).
 
-### "Waiting for you": only appears when there's something to do
+### "Waiting for you": only what needs your call
 
-Actions in your own conversations waiting for your confirmation and questions waiting for your answer are gathered under **Waiting for you** in the sidebar, with a count next to it. Conclusions others have asked you to review aren't here; they come through bell notifications and "Review" in Home "Today." When there's nothing, it doesn't appear, so you never open a "To-do" page every day just to scroll an empty list. Home "Today" also has a "Waiting on you" block that brings together reviews, prepared actions and stopped automations.
+Things waiting for your go-ahead are scattered around: confirmations and questions in conversations, actions prepared by automated rules, reviews colleagues ask you for, access requests from members. They're all gathered on the one page that **Waiting for you** in the sidebar opens. At the top is "Blocking": someone or some spend is waiting, and anything still spending comes first. Below is "When you have time": stopped automations, uncertified metric definitions, ontology changes to review. Each item says where it's stuck, how long it has waited, what Kumi recommends and why (the numbers in the reason come from check results, not made up), and the primary button is the recommended action, so you read one line and decide with one click.
+
+Deciding isn't a one-way door either: platform actions such as pausing ads wait 5 seconds and can be undone, and can be put back with **Restore** after they run; things written to assets, such as certifying definitions or resuming an automation, can be undone any time, and while a review is still open you can withdraw your response. The sidebar number only counts blocking items, and when there's nothing the entry doesn't appear, so you never open a "To-do" page every day just to scroll an empty list. The top line of Home "Today" and asking "What do I need to decide right now?" in a conversation show the same list. See [Notifications and "Waiting for you"](/en/today/notifications/).
 
 ## Where people come in
 
@@ -94,7 +96,7 @@ No. Viewers who open a conversation can see confirmation cards and question card
 
 <details><summary>What happens when an automation reaches a step that changes ads while I'm away?</summary>
 
-In the conversations automations and automated rules run in, write actions always stop and wait for someone to confirm; they never go ahead just because nobody's around. The prepared action shows up in "Waiting on you" in Home "Today." Pending confirmations have a time limit; once expired, they don't run.
+In the conversations automations and automated rules run in, write actions always stop and wait for someone to confirm; they never go ahead just because nobody's around. The prepared action shows up in "Waiting for you", saying which rule prepared it and how much is still being spent, and one click decides. Pending confirmations have a time limit; once expired, they don't run.
 </details>
 
 ## Further reading

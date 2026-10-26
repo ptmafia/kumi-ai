@@ -173,7 +173,7 @@ function SessionRow({
       >
         {kumi ? <KumiMark size={16} /> : <AgentAvatar {...agentAvatarProps(agent)} gone={!agent} size="2xs" />}
         <SessionBadges badges={badges} dense>
-          <span ref={titleRef} className="min-w-0 flex-1 truncate">{name}</span>
+          <span className="min-w-0 flex-1 truncate" ref={titleRef}>{name}</span>
           {hint && (
             <span data-session-hint className="shrink-0 text-micro tabular-nums text-ink-3">
               {hint}

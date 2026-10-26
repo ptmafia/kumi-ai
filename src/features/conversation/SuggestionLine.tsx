@@ -76,7 +76,7 @@ export function SuggestionLine({ items, question, onAsk }: { items: readonly Sug
             )}
             {s.fillSessionId && (s.state === "building" || s.state === "failed") && (
               <button type="button" data-suggestion-open onClick={() => go({ name: "chat", sessionId: s.fillSessionId! })} className={LINK}>
-                {t("看过程")}
+                {t("suggest::看过程")}
               </button>
             )}
           </div>

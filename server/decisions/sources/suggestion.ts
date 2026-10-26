@@ -97,11 +97,9 @@ registerDecisionSource({
   async list(ctx, now) {
     if (ctx.role !== "owner") return [];
     let open = await openSuggestions(ctx.workspaceId, now);
-    // 连接 / 动作可能已经被别的路补上了（所有者在对话里直接点了「连接 X」）：先核对一遍
-    if (open.some((x) => x.row.kind === "connection" || x.row.kind === "action")) {
-      await reconcileSuggestions(ctx.workspaceId, now, { open: open.map((x) => x.row) });
-      open = await openSuggestions(ctx.workspaceId, now);
-    }
+    // 先核对一遍：正在补的补上了没有（授权填好、自动发布后不一定有新的一轮）；连接 / 动作可能已经被别的路补上了（所有者在对话里直接点了「连接 X」）
+    await reconcileSuggestions(ctx.workspaceId, now, { open: open.map((x) => x.row) });
+    if (open.some((x) => x.row.kind === "connection" || x.row.kind === "action")) open = await openSuggestions(ctx.workspaceId, now);
     return Promise.all(open.map((x) => itemOf(ctx, x, now)));
   },
   async decide(ctx, { item, action, receiptId, now }) {

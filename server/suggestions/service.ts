@@ -176,8 +176,14 @@ export async function suggestionLinesFor(ctx: Context, sessionId: string, now = 
   if (!hits.length) return out;
   const latest = new Map<string, string>();
   for (const h of hits) latest.set(h.suggestionId, h.runId);
-  const rows = await repo(Suggestions).find({ where: { workspaceId: ctx.workspaceId, id: In([...latest.keys()]) } });
+  let rows = await repo(Suggestions).find({ where: { workspaceId: ctx.workspaceId, id: In([...latest.keys()]) } });
   if (!rows.some((r) => r.status !== "muted" && r.status !== "dismissed")) return out;
+  // 正在补的：先核对一遍（授权填好、自动发布后不一定有新的一轮），回到这个会话就能看到「已补上」
+  if (rows.some((r) => r.status === "building")) {
+    const { reconcileSuggestions } = await import("./fill.ts");
+    await reconcileSuggestions(ctx.workspaceId, now);
+    rows = await repo(Suggestions).find({ where: { workspaceId: ctx.workspaceId, id: In([...latest.keys()]) } });
+  }
   const { Memberships, Users } = await import("../db/entities.ts");
   const owners = await repo(Memberships).find({ where: { workspaceId: ctx.workspaceId, role: "owner" }, select: { userId: true } });
   const ids = [...new Set([...owners.map((o) => o.userId), ...rows.flatMap((r) => [r.decidedBy, r.wishedBy]).filter((x): x is string => !!x)])];

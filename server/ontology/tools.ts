@@ -114,8 +114,8 @@ const reportGapParams = Type.Object({
     {
       description:
         "correction：用户纠正了你对本体数据的理解（叫法、口径、范围）；missing_concept：用户问到本体里没有的概念。" +
-        "以下是 Kumi 能自己补上的缺口（所有者点「补上」后 Kumi 去建）：connection 缺某个平台的数据（term 写平台名）；action 平台上能看不能改（term 写平台和操作，如「Meta 改预算」）；" +
-        "dashboard 想固定看的一组数；report 想定期收到的报告；skill 想以后都按同一串步骤做",
+        "以下是这次做不成、但 Kumi 能自己补上的（记下后所有者在「等你处理」点「补上」，Kumi 去建）：connection 缺某个平台的数据（term 写平台名）；action 平台上能看不能改（term 写平台和操作，如「Meta 改预算」）；" +
+        "dashboard 想要一个固定看的看板；report 想定期收到的报告；skill 想以后都按同一串步骤做",
     },
   ),
   term: Type.String({ minLength: 1, maxLength: 200, description: "用户说的叫法（概括成一个词或短语，不要整句话），例如「双 11」「复购率」「各渠道周对比」" }),
@@ -1915,7 +1915,7 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
       description:
         "用户纠正你对本体数据的理解（叫法、口径、范围），或问到本体里没有的概念时，调它记一笔（只记叫法，不记整句话；不用确认），然后照常回答。" +
         "攒够几次后，本体的编辑者会在「待处理」里看到并决定怎么补。不要为同一个叫法在一次对话里反复记。" +
-        "缺平台数据、能看不能改、用户想固定看 / 定期收到 / 以后都这样做的，也用它记（kind 见参数）；这次就要你做的（接平台、建自动化、做看板）直接去做，不用记。" +
+        "用户想要的东西这次做不成（没接的平台、能看不能改、没有搭建权限做不了看板 / 技能），也用它记（kind 见参数）——不要只让用户去找所有者；这次就能做的（接平台、建自动化、做看板）直接去做，不用记。" +
         "用户说「X 的负责人就是 Y」（指定谁负责）不是叫法缺口：有 propose_ontology_changes 时提一条负责人变更（kind: owner，Y 是文字列就写 byName），没有就告诉用户请能编辑本体的人让 Kumi 在搭建本体时配。",
       parameters: reportGapParams,
       executionMode: "sequential",

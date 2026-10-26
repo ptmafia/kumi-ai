@@ -432,7 +432,7 @@ export function ApprovalCard({
             {renderDecision ? (
               renderDecision({ decide, busy, allowLabel, blocked: blockedNow !== undefined && !retry })
             ) : (
-              <div className="flex items-center justify-end gap-2">
+              <div className="flex flex-wrap items-center justify-end gap-2">
                 <Button variant="secondary" size="sm" disabled={!!busy} onClick={() => void decide(false)}>
                   {busy === "deny" && <Spinner label={t("处理中…")} />}
                   {summary?.deny ?? t("拒绝")}

@@ -27,13 +27,23 @@ function KindTag({ kind }: { kind: LearnCardItem["kind"] }) {
 
 /** 现在 → 学完：宽时左右两格，窄（卡片 < 34rem）时上下排、箭头朝下 */
 function BeforeAfter({ it }: { it: LearnCardItem }) {
+  // 新增的（现在没有）：只一格「新增」，不画空着的「现在」
+  if (!it.before)
+    return (
+      <div data-learn-after className="min-w-0 rounded-md bg-info-bg px-2.5 py-1.5">
+        <div className="text-micro text-info-fg">{t("learn::新增")}</div>
+        <div className="text-caption break-words text-ink" data-user-content>
+          {it.after}
+        </div>
+      </div>
+    );
   return (
     <div className="@container/ba">
       <div className="grid grid-cols-1 gap-1.5 @[34rem]/ba:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] @[34rem]/ba:items-stretch">
         <div data-learn-before className="min-w-0 rounded-md border border-border-soft bg-surface-2 px-2.5 py-1.5">
           <div className="text-micro text-ink-3">{it.beforeAt ? t("learn::现在 · {date} 记下的", { date: formatDay(it.beforeAt) }) : t("learn::现在")}</div>
           <div className="text-caption break-words text-ink-2" data-user-content>
-            {it.before ?? t("learn::没有")}
+            {it.before}
           </div>
         </div>
         <span aria-hidden className="flex items-center justify-center text-ink-4">
@@ -196,7 +206,7 @@ export function LearnedCard({ batchId, initial, readOnly }: { batchId: string; i
           <p className="m-0 text-caption text-ink-3">
             {t("learn::原文存进了资产库「{name}」", { name: view.source.name })}
             {" · "}
-            <button type="button" className="relative hit-area rounded-xs text-ink-2 underline-offset-2 outline-none hover:text-ink hover:underline focus-visible:shadow-focus" onClick={() => go({ name: "asset", assetId: view.source.assetId! })}>
+            <button type="button" className="relative hit-area inline-flex rounded-xs px-1 py-0.5 text-ink-2 underline-offset-2 outline-none hover:bg-hover hover:text-ink focus-visible:shadow-focus" onClick={() => go({ name: "asset", assetId: view.source.assetId! })}>
               {t("打开")}
             </button>
           </p>

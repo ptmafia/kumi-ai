@@ -142,7 +142,7 @@ export function SourcesLine({ sources: raw, defaultOpen = false }: { sources: So
               type="button"
               data-source-chip={c.kind}
               title={c.folded ? joinList(c.items.map((s) => s.name)) : undefined}
-              className={cn("relative hit-area inline-flex max-w-[16rem] min-w-0 items-center gap-1 rounded-xs px-1.5 py-0.5 outline-none hover:bg-hover hover:text-ink focus-visible:shadow-focus", c.kind === "learned" ? "bg-accent-soft text-accent-ink" : "bg-surface-2 text-ink-2")}
+              className={cn("relative hit-area inline-flex max-w-[16rem] min-w-0 items-center gap-1 rounded-xs px-1.5 py-0.5 outline-none hover:bg-hover hover:text-ink focus-visible:shadow-focus", c.kind === "learned" ? "bg-info-bg text-info-fg" : "bg-surface-2 text-ink-2")}
               onClick={() => setOpen(true)}
             >
               <Icon aria-hidden className="size-3.5 shrink-0" />

@@ -81,7 +81,6 @@ const dict: Record<string, string> = {
   "learn::已生效": "In effect",
   "learn::现在 · {date} 记下的": "Now · saved {date}",
   "learn::现在": "Now",
-  "learn::没有": "Nothing",
   "learn::学完": "After",
   "learn::会替换现在这条": "replaces the current one",
   "learn::以后：{usage}": "From now on: {usage}",
@@ -101,5 +100,6 @@ const dict: Record<string, string> = {
   "learn::把讨论、文档或链接教给 Kumi，以后都按它来": "Teach Kumi a discussion, document or link — it follows it from now on",
   "learn::贴一段讨论、上传文档，或说是哪份资料": "Paste a discussion, upload a document, or say which one",
   "learn::学一下：": "Learn this: ",
+  "learn::新增": "New",
 };
 export default dict;

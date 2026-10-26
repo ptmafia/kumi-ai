@@ -179,9 +179,9 @@ test("评审：评审人看得到（不写推荐）；通过后评审还开着�
   assert.deepEqual(
     it.actions.map((a) => [a.id, a.undo, !!a.open]),
     [
+      ["open", "none", true],
       ["approve", "revert", false],
       ["reject", "revert", false],
-      ["open", "none", true],
     ],
   );
   assert.ok(!(await desk()).items.some((x) => x.kind === "review"), "发起人自己不是评审人");

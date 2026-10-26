@@ -132,7 +132,7 @@ export function ReviewPage({ reviewId }: { reviewId: string }) {
   return (
     <div data-review-page={r.status} className="flex min-h-0 flex-1 flex-col overflow-y-auto">
       {confirmEl}
-      <StickyPageBar className="flex flex-wrap items-center gap-2 px-6 py-3">
+      <StickyPageBar width="reading" className="flex flex-wrap items-center gap-2 px-6 py-3">
         <Button variant="ghost" size="icon-sm" aria-label={t("返回")} onClick={() => (history.length > 1 ? history.back() : go({ name: "assets" }))}>
           <ArrowLeft />
         </Button>
@@ -180,7 +180,7 @@ export function ReviewPage({ reviewId }: { reviewId: string }) {
           </>
         )}
       </StickyPageBar>
-      <div className="mx-auto flex w-full max-w-[760px] flex-col gap-5 px-6 py-5">
+      <div className="flex w-full flex-col gap-5 px-6 py-5">
         {r.instructions && (
           <section aria-label={t("说明")} className="rounded-lg border border-border-soft bg-surface px-4 py-3">
             <p className="m-0 text-caption text-ink-3">{t("说明")}</p>

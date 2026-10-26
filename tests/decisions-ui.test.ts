@@ -95,7 +95,7 @@ test("一行的三层：标题、卡在哪 · 等了多久、推荐框（推荐 
   assert.ok(html.indexOf('data-decision-action="pause"') < html.indexOf('data-decision-action="reject"'), "主按钮在前");
   assert.match(html, /在会话里看/);
   const small = renderToStaticMarkup(h(DecisionRow, { item, collapsed: true }));
-  assert.match(small, /推荐：暂停 2 个/);
+  assert.match(small, /推荐暂停 2 个：跳出率升到 78%/);
   assert.match(small, /展开/);
   assert.doesNotMatch(small, /data-decision-action/);
   const done = renderToStaticMarkup(h(DoneLine, { r: { id: "dr1", itemId: "x", kind: "rule_action", actionId: "pause", title: dt("t"), done: dt("已暂停 2 个"), by: "u", at: NOW, revertLabel: dt("恢复原样"), revertDelay: true }, itemId: "x", busy: false }));

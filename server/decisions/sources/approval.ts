@@ -15,7 +15,7 @@ const shown = (v: unknown) => (v === null || v === undefined || v === "" ? "—"
 /** 要定什么：本体动作写「{动作}「{对象}」」，其余用卡片的名字 */
 export function approvalTitle(name: string, p: Preview | null): DecisionText {
   const oa = p?.data?.ontologyAction;
-  if (oa?.title && oa.object?.title) return dt(msg("decisions::{action}「{object}」"), { action: oa.title, object: oa.object.title });
+  if (oa?.title && oa.object?.title) return dt(msg("decisions::{action}：{object}"), { action: oa.title, object: oa.object.title });
   if (oa?.title) return dt(msg("decisions::{action}"), { action: oa.title });
   return { m: name };
 }

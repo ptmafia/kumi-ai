@@ -158,11 +158,11 @@ export function _clearHelpCacheForTests(): void {
 
 type Fetched = { ok: true; text: string } | { ok: false; notFound: boolean };
 
-async function fetchText(url: string, signal?: AbortSignal): Promise<Fetched> {
+async function fetchText(url: string, signal?: AbortSignal, timeoutMs = FETCH_TIMEOUT_MS): Promise<Fetched> {
   const hit = cache.get(url);
   if (hit && clock() - hit.at < HELP_CACHE_MS) return { ok: true, text: hit.text };
   try {
-    const res = await safeFetch(url, { headers: { accept: "text/markdown, text/plain;q=0.9, */*;q=0.1" }, timeoutMs: FETCH_TIMEOUT_MS, ...(signal ? { signal } : {}) });
+    const res = await safeFetch(url, { headers: { accept: "text/markdown, text/plain;q=0.9, */*;q=0.1" }, timeoutMs, ...(signal ? { signal } : {}) });
     if (!res.ok) {
       await res.body?.cancel().catch(() => {});
       return { ok: false, notFound: res.status === 404 };
@@ -182,13 +182,13 @@ export type HelpResult =
   | { ok: false; error: string; home?: string };
 
 /** read_help 的结果（不抛错：没配、取不到、站外路径都给一句能直接告诉用户的话） */
-export async function readHelp(locale: Locale, path: string | undefined, o: { env?: NodeJS.ProcessEnv; signal?: AbortSignal } = {}): Promise<HelpResult> {
+export async function readHelp(locale: Locale, path: string | undefined, o: { env?: NodeJS.ProcessEnv; signal?: AbortSignal; /** 只给测试：全量并发时本机解析排队，10 秒不够 */ timeoutMs?: number } = {}): Promise<HelpResult> {
   const base = helpBase(o.env);
   if (!base) return { ok: false, error: UNAVAILABLE };
   const home = base + "/";
   const want = String(path ?? "").trim();
   if (!want) {
-    const r = await fetchText(`${base}/llms.txt`, o.signal);
+    const r = await fetchText(`${base}/llms.txt`, o.signal, o.timeoutMs);
     if (!r.ok) return { ok: false, error: UNAVAILABLE, home };
     const { text } = catalogSection(r.text, locale);
     // i18n-ignore：给模型看的用法说明
@@ -197,7 +197,7 @@ export async function readHelp(locale: Locale, path: string | undefined, o: { en
   const at = resolveHelpPath(base, want);
   // i18n-ignore：给模型看的拒绝说明
   if (!at) return { ok: false, error: "只能读帮助中心站内的页面（例如 /zh/today/automations）；不带 path 调用可以看目录。", home };
-  const r = await fetchText(at.md, o.signal);
+  const r = await fetchText(at.md, o.signal, o.timeoutMs);
   // i18n-ignore：给模型看的失败说明
   if (!r.ok) return r.notFound ? { ok: false, error: "帮助中心里没有这一页；不带 path 调用看目录，照目录里的地址再读。", home } : { ok: false, error: UNAVAILABLE, home };
   const clipped = clipBytes(r.text, HELP_PAGE_MAX);

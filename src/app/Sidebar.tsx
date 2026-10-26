@@ -107,7 +107,7 @@ export function Sidebar({
           <PanelLeftClose />
         </Button>
       </div>
-      {data.hatch && <HatchProgress view={data.hatch} fresh={hatchFresh} />}
+      {data.hatch && <HatchProgress view={data.hatch} fresh={hatchFresh} ws={data.workspace.id} />}
       {/* 方案 D：「新会话」右边并排一个方块搜索按钮（⌘K）；查看者没有「新会话」，搜索占整行 */}
       {canStart ? (
         <div className="mb-0.5 flex gap-1.5">
@@ -130,7 +130,7 @@ export function Sidebar({
         </NavItem>
       )}
       {/* 等你处理的确认与提问总数：与标签页标题、会话里运行状态条的「N 项等你处理」同一个口径；只在有的时候出现；点了去最近一个在等人的会话（调试会话不在列表里，也从这里进） */}
-      {decisions.show && (
+      {(decisions.show || route.name === "decisions") && (
         <NavItem
           active={route.name === "decisions"}
           icon={<Clock />}

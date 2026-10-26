@@ -48,7 +48,7 @@ test("共 108 张表", () => {
   // 技能的环境变量 skill_env_values、skill_env_consents（迁移 1758000076000，feat/skill-env，103 → 105）
   // 界面配置资产 asset_ui_configs（迁移 1758000076600，feat/ui-config-asset，105 → 106）
   // 对话式上手 onboarding（迁移 1758000077300，feat/onboarding，106 → 107）
-  // 等你处理的回执 decision_receipts（迁移 1758000079000，feat/d-decision-desk，107 → 108）
+  // 「等你处理」拍板回执 decision_receipts（迁移 1758000079000，决策台契约，107 → 108）
   assert.equal(buildEntities("better-sqlite3").length, 108);
 });
 

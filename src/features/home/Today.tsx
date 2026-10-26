@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { api, post } from "@/api";
 import { go } from "@/app/useRoute";
 import { UI_CONFIG_EVENT } from "@/features/ui-config/live";
+import { useDecisions } from "@/features/decisions/store";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -57,6 +58,9 @@ export function TodaySection({ onAsk, busy, start, onStartShown, top }: { onAsk:
   const [gone, setGone] = useState<Set<string>>(() => new Set());
   const [mutedKinds, setMutedKinds] = useState<Set<TodayKind>>(() => new Set());
   const heading = useRef<HTMLHeadingElement>(null);
+  // 「等你处理」里准备好的事涉及的对象（同一份前端仓，首页那一行也在用）
+  const decisions = useDecisions(15_000);
+  const decisionRefs = useMemo(() => new Set((decisions.desk?.items ?? []).flatMap((x) => x.refs ?? [])), [decisions.desk]);
 
   useEffect(() => {
     let alive = true;
@@ -231,7 +235,7 @@ export function TodaySection({ onAsk, busy, start, onStartShown, top }: { onAsk:
       {state === "items" && (
         <ul role="list" className="m-0 flex list-none flex-col gap-2 p-0">
           {items.map((item) => (
-            <TodayRow key={item.key} item={item} busy={busy} onAct={(a) => act(item, a)} onDismiss={() => dismiss(item)} onMute={() => mute(item)} />
+            <TodayRow key={item.key} item={item} busy={busy} covered={coveredByDecision(item, decisionRefs)} onAct={(a) => act(item, a)} onDismiss={() => dismiss(item)} onMute={() => mute(item)} />
           ))}
         </ul>
       )}
@@ -345,7 +349,14 @@ export function GapsNote({ gaps, partial }: { gaps: TodayGap[]; partial: boolean
   );
 }
 
-export function TodayRow({ item, busy, onAct, onDismiss, onMute }: { item: TodayItem; busy: boolean; onAct: (a: TodayActionView) => void; onDismiss: () => void; onMute: () => void }) {
+/** 这条提醒里的对象（规则命中、广告落地页）都已经有一件准备好的事在「等你处理」：不再另给「准备暂停」，指到那里，同一件事不做两遍 */
+export function coveredByDecision(item: TodayItem, refs: ReadonlySet<string>): boolean {
+  const d = item.data;
+  const oids = d.kind === "site" || d.kind === "rule" ? d.objects.map((o) => o.oid) : [];
+  return oids.length > 0 && oids.every((o) => refs.has(o));
+}
+
+export function TodayRow({ item, busy, onAct, onDismiss, onMute, covered = false }: { item: TodayItem; busy: boolean; onAct: (a: TodayActionView) => void; onDismiss: () => void; onMute: () => void; covered?: boolean }) {
   const v = todayViewOf(item);
   const [why, setWhy] = useState(false);
   const Icon = iconOf(item);
@@ -395,11 +406,17 @@ export function TodayRow({ item, busy, onAct, onDismiss, onMute }: { item: Today
             )}
           </div>
           <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-            {v.actions.map((a) => (
-              <Button key={a.id} size="sm" variant={a.primary ? "primary" : "secondary"} disabled={busy && "prompt" in a} aria-describedby={`${id}-title`} data-today-action={a.id} onClick={() => onAct(a)}>
-                {a.label}
+            {covered ? (
+              <Button size="sm" variant="secondary" aria-describedby={`${id}-title`} data-today-action="decisions" onClick={() => go({ name: "decisions" })}>
+                {t("decisions::已准备好，在等你处理")}
               </Button>
-            ))}
+            ) : (
+              v.actions.map((a) => (
+                <Button key={a.id} size="sm" variant={a.primary ? "primary" : "secondary"} disabled={busy && "prompt" in a} aria-describedby={`${id}-title`} data-today-action={a.id} onClick={() => onAct(a)}>
+                  {a.label}
+                </Button>
+              ))
+            )}
           </div>
         </div>
         <DropdownMenu>

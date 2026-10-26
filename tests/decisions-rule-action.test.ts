@@ -207,3 +207,16 @@ test("恢复原样做到一半：已恢复的不再做一遍，再撤回只做�
   assert.equal(posts().length, before + 2, "第一个不再恢复一遍");
   assert.match(zh(back.result?.text), /已恢复广告活动/);
 });
+
+test("恢复原样也守评审规矩：反向动作要评审时提交评审，不直接写平台", async () => {
+  reseed();
+  for (const c of fake.meta.campaigns) c.daily_budget = "600000";
+  const rule = await makeRule({ title: "降预算", when: WHERE, then: [{ action: "adjust_campaign_budget", mode: "prepare", params: { daily_budget: 800 } }] });
+  await fire(rule.id, ["m8"]);
+  const it = (await S.listDecisions(owner, { now: clock + 1 })).items.find((x) => x.kind === "rule_action" && zh(x.title).includes("降预算"))!;
+  const done = await S.decide(owner, it.id, "approve", undefined, { now: clock + 2 });
+  const writes = posts().length;
+  const back = await S.revertDecision(owner, done.id, { now: clock + 3 });
+  assert.match(zh(back.result?.text), /恢复要先评审：已提交 1 个/);
+  assert.equal(posts().length, writes, "没有直接改回 6000");
+});

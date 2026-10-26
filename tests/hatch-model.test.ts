@@ -1,7 +1,7 @@
 // 孵化你的 Kumi（docs/superpowers/specs/2026-10-25-hatch-your-kumi-design.md）：角色模板、格子状态、阶段、成员微调、「刚长出来」（纯函数）。
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ROLE_TEMPLATES, ROLE_PLATFORM, hatchCells, litCount, allReal, hatchPhase, memberTune, freshDiff, HATCH_VISIBLE_MS } from "../shared/hatch.ts";
+import { ROLE_TEMPLATES, ROLE_PLATFORM, hatchCells, hatchSkipped, litCount, allReal, hatchPhase, memberTune, freshDiff, HATCH_VISIBLE_MS } from "../shared/hatch.ts";
 import { parseUiConfig, productDefaultUiConfig, noteOf } from "../shared/ui-config.ts";
 import { WORK_ROLES } from "../shared/onboarding.ts";
 
@@ -23,11 +23,20 @@ test("格子状态：真实优先；示例只点亮连接与本体；规则从�
   assert.deepEqual(hatchCells(none), { ui: "waiting", connection: "waiting", ontology: "waiting", rule: "waiting" });
   const s = hatchCells({ ...none, ui: true, sample: true });
   assert.deepEqual(s, { ui: "lit", connection: "sample", ontology: "sample", rule: "waiting" });
-  assert.equal(litCount(s), 3);
+  assert.equal(litCount(s), 1, "示例不算进度：只数真实资产");
   assert.equal(allReal(s), false);
   const real = hatchCells({ ui: true, connected: true, ontology: true, rule: true, sample: true });
   assert.deepEqual(real, { ui: "lit", connection: "lit", ontology: "lit", rule: "lit" });
   assert.equal(allReal(real), true);
+});
+
+test("跳过：跳过了接数据（不是示例）→ 连接；跳过了「今天」的规则 → 规则；已经长出来的、示例的不算跳过；本体跟着连接走", () => {
+  const none = { ui: true, connected: false, ontology: false, rule: false, sample: false };
+  assert.deepEqual(hatchSkipped(hatchCells(none), ["connect"]), ["connection"]);
+  assert.deepEqual(hatchSkipped(hatchCells({ ...none, sample: true }), ["connect"]), [], "示例点亮的不是跳过");
+  assert.deepEqual(hatchSkipped(hatchCells({ ...none, connected: true, ontology: true }), ["today"]), ["rule"]);
+  assert.deepEqual(hatchSkipped(hatchCells({ ...none, connected: true, ontology: true, rule: true }), ["connect", "today"]), [], "后来长出来了就不再是跳过");
+  assert.deepEqual(hatchSkipped(hatchCells(none), []), []);
 });
 
 test("阶段：没确认是空白的 0；确认后孵化中；全亮已孵化；已孵化 7 天后、走完上手 7 天还没全亮都不再显示", () => {

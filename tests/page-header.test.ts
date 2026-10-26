@@ -15,8 +15,8 @@ const read = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), "u
 
 test("PageHeader：大标题区是普通内容（不吸顶），吸顶的是后面的工具条；小标题一直占位、默认透明且 aria-hidden", () => {
   const html = renderToStaticMarkup(h(PageHeader, { title: "资产库", description: "团队的资产都在这里", actions: h("button", null, "新建目录") }, h("div", null, "筛选行")));
-  assert.match(html, /^<div data-slot="page-title" class="([^"]*)"><div[^>]*><h1[^>]*>资产库<\/h1><p[^>]*>团队的资产都在这里<\/p>/);
-  assert.doesNotMatch(html.match(/data-slot="page-title" class="([^"]*)"/)![1], /sticky/);
+  assert.match(html, /^<div data-slot="page-title" data-page-width="wide" class="([^"]*)"><div[^>]*><h1[^>]*>资产库<\/h1><p[^>]*>团队的资产都在这里<\/p>/);
+  assert.doesNotMatch(html.match(/data-slot="page-title" data-page-width="wide" class="([^"]*)"/)![1], /sticky/);
   const bar = html.match(/<header data-slot="page-toolbar" data-stuck="false" class="([^"]*)"/)![1].split(" ");
   for (const c of ["sticky", "top-0", "z-20", "bg-canvas"]) assert.ok(bar.includes(c), c);
   assert.match(html, /<span data-slot="page-mini-title" aria-hidden="true" class="[^"]*opacity-0[^"]*">资产库<\/span>/);

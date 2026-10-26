@@ -131,7 +131,7 @@ export function SidebarRail({
       <RailButton label={t("搜索")} hint={shortcut.hint} keyshortcuts={shortcut.aria} onClick={onSearch}>
         <Search />
       </RailButton>
-      {decisions.show && (
+      {(decisions.show || route.name === "decisions") && (
         <RailButton label={decisions.text ? t("{n} 项等你处理", { n: decisions.text }) : t("nav::等你处理")} onClick={() => go({ name: "decisions" })}>
           <Clock />
           {/* 数量在名字和悬停提示里（「N 项等你处理」），图标上只放一个点，与通知的未读点一致；只剩不急的不放点 */}

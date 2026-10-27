@@ -132,16 +132,19 @@ export async function startFakeSandbox(o: { token?: string; setEnv?: boolean } =
     const cwd = b.cwd ? map(root, b.cwd) : join(root, FAKE_HOME);
     await fs.mkdir(cwd, { recursive: true });
     await fs.mkdir(join(root, "tmp"), { recursive: true });
-    // 命令跑在宿主机上：pkill 只放行杀掉测试自己起的服务（http.server <随机端口>、blocker.py），别的模式（如 "npm run"）一律忽略，免得误杀宿主机进程
-    const guard = `pkill() { local p="\${@: -1}"; case "$p" in *"http.server "[0-9]*|*blocker.py*) command pkill -f "$p";; *) return 0;; esac; }\n`;
-    const cmd = guard + String(b.command).replace(SANDBOX_DIRS, (m) => join(root, m));
+    // 命令跑在宿主机上：pkill 只放行杀掉测试自己起的服务（http.server <随机端口>、blocker.py），别的模式（如 "npm run"）一律忽略，免得误杀宿主机进程。
+    // 守卫写在文件里经 BASH_ENV 读入，不拼进命令行：放行的 pkill -f 按整条命令行匹配宿主机上所有进程，守卫原文要是在命令行里，
+    // 别的测试文件里正在跑的替身命令也会被一起杀掉（exitCode 1、没有输出；tests/fake-sandbox-guard.test.ts）
+    const guardFile = join(root, ".fake-sandbox-guard.sh");
+    await fs.writeFile(guardFile, `pkill() { local p="\${@: -1}"; case "$p" in *"http.server "[0-9]*|*blocker.py*) command pkill -f "$p";; *) return 0;; esac; }\n`);
+    const cmd = String(b.command).replace(SANDBOX_DIRS, (m) => join(root, m));
     const timeoutMs = b.timeout ? Number(b.timeout) * 1000 : 600_000;
     const max = Math.max(1, Number(b.maxOutputBytes) || 120 * 1024);
     return await new Promise((res) => {
       const child = spawn("bash", ["-c", cmd], {
         cwd,
         // 与容器一致：只有镜像里的基础环境变量 + 这次请求带的 env（Kumi 不传任何凭据）
-        env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: join(root, FAKE_HOME), LANG: "C.UTF-8", ...(b.env && typeof b.env === "object" ? b.env : {}) },
+        env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: join(root, FAKE_HOME), LANG: "C.UTF-8", ...(b.env && typeof b.env === "object" ? b.env : {}), BASH_ENV: guardFile },
         detached: true,
       });
       let out = "";

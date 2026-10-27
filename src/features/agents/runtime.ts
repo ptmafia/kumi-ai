@@ -36,10 +36,12 @@ export function applyModelChoice(value: string, current: { providerId: string; m
   return { providerId: value, model: value === current.providerId ? current.model : "" };
 }
 
-/** Kumi 模型选项右侧的补充：档位 +「一次分析约 X 积分」；套餐不含这一档时写升级到哪个套餐能用（「入门版可用」；评判模型的选择框共用） */
+/** Kumi 模型选项右侧的补充：（推荐的先写「推荐」）档位 +「一次分析约 X 积分」；套餐不含这一档时写升级到哪个套餐能用（「入门版可用」；评判模型的选择框共用） */
 export const kumiModelHint = (m: KumiModelOption): string =>
   m.allowed
-    ? t("{tier} · 一次分析约 {n} 积分", { tier: t(TIER_LABEL[m.tier]), n: m.estimate })
+    ? m.recommended
+      ? t("推荐 · {tier} · 一次分析约 {n} 积分", { tier: t(TIER_LABEL[m.tier]), n: m.estimate })
+      : t("{tier} · 一次分析约 {n} 积分", { tier: t(TIER_LABEL[m.tier]), n: m.estimate })
     : m.requires
       ? t("{plan}可用", { plan: t(PLAN_LABEL[m.requires]) })
       : t("当前套餐不可用");

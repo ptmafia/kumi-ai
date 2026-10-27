@@ -5,7 +5,7 @@ import { createInitialSubscription } from "./billing/subscriptions.ts";
 import { importSkill } from "./skills";
 import { translate, type Locale } from "../shared/i18n/index.ts";
 import { EXAMPLE_SKILL_DESCRIPTION, EXAMPLE_TOOLS } from "../shared/example-content.ts";
-import { ensureKumiAgent } from "./engine/kumi.ts";
+import { ensureKumiAgent, pinRecommendedKumiModel } from "./engine/kumi.ts";
 import { ensureKumiConnection } from "./billing/kumi-provider.ts";
 import { validTimeZone } from "./workspace-timezone.ts";
 
@@ -120,6 +120,8 @@ export async function createWorkspace(
   }
   // 主助手 Kumi（单一主助手设计 §3.1）：每个工作空间自带一个；不再建示例 Agent，示例技能与示例工具留作工作空间能力（Kumi 直接能用）
   await ensureKumiAgent(ctx, locale);
+  // Kumi 默认用推荐的模型（套餐含这一档时；写进「Kumi 助手 → 默认模型」，设置里能换）
+  if (managed) await pinRecommendedKumiModel(wid, managed.id).catch((e) => console.warn("[workspace] Kumi 推荐模型没设上：" + (e instanceof Error ? e.message : String(e))));
   if (withExample) {
     await importSkill(ctx, "SKILL.md", Buffer.from(EXAMPLE_SKILL[locale]));
     await addResource(ctx, "tool", tr(EXAMPLE_TOOLS.metrics_demo.name), {

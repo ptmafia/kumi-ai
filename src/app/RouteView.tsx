@@ -100,7 +100,7 @@ function RouteSwitch({
     case "asset":
       return <AssetDetailPage key={route.assetId} assetId={route.assetId} data={data} refresh={refresh} />;
     case "settings":
-      return <SettingsPage key={ws} tab={route.tab} add={route.add} quality={route.quality} data={data} refresh={refresh} />;
+      return <SettingsPage key={ws} tab={route.tab} add={route.add} quality={route.quality} focus={route.focus} data={data} refresh={refresh} />;
     case "apps":
       return <ExplorePage key={ws} tab={route.tab} refresh={refresh} role={data.workspace.role} />;
     case "app":

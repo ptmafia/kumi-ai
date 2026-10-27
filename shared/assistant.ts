@@ -38,6 +38,7 @@ export function assistantSettingsOf(settings: unknown): AssistantSettings | null
     teamNote: typeof r.teamNote === "string" ? r.teamNote.slice(0, ASSISTANT_TEAM_NOTE_MAX) : "",
     ...(typeof r.providerId === "string" && r.providerId ? { providerId: r.providerId } : {}),
     ...(typeof r.model === "string" && r.model ? { model: r.model } : {}),
+    ...(r.modelAuto === true ? { modelAuto: true as const } : {}),
     disabled: { skills: strList(d.skills), mcps: strList(d.mcps), integrations: strList(d.integrations), tools: strList(d.tools) },
     version: typeof r.version === "number" && Number.isFinite(r.version) && r.version >= 1 ? Math.floor(r.version) : 1,
     ...(r.permissions !== undefined ? { permissions: kumiPermissionsOf(r.permissions) } : {}),

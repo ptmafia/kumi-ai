@@ -18,6 +18,7 @@ import { joinList, locale, t } from "@/lib/i18n";
 import { isHiddenMessage } from "./messageMeta";
 import { TOOL_PROGRESS_EVENT, parseToolProgress } from "../../../shared/live-progress";
 import { parseMcpNotice, type McpNoticeServer } from "../../../shared/mcp-health";
+import { parseModelNotice } from "../../../shared/model-hint";
 import { parseSkeleton, type CardSkeleton } from "../../../shared/cards/skeleton";
 
 /** 卡片骨架事件（server/engine/durable/events-map.ts 的 CARD_PARTIAL_EVENT） */
@@ -399,6 +400,9 @@ function reduceEvent(s: LiveState, e: RunEvent): LiveState {
       // MCP 服务用到时连不上（server/engine/mcp-notice.ts）：同一运行的几个服务合成一行
       const mcp = parseMcpNotice(d.mcp);
       if (mcp) return addMcpNotice(s, mcp, String(d.text ?? ""));
+      // Kumi 的模型低于推荐水平、到了关键环节（server/engine/model-hint.ts）：一行带「换模型」
+      const model = parseModelNotice(d.model);
+      if (model) return s.notices.some((n) => n.id === `notice-${e.id}`) ? s : { ...s, notices: [...s.notices, { id: `notice-${e.id}`, tone: "info", text: String(d.text ?? ""), model }] };
       // 服务端的运行期提示（Phase 9：沙箱不可用等）：一条提示条，不是错误
       return addNotice(s, `notice-${e.id}`, d.tone === "info" ? "info" : "warn", String(d.text ?? ""));
     }

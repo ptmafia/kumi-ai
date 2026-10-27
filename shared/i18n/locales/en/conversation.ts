@@ -892,5 +892,10 @@ const dict: Record<string, string> = {
   "交给{name}加进本体": "Have {name} add it",
   "团队口径会先给你确认、检查过再生效": "Team definitions take effect only after you confirm and they're checked",
   "把这个口径加进团队本体：「{term}」——{expected}": "Add this definition to the team ontology: “{term}” — {expected}",
+  "改口径对模型要求高，现在用的{current}可能改错。推荐换成 {recommended}。": "Changing a definition takes a stronger model. {current} may get it wrong. We recommend switching to {recommended}.",
+  "分析表格对模型要求高，现在用的{current}可能算不全。推荐换成 {recommended}。": "Analyzing a spreadsheet takes a stronger model. {current} may miss part of it. We recommend switching to {recommended}.",
+  "跨层级的问法对模型要求高，现在用的{current}可能答不出来。推荐换成 {recommended}。": "Questions that span several levels take a stronger model. {current} may not be able to answer. We recommend switching to {recommended}.",
+  "请工作空间所有者在 Kumi 设置里换。": "Ask the workspace owner to switch it in Kumi settings.",
+  "换模型": "Switch model",
 };
 export default dict;

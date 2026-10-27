@@ -743,7 +743,7 @@ export function editChanges(before: unknown, after: unknown, hide: (v: unknown) 
 export async function assertExternalDecision(ctx: Context, row: import("../db/entities.ts").ActionRow, submittedArgs?: Record<string, unknown>): Promise<void> {
   if (isInteractive(ctx)) return;
   const { externalRisk } = await import("../mcp-server/confirm.ts");
-  const risk = await externalRisk(ctx.workspaceId, row, submittedArgs);
+  const risk = await externalRisk(ctx.workspaceId, row, submittedArgs, { viaMcp: !!ctx.mcp });
   if (risk === "high") fail(403, "这是高风险操作，只能在 Kumi 里确认", undefined, { code: "high_risk_kumi_only" });
   if (risk && !ctx.mcp?.channel) fail(403, "这个操作需要登录使用，不接受 API Key", undefined, { code: "interactive_only" });
 }

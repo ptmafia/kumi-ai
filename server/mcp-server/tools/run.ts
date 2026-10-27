@@ -8,7 +8,7 @@
 // - 进度：订阅这次运行的事件（与 GET /runs/:id/events 同一来源），映射成 notifications/progress；不发文字增量。
 import { In } from "typeorm";
 import { repo } from "../../db/data-source.ts";
-import { Actions, Runs, type ActionRow } from "../../db/entities.ts";
+import { Actions, Runs, Sessions, type ActionRow } from "../../db/entities.ts";
 import { audit, fail, ownRun, ownSession, type Context } from "../../store.ts";
 import { msg, translate, type Locale } from "../../../shared/i18n/index.ts";
 import { followRunEvents } from "../../engine/run-follow.ts";
@@ -204,10 +204,21 @@ async function pendingResult(c: ToolCall, view: RunView, p: Pending): Promise<To
   return result(c.lang, [T(c.lang, msg("Kumi 要做一件需要用户确认的事：{step}。请用户在 Kumi 里确认（{link}），确认后用 kumi_run_status 接着等。不要说已经做了。"), { step: summary, link })], { ...view, status: "needs_confirmation", pending, confirmUrl: link });
 }
 
+/**
+ * MCP 工具只碰外部客户端交给 Kumi 的运行（会话 source = mcp，与 ask_kumi 接着会话同一口径，G0）：
+ * 在 Kumi 里发起的运行看不到、等不了、停不了，里面的确认也不能经客户端处理。
+ */
+async function mcpRun(ctx: Context, runId: string, notFound = "运行不存在") {
+  const run = await ownRun(runCtx(ctx), runId, "view").catch(() => fail(404, notFound));
+  const s = await repo(Sessions).findOne({ where: { id: run.sessionId, workspaceId: ctx.workspaceId }, select: { id: true, source: true } });
+  if (s?.source !== "mcp") fail(404, notFound);
+  return run;
+}
+
 /** 带着 requestState 重发：先处理人的回答，再接着等同一个运行 */
 async function resumeRun(c: ToolCall, s: McpState): Promise<ToolResult | InputRequiredOut> {
   const runId = s.r ?? "";
-  const run = await ownRun(runCtx(c.ctx), runId, "view").catch(() => fail(404, "运行不存在"));
+  const run = await mcpRun(c.ctx, runId);
   const row = s.p ? await repo(Actions).findOne({ where: { id: s.p, workspaceId: c.ctx.workspaceId } }) : null;
   const ans = c.inputResponses?.[s.m === "answer" ? "answer" : "confirm"] as { action?: string; content?: Record<string, unknown> } | undefined;
   if (row && s.m === "form" && row.status === "awaiting_approval" && ans && ans.action !== "cancel") {
@@ -283,7 +294,7 @@ const runStatus: McpTool = {
   scope: "kumi:run",
   async run(c) {
     if (c.state?.k === "run") return resumeRun(c, c.state);
-    const run = await ownRun(runCtx(c.ctx), String(c.args.runId ?? ""), "view").catch(() => fail(404, "运行不存在"));
+    const run = await mcpRun(c.ctx, String(c.args.runId ?? ""));
     return waitRun(c, run.id, run.sessionId, Number(c.args.waitSeconds) || DEFAULT_WAIT);
   },
 };
@@ -299,6 +310,7 @@ const cancelRun: McpTool = {
   scope: "kumi:run",
   async run(c) {
     const { cancelKumiRun } = await import("../../engine/wiring.ts");
+    await mcpRun(c.ctx, String(c.args.runId ?? ""));
     await cancelKumiRun(runCtx(c.ctx), String(c.args.runId ?? ""));
     return result(c.lang, [T(c.lang, msg("已停止。"))], { ok: true });
   },
@@ -327,7 +339,7 @@ const confirmView: McpTool = {
   async run(c) {
     const row = await repo(Actions).findOne({ where: { id: String(c.args.actionId ?? ""), workspaceId: c.ctx.workspaceId } });
     if (!row) fail(404, "找不到这个确认请求");
-    await ownRun(runCtx(c.ctx), row!.runId, "view").catch(() => fail(404, "找不到这个确认请求"));
+    await mcpRun(c.ctx, row!.runId, "找不到这个确认请求");
     const { externalStatus } = await import("./read.ts");
     const { liveRedactor } = await import("../../redact.ts");
     const { metaOf, outcomeOf } = await import("../confirm.ts");
@@ -380,9 +392,10 @@ const confirmDecide: McpTool = {
     const row = await repo(Actions).findOne({ where: { id: actionId, workspaceId: c.ctx.workspaceId } });
     if (!row) fail(404, "找不到这个确认请求");
     const { metaOf, statusResult } = await import("../confirm.ts");
-    const risk = metaOf(row!)?.risk ?? runApprovalRisk(row!);
+    const edited = c.args.approved === true && c.args.args && typeof c.args.args === "object" ? (c.args.args as Record<string, unknown>) : undefined;
+    const risk = metaOf(row!)?.risk ?? runApprovalRisk(row!, edited);
     if (risk === "high") fail(403, "这是高风险操作，只能在 Kumi 里确认", undefined, { code: "high_risk_kumi_only" });
-    await decideAs(c.ctx, actionId, c.args.approved === true, typeof c.args.reason === "string" ? c.args.reason : "", "mcp_app", c.args.approved === true && c.args.args && typeof c.args.args === "object" ? (c.args.args as Record<string, unknown>) : undefined);
+    await decideAs(c.ctx, actionId, c.args.approved === true, typeof c.args.reason === "string" ? c.args.reason : "", "mcp_app", edited);
     return statusResult(c, (await repo(Actions).findOne({ where: { id: actionId } }))!);
   },
 };

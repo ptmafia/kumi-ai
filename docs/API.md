@@ -843,7 +843,7 @@ Kumi 在本体搭建模式里的工具（不是 HTTP 接口；`server/ontology/b
 - 进度：请求带 `_meta.progressToken` 时，取数与 `ask_kumi` 发 `notifications/progress`。
 - MCP 发起的会话 `sessions.source = "mcp"`。
 
-审计动作：`oauth.grant.create` / `update` / `revoke`、`oauth.code.reuse`、`oauth.refresh.reuse`、`mcp.settings.update`、`mcp.tool.call`、`mcp.action.submit`、`mcp.action.decide`（带 `channel`，按实际通道记：`kumi_page`（登录后在 Kumi 里）/ `elicitation_form` / `mcp_app` / `api_key` / `internal`（服务端内部））、`mcp.confirm.reject`、`mcp.ask.start`。
+审计动作：`oauth.grant.create` / `update` / `revoke`、`oauth.code.reuse`、`oauth.refresh.reuse`、`mcp.settings.update`、`mcp.tool.call`、`mcp.action.submit`、`mcp.action.decide`（带 `channel`，按实际通道记：`kumi_page`（登录后在 Kumi 里）/ `elicitation_form` / `mcp_app` / `api_key` / `internal`（服务端内部；这两种上下文现在会先被 403，不会出现，只是兜底））、`mcp.confirm.reject`、`mcp.ask.start`。
 
 ## 运维
 

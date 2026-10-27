@@ -24,6 +24,7 @@ import {
   requireEdit,
   requireRun,
   authorize,
+  isInteractive,
   type Context,
 } from "../store";
 import { emit } from "../runtime";
@@ -759,6 +760,12 @@ export async function decideApproval(
   if (!a!.detached) {
     const by = await runInitiator(ctx.workspaceId, a!.runId);
     if (by && by !== ctx.userId) fail(403, "只有发起这次对话的人能确认这一步");
+  }
+  // 外部 AI 客户端带来的高风险确认（MCP 提交的挂起确认、ask_kumi 运行里的确认）只认本人登录后在 Kumi 里点（G0）：
+  // API Key、MCP 令牌、服务端内部调用都不收，允许与拒绝都不行；风险怎么判见 server/mcp-server/confirm.ts externalRisk
+  if (!isInteractive(ctx)) {
+    const { externalRisk } = await import("../mcp-server/confirm.ts");
+    if ((await externalRisk(ctx.workspaceId, a!)) === "high") fail(403, "这是高风险操作，只能在 Kumi 里确认", undefined, { code: "high_risk_kumi_only" });
   }
   // 「允许执行」前的检查（计费 B12 的套餐检查）：抛错时什么都不改，确认还在等（402 → 前端弹升级对话框，升级后再点一次）
   if (approved && a!.status === "awaiting_approval" && approvalGuards.length) {

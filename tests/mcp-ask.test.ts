@@ -148,6 +148,27 @@ test("运行里的确认：不支持 elicitation 的客户端 → needs_confirma
   assert.equal(s.json.result.structuredContent.status, "completed");
 });
 
+test("G0：ask_kumi 运行里的高风险确认（会改投放的自动化）：同一人的编辑者 API Key 批不了（允许、拒绝都不行）；本人登录在 Kumi 页面确认后接着跑完", async () => {
+  _resetMcpLimitsForTests();
+  reply = (i) => (i.toolResults.length ? { text: "好了" } : { calls: [{ id: "ca3", name: "create_automation", args: { title: "周三调价", instruction: "按上周 ROAS 调整预算", schedule: { freq: "weekly", days: [3], time: "09:00" }, writes: true } }] });
+  const r = await rawModern(base, tok.access_token, "tools/call", { name: "ask_kumi", arguments: { input: "每周三 9 点按 ROAS 调预算" } });
+  const sc = r.json.result.structuredContent;
+  assert.equal(sc.status, "needs_confirmation", JSON.stringify(r.json).slice(0, 600));
+  assert.equal(sc.pending.risk, "high");
+  const k = await app.request("/api-keys", "POST", { name: "g0", role: "editor" });
+  assert.ok([200, 201].includes(k.status), k.text);
+  for (const approved of [true, false]) {
+    const res = await fetch(`${base}/api/actions/${sc.pending.actionId}/decision`, { method: "POST", headers: { authorization: `Bearer ${k.body.key}`, "content-type": "application/json" }, body: JSON.stringify({ approved }) });
+    assert.equal(res.status, 403, `approved=${approved}`);
+    assert.equal((await res.json()).code, "high_risk_kumi_only");
+  }
+  assert.equal((await findRow("actions", { id: sc.pending.actionId })).status, "awaiting_approval", "确认还在");
+  const d = await fetch(`${base}/api/actions/${sc.pending.actionId}/decision`, { method: "POST", headers: { cookie: ownerCookie, origin: base, "content-type": "application/json", "x-workspace-id": ws }, body: JSON.stringify({ approved: true, reason: "" }) });
+  assert.equal(d.status, 200);
+  const s = await rawModern(base, tok.access_token, "tools/call", { name: "kumi_run_status", arguments: { runId: sc.runId, waitSeconds: 30 } });
+  assert.equal(s.json.result.structuredContent.status, "completed");
+});
+
 test("运行里的提问：扁平表单走 form elicitation，回答后接着跑；没有「回答」工具", async () => {
   const form = { type: "object", properties: { goal: { type: "string", title: "目标", oneOf: [{ const: "acquire", title: "拉新" }, { const: "convert", title: "转化" }] } }, required: ["goal"] };
   reply = (i) => (i.toolResults.length ? { text: "收到：" + i.toolResults.at(-1)!.content.slice(0, 80) } : { calls: [{ id: "q1", name: "ask_user", args: { title: "这次更看重什么？", form } }] });

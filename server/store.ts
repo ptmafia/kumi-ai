@@ -475,6 +475,8 @@ export async function ownRun(ctx: Context, rid: string, need: "view" | "edit" = 
 export function requireInteractive(ctx: Context) {
   if (ctx.apiKeyId) fail(403, "这个操作需要登录使用，不接受 API Key");
 }
+/** 本人登录后在 Kumi 里的操作（登录 Cookie，非 GET 已过同源校验）：不是 API Key、不是 MCP 令牌、也不是服务端内部的调用 */
+export const isInteractive = (ctx: Context): boolean => !ctx.apiKeyId && !ctx.mcp && !ctx.trusted && !ctx.system;
 export async function workspaces(userId: string): Promise<Workspace[]> {
   return (await repo(Memberships)
     .createQueryBuilder("m")

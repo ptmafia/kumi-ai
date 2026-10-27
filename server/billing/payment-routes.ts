@@ -22,6 +22,8 @@ import {
   openPortal,
   previewSeatChange,
   renewSubscription,
+  scheduleSeatReduction,
+  undoSeatReduction,
   setSubscriptionSeats,
 } from "./payments.ts";
 import { loadCatalog } from "./catalog.ts";
@@ -157,6 +159,11 @@ export async function handlePaymentApi(req: IncomingMessage, res: ServerResponse
     if (method === "POST" && a === "cancel" && n === 2) return void h.send(res, { ok: true, ...(await cancelSubscription(ctx)) }), true;
     if (method === "POST" && a === "renew" && n === 2) return void (await renewSubscription(ctx), h.send(res, { ok: true })), true;
     if (method === "GET" && a === "seats" && b === "preview" && n === 3) return void h.send(res, await previewSeatChange(ctx, Number(url.searchParams.get("seats")))), true;
+    if (method === "POST" && a === "seats" && b === "reduce" && n === 3) {
+      const body = parse(z.object({ seats: z.number() }), await h.json(req, 1000));
+      return void h.send(res, await scheduleSeatReduction(ctx, body.seats)), true;
+    }
+    if (method === "POST" && a === "seats" && b === "reduce" && parts[3] === "undo" && n === 4) return void h.send(res, await undoSeatReduction(ctx)), true;
     if (method === "POST" && a === "seats" && n === 2) {
       const body = parse(z.object({ seats: z.number().int() }), await h.json(req, 1000));
       h.send(res, await setSubscriptionSeats(ctx, body.seats));

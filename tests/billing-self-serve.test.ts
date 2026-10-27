@@ -171,3 +171,120 @@ test("正常订阅取消仍是期末生效（可以恢复）", async () => {
   assert.equal(s.status, "canceled");
   assert.equal(s.plan, "starter");
 });
+
+// ---------------------------------------------------------------- 减少额外编辑者席位
+
+/** 入门版（含 2 席）加到 seats 个席位 */
+async function starterWithSeats(w: W, seats = 4) {
+  const s = await subscribe(w);
+  const r = await call(w, "/billing/seats", "POST", { seats });
+  assert.equal(r.status, 200, r.text);
+  return { ...s, seats };
+}
+const extraOf = (ref: string) => fake._fakeStripe.subscription(ref)!.items.filter((i) => i.lookupKey.includes("seat")).reduce((n, i) => n + i.quantity, 0);
+/** 最近一张续费账单（subscription_cycle）的未税金额 */
+const lastCycle = async (ws: string) => {
+  const rows = (await findRows("billing_invoices", { workspaceId: ws, status: "paid" })).sort((a: any, b: any) => Number(b.createdAt) - Number(a.createdAt));
+  return Number(rows[0].subtotal);
+};
+
+test("减少席位：下个周期生效，本期席位不变；续费按减少后的数量扣；新周期清掉安排", async () => {
+  const w = await freeWorkspace();
+  const s = await starterWithSeats(w, 4);
+  const invoicesBefore = (await findRows("billing_invoices", { workspaceId: w.ws })).length;
+  const r = await call(w, "/billing/seats/reduce", "POST", { seats: 2 });
+  assert.equal(r.status, 200, r.text);
+  assert.deepEqual(r.json, { seats: 4, seatsNext: 2, at: Number(s.periodEnd) });
+  let row = await sub(w.ws);
+  assert.equal(Number(row.seats), 4, "本期还能用 4 个");
+  assert.equal(Number(row.seatsNext), 2);
+  assert.equal(extraOf(s.subscriptionRef), 0, "付款平台那边下期不再收额外席位");
+  const ov = await call(w, "/billing");
+  assert.equal(ov.json.subscription.seats, 4);
+  assert.equal(ov.json.subscription.seatsNext, 2);
+  assert.ok(await findRow("audit", { workspaceId: w.ws, action: "billing.seats.schedule" }));
+  // 本期不退款：没有新的按比例账单
+  assert.equal((await findRows("billing_invoices", { workspaceId: w.ws })).length, invoicesBefore);
+  NOW = Number(s.periodEnd) + 60_000;
+  await tick.billingTick(NOW);
+  row = await sub(w.ws);
+  assert.equal(Number(row.seats), 2);
+  assert.equal(row.seatsNext, null);
+  assert.equal(await lastCycle(w.ws), 15_900, "续费只收套餐基础价");
+});
+
+test("撤回减少：席位保持、照原价续费；没有安排时撤回 409", async () => {
+  const w = await freeWorkspace();
+  const s = await starterWithSeats(w, 4);
+  assert.equal((await call(w, "/billing/seats/reduce/undo", "POST", {})).status, 409);
+  assert.equal((await call(w, "/billing/seats/reduce", "POST", { seats: 3 })).status, 200);
+  assert.equal(Number((await sub(w.ws)).seatsNext), 3);
+  const u = await call(w, "/billing/seats/reduce/undo", "POST", {});
+  assert.equal(u.status, 200, u.text);
+  assert.equal(u.json.seats, 4);
+  const row = await sub(w.ws);
+  assert.equal(Number(row.seats), 4);
+  assert.equal(row.seatsNext, null);
+  assert.equal(extraOf(s.subscriptionRef), 2);
+  assert.ok(await findRow("audit", { workspaceId: w.ws, action: "billing.seats.schedule.undo" }));
+  NOW = Number(s.periodEnd) + 60_000;
+  await tick.billingTick(NOW);
+  assert.equal(await lastCycle(w.ws), 15_900 + 2 * 3_500);
+});
+
+test("减少席位的限制：不少于编辑者人数（含待接受邀请）与套餐包含；只能比现在少；已安排改套餐、对公转账、非所有者都不行", async () => {
+  const { addMember } = await import("./helpers/apps.ts");
+  const w = await freeWorkspace();
+  await starterWithSeats(w, 4);
+  await addMember(w.ws, `${w.ws}_e1`, "editor");
+  await addMember(w.ws, `${w.ws}_e2`, "editor");
+  // 编辑者 3 位（含所有者）
+  const few = await call(w, "/billing/seats/reduce", "POST", { seats: 2 });
+  assert.equal(few.status, 400);
+  assert.match(few.json.error, /3 位编辑者/);
+  assert.match(few.json.error, /成员或查看者/);
+  // 待接受的编辑者邀请也占席位
+  await insertRow("invites", { id: `inv_${w.ws}`, workspaceId: w.ws, email: "new@x.example", role: "editor", tokenHash: sha(`t_${w.ws}`), invitedBy: w.ctx.userId, createdAt: Date.now(), expiresAt: Date.now() + 7 * DAY, acceptedAt: null, acceptedBy: null, revokedAt: null });
+  assert.equal((await call(w, "/billing/seats/reduce", "POST", { seats: 3 })).status, 400);
+  assert.equal((await call(w, "/billing/seats/reduce", "POST", { seats: 4 })).status, 400, "不比现在少");
+  assert.equal((await call(w, "/billing/seats/reduce", "POST", { seats: 1.5 })).status, 400);
+  // 套餐包含的不能减
+  const w2 = await freeWorkspace();
+  await starterWithSeats(w2, 3);
+  const inc = await call(w2, "/billing/seats/reduce", "POST", { seats: 1 });
+  assert.equal(inc.status, 400);
+  assert.match(inc.json.error, /套餐含 2 个/);
+  // 非所有者
+  await addMember(w2.ws, `${w2.ws}_e`, "editor");
+  await insertRow("auth_sessions", { token: sha(`tok_${w2.ws}_e`), userId: `${w2.ws}_e`, expiresAt: Date.now() + 3600_000 });
+  assert.equal((await call(w2, "/billing/seats/reduce", "POST", { seats: 2 }, `kumi_session=tok_${w2.ws}_e`)).status, 403);
+  // 已安排改套餐（专业版 → 入门版，期末）
+  const w3 = await freeWorkspace();
+  await subscribe(w3, "pro");
+  assert.equal((await call(w3, "/billing/seats", "POST", { seats: 6 })).status, 200);
+  assert.equal((await call(w3, "/billing/change", "POST", { plan: "starter", interval: "month" })).status, 200);
+  const sch = await call(w3, "/billing/seats/reduce", "POST", { seats: 5 });
+  assert.equal(sch.status, 409);
+  assert.match(sch.json.error, /改套餐/);
+  // 对公转账
+  const w4 = await freeWorkspace();
+  const { repo } = await import("../server/db/data-source.ts");
+  const { BillingSubscriptions } = await import("../server/db/entities.ts");
+  await repo(BillingSubscriptions).update({ workspaceId: w4.ws }, { plan: "starter", status: "active", interval: "month", channel: "offline", currency: "JPY", seats: 4, periodStart: NOW, periodEnd: NOW + 30 * DAY });
+  S.invalidateEntitlements(w4.ws);
+  const off = await call(w4, "/billing/seats/reduce", "POST", { seats: 2 });
+  assert.equal(off.status, 400);
+  assert.match(off.json.error, /联系我们/);
+});
+
+test("已安排减少后升级：升级后席位更多，本期按新套餐，安排随之结束", async () => {
+  const w = await freeWorkspace();
+  await starterWithSeats(w, 4);
+  assert.equal((await call(w, "/billing/seats/reduce", "POST", { seats: 3 })).status, 200);
+  const r = await call(w, "/billing/change", "POST", { plan: "pro", interval: "month" });
+  assert.equal(r.status, 200, r.text);
+  const row = await sub(w.ws);
+  assert.equal(row.plan, "pro");
+  assert.equal(Number(row.seats), 6, "专业版含 5 个 + 下期保留的 1 个额外席位");
+  assert.equal(row.seatsNext, null);
+});

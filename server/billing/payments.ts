@@ -172,6 +172,51 @@ export async function setSubscriptionSeats(ctx: Context, seats: number): Promise
   return { seats: Number(now.seats) || seats };
 }
 
+// ---------------------------------------------------------------- 减少额外编辑者席位（B2）
+
+/** 下个周期起的席位要满足的条件：银行卡订阅正常、没安排改套餐、≥ 套餐目录包含、≥ 编辑者人数（含待接受的编辑者邀请）、< 本期席位 */
+async function reduceTarget(ctx: Context, seats: number): Promise<SubscriptionRow> {
+  requireBillingOwner(ctx);
+  if (!Number.isInteger(seats) || seats < 1 || seats > 1000) fail(400, "席位数要是 1 到 1000 的整数");
+  const sub = await subscriptionOf(ctx.workspaceId);
+  if (sub.channel === "offline") fail(400, "线下付款的订阅请联系我们更改席位");
+  if (!hasLiveStripe(sub)) fail(400, "还没有银行卡付款的订阅：请先选择套餐付款");
+  if (sub.status !== "active") fail(409, "订阅不是正常状态，暂时不能更改席位");
+  const scheduled = sub.scheduled ? (JSON.parse(sub.scheduled) as { at: number }) : null;
+  if (scheduled) fail(409, "已安排 {date} 改套餐：席位要等那之后再调", { date: new Date(scheduled.at).toISOString().slice(0, 10) });
+  const current = Number(sub.seats) || 0;
+  if (seats >= current) fail(400, "要减少的席位数要比现在的 {n} 个少", { n: current });
+  const included = (await planAt(planOfRow(sub), sub.planVersion).catch(() => planAt(planOfRow(sub)))).entitlements.editorSeatsIncluded ?? 0;
+  if (seats < included) fail(400, "套餐含 {n} 个编辑者席位，不能再少", { n: included });
+  const editors = await editorCount(ctx.workspaceId);
+  if (seats < editors) fail(400, "现在有 {n} 位编辑者（含所有者和待接受的编辑者邀请）占着席位：席位不能少于这个数。要减少，先把不需要搭建的人改为成员或查看者", { n: editors });
+  return sub;
+}
+
+/**
+ * POST /api/billing/seats/reduce：从下个周期起减到 seats 个编辑者席位（本期不退、本期席位照常可用）。
+ * 再调一次可以改成别的数（仍要比本期少）；撤回用 undoSeatReduction。返回本期席位、下期席位、生效日（本期结束）
+ */
+export async function scheduleSeatReduction(ctx: Context, seats: number): Promise<{ seats: number; seatsNext: number | null; at: number }> {
+  const sub = await reduceTarget(ctx, seats);
+  await stripeChannel().scheduleSeats(sub, seats);
+  await resync(sub, ctx.userId);
+  const now = await subscriptionOf(ctx.workspaceId);
+  await audit(ctx, "billing.seats.schedule", ctx.workspaceId, { from: Number(sub.seats), to: seats, at: Number(sub.periodEnd) });
+  return { seats: Number(now.seats), seatsNext: now.seatsNext == null ? null : Number(now.seatsNext), at: Number(now.periodEnd) };
+}
+
+/** POST /api/billing/seats/reduce/undo：撤回已安排的减少（席位保持本期的数量、照原价续费；不按比例补钱） */
+export async function undoSeatReduction(ctx: Context): Promise<{ seats: number }> {
+  requireBillingOwner(ctx);
+  const sub = await subscriptionOf(ctx.workspaceId);
+  if (sub.seatsNext == null || !hasLiveStripe(sub)) fail(409, "没有已安排的席位减少");
+  await stripeChannel().scheduleSeats(sub, Number(sub.seats));
+  await resync(sub, ctx.userId);
+  await audit(ctx, "billing.seats.schedule.undo", ctx.workspaceId, { seats: Number(sub.seats), was: Number(sub.seatsNext) });
+  return { seats: Number((await subscriptionOf(ctx.workspaceId)).seats) };
+}
+
 /** POST /api/billing/portal：Stripe Customer Portal（换卡、看 Stripe 发票） */
 export async function openPortal(ctx: Context, returnUrl: string): Promise<{ url: string }> {
   requireBillingOwner(ctx);

@@ -19,6 +19,11 @@ export interface BillingChannel {
   portal(workspaceId: string, returnUrl: string): Promise<{ url: string }>;
   changePlan(sub: SubscriptionRow, to: { plan: PlanId; interval: Interval }, when: "now" | "period_end"): Promise<void>;
   setSeats(sub: SubscriptionRow, seats: number): Promise<void>;
+  /**
+   * 从下个周期起按 seats 个编辑者席位收费（B2 自助减少额外席位 / 撤回减少）：本期不按比例退、也不补，下一张续费账单按新数量。
+   * 本期能用的席位不变（syncStripeSubscription 看到同一周期里付款平台的席位变少时保留本期席位、记 seatsNext）
+   */
+  scheduleSeats(sub: SubscriptionRow, seats: number): Promise<void>;
   /** 金额是最小货币单位 */
   previewSeats(sub: SubscriptionRow, seats: number): Promise<{ amountNow: number; amountNext: number; currency: Currency }>;
   cancel(sub: SubscriptionRow, atPeriodEnd: true): Promise<void>;

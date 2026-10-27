@@ -194,6 +194,20 @@ export const fakeStripeChannel: StripeChannel = {
     if (preview.amountNow > 0) await deliver("invoice.paid", invoiceObject(s, s.items, "subscription_update", true, preview.amountNow));
   },
 
+  async scheduleSeats(sub, seats) {
+    // 与真 Stripe 的 proration_behavior: none 一致：只改订阅项的数量，不出按比例账单；续费时按新数量扣
+    const s = await fakeSubOf(sub);
+    const base = s.items.find((i) => !(parseLookupKey(i.lookupKey) as { seat?: boolean } | null)?.seat)!;
+    const k = parseLookupKey(base.lookupKey);
+    if (k?.kind !== "plan") throw new Error("fake stripe: 订阅没有基础价格");
+    const def = await planAt(k.plan, k.version);
+    const extra = Math.max(0, seats - (def.entitlements.editorSeatsIncluded ?? 0));
+    const seatPrice = def.prices[k.currency]?.[k.interval]?.extraSeat ?? 0;
+    s.items = s.items.filter((i) => i === base);
+    if (extra > 0) s.items.push({ id: rid("si"), lookupKey: seatPriceKey(k.plan, k.version, k.currency, k.interval), quantity: extra, amount: seatPrice, currency: k.currency, interval: k.interval });
+    await deliver("customer.subscription.updated", subObject(s));
+  },
+
   async previewSeats(sub, seats) {
     const s = await fakeSubOf(sub);
     const base = s.items.find((i) => !(parseLookupKey(i.lookupKey) as { seat?: boolean } | null)?.seat)!;

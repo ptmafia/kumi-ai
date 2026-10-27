@@ -98,3 +98,9 @@ test("暗色的品牌强调色比浅色提亮，焦点环在暗底上清楚（�
   assert.ok(lum(hex(DARK, "--accent-ink")) > lum(hex(LIGHT, "--accent-ink")));
   assert.ok(contrast(hex(DARK, "--accent-ink"), hex(DARK, "--canvas")) >= 4.5);
 });
+
+test("暗色的 ink-4 也够正文对比度（有些地方拿它写要读的说明：工作空间行的「本体 · 应用 · 自动化」、自动化的下次时间）", () => {
+  for (const bg of ["canvas", "surface", "surface-2"]) assert.ok(contrast(hex(DARK, "--ink-4"), hex(DARK, `--${bg}`)) >= 4.5, `ink-4 on ${bg}`);
+  // 仍比 ink-3 弱一档
+  assert.ok(lum(hex(DARK, "--ink-4")) < lum(hex(DARK, "--ink-3")));
+});

@@ -7,6 +7,7 @@ import { invokeApp } from "./api";
 import type { PendingApproval } from "./AppBarView";
 import { needsConsent, type DeniedScope } from "./model";
 import { localeTag, t } from "@/lib/i18n";
+import { onThemeChange, resolvedTheme } from "@/lib/theme";
 
 /**
  * 已发布应用的宿主（MCP Apps，src/features/ui-host）：应用页与资产详情里的内嵌预览共用（走查 s4d：资产详情只嵌了地址、没有宿主，
@@ -45,7 +46,7 @@ export function useAppHost(appRef: AppRef, detail: AppDetail | null) {
       frameWindow: () => frame.current?.contentWindow,
       origin,
       view: "page",
-      context: () => ({ theme: "light", locale: localeTag(), containerDimensions: { width: frame.current?.clientWidth ?? 0, height: frame.current?.clientHeight ?? 0 } }),
+      context: () => ({ theme: resolvedTheme(), locale: localeTag(), containerDimensions: { width: frame.current?.clientWidth ?? 0, height: frame.current?.clientHeight ?? 0 } }),
       app: { appRef, appVersion: version, scopes },
       handlers: {
         invoke: (capability, args, onChunk, signal) =>
@@ -84,7 +85,12 @@ export function useAppHost(appRef: AppRef, detail: AppDetail | null) {
         },
       },
     });
-    return () => host.dispose();
+    // Kumi 换了外观：告诉应用（模板跟随时会跟着换）
+    const offTheme = onThemeChange((t) => host.setContext({ theme: t }));
+    return () => {
+      offTheme();
+      host.dispose();
+    };
   }, [frameReady, url, version, appRef, scopes, confirmTool, confirmLink]);
 
   return {

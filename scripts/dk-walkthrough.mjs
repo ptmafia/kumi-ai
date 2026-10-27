@@ -432,6 +432,12 @@ try {
     await shot(page, "A2-跟随的应用-切到浅色-1440");
     await page.getByRole("button", { name: /个人菜单/ }).click();
     await page.locator("[data-account-theme]").hover();
+    await page.locator('[data-theme-option="dark"]').click();
+    await page.waitForTimeout(800);
+    const a3 = await appTheme();
+    check(a3?.theme === "dark", `A 再切回深色，应用也跟着变（${JSON.stringify(a3)}）`);
+    await page.getByRole("button", { name: /个人菜单/ }).click();
+    await page.locator("[data-account-theme]").hover();
     await page.locator('[data-theme-option="system"]').click();
     await page.waitForTimeout(400);
     // 不跟随的应用：保持浅色、不透明

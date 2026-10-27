@@ -80,8 +80,12 @@ for (const follow of [true, false])
     }
   });
 
-test("宿主传真实外观：应用页、会话里的应用、发布前预览都不再写死 light，外观变了推给界面", () => {
-  for (const p of ["src/features/ui-host/AppView.tsx", "src/features/ui-host/PreviewAppView.tsx"]) {
+test("宿主传真实外观：凡是给界面 hostContext 的地方（应用页、会话里的应用、发布前预览…）都不写死 light，外观变了推给界面", async () => {
+  const { readdirSync } = await import("node:fs");
+  const walk = (d: string): string[] => readdirSync(new URL(`../${d}`, import.meta.url), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(`${d}/${e.name}`) : /\.tsx?$/.test(e.name) ? [`${d}/${e.name}`] : []));
+  const hosts = walk("src").filter((p) => /context: \(\) => \(\{ theme:/.test(read(p)));
+  assert.ok(hosts.length >= 3, `找到的宿主：${hosts.join("、")}`);
+  for (const p of hosts) {
     const s = read(p);
     assert.doesNotMatch(s, /theme: "light"/, p);
     assert.match(s, /theme: resolvedTheme\(\)/, p);

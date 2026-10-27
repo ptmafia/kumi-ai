@@ -7,7 +7,7 @@
  *   - 评审发起后（server/engine/reviews.ts createReview）按每位评审人的界面语言在后台各生成一次；
  *   - 「等你处理」的 list 不等模型：缓存里没有（重启过、策略改过）时在后台补一次，这次先不写，清单带 refreshIn（界面过几秒再取）；
  *   - 一张评审 × 一种语言 × 一版策略（指纹）只生成一次；出错记成「没有」，10 分钟内不再调。缓存在进程内（多实例各自生成一次，可以接受）。
- * 模型看到的：评审标题、发起人写的说明（≤ 300 字）、卡片内容（标题 + 数据压成 JSON，≤ 2400 字）、生效的策略（≤ 12 条，每条 ≤ 240 字）。
+ * 输出上限 800 tokens（含思考）。模型看到的：评审标题、发起人写的说明（≤ 300 字）、卡片内容（标题 + 数据压成 JSON，≤ 2400 字）、生效的策略（≤ 12 条，每条 ≤ 240 字）。
  * 输出 JSON { strategy, note }：strategy 必须逐字等于给出的某条标题（语言无关的确定性校验），否则当没有相关策略、不写。
  * 模型用工作空间里 Kumi 的模型（演示模型不调；积分用完静默不写）；计量记在评审人名下，来源沿用「会话」，sourceRef = review:<评审号>。
  */
@@ -23,6 +23,8 @@ export const REF_STRATEGIES_MAX = 12;
 export const REF_STRATEGY_MAX = 240;
 export const REF_NOTE_MAX = 120;
 export const REF_RETRY_MS = 10 * 60_000;
+/** 一次调用的输出上限（含思考）：参考只有一句，800 足够思考型模型写完 */
+export const REF_MAX_TOKENS = 800;
 /** 策略清单在进程内留多久（list 每次打开都要用；改了策略最多晚这么久重新对照） */
 const STRATEGY_TTL_MS = 30_000;
 /** 还在生成时，界面过多久再取一次 */
@@ -79,7 +81,8 @@ export function parseReference(raw: string, strategies: Strategy[]): RefDraft | 
     return null;
   }
   if (typeof v?.strategy !== "string" || typeof v.note !== "string") return null;
-  const title = v.strategy.trim();
+  // 模型常照着清单的写法带上括号或引号（「…」“…”"…"）：去掉首尾的再逐字比
+  const title = v.strategy.trim().replace(/^[「『“"'《【]+|[」』”"'》】]+$/g, "").trim();
   if (!strategies.some((s) => s.title === title)) return null;
   const note = clip(v.note.replace(/\s+/g, " ").trim(), REF_NOTE_MAX);
   return note ? { strategy: title, note } : null;
@@ -137,7 +140,7 @@ const keyOf = (ws: string, reviewId: string, locale: Locale, xs: Strategy[]) => 
 
 let completer: Completer | null = null;
 
-async function completeWithKumi(ctx: Context, p: { system: string; user: string }, ref: { reviewId: string }): Promise<string> {
+export async function completeWithKumi(ctx: Context, p: { system: string; user: string }, ref: { reviewId: string }): Promise<string> {
   const { kumiAgentId, kumiModelFor } = await import("../engine/kumi.ts");
   const { resource, resourceSecret, now } = await import("../store.ts");
   const { modelFor, streamOptionsFor } = await import("../runtime.ts");
@@ -153,11 +156,12 @@ async function completeWithKumi(ctx: Context, p: { system: string; user: string 
   const apiKey = await resourceSecret(sys, provider.id);
   if (!apiKey && (provider.data as { protocol?: string })?.protocol !== "kumi") throw new Error("模型连接没有 API Key");
   await canStartWithProvider(ctx, provider, choice.model);
-  const model = modelFor(provider, choice.model || "", 200);
+  // 输出只要一句，但会思考的模型（真实对照：Claude Sonnet 自适应思考）思考也算在输出额度里，给 800 留出余地
+  const model = modelFor(provider, choice.model || "", REF_MAX_TOKENS);
   const result = await meteredStream(provider, { workspaceId: ctx.workspaceId, userId: ctx.userId, source: "conversation", sourceRef: `review:${ref.reviewId}`, agentId: row.id })(
     model as never,
     { systemPrompt: p.system, messages: [{ role: "user", content: p.user, timestamp: now() }] },
-    { apiKey, maxTokens: 200, temperature: 0, signal: AbortSignal.timeout(20_000), fetch: safeFetch as typeof fetch, ...streamOptionsFor(provider, {}), maxRetries: 0 } as never,
+    { apiKey, maxTokens: REF_MAX_TOKENS, temperature: 0, signal: AbortSignal.timeout(20_000), fetch: safeFetch as typeof fetch, ...streamOptionsFor(provider, {}), maxRetries: 0 } as never,
   ).result();
   if (["error", "aborted"].includes(result.stopReason)) throw new Error(result.errorMessage || "模型调用失败");
   return result.content
@@ -170,6 +174,8 @@ function generate(ctx: Context, key: string, review: ReviewInput, locale: Locale
   const run = (async () => {
     try {
       const raw = await (completer ?? completeWithKumi)(ctx, referencePrompt(review, strategies, locale), { reviewId: review.id });
+      // 没给出文字（会思考的模型把输出额度用在思考上、空回答）：当出错，过一阵再试；不当成「没有相关策略」记死
+      if (!raw.trim()) throw new Error("模型没有给出文字");
       cache.set(key, { state: "ready", draft: parseReference(raw, strategies) });
     } catch (e) {
       const quiet = (e as { skip?: boolean; status?: number }).skip || (e as { status?: number }).status === 402;

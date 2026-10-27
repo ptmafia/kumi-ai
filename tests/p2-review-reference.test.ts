@@ -120,6 +120,22 @@ test("模型说的策略不在清单里、或说没有相关的：不写；出�
   assert.equal(zh((await itemOf(c.id, Date.now() + 11 * 60_000)).reference?.text), "恢复后的参考");
 });
 
+test("模型没给出文字（思考把输出额度用完、空回答）：当出错处理，10 分钟后再试，不当成「没有相关策略」记死", async () => {
+  prompts.length = 0;
+  answer = "";
+  const r = await review("空回答");
+  await flush();
+  assert.equal((await itemOf(r.id)).reference, undefined);
+  await flush();
+  assert.equal(prompts.length, 1);
+  answer = '{"strategy":"新客获取优先","note":"再试后的参考"}';
+  const later = Date.now() + 11 * 60_000;
+  await itemOf(r.id, later);
+  await flush();
+  assert.equal(prompts.length, 2, "10 分钟后再试");
+  assert.equal(zh((await itemOf(r.id, later)).reference?.text), "再试后的参考");
+});
+
 test("缓存不在时（重启过 / 策略改过）：list 不等模型，先不写、带 refreshIn，再取一次就有了", async () => {
   answer = '{"strategy":"不打价格战","note":"折扣写到 7 折，低于不打价格战的 8 折底线"}';
   const r = await review("双 11 折扣方案");
@@ -164,4 +180,7 @@ test("模型看到的内容有上限：卡片 ≤ 2400 字、策略最多 12 条
   assert.match(p.system, /English/);
   assert.equal(RR.parseReference('好的：{"strategy":"不打价格战","note":"a\\nb"}', STRATS)?.note, "a b");
   assert.equal(RR.parseReference("不是 JSON", STRATS), null);
+  // 真实模型小对照里见到的：照着清单的写法带上了括号（「新客获取优先」/ “No price wars”）——去掉首尾的括号引号再逐字比
+  assert.equal(RR.parseReference('{"strategy":"「新客获取优先」","note":"再营销 70%"}', STRATS)?.strategy, "新客获取优先");
+  assert.equal(RR.parseReference('{"strategy":"“不打价格战”","note":"x"}', STRATS)?.strategy, "不打价格战");
 });

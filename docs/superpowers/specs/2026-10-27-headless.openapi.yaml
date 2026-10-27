@@ -777,7 +777,7 @@ paths:
         "201": { description: Confirmation created, content: { application/json: { schema: { $ref: "#/components/schemas/Confirmation" } } } }
         "402": { description: "`plan_required` (writes not in plan)", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "403": { description: "`writes_disabled` for this tenant, or `role_required`", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
-        "409": { description: "`integration_not_connected` / `write_scope_missing` (details.next: connect)", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "409": { description: "`integration_not_connected` / `write_scope_missing` (details.next: connect); `review_not_supported` — the action needs a manager review, not supported for partner tenants in phase 1 (start it in Kumi; details: { action, reviewers })", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "410": { $ref: "#/components/responses/Gone" }
         "429": { $ref: "#/components/responses/TooMany" }
@@ -901,15 +901,21 @@ paths:
       x-decision-class: true
       summary: One-time URL of Kumi's confirmation page — the only way to approve high risk
       description: |
-        Open `url` top-level (new window / tab); the page cannot be framed (`frame-ancestors 'none'`). On the page the
-        person first re-proves identity with their Ptengine account (Kumi redirects to Ptengine's authorization page
-        with PKCE, `state` bound to the confirmation's `challenge`; Kumi's server checks the returned account equals
-        the requester — the host backend never sees this proof), then approves in two steps (tick + click). Within
-        15 minutes the same browser is not asked again. Result: `postMessage` `kumi:confirm:decided` to the opener
+        Open `url` top-level (new window / tab); the page cannot be framed (`frame-ancestors 'none'`). The one-time
+        code is in the URL fragment, exchanged by POST, bound to the first browser that opens it, and never logged.
+        On the page the person first re-proves identity with their Ptengine account (Kumi redirects to Ptengine's
+        authorization page with PKCE and the minimum scope, `state` bound to the confirmation's `challenge`; the token
+        is used once to read the account and discarded; the host backend never sees this proof). The account must
+        match the requester: same namespace → equal `sub`; requester in the `partner_signed` namespace → equal `sub`
+        in the same tenant, and Kumi links the two identities (audited `partner.identity.link`). Never the other way
+        round. Then two-step approval (tick + click); the button is enabled only after the page has been visible and
+        focused for ~500 ms. Within 15 minutes the same browser is not redirected again for confirmations requested by
+        the same Ptengine account. Fallback when the authorization page cannot be used: an email code sent to the
+        verified address Kumi looks up from Ptengine with its own credentials (never the assertion's `email`). Result: `postMessage` `kumi:confirm:decided` to the opener
         (check origin) and the `confirmation.decided` event.
       responses:
         "201": { description: Created, content: { application/json: { schema: { type: object, required: [url, expiresAt], properties: { url: { type: string, format: uri }, expiresAt: { type: integer, description: 10 minutes to open } } } } } }
-        "403": { description: "`not_requester`", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "403": { description: "`not_requester`; on the page itself `presence_mismatch` when the Ptengine account does not match the requester", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "409": { description: Already decided or expired, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "410": { $ref: "#/components/responses/Gone" }
@@ -1730,7 +1736,8 @@ components:
       description: |
         One state machine for confirmations, decision responses, audit and events (design §8.4):
         pending → executing → executed | failed | unknown | skipped; pending → rejected | revising | review | expired |
-        cancelled; review → executing | rejected | expired.
+        cancelled; review → executing | rejected | expired. `review` is reserved for phase 2: in phase 1 partner
+        tenants never enter it (actions that need a review are refused with 409 `review_not_supported`).
       anyOf:
         - { type: string, enum: [pending, executing, executed, failed, unknown, skipped, rejected, revising, review, expired, cancelled] }
         - { type: string }
@@ -1814,7 +1821,7 @@ components:
         tool: { type: string }
         risk: { type: string }
         channel: { type: string, enum: [host_card, kumi_embed, kumi_confirm_page] }
-        presence: { type: [object, "null"], properties: { via: { type: string, enum: [ptengine_oauth, ptengine_oidc, email_otp] }, at: { type: integer }, accountRef: { type: string } } }
+        presence: { type: [object, "null"], properties: { via: { type: string, enum: [ptengine_oauth, ptengine_oidc, email_otp] }, at: { type: integer }, accountRef: { type: string }, requesterNamespace: { type: string }, requesterSub: { type: string }, match: { type: string, enum: [same_namespace, cross_namespace_link, existing_link] }, linkId: { type: [string, "null"] }, linkCreated: { type: boolean } } }
         dpopJkt: { type: [string, "null"] }
         clientId: { type: string }
         clientKind: { type: string }

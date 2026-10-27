@@ -155,7 +155,7 @@ While it's stopped, data already synced can still be used but isn't updated, and
 **Why it happens**:
 
 - You didn't give a time, Kumi chose a default period, and there happens to be no data in it; Kumi then explains it's most likely the wrong period and states the dates it used.
-- The campaign name isn't exactly what you said, and Kumi didn't recognize it, or recognized several; when there are several, it asks which one. When only part of the name matches (for example you say "Regina Pro short boots" and the product in the store is named in Japanese, "[Regina Pro] スクエアトゥ 撥水加工 ショートブーツ"), Kumi lists the close ones and asks which you mean, then calculates; it doesn't just say it found nothing.
+- The campaign name isn't exactly what you said, and Kumi didn't recognize it, or recognized several; when there are several, it asks which one. When only part of the name matches (for example you say "Regina Pro short boots" and the product in the store is named in Japanese, "[Regina Pro] スクエアトゥ 撥水加工 ショートブーツ"), if what matches is one product in several colors, Kumi calculates that product as a whole and says in the first sentence which one it took (just tell it if that's wrong); if several different things match, it lists them and asks which you mean, then calculates. It doesn't just say it found nothing.
 - The campaign's name couldn't be fetched this time, so the card says "Untitled campaign (ending 090009)"; only the name is missing, and the numbers are still calculated for this campaign.
 - 0 by marketing initiative: the marketing initiative isn't linked to any campaigns yet.
 

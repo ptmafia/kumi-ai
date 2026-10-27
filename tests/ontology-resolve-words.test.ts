@@ -35,6 +35,7 @@ fake.meta.campaigns.splice(
   { id: "120247000000030009", name: "【zt】【销量-图文】【silvie】【loafers】【商详】", status: "ACTIVE" },
   { id: "120247000000040009", name: "【xn】【大组】", status: "ACTIVE" },
   { id: "120247000000050009", name: "【xn】【大组】【排除东京】", status: "ACTIVE" },
+  { id: "120247000000060009", name: "【xn】【大组】", status: "PAUSED" },
 );
 // 团队维护的类型里存日文名的商品（真实店的商品名是日文）
 const regina = (await insertObject(ctx, rt, "marketing_initiative", { code: "regina-black", name: "[Regina Pro] スクエアトゥ 撥水加工 ショートブーツ" })).object;
@@ -60,6 +61,8 @@ test("带了同名后缀的活动名「…【商详】 第 8 个」：同名的�
     ["【zt】【销量-图文】【lexi】【sneakers】【商详】", "【zt】【销量-图文】【lexi】【sneakers】【商详】"],
   );
   assert.ok(r.candidates[0].detail, "同名的带区分字段（编号、状态），提问卡照写");
+  assert.equal(r.sameName, undefined, "带「第 8 个」：问用户，不按整组算");
+  assert.match(resolveNote(r), /ask_user 问用户指的是哪个/);
   const b = await resolveEntity(ctx, rt, { text: "【xn】【大组】 第 1 个", type: "campaign" });
   assert.equal(b.coverage, "partial");
   assert.equal(b.candidates[0].title, "【xn】【大组】", "标题的词全对上的排在只对上一部分的前面");
@@ -75,14 +78,16 @@ test("整句对得上时照旧（精确命中 full，不走按词找）；一个
   }
 });
 
-test("说明：对上最多的是同一个名字的几件（同一款的几个颜色）时，按这几件一起算、第一句写明认成了谁；名字各不相同时问用户", () => {
-  const c = (oid: string, title: string, score: number, type = "product") => ({ _oid: oid, type, typeTitle: "商品", title, score, matchedBy: "name" as const, mode: "live" as const, exact: false });
-  const T = "[Regina Pro] スクエアトゥ 撥水加工 ショートブーツ";
-  const same = resolveNote({ coverage: "partial", words: ["regina", "pro"], candidates: [c("o1", T, 0.3), c("o2", T, 0.3), c("o3", T, 0.3), c("v1", T + " - 23.0cm", 0.2, "product_variant")] });
-  assert.match(same, /对上最多的是「\[Regina Pro\]/);
-  assert.match(same, /同名的 3 件/);
-  assert.match(same, /o1、o2、o3/);
-  assert.doesNotMatch(same, /v1/);
-  const diff = resolveNote({ coverage: "partial", words: ["regina", "pro"], candidates: [c("o1", T, 0.3), c("o2", "[Regina Pro] ローファー", 0.3)] });
-  assert.match(diff, /ask_user 问用户指的是哪个/);
+test("说明：对上最多的是同一个名字的几件时整组一起算、第一句写明认成了谁；原话带编号 / 第几个时照旧问用户", async () => {
+  const group = await resolveEntity(ctx, rt, { text: "xn 大组 拉新", type: "campaign", limit: 1 });
+  assert.equal(group.coverage, "partial");
+  assert.equal(group.candidates.length, 1, "候选只列 1 个");
+  assert.equal(group.sameName?.oids.length, 2, "整组不受 limit 截断");
+  const note = resolveNote(group);
+  assert.match(note, /对上最多的是「【xn】【大组】」/);
+  assert.match(note, /同名的 2 件/);
+  for (const oid of group.sameName!.oids) assert.ok(note.includes(oid));
+  const nth = await resolveEntity(ctx, rt, { text: "【xn】【大组】 第 1 个", type: "campaign" });
+  assert.equal(nth.sameName, undefined, "「第 1 个」指的是同名里的某一个");
+  assert.match(resolveNote(nth), /ask_user 问用户指的是哪个/);
 });

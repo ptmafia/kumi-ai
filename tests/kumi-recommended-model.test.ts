@@ -49,6 +49,32 @@ test("平台托管了推荐模型：新工作空间的 Kumi 默认用它；工�
   }
 });
 
+test("降到不含高级档的套餐（试用结束、取消）：自动选的推荐模型不再算数，Kumi 跟工作空间默认照常回答；人自己选的照旧", async () => {
+  process.env.KUMI_MODEL_KEY_ANTHROPIC = "platform-anthropic-key-0004";
+  process.env.KUMI_MODEL_KEY_OPENAI = "platform-openai-key-0004";
+  try {
+    await seedUser("u_rec_down");
+    const ws = await createWorkspace("u_rec_down", "降级");
+    assert.equal((await assistantSettings(ws.id))?.model, "claude-sonnet-5.5");
+    const { toFree } = await import("../server/billing/lifecycle.ts");
+    await toFree(ws.id, { now: Date.now(), reason: "admin" });
+    const s = await assistantSettings(ws.id);
+    assert.equal(s?.providerId, undefined, "跟工作空间默认");
+    assert.equal(s?.model, undefined);
+    const { kumiModelChoice } = await import("../server/engine/kumi.ts");
+    const kumi = (await resources({ workspaceId: ws.id, userId: "u_rec_down", role: "owner" }, "provider")).find((p) => p.data?.protocol === "kumi")!;
+    const choice = await kumiModelChoice(ws.id, s, { providerId: "demo", model: "" });
+    assert.equal(choice.providerId, kumi.id);
+    assert.equal(choice.model, "gpt-5.6-luna", "经济档的工作空间默认，免费版能用");
+    // 人在设置里自己选了高级档：照他选的（套餐不含时开始运行会提示升级，和以前一样）
+    await updateAssistantSettings({ workspaceId: ws.id, userId: "u_rec_down", role: "owner" }, { providerId: kumi.id, model: "claude-sonnet-5.5" });
+    assert.equal((await assistantSettings(ws.id))?.model, "claude-sonnet-5.5");
+  } finally {
+    delete process.env.KUMI_MODEL_KEY_ANTHROPIC;
+    delete process.env.KUMI_MODEL_KEY_OPENAI;
+  }
+});
+
 test("推荐模型没有托管、或套餐不含这一档（免费版只有经济档）：不改，Kumi 跟工作空间默认", async () => {
   process.env.KUMI_MODEL_KEY_OPENAI = "platform-openai-key-0002";
   try {

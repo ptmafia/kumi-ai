@@ -175,39 +175,37 @@ export async function inheritCandidate(userId: string, targetWorkspaceId: string
   const { storedDefaultProviderId } = await import("./default-model.ts");
   const { assistantSettings } = await import("./engine/kumi.ts");
   const { meetsRecommended } = await import("../shared/billing/models.ts");
-  /** 一条连接加上模型（空 = 连接自己的）→ 候选；那个空间自己也是沿用来的：直接引用最初那一条（授权同样要求 userId 是那里的所有者） */
+  /** 一条连接加上模型（空 = 连接自己的）→ 候选；那个空间自己也是沿用来的：直接引用最初那一条，模型照那条引用锁定的（授权同样要求 userId 是那里的所有者） */
   const toCandidate = async (w: { id: string; name: string }, p: Resource, model: string): Promise<InheritCandidate | null> => {
     if (isInheritedProvider(p)) {
       if (!p.hasSecret) return null;
       const ref = await refOf(w.id, p.id);
       if (!ref || ref.source.workspaceId === targetWorkspaceId || !(await isOwnerOf(userId, ref.source.workspaceId))) return null;
-      const m = model || ref.model;
-      return { workspaceId: ref.source.workspaceId, workspaceName: await workspaceName(ref.source.workspaceId), providerId: ref.source.providerId, ...(m ? { model: m } : {}) };
+      return { workspaceId: ref.source.workspaceId, workspaceName: await workspaceName(ref.source.workspaceId), providerId: ref.source.providerId, ...(ref.model ? { model: ref.model } : {}) };
     }
     return usable(p) ? { workspaceId: w.id, workspaceName: w.name, providerId: p.id, ...(model ? { model } : {}) } : null;
   };
-  const modelOf = (p: Resource, model: string) => model || String((p.data as { model?: unknown } | undefined)?.model ?? "");
-  const looked: { w: (typeof ws)[number]; kumi: { p: Resource; model: string } | null; providers: Resource[] }[] = [];
+  /** 这条连接实际跑的模型（沿用来的按锁定的，lockedModelId） */
+  const modelOf = (p: Resource, model: string) => lockedModelId(p, model);
+  // 只看每个空间 Kumi 在用的那条和工作空间默认那条（不扫别的连接：同空间别的所有者加的、没人在用的 Key 不拿来沿用）
+  const kumiOf: { w: (typeof ws)[number]; p: Resource; model: string }[] = [];
   for (const w of ws) {
     const providers = await resources({ workspaceId: w.id, userId, role: "owner" }, "provider").catch(() => [] as Resource[]);
     const set = await assistantSettings(w.id).catch(() => null);
     const chosen = set?.providerId ? providers.find((p) => p.id === set.providerId) : undefined;
-    const def = chosen ?? pickDefaultProvider(providers, await storedDefaultProviderId(w.id));
-    looked.push({ w, kumi: def ? { p: def, model: chosen ? (set?.model ?? "") : "" } : null, providers });
-  }
-  // 1. 够推荐水平的：那个空间 Kumi 在用的优先，其次别的连接
-  for (const { w, kumi, providers } of looked) {
-    const list = [...(kumi ? [kumi] : []), ...providers.filter((p) => p.id !== kumi?.p.id).map((p) => ({ p, model: "" }))];
-    for (const x of list) {
+    const def = pickDefaultProvider(providers, await storedDefaultProviderId(w.id));
+    const kumi = chosen ? { p: chosen, model: set?.model ?? "" } : def ? { p: def, model: "" } : null;
+    if (kumi) kumiOf.push({ w, ...kumi });
+    // 1. 够推荐水平的：那个空间 Kumi 在用的优先，其次那个空间的工作空间默认；找到就用
+    for (const x of [...(kumi ? [kumi] : []), ...(def && def.id !== kumi?.p.id ? [{ p: def, model: "" }] : [])]) {
       if (meetsRecommended(modelOf(x.p, x.model)) !== true) continue;
       const c = await toCandidate(w, x.p, x.model);
       if (c) return c;
     }
   }
-  // 2. Kumi 在那个空间正在用的
-  for (const { w, kumi } of looked) {
-    if (!kumi) continue;
-    const c = await toCandidate(w, kumi.p, kumi.model);
+  // 2. 都不够：Kumi 在那个空间正在用的
+  for (const { w, p, model } of kumiOf) {
+    const c = await toCandidate(w, p, model);
     if (c) return c;
   }
   return null;

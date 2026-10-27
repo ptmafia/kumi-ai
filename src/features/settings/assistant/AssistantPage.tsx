@@ -12,7 +12,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { useDiscardGuard } from "@/components/useDiscardGuard";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { go } from "@/app/useRoute";
+import { go, replaceRoute } from "@/app/useRoute";
 import type { EvalTab } from "@/app/routes";
 import { QualityTab } from "@/features/evals/EvalsPage";
 import { MemoryPanel } from "@/features/connections/memory/MemoryPanel";
@@ -85,6 +85,8 @@ export function AssistantPage({ data, refresh, quality, focus }: { data: Bootstr
       el.focus({ preventScroll: true });
       el.classList.add(...FOCUS_RING);
       setTimeout(() => el.classList.remove(...FOCUS_RING), 2000);
+      // 定位过一次就从地址里去掉：刷新不再重复高亮
+      replaceRoute({ name: "settings", tab: "assistant" });
     });
   }, [focus, ready, quality]);
   return (

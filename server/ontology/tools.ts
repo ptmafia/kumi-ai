@@ -182,20 +182,19 @@ const UNNAMED_RESOLVE_NOTE =
   "「{text}」不是名字：是系统没取到这个对象的名字时写的占位（未命名 + 编号尾号），本体里不会有叫这个名字的对象，不要按名字再找、也不用问用户。" +
   "要接着算这一个时，直接用上一步分组结果里这一行的 id（就是 _oid）作筛选；回答里照写这个占位名，并说明平台这次没返回它的名字";
 /** resolve_entity 三档对应的 note（设计 §12.4）；结果是给模型看的中文 */
-export function resolveNote(res: Pick<ResolveResult, "candidates" | "coverage" | "words">): string {
+export function resolveNote(res: Pick<ResolveResult, "candidates" | "coverage" | "words" | "sameName">): string {
   const first = res.candidates[0];
   // 整句没对上、只按其中几个词对上的（resolve.ts wordMatches）：是「像」不是「是」
   if (res.coverage === "partial" && res.words?.length) {
-    // 对上的都是同一个名字的几件（同一款鞋的几个颜色）：要认的是「这一款」对不对，不是哪一件——按这几件一起算、第一句写明认成了谁、不对请用户指出
-    // （真实模型对照：Sonnet 修后在「Regina Pro 短靴」上多问了一句「哪个颜色」，修前它自己把 4 个颜色都算了）
-    const top = res.candidates.filter((c) => c.score === first.score);
-    const same = top.length > 1 && top.every((c) => c.type === first.type && normalizeText(c.title) === normalizeText(first.title));
-    if (same)
-      return zh("没有叫这个名字的对象；按其中的部分字词对上最多的是「{title}」（{type}，同名的 {n} 件，候选的 detail 写着各自的区别：{oids}）。用户问的是这一款整体时，按这 {n} 件一起算（compute_metric 的 filters 写这几个 _oid，按「{type}」分组、合计用 total），回答第一句写明是按「{title}」算的、不是的话请用户指出；用户只问其中一件时再用 ask_user 问是哪一件", {
-        title: first.title.slice(0, 80),
-        type: first.typeTitle,
-        n: top.length,
-        oids: top.map((c) => c._oid).join("、"),
+    // 对上的是同一个名字的几件（同一款的几个颜色，resolve.ts sameName；原话里带编号、第几个的不算）：要认的是「这一款」对不对，不是哪一件——
+    // 按整组一起算、第一句写明认成了谁、不对请用户指出（真实模型对照：Sonnet 修后在「Regina Pro 短靴」上多问了一句「哪个颜色」，修前它自己把 4 个颜色都算了）
+    const g = res.sameName;
+    if (g)
+      return zh("没有叫这个名字的对象；按其中的部分字词对上最多的是「{title}」（{type}，同名的 {n} 件，候选里列了前几件、detail 写着各自的区别）。用户问的是这一款整体时，按这 {n} 件一起算（compute_metric 的 filters 写这些 _oid：{oids}，按「{type}」分组、合计用 total），回答第一句写明是按「{title}」算的、不是的话请用户指出；用户只问其中一件时再用 ask_user 问是哪一件", {
+        title: g.title.slice(0, 80),
+        type: g.typeTitle,
+        n: g.oids.length,
+        oids: g.oids.slice(0, 50).join("、"),
       });
     return zh("没有叫这个名字的对象；按其中的部分字词找到 {n} 个相近的（不一定是用户说的那个）：用 ask_user 问用户指的是哪个（选项照写候选的名字和 detail，最多 {max} 个，另加「都不是」），用户选了再算；不要直接拿第一个算", {
       n: res.candidates.length,

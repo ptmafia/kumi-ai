@@ -80,7 +80,7 @@ export const TIER_RANK: Record<ModelTier, number> = { economy: 0, standard: 1, p
 export const recommendedModel = (): ManagedModel | undefined => MANAGED_MODELS.find((m) => m.recommended);
 /** 模型名比较用：小写、去掉「~」和服务商前缀（anthropic/、~deepseek/）、点和下划线当连字符、去掉 -latest */
 const modelKey = (s: string) =>
-  s.trim().toLowerCase().replace(/^~/, "").replace(/^[a-z0-9_-]+\//, "").replace(/[._\s]+/g, "-").replace(/-latest$/, "");
+  s.trim().toLowerCase().replace(/^~/, "").replace(/^[a-z0-9_-]+\//, "").replace(/[._\s]+/g, "-").replace(/-latest$/, "").replace(/-\d{8}$/, "");
 /** 一个模型名（Kumi 模型的 id，或自带 Key 连接里填的上游模型名）在目录里对应的那一项；认不出返回 undefined */
 export function catalogModelOf(model: string | null | undefined): ManagedModel | undefined {
   if (!model) return undefined;

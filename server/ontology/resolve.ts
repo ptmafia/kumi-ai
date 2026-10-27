@@ -51,7 +51,11 @@ export type Coverage = "full" | "partial" | "none";
  * words：整句没有对上任何对象，只按其中的几个词对上的（「Regina Pro 短靴」→ 标题是日文的「[Regina Pro] スクエアトゥ … ショートブーツ」；
  * 模型把排名里的「（同名 · 第 8 个）」改写成「 第 8 个」再查）。这时一律是 partial，要用户确认，words 是对上的那几个词
  */
-export type ResolveResult = { candidates: Candidate[]; confident: boolean; coverage: Coverage; ambiguous: boolean; warnings: { message: string; params?: Params }[]; words?: string[] };
+/**
+ * sameName：按词对上时，排在最前的连着几个是同一类型、同一个名字（同一款的几个颜色）——整组的编号（不受 limit 截断）；
+ * 原话里没对上的词有数字时不给（「…【商详】 第 8 个」指的是同名里的某一个，不是整组）
+ */
+export type ResolveResult = { candidates: Candidate[]; confident: boolean; coverage: Coverage; ambiguous: boolean; warnings: { message: string; params?: Params }[]; words?: string[]; sameName?: { title: string; type: string; typeTitle: string; oids: string[] } };
 /** 上下文最多看多少字 */
 export const RESOLVE_CONTEXT_MAX = 300;
 
@@ -283,6 +287,7 @@ export async function resolveEntity(ctx: Context, rt: OntologyRuntime, q: { text
   }
   // 整句一个也没对上：按词找相近的（只算 partial，要用户确认）
   let words: string[] | undefined;
+  let missed: string[] = [];
   if (!out.size && misses.length) {
     const hits = wordMatches(text, misses);
     for (const h of hits) {
@@ -291,7 +296,11 @@ export async function resolveEntity(ctx: Context, rt: OntologyRuntime, q: { text
       profiles.set(String(r._oid), profileOf(t, r, title));
       rows.set(String(r._oid), { t, r });
     }
-    if (hits.length) words = [...new Set(hits.flatMap((h) => h.shared))];
+    if (hits.length) {
+      words = [...new Set(hits.flatMap((h) => h.shared))];
+      // 原话里一个候选都没对上的词（「短靴」「8」）
+      missed = [...contextTokens(text)].filter((w) => !words!.includes(w));
+    }
   }
   const all = [...out.values()].sort(
     (a, b) => Number(b.exact) - Number(a.exact) || b.score - a.score || (a.mode === b.mode ? 0 : a.mode === "stored" ? -1 : 1) || a.title.localeCompare(b.title),
@@ -310,7 +319,16 @@ export async function resolveEntity(ctx: Context, rt: OntologyRuntime, q: { text
     const dup = (sameTitle.get(`${c.type}\u0000${normalizeText(c.title)}`) ?? 0) > 1;
     return { ...c, score: Math.round(c.score * 100) / 100, ...(dup && row ? { detail: detailOf(row.t, row.r) } : {}) };
   });
-  return { candidates, confident: coverage === "full", coverage, ambiguous: coverage === "partial", warnings, ...(words ? { words } : {}) };
+  // 按词对上、排在最前的连着几个同名同类型：整组给出（候选只列前几个，整组按全部算）
+  let sameName: ResolveResult["sameName"];
+  if (words && all.length > 1 && !missed.some((w) => /^\d+$/.test(w))) {
+    const head = all[0];
+    const key = (c: Candidate) => `${c.type}\u0000${normalizeText(c.title)}`;
+    const end = all.findIndex((c) => key(c) !== key(head));
+    const group = end < 0 ? all : all.slice(0, end);
+    if (group.length > 1) sameName = { title: head.title, type: head.type, typeTitle: head.typeTitle, oids: group.map((c) => c._oid) };
+  }
+  return { candidates, confident: coverage === "full", coverage, ambiguous: coverage === "partial", warnings, ...(words ? { words } : {}), ...(sameName ? { sameName } : {}) };
 }
 
 /** 同名对象的区分字段：主键 / 编号（最多 2 个）、单选（按选项名，最多 2 个）、数值（最多 2 个）、短文字（最多 1 个）；不含个人信息与标题 */

@@ -50,7 +50,7 @@ test("付了多少：下次付款写合计（套餐 + 额外编辑者席位）�
   assert.match(html, /套餐 \$499 \+ 2 个额外编辑者席位 \$70/);
   // 席位：总数 = 套餐含 + 额外（单价），空着的也照收；银行卡付款可以自助减少（B2），对公转账联系我们（有邮箱时是链接）
   assert.match(html, /7 个席位 = 套餐含 5 个 \+ 额外 2 个（每个 \$35\/月），现在有 4 个空着。/);
-  assert.match(html, /空着的额外席位也按月收费，可以减少/);
+  assert.match(html, /可以减掉 2 个空着的额外席位，每月省 \$70/);
   const raw = render(overview(s));
   assert.match(render(overview(sub({ seats: 7, channel: "offline", paymentMethod: { kind: "bank_transfer" } }))), /href="mailto:sales@example.com/);
   // 价格是主角：标题旁写每月合计

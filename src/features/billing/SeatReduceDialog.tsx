@@ -41,7 +41,7 @@ export function SeatReduceBody({ sub, n, setN, onManageMembers }: { sub: Subscri
         <p className="m-0 text-caption text-ink-3" data-seat-reduce-min>
           {f.min}{" "}
           {sub.editors > (s.kind === "can" ? s.included : 0) && (
-            <button type="button" className="rounded-xs text-ink-2 underline underline-offset-2 outline-none focus-visible:shadow-focus" onClick={onManageMembers}>
+            <button type="button" className="relative hit-area rounded-xs text-ink-2 underline underline-offset-2 outline-none focus-visible:shadow-focus" onClick={onManageMembers}>
               {t("管理成员")}
             </button>
           )}

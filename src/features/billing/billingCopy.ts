@@ -5,7 +5,7 @@ import { locale, t } from "@/lib/i18n";
 import { BILLING_TERMS } from "../../../shared/billing/terms";
 import { PLAN_LABEL, planDef } from "../../../shared/billing/plans";
 import type { BalanceView, CreditForecast, Currency, Entitlements, InvoiceStatus, Interval, PlanId, SubscriptionStatus, SubscriptionView } from "../../../shared/billing/types";
-import { FORECAST_MIN_RELIABLE_DAYS, PAST_DUE_PAUSE_DAYS } from "../../../shared/billing/types";
+import { FORECAST_MIN_RELIABLE_DAYS, PAST_DUE_DOWNGRADE_DAYS, PAST_DUE_PAUSE_DAYS } from "../../../shared/billing/types";
 import { displayCredits } from "../../../shared/billing/credits";
 import { ENTITLEMENT_FIELDS } from "../../../shared/billing/entitlements";
 import { TIER_LABEL } from "../../../shared/billing/models";
@@ -50,6 +50,12 @@ export function planCard(sub: SubscriptionView, o: { now?: number; openInvoice?:
     };
   }
   if (status === "past_due") {
+    // 设计复核 I4：写出哪天暂停、哪天改为免费版（与服务端 overdueStage 同一算法），补款还是取消心里有数
+    if (sub.pastDueSince != null) {
+      const free = formatBillingDate(sub.pastDueSince + PAST_DUE_DOWNGRADE_DAYS * DAY);
+      const stage = now - sub.pastDueSince >= PAST_DUE_PAUSE_DAYS * DAY ? t("Kumi 模型已因逾期暂停，{free} 起改为免费版。", { free }) : t("{pause} 起 Kumi 模型会暂停，{free} 起改为免费版。", { pause: formatBillingDate(sub.pastDueSince + PAST_DUE_PAUSE_DAYS * DAY), free });
+      return { title: name, line: (sub.channel === "stripe" ? t("续费扣款没有成功：请更新付款方式。") : t("套餐已到期但还没有收到付款：请按付款通知书尽快付款。")) + (locale() === "en" ? " " : "") + stage, tone: "err" };
+    }
     if (sub.channel === "stripe") return { title: name, line: t("续费扣款没有成功：请更新付款方式。逾期 14 天后 Kumi 模型会暂停，30 天后改为免费版"), tone: "err" };
     return { title: name, line: t("套餐已到期但还没有收到付款：请按付款通知书尽快付款。逾期 14 天后 Kumi 模型会暂停，30 天后改为免费版"), tone: "err" };
   }
@@ -308,7 +314,10 @@ export const PRIMARY_LABEL: Record<Exclude<PrimaryAction, null>, () => string> =
 
 /** 能不能「取消订阅」：付费、银行卡或对公转账；正常状态要有到期日（期末取消），付款逾期也能取消（B2：立即改为免费版） */
 export const canCancel = (sub: SubscriptionView) =>
-  (sub.channel === "stripe" || sub.channel === "offline") && sub.plan !== "free" && (sub.status === "past_due" || (sub.status === "active" && !!sub.periodEnd));
+  (sub.channel === "stripe" || sub.channel === "offline") &&
+  sub.plan !== "free" &&
+  // 合同套餐（企业版、客户工作空间）逾期时欠款按合同处理，不给自助取消（代码复核 I4，服务端同一判断）
+  ((sub.status === "past_due" && sub.plan !== "enterprise" && sub.plan !== "agency_client") || (sub.status === "active" && !!sub.periodEnd));
 
 /** 确认框里的「会发生什么」：一行一问（标签 + 一句） */
 export type Fact = { label: string; text: string };
@@ -320,7 +329,7 @@ const overduePaused = (sub: SubscriptionView, now: number) => sub.status === "pa
  * 取消订阅的确认框（B2：按「什么时候生效 / 钱 / 哪些会变 / 能不能撤回」四问写）。正常订阅期末生效、可以恢复；
  * 付款逾期立即改为免费版、不能撤回（可以重新升级）。免费版的权益按代码里的默认目录（取消后用的就是它）
  */
-export function cancelFacts(sub: SubscriptionView, o: { now?: number; free?: Entitlements } = {}): { title: string; rows: Fact[]; confirm: string; success: string } {
+export function cancelFacts(sub: SubscriptionView, o: { now?: number; free?: Entitlements; balance?: Pick<BalanceView, "included" | "periodEnd"> | null } = {}): { title: string; rows: Fact[]; confirm: string; keep: string; success: string } {
   const free = o.free ?? planDef("free").entitlements;
   const plan = planName(sub.plan);
   let changes = t("改为免费版：{editors} 位编辑者、每月 {credits} 积分、只能用经济档模型。现有的编辑者、应用和数据都保留、照常使用，但超出免费版的不能再新增（例如应用超过 {apps} 个时不能再建）。已经买的积分 12 个月内仍可使用。", {
@@ -329,14 +338,22 @@ export function cancelFacts(sub: SubscriptionView, o: { now?: number; free?: Ent
     apps: free.apps ?? 0,
   });
   const when = t("什么时候生效");
-  const money = t("钱");
+  const money = t("费用");
+  // 设计复核 I3：关闭按钮不写「不取消」（和「取消订阅」并排容易看反）
+  const keep = t("保留{plan}", { plan });
   const what = t("哪些会变");
   const undo = t("能不能撤回");
   if (sub.status === "past_due") {
-    if (overduePaused(sub, o.now ?? Date.now())) changes += (locale() === "en" ? " " : "") + t("Kumi 模型现在因逾期暂停，改为免费版后按免费版的额度恢复。");
+    // 设计复核 I1：立即转免费版时，本期剩下的套餐积分照旧用到积分周期结束（不收回），之后按免费版发
+    const left = o.balance && o.balance.included > 0 ? o.balance : null;
+    if (left) changes += (locale() === "en" ? " " : "") + t("这个周期剩下的 {left} 积分可以用到 {date}，之后每月 {credits} 积分。", { left: num(left.included), date: formatBillingDate(left.periodEnd), credits: num(free.monthlyCredits ?? 0) });
+    // 设计复核 I5：已暂停时，「Kumi 模型会恢复」是最要紧的一句，单独一行放最前
+    const paused = overduePaused(sub, o.now ?? Date.now()) ? [{ label: t("Kumi 模型"), text: t("现在因逾期暂停；确认后立即恢复，按免费版的额度使用。") }] : [];
     return {
       title: t("取消订阅，现在改为免费版？"),
+      keep,
       rows: [
+        ...paused,
         { label: when, text: t("现在。确认后立即改为免费版。") },
         { label: money, text: sub.channel === "offline" ? t("之后不用再付款，未付的付款通知书作废；之前已付的不退。") : t("之后不会再从你的银行卡扣款，这期没扣成功的那笔也不会再自动扣；之前已付的不退。") },
         { label: what, text: changes },
@@ -356,6 +373,7 @@ export function cancelFacts(sub: SubscriptionView, o: { now?: number; free?: Ent
       { label: undo, text: t("{date} 前可以在这里恢复订阅。", { date }) },
     ],
     confirm: t(BILLING_TERMS.cancelPlan),
+    keep,
     success: t("已取消订阅"),
   };
 }
@@ -370,7 +388,7 @@ export type SeatReduceState =
   | { kind: "none" }
   | { kind: "can"; min: number; max: number; included: number }
   | { kind: "full" }
-  | { kind: "pending"; next: number; at: number }
+  | { kind: "pending"; next: number; at: number; canUndo: boolean }
   | { kind: "scheduled"; at: number; plan: PlanId }
   | { kind: "contact" };
 export function seatReduce(sub: SubscriptionView): SeatReduceState {
@@ -378,7 +396,8 @@ export function seatReduce(sub: SubscriptionView): SeatReduceState {
   if (inc === null || !sub.price?.extraSeat || sub.seats <= inc) return { kind: "none" };
   if (sub.channel === "offline") return { kind: "contact" };
   if (sub.channel !== "stripe" || sub.status !== "active" || !sub.periodEnd) return { kind: "none" };
-  if (sub.seatsNext != null) return { kind: "pending", next: sub.seatsNext, at: sub.periodEnd };
+  // 已安排期末改套餐时付款平台的下一段已按减少后的数量排好，不能撤回（代码复核 I1，服务端同一判断）
+  if (sub.seatsNext != null) return { kind: "pending", next: sub.seatsNext, at: sub.periodEnd, canUndo: !sub.scheduled };
   if (sub.scheduled) return { kind: "scheduled", at: sub.scheduled.at, plan: sub.scheduled.plan };
   if (sub.editors >= sub.seats) return { kind: "full" };
   return { kind: "can", min: Math.max(inc, sub.editors), max: sub.seats - 1, included: inc };
@@ -396,9 +415,16 @@ export function seatReduceFacts(sub: SubscriptionView, n: number): { rows: Fact[
   const min = Math.max(inc, sub.editors);
   return {
     rows: [
-      { label: t("什么时候生效"), text: t("{date}（下个计费周期）起减到 {n} 个；在那之前 {now} 个席位照常可用。", { date, n, now: sub.seats }) },
-      { label: t("钱"), text: sub.interval === "year" ? t("从 {date} 起每年共付 {next}，比现在少 {diff}；本期已付的不退。", { date, next, diff }) : t("从 {date} 起每月共付 {next}，比现在少 {diff}；本期已付的不退。", { date, next, diff }) },
-      { label: t("会停什么"), text: t("不停任何功能，现有 {editors} 位编辑者都不受影响；之后最多 {n} 位编辑者，要再加需要重新增加席位。", { editors: sub.editors, n }) },
+      // 设计复核 C1：安排之后编辑者就以下期席位为上限（服务端 checkEditorSeat），只写哪天减到几个
+      { label: t("什么时候生效"), text: t("{date}（下个计费周期）起减到 {n} 个。", { date, n }) },
+      { label: t("费用"), text: sub.interval === "year" ? t("从 {date} 起每年共付 {next}，比现在少 {diff}；本期已付的不退。", { date, next, diff }) : t("从 {date} 起每月共付 {next}，比现在少 {diff}；本期已付的不退。", { date, next, diff }) },
+      {
+        label: t("哪些会变"),
+        text:
+          n > sub.editors
+            ? t("现有 {editors} 位编辑者都不受影响。从现在起编辑者最多 {n} 位（还能再加 {room} 位）；要更多，先撤回减少。", { editors: sub.editors, n, room: n - sub.editors })
+            : t("现有 {editors} 位编辑者都不受影响。从现在起编辑者最多 {n} 位，不能再加；要加，先撤回减少。", { editors: sub.editors, n }),
+      },
       { label: t("能不能撤回"), text: t("{date} 前可以在「套餐与账单」撤回，席位保持 {now} 个、照原价续费。", { date, now: sub.seats }) },
     ],
     min:
@@ -408,16 +434,26 @@ export function seatReduceFacts(sub: SubscriptionView, n: number): { rows: Fact[
   };
 }
 
+/** 可以减时席位块那一句（设计复核 I7）：空着几个能减的额外席位、每月 / 每年多少钱、哪天生效、本期不退 */
+export function seatCanLine(sub: SubscriptionView): string | null {
+  const s = seatReduce(sub);
+  if (s.kind !== "can" || !sub.price?.extraSeat || !sub.periodEnd) return null;
+  const k = sub.seats - s.min;
+  const vars = { k, amount: formatMoney(k * sub.price.extraSeat, sub.price.currency, locale()), date: formatBillingDate(sub.periodEnd) };
+  return sub.interval === "year" ? t("可以减掉 {k} 个空着的额外席位，每年省 {amount}：{date} 起生效，本期不退。", vars) : t("可以减掉 {k} 个空着的额外席位，每月省 {amount}：{date} 起生效，本期不退。", vars);
+}
+
 /** 已安排减少时席位块的那一句（已取消、逾期时不写：不再按这个续费） */
 export function seatPendingLine(sub: SubscriptionView): string | null {
   const s = seatReduce(sub);
   if (s.kind !== "pending") return null;
   const cur = chargeFor(sub, sub.seats);
   const nxt = chargeFor(sub, s.next);
-  const vars = { date: formatBillingDate(s.at), n: s.next, now: sub.seats, diff: cur && nxt ? formatMoney(cur.total - nxt.total, cur.currency, locale()) : "—" };
-  return sub.interval === "year"
-    ? t("已安排 {date} 起减到 {n} 个席位，之后每年少付 {diff}。在那之前 {now} 个席位照常可用；本期已付的不退。", vars)
-    : t("已安排 {date} 起减到 {n} 个席位，之后每月少付 {diff}。在那之前 {now} 个席位照常可用；本期已付的不退。", vars);
+  const vars = { date: formatBillingDate(s.at), n: s.next, room: s.next - sub.editors, diff: cur && nxt ? formatMoney(cur.total - nxt.total, cur.currency, locale()) : "—" };
+  const head = sub.interval === "year" ? t("已安排 {date} 起减到 {n} 个席位，之后每年少付 {diff}；本期已付的不退。", vars) : t("已安排 {date} 起减到 {n} 个席位，之后每月少付 {diff}；本期已付的不退。", vars);
+  // 设计复核 C1：安排之后编辑者以下期席位为上限——写清还能加几位
+  const tail = vars.room > 0 ? t("现有编辑者照常使用，在那之前最多还能再加 {room} 位。", vars) : t("现有编辑者照常使用；在那之前要再加编辑者，先撤回减少。");
+  return head + (locale() === "en" ? " " : "") + tail;
 }
 
 /** 超出配额（降级后）：「应用 7 / 5：不能再新建，现有的照常使用」 */

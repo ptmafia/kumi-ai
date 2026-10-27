@@ -307,3 +307,73 @@ test("已安排减少期间：编辑者加到下期席位数为止；再多 409 
   assert.equal((await call(w, "/billing/seats/reduce/undo", "POST", {})).status, 200);
   await Lim.checkEditorSeat(w.ws);
 });
+
+// ---------------------------------------------------------------- 复核修复（代码复核 I1–I4）
+
+test("复核 I1：已安排改套餐（期末降级）后不能撤回减少——付款平台的下一段已按减少后的数量排好", async () => {
+  const w = await freeWorkspace();
+  await subscribe(w, "pro");
+  assert.equal((await call(w, "/billing/seats", "POST", { seats: 7 })).status, 200);
+  assert.equal((await call(w, "/billing/seats/reduce", "POST", { seats: 5 })).status, 200);
+  assert.equal((await call(w, "/billing/change", "POST", { plan: "starter", interval: "month" })).status, 200);
+  const u = await call(w, "/billing/seats/reduce/undo", "POST", {});
+  assert.equal(u.status, 409);
+  assert.match(u.json.error, /改套餐/);
+  assert.equal(Number((await sub(w.ws)).seatsNext), 5);
+});
+
+test("复核 I2：减少与「改成编辑者」同时发生——付款平台改完后复查人数，超了就撤回安排并 409", async () => {
+  const { addMember } = await import("./helpers/apps.ts");
+  const w = await freeWorkspace();
+  const s = await starterWithSeats(w, 4);
+  await addMember(w.ws, `${w.ws}_e1`, "editor"); // 编辑者 2 位
+  const ch = fake.fakeStripeChannel as any;
+  const orig = ch.scheduleSeats;
+  let first = true;
+  ch.scheduleSeats = async function (row: any, seats: number) {
+    if (first) {
+      first = false;
+      await addMember(w.ws, `${w.ws}_e2`, "editor"); // 另一位所有者同时把人改成编辑者：3 位
+    }
+    return orig.call(this, row, seats);
+  };
+  try {
+    const r = await call(w, "/billing/seats/reduce", "POST", { seats: 2 });
+    assert.equal(r.status, 409, r.text);
+    assert.match(r.json.error, /3 位编辑者/);
+  } finally {
+    ch.scheduleSeats = orig;
+  }
+  const row = await sub(w.ws);
+  assert.equal(row.seatsNext, null);
+  assert.equal(Number(row.seats), 4);
+  assert.equal(extraOf(s.subscriptionRef), 2, "付款平台那边恢复原数量");
+});
+
+test("复核 I3：减少前先和付款平台对齐周期（webhook 晚到、库里还是上一期时不按旧周期算）", async () => {
+  const w = await freeWorkspace();
+  const s = await starterWithSeats(w, 4);
+  const { repo } = await import("../server/db/data-source.ts");
+  const { BillingSubscriptions } = await import("../server/db/entities.ts");
+  await repo(BillingSubscriptions).update({ workspaceId: w.ws }, { periodStart: Number(s.periodStart) - 31 * DAY, periodEnd: Number(s.periodStart) });
+  const r = await call(w, "/billing/seats/reduce", "POST", { seats: 3 });
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.json.at, Number(s.periodEnd), "按付款平台的本期结束日");
+  assert.equal(r.json.seats, 4);
+  assert.equal(r.json.seatsNext, 3);
+});
+
+test("复核 I4：企业版 / 客户工作空间（合同）逾期时不能自助取消", async () => {
+  const w = await freeWorkspace();
+  const { repo } = await import("../server/db/data-source.ts");
+  const { BillingSubscriptions } = await import("../server/db/entities.ts");
+  await repo(BillingSubscriptions).update(
+    { workspaceId: w.ws },
+    { plan: "enterprise", status: "past_due", interval: "year", channel: "offline", currency: "JPY", seats: 15, periodStart: NOW - 400 * DAY, periodEnd: NOW - 35 * DAY, pastDueSince: NOW - 2 * DAY },
+  );
+  S.invalidateEntitlements(w.ws);
+  const r = await call(w, "/billing/cancel", "POST", {});
+  assert.equal(r.status, 400, r.text);
+  assert.match(r.json.error, /合同/);
+  assert.equal((await sub(w.ws)).plan, "enterprise");
+});

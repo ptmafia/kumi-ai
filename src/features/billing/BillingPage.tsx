@@ -30,7 +30,7 @@ import {
 } from "./billingCopy";
 import { onBillingChanged } from "./billingEvents";
 import { formatMoney } from "./format";
-import { CREDITS_REFERENCE, CREDITS_REFERENCE_FREE, chargeBreakdown, heroPrice, outNeed, seatsLine, entitlementValue, forecastRows, forecastView, planIncludes, termsLine, whenOutRows, seatPendingLine, seatReduce } from "./billingCopy";
+import { CREDITS_REFERENCE, CREDITS_REFERENCE_FREE, chargeBreakdown, heroPrice, outNeed, seatsLine, entitlementValue, forecastRows, forecastView, planIncludes, termsLine, whenOutRows, seatCanLine, seatPendingLine, seatReduce } from "./billingCopy";
 import { Facts } from "./Facts";
 import { SeatReduceDialog } from "./SeatReduceDialog";
 import { ENTITLEMENT_FIELDS } from "../../../shared/billing/entitlements";
@@ -417,7 +417,9 @@ export function BillingSections({ overview, now = Date.now(), h, detailsEditor }
         {/* 减少额外席位（B2）：下个周期生效、本期不退、生效前可撤回 */}
         {reduce.kind === "can" && (
           <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t border-divider pt-3">
-            <p className="m-0 min-w-0 flex-1 basis-64 text-caption text-ink-2">{t("空着的额外席位也按月收费，可以减少：下个周期起生效。")}</p>
+            <p className="m-0 min-w-0 flex-1 basis-64 text-caption text-ink-2">
+              <KeepDates text={seatCanLine(sub) ?? ""} />
+            </p>
             <Button variant="secondary" size="sm" data-seat-reduce onClick={h.reduceSeats}>
               {t("减少席位")}
             </Button>
@@ -425,7 +427,10 @@ export function BillingSections({ overview, now = Date.now(), h, detailsEditor }
         )}
         {reduce.kind === "full" && (
           <p className="m-0 border-t border-divider pt-3 text-caption text-ink-2" data-seat-full>
-            {t("额外席位都有人在用。要减少，先在「成员」把不需要搭建的人改为成员或查看者（不占席位），再回来减少。")}
+            {t("额外席位都有人在用。要减少，先到「成员」页，把不需要搭建内容的人改为「成员」或「查看者」角色（不占席位），再回来减少。")}{" "}
+            <button type="button" data-seat-full-members className="relative hit-area rounded-xs text-ink-2 underline underline-offset-2 outline-none focus-visible:shadow-focus" onClick={h.manageMembers}>
+              {t("去成员页")}
+            </button>
           </p>
         )}
         {reduce.kind === "scheduled" && (
@@ -438,10 +443,18 @@ export function BillingSections({ overview, now = Date.now(), h, detailsEditor }
             <p className="m-0 min-w-0 flex-1 basis-64 text-ui text-ink">
               <KeepDates text={pendingLine} />
             </p>
-            <Button variant="secondary" size="sm" data-seat-undo disabled={h.busy === "seat-undo"} onClick={h.undoSeatReduction}>
-              {h.busy === "seat-undo" && <Spinner aria-hidden />}
-              {t("撤回减少")}
-            </Button>
+            {reduce.kind === "pending" && reduce.canUndo ? (
+              <Button variant="secondary" size="sm" data-seat-undo disabled={h.busy === "seat-undo"} onClick={h.undoSeatReduction}>
+                {h.busy === "seat-undo" && <Spinner aria-hidden />}
+                {t("撤回减少")}
+              </Button>
+            ) : (
+              sub.scheduled && (
+                <p className="m-0 w-full text-caption text-ink-2">
+                  <KeepDates text={t("已安排 {date} 改为{plan}：席位要等那之后再调。", { date: formatBillingDate(sub.scheduled.at), plan: planName(sub.scheduled.plan) })} />
+                </p>
+              )
+            )}
           </div>
         )}
       </Block>
@@ -673,12 +686,12 @@ export function BillingPage() {
     cancel: () => {
       if (!sub) return;
       // 四问（B2）：什么时候生效、钱、哪些会变、能不能撤回；付款逾期时立即改为免费版
-      const f = cancelFacts(sub);
+      const f = cancelFacts(sub, { balance: overview?.balance ?? null });
       ask({
         title: f.title,
         description: <Facts rows={f.rows} />,
         confirmLabel: f.confirm,
-        cancelLabel: t("不取消"),
+        cancelLabel: f.keep,
         errorPrefix: t("取消订阅失败："),
         successMessage: f.success,
         onConfirm: async () => {

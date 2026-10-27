@@ -137,6 +137,14 @@ function geometryCheck() {
       if (r.right > innerWidth + 1 || r.left < -1) bad.push(`出视口「${el.textContent.trim().slice(0, 30)}」${Math.round(r.left)}–${Math.round(r.right)}`);
     }
   }
+  // 对话框里的按钮与文字不超出对话框（设计复核 I2：日文 390 宽时按钮压到边上）
+  for (const dlg of document.querySelectorAll('[role="alertdialog"]')) {
+    const d = dlg.getBoundingClientRect();
+    for (const el of dlg.querySelectorAll("button, p, dd, dt, h2")) {
+      const r = el.getBoundingClientRect();
+      if (r.width && (r.left < d.left + 8 || r.right > d.right - 8)) bad.push(`对话框里贴边或超出「${el.textContent.trim().slice(0, 20)}」${Math.round(r.left)}–${Math.round(r.right)} / ${Math.round(d.left)}–${Math.round(d.right)}`);
+    }
+  }
   return bad;
 }
 const USER_TEXT = ["Nathan的工作空间", "Acme DTC", "Nathan", "Lin", "Mei", "Ken", "Zhou", "开始使用 Kumi", "nathan@acme.example"];
@@ -207,7 +215,7 @@ try {
     await billing(page);
     const seats = await page.locator('[data-billing-section="seats"]').innerText();
     check(/编辑者 4 \/ 7/.test(seats) && /现在有 3 个空着/.test(seats), `席位块：${seats.replace(/\s+/g, " ")}`);
-    check(/空着的额外席位也按月收费，可以减少：下个周期起生效。/.test(seats) && !/联系我们/.test(seats), "银行卡订阅可以自助减少，不再写「联系我们」");
+    check(/可以减掉 2 个空着的额外席位，每月省 \$70：\d{4}-\d{2}-\d{2} 起生效，本期不退。/.test(seats) && !/联系我们/.test(seats), "银行卡订阅可以自助减少：能减几个、多少钱、哪天、不退");
     await ctx.close();
   }
 
@@ -251,6 +259,8 @@ try {
     await page.locator("[data-seat-pending]").waitFor({ timeout: 10000 });
     const toast = await page.locator("[data-sonner-toast]").first().innerText().catch(() => "");
     check(/已安排：\d{4}-\d{2}-\d{2} 起减到 5 个席位/.test(toast), `提示：${toast}`);
+    await toSection(page, "seats");
+    await shoot(page, "S3-确认后-提示", "zh", vp);
     await ctx.close();
   }
   const row1 = (await q("SELECT seats, seatsNext FROM billing_subscriptions WHERE workspaceId = ?", [WS]))[0];
@@ -303,6 +313,16 @@ try {
     await dialog(page).waitFor({ timeout: 5000 });
   });
   await ctl("setPastDueSince", { workspaceId: WS, at: Date.now() - 15 * DAY });
+  await everywhere("S7-逾期满14天-当前套餐", billing, { langs: ["zh", "en", "ja"] });
+  for (const lang of ["en", "ja"]) {
+    const vp = VIEWPORTS[0];
+    const { ctx, page } = await open(lang, vp);
+    await billing(page);
+    await page.locator("[data-billing-cancel]").click();
+    await dialog(page).waitFor({ timeout: 5000 });
+    await shoot(page, "S8-逾期满14天-取消确认框", lang, vp);
+    await ctx.close();
+  }
   {
     const vp = VIEWPORTS[1];
     const { ctx, page } = await open("zh", vp, { reducedMotion: true });
@@ -310,7 +330,7 @@ try {
     await page.locator("[data-billing-cancel]").click();
     await dialog(page).waitFor({ timeout: 5000 });
     const txt = await dialog(page).innerText();
-    check(/Kumi 模型现在因逾期暂停，改为免费版后按免费版的额度恢复。/.test(txt), "逾期满 14 天：确认框写 Kumi 模型会恢复");
+    check(/现在因逾期暂停；确认后立即恢复，按免费版的额度使用。/.test(txt), "逾期满 14 天：确认框第一行写 Kumi 模型会恢复");
     check(/这一步立即生效，不能撤回/.test(txt), "写清不能撤回、可以重新升级");
     await shoot(page, "S8-逾期满14天-取消确认框", "zh", vp);
     // S9 确认 → 免费版
@@ -325,7 +345,16 @@ try {
   }
   const fin = (await q("SELECT plan, status, channel, subscriptionRef FROM billing_subscriptions WHERE workspaceId = ?", [WS]))[0];
   check(fin.plan === "free" && fin.channel === "none" && !fin.subscriptionRef, `库里：${JSON.stringify(fin)}`);
-  await everywhere("S9-取消后-免费版", billing, { langs: ["en", "ja"] });
+  await everywhere("S9-取消后-免费版", billing, { langs: ["zh", "en", "ja"] });
+  // 取消后的账单列表（那期没扣成功的那张怎么显示：待拍板）
+  {
+    const vp = VIEWPORTS[0];
+    const { ctx, page } = await open("zh", vp);
+    await billing(page);
+    await toSection(page, "invoices");
+    await shoot(page, "S9-取消后-账单", "zh", vp);
+    await ctx.close();
+  }
   const outbound = (await ctl("outbound")).filter((o) => o.blocked);
   check(outbound.length === 0, `没有出网连接（${outbound.length}）`);
 } finally {

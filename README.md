@@ -4,7 +4,7 @@
 
 Kumi（取自中日文的「组 / 組」）是给营销与增长团队用的：接上 Meta、Google Ads、Shopify、Ptengine、GA4（或上传一份表格），问「上周哪个活动 ROAS 最低」马上有带出处的答案；每天早上首页「今天」先替你看一遍昨天的关键数和值得注意的变化；要暂停广告、调预算，Kumi 准备好、出一张确认卡，你点了才执行。答案按团队认可的口径算，下次它还记得。Kumi 负责取数、计算、起草、执行；人只做 Kumi 做不了的事：定口径、确认写操作、评审结论。
 
-多租户 B2B SaaS，中文 / English / 日本語界面，运行时是 pi 1.4.0（`@earendil-works/pi-durable`）。营销官网静态页在 [site/](site/)（见 [site/README.md](site/README.md)）。
+多租户 B2B SaaS，中文 / English / 日本語界面，浅色 / 深色外观（默认跟随系统，账号菜单「外观」里换，换设备一致），运行时是 pi 1.4.0（`@earendil-works/pi-durable`）。营销官网静态页在 [site/](site/)（见 [site/README.md](site/README.md)）。
 用户帮助站在 [help/](help/)（Astro Starlight，中英日三语，独立构建与部署，和主项目互不依赖，见 [help/README.md](help/README.md)）。配了 `KUMI_HELP_URL` 时，用户问 Kumi 自己怎么用，Kumi 会查帮助站、引用原文并附链接。
 
 ---

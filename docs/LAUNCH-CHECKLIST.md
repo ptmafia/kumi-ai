@@ -109,7 +109,6 @@
 
 - 常见平台（Google、Meta 等）由 Kumi 托管 OAuth 应用（要过平台审核）；现在由客户自带。
 - 用户组（目录权限按组授权）；「评估员」授权；外部评审人（经分享链接加入评审单，`asset_links.audience = "review"`、`review_reviewers.reviewerKind = "link"` 已预留）。
-- 暗色模式：方向见 [design-system.md](design-system.md)「暗色模式」，暗色取值已在 `src/styles/tokens-dark.css`（目前只给 MCP Apps 确认卡用），应用本体仍是 `color-scheme: light`。
 - 减少编辑者席位（现在只能增加，减少由平台管理员改）；Stripe Tax；试用中线下付款时是否立即作废试用积分。
 - 个人记忆：临时对话（不进记忆、不参考记忆）；往期对话从关键词匹配换成语义检索（`ChatHistoryRetriever` 接口不变）。
 - 本体：广告活动状态显示平台原值（active / paused）改成带显示名的单选；评审单「说明」显示发起人的理由；导入时「负责人」列对不上成员（「小王」这类简称）时在导入预览里选对应成员。

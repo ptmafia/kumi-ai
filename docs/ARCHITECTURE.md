@@ -396,6 +396,16 @@ OAuth（`server/oauth.ts`）：`KumiOAuthProvider` 实现 pi-mcp 的 `OAuthClien
 - **不用内容列的**（写在 `tests/page-layout.test.ts` 的 `ROUTES` 里，每条有原因）：首页（没有页头，640px 居中列，本来就居中）；会话页（顶栏是整个会话窗格的 48px 工具栏，右侧还会打开产物分栏；对话正文是 720px 居中阅读列——和首页一起是居中的参照）；Agent 编辑页（左右分栏的工作区）；资产详情的页面 / 文件 / 项目包预览与数据表（内容本身就是一张画布）；应用页（iframe 铺满）；登录、邀请、验证邮箱、公开链接、授权确认、MCP 确认这些不在应用框架里的整屏页，以及分享链接的中转页。
 - **守门**：`tests/page-layout.test.ts`——每个路由都归了类、页头声明的列宽与归类一致、`src` 里任何页头都属于一个已归类的页面；新路由不归类就失败。几何走查 `scripts/wide-layout-walkthrough.mjs`（先 `npm run build`）：门槛种子 + 空工作空间，所有路由在 1440 / 1920 / 2560 / 3440 / 390 下截图，量页头内容区、操作按钮与正文的左右边和居中偏移（`report.json`）。
 
+### 外观（暗色主题）
+
+跟随系统（默认）/ 浅色 / 深色，账号菜单「外观 ›」里选，立即生效不刷新（设计 [2026-10-26-dk-design.md](superpowers/specs/2026-10-26-dk-design.md)，视觉规则见 [design-system.md](design-system.md) §10）。
+
+- **存在哪**：账号上 `users.theme`（迁移 `1758000079650-UserTheme`，`PATCH /auth/theme`，`/auth/status` 与 bootstrap 的 `user.theme` 带回；拿到 bootstrap 时每个账号每次加载采用一次，之后的后台刷新不覆盖刚选的）；本机 `localStorage["kumi-theme"]`（首帧）；cookie `kumi-theme`（服务端页面）。
+- **怎么生效**：结果只是 `<html data-theme="light|dark">`。`index.html` `<head>` 里的内联脚本在样式生效前按本机记住的选择 / 系统写好（与 `src/lib/theme.ts` 同一套规则，测试在假浏览器里跑它）；`src/lib/theme.ts` 管选择、系统变化（`matchMedia`）、跨标签页（`storage` 事件）、`theme-color`、切换那一帧关过渡；`useResolvedTheme()` 给提示条（Sonner）与嵌入界面的宿主用。暗色取值在 `src/styles/tokens-dark.css`。
+- **嵌入的界面**：`AppView` / `PreviewAppView` 握手时 `hostContext.theme` 传当前外观，外观变了 `setContext({ theme })` 推 `ui/notifications/host-context-changed`。应用模板（`kumi-theme.css` 由 `scripts/gen-builtin-skills.mjs` 从 tokens.css + tokens-dark.css 生成）在 `<html data-kumi-theme="follow">` 时由 `kumi-sdk.js` 写 `data-theme`。HTML 资产与邮件预览不跟随。
+- **服务端页面**：OAuth 回调页与 MCP 授权出错页用 `server/page-tokens.ts` 的两套色值，按 cookie 或 `prefers-color-scheme`。
+- **守门**：`tests/design-lint.test.ts` 规则 18（颜色变量都有暗色值、`@theme` 不写色值、`server/` 下色值只在 page-tokens、`src` 不写颜色关键字）；`tests/theme-contrast.test.ts`（两种外观逐对算对比度）；走查 `scripts/dk-walkthrough.mjs`，另有 `scripts/dk-dark-preload.mjs` 让任何现有走查在暗色下重跑（`node --import tsx --import ./scripts/dk-dark-preload.mjs scripts/<x>-walkthrough.mjs`）。
+
 ## 侧栏与首页
 
 侧栏（方案 D，`src/app/Sidebar.tsx`、`sidebarNav.ts`、`WorkspaceMenu.tsx`、`SidebarRail.tsx`）只放每天要用的：「新会话」与搜索（⌘K）、「等你处理 N」（打开「等你处理」页；数字只数卡着的事，只剩不急的出项不出数，什么都没有不出，见「等你处理（决策台）」）、界面配置里提上来的入口（见下节）、会话列表（`RECENT_PATH`：普通会话与自动化会话）、底部一行「工作空间」——点开是菜单：本体、资产库、自动化（后面是数量）、连接与能力（`teamNav()`），固定的应用（前 `WORKSPACE_PINNED_VISIBLE` = 3 个，正在看的应用不在里面时接在后面），「全部应用」（应用目录与商店，`#/apps`）；再下面是账号行（账号菜单里有工作空间设置、个性化、语言等）。展开的侧栏、窄屏抽屉、收起后的图标栏共用同一张表与判断。应用另有两条直达路：⌘K 按名字打开、在会话里让 Kumi 打开。

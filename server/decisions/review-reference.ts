@@ -27,6 +27,10 @@ export const REF_RETRY_MS = 10 * 60_000;
 export const REF_MAX_TOKENS = 800;
 /** 策略清单在进程内留多久（list 每次打开都要用；改了策略最多晚这么久重新对照） */
 const STRATEGY_TTL_MS = 30_000;
+/** 同时在生成的上限（进程内） */
+export const REF_MAX_INFLIGHT = 3;
+/** list 里读策略最多等多久（冷启动的大本体可能很慢）：超过先不写参考，读完的结果留给下一次 */
+export const REF_STRATEGY_WAIT_MS = 1_000;
 /** 还在生成时，界面过多久再取一次 */
 export const REF_REFRESH_MS = 4_000;
 
@@ -82,7 +86,9 @@ export function parseReference(raw: string, strategies: Strategy[]): RefDraft | 
   }
   if (typeof v?.strategy !== "string" || typeof v.note !== "string") return null;
   // 模型常照着清单的写法带上括号或引号（「…」“…”"…"）：去掉首尾的再逐字比
-  const title = v.strategy.trim().replace(/^[「『“"'《【]+|[」』”"'》】]+$/g, "").trim();
+  const said = v.strategy.trim();
+  const stripped = said.replace(/^[「『“"'《【]+|[」』”"'》】]+$/g, "").trim();
+  const title = strategies.some((s) => s.title === said) ? said : stripped;
   if (!strategies.some((s) => s.title === title)) return null;
   const note = clip(v.note.replace(/\s+/g, " ").trim(), REF_NOTE_MAX);
   return note ? { strategy: title, note } : null;
@@ -200,7 +206,8 @@ export function reviewReference(ctx: Context, review: ReviewInput, locale: Local
   const hit = cache.get(key);
   if (hit?.state === "ready") return hit.draft ? { ref: { text: dt(msg("decisions::{text}"), { text: hit.draft.note }), source: dt(msg("decisions::对照策略与原则「{name}」"), { name: hit.draft.strategy }) }, pending: false } : { pending: false };
   if (hit?.state === "failed" && hit.until > now) return { pending: false };
-  if (!inflight.has(key)) void generate(ctx, key, review, locale, strategies);
+  // 同时最多调 REF_MAX_INFLIGHT 次（重启、改策略后一次打开很多张评审时不一齐打出去）；排不上的下一次再排
+  if (!inflight.has(key) && inflight.size < REF_MAX_INFLIGHT) void generate(ctx, key, review, locale, strategies);
   return { pending: true };
 }
 

@@ -28,7 +28,8 @@ export type DecisionSource = {
   kind: DecisionKind;
   list(ctx: Context, now: number): Promise<DecisionItem[]>;
   decide(ctx: Context, req: DecideRequest): Promise<DecisionOutcome>;
-  revert?(ctx: Context, req: RevertRequest): Promise<{ done: DecisionText }>;
+  /** redo: false = 这次没真的做回去（例如恢复要先评审），之后不给「重新做」 */
+  revert?(ctx: Context, req: RevertRequest): Promise<{ done: DecisionText; redo?: false }>;
   /** 可选：撤回之后又要再做一次（p2「又要暂停」）。拿到的是撤回时用的那份 revert.data；返回新的结果与撤回方式（回执回到「已执行」） */
   redo?(ctx: Context, req: RevertRequest): Promise<DecisionOutcome>;
   /** 可选：这个人请别人做、还在等的（成员请所有者开通……）——只给进展，不是要他拍板的事；页面上「你在等的」一行 */

@@ -12,7 +12,7 @@ import { repo } from "../../db/data-source.ts";
 import { AssetReviews, Assets, ReviewReviewers, Users } from "../../db/entities.ts";
 import { registerDecisionSource } from "../registry.ts";
 import { json } from "./common.ts";
-import { activeStrategies, REF_REFRESH_MS, reviewReference } from "../review-reference.ts";
+import { activeStrategies, REF_REFRESH_MS, REF_STRATEGY_WAIT_MS, reviewReference } from "../review-reference.ts";
 import type { Locale } from "../../../shared/i18n/index.ts";
 
 /** 这个人上一次列出时有参考还在生成（清单带 refreshIn，界面过几秒再取） */
@@ -33,9 +33,13 @@ registerDecisionSource({
     pendingFor.delete(`${ctx.workspaceId}:${ctx.userId}`);
     if (!open.length) return [];
     // 参考：对照团队的「策略与原则」（不等模型，没有就先不写；server/decisions/review-reference.ts）
-    const strategies = await activeStrategies(ctx, now);
-    const locale = strategies.length ? await localeOf(ctx.userId) : "zh";
+    // 读策略最多等 1 秒：冷启动的大本体可能很慢，这里不能拖住整类评审（超过 8 秒会变成「取不到」）；没读完先不写参考，读完的留给下一次
     let pending = false;
+    const strategies = await Promise.race([activeStrategies(ctx, now), new Promise<null>((r) => setTimeout(() => r(null), REF_STRATEGY_WAIT_MS).unref?.())]).then((x) => {
+      if (x === null) pending = true;
+      return x ?? [];
+    });
+    const locale = strategies.length ? await localeOf(ctx.userId) : "zh";
     const names = new Map((await repo(Assets).find({ where: { id: In(open.map((r) => r.id)), workspaceId: ctx.workspaceId, deletedAt: IsNull() }, select: { id: true, name: true } })).map((a) => [a.id, a.name]));
     const who = new Map((await repo(Users).find({ where: { id: In([...new Set(open.map((r) => r.createdBy))]) }, select: { id: true, name: true } })).map((u) => [u.id, u.name]));
     const items = open

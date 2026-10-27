@@ -74,7 +74,9 @@ export function badgeView(desk: Pick<DecisionDesk, "items" | "gaps"> | null, hid
   if (!desk) return { show: fallback > 0, count: fallback, plus: false, text: fallback > 0 ? String(fallback) : "" };
   const v = deskView(desk, hidden);
   const plus = v.blockingGaps.length > 0;
-  const count = v.blocking.length + v.blockingGaps.reduce((n, k) => n + Math.max(0, carry[k] ?? 0), 0);
+  // 沿用的件数减掉本地刚拍过 / 正在等 5 秒的那几件（上次那份里已经处理掉的不再算）
+  const handled = (k: DecisionKind) => [...hidden].filter((id) => id.startsWith(`${k}:`)).length;
+  const count = v.blocking.length + v.blockingGaps.reduce((n, k) => n + Math.max(0, (carry[k] ?? 0) - handled(k)), 0);
   return { show: count > 0 || plus || v.later.length > 0, count, plus, text: count ? `${count}${plus ? "+" : ""}` : "" };
 }
 

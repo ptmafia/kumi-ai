@@ -188,5 +188,6 @@ const dict: Record<string, string> = {
   "decisions::{text}": "{text}",
   "decisions::对照策略与原则「{name}」": "checked against “{name}” in Strategy & principles",
   "decisions::评审 · {who}在等你的意见": "Review · {who} is waiting for your feedback",
+  "平台没有确认这一步做成了，稍后再看，或去会话里看": "The platform didn’t confirm this went through. Check again later, or see the conversation",
 };
 export default dict;

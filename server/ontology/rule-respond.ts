@@ -937,7 +937,9 @@ export async function redoPrepared(ctx: Context, actionId: string): Promise<{ ti
     await submitActionReview(user, rt!, a!, plan, args, { sessionId: run?.sessionId ?? "", via: `decisions:redo:${meta!.ruleId}`, reviewers: route.reviewers, locale: await userLocale(ctx.userId) });
     return { title: a!.title, object, status: "review" };
   }
-  await executeAction(user, rt!, a!, plan, args, { actionId: newId("act"), via: "decisions:redo", audit: { ruleId: meta!.ruleId, ruleRunId: meta!.runId, redoOf: actionId } });
+  const done = await executeAction(user, rt!, a!, plan, args, { actionId: newId("act"), via: "decisions:redo", audit: { ruleId: meta!.ruleId, ruleRunId: meta!.runId, redoOf: actionId } });
+  // 平台没确认做没做成：不当成做成了（restored 留着，之后还能再点）
+  if ((done as { unknown?: boolean } | undefined)?.unknown) fail(409, "平台没有确认这一步做成了，稍后再看，或去会话里看");
   const { restored: _r, ...rest } = res;
   await repo(Actions).update({ id: actionId }, { result: JSON.stringify({ ...rest, redone: { at: Date.now() } }) });
   const before = beforeOf(plan);

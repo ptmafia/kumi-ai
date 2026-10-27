@@ -113,3 +113,23 @@ test("HTTP：POST /decisions/receipts/:id/redo", async () => {
   assert.equal(x.status, 200, x.text);
   assert.equal(zh(x.body.done), "已重新暂停「A」「B」");
 });
+
+test("复核 M4：重新做进行中，旧的「恢复原样」按钮（另一个标签页）点不进来", async () => {
+  open = true;
+  const done = await S.decide(owner, item.id, "approve", undefined, { now: 200 });
+  await S.revertDecision(owner, done.id, { now: 210 });
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  const src = (await import("../server/decisions/registry.ts")).decisionSource("rule_action")!;
+  const orig = src.redo!;
+  src.redo = async (c, req) => {
+    await gate;
+    return orig(c, req);
+  };
+  const redo = S.redoDecision(owner, done.id, { now: 220 });
+  await new Promise((r) => setTimeout(r, 30));
+  await assert.rejects(S.revertDecision(owner, done.id, { now: 221 }), (e: any) => e.status === 409, "重新做还没完，不能同时恢复");
+  release();
+  await redo;
+  src.redo = orig;
+});

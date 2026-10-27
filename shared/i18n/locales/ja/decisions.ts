@@ -188,5 +188,6 @@ const dict: Record<string, string> = {
   "decisions::{text}": "{text}",
   "decisions::对照策略与原则「{name}」": "戦略と原則「{name}」と照らし合わせ",
   "decisions::评审 · {who}在等你的意见": "レビュー · {who}さんが意見を待っています",
+  "平台没有确认这一步做成了，稍后再看，或去会话里看": "プラットフォームで完了が確認できませんでした。あとで確認するか、会話で確認してください",
 };
 export default dict;

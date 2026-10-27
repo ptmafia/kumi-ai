@@ -220,6 +220,9 @@ test("恢复原样也守评审规矩：反向动作要评审时提交评审，�
   const back = await S.revertDecision(owner, done.id, { now: clock + 3 });
   assert.match(zh(back.result?.text), /恢复要先评审：已提交 1 个/);
   assert.equal(posts().length, writes, "没有直接改回 6000");
+  // 复核 I1：恢复只是提交了评审、还没真的恢复：不给「重新做」（点了也只会报错）
+  assert.equal(back.redoLabel, undefined);
+  await assert.rejects(S.redoDecision(owner, done.id, { now: clock + 4 }), (e: any) => e.status === 409);
 });
 
 test("p2 又要暂停：恢复原样之后「重新暂停广告活动」→ 平台上再暂停一次；之后还能再恢复原样", async () => {

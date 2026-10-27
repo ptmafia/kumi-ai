@@ -176,7 +176,7 @@ registerDecisionSource({
     if (!names.length && !reviewed.length && first) throw first;
     // 有没成的：报错（回执不算撤回，按钮还在），再点一次只做没恢复的那几个
     if (failed) fail(409, "{ok} 个已恢复，{failed} 个没成，再点一次接着恢复，或去会话里看原因", { ok: names.length + reviewed.length, failed });
-    if (reviewed.length) return { done: dt(msg("decisions::恢复要先评审：已提交 {n} 个，评审通过后执行"), { n: reviewed.length }) };
+    if (reviewed.length) return { done: dt(msg("decisions::恢复要先评审：已提交 {n} 个，评审通过后执行"), { n: reviewed.length }), redo: false as const };
     return { done: dt(msg("decisions::已{action}：{names}"), { action: title }, { names }) };
   },
   async redo(ctx, { data }) {

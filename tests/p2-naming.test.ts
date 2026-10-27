@@ -31,3 +31,10 @@ test("英日译文：Automated rule / 自動ルール", async () => {
   assert.equal(translate("en", "hatch::看自动规则"), "View automated rules");
   assert.equal(translate("ja", "hatch::建第一条自动规则"), "最初の自動ルールを作る");
 });
+
+test("英文同样叫 automated rule：上手话术与首页说明", async () => {
+  const { translate } = await import("../shared/i18n/index.ts");
+  const { COPY } = await import("../server/onboarding/copy.ts");
+  for (const k of ["hatchGeneric", "hatchMisread", "hatchGrown"] as const) assert.match(translate("en", COPY[k], { role: "Paid ads", platform: "Meta" }), /automated rule alerts/);
+  assert.match(translate("en", "today::每天早上先替你看一遍昨天的关键数；指标异常、自动规则提醒、要你拍板的事都放在这里，每条都写清为什么。"), /automated rule alerts/);
+});

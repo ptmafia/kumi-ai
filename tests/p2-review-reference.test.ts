@@ -153,16 +153,25 @@ test("缓存不在时（重启过 / 策略改过）：list 不等模型，先不
   assert.ok(desk.refreshIn && desk.refreshIn > 0, "告诉界面过一会儿再取");
   release();
   await flush();
-  const again = await S.listDecisions(lin);
+  // 同时最多生成 3 张：界面按 refreshIn 再取几次，排到这张就有了；全部生成完之后不再带 refreshIn
+  let again = await S.listDecisions(lin);
+  for (let i = 0; i < 10 && again.refreshIn; i++) {
+    await flush();
+    again = await S.listDecisions(lin);
+  }
   assert.equal(zh(again.items.find((x) => x.id === `review:${r.id}`)!.reference?.source), "对照策略与原则「不打价格战」");
   assert.equal(again.refreshIn, undefined);
   // 策略改了：重新对照一次
   prompts.length = 0;
   answer = '{"strategy":"新客获取优先","note":"改了策略之后的参考"}';
   useStrategies([...STRATS, { id: "o3", title: "新加的一条", text: "{}" }]);
-  const open = (await S.listDecisions(lin)).items.filter((x) => x.kind === "review").length;
-  await flush();
-  assert.equal(prompts.length, open, "每张开着的评审按新策略重新对照一次");
+  let d = await S.listDecisions(lin);
+  const open = d.items.filter((x) => x.kind === "review").length;
+  for (let i = 0; i < 10 && d.refreshIn; i++) {
+    await flush();
+    d = await S.listDecisions(lin);
+  }
+  assert.equal(prompts.length, open, "每张开着的评审按新策略重新对照一次（分批，每批最多 3 张）");
   await S.listDecisions(lin);
   await flush();
   assert.equal(prompts.length, open, "之后不再调");
@@ -183,4 +192,56 @@ test("模型看到的内容有上限：卡片 ≤ 2400 字、策略最多 12 条
   // 真实模型小对照里见到的：照着清单的写法带上了括号（「新客获取优先」/ “No price wars”）——去掉首尾的括号引号再逐字比
   assert.equal(RR.parseReference('{"strategy":"「新客获取优先」","note":"再营销 70%"}', STRATS)?.strategy, "新客获取优先");
   assert.equal(RR.parseReference('{"strategy":"“不打价格战”","note":"x"}', STRATS)?.strategy, "不打价格战");
+});
+
+test("复核 I2：读策略慢（冷启动的大本体）时清单不等它——评审照常列出、不变成「取不到」，参考下一次再给", async () => {
+  RR._resetReviewReferencesForTests();
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  RR._setStrategiesForTests(async () => {
+    await gate;
+    return STRATS;
+  });
+  answer = '{"strategy":"新客获取优先","note":"慢策略之后的参考"}';
+  const t0 = Date.now();
+  const desk = await S.listDecisions(lin);
+  assert.ok(Date.now() - t0 < 2500, `没等读策略（${Date.now() - t0}ms）`);
+  assert.ok(!desk.gaps.some((g) => g.kind === "review"), "评审这一类没有变成取不到");
+  assert.ok(desk.items.some((x) => x.kind === "review"));
+  assert.ok(desk.refreshIn, "告诉界面过一会儿再取");
+  release();
+  await new Promise((r) => setTimeout(r, 50));
+  await S.listDecisions(lin);
+  await flush();
+  const again = await S.listDecisions(lin);
+  assert.ok(again.items.some((x) => x.kind === "review" && x.reference), "下一次就有参考了");
+  useStrategies(STRATS);
+});
+
+test("复核 I3：一次列出很多张没生成过的评审，同时只调 3 次模型，其余下一次再排", async () => {
+  RR._resetReviewReferencesForTests();
+  useStrategies([...STRATS, { id: "o9", title: "又一条", text: "{}" }]);
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  let running = 0;
+  let peak = 0;
+  answer = async () => {
+    running++;
+    peak = Math.max(peak, running);
+    await gate;
+    running--;
+    return '{"strategy":null}';
+  };
+  const open = (await S.listDecisions(lin)).items.filter((x) => x.kind === "review").length;
+  assert.ok(open > 3, `开着的评审够多（${open}）`);
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(peak, 3, `同时最多 3 次（${peak}）`);
+  release();
+  await flush();
+  useStrategies(STRATS);
+});
+
+test("复核 M7：标题本身带括号的策略，模型原样写回也认", () => {
+  const xs = [{ id: "q1", title: "「新客」优先", text: "{}" }];
+  assert.equal(RR.parseReference('{"strategy":"「新客」优先","note":"x"}', xs)?.strategy, "「新客」优先");
 });

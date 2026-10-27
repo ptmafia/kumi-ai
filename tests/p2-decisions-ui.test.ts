@@ -101,3 +101,9 @@ test("5 首页一行和侧栏同一个数：取不到的那一类同样沿用上
   const { readFileSync } = await import("node:fs");
   assert.match(readFileSync(new URL("../src/features/decisions/Lists.tsx", import.meta.url), "utf8"), /homeLine\(s\.desk, hidden, s\.carry\)/);
 });
+
+test("复核 M8：沿用上次的件数时，减掉本地刚拍过 / 正在等 5 秒的那几件", () => {
+  const gap = { items: [], gaps: [{ kind: "rule_action" as const }] };
+  assert.equal(badgeView(gap, new Set(["rule_action:a", "rule_action:b"]), 0, { rule_action: 2 }).text, "", "上次的 2 件都已在本地拍过");
+  assert.equal(badgeView(gap, new Set(["rule_action:a"]), 0, { rule_action: 2 }).text, "1+");
+});

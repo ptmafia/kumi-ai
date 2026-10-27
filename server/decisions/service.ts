@@ -57,7 +57,9 @@ async function dayStart(workspaceId: string, now: number, plusDays = 0): Promise
 function receiptOf(r: DecisionReceiptRow): DecisionReceipt {
   const rev = parse<{ label?: DecisionText; redo?: DecisionText } | null>(r.revert, null);
   // 撤回成功（结果写的是 done）之后，来源给过 redo 的：能再做一次
-  const redo = r.revertedAt != null && rev?.redo && parse<{ state?: string } | null>(r.result, null)?.state === "done" ? rev.redo : undefined;
+  // 撤回真的做成了（结果写 done、来源没说「只是提交了评审」）才给「重新做」
+  const res = parse<{ state?: string; redo?: boolean } | null>(r.result, null);
+  const redo = r.revertedAt != null && rev?.redo && res?.state === "done" && res.redo !== false ? rev.redo : undefined;
   return {
     id: r.id,
     itemId: r.itemId,
@@ -234,7 +236,8 @@ export async function revertDecision(ctx: Context, receiptId: string, o: { now?:
   try {
     if (!src?.revert) fail(409, "这一步不能撤回");
     const out = await src.revert(ctx, { data: rev.data, receipt: receiptOf(row), now });
-    const result = JSON.stringify({ state: "done", text: out.done, at: now });
+    // redo: false = 这次撤回没真的做回去（例如恢复要先评审），之后不给「重新做」
+    const result = JSON.stringify({ state: "done", text: out.done, at: now, ...(out.redo === false ? { redo: false } : {}) });
     await repo(DecisionReceipts).update({ id: row.id }, { result });
     return receiptOf({ ...row, revertedAt: now, result });
   } catch (e) {
@@ -255,16 +258,18 @@ export async function redoDecision(ctx: Context, receiptId: string, o: { now?: n
   if (!row) fail(404, "找不到这次处理记录");
   const rev = parse<{ label?: DecisionText; data?: unknown; redo?: DecisionText } | null>(row.revert, null);
   const src = decisionSource(row.kind as DecisionKind);
-  if (row.revertedAt == null || !rev?.redo || !src?.redo || parse<{ state?: string } | null>(row.result, null)?.state !== "done") fail(409, "这一步现在不用重新做");
-  const claimed = await repo(DecisionReceipts).update({ id: row.id, revertedAt: row.revertedAt! }, { revertedAt: null, result: null });
+  const res = parse<{ state?: string; redo?: boolean } | null>(row.result, null);
+  if (row.revertedAt == null || !rev?.redo || !src?.redo || res?.state !== "done" || res.redo === false) fail(409, "这一步现在不用重新做");
+  // 先占住：revertedAt 留着、结果写成「正在重新做」——另一个标签页里旧的「恢复原样」（按 revertedAt 为空占）和第二次重新做（要求结果是 done）都进不来
+  const claimed = await repo(DecisionReceipts).update({ id: row.id, revertedAt: row.revertedAt!, result: row.result! }, { result: JSON.stringify({ state: "redoing", at: now }) });
   if (!claimed.affected) fail(409, "这件事正在处理，稍等一下");
   try {
     const out = await src!.redo!(ctx, { data: rev!.data, receipt: receiptOf(row), now });
-    const patch = { done: JSON.stringify(out.done), revert: out.revert ? JSON.stringify({ ...out.revert, redo: rev!.redo }) : null, createdAt: now };
+    const patch = { done: JSON.stringify(out.done), revert: out.revert ? JSON.stringify({ ...out.revert, redo: rev!.redo }) : null, createdAt: now, revertedAt: null, result: null };
     await repo(DecisionReceipts).update({ id: row.id }, patch);
     return receiptOf({ ...row, ...patch, revertedAt: null, result: null });
   } catch (e) {
-    await repo(DecisionReceipts).update({ id: row.id }, { revertedAt: row.revertedAt, result: row.result });
+    await repo(DecisionReceipts).update({ id: row.id }, { result: row.result });
     throw e;
   }
 }

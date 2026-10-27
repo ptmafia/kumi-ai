@@ -34,9 +34,16 @@ test("替身里正在跑的命令，命令行里不带守卫原文：别的测�
     assert.equal(out.value?.exitCode, 0, JSON.stringify(out));
     assert.match(out.value?.stdout ?? "", new RegExp(mark));
     // 守卫照常：替身命令里的 pkill 对别的模式仍是空操作
-    const g = await call("/env/exec", { envId, command: 'pkill -f "npm run"; echo kept' });
-    assert.equal(g.value?.exitCode, 0, JSON.stringify(g));
-    assert.match(g.value?.stdout ?? "", /kept/);
+    const g = await call("/env/exec", { envId, command: "type -t pkill" });
+    assert.equal((g.value?.stdout ?? "").trim(), "function", "pkill 是守卫函数，不是宿主机的 pkill");
+    // 复核 M10：守卫文件只在开沙箱时写一次，执行命令时不再改写（不会有 bash 读到写了一半的空文件）
+    const { statSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const f = join([...sbx.roots.values()][0], ".fake-sandbox-guard.sh");
+    const m0 = statSync(f).mtimeMs;
+    await new Promise((r) => setTimeout(r, 20));
+    await call("/env/exec", { envId, command: "true" });
+    assert.equal(statSync(f).mtimeMs, m0);
   } finally {
     await sbx.stop();
   }

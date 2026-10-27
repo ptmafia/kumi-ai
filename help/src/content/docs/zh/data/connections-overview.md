@@ -33,6 +33,7 @@ verified: 2026-10-25@fff2ba85
 | MCP 连接 | 一个 MCP 服务地址、授权方式，以及你勾选允许使用的工具 | 「Ptengine」连接，授权范围只有读取 |
 | 平台数据包 | Kumi 内置的、把某个平台的数据整理成本体对象和指标的做法 | Meta 的数据包生成「广告账户」「广告活动」「每日广告花费」和「ROAS（平台口径）」等指标 |
 | 凭据 | 令牌、密钥或授权。加密保存，只在连接页里填，Kumi 和对话里都看不到 | Meta 系统用户令牌、Shopify 的 Client ID 与 Client Secret |
+| Kumi 的应用授权 | 部署开了 Kumi 自己的 Google / Shopify 应用时，Google Ads、GA4、Shopify 不用建应用、不用填凭据：所有者点「授权」或「在 Shopify 安装」，在平台页面点「允许 / 安装」就接好；企业仍可改用自己的应用 | 卡片上的 **授权 Google Ads**、**在 Shopify 安装** |
 
 现在有数据包的平台有五个：**Meta 广告、Google Ads、Shopify、GA4、Ptengine**。前四个走系统集成，Kumi 代码里有它们的只读模板，说一句就当场建好、不出确认卡；Ptengine 走 MCP。没有数据包的平台（TikTok、LINE 広告、Amazon Ads 等）也能接，只是 Kumi 要按平台文档起草集成，接好后不会自动生成本体，见 [接入其他平台与自建系统](/zh/data/other-platforms/)。
 

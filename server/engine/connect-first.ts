@@ -22,6 +22,7 @@ import { STANDARD_PLATFORMS } from "../../shared/ontology/standard-actions.ts";
 import { looselyNamedStandard, type PlatformName } from "../../shared/platform-names.ts";
 import type { IntentNow } from "./decide/submit.ts";
 import { platformLabel } from "../../shared/ontology/labels.ts";
+import { hostedPlatformOf } from "../integrations/hosted.ts";
 import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
 import type { StandardPlatform } from "../../shared/ontology/standard-actions.ts";
 import type { PrefillReply } from "./durable/generation-params.ts";
@@ -45,7 +46,11 @@ export type ConnectPlan = {
    * 复用它——不再建，进入接入模式（target 是它），用不带参数的读动作试调用一次出「去连接」卡（probe），停在填令牌那一步。
    * 同平台有几个时取最近改过的那个。probe 为空（缺动作、写法不对）时第 1 轮之后交给模型按接入技能补
    */
-  reuse?: { id: string; name: string; reauth: boolean; probe: string | null };
+  reuse?: { id: string; name: string; reauth: boolean; probe: string | null; /** 复用的集成的基础地址（托管 Shopify：店铺已知时收尾直接说「在 Shopify 安装」） */ baseUrl?: string };
+  /** 用 Kumi 的平台应用授权（托管，server/integrations/hosted.ts）：收尾说点卡片上的「授权 X」，不再说建 OAuth 客户端 */
+  hosted?: boolean;
+  /** 发起人是工作空间所有者（整个工作空间共用的授权只有所有者能做；编辑者请所有者授权） */
+  owner?: boolean;
   locale: Locale;
   ids: { start: string; save: string };
   /** 退出接入模式要用（拒绝 / 没接上时，乔布斯评审 P0-6） */
@@ -111,6 +116,7 @@ async function decide(rec: RunRecord, content: unknown, tools: ReadonlySet<strin
   const usable = !!src.integration && src.integration.ready && src.integration.connected && !src.integration.missing.length && !src.integration.mismatched.length;
   if (usable) return null;
   let reuse: ConnectPlan["reuse"];
+  let reuseHosted = false;
   if (src.integration) {
     const found = await reusableIntegration(rec.ctx, platform);
     if (!found) return null;
@@ -121,9 +127,11 @@ async function decide(rec: RunRecord, content: unknown, tools: ReadonlySet<strin
       const { probeAction } = await import("../integrations/copy.ts");
       probe = probeAction(integ.data)?.name ?? null;
       const { connectionOf } = await import("../integrations/credentials.ts");
-      reauth = !!(await connectionOf(rec.ctx, integ as never).catch(() => null))?.needsReauth;
+      const conn = await connectionOf(rec.ctx, integ as never).catch(() => null);
+      reauth = !!conn?.needsReauth;
+      reuseHosted = !!conn?.hosted;
     }
-    reuse = { id: pick.id, name: pick.name, reauth, probe };
+    reuse = { id: pick.id, name: pick.name, reauth, probe, ...(typeof (integ.data as { baseUrl?: unknown })?.baseUrl === "string" ? { baseUrl: (integ.data as { baseUrl: string }).baseUrl } : {}) };
   } else if (!src.problems.some((p) => p.code === "integration_missing")) return null;
   const { basisLang } = await import("../ontology/basis.ts");
   const lang = await basisLang(tc);
@@ -140,6 +148,8 @@ async function decide(rec: RunRecord, content: unknown, tools: ReadonlySet<strin
     kind,
     integration: reuse ? null : (def as Record<string, unknown> | null),
     ...(reuse ? { reuse } : {}),
+    hosted: reuse ? reuseHosted : !!(def && hostedPlatformOf(def as never)),
+    owner: rec.ctx.role === "owner",
     locale,
     ids: { start: callId(rec.runId, "s"), save: callId(rec.runId, "i") },
     ctx: rec.ctx,
@@ -311,11 +321,28 @@ const STEP: Partial<Record<StandardPlatform, string>> = {
 /** Shopify 话里已经给了店铺（建好的就是那家店）：不再叫人填店铺地址（代码复核 Minor） */
 const SHOPIFY_STEP_KNOWN = msg("在上面的卡片上点「去连接」，在 Shopify 开发者后台建一个只读应用、装到店铺，把 Client ID 和 Client Secret 填进来（只在集成页面里填，我看不到）");
 const UPLOAD_HINT = msg("手上有导出的表格的话，也可以先在输入框上传，我按表算。");
+/**
+ * 用 Kumi 的平台应用授权（托管，ho）时人要做的那一步：所有者点卡片上的按钮、在平台页面点「允许 / 安装」；编辑者请所有者授权。
+ * 不提 OAuth 客户端、developer token、Client ID（都由 Kumi 托管）
+ */
+const HOSTED_STEP: Partial<Record<StandardPlatform, string>> = {
+  google_ads: msg("点上面卡片上的「授权 Google Ads」，在 Google 页面选能看到广告账户的账号、点「允许」（只读）"),
+  ga4: msg("点上面卡片上的「授权 GA4」，选在 GA4 媒体资源上至少是「查看者」的 Google 账号、点「允许」（只读）"),
+  shopify: msg("点上面卡片上的「去连接」，填店铺地址，再点「在 Shopify 安装」、在 Shopify 页面点「安装」（只读）"),
+};
+const HOSTED_SHOPIFY_KNOWN = msg("点上面卡片上的「在 Shopify 安装」，在 Shopify 页面点「安装」（只读）");
+const HOSTED_STEP_EDITOR = msg("在上面的卡片上点「去连接」，请工作空间所有者用 Kumi 的应用授权 {platform}（只读，在平台页面点「允许」就好，不用建任何应用）");
 
-type TextPlan = Pick<ConnectPlan, "label" | "input" | "locale" | "asked"> & { platform?: StandardPlatform; integration?: Record<string, unknown> | null };
+type TextPlan = Pick<ConnectPlan, "label" | "input" | "locale" | "asked" | "hosted" | "owner"> & { platform?: StandardPlatform; integration?: Record<string, unknown> | null };
 
 /** 这个平台人要做的那一步；Shopify 已经有真实店铺时不说「先填店铺地址」 */
 function stepOf(plan: TextPlan): string | undefined {
+  if (plan.hosted && plan.platform && HOSTED_STEP[plan.platform]) {
+    if (!plan.owner) return translate(plan.locale, HOSTED_STEP_EDITOR, { platform: plan.label });
+    const shop = plan.platform === "shopify" ? shopifyShopOf(plan.integration?.baseUrl) : null;
+    if (shop && shop !== SHOPIFY_PLACEHOLDER_SHOP) return HOSTED_SHOPIFY_KNOWN;
+    return HOSTED_STEP[plan.platform];
+  }
   if (plan.platform === "shopify") {
     const shop = shopifyShopOf(plan.integration?.baseUrl);
     if (shop && shop !== SHOPIFY_PLACEHOLDER_SHOP) return SHOPIFY_STEP_KNOWN;
@@ -343,7 +370,12 @@ export function connectFinalText(plan: TextPlan, approved: boolean, name: string
 /** 复用已有集成时的收尾（按界面语言）：停在「去连接」填凭据 / 重新授权那一步 */
 export function connectReuseText(plan: TextPlan, reuse: NonNullable<ConnectPlan["reuse"]>): string {
   const p = { platform: plan.label, name: reuse.name, question: plan.input.trim().slice(0, 80) };
-  const step = plan.platform ? STEP[plan.platform] : undefined;
+  // 托管：授权失效时点卡片上的「重新授权」、在平台页面点「允许」就好（不用重填令牌）
+  if (plan.hosted && reuse.reauth)
+    return plan.asked === "connect"
+      ? translate(plan.locale, msg("「{name}」的授权失效了：点上面卡片上的「重新授权」，在平台页面点「允许」就好。接好后就能接着问 {platform} 的数了。"), p)
+      : translate(plan.locale, msg("「{name}」的授权失效了：点上面卡片上的「重新授权」，在平台页面点「允许」就好。接好后我会直接把「{question}」答完。"), p);
+  const step = plan.hosted ? stepOf({ ...plan, integration: reuse.baseUrl ? { baseUrl: reuse.baseUrl } : null }) : plan.platform ? STEP[plan.platform] : undefined;
   if (!reuse.reauth && step) {
     const head = translate(plan.locale, plan.asked === "connect" ? msg("工作空间里已经有「{name}」，只是还没连上，我接着用它：{step}。填好、试调用通过会自动发布，接好后就能直接问 {platform} 的数了。") : msg("工作空间里已经有「{name}」，只是还没连上，我接着用它：{step}。填好、试调用通过会自动发布，接好后我会直接把「{question}」答完。"), { ...p, step: translate(plan.locale, step) });
     return `${head}\n\n${translate(plan.locale, UPLOAD_HINT)}`;

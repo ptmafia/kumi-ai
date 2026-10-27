@@ -22,6 +22,7 @@ import { invalidateWorkspaceSecrets, workspaceRedactor } from "../redact";
 import { applyConstInputs, safeActionPath, secureUrl, type CredentialEnvelope, type IntegrationAction, type IntegrationConfig } from "./schema";
 import { clientSecretOf, getCredential, markNeedsReauth, needsCredential, saveOAuthTokens, secretHeaderValues, withCredentialLock, type OAuthTokens } from "./credentials";
 import { signV4, strictUrl } from "./sigv4";
+import { hostedOfView, hostedSecret, hostedView } from "./hosted.ts";
 import { parseXml } from "./xml.ts";
 import { invalidateLiveCache, isBackgroundOrigin } from "../ontology/live-cache.ts";
 
@@ -278,7 +279,10 @@ export function tokensFrom(j: any, previous: { refreshToken?: string; scope?: st
  * 不做进程内合并（refreshAccessToken 在它外面合并同一进程的并发调用）；测试直接调用它来模拟两个实例。
  * 返回新的 access token；刷新被拒标记需要重新授权并 409，平台临时出错 502（不算授权失效）。
  */
-export async function refreshOAuthToken(ctx: Context, integration: Resource<IntegrationConfig>, used: string): Promise<string> {
+export async function refreshOAuthToken(ctx: Context, stored: Resource<IntegrationConfig>, used: string): Promise<string> {
+  // 托管（Kumi 的平台应用）：按生效配置刷新，client secret 用 Kumi 的（不在工作空间的信封里）
+  const integration = hostedView(stored);
+  const hosted = hostedSecret(hostedOfView(integration.data));
   const scope = integration.data.credentialScope === "user" ? "user" : "workspace";
   // 锁里不抛错（抛错会让事务回滚，「需要重新授权」的标记也跟着没了）：失败以函数带出，放锁之后再抛
   let wrote = false;
@@ -291,7 +295,7 @@ export async function refreshOAuthToken(ctx: Context, integration: Resource<Inte
       await markNeedsReauth(ctx, integration, undefined);
       return () => notConnected(integration, true);
     }
-    const clientSecret = scope === "workspace" ? env.clientSecret || undefined : await clientSecretOf(ctx, integration);
+    const clientSecret = hosted ?? (scope === "workspace" ? env.clientSecret || undefined : await clientSecretOf(ctx, integration));
     let r: Awaited<ReturnType<typeof tokenRequest>>;
     try {
       r = await tokenRequest(integration.data.auth.oauth!, clientSecret, { grant_type: "refresh_token", refresh_token: refreshToken });
@@ -394,11 +398,13 @@ export async function callIntegration(
 
 async function callOnce(
   ctx: Context,
-  integration: Resource<IntegrationConfig>,
+  stored: Resource<IntegrationConfig>,
   actionName: string,
   input: Record<string, unknown>,
   o: { signal?: AbortSignal; maxBytes?: number; timeoutMs?: number },
 ): Promise<IntegrationCallResult> {
+  // 托管（Kumi 的平台应用，server/integrations/hosted.ts）：按生效配置调用（Kumi 的 Client ID；Google Ads 不要 developer-token）
+  const integration = hostedView(stored);
   const cfg = integration.data;
   const action = cfg.actions?.find((a) => a.name === actionName);
   if (!action) fail(404, "集成「{name}」没有动作「{action}」", { name: integration.name, action: actionName });

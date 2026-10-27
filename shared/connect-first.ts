@@ -128,7 +128,7 @@ export function standardIntegration(platform: StandardPlatform, o: { shop?: stri
       return {
         name: "Google Ads",
         // i18n-ignore：同上
-        description: "读取 Google Ads 客户账号、广告系列与按天的花费 / 转化（本体标准读动作，只读）。Google 授权 + developer token。",
+        description: "读取 Google Ads 客户账号、广告系列与按天的花费 / 转化（本体标准读动作，只读）。",
         docsUrl: "https://developers.google.com/google-ads/api/rest/overview",
         baseUrl: STANDARD_PLATFORMS.google_ads.baseUrl.replace("v{N}", v),
         auth: googleOAuth("https://www.googleapis.com/auth/adwords"),
@@ -155,7 +155,7 @@ export function standardIntegration(platform: StandardPlatform, o: { shop?: stri
       return {
         name: "Shopify",
         // i18n-ignore：同上
-        description: "读取 Shopify 店铺、订单、客户、商品与库存（本体标准读动作，固定查询，只读）。用开发者后台应用的 Client ID 与 Client Secret。",
+        description: "读取 Shopify 店铺、订单、客户、商品与库存（本体标准读动作，固定查询，只读）。",
         docsUrl: "https://shopify.dev/docs/apps/build/authentication-authorization/access-tokens/client-credentials-grant",
         baseUrl: `${shopifyHost(shop)}/admin/api/${v}`,
         auth: {

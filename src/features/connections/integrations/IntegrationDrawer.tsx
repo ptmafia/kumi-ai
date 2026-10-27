@@ -219,7 +219,7 @@ export function IntegrationDrawer({
       <h3 id="int-auth-title" className="m-0 text-ui font-semibold text-ink">
         {t("认证与连接")}
       </h3>
-      <PlatformGuidePanel resource={resource} connected={connected} />
+      <PlatformGuidePanel resource={resource} connected={connected} hosted={!!connection?.hosted} hostedAvailable={!!connection?.hostedAvailable && owner} />
       <IntegrationCredentials resource={resource} connection={connection} redirectUri={redirectUri} owner={owner} canEditDefinition={can.edit && canEditRole(role)} onConnection={onConnection} refresh={refresh} />
     </section>
   );
@@ -260,7 +260,7 @@ export function IntegrationDrawer({
                   <code className="font-mono">{d.slug}</code>
                   {" · "}
                   {/* 认证方式从列表卡片挪到这里（乔布斯评审 P2-9：卡片只留人话状态） */}
-                  {integrationTags(resource).authLabel}
+                  {connection?.hosted ? "OAuth 2.0" : integrationTags(resource).authLabel}
                   {" · "}
                   <code className="font-mono">{d.baseUrl}</code>
                 </p>

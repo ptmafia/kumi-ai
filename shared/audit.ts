@@ -47,6 +47,12 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   "integration.credentials.headers": msg("audit::设置系统集成的额外请求头"),
   "integration.oauth_app": msg("audit::登记系统集成的 OAuth 应用"),
   "integration.shop": msg("audit::更换 Shopify 集成的店铺地址"),
+  // 托管授权（ho，server/integrations/hosted.ts）：改回用 Kumi 的平台应用；Kumi 的 Shopify 应用收到的店铺事件（server/integrations/shopify-webhooks.ts，只有店铺与编号）
+  "integration.oauth_app.hosted": msg("audit::系统集成改回用 Kumi 的应用授权"),
+  "shopify.privacy.uninstalled": msg("audit::Shopify 店铺卸载了 Kumi 的应用"),
+  "shopify.privacy.data_request": msg("audit::Shopify 店铺转来客户的数据查阅请求"),
+  "shopify.privacy.customers_redact": msg("audit::按 Shopify 店铺的要求删除了客户的数据"),
+  "shopify.privacy.shop_redact": msg("audit::按 Shopify 店铺的要求删除了店铺的数据"),
   "integration.publish": msg("audit::发布系统集成"),
   "integration.unpublish": msg("audit::把系统集成改回草稿"),
   // 复制到另一个工作空间（server/integrations/copy.ts）：两边各一条，只有 id、名称、带了哪几类凭据

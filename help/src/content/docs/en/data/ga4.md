@@ -31,6 +31,10 @@ Ad platforms only know how much was spent and how many clicks there were; what h
 
 An integration card "Google Analytics 4" appears in the conversation right away, showing **Integrations · Draft · Not connected** with a **Connect** button. Below the card, Kumi says: "“Google Analytics 4” is set up — there's one step only you can do: click “Connect” on the card above and follow the steps there: create an OAuth client in Google Cloud and authorize it (read-only access is enough; it's entered on the integration page and I never see it). Once it's connected you can ask about your GA4 numbers right away." If you asked for a number, the last sentence becomes "Once it's connected I'll go straight on and answer “Where did our website traffic come from last week?”". It's followed by "If you have an exported sheet, you can also upload it in the message box first and I'll work from that."
 
+## Authorize with Kumi's app: just click "Allow"
+
+When your Kumi has Kumi's own Google app turned on, you can skip the Google Cloud and OAuth client steps below: the owner clicks **Authorize GA4** on the card (or **Connect GA4** under an answer), picks a Google account with at least Viewer access to the GA4 property in the new window, and clicks **Allow**. Once the window closes, enter the property ID on the card in the conversation and the first number appears. If your company wants its own Google Cloud project, expand **Use your own OAuth app** on the connection page; click **Use Kumi's app** to switch back.
+
 ## What Kumi does and what you do
 
 | Kumi does | You do |

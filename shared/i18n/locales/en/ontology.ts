@@ -3021,5 +3021,9 @@ const dict: Record<string, string> = {
   "{what}来自 {platforms}": "{what} from {platforms}",
   "{mode}：{parts}": "{mode}: {parts}",
   "audit::恢复原样后重新执行动作": "Ran an action again after restoring it",
+  "Kumi 的 {platform} 接入这会儿用不了，不是你这边的设置问题，我们会尽快处理；急用的话，可以在集成里「改用自己的 OAuth 应用」，用自己的 Google Cloud 项目接": "Kumi's {platform} connection isn't available right now — it's not a problem with your settings, and we're on it. If you need it now, choose \"Use your own OAuth app\" in the integration and connect with your own Google Cloud project.",
+  "这个 Google Cloud 项目还没有 Google Ads API 的生产权限，只能读测试账号：到 Cloud Console「Google Ads API → 概览」申请基本权限（Basic access），批下来后不用改任何设置": "This Google Cloud project doesn't have production access to the Google Ads API yet, so it can only read test accounts: apply for Basic access under \"Google Ads API → Overview\" in the Cloud Console. Once approved, nothing else needs to change.",
+  "Kumi 的 Shopify 应用缺少读取权限{scope}：在集成里点「在 Shopify 安装」重新安装，安装页上同意全部权限": "Kumi's Shopify app is missing a read permission{scope}: click \"Install on Shopify\" in the integration to reinstall, and approve every permission on the install page.",
+  "这家店上 Kumi 的 Shopify 应用授权失效了（可能被卸载了）：在集成里点「在 Shopify 安装」重新安装": "Kumi's Shopify app authorization for this store is no longer valid (it may have been uninstalled): click \"Install on Shopify\" in the integration to reinstall.",
 };
 export default dict;

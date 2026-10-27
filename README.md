@@ -106,7 +106,7 @@ npm run dev:local-cloud                            # 同上，并在本机带上
 
 「工作空间 → 连接与能力」四个页签：系统集成、技能、MCP、Agent。建好后 Kumi 按发起人的权限就能用（所有者可在「Kumi 助手」里逐个关掉）。
 
-- **系统集成**：把业务系统的 HTTP API 接进来（API Key、Bearer、Basic、OAuth 2.0、客户端凭据、AWS SigV4），工作空间共用一份凭据或每人连自己的账号；「接入数据」让 Kumi 读文档起草、试调用、发布。
+- **系统集成**：把业务系统的 HTTP API 接进来（API Key、Bearer、Basic、OAuth 2.0、客户端凭据、AWS SigV4），工作空间共用一份凭据或每人连自己的账号；「接入数据」让 Kumi 读文档起草、试调用、发布。部署配了 Kumi 自己的 Google / Shopify 应用时（`KUMI_GOOGLE_CLIENT_*`、`KUMI_SHOPIFY_CLIENT_*`），说「接上 Google Ads」后卡片上点「授权 Google Ads」、在 Google 点「允许」就接好（GA4、Shopify 同理），不用建 OAuth 客户端；企业仍可改用自己的应用。
 - **MCP**：远程 Streamable HTTP（无认证 / Bearer / OAuth 2.1），选允许的工具，只读工具免确认，MCP 自带的界面（MCP Apps）可以显示在会话里。说「接上 Ptengine」即可，官方地址与授权 Kumi 都知道；走 MCP 的平台同时是本体的数据来源。一个 Ptengine 账号能看几个站点时，和你广告落地页同一个域名的那个直接选好（不对随时在本体设置里换）。授权过期时只在真的要用它的回答里提醒，带「重新授权」。
 - **技能**：上传 `SKILL.md` 或 ZIP，或让 Kumi「新建技能」。可执行脚本放在技能包的 `scripts/` 下（按 Agent Skills 规范，只执行这里的脚本），在执行环境里跑；技能文本不能自行授予工具权限。脚本要用自己的 Key 时，在 `SKILL.md` 的 `metadata.env` 声明变量名，值在技能详情「环境变量」里填（工作空间共用由所有者填，每个人也可以填自己的），只在执行这个技能的脚本时交给脚本；缺了的话回答下面直接给「填写」。见 [docs/SANDBOX.md](docs/SANDBOX.md)「沙箱里没有哪些凭据」。
 - **Agent**：要一个固定范围、固定指令的助手（给自动规则、应用或团队流程用）时，对 Kumi 说「帮我建一个 Agent，专门分析……」：Kumi 起草名字、指令、模型、能力（只从你有权限的里挑）和确认方式，你在确认卡上「保存并发布」。
@@ -189,6 +189,7 @@ codex mcp login kumi
 | `CF_SANDBOX_URL` / `CF_SANDBOX_TOKEN` | — | 执行服务（唯一一种，平台托管）；不配时不能执行命令、做应用。`npm run dev:local-cloud` 自动注入 |
 | `CF_ACCOUNT_ID` / `CF_API_TOKEN` / `CF_PUBLISH_*` / `CF_DISPATCH_SECRET` | — | 应用发布，见 [docs/APPS.md](docs/APPS.md) |
 | `KUMI_MODEL_KEY_*` | — | 平台托管 Kumi 模型的上游 Key；都不配时用演示模型 |
+| `KUMI_GOOGLE_CLIENT_ID` / `_SECRET`、`KUMI_SHOPIFY_CLIENT_ID` / `_SECRET` | — | Kumi 托管的平台授权应用（Google Ads、GA4、Shopify 一点授权）；不配时客户自带凭据，见 docs/DEPLOY.md「平台授权应用」 |
 | `KUMI_BILLING_DEFAULT_PLAN` | 生产 `trial` | 新工作空间默认套餐 |
 | `PLATFORM_ADMIN_USER_IDS` / `PLATFORM_ADMIN_EMAILS` | — | 平台管理员 |
 | `KUMI_MAIL_PROVIDER` | `none` | 不发信时邀请靠复制链接、验证链接写服务端日志 |

@@ -108,7 +108,7 @@
 上线后按需求再定，不阻塞上线：
 
 - 外观：`public/site.webmanifest` 的 `theme_color` / `background_color` 仍是浅色（装成 PWA 后深色模式下的启动屏是浅色）；浅色主题里几处已知的对比度差距（`tests/theme-contrast.test.ts` 的 `LIGHT_KNOWN`）。
-- 常见平台（Google、Meta 等）由 Kumi 托管 OAuth 应用（要过平台审核）；现在由客户自带。
+- Meta 由 Kumi 托管应用（要过 Meta App Review）；Google（Google Ads、GA4）与 Shopify 的托管授权代码已就位（`docs/DEPLOY.md`「平台授权应用」），待平台审核通过后配上变量即可开（注册指南 `~/Downloads/kumi-research/2026-10-27-平台授权应用注册指南.md`）。
 - 用户组（目录权限按组授权）；「评估员」授权；外部评审人（经分享链接加入评审单，`asset_links.audience = "review"`、`review_reviewers.reviewerKind = "link"` 已预留）。
 - 减少编辑者席位（现在只能增加，减少由平台管理员改）；Stripe Tax；试用中线下付款时是否立即作废试用积分。
 - 个人记忆：临时对话（不进记忆、不参考记忆）；往期对话从关键词匹配换成语义检索（`ChatHistoryRetriever` 接口不变）。

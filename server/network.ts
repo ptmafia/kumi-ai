@@ -29,6 +29,11 @@ let dnsLookup: (hostname: string) => Promise<{ address: string; family: number }
 export function _setDnsLookupForTests(f: typeof dnsLookup | undefined) {
   dnsLookup = f ?? ((hostname) => lookup(hostname, { all: true }));
 }
+// 测试把平台官方地址（googleads.googleapis.com、xxx.myshopify.com…）改发到本机的假服务：业务代码照常用官方地址，只有出站这一层换地址
+let rewriteForTests: ((url: string) => string) | undefined;
+export function _setUrlRewriteForTests(f: ((url: string) => string) | undefined) {
+  rewriteForTests = f;
+}
 function envMs(name: string, fallback: number) {
   const v = Number(process.env[name]);
   return Number.isFinite(v) && v > 0 ? v : fallback;
@@ -103,9 +108,8 @@ export async function safeFetch(
   init: SafeFetchInit = {},
 ): Promise<Response> {
   const request = input instanceof Request ? input : null;
-  const { url, addresses } = await validateUrl(
-    request ? request.url : String(input),
-  );
+  const raw = request ? request.url : String(input);
+  const { url, addresses } = await validateUrl(rewriteForTests ? rewriteForTests(raw) : raw);
   const headers = new Headers(init.headers || request?.headers);
   for (const name of [
     "host",

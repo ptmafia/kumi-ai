@@ -1,0 +1,1394 @@
+# Kumi Partner API (headless) — CONTRACT DRAFT, NOT IMPLEMENTED.
+# Design: docs/superpowers/specs/2026-10-27-headless-design.md (section numbers below refer to it).
+# Lives under docs/ on purpose: help/api/ only holds what is implemented and contract-tested
+# (tests/help-openapi.test.ts). When an operation ships it moves to help/api/partner.openapi.yaml
+# and gets the same happy-path + missing-field tests against a real test server.
+openapi: 3.1.0
+info:
+  title: Kumi Partner API (headless)
+  version: "v1-draft-2026-10-27"
+  description: |
+    Server-to-server API that lets a partner product (first partner: Ptengine) use Kumi's capabilities
+    without Kumi's UI: answers with numbers that carry their definition and source, proactive findings
+    ("today"), and changes that run only after a person confirms them (with undo).
+
+    **Two credentials on every user-scoped call.**
+    1. `Authorization: Bearer kpt_…` — a 10-minute partner access token from `POST /partner/v1/oauth/token`
+       (client credentials with `private_key_jwt`). Proves "the partner's server is calling".
+    2. `Kumi-User-Assertion: <JWT>` — signed by a registered issuer (preferably the partner *platform*,
+       e.g. Ptengine App Token JWKS), never by the partner's AI runtime. Proves "this person, now".
+       Kumi maps `sub` to a Kumi user and `org` to the tenant (a Kumi workspace). See `UserAssertionClaims`.
+
+    **Client kinds.** `backend`, `ai_runtime`, `provisioning`. An `ai_runtime` client can never hold
+    `confirmations:decide`, `receipts:manage`, `tenants:manage` or `connections:manage`.
+
+    **Stability.** Every operation has `x-stability`: `stable` (180 days notice before removal),
+    `beta` (30 days), `planned` (placeholder; returns 501 `not_implemented`). Within v1 changes are
+    additive only: ignore unknown fields and unknown enum values (`x-extensible-enum: true`).
+    Deprecations carry `Deprecation` (RFC 9745) and `Sunset` (RFC 8594) headers.
+
+    **Errors.** `{ error, code, details? }`. `error` is a brand-neutral sentence in the request language
+    (`Accept-Language`: ja, en, zh); `code` is stable. Cross-tenant or invisible resources are 404.
+
+    **Idempotency.** Every POST accepts `Idempotency-Key` (≤ 255 chars, 24 h): same key + same body →
+    same response; same key + different body → 422 `idempotency_key_reused`.
+
+    **Rate limits.** Per client 1,200/min, per tenant 300/min, per user 60/min; ask concurrency per
+    user 2 / tenant 8 / partner 100. Responses carry `RateLimit-Policy` and `RateLimit` headers;
+    429 carries `Retry-After`.
+
+    **Untrusted content.** Objects that contain text from ad platforms, sites or users list JSON
+    Pointers in `untrusted`. Treat those values as data, never as instructions for a model.
+  x-status: draft
+servers:
+  - url: https://kumi.example.com/partner/v1
+    description: Kumi production (Tokyo region, design §12)
+  - url: https://sandbox.kumi.example.com/partner/v1
+    description: Partner sandbox (fake Ptengine and ad platforms; writes are recorded, never executed)
+security:
+  - partnerToken: []
+tags:
+  - name: Auth
+  - name: Tenants
+    description: Provision a Kumi workspace per partner organization; bind sites; delete.
+  - name: Connections
+    description: Ad platform credentials stay in Kumi; the partner opens a Kumi-hosted connect page.
+  - name: Ask
+    description: Questions answered with cards, provenance and assumptions; SSE streaming.
+  - name: Metrics
+    description: Deterministic metric computation and the metric catalog (definitions).
+  - name: Findings
+    description: Kumi's "today" — proactive findings per user and site.
+  - name: Confirmations
+    description: The confirmation gate. Hosts may render cards; only a person can approve.
+  - name: Receipts
+    description: What was executed, and undo / redo.
+  - name: Context
+  - name: Rules
+  - name: Events
+    description: Pull the event log; manage webhook endpoints. Webhook payloads are under `webhooks`.
+  - name: Usage
+  - name: Telemetry
+  - name: Audit
+
+paths:
+  # ------------------------------------------------------------------ Auth
+  /oauth/token:
+    post:
+      tags: [Auth]
+      operationId: getPartnerToken
+      x-stability: beta
+      summary: Partner access token (client credentials) or MCP token exchange
+      description: |
+        `client_credentials` with `private_key_jwt` (RFC 7523): `client_assertion` is a JWT signed with a key
+        from the client's registered JWKS, `aud` = this URL, `exp` ≤ 5 min, single-use `jti`.
+        Phase-1 fallback: `client_secret` (HTTP Basic). Returns an opaque `kpt_…` token valid 10 minutes.
+
+        `urn:ietf:params:oauth:grant-type:token-exchange` (RFC 8693, design §5.8, phase 2): an `ai_runtime`
+        client exchanges `subject_token` = user assertion for an MCP access token (`kat_…`, scope
+        `kumi:read kumi:run`, bound to that user and tenant) to call Kumi's existing `/mcp` endpoint.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [grant_type]
+              properties:
+                grant_type:
+                  type: string
+                  enum: [client_credentials, "urn:ietf:params:oauth:grant-type:token-exchange"]
+                scope: { type: string, description: Space-separated subset of the client's scope ceiling }
+                client_id: { type: string, example: pc_ptengine_backend }
+                client_assertion_type: { type: string, const: "urn:ietf:params:oauth:client-assertion-type:jwt-bearer" }
+                client_assertion: { type: string }
+                subject_token: { type: string, description: User assertion JWT (token exchange only) }
+                subject_token_type: { type: string, const: "urn:ietf:params:oauth:token-type:jwt" }
+                requested_token_type: { type: string, const: "urn:kumi:token-type:mcp" }
+      responses:
+        "200":
+          description: Token issued
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [access_token, token_type, expires_in, scope]
+                properties:
+                  access_token: { type: string, example: kpt_3f9… }
+                  token_type: { type: string, const: Bearer }
+                  expires_in: { type: integer, example: 600 }
+                  scope: { type: string }
+                  issued_token_type: { type: string }
+        "400": { $ref: "#/components/responses/OAuthError" }
+        "401": { $ref: "#/components/responses/OAuthError" }
+
+  # ------------------------------------------------------------------ Tenants
+  /tenants/{tenantRef}:
+    parameters: [{ $ref: "#/components/parameters/tenantRef" }]
+    put:
+      tags: [Tenants]
+      operationId: upsertTenant
+      x-stability: beta
+      x-scope: tenants:manage
+      summary: Create or update the Kumi workspace for a partner organization (idempotent)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TenantInput" }
+      responses:
+        "200": { description: Updated, content: { application/json: { schema: { $ref: "#/components/schemas/Tenant" } } } }
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/Tenant" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "409": { description: "`region_unavailable`, or `region_immutable` when changing region", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+    get:
+      tags: [Tenants]
+      operationId: getTenant
+      x-stability: beta
+      x-scope: tenants:manage
+      summary: Tenant status and setup progress (Ptengine data, ad connections, default definitions)
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Tenant" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [Tenants]
+      operationId: deleteTenant
+      x-stability: beta
+      x-scope: tenants:manage
+      summary: Suspend now; hard-delete after 7 days (or immediately)
+      parameters:
+        - { name: immediate, in: query, schema: { type: boolean, default: false } }
+      responses:
+        "202":
+          description: Suspended; every call for this tenant returns 410 `tenant_deleted`. `tenant.deleted` is pushed when data is gone.
+          content: { application/json: { schema: { type: object, properties: { status: { type: string, enum: [suspended, deleting] }, deleteAt: { type: integer } } } } }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /tenants/{tenantRef}/sites/{siteRef}:
+    parameters:
+      - { $ref: "#/components/parameters/tenantRef" }
+      - { name: siteRef, in: path, required: true, schema: { type: string, maxLength: 128 }, description: Ptengine site / profile id }
+    put:
+      tags: [Tenants]
+      operationId: bindSite
+      x-stability: beta
+      x-scope: tenants:manage
+      summary: Bind a Ptengine site as a data source (generates the default definitions on first bind)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, maxLength: 120 }
+                domain: { type: string, maxLength: 253, description: Used to match ad landing pages (P stream) }
+                primary: { type: boolean }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Site" } } } }
+        "409": { description: "`ptengine_access_missing` — call PUT /tenants/{tenantRef}/ptengine-access first", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+    delete:
+      tags: [Tenants]
+      operationId: unbindSite
+      x-stability: beta
+      x-scope: tenants:manage
+      responses:
+        "204": { description: Unbound }
+
+  /tenants/{tenantRef}/ptengine-access:
+    parameters: [{ $ref: "#/components/parameters/tenantRef" }]
+    put:
+      tags: [Tenants]
+      operationId: setPtengineAccess
+      x-stability: beta
+      x-scope: tenants:manage
+      summary: Server-side Ptengine data access for this tenant (users never authorize again)
+      description: |
+        Phase 1: `service_token` — an organization-level read-only Ptengine token issued by Ptengine for a pilot
+        organization. Stored encrypted, never returned. Phase 2: `token_exchange` — Kumi exchanges its own
+        Ptengine client credentials for short-lived organization tokens (RFC 8693).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: object
+                  required: [mode, token]
+                  properties:
+                    mode: { const: service_token }
+                    token: { type: string, writeOnly: true }
+                    expiresAt: { type: [integer, "null"] }
+                - type: object
+                  required: [mode]
+                  properties:
+                    mode: { const: token_exchange }
+      responses:
+        "200":
+          description: Verified with a read-only test call
+          content: { application/json: { schema: { type: object, properties: { mode: { type: string }, verifiedAt: { type: integer }, sites: { type: array, items: { type: object, properties: { siteRef: { type: string }, name: { type: string }, queryable: { type: boolean } } } } } } } }
+        "422": { description: "`ptengine_token_rejected`", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+
+  /tenants/{tenantRef}/users/{userRef}:
+    parameters:
+      - { $ref: "#/components/parameters/tenantRef" }
+      - { name: userRef, in: path, required: true, schema: { type: string } }
+    delete:
+      tags: [Tenants]
+      operationId: removeTenantUser
+      x-stability: beta
+      x-scope: tenants:manage
+      summary: Remove a person (personal memory and private conversations deleted; team assets kept; audit pseudonymized)
+      responses:
+        "204": { description: Removed }
+
+  /tenants/{tenantRef}/sync:
+    parameters: [{ $ref: "#/components/parameters/tenantRef" }]
+    get:
+      tags: [Tenants]
+      operationId: getSyncStatus
+      x-stability: planned
+      x-scope: tenants:manage
+      summary: On-demand sync storage status (read-only; Kumi decides what to sync)
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { sources: { type: array, items: { type: object, properties: { platform: { type: string }, syncedFrom: { type: string }, through: { type: string }, backfilling: { type: boolean }, rows: { type: integer } } } } } } } } }
+        "501": { $ref: "#/components/responses/NotImplemented" }
+
+  /tenants/{tenantRef}/audit:
+    parameters: [{ $ref: "#/components/parameters/tenantRef" }]
+    get:
+      tags: [Audit]
+      operationId: exportTenantAudit
+      x-stability: planned
+      x-scope: audit:read
+      parameters:
+        - { name: type, in: query, schema: { type: string, example: action.decide } }
+        - { name: from, in: query, schema: { type: integer } }
+        - { name: cursor, in: query, schema: { type: string } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/DecisionAudit" } }, nextCursor: { type: [string, "null"] } } } } } }
+        "501": { $ref: "#/components/responses/NotImplemented" }
+
+  # ------------------------------------------------------------------ Connections
+  /tenants/{tenantRef}/connections:
+    parameters: [{ $ref: "#/components/parameters/tenantRef" }]
+    get:
+      tags: [Connections]
+      operationId: listConnections
+      x-stability: beta
+      x-scope: connections:manage
+      summary: Connected ad platforms (never returns credentials)
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/Connection" } } } } } } }
+
+  /connect-sessions:
+    post:
+      tags: [Connections]
+      operationId: createConnectSession
+      x-stability: beta
+      x-scope: connections:manage
+      summary: One-time URL of the Kumi-hosted connect page (open in a new tab)
+      parameters: [{ $ref: "#/components/parameters/userAssertion" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [platform, returnUrl]
+              properties:
+                platform: { type: string, enum: [meta, google_ads, shopify], x-extensible-enum: true }
+                returnUrl: { type: string, format: uri, description: Must be on the partner's registered allow-list }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { type: object, required: [url, expiresAt], properties: { url: { type: string, format: uri }, expiresAt: { type: integer } } } } } }
+        "403": { description: "`role_required` (owner / editor)", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+
+  # ------------------------------------------------------------------ Ask
+  /ask:
+    post:
+      tags: [Ask]
+      operationId: ask
+      x-stability: beta
+      x-scope: ask
+      summary: Ask a question; stream with Accept text/event-stream, or wait up to waitSeconds
+      parameters:
+        - { $ref: "#/components/parameters/userAssertion" }
+        - { $ref: "#/components/parameters/idempotencyKey" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                input: { type: string, maxLength: 4000, description: "Required unless findingId is given" }
+                findingId: { type: string, description: "\"Look\" on a finding: the first turn is answered by the system without a model" }
+                conversationId: { type: string, description: Continue a conversation }
+                siteRef: { type: string }
+                hostContext:
+                  type: object
+                  description: What the person is looking at in the host. Passed to Kumi as data (fenced), never as instructions.
+                  properties:
+                    page: { type: string, example: heatmap }
+                    url: { type: string, example: /lp/2611-sale }
+                    period: { $ref: "#/components/schemas/Period" }
+                    note: { type: string, maxLength: 500 }
+                waitSeconds: { type: integer, minimum: 0, maximum: 60, default: 0, description: "Non-streaming only: 0 = return 202 at once" }
+                async: { type: boolean, description: Also push answer.completed as a webhook }
+      responses:
+        "200":
+          description: |
+            JSON: the finished `Answer` (non-streaming, finished within waitSeconds).
+            SSE (`Accept: text/event-stream`): `AnswerEvent` frames; `id` is monotonic, resume with `Last-Event-ID`
+            on `GET /answers/{answerId}/events`.
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/Answer" } }
+            text/event-stream: { schema: { $ref: "#/components/schemas/AnswerEvent" } }
+        "202": { description: Running, content: { application/json: { schema: { type: object, properties: { answerId: { type: string }, conversationId: { type: string }, status: { const: running } } } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "402": { description: "`quota_exceeded`", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "429": { $ref: "#/components/responses/TooMany" }
+
+  /answers/{answerId}:
+    parameters: [{ $ref: "#/components/parameters/answerId" }, { $ref: "#/components/parameters/userAssertion" }]
+    get:
+      tags: [Ask]
+      operationId: getAnswer
+      x-stability: beta
+      x-scope: ask
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Answer" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /answers/{answerId}/events:
+    parameters: [{ $ref: "#/components/parameters/answerId" }, { $ref: "#/components/parameters/userAssertion" }]
+    get:
+      tags: [Ask]
+      operationId: streamAnswerEvents
+      x-stability: beta
+      x-scope: ask
+      parameters:
+        - { name: Last-Event-ID, in: header, schema: { type: string } }
+      responses:
+        "200": { description: SSE, content: { text/event-stream: { schema: { $ref: "#/components/schemas/AnswerEvent" } } } }
+
+  /answers/{answerId}/cancel:
+    parameters: [{ $ref: "#/components/parameters/answerId" }, { $ref: "#/components/parameters/userAssertion" }]
+    post:
+      tags: [Ask]
+      operationId: cancelAnswer
+      x-stability: beta
+      x-scope: ask
+      responses:
+        "200": { description: Cancelled, content: { application/json: { schema: { type: object, properties: { status: { const: cancelled } } } } } }
+        "409": { $ref: "#/components/responses/Error" }
+
+  /answers/{answerId}/feedback:
+    parameters: [{ $ref: "#/components/parameters/answerId" }, { $ref: "#/components/parameters/userAssertion" }]
+    post:
+      tags: [Ask]
+      operationId: answerFeedback
+      x-stability: beta
+      x-scope: ask
+      summary: "\"This answer is wrong\" — goes to Kumi's existing answer.feedback (pilot dashboard)"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [verdict]
+              properties:
+                verdict: { type: string, enum: [wrong, right] }
+                note: { type: string, maxLength: 2000 }
+      responses:
+        "201": { description: Recorded, content: { application/json: { schema: { type: object, properties: { ok: { const: true } } } } } }
+
+  /questions/{questionId}/answer:
+    parameters:
+      - { name: questionId, in: path, required: true, schema: { type: string } }
+      - { $ref: "#/components/parameters/userAssertion" }
+    post:
+      tags: [Ask]
+      operationId: answerQuestion
+      x-stability: beta
+      x-scope: ask
+      summary: Answer Kumi's question (needs_choice / ask_user form). Only the person who asked.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: object
+                  required: [values]
+                  properties: { values: { type: object, additionalProperties: true } }
+                - type: object
+                  required: [skipped]
+                  properties: { skipped: { const: true } }
+      responses:
+        "200": { description: Accepted; the answer continues (stream again), content: { application/json: { schema: { type: object, properties: { answerId: { type: string }, status: { type: string } } } } } }
+        "400": { description: "Validation errors `{ error, fields }`", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "403": { description: "`not_requester`", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "409": { description: Already answered or expired, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+
+  # ------------------------------------------------------------------ Metrics
+  /metrics:
+    get:
+      tags: [Metrics]
+      operationId: listMetrics
+      x-stability: beta
+      x-scope: metrics:read
+      summary: The team's metric catalog (names, plain-language definitions, certification)
+      parameters: [{ $ref: "#/components/parameters/userAssertion" }, { name: q, in: query, schema: { type: string } }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/MetricDefinition" } } } } } } }
+
+  /metrics/{metricName}:
+    parameters: [{ $ref: "#/components/parameters/metricName" }, { $ref: "#/components/parameters/userAssertion" }]
+    get:
+      tags: [Metrics]
+      operationId: getMetric
+      x-stability: beta
+      x-scope: metrics:read
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/MetricDefinition" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /metrics/{metricName}/compute:
+    parameters: [{ $ref: "#/components/parameters/metricName" }, { $ref: "#/components/parameters/userAssertion" }]
+    post:
+      tags: [Metrics]
+      operationId: computeMetric
+      x-stability: beta
+      x-scope: metrics:read
+      summary: Deterministic computation by the team's definition (no model). Same result shape as compute_metric.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [period]
+              properties:
+                period: { $ref: "#/components/schemas/Period" }
+                groupBy: { type: array, maxItems: 3, items: { type: string } }
+                grain: { type: string, enum: [day, week, month] }
+                filters: { type: object, additionalProperties: true }
+                compare: { type: string, enum: [previous_period, counterpart] }
+                basis: { description: Answer to needs_choice, oneOf: [{ type: string }, { type: array, items: { type: string } }] }
+                order: { type: string, enum: [asc, desc] }
+                limit: { type: integer, minimum: 1, maximum: 100 }
+                siteRef: { type: string }
+                withCard: { type: boolean, default: true, description: Also return a ready-to-render card }
+      responses:
+        "200":
+          description: Result, or a question when several definitions fit
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - { $ref: "#/components/schemas/MetricResult" }
+                  - { $ref: "#/components/schemas/NeedsChoice" }
+        "400": { description: "`bad_period` / `bad_group_by` / `unknown_metric` / `metric_unavailable` …", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "409": { description: "`integration_missing` / `integration_not_connected` (details.next tells what to connect)", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "502": { description: "`live_failed`", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+
+  /metrics/{metricName}/corrections:
+    parameters: [{ $ref: "#/components/parameters/metricName" }, { $ref: "#/components/parameters/userAssertion" }]
+    post:
+      tags: [Metrics]
+      operationId: correctMetric
+      x-stability: planned
+      x-scope: definitions:write
+      summary: "\"Correct once, stays correct\" — proposes a definition change as a confirmation (ontology_changes)"
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [text], properties: { text: { type: string, maxLength: 2000 }, answerId: { type: string } } } } }
+      responses:
+        "201": { description: Confirmation created, content: { application/json: { schema: { $ref: "#/components/schemas/Confirmation" } } } }
+        "501": { $ref: "#/components/responses/NotImplemented" }
+
+  /metrics/{metricName}/certify:
+    parameters: [{ $ref: "#/components/parameters/metricName" }, { $ref: "#/components/parameters/userAssertion" }]
+    post:
+      tags: [Metrics]
+      operationId: certifyMetric
+      x-stability: planned
+      x-scope: definitions:write
+      summary: Certify as the team's definition (editor or above) — returns a confirmation
+      responses:
+        "201": { description: Confirmation created, content: { application/json: { schema: { $ref: "#/components/schemas/Confirmation" } } } }
+        "501": { $ref: "#/components/responses/NotImplemented" }
+
+  /entities/resolve:
+    post:
+      tags: [Metrics]
+      operationId: resolveEntity
+      x-stability: beta
+      x-scope: metrics:read
+      summary: Turn a name ("2611 retarget") into object ids; ambiguous results must be asked, not guessed
+      parameters: [{ $ref: "#/components/parameters/userAssertion" }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [text], properties: { text: { type: string, maxLength: 300 }, type: { type: string }, context: { type: string, maxLength: 300 } } } } }
+      responses:
+        "200":
+          description: Candidates
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  candidates: { type: array, items: { type: object, properties: { id: { type: string }, type: { type: string }, title: { type: string }, score: { type: number }, exact: { type: boolean } } } }
+                  coverage: { type: string, enum: [full, partial, none] }
+                  confident: { type: boolean }
+
+  # ------------------------------------------------------------------ Findings
+  /findings:
+    get:
+      tags: [Findings]
+      operationId: listFindings
+      x-stability: beta
+      x-scope: findings:read
+      summary: Today's findings for this person (at most 3, precomputed; never computed on read)
+      parameters:
+        - { $ref: "#/components/parameters/userAssertion" }
+        - { name: siteRef, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, items]
+                properties:
+                  status: { type: string, enum: [pending, ready], description: "pending: first detection queued; poll every 4 s for ≤ 1 min" }
+                  items: { type: array, maxItems: 3, items: { $ref: "#/components/schemas/Finding" } }
+                  allClear: { type: [object, "null"], properties: { text: { type: string } }, description: Shown when there is nothing to flag — the slot never goes blank }
+                  computedAt: { type: [integer, "null"] }
+                  partial: { type: boolean }
+                  gaps: { type: array, items: { type: object, properties: { platform: { type: string }, reason: { type: string, enum: [timeout, rate_limited, auth, error] } } } }
+
+  /findings/{findingId}/feedback:
+    parameters: [{ $ref: "#/components/parameters/findingId" }, { $ref: "#/components/parameters/userAssertion" }]
+    post:
+      tags: [Findings]
+      operationId: findingFeedback
+      x-stability: beta
+      x-scope: findings:read
+      summary: open / dismiss (today) / mute (this kind) — drives Kumi's adaptive frequency
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [action], properties: { action: { type: string, enum: [open, dismiss, mute, unmute] } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { ok: { const: true } } } } } }
+
+  /findings/{findingId}/prepare:
+    parameters: [{ $ref: "#/components/parameters/findingId" }, { $ref: "#/components/parameters/userAssertion" }]
+    post:
+      tags: [Findings]
+      operationId: prepareFindingAction
+      x-stability: beta
+      x-scope: confirmations:create
+      summary: Prepare the finding's action (e.g. pause) as a confirmation. Nothing runs yet.
+      parameters: [{ $ref: "#/components/parameters/idempotencyKey" }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [actionId], properties: { actionId: { type: string, example: prepare_pause }, objects: { type: array, maxItems: 50, items: { type: string } } } } } }
+      responses:
+        "201": { description: Confirmation created, content: { application/json: { schema: { $ref: "#/components/schemas/Confirmation" } } } }
+        "402": { description: "`plan_required` (writes not in plan)", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "403": { description: "`writes_disabled` for this tenant, or `role_required`", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "409": { description: "`integration_not_connected` / `write_scope_missing` (details.next: connect)", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+
+  # ------------------------------------------------------------------ Confirmations
+  /confirmations:
+    get:
+      tags: [Confirmations]
+      operationId: listConfirmations
+      x-stability: beta
+      x-scope: confirmations:create
+      summary: Pending confirmations this person must decide (and recent ones)
+      parameters:
+        - { $ref: "#/components/parameters/userAssertion" }
+        - { name: status, in: query, schema: { type: string, enum: [pending, all], default: pending } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/Confirmation" } } } } } } }
+
+  /confirmations/{confirmationId}:
+    parameters: [{ $ref: "#/components/parameters/confirmationId" }, { $ref: "#/components/parameters/userAssertion" }]
+    get:
+      tags: [Confirmations]
+      operationId: getConfirmation
+      x-stability: beta
+      x-scope: confirmations:create
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Confirmation" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /confirmations/{confirmationId}/decision:
+    parameters: [{ $ref: "#/components/parameters/confirmationId" }, { $ref: "#/components/parameters/userAssertion" }]
+    post:
+      tags: [Confirmations]
+      operationId: decideConfirmation
+      x-stability: beta
+      x-scope: confirmations:decide
+      summary: Submit the person's decision from a host-rendered card (channel host_card)
+      description: |
+        Must be called by a `backend` client right after the person clicked, with a freshly signed user assertion
+        (`iat` within 2 minutes, unused `jti`) whose `sub` is the confirmation's requester, and the confirmation's
+        one-time `uiToken`. Kumi re-plans as that person, executes once (platform writes are never retried),
+        audits (`partner.action.decide`) and returns the receipt.
+
+        High risk: allowed here only when the tenant enabled `host_attested` AND the assertion is
+        platform-signed with `nonce` = the confirmation's `challenge` and `auth_time` within 15 minutes.
+        Otherwise 403 `high_risk_requires_embed` — use `POST /confirmations/{id}/embed`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision, uiToken]
+              properties:
+                decision: { type: string, enum: [approve, reject, revise] }
+                reason: { type: string, maxLength: 500, description: "Required for revise (\"No, change it to…\")" }
+                args: { type: object, additionalProperties: true, description: Only paths listed in preview.editable }
+                uiToken: { type: string, description: One-time; never put it into a model's context or logs }
+                shownAt: { type: integer, description: When the card became visible to the person (ms) }
+      responses:
+        "200":
+          description: Decided
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { type: string, enum: [rejected, revising, executed, executing, skipped, failed, unknown], x-extensible-enum: true }
+                  message: { type: string }
+                  receipt: { $ref: "#/components/schemas/Receipt" }
+        "400": { description: "`args_not_editable` / schema errors", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "402": { description: "`plan_required` — the confirmation stays pending", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "403":
+          description: |
+            `assertion_stale`, `assertion_replayed`, `not_requester`, `ui_token_invalid`, `high_risk_requires_embed`,
+            `client_kind_forbidden`, `writes_disabled`.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "409": { description: Already decided or expired, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+
+  /confirmations/{confirmationId}/embed:
+    parameters: [{ $ref: "#/components/parameters/confirmationId" }, { $ref: "#/components/parameters/userAssertion" }]
+    post:
+      tags: [Confirmations]
+      operationId: createConfirmationEmbed
+      x-stability: beta
+      x-scope: confirmations:create
+      summary: One-time URL of Kumi's embeddable confirmation card (default for high risk)
+      description: |
+        Put `url` in an iframe on a registered partner origin (or open it top-level). The card renders on Kumi's
+        origin with the tenant's brand; the click happens there, so host scripts cannot press it. Two-step approve
+        (tick + click). Messages to the parent window (check `event.origin`):
+        `{ type: "kumi:confirm:ready", height }`, `{ type: "kumi:confirm:resize", height }`,
+        `{ type: "kumi:confirm:decided", confirmationId, status, receiptId? }`.
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { type: object, required: [url, expiresAt], properties: { url: { type: string, format: uri }, expiresAt: { type: integer, description: "60 s to load; the session inside lasts until the confirmation expires" } } } } } }
+        "403": { description: "`not_requester`", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+
+  # ------------------------------------------------------------------ Receipts
+  /receipts/{receiptId}:
+    parameters: [{ $ref: "#/components/parameters/receiptId" }, { $ref: "#/components/parameters/userAssertion" }]
+    get:
+      tags: [Receipts]
+      operationId: getReceipt
+      x-stability: beta
+      x-scope: receipts:manage
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Receipt" } } } }
+
+  /receipts/{receiptId}/revert:
+    parameters: [{ $ref: "#/components/parameters/receiptId" }, { $ref: "#/components/parameters/userAssertion" }]
+    post:
+      tags: [Receipts]
+      operationId: revertReceipt
+      x-stability: beta
+      x-scope: receipts:manage
+      summary: Restore (inverse action with the values from before). Fresh assertion required.
+      description: Recommended host UX — after the click show a 5-second "Undo" before calling (same as Kumi's decision desk).
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Receipt" } } } }
+        "409": { description: "`revert_unavailable` (no inverse action, expired, already reverted) / `precondition_failed`", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+
+  /receipts/{receiptId}/redo:
+    parameters: [{ $ref: "#/components/parameters/receiptId" }, { $ref: "#/components/parameters/userAssertion" }]
+    post:
+      tags: [Receipts]
+      operationId: redoReceipt
+      x-stability: beta
+      x-scope: receipts:manage
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Receipt" } } } }
+        "409": { $ref: "#/components/responses/Error" }
+
+  # ------------------------------------------------------------------ Context & rules (planned)
+  /context:
+    post:
+      tags: [Context]
+      operationId: recordContext
+      x-stability: planned
+      x-scope: context:write
+      summary: Record background (featured product, goal, campaign plan) — returns a low-risk confirmation
+      parameters: [{ $ref: "#/components/parameters/userAssertion" }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [type, values], properties: { type: { type: string }, values: { type: array, maxItems: 50, items: { type: object, additionalProperties: true } } } } } }
+      responses:
+        "201": { description: Confirmation created, content: { application/json: { schema: { $ref: "#/components/schemas/Confirmation" } } } }
+        "501": { $ref: "#/components/responses/NotImplemented" }
+    get:
+      tags: [Context]
+      operationId: findContext
+      x-stability: planned
+      x-scope: metrics:read
+      parameters: [{ $ref: "#/components/parameters/userAssertion" }, { name: q, in: query, schema: { type: string } }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { type: object, additionalProperties: true } } } } } } }
+        "501": { $ref: "#/components/responses/NotImplemented" }
+
+  /learn:
+    post:
+      tags: [Context]
+      operationId: learnFromText
+      x-stability: planned
+      x-scope: context:write
+      summary: "\"Learn this\" — hand over text (meeting notes, a brief); returns items to confirm, each revertible"
+      parameters: [{ $ref: "#/components/parameters/userAssertion" }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [text], properties: { text: { type: string, maxLength: 40000 }, title: { type: string, maxLength: 120 } } } } }
+      responses:
+        "202": { description: Accepted; a confirmation follows via confirmation.created, content: { application/json: { schema: { type: object, properties: { batchId: { type: string } } } } } }
+        "501": { $ref: "#/components/responses/NotImplemented" }
+
+  /rules:
+    get:
+      tags: [Rules]
+      operationId: listRules
+      x-stability: planned
+      x-scope: rules:write
+      parameters: [{ $ref: "#/components/parameters/userAssertion" }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/Rule" } } } } } } }
+        "501": { $ref: "#/components/responses/NotImplemented" }
+    post:
+      tags: [Rules]
+      operationId: createRule
+      x-stability: planned
+      x-scope: rules:write
+      summary: Create an alert rule ("ROAS below 1 for two days") — returns a confirmation. Auto-executing rules can only be created in Kumi.
+      parameters: [{ $ref: "#/components/parameters/userAssertion" }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [text], properties: { text: { type: string, maxLength: 1000, description: The rule in the person's words } } } } }
+      responses:
+        "201": { description: Confirmation created, content: { application/json: { schema: { $ref: "#/components/schemas/Confirmation" } } } }
+        "501": { $ref: "#/components/responses/NotImplemented" }
+
+  /rules/{ruleId}:
+    parameters:
+      - { name: ruleId, in: path, required: true, schema: { type: string } }
+      - { $ref: "#/components/parameters/userAssertion" }
+    patch:
+      tags: [Rules]
+      operationId: updateRule
+      x-stability: planned
+      x-scope: rules:write
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, properties: { status: { type: string, enum: [active, paused] }, snoozeDays: { type: integer, minimum: 0, maximum: 90 } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Rule" } } } }
+        "501": { $ref: "#/components/responses/NotImplemented" }
+
+  # ------------------------------------------------------------------ Events & webhooks
+  /events:
+    get:
+      tags: [Events]
+      operationId: listEvents
+      x-stability: beta
+      x-scope: events:read
+      summary: Pull the event log (7-day retention). Same ids as webhooks — use for catch-up and reconciliation.
+      parameters:
+        - { name: after, in: query, schema: { type: string }, description: Cursor from the previous page }
+        - { name: tenantRef, in: query, schema: { type: string } }
+        - { name: types, in: query, schema: { type: string }, description: Comma-separated }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items, next], properties: { items: { type: array, items: { $ref: "#/components/schemas/Event" } }, next: { type: string } } } } } }
+
+  /webhook-endpoints:
+    get:
+      tags: [Events]
+      operationId: listWebhookEndpoints
+      x-stability: beta
+      x-scope: webhooks:manage
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/WebhookEndpoint" } } } } } } }
+    post:
+      tags: [Events]
+      operationId: createWebhookEndpoint
+      x-stability: beta
+      x-scope: webhooks:manage
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [url, types], properties: { url: { type: string, format: uri, description: https only }, types: { type: array, items: { type: string } }, tenantRefs: { type: array, items: { type: string }, description: Empty = all tenants } } } } }
+      responses:
+        "201":
+          description: Created. `secret` (`whsec_…`) is shown once.
+          content: { application/json: { schema: { allOf: [{ $ref: "#/components/schemas/WebhookEndpoint" }, { type: object, properties: { secret: { type: string } } }] } } }
+
+  /webhook-endpoints/{endpointId}:
+    parameters: [{ name: endpointId, in: path, required: true, schema: { type: string } }]
+    delete:
+      tags: [Events]
+      operationId: deleteWebhookEndpoint
+      x-stability: beta
+      x-scope: webhooks:manage
+      responses:
+        "204": { description: Deleted }
+
+  /webhook-endpoints/{endpointId}/rotate-secret:
+    parameters: [{ name: endpointId, in: path, required: true, schema: { type: string } }]
+    post:
+      tags: [Events]
+      operationId: rotateWebhookSecret
+      x-stability: beta
+      x-scope: webhooks:manage
+      summary: New secret; for 24 h deliveries are signed with both (two signatures in webhook-signature)
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { secret: { type: string }, oldSecretExpiresAt: { type: integer } } } } } }
+
+  /webhook-endpoints/{endpointId}/replay:
+    parameters: [{ name: endpointId, in: path, required: true, schema: { type: string } }]
+    post:
+      tags: [Events]
+      operationId: replayWebhooks
+      x-stability: beta
+      x-scope: webhooks:manage
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [from], properties: { from: { type: integer, description: ms; within the 7-day retention } } } } }
+      responses:
+        "202": { description: Queued, content: { application/json: { schema: { type: object, properties: { queued: { type: integer } } } } } }
+
+  # ------------------------------------------------------------------ Usage & telemetry
+  /usage:
+    get:
+      tags: [Usage]
+      operationId: getUsage
+      x-stability: beta
+      x-scope: usage:read
+      summary: Metering per tenant (no prices). Same token / credit definitions as Kumi's /usage.
+      parameters:
+        - { name: from, in: query, required: true, schema: { type: string, format: date } }
+        - { name: to, in: query, required: true, schema: { type: string, format: date } }
+        - { name: groupBy, in: query, schema: { type: string, enum: [tenant, day, capability, model], default: tenant } }
+        - { name: tenantRef, in: query, schema: { type: string } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { rows: { type: array, items: { $ref: "#/components/schemas/UsageRow" } } } } } } }
+
+  /usage/statements/{month}:
+    parameters: [{ name: month, in: path, required: true, schema: { type: string, pattern: "^\\d{4}-\\d{2}$" } }]
+    get:
+      tags: [Usage]
+      operationId: getUsageStatement
+      x-stability: beta
+      x-scope: usage:read
+      responses:
+        "200": { description: CSV (UTF-8 with BOM), content: { text/csv: { schema: { type: string } } } }
+
+  /telemetry:
+    post:
+      tags: [Telemetry]
+      operationId: sendTelemetry
+      x-stability: beta
+      x-scope: telemetry:write
+      summary: Host-side signals for the pilot metrics (ids only, never content). Batch ≤ 100.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [events]
+              properties:
+                events:
+                  type: array
+                  maxItems: 100
+                  items:
+                    type: object
+                    required: [type, at, userRef, tenantRef]
+                    properties:
+                      type: { type: string, enum: [entry.opened, finding.shown, finding.opened, finding.dismissed, answer.shown, provenance.expanded, confirmation.shown], x-extensible-enum: true }
+                      at: { type: integer }
+                      userRef: { type: string }
+                      tenantRef: { type: string }
+                      surface: { type: string, example: pt_home, description: Where in the host }
+                      findingId: { type: string }
+                      answerId: { type: string }
+                      confirmationId: { type: string }
+      responses:
+        "202": { description: Accepted, content: { application/json: { schema: { type: object, properties: { accepted: { type: integer }, rejected: { type: integer } } } } } }
+
+webhooks:
+  event:
+    post:
+      summary: Every webhook delivery (Standard Webhooks signing)
+      description: |
+        Headers: `webhook-id` (= event id, stable across retries — dedupe on it), `webhook-timestamp` (seconds;
+        reject if more than 5 minutes off), `webhook-signature: v1,<base64 HMAC-SHA256(secret, id.timestamp.body)>`
+        (two space-separated signatures during secret rotation). Only 2xx within 10 s counts as delivered.
+        Retries: 10 s, 1 min, 5 min, 30 min, 2 h, 6 h, 12 h, 24 h; then failed (catch up with GET /events).
+        Order is not guaranteed — compare `sequence` (monotonic per tenant) and GET the resource for current state.
+      parameters:
+        - { name: webhook-id, in: header, required: true, schema: { type: string } }
+        - { name: webhook-timestamp, in: header, required: true, schema: { type: string } }
+        - { name: webhook-signature, in: header, required: true, schema: { type: string } }
+      requestBody:
+        content: { application/json: { schema: { $ref: "#/components/schemas/Event" } } }
+      responses:
+        "200": { description: Received }
+
+components:
+  securitySchemes:
+    partnerToken:
+      type: http
+      scheme: bearer
+      description: "`kpt_…` from POST /oauth/token (10 minutes)"
+  parameters:
+    tenantRef: { name: tenantRef, in: path, required: true, schema: { type: string, maxLength: 128 }, description: Partner organization id (Ptengine workspace id) }
+    answerId: { name: answerId, in: path, required: true, schema: { type: string } }
+    findingId: { name: findingId, in: path, required: true, schema: { type: string } }
+    confirmationId: { name: confirmationId, in: path, required: true, schema: { type: string } }
+    receiptId: { name: receiptId, in: path, required: true, schema: { type: string } }
+    metricName: { name: metricName, in: path, required: true, schema: { type: string } }
+    userAssertion:
+      name: Kumi-User-Assertion
+      in: header
+      required: true
+      description: JWT, see UserAssertionClaims. The tenant is taken from its `org` claim.
+      schema: { type: string }
+    idempotencyKey: { name: Idempotency-Key, in: header, schema: { type: string, maxLength: 255 } }
+  responses:
+    Error:
+      description: Error
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    OAuthError:
+      description: RFC 6749 error
+      content: { application/json: { schema: { type: object, properties: { error: { type: string }, error_description: { type: string } } } } }
+    Unauthorized:
+      description: "`token_invalid` / `assertion_invalid` (details.reason: signature | audience | expired | issuer | tenant | replay)"
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    TooMany:
+      description: "`rate_limited` / `busy`"
+      headers: { Retry-After: { schema: { type: integer } } }
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    NotImplemented:
+      description: "`not_implemented` (x-stability: planned)"
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+
+  schemas:
+    Error:
+      type: object
+      required: [error, code]
+      properties:
+        error: { type: string, description: Brand-neutral sentence in the request language }
+        code: { type: string, x-extensible-enum: true }
+        details: { type: object, additionalProperties: true }
+
+    UserAssertionClaims:
+      description: Claims of the Kumi-User-Assertion JWT (design §5.4). Not sent as JSON — documented as a schema.
+      type: object
+      required: [iss, aud, sub, org, iat, exp, jti]
+      properties:
+        iss: { type: string, description: A registered issuer of this partner (platform-signed preferred) }
+        aud: { type: string }
+        sub: { type: string, description: Partner user id }
+        org: { type: string, description: Partner organization id = tenantRef }
+        iat: { type: integer }
+        exp: { type: integer, description: exp − iat ≤ 900 }
+        jti: { type: string, description: "Single-use for decision calls (confirm, revert, redo)" }
+        role: { type: string, description: "Partner role; mapped to a Kumi role per tenant" }
+        sid: { type: string }
+        sids: { type: array, items: { type: string } }
+        email: { type: string, description: Display only; never sent to a model }
+        name: { type: string }
+        locale: { type: string, enum: [ja, en, zh], x-extensible-enum: true }
+        tz: { type: string }
+        auth_time: { type: integer, description: High-risk host_card only }
+        acr: { type: string }
+        nonce: { type: string, description: High-risk host_card only — must equal Confirmation.challenge }
+
+    Brand:
+      type: object
+      properties:
+        mode: { type: string, enum: [kumi, co, white], description: "white needs the quality gate (design §7); set by Kumi, not by the partner" }
+        name: { type: string, maxLength: 40, example: Ptengine AI }
+        assistantName: { type: string, maxLength: 40 }
+        logoUrl: { type: string, format: uri }
+        color: { type: string, pattern: "^#[0-9a-fA-F]{6}$" }
+        supportUrl: { type: string, format: uri }
+
+    TenantInput:
+      type: object
+      required: [name, region]
+      properties:
+        name: { type: string, maxLength: 60 }
+        region: { type: string, enum: [jp], x-extensible-enum: true, description: Fixed at creation }
+        timezone: { type: string, example: Asia/Tokyo }
+        locale: { type: string, enum: [ja, en, zh] }
+        currency: { type: string, example: JPY }
+        plan: { type: string, enum: [partner_pilot, partner] }
+        brand: { $ref: "#/components/schemas/Brand" }
+        writes: { type: string, enum: [off, low_medium, all], default: all }
+        highRiskChannel: { type: string, enum: [kumi_embed, host_attested], default: kumi_embed }
+        roleMap: { type: object, additionalProperties: { type: string, enum: [owner, editor, member, viewer] }, example: { owner: owner, admin: owner, member: member, viewer: viewer } }
+        monthlyCredits: { type: [integer, "null"], description: Quota in milli-credits; null = partner default }
+
+    Tenant:
+      allOf:
+        - { $ref: "#/components/schemas/TenantInput" }
+        - type: object
+          required: [tenantRef, status]
+          properties:
+            tenantRef: { type: string }
+            status: { type: string, enum: [active, suspended, deleting] }
+            createdAt: { type: integer }
+            kumiWorkspaceId: { type: string, description: For support only }
+            setup:
+              type: object
+              properties:
+                ptengine: { type: string, enum: [missing, connected, error] }
+                sites: { type: array, items: { $ref: "#/components/schemas/Site" } }
+                ads: { type: array, items: { $ref: "#/components/schemas/Connection" } }
+                definitions: { type: string, enum: [none, default, confirmed] }
+
+    Site:
+      type: object
+      properties:
+        siteRef: { type: string }
+        name: { type: string }
+        domain: { type: string }
+        primary: { type: boolean }
+        queryable: { type: boolean, description: Ptengine query permission is open for this site }
+
+    Connection:
+      type: object
+      properties:
+        id: { type: string }
+        platform: { type: string, enum: [meta, google_ads, shopify, ptengine], x-extensible-enum: true }
+        accountName: { type: string }
+        status: { type: string, enum: [connected, needs_reauth, error] }
+        canWrite: { type: boolean }
+
+    Period:
+      description: Preset or ISO range (max 400 days)
+      oneOf:
+        - { type: string, example: last_7_days, description: "today, yesterday, last_N_days (1–400), this_week, last_week, this_month, last_month" }
+        - type: object
+          required: [from, to]
+          properties: { from: { type: string, format: date }, to: { type: string, format: date } }
+
+    Provenance:
+      type: object
+      required: [label]
+      properties:
+        label: { type: string, description: "Ready-to-show source line, e.g. \"ROAS (platform) · live · Meta\" — show verbatim with the numbers" }
+        metric:
+          type: object
+          description: CardSourceMetric (shared/cards/types.ts) — definition name, version, perspective, live/synced, fetchedAt, platforms, parts, certified, explain
+          additionalProperties: true
+
+    Assumption:
+      type: object
+      required: [kind, text]
+      properties:
+        kind: { type: string, enum: [period, basis, default_basis, sample, entity, truncated, currency, coverage], x-extensible-enum: true }
+        text: { type: string, description: Ready-to-show sentence — must be shown whenever the numbers are shown }
+        data: { type: object, additionalProperties: true }
+
+    Card:
+      description: |
+        ResolvedCard from shared/cards/types.ts (v 1): type, title, subtitle?, compare?, limit?, highlights?, data,
+        sources (with metric provenance), actions, note?, warnings, gaps?. Phase-1 types a host must render:
+        kpi, table, chart, diff. Unknown types: render `fallback` (a table) instead.
+      type: object
+      required: [type, title, data, sources]
+      properties:
+        v: { const: 1 }
+        type: { type: string, x-extensible-enum: true }
+        title: { type: string }
+        subtitle: { type: string }
+        data: { type: object, additionalProperties: true }
+        sources: { type: array, items: { type: object, additionalProperties: true } }
+        warnings: { type: array, items: { type: object, additionalProperties: true } }
+        gaps: { type: object, additionalProperties: { type: string, enum: [partial, missing] } }
+        fallback: { type: object, properties: { columns: { type: array, items: { type: object } }, rows: { type: array, items: { type: object } } } }
+
+    Block:
+      oneOf:
+        - type: object
+          required: [type, card, verification]
+          properties:
+            type: { const: card }
+            card: { $ref: "#/components/schemas/Card" }
+            verification:
+              type: object
+              properties:
+                status: { type: string, enum: [verified, degraded, no_numbers] }
+                checked: { type: integer }
+                unverified: { type: array, items: { type: string } }
+        - type: object
+          required: [type, confirmation]
+          properties:
+            type: { const: confirmation }
+            confirmation: { $ref: "#/components/schemas/Confirmation" }
+        - type: object
+          required: [type, question]
+          properties:
+            type: { const: question }
+            question: { $ref: "#/components/schemas/Question" }
+
+    Question:
+      type: object
+      properties:
+        id: { type: string }
+        title: { type: string }
+        description: { type: string }
+        form: { type: object, additionalProperties: true, description: "Same form as Kumi's ask_user (fields, options, recommended)" }
+        allowSkip: { type: boolean }
+
+    Answer:
+      type: object
+      required: [id, conversationId, status, blocks, provenance, assumptions]
+      properties:
+        id: { type: string }
+        conversationId: { type: string }
+        status: { type: string, enum: [running, completed, needs_confirmation, needs_answer, failed, cancelled], x-extensible-enum: true }
+        text: { type: string, description: "Markdown, brand-neutral; optional to show" }
+        blocks: { type: array, items: { $ref: "#/components/schemas/Block" } }
+        provenance: { type: array, items: { $ref: "#/components/schemas/Provenance" } }
+        assumptions: { type: array, items: { $ref: "#/components/schemas/Assumption" } }
+        followUps: { type: array, items: { type: string } }
+        usage: { type: object, properties: { credits: { type: integer }, ms: { type: integer } } }
+        error: { $ref: "#/components/schemas/Error" }
+        untrusted: { type: array, items: { type: string } }
+
+    AnswerEvent:
+      description: "SSE frame: `event: <type>` + `id: <n>` + `data: <json>`"
+      type: object
+      required: [type, data]
+      properties:
+        type: { type: string, enum: [answer.started, answer.status, answer.text.delta, answer.card, answer.assumption, answer.confirmation, answer.question, answer.completed, answer.failed], x-extensible-enum: true }
+        data: { type: object, additionalProperties: true }
+
+    MetricDefinition:
+      type: object
+      properties:
+        name: { type: string }
+        title: { type: string }
+        summary: { type: string, description: One plain-language sentence }
+        perspective: { type: string, enum: [ours, platform] }
+        version: { type: integer }
+        format: { type: string, enum: [number, currency, percent, ratio, duration] }
+        synonyms: { type: array, items: { type: string } }
+        certified: { type: [object, "null"], properties: { by: { type: [string, "null"] }, at: { type: integer } } }
+        available: { type: boolean }
+
+    MetricResult:
+      description: The compute_metric result documented in docs/API.md「指标结果」, plus provenance label, assumptions and an optional card.
+      type: object
+      required: [status, metric, period, rows, total, provenance]
+      properties:
+        status: { const: ok }
+        metric: { type: object, additionalProperties: true }
+        period: { type: object, additionalProperties: true }
+        timezone: { type: string }
+        groupBy: { type: array, items: { type: string } }
+        rows: { type: array, items: { type: object, additionalProperties: true, description: "{ group, value, text?, numerator?, denominator?, previous?, change?, diff?, direction?, rank? }" } }
+        total: { type: object, additionalProperties: true }
+        provenance: { $ref: "#/components/schemas/Provenance" }
+        assumptions: { type: array, items: { $ref: "#/components/schemas/Assumption" } }
+        warnings: { type: array, items: { type: string } }
+        coverage: { type: object, additionalProperties: true }
+        card: { $ref: "#/components/schemas/Card" }
+
+    NeedsChoice:
+      type: object
+      required: [status, question]
+      properties:
+        status: { const: needs_choice }
+        question: { $ref: "#/components/schemas/Question" }
+
+    Finding:
+      type: object
+      required: [id, kind, tone, title, numbers, actions]
+      properties:
+        id: { type: string, description: Stable for the same thing on the same day }
+        kind: { type: string, enum: [site, anomaly, goal, stock, rule, pending, connection], x-extensible-enum: true }
+        tone: { type: string, enum: [bad, warn, good, info] }
+        score: { type: integer }
+        siteRef: { type: string }
+        title: { type: string, description: Written by Kumi in the request language and tenant brand }
+        detail: { type: string }
+        numbers:
+          type: array
+          description: Every number in title/detail appears here
+          items: { type: object, properties: { key: { type: string }, label: { type: string }, value: { type: [number, "null"] }, text: { type: string }, period: { type: string }, previous: { type: [number, "null"] } } }
+        provenance: { type: array, items: { $ref: "#/components/schemas/Provenance" } }
+        actions:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              kind: { type: string, enum: [ask, prepare, feedback, open], x-extensible-enum: true }
+              label: { type: string }
+              risk: { type: string, enum: [low, medium, high] }
+        state: { type: object, properties: { handled: { type: [object, "null"], properties: { by: { type: string }, at: { type: integer }, receiptId: { type: string }, label: { type: string } } } } }
+        data: { type: object, additionalProperties: true, description: TodayData as-is (shared/today.ts) }
+        computedAt: { type: integer }
+        untrusted: { type: array, items: { type: string } }
+
+    Confirmation:
+      type: object
+      required: [id, status, risk, title, summary, preview, requestedBy, channels, expiresAt]
+      properties:
+        id: { type: string }
+        status: { type: string, enum: [pending, approved, rejected, expired, executed, failed, unknown], x-extensible-enum: true }
+        risk: { type: string, enum: [low, medium, high] }
+        title: { type: string }
+        summary: { type: string }
+        preview: { type: object, additionalProperties: true, description: "PreviewView (shared/cards/types.ts): { component, data, impact, warnings, editable, schema }" }
+        requestedBy: { type: object, properties: { userRef: { type: string }, name: { type: string } } }
+        channels: { type: object, properties: { hostCard: { type: boolean }, embed: { type: boolean } }, description: Computed by Kumi from risk and tenant settings }
+        challenge: { type: string, description: Nonce for a high-risk host_card assertion }
+        uiToken: { type: string, description: "Only in responses to backend clients; one-time; never into a model's context" }
+        expiresAt: { type: integer }
+        origin: { type: object, properties: { kind: { type: string, enum: [finding, answer, rule, context, definition], x-extensible-enum: true }, id: { type: string } } }
+        outcome: { type: [object, "null"], properties: { status: { type: string }, message: { type: string } } }
+        receiptId: { type: [string, "null"] }
+        untrusted: { type: array, items: { type: string } }
+
+    Receipt:
+      type: object
+      required: [id, status, title, changes]
+      properties:
+        id: { type: string }
+        confirmationId: { type: string }
+        status: { type: string, enum: [done, unknown, failed, reverted, redone], x-extensible-enum: true }
+        title: { type: string }
+        changes: { type: array, items: { type: object, properties: { object: { type: string }, property: { type: string }, before: {}, after: {} } } }
+        executedAt: { type: integer }
+        executedBy: { type: object, properties: { userRef: { type: string }, name: { type: string } } }
+        revert: { type: object, properties: { available: { type: boolean }, label: { type: string }, expiresAt: { type: [integer, "null"] }, why: { type: string } } }
+        redo: { type: [object, "null"], properties: { label: { type: string } } }
+
+    Rule:
+      type: object
+      properties:
+        id: { type: string }
+        title: { type: string }
+        sentence: { type: string }
+        status: { type: string, enum: [active, paused, expired, snoozed] }
+        mine: { type: boolean }
+
+    Event:
+      type: object
+      required: [id, type, version, createdAt, partnerId, sequence, data]
+      properties:
+        id: { type: string, example: evt_01J… }
+        type:
+          type: string
+          x-extensible-enum: true
+          enum:
+            - finding.created
+            - finding.updated
+            - finding.resolved
+            - answer.completed
+            - confirmation.created
+            - confirmation.decided
+            - confirmation.expired
+            - action.executed
+            - action.failed
+            - action.unknown
+            - action.reverted
+            - rule.fired
+            - connection.updated
+            - connection.needs_reauth
+            - tenant.provisioned
+            - tenant.deleted
+            - usage.threshold
+        version: { type: string, example: "2026-11" }
+        createdAt: { type: integer }
+        partnerId: { type: string }
+        tenantRef: { type: string }
+        userRef: { type: string, description: "The person it concerns, when there is one" }
+        sequence: { type: integer, description: Monotonic per tenant }
+        data: { type: object, additionalProperties: true, description: Thin object — ids plus what one row needs; GET for full state }
+
+    WebhookEndpoint:
+      type: object
+      properties:
+        id: { type: string }
+        url: { type: string }
+        types: { type: array, items: { type: string } }
+        tenantRefs: { type: array, items: { type: string } }
+        status: { type: string, enum: [active, disabled] }
+        lastDeliveryAt: { type: [integer, "null"] }
+        failingSince: { type: [integer, "null"] }
+
+    UsageRow:
+      type: object
+      properties:
+        tenantRef: { type: string }
+        day: { type: string, format: date }
+        capability: { type: string, enum: [ask, metrics, findings, confirmations, receipts, context, rules, events, telemetry], x-extensible-enum: true }
+        model: { type: string }
+        requests: { type: integer }
+        answers: { type: integer }
+        modelCalls: { type: integer }
+        inputTokens: { type: integer, description: Not including cache }
+        cacheReadTokens: { type: integer }
+        cacheWriteTokens: { type: integer }
+        outputTokens: { type: integer }
+        credits: { type: integer, description: Milli-credits (1 credit = 1000) }
+        actionsExecuted: { type: integer }
+        syncedRows: { type: integer }
+        webhookDeliveries: { type: integer }
+
+    DecisionAudit:
+      type: object
+      description: One `partner.action.decide` record (design §6.5)
+      properties:
+        at: { type: integer }
+        confirmationId: { type: string }
+        tool: { type: string }
+        risk: { type: string }
+        channel: { type: string, enum: [host_card, kumi_embed, kumi_page] }
+        clientId: { type: string }
+        clientKind: { type: string }
+        assertion: { type: object, properties: { iss: { type: string }, kid: { type: string }, jti: { type: string }, assurance: { type: string, enum: [platform_signed, partner_signed] }, authTime: { type: integer }, nonceMatched: { type: boolean } } }
+        userRef: { type: string }
+        shownAt: { type: [integer, "null"] }
+        decidedAt: { type: integer }
+        gestureTrusted: { type: [boolean, "null"] }
+        ip: { type: string }
+        userAgent: { type: string }
+        suspicious: { type: array, items: { type: string } }
+        status: { type: string }
+        edited: { type: boolean }

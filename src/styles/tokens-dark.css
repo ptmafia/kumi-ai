@@ -26,14 +26,16 @@
   --accent-soft: var(--brand-100);
   --accent-ring: rgb(147 166 242 / 0.3);
   --user-bubble: #34312c;
-  --overlay: rgb(0 0 0 / 0.5);
+  /* 遮罩：暗底上 0.5 太淡，抽屉后面的浅色主按钮仍抢眼（设计复核） */
+  --overlay: rgb(0 0 0 / 0.65);
   --ok-bg: #20352a;
   --ok-fg: #93cca2;
   --ok-mark: #84b391;
   --warn-bg: #3b2f1b;
   --warn-fg: #e6bb72;
   --warn-border: #5b4827;
-  --warn-surface: #2a241a;
+  /* 确认卡整块底：饱和度减半，大面积不发浑（设计复核） */
+  --warn-surface: #28241e;
   --err-bg: #3e2521;
   --err-fg: #f1a397;
   --err-border: #5d342c;
@@ -80,6 +82,14 @@
   --logo-arc-2-to: var(--logo-white-arc-to);
   --logo-arc-3-from: var(--logo-white-arc-from);
   --logo-arc-3-to: var(--logo-white-arc-to);
+
+  /* 浮层比侧栏（surface-2）更亮；高亮行再亮一档；焦点环 0.7 不透明度对各级表面 ≥ 3:1；关着的开关轨道 ≥ 3:1（设计复核 I-1～I-3） */
+  --raised: #33302b;
+  --raised-hover: #3a3731;
+  --raised-divider: #45413a;
+  --focus-ring: rgb(147 166 242 / 0.7);
+  --focus-ring-err: rgb(241 163 151 / 0.7);
+  --switch-off: #7d766b;
 
   /* 阴影：暗底上暖棕阴影看不见，换成更深的黑 */
   --composer-shadow: 0 2px 10px rgb(0 0 0 / 0.32);

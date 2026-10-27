@@ -24,6 +24,12 @@
   --user-bubble: #ece7de;
   --paper: #ffffff;
   --on-media: #ffffff;
+  --raised: var(--surface);
+  --raised-hover: var(--hover);
+  --raised-divider: var(--divider);
+  --focus-ring: var(--accent-ring);
+  --focus-ring-err: var(--err-bg);
+  --switch-off: var(--border-strong);
   --overlay: rgb(43 41 38 / 0.18);
   --composer-shadow: 0 2px 10px rgb(80 60 30 / 0.07);
   --pop-shadow: 0 12px 32px rgb(40 30 15 / 0.16);
@@ -72,8 +78,8 @@
   --radius-md: 8px;
   --radius-lg: 14px;
   --radius-xl: 18px;
-  --shadow-focus: 0 0 0 3px var(--accent-ring);
-  --shadow-focus-err: 0 0 0 3px var(--err-bg);
+  --shadow-focus: 0 0 0 3px var(--focus-ring);
+  --shadow-focus-err: 0 0 0 3px var(--focus-ring-err);
   --shadow-composer: var(--composer-shadow);
   --shadow-pop: var(--pop-shadow);
   --transition-duration-fast: 120ms;
@@ -117,14 +123,14 @@
   --accent-soft: var(--brand-100);
   --accent-ring: rgb(147 166 242 / 0.3);
   --user-bubble: #34312c;
-  --overlay: rgb(0 0 0 / 0.5);
+  --overlay: rgb(0 0 0 / 0.65);
   --ok-bg: #20352a;
   --ok-fg: #93cca2;
   --ok-mark: #84b391;
   --warn-bg: #3b2f1b;
   --warn-fg: #e6bb72;
   --warn-border: #5b4827;
-  --warn-surface: #2a241a;
+  --warn-surface: #28241e;
   --err-bg: #3e2521;
   --err-fg: #f1a397;
   --err-border: #5d342c;
@@ -152,6 +158,12 @@
   --data-6: #008300;
   --data-7: #9085e9;
   --data-8: #e66767;
+  --raised: #33302b;
+  --raised-hover: #3a3731;
+  --raised-divider: #45413a;
+  --focus-ring: rgb(147 166 242 / 0.7);
+  --focus-ring-err: rgb(241 163 151 / 0.7);
+  --switch-off: #7d766b;
   --composer-shadow: 0 2px 10px rgb(0 0 0 / 0.32);
   --pop-shadow: 0 12px 32px rgb(0 0 0 / 0.5);
 }
@@ -176,14 +188,14 @@
     --accent-soft: var(--brand-100);
     --accent-ring: rgb(147 166 242 / 0.3);
     --user-bubble: #34312c;
-    --overlay: rgb(0 0 0 / 0.5);
+    --overlay: rgb(0 0 0 / 0.65);
     --ok-bg: #20352a;
     --ok-fg: #93cca2;
     --ok-mark: #84b391;
     --warn-bg: #3b2f1b;
     --warn-fg: #e6bb72;
     --warn-border: #5b4827;
-    --warn-surface: #2a241a;
+    --warn-surface: #28241e;
     --err-bg: #3e2521;
     --err-fg: #f1a397;
     --err-border: #5d342c;
@@ -211,6 +223,12 @@
     --data-6: #008300;
     --data-7: #9085e9;
     --data-8: #e66767;
+    --raised: #33302b;
+    --raised-hover: #3a3731;
+    --raised-divider: #45413a;
+    --focus-ring: rgb(147 166 242 / 0.7);
+    --focus-ring-err: rgb(241 163 151 / 0.7);
+    --switch-off: #7d766b;
     --composer-shadow: 0 2px 10px rgb(0 0 0 / 0.32);
     --pop-shadow: 0 12px 32px rgb(0 0 0 / 0.5);
   }

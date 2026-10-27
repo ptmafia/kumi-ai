@@ -150,7 +150,7 @@ export function Toaster(props: ToasterProps) {
       style={
         {
           "--width": `${p.width}px`,
-          "--normal-bg": "var(--surface)",
+          "--normal-bg": "var(--raised)",
           "--normal-text": "var(--ink)",
           "--normal-border": "var(--border-soft)",
           "--success-bg": "var(--ok-bg)",

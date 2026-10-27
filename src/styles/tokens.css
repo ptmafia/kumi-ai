@@ -47,6 +47,15 @@
      paper = HTML 资产与邮件预览的 iframe 底（文档按作者写的颜色显示，没写底色时是白底）；on-media = 叠在图片上的文字与轮播点 */
   --paper: #ffffff;
   --on-media: #ffffff;
+  /* 浮层（菜单、下拉、弹出层、提示）的底、高亮行、分隔线：浅色就是 surface / hover / divider，暗色里比侧栏更亮（越上层越亮，设计复核 I-1） */
+  --raised: var(--surface);
+  --raised-hover: var(--hover);
+  --raised-divider: var(--divider);
+  /* 键盘焦点的 3px 环：浅色是原来的淡环；暗色里提高不透明度，对各级表面 ≥ 3:1（设计复核 I-2） */
+  --focus-ring: var(--accent-ring);
+  --focus-ring-err: var(--err-bg);
+  /* 开关关着时的轨道（设计复核 I-3） */
+  --switch-off: var(--border-strong);
   --overlay: rgb(43 41 38 / 0.18);
   /* 阴影的取值（@theme 里的 shadow-composer / shadow-pop 引用它们，暗色在 tokens-dark.css 里换成更深的黑；design-lint 规则 18.1） */
   --composer-shadow: 0 2px 10px rgb(80 60 30 / 0.07);
@@ -150,6 +159,10 @@
   --color-accent-soft: var(--accent-soft);
   --color-user-bubble: var(--user-bubble);
   --color-paper: var(--paper);
+  --color-raised: var(--raised);
+  --color-raised-hover: var(--raised-hover);
+  --color-raised-divider: var(--raised-divider);
+  --color-switch-off: var(--switch-off);
   --color-on-media: var(--on-media);
   --color-overlay: var(--overlay);
   --color-ok-bg: var(--ok-bg);
@@ -193,8 +206,8 @@
   --radius-lg: 14px;
   --radius-xl: 18px;
 
-  --shadow-focus: 0 0 0 3px var(--accent-ring);
-  --shadow-focus-err: 0 0 0 3px var(--err-bg);
+  --shadow-focus: 0 0 0 3px var(--focus-ring);
+  --shadow-focus-err: 0 0 0 3px var(--focus-ring-err);
   --shadow-composer: var(--composer-shadow);
   --shadow-pop: var(--pop-shadow);
 }

@@ -30,3 +30,28 @@ test("资产 / 邮件预览的 iframe 用纸色；Story 文案与轮播点用图
   assert.match(meta, /bg-on-media\/50/);
   assert.doesNotMatch(read("src/components/brand/KumiLogo.tsx"), /var\(--ink-inverse\)/);
 });
+
+test("浮层用 raised、高亮行用 raised-hover；焦点阴影用 focus-ring；开关关着用 switch-off；暗色下应用页的 iframe 留边加框（设计复核 I-1～I-4）", () => {
+  for (const p of ["src/components/ui/dropdown-menu.tsx", "src/components/ui/select.tsx", "src/components/ui/popover.tsx"]) {
+    const s = read(p);
+    assert.doesNotMatch(s, /\bbg-surface\b/, p);
+    assert.match(s, /\bbg-raised\b/, p);
+    assert.doesNotMatch(s, /data-\[highlighted\]:bg-hover/, p);
+  }
+  assert.match(read("src/components/ui/dropdown-menu.tsx"), /data-\[highlighted\]:bg-raised-hover/);
+  assert.match(read("src/components/ui/sonner.tsx"), /"--normal-bg": "var\(--raised\)"/);
+  const tokens = read("src/styles/tokens.css");
+  assert.match(tokens, /--shadow-focus: 0 0 0 3px var\(--focus-ring\);/);
+  assert.match(tokens, /--shadow-focus-err: 0 0 0 3px var\(--focus-ring-err\);/);
+  const sw = read("src/components/ui/switch.tsx");
+  assert.match(sw, /\bbg-switch-off\b/);
+  assert.doesNotMatch(sw, /\bbg-border-strong\b/);
+  assert.match(read("src/features/apps/AppPage.tsx"), /data-app-page-frame/);
+  assert.match(read("src/styles/base.css"), /:root\[data-theme="dark"\] \[data-app-page-frame\]/);
+});
+
+test("账号菜单：选「跟随系统」时右侧写出现在实际是哪种（跟随系统 · 深色）", () => {
+  const s = read("src/app/AccountMenu.tsx");
+  assert.match(s, /useResolvedTheme\(\)/);
+  assert.match(s, /themeChoice === "system"/);
+});

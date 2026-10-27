@@ -213,6 +213,7 @@ try {
       await route.fulfill({ status: r.status, headers: { "content-type": type, "access-control-allow-origin": "*" }, body });
     });
     const page = await ctx.newPage();
+    page.setDefaultTimeout(15000);
     page.on("pageerror", (e) => errors.push(`[页面错误] ${e}`));
     page.on("console", (m) => m.type() === "error" && !/status of (400|401|403|404|409|500)|ERR_/.test(m.text()) && errors.push(`[console] ${m.text().split("\n")[0]}`));
     return { ctx, page };
@@ -452,6 +453,47 @@ try {
     await page.keyboard.press("Shift+Tab");
     await page.keyboard.press("Tab");
     await shot(page, "K1-焦点环-暗色-1440");
+    await ctx.close();
+  }
+
+  // ---------------------------------------------------------------- O 浮层：通知面板、对话框、下拉选择、提示气泡（越上层越亮）
+  {
+    const { ctx, page } = await newCtx();
+    await login(page);
+    await page.goto(base + "/#/");
+    await page.waitForTimeout(600);
+    const bgOf = (sel) => page.locator(sel).last().evaluate((el) => getComputedStyle(el).backgroundColor).catch(() => "");
+    await page.getByRole("button", { name: /^通知/ }).first().click();
+    await page.waitForTimeout(500);
+    const pop = await bgOf('[data-slot="popover-content"], [role="dialog"]');
+    check(pop === "rgb(51, 48, 43)", `O 通知面板用浮层底 #33302b（${pop}）`);
+    await shot(page, "O1-通知面板-暗色-1440");
+    await page.keyboard.press("Escape");
+    // 对话框：账号菜单 → 工作空间 → 新建工作空间
+    await page.getByRole("button", { name: /个人菜单/ }).click();
+    const wsRow = page.locator('[role="menu"] [aria-haspopup="menu"]').first();
+    await wsRow.focus();
+    await page.keyboard.press("ArrowRight");
+    await page.getByRole("menuitem", { name: "新建工作空间" }).click();
+    await page.waitForTimeout(500);
+    await shot(page, "O2-对话框-暗色-1440");
+    await page.keyboard.press("Escape");
+    // 下拉选择：资产库的类型筛选
+    await page.goto(base + "/#/assets");
+    await page.waitForTimeout(800);
+    await page.getByRole("combobox").first().click();
+    await page.waitForTimeout(400);
+    await page.keyboard.press("ArrowDown");
+    await shot(page, "O3-下拉选择-暗色-1440");
+    await page.keyboard.press("Escape");
+    // 提示气泡：悬停「收起侧栏」
+    await page.locator("[data-sidebar-toggle]").first().hover();
+    await page.waitForTimeout(900);
+    await shot(page, "O4-提示气泡-暗色-1440");
+    // 开关：个性化里的开关（关着的也看得见）
+    await page.goto(base + "/#/settings/personalization");
+    await page.waitForTimeout(900);
+    await shot(page, "O5-开关-暗色-1440");
     await ctx.close();
   }
 

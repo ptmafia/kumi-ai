@@ -238,6 +238,8 @@ Agent 标识色 `agent-{blue,violet,teal}-{bg,fg}` 只给 AgentAvatar、应用�
 
 **取值**：`src/styles/tokens-dark.css`（`:root[data-theme="dark"]`，`src/styles/index.css` 在 tokens.css 之后引入）。方向：暖炭底（不是纯黑）+ 米白文字；越上层越亮（canvas → surface → surface-2 → selected）；品牌蓝提亮一档（强调色 `#93a6f2`，对 canvas 7.3:1）；状态色低明度底、高明度字；Agent 标识色、数据色（dataviz 参考调色板的暗色列，对卡片底校验过）、阴影（更深的黑，层级主要靠边框）各有暗色值；标志用品牌规范里深色底的浅色版（应用图标自带深蓝底，不变）。不放进 tokens.css：标志素材与应用模板主题的生成脚本按变量名从 tokens.css 取色。
 
+**只在暗色里不同的几个语义 token**（浅色就是原来的值，`var()` 指过去）：浮层的底 / 高亮行 / 分隔线 `--raised` / `--raised-hover` / `--raised-divider`（菜单、下拉、弹出层、提示，暗色里比侧栏更亮）；键盘焦点环 `--focus-ring` / `--focus-ring-err`（暗色 0.7 不透明度，对各级表面 ≥ 3:1）；关着的开关轨道 `--switch-off`。暗色下应用页的 iframe 四周留 8px、圆角加框（`[data-app-page-frame]`，base.css），浅色应用不和深色侧栏硬切。
+
 **写新界面时**：照常只用语义类与 `var(--*)`，不写 `dark:` 变体；新加颜色 token 必须同时在 tokens-dark.css 写暗色值（lint 规则 18.2）；阴影这类复合值在 `:root` 定义变量、`@theme` 里引用（规则 18.1）。以 `bg-ink` 做的反色块（主按钮、提示气泡、未保存浮条）在暗色下自然变成浅底深字，不用另写。
 
 **对比度**：`tests/theme-contrast.test.ts` 两种外观逐对计算——正文类（ink / ink-2 / ink-3 在各级表面与用户气泡上、强调色、五种状态字、Agent 标识字、主按钮）≥ 4.5:1，焦点环、完成标记、图表系列色 ≥ 3:1。暗色没有例外；浅色有几对原本就差一点（ink-3 在 hover / selected / 用户气泡上，数据色 3–5），测试里列为已知、数值变了会提醒。

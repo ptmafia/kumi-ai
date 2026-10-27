@@ -686,3 +686,13 @@
     margin-inline: max(0px, calc((100% - var(--page-col)) / 2));
   }
 }
+
+/* 暗色下的应用页（src/features/apps/AppPage.tsx）：应用多半保持自己的浅色（模板默认不跟随），整块铺满会和深色侧栏硬切；
+   四周留一圈底色、圆角加框，读起来像放在页面里的一张卡（设计复核 I-4）。浅色不变 */
+:root[data-theme="dark"] [data-app-page-frame] {
+  padding: 8px;
+}
+:root[data-theme="dark"] [data-app-page-frame] > iframe {
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+}

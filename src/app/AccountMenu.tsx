@@ -3,7 +3,7 @@ import { Brain, Check, ChevronsUpDown, CreditCard, Languages, LogOut, Mail, Moni
 import { toast } from "sonner";
 import { patch, post, setWorkspace, workspaceId } from "@/api";
 import { applyLocale, locale, t } from "@/lib/i18n";
-import { chooseTheme, useThemePref, type ThemePref } from "@/lib/theme";
+import { chooseTheme, useResolvedTheme, useThemePref, type ThemePref } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import { LOCALES, LOCALE_LABEL, type Locale } from "../../shared/i18n/index.ts";
 import type { Bootstrap } from "../../shared/types";
@@ -133,6 +133,8 @@ export function AccountMenu({ data, refresh, onSignedOut, compact = false }: { d
 
   /** 切换外观：立即生效（不刷新），存到账号上（换设备也一样）；存不上就退回原来的并提示 */
   const themeChoice = useThemePref();
+  const themeNow = useResolvedTheme();
+  const themeHint = `${THEME_OPTIONS.find((o) => o.value === themeChoice)?.label() ?? ""}${themeChoice === "system" ? ` · ${themeNow === "dark" ? t("深色") : t("浅色")}` : ""}`;
   const switchTheme = (p: ThemePref) =>
     void chooseTheme(p, { save: (p) => patch("/auth/theme", { theme: p }), notify: (e) => toast.error(t("外观没有换成：{error}", { error: e.message })) });
 
@@ -254,9 +256,11 @@ export function AccountMenu({ data, refresh, onSignedOut, compact = false }: { d
           <DropdownMenuSub>
             <DropdownMenuSubTrigger data-account-theme>
               <SunMoon />
-              <span className="min-w-0 flex-1">{t("外观")}</span>
-              {/* 不打开也知道现在是什么 */}
-              <span className="shrink-0 text-micro text-ink-3">{THEME_OPTIONS.find((o) => o.value === themeChoice)?.label()}</span>
+              <span className="shrink-0">{t("外观")}</span>
+              {/* 不打开也知道现在是什么；跟随系统时写出此刻实际是哪种（跟随系统 · 深色）。窄屏放不下时截断，悬停看全 */}
+              <span className="ml-auto min-w-0 truncate text-right text-micro text-ink-3" title={themeHint}>
+                {themeHint}
+              </span>
             </DropdownMenuSubTrigger>
             <DropdownMenuSubContent className="w-48 max-md:w-[min(12rem,calc(100vw-236px))]">
               {THEME_OPTIONS.map(({ value: p, label, Icon }) => (

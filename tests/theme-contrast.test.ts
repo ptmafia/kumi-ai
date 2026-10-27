@@ -104,3 +104,39 @@ test("暗色的 ink-4 也够正文对比度（有些地方拿它写要读的说�
   // 仍比 ink-3 弱一档
   assert.ok(lum(hex(DARK, "--ink-4")) < lum(hex(DARK, "--ink-3")));
 });
+
+// ---------- 设计复核（I-1 浮层层级、I-2 焦点环、I-3 关着的开关）：按实际画出来的颜色算 ----------
+/** 半透明的颜色（rgb(r g b / a)）叠在底色上 */
+function over(t: Record<string, string>, name: string, bg: string): string {
+  const m = /rgb\((\d+) (\d+) (\d+) \/ ([\d.]+)\)/.exec(t[name] ?? "");
+  assert.ok(m, `${name} 应是 rgb(r g b / a)：${t[name]}`);
+  const [r, g, b, a] = [Number(m![1]), Number(m![2]), Number(m![3]), Number(m![4])];
+  const base = [1, 3, 5].map((i) => parseInt(bg.slice(i, i + 2), 16));
+  return "#" + [r, g, b].map((c, i) => Math.round(c * a + base[i] * (1 - a)).toString(16).padStart(2, "0")).join("");
+}
+
+test("暗色焦点环（实际画出来的 3px 环）在各级表面与确认卡底上 ≥ 3:1；出错的焦点环同样", () => {
+  for (const bg of ["canvas", "surface", "surface-2", "warn-surface", "raised"]) {
+    const b = hex(DARK, `--${bg}`);
+    assert.ok(contrast(over(DARK, "--focus-ring", b), b) >= 3, `focus-ring on ${bg}`);
+    assert.ok(contrast(over(DARK, "--focus-ring-err", b), b) >= 3, `focus-ring-err on ${bg}`);
+  }
+  // 浅色不变：焦点环仍是原来的 accent-ring / err-bg
+  assert.equal(LIGHT["--focus-ring"], "var(--accent-ring)");
+  assert.equal(LIGHT["--focus-ring-err"], "var(--err-bg)");
+});
+
+test("暗色浮层（菜单、下拉、弹出层、提示）比它压着的侧栏更亮；上面的文字、高亮行都够对比度", () => {
+  assert.ok(lum(hex(DARK, "--raised")) > lum(hex(DARK, "--surface-2")), "越上层越亮");
+  for (const fg of ["ink", "ink-2", "ink-3", "accent-ink", "err-fg"]) assert.ok(contrast(hex(DARK, `--${fg}`), hex(DARK, "--raised")) >= 4.5, `${fg} on raised`);
+  for (const fg of ["ink", "ink-3"]) assert.ok(contrast(hex(DARK, `--${fg}`), hex(DARK, "--raised-hover")) >= 4.5, `${fg} on raised-hover`);
+  assert.ok(lum(hex(DARK, "--raised-hover")) > lum(hex(DARK, "--raised")), "高亮行比浮层亮");
+  // 浅色不变
+  for (const n of ["--raised", "--raised-hover", "--raised-divider"]) assert.match(LIGHT[n], /^var\(--(surface|hover|divider)\)$/);
+});
+
+test("关着的开关：轨道对各级表面 ≥ 3:1，滑块对轨道 ≥ 3:1（暗色）", () => {
+  for (const bg of ["canvas", "surface", "surface-2"]) assert.ok(contrast(hex(DARK, "--switch-off"), hex(DARK, `--${bg}`)) >= 3, `switch-off on ${bg}`);
+  assert.ok(contrast(hex(DARK, "--surface"), hex(DARK, "--switch-off")) >= 3, "滑块");
+  assert.equal(LIGHT["--switch-off"], "var(--border-strong)");
+});

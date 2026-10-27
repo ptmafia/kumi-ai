@@ -12,6 +12,11 @@ import type { PlatformPack } from "./types.ts";
 export const SHOPIFY_PACK_VERSION = "1";
 const pack = { platform: "shopify" as const, version: SHOPIFY_PACK_VERSION };
 const RANGE_QUERY = "created_at:>={{range.from}} created_at:<={{range.to}}";
+/**
+ * 客户按注册时间筛用 customer_date（customers 查询不认 created_at：https://shopify.dev/docs/api/admin-graphql/latest/queries/customers ）。
+ * 写成 created_at 时平台不筛、从最早的客户翻起：3008 真实店「新客数」「新客复购率」翻 50–110 秒、一条都不在期间里、结果被截断
+ */
+const CUSTOMER_RANGE_QUERY = "customer_date:>={{range.from}} customer_date:<={{range.to}}";
 const money = (field: string): MapExpr => ({ path: `/${field}/shopMoney/amount`, scale: 1 });
 const utm = (k: string): string => `/customerJourneySummary/lastVisit/utmParameters/${k}`;
 /** 有效订单：不含测试单与已取消的单 */
@@ -175,7 +180,7 @@ export const shopifyPack: PlatformPack = {
             s({
               id: "shopify_customers",
               action: "list_customers",
-              input: { variables: { first: "{{page.size}}", query: RANGE_QUERY } },
+              input: { variables: { first: "{{page.size}}", query: CUSTOMER_RANGE_QUERY } },
               items: "/data/customers/nodes",
               map: {
                 customer_id: "/legacyResourceId",

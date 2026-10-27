@@ -1,0 +1,3052 @@
+{
+ "source": "3008 只读副本 events（tool_started / tool_finished 计算指标），2026-10-17 ~ 10-26",
+ "dropped_oid_filters": 18,
+ "calls": [
+  {
+   "ws": "demo",
+   "run": "6cc4df",
+   "t": 1792200659953,
+   "day": "2026-10-17",
+   "realMs": 3604,
+   "args": {
+    "metric": "花费",
+    "period": "today"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "038fb8",
+   "t": 1792200677948,
+   "day": "2026-10-17",
+   "realMs": 14764,
+   "args": {
+    "metric": "花费",
+    "period": "last_7_days",
+    "groupBy": [
+     "date"
+    ],
+    "grain": "day"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "038fb8",
+   "t": 1792200692714,
+   "day": "2026-10-17",
+   "realMs": 46718,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": "last_7_days",
+    "groupBy": [
+     "date"
+    ],
+    "grain": "day"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "4e39e1",
+   "t": 1792200763275,
+   "day": "2026-10-17",
+   "realMs": 11425,
+   "args": {
+    "groupBy": [
+     "date"
+    ],
+    "grain": "day",
+    "metric": "花费",
+    "period": "last_30_days"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "4e39e1",
+   "t": 1792200774701,
+   "day": "2026-10-17",
+   "realMs": 60020,
+   "args": {
+    "groupBy": [
+     "date"
+    ],
+    "grain": "day",
+    "metric": "ROAS（平台口径）",
+    "period": "last_30_days"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "295e0b",
+   "t": 1792200866067,
+   "day": "2026-10-17",
+   "realMs": 60017,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": "last_30_days",
+    "groupBy": [
+     "date"
+    ],
+    "grain": "day"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "295e0b",
+   "t": 1792200927635,
+   "day": "2026-10-17",
+   "realMs": 60017,
+   "args": {
+    "groupBy": [
+     "date"
+    ],
+    "grain": "day",
+    "metric": "ROAS（平台口径）",
+    "period": {
+     "from": "2026-09-25",
+     "to": "2026-10-16"
+    }
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "295e0b",
+   "t": 1792200989107,
+   "day": "2026-10-17",
+   "realMs": 59751,
+   "args": {
+    "groupBy": [
+     "date"
+    ],
+    "grain": "day",
+    "metric": "ROAS（平台口径）",
+    "period": {
+     "from": "2026-10-07",
+     "to": "2026-10-16"
+    }
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "609f89",
+   "t": 1792201246953,
+   "day": "2026-10-17",
+   "realMs": 23832,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": "last_week",
+    "groupBy": [
+     "广告活动"
+    ],
+    "order": "asc",
+    "limit": 3
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "609f89",
+   "t": 1792201270788,
+   "day": "2026-10-17",
+   "realMs": 15679,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": "last_week"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "d72bb4",
+   "t": 1792201383237,
+   "day": "2026-10-17",
+   "realMs": 3688,
+   "args": {
+    "metric": "花费",
+    "period": "{\"from\": \"2026-10-05\", \"to\": \"2026-10-11\"}",
+    "groupBy": [
+     "date"
+    ],
+    "grain": "day"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "d72bb4",
+   "t": 1792201386930,
+   "day": "2026-10-17",
+   "realMs": 1284,
+   "args": {
+    "metric": "花费",
+    "period": "{\"from\": \"2026-10-12\", \"to\": \"2026-10-17\"}",
+    "groupBy": [
+     "date"
+    ],
+    "grain": "day"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "022d45",
+   "t": 1792201411222,
+   "day": "2026-10-17",
+   "realMs": 37556,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": "last_week",
+    "groupBy": [
+     "date"
+    ],
+    "grain": "day"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "022d45",
+   "t": 1792201448780,
+   "day": "2026-10-17",
+   "realMs": 17310,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": {
+     "from": "2026-09-28",
+     "to": "2026-10-04"
+    },
+    "groupBy": [
+     "date"
+    ],
+    "grain": "day"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "022d45",
+   "t": 1792201466093,
+   "day": "2026-10-17",
+   "realMs": 7957,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": "last_week"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "022d45",
+   "t": 1792201474053,
+   "day": "2026-10-17",
+   "realMs": 17109,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": {
+     "from": "2026-09-28",
+     "to": "2026-10-04"
+    }
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "9b0f67",
+   "t": 1792201516548,
+   "day": "2026-10-17",
+   "realMs": 1622,
+   "args": {
+    "metric": "花费",
+    "period": {
+     "from": "2026-10-05",
+     "to": "2026-10-11"
+    },
+    "groupBy": [
+     "date"
+    ],
+    "grain": "day"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "9b0f67",
+   "t": 1792201518175,
+   "day": "2026-10-17",
+   "realMs": 1432,
+   "args": {
+    "metric": "花费",
+    "period": {
+     "from": "2026-09-28",
+     "to": "2026-10-04"
+    },
+    "groupBy": [
+     "date"
+    ],
+    "grain": "day"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "9c8b74",
+   "t": 1792201543633,
+   "day": "2026-10-17",
+   "realMs": 1025,
+   "args": {
+    "metric": "花费",
+    "period": "yesterday"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "43a3f6",
+   "t": 1792201558283,
+   "day": "2026-10-17",
+   "realMs": 1413,
+   "args": {
+    "metric": "花费",
+    "period": "last_week",
+    "filters": {
+     "platform": "meta"
+    }
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "5e4b15",
+   "t": 1792207349618,
+   "day": "2026-10-17",
+   "realMs": 1453,
+   "args": {
+    "metric": "花费",
+    "period": "yesterday",
+    "filters": {
+     "platform": "meta"
+    }
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "9a020c",
+   "t": 1792207358166,
+   "day": "2026-10-17",
+   "realMs": 29206,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": "last_week",
+    "groupBy": [
+     "campaign"
+    ],
+    "order": "asc",
+    "limit": 5,
+    "sample": "all"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "ce5d25",
+   "t": 1792207370394,
+   "day": "2026-10-17",
+   "realMs": 27,
+   "args": {
+    "metric": "花费",
+    "period": "yesterday",
+    "filters": {
+     "platform": "meta"
+    }
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "a9455f",
+   "t": 1792207378303,
+   "day": "2026-10-17",
+   "realMs": 9086,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": "last_week",
+    "groupBy": [
+     "campaign"
+    ],
+    "order": "asc",
+    "limit": 5
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "08c45d",
+   "t": 1792207393442,
+   "day": "2026-10-17",
+   "realMs": 1281,
+   "args": {
+    "metric": "花费",
+    "period": "today"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "08c45d",
+   "t": 1792207394725,
+   "day": "2026-10-17",
+   "realMs": 12687,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": "today"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "08c45d",
+   "t": 1792207407417,
+   "day": "2026-10-17",
+   "realMs": 1476,
+   "args": {
+    "metric": "花费",
+    "period": "yesterday"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "08c45d",
+   "t": 1792207408899,
+   "day": "2026-10-17",
+   "realMs": 9443,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": "yesterday"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "08c45d",
+   "t": 1792207541074,
+   "day": "2026-10-17",
+   "realMs": 20862,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": "today",
+    "groupBy": [
+     "广告活动"
+    ],
+    "order": "asc",
+    "limit": 5
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "08c45d",
+   "t": 1792207561939,
+   "day": "2026-10-17",
+   "realMs": 9199,
+   "args": {
+    "metric": "花费",
+    "period": "today",
+    "groupBy": [
+     "广告活动"
+    ],
+    "order": "desc",
+    "limit": 5
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "481939",
+   "t": 1792207735812,
+   "day": "2026-10-17",
+   "realMs": 2329,
+   "args": {
+    "metric": "花费",
+    "period": "last_week"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "481939",
+   "t": 1792207738141,
+   "day": "2026-10-17",
+   "realMs": 15208,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": "last_week"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "fff2a7",
+   "t": 1792208093673,
+   "day": "2026-10-17",
+   "realMs": 85087,
+   "args": {
+    "metric": "转化数（平台口径）",
+    "period": "last_month",
+    "compare": "previous_period"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "fff2a7",
+   "t": 1792208178763,
+   "day": "2026-10-17",
+   "realMs": 60029,
+   "args": {
+    "metric": "转化数（平台口径）",
+    "period": "last_month",
+    "groupBy": [
+     "date"
+    ],
+    "grain": "day"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "fff2a7",
+   "t": 1792208238797,
+   "day": "2026-10-17",
+   "realMs": 36835,
+   "args": {
+    "metric": "单次转化成本（平台口径）",
+    "period": "last_month",
+    "compare": "previous_period"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "fff2a7",
+   "t": 1792208275636,
+   "day": "2026-10-17",
+   "realMs": 32444,
+   "args": {
+    "metric": "转化价值（平台口径）",
+    "period": "last_month",
+    "compare": "previous_period"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "fff2a7",
+   "t": 1792208308081,
+   "day": "2026-10-17",
+   "realMs": 31609,
+   "args": {
+    "metric": "转化数（平台口径）",
+    "period": "last_month",
+    "groupBy": [
+     "campaign"
+    ]
+   }
+  },
+  {
+   "ws": "dev",
+   "run": "cfb5da",
+   "t": 1792232685975,
+   "day": "2026-10-17",
+   "realMs": 3740,
+   "args": {
+    "metric": "花费",
+    "period": "last_7_days"
+   }
+  },
+  {
+   "ws": "dev",
+   "run": "cfb5da",
+   "t": 1792232692471,
+   "day": "2026-10-17",
+   "realMs": 2245,
+   "args": {
+    "metric": "花费",
+    "period": "last_7_days",
+    "filters": {
+     "platform": "meta"
+    }
+   }
+  },
+  {
+   "ws": "dev",
+   "run": "cfb5da",
+   "t": 1792232694718,
+   "day": "2026-10-17",
+   "realMs": 48299,
+   "args": {
+    "metric": "订单数",
+    "period": "last_7_days"
+   }
+  },
+  {
+   "ws": "dev",
+   "run": "cfb5da",
+   "t": 1792232743020,
+   "day": "2026-10-17",
+   "realMs": 151,
+   "args": {
+    "metric": "订单金额",
+    "period": "last_7_days"
+   }
+  },
+  {
+   "ws": "dev",
+   "run": "842f61",
+   "t": 1792232781534,
+   "day": "2026-10-17",
+   "realMs": 4533,
+   "args": {
+    "filters": {
+     "platform": "meta"
+    },
+    "metric": "花费",
+    "period": "last_30_days"
+   }
+  },
+  {
+   "ws": "dev",
+   "run": "842f61",
+   "t": 1792232786068,
+   "day": "2026-10-17",
+   "realMs": 60070,
+   "args": {
+    "metric": "订单数",
+    "period": "last_30_days"
+   }
+  },
+  {
+   "ws": "dev",
+   "run": "842f61",
+   "t": 1792232846142,
+   "day": "2026-10-17",
+   "realMs": 60089,
+   "args": {
+    "metric": "订单金额",
+    "period": "last_30_days"
+   }
+  },
+  {
+   "ws": "dev",
+   "run": "842f61",
+   "t": 1792232908849,
+   "day": "2026-10-17",
+   "realMs": 60070,
+   "args": {
+    "metric": "订单数",
+    "period": "last_30_days"
+   }
+  },
+  {
+   "ws": "dev",
+   "run": "842f61",
+   "t": 1792232968921,
+   "day": "2026-10-17",
+   "realMs": 60163,
+   "args": {
+    "metric": "订单金额",
+    "period": "last_30_days"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "6681f2",
+   "t": 1792375206164,
+   "day": "2026-10-19",
+   "realMs": 3313,
+   "args": {
+    "metric": "花费",
+    "period": "last_week",
+    "compare": "previous_period"
+   }
+  },
+  {
+   "ws": "dev",
+   "run": "ab38e7",
+   "t": 1792375208662,
+   "day": "2026-10-19",
+   "realMs": 3624,
+   "args": {
+    "metric": "花费",
+    "period": "last_week",
+    "groupBy": [
+     "platform"
+    ],
+    "compare": "previous_period"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "6681f2",
+   "t": 1792375209474,
+   "day": "2026-10-19",
+   "realMs": 30468,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": "last_week",
+    "compare": "previous_period"
+   }
+  },
+  {
+   "ws": "dev",
+   "run": "ab38e7",
+   "t": 1792375212289,
+   "day": "2026-10-19",
+   "realMs": 36350,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": "last_week",
+    "groupBy": [
+     "platform"
+    ],
+    "compare": "previous_period"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "6681f2",
+   "t": 1792375242187,
+   "day": "2026-10-19",
+   "realMs": 2310,
+   "args": {
+    "metric": "曝光",
+    "period": "last_week",
+    "compare": "previous_period"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "6681f2",
+   "t": 1792375244500,
+   "day": "2026-10-19",
+   "realMs": 2882,
+   "args": {
+    "metric": "点击",
+    "period": "last_week",
+    "compare": "previous_period"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "6681f2",
+   "t": 1792375247392,
+   "day": "2026-10-19",
+   "realMs": 3163,
+   "args": {
+    "metric": "CTR",
+    "period": "last_week",
+    "compare": "previous_period"
+   }
+  },
+  {
+   "ws": "dev",
+   "run": "ab38e7",
+   "t": 1792375248640,
+   "day": "2026-10-19",
+   "realMs": 40130,
+   "args": {
+    "metric": "转化数（平台口径）",
+    "period": "last_week",
+    "groupBy": [
+     "platform"
+    ],
+    "compare": "previous_period"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "6681f2",
+   "t": 1792375250557,
+   "day": "2026-10-19",
+   "realMs": 2840,
+   "args": {
+    "metric": "CPC",
+    "period": "last_week",
+    "compare": "previous_period"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "6681f2",
+   "t": 1792375253400,
+   "day": "2026-10-19",
+   "realMs": 30680,
+   "args": {
+    "metric": "转化数（平台口径）",
+    "period": "last_week",
+    "compare": "previous_period"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "6681f2",
+   "t": 1792375284080,
+   "day": "2026-10-19",
+   "realMs": 33779,
+   "args": {
+    "metric": "单次转化成本（平台口径）",
+    "period": "last_week",
+    "compare": "previous_period"
+   }
+  },
+  {
+   "ws": "dev",
+   "run": "ab38e7",
+   "t": 1792375292002,
+   "day": "2026-10-19",
+   "realMs": 10626,
+   "args": {
+    "metric": "花费",
+    "period": "last_week",
+    "groupBy": [
+     "campaign"
+    ],
+    "order": "desc",
+    "limit": 10
+   }
+  },
+  {
+   "ws": "dev",
+   "run": "ab38e7",
+   "t": 1792375302630,
+   "day": "2026-10-19",
+   "realMs": 51294,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": "last_week",
+    "groupBy": [
+     "campaign"
+    ],
+    "order": "asc",
+    "limit": 3,
+    "compare": "previous_period"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "6681f2",
+   "t": 1792375320652,
+   "day": "2026-10-19",
+   "realMs": 2224,
+   "args": {
+    "metric": "花费",
+    "period": "last_week",
+    "groupBy": [
+     "platform"
+    ]
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "6681f2",
+   "t": 1792375322879,
+   "day": "2026-10-19",
+   "realMs": 12033,
+   "args": {
+    "metric": "转化数（平台口径）",
+    "period": "last_week",
+    "groupBy": [
+     "platform"
+    ]
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "6681f2",
+   "t": 1792375334913,
+   "day": "2026-10-19",
+   "realMs": 9283,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": "last_week",
+    "groupBy": [
+     "platform"
+    ]
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "6681f2",
+   "t": 1792375344200,
+   "day": "2026-10-19",
+   "realMs": 11543,
+   "args": {
+    "metric": "花费",
+    "period": "last_week",
+    "groupBy": [
+     "campaign"
+    ],
+    "order": "desc"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "6681f2",
+   "t": 1792375355749,
+   "day": "2026-10-19",
+   "realMs": 93249,
+   "args": {
+    "metric": "订单数",
+    "period": "last_week",
+    "compare": "previous_period"
+   }
+  },
+  {
+   "ws": "dev",
+   "run": "ab38e7",
+   "t": 1792375365945,
+   "day": "2026-10-19",
+   "realMs": 103057,
+   "args": {
+    "metric": "订单金额",
+    "period": "last_week",
+    "compare": "previous_period"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "6681f2",
+   "t": 1792375448997,
+   "day": "2026-10-19",
+   "realMs": 176,
+   "args": {
+    "metric": "订单金额",
+    "period": "last_week",
+    "compare": "previous_period"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "6681f2",
+   "t": 1792375449175,
+   "day": "2026-10-19",
+   "realMs": 297,
+   "args": {
+    "metric": "客单价",
+    "period": "last_week",
+    "compare": "previous_period"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "6681f2",
+   "t": 1792375449472,
+   "day": "2026-10-19",
+   "realMs": 115516,
+   "args": {
+    "metric": "新客数",
+    "period": "last_week",
+    "compare": "previous_period"
+   }
+  },
+  {
+   "ws": "dev",
+   "run": "ab38e7",
+   "t": 1792375468996,
+   "day": "2026-10-19",
+   "realMs": 95,
+   "args": {
+    "metric": "订单数",
+    "period": "last_week",
+    "compare": "previous_period"
+   }
+  },
+  {
+   "ws": "dev",
+   "run": "ab38e7",
+   "t": 1792375545471,
+   "day": "2026-10-19",
+   "realMs": 39030,
+   "args": {
+    "metric": "转化数（平台口径）",
+    "period": "last_week",
+    "compare": "previous_period"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "6681f2",
+   "t": 1792375564995,
+   "day": "2026-10-19",
+   "realMs": 105924,
+   "args": {
+    "metric": "新客首单数",
+    "period": "last_week",
+    "compare": "previous_period"
+   }
+  },
+  {
+   "ws": "dev",
+   "run": "ab38e7",
+   "t": 1792375584501,
+   "day": "2026-10-19",
+   "realMs": 11570,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": "last_week",
+    "order": "desc",
+    "limit": 3,
+    "groupBy": [
+     "campaign"
+    ],
+    "compare": "previous_period"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "6681f2",
+   "t": 1792375670915,
+   "day": "2026-10-19",
+   "realMs": 114735,
+   "args": {
+    "metric": "新客复购率",
+    "period": "last_week",
+    "compare": "previous_period"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "6681f2",
+   "t": 1792375788201,
+   "day": "2026-10-19",
+   "realMs": 24307,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": "last_week",
+    "groupBy": [
+     "campaign"
+    ],
+    "order": "asc",
+    "limit": 5,
+    "sample": "all"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "c7a3d3",
+   "t": 1792396122324,
+   "day": "2026-10-19",
+   "realMs": 2844,
+   "args": {
+    "metric": "花费",
+    "period": "yesterday",
+    "filters": {
+     "platform": "meta"
+    }
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "af4f05",
+   "t": 1792396135278,
+   "day": "2026-10-19",
+   "realMs": 9,
+   "args": {
+    "metric": "花费",
+    "period": "yesterday",
+    "filters": {
+     "platform": "meta"
+    }
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "52cf7a",
+   "t": 1792396148906,
+   "day": "2026-10-19",
+   "realMs": 7,
+   "args": {
+    "metric": "花费",
+    "period": "yesterday",
+    "filters": {
+     "platform": "meta"
+    }
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "cee333",
+   "t": 1792396177273,
+   "day": "2026-10-19",
+   "realMs": 51065,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": "last_week",
+    "groupBy": [
+     "campaign"
+    ],
+    "order": "asc",
+    "limit": 3
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "4bc05b",
+   "t": 1792396177463,
+   "day": "2026-10-19",
+   "realMs": 1815,
+   "args": {
+    "metric": "花费",
+    "period": "last_week",
+    "groupBy": [
+     "date"
+    ],
+    "grain": "day"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "4bc05b",
+   "t": 1792396179279,
+   "day": "2026-10-19",
+   "realMs": 43910,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": "last_week",
+    "groupBy": [
+     "date"
+    ],
+    "grain": "day"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "ddad9f",
+   "t": 1792396181509,
+   "day": "2026-10-19",
+   "realMs": 38165,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": {
+     "from": "2026-10-01",
+     "to": "2026-10-19"
+    },
+    "periodQuote": "2026 年 10 月"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "4bc05b",
+   "t": 1792396223191,
+   "day": "2026-10-19",
+   "realMs": 9247,
+   "args": {
+    "metric": "花费",
+    "period": {
+     "from": "2026-09-28",
+     "to": "2026-10-04"
+    },
+    "periodQuote": "上上周",
+    "groupBy": [
+     "date"
+    ],
+    "grain": "day"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "4bc05b",
+   "t": 1792396232441,
+   "day": "2026-10-19",
+   "realMs": 50938,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": {
+     "from": "2026-09-28",
+     "to": "2026-10-04"
+    },
+    "periodQuote": "上上周",
+    "groupBy": [
+     "date"
+    ],
+    "grain": "day"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "605de5",
+   "t": 1792396246087,
+   "day": "2026-10-19",
+   "realMs": 18843,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": "last_week",
+    "groupBy": [
+     "campaign"
+    ],
+    "order": "asc",
+    "limit": 3
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "630d2c",
+   "t": 1792396282133,
+   "day": "2026-10-19",
+   "realMs": 21203,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": "last_week",
+    "groupBy": [
+     "campaign"
+    ],
+    "order": "asc",
+    "limit": 3,
+    "sample": "all"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "ef569b",
+   "t": 1792396285739,
+   "day": "2026-10-19",
+   "realMs": 17612,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": "last_week",
+    "groupBy": [
+     "campaign"
+    ],
+    "order": "asc",
+    "limit": 3,
+    "sample": "all"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "ed8109",
+   "t": 1792396303948,
+   "day": "2026-10-19",
+   "realMs": 26117,
+   "args": {
+    "metric": "花费",
+    "period": "last_7_days",
+    "groupBy": [
+     "campaign"
+    ],
+    "order": "desc",
+    "limit": 5
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "630d2c",
+   "t": 1792396304485,
+   "day": "2026-10-19",
+   "realMs": 25596,
+   "args": {
+    "metric": "花费",
+    "period": "last_week",
+    "groupBy": [
+     "campaign"
+    ],
+    "order": "desc",
+    "limit": 100
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "1087e4",
+   "t": 1792396320519,
+   "day": "2026-10-19",
+   "realMs": 9576,
+   "args": {
+    "metric": "花费",
+    "period": "last_week",
+    "groupBy": [
+     "campaign"
+    ],
+    "order": "desc",
+    "limit": 100
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "1087e4",
+   "t": 1792396332081,
+   "day": "2026-10-19",
+   "realMs": 47991,
+   "args": {
+    "metric": "转化数（平台口径）",
+    "period": "last_week",
+    "groupBy": [
+     "campaign"
+    ],
+    "having": {
+     "op": ">",
+     "value": -1
+    }
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "4d9403",
+   "t": 1792396348193,
+   "day": "2026-10-19",
+   "realMs": 1333,
+   "args": {
+    "metric": "花费",
+    "period": "this_month"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "4d9403",
+   "t": 1792396349527,
+   "day": "2026-10-19",
+   "realMs": 35744,
+   "args": {
+    "metric": "转化价值（平台口径）",
+    "period": "this_month"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "5a7e2d",
+   "t": 1792396354016,
+   "day": "2026-10-19",
+   "realMs": 41031,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": "last_week",
+    "groupBy": [
+     "campaign"
+    ],
+    "order": "asc",
+    "limit": 3,
+    "sample": "all"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "4d9403",
+   "t": 1792396385273,
+   "day": "2026-10-19",
+   "realMs": 34159,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": "this_month"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "1087e4",
+   "t": 1792396391105,
+   "day": "2026-10-19",
+   "realMs": 20174,
+   "args": {
+    "metric": "转化数（平台口径）",
+    "period": "last_week",
+    "groupBy": [
+     "campaign"
+    ],
+    "threshold": {
+     "cmp": "eq",
+     "value": 0
+    },
+    "having": {
+     "op": "<",
+     "value": 1
+    },
+    "limit": 100
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "5ea8bd",
+   "t": 1792396412222,
+   "day": "2026-10-19",
+   "realMs": 19661,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": "last_week",
+    "groupBy": [
+     "campaign"
+    ],
+    "order": "asc",
+    "limit": 3,
+    "periodQuote": "先週"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "921a05",
+   "t": 1792396412440,
+   "day": "2026-10-19",
+   "realMs": 60104,
+   "args": {
+    "metric": "订单金额",
+    "period": "last_week"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "1087e4",
+   "t": 1792396413093,
+   "day": "2026-10-19",
+   "realMs": 22980,
+   "args": {
+    "metric": "花费",
+    "period": "last_week",
+    "groupBy": [
+     "campaign"
+    ],
+    "threshold": {
+     "cmp": "gt",
+     "value": 0
+    },
+    "limit": 100,
+    "having": {
+     "op": ">",
+     "value": 0
+    }
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "e3c2d4",
+   "t": 1792396453221,
+   "day": "2026-10-19",
+   "realMs": 14202,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": "last_week",
+    "groupBy": [
+     "campaign"
+    ],
+    "order": "asc",
+    "limit": 3
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "7ab2d3",
+   "t": 1792396467974,
+   "day": "2026-10-19",
+   "realMs": 67219,
+   "args": {
+    "metric": "转化数（平台口径）",
+    "period": "last_month",
+    "compare": "previous_period"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "79fcf7",
+   "t": 1792396483526,
+   "day": "2026-10-19",
+   "realMs": 1671,
+   "args": {
+    "metric": "花费",
+    "period": "yesterday",
+    "filters": {
+     "platform": "meta"
+    }
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "a89d09",
+   "t": 1792396488716,
+   "day": "2026-10-19",
+   "realMs": 24567,
+   "args": {
+    "metric": "订单金额",
+    "period": "yesterday"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "cdc8c6",
+   "t": 1792396497792,
+   "day": "2026-10-19",
+   "realMs": 8,
+   "args": {
+    "metric": "花费",
+    "period": "yesterday",
+    "filters": {
+     "platform": "meta"
+    }
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "7ab2d3",
+   "t": 1792396535194,
+   "day": "2026-10-19",
+   "realMs": 32791,
+   "args": {
+    "metric": "转化价值（平台口径）",
+    "period": "last_month",
+    "compare": "previous_period"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "7ab2d3",
+   "t": 1792396567987,
+   "day": "2026-10-19",
+   "realMs": 4735,
+   "args": {
+    "metric": "花费",
+    "period": "last_month",
+    "compare": "previous_period"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "7ab2d3",
+   "t": 1792396572724,
+   "day": "2026-10-19",
+   "realMs": 29234,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": "last_month",
+    "compare": "previous_period"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "7ab2d3",
+   "t": 1792396601959,
+   "day": "2026-10-19",
+   "realMs": 33948,
+   "args": {
+    "metric": "单次转化成本（平台口径）",
+    "period": "last_month",
+    "compare": "previous_period"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "7ab2d3",
+   "t": 1792396635917,
+   "day": "2026-10-19",
+   "realMs": 120161,
+   "args": {
+    "metric": "订单数",
+    "period": "last_month",
+    "compare": "previous_period"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "257136",
+   "t": 1792396827777,
+   "day": "2026-10-19",
+   "realMs": 18902,
+   "args": {
+    "metric": "订单金额",
+    "period": "yesterday"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "e12d75",
+   "t": 1792397111395,
+   "day": "2026-10-19",
+   "realMs": 51364,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": "last_week",
+    "groupBy": [
+     "campaign"
+    ],
+    "order": "asc",
+    "limit": 3,
+    "sample": "all"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "c29504",
+   "t": 1792397111724,
+   "day": "2026-10-19",
+   "realMs": 47038,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": "last_week",
+    "groupBy": [
+     "广告活动"
+    ],
+    "order": "asc",
+    "limit": 3,
+    "sample": "all"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "e12d75",
+   "t": 1792397165011,
+   "day": "2026-10-19",
+   "realMs": 22513,
+   "args": {
+    "metric": "花费",
+    "period": "last_week",
+    "groupBy": [
+     "campaign"
+    ],
+    "order": "desc",
+    "limit": 100
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "a6e672",
+   "t": 1792397197035,
+   "day": "2026-10-19",
+   "realMs": 1273,
+   "args": {
+    "metric": "花费",
+    "period": "yesterday",
+    "filters": {
+     "platform": "meta"
+    }
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "7bc28e",
+   "t": 1792397205427,
+   "day": "2026-10-19",
+   "realMs": 12257,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": "last_week",
+    "groupBy": [
+     "campaign"
+    ],
+    "order": "asc",
+    "limit": 3
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "08b682",
+   "t": 1792397218879,
+   "day": "2026-10-19",
+   "realMs": 15,
+   "args": {
+    "metric": "花费",
+    "period": "yesterday",
+    "filters": {
+     "platform": "meta"
+    }
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "fbfa14",
+   "t": 1792397233583,
+   "day": "2026-10-19",
+   "realMs": 8,
+   "args": {
+    "metric": "花费",
+    "period": "yesterday",
+    "filters": {
+     "platform": "meta"
+    }
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "fe23ea",
+   "t": 1792397234888,
+   "day": "2026-10-19",
+   "realMs": 10563,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": "last_week",
+    "groupBy": [
+     "campaign"
+    ],
+    "order": "asc",
+    "limit": 3
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "1ffa87",
+   "t": 1792397262365,
+   "day": "2026-10-19",
+   "realMs": 24846,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": "last_week",
+    "groupBy": [
+     "campaign"
+    ],
+    "order": "asc",
+    "limit": 3
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "84ad58",
+   "t": 1792397304865,
+   "day": "2026-10-19",
+   "realMs": 1809,
+   "args": {
+    "metric": "花费",
+    "period": "last_week",
+    "groupBy": [
+     "date"
+    ],
+    "grain": "day"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "84ad58",
+   "t": 1792397306675,
+   "day": "2026-10-19",
+   "realMs": 32217,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": "last_week",
+    "groupBy": [
+     "date"
+    ],
+    "grain": "day"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "84ad58",
+   "t": 1792397338895,
+   "day": "2026-10-19",
+   "realMs": 2471,
+   "args": {
+    "metric": "花费",
+    "period": {
+     "from": "2026-10-05",
+     "to": "2026-10-11"
+    },
+    "periodQuote": "上上周",
+    "groupBy": [
+     "date"
+    ],
+    "grain": "day"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "84ad58",
+   "t": 1792397341368,
+   "day": "2026-10-19",
+   "realMs": 28746,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": {
+     "from": "2026-10-05",
+     "to": "2026-10-11"
+    },
+    "periodQuote": "上上周",
+    "groupBy": [
+     "date"
+    ],
+    "grain": "day"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "c2361a",
+   "t": 1792398392632,
+   "day": "2026-10-19",
+   "realMs": 29994,
+   "args": {
+    "metric": "订单金额",
+    "period": "yesterday"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "ec4680",
+   "t": 1792418198469,
+   "day": "2026-10-19",
+   "realMs": 60041,
+   "args": {
+    "metric": "花费",
+    "period": "last_week",
+    "compare": "previous_period",
+    "groupBy": [
+     "date"
+    ],
+    "grain": "day"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "1dfea8",
+   "t": 1792418218853,
+   "day": "2026-10-19",
+   "realMs": 127945,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": "last_week",
+    "groupBy": [
+     "campaign"
+    ],
+    "order": "asc",
+    "limit": 3,
+    "sample": "all",
+    "sampleQuote": "把上周 ROAS 最差的 3 个广告活动准备暂停"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "eb4280",
+   "t": 1792418223833,
+   "day": "2026-10-19",
+   "realMs": 40955,
+   "args": {
+    "metric": "花费",
+    "period": "today",
+    "groupBy": [
+     "campaign"
+    ],
+    "order": "desc",
+    "limit": 15,
+    "defaultPeriod": false,
+    "periodQuote": "今天到目前为止"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "ec4680",
+   "t": 1792418258510,
+   "day": "2026-10-19",
+   "realMs": 24,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": "last_week",
+    "compare": "previous_period",
+    "groupBy": [
+     "date"
+    ],
+    "grain": "day"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "ec4680",
+   "t": 1792418259812,
+   "day": "2026-10-19",
+   "realMs": 60037,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": "last_week",
+    "compare": "previous_period",
+    "groupBy": [
+     "date"
+    ],
+    "grain": "day"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "eb4280",
+   "t": 1792418268111,
+   "day": "2026-10-19",
+   "realMs": 55388,
+   "args": {
+    "metric": "花费",
+    "period": "today",
+    "groupBy": [
+     "campaign"
+    ],
+    "order": "desc",
+    "limit": 15,
+    "filters": {
+     "platform": "meta"
+    },
+    "periodQuote": "今天到目前为止"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "ec4680",
+   "t": 1792418321446,
+   "day": "2026-10-19",
+   "realMs": 25694,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": "last_week",
+    "compare": "previous_period",
+    "groupBy": [
+     "date"
+    ],
+    "grain": "day"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "32e99f",
+   "t": 1792418365954,
+   "day": "2026-10-19",
+   "realMs": 6036,
+   "args": {
+    "metric": "花费",
+    "period": "last_week",
+    "compare": "previous_period",
+    "groupBy": [
+     "date"
+    ],
+    "grain": "day"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "978874",
+   "t": 1792418371351,
+   "day": "2026-10-19",
+   "realMs": 24028,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": "last_week",
+    "groupBy": [
+     "campaign"
+    ],
+    "order": "asc",
+    "limit": 3
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "32e99f",
+   "t": 1792418371992,
+   "day": "2026-10-19",
+   "realMs": 22,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": "last_week",
+    "compare": "previous_period",
+    "groupBy": [
+     "date"
+    ],
+    "grain": "day"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "9b2ffa",
+   "t": 1792418388584,
+   "day": "2026-10-19",
+   "realMs": 7261,
+   "args": {
+    "metric": "花费",
+    "period": "last_week",
+    "compare": "previous_period",
+    "groupBy": [
+     "date"
+    ],
+    "grain": "day"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "9b2ffa",
+   "t": 1792418395848,
+   "day": "2026-10-19",
+   "realMs": 19,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": "last_week",
+    "compare": "previous_period",
+    "groupBy": [
+     "date"
+    ],
+    "grain": "day"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "9b2ffa",
+   "t": 1792418395868,
+   "day": "2026-10-19",
+   "realMs": 9,
+   "args": {
+    "metric": "花费",
+    "period": "last_week",
+    "compare": "previous_period"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "9b2ffa",
+   "t": 1792418395877,
+   "day": "2026-10-19",
+   "realMs": 13948,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": "last_week",
+    "compare": "previous_period"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "7398ad",
+   "t": 1792418411962,
+   "day": "2026-10-19",
+   "realMs": 12267,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": "last_week",
+    "groupBy": [
+     "campaign"
+    ],
+    "order": "asc",
+    "limit": 3
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "5abc10",
+   "t": 1792418445032,
+   "day": "2026-10-19",
+   "realMs": 12248,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": "last_week",
+    "groupBy": [
+     "campaign"
+    ],
+    "order": "asc",
+    "limit": 3
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "47da59",
+   "t": 1792418464694,
+   "day": "2026-10-19",
+   "realMs": 98093,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": "last_week",
+    "groupBy": [
+     "campaign"
+    ],
+    "order": "asc",
+    "limit": 3
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "bbb9a4",
+   "t": 1792418477165,
+   "day": "2026-10-19",
+   "realMs": 85641,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": "last_week",
+    "groupBy": [
+     "campaign"
+    ],
+    "order": "asc",
+    "limit": 3
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "bbd278",
+   "t": 1792418480406,
+   "day": "2026-10-19",
+   "realMs": 82413,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": "last_week",
+    "groupBy": [
+     "campaign"
+    ],
+    "order": "asc",
+    "limit": 3
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "ffccdf",
+   "t": 1792418579846,
+   "day": "2026-10-19",
+   "realMs": 10181,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": "last_week",
+    "groupBy": [
+     "campaign"
+    ],
+    "sample": "all",
+    "sampleQuote": "把刚才排名时没比的、没有转化价值的 44 个广告活动列出来",
+    "limit": 100
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "f82eb6",
+   "t": 1792418584484,
+   "day": "2026-10-19",
+   "realMs": 5565,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": "last_week",
+    "groupBy": [
+     "campaign"
+    ],
+    "order": "asc",
+    "limit": 3
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "ffccdf",
+   "t": 1792418591291,
+   "day": "2026-10-19",
+   "realMs": 16739,
+   "args": {
+    "metric": "花费",
+    "period": "last_week",
+    "groupBy": [
+     "campaign"
+    ],
+    "having": {
+     "op": ">",
+     "value": 0
+    },
+    "limit": 100
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "12bd83",
+   "t": 1792418597291,
+   "day": "2026-10-19",
+   "realMs": 13006,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": "last_week",
+    "groupBy": [
+     "campaign"
+    ],
+    "order": "asc",
+    "limit": 3
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "31bfda",
+   "t": 1792418606071,
+   "day": "2026-10-19",
+   "realMs": 4240,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": "last_week",
+    "groupBy": [
+     "campaign"
+    ],
+    "order": "asc",
+    "limit": 3
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "ffccdf",
+   "t": 1792418610669,
+   "day": "2026-10-19",
+   "realMs": 24019,
+   "args": {
+    "metric": "花费",
+    "period": "last_week",
+    "groupBy": [
+     "campaign"
+    ],
+    "having": {
+     "op": ">",
+     "value": 0
+    },
+    "limit": 100
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "0c0cf6",
+   "t": 1792418610889,
+   "day": "2026-10-19",
+   "realMs": 60084,
+   "args": {
+    "metric": "订单金额",
+    "period": "last_week"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "18bd01",
+   "t": 1792418618045,
+   "day": "2026-10-19",
+   "realMs": 60021,
+   "args": {
+    "metric": "转化数（平台口径）",
+    "period": "last_month"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "39bd03",
+   "t": 1792418626930,
+   "day": "2026-10-19",
+   "realMs": 27402,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": "last_week",
+    "groupBy": [
+     "campaign"
+    ],
+    "order": "asc",
+    "limit": 10
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "7aca94",
+   "t": 1792418628104,
+   "day": "2026-10-19",
+   "realMs": 26238,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": "last_week",
+    "groupBy": [
+     "campaign"
+    ],
+    "order": "asc",
+    "limit": 3
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "ffccdf",
+   "t": 1792418634691,
+   "day": "2026-10-19",
+   "realMs": 19659,
+   "args": {
+    "metric": "转化价值（平台口径）",
+    "period": "last_week",
+    "groupBy": [
+     "campaign"
+    ],
+    "having": {
+     "op": "<",
+     "value": 0.0001
+    }
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "18bd01",
+   "t": 1792418678067,
+   "day": "2026-10-19",
+   "realMs": 60019,
+   "args": {
+    "metric": "转化价值（平台口径）",
+    "period": "last_month"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "ffccdf",
+   "t": 1792418687638,
+   "day": "2026-10-19",
+   "realMs": 22619,
+   "args": {
+    "metric": "花费",
+    "period": "last_week",
+    "groupBy": [
+     "campaign"
+    ],
+    "having": {
+     "op": ">",
+     "value": 0
+    },
+    "order": "asc",
+    "limit": 50
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "0c0cf6",
+   "t": 1792418692873,
+   "day": "2026-10-19",
+   "realMs": 60106,
+   "args": {
+    "metric": "订单金额",
+    "period": "last_week"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "18bd01",
+   "t": 1792418738093,
+   "day": "2026-10-19",
+   "realMs": 32130,
+   "args": {
+    "metric": "单次转化成本（平台口径）",
+    "period": "last_month"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "d00ed3",
+   "t": 1792418742340,
+   "day": "2026-10-19",
+   "realMs": 29343,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": "last_week",
+    "groupBy": [
+     "campaign"
+    ],
+    "order": "asc",
+    "limit": 10
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "c6753a",
+   "t": 1792418748123,
+   "day": "2026-10-19",
+   "realMs": 23582,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": "last_week",
+    "groupBy": [
+     "campaign"
+    ],
+    "order": "asc",
+    "limit": 3
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "18bd01",
+   "t": 1792418770223,
+   "day": "2026-10-19",
+   "realMs": 22423,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": "last_month",
+    "compare": "previous_period"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "d00ed3",
+   "t": 1792418773253,
+   "day": "2026-10-19",
+   "realMs": 16130,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": "last_week",
+    "groupBy": [
+     "campaign"
+    ],
+    "order": "asc",
+    "limit": 20,
+    "sample": "all",
+    "sampleQuote": "还在投放的广告活动"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "55ca51",
+   "t": 1792418782447,
+   "day": "2026-10-19",
+   "realMs": 20166,
+   "args": {
+    "metric": "订单金额",
+    "period": "yesterday"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "68786d",
+   "t": 1792418786519,
+   "day": "2026-10-19",
+   "realMs": 14241,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": "last_week",
+    "groupBy": [
+     "campaign"
+    ],
+    "order": "asc",
+    "limit": 3
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "18bd01",
+   "t": 1792418792647,
+   "day": "2026-10-19",
+   "realMs": 4244,
+   "args": {
+    "metric": "花费",
+    "period": "last_month",
+    "compare": "previous_period"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "18bd01",
+   "t": 1792418798072,
+   "day": "2026-10-19",
+   "realMs": 24,
+   "args": {
+    "metric": "转化数（平台口径）",
+    "period": "last_month",
+    "compare": "previous_period"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "18bd01",
+   "t": 1792418798098,
+   "day": "2026-10-19",
+   "realMs": 13,
+   "args": {
+    "metric": "转化价值（平台口径）",
+    "period": "last_month",
+    "compare": "previous_period"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "d00ed3",
+   "t": 1792418829553,
+   "day": "2026-10-19",
+   "realMs": 12087,
+   "args": {
+    "metric": "花费",
+    "period": "last_week",
+    "groupBy": [
+     "campaign"
+    ],
+    "order": "desc",
+    "limit": 60
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "a22be1",
+   "t": 1792418832068,
+   "day": "2026-10-19",
+   "realMs": 33,
+   "args": {
+    "metric": "订单金额",
+    "period": "yesterday"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "c317a4",
+   "t": 1792418940541,
+   "day": "2026-10-19",
+   "realMs": 97595,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": "last_week",
+    "groupBy": [
+     "campaign"
+    ],
+    "order": "asc",
+    "limit": 3,
+    "sample": "all",
+    "sampleQuote": "上周 ROAS 最差的 3 个广告活动"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "c317a4",
+   "t": 1792419039737,
+   "day": "2026-10-19",
+   "realMs": 12135,
+   "args": {
+    "metric": "花费",
+    "period": "last_week",
+    "groupBy": [
+     "campaign"
+    ],
+    "order": "asc",
+    "limit": 3
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "b9c786",
+   "t": 1792419066328,
+   "day": "2026-10-19",
+   "realMs": 10179,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": "last_week",
+    "groupBy": [
+     "campaign"
+    ],
+    "order": "asc",
+    "limit": 3
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "b9c786",
+   "t": 1792419076513,
+   "day": "2026-10-19",
+   "realMs": 10836,
+   "args": {
+    "metric": "花费",
+    "period": "last_week",
+    "groupBy": [
+     "campaign"
+    ],
+    "order": "asc",
+    "limit": 3
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "9f3bfd",
+   "t": 1792419104420,
+   "day": "2026-10-19",
+   "realMs": 11259,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": "last_week",
+    "groupBy": [
+     "campaign"
+    ],
+    "order": "asc",
+    "limit": 3
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "b4754a",
+   "t": 1792749074547,
+   "day": "2026-10-23",
+   "realMs": 2801,
+   "args": {
+    "metric": "花费",
+    "period": "last_week",
+    "filters": {
+     "platform": "meta"
+    }
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "1fc551",
+   "t": 1792749089296,
+   "day": "2026-10-23",
+   "realMs": 69655,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": "last_week",
+    "filters": {
+     "platform": "meta"
+    },
+    "groupBy": [
+     "campaign"
+    ],
+    "order": "asc",
+    "limit": 3
+   }
+  },
+  {
+   "ws": "dev",
+   "run": "18869a",
+   "t": 1792894126396,
+   "day": "2026-10-25",
+   "realMs": 1010,
+   "args": {
+    "metric": "花费",
+    "period": "{\"from\":\"2026-10-24\",\"to\":\"2026-10-24\"}",
+    "groupBy": [
+     "platform"
+    ]
+   }
+  },
+  {
+   "ws": "dev",
+   "run": "18869a",
+   "t": 1792894127404,
+   "day": "2026-10-25",
+   "realMs": 739,
+   "args": {
+    "metric": "花费",
+    "period": "{\"from\":\"2026-10-17\",\"to\":\"2026-10-23\"}",
+    "groupBy": [
+     "platform"
+    ]
+   }
+  },
+  {
+   "ws": "dev",
+   "run": "18869a",
+   "t": 1792894129541,
+   "day": "2026-10-25",
+   "realMs": 10153,
+   "args": {
+    "metric": "花费",
+    "period": {
+     "from": "2026-10-17",
+     "to": "2026-10-24"
+    },
+    "groupBy": [
+     "campaign",
+     "date"
+    ]
+   }
+  },
+  {
+   "ws": "dev",
+   "run": "18869a",
+   "t": 1792894141212,
+   "day": "2026-10-25",
+   "realMs": 7224,
+   "args": {
+    "metric": "花费",
+    "period": {
+     "from": "2026-10-24",
+     "to": "2026-10-24"
+    },
+    "groupBy": [
+     "campaign"
+    ],
+    "order": "desc",
+    "limit": 10
+   }
+  },
+  {
+   "ws": "dev",
+   "run": "18869a",
+   "t": 1792894171970,
+   "day": "2026-10-25",
+   "realMs": 1131,
+   "args": {
+    "metric": "花费",
+    "period": "{\"from\": \"2026-10-24\", \"to\": \"2026-10-24\"}",
+    "compare": "previous_period"
+   }
+  },
+  {
+   "ws": "dev",
+   "run": "18869a",
+   "t": 1792894192407,
+   "day": "2026-10-25",
+   "realMs": 35,
+   "args": {
+    "metric": "花费",
+    "period": "{\"from\": \"2026-10-17\", \"to\": \"2026-10-23\"}",
+    "groupBy": [
+     "date"
+    ]
+   }
+  },
+  {
+   "ws": "dev",
+   "run": "18869a",
+   "t": 1792894192442,
+   "day": "2026-10-25",
+   "realMs": 7662,
+   "args": {
+    "metric": "花费",
+    "period": "{\"from\": \"2026-10-17\", \"to\": \"2026-10-23\"}",
+    "groupBy": [
+     "campaign"
+    ],
+    "order": "desc",
+    "limit": 5
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "067776",
+   "t": 1792980032286,
+   "day": "2026-10-26",
+   "realMs": 3756,
+   "args": {
+    "metric": "花费",
+    "period": "last_week",
+    "compare": "previous_period"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "067776",
+   "t": 1792980036042,
+   "day": "2026-10-26",
+   "realMs": 14446,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": "last_week",
+    "compare": "previous_period"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "067776",
+   "t": 1792980050490,
+   "day": "2026-10-26",
+   "realMs": 14,
+   "args": {
+    "metric": "曝光",
+    "period": "last_week",
+    "compare": "previous_period"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "067776",
+   "t": 1792980050505,
+   "day": "2026-10-26",
+   "realMs": 9,
+   "args": {
+    "metric": "点击",
+    "period": "last_week",
+    "compare": "previous_period"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "067776",
+   "t": 1792980050515,
+   "day": "2026-10-26",
+   "realMs": 8,
+   "args": {
+    "metric": "点击率",
+    "period": "last_week",
+    "compare": "previous_period"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "067776",
+   "t": 1792980050525,
+   "day": "2026-10-26",
+   "realMs": 9,
+   "args": {
+    "metric": "单次点击成本",
+    "period": "last_week",
+    "compare": "previous_period"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "067776",
+   "t": 1792980050535,
+   "day": "2026-10-26",
+   "realMs": 8,
+   "args": {
+    "metric": "转化数（平台口径）",
+    "period": "last_week",
+    "compare": "previous_period"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "067776",
+   "t": 1792980050543,
+   "day": "2026-10-26",
+   "realMs": 7,
+   "args": {
+    "metric": "单次转化成本（平台口径）",
+    "period": "last_week",
+    "compare": "previous_period"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "067776",
+   "t": 1792980050551,
+   "day": "2026-10-26",
+   "realMs": 9,
+   "args": {
+    "metric": "转化价值（平台口径）",
+    "period": "last_week",
+    "compare": "previous_period"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "067776",
+   "t": 1792980053444,
+   "day": "2026-10-26",
+   "realMs": 31502,
+   "args": {
+    "metric": "花费",
+    "period": "last_week",
+    "groupBy": [
+     "platform"
+    ]
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "067776",
+   "t": 1792980084947,
+   "day": "2026-10-26",
+   "realMs": 4592,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": "last_week",
+    "groupBy": [
+     "campaign"
+    ],
+    "order": "desc"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "067776",
+   "t": 1792980089557,
+   "day": "2026-10-26",
+   "realMs": 4042,
+   "args": {
+    "metric": "转化数（平台口径）",
+    "period": "last_week",
+    "groupBy": [
+     "campaign"
+    ],
+    "order": "desc"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "067776",
+   "t": 1792980093607,
+   "day": "2026-10-26",
+   "realMs": 55326,
+   "args": {
+    "metric": "订单数",
+    "period": "last_week",
+    "compare": "previous_period"
+   }
+  },
+  {
+   "ws": "dev",
+   "run": "f43c79",
+   "t": 1792980105297,
+   "day": "2026-10-26",
+   "realMs": 1659,
+   "args": {
+    "compare": "previous_period",
+    "groupBy": [
+     "platform"
+    ],
+    "metric": "花费",
+    "period": "last_week"
+   }
+  },
+  {
+   "ws": "dev",
+   "run": "f43c79",
+   "t": 1792980106959,
+   "day": "2026-10-26",
+   "realMs": 12190,
+   "args": {
+    "compare": "previous_period",
+    "groupBy": [
+     "platform"
+    ],
+    "metric": "ROAS（平台口径）",
+    "period": "last_week"
+   }
+  },
+  {
+   "ws": "dev",
+   "run": "f43c79",
+   "t": 1792980119149,
+   "day": "2026-10-26",
+   "realMs": 19,
+   "args": {
+    "compare": "previous_period",
+    "groupBy": [
+     "platform"
+    ],
+    "metric": "转化数（平台口径）",
+    "period": "last_week"
+   }
+  },
+  {
+   "ws": "dev",
+   "run": "f43c79",
+   "t": 1792980119179,
+   "day": "2026-10-26",
+   "realMs": 83205,
+   "args": {
+    "compare": "previous_period",
+    "metric": "订单数",
+    "period": "last_week"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "067776",
+   "t": 1792980148936,
+   "day": "2026-10-26",
+   "realMs": 220,
+   "args": {
+    "metric": "订单金额",
+    "period": "last_week",
+    "compare": "previous_period"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "067776",
+   "t": 1792980149154,
+   "day": "2026-10-26",
+   "realMs": 303,
+   "args": {
+    "metric": "客单价",
+    "period": "last_week",
+    "compare": "previous_period"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "067776",
+   "t": 1792980149458,
+   "day": "2026-10-26",
+   "realMs": 109419,
+   "args": {
+    "metric": "新客数",
+    "period": "last_week",
+    "compare": "previous_period"
+   }
+  },
+  {
+   "ws": "dev",
+   "run": "f43c79",
+   "t": 1792980256434,
+   "day": "2026-10-26",
+   "realMs": 215,
+   "args": {
+    "compare": "previous_period",
+    "metric": "订单金额",
+    "period": "last_week"
+   }
+  },
+  {
+   "ws": "dev",
+   "run": "f43c79",
+   "t": 1792980256647,
+   "day": "2026-10-26",
+   "realMs": 19491,
+   "args": {
+    "compare": "previous_period",
+    "groupBy": [
+     "campaign"
+    ],
+    "limit": 3,
+    "metric": "ROAS（平台口径）",
+    "order": "asc",
+    "period": "last_week"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "067776",
+   "t": 1792980258882,
+   "day": "2026-10-26",
+   "realMs": 90137,
+   "args": {
+    "metric": "新客首单数",
+    "period": "last_week",
+    "compare": "previous_period"
+   }
+  },
+  {
+   "ws": "dev",
+   "run": "f43c79",
+   "t": 1792980276160,
+   "day": "2026-10-26",
+   "realMs": 53,
+   "args": {
+    "compare": "previous_period",
+    "groupBy": [
+     "campaign"
+    ],
+    "limit": 5,
+    "metric": "花费",
+    "order": "desc",
+    "period": "last_week"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "067776",
+   "t": 1792980349019,
+   "day": "2026-10-26",
+   "realMs": 106456,
+   "args": {
+    "metric": "新客复购率",
+    "period": "last_week",
+    "compare": "previous_period"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "067776",
+   "t": 1792980458554,
+   "day": "2026-10-26",
+   "realMs": 7754,
+   "args": {
+    "metric": "花费",
+    "period": "last_week",
+    "groupBy": [
+     "campaign"
+    ],
+    "order": "desc",
+    "limit": 6
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "067776",
+   "t": 1792980466308,
+   "day": "2026-10-26",
+   "realMs": 11237,
+   "args": {
+    "metric": "转化价值（平台口径）",
+    "period": "last_week",
+    "groupBy": [
+     "campaign"
+    ],
+    "order": "desc",
+    "limit": 3
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "067776",
+   "t": 1792980477551,
+   "day": "2026-10-26",
+   "realMs": 4046,
+   "args": {
+    "metric": "ROAS（平台口径）",
+    "period": "last_week",
+    "groupBy": [
+     "campaign"
+    ],
+    "order": "asc",
+    "limit": 6
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "067776",
+   "t": 1792980481608,
+   "day": "2026-10-26",
+   "realMs": 29166,
+   "args": {
+    "metric": "新客数",
+    "period": "last_week",
+    "groupBy": [
+     "date"
+    ],
+    "grain": "day"
+   }
+  },
+  {
+   "ws": "demo",
+   "run": "067776",
+   "t": 1792980545916,
+   "day": "2026-10-26",
+   "realMs": 50508,
+   "args": {
+    "metric": "新客复购率",
+    "period": "{ \"from\": \"2026-10-25\", \"to\": \"2026-10-25\" }",
+    "periodQuote": "上周"
+   }
+  }
+ ]
+}

@@ -7,6 +7,7 @@
  */
 import { DecisionsInline } from "@/features/decisions/Lists";
 import { McpNoticeLine } from "./McpNoticeLine";
+import { ModelNoticeLine } from "./ModelNoticeLine";
 import { SyncDoneNote } from "./SyncDoneNote";
 import { SyncFollowLine } from "@/features/ontology/SyncFollowLine";
 import { syncFollowTypes, syncSupersededTurns } from "@/features/ontology/syncModel";
@@ -639,6 +640,8 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
       case "notice":
         // MCP 用到时连不上：一行带「重新授权」/「去检查连接」；授权好后可以「重新回答」这一轮
         if (i.mcp) return <McpNoticeLine key={i.id} servers={i.mcp} canAuthorize={!!v.canManageConnections} onReanswer={canRegen && !v.running ? () => cb.regenerate(t) : undefined} />;
+        // Kumi 的模型低于推荐水平、这一轮是改口径 / 分析表格 / 跨层级问数：换模型的入口给所有者（改 Kumi 设置的人）
+        if (i.model) return <ModelNoticeLine key={i.id} notice={i.model} canChange={!!v.canManageConnections} />;
         return isInternalNotice(i.text) ? null : <NoticeLine key={i.id} tone={i.tone} text={i.text} who={who} />;
       case "interrupted":
         return <InterruptedItem key={i.id} text={i.text} onContinue={v.isLast && v.canContinue ? cb.continueRun : undefined} />;

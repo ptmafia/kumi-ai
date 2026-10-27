@@ -1,6 +1,6 @@
 // 实时取数的短期缓存、同查询合并与按平台限流（3008 走查 P1-1：同一个问题反复问、诊断一次调 17 次，每次 20–60 秒）。
 // - 缓存：同一工作空间、同一调用者、同一查询（规范化后的来源定义 + 设置 + 条件 + 日期范围 + 取数方式 + 集成版本）的完整结果
-//   保留 liveCacheTtlMs()（默认 120 秒；日期范围含今天时 liveCacheTodayTtlMs()，默认 60 秒）；不完整（截断 / 有块没取到 / 有来源报错）的不缓存。
+//   保留 liveCacheTtlMs()（默认 120 秒；日期范围含今天时 liveCacheTodayTtlMs()，默认 60 秒；只到前天及以前的 liveCacheClosedTtlMs()，默认 15 分钟）；不完整（截断 / 有块没取到 / 有来源报错）的不缓存。
 //   键里有调用者：负责人、可见范围、凭据都按调用者算，结果不跨用户复用。
 // - 同查询合并（single-flight）：同一个键正在取时，后来的调用等同一次取数；某个调用方取消只让它自己退出，全部取消才真正中止取数。
 // - 写操作后失效：任何写动作（集成的 effect: write，包括本体动作）调用前后都清掉这个工作空间的缓存，并让正在取的结果不再写入缓存。
@@ -74,6 +74,20 @@ function envMs(name: string, fallback: number): number {
 export const liveCacheTtlMs = () => envMs("ONTOLOGY_LIVE_CACHE_TTL_MS", 120_000);
 /** 日期范围含今天时缓存多久：默认 60 秒（ONTOLOGY_LIVE_CACHE_TODAY_TTL_MS），不超过 liveCacheTtlMs() */
 export const liveCacheTodayTtlMs = () => Math.min(liveCacheTtlMs(), envMs("ONTOLOGY_LIVE_CACHE_TODAY_TTL_MS", 60_000));
+/**
+ * 已经过去的日子（昨天以前）的结果缓存多久：默认 15 分钟（ONTOLOGY_LIVE_CACHE_CLOSED_TTL_MS），不短于 liveCacheTtlMs()，缓存关掉（0）时也是 0。
+ * 3008 真实问数（docs/product-review/sp-speed/）：同一份「上周」数据在一次周报、一段追问里隔两三分钟就要再用，
+ * 120 秒一过从头再取（Shopify 一周订单 40–55 秒、Meta 带转化的一周 17–60 秒）。昨天以前的数基本不再变；
+ * 取数时刻照实带在结果里（fetchedAt / cacheAgeMs，卡片上写「取于几点」），写操作照旧清掉缓存。
+ */
+export const liveCacheClosedTtlMs = () => (liveCacheTtlMs() ? Math.max(liveCacheTtlMs(), envMs("ONTOLOGY_LIVE_CACHE_CLOSED_TTL_MS", 15 * 60_000)) : 0);
+/** 一段日期（截止 to，today 是这个时区的今天）的结果缓存多久：含今天 / 昨天的短，昨天以前的长，没有日期的照默认 */
+export function liveCacheTtlFor(to: string | undefined, today: string): number {
+  if (!to) return liveCacheTtlMs();
+  if (to >= today) return liveCacheTodayTtlMs();
+  const yesterday = new Date(Date.parse(today + "T00:00:00Z") - 86_400_000).toISOString().slice(0, 10);
+  return to >= yesterday ? liveCacheTtlMs() : liveCacheClosedTtlMs();
+}
 /** 同一工作空间对同一个集成最多同时几个调用：默认 6，ONTOLOGY_LIVE_PLATFORM_CONCURRENCY 可调（1–32） */
 export const livePlatformConcurrency = () => Math.min(32, Math.max(1, Math.floor(envMs("ONTOLOGY_LIVE_PLATFORM_CONCURRENCY", 6) || 6)));
 

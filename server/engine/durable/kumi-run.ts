@@ -18,6 +18,7 @@
 // cascadeLanes——cancelKumiRun、steerKumiRun、cancelQueuedKumiRun、命令轮询、abortRunCascade、运行保护的 requestRunCancel
 // 都不用改就作用在 durable 上（requestAbort → 会话 abort；steer / followUp → inbox；nextRun → 本进程队列，运行结束接力）。
 import { TASK_TITLE_TOOL, isFetchTool } from "../../../shared/final-answer.ts";
+import { METRIC_CHANGE_TOOLS, isGroupByRefusal, noteModelMoment, type ModelMoment } from "../model-hint.ts";
 import { TASK_TITLE_EVENT, autoTaskTitle } from "../../../shared/auto-task-title.ts";
 import {
   defineExtension,
@@ -101,6 +102,7 @@ import {
 } from "./extensions.ts";
 import type { KumiRunEvent } from "./events-map.ts";
 import { activeRunId, awaitRun, currentRun, isClaimRewriteText, isNudgeText, isRewriteNudgeText, setActiveRun, setConversationRun, signalOf } from "./run-state.ts";
+
 export { isNudgeText };
 import type { RunMeter } from "../../billing/meter.ts";
 import { kumiSystemPromptExtension } from "./prompt.ts";
@@ -116,6 +118,21 @@ import { explainUnavailableTools } from "../tool-unavailable.ts";
 import { startupDone, startupStep } from "../run-startup.ts";
 import { fastPrefill, noteRunOutput, planFastAnswer } from "../fast-answer.ts";
 import { noteTodayOutput } from "../today-answer.ts";
+
+/** 这次事件是不是模型要求高的环节（改本体 / 口径的工具开始、计算指标被退回「不能按 X 分组」）：是就交给 model-hint 判断要不要提示 */
+function noteModelMomentOf(runId: string, type: string, data: Record<string, unknown>): void {
+  const rec = runOf(runId);
+  if (!rec) return;
+  const label = (n: string) => rec.tc.labels.get(n) ?? n;
+  const name = String(data.name ?? "");
+  let moment: ModelMoment | null = null;
+  if (type === "tool_started" && METRIC_CHANGE_TOOLS.some((n) => label(n) === name)) moment = "metric_change";
+  else if (type === "tool_finished" && data.isError && name === label("compute_metric")) {
+    const text = ((data.result as { content?: { text?: string }[] } | undefined)?.content ?? []).map((c) => c.text ?? "").join("");
+    if (isGroupByRefusal(text)) moment = "multi_hop";
+  }
+  if (moment) void noteModelMoment(rec.ctx, { runId, sessionId: rec.sessionId, cfg: rec.tc.effectiveCfg ?? rec.agent.data, parentRunId: rec.parentRunId, moment });
+}
 
 const cc = BACKGROUND_CONTEXT;
 const warn = (what: string, e: unknown) => console.warn(`[durable-run] ${what}：` + (e instanceof Error ? e.message : String(e)));
@@ -548,6 +565,8 @@ async function deliver(sessionId: string, runId: string, events: KumiRunEvent[])
     }
     // 计算指标的步骤在算的时候就写指标的显示名（模型传的是 platform_roas 这类名字时换成「ROAS（平台口径）」）：只改给界面的事件，模型的参数不变
     if (ev.type === "tool_started") ev.data = withMetricTitle(ev.data, runOf(runId)?.tc.ontology);
+    // 改口径、跨层级问数：Kumi 的模型低于推荐水平时提示一句（server/engine/model-hint.ts；只是提示，不等它）
+    if (ev.type === "tool_started" || ev.type === "tool_finished") noteModelMomentOf(runId, ev.type, ev.data);
     if (ev.type === "reasoning_finished") {
       const rec = runOf(runId);
       if (rec) rec.reasoningMs = (rec.reasoningMs ?? 0) + (Number(ev.data.ms) || 0);

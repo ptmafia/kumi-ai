@@ -4,6 +4,7 @@
 // 3. 来源（live）：标题能下推 contains 时下推，否则取一页（≤ 200 条）在内存里匹配；只看实体类型、调用不需要日期的；
 // 4. 标识：订单号、外部 ID（identifier 属性、主键）精确匹配；live 时能下推 eq 的下推（事件类型也能查）。
 // 规范化：全角转半角、小写、去掉空白与标点、中文数字转阿拉伯数字（十一 → 11）。
+// 5. 整句一个也没对上时按词找相近的（wordMatches：换了语言的商品名、带了系统同名后缀的活动名），一律 partial、要用户确认。
 // 排序：精确命中（标题等于原文、规范化后相等，或标识相等）排在只是子串命中的前面；只有一个精确命中时 confident: true
 // （Agent 直接用它、在回答里说明选了哪个，不追问；计划 M1-8 主会话裁定：「双 11」命中十几个子串候选时每次都被追问，不好用）。
 // P1 E4（设计 §12.4）：
@@ -46,7 +47,11 @@ export type Coverage = "full" | "partial" | "none";
  * confident：coverage 为 full（第一个候选就是要找的）——直接用它，不用问。
  * ambiguous：最高一档有多个候选、上下文也分不出（要追问；记缺口 resolve_partial）。
  */
-export type ResolveResult = { candidates: Candidate[]; confident: boolean; coverage: Coverage; ambiguous: boolean; warnings: { message: string; params?: Params }[] };
+/**
+ * words：整句没有对上任何对象，只按其中的几个词对上的（「Regina Pro 短靴」→ 标题是日文的「[Regina Pro] スクエアトゥ … ショートブーツ」；
+ * 模型把排名里的「（同名 · 第 8 个）」改写成「 第 8 个」再查）。这时一律是 partial，要用户确认，words 是对上的那几个词
+ */
+export type ResolveResult = { candidates: Candidate[]; confident: boolean; coverage: Coverage; ambiguous: boolean; warnings: { message: string; params?: Params }[]; words?: string[] };
 /** 上下文最多看多少字 */
 export const RESOLVE_CONTEXT_MAX = 300;
 
@@ -94,6 +99,30 @@ export function disambiguate(top: Candidate[], profiles: Map<string, string>, co
     else if (n === bestN && n > 0) tie = true;
   }
   return best && !tie ? best : null;
+}
+
+/**
+ * 整句没对上时按词找（3008 真实缺口：没解析出的 26 次里 10 次是换了语言的商品名「Regina Pro 短靴」，6 次是带了系统同名后缀的活动名）：
+ * 词的切法和上下文消歧同一套（拉丁字母与数字整词、其余文字二字组，contextTokens），只看共有的词，不猜语言、不认关键词。
+ * 共有的词里除去纯数字至少 2 个才算；按「原话的词对上了几成」排、其次「标题的词对上了几成」；只留不低于最好一档一半的。
+ */
+const WORDS_MIN = 2;
+export function wordMatches<T extends { title: string }>(text: string, items: T[]): { item: T; score: number; shared: string[] }[] {
+  const q = contextTokens(text);
+  if (q.size < 2) return [];
+  const out: { item: T; score: number; shared: string[] }[] = [];
+  for (const item of items) {
+    const tw = contextTokens(item.title);
+    if (!tw.size) continue;
+    const shared = [...q].filter((w) => tw.has(w));
+    if (shared.filter((w) => !/^\d+$/.test(w)).length < WORDS_MIN) continue;
+    const qc = shared.length / q.size;
+    const tc = shared.length / tw.size;
+    out.push({ item, score: 0.7 * (0.6 * qc + 0.4 * tc), shared });
+  }
+  out.sort((a, b) => b.score - a.score);
+  const best = out[0]?.score ?? 0;
+  return out.filter((x) => x.score >= best / 2);
 }
 
 // 带数字的编号（订单号、外部 ID），或链接名这类用连字符 / 下划线连起来的英数串（boots-reginapro-black）
@@ -165,6 +194,8 @@ export async function resolveEntity(ctx: Context, rt: OntologyRuntime, q: { text
     return parts.join(" ");
   };
   const typeNames = new Set(types.map((t) => t.name));
+  /** 名字没对上的行（整句没对上任何对象时按词找，wordMatches） */
+  const misses: { t: RuntimeType; r: Record<string, unknown>; title: string; mode: "live" | "stored" }[] = [];
 
   // 对象别名：规范化后相等（原文和去掉类型词后的文字都试）
   const unitIds = [...(rt.core ? [rt.core.id] : []), ...rt.scenarios.map((u) => u.id)];
@@ -221,7 +252,7 @@ export async function resolveEntity(ctx: Context, rt: OntologyRuntime, q: { text
         put({ _oid: String(r._oid), type: t.name, typeTitle: t.title, title, ...s, mode });
         profiles.set(String(r._oid), profileOf(t, r, title));
         rows.set(String(r._oid), { t, r });
-      }
+      } else if (title && misses.length < RESOLVE_SCAN_MAX * 4) misses.push({ t, r, title, mode });
     };
     if (t.origin === "native") {
       for await (const r of scanRaw(storedTarget(ctx, rt, t.name), {}, RESOLVE_SCAN_MAX)) consider(r, "stored");
@@ -250,6 +281,18 @@ export async function resolveEntity(ctx: Context, rt: OntologyRuntime, q: { text
       warnings.push({ message: e.source, params: e.params });
     }
   }
+  // 整句一个也没对上：按词找相近的（只算 partial，要用户确认）
+  let words: string[] | undefined;
+  if (!out.size && misses.length) {
+    const hits = wordMatches(text, misses);
+    for (const h of hits) {
+      const { t, r, title, mode } = h.item;
+      put({ _oid: String(r._oid), type: t.name, typeTitle: t.title, title, score: h.score, matchedBy: "name", mode, exact: false });
+      profiles.set(String(r._oid), profileOf(t, r, title));
+      rows.set(String(r._oid), { t, r });
+    }
+    if (hits.length) words = [...new Set(hits.flatMap((h) => h.shared))];
+  }
   const all = [...out.values()].sort(
     (a, b) => Number(b.exact) - Number(a.exact) || b.score - a.score || (a.mode === b.mode ? 0 : a.mode === "stored" ? -1 : 1) || a.title.localeCompare(b.title),
   );
@@ -257,6 +300,7 @@ export async function resolveEntity(ctx: Context, rt: OntologyRuntime, q: { text
   const exact = all.filter((c) => c.exact);
   let chosen: Candidate | null = exact.length === 1 ? exact[0] : all.length === 1 ? all[0] : null;
   if (!chosen && all.length > 1 && q.context) chosen = disambiguate(exact.length ? exact : all, profiles, q.context, raw);
+  if (words) chosen = null;
   const coverage: Coverage = !all.length ? "none" : chosen ? "full" : "partial";
   const ordered = chosen ? [chosen, ...all.filter((c) => c !== chosen)] : all;
   const sameTitle = new Map<string, number>();
@@ -266,7 +310,7 @@ export async function resolveEntity(ctx: Context, rt: OntologyRuntime, q: { text
     const dup = (sameTitle.get(`${c.type}\u0000${normalizeText(c.title)}`) ?? 0) > 1;
     return { ...c, score: Math.round(c.score * 100) / 100, ...(dup && row ? { detail: detailOf(row.t, row.r) } : {}) };
   });
-  return { candidates, confident: coverage === "full", coverage, ambiguous: coverage === "partial", warnings };
+  return { candidates, confident: coverage === "full", coverage, ambiguous: coverage === "partial", warnings, ...(words ? { words } : {}) };
 }
 
 /** 同名对象的区分字段：主键 / 编号（最多 2 个）、单选（按选项名，最多 2 个）、数值（最多 2 个）、短文字（最多 1 个）；不含个人信息与标题 */

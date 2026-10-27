@@ -24,7 +24,7 @@ Check these three things first; most problems become clear here:
 
 **What to do**:
 
-1. Ask the same question again a little later. The platform call that hit the time limit isn't aborted; it keeps running to completion, and the next identical fetch uses its result directly. Fully fetched dates are also cached by day.
+1. Ask the same question again a little later. The platform call that hit the time limit isn't aborted; it keeps running to completion, and the next identical fetch uses its result directly. Fully fetched dates are also cached by day: the day before yesterday and earlier are kept for 15 minutes, so follow-up questions and weekly reports don't wait for the same data again (the card still says when the data was fetched).
 2. If it's still incomplete, narrow the period (for example from 90 days to 30), or add filters (only one channel, one marketing initiative).
 3. If you only need the total, don't ask for it broken down by day; fetching it summarized over the whole period is much faster.
 
@@ -102,7 +102,7 @@ While it's stopped, data already synced can still be used but isn't updated, and
 - **Platforms backfill**: Meta backfills conversions for up to 28 days, Google Ads backfills by conversion window, so the last few days' numbers will still change; spend and clicks keep rising during the day.
 - **Order scope**: Shopify order counts and sales exclude test and cancelled orders; refunded amounts aren't deducted; to subtract them use "Net sales (after refunds)", and to see how much was refunded use "Refunds". Order total includes shipping and tax; "Net sales" doesn't.
 - **Account**: the ad account (or Google Ads customer ID) set in the ontology settings isn't the one you're looking at in the console.
-- **Cache**: the same question within 2 minutes (within 1 minute when it includes today) uses the cache, and the card says "fetched N seconds ago".
+- **Cache**: the same question within 2 minutes (within 1 minute when it includes today; within 15 minutes when it only covers the day before yesterday or earlier) uses the cache, and the card says "fetched N seconds ago".
 
 **What to do**:
 
@@ -122,7 +122,7 @@ While it's stopped, data already synced can still be used but isn't updated, and
 - **Different credentials**: data from platforms is queried live with **the asker's own integration credentials**. If two people are connected to different ad accounts, or can see different campaigns, they fetch different data.
 - **Different understanding of the period**: one person says "last week", the other "last 7 days"; or Kumi made different choices for the two of them, written in "Choices I made for you".
 - **Different definition or version**: one person asked in a scenario ontology's conversation (scenario definition), the other with the shared ontology; or a new version of the definition was published in between, so the two cards use different definition versions (visible by opening the card's source).
-- **Asked at different times**: platform data may still be updating. Today's spend and clicks keep rising, and the platform keeps backfilling conversions for recent days; one person may have got a cache from within 2 minutes.
+- **Asked at different times**: platform data may still be updating. Today's spend and clicks keep rising, and the platform keeps backfilling conversions for recent days; one person may have got a cache from a few minutes earlier (see "Cache" above).
 - **One wasn't fully fetched**: one card's source line is in the warning color.
 
 **What to do**:
@@ -155,7 +155,7 @@ While it's stopped, data already synced can still be used but isn't updated, and
 **Why it happens**:
 
 - You didn't give a time, Kumi chose a default period, and there happens to be no data in it; Kumi then explains it's most likely the wrong period and states the dates it used.
-- The campaign name isn't exactly what you said, and Kumi didn't recognize it, or recognized several; when there are several, it asks which one.
+- The campaign name isn't exactly what you said, and Kumi didn't recognize it, or recognized several; when there are several, it asks which one. When only part of the name matches (for example you say "Regina Pro short boots" and the product in the store is named in Japanese, "[Regina Pro] スクエアトゥ 撥水加工 ショートブーツ"), Kumi lists the close ones and asks which you mean, then calculates; it doesn't just say it found nothing.
 - The campaign's name couldn't be fetched this time, so the card says "Untitled campaign (ending 090009)"; only the name is missing, and the numbers are still calculated for this campaign.
 - 0 by marketing initiative: the marketing initiative isn't linked to any campaigns yet.
 
@@ -168,7 +168,7 @@ While it's stopped, data already synced can still be used but isn't updated, and
 
 **If it still doesn't work**: Kumi records unrecognized terms as improvement suggestions, and once they've come up enough times, they appear under "Pending" in the ontology.
 
-**For agents**: call `resolve_entity` first; use it directly when `coverage` is `full`; ask the user when it's `partial`; don't look up objects by placeholder names.
+**For agents**: call `resolve_entity` first; use it directly when `coverage` is `full`; ask the user when it's `partial` (a match on only part of the words is also `partial`, and the note says it may not be what the user meant); don't look up objects by placeholder names.
 
 ## Amounts have no total
 

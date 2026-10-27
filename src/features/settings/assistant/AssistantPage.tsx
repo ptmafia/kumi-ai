@@ -36,7 +36,7 @@ import { TimezoneSection } from "./TimezoneSection";
  * 个人记忆的总开关不在这里（一致性审查附录 A-7：记忆收拢到「个性化」）；团队说明下面是团队记忆（立即生效）。
  * 页签：设置 / 质量（评估，附录 A-6）。Kumi 只在这里配置，资产库与 #/agents/<Kumi> 都转到这里（附录 A-1）。
  */
-export function AssistantPage({ data, refresh, quality }: { data: Bootstrap; refresh: () => Promise<void>; /** 「质量」页签（评估，附录 A-6）；不给 = 「设置」页签 */ quality?: { tab: EvalTab; agentId?: string } }) {
+export function AssistantPage({ data, refresh, quality, focus }: { data: Bootstrap; refresh: () => Promise<void>; /** 「质量」页签（评估，附录 A-6）；不给 = 「设置」页签 */ quality?: { tab: EvalTab; agentId?: string }; /** 定位到「默认模型」（对话里的「换模型」） */ focus?: "model" }) {
   const [view, setView] = useState<AssistantSettingsView | null>(null);
   const [error, setError] = useState("");
   const [draft, setDraft] = useState<AssistantDraft | null>(null);
@@ -74,6 +74,19 @@ export function AssistantPage({ data, refresh, quality }: { data: Bootstrap; ref
   const base = view && draft ? draftOf(data.resources, view.settings, memoryNow) : null;
   const dirty = !!(view && draft && base && draftChanged(draft, base));
   const guard = useDiscardGuard({ active: dirty && !saving, onDiscard: () => base && setDraft(base) });
+  // 带 ?focus=model 打开（对话里「换模型」）：表单出来后滚到「默认模型」、聚焦选择框并高亮 2 秒；换不换、换成哪个由用户选
+  const ready = !!(view && draft);
+  useEffect(() => {
+    if (focus !== "model" || !ready || quality) return;
+    requestAnimationFrame(() => {
+      const el = document.getElementById(MODEL_PICKER_ID);
+      if (!el) return;
+      el.scrollIntoView({ block: "center", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+      el.focus({ preventScroll: true });
+      el.classList.add(...FOCUS_RING);
+      setTimeout(() => el.classList.remove(...FOCUS_RING), 2000);
+    });
+  }, [focus, ready, quality]);
   return (
     <>
       {guard.dialog}
@@ -125,6 +138,10 @@ export function AssistantPage({ data, refresh, quality }: { data: Bootstrap; ref
     );
   }
 }
+
+/** 「默认模型」选择框（对话里「换模型」定位到它） */
+const MODEL_PICKER_ID = "assistant-model-picker";
+const FOCUS_RING = ["ring-2", "ring-accent-ink", "ring-offset-2"];
 
 /** 一节：标题、一句说明、内容；节与节之间一条分隔线（效果图 10） */
 function Section({ id, title, description, children }: { id: string; title: string; description?: ReactNode; children: ReactNode }) {
@@ -267,7 +284,7 @@ export function AssistantSettingsForm({
       </Section>
       <Section id="assistant-model" title={t("默认模型")} description={t("Kumi 默认用它回答。选「工作空间默认」时跟着「工作空间设置 → 模型连接」里的默认模型走。")}>
         <div className="max-w-sm">
-          <Pick label={t("默认模型")} value={draft.model} onChange={(v) => onChange({ ...draft, model: v === "__none" ? "" : v })} options={options} {...readOnlyGuard(readOnly)} />
+          <Pick id={MODEL_PICKER_ID} label={t("默认模型")} value={draft.model} onChange={(v) => onChange({ ...draft, model: v === "__none" ? "" : v })} options={options} {...readOnlyGuard(readOnly)} />
         </div>
       </Section>
       <Section id="assistant-timezone" title={t("时区")} description={t("自动化、自动规则的时间和报表切日期都按这个时区。新工作空间按创建者浏览器的时区设好。")}>

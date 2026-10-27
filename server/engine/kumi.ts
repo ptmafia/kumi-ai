@@ -208,6 +208,27 @@ export async function ensureKumiAgent(ctx: Pick<Context, "workspaceId">, _locale
   });
 }
 
+/**
+ * 新工作空间的 Kumi 默认用 Kumi 推荐的模型（shared/billing/models.ts recommended；fix/sp-speed-model）：
+ * 平台托管了推荐模型、套餐含这一档时写进「Kumi 助手 → 默认模型」（设置里看得见、随时能换回别的），不改工作空间默认模型（专用 Agent 照旧）。
+ * 已经选过模型的不动。返回写进去的模型 id（没写返回 null）
+ */
+export async function pinRecommendedKumiModel(workspaceId: string, providerId: string): Promise<string | null> {
+  const { recommendedManagedModel } = await import("../billing/kumi-catalog.ts");
+  const rec = recommendedManagedModel();
+  if (!rec) return null;
+  const { modelTierAccess } = await import("../billing/credits.ts");
+  if (!(await modelTierAccess(workspaceId)).allowed.includes(rec.tier)) return null;
+  return transaction(async () => {
+    await lockTree(workspaceId);
+    const row = await repo(Workspaces).findOne({ where: { id: workspaceId }, select: { id: true, settings: true } });
+    const prev = assistantSettingsOf(row?.settings);
+    if (!prev || prev.providerId) return null;
+    await repo(Workspaces).update({ id: workspaceId }, { settings: JSON.stringify({ ...settingsOf(row?.settings), assistant: { ...prev, providerId, model: rec.id } }) });
+    return rec.id;
+  });
+}
+
 /** 本工作空间 Kumi 的 id（没有就建） */
 export async function kumiAgentId(ctx: Pick<Context, "workspaceId">, locale: Locale = "zh"): Promise<string> {
   const s = await assistantSettings(ctx.workspaceId);

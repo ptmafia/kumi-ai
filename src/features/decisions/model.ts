@@ -86,10 +86,11 @@ export function badgeLabel(b: Pick<BadgeView, "text" | "plus">): string {
 
 /** 首页「今天」顶部一行 */
 export type HomeLine = { state: "blocking"; count: string; top: DecisionItem; later: number } | { state: "later"; later: number } | { state: "none" };
-export function homeLine(desk: Pick<DecisionDesk, "items" | "gaps"> | null, hidden: ReadonlySet<string> = new Set()): HomeLine {
+export function homeLine(desk: Pick<DecisionDesk, "items" | "gaps"> | null, hidden: ReadonlySet<string> = new Set(), carry: Partial<Record<DecisionKind, number>> = {}): HomeLine {
   if (!desk) return { state: "none" };
   const v = deskView(desk, hidden);
-  if (v.blocking.length) return { state: "blocking", count: `${v.blocking.length}${v.blockingGaps.length ? "+" : ""}`, top: v.blocking[0], later: v.later.length };
+  // 件数与侧栏同一个算法（badgeView）：取不到的那一类沿用上次取到的件数
+  if (v.blocking.length) return { state: "blocking", count: badgeView(desk, hidden, 0, carry).text, top: v.blocking[0], later: v.later.length };
   if (v.later.length) return { state: "later", later: v.later.length };
   return { state: "none" };
 }

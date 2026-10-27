@@ -6,7 +6,7 @@ import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { DECISION_KIND_LABEL, type DecisionItem, type DecisionKind } from "../../../shared/decisions.ts";
 import { DecisionRow, DoneLine, PendingLine } from "./DecisionRow";
-import { deskView, tx } from "./model";
+import { deskView, homeLine, tx } from "./model";
 import { hiddenIds, receiptPending, refreshDecisions, shownDesk, useDecisions, type DecisionsState } from "./store";
 
 /** 拍板后把焦点交给下一件的主按钮；没有下一件交给页标题（键盘一件件过：Tab、Enter、⌘Z） */
@@ -105,7 +105,9 @@ export function DecisionsHomeLine() {
       </button>
     );
   const top = v.blocking[0];
-  const count = `${v.blocking.length}${v.blockingGaps.length ? "+" : ""}`;
+  // 件数与侧栏同一个算法：取不到的那一类沿用上次取到的件数（model.ts homeLine）
+  const line = homeLine(s.desk, hidden, s.carry);
+  const count = line.state === "blocking" ? line.count : String(v.blocking.length);
   return (
     <button
       type="button"

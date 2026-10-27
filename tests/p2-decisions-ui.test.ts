@@ -91,3 +91,13 @@ test("3 撤回过的平台操作：回执行给「重新{动作}」；倒计时�
   assert.match(store, /\/redo`/, "调用重新做的接口");
   assert.match(store, /__redo:/, "重新做也先等 5 秒");
 });
+
+test("5 首页一行和侧栏同一个数：取不到的那一类同样沿用上次的件数", async () => {
+  const { homeLine } = await import("../src/features/decisions/model.ts");
+  const desk = { items: [review({ id: "review:a", kind: "approval" as never })].map((x) => ({ ...x, id: "approval:a", kind: "approval" as const })), gaps: [{ kind: "review" as const }] };
+  const l = homeLine(desk, new Set(), { review: 2 });
+  assert.equal(l.state === "blocking" && l.count, "3+");
+  assert.equal(badgeView(desk, new Set(), 0, { review: 2 }).text, "3+");
+  const { readFileSync } = await import("node:fs");
+  assert.match(readFileSync(new URL("../src/features/decisions/Lists.tsx", import.meta.url), "utf8"), /homeLine\(s\.desk, hidden, s\.carry\)/);
+});

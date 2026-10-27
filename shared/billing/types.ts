@@ -137,6 +137,8 @@ export type SubscriptionView = {
   interval: Interval;
   currency: Currency;
   seats: number;
+  /** 下个周期起的编辑者席位数（B2：所有者自助减少了额外席位，下个周期生效、本期不退；null / 没有 = 没有安排）。本期仍按 seats 用 */
+  seatsNext?: number | null;
   editors: number;
   periodStart: number;
   periodEnd: number | null;

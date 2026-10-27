@@ -129,6 +129,25 @@ const ops: Record<string, (b: Op) => Promise<unknown>> = {
     }
     return balanceView(b.workspaceId);
   },
+  /** B2 走查（scripts/b2-walkthrough.mjs）：让打桩 Stripe 的下一次续费扣款失败（相当于卡被拒），之后 tick 推到期末进入逾期 */
+  async failNextRenewal(b) {
+    const { _fakeStripe } = await import("../server/billing/channels/stripe-fake.ts");
+    const sub = await repo(BillingSubscriptions).findOneBy({ workspaceId: b.workspaceId });
+    if (!sub?.subscriptionRef) throw new Error("没有打桩订阅");
+    _fakeStripe.failNextRenewal(sub.subscriptionRef);
+    return { ref: sub.subscriptionRef, periodEnd: Number(sub.periodEnd) };
+  },
+  /** B2 走查：只跑打桩 Stripe 的续费（推进到 now 的周期、扣款成功 / 失败），不跑 billingTick 的其他步骤（否则推到一个月后会顺带把逾期 30 天降级） */
+  async fakeRenewals(b) {
+    const { fakeStripeRenewals } = await import("../server/billing/channels/stripe-fake.ts");
+    return { n: await fakeStripeRenewals(Number(b.now)) };
+  },
+  /** B2 走查：把逾期开始时间挪到 at（相当于时钟推到逾期第 N 天） */
+  async setPastDueSince(b) {
+    await repo(BillingSubscriptions).update({ workspaceId: b.workspaceId }, { pastDueSince: Number(b.at), updatedAt: Date.now() });
+    invalidateEntitlements(b.workspaceId);
+    return { ok: true };
+  },
   /** 只读查询（断言用） */
   async query(b) {
     if (!/^\s*select\b/i.test(String(b.sql))) throw new Error("只允许 SELECT");

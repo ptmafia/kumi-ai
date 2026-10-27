@@ -84,10 +84,14 @@ export const billingApi = {
   checkout: (b: { plan: PlanId; interval: "month" | "year"; currency?: Currency }) => post<{ url: string }>("/billing/checkout", b),
   creditsCheckout: (pack: string) => post<{ url: string }>("/billing/credits/checkout", { pack }),
   change: (b: { plan: PlanId; interval: "month" | "year" }) => post<{ when: "now" | "period_end"; at: number }>("/billing/change", b),
-  cancel: () => post<{ ok: true }>("/billing/cancel"),
+  /** when = now：付款逾期时取消，立即改为免费版（B2）；period_end：用到本期结束 */
+  cancel: () => post<{ ok: true; when: "now" | "period_end"; at: number }>("/billing/cancel"),
   renew: () => post<{ ok: true }>("/billing/renew"),
   seatPreview: (seats: number) => api<SeatPreview>(`/billing/seats/preview?seats=${seats}`),
   setSeats: (seats: number) => post<{ seats: number }>("/billing/seats", { seats }),
+  /** 下个周期起减到 seats 个编辑者席位（B2；本期不退，生效前可撤回） */
+  reduceSeats: (seats: number) => post<{ seats: number; seatsNext: number | null; at: number }>("/billing/seats/reduce", { seats }),
+  undoSeatReduction: () => post<{ seats: number }>("/billing/seats/reduce/undo"),
   portal: () => post<{ url: string }>("/billing/portal"),
   saveDetails: (d: BillingDetails) => put<{ ok: true }>("/billing/details", d),
   invoice: (id: string) => api<OfflineInvoice>(`/billing/invoices/${encodeURIComponent(id)}`),

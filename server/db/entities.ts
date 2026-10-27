@@ -295,6 +295,8 @@ export type RunRow = { id: string; workspaceId: string; sessionId: string; statu
  */
 export type BillingSubscriptionRow = {
   id: string; workspaceId: string; plan: string; planVersion: string; status: string; interval: string; currency: string; seats: number;
+  /** 下个周期起的编辑者席位数（B2：已安排减少额外席位；null = 没有安排）。seats 仍是本期能用的席位 */
+  seatsNext?: number | null;
   price: string | null; overrides: string | null; periodStart: number; periodEnd: number | null; trialEndsAt: number | null; cancelAt: number | null;
   scheduled: string | null; channel: string; customerRef: string | null; subscriptionRef: string | null;
   paymentMethod: string | null; billingDetails: string | null; pastDueSince: number | null; freeMailTrial: number; createdAt: number; updatedAt: number;
@@ -2296,6 +2298,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       interval: vc(8),
       currency: vc(3),
       seats: int({ nullable: false, default: 0 }),
+      seatsNext: int({ nullable: true }),
       price: text({ nullable: true }),
       overrides: text({ nullable: true }),
       periodStart: ms({ nullable: false }),

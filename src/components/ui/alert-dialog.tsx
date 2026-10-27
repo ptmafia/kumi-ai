@@ -47,7 +47,7 @@ export function AlertDialogHeader({ className, ...props }: React.ComponentProps<
   return <div data-slot="alert-dialog-header" className={cn("flex flex-col gap-1.5", className)} {...props} />;
 }
 export function AlertDialogFooter({ className, ...props }: React.ComponentProps<"div">) {
-  return <div data-slot="alert-dialog-footer" className={cn("flex justify-end gap-2", className)} {...props} />;
+  return <div data-slot="alert-dialog-footer" className={cn("flex flex-wrap justify-end gap-2", className)} {...props} />;
 }
 export function AlertDialogTitle({ className, ...props }: React.ComponentProps<typeof AlertDialogPrimitive.Title>) {
   return <AlertDialogPrimitive.Title data-slot="alert-dialog-title" className={cn("m-0 font-serif text-title-sm font-semibold", className)} {...props} />;

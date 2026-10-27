@@ -33,6 +33,8 @@ export type DecisionSource = {
   redo?(ctx: Context, req: RevertRequest): Promise<DecisionOutcome>;
   /** 可选：这个人请别人做、还在等的（成员请所有者开通……）——只给进展，不是要他拍板的事；页面上「你在等的」一行 */
   waiting?(ctx: Context, now: number): Promise<{ text: DecisionText; since: number }[]>;
+  /** 可选：上一次 list 里有东西还在后台准备（评审的参考正在生成）时，界面过多少毫秒再取一次；没有返回 undefined */
+  refreshIn?(ctx: Context): number | undefined;
 };
 
 const sources = new Map<DecisionKind, DecisionSource>();

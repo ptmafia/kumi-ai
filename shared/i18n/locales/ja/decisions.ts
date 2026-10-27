@@ -185,5 +185,8 @@ const dict: Record<string, string> = {
   "恢复还在评审，评审结束后再重新做": "元に戻す操作がレビュー中です。レビューが終わってからやり直してください",
   "现在不能重新做：{reason}": "今はやり直せません：{reason}",
   "{ok} 个已重新做，{failed} 个没成，再点一次接着做，或去会话里看原因": "{ok} 件をやり直し、{failed} 件はできませんでした。もう一度押すと続けます。理由は会話で確認できます",
+  "decisions::{text}": "{text}",
+  "decisions::对照策略与原则「{name}」": "戦略と原則「{name}」と照らし合わせ",
+  "decisions::评审 · {who}在等你的意见": "レビュー · {who}さんが意見を待っています",
 };
 export default dict;

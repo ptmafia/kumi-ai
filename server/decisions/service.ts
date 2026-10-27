@@ -132,7 +132,8 @@ export async function listDecisions(ctx: Context, o: { now?: number } = {}): Pro
       items.push(x);
     }
   const gaps = lists.flatMap((l) => (l.gap ? [l.gap] : [])).sort((a, b) => DECISION_KINDS.indexOf(a.kind) - DECISION_KINDS.indexOf(b.kind));
-  return { items: rankDecisions(items), gaps, handled, ...(watching ? { watching } : {}), ...(waiting.length ? { waiting } : {}), at: now };
+  const refreshIn = Math.max(0, ...decisionSources().map((s) => s.refreshIn?.(ctx) ?? 0));
+  return { items: rankDecisions(items), gaps, handled, ...(watching ? { watching } : {}), ...(waiting.length ? { waiting } : {}), ...(refreshIn ? { refreshIn } : {}), at: now };
 }
 
 /** Kumi 在替你盯什么（空着也让人放心）：我建的、在跑的自动规则与自动化，我看得到的连接；都没有不给 */

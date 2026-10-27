@@ -185,5 +185,8 @@ const dict: Record<string, string> = {
   "恢复还在评审，评审结束后再重新做": "The restore is still in review. Redo it once the review is done",
   "现在不能重新做：{reason}": "Can’t redo right now: {reason}",
   "{ok} 个已重新做，{failed} 个没成，再点一次接着做，或去会话里看原因": "{ok} redone, {failed} didn’t go through. Click again to continue, or see why in the conversation",
+  "decisions::{text}": "{text}",
+  "decisions::对照策略与原则「{name}」": "checked against “{name}” in Strategy & principles",
+  "decisions::评审 · {who}在等你的意见": "Review · {who} is waiting for your feedback",
 };
 export default dict;

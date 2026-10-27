@@ -900,6 +900,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     }
     // 对话式上手（server/onboarding/routes.ts）：第一次进工作空间建「开始使用 Kumi」、点选、接着做
     if (parts[0] === "onboarding" && (await (await import("./onboarding/routes.ts")).handleOnboardingApi(req, res, ctx, parts, method!, requestLocale(req), { send, json }))) return;
+    // 平台管理 · 试点（三个成功指标与卡点）、回答下面的「这条回答不对」（server/pilot/）
+    if ((parts[0] === "feedback" || (parts[0] === "admin" && parts[1] === "pilot")) && (await (await import("./pilot/routes.ts")).handlePilotApi(req, res, ctx, parts, method!, url, { send, json }))) return;
     // 平台管理 · 上手埋点：所有者注册到第一个真实答案的时长与完成率、成员第一天问出第一个问题的比例
     if (parts[0] === "admin" && parts[1] === "onboarding" && parts.length === 2 && method === "GET") {
       const { requirePlatformAdminFor } = await import("./platform-admin.ts");

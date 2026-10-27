@@ -18,6 +18,7 @@ import { SharingPage } from "./SharingPage";
 import { StorePage } from "@/features/apps/StorePage";
 import { SubscriptionsPage } from "@/features/billing/admin/SubscriptionsPage";
 import { AnswerQualityPage } from "@/features/settings/quality/AnswerQualityPage";
+import { PilotPage } from "@/features/settings/pilot/PilotPage";
 import { UsagePage } from "@/features/billing/UsagePage";
 import { BillingPage } from "@/features/billing/BillingPage";
 import { isPlatformPane, paneLabel, resolveSettingsTab, settingsSections, SETTINGS_LABEL, type SettingsPane } from "./nav";
@@ -64,6 +65,7 @@ export function SettingsPage({ tab, add, quality, focus, data, refresh, focusWor
     if (p === "store") go({ name: "store" });
     else if (p === "subscriptions") go({ name: "subscriptions" });
     else if (p === "quality") go({ name: "quality" });
+    else if (p === "pilot") go({ name: "pilot" });
     else go({ name: "settings", tab: p });
   };
 
@@ -122,6 +124,8 @@ export function SettingsPage({ tab, add, quality, focus, data, refresh, focusWor
           <SubscriptionsPage isPlatformAdmin={admin} focusWorkspace={focusWorkspace} />
         ) : shown === "quality" ? (
           <AnswerQualityPage isPlatformAdmin={admin} />
+        ) : shown === "pilot" ? (
+          <PilotPage isPlatformAdmin={admin} refresh={refresh} />
         ) : shown === "assistant" ? (
           <AssistantPage data={data} refresh={refresh} quality={quality} focus={focus} />
         ) : shown === "models" ? (

@@ -110,7 +110,7 @@ const dict: Record<string, string> = {
   "{subject}已建好，正在跑第一份": "{subject}を作成しました。1 回目を実行しています",
   "{subject}：等 {by} 在平台上完成授权": "{subject}：{by} さんがプラットフォームで認可するのを待っています",
   "{subject}：这次没补成，{owners} 可以再试": "{subject}：今回は設定できませんでした。{owners} さんがもう一度試せます",
-  "suggestions::来自「等你处理」的建议补上：{title}": "「対応待ち」の提案から：{title}",
+  "suggestions::来自「等你处理」的建议：{title}": "「対応待ち」の提案から：{title}",
   "suggestions::{head} · {by} {date} 同意": "{head} · {by} が {date} に承認",
   "suggestions::打开「等你处理」": "「対応待ち」を開く",
 };

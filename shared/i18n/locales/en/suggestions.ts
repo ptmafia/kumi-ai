@@ -110,7 +110,7 @@ const dict: Record<string, string> = {
   "{subject}已建好，正在跑第一份": "{subject} is set up. Running the first one now",
   "{subject}：等 {by} 在平台上完成授权": "{subject}: waiting for {by} to finish authorizing on the platform",
   "{subject}：这次没补成，{owners} 可以再试": "{subject}: this attempt didn't finish. {owners} can try again",
-  "suggestions::来自「等你处理」的建议补上：{title}": "From a suggestion in Waiting for you: {title}",
+  "suggestions::来自「等你处理」的建议：{title}": "From a suggestion in Waiting for you: {title}",
   "suggestions::{head} · {by} {date} 同意": "{head} · approved by {by} on {date}",
   "suggestions::打开「等你处理」": "Open Waiting for you",
 };

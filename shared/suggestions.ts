@@ -101,7 +101,7 @@ export function suggestionSubject(kind: SuggestionKind, d: SuggestionDetail): De
 }
 
 /** 对话里那一行（会话详情 runs[].suggestions，server/suggestions/service.ts suggestionLinesFor） */
-/** 「补上」开的会话的来源（会话页顶部横幅「来自「等你处理」的建议补上：…」，GET /sessions/:id 的 fillOrigin） */
+/** 「补上」开的会话的来源（会话页顶部横幅「来自「等你处理」的建议：…」，GET /sessions/:id 的 fillOrigin） */
 export type FillOrigin = { kind: SuggestionKind; title: DecisionText; by: string; at: number };
 
 export type SuggestionLineView = {

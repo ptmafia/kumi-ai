@@ -132,6 +132,11 @@ try {
     return false;
   };
   /** 整屏一张 + 侧栏顶部放大一张；先量：不横向滚动、孵化行与卡片不出画面 */
+  const page390 = async (page, name) => {
+    const over = await page.evaluate(() => document.scrollingElement.scrollWidth > document.scrollingElement.clientWidth + 1);
+    check(!over, `${name}：页面不横向滚动`);
+    await page.screenshot({ path: join(out, `${name}.png`) });
+  };
   const shot = async (page, name, o = {}) => {
     const geo = await page.evaluate(() => {
       const doc = document.scrollingElement;
@@ -263,6 +268,17 @@ try {
     check((await p.evaluate(() => document.activeElement?.hasAttribute("data-hatch-birth"))) === true, `${n.key} 点链接：焦点落在诞生记录上`);
     await sleep(500);
     await shot(p, `N-${n.key}-6-诞生记录`, { crop: false });
+    // p2：诞生记录标题里名字首尾的 emoji 不再和环重复；类别叫「自动规则」，与环的格子同一个词
+    const bt = await p.locator("[data-hatch-birth] h3").last().innerText();
+    check(!/🚀/.test(bt) && bt.includes(n.name.replace(/^🚀\s*/, "")), `${n.key} 诞生记录标题不重复 emoji：${bt}`);
+    const kind = await p.locator('[data-hatch-birth] [data-birth-item="rule"]').last().innerText();
+    check(n.loc !== "zh" || /自动规则/.test(kind), `${n.key} 诞生记录的类别：${kind.split("\n")[0]}`);
+    await p.setViewportSize({ width: 390, height: 844 });
+    await sleep(300);
+    await p.locator("[data-hatch-birth]").last().evaluate((el) => el.scrollIntoView({ block: "start" }));
+    await sleep(200);
+    await page390(p, `N-${n.key}-6-诞生记录-390`);
+    await p.setViewportSize({ width: 1440, height: 900 });
     check((await p.locator("[data-hatch-birth-link]").count()) === 0, `${n.key} 链接点过收起`);
   }
 
@@ -352,7 +368,7 @@ try {
     await w.c("/onboarding/act", "POST", { step: "today", choice: "skip" });
     await w.c("/onboarding/act", "POST", { step: "invite", choice: "skip" });
     await p.reload();
-    await until(async () => /还差规则 · 3 \/ 4/.test(await text(p)), "K 还差规则 · 3 / 4");
+    await until(async () => /还差自动规则 · 3 \/ 4/.test(await text(p)), "K 还差自动规则 · 3 / 4");
     await sleep(2500);
     check((await progress(p).locator('[data-ring-cell="rule"][data-state="skipped"]').count()) === 1, "K 规则段画虚线");
     await shot(p, "K-跳过-还差规则");
@@ -360,7 +376,7 @@ try {
     await p.locator("[data-hatch-parts]").first().waitFor({ timeout: 3000 });
     await sleep(300);
     const kc = await p.locator("[data-hatch-parts]").first().innerText();
-    check(/先跳过了/.test(kc), `K 悬停卡：规则写「先跳过了 · 建第一条规则」（${kc.slice(0, 80)}）`);
+    check(/先跳过了/.test(kc) && /自动规则/.test(kc), `K 悬停卡：自动规则写「先跳过了 · 建第一条自动规则」（${kc.slice(0, 80)}）`);
     await shot(p, "K-跳过-悬停卡", { wide: true, tall: 330 });
     await p.mouse.move(900, 600);
     await prep({ R_MODE: "copy-rule", R_FROM: made.zh.id, R_TO: w.id });

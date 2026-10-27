@@ -60,12 +60,14 @@ export function DoneLine({ r, itemId, busy, pending, failed: error }: { r: Decis
   if (pending) return <PendingLine p={pending} />;
   return (
     <div data-decision-done={reverted ? "reverted" : "done"} className="flex min-h-11 flex-wrap items-center gap-x-2.5 gap-y-1 rounded-lg bg-surface-2 px-3 py-2">
-      <Check aria-hidden className={cn("size-4 shrink-0", reverted ? "text-ink-3" : "text-ok-fg")} />
-      {/* 手机上文字占满一行、按钮另起一行（不把文字挤成窄条） */}
-      <span className="min-w-0 flex-1 text-ui text-ink-2 max-md:basis-full">
-        {reverted && r.result ? tx(r.result.text) : tx(r.done)}
-        {!reverted && r.result && <span className={cn("ml-1.5", failed ? "text-err-fg" : "text-ink-3")}>· {tx(r.result.text)}</span>}
-        <span className="ml-1.5 text-caption whitespace-nowrap text-ink-3">· {whenText(r.revertedAt ?? r.at, Date.now())}</span>
+      {/* 手机上「✓ + 文字」占满一行、按钮另起一行（不把文字挤成窄条，勾也不单独占一行） */}
+      <span className="flex min-w-0 flex-1 items-start gap-2.5 max-md:basis-full">
+        <Check aria-hidden className={cn("mt-0.5 size-4 shrink-0", reverted ? "text-ink-3" : "text-ok-fg")} />
+        <span className="min-w-0 flex-1 text-ui text-ink-2">
+          {reverted && r.result ? tx(r.result.text) : tx(r.done)}
+          {!reverted && r.result && <span className={cn("ml-1.5", failed ? "text-err-fg" : "text-ink-3")}>· {tx(r.result.text)}</span>}
+          <span className="ml-1.5 text-caption whitespace-nowrap text-ink-3">· {whenText(r.revertedAt ?? r.at, Date.now())}</span>
+        </span>
       </span>
       {r.link && (
         <Button size="sm" variant="link" data-decision-open className="h-auto p-0 max-md:h-10" onClick={() => go(routeOf(r.link!))}>

@@ -136,3 +136,10 @@ test("设计复核 M6：首页一行「N+」写成「至少 N 件」（中日）
   assert.equal(translate("zh", "decisions::至少 {n} 件事等你决定", { n: 3 }), "至少 3 件事等你决定");
   assert.match(translate("ja", "decisions::至少 {n} 件事等你决定", { n: 3 }), /3 件以上/);
 });
+
+test("走查自查：手机上回执行的勾和文字在同一行（勾不单独占一行）", async () => {
+  const { DoneLine } = await import("../src/features/decisions/DecisionRow.tsx");
+  const r = { id: "dr1", itemId: "x:1", kind: "rule_action" as const, actionId: "a", title: dt("t"), done: dt("已暂停 2 个"), by: "u", at: NOW };
+  const html = renderToStaticMarkup(h(DoneLine, { r, itemId: r.itemId, busy: false }));
+  assert.match(html, /<span class="[^"]*max-md:basis-full[^"]*"><svg/, "勾在占满一行的那一块里");
+});

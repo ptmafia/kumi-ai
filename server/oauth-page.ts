@@ -31,6 +31,8 @@ export type OAuthPageInput = {
   expiredBy?: "cookie" | "state";
   /** error / denied：给用户看的原因（已脱敏）；整句，由调用方组织好 */
   reason?: string;
+  /** error：授权本身成功了（凭据已存），但这个账号还用不了（托管授权试调用没过，例如 Google 账号没有关联 Google Ads）：标题与说明照实写，不说「没有保存任何凭据」 */
+  unusable?: boolean;
   /** 「回到 Kumi」去哪里：站内 hash 地址（safeReturnHash 校验过），没有就回对应的连接页 */
   returnTo?: string;
   /** 外观：Kumi 里明确选了浅 / 深色时（cookie「kumi-theme」）；不传 = 跟随系统。sendOAuthPage 从请求的 cookie 里取 */
@@ -269,6 +271,10 @@ export function renderOAuthPage(p: OAuthPageInput): { html: string; headers: Rec
         ? tr("链接超过 {n} 分钟没用，或者是在另一个浏览器里打开的。", { n: OAUTH_STATE_TTL_MINUTES })
         : tr("链接超过 {n} 分钟没用，或者已经用过一次了。", { n: OAUTH_STATE_TTL_MINUTES });
     reason = [tr("回到 Kumi 重新发起授权，在同一个浏览器里完成就好。")];
+  } else if (p.unusable) {
+    title = tr("授权成功了，但 {name} 还用不了", { name });
+    lead = tr("照下面的修法换个账号或改好设置，再点「重新连接」。");
+    reason = p.reason ? [p.reason] : [];
   } else {
     title = name ? tr("连接 {name} 时出错了", { name }) : tr("授权没有完成");
     lead = tr("这次授权没有完成，没有保存任何凭据。");

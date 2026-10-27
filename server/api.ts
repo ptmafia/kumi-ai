@@ -734,7 +734,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         const auto = await import("./integrations/auto-publish").then((m) => m.autoPublishConnected(done.ctx, done.integration.id, lang)).catch(() => null);
         await platformConnected(done.ctx, lang, done.integration.id);
         // 托管授权成功、但这个账号用不了（Google 账号没有关联 Google Ads、缺权限……）：不说「已连接」，把修法写在页上，可以换个账号重新连接
-        if (done.hosted && auto && "note" in auto) return sendOAuthPage(res, 200, { ...page, reason: translate(lang, "已经授权，但还用不了：{reason}", { reason: auto.note }) });
+        if (done.hosted && auto && "note" in auto) return sendOAuthPage(res, 200, { ...page, unusable: true, reason: auto.note });
         const capabilities = integrationCapabilitiesOf(lang, done.integration);
         return sendOAuthPage(res, 200, {
           ...page,

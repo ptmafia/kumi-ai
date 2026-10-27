@@ -761,7 +761,6 @@ const dict: Record<string, string> = {
   "先填店铺地址，再填 Client ID 与 Client Secret": "Enter the store address first, then the Client ID and Client Secret",
   "audit::更换 Shopify 集成的店铺地址": "Changed the Shopify integration's store address",
   "写一句要怎么改": "Say what should change",
-  "已经授权，但还用不了：{reason}": "Authorized, but it can't be used yet: {reason}",
   "这个集成不能用 Kumi 的应用授权": "This integration can't be authorized with Kumi's app",
   "点上面卡片上的「授权 Google Ads」，在 Google 页面选能看到广告账户的账号、点「允许」（只读）": "click \"Authorize Google Ads\" on the card above, pick the Google account that can see your ad accounts, and click \"Allow\" (read-only)",
   "点上面卡片上的「授权 GA4」，选在 GA4 媒体资源上至少是「查看者」的 Google 账号、点「允许」（只读）": "click \"Authorize GA4\" on the card above, pick a Google account with at least Viewer access to the GA4 property, and click \"Allow\" (read-only)",
@@ -785,5 +784,7 @@ const dict: Record<string, string> = {
   "audit::Shopify 店铺转来客户的数据查阅请求": "A Shopify store forwarded a customer data request",
   "audit::按 Shopify 店铺的要求删除了客户的数据": "Deleted a customer's data at a Shopify store's request",
   "audit::按 Shopify 店铺的要求删除了店铺的数据": "Deleted a store's data at a Shopify store's request",
+  "授权成功了，但 {name} 还用不了": "Authorized, but {name} can't be used yet",
+  "照下面的修法换个账号或改好设置，再点「重新连接」。": "Follow the fix below to switch accounts or adjust the setting, then click \"Reconnect\".",
 };
 export default dict;

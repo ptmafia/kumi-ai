@@ -75,8 +75,10 @@ test("按角色挑问题：只挑接好了的平台能答的；角色对应的�
   assert.ok(roleQuestions(null, []).every((q) => !/上周|昨天/.test(q)), "没接数据：不问数");
 });
 
-test("第一个答案按角色挑指标：投放先看花费 / ROAS / 最拖后腿的活动，电商先看销售额", () => {
-  assert.deepEqual(answerPlans("ads")[0], { metrics: ["spend", "platform_roas"], worst: true });
+test("第一个答案按角色挑指标：投放先看花费 / ROAS / 最拖后腿的活动（没有转化价值时换单次转化成本），电商先看销售额", () => {
+  assert.deepEqual(answerPlans("ads")[0], { metrics: ["spend", "platform_roas"], needs: "platform_conversion_value", worst: { metric: "platform_roas", bad: "low", label: "ROAS" } });
+  assert.deepEqual(answerPlans("ads")[1].metrics, ["spend", "platform_cpa"]);
+  assert.deepEqual(answerPlans("ads")[1], { metrics: ["spend", "platform_cpa"], needs: "platform_conversions", worst: { metric: "platform_cpa", bad: "high", label: "单次转化成本" } });
   assert.deepEqual(answerPlans("ecommerce")[0].metrics, ["order_total", "orders", "aov"]);
   assert.deepEqual(answerPlans("content")[0].metrics[0], "site_visits");
 });

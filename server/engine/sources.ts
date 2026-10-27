@@ -83,7 +83,8 @@ const clip = (s: string, n = 24) => (s.length > n ? s.slice(0, n - 1) + "…" : 
 export function sourcesFromTool(toolName: string, args: Record<string, unknown>, content: unknown): SourceRef[] {
   if (toolName === "read_reference" || toolName === "query_table") {
     const r = jsonOf(content) as { id?: unknown; name?: unknown; kind?: unknown } | null;
-    if (!r || Array.isArray(r)) return [];
+    // query_table 查的是会话附件（kind: attachment）：不是工作空间资产，与 read_attachment 一样不记成资产出处
+    if (!r || Array.isArray(r) || r.kind === "attachment") return [];
     const id = String(r.id ?? args.id ?? "");
     const name = String(r.name ?? "");
     if (!id || !name) return [];

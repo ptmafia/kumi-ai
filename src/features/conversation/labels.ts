@@ -113,7 +113,8 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   read_attachment: (a) => ({ kind: "reference", kindLabel: t("附件"), name: referenceStepName("read_attachment", a, undefined)! }),
   search_references: (a) => ({ kind: "reference", kindLabel: t("引用"), name: referenceStepName("search_references", a, undefined)! }),
   // 数据表（docs/superpowers/specs/2026-10-09-app-tables-design.md §7）
-  query_table: (a) => ({ kind: "reference", kindLabel: t("数据表"), name: referenceStepName("query_table", a, undefined)! }),
+  // 也能查会话里的表格附件（id 是 up_…）：类型写「附件」
+  query_table: (a) => ({ kind: "reference", kindLabel: /^up_[a-f0-9]{20}$/.test(str(a.id)) ? t("附件") : t("数据表"), name: referenceStepName("query_table", a, undefined)! }),
   table_insert: () => ({ kind: "tool", kindLabel: t("数据表"), name: t("加一行") }),
   table_update: () => ({ kind: "tool", kindLabel: t("数据表"), name: t("修改一行") }),
   // 个人记忆的 remember 没有标题：用内容开头（server/engine/tools.ts addPersonalMemoryTools）

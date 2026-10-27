@@ -1849,7 +1849,9 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         const meta = await saveUpload(ctx, s.id, body);
         // 表格附件：先问一次哪些列是个人信息（按表头 + 形状缓存），发消息时内联打码不用再等（WP3）
         prefetchUploadPii(ctx, meta, body.bytes);
-        return send(res, { id: meta.id, name: meta.name, mimeType: meta.mimeType, size: meta.size }, 201);
+        // 上手时选了「上传表格」：按这份表格的结构给输入框换一句和它相关的问题（server/onboarding/service.ts uploadPrefill）
+        const prefill = await (await import("./onboarding/service.ts")).uploadPrefill(ctx, s.id, { name: meta.name, mimeType: meta.mimeType, bytes: body.bytes }, requestLocale(req)).catch(() => null);
+        return send(res, { id: meta.id, name: meta.name, mimeType: meta.mimeType, size: meta.size, ...(prefill ? { prefill } : {}) }, 201);
       }
       if (method === "DELETE" && parts[2] === "uploads" && parts[3] && parts.length === 4) {
         await deletePendingUpload(ctx, s.id, parts[3]);

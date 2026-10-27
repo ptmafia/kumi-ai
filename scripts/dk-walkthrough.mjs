@@ -308,7 +308,8 @@ try {
     ["quality", "#/settings/assistant/quality"],
   ];
   const SUBSET = new Set(["home", "decisions", "chat", "chat-markdown", "ontology", "connections-integrations", "assets", "settings-assistant", "settings-personalization"]);
-  for (const lang of ["zh", "en", "ja"]) {
+  // DK_ONLY=M：只跑后面的交互部分（调试用）
+  for (const lang of process.env.DK_ONLY ? [] : ["zh", "en", "ja"]) {
     for (const vp of [
       { name: "1440", width: 1440, height: 900 },
       { name: "390", width: 390, height: 844 },
@@ -336,6 +337,19 @@ try {
     }
   }
 
+  // ---------------------------------------------------------------- 文档类资产（模型生成的页面）：iframe 底是纸色（白），不随暗色变深
+  {
+    const { ctx, page } = await newCtx();
+    await login(page);
+    await page.goto(base + "/#/assets");
+    await page.getByText("双11复盘").first().click();
+    await page.waitForTimeout(1500);
+    const bg = await page.locator("iframe").first().evaluate((el) => getComputedStyle(el).backgroundColor).catch(() => "");
+    check(bg === "rgb(255, 255, 255)", `D 页面资产：iframe 底是白色纸色（${bg}）`);
+    await shot(page, "D1-页面资产-暗色-1440");
+    await ctx.close();
+  }
+
   // ---------------------------------------------------------------- M 账号菜单：键盘切换外观
   {
     const { ctx, page } = await newCtx();
@@ -349,7 +363,11 @@ try {
     await themeRow.waitFor();
     check((await themeRow.innerText()).includes("跟随系统"), "M 菜单里「外观」一行写着当前选择「跟随系统」");
     // 键盘：从第一项往下到「外观」，→ 打开子菜单
-    for (let i = 0; i < 12 && !(await themeRow.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press("ArrowDown");
+    await page.waitForTimeout(300);
+    for (let i = 0; i < 12 && !(await themeRow.evaluate((el) => el === document.activeElement)); i++) {
+      await page.keyboard.press("ArrowDown");
+      await page.waitForTimeout(80);
+    }
     check(await themeRow.evaluate((el) => el === document.activeElement), "M ↓ 能移到「外观」");
     await page.keyboard.press("ArrowRight");
     await page.locator('[data-theme-option="system"]').waitFor();
@@ -358,6 +376,8 @@ try {
     check((await page.locator('[data-theme-option="system"]').getAttribute("aria-checked")) === "true", "M 「跟随系统」是选中的");
     await shot(page, "M1-外观子菜单-暗色-1440");
     await page.keyboard.press("ArrowDown");
+    await page.locator('[data-theme-option="light"]').evaluate((el) => el === document.activeElement || new Promise((r) => setTimeout(r, 300)));
+    check(await page.locator('[data-theme-option="light"]').evaluate((el) => el === document.activeElement), "M ↓ 移到「浅色」");
     const saved = page.waitForResponse((r) => r.url().endsWith("/api/auth/theme") && r.request().method() === "PATCH", { timeout: 8000 }).catch(() => null);
     const t0 = Date.now();
     await page.keyboard.press("Enter");

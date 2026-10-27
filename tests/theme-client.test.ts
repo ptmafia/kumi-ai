@@ -226,7 +226,7 @@ test("chooseTheme 连着选两次、先发的那次后失败：不回滚到最�
   failFirst(new Error("超时"));
   assert.equal(await first, false);
   assert.equal(theme.themePref(), "light", "账号上存的是 light，界面也停在 light");
-  // 最后一次失败：退回上一次保存成功的值
+  // 最后一次失败：退回点之前看到的外观
   const notes: string[] = [];
   assert.equal(await theme.chooseTheme("dark", { save: async () => Promise.reject(new Error("断网")), notify: (e) => notes.push(e.message) }), false);
   assert.equal(theme.themePref(), "light");

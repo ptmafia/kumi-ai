@@ -118,7 +118,6 @@ export function adoptAccountTheme(v: unknown, userId: string): void {
   adoptedFor = userId;
   const p = normalizeThemePref(v);
   if (!p) return;
-  confirmed = p;
   if (p !== pref) setThemePref(p);
   else writeCookie(p);
 }
@@ -128,22 +127,19 @@ export function adoptAccountTheme(v: unknown, userId: string): void {
  * save / notify 由调用方给（AccountMenu 里是 PATCH /auth/theme 与 toast.error）。
  */
 let chooseSeq = 0;
-/** 最近一次存到账号上的选择（失败时退回它，而不是退回「点之前」的值——连着选两次时后者可能已经过时） */
-let confirmed: ThemePref | null = null;
 export async function chooseTheme(next: ThemePref, o: { save: (p: ThemePref) => Promise<unknown>; notify: (e: Error) => void; apply?: (p: ThemePref) => void }): Promise<boolean> {
   const set = o.apply ?? setThemePref;
-  if (confirmed === null) confirmed = pref;
-  if (next === pref) return true;
+  const prev = pref;
+  if (next === prev) return true;
   const seq = ++chooseSeq;
   set(next);
   try {
     await o.save(next);
-    if (seq === chooseSeq) confirmed = next;
     return true;
   } catch (e) {
-    // 只有最后一次选择失败才退回、才提示：之后又选过的，以之后那次为准
+    // 只有最后一次选择失败才退回（退回点之前看到的外观）、才提示：之后又选过的，以之后那次为准（连着选两次、先发的后失败）
     if (seq === chooseSeq) {
-      set(confirmed);
+      set(prev);
       o.notify(e as Error);
     }
     return false;
@@ -165,7 +161,6 @@ export const useThemePref = (): ThemePref => useSyncExternalStore(subscribe, the
 /** 测试用：注入假的 document / matchMedia / window，重新初始化 */
 export function _setThemeEnvForTests(e: ThemeEnv): void {
   adoptedFor = null;
-  confirmed = null;
   init(e);
 }
 

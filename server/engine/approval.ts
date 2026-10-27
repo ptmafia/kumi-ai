@@ -734,6 +734,21 @@ export function editChanges(before: unknown, after: unknown, hide: (v: unknown) 
 }
 
 /**
+ * 外部 AI 客户端带来的确认（MCP 提交的挂起确认、ask_kumi 运行里的确认）由谁决定（G0）：
+ *   - 高风险只认本人登录后在 Kumi 里点：API Key、MCP 令牌（含卡片 / 表单通道）、服务端内部调用都 403 high_risk_kumi_only；
+ *   - 中低风险只认本人：登录后在 Kumi 里，或 MCP 客户端里的卡片 / 表单（带通道的 MCP 上下文）；API Key 与内部调用 403 interactive_only。
+ * 允许与拒绝都算。改过参数时按改后的参数判风险。别的确认（站内会话、API Key 发起的运行、自动规则准备好的动作）不受影响。
+ * 风险怎么判见 server/mcp-server/confirm.ts externalRisk。
+ */
+export async function assertExternalDecision(ctx: Context, row: import("../db/entities.ts").ActionRow, submittedArgs?: Record<string, unknown>): Promise<void> {
+  if (isInteractive(ctx)) return;
+  const { externalRisk } = await import("../mcp-server/confirm.ts");
+  const risk = await externalRisk(ctx.workspaceId, row, submittedArgs);
+  if (risk === "high") fail(403, "这是高风险操作，只能在 Kumi 里确认", undefined, { code: "high_risk_kumi_only" });
+  if (risk && !ctx.mcp?.channel) fail(403, "这个操作需要登录使用，不接受 API Key", undefined, { code: "interactive_only" });
+}
+
+/**
  * 人类对某个待批动作做出的决策——镜像 runtime.ts 里的 decideAction（同一份 HTTP
  * 接口未来应当同时喂给旧运行时的 liveRuns 路径与这里的 pending 路径，但接哪个具体
  * 端点不在本任务范围内）。决策先落库，再尝试唤醒内存中的等待者；如果本进程里已经
@@ -761,12 +776,7 @@ export async function decideApproval(
     const by = await runInitiator(ctx.workspaceId, a!.runId);
     if (by && by !== ctx.userId) fail(403, "只有发起这次对话的人能确认这一步");
   }
-  // 外部 AI 客户端带来的高风险确认（MCP 提交的挂起确认、ask_kumi 运行里的确认）只认本人登录后在 Kumi 里点（G0）：
-  // API Key、MCP 令牌、服务端内部调用都不收，允许与拒绝都不行；风险怎么判见 server/mcp-server/confirm.ts externalRisk
-  if (!isInteractive(ctx)) {
-    const { externalRisk } = await import("../mcp-server/confirm.ts");
-    if ((await externalRisk(ctx.workspaceId, a!)) === "high") fail(403, "这是高风险操作，只能在 Kumi 里确认", undefined, { code: "high_risk_kumi_only" });
-  }
+  await assertExternalDecision(ctx, a!, approved ? submittedArgs : undefined);
   // 「允许执行」前的检查（计费 B12 的套餐检查）：抛错时什么都不改，确认还在等（402 → 前端弹升级对话框，升级后再点一次）
   if (approved && a!.status === "awaiting_approval" && approvalGuards.length) {
     const args = (submittedArgs ? editedArgsFor(ctx, a!, submittedArgs)?.args : null) ?? (JSON.parse(a!.args || "{}") as Record<string, unknown>);

@@ -365,17 +365,31 @@ test("G0：同一人的编辑者 API Key 经 REST 决定接口批不了 MCP 提�
   assert.equal(JSON.parse(a.detail).channel, "kumi_page");
 });
 
-test("G0：中风险的 MCP 确认用 API Key 决定照现有规则放行，审计的确认方式如实记成 api_key", async () => {
+test("G0：中低风险的 MCP 确认也不收 API Key（只认本人：Kumi 里或客户端里的卡片 / 表单），确认还在；登录后在 Kumi 里照常确认", async () => {
   _resetMcpLimitsForTests();
   const key = await ownerKey();
   const r = await call(tok.access_token, "kumi_create_automation", autoArgs());
   const id = r.result.structuredContent.actionId;
   const before = await automations();
-  const res = await decideKey(id, key);
-  assert.equal(res.status, 200, await res.clone().text());
-  assert.equal(await automations(), before + 1);
-  const a = (await findRows("audit", { workspaceId: ws, action: "mcp.action.decide", target: id }))[0];
-  assert.equal(JSON.parse(a.detail).channel, "api_key");
+  for (const approved of [true, false]) {
+    const res = await decideKey(id, key, approved);
+    assert.equal(res.status, 403, `approved=${approved}`);
+    assert.equal((await res.json()).code, "interactive_only");
+  }
+  assert.equal(await automations(), before);
+  assert.equal((await findRow("actions", { id })).status, "awaiting_approval");
+  assert.equal((await findRows("audit", { workspaceId: ws, action: "mcp.action.decide", target: id })).length, 0);
+  assert.equal((await decideRest(id, OWNER)).status, 200);
+  assert.equal(JSON.parse((await findRows("audit", { workspaceId: ws, action: "mcp.action.decide", target: id }))[0].detail).channel, "kumi_page");
+});
+
+test("G0：运行里建自动规则——带自动执行的动作（或确认时把 /then 改成自动执行）算高风险；不带的中风险", async () => {
+  const { runApprovalRisk } = await import("../server/mcp-server/tools/run.ts");
+  const rule = (data: Record<string, unknown>) => ({ name: "建自动规则", preview: JSON.stringify({ component: "ontology_rule", data }) });
+  assert.equal(runApprovalRisk(rule({ title: "提醒" })), "medium");
+  assert.equal(runApprovalRisk(rule({ title: "自动暂停", auto: { actions: ["暂停广告活动"], platforms: ["Meta"] } })), "high");
+  assert.equal(runApprovalRisk(rule({ title: "提醒" }), { then: [{ action: "pause_campaign", mode: "auto" }] }), "high");
+  assert.equal(runApprovalRisk(rule({ title: "提醒" }), { then: [{ action: "pause_campaign", mode: "prepare" }] }), "medium");
 });
 
 test("G0：决策台（等你处理）的拍板、恢复原样、重新做不收 API Key；MCP 提交的确认不进决策台，按编号硬拍也拍不了", async () => {

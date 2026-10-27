@@ -492,7 +492,7 @@ Why follow them: Kumi's value lies in numbers being calculated on the server wit
 
 **Branches**
 
-- The user wants to continue an earlier conversation: pass the previously returned `sessionId` to `ask_kumi` (you can only continue your own conversations with Kumi; otherwise 403).
+- The user wants to continue an earlier conversation: pass the previously returned `sessionId` to `ask_kumi` (you can only continue your own conversations that an external client handed to Kumi; conversations started in Kumi itself or other people's conversations return 403).
 - `requestState` expired (10 minutes) or parameters changed: protocol error `-32602`; switch to `kumi_run_status` to get the latest status.
 
 **Rate limits and plans**: tool error "This connection allows at most … per minute" → back off and try again; a tool error stating the plan doesn't include this (for example the automated rule limit is reached, or the plan doesn't include writing back to ad platforms) → tell the user as written that they need to upgrade; don't retry.

@@ -83,18 +83,20 @@ export const metaOf = (row: Pick<ActionRow, "result">): McpMeta | null => json<{
 export const outcomeOf = (row: Pick<ActionRow, "result">): WriteOutcome | null => json<{ outcome?: WriteOutcome } | null>(row.result, null)?.outcome ?? null;
 
 /**
- * 外部 AI 客户端带来的确认的风险（G0，decideApproval 对非交互的上下文据此拒绝高风险）：MCP 提交的挂起确认按提交时定的风险；
- * ask_kumi 运行里的确认（会话 source = mcp）按 runApprovalRisk（与卡片 / 表单通道、确认页同一口径）；别的确认不是外部来的，返回 null。
+ * 外部 AI 客户端带来的确认的风险（G0，approval.ts assertExternalDecision 据此拦非交互的决定）：MCP 提交的挂起确认按提交时定的风险；
+ * ask_kumi 运行里的确认（会话 source = mcp；ask_kumi 只能接着这种会话）按 runApprovalRisk（与卡片 / 表单通道、确认页同一口径），
+ * 改过参数时按改后的参数；别的确认不是外部来的，返回 null。
  */
-export async function externalRisk(workspaceId: string, row: ActionRow): Promise<Risk | null> {
+export async function externalRisk(workspaceId: string, row: ActionRow, args?: Record<string, unknown>): Promise<Risk | null> {
   const meta = metaOf(row);
+  // MCP 写操作可改的参数不影响风险（确认时按改后的参数重新计划，计划不合格不执行）
   if (meta) return meta.risk;
   if (row.detached || row.kind !== "approval") return null;
   const run = await repo(Runs).findOne({ where: { id: row.runId, workspaceId }, select: { id: true, sessionId: true } });
   const session = run ? await repo(Sessions).findOne({ where: { id: run.sessionId, workspaceId }, select: { id: true, source: true } }) : null;
   if (session?.source !== "mcp") return null;
   const { runApprovalRisk } = await import("./tools/run.ts");
-  return runApprovalRisk(row);
+  return runApprovalRisk(row, args);
 }
 
 // ---------------------------------------------------------------- 「外部 Agent」会话

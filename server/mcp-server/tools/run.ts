@@ -39,8 +39,11 @@ async function activeCount(grantId: string, workspaceId: string): Promise<number
 /** 运行用的上下文：grant 用户本人（角色已按 scope 收紧），不是凭据（可以提问；写操作照样逐次确认） */
 const runCtx = (ctx: Context): Context => ({ workspaceId: ctx.workspaceId, userId: ctx.userId, role: ctx.role, agentScope: ctx.agentScope });
 
-/** 运行里的确认按什么风险处理：只有明确是低 / 中风险的（只出报告的自动化、只提醒的规则、记背景信息）才给卡片 / 表单，其余一律只在 Kumi 里确认 */
-export function runApprovalRisk(row: Pick<ActionRow, "preview" | "name">): Risk {
+/**
+ * 运行里的确认按什么风险处理：只有明确是低 / 中风险的（只出报告的自动化、不带自动执行的规则、记背景信息）才给卡片 / 表单，其余一律只在 Kumi 里确认。
+ * 规则带自动执行的动作（以后不经确认就改平台）算高风险；args 是确认时改过的参数（规则的 /then 可改），按改后的判断。
+ */
+export function runApprovalRisk(row: Pick<ActionRow, "preview" | "name">, args?: Record<string, unknown>): Risk {
   let p: { component?: string; data?: Record<string, any> } | null = null;
   try {
     p = row.preview ? JSON.parse(row.preview) : null;
@@ -49,7 +52,10 @@ export function runApprovalRisk(row: Pick<ActionRow, "preview" | "name">): Risk 
   }
   if (!p) return "high";
   if (p.component === "automation") return p.data?.writes ? "high" : "medium";
-  if (p.component === "ontology_rule") return "medium";
+  if (p.component === "ontology_rule") {
+    const auto = (then: unknown) => Array.isArray(then) && then.some((t) => !!t && typeof t === "object" && (t as { mode?: unknown }).mode === "auto");
+    return p.data?.auto || auto(args?.then) ? "high" : "medium";
+  }
   if (p.component === "diff" && p.data?.ontologyAction?.name === "record_context") return "low";
   return "high";
 }
@@ -247,7 +253,8 @@ const askKumi: McpTool = {
     let sessionId: string;
     if (c.args.sessionId) {
       const s = await ownSession(runCtx(c.ctx), String(c.args.sessionId), "edit");
-      if (s.agentId !== agentId || s.createdBy !== c.ctx.userId) fail(403, "只能接着你自己和 Kumi 的会话");
+      // 只能接着外部客户端交给 Kumi 的会话（source = mcp）：这样运行里的确认都按外部来的处理（高风险只在 Kumi 里确认、始终询问，G0）
+      if (s.agentId !== agentId || s.createdBy !== c.ctx.userId || (s as { source?: string | null }).source !== "mcp") fail(403, "只能接着你自己和 Kumi 的会话");
       sessionId = s.id;
     } else sessionId = await newMcpSession(c.ctx, c.lang, String(c.args.input ?? ""));
     const { runWithHarness } = await import("../../engine/wiring.ts");

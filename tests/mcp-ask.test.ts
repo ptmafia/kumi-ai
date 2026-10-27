@@ -163,10 +163,28 @@ test("G0：ask_kumi 运行里的高风险确认（会改投放的自动化）：
     assert.equal((await res.json()).code, "high_risk_kumi_only");
   }
   assert.equal((await findRow("actions", { id: sc.pending.actionId })).status, "awaiting_approval", "确认还在");
+  // 「这次搭建里不再询问构建命令」：被拒的 Key 不能顺手留下搭建授权
+  const { writeSessionBuild, readSessionBuild } = await import("../server/engine/build-modes.ts");
+  await writeSessionBuild(ws, sc.sessionId, { kind: "app", active: true, startedAt: Date.now() });
+  const scoped = await fetch(`${base}/api/actions/${sc.pending.actionId}/decision`, { method: "POST", headers: { authorization: `Bearer ${k.body.key}`, "content-type": "application/json" }, body: JSON.stringify({ approved: true, scope: "build" }) });
+  assert.equal(scoped.status, 403);
+  assert.equal((await readSessionBuild(ws, sc.sessionId))?.sandboxGrant, undefined, "没留下搭建授权");
+  await writeSessionBuild(ws, sc.sessionId, null);
   const d = await fetch(`${base}/api/actions/${sc.pending.actionId}/decision`, { method: "POST", headers: { cookie: ownerCookie, origin: base, "content-type": "application/json", "x-workspace-id": ws }, body: JSON.stringify({ approved: true, reason: "" }) });
   assert.equal(d.status, 200);
   const s = await rawModern(base, tok.access_token, "tools/call", { name: "kumi_run_status", arguments: { runId: sc.runId, waitSeconds: 30 } });
   assert.equal(s.json.result.structuredContent.status, "completed");
+});
+
+test("G0：ask_kumi 只能接着外部客户端交给 Kumi 的会话；在 Kumi 里开的会话不行（否则运行里的确认不按外部来的处理）", async () => {
+  _resetMcpLimitsForTests();
+  const kumi = (await app.request("/bootstrap")).body.assistant.agentId;
+  const s = await app.request("/sessions", "POST", { agentId: kumi });
+  assert.ok([200, 201].includes(s.status), s.text);
+  const r = await rawModern(base, tok.access_token, "tools/call", { name: "ask_kumi", arguments: { input: "接着聊", sessionId: s.body.id } });
+  assert.equal(r.json.result?.isError ?? !!r.json.error, true, JSON.stringify(r.json).slice(0, 400));
+  assert.match(JSON.stringify(r.json), /只能接着你自己和 Kumi 的会话/);
+  assert.equal((await findRows("runs", { sessionId: s.body.id })).length, 0, "没有发起运行");
 });
 
 test("运行里的提问：扁平表单走 form elicitation，回答后接着跑；没有「回答」工具", async () => {

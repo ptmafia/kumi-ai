@@ -3,6 +3,7 @@
  * 只给动作所在会话的主人（规则创建者）；过期的不列。推荐 = 准备好的动作；理由 = 规则这次命中了谁；落地页检测里这些活动昨天还在花钱时写「还在花钱」。
  * 允许：逐个走 decideApproval（套餐检查、以点的人身份重新计划、要评审的提交评审）；界面先等 5 秒。
  * 恢复原样：逐个用反向动作按执行前的值做回去（rule-respond.ts restorePrepared），界面同样先等 5 秒。
+ * 重新做（p2「又要暂停」）：恢复原样之后按原来的动作再做一次（rule-respond.ts redoPrepared），界面同样先等 5 秒；之后又能恢复原样。
  */
 import { In, MoreThan } from "typeorm";
 import { msg } from "../../../shared/i18n/index.ts";
@@ -149,7 +150,9 @@ registerDecisionSource({
     // 「恢复原样」写成反向动作本身（「恢复广告活动」）；取不到反向动作时写「恢复原样」
     const { inverseTitleOf } = await import("../../ontology/rule-respond.ts");
     const inv = await inverseTitleOf(ctx, ok[0]).catch(() => null);
-    return { done, revert: { label: inv ? dt(msg("decisions::{action}"), { action: inv }) : dt(msg("decisions::恢复原样")), data: { actionIds: ok, names: okNames.names } } };
+    const revert = { label: inv ? dt(msg("decisions::{action}"), { action: inv }) : dt(msg("decisions::恢复原样")), data: { actionIds: ok, names: okNames.names, action: g!.actionTitle } };
+    // 恢复原样之后又要再做一次（p2）：「重新暂停广告活动」
+    return { done, revert, redo: { label: dt(msg("decisions::重新{action}"), { action: g!.actionTitle }) } };
   },
   async revert(ctx, { data }) {
     const { restorePrepared } = await import("../../ontology/rule-respond.ts");
@@ -173,7 +176,36 @@ registerDecisionSource({
     if (!names.length && !reviewed.length && first) throw first;
     // 有没成的：报错（回执不算撤回，按钮还在），再点一次只做没恢复的那几个
     if (failed) fail(409, "{ok} 个已恢复，{failed} 个没成，再点一次接着恢复，或去会话里看原因", { ok: names.length + reviewed.length, failed });
-    if (reviewed.length) return { done: dt(msg("decisions::恢复要先评审：已提交 {n} 个，评审通过后执行"), { n: reviewed.length }) };
+    if (reviewed.length) return { done: dt(msg("decisions::恢复要先评审：已提交 {n} 个，评审通过后执行"), { n: reviewed.length }), redo: false as const };
     return { done: dt(msg("decisions::已{action}：{names}"), { action: title }, { names }) };
+  },
+  async redo(ctx, { data }) {
+    const { redoPrepared, inverseTitleOf } = await import("../../ontology/rule-respond.ts");
+    const d = (data ?? {}) as { actionIds?: string[]; action?: string };
+    const ids = (d.actionIds ?? []).slice(0, 50);
+    // 逐个重新做：已经是执行后的样子的跳过；出错的记下接着做别的；一个都没成才报错（回执仍是撤回过的，可以再点）
+    const names: string[] = [];
+    const reviewed: string[] = [];
+    let title = d.action ?? "";
+    let failed = 0;
+    let first: unknown = null;
+    for (const id of ids) {
+      try {
+        const r = await redoPrepared(ctx, id);
+        if (r.title) title = r.title;
+        (r.status === "review" ? reviewed : names).push(r.object);
+      } catch (e) {
+        failed++;
+        first ??= e;
+      }
+    }
+    if (!names.length && !reviewed.length && first) throw first;
+    if (failed) fail(409, "{ok} 个已重新做，{failed} 个没成，再点一次接着做，或去会话里看原因", { ok: names.length + reviewed.length, failed });
+    if (reviewed.length && !names.length) return { done: dt(msg("decisions::要先评审：已提交 {n} 个，评审通过后执行"), { n: reviewed.length }) };
+    const inv = await inverseTitleOf(ctx, ids[0]).catch(() => null);
+    return {
+      done: dt(msg("decisions::已重新{action}：{names}"), { action: title }, { names }),
+      revert: { label: inv ? dt(msg("decisions::{action}"), { action: inv }) : dt(msg("decisions::恢复原样")), data: { actionIds: ids, names, action: title } },
+    };
   },
 });

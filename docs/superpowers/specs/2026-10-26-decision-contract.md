@@ -30,6 +30,7 @@
 | `expiresAt` | 否 | 过期时间（确认卡、评审截止）。 |
 | `hot` | 否 | 暖色一句，只在真的在花钱 / 在损失时写（「还在花钱：昨天 ¥5,300」）。l、g 不写。 |
 | `recommendation` | `later` 必填 | `{ text, reason, source?, actionId }`：推荐什么、为什么（带数和出处，不写空话）、出处行、指向哪个按钮。**说不出理由的事不进清单**：`later` 没有推荐会被丢掉。 |
+| `reference` | 否 | `{ text, source? }`：**参考**（p2 加，评审用）：只是参考，不指向按钮、不改主按钮，界面画成「参考」框并写明 Kumi 不替你下结论。由 `server/decisions/review-reference.ts` 在后台生成（list 不等模型）。写坏了只丢参考，不丢这件事。 |
 | `actions` | 是 | 按钮列表，见下。推荐指向的那个自动成为唯一主按钮。 |
 | `link` | 否 | 「在会话里看」去哪：`{ name: "chat", sessionId }` 等（`DecisionRoute`）。 |
 | `score` | 是 | 同组里的急迫程度 0–100。打平按 `since` 早的在前。建议：l 50，g 按被问次数 40–60。 |
@@ -57,7 +58,7 @@
 
 | `undo` | 用在 | 界面怎么做 | 来源要做什么 |
 | --- | --- | --- | --- |
-| `delay` | 平台上的操作（暂停广告、改预算） | 点了先收成一句「5 秒后…」带「撤销」（⌘Z），5 秒后才调用 `decide`；执行后显示 `revert.label`（「恢复投放」），点了同样先等 5 秒 | `decide` 返回 `revert: { label, data }`，`revert()` 用标准写动作做反向操作 |
+| `delay` | 平台上的操作（暂停广告、改预算） | 点了先收成一句「5 秒后…」带「撤销」（⌘Z），5 秒后才调用 `decide`；执行后显示 `revert.label`（「恢复投放」），点了同样先等 5 秒；恢复成功后显示 `redo.label`（「重新暂停广告活动」，p2），点了同样先等 5 秒、调用 `POST /api/decisions/receipts/:id/redo` | `decide` 返回 `revert: { label, data }`，`revert()` 用标准写动作做反向操作；可选 `redo: { label }` + `redo()`：拿到同一份 `revert.data` 再做一次，返回新的 `{ done, revert }`（回执回到「已执行」） |
 | `revert` | 写进资产的（策略与原则、团队记忆、口径、评审结论） | 立即生效，行内显示「撤回」，今天处理过的列表里随时能点 | `decide` 返回 `revert: { label, data }`（`data` 里放回到上一版需要的东西：写了哪几条、上一版版本号），`revert()` 回到上一版 |
 | `none` | 本身就是「不做」：拒绝、不用、先不 | 拍完不显示撤回 | 不用返回 `revert` |
 
@@ -120,8 +121,8 @@ registerDecisionSource({
 
 ## 5. 三个入口拿到的是什么（l、g 不用额外做）
 
-- **页面**：`GET /api/decisions` → `DecisionDesk { items, gaps, handled, watching?, at }`。`items` 已排序（卡着在前；同组在花钱的在前，再按 `score`、等得久）。
-- **侧栏数字**：`decisionBadge(desk)` = 卡着事情的件数；卡着的类有取不到时加「+」。l、g 的事不进数字。
+- **页面**：`GET /api/decisions` → `DecisionDesk { items, gaps, handled, watching?, waiting?, refreshIn?, at }`。`refreshIn`：有来源说还有东西在后台准备（评审的参考正在生成，来源的可选 `refreshIn(ctx)`），界面过这么多毫秒再取一次。`items` 已排序（卡着在前；同组在花钱的在前，再按 `score`、等得久）。
+- **侧栏数字**：`decisionBadge(desk)` = 卡着事情的件数；卡着的类有取不到时加「+」，那一类沿用上次取到的件数（前端 `badgeView` 的 `carry`，p2）；一件都不知道时不写数，名字里写「有一部分暂时取不到」。l、g 的事不进数字。
 - **首页「今天」顶部一行**：`decisionSummary(desk)`——有卡着的写件数与最急的一件，另有几件不急；只剩不急的写「N 件不急，有空看」；都没有写「现在没有要你拍板的事」。
 - **对话**：`today_brief` 的结果里带同一份清单（`decisionText(locale, …)` 按会话语言写），回答按固定格式出卡片，按钮调同一个 `decide`。
 

@@ -60,7 +60,7 @@ function Preview({ hatch, animate }: { hatch: Hatch; animate: boolean }) {
                   <span className="min-w-0 flex-1 truncate text-caption font-medium text-ink">{itemLabel(kind)}</span>
                   <span className={cn("shrink-0 rounded-xs px-1.5 text-micro", line.state === "lit" ? "bg-ok-bg text-ok-fg" : "bg-hover text-ink-3")}>{line.state === "lit" ? t("hatch::现在就有") : kind === "rule" ? t("hatch::还没亮") : t("hatch::等接通")}</span>
                 </span>
-                <span className="text-micro break-words text-ink-3">{kind === "pending" ? t("hatch::现在没有要你拍板的事") : kind === "rule" ? t("hatch::建好第一条规则后亮起") : src ? tightCjk(t("hatch::接上 {platform} 后亮起", { platform: src })) : t("hatch::接上数据后亮起")}</span>
+                <span className="text-micro break-words text-ink-3">{kind === "pending" ? t("hatch::现在没有要你拍板的事") : kind === "rule" ? t("hatch::建好第一条自动规则后亮起") : src ? tightCjk(t("hatch::接上 {platform} 后亮起", { platform: src })) : t("hatch::接上数据后亮起")}</span>
               </li>
             );
           })}

@@ -9,7 +9,7 @@ import { toast } from "sonner";
 import { api, post, workspaceId } from "@/api";
 import { go } from "@/app/useRoute";
 import { t } from "@/lib/i18n";
-import { DECISION_DELAY_MS, type DecisionAction, type DecisionDesk, type DecisionItem, type DecisionReceipt } from "../../../shared/decisions.ts";
+import { DECISION_DEFAULT_URGENCY, DECISION_DELAY_MS, DECISION_KINDS, type DecisionAction, type DecisionDesk, type DecisionItem, type DecisionKind, type DecisionReceipt } from "../../../shared/decisions.ts";
 import { routeOf, tx, type Pending } from "./model";
 
 export type DecisionsState = {
@@ -28,9 +28,11 @@ export type DecisionsState = {
   failed: Record<string, string>;
   /** 最近一次播报（读屏 aria-live） */
   announce: string;
+  /** 每一类上次取到的卡着件数：这次取不到的类在侧栏数字里沿用它（p2 打磨 5，model.ts badgeView） */
+  carry: Partial<Record<DecisionKind, readonly string[]>>;
 };
 
-const EMPTY: DecisionsState = { desk: null, status: "idle", error: null, pending: [], done: {}, doneItems: {}, busy: {}, failed: {}, announce: "" };
+const EMPTY: DecisionsState = { desk: null, status: "idle", error: null, pending: [], done: {}, doneItems: {}, busy: {}, failed: {}, announce: "", carry: {} };
 let state: DecisionsState = EMPTY;
 /** 这份状态属于哪个工作空间：换了工作空间（不整页刷新）就清掉，别把 A 的事画在 B 里 */
 let stateWs = "";
@@ -61,6 +63,7 @@ function ensureWorkspace() {
   ticks.clear();
   for (const id of toastIds.values()) toast.dismiss(id);
   toastIds.clear();
+  clearTimeout(again);
   stateWs = workspaceId;
   lastAt = 0;
   state = { ...EMPTY };
@@ -86,7 +89,12 @@ export function refreshDecisions(): Promise<void> {
       // 回执留着（这一行显示「✓ 已…」）；只有在这次清单读出之后才拍 / 撤回的不算，清单里又有它、而且是在拍板（或撤回）之后读的，才说明撤回了
       const done = Object.fromEntries(Object.entries(state.done).filter(([id, r]) => !desk.items.some((x) => x.id === id) || desk.at <= (r.revertedAt ?? r.at)));
       const doneItems = Object.fromEntries(Object.entries(state.doneItems).filter(([id]) => id in done));
-      set({ desk, status: "ready", error: null, done, doneItems });
+      set({ desk, status: "ready", error: null, done, doneItems, carry: carryOf(state.carry, desk) });
+      // 有东西还在后台准备（评审的参考）：过一会儿再取一次（只排一次，下一次结果里没有 refreshIn 就停）
+      if (desk.refreshIn && desk.refreshIn > 0) {
+        clearTimeout(again);
+        again = setTimeout(() => ws === workspaceId && void refreshDecisions(), Math.min(desk.refreshIn, 30_000));
+      }
     })
     .catch((e) => {
       if (ws === workspaceId) set({ status: state.desk ? "ready" : "error", error: (e as Error).message });
@@ -100,6 +108,20 @@ export function refreshDecisions(): Promise<void> {
     });
   inflight = p;
   return p;
+}
+
+let again: ReturnType<typeof setTimeout> | undefined;
+
+/** 每一类卡着的那几件（编号）：这次取到的类按这次的，取不到的类留着上次的 */
+export function carryOf(prev: Partial<Record<DecisionKind, readonly string[]>>, desk: Pick<DecisionDesk, "items" | "gaps">): Partial<Record<DecisionKind, readonly string[]>> {
+  const gaps = new Set(desk.gaps.map((g) => g.kind));
+  const out: Partial<Record<DecisionKind, readonly string[]>> = {};
+  for (const k of DECISION_KINDS) {
+    if (DECISION_DEFAULT_URGENCY[k] !== "blocking") continue;
+    const ids = gaps.has(k) ? prev[k] : desk.items.filter((x) => x.kind === k && x.urgency === "blocking").map((x) => x.id);
+    if (ids?.length) out[k] = ids;
+  }
+  return out;
 }
 
 /** 订阅；第一次用、或上次取到已经过了 maxAgeMs 时再取 */
@@ -219,7 +241,7 @@ export async function actOn(item: DecisionItem, action: DecisionAction, input?: 
 /** 撤回一次拍板（恢复原样也先等 5 秒） */
 export async function revertReceipt(itemId: string, r: DecisionReceipt): Promise<void> {
   const run = async () => {
-    set({ busy: { ...state.busy, [itemId]: "revert" } });
+    set({ busy: { ...state.busy, [itemId]: "revert" }, failed: omit(state.failed, itemId) });
     try {
       const back = await post<DecisionReceipt>(`/decisions/receipts/${encodeURIComponent(r.id)}/revert`, {});
       set({ busy: omit(state.busy, itemId), done: { ...state.done, [itemId]: back }, announce: back.result ? tx(back.result.text) : t("decisions::已撤回") });
@@ -231,6 +253,25 @@ export async function revertReceipt(itemId: string, r: DecisionReceipt): Promise
   if (r.revertDelay) startDelay({ key: `r:${r.id}`, itemId: `__revert:${itemId}`, receiptId: r.id, label: tx(r.revertLabel), until: Date.now() + DECISION_DELAY_MS }, run);
   else await run();
 }
+
+/** 恢复原样之后又要再做一次（p2「重新暂停」）：平台操作同样先等 5 秒，到点才调用 */
+export async function redoReceipt(itemId: string, r: DecisionReceipt): Promise<void> {
+  const run = async () => {
+    set({ busy: { ...state.busy, [itemId]: "redo" }, failed: omit(state.failed, itemId) });
+    try {
+      const back = await post<DecisionReceipt>(`/decisions/receipts/${encodeURIComponent(r.id)}/redo`, {});
+      set({ busy: omit(state.busy, itemId), done: { ...state.done, [itemId]: back }, announce: tx(back.done) });
+      void refreshDecisions();
+    } catch (e) {
+      set({ busy: omit(state.busy, itemId), failed: { ...state.failed, [itemId]: (e as Error).message }, announce: (e as Error).message });
+    }
+  };
+  if (r.redoDelay) startDelay({ key: `x:${r.id}`, itemId: `__redo:${itemId}`, receiptId: r.id, label: tx(r.redoLabel), until: Date.now() + DECISION_DELAY_MS }, run);
+  else await run();
+}
+
+/** 这一行（回执）正在等 5 秒的恢复原样 / 重新做 */
+export const receiptPending = (s: DecisionsState, itemId: string): Pending | undefined => s.pending.find((x) => x.itemId === `__revert:${itemId}` || x.itemId === `__redo:${itemId}`);
 
 /** 「先不」的撤销（toast 里）：回执撤回，马上回到清单 */
 export function forgetDone(itemId: string) {
@@ -247,6 +288,7 @@ export function _resetDecisionsForTests() {
   for (const x of ticks.values()) clearInterval(x);
   ticks.clear();
   toastIds.clear();
+  clearTimeout(again);
   lastAt = 0;
   stateWs = workspaceId;
   state = { ...EMPTY };

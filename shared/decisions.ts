@@ -106,6 +106,11 @@ export type DecisionItem = {
    * 卡着的事可以没有推荐（例如 Kumi 发问时没标推荐项：只列选项）。
    */
   recommendation?: { text: DecisionText; reason: DecisionText; source?: DecisionText; actionId: string };
+  /**
+   * 参考（p2：评审对照团队的「策略与原则」给的一句，server/decisions/review-reference.ts）：只是参考，不指向按钮、不改主按钮，
+   * 界面画成「参考」框并写明 Kumi 不替你下结论。text 是那一句，source 是对照的哪条（「对照策略与原则「新客获取优先」」）。
+   */
+  reference?: { text: DecisionText; source?: DecisionText; /** 对照的是哪条（策略标题，用户内容）：收起时写「参考 · 「X」：…」 */ about?: string };
   actions: DecisionAction[];
   /** 想细看去哪（「在会话里看」「打开评审」） */
   link?: DecisionRoute;
@@ -124,6 +129,11 @@ export type DecisionOutcome = {
    * 动作是 undo: "delay" 时，撤回同样先等 5 秒（界面处理）。没有 revert = 不能撤回（只有 undo: "none" 的动作可以这样）。
    */
   revert?: { label: DecisionText; data: unknown };
+  /**
+   * 恢复原样之后又要再做一次（p2：「又要暂停」）：按钮上的字（「重新暂停广告活动」）。只给平台操作（undo: delay）、来源实现了 redo 的；
+   * 撤回成功后回执写 redoLabel，点了调用来源的 redo（拿到的是 revert.data），回执回到「已执行」。
+   */
+  redo?: { label: DecisionText };
   /** 拍完去哪看结果（可选） */
   link?: DecisionRoute;
 };
@@ -144,6 +154,9 @@ export type DecisionReceipt = {
   /** 撤回要不要先等 5 秒（拍板的动作是 delay） */
   revertDelay?: boolean;
   revertedAt?: number;
+  /** 撤回成功之后能再做一次时的按钮字（「重新暂停广告活动」）；同样先等 5 秒（redoDelay） */
+  redoLabel?: DecisionText;
+  redoDelay?: boolean;
   /** 来源后来补写的结果（例如「补上」之后后台建好了 / 没建成）：state 决定打勾还是写原因 */
   result?: { state: "done" | "failed"; text: DecisionText; at: number };
   /** 先不：到这个时间之前这件事不出现在清单里 */
@@ -164,6 +177,8 @@ export type DecisionDesk = {
   watching?: { rules: number; automations: number; connections: number };
   /** 你请别人做、还在等的（成员请所有者开通……）：只给进展 */
   waiting?: { text: DecisionText; since: number }[];
+  /** 有东西还在后台准备（评审的参考正在生成）：界面过这么多毫秒再取一次；没有就不给 */
+  refreshIn?: number;
   at: number;
 };
 
@@ -189,7 +204,10 @@ export function normalizeDecisionItem(x: DecisionItem): DecisionItem | null {
     ids.add(a.id);
   }
   const primary = rec?.actionId ?? x.actions.find((a) => a.primary)?.id;
-  return { ...x, score: Number.isFinite(x.score) ? Math.max(0, Math.min(100, x.score)) : 0, actions: x.actions.map((a) => ({ ...a, primary: a.id === primary ? true : undefined })) };
+  // 参考写坏了（空的）只丢参考，这件事照样列出
+  const { reference, ...rest } = x;
+  const ref = reference && isText(reference.text) ? { text: reference.text, ...(isText(reference.source) ? { source: reference.source } : {}), ...(typeof reference.about === "string" && reference.about.trim() ? { about: reference.about.trim() } : {}) } : undefined;
+  return { ...rest, ...(ref ? { reference: ref } : {}), score: Number.isFinite(x.score) ? Math.max(0, Math.min(100, x.score)) : 0, actions: x.actions.map((a) => ({ ...a, primary: a.id === primary ? true : undefined })) };
 }
 
 /** 排序：卡着的在前；同组里在花钱的（hot）在前，再按 score 高、等得久、id */

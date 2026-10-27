@@ -3020,5 +3020,6 @@ const dict: Record<string, string> = {
   "网站访问按 Ptengine 站点 {domain} 统计的访问次数": "Site visits are the visits Ptengine counts for {domain}",
   "{what}来自 {platforms}": "{what} from {platforms}",
   "{mode}：{parts}": "{mode}: {parts}",
+  "audit::恢复原样后重新执行动作": "Ran an action again after restoring it",
 };
 export default dict;

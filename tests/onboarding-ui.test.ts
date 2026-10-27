@@ -123,7 +123,7 @@ test("孵化确认卡（能点）：第一行起名字（默认工作空间名�
   assert.match(html, /<input[^>]*value="增长小队"/);
   assert.match(html, /data-hatch-preview/);
   assert.ok((html.match(/hatch-grow/g) ?? []).length >= 6, "侧栏与四个板块逐块长出");
-  for (const x of ["自动化", "连接与能力", "等你处理的事", "现在就有", "接上 Meta 后亮起", "建好第一条规则后亮起", "就用这个，接上 Meta", "改一改", "换个平台", "先用示例数据看看", "以后再接", "团队默认的界面（第 1 版）"]) assert.match(html, new RegExp(x), x);
+  for (const x of ["自动化", "连接与能力", "等你处理的事", "现在就有", "接上 Meta 后亮起", "建好第一条自动规则后亮起", "就用这个，接上 Meta", "改一改", "换个平台", "先用示例数据看看", "以后再接", "团队默认的界面（第 1 版）"]) assert.match(html, new RegExp(x), x);
   assert.match(html, /bg-ink[^"]*"[^>]*>(<[^>]+>)*<span>就用这个，接上 Meta/, "主按钮是实心的");
 });
 
@@ -165,7 +165,7 @@ test("诞生记录：「增长小队 从 0 到 1 用了 2 分 5 秒」、按时�
     skipped: [],
   };
   const html = render({ v: 1, step: "birth", text: "这些都在资产库里…", birth } as OnboardingNoteDetails, api(st({ current: "invite", hatch: { startedAt: 0 } }), null));
-  assert.match(html, /增长小队 已经长出 2 \/ 4 · 用了 2 分 5 秒/);
+  assert.match(html, /增长小队 已经长出 2\s\/ 4\s· 用了 2\s分 5\s秒/);
   assert.match(html, /data-hatch-birth/);
   assert.equal((html.match(/data-birth-item/g) ?? []).length, 3);
   for (const x of ["界面", "团队默认 v1", "连接", "Meta", "第一个答案", "（示例）", "还能长出来的", "接上真实数据", "建第一条自动规则"]) assert.match(html, new RegExp(x), x);

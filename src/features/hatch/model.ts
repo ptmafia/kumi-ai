@@ -30,7 +30,7 @@ export const offsetText = (ms: number) => {
   return h ? `+${h}:${two(m)}:${two(total % 60)}` : `+${m}:${two(total % 60)}`;
 };
 
-export const CELL_LABEL: Record<HatchCell, string> = { ui: msg("hatch::界面"), connection: msg("hatch::连接"), ontology: msg("hatch::本体"), rule: msg("hatch::规则") };
+export const CELL_LABEL: Record<HatchCell, string> = { ui: msg("hatch::界面"), connection: msg("hatch::连接"), ontology: msg("hatch::本体"), rule: msg("hatch::自动规则") };
 
 /** 环上一段的样子：lit 实线 / sample 点线（示例，不算进度）/ skipped 虚线细线（先跳过了）/ waiting 灰轨 */
 export type RingState = HatchCellState | "skipped";
@@ -70,7 +70,27 @@ export const grownText = (c: HatchCell, v: Parameters<typeof progressText>[0]) =
 
 /** 合上时（读屏播一次）：用了多久 = 最后一格长出的时刻 − 真正的 0 */
 export const closingText = (v: Pick<HatchView, "name" | "startedAt" | "hatchedAt">) =>
-  t("hatch::{name} 孵化好了：界面、连接、本体、规则都长出来了，用了 {time}。诞生记录在「{session}」里。", { name: v.name, time: formatHatchTime((v.hatchedAt ?? Date.now()) - v.startedAt), session: t("开始使用 Kumi") });
+  t("hatch::{name} 孵化好了：界面、连接、本体、自动规则都长出来了，用了 {time}。诞生记录在「{session}」里。", { name: v.name, time: formatHatchTime((v.hatchedAt ?? Date.now()) - v.startedAt), session: t("开始使用 Kumi") });
+
+/** 标题里数字和后面的字不断行（「用了 5 秒」在手机上不写成「5 / 秒」）：数字后的空格换成不断行空格 */
+export const keepNumberTogether = (s: string): string => s.replace(/(\d) (?=\S)/g, "$1\u00a0");
+
+/** 一个字素是不是 emoji（含组合序列、区旗、变体选择符）或空白 */
+const decorative = (g: string) => /^\s+$/u.test(g) || /\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(g);
+
+/**
+ * 名字写在环旁边时（诞生记录标题）：环已经是名字的记号，开头 / 结尾的 emoji 与空格不再重复（「🚀 增长小队」→「增长小队」）。
+ * 中间的 emoji 不动；全是 emoji 的名字照原样写（环心那时放 Kumi 标志）。
+ */
+export function nameBesideRing(name: string): string {
+  const seg = typeof Intl !== "undefined" && "Segmenter" in Intl ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : null;
+  const gs = seg ? [...seg.segment(name)].map((x) => x.segment) : [...name];
+  let a = 0;
+  let b = gs.length;
+  while (a < b && decorative(gs[a])) a++;
+  while (b > a && decorative(gs[b - 1])) b--;
+  return a < b ? gs.slice(a, b).join("") : name;
+}
 
 /**
  * 环心的字（2026-10-26 方案 4.1，与语言无关，只看 Unicode 类别）：NFKC 规整 → 按字素切分 → 第一个文字（跳过 emoji、空格、标点、符号、数字）
@@ -126,8 +146,8 @@ function sectionLineRaw(kind: TodayKind, v: Pick<HatchView, "cells" | "platform"
     if (state === "sample") return { state, text: sampleText(), action: { label: t("hatch::接上"), route: chat(v) } };
     return { state, text: platform ? t("hatch::接上 {platform} 后亮起：你的第一个答案会出在这", { platform }) : t("hatch::接上数据后亮起：你的第一个答案会出在这"), action: { label: t("hatch::接上"), route: chat(v) } };
   }
-  if (state === "lit") return { state, text: t("hatch::自动规则在替你盯着"), action: { label: t("hatch::看规则"), route: { name: "automations" } } };
-  return { state, text: t("hatch::建好第一条规则后亮起"), action: { label: t("hatch::建一条"), route: chat(v) } };
+  if (state === "lit") return { state, text: t("hatch::自动规则在替你盯着"), action: { label: t("hatch::看自动规则"), route: { name: "automations" } } };
+  return { state, text: t("hatch::建好第一条自动规则后亮起"), action: { label: t("hatch::建一条"), route: chat(v) } };
 }
 
 /** 悬停卡里一格对应首页的哪个板块（去处复用 sectionLine 的路由） */
@@ -155,8 +175,8 @@ export function cardLine(c: HatchCell, v: Pick<HatchView, "cells" | "platform" |
     if (state === "lit") return { state, status, text: t("hatch::公共本体"), action: { label: t("hatch::看本体"), route } };
     return { state, status, text: t("hatch::接上数据后自己长出来"), action: connect };
   }
-  if (state === "lit") return { state, status, text: v.detail?.rule || t("hatch::自动规则在替你盯着"), action: { label: t("hatch::看规则"), route } };
-  return { state, status, text: t("hatch::建第一条规则"), action: { label: t("hatch::建一条"), route: chat(v) } };
+  if (state === "lit") return { state, status, text: v.detail?.rule || t("hatch::自动规则在替你盯着"), action: { label: t("hatch::看自动规则"), route } };
+  return { state, status, text: t("hatch::建第一条自动规则"), action: { label: t("hatch::建一条"), route: chat(v) } };
 }
 
 /** 悬停卡底部一句：有示例时说怎么把点线变实线；其余说四样都长出来环就合上 */

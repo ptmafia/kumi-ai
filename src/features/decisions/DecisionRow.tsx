@@ -7,8 +7,8 @@ import { go } from "@/app/useRoute";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { DecisionAction, DecisionItem, DecisionKind, DecisionReceipt } from "../../../shared/decisions.ts";
-import { blockerLine, routeOf, secondsLeft, tx, whenText, type Pending } from "./model";
-import { actOn, cancelPending, countdownText, revertReceipt } from "./store";
+import { blockerLine, collapsedLine, routeOf, secondsLeft, tx, whenText, type Pending } from "./model";
+import { actOn, cancelPending, countdownText, redoReceipt, revertReceipt } from "./store";
 
 const ICON: Record<DecisionKind, LucideIcon> = {
   approval: Check,
@@ -50,19 +50,26 @@ export function PendingLine({ p, item }: { p: Pending; item?: DecisionItem }) {
   );
 }
 
-/** 拍过的那一行：✓ 结果 · 时间 · 撤回 / 恢复原样 */
-export function DoneLine({ r, itemId, busy }: { r: DecisionReceipt; itemId: string; busy: boolean }) {
+/**
+ * 拍过的那一行：✓ 结果 · 时间 · 撤回 / 恢复原样；恢复原样之后的平台操作给「重新{动作}」（p2）。
+ * pending：这一行的恢复原样 / 重新做正在等 5 秒（行内写几秒后 + 撤销）；failed：上一次撤回 / 重新做没成的原因。
+ */
+export function DoneLine({ r, itemId, busy, pending, failed: error }: { r: DecisionReceipt; itemId: string; busy: boolean; pending?: Pending; failed?: string }) {
   const reverted = r.revertedAt != null;
   const failed = r.result?.state === "failed";
+  if (pending) return <PendingLine p={pending} />;
   return (
     <div data-decision-done={reverted ? "reverted" : "done"} className="flex min-h-11 flex-wrap items-center gap-x-2.5 gap-y-1 rounded-lg bg-surface-2 px-3 py-2">
-      <Check aria-hidden className={cn("size-4 shrink-0", reverted ? "text-ink-3" : "text-ok-fg")} />
-      <span className="min-w-0 flex-1 text-ui text-ink-2">
-        {reverted && r.result ? tx(r.result.text) : tx(r.done)}
-        {!reverted && r.result && <span className={cn("ml-1.5", failed ? "text-err-fg" : "text-ink-3")}>· {tx(r.result.text)}</span>}
-        <span className="ml-1.5 text-caption whitespace-nowrap text-ink-3">· {whenText(r.revertedAt ?? r.at, Date.now())}</span>
+      {/* 手机上「✓ + 文字」占满一行、按钮另起一行（不把文字挤成窄条，勾也不单独占一行） */}
+      <span className="flex min-w-0 flex-1 items-start gap-2.5 max-md:basis-full">
+        <Check aria-hidden className={cn("mt-0.5 size-4 shrink-0", reverted ? "text-ink-3" : "text-ok-fg")} />
+        <span className="min-w-0 flex-1 text-ui text-ink-2">
+          {reverted && r.result ? tx(r.result.text) : tx(r.done)}
+          {!reverted && r.result && <span className={cn("ml-1.5", failed ? "text-err-fg" : "text-ink-3")}>· {tx(r.result.text)}</span>}
+          <span className="ml-1.5 text-caption whitespace-nowrap text-ink-3">· {whenText(r.revertedAt ?? r.at, Date.now())}</span>
+        </span>
       </span>
-      {r.link && !reverted && (
+      {r.link && (
         <Button size="sm" variant="link" data-decision-open className="h-auto p-0 max-md:h-10" onClick={() => go(routeOf(r.link!))}>
           {r.link.name === "chat" ? t("decisions::在会话里看") : t("decisions::打开看看")}
         </Button>
@@ -72,6 +79,17 @@ export function DoneLine({ r, itemId, busy }: { r: DecisionReceipt; itemId: stri
           {busy ? <Spinner className="size-3.5" /> : null}
           {tx(r.revertLabel)}
         </Button>
+      )}
+      {r.redoLabel && reverted && (
+        <Button size="sm" variant="secondary" data-decision-redo className="focus:shadow-focus max-md:h-10" disabled={busy} onClick={() => void redoReceipt(itemId, r)}>
+          {busy ? <Spinner className="size-3.5" /> : null}
+          {tx(r.redoLabel)}
+        </Button>
+      )}
+      {error && (
+        <p role="alert" className="m-0 basis-full pl-6.5 text-caption text-err-fg">
+          {error}
+        </p>
       )}
     </div>
   );
@@ -145,7 +163,7 @@ export function DecisionRow({
               {blockerLine(item, now)}
             </p>
           )}
-          {!open && rec && <p className="m-0 line-clamp-2 text-caption break-words text-ink-3">{t("decisions::推荐{text}：{reason}", { text: tx(rec.text), reason: tx(rec.reason) })}</p>}
+          {!open && <p className="m-0 line-clamp-2 text-caption break-words text-ink-3">{collapsedLine(item, now)}</p>}
         </div>
         {!open ? (
           <Button size="sm" variant="ghost" className="shrink-0" aria-expanded={false} aria-label={t("decisions::展开「{title}」", { title: tx(item.title) })} onClick={() => setOpen(true)}>
@@ -174,6 +192,14 @@ export function DecisionRow({
           <p className="m-0 text-ui font-medium break-words text-ink">{t("decisions::Kumi 推荐：{text}", { text: tx(rec.text) })}</p>
           <p className="m-0 text-caption break-words text-ink-2">{tx(rec.reason)}</p>
           {rec.source && <p className="m-0 text-micro text-ink-3">{tx(rec.source)}</p>}
+        </div>
+      )}
+
+      {open && item.reference && (
+        <div data-decision-reference className="ml-8.5 flex flex-col gap-0.5 rounded-md border border-dashed border-border-strong px-3 py-2">
+          <p className="m-0 text-caption font-medium break-words text-ink-2">{item.reference.source ? t("decisions::参考 · {source}", { source: tx(item.reference.source) }) : t("decisions::参考")}</p>
+          <p className="m-0 text-ui break-words text-ink">{tx(item.reference.text)}</p>
+          <p className="m-0 text-micro text-ink-3">{t("decisions::只是参考，Kumi 不替你下结论")}</p>
         </div>
       )}
 

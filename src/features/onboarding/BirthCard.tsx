@@ -12,7 +12,7 @@ import { go } from "@/app/useRoute";
 import type { Route } from "@/app/routes";
 import { msg } from "../../../shared/i18n/index.ts";
 import type { BirthItem, BirthRecord, BirthRoute } from "../../../shared/hatch";
-import { cellState, formatHatchTime, offsetText } from "@/features/hatch/model";
+import { cellState, formatHatchTime, keepNumberTogether, nameBesideRing, offsetText } from "@/features/hatch/model";
 import { HatchRing, HatchSegmentIcon } from "@/features/hatch/HatchRing";
 import { HATCH_CELLS, allReal, type HatchCell, type HatchCells } from "../../../shared/hatch";
 import type { OnboardingApi } from "./OnboardingContext";
@@ -61,9 +61,11 @@ export function BirthCard({ birth, text, ob, onAsk }: { birth: BirthRecord; text
       <h3 id={titleId} className="m-0 flex items-center gap-2.5 font-serif text-title font-medium text-ink">
         <HatchRing name={birth.name} states={states} closed={closed} size={28} />
         <span className="min-w-0">
-          {closed
-            ? t("hatch::{name} 从 0 到 1 用了 {time}", { name: birth.name, time: formatHatchTime(birth.ms) })
-            : t("hatch::{name} 已经长出 {n} / 4 · 用了 {time}", { name: birth.name, n: grown, time: formatHatchTime(birth.ms) })}
+          {keepNumberTogether(
+            closed
+              ? t("hatch::{name} 从 0 到 1 用了 {time}", { name: nameBesideRing(birth.name), time: formatHatchTime(birth.ms) })
+              : t("hatch::{name} 已经长出 {n} / 4 · 用了 {time}", { name: nameBesideRing(birth.name), n: grown, time: formatHatchTime(birth.ms) }),
+          )}
         </span>
       </h3>
       <div className="flex flex-col gap-1">

@@ -915,7 +915,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       if (parts[2] === "feedback" && parts.length === 3 && method === "POST") return send(res, await today.todayFeedbackFor(ctx, (await json(req, 4 * 1024)) as Record<string, unknown>));
       if (parts[2] === "prefs" && parts.length === 3 && method === "GET") return send(res, await today.todayPrefsFor(ctx));
     }
-    // 「等你处理」（server/decisions/service.ts，契约 docs/superpowers/specs/2026-10-26-decision-contract.md）：清单、拍板、撤回
+    // 「等你处理」（server/decisions/service.ts，契约 docs/superpowers/specs/2026-10-26-decision-contract.md）：清单、拍板、撤回、撤回后重新做
     if (parts[0] === "decisions") {
       const D = await import("./decisions/service.ts");
       if (parts.length === 1 && method === "GET") return send(res, await D.listDecisions(ctx));
@@ -924,6 +924,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         return send(res, await D.decide(ctx, String(b.itemId ?? ""), String(b.actionId ?? ""), typeof b.input === "string" ? b.input : undefined));
       }
       if (parts[1] === "receipts" && parts[3] === "revert" && parts.length === 4 && method === "POST") return send(res, await D.revertDecision(ctx, parts[2]));
+      if (parts[1] === "receipts" && parts[3] === "redo" && parts.length === 4 && method === "POST") return send(res, await D.redoDecision(ctx, parts[2]));
     }
     // 学一下（server/learn/service.ts，设计 docs/superpowers/specs/2026-10-26-l-design.md §7）：结果卡现取、逐条 / 全部撤回
     if (parts[0] === "learnings") {
@@ -1941,6 +1942,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           ...(s.kind === "automation" ? { prepared: hide(await (await import("./ontology/rule-respond.ts")).preparedFor(ctx, s.id)) } : {}),
           // 自动规则建的会话：页头一行「由自动规则『…』建立 · 暂停这条规则」与这次为什么触发（本体 P1 N7）
           ...(s.kind === "automation" ? { automation: await (await import("./ontology/rule-routes.ts")).automationInfo(ctx, s.id, ruleNoteId(detail.messages)).catch(() => null) } : {}),
+          // 「等你处理」里点「补上」开的会话：页头下一条横幅写来源（p2，替代原来代发的「（来自「等你处理」的建议补上）」）
+          ...(await (await import("./suggestions/fill.ts")).fillOriginOf(ctx, s.id).then((fillOrigin) => (fillOrigin ? { fillOrigin } : {}), () => ({}))),
           ...(history ? { history } : {}),
         };
         if (parts[2] === "export") {

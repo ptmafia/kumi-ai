@@ -204,6 +204,8 @@ async function createReview(ctx: Context, input: StartReviewInput & { agentId: s
   for (const r of reviewers) await notify({ workspaceId: ctx.workspaceId, userId: r.userId, actorId: ctx.userId, kind: "review_requested", assetId: id, data: { name, assetKind: "review", dueAt } });
   await audit(ctx, "review.create", id, { reviewId: id, sessionId: s.id, stepId: input.stepId, reviewers: reviewers.map((r) => ({ userId: r.userId, required: r.required !== false })), dueAt, continueOnClose: input.continueOnClose !== false, via });
   await emitUpdate(ctx.workspaceId, id);
+  // 「等你处理」里的参考：对照团队的「策略与原则」在后台先写好（不阻塞发起；没有策略不调模型，server/decisions/review-reference.ts）
+  void import("../decisions/review-reference.ts").then((m) => m.queueReviewReferences(ctx.workspaceId, id)).catch(() => undefined);
   return getReview(ctx, id);
 }
 

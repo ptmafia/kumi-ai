@@ -225,6 +225,7 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   "ontology.rule.check": msg("audit::立刻检查自动规则"),
   "ontology.action.review": msg("audit::评审本体动作"),
   "ontology.action.undo": msg("audit::撤回自动执行的动作"),
+  "ontology.action.redo": msg("audit::恢复原样后重新执行动作"),
   "ontology.agent_action.enable": msg("audit::允许 Agent 执行本体动作"),
   "ontology.gap.process": msg("audit::处理本体改进建议"),
   "ontology.gap.dismiss": msg("audit::忽略本体改进建议"),

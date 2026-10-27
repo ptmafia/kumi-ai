@@ -41,6 +41,12 @@ export async function kumiTurnHintBody(runId: string, text: string): Promise<str
   const userText = tc.userText ?? text;
   const parts: string[] = [];
   const kumi = !!tc.effectiveCfg && isKumiConfig(tc.effectiveCfg) && rec.mention?.role !== "mentioned";
+  // 「等你处理」里点「补上」开的连接会话的第一轮：来源写进提示（第一句不再带「（来自「等你处理」的建议补上）」，会话页顶部是横幅）
+  if (kumi) {
+    const { fillHintFor } = await import("../suggestions/fill.ts");
+    const fill = await fillHintFor(tc.ctx.workspaceId, rec.sessionId).catch(() => null);
+    if (fill) parts.push(fill);
+  }
 
   // 用户 @ 了数据表 / 文件：以它为准，不再去本体取同样的数（门槛 I06）
   const refs = splitUserContent(text).refs.filter((r) => r.kind === "table" || r.kind === "file" || r.kind === "page");

@@ -40,6 +40,8 @@ export type SessionDetail = {
   prepared?: import("./types").PendingApproval[];
   /** 自动规则建的会话：哪条规则、这次为什么触发（本体 P1 N7，页头下一行） */
   automation?: import("../../../shared/ontology/rules").AutomationInfo | null;
+  /** 「等你处理」里点「补上」开的会话的来源（页头下的横幅，FillOriginLine） */
+  fillOrigin?: import("../../../shared/suggestions").FillOrigin | null;
 };
 export type SendResult = { ok: true } | { ok: false; status?: number; message: string; /** 服务端的错误代码（agent_unavailable 等） */ code?: string };
 const NETWORK_SEND_FAILED = t("网络连接失败，消息没有发出");

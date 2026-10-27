@@ -250,7 +250,7 @@ export function TodayStart({ canConnect, onConnect, onUpload }: TodayStartAction
   return (
     <div data-today-start className="flex flex-col gap-2.5 rounded-lg border border-dashed border-border-strong bg-surface px-4 py-3.5">
       <p className="m-0 text-ui font-medium text-ink">{t("today::接上数据后，Kumi 每天早上在这里告诉你哪里变了")}</p>
-      <p className="m-0 text-caption text-ink-3">{t("today::每天早上先替你看一遍昨天的关键数；指标异常、规则提醒、要你拍板的事都放在这里，每条都写清为什么。")}</p>
+      <p className="m-0 text-caption text-ink-3">{t("today::每天早上先替你看一遍昨天的关键数；指标异常、自动规则提醒、要你拍板的事都放在这里，每条都写清为什么。")}</p>
       <div className="flex flex-wrap items-center gap-2">
         {canConnect && (
           <Button size="sm" variant="primary" onClick={onConnect}>

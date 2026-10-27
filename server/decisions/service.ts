@@ -54,8 +54,23 @@ async function dayStart(workspaceId: string, now: number, plusDays = 0): Promise
   return zonedTime(addDays(ymdInZone(now, tz), plusDays), 0, 0, tz);
 }
 
+/** 「正在重新做」的标记过了多久算这次没做完（进程中途挂掉）：回执回到上一个样子、能再点 */
+export const REDO_STALE_MS = 5 * 60_000;
+type ResultJson = { state?: string; redo?: boolean; at?: number; prev?: string | null; text?: DecisionText };
+/** 回执上现在算数的结果：「正在重新做」时用标记里存的上一句（没过 5 分钟时不给重新做） */
+function effectiveResult(raw: string | null): { raw: string | null; res: ResultJson | null; redoing: boolean } {
+  const res = parse<ResultJson | null>(raw, null);
+  if (res?.state !== "redoing") return { raw, res, redoing: false };
+  const prev = res.prev ?? null;
+  return { raw: prev, res: parse<ResultJson | null>(prev, null), redoing: Date.now() - Number(res.at ?? 0) < REDO_STALE_MS };
+}
+
 function receiptOf(r: DecisionReceiptRow): DecisionReceipt {
-  const rev = parse<{ label?: DecisionText } | null>(r.revert, null);
+  const rev = parse<{ label?: DecisionText; redo?: DecisionText } | null>(r.revert, null);
+  // 撤回真的做成了（结果写 done、来源没说「只是提交了评审」）才给「重新做」；正在重新做时不给
+  const eff = effectiveResult(r.result);
+  const res = eff.res;
+  const redo = r.revertedAt != null && !eff.redoing && rev?.redo && res?.state === "done" && res.redo !== false ? rev.redo : undefined;
   return {
     id: r.id,
     itemId: r.itemId,
@@ -67,7 +82,8 @@ function receiptOf(r: DecisionReceiptRow): DecisionReceipt {
     at: Number(r.createdAt),
     ...(rev?.label && r.revertedAt == null ? { revertLabel: rev.label, ...(r.revertDelay ? { revertDelay: true } : {}) } : {}),
     ...(r.revertedAt != null ? { revertedAt: Number(r.revertedAt) } : {}),
-    ...(r.result ? { result: parse(r.result, undefined) } : {}),
+    ...(redo ? { redoLabel: redo, ...(r.revertDelay ? { redoDelay: true } : {}) } : {}),
+    ...(eff.raw ? { result: parse(eff.raw, undefined) } : {}),
     ...(r.until != null ? { until: Number(r.until) } : {}),
     ...(r.link ? { link: parse<DecisionRoute | undefined>(r.link, undefined) } : {}),
   };
@@ -129,7 +145,8 @@ export async function listDecisions(ctx: Context, o: { now?: number } = {}): Pro
       items.push(x);
     }
   const gaps = lists.flatMap((l) => (l.gap ? [l.gap] : [])).sort((a, b) => DECISION_KINDS.indexOf(a.kind) - DECISION_KINDS.indexOf(b.kind));
-  return { items: rankDecisions(items), gaps, handled, ...(watching ? { watching } : {}), ...(waiting.length ? { waiting } : {}), at: now };
+  const refreshIn = Math.max(0, ...decisionSources().map((s) => s.refreshIn?.(ctx) ?? 0));
+  return { items: rankDecisions(items), gaps, handled, ...(watching ? { watching } : {}), ...(waiting.length ? { waiting } : {}), ...(refreshIn ? { refreshIn } : {}), at: now };
 }
 
 /** Kumi 在替你盯什么（空着也让人放心）：我建的、在跑的自动规则与自动化，我看得到的连接；都没有不给 */
@@ -201,7 +218,7 @@ export async function decide(ctx: Context, itemId: string, actionId: string, inp
     await repo(DecisionReceipts).insert({
       ...base,
       done: JSON.stringify(out.done),
-      revert: out.revert ? JSON.stringify(out.revert) : null,
+      revert: out.revert ? JSON.stringify({ ...out.revert, ...(out.redo ? { redo: out.redo.label } : {}) }) : null,
       revertDelay: action.undo === "delay" ? 1 : 0,
       until: null,
       link: link ? JSON.stringify(link) : null,
@@ -230,11 +247,43 @@ export async function revertDecision(ctx: Context, receiptId: string, o: { now?:
   try {
     if (!src?.revert) fail(409, "这一步不能撤回");
     const out = await src.revert(ctx, { data: rev.data, receipt: receiptOf(row), now });
-    const result = JSON.stringify({ state: "done", text: out.done, at: now });
+    // redo: false = 这次撤回没真的做回去（例如恢复要先评审），之后不给「重新做」
+    const result = JSON.stringify({ state: "done", text: out.done, at: now, ...(out.redo === false ? { redo: false } : {}) });
     await repo(DecisionReceipts).update({ id: row.id }, { result });
     return receiptOf({ ...row, revertedAt: now, result });
   } catch (e) {
     await repo(DecisionReceipts).update({ id: row.id }, { revertedAt: null });
+    throw e;
+  }
+}
+
+/**
+ * 撤回之后又要再做一次（p2「又要暂停」）：只有拍板的人、只有撤回成功过的、来源给过 redo 的；先占住（同时点两次只做一次），
+ * 来源按撤回时那份 data 再做一次，回执回到「已执行」（新的结果与撤回方式，时间写这一次）。出错时回执原样（仍是撤回过的，还能再点）。
+ */
+export async function redoDecision(ctx: Context, receiptId: string, o: { now?: number } = {}): Promise<DecisionReceipt> {
+  requireUser(ctx);
+  await loadSources();
+  const now = o.now ?? Date.now();
+  const row = await repo(DecisionReceipts).findOneBy({ id: String(receiptId), workspaceId: ctx.workspaceId, userId: ctx.userId });
+  if (!row) fail(404, "找不到这次处理记录");
+  const rev = parse<{ label?: DecisionText; data?: unknown; redo?: DecisionText } | null>(row.revert, null);
+  const src = decisionSource(row.kind as DecisionKind);
+  const eff = effectiveResult(row.result);
+  const res = eff.res;
+  if (eff.redoing) fail(409, "这件事正在处理，稍等一下");
+  if (row.revertedAt == null || !rev?.redo || !src?.redo || res?.state !== "done" || res.redo === false) fail(409, "这一步现在不用重新做");
+  // 先占住：revertedAt 留着、结果写成「正在重新做」并存下上一句（别处看到的仍是上一句）——另一个标签页里旧的「恢复原样」（按 revertedAt 为空占）
+  // 和第二次重新做都进不来；进程中途挂掉时过 5 分钟当作没做完（effectiveResult），能再点
+  const claimed = await repo(DecisionReceipts).update({ id: row.id, revertedAt: row.revertedAt!, result: row.result! }, { result: JSON.stringify({ state: "redoing", at: Date.now(), prev: eff.raw }) });
+  if (!claimed.affected) fail(409, "这件事正在处理，稍等一下");
+  try {
+    const out = await src!.redo!(ctx, { data: rev!.data, receipt: receiptOf(row), now });
+    const patch = { done: JSON.stringify(out.done), revert: out.revert ? JSON.stringify({ ...out.revert, redo: rev!.redo }) : null, createdAt: now, revertedAt: null, result: null };
+    await repo(DecisionReceipts).update({ id: row.id }, patch);
+    return receiptOf({ ...row, ...patch, revertedAt: null, result: null });
+  } catch (e) {
+    await repo(DecisionReceipts).update({ id: row.id }, { result: eff.raw });
     throw e;
   }
 }

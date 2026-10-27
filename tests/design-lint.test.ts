@@ -647,3 +647,95 @@ test("规则 17：吸底的操作区（sticky / fixed + bottom-*）都标了 dat
   const bad = code.filter((f) => f.p.endsWith(".tsx")).flatMap((f) => unmarkedStickyBottoms(f.p, f.s));
   assert.deepEqual(bad, [], "吸底的操作区标 data-sticky-actions（src/components/ui/sonner.tsx 的 BARS 认它）");
 });
+
+/**
+ * 规则 18（暗色主题，docs/superpowers/specs/2026-10-26-dk-design.md §六）：颜色要能跟着外观换。
+ *   18.1 tokens.css 的 @theme 块里不写色值（阴影等引用 :root 变量，暗色才换得掉）；
+ *   18.2 tokens.css :root 的每个颜色变量，tokens-dark.css 都有暗色值，tokens-dark.css 也没有 tokens.css 里不存在的变量（拼错）；
+ *   18.4 src 里不写 CSS 颜色关键字（fill="white"、color: "black"、canvas 的 fillStyle）——规则 1 只认十六进制与 rgb/hsl。
+ * （18.3 服务端页面见下面「规则 18.3」）
+ */
+const TOKENS_CSS = readFileSync(join(SRC, "styles/tokens.css"), "utf8");
+const DARK_CSS = readFileSync(join(SRC, "styles/tokens-dark.css"), "utf8");
+const cssBlock = (css: string, selector: string) => {
+  const i = css.indexOf(selector + " {");
+  return i < 0 ? "" : css.slice(css.indexOf("{", i) + 1, css.indexOf("\n}", i));
+};
+const declsOf = (body: string) => Object.fromEntries([...withoutComments("x.css", body).matchAll(/(--[\w-]+):\s*([^;]+);/g)].map(([, n, v]) => [n, v.trim()]));
+const isColorValue = (v: string, all: Record<string, string>): boolean =>
+  HEX.test(" " + v) || FUNC.test(v) || (/^var\(--[\w-]+\)$/.test(v) && isColorValue(all[v.slice(4, -1)] ?? "", all));
+/** 两种外观里一样的颜色（不需要暗色值）：应用图标自带深蓝底，底上的白色标志在哪种外观里都一样 */
+const SAME_IN_BOTH: Record<string, string> = Object.fromEntries(
+  Object.keys(declsOf(cssBlock(TOKENS_CSS, ":root")))
+    .filter((n) => /^--logo-(?:white-|tile-)/.test(n))
+    .map((n) => [n, "应用图标的深蓝底与底上的白色标志，两种外观一样"]),
+);
+
+test("规则 18.1：tokens.css 的 @theme 块里不写色值（引用 :root 变量）", () => {
+  const bad: string[] = [];
+  for (const m of TOKENS_CSS.matchAll(/@theme[^{]*\{([\s\S]*?)\n\}/g))
+    for (const [n, v] of Object.entries(declsOf(m[1]))) if (HEX.test(" " + v) || FUNC.test(v)) bad.push(`${n}: ${v}`);
+  assert.deepEqual(bad, [], "阴影这类值在 :root 里定义变量，@theme 里引用它，tokens-dark.css 才能覆盖");
+});
+
+test("规则 18.2：每个颜色变量都有暗色值；暗色里没有拼错的变量名", () => {
+  const light = declsOf(cssBlock(TOKENS_CSS, ":root"));
+  const dark = declsOf(cssBlock(DARK_CSS, ':root[data-theme="dark"]'));
+  const colors = Object.keys(light).filter((n) => isColorValue(light[n], light));
+  assert.ok(colors.length >= 60, `颜色变量数异常：${colors.length}`);
+  const missing = colors.filter((n) => !(n in dark) && !(n in SAME_IN_BOTH));
+  assert.deepEqual(missing, [], "在 tokens-dark.css 里给这些变量写暗色值（两种外观一样的写进 SAME_IN_BOTH 并说明原因）");
+  const unknown = Object.keys(dark).filter((n) => !(n in light));
+  assert.deepEqual(unknown, [], "tokens-dark.css 里的变量在 tokens.css 里不存在（拼错了？）");
+  for (const n of Object.keys(SAME_IN_BOTH)) assert.ok(!(n in dark), `${n} 列为两种外观一样，暗色里就不要再写`);
+});
+
+const NAMED_COLOR = /^(?:white|black|red|green|blue|gray|grey|silver|orange|yellow|purple|pink|navy|teal|maroon|olive|lime|aqua|fuchsia|brown|gold)$/i;
+const COLOR_ATTRS = new Set(["fill", "stroke", "color", "stopColor", "floodColor", "lightingColor", "background", "backgroundColor", "borderColor", "outlineColor", "fillStyle", "strokeStyle", "shadowColor"]);
+/** 文件 → 原因 */
+const NAMED_COLOR_EXEMPT: Record<string, string> = {
+  // 头像导出成 JPEG（没有透明通道），画布先铺白底；这是图片内容，不是界面颜色
+  "src/features/agents/avatar/encode.ts": "导出图片的底色",
+};
+function namedColorViolations(path: string, source: string): string[] {
+  const bad: string[] = [];
+  if (path.endsWith(".css")) {
+    withoutComments(path, source)
+      .split("\n")
+      .forEach((line, i) => {
+        const m = /^\s*([\w-]+)\s*:\s*([^;]*)/.exec(line);
+        if (m && !/^(?:mask|-webkit-mask)/.test(m[1]) && /(?:^|[\s,(])(?:white|black)(?:$|[\s,)])/.test(m[2])) bad.push(`${path}:${i + 1}: ${line.trim()}`);
+      });
+    return bad;
+  }
+  const kind = path.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+  const sf = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, kind);
+  const lit = (n: ts.Node | undefined) => (n && (ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n)) && NAMED_COLOR.test(n.text) ? n.text : null);
+  const visit = (node: ts.Node) => {
+    let hit: string | null = null;
+    if (ts.isJsxAttribute(node) && COLOR_ATTRS.has(node.name.getText(sf)) && node.initializer) hit = lit(ts.isJsxExpression(node.initializer) ? node.initializer.expression : node.initializer);
+    else if (ts.isPropertyAssignment(node) && COLOR_ATTRS.has(node.name.getText(sf).replace(/["']/g, ""))) hit = lit(node.initializer);
+    else if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isPropertyAccessExpression(node.left) && COLOR_ATTRS.has(node.left.name.text)) hit = lit(node.right);
+    if (hit) bad.push(`${path}:${sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1}: ${hit}`);
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return bad;
+}
+
+test("规则 18.4 的匹配器：拦住 SVG / 样式 / 画布里的颜色关键字，放过枚举值与 currentColor", () => {
+  assert.equal(namedColorViolations("a.tsx", '<path fill="white" />').length, 1);
+  assert.equal(namedColorViolations("a.tsx", "<path stroke={'black'} />").length, 1);
+  assert.equal(namedColorViolations("a.tsx", 'const s = { color: "white" };').length, 1);
+  assert.equal(namedColorViolations("a.ts", 'ctx.fillStyle = "black";').length, 1);
+  assert.equal(namedColorViolations("a.css", ".x {\n  color: white;\n}").length, 1);
+  assert.equal(namedColorViolations("a.tsx", '<path fill="currentColor" stroke="none" />').length, 0);
+  assert.equal(namedColorViolations("a.ts", 'const c = { value: "blue", label: "蓝色" }; const color = x ?? "blue";').length, 0);
+  assert.equal(namedColorViolations("a.css", ".x {\n  mask-image: linear-gradient(to right, transparent, black 8px);\n}").length, 0);
+});
+
+test("规则 18.4：src 里不写 CSS 颜色关键字", () => {
+  const bad = files.filter((f) => !(f.p in NAMED_COLOR_EXEMPT) && !COLOR_EXEMPT.has(f.p)).flatMap((f) => namedColorViolations(f.p, f.s));
+  assert.deepEqual(bad, [], "改用 tokens 里的语义变量");
+  for (const p of Object.keys(NAMED_COLOR_EXEMPT)) assert.ok(namedColorViolations(p, readFileSync(join(ROOT, p), "utf8")).length > 0, `豁免不起作用：${p}`);
+});

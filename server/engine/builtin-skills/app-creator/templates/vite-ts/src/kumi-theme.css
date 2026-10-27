@@ -23,6 +23,8 @@
   --accent-ring: rgb(59 91 219 / 0.16);
   --user-bubble: #ece7de;
   --overlay: rgb(43 41 38 / 0.18);
+  --composer-shadow: 0 2px 10px rgb(80 60 30 / 0.07);
+  --pop-shadow: 0 12px 32px rgb(40 30 15 / 0.16);
   --ok-bg: #e9f1ea;
   --ok-fg: #2f6b3f;
   --ok-mark: #5f8a6a;
@@ -70,8 +72,8 @@
   --radius-xl: 18px;
   --shadow-focus: 0 0 0 3px var(--accent-ring);
   --shadow-focus-err: 0 0 0 3px var(--err-bg);
-  --shadow-composer: 0 2px 10px rgb(80 60 30 / 0.07);
-  --shadow-pop: 0 12px 32px rgb(40 30 15 / 0.16);
+  --shadow-composer: var(--composer-shadow);
+  --shadow-pop: var(--pop-shadow);
   --transition-duration-fast: 120ms;
   --transition-duration-base: 180ms;
   --transition-duration-panel: 200ms;

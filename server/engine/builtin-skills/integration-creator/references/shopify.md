@@ -378,6 +378,7 @@ query KumiCountOrders($query: String) { ordersCount(query: $query, limit: null) 
 - `test: true` 是测试单，`cancelledAt` 有值是已取消：算收入时都要排除。
 - 归因：用 `customerJourneySummary`（`ready` 为 `false` 时还在处理，稍后再读）。订单上的 `landingPageUrl` / `referrerUrl` 已弃用。订单上的 `attribution` 只有渠道的显示名、标识和图标（`displayName`、`handle`、`icon`），没有 UTM，不能代替 `customerJourneySummary`。
 - `customerOrderIndex = 1` 表示这个客户的第一单（新客）。
+- 按注册时间筛客户用 `customer_date:>=2026-11-01`（`customers` 查询不认 `created_at`，写了不筛、从最早的客户翻起）；订单照旧用 `created_at`。
 - 客户的 `email` 字段已弃用，用 `defaultEmailAddress.emailAddress`；订单上的 `email` 仍可用。邮箱是个人信息，本体里标为联系方式，展示时打码。
 - 店铺时区用 `shop.ianaTimezone`；日期筛选按这个时区。
 - 库存：`inventoryQuantity` 是这个款式各地点可售数量的合计（实时，不能按历史日期查）；商品没开库存跟踪（`tracksInventory: false`）时数量恒为 0，不算缺货。款式上的 `image` 已弃用，主图用商品的 `featuredMedia`。`handle` 是商品网址 `/products/<handle>` 里那一段，广告落地页按它对到商品。

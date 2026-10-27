@@ -16,8 +16,13 @@ import { uploadAttachment } from "./uploads";
 export const FILE_MAX_COUNT = 8;
 export const FILE_MAX_BYTES = 20 * 1024 * 1024;
 
-/** base：上传接口（"/sessions/<id>/uploads" 或 "/uploads"）；移除是 DELETE <base>/<uploadId> */
-export function useComposerAttachments(base: string) {
+/**
+ * base：上传接口（"/sessions/<id>/uploads" 或 "/uploads"）；移除是 DELETE <base>/<uploadId>。
+ * onPrefill：上传结果带了预填的一句（上手时选了「上传表格」，按表格结构配的问题）时交给输入框
+ */
+export function useComposerAttachments(base: string, onPrefill?: (prefill: string) => void) {
+  const prefillRef = useRef(onPrefill);
+  prefillRef.current = onPrefill;
   const [attachments, setAttachments] = useState<ComposerAttachment[]>([]);
   const attachmentsRef = useRef(attachments);
   attachmentsRef.current = attachments;
@@ -38,6 +43,7 @@ export function useComposerAttachments(base: string) {
             // 传完之前已经被移除：服务端那份待发送附件也删掉
             if (!files.current.has(id)) return removeOnServer(ref.id);
             patchAttachment(id, { status: "done", progress: 1, uploadId: ref.id });
+            if (ref.prefill) prefillRef.current?.(ref.prefill);
           },
           (e: Error & { aborted?: boolean }) => {
             if (!e.aborted) patchAttachment(id, { status: "error", error: e.message });

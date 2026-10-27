@@ -72,10 +72,20 @@ const settingsOf = (raw: string | null | undefined): Record<string, unknown> => 
 /** 是不是 Kumi 系统 Agent */
 export const isKumi = (agent: Pick<Resource, "data"> | null | undefined): boolean => isKumiConfig(agent?.data as Partial<AgentConfig> | undefined);
 
-/** 工作空间设置里的 Kumi 助手设置（没建过时 null） */
+/**
+ * 工作空间设置里的 Kumi 助手设置（没建过时 null）。自动选的推荐模型（modelAuto）而套餐已经不含它的档位时（试用结束、降级），
+ * 按「跟工作空间默认」给出（不改库）：Kumi 照常用工作空间默认回答，设置页也显示成跟随默认
+ */
 export async function assistantSettings(workspaceId: string): Promise<AssistantSettings | null> {
   const row = await repo(Workspaces).findOne({ where: { id: workspaceId }, select: { id: true, settings: true } });
-  return assistantSettingsOf(row?.settings);
+  const s = assistantSettingsOf(row?.settings);
+  if (!s?.modelAuto || !s.model) return s;
+  const { managedModel } = await import("../../shared/billing/models.ts");
+  const m = managedModel(s.model);
+  const { modelTierAccess } = await import("../billing/credits.ts");
+  if (m && (await modelTierAccess(workspaceId)).allowed.includes(m.tier)) return s;
+  const { providerId: _p, model: _m, modelAuto: _a, ...rest } = s;
+  return rest;
 }
 
 /** 系统身份：建 / 修 Kumi 行、读默认模型（不受调用者角色限制） */
@@ -205,6 +215,27 @@ export async function ensureKumiAgent(ctx: Pick<Context, "workspaceId">, _locale
     const next: AssistantSettings = stored ? { ...stored, agentId: a.id } : defaultAssistantSettings(a.id);
     await repo(Workspaces).update({ id: ctx.workspaceId }, { settings: JSON.stringify({ ...settingsOf(row!.settings), assistant: next }) });
     return a.id;
+  });
+}
+
+/**
+ * 新工作空间的 Kumi 默认用 Kumi 推荐的模型（shared/billing/models.ts recommended；fix/sp-speed-model）：
+ * 平台托管了推荐模型、套餐含这一档时写进「Kumi 助手 → 默认模型」（设置里看得见、随时能换回别的），不改工作空间默认模型（专用 Agent 照旧）。
+ * 已经选过模型的不动。返回写进去的模型 id（没写返回 null）
+ */
+export async function pinRecommendedKumiModel(workspaceId: string, providerId: string): Promise<string | null> {
+  const { recommendedManagedModel } = await import("../billing/kumi-catalog.ts");
+  const rec = recommendedManagedModel();
+  if (!rec) return null;
+  const { modelTierAccess } = await import("../billing/credits.ts");
+  if (!(await modelTierAccess(workspaceId)).allowed.includes(rec.tier)) return null;
+  return transaction(async () => {
+    await lockTree(workspaceId);
+    const row = await repo(Workspaces).findOne({ where: { id: workspaceId }, select: { id: true, settings: true } });
+    const prev = assistantSettingsOf(row?.settings);
+    if (!prev || prev.providerId) return null;
+    await repo(Workspaces).update({ id: workspaceId }, { settings: JSON.stringify({ ...settingsOf(row?.settings), assistant: { ...prev, providerId, model: rec.id, modelAuto: true, version: prev.version + 1 } }) });
+    return rec.id;
   });
 }
 
@@ -435,13 +466,17 @@ export async function updateAssistantSettings(ctx: Context, patch: AssistantSett
       changed.push("teamNote");
     }
     if (patch.providerId !== undefined || patch.model !== undefined) {
-      const providerId = patch.providerId === undefined ? prev.providerId : patch.providerId || undefined;
-      const model = providerId ? (patch.model === undefined ? prev.model : patch.model || undefined) : undefined;
-      if (providerId !== prev.providerId || model !== prev.model) {
+      // 比的是设置页上看到的（自动选的推荐模型在套餐不含时显示成跟随默认，assistantSettings）：和看到的一样就是没改
+      const seen = prev.modelAuto ? ((await assistantSettings(ctx.workspaceId)) ?? prev) : prev;
+      const providerId = patch.providerId === undefined ? seen.providerId : patch.providerId || undefined;
+      const model = providerId ? (patch.model === undefined ? seen.model : patch.model || undefined) : undefined;
+      if (providerId !== seen.providerId || model !== seen.model) {
         if (providerId) next.providerId = providerId;
         else delete next.providerId;
         if (model) next.model = model;
         else delete next.model;
+        // 人改过模型：不再算自动选的
+        delete next.modelAuto;
         changed.push("model");
       }
     }

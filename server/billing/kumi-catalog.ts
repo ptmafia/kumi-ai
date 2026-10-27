@@ -48,6 +48,11 @@ export function defaultManagedModel(): ManagedModel | undefined {
   return list.find((m) => m.default) ?? list[0];
 }
 
+/** 推荐的模型（目录里标了 recommended、上游配了 Key）；没配时 undefined */
+export function recommendedManagedModel(): ManagedModel | undefined {
+  return availableManagedModels().find((m) => m.recommended);
+}
+
 /** 这个模型现在能不能用（上游配了 Key） */
 export function availableManagedModel(id: string): ManagedModel | undefined {
   return availableManagedModels().find((m) => m.id === id);
@@ -63,7 +68,7 @@ export function providerSupportsImages(p: { data?: any }, model?: string): boole
 export function kumiResourceData(stored: Record<string, unknown> | null | undefined): Record<string, unknown> {
   const list = availableManagedModels();
   const def = defaultManagedModel();
-  const models: KumiModelOption[] = list.map((m) => ({ id: m.id, label: m.label, tier: m.tier, estimate: tierEstimate(m.tier), allowed: true, images: !!m.images }));
+  const models: KumiModelOption[] = list.map((m) => ({ id: m.id, label: m.label, tier: m.tier, estimate: tierEstimate(m.tier), allowed: true, images: !!m.images, ...(m.recommended ? { recommended: true } : {}) }));
   return {
     ...(stored ?? {}),
     protocol: "kumi",

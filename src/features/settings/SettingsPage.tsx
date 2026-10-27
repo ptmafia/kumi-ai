@@ -18,6 +18,7 @@ import { SharingPage } from "./SharingPage";
 import { StorePage } from "@/features/apps/StorePage";
 import { SubscriptionsPage } from "@/features/billing/admin/SubscriptionsPage";
 import { AnswerQualityPage } from "@/features/settings/quality/AnswerQualityPage";
+import { PilotPage } from "@/features/settings/pilot/PilotPage";
 import { UsagePage } from "@/features/billing/UsagePage";
 import { BillingPage } from "@/features/billing/BillingPage";
 import { isPlatformPane, paneLabel, resolveSettingsTab, settingsSections, SETTINGS_LABEL, type SettingsPane } from "./nav";
@@ -30,7 +31,7 @@ import type { EvalTab, SettingsTab } from "@/app/routes";
  * 并在页顶写明刚才要去的那页为什么打不开（界面扫描 M2：以前静默跳走，只剩角色横幅）。
  * 平台管理员多一个「平台管理」分区：商店管理（#/store，路由不变，feat/sidebar 从主导航移到这里）。
  */
-export function SettingsPage({ tab, add, quality, data, refresh, focusWorkspace }: { tab: SettingsPane; add?: true; /** 「Kumi 助手 → 质量」页签 */ quality?: { tab: EvalTab; agentId?: string }; data: Bootstrap; refresh: () => Promise<void>; /** 「订阅」：直接打开这个工作空间的抽屉 */ focusWorkspace?: string }) {
+export function SettingsPage({ tab, add, quality, focus, data, refresh, focusWorkspace }: { tab: SettingsPane; add?: true; /** 「Kumi 助手 → 质量」页签 */ quality?: { tab: EvalTab; agentId?: string }; /** 「Kumi 助手」：定位到默认模型 */ focus?: "model"; data: Bootstrap; refresh: () => Promise<void>; /** 「订阅」：直接打开这个工作空间的抽屉 */ focusWorkspace?: string }) {
   const role = data.workspace.role;
   const admin = !!data.isPlatformAdmin;
   const sections = settingsSections(role, admin);
@@ -64,6 +65,7 @@ export function SettingsPage({ tab, add, quality, data, refresh, focusWorkspace 
     if (p === "store") go({ name: "store" });
     else if (p === "subscriptions") go({ name: "subscriptions" });
     else if (p === "quality") go({ name: "quality" });
+    else if (p === "pilot") go({ name: "pilot" });
     else go({ name: "settings", tab: p });
   };
 
@@ -122,8 +124,10 @@ export function SettingsPage({ tab, add, quality, data, refresh, focusWorkspace 
           <SubscriptionsPage isPlatformAdmin={admin} focusWorkspace={focusWorkspace} />
         ) : shown === "quality" ? (
           <AnswerQualityPage isPlatformAdmin={admin} />
+        ) : shown === "pilot" ? (
+          <PilotPage isPlatformAdmin={admin} refresh={refresh} />
         ) : shown === "assistant" ? (
-          <AssistantPage data={data} refresh={refresh} quality={quality} />
+          <AssistantPage data={data} refresh={refresh} quality={quality} focus={focus} />
         ) : shown === "models" ? (
           <ProvidersPage data={data} refresh={refresh} openAdd={add} />
         ) : shown === "members" ? (

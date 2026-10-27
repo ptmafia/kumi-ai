@@ -1,6 +1,6 @@
 ---
 title: "5 minutes: hatch your Kumi and get your first answer"
-description: Ask about your ad and sales numbers and get the answer right away. Every day, Kumi tells you what changed. When something needs adjusting, it acts only after you confirm. The first time you open Kumi, in "Get started with Kumi," click once or describe what you do in one sentence, watch your Kumi grow, connect one platform, and within 5 minutes get your first answer calculated from your own data.
+description: "For DTC ad and e-commerce teams: ask about your ad and sales numbers and get the right answer. Every day, Kumi tells you what changed. When something needs adjusting, it makes the change once you confirm. The first time you open Kumi, in \"Get started with Kumi,\" click once or describe what you do in one sentence, watch your Kumi grow, connect one platform, and within 5 minutes get your first answer calculated from your own data."
 type: how-to
 audience: human
 assets: [conversation, layout, connection, ontology, automation, memory]
@@ -10,7 +10,7 @@ roles: [owner]
 verified: 2026-10-25@7bc02030
 ---
 
-Kumi does three things for you. Ask about your ad and sales numbers and get the answer right away. Every day, Kumi tells you what changed. When something needs adjusting, it acts only after you confirm. This page covers your first 5 minutes with Kumi.
+Kumi is built for DTC ad and e-commerce teams and does three things for you. Ask about your ad and sales numbers and get the right answer. Every day, Kumi tells you what changed. When something needs adjusting, it makes the change once you confirm. This page covers your first 5 minutes with Kumi.
 
 The first time you open Kumi, you don't see a settings page or a product already packed with features. You see a Kumi that's still empty: the sidebar has only New conversation, Search, the conversation list, the "Workspace" menu and your account, with your workspace name at the top, a small ring around its first letter and "Hatching · 0 / 4", next to a conversation called "Get started with Kumi." Kumi asks what you work on (click a role, or describe what you do in one sentence), then grows a Kumi of your own around your work: which pages move up to the sidebar and what you see first each morning. You give it a name, click once to connect a platform, and it starts lighting up one block at a time. Take Manager Wang, the Owner of the "Kumi Demo" workspace for a running-shoe brand. Manager Wang clicks "Paid ads," watches "Automations" and "Connections" and the four Home "Today" sections grow in the confirmation card, keeps the workspace name "Kumi Demo," clicks "Use this, connect Meta" and pastes a token. In under 5 minutes Kumi replies: "Connected. Here's your last week (…): spend ¥2,140,000, up 12% from the week before; ROAS (platform-reported) fell from 2.9 to 2.4; the worst performer was "BF_Commuter_Retargeting" (ROAS 0.8)." Three parts of the sidebar ring are filled and it reads "Hatching · 3 / 4," and three blocks on Home are lit, marked "Just grew."
 
@@ -95,7 +95,7 @@ If you clicked the main button, the credentials drawer is already open on top of
 - **Meta** (read-only · enter token): as above.
 - **Shopify** (read-only · enter token): like Meta, the connection is built on the spot from the built-in template with no confirmation card, and the connection page for entering credentials opens right away: enter the store address first, then follow "What to do in Shopify" to create a read-only app and enter the Client ID and Client Secret.
 - **Ptengine** (read-only · authorize): Kumi says "Connect my X data" for you and walks you through connecting it in this conversation, with "I'm connecting X in this conversation. Follow the steps below." under the tile. Authorize as prompted. See [Connect Shopify](/en/data/shopify/) and [Connect Ptengine](/en/data/ptengine/).
-- **Upload a spreadsheet** (CSV / Excel): opens a file picker and prefills the input box with "I've uploaded a spreadsheet. Take a look: …". Once you send it, Kumi answers from the sheet, and that answer is your first answer.
+- **Upload a spreadsheet** (CSV / Excel): opens a file picker and prefills the input box with "I've uploaded a spreadsheet. Take a look". Once the file is uploaded, a question about this sheet is added, for example "I've uploaded a spreadsheet. Take a look: Broken down by "Content type", which one performs best?" (if you've already edited the input box, it's left alone). Once you send it, Kumi answers from the sheet, and that answer is your first answer.
 
 This step also offers **Try sample data first** and **Connect later**, the same as the options on the confirmation card. Unless your sentence named them, Google Ads and GA4 aren't among these tiles. Once one platform is connected, just say "Connect Google Ads" — it's built on the spot from the built-in template too (see [Connect Google Ads](/en/data/google-ads/) and [Connect GA4](/en/data/ga4/)). Once connected, a centered line "Meta connected · read-only" appears in the conversation, and the Connection block lights up.
 
@@ -107,7 +107,7 @@ Without going through the model, Kumi uses the same calculation as when you ask 
 
 | What you connected | Your first answer includes |
 |---|---|
-| An ad platform | Spend, ROAS (platform-reported), and the campaign with the lowest ROAS |
+| An ad platform | Spend, ROAS (platform-reported), and the campaign with the lowest ROAS. If the ad account reports no conversion value (for example a B2B lead team whose deals are recorded in a CRM), cost per conversion and the campaign with the highest one instead |
 | Shopify | Order total, orders, average order value |
 | Ptengine | Site sessions, site visitors, site pageviews |
 

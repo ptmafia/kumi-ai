@@ -100,6 +100,7 @@ To switch Kumi back to Kumi models: on the "Kumi models" row, click **⋯ → Se
 - **Only one connection can be tested at a time**: while another is being tested, the button is temporarily unavailable.
 - **Connecting local or intranet services**: a platform administrator needs to enable private network access.
 - **When Kumi has no usable model yet**: Home and conversations say "Kumi doesn't have a model to use yet. Connect one and it can answer your questions." with **Connect a model**. If you're an owner of another workspace that's already connected, it offers **Use the model "…" uses**; clicking it reuses that workspace's model, and the key stays there. Members see "Ask a workspace owner to connect one." Before there's a model, you can try things out in demo mode.
+- **Which model a new workspace uses**: with Kumi models, Kumi defaults to the one marked **Recommended** when your plan includes the premium tier (the workspace default model doesn't change). Without Kumi models, it reuses a connection from another workspace you own: first one at the recommended level (for example, if Claude Sonnet 5.5 is connected there), otherwise the one Kumi is actually using there, not that workspace's "workspace default". You can change it any time in **Kumi assistant → Default model**.
 - **When credits run out**: new questions using Kumi models can't be sent; models with your own API key keep working as usual.
 
 ## If something goes wrong

@@ -7,14 +7,14 @@ type L = Record<Lang, string>;
 export const HOME_TEXT = {
   // 同一句话（与产品首页、上手第一句、README 一致；源在仓库 shared/narrative.ts）
   claim: {
-    zh: "投放和销售的数，问一句就有答案；哪里变了，Kumi 每天主动告诉你；要调整的，你确认后它才动手。",
-    en: "Ask about your ad and sales numbers and get the answer right away. Every day, Kumi tells you what changed. When something needs adjusting, it acts only after you confirm.",
-    ja: "広告と売上の数字は、聞けばすぐ答えが出ます。何が変わったかは、Kumi が毎日知らせます。調整が必要なものは、確認を受けてから実行します。",
+    zh: "给 DTC 投放和电商团队：投放和销售的数，问一句就有算对的答案；哪里变了，Kumi 每天主动告诉你；要调整的，你确认后它去改。",
+    en: "For DTC ad and e-commerce teams: ask about your ad and sales numbers and get the right answer. Every day, Kumi tells you what changed. When something needs adjusting, it makes the change once you confirm.",
+    ja: "DTC の広告運用と EC のチームのために。広告と売上の数字は、聞けばすぐ正しい答えが出ます。何が変わったかは、Kumi が毎日知らせます。調整が必要なものは、確認を受けてから変更します。",
   },
   sub: {
-    zh: "接上 Meta、Shopify、Ptengine（或上传一份表格），5 分钟拿到用你自己的数据算出的第一个答案；之后每天打开首页，昨天的数和值得注意的变化已经摆好。",
-    en: "Connect Meta, Shopify or Ptengine (or upload a spreadsheet) and get your first answer from your own data in 5 minutes. After that, yesterday's numbers and the changes worth a look are waiting on Home every day.",
-    ja: "Meta、Shopify、Ptengine をつなぐ（または表をアップロードする）と、5 分で自分のデータから最初の答えが出ます。そのあとは毎日ホームを開けば、昨日の数字と見ておくべき変化が並んでいます。",
+    zh: "接上 Meta、Google Ads、Shopify、Ptengine（或上传一份表格），5 分钟拿到用你自己的数据算出的第一个答案；之后每天打开首页，昨天的数和值得注意的变化已经摆好，要暂停广告、调预算的，等你确认。",
+    en: "Connect Meta, Google Ads, Shopify or Ptengine (or upload a spreadsheet) and get your first answer from your own data in 5 minutes. After that, yesterday's numbers and the changes worth a look are waiting on Home every day, and ad pauses or budget changes wait for your confirmation.",
+    ja: "Meta、Google Ads、Shopify、Ptengine をつなぐ（または表をアップロードする）と、5 分で自分のデータから最初の答えが出ます。そのあとは毎日ホームを開けば、昨日の数字と見ておくべき変化が並び、広告の停止や予算の変更はあなたの確認を待っています。",
   },
   roles: { zh: "按角色开始", en: "Start by role", ja: "役割から始める" },
   scenarios: { zh: "从场景开始", en: "Start from a scenario", ja: "シナリオから始める" },
@@ -25,9 +25,9 @@ export const HOME_TEXT = {
 
 /** 首页第一屏的三件事（同一句话拆开：问数、每天主动发现、确认后执行），每件连到讲它的那一篇 */
 export const HOME_OUTCOMES: { slug: string; title: L; desc: L }[] = [
-  { slug: "ask/ask-data", title: { zh: "问一句就有答案", en: "Ask, and get the answer", ja: "聞けばすぐ答えが出る" }, desc: { zh: "「上周哪个活动 ROAS 最低？」按团队口径算，每个数都写得出怎么算的", en: "\"Which campaign had the lowest ROAS last week?\" Calculated with your team's definitions, and every number shows how it was calculated", ja: "「先週 ROAS がいちばん低かったキャンペーンは？」チームの定義で計算し、どの数字も計算方法をたどれます" } },
+  { slug: "ask/ask-data", title: { zh: "问一句就有算对的答案", en: "Ask, and get the right answer", ja: "聞けばすぐ正しい答えが出る" }, desc: { zh: "「上周哪个活动 ROAS 最低？」按团队口径算，每个数都写得出怎么算的", en: "\"Which campaign had the lowest ROAS last week?\" Calculated with your team's definitions, and every number shows how it was calculated", ja: "「先週 ROAS がいちばん低かったキャンペーンは？」チームの定義で計算し、どの数字も計算方法をたどれます" } },
   { slug: "today/today", title: { zh: "每天主动告诉你哪里变了", en: "Every day, what changed", ja: "何が変わったかを毎日知らせる" }, desc: { zh: "首页「今天」：昨天的数、异常、规则提醒、要你拍板的事，每条写清为什么", en: "Today on Home: yesterday's numbers, unusual changes, rule alerts and decisions waiting for you, each with the reason why", ja: "ホームの「今日」：昨日の数字、異常、ルールの通知、判断待ちの事項。どれも理由つき" } },
-  { slug: "ask/confirm-cards", title: { zh: "你确认后才动手", en: "Acts only after you confirm", ja: "確認を受けてから実行" }, desc: { zh: "暂停广告、调预算、发报告，先出一张确认卡：做什么、影响谁，你点了才执行", en: "Pausing ads, changing budgets, sending reports: a confirmation card first shows what will happen and to whom, and nothing runs until you approve", ja: "広告の停止、予算の変更、レポート送信は、まず確認カードで内容と影響範囲を示し、承認してから実行します" } },
+  { slug: "ask/confirm-cards", title: { zh: "你确认后它去改", en: "Changes once you confirm", ja: "確認を受けてから変更" }, desc: { zh: "暂停广告、调预算、发报告，先出一张确认卡：做什么、影响谁，你点了才执行", en: "Pausing ads, changing budgets, sending reports: a confirmation card first shows what will happen and to whom, and nothing runs until you approve", ja: "広告の停止、予算の変更、レポート送信は、まず確認カードで内容と影響範囲を示し、承認してから実行します" } },
 ];
 
 export const HOME_ROLES: { slug: string; title: L; desc: L }[] = [

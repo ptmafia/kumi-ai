@@ -22,7 +22,8 @@ export const INHERIT_PROTOCOL = "inherit";
 export const INHERIT_NAME = msg("「{workspace}」在用的模型");
 
 /** 库里存的引用（只有 id，没有地址、没有 Key） */
-export type InheritRef = { protocol: typeof INHERIT_PROTOCOL; model: ""; source: { workspaceId: string; providerId: string }; grantedBy: string };
+/** model：沿用的那条连接上 Kumi 用的模型（来源空间「Kumi 助手」里选的；空 = 连接自己的模型），由来源空间的所有者定，新空间改不了 */
+export type InheritRef = { protocol: typeof INHERIT_PROTOCOL; model: string; source: { workspaceId: string; providerId: string }; grantedBy: string };
 /** 给运行时与界面的说明（resolveInheritedProviders 把它放在 data.inherited 上） */
 /** 不可用时不写来源空间名（安全复核 3）；来源 id、授权人一律不往外给 */
 export type InheritedInfo = { workspaceName?: string; available: boolean };
@@ -138,7 +139,7 @@ export async function resolveInheritedProviders(list: Resource[]): Promise<Resou
     const ref = r.data as InheritRef;
     const src = await sourceFor(ref, r.workspaceId);
     const inherited: InheritedInfo = src ? { workspaceName: await workspaceName(ref.source.workspaceId), available: true } : { available: false };
-    out.push({ ...r, data: src ? { ...(src.data as object), inherited } : { protocol: INHERIT_PROTOCOL, model: "", inherited }, hasSecret: !!src });
+    out.push({ ...r, data: src ? { ...(src.data as object), ...(ref.model ? { model: ref.model } : {}), inherited } : { protocol: INHERIT_PROTOCOL, model: "", inherited }, hasSecret: !!src });
   }
   return out;
 }
@@ -151,11 +152,14 @@ export async function publicInheritData(workspaceId: string, raw: unknown): Prom
   return { protocol: INHERIT_PROTOCOL, model: "", inherited };
 }
 
-export type InheritCandidate = { workspaceId: string; workspaceName: string; providerId: string };
+export type InheritCandidate = { workspaceId: string; workspaceName: string; providerId: string; /** 锁定的模型（空 = 连接自己的模型） */ model?: string };
 
 /**
- * 能沿用的模型：userId 是所有者的其他工作空间里、那个空间正在用的默认模型（自带 Key 的普通连接）。
- * prefer（发起请求时所在的空间）排第一，其余按工作空间创建时间从新到旧。prefer 不是 userId 当所有者的空间时直接忽略。
+ * 能沿用的模型（userId 是所有者的其他工作空间里的自带 Key 连接）。prefer（发起请求时所在的空间）排第一，其余按工作空间创建时间从新到旧。
+ * prefer 不是 userId 当所有者的空间时直接忽略。挑哪一条（fix/sp-speed-model：本体实测里新空间悄悄沿用了 gemini-2.5-flash，
+ * 而创建者自己的 Kumi 用的是 Claude Sonnet 5.5——沿用的是那个空间的「工作空间默认」，不是 Kumi 在用的）：
+ *   1. 够 Kumi 推荐水平的（shared/billing/models.ts meetsRecommended）：先看那个空间 Kumi 在用的，再看那个空间别的连接；
+ *   2. 都没有时：那个空间 Kumi 正在用的（「Kumi 助手」里选的连接与模型；没选就是工作空间默认）。
  */
 export async function inheritCandidate(userId: string, targetWorkspaceId: string, prefer?: string | null): Promise<InheritCandidate | null> {
   if (!userId) return null;
@@ -169,16 +173,40 @@ export async function inheritCandidate(userId: string, targetWorkspaceId: string
   const ws = rows.sort((a, b) => (a.id === prefer ? -1 : b.id === prefer ? 1 : Number(b.createdAt) - Number(a.createdAt)));
   const { resources } = await import("./store.ts");
   const { storedDefaultProviderId } = await import("./default-model.ts");
+  const { assistantSettings } = await import("./engine/kumi.ts");
+  const { meetsRecommended } = await import("../shared/billing/models.ts");
+  /** 一条连接加上模型（空 = 连接自己的）→ 候选；那个空间自己也是沿用来的：直接引用最初那一条，模型照那条引用锁定的（授权同样要求 userId 是那里的所有者） */
+  const toCandidate = async (w: { id: string; name: string }, p: Resource, model: string): Promise<InheritCandidate | null> => {
+    if (isInheritedProvider(p)) {
+      if (!p.hasSecret) return null;
+      const ref = await refOf(w.id, p.id);
+      if (!ref || ref.source.workspaceId === targetWorkspaceId || !(await isOwnerOf(userId, ref.source.workspaceId))) return null;
+      return { workspaceId: ref.source.workspaceId, workspaceName: await workspaceName(ref.source.workspaceId), providerId: ref.source.providerId, ...(ref.model ? { model: ref.model } : {}) };
+    }
+    return usable(p) ? { workspaceId: w.id, workspaceName: w.name, providerId: p.id, ...(model ? { model } : {}) } : null;
+  };
+  /** 这条连接实际跑的模型（沿用来的按锁定的，lockedModelId） */
+  const modelOf = (p: Resource, model: string) => lockedModelId(p, model);
+  // 只看每个空间 Kumi 在用的那条和工作空间默认那条（不扫别的连接：同空间别的所有者加的、没人在用的 Key 不拿来沿用）
+  const kumiOf: { w: (typeof ws)[number]; p: Resource; model: string }[] = [];
   for (const w of ws) {
     const providers = await resources({ workspaceId: w.id, userId, role: "owner" }, "provider").catch(() => [] as Resource[]);
+    const set = await assistantSettings(w.id).catch(() => null);
+    const chosen = set?.providerId ? providers.find((p) => p.id === set.providerId) : undefined;
     const def = pickDefaultProvider(providers, await storedDefaultProviderId(w.id));
-    // 那个空间自己也是沿用来的：直接引用最初那一条（授权同样要求 userId 是那里的所有者）
-    if (def && isInheritedProvider(def) && def.hasSecret) {
-      const ref = await refOf(w.id, def.id);
-      if (ref && ref.source.workspaceId !== targetWorkspaceId && (await isOwnerOf(userId, ref.source.workspaceId))) return { workspaceId: ref.source.workspaceId, workspaceName: await workspaceName(ref.source.workspaceId), providerId: ref.source.providerId };
-      continue;
+    const kumi = chosen ? { p: chosen, model: set?.model ?? "" } : def ? { p: def, model: "" } : null;
+    if (kumi) kumiOf.push({ w, ...kumi });
+    // 1. 够推荐水平的：那个空间 Kumi 在用的优先，其次那个空间的工作空间默认；找到就用
+    for (const x of [...(kumi ? [kumi] : []), ...(def && def.id !== kumi?.p.id ? [{ p: def, model: "" }] : [])]) {
+      if (meetsRecommended(modelOf(x.p, x.model)) !== true) continue;
+      const c = await toCandidate(w, x.p, x.model);
+      if (c) return c;
     }
-    if (usable(def)) return { workspaceId: w.id, workspaceName: w.name, providerId: def.id };
+  }
+  // 2. 都不够：Kumi 在那个空间正在用的
+  for (const { w, p, model } of kumiOf) {
+    const c = await toCandidate(w, p, model);
+    if (c) return c;
   }
   return null;
 }
@@ -201,7 +229,7 @@ export async function inheritModel(ctx: Context, locale: Locale, prefer?: string
     const rows = await repo(Assets).find({ where: { workspaceId: ctx.workspaceId, kind: "provider" }, select: { id: true, summary: true, deletedAt: true } });
     const existing = rows.find((r) => !r.deletedAt && String(r.summary ?? "").includes(`"protocol":"${INHERIT_PROTOCOL}"`));
     if (existing) return { id: existing.id, created: false };
-    const ref: InheritRef = { protocol: INHERIT_PROTOCOL, model: "", source: { workspaceId: cand.workspaceId, providerId: cand.providerId }, grantedBy: ctx.userId };
+    const ref: InheritRef = { protocol: INHERIT_PROTOCOL, model: cand.model ?? "", source: { workspaceId: cand.workspaceId, providerId: cand.providerId }, grantedBy: ctx.userId };
     // 工作空间成员都能用（与「Kumi 模型」连接一样全员可见）；所有者是授权人
     const a = await createAsset(ctx, "provider", name, ref, { visibility: "view" });
     return { id: a.id, created: true };

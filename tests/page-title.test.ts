@@ -55,6 +55,7 @@ test("标题随路由变化：页面用导航名，对象用页头的名字，�
   assert.equal(titleOf({ name: "review", reviewId: "r" }), "评审单 · Kumi");
   assert.equal(titleOf({ name: "store" }), "商店管理 · Kumi");
   assert.equal(titleOf({ name: "subscriptions" }), "订阅 · Kumi");
+  assert.equal(titleOf({ name: "pilot" }), "试点 · Kumi");
 });
 
 test("计数前缀保留：等你处理 / 新结果加在页面标题前面", () => {

@@ -348,6 +348,9 @@ function orderSql(s: Sql, o: SortSpec, keyColumn: string): string {
 // ---------------------------------------------------------------- 执行
 
 const run = (sql: string, params: unknown[]) => repo(TableRows).query(sql, params) as Promise<Record<string, unknown>[]>;
+/** 在哪儿执行：默认是工作空间的数据库；会话里的表格附件装进内存 SQLite 后用同一套 SQL（server/engine/attachment-query.ts） */
+export type QueryExec = { dialect: Dialect; run: (sql: string, params: unknown[]) => Promise<Record<string, unknown>[]> };
+const DB_EXEC: QueryExec = { get dialect() { return dialect(); }, run };
 const toNum = (v: unknown) => (v === null || v === undefined ? null : Number(v));
 
 /** FROM 子句（含附加的 join）：要在 WHERE 之前拼，参数顺序才对 */
@@ -361,8 +364,8 @@ const pick = (t: AnyTarget, x: Record<string, unknown>) => Object.fromEntries(t.
 
 export type QueryInput = { where?: unknown; sort?: Sort; limit?: number; cursor?: string | null };
 
-export async function queryRaw<R>(t: QueryTarget<R>, q: QueryInput): Promise<{ rows: R[]; nextCursor: string | null }> {
-  const s = new Sql(dialect());
+export async function queryRaw<R>(t: QueryTarget<R>, q: QueryInput, exec: QueryExec = DB_EXEC): Promise<{ rows: R[]; nextCursor: string | null }> {
+  const s = new Sql(exec.dialect);
   const limit = q.limit === undefined ? PAGE_DEFAULT : Math.floor(Number(q.limit));
   if (!Number.isFinite(limit) || limit < 1 || limit > PAGE_MAX) badQuery(msg("limit 在 1–{max} 之间"), { max: PAGE_MAX });
   const sort = parseSort(t, q.sort);
@@ -371,7 +374,7 @@ export async function queryRaw<R>(t: QueryTarget<R>, q: QueryInput): Promise<{ r
   let where = whereSql(s, t, q.where);
   if (q.cursor) where += ` AND ${afterCursor(s, sort, decodeCursor(q.cursor, sort), t.keyColumn)}`;
   const sql = `SELECT ${select} FROM ${fromSql} WHERE ${where} ORDER BY ${orderSql(s, sort, t.keyColumn)} LIMIT ${limit + 1}`;
-  const res = await run(sql, s.params);
+  const res = await exec.run(sql, s.params);
   const more = res.length > limit;
   const page = res.slice(0, limit);
   const last = page.at(-1);
@@ -395,10 +398,10 @@ export async function* scanRaw<R>(t: QueryTarget<R>, q: Omit<QueryInput, "limit"
   }
 }
 
-export async function countRaw(t: AnyTarget, where?: unknown): Promise<number> {
-  const s = new Sql(dialect());
+export async function countRaw(t: AnyTarget, where?: unknown, exec: QueryExec = DB_EXEC): Promise<number> {
+  const s = new Sql(exec.dialect);
   const fromSql = from(s, t);
-  const res = await run(`SELECT COUNT(*) AS n FROM ${fromSql} WHERE ${whereSql(s, t, where)}`, s.params);
+  const res = await exec.run(`SELECT COUNT(*) AS n FROM ${fromSql} WHERE ${whereSql(s, t, where)}`, s.params);
   return Number(res[0]?.n ?? 0);
 }
 
@@ -406,14 +409,17 @@ export type AggregateInput = { where?: unknown; groupBy?: GroupBy; metrics?: Met
 export type Group = Record<string, unknown>;
 
 /** 聚合：count / sum / avg / min / max，可按一列分组（日期、时间可按 day / month / year 分桶） */
-export async function aggregateRaw(t: AnyTarget, a: AggregateInput): Promise<{ groups: Group[]; truncated: boolean }> {
-  const s = new Sql(dialect());
+export async function aggregateRaw(t: AnyTarget, a: AggregateInput, exec: QueryExec = DB_EXEC): Promise<{ groups: Group[]; truncated: boolean }> {
+  const s = new Sql(exec.dialect);
   const metrics = a.metrics?.length ? a.metrics : [{ op: "count" as const }];
   if (!Array.isArray(metrics) || metrics.length > 10) badQuery(msg("metrics 要是数组，最多 10 项"));
   const used = new Set<string>();
   const sel: { alias: string; sql: string; kind: "number" | "text" }[] = [];
   for (const m of metrics) {
     if (!m || typeof m !== "object" || !["count", "sum", "avg", "min", "max"].includes(m.op)) badQuery(msg("metrics 的 op 只能是 count / sum / avg / min / max"));
+    // 不认识的键直接退回，不悄悄忽略（实测：模型在某一项里写 where 想只数赢单、或把 as 写成 as1_，忽略掉就成了全表计数、名字重复）
+    const unknown = Object.keys(m).find((k) => k !== "op" && k !== "column" && k !== "as");
+    if (unknown) badQuery(msg("metrics 的每一项只认 op、column、as，不认识「{key}」。只统计一部分行时用最外层的 where 另查一次"), { key: unknown.slice(0, 40) });
     let sql: string;
     let kind: "number" | "text" = "number";
     if (m.op === "count") {
@@ -435,7 +441,8 @@ export async function aggregateRaw(t: AnyTarget, a: AggregateInput): Promise<{ g
       }
     }
     const alias = m.as ?? (m.column ? `${m.op}_${m.column}` : m.op);
-    if (!/^[A-Za-z_][A-Za-z0-9_]{0,40}$/.test(alias) || alias === "group") badQuery(msg("metrics 的 as 只能用字母、数字和 _，不能叫 group"));
+    // 结果里的键名（不进 SQL）：中文列名、中文 as 都可以（实测：模型给中文表头的附件写「赢单数」）；不含 / ~ 与控制字符，卡片 $ref 照写不用转义
+    if (typeof alias !== "string" || !alias.trim() || !/^[^/~\u0000-\u001f]{1,60}$/u.test(alias) || alias === "group") badQuery(msg("metrics 的 as 要是 1–60 个字符，不含 / 和 ~，不能叫 group"));
     if (used.has(alias)) badQuery(msg("metrics 的名字「{name}」重复"), { name: alias });
     used.add(alias);
     sel.push({ alias, sql, kind });
@@ -443,7 +450,10 @@ export async function aggregateRaw(t: AnyTarget, a: AggregateInput): Promise<{ g
   let groupSql: string | null = null;
   let groupField: Field | null = null;
   if (a.groupBy !== undefined && a.groupBy !== null) {
-    const g = typeof a.groupBy === "string" ? { column: a.groupBy } : a.groupBy;
+    // 只有一列的数组（["渠道"]，和 compute_metric 的 groupBy 写法一样）按这一列分组；实测模型常这样写
+    if (Array.isArray(a.groupBy) && a.groupBy.length > 1) badQuery(msg("groupBy 只能按一列分组：要看两列的组合时，用 where 固定其中一列再分组"));
+    const one = Array.isArray(a.groupBy) && a.groupBy.length === 1 ? (a.groupBy[0] as GroupBy) : a.groupBy;
+    const g = typeof one === "string" ? { column: one } : one;
     if (!g || typeof g.column !== "string") badQuery(msg("groupBy 要是列名或 { column, bucket }"));
     groupField = field(t, g.column);
     if (groupField.kind === "multi" || groupField.kind === "json" || groupField.type === "long_text") badQuery(msg("不能按「{column}」分组"), { column: groupField.title || groupField.name });
@@ -472,7 +482,7 @@ export async function aggregateRaw(t: AnyTarget, a: AggregateInput): Promise<{ g
   }
   const inner = `SELECT ${select} FROM ${fromSql} WHERE ${where}${groupSql ? ` GROUP BY ${groupSql}` : ""}`;
   const sql = groupSql ? `SELECT * FROM (${inner}) x${order} LIMIT ${limit + 1}` : inner;
-  const res = await run(sql, s.params);
+  const res = await exec.run(sql, s.params);
   const truncated = res.length > limit;
   const groups = res.slice(0, limit).map((x) => {
     const out: Group = {};

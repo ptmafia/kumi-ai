@@ -64,6 +64,8 @@ export type Route =
        * agentId 是评估对象（缺省 = Kumi，也可以选某个 Agent）。#/settings/assistant/quality[/runs|/sets][?agent=]
        */
       quality?: { tab: EvalTab; agentId?: string };
+      /** 「Kumi 助手」：打开后定位到「默认模型」（对话里「换模型」，src/features/conversation/ModelNoticeLine.tsx）。#/settings/assistant?focus=model */
+      focus?: "model";
     }
   | { name: "apps"; tab: AppTab }
   | { name: "store" }
@@ -71,6 +73,8 @@ export type Route =
   | { name: "decisions" }
   /** 平台管理 · 回答质量（质量把关按天的命中率，只读） */
   | { name: "quality" }
+  /** 平台管理 · 试点（每个工作空间的三个成功指标、卡点与试点用户的反馈，只读） */
+  | { name: "pilot" }
   /** 平台管理 · 订阅（计费 B9，只有平台管理员能进；页面带着设置的左侧导航） */
   | { name: "subscriptions"; /** 打开这个工作空间的抽屉（平台管理员收到的计费通知点开） */ ws?: string }
   /** 评估任务、评估集的详情页（列表在「Kumi 助手 → 质量」；旧地址 #/evals… 解析成那里） */
@@ -171,7 +175,7 @@ export function toHash(r: Route): string {
       return `#/assets/${e(r.assetId)}`;
     case "settings":
       if (r.tab === "assistant" && r.quality) return `#/settings/assistant/quality${r.quality.tab === "overview" ? "" : `/${r.quality.tab}`}${r.quality.agentId ? `?agent=${e(r.quality.agentId)}` : ""}`;
-      return `#/settings/${r.tab}${r.add ? "?add=1" : r.checkout ? `?checkout=${r.checkout}` : ""}`;
+      return `#/settings/${r.tab}${r.add ? "?add=1" : r.checkout ? `?checkout=${r.checkout}` : r.tab === "assistant" && r.focus ? `?focus=${r.focus}` : ""}`;
     case "apps":
       return r.tab === "discover" ? "#/apps" : `#/apps/${r.tab}`;
     case "store":
@@ -180,6 +184,8 @@ export function toHash(r: Route): string {
       return "#/decisions";
     case "quality":
       return "#/quality";
+    case "pilot":
+      return "#/pilot";
     case "subscriptions":
       return r.ws ? `#/subscriptions?ws=${e(r.ws)}` : "#/subscriptions";
     case "evalRun":
@@ -330,6 +336,7 @@ function parse(raw: string): Route {
         tab,
         ...(tab === "models" && new URLSearchParams(query).get("add") === "1" ? { add: true as const } : {}),
         ...(tab === "billing" && (checkout === "success" || checkout === "cancel") ? { checkout } : {}),
+        ...(tab === "assistant" && new URLSearchParams(query).get("focus") === "model" ? { focus: "model" as const } : {}),
       };
     }
     case "store":
@@ -338,6 +345,8 @@ function parse(raw: string): Route {
       return { name: "decisions" };
     case "quality":
       return { name: "quality" };
+    case "pilot":
+      return { name: "pilot" };
     case "subscriptions": {
       const ws = new URLSearchParams(query).get("ws");
       return ws ? { name: "subscriptions", ws } : { name: "subscriptions" };

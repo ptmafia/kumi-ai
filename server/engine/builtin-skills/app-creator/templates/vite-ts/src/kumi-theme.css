@@ -96,6 +96,64 @@
   --text-display--line-height: 36px;
 }
 
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --canvas: #1d1c1a;
+  --surface: #252421;
+  --surface-2: #2d2b27;
+  --selected: #3b3832;
+  --hover: #312f2a;
+  --border-strong: #4a463e;
+  --border-soft: #3b3832;
+  --divider: #322f2a;
+  --ink: #ede9e2;
+  --ink-2: #cdc6bb;
+  --ink-3: #a9a195;
+  --ink-4: #8e867a;
+  --ink-inverse: #1d1c1a;
+  --accent-ink: var(--brand-600);
+  --accent-soft: var(--brand-100);
+  --accent-ring: rgb(147 166 242 / 0.3);
+  --user-bubble: #34312c;
+  --overlay: rgb(0 0 0 / 0.5);
+  --ok-bg: #20352a;
+  --ok-fg: #93cca2;
+  --ok-mark: #84b391;
+  --warn-bg: #3b2f1b;
+  --warn-fg: #e6bb72;
+  --warn-border: #5b4827;
+  --warn-surface: #2a241a;
+  --err-bg: #3e2521;
+  --err-fg: #f1a397;
+  --err-border: #5d342c;
+  --err-surface: #2e201d;
+  --neutral-bg: #35322d;
+  --neutral-fg: #c1b9ad;
+  --info-bg: var(--brand-100);
+  --info-fg: #adbcf6;
+  --brand-600: #93a6f2;
+  --brand-500: #8f93f7;
+  --brand-300: #a5b4fc;
+  --brand-100: #2b3254;
+  --brand-ink: #ede9e2;
+  --agent-blue-bg: #262d45;
+  --agent-blue-fg: #a9b7ec;
+  --agent-violet-bg: #322a42;
+  --agent-violet-fg: #c4ade6;
+  --agent-teal-bg: #1f3532;
+  --agent-teal-fg: #8fcdc2;
+  --data-1: #3987e5;
+  --data-2: #d95926;
+  --data-3: #199e70;
+  --data-4: #c98500;
+  --data-5: #d55181;
+  --data-6: #008300;
+  --data-7: #9085e9;
+  --data-8: #e66767;
+  --composer-shadow: 0 2px 10px rgb(0 0 0 / 0.32);
+  --pop-shadow: 0 12px 32px rgb(0 0 0 / 0.5);
+}
+
 /* ---------- 基础：与 Kumi 主界面同一套排版（src/styles/base.css） ---------- */
 *,
 ::before,

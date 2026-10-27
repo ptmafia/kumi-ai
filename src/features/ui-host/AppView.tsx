@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { put } from "@/api";
 import { AppFrame } from "@/components/AppFrame";
 import { localeTag, t } from "@/lib/i18n";
+import { onThemeChange, resolvedTheme } from "@/lib/theme";
 import { invokeApp } from "../apps/api";
 import { createUiHost, type UiHost, type UiHostHandlers } from "./host";
 import { uiToolCall } from "./calls";
@@ -105,13 +106,16 @@ export const AppView = forwardRef<
       frameWindow: () => frame.current?.contentWindow,
       origin: source.origin,
       view,
-      context: () => ({ theme: "light", locale: localeTag(), containerDimensions: view === "inline" ? { maxHeight: 560, width: frame.current?.clientWidth ?? 0 } : { width: frame.current?.clientWidth ?? 0, height: frame.current?.clientHeight ?? 0 } }),
+      context: () => ({ theme: resolvedTheme(), locale: localeTag(), containerDimensions: view === "inline" ? { maxHeight: 560, width: frame.current?.clientWidth ?? 0 } : { width: frame.current?.clientWidth ?? 0, height: frame.current?.clientHeight ?? 0 } }),
       ...(source.app ? { app: { ...source.app, scopes: scopesKey ? scopesKey.split(" ") : [] } } : {}),
       ...(source.sandbox ? { sandbox: source.sandbox } : {}),
       handlers,
     });
     host.current = h;
+    // Kumi 换了外观：告诉界面（模板跟随时会跟着换；外部 MCP 界面自己决定）
+    const offTheme = onThemeChange((t) => h.setContext({ theme: t }));
     return () => {
+      offTheme();
       h.dispose();
       host.current = null;
     };

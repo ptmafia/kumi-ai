@@ -231,6 +231,12 @@ export type OnboardingActResult = {
   draft?: string;
 };
 
+/**
+ * 上手时上传表格：文件传上来后服务端按表格结构给一整句（开头就是选「上传表格」时放进输入框的那句）。
+ * 输入框还是空的、或者还是那句开头（用户没改过）时换成整句；用户已经改成别的话就不动。
+ */
+export const adoptUploadPrefill = (draft: string, prefill: string): string => (!draft.trim() || prefill.startsWith(draft.trim()) ? prefill : draft);
+
 /** 检查时间：HH:mm（00:00–23:59，整 5 分钟不强求） */
 export const validTime = (t: string): boolean => /^([01]\d|2[0-3]):[0-5]\d$/.test(t);
 
@@ -270,17 +276,22 @@ export function roleQuestions(role: WorkRole | null, platforms: readonly Standar
 }
 
 /**
- * 第一个答案按角色算哪几个指标（默认本体里的指标名，server/ontology/packs）：有就算、没有就跳过；都没有时用接着的一组。
- * worst：按活动看最拖后腿的（ROAS 最低、花费 > 0）。
+ * 第一个答案按角色算哪几个指标（默认本体里的指标名，server/ontology/packs）：按顺序试，指标有就算、没有就跳过；都没有时用接着的一组。
+ * needs：这组靠的那个数（ROAS 靠转化价值、单次转化成本靠转化数）上周和前一周都是 0 / 没有时跳过这一组——
+ * B2B 的广告账户没有转化价值（成交在 CRM 里），以前第一个答案是「ROAS 0.00」（2026-10-27 本体实测）。
+ * worst：按活动看最拖后腿的——low = 这个指标最低的（ROAS），high = 最高的（单次转化成本）；label 是句子里写的短名。
  */
-export type AnswerPlan = { metrics: string[]; worst?: boolean };
-const ANSWER_PLANS: Record<"ads" | "shopify" | "ptengine", AnswerPlan> = {
-  ads: { metrics: ["spend", "platform_roas"], worst: true },
-  shopify: { metrics: ["order_total", "orders", "aov"] },
-  ptengine: { metrics: ["site_visits", "site_visitors", "site_pageviews"] },
+export type AnswerPlan = { metrics: string[]; needs?: string; worst?: { metric: string; bad: "low" | "high"; label: string } };
+const ADS_ROAS: AnswerPlan = { metrics: ["spend", "platform_roas"], needs: "platform_conversion_value", worst: { metric: "platform_roas", bad: "low", label: msg("ROAS") } };
+const ADS_CPA: AnswerPlan = { metrics: ["spend", "platform_cpa"], needs: "platform_conversions", worst: { metric: "platform_cpa", bad: "high", label: msg("单次转化成本") } };
+const ADS_CLICKS: AnswerPlan = { metrics: ["spend", "clicks", "cpc"] };
+const ANSWER_PLANS: Record<"ads" | "shopify" | "ptengine", AnswerPlan[]> = {
+  ads: [ADS_ROAS, ADS_CPA, ADS_CLICKS],
+  shopify: [{ metrics: ["order_total", "orders", "aov"] }],
+  ptengine: [{ metrics: ["site_visits", "site_visitors", "site_pageviews"] }],
 };
 export function answerPlans(role: WorkRole | null): AnswerPlan[] {
-  return ROLE_PLATFORM_ORDER[role ?? "none"].map((g) => ANSWER_PLANS[g]);
+  return ROLE_PLATFORM_ORDER[role ?? "none"].flatMap((g) => ANSWER_PLANS[g]);
 }
 
 /**

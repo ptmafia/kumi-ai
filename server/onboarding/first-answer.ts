@@ -1,7 +1,8 @@
 /**
  * 对话式上手的第一个答案（shared/onboarding.ts answerPlans）：接好平台后，按所选角色用默认本体（先答后建，server/ontology/default-core.ts）
- * 算上周的几个数，和前一周比——投放：花费、ROAS、最拖后腿的活动；电商：销售额、订单数、客单价；内容：访问、访客、浏览量。
- * 接了哪个平台就用哪个：角色对应的指标没有时用接着的一组。数字全部来自 compute_metric 同一个函数（不经模型），出处照写。
+ * 算上周的几个数，和前一周比——投放：花费、ROAS、最拖后腿的活动（广告账户没有转化价值时换成单次转化成本，按数据判断，不看角色）；
+ * 电商：销售额、订单数、客单价；内容：访问、访客、浏览量。
+ * 接了哪个平台就用哪个：角色对应的指标没有、或这组靠的数在数据里没有时用接着的一组。数字全部来自 compute_metric 同一个函数（不经模型），出处照写。
  * 要选广告账户 / 生成不了 / 取数失败时如实返回，界面按它给下一步。
  */
 import { log } from "../log";
@@ -12,8 +13,9 @@ import { metricSourceLabel } from "../../shared/ontology/labels.ts";
 import { todayNumber, type TodayFormat } from "../../shared/today.ts";
 import { roleQuestionsText } from "./copy.ts";
 
-/** 涨了是好事的指标（卡片上涨跌的颜色）；花费不分好坏 */
-const UP_GOOD = new Set(["platform_roas", "order_total", "orders", "aov", "site_visits", "site_visitors", "site_pageviews"]);
+/** 涨了是好事 / 跌了是好事的指标（卡片上涨跌的颜色）；花费不分好坏 */
+const UP_GOOD = new Set(["platform_roas", "platform_conversions", "clicks", "order_total", "orders", "aov", "site_visits", "site_visitors", "site_pageviews"]);
+const DOWN_GOOD = new Set(["platform_cpa", "cpc"]);
 
 const fmt = (v: number | null, format: string, locale: Locale, currency?: string): string => (v === null ? "—" : todayNumber(v, (["currency", "percent", "ratio"].includes(format) ? format : "number") as TodayFormat, locale, currency));
 const pct = (v: number, locale: Locale) => new Intl.NumberFormat(LOCALE_TAG[locale], { style: "percent", maximumFractionDigits: 1 }).format(Math.abs(v));
@@ -70,6 +72,12 @@ export async function roleAnswer(ctx: Context, role: WorkRole | null, locale: Lo
     for (const plan of answerPlans(role)) {
       const names = plan.metrics.filter((n) => rt.metrics.has(n));
       if (!names.length) continue;
+      // 这组靠的数上周、前一周都是 0：数据里没有（B2B 的广告账户没有转化价值），不给「ROAS 0.00」，换下一组
+      if (plan.needs) {
+        if (!rt.metrics.has(plan.needs)) continue;
+        const n = await computeMetric(ctx, rt, { metric: plan.needs, period: "last_week", compare: "previous_period", locale });
+        if (!n.total.value && !n.previous?.total.value) continue;
+      }
       const kpis: OnboardingKpi[] = [];
       let source = "";
       let period = "";
@@ -78,22 +86,24 @@ export async function roleAnswer(ctx: Context, role: WorkRole | null, locale: Lo
         const value = r.total.value ?? null;
         const previous = r.previous?.total.value ?? null;
         const currency = r.currency ?? r.total.currency;
-        kpis.push({ label: displayName(r.metric.title, locale), value, format: r.metric.format, ...(currency ? { currency } : {}), previous, change: value !== null && previous ? (value - previous) / previous : null, ...(UP_GOOD.has(name) ? { goodWhen: "up" as const } : {}) });
+        kpis.push({ label: displayName(r.metric.title, locale), value, format: r.metric.format, ...(currency ? { currency } : {}), previous, change: value !== null && previous ? (value - previous) / previous : null, ...(UP_GOOD.has(name) ? { goodWhen: "up" as const } : DOWN_GOOD.has(name) ? { goodWhen: "down" as const } : {}) });
         if (!source) source = metricSourceLabel({ ...r.provenance, title: displayName(r.metric.title, locale) }, locale);
         if (!period) period = periodText(r.period, locale);
       }
       const parts = kpis.map((k) => kpiPhrase(k, locale));
-      // 最拖后腿的活动：上周 ROAS 最低（有数的活动里）
-      if (plan.worst && rt.metrics.has("platform_roas")) {
-        const g = await computeMetric(ctx, rt, { metric: "platform_roas", period: "last_week", groupBy: ["campaign"], locale }).catch(() => null);
+      // 最拖后腿的活动：上周这个指标最差的（有数的活动里；ROAS 最低、单次转化成本最高）
+      const w = plan.worst;
+      if (w && rt.metrics.has(w.metric)) {
+        const g = await computeMetric(ctx, rt, { metric: w.metric, period: "last_week", groupBy: ["campaign"], locale }).catch(() => null);
         const rows = (g?.rows ?? []).filter((x) => x.value !== null && Number.isFinite(x.value));
-        if (rows.length > 1) {
-          const worst = rows.reduce((a, b) => ((b.value as number) < (a.value as number) ? b : a));
+        if (g && rows.length > 1) {
+          const worse = (a: number, b: number) => (w.bad === "low" ? b < a : b > a);
+          const worst = rows.reduce((a, b) => (worse(a.value as number, b.value as number) ? b : a));
           const gv = worst.group.campaign;
           const name = typeof gv === "string" ? gv : gv && typeof gv === "object" ? gv.title : "";
           if (name) {
             kpis.push({ label: tr(msg("最拖后腿")), value: null, format: "text", previous: null, change: null, text: name });
-            parts.push(tr(msg("最拖后腿的是「{name}」（ROAS {value}）"), { name, value: fmt(worst.value, "ratio", locale) }));
+            parts.push(tr(msg("最拖后腿的是「{name}」（{metric} {value}）"), { name, metric: tr(w.label), value: fmt(worst.value, g.metric.format, locale, g.currency ?? g.total.currency) }));
           }
         }
       }

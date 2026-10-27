@@ -28,6 +28,8 @@ Drag a file into the input box (or paste it, or click **+ → Upload attachments
 
 > How much did Gold members in the list spend in total? Who are the top 10?
 
+> This is the lead list exported from our CRM. Show me cost per lead and closed deals for each channel.
+
 > The second sheet in this spreadsheet is returns. Calculate the return rate by category.
 
 > Look at this creative screenshot. Is the headline text over 40 characters?
@@ -64,6 +66,7 @@ You can also add attachments while Kumi is running: for example, if Kumi asks yo
 | JSON that isn't table-shaped | Read as-is, only the first 64 KB |
 | Sheets | XLSX reads the first sheet by default; you can say "look at the second sheet" or name the sheet |
 | Whole-sheet statistics | Numeric columns (where at least 80% of non-empty cells are numbers) get whole-sheet total, average, minimum and maximum; when Kumi gives a total or average it copies these rather than adding rows up itself |
+| Group and summarize | Group by a column, filter, then total, count or average (how many deals each channel closed, how many conversions each content type brought). Kumi calculates right on this sheet, with no import first; personal information is masked before it calculates; the work card says ""CRM_leads.csv": 4 groups" |
 | Exact references | Numbers on cards reference the specific cells read, for example "Spend" in row 4; the attachment itself doesn't count as a source and must be read first |
 | Personal information columns | Not included in whole-sheet statistics |
 
@@ -101,6 +104,7 @@ The content of spreadsheet and text attachments is masked before it reaches Kumi
 - **Sent attachments can't be removed**: attachments are saved with the message in the conversation; to delete them, you have to move the whole conversation to Trash.
 - **Files that can't be read**: when the platform hasn't enabled the execution service, Kumi can't read the content of PDF, Word and similar files, and says why in the answer. The workspace Owner can't change this either; contact your platform admin.
 - **Number checks**: totals and averages Kumi gives in its answer are checked against the whole-sheet statistics, and the answer is rewritten if they don't match.
+- **Spreadsheets don't update on their own**: Kumi reads the copy you uploaded this time, once. When the sheet has new data, upload the new file in the conversation and ask again; automations and other conversations can't see files you uploaded in this one.
 
 ## If something goes wrong
 

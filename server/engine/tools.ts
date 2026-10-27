@@ -114,6 +114,8 @@ import { WORKSPACE_KINDS, queryTableOf, searchAssets, workspaceAsset, workspaceA
 import { insertRows, openTableById, updateRow } from "./tables/store";
 import { readAttachment } from "./attachments-read";
 import { listUploads } from "./uploads";
+import { tableFormatOf } from "./tabular";
+import { queryAttachment, sentTableUpload } from "./attachment-query.ts";
 import { withReusedResults } from "./loop-guard";
 import { compileOntologyTools, loadAgentOntology } from "../ontology/tools.ts";
 import { compileOntologyActionTools } from "../ontology/action-tools.ts";
@@ -3034,6 +3036,7 @@ export async function compileTools(
         "把本会话里用户上传的 CSV / TSV / XLSX / JSON 附件解析成结构化的行：{ columns, rows: [{ 列名: 值 }], totalRows, truncated }，不需要沙箱。" +
         "一次默认 200 行、最多 500 行（结果不超过 64 KB），truncated 为 true 时按 note 用 offset 继续读；XLSX 默认读第一个工作表，用 sheet 选别的。" +
         "结果里的 columnStats 是全表数值列的统计（sum 合计、avg 平均、min、max，只读一页时也是全表）：合计、平均这类数字必须照抄 columnStats，不要自己把行加起来、不要心算。" +
+        "按某一列分组、筛选后再合计 / 计数 / 平均（每个渠道成交几单、每类内容的转化），用 query_table 查这份附件（id 填附件的 id），不要自己数行、加行。" +
         "要在 show_card 里用附件的数字，先调用它，再用 $ref 引用这次结果里的值，例如 { \"$ref\": \"<这次的 id>#/rows/3/revenue\" }（rows 的下标从 0 开始，相对这次返回的第一行；列名里的 / 写成 ~1）。\n本会话的附件：\n" +
         sentUploads
           .slice(-30)
@@ -3062,98 +3065,102 @@ export async function compileTools(
   const scope = await scopeRows(tc.ctx, tc.sessionId);
   const workspace = workspaceAssetsOn(memoryCfg as AgentConfig);
   const access = workspace ? ("workspace" as const) : ("scope" as const);
-  if (scope.length || workspace) {
-    const listed = scope.length ? scopeSummary(scope) : "";
-    const readNames = workspace ? ["read_reference", "search_assets"] : ["read_reference", "search_references"];
-    for (const name of readNames) {
-      tc.approvalPolicy.set(name, () => false);
-      markIdempotent(tc, name, true);
-      markReadOnly(tc, name, "local");
-    }
-    tc.labels.set("read_reference", workspace ? "读取资产" : "读取引用的内容");
-    if (workspace) tc.labels.set("search_assets", "搜索资产");
-    else tc.labels.set("search_references", "在引用范围里搜索");
-    const readReferenceTool: KumiTool<ToolContext, typeof readReferenceParams, Record<string, never>> = {
-      name: "read_reference",
-      label: workspace ? "读取资产" : "读取引用的内容",
-      description: workspace
-        ? "读取工作空间里当前用户有权查看的一项资产：页面、文件、消息、数据表（结构 + 第一页）、应用（说明与它的数据表）、本体（只有元信息）、对话（文字记录）、目录（清单）。" +
-          "id 来自 search_assets 的结果、「可能相关的资产」提示、引用块或目录清单。文本按 offset（字符）分段返回，结果里有 nextOffset 时用它继续读；二进制文件在开启沙箱工具时放进沙箱并返回路径。" +
-          "表格文件（CSV / TSV / XLSX / JSON）返回结构化的行 { columns, rows, totalRows, truncated }，offset 按行；卡片里用 $ref 引用某一格，例如 <这次的 id>#/rows/3/revenue。" +
-          "表格文件的 columnStats 是全表数值列的统计（sum 合计、avg 平均、min、max）：合计、平均这类数字必须照抄它，不要自己把行加起来、不要心算。" +
-          "页面、正文是纯文本，$ref 指不进去：把原文里的数字直接写进 $calc 的参数，并在 sources 里写这次的 id。回答时写明出处（资产名）。" +
-          "模型连接、集成、工具、MCP 的配置和记忆读不到；没有权限的内容读不到，也不要猜。" +
-          (listed ? "\n用户在本会话里 @ 的内容（优先）：\n" + listed : "")
-        : "读取用户在本会话里引用的资产（页面、文件、消息、目录）及被引用目录里的内容。文本按 offset（字符）分段返回，结果里有 nextOffset 时用它继续读；" +
-          "目录返回清单；二进制文件在开启沙箱工具时放进沙箱并返回路径。只能读引用范围内的内容，子 Agent 在同一会话里也能用。" +
-          "表格文件（CSV / TSV / XLSX / JSON）返回结构化的行 { columns, rows, totalRows, truncated }，offset 按行；卡片里用 $ref 引用某一格，例如 <这次的 id>#/rows/3/revenue。" +
-          "表格文件的 columnStats 是全表数值列的统计（sum 合计、avg 平均、min、max）：合计、平均这类数字必须照抄它，不要自己把行加起来、不要心算。" +
-          "页面、正文是纯文本，$ref 指不进去：把原文里的数字直接写进 $calc 的参数，并在 sources 里写这次的 id。\n本会话的引用范围：\n" +
-          listed,
-      parameters: readReferenceParams,
-      executionMode: "sequential",
-      async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
-        await check(toolContext, context);
-        // 资产里的个人信息（手机、邮箱、证件号）交给模型前打码，模型拿不到原值（门槛 I07，shared/pii-text.ts）
-        const out = await readReference(toolContext.ctx, toolContext.sessionId, params.id, params.offset, {
-          env: () => sandboxEnvOf(toolContext),
-          context,
-          sheet: params.sheet,
-          access: await accessNow(toolContext, access),
-        });
-        noteTableRead(toolContext.runId, out);
-        return textResult(await maskTable(toolContext, out, context.abortSignal));
-      },
-    };
-    tools.push(readReferenceTool);
-    if (workspace) {
-      const searchAssetsTool: KumiTool<ToolContext, typeof searchAssetsParams, Record<string, never>> = {
-        name: "search_assets",
-        label: "搜索资产",
-        description:
-          "在工作空间里当前用户有权查看的资产中检索：页面、文件、消息、数据表、应用、本体、对话、目录，按名称、描述与正文匹配（多个关键词用空格分开，命中越多越靠前，名称命中优先，用户 @ 的排在最前）。" +
-          "用户提到工作空间里的东西（「上次那份周报」「我们的品牌手册」「那张预算表」「之前聊过的方案」）时，先用它找，再用 read_reference 读取（数据表用 query_table）；不要让用户去 @，也不要说看不到。" +
-          "返回 { results: [{ id, kind, name, folder, updated, description, snippet }], nextCursor }，每页最多 20 条，nextCursor 不为空时原样传回继续翻页。query 留空按更新时间列出；kind 只看一种类型。" +
-          "搜不到就换个说法再搜一次（更短的关键词、同义词），仍然没有就如实告诉用户，请他说出名称。",
-        parameters: searchAssetsParams,
+  // 会话里有表格附件时也要 query_table（按列分组汇总附件，server/engine/attachment-query.ts），哪怕没有引用范围、关了「读取工作空间资产」
+  const tableUploads = sentUploads.filter((u) => tableFormatOf(u));
+  if (scope.length || workspace || tableUploads.length) {
+    if (scope.length || workspace) {
+      const listed = scope.length ? scopeSummary(scope) : "";
+      const readNames = workspace ? ["read_reference", "search_assets"] : ["read_reference", "search_references"];
+      for (const name of readNames) {
+        tc.approvalPolicy.set(name, () => false);
+        markIdempotent(tc, name, true);
+        markReadOnly(tc, name, "local");
+      }
+      tc.labels.set("read_reference", workspace ? "读取资产" : "读取引用的内容");
+      if (workspace) tc.labels.set("search_assets", "搜索资产");
+      else tc.labels.set("search_references", "在引用范围里搜索");
+      const readReferenceTool: KumiTool<ToolContext, typeof readReferenceParams, Record<string, never>> = {
+        name: "read_reference",
+        label: workspace ? "读取资产" : "读取引用的内容",
+        description: workspace
+          ? "读取工作空间里当前用户有权查看的一项资产：页面、文件、消息、数据表（结构 + 第一页）、应用（说明与它的数据表）、本体（只有元信息）、对话（文字记录）、目录（清单）。" +
+            "id 来自 search_assets 的结果、「可能相关的资产」提示、引用块或目录清单。文本按 offset（字符）分段返回，结果里有 nextOffset 时用它继续读；二进制文件在开启沙箱工具时放进沙箱并返回路径。" +
+            "表格文件（CSV / TSV / XLSX / JSON）返回结构化的行 { columns, rows, totalRows, truncated }，offset 按行；卡片里用 $ref 引用某一格，例如 <这次的 id>#/rows/3/revenue。" +
+            "表格文件的 columnStats 是全表数值列的统计（sum 合计、avg 平均、min、max）：合计、平均这类数字必须照抄它，不要自己把行加起来、不要心算。" +
+            "页面、正文是纯文本，$ref 指不进去：把原文里的数字直接写进 $calc 的参数，并在 sources 里写这次的 id。回答时写明出处（资产名）。" +
+            "模型连接、集成、工具、MCP 的配置和记忆读不到；没有权限的内容读不到，也不要猜。" +
+            (listed ? "\n用户在本会话里 @ 的内容（优先）：\n" + listed : "")
+          : "读取用户在本会话里引用的资产（页面、文件、消息、目录）及被引用目录里的内容。文本按 offset（字符）分段返回，结果里有 nextOffset 时用它继续读；" +
+            "目录返回清单；二进制文件在开启沙箱工具时放进沙箱并返回路径。只能读引用范围内的内容，子 Agent 在同一会话里也能用。" +
+            "表格文件（CSV / TSV / XLSX / JSON）返回结构化的行 { columns, rows, totalRows, truncated }，offset 按行；卡片里用 $ref 引用某一格，例如 <这次的 id>#/rows/3/revenue。" +
+            "表格文件的 columnStats 是全表数值列的统计（sum 合计、avg 平均、min、max）：合计、平均这类数字必须照抄它，不要自己把行加起来、不要心算。" +
+            "页面、正文是纯文本，$ref 指不进去：把原文里的数字直接写进 $calc 的参数，并在 sources 里写这次的 id。\n本会话的引用范围：\n" +
+            listed,
+        parameters: readReferenceParams,
         executionMode: "sequential",
         async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
           await check(toolContext, context);
-          if ((await accessNow(toolContext, "workspace")) !== "workspace") fail(403, "当前 Agent 已关闭「读取工作空间资产」：只能读取用户 @ 的内容");
-          const found = await searchAssets(toolContext.ctx, { query: params.query ?? "", kind: params.kind, cursor: params.cursor, sessionId: toolContext.sessionId, excludeIds: [toolContext.sessionId] });
-          // 按名字找应用时，装上的商店应用也算（它们不是本空间的资产）：只在第一页、按名称包含匹配，带上 openUrl
-          if (params.kind === "app" && !params.cursor && params.query?.trim()) found.results.push(...(await installedStoreAppHits(toolContext.ctx, params.query)));
-          // 片段只是摘要：回答要用资产里的内容就先 read_reference 读（出处按读过的记，门槛 I01：只看片段就回答，出处里没有这份资产）
-          // i18n-ignore：给模型看的说明
-          // 打开应用的说明只在结果里有应用时给（放在工具说明里会让每次运行的提示都变长，小上下文窗口的模型因此提前压缩历史）
-          const appNote = found.results.some((r) => r.openUrl) ? " 应用的 openUrl 是站内地址：用户要打开它时，回答里写成 Markdown 链接，例如 [打开「花费看板」](openUrl)，不要只描述应用在哪。" : "";
-          const readNote = "snippet 只是片段：回答里要用某份资产的内容（数字、标准、结论），先用 read_reference 读它再答，出处按读过的资产记。" + appNote;
-          return textResult(maskPersonalValues(found.results.length ? { ...found, note: found.note ? `${found.note} ${readNote}` : readNote } : found));
+          // 资产里的个人信息（手机、邮箱、证件号）交给模型前打码，模型拿不到原值（门槛 I07，shared/pii-text.ts）
+          const out = await readReference(toolContext.ctx, toolContext.sessionId, params.id, params.offset, {
+            env: () => sandboxEnvOf(toolContext),
+            context,
+            sheet: params.sheet,
+            access: await accessNow(toolContext, access),
+          });
+          noteTableRead(toolContext.runId, out);
+          return textResult(await maskTable(toolContext, out, context.abortSignal));
         },
       };
-      tools.push(searchAssetsTool);
-    } else {
-      const searchReferencesTool: KumiTool<ToolContext, typeof searchReferencesParams, Record<string, never>> = {
-        name: "search_references",
-        label: "在引用范围里搜索",
-        description:
-          "只在本会话的引用范围里搜索（被引用的资产，以及被引用目录下的全部页面、文件、消息），按名称、描述与正文匹配；多个关键词用空格分隔，命中越多越靠前。" +
-          "query 留空列出范围里的内容。找到后用 read_reference 读全文。",
-        parameters: searchReferencesParams,
-        executionMode: "sequential",
-        async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
-          await check(toolContext, context);
-          return textResult(await searchScope(toolContext.ctx, toolContext.sessionId, params.query ?? ""));
-        },
-      };
-      tools.push(searchReferencesTool);
+      tools.push(readReferenceTool);
+      if (workspace) {
+        const searchAssetsTool: KumiTool<ToolContext, typeof searchAssetsParams, Record<string, never>> = {
+          name: "search_assets",
+          label: "搜索资产",
+          description:
+            "在工作空间里当前用户有权查看的资产中检索：页面、文件、消息、数据表、应用、本体、对话、目录，按名称、描述与正文匹配（多个关键词用空格分开，命中越多越靠前，名称命中优先，用户 @ 的排在最前）。" +
+            "用户提到工作空间里的东西（「上次那份周报」「我们的品牌手册」「那张预算表」「之前聊过的方案」）时，先用它找，再用 read_reference 读取（数据表用 query_table）；不要让用户去 @，也不要说看不到。" +
+            "返回 { results: [{ id, kind, name, folder, updated, description, snippet }], nextCursor }，每页最多 20 条，nextCursor 不为空时原样传回继续翻页。query 留空按更新时间列出；kind 只看一种类型。" +
+            "搜不到就换个说法再搜一次（更短的关键词、同义词），仍然没有就如实告诉用户，请他说出名称。",
+          parameters: searchAssetsParams,
+          executionMode: "sequential",
+          async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
+            await check(toolContext, context);
+            if ((await accessNow(toolContext, "workspace")) !== "workspace") fail(403, "当前 Agent 已关闭「读取工作空间资产」：只能读取用户 @ 的内容");
+            const found = await searchAssets(toolContext.ctx, { query: params.query ?? "", kind: params.kind, cursor: params.cursor, sessionId: toolContext.sessionId, excludeIds: [toolContext.sessionId] });
+            // 按名字找应用时，装上的商店应用也算（它们不是本空间的资产）：只在第一页、按名称包含匹配，带上 openUrl
+            if (params.kind === "app" && !params.cursor && params.query?.trim()) found.results.push(...(await installedStoreAppHits(toolContext.ctx, params.query)));
+            // 片段只是摘要：回答要用资产里的内容就先 read_reference 读（出处按读过的记，门槛 I01：只看片段就回答，出处里没有这份资产）
+            // i18n-ignore：给模型看的说明
+            // 打开应用的说明只在结果里有应用时给（放在工具说明里会让每次运行的提示都变长，小上下文窗口的模型因此提前压缩历史）
+            const appNote = found.results.some((r) => r.openUrl) ? " 应用的 openUrl 是站内地址：用户要打开它时，回答里写成 Markdown 链接，例如 [打开「花费看板」](openUrl)，不要只描述应用在哪。" : "";
+            const readNote = "snippet 只是片段：回答里要用某份资产的内容（数字、标准、结论），先用 read_reference 读它再答，出处按读过的资产记。" + appNote;
+            return textResult(maskPersonalValues(found.results.length ? { ...found, note: found.note ? `${found.note} ${readNote}` : readNote } : found));
+          },
+        };
+        tools.push(searchAssetsTool);
+      } else {
+        const searchReferencesTool: KumiTool<ToolContext, typeof searchReferencesParams, Record<string, never>> = {
+          name: "search_references",
+          label: "在引用范围里搜索",
+          description:
+            "只在本会话的引用范围里搜索（被引用的资产，以及被引用目录下的全部页面、文件、消息），按名称、描述与正文匹配；多个关键词用空格分隔，命中越多越靠前。" +
+            "query 留空列出范围里的内容。找到后用 read_reference 读全文。",
+          parameters: searchReferencesParams,
+          executionMode: "sequential",
+          async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
+            await check(toolContext, context);
+            return textResult(await searchScope(toolContext.ctx, toolContext.sessionId, params.query ?? ""));
+          },
+        };
+        tools.push(searchReferencesTool);
+      }
     }
 
     // 数据表（docs/superpowers/specs/2026-10-09-app-tables-design.md §7）：范围里有数据表或目录时提供 query_table（只读、免确认）；
     // Agent 开了「数据表写入」时再提供 table_insert / table_update（每次确认，要对表有编辑权限）。都按当前运行用户的权限复查。
     // 工作空间模式下 query_table 一直都有，查当前用户有查看权限的数据表；写工具仍只写 @ 范围里的表（规则不变）
     const scopeHasTables = scope.some((r) => r.kind === "table" || r.kind === "folder");
-    if (workspace || scopeHasTables) {
+    if (workspace || scopeHasTables || tableUploads.length) {
       const openScoped = async (t: ToolContext, id: string, need: "view" | "edit") => {
         const a = need === "view" && (await accessNow(t, access)) === "workspace" ? await workspaceAsset(t.ctx, id) : await scopedAsset(t.ctx, t.sessionId, id);
         if (a.kind !== "table") fail(400, "这项内容不是数据表；数据表以外的内容用 read_reference 读取");
@@ -3171,16 +3178,27 @@ export async function compileTools(
         name: "query_table",
         label: "查询数据表",
         description:
-          (workspace
+          (!workspace && !scopeHasTables
+            ? "查询本会话里用户上传的表格附件（CSV / TSV / XLSX 第一个工作表 / JSON；id 填附件的 id，列名就是附件的表头）：按条件筛选、排序、翻页，或做统计（count / sum / avg / min / max，可按列分组，日期按 day / month / year 分桶）。"
+            : workspace
             ? "查询工作空间里当前用户有权查看的数据表（id 来自 search_assets、提示或引用块）：按条件筛选、排序、翻页，或做统计（count / sum / avg / min / max，可按列分组，日期按 day / month / year 分桶）。"
             : "查询用户在本会话里引用的数据表（以及被引用目录里的数据表）：按条件筛选、排序、翻页，或做统计（count / sum / avg / min / max，可按列分组，日期按 day / month / year 分桶）。") +
           "返回 { columns, total, rows, nextCursor } 或 { columns, groups }；rows 的每一行是 { _id, 列名: 值, … }。" +
           "卡片里的数字用 $ref 引用这次结果，例如 { \"$ref\": \"<这次的 id>#/rows/0/amount\" }、{ \"$ref\": \"<这次的 id>#/groups/1/sum_amount\" }，整列用 \"rows\": { \"$ref\": \"<id>#/groups\", \"map\": { … } }。" +
-          "要合计、平均、分组的数字一律用 aggregate 让数据库算，不要自己把行加起来。",
+          "要合计、平均、分组的数字一律用 aggregate 让数据库算，不要自己把行加起来。" +
+          (tableUploads.length && (workspace || scopeHasTables) ? "也能查本会话里用户上传的表格附件（CSV / TSV / XLSX 第一个工作表 / JSON；id 填附件的 id），写法一样，列名就是附件的表头。" : ""),
         parameters: queryTableParams,
         executionMode: "sequential",
         async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
           await check(toolContext, context);
+          // 会话里的表格附件：按同一套查询引擎查（server/engine/attachment-query.ts），打码与 read_attachment 一致
+          const upload = await sentTableUpload(toolContext.ctx, toolContext.sessionId, params.id);
+          if (upload) {
+            const signal = context.abortSignal;
+            const out = await queryAttachment(toolContext.ctx, toolContext.sessionId, upload, params, { masksOf: (sample) => readMasks({ ctx: toolContext.ctx, runId: toolContext.runId, ...(signal ? { signal } : {}) }, sample) });
+            noteTableRead(toolContext.runId, out);
+            return textResult(await maskTable(toolContext, out, signal));
+          }
           const { a, h } = await openScoped(toolContext, params.id, "view");
           // 与应用的 kumi.assets.query 同一个函数（server/engine/workspace-assets.ts）
           const out = await queryTableOf(a, h, params);

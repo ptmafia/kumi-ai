@@ -8,7 +8,9 @@ import { API_MESSAGES, UPLOAD_TIMEOUT_MS, errorMessageFor } from "@/lib/apiClien
 import { emitAppEvent } from "@/lib/appEvents";
 import { locale } from "@/lib/i18n";
 
-export type UploadHandle = { promise: Promise<AttachmentRef>; abort: () => void };
+/** prefill：上手时选了「上传表格」，服务端按这份表格配的一整句（shared/onboarding.ts adoptUploadPrefill） */
+export type UploadedRef = AttachmentRef & { prefill?: string };
+export type UploadHandle = { promise: Promise<UploadedRef>; abort: () => void };
 
 /** 上传失败的说明：服务端给了原因就用它，否则按状态码 */
 export function uploadErrorMessage(status: number, body: string): string {
@@ -24,7 +26,7 @@ export function uploadErrorMessage(status: number, body: string): string {
 /** base：上传接口（"/sessions/<id>/uploads" 或 "/uploads"） */
 export function uploadAttachment(base: string, file: File, onProgress: (fraction: number) => void): UploadHandle {
   const xhr = new XMLHttpRequest();
-  const promise = new Promise<AttachmentRef>((resolve, reject) => {
+  const promise = new Promise<UploadedRef>((resolve, reject) => {
     xhr.open("POST", `/api${base}?name=${encodeURIComponent(file.name || "file")}`);
     xhr.setRequestHeader("Content-Type", file.type || "application/octet-stream");
     xhr.setRequestHeader("x-workspace-id", workspaceId);
@@ -36,7 +38,7 @@ export function uploadAttachment(base: string, file: File, onProgress: (fraction
     xhr.onload = () => {
       if (xhr.status === 201 || xhr.status === 200) {
         try {
-          resolve(JSON.parse(xhr.responseText) as AttachmentRef);
+          resolve(JSON.parse(xhr.responseText) as UploadedRef);
         } catch {
           reject(new Error(API_MESSAGES.badResponse));
         }

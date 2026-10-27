@@ -1,6 +1,7 @@
 // 本会话里能当卡片出处的步骤（spec §3.5 第 1 条）：主分支（含这次运行刚落下的工具结果）、
 // 以及这次顶层运行派生的子 Agent（任务拥有的子 conversation）上的工具结果。show_card 自己和出错的结果不能当出处。
 // 同时收集本会话出现过的 https 地址（工具结果、用户消息里的引用块与附件清单）：卡片里的外链图片只认这些。
+import { msg } from "../../../shared/i18n/index.ts";
 import { type ChordContext } from "../agent-types.ts";
 import { repo } from "../../db/data-source.ts";
 import { Runs } from "../../db/entities.ts";
@@ -145,9 +146,11 @@ export async function stepSourcesFor(
     // 结构化的口径出处给界面按语言渲染、悬停看口径、截断 / 多币种提示
     const metric = r.toolName === "compute_metric" && !r.isError ? metricSourceOf(value, r.details, titleOf) : null;
     const metricLabel = metric && typeof (value as { source?: unknown }).source === "string" ? (value as { source: string }).source : null;
+    // query_table 查的是会话附件：来源写「统计附件 / 查询附件」，不写「查询数据表」
+    const attachment = r.toolName === "query_table" && !r.isError && (value as { kind?: unknown } | null)?.kind === "attachment";
     return {
       stepId,
-      label: metricLabel ?? labelOf(r.toolName),
+      label: metricLabel ?? (attachment ? (Array.isArray((value as { groups?: unknown }).groups) ? msg("统计附件") : msg("查询附件")) : labelOf(r.toolName)),
       tool: r.toolName,
       ok: !r.isError && r.toolName !== SHOW_CARD,
       ...(r.toolName === SHOW_CARD ? { card: true } : {}),

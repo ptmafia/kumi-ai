@@ -39,9 +39,9 @@ function detailOf(e: MetaError | null, status: number, body: unknown): string | 
  * Meta：200 / 10 / 294（权限）、100（对象不存在 / 参数不对）、190（令牌失效）、4 / 17 / 32 / 613 / 80004（限流）、1 / 2（平台临时出错）；
  * 其余按 HTTP 状态：401 / 403（拒绝）、404（找不到）、429（限流）、5xx（平台出错）。
  */
-export function accountCheckError(platform: string, status: number, body: unknown): PlatformErrorView {
+export function accountCheckError(platform: string, status: number, body: unknown, o: { hosted?: boolean } = {}): PlatformErrorView {
   // 能说出具体修法的先说（Google Ads、GA4、Shopify 的开通与权限问题；Meta 的版本下线）；Meta 的其余错误按下面账户编号的说法
-  const fix = platformFix(platform, status, body);
+  const fix = platformFix(platform, status, body, o);
   if (fix && (platform !== "meta" || fix.kind === "version"))
     return { key: fix.key, ...(fix.params ? { params: fix.params } : {}), ...(fix.detail ? { detail: fix.detail } : {}), kind: fix.kind === "not_found" ? "value" : "setup" };
   const e = platform === "meta" ? metaErrorOf(body) : null;
@@ -112,7 +112,7 @@ const GOOGLE_API: Record<string, string> = { google_ads: "Google Ads API", ga4: 
  * 依据：Google Ads 错误码 https://developers.google.com/google-ads/api/docs/common-errors ；GA4 https://developers.google.com/analytics/devguides/reporting/data/v1/errors ；
  * Shopify https://shopify.dev/docs/api/usage/response-codes ；Meta https://developers.facebook.com/docs/marketing-api/error-reference/
  */
-export function platformFix(platform: string, status: number, body: unknown): PlatformFix | null {
+export function platformFix(platform: string, status: number, body: unknown, o: { hosted?: boolean } = {}): PlatformFix | null {
   const f = (kind: FixKind, key: string, params?: Record<string, string | number>): PlatformFix => {
     const detail = detailOf(metaErrorOf(body), status, typeof body === "string" ? body : JSON.stringify(body ?? "").slice(0, 2000));
     return { kind, key, ...(params ? { params } : {}), ...(detail ? { detail } : {}) };
@@ -125,9 +125,16 @@ export function platformFix(platform: string, status: number, body: unknown): Pl
     const has = (c: string) => codes.includes(c);
     if (has("RESOURCE_EXHAUSTED") || status === 429) return f("rate", msg("平台暂时限流了：请过几分钟再试"));
     // i18n-ignore：结构（平台英文错误原文的固定写法，与用户语言无关；没命中 = 不给这条修法，按 HTTP 状态说）
-    if (has("SERVICE_DISABLED") || /has not been used in project|it is disabled/i.test(text)) return f("setup", msg("Google Cloud 项目里还没启用 {api}：到 Cloud Console「API 和服务 → 库」里启用它（几分钟后生效），再试一次"), { api: GOOGLE_API[platform] });
+    const disabled = has("SERVICE_DISABLED") || /has not been used in project|it is disabled/i.test(text);
+    // 2026-09 起 Google Ads API 的访问级别跟着签发 OAuth 客户端的 Cloud 项目走：项目只有测试 / Explorer 权限时读不了正式账户
+    const notApproved = codes.some((c) => c.startsWith("CLOUD_PROJECT_NOT_APPROVED") || c.includes("DEVELOPER_TOKEN"));
+    // 用 Kumi 的应用授权（托管）时，这两类卡在 Kumi 的 Cloud 项目上：不叫用户去改他没有的设置，给「改用自己的项目」的出路
+    if (o.hosted && (disabled || (platform === "google_ads" && notApproved)))
+      return f("setup", msg("Kumi 的 {platform} 接入这会儿用不了，不是你这边的设置问题，我们会尽快处理；急用的话，可以在集成里「改用自己的 OAuth 应用」，用自己的 Google Cloud 项目接"), { platform: platform === "ga4" ? "GA4" : "Google Ads" });
+    if (disabled) return f("setup", msg("Google Cloud 项目里还没启用 {api}：到 Cloud Console「API 和服务 → 库」里启用它（几分钟后生效），再试一次"), { api: GOOGLE_API[platform] });
     if (has("ACCESS_TOKEN_SCOPE_INSUFFICIENT")) return f("auth", msg("授权时没有勾上需要的权限：在集成页面重新授权，授权页上全部勾选"));
     if (platform === "google_ads") {
+      if (codes.some((c) => c.startsWith("CLOUD_PROJECT_NOT_APPROVED"))) return f("setup", msg("这个 Google Cloud 项目还没有 Google Ads API 的生产权限，只能读测试账号：到 Cloud Console「Google Ads API → 概览」申请基本权限（Basic access），批下来后不用改任何设置"));
       if (has("DEVELOPER_TOKEN_NOT_APPROVED")) return f("setup", msg("Google Ads 的 developer token 只有测试权限，只能读测试账号：在 Google Ads 经理账号的「工具 → API 中心」申请基本权限（Basic access），批下来后不用改任何设置"));
       if (codes.some((c) => c.includes("DEVELOPER_TOKEN"))) return f("setup", msg("Google Ads 不认这个 developer token：在 API 中心重新复制一份，填到集成「额外请求头」的 developer-token 里"));
       if (has("REQUESTED_METRICS_FOR_MANAGER")) return f("not_found", msg("选的是经理账号（MCC），经理账号本身没有投放数据：换成它下面的客户账号编号，并在集成「额外请求头」的 login-customer-id 里填这个经理账号的编号"));
@@ -152,8 +159,11 @@ export function platformFix(platform: string, status: number, body: unknown): Pl
     if (codes.includes("ACCESS_DENIED") || status === 403) {
       const m = gql.map((x) => String(x.message ?? "")).join(" ");
       const scope = /`?(read_[a-z_]+)`?/.exec(m)?.[1];
+      // 托管：Kumi 的应用申请的权限是固定的，缺了多半是安装时没同意全部——重新安装
+      if (o.hosted) return f("setup", msg("Kumi 的 Shopify 应用缺少读取权限{scope}：在集成里点「在 Shopify 安装」重新安装，安装页上同意全部权限"), { scope: scope ? ` ${scope}` : "" });
       return scope ? f("setup", msg("Shopify 应用缺少读取权限 {scope}：在开发者后台给应用的新版本勾上它，发布并重新安装到店铺"), { scope }) : f("setup", msg("Shopify 应用缺少读取权限：在开发者后台给应用勾上 read_orders、read_customers、read_products、read_inventory，发布新版本并重新安装到店铺"));
     }
+    if (status === 401 && o.hosted) return f("auth", msg("这家店上 Kumi 的 Shopify 应用授权失效了（可能被卸载了）：在集成里点「在 Shopify 安装」重新安装"));
     if (status === 401) return f("auth", msg("Shopify 不认这个访问令牌：应用可能被卸载了，或 Client Secret 换过了。在集成页面重新填 Client ID 与 Client Secret"));
     if (status === 402) return f("setup", msg("Shopify 店铺处于冻结状态（账单没付或已暂停）：在 Shopify 后台恢复店铺后再试"));
     if (status === 404) return f("not_found", msg("找不到这家 Shopify 店铺：核对集成里的店铺地址（xxx.myshopify.com）"));

@@ -103,7 +103,8 @@ async function verifyManual(ctx: Context, platform: StandardPlatform, key: strin
     if (res.ok) return null;
     // 平台的错误按错误码写成人话（r12：英文原文夹在提示里、链接被截断）；原文完整收进技术细节
     const { accountCheckError } = await import("../../shared/ontology/platform-errors.ts");
-    const v = accountCheckError(platform, res.status, res.data);
+    const { hostedPlatformOf } = await import("../integrations/hosted.ts");
+    const v = accountCheckError(platform, res.status, res.data, { hosted: !!hostedPlatformOf(integ.data as never) });
     // 卡在平台那边（凭据、权限、开通、限流）：不说编号没通过——编号多半没错（设计复核 C4）
     if (v.kind === "setup") return { error: translate(locale, v.key, v.params), kind: "setup", integrationId: integ.id, ...(v.detail ? { detail: v.detail } : {}) };
     return { error: translate(locale, msg("「{value}」没通过验证：{reason}"), { value, reason: translate(locale, v.key, v.params) }), kind: "value", ...(v.detail ? { detail: v.detail } : {}) };

@@ -145,6 +145,7 @@ import { appBuildTitle } from "../shared/session-title.ts";
 import { discoverMcp } from "./mcp";
 import { connectionSecretOnSave } from "../shared/connection-secret.ts";
 import { maskEvent, memoryMaskFor, type MemoryMask } from "./engine/private-memory.ts";
+import { hostedPlatforms } from "./integrations/hosted.ts";
 import { completeMcpAuthorization, hasOauthStateCookie, mcpAuthorizedAccount, oauthStateCookie, publicBaseUrl, startMcpAuthorization, takePendingAuth, type PendingAuth } from "./oauth";
 import { mcpCapabilities, platformErrorReason, safeReturnHash, sendOAuthPage, type OAuthKind, type OAuthPageInput } from "./oauth-page";
 import { validateUrl, safeHeaders } from "./network";
@@ -439,6 +440,8 @@ export async function workspaceData(ctx: Context) {
     // 外部 MCP 界面（交互卡片 §5.7）：平台配了沙箱代理域名才能开
     mcpApps: { available: !!process.env.MCP_APPS_SANDBOX_DOMAIN?.trim() },
     allowPrivateIntegrations: process.env.ALLOW_PRIVATE_INTEGRATIONS === "true",
+    // 哪些平台能用 Kumi 的应用授权（托管，server/integrations/hosted.ts）：「连接 X」点了直接开授权页；只有平台名，不含任何凭据
+    hostedOAuth: hostedPlatforms(),
     // 设置 · 数据与存储页的数据处理说明：用哪种数据库、运行明细保留多少天（server/engine/retention.ts）
     storage: { database: databaseKind(), retentionDays: Number(process.env.RETENTION_DAYS) || 90 },
   };
@@ -535,6 +538,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     if (/^Bearer\s+(kat_|krt_)/i.test(String(req.headers.authorization ?? ""))) fail(403, "外部 AI 客户端的令牌只能用于 Kumi 的 MCP 服务，不能调用其他接口", undefined, { code: "mcp_token_rejected" });
     // Stripe webhook（计费 B5）：不登录、读原始请求体验签，必须在鉴权与 CSRF 检查之前（server/billing/payment-routes.ts）
     if (parts[0] === "billing" && parts[1] === "stripe" && (await handleStripeWebhookRequest(req, res, parts, method, send))) return;
+    // Kumi 托管 Shopify 应用的 webhook 与 App URL（ho）：不登录、读原始请求体验签，同样在鉴权与 CSRF 检查之前（server/integrations/shopify-webhooks.ts）
+    if (parts[0] === "integrations" && parts[1] === "shopify" && (await (await import("./integrations/shopify-webhooks.ts")).handleShopifyRequest(req, res, parts, method, send))) return;
     const viaApiKey = !!bearerToken(req);
     // CSRF only applies to ambient cookie auth; a bearer token is never sent automatically.
     if (!viaApiKey && !["GET", "HEAD"].includes(method)) ensureOrigin(req);
@@ -724,10 +729,12 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       const code = url.searchParams.get("code") || "";
       try {
         const { completeIntegrationAuth, integrationCapabilitiesOf } = await import("./integrations/oauth");
-        const done = await completeIntegrationAuth(entry, code);
-        await audit(done.ctx, "integration.authorize.complete", done.integration.id, { scope: done.scope });
-        await import("./integrations/auto-publish").then((m) => m.autoPublishConnected(done.ctx, done.integration.id, lang)).catch(() => null);
+        const done = await completeIntegrationAuth(entry, code, url.searchParams);
+        await audit(done.ctx, "integration.authorize.complete", done.integration.id, { scope: done.scope, ...(done.hosted ? { hosted: true } : {}) });
+        const auto = await import("./integrations/auto-publish").then((m) => m.autoPublishConnected(done.ctx, done.integration.id, lang)).catch(() => null);
         await platformConnected(done.ctx, lang, done.integration.id);
+        // 托管授权成功、但这个账号用不了（Google 账号没有关联 Google Ads、缺权限……）：不说「已连接」，把修法写在页上，可以换个账号重新连接
+        if (done.hosted && auto && "note" in auto) return sendOAuthPage(res, 200, { ...page, reason: translate(lang, "已经授权，但还用不了：{reason}", { reason: auto.note }) });
         const capabilities = integrationCapabilitiesOf(lang, done.integration);
         return sendOAuthPage(res, 200, {
           ...page,
@@ -773,7 +780,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         const scope = (r.data as { credentialScope?: string } | undefined)?.credentialScope === "user" ? "user" : "workspace";
         const { startIntegrationAuth } = await import("./integrations/oauth");
         const out = await startIntegrationAuth(ctx, r.id, scope, integrationRedirectUri(req), returnTo);
-        await audit(ctx, "integration.authorize.start", r.id, { scope });
+        await audit(ctx, "integration.authorize.start", r.id, { scope, ...(out.hosted ? { hosted: true } : {}) });
         res.writeHead(303, { Location: out.authorizeUrl, "Cache-Control": "no-store", "Set-Cookie": oauthStateCookie(out.state, "/api/integrations/oauth") });
         return res.end();
       } catch (e) {
@@ -1424,7 +1431,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       const b = parse(z.object({ scope: z.enum(["workspace", "user"]), returnTo: z.string().max(512).optional() }), await json(req, 5000));
       const { startIntegrationAuth } = await import("./integrations/oauth");
       const out = await startIntegrationAuth(ctx, parts[1], b.scope, integrationRedirectUri(req), b.returnTo);
-      await audit(ctx, "integration.authorize.start", parts[1], { scope: b.scope });
+      await audit(ctx, "integration.authorize.start", parts[1], { scope: b.scope, ...(out.hosted ? { hosted: true } : {}) });
       res.setHeader("Set-Cookie", oauthStateCookie(out.state, "/api/integrations/oauth"));
       return send(res, { authorizeUrl: out.authorizeUrl });
     }
@@ -1516,6 +1523,19 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           return send(res, { ...(await connectionOf(ctx, latest)), ...(auto && "published" in auto ? { autoPublished: true } : auto && "note" in auto ? { autoPublishNote: auto.note } : {}) });
         }
         return send(res, { ...(await connectionOf(ctx, latest)), redirectUri: integrationRedirectUri(req) });
+      }
+      // 改回用 Kumi 的平台应用（托管，server/integrations/hosted.ts）：所有者清空自带的 Client ID 与工作空间凭据，之后点「授权」就用 Kumi 的应用。
+      // 只对能走托管的集成（内置模板、这个部署配了 Kumi 的应用）；换应用要重新授权
+      if (parts[2] === "oauth-app" && method === "DELETE") {
+        requireInteractive(ctx);
+        requireOwner(ctx);
+        const cur = (await resource(ctx, parts[1], "integration")) as Resource<IntegrationConfig>;
+        const { hostedEligible } = await import("./integrations/hosted.ts");
+        if (!hostedEligible(cur.data)) fail(400, "这个集成不能用 Kumi 的应用授权");
+        if (cur.data.auth.oauth!.clientId) await updateResource(ctx, cur.id, cur.name, { ...cur.data, auth: { ...cur.data.auth, oauth: { ...cur.data.auth.oauth!, clientId: "" } } });
+        await clearCredential(ctx, cur.id, "workspace");
+        await audit(ctx, "integration.oauth_app.hosted", cur.id, {});
+        return send(res, await connectionOf(ctx, (await resource(ctx, cur.id, "integration")) as Resource<IntegrationConfig>));
       }
       // 发布（草稿 → 已发布）与改回草稿：要能编辑这个集成；发布前检查与通用更新同一套（server/integrations/publish.ts）
       if (parts[2] === "publish-check" && method === "GET") {

@@ -17,6 +17,8 @@ import { t } from "@/lib/i18n";
 import { useCardEnv } from "../cards/CardImage";
 import { IntegrationCard, markIntegrationWaiting, openIntegration } from "./IntegrationCard";
 import { conversationReload } from "./inlineIntegration";
+import { startOAuth } from "@/features/connections/integrations/api";
+import { oneClickHosted, openAuthWindow } from "@/features/connections/integrations/hosted";
 
 type ConnectOutcome = { integration: { id: string; name: string; status: "draft" | "ready"; connected: boolean }; connectUrl: string } | { fallback: "ask"; prompt: string };
 
@@ -32,15 +34,27 @@ export function ConnectOfferBar({ offers, onAsk }: { offers: readonly ConnectOff
   const connect = async (o: ConnectOffer) => {
     if (busy) return;
     if (!sessionId) return onAsk(o.prompt);
+    // 用 Kumi 的平台应用授权（托管）、自己是所有者：点击的那一刻先开窗口，建好集成后直接跳到平台的同意页——人只做「点允许」这一件事
+    const win = oneClickHosted(o.key) ? openAuthWindow() : null;
     setBusy(o.key);
     try {
       const r = await post<ConnectOutcome>(`/sessions/${encodeURIComponent(sessionId)}/connect`, { platform: o.key });
-      if ("fallback" in r) return onAsk(r.prompt || o.prompt);
-      if (!(r.integration.status === "ready" && r.integration.connected)) markIntegrationWaiting(r.integration.id);
-      openIntegration(r.integration.id);
+      if ("fallback" in r) {
+        win?.close();
+        return onAsk(r.prompt || o.prompt);
+      }
+      const ready = r.integration.status === "ready" && r.integration.connected;
+      if (!ready) markIntegrationWaiting(r.integration.id);
+      let authorizing = false;
+      if (win && !ready) {
+        // 托管不成（例如这个集成改用了自带凭据）：关掉空窗口，照旧打开抽屉
+        authorizing = !!(await startOAuth(r.integration.id, "workspace", win).catch(() => null));
+      } else win?.close();
+      if (!authorizing) openIntegration(r.integration.id);
       // 那一轮记上了这个集成：重读会话，回答下面换成集成卡片（接好后由它出第一个数、接着答）
       conversationReload();
     } catch (e) {
+      win?.close();
       toast.error((e as Error).message);
     } finally {
       setBusy(null);

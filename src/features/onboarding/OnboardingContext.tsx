@@ -8,6 +8,8 @@ import { toast } from "sonner";
 import { api, post } from "@/api";
 import { t } from "@/lib/i18n";
 import { markIntegrationWaiting, openIntegration } from "@/features/conversation/IntegrationCard";
+import { startOAuth } from "@/features/connections/integrations/api";
+import { oneClickHosted, openAuthWindow } from "@/features/connections/integrations/hosted";
 import type { OnboardingAct, OnboardingActResult, OnboardingState, OnboardingView } from "../../../shared/onboarding";
 import { planOf } from "../../../shared/hatch";
 import { sidebarId } from "../../../shared/ui-config";
@@ -64,6 +66,8 @@ export function useOnboardingSession(o: {
   const [describing, setDescribing] = useState<string | null>(null);
   const latest = useRef(o);
   latest.current = o;
+  const viewRef = useRef(view);
+  viewRef.current = view;
   useEffect(() => {
     let alive = true;
     void loadOnboarding(o.workspaceId).then((v) => alive && setView(v));
@@ -121,9 +125,14 @@ export function useOnboardingSession(o: {
   const act = useCallback(
     async (body: OnboardingAct, key: string) => {
       if (busy) return false;
+      // 接平台（点平台方块、孵化确认卡「就用这个，接上 X」）且这个平台用 Kumi 的应用授权、自己是所有者：点击的那一刻先开窗口，
+      // 建好集成后直接跳到平台的同意页（人只做「点允许」）；用不上就关掉
+      const platform = body.step === "connect" && body.choice === "platform" ? body.platform : body.step === "hatch" && body.choice === "accept" && body.then === "platform" ? (viewRef.current?.state?.hatch?.plan?.platform ?? null) : null;
+      const win = platform && oneClickHosted(platform) ? openAuthWindow() : null;
       setBusy(key);
       try {
         const r = await post<OnboardingActResult>("/onboarding/act", body);
+        if (!r.connect) win?.close();
         const changed = r.state.rev !== revRef.current;
         setView((v) => (v ? { ...v, state: r.state } : v));
         seedOnboarding(latest.current.workspaceId, { sessionId: latest.current.sessionId, state: r.state });
@@ -145,7 +154,8 @@ export function useOnboardingSession(o: {
         else if (r.connect) {
           // 回来时卡片认得出是刚接好的（同「连接 X」）
           markIntegrationWaiting(r.connect.integrationId);
-          openIntegration(r.connect.integrationId);
+          const authorizing = win ? !!(await startOAuth(r.connect.integrationId, "workspace", win).catch(() => null)) : false;
+          if (!authorizing) openIntegration(r.connect.integrationId);
         }
         else if (r.prefill) {
           latest.current.setDraft(r.prefill);
@@ -156,6 +166,7 @@ export function useOnboardingSession(o: {
         }
         return true;
       } catch (e) {
+        win?.close();
         toast.error(t("没能继续：{message}", { message: (e as Error).message }));
         return false;
       } finally {

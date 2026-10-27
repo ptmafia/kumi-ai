@@ -219,7 +219,7 @@ export function IntegrationDrawer({
       <h3 id="int-auth-title" className="m-0 text-ui font-semibold text-ink">
         {t("认证与连接")}
       </h3>
-      <PlatformGuidePanel resource={resource} connected={connected} />
+      <PlatformGuidePanel resource={resource} connected={connected} hosted={!!connection?.hosted} />
       <IntegrationCredentials resource={resource} connection={connection} redirectUri={redirectUri} owner={owner} canEditDefinition={can.edit && canEditRole(role)} onConnection={onConnection} refresh={refresh} />
     </section>
   );

@@ -9,9 +9,9 @@ import { configOf } from "./model";
  * 「在 X 上要做的事」（C 成熟连接）：按内置模板建的集成（Meta、Google Ads、GA4、Shopify）在「认证与连接」最上面给出平台那边的步骤与入口。
  * 没连上时展开、连上后收起（还能点开再看）；用 details / summary，键盘可以展开收起。长尾集成不显示
  */
-export function PlatformGuidePanel({ resource, connected }: { resource: Resource; connected: boolean }) {
+export function PlatformGuidePanel({ resource, connected, hosted = false }: { resource: Resource; connected: boolean; /** 用 Kumi 的平台应用授权（托管）：平台那边什么都不用建，这一块不显示（步骤就在下面的「授权」里） */ hosted?: boolean }) {
   const g = platformGuide(templatePlatformOf(configOf(resource) as never));
-  if (!g) return null;
+  if (!g || hosted) return null;
   return (
     <details data-platform-guide={g.platform} open={!connected} className="group rounded-lg border border-border-soft bg-surface-2 px-3 py-2.5">
       <summary className="relative hit-area flex cursor-pointer list-none items-center gap-1.5 rounded-xs text-ui font-medium text-ink outline-none focus-visible:shadow-focus [&::-webkit-details-marker]:hidden">

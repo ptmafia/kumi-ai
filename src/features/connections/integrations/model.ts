@@ -26,6 +26,10 @@ export type Connection = {
   headers?: Record<string, boolean>;
   /** 声明了额外请求头时才有：主认证（授权 / Token / AWS Key）本身齐了没有；connected 还要求必填请求头都填了 */
   authorized?: boolean;
+  /** 用 Kumi 的平台应用授权（托管，server/integrations/hosted.ts）：不用登记 OAuth 应用，所有者点「授权」就好 */
+  hosted?: boolean;
+  /** 现在用的是自带的 OAuth 应用，但可以改回用 Kumi 的应用 */
+  hostedAvailable?: boolean;
 };
 export type ConnectionMap = Record<string, Connection>;
 
@@ -66,7 +70,7 @@ export function connectionState(c: Connection | undefined): ConnectionState {
 export function connectionPill(c: Connection | undefined, r?: Pick<Resource, "data">): Pill | null {
   const s = connectionState(c);
   if (s === "unknown") return null;
-  if (s === "reauth") return { tone: "warn", icon: "alert", label: r && isClientCredentials(r) ? t("凭据无效") : t("需要重新授权") };
+  if (s === "reauth") return { tone: "warn", icon: "alert", label: r && isClientCredentials(r) && !c?.hosted ? t("凭据无效") : t("需要重新授权") };
   const mine = c!.scope === "user";
   return s === "connected"
     ? { tone: "ok", icon: "check", label: mine ? t("你已连接") : t("已连接") }
@@ -210,7 +214,9 @@ export type SecretHeaderRow = { name: string; description: string; required: boo
  */
 export function secretHeaderRows(r: Pick<Resource, "data">, c: Connection | undefined, owner: boolean): SecretHeaderRow[] {
   const d = configOf(r);
-  return (d.secretHeaders ?? []).map((h) => {
+  // 托管（Kumi 的平台应用）：服务端按生效配置给出的 headers 里没有的头（Google Ads 的 developer-token）不用填，不列
+  const declared = (d.secretHeaders ?? []).filter((h) => !c?.hosted || (c.headers !== undefined && h.name in c.headers));
+  return declared.map((h) => {
     const scope: CredentialScope = d.credentialScope === "user" && !h.shared ? "user" : "workspace";
     return { name: h.name, description: h.description ?? "", required: h.required !== false, scope, configured: c?.headers?.[h.name], editable: scope === "user" || owner };
   });

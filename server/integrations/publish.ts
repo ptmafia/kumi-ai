@@ -8,11 +8,14 @@ import { resources, type Context } from "../store";
 import type { AgentConfig, Resource } from "../../shared/types";
 import { getCredential, headerScope, needsCredential, secretHeaderValues, usable } from "./credentials";
 import type { IntegrationConfig } from "./schema";
+import { hostedView } from "./hosted.ts";
 
 export type PublishCheck = { problems: string[]; warnings: string[]; usage: { agents: number; apps: number } };
 
 /** 发布前检查：problems 有内容就不能发布；warnings 只提醒（例如还没有成功的试调用）。文案是源文案（路由按语言翻译） */
-export async function publishProblems(ctx: Context, r: Resource<IntegrationConfig>): Promise<{ problems: string[]; warnings: string[] }> {
+export async function publishProblems(ctx: Context, stored: Resource<IntegrationConfig>): Promise<{ problems: string[]; warnings: string[] }> {
+  // 托管（Kumi 的平台应用）按生效配置检查：不要求登记 OAuth 应用、不要求填 developer-token
+  const r = hostedView(stored);
   const cfg = r.data;
   const problems: string[] = [];
   const warnings: string[] = [];

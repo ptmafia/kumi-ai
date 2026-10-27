@@ -496,6 +496,8 @@ export type Bootstrap = {
     /** 预览窗口可以嵌入的平台主机（执行服务的预览域名、发布地址的主机）。凭据只在服务端 */
     platformHosts: string[];
     allowPrivateIntegrations: boolean;
+    /** 哪些平台能用 Kumi 的平台应用授权（托管，server/integrations/hosted.ts）：「连接 X」点了直接开授权页。只有平台名，没有凭据 */
+    hostedOAuth?: string[];
     /** 分享设置（工作空间所有者在「设置 · 分享」里改）：是否允许公开链接 */
     sharing?: { publicLinks?: boolean };
     /** 工作空间默认模型（所有者在「工作空间设置 → 模型连接」里设；为空时按 shared/default-model.ts 取第一个有密钥的连接） */

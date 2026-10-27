@@ -349,6 +349,11 @@ export async function collectWorkspaceSecrets(workspaceId: string): Promise<stri
     const v = String(process.env[k] ?? "").trim();
     if (v) out.push(v);
   }
+  // Kumi 托管的平台授权应用（ho，server/integrations/hosted.ts）：Google 与 Shopify 的 client secret
+  for (const k of ["KUMI_GOOGLE_CLIENT_SECRET", "KUMI_SHOPIFY_CLIENT_SECRET"]) {
+    const v = String(process.env[k] ?? "").trim();
+    if (v) out.push(v);
+  }
   // Kumi 模型的平台 Key（计费 B1，KUMI_MODEL_KEY_*）：同上，所有工作空间共用、只该出现在服务端
   for (const [k, v] of Object.entries(process.env)) if (k.startsWith("KUMI_MODEL_KEY_") && String(v ?? "").trim()) out.push(String(v).trim());
   return [...new Set(out.filter((s) => s.length >= MIN_SECRET_LENGTH))];

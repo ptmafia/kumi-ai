@@ -10,8 +10,11 @@ import { openIntegration, onIntegrationChanged } from "./inlineIntegration";
 import { continueStep } from "./answerFirstContinue";
 import {
   requestIntegrationSetup,
+  startOAuth,
   useOAuthDone,
 } from "@/features/connections/integrations/api";
+import { hostedActionLabel, isWorkspaceOwner, openAuthWindow } from "@/features/connections/integrations/hosted";
+import { Spinner } from "@/components/ui/spinner";
 import { IntegrationPublishDialog } from "@/features/connections/integrations/IntegrationPublish";
 import { integrationTags } from "@/features/agents/capabilities";
 import {
@@ -74,14 +77,17 @@ export function IntegrationCard({
   // 发布由人来点（Kumi 接入数据时只保存草稿）：这里发布后按本地状态显示，卡片上的状态是工具结果的快照
   const [published, setPublished] = useState(integration.status === "ready");
   const [pubLoaded, setPubLoaded] = useState(false);
+  /** 集成定义（托管授权按钮要知道是哪个平台、Shopify 填没填店铺） */
+  const [def, setDef] = useState<{ data?: Record<string, unknown> } | null>(null);
   // 状态以集成当前的为准（K-36）：工具结果只是当时的快照，之后可能已经发布或改回草稿
   useEffect(() => {
     let live = true;
     const load = () =>
-      api<{ data?: { status?: string } }>(`/resources/${integration.id}`)
+      api<{ data?: { status?: string } & Record<string, unknown> }>(`/resources/${integration.id}`)
         .then((r) => {
           if (!live) return;
           setPublished(r.data?.status === "ready");
+          setDef(r);
           setPubLoaded(true);
         })
         .catch(() => {});
@@ -108,6 +114,9 @@ export function IntegrationCard({
         ? "disconnected"
         : "unknown";
   const continued = useAnswerFirstContinue(integration, { loaded: pubLoaded && !!live, ready: published && status === "connected", onContinue });
+  // 用 Kumi 的平台应用授权（托管）、还没连上、自己是所有者：卡片上一点就到平台的同意页（不再先开抽屉）
+  const hostedLabel = live?.hosted && status !== "connected" && isWorkspaceOwner() ? hostedActionLabel(def as never, status === "reauth") : null;
+  const { authorizing, authorize } = useHostedAuthorize(integration.id);
   const connection =
     status === "connected"
       ? t("已连接")
@@ -145,11 +154,18 @@ export function IntegrationCard({
         data-actions="true"
         className="ml-auto flex flex-wrap items-center gap-2"
       >
-        {/* 没连接时「去连接」是主按钮（K-36） */}
-        {status !== "connected" && (
-          <Button size="sm" onClick={open}>
-            {t("去连接")}
+        {/* 没连接时「去连接」是主按钮（K-36）；托管授权时换成「授权 X / 在 Shopify 安装 / 重新授权」，直接到平台的同意页 */}
+        {hostedLabel ? (
+          <Button size="sm" onClick={() => void authorize()} disabled={authorizing} aria-busy={authorizing || undefined} data-hosted-authorize>
+            {authorizing && <Spinner aria-hidden className="size-3.5" />}
+            {authorizing ? t("正在打开…") : hostedLabel}
           </Button>
+        ) : (
+          status !== "connected" && (
+            <Button size="sm" onClick={open}>
+              {t("去连接")}
+            </Button>
+          )
         )}
         {/* 还没连接时不给「发布…」：先连接、试调用通过再发布（走查 8：未连接也能点发布） */}
         {canPublish && !published && status === "connected" && (
@@ -186,6 +202,25 @@ export function IntegrationCard({
       )}
     </div>
   );
+}
+
+/** 托管授权：点击的那一刻先开窗口，授权地址回来再跳过去（等请求回来再开会被当成弹窗拦下） */
+function useHostedAuthorize(id: string) {
+  const [authorizing, setAuthorizing] = useState(false);
+  const authorize = async () => {
+    if (authorizing) return;
+    const w = openAuthWindow();
+    setAuthorizing(true);
+    try {
+      const url = await startOAuth(id, "workspace", w);
+      if (url && !w) toast(t("授权页已在新窗口打开；没看到的话点这里"), { action: { label: t("打开授权页"), onClick: () => window.open(url, "_blank", "noopener,noreferrer") } });
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setAuthorizing(false);
+    }
+  };
+  return { authorizing, authorize };
 }
 
 /**
@@ -311,6 +346,9 @@ export function NeedsConnectionCard({
 }) {
   const live = useLiveConnection(integration.id);
   const [requesting, setRequesting] = useState(false);
+  // 托管授权失效 / 没连上、自己是所有者：直接重新授权（不先开抽屉）
+  const { authorizing, authorize } = useHostedAuthorize(integration.id);
+  const hostedNow = kind === "reauth" && !!live?.hosted && isWorkspaceOwner();
   const setupRequired = live
     ? live.setupRequired === true
     : initialSetupRequired === true;
@@ -395,6 +433,11 @@ export function NeedsConnectionCard({
             {t("重试这一步")}
           </Button>
         )
+      ) : hostedNow ? (
+        <Button size="sm" onClick={() => void authorize()} disabled={authorizing} aria-busy={authorizing || undefined}>
+          {authorizing && <Spinner aria-hidden className="size-3.5" />}
+          {authorizing ? t("正在打开…") : t("重新授权")}
+        </Button>
       ) : (
         <Button size="sm" onClick={() => openIntegration(integration.id)}>
           {kind === "reauth" ? t("重新连接") : t("去连接")}

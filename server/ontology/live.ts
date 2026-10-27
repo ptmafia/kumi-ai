@@ -42,6 +42,7 @@ import { addDays, chunkRange, inRange, localDate, rangeDays, type DateRange } fr
 import { dateInZone } from "../../shared/ontology/expr.ts";
 import { pageMaxFor, SHOPIFY_QUERIES, sourcePlatform, standardAction } from "../../shared/ontology/standard-actions.ts";
 import { graphqlErrorsOf, graphqlStatus, platformFix, type PlatformFix } from "../../shared/ontology/platform-errors.ts";
+import { hostedPlatformOf } from "../integrations/hosted.ts";
 import { log } from "../log";
 import { platformLabel } from "../../shared/ontology/labels.ts";
 import type { IntegrationConfig, Resource } from "../../shared/types";
@@ -1076,7 +1077,7 @@ async function runSource(
         if (res.ok ? res.truncated : metaTooMuchData(platform, res.status, res.data)) why = "too_large";
         else if (!res.ok) {
           const detail = platformErrorDetail(res.status, res.data);
-          const fix = platformFix(platform, res.status, res.data);
+          const fix = platformFix(platform, res.status, res.data, { hosted: !!hostedPlatformOf(integ.data) });
           const throttled = metaThrottled(platform, res.status, res.data) || fix?.kind === "rate";
           const setting = /\{\{setting\.([A-Za-z0-9_]+)\}\}/.exec(JSON.stringify(s.input ?? {}))?.[1];
           const err: LiveSourceError = { ...errorOfStatus(throttled ? 429 : res.status, integ, fix, { setting, action: s.action }), detail };

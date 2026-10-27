@@ -13,7 +13,9 @@ import { Spinner } from "@/components/ui/spinner";
 import { integrationTags } from "@/features/agents/capabilities";
 import { t } from "@/lib/i18n";
 import { requestIntegrationSetup, startOAuth, useOAuthDone } from "./api";
+import { openAuthWindow } from "./hosted";
 import { OAuthSetupSteps } from "./IntegrationOAuthSetup";
+import { templatePlatformOf } from "../../../../shared/platform-guides";
 import {
   CREDENTIAL_HELP,
   CREDENTIAL_LABEL,
@@ -321,9 +323,11 @@ export function IntegrationCredentials({
   const [confirmEl, ask] = useConfirm();
   const disconnect = async (formScope: CredentialScope) => {
     if (formScope === "user") return run("clear-user", () => clear("user"));
+    // 托管（Kumi 的平台应用）：Kumi 这边的授权删掉；要在平台那边彻底撤销，写明去哪（不替用户去撤销：Google 的撤销会连带同一个账号在别的工作空间的连接）
+    const revoke = connection?.hosted ? (templatePlatformOf(d as never) === "shopify" ? t("要彻底撤销，在 Shopify 后台「设置 → 应用」里卸载 Kumi。") : t("要彻底撤销，到 Google 账号「安全 → 第三方应用」里移除 Kumi。")) : "";
     ask({
       title: t("断开工作空间的连接？"),
-      description: t("断开后，所有成员经这个集成的调用都会失败，直到所有者重新填写凭据或授权。"),
+      description: [t("断开后，所有成员经这个集成的调用都会失败，直到所有者重新填写凭据或授权。"), revoke].filter(Boolean).join(""),
       confirmLabel: t("断开"),
       errorPrefix: t("断开失败："),
       onConfirm: () => clear("workspace"),
@@ -331,7 +335,8 @@ export function IntegrationCredentials({
   };
   const authorize = (formScope: CredentialScope) =>
     run(`oauth-${formScope}`, async () => {
-      const url = await startOAuth(resource.id, formScope);
+      // 托管授权：点击的那一刻先开窗口（授权地址回来再跳过去，不会被当成弹窗拦下）
+      const url = await startOAuth(resource.id, formScope, connection?.hosted ? openAuthWindow() : undefined);
       if (url) {
         setAuthUrl(url);
         toast(t("授权页已在新窗口打开，完成后这里会自动刷新"));
@@ -364,6 +369,21 @@ export function IntegrationCredentials({
     return saved;
   };
   const requestSetup = () => run("request", () => requestIntegrationSetup(resource.id));
+  // 改回用 Kumi 的平台应用（托管）：自带的 Client ID 与 Secret、已有的授权都会清掉，要重新授权——先确认
+  const useHosted = () =>
+    ask({
+      title: t("改回用 Kumi 的应用？"),
+      description: t("你们自己的 Client ID、Client Secret 和现在的授权会清掉，之后由所有者用 Kumi 的应用重新授权一次。"),
+      confirmLabel: t("改回"),
+      errorPrefix: t("没能改回："),
+      onConfirm: () =>
+        run("use-hosted", async () => {
+          const c = (await del(`/integrations/${resource.id}/oauth-app`)) as Connection;
+          onConnection(c);
+          await refresh().catch(() => {});
+          toast.success(t("已改回用 Kumi 的应用，请重新授权"));
+        }),
+    });
 
   const hasHeaders = (d.secretHeaders?.length ?? 0) > 0;
   // 我的主凭据填了没有（声明了额外请求头时 connected 还要求请求头填齐，这里只看主凭据）
@@ -418,6 +438,7 @@ export function IntegrationCredentials({
           onAuthorize={(s) => void authorize(s)}
           onDisconnect={(s) => void disconnect(s)}
           onRequestSetup={() => void requestSetup()}
+          onUseHosted={useHosted}
           onChanged={refresh}
           canEdit={canEditDefinition ?? (resource.permission === "edit" || resource.permission === "manage")}
         />

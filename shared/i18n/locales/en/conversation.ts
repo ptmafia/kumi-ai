@@ -892,5 +892,8 @@ const dict: Record<string, string> = {
   "交给{name}加进本体": "Have {name} add it",
   "团队口径会先给你确认、检查过再生效": "Team definitions take effect only after you confirm and they're checked",
   "把这个口径加进团队本体：「{term}」——{expected}": "Add this definition to the team ontology: “{term}” — {expected}",
+  "正在打开…": "Opening…",
+  "授权页已在新窗口打开；没看到的话点这里": "The authorization page opened in a new window. Don't see it? Click here",
+  "打开授权页": "Open authorization page",
 };
 export default dict;

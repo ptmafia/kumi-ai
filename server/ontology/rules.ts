@@ -44,6 +44,8 @@ import {
   parseRuleCheck,
   RULE_AUTO_EXPIRES_DAYS,
   RULE_DEBOUNCE_MS,
+  RULE_STATE_SLACK_MS,
+  ruleByState,
   RULE_DEFAULTS,
   RULE_ENV,
   RULE_ENV_DEFAULTS,
@@ -271,10 +273,12 @@ async function validateDraft(ctx: Context, ontologyId: string, draft: RuleDraft)
       const ty = rt.types.get(m.of) ?? [...rt.types.values()].find((t) => t.name.endsWith(`.${m.of}`));
       fail(400, "「{metric}」不能按「{dim}」逐个看", { metric: metric.def.title, dim: (ty?.title || String(m.of)).slice(0, 60) }, { code: "bad_rule" });
     }
-    when = { metric: { ...m, name: metric.name } };
+    const { crossing: _c, ...rest } = m;
+    when = { metric: { ...rest, name: metric.name, ...(m.crossing === true ? { crossing: true } : {}) } };
   } else if ("where" in when) {
     const seg = adHocSegment(rt, ontologyId, when.where, when.type);
     perObjectCheck(rt, ontologyId, seg);
+    when = { where: when.where, type: when.type, ...(when.crossing === true ? { crossing: true } : {}) };
   }
   // 动作：认动作名、场景里的本地名，也认工具名（onto_pause_campaign——模型从本体摘要里看到的是工具名）；存运行时里的动作名，
   // 确认卡、规则说明按它找显示名（3008 演示：卡上露出「onto_pause_campaign」）；本体里没有的动作在出卡前退回
@@ -1059,28 +1063,34 @@ export type EdgeState = { inSince: number | null; lastFiredAt: number | null };
 /**
  * 边沿 + 防抖（真实检查与试跑回放共用，两边的触发次数因此一致）：进入（不在 → 在）、离开（在 → 不在，结果被截断时不判断离开）；
  * leave 规则看离开；同一对象 24 小时内只触发一次；baseline（第一次检查）只记、不触发。
+ * state（指标、临时条件默认，本体实测 2026-10-27 卡点 6）：每次检查都提醒当时符合的（已经在里面的也提醒），冷却留出检查时间的小抖动
+ * （RULE_STATE_SLACK_MS：每天同一时间检查，前一天晚几秒提醒的照样提醒）；调用方决定 state 规则的第一次检查要不要只记。
  */
-export function ruleEdges(o: { states: Map<string, Pick<EdgeState, "inSince" | "lastFiredAt"> | { inSince: unknown; lastFiredAt: unknown }>; hits: Set<string>; truncated: boolean; leave: boolean; baseline: boolean; now: number }): { entered: string[]; left: string[]; fire: string[]; debounced: number } {
+export function ruleEdges(o: { states: Map<string, Pick<EdgeState, "inSince" | "lastFiredAt"> | { inSince: unknown; lastFiredAt: unknown }>; hits: Set<string>; truncated: boolean; leave: boolean; baseline: boolean; now: number; state?: boolean }): { entered: string[]; left: string[]; fire: string[]; debounced: number } {
   const entered: string[] = [];
   const left: string[] = [];
   for (const oid of o.hits) if (!o.states.get(oid)?.inSince) entered.push(oid);
   if (!o.truncated) for (const [oid, s] of o.states) if (s.inSince && !o.hits.has(oid)) left.push(oid);
   const fire: string[] = [];
   let debounced = 0;
+  const byState = !!o.state && !o.leave;
+  const cooldown = byState ? RULE_DEBOUNCE_MS - RULE_STATE_SLACK_MS : RULE_DEBOUNCE_MS;
   if (!o.baseline)
-    for (const oid of o.leave ? left : entered) {
+    for (const oid of o.leave ? left : byState ? [...o.hits] : entered) {
       const last = o.states.get(oid)?.lastFiredAt;
-      if (last && o.now - Number(last) < RULE_DEBOUNCE_MS) debounced++;
+      if (last && o.now - Number(last) < cooldown) debounced++;
       else fire.push(oid);
     }
   return { entered, left, fire, debounced };
 }
 
-/** 把一次边沿写回内存里的状态（试跑回放用；真实检查写 onto_rule_states） */
+/** 把一次边沿写回内存里的状态（试跑回放用；真实检查写 onto_rule_states）。按状态提醒时，一直在里面、这次提醒了的也记下提醒时间 */
 export function stepStates(states: Map<string, EdgeState>, e: { entered: string[]; left: string[]; fire: string[] }, now: number): void {
   const fired = new Set(e.fire);
   for (const oid of e.entered) states.set(oid, { inSince: now, lastFiredAt: fired.has(oid) ? now : (states.get(oid)?.lastFiredAt ?? null) });
   for (const oid of e.left) states.set(oid, { inSince: null, lastFiredAt: fired.has(oid) ? now : (states.get(oid)?.lastFiredAt ?? null) });
+  const moved = new Set([...e.entered, ...e.left]);
+  for (const oid of e.fire) if (!moved.has(oid)) states.set(oid, { inSince: states.get(oid)?.inSince ?? now, lastFiredAt: now });
 }
 
 /** 对象 → 负责人（试跑写「负责人 Yuki」用同一套取法） */
@@ -1091,8 +1101,10 @@ async function processHits(rule: RuleRecord, hits: Hits, asset: LoadedAsset, env
   const ws = rule.workspaceId;
   const states = new Map((await repo(OntoRuleStates).find({ where: { workspaceId: ws, ruleId: rule.id } })).map((s) => [s.objectId, s]));
   const leaveRule = "segment" in rule.when && rule.when.on === "leave";
-  const baseline = rule.lastCheckAt === null;
-  const { entered, left, fire, debounced } = ruleEdges({ states, hits: hits.oids, truncated: hits.truncated, leave: leaveRule, baseline, now });
+  // 按状态提醒的规则第一次检查也提醒（现在已经符合的，下一次检查就提醒）；跨越、分群照旧只记
+  const state = ruleByState(rule.when, rule.then);
+  const baseline = rule.lastCheckAt === null && !state;
+  const { entered, left, fire, debounced } = ruleEdges({ states, hits: hits.oids, truncated: hits.truncated, leave: leaveRule, baseline, now, state });
   // 状态落库
   const fireSet = new Set(fire);
   const inserts: OntoRuleStateRow[] = [];
@@ -1104,6 +1116,9 @@ async function processHits(rule: RuleRecord, hits: Hits, asset: LoadedAsset, env
   }
   for (let i = 0; i < inserts.length; i += 200) await repo(OntoRuleStates).insert(inserts.slice(i, i + 200));
   for (const oid of left) await repo(OntoRuleStates).update({ id: states.get(oid)!.id }, { inSince: null, leftAt: now, ...(fireSet.has(oid) ? { lastFiredAt: now } : {}) });
+  // 按状态提醒：一直在里面、这次又提醒了的，记下提醒时间（冷却按它算）
+  const moved = new Set([...entered, ...left]);
+  for (const oid of fire) if (!moved.has(oid) && states.get(oid)) await repo(OntoRuleStates).update({ id: states.get(oid)!.id }, { lastFiredAt: now });
 
   // 运行记录里的版本：口径变了写一句
   const notes: BuildNote[] = [];

@@ -10,7 +10,7 @@ import { runOf } from "./run-context.ts";
 import type { OntologyRuntime } from "../ontology/runtime.ts";
 import { isKumiConfig } from "../../shared/assistant.ts";
 import { ONTOLOGY_HINT_END, ONTOLOGY_HINT_START, ontologyHintText } from "../ontology/kumi-scope.ts";
-import { basisField, basisInputs, basisPlacement, measuresAsMetricParts, memoryResolvedFamilies, metricPartsHint, metricsNamedBySynonym, unresolvedFamilies } from "../ontology/basis.ts";
+import { basisField, basisInputs, basisPlacement, measuresAsMetricParts, memoryResolvedFamilies, metricPartsHint, metricsNamedBySynonym, teamResolvedFamilies, unresolvedFamilies } from "../ontology/basis.ts";
 import { basisScopeIds, coreOption, needsSceneAsk, sceneNote, sceneQuestionField, submitSceneAsk } from "../ontology/scene-ask.ts";
 import { candidateEn } from "../ontology/candidate-en.ts";
 import { normalizeText } from "../../shared/ontology/normalize-text.ts";
@@ -133,6 +133,10 @@ export async function kumiTurnHintBody(runId: string, text: string): Promise<str
     for (const r of remembered)
       // i18n-ignore：给模型看的提示
       parts.push(`「${r.family.term}」有 ${r.family.variants.length} 个口径（${r.family.variants.map((v) => v.label).join(" / ")}），用户的个人记忆里有偏好「${r.memory}」：直接按「${r.label}」算，不要再问口径，也不要几个口径都算；${basisPlacement(`按${r.label}，你之前说过默认用它`)}。`);
+    // 团队定了口径（纠正后发布的）：点明按团队口径算、不要再问（本体实测 2026-10-27 P0-2）
+    for (const r of teamResolvedFamilies(tc.ontology, userText, inputs, ids))
+      // i18n-ignore：给模型看的提示
+      parts.push(`「${r.family.term}」有 ${r.family.variants.length} 个口径（${r.family.variants.map((v) => v.label).join(" / ")}），团队定的是「${r.label}」：用户没点名别的口径就直接按它算（compute_metric 不用写 basis），不要再问口径；${basisPlacement(`按团队口径「${r.label}」`)}。`);
     if (sceneAsk || families.length) {
       const properties: Record<string, unknown> = {};
       if (sceneAsk) properties.scene = sceneQuestionField(sceneAsk, lang, coreOption(tc));

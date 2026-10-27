@@ -270,7 +270,10 @@ const createRuleKind: WriteKind = {
     const rules = await import("../../ontology/rules.ts");
     const ontologyId = await ruleOntology(ctx, a.ontology);
     const r = await rules.createRule(ctx, ontologyId, { title: a.title, when: a.when as RuleWhen, check: a.check as RuleDraft["check"], then: normalizeThen(a.then, ctx.agentScope?.[0] ?? "") }, { mode: "tool" });
-    return { status: "done", message: T(lang, msg("已建好自动规则「{title}」，开始按时检查（现在已经符合的不会补发通知）"), { title: r.title }), data: { id: r.id, title: r.title, status: r.status } };
+    // 按状态提醒（默认）：现在已经符合的下一次检查就会提醒；只在刚越过时提醒的才不补发
+    const { ruleByState } = await import("../../../shared/ontology/rules.ts");
+    const message = ruleByState(r.when, r.then) ? msg("已建好自动规则「{title}」，开始按时检查：每次检查都会提醒当时符合条件的，现在已经符合的下一次检查就会提醒") : msg("已建好自动规则「{title}」，开始按时检查（现在已经符合的不会补发通知）");
+    return { status: "done", message: T(lang, message, { title: r.title }), data: { id: r.id, title: r.title, status: r.status } };
   },
 };
 const updateRuleKind: WriteKind = {

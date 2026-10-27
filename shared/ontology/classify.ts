@@ -14,7 +14,7 @@ import { sameJson } from "./hash.ts";
 import { parseOwner } from "./diff.ts";
 import { parseName } from "./names.ts";
 import { isPhoneNumber, nationalIdOf } from "../pii-formats.ts";
-import type { ChangeClass, ChangeOp, Layer, LinkDef, ObjectTypeDef, OntologyDef, OwnerDef, PiiLevel, PropertyDef, SourceBinding } from "./types.ts";
+import { isMetricReuse, type ChangeClass, type ChangeOp, type Layer, type LinkDef, type MetricDef, type ObjectTypeDef, type OntologyDef, type OwnerDef, type PiiLevel, type PropertyDef, type SourceBinding } from "./types.ts";
 
 export const AUTO_DESCRIPTION_MAX = 300;
 
@@ -156,7 +156,17 @@ export function classifyChange(c: ChangeOp, published: OntologyDef | null, layer
     case "synonym": {
       const before = (c.before as string[] | undefined) ?? [];
       const after = (c.value as string[] | undefined) ?? [];
-      return before.every((s) => after.includes(s)) ? "auto" : "review";
+      if (!before.every((s) => after.includes(s))) return "review";
+      // 指标上新加的叫法正好是别的指标的标题主干（给 MER 加上「ROAS」）：这是把这个叫法定成团队口径（server/ontology/basis.ts teamBasis），
+      // 全队的问答、首页、自动规则都会改按它算——要评审，不自动生效
+      const owner = parseOwner(c.name);
+      if (owner?.kind === "metric") {
+        const fold = (x: string) => x.normalize("NFKC").replace(/\s+/g, "").toLowerCase();
+        const base = (t: string) => fold(/^(.*?)[（(][^（）()]+[）)]\s*$/.exec(t)?.[1] ?? t);
+        const others = new Set((published?.metrics ?? []).filter((m) => !isMetricReuse(m) && (m as MetricDef).name !== owner.metric).map((m) => base((m as MetricDef).title ?? "")));
+        if (after.filter((s) => !before.includes(s)).some((s) => fold(s).length >= 2 && others.has(fold(s)))) return "review";
+      }
+      return "auto";
     }
     case "description": {
       const v = typeof c.value === "string" ? c.value : "";

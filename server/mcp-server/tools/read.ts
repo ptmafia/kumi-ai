@@ -314,7 +314,7 @@ export function assumptionText(lang: Locale, a: Assumption): { kind: string; tex
   if (a.kind === "basis")
     return {
       kind: "basis",
-      text: T(lang, msg("「{term}」用了「{chosen}」"), { term: a.term, chosen: a.chosen }) + (a.why === "memory" ? T(lang, msg("（你的偏好）")) : a.why === "doc" ? T(lang, msg("（按资产里写的标准）")) : T(lang, msg("（默认口径）"))),
+      text: T(lang, msg("「{term}」用了「{chosen}」"), { term: a.term, chosen: a.chosen }) + (a.why === "memory" ? T(lang, msg("（你的偏好）")) : a.why === "doc" ? T(lang, msg("（按资产里写的标准）")) : a.why === "team" ? T(lang, msg("（团队定的口径）")) : T(lang, msg("（默认口径）"))),
       alternatives: a.options,
     };
   if (a.kind === "sample")
@@ -323,6 +323,7 @@ export function assumptionText(lang: Locale, a: Assumption): { kind: string; tex
       text: T(lang, msg("只比较了{numerator}不为 0、{denominator}不低于 {threshold} 的 {kept} 个{dimension}，没比 {zero} 个没有{numerator}的"), { numerator: a.numerator, denominator: a.denominator, threshold: a.threshold, kept: a.kept, dimension: a.dimension, zero: a.zeroNumerator }),
       alternatives: [T(lang, msg("包括没有{numerator}的"), { numerator: a.numerator })],
     };
+  if (a.kind === "premise") return { kind: "premise", text: T(lang, msg("前提：{text}"), { text: "text" in a ? a.text : T(lang, a.message, a.params) }), alternatives: [] };
   return {
     kind: "featured",
     text: T(lang, msg("按主推记录认成了「{title}」"), { title: a.picked.map((p) => p.title).join(", ") }) + (a.record ? ` (${a.record.title})` : ""),
@@ -400,7 +401,7 @@ const computeMetric: McpTool = {
       // 两种口径都要：这次按第一个算，调用方再按其余的各调一次
       const chosen = r.kind === "declared" ? r.metrics : [r.metric];
       params = { ...params, metric: chosen[0] };
-      if (r.kind === "memory" || r.kind === "skipped" || r.kind === "nobody") {
+      if (r.kind === "memory" || r.kind === "skipped" || r.kind === "nobody" || r.kind === "team") {
         const v = gate.family.variants.find((x) => x.name === chosen[0]);
         if (v) basisTrust = { why: r.kind, term: gate.family.term, chosen: { name: v.name, label: v.label }, alternatives: gate.family.variants.filter((x) => x.name !== v.name).map((x) => ({ name: x.name, label: x.label })) };
       }

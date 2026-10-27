@@ -11,6 +11,7 @@ import { metric, txOf } from "../packs/build.ts";
 import { mergeDefs } from "../../../shared/ontology/merge.ts";
 import type { StandardPlatform } from "../../../shared/ontology/standard-actions.ts";
 import { emptyDef, isMetricReuse, type MetricDef, type OntologyDef } from "../../../shared/ontology/types.ts";
+import { referencedMetrics } from "../../../shared/ontology/version.ts";
 import { packOf, withoutActions } from "../packs/index.ts";
 import { b2bTemplate } from "./b2b.ts";
 import { dtcTemplate } from "./dtc.ts";
@@ -72,6 +73,42 @@ const VALID_ORDER = "is_test == false && cancelled_at == null";
  *   两个都跨类型，要先把订单和每日广告花费同步到 Kumi 才能算（发布时标「要先把数据同步到 Kumi 才能算」）。
  */
 export function withStoreMetrics(def: OntologyDef, o: { locale?: Locale; timezone?: string; currency?: string }): OntologyDef {
+  return withRefundPremises(storeMetrics(def, o), o);
+}
+
+/**
+ * 没扣退款的金额类指标各挂一条前提（本体实测 2026-10-27 P0-3：没扣退款的 1.66 被说成「扣除退款后的真实 ROAS」）：
+ * 指标最终用到订单上的金额合计（商品小计 / 实付金额）、却没用到退款金额的（订单金额、客单价、净销售额、自有口径 ROAS），
+ * 挂一条「已退款的金额没有扣掉」——compute_metric 把挂在指标上的说明当成必述前提（mustState），「我替你做了这些选择」常显。
+ * 用到退款金额的（净销售额（扣退款）、MER）不挂。按结构判断，不看名字和说明文字；已有同名说明的不动。
+ */
+export function withRefundPremises(def: OntologyDef, o: { locale?: Locale }): OntologyDef {
+  const order = def.types.find((t) => t.name === "order");
+  if (!order || !order.properties.some((p) => p.name === "refunded")) return def;
+  const tx = txOf(o.locale);
+  const measures = new Map(def.measures.map((m) => [m.name, m]));
+  const metrics = new Map(def.metrics.filter((m) => !isMetricReuse(m)).map((m) => [(m as MetricDef).name, m as MetricDef]));
+  // 指标最终用到的度量（派生的按表达式里引用的指标展开）
+  const usedMeasures = (m: MetricDef, seen = new Set<string>()): string[] => {
+    if (seen.has(m.name)) return [];
+    seen.add(m.name);
+    if (m.type === "derived" && m.expr) return referencedMetrics(m.expr, def).flatMap((n) => (metrics.get(n) ? usedMeasures(metrics.get(n)!, seen) : []));
+    return [m.measure, m.numerator, m.denominator].filter((x): x is string => !!x);
+  };
+  const isRefunds = (n: string) => measures.get(n)?.on === "order" && measures.get(n)?.property === "refunded";
+  const isSales = (n: string) => measures.get(n)?.on === "order" && measures.get(n)?.agg === "sum" && ["subtotal", "total"].includes(String(measures.get(n)?.property));
+  const guidance = [...(def.guidance ?? [])];
+  for (const m of metrics.values()) {
+    const used = usedMeasures(m);
+    if (!used.some(isSales) || used.some(isRefunds)) continue;
+    const name = `${m.name}_refund_note`;
+    if (guidance.some((g) => g.name === name)) continue;
+    guidance.push({ name, metric: m.name, text: tx(msg("已退款的金额没有扣掉（这个数含后来退了款的订单）；要扣掉退款看「净销售额（扣退款）」")) });
+  }
+  return { ...def, guidance };
+}
+
+function storeMetrics(def: OntologyDef, o: { locale?: Locale; timezone?: string; currency?: string }): OntologyDef {
   const order = def.types.find((t) => t.name === "order");
   const props = new Set(order?.properties.map((p) => p.name) ?? []);
   if (!order || !props.has("subtotal") || !props.has("refunded")) return def;
@@ -134,7 +171,8 @@ export function withStoreMetrics(def: OntologyDef, o: { locale?: Locale; timezon
         name: "roas",
         restatementDays: 1,
         title: msg("ROAS（自有口径）"),
-        synonyms: ["我方 ROAS", "真实 ROAS", "our ROAS", "自社 ROAS"],
+        // 不叫「真实 ROAS」：用户说「扣掉退款后真实的 ROAS」时会被认成这个没扣退款的口径（本体实测 2026-10-27 P0-3）
+        synonyms: ["我方 ROAS", "our ROAS", "自社 ROAS"],
         description: msg("店铺订单按顾客最后一次访问带的活动参数（UTM）归到广告活动后，净销售额 ÷ 花费；对不上广告活动的订单不算。要先把订单和每日广告花费同步到 Kumi 才能算，现在可以先看平台口径。"),
         type: "ratio",
         numerator: "net_sales",

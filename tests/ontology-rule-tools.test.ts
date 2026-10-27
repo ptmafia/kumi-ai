@@ -90,7 +90,7 @@ async function start(input: string, as?: { cookie?: string }) {
 const waiting = (runId: string) => app.waitRun(runId, (r) => r.status === "awaiting_approval" || !["running"].includes(r.status));
 const toolText = (i: ScriptInput, n: number) => i.toolResults[n]?.content ?? "";
 
-test("一句话建规则：确认卡带一句话、试跑「过去 30 天会提醒 2 次」、现在符合的 1 个不补发；允许后建成，第二天 9:00 检查只提醒新跌破的，停掉后不再检查", async () => {
+test("一句话建规则：确认卡带一句话、试跑「过去 30 天会提醒 2 次」、现在符合的 1 个下一次检查就提醒；允许后建成，第二天 9:00 检查提醒当时符合的（按状态，已经在里面的也提醒），停掉后不再检查", async () => {
   let tools: string[] = [];
   let system = "";
   script = (i) => {
@@ -119,7 +119,7 @@ test("一句话建规则：确认卡带一句话、试跑「过去 30 天会提�
   // 试跑：A 两次（10-17、10-31），B 在 11-11 还只有 2 天
   assert.equal(d.backtest.count, 2, JSON.stringify(d.backtest));
   assert.deepEqual(d.backtest.fires.map((f: any) => [f.day, f.objects.map((o: any) => o.title)]), [["2026-10-31", [NAME.A]], ["2026-10-17", [NAME.A]]]);
-  assert.deepEqual(d.current, { count: 1, titles: [NAME.B], truncated: false });
+  assert.deepEqual(d.current, { count: 1, titles: [NAME.B], truncated: false, byState: true }, "按状态提醒：现在符合的下一次检查就提醒");
   assert.deepEqual(d.knobs.map((k: any) => [k.key, k.value]), [["where:0", 1.5], ["where:1", 3], ["time", "09:00"]]);
   assert.deepEqual(d.sources, { platforms: ["Meta", "Google Ads"], calls: 2 }, "广告活动来自 Meta 与 Google Ads：每次检查约 2 次调用");
   assert.equal(d.recipients.canOthers, true);
@@ -140,29 +140,35 @@ test("一句话建规则：确认卡带一句话、试跑「过去 30 天会提�
   const audit = await repo(Audit).findOne({ where: { workspaceId: ws, action: "ontology.rule.create" } });
   assert.equal(JSON.parse(audit!.detail).via, "tool");
 
-  // 第二天：C 在 11-10..11-12 跌破 → 11-13 09:00 检查只提醒 C（B 已经在基线里，不补发）
+  // 第二天：C 在 11-10..11-12 跌破、B 还在里面 → 11-13 09:00 检查两个都提醒（按状态：已经在里面的 B 也提醒，本体实测 2026-10-27 卡点 6）
   for (const x of ["2026-11-10", "2026-11-11", "2026-11-12"]) low.C.add(x);
   low.B.add("2026-11-12");
   seed();
   clock = Date.parse("2026-11-13T01:00:00Z");
   const res = await R.checkDueRules({ workspaceId: ws, userId: "system", role: "owner", system: true }, coreId, clock);
-  assert.equal(res.fired, 1);
+  assert.equal(res.fired, 2);
   const notes = (await repo(Notifications).find({ where: { workspaceId: ws, userId: me, kind: "ontology_rule" } })).map((n) => JSON.parse(n.data));
   assert.equal(notes.length, 1);
   // 对象编号连同这次的数一起存（首页「今天」与对话复用，fix/jobs-today）
-  assert.deepEqual(notes[0].items, [{ oid: oid("C"), title: NAME.C, values: { "daysInRow:platform_roas<1.5": 3 } }]);
+  assert.deepEqual(
+    [...notes[0].items].sort((a: any, b: any) => a.title.localeCompare(b.title)),
+    [
+      { oid: oid("B"), title: NAME.B, values: { "daysInRow:platform_roas<1.5": 4 } },
+      { oid: oid("C"), title: NAME.C, values: { "daysInRow:platform_roas<1.5": 3 } },
+    ].sort((a, b) => a.title.localeCompare(b.title)),
+  );
 
   // 抽屉：我建的一条，今天提醒 1 次；句子里能改的数字
   const ov = await app.request(`/ontology/core/rules`, "GET");
   assert.equal(ov.status, 200, ov.text);
   assert.equal(ov.body.rules.length, 1);
   assert.equal(ov.body.rules[0].group, "mine");
-  assert.equal(ov.body.rules[0].todayFired, 1);
+  assert.equal(ov.body.rules[0].todayFired, 1, "今天提醒了 1 次（一次检查）");
   assert.equal(ov.body.rules[0].canManage, true);
   assert.equal(ov.body.editAgent.name, "Kumi", "在会话里修改交给 Kumi（S1-4）");
   const runs = await app.request(`/ontology/rules/${rule.id}/runs`, "GET");
-  assert.equal(runs.body.runs[0].count, 1);
-  assert.deepEqual(runs.body.runs[0].objects, [{ oid: oid("C"), title: NAME.C }]);
+  assert.equal(runs.body.runs[0].count, 2);
+  assert.deepEqual([...runs.body.runs[0].objects].map((o: any) => o.title).sort(), [NAME.B, NAME.C].sort());
 
   // 停掉（抽屉开关 / 会话页头同一个接口）：到点不检查，运行记录写一条「已暂停」（计划 M.2 第 7 段）
   const p = await app.request(`/ontology/rules/${rule.id}`, "PATCH", { status: "paused" });
@@ -297,4 +303,31 @@ test("单一主助手 S1-4：「交给 AI 分析」不依赖绑定——没有 A
   const kumiCfg = { system: "kumi", ontology: { ids: [coreId], actions: [] } } as never;
   assert.deepEqual(await defaultAgent({ ctx, agentId: kumi } as never, kumiCfg, "ontology_unbound"), { id: kumi, name: "Kumi" });
   assert.equal((await defaultAgent({ ctx, agentId: kumi } as never, kumiCfg, coreId))?.id, agent.id);
+});
+
+test("只在刚跌破时提醒要用户亲口说过（本体实测 2026-10-27 卡点 6）：crossing 没带原话退回，带了对得上的原话出卡、句子写「新出现」，建成后按跨越提醒", async () => {
+  const when = { metric: { name: "platform_roas", period: "yesterday", op: "<", value: 1.5, of: "campaign", crossing: true } };
+  let refusal = "";
+  script = (i) => {
+    if (!i.toolResults.length) return { calls: [{ id: "c_x1", name: "create_rule", args: { when, then: [{ notify: ["creator"] }] } }] };
+    refusal = toolText(i, 0);
+    return { text: "改一下。" };
+  };
+  const a = await start("每天早上告诉我 ROAS 低于 1.5 的活动");
+  const wa = await app.waitRun(a.runId);
+  assert.equal(wa.actions.length, 0, "没带原话：不出卡");
+  assert.match(refusal, /crossingQuote/);
+  assert.match(refusal, /默认按状态提醒/);
+  // 用户确实说了「刚跌破」：带上原话就出卡
+  script = (i) => (!i.toolResults.length ? { calls: [{ id: "c_x2", name: "create_rule", args: { when, crossingQuote: "刚跌破 1.5 的时候提醒我", then: [{ notify: ["creator"] }] } }] } : { text: "好" });
+  const b = await start("ROAS 刚跌破 1.5 的时候提醒我，已经在下面的不用每天说");
+  const wb = await waiting(b.runId);
+  assert.equal(wb.status, "awaiting_approval", wb.error);
+  const { msgSay } = await import("../shared/ontology/readable.ts");
+  const d = wb.actions[0].preview.data;
+  assert.match(msgSay(d.sentence, "zh"), /当新出现昨天 ROAS（平台口径）低于 1\.5 的广告活动时/);
+  assert.equal(d.current?.byState, undefined, "按跨越：现在符合的不补发");
+  const r = await app.request(`/actions/${wb.actions[0].id}/decision`, "POST", { approved: false });
+  assert.equal(r.status, 200, r.text);
+  await app.waitRun(b.runId);
 });

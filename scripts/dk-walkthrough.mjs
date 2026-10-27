@@ -486,8 +486,9 @@ try {
     await page.keyboard.press("ArrowDown");
     await shot(page, "O3-下拉选择-暗色-1440");
     await page.keyboard.press("Escape");
-    // 提示气泡：悬停「收起侧栏」
-    await page.locator("[data-sidebar-toggle]").first().hover();
+    // 提示气泡：先让焦点离开下拉，再悬停侧栏的「搜索」（带快捷键提示）
+    await page.locator("body").click({ position: { x: 900, y: 60 } });
+    await page.locator("[data-sidebar-search]").first().hover();
     await page.waitForTimeout(900);
     await shot(page, "O4-提示气泡-暗色-1440");
     // 开关：个性化里的开关（关着的也看得见）

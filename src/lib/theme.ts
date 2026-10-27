@@ -91,7 +91,10 @@ function init(e: ThemeEnv) {
     env.media?.removeEventListener?.("change", onSystem);
     (env.win as { removeEventListener?(t: string, fn: unknown): void } | null | undefined)?.removeEventListener?.("storage", onStorage);
   };
-  apply(normalizeThemePref(readStorage(THEME_KEY)) ?? "system");
+  const saved = normalizeThemePref(readStorage(THEME_KEY));
+  apply(saved ?? "system");
+  // 本机记着明确的浅 / 深色时补写 cookie：cookie 被清掉或过期后，服务端渲染的页面仍和这里一致
+  if (saved && saved !== "system") writeCookie(saved);
 }
 
 export const themePref = (): ThemePref => pref;
@@ -115,6 +118,7 @@ export function adoptAccountTheme(v: unknown, userId: string): void {
   adoptedFor = userId;
   const p = normalizeThemePref(v);
   if (!p) return;
+  confirmed = p;
   if (p !== pref) setThemePref(p);
   else writeCookie(p);
 }
@@ -123,17 +127,25 @@ export function adoptAccountTheme(v: unknown, userId: string): void {
  * 账号菜单里选外观：先应用（即时反馈），再存到账号；存失败就退回原来的并提示。
  * save / notify 由调用方给（AccountMenu 里是 PATCH /auth/theme 与 toast.error）。
  */
+let chooseSeq = 0;
+/** 最近一次存到账号上的选择（失败时退回它，而不是退回「点之前」的值——连着选两次时后者可能已经过时） */
+let confirmed: ThemePref | null = null;
 export async function chooseTheme(next: ThemePref, o: { save: (p: ThemePref) => Promise<unknown>; notify: (e: Error) => void; apply?: (p: ThemePref) => void }): Promise<boolean> {
   const set = o.apply ?? setThemePref;
-  const prev = pref;
-  if (next === prev) return true;
+  if (confirmed === null) confirmed = pref;
+  if (next === pref) return true;
+  const seq = ++chooseSeq;
   set(next);
   try {
     await o.save(next);
+    if (seq === chooseSeq) confirmed = next;
     return true;
   } catch (e) {
-    set(prev);
-    o.notify(e as Error);
+    // 只有最后一次选择失败才退回、才提示：之后又选过的，以之后那次为准
+    if (seq === chooseSeq) {
+      set(confirmed);
+      o.notify(e as Error);
+    }
     return false;
   }
 }
@@ -153,6 +165,7 @@ export const useThemePref = (): ThemePref => useSyncExternalStore(subscribe, the
 /** 测试用：注入假的 document / matchMedia / window，重新初始化 */
 export function _setThemeEnvForTests(e: ThemeEnv): void {
   adoptedFor = null;
+  confirmed = null;
   init(e);
 }
 

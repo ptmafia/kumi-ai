@@ -31,9 +31,14 @@ test("模板主题带暗色块：值逐个来自 tokens-dark.css（--logo-* 除�
   assert.doesNotMatch(renderTheme(":root {\n  --ink: #000;\n}", ""), /data-theme/);
 });
 
-test("模板默认跟随：index.html 与工具界面都带 data-kumi-theme=\"follow\"", () => {
-  assert.match(TPL["templates/vite-ts/index.html"], /<html [^>]*data-kumi-theme="follow"/);
-  assert.match(TPL["templates/vite-ts/ui/tool-view.html"], /<html [^>]*data-kumi-theme="follow"/);
+test("模板默认不跟随（代码复核 I1）：模型写应用时常带写死的颜色，跟随会出现深底深字；SKILL.md 补上暗色说明并做过真实模型对照前，跟随只给明确写了 data-kumi-theme=\"follow\" 的应用", () => {
+  assert.doesNotMatch(TPL["templates/vite-ts/index.html"], /data-kumi-theme/);
+  assert.doesNotMatch(TPL["templates/vite-ts/ui/tool-view.html"], /data-kumi-theme/);
+});
+
+test("跟随的应用首帧按系统猜（代码复核 Minor 4）：握手前还没有 data-theme 时，系统深色就先用暗色，不闪白", () => {
+  const theme = TPL["templates/vite-ts/src/kumi-theme.css"];
+  assert.match(theme, /@media \(prefers-color-scheme: dark\) \{\n  :root\[data-kumi-theme="follow"\]:not\(\[data-theme\]\) \{\n    color-scheme: dark;\n    --canvas: #1d1c1a;/);
 });
 
 type Listener = (e: { data: any; origin: string; source: any }) => void;

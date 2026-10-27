@@ -51,6 +51,31 @@ const freePort = async () => {
 };
 
 const model = await startScriptedModel();
+// 会话正文的 Markdown（代码块、表格、引用、列表、链接）：问「排版示例」时脚本模型回这一段
+const MD = [
+  "上周各渠道的表现如下，**ROAS 最高的是搜索**。",
+  "",
+  "| 渠道 | 花费 | ROAS | 环比 |",
+  "| --- | ---: | ---: | ---: |",
+  "| Meta 广告 | ¥46,350 | 1.78 | -4.2% |",
+  "| Google Ads | ¥31,200 | 2.41 | +6.8% |",
+  "| 搜索品牌词 | ¥8,900 | 3.65 | +1.1% |",
+  "",
+  "> 口径：ROAS = 平台自报的转化价值 ÷ 花费；默认口径，团队还没确认。",
+  "",
+  "下一步可以：",
+  "1. 把 Meta 预算往搜索挪 10%",
+  "2. 看一下 `2611_retarget` 的落地页",
+  "",
+  "```sql",
+  "select channel, sum(spend) as spend, sum(value) / sum(spend) as roas",
+  "from ad_daily where day between '2026-10-19' and '2026-10-25'",
+  "group by channel order by roas desc;",
+  "```",
+  "",
+  "详细口径见 [帮助：指标与口径](https://help.example.com/zh/ontology/metrics/)。",
+].join("\n");
+model.setScript("kumi-walk", (i) => (/排版示例/.test(String(i.lastUser)) ? { text: MD } : { text: "好的。" }));
 const platforms = await startGateFakePlatforms();
 const SECRET = "dk-walk-secret";
 const CF = { token: "cf-walk-token", accountId: "0123456789abcdef0123456789abcdef", namespace: "ns-walk" };
@@ -244,12 +269,27 @@ try {
     await ctx.close();
     return r.body?.items ?? r.body?.sessions ?? [];
   })();
+  // 一段带表格、代码块、引用的回答（脚本模型）
+  const mdChat = await (async () => {
+    const { ctx, page } = await newCtx();
+    await login(page);
+    const sess = await api(page, "POST", "/sessions", { name: "上周渠道复盘" });
+    const run = await api(page, "POST", `/sessions/${sess.body.id}/runs`, { input: "排版示例：上周各渠道怎么样？" });
+    for (let n = 0; n < 100; n++) {
+      const r = await api(page, "GET", `/runs/${run.body?.runId}`);
+      if (r.body && r.body.status !== "running") break;
+      await sleep(150);
+    }
+    await ctx.close();
+    return sess.body.id;
+  })();
   const chatId = sessions[0]?.id;
   const PAGES = [
     ["home", "#/"],
     ["decisions", "#/decisions"],
     ["sessions", "#/sessions"],
     ...(chatId ? [["chat", `#/c/${chatId}`]] : []),
+    ["chat-markdown", `#/c/${mdChat}`],
     ["ontology", "#/ontology"],
     ["ontology-core", "#/ontology/core"],
     ["connections-integrations", "#/connections/integrations"],
@@ -267,7 +307,7 @@ try {
     ["settings-usage", "#/settings/usage"],
     ["quality", "#/settings/assistant/quality"],
   ];
-  const SUBSET = new Set(["home", "decisions", "chat", "ontology", "connections-integrations", "assets", "settings-assistant", "settings-personalization"]);
+  const SUBSET = new Set(["home", "decisions", "chat", "chat-markdown", "ontology", "connections-integrations", "assets", "settings-assistant", "settings-personalization"]);
   for (const lang of ["zh", "en", "ja"]) {
     for (const vp of [
       { name: "1440", width: 1440, height: 900 },
@@ -318,12 +358,12 @@ try {
     check((await page.locator('[data-theme-option="system"]').getAttribute("aria-checked")) === "true", "M 「跟随系统」是选中的");
     await shot(page, "M1-外观子菜单-暗色-1440");
     await page.keyboard.press("ArrowDown");
-    const saved = page.waitForResponse((r) => r.url().endsWith("/api/auth/theme") && r.request().method() === "PATCH");
+    const saved = page.waitForResponse((r) => r.url().endsWith("/api/auth/theme") && r.request().method() === "PATCH", { timeout: 8000 }).catch(() => null);
     const t0 = Date.now();
     await page.keyboard.press("Enter");
-    await page.waitForFunction(() => document.documentElement.getAttribute("data-theme") === "light", null, { timeout: 2000 });
+    await page.waitForFunction(() => document.documentElement.getAttribute("data-theme") === "light", null, { timeout: 5000 });
     check(Date.now() - t0 < 1000, `M Enter 选「浅色」立即变浅（${Date.now() - t0}ms，不刷新）`);
-    check((await saved).status() === 200, "M 选择存到账号（PATCH /auth/theme 200）");
+    check((await saved)?.status() === 200, "M 选择存到账号（PATCH /auth/theme 200）");
     check((await api(page, "GET", "/auth/status")).body.user.theme === "light", "M 账号上是 light");
     await shot(page, "M2-选了浅色-1440");
     // 菜单再打开：「外观 · 浅色」
@@ -387,8 +427,10 @@ try {
     // 焦点环：Tab 到侧栏的「新会话」
     await page.goto(base + "/#/");
     await page.waitForTimeout(600);
-    await page.locator("body").click({ position: { x: 700, y: 880 } });
-    for (let i = 0; i < 3; i++) await page.keyboard.press("Tab");
+    // 键盘焦点落到侧栏的「新会话」上（:focus-visible 只在键盘操作后出现）
+    await page.locator("aside").getByRole("button", { name: "新会话" }).first().focus();
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Tab");
     await shot(page, "K1-焦点环-暗色-1440");
     await ctx.close();
   }

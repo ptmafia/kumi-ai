@@ -25,7 +25,11 @@ export function renderTheme(tokens, components, dark = "") {
   return (
     "/* 由 Kumi 生成，不要手改：与 Kumi 主界面同一套设计变量与组件样式。应用只用这里的变量和类，不要另起配色。 */\n" +
     `:root {\n${pick(tokens).join("\n")}\n}\n\n` +
-    (darkDecls.length ? `:root[data-theme="dark"] {\n  color-scheme: dark;\n${darkDecls.join("\n")}\n}\n\n` : "") +
+    (darkDecls.length
+      ? `:root[data-theme="dark"] {\n  color-scheme: dark;\n${darkDecls.join("\n")}\n}\n\n` +
+        // 跟随的应用握手前还不知道 Kumi 的外观：先按系统猜，系统深色时不闪白
+        `@media (prefers-color-scheme: dark) {\n  :root[data-kumi-theme="follow"]:not([data-theme]) {\n    color-scheme: dark;\n${darkDecls.map((d) => "  " + d).join("\n")}\n  }\n}\n\n`
+      : "") +
     components
   );
 }

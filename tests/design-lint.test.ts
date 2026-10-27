@@ -665,11 +665,15 @@ const declsOf = (body: string) => Object.fromEntries([...withoutComments("x.css"
 const isColorValue = (v: string, all: Record<string, string>): boolean =>
   HEX.test(" " + v) || FUNC.test(v) || (/^var\(--[\w-]+\)$/.test(v) && isColorValue(all[v.slice(4, -1)] ?? "", all));
 /** 两种外观里一样的颜色（不需要暗色值）：应用图标自带深蓝底，底上的白色标志在哪种外观里都一样 */
-const SAME_IN_BOTH: Record<string, string> = Object.fromEntries(
-  Object.keys(declsOf(cssBlock(TOKENS_CSS, ":root")))
-    .filter((n) => /^--logo-(?:white-|tile-)/.test(n))
-    .map((n) => [n, "应用图标的深蓝底与底上的白色标志，两种外观一样"]),
-);
+const SAME_IN_BOTH: Record<string, string> = {
+  ...Object.fromEntries(
+    Object.keys(declsOf(cssBlock(TOKENS_CSS, ":root")))
+      .filter((n) => /^--logo-(?:white-|tile-)/.test(n))
+      .map((n) => [n, "应用图标的深蓝底与底上的白色标志，两种外观一样"]),
+  ),
+  "--paper": "HTML 资产与邮件预览的 iframe 底：文档按作者的颜色显示，两种外观都是白底",
+  "--on-media": "叠在图片上的文字与轮播点：在图片上，与外观无关",
+};
 
 test("规则 18.1：tokens.css 的 @theme 块里不写色值（引用 :root 变量）", () => {
   const bad: string[] = [];
@@ -704,17 +708,22 @@ function namedColorViolations(path: string, source: string): string[] {
       .split("\n")
       .forEach((line, i) => {
         const m = /^\s*([\w-]+)\s*:\s*([^;]*)/.exec(line);
-        if (m && !/^(?:mask|-webkit-mask)/.test(m[1]) && /(?:^|[\s,(])(?:white|black)(?:$|[\s,)])/.test(m[2])) bad.push(`${path}:${i + 1}: ${line.trim()}`);
+        if (m && !/^(?:mask|-webkit-mask|content)/.test(m[1]) && m[2].split(/[\s,()]+/).some((w) => NAMED_COLOR.test(w))) bad.push(`${path}:${i + 1}: ${line.trim()}`);
       });
     return bad;
   }
   const kind = path.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
   const sf = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, kind);
+  const inStyleAttr = (n: ts.Node) => {
+    for (let p = n.parent; p; p = p.parent) if (ts.isJsxAttribute(p)) return p.name.getText(sf) === "style";
+    return false;
+  };
   const lit = (n: ts.Node | undefined) => (n && (ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n)) && NAMED_COLOR.test(n.text) ? n.text : null);
   const visit = (node: ts.Node) => {
     let hit: string | null = null;
     if (ts.isJsxAttribute(node) && COLOR_ATTRS.has(node.name.getText(sf)) && node.initializer) hit = lit(ts.isJsxExpression(node.initializer) ? node.initializer.expression : node.initializer);
-    else if (ts.isPropertyAssignment(node) && COLOR_ATTRS.has(node.name.getText(sf).replace(/["']/g, ""))) hit = lit(node.initializer);
+    // 对象字面量只看 JSX 的 style={{…}} 里的：别处的 { color: "blue" } 多半是数据（Agent 标识色的枚举值）
+    else if (ts.isPropertyAssignment(node) && COLOR_ATTRS.has(node.name.getText(sf).replace(/["']/g, "")) && inStyleAttr(node)) hit = lit(node.initializer);
     else if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isPropertyAccessExpression(node.left) && COLOR_ATTRS.has(node.left.name.text)) hit = lit(node.right);
     if (hit) bad.push(`${path}:${sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1}: ${hit}`);
     ts.forEachChild(node, visit);
@@ -726,7 +735,11 @@ function namedColorViolations(path: string, source: string): string[] {
 test("规则 18.4 的匹配器：拦住 SVG / 样式 / 画布里的颜色关键字，放过枚举值与 currentColor", () => {
   assert.equal(namedColorViolations("a.tsx", '<path fill="white" />').length, 1);
   assert.equal(namedColorViolations("a.tsx", "<path stroke={'black'} />").length, 1);
-  assert.equal(namedColorViolations("a.tsx", 'const s = { color: "white" };').length, 1);
+  assert.equal(namedColorViolations("a.tsx", '<div style={{ color: "white" }} />').length, 1);
+  assert.equal(namedColorViolations("a.css", ".x {\n  border-color: red;\n}").length, 1);
+  // Agent 标识色的枚举值（AgentConfig.color = "blue" | "violet" | "teal"）不是 CSS 颜色（代码复核 Minor 6）
+  assert.equal(namedColorViolations("a.ts", 'const agent = { name: "x", color: "blue" }; const t = { color: "teal" };').length, 0);
+  assert.equal(namedColorViolations("a.css", '.x::after {\n  content: "black";\n}').length, 0);
   assert.equal(namedColorViolations("a.ts", 'ctx.fillStyle = "black";').length, 1);
   assert.equal(namedColorViolations("a.css", ".x {\n  color: white;\n}").length, 1);
   assert.equal(namedColorViolations("a.tsx", '<path fill="currentColor" stroke="none" />').length, 0);

@@ -402,7 +402,7 @@ OAuth（`server/oauth.ts`）：`KumiOAuthProvider` 实现 pi-mcp 的 `OAuthClien
 
 - **存在哪**：账号上 `users.theme`（迁移 `1758000079650-UserTheme`，`PATCH /auth/theme`，`/auth/status` 与 bootstrap 的 `user.theme` 带回；拿到 bootstrap 时每个账号每次加载采用一次，之后的后台刷新不覆盖刚选的）；本机 `localStorage["kumi-theme"]`（首帧）；cookie `kumi-theme`（服务端页面）。
 - **怎么生效**：结果只是 `<html data-theme="light|dark">`。`index.html` `<head>` 里的内联脚本在样式生效前按本机记住的选择 / 系统写好（与 `src/lib/theme.ts` 同一套规则，测试在假浏览器里跑它）；`src/lib/theme.ts` 管选择、系统变化（`matchMedia`）、跨标签页（`storage` 事件）、`theme-color`、切换那一帧关过渡；`useResolvedTheme()` 给提示条（Sonner）与嵌入界面的宿主用。暗色取值在 `src/styles/tokens-dark.css`。
-- **嵌入的界面**：`AppView` / `PreviewAppView` 握手时 `hostContext.theme` 传当前外观，外观变了 `setContext({ theme })` 推 `ui/notifications/host-context-changed`。应用模板（`kumi-theme.css` 由 `scripts/gen-builtin-skills.mjs` 从 tokens.css + tokens-dark.css 生成）在 `<html data-kumi-theme="follow">` 时由 `kumi-sdk.js` 写 `data-theme`。HTML 资产与邮件预览不跟随。
+- **嵌入的界面**：`AppView` / `PreviewAppView` 握手时 `hostContext.theme` 传当前外观，外观变了 `setContext({ theme })` 推 `ui/notifications/host-context-changed`。应用模板（`kumi-theme.css` 由 `scripts/gen-builtin-skills.mjs` 从 tokens.css + tokens-dark.css 生成）在 `<html data-kumi-theme="follow">` 时由 `kumi-sdk.js` 写 `data-theme`（模板默认不写这个属性，见 design-system §10）。HTML 资产与邮件预览不跟随，iframe 底是两种外观都为白色的 `--paper`。
 - **服务端页面**：OAuth 回调页与 MCP 授权出错页用 `server/page-tokens.ts` 的两套色值，按 cookie 或 `prefers-color-scheme`。
 - **守门**：`tests/design-lint.test.ts` 规则 18（颜色变量都有暗色值、`@theme` 不写色值、`server/` 下色值只在 page-tokens、`src` 不写颜色关键字）；`tests/theme-contrast.test.ts`（两种外观逐对算对比度）；走查 `scripts/dk-walkthrough.mjs`，另有 `scripts/dk-dark-preload.mjs` 让任何现有走查在暗色下重跑（`node --import tsx --import ./scripts/dk-dark-preload.mjs scripts/<x>-walkthrough.mjs`）。
 

@@ -200,3 +200,35 @@ test("theme-color 与 tokens 的 --canvas 一致；样式接线：index.css 引�
 test("拿到 bootstrap 时采用账号上的外观", () => {
   assert.match(read("src/app/useBootstrap.ts"), /adoptAccountTheme\(st\.data\.user\.theme, st\.data\.user\.id\)/);
 });
+
+test("初始化时本机记着明确的浅 / 深色：顺手补写 cookie（cookie 被清掉后服务端页面仍和应用一致，代码复核 Minor 1）", () => {
+  const store = fakeStorage();
+  store.setItem("kumi-theme", "dark");
+  (globalThis as any).localStorage = store;
+  const f = fakeEnv(false);
+  theme._setThemeEnvForTests(f.env);
+  assert.match(f.doc.cookie, /^kumi-theme=dark;/);
+  // 跟随系统 / 没记过：不写（服务端页面本来就按系统）
+  (globalThis as any).localStorage = fakeStorage();
+  const g = fakeEnv(false);
+  theme._setThemeEnvForTests(g.env);
+  assert.equal(g.doc.cookie, "");
+});
+
+test("chooseTheme 连着选两次、先发的那次后失败：不回滚到最初的值，界面与账号一致（代码复核 Minor 2）", async () => {
+  (globalThis as any).localStorage = fakeStorage();
+  const f = fakeEnv(false);
+  theme._setThemeEnvForTests(f.env);
+  let failFirst!: (e: Error) => void;
+  const first = theme.chooseTheme("dark", { save: () => new Promise((_, reject) => (failFirst = reject)), notify: () => {} });
+  const second = await theme.chooseTheme("light", { save: async () => {}, notify: () => assert.fail("第二次成功了，不该提示") });
+  assert.equal(second, true);
+  failFirst(new Error("超时"));
+  assert.equal(await first, false);
+  assert.equal(theme.themePref(), "light", "账号上存的是 light，界面也停在 light");
+  // 最后一次失败：退回上一次保存成功的值
+  const notes: string[] = [];
+  assert.equal(await theme.chooseTheme("dark", { save: async () => Promise.reject(new Error("断网")), notify: (e) => notes.push(e.message) }), false);
+  assert.equal(theme.themePref(), "light");
+  assert.deepEqual(notes, ["断网"]);
+});

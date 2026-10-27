@@ -242,9 +242,9 @@ Agent 标识色 `agent-{blue,violet,teal}-{bg,fg}` 只给 AgentAvatar、应用�
 
 **对比度**：`tests/theme-contrast.test.ts` 两种外观逐对计算——正文类（ink / ink-2 / ink-3 在各级表面与用户气泡上、强调色、五种状态字、Agent 标识字、主按钮）≥ 4.5:1，焦点环、完成标记、图表系列色 ≥ 3:1。暗色没有例外；浅色有几对原本就差一点（ink-3 在 hover / selected / 用户气泡上，数据色 3–5），测试里列为已知、数值变了会提醒。
 
-**不跟着变的**：模型生成的 HTML 资产与邮件预览（文档，作者写的颜色原样显示，iframe 不透明）；旧版 SDK 的应用；邮件；帮助站（Starlight 自带暗色）。
+**不跟着变的**：模型生成的 HTML 资产与邮件预览（文档，作者写的颜色原样显示，iframe 元素用两种外观都是白色的 `--paper`）；叠在图片上的字（`--on-media`）；旧版 SDK 的应用；邮件；帮助站（Starlight 自带暗色）。
 
-**嵌入的界面**：应用、工具界面、外部 MCP 界面经 MCP Apps 的 `hostContext.theme` 拿到当前外观，变了收到 `ui/notifications/host-context-changed`。应用模板的 `kumi-theme.css` 带同一套暗色块，`<html data-kumi-theme="follow">`（模板默认）时 `kumi-sdk.js` 把外观写到 `<html data-theme>`；应用要保持浅色，删掉这个属性。MCP Apps 确认卡（`src/mcp-app/confirm/`）跟随外部客户端的主题。
+**嵌入的界面**：应用、工具界面、外部 MCP 界面经 MCP Apps 的 `hostContext.theme` 拿到当前外观，变了收到 `ui/notifications/host-context-changed`。应用模板的 `kumi-theme.css` 带同一套暗色块，`<html data-kumi-theme="follow">` 时 `kumi-sdk.js` 把外观写到 `<html data-theme>`（握手前先按系统猜）。模板默认不跟随：模型写的应用常带写死的颜色，跟随会深底深字，等内置技能说明补上暗色要求后再默认打开。MCP Apps 确认卡（`src/mcp-app/confirm/`）跟随外部客户端的主题。
 
 **服务端页面**：OAuth 回调页、MCP 授权出错页用 `server/page-tokens.ts` 的浅 / 暗两套色值（测试核对与 tokens 一致），cookie 选了浅 / 深就照它，否则按 `prefers-color-scheme`。
 

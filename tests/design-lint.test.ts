@@ -739,3 +739,32 @@ test("规则 18.4：src 里不写 CSS 颜色关键字", () => {
   assert.deepEqual(bad, [], "改用 tokens 里的语义变量");
   for (const p of Object.keys(NAMED_COLOR_EXEMPT)) assert.ok(namedColorViolations(p, readFileSync(join(ROOT, p), "utf8")).length > 0, `豁免不起作用：${p}`);
 });
+
+/**
+ * 规则 18.3：服务端渲染的页面也要跟着外观换——server/ 下的 .ts 不写色值，页面色值只在 server/page-tokens.ts
+ * （tests/oauth-page.test.ts 逐个核对与 tokens.css / tokens-dark.css 一致）。豁免写明原因。
+ */
+const SERVER_COLOR_EXEMPT: Record<string, string> = {
+  "server/page-tokens.ts": "服务端页面的色值（浅色 + 暗色），测试核对与 tokens 一致",
+  "server/mail.ts": "邮件：邮件客户端里固定浅色",
+  "server/evals/report.ts": "评估报告：内部导出的静态 HTML，不在产品界面里",
+  "server/billing/payment-routes.ts": "支付回跳页属于计费流，不在暗色主题这一流改",
+  "server/engine/builtin-skills.generated.ts": "生成文件：内嵌的应用模板主题（kumi-theme.css）",
+  "server/mcp-server/confirm-app.generated.ts": "生成文件：MCP Apps 确认卡（自带暗色）",
+};
+test("规则 18.3：server/ 下不写色值（页面色值只在 server/page-tokens.ts）", () => {
+  const all = filesUnder(join(ROOT, "server")).filter((p) => p.endsWith(".ts"));
+  const bad: string[] = [];
+  for (const p of all) {
+    const rel = relative(ROOT, p);
+    if (rel in SERVER_COLOR_EXEMPT || /\/builtin-skills\//.test(rel)) continue;
+    withoutComments(rel, readFileSync(p, "utf8"))
+      .split("\n")
+      .forEach((line, i) => {
+        // 只认 6 / 8 位十六进制：文案里的「订单号 #1001」不算颜色
+        if (/(^|[^&\w])#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})\b/.test(line) || /\brgba?\(\s*\d/.test(line)) bad.push(`${rel}:${i + 1}: ${line.trim().slice(0, 80)}`);
+      });
+  }
+  assert.deepEqual(bad, [], "服务端页面的颜色放进 server/page-tokens.ts（浅色 + 暗色两套）");
+  for (const p of Object.keys(SERVER_COLOR_EXEMPT)) assert.ok(existsSync(join(ROOT, p)), `豁免清单里的文件已经不存在：${p}`);
+});

@@ -13,7 +13,7 @@ import { OAuthCodes, OAuthGrants, OAuthRequests, Memberships, Users, Workspaces,
 import { audit, authorize, fail, type Context } from "../store.ts";
 import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
 import { requestLocale } from "../locale.ts";
-import { PAGE_TOKENS } from "../oauth-page.ts";
+import { pageThemeAttr, pageThemeCss, pageThemeFromCookie } from "../page-tokens.ts";
 import { CODE_TTL_MS, REQUEST_TTL_MS, SCOPES, parseScopes, randomToken, resourceOf, sameResource, scopeString, sha256, type Scope } from "./common.ts";
 import { ClientError, clientById, redirectHost, redirectMatches, resolveClient, type ClientInfo } from "./clients.ts";
 import { scopesForRole, upsertGrant, workspaceMcpSettings } from "./grants.ts";
@@ -34,12 +34,11 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&
 
 /** 授权请求不合法、又不能安全地跳回客户端时的整页错误（自包含，防嵌入） */
 export function sendAuthorizeError(res: ServerResponse, lang: Locale, detail: string, status = 400): void {
-  const vars = Object.entries(PAGE_TOKENS)
-    .map(([k, v]) => `${k}:${v}`)
-    .join(";");
+  // 跟着 Kumi 的外观（server/page-tokens.ts）：cookie 选了浅 / 深就照它，否则按系统
+  const theme = pageThemeFromCookie(res.req?.headers.cookie);
   const title = translate(lang, msg("这个授权请求无效"));
   const body = translate(lang, msg("发起连接的应用给的参数不对，Kumi 没有继续。请回到那个应用重新连接；仍然不行时把下面的说明发给它的开发者。"));
-  const html = `<!doctype html><html lang="${lang === "zh" ? "zh-CN" : lang === "ja" ? "ja-JP" : "en-US"}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(title)} · Kumi</title><style>:root{${vars}}body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--canvas);color:var(--ink);font:15px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif}main{max-width:440px;margin:24px;padding:28px;border:1px solid var(--border-soft);border-radius:12px;background:var(--surface)}h1{margin:0 0 8px;font-size:18px}p{margin:0 0 12px;color:var(--ink-2)}code{display:block;padding:8px 10px;border-radius:8px;background:var(--surface-2);color:var(--ink-2);font-size:13px;word-break:break-word}</style></head><body><main><h1>${esc(title)}</h1><p>${esc(body)}</p><code>${esc(detail.slice(0, 300))}</code></main></body></html>`;
+  const html = `<!doctype html><html lang="${lang === "zh" ? "zh-CN" : lang === "ja" ? "ja-JP" : "en-US"}"${pageThemeAttr(theme)}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(title)} · Kumi</title><style>${pageThemeCss()}body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--canvas);color:var(--ink);font:15px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif}main{max-width:440px;margin:24px;padding:28px;border:1px solid var(--border-soft);border-radius:12px;background:var(--surface)}h1{margin:0 0 8px;font-size:18px}p{margin:0 0 12px;color:var(--ink-2)}code{display:block;padding:8px 10px;border-radius:8px;background:var(--surface-2);color:var(--ink-2);font-size:13px;word-break:break-word}</style></head><body><main><h1>${esc(title)}</h1><p>${esc(body)}</p><code>${esc(detail.slice(0, 300))}</code></main></body></html>`;
   res.writeHead(status, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Frame-Options": "DENY", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'" });
   res.end(html);
 }

@@ -521,6 +521,12 @@ export function BillingSections({ overview, now = Date.now(), h, detailsEditor }
                       <td className="py-2 pr-3 text-right whitespace-nowrap text-ink tabular-nums">{formatMoney(inv.total, inv.currency, l)}</td>
                       <td className="py-2 pr-3 whitespace-nowrap">
                         <StatusPill tone={inv.status === "paid" ? "ok" : inv.status === "open" ? "warn" : "neutral"}>{invoiceStatusText(inv.status)}</StatusPill>
+                        {/* 逾期时取消（B2）后那张没扣成功的银行卡账单：订阅已经不在，写清不会再扣（作不作废待拍板） */}
+                        {inv.status === "open" && inv.channel === "stripe" && sub.channel !== "stripe" && (
+                          <span className="mt-0.5 block text-caption whitespace-normal text-ink-3" data-invoice-canceled-note>
+                            {t("订阅已取消，不会再自动扣款")}
+                          </span>
+                        )}
                       </td>
                       <td className="py-2 pr-3 text-caption text-ink-2">{taxInvoiceText(inv)}</td>
                       <td className="py-2 text-right">
@@ -686,7 +692,8 @@ export function BillingPage() {
     cancel: () => {
       if (!sub) return;
       // 四问（B2）：什么时候生效、钱、哪些会变、能不能撤回；付款逾期时立即改为免费版
-      const f = cancelFacts(sub, { balance: overview?.balance ?? null });
+      const unpaid = overview?.invoices.find((i) => i.channel === "stripe" && i.status === "open");
+      const f = cancelFacts(sub, { balance: overview?.balance ?? null, unpaid: unpaid ? { total: unpaid.total, currency: unpaid.currency } : null });
       ask({
         title: f.title,
         description: <Facts rows={f.rows} />,

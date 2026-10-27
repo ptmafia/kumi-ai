@@ -10,6 +10,7 @@ import type { BillingOverview } from "../src/features/billing/api.ts";
 import { canCancel, cancelFacts, chargeBreakdown, heroPrice, nextCharge, planCard, seatPendingLine, seatReduce, seatReduceFacts, termsLine } from "../src/features/billing/billingCopy.ts";
 import { BillingSections } from "../src/features/billing/BillingPage.tsx";
 import { SeatReduceBody } from "../src/features/billing/SeatReduceDialog.tsx";
+import { Facts } from "../src/features/billing/Facts.tsx";
 
 const DAY = 86_400_000;
 const NOW = new Date(2026, 9, 20, 10, 0, 0).getTime();
@@ -55,13 +56,13 @@ test("取消确认框按四问写：逾期（银行卡、已暂停）、逾期�
   // 设计复核 I5：已暂停时「Kumi 模型」单独一行放最前；I1：本期剩下的套餐积分用到哪天写清楚；I3：关闭按钮不写双重否定
   const pd = cancelFacts(sub({ status: "past_due", pastDueSince: NOW - 15 * DAY }), { now: NOW, balance: { included: 40_000, periodEnd: NOV16 } });
   assert.equal(pd.title, "取消订阅，现在改为免费版？");
-  assert.deepEqual(labels(pd), ["Kumi 模型", "什么时候生效", "费用", "哪些会变", "能不能撤回"]);
+  assert.deepEqual(labels(pd), ["Kumi 模型", "什么时候生效", "费用", "积分", "哪些会变", "能不能撤回"]);
   assert.equal(pd.rows[0]!.text, "现在因逾期暂停；确认后立即恢复，按免费版的额度使用。");
   assert.equal(pd.rows[1]!.text, "现在。确认后立即改为免费版。");
-  assert.equal(pd.rows[2]!.text, "之后不会再从你的银行卡扣款，这期没扣成功的那笔也不会再自动扣；之前已付的不退。");
-  assert.match(pd.rows[3]!.text, /1 位编辑者、每月 500 积分、只能用经济档模型/);
-  assert.match(pd.rows[3]!.text, /这个周期剩下的 40,000 积分可以用到 2026-11-16，之后每月 500 积分。/);
-  assert.equal(pd.rows[4]!.text, "这一步立即生效，不能撤回；之后想继续用专业版，随时可以重新升级，数据都在。");
+  assert.equal(pd.rows[2]!.text, "之后不会再从你的银行卡扣款，没扣成功的那笔也不会再自动扣（它会留在账单里，显示「待付款」）；之前已付的不退。");
+  assert.match(pd.rows[3]!.text, /这个周期剩下的 40,000 积分可以用到 2026-11-16，之后每月 500 积分/);
+  assert.match(pd.rows[4]!.text, /1 位编辑者、每月 500 积分、只能用经济档模型/);
+  assert.equal(pd.rows[5]!.text, "这一步立即生效，不能撤回；之后想继续用专业版，随时可以重新升级，数据都在。");
   assert.equal(pd.confirm, "取消订阅并改为免费版");
   assert.equal(pd.keep, "保留专业版");
   assert.equal(pd.success, "已取消订阅，现在是免费版");
@@ -165,4 +166,23 @@ test("设计复核 I4：逾期的当前套餐卡写出哪天暂停、哪天改�
   assert.equal(planCard(sub({ status: "past_due", pastDueSince: pdDay }), { now: NOW }).line, "续费扣款没有成功：请更新付款方式。2026-11-01 起 Kumi 模型会暂停，2026-11-17 起改为免费版。");
   assert.equal(planCard(sub({ status: "past_due", pastDueSince: pdDay - 16 * DAY }), { now: NOW }).line, "续费扣款没有成功：请更新付款方式。Kumi 模型已因逾期暂停，2026-11-01 起改为免费版。");
   assert.match(planCard(sub({ status: "past_due", channel: "offline", pastDueSince: pdDay }), { now: NOW }).line, /还没有收到付款：请按付款通知书尽快付款。2026-11-01 起 Kumi 模型会暂停，2026-11-17 起改为免费版。/);
+});
+
+test("设计复核第 2 轮：取消后那张没扣成功的账单写清状态；本期积分单列一行；已安排减少时不写空着几个", () => {
+  const pd = cancelFacts(sub({ status: "past_due", pastDueSince: NOW - 2 * DAY }), { now: NOW, balance: { included: 40_000, periodEnd: NOV16 }, unpaid: { total: 56_900, currency: "USD" } });
+  assert.deepEqual(pd.rows.map((r) => r.label), ["什么时候生效", "费用", "积分", "哪些会变", "能不能撤回"]);
+  assert.equal(pd.rows[1]!.text, "之后不会再从你的银行卡扣款，没扣成功的那笔 $569 也不会再自动扣（它会留在账单里，显示「待付款」）；之前已付的不退。");
+  assert.equal(pd.rows[2]!.text, "这个周期剩下的 40,000 积分可以用到 2026-11-16，之后每月 500 积分；已经买的积分 12 个月内仍可使用。");
+  assert.doesNotMatch(pd.rows[3]!.text, /积分 12 个月|剩下的/);
+  // 账单列表：订阅已经不在了的那张「待付款」银行卡账单，状态下面写一句
+  const free = sub({ plan: "free", status: "active", channel: "none", interval: "none", price: null, periodEnd: null, seats: 1, editors: 1, planSeatsIncluded: 1 });
+  const inv = { id: "i1", number: "KM-1", kind: "subscription", channel: "stripe", status: "open", currency: "USD", subtotal: 56_900, tax: 0, total: 56_900, lines: [], applies: { type: "none" }, reference: null, dueAt: null, paidAt: null, hostedUrl: null, taxInvoice: null, note: null, createdAt: NOW } as any;
+  const html = renderToStaticMarkup(h(BillingSections, { overview: { ...overview(free), invoices: [inv] }, now: NOW, h: handlers }));
+  assert.match(text(html), /待付款 订阅已取消，不会再自动扣款/);
+  // 订阅还在（逾期中）时不写这句
+  assert.doesNotMatch(text(renderToStaticMarkup(h(BillingSections, { overview: { ...overview(sub({ status: "past_due", pastDueSince: NOW })), invoices: [inv] }, now: NOW, h: handlers }))), /订阅已取消，不会再自动扣款/);
+  // 已安排减少：席位总数那一句不写「现在有 3 个空着」（和「最多还能再加 1 位」打架）
+  assert.doesNotMatch(text(render(sub({ seatsNext: 5 }))), /空着/);
+  // 日期不断行：确认框里的日期包在 nowrap 里
+  assert.match(renderToStaticMarkup(h(Facts, { rows: pd.rows })), /<span class="whitespace-nowrap">2026-11-16<\/span>/);
 });

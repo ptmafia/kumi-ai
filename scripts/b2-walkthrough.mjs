@@ -352,6 +352,7 @@ try {
     const { ctx, page } = await open("zh", vp);
     await billing(page);
     await toSection(page, "invoices");
+    check(/订阅已取消，不会再自动扣款/.test(await page.locator('[data-billing-section="invoices"]').innerText()), "取消后那张「待付款」账单写清不会再自动扣款");
     await shoot(page, "S9-取消后-账单", "zh", vp);
     await ctx.close();
   }

@@ -181,7 +181,8 @@ export function seatsLine(sub: SubscriptionView): string | null {
   if (!extra) return null;
   const monthly = sub.interval === "year" ? Math.round(sub.price.extraSeat / 12) : sub.price.extraSeat;
   const vars = { total: sub.seats, inc, n: extra, price: formatMoney(monthly, sub.price.currency, locale()) };
-  const empty = Math.max(0, sub.seats - sub.editors);
+  // 已安排减少（B2）时不写「现在有 N 个空着」：那时编辑者已以下期席位为上限，和「最多还能再加几位」打架
+  const empty = sub.seatsNext != null ? 0 : Math.max(0, sub.seats - sub.editors);
   return empty > 0 ? t("{total} 个席位 = 套餐含 {inc} 个 + 额外 {n} 个（每个 {price}/月），现在有 {empty} 个空着。", { ...vars, empty }) : t("{total} 个席位 = 套餐含 {inc} 个 + 额外 {n} 个（每个 {price}/月）。", vars);
 }
 
@@ -329,14 +330,15 @@ const overduePaused = (sub: SubscriptionView, now: number) => sub.status === "pa
  * 取消订阅的确认框（B2：按「什么时候生效 / 钱 / 哪些会变 / 能不能撤回」四问写）。正常订阅期末生效、可以恢复；
  * 付款逾期立即改为免费版、不能撤回（可以重新升级）。免费版的权益按代码里的默认目录（取消后用的就是它）
  */
-export function cancelFacts(sub: SubscriptionView, o: { now?: number; free?: Entitlements; balance?: Pick<BalanceView, "included" | "periodEnd"> | null } = {}): { title: string; rows: Fact[]; confirm: string; keep: string; success: string } {
+export function cancelFacts(sub: SubscriptionView, o: { now?: number; free?: Entitlements; balance?: Pick<BalanceView, "included" | "periodEnd"> | null; /** 逾期时那张没扣成功的银行卡账单（写金额） */ unpaid?: { total: number; currency: Currency } | null } = {}): { title: string; rows: Fact[]; confirm: string; keep: string; success: string } {
   const free = o.free ?? planDef("free").entitlements;
   const plan = planName(sub.plan);
-  let changes = t("改为免费版：{editors} 位编辑者、每月 {credits} 积分、只能用经济档模型。现有的编辑者、应用和数据都保留、照常使用，但超出免费版的不能再新增（例如应用超过 {apps} 个时不能再建）。已经买的积分 12 个月内仍可使用。", {
+  let changes = t("改为免费版：{editors} 位编辑者、每月 {credits} 积分、只能用经济档模型。现有的编辑者、应用和数据都保留、照常使用，但超出免费版的不能再新增（例如应用超过 {apps} 个时不能再建）。", {
     editors: free.editorSeatsIncluded ?? 1,
     credits: num(free.monthlyCredits ?? 0),
     apps: free.apps ?? 0,
   });
+  changes += (locale() === "en" ? " " : "") + t("已经买的积分 12 个月内仍可使用。");
   const when = t("什么时候生效");
   const money = t("费用");
   // 设计复核 I3：关闭按钮不写「不取消」（和「取消订阅」并排容易看反）
@@ -345,8 +347,12 @@ export function cancelFacts(sub: SubscriptionView, o: { now?: number; free?: Ent
   const undo = t("能不能撤回");
   if (sub.status === "past_due") {
     // 设计复核 I1：立即转免费版时，本期剩下的套餐积分照旧用到积分周期结束（不收回），之后按免费版发
+    // 设计复核第 2 轮：积分单列一行（放在「哪些会变」末尾太容易漏）
     const left = o.balance && o.balance.included > 0 ? o.balance : null;
-    if (left) changes += (locale() === "en" ? " " : "") + t("这个周期剩下的 {left} 积分可以用到 {date}，之后每月 {credits} 积分。", { left: num(left.included), date: formatBillingDate(left.periodEnd), credits: num(free.monthlyCredits ?? 0) });
+    const credits = left
+      ? [{ label: t("积分"), text: t("这个周期剩下的 {left} 积分可以用到 {date}，之后每月 {credits} 积分；已经买的积分 12 个月内仍可使用。", { left: num(left.included), date: formatBillingDate(left.periodEnd), credits: num(free.monthlyCredits ?? 0) }) }]
+      : [];
+    if (left) changes = changes.replace(t("已经买的积分 12 个月内仍可使用。"), "").trim();
     // 设计复核 I5：已暂停时，「Kumi 模型会恢复」是最要紧的一句，单独一行放最前
     const paused = overduePaused(sub, o.now ?? Date.now()) ? [{ label: t("Kumi 模型"), text: t("现在因逾期暂停；确认后立即恢复，按免费版的额度使用。") }] : [];
     return {
@@ -355,7 +361,17 @@ export function cancelFacts(sub: SubscriptionView, o: { now?: number; free?: Ent
       rows: [
         ...paused,
         { label: when, text: t("现在。确认后立即改为免费版。") },
-        { label: money, text: sub.channel === "offline" ? t("之后不用再付款，未付的付款通知书作废；之前已付的不退。") : t("之后不会再从你的银行卡扣款，这期没扣成功的那笔也不会再自动扣；之前已付的不退。") },
+        {
+          label: money,
+          // 设计复核第 2 轮：取消后那张账单仍显示「待付款」（作不作废待拍板，设计第 8 节），先照实写
+          text:
+            sub.channel === "offline"
+              ? t("之后不用再付款，未付的付款通知书作废；之前已付的不退。")
+              : o.unpaid
+                ? t("之后不会再从你的银行卡扣款，没扣成功的那笔 {amount} 也不会再自动扣（它会留在账单里，显示「待付款」）；之前已付的不退。", { amount: formatMoney(o.unpaid.total, o.unpaid.currency, locale()) })
+                : t("之后不会再从你的银行卡扣款，没扣成功的那笔也不会再自动扣（它会留在账单里，显示「待付款」）；之前已付的不退。"),
+        },
+        ...credits,
         { label: what, text: changes },
         { label: undo, text: t("这一步立即生效，不能撤回；之后想继续用{plan}，随时可以重新升级，数据都在。", { plan }) },
       ],

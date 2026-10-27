@@ -29,7 +29,7 @@ export type DecisionsState = {
   /** 最近一次播报（读屏 aria-live） */
   announce: string;
   /** 每一类上次取到的卡着件数：这次取不到的类在侧栏数字里沿用它（p2 打磨 5，model.ts badgeView） */
-  carry: Partial<Record<DecisionKind, number>>;
+  carry: Partial<Record<DecisionKind, readonly string[]>>;
 };
 
 const EMPTY: DecisionsState = { desk: null, status: "idle", error: null, pending: [], done: {}, doneItems: {}, busy: {}, failed: {}, announce: "", carry: {} };
@@ -112,14 +112,14 @@ export function refreshDecisions(): Promise<void> {
 
 let again: ReturnType<typeof setTimeout> | undefined;
 
-/** 每一类卡着的件数：这次取到的类按这次的，取不到的类留着上次的 */
-export function carryOf(prev: Partial<Record<DecisionKind, number>>, desk: Pick<DecisionDesk, "items" | "gaps">): Partial<Record<DecisionKind, number>> {
+/** 每一类卡着的那几件（编号）：这次取到的类按这次的，取不到的类留着上次的 */
+export function carryOf(prev: Partial<Record<DecisionKind, readonly string[]>>, desk: Pick<DecisionDesk, "items" | "gaps">): Partial<Record<DecisionKind, readonly string[]>> {
   const gaps = new Set(desk.gaps.map((g) => g.kind));
-  const out: Partial<Record<DecisionKind, number>> = {};
+  const out: Partial<Record<DecisionKind, readonly string[]>> = {};
   for (const k of DECISION_KINDS) {
     if (DECISION_DEFAULT_URGENCY[k] !== "blocking") continue;
-    const n = gaps.has(k) ? prev[k] : desk.items.filter((x) => x.kind === k && x.urgency === "blocking").length;
-    if (n) out[k] = n;
+    const ids = gaps.has(k) ? prev[k] : desk.items.filter((x) => x.kind === k && x.urgency === "blocking").map((x) => x.id);
+    if (ids?.length) out[k] = ids;
   }
   return out;
 }

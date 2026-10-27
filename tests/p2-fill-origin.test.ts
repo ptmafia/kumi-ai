@@ -28,6 +28,6 @@ test("横幅：一行说明 + 打开「等你处理」；挂在会话页头下",
 
 test("英日译文", async () => {
   const { translate } = await import("../shared/i18n/index.ts");
-  assert.equal(translate("en", "suggestions::来自「等你处理」的建议：{title}"), "From a suggestion in Waiting for you: {title}");
+  assert.equal(translate("en", "suggestions::来自「等你处理」的建议：{title}"), "From a “Waiting for you” suggestion: {title}");
   assert.equal(translate("ja", "suggestions::来自「等你处理」的建议：{title}"), "「対応待ち」の提案から：{title}");
 });

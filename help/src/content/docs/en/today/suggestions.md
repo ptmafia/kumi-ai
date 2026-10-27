@@ -51,7 +51,7 @@ Each suggestion says:
 
 Buttons:
 
-- **Set it up**: Kumi starts. The row collapses to "Started…" and later says it's done. If it can't be set up, it says why, and the suggestion goes back on the list ("Last attempt didn't finish") so you can try again. Anything stuck halfway for 3 days counts as not finished. The setup conversation Kumi opens for it has a banner at the top, "From a suggestion in Waiting for you: Connect Google Ads · approved by Nathan on 10/27", with **Open Waiting for you** next to it; the first message is just the task ("Connect our Google Ads data…"), with no "from…" prefix, and Kumi still knows where it came from.
+- **Set it up**: Kumi starts. The row collapses to "Started…" and later says it's done. If it can't be set up, it says why, and the suggestion goes back on the list ("Last attempt didn't finish") so you can try again. Anything stuck halfway for 3 days counts as not finished. The setup conversation Kumi opens for it has a banner at the top, "From a “Waiting for you” suggestion: Connect Google Ads · approved by Nathan on 10/27", with **Open “Waiting for you”** next to it; the first message is just the task ("Connect our Google Ads data…"), with no "from…" prefix, and Kumi still knows where it came from.
 - **Send me a Monday report instead** (dashboards only): doesn't use an app slot. When app slots are used up, or this workspace can't build dashboards yet, this is the main button.
 - **Not now**: Kumi won't suggest this for 30 days, and conversations stop showing "Suggested to".
 - **Don't suggest again**: never suggested again. You can restore it in **Workspace settings → Personalization → Suggestions you turned off**; restoring starts the count over.

@@ -245,3 +245,23 @@ test("复核 M7：标题本身带括号的策略，模型原样写回也认", ()
   const xs = [{ id: "q1", title: "「新客」优先", text: "{}" }];
   assert.equal(RR.parseReference('{"strategy":"「新客」优先","note":"x"}', xs)?.strategy, "「新客」优先");
 });
+
+test("复核二轮 M3：策略过了 30 秒要重读时，先用上一次读到的（参考不会每 30 秒闪一下）", async () => {
+  useStrategies(STRATS);
+  const ctx = { workspaceId: ws, userId: lin.userId, role: "editor" as const };
+  assert.equal((await RR.activeStrategies(ctx, 1_000)).length, 2);
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  RR._setStrategiesForTests(async () => {
+    await gate;
+    return [...STRATS, { id: "o5", title: "第三条", text: "{}" }];
+  }, { keepCache: true });
+  const t0 = Date.now();
+  const stale = await RR.activeStrategies(ctx, 1_000 + 31_000);
+  assert.ok(Date.now() - t0 < 200, "没等新的");
+  assert.equal(stale.length, 2, "先用上一次的");
+  release();
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal((await RR.activeStrategies(ctx, 1_000 + 32_000)).length, 3, "读完就换成新的");
+  useStrategies(STRATS);
+});

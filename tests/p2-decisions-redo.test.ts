@@ -133,3 +133,35 @@ test("复核 M4：重新做进行中，旧的「恢复原样」按钮（另一�
   await redo;
   src.redo = orig;
 });
+
+test("复核二轮 M1：重新做进行中别处看到的仍是上一句（不是空行）；进程中途挂掉、标记过了 5 分钟，回执回到能重新做", async () => {
+  open = true;
+  const done = await S.decide(owner, item.id, "approve", undefined, { now: 300 });
+  await S.revertDecision(owner, done.id, { now: 310 });
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  const src = (await import("../server/decisions/registry.ts")).decisionSource("rule_action")!;
+  const orig = src.redo!;
+  src.redo = async (c, req) => {
+    await gate;
+    return orig(c, req);
+  };
+  const redo = S.redoDecision(owner, done.id, { now: 320 });
+  await new Promise((r) => setTimeout(r, 30));
+  const mid = (await S.listDecisions(owner, { now: 321 })).handled.find((r) => r.id === done.id)!;
+  assert.equal(zh(mid.result?.text), "已恢复「A」「B」", "进行中显示上一句");
+  assert.equal(mid.redoLabel, undefined, "进行中不给重新做");
+  release();
+  await redo;
+  src.redo = orig;
+  // 模拟挂掉：标记留在库里、早于 5 分钟
+  await S.revertDecision(owner, done.id, { now: 330 });
+  const { DecisionReceipts } = await import("../server/db/entities.ts");
+  const row = await repo(DecisionReceipts).findOneByOrFail({ id: done.id });
+  await repo(DecisionReceipts).update({ id: done.id }, { result: JSON.stringify({ state: "redoing", at: Date.now() - 6 * 60_000, prev: row.result }) });
+  const stale = (await S.listDecisions(owner, { now: 340 })).handled.find((r) => r.id === done.id)!;
+  assert.equal(zh(stale.result?.text), "已恢复「A」「B」");
+  assert.equal(zh(stale.redoLabel), "重新暂停广告活动", "过了 5 分钟的标记当作没做完：能再点");
+  const again = await S.redoDecision(owner, done.id, { now: 350 });
+  assert.equal(zh(again.done), "已重新暂停「A」「B」");
+});

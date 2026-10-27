@@ -189,5 +189,9 @@ const dict: Record<string, string> = {
   "decisions::对照策略与原则「{name}」": "checked against “{name}” in Strategy & principles",
   "decisions::评审 · {who}在等你的意见": "Review · {who} is waiting for your feedback",
   "平台没有确认这一步做成了，稍后再看，或去会话里看": "The platform didn’t confirm this went through. Check again later, or see the conversation",
+  "decisions::参考 · 「{about}」：{text}": "For reference · “{about}”: {text}",
+  "decisions::「等你处理」有一部分暂时取不到，点开看看": "Part of “Waiting for you” couldn’t be loaded. Open it to check",
+  "decisions::「等你处理」有一部分暂时取不到 · 另有 {n} 件不急": "Part of “Waiting for you” couldn’t be loaded · {n} more can wait",
+  "decisions::至少 {n} 件事等你决定": "Decisions waiting on you: {n}+",
 };
 export default dict;

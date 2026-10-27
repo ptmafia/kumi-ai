@@ -72,6 +72,9 @@ export const grownText = (c: HatchCell, v: Parameters<typeof progressText>[0]) =
 export const closingText = (v: Pick<HatchView, "name" | "startedAt" | "hatchedAt">) =>
   t("hatch::{name} 孵化好了：界面、连接、本体、自动规则都长出来了，用了 {time}。诞生记录在「{session}」里。", { name: v.name, time: formatHatchTime((v.hatchedAt ?? Date.now()) - v.startedAt), session: t("开始使用 Kumi") });
 
+/** 标题里数字和后面的字不断行（「用了 5 秒」在手机上不写成「5 / 秒」）：数字后的空格换成不断行空格 */
+export const keepNumberTogether = (s: string): string => s.replace(/(\d) (?=\S)/g, "$1\u00a0");
+
 /** 一个字素是不是 emoji（含组合序列、区旗、变体选择符）或空白 */
 const decorative = (g: string) => /^\s+$/u.test(g) || /\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(g);
 

@@ -185,7 +185,7 @@ try {
   const LANGS = [
     { ui: "zh", locale: "zh-CN", ref: /参考 · 对照策略与原则「新客获取优先」/, note: /方案 A 把 70% 预算放在再营销/, sign: /只是参考，Kumi 不替你下结论/, redo: /重新暂停广告活动/ },
     { ui: "en", locale: "en-US", ref: /For reference · checked against “新客获取优先” in Strategy & principles/, note: /Plan A puts 70% into retargeting/, sign: /Just a reference/, redo: /暂停广告活动 again/ },
-    { ui: "ja", locale: "ja-JP", ref: /参考 · 戦略と原則「新客获取优先」と照らし合わせ/, note: /案 A はリターゲティングに 70%/, sign: /あくまで参考です/, redo: /もう一度暂停广告活动/ },
+    { ui: "ja", locale: "ja-JP", ref: /参考 · 戦略と原則「新客获取优先」に照らして/, note: /案 A はリターゲティングに 70%/, sign: /あくまで参考です/, redo: /もう一度暂停广告活动/ },
   ];
 
   // =========================== R 评审的参考（三语） ===========================
@@ -209,7 +209,7 @@ try {
     await p.setViewportSize({ width: 390, height: 844 });
     await sleep(500);
     const small = await budgetRow.innerText();
-    check(/参考：|For reference:|参考：/.test(small) || (await budgetRow.locator("[data-decision-reference]").count()) === 1, `R ${L.ui} 390：收起的评审第二行写参考（${small.split("\n").slice(0, 3).join(" | ").slice(0, 120)}）`);
+    check(/参考 · 「|For reference · “|参考 · 「/.test(small) || (await budgetRow.locator("[data-decision-reference]").count()) === 1, `R ${L.ui} 390：收起的评审第二行写参考（${small.split("\n").slice(0, 3).join(" | ").slice(0, 120)}）`);
     const os = await other.innerText();
     check(os.split("\n").filter((x) => x.trim()).length >= 2 && /评审|Review|レビュー/.test(os.split("\n").slice(1).join(" ")), `R ${L.ui} 390：没有参考的评审第二行写卡在哪（${os.split("\n").slice(0, 3).join(" | ").slice(0, 120)}）`);
     await budgetRow.evaluate((el) => el.scrollIntoView({ block: "start" }));
@@ -314,6 +314,8 @@ try {
     await sleep(1500);
     check(/有一部分暂时取不到/.test((await nav.getAttribute("aria-label")) ?? ""), `B2 一件都不知道：名字里写「有一部分暂时取不到」（${await nav.getAttribute("aria-label")}）`);
     check(!/\d/.test(await nav.innerText()), "B2 不写「0+」");
+    const hl = await p.locator('[data-decisions-home="partial"]').innerText().catch(() => "");
+    check(/有一部分暂时取不到/.test(hl), `B2 首页一行写明有一部分取不到，不说成只剩不急的（${hl.split("\n")[0]}）`);
     await shot(p, "B2-zh-一件都不知道", { widths: [[1440, 900]] });
     await ctx.close();
   }
@@ -334,7 +336,7 @@ try {
     const banner = p.locator("[data-fill-origin]");
     await banner.waitFor({ timeout: 20000 });
     const bt = await banner.innerText();
-    check(/来自「等你处理」的建议：补上 TikTok Ads 数据 · Nathan|From a suggestion in Waiting for you: Connect TikTok Ads · approved by Nathan|「対応待ち」の提案から：TikTok Ads を接続する · Nathan/.test(bt), `F ${L.ui} 横幅写来源与谁同意（${bt.replace(/\s+/g, " ")}）`);
+    check(/来自「等你处理」的建议：补上 TikTok Ads 数据 · Nathan|From a “Waiting for you” suggestion: Connect TikTok Ads · approved by Nathan|「対応待ち」の提案から：TikTok Ads を接続する · Nathan/.test(bt), `F ${L.ui} 横幅写来源与谁同意（${bt.replace(/\s+/g, " ")}）`);
     const firstUser = await p.locator("[data-message-role=user], [data-role=user]").first().innerText().catch(() => "");
     check(!/来自「等你处理」|From a suggestion|提案から/.test(firstUser), `F ${L.ui} 第一句不再带「来自…」（${firstUser.slice(0, 60)}）`);
     await banner.getByRole("button").click();

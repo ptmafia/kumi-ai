@@ -124,7 +124,7 @@ test("诞生记录：标题前是同一个环（四格都是真的 = 合上的�
     { kind: "rule", at: 5, label: "ROAS 跌破 1.5", route: { name: "rule", ontologyId: "o", ruleId: "r" } },
   ];
   const closed = renderToStaticMarkup(h(BirthCard, { birth: { name: "增长小队", start: 0, ms: 372_000, items, next: [], cells: cells({ ui: true, connected: true, ontology: true, rule: true }), skipped: [] } as any, text: "", ob: null }));
-  assert.match(closed, /<h3[^>]*>[\s\S]*data-hatch-ring[^>]*data-closed[\s\S]*增长小队 从 0 到 1 用了 6 分 12 秒/);
+  assert.match(closed, /<h3[^>]*>[\s\S]*data-hatch-ring[^>]*data-closed[\s\S]*增长小队 从 0\s到 1\s用了 6\s分 12\s秒/);
   for (const k of ["ui", "connection", "ontology", "rule"]) assert.match(closed, new RegExp(`data-birth-item="${k}"[\\s\\S]*?data-segment-icon="${k}"`));
   assert.match(closed, /data-birth-item="answer" data-indent/);
   const open = renderToStaticMarkup(h(BirthCard, { birth: { name: "增长小队", start: 0, ms: 1000, items: items.slice(0, 1), next: [], cells: cells({ ui: true }), skipped: [] } as any, text: "", ob: null }));
@@ -150,7 +150,7 @@ test("复核 I7–I9：没合上的诞生记录标题写已经长出几格；对
   const { BirthCard } = await import("../src/features/onboarding/BirthCard.tsx");
   const items = [{ kind: "ui", at: 1, label: "团队默认 v1", route: { name: "asset", assetId: "a" } }];
   const open = renderToStaticMarkup(h(BirthCard, { birth: { name: "示例的空间", start: 0, ms: 1000, items, next: [{ label: "接上真实数据", resume: true }], cells: cells({ ui: true, sample: true }), skipped: [] } as any, text: "", ob: null }));
-  assert.match(open, /示例的空间 已经长出 1 \/ 4 · 用了 1 秒/);
+  assert.match(open, /示例的空间 已经长出 1\s\/ 4\s· 用了 1\s秒/);
   assert.doesNotMatch(open, /从 0 到 1/);
   const later = renderToStaticMarkup(h(BirthCard, { birth: { name: "增长小队", start: 0, ms: 1000, items, next: [], cells: cells({ ui: true, connected: true, ontology: true, rule: true }), skipped: [], later: true } as any, text: "", ob: null }));
   assert.match(later, /四样都长齐了，这是按现在的资产重写的诞生记录/);
@@ -176,5 +176,5 @@ test("复核 M4：上线前写下的诞生记录没有 cells（3008 的演示数
     { kind: "connection", at: 2, label: "Meta 广告", route: { name: "connection", id: "i" } },
   ];
   const html = renderToStaticMarkup(h(BirthCard, { birth: { name: "旧空间", start: 0, ms: 1000, items, next: [] } as any, text: "", ob: null }));
-  assert.match(html, /旧空间 已经长出 2 \/ 4/);
+  assert.match(html, /旧空间 已经长出 2\s\/ 4/);
 });

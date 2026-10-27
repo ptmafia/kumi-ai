@@ -110,7 +110,7 @@ export type DecisionItem = {
    * 参考（p2：评审对照团队的「策略与原则」给的一句，server/decisions/review-reference.ts）：只是参考，不指向按钮、不改主按钮，
    * 界面画成「参考」框并写明 Kumi 不替你下结论。text 是那一句，source 是对照的哪条（「对照策略与原则「新客获取优先」」）。
    */
-  reference?: { text: DecisionText; source?: DecisionText };
+  reference?: { text: DecisionText; source?: DecisionText; /** 对照的是哪条（策略标题，用户内容）：收起时写「参考 · 「X」：…」 */ about?: string };
   actions: DecisionAction[];
   /** 想细看去哪（「在会话里看」「打开评审」） */
   link?: DecisionRoute;
@@ -206,7 +206,7 @@ export function normalizeDecisionItem(x: DecisionItem): DecisionItem | null {
   const primary = rec?.actionId ?? x.actions.find((a) => a.primary)?.id;
   // 参考写坏了（空的）只丢参考，这件事照样列出
   const { reference, ...rest } = x;
-  const ref = reference && isText(reference.text) ? { text: reference.text, ...(isText(reference.source) ? { source: reference.source } : {}) } : undefined;
+  const ref = reference && isText(reference.text) ? { text: reference.text, ...(isText(reference.source) ? { source: reference.source } : {}), ...(typeof reference.about === "string" && reference.about.trim() ? { about: reference.about.trim() } : {}) } : undefined;
   return { ...rest, ...(ref ? { reference: ref } : {}), score: Number.isFinite(x.score) ? Math.max(0, Math.min(100, x.score)) : 0, actions: x.actions.map((a) => ({ ...a, primary: a.id === primary ? true : undefined })) };
 }
 

@@ -119,19 +119,27 @@ async function readStrategies(ctx: Context): Promise<Strategy[]> {
 }
 
 let strategySource: StrategySource = readStrategies;
-const strategyCache = new Map<string, { at: number; list: Promise<Strategy[]> }>();
+const strategyCache = new Map<string, { at: number; list: Promise<Strategy[]>; last?: Strategy[] }>();
 
-/** 这个人现在看得到的生效策略（进程内留 30 秒） */
+/**
+ * 这个人现在看得到的生效策略（进程内留 30 秒）。过期要重读时先给上一次读到的（重读在后台进行），
+ * 参考不会每 30 秒因为重读慢而闪一下；第一次读才要等。
+ */
 export function activeStrategies(ctx: Context, now = Date.now()): Promise<Strategy[]> {
   const key = `${ctx.workspaceId}:${ctx.userId}`;
   const hit = strategyCache.get(key);
   if (hit && now - hit.at < STRATEGY_TTL_MS) return hit.list;
-  const list = strategySource(ctx).catch((e) => {
-    log.warn("review_reference.strategies_failed", { error: String(e instanceof Error ? e.message : e).slice(0, 200) });
-    return [] as Strategy[];
-  });
-  strategyCache.set(key, { at: now, list });
-  return list;
+  const entry: { at: number; list: Promise<Strategy[]>; last?: Strategy[] } = { at: now, list: Promise.resolve([]), last: hit?.last };
+  const fresh = strategySource(ctx).then(
+    (xs) => ((entry.last = xs), xs),
+    (e) => {
+      log.warn("review_reference.strategies_failed", { error: String(e instanceof Error ? e.message : e).slice(0, 200) });
+      return entry.last ?? ([] as Strategy[]);
+    },
+  );
+  entry.list = fresh;
+  strategyCache.set(key, entry);
+  return hit?.last ? Promise.resolve(hit.last) : fresh;
 }
 
 // ---------------------------------------------------------------- 生成与缓存
@@ -204,7 +212,7 @@ export function reviewReference(ctx: Context, review: ReviewInput, locale: Local
   if (!strategies.length) return { pending: false };
   const key = keyOf(ctx.workspaceId, review.id, locale, strategies);
   const hit = cache.get(key);
-  if (hit?.state === "ready") return hit.draft ? { ref: { text: dt(msg("decisions::{text}"), { text: hit.draft.note }), source: dt(msg("decisions::对照策略与原则「{name}」"), { name: hit.draft.strategy }) }, pending: false } : { pending: false };
+  if (hit?.state === "ready") return hit.draft ? { ref: { text: dt(msg("decisions::{text}"), { text: hit.draft.note }), source: dt(msg("decisions::对照策略与原则「{name}」"), { name: hit.draft.strategy }), about: hit.draft.strategy }, pending: false } : { pending: false };
   if (hit?.state === "failed" && hit.until > now) return { pending: false };
   // 同时最多调 REF_MAX_INFLIGHT 次（重启、改策略后一次打开很多张评审时不一齐打出去）；排不上的下一次再排
   if (!inflight.has(key) && inflight.size < REF_MAX_INFLIGHT) void generate(ctx, key, review, locale, strategies);
@@ -243,9 +251,9 @@ export function _setCompleterForTests(fn: Completer | null): void {
   completer = fn;
 }
 /** 测试用：换掉策略清单（null = 读本体） */
-export function _setStrategiesForTests(fn: StrategySource | null): void {
+export function _setStrategiesForTests(fn: StrategySource | null, o: { keepCache?: boolean } = {}): void {
   strategySource = fn ?? readStrategies;
-  strategyCache.clear();
+  if (!o.keepCache) strategyCache.clear();
 }
 /** 测试用：清掉缓存（模拟重启） */
 export function _resetReviewReferencesForTests(): void {

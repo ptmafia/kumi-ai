@@ -27,3 +27,10 @@ test("诞生记录标题用它", async () => {
   const src = readFileSync(new URL("../src/features/onboarding/BirthCard.tsx", import.meta.url), "utf8");
   assert.match(src, /name: nameBesideRing\(birth\.name\)/);
 });
+
+test("设计复核 M7：诞生记录标题里数和单位不断开（手机上不写成「5 / 秒」）", async () => {
+  const { keepNumberTogether } = await import("../src/features/hatch/model.ts");
+  assert.equal(keepNumberTogether("增长小队 从 0 到 1 用了 5 秒"), "增长小队 从 0\u00a0到 1\u00a0用了 5\u00a0秒");
+  const { readFileSync } = await import("node:fs");
+  assert.match(readFileSync(new URL("../src/features/onboarding/BirthCard.tsx", import.meta.url), "utf8"), /keepNumberTogether\(/);
+});

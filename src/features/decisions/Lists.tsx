@@ -95,19 +95,25 @@ export function DecisionsHomeLine() {
   if (!s.desk) return null;
   const hidden = hiddenIds(s);
   const v = deskView(s.desk, hidden);
-  if (!v.blocking.length && !v.later.length) return null;
-  if (!v.blocking.length)
+  const line = homeLine(s.desk, hidden, s.carry);
+  if (line.state === "none") return null;
+  if (line.state === "later" || line.state === "partial") {
+    // 卡着的某一类取不到、又一件都不知道：写明有一部分取不到，不说成「只剩不急的」
+    const partial = line.state === "partial" || !!line.partial;
+    const text =
+      line.state === "partial" ? t("decisions::「等你处理」有一部分暂时取不到，点开看看") : partial ? t("decisions::「等你处理」有一部分暂时取不到 · 另有 {n} 件不急", { n: line.later }) : t("decisions::{n} 件不急，有空看", { n: line.later });
     return (
-      <button type="button" data-decisions-home="later" onClick={() => go({ name: "decisions" })} className="flex w-full items-center gap-2 rounded-lg border border-border-soft bg-surface px-3 py-2.5 text-left text-caption text-ink-3 outline-none transition-colors duration-fast hover:bg-hover focus-visible:shadow-focus">
+      <button type="button" data-decisions-home={partial ? "partial" : "later"} onClick={() => go({ name: "decisions" })} className="flex w-full items-center gap-2 rounded-lg border border-border-soft bg-surface px-3 py-2.5 text-left text-caption text-ink-3 outline-none transition-colors duration-fast hover:bg-hover focus-visible:shadow-focus">
         <Inbox aria-hidden className="size-4 shrink-0" />
-        <span className="min-w-0 flex-1">{t("decisions::{n} 件不急，有空看", { n: v.later.length })}</span>
+        <span className="min-w-0 flex-1">{text}</span>
         <ChevronRight aria-hidden className="size-4 shrink-0" />
       </button>
     );
+  }
   const top = v.blocking[0];
   // 件数与侧栏同一个算法：取不到的那一类沿用上次取到的件数（model.ts homeLine）
-  const line = homeLine(s.desk, hidden, s.carry);
   const count = line.state === "blocking" ? line.count : String(v.blocking.length);
+  const plus = count.endsWith("+");
   return (
     <button
       type="button"
@@ -119,7 +125,7 @@ export function DecisionsHomeLine() {
         {count}
       </span>
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="text-ui font-medium text-ink">{t("decisions::{n} 件事等你决定", { n: count })}</span>
+        <span className="text-ui font-medium text-ink">{plus ? t("decisions::至少 {n} 件事等你决定", { n: count.slice(0, -1) }) : t("decisions::{n} 件事等你决定", { n: count })}</span>
         <span className="text-caption break-words text-ink-3">
           {t("decisions::最急的：{title}", { title: tx(top.title) })}
           {top.hot && <span className="text-warn-fg">{t("decisions::，{hot}", { hot: tx(top.hot) })}</span>}

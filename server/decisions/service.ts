@@ -54,12 +54,23 @@ async function dayStart(workspaceId: string, now: number, plusDays = 0): Promise
   return zonedTime(addDays(ymdInZone(now, tz), plusDays), 0, 0, tz);
 }
 
+/** 「正在重新做」的标记过了多久算这次没做完（进程中途挂掉）：回执回到上一个样子、能再点 */
+export const REDO_STALE_MS = 5 * 60_000;
+type ResultJson = { state?: string; redo?: boolean; at?: number; prev?: string | null; text?: DecisionText };
+/** 回执上现在算数的结果：「正在重新做」时用标记里存的上一句（没过 5 分钟时不给重新做） */
+function effectiveResult(raw: string | null): { raw: string | null; res: ResultJson | null; redoing: boolean } {
+  const res = parse<ResultJson | null>(raw, null);
+  if (res?.state !== "redoing") return { raw, res, redoing: false };
+  const prev = res.prev ?? null;
+  return { raw: prev, res: parse<ResultJson | null>(prev, null), redoing: Date.now() - Number(res.at ?? 0) < REDO_STALE_MS };
+}
+
 function receiptOf(r: DecisionReceiptRow): DecisionReceipt {
   const rev = parse<{ label?: DecisionText; redo?: DecisionText } | null>(r.revert, null);
-  // 撤回成功（结果写的是 done）之后，来源给过 redo 的：能再做一次
-  // 撤回真的做成了（结果写 done、来源没说「只是提交了评审」）才给「重新做」
-  const res = parse<{ state?: string; redo?: boolean } | null>(r.result, null);
-  const redo = r.revertedAt != null && rev?.redo && res?.state === "done" && res.redo !== false ? rev.redo : undefined;
+  // 撤回真的做成了（结果写 done、来源没说「只是提交了评审」）才给「重新做」；正在重新做时不给
+  const eff = effectiveResult(r.result);
+  const res = eff.res;
+  const redo = r.revertedAt != null && !eff.redoing && rev?.redo && res?.state === "done" && res.redo !== false ? rev.redo : undefined;
   return {
     id: r.id,
     itemId: r.itemId,
@@ -72,7 +83,7 @@ function receiptOf(r: DecisionReceiptRow): DecisionReceipt {
     ...(rev?.label && r.revertedAt == null ? { revertLabel: rev.label, ...(r.revertDelay ? { revertDelay: true } : {}) } : {}),
     ...(r.revertedAt != null ? { revertedAt: Number(r.revertedAt) } : {}),
     ...(redo ? { redoLabel: redo, ...(r.revertDelay ? { redoDelay: true } : {}) } : {}),
-    ...(r.result ? { result: parse(r.result, undefined) } : {}),
+    ...(eff.raw ? { result: parse(eff.raw, undefined) } : {}),
     ...(r.until != null ? { until: Number(r.until) } : {}),
     ...(r.link ? { link: parse<DecisionRoute | undefined>(r.link, undefined) } : {}),
   };
@@ -258,10 +269,13 @@ export async function redoDecision(ctx: Context, receiptId: string, o: { now?: n
   if (!row) fail(404, "找不到这次处理记录");
   const rev = parse<{ label?: DecisionText; data?: unknown; redo?: DecisionText } | null>(row.revert, null);
   const src = decisionSource(row.kind as DecisionKind);
-  const res = parse<{ state?: string; redo?: boolean } | null>(row.result, null);
+  const eff = effectiveResult(row.result);
+  const res = eff.res;
+  if (eff.redoing) fail(409, "这件事正在处理，稍等一下");
   if (row.revertedAt == null || !rev?.redo || !src?.redo || res?.state !== "done" || res.redo === false) fail(409, "这一步现在不用重新做");
-  // 先占住：revertedAt 留着、结果写成「正在重新做」——另一个标签页里旧的「恢复原样」（按 revertedAt 为空占）和第二次重新做（要求结果是 done）都进不来
-  const claimed = await repo(DecisionReceipts).update({ id: row.id, revertedAt: row.revertedAt!, result: row.result! }, { result: JSON.stringify({ state: "redoing", at: now }) });
+  // 先占住：revertedAt 留着、结果写成「正在重新做」并存下上一句（别处看到的仍是上一句）——另一个标签页里旧的「恢复原样」（按 revertedAt 为空占）
+  // 和第二次重新做都进不来；进程中途挂掉时过 5 分钟当作没做完（effectiveResult），能再点
+  const claimed = await repo(DecisionReceipts).update({ id: row.id, revertedAt: row.revertedAt!, result: row.result! }, { result: JSON.stringify({ state: "redoing", at: Date.now(), prev: eff.raw }) });
   if (!claimed.affected) fail(409, "这件事正在处理，稍等一下");
   try {
     const out = await src!.redo!(ctx, { data: rev!.data, receipt: receiptOf(row), now });
@@ -269,7 +283,7 @@ export async function redoDecision(ctx: Context, receiptId: string, o: { now?: n
     await repo(DecisionReceipts).update({ id: row.id }, patch);
     return receiptOf({ ...row, ...patch, revertedAt: null, result: null });
   } catch (e) {
-    await repo(DecisionReceipts).update({ id: row.id }, { result: row.result });
+    await repo(DecisionReceipts).update({ id: row.id }, { result: eff.raw });
     throw e;
   }
 }

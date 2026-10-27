@@ -252,7 +252,7 @@
 - **换个时间**：在原地换成「每天检查的时间 [09:00] 就这个时间 取消」，不弹对话框。
 - **叫上同事**：打开成员页同一个邀请抽屉；生成链接后关抽屉，会话里收一句。
 - **中途打字**：照常回答。回答完以后输入框上方（与「还没有接模型」「已更新记忆」同一个位置）一行「上手还差 N 步，下一步：X · 接着做 · ×」（`OnboardingResume.tsx`）；「接着做」把这一步在会话最后再问一次，× 这次打开不再出现。
-- 走查 `scripts/onboarding-walkthrough.mjs`：1440 / 390 两宽、键盘，另注入 `tokens-dark.css` 看新组件的暗色取值；截图在 `docs/product-review/onboarding/shots/`。
+- 走查 `scripts/onboarding-walkthrough.mjs`：1440 / 390 两宽、键盘，另注入 `tokens-dark.css` 看新组件的暗色取值（产品已有暗色主题后，任何走查都可以用 `scripts/dk-dark-preload.mjs` 整个换到暗色重跑）；截图在 `docs/product-review/onboarding/shots/`。
 
 ## 输入框
 

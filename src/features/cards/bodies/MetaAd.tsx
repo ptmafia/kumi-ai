@@ -73,12 +73,12 @@ export function MetaAdBody({ card, warnAt }: BodyProps<"meta_ad">) {
           {d.media.length > 1 && (
             <div className="absolute inset-x-0 bottom-2 flex justify-center gap-1">
               {d.media.map((_, i) => (
-                <button key={i} type="button" aria-label={t("第 {n} 张", { n: i + 1 })} aria-pressed={i === slide} onClick={() => setSlide(i)} className={cn("relative hit-area size-2 rounded-full outline-none focus-visible:shadow-focus", i === slide ? "bg-surface" : "bg-surface/50")} />
+                <button key={i} type="button" aria-label={t("第 {n} 张", { n: i + 1 })} aria-pressed={i === slide} onClick={() => setSlide(i)} className={cn("relative hit-area size-2 rounded-full outline-none focus-visible:shadow-focus", i === slide ? "bg-on-media" : "bg-on-media/50")} />
               ))}
             </div>
           )}
           {story && (
-            <p className="absolute inset-x-0 bottom-8 m-0 px-3 text-ui break-words text-ink-inverse">
+            <p className="absolute inset-x-0 bottom-8 m-0 px-3 text-ui break-words text-on-media">
               <Warned w={warnAt?.("primaryText")}>{text}</Warned>
             </p>
           )}

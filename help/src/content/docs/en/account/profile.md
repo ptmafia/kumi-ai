@@ -1,6 +1,6 @@
 ---
-title: Account, language, email alerts and multiple workspaces
-description: In the account menu, change your display name, email and password, switch the interface language, turn on the daily email for automated rule alerts, and switch or create workspaces; plus what to do about signing in, accepting invites and expired sessions.
+title: Account, language, appearance, email alerts and multiple workspaces
+description: In the account menu, change your display name, email and password, switch the interface language and light / dark appearance, turn on the daily email for automated rule alerts, and switch or create workspaces; plus what to do about signing in, accepting invites and expired sessions.
 type: how-to
 audience: human
 assets: [conversation, memory]
@@ -32,6 +32,7 @@ From top to bottom:
 | **Workspace settings** | Every role can open it, showing only the sections you can see |
 | **Account settings** | Change display name, email and password; view your user ID |
 | **Personalization** | Your memories, actions that run automatically, preferences for "Today" on Home; see [Memory and team instructions](/en/memory/memory/) |
+| **Appearance** | System / Light / Dark; the small text on the right of this row shows your current choice |
 | **Language** | 简体中文 / English / 日本語 |
 | **Also email me automated rule alerts (once a day)** | Only appears when this deployment has email set up and this workspace has automated rules that notify other people |
 | **Sign out** | Signs out of the current account |
@@ -51,6 +52,7 @@ These are all personal settings, and Kumi doesn't change them for you. You don't
 | Kumi does | You do |
 |---|---|
 | Saves the language to your account, so it's the same on every device; reloads the whole page after switching | Choose a language |
+| Saves the appearance to your account, so it's the same on every device; switches right away without reloading or losing what you're writing | Choose an appearance |
 | After a password change, signs you out on all other devices, keeping the current one | Remember the new password |
 | After an email change, sends a verification email to the new address; you can keep using Kumi until it's verified | Click the verification link in the new mailbox |
 | Before switching workspaces, asks you first if there are unsaved edits | Choose the workspace to go to |
@@ -72,6 +74,14 @@ These are all personal settings, and Kumi doesn't change them for you. You don't
 3. The page reloads, and buttons, menus, and the question cards and buttons Kumi generates switch to the new language.
 
 You can also switch the language in the top-right of the sign-in page. With the Japanese interface, plans are shown in yen by default.
+
+## Switch between light and dark
+
+1. Account menu → **Appearance**.
+2. Choose **System**, **Light** or **Dark**. The default is **System**: when your computer or phone switches to dark mode, Kumi turns dark too.
+3. The whole interface changes right away, without reloading the page; the message you're writing and any unsaved edits stay.
+
+The choice is saved to your account, so it's the same when you sign in on another device. Charts, confirmation cards, Today on the home page, Waiting for you, and the authorization page that opens when you connect a platform all follow it. Apps, and the report pages and email previews Kumi generates, keep their own colors and don't turn dark. If the choice can't be saved (for example, you're offline), Kumi switches back and shows "Couldn't change the appearance".
 
 ## Switch and create workspaces
 

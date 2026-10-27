@@ -181,6 +181,8 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   "billing.subscription.renew": msg("audit::恢复订阅"),
   "billing.subscription.admin_update": msg("audit::平台管理员修改订阅"),
   "billing.seats.change": msg("audit::修改编辑者席位"),
+  "billing.seats.schedule": msg("audit::预约下个周期减少编辑者席位"),
+  "billing.seats.schedule.undo": msg("audit::撤回减少编辑者席位"),
   "billing.credits.purchase": msg("audit::购买积分"),
   "billing.credits.grant": msg("audit::发放积分"),
   "billing.credits.clawback": msg("audit::扣回积分"),

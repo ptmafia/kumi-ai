@@ -207,3 +207,39 @@ test("色值与 tokens.css 一致；有效期文案与 STATE_TTL 一致", () => 
   }
   assert.equal(OAUTH_STATE_TTL_MINUTES * 60 * 1000, STATE_TTL);
 });
+
+// ---------- 暗色主题（docs/superpowers/specs/2026-10-26-dk-design.md §五）：回调页与授权出错页跟着 Kumi 的外观 ----------
+test("暗色色值与 tokens-dark.css 一致；两套键相同", async () => {
+  const { PAGE_TOKENS_DARK } = await import("../server/page-tokens.ts");
+  const light = readFileSync(new URL("../src/styles/tokens.css", import.meta.url), "utf8");
+  const dark = readFileSync(new URL("../src/styles/tokens-dark.css", import.meta.url), "utf8");
+  const val = (k: string): string => {
+    const pick = (css: string) => new RegExp(`\\n\\s*${k}:\\s*([^;]+);`).exec(css)?.[1].trim();
+    let v = pick(dark) ?? pick(light)!;
+    const ref = /^var\((--[\w-]+)\)$/.exec(v);
+    if (ref) v = val(ref[1]);
+    return v;
+  };
+  assert.deepEqual(Object.keys(PAGE_TOKENS_DARK).sort(), Object.keys(PAGE_TOKENS).sort());
+  for (const [k, v] of Object.entries(PAGE_TOKENS_DARK)) assert.equal(v, val(k), k);
+});
+
+test("回调页：cookie 选了深色 → <html data-theme=dark>；没选（跟随系统）→ 按 prefers-color-scheme；标志两种外观各一份", async () => {
+  const { pageThemeFromCookie } = await import("../server/page-tokens.ts");
+  assert.equal(pageThemeFromCookie("a=1; kumi-theme=dark; b=2"), "dark");
+  assert.equal(pageThemeFromCookie("kumi-theme=light"), "light");
+  assert.equal(pageThemeFromCookie("kumi-theme=system"), undefined);
+  assert.equal(pageThemeFromCookie("kumi-theme=purple"), undefined);
+  assert.equal(pageThemeFromCookie(undefined), undefined);
+
+  const dark = render({ state: "ok", service: svc, theme: "dark" }).html;
+  assert.match(dark, /<html lang="zh-CN" data-theme="dark">/);
+  const auto = render({ state: "ok", service: svc }).html;
+  assert.match(auto, /<html lang="zh-CN">/);
+  assert.match(auto, /@media \(prefers-color-scheme: ?dark\)\{:root:not\(\[data-theme=light\]\)\{/);
+  assert.match(auto, /:root\[data-theme=dark\]\{[^}]*--canvas:#1d1c1a/);
+  assert.match(auto, /src="\/brand\/logo\.svg"[^>]*class="on-light"/);
+  assert.match(auto, /src="\/brand\/logo-white\.svg"[^>]*class="on-dark"/);
+  // 卡片阴影也走变量，不写死暖棕
+  assert.doesNotMatch(auto, /rgb\(43 41 38/);
+});

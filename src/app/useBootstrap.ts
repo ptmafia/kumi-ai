@@ -1,4 +1,5 @@
 import { adoptAccountLocale, locale } from "@/lib/i18n";
+import { adoptAccountTheme } from "@/lib/theme";
 import { setMcpAppsAvailable } from "@/features/ui-host/platform";
 import { localizeExamples } from "../../shared/example-content.ts";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -37,6 +38,8 @@ export function useBootstrap(currentSessionId: string | null) {
         if (st.status === "ready") setPreviewHosts(previewHostsFrom(st.data.settings));
         if (st.status === "ready") setMcpAppsAvailable(!!(st.data.settings as { mcpApps?: { available?: boolean } }).mcpApps?.available);
         // 账号上存的界面语言优先于本机（换设备也一致）；不一致时记下并整页刷新一次
+        // 外观同理（不刷新，直接换）：每个账号每次加载只采用一次
+        if (st.status === "ready") adoptAccountTheme(st.data.user.theme, st.data.user.id);
         if (st.status === "ready") adoptAccountLocale(st.data.user.locale, (l) => patch("/auth/locale", { locale: l }));
         setState(st);
       },

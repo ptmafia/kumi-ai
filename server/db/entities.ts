@@ -11,7 +11,7 @@ const bigintToNumber = {
     v === null || v === undefined ? null : Number(v),
 };
 
-export type UserRow = { id: string; email: string; name: string; password: string; createdAt: number; locale?: string | null; /** 邮箱验证时间（迁移 1758000050000-Billing；写入见 server/email-verify.ts）：PLATFORM_ADMIN_EMAILS 只认已验证的；改邮箱后清空 */ emailVerifiedAt?: number | null };
+export type UserRow = { id: string; email: string; name: string; password: string; createdAt: number; locale?: string | null; /** 外观（system / light / dark），空 = 按本机 / 系统（迁移 1758000079700-UserTheme） */ theme?: string | null; /** 邮箱验证时间（迁移 1758000050000-Billing；写入见 server/email-verify.ts）：PLATFORM_ADMIN_EMAILS 只认已验证的；改邮箱后清空 */ emailVerifiedAt?: number | null };
 export type AuthSessionRow = { token: string; userId: string; expiresAt: number };
 export type WorkspaceRow = { id: string; name: string; createdAt: number; settings: string };
 /** ruleMail：自动规则的每日汇总邮件开关（1 = 收，默认），迁移 1758000040000-OntologyP1；
@@ -295,6 +295,8 @@ export type RunRow = { id: string; workspaceId: string; sessionId: string; statu
  */
 export type BillingSubscriptionRow = {
   id: string; workspaceId: string; plan: string; planVersion: string; status: string; interval: string; currency: string; seats: number;
+  /** 下个周期起的编辑者席位数（B2：已安排减少额外席位；null = 没有安排）。seats 仍是本期能用的席位 */
+  seatsNext?: number | null;
   price: string | null; overrides: string | null; periodStart: number; periodEnd: number | null; trialEndsAt: number | null; cancelAt: number | null;
   scheduled: string | null; channel: string; customerRef: string | null; subscriptionRef: string | null;
   paymentMethod: string | null; billingDetails: string | null; pastDueSince: number | null; freeMailTrial: number; createdAt: number; updatedAt: number;
@@ -618,6 +620,8 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       createdAt: ms({ nullable: false }),
       // 界面语言（zh / en / ja），空 = 跟随浏览器
       locale: key({ nullable: true, length: 16 }),
+      // 外观（system / light / dark），空 = 按本机 / 系统（docs/superpowers/specs/2026-10-26-dk-design.md）
+      theme: key({ nullable: true, length: 16 }),
       // 邮箱验证时间（迁移 1758000050000-Billing）：平台管理员按邮箱识别时只认已验证的
       emailVerifiedAt: ms({ nullable: true }),
     },
@@ -2296,6 +2300,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       interval: vc(8),
       currency: vc(3),
       seats: int({ nullable: false, default: 0 }),
+      seatsNext: int({ nullable: true }),
       price: text({ nullable: true }),
       overrides: text({ nullable: true }),
       periodStart: ms({ nullable: false }),

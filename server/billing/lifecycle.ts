@@ -175,7 +175,12 @@ export async function syncStripeSubscription(remote: RemoteSubscription, now: nu
       def = planFrom(c, plan);
     }
     const price: PriceSnapshot | null = def.prices[currency]?.[interval] ?? null;
-    const seats = (def.entitlements.editorSeatsIncluded ?? 0) + remote.extraSeats;
+    const remoteSeats = (def.entitlements.editorSeatsIncluded ?? 0) + remote.extraSeats;
+    // B2：同一周期里付款平台那边的席位比本期少 = 所有者安排了下个周期减少（scheduleSeats，不按比例）——本期席位照常可用，
+    // 记下期席位；进入新周期（续费、改周期）或数量回到本期（撤回）时落成付款平台的数量、清掉安排
+    const pendingCut = ours && row.channel === "stripe" && row.periodEnd != null && remote.periodEnd <= Number(row.periodEnd) && remoteSeats < Number(row.seats);
+    const seats = pendingCut ? Number(row.seats) : remoteSeats;
+    const seatsNext = pendingCut ? remoteSeats : null;
     const status: SubscriptionStatus = remote.status === "past_due" || remote.status === "unpaid" ? "past_due" : remote.cancelAtPeriodEnd ? "canceled" : "active";
     const scheduled = parseJson<{ plan: PlanId; interval: Interval; at: number } | null>(row.scheduled, null);
     const keepScheduled = scheduled && !(scheduled.plan === plan && scheduled.interval === interval) && status !== "canceled";
@@ -186,6 +191,7 @@ export async function syncStripeSubscription(remote: RemoteSubscription, now: nu
       interval,
       currency,
       seats,
+      seatsNext,
       price: price ? JSON.stringify(price) : null,
       periodStart: remote.periodStart,
       periodEnd: remote.periodEnd,
@@ -218,7 +224,8 @@ export async function syncStripeSubscription(remote: RemoteSubscription, now: nu
 
 // ---------------------------------------------------------------- 降为免费版
 
-export type FreeReason = "canceled" | "stripe_canceled" | "past_due" | "admin";
+/** canceled_overdue：所有者在付款逾期时自助取消（B2，立即生效） */
+export type FreeReason = "canceled" | "stripe_canceled" | "past_due" | "canceled_overdue" | "admin";
 
 /**
  * 转免费版（取消到期、Stripe 订阅被删、逾期 30 天）：数据保留，超出免费版配额的只拦新建。未付的线下账单作废。
@@ -236,6 +243,7 @@ export async function toFree(workspaceId: string, o: { now: number; reason: Free
       status: "active",
       interval: "none",
       seats: free.entitlements.editorSeatsIncluded ?? 1,
+      seatsNext: null,
       price: null,
       periodStart: o.now,
       periodEnd: null,
@@ -286,6 +294,7 @@ export async function subscriptionView(workspaceId: string): Promise<Subscriptio
     interval: sub.interval as Interval,
     currency: sub.currency as Currency,
     seats: Number(sub.seats) || 0,
+    seatsNext: sub.seatsNext == null ? null : Number(sub.seatsNext),
     editors: await editorCount(workspaceId),
     periodStart: Number(sub.periodStart) || 0,
     periodEnd: n(sub.periodEnd),

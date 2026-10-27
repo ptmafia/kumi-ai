@@ -258,7 +258,8 @@ export function UpgradeDialog({
     // 金额连额外编辑者席位一起算（B11 通读第 2 轮：只写基础价，看不出要不要为多出的席位付钱）
     const l = locale();
     const cur = overview.currency;
-    const extra = Math.max(0, sub.seats - (sub.entitlements.editorSeatsIncluded ?? sub.seats));
+    // 已安排减少额外席位（B2）时，降级后带过去的是下期的席位
+    const extra = Math.max(0, (sub.seatsNext ?? sub.seats) - (sub.entitlements.editorSeatsIncluded ?? sub.seats));
     const next = planTotal(offer, interval, extra);
     const money = (n: number) => withTax(formatMoney(n, cur, l));
     const nextText = next

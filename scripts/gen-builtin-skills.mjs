@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // 把 server/engine/builtin-skills/<name>/ 下的文件内嵌成 TS 模块（服务端由 esbuild 打包，运行时不读仓库路径）。
 // 同时从 Kumi 的设计 tokens 生成 app-creator 模板的 kumi-theme.css。
-// 改了内置技能的任何文件（或 src/styles/tokens.css、scripts/app-theme/）后运行：npm run gen:skills（tests/engine-skill-creator.test.ts 会检查是否同步）。
+// 改了内置技能的任何文件（或 src/styles/tokens.css、tokens-dark.css、scripts/app-theme/）后运行：npm run gen:skills（tests/engine-skill-creator.test.ts 会检查是否同步）。
 // 另外把 server/mcp-server/skills/<name>/ 内嵌成 server/mcp-server/skills.generated.ts（Kumi 作为 MCP 服务端对外提供的技能，带每个文件的 sha256 与字节数）。
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
@@ -18,15 +18,23 @@ const themeOut = join(root, "app-creator/templates/vite-ts/src/kumi-theme.css");
  * 变量直接取自 Kumi 的 src/styles/tokens.css（:root 与 @theme 里的颜色、字体、圆角、阴影、字阶，跳过 Tailwind 的 --color-* 别名与只给标志用的 --logo-*），
  * 再接上 scripts/app-theme/components.css（与 Kumi 组件同尺寸同配色的按钮、输入框、卡片……）。Kumi 改了 tokens 后重新生成即可同步。
  */
-export function renderTheme(tokens, components) {
-  const decls = [...tokens.matchAll(/^\s*(--(?!color-|logo-)[\w-]+):\s*([^;]+);/gm)].map(([, n, v]) => `  ${n}: ${v.trim()};`);
+export function renderTheme(tokens, components, dark = "") {
+  const pick = (css) => [...css.matchAll(/^\s*(--(?!color-|logo-)[\w-]+):\s*([^;]+);/gm)].map(([, n, v]) => `  ${n}: ${v.trim()};`);
+  // 暗色块（src/styles/tokens-dark.css）：应用在 <html data-kumi-theme="follow"> 时由 kumi-sdk.js 按 Kumi 的外观写 data-theme（docs/superpowers/specs/2026-10-26-dk-design.md §五）
+  const darkDecls = dark ? pick(dark) : [];
   return (
     "/* 由 Kumi 生成，不要手改：与 Kumi 主界面同一套设计变量与组件样式。应用只用这里的变量和类，不要另起配色。 */\n" +
-    `:root {\n${decls.join("\n")}\n}\n\n` +
+    `:root {\n${pick(tokens).join("\n")}\n}\n\n` +
+    (darkDecls.length
+      ? `:root[data-theme="dark"] {\n  color-scheme: dark;\n${darkDecls.join("\n")}\n}\n\n` +
+        // 跟随的应用握手前还不知道 Kumi 的外观：先按系统猜，系统深色时不闪白
+        `@media (prefers-color-scheme: dark) {\n  :root[data-kumi-theme="follow"]:not([data-theme]) {\n    color-scheme: dark;\n${darkDecls.map((d) => "  " + d).join("\n")}\n  }\n}\n\n`
+      : "") +
     components
   );
 }
-const theme = renderTheme(readFileSync(tokensCss, "utf8"), readFileSync(componentsCss, "utf8"));
+const tokensDarkCss = new URL("../src/styles/tokens-dark.css", import.meta.url).pathname;
+const theme = renderTheme(readFileSync(tokensCss, "utf8"), readFileSync(componentsCss, "utf8"), readFileSync(tokensDarkCss, "utf8"));
 
 function walk(dir) {
   const files = [];

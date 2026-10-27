@@ -6,6 +6,7 @@ import { AppFrame } from "@/components/AppFrame";
 import { previewEmbedUrl } from "@/components/PreviewFrame";
 import { Button } from "@/components/ui/button";
 import { locale, localeTag, t } from "@/lib/i18n";
+import { onThemeChange, resolvedTheme } from "@/lib/theme";
 import { startPreviewHost } from "./previewHost";
 import { useUiPrompts } from "./UiPrompts";
 
@@ -50,7 +51,7 @@ export function PreviewAppView({ url: rawUrl, handle, title }: { url: string; ha
       win: window as unknown as Parameters<typeof startPreviewHost>[0]["win"],
       frameWindow: () => frame.current?.contentWindow,
       origin,
-      context: () => ({ theme: "light", locale: localeTag(), containerDimensions: { width: frame.current?.clientWidth ?? 0, height: frame.current?.clientHeight ?? 0 } }),
+      context: () => ({ theme: resolvedTheme(), locale: localeTag(), containerDimensions: { width: frame.current?.clientWidth ?? 0, height: frame.current?.clientHeight ?? 0 } }),
       confirm: (req) => latest.current.confirmTool(req),
       openLink: async (link) => {
         let u: URL;
@@ -70,7 +71,12 @@ export function PreviewAppView({ url: rawUrl, handle, title }: { url: string; ha
       },
     }).then(({ host, error }) => {
       if (!live) return host.dispose();
-      dispose = () => host.dispose();
+      // Kumi 换了外观：告诉预览里的界面（模板跟随时会跟着换）
+      const offTheme = onThemeChange((t) => host.setContext({ theme: t }));
+      dispose = () => {
+        offTheme();
+        host.dispose();
+      };
       if (error) setProblem(error.message);
       setReady(true);
     });

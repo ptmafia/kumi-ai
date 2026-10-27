@@ -6,7 +6,7 @@ import { guardImeEscape } from "@/lib/ime";
 
 // 兜底限高（审查 S-02）：菜单再长也不超过可用高度与 480px，超出在内部滚动。DropdownMenu 只放「操作」，数据列表用 Combobox
 export const MENU_CONTENT_CLASS =
-  "z-50 max-h-[min(480px,var(--radix-dropdown-menu-content-available-height))] min-w-40 overflow-x-hidden overflow-y-auto rounded-lg border border-border-soft bg-surface p-1 text-ink shadow-pop duration-base ease-standard data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95";
+  "z-50 max-h-[min(480px,var(--radix-dropdown-menu-content-available-height))] min-w-40 overflow-x-hidden overflow-y-auto rounded-lg border border-border-soft bg-raised p-1 text-ink shadow-pop duration-base ease-standard data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95";
 
 export function DropdownMenu(props: React.ComponentProps<typeof DropdownMenuPrimitive.Root>) {
   return <DropdownMenuPrimitive.Root data-slot="dropdown-menu" {...props} />;
@@ -38,7 +38,7 @@ export function DropdownMenuItem({
       data-slot="dropdown-menu-item"
       data-variant={variant}
       className={cn(
-        "relative flex cursor-default select-none items-center gap-2 rounded-md px-2 py-1.5 text-ui outline-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-hover data-[variant=destructive]:text-err-fg data-[variant=destructive]:data-[highlighted]:bg-err-bg [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        "relative flex cursor-default select-none items-center gap-2 rounded-md px-2 py-1.5 text-ui outline-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-raised-hover data-[variant=destructive]:text-err-fg data-[variant=destructive]:data-[highlighted]:bg-err-bg [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
         inset && "pl-8",
         className,
       )}
@@ -51,7 +51,7 @@ export function DropdownMenuCheckboxItem({ className, children, checked, ...prop
     <DropdownMenuPrimitive.CheckboxItem
       data-slot="dropdown-menu-checkbox-item"
       checked={checked}
-      className={cn("relative flex cursor-default select-none items-center gap-2 rounded-md py-1.5 pr-2 pl-8 text-ui outline-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-hover", className)}
+      className={cn("relative flex cursor-default select-none items-center gap-2 rounded-md py-1.5 pr-2 pl-8 text-ui outline-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-raised-hover", className)}
       {...props}
     >
       <span className="absolute left-2 flex size-4 items-center justify-center">
@@ -71,7 +71,7 @@ export function DropdownMenuRadioItem({ className, children, ...props }: React.C
   return (
     <DropdownMenuPrimitive.RadioItem
       data-slot="dropdown-menu-radio-item"
-      className={cn("relative flex cursor-default select-none items-center gap-2 rounded-md py-1.5 pr-2 pl-8 text-ui outline-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-hover", className)}
+      className={cn("relative flex cursor-default select-none items-center gap-2 rounded-md py-1.5 pr-2 pl-8 text-ui outline-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-raised-hover", className)}
       {...props}
     >
       <span className="absolute top-2 left-2 flex size-4 items-center justify-center">
@@ -84,7 +84,7 @@ export function DropdownMenuRadioItem({ className, children, ...props }: React.C
   );
 }
 export function DropdownMenuSeparator({ className, ...props }: React.ComponentProps<typeof DropdownMenuPrimitive.Separator>) {
-  return <DropdownMenuPrimitive.Separator data-slot="dropdown-menu-separator" className={cn("-mx-1 my-1 h-px bg-divider", className)} {...props} />;
+  return <DropdownMenuPrimitive.Separator data-slot="dropdown-menu-separator" className={cn("-mx-1 my-1 h-px bg-raised-divider", className)} {...props} />;
 }
 export function DropdownMenuShortcut({ className, ...props }: React.ComponentProps<"span">) {
   return <span data-slot="dropdown-menu-shortcut" className={cn("ml-auto text-caption text-ink-3", className)} {...props} />;
@@ -98,7 +98,7 @@ export function DropdownMenuSubTrigger({ className, children, ...props }: React.
     <DropdownMenuPrimitive.SubTrigger
       data-slot="dropdown-menu-sub-trigger"
       className={cn(
-        "flex cursor-default select-none items-center gap-2 rounded-md px-2 py-1.5 text-ui outline-none data-[highlighted]:bg-hover data-[state=open]:bg-hover [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        "flex cursor-default select-none items-center gap-2 rounded-md px-2 py-1.5 text-ui outline-none data-[highlighted]:bg-raised-hover data-[state=open]:bg-hover [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
         className,
       )}
       {...props}

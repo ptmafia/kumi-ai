@@ -4,6 +4,7 @@ import { z } from "zod";
 import { LessThan, Not } from "typeorm";
 import { repo, isUniqueViolation, isSerializationFailure } from "./db/data-source.ts";
 import { ExpiringMap } from "./rate-window.ts";
+import { normalizeThemePref, type ThemePref } from "../shared/theme.ts";
 import { Users, AuthSessions } from "./db/entities.ts";
 import {
   id,
@@ -44,18 +45,18 @@ function sessionToken(req: Pick<IncomingMessage, "headers">): string | undefined
 }
 export async function getUser(
   req: IncomingMessage,
-): Promise<{ id: string; email: string; name: string; locale: string | null; emailVerified: boolean } | undefined> {
+): Promise<{ id: string; email: string; name: string; locale: string | null; theme: ThemePref | null; emailVerified: boolean } | undefined> {
   const raw = sessionToken(req);
   if (!raw) return undefined;
   const row = await repo(AuthSessions)
     .createQueryBuilder("s")
     .innerJoin("users", "u", "s.userId = u.id")
-    .select(["u.id AS id", "u.email AS email", "u.name AS name", "u.locale AS locale", "u.emailVerifiedAt AS verifiedat"])
+    .select(["u.id AS id", "u.email AS email", "u.name AS name", "u.locale AS locale", "u.theme AS theme", "u.emailVerifiedAt AS verifiedat"])
     .where("s.token = :token", { token: sha(raw) })
     .andWhere("s.expiresAt > :t", { t: now() })
     .getRawOne();
   // 邮箱是否已验证（server/email-verify.ts）：账号设置里邮箱旁的「未验证 · 重新发送」据此显示
-  return row ? { id: row.id, email: row.email, name: row.name, locale: row.locale ?? null, emailVerified: row.verifiedat != null } : undefined;
+  return row ? { id: row.id, email: row.email, name: row.name, locale: row.locale ?? null, theme: normalizeThemePref(row.theme), emailVerified: row.verifiedat != null } : undefined;
 }
 export async function requireUser(req: IncomingMessage) {
   const u = await getUser(req);

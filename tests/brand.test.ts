@@ -81,7 +81,8 @@ test("KumiLogo：竖版与 mono / white 变体", () => {
   assert.doesNotMatch(stacked, /linearGradient/);
   assert.match(stacked, /fill="currentColor"/);
   const white = renderToStaticMarkup(h(KumiLogo, { variant: "white" }));
-  assert.match(white, /fill="var\(--ink-inverse\)"/);
+  // 白色版字标放在深色底上：固定白色，不跟着 ink-inverse 在暗色外观下变黑（暗色主题代码复核 Minor 5）
+  assert.match(white, /fill="var\(--logo-white-dot-from\)"/);
 });
 
 test("标志几何：三个圆点等大、互成 120°，墨迹贴满 240 方框", () => {

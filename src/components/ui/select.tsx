@@ -6,7 +6,7 @@ import { controlClass } from "./control";
 
 /** 下拉选择的弹层：限高 min(420px, 可用高度)，内部滚动（docs/ui-lists.md） */
 export const SELECT_CONTENT_CLASS =
-  "relative z-50 max-h-[min(420px,var(--radix-select-content-available-height))] min-w-[8rem] origin-(--radix-select-content-transform-origin) overflow-x-hidden overflow-y-auto rounded-lg border border-border-soft bg-surface p-1 text-ink shadow-pop duration-base ease-standard data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95";
+  "relative z-50 max-h-[min(420px,var(--radix-select-content-available-height))] min-w-[8rem] origin-(--radix-select-content-transform-origin) overflow-x-hidden overflow-y-auto rounded-lg border border-border-soft bg-raised p-1 text-ink shadow-pop duration-base ease-standard data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95";
 
 export function Select(props: React.ComponentProps<typeof SelectPrimitive.Root>) {
   return <SelectPrimitive.Root data-slot="select" {...props} />;
@@ -80,7 +80,7 @@ export function SelectItem({ className, children, hint, ...props }: React.Compon
     <SelectPrimitive.Item
       data-slot="select-item"
       className={cn(
-        "relative flex w-full cursor-default select-none items-center gap-2 rounded-md py-1.5 pr-8 pl-2 text-ui outline-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-hover",
+        "relative flex w-full cursor-default select-none items-center gap-2 rounded-md py-1.5 pr-8 pl-2 text-ui outline-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-raised-hover",
         // 有右侧补充时窄屏放不下就折到下一行（不把下拉撑出窗口）
         hint != null && "flex-wrap gap-y-0",
         className,
@@ -98,5 +98,5 @@ export function SelectItem({ className, children, hint, ...props }: React.Compon
   );
 }
 export function SelectSeparator({ className, ...props }: React.ComponentProps<typeof SelectPrimitive.Separator>) {
-  return <SelectPrimitive.Separator data-slot="select-separator" className={cn("-mx-1 my-1 h-px bg-divider", className)} {...props} />;
+  return <SelectPrimitive.Separator data-slot="select-separator" className={cn("-mx-1 my-1 h-px bg-raised-divider", className)} {...props} />;
 }

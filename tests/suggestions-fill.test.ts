@@ -80,6 +80,22 @@ test("连接：补上 → 新会话里先接后答确定地走、停在「去连
   assert.equal(d.session.build?.target?.id, dr.body.id, "复用草稿，目标是它");
   assert.equal(kumiCalls.length, 0, "先接后答确定地走，不问模型");
   assert.match(JSON.stringify(d.messages), /去连接/);
+  // p2：第一句不再由 Kumi 代发「（来自「等你处理」的建议补上）…」，会话页顶部一条系统横幅写来源（fillOrigin）
+  const first = (d.messages as any[]).find((m) => m.role === "user");
+  assert.match(JSON.stringify(first.content), /帮我接入 Meta/);
+  assert.doesNotMatch(JSON.stringify(d.messages), /来自「等你处理」/);
+  assert.equal(d.fillOrigin?.kind, "connection");
+  assert.ok(d.fillOrigin?.by, "写谁同意的");
+  assert.ok(d.fillOrigin?.at);
+  assert.match(JSON.stringify(d.fillOrigin?.title), /\{platform\}/);
+  // 模型照样知道来源：第一轮的隐藏提示里写着，之后的轮次从记录里看到（不再重复加）
+  const turn2 = await app.request(`/sessions/${sid}/runs`, "POST", { input: "好了吗" });
+  assert.equal(turn2.status, 201, turn2.text);
+  await settle(sid);
+  const seen = JSON.stringify(kumiCalls.at(-1)?.messages ?? []);
+  assert.equal((seen.match(/在「等你处理」里同意了「建议补上：/g) ?? []).length, 1, seen.slice(0, 2000));
+  assert.equal(await F.fillHintFor(ws, sid), null, "第二轮起不再加");
+  kumiCalls.length = 0;
   assert.equal(await itemOf(a.id), undefined, "拍板后不在清单里");
   const cred = await app.request(`/integrations/${dr.body.id}/credentials`, "PUT", { scope: "workspace", credentials: JSON.parse(fake.integrations().meta.secret) });
   assert.equal(cred.status, 200, cred.text);

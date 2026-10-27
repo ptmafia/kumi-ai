@@ -21,7 +21,7 @@ import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
 import { dt, type DecisionOutcome, type DecisionText } from "../../shared/decisions.ts";
 import { platformLabel } from "../../shared/ontology/labels.ts";
 import { hasStandardWriteAction, STANDARD_WRITE_ACTIONS, writeScopeGranted, type StandardPlatform } from "../../shared/ontology/standard-actions.ts";
-import { suggestionTitle, type SuggestionDetail, type SuggestionKind } from "../../shared/suggestions.ts";
+import { suggestionTitle, type FillOrigin, type SuggestionDetail, type SuggestionKind } from "../../shared/suggestions.ts";
 import { detailOf, parseJson } from "./service.ts";
 import { onRunFinished } from "../engine/run-hooks.ts";
 
@@ -91,6 +91,32 @@ export async function fillPlatformOf(workspaceId: string, sessionId: string): Pr
   return s ? ((detailOf(s).platform as StandardPlatform | undefined) ?? null) : null;
 }
 
+/**
+ * 这个会话是不是「补上」开的（会话页顶部的横幅「来自「等你处理」的建议补上：…」）：种类、标题、谁同意的、什么时候。不是返回 null。
+ * 看得到这个会话的人都看得到（会话本身的权限已经在读会话时查过）。
+ */
+export async function fillOriginOf(ctx: Context, sessionId: string): Promise<FillOrigin | null> {
+  const s = await repo(Suggestions).findOne({ where: { workspaceId: ctx.workspaceId, fillSessionId: sessionId } });
+  if (!s || !s.decidedBy) return null;
+  const by = await repo(Users).findOne({ where: { id: s.decidedBy }, select: { id: true, name: true } });
+  return { kind: s.kind as SuggestionKind, title: suggestionTitle(s.kind as SuggestionKind, detailOf(s)), by: by?.name ?? "", at: Number(s.decidedAt ?? s.since) };
+}
+
+/**
+ * 给模型的上下文（原来写在第一句里的「（来自「等你处理」的建议补上）」）：连接类补上开的会话、还在补、只有这一轮时，
+ * 隐藏提示里加一句来源（会话里不显示、留在记录里，之后的轮次从记录里看到，不再重复加）。不是返回 null。
+ */
+export async function fillHintFor(workspaceId: string, sessionId: string): Promise<string | null> {
+  const s = await repo(Suggestions).findOne({ where: { workspaceId, fillSessionId: sessionId, status: "building", kind: "connection" } });
+  if (!s) return null;
+  if ((await repo(Runs).count({ where: { workspaceId, sessionId } })) > 1) return null;
+  const who = s.decidedBy ? ((await repo(Users).findOne({ where: { id: s.decidedBy }, select: { id: true, name: true } }))?.name ?? "") : "";
+  const d = detailOf(s);
+  const platform = platformLabel(String(d.platform ?? ""), d.term);
+  // i18n-ignore：给模型看的提示
+  return `这个会话是${who ? ` ${who} ` : "所有者"}在「等你处理」里同意了「建议补上：接入 ${platform} 的数据」后开的，下面这句由系统代发：不用再问要不要接，直接接；接好后告诉大家以后问到 ${platform} 就能直接答。`;
+}
+
 const titleText = (s: SuggestionRow, locale: Locale) => {
   const t = suggestionTitle(s.kind as SuggestionKind, detailOf(s));
   return translate(locale, t.m, t.p);
@@ -158,7 +184,8 @@ export async function startFill(ctx: Context, s: SuggestionRow, mode: "fill" | "
       const platform = String(d.platform ?? "");
       const label = platformLabel(platform, d.term);
       const name = translate(locale, msg("补上：接入 {platform}"), { platform: label });
-      const text = translate(locale, msg("（来自「等你处理」的建议补上）帮我接入 {platform} 的数据，接好后大家问到 {platform} 就能直接答"), { platform: label }).replace(/(?<=[぀-ヿ一-鿿]) (?=[぀-ヿ一-鿿])/g, "");
+      // 第一句只写要做的事；来源（「等你处理」的建议补上）由会话页顶部的横幅写（fillOriginOf），模型从这一轮的隐藏提示里知道（fillHintFor）
+      const text = translate(locale, msg("帮我接入 {platform} 的数据，接好后大家问到 {platform} 就能直接答"), { platform: label }).replace(/(?<=[぀-ヿ一-鿿]) (?=[぀-ヿ一-鿿])/g, "");
       const prevStatus = await platformIntegrations(ctx, platform).catch(() => ({}));
       const f = await fillSession(ctx, name, text, locale);
       await set({ fillSessionId: f.sid, result: JSON.stringify({ prevStatus } satisfies FillResult) });

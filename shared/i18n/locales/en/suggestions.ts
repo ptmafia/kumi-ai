@@ -63,7 +63,7 @@ const dict: Record<string, string> = {
   "整理「{term}」：{need}。数都用团队口径算，写明期间和出处；和上一期比，指出变化最大的两三处。": "Put together \"{term}\": {need}. Use team definitions for every number and state the period and source; compare with the previous period and point out the two or three biggest changes.",
   "已建好「{name}」：每周一 9:00 发给你，先跑一次给你看": "\"{name}\" is set up: it arrives every Monday at 9:00. Running it once now so you can see it",
   "补上：接入 {platform}": "Set up: connect {platform}",
-  "（来自「等你处理」的建议补上）帮我接入 {platform} 的数据，接好后大家问到 {platform} 就能直接答": "(From a suggestion in Waiting for you) Connect our {platform} data so questions about {platform} get answered directly",
+  "帮我接入 {platform} 的数据，接好后大家问到 {platform} 就能直接答": "Connect our {platform} data so questions about {platform} get answered directly",
   "已开始补上：在会话里完成 {platform} 的授权，剩下的 Kumi 来": "Started: finish authorizing {platform} in the conversation, and Kumi does the rest",
   "已开始补上：在打开的连接里完成 {platform} 的授权，剩下的 Kumi 来": "Started: finish authorizing {platform} in the connection that just opened, and Kumi does the rest",
   "这条建议缺少要补的集成，没法开工": "This suggestion is missing the integration to add to, so it can't start",
@@ -110,5 +110,8 @@ const dict: Record<string, string> = {
   "{subject}已建好，正在跑第一份": "{subject} is set up. Running the first one now",
   "{subject}：等 {by} 在平台上完成授权": "{subject}: waiting for {by} to finish authorizing on the platform",
   "{subject}：这次没补成，{owners} 可以再试": "{subject}: this attempt didn't finish. {owners} can try again",
+  "suggestions::来自「等你处理」的建议补上：{title}": "From a suggestion in Waiting for you: {title}",
+  "suggestions::{head} · {by} {date} 同意": "{head} · approved by {by} on {date}",
+  "suggestions::打开「等你处理」": "Open Waiting for you",
 };
 export default dict;

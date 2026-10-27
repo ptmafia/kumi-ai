@@ -25,6 +25,7 @@ import { QueuePanel } from "./QueuePanel";
 import { RunTraceDialog } from "./RunTrace";
 import { ConversationHeader } from "./ConversationHeader";
 import { AutomationLine } from "./AutomationLine";
+import { FillOriginLine } from "./FillOriginLine";
 import { sessionStatsText } from "./stats";
 import { SaveArtifactDialog } from "./SaveArtifactDialog";
 import { ShareDialog } from "../assets/ShareDialog";
@@ -223,6 +224,8 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
         />
         {/* 自动规则建的会话：哪条规则、这次为什么触发、暂停这条规则（本体 P1 N7） */}
         {c.detail.automation && <AutomationLine info={c.detail.automation} />}
+        {/* 「等你处理」里点「补上」开的会话：来源写在这一条横幅里（第一句不再代发「来自…」） */}
+        {c.detail.fillOrigin && <FillOriginLine origin={c.detail.fillOrigin} />}
         {/* overflow-anchor: none —— 往上拼进更早的消息后由 OlderMessages 自己校正滚动位置，不让浏览器的滚动锚定再挪一次 */}
         <div ref={setScrollEl} className="relative min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]">
           <OlderMessages root={scrollEl} history={c.history} onLoad={c.loadOlder} firstId={c.live.messages[0]?.id ?? null} />

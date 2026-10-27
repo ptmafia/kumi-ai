@@ -1934,6 +1934,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           ...(s.kind === "automation" ? { prepared: hide(await (await import("./ontology/rule-respond.ts")).preparedFor(ctx, s.id)) } : {}),
           // 自动规则建的会话：页头一行「由自动规则『…』建立 · 暂停这条规则」与这次为什么触发（本体 P1 N7）
           ...(s.kind === "automation" ? { automation: await (await import("./ontology/rule-routes.ts")).automationInfo(ctx, s.id, ruleNoteId(detail.messages)).catch(() => null) } : {}),
+          // 「等你处理」里点「补上」开的会话：页头下一条横幅写来源（p2，替代原来代发的「（来自「等你处理」的建议补上）」）
+          ...(await (await import("./suggestions/fill.ts")).fillOriginOf(ctx, s.id).then((fillOrigin) => (fillOrigin ? { fillOrigin } : {}), () => ({}))),
           ...(history ? { history } : {}),
         };
         if (parts[2] === "export") {

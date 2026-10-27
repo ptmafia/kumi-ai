@@ -7,7 +7,7 @@ import { go } from "@/app/useRoute";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { DecisionAction, DecisionItem, DecisionKind, DecisionReceipt } from "../../../shared/decisions.ts";
-import { blockerLine, routeOf, secondsLeft, tx, whenText, type Pending } from "./model";
+import { blockerLine, collapsedLine, routeOf, secondsLeft, tx, whenText, type Pending } from "./model";
 import { actOn, cancelPending, countdownText, revertReceipt } from "./store";
 
 const ICON: Record<DecisionKind, LucideIcon> = {
@@ -145,7 +145,7 @@ export function DecisionRow({
               {blockerLine(item, now)}
             </p>
           )}
-          {!open && rec && <p className="m-0 line-clamp-2 text-caption break-words text-ink-3">{t("decisions::推荐{text}：{reason}", { text: tx(rec.text), reason: tx(rec.reason) })}</p>}
+          {!open && <p className="m-0 line-clamp-2 text-caption break-words text-ink-3">{collapsedLine(item, now)}</p>}
         </div>
         {!open ? (
           <Button size="sm" variant="ghost" className="shrink-0" aria-expanded={false} aria-label={t("decisions::展开「{title}」", { title: tx(item.title) })} onClick={() => setOpen(true)}>
@@ -174,6 +174,14 @@ export function DecisionRow({
           <p className="m-0 text-ui font-medium break-words text-ink">{t("decisions::Kumi 推荐：{text}", { text: tx(rec.text) })}</p>
           <p className="m-0 text-caption break-words text-ink-2">{tx(rec.reason)}</p>
           {rec.source && <p className="m-0 text-micro text-ink-3">{tx(rec.source)}</p>}
+        </div>
+      )}
+
+      {open && item.reference && (
+        <div data-decision-reference className="ml-8.5 flex flex-col gap-0.5 rounded-md border border-dashed border-border-strong px-3 py-2">
+          <p className="m-0 text-caption font-medium break-words text-ink-2">{item.reference.source ? t("decisions::参考 · {source}", { source: tx(item.reference.source) }) : t("decisions::参考")}</p>
+          <p className="m-0 text-ui break-words text-ink">{tx(item.reference.text)}</p>
+          <p className="m-0 text-micro text-ink-3">{t("decisions::只是参考，Kumi 不替你下结论")}</p>
         </div>
       )}
 

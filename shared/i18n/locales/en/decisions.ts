@@ -174,5 +174,9 @@ const dict: Record<string, string> = {
   "decisions::{n} 个广告活动落地页接不住": "Landing pages not converting — campaigns: {n}",
   "decisions::{n} 个广告活动点了却没到网站": "Clicks not reaching the site — campaigns: {n}",
   "decisions::要先评审：已提交 {n} 个，评审通过后执行": "Needs a review first: submitted ({n}), runs once approved",
+  "decisions::参考：{text}": "For reference: {text}",
+  "decisions::参考 · {source}": "For reference · {source}",
+  "decisions::参考": "For reference",
+  "decisions::只是参考，Kumi 不替你下结论": "Just a reference. The call is yours, not Kumi’s.",
 };
 export default dict;

@@ -49,6 +49,13 @@ export function blockerLine(item: DecisionItem, now: number): string {
   return [tx(item.blocker), waitedText(item.since, now), expiresText(item, now)].filter(Boolean).join(" · ");
 }
 
+/** 收起的行第二行（窄屏 / 有空再看）：有推荐写推荐与理由；有参考写参考；都没有写卡在哪 · 等了多久 · 截止（不留空行） */
+export function collapsedLine(item: DecisionItem, now: number): string {
+  if (item.recommendation) return t("decisions::推荐{text}：{reason}", { text: tx(item.recommendation.text), reason: tx(item.recommendation.reason) });
+  if (item.reference) return t("decisions::参考：{text}", { text: tx(item.reference.text) });
+  return blockerLine(item, now);
+}
+
 /** hidden：本地已经拍板 / 正在等 5 秒的（不等重新取就从清单与数字里拿掉） */
 export type DeskView = { blocking: DecisionItem[]; later: DecisionItem[]; blockingGaps: DecisionKind[]; laterGaps: DecisionKind[] };
 export function deskView(desk: Pick<DecisionDesk, "items" | "gaps">, hidden: ReadonlySet<string> = new Set()): DeskView {
@@ -57,15 +64,24 @@ export function deskView(desk: Pick<DecisionDesk, "items" | "gaps">, hidden: Rea
   return { blocking: items.filter((x) => x.urgency === "blocking"), later: items.filter((x) => x.urgency === "later"), blockingGaps: gap("blocking"), laterGaps: gap("later") };
 }
 
-/** 侧栏：数字只数卡着的；有卡着的类取不到时「N+」；只剩不急的出项不出数；都没有不出这一项 */
+/**
+ * 侧栏：数字只数卡着的；有卡着的类取不到时「N+」；只剩不急的出项不出数；都没有不出这一项。
+ * carry：每一类上次取到的卡着件数（store 记）。这次取不到的那几类沿用上次的件数（设计「取不到时沿用上次的数」，p2 打磨 5）；
+ * 从来没取到过、又一件都不知道时不写「0+」，出项不出数（名字里写「有一部分暂时取不到」，见 badgeLabel）。
+ */
 export type BadgeView = { show: boolean; count: number; plus: boolean; text: string };
-export function badgeView(desk: Pick<DecisionDesk, "items" | "gaps"> | null, hidden: ReadonlySet<string> = new Set(), fallback = 0): BadgeView {
+export function badgeView(desk: Pick<DecisionDesk, "items" | "gaps"> | null, hidden: ReadonlySet<string> = new Set(), fallback = 0, carry: Partial<Record<DecisionKind, number>> = {}): BadgeView {
   if (!desk) return { show: fallback > 0, count: fallback, plus: false, text: fallback > 0 ? String(fallback) : "" };
   const v = deskView(desk, hidden);
   const plus = v.blockingGaps.length > 0;
-  const count = v.blocking.length;
-  // 卡着的一件都没取到、只知道有一类取不到：不写「0+」，出项不出数
+  const count = v.blocking.length + v.blockingGaps.reduce((n, k) => n + Math.max(0, carry[k] ?? 0), 0);
   return { show: count > 0 || plus || v.later.length > 0, count, plus, text: count ? `${count}${plus ? "+" : ""}` : "" };
+}
+
+/** 侧栏这一项的名字（读屏、悬停提示）：「3+ 项等你处理」/「等你处理（有一部分暂时取不到）」/「等你处理」 */
+export function badgeLabel(b: Pick<BadgeView, "text" | "plus">): string {
+  if (b.text) return t("{n} 项等你处理", { n: b.text });
+  return b.plus ? t("nav::等你处理（有一部分暂时取不到）") : t("nav::等你处理");
 }
 
 /** 首页「今天」顶部一行 */

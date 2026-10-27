@@ -174,5 +174,9 @@ const dict: Record<string, string> = {
   "decisions::{n} 个广告活动落地页接不住": "{n} 件の広告キャンペーンでランディングページが受け止めきれていません",
   "decisions::{n} 个广告活动点了却没到网站": "{n} 件の広告キャンペーンでクリックがサイトに届いていません",
   "decisions::要先评审：已提交 {n} 个，评审通过后执行": "先にレビューが必要です：{n} 件を提出し、承認後に実行します",
+  "decisions::参考：{text}": "参考：{text}",
+  "decisions::参考 · {source}": "参考 · {source}",
+  "decisions::参考": "参考",
+  "decisions::只是参考，Kumi 不替你下结论": "あくまで参考です。Kumi が代わりに結論を出すことはありません",
 };
 export default dict;

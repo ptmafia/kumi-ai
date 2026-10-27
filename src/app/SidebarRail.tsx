@@ -18,6 +18,7 @@ import { searchShortcut } from "./search";
 import { workspaceMenuModel } from "./sidebarNav";
 import { WorkspaceRailButton } from "./WorkspaceMenu";
 import { useDecisionBadge } from "@/features/decisions/badge";
+import { badgeLabel } from "@/features/decisions/model";
 import { nextUnreadSession, unreadForTitle } from "./unread";
 import { go } from "./useRoute";
 import { promotedActive, promotedItems, promotedRoute, type PromotedItem } from "@/features/ui-config/model";
@@ -132,7 +133,7 @@ export function SidebarRail({
         <Search />
       </RailButton>
       {(decisions.show || route.name === "decisions") && (
-        <RailButton label={decisions.text ? t("{n} 项等你处理", { n: decisions.text }) : t("nav::等你处理")} onClick={() => go({ name: "decisions" })}>
+        <RailButton label={badgeLabel(decisions)} onClick={() => go({ name: "decisions" })}>
           <Clock />
           {/* 数量在名字和悬停提示里（「N 项等你处理」），图标上只放一个点，与通知的未读点一致；只剩不急的不放点 */}
           {!!decisions.text && <span aria-hidden className="absolute top-1 right-1 size-2 rounded-full bg-warn-fg" />}

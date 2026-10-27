@@ -234,5 +234,6 @@ const dict: Record<string, string> = {
   "搜索会话、应用、本体、资产与设置…": "Search conversations, apps, ontology, library, and settings…",
   "搜索会话、应用、本体、资产与设置": "Search conversations, apps, ontology, library, and settings",
   "工作空间 · {name}": "Workspace · {name}",
+  "nav::等你处理（有一部分暂时取不到）": "Waiting for you (some items couldn’t be loaded)",
 };
 export default dict;

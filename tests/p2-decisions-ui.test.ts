@@ -1,0 +1,74 @@
+/**
+ * p2 打磨：「等你处理」的三处界面细节。
+ *   4 手机上收起的行：没有推荐（评审）时第二行写「卡在哪 · 等了多久 · 截止」，不再空着；
+ *   5 侧栏数字：卡着的某一类取不到时，那一类沿用上次取到的件数，写「N+」；从来没取到过的出项不出数，名字里写「有一部分暂时取不到」；
+ *   1 评审的参考：画成「参考」框（不是推荐、不出主按钮），收起时第二行写参考那一句。
+ */
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createElement as h } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { badgeLabel, badgeView, collapsedLine } from "../src/features/decisions/model.ts";
+import { DecisionRow } from "../src/features/decisions/DecisionRow.tsx";
+import { dt, normalizeDecisionItem, type DecisionItem } from "../shared/decisions.ts";
+
+const NOW = Date.now();
+const review = (o: Partial<DecisionItem> = {}): DecisionItem => ({
+  id: "review:r1",
+  kind: "review",
+  urgency: "blocking",
+  title: dt("{who}请你评审：{name}", { who: "Nathan", name: "下周 Meta 预算分配" }),
+  blocker: dt("评审 · {who}在等你的意见", { who: "Nathan" }),
+  since: NOW - 2 * 3_600_000 - 1000,
+  expiresAt: NOW + 26 * 3_600_000,
+  score: 65,
+  actions: [
+    { id: "open", label: dt("打开评审"), undo: "none", primary: true, open: { name: "review", reviewId: "r1" } },
+    { id: "approve", label: dt("通过"), undo: "revert" },
+  ],
+  ...o,
+});
+
+test("4 收起的行：没有推荐时第二行写卡在哪 · 等了多久 · 截止；有推荐写推荐；有参考写参考", () => {
+  assert.match(collapsedLine(review(), NOW), /^评审 · Nathan在等你的意见 · 等了 2 小时 · .+截止$/);
+  const rec = review({ recommendation: { text: dt("暂停 2 个"), reason: dt("跳出率 78%"), actionId: "approve" } });
+  assert.equal(collapsedLine(rec, NOW), "推荐暂停 2 个：跳出率 78%");
+  const ref = review({ reference: { text: dt("方案把 70% 放在再营销，和「新客获取优先」不一致"), source: dt("对照策略与原则「{name}」", { name: "新客获取优先" }) } });
+  assert.equal(collapsedLine(ref, NOW), "参考：方案把 70% 放在再营销，和「新客获取优先」不一致");
+  const small = renderToStaticMarkup(h(DecisionRow, { item: review(), collapsed: true }));
+  assert.match(small, /评审 · Nathan在等你的意见 · 等了 2 小时/, "收起的评审行第二行不空");
+});
+
+test("5 侧栏数字：取不到的那一类沿用上次的件数写 N+；从来没取到过的不写数、名字里说明", () => {
+  const gap = { items: [], gaps: [{ kind: "review" as const }] };
+  assert.deepEqual(badgeView(gap, new Set(), 0, { review: 2 }), { show: true, count: 2, plus: true, text: "2+" });
+  assert.deepEqual(badgeView(gap, new Set(), 0, {}), { show: true, count: 0, plus: true, text: "" });
+  // 只沿用取不到的那几类；取到了的按这次的
+  assert.equal(badgeView({ items: [review()], gaps: [] }, new Set(), 0, { review: 5 }).text, "1");
+  assert.equal(badgeView({ items: [review()], gaps: [{ kind: "approval" }] }, new Set(), 0, { approval: 1, review: 5 }).text, "2+");
+  assert.equal(badgeLabel(badgeView(gap, new Set(), 0, {})), "等你处理（有一部分暂时取不到）");
+  assert.equal(badgeLabel(badgeView(gap, new Set(), 0, { review: 2 })), "2+ 项等你处理");
+  assert.equal(badgeLabel(badgeView({ items: [], gaps: [] })), "等你处理");
+});
+
+test("1 参考框：写「参考 · 对照…」和「只是参考，Kumi 不替你下结论」；不改主按钮；契约里参考不当推荐", () => {
+  const item = review({ reference: { text: dt("方案把 70% 放在再营销，可以确认一下比例"), source: dt("对照策略与原则「{name}」", { name: "新客获取优先" }) } });
+  const html = renderToStaticMarkup(h(DecisionRow, { item }));
+  assert.match(html, /data-decision-reference/);
+  assert.match(html, /参考 · 对照策略与原则「新客获取优先」/);
+  assert.match(html, /方案把 70% 放在再营销/);
+  assert.match(html, /只是参考，Kumi 不替你下结论/);
+  assert.doesNotMatch(html, /Kumi 推荐/);
+  const n = normalizeDecisionItem(item)!;
+  assert.equal(n.actions.find((a) => a.primary)?.id, "open", "主按钮仍是「打开评审」");
+  assert.ok(n.reference, "合格的参考保留");
+  assert.equal(normalizeDecisionItem({ ...item, reference: { text: dt("") } })!.reference, undefined, "空的参考丢掉，不丢整件事");
+});
+
+test("5 store 记每一类上次的件数：取到的按这次，取不到的留上次", async () => {
+  const { carryOf } = await import("../src/features/decisions/store.ts");
+  const a = carryOf({}, { items: [review(), review({ id: "review:r2" })], gaps: [] });
+  assert.deepEqual(a, { review: 2 });
+  assert.deepEqual(carryOf(a, { items: [], gaps: [{ kind: "review" }] }), { review: 2 }, "取不到时留着");
+  assert.deepEqual(carryOf(a, { items: [], gaps: [] }), {}, "取到了、没有了就清掉");
+});

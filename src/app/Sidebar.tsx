@@ -14,6 +14,7 @@ import { canRun } from "./permissions";
 import { WorkspaceRow } from "./WorkspaceMenu";
 import { go } from "./useRoute";
 import { useDecisionBadge } from "@/features/decisions/badge";
+import { badgeLabel } from "@/features/decisions/model";
 import { NotificationBell } from "./NotificationsPopover";
 import type { Route } from "./routes";
 import { t } from "@/lib/i18n";
@@ -136,7 +137,8 @@ export function Sidebar({
           icon={<Clock />}
           badge={decisions.text || undefined}
           badgeTone="warn"
-          aria-label={decisions.text ? t("{n} 项等你处理", { n: decisions.text }) : t("nav::等你处理")}
+          aria-label={badgeLabel(decisions)}
+          title={decisions.plus && !decisions.text ? badgeLabel(decisions) : undefined}
           onClick={() => go({ name: "decisions" })}
         >
           {t("nav::等你处理")}

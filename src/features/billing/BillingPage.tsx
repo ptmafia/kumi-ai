@@ -16,11 +16,12 @@ import { billingApi, type BillingOverview, type InvoiceView, type OfflineInvoice
 import {
   PRIMARY_LABEL,
   canCancel,
-  cancelCopy,
+  cancelFacts,
   checkoutDoneText,
   checkoutResultFrom,
   formatBillingDate,
   invoiceStatusText,
+  planName,
   invoiceTitle,
   overQuotaLine,
   planCard,
@@ -29,7 +30,9 @@ import {
 } from "./billingCopy";
 import { onBillingChanged } from "./billingEvents";
 import { formatMoney } from "./format";
-import { CREDITS_REFERENCE, CREDITS_REFERENCE_FREE, chargeBreakdown, heroPrice, outNeed, seatsLine, entitlementValue, forecastRows, forecastView, planIncludes, termsLine, whenOutRows } from "./billingCopy";
+import { CREDITS_REFERENCE, CREDITS_REFERENCE_FREE, chargeBreakdown, heroPrice, outNeed, seatsLine, entitlementValue, forecastRows, forecastView, planIncludes, termsLine, whenOutRows, seatCanLine, seatPendingLine, seatReduce } from "./billingCopy";
+import { Facts } from "./Facts";
+import { SeatReduceDialog } from "./SeatReduceDialog";
 import { ENTITLEMENT_FIELDS } from "../../../shared/billing/entitlements";
 import { OfflineInvoiceView } from "./OfflineInvoiceView";
 import { KeepDates } from "./KeepDates";
@@ -67,6 +70,9 @@ export type BillingHandlers = {
   openPortal: () => void;
   editDetails: () => void;
   viewInvoice: (inv: InvoiceView) => void;
+  /** 减少额外编辑者席位（B2：打开确认框）；撤回已安排的减少 */
+  reduceSeats?: () => void;
+  undoSeatReduction?: () => void;
   /** 正在处理的按钮（portal / renew / 某张账单） */
   busy?: string | null;
 };
@@ -101,6 +107,8 @@ export function BillingSections({ overview, now = Date.now(), h, detailsEditor }
   const canBuy = !unlimitedCredits && sub.plan !== "free";
   const need = out ? outNeed(forecast ?? null) : null;
   const reduceSeatsSubject = t("减少额外编辑者席位");
+  const reduce = seatReduce(sub);
+  const pendingLine = seatPendingLine(sub);
   // 没带 trial 的旧数据：试用中按加购那一档都是试用积分算
   const trial = bal ? Math.min(bal.trial ?? (sub.status === "trialing" ? bal.purchased : 0), bal.purchased) : 0;
   const bought = bal ? Math.max(0, bal.purchased - trial) : 0;
@@ -390,17 +398,64 @@ export function BillingSections({ overview, now = Date.now(), h, detailsEditor }
         {seatsNote && (
           <p className="m-0 text-caption text-ink-3" data-billing-extra-seats>
             {seatsNote}
-            {l === "en" ? " " : ""}
-            {t("要减少额外席位：")}
-            {l === "en" ? " " : ""}
-            {overview.salesEmail ? (
-              <a className="text-ink-2 underline underline-offset-2" href={`mailto:${overview.salesEmail}?subject=${encodeURIComponent(reduceSeatsSubject)}`}>
-                {t("联系我们")}
-              </a>
-            ) : (
-              t("联系你的 Kumi 对接人")
+            {reduce.kind === "contact" && (
+              <>
+                {l === "en" ? " " : ""}
+                {t("要减少额外席位：")}
+                {l === "en" ? " " : ""}
+                {overview.salesEmail ? (
+                  <a className="text-ink-2 underline underline-offset-2" href={`mailto:${overview.salesEmail}?subject=${encodeURIComponent(reduceSeatsSubject)}`}>
+                    {t("联系我们")}
+                  </a>
+                ) : (
+                  t("联系你的 Kumi 对接人")
+                )}
+              </>
             )}
           </p>
+        )}
+        {/* 减少额外席位（B2）：下个周期生效、本期不退、生效前可撤回 */}
+        {reduce.kind === "can" && (
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t border-divider pt-3">
+            <p className="m-0 min-w-0 flex-1 basis-64 text-caption text-ink-2">
+              <KeepDates text={seatCanLine(sub) ?? ""} />
+            </p>
+            <Button variant="secondary" size="sm" data-seat-reduce onClick={h.reduceSeats}>
+              {t("减少席位")}
+            </Button>
+          </div>
+        )}
+        {reduce.kind === "full" && (
+          <p className="m-0 border-t border-divider pt-3 text-caption text-ink-2" data-seat-full>
+            {t("额外席位都有人在用。要减少，先到「成员」页，把不需要搭建内容的人改为「成员」或「查看者」角色（不占席位），再回来减少。")}{" "}
+            <button type="button" data-seat-full-members className="relative hit-area rounded-xs text-ink-2 underline underline-offset-2 outline-none focus-visible:shadow-focus" onClick={h.manageMembers}>
+              {t("去成员页")}
+            </button>
+          </p>
+        )}
+        {reduce.kind === "scheduled" && (
+          <p className="m-0 border-t border-divider pt-3 text-caption text-ink-2" data-seat-scheduled>
+            <KeepDates text={t("已安排 {date} 改为{plan}：席位要等那之后再调。", { date: formatBillingDate(reduce.at), plan: planName(reduce.plan) })} />
+          </p>
+        )}
+        {pendingLine && (
+          <div role="status" className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-md bg-surface-2 px-3 py-2.5" data-seat-pending>
+            <p className="m-0 min-w-0 flex-1 basis-64 text-ui text-ink">
+              <KeepDates text={pendingLine} />
+            </p>
+            {reduce.kind === "pending" && reduce.canUndo ? (
+              <Button variant="secondary" size="sm" data-seat-undo disabled={h.busy === "seat-undo"} onClick={h.undoSeatReduction}>
+                {h.busy === "seat-undo" && <Spinner aria-hidden />}
+                {t("撤回减少")}
+              </Button>
+            ) : (
+              sub.scheduled && (
+                <p className="m-0 w-full text-caption text-ink-2">
+                  <KeepDates text={t("已安排 {date} 改为{plan}：席位要等那之后再调。", { date: formatBillingDate(sub.scheduled.at), plan: planName(sub.scheduled.plan) })} />
+                </p>
+              )
+            )}
+          </div>
         )}
       </Block>
 
@@ -466,6 +521,12 @@ export function BillingSections({ overview, now = Date.now(), h, detailsEditor }
                       <td className="py-2 pr-3 text-right whitespace-nowrap text-ink tabular-nums">{formatMoney(inv.total, inv.currency, l)}</td>
                       <td className="py-2 pr-3 whitespace-nowrap">
                         <StatusPill tone={inv.status === "paid" ? "ok" : inv.status === "open" ? "warn" : "neutral"}>{invoiceStatusText(inv.status)}</StatusPill>
+                        {/* 逾期时取消（B2）后那张没扣成功的银行卡账单：订阅已经不在，写清不会再扣（作不作废待拍板） */}
+                        {inv.status === "open" && inv.channel === "stripe" && sub.channel !== "stripe" && (
+                          <span className="mt-0.5 block text-caption whitespace-normal text-ink-3" data-invoice-canceled-note>
+                            {t("订阅已取消，不会再自动扣款")}
+                          </span>
+                        )}
                       </td>
                       <td className="py-2 pr-3 text-caption text-ink-2">{taxInvoiceText(inv)}</td>
                       <td className="py-2 text-right">
@@ -523,6 +584,7 @@ export function BillingPage() {
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [note, setNote] = useState<CheckoutNote>(null);
+  const [reducing, setReducing] = useState(false);
   const [confirmEl, ask] = useConfirm();
   const alive = useRef(true);
   useEffect(() => {
@@ -629,13 +691,16 @@ export function BillingPage() {
     },
     cancel: () => {
       if (!sub) return;
+      // 四问（B2）：什么时候生效、钱、哪些会变、能不能撤回；付款逾期时立即改为免费版
+      const unpaid = overview?.invoices.find((i) => i.channel === "stripe" && i.status === "open");
+      const f = cancelFacts(sub, { balance: overview?.balance ?? null, unpaid: unpaid ? { total: unpaid.total, currency: unpaid.currency } : null });
       ask({
-        title: t("取消订阅？"),
-        description: cancelCopy(sub),
-        confirmLabel: t(BILLING_TERMS.cancelPlan),
-        cancelLabel: t("不取消"),
+        title: f.title,
+        description: <Facts rows={f.rows} />,
+        confirmLabel: f.confirm,
+        cancelLabel: f.keep,
         errorPrefix: t("取消订阅失败："),
-        successMessage: t("已取消订阅"),
+        successMessage: f.success,
         onConfirm: async () => {
           await billingApi.cancel();
           await load();
@@ -647,6 +712,13 @@ export function BillingPage() {
       setUpgrade("credits");
     },
     manageMembers: () => go({ name: "settings", tab: "members" }),
+    reduceSeats: () => setReducing(true),
+    undoSeatReduction: () =>
+      void run("seat-undo", async () => {
+        const r = await billingApi.undoSeatReduction();
+        toast.success(t("已撤回，席位保持 {n} 个", { n: r.seats }));
+        await load();
+      }),
     openPortal: () => void run("portal", async () => window.location.assign((await billingApi.portal()).url)),
     editDetails: () => setEditing(true),
     viewInvoice: (inv) => void run(inv.id, async () => setInvoice(await billingApi.invoice(inv.id))),
@@ -708,6 +780,16 @@ export function BillingPage() {
       </div>
       <UpgradeDialog open={upgrade !== null} initialTab={upgrade ?? "plans"} onClose={() => setUpgrade(null)} onChanged={() => void load()} />
       {confirmEl}
+      {reducing && sub && (
+        <SeatReduceDialog
+          sub={sub}
+          onClose={() => setReducing(false)}
+          onManageMembers={() => {
+            setReducing(false);
+            go({ name: "settings", tab: "members" });
+          }}
+        />
+      )}
     </>
   );
 }

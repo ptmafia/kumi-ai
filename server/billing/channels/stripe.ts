@@ -171,6 +171,22 @@ export function realStripeChannel(secretKey: string, mode: "test" | "live"): Str
       await call("POST", `/subscriptions/${o.id}`, { items, proration_behavior: "always_invoice" });
     },
 
+    async scheduleSeats(sub: SubscriptionRow, seats: number) {
+      const o = await remote(sub.subscriptionRef!);
+      const k = baseItem(o).key as Extract<ReturnType<typeof parseLookupKey>, { kind: "plan" }>;
+      const def = await planAt(k.plan, k.version);
+      const extra = Math.max(0, seats - (def.entitlements.editorSeatsIncluded ?? 0));
+      const seat = seatItem(o);
+      const items: Params[] = seat
+        ? [extra > 0 ? { id: seat.id, quantity: extra } : { id: seat.id, deleted: true }]
+        : extra > 0
+          ? [{ price: await priceId(seatPriceKey(k.plan, k.version, k.currency, k.interval)), quantity: extra, tax_rates: await taxRates(k.currency) }]
+          : [];
+      if (!items.length) return;
+      // 不按比例：本期已付的不退、撤回时也不补，下一张续费账单按新数量（B2 设计第 5 节）
+      await call("POST", `/subscriptions/${o.id}`, { items, proration_behavior: "none" });
+    },
+
     async previewSeats(sub: SubscriptionRow, seats: number) {
       const o = await remote(sub.subscriptionRef!);
       const base = baseItem(o);

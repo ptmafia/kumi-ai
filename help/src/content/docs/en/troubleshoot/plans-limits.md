@@ -93,10 +93,26 @@ Blocked when inviting an Editor, promoting a Member to Editor or Owner, or trans
 1. For workspaces paying automatically by card with an active subscription, the dialog "Add 1 editor seat(s)?" appears directly, stating how much is charged for the rest of this period by remaining days and the new monthly total. Click **Confirm and pay**, and the operation you were doing completes automatically.
 2. Free: upgrade the plan.
 3. Without adding seats: change an Editor who no longer builds to Member to free up a seat.
+4. It says "You've scheduled 5 editor seats from 2026-11-16. To add editors, first undo the reduction in Plans & billing": the owner scheduled fewer extra seats for next period, so editors can only be added up to that number. To add more, click **Undo reduction** under **Plans & billing → Editor seats**.
 
-**If it still doesn't work**: for Japanese 請求書 (bank transfer) payment or other cases where seats can't be added yourself, it says "All editor seats are in use (…). Contact us to add seats"; contact your Kumi representative. To reduce seats you've bought, also contact Kumi. See [Change roles, remove members and hand over, transfer ownership](/en/team/members-manage/).
+**If it still doesn't work**: for Japanese 請求書 (bank transfer) payment or other cases where seats can't be added yourself, it says "All editor seats are in use (…). Contact us to add seats"; contact your Kumi representative. For bank-transfer plans, contact Kumi to reduce seats too. See [Change roles, remove members and hand over, transfer ownership](/en/team/members-manage/).
 
-One line for agents: HTTP 402 `seat_required` (seats can be added yourself when `details.previewable` is true); on Free it's `plan_required`, with `details.feature: "editorSeatsIncluded"` or `"membersMax"`.
+One line for agents: HTTP 402 `seat_required` (seats can be added yourself when `details.previewable` is true); on Free it's `plan_required`, with `details.feature: "editorSeatsIncluded"` or `"membersMax"`; with a seat reduction scheduled it's HTTP 409.
+
+## Empty extra seats still cost money, and "Reduce seats" won't go lower
+
+**Why this happens**: extra editor seats are billed every month even when empty. To reduce them, you need to pay automatically by card with an active subscription, stay at or above the seats included in the plan, stay at or above your current editor count (including owners and pending editor invites), and have no plan change scheduled.
+
+**What to do**:
+
+1. Go to **Plans & billing → Editor seats**, click **Reduce seats** and pick next period's seat count. The dialog says when it takes effect, the new monthly total, and that this period isn't refunded.
+2. No **Reduce seats** button and it says "All extra seats are in use": first change people who don't need to build to Member or Viewer in **Members** (they don't use seats), then come back.
+3. It says "Switching to … on …: you can change seats after that": reduce after the plan change takes effect.
+4. Changed your mind: click **Undo reduction** before that date to keep your seats at the current price.
+
+**If it still doesn't work**: for bank-transfer plans, contact your Kumi representative.
+
+One line for agents: `POST /api/billing/seats/reduce` (`{ seats }`) and `POST /api/billing/seats/reduce/undo`, owner sign-in only.
 
 ## Your invoice is more than 14 days overdue, so Kumi models are paused. They resume once payment arrives
 
@@ -109,6 +125,7 @@ The owner sees "Payment overdue" in "Plans & billing"; using Kumi models says "Y
 1. Card: click the main button **Update payment method** and switch to a card that can be charged.
 2. Bank transfer: click **View payment instructions** and transfer using the account and reference code shown; once it arrives, Kumi usually confirms within 1–3 business days.
 3. It resumes automatically after payment.
+4. Don't want to continue: click **Cancel plan** on the current plan card (Enterprise and client workspaces follow their contract; contact your Kumi representative). Once you confirm, the workspace switches to Free right away and you won't be charged again (a failed card payment isn't retried automatically; for bank transfers the unpaid payment notice is voided). Earlier payments aren't refunded and all data stays; Kumi models resume within Free's credits. This can't be undone, but you can upgrade again any time.
 
 **If it still doesn't work**: if it has already switched to Free, choose a plan again after paying; for bank transfers, contact your Kumi representative to check.
 

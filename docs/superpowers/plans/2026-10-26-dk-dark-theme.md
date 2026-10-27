@@ -31,7 +31,7 @@
 ### Task 1: 账号上的外观（shared + 迁移 + 接口）
 
 **Files:**
-- Create: `shared/theme.ts`、`server/db/migrations/1758000079650-UserTheme.ts`
+- Create: `shared/theme.ts`、`server/db/migrations/1758000079700-UserTheme.ts`
 - Modify: `server/db/entities.ts`（UserRow.theme + 列）、`server/db/data-source.ts`（注册迁移）、`server/auth.ts`（getUser 选出 theme）、`server/api.ts`（`PATCH /auth/theme`）、`shared/types.ts`（Bootstrap.user.theme）
 - Test: `tests/user-theme.test.ts`
 

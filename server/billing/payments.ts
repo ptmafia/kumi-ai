@@ -5,14 +5,15 @@ import { publicPlans } from "../../shared/billing/plans.ts";
 import { planFrom } from "../../shared/billing/catalog.ts";
 import type { BalanceView, CreditForecast, Currency, Interval, PlanId, SubscriptionView } from "../../shared/billing/types.ts";
 import { log } from "../log.ts";
-import { audit, fail, type Context } from "../store.ts";
+import { audit, fail, transaction, type Context } from "../store.ts";
+import { lockTree } from "../assets/paths.ts";
 import { creditPacks, loadCatalog, planAt } from "./catalog.ts";
 import { stripeChannel } from "./channels/index.ts";
 import { billingNow } from "./clock.ts";
 import { balanceView } from "./credits.ts";
 import { creditForecast } from "./usage.ts";
 import { recentInvoices, type InvoiceView } from "./invoices.ts";
-import { changeTiming, requireBillingOwner, subscriptionView, syncStripeSubscription, updateSubscription } from "./lifecycle.ts";
+import { changeTiming, requireBillingOwner, subscriptionView, syncStripeSubscription, toFree, updateSubscription } from "./lifecycle.ts";
 import { defaultCurrency } from "./defaults.ts";
 import { stripeMode } from "./stripe-config.ts";
 import { editorCount, planOfRow, subscriptionOf, type SubscriptionRow } from "./subscriptions.ts";
@@ -20,6 +21,8 @@ import { ApiError } from "../store.ts";
 
 const STRIPE_CURRENCIES: Currency[] = ["USD", "JPY"];
 const SELF_SERVE: PlanId[] = ["starter", "pro"];
+/** 合同套餐：续约与取消按合同（逾期时不能自助取消） */
+const CONTRACT: PlanId[] = ["enterprise", "agency_client"];
 
 /** 这次结账用的币种：付过款（有 Stripe 客户）后固定；否则用请求里的、或按界面语言默认（日文 → 日元，其他 → 美元） */
 function checkoutCurrency(sub: SubscriptionRow, requested: Currency | undefined, locale: Locale): Currency {
@@ -103,11 +106,24 @@ export async function changeSubscriptionPlan(ctx: Context, b: { plan: PlanId; in
   return { when, at };
 }
 
-/** POST /api/billing/cancel：期末取消（到期前可以恢复）。线下付款的订阅只在 Kumi 里记，不再生成下一期付款通知书 */
-export async function cancelSubscription(ctx: Context): Promise<void> {
+/**
+ * POST /api/billing/cancel。正常订阅：期末取消（到期前可以恢复）；线下付款的订阅只在 Kumi 里记，不再生成下一期付款通知书。
+ * 付款逾期（B2）：立即转免费版、不再扣款——银行卡订阅调渠道的立即取消（与逾期 30 天自动降级同一个封装，付款平台随即停止自动扣款），
+ * 线下订阅直接转免费版（未付的付款通知书作废，toFree 的现有规则）。逾期欠款不另追缴、也不另作废（docs/superpowers/specs/2026-10-26-b2-design.md 第 8 节拍板）
+ */
+export async function cancelSubscription(ctx: Context): Promise<{ when: "now" | "period_end"; at: number }> {
   requireBillingOwner(ctx);
   const sub = await subscriptionOf(ctx.workspaceId);
   const now = billingNow();
+  if (sub.status === "past_due" && (hasLiveStripe(sub) || sub.channel === "offline")) {
+    // 合同套餐（企业版、客户工作空间）的欠款按合同处理，不能在这里一键作废（代码复核 I4）
+    if (CONTRACT.includes(planOfRow(sub))) fail(400, "合同套餐：续约与取消按合同，请联系你的 Kumi 对接人");
+    if (hasLiveStripe(sub)) await stripeChannel().cancelNow(sub);
+    // 打桩时立即取消已经经 webhook 转了免费版（toFree 返回 false）：重读确认
+    if (!(await toFree(ctx.workspaceId, { now, reason: "canceled_overdue", by: ctx.userId })) && planOfRow(await subscriptionOf(ctx.workspaceId)) !== "free") fail(409, "订阅刚刚有变化，请刷新后重试");
+    await audit(ctx, "billing.subscription.cancel", ctx.workspaceId, { plan: sub.plan, at: now, immediate: true, pastDue: true });
+    return { when: "now", at: now };
+  }
   if (hasLiveStripe(sub)) {
     if (sub.status === "canceled") fail(409, "订阅已经取消了");
     await stripeChannel().cancel(sub, true);
@@ -115,7 +131,9 @@ export async function cancelSubscription(ctx: Context): Promise<void> {
   } else if (sub.channel === "offline" && sub.status === "active" && sub.periodEnd) {
     if (!(await updateSubscription(sub, { status: "canceled", cancelAt: Number(sub.periodEnd), scheduled: null }, now))) fail(409, "订阅刚刚有变化，请刷新后重试");
   } else fail(400, "当前套餐没有可取消的订阅");
-  await audit(ctx, "billing.subscription.cancel", ctx.workspaceId, { plan: sub.plan, at: Number(sub.periodEnd) || null });
+  const at = Number(sub.periodEnd) || now;
+  await audit(ctx, "billing.subscription.cancel", ctx.workspaceId, { plan: sub.plan, at: Number(sub.periodEnd) || null, immediate: false });
+  return { when: "period_end", at };
 }
 
 /** POST /api/billing/renew：到期前恢复已取消的订阅 */
@@ -137,7 +155,8 @@ async function seatTarget(ctx: Context, seats: number): Promise<SubscriptionRow>
   if (sub.status !== "active") fail(409, "订阅不是正常状态，暂时不能增加席位");
   const def = planFrom(await loadCatalog(), planOfRow(sub));
   if (!def.entitlements.extraEditors) fail(400, "当前套餐不能增加编辑者席位：请升级套餐");
-  if (seats <= (Number(sub.seats) || 0)) fail(400, "编辑者席位只能在这里增加：要减少请联系我们");
+  if (sub.seatsNext != null) fail(409, "已安排 {date} 起减到 {n} 个编辑者席位：要再加编辑者，先在「套餐与账单」撤回减少", { date: new Date(Number(sub.periodEnd)).toISOString().slice(0, 10), n: Number(sub.seatsNext) });
+  if (seats <= (Number(sub.seats) || 0)) fail(400, "要减少席位，请在「编辑者席位」里点「减少席位」");
   return sub;
 }
 
@@ -157,6 +176,75 @@ export async function setSubscriptionSeats(ctx: Context, seats: number): Promise
   await resync(sub, ctx.userId);
   const now = await subscriptionOf(ctx.workspaceId);
   return { seats: Number(now.seats) || seats };
+}
+
+// ---------------------------------------------------------------- 减少额外编辑者席位（B2）
+
+/**
+ * 减少 / 撤回前先按付款平台的订阅对象落一次库（代码复核 I3）：webhook 晚到时库里可能还是上一期，
+ * 那时按旧周期安排会让本期白送或白丢席位。线下付款、没有银行卡订阅的照常报错
+ */
+async function freshStripeSub(ctx: Context): Promise<SubscriptionRow> {
+  const sub = await subscriptionOf(ctx.workspaceId);
+  if (sub.channel === "offline") fail(400, "线下付款的订阅请联系我们更改席位");
+  if (!hasLiveStripe(sub)) fail(400, "还没有银行卡付款的订阅：请先选择套餐付款");
+  await resync(sub, ctx.userId);
+  return subscriptionOf(ctx.workspaceId);
+}
+
+/** 下个周期起的席位要满足的条件：银行卡订阅正常、没安排改套餐、≥ 套餐目录包含、≥ 编辑者人数（含待接受的编辑者邀请）、< 本期席位 */
+async function reduceTarget(ctx: Context, seats: number): Promise<SubscriptionRow> {
+  requireBillingOwner(ctx);
+  if (!Number.isInteger(seats) || seats < 1 || seats > 1000) fail(400, "席位数要是 1 到 1000 的整数");
+  const sub = await freshStripeSub(ctx);
+  if (sub.status !== "active") fail(409, "订阅不是正常状态，暂时不能更改席位");
+  const scheduled = sub.scheduled ? (JSON.parse(sub.scheduled) as { at: number }) : null;
+  if (scheduled) fail(409, "已安排 {date} 改套餐：席位要等那之后再调", { date: new Date(scheduled.at).toISOString().slice(0, 10) });
+  const current = Number(sub.seats) || 0;
+  if (seats >= current) fail(400, "要减少的席位数要比现在的 {n} 个少", { n: current });
+  const included = (await planAt(planOfRow(sub), sub.planVersion).catch(() => planAt(planOfRow(sub)))).entitlements.editorSeatsIncluded ?? 0;
+  if (seats < included) fail(400, "套餐含 {n} 个编辑者席位，不能再少", { n: included });
+  const editors = await editorCount(ctx.workspaceId);
+  if (seats < editors) fail(400, "现在有 {n} 位编辑者（含所有者和待接受的编辑者邀请）占着席位：席位不能少于这个数。要减少，先把不需要搭建的人改为成员或查看者", { n: editors });
+  return sub;
+}
+
+/**
+ * POST /api/billing/seats/reduce：从下个周期起减到 seats 个编辑者席位（本期不退、本期席位照常可用）。
+ * 再调一次可以改成别的数（仍要比本期少）；撤回用 undoSeatReduction。返回本期席位、下期席位、生效日（本期结束）
+ */
+export async function scheduleSeatReduction(ctx: Context, seats: number): Promise<{ seats: number; seatsNext: number | null; at: number }> {
+  const sub = await reduceTarget(ctx, seats);
+  await stripeChannel().scheduleSeats(sub, seats);
+  await resync(sub, ctx.userId);
+  // 代码复核 I2：校验人数到落库之间别人可能刚把人改成编辑者（那时还看不到 seatsNext）。落库后在工作空间锁里再数一次，
+  // 之后的改角色都会看到 seatsNext；超了就把付款平台改回本期数量、撤销安排
+  const editors = await transaction(async () => {
+    await lockTree(ctx.workspaceId);
+    return editorCount(ctx.workspaceId);
+  });
+  if (editors > seats) {
+    const cur = await subscriptionOf(ctx.workspaceId);
+    await stripeChannel().scheduleSeats(cur, Number(cur.seats));
+    await resync(cur, ctx.userId);
+    fail(409, "现在有 {n} 位编辑者（含所有者和待接受的编辑者邀请）占着席位：席位不能少于这个数。要减少，先把不需要搭建的人改为成员或查看者", { n: editors });
+  }
+  const now = await subscriptionOf(ctx.workspaceId);
+  await audit(ctx, "billing.seats.schedule", ctx.workspaceId, { from: Number(sub.seats), to: seats, at: Number(sub.periodEnd) });
+  return { seats: Number(now.seats), seatsNext: now.seatsNext == null ? null : Number(now.seatsNext), at: Number(now.periodEnd) };
+}
+
+/** POST /api/billing/seats/reduce/undo：撤回已安排的减少（席位保持本期的数量、照原价续费；不按比例补钱） */
+export async function undoSeatReduction(ctx: Context): Promise<{ seats: number }> {
+  requireBillingOwner(ctx);
+  const sub = await freshStripeSub(ctx);
+  if (sub.seatsNext == null) fail(409, "没有已安排的席位减少");
+  // 代码复核 I1：已安排期末改套餐时，付款平台的下一段已经按减少后的数量排好，只改眼下的订阅项会两边对不上
+  if (sub.scheduled) fail(409, "已安排 {date} 改套餐：席位要等那之后再调", { date: new Date((JSON.parse(sub.scheduled) as { at: number }).at).toISOString().slice(0, 10) });
+  await stripeChannel().scheduleSeats(sub, Number(sub.seats));
+  await resync(sub, ctx.userId);
+  await audit(ctx, "billing.seats.schedule.undo", ctx.workspaceId, { seats: Number(sub.seats), was: Number(sub.seatsNext) });
+  return { seats: Number((await subscriptionOf(ctx.workspaceId)).seats) };
 }
 
 /** POST /api/billing/portal：Stripe Customer Portal（换卡、看 Stripe 发票） */

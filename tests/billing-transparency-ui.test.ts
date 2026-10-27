@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { planDef } from "../shared/billing/plans.ts";
 import type { BalanceView, CreditForecast, PlanId, SubscriptionView } from "../shared/billing/types.ts";
 import type { BillingOverview } from "../src/features/billing/api.ts";
-import { cancelCopy, chargeBreakdown, forecastView, nextCharge, planCard, planIncludes, termsLine, cancelPolicy, whenOutRows } from "../src/features/billing/billingCopy.ts";
+import { cancelFacts, chargeBreakdown, forecastView, nextCharge, planCard, planIncludes, termsLine, cancelPolicy, whenOutRows } from "../src/features/billing/billingCopy.ts";
 import { BillingSections } from "../src/features/billing/BillingPage.tsx";
 import { usageForecast } from "../src/features/billing/UsagePage.tsx";
 import { CreditsBar, creditsOutText } from "../src/features/conversation/CreditsBar.tsx";
@@ -48,10 +48,11 @@ test("付了多少：下次付款写合计（套餐 + 额外编辑者席位）�
   assert.match(planCard(s, { now: NOW }).line, /下次付款 2026-11-11 · \$569（不含税）/);
   const html = text(render(overview(s)));
   assert.match(html, /套餐 \$499 \+ 2 个额外编辑者席位 \$70/);
-  // 席位：总数 = 套餐含 + 额外（单价），空着的也照收；减少要联系我们（有邮箱时是链接）
-  assert.match(html, /7 个席位 = 套餐含 5 个 \+ 额外 2 个（每个 \$35\/月），现在有 4 个空着。要减少额外席位：\s*联系我们/);
+  // 席位：总数 = 套餐含 + 额外（单价），空着的也照收；银行卡付款可以自助减少（B2），对公转账联系我们（有邮箱时是链接）
+  assert.match(html, /7 个席位 = 套餐含 5 个 \+ 额外 2 个（每个 \$35\/月），现在有 4 个空着。/);
+  assert.match(html, /可以减掉 2 个空着的额外席位，每月省 \$70/);
   const raw = render(overview(s));
-  assert.match(raw, /href="mailto:sales@example.com/);
+  assert.match(render(overview(sub({ seats: 7, channel: "offline", paymentMethod: { kind: "bank_transfer" } }))), /href="mailto:sales@example.com/);
   // 价格是主角：标题旁写每月合计
   assert.match(raw, /data-billing-hero-price[^>]*>\$569 \/ 月/);
   const plain = sub();
@@ -87,10 +88,10 @@ test("得到什么：包含一行按实际权益生成；「查看全部」展�
   assert.equal(planCard(custom, { now: NOW }).line, "免费，不需要付款方式。升级后可以增加编辑者、使用全部模型档位、购买积分。");
   assert.ok(planIncludes(custom.entitlements).includes("每月 800 积分"));
   assert.ok(planIncludes(custom.entitlements).includes("3 个应用"));
-  assert.match(cancelCopy(sub()), /每月 500 积分/);
+  assert.match(cancelFacts(sub()).rows[2]!.text, /每月 500 积分/);
 });
 
-test("条款行：按月 / 按年 / 对公转账 / 免费 / 企业；已取消、逾期、试用、不计费不显示", () => {
+test("条款行：按月 / 按年 / 对公转账 / 免费 / 企业；已取消、试用、不计费不显示（逾期另写可以取消，见 billing-self-serve-ui）", () => {
   assert.equal(termsLine(sub()), "随时可以取消：取消后仍可用到 2026-11-11，不再续费；本期已付的费用不退。");
   assert.equal(termsLine(sub({ interval: "year" })), "随时可以取消：取消后仍可用到 2026-11-11，不再续费；已付的年费不按月退。");
   assert.match(termsLine(sub({ channel: "offline", paymentMethod: { kind: "bank_transfer" } }))!, /对公转账不会自动续费/);
@@ -99,7 +100,7 @@ test("条款行：按月 / 按年 / 对公转账 / 免费 / 企业；已取消�
   assert.match(termsLine(sub({ plan: "enterprise", channel: "offline" }))!, /合同套餐/);
   // 代码复核 7：不能自助取消的（平台管理员手动设的付费套餐）不写「随时可以取消」
   assert.equal(termsLine(sub({ channel: "none" })), null);
-  for (const s of [sub({ status: "canceled", cancelAt: NOV11 }), sub({ status: "past_due", pastDueSince: NOW - DAY }), sub({ status: "trialing", trialEndsAt: NOW + 5 * DAY }), sub({ plan: "internal" })]) assert.equal(termsLine(s), null, s.status + s.plan);
+  for (const s of [sub({ status: "canceled", cancelAt: NOV11 }), sub({ status: "trialing", trialEndsAt: NOW + 5 * DAY }), sub({ plan: "internal" })]) assert.equal(termsLine(s), null, s.status + s.plan);
   assert.match(text(render(overview(sub()))), /随时可以取消：取消后仍可用到/);
   // 升级对话框底部：跟着按月 / 按年切换
   assert.equal(cancelPolicy("month"), "随时可以取消，用到本期结束、不再续费；已付的不退 · 积分用完不会自动扣费");

@@ -486,8 +486,8 @@ export async function attachmentsBlock(
     }
     lines.push(`${head}\n${body}\n</file>`);
   }
-  // 表格类附件：read_attachment 不需要沙箱，读出来的结果才能当卡片数字的出处（附件本身不算）
-  if (uploads.some((u) => tableFormatOf(u))) lines.push("（表格类附件（CSV / TSV / XLSX / JSON）用 read_attachment 读成结构化的行；卡片里的数字要用 $ref 引用那次结果，附件本身不算出处）");
+  // 表格类附件：read_attachment / query_table 不需要沙箱，读出来的结果才能当卡片数字的出处（附件本身不算）
+  if (uploads.some((u) => tableFormatOf(u))) lines.push("（表格类附件（CSV / TSV / XLSX / JSON）用 read_attachment 读成结构化的行；按列分组、筛选、汇总用 query_table（id 填附件的 id）；卡片里的数字要用 $ref 引用那次结果，附件本身不算出处）");
   lines.push("</attachments>");
   return lines.join("\n");
 }

@@ -537,12 +537,53 @@ export async function actOnboarding(ctx: Context, b: OnboardingAct): Promise<Onb
   return { state: s };
 }
 
-/** 上传表格（接数据那一步、孵化确认卡的「上传表格」）：记下在等上传，界面打开选文件并把一句话放进输入框 */
+/**
+ * 上传表格（接数据那一步、孵化确认卡的「上传表格」）：记下在等上传，界面打开选文件并把一句话放进输入框。
+ * 这时还不知道是什么表，先不带问题（以前按角色带一个平台问题，内容团队看到的是「上周网站的访问从哪些来源来？」，2026-10-27 实测）；
+ * 文件传上来后按这份表格的结构补上问题（uploadPrefill）。
+ */
 async function startUpload(row: OnboardingRow, s: OnboardingState, locale: Locale): Promise<OnboardingActResult> {
   const tr = trOf(locale);
   s = await patchState(row, s, { await: { kind: "upload", at: Date.now() } });
-  const q = roleQuestionsText(s.role, s.role === "ecommerce" ? ["shopify"] : s.role === "content" ? ["ptengine"] : ["meta"], locale)[0];
-  return { state: s, prefill: tr(msg("我上传了一份表格，帮我看看：{question}"), { question: q }) };
+  return { state: s, prefill: tr(UPLOAD_PREFILL) };
+}
+
+const UPLOAD_PREFILL = msg("我上传了一份表格，帮我看看");
+/** 上传请求里现场看结构的文件上限（更大的给通用的一问，不卡住服务） */
+const UPLOAD_PREFILL_MAX_BYTES = 2 * 1024 * 1024;
+
+/**
+ * 上手会话里正等着上传表格时，传上来的这份表格配一句和它相关的问题（整句，开头就是 startUpload 放进输入框的那句，界面认得出用户没改过）。
+ * 只按结构挑，不按列名猜意思（shared/ontology/build/profile.ts 的数据画像）：第一个分类列（取值少、会重复、不是个人信息）且有数字列 →
+ * 「按「X」看，哪一类表现最好？」；只有分类列 →「按「X」看，各有多少条？」；都没有 →「这份表格里最值得注意的是什么？」。
+ * 不在等上传、不是表格、读不了返回 null。
+ */
+export async function uploadPrefill(ctx: Context, sessionId: string, file: { name: string; mimeType: string; bytes: Uint8Array }, locale: Locale): Promise<string | null> {
+  const row = await rowOf(ctx);
+  if (!row || row.sessionId !== sessionId || parseState(row).await?.kind !== "upload") return null;
+  const { tableFormatOf, parseTableFile, totalRowsOf } = await import("../engine/tabular.ts");
+  if (!tableFormatOf(file)) return null;
+  const tr = trOf(locale);
+  const generic = () => tr(msg("{prefill}：{question}"), { prefill: tr(UPLOAD_PREFILL), question: tr(msg("这份表格里最值得注意的是什么？")) });
+  // 大文件不在上传请求里现场解析（会卡住服务）：给通用的一问
+  if (file.bytes.length > UPLOAD_PREFILL_MAX_BYTES) return generic();
+  let parsed: ReturnType<typeof parseTableFile>;
+  try {
+    parsed = parseTableFile(file, { timeoutMs: 2000 });
+  } catch {
+    return generic();
+  }
+  if (parsed.type !== "table") return generic();
+  const { profileTable } = await import("../../shared/ontology/build/profile.ts");
+  const { attachmentColumnType } = await import("../engine/attachment-query.ts");
+  // 只看前几百行就够认出分类列、数字列；合计行只在末尾或开头，去掉首尾各一行里像合计的
+  const head = parsed.table.rows.slice(0, 500);
+  const totals = totalRowsOf({ ...parsed.table, rows: head });
+  const profile = profileTable({ columns: parsed.table.columns, rows: head.filter((_, i) => !totals.has(i)) });
+  const dim = profile.columns.find((c) => c.propertyType === "single_select" && !c.pii);
+  const measured = profile.columns.some((c) => attachmentColumnType(c).type === "number");
+  const question = dim ? tr(measured ? msg("按「{column}」看，哪一类表现最好？") : msg("按「{column}」看，各有多少条？"), { column: dim.column }) : tr(msg("这份表格里最值得注意的是什么？"));
+  return tr(msg("{prefill}：{question}"), { prefill: tr(UPLOAD_PREFILL), question });
 }
 
 /** 一句话最长多少字 */

@@ -258,11 +258,20 @@ type Context = {
    - 一次性代码放在地址的 `#` 片段里，页面用 POST 换成只对**第一个打开它的浏览器**有效的会话（分区的 `__Host-` Cookie），`Referrer-Policy: no-referrer`；一次性地址不写进访问日志。
    - 只为合作方逐个登记的源放开 `frame-ancestors`，只对 `/embed/*` 路径；**Ptengine 自定义应用的沙箱源由所有自定义应用共用**，登记它等于信任所有第三方应用——所以嵌入式卡只承担中低风险，不承担高风险。
    - 这不是现有 MCP Apps 确认卡原样复用：那张卡经 MCP 宿主的桥调 `kumi_confirm_decide` 提交，而且只做过中低风险。嵌入式卡复用它的界面组件，换成直接对 Kumi 提交的新传输（差距清单 G9）。
-3. **Kumi 确认页 + 本人确认（`kumi_confirm_page`，高风险必须）**：宿主后端调 `POST /confirmations/{id}/confirm-session`（决定类）拿一次性地址，在**新窗口顶层**打开（不嵌入：沿用现有 `/confirm/*` 的 `frame-ancestors 'none'` 与 `X-Frame-Options: DENY`，不回退这条防点击劫持的设计）。页面上：
-   1. **本人确认**：「用 Ptengine 账号确认是你」——Kumi 页面直接跳 Ptengine 的账号授权页（第一阶段用 Ptengine 现有的 OAuth 授权端点 + PKCE，`state` 绑这条确认的 `challenge`；第二阶段换 Ptengine OIDC，带 `max_age` 与 `nonce`），回来后 Kumi 服务端用这次换到的令牌查当前账号，`userId` 必须等于确认的发起人。**这个证明来自用户浏览器里的 Ptengine 登录态，宿主后端拿不到**（PKCE 校验码只在 Kumi 服务端）。同一浏览器 15 分钟内连续确认不重复跳转（分区 Cookie 记住）。
-   2. 看清内容后**两步确认**（勾选 + 点「确认暂停」，沿用 MCP 设计 D7）。
+3. **Kumi 确认页 + 本人确认（`kumi_confirm_page`，高风险必须）**：宿主后端调 `POST /confirmations/{id}/confirm-session`（决定类）拿一次性地址，在**新窗口顶层**打开（不嵌入：沿用现有 `/confirm/*` 的 `frame-ancestors 'none'` 与 `X-Frame-Options: DENY`，不回退这条防点击劫持的设计）。一次性地址与嵌入卡、接入页同样处理：代码放在 `#` 片段里，页面用 POST 换成会话，绑定**第一个打开它的浏览器**（分区的 `__Host-` Cookie），`Referrer-Policy: no-referrer`，不写进访问日志。页面上：
+   1. **本人确认**：「用 Ptengine 账号确认是你」——Kumi 页面直接跳 Ptengine 的账号授权页（第一阶段用 Ptengine 现有的 OAuth 授权端点 + PKCE，`state` 绑这条确认的 `challenge`；第二阶段换 Ptengine OIDC，带 `max_age` 与 `nonce`），回来后 Kumi 服务端用这次换到的令牌查当前账号，这个账号必须对得上确认的发起人（对法见下面「本人确认怎么对上发起人」）。**这个证明来自用户浏览器里的 Ptengine 登录态，宿主后端拿不到**（PKCE 校验码只在 Kumi 服务端）。
+      - 授权请求只申请查当前账号所需的**最小 scope**；换到的令牌只用来查一次账号，查完立即丢弃，不存库、不用于取数。
+      - 同一浏览器 15 分钟内连续确认不重复跳转：记住它的分区 Cookie **绑定到这一个 Ptengine 账号**，只对这个账号发起的确认生效；换了发起人照样要跳。
+   2. 看清内容后**两步确认**（勾选 + 点「确认暂停」，沿用 MCP 设计 D7）。防双击劫持：页面可见且获得焦点约 **500 毫秒**后按钮才可点（页面失去焦点或被遮挡后重新计时），连点两下不会把第二下落到刚出现的按钮上。
    3. 结果通过 `postMessage` 给打开它的窗口（校验来源），同时推 `confirmation.decided`。
-   - **需 Ptengine 确认**：现有 OAuth 授权页对已同意过的客户端能否直接跳回、账号信息接口返回的用户编号是否与 App Token 的 `userId` 一致、能否支持 `prompt` / `max_age`。做不到时的退路：Kumi 给这个人发一封邮件验证码到 Ptengine 账号上已验证的邮箱（要 Ptengine 提供「已验证邮箱」查询），比跳授权页弱，审计里记 `via: email_otp`。
+   - **需 Ptengine 确认**：现有 OAuth 授权页对已同意过的客户端能否直接跳回、账号信息接口返回的用户编号是否与 App Token 的 `userId` 一致、能否支持 `prompt` / `max_age`。做不到时的退路：Kumi 给这个人发一封邮件验证码到 Ptengine 账号上已验证的邮箱——邮箱由 **Kumi 用自己的凭据向 Ptengine 查询**（要 Ptengine 提供「已验证邮箱」查询），**不取断言里的 `email`**（断言可能是宿主后端签的）；比跳授权页弱，审计里记 `via: email_otp`。
+
+   **本人确认怎么对上发起人**（复核 N1）：本人确认得到的是 Ptengine 平台命名空间下的 `userId`，而发起人可能是 `partner_signed` 命名空间里的人（§5.4 身份的键）。规则：
+   - **同命名空间**：发起人本来就是平台命名空间认的人 → 本人确认的 `userId` 必须等于发起人的 `sub`。
+   - **跨命名空间，只许「上认下」**：发起人是 `partner_signed` 命名空间的人时，只有「平台认过的人」能确认——本人确认的 `userId` 必须等于发起人的 `sub`（同一个 Ptengine 用户编号）且租户相同；确认成功后，Kumi 把这两个身份**关联**起来（记一条「平台命名空间的 X 已经亲自认领 `partner_signed` 的 X」），以后这个人的 `partner_signed` 断言仍按低一档用，但它发起的高风险确认可以直接由已关联的平台身份本人确认。
+   - **反过来不行**：低一档的身份（`partner_signed` 断言、邮件验证码以外的任何宿主提供的信息）永远不能确认平台命名空间的人发起的操作，也不能建立或改动关联。关联只能由本人确认这一步建立；租户所有者与 Kumi 管理员可以解除。
+   - 对不上就 403 `presence_mismatch`，不执行，写审计。
+   - 审计（`partner.action.decide` 的 `presence` 字段与单独一条 `partner.identity.link`）记：本人确认得到的 Ptengine `userId` 与租户、发起人的命名空间与 `sub`、匹配方式（`same_namespace` / `cross_namespace_link` / `existing_link`）、是否新建关联、关联编号、本人确认方式（`ptengine_oauth` / `ptengine_oidc` / `email_otp`）与时间。
 
 **问数运行里的确认**（`POST /ask` 停在 `answer.confirmation` 上）与挂起确认（`prepare`）走同一套规则（只认发起人、按风险选确认方式、高风险要本人确认），区别只是批准后由那次运行接着执行，而不是「重新计划后执行一次」；运行里的执行前检查沿用现有逻辑。
 
@@ -313,7 +322,7 @@ type Context = {
 | `channel` | `host_card` / `kumi_embed` / `kumi_confirm_page`（按真实认证路径写） |
 | `partnerId`、`clientId`、`clientKind`、`dpopJkt` | 哪个合作方的哪个客户端、哪把密钥提交的 |
 | `assertion` | `iss`、`kid`、`jti`、`assurance`、`purposeBound`、`nonce` 是否匹配 |
-| `presence` | 高风险：`via`（`ptengine_oauth` / `ptengine_oidc` / `email_otp`）、时间、Ptengine 账号编号 |
+| `presence` | 高风险：`via`（`ptengine_oauth` / `ptengine_oidc` / `email_otp`）、时间、Ptengine 账号编号、发起人命名空间与 `sub`、匹配方式（`same_namespace` / `cross_namespace_link` / `existing_link`）、关联编号 |
 | `user` | Kumi 用户 + Ptengine 用户编号 |
 | `shownAt` / `decidedAt` / `gestureTrusted` | 显示时间（Kumi 页面与嵌入卡自动记；宿主自画卡由宿主在 `shownAt` 里报）、决定时间、是否真实手势 |
 | `ip`、`userAgent` | 提交方 |
@@ -477,10 +486,12 @@ type Context = {
 pending ──批准──▶ executing ──▶ executed │ failed │ unknown（结果不明，请到平台核对） │ skipped（重新计划时不满足条件）
    │ ├─拒绝──▶ rejected
    │ ├─不，改成…──▶ revising（交回模型重新准备，会出一条新的确认）
-   │ ├─要评审──▶ review ──▶ executing │ rejected │ expired（本体动作配了主管评审时；评审人在 Kumi 里处理，第二阶段给评审接口）
+   │ ├─要评审──▶ review ──▶ executing │ rejected │ expired（第二阶段才开放；第一阶段合作方租户里不进这个状态，见下）
    │ └─过期──▶ expired
    └─发起人取消──▶ cancelled（POST /confirmations/{id}/cancel）
 ```
+
+**第一阶段不支持评审路由**（复核 N2）：合作方租户里，本体动作配了主管评审（`review.when` 为真）时，**不生成确认、直接拒绝**——`prepare` / 问数里的动作返回 409 `review_not_supported`（`details: { action, reviewers }`，说明「这个动作需要主管评审，当前接入方式暂不支持，请在 Kumi 里发起」）；不会出现停在 `review` 里走不出去的确认。评审接口（评审人列表、通过 / 退回）放第二阶段；`review` 状态与两个评审事件先在契约里占位。
 
 回执 `Receipt.status`：`done` / `unknown` / `failed` / `reverted` / `redone`；事件里对应 `action.executed` / `action.unknown` / `action.failed` / `action.reverted` / `action.redone`、`confirmation.review_requested` / `confirmation.review_closed`。
 
@@ -509,7 +520,7 @@ pending ──批准──▶ executing ──▶ executed │ failed │ unknow
   "data": { /* 事件的瘦对象：编号 + 渲染一行要的最少字段；完整状态请再 GET */ } }
 ```
 
-事件类型：`finding.created` / `finding.updated` / `finding.resolved`、`answer.completed`（只对 `async` 提交的问数）、`confirmation.created` / `confirmation.decided` / `confirmation.expired`、`action.executed` / `action.failed` / `action.unknown` / `action.reverted`、`rule.fired`、`connection.updated` / `connection.needs_reauth`、`tenant.provisioned` / `tenant.deleted`、`usage.threshold`。
+事件类型：`finding.created` / `finding.updated` / `finding.resolved`、`answer.completed`（只对 `async` 提交的问数）、`confirmation.created` / `confirmation.decided` / `confirmation.expired` / `confirmation.cancelled` / `confirmation.review_requested` / `confirmation.review_closed`（两个评审事件第二阶段才会出现）、`action.executed` / `action.failed` / `action.unknown` / `action.reverted` / `action.redone`、`rule.fired`、`connection.updated` / `connection.needs_reauth`、`tenant.provisioned` / `tenant.deleted`、`usage.threshold`。
 
 ### 9.3 签名、重试、幂等
 
@@ -627,7 +638,7 @@ pending ──批准──▶ executing ──▶ executed │ failed │ unknow
 | G6 | 问数：规整 SSE 事件、`Answer` 对象、`findingId` 入口、宿主页面上下文、会话 `source: partner`、回答提问 | 小改 | 5 | G2 | — | 1 |
 | G7 | 直取：指标计算、对象消歧、指标目录（复用 MCP 读工具的实现） | 小改 | 2 | G2 | — | 1 |
 | G8 | 发现：`todayFor` 开放给合作方、服务端写句子、按站点过滤、稳定编号与已处理状态、反馈、`prepare` | 小改 | 3 | G2 | — | 1 |
-| G9 | 确认闸：合作方的决定判定（新写，高风险要正面证据）、Kumi 确认页 + 用 Ptengine 账号的本人确认、中低风险嵌入式卡（新传输、只放开 `/embed/*`）、决定类断言、状态机、取消、显示记录、异常标记、审计；合作方会话强制「始终询问」与工具收窄；禁止建自动执行规则 | 小改 + 新做 | 9 | G2 | **Ptengine 账号授权页能否用作本人确认**（已同意的客户端直接跳回、账号接口的用户编号与 App Token 一致） | 1 |
+| G9 | 确认闸：合作方的决定判定（新写，高风险要正面证据）、Kumi 确认页 + 用 Ptengine 账号的本人确认、中低风险嵌入式卡（新传输、只放开 `/embed/*`）、跨命名空间身份关联、防双击劫持、第一阶段拒绝评审路由、决定类断言、状态机、取消、显示记录、异常标记、审计；合作方会话强制「始终询问」与工具收窄；禁止建自动执行规则 | 小改 + 新做 | 9 | G2 | **Ptengine 账号授权页能否用作本人确认**（已同意的客户端直接跳回、账号接口的用户编号与 App Token 一致） | 1 |
 | G10 | 回执、撤回 / 重做：合作方判定 + 反向动作推广到所有带 `inverse` 的本体动作，撤回按反向操作的风险过确认闸，前提检查 | 新做 | 4 | G9 | — | 1 |
 | G11 | Webhook：端点登记与管理、`safeFetch`、签名、投递队列与重试、事件日志、`GET /events`、重放；新的幂等（按客户端 / 租户 / 用户 + 请求体哈希） | 新做 | 6 | G1 | 一个公开的 https 接收端 | 1 |
 | G12 | 白标：约 60 条 headless 相关文案参数化、助手名、错误中立化、嵌入件品牌；其余约 100 条第二阶段 | 小改（面广） | 4 + 3 | — | 品牌素材 | 1 / 2 |
@@ -744,4 +755,6 @@ pending ──批准──▶ executing ──▶ executed │ failed │ unknow
 - **中低风险的可信边界**：第一阶段断言很可能只能由宿主后端签（`partner_signed`）或是缓存的 App Token，这时中低风险的决定（记背景、单个非平台动作、只提醒的规则）本质上依赖宿主后端的诚实；平台写（高风险）不依赖。
 - 第一阶段宿主后端是 Kumi 写的官方应用、跑在 Ptengine 的应用平台上，它的密钥存在 Ptengine 管理的配置里；所以「宿主」在第一阶段 = Kumi 的代码 + Ptengine 的运行环境，两边任一方出问题都按 §6.4 B / C 处理。
 - 现有 MCP 确认闸有一个与 headless 无关的漏洞（§6.4 末尾，G0），建议先修。
+- **第一阶段不支持主管评审**：合作方租户里配了主管评审的本体动作直接返回 409 `review_not_supported`，要在 Kumi 里发起；评审接口第二阶段做（§8.4）。试点前检查试点租户的默认口径里有没有带评审的动作。
+- 跨命名空间的身份关联（§6.2「本人确认怎么对上发起人」）只能由本人确认建立；Ptengine 用户编号如果会被回收复用，关联会错配——列入 §17 要确认的「编号是否会变」。
 - 回答质量与速度是品牌风险的根：sp 流与本体实测里的 P0 修复是 headless 能否从联合署名走到白标的前提，不在本设计内解决。

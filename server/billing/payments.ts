@@ -12,7 +12,7 @@ import { billingNow } from "./clock.ts";
 import { balanceView } from "./credits.ts";
 import { creditForecast } from "./usage.ts";
 import { recentInvoices, type InvoiceView } from "./invoices.ts";
-import { changeTiming, requireBillingOwner, subscriptionView, syncStripeSubscription, updateSubscription } from "./lifecycle.ts";
+import { changeTiming, requireBillingOwner, subscriptionView, syncStripeSubscription, toFree, updateSubscription } from "./lifecycle.ts";
 import { defaultCurrency } from "./defaults.ts";
 import { stripeMode } from "./stripe-config.ts";
 import { editorCount, planOfRow, subscriptionOf, type SubscriptionRow } from "./subscriptions.ts";
@@ -103,11 +103,22 @@ export async function changeSubscriptionPlan(ctx: Context, b: { plan: PlanId; in
   return { when, at };
 }
 
-/** POST /api/billing/cancel：期末取消（到期前可以恢复）。线下付款的订阅只在 Kumi 里记，不再生成下一期付款通知书 */
-export async function cancelSubscription(ctx: Context): Promise<void> {
+/**
+ * POST /api/billing/cancel。正常订阅：期末取消（到期前可以恢复）；线下付款的订阅只在 Kumi 里记，不再生成下一期付款通知书。
+ * 付款逾期（B2）：立即转免费版、不再扣款——银行卡订阅调渠道的立即取消（与逾期 30 天自动降级同一个封装，付款平台随即停止自动扣款），
+ * 线下订阅直接转免费版（未付的付款通知书作废，toFree 的现有规则）。逾期欠款不另追缴、也不另作废（docs/superpowers/specs/2026-10-26-b2-design.md 第 8 节拍板）
+ */
+export async function cancelSubscription(ctx: Context): Promise<{ when: "now" | "period_end"; at: number }> {
   requireBillingOwner(ctx);
   const sub = await subscriptionOf(ctx.workspaceId);
   const now = billingNow();
+  if (sub.status === "past_due" && (hasLiveStripe(sub) || sub.channel === "offline")) {
+    if (hasLiveStripe(sub)) await stripeChannel().cancelNow(sub);
+    // 打桩时立即取消已经经 webhook 转了免费版（toFree 返回 false）：重读确认
+    if (!(await toFree(ctx.workspaceId, { now, reason: "canceled_overdue", by: ctx.userId })) && planOfRow(await subscriptionOf(ctx.workspaceId)) !== "free") fail(409, "订阅刚刚有变化，请刷新后重试");
+    await audit(ctx, "billing.subscription.cancel", ctx.workspaceId, { plan: sub.plan, at: now, immediate: true, pastDue: true });
+    return { when: "now", at: now };
+  }
   if (hasLiveStripe(sub)) {
     if (sub.status === "canceled") fail(409, "订阅已经取消了");
     await stripeChannel().cancel(sub, true);
@@ -115,7 +126,9 @@ export async function cancelSubscription(ctx: Context): Promise<void> {
   } else if (sub.channel === "offline" && sub.status === "active" && sub.periodEnd) {
     if (!(await updateSubscription(sub, { status: "canceled", cancelAt: Number(sub.periodEnd), scheduled: null }, now))) fail(409, "订阅刚刚有变化，请刷新后重试");
   } else fail(400, "当前套餐没有可取消的订阅");
-  await audit(ctx, "billing.subscription.cancel", ctx.workspaceId, { plan: sub.plan, at: Number(sub.periodEnd) || null });
+  const at = Number(sub.periodEnd) || now;
+  await audit(ctx, "billing.subscription.cancel", ctx.workspaceId, { plan: sub.plan, at: Number(sub.periodEnd) || null, immediate: false });
+  return { when: "period_end", at };
 }
 
 /** POST /api/billing/renew：到期前恢复已取消的订阅 */

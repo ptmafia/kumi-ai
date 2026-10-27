@@ -154,7 +154,7 @@ export async function handlePaymentApi(req: IncomingMessage, res: ServerResponse
       h.send(res, await changeSubscriptionPlan(ctx, body as { plan: PlanId; interval: Interval }));
       return true;
     }
-    if (method === "POST" && a === "cancel" && n === 2) return void (await cancelSubscription(ctx), h.send(res, { ok: true })), true;
+    if (method === "POST" && a === "cancel" && n === 2) return void h.send(res, { ok: true, ...(await cancelSubscription(ctx)) }), true;
     if (method === "POST" && a === "renew" && n === 2) return void (await renewSubscription(ctx), h.send(res, { ok: true })), true;
     if (method === "GET" && a === "seats" && b === "preview" && n === 3) return void h.send(res, await previewSeatChange(ctx, Number(url.searchParams.get("seats")))), true;
     if (method === "POST" && a === "seats" && n === 2) {

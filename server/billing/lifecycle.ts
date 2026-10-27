@@ -218,7 +218,8 @@ export async function syncStripeSubscription(remote: RemoteSubscription, now: nu
 
 // ---------------------------------------------------------------- 降为免费版
 
-export type FreeReason = "canceled" | "stripe_canceled" | "past_due" | "admin";
+/** canceled_overdue：所有者在付款逾期时自助取消（B2，立即生效） */
+export type FreeReason = "canceled" | "stripe_canceled" | "past_due" | "canceled_overdue" | "admin";
 
 /**
  * 转免费版（取消到期、Stripe 订阅被删、逾期 30 天）：数据保留，超出免费版配额的只拦新建。未付的线下账单作废。

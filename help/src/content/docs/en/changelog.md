@@ -9,6 +9,10 @@ verified: 2026-10-26@11ca0463
 
 This page records new things Kumi can do, newest first. Each entry starts by marking which kind of [asset](/en/philosophy/everything-is-an-asset/) it involves (conversations and answers, pages and data tables, ontology, automations, connections, apps, skills, or agents / memory / layout) so you can read only what matters to you. Then it says what you can do now and where to find the details. The "Recently updated" section on the Help Center home page shows the three newest entries.
 
+## 2026-10-27 · Tell us when an answer is wrong, in one click
+
+**Assets: conversations and answers.** You can now click the thumbs-down under any answer (hover text "This answer is wrong"), write what's wrong and send it. The start of the answer and a link to the conversation go to the Kumi team to look into, with no screenshots or emails needed. Viewers can use it too. See [Conversations: a conversation is an asset too](/en/ask/conversations/).
+
 ## 2026-10-27 · A reference line on reviews, and pausing again after a restore
 
 **Assets: conversations and answers, ontology.** When someone asks you to review a proposal in "Waiting for you", and your team has written down Strategy & principles that apply to it, Kumi now adds one line of reference ("Retargeting is 70% ($35,000), above the 40% cap; check the split"). It says clearly that it's only a reference and the call is yours. If you restored campaigns a rule had paused and want them paused again, click **Pause campaign again**; it also waits 5 seconds so you can undo. See [Notifications and "Waiting for you"](/en/today/notifications/).

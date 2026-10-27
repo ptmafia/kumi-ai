@@ -113,6 +113,8 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   "session.approvalMode": msg("audit::修改会话的确认方式"),
   "action.edit": msg("audit::改了参数后允许执行"),
   "question.answer": msg("audit::回答 Agent 的提问"),
+  // 回答下面的「这条回答不对」（server/pilot/service.ts）：对象是会话；写的话与回答开头已脱敏，平台管理 · 试点也看得到
+  "answer.feedback": msg("audit::反馈回答不对"),
   "review.create": msg("audit::发起评审"),
   "review.close": msg("audit::结束评审"),
   "app.tool_call": msg("audit::应用工具查数（预览）"),

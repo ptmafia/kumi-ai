@@ -1535,7 +1535,7 @@
     },
     {
       "id": "T18",
-      "name": "平台管理（订阅、回答质量、商店）",
+      "name": "平台管理（订阅、回答质量、试点、商店）",
       "excluded": true
     },
     {
@@ -1782,6 +1782,7 @@
       "apps": "P01",
       "store": "T18",
       "quality": "T18",
+      "pilot": "T18",
       "subscriptions": "T18",
       "evalRun": "A03",
       "evalSet": "A03",

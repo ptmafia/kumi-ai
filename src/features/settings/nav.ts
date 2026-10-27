@@ -9,14 +9,14 @@ import { t } from "@/lib/i18n";
  */
 export const SETTINGS_ENTRY = t("工作空间设置");
 
-/** 设置里的一个分区：工作空间设置（标题是工作空间名，由页面填）、平台管理（只给平台管理员）。subscriptions（订阅，#/subscriptions，计费 B9）；quality（回答质量，#/quality，质量把关按天的命中率） */
+/** 设置里的一个分区：工作空间设置（标题是工作空间名，由页面填）、平台管理（只给平台管理员）。subscriptions（订阅，#/subscriptions，计费 B9）；quality（回答质量，#/quality，质量把关按天的命中率）；pilot（试点，#/pilot，三个成功指标、卡点与反馈） */
 export type SettingsPane = SettingsTab | PlatformPane;
-export type PlatformPane = "store" | "subscriptions" | "quality";
-export const PLATFORM_PANES: readonly PlatformPane[] = ["store", "subscriptions", "quality"];
+export type PlatformPane = "store" | "subscriptions" | "quality" | "pilot";
+export const PLATFORM_PANES: readonly PlatformPane[] = ["store", "subscriptions", "quality", "pilot"];
 export const isPlatformPane = (p: string): p is PlatformPane => (PLATFORM_PANES as readonly string[]).includes(p);
 export type SettingsSection = { title: string | null; items: SettingsPane[] };
 export const PLATFORM_SECTION = t("平台管理");
-export const PLATFORM_LABEL: Record<PlatformPane, string> = { store: t("商店管理"), subscriptions: t("订阅"), quality: t("回答质量") };
+export const PLATFORM_LABEL: Record<PlatformPane, string> = { store: t("商店管理"), subscriptions: t("订阅"), quality: t("回答质量"), pilot: t("试点") };
 export const paneLabel = (p: SettingsPane): string => (isPlatformPane(p) ? PLATFORM_LABEL[p] : SETTINGS_LABEL[p]);
 
 export function settingsSections(role: Role, isPlatformAdmin: boolean): SettingsSection[] {

@@ -273,7 +273,7 @@ try {
     const board = p.locator("[data-hatch-board]");
     await board.waitFor({ timeout: 15000 });
     check(/接上小红书后亮起/.test(await board.innerText()), "D5 首页格子写「接上小红书后亮起」");
-    check(/问一句就有答案/.test(await p.locator("[data-home-narrative]").innerText()), "D5 首页副标题是同一句话");
+    check(/问一句就有算对的答案/.test(await p.locator("[data-home-narrative]").innerText()), "D5 首页副标题是同一句话");
     check((await p.locator("[data-today-start]").count()) === 0, "D5 孵化格子期间不出「今天」起步卡（不重复讲怎么接）");
     await shot(p, "D5-首页-孵化中", { top: "[data-home-narrative]" });
   }
@@ -357,7 +357,7 @@ try {
     await pulse.waitFor({ timeout: 20000 });
     const nar = await p.locator("[data-home-narrative]").innerText();
     if (loc === "zh") {
-      check(/投放和销售的数，问一句就有答案/.test(nar), "T1 首页副标题：同一句话");
+      check(/投放和销售的数，问一句就有算对的答案/.test(nar), "T1 首页副标题：同一句话");
       check(/昨天/.test(await pulse.innerText()) && (await pulse.locator("button[data-pulse]").count()) >= 2, "T1 「今天」顶部昨天的数（每格可点）");
       const why = p.locator("[data-today-item] [data-today-why]").first();
       check((await why.getAttribute("aria-expanded")) === "false", "T2 条目带「为什么提醒」（收着）");

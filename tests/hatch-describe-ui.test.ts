@@ -76,7 +76,7 @@ test("接数据那一步：声明的来源多一块「在对话里接上 小红�
 
 test("空白画布：先讲同一句话，再请他选一个或用一句话说做什么", () => {
   const empty = renderToStaticMarkup(h(HatchBoard, { view: { phase: "empty", name: "x", role: null, platform: null, cells: hatchCells({ ui: false, connected: false, ontology: false, rule: false, sample: false }), lit: 0, platforms: [], hatchedAt: null, sessionId: "s1", current: "role" } as any, sections: ["pending", "connection"], pending: 0, fresh: [], promoted: [] }));
-  assert.match(empty, /问一句就有答案/);
+  assert.match(empty, /问一句就有算对的答案/);
   assert.match(empty, /用一句话说你做什么/);
 });
 

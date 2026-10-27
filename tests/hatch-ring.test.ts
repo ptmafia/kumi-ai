@@ -31,7 +31,7 @@ test("环心的字：规整 → 按字素 → 第一个文字（跳过 emoji、�
 test("进度文字：示例不计数、写「还差真实数据」；有跳过写「还差 X」；其余「孵化中 · n / 4」；已孵化写日期", () => {
   const sample = view({ cells: cells({ ui: true, sample: true }), lit: 1 });
   assert.equal(progressText(sample as any), "还差真实数据 · 1 / 4");
-  assert.equal(progressText(view({ cells: cells({ ui: true, connected: true, ontology: true }), lit: 3, skipped: ["rule"] }) as any), "还差规则 · 3 / 4");
+  assert.equal(progressText(view({ cells: cells({ ui: true, connected: true, ontology: true }), lit: 3, skipped: ["rule"] }) as any), "还差自动规则 · 3 / 4");
   assert.equal(progressText(view({ skipped: ["connection"] }) as any), "还差连接 · 1 / 4");
   assert.equal(progressText(view({ lit: 2 }) as any), "孵化中 · 2 / 4");
   assert.match(progressText(view({ phase: "hatched", cells: cells({ ui: true, connected: true, ontology: true, rule: true }), lit: 4, hatchedAt: Date.UTC(2026, 9, 26, 4) }) as any), /^已孵化 · /);
@@ -50,7 +50,7 @@ test("悬停卡每格一行：现在怎样 · 一句话 · 去做；去处复用
   assert.equal(cardLine("ontology", v).text, "接上数据后自己长出来");
   const r = cardLine("rule", view({ skipped: ["rule"] }) as any);
   assert.equal(r.status, "先跳过了");
-  assert.equal(r.text, "建第一条规则");
+  assert.equal(r.text, "建第一条自动规则");
   assert.equal(r.action?.label, "建一条");
   const s = cardLine("connection", view({ cells: cells({ ui: true, sample: true }) }) as any);
   assert.equal(s.status, "示例数据");
@@ -64,12 +64,12 @@ test("悬停卡每格一行：现在怎样 · 一句话 · 去做；去处复用
 });
 
 test("读屏：孵化行的名字、一格刚长出来、合上时各播一句", () => {
-  assert.equal(rowAria(view() as any), "增长小队，孵化中 · 1 / 4。界面：已长出、连接：还没长出来、本体：还没长出来、规则：还没长出来。按下方向键看每一格。");
+  assert.equal(rowAria(view() as any), "增长小队，孵化中 · 1 / 4。界面：已长出、连接：还没长出来、本体：还没长出来、自动规则：还没长出来。按下方向键看每一格。");
   assert.match(rowAria(view({ phase: "hatched", lit: 4, hatchedAt: Date.UTC(2026, 9, 26, 4) }) as any), /^增长小队，已孵化 · .+。打开诞生记录。按下方向键看每一格。$/);
   assert.match(cellsAria(cells({ ui: true, sample: true }), []), /连接：示例数据/);
   assert.match(cellsAria(cells({ ui: true }), ["connection"]), /连接：先跳过了/);
   assert.equal(grownText("connection", view({ lit: 2 }) as any), "连接长出来了。孵化中 · 2 / 4");
-  assert.equal(closingText(view({ phase: "hatched", startedAt: 0, hatchedAt: 372_000 }) as any), "增长小队 孵化好了：界面、连接、本体、规则都长出来了，用了 6 分 12 秒。诞生记录在「开始使用 Kumi」里。");
+  assert.equal(closingText(view({ phase: "hatched", startedAt: 0, hatchedAt: 372_000 }) as any), "增长小队 孵化好了：界面、连接、本体、自动规则都长出来了，用了 6 分 12 秒。诞生记录在「开始使用 Kumi」里。");
 });
 
 test("只播一次：本地记过就不再播；孵化中不播；看看它是怎么长出来的点过就收起", () => {

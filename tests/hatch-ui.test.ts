@@ -73,7 +73,7 @@ test("侧栏环：示例画点线、跳过画虚线；emoji 名字放 Kumi 标�
   assert.match(sample, /还差真实数据 · 1 \/ 4/);
   const skipped = renderToStaticMarkup(h(HatchProgress, { view: view({ cells: cells({ ui: true, connected: true, ontology: true }), lit: 3, skipped: ["rule"] }) as any, fresh: [], ws: "w" }));
   assert.match(skipped, /data-ring-cell="rule" data-state="skipped"/);
-  assert.match(skipped, /还差规则 · 3 \/ 4/);
+  assert.match(skipped, /还差自动规则 · 3 \/ 4/);
   const emoji = renderToStaticMarkup(h(HatchProgress, { view: view({ name: "🚀🔥" }) as any, fresh: [], ws: "w" }));
   assert.match(emoji, /data-ring-logo/);
   assert.doesNotMatch(emoji, /data-ring-glyph/);
@@ -98,7 +98,7 @@ test("首页：空白的 0 是一块空白画布（一句话 + 回到对话）�
   assert.match(board, /刚长出来/);
   assert.match(board, /孵化中 · 3 \/ 4/);
   assert.match(board, /自动化、连接与能力|自动化 · 连接与能力/);
-  assert.match(board, /建好第一条规则后亮起/);
+  assert.match(board, /建好第一条自动规则后亮起/);
   assert.match(board, /data-hatch-section="rule"[\s\S]*?还没亮/, "规则格不是在等连接：写「还没亮」");
   assert.doesNotMatch(board, /等接通/);
   assert.match(board, /data-hatch-section="connection"[^>]*>[\s\S]*?>连接</, "亮了的连接格标题写「连接」，不写「连接需要重新授权」（和「授权正常」打架）");

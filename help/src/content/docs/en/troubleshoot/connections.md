@@ -43,6 +43,10 @@ An answer says the connection works but the data can't be fetched right now, fol
 | Shopify | "The Shopify store is frozen", "The Shopify store is locked" | Reactivate the store in Shopify admin, or contact Shopify Support to unlock it |
 | Meta | "This token has expired or been revoked" | Generate a new system user token and replace it on the integration page |
 | Meta | "The Meta API version this integration uses has been retired" | Open the integration, click **Ask Kumi to refine**, and move it to v26.0 |
+| Google Ads, GA4 (with Kumi's app) | "Kumi's Google Ads connection isn't available right now — it's not a problem with your settings" | The issue is on Kumi's Google app; Kumi handles it. If you need it now, choose **Use your own OAuth app** on the connection page |
+| Google Ads (with Kumi's app) | The authorization window says "Authorized, but Google Ads can't be used yet" | Follow the fix in the window and click **Reconnect** to use an account that can sign in to Google Ads |
+| Shopify (with Kumi's app) | "Kumi's Shopify app authorization for this store is no longer valid" or "Kumi's Shopify app is missing a read permission" | Click **Reinstall** on the connection page and approve every permission on the install page |
+| Shopify (with Kumi's app) | The window says "The store you installed on (…) isn't the one in the integration (…)", "failed Shopify's signature check" or "has expired" | Check the store address, then click **Install on Shopify** in Kumi again |
 | Any platform | "The platform is rate-limiting requests right now. Try again in a few minutes" or ""X" is rate limiting requests (HTTP 429). Try again later" | Kumi has already waited and retried automatically; ask again in a few minutes |
 
 **If it still doesn't work**: when Shopify rate-limits or a permission is missing, its API still returns success with the error tucked into the result; Kumi recognizes that too and never counts it as "0 orders". After changing the setting, ask your question again. If it's still wrong, send a screenshot of the message to the administrator on the platform side.

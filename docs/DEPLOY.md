@@ -128,6 +128,17 @@ docker run -d --name kumi -p 3008:3008 -v kumi-data:/data \
 | `KUMI_MCP_ALLOWED_ORIGINS` | `/mcp` 额外允许的浏览器 `Origin`（逗号分隔，完整源）；Kumi 自己、回环地址与已知客户端（claude.ai、chatgpt.com、cursor.com、vscode.dev 等）总是允许，其余带 `Origin` 的请求 403（防 DNS rebinding） |
 | `KUMI_HELP_URL` | 帮助站（`help/` 独立部署）的地址，例如 `https://help.kumi.example.com`。配了后 Kumi 回答「Kumi 怎么用 / 某个设置或报错什么意思」时用只读工具 `read_help` 读帮助站原文（`<它>/llms.txt` 与 `<它>/<路径>.md`，经出站防护取、进程内缓存 1 小时）并附链接；MCP `instructions` 与 `kumi_guide` 末尾也带上 `<它>/llms.txt`。帮助站在内网时要同时放行 `ALLOW_PRIVATE_INTEGRATIONS` / `PRIVATE_INTEGRATION_HOSTS`。不设时工具与这些说明都不出现 |
 
+### 平台授权应用（Kumi 托管的 Google / Shopify 应用）
+
+配了这几项，按内置模板建的 Google Ads、GA4、Shopify 集成就用 Kumi 自己的应用授权：用户在对话里点「授权 Google Ads」或「在 Shopify 安装」，在平台页面点「允许 / 安装」就接好，不用建 OAuth 客户端、不用填 Client ID / Secret。没配时行为不变（客户自带凭据）；配了以后，所有者仍可在集成详情「改用自己的 OAuth 应用」（例如企业用自己的 Google Cloud 项目），也能「改回用 Kumi 的应用」。都要求 `KUMI_PUBLIC_URL`（回调地址只用它拼，不按请求的 Host）。注册步骤与审核要求见 `~/Downloads/kumi-research/2026-10-27-平台授权应用注册指南.md`（设计 `docs/superpowers/specs/2026-10-27-ho-design.md`）。
+
+| 变量 | 说明 |
+|---|---|
+| `KUMI_GOOGLE_CLIENT_ID` / `KUMI_GOOGLE_CLIENT_SECRET` | Kumi 在 Google Cloud 的「Web 应用」OAuth 客户端。两个都配了，Google Ads（`adwords`）与 GA4（`analytics.readonly`）走托管授权。Google Ads API 自 2026-09-09 起不再用 developer token：访问级别（Explorer / Basic / Standard）跟着这个客户端所在的 Cloud 项目走，在 Cloud Console「Google Ads API → 概览」申请。已获授权的重定向 URI 登记 `<KUMI_PUBLIC_URL>/api/integrations/oauth/callback` |
+| `KUMI_SHOPIFY_CLIENT_ID` / `KUMI_SHOPIFY_CLIENT_SECRET` | Kumi 的 Shopify 应用（Dev Dashboard 里的公开应用或自定义分发应用）。授权码模式、会过期的离线令牌（`expiring=1`，access 1 小时、refresh 90 天，每次刷新轮换）、只读四项权限。在应用里登记：Allowed redirection URL `<KUMI_PUBLIC_URL>/api/integrations/oauth/callback`、App URL `<KUMI_PUBLIC_URL>/api/integrations/shopify/launch`、webhook（`app/uninstalled` 与合规的 `customers/data_request`、`customers/redact`、`shop/redact`）都发到 `<KUMI_PUBLIC_URL>/api/integrations/shopify/webhooks` |
+
+两个 secret 只在服务端用：不进集成定义、模型、接口响应、日志与审计（加进脱敏清单）。Shopify webhook 用原始请求体验 `X-Shopify-Hmac-Sha256`，只处理走托管、店铺对得上的集成：卸载 → 令牌作废、标「需要重新授权」并通知所有者；`customers/redact` → 删掉同步下来的该客户与订单记录；`shop/redact` → 删掉这家店同步下来的记录与凭据；`customers/data_request` → 通知所有者（Kumi 不存邮箱、电话）。断开连接只删 Kumi 这边的令牌，不去平台撤销（Google 的撤销按「账号 × 应用」整组作废，会连带同一个人在别的工作空间的连接）。
+
 ### Kumi 模型与意图判断
 
 | 变量 | 说明 |

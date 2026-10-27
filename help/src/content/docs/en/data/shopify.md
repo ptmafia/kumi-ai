@@ -31,6 +31,16 @@ Store data is the "First-party" definition in marketing scenarios: each ad platf
 
 An integration card "Shopify" appears in the conversation right away, showing **Integrations · Draft · Not connected** with a **Connect** button. If your message included `xxx.myshopify.com` or an admin URL (`admin.shopify.com/store/xxx`), Kumi uses that store; otherwise, the first step on the connection page asks for the store address. Below the card, Kumi says: "“Shopify” is set up — there's one step only you can do: click “Connect” on the card above, enter your store address, then create a read-only app in the Shopify Dev Dashboard, install it on your store, and paste in its Client ID and Client Secret (they're entered on the integration page and I never see them). Once it's connected you can ask about your Shopify numbers right away." If your message already named the store, the middle part no longer mentions the store address: "click “Connect” on the card above, then create a read-only app in the Shopify Dev Dashboard, install it on your store, and paste in its Client ID and Client Secret (they're entered on the integration page and I never see them)". If you asked for a number, the last sentence becomes "Once it's connected I'll go straight on and answer “How much did we sell last week?”". It's followed by "If you have an exported sheet, you can also upload it in the message box first and I'll work from that."
 
+## Install with Kumi's app: just click "Install"
+
+When your Kumi has Kumi's own Shopify app turned on, there's no app to create in the Dev Dashboard and no Client ID or Client Secret to enter:
+
+1. Say "Connect Shopify, the store is your-store.myshopify.com" and the card's main button is **Install on Shopify** (if you didn't name the store, it's **Connect**: enter the store address in step 1 first).
+2. On Shopify's install page in the new window, click **Install**. Kumi only reads (orders, customers, products, inventory).
+3. The window shows "Connected to Shopify" with your store as the account and closes itself; the first number is waiting in the conversation.
+
+If not every read-only permission was approved, the app was installed on a different store, or the install response expired, the window says exactly how to fix it. If the store uninstalls Kumi in the Shopify admin, the connection turns to "Needs reauthorization", owners get a notification, and the connection page offers **Reinstall**. If your company wants its own app, expand **Use your own OAuth app** on the connection page.
+
 ## What Kumi does and what you do
 
 | Kumi does | You do |

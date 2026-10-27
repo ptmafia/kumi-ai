@@ -178,5 +178,12 @@ const dict: Record<string, string> = {
   "decisions::参考 · {source}": "For reference · {source}",
   "decisions::参考": "For reference",
   "decisions::只是参考，Kumi 不替你下结论": "Just a reference. The call is yours, not Kumi’s.",
+  "decisions::重新{action}": "{action} again",
+  "decisions::已重新{action}：{names}": "Done again — {action}: {names}",
+  "这一步现在不用重新做": "There is nothing to redo for this step right now",
+  "这一步没有执行成功，不用重新做": "This step didn’t go through, so there’s nothing to redo",
+  "恢复还在评审，评审结束后再重新做": "The restore is still in review. Redo it once the review is done",
+  "现在不能重新做：{reason}": "Can’t redo right now: {reason}",
+  "{ok} 个已重新做，{failed} 个没成，再点一次接着做，或去会话里看原因": "{ok} redone, {failed} didn’t go through. Click again to continue, or see why in the conversation",
 };
 export default dict;

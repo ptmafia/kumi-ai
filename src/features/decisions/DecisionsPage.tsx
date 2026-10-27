@@ -13,7 +13,7 @@ import { DECISION_KIND_LABEL, type DecisionDesk, type DecisionItem, type Decisio
 import { DoneLine } from "./DecisionRow";
 import { focusAfter, GapLines, Rows } from "./Lists";
 import { badgeView, deskView, tx, waitedText } from "./model";
-import { cancelPending, hiddenIds, refreshDecisions, shownDesk, useDecisions, type DecisionsState } from "./store";
+import { cancelPending, hiddenIds, receiptPending, refreshDecisions, shownDesk, useDecisions, type DecisionsState } from "./store";
 
 /** 「Kumi 在替你盯」：空着也让人放心 */
 function Watching({ w }: { w: DecisionDesk["watching"] }) {
@@ -95,7 +95,7 @@ export function DecisionsPage({ data }: { data: Bootstrap }) {
             <ul role="list" className="m-0 flex list-none flex-col gap-2 p-0">
               {handled.map((r) => (
                 <li key={r.id}>
-                  <DoneLine r={r} itemId={r.itemId} busy={!!s.busy[r.itemId]} />
+                  <DoneLine r={s.done[r.itemId]?.id === r.id ? s.done[r.itemId] : r} itemId={r.itemId} busy={!!s.busy[r.itemId]} pending={receiptPending(s, r.itemId)} failed={s.failed[r.itemId]} />
                 </li>
               ))}
             </ul>

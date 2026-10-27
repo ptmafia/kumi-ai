@@ -72,3 +72,22 @@ test("5 store 记每一类上次的件数：取到的按这次，取不到的留
   assert.deepEqual(carryOf(a, { items: [], gaps: [{ kind: "review" }] }), { review: 2 }, "取不到时留着");
   assert.deepEqual(carryOf(a, { items: [], gaps: [] }), {}, "取到了、没有了就清掉");
 });
+
+test("3 撤回过的平台操作：回执行给「重新{动作}」；倒计时中行内写几秒后与撤销；失败写原因", async () => {
+  const { DoneLine } = await import("../src/features/decisions/DecisionRow.tsx");
+  const r = { id: "dr1", itemId: "rule_action:x", kind: "rule_action" as const, actionId: "approve", title: dt("t"), done: dt("已暂停 2 个"), by: "u", at: NOW, revertedAt: NOW + 1000, result: { state: "done" as const, text: dt("已恢复广告活动：「A」「B」"), at: NOW + 1000 }, redoLabel: dt("重新暂停广告活动"), redoDelay: true };
+  const html = renderToStaticMarkup(h(DoneLine, { r, itemId: r.itemId, busy: false }));
+  assert.match(html, /已恢复广告活动：「A」「B」/);
+  assert.match(html, /data-decision-redo/);
+  assert.match(html, /重新暂停广告活动/);
+  const counting = renderToStaticMarkup(h(DoneLine, { r, itemId: r.itemId, busy: false, pending: { key: "x:dr1", itemId: "__redo:rule_action:x", receiptId: "dr1", label: "重新暂停广告活动", until: Date.now() + 5000 } }));
+  assert.match(counting, /5 秒后重新暂停广告活动/);
+  assert.match(counting, /data-decision-undo/);
+  assert.doesNotMatch(counting, /data-decision-redo/);
+  const failed = renderToStaticMarkup(h(DoneLine, { r, itemId: r.itemId, busy: false, failed: "平台没响应" }));
+  assert.match(failed, /role="alert"[^>]*>平台没响应/);
+  const { readFileSync } = await import("node:fs");
+  const store = readFileSync(new URL("../src/features/decisions/store.ts", import.meta.url), "utf8");
+  assert.match(store, /\/redo`/, "调用重新做的接口");
+  assert.match(store, /__redo:/, "重新做也先等 5 秒");
+});

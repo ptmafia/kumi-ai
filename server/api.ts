@@ -907,7 +907,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       if (parts[2] === "feedback" && parts.length === 3 && method === "POST") return send(res, await today.todayFeedbackFor(ctx, (await json(req, 4 * 1024)) as Record<string, unknown>));
       if (parts[2] === "prefs" && parts.length === 3 && method === "GET") return send(res, await today.todayPrefsFor(ctx));
     }
-    // 「等你处理」（server/decisions/service.ts，契约 docs/superpowers/specs/2026-10-26-decision-contract.md）：清单、拍板、撤回
+    // 「等你处理」（server/decisions/service.ts，契约 docs/superpowers/specs/2026-10-26-decision-contract.md）：清单、拍板、撤回、撤回后重新做
     if (parts[0] === "decisions") {
       const D = await import("./decisions/service.ts");
       if (parts.length === 1 && method === "GET") return send(res, await D.listDecisions(ctx));
@@ -916,6 +916,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         return send(res, await D.decide(ctx, String(b.itemId ?? ""), String(b.actionId ?? ""), typeof b.input === "string" ? b.input : undefined));
       }
       if (parts[1] === "receipts" && parts[3] === "revert" && parts.length === 4 && method === "POST") return send(res, await D.revertDecision(ctx, parts[2]));
+      if (parts[1] === "receipts" && parts[3] === "redo" && parts.length === 4 && method === "POST") return send(res, await D.redoDecision(ctx, parts[2]));
     }
     // 学一下（server/learn/service.ts，设计 docs/superpowers/specs/2026-10-26-l-design.md §7）：结果卡现取、逐条 / 全部撤回
     if (parts[0] === "learnings") {

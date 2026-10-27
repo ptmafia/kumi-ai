@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 import { DECISION_KIND_LABEL, type DecisionItem, type DecisionKind } from "../../../shared/decisions.ts";
 import { DecisionRow, DoneLine, PendingLine } from "./DecisionRow";
 import { deskView, tx } from "./model";
-import { hiddenIds, refreshDecisions, shownDesk, useDecisions, type DecisionsState } from "./store";
+import { hiddenIds, receiptPending, refreshDecisions, shownDesk, useDecisions, type DecisionsState } from "./store";
 
 /** 拍板后把焦点交给下一件的主按钮；没有下一件交给页标题（键盘一件件过：Tab、Enter、⌘Z） */
 export function focusAfter(root: HTMLElement | null, id: string) {
@@ -33,7 +33,7 @@ export function Rows({ items, s, collapsed, compact, onSettled }: { items: Decis
         const done = s.done[it.id];
         return (
           <li key={it.id}>
-            {p ? <PendingLine p={p} item={it} /> : done ? <DoneLine r={done} itemId={it.id} busy={!!s.busy[it.id]} /> : <DecisionRow item={it} busy={s.busy[it.id]} failed={s.failed[it.id]} collapsed={collapsed === "rest" ? it.id !== firstLive : collapsed} compact={compact} onSettled={onSettled} />}
+            {p ? <PendingLine p={p} item={it} /> : done ? <DoneLine r={done} itemId={it.id} busy={!!s.busy[it.id]} pending={receiptPending(s, it.id)} failed={s.failed[it.id]} /> : <DecisionRow item={it} busy={s.busy[it.id]} failed={s.failed[it.id]} collapsed={collapsed === "rest" ? it.id !== firstLive : collapsed} compact={compact} onSettled={onSettled} />}
           </li>
         );
       })}

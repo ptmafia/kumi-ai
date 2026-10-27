@@ -909,6 +909,43 @@ export async function restorePrepared(ctx: Context, actionId: string): Promise<{
   return { title: inv!.title, object: plan.object?.title ?? meta!.title, status: "done" };
 }
 
+/**
+ * 恢复原样之后又要再做一次（「等你处理」的「重新暂停」，p2）：按原来的动作、原来的参数（改过的用改过的）以点的人身份重新计划、执行一次。
+ * 与允许执行同样的规矩：要能编辑本体、写回广告平台要套餐、要评审的提交评审。做完清掉 restored（下一次恢复原样照常做），执行前的值更新进运行记录。
+ * 没恢复过（上次重新做到一半，这一个已经是执行后的样子）的跳过。
+ */
+export async function redoPrepared(ctx: Context, actionId: string): Promise<{ title: string; object: string; status: "done" | "review" | "already" }> {
+  const row = await repo(Actions).findOneBy({ id: actionId, workspaceId: ctx.workspaceId });
+  const meta = row ? metaOf(row) : null;
+  const res = json<{ outcome?: { status?: string }; restored?: { at: number; status: string; title?: string; object?: string } }>(row?.result, {});
+  if (!row || !meta || row.status !== "completed" || res.outcome?.status !== "done") fail(409, "这一步没有执行成功，不用重新做");
+  if (!res.restored) return { title: meta!.actionTitle, object: meta!.title, status: "already" };
+  if (res.restored.status !== "done") fail(409, "恢复还在评审，评审结束后再重新做");
+  const user = asUser(ctx);
+  const rt = await loadRuntime(user, { ids: meta!.ids, actions: [meta!.action] }).catch(() => null);
+  const a = rt ? findAction(rt, meta!.action) : undefined;
+  if (!rt || !a) fail(409, "动作「{action}」已经不在本体的已发布版本里", { action: meta!.actionTitle });
+  if (!(await canEdit(ctx, rt!, a!))) fail(403, "你没有编辑本体的权限，不能执行动作「{name}」", { name: a!.title });
+  const args = json<ActionArgs>(row!.editedArgs ?? row!.args, {} as ActionArgs);
+  const plan = await planAction(user, rt!, a!, args);
+  if (plan.errors.length) fail(409, "现在不能重新做：{reason}", { reason: issueReason(plan, await userLocale(ctx.userId)) });
+  if (a!.kind === "integration") await requireEntitlement(ctx, "writeActions");
+  const run = await repo(OntoRuleRuns).findOne({ where: { id: meta!.runId, workspaceId: ctx.workspaceId } });
+  const object = plan.object?.title ?? meta!.title;
+  const route = await reviewRoute(user, a!, plan);
+  if (route && "reviewers" in route) {
+    await submitActionReview(user, rt!, a!, plan, args, { sessionId: run?.sessionId ?? "", via: `decisions:redo:${meta!.ruleId}`, reviewers: route.reviewers, locale: await userLocale(ctx.userId) });
+    return { title: a!.title, object, status: "review" };
+  }
+  await executeAction(user, rt!, a!, plan, args, { actionId: newId("act"), via: "decisions:redo", audit: { ruleId: meta!.ruleId, ruleRunId: meta!.runId, redoOf: actionId } });
+  const { restored: _r, ...rest } = res;
+  await repo(Actions).update({ id: actionId }, { result: JSON.stringify({ ...rest, redone: { at: Date.now() } }) });
+  const before = beforeOf(plan);
+  if (before) await patchEntry(ctx.workspaceId, meta!.runId, (e) => e.actionId === actionId, (e) => ({ ...e, before }));
+  await audit(ctx, "ontology.action.redo", meta!.ruleId, { runId: meta!.runId, objectId: args.object, action: a!.name, via: "decisions" });
+  return { title: a!.title, object, status: "done" };
+}
+
 // ---------------------------------------------------------------- 到期提醒、费用
 
 /**

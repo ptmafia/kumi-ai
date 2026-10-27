@@ -241,7 +241,7 @@ export async function actOn(item: DecisionItem, action: DecisionAction, input?: 
 /** 撤回一次拍板（恢复原样也先等 5 秒） */
 export async function revertReceipt(itemId: string, r: DecisionReceipt): Promise<void> {
   const run = async () => {
-    set({ busy: { ...state.busy, [itemId]: "revert" } });
+    set({ busy: { ...state.busy, [itemId]: "revert" }, failed: omit(state.failed, itemId) });
     try {
       const back = await post<DecisionReceipt>(`/decisions/receipts/${encodeURIComponent(r.id)}/revert`, {});
       set({ busy: omit(state.busy, itemId), done: { ...state.done, [itemId]: back }, announce: back.result ? tx(back.result.text) : t("decisions::已撤回") });
@@ -253,6 +253,25 @@ export async function revertReceipt(itemId: string, r: DecisionReceipt): Promise
   if (r.revertDelay) startDelay({ key: `r:${r.id}`, itemId: `__revert:${itemId}`, receiptId: r.id, label: tx(r.revertLabel), until: Date.now() + DECISION_DELAY_MS }, run);
   else await run();
 }
+
+/** 恢复原样之后又要再做一次（p2「重新暂停」）：平台操作同样先等 5 秒，到点才调用 */
+export async function redoReceipt(itemId: string, r: DecisionReceipt): Promise<void> {
+  const run = async () => {
+    set({ busy: { ...state.busy, [itemId]: "redo" }, failed: omit(state.failed, itemId) });
+    try {
+      const back = await post<DecisionReceipt>(`/decisions/receipts/${encodeURIComponent(r.id)}/redo`, {});
+      set({ busy: omit(state.busy, itemId), done: { ...state.done, [itemId]: back }, announce: tx(back.done) });
+      void refreshDecisions();
+    } catch (e) {
+      set({ busy: omit(state.busy, itemId), failed: { ...state.failed, [itemId]: (e as Error).message }, announce: (e as Error).message });
+    }
+  };
+  if (r.redoDelay) startDelay({ key: `x:${r.id}`, itemId: `__redo:${itemId}`, receiptId: r.id, label: tx(r.redoLabel), until: Date.now() + DECISION_DELAY_MS }, run);
+  else await run();
+}
+
+/** 这一行（回执）正在等 5 秒的恢复原样 / 重新做 */
+export const receiptPending = (s: DecisionsState, itemId: string): Pending | undefined => s.pending.find((x) => x.itemId === `__revert:${itemId}` || x.itemId === `__redo:${itemId}`);
 
 /** 「先不」的撤销（toast 里）：回执撤回，马上回到清单 */
 export function forgetDone(itemId: string) {

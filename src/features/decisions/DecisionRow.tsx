@@ -8,7 +8,7 @@ import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { DecisionAction, DecisionItem, DecisionKind, DecisionReceipt } from "../../../shared/decisions.ts";
 import { blockerLine, collapsedLine, routeOf, secondsLeft, tx, whenText, type Pending } from "./model";
-import { actOn, cancelPending, countdownText, revertReceipt } from "./store";
+import { actOn, cancelPending, countdownText, redoReceipt, revertReceipt } from "./store";
 
 const ICON: Record<DecisionKind, LucideIcon> = {
   approval: Check,
@@ -50,10 +50,14 @@ export function PendingLine({ p, item }: { p: Pending; item?: DecisionItem }) {
   );
 }
 
-/** 拍过的那一行：✓ 结果 · 时间 · 撤回 / 恢复原样 */
-export function DoneLine({ r, itemId, busy }: { r: DecisionReceipt; itemId: string; busy: boolean }) {
+/**
+ * 拍过的那一行：✓ 结果 · 时间 · 撤回 / 恢复原样；恢复原样之后的平台操作给「重新{动作}」（p2）。
+ * pending：这一行的恢复原样 / 重新做正在等 5 秒（行内写几秒后 + 撤销）；failed：上一次撤回 / 重新做没成的原因。
+ */
+export function DoneLine({ r, itemId, busy, pending, failed: error }: { r: DecisionReceipt; itemId: string; busy: boolean; pending?: Pending; failed?: string }) {
   const reverted = r.revertedAt != null;
   const failed = r.result?.state === "failed";
+  if (pending) return <PendingLine p={pending} />;
   return (
     <div data-decision-done={reverted ? "reverted" : "done"} className="flex min-h-11 flex-wrap items-center gap-x-2.5 gap-y-1 rounded-lg bg-surface-2 px-3 py-2">
       <Check aria-hidden className={cn("size-4 shrink-0", reverted ? "text-ink-3" : "text-ok-fg")} />
@@ -72,6 +76,17 @@ export function DoneLine({ r, itemId, busy }: { r: DecisionReceipt; itemId: stri
           {busy ? <Spinner className="size-3.5" /> : null}
           {tx(r.revertLabel)}
         </Button>
+      )}
+      {r.redoLabel && reverted && (
+        <Button size="sm" variant="secondary" data-decision-redo className="focus:shadow-focus max-md:h-10" disabled={busy} onClick={() => void redoReceipt(itemId, r)}>
+          {busy ? <Spinner className="size-3.5" /> : null}
+          {tx(r.redoLabel)}
+        </Button>
+      )}
+      {error && (
+        <p role="alert" className="m-0 basis-full pl-6.5 text-caption text-err-fg">
+          {error}
+        </p>
       )}
     </div>
   );

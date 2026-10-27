@@ -55,7 +55,9 @@ async function dayStart(workspaceId: string, now: number, plusDays = 0): Promise
 }
 
 function receiptOf(r: DecisionReceiptRow): DecisionReceipt {
-  const rev = parse<{ label?: DecisionText } | null>(r.revert, null);
+  const rev = parse<{ label?: DecisionText; redo?: DecisionText } | null>(r.revert, null);
+  // 撤回成功（结果写的是 done）之后，来源给过 redo 的：能再做一次
+  const redo = r.revertedAt != null && rev?.redo && parse<{ state?: string } | null>(r.result, null)?.state === "done" ? rev.redo : undefined;
   return {
     id: r.id,
     itemId: r.itemId,
@@ -67,6 +69,7 @@ function receiptOf(r: DecisionReceiptRow): DecisionReceipt {
     at: Number(r.createdAt),
     ...(rev?.label && r.revertedAt == null ? { revertLabel: rev.label, ...(r.revertDelay ? { revertDelay: true } : {}) } : {}),
     ...(r.revertedAt != null ? { revertedAt: Number(r.revertedAt) } : {}),
+    ...(redo ? { redoLabel: redo, ...(r.revertDelay ? { redoDelay: true } : {}) } : {}),
     ...(r.result ? { result: parse(r.result, undefined) } : {}),
     ...(r.until != null ? { until: Number(r.until) } : {}),
     ...(r.link ? { link: parse<DecisionRoute | undefined>(r.link, undefined) } : {}),
@@ -201,7 +204,7 @@ export async function decide(ctx: Context, itemId: string, actionId: string, inp
     await repo(DecisionReceipts).insert({
       ...base,
       done: JSON.stringify(out.done),
-      revert: out.revert ? JSON.stringify(out.revert) : null,
+      revert: out.revert ? JSON.stringify({ ...out.revert, ...(out.redo ? { redo: out.redo.label } : {}) }) : null,
       revertDelay: action.undo === "delay" ? 1 : 0,
       until: null,
       link: link ? JSON.stringify(link) : null,
@@ -235,6 +238,32 @@ export async function revertDecision(ctx: Context, receiptId: string, o: { now?:
     return receiptOf({ ...row, revertedAt: now, result });
   } catch (e) {
     await repo(DecisionReceipts).update({ id: row.id }, { revertedAt: null });
+    throw e;
+  }
+}
+
+/**
+ * 撤回之后又要再做一次（p2「又要暂停」）：只有拍板的人、只有撤回成功过的、来源给过 redo 的；先占住（同时点两次只做一次），
+ * 来源按撤回时那份 data 再做一次，回执回到「已执行」（新的结果与撤回方式，时间写这一次）。出错时回执原样（仍是撤回过的，还能再点）。
+ */
+export async function redoDecision(ctx: Context, receiptId: string, o: { now?: number } = {}): Promise<DecisionReceipt> {
+  requireUser(ctx);
+  await loadSources();
+  const now = o.now ?? Date.now();
+  const row = await repo(DecisionReceipts).findOneBy({ id: String(receiptId), workspaceId: ctx.workspaceId, userId: ctx.userId });
+  if (!row) fail(404, "找不到这次处理记录");
+  const rev = parse<{ label?: DecisionText; data?: unknown; redo?: DecisionText } | null>(row.revert, null);
+  const src = decisionSource(row.kind as DecisionKind);
+  if (row.revertedAt == null || !rev?.redo || !src?.redo || parse<{ state?: string } | null>(row.result, null)?.state !== "done") fail(409, "这一步现在不用重新做");
+  const claimed = await repo(DecisionReceipts).update({ id: row.id, revertedAt: row.revertedAt! }, { revertedAt: null, result: null });
+  if (!claimed.affected) fail(409, "这件事正在处理，稍等一下");
+  try {
+    const out = await src!.redo!(ctx, { data: rev!.data, receipt: receiptOf(row), now });
+    const patch = { done: JSON.stringify(out.done), revert: out.revert ? JSON.stringify({ ...out.revert, redo: rev!.redo }) : null, createdAt: now };
+    await repo(DecisionReceipts).update({ id: row.id }, patch);
+    return receiptOf({ ...row, ...patch, revertedAt: null, result: null });
+  } catch (e) {
+    await repo(DecisionReceipts).update({ id: row.id }, { revertedAt: row.revertedAt, result: row.result });
     throw e;
   }
 }

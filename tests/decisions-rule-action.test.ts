@@ -221,3 +221,26 @@ test("恢复原样也守评审规矩：反向动作要评审时提交评审，�
   assert.match(zh(back.result?.text), /恢复要先评审：已提交 1 个/);
   assert.equal(posts().length, writes, "没有直接改回 6000");
 });
+
+test("p2 又要暂停：恢复原样之后「重新暂停广告活动」→ 平台上再暂停一次；之后还能再恢复原样", async () => {
+  reseed();
+  const rule = await makeRule({ title: "又要暂停", when: WHERE, then: [{ action: "pause_campaign", mode: "prepare" }] });
+  await fire(rule.id, ["m5", "m6"]);
+  const it = (await S.listDecisions(owner, { now: clock + 1 })).items.find((x) => x.kind === "rule_action" && zh(x.title).includes("又要暂停"))!;
+  const done = await S.decide(owner, it.id, "approve", undefined, { now: clock + 2 });
+  assert.equal(done.redoLabel, undefined);
+  const back = await S.revertDecision(owner, done.id, { now: clock + 3 });
+  assert.equal(zh(back.redoLabel), "重新暂停广告活动");
+  assert.equal(back.redoDelay, true);
+  const n = posts().length;
+  const again = await S.redoDecision(owner, done.id, { now: clock + 4 });
+  assert.equal(zh(again.done), "已重新暂停广告活动：「双11 Meta m5」「双11 Meta m6」");
+  assert.deepEqual(posts().slice(n).map((p) => p.body), [{ status: "PAUSED" }, { status: "PAUSED" }]);
+  assert.equal(zh(again.revertLabel), "恢复广告活动");
+  assert.ok((await auditsOf("ontology.action.redo")).length >= 2, "记审计");
+  const back2 = await S.revertDecision(owner, done.id, { now: clock + 5 });
+  assert.match(zh(back2.result?.text), /已恢复广告活动/);
+  assert.deepEqual(posts().slice(n + 2).map((p) => p.body), [{ status: "ACTIVE" }, { status: "ACTIVE" }], "第二次恢复照样做回去");
+  // 成员不能替所有者重新做（回执只认拍板的人）
+  await assert.rejects(S.redoDecision({ workspaceId: ws, userId: "u_member", role: "member" }, done.id, { now: clock + 6 }), /找不到这次处理记录/);
+});

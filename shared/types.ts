@@ -471,7 +471,8 @@ export type Workspace = {
 export type Bootstrap = {
   /** locale：账号上存的界面语言（zh / en / ja），空 = 跟随浏览器 */
   /** emailVerified：邮箱是否已验证（server/email-verify.ts）；账号设置的邮箱旁据此显示「未验证 · 重新发送」 */
-  user: { id: string; name: string; email: string; locale?: string | null; emailVerified?: boolean };
+  /** theme：账号上存的外观（system / light / dark），空 = 按本机 / 系统 */
+  user: { id: string; name: string; email: string; locale?: string | null; theme?: "system" | "light" | "dark" | null; emailVerified?: boolean };
   workspaces: Workspace[];
   workspace: Workspace;
   resources: Resource[];

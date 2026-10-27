@@ -107,6 +107,7 @@
 
 上线后按需求再定，不阻塞上线：
 
+- 外观：`public/site.webmanifest` 的 `theme_color` / `background_color` 仍是浅色（装成 PWA 后深色模式下的启动屏是浅色）；浅色主题里几处已知的对比度差距（`tests/theme-contrast.test.ts` 的 `LIGHT_KNOWN`）。
 - 常见平台（Google、Meta 等）由 Kumi 托管 OAuth 应用（要过平台审核）；现在由客户自带。
 - 用户组（目录权限按组授权）；「评估员」授权；外部评审人（经分享链接加入评审单，`asset_links.audience = "review"`、`review_reviewers.reviewerKind = "link"` 已预留）。
 - 减少编辑者席位（现在只能增加，减少由平台管理员改）；Stripe Tax；试用中线下付款时是否立即作废试用积分。

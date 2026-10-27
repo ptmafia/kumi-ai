@@ -668,12 +668,12 @@
 - code: high_risk_kumi_only
   kind: api
   status: null
-  source: [server/mcp-server/confirm.ts, server/mcp-server/tools/run.ts]
+  source: [server/mcp-server/confirm.ts, server/mcp-server/tools/run.ts, server/engine/approval.ts]
   troubleshoot: troubleshoot/confirm-runs
   meaning:
-    zh: 这是高风险操作，只能在 Kumi 里确认，外部 AI 客户端里的确认卡或表单不收。在 MCP 里以工具错误返回。
-    en: This is a high-risk operation and can only be confirmed in Kumi; confirmations from the external AI client's card or form are refused. MCP returns it as a tool error.
-    ja: 高リスクの操作のため、確認は Kumi でしかできません。外部 AI クライアントの確認カードやフォームからの確認は受け付けません。MCP ではツールエラーとして返ります。
+    zh: 这是高风险操作，只能由本人登录后在 Kumi 里确认，外部 AI 客户端里的确认卡或表单、API Key 都不收（允许、拒绝都算）。在 MCP 里以工具错误返回。
+    en: This is a high-risk operation and can only be confirmed by the person themselves, signed in to Kumi; confirmations from the external AI client's card or form, and API keys, are refused (both approving and rejecting). MCP returns it as a tool error.
+    ja: 高リスクの操作のため、確認は本人が Kumi にログインして行うしかありません。外部 AI クライアントの確認カードやフォーム、API キーからの判断は受け付けません（許可も拒否も）。MCP ではツールエラーとして返ります。
   action:
     zh: 打开 Kumi，在「等你确认」里确认这次操作。
     en: Open Kumi and confirm the operation under "Waiting for you to confirm".
@@ -821,6 +821,19 @@
     zh: 连接或重新连接这个集成（details.next.connectUrl 是连接地址）；凭据被拒时请工作空间所有者检查后重新填写。
     en: Connect or reconnect the integration (details.next.connectUrl is the link). If credentials were rejected, ask the workspace owner to check and re-enter them.
     ja: 連携を接続または再接続してください（details.next.connectUrl が接続先）。認証情報が拒否された場合は、オーナーに確認と再入力を頼みます。
+- code: interactive_only
+  kind: api
+  status: 403
+  source: server/engine/approval.ts
+  troubleshoot: troubleshoot/confirm-runs
+  meaning:
+    zh: 外部 AI 客户端经 MCP 带来的确认不能用 API Key 决定（允许、拒绝都算），要本人确认。
+    en: A confirmation that an external AI client brought in through MCP can't be decided with an API key (approving or rejecting); the person must confirm it themselves.
+    ja: 外部 AI クライアントが MCP 経由で持ち込んだ確認は、API キーでは判断できません（許可も拒否も）。本人が確認する必要があります。
+  action:
+    zh: 本人登录 Kumi，在确认页或「等你确认」里处理；中低风险的也可以在那个客户端的确认卡或表单里处理。
+    en: Sign in to Kumi and handle it on the confirmation page or under "Waiting for you to confirm"; lower-risk ones can also be handled on that client's confirmation card or form.
+    ja: 本人が Kumi にログインし、確認ページか「確認待ち」で対応してください。中・低リスクのものは、そのクライアントの確認カードやフォームでも対応できます。
 - code: setup_required
   kind: api
   status: 409

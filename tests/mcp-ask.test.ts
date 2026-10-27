@@ -148,6 +148,85 @@ test("运行里的确认：不支持 elicitation 的客户端 → needs_confirma
   assert.equal(s.json.result.structuredContent.status, "completed");
 });
 
+test("G0：ask_kumi 运行里的高风险确认（会改投放的自动化）：同一人的编辑者 API Key 批不了（允许、拒绝都不行）；本人登录在 Kumi 页面确认后接着跑完", async () => {
+  _resetMcpLimitsForTests();
+  reply = (i) => (i.toolResults.length ? { text: "好了" } : { calls: [{ id: "ca3", name: "create_automation", args: { title: "周三调价", instruction: "按上周 ROAS 调整预算", schedule: { freq: "weekly", days: [3], time: "09:00" }, writes: true } }] });
+  const r = await rawModern(base, tok.access_token, "tools/call", { name: "ask_kumi", arguments: { input: "每周三 9 点按 ROAS 调预算" } });
+  const sc = r.json.result.structuredContent;
+  assert.equal(sc.status, "needs_confirmation", JSON.stringify(r.json).slice(0, 600));
+  assert.equal(sc.pending.risk, "high");
+  const k = await app.request("/api-keys", "POST", { name: "g0", role: "editor" });
+  assert.ok([200, 201].includes(k.status), k.text);
+  for (const approved of [true, false]) {
+    const res = await fetch(`${base}/api/actions/${sc.pending.actionId}/decision`, { method: "POST", headers: { authorization: `Bearer ${k.body.key}`, "content-type": "application/json" }, body: JSON.stringify({ approved }) });
+    assert.equal(res.status, 403, `approved=${approved}`);
+    assert.equal((await res.json()).code, "high_risk_kumi_only");
+  }
+  assert.equal((await findRow("actions", { id: sc.pending.actionId })).status, "awaiting_approval", "确认还在");
+  // 「这次搭建里不再询问构建命令」：被拒的 Key 不能顺手留下搭建授权
+  const { writeSessionBuild, readSessionBuild } = await import("../server/engine/build-modes.ts");
+  await writeSessionBuild(ws, sc.sessionId, { kind: "app", active: true, startedAt: Date.now() });
+  const scoped = await fetch(`${base}/api/actions/${sc.pending.actionId}/decision`, { method: "POST", headers: { authorization: `Bearer ${k.body.key}`, "content-type": "application/json" }, body: JSON.stringify({ approved: true, scope: "build" }) });
+  assert.equal(scoped.status, 403);
+  assert.equal((await readSessionBuild(ws, sc.sessionId))?.sandboxGrant, undefined, "没留下搭建授权");
+  await writeSessionBuild(ws, sc.sessionId, null);
+  const d = await fetch(`${base}/api/actions/${sc.pending.actionId}/decision`, { method: "POST", headers: { cookie: ownerCookie, origin: base, "content-type": "application/json", "x-workspace-id": ws }, body: JSON.stringify({ approved: true, reason: "" }) });
+  assert.equal(d.status, 200);
+  const s = await rawModern(base, tok.access_token, "tools/call", { name: "kumi_run_status", arguments: { runId: sc.runId, waitSeconds: 30 } });
+  assert.equal(s.json.result.structuredContent.status, "completed");
+});
+
+test("G0：ask_kumi 只能接着外部客户端交给 Kumi 的会话；在 Kumi 里开的会话不行（否则运行里的确认不按外部来的处理）", async () => {
+  _resetMcpLimitsForTests();
+  const kumi = (await app.request("/bootstrap")).body.assistant.agentId;
+  const s = await app.request("/sessions", "POST", { agentId: kumi });
+  assert.ok([200, 201].includes(s.status), s.text);
+  const r = await rawModern(base, tok.access_token, "tools/call", { name: "ask_kumi", arguments: { input: "接着聊", sessionId: s.body.id } });
+  assert.equal(r.json.result?.isError ?? !!r.json.error, true, JSON.stringify(r.json).slice(0, 400));
+  assert.match(JSON.stringify(r.json), /只能接着你自己和 Kumi 的会话/);
+  assert.equal((await findRows("runs", { sessionId: s.body.id })).length, 0, "没有发起运行");
+});
+
+test("G0：在 Kumi 里发起的运行，MCP 看不到、等不了、停不了，里面的确认也不能经客户端处理；经 MCP 通道的决定一律按外部来的判风险", async () => {
+  _resetMcpLimitsForTests();
+  reply = (i) => (i.toolResults.length ? { text: "好了" } : { calls: [{ id: "ca4", name: "create_automation", args: { title: "周四复盘", instruction: "取上周花费写结论", schedule: { freq: "weekly", days: [4], time: "09:00" } } }] });
+  const kumi = (await app.request("/bootstrap")).body.assistant.agentId;
+  const s = await app.request("/sessions", "POST", { agentId: kumi });
+  const started = await app.request(`/sessions/${s.body.id}/runs`, "POST", { input: "每周四 9 点发复盘" });
+  assert.ok([200, 201].includes(started.status), started.text);
+  const runId = started.body.runId;
+  let act: any = null;
+  for (let i = 0; i < 100 && !act; i++) {
+    act = (await findRows("actions", { runId })).find((a: { status: string; kind: string }) => a.kind === "approval" && a.status === "awaiting_approval") ?? null;
+    if (!act) await new Promise((r) => setTimeout(r, 100));
+  }
+  assert.ok(act, "停在确认上");
+  let elicited = false;
+  const c = await sdkClient(base, tok.access_token, { mode: "auto", capabilities: { elicitation: { form: {} } }, onElicit: () => ((elicited = true), { action: "accept", content: { decision: "allow" } }) });
+  const st: any = await c.callTool({ name: "kumi_run_status", arguments: { runId, waitSeconds: 1 } }).catch((e: unknown) => ({ isError: true, content: [{ text: String(e) }] }));
+  const cancel: any = await c.callTool({ name: "kumi_cancel_run", arguments: { runId } }).catch((e: unknown) => ({ isError: true, content: [{ text: String(e) }] }));
+  await c.close();
+  assert.equal(st.isError, true, JSON.stringify(st).slice(0, 300));
+  assert.equal(cancel.isError, true, JSON.stringify(cancel).slice(0, 300));
+  assert.equal(elicited, false, "没弹表单");
+  assert.equal((await findRow("actions", { id: act.id })).status, "awaiting_approval", "确认还在");
+  assert.notEqual((await findRow("runs", { id: runId })).status, "cancelled");
+  // 兜底：经 MCP 通道的决定不看会话来源，按外部来的判风险（确认时把规则改成自动执行 → 高风险）
+  const { assertExternalDecision } = await import("../server/engine/approval.ts");
+  const { contextForMcpToken } = await import("../server/oauth-server/grants.ts");
+  const check = await contextForMcpToken(tok.access_token, base + "/mcp");
+  assert.ok(check.ok);
+  if (!check.ok) return;
+  const mcpCtx = { ...check.ctx, mcp: { ...check.ctx.mcp!, channel: "mcp_app" as const } };
+  const ruleRow = { ...act, preview: JSON.stringify({ component: "ontology_rule", data: { title: "提醒" } }) };
+  await assertExternalDecision(mcpCtx, ruleRow);
+  await assert.rejects(assertExternalDecision(mcpCtx, ruleRow, { then: [{ action: "pause_campaign", mode: "auto" }] }), (e: any) => e.status === 403 && e.code === "high_risk_kumi_only");
+  // 收尾：本人在 Kumi 里拒绝
+  const d = await fetch(`${app.base}/api/actions/${act.id}/decision`, { method: "POST", headers: { cookie: ownerCookie, origin: app.base, "content-type": "application/json", "x-workspace-id": ws }, body: JSON.stringify({ approved: false, reason: "" }) });
+  assert.equal(d.status, 200, await d.clone().text());
+  await app.waitRun(runId);
+});
+
 test("运行里的提问：扁平表单走 form elicitation，回答后接着跑；没有「回答」工具", async () => {
   const form = { type: "object", properties: { goal: { type: "string", title: "目标", oneOf: [{ const: "acquire", title: "拉新" }, { const: "convert", title: "转化" }] } }, required: ["goal"] };
   reply = (i) => (i.toolResults.length ? { text: "收到：" + i.toolResults.at(-1)!.content.slice(0, 80) } : { calls: [{ id: "q1", name: "ask_user", args: { title: "这次更看重什么？", form } }] });

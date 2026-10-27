@@ -330,3 +330,81 @@ test("Kumi 确认页：只有 grant 用户；成员看不到所有者的确认�
     c._registerForTests();
   }
 });
+
+// ---------------------------------------------------------------- G0：非交互通道批不了高风险（docs/superpowers/specs/2026-10-27-headless-design.md §6.4 末尾）
+/** 所有者名下、不限定 Agent 的编辑者 API Key（登录后在设置里建的那种） */
+const ownerKey = async (): Promise<string> => {
+  const r = await fetch(`${base}/api/api-keys`, { method: "POST", headers: { cookie: OWNER, origin: base, "content-type": "application/json", "x-workspace-id": ws }, body: JSON.stringify({ name: "g0", role: "editor" }) });
+  const text = await r.text();
+  assert.ok([200, 201].includes(r.status), text);
+  return JSON.parse(text).key as string;
+};
+const decideKey = (actionId: string, key: string, approved = true) =>
+  fetch(`${base}/api/actions/${actionId}/decision`, { method: "POST", headers: { authorization: `Bearer ${key}`, "content-type": "application/json" }, body: JSON.stringify({ approved, reason: "" }) });
+
+test("G0：同一人的编辑者 API Key 经 REST 决定接口批不了 MCP 提交的高风险确认（允许、拒绝都不行），审计不记成「在 Kumi 页面确认」；登录后在 Kumi 页面照常能确认", async () => {
+  _resetMcpLimitsForTests();
+  const key = await ownerKey();
+  const r = await call(tok.access_token, "kumi_create_automation", autoArgs({ writes: true }));
+  const id = r.result.structuredContent.actionId;
+  assert.equal(JSON.parse((await findRow("actions", { id })).result).mcp.risk, "high");
+  const before = await automations();
+  for (const approved of [true, false]) {
+    const res = await decideKey(id, key, approved);
+    assert.equal(res.status, 403, `approved=${approved}`);
+    assert.equal((await res.json()).code, "high_risk_kumi_only");
+  }
+  assert.equal(await automations(), before, "没执行");
+  assert.equal((await findRow("actions", { id })).status, "awaiting_approval", "确认还在");
+  const audits = await findRows("audit", { workspaceId: ws, action: "mcp.action.decide", target: id });
+  assert.equal(audits.length, 0, "没有记成任何确认");
+  // 本人登录后在 Kumi 页面确认：照常执行，审计 channel = kumi_page
+  assert.equal((await decideRest(id, OWNER)).status, 200);
+  assert.equal(await automations(), before + 1);
+  const a = (await findRows("audit", { workspaceId: ws, action: "mcp.action.decide", target: id }))[0];
+  assert.equal(JSON.parse(a.detail).channel, "kumi_page");
+});
+
+test("G0：中低风险的 MCP 确认也不收 API Key（只认本人：Kumi 里或客户端里的卡片 / 表单），确认还在；登录后在 Kumi 里照常确认", async () => {
+  _resetMcpLimitsForTests();
+  const key = await ownerKey();
+  const r = await call(tok.access_token, "kumi_create_automation", autoArgs());
+  const id = r.result.structuredContent.actionId;
+  const before = await automations();
+  for (const approved of [true, false]) {
+    const res = await decideKey(id, key, approved);
+    assert.equal(res.status, 403, `approved=${approved}`);
+    assert.equal((await res.json()).code, "interactive_only");
+  }
+  assert.equal(await automations(), before);
+  assert.equal((await findRow("actions", { id })).status, "awaiting_approval");
+  assert.equal((await findRows("audit", { workspaceId: ws, action: "mcp.action.decide", target: id })).length, 0);
+  assert.equal((await decideRest(id, OWNER)).status, 200);
+  assert.equal(JSON.parse((await findRows("audit", { workspaceId: ws, action: "mcp.action.decide", target: id }))[0].detail).channel, "kumi_page");
+});
+
+test("G0：运行里建自动规则——带自动执行的动作（或确认时把 /then 改成自动执行）算高风险；不带的中风险", async () => {
+  const { runApprovalRisk } = await import("../server/mcp-server/tools/run.ts");
+  const rule = (data: Record<string, unknown>) => ({ name: "建自动规则", preview: JSON.stringify({ component: "ontology_rule", data }) });
+  assert.equal(runApprovalRisk(rule({ title: "提醒" })), "medium");
+  assert.equal(runApprovalRisk(rule({ title: "自动暂停", auto: { actions: ["暂停广告活动"], platforms: ["Meta"] } })), "high");
+  assert.equal(runApprovalRisk(rule({ title: "提醒" }), { then: [{ action: "pause_campaign", mode: "auto" }] }), "high");
+  assert.equal(runApprovalRisk(rule({ title: "提醒" }), { then: [{ action: "pause_campaign", mode: "prepare" }] }), "medium");
+});
+
+test("G0：决策台（等你处理）的拍板、恢复原样、重新做不收 API Key；MCP 提交的确认不进决策台，按编号硬拍也拍不了", async () => {
+  _resetMcpLimitsForTests();
+  const key = await ownerKey();
+  const r = await call(tok.access_token, "kumi_create_automation", autoArgs({ writes: true }));
+  const id = r.result.structuredContent.actionId;
+  const viaKey = (path: string, body: unknown = {}) => fetch(`${base}/api/decisions${path}`, { method: "POST", headers: { authorization: `Bearer ${key}`, "content-type": "application/json" }, body: JSON.stringify(body) });
+  for (const itemId of [`approval:${id}`, `rule_action:x:y`]) assert.equal((await viaKey("/decide", { itemId, actionId: "approve" })).status, 403);
+  assert.equal((await viaKey("/receipts/dr_x/revert")).status, 403);
+  assert.equal((await viaKey("/receipts/dr_x/redo")).status, 403);
+  // 登录的决策台：清单里没有这条，按编号拍板 409，确认还在
+  const desk = await (await fetch(`${base}/api/decisions`, { headers: { cookie: OWNER, "x-workspace-id": ws } })).json();
+  assert.ok(!JSON.stringify(desk.items).includes(id));
+  const viaDesk = await fetch(`${base}/api/decisions/decide`, { method: "POST", headers: { cookie: OWNER, origin: base, "content-type": "application/json", "x-workspace-id": ws }, body: JSON.stringify({ itemId: `approval:${id}`, actionId: "approve" }) });
+  assert.equal(viaDesk.status, 409);
+  assert.equal((await findRow("actions", { id })).status, "awaiting_approval");
+});

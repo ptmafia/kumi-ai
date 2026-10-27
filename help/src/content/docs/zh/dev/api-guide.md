@@ -108,7 +108,7 @@ Agent 要做有后果的事（暂停广告、调预算、发邮件、写数据�
     -d '{"approved": false, "reason": "大促期间不暂停，周一再看"}'
   ```
 
-  `approved: true` 时可以带 `args` 改参数后执行，但只能改预览里标为可修改的字段。想让 Kumi 按一句话重新准备（相当于确认卡上的 **不，改成…**），带 `"approved": false, "revise": true` 和写明怎么改的 `reason`（必填，空着返回 400「写一句要怎么改」）：这一步不执行，Kumi 按 `reason` 重新准备，再出一个确认。`revise` 只能和 `approved: false` 一起用。只有发起这次运行的人能做决定，换了别人的 Key 返回 403「只有发起这次对话的人能确认这一步」。
+  `approved: true` 时可以带 `args` 改参数后执行，但只能改预览里标为可修改的字段。想让 Kumi 按一句话重新准备（相当于确认卡上的 **不，改成…**），带 `"approved": false, "revise": true` 和写明怎么改的 `reason`（必填，空着返回 400「写一句要怎么改」）：这一步不执行，Kumi 按 `reason` 重新准备，再出一个确认。`revise` 只能和 `approved: false` 一起用。只有发起这次运行的人能做决定，换了别人的 Key 返回 403「只有发起这次对话的人能确认这一步」。外部 AI 客户端经 Kumi 的 MCP 服务带来的确认（它提交的改动、`ask_kumi` 运行里的确认）不能用 Key 决定，允许、拒绝都返回 403：高风险的（改广告平台、批量、会改投放的自动化、带自动执行的规则）是「这是高风险操作，只能在 Kumi 里确认」（`code: high_risk_kumi_only`），只能本人登录后在 Kumi 里确认；其余是「这个操作需要登录使用，不接受 API Key」（`code: interactive_only`），由本人在 Kumi 里或那个客户端的确认卡、表单里确认。
 
 - **让人在 Kumi 里确认**：运行所在的会话在 Kumi 侧栏里能找到，确认卡就在里面。免确认名单不能用 API Key 设置：Kumi 主助手的「以后自动执行」只能由本人在 Kumi 会话的确认卡上勾选，用 Key 调 `POST /api/agents/:id/auto-approve` 返回 403「这个操作需要登录使用，不接受 API Key」；专用 Agent 的免确认名单由有编辑权限的人登录后在 Agent 设置里改，对会改外部平台的动作不建议这样做。
 

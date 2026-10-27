@@ -2483,11 +2483,13 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         await json(req, 2 * 1024 * 1024),
       );
       if (b.approved && b.scope === "build") {
-        const act = await repo(Actions).findOne({ where: { id: parts[1], workspaceId: ctx.workspaceId }, select: { id: true, runId: true, status: true } });
+        const act = await repo(Actions).findOne({ where: { id: parts[1], workspaceId: ctx.workspaceId } });
         const run = act?.status === "awaiting_approval" ? await repo(Runs).findOne({ where: { id: act.runId, workspaceId: ctx.workspaceId }, select: { id: true, sessionId: true } }) : null;
-        // 只有发起人能做决定（decideKumiAction 里同样复核）；先记授权再放行这次，运行接下来的构建命令就不再问
+        // 只有发起人能做决定（decideKumiAction 里同样复核）；先记授权再放行这次，运行接下来的构建命令就不再问。
+        // 外部 AI 客户端带来的确认这个上下文决定不了时（G0），先拒绝，不留授权
         if (run) {
-          const { runInitiator } = await import("./engine/approval");
+          const { assertExternalDecision, runInitiator } = await import("./engine/approval");
+          await assertExternalDecision(ctx, act!, b.args);
           const { grantBuildSandbox } = await import("./engine/build-modes.ts");
           if ((await runInitiator(ctx.workspaceId, run.id)) === ctx.userId) await grantBuildSandbox(ctx, run.sessionId);
         }

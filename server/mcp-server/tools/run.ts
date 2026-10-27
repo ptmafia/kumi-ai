@@ -8,7 +8,7 @@
 // - 进度：订阅这次运行的事件（与 GET /runs/:id/events 同一来源），映射成 notifications/progress；不发文字增量。
 import { In } from "typeorm";
 import { repo } from "../../db/data-source.ts";
-import { Actions, Runs, type ActionRow } from "../../db/entities.ts";
+import { Actions, Runs, Sessions, type ActionRow } from "../../db/entities.ts";
 import { audit, fail, ownRun, ownSession, type Context } from "../../store.ts";
 import { msg, translate, type Locale } from "../../../shared/i18n/index.ts";
 import { followRunEvents } from "../../engine/run-follow.ts";
@@ -39,8 +39,11 @@ async function activeCount(grantId: string, workspaceId: string): Promise<number
 /** 运行用的上下文：grant 用户本人（角色已按 scope 收紧），不是凭据（可以提问；写操作照样逐次确认） */
 const runCtx = (ctx: Context): Context => ({ workspaceId: ctx.workspaceId, userId: ctx.userId, role: ctx.role, agentScope: ctx.agentScope });
 
-/** 运行里的确认按什么风险处理：只有明确是低 / 中风险的（只出报告的自动化、只提醒的规则、记背景信息）才给卡片 / 表单，其余一律只在 Kumi 里确认 */
-export function runApprovalRisk(row: Pick<ActionRow, "preview" | "name">): Risk {
+/**
+ * 运行里的确认按什么风险处理：只有明确是低 / 中风险的（只出报告的自动化、不带自动执行的规则、记背景信息）才给卡片 / 表单，其余一律只在 Kumi 里确认。
+ * 规则带自动执行的动作（以后不经确认就改平台）算高风险；args 是确认时改过的参数（规则的 /then 可改），按改后的判断。
+ */
+export function runApprovalRisk(row: Pick<ActionRow, "preview" | "name">, args?: Record<string, unknown>): Risk {
   let p: { component?: string; data?: Record<string, any> } | null = null;
   try {
     p = row.preview ? JSON.parse(row.preview) : null;
@@ -49,7 +52,10 @@ export function runApprovalRisk(row: Pick<ActionRow, "preview" | "name">): Risk 
   }
   if (!p) return "high";
   if (p.component === "automation") return p.data?.writes ? "high" : "medium";
-  if (p.component === "ontology_rule") return "medium";
+  if (p.component === "ontology_rule") {
+    const auto = (then: unknown) => Array.isArray(then) && then.some((t) => !!t && typeof t === "object" && (t as { mode?: unknown }).mode === "auto");
+    return p.data?.auto || auto(args?.then) ? "high" : "medium";
+  }
   if (p.component === "diff" && p.data?.ontologyAction?.name === "record_context") return "low";
   return "high";
 }
@@ -198,10 +204,21 @@ async function pendingResult(c: ToolCall, view: RunView, p: Pending): Promise<To
   return result(c.lang, [T(c.lang, msg("Kumi 要做一件需要用户确认的事：{step}。请用户在 Kumi 里确认（{link}），确认后用 kumi_run_status 接着等。不要说已经做了。"), { step: summary, link })], { ...view, status: "needs_confirmation", pending, confirmUrl: link });
 }
 
+/**
+ * MCP 工具只碰外部客户端交给 Kumi 的运行（会话 source = mcp，与 ask_kumi 接着会话同一口径，G0）：
+ * 在 Kumi 里发起的运行看不到、等不了、停不了，里面的确认也不能经客户端处理。
+ */
+async function mcpRun(ctx: Context, runId: string, notFound = "运行不存在") {
+  const run = await ownRun(runCtx(ctx), runId, "view").catch(() => fail(404, notFound));
+  const s = await repo(Sessions).findOne({ where: { id: run.sessionId, workspaceId: ctx.workspaceId }, select: { id: true, source: true } });
+  if (s?.source !== "mcp") fail(404, notFound);
+  return run;
+}
+
 /** 带着 requestState 重发：先处理人的回答，再接着等同一个运行 */
 async function resumeRun(c: ToolCall, s: McpState): Promise<ToolResult | InputRequiredOut> {
   const runId = s.r ?? "";
-  const run = await ownRun(runCtx(c.ctx), runId, "view").catch(() => fail(404, "运行不存在"));
+  const run = await mcpRun(c.ctx, runId);
   const row = s.p ? await repo(Actions).findOne({ where: { id: s.p, workspaceId: c.ctx.workspaceId } }) : null;
   const ans = c.inputResponses?.[s.m === "answer" ? "answer" : "confirm"] as { action?: string; content?: Record<string, unknown> } | undefined;
   if (row && s.m === "form" && row.status === "awaiting_approval" && ans && ans.action !== "cancel") {
@@ -247,7 +264,8 @@ const askKumi: McpTool = {
     let sessionId: string;
     if (c.args.sessionId) {
       const s = await ownSession(runCtx(c.ctx), String(c.args.sessionId), "edit");
-      if (s.agentId !== agentId || s.createdBy !== c.ctx.userId) fail(403, "只能接着你自己和 Kumi 的会话");
+      // 只能接着外部客户端交给 Kumi 的会话（source = mcp）：这样运行里的确认都按外部来的处理（高风险只在 Kumi 里确认、始终询问，G0）
+      if (s.agentId !== agentId || s.createdBy !== c.ctx.userId || (s as { source?: string | null }).source !== "mcp") fail(403, "只能接着你自己和 Kumi 的会话");
       sessionId = s.id;
     } else sessionId = await newMcpSession(c.ctx, c.lang, String(c.args.input ?? ""));
     const { runWithHarness } = await import("../../engine/wiring.ts");
@@ -276,7 +294,7 @@ const runStatus: McpTool = {
   scope: "kumi:run",
   async run(c) {
     if (c.state?.k === "run") return resumeRun(c, c.state);
-    const run = await ownRun(runCtx(c.ctx), String(c.args.runId ?? ""), "view").catch(() => fail(404, "运行不存在"));
+    const run = await mcpRun(c.ctx, String(c.args.runId ?? ""));
     return waitRun(c, run.id, run.sessionId, Number(c.args.waitSeconds) || DEFAULT_WAIT);
   },
 };
@@ -292,6 +310,7 @@ const cancelRun: McpTool = {
   scope: "kumi:run",
   async run(c) {
     const { cancelKumiRun } = await import("../../engine/wiring.ts");
+    await mcpRun(c.ctx, String(c.args.runId ?? ""));
     await cancelKumiRun(runCtx(c.ctx), String(c.args.runId ?? ""));
     return result(c.lang, [T(c.lang, msg("已停止。"))], { ok: true });
   },
@@ -320,7 +339,7 @@ const confirmView: McpTool = {
   async run(c) {
     const row = await repo(Actions).findOne({ where: { id: String(c.args.actionId ?? ""), workspaceId: c.ctx.workspaceId } });
     if (!row) fail(404, "找不到这个确认请求");
-    await ownRun(runCtx(c.ctx), row!.runId, "view").catch(() => fail(404, "找不到这个确认请求"));
+    await mcpRun(c.ctx, row!.runId, "找不到这个确认请求");
     const { externalStatus } = await import("./read.ts");
     const { liveRedactor } = await import("../../redact.ts");
     const { metaOf, outcomeOf } = await import("../confirm.ts");
@@ -373,9 +392,10 @@ const confirmDecide: McpTool = {
     const row = await repo(Actions).findOne({ where: { id: actionId, workspaceId: c.ctx.workspaceId } });
     if (!row) fail(404, "找不到这个确认请求");
     const { metaOf, statusResult } = await import("../confirm.ts");
-    const risk = metaOf(row!)?.risk ?? runApprovalRisk(row!);
+    const edited = c.args.approved === true && c.args.args && typeof c.args.args === "object" ? (c.args.args as Record<string, unknown>) : undefined;
+    const risk = metaOf(row!)?.risk ?? runApprovalRisk(row!, edited);
     if (risk === "high") fail(403, "这是高风险操作，只能在 Kumi 里确认", undefined, { code: "high_risk_kumi_only" });
-    await decideAs(c.ctx, actionId, c.args.approved === true, typeof c.args.reason === "string" ? c.args.reason : "", "mcp_app", c.args.approved === true && c.args.args && typeof c.args.args === "object" ? (c.args.args as Record<string, unknown>) : undefined);
+    await decideAs(c.ctx, actionId, c.args.approved === true, typeof c.args.reason === "string" ? c.args.reason : "", "mcp_app", edited);
     return statusResult(c, (await repo(Actions).findOne({ where: { id: actionId } }))!);
   },
 };

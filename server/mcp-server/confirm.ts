@@ -6,14 +6,14 @@
 //   2. 凭据只放写工具结果的 _meta["kumi/confirm"]，content / structuredContent 一律不带；kumi_confirm_view 也不带；
 //   3. kumi_confirm_decide / kumi_confirm_view 标 _meta.ui.visibility: ["app"]；
 //   4. 宿主白名单（hosts.ts）+ 客户端声明 UI 扩展 + 工作空间允许，才发凭据、才登记 decide；高风险从不发凭据。
-//   兜底 a：preparedDecider 里，经 MCP 通道（elicitation / 卡片）来的决定遇到高风险一律 403——高风险只能在 Kumi 页面（登录 Cookie）确认；
+//   兜底 a：高风险只能本人登录后在 Kumi 里确认——decideApproval 与 preparedDecider 里，非交互的上下文（MCP 通道、API Key、内部调用）遇到高风险一律 403（G0）；
 //   兜底 b：REST 决定接口拒绝 MCP 令牌（server/api.ts：kat_ 令牌进不了 handleApi，ctx.mcp 再拒一次）。
 // elicitation 的回答由客户端界面收集、经协议层的 inputResponses 发回（模型只能填 arguments，碰不到这一层）；requestState 加密并绑定 grant。
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { IsNull, MoreThanOrEqual } from "typeorm";
 import { repo } from "../db/data-source.ts";
 import { Actions, McpConfirmations, OAuthGrants, Runs, Sessions, type ActionRow } from "../db/entities.ts";
-import { audit, fail, id as newId, ownRun, ownSession, type Context } from "../store.ts";
+import { audit, fail, id as newId, isInteractive, ownRun, ownSession, type Context } from "../store.ts";
 import { decideApproval, registerPreparedDecider, type PreparedDecider } from "../engine/approval.ts";
 import { liveRedactor } from "../redact.ts";
 import { log } from "../log.ts";
@@ -81,6 +81,28 @@ const json = <V>(s: string | null | undefined, d: V): V => {
 };
 export const metaOf = (row: Pick<ActionRow, "result">): McpMeta | null => json<{ mcp?: McpMeta } | null>(row.result, null)?.mcp ?? null;
 export const outcomeOf = (row: Pick<ActionRow, "result">): WriteOutcome | null => json<{ outcome?: WriteOutcome } | null>(row.result, null)?.outcome ?? null;
+
+/**
+ * 外部 AI 客户端带来的确认的风险（G0，approval.ts assertExternalDecision 据此拦非交互的决定）：MCP 提交的挂起确认按提交时定的风险；
+ * ask_kumi 运行里的确认（会话 source = mcp；ask_kumi 只能接着这种会话）按 runApprovalRisk（与卡片 / 表单通道、确认页同一口径），
+ * 改过参数时按改后的参数；别的确认不是外部来的，返回 null。
+ */
+export async function externalRisk(workspaceId: string, row: ActionRow, args?: Record<string, unknown>, o: { viaMcp?: boolean } = {}): Promise<Risk | null> {
+  const meta = metaOf(row);
+  // MCP 写操作可改的参数不影响风险（确认时按改后的参数重新计划，计划不合格不执行）
+  if (meta) return meta.risk;
+  if (row.detached || row.kind !== "approval") return null;
+  // 经 MCP 通道来的决定不看会话来源：一律按外部来的判风险（兜底：MCP 工具本来就只碰 source = mcp 的运行）
+  if (o.viaMcp) {
+    const { runApprovalRisk } = await import("./tools/run.ts");
+    return runApprovalRisk(row, args);
+  }
+  const run = await repo(Runs).findOne({ where: { id: row.runId, workspaceId }, select: { id: true, sessionId: true } });
+  const session = run ? await repo(Sessions).findOne({ where: { id: run.sessionId, workspaceId }, select: { id: true, source: true } }) : null;
+  if (session?.source !== "mcp") return null;
+  const { runApprovalRisk } = await import("./tools/run.ts");
+  return runApprovalRisk(row, args);
+}
 
 // ---------------------------------------------------------------- 「外部 Agent」会话
 
@@ -356,12 +378,11 @@ const decideMcp: PreparedDecider = async (ctx, row, d) => {
   if (row.status !== "awaiting_approval") fail(409, "这条审批已经处理或已过期");
   // 只有授权这个连接的人能确认（会话分享给别人编辑也不行）
   if (ctx.userId !== meta!.userId) fail(403, "只有授权这个连接的人能确认这一步");
-  // 兜底 a：经 MCP 通道来的决定只能是 elicitation / 卡片，高风险一律不收（只能在 Kumi 页面确认）
-  if (ctx.mcp) {
-    if (!ctx.mcp.channel) fail(403, "外部 AI 客户端不能自己确认，请在 Kumi 里由你本人确认", undefined, { code: "mcp_token_rejected" });
-    if (meta!.risk === "high") fail(403, "这是高风险操作，只能在 Kumi 里确认", undefined, { code: "high_risk_kumi_only" });
-  }
-  const channel = ctx.mcp?.channel ?? "kumi_page";
+  // 兜底 a：经 MCP 通道来的决定只能是 elicitation / 卡片；高风险只认本人登录后在 Kumi 里点（API Key、MCP 令牌、内部调用都不收，G0）
+  if (ctx.mcp && !ctx.mcp.channel) fail(403, "外部 AI 客户端不能自己确认，请在 Kumi 里由你本人确认", undefined, { code: "mcp_token_rejected" });
+  if (meta!.risk === "high" && !isInteractive(ctx)) fail(403, "这是高风险操作，只能在 Kumi 里确认", undefined, { code: "high_risk_kumi_only" });
+  // 确认方式按实际通道记：MCP 通道 / API Key / 登录后在 Kumi 里 / 服务端内部
+  const channel = ctx.mcp?.channel ?? (ctx.apiKeyId ? "api_key" : isInteractive(ctx) ? "kumi_page" : "internal");
   const lang = await userLang(ctx.userId);
   if (row.expiresAt != null && Number(row.expiresAt) <= Date.now()) {
     await repo(Actions).update({ id: row.id, status: "awaiting_approval" }, { status: "expired", updatedAt: Date.now() });

@@ -315,7 +315,7 @@ function HostedSteps({ resource, connection, redirectUri, owner, busy, onSaveApp
                 ? t("用在 GA4 媒体资源上至少是「查看者」的 Google 账号登录，点「允许」，回来就接好了。工作空间所有者授权一次，所有人共用。")
                 : t("用能看到广告账户的 Google 账号登录，点「允许」，回来就接好了。工作空间所有者授权一次，所有人共用。")}
           </p>
-          {reauth && <p className="m-0 rounded-md bg-warn-surface px-3 py-2 text-ui text-warn-fg">{shopify ? t("Kumi 应用在这家店上的授权失效了（可能被卸载了），请重新安装。") : t("授权已失效，请重新授权。")}</p>}
+          {reauth && <p className="m-0 rounded-md bg-warn-surface px-3 py-2 text-ui text-warn-fg">{shopify ? t("这家店上 Kumi 的授权失效了（店铺卸载了 Kumi，或很久没用过期了）：重新安装后就能接着问数。") : t("授权已失效，请重新授权。")}</p>}
           {needShop ? (
             <p className="m-0 text-caption text-ink-3">{t("先在第 1 步填店铺地址。")}</p>
           ) : !owner ? (

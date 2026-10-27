@@ -14,7 +14,7 @@ import { log } from "../log";
 import { shopifyShopOf } from "../../shared/connect-first.ts";
 import { hostedPlatformOf, hostedPublicUrl, hostedSecret } from "./hosted.ts";
 import { isShopDomain, shopifyBodyValid, shopifyQueryValid } from "./shopify-hmac.ts";
-import { dropHostedCredential } from "./credentials.ts";
+import { dropHostedCredential, hostedShopOf } from "./credentials.ts";
 import type { IntegrationConfig } from "./schema";
 
 type Send = (res: ServerResponse, body: unknown, status?: number) => void;
@@ -22,6 +22,8 @@ type Send = (res: ServerResponse, body: unknown, status?: number) => void;
 const MAX_BODY = 512 * 1024;
 /** 同步下来的 Shopify 记录：sources 里是 shopify_* 来源（server/ontology/sync-store.ts） */
 const SHOPIFY_SOURCE = '%"source":"shopify%';
+/** 认识的主题：卸载与三个强制合规主题 */
+const WEBHOOK_TOPICS = new Set(["app/uninstalled", "customers/data_request", "customers/redact", "shop/redact"]);
 
 async function rawBody(req: IncomingMessage): Promise<Buffer> {
   const chunks: Buffer[] = [];
@@ -49,7 +51,10 @@ async function hostedIntegrationsOf(shop: string): Promise<{ workspaceId: string
   });
   if (!ok.length) return [];
   const assets = await repo(Assets).find({ where: { locatorId: In(ok.map((r) => r.id)), kind: "integration" }, select: { id: true, workspaceId: true, name: true, deletedAt: true } });
-  return assets.filter((a) => a.deletedAt == null).map((a) => ({ workspaceId: a.workspaceId, id: a.id, name: a.name }));
+  // 只认用 Kumi 的应用在这家店授权成功过的（信封里记了店铺，安全复核 M1）：只填了店铺名、从没授权过的工作空间不算
+  const out: { workspaceId: string; id: string; name: string }[] = [];
+  for (const a of assets.filter((x) => x.deletedAt == null)) if ((await hostedShopOf(a.workspaceId, a.id)) === shop) out.push({ workspaceId: a.workspaceId, id: a.id, name: a.name });
+  return out;
 }
 
 /** 工作空间的所有者（通知收件人） */
@@ -152,18 +157,22 @@ export async function handleShopifyRequest(req: IncomingMessage, res: ServerResp
       return true;
     }
     const domain = String(req.headers["x-shopify-shop-domain"] ?? "").toLowerCase();
-    if (!isShopDomain(domain)) {
-      send(res, { error: "invalid shop" }, 400);
-      return true;
-    }
-    let payload: Record<string, unknown> = {};
+    const topic = String(req.headers["x-shopify-topic"] ?? "");
+    // 请求头没签名（只签了请求体）：主题只收认识的四个，店铺以签过名的请求体为准、必须与请求头一致；请求体必须是 JSON 对象
+    // （安全复核 H1：同一把 secret 签的授权回调查询串换个编码也能当请求体签名，那样的请求体不是 JSON、也没有店铺字段）
+    let payload: Record<string, unknown> | null = null;
     try {
-      const v = JSON.parse(raw.toString("utf8") || "{}");
+      const v = JSON.parse(raw.toString("utf8"));
       if (v && typeof v === "object" && !Array.isArray(v)) payload = v;
     } catch {
-      payload = {};
+      payload = null;
     }
-    const topic = String(req.headers["x-shopify-topic"] ?? "");
+    const bodyShop = payload ? String((topic === "app/uninstalled" ? (payload.myshopify_domain ?? payload.domain) : payload.shop_domain) ?? "").toLowerCase() : "";
+    if (!payload || !WEBHOOK_TOPICS.has(topic) || !isShopDomain(domain) || bodyShop !== domain) {
+      send(res, { error: "invalid webhook" }, 400);
+      return true;
+    }
+    // i18n-ignore：结构（已校验过的店铺域名去掉后缀，与语言无关；没命中不会发生：上面已按店铺域名格式校验）
     const shop = domain.replace(/\.myshopify\.com$/, "");
     await handleTopic(topic, shop, payload, await hostedIntegrationsOf(shop));
     send(res, { ok: true });

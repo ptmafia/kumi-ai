@@ -121,3 +121,30 @@ test("Shopify 生效配置：授权码、只读四项、同一家店", () => {
   assert.equal(o.tokenPrefix, "");
   assert.equal(hostedSecret("shopify"), "shpss_kumi-hosted-secret");
 });
+
+test("代码复核 I1：基础地址只差 API 版本号仍走托管（升版本不让已有的托管连接掉进死胡同）；换了主机或路径不行", () => {
+  setAll();
+  const g = cfgOf("google_ads");
+  g.baseUrl = g.baseUrl.replace(/\/v\d+$/, "/v24");
+  assert.equal(hostedPlatformOf(g), "google_ads");
+  const s = cfgOf("shopify", "kumi-test");
+  s.baseUrl = s.baseUrl.replace(/\d{4}-\d{2}$/, "2026-07");
+  assert.equal(hostedPlatformOf(s), "shopify");
+  const bad = cfgOf("google_ads");
+  bad.baseUrl = "https://googleads.googleapis.com/v25/extra";
+  assert.equal(hostedPlatformOf(bad), null);
+});
+
+test("安全复核 M2：托管集成多了非标准动作就不走托管；Google Ads 的标准写动作（改状态 / 预算，执行前过确认卡）可以", async () => {
+  setAll();
+  const { STANDARD_WRITE_ACTIONS } = await import("../shared/ontology/standard-actions.ts");
+  const s = cfgOf("shopify", "kumi-test");
+  s.actions.push({ name: "create_webhook", title: "x", description: "", method: "POST", path: "/graphql.json", input: { type: "object", properties: { query: { type: "string" } } }, effect: "write" });
+  assert.equal(hostedPlatformOf(s), null);
+  const g = cfgOf("google_ads");
+  const w = STANDARD_WRITE_ACTIONS.find((a) => a.name === "mutate_campaign_status")!;
+  g.actions.push({ name: w.name, title: "改状态", description: "", method: w.method, path: w.path, input: w.input, effect: "write" });
+  assert.equal(hostedPlatformOf(g), "google_ads");
+  g.actions.push({ name: "raw_mutate", title: "x", description: "", method: "POST", path: "/customers/{customer_id}/googleAds:mutate", input: { type: "object", properties: {} }, effect: "write" });
+  assert.equal(hostedPlatformOf(g), null);
+});

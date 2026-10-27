@@ -37,10 +37,12 @@ const W3 = "ws_hook_3";
 for (const [ws, u] of [[W1, "u_hook_1"], [W2, "u_hook_2"], [W3, "u_hook_3"]]) await seedWorkspace({ workspaceId: ws, userId: u, name: ws });
 const ctxOf = (ws: string, u: string) => ({ workspaceId: ws, userId: u, role: "owner" as const });
 const TOKENS = { oauth: { accessToken: "shpat_live-1", refreshToken: "shprt_live-1", expiresAt: Date.now() + 3600_000 } };
+/** 授权成功时写进信封的店铺记号（只有这样的集成才算这家店的安装） */
+const tokensFor = (shop: string) => ({ ...TOKENS, hostedShop: shop });
 const make = async (ws: string, u: string, shop: string, o: { own?: boolean } = {}) => {
   const { name, ...data } = standardIntegration("shopify", { shop })!;
   if (o.own) (data.auth.oauth as any).clientId = "merchant-own-app";
-  const r = await addResource(ctxOf(ws, u), "integration", `${name} ${shop}`, { ...data, slug: `shopify-${shop}`, status: "ready" } as any, JSON.stringify(o.own ? { clientSecret: "own-secret-123", ...TOKENS } : TOKENS));
+  const r = await addResource(ctxOf(ws, u), "integration", `${name} ${shop}`, { ...data, slug: `shopify-${shop}`, status: "ready" } as any, JSON.stringify(o.own ? { clientSecret: "own-secret-123", ...TOKENS } : tokensFor(shop)));
   return r.id as string;
 };
 const envelope = async (id: string) => {
@@ -158,4 +160,37 @@ test("App URL：HMAC 对 → 跳回 Kumi 的连接页；不对 → 400", async (
   const bad = await fetch(base + "/api/integrations/shopify/launch?" + new URLSearchParams({ ...p, hmac: "0".repeat(64) }), { redirect: "manual" });
   assert.equal(bad.status, 400);
   assert.equal(await countRows("audit", { action: "integration.authorize.complete" }), 0, "App URL 不改任何状态");
+});
+
+test("安全复核 H1：请求体不是 JSON、请求体里的店铺和请求头不一致、主题不认识——都 400，什么都不动（借查询签名换编码伪造请求体不行）", async () => {
+  const id = await make(W2, "u_hook_2", "victim-shop");
+  const before = await envelope(id);
+  // 攻击者在自己店铺走一次安装拿到的查询签名：消息是 k=v&… 串，十六进制 → base64 就能当请求体签名
+  const p: Record<string, string> = { code: "x", host: "aA", shop: "attacker.myshopify.com", state: "s", timestamp: String(Math.floor(Date.now() / 1000)) };
+  const msg = Object.keys(p).sort().map((k) => `${k}=${p[k]}`).join("&");
+  const forged = Buffer.from(shopifyQueryHmac(p, HOSTED_ENV.KUMI_SHOPIFY_CLIENT_SECRET), "hex").toString("base64");
+  const r1 = await fetch(base + "/api/integrations/shopify/webhooks", { method: "POST", headers: { "x-shopify-topic": "shop/redact", "x-shopify-shop-domain": "victim-shop.myshopify.com", "x-shopify-hmac-sha256": forged }, body: msg });
+  assert.equal(r1.status, 400, "请求体不是 JSON");
+  assert.equal((await hook("shop/redact", { shop_domain: "attacker.myshopify.com" }, { shop: "victim-shop.myshopify.com" })).status, 400, "请求体的店铺与请求头不一致");
+  assert.equal((await hook("app/uninstalled", { myshopify_domain: "attacker.myshopify.com" }, { shop: "victim-shop.myshopify.com" })).status, 400);
+  assert.equal((await hook("shop/redact", {}, { shop: "victim-shop.myshopify.com" })).status, 400, "缺店铺字段");
+  assert.equal((await hook("orders/create", { shop_domain: "victim-shop.myshopify.com" }, { shop: "victim-shop.myshopify.com" })).status, 400, "不认识的主题");
+  assert.deepEqual(await envelope(id), before, "受害店铺的凭据没动");
+});
+
+test("安全复核 M1：只授权过这家店（信封里记了店铺）的工作空间才算：只填了店铺名、没授权过的收不到通知、也不被动", async () => {
+  const lurker = await make(W3, "u_hook_3", "gamma-shop");
+  const real = await make(W1, "u_hook_1", "gamma-shop");
+  const { encrypt: enc } = await import("../server/store");
+  const { updateRows } = await import("./helpers/db.ts");
+  // 授权成功时写进信封的店铺记号（真实店铺）；W3 那个从没授权过：信封里没有
+  const loc = (await findRow("assets", { id: real }))!.locatorId;
+  await updateRows("asset_integrations", { id: loc }, { secret: enc(JSON.stringify({ ...TOKENS, hostedShop: "gamma-shop" })) });
+  const lloc = (await findRow("assets", { id: lurker }))!.locatorId;
+  await updateRows("asset_integrations", { id: lloc }, { secret: null });
+  const n3 = (await findRows("notifications", { workspaceId: W3, kind: "shopify_privacy" })).length;
+  const r = await hook("customers/data_request", { shop_domain: "gamma-shop.myshopify.com", customer: { id: 5 } }, { shop: "gamma-shop.myshopify.com" });
+  assert.equal(r.status, 200);
+  assert.equal((await findRows("notifications", { workspaceId: W3, kind: "shopify_privacy" })).length, n3, "没授权过的空间收不到");
+  assert.ok((await findRows("notifications", { workspaceId: W1, kind: "shopify_privacy" })).some((x: any) => JSON.parse(x.data).shop === "gamma-shop.myshopify.com"));
 });

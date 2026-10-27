@@ -37,7 +37,7 @@ When your Kumi has Kumi's own Google app turned on (configured at deployment, se
 2. In the new window, pick the Google account that can see your ad accounts and click **Allow**. Kumi only reads.
 3. The window shows "Connected to Google Ads" and closes itself. Back in the conversation the connection is already published; with one customer account it's used right away, with several you pick one on the card, and the first number follows.
 
-If the authorization worked but the account can't be used (for example it isn't linked to any Google Ads account), the window doesn't say "Connected"; it says "Authorized, but Google Ads can't be used yet" with the fix — click **Reconnect** to use another account. For manager-account access, still fill `login-customer-id` under **Extra request headers**; no developer token is needed (Google stopped using it in September 2026).
+If the authorization worked but the account can't be used (for example it isn't linked to any Google Ads account), the window doesn't say "Connected"; it says "This account can't use Google Ads yet" with the fix — click **Reconnect** to use another account. For manager-account access, still fill `login-customer-id` under **Extra request headers**; no developer token is needed (Google stopped using it in September 2026).
 
 If your company wants its own Google Cloud project, the owner expands **Use your own OAuth app** on the connection page and enters a Client ID and Client Secret as in "Connect step by step" below; to switch back, click **Use Kumi's app** at the top. Disconnecting only removes Kumi's copy of the authorization — to fully revoke it, remove Kumi under Security → Third-party apps in your Google Account.
 

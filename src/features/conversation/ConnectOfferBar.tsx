@@ -46,7 +46,8 @@ export function ConnectOfferBar({ offers, onAsk }: { offers: readonly ConnectOff
       const ready = r.integration.status === "ready" && r.integration.connected;
       if (!ready) markIntegrationWaiting(r.integration.id);
       let authorizing = false;
-      if (win && !ready) {
+      // 已经连上（只是还没发布）时不再去授权一次
+      if (win && !r.integration.connected) {
         // 托管不成（例如这个集成改用了自带凭据）：关掉空窗口，照旧打开抽屉
         authorizing = !!(await startOAuth(r.integration.id, "workspace", win).catch(() => null));
       } else win?.close();

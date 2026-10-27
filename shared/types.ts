@@ -135,6 +135,8 @@ export type CredentialEnvelope = {
   headers?: Record<string, string>;
   /** OAuth 刷新失败、需要重新授权（服务端写入） */
   needsReauth?: boolean;
+  /** 用 Kumi 的 Shopify 应用授权成功时记下的店铺（服务端写入；webhook 只认它） */
+  hostedShop?: string;
 };
 /** 模板参数的说明（按位置对应正文里的 $1、$2…）：输入框选中模板时据此弹出参数表单。required 不填视为必填 */
 export type PromptTemplateParam = { name: string; description?: string; required?: boolean; options?: string[] };

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { ChevronRight } from "lucide-react";
 import { useConfirm } from "@/components/useConfirm";
 import { toast } from "sonner";
 import { api, del, put } from "@/api";
@@ -324,10 +325,12 @@ export function IntegrationCredentials({
   const disconnect = async (formScope: CredentialScope) => {
     if (formScope === "user") return run("clear-user", () => clear("user"));
     // 托管（Kumi 的平台应用）：Kumi 这边的授权删掉；要在平台那边彻底撤销，写明去哪（不替用户去撤销：Google 的撤销会连带同一个账号在别的工作空间的连接）
-    const revoke = connection?.hosted ? (templatePlatformOf(d as never) === "shopify" ? t("要彻底撤销，在 Shopify 后台「设置 → 应用」里卸载 Kumi。") : t("要彻底撤销，到 Google 账号「安全 → 第三方应用」里移除 Kumi。")) : "";
+    const revoke = connection?.hosted ? (templatePlatformOf(d as never) === "shopify" ? t("要彻底撤销，在 Shopify 后台的应用列表里卸载 Kumi。") : t("要彻底撤销，到 Google 账号「安全 → 第三方应用」里移除 Kumi。")) : "";
     ask({
-      title: t("断开工作空间的连接？"),
-      description: [t("断开后，所有成员经这个集成的调用都会失败，直到所有者重新填写凭据或授权。"), revoke].filter(Boolean).join(""),
+      title: connection?.hosted ? t("断开「{name}」？", { name: resource.name }) : t("断开工作空间的连接？"),
+      description: connection?.hosted
+        ? [t("断开后，工作空间里所有人都问不到「{name}」的数，直到所有者重新授权。", { name: resource.name }), revoke].join("")
+        : t("断开后，所有成员经这个集成的调用都会失败，直到所有者重新填写凭据或授权。"),
       confirmLabel: t("断开"),
       errorPrefix: t("断开失败："),
       onConfirm: () => clear("workspace"),
@@ -388,7 +391,20 @@ export function IntegrationCredentials({
   const hasHeaders = (d.secretHeaders?.length ?? 0) > 0;
   // 我的主凭据填了没有（声明了额外请求头时 connected 还要求请求头填齐，这里只看主凭据）
   const mineConnected = connection ? !!(connection.authorized ?? connection.connected) && !connection.needsReauth : false;
-  const headersSection = <SecretHeadersSection resource={resource} connection={connection} owner={owner} onConnection={onConnection} refresh={refresh} />;
+  const headersBlock = <SecretHeadersSection resource={resource} connection={connection} owner={owner} onConnection={onConnection} refresh={refresh} />;
+  // 托管（Kumi 的平台应用）：剩下的请求头只有经理账号代管才要（login-customer-id），收进折叠的「高级」，不让每个人都先读一遍请求头
+  const headersSection =
+    connection?.hosted && secretHeaderRows(resource, connection, owner).length > 0 ? (
+      <details data-hosted-headers className="group rounded-lg border border-border-soft px-3 py-2">
+        <summary className="relative hit-area flex cursor-pointer list-none items-center gap-1.5 rounded-xs text-caption text-ink-2 outline-none focus-visible:shadow-focus [&::-webkit-details-marker]:hidden">
+          <ChevronRight aria-hidden className="size-3.5 shrink-0 text-ink-3 transition-transform duration-fast group-open:rotate-90 motion-reduce:transition-none" />
+          {t("高级：通过经理账号（MCC）访问")}
+        </summary>
+        <div className="mt-2">{headersBlock}</div>
+      </details>
+    ) : (
+      headersBlock
+    );
   const wsFields = credentialFields(auth, scope, "workspace");
   const userFields = credentialFields(auth, scope, "user");
   const oauth = auth === "oauth2";

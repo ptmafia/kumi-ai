@@ -46,7 +46,7 @@ export type ConnectPlan = {
    * 复用它——不再建，进入接入模式（target 是它），用不带参数的读动作试调用一次出「去连接」卡（probe），停在填令牌那一步。
    * 同平台有几个时取最近改过的那个。probe 为空（缺动作、写法不对）时第 1 轮之后交给模型按接入技能补
    */
-  reuse?: { id: string; name: string; reauth: boolean; probe: string | null };
+  reuse?: { id: string; name: string; reauth: boolean; probe: string | null; /** 复用的集成的基础地址（托管 Shopify：店铺已知时收尾直接说「在 Shopify 安装」） */ baseUrl?: string };
   /** 用 Kumi 的平台应用授权（托管，server/integrations/hosted.ts）：收尾说点卡片上的「授权 X」，不再说建 OAuth 客户端 */
   hosted?: boolean;
   /** 发起人是工作空间所有者（整个工作空间共用的授权只有所有者能做；编辑者请所有者授权） */
@@ -131,7 +131,7 @@ async function decide(rec: RunRecord, content: unknown, tools: ReadonlySet<strin
       reauth = !!conn?.needsReauth;
       reuseHosted = !!conn?.hosted;
     }
-    reuse = { id: pick.id, name: pick.name, reauth, probe };
+    reuse = { id: pick.id, name: pick.name, reauth, probe, ...(typeof (integ.data as { baseUrl?: unknown })?.baseUrl === "string" ? { baseUrl: (integ.data as { baseUrl: string }).baseUrl } : {}) };
   } else if (!src.problems.some((p) => p.code === "integration_missing")) return null;
   const { basisLang } = await import("../ontology/basis.ts");
   const lang = await basisLang(tc);
@@ -375,7 +375,7 @@ export function connectReuseText(plan: TextPlan, reuse: NonNullable<ConnectPlan[
     return plan.asked === "connect"
       ? translate(plan.locale, msg("「{name}」的授权失效了：点上面卡片上的「重新授权」，在平台页面点「允许」就好。接好后就能接着问 {platform} 的数了。"), p)
       : translate(plan.locale, msg("「{name}」的授权失效了：点上面卡片上的「重新授权」，在平台页面点「允许」就好。接好后我会直接把「{question}」答完。"), p);
-  const step = plan.hosted ? stepOf({ ...plan, integration: null }) : plan.platform ? STEP[plan.platform] : undefined;
+  const step = plan.hosted ? stepOf({ ...plan, integration: reuse.baseUrl ? { baseUrl: reuse.baseUrl } : null }) : plan.platform ? STEP[plan.platform] : undefined;
   if (!reuse.reauth && step) {
     const head = translate(plan.locale, plan.asked === "connect" ? msg("工作空间里已经有「{name}」，只是还没连上，我接着用它：{step}。填好、试调用通过会自动发布，接好后就能直接问 {platform} 的数了。") : msg("工作空间里已经有「{name}」，只是还没连上，我接着用它：{step}。填好、试调用通过会自动发布，接好后我会直接把「{question}」答完。"), { ...p, step: translate(plan.locale, step) });
     return `${head}\n\n${translate(plan.locale, UPLOAD_HINT)}`;

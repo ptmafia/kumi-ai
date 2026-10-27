@@ -272,8 +272,8 @@ export function renderOAuthPage(p: OAuthPageInput): { html: string; headers: Rec
         : tr("链接超过 {n} 分钟没用，或者已经用过一次了。", { n: OAUTH_STATE_TTL_MINUTES });
     reason = [tr("回到 Kumi 重新发起授权，在同一个浏览器里完成就好。")];
   } else if (p.unusable) {
-    title = tr("授权成功了，但 {name} 还用不了", { name });
-    lead = tr("照下面的修法换个账号或改好设置，再点「重新连接」。");
+    title = tr("这个账号还用不了 {name}", { name });
+    lead = tr("授权成功了，但还取不到数。按下面的办法换个账号或改好设置，再点「重新连接」。");
     reason = p.reason ? [p.reason] : [];
   } else {
     title = name ? tr("连接 {name} 时出错了", { name }) : tr("授权没有完成");

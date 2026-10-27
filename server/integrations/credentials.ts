@@ -58,7 +58,7 @@ function decryptStored(raw: string | null | undefined): CredentialEnvelope | nul
 function parseInput(value: unknown): CredentialEnvelope {
   const r = credentialEnvelopeSchema.safeParse(value);
   if (!r.success) fail(400, "凭据格式不正确：需要 JSON 对象（apiKey、token、username、password、clientSecret、oauth、aws、headers）");
-  const { needsReauth: _ignored, ...env } = r.data! as CredentialEnvelope;
+  const { needsReauth: _ignored, hostedShop: _server, ...env } = r.data! as CredentialEnvelope;
   return env;
 }
 
@@ -394,7 +394,7 @@ export async function saveOAuthTokens(
   integration: Resource<IntegrationConfig>,
   scope: CredentialScope,
   tokens: OAuthTokens,
-  o: { expectRefreshToken?: string; expectClientSecret?: string; invalidate?: boolean } = {},
+  o: { expectRefreshToken?: string; expectClientSecret?: string; invalidate?: boolean; /** 托管 Shopify 授权成功：记下店铺（webhook 只认它） */ hostedShop?: string } = {},
 ): Promise<boolean> {
   const saved = await transaction(async () => {
     const locked = await readScopeLocked(ctx, integration.id, scope);
@@ -402,7 +402,7 @@ export async function saveOAuthTokens(
     if (o.expectRefreshToken !== undefined && old?.oauth?.refreshToken !== o.expectRefreshToken) return false;
     if (o.expectClientSecret !== undefined && old?.clientSecret !== o.expectClientSecret) return false;
     const { needsReauth: _done, ...rest } = old ?? {};
-    await writeScope(ctx, integration.id, scope, { ...rest, oauth: tokens }, locked);
+    await writeScope(ctx, integration.id, scope, { ...rest, oauth: tokens, ...(o.hostedShop ? { hostedShop: o.hostedShop } : {}) }, locked);
     return true;
   });
   if (saved && o.invalidate !== false) invalidateWorkspaceSecrets(ctx.workspaceId);
@@ -472,7 +472,7 @@ export async function withCredentialLock<T>(
 export async function credentialsForCopy(ctx: Context, integration: Resource<IntegrationConfig>): Promise<{ workspace: CredentialEnvelope | null; user: CredentialEnvelope | null }> {
   const strip = (env: CredentialEnvelope | null): CredentialEnvelope | null => {
     if (!env) return null;
-    const { oauth: _token, needsReauth: _flag, ...rest } = env;
+    const { oauth: _token, needsReauth: _flag, hostedShop: _shop, ...rest } = env;
     return isEmpty(rest) ? null : rest;
   };
   const workspace = strip(await readWorkspace(ctx.workspaceId, integration.id));
@@ -517,4 +517,9 @@ export async function dropHostedCredential(ctx: Context, integrationId: string, 
     await writeScope(ctx, integrationId, "workspace", { ...rest, needsReauth: true }, locked);
   });
   invalidateWorkspaceSecrets(ctx.workspaceId);
+}
+
+/** 授权成功时记下的 Kumi Shopify 应用店铺（全空间信封里的 hostedShop；没有 null）：webhook 只认记了这家店的集成 */
+export async function hostedShopOf(workspaceId: string, integrationId: string): Promise<string | null> {
+  return (await readWorkspace(workspaceId, integrationId))?.hostedShop ?? null;
 }

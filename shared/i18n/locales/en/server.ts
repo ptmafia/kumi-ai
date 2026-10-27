@@ -784,7 +784,7 @@ const dict: Record<string, string> = {
   "audit::Shopify 店铺转来客户的数据查阅请求": "A Shopify store forwarded a customer data request",
   "audit::按 Shopify 店铺的要求删除了客户的数据": "Deleted a customer's data at a Shopify store's request",
   "audit::按 Shopify 店铺的要求删除了店铺的数据": "Deleted a store's data at a Shopify store's request",
-  "授权成功了，但 {name} 还用不了": "Authorized, but {name} can't be used yet",
-  "照下面的修法换个账号或改好设置，再点「重新连接」。": "Follow the fix below to switch accounts or adjust the setting, then click \"Reconnect\".",
+  "这个账号还用不了 {name}": "This account can't use {name} yet",
+  "授权成功了，但还取不到数。按下面的办法换个账号或改好设置，再点「重新连接」。": "Authorization worked, but no numbers can be fetched yet. Follow the fix below to switch accounts or adjust the setting, then click \"Reconnect\".",
 };
 export default dict;

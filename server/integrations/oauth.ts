@@ -167,7 +167,7 @@ export async function completeIntegrationAuth(
     if (missing.length && hosted === "shopify") fail(400, "安装时没有同意全部只读权限（缺 {scopes}）：请重新安装，并在 Shopify 的安装页上同意全部权限", { scopes: missing.join(", ") });
     if (missing.length) fail(400, "授权时没有勾选 Kumi 需要的权限：请重新授权，并在 Google 的授权页上勾选全部权限");
   }
-  await saveOAuthTokens(ctx, integration, d!.scope, tokens!);
+  await saveOAuthTokens(ctx, integration, d!.scope, tokens!, hosted === "shopify" ? { hostedShop: d!.shop } : {});
   // 回调页「账号」那一行：令牌响应里带了账号（id_token、email 等）才有，只用于显示；托管 Shopify 写店铺
   const account = hosted === "shopify" ? `${d!.shop}.myshopify.com` : accountFromTokenResponse(r!.json);
   return { ctx, integration, scope: d!.scope, ...(account ? { account } : {}), ...(hosted ? { hosted } : {}) };

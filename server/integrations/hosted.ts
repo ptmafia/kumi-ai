@@ -14,6 +14,7 @@
 import type { Resource } from "../../shared/types";
 import { SHOPIFY_PLACEHOLDER_SHOP, shopifyShopOf, standardIntegration } from "../../shared/connect-first.ts";
 import { templatePlatformOf } from "../../shared/platform-guides.ts";
+import { hasStandardWriteAction, STANDARD_ACTIONS, STANDARD_WRITE_ACTIONS } from "../../shared/ontology/standard-actions.ts";
 import type { IntegrationConfig } from "./schema";
 
 export type HostedPlatform = "google_ads" | "ga4" | "shopify";
@@ -86,6 +87,13 @@ const oauthShape = (o: Partial<OAuthLike> | Record<string, unknown> | undefined)
 };
 
 /**
+ * 基础地址去掉末尾的 API 版本号（/v25、/v1beta、/2026-10）：升版本（或平台版本下线后改地址）不让已有的托管连接掉出托管（代码复核 I1）；
+ * 主机与其余路径仍逐字比
+ */
+// i18n-ignore：结构（API 版本号的写法，与语言无关；没命中 = 原样比较）
+const versionless = (u: string | undefined) => String(u ?? "").replace(/\/(v\d+(?:beta|alpha)?|\d{4}-\d{2})$/, "/{version}");
+
+/**
  * 这份定义如果 Client ID 空着，能不能走托管（只看定义本身与模板是否一致、平台变量是否配齐；不看 Client ID）。
  * 能的话返回平台。用来算「托管可用」（自带凭据时界面给「改回用 Kumi 的应用」）
  */
@@ -98,9 +106,16 @@ export function hostedEligible(cfg: IntegrationConfig | null | undefined): Hoste
   const shop = p === "shopify" ? shopifyShopOf(cfg.baseUrl) : undefined;
   if (shop === null) return null;
   const def = standardIntegration(p, shop ? { shop } : {});
-  if (!def || cfg.baseUrl !== def.baseUrl) return null;
+  if (!def || versionless(cfg.baseUrl) !== versionless(def.baseUrl)) return null;
   if (oauthShape(cfg.auth.oauth) !== oauthShape(def.auth.oauth as Record<string, unknown>)) return null;
-  return p;
+  // 动作只能是这个平台的标准动作（读，以及 Google Ads 的标准写动作：改状态、改预算，执行前照旧过确认卡）：
+  // 多出来的自定义动作会借 Kumi 应用的令牌做申报之外的事（例如在店铺里建 webhook 订阅，安全复核 M2）。有的话就不走托管
+  const ok = (cfg.actions ?? []).every(
+    (a) =>
+      STANDARD_ACTIONS.some((x) => x.platform === p && x.name === a.name && x.method === a.method.toUpperCase() && x.path === a.path && a.effect !== "write") ||
+      STANDARD_WRITE_ACTIONS.some((x) => x.platform === p && hasStandardWriteAction(x, [a as never])),
+  );
+  return ok ? p : null;
 }
 
 /** 这个集成现在是不是走 Kumi 的应用：hostedEligible，且 Client ID 空着（填了就是用户改用了自带凭据） */

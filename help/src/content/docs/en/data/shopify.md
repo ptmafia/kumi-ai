@@ -39,7 +39,7 @@ When your Kumi has Kumi's own Shopify app turned on, there's no app to create in
 2. On Shopify's install page in the new window, click **Install**. Kumi only reads (orders, customers, products, inventory).
 3. The window shows "Connected to Shopify" with your store as the account and closes itself; the first number is waiting in the conversation.
 
-If not every read-only permission was approved, the app was installed on a different store, or the install response expired, the window says exactly how to fix it. If the store uninstalls Kumi in the Shopify admin, the connection turns to "Needs reauthorization", owners get a notification, and the connection page offers **Reinstall**. If your company wants its own app, expand **Use your own OAuth app** on the connection page.
+If not every read-only permission was approved, the app was installed on a different store, or the install response expired, the window says exactly how to fix it. If the store uninstalls Kumi in the Shopify admin, the connection turns to "Needs reinstall", owners get a notification, and the connection page offers **Reinstall**. If your company wants its own app, expand **Use your own OAuth app** on the connection page.
 
 ## What Kumi does and what you do
 

@@ -45,3 +45,9 @@ test("托管 · 编辑者：请工作空间所有者授权；复用没连上的�
 test("没托管：原话（还是建 OAuth 客户端）", () => {
   assert.match(connectFinalText({ ...base, label: "Google Ads", platform: "google_ads" }, true, "Google Ads"), /OAuth 客户端/);
 });
+
+test("代码复核 Minor 5：复用的托管 Shopify 已有真实店铺时，收尾直接说「在 Shopify 安装」，不再叫人填店铺", () => {
+  const r = connectReuseText({ ...base, label: "Shopify", platform: "shopify", hosted: true, owner: true }, { id: "i", name: "Shopify", reauth: false, probe: null, baseUrl: "https://acme.myshopify.com/admin/api/2026-10" });
+  assert.match(r, /「在 Shopify 安装」/);
+  assert.doesNotMatch(r, /店铺地址/);
+});

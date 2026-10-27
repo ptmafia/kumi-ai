@@ -7,6 +7,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 /** 店铺域名：xxx.myshopify.com（Shopify 文档的写法；大小写不敏感，统一按小写比） */
+// i18n-ignore：结构（店铺域名的格式，与语言无关；没命中 = 不是合法店铺，拒绝）
 export const SHOP_DOMAIN_RE = /^[a-z0-9][a-z0-9-]*\.myshopify\.com$/i;
 export const isShopDomain = (v: unknown): v is string => typeof v === "string" && v.length <= 255 && SHOP_DOMAIN_RE.test(v);
 

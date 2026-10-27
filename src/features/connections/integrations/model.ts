@@ -70,7 +70,7 @@ export function connectionState(c: Connection | undefined): ConnectionState {
 export function connectionPill(c: Connection | undefined, r?: Pick<Resource, "data">): Pill | null {
   const s = connectionState(c);
   if (s === "unknown") return null;
-  if (s === "reauth") return { tone: "warn", icon: "alert", label: r && isClientCredentials(r) && !c?.hosted ? t("凭据无效") : t("需要重新授权") };
+  if (s === "reauth") return { tone: "warn", icon: "alert", label: c?.hosted && r && isClientCredentials(r) ? t("需要重新安装") : r && isClientCredentials(r) ? t("凭据无效") : t("需要重新授权") };
   const mine = c!.scope === "user";
   return s === "connected"
     ? { tone: "ok", icon: "check", label: mine ? t("你已连接") : t("已连接") }

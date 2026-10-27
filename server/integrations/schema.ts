@@ -167,6 +167,8 @@ export const credentialEnvelopeSchema = z
       .optional(),
     /** 刷新失败、需要重新授权（服务端写入；接口传进来的会被丢掉） */
     needsReauth: z.boolean().optional(),
+    /** 用 Kumi 的 Shopify 应用授权成功时记下的店铺（服务端写入；接口传进来的会被丢掉）：webhook 只认记了这家店的集成（安全复核 M1） */
+    hostedShop: z.string().max(80).optional(),
   })
   .strict();
 

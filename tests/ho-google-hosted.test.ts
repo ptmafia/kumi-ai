@@ -270,3 +270,15 @@ test("平台把 secret 回显在错误里：交回的结果与日志都脱敏", 
   noSecrets(_maskLogTextForTests(`x ${HOSTED_ENV.KUMI_GOOGLE_CLIENT_SECRET} ${HOSTED_ENV.KUMI_SHOPIFY_CLIENT_SECRET}`), "日志");
   assert.ok(!_maskLogTextForTests(HOSTED_ENV.KUMI_SHOPIFY_CLIENT_SECRET).includes(HOSTED_ENV.KUMI_SHOPIFY_CLIENT_SECRET));
 });
+
+test("代码复核 I1：改定义让它不再走托管（加了自定义动作）时，Kumi 应用签发的令牌一并清掉，不挂在非托管的定义下继续用", async () => {
+  const id = await make(A, WS_A, "ga4");
+  await authorize(A, WS_A, id);
+  assert.equal((await call(A, WS_A, `/integrations/${id}/connection`)).body.connected, true);
+  const cur = (await call(A, WS_A, `/resources/${id}`)).body;
+  const put = await call(A, WS_A, `/resources/${id}`, "PUT", { kind: "integration", name: cur.name, data: { ...cur.data, actions: [...cur.data.actions, { name: "admin_list", title: "x", description: "", method: "GET", path: "/properties", input: { type: "object", properties: {} }, effect: "read" }] } });
+  assert.ok(put.status < 300, put.text);
+  const c = (await call(A, WS_A, `/integrations/${id}/connection`)).body;
+  assert.equal(c.hosted, undefined);
+  assert.equal(await wsEnvelope(id), null, "托管令牌清掉了");
+});

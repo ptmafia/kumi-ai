@@ -3019,5 +3019,6 @@ const dict: Record<string, string> = {
   "网站访问按 Ptengine 站点 {domain} 统计的访问次数": "サイト訪問は Ptengine が {domain} で計測した訪問数",
   "{what}来自 {platforms}": "{what}は {platforms} から",
   "{mode}：{parts}": "{mode}：{parts}",
+  "audit::恢复原样后重新执行动作": "元に戻したアクションを再実行",
 };
 export default dict;

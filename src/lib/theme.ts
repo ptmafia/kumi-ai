@@ -31,9 +31,6 @@ type ThemeEnv = {
   canvasColor?: () => string;
 };
 
-/** 首帧的 theme-color（与 tokens.css / tokens-dark.css 的 --canvas 一致，tests/theme-client.test.ts 核对）；CSS 加载后改用计算值 */
-export const THEME_COLOR = { light: "#faf8f4", dark: "#1d1c1a" } as const;
-
 let env: ThemeEnv = {};
 let pref: ThemePref = "system";
 let resolved: ResolvedTheme = "light";
@@ -50,8 +47,9 @@ function paint(next: ResolvedTheme) {
   const changed = root.getAttribute?.("data-theme") !== next;
   if (changed && env.raf) root.setAttribute("data-theme-switching", "");
   root.setAttribute("data-theme", next);
-  const color = env.canvasColor?.().trim() || THEME_COLOR[next];
-  doc.querySelector?.('meta[name="theme-color"]')?.setAttribute("content", color);
+  // 浏览器标签栏 / 状态栏的颜色 = 当前主题的 --canvas（首帧由 index.html 的脚本写，这里在样式生效后按计算值更新）
+  const color = env.canvasColor?.().trim();
+  if (color) doc.querySelector?.('meta[name="theme-color"]')?.setAttribute("content", color);
   if (changed && env.raf) {
     const raf = env.raf;
     raf(() => raf(() => root.removeAttribute("data-theme-switching")));

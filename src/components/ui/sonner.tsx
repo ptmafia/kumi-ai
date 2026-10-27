@@ -1,5 +1,6 @@
 import * as React from "react";
 import { Toaster as Sonner, toast, type ToasterProps } from "sonner";
+import { useResolvedTheme } from "@/lib/theme";
 import { TOAST_DEFAULT, overdueToasts, placeToasts, type Box, type ToastPlacement } from "@/lib/toastPlacement";
 
 export { toast };
@@ -145,6 +146,7 @@ export function Toaster(props: ToasterProps) {
       mobileOffset={p.mobileOffset}
       visibleToasts={3}
       richColors
+      theme={useResolvedTheme()}
       style={
         {
           "--width": `${p.width}px`,

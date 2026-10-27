@@ -63,10 +63,10 @@ const theme = await import("../src/lib/theme.ts");
 test("跟随系统（默认）：系统深 → data-theme=dark；系统切浅 → light，订阅者收到；首帧 theme-color 跟着", () => {
   (globalThis as any).localStorage = fakeStorage();
   const f = fakeEnv(true);
-  theme._setThemeEnvForTests(f.env);
+  theme._setThemeEnvForTests({ ...f.env, canvasColor: () => (f.attrs.get("data-theme") === "dark" ? " #1d1c1a" : "#faf8f4") });
   assert.equal(theme.themePref(), "system");
   assert.equal(f.attrs.get("data-theme"), "dark");
-  assert.equal(f.metaAttrs.get("content"), theme.THEME_COLOR.dark);
+  assert.equal(f.metaAttrs.get("content"), "#1d1c1a");
   const seen: string[] = [];
   const off = theme.onThemeChange((t) => seen.push(t));
   f.setSystem(false);
@@ -169,9 +169,12 @@ function runBoot(stored: string | null, systemDark: boolean, broken = false) {
   return { theme: f.attrs.get("data-theme"), color: f.metaAttrs.get("content") };
 }
 
-test("首帧脚本：与 theme.ts 同一套规则，存储坏了也不抛错", () => {
-  assert.deepEqual(runBoot(null, true), { theme: "dark", color: theme.THEME_COLOR.dark });
-  assert.deepEqual(runBoot(null, false), { theme: "light", color: theme.THEME_COLOR.light });
+const canvas = (css: string) => /--canvas:\s*(#[0-9a-f]{6})/i.exec(css)![1].toLowerCase();
+const CANVAS = { light: canvas(read("src/styles/tokens.css")), dark: canvas(read("src/styles/tokens-dark.css")) };
+
+test("首帧脚本：与 theme.ts 同一套规则，theme-color 是各自的 --canvas，存储坏了也不抛错", () => {
+  assert.deepEqual(runBoot(null, true), { theme: "dark", color: CANVAS.dark });
+  assert.deepEqual(runBoot(null, false), { theme: "light", color: CANVAS.light });
   assert.equal(runBoot("light", true).theme, "light");
   assert.equal(runBoot("dark", false).theme, "dark");
   assert.equal(runBoot("system", true).theme, "dark");
@@ -183,10 +186,7 @@ test("首帧脚本：与 theme.ts 同一套规则，存储坏了也不抛错", (
 });
 
 test("theme-color 与 tokens 的 --canvas 一致；样式接线：index.css 引入暗色取值，base.css 不再写死浅色", () => {
-  const canvas = (css: string) => /--canvas:\s*(#[0-9a-f]{6})/i.exec(css)![1].toLowerCase();
-  assert.equal(theme.THEME_COLOR.light, canvas(read("src/styles/tokens.css")));
-  assert.equal(theme.THEME_COLOR.dark, canvas(read("src/styles/tokens-dark.css")));
-  assert.match(read("index.html"), new RegExp(`<meta name="theme-color" content="${theme.THEME_COLOR.light}"`));
+  assert.match(read("index.html"), new RegExp(`<meta name="theme-color" content="${CANVAS.light}"`));
   const index = read("src/styles/index.css");
   assert.ok(index.indexOf('@import "./tokens-dark.css"') > index.indexOf('@import "./tokens.css"'), "暗色取值在浅色之后引入");
   const base = read("src/styles/base.css");

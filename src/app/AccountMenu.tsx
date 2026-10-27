@@ -134,7 +134,9 @@ export function AccountMenu({ data, refresh, onSignedOut, compact = false }: { d
   /** 切换外观：立即生效（不刷新），存到账号上（换设备也一样）；存不上就退回原来的并提示 */
   const themeChoice = useThemePref();
   const themeNow = useResolvedTheme();
-  const themeHint = `${THEME_OPTIONS.find((o) => o.value === themeChoice)?.label() ?? ""}${themeChoice === "system" ? ` · ${themeNow === "dark" ? t("深色") : t("浅色")}` : ""}`;
+  const themeChoiceLabel = THEME_OPTIONS.find((o) => o.value === themeChoice)?.label() ?? "";
+  const themeNowLabel = themeNow === "dark" ? t("深色") : t("浅色");
+  const themeHint = themeChoice === "system" ? `${themeChoiceLabel} · ${themeNowLabel}` : themeChoiceLabel;
   const switchTheme = (p: ThemePref) =>
     void chooseTheme(p, { save: (p) => patch("/auth/theme", { theme: p }), notify: (e) => toast.error(t("外观没有换成：{error}", { error: e.message })) });
 

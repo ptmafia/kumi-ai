@@ -59,7 +59,7 @@ When something is unclear, Kumi asks you, for example "Should it check each camp
 |---|---|
 | Turns your words into a rule, finding the matching object type, metric and definition | Answer whatever Kumi isn't sure about |
 | Does a trial run on the last 30 days of data and tells you how many times it would alert and whom | Look at the trial run, and change the threshold if it's too many or too few |
-| Lists the items that already meet the condition now (they won't get a catch-up alert) | — |
+| Lists the items that already meet the condition now (the next check alerts on them) | — |
 | States how many platform calls each check makes and whether it incurs model costs | Click **Start** |
 | Checks on schedule every day and does what you set when it fires | Handle the alerts when they arrive |
 
@@ -69,7 +69,7 @@ When something is unclear, Kumi asks you, for example "Should it check each camp
 2. **Read the confirmation card.** The card's title is "Create an automated rule in "Shared ontology". It starts once you confirm; you can stop or change it later under Overview → Manage → Automated rules". On the card, in order:
    - The rule in one sentence, for example "Checked daily at 09:00: when a campaign's ROAS (platform-reported) is below 1.5 for 3 days in a row, notify the owner.".
    - **Trial run**: "Based on the last 30 days, this rule would have alerted 2 times:", followed by which day it would alert whom, for example "11-08 Silver-Gray Runner · Retargeting (owner Lin Xia)"; or "… this rule would never have alerted".
-   - **Matching now**: "The 3 that already match won't get a catch-up alert: …".
+   - **Matching now**: "The 3 that already match will be in the next check’s alert: …". If you asked to be alerted only when the threshold is crossed (for example "alert me only when it first drops below 1.5"), this line reads "The 3 that already match won't get a catch-up alert: …". Only rules that just notify work this way; rules that also ask an agent to analyze, prepare an action or run one automatically respond only when an item newly matches (so a campaign that stays low doesn't get its budget cut or a new confirmation every day), and for them this line still reads "The 3 that already match won't get a catch-up alert: …".
    - **Data source**: "Queries Meta Ads live · about 4 calls per check", or "Reads data stored in Kumi; no ad platform calls".
    - If an agent is asked to analyze, how many times per day at most, and "billed at the agent's model rates under your name".
 3. **Edit if needed.** Click **Edit directly** to change the threshold, the **Daily check time**, **Who to alert** ("Each item's owner" or "Only me"), and whether to also ask an agent to analyze. The card notes "The trial run and current matches use "the condition before your edits"; once confirmed, the rule runs with "the edited condition"". After editing, the button changes to **Edit and run**.
@@ -92,7 +92,7 @@ When something is unclear, Kumi asks you, for example "Should it check each camp
 
 - The rule appears under **Manage → Automated rules** on the ontology overview (click **View** to open), in three groups: **Created by me**, **Alerting me** and **Others'**. Each shows the status **Running** and "This month: N alerts".
 - The rule also appears in the list under **Workspace → Automations** in the sidebar, labeled "Condition · {ontology name}".
-- The first check only notes the items that already match: "First check: noted the 3 already matching, no alerts sent for them".
+- The first check already alerts on the items that match at that time. Rules that alert only when the threshold is crossed, rules that ask an agent to analyze or take an action, and rules on entering or leaving a segment are the exception: their first check only notes the items that already match, "First check: noted the 3 already matching, no alerts sent for them".
 
 <!-- shot: rules-drawer | The "Manage → Automated rules" drawer on the ontology overview: Created by me / Alerting me groups, each rule with its sentence, status and monthly count -->
 
@@ -110,7 +110,7 @@ Opened from the **Automations** page, it also has **Check now**.
 
 ## Common situations and limits
 
-- **The same item is alerted at most once in 24 hours**, and only when it "just entered the condition"; staying in the condition doesn't trigger an alert every day.
+- **Every check alerts on the items that meet the condition at that moment**, including ones that already met it when you created the rule; the same item is alerted at most once a day. This applies only to rules that just notify; rules that also ask an agent to analyze, prepare an action or run one automatically respond only when an item newly matches, so they don't act on the same campaign every day. To be alerted only at the moment the threshold is crossed, say so, for example "alert me only when it first drops below 1.5": the rule's sentence then reads "when a campaign newly matches: …", items that stay in the condition aren't alerted every day, and items that already match when you create the rule get no catch-up alert. Rules on entering or leaving a segment only alert at the moment of entering or leaving.
 - **Unread alerts from the same rule to the same person within 1 hour are merged into one.**
 - **Stock conditions can't be trial-run**: stock only has a current value, so the card says "Stock only has a current value, so this rule can't be backtested on past data; 3 available now, the condition is met".
 - **3 failed checks in a row pause the rule**; when the platform rate-limits, that check is skipped and doesn't count as a failure. If a segment or metric the rule uses is deleted, the rule pauses immediately.

@@ -16,6 +16,7 @@ import {
   parseRuleCheck,
   RULE_BACKTEST_DAYS,
   RULE_DEFAULTS,
+  ruleByState,
   ruleKnobsPhrase,
   rulePhrase,
   type ReadableCatalog,
@@ -65,7 +66,7 @@ const STOCK_NOW_NONE = msg("现在没有符合条件的");
 export async function backtestRule(
   ctx: Context,
   rt: OntologyRuntime,
-  rule: { when: RuleWhen; check?: string; ontologyId: string; createdBy: string },
+  rule: { when: RuleWhen; check?: string; ontologyId: string; createdBy: string; then?: RuleThen[] },
   tz: string,
   now: number,
   o: { days?: number; budgetMs?: number; signal?: AbortSignal; clock?: () => number } = {},
@@ -88,6 +89,8 @@ export async function backtestRule(
   const titles = new Map<string, string>();
   const fires: { at: number; day: string; oids: string[] }[] = [];
   const leave = "segment" in rule.when && rule.when.on === "leave";
+  // 按状态提醒（指标、临时条件默认）：每次检查都提醒当时符合的；第一个点仍只当回放的起点
+  const state = ruleByState(rule.when, rule.then ?? []);
   let type: string | null = null;
   let seen = 0;
   for (const [i, p] of points.entries()) {
@@ -95,7 +98,7 @@ export async function backtestRule(
     const hits: Hits = await computeHits(ctx, rt, { when: rule.when, ontologyId: rule.ontologyId, createdBy: rule.createdBy, lastCheckAt: null }, tz, p.at, o.signal, { daily });
     type ??= hits.type;
     for (const [k, v] of hits.titles) titles.set(k, v);
-    const e = ruleEdges({ states, hits: hits.oids, truncated: hits.truncated, leave, baseline: i === 0, now: p.at });
+    const e = ruleEdges({ states, hits: hits.oids, truncated: hits.truncated, leave, baseline: i === 0, now: p.at, state });
     stepStates(states, e, p.at);
     if (e.fire.length) fires.push({ at: p.at, day: p.day, oids: e.fire });
     seen = i;
@@ -292,7 +295,7 @@ export async function rulePreview(ctx: Context, p: RulePreviewInput): Promise<Pr
     const user = asUser(ctx);
     try {
       const hits = await computeHits(user, p.rt, { when: w, ontologyId: p.ontologyId, createdBy: p.createdBy, lastCheckAt: null }, p.tz, now, p.signal);
-      current = { count: hits.oids.size, titles: [...hits.oids].slice(0, CURRENT_MAX).map((oid) => hits.titles.get(oid) ?? oid), truncated: hits.truncated };
+      current = { count: hits.oids.size, titles: [...hits.oids].slice(0, CURRENT_MAX).map((oid) => hits.titles.get(oid) ?? oid), truncated: hits.truncated, ...(ruleByState(w, p.draft.then) ? { byState: true as const } : {}) };
       rememberBaseline(p.sessionId, p.ontologyId, w, [...hits.oids]);
       if (stockOnly) {
         const one = watching?.length === 1 && typeof watching[0].stock === "number" ? watching[0] : null;
@@ -304,7 +307,7 @@ export async function rulePreview(ctx: Context, p: RulePreviewInput): Promise<Pr
             : { message: STOCK_NOW_NONE };
         backtest = { currentOnly: { message: STOCK_NOW, params: { now: nowMsg } } };
       } else {
-        const bt = await backtestRule(user, p.rt, { when: w, check: p.draft.check, ontologyId: p.ontologyId, createdBy: p.createdBy }, p.tz, now, { signal: p.signal });
+        const bt = await backtestRule(user, p.rt, { when: w, check: p.draft.check, ontologyId: p.ontologyId, createdBy: p.createdBy, then: p.draft.then }, p.tz, now, { signal: p.signal });
         const shown = bt.fires.slice(-FIRES_MAX).reverse();
         const owners = notifies.includes("owner") && bt.type ? await ruleOwnersOf(user, p.rt, bt.type, [...new Set(shown.flatMap((f) => f.oids.slice(0, OBJECTS_PER_FIRE)))]).catch(() => new Map<string, string | null>()) : new Map<string, string | null>();
         const ownerNames = await userNames([...owners.values()].filter((x): x is string => !!x));

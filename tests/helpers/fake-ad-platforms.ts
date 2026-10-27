@@ -11,7 +11,7 @@ import { STANDARD_ACTIONS, STANDARD_PLATFORMS, type StandardPlatform } from "../
 
 /** 假平台只模拟走 HTTP 的四个（Ptengine 走 MCP，假服务见 tests/helpers/fake-ptengine-mcp.ts） */
 export type FakePlatform = Exclude<StandardPlatform, "ptengine">;
-export type FakeCall = { platform: FakePlatform | "token"; method: string; path: string; query: Record<string, string>; body: any; /** 客户端在回复之前断开的时间（中止 / 超时） */ abortedAt?: number };
+export type FakeCall = { platform: FakePlatform | "token"; method: string; path: string; query: Record<string, string>; body: any; /** 请求头（小写键；托管授权测试核对 developer-token 等） */ headers?: Record<string, string>; /** 客户端在回复之前断开的时间（中止 / 超时） */ abortedAt?: number };
 
 /** ads：活动下的广告与创意（落地页链接、网址参数；Graph API 的字段展开 ads{creative{…}} 按原样回） */
 export type MetaCampaign = { id: string; name: string; status?: string; account_id?: string; daily_budget?: string; ads?: { data: { id?: string; creative?: Record<string, unknown> }[] } };
@@ -34,8 +34,21 @@ export type FakePlatforms = {
   /** accounts：/me/adaccounts 返回的列表（不给 = 默认一个 Fake Meta 账户；空数组 = system user token 常见的空列表） */
   meta: { campaigns: MetaCampaign[]; insights: MetaInsight[]; accounts?: Record<string, unknown>[] };
   google: { campaigns: GoogleCampaign[]; rows: GoogleRow[]; pageSize: number };
-  shopify: { orders: ShopifyOrder[]; customers: ShopifyCustomer[]; products: ShopifyProduct[]; variants: ShopifyVariant[]; tokensIssued: number };
+  shopify: {
+    orders: ShopifyOrder[];
+    customers: ShopifyCustomer[];
+    products: ShopifyProduct[];
+    variants: ShopifyVariant[];
+    tokensIssued: number;
+    /**
+     * Kumi 托管的 Shopify 应用（ho 托管授权）：令牌地址也认授权码换令牌（client_id + client_secret + code + expiring=1）与刷新（每个 refresh token 只能用一次）。
+     * codes：「安装页」发出去、还没用过的授权码；grantedScope：换令牌时回的 scope（模拟商家没同意全部权限）
+     */
+    hosted?: { clientId: string; secret: string; codes: Set<string>; grantedScope?: string; usedRefresh: Set<string> };
+  };
   ga4: { rows: Ga4Row[] };
+  /** 除默认令牌外还认的访问令牌（托管授权的假 Google 授权服务发的令牌登记在这里；Shopify 的认 X-Shopify-Access-Token） */
+  accept: Partial<Record<FakePlatform, Set<string>>>;
   /** 某个平台的请求一律回这个状态（times 次后恢复；不写 times = 一直） */
   fail: Partial<Record<FakePlatform, { status: number; times?: number; /** 回这个响应体（不给就是通用错误） */ body?: unknown; /** 只让这些请求失败（不给 = 全部） */ match?: (c: FakeCall) => boolean }>>;
   /** 某个平台的请求回一个超过 256 KB 的响应 */
@@ -144,8 +157,9 @@ export async function startFakePlatforms(): Promise<FakePlatforms> {
   const state = {
     meta: { campaigns: [] as MetaCampaign[], insights: [] as MetaInsight[], accounts: undefined as Record<string, unknown>[] | undefined },
     google: { campaigns: [] as GoogleCampaign[], rows: [] as GoogleRow[], pageSize: 10_000 },
-    shopify: { orders: [] as ShopifyOrder[], customers: [] as ShopifyCustomer[], products: [] as ShopifyProduct[], variants: [] as ShopifyVariant[], tokensIssued: 0 },
+    shopify: { orders: [] as ShopifyOrder[], customers: [] as ShopifyCustomer[], products: [] as ShopifyProduct[], variants: [] as ShopifyVariant[], tokensIssued: 0 } as FakePlatforms["shopify"],
     ga4: { rows: [] as Ga4Row[] },
+    accept: {} as FakePlatforms["accept"],
     fail: {} as FakePlatforms["fail"],
     big: {} as FakePlatforms["big"],
     pad: {} as FakePlatforms["pad"],
@@ -175,7 +189,7 @@ export async function startFakePlatforms(): Promise<FakePlatforms> {
     };
     const platform: FakePlatform | "token" | null = u.pathname === "/shopify/admin/oauth/access_token" ? "token" : u.pathname.startsWith("/meta/") ? "meta" : u.pathname.startsWith("/google/") ? "google_ads" : u.pathname.startsWith("/shopify/") ? "shopify" : u.pathname.startsWith("/ga4/") ? "ga4" : null;
     if (!platform) return json(404, { error: "not found" });
-    const call: FakeCall = { platform, method: req.method!, path: u.pathname, query, body };
+    const call: FakeCall = { platform, method: req.method!, path: u.pathname, query, body, headers: Object.fromEntries(Object.entries(req.headers).map(([k, v]) => [k, String(v)])) };
     state.calls.push(call);
     res.on("close", () => {
       if (!res.writableEnded) call.abortedAt = Date.now();
@@ -183,6 +197,27 @@ export async function startFakePlatforms(): Promise<FakePlatforms> {
 
     if (platform === "token") {
       const form = new URLSearchParams(raw);
+      const h = state.shopify.hosted;
+      // Kumi 托管的 Shopify 应用：授权码换令牌（会过期的离线令牌）与刷新（轮换）
+      if (h && form.get("client_id") === h.clientId) {
+        if (form.get("client_secret") !== h.secret) return json(401, { error: "invalid_client", error_description: `echo ${form.get("client_secret")}` });
+        const issue = () => {
+          const n = ++state.shopify.tokensIssued;
+          const token = `shpat_hosted-${n}`;
+          shopTokens.add(token);
+          return { access_token: token, scope: h.grantedScope ?? "read_orders,read_customers,read_products,read_inventory", expires_in: 3600, refresh_token: `shprt_hosted-${n}`, refresh_token_expires_in: 7776000 };
+        };
+        if (form.get("grant_type") === "refresh_token") {
+          const rt = form.get("refresh_token") ?? "";
+          if (!rt.startsWith("shprt_hosted-") || h.usedRefresh.has(rt)) return json(400, { error: "invalid_grant" });
+          h.usedRefresh.add(rt);
+          return json(200, issue());
+        }
+        const code = form.get("code") ?? "";
+        if (form.get("expiring") !== "1" || !h.codes.has(code)) return json(400, { error: "invalid_request" });
+        h.codes.delete(code);
+        return json(200, issue());
+      }
       if (form.get("grant_type") !== "client_credentials" || form.get("client_id") !== SHOPIFY_CLIENT.id || form.get("client_secret") !== SHOPIFY_CLIENT.secret) return json(400, { error: "invalid_client" });
       const token = `shpat_fake-${++state.shopify.tokensIssued}`;
       shopTokens.add(token);
@@ -201,8 +236,9 @@ export async function startFakePlatforms(): Promise<FakePlatforms> {
     }
     // 认证
     if (platform === "shopify") {
-      if (!shopTokens.has(String(req.headers["x-shopify-access-token"] ?? ""))) return json(401, { errors: "[API] Invalid API key or access token (unrecognized login or wrong password)" });
-    } else if (req.headers.authorization !== `Bearer ${TOKENS[platform]}`) {
+      const tok = String(req.headers["x-shopify-access-token"] ?? "");
+      if (!shopTokens.has(tok) && !state.accept.shopify?.has(tok)) return json(401, { errors: "[API] Invalid API key or access token (unrecognized login or wrong password)" });
+    } else if (req.headers.authorization !== `Bearer ${TOKENS[platform]}` && !state.accept[platform]?.has(String(req.headers.authorization ?? "").replace(/^Bearer /, ""))) {
       return json(401, { error: { message: "Invalid OAuth access token.", type: "OAuthException", code: 190 } });
     }
     if (state.big[platform]) return json(200, { data: [{ blob: "x".repeat(300_000) }] });
@@ -362,6 +398,7 @@ export async function startFakePlatforms(): Promise<FakePlatforms> {
     google: state.google,
     shopify: state.shopify,
     ga4: state.ga4,
+    accept: state.accept,
     fail: state.fail,
     big: state.big,
     pad: state.pad,

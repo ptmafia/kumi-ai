@@ -3,12 +3,12 @@
 // 模型看到的结果文字不变：tests/trust-model-visible.test.ts 锁住改动前后逐字一致。
 import { baseMeasures, depsOf, dimensionTitle, dimensionValueLabel, type MetricTrace } from "./metrics.ts";
 import { measureOf, type OntologyRuntime, type RuntimeMetric, type RuntimeType } from "./runtime.ts";
-import { filterValueList, type MetricTrustDetails, type ResolveTrustDetails, type TrustBasis, type TrustFeatured, type TrustFormula, type TrustObject, type TrustRecord, type TrustSample } from "../../shared/ontology/trust.ts";
+import { filterValueList, type MetricTrustDetails, type ResolveTrustDetails, type TrustBasis, type TrustFeatured, type TrustFormula, type TrustObject, type TrustPremise, type TrustRecord, type TrustSample } from "../../shared/ontology/trust.ts";
 import type { DateRange } from "../../shared/ontology/time.ts";
 import type { Context } from "../store";
 
 /** metricResult 记下的替换：按声明的主推（filters.featured）换成那件；compute 是 computeMetric 记的（筛选写主推记录时换成的对象、实际筛选） */
-export type MetricResultTrace = { featured?: TrustFeatured; compute: MetricTrace; /** 排名 / 筛选时只比较了有意义的样本（server/ontology/tools.ts sampleOf） */ sample?: TrustSample };
+export type MetricResultTrace = { featured?: TrustFeatured; compute: MetricTrace; /** 排名 / 筛选时只比较了有意义的样本（server/ontology/tools.ts sampleOf） */ sample?: TrustSample; /** 必述前提（server/ontology/tools.ts metricResult：挂在指标上的说明、没取全的提醒） */ premises?: TrustPremise[] };
 export const newMetricTrace = (): MetricResultTrace => ({ compute: {} });
 
 /** 指标的算法（业务名）：比率 = 分子 ÷ 分母；简单 = 某类对象某个属性的合计 / 个数；派生 = 由哪些指标算出 */
@@ -84,6 +84,7 @@ export function metricTrustOf(
     ...(trace.featured ? { featured: trace.featured } : {}),
     ...(trace.sample ? { sample: trace.sample } : {}),
     ...(basis ? { basis } : {}),
+    ...(trace.premises?.length ? { premises: trace.premises } : {}),
   };
 }
 

@@ -29,6 +29,18 @@ Google Ads is one of the platforms Kumi has a built-in template for: say "Connec
 
 An integration card "Google Ads" appears in the conversation right away, showing **Integrations · Draft · Not connected** with a **Connect** button. Below the card, Kumi says: "“Google Ads” is set up — there's one step only you can do: click “Connect” on the card above and follow the steps there: create an OAuth client in Google Cloud, authorize, then enter your Google Ads developer token (read-only access is enough; all of this is entered on the integration page and I never see it). Once it's connected you can ask about your Google Ads numbers right away." If you asked for a number, the last sentence becomes "Once it's connected I'll go straight on and answer “How much did we spend on Google Ads yesterday?”". It's followed by "If you have an exported sheet, you can also upload it in the message box first and I'll work from that."
 
+## Authorize with Kumi's app: just click "Allow"
+
+When your Kumi has Kumi's own Google app turned on (configured at deployment, see below), you can skip all the Google Cloud and OAuth client steps:
+
+1. Say "Connect Google Ads" and the card's main button is **Authorize Google Ads** (for workspace owners; editors see **Connect**, which says the workspace owner authorizes and offers **Notify owners**). The **Connect Google Ads** button under an answer and the Google Ads tile in onboarding work the same way and go straight to Google.
+2. In the new window, pick the Google account that can see your ad accounts and click **Allow**. Kumi only reads.
+3. The window shows "Connected to Google Ads" and closes itself. Back in the conversation the connection is already published; with one customer account it's used right away, with several you pick one on the card, and the first number follows.
+
+If the authorization worked but the account can't be used (for example it isn't linked to any Google Ads account), the window doesn't say "Connected"; it says "This account can't use Google Ads yet" with the fix — click **Reconnect** to use another account. For manager-account access, still fill `login-customer-id` under **Extra request headers**; no developer token is needed (Google stopped using it in September 2026).
+
+If your company wants its own Google Cloud project, the owner expands **Use your own OAuth app** on the connection page and enters a Client ID and Client Secret as in "Connect step by step" below; to switch back, click **Use Kumi's app** at the top. Disconnecting only removes Kumi's copy of the authorization — to fully revoke it, remove Kumi under Security → Third-party apps in your Google Account.
+
 ## What Kumi does and what you do
 
 | Kumi does | You do |

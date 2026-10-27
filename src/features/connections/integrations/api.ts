@@ -101,16 +101,25 @@ export function useOAuthDone(onDone: (m: OAuthMessage) => void) {
  * 发起 OAuth 授权：POST /integrations/:id/oauth/start 拿授权地址（同时下发绑定这个浏览器的 state Cookie），新窗口打开。
  * 用 noopener：授权页拿不到本页面；完成后回调页经同源的 BroadcastChannel 通知。返回授权地址（弹窗被拦时给用户一个链接）。
  */
-export async function startOAuth(id: string, scope: CredentialScope): Promise<string | null> {
+export async function startOAuth(id: string, scope: CredentialScope, win?: Window | null): Promise<string | null> {
   // returnTo：授权完成后回调页的「回到 Kumi」回到这里（会话、连接页）
-  const r = await post<{ authorizeUrl: string }>(`/integrations/${id}/oauth/start`, { scope, returnTo: location.hash || undefined });
+  let r: { authorizeUrl: string };
+  try {
+    r = await post<{ authorizeUrl: string }>(`/integrations/${id}/oauth/start`, { scope, returnTo: location.hash || undefined });
+  } catch (e) {
+    win?.close();
+    throw e;
+  }
   const url = safeExternalUrl(r.authorizeUrl);
   if (!url) {
+    win?.close();
     toast.error(t("授权服务器返回的跳转地址无效"));
     return null;
   }
   expectOAuthWindow();
-  window.open(url, "_blank", "noopener,noreferrer");
+  // 点击时已经开好的空窗口（托管授权「一点就到同意页」，src/features/connections/integrations/hosted.ts）：直接跳过去，不会被当成弹窗拦下
+  if (win && !win.closed) win.location.href = url;
+  else window.open(url, "_blank", "noopener,noreferrer");
   return url;
 }
 

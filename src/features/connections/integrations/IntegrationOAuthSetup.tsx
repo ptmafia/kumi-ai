@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { ArrowUpRight, Check } from "lucide-react";
+import { ArrowUpRight, Check, ChevronRight } from "lucide-react";
 import type { Resource } from "../../../../shared/types";
 import { CopyButton } from "@/components/CopyButton";
 import { FormRow } from "@/components/FormRow";
@@ -70,6 +70,8 @@ type SetupProps = {
   onChanged?: () => Promise<void>;
   /** 能改这个集成的定义（编辑者以上）：Shopify 店铺地址要它；不给时按 owner */
   canEdit?: boolean;
+  /** 改回用 Kumi 的平台应用（托管）：自带凭据、托管可用时给所有者 */
+  onUseHosted?: () => void;
 };
 
 /** 第 2 步的 Client ID / Client Secret 表单（授权码与客户端凭据共用）；secretRequired：客户端凭据必须有 Secret */
@@ -266,7 +268,103 @@ function ClientCredentialsSteps({ resource, connection, owner, busy, onSaveApp, 
 }
 
 export function OAuthSetupSteps(p: SetupProps) {
-  return isClientCredentials(p.resource) ? <ClientCredentialsSteps {...p} /> : <AuthorizationCodeSteps {...p} />;
+  if (p.connection?.hosted) return <HostedSteps {...p} />;
+  const steps = isClientCredentials(p.resource) ? <ClientCredentialsSteps {...p} /> : <AuthorizationCodeSteps {...p} />;
+  if (!(p.connection?.hostedAvailable && p.owner && p.onUseHosted)) return steps;
+  // 自带凭据、这个部署有 Kumi 的应用：顶上一行告诉所有者可以不用自己建，一键改回
+  const platform = templatePlatformOf(configOf(p.resource) as never) === "shopify" ? "Shopify" : "Google";
+  return (
+    <div className="flex flex-col gap-2">
+      <div data-hosted-available className="flex flex-wrap items-center gap-2 rounded-lg border border-border-soft bg-surface-2 px-3 py-2">
+        <p className="m-0 min-w-48 flex-1 text-caption text-ink-2">{t("现在用的是你们自己的 OAuth 应用。Kumi 有现成的 {platform} 应用，不用自己建。", { platform })}</p>
+        <Button size="sm" variant="secondary" disabled={p.busy !== null} onClick={p.onUseHosted}>
+          {p.busy === "use-hosted" && <Spinner aria-hidden className="size-3.5" />}
+          {t("改回用 Kumi 的应用")}
+        </Button>
+      </div>
+      {steps}
+    </div>
+  );
+}
+
+/**
+ * 用 Kumi 的平台应用授权（托管，docs/superpowers/specs/2026-10-27-ho-design.md §4）：不用建 OAuth 客户端、不用填 Client ID / Secret。
+ * Google：一步「授权」；Shopify：① 店铺地址 ② 在 Shopify 安装。所有者做（整个工作空间共用）；其他人看到「由所有者授权」并能通知所有者。
+ * 下面折叠一节「改用自己的 OAuth 应用」（企业用自己的 Google Cloud 项目 / Shopify 应用）：填了 Client ID 就改用自带凭据。
+ */
+function HostedSteps({ resource, connection, redirectUri, owner, busy, onSaveApp, onAuthorize, onDisconnect, onRequestSetup, onChanged, canEdit = owner }: SetupProps) {
+  const d = configOf(resource);
+  const p = templatePlatformOf(d as never);
+  const shopify = p === "shopify";
+  const shop = shopify ? shopifyShopOf(d.baseUrl) : null;
+  const needShop = shop === SHOPIFY_PLACEHOLDER_SHOP;
+  const connected = !!(connection?.authorized ?? connection?.connected);
+  const reauth = !!connection?.needsReauth;
+  const k = shop ? 1 : 0;
+  const action = reauth ? (shopify ? t("重新安装") : t("重新授权")) : connected ? (shopify ? t("重新安装") : t("重新授权")) : shopify ? t("在 Shopify 安装") : t("授权 {platform}", { platform: p === "ga4" ? "GA4" : "Google Ads" });
+  return (
+    <div className="flex flex-col gap-2" data-hosted-setup>
+      <p className="m-0 text-caption text-ink-2">{t("用 Kumi 的 {platform} 应用授权：不用建 OAuth 客户端，也不用填 Client ID 与 Client Secret。Kumi 只读。", { platform: shopify ? "Shopify" : "Google" })}</p>
+      <ol className="m-0 flex list-none flex-col gap-2 p-0" aria-label={t("授权步骤")}>
+        {shop && <ShopStep resource={resource} canEdit={canEdit} onChanged={onChanged} />}
+        <Step n={1 + k} title={shopify ? t("在 Shopify 安装 Kumi") : t("授权")} done={connected && !reauth} active={!needShop && (!connected || reauth)}>
+          <p className="m-0 text-caption text-ink-2">
+            {shopify
+              ? t("在 Shopify 的安装页上点「安装」，回来就接好了。整个工作空间共用这家店的授权。")
+              : p === "ga4"
+                ? t("用在 GA4 媒体资源上至少是「查看者」的 Google 账号登录，点「允许」，回来就接好了。工作空间所有者授权一次，所有人共用。")
+                : t("用能看到广告账户的 Google 账号登录，点「允许」，回来就接好了。工作空间所有者授权一次，所有人共用。")}
+          </p>
+          {reauth && <p className="m-0 rounded-md bg-warn-surface px-3 py-2 text-ui text-warn-fg">{shopify ? t("这家店上 Kumi 的授权失效了（店铺卸载了 Kumi，或很久没用过期了）：重新安装后就能接着问数。") : t("授权已失效，请重新授权。")}</p>}
+          {needShop ? (
+            <p className="m-0 text-caption text-ink-3">{t("先在第 1 步填店铺地址。")}</p>
+          ) : !owner ? (
+            connected ? (
+              <p className="m-0 text-caption text-ink-3">{t("已由工作空间所有者授权。")}</p>
+            ) : (
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="m-0 flex-1 text-caption text-ink-2">{t("由工作空间所有者授权：所有者点一下「允许」就好，不用建任何应用。")}</p>
+                <Button size="sm" variant="secondary" disabled={busy !== null} onClick={onRequestSetup}>
+                  {busy === "request" && <Spinner aria-hidden className="size-3.5" />}
+                  {busy === "request" ? t("处理中…") : t("通知所有者")}
+                </Button>
+              </div>
+            )
+          ) : (
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant={connected && !reauth ? "secondary" : "primary"} disabled={busy !== null} onClick={() => onAuthorize("workspace")} data-hosted-authorize>
+                {busy === "oauth-workspace" && <Spinner label={t("处理中…")} className="size-3.5" />}
+                {action}
+              </Button>
+              {(connected || reauth) && (
+                <Button size="sm" variant="ghost" disabled={busy !== null} onClick={() => onDisconnect("workspace")}>
+                  {busy === "clear-workspace" && <Spinner label={t("处理中…")} className="size-3.5" />}
+                  {t("断开")}
+                </Button>
+              )}
+            </div>
+          )}
+        </Step>
+      </ol>
+      {owner && !needShop && (
+        <details data-hosted-own className="group rounded-lg border border-border-soft px-3 py-2">
+          <summary className="relative hit-area flex cursor-pointer list-none items-center gap-1.5 rounded-xs text-caption text-ink-2 outline-none focus-visible:shadow-focus [&::-webkit-details-marker]:hidden">
+            <ChevronRight aria-hidden className="size-3.5 shrink-0 text-ink-3 transition-transform duration-fast group-open:rotate-90 motion-reduce:transition-none" />
+            {t("改用自己的 OAuth 应用")}
+          </summary>
+          <div className="mt-2 flex flex-col gap-3 pl-5">
+            <p className="m-0 text-caption text-ink-3">
+              {shopify
+                ? t("企业要用自己的 Shopify 应用时用这个：在 Shopify 开发者后台建一个只读应用（read_orders、read_customers、read_products、read_inventory），装到这家店，把 Client ID 与 Client Secret 填到下面。改用后 Kumi 应用的授权会清掉。")
+                : t("企业要用自己的 Google Cloud 项目时用这个：在项目里建「Web 应用」OAuth 客户端，把下面的回调地址填进去，再把 Client ID 与 Client Secret 填到下面。改用后要重新授权。")}
+            </p>
+            {!shopify && redirectUri && <CopyLine label={t("回调地址")} value={redirectUri} />}
+            <AppCredentialsForm resource={resource} busy={busy} saved={false} secretRequired={shopify} requireSecret onSaveApp={onSaveApp} />
+          </div>
+        </details>
+      )}
+    </div>
+  );
 }
 
 function AuthorizationCodeSteps({

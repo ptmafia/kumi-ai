@@ -115,7 +115,7 @@ Why writes have to go step by step like this: external agents can only ever **su
 
 **Rate limits and plans**: tool error "This connection allows at most … per minute" → back off and try again; a tool error stating the plan doesn't include this (for example the automated rule limit is reached, or the plan doesn't include writing back to ad platforms) → tell the user as written that they need to upgrade; don't retry.
 
-**Done when**: `kumi_action_status` returns `executed`, and `outcome.message` says "The rule "…" was created and is now checked on schedule (items that already match will not trigger past notifications)".
+**Done when**: `kumi_action_status` returns `executed`, and `outcome.message` says "The rule "…" was created and is now checked on schedule: every check alerts on whatever matches at that time, so items that already match will be in the next check"; rules with `ask` or `action` in `then` respond only when an item newly matches, and the message says "The rule "…" was created and is now checked on schedule (items that already match will not trigger past notifications)".
 
 **Hand to the person**: confirmation; requests for automatic execution become "please set it up in Kumi".
 

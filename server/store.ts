@@ -405,6 +405,7 @@ export async function updateResource(
  */
 async function updateIntegration(ctx: Context, old: Resource, name: string, data: any, secret?: string) {
   const { originOf } = await import("./integrations/schema.ts");
+  const { hostedPlatformOf } = await import("./integrations/hosted.ts");
   // 草稿 → 已发布：所有更新路径都过同一套发布前检查（server/integrations/publish.ts），不满足就拒绝；状态切换写审计
   const publishing = old.data?.status !== "ready" && data?.status === "ready";
   const unpublishing = old.data?.status === "ready" && data?.status === "draft";
@@ -423,7 +424,9 @@ async function updateIntegration(ctx: Context, old: Resource, name: string, data
     const moved =
       originOf(current.data?.baseUrl) !== originOf(data?.baseUrl) ||
       originOf(current.data?.auth?.oauth?.tokenUrl) !== originOf(data?.auth?.oauth?.tokenUrl) ||
-      (current.data?.auth?.oauth?.clientId ?? "") !== (data?.auth?.oauth?.clientId ?? "");
+      (current.data?.auth?.oauth?.clientId ?? "") !== (data?.auth?.oauth?.clientId ?? "") ||
+      // 走不走 Kumi 托管的平台应用变了（server/integrations/hosted.ts）：Kumi 应用签发的令牌不能挂在非托管的定义下继续用，反之亦然
+      !!hostedPlatformOf(current.data) !== !!hostedPlatformOf(data);
     const updated = await updateAsset(ctx, old.id, { name, data, secret: moved && secret === undefined ? "" : secret, kind: "integration" });
     if (moved) await repo(IntegrationCredentials).delete({ integrationId: old.id, workspaceId: ctx.workspaceId });
     return updated;

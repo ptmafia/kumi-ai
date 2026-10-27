@@ -40,7 +40,7 @@ import { fetchLive, keysOfOids, LIVE_MAX_ROWS, LIVE_PARTIAL_WARNINGS, LIVE_SLOW_
 import { attachOwners, memberNames, ownerNameText, ownerWhereByName } from "./owners.ts";
 import { countObjects, queryObjects } from "./objects.ts";
 import { traverse } from "./traverse.ts";
-import { metricNotes, periodMismatchNote, queryNotes } from "./notes.ts";
+import { metricNotes, metricPremises, periodMismatchNote, queryNotes } from "./notes.ts";
 import { namesWith, optionLabels, scenarioLabels, termDict } from "./name-labels.ts";
 import { nameIn } from "../../shared/ontology/name-labels.ts";
 import { basisGate, basisInputs, basisLang, familyOf } from "./basis.ts";
@@ -1211,6 +1211,12 @@ export async function metricResult(ctx: Context, rt: OntologyRuntime, params: Me
   const synonyms = rt.metrics.get(res.metric.name)?.def.synonyms ?? [];
   const used = rt.metrics.get(res.metric.name);
   const notes = used ? metricNotes(rt, used, { userText: o.userText, groupBy: params.groupBy, filters: params.filters, period: res.period }) : [];
+  // 必述前提（本体实测 2026-10-27 P0-3：没扣退款的 1.66 被说成「扣除退款后」）：挂在指标上的说明 + 这次没取全的提醒。
+  // 结构化给模型（mustState），界面常显（details.premises，经 trace）
+  const premiseNotes = used ? metricPremises(rt, used) : [];
+  const partial = warnings.filter((w) => (LIVE_PARTIAL_WARNINGS as readonly string[]).includes(w.message) || w.message === LIVE_SLOW_WARNING);
+  const mustState = [...premiseNotes, ...partial.map((w) => zh(w.message, w.params))];
+  if (o.trace && (premiseNotes.length || partial.length)) o.trace.premises = [...premiseNotes.map((text) => ({ text })), ...partial.map((w) => ({ message: w.message, ...(w.params ? { params: w.params as Record<string, string | number> } : {}) }))];
   // 提醒按调用方的语言写（应用按界面语言；Agent 不传，给模型的中文）
   const inLang = (m: string, p?: Params) => (o.locale ? translate(o.locale, m, p) : zh(m, p));
   // 正文、卡片里的叫法（没有别的口径时去掉「（平台口径）」）；英文、日文提问按 display 的译名，不另说
@@ -1224,7 +1230,9 @@ export async function metricResult(ctx: Context, rt: OntologyRuntime, params: Me
     ...(valueRanks ?? {}),
     ...(part ? { part } : {}),
     ...(sample ? { sample: { ...sample.info, say: sampleSentence(sample.info) } } : {}),
+    ...(mustState.length ? { mustState } : {}),
     answerNotes: [
+      ...(mustState.length ? [zh("mustState 是这个数的前提（界面上会一直显示在回答下面）：回答里说到这个数时照实写出来，不能说成相反的意思（没扣退款的不能说成扣了退款，只取到一部分的不能说成完整）")] : []),
       ...(plain && plain !== res.metric.title ? [plainTitleNote(res.metric.title, plain)] : []),
       ...(sample ? [sampleNote(sample.info)] : []),
       ...(swapped ? [swapped.sameName ? zh("Switched to the {n} same-name items of the featured product in today's featured record (all colors / variants; the filters are explained in warnings), not the whole store; say in your answer which item is featured and that the total covers these {n} items", { n: swapped.sameName }) : zh("Counted only the featured item in today's featured record (the filters are explained in warnings), not the whole store; say in your answer which item it is and which record it is based on")] : []),
@@ -1795,7 +1803,7 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
         }
         if (full) {
           const p = params as typeof params & { basisQuote?: unknown; rememberQuote?: unknown; remember?: unknown };
-          const gate = await basisGate(toolContext, r, full, inputs, { basis: p.basis, basisQuote: p.basisQuote, remember: p.remember === true || (typeof p.rememberQuote === "string" && !!p.rememberQuote.trim()), rememberQuote: p.rememberQuote, asset: basisAsset !== undefined }).catch((e) => {
+          const gate = await basisGate(toolContext, r, full, inputs, { basis: p.basis, basisQuote: p.basisQuote, remember: p.remember === true || (typeof p.rememberQuote === "string" && !!p.rememberQuote.trim()), rememberQuote: p.rememberQuote, asset: basisAsset !== undefined }, [...(params.groupBy ?? []), ...Object.keys((params.filters as Record<string, unknown> | undefined) ?? {})]).catch((e) => {
             console.warn("[ontology] 口径判断失败，照常算：" + (e instanceof Error ? e.message : String(e)));
             return null;
           });

@@ -138,6 +138,17 @@ export async function syncCoverage(ws: string, type: string, now = schedulerNow(
   };
 }
 
+/** 有同步数据可读的类型（覆盖规则同 syncCoverage 的 covered）：运行时据此判断要先同步的口径现在能不能算（server/ontology/runtime.ts） */
+export async function syncedTypes(ws: string): Promise<Set<string>> {
+  const rows = await repo(OntoSyncStates).find({ where: { workspaceId: ws }, select: { id: true, source: true, cursor: true } });
+  const out = new Set<string>();
+  for (const st of rows) {
+    const c = parseCursor(st.cursor);
+    if (c && (c.kind === "snapshot" ? backfilled(c) : c.coveredFrom !== null)) out.add(st.source);
+  }
+  return out;
+}
+
 /** 看的人就是同步账号：连接失效的说明写「你的连接」，不写自己的名字 */
 function ownError(e: SyncErrorView | undefined, mine: boolean): SyncErrorView | undefined {
   if (!e || !mine || e.code !== "not_connected") return e;

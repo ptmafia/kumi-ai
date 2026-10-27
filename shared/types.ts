@@ -135,6 +135,8 @@ export type CredentialEnvelope = {
   headers?: Record<string, string>;
   /** OAuth 刷新失败、需要重新授权（服务端写入） */
   needsReauth?: boolean;
+  /** 用 Kumi 的 Shopify 应用授权成功时记下的店铺（服务端写入；webhook 只认它） */
+  hostedShop?: string;
 };
 /** 模板参数的说明（按位置对应正文里的 $1、$2…）：输入框选中模板时据此弹出参数表单。required 不填视为必填 */
 export type PromptTemplateParam = { name: string; description?: string; required?: boolean; options?: string[] };
@@ -501,6 +503,8 @@ export type Bootstrap = {
     /** 预览窗口可以嵌入的平台主机（执行服务的预览域名、发布地址的主机）。凭据只在服务端 */
     platformHosts: string[];
     allowPrivateIntegrations: boolean;
+    /** 哪些平台能用 Kumi 的平台应用授权（托管，server/integrations/hosted.ts）：「连接 X」点了直接开授权页。只有平台名，没有凭据 */
+    hostedOAuth?: string[];
     /** 分享设置（工作空间所有者在「设置 · 分享」里改）：是否允许公开链接 */
     sharing?: { publicLinks?: boolean };
     /** 工作空间默认模型（所有者在「工作空间设置 → 模型连接」里设；为空时按 shared/default-model.ts 取第一个有密钥的连接） */

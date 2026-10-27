@@ -169,7 +169,7 @@ export async function changesPreview(tc: ToolContext, raw: unknown, via: "assist
   if (pendingRefusal) throw new CallRefused(pendingRefusal);
   const args = await withCheckedPreviews(tc, (raw ?? {}) as ChangeSetArgs);
   const plan = await planChangeSet(asUser(tc.ctx), args, { locale: localeOf(tc), sessionId: tc.sessionId });
-  if (!plan.ok) throw new CallRefused(via === "agent" ? agentRefusal(plan.refusal) : plan.refusal);
+  if (!plan.ok) throw new CallRefused(via === "agent" ? agentRefusal(plan.refusal, { canBuild: await kumiCanBuild(tc) }) : plan.refusal);
   const items = [...plan.data.groups, ...(plan.data.split?.groups ?? [])].flatMap((g) => g.items);
   const segments = await segmentPreviews(tc, plan);
   const owners = await ownerPreviews(tc, plan);
@@ -324,13 +324,27 @@ function errorMsg(e: unknown, timeout: string): TextMsg | null {
 /**
  * 绑定本体的普通 Agent 看到的退回：它没有 save_ontology / get_ontology，改法里的工具名换成它有的；
  * 再写清改不动时该去哪（真实模型走查 10：Agent 按「用 save_ontology 重新提交」的改法连退 17 次）。
+ * canBuild：这是 Kumi、运行者能搭建本体——自己调 start_build 进搭建来改，不让用户去做什么（本体实测 2026-10-27：
+ * 以前写「请他让 Kumi 进入本体搭建」，模型对所有者说「你需要进入本体搭建模式」又不说怎么进）。都不跟用户提「搭建模式」。
  */
-export function agentRefusal(text: string): string {
+export function agentRefusal(text: string, o: { canBuild?: boolean } = {}): string {
   // i18n-ignore：给模型看的工具错误
   return (
     text.replace(/save_ontology/g, "propose_ontology_changes").replace(/get_ontology/g, "describe_ontology") +
-    "\n（你现在不在本体搭建里：只能提议改动，生效要由能发布的人发布。同一个问题改了两次还退回，就别再试：告诉用户卡在哪，请他让 Kumi 进入本体搭建来改（本体页「让 Kumi 完善」），或请有编辑权限的同事改。本体里已经有的指标直接用 compute_metric 算，不用新建。）"
+    (o.canBuild
+      ? "\n（你现在不在本体搭建里：这里只能提议改动。同一个问题改了两次还退回，就别再试：自己调 start_build（kind: \"ontology\"，改公共本体写 layer: \"core\"）进入搭建，在搭建里用 save_ontology 改、publish_ontology 请用户确认发布——不要让用户去做什么，也不要跟用户提「搭建模式」，直接说「我来改」。本体里已经有的指标直接用 compute_metric 算，不用新建。）"
+      : "\n（你现在不在本体搭建里：只能提议改动，生效要由能发布的人发布。同一个问题改了两次还退回，就别再试：用一两句业务话告诉用户卡在哪，请能改团队口径的同事来改；不要跟用户提「搭建模式」。本体里已经有的指标直接用 compute_metric 算，不用新建。）")
   );
+}
+
+/** 这是 Kumi、发起人能搭建本体（有 start_build）：退回时让它自己进搭建 */
+async function kumiCanBuild(t: ToolContext): Promise<boolean> {
+  const { isKumiConfig } = await import("../../shared/assistant.ts");
+  const { buildKindsFor } = await import("../engine/build-modes.ts");
+  if (!t.effectiveCfg || !isKumiConfig(t.effectiveCfg) || !buildKindsFor(t.ctx.role).includes("ontology")) return false;
+  // 改公共本体口径要能发布它（编辑者不一定能发布公共本体：进了搭建也发布不了）
+  const core = await getOntology(asUser(t.ctx), "core").catch(() => null);
+  return !!core && (await canPublishOntology(asUser(t.ctx), core.id).catch(() => false));
 }
 
 /** 依据里的预览数字（evidence.preview）要能对上本会话的试算结果，对不上的标「未核对」（真实模型走查 9 严重 3） */
@@ -477,7 +491,7 @@ async function execChangeSet(t: ToolContext, p: ChangeSetParams, via: "assistant
     // 和草稿现在一样、没有要保存的：照常返回（不是错误，也不出卡片），模型接着往下做（fix/build-from-pack）
     if (e instanceof UnchangedChangeSet) return { content: [{ type: "text" as const, text: JSON.stringify({ saved: false, unchanged: true, next: e.message }) }] };
     // i18n-ignore：给模型看的工具错误
-    throw via === "agent" && e instanceof Error && !(e instanceof ApiError) ? new Error(agentRefusal(e.message)) : e;
+    throw via === "agent" && e instanceof Error && !(e instanceof ApiError) ? new Error(agentRefusal(e.message, { canBuild: await kumiCanBuild(t) })) : e;
   }
   // 搭建模式里能发布的人点了允许：这批必须评审的条目直接记为评审通过（确认卡就是评审，§3.3「同一张卡，不叠加」）
   let r = saved;
@@ -645,6 +659,7 @@ export async function compileOntologyProposeTools(tc: ToolContext, kit: Ontology
   const cfg = (await agentCfgOf(tc));
   if (isBuilder(cfg) || !cfg.ontology?.ids?.length) return [];
   const name = "propose_ontology_changes";
+  const canBuild = await kumiCanBuild(tc);
   tc.labels.set(name, ONTOLOGY_CHANGE_LABELS.propose_ontology_changes);
   tc.approvalPolicy.set(name, () => true);
   kit.markIdempotent(tc, name, false);
@@ -660,6 +675,10 @@ export async function compileOntologyProposeTools(tc: ToolContext, kit: Ontology
       name,
       label: ONTOLOGY_CHANGE_LABELS.propose_ontology_changes,
       description:
+        (canBuild
+          ? "用户要把纠正存成团队口径、以后全队都按它算时（「把这个口径加进团队本体」「存成团队口径」），你能自己改：先调 start_build（kind: \"ontology\"，改公共本体写 layer: \"core\"），在搭建里用 save_ontology 改（确认卡就是评审）、publish_ontology 请用户在卡上确认发布，不要让用户去别的页面操作，也不要跟用户提「搭建模式」。"
+          : "") +
+        "口径要以后都按它算：本体里已经有算法对的指标就不新建，把用户说的叫法原样（「ROAS」）加进那个指标的 synonyms（同一族别的口径不要带这个叫法），发布后问答、首页、自动规则都按它算；不要把已有指标的分子换成没有数据的新字段。" +
         "用户纠正口径或定义时（「ROAS 不是这么算的」「这个渠道应该叫……」）用它起草本体变更，不要写进记忆。要用户确认（确认卡是本体变更清单），确认后写进本体草稿；" +
         SEGMENT_HINT +
         OWNER_HINT +
@@ -674,7 +693,7 @@ export async function compileOntologyProposeTools(tc: ToolContext, kit: Ontology
         const now = (await agentCfgOf(t));
         const target = await targetOf(t, now, p.target);
         // i18n-ignore：给模型看的工具错误
-        if (typeof target !== "string") throw new Error(agentRefusal(target.refusal));
+        if (typeof target !== "string") throw new Error(agentRefusal(target.refusal, { canBuild: await kumiCanBuild(t) }));
         return execChangeSet(t, { ...p, target }, "agent", context);
       },
     } as unknown as KumiTool<ToolContext>,

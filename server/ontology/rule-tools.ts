@@ -12,7 +12,8 @@ import { ApiError, fail, resource, type Context } from "../store";
 import { translate, type Locale } from "../../shared/i18n/index.ts";
 import type { AgentConfig } from "../../shared/types.ts";
 import type { PreviewView } from "../../shared/cards/types.ts";
-import { ruleConditionText, ruleSentence, type RuleDraft, type RulePreviewData, type RuleThen, type RuleWhen } from "../../shared/ontology/rules.ts";
+import { ruleByState, ruleConditionText, ruleCrossing, ruleSentence, type RuleDraft, type RulePreviewData, type RuleThen, type RuleWhen } from "../../shared/ontology/rules.ts";
+import { heard } from "./fetch-declared.ts";
 import type { TextMsg } from "../../shared/ontology/readable.ts";
 import { repo } from "../db/data-source.ts";
 import { Sessions, Users } from "../db/entities.ts";
@@ -74,7 +75,9 @@ const whenSchema = Type.Unsafe<RuleWhen>({
     "② 临时条件（本体里没有现成分群时）{ type: \"对象类型名\", where: \"分群同样的表达式，例如 daysInRow('platform_roas', '<', 1.5) >= 3\" }（type 就是「按什么逐个看」：用户说按门店看就写门店的类型，用到的指标要能按它拆）；库存：用户点名某件商品，或说「主推商品」（先用 resolve_entity 定位到那件商品、拿到链接名）时，规则只盯这件商品——type: \"product\"，where: \"handle == '<链接名>' && stock() <= 0\"（商品的 stock() = 这件商品现在的可售库存；低于 10 写 stock() <= 10），确认卡会写出盯的是哪件、链接名和现在的库存；" +
     "用户说的是「每个在投活动推的商品缺货」时才按活动写：type: \"campaign\"，where: \"status == 'active' && stock() <= 0\"（活动的 stock() = 这个活动主推商品的可售库存，按落地页或「活动主推商品」对照表对上；对不上商品的活动不算），不要拿它代替点名的那件商品；" +
     "③ 一个数越过阈值 { metric: { name: \"指标名\", period: \"today\" | \"yesterday\" | \"last_7_days\" | \"last_N_days\"（例如 last_3_days = 最近 3 天合计，不是连续 3 天）| \"this_month\" …, op: \">\" | \">=\" | \"<\" | \"<=\", value: 数字, of?: \"按哪个类型逐个看（不写 = 整体）\", segment?: \"只看这个分群\" } }；" +
-    "④ 本体出现新的待处理（Agent 答不上的叫法、缺的指标）{ gap: { min: 1 } }。",
+    "④ 本体出现新的待处理（Agent 答不上的叫法、缺的指标）{ gap: { min: 1 } }。" +
+    "②③ 默认按状态提醒：每次检查都提醒当时符合条件的（「ROAS 低于 1.5 就告诉我」：现在已经低于的下一次检查就会提醒，同一个对象一天最多一次）。" +
+    "只有用户明确要只在刚越过阈值的那一下提醒（「刚跌破 1.5 时提醒我」）才写 crossing: true（③ 写在 metric 里，② 写在 when 里），并把用户说这件事的原话写进 crossingQuote。",
   properties: {
     segment: { type: "string" },
     on: { type: "string", enum: ["enter", "leave"] },
@@ -82,6 +85,7 @@ const whenSchema = Type.Unsafe<RuleWhen>({
     where: { type: "string" },
     metric: { type: "object" },
     gap: { type: "object" },
+    crossing: { type: "boolean" },
   },
 });
 const thenSchema = Type.Unsafe<RuleThen[]>({
@@ -106,10 +110,13 @@ const createParams = Type.Object({
   then: Type.Optional(thenSchema),
   ...ruleFields,
   userQuote: Type.Optional(Type.String({ maxLength: 400, description: "The user's own words asking for this, copied exactly from their message in their language (not translated or paraphrased, at least 2 characters). Required while a build is in progress (start_build): without it, or if the words are not in the user's messages, no card is shown." })),
+  crossingQuote: Type.Optional(Type.String({ maxLength: 200, description: "Only with crossing: true — the user's own words asking to be alerted only at the moment the threshold is crossed, copied exactly from their message." })),
+  basisQuote: Type.Optional(Type.String({ maxLength: 200, description: "When the user named which basis of the metric to watch (e.g. platform-reported), their own words naming it, copied exactly. Omit when they didn't: the team's agreed basis is used." })),
 });
 const updateParams = Type.Object({
   id: Type.String({ description: "规则 id（list_rules 查）" }),
   when: Type.Optional(whenSchema),
+  crossingQuote: Type.Optional(Type.String({ maxLength: 200, description: "Only when the new condition has crossing: true — the user's own words asking to be alerted only when the threshold is crossed." })),
   then: Type.Optional(thenSchema),
   ...ruleFields,
 });
@@ -178,7 +185,23 @@ const agentNameOf = (t: ToolContext) => {
 };
 
 /** 建 / 改规则的准备：检查（失败交给模型，不发卡）→ 规范化的草稿 → 确认卡要的东西 */
-async function prepare(t: ToolContext, args: { ontology?: string; when: RuleWhen; then?: RuleThen[]; title?: string; titleFromUser?: boolean; check?: string; limits?: RuleDraft["limits"] }, o: { existing?: RuleRecord } = {}) {
+async function prepare(t: ToolContext, args: { ontology?: string; when: RuleWhen; then?: RuleThen[]; title?: string; titleFromUser?: boolean; check?: string; limits?: RuleDraft["limits"]; crossingQuote?: string; basisQuote?: string }, o: { existing?: RuleRecord } = {}) {
+  // 改条件时没写 crossing：沿用原规则的（不悄悄把只在刚越过时提醒的规则改成按状态提醒）
+  if (o.existing && ruleCrossing(o.existing.when) && args.when && !ruleCrossing(args.when)) {
+    const w = args.when as Record<string, unknown>;
+    if ("metric" in args.when && (w.metric as { crossing?: unknown }).crossing === undefined) args = { ...args, when: { metric: { ...args.when.metric, crossing: true } } };
+    else if ("where" in args.when && w.crossing === undefined) args = { ...args, when: { ...args.when, crossing: true } };
+  }
+  // 只在刚越过时提醒（crossing）要用户亲口说过（原话核对），不然按状态提醒（本体实测 2026-10-27 卡点 6；不按关键词猜）
+  if (args.when && ruleCrossing(args.when) && !(o.existing && ruleCrossing(o.existing.when))) {
+    const bad = await heard(t, "crossingQuote", args.crossingQuote);
+    if (bad)
+      throw new CallRefused(
+        "crossing: true 只在用户明确要「只在刚越过阈值时提醒」时才写，并把用户说这件事的原话写进 crossingQuote（" +
+          bad.hint +
+          "）。用户没这样说就去掉 crossing：默认按状态提醒，每次检查都提醒当时符合条件的。",
+      );
+  }
   const cfg = (await agentCfgOf(t));
   const ontologyId = o.existing ? o.existing.ontologyId : await targetOf(t, cfg, args.ontology);
   const user = asUser(t.ctx);
@@ -189,6 +212,13 @@ async function prepare(t: ToolContext, args: { ontology?: string; when: RuleWhen
     probe = await checkRuleDraft(user, ontologyId, { when: args.when, check: args.check as RuleDraft["check"], then: [{ notify: ["creator"] }] });
   } catch (e) {
     throw new CallRefused(`这条规则建不了：${zh(e)}。${fixHint(e)}按原因改了再调；改不了就如实告诉用户。`);
+  }
+  // 团队定了口径（纠正后发布的「ROAS（Shopify 实收）」）：用户没点名口径（模型没带对得上原话的 basisQuote）时按团队口径建
+  // （本体实测 2026-10-27 P0-2：规则也要按团队的新口径算）；团队口径拆不了 / 筛不了这条规则要的维度时照模型写的建
+  if ("metric" in probe.when && !o.existing) {
+    const named = typeof args.basisQuote === "string" && args.basisQuote.trim() && !(await heard(t, "basisQuote", args.basisQuote));
+    const team = named ? null : await teamMetricFor(probe.rt, probe.when.metric);
+    if (team) args = { ...args, when: { metric: { ...(args.when as Extract<RuleWhen, { metric: unknown }>).metric, name: team } } };
   }
   const canOthers = canNotifyOthers(probe.level);
   const ruleType = "segment" in probe.when ? (probe.rt.segments?.get(probe.when.segment)?.on ?? null) : "where" in probe.when ? probe.when.type : "metric" in probe.when ? (probe.when.metric.of ?? null) : null;
@@ -211,6 +241,20 @@ async function prepare(t: ToolContext, args: { ontology?: string; when: RuleWhen
   if (!normalized.title || (!fromUser && generated && staleTitle(normalized.title, generated))) normalized.title = generated || normalized.title;
   const names = await agentNameOf(t)([...then.filter((x): x is { agent: string; ask: string } => "agent" in x).map((x) => x.agent)]);
   return { ontologyId, ontologyName: (await getOntology(user, ontologyId).catch(() => null))?.name ?? "", draft: normalized, checked, agent, agentName: (id: string) => names(id) ?? (agent?.id === id ? agent.name : undefined) };
+}
+
+/**
+ * 规则里的指标换成团队定的口径：指标在口径族里、族里团队定了另一个口径（basis.ts teamBasis）、团队口径能按规则要逐个看的类型拆、
+ * 能按规则里的筛选维度筛时，返回团队口径；否则 null（照模型写的建）。用户点名了口径由调用方按模型声明的 basisQuote 判断
+ */
+async function teamMetricFor(rt: OntologyRuntime, m: Extract<RuleWhen, { metric: unknown }>["metric"]): Promise<string | null> {
+  const { familyOf, teamBasis } = await import("./basis.ts");
+  const f = rt.metrics.has(m.name) ? familyOf(rt, m.name) : null;
+  const team = f ? teamBasis(rt, f) : null;
+  if (!f || !team || team === m.name) return null;
+  const dims = rt.metrics.get(team)?.def.dimensions ?? [];
+  if ([...(m.of ? [m.of] : []), ...Object.keys(m.filters ?? {})].some((d) => !dims.includes(d)) || m.segment) return null;
+  return team;
 }
 
 /** 标题里的数字条件里没有：标题是旧条件的 */
@@ -305,7 +349,7 @@ export async function compileOntologyRuleTools(tc: ToolContext, kit: OntologyToo
       label: RULE_TOOL_LABELS.create_rule,
       description:
         "建一条自动规则（用户说「…时提醒我 / 负责人」「盯着…」「每天看看…」时用它，不要只回答）。要用户确认：确认卡写成一句话，" +
-        "用最近 30 天的数据试跑（「过去 30 天会提醒 2 次」），列出现在已经符合的（不补发通知），阈值、检查时间、收件人、要不要请 Agent 分析都能在卡上改。" +
+        "用最近 30 天的数据试跑（「过去 30 天会提醒 2 次」），列出现在已经符合的，阈值、检查时间、收件人、要不要请 Agent 分析都能在卡上改。" +
         "先看本体里有没有现成的分群（describe_ontology），有就用 when.segment；没有就把条件写进 when.where（同分群的表达式），不要先去定义分群。" +
         "试跑报错不会出卡：按原因改好再调。用户纠正条件时照用户说的改，不要换成别的条件。" +
         "用户给了规则的名字 / 标题时，原样写进 title 并带 titleFromUser: true（照用，不会按条件改写）。" +
@@ -325,7 +369,12 @@ export async function compileOntologyRuleTools(tc: ToolContext, kit: OntologyToo
         const r = await createRule(asUser(t.ctx), prep.ontologyId, prep.draft, { mode: "tool", ...(baseline ? { baseline } : {}) });
         return done(r, {
           sentence: ruleSentence(r, { def: unitOf(prep.checked.rt, r.ontologyId)?.def ?? prep.checked.rt.core!.def, core: prep.checked.rt.core?.def ?? null }, localeOf(t), { agent: prep.agentName }),
-          next: "用户已在确认卡上确认，规则已建好、已生效并开始运行（不要再说「等你确认后生效」「核对一下就能生效」）。告诉用户：现在已经符合的不会补发通知；规则在本体概览「管理 → 自动规则」里，可以停、静默、改数字；通知里也能直接「静默 7 天」「不再提醒我」。",
+          next:
+            "用户已在确认卡上确认，规则已建好、已生效并开始运行（不要再说「等你确认后生效」「核对一下就能生效」）。告诉用户：" +
+            (ruleByState(r.when, r.then)
+              ? "每次检查都会提醒当时符合条件的（同一个对象一天最多提醒一次），现在已经符合的下一次检查就会提醒；"
+              : "只在刚越过阈值时提醒，现在已经符合的不会补发通知；") +
+            "规则在本体概览「管理 → 自动规则」里，可以停、静默、改数字；通知里也能直接「静默 7 天」「不再提醒我」。",
         });
       },
     } as unknown as KumiTool<ToolContext>,

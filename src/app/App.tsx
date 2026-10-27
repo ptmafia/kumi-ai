@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { setWorkspace } from "@/api";
+import { setHostedEnv } from "@/features/connections/integrations/hosted";
 import { Toaster, toast } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AuthPage } from "@/features/auth/AuthPage";
@@ -52,6 +53,10 @@ function Kumi({ route }: { route: Route }) {
     // 退出登录、回到登录页之后，之前的 401 不再算数
     if (!ready) setReauth(false);
   }, [ready]);
+  // 托管授权（Kumi 的平台应用）：哪些平台能一点就到同意页、当前用户是不是所有者（src/features/connections/integrations/hosted.ts）
+  const hostedPlatforms = state.status === "ready" ? (state.data.settings.hostedOAuth ?? []).join(",") : "";
+  const isOwner = state.status === "ready" && state.data.workspace.role === "owner";
+  useEffect(() => setHostedEnv({ platforms: hostedPlatforms ? hostedPlatforms.split(",") : [], owner: isOwner }), [hostedPlatforms, isOwner]);
 
   // 邀请链接：不论是否登录都先显示邀请页（server/invites.ts）
   if (route.name === "invite")

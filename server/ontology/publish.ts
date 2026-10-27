@@ -456,7 +456,23 @@ export async function missingSettings(ctx: Context, ref: string): Promise<Issue[
   return settingProblems(types, { ...(core?.settings?.values ?? {}), ...(d.settings?.values ?? {}) });
 }
 
-async function runChecks(ctx: Context, l: Loaded, kind: PublishKind): Promise<{ check: PublishCheck; next: OntologyDef }> {
+/** 发布前的试算（publish-trial.ts）：要取数，在事务外面算；draftHash 是算的时候的草稿（进事务时草稿变了就不认） */
+type Trial = { draftHash: string; problems: Issue[] };
+
+async function trialFor(ctx: Context, l: Loaded): Promise<Trial> {
+  const draftHash = ontologyData(l.a).draftHash;
+  try {
+    const { cachedTrialProblems } = await import("./publish-trial.ts");
+    const next = finalizeDefinition(l.published, l.draft, l.layer, l.slug, l.core?.def ?? null);
+    const key = `${ctx.workspaceId}|${l.a.id}|${draftHash}|${ontologyData(l.a).v ?? 0}|${l.core?.def ? definitionHash(l.core.def) : ""}`;
+    return { draftHash, problems: await cachedTrialProblems(ctx, key, { id: l.a.id, layer: l.layer, slug: l.slug, published: l.published, next }) };
+  } catch (e) {
+    console.warn("[ontology] 发布试算失败，不拦：" + (e instanceof Error ? e.message : String(e)));
+    return { draftHash, problems: [] };
+  }
+}
+
+async function runChecks(ctx: Context, l: Loaded, kind: PublishKind, trial?: Trial): Promise<{ check: PublishCheck; next: OntologyDef }> {
   const changes = diffDefs(l.published, l.draft);
   const coreDef = l.core?.def ?? null;
   const consents = await consentCoverage(ctx.workspaceId);
@@ -474,6 +490,8 @@ async function runChecks(ctx: Context, l: Loaded, kind: PublishKind): Promise<{ 
       for (const i of s.issues) problems.push(issue("breaks_scenario", i.path, msg("场景「{scenario}」用到的「{path}」会失效：先改场景，或和场景一起改"), { scenario: s.name, path: i.path }));
   } else if (!l.core?.id) problems.push(issue("no_core", "", msg("公共本体不在了：先恢复公共本体")));
   const input: PublishCheckInput = { ctx, ontology: { id: l.a.id, name: l.a.name, layer: l.layer, slug: l.slug }, published: l.published, next, changes, core: coreDef, kind };
+  // 试算出的坏口径（只给人发布）
+  if (kind === "publish" && trial) problems.push(...trial.problems);
   for (const fn of registered) {
     const r = await fn(input);
     if (r?.problems) problems.push(...r.problems);
@@ -515,14 +533,15 @@ async function scenarioIds(ctx: Context): Promise<string[]> {
 /** 发布前检查（不写库）：缺项、提醒、计划（变更与分类、指标版本、受影响的场景与 Agent） */
 export async function publishCheck(ctx: Context, ref: string): Promise<PublishCheck> {
   const id = await resolveOntologyId(ctx, ref);
-  return (await runChecks(ctx, await loadFor(ctx, id, "edit"), "publish")).check;
+  const l = await loadFor(ctx, id, "edit");
+  return (await runChecks(ctx, l, "publish", await trialFor(ctx, l))).check;
 }
 
 function assertCanPublish(l: Loaded) {
   if (!canPublishOf(l.layer, l.a.permission)) fail(403, "只有公共本体的管理者可以发布公共本体变更");
 }
 
-async function publishLocked(ctx: Context, id: string, o: { expectedDraftHash?: string; kind: PublishKind; draft?: OntologyDef; fromV?: number; keepDraft?: OntologyDef; expectV?: number; platforms?: string[]; /** 认证记谁（自动应用里有人确认过时，T 可信与可控） */ certifyBy?: string }) {
+async function publishLocked(ctx: Context, id: string, o: { expectedDraftHash?: string; kind: PublishKind; draft?: OntologyDef; fromV?: number; keepDraft?: OntologyDef; expectV?: number; platforms?: string[]; /** 认证记谁（自动应用里有人确认过时，T 可信与可控） */ certifyBy?: string; /** 事务外面算好的试算（kind = publish） */ trial?: Trial }) {
   await lockOntology(ctx, id);
   const l = await loadFor(ctx, id, "edit", o.draft);
   assertCanPublish(l);
@@ -534,7 +553,9 @@ async function publishLocked(ctx: Context, id: string, o: { expectedDraftHash?: 
   if (o.kind === "default" && (l.layer !== "core" || (l.published && data.settings?.defaultBasis?.state !== "default")))
     fail(409, "公共本体已经有人确认或发布过，不能再按默认口径自动发布", undefined, { code: "default_not_allowed" });
   if (o.kind === "publish" && l.published && data.draftHash === data.publishedHash) fail(400, "已经是最新版本：草稿和已发布的一样，没有要发布的改动（基准问题、导入的数据保存后就生效，不用发布）", undefined, { code: "nothing_to_publish" });
-  const { check, next: checked } = await runChecks(ctx, l, o.kind);
+  // 试算是事务外面按当时的草稿算的：这期间草稿又被改过就请再发布一次（不在事务里取数）
+  if (o.trial && o.trial.draftHash !== data.draftHash) fail(409, "草稿刚被改过，请再发布一次", undefined, { code: "conflict", details: { draftHash: data.draftHash } });
+  const { check, next: checked } = await runChecks(ctx, l, o.kind, o.trial);
   if (!check.ok) fail(409, "还不能发布：有 {n} 个问题要先解决", { n: check.problems.length }, { code: "publish_blocked", details: { problems: check.problems, warnings: check.warnings } });
   const v = check.v;
   const t = now();
@@ -593,7 +614,16 @@ async function publishLocked(ctx: Context, id: string, o: { expectedDraftHash?: 
 /** fromSession：在这个会话里发布的（publish_ontology）——它的收尾是工具结果那张卡，不再另外写「已发布」说明 */
 export async function publish(ctx: Context, ref: string, o: { expectedDraftHash?: string; kind?: PublishKind; fromSession?: string } = {}) {
   const id = await resolveOntologyId(ctx, ref);
-  const r = await transaction(() => publishLocked(ctx, id, { expectedDraftHash: o.expectedDraftHash, kind: o.kind ?? "publish" }));
+  const kind = o.kind ?? "publish";
+  // 人发布：先在事务外面试算改了口径的指标（发布门槛的一部分，publish-trial.ts）
+  const trial =
+    kind === "publish"
+      ? await loadFor(ctx, id, "edit").then((l) => {
+          assertCanPublish(l);
+          return trialFor(ctx, l);
+        })
+      : undefined;
+  const r = await transaction(() => publishLocked(ctx, id, { expectedDraftHash: o.expectedDraftHash, kind, ...(trial ? { trial } : {}) }));
   // 这次发布改了分组规则：马上按已发布的规则把已有的成员（广告活动）归进营销活动，不等下一次检查变化（走查：会话里提的规则不归类已有数据）
   if (r.check.plan.changes.some((c) => c.kind === "groupingRule") && ontologyData(r.asset).layer === "core") await applyPublishedGrouping(ctx);
   // 发布收尾：还在搭这套本体的 Kumi 会话退出搭建模式（页头「本体已发布 · 5/5」）；失败不影响发布

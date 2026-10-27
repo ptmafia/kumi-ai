@@ -44,7 +44,7 @@ export function Assumptions({ items, onAsk }: { items: AssumptionView[]; onAsk?:
               <div className="flex items-baseline gap-2 text-ui text-ink-2">
                 <span className="w-20 shrink-0 text-caption text-ink-3 @md/assume:w-24">{a.label}</span>
                 <span className="min-w-0 flex-1 break-words" title={a.why}>
-                  <b className="font-semibold text-ink">{a.value}</b>
+                  {a.plain ? <span className="text-ink">{a.value}</span> : <b className="font-semibold text-ink">{a.value}</b>}
                   {a.extra}
                   {a.keepWhy ? (
                     // 结论的一部分（排除了哪些）：窄处单独占一行、不截断；宽处接在值后面

@@ -12,10 +12,12 @@ type Fields = Record<string, unknown>;
 // 其余 KUMI_MODEL_KEY_* 变量名只在首次用到时枚举一次并缓存；运行中新加了别的 KUMI_MODEL_KEY_* 变量（测试）调 refreshLogRedaction()。
 let extraKeyNames: string[] | null = null;
 const knownKeyNames = Object.values(UPSTREAM_KEY_ENV);
+/** Kumi 托管的平台授权应用的 secret（ho，server/integrations/hosted.ts HOSTED_SECRET_ENV）：同样按名直接读、按明文替换 */
+const HOSTED_SECRET_NAMES = ["KUMI_GOOGLE_CLIENT_SECRET", "KUMI_SHOPIFY_CLIENT_SECRET"];
 const platformKeys = (): string[] => {
   extraKeyNames ??= Object.keys(process.env).filter((k) => k.startsWith("KUMI_MODEL_KEY_") && !knownKeyNames.includes(k));
   const out: string[] = [];
-  for (const k of knownKeyNames.concat(extraKeyNames)) {
+  for (const k of knownKeyNames.concat(extraKeyNames, HOSTED_SECRET_NAMES)) {
     const v = String(process.env[k] ?? "").trim();
     if (v.length >= 8) out.push(v);
   }

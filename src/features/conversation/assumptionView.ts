@@ -37,6 +37,8 @@ export type AssumptionView = {
   lazy?: { type: string; title: string; oid: string };
   /** 生成这一条的选择（取到同名几件后重新生成选项用） */
   source: Assumption;
+  /** 值是一句话（必述前提）：不加粗 */
+  plain?: true;
 };
 
 const PERIOD_LABEL: Record<string, string> = {
@@ -56,7 +58,7 @@ export function periodLabel(arg: string, loc: Locale = locale()): string {
 }
 
 const TZ_SOURCE: Record<string, string> = { metric: msg("指标定义的时区"), ontology: msg("本体设置的时区"), default: msg("没有设置时区，按 UTC") };
-const BASIS_WHY: Record<string, string> = { memory: msg("按你之前说的偏好"), skipped: msg("你跳过了选择，按默认口径"), nobody: msg("没有指定，按默认口径"), doc: msg("按资产里写的标准"), only: msg("目前只有这一种口径：平台按自己的归因规则统计") };
+const BASIS_WHY: Record<string, string> = { memory: msg("按你之前说的偏好"), skipped: msg("你跳过了选择，按默认口径"), nobody: msg("没有指定，按默认口径"), doc: msg("按资产里写的标准"), team: msg("按团队定的口径"), only: msg("目前只有这一种口径：平台按自己的归因规则统计") };
 
 const HANDLE = /^[A-Za-z0-9][A-Za-z0-9_\-.]{2,}$/;
 /** 对象的链接名：服务端认出的 handle；旧会话没有时从 detail 里找像链接名的值 */
@@ -178,6 +180,17 @@ function viewOf(a: Assumption, loc: Locale): Omit<AssumptionView, "source"> {
       ],
     };
   }
+  // 必述前提（本体实测 2026-10-27 P0-3）：不是选择，没有「改」；本体里挂在指标上的说明原样写，没取全的提醒按界面语言翻
+  if (a.kind === "premise")
+    return {
+      key: a.key,
+      label: tr(msg("前提")),
+      value: "text" in a ? a.text : tr(a.message, a.params),
+      why: "text" in a ? tr(msg("这个指标定义里写的")) : tr(msg("这次取数的情况")),
+      plain: true,
+      question: "",
+      options: [],
+    };
   const picked = a.picked[0];
   const all = [...a.picked, ...a.options];
   const parts = distinctParts(all.map((o) => o.title));

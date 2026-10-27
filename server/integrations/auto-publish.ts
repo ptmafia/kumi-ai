@@ -53,17 +53,18 @@ export async function autoPublishConnected(ctx: Context, integrationId: string, 
   }
   const { callIntegration } = await import("./engine.ts");
   const { accountCheckError } = await import("../../shared/ontology/platform-errors.ts");
+  const hosted = { hosted: !!(await import("./hosted.ts")).hostedPlatformOf(r.data) };
   if (action) {
     try {
       const out = await callIntegration(ctx, r, action.name, {});
       await audit(ctx, "integration.call", r.id, { action: action.name, status: out.status });
       if (!out.ok) {
-        const v = accountCheckError(platform, out.status, out.data);
+        const v = accountCheckError(platform, out.status, out.data, hosted);
         return { note: translate(locale, v.key, v.params) };
       }
     } catch (e) {
       const status = (e as { status?: number }).status ?? 0;
-      const v = accountCheckError(platform, status, (e as { details?: unknown }).details);
+      const v = accountCheckError(platform, status, (e as { details?: unknown }).details, hosted);
       return { note: translate(locale, v.key, v.params) };
     }
   }

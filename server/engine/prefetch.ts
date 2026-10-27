@@ -340,7 +340,7 @@ export async function planSpeculation(rec: RunRecord, content: unknown, tools: R
       continue;
     }
     const res = basis.resolveBasis(rt, fam, { questions: inputs.questions, memories: inputs.memories });
-    if (res?.kind === "answered" || res?.kind === "memory") names.push(res.metric);
+    if (res?.kind === "answered" || res?.kind === "memory" || res?.kind === "team") names.push(res.metric);
   }
   if (!names.length) return skip("ambiguous_metric");
   const { periodApplies } = await import("../ontology/trust.ts");

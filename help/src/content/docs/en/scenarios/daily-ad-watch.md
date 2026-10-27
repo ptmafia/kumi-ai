@@ -54,7 +54,7 @@ Google Ads has a built-in read-only template, so Kumi builds the connection on t
 Kumi drafts the rule and shows a confirmation card. The title says which ontology the rule is created under, and "Starts running once confirmed." The card has:
 
 - The rule in one sentence: "Checked daily at 09:00: when a campaign has ROAS (platform-reported) below 1.5 for 3 days in a row, notify its owner."
-- **Trial run**: how many times the rule would have alerted over the past 30 days, and which campaigns already meet the condition (they're recorded as the starting point and won't trigger catch-up notifications).
+- **Trial run**: how many times the rule would have alerted over the past 30 days, and which campaigns already meet the condition (the next check alerts on them).
 - Items you can change directly: the threshold, "Daily check time," "Who to alert" ("Each item's owner" or "Only me"), and, if your plan includes it, "Also ask "Ad analysis" to analyze."
 
 Kobayashi changes the threshold to 1.2, sets "Who to alert" to "Only me," and clicks **Start**.
@@ -108,9 +108,9 @@ Kumi goes into "Building app," and once it's done publishes it as an app. The da
 ## FAQ
 
 <details>
-<summary>Why didn't I get alerts the next day for the ones the confirmation card said "already meet the condition"?</summary>
+<summary>Will I be alerted about the ones the confirmation card said "already meet the condition"?</summary>
 
-Campaigns that already met the condition when the rule was created are recorded as the starting point and don't trigger catch-up notifications; you're only alerted when new campaigns enter the condition. To deal with them right away, ask "Which ones meet it right now?" in the conversation where you created the rule.
+Yes. The rule alerts at every check on the campaigns that meet the condition at that time, so campaigns that already met it when you created the rule are in the next check's alert; the same campaign is alerted at most once a day. Only if you explicitly asked to be alerted when it crosses, such as "alert me only when it first drops below 1.5", do campaigns that already match get no catch-up alert; you're then alerted only when new campaigns enter the condition. The same goes for rules that also ask an agent to analyze, prepare a pause or run one automatically: they act only on campaigns that newly enter the condition, and the confirmation card says "The N that already match won't get a catch-up alert: …". To deal with them right away, ask "Which ones meet it right now?" in the conversation where you created the rule.
 </details>
 
 <details>

@@ -67,6 +67,7 @@ import { mergeSkillLists, platformSandbox, prepareSandbox } from "./sandbox";
 import { builtinNamesFor, builtinSkillsFor, isBuiltinSkill } from "./builtin-skills";
 import { listAssets } from "../assets/repo";
 import { attachmentsBlock, claimUploads, peekPendingUploads, readUpload, saveUploads, syncUploadsToEnv, validateRunFiles, SANDBOX_UPLOADS_DIR, type RunFile, type UploadMeta } from "./uploads";
+import { isTableUpload, noteModelMoment } from "./model-hint.ts";
 import { noteTableRead } from "../ontology/grounding.ts";
 import { addToScope, isImageReference, referenceImage, referenceSize, referencesBlock, resolveReferences } from "./references";
 import type { LoadedAsset } from "../assets/repo";
@@ -1248,6 +1249,8 @@ async function driveKumiRun(
       if (request.kind !== "template" && request.uploadIds?.length) {
         const { uploadIds, ...rest } = request;
         request = { ...rest, uploads: await claimUploads(ctx, sessionId, uploadIds) };
+        // 带了表格：Kumi 的模型低于推荐水平时提示一句（server/engine/model-hint.ts；只是提示，不等它）
+        if (isKumi(agent) && request.uploads?.some(isTableUpload)) void noteModelMoment(ctx, { runId, sessionId, cfg, moment: "table" });
       }
       // Phase 9：开启沙箱工具的 Agent 打开这个会话的沙箱、同步技能包并 loadSkills，再把会话附件同步进 /home/user/uploads
       // （沙箱可能已被回收重建）。这一串放在后台做，不阻塞这一轮开始（冷启动的容器要十几秒）：

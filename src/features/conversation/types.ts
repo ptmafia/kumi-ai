@@ -1,5 +1,6 @@
 import type { MentionRef } from "../../../shared/mention";
 import type { McpNoticeServer } from "../../../shared/mcp-health";
+import type { ModelNotice } from "../../../shared/model-hint";
 import type { ReferenceRef } from "../../../shared/references";
 import type { TextMsg } from "../../../shared/ontology/readable";
 import type { LiveProgressItem } from "../../../shared/live-progress";
@@ -143,7 +144,8 @@ export type LiveSubtask = {
 };
 
 /** mcp：MCP 服务用到时连不上（run_notice 的 data.mcp，同一运行的几条合成一行；src/features/conversation/McpNoticeLine.tsx） */
-export type LiveNotice = { id: string; tone: "info" | "warn"; text: string; mcp?: McpNoticeServer[] };
+/** model：Kumi 的模型低于推荐水平时关键环节的提示（run_notice 的 data.model；src/features/conversation/ModelNoticeLine.tsx） */
+export type LiveNotice = { id: string; tone: "info" | "warn"; text: string; mcp?: McpNoticeServer[]; model?: ModelNotice };
 
 /** 运行中排队的插话（harness 的 steer / followUp / nextRun 队列），来自 queue_updated 事件 */
 export type QueuedKind = "steer" | "followUp" | "nextRun";
@@ -155,7 +157,7 @@ export type TurnItem =
   /** next：这段回答里声明的下一步按钮（{{next:…}}，shared/next-steps.ts；正文里的记号已去掉） */
   | { type: "text"; id: string; markdown: string; streaming: boolean; tokens?: number; createdAt: number; runId?: string; next?: string[] }
   | { type: "approvals"; id: string; approvals: PendingApproval[] }
-  | { type: "notice"; id: string; tone: "info" | "warn"; text: string; mcp?: McpNoticeServer[] }
+  | { type: "notice"; id: string; tone: "info" | "warn"; text: string; mcp?: McpNoticeServer[]; model?: ModelNotice }
   /** kind：send 发送失败 · run 运行失败（可用同一段输入重试）· stream 事件连接中断（应"重新连接"，不能重发输入） */
   | { type: "error"; id: string; message: string; kind?: ErrorKind }
   /** 运行被服务升级 / 重启中断（F8）：提示 + 「继续」 */

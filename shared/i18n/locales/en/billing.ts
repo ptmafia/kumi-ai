@@ -757,5 +757,6 @@ const dict: Record<string, string> = {
   "之后不会再从你的银行卡扣款，没扣成功的那笔 {amount} 也不会再自动扣（它会留在账单里，显示「待付款」）；之前已付的不退。": "We won't charge your card again, and the failed {amount} payment won't be retried (it stays in your invoices as Unpaid). Past payments aren't refunded.",
   "之后不会再从你的银行卡扣款，没扣成功的那笔也不会再自动扣（它会留在账单里，显示「待付款」）；之前已付的不退。": "We won't charge your card again, and the failed payment won't be retried (it stays in your invoices as Unpaid). Past payments aren't refunded.",
   "订阅已取消，不会再自动扣款": "Subscription canceled; won't be charged",
+  "推荐 · {tier} · 一次分析约 {n} 积分": "Recommended · {tier} · about {n} credits per analysis",
 };
 export default dict;

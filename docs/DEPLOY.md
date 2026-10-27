@@ -229,7 +229,7 @@ Kumi 只用 Stripe Checkout（收卡）与 Customer Portal（换卡、看 Stripe
 | `ONTOLOGY_LIVE_SLOW_TIMEOUT_MS` | 60000 | 指标计算（`compute_metric`、应用的 `metric`）取实时数据的总时长；Meta insights 带 actions / action_values 时一页常要 10–20 秒 |
 | `ONTOLOGY_LIVE_CONCURRENCY` | 4 | 带日期的来源把日期范围切块后，每个来源同时取几块（1–16；块里的游标翻页仍串行）。Shopify 的标准动作按查询成本限流，固定 1 |
 | `ONTOLOGY_LIVE_ENGINE_MAX_ROWS` | 20000 | 指标计算一次最多取多少行（只进引擎聚合、不进模型上下文）。交互式查询固定 1,000 条 |
-| `ONTOLOGY_LIVE_CACHE_TTL_MS` / `ONTOLOGY_LIVE_CACHE_TODAY_TTL_MS` | 120000 / 60000 | 实时结果短期缓存：同一工作空间、同一个人、同一个查询在这段时间内直接复用（同时来的同样查询合并成一次），结果带「数据取于 N 秒前」；日期含今天时用后一项。不完整的结果不缓存；任何集成写动作前后清掉这个工作空间的缓存。缓存在进程内存里，多实例各一份。`0` = 不缓存 |
+| `ONTOLOGY_LIVE_CACHE_TTL_MS` / `ONTOLOGY_LIVE_CACHE_TODAY_TTL_MS` / `ONTOLOGY_LIVE_CACHE_CLOSED_TTL_MS` | 120000 / 60000 / 900000 | 实时结果短期缓存：同一工作空间、同一个人、同一个查询在这段时间内直接复用（同时来的同样查询合并成一次），结果带「数据取于 N 秒前」；日期含今天时用第二项，只到前天及以前时用第三项（不短于第一项）。不完整的结果不缓存；任何集成写动作前后清掉这个工作空间的缓存。缓存在进程内存里，多实例各一份。`0` = 不缓存 |
 | `ONTOLOGY_LIVE_PLATFORM_CONCURRENCY` | 6 | 同一工作空间对同一个集成同时在途的实时取数调用上限（1–32）。平台限流（429、Meta 的 code 4/17/32/613/80000–80014）后退避 1/2/4/8 秒，成功一次清零 |
 | `ONTOLOGY_LIVE_PRUNE_FIELDS` / `ONTOLOGY_LIVE_DAY_CACHE` / `ONTOLOGY_LIVE_DIRECT_INVENTORY` / `ONTOLOGY_LIVE_PAGE_CHUNKS` | 1 | `0` 分别关掉：字段按需（只请求用得到的字段）、逐日取数按天复用、按商品直接读库存（Shopify `get_product_inventory`）、逐日取数按页数切块 |
 | `ONTOLOGY_LIVE_HEAVY_PAGE_MAX` | 100 | 请求带重字段（Meta insights 的 actions / action_values，`shared/ontology/standard-actions.ts` 的 `heavyFields`）时的页大小上限。平台嫌请求太重或超时时自动退回小页、拆日期、页减半（最小 25 条）；权限、凭据、无效字段直接失败，平台的错误摘要记进日志与来源报告的 `error.detail`（不给用户看） |

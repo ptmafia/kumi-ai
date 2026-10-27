@@ -64,6 +64,8 @@ export type Route =
        * agentId 是评估对象（缺省 = Kumi，也可以选某个 Agent）。#/settings/assistant/quality[/runs|/sets][?agent=]
        */
       quality?: { tab: EvalTab; agentId?: string };
+      /** 「Kumi 助手」：打开后定位到「默认模型」（对话里「换模型」，src/features/conversation/ModelNoticeLine.tsx）。#/settings/assistant?focus=model */
+      focus?: "model";
     }
   | { name: "apps"; tab: AppTab }
   | { name: "store" }
@@ -173,7 +175,7 @@ export function toHash(r: Route): string {
       return `#/assets/${e(r.assetId)}`;
     case "settings":
       if (r.tab === "assistant" && r.quality) return `#/settings/assistant/quality${r.quality.tab === "overview" ? "" : `/${r.quality.tab}`}${r.quality.agentId ? `?agent=${e(r.quality.agentId)}` : ""}`;
-      return `#/settings/${r.tab}${r.add ? "?add=1" : r.checkout ? `?checkout=${r.checkout}` : ""}`;
+      return `#/settings/${r.tab}${r.add ? "?add=1" : r.checkout ? `?checkout=${r.checkout}` : r.tab === "assistant" && r.focus ? `?focus=${r.focus}` : ""}`;
     case "apps":
       return r.tab === "discover" ? "#/apps" : `#/apps/${r.tab}`;
     case "store":
@@ -334,6 +336,7 @@ function parse(raw: string): Route {
         tab,
         ...(tab === "models" && new URLSearchParams(query).get("add") === "1" ? { add: true as const } : {}),
         ...(tab === "billing" && (checkout === "success" || checkout === "cancel") ? { checkout } : {}),
+        ...(tab === "assistant" && new URLSearchParams(query).get("focus") === "model" ? { focus: "model" as const } : {}),
       };
     }
     case "store":

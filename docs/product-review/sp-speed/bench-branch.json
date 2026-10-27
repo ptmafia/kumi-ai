@@ -1,0 +1,1938 @@
+{
+ "summary": {
+  "W": "/tmp/kumi-sp",
+  "calls": 212,
+  "errors": 0,
+  "truncated": 26,
+  "call": {
+   "p50": 2850,
+   "p90": 60110,
+   "max": 121970
+  },
+  "question": {
+   "n": 84,
+   "p50": 11840,
+   "p90": 151750
+  },
+  "real3008": {
+   "callP50": 14446,
+   "callP90": 60089,
+   "questionP50": 26238,
+   "questionP90": 145796
+  },
+  "platformCalls": {
+   "meta": 488,
+   "shopify": 1703
+  }
+ },
+ "results": [
+  {
+   "run": "6cc4df",
+   "i": 0,
+   "metric": "花费",
+   "realMs": 3604,
+   "ms": 1500,
+   "truncated": false,
+   "value": 27432.17
+  },
+  {
+   "run": "038fb8",
+   "i": 1,
+   "metric": "花费",
+   "realMs": 14764,
+   "ms": 11570,
+   "truncated": false,
+   "value": 213891.77
+  },
+  {
+   "run": "038fb8",
+   "i": 2,
+   "metric": "ROAS（平台口径）",
+   "realMs": 46718,
+   "ms": 60060,
+   "truncated": true,
+   "value": 1.83596140774
+  },
+  {
+   "run": "4e39e1",
+   "i": 3,
+   "metric": "花费",
+   "realMs": 11425,
+   "ms": 6930,
+   "truncated": false,
+   "value": 911830.81
+  },
+  {
+   "run": "4e39e1",
+   "i": 4,
+   "metric": "ROAS（平台口径）",
+   "realMs": 60020,
+   "ms": 60090,
+   "truncated": true,
+   "value": 1.72248713222
+  },
+  {
+   "run": "295e0b",
+   "i": 5,
+   "metric": "ROAS（平台口径）",
+   "realMs": 60017,
+   "ms": 60080,
+   "truncated": true,
+   "value": 1.77188732808
+  },
+  {
+   "run": "295e0b",
+   "i": 6,
+   "metric": "ROAS（平台口径）",
+   "realMs": 60017,
+   "ms": 60110,
+   "truncated": true,
+   "value": 1.77885562864
+  },
+  {
+   "run": "295e0b",
+   "i": 7,
+   "metric": "ROAS（平台口径）",
+   "realMs": 59751,
+   "ms": 60090,
+   "truncated": true,
+   "value": 1.75662920105
+  },
+  {
+   "run": "609f89",
+   "i": 8,
+   "metric": "ROAS（平台口径）",
+   "realMs": 23832,
+   "ms": 47130,
+   "truncated": false,
+   "value": 1.83410092822
+  },
+  {
+   "run": "609f89",
+   "i": 9,
+   "metric": "ROAS（平台口径）",
+   "realMs": 15679,
+   "ms": 10,
+   "truncated": false,
+   "value": 1.83410092822
+  },
+  {
+   "run": "d72bb4",
+   "i": 10,
+   "metric": "花费",
+   "realMs": 3688,
+   "ms": 250,
+   "truncated": false,
+   "value": 208213.8
+  },
+  {
+   "run": "d72bb4",
+   "i": 11,
+   "metric": "花费",
+   "realMs": 1284,
+   "ms": 2040,
+   "truncated": false,
+   "value": 182459.61
+  },
+  {
+   "run": "022d45",
+   "i": 12,
+   "metric": "ROAS（平台口径）",
+   "realMs": 37556,
+   "ms": 60070,
+   "truncated": true,
+   "value": 1.83548725177
+  },
+  {
+   "run": "022d45",
+   "i": 13,
+   "metric": "ROAS（平台口径）",
+   "realMs": 17310,
+   "ms": 60130,
+   "truncated": true,
+   "value": 1.78054458305
+  },
+  {
+   "run": "022d45",
+   "i": 14,
+   "metric": "ROAS（平台口径）",
+   "realMs": 7957,
+   "ms": 20,
+   "truncated": false,
+   "value": 1.83410092822
+  },
+  {
+   "run": "022d45",
+   "i": 15,
+   "metric": "ROAS（平台口径）",
+   "realMs": 17109,
+   "ms": 46640,
+   "truncated": false,
+   "value": 1.77635101552
+  },
+  {
+   "run": "9b0f67",
+   "i": 16,
+   "metric": "花费",
+   "realMs": 1622,
+   "ms": 70,
+   "truncated": false,
+   "value": 208213.8
+  },
+  {
+   "run": "9b0f67",
+   "i": 17,
+   "metric": "花费",
+   "realMs": 1432,
+   "ms": 70,
+   "truncated": false,
+   "value": 216664.61
+  },
+  {
+   "run": "9c8b74",
+   "i": 18,
+   "metric": "花费",
+   "realMs": 1025,
+   "ms": 2880,
+   "truncated": false,
+   "value": 33881.84
+  },
+  {
+   "run": "43a3f6",
+   "i": 19,
+   "metric": "花费",
+   "realMs": 1413,
+   "ms": 2410,
+   "truncated": false,
+   "value": 207555.23
+  },
+  {
+   "run": "5e4b15",
+   "i": 0,
+   "metric": "花费",
+   "realMs": 1453,
+   "ms": 2850,
+   "truncated": false,
+   "value": 33881.84
+  },
+  {
+   "run": "9a020c",
+   "i": 1,
+   "metric": "ROAS（平台口径）",
+   "realMs": 29206,
+   "ms": 46950,
+   "truncated": false,
+   "value": 1.83410092822
+  },
+  {
+   "run": "ce5d25",
+   "i": 2,
+   "metric": "花费",
+   "realMs": 27,
+   "ms": 30,
+   "truncated": false,
+   "value": 33881.84
+  },
+  {
+   "run": "a9455f",
+   "i": 3,
+   "metric": "ROAS（平台口径）",
+   "realMs": 9086,
+   "ms": 70,
+   "truncated": false,
+   "value": 1.83410092822
+  },
+  {
+   "run": "08c45d",
+   "i": 4,
+   "metric": "花费",
+   "realMs": 1281,
+   "ms": 1150,
+   "truncated": false,
+   "value": 27432.17
+  },
+  {
+   "run": "08c45d",
+   "i": 5,
+   "metric": "ROAS（平台口径）",
+   "realMs": 12687,
+   "ms": 15850,
+   "truncated": false,
+   "value": 1.93972842834
+  },
+  {
+   "run": "08c45d",
+   "i": 6,
+   "metric": "花费",
+   "realMs": 1476,
+   "ms": 1430,
+   "truncated": false,
+   "value": 33881.84
+  },
+  {
+   "run": "08c45d",
+   "i": 7,
+   "metric": "ROAS（平台口径）",
+   "realMs": 9443,
+   "ms": 9490,
+   "truncated": false,
+   "value": 1.6282368372
+  },
+  {
+   "run": "08c45d",
+   "i": 8,
+   "metric": "ROAS（平台口径）",
+   "realMs": 20862,
+   "ms": 25300,
+   "truncated": false,
+   "value": 1.93972842834
+  },
+  {
+   "run": "08c45d",
+   "i": 9,
+   "metric": "花费",
+   "realMs": 9199,
+   "ms": 630,
+   "truncated": false,
+   "value": 27432.17
+  },
+  {
+   "run": "481939",
+   "i": 10,
+   "metric": "花费",
+   "realMs": 2329,
+   "ms": 2100,
+   "truncated": false,
+   "value": 207555.23
+  },
+  {
+   "run": "481939",
+   "i": 11,
+   "metric": "ROAS（平台口径）",
+   "realMs": 15208,
+   "ms": 10,
+   "truncated": false,
+   "value": 1.83410092822
+  },
+  {
+   "run": "fff2a7",
+   "i": 12,
+   "metric": "转化数（平台口径）",
+   "realMs": 85087,
+   "ms": 46940,
+   "truncated": false,
+   "value": 13293
+  },
+  {
+   "run": "fff2a7",
+   "i": 13,
+   "metric": "转化数（平台口径）",
+   "realMs": 60029,
+   "ms": 60050,
+   "truncated": true,
+   "value": 1668
+  },
+  {
+   "run": "fff2a7",
+   "i": 14,
+   "metric": "单次转化成本（平台口径）",
+   "realMs": 36835,
+   "ms": 30,
+   "truncated": false,
+   "value": 68.325919657
+  },
+  {
+   "run": "fff2a7",
+   "i": 15,
+   "metric": "转化价值（平台口径）",
+   "realMs": 32444,
+   "ms": 20,
+   "truncated": false,
+   "value": 1597030.73
+  },
+  {
+   "run": "fff2a7",
+   "i": 16,
+   "metric": "转化数（平台口径）",
+   "realMs": 31609,
+   "ms": 19060,
+   "truncated": false,
+   "value": 13293
+  },
+  {
+   "run": "6681f2",
+   "i": 0,
+   "metric": "花费",
+   "realMs": 3313,
+   "ms": 5830,
+   "truncated": false,
+   "value": 207555.23
+  },
+  {
+   "run": "6681f2",
+   "i": 1,
+   "metric": "ROAS（平台口径）",
+   "realMs": 30468,
+   "ms": 23050,
+   "truncated": false,
+   "value": 1.83410092822
+  },
+  {
+   "run": "6681f2",
+   "i": 2,
+   "metric": "曝光",
+   "realMs": 2310,
+   "ms": 2370,
+   "truncated": false,
+   "value": 18680008
+  },
+  {
+   "run": "6681f2",
+   "i": 3,
+   "metric": "点击",
+   "realMs": 2882,
+   "ms": 2720,
+   "truncated": false,
+   "value": 269820
+  },
+  {
+   "run": "6681f2",
+   "i": 4,
+   "metric": "CTR",
+   "realMs": 3163,
+   "ms": 4740,
+   "truncated": false,
+   "value": 0.0144443192958
+  },
+  {
+   "run": "6681f2",
+   "i": 5,
+   "metric": "CPC",
+   "realMs": 2840,
+   "ms": 1880,
+   "truncated": false,
+   "value": 0.769235898006
+  },
+  {
+   "run": "6681f2",
+   "i": 6,
+   "metric": "转化数（平台口径）",
+   "realMs": 30680,
+   "ms": 20,
+   "truncated": false,
+   "value": 3152
+  },
+  {
+   "run": "6681f2",
+   "i": 7,
+   "metric": "单次转化成本（平台口径）",
+   "realMs": 33779,
+   "ms": 20,
+   "truncated": false,
+   "value": 65.8487404822
+  },
+  {
+   "run": "6681f2",
+   "i": 8,
+   "metric": "花费",
+   "realMs": 2224,
+   "ms": 1280,
+   "truncated": false,
+   "value": 207555.23
+  },
+  {
+   "run": "6681f2",
+   "i": 9,
+   "metric": "转化数（平台口径）",
+   "realMs": 12033,
+   "ms": 50,
+   "truncated": false,
+   "value": 3152
+  },
+  {
+   "run": "6681f2",
+   "i": 10,
+   "metric": "ROAS（平台口径）",
+   "realMs": 9283,
+   "ms": 40,
+   "truncated": false,
+   "value": 1.83410092822
+  },
+  {
+   "run": "6681f2",
+   "i": 11,
+   "metric": "花费",
+   "realMs": 11543,
+   "ms": 25380,
+   "truncated": false,
+   "value": 207555.23
+  },
+  {
+   "run": "6681f2",
+   "i": 12,
+   "metric": "订单数",
+   "realMs": 93249,
+   "ms": 120840,
+   "truncated": true,
+   "value": 1709
+  },
+  {
+   "run": "6681f2",
+   "i": 15,
+   "metric": "新客数",
+   "realMs": 115516,
+   "ms": 10530,
+   "truncated": false,
+   "value": 812
+  },
+  {
+   "run": "6681f2",
+   "i": 13,
+   "metric": "订单金额",
+   "realMs": 176,
+   "ms": 97800,
+   "truncated": false,
+   "value": 703440
+  },
+  {
+   "run": "6681f2",
+   "i": 14,
+   "metric": "客单价",
+   "realMs": 297,
+   "ms": 97800,
+   "truncated": false,
+   "value": 358.349465104
+  },
+  {
+   "run": "6681f2",
+   "i": 16,
+   "metric": "新客首单数",
+   "realMs": 105924,
+   "ms": 840,
+   "truncated": false,
+   "value": 589
+  },
+  {
+   "run": "6681f2",
+   "i": 17,
+   "metric": "新客复购率",
+   "realMs": 114735,
+   "ms": 1030,
+   "truncated": false,
+   "value": 0.667487684729
+  },
+  {
+   "run": "6681f2",
+   "i": 18,
+   "metric": "ROAS（平台口径）",
+   "realMs": 24307,
+   "ms": 12080,
+   "truncated": false,
+   "value": 1.83410092822
+  },
+  {
+   "run": "c7a3d3",
+   "i": 0,
+   "metric": "花费",
+   "realMs": 2844,
+   "ms": 2850,
+   "truncated": false,
+   "value": 33881.84
+  },
+  {
+   "run": "af4f05",
+   "i": 1,
+   "metric": "花费",
+   "realMs": 9,
+   "ms": 50,
+   "truncated": false,
+   "value": 33881.84
+  },
+  {
+   "run": "52cf7a",
+   "i": 2,
+   "metric": "花费",
+   "realMs": 7,
+   "ms": 20,
+   "truncated": false,
+   "value": 33881.84
+  },
+  {
+   "run": "cee333",
+   "i": 3,
+   "metric": "ROAS（平台口径）",
+   "realMs": 51065,
+   "ms": 47320,
+   "truncated": false,
+   "value": 1.83410092822
+  },
+  {
+   "run": "4bc05b",
+   "i": 4,
+   "metric": "花费",
+   "realMs": 1815,
+   "ms": 2650,
+   "truncated": false,
+   "value": 207555.23
+  },
+  {
+   "run": "4bc05b",
+   "i": 5,
+   "metric": "ROAS（平台口径）",
+   "realMs": 43910,
+   "ms": 60050,
+   "truncated": true,
+   "value": 1.90014937487
+  },
+  {
+   "run": "ddad9f",
+   "i": 6,
+   "metric": "ROAS（平台口径）",
+   "realMs": 38165,
+   "ms": 11840,
+   "truncated": false,
+   "value": 1.76581621679
+  },
+  {
+   "run": "4bc05b",
+   "i": 7,
+   "metric": "花费",
+   "realMs": 9247,
+   "ms": 6800,
+   "truncated": false,
+   "value": 207367.76
+  },
+  {
+   "run": "4bc05b",
+   "i": 8,
+   "metric": "ROAS（平台口径）",
+   "realMs": 50938,
+   "ms": 60040,
+   "truncated": true,
+   "value": 1.87444058446
+  },
+  {
+   "run": "605de5",
+   "i": 9,
+   "metric": "ROAS（平台口径）",
+   "realMs": 18843,
+   "ms": 12040,
+   "truncated": false,
+   "value": 1.83410092822
+  },
+  {
+   "run": "630d2c",
+   "i": 10,
+   "metric": "ROAS（平台口径）",
+   "realMs": 21203,
+   "ms": 50,
+   "truncated": false,
+   "value": 1.83410092822
+  },
+  {
+   "run": "ef569b",
+   "i": 11,
+   "metric": "ROAS（平台口径）",
+   "realMs": 17612,
+   "ms": 50,
+   "truncated": false,
+   "value": 1.83410092822
+  },
+  {
+   "run": "ed8109",
+   "i": 12,
+   "metric": "花费",
+   "realMs": 26117,
+   "ms": 52140,
+   "truncated": false,
+   "value": 213891.77
+  },
+  {
+   "run": "630d2c",
+   "i": 13,
+   "metric": "花费",
+   "realMs": 25596,
+   "ms": 2150,
+   "truncated": false,
+   "value": 207555.23
+  },
+  {
+   "run": "1087e4",
+   "i": 14,
+   "metric": "花费",
+   "realMs": 9576,
+   "ms": 30,
+   "truncated": false,
+   "value": 207555.23
+  },
+  {
+   "run": "1087e4",
+   "i": 15,
+   "metric": "转化数（平台口径）",
+   "realMs": 47991,
+   "ms": 40,
+   "truncated": false,
+   "value": 3152
+  },
+  {
+   "run": "4d9403",
+   "i": 16,
+   "metric": "花费",
+   "realMs": 1333,
+   "ms": 2430,
+   "truncated": false,
+   "value": 819227.11
+  },
+  {
+   "run": "4d9403",
+   "i": 17,
+   "metric": "转化价值（平台口径）",
+   "realMs": 35744,
+   "ms": 12500,
+   "truncated": false,
+   "value": 1440685.2
+  },
+  {
+   "run": "5a7e2d",
+   "i": 18,
+   "metric": "ROAS（平台口径）",
+   "realMs": 41031,
+   "ms": 60,
+   "truncated": false,
+   "value": 1.83410092822
+  },
+  {
+   "run": "4d9403",
+   "i": 19,
+   "metric": "ROAS（平台口径）",
+   "realMs": 34159,
+   "ms": 10,
+   "truncated": false,
+   "value": 1.75859072828
+  },
+  {
+   "run": "1087e4",
+   "i": 20,
+   "metric": "转化数（平台口径）",
+   "realMs": 20174,
+   "ms": 30,
+   "truncated": false,
+   "value": 3152
+  },
+  {
+   "run": "5ea8bd",
+   "i": 21,
+   "metric": "ROAS（平台口径）",
+   "realMs": 19661,
+   "ms": 50,
+   "truncated": false,
+   "value": 1.83410092822
+  },
+  {
+   "run": "921a05",
+   "i": 22,
+   "metric": "订单金额",
+   "realMs": 60104,
+   "ms": 60700,
+   "truncated": true,
+   "value": 652964
+  },
+  {
+   "run": "1087e4",
+   "i": 23,
+   "metric": "花费",
+   "realMs": 22980,
+   "ms": 12350,
+   "truncated": false,
+   "value": 207555.23
+  },
+  {
+   "run": "e3c2d4",
+   "i": 24,
+   "metric": "ROAS（平台口径）",
+   "realMs": 14202,
+   "ms": 50,
+   "truncated": false,
+   "value": 1.83410092822
+  },
+  {
+   "run": "7ab2d3",
+   "i": 25,
+   "metric": "转化数（平台口径）",
+   "realMs": 67219,
+   "ms": 46840,
+   "truncated": false,
+   "value": 13293
+  },
+  {
+   "run": "79fcf7",
+   "i": 26,
+   "metric": "花费",
+   "realMs": 1671,
+   "ms": 1450,
+   "truncated": false,
+   "value": 33881.84
+  },
+  {
+   "run": "a89d09",
+   "i": 27,
+   "metric": "订单金额",
+   "realMs": 24567,
+   "ms": 22020,
+   "truncated": false,
+   "value": 99110
+  },
+  {
+   "run": "cdc8c6",
+   "i": 28,
+   "metric": "花费",
+   "realMs": 8,
+   "ms": 20,
+   "truncated": false,
+   "value": 33881.84
+  },
+  {
+   "run": "7ab2d3",
+   "i": 29,
+   "metric": "转化价值（平台口径）",
+   "realMs": 32791,
+   "ms": 20,
+   "truncated": false,
+   "value": 1597030.73
+  },
+  {
+   "run": "7ab2d3",
+   "i": 30,
+   "metric": "花费",
+   "realMs": 4735,
+   "ms": 2770,
+   "truncated": false,
+   "value": 908256.45
+  },
+  {
+   "run": "7ab2d3",
+   "i": 31,
+   "metric": "ROAS（平台口径）",
+   "realMs": 29234,
+   "ms": 20,
+   "truncated": false,
+   "value": 1.75834779924
+  },
+  {
+   "run": "7ab2d3",
+   "i": 32,
+   "metric": "单次转化成本（平台口径）",
+   "realMs": 33948,
+   "ms": 20,
+   "truncated": false,
+   "value": 68.325919657
+  },
+  {
+   "run": "7ab2d3",
+   "i": 33,
+   "metric": "订单数",
+   "realMs": 120161,
+   "ms": 102080,
+   "truncated": true,
+   "value": 1802
+  },
+  {
+   "run": "257136",
+   "i": 34,
+   "metric": "订单金额",
+   "realMs": 18902,
+   "ms": 13040,
+   "truncated": false,
+   "value": 99110
+  },
+  {
+   "run": "e12d75",
+   "i": 35,
+   "metric": "ROAS（平台口径）",
+   "realMs": 51364,
+   "ms": 23580,
+   "truncated": false,
+   "value": 1.83410092822
+  },
+  {
+   "run": "c29504",
+   "i": 36,
+   "metric": "ROAS（平台口径）",
+   "realMs": 47038,
+   "ms": 60,
+   "truncated": false,
+   "value": 1.83410092822
+  },
+  {
+   "run": "e12d75",
+   "i": 37,
+   "metric": "花费",
+   "realMs": 22513,
+   "ms": 40,
+   "truncated": false,
+   "value": 207555.23
+  },
+  {
+   "run": "a6e672",
+   "i": 38,
+   "metric": "花费",
+   "realMs": 1273,
+   "ms": 1450,
+   "truncated": false,
+   "value": 33881.84
+  },
+  {
+   "run": "7bc28e",
+   "i": 39,
+   "metric": "ROAS（平台口径）",
+   "realMs": 12257,
+   "ms": 60,
+   "truncated": false,
+   "value": 1.83410092822
+  },
+  {
+   "run": "08b682",
+   "i": 40,
+   "metric": "花费",
+   "realMs": 15,
+   "ms": 20,
+   "truncated": false,
+   "value": 33881.84
+  },
+  {
+   "run": "fbfa14",
+   "i": 41,
+   "metric": "花费",
+   "realMs": 8,
+   "ms": 20,
+   "truncated": false,
+   "value": 33881.84
+  },
+  {
+   "run": "fe23ea",
+   "i": 42,
+   "metric": "ROAS（平台口径）",
+   "realMs": 10563,
+   "ms": 50,
+   "truncated": false,
+   "value": 1.83410092822
+  },
+  {
+   "run": "1ffa87",
+   "i": 43,
+   "metric": "ROAS（平台口径）",
+   "realMs": 24846,
+   "ms": 12090,
+   "truncated": false,
+   "value": 1.83410092822
+  },
+  {
+   "run": "84ad58",
+   "i": 44,
+   "metric": "花费",
+   "realMs": 1809,
+   "ms": 1340,
+   "truncated": false,
+   "value": 207555.23
+  },
+  {
+   "run": "84ad58",
+   "i": 45,
+   "metric": "ROAS（平台口径）",
+   "realMs": 32217,
+   "ms": 60070,
+   "truncated": true,
+   "value": 1.83101221951
+  },
+  {
+   "run": "84ad58",
+   "i": 46,
+   "metric": "花费",
+   "realMs": 2471,
+   "ms": 2170,
+   "truncated": false,
+   "value": 214157.9
+  },
+  {
+   "run": "84ad58",
+   "i": 47,
+   "metric": "ROAS（平台口径）",
+   "realMs": 28746,
+   "ms": 50470,
+   "truncated": false,
+   "value": 1.71135297834
+  },
+  {
+   "run": "c2361a",
+   "i": 48,
+   "metric": "订单金额",
+   "realMs": 29994,
+   "ms": 14250,
+   "truncated": false,
+   "value": 99110
+  },
+  {
+   "run": "ec4680",
+   "i": 0,
+   "metric": "花费",
+   "realMs": 60041,
+   "ms": 3070,
+   "truncated": false,
+   "value": 207555.23
+  },
+  {
+   "run": "1dfea8",
+   "i": 1,
+   "metric": "ROAS（平台口径）",
+   "realMs": 127945,
+   "ms": 47010,
+   "truncated": false,
+   "value": 1.83410092822
+  },
+  {
+   "run": "eb4280",
+   "i": 2,
+   "metric": "花费",
+   "realMs": 40955,
+   "ms": 18530,
+   "truncated": false,
+   "value": 27432.17
+  },
+  {
+   "run": "ec4680",
+   "i": 3,
+   "metric": "ROAS（平台口径）",
+   "realMs": 24,
+   "ms": 60120,
+   "truncated": true,
+   "value": 1.92464463976
+  },
+  {
+   "run": "ec4680",
+   "i": 4,
+   "metric": "ROAS（平台口径）",
+   "realMs": 60037,
+   "ms": 60080,
+   "truncated": true,
+   "value": 1.84299035624
+  },
+  {
+   "run": "eb4280",
+   "i": 5,
+   "metric": "花费",
+   "realMs": 55388,
+   "ms": 9350,
+   "truncated": false,
+   "value": 27432.17
+  },
+  {
+   "run": "ec4680",
+   "i": 6,
+   "metric": "ROAS（平台口径）",
+   "realMs": 25694,
+   "ms": 60110,
+   "truncated": true,
+   "value": 1.83548725177
+  },
+  {
+   "run": "32e99f",
+   "i": 7,
+   "metric": "花费",
+   "realMs": 6036,
+   "ms": 70,
+   "truncated": false,
+   "value": 207555.23
+  },
+  {
+   "run": "978874",
+   "i": 8,
+   "metric": "ROAS（平台口径）",
+   "realMs": 24028,
+   "ms": 12100,
+   "truncated": false,
+   "value": 1.83410092822
+  },
+  {
+   "run": "32e99f",
+   "i": 9,
+   "metric": "ROAS（平台口径）",
+   "realMs": 22,
+   "ms": 3350,
+   "truncated": false,
+   "value": 1.83410092822
+  },
+  {
+   "run": "9b2ffa",
+   "i": 10,
+   "metric": "花费",
+   "realMs": 7261,
+   "ms": 60,
+   "truncated": false,
+   "value": 207555.23
+  },
+  {
+   "run": "9b2ffa",
+   "i": 11,
+   "metric": "ROAS（平台口径）",
+   "realMs": 19,
+   "ms": 100,
+   "truncated": false,
+   "value": 1.83410092822
+  },
+  {
+   "run": "9b2ffa",
+   "i": 12,
+   "metric": "花费",
+   "realMs": 9,
+   "ms": 5950,
+   "truncated": false,
+   "value": 207555.23
+  },
+  {
+   "run": "9b2ffa",
+   "i": 13,
+   "metric": "ROAS（平台口径）",
+   "realMs": 13948,
+   "ms": 19670,
+   "truncated": false,
+   "value": 1.83410092822
+  },
+  {
+   "run": "7398ad",
+   "i": 14,
+   "metric": "ROAS（平台口径）",
+   "realMs": 12267,
+   "ms": 80,
+   "truncated": false,
+   "value": 1.83410092822
+  },
+  {
+   "run": "5abc10",
+   "i": 15,
+   "metric": "ROAS（平台口径）",
+   "realMs": 12248,
+   "ms": 50,
+   "truncated": false,
+   "value": 1.83410092822
+  },
+  {
+   "run": "47da59",
+   "i": 16,
+   "metric": "ROAS（平台口径）",
+   "realMs": 98093,
+   "ms": 60,
+   "truncated": false,
+   "value": 1.83410092822
+  },
+  {
+   "run": "bbb9a4",
+   "i": 17,
+   "metric": "ROAS（平台口径）",
+   "realMs": 85641,
+   "ms": 60,
+   "truncated": false,
+   "value": 1.83410092822
+  },
+  {
+   "run": "bbd278",
+   "i": 18,
+   "metric": "ROAS（平台口径）",
+   "realMs": 82413,
+   "ms": 60,
+   "truncated": false,
+   "value": 1.83410092822
+  },
+  {
+   "run": "ffccdf",
+   "i": 19,
+   "metric": "ROAS（平台口径）",
+   "realMs": 10181,
+   "ms": 60,
+   "truncated": false,
+   "value": 1.83410092822
+  },
+  {
+   "run": "f82eb6",
+   "i": 20,
+   "metric": "ROAS（平台口径）",
+   "realMs": 5565,
+   "ms": 60,
+   "truncated": false,
+   "value": 1.83410092822
+  },
+  {
+   "run": "ffccdf",
+   "i": 21,
+   "metric": "花费",
+   "realMs": 16739,
+   "ms": 1160,
+   "truncated": false,
+   "value": 207555.23
+  },
+  {
+   "run": "12bd83",
+   "i": 22,
+   "metric": "ROAS（平台口径）",
+   "realMs": 13006,
+   "ms": 12090,
+   "truncated": false,
+   "value": 1.83410092822
+  },
+  {
+   "run": "31bfda",
+   "i": 23,
+   "metric": "ROAS（平台口径）",
+   "realMs": 4240,
+   "ms": 60,
+   "truncated": false,
+   "value": 1.83410092822
+  },
+  {
+   "run": "ffccdf",
+   "i": 24,
+   "metric": "花费",
+   "realMs": 24019,
+   "ms": 50,
+   "truncated": false,
+   "value": 207555.23
+  },
+  {
+   "run": "0c0cf6",
+   "i": 25,
+   "metric": "订单金额",
+   "realMs": 60084,
+   "ms": 60820,
+   "truncated": true,
+   "value": 638886
+  },
+  {
+   "run": "18bd01",
+   "i": 26,
+   "metric": "转化数（平台口径）",
+   "realMs": 60021,
+   "ms": 46880,
+   "truncated": false,
+   "value": 13293
+  },
+  {
+   "run": "39bd03",
+   "i": 27,
+   "metric": "ROAS（平台口径）",
+   "realMs": 27402,
+   "ms": 70,
+   "truncated": false,
+   "value": 1.83410092822
+  },
+  {
+   "run": "7aca94",
+   "i": 28,
+   "metric": "ROAS（平台口径）",
+   "realMs": 26238,
+   "ms": 70,
+   "truncated": false,
+   "value": 1.83410092822
+  },
+  {
+   "run": "ffccdf",
+   "i": 29,
+   "metric": "转化价值（平台口径）",
+   "realMs": 19659,
+   "ms": 40,
+   "truncated": false,
+   "value": 380677.24
+  },
+  {
+   "run": "18bd01",
+   "i": 30,
+   "metric": "转化价值（平台口径）",
+   "realMs": 60019,
+   "ms": 10,
+   "truncated": false,
+   "value": 1597030.73
+  },
+  {
+   "run": "ffccdf",
+   "i": 31,
+   "metric": "花费",
+   "realMs": 22619,
+   "ms": 1610,
+   "truncated": false,
+   "value": 207555.23
+  },
+  {
+   "run": "0c0cf6",
+   "i": 32,
+   "metric": "订单金额",
+   "realMs": 60106,
+   "ms": 45780,
+   "truncated": false,
+   "value": 703440
+  },
+  {
+   "run": "18bd01",
+   "i": 33,
+   "metric": "单次转化成本（平台口径）",
+   "realMs": 32130,
+   "ms": 10,
+   "truncated": false,
+   "value": 68.325919657
+  },
+  {
+   "run": "d00ed3",
+   "i": 34,
+   "metric": "ROAS（平台口径）",
+   "realMs": 29343,
+   "ms": 10640,
+   "truncated": false,
+   "value": 1.83410092822
+  },
+  {
+   "run": "c6753a",
+   "i": 35,
+   "metric": "ROAS（平台口径）",
+   "realMs": 23582,
+   "ms": 60,
+   "truncated": false,
+   "value": 1.83410092822
+  },
+  {
+   "run": "18bd01",
+   "i": 36,
+   "metric": "ROAS（平台口径）",
+   "realMs": 22423,
+   "ms": 8340,
+   "truncated": false,
+   "value": 1.75834779924
+  },
+  {
+   "run": "d00ed3",
+   "i": 37,
+   "metric": "ROAS（平台口径）",
+   "realMs": 16130,
+   "ms": 60,
+   "truncated": false,
+   "value": 1.83410092822
+  },
+  {
+   "run": "55ca51",
+   "i": 38,
+   "metric": "订单金额",
+   "realMs": 20166,
+   "ms": 21960,
+   "truncated": false,
+   "value": 99110
+  },
+  {
+   "run": "68786d",
+   "i": 39,
+   "metric": "ROAS（平台口径）",
+   "realMs": 14241,
+   "ms": 50,
+   "truncated": false,
+   "value": 1.83410092822
+  },
+  {
+   "run": "18bd01",
+   "i": 40,
+   "metric": "花费",
+   "realMs": 4244,
+   "ms": 2790,
+   "truncated": false,
+   "value": 908256.45
+  },
+  {
+   "run": "18bd01",
+   "i": 41,
+   "metric": "转化数（平台口径）",
+   "realMs": 24,
+   "ms": 40,
+   "truncated": false,
+   "value": 13293
+  },
+  {
+   "run": "18bd01",
+   "i": 42,
+   "metric": "转化价值（平台口径）",
+   "realMs": 13,
+   "ms": 50,
+   "truncated": false,
+   "value": 1597030.73
+  },
+  {
+   "run": "d00ed3",
+   "i": 43,
+   "metric": "花费",
+   "realMs": 12087,
+   "ms": 50,
+   "truncated": false,
+   "value": 207555.23
+  },
+  {
+   "run": "a22be1",
+   "i": 44,
+   "metric": "订单金额",
+   "realMs": 33,
+   "ms": 120,
+   "truncated": false,
+   "value": 99110
+  },
+  {
+   "run": "c317a4",
+   "i": 45,
+   "metric": "ROAS（平台口径）",
+   "realMs": 97595,
+   "ms": 12270,
+   "truncated": false,
+   "value": 1.83410092822
+  },
+  {
+   "run": "c317a4",
+   "i": 46,
+   "metric": "花费",
+   "realMs": 12135,
+   "ms": 50,
+   "truncated": false,
+   "value": 207555.23
+  },
+  {
+   "run": "b9c786",
+   "i": 47,
+   "metric": "ROAS（平台口径）",
+   "realMs": 10179,
+   "ms": 12050,
+   "truncated": false,
+   "value": 1.83410092822
+  },
+  {
+   "run": "b9c786",
+   "i": 48,
+   "metric": "花费",
+   "realMs": 10836,
+   "ms": 40,
+   "truncated": false,
+   "value": 207555.23
+  },
+  {
+   "run": "9f3bfd",
+   "i": 49,
+   "metric": "ROAS（平台口径）",
+   "realMs": 11259,
+   "ms": 70,
+   "truncated": false,
+   "value": 1.83410092822
+  },
+  {
+   "run": "b4754a",
+   "i": 0,
+   "metric": "花费",
+   "realMs": 2801,
+   "ms": 2110,
+   "truncated": false,
+   "value": 207555.23
+  },
+  {
+   "run": "1fc551",
+   "i": 1,
+   "metric": "ROAS（平台口径）",
+   "realMs": 69655,
+   "ms": 47250,
+   "truncated": false,
+   "value": 1.83410092822
+  },
+  {
+   "run": "067776",
+   "i": 0,
+   "metric": "花费",
+   "realMs": 3756,
+   "ms": 5990,
+   "truncated": false,
+   "value": 207555.23
+  },
+  {
+   "run": "067776",
+   "i": 1,
+   "metric": "ROAS（平台口径）",
+   "realMs": 14446,
+   "ms": 23240,
+   "truncated": false,
+   "value": 1.83410092822
+  },
+  {
+   "run": "067776",
+   "i": 6,
+   "metric": "转化数（平台口径）",
+   "realMs": 8,
+   "ms": 130,
+   "truncated": false,
+   "value": 3152
+  },
+  {
+   "run": "067776",
+   "i": 7,
+   "metric": "单次转化成本（平台口径）",
+   "realMs": 7,
+   "ms": 140,
+   "truncated": false,
+   "value": 65.8487404822
+  },
+  {
+   "run": "067776",
+   "i": 8,
+   "metric": "转化价值（平台口径）",
+   "realMs": 9,
+   "ms": 160,
+   "truncated": false,
+   "value": 380677.24
+  },
+  {
+   "run": "067776",
+   "i": 2,
+   "metric": "曝光",
+   "realMs": 14,
+   "ms": 2540,
+   "truncated": false,
+   "value": 18680008
+  },
+  {
+   "run": "067776",
+   "i": 3,
+   "metric": "点击",
+   "realMs": 9,
+   "ms": 2900,
+   "truncated": false,
+   "value": 269820
+  },
+  {
+   "run": "067776",
+   "i": 5,
+   "metric": "单次点击成本",
+   "realMs": 9,
+   "ms": 3740,
+   "truncated": false,
+   "value": 0.769235898006
+  },
+  {
+   "run": "067776",
+   "i": 4,
+   "metric": "点击率",
+   "realMs": 8,
+   "ms": 4910,
+   "truncated": false,
+   "value": 0.0144443192958
+  },
+  {
+   "run": "067776",
+   "i": 9,
+   "metric": "花费",
+   "realMs": 31502,
+   "ms": 1100,
+   "truncated": false,
+   "value": 207555.23
+  },
+  {
+   "run": "067776",
+   "i": 10,
+   "metric": "ROAS（平台口径）",
+   "realMs": 4592,
+   "ms": 23900,
+   "truncated": false,
+   "value": 1.83410092822
+  },
+  {
+   "run": "067776",
+   "i": 11,
+   "metric": "转化数（平台口径）",
+   "realMs": 4042,
+   "ms": 40,
+   "truncated": false,
+   "value": 3152
+  },
+  {
+   "run": "067776",
+   "i": 12,
+   "metric": "订单数",
+   "realMs": 55326,
+   "ms": 120770,
+   "truncated": true,
+   "value": 1827
+  },
+  {
+   "run": "067776",
+   "i": 15,
+   "metric": "新客数",
+   "realMs": 109419,
+   "ms": 10960,
+   "truncated": false,
+   "value": 812
+  },
+  {
+   "run": "067776",
+   "i": 13,
+   "metric": "订单金额",
+   "realMs": 220,
+   "ms": 96220,
+   "truncated": false,
+   "value": 703440
+  },
+  {
+   "run": "067776",
+   "i": 14,
+   "metric": "客单价",
+   "realMs": 303,
+   "ms": 96220,
+   "truncated": false,
+   "value": 358.349465104
+  },
+  {
+   "run": "067776",
+   "i": 16,
+   "metric": "新客首单数",
+   "realMs": 90137,
+   "ms": 840,
+   "truncated": false,
+   "value": 589
+  },
+  {
+   "run": "067776",
+   "i": 17,
+   "metric": "新客复购率",
+   "realMs": 106456,
+   "ms": 690,
+   "truncated": false,
+   "value": 0.667487684729
+  },
+  {
+   "run": "067776",
+   "i": 18,
+   "metric": "花费",
+   "realMs": 7754,
+   "ms": 13610,
+   "truncated": false,
+   "value": 207555.23
+  },
+  {
+   "run": "067776",
+   "i": 19,
+   "metric": "转化价值（平台口径）",
+   "realMs": 11237,
+   "ms": 50,
+   "truncated": false,
+   "value": 380677.24
+  },
+  {
+   "run": "067776",
+   "i": 20,
+   "metric": "ROAS（平台口径）",
+   "realMs": 4046,
+   "ms": 60,
+   "truncated": false,
+   "value": 1.83410092822
+  },
+  {
+   "run": "067776",
+   "i": 21,
+   "metric": "新客数",
+   "realMs": 29166,
+   "ms": 330,
+   "truncated": false,
+   "value": 812
+  },
+  {
+   "run": "067776",
+   "i": 22,
+   "metric": "新客复购率",
+   "realMs": 50508,
+   "ms": 1890,
+   "truncated": false,
+   "value": 0.663793103448
+  },
+  {
+   "run": "cfb5da",
+   "i": 0,
+   "metric": "花费",
+   "realMs": 3740,
+   "ms": 3680,
+   "truncated": false,
+   "value": 213891.77
+  },
+  {
+   "run": "cfb5da",
+   "i": 1,
+   "metric": "花费",
+   "realMs": 2245,
+   "ms": 1890,
+   "truncated": false,
+   "value": 213891.77
+  },
+  {
+   "run": "cfb5da",
+   "i": 2,
+   "metric": "订单数",
+   "realMs": 48299,
+   "ms": 60360,
+   "truncated": true,
+   "value": 1727
+  },
+  {
+   "run": "cfb5da",
+   "i": 3,
+   "metric": "订单金额",
+   "realMs": 151,
+   "ms": 48200,
+   "truncated": false,
+   "value": 695611
+  },
+  {
+   "run": "842f61",
+   "i": 4,
+   "metric": "花费",
+   "realMs": 4533,
+   "ms": 3440,
+   "truncated": false,
+   "value": 911830.81
+  },
+  {
+   "run": "842f61",
+   "i": 5,
+   "metric": "订单数",
+   "realMs": 60070,
+   "ms": 60430,
+   "truncated": true,
+   "value": 1885
+  },
+  {
+   "run": "842f61",
+   "i": 6,
+   "metric": "订单金额",
+   "realMs": 60089,
+   "ms": 61140,
+   "truncated": true,
+   "value": 971265
+  },
+  {
+   "run": "842f61",
+   "i": 7,
+   "metric": "订单数",
+   "realMs": 60070,
+   "ms": 60620,
+   "truncated": true,
+   "value": 3073
+  },
+  {
+   "run": "842f61",
+   "i": 8,
+   "metric": "订单金额",
+   "realMs": 60163,
+   "ms": 61290,
+   "truncated": true,
+   "value": 1170795
+  },
+  {
+   "run": "ab38e7",
+   "i": 0,
+   "metric": "花费",
+   "realMs": 3624,
+   "ms": 6150,
+   "truncated": false,
+   "value": 207555.23
+  },
+  {
+   "run": "ab38e7",
+   "i": 1,
+   "metric": "ROAS（平台口径）",
+   "realMs": 36350,
+   "ms": 23090,
+   "truncated": false,
+   "value": 1.83410092822
+  },
+  {
+   "run": "ab38e7",
+   "i": 2,
+   "metric": "转化数（平台口径）",
+   "realMs": 40130,
+   "ms": 30,
+   "truncated": false,
+   "value": 3152
+  },
+  {
+   "run": "ab38e7",
+   "i": 3,
+   "metric": "花费",
+   "realMs": 10626,
+   "ms": 25020,
+   "truncated": false,
+   "value": 207555.23
+  },
+  {
+   "run": "ab38e7",
+   "i": 4,
+   "metric": "ROAS（平台口径）",
+   "realMs": 51294,
+   "ms": 23790,
+   "truncated": false,
+   "value": 1.83410092822
+  },
+  {
+   "run": "ab38e7",
+   "i": 5,
+   "metric": "订单金额",
+   "realMs": 103057,
+   "ms": 121970,
+   "truncated": true,
+   "value": 624850
+  },
+  {
+   "run": "ab38e7",
+   "i": 6,
+   "metric": "订单数",
+   "realMs": 95,
+   "ms": 103280,
+   "truncated": false,
+   "value": 1963
+  },
+  {
+   "run": "ab38e7",
+   "i": 7,
+   "metric": "转化数（平台口径）",
+   "realMs": 39030,
+   "ms": 30,
+   "truncated": false,
+   "value": 3152
+  },
+  {
+   "run": "ab38e7",
+   "i": 8,
+   "metric": "ROAS（平台口径）",
+   "realMs": 11570,
+   "ms": 12200,
+   "truncated": false,
+   "value": 1.83410092822
+  },
+  {
+   "run": "18869a",
+   "i": 0,
+   "metric": "花费",
+   "realMs": 1010,
+   "ms": 2870,
+   "truncated": false,
+   "value": 33881.84
+  },
+  {
+   "run": "18869a",
+   "i": 1,
+   "metric": "花费",
+   "realMs": 739,
+   "ms": 2240,
+   "truncated": false,
+   "value": 207555.23
+  },
+  {
+   "run": "18869a",
+   "i": 2,
+   "metric": "花费",
+   "realMs": 10153,
+   "ms": 48100,
+   "truncated": false,
+   "value": 241437.07
+  },
+  {
+   "run": "18869a",
+   "i": 3,
+   "metric": "花费",
+   "realMs": 7224,
+   "ms": 43400,
+   "truncated": false,
+   "value": 33881.84
+  },
+  {
+   "run": "18869a",
+   "i": 4,
+   "metric": "花费",
+   "realMs": 1131,
+   "ms": 2630,
+   "truncated": false,
+   "value": 33881.84
+  },
+  {
+   "run": "18869a",
+   "i": 5,
+   "metric": "花费",
+   "realMs": 35,
+   "ms": 90,
+   "truncated": false,
+   "value": 207555.23
+  },
+  {
+   "run": "18869a",
+   "i": 6,
+   "metric": "花费",
+   "realMs": 7662,
+   "ms": 25130,
+   "truncated": false,
+   "value": 207555.23
+  },
+  {
+   "run": "f43c79",
+   "i": 0,
+   "metric": "花费",
+   "realMs": 1659,
+   "ms": 5860,
+   "truncated": false,
+   "value": 207555.23
+  },
+  {
+   "run": "f43c79",
+   "i": 1,
+   "metric": "ROAS（平台口径）",
+   "realMs": 12190,
+   "ms": 23060,
+   "truncated": false,
+   "value": 1.83410092822
+  },
+  {
+   "run": "f43c79",
+   "i": 2,
+   "metric": "转化数（平台口径）",
+   "realMs": 19,
+   "ms": 40,
+   "truncated": false,
+   "value": 3152
+  },
+  {
+   "run": "f43c79",
+   "i": 3,
+   "metric": "订单数",
+   "realMs": 83205,
+   "ms": 121160,
+   "truncated": true,
+   "value": 1709
+  },
+  {
+   "run": "f43c79",
+   "i": 5,
+   "metric": "ROAS（平台口径）",
+   "realMs": 19491,
+   "ms": 24600,
+   "truncated": false,
+   "value": 1.83410092822
+  },
+  {
+   "run": "f43c79",
+   "i": 4,
+   "metric": "订单金额",
+   "realMs": 215,
+   "ms": 106120,
+   "truncated": false,
+   "value": 703440
+  },
+  {
+   "run": "f43c79",
+   "i": 6,
+   "metric": "花费",
+   "realMs": 53,
+   "ms": 3080,
+   "truncated": false,
+   "value": 207555.23
+  }
+ ]
+}

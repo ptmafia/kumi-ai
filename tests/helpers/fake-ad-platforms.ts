@@ -125,7 +125,10 @@ function shopifyTerm(node: Record<string, unknown>, term: string): boolean {
   const value = unquote(raw);
   const list = raw.startsWith('"') ? [value] : value.split(",");
   const product = (node.product as Record<string, unknown> | undefined) ?? {};
-  if (key === "created_at") {
+  // 客户（customers 查询）按 customer_date 筛注册时间，created_at 不是它的筛选字段（https://shopify.dev/docs/api/admin-graphql/latest/queries/customers ）：
+  // 和真实店一样不按它筛（3008 真实例：新客数翻了 50–110 秒全店客户、0 条）；订单、商品照旧认 created_at
+  const isCustomer = "numberOfOrders" in node;
+  if ((key === "created_at" && !isCustomer) || (key === "customer_date" && isCustomer)) {
     const d = String(node.createdAt).slice(0, 10);
     if (op === ">=") return d >= value;
     if (op === ">") return d > value;
@@ -143,7 +146,7 @@ function shopifyTerm(node: Record<string, unknown>, term: string): boolean {
   return true;
 }
 
-/** Shopify 搜索语法的一部分：created_at 比较、name、handle:a,b、status / product_status 列表、id、product_id(s)、sku、title、(a OR b)、"带引号的值"；词之间是 AND */
+/** Shopify 搜索语法的一部分：created_at 比较（客户用 customer_date）、name、handle:a,b、status / product_status 列表、id、product_id(s)、sku、title、(a OR b)、"带引号的值"；词之间是 AND */
 function shopifyMatch(node: Record<string, unknown>, q: unknown): boolean {
   if (typeof q !== "string" || !q.trim()) return true;
   return searchTerms(q.trim()).every((t) => shopifyTerm(node, t));

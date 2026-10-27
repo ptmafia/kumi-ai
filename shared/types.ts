@@ -282,6 +282,11 @@ export type AssistantSettings = {
   /** 默认模型；不填跟工作空间默认模型 */
   providerId?: string;
   model?: string;
+  /**
+   * 默认模型是建空间时自动选的推荐模型（server/engine/kumi.ts pinRecommendedKumiModel），不是人选的：套餐后来不含这一档（试用结束、降级）时
+   * 读设置按「跟工作空间默认」算，Kumi 不会因为一个没人选过的模型停摆；人在设置里改过模型就去掉
+   */
+  modelAuto?: true;
   /** tools：自定义工具（S1-5「工具 · 逐个设置」） */
   disabled: { skills: string[]; mcps: string[]; integrations: string[]; tools: string[] };
   version: number;

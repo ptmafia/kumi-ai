@@ -58,7 +58,9 @@ import {
   callShared,
   flightOf,
   isBackgroundOrigin,
+  liveCacheClosedTtlMs,
   liveCacheTodayTtlMs,
+  liveCacheTtlFor,
   liveCacheTtlMs,
   liveGeneration,
   liveOrigin,
@@ -1236,7 +1238,7 @@ async function runSource(
       const today = dateInZone(Date.now(), o.tz);
       const now = Date.now();
       const entry: DayEntry = { ...(cacheGet<DayEntry>(dayKey)?.value ?? {}) };
-      for (const d of daysIn(j.range)) entry[d] = { rows: by.get(d) ?? [], expires: now + (d >= addDays(today, -1) ? liveCacheTodayTtlMs() : liveCacheTtlMs()) };
+      for (const d of daysIn(j.range)) entry[d] = { rows: by.get(d) ?? [], expires: now + (d >= addDays(today, -1) ? liveCacheTodayTtlMs() : liveCacheClosedTtlMs()) };
       for (const [d, e] of Object.entries(entry)) if (e.expires <= now) delete entry[d];
       const total = Object.values(entry).reduce((a, e) => a + e.rows.length, 0);
       cachePut(ctx.workspaceId, dayKey, entry, { at: now, ttlMs: Math.max(0, ...Object.values(entry).map((e) => e.expires - now)), gen: gen0, rows: total });
@@ -1481,9 +1483,9 @@ async function fetchLiveCached(ctx: Context, rt: OntologyRuntime, t: ObjectTypeD
         const started = Date.now();
         const res = await fetchLiveRaw(ctx, rt, t, { ...q, signal, onProgress: progress }, integrations);
         if (cacheable(res)) {
-          // 日期范围含今天：今天的数还在变，缓存短一些
+          // 日期范围含今天：今天的数还在变，缓存短一些；昨天以前的日子基本不再变，缓存长一些（live-cache.ts liveCacheTtlFor）
           const today = dateInZone(Date.now(), tz);
-          cachePut(ws, key, res, { at: res.fetchedAt, ttlMs: res.range && res.range.to >= today ? liveCacheTodayTtlMs() : ttl, gen, rows: res.rows.length, origin: liveOrigin(), ms: Date.now() - started });
+          cachePut(ws, key, res, { at: res.fetchedAt, ttlMs: liveCacheTtlFor(res.range?.to, today), gen, rows: res.rows.length, origin: liveOrigin(), ms: Date.now() - started });
         }
         return res;
       },

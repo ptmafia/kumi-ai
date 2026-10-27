@@ -260,7 +260,7 @@ export function IntegrationDrawer({
                   <code className="font-mono">{d.slug}</code>
                   {" · "}
                   {/* 认证方式从列表卡片挪到这里（乔布斯评审 P2-9：卡片只留人话状态） */}
-                  {integrationTags(resource).authLabel}
+                  {connection?.hosted ? "OAuth 2.0" : integrationTags(resource).authLabel}
                   {" · "}
                   <code className="font-mono">{d.baseUrl}</code>
                 </p>

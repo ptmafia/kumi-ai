@@ -398,7 +398,7 @@ export function IntegrationCredentials({
   const header = (
     <div className="flex flex-wrap items-center gap-2">
       <StatusPill tone="neutral" icon={null}>
-        {integrationTags(resource).authLabel}
+        {connection?.hosted ? "OAuth 2.0" : integrationTags(resource).authLabel}
       </StatusPill>
       <span className="text-caption text-ink-3">
         {auth === "none" && !hasHeaders ? t("不需要凭据") : scope === "user" ? t("每个人连接自己的账号，只给自己用") : t("整个工作空间共用一份凭据")}

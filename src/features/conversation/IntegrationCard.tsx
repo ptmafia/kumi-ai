@@ -80,6 +80,10 @@ export function IntegrationCard({
   /** 集成定义（托管授权按钮要知道是哪个平台、Shopify 填没填店铺） */
   const [def, setDef] = useState<{ data?: Record<string, unknown> } | null>(null);
   // 状态以集成当前的为准（K-36）：工具结果只是当时的快照，之后可能已经发布或改回草稿
+  const reloadDef = useRef<() => void>(() => {});
+  // 在新窗口里授权完成（回调页经 BroadcastChannel 通知）：OAuth 回调时服务端已经自动发布了，这里重新取发布状态——
+  // 授权窗口和对话窗口并排时对话页一直「可见」，没有 visibilitychange，不重取就停在「草稿」、接不上第一个数（ho 走查）
+  useOAuthDone(() => reloadDef.current());
   useEffect(() => {
     let live = true;
     const load = () =>
@@ -92,6 +96,7 @@ export function IntegrationCard({
         })
         .catch(() => {});
     load();
+    reloadDef.current = () => void load();
     const onVisible = () => document.visibilityState === "visible" && load();
     document.addEventListener("visibilitychange", onVisible);
     const off = onIntegrationChanged((x) => x === integration.id && load());

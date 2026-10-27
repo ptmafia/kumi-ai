@@ -732,9 +732,10 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         const done = await completeIntegrationAuth(entry, code, url.searchParams);
         await audit(done.ctx, "integration.authorize.complete", done.integration.id, { scope: done.scope, ...(done.hosted ? { hosted: true } : {}) });
         const auto = await import("./integrations/auto-publish").then((m) => m.autoPublishConnected(done.ctx, done.integration.id, lang)).catch(() => null);
-        await platformConnected(done.ctx, lang, done.integration.id);
-        // 托管授权成功、但这个账号用不了（Google 账号没有关联 Google Ads、缺权限……）：不说「已连接」，把修法写在页上，可以换个账号重新连接
+        // 托管授权成功、但这个账号用不了（Google 账号没有关联 Google Ads、缺权限……）：不说「已连接」，把修法写在页上，可以换个账号重新连接；
+        // 也不算接好（不退出接入模式）——换个账号重新连接通过后照常自动发布、接着答
         if (done.hosted && auto && "note" in auto) return sendOAuthPage(res, 200, { ...page, unusable: true, reason: auto.note });
+        await platformConnected(done.ctx, lang, done.integration.id);
         const capabilities = integrationCapabilitiesOf(lang, done.integration);
         return sendOAuthPage(res, 200, {
           ...page,

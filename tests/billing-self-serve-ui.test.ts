@@ -112,7 +112,10 @@ test("减少确认框：步进器、最少说明、四问（日期、下期金�
   assert.equal(seatReduceFacts(sub({ editors: 6 }), 6).min, "最少 6 个：套餐含 5 个，现在有 6 位编辑者（含所有者）占着席位。要减得更多，先在「成员」把不需要搭建的人改为成员或查看者。");
   assert.match(seatReduceFacts(sub({ interval: "year", price: { currency: "USD", base: 502_800, extraSeat: 42_000 } }), 5).rows[1]!.text, /每年共付 \$5,028（不含税），比现在少 \$840/);
   const html = renderToStaticMarkup(h(SeatReduceBody, { sub: sub(), n: 5, setN: noop, onManageMembers: noop }));
-  assert.match(html, /aria-label="减少一个"[^>]*disabled/);
+  // 到边界用 aria-disabled（不用 disabled）：键盘按到边界时焦点留在按钮上，不掉到对话框外
+  assert.match(html, /aria-label="减少一个"[^>]*aria-disabled="true"/);
+  assert.doesNotMatch(html, /aria-label="减少一个"[^>]* disabled=""/);
+  assert.match(html, /aria-label="增加一个"[^>]*aria-disabled="false"/);
   assert.match(html, /aria-label="增加一个"/);
   assert.match(html, /aria-live="polite"/);
   assert.match(text(html), /下个周期起的席位数/);

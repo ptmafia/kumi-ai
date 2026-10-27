@@ -11,7 +11,7 @@ import { Facts } from "./Facts";
 
 /**
  * 减少确认框的正文（B2）：步进器「下个周期起的席位数」、最少多少（为什么）、四问。纯展示（测试直接渲染）。
- * 步进器是两个按钮夹着一个数：到边界时按钮禁用；数字变化读屏会读（aria-live）。
+ * 步进器是两个按钮夹着一个数：到边界时按钮 aria-disabled（不用 disabled：键盘按到边界时焦点留在按钮上）；数字变化读屏会读（aria-live）。
  */
 export function SeatReduceBody({ sub, n, setN, onManageMembers }: { sub: SubscriptionView; n: number; setN: (n: number) => void; onManageMembers: () => void }) {
   const s = seatReduce(sub);
@@ -26,13 +26,13 @@ export function SeatReduceBody({ sub, n, setN, onManageMembers }: { sub: Subscri
             {t("下个周期起的席位数")}
           </span>
           <div role="group" aria-labelledby="seat-reduce-label" className="flex items-center gap-1.5">
-            <Button type="button" variant="secondary" size="icon-sm" aria-label={t("减少一个")} disabled={n <= min} onClick={() => setN(Math.max(min, n - 1))}>
+            <Button type="button" variant="secondary" size="icon-sm" aria-label={t("减少一个")} aria-disabled={n <= min} className="aria-disabled:pointer-events-none aria-disabled:opacity-40" onClick={() => n > min && setN(n - 1)}>
               <Minus />
             </Button>
             <output aria-live="polite" data-seat-reduce-value className="min-w-[2.5rem] text-center font-serif text-title-sm font-semibold text-ink tabular-nums">
               {n}
             </output>
-            <Button type="button" variant="secondary" size="icon-sm" aria-label={t("增加一个")} disabled={n >= max} onClick={() => setN(Math.min(max, n + 1))}>
+            <Button type="button" variant="secondary" size="icon-sm" aria-label={t("增加一个")} aria-disabled={n >= max} className="aria-disabled:pointer-events-none aria-disabled:opacity-40" onClick={() => n < max && setN(n + 1)}>
               <Plus />
             </Button>
           </div>

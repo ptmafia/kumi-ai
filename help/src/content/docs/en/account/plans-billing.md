@@ -16,7 +16,7 @@ Kumi bills by "workspace plan + Editor seats + monthly credits". The plan decide
 Why bill this way? Everything you build in Kumi is an asset that stays and gets reused (see [Everything is an asset](/en/philosophy/everything-is-an-asset/)): the people who build assets (Editors) are billed by seat, and the people who use them (Members, Viewers) are unlimited. What really varies with use is the model and execution service, so that's billed in credits. By the end of this page you'll understand every item on the "Plans & billing" page, and know what to do when credits run out, or when you want to upgrade, pay yearly, or pay by Japanese 請求書 (invoice).
 
 :::note[Before you start]
-- **Who can manage it**: only owners can open **Workspace settings → Plans & billing** to upgrade, change plans, buy credits, add seats, change the payment method and billing details, and view invoices. Others only see their own usage under **Workspace settings → Usage**.
+- **Who can manage it**: only owners can open **Workspace settings → Plans & billing** to upgrade, change plans, buy credits, add or reduce seats, cancel, change the payment method and billing details, and view invoices. Others only see their own usage under **Workspace settings → Usage**.
 - **The row in the account menu**: below the workspace name, a row shows the plan status (for example "Pro trial · 9 days left", "Starter · Payment overdue"). Owners go to "Plans & billing" when they click it; others go to "Usage".
 - **The page is authoritative for prices**: below are current prices. When Kumi changes prices, existing subscriptions keep the price they signed up at until renewal.
 :::
@@ -87,7 +87,7 @@ Prices exclude tax. Yen prices have 10% consumption tax added at payment.
 | Forecasts this period's usage from the last 7 days; when credits are expected to run out before the period ends within a week, alerts owners early (in-app + email) and editors (in-app, opening Usage); notifies you at 80% and 100%, and emails when credits and the borrowing buffer run out | After an alert, buy credits, upgrade, or adjust usage with your editors |
 | Notifies you when a member is blocked by the plan or credits (once per 24 hours for the same reason) | Handle members' upgrade requests |
 | Upgrades take effect immediately, with the difference prorated by remaining days; downgrades take effect at the end of the cycle | Confirm the amount for a plan change |
-| Writes every plan change, added seat, credit purchase and cancellation to the audit log | Maintain billing details and download invoices |
+| Writes every plan change, seat change, credit purchase and cancellation to the audit log | Maintain billing details and download invoices |
 
 ## Upgrade or change plan step by step
 
@@ -114,8 +114,21 @@ Free can't buy credits; upgrade first.
 
 - Owners and Editors take seats; Members and Viewers don't. The **Editor seats** section says "Editors 3 / 5 (including owners; members and viewers don't use seats)", with **Manage members** next to it to go to the Members page.
 - When promoting a Member to Editor, inviting an Editor, or transferring ownership to a Member or Viewer without enough seats, the dialog "Add 1 editor seat(s)?" appears, stating how many Editor seats you go from and to, how much is charged for the rest of this period by remaining days, and the new monthly total. Click **Confirm and pay** to take effect immediately.
-- With extra seats, the line below spells out what you pay for: "Seats: 7 = 5 included + 2 extra ($35/month each). 4 currently unused. To reduce extra seats: Contact us". Extra seats are charged every month, even when unused.
-- Adding seats yourself only works when paying automatically by card with an active subscription; otherwise you'll see "All editor seats are in use (…). Contact us to add seats". To reduce seats you've bought, contact Kumi.
+- With extra seats, the line below spells out what you pay for: "Seats: 7 = 5 included + 2 extra ($35/month each). 3 currently unused." Extra seats are charged every month, even when unused.
+- Adding and reducing seats yourself only works when paying automatically by card with an active subscription; otherwise you'll see "All editor seats are in use (…). Contact us to add seats". For bank-transfer plans, contact Kumi to reduce seats too.
+
+### Reduce extra seats
+
+When extra seats are empty, the **Editor seats** section says "Empty extra seats are still billed every month. You can reduce them; the change starts next billing period." with **Reduce seats** next to it.
+
+1. Click **Reduce seats** and pick a number under **Seats from next period** with − / + (it starts at the lowest allowed). A line below says how low you can go and why, such as "At least 5: the plan includes 5 editor seats, which can't be removed."
+2. The dialog answers four questions: **When** ("From 2026-11-16 (next billing period) you'll have 5; until then all 7 seats stay usable."), **Money** ("From 2026-11-16 you'll pay $499 (excl. tax) a month in total, $70 less than now. This period's payment isn't refunded."), **What stops** (nothing; current editors aren't affected) and **Can I undo it**.
+3. Click **Reduce seats**. The seats section then shows "Scheduled: 5 seats from 2026-11-16, $70 less a month. Until then all 7 seats stay usable; this period's payment isn't refunded." with **Undo reduction**; the current plan card's next payment uses the new amount, with "This period $569; from 2026-11-16, 2 fewer extra seats: $499 a month" below.
+4. Click **Undo reduction** before that date to keep your seats at the current price.
+
+- **Not below your editor count**: owners, editors and pending editor invites all use seats. When every extra seat is in use there's no **Reduce seats** button; it says "Every extra seat is in use. To reduce seats, first change people who don't need to build to Member or Viewer in Members (they don't use seats), then come back."
+- **After scheduling a reduction**: you can add editors up to next period's seat count; beyond that you're asked to undo the reduction first. While a plan change is scheduled, change seats after it takes effect.
+- **No prorated refund**: this period's extra-seat charges aren't refunded; the new seat count is billed from the next period.
 
 ## Payment method, billing details and invoices
 
@@ -139,10 +152,11 @@ For contract customers among Japanese companies, Kumi can collect payment by 請
 ## Trials, cancellation and overdue payment
 
 - **Pro trial**: when creating a workspace, if neither this email nor this company email domain has had a trial before, a 14-day Pro trial with 2,000 credits starts automatically, with no payment method required. Trials registered with a personal email (common free email services) only include the Economy and Standard tiers, with at most 500 credits used per day. You're reminded 3 days before it ends; at the end it switches to Free automatically with no charge, and all data is kept. Choosing a plan during the trial ends the trial immediately and starts billing from today; credits left from the trial are forfeited, while purchased credits aren't affected.
-- **Cancel anytime**: monthly and yearly plans can both be canceled at any time with **Cancel plan** in **Current plan**. You keep the plan until the end of the current period (this month's period for monthly, this year for yearly); after that it doesn't renew and switches to Free. The period already paid isn't refunded, and yearly plans aren't refunded by month. Existing editors, apps and data are kept and keep working, but you can't add beyond Free's limits; credits you've bought remain usable for 12 months. Before the end date, you can click **Renew plan**. This rule is always shown on the current plan card and at the bottom of the upgrade dialog, so you see it before you buy.
+- **Cancel anytime**: monthly and yearly plans can both be canceled at any time with **Cancel plan** in **Current plan**; the dialog spells out when it takes effect, the money, what changes and whether you can undo it. You keep the plan until the end of the current period (this month's period for monthly, this year for yearly); after that it doesn't renew and switches to Free. The period already paid isn't refunded, and yearly plans aren't refunded by month. Existing editors, apps and data are kept and keep working, but you can't add beyond Free's limits; credits you've bought remain usable for 12 months. Before the end date, you can click **Renew plan**. This rule is always shown on the current plan card and at the bottom of the upgrade dialog, so you see it before you buy.
 - **Bank transfer**: never renews automatically. Payment instructions for the next period appear in "Plans & billing" 7 days before the end date; if you don't renew, there's nothing to pay.
 - **Enterprise and client workspaces**: contract plans; renewal and cancellation follow your contract. Contact your Kumi representative.
-- **Overdue payment**: when a card renewal fails, it says "The renewal payment didn't go through. Update your payment method", with the main button **Update payment method**; when a bank transfer isn't paid by the deadline, it says "Your plan has ended and payment hasn't arrived yet", with the main button **View payment instructions**. After 14 days overdue, only Kumi models are paused (models with your own API key keep working, and the execution service isn't affected); after 30 days, it switches to Free. You can't cancel yourself while a payment is overdue.
+- **Overdue payment**: when a card renewal fails, it says "The renewal payment didn't go through. Update your payment method", with the main button **Update payment method**; when a bank transfer isn't paid by the deadline, it says "Your plan has ended and payment hasn't arrived yet", with the main button **View payment instructions**. After 14 days overdue, only Kumi models are paused (models with your own API key keep working, and the execution service isn't affected); after 30 days, it switches to Free.
+- **Cancel while overdue**: while a payment is overdue the card also says "Don't want to continue? You can also cancel: the workspace switches to Free right away, you won't be charged again, and all data stays." with **Cancel plan**. The dialog "Cancel and switch to Free now?" says: **When** — now; **Money** — your card won't be charged again, including no automatic retry of the failed payment (bank transfer: the unpaid payment notice is voided), and earlier payments aren't refunded; **What changes** — the same as canceling above, and paused Kumi models resume within Free's credits; **Can I undo it** — no, it takes effect immediately, but you can upgrade again any time and your data is still there.
 
 ## What happens when credits run out
 

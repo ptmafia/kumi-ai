@@ -1,6 +1,6 @@
 # Kumi 主题规范（design system）
 
-这份文档写的是 Kumi 的视觉规则：颜色、文字、间距、圆角与阴影、图标、动效、层级，以及暗色模式的现状。
+这份文档写的是 Kumi 的视觉规则：颜色、文字、间距、圆角与阴影、图标、动效、层级，以及暗色模式。
 取值的唯一来源是 `src/styles/tokens.css`（`@theme` 把变量映射成 Tailwind 类）；交互规则（对话框、按钮位置、吸顶、截断、点击目标）见 `docs/ui-patterns.md`，文案见 `docs/copy-style.md`，标志与色板见 [brand.md](brand.md)。
 能机械检查的部分由 `tests/design-lint.test.ts` 守住（规则编号写在各节末尾，汇总见第 11 节）。
 
@@ -234,22 +234,28 @@ Agent 标识色 `agent-{blue,violet,teal}-{bg,fg}` 只给 AgentAvatar、应用�
 
 ## 10. 暗色模式
 
-**现状**：应用本体没有暗色。没有 `dark:` 类与 `prefers-color-scheme`；`html { color-scheme: light }`（`src/styles/base.css`），系统暗色时表单控件与滚动条也保持浅色。
+**外观三选一**：跟随系统（默认）/ 浅色 / 深色，入口在账号菜单「外观 ›」（语言上面一行，触发行右侧小字写当前选择），选中即生效、不刷新。选择存在账号上（`users.theme`，`PATCH /auth/theme`，换设备一致），本机另记一份（`localStorage["kumi-theme"]`）给 `index.html` 的首帧脚本用（深色时不闪白），cookie `kumi-theme` 给服务端渲染的页面用。逻辑在 `src/lib/theme.ts`：系统切换时跟随、别的标签页换了同步、换的那一帧关掉全站过渡（`[data-theme-switching]`）、`theme-color` 跟着 `--canvas`。设计见 [2026-10-26-dk-design.md](superpowers/specs/2026-10-26-dk-design.md)。
 
-**例外**：MCP Apps 确认卡（`src/mcp-app/confirm/`，嵌在外部 AI 客户端的对话里）跟随宿主的亮 / 暗主题。暗色取值在 `src/styles/tokens-dark.css`（`:root[data-theme="dark"]`，按下面第 3 条的方向），只有确认卡引入；不放进 tokens.css，因为标志素材与应用模板主题的生成脚本从 tokens.css 按变量名取色。走查脚本（如 `scripts/onboarding-walkthrough.mjs`）也注入它预看新组件的暗色取值。
+**取值**：`src/styles/tokens-dark.css`（`:root[data-theme="dark"]`，`src/styles/index.css` 在 tokens.css 之后引入）。方向：暖炭底（不是纯黑）+ 米白文字；越上层越亮（canvas → surface → surface-2 → selected）；品牌蓝提亮一档（强调色 `#93a6f2`，对 canvas 7.3:1）；状态色低明度底、高明度字；Agent 标识色、数据色（dataviz 参考调色板的暗色列，对卡片底校验过）、阴影（更深的黑，层级主要靠边框）各有暗色值；标志用品牌规范里深色底的浅色版（应用图标自带深蓝底，不变）。不放进 tokens.css：标志素材与应用模板主题的生成脚本按变量名从 tokens.css 取色。
 
-**做暗色时的方向**（上线前不做，记在 [LAUNCH-CHECKLIST.md](LAUNCH-CHECKLIST.md)「以后再做」）：
+**只在暗色里不同的几个语义 token**（浅色就是原来的值，`var()` 指过去）：浮层的底 / 高亮行 / 分隔线 `--raised` / `--raised-hover` / `--raised-divider`（菜单、下拉、弹出层、提示，暗色里比侧栏更亮）；键盘焦点环 `--focus-ring` / `--focus-ring-err`（暗色 0.7 不透明度，对各级表面 ≥ 3:1）；关着的开关轨道 `--switch-off`。暗色下应用页的 iframe 四周留 8px、圆角加框（`[data-app-page-frame]`，base.css），浅色应用不和深色侧栏硬切。
 
-1. 颜色已经全部走 CSS 变量，做暗色的主要工作是给应用加一组 `:root[data-theme="dark"]` 取值（可从 tokens-dark.css 起步），业务代码基本不用动。
-2. 先清掉三类阻碍：页面里的透明度修饰（`/60`、`/90`）、以 `bg-ink` 做的反色块（主按钮、提示气泡、未保存浮条——暗色下要换成浅底深字）、阴影里写死的暖棕 rgb。
-3. 暗色的纸色方向：暖炭底（而不是纯黑）+ 米白文字，品牌蓝提亮一档保证焦点环可见；状态色的底改为低明度、字改为高明度。
-4. 入口放在账号菜单「外观：跟随系统 / 浅色 / 深色」，默认跟随系统。
+**写新界面时**：照常只用语义类与 `var(--*)`，不写 `dark:` 变体；新加颜色 token 必须同时在 tokens-dark.css 写暗色值（lint 规则 18.2）；阴影这类复合值在 `:root` 定义变量、`@theme` 里引用（规则 18.1）。以 `bg-ink` 做的反色块（主按钮、提示气泡、未保存浮条）在暗色下自然变成浅底深字，不用另写。
+
+**对比度**：`tests/theme-contrast.test.ts` 两种外观逐对计算——正文类（ink / ink-2 / ink-3 在各级表面与用户气泡上、强调色、五种状态字、Agent 标识字、主按钮）≥ 4.5:1，焦点环、完成标记、图表系列色 ≥ 3:1。暗色没有例外；浅色有几对原本就差一点（ink-3 在 hover / selected / 用户气泡上，数据色 3–5），测试里列为已知、数值变了会提醒。
+
+**不跟着变的**：模型生成的 HTML 资产与邮件预览（文档，作者写的颜色原样显示，iframe 元素用两种外观都是白色的 `--paper`）；叠在图片上的字（`--on-media`）；旧版 SDK 的应用；邮件；帮助站（Starlight 自带暗色）。
+
+**嵌入的界面**：应用、工具界面、外部 MCP 界面经 MCP Apps 的 `hostContext.theme` 拿到当前外观，变了收到 `ui/notifications/host-context-changed`。应用模板的 `kumi-theme.css` 带同一套暗色块，`<html data-kumi-theme="follow">` 时 `kumi-sdk.js` 把外观写到 `<html data-theme>`（握手前先按系统猜）。模板默认不跟随：模型写的应用常带写死的颜色，跟随会深底深字，等内置技能说明补上暗色要求后再默认打开。MCP Apps 确认卡（`src/mcp-app/confirm/`）跟随外部客户端的主题。
+
+**服务端页面**：OAuth 回调页、MCP 授权出错页用 `server/page-tokens.ts` 的浅 / 暗两套色值（测试核对与 tokens 一致），cookie 选了浅 / 深就照它，否则按 `prefers-color-scheme`。
 
 ## 11. 守门的 lint（tests/design-lint.test.ts）
 
 | 规则 | 内容 |
 |---|---|
 | 1 | 色值字面量只在 tokens.css（与 tokens-dark.css） |
+| 18 | 颜色能跟着外观换：`@theme` 里不写色值；每个颜色变量都有暗色值；`server/` 下的色值只在 `page-tokens.ts`；`src` 里不写 CSS 颜色关键字（`fill="white"`、画布 `fillStyle`） |
 | 2、6 | 只用字阶、语义色、刻度内圆角、规定的阴影，不用 Tailwind 自带调色板与旧别名 |
 | 3 | 不引用旧设计库（`@ptengine/design-components`、`next-themes`） |
 | 4 | 带 `danger` 按钮的文件必须用 `ConfirmDialog` |

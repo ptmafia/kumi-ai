@@ -22,6 +22,7 @@ import { platformPublishConfig, platformTrustedHosts } from "./engine/cloudflare
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { COMPRESS_MIN_BYTES, compress, requestEncoding } from "./compress";
 import { z } from "zod";
+import { THEME_PREFS } from "../shared/theme.ts";
 import { IsNull, LessThan, Not, MoreThan } from "typeorm";
 import { subagentUsageByRoot } from "../shared/run-usage.ts";
 import { laneConversation } from "./engine/durable/lanes.ts";
@@ -572,6 +573,13 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         const b = parse(z.object({ locale: z.enum(["zh", "en", "ja"]) }), await json(req, 1000));
         await repo(Users).update({ id: me.id }, { locale: b.locale });
         return send(res, { ok: true, locale: b.locale });
+      }
+      // 外观（个人菜单里切换，docs/superpowers/specs/2026-10-26-dk-design.md）：存在账号上，换设备也一样
+      if (method === "PATCH" && parts[1] === "theme" && parts.length === 2) {
+        const me = await requireUser(req);
+        const b = parse(z.object({ theme: z.enum(THEME_PREFS) }), await json(req, 1000));
+        await repo(Users).update({ id: me.id }, { theme: b.theme });
+        return send(res, { ok: true, theme: b.theme });
       }
       // 账号设置：改显示名、改密码（改密码后其他设备上的登录全部失效，当前这个保留）
       if (method === "PATCH" && parts[1] === "profile" && parts.length === 2) {

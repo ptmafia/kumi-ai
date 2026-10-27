@@ -267,7 +267,8 @@ export function AppPage({
           onDismiss={() => runner.setDenied(null)}
         />
       )}
-      <div className="min-h-0 flex-1">
+      {/* 暗色下留边加框（base.css）：应用多半是自己的浅色，整块铺满会和深色侧栏硬切（设计复核 I-4） */}
+      <div data-app-page-frame className="min-h-0 flex-1">
         <AppFrame key={runner.frameKey} ref={runner.frame} url={runner.entryUrl} title={detail.name} />
       </div>
     </div>

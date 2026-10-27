@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { Brain, Check, ChevronsUpDown, CreditCard, Languages, LogOut, Mail, Plus, Settings, ShieldCheck, UserCog } from "lucide-react";
+import { Brain, Check, ChevronsUpDown, CreditCard, Languages, LogOut, Mail, Monitor, Moon, Plus, Settings, ShieldCheck, Sun, SunMoon, UserCog } from "lucide-react";
 import { toast } from "sonner";
 import { patch, post, setWorkspace, workspaceId } from "@/api";
 import { applyLocale, locale, t } from "@/lib/i18n";
+import { chooseTheme, useResolvedTheme, useThemePref, type ThemePref } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import { LOCALES, LOCALE_LABEL, type Locale } from "../../shared/i18n/index.ts";
 import type { Bootstrap } from "../../shared/types";
@@ -54,10 +55,17 @@ function Avatar({ name, className }: { name: string; className?: string }) {
   );
 }
 
+/** 外观的三个选项（docs/superpowers/specs/2026-10-26-dk-design.md §二）：图标只是装饰 */
+const THEME_OPTIONS: { value: ThemePref; label: () => string; Icon: typeof Monitor }[] = [
+  { value: "system", label: () => t("跟随系统"), Icon: Monitor },
+  { value: "light", label: () => t("浅色"), Icon: Sun },
+  { value: "dark", label: () => t("深色"), Icon: Moon },
+];
+
 /**
  * 侧栏底部的账号行与账号菜单（docs/ui-patterns.md「侧栏结构」）：底部只有一行——头像、显示名、第二行小字是当前工作空间；
  * 收起的图标栏里只有头像（悬停提示名字）。点开（向上弹出、不出窗口）依次是：
- * 工作空间（名称 + 我的角色，› 子菜单：切换 / 新建）→ 工作空间设置 → 账号设置 → 语言 ›（中文 / English / 日本語）
+ * 工作空间（名称 + 我的角色，› 子菜单：切换 / 新建）→ 工作空间设置 → 账号设置 → 个性化 → 外观 ›（跟随系统 / 浅色 / 深色）→ 语言 ›（中文 / English / 日本語）
  * → 平台管理（只给平台管理员）→ 退出登录。键盘：Enter / 空格打开、方向键移动、→ 打开子菜单、← 回到上一级，
  * Esc 关闭整个菜单，焦点回到账号行（Radix）。
  */
@@ -122,6 +130,15 @@ export function AccountMenu({ data, refresh, onSignedOut, compact = false }: { d
       toast.error((e as Error).message);
     }
   };
+
+  /** 切换外观：立即生效（不刷新），存到账号上（换设备也一样）；存不上就退回原来的并提示 */
+  const themeChoice = useThemePref();
+  const themeNow = useResolvedTheme();
+  const themeChoiceLabel = THEME_OPTIONS.find((o) => o.value === themeChoice)?.label() ?? "";
+  const themeNowLabel = themeNow === "dark" ? t("深色") : t("浅色");
+  const themeHint = themeChoice === "system" ? `${themeChoiceLabel} · ${themeNowLabel}` : themeChoiceLabel;
+  const switchTheme = (p: ThemePref) =>
+    void chooseTheme(p, { save: (p) => patch("/auth/theme", { theme: p }), notify: (e) => toast.error(t("外观没有换成：{error}", { error: e.message })) });
 
   /** 编辑器有未保存的更改时，先确认再切换（spec §9.4）。把 Promise 交回去：切换失败时编辑器的一次性放行随之作废（终审 Minor 4） */
   const switchTo = (id: string) => {
@@ -238,6 +255,25 @@ export function AccountMenu({ data, refresh, onSignedOut, compact = false }: { d
             <Brain />
             {t("个性化")}
           </DropdownMenuItem>
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger data-account-theme>
+              <SunMoon />
+              <span className="shrink-0">{t("外观")}</span>
+              {/* 不打开也知道现在是什么；跟随系统时写出此刻实际是哪种（跟随系统 · 深色）。窄屏放不下时截断，悬停看全 */}
+              <span className="ml-auto min-w-0 truncate text-right text-micro text-ink-3" title={themeHint}>
+                {themeHint}
+              </span>
+            </DropdownMenuSubTrigger>
+            <DropdownMenuSubContent className="w-48 max-md:w-[min(12rem,calc(100vw-236px))]">
+              {THEME_OPTIONS.map(({ value: p, label, Icon }) => (
+                <DropdownMenuItem key={p} role="menuitemradio" aria-checked={p === themeChoice} data-theme-option={p} onSelect={() => switchTheme(p)}>
+                  <Icon aria-hidden />
+                  <span className="min-w-0 flex-1">{label()}</span>
+                  <Check aria-hidden className={cn("size-4 text-ink", p === themeChoice ? "visible" : "invisible")} />
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
           <DropdownMenuSub>
             <DropdownMenuSubTrigger>
               <Languages />

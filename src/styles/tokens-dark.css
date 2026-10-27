@@ -1,8 +1,11 @@
 /*
- * 暗色取值（docs/design-system.md §10 的方向：暖炭底 + 米白文字，品牌蓝提亮一档，状态色低明度底、高明度字）。
- * 应用本体还没有暗色；目前只有 MCP Apps 确认卡（src/mcp-app/confirm/app.css 引入）跟随宿主的暗色主题时用它。
+ * 暗色取值（docs/design-system.md §10；设计 docs/superpowers/specs/2026-10-26-dk-design.md §四）：暖炭底 + 米白文字，越上层越亮，
+ * 品牌蓝提亮一档，状态色低明度底、高明度字，阴影换成更深的黑、层级主要靠边框。
+ * 应用本体（src/styles/index.css 引入，<html data-theme="dark"> 时生效，src/lib/theme.ts 负责切换）与 MCP Apps 确认卡（src/mcp-app/confirm/app.css）共用。
  * 单独一个文件、不放进 tokens.css：标志素材（scripts/brand/gen-brand.mjs）与应用模板主题（scripts/gen-builtin-skills.mjs）
- * 都从 tokens.css 里按变量名取色，混进暗色取值会把浅色覆盖掉。色值字面量只允许出现在 tokens.css 与这里（design-lint 规则 1）。
+ * 都从 tokens.css 里按变量名取色，混进暗色取值会把浅色覆盖掉；模板的暗色块由生成脚本另读这个文件生成。
+ * 守门：tokens.css 里每个颜色变量这里都要有暗色值（design-lint 规则 18.2）；对比度两种外观都由 tests/theme-contrast.test.ts 逐对计算。
+ * 色值字面量只允许出现在 tokens.css 与这里（design-lint 规则 1）。
  */
 :root[data-theme="dark"] {
   color-scheme: dark;
@@ -17,26 +20,78 @@
   --ink: #ede9e2;
   --ink-2: #cdc6bb;
   --ink-3: #a9a195;
-  --ink-4: #8e867a;
+  --ink-4: #9a9286;
   --ink-inverse: #1d1c1a;
-  --accent-ink: #93a6f2;
-  --accent-soft: #2b3254;
+  --accent-ink: var(--brand-600);
+  --accent-soft: var(--brand-100);
   --accent-ring: rgb(147 166 242 / 0.3);
   --user-bubble: #34312c;
-  --overlay: rgb(0 0 0 / 0.5);
+  /* 遮罩：暗底上 0.5 太淡，抽屉后面的浅色主按钮仍抢眼（设计复核） */
+  --overlay: rgb(0 0 0 / 0.65);
   --ok-bg: #20352a;
   --ok-fg: #93cca2;
   --ok-mark: #84b391;
   --warn-bg: #3b2f1b;
   --warn-fg: #e6bb72;
   --warn-border: #5b4827;
-  --warn-surface: #2a241a;
+  /* 确认卡整块底：饱和度减半，大面积不发浑（设计复核） */
+  --warn-surface: #28241e;
   --err-bg: #3e2521;
   --err-fg: #f1a397;
   --err-border: #5d342c;
   --err-surface: #2e201d;
   --neutral-bg: #35322d;
   --neutral-fg: #c1b9ad;
-  --info-bg: #2b3254;
+  --info-bg: var(--brand-100);
   --info-fg: #adbcf6;
+
+  /* 品牌色板：强调色提亮一档（#3b5bdb 在暖炭底上只有 2.9:1，#93a6f2 是 7.3:1）；字标与界面墨色一致 */
+  --brand-600: #93a6f2;
+  --brand-500: #8f93f7;
+  --brand-300: #a5b4fc;
+  --brand-100: #2b3254;
+  --brand-ink: #ede9e2;
+
+  /* Agent 标识色：低明度底 + 高明度字 */
+  --agent-blue-bg: #262d45;
+  --agent-blue-fg: #a9b7ec;
+  --agent-violet-bg: #322a42;
+  --agent-violet-fg: #c4ade6;
+  --agent-teal-bg: #1f3532;
+  --agent-teal-fg: #8fcdc2;
+
+  /* 数据色：同八个色相、为暗底重新取的阶（dataviz 参考调色板的暗色列）。对卡片底 #252421 跑过校验脚本：
+     八色都 ≥ 3:1，相邻两色色觉障碍 ΔE ≥ 8.4、正常视觉 ≥ 19.3 */
+  --data-1: #3987e5;
+  --data-2: #d95926;
+  --data-3: #199e70;
+  --data-4: #c98500;
+  --data-5: #d55181;
+  --data-6: #008300;
+  --data-7: #9085e9;
+  --data-8: #e66767;
+
+  /* 标志：深色底上用品牌规范的浅色版（白色圆点 + 淡紫弧线，与 public/brand/logo-white.svg 同一套）；应用图标自带深蓝底，不变 */
+  --logo-dot-from: var(--logo-white-dot-from);
+  --logo-dot-to: var(--logo-white-dot-to);
+  --logo-dot-light-from: var(--logo-white-dot-light-from);
+  --logo-dot-light-to: var(--logo-white-dot-light-to);
+  --logo-arc-1-from: var(--logo-white-arc-from);
+  --logo-arc-1-to: var(--logo-white-arc-to);
+  --logo-arc-2-from: var(--logo-white-arc-from);
+  --logo-arc-2-to: var(--logo-white-arc-to);
+  --logo-arc-3-from: var(--logo-white-arc-from);
+  --logo-arc-3-to: var(--logo-white-arc-to);
+
+  /* 浮层比侧栏（surface-2）更亮；高亮行再亮一档；焦点环 0.7 不透明度对各级表面 ≥ 3:1；关着的开关轨道 ≥ 3:1（设计复核 I-1～I-3） */
+  --raised: #33302b;
+  --raised-hover: #3a3731;
+  --raised-divider: #45413a;
+  --focus-ring: rgb(147 166 242 / 0.7);
+  --focus-ring-err: rgb(241 163 151 / 0.7);
+  --switch-off: #7d766b;
+
+  /* 阴影：暗底上暖棕阴影看不见，换成更深的黑 */
+  --composer-shadow: 0 2px 10px rgb(0 0 0 / 0.32);
+  --pop-shadow: 0 12px 32px rgb(0 0 0 / 0.5);
 }

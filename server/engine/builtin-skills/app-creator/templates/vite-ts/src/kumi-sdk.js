@@ -144,6 +144,13 @@ export function postMessageTransport({ self = globalThis.window, target = global
 const READ_TIMEOUT_MS = 90000;
 const readCapability = (c) => typeof c === "string" && c.startsWith("ontology.") && c !== "ontology.action";
 
+/** 跟着 Kumi 的外观：页面写了 <html data-kumi-theme="follow"> 才跟（模板默认写了），把 light / dark 写到 <html data-theme>，kumi-theme.css 的暗色块随之生效 */
+function followTheme(theme) {
+  const el = globalThis.document?.documentElement;
+  if (!el || el.getAttribute("data-kumi-theme") !== "follow") return;
+  if (theme === "light" || theme === "dark") el.setAttribute("data-theme", theme);
+}
+
 export function createKumi({ transport, self, target, timeoutMs = 10000, invokeTimeoutMs = READ_TIMEOUT_MS, appInfo = { name: "kumi-app", version: "1.0.0" }, autoResize = true } = {}) {
   const t = transport ?? postMessageTransport({ ...(self ? { self } : {}), ...(target ? { target } : {}) });
   const pending = new Map();
@@ -160,6 +167,7 @@ export function createKumi({ transport, self, target, timeoutMs = 10000, invokeT
   const applyContext = (c) => {
     if (!c || typeof c !== "object") return;
     for (const k of ["theme", "locale", "timeZone", "displayMode", "availableDisplayModes", "containerDimensions", "platform"]) if (c[k] !== undefined) host[k] = c[k];
+    followTheme(host.theme);
   };
 
   t.start(async (m, origin) => {

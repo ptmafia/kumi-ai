@@ -11,7 +11,7 @@ const bigintToNumber = {
     v === null || v === undefined ? null : Number(v),
 };
 
-export type UserRow = { id: string; email: string; name: string; password: string; createdAt: number; locale?: string | null; /** 邮箱验证时间（迁移 1758000050000-Billing；写入见 server/email-verify.ts）：PLATFORM_ADMIN_EMAILS 只认已验证的；改邮箱后清空 */ emailVerifiedAt?: number | null };
+export type UserRow = { id: string; email: string; name: string; password: string; createdAt: number; locale?: string | null; /** 外观（system / light / dark），空 = 按本机 / 系统（迁移 1758000079700-UserTheme） */ theme?: string | null; /** 邮箱验证时间（迁移 1758000050000-Billing；写入见 server/email-verify.ts）：PLATFORM_ADMIN_EMAILS 只认已验证的；改邮箱后清空 */ emailVerifiedAt?: number | null };
 export type AuthSessionRow = { token: string; userId: string; expiresAt: number };
 export type WorkspaceRow = { id: string; name: string; createdAt: number; settings: string };
 /** ruleMail：自动规则的每日汇总邮件开关（1 = 收，默认），迁移 1758000040000-OntologyP1；
@@ -620,6 +620,8 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       createdAt: ms({ nullable: false }),
       // 界面语言（zh / en / ja），空 = 跟随浏览器
       locale: key({ nullable: true, length: 16 }),
+      // 外观（system / light / dark），空 = 按本机 / 系统（docs/superpowers/specs/2026-10-26-dk-design.md）
+      theme: key({ nullable: true, length: 16 }),
       // 邮箱验证时间（迁移 1758000050000-Billing）：平台管理员按邮箱识别时只认已验证的
       emailVerifiedAt: ms({ nullable: true }),
     },

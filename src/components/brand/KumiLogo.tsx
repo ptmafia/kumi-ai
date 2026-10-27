@@ -206,7 +206,7 @@ export function KumiLogo({
     variant === "color"
       ? "var(--brand-ink)"
       : variant === "white"
-        ? "var(--ink-inverse)"
+        ? "var(--logo-white-dot-from)"
         : "currentColor";
   return (
     <svg

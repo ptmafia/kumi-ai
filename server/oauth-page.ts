@@ -3,7 +3,8 @@
  *
  * 四种状态：ok（已连接）、denied（在平台上拒绝 / 取消）、expired（state 过期、用过或换了浏览器）、error（换 token 等出错）。
  * - 自包含：样式与脚本内联（CSP nonce），只引用同源的品牌图（/brand/*.svg）与服务图标的 data: URL，不加载任何外部资源；
- *   色值与 src/styles/tokens.css 同一套（服务端打包后拿不到 src/，所以在 PAGE_TOKENS 里抄一份，tests/oauth-page.test.ts 逐个核对）。
+ *   色值与 src/styles/tokens.css / tokens-dark.css 同一套（server/page-tokens.ts，tests/oauth-page.test.ts 逐个核对）；
+ *   跟着 Kumi 的外观：cookie「kumi-theme」选了浅 / 深就照它，跟随系统时按 prefers-color-scheme（标志换浅色版）。
  * - 所有插值（服务名、账号、平台返回的错误说明、回跳地址）一律转义；页面要的数据放在 data-* 属性里，不拼进脚本。
  * - 成功页经同源的 BroadcastChannel 通知发起授权的 Kumi 页面（频道名同 src/features/connections/integrations/api.ts 的 OAUTH_CHANNEL）；
  *   那个页面回 ack 说明窗口是 Kumi 打开的：显示 3 秒倒计时后自己关掉，「回到 Kumi」也直接关窗口。没人回 ack（直接打开的链接）就不显示倒计时，
@@ -13,6 +14,7 @@
 import { randomBytes } from "node:crypto";
 import type { ServerResponse } from "node:http";
 import { translate, type Locale } from "../shared/i18n/index.ts";
+import { pageThemeAttr, pageThemeCss, pageThemeFromCookie } from "./page-tokens.ts";
 
 export type OAuthPageState = "ok" | "denied" | "expired" | "error";
 export type OAuthKind = "mcp" | "integration";
@@ -31,6 +33,8 @@ export type OAuthPageInput = {
   reason?: string;
   /** 「回到 Kumi」去哪里：站内 hash 地址（safeReturnHash 校验过），没有就回对应的连接页 */
   returnTo?: string;
+  /** 外观：Kumi 里明确选了浅 / 深色时（cookie「kumi-theme」）；不传 = 跟随系统。sendOAuthPage 从请求的 cookie 里取 */
+  theme?: "light" | "dark";
 };
 
 /** state 的有效期（分钟）：与 server/oauth.ts 的 STATE_TTL 一致，文案里照实写 */
@@ -40,28 +44,8 @@ export const OAUTH_CHANNEL = "kumi-integration-oauth";
 /** 成功页自动关闭前的倒计时（秒） */
 export const OAUTH_CLOSE_SECONDS = 3;
 
-/**
- * tokens.css 里这页用到的色值（服务端拿不到 src/，抄一份；tests/oauth-page.test.ts 核对与 tokens.css 一致）。
- * i18n-ignore 不需要：没有中文。
- */
-export const PAGE_TOKENS = {
-  "--canvas": "#faf8f4",
-  "--surface": "#ffffff",
-  "--surface-2": "#f3efe7",
-  "--border-soft": "#ebe5da",
-  "--ink": "#2b2926",
-  "--ink-2": "#5f5a52",
-  "--ink-3": "#736b60",
-  "--ink-inverse": "#ffffff",
-  "--accent-ink": "#3b5bdb",
-  "--accent-ring": "rgb(59 91 219 / 0.16)",
-  "--hover": "#f1ece3",
-  "--ok-fg": "#2f6b3f",
-  "--warn-bg": "#fbf1e1",
-  "--warn-fg": "#94621a",
-  "--err-bg": "#fbece8",
-  "--err-fg": "#a33a2a",
-} as const;
+/** 色值在 server/page-tokens.ts（浅色 + 暗色，测试核对与 tokens 一致）；这里转出 PAGE_TOKENS 给老的引用方 */
+export { PAGE_TOKENS } from "./page-tokens.ts";
 
 const esc = (v: string) => v.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -182,9 +166,8 @@ function initialOf(name: string): string {
 const defaultReturn = (kind: OAuthKind, id?: string) => (kind === "mcp" ? "#/connections/mcp" : `#/connections/integrations${id ? `?id=${encodeURIComponent(id)}` : ""}`);
 
 const CSS = `
-:root{${Object.entries(PAGE_TOKENS)
-  .map(([k, v]) => `${k}:${v}`)
-  .join(";")};--sans:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif}
+${pageThemeCss(":root .on-light{display:none}:root .on-dark{display:block}")}
+:root{--sans:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif}
 :root:lang(en){--sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,system-ui,"PingFang SC","Hiragino Sans",sans-serif}
 :root:lang(ja){--sans:"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP","BIZ UDPGothic","Yu Gothic UI","Yu Gothic",Meiryo,system-ui,sans-serif}
 *{box-sizing:border-box}
@@ -193,11 +176,12 @@ body{background:var(--canvas);color:var(--ink);font:14px/1.6 var(--sans);-webkit
 .top{display:flex;align-items:center;padding:20px 24px}
 .top img{display:block;height:22px;width:auto}
 main{flex:1;display:flex;align-items:center;justify-content:center;padding:16px 24px 24px}
-.card{width:100%;max-width:420px;background:var(--surface);border:1px solid var(--border-soft);border-radius:16px;padding:32px 28px 24px;box-shadow:0 1px 2px rgb(43 41 38/.04),0 8px 24px rgb(43 41 38/.06);text-align:center;animation:in .32s cubic-bezier(.2,.8,.2,1) both}
+.card{width:100%;max-width:420px;background:var(--surface);border:1px solid var(--border-soft);border-radius:16px;padding:32px 28px 24px;box-shadow:var(--composer-shadow);text-align:center;animation:in .32s cubic-bezier(.2,.8,.2,1) both}
 @keyframes in{from{opacity:0;transform:translateY(6px) scale(.985)}}
 .pair{display:flex;align-items:center;justify-content:center;gap:10px;margin-bottom:20px}
 .tile{width:48px;height:48px;border-radius:12px;border:1px solid var(--border-soft);background:var(--surface);display:grid;place-items:center;font-weight:700;color:var(--ink);overflow:hidden;flex:none}
 .tile img{width:28px;height:28px;object-fit:contain}
+.top .on-dark,.tile .on-dark{display:none}
 .tile.svc{background:var(--ink);border-color:var(--ink);color:var(--ink-inverse);font-size:18px}
 .tile.svc.img{background:var(--surface);border-color:var(--border-soft)}
 .tile.svc.none{background:var(--surface-2);border-color:var(--border-soft);color:var(--ink-3)}
@@ -338,13 +322,13 @@ export function renderOAuthPage(p: OAuthPageInput): { html: string; headers: Rec
       : "";
 
   const html =
-    `<!doctype html><html lang="${HTML_LANG[L]}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
+    `<!doctype html><html lang="${HTML_LANG[L]}"${pageThemeAttr(p.theme)}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
     `<meta name="referrer" content="same-origin"><title>${esc(tr("{title} · Kumi", { title }))}</title>` +
     `<link rel="icon" href="/brand/favicon.svg" type="image/svg+xml"><style nonce="${nonce}">${CSS}</style></head>` +
     `<body data-state="${p.state}" data-kind="${p.kind}" data-id="${esc(svc?.id ?? "")}">` +
-    `<div class="top"><img src="/brand/logo.svg" alt="Kumi" width="78" height="22"></div>` +
+    `<div class="top"><img src="/brand/logo.svg" alt="Kumi" width="78" height="22" class="on-light"><img src="/brand/logo-white.svg" alt="Kumi" width="78" height="22" class="on-dark"></div>` +
     `<main><section class="card ${tone}" aria-labelledby="t">` +
-    `<div class="pair" aria-hidden="true"><div class="tile"><img src="/brand/symbol.svg" alt=""></div><div class="link"><span class="badge">${badge}</span></div>${tile}</div>` +
+    `<div class="pair" aria-hidden="true"><div class="tile"><img src="/brand/symbol.svg" alt="" class="on-light"><img src="/brand/symbol-white.svg" alt="" class="on-dark"></div><div class="link"><span class="badge">${badge}</span></div>${tile}</div>` +
     `<h1 id="t">${esc(title)}</h1><p class="lead">${esc(lead)}</p>` +
     (facts.length ? `<dl class="facts">${facts.join("")}</dl>` : "") +
     (reason.length ? `<p class="reason">${reason.map((r) => `<span>${esc(r)}</span>`).join("")}</p>` : "") +
@@ -364,7 +348,7 @@ export function renderOAuthPage(p: OAuthPageInput): { html: string; headers: Rec
 }
 
 export function sendOAuthPage(res: ServerResponse, status: number, p: OAuthPageInput) {
-  const { html, headers } = renderOAuthPage(p);
+  const { html, headers } = renderOAuthPage({ theme: pageThemeFromCookie(res.req?.headers.cookie), ...p });
   res.writeHead(status, headers);
   res.end(html);
 }

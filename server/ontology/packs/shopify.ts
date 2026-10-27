@@ -332,7 +332,7 @@ export const shopifyPack: PlatformPack = {
       constraints: [],
       guidance: [
         { name: "shop_timezone_note", on: "shop", text: tx(msg("订单的日期按店铺时区划分；和广告账户的时区不一样时，同一天的数字会有出入。")) },
-        { name: "order_validity_note", on: "order", text: tx(msg("订单数和销售额只算有效订单：不含测试单和已取消的单。已退款的金额没有扣掉；要看退款用「退款金额」，要扣掉退款看「净销售额（扣退款）」。")) },
+        { name: "order_validity_note", on: "order", text: tx(msg("订单数和销售额只算有效订单：不含测试单和已取消的单。要看退款用「退款金额」，要扣掉退款看「净销售额（扣退款）」。")) },
         {
           name: "stock_now_note",
           on: "product_variant",

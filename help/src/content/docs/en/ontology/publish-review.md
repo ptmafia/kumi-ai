@@ -90,6 +90,7 @@ When there's nothing to handle, this section doesn't disappear; it shows a one-l
 | Reconciliation with platforms (spend ±1%, orders ±2%) | Shared ontology blocked outside tolerance; scenarios only warned; if the definition changed after reconciling, you're reminded to reconcile again |
 | Before/after comparison | Shared ontology: blocked when there are regressions, when no more questions got better than got worse, or while still comparing; scenarios only warned |
 | Whether existing data meets new required, unique and type constraints | Blocked if not |
+| A metric's calculation changed: a trial run of the new definition over the last 30 days | Blocked when the old definition could produce a number but the new one can't (numerator and denominator are both 0, or one part gets no numbers at all), or when the denominator is always 0. The reason states the value before the change and how to fix it, for example “A trial run of “ROAS (first-party, after refunds)” over the last 30 days with the new definition gets no numbers at all for “Net sales (after refunds)”, so it can’t be calculated (it was 2.4 before the change). After publishing, everyone who asks for it would get nothing. Fix: use the existing metric “Net sales (after refunds)” directly, or undo this change and keep the current definition”. Metrics that need data synced first, and fetch errors or timeouts during the trial run, don't block |
 | Whether changes to the shared ontology would break scenarios | Blocked: ""…" used by scenario "…" would break" |
 
 ### How the before/after comparison works

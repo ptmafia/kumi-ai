@@ -122,15 +122,15 @@ For agents: `awaiting_confirmation`.
 
 ## First check: noted the N already matching, no alerts sent for them
 
-**Why it happens**: the first check after an automated rule is created only records the items that already meet the condition as a baseline, without alerting; otherwise you'd get a pile of "old news" as soon as you create a rule. After that, only items that **newly** meet the condition are alerted.
+**Why it happens**: only three kinds of automated rules do this: rules where you explicitly asked to be alerted only when the threshold is crossed (for example "alert me only when it first drops below 1.5"); rules that also ask an agent to analyze, prepare an action or run one automatically (so a campaign that stays low doesn't get its budget cut or a new confirmation every day); and rules on entering or leaving a segment. They alert at the moment something starts to match, so their first check only records the items that already match as the starting point, without alerting; after that, only items that **newly** match are alerted. Default rules that just notify (for example "Every morning, tell me which campaigns have ROAS below 1.5") don't do this: every check alerts on whatever matches at that time, the first check included, and the same item at most once a day.
 
 **What to do**:
-1. This is normal. To see which items already meet it now, just ask Kumi in a conversation, "Which campaigns have ROAS below 1.5 right now?"
+1. To be alerted on items that already match at every check, open the rule's ⋯ menu, click **Edit in a conversation**, and tell Kumi "Alert me at every check about campaigns with ROAS below 1.5". To just see which ones match now, ask Kumi in a conversation, "Which campaigns have ROAS below 1.5 right now?"
 2. When creating a rule, Kumi does a trial run first, and a rule whose trial run fails won't be offered for confirmation.
 
 **If it still doesn't work**: if a rule never alerts, check the points below: whether checks are used up, whether the rule is paused, whether you clicked **Stop notifying me** (click **Notify me again** in the rule to restore it).
 
-For agents: this is the first check's baseline run, not an error; this run is marked as the baseline in the run records (the match count is the number of items recorded, and no notifications were sent).
+For agents: this is the baseline run of the first check of a crossing-only rule, a rule with analysis or an action, or a segment rule, not an error (default notify-only rules have no baseline run); this run is marked as the baseline in the run records (the match count is the number of items recorded, and no notifications were sent).
 
 ## Today's checks are used up. Trying again in 1 hour
 

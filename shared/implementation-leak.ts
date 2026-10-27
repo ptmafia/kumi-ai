@@ -15,6 +15,13 @@ const CORE_FIXED = /`core`|\bcore\s*v\d+\b|(公共本体|共通オントロジ�
  */
 // i18n-ignore：认我们自己写给模型的中文说明原句被照抄进回答（快路：命中即确定是漏了说明、补一轮重写；没命中只是不拦，不拿来做别的决定）
 export const INSTRUCTION = /用户要(?:看|的话|最新|全部)[^。！？\n]{0,12}(?:时|的话)|用户(?:问的是|说的是|没说|没指定)|(?:用|写|按)\s*sample\s*[:：=]|\bsample\s*[:：=]\s*["“]?all|\bsample\.say\b|回答里(?:用一句话说明|说明一句|必须写)|(?:回答|正文)里不要写|结尾给出下一步|正文不用再提|弹(?:出)?(?:一张)?确认卡/;
+/**
+ * 系统用语（本体实测 2026-10-27 P0-5）：「本体搭建模式」「数据表资产」「集成搭建」——是写给模型的说明里的叫法，
+ * 用户在界面上看不到「模式」「资产」这一层，回答里出现就请模型按业务说法重写（「我来改」「数据表」「接入数据」）。只认这几个确定的词。
+ * 「场景本体」是界面上现在的叫法（新建场景本体、本体页），不算
+ */
+// i18n-ignore：认我们自己写给模型的系统用语被照抄进回答（命中即确定，没命中只是不拦）
+export const SYSTEM_TERMS = /(?:本体)?搭建模式|数据表资产|集成搭建/;
 // 内部 id（I8）：前缀 + 十六进制，十六进制可以数字开头（ontology_13317d52…、artifact_8c34…）
 //（至少带一个 a–f：Meta 广告账户 act_245270797688710 这类纯数字编号是用户认得的业务编号，不算）
 // i18n-ignore：按回答文字认内部 id 的前缀（结构：没命中就不算外露）
@@ -108,6 +115,8 @@ export function implementationLeaks(text: string, o: { tools?: Iterable<string>;
   if (o.answer) {
     const m = INSTRUCTION.exec(t);
     if (m) add(m[0]);
+    const g = new RegExp(SYSTEM_TERMS.source, "g");
+    for (const x of t.matchAll(g)) add(x[0]);
   }
   if (o.data) return [...out].slice(0, 8);
   if (o.process)

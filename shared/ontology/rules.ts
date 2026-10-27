@@ -13,10 +13,13 @@ export type RuleOp = ">" | ">=" | "<" | "<=";
 export type RuleWhen =
   /** 对象进入 / 离开一个分群 */
   | { segment: string; on: "enter" | "leave" }
-  /** 指标越过阈值；of = 按哪个类型逐个看（空 = 整体） */
-  | { metric: { name: string; period: Period; filters?: Record<string, unknown>; segment?: string; op: RuleOp; value: number; of?: string } }
-  /** 某类对象满足表达式 */
-  | { where: string; type: string }
+  /**
+   * 指标越过阈值；of = 按哪个类型逐个看（空 = 整体）。默认按状态提醒：每次检查都提醒当时符合的（同一个对象一天最多一次）；
+   * crossing = 只在刚变成符合时提醒（用户明确要「刚跌破时」才写，本体实测 2026-10-27 卡点 6）
+   */
+  | { metric: { name: string; period: Period; filters?: Record<string, unknown>; segment?: string; op: RuleOp; value: number; of?: string; crossing?: boolean } }
+  /** 某类对象满足表达式（提醒方式同上） */
+  | { where: string; type: string; crossing?: boolean }
   /** 改进建议攒够了（E1 的事件来源） */
   | { gap: { min: number } };
 export type RuleThen =
@@ -60,6 +63,16 @@ export const RULE_EXPIRY_NOTICE_DAYS = 7;
 export const RULE_FAILURES_TO_PAUSE = 3;
 /** 同一对象 24 小时内最多触发一次 */
 export const RULE_DEBOUNCE_MS = 24 * 3_600_000;
+/** 按状态提醒的冷却留出的余量：每天同一时间检查时，前一天的提醒只早了几秒也算过了一天 */
+export const RULE_STATE_SLACK_MS = 3_600_000;
+
+/** 只在刚变成符合时提醒（声明了 crossing）；指标、临时条件默认按状态提醒；分群（进入 / 离开）、改进建议本来就是事件，不算 */
+export const ruleCrossing = (w: RuleWhen): boolean => ("metric" in w ? w.metric.crossing === true : "where" in w ? w.crossing === true : false);
+/**
+ * 按状态提醒：每次检查都提醒当时符合的。只给只通知的规则——请 Agent 分析、准备 / 自动执行动作的规则照旧只在刚变成符合时响应
+ * （按状态的话，一直不达标的活动每天都会再降一次预算、再出一张待确认的卡）
+ */
+export const ruleByState = (w: RuleWhen, then: readonly RuleThen[]): boolean => ("metric" in w || "where" in w) && !ruleCrossing(w) && then.every((t) => "notify" in t);
 /** 同一规则 1 小时内的通知合并 */
 export const RULE_NOTIFY_MERGE_MS = 3_600_000;
 export const RULE_NOTIFY_LIST_MAX = 20;
@@ -90,6 +103,10 @@ const RS = {
   whereAny: msg("rule::当出现符合条件的{type}时"),
   metricAll: msg("rule::当{cond}时"),
   metricOf: msg("rule::当出现{cond}的{type}时"),
+  // 只在刚变成符合时提醒（crossing）
+  condNew: msg("rule::当新出现{cond}的{type}时"),
+  anyNew: msg("rule::当新出现符合条件的{type}时"),
+  allNew: msg("rule::当{cond}时（只在刚越过时提醒）"),
   onlySegment: msg("rule::（只看「{segment}」）"),
   gap: msg("rule::当本体出现新的改进建议时"),
   gapMin: msg("rule::当本体攒够 {n} 条新的待处理时"),
@@ -126,6 +143,7 @@ function whenPhrase(w: RuleWhen, cat: ReadableCatalog): Phrase {
   if ("where" in w) {
     const type = lower(typeTitle(cat, w.type));
     const cond = segmentConditionPhrase({ on: byName(cat.def.types, w.type)?.name ?? byName(cat.core?.types, w.type)?.name ?? w.type, where: w.where }, cat);
+    if (w.crossing === true) return cond ? P(RS.condNew, { cond, type }) : P(RS.anyNew, { type });
     return cond ? P(RS.whereCond, { cond, type }) : P(RS.whereAny, { type });
   }
   if ("metric" in w) {
@@ -133,7 +151,8 @@ function whenPhrase(w: RuleWhen, cat: ReadableCatalog): Phrase {
     const local = m.name.includes(".") && !metricDefOf(cat.def, cat.core, m.name) ? m.name.slice(m.name.indexOf(".") + 1) : m.name;
     const title = metricDefOf(cat.def, cat.core, local)?.def.title || local;
     const cond = metricConditionPhrase({ metric: title, period: typeof m.period === "string" ? m.period : `${m.period.from}~${m.period.to}`, op: m.op, value: m.value });
-    const out = m.of ? P(RS.metricOf, { cond, type: lower(typeTitle(cat, m.of)) }) : P(RS.metricAll, { cond });
+    const cross = m.crossing === true;
+    const out = m.of ? P(cross ? RS.condNew : RS.metricOf, { cond, type: lower(typeTitle(cat, m.of)) }) : P(cross ? RS.allNew : RS.metricAll, { cond });
     if (!m.segment) return out;
     const seg = byName(cat.def.segments, m.segment) ?? byName(cat.core?.segments, m.segment);
     return cat2(out, P(RS.onlySegment, { segment: seg?.title || m.segment }));
@@ -392,8 +411,8 @@ export type RulePreviewData = {
   where?: { text: string; knobs: { label: TextMsg; value: number; pos: number; len: number }[] };
   /** null：这类规则不试跑（缺口）；failed：试跑出错（说明按界面语言翻译；原因是接口错误时也是结构）；currentOnly：条件里有 stock()（库存只有当前值），不回放历史，写现在的状态 */
   backtest: RuleBacktest | { failed: TextMsg } | { currentOnly: TextMsg } | null;
-  /** 现在已经符合的（不补发通知，Q12） */
-  current: { count: number; titles: string[]; truncated: boolean } | null;
+  /** 现在已经符合的：按跨越提醒的不补发（Q12）；byState = 按状态提醒（默认），下一次检查就会提醒它们 */
+  current: { count: number; titles: string[]; truncated: boolean; byState?: true } | null;
   /** 收件人：能不能通知别人（编辑者）；现在是不是通知负责人 */
   recipients: { canOthers: boolean; owner: boolean; hasOwner: boolean };
   /** 请 Agent 分析（确认卡上可以打开 / 关掉）：Agent 名、现在开没开、每天上限 */

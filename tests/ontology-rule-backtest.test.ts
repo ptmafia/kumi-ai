@@ -64,20 +64,22 @@ async function realChecks(when: Parameters<typeof R.createRule>[2]["when"]): Pro
     await R.checkDueRules(sys, coreId, clock);
     const run = await repo(OntoRuleRuns).findOne({ where: { workspaceId: ws, ruleId: rule.id }, order: { at: "DESC" } });
     const d = JSON.parse(run!.fired);
-    if (d.count) out.push({ day: day("2026-10-05", i), oids: d.objects.map((o: { oid: string }) => o.oid).sort() });
+    // 回放的窗口是 10-06 起（10-05 是回放的起点）：按状态提醒的规则第一次检查也提醒（本体实测 2026-10-27 卡点 6），那一次不在窗口里
+    if (d.count && i > 0) out.push({ day: day("2026-10-05", i), oids: d.objects.map((o: { oid: string }) => o.oid).sort() });
   }
   return out;
 }
 
 for (const [name, when] of [
   ["临时条件（连续 2 天 ROAS 低于 1.5）", { type: "campaign", where: "daysInRow('platform_roas', '<', 1.5) >= 2" }],
+  ["临时条件，只在刚变成符合时提醒", { type: "campaign", where: "daysInRow('platform_roas', '<', 1.5) >= 2", crossing: true }],
   ["进入已有分群", { segment: "roas_slump", on: "enter" }],
   ["离开已有分群", { segment: "roas_slump", on: "leave" }],
 ] as const) {
   test(`试跑与真实检查一致：${name}`, async () => {
     const rt = await loadRuntime(ctx, { ids: [coreId] });
     const before = fake.calls.length;
-    const bt = await backtestRule(ctx, rt, { when: when as never, ontologyId: coreId, createdBy: ctx.userId }, tz, NOW);
+    const bt = await backtestRule(ctx, rt, { when: when as never, ontologyId: coreId, createdBy: ctx.userId, then: [{ notify: ["creator"] }] }, tz, NOW);
     const replayCalls = fake.calls.length - before;
     assert.equal(bt.days, 30, "最近 30 次检查，再往前一次是基线");
     const replay = bt.fires.map((f) => ({ day: f.day, oids: [...f.oids].sort() }));

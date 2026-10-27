@@ -324,15 +324,34 @@ async function detectGoals(ctx: Context, rt: OntologyRuntime, today: string, o: 
   return found;
 }
 
-async function detectAnomalies(ctx: Context, rt: OntologyRuntime, yesterday: string, goals: GoalRow[], o: { signal?: AbortSignal; now: number }, out: TodayData[], sink: Sink, pulse: TodayPulse[] = []): Promise<void> {
-  const { computeMetric, rankOptions } = await import("../ontology/metrics.ts");
-  const daily = (name: string) => {
+/**
+ * 要看的关键指标：目标里的指标优先，再按 HEADLINE_METRICS 的顺序。口径族里团队定了口径的（纠正后发布的「ROAS（Shopify 实收）」），
+ * 关键指标换成团队口径（本体实测 2026-10-27 P0-2：首页也要按团队的新口径算）；团队口径要先同步、而且已经同步好的也能按天算
+ */
+export async function headlineMetrics(rt: OntologyRuntime, goals: Pick<GoalRow, "metricName" | "direction">[]): Promise<{ name: string; better: "up" | "down" | null }[]> {
+  const { basisAvailable, familyOf, teamBasis } = await import("../ontology/basis.ts");
+  // 能按天算：实时的；团队口径还可以是已经同步好的
+  const daily = (name: string, synced = false) => {
     const m = rt.metrics.get(name);
-    return !!m && (m.def.dimensions ?? []).includes("date") && (m.def.grains?.length ? m.def.grains.includes("day") : true) && m.def.availability?.live !== false && !m.def.attribution;
+    return !!m && (m.def.dimensions ?? []).includes("date") && (m.def.grains?.length ? m.def.grains.includes("day") : true) && (m.def.availability?.live !== false || (synced && basisAvailable(rt, m))) && !m.def.attribution;
+  };
+  const team = (name: string) => {
+    const f = rt.metrics.has(name) ? familyOf(rt, name) : null;
+    const t = f ? teamBasis(rt, f) : null;
+    return t && t !== name && daily(t, true) ? t : name;
   };
   const picked: { name: string; better: "up" | "down" | null }[] = [];
   for (const g of goals) if (g.metricName && daily(g.metricName) && !picked.some((p) => p.name === g.metricName)) picked.push({ name: g.metricName, better: g.direction === "at_least" ? "up" : "down" });
-  for (const name of HEADLINE_METRICS) if (daily(name) && !picked.some((p) => p.name === name)) picked.push({ name, better: BETTER[name] ?? null });
+  for (const h of HEADLINE_METRICS) {
+    const name = team(h);
+    if (daily(name, name !== h) && !picked.some((p) => p.name === name)) picked.push({ name, better: BETTER[name] ?? BETTER[h] ?? null });
+  }
+  return picked;
+}
+
+async function detectAnomalies(ctx: Context, rt: OntologyRuntime, yesterday: string, goals: GoalRow[], o: { signal?: AbortSignal; now: number }, out: TodayData[], sink: Sink, pulse: TodayPulse[] = []): Promise<void> {
+  const { computeMetric, rankOptions } = await import("../ontology/metrics.ts");
+  const picked = await headlineMetrics(rt, goals);
   const from = addDays(yesterday, -ANOMALY_BASE_DAYS);
   const metrics = picked.slice(0, ANOMALY_METRICS_MAX);
   // 没取到的（来源报错、没取全、出错）先记下，看完再判断是不是整类都没取到

@@ -69,7 +69,6 @@ const textOf = (content: unknown): string | null => {
   return String(content[0].text ?? "");
 };
 
-const available = (m: RuntimeMetric) => !(m.def.availability && m.def.availability.live === false);
 const PAREN = /^(.*?)[（(]([^（）()]+)[）)]\s*$/;
 const baseTitle = (t: string) => (PAREN.exec(t)?.[1] ?? t).trim();
 
@@ -99,17 +98,22 @@ function qualifierTerms(v: QualifierVariant, rt?: Pick<OntologyRuntime, "core" |
  * 快速通道 / 推测取数自己认口径（快路，审计 #80 的「快速通道仍按快路保留」）：这句话里原样出现了族里恰好一个口径自己的叫法（「平台口径」「platform-reported」）时，
  * 返回那个口径和说到它的那几个字（代答的 compute_metric 写进 basis / basisQuote，和模型声明走同一道口径闸）。认不出返回 null——交给模型声明或先问，不当成「没指明」。
  */
-export function fastBasisOf(text: string, fam: { variants: QualifierVariant[] }, rt?: Pick<OntologyRuntime, "core" | "scenarios" | "metrics">): { metric: string; quote: string } | null {
+export function fastBasisOf(text: string, fam: { variants: QualifierVariant[]; term?: string }, rt?: Pick<OntologyRuntime, "core" | "scenarios" | "metrics">): { metric: string; quote: string } | null {
   const t = String(text ?? "").normalize("NFKC").toLowerCase();
-  const hits: { metric: string; quote: string }[] = [];
-  // 只属于这个口径的同义词（「平台 ROAS」「归因 ROAS」）也算它自己的叫法；几个口径共有的（「ROAS」）不算
-  const syn = (name: string) => (rt?.metrics.get(name)?.def.synonyms ?? []) as string[];
+  // 只属于这个口径的同义词（「平台 ROAS」「归因 ROAS」）也算它自己的叫法；几个口径共有的（「ROAS」）不算；
+  // 族的叫法本身（团队把「ROAS」登记成某个口径的叫法）也不算「用户点名了」——那是团队定的口径，交给 resolveBasis
+  const famTerm = (fam.term ?? "").normalize("NFKC").trim().toLowerCase();
+  const syn = (name: string) => ((rt?.metrics.get(name)?.def.synonyms ?? []) as string[]).filter((x) => x.normalize("NFKC").trim().toLowerCase() !== famTerm);
   // 叫法（含各语言叫法）几个口径都有的（「ROAS」「ROI」）不算哪一个口径自己的
   const termsOf = (v: QualifierVariant) => [...ownQualifierTerms(v, rt), ...syn(v.name)].map((x) => x.trim()).filter(Boolean);
   const count = new Map<string, number>();
   for (const v of fam.variants) for (const x of new Set(termsOf(v).map((y) => y.toLowerCase()))) count.set(x, (count.get(x) ?? 0) + 1);
-  for (const v of fam.variants) {
-    const span = termsOf(v).filter((x) => (count.get(x.toLowerCase()) ?? 0) < 2).flatMap((q) => termSpans(t, q))[0];
+  const spans = fam.variants.map((v) => ({ v, spans: termsOf(v).filter((x) => (count.get(x.toLowerCase()) ?? 0) < 2).flatMap((q) => termSpans(t, q)) }));
+  // 说到的是更长的那个叫法（「平台 ROAS」里的「ROAS」）：被别的口径更长的叫法整个盖住的不算
+  const covered = (a: { from: number; to: number }, self: QualifierVariant) => spans.some((o) => o.v !== self && o.spans.some((b) => b.from <= a.from && b.to >= a.to && b.to - b.from > a.to - a.from));
+  const hits: { metric: string; quote: string }[] = [];
+  for (const { v, spans: ss } of spans) {
+    const span = ss.find((a) => !covered(a, v));
     if (span) hits.push({ metric: v.name, quote: t.slice(span.from, span.to) });
   }
   return hits.length === 1 ? hits[0] : null;
@@ -138,14 +142,15 @@ function isSpendMetric(rt: OntologyRuntime, m: RuntimeMetric, measureOfSync: typ
 
 /** 公共本体的指标目录（给识别规则）：叫法 = 标题、标题主干、同义词、译名；口径的叫法；能筛的单选维度选项 */
 export async function fastCatalog(rt: OntologyRuntime, ontologyId: string): Promise<{ entries: FastMetricEntry[]; metrics: Map<string, RuntimeMetric> }> {
-  const { basisFamilies } = await import("../ontology/basis.ts");
+  const { basisFamilies, basisAvailable } = await import("../ontology/basis.ts");
   const { measureOf } = await import("../ontology/runtime.ts");
   const { resolveDimension } = await import("../ontology/metrics.ts");
   const families = basisFamilies(rt);
   const metrics = new Map<string, RuntimeMetric>();
   const entries: FastMetricEntry[] = [];
   for (const m of rt.metrics.values()) {
-    if (m.ontologyId !== ontologyId || !available(m)) continue;
+    // 要先同步的口径同步好了也在目录里（自有口径 ROAS、MER：认得出「ROAS」有几个口径、团队定的是哪个；本体实测 2026-10-27 P0-2）
+    if (m.ontologyId !== ontologyId || !basisAvailable(rt, m)) continue;
     metrics.set(m.name, m);
     const base = baseTitle(m.def.title);
     // 本体保存后生成的各语言叫法也算这个指标的叫法（审计 #138 / #150）
@@ -246,7 +251,7 @@ async function decide(rec: RunRecord, content: unknown, tools: ReadonlySet<strin
     said = fastBasisOf(text, fam, rt);
     const res = said ? null : basis.resolveBasis(rt, fam, { questions: inputs.questions, memories: inputs.memories });
     if (said) name = said.metric;
-    else if (res?.kind === "answered" || res?.kind === "memory") name = res.metric;
+    else if (res?.kind === "answered" || res?.kind === "memory" || res?.kind === "team") name = res.metric;
   }
   // 隐藏提示会要求先问口径（与 intent-hints.ts 同一个判断：候选场景 + 公共本体，没有候选时看全部）：照原路径先问；快路自己认出口径的那个族不算
   const { basisScopeIds } = await import("../ontology/scene-ask.ts");

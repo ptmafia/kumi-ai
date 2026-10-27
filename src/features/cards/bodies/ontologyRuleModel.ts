@@ -30,11 +30,15 @@ export function fireLine(f: RuleBacktest["fires"][number]): string {
   return t("{day} {list}", { day: shortDay(f.day), list });
 }
 
-/** 现在符合的：「现在符合的 1 个不会再补发通知：品牌词 B」 */
+/**
+ * 现在符合的：按状态提醒（默认）「现在符合的 2 个，下一次检查就会提醒：宽楦系列 拉新、马拉松季 视频种草」；
+ * 只在刚跌破时提醒的「现在符合的 1 个不会再补发通知：品牌词 B」
+ */
 export function currentLine(c: RulePreviewData["current"]): string | null {
   if (!c) return null;
   if (!c.count) return t("现在没有符合的");
   const list = joinList(c.titles) + (c.count > c.titles.length ? t("等") : "");
+  if (c.byState) return c.count === 1 ? t("现在符合的 1 个，下一次检查就会提醒：{list}", { list }) : t("现在符合的 {n} 个，下一次检查就会提醒：{list}", { n: c.count, list });
   return c.count === 1 ? t("现在符合的 1 个不会再补发通知：{list}", { list }) : t("现在符合的 {n} 个不会再补发通知：{list}", { n: c.count, list });
 }
 

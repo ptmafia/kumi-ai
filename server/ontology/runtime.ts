@@ -67,6 +67,11 @@ export type OntologyRuntime = {
   draft: boolean;
   /** 公共本体是否在绑定里（只绑场景时公共本体只按依赖装进来） */
   coreBound: boolean;
+  /**
+   * 已经同步过、有同步数据可读的来源类型（S 按需同步；loadRuntime 读同步状态）：要先同步才能算的口径（自有口径 ROAS、MER），
+   * 用到的来源类型都在这里时就是能算的口径（server/ontology/basis.ts basisAvailable）。手搭的运行时没有它，按「都没同步」看
+   */
+  synced?: ReadonlySet<string>;
 };
 
 const DEFAULT_SETTINGS: OntologySettings = { autoApply: true, values: {}, timezone: "UTC", currency: "USD" };
@@ -189,6 +194,8 @@ export async function loadRuntime(ctx: Context, binding: { ids: string[]; action
     coreBound,
   };
   if (!rt.core && !rt.scenarios.length) return rt;
+  // 同步状态（一次查询；sync.ts 反过来要用运行时，按需加载）
+  rt.synced = await import("./sync.ts").then((m) => m.syncedTypes(ctx.workspaceId)).catch(() => new Set<string>());
 
   // 类型与关系：用对象层的目录（全名），再按绑定裁剪
   const cat = catalogOf(rt);

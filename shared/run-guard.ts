@@ -1,5 +1,5 @@
 // 运行保护（server/engine/loop-guard.ts）里前后端共用的约定。
-import { INSTRUCTION, isInternalId } from "./implementation-leak.ts";
+import { INSTRUCTION, isInternalId, SYSTEM_TERMS } from "./implementation-leak.ts";
 
 /** 工具结果 details 里的复用标记：{ kumiReused: { step: N } } = 这次调用与第 N 步完全相同，直接复用了那次的结果 */
 export const REUSED_DETAILS_KEY = "kumiReused";
@@ -409,7 +409,7 @@ export const ID_LEAK_REMINDERS: Record<"zh" | "en" | "ja", { head: string; tail:
  */
 export function leakReminder(lang: "zh" | "en" | "ja", words: string[], notes: readonly string[] = []): string {
   const quote = (ws: string[]) => ws.slice(0, 6).map((w) => (lang === "en" ? `"${w}"` : `「${w}」`)).join(lang === "en" ? ", " : "、") + (lang === "en" ? ". " : "。");
-  const said = words.filter((w) => INSTRUCTION.test(w) || notes.includes(w));
+  const said = words.filter((w) => INSTRUCTION.test(w) || SYSTEM_TERMS.test(w) || notes.includes(w));
   if (said.length) return LEAK_REMINDERS[lang].head + quote(words) + LEAK_REMINDERS[lang].tail;
   const ids = words.filter(isInternalId);
   if (ids.length) return ID_LEAK_REMINDERS[lang].head + quote(ids) + ID_LEAK_REMINDERS[lang].tail;

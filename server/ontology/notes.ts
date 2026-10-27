@@ -92,6 +92,22 @@ export function metricNotes(rt: OntologyRuntime, m: RuntimeMetric, p: { userText
   return notesFor(rt, { metric: m.name, types, haystack: hayOf([p.userText, m.def.title, ...dims, ...valuesText(p.filters)]), ...(p.period ? { period: p.period } : {}), ...(scenarioIds.size ? { scenarioIds } : {}) });
 }
 
+/**
+ * 必述前提（本体实测 2026-10-27 P0-3）：本体里挂在这个指标上、一直适用的说明（没有触发词、没写时段）——「已退款的金额没有扣掉」。
+ * compute_metric 写进结果的 mustState（给模型）与 details.premises（「我替你做了这些选择」常显）。挂在类型上的说明不算（对同一类型上的别的指标不一定成立）
+ */
+export function metricPremises(rt: OntologyRuntime, m: RuntimeMetric): string[] {
+  const out: string[] = [];
+  for (const u of units(rt))
+    for (const g of u.def.guidance ?? []) {
+      if (!g.metric || g.triggers?.length || g.from || g.to) continue;
+      if (fullName(u, g.metric, (n) => rt.metrics.has(n)) !== m.name) continue;
+      const t = g.text.trim();
+      if (t && !out.includes(t)) out.push(t);
+    }
+  return out.slice(0, 3);
+}
+
 /** query_objects 的相关提醒：查询的类型；haystack = 用户输入 + 类型标题 + 筛选值 */
 export function queryNotes(rt: OntologyRuntime, type: string, p: { userText?: string; where?: Record<string, unknown> }): OntologyNote[] {
   return notesFor(rt, { types: [type], haystack: hayOf([p.userText, rt.types.get(type)?.title, ...valuesText(p.where)]) });

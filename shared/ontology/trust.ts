@@ -49,8 +49,8 @@ export type TrustSample = {
   all?: true;
 };
 export type TrustFeatured = { via: "record" | "pick" | "auto" | "filter"; record?: TrustRecord; picked: TrustObject[]; alternatives: TrustObject[] };
-/** 口径族里替用户选了一个：memory 个人记忆里的偏好 · skipped 用户跳过了选择 · nobody 没人能回答 · doc 按资产里写的标准 · only 只有这一种口径、用户没说（平台口径，乔布斯评审 P1-8：没问也要写进「我做的选择」） */
-export type TrustBasis = { why: "memory" | "skipped" | "nobody" | "doc" | "only"; term: string; chosen: { name: string; label: string }; alternatives: { name: string; label: string }[] };
+/** 口径族里替用户选了一个：memory 个人记忆里的偏好 · skipped 用户跳过了选择 · nobody 没人能回答 · doc 按资产里写的标准 · only 只有这一种口径、用户没说（平台口径，乔布斯评审 P1-8：没问也要写进「我做的选择」）· team 团队定的口径（纠正后发布的） */
+export type TrustBasis = { why: "memory" | "skipped" | "nobody" | "doc" | "only" | "team"; term: string; chosen: { name: string; label: string }; alternatives: { name: string; label: string }[] };
 
 export type MetricTrustDetails = {
   kind: "metric_trust";
@@ -76,7 +76,13 @@ export type MetricTrustDetails = {
   basis?: TrustBasis;
   /** 认证（T 可信与可控）：谁、何时认证为团队口径；by 是显示名，null = 系统 / 已离开的成员（left） */
   certified?: { by: string | null; left?: true; at: number; id?: string };
+  /**
+   * 必述前提（本体实测 2026-10-27 P0-3）：text = 本体里挂在这个指标上的说明（「已退款的金额没有扣掉」，本体的原文）；
+   * message / params = 这次取数没取全的提醒（结构，界面按界面语言翻）。「我替你做了这些选择」常显一行「前提」
+   */
+  premises?: TrustPremise[];
 };
+export type TrustPremise = { text: string } | { message: string; params?: Record<string, string | number> };
 export type ResolveTrustDetails = { kind: "resolve_trust"; v: 1; featured: TrustFeatured };
 
 const isObj = (x: unknown): x is Record<string, any> => !!x && typeof x === "object" && !Array.isArray(x);
@@ -258,7 +264,9 @@ export type Assumption =
   | { kind: "period"; key: string; arg: string; from: string; to: string; timezone?: string; tzSource?: MetricTrustDetails["period"]["tzSource"]; weekStart?: "monday" | "sunday"; /** 用户原话里说时间的那几个字（模型换算成具体日期时照它写） */ quote?: string; /** 含不含今天（按取数时间在时区里的「今天」算；算不出时界面按预设推） */ includesToday?: boolean; /** 原本写到哪天、截到了今天 */ clippedFrom?: string; /** 这一段里模型又补取过的子区间（不另列） */ refetched?: { from: string; to: string }[]; options: string[] }
   | { kind: "featured"; key: string; picked: TrustObject[]; record?: TrustRecord; via: TrustFeatured["via"]; options: TrustObject[] }
   /** 排名 / 筛选只比较了有意义的样本：没比的有几个、为什么；可改成「包括没有{分子}的」 */
-  | ({ kind: "sample"; key: string } & TrustSample);
+  | ({ kind: "sample"; key: string } & TrustSample)
+  /** 必述前提（不是替用户做的选择，没有可换的选项）：本体里挂在指标上的说明，或这次没取全 */
+  | ({ kind: "premise"; key: string; metric?: string } & TrustPremise);
 
 /**
  * 模型补取用的子区间（真实复测 r13 q3b：「最近 30 天」9/17–10/16 没取全，又补取了 9/25–10/16、10/7–10/16，选择块把这两段也写成「按『最近 30 天』」）：
@@ -287,6 +295,8 @@ function mergeRefetched(list: Assumption[]): Assumption[] {
 export type TrustCall = { /** 工具调用编号（卡片 $ref 引用它） */ id?: string; tool: string; args: Record<string, unknown>; result?: string; details?: unknown; ok: boolean };
 
 export const ASSUMPTIONS_MAX = 4;
+/** 必述前提最多几条（在选择之外另算） */
+export const PREMISES_MAX = 3;
 
 function parseResult(text: string | undefined): Record<string, any> | null {
   if (!text) return null;
@@ -412,5 +422,15 @@ export function assumptionsOf(calls: TrustCall[]): Assumption[] {
     if (!f.picked.length || !f.picked.some((p) => used.has(p.oid))) continue;
     add(featured, { kind: "featured", key: `featured:${f.picked.map((p) => p.oid).join(",")}`, picked: f.picked, ...(f.record ? { record: f.record } : {}), via: f.via, options: f.alternatives });
   }
-  return [...basis, ...featured, ...sample, ...mergeRefetched(period)].slice(0, ASSUMPTIONS_MAX);
+  // 前提常显：不占「选择」的名额，最多 PREMISES_MAX 条
+  const premises: Assumption[] = [];
+  for (const { trust } of metrics)
+    for (const p of trust?.premises ?? []) {
+      const key = `premise:${"text" in p ? p.text : `${p.message}|${JSON.stringify(p.params ?? {})}`}`;
+      if (!seen.has(key) && premises.length < PREMISES_MAX) {
+        seen.add(key);
+        premises.push({ kind: "premise", key, ...p });
+      }
+    }
+  return [...[...basis, ...featured, ...sample, ...mergeRefetched(period)].slice(0, ASSUMPTIONS_MAX), ...premises];
 }

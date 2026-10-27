@@ -60,7 +60,8 @@ export const dtcTemplate: MarketingTemplate = {
           // 花费当天还在涨（回补窗口，审计 #124）
           restatementDays: 1,
           title: msg("ROAS（自有口径）"),
-          synonyms: ["我方 ROAS", "真实 ROAS", "our ROAS", "自社 ROAS"],
+          // 不叫「真实 ROAS」：用户说「扣掉退款后真实的 ROAS」时会被认成这个没扣退款的口径（本体实测 2026-10-27 P0-3）
+          synonyms: ["我方 ROAS", "our ROAS", "自社 ROAS"],
           description: msg("店铺订单按顾客最后一次访问带的活动参数（UTM）归到广告活动后，净销售额 ÷ 花费；对不上广告活动的订单不算。要先把订单和每日广告花费同步到 Kumi 才能算，现在可以先看平台口径。"),
           type: "ratio",
           numerator: "net_sales",

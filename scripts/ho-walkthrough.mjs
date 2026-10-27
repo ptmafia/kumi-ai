@@ -115,9 +115,15 @@ const boot = (await owner("/bootstrap")).body;
 check(JSON.stringify(boot.settings.hostedOAuth) === JSON.stringify(["google_ads", "ga4", "shopify"]), "bootstrap 告诉界面三个平台都能用 Kumi 的应用");
 check(!JSON.stringify(boot).includes(HOSTED_ENV.KUMI_GOOGLE_CLIENT_SECRET) && !JSON.stringify(boot).includes(HOSTED_ENV.KUMI_SHOPIFY_CLIENT_SECRET), "bootstrap 里没有托管 secret");
 
-/** 走查用的假同意页 / 安装页：标明是假的，只有一个按钮 */
+/** 「在平台页面点了取消」：平台带着 error=access_denied 回到回调地址 */
+const cancelUrl = (callback) => {
+  const u = new URL(callback);
+  const state = u.searchParams.get("state");
+  return `${u.origin}${u.pathname}?error=access_denied&state=${encodeURIComponent(state ?? "")}`;
+};
+/** 走查用的假同意页 / 安装页：标明是假的，一个「允许 / 安装」、一个「取消」 */
 const fakePage = (title, action, callback) =>
-  `<!doctype html><meta charset="utf-8"><title>${title}</title><body style="font:16px system-ui;display:grid;place-items:center;height:100vh;margin:0"><div style="text-align:center"><p style="color:#888;font-size:13px">走查用的假页面（不是真实平台）</p><h1 style="font-size:20px">${title}</h1><p>Kumi 想读取你的数据（只读）</p><a id="allow" href="${callback}" style="display:inline-block;padding:8px 20px;background:#1a73e8;color:#fff;border-radius:6px;text-decoration:none">${action}</a></div></body>`;
+  `<!doctype html><meta charset="utf-8"><title>${title}</title><body style="font:16px system-ui;display:grid;place-items:center;height:100vh;margin:0"><div style="text-align:center"><p style="color:#888;font-size:13px">走查用的假页面（不是真实平台）</p><h1 style="font-size:20px">${title}</h1><p>Kumi 想读取你的数据（只读）</p><a id="allow" href="${callback}" style="display:inline-block;padding:8px 20px;background:#1a73e8;color:#fff;border-radius:6px;text-decoration:none">${action}</a> <a id="cancel" href="${cancelUrl(callback)}">取消</a></div></body>`;
 
 let browser;
 try {
@@ -161,6 +167,8 @@ try {
     return { ctx, page };
   };
   const shot = async (page, name, o = {}) => {
+    // 上一步的提示（sonner 默认 4 秒自己消失）还在时等它走：脚本切页比人快，不让旧提示挡住这一张
+    for (let i = 0; i < 30 && (await page.locator("[data-sonner-toast]").count().catch(() => 0)); i++) await sleep(250);
     for (const [w, h] of [[1440, 900], [390, 844]]) {
       await page.setViewportSize({ width: w, height: h });
       await page.waitForTimeout(300);
@@ -252,6 +260,21 @@ try {
   await page.keyboard.press("Escape");
   await sleep(400);
 
+  // ---- G1a 在 Google 页面点了「取消」：回调页说取消了、可以再来；卡片按钮恢复原样
+  {
+    const popupP = page.waitForEvent("popup", { timeout: 15000 });
+    await page.locator("[data-hosted-authorize]").first().click();
+    const popC = await popupP;
+    await popC.waitForSelector("#cancel", { timeout: 15000 });
+    await popC.click("#cancel");
+    await popC.waitForURL(/\/api\/integrations\/oauth\/callback/);
+    const ct = await popC.locator("body").innerText();
+    check(/授权被取消了/.test(ct) && /重新连接/.test(ct), "G1a 在 Google 页面点了取消：回调页写「授权被取消了」，可以重新连接");
+    await shot(popC, "G1a-回调页-取消了授权");
+    await popC.close().catch(() => {});
+    await page.bringToFront();
+    await until(async () => (await page.locator("[data-hosted-authorize]").first().innerText()).includes("授权 Google Ads"), "G1a 卡片按钮恢复成「授权 Google Ads」");
+  }
   // ---- G1 授权：账号没有 Google Ads → 回调页写修法
   await ctrl("/mode", { notAdsUser: true });
   const pop1 = await consent(page, () => page.locator("[data-hosted-authorize]").first().click(), { label: "G1 " });

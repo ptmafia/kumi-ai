@@ -293,6 +293,8 @@ try {
     await until(async () => /\+/.test(await nav.innerText()), `B ${L.ui} 侧栏写 N+`);
     const t = await nav.innerText();
     check(new RegExp(`${n0}\\+`).test(t), `B ${L.ui} 取不到的评审沿用上次的件数：${n0} → ${t.replace(/\s+/g, " ")}`);
+    const home = await p.locator('[data-decisions-home="blocking"]').innerText().catch(() => "");
+    check(home.includes(`${n0}+`), `B ${L.ui} 首页一行与侧栏同一个数（${home.split("\n")[0]}）`);
     await shot(p, `B1-${L.ui}-侧栏N加`, { widths: [[1440, 900]] });
     await ctx.close();
   }

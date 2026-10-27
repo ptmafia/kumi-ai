@@ -288,3 +288,22 @@ test("已安排减少后升级：升级后席位更多，本期按新套餐，�
   assert.equal(Number(row.seats), 6, "专业版含 5 个 + 下期保留的 1 个额外席位");
   assert.equal(row.seatsNext, null);
 });
+
+test("已安排减少期间：编辑者加到下期席位数为止；再多 409 提示撤回；不能再加席位", async () => {
+  const { addMember } = await import("./helpers/apps.ts");
+  const Lim = await import("../server/billing/limits.ts");
+  const w = await freeWorkspace();
+  await starterWithSeats(w, 5);
+  assert.equal((await call(w, "/billing/seats/reduce", "POST", { seats: 3 })).status, 200);
+  await Lim.checkEditorSeat(w.ws); // 编辑者 1 位：第 2 位有席位
+  await addMember(w.ws, `${w.ws}_e1`, "editor");
+  await Lim.checkEditorSeat(w.ws); // 第 3 位：下期 3 个席位，还够
+  await addMember(w.ws, `${w.ws}_e2`, "editor");
+  await assert.rejects(Lim.checkEditorSeat(w.ws), (e: any) => e.status === 409 && /撤回减少/.test(e.message));
+  const add = await call(w, "/billing/seats", "POST", { seats: 6 });
+  assert.equal(add.status, 409);
+  assert.match(add.json.error, /撤回减少/);
+  // 撤回后照常：本期 5 个席位
+  assert.equal((await call(w, "/billing/seats/reduce/undo", "POST", {})).status, 200);
+  await Lim.checkEditorSeat(w.ws);
+});

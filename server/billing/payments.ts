@@ -150,7 +150,8 @@ async function seatTarget(ctx: Context, seats: number): Promise<SubscriptionRow>
   if (sub.status !== "active") fail(409, "订阅不是正常状态，暂时不能增加席位");
   const def = planFrom(await loadCatalog(), planOfRow(sub));
   if (!def.entitlements.extraEditors) fail(400, "当前套餐不能增加编辑者席位：请升级套餐");
-  if (seats <= (Number(sub.seats) || 0)) fail(400, "编辑者席位只能在这里增加：要减少请联系我们");
+  if (sub.seatsNext != null) fail(409, "已安排 {date} 起减到 {n} 个编辑者席位：要再加编辑者，先在「套餐与账单」撤回减少", { date: new Date(Number(sub.periodEnd)).toISOString().slice(0, 10), n: Number(sub.seatsNext) });
+  if (seats <= (Number(sub.seats) || 0)) fail(400, "要减少席位，请在「编辑者席位」里点「减少席位」");
   return sub;
 }
 

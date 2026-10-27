@@ -15,7 +15,7 @@ import { type Entitlements, type PlanId, type SubscriptionStatus } from "../../s
 import type { BillingErrorCode, BillingErrorData } from "../../shared/billing/errors.ts";
 import { repo } from "../db/data-source.ts";
 import { AssetOntologies, Assets } from "../db/entities.ts";
-import { ApiError, type Context } from "../store.ts";
+import { ApiError, fail, type Context } from "../store.ts";
 import { loadCatalog } from "./catalog.ts";
 import { editorCount, entitlements, memberCount, planOfRow, subscriptionOf } from "./subscriptions.ts";
 import { balanceView } from "./credits.ts";
@@ -107,6 +107,9 @@ export async function checkEditorSeat(workspaceId: string, o: { exceptEmail?: st
   const sub = await subscriptionOf(workspaceId);
   const limit = Math.max(ent.editorSeatsIncluded, Number(sub.seats) || 0);
   const used = await editorCount(workspaceId, o);
+  // B2：已安排下个周期减少席位时，以下期席位为上限（再多就要先撤回减少，不然下期席位比编辑者少）
+  if (sub.seatsNext != null && used + 1 > Number(sub.seatsNext))
+    fail(409, "已安排 {date} 起减到 {n} 个编辑者席位：要再加编辑者，先在「套餐与账单」撤回减少", { date: new Date(Number(sub.periodEnd)).toISOString().slice(0, 10), n: Number(sub.seatsNext) });
   if (used + 1 <= limit) return;
   if (!ent.extraEditors) throw await planLimitError(workspaceId, "editorSeatsIncluded", { limit, used });
   const previewable = sub.channel === "stripe" && (sub.status as SubscriptionStatus) === "active";

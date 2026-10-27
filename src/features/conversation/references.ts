@@ -139,6 +139,7 @@ export function referenceStepName(toolName: string, args: Record<string, unknown
   if (toolName === "query_table") {
     const name = (typeof parsed?.name === "string" && parsed.name) || names?.get(String(args?.id ?? ""));
     const agg = !!args?.aggregate;
+    if (!name && /^up_[a-f0-9]{20}$/.test(String(args?.id ?? ""))) return agg ? t("统计附件") : t("查询附件");
     if (!name) return agg ? t("统计数据表") : t("查询数据表");
     return agg ? t("统计「{name}」", { name }) : t("查询「{name}」", { name });
   }
@@ -214,7 +215,8 @@ export function stepAssets(toolName: string, result: string | undefined): StepAs
   }
   const ok = (x: any): x is StepAsset => !!x && typeof x.id === "string" && /^[A-Za-z0-9_-]{1,100}$/.test(x.id) && typeof x.name === "string" && !!x.name;
   if (toolName === "search_assets" || toolName === "search_references") return (Array.isArray(r?.results) ? r.results : []).filter(ok).slice(0, 5).map((x: any) => ({ id: x.id, kind: String(x.kind ?? ""), name: x.name }));
-  return ok(r) ? [{ id: r.id, kind: String(r.kind ?? (toolName === "query_table" ? "table" : "")), name: r.name }] : [];
+  // 会话附件（query_table 查附件，kind: attachment）不是资产，没有详情页
+  return ok(r) && r.kind !== "attachment" ? [{ id: r.id, kind: String(r.kind ?? (toolName === "query_table" ? "table" : "")), name: r.name }] : [];
 }
 /** 资产的站内地址：对话打开会话，其余打开资产详情 */
 export const stepAssetHref = (a: StepAsset) => toHash(a.kind === "conversation" ? { name: "chat", sessionId: a.id } : { name: "asset", assetId: a.id });

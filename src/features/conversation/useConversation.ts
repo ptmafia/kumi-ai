@@ -68,6 +68,7 @@ import type { ConnectOfferInfo } from "../../../shared/connect-first";
 import type { SuggestionLineView } from "../../../shared/suggestions";
 import type { TaskTitle } from "../../../shared/final-answer";
 import { autoTaskText } from "./autoTask";
+import { adoptUploadPrefill } from "../../../shared/onboarding";
 
 const contentOf = (r: Resource) => (r.data as { content: string }).content;
 
@@ -98,7 +99,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     retry: retryAttachment,
     seed: seedAttachments,
     handOff: handOffAttachments,
-  } = useComposerAttachments(`/sessions/${encodeURIComponent(sessionId)}/uploads`);
+  } = useComposerAttachments(`/sessions/${encodeURIComponent(sessionId)}/uploads`, (prefill) => setDraft((d) => adoptUploadPrefill(d, prefill)));
   /** 输入框里引用的资产（@）：随下一条消息发出；unavailableRefs 是发送失败后查到已经看不到的 */
   const [references, setReferences] = useState<ReferenceRef[]>([]);
   const [unavailableRefs, setUnavailableRefs] = useState<ReadonlySet<string>>(new Set());

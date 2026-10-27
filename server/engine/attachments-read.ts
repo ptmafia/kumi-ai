@@ -3,6 +3,7 @@
 import type { Context } from "../store";
 import { listUploads, readUpload } from "./uploads";
 import { readTable, tableFormatOf } from "./tabular";
+import { ATTACHMENT_SNAPSHOT_NOTE } from "./attachment-query.ts";
 
 export async function readAttachment(
   ctx: Context,
@@ -17,7 +18,8 @@ export async function readAttachment(
   if (!tableFormatOf(u)) throw new Error(`read_attachment 只解析 CSV / TSV / XLSX / JSON 附件；「${u.name}」（${u.mimeType}）不是表格类文件`);
   const { bytes } = await readUpload(ctx, sessionId, u.id);
   try {
-    return { id: u.id, name: u.name, ...readTable({ name: u.name, mimeType: u.mimeType, bytes }, p) };
+    // 附件是上传时的那一份：如实告诉模型只读这一次、不会自动更新（用户说「以后每周传新的」时照实说，2026-10-27 实测）
+    return { id: u.id, name: u.name, ...readTable({ name: u.name, mimeType: u.mimeType, bytes }, p), snapshot: ATTACHMENT_SNAPSHOT_NOTE };
   } catch (e) {
     throw new Error(`「${u.name}」解析失败：${(e as Error).message}`);
   }

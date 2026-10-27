@@ -95,7 +95,7 @@ If you clicked the main button, the credentials drawer is already open on top of
 - **Meta** (read-only · enter token): as above.
 - **Shopify** (read-only · enter token): like Meta, the connection is built on the spot from the built-in template with no confirmation card, and the connection page for entering credentials opens right away: enter the store address first, then follow "What to do in Shopify" to create a read-only app and enter the Client ID and Client Secret.
 - **Ptengine** (read-only · authorize): Kumi says "Connect my X data" for you and walks you through connecting it in this conversation, with "I'm connecting X in this conversation. Follow the steps below." under the tile. Authorize as prompted. See [Connect Shopify](/en/data/shopify/) and [Connect Ptengine](/en/data/ptengine/).
-- **Upload a spreadsheet** (CSV / Excel): opens a file picker and prefills the input box with "I've uploaded a spreadsheet. Take a look: …". Once you send it, Kumi answers from the sheet, and that answer is your first answer.
+- **Upload a spreadsheet** (CSV / Excel): opens a file picker and prefills the input box with "I've uploaded a spreadsheet. Take a look". Once the file is uploaded, a question about this sheet is added, for example "I've uploaded a spreadsheet. Take a look: Broken down by "Content type", which one performs best?" (if you've already edited the input box, it's left alone). Once you send it, Kumi answers from the sheet, and that answer is your first answer.
 
 This step also offers **Try sample data first** and **Connect later**, the same as the options on the confirmation card. Unless your sentence named them, Google Ads and GA4 aren't among these tiles. Once one platform is connected, just say "Connect Google Ads" — it's built on the spot from the built-in template too (see [Connect Google Ads](/en/data/google-ads/) and [Connect GA4](/en/data/ga4/)). Once connected, a centered line "Meta connected · read-only" appears in the conversation, and the Connection block lights up.
 
@@ -107,7 +107,7 @@ Without going through the model, Kumi uses the same calculation as when you ask 
 
 | What you connected | Your first answer includes |
 |---|---|
-| An ad platform | Spend, ROAS (platform-reported), and the campaign with the lowest ROAS |
+| An ad platform | Spend, ROAS (platform-reported), and the campaign with the lowest ROAS. If the ad account reports no conversion value (for example a B2B lead team whose deals are recorded in a CRM), cost per conversion and the campaign with the highest one instead |
 | Shopify | Order total, orders, average order value |
 | Ptengine | Site sessions, site visitors, site pageviews |
 

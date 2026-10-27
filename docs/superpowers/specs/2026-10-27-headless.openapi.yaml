@@ -1,0 +1,1839 @@
+# Kumi Partner API (headless) — CONTRACT DRAFT, NOT IMPLEMENTED.
+# Design: docs/superpowers/specs/2026-10-27-headless-design.md (section numbers below refer to it).
+# Lives under docs/ on purpose: help/api/ only holds what is implemented and contract-tested
+# (tests/help-openapi.test.ts). When an operation ships it moves to help/api/partner.openapi.yaml
+# and gets the same happy-path + missing-field tests against a real test server.
+openapi: 3.1.0
+info:
+  title: Kumi Partner API (headless)
+  version: "v1-draft-2026-10-27"
+  description: |
+    Server-to-server API that lets a partner product (first partner: Ptengine) use Kumi's capabilities
+    without Kumi's UI: answers with numbers that carry their definition and source, proactive findings
+    ("today"), and changes that run only after a person confirms them (with undo).
+
+    **Two credentials on every user-scoped call.**
+    1. `Authorization: Bearer kpt_…` — a 10-minute partner access token from `POST /partner/v1/oauth/token`
+       (client credentials with `private_key_jwt`). Proves "the partner's server is calling".
+    2. `Kumi-User-Assertion: <JWT>` — signed by a registered issuer (preferably the partner *platform*,
+       e.g. Ptengine App Token JWKS), never by the partner's AI runtime. Proves "this person, now".
+       Kumi maps `(issuer namespace, sub)` to a Kumi user and `org` to the tenant (a Kumi workspace).
+       `aud` is bound to a purpose: `kumi:api`, `kumi:decide` (decision-class calls), `kumi:mcp` (token exchange).
+       See `UserAssertionClaims`.
+
+    **Client kinds are allow-lists.** `ai_runtime`: `ask`, `metrics:read`, `findings:read` (+ MCP token exchange).
+    `backend`: those + `findings:feedback`, `confirmations:create`, `confirmations:embed`, `confirmations:decide`,
+    `receipts:manage`, `connections:manage`, `context:write`, `rules:write`, `definitions:write`, `telemetry:write`.
+    `provisioning`: `tenants:manage`, `events:read`, `webhooks:manage`, `usage:read`, `audit:read`.
+    Clients holding decision-class scopes must use DPoP (RFC 9449) sender-constrained tokens.
+
+    **Decision-class calls** (decide, embed, confirm-session, revert, prepare-revert, redo, connect-sessions):
+    `backend` client only; the assertion must have `aud: kumi:decide` (phase-1 fallback: `kumi:api`, audited as
+    not purpose-bound), `iat` within 2 minutes, an unused `jti`, and `nonce` = the object's `challenge` when the
+    issuer can set it. **High-risk confirmations can only be approved on Kumi's confirmation page after the person
+    re-proves identity with their Ptengine account there** (`presence`); no API call can approve them.
+
+    **Errors convention.** 401 authentication failed (`details.reason`); 403 authenticated but not allowed;
+    404 invisible or cross-tenant; 409 state conflict; 410 tenant suspended/deleted; 422 idempotency key reused;
+    429 rate limited.
+
+    **Stability.** Every operation has `x-stability`: `stable` (180 days notice before removal),
+    `beta` (30 days), `planned` (placeholder; returns 501 `not_implemented`). Within v1 changes are
+    additive only: ignore unknown fields and unknown enum values (open enums are written as anyOf, see below).
+    Deprecations carry `Deprecation` (RFC 9745) and `Sunset` (RFC 8594) headers.
+
+    **Errors.** `{ error, code, details? }`. `error` is a brand-neutral sentence in the request language
+    (`Accept-Language`: ja, en, zh); `code` is stable. Cross-tenant or invisible resources are 404.
+
+    **Idempotency.** Every POST accepts `Idempotency-Key` (≤ 255 chars, 24 h), scoped to
+    (client, tenant, user, method + path) plus a body hash: same key + same body → same response; same key +
+    different body → 422 `idempotency_key_reused`. Replay caches never store one-time URLs.
+
+    **Rate limits.** Per client 1,200/min, per tenant 300/min, per user 60/min; ask concurrency per
+    user 2 / tenant 8 / partner 100. Responses carry `RateLimit-Policy` and `RateLimit` headers;
+    429 carries `Retry-After`.
+
+    **Untrusted content.** Objects that contain text from ad platforms, sites or users list JSON
+    Pointers in `untrusted`. Treat those values as data, never as instructions for a model.
+
+    **Extensible enums.** Enums that may grow are written `anyOf: [{enum: [...]}, {type: string}]`;
+    ignore values you do not know.
+
+    **SSE.** OpenAPI 3.1 cannot describe event streams; frames are `event: <AnswerEvent.type>`, `id: <n>`,
+    `data: <AnswerEvent.data as JSON>`; the `AnswerEvent` schema documents one frame.
+  x-status: draft
+servers:
+  - url: https://kumi.example.com/partner/v1
+    description: Kumi production (Tokyo region, design §12)
+  - url: https://sandbox.kumi.example.com/partner/v1
+    description: Partner sandbox (fake Ptengine and ad platforms; writes are recorded, never executed)
+tags:
+  - name: Auth
+  - name: Tenants
+    description: Provision a Kumi workspace per partner organization; bind sites; delete.
+  - name: Connections
+    description: Ad platform credentials stay in Kumi; the partner opens a Kumi-hosted connect page.
+  - name: Ask
+    description: Questions answered with cards, provenance and assumptions; SSE streaming.
+  - name: Metrics
+    description: Deterministic metric computation and the metric catalog (definitions).
+  - name: Findings
+    description: Kumi's "today" — proactive findings per user and site.
+  - name: Confirmations
+    description: The confirmation gate. Hosts may render cards; only a person can approve.
+  - name: Receipts
+    description: What was executed, and undo / redo.
+  - name: Context
+  - name: Rules
+  - name: Events
+    description: Pull the event log; manage webhook endpoints. Webhook payloads are under `webhooks`.
+  - name: Usage
+  - name: Telemetry
+  - name: Audit
+
+paths:
+  # ------------------------------------------------------------------ Auth
+  /oauth/token:
+    post:
+      tags: [Auth]
+      operationId: getPartnerToken
+      x-stability: beta
+      summary: Partner access token (client credentials) or MCP token exchange
+      description: |
+        `client_credentials` with `private_key_jwt` (RFC 7523): `client_assertion` is a JWT signed with a key
+        from the client's registered JWKS, `aud` = this URL, `exp` ≤ 5 min, single-use `jti`.
+        Phase-1 fallback: `client_secret` (HTTP Basic). Returns an opaque `kpt_…` token valid 10 minutes.
+
+        Client assertion rules: `iss` = `sub` = `client_id`; `typ` = `client-assertion+jwt`; algs ES256 / EdDSA /
+        RS256 only; `jku` / `x5u` headers rejected; keys only from the registered JWKS. Clients holding
+        decision-class scopes must send a `DPoP` proof; the token is then bound to that key (`token_type: DPoP`).
+
+        `urn:ietf:params:oauth:grant-type:token-exchange` (RFC 8693, design §5.8, phase 2): an authenticated
+        `ai_runtime` client exchanges `subject_token` = user assertion with `aud: kumi:mcp` for an MCP access token
+        (`kat_…`, scope `kumi:read kumi:run`, bound to that user and tenant, lifetime ≤ the assertion's remaining
+        life, **no refresh token**, revoked with the client / tenant / user). On these tokens every MCP confirmation
+        channel is off (no elicitation approvals, no `kumi_confirm_decide`, no inline confirm): a run that needs
+        confirmation returns `needs_confirmation` + `confirmationId` for the host's backend to handle.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [grant_type]
+              properties:
+                grant_type:
+                  type: string
+                  enum: [client_credentials, "urn:ietf:params:oauth:grant-type:token-exchange"]
+                client_secret: { type: string, description: "Phase-1 fallback only; not allowed for clients holding decision-class scopes" }
+                scope: { type: string, description: Space-separated subset of the client's scope ceiling }
+                client_id: { type: string, example: pc_ptengine_backend }
+                client_assertion_type: { type: string, const: "urn:ietf:params:oauth:client-assertion-type:jwt-bearer" }
+                client_assertion: { type: string }
+                subject_token: { type: string, description: User assertion JWT (token exchange only) }
+                subject_token_type: { type: string, const: "urn:ietf:params:oauth:token-type:jwt" }
+                requested_token_type: { type: string, const: "urn:kumi:token-type:mcp" }
+      responses:
+        "200":
+          description: Token issued
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [access_token, token_type, expires_in, scope]
+                properties:
+                  access_token: { type: string, example: kpt_3f9… }
+                  token_type: { type: string, enum: [Bearer, DPoP] }
+                  expires_in: { type: integer, example: 600 }
+                  scope: { type: string }
+                  issued_token_type: { type: string }
+        "400": { $ref: "#/components/responses/OAuthError" }
+        "401": { $ref: "#/components/responses/OAuthError" }
+
+  # ------------------------------------------------------------------ Tenants
+  /tenants:
+    get:
+      tags: [Tenants]
+      operationId: listTenants
+      x-stability: beta
+      x-scope: tenants:manage
+      parameters:
+        - { name: cursor, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/Tenant" } }, nextCursor: { type: [string, "null"] } } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooMany" }
+      security: [{ partnerOAuth: [tenants:manage] }]
+
+  /tenants/{tenantRef}:
+    parameters: [{ $ref: "#/components/parameters/tenantRef" }]
+    put:
+      tags: [Tenants]
+      operationId: upsertTenant
+      x-stability: beta
+      x-scope: tenants:manage
+      summary: Create or update the Kumi workspace for a partner organization (idempotent)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TenantInput" }
+      responses:
+        "200": { description: Updated, content: { application/json: { schema: { $ref: "#/components/schemas/Tenant" } } } }
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/Tenant" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "409": { description: "`region_unavailable`, or `region_immutable` when changing region", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "429": { $ref: "#/components/responses/TooMany" }
+      security: [{ partnerOAuth: [tenants:manage] }]
+    get:
+      tags: [Tenants]
+      operationId: getTenant
+      x-stability: beta
+      x-scope: tenants:manage
+      summary: Tenant status and setup progress (Ptengine data, ad connections, default definitions)
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Tenant" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "429": { $ref: "#/components/responses/TooMany" }
+      security: [{ partnerOAuth: [tenants:manage] }]
+    delete:
+      tags: [Tenants]
+      operationId: deleteTenant
+      x-stability: beta
+      x-scope: tenants:manage
+      summary: Suspend now; hard-delete after 7 days (or immediately)
+      parameters:
+        - { name: immediate, in: query, schema: { type: boolean, default: false } }
+        - { name: confirm, in: query, schema: { type: string }, description: Required with immediate=true; must equal tenantRef }
+      responses:
+        "202":
+          description: Suspended; every call for this tenant returns 410 `tenant_deleted`. `tenant.deleted` is pushed when data is gone.
+          content: { application/json: { schema: { type: object, properties: { status: { type: string, enum: [suspended, deleting] }, deleteAt: { type: integer } } } } }
+        "404": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "429": { $ref: "#/components/responses/TooMany" }
+      security: [{ partnerOAuth: [tenants:manage] }]
+
+  /tenants/{tenantRef}/sites/{siteRef}:
+    parameters:
+      - { $ref: "#/components/parameters/tenantRef" }
+      - { name: siteRef, in: path, required: true, schema: { type: string, maxLength: 128 }, description: Ptengine site / profile id }
+    put:
+      tags: [Tenants]
+      operationId: bindSite
+      x-stability: beta
+      x-scope: tenants:manage
+      summary: Bind a Ptengine site as a data source (generates the default definitions on first bind)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, maxLength: 120 }
+                domain: { type: string, maxLength: 253, description: Used to match ad landing pages (P stream) }
+                primary: { type: boolean }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Site" } } } }
+        "409": { description: "`ptengine_access_missing` — call PUT /tenants/{tenantRef}/ptengine-access first", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "429": { $ref: "#/components/responses/TooMany" }
+      security: [{ partnerOAuth: [tenants:manage] }]
+    delete:
+      tags: [Tenants]
+      operationId: unbindSite
+      x-stability: beta
+      x-scope: tenants:manage
+      responses:
+        "204": { description: Unbound }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "429": { $ref: "#/components/responses/TooMany" }
+      security: [{ partnerOAuth: [tenants:manage] }]
+
+  /tenants/{tenantRef}/ptengine-access:
+    parameters: [{ $ref: "#/components/parameters/tenantRef" }]
+    put:
+      tags: [Tenants]
+      operationId: setPtengineAccess
+      x-stability: beta
+      x-scope: tenants:manage
+      summary: Server-side Ptengine data access for this tenant (users never authorize again)
+      description: |
+        Phase 1: `service_token` — an organization-level read-only Ptengine token issued by Ptengine for a pilot
+        organization. Stored encrypted, never returned. Phase 2: `token_exchange` — Kumi exchanges its own
+        Ptengine client credentials for short-lived organization tokens (RFC 8693).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: object
+                  required: [mode, token]
+                  properties:
+                    mode: { const: service_token }
+                    token: { type: string, writeOnly: true }
+                    expiresAt: { type: [integer, "null"] }
+                - type: object
+                  required: [mode]
+                  properties:
+                    mode: { const: token_exchange }
+      responses:
+        "200":
+          description: Verified with a read-only test call
+          content: { application/json: { schema: { type: object, properties: { mode: { type: string }, verifiedAt: { type: integer }, sites: { type: array, items: { type: object, properties: { siteRef: { type: string }, name: { type: string }, queryable: { type: boolean } } } } } } } }
+        "422": { description: "`ptengine_token_rejected`", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "429": { $ref: "#/components/responses/TooMany" }
+      security: [{ partnerOAuth: [tenants:manage] }]
+
+  /tenants/{tenantRef}/users/{userRef}:
+    parameters:
+      - { $ref: "#/components/parameters/tenantRef" }
+      - { name: userRef, in: path, required: true, schema: { type: string } }
+    delete:
+      tags: [Tenants]
+      operationId: removeTenantUser
+      x-stability: beta
+      x-scope: tenants:manage
+      summary: Remove a person (personal memory and private conversations deleted; team assets kept; audit pseudonymized)
+      responses:
+        "204": { description: Removed }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "429": { $ref: "#/components/responses/TooMany" }
+      security: [{ partnerOAuth: [tenants:manage] }]
+
+  /tenants/{tenantRef}/sync:
+    parameters: [{ $ref: "#/components/parameters/tenantRef" }]
+    get:
+      tags: [Tenants]
+      operationId: getSyncStatus
+      x-stability: planned
+      x-scope: tenants:manage
+      summary: On-demand sync storage status (read-only; Kumi decides what to sync)
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { sources: { type: array, items: { type: object, properties: { platform: { type: string }, syncedFrom: { type: string }, through: { type: string }, backfilling: { type: boolean }, rows: { type: integer } } } } } } } } }
+        "501": { $ref: "#/components/responses/NotImplemented" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "429": { $ref: "#/components/responses/TooMany" }
+      security: [{ partnerOAuth: [tenants:manage] }]
+
+  /tenants/{tenantRef}/audit:
+    parameters: [{ $ref: "#/components/parameters/tenantRef" }]
+    get:
+      tags: [Audit]
+      operationId: exportTenantAudit
+      x-stability: planned
+      x-scope: audit:read
+      parameters:
+        - { name: type, in: query, schema: { type: string, example: partner.action.decide } }
+        - { name: from, in: query, schema: { type: integer } }
+        - { name: cursor, in: query, schema: { type: string } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/DecisionAudit" } }, nextCursor: { type: [string, "null"] } } } } } }
+        "501": { $ref: "#/components/responses/NotImplemented" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "429": { $ref: "#/components/responses/TooMany" }
+      security: [{ partnerOAuth: [audit:read] }]
+
+  # ------------------------------------------------------------------ Connections
+  /tenants/{tenantRef}/connections:
+    parameters: [{ $ref: "#/components/parameters/tenantRef" }]
+    get:
+      tags: [Connections]
+      operationId: listConnections
+      x-stability: beta
+      x-scope: connections:manage
+      summary: Connected ad platforms (never returns credentials)
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/Connection" } } } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "429": { $ref: "#/components/responses/TooMany" }
+      security: [{ partnerOAuth: [connections:manage] }]
+
+  /connect-sessions:
+    post:
+      tags: [Connections]
+      operationId: createConnectSession
+      x-stability: beta
+      x-scope: connections:manage
+      x-decision-class: true
+      summary: One-time URL of the Kumi-hosted connect page (decision-class; open top-level in a new tab)
+      description: |
+        The page cannot be framed. The one-time code is in the URL fragment and is bound to the first browser that
+        opens it. The person re-proves identity with their Ptengine account first (same as the high-risk
+        confirmation page), so whoever obtains the URL cannot attach their own ad account. The connected account
+        is shown on the page, audited, and pushed to the tenant owners as `connection.updated`.
+      parameters: [{ $ref: "#/components/parameters/userAssertion" }, { $ref: "#/components/parameters/idempotencyKey" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [platform, returnUrl]
+              properties:
+                platform: { anyOf: [{ type: string, enum: [meta, google_ads, shopify] }, { type: string }] }
+                returnUrl: { type: string, format: uri, description: "Must exactly match (origin + path) a URL registered by the partner" }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { type: object, required: [url, expiresAt, challenge], properties: { url: { type: string, format: uri }, expiresAt: { type: integer }, challenge: { type: string } } } } } }
+        "403": { description: "`role_required` (owner / editor; owner needs a platform-signed assertion)", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "429": { $ref: "#/components/responses/TooMany" }
+      security: [{ partnerOAuth: [connections:manage] }]
+
+  # ------------------------------------------------------------------ Ask
+  /ask:
+    post:
+      tags: [Ask]
+      operationId: ask
+      x-stability: beta
+      x-scope: ask
+      summary: Ask a question; stream with Accept text/event-stream, or wait up to waitSeconds
+      parameters:
+        - { $ref: "#/components/parameters/userAssertion" }
+        - { $ref: "#/components/parameters/idempotencyKey" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              anyOf: [{ required: [input] }, { required: [findingId] }]
+              properties:
+                input: { type: string, maxLength: 4000, description: "Required unless findingId is given" }
+                findingId: { type: string, description: "\"Look\" on a finding: the first turn is answered by the system without a model" }
+                conversationId: { type: string, description: Continue a conversation }
+                siteRef: { type: string }
+                hostContext:
+                  type: object
+                  description: What the person is looking at in the host. Passed to Kumi as data (fenced), never as instructions.
+                  properties:
+                    page: { type: string, example: heatmap }
+                    url: { type: string, example: /lp/2611-sale }
+                    period: { $ref: "#/components/schemas/Period" }
+                    note: { type: string, maxLength: 500 }
+                waitSeconds: { type: integer, minimum: 0, maximum: 60, default: 0, description: "Non-streaming only: 0 = return 202 at once" }
+                async: { type: boolean, description: Also push answer.completed as a webhook }
+      responses:
+        "200":
+          description: |
+            JSON: the finished `Answer` (non-streaming, finished within waitSeconds).
+            SSE (`Accept: text/event-stream`): `AnswerEvent` frames; `id` is monotonic, resume with `Last-Event-ID`
+            on `GET /answers/{answerId}/events`.
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/Answer" } }
+            text/event-stream: { schema: { $ref: "#/components/schemas/AnswerEvent" } }
+        "202": { description: Running, content: { application/json: { schema: { type: object, properties: { answerId: { type: string }, conversationId: { type: string }, status: { const: running } } } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "402": { description: "`quota_exceeded`", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "429": { $ref: "#/components/responses/TooMany" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "410": { $ref: "#/components/responses/Gone" }
+      security: [{ partnerOAuth: [ask] }]
+
+  /answers/{answerId}:
+    parameters: [{ $ref: "#/components/parameters/answerId" }, { $ref: "#/components/parameters/userAssertion" }]
+    get:
+      tags: [Ask]
+      operationId: getAnswer
+      x-stability: beta
+      x-scope: ask
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Answer" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "429": { $ref: "#/components/responses/TooMany" }
+      security: [{ partnerOAuth: [ask] }]
+
+  /answers/{answerId}/events:
+    parameters: [{ $ref: "#/components/parameters/answerId" }, { $ref: "#/components/parameters/userAssertion" }]
+    get:
+      tags: [Ask]
+      operationId: streamAnswerEvents
+      x-stability: beta
+      x-scope: ask
+      parameters:
+        - { name: Last-Event-ID, in: header, schema: { type: string } }
+      responses:
+        "200": { description: SSE, content: { text/event-stream: { schema: { $ref: "#/components/schemas/AnswerEvent" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "429": { $ref: "#/components/responses/TooMany" }
+      security: [{ partnerOAuth: [ask] }]
+
+  /answers/{answerId}/cancel:
+    parameters: [{ $ref: "#/components/parameters/answerId" }, { $ref: "#/components/parameters/userAssertion" }]
+    post:
+      tags: [Ask]
+      operationId: cancelAnswer
+      x-stability: beta
+      x-scope: ask
+      responses:
+        "200": { description: Cancelled, content: { application/json: { schema: { type: object, properties: { status: { const: cancelled } } } } } }
+        "409": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "429": { $ref: "#/components/responses/TooMany" }
+      security: [{ partnerOAuth: [ask] }]
+
+  /answers/{answerId}/feedback:
+    parameters: [{ $ref: "#/components/parameters/answerId" }, { $ref: "#/components/parameters/userAssertion" }]
+    post:
+      tags: [Ask]
+      operationId: answerFeedback
+      x-stability: beta
+      x-scope: ask
+      summary: "\"This answer is wrong\" — goes to Kumi's existing answer.feedback (pilot dashboard)"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [verdict]
+              properties:
+                verdict: { type: string, enum: [wrong, right] }
+                note: { type: string, maxLength: 2000 }
+      responses:
+        "201": { description: Recorded, content: { application/json: { schema: { type: object, properties: { ok: { const: true } } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "429": { $ref: "#/components/responses/TooMany" }
+      security: [{ partnerOAuth: [ask] }]
+
+  /questions/{questionId}/answer:
+    parameters:
+      - { name: questionId, in: path, required: true, schema: { type: string } }
+      - { $ref: "#/components/parameters/userAssertion" }
+    post:
+      tags: [Ask]
+      operationId: answerQuestion
+      x-stability: beta
+      x-scope: ask
+      summary: Answer Kumi's question (needs_choice / ask_user form). Only the person who asked.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: object
+                  required: [values]
+                  additionalProperties: false
+                  properties: { values: { type: object, additionalProperties: true } }
+                - type: object
+                  required: [skipped]
+                  additionalProperties: false
+                  properties: { skipped: { const: true } }
+      responses:
+        "200": { description: Accepted; the answer continues (stream again), content: { application/json: { schema: { type: object, properties: { answerId: { type: string }, status: { type: string } } } } } }
+        "400": { description: "Validation errors `{ error, fields }`", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "403": { description: "`not_requester`", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "409": { description: Already answered or expired, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "429": { $ref: "#/components/responses/TooMany" }
+      security: [{ partnerOAuth: [ask] }]
+
+  # ------------------------------------------------------------------ Metrics
+  /metrics:
+    get:
+      tags: [Metrics]
+      operationId: listMetrics
+      x-stability: beta
+      x-scope: metrics:read
+      summary: The team's metric catalog (names, plain-language definitions, certification)
+      parameters: [{ $ref: "#/components/parameters/userAssertion" }, { name: q, in: query, schema: { type: string } }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/MetricDefinition" } } } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "429": { $ref: "#/components/responses/TooMany" }
+      security: [{ partnerOAuth: [metrics:read] }]
+
+  /metrics/{metricName}:
+    parameters: [{ $ref: "#/components/parameters/metricName" }, { $ref: "#/components/parameters/userAssertion" }]
+    get:
+      tags: [Metrics]
+      operationId: getMetric
+      x-stability: beta
+      x-scope: metrics:read
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/MetricDefinition" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "429": { $ref: "#/components/responses/TooMany" }
+      security: [{ partnerOAuth: [metrics:read] }]
+
+  /metrics/{metricName}/compute:
+    parameters: [{ $ref: "#/components/parameters/metricName" }, { $ref: "#/components/parameters/userAssertion" }]
+    post:
+      tags: [Metrics]
+      operationId: computeMetric
+      x-stability: beta
+      x-scope: metrics:read
+      summary: Deterministic computation by the team's definition (no model). Same result shape as compute_metric.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [period]
+              properties:
+                period: { $ref: "#/components/schemas/Period" }
+                groupBy: { type: array, maxItems: 3, items: { type: string } }
+                grain: { type: string, enum: [day, week, month] }
+                filters: { type: object, additionalProperties: true }
+                compare: { type: string, enum: [previous_period, counterpart] }
+                basis: { description: Answer to needs_choice, oneOf: [{ type: string }, { type: array, items: { type: string } }] }
+                order: { type: string, enum: [asc, desc] }
+                limit: { type: integer, minimum: 1, maximum: 100 }
+                siteRef: { type: string }
+                withCard: { type: boolean, default: true, description: Also return a ready-to-render card }
+      responses:
+        "200":
+          description: Result, or a question when several definitions fit
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - { $ref: "#/components/schemas/MetricResult" }
+                  - { $ref: "#/components/schemas/NeedsChoice" }
+        "400": { description: "`bad_period` / `bad_group_by` / `unknown_metric` / `metric_unavailable` …", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "409": { description: "`integration_missing` / `integration_not_connected` (details.next tells what to connect)", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "502": { description: "`live_failed`", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "429": { $ref: "#/components/responses/TooMany" }
+      security: [{ partnerOAuth: [metrics:read] }]
+
+  /metrics/{metricName}/corrections:
+    parameters: [{ $ref: "#/components/parameters/metricName" }, { $ref: "#/components/parameters/userAssertion" }]
+    post:
+      tags: [Metrics]
+      operationId: correctMetric
+      x-stability: planned
+      x-scope: definitions:write
+      summary: "\"Correct once, stays correct\" — proposes a definition change as a confirmation (ontology_changes)"
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [text], properties: { text: { type: string, maxLength: 2000 }, answerId: { type: string } } } } }
+      responses:
+        "201": { description: Confirmation created, content: { application/json: { schema: { $ref: "#/components/schemas/Confirmation" } } } }
+        "501": { $ref: "#/components/responses/NotImplemented" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "429": { $ref: "#/components/responses/TooMany" }
+      security: [{ partnerOAuth: [definitions:write] }]
+
+  /metrics/{metricName}/certify:
+    parameters: [{ $ref: "#/components/parameters/metricName" }, { $ref: "#/components/parameters/userAssertion" }]
+    post:
+      tags: [Metrics]
+      operationId: certifyMetric
+      x-stability: planned
+      x-scope: definitions:write
+      summary: Certify as the team's definition (editor or above) — returns a confirmation
+      responses:
+        "201": { description: Confirmation created, content: { application/json: { schema: { $ref: "#/components/schemas/Confirmation" } } } }
+        "501": { $ref: "#/components/responses/NotImplemented" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "429": { $ref: "#/components/responses/TooMany" }
+      security: [{ partnerOAuth: [definitions:write] }]
+
+  /entities/resolve:
+    post:
+      tags: [Metrics]
+      operationId: resolveEntity
+      x-stability: beta
+      x-scope: metrics:read
+      summary: Turn a name ("2611 retarget") into object ids; ambiguous results must be asked, not guessed
+      parameters: [{ $ref: "#/components/parameters/userAssertion" }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [text], properties: { text: { type: string, maxLength: 300 }, type: { type: string }, context: { type: string, maxLength: 300 } } } } }
+      responses:
+        "200":
+          description: Candidates
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  candidates: { type: array, items: { type: object, properties: { id: { type: string }, type: { type: string }, title: { type: string }, score: { type: number }, exact: { type: boolean } } } }
+                  coverage: { type: string, enum: [full, partial, none] }
+                  confident: { type: boolean }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "429": { $ref: "#/components/responses/TooMany" }
+      security: [{ partnerOAuth: [metrics:read] }]
+
+  # ------------------------------------------------------------------ Findings
+  /findings:
+    get:
+      tags: [Findings]
+      operationId: listFindings
+      x-stability: beta
+      x-scope: findings:read
+      summary: Today's findings for this person (at most 3, precomputed; never computed on read)
+      parameters:
+        - { $ref: "#/components/parameters/userAssertion" }
+        - { name: siteRef, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, items]
+                properties:
+                  status: { type: string, enum: [pending, ready], description: "pending: first detection queued; poll every 4 s for ≤ 1 min" }
+                  items: { type: array, maxItems: 3, items: { $ref: "#/components/schemas/Finding" } }
+                  allClear: { type: [object, "null"], properties: { text: { type: string } }, description: Shown when there is nothing to flag — the slot never goes blank }
+                  computedAt: { type: [integer, "null"] }
+                  partial: { type: boolean }
+                  gaps: { type: array, items: { type: object, properties: { platform: { type: string }, reason: { type: string, enum: [timeout, rate_limited, auth, error] } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "429": { $ref: "#/components/responses/TooMany" }
+      security: [{ partnerOAuth: [findings:read] }]
+
+  /findings/{findingId}/feedback:
+    parameters: [{ $ref: "#/components/parameters/findingId" }, { $ref: "#/components/parameters/userAssertion" }]
+    post:
+      tags: [Findings]
+      operationId: findingFeedback
+      x-stability: beta
+      x-scope: findings:feedback
+      summary: open / dismiss (today) / mute (this kind) — drives Kumi's adaptive frequency
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [action], properties: { action: { type: string, enum: [open, dismiss, mute, unmute] } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { ok: { const: true } } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "429": { $ref: "#/components/responses/TooMany" }
+      security: [{ partnerOAuth: [findings:feedback] }]
+
+  /findings/{findingId}/prepare:
+    parameters: [{ $ref: "#/components/parameters/findingId" }, { $ref: "#/components/parameters/userAssertion" }]
+    post:
+      tags: [Findings]
+      operationId: prepareFindingAction
+      x-stability: beta
+      x-scope: confirmations:create
+      summary: Prepare the finding's action (e.g. pause) as a confirmation. Nothing runs yet.
+      parameters: [{ $ref: "#/components/parameters/idempotencyKey" }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [actionId], properties: { actionId: { type: string, example: prepare_pause }, objects: { type: array, maxItems: 50, items: { type: string }, description: "Subset of the finding's own objects; anything else is 400" } } } } }
+      responses:
+        "201": { description: Confirmation created, content: { application/json: { schema: { $ref: "#/components/schemas/Confirmation" } } } }
+        "402": { description: "`plan_required` (writes not in plan)", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "403": { description: "`writes_disabled` for this tenant, or `role_required`", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "409": { description: "`integration_not_connected` / `write_scope_missing` (details.next: connect); `review_not_supported` — the action needs a manager review, not supported for partner tenants in phase 1 (start it in Kumi; details: { action, reviewers })", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "429": { $ref: "#/components/responses/TooMany" }
+      security: [{ partnerOAuth: [confirmations:create] }]
+
+  # ------------------------------------------------------------------ Confirmations
+  /confirmations:
+    get:
+      tags: [Confirmations]
+      operationId: listConfirmations
+      x-stability: beta
+      x-scope: confirmations:create
+      summary: Pending confirmations this person must decide (and recent ones)
+      parameters:
+        - { $ref: "#/components/parameters/userAssertion" }
+        - { name: status, in: query, schema: { type: string, enum: [pending, all], default: pending } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/Confirmation" } } } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "429": { $ref: "#/components/responses/TooMany" }
+      security: [{ partnerOAuth: [confirmations:create] }]
+
+  /confirmations/{confirmationId}:
+    parameters: [{ $ref: "#/components/parameters/confirmationId" }, { $ref: "#/components/parameters/userAssertion" }]
+    get:
+      tags: [Confirmations]
+      operationId: getConfirmation
+      x-stability: beta
+      x-scope: confirmations:create
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Confirmation" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "429": { $ref: "#/components/responses/TooMany" }
+      security: [{ partnerOAuth: [confirmations:create] }]
+
+  /confirmations/{confirmationId}/decision:
+    parameters: [{ $ref: "#/components/parameters/confirmationId" }, { $ref: "#/components/parameters/userAssertion" }]
+    post:
+      tags: [Confirmations]
+      operationId: decideConfirmation
+      x-stability: beta
+      x-scope: confirmations:decide
+      x-decision-class: true
+      summary: Submit the person's decision from a host-rendered card (low / medium risk only)
+      description: |
+        Decision-class (see top). Call right after the person clicked. Kumi checks the assertion's `sub` is the
+        confirmation's requester, re-plans as that person (permissions, preconditions, current object state),
+        executes once (platform writes are never retried), audits `partner.action.decide`, and returns the new
+        status and the receipt.
+
+        High risk is refused with 403 `presence_required`: open `POST /confirmations/{id}/confirm-session` instead.
+        Trust boundary: a low / medium decision is as trustworthy as the assertion's issuer (design §6.2).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision]
+              properties:
+                decision: { type: string, enum: [approve, reject, revise] }
+                reason: { type: string, maxLength: 500, description: "Required for revise (\"No, change it to…\")" }
+                args: { type: object, additionalProperties: true, description: Only paths listed in preview.editable }
+                shownAt: { type: integer, description: When the card became visible to the person (ms) }
+      responses:
+        "200":
+          description: Decided
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { $ref: "#/components/schemas/ConfirmationStatus" }
+                  message: { type: string }
+                  receipt: { $ref: "#/components/schemas/Receipt" }
+        "400": { description: "`args_not_editable` / schema errors", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "402": { description: "`plan_required` — the confirmation stays pending", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "403": { description: "`presence_required` (high risk), `not_requester`, `client_kind_forbidden`, `insufficient_scope`, `writes_disabled`", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "409": { description: Already decided, cancelled or expired, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "429": { $ref: "#/components/responses/TooMany" }
+      security: [{ partnerOAuth: [confirmations:decide] }]
+
+  /confirmations/{confirmationId}/embed:
+    parameters: [{ $ref: "#/components/parameters/confirmationId" }, { $ref: "#/components/parameters/userAssertion" }]
+    post:
+      tags: [Confirmations]
+      operationId: createConfirmationEmbed
+      x-stability: beta
+      x-scope: confirmations:embed
+      x-decision-class: true
+      summary: One-time URL of Kumi's embeddable confirmation card (low / medium risk only)
+      description: |
+        Put `url` in an iframe on an origin the partner registered (only `/embed/*` may be framed). Same trust
+        level as a host-rendered card; the benefit is that Kumi renders the content. The one-time code is in the
+        URL fragment, exchanged by POST and bound to the first browser that opens it; the URL is never logged.
+        Messages to the parent (check `event.origin`): `kumi:confirm:ready {height}`, `kumi:confirm:resize {height}`,
+        `kumi:confirm:decided {confirmationId, status, receiptId?}`.
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { type: object, required: [url, expiresAt], properties: { url: { type: string, format: uri }, expiresAt: { type: integer, description: 60 s to load } } } } } }
+        "403": { description: "`presence_required` (high risk — use confirm-session), `not_requester`", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "429": { $ref: "#/components/responses/TooMany" }
+      security: [{ partnerOAuth: [confirmations:embed] }]
+
+  /confirmations/{confirmationId}/confirm-session:
+    parameters: [{ $ref: "#/components/parameters/confirmationId" }, { $ref: "#/components/parameters/userAssertion" }]
+    post:
+      tags: [Confirmations]
+      operationId: createConfirmSession
+      x-stability: beta
+      x-scope: confirmations:embed
+      x-decision-class: true
+      summary: One-time URL of Kumi's confirmation page — the only way to approve high risk
+      description: |
+        Open `url` top-level (new window / tab); the page cannot be framed (`frame-ancestors 'none'`). The one-time
+        code is in the URL fragment, exchanged by POST, bound to the first browser that opens it, and never logged.
+        On the page the person first re-proves identity with their Ptengine account (Kumi redirects to Ptengine's
+        authorization page with PKCE and the minimum scope, `state` bound to the confirmation's `challenge`; the token
+        is used once to read the account and discarded; the host backend never sees this proof). The account must
+        match the requester: same namespace → equal `sub`; requester in the `partner_signed` namespace → equal `sub`
+        in the same tenant, and Kumi links the two identities (audited `partner.identity.link`). Never the other way
+        round. Then two-step approval (tick + click); the button is enabled only after the page has been visible and
+        focused for ~500 ms. Within 15 minutes the same browser is not redirected again for confirmations requested by
+        the same Ptengine account. Fallback when the authorization page cannot be used: an email code sent to the
+        verified address Kumi looks up from Ptengine with its own credentials (never the assertion's `email`). Result: `postMessage` `kumi:confirm:decided` to the opener
+        (check origin) and the `confirmation.decided` event.
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { type: object, required: [url, expiresAt], properties: { url: { type: string, format: uri }, expiresAt: { type: integer, description: 10 minutes to open } } } } } }
+        "403": { description: "`not_requester`; on the page itself `presence_mismatch` when the Ptengine account does not match the requester", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "409": { description: Already decided or expired, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "429": { $ref: "#/components/responses/TooMany" }
+      security: [{ partnerOAuth: [confirmations:embed] }]
+
+  /confirmations/{confirmationId}/cancel:
+    parameters: [{ $ref: "#/components/parameters/confirmationId" }, { $ref: "#/components/parameters/userAssertion" }]
+    post:
+      tags: [Confirmations]
+      operationId: cancelConfirmation
+      x-stability: beta
+      x-scope: confirmations:create
+      summary: The requester withdraws a pending confirmation (nothing runs)
+      responses:
+        "200": { description: Cancelled, content: { application/json: { schema: { $ref: "#/components/schemas/Confirmation" } } } }
+        "409": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "429": { $ref: "#/components/responses/TooMany" }
+      security: [{ partnerOAuth: [confirmations:create] }]
+
+  # ------------------------------------------------------------------ Receipts
+  /receipts:
+    get:
+      tags: [Receipts]
+      operationId: listReceipts
+      x-stability: beta
+      x-scope: receipts:manage
+      summary: What this person had executed recently ("handled today")
+      parameters:
+        - { $ref: "#/components/parameters/userAssertion" }
+        - { name: since, in: query, schema: { type: integer } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/Receipt" } } } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "429": { $ref: "#/components/responses/TooMany" }
+      security: [{ partnerOAuth: [receipts:manage] }]
+
+  /receipts/{receiptId}:
+    parameters: [{ $ref: "#/components/parameters/receiptId" }, { $ref: "#/components/parameters/userAssertion" }]
+    get:
+      tags: [Receipts]
+      operationId: getReceipt
+      x-stability: beta
+      x-scope: receipts:manage
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Receipt" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "429": { $ref: "#/components/responses/TooMany" }
+      security: [{ partnerOAuth: [receipts:manage] }]
+
+  /receipts/{receiptId}/revert:
+    parameters: [{ $ref: "#/components/parameters/receiptId" }, { $ref: "#/components/parameters/userAssertion" }]
+    post:
+      tags: [Receipts]
+      operationId: revertReceipt
+      x-stability: beta
+      x-scope: receipts:manage
+      x-decision-class: true
+      summary: Restore — goes through the same gate as the original action
+      description: |
+        Only the person who decided. Risk is that of the inverse action: high risk (resume a campaign, set the budget
+        back) returns 201 with a new Confirmation to approve on the confirmation page; low / medium executes and
+        returns 200 with the receipt. Precondition: the object must still hold the value set by the original
+        action, otherwise 409 `precondition_failed`. Recommended host UX: a 5-second "Undo" before calling.
+      responses:
+        "200": { description: Reverted (low / medium), content: { application/json: { schema: { $ref: "#/components/schemas/Receipt" } } } }
+        "201": { description: Confirmation created (high risk), content: { application/json: { schema: { $ref: "#/components/schemas/Confirmation" } } } }
+        "403": { description: "`not_requester` (use prepare-revert), `writes_disabled`", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "409": { description: "`revert_unavailable` (no inverse action, expired, already reverted) / `precondition_failed`", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "429": { $ref: "#/components/responses/TooMany" }
+      security: [{ partnerOAuth: [receipts:manage] }]
+
+  /receipts/{receiptId}/prepare-revert:
+    parameters: [{ $ref: "#/components/parameters/receiptId" }, { $ref: "#/components/parameters/userAssertion" }]
+    post:
+      tags: [Receipts]
+      operationId: prepareRevert
+      x-stability: beta
+      x-scope: confirmations:create
+      x-decision-class: true
+      summary: Someone other than the decider asks to restore — always creates a confirmation for them
+      responses:
+        "201": { description: Confirmation created, content: { application/json: { schema: { $ref: "#/components/schemas/Confirmation" } } } }
+        "409": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "429": { $ref: "#/components/responses/TooMany" }
+      security: [{ partnerOAuth: [confirmations:create] }]
+
+  /receipts/{receiptId}/redo:
+    parameters: [{ $ref: "#/components/parameters/receiptId" }, { $ref: "#/components/parameters/userAssertion" }]
+    post:
+      tags: [Receipts]
+      operationId: redoReceipt
+      x-stability: beta
+      x-scope: receipts:manage
+      x-decision-class: true
+      summary: Do it again after a revert — always creates a new confirmation, never executes directly
+      responses:
+        "201": { description: Confirmation created, content: { application/json: { schema: { $ref: "#/components/schemas/Confirmation" } } } }
+        "403": { description: "`not_requester`", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "409": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "429": { $ref: "#/components/responses/TooMany" }
+      security: [{ partnerOAuth: [receipts:manage] }]
+
+  # ------------------------------------------------------------------ Context & rules (planned)
+  /context:
+    post:
+      tags: [Context]
+      operationId: recordContext
+      x-stability: planned
+      x-scope: context:write
+      summary: Record background (featured product, goal, campaign plan) — returns a low-risk confirmation
+      parameters: [{ $ref: "#/components/parameters/userAssertion" }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [type, values], properties: { type: { type: string }, values: { type: array, maxItems: 50, items: { type: object, additionalProperties: true } } } } } }
+      responses:
+        "201": { description: Confirmation created, content: { application/json: { schema: { $ref: "#/components/schemas/Confirmation" } } } }
+        "501": { $ref: "#/components/responses/NotImplemented" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "429": { $ref: "#/components/responses/TooMany" }
+      security: [{ partnerOAuth: [context:write] }]
+    get:
+      tags: [Context]
+      operationId: findContext
+      x-stability: planned
+      x-scope: metrics:read
+      parameters: [{ $ref: "#/components/parameters/userAssertion" }, { name: q, in: query, schema: { type: string } }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { type: object, additionalProperties: true } } } } } } }
+        "501": { $ref: "#/components/responses/NotImplemented" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "429": { $ref: "#/components/responses/TooMany" }
+      security: [{ partnerOAuth: [metrics:read] }]
+
+  /learn:
+    post:
+      tags: [Context]
+      operationId: learnFromText
+      x-stability: planned
+      x-scope: context:write
+      summary: "\"Learn this\" — hand over text (meeting notes, a brief); returns items to confirm, each revertible"
+      parameters: [{ $ref: "#/components/parameters/userAssertion" }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [text], properties: { text: { type: string, maxLength: 40000 }, title: { type: string, maxLength: 120 } } } } }
+      responses:
+        "202": { description: Accepted; a confirmation follows via confirmation.created, content: { application/json: { schema: { type: object, properties: { batchId: { type: string } } } } } }
+        "501": { $ref: "#/components/responses/NotImplemented" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "429": { $ref: "#/components/responses/TooMany" }
+      security: [{ partnerOAuth: [context:write] }]
+
+  /rules:
+    get:
+      tags: [Rules]
+      operationId: listRules
+      x-stability: planned
+      x-scope: rules:write
+      parameters: [{ $ref: "#/components/parameters/userAssertion" }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/Rule" } } } } } } }
+        "501": { $ref: "#/components/responses/NotImplemented" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "429": { $ref: "#/components/responses/TooMany" }
+      security: [{ partnerOAuth: [rules:write] }]
+    post:
+      tags: [Rules]
+      operationId: createRule
+      x-stability: planned
+      x-scope: rules:write
+      summary: Create an alert rule ("ROAS below 1 for two days") — returns a confirmation. Auto-executing rules can only be created in Kumi.
+      parameters: [{ $ref: "#/components/parameters/userAssertion" }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [text], properties: { text: { type: string, maxLength: 1000, description: The rule in the person's words } } } } }
+      responses:
+        "201": { description: Confirmation created, content: { application/json: { schema: { $ref: "#/components/schemas/Confirmation" } } } }
+        "501": { $ref: "#/components/responses/NotImplemented" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "429": { $ref: "#/components/responses/TooMany" }
+      security: [{ partnerOAuth: [rules:write] }]
+
+  /rules/{ruleId}:
+    parameters:
+      - { name: ruleId, in: path, required: true, schema: { type: string } }
+      - { $ref: "#/components/parameters/userAssertion" }
+    patch:
+      tags: [Rules]
+      operationId: updateRule
+      x-stability: planned
+      x-scope: rules:write
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, properties: { status: { type: string, enum: [active, paused] }, snoozeDays: { type: integer, minimum: 0, maximum: 90 } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Rule" } } } }
+        "501": { $ref: "#/components/responses/NotImplemented" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "429": { $ref: "#/components/responses/TooMany" }
+      security: [{ partnerOAuth: [rules:write] }]
+
+  # ------------------------------------------------------------------ Events & webhooks
+  /events:
+    get:
+      tags: [Events]
+      operationId: listEvents
+      x-stability: beta
+      x-scope: events:read
+      summary: Pull the event log (7-day retention). Same ids as webhooks — use for catch-up and reconciliation.
+      parameters:
+        - { name: after, in: query, schema: { type: string }, description: Cursor from the previous page }
+        - { name: tenantRef, in: query, schema: { type: string } }
+        - { name: types, in: query, schema: { type: string }, description: Comma-separated }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items, next], properties: { items: { type: array, items: { $ref: "#/components/schemas/Event" } }, next: { type: string } } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooMany" }
+      security: [{ partnerOAuth: [events:read] }]
+
+  /webhook-endpoints:
+    get:
+      tags: [Events]
+      operationId: listWebhookEndpoints
+      x-stability: beta
+      x-scope: webhooks:manage
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/WebhookEndpoint" } } } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooMany" }
+      security: [{ partnerOAuth: [webhooks:manage] }]
+    post:
+      tags: [Events]
+      operationId: createWebhookEndpoint
+      x-stability: beta
+      x-scope: webhooks:manage
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [url, types], properties: { url: { type: string, format: uri, description: "https only; private, loopback and link-local addresses are refused; redirects are not followed" }, types: { type: array, items: { type: string } }, tenantRefs: { type: array, items: { type: string }, description: Empty = all tenants } } } } }
+      responses:
+        "201":
+          description: "Created. `secret` (`whsec_` + base64; the HMAC key is the decoded bytes) is shown once."
+          content: { application/json: { schema: { allOf: [{ $ref: "#/components/schemas/WebhookEndpoint" }, { type: object, properties: { secret: { type: string } } }] } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooMany" }
+      security: [{ partnerOAuth: [webhooks:manage] }]
+
+  /webhook-endpoints/{endpointId}:
+    parameters: [{ name: endpointId, in: path, required: true, schema: { type: string } }]
+    get:
+      tags: [Events]
+      operationId: getWebhookEndpoint
+      x-stability: beta
+      x-scope: webhooks:manage
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/WebhookEndpoint" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooMany" }
+      security: [{ partnerOAuth: [webhooks:manage] }]
+    patch:
+      tags: [Events]
+      operationId: updateWebhookEndpoint
+      x-stability: beta
+      x-scope: webhooks:manage
+      summary: Change subscribed types / tenants, or re-enable an endpoint that was auto-disabled (keeps its secret)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, properties: { types: { type: array, items: { type: string } }, tenantRefs: { type: array, items: { type: string } }, status: { type: string, enum: [active, disabled] } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/WebhookEndpoint" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooMany" }
+      security: [{ partnerOAuth: [webhooks:manage] }]
+    delete:
+      tags: [Events]
+      operationId: deleteWebhookEndpoint
+      x-stability: beta
+      x-scope: webhooks:manage
+      responses:
+        "204": { description: Deleted }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooMany" }
+      security: [{ partnerOAuth: [webhooks:manage] }]
+
+  /webhook-endpoints/{endpointId}/rotate-secret:
+    parameters: [{ name: endpointId, in: path, required: true, schema: { type: string } }]
+    post:
+      tags: [Events]
+      operationId: rotateWebhookSecret
+      x-stability: beta
+      x-scope: webhooks:manage
+      summary: New secret; for 24 h deliveries are signed with both (two signatures in webhook-signature)
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { secret: { type: string }, oldSecretExpiresAt: { type: integer } } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooMany" }
+      security: [{ partnerOAuth: [webhooks:manage] }]
+
+  /webhook-endpoints/{endpointId}/test:
+    parameters: [{ name: endpointId, in: path, required: true, schema: { type: string } }]
+    post:
+      tags: [Events]
+      operationId: testWebhookEndpoint
+      x-stability: beta
+      x-scope: webhooks:manage
+      summary: Send one signed `ping` event now and report the receiver's status code
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { status: { type: integer }, ms: { type: integer } } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooMany" }
+      security: [{ partnerOAuth: [webhooks:manage] }]
+
+  /webhook-endpoints/{endpointId}/replay:
+    parameters: [{ name: endpointId, in: path, required: true, schema: { type: string } }]
+    post:
+      tags: [Events]
+      operationId: replayWebhooks
+      x-stability: beta
+      x-scope: webhooks:manage
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [from], properties: { from: { type: integer, description: ms; within the 7-day retention } } } } }
+      responses:
+        "202": { description: Queued, content: { application/json: { schema: { type: object, properties: { queued: { type: integer } } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooMany" }
+      security: [{ partnerOAuth: [webhooks:manage] }]
+
+  # ------------------------------------------------------------------ Usage & telemetry
+  /usage:
+    get:
+      tags: [Usage]
+      operationId: getUsage
+      x-stability: beta
+      x-scope: usage:read
+      summary: Metering per tenant (no prices). Same token / credit definitions as Kumi's /usage.
+      parameters:
+        - { name: from, in: query, required: true, schema: { type: string, format: date } }
+        - { name: to, in: query, required: true, schema: { type: string, format: date } }
+        - { name: groupBy, in: query, schema: { type: string, enum: [tenant, day, capability, model], default: tenant } }
+        - { name: tenantRef, in: query, schema: { type: string } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { rows: { type: array, items: { $ref: "#/components/schemas/UsageRow" } } } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooMany" }
+      security: [{ partnerOAuth: [usage:read] }]
+
+  /usage/statements/{month}:
+    parameters: [{ name: month, in: path, required: true, schema: { type: string, pattern: "^\\d{4}-\\d{2}$" } }]
+    get:
+      tags: [Usage]
+      operationId: getUsageStatement
+      x-stability: beta
+      x-scope: usage:read
+      responses:
+        "200": { description: CSV (UTF-8 with BOM), content: { text/csv: { schema: { type: string } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooMany" }
+      security: [{ partnerOAuth: [usage:read] }]
+
+  /telemetry:
+    post:
+      tags: [Telemetry]
+      operationId: sendTelemetry
+      x-stability: beta
+      x-scope: telemetry:write
+      summary: Host-side signals for the pilot metrics (ids only, never content). Batch ≤ 100.
+      description: |
+        Statistics only — never changes any user state (no user assertion is required, so a backend could send any
+        `userRef`). State changes such as "dismiss for today" or "mute this kind" go through
+        `POST /findings/{findingId}/feedback`, which needs the person's assertion.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [events]
+              properties:
+                events:
+                  type: array
+                  maxItems: 100
+                  items:
+                    type: object
+                    required: [type, at, userRef, tenantRef]
+                    properties:
+                      type: { anyOf: [{ type: string, enum: [entry.opened, finding.shown, finding.opened, finding.dismissed, answer.shown, provenance.expanded, confirmation.shown] }, { type: string }] }
+                      at: { type: integer }
+                      userRef: { type: string }
+                      tenantRef: { type: string }
+                      surface: { type: string, example: pt_home, description: Where in the host }
+                      findingId: { type: string }
+                      answerId: { type: string }
+                      confirmationId: { type: string }
+      responses:
+        "202": { description: Accepted, content: { application/json: { schema: { type: object, properties: { accepted: { type: integer }, rejected: { type: integer } } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "429": { $ref: "#/components/responses/TooMany" }
+      security: [{ partnerOAuth: [telemetry:write] }]
+
+webhooks:
+  event:
+    post:
+      summary: Every webhook delivery (Standard Webhooks signing)
+      description: |
+        Headers: `webhook-id` (= event id, stable across retries — dedupe on it), `webhook-timestamp` (seconds;
+        reject if more than 5 minutes off), `webhook-signature: v1,<base64 HMAC-SHA256(secret, id.timestamp.body)>`
+        (two space-separated signatures during secret rotation). Only 2xx within 10 s counts as delivered.
+        Retries: 10 s, 1 min, 5 min, 30 min, 2 h, 6 h, 12 h, 24 h; then failed (catch up with GET /events).
+        Order is not guaranteed — compare `sequence` (monotonic per tenant; per partner for events without a tenant)
+        and GET the resource for current state. Payloads never contain one-time URLs, `challenge` values or emails.
+        Verify with a constant-time comparison; the HMAC key is the base64-decoded part of `whsec_…`.
+      parameters:
+        - { name: webhook-id, in: header, required: true, schema: { type: string } }
+        - { name: webhook-timestamp, in: header, required: true, schema: { type: string } }
+        - { name: webhook-signature, in: header, required: true, schema: { type: string } }
+      requestBody:
+        content: { application/json: { schema: { $ref: "#/components/schemas/Event" } } }
+      responses:
+        "200": { description: Received }
+
+components:
+  securitySchemes:
+    partnerToken:
+      type: http
+      scheme: bearer
+      description: "`kpt_…` from POST /oauth/token (10 minutes)"
+    partnerOAuth:
+      type: oauth2
+      description: Client credentials with private_key_jwt (DPoP for decision-class scopes). Scope availability depends on the client kind (see top).
+      flows:
+        clientCredentials:
+          tokenUrl: /partner/v1/oauth/token
+          scopes:
+            ask: ask
+            metrics:read: metrics:read
+            findings:read: findings:read
+            findings:feedback: findings:feedback
+            confirmations:create: confirmations:create
+            confirmations:embed: confirmations:embed
+            confirmations:decide: confirmations:decide
+            receipts:manage: receipts:manage
+            connections:manage: connections:manage
+            context:write: context:write
+            rules:write: rules:write
+            definitions:write: definitions:write
+            telemetry:write: telemetry:write
+            tenants:manage: tenants:manage
+            events:read: events:read
+            webhooks:manage: webhooks:manage
+            usage:read: usage:read
+            audit:read: audit:read
+  parameters:
+    tenantRef: { name: tenantRef, in: path, required: true, schema: { type: string, maxLength: 128 }, description: Partner organization id (Ptengine workspace id) }
+    answerId: { name: answerId, in: path, required: true, schema: { type: string } }
+    findingId: { name: findingId, in: path, required: true, schema: { type: string } }
+    confirmationId: { name: confirmationId, in: path, required: true, schema: { type: string } }
+    receiptId: { name: receiptId, in: path, required: true, schema: { type: string } }
+    metricName: { name: metricName, in: path, required: true, schema: { type: string } }
+    userAssertion:
+      name: Kumi-User-Assertion
+      in: header
+      required: true
+      description: JWT, see UserAssertionClaims. The tenant is taken from its `org` claim.
+      schema: { type: string }
+    idempotencyKey: { name: Idempotency-Key, in: header, schema: { type: string, maxLength: 255 } }
+  responses:
+    Error:
+      description: Error
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    OAuthError:
+      description: RFC 6749 error
+      content: { application/json: { schema: { type: object, properties: { error: { type: string }, error_description: { type: string } } } } }
+    Unauthorized:
+      description: "`token_invalid` / `assertion_invalid` (details.reason: signature | audience | expired | issuer | tenant | stale | replay | nonce)"
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    TooMany:
+      description: "`rate_limited` / `busy`"
+      headers: { Retry-After: { schema: { type: integer } } }
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    Forbidden:
+      description: "Authenticated but not allowed: `insufficient_scope`, `client_kind_forbidden`, `role_required`, `writes_disabled`, `not_requester`, `presence_required`"
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    Gone:
+      description: "`tenant_deleted` — the tenant is suspended or deleted"
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    NotImplemented:
+      description: "`not_implemented` (x-stability: planned)"
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+
+  schemas:
+    Error:
+      type: object
+      required: [error, code]
+      properties:
+        error: { type: string, description: Brand-neutral sentence in the request language }
+        code: { type: string, description: Open set — new values may appear }
+        details: { type: object, additionalProperties: true }
+
+    UserAssertionClaims:
+      description: Claims of the Kumi-User-Assertion JWT (design §5.4). Not sent as JSON — documented as a schema.
+      type: object
+      required: [iss, aud, sub, org, iat, exp]
+      properties:
+        iss: { type: string, description: "A registered issuer of this partner. Assurance: platform_signed (Ptengine App Token / OIDC) or partner_signed (fallback)" }
+        aud: { type: string, description: "Purpose: kumi:api | kumi:decide | kumi:mcp. Phase-1 App Token: the Kumi app's aud (audited as not purpose-bound)" }
+        sub: { type: string, description: "Partner user id (App Token: userId). Identity key is (issuer namespace, sub)" }
+        org: { type: string, description: "Partner organization id = tenantRef (App Token: workspaceId)" }
+        iat: { type: integer }
+        exp: { type: integer, description: exp − iat ≤ 900 }
+        jti: { type: string, description: "Required and single-use for decision-class calls" }
+        role: { type: string, description: "Partner role; mapped by Kumi. Absent = member (never the previous role). partner_signed is capped at member" }
+        sid: { type: string }
+        sids: { type: array, items: { type: string } }
+        email: { type: string, description: Display only; never sent to a model }
+        name: { type: string }
+        locale: { anyOf: [{ type: string, enum: [ja, en, zh] }, { type: string }] }
+        tz: { type: string }
+        nonce: { type: string, description: "Decision-class: must equal the object's challenge when the issuer can set it" }
+
+    Brand:
+      type: object
+      properties:
+        mode: { type: string, enum: [kumi, co, white], readOnly: true, description: "Set by Kumi platform admins only (white needs the quality gate, design §7); ignored on input" }
+        name: { type: string, maxLength: 40, example: Ptengine AI }
+        assistantName: { type: string, maxLength: 40 }
+        logoUrl: { type: string, format: uri }
+        color: { type: string, pattern: "^#[0-9a-fA-F]{6}$" }
+        supportUrl: { type: string, format: uri }
+
+    TenantInput:
+      type: object
+      required: [name, region]
+      properties:
+        name: { type: string, maxLength: 60 }
+        region: { description: Fixed at creation, anyOf: [{ type: string, enum: [jp] }, { type: string }] }
+        timezone: { type: string, example: Asia/Tokyo }
+        locale: { type: string, enum: [ja, en, zh] }
+        currency: { type: string, example: JPY }
+        plan: { type: string, enum: [partner_pilot, partner] }
+        brand: { $ref: "#/components/schemas/Brand" }
+        monthlyCredits: { type: [integer, "null"], description: Quota in milli-credits; null = partner default }
+
+    Tenant:
+      allOf:
+        - { $ref: "#/components/schemas/TenantInput" }
+        - type: object
+          required: [tenantRef, status]
+          properties:
+            tenantRef: { type: string }
+            status: { type: string, enum: [active, suspended, deleting] }
+            createdAt: { type: integer }
+            kumiWorkspaceId: { type: string, description: For support only }
+            controls:
+              type: object
+              readOnly: true
+              description: Security settings only Kumi platform admins can change (design §5.3)
+              properties:
+                writes: { type: string, enum: [off, low_medium, all], description: Default low_medium; platform writes are enabled per tenant by Kumi }
+                roleMap: { type: object, additionalProperties: { type: string, enum: [owner, editor, member, viewer] } }
+                partnerSignedRoleCap: { const: member }
+            setup:
+              type: object
+              properties:
+                ptengine: { type: string, enum: [missing, connected, error] }
+                sites: { type: array, items: { $ref: "#/components/schemas/Site" } }
+                ads: { type: array, items: { $ref: "#/components/schemas/Connection" } }
+                definitions: { type: string, enum: [none, default, confirmed] }
+
+    Site:
+      type: object
+      properties:
+        siteRef: { type: string }
+        name: { type: string }
+        domain: { type: string }
+        primary: { type: boolean }
+        queryable: { type: boolean, description: Ptengine query permission is open for this site }
+
+    Connection:
+      type: object
+      properties:
+        id: { type: string }
+        platform: { anyOf: [{ type: string, enum: [meta, google_ads, shopify, ptengine] }, { type: string }] }
+        accountName: { type: string }
+        status: { type: string, enum: [connected, needs_reauth, error] }
+        canWrite: { type: boolean }
+
+    Period:
+      description: Preset or ISO range (max 400 days)
+      oneOf:
+        - { type: string, example: last_7_days, description: "today, yesterday, last_N_days (1–400), this_week, last_week, this_month, last_month" }
+        - type: object
+          required: [from, to]
+          properties: { from: { type: string, format: date }, to: { type: string, format: date } }
+
+    Provenance:
+      type: object
+      required: [label]
+      properties:
+        label: { type: string, description: "Ready-to-show source line, e.g. \"ROAS (platform) · live · Meta\" — show verbatim with the numbers" }
+        metric:
+          type: object
+          description: CardSourceMetric (shared/cards/types.ts) — definition name, version, perspective, live/synced, fetchedAt, platforms, parts, certified, explain
+          additionalProperties: true
+
+    Assumption:
+      type: object
+      required: [kind, text]
+      properties:
+        kind: { anyOf: [{ type: string, enum: [period, basis, default_basis, sample, entity, truncated, currency, coverage] }, { type: string }] }
+        text: { type: string, description: Ready-to-show sentence — must be shown whenever the numbers are shown }
+        data: { type: object, additionalProperties: true }
+
+    Card:
+      description: |
+        ResolvedCard from shared/cards/types.ts (v 1): type, title, subtitle?, compare?, limit?, highlights?, data,
+        sources (with metric provenance), actions, note?, warnings, gaps?. Phase-1 types a host must render:
+        kpi, table, chart, diff. Unknown types: render `fallback` (a table) instead.
+      type: object
+      required: [type, title, data, sources]
+      properties:
+        v: { const: 1 }
+        type: { type: string, description: Open set — new values may appear }
+        title: { type: string }
+        subtitle: { type: string }
+        data: { type: object, additionalProperties: true }
+        sources: { type: array, items: { type: object, additionalProperties: true } }
+        warnings: { type: array, items: { type: object, additionalProperties: true } }
+        gaps: { type: object, additionalProperties: { type: string, enum: [partial, missing] } }
+        fallback: { type: object, properties: { columns: { type: array, items: { type: object } }, rows: { type: array, items: { type: object } } } }
+
+    Block:
+      oneOf:
+        - type: object
+          required: [type, card, verification]
+          properties:
+            type: { const: card }
+            card: { $ref: "#/components/schemas/Card" }
+            verification:
+              type: object
+              properties:
+                status: { type: string, enum: [verified, degraded, no_numbers] }
+                checked: { type: integer }
+                unverified: { type: array, items: { type: string } }
+        - type: object
+          required: [type, confirmation]
+          properties:
+            type: { const: confirmation }
+            confirmation: { $ref: "#/components/schemas/Confirmation" }
+        - type: object
+          required: [type, question]
+          properties:
+            type: { const: question }
+            question: { $ref: "#/components/schemas/Question" }
+
+    Question:
+      type: object
+      properties:
+        id: { type: string }
+        title: { type: string }
+        description: { type: string }
+        form: { type: object, additionalProperties: true, description: "Same form as Kumi's ask_user (fields, options, recommended)" }
+        allowSkip: { type: boolean }
+
+    Answer:
+      type: object
+      required: [id, conversationId, status, blocks, provenance, assumptions]
+      properties:
+        id: { type: string }
+        conversationId: { type: string }
+        status: { anyOf: [{ type: string, enum: [running, completed, needs_confirmation, needs_answer, failed, cancelled] }, { type: string }] }
+        text: { type: string, description: "Markdown, brand-neutral; optional to show" }
+        blocks: { type: array, items: { $ref: "#/components/schemas/Block" } }
+        provenance: { type: array, items: { $ref: "#/components/schemas/Provenance" } }
+        assumptions: { type: array, items: { $ref: "#/components/schemas/Assumption" } }
+        followUps: { type: array, items: { type: string } }
+        usage: { type: object, properties: { credits: { type: integer, description: "Milli-credits (1 credit = 1000)" }, ms: { type: integer } } }
+        error: { $ref: "#/components/schemas/Error" }
+        untrusted: { type: array, items: { type: string } }
+
+    AnswerEvent:
+      description: "SSE frame: `event: <type>` + `id: <n>` + `data: <json>`"
+      type: object
+      required: [type, data]
+      properties:
+        type: { anyOf: [{ type: string, enum: [answer.started, answer.status, answer.text.delta, answer.card, answer.assumption, answer.confirmation, answer.question, answer.completed, answer.failed] }, { type: string }] }
+        data: { type: object, additionalProperties: true }
+
+    MetricDefinition:
+      type: object
+      properties:
+        name: { type: string }
+        title: { type: string }
+        summary: { type: string, description: One plain-language sentence }
+        perspective: { type: string, enum: [ours, platform] }
+        version: { type: integer }
+        format: { type: string, enum: [number, currency, percent, ratio, duration] }
+        synonyms: { type: array, items: { type: string } }
+        certified: { type: [object, "null"], properties: { by: { type: [string, "null"] }, at: { type: integer } } }
+        available: { type: boolean }
+
+    MetricResult:
+      description: The compute_metric result documented in docs/API.md「指标结果」, plus provenance label, assumptions and an optional card.
+      type: object
+      required: [status, metric, period, rows, total, provenance]
+      properties:
+        status: { const: ok }
+        metric: { type: object, additionalProperties: true }
+        period: { type: object, additionalProperties: true }
+        timezone: { type: string }
+        groupBy: { type: array, items: { type: string } }
+        rows: { type: array, items: { type: object, additionalProperties: true, description: "{ group, value, text?, numerator?, denominator?, previous?, change?, diff?, direction?, rank? }" } }
+        total: { type: object, additionalProperties: true }
+        provenance: { $ref: "#/components/schemas/Provenance" }
+        assumptions: { type: array, items: { $ref: "#/components/schemas/Assumption" } }
+        warnings: { type: array, items: { type: string } }
+        coverage: { type: object, additionalProperties: true }
+        card: { $ref: "#/components/schemas/Card" }
+
+    NeedsChoice:
+      type: object
+      required: [status, question]
+      properties:
+        status: { const: needs_choice }
+        question: { $ref: "#/components/schemas/Question" }
+
+    Finding:
+      type: object
+      required: [id, kind, tone, title, numbers, actions]
+      properties:
+        id: { type: string, description: Stable for the same thing on the same day }
+        kind: { anyOf: [{ type: string, enum: [site, anomaly, goal, stock, rule, pending, connection] }, { type: string }] }
+        tone: { type: string, enum: [bad, warn, good, info] }
+        score: { type: integer }
+        siteRef: { type: string }
+        title: { type: string, description: Written by Kumi in the request language and tenant brand }
+        detail: { type: string }
+        numbers:
+          type: array
+          description: Every number in title/detail appears here
+          items: { type: object, properties: { key: { type: string }, label: { type: string }, value: { type: [number, "null"] }, text: { type: string }, period: { type: string }, previous: { type: [number, "null"] } } }
+        provenance: { type: array, items: { $ref: "#/components/schemas/Provenance" } }
+        actions:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              kind: { anyOf: [{ type: string, enum: [ask, prepare, feedback, open] }, { type: string }] }
+              label: { type: string }
+              risk: { type: string, enum: [low, medium, high] }
+        state: { type: object, properties: { handled: { type: [object, "null"], properties: { by: { type: string }, at: { type: integer }, receiptId: { type: string }, label: { type: string } } } } }
+        data: { type: object, additionalProperties: true, description: TodayData as-is (shared/today.ts) }
+        computedAt: { type: integer }
+        untrusted: { type: array, items: { type: string } }
+
+    Confirmation:
+      type: object
+      required: [id, status, risk, title, summary, preview, requestedBy, channels, challenge, expiresAt]
+      properties:
+        id: { type: string }
+        status: { $ref: "#/components/schemas/ConfirmationStatus" }
+        risk: { type: string, enum: [low, medium, high] }
+        title: { type: string }
+        summary: { type: string }
+        preview: { type: object, additionalProperties: true, description: "PreviewView (shared/cards/types.ts): { component, data, impact, warnings, editable, schema }" }
+        requestedBy: { type: object, properties: { userRef: { type: string }, name: { type: string } } }
+        channels: { type: object, properties: { hostCard: { type: boolean }, embed: { type: boolean }, confirmPage: { type: boolean } }, description: "Computed by Kumi from risk: high risk = confirmPage only" }
+        challenge: { type: string, description: "Not a secret. Nonce for decision-class assertions and state for the confirmation page's identity re-check" }
+        expiresAt: { type: integer }
+        origin: { type: object, properties: { kind: { anyOf: [{ type: string, enum: [finding, answer, rule, context, definition] }, { type: string }] }, id: { type: string } } }
+        outcome: { type: [object, "null"], properties: { status: { type: string }, message: { type: string } } }
+        receiptId: { type: [string, "null"] }
+        untrusted: { type: array, items: { type: string } }
+
+    ConfirmationStatus:
+      description: |
+        One state machine for confirmations, decision responses, audit and events (design §8.4):
+        pending → executing → executed | failed | unknown | skipped; pending → rejected | revising | review | expired |
+        cancelled; review → executing | rejected | expired. `review` is reserved for phase 2: in phase 1 partner
+        tenants never enter it (actions that need a review are refused with 409 `review_not_supported`).
+      anyOf:
+        - { type: string, enum: [pending, executing, executed, failed, unknown, skipped, rejected, revising, review, expired, cancelled] }
+        - { type: string }
+
+    Receipt:
+      type: object
+      required: [id, status, title, changes]
+      properties:
+        id: { type: string }
+        confirmationId: { type: string }
+        status: { anyOf: [{ type: string, enum: [done, unknown, failed, reverted, redone] }, { type: string }] }
+        title: { type: string }
+        changes: { type: array, items: { type: object, properties: { object: { type: string }, property: { type: string }, before: {}, after: {} } } }
+        executedAt: { type: integer }
+        executedBy: { type: object, properties: { userRef: { type: string }, name: { type: string } } }
+        revert: { type: object, properties: { available: { type: boolean }, label: { type: string }, risk: { type: string, enum: [low, medium, high] }, expiresAt: { type: [integer, "null"] }, why: { type: string } } }
+        redo: { type: [object, "null"], properties: { label: { type: string } } }
+
+    Rule:
+      type: object
+      properties:
+        id: { type: string }
+        title: { type: string }
+        sentence: { type: string }
+        status: { type: string, enum: [active, paused, expired, snoozed] }
+        mine: { type: boolean }
+
+    Event:
+      type: object
+      required: [id, type, version, createdAt, partnerId, sequence, data]
+      properties:
+        id: { type: string, example: evt_01J… }
+        type:
+          anyOf:
+            - { type: string, enum: [finding.created, finding.updated, finding.resolved, answer.completed, confirmation.created, confirmation.decided, confirmation.expired, action.executed, action.failed, action.unknown, action.reverted, action.redone, confirmation.cancelled, confirmation.review_requested, confirmation.review_closed, rule.fired, connection.updated, connection.needs_reauth, tenant.provisioned, tenant.deleted, usage.threshold] }
+            - { type: string }
+        version: { type: string, example: "2026-11" }
+        createdAt: { type: integer }
+        partnerId: { type: string }
+        tenantRef: { type: string }
+        userRef: { type: string, description: "The person it concerns, when there is one" }
+        sequence: { type: integer, description: "Monotonic per tenant; per partner when tenantRef is absent" }
+        data: { type: object, additionalProperties: true, description: Thin object — ids plus what one row needs; GET for full state }
+
+    WebhookEndpoint:
+      type: object
+      properties:
+        id: { type: string }
+        url: { type: string }
+        types: { type: array, items: { type: string } }
+        tenantRefs: { type: array, items: { type: string } }
+        status: { type: string, enum: [active, disabled] }
+        lastDeliveryAt: { type: [integer, "null"] }
+        failingSince: { type: [integer, "null"] }
+
+    UsageRow:
+      type: object
+      properties:
+        tenantRef: { type: string }
+        day: { type: string, format: date }
+        capability: { anyOf: [{ type: string, enum: [ask, metrics, findings, confirmations, receipts, context, rules, events, telemetry] }, { type: string }] }
+        model: { type: string }
+        requests: { type: integer }
+        answers: { type: integer }
+        modelCalls: { type: integer }
+        inputTokens: { type: integer, description: Not including cache }
+        cacheReadTokens: { type: integer }
+        cacheWriteTokens: { type: integer }
+        outputTokens: { type: integer }
+        credits: { type: integer, description: Milli-credits (1 credit = 1000) }
+        actionsExecuted: { type: integer }
+        syncedRows: { type: integer }
+        webhookDeliveries: { type: integer }
+
+    DecisionAudit:
+      type: object
+      description: One `partner.action.decide` record (design §6.5)
+      properties:
+        at: { type: integer }
+        confirmationId: { type: string }
+        tool: { type: string }
+        risk: { type: string }
+        channel: { type: string, enum: [host_card, kumi_embed, kumi_confirm_page] }
+        presence: { type: [object, "null"], properties: { via: { type: string, enum: [ptengine_oauth, ptengine_oidc, email_otp] }, at: { type: integer }, accountRef: { type: string }, requesterNamespace: { type: string }, requesterSub: { type: string }, match: { type: string, enum: [same_namespace, cross_namespace_link, existing_link] }, linkId: { type: [string, "null"] }, linkCreated: { type: boolean } } }
+        dpopJkt: { type: [string, "null"] }
+        clientId: { type: string }
+        clientKind: { type: string }
+        assertion: { type: object, properties: { iss: { type: string }, kid: { type: string }, jti: { type: string }, assurance: { type: string, enum: [platform_signed, partner_signed] }, purposeBound: { type: boolean }, nonceMatched: { type: boolean } } }
+        userRef: { type: string }
+        shownAt: { type: [integer, "null"] }
+        decidedAt: { type: integer }
+        gestureTrusted: { type: [boolean, "null"] }
+        ip: { type: string }
+        userAgent: { type: string }
+        suspicious: { type: array, items: { type: string } }
+        status: { type: string }
+        edited: { type: boolean }
+security:
+  - partnerOAuth: []

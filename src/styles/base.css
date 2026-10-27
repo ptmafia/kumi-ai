@@ -9,9 +9,15 @@
   #root {
     height: 100%;
   }
-  /* 只有浅色主题（docs/design-system.md「暗色模式」）：表单控件、滚动条不跟随系统暗色 */
+  /* 外观（docs/design-system.md「暗色模式」）：表单控件、滚动条跟着 <html data-theme> 走（暗色的 color-scheme 在 tokens-dark.css） */
   html {
     color-scheme: light;
+  }
+  /* 换外观的那一帧关掉全站过渡（src/lib/theme.ts）：不出现「颜色慢慢变」 */
+  [data-theme-switching] *,
+  [data-theme-switching] *::before,
+  [data-theme-switching] *::after {
+    transition: none !important;
   }
   body {
     margin: 0;

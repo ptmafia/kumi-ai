@@ -3199,6 +3199,12 @@ export async function compileTools(
             noteTableRead(toolContext.runId, out);
             return textResult(await maskTable(toolContext, out, signal));
           }
+          // 附件 id 抄错了（实测：模型把 up_9a4e… 抄成更长的一串）：列出本会话的表格附件，不说「找不到这项内容」
+          if (/^up_/.test(String(params.id ?? "").trim()) && tableUploads.length) {
+            const sent = (await listUploads(toolContext.ctx, toolContext.sessionId).catch(() => [])).filter((u) => !u.pending && tableFormatOf(u));
+            // i18n-ignore：给模型看的工具错误
+            throw new Error(`本会话里没有这个附件：${String(params.id).slice(0, 60)}。本会话的表格附件：${sent.map((u) => `${u.name}（${u.id}）`).join("、") || "（没有）"}`);
+          }
           const { a, h } = await openScoped(toolContext, params.id, "view");
           // 与应用的 kumi.assets.query 同一个函数（server/engine/workspace-assets.ts）
           const out = await queryTableOf(a, h, params);

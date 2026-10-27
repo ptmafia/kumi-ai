@@ -123,6 +123,8 @@ test("默认键名带中文列名、按月分桶、筛选日期范围、明细�
           { id: "call_month", name: "query_table", args: { id, aggregate: { groupBy: { column: "创建日期", bucket: "month" }, metrics: [{ op: "count", as: "线索数" }] } } },
           { id: "call_range", name: "query_table", args: { id, where: { 创建日期: { gte: "2026-10-20" } }, sort: "-创建日期", limit: 2 } },
           { id: "call_bad", name: "query_table", args: { id, aggregate: { groupBy: "渠道", metrics: [{ op: "count" }] } } },
+          // 实测：gemini 把附件 id 抄成更长的一串
+          { id: "call_bad_id", name: "query_table", args: { id: id + "e6f3b071", aggregate: { metrics: [{ op: "count" }] } } },
           // 真实模型（gemini）原样的参数：某一项里写 where、把 as 写成 as1_——以前 where 被悄悄忽略，算成全表计数
           { id: "call_inner_where", name: "query_table", args: { id, aggregate: { groupBy: "来源渠道", metrics: [{ as: "赢单数", op: "count", where: { 当前阶段: "赢单" } }, { as: "线索数", op: "count" }] } } },
           { id: "call_as1", name: "query_table", args: { id, aggregate: { groupBy: "来源渠道", metrics: [{ as1_: "总成交金额", column: "成交金额(元)", op: "sum" }, { as1_: "线索总数", op: "count" }] } } },
@@ -143,6 +145,7 @@ test("默认键名带中文列名、按月分桶、筛选日期范围、明细�
   const bad = resultOf(detail, "call_bad");
   assert.equal(bad.isError, true);
   assert.match(textOf(detail, "call_bad"), /没有列「渠道」[\s\S]*来源渠道/);
+  assert.match(textOf(detail, "call_bad_id"), /本会话里没有这个附件[\s\S]*CRM线索导出_10月\.csv（up_[a-f0-9]{20}）/);
   assert.equal(resultOf(detail, "call_inner_where").isError, true);
   assert.match(textOf(detail, "call_inner_where"), /不认识「where」[\s\S]*最外层的 where/);
   assert.match(textOf(detail, "call_as1"), /不认识「as1_」/);
@@ -212,11 +215,12 @@ test("列名看不出是个人信息（推荐人）：按它分组、按原值�
   assert.equal(jsonOf(detail, "call_raw_where").total, 0, "库里只有打码后的值：按原值筛不出东西");
   otherId = detail.messages.flatMap((m: any) => (typeof m.data?.content === "string" ? [...m.data.content.matchAll(/up_[a-f0-9]{20}/g)].map((x: any) => x[0]) : [])).at(0) ?? "";
   assert.ok(otherId, "拿到这份附件的 id");
-  // 换一个会话拿着这个 id 查：不是这个会话的附件，按数据表查，查不到
+  // 换一个会话拿着这个 id 查：不是这个会话的附件，查不到，也看不到别的会话有哪些附件
   script = (i) => (i.toolResults.length ? { text: "好" } : { calls: [{ id: "call_other", name: "query_table", args: { id: otherId, aggregate: { metrics: [{ op: "count" }] } } }] });
   const other = await run("查一下那张表", { files: [crmFile] });
   assert.equal(resultOf(other.detail, "call_other").isError, true);
-  assert.match(textOf(other.detail, "call_other"), /找不到这项内容/);
+  assert.match(textOf(other.detail, "call_other"), /本会话里没有这个附件/);
+  assert.doesNotMatch(textOf(other.detail, "call_other"), /推荐\.csv/, "只列这个会话自己的附件");
 });
 
 test("大表（13 万行）：能分组汇总（以前画像整表会栈溢出）；同一份附件再查直接用装好的", async () => {

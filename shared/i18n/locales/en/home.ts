@@ -18,7 +18,7 @@ const dict: Record<string, string> = {
   "没有匹配「{q}」的 Agent": "No agents match \"{q}\"",
   // 单一主助手 S1-3：首页「问 Kumi」
   // 叙事收窄（shared/narrative.ts）：首页副标题、上手第一句、「今天」起步卡共用的同一句话
-  "投放和销售的数，问一句就有答案；哪里变了，Kumi 每天主动告诉你；要调整的，你确认后它才动手。": "Ask about your ad and sales numbers and get the answer right away. Every day, Kumi tells you what changed. When something needs adjusting, it acts only after you confirm.",
+  "给 DTC 投放和电商团队：投放和销售的数，问一句就有算对的答案；哪里变了，Kumi 每天主动告诉你；要调整的，你确认后它去改。": "For DTC ad and e-commerce teams: ask about your ad and sales numbers and get the right answer. Every day, Kumi tells you what changed. When something needs adjusting, it makes the change once you confirm.",
   "问 Kumi…": "Ask Kumi…",
   "试试": "Try",
   "新建本体": "New ontology",
@@ -135,7 +135,7 @@ const dict: Record<string, string> = {
   "home::这个看板现在打不开：{reason}": "This dashboard can't open right now: {reason}",
   "home::看板没能加载：{error}": "The dashboard couldn't load: {error}",
   "home::打开应用完成授权": "Open the app to authorize",
-  "投放和销售的数，问一句就有答案；哪里变了，我每天主动告诉你；要调整的，你确认后我才动手。": "Ask about your ad and sales numbers and get the answer right away. Every day, I tell you what changed. When something needs adjusting, I act only after you confirm.",
+  "我专门帮 DTC 投放和电商团队：投放和销售的数，问一句就有算对的答案；哪里变了，我每天主动告诉你；要调整的，你确认后我去改。": "I'm built for DTC ad and e-commerce teams. Ask about your ad and sales numbers and get the right answer. Every day, I tell you what changed. When something needs adjusting, I make the change once you confirm.",
   "帮我定好各渠道花费和回报怎么算，以后都按这个来": "Help me settle how spend and returns are calculated for each channel, and use that from now on",
   "定口径": "Settle the definitions",
 };

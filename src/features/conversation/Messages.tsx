@@ -11,6 +11,7 @@ import ReactMarkdown, { defaultUrlTransform, type Components, type UrlTransform 
 import remarkGfm from "remark-gfm";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { CopyButton } from "@/components/CopyButton";
+import { FeedbackButton } from "./FeedbackButton";
 import { formatDuration, formatFullTime, formatTime, formatTokens } from "@/lib/format";
 import { waitedText } from "./runActivity";
 import { runCreditsText } from "./stats";
@@ -411,6 +412,7 @@ export const AssistantText = memo(function AssistantText({
   saved = false,
   onRegenerate,
   onAddToEvalSet,
+  feedback,
   actions = true,
   reserveActions = true,
   copyText,
@@ -434,6 +436,8 @@ export const AssistantText = memo(function AssistantText({
   onRegenerate?: () => void;
   /** 每轮的最终回答：加入评估集（只给编辑者，一致性审查附录 A-6） */
   onAddToEvalSet?: () => void;
+  /** 「这条回答不对」（试点的反馈通道）：这轮运行与回答全文 */
+  feedback?: { runId: string; answer: string };
   /** 有没有操作行（时间、复制、存到资产库…）：一轮里只有最终回答的最后一段有（工作卡片，docs/ui-patterns.md）；流式中照常占位 */
   actions?: boolean;
   /** 「复制」复制的内容：最终回答分几段（卡片前后）时是合起来的全文；不给就是这一段 */
@@ -498,6 +502,7 @@ export const AssistantText = memo(function AssistantText({
               <span className="whitespace-nowrap tabular-nums @max-[36rem]/reply:hidden">· {formatTokens(tokens)} tokens</span>
             ) : null}
             <CopyButton text={copyText ?? markdown} labelClassName={narrowLabel} />
+            {feedback && <FeedbackButton runId={feedback.runId} answer={feedback.answer} />}
             {onSave &&
               (saved ? (
                 <button type="button" onClick={onSave} title={t("打开资产库里的这份")} className={actionButton}>

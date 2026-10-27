@@ -375,7 +375,7 @@ test("改内部套餐的权益：新建版本 → 上架后「内部」工作空
 test("界面契约：平台管理分区多了「订阅」（#/subscriptions）；权益表格列出 Entitlements 的全部键且都有中文名", async () => {
   const { settingsSections } = await import("../src/features/settings/nav.ts");
   const { parseHash, toHash } = await import("../src/app/routes.ts");
-  assert.deepEqual(settingsSections("owner", true)[1].items, ["store", "subscriptions", "quality"]);
+  assert.deepEqual(settingsSections("owner", true)[1].items, ["store", "subscriptions", "quality", "pilot"]);
   assert.equal(settingsSections("owner", false).length, 1);
   assert.deepEqual(parseHash("#/subscriptions"), { name: "subscriptions" });
   assert.equal(toHash({ name: "subscriptions" }), "#/subscriptions");

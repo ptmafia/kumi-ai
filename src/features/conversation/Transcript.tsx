@@ -171,6 +171,8 @@ export type TranscriptData = {
   onDownloadAsset?: (assetId: string, name: string) => void;
   /** 把一条 Agent 回复存成资产（entryId = 会话条目 id）；undefined 时不显示 */
   onSaveMessage?: (entryId: string, name?: string) => void;
+  /** 回答下面的「这条回答不对」（试点的反馈通道，会话页才给） */
+  answerFeedback?: boolean;
   /** 评估这次回答 / 加入评估集（有编辑权限、会话页才给） */
   onEvalRun?: (runId: string, answer: string, mode: "evaluate" | "addToSet") => void;
   /** 已经存进资产库的消息：entryId → assetId（存过的显示「已保存」，点了打开它） */
@@ -270,6 +272,8 @@ type TurnCallbacks = {
   undoRule?: (ruleId: string, runId: string, objectId: string) => Promise<void>;
   saveMessage?: (entryId: string, name?: string) => void;
   evalRun?: (runId: string, answer: string, mode: "evaluate" | "addToSet") => void;
+  /** 回答下面给「这条回答不对」 */
+  feedback?: boolean;
   cardAction?: (stepId: string, actionId: string, state: CardActionState) => Promise<boolean>;
   answer?: (actionId: string, body: { values: Record<string, unknown>; pending?: string[] } | { skipped: true }) => Promise<AnswerOutcome>;
   requestReview?: (stepId: string, title: string) => void;
@@ -578,6 +582,8 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
               onRegenerate={canRegen && i.id === lastTextId ? () => cb.regenerate(t) : undefined}
               // 只给每轮的最终回答（运行结束后）；评估的是整次运行（输入、回答、工具调用）
               onAddToEvalSet={cb.evalRun && i.runId && isAnswer && !(t.running) ? () => cb.evalRun!(i.runId!, layout.answerMarkdown, "addToSet") : undefined}
+              // 试点的反馈通道：每轮的最终回答（运行结束后），附上回答的开头
+              feedback={cb.feedback && i.runId && isAnswer && !t.running ? { runId: i.runId, answer: layout.answerMarkdown } : undefined}
             />
             {/* 问「现在有什么要我决定」：today_brief 带回了「等你处理」→ 回答下面是同一份清单（同一组按钮，拍板后页面与侧栏同步） */}
             {isAnswer && !t.running && turnHasDecisions(t) && <DecisionsInline />}
@@ -776,6 +782,7 @@ export function Transcript(p: TranscriptProps) {
       undoRule: p.onUndoRule ? (ruleId, runId, oid) => latest.current.onUndoRule?.(ruleId, runId, oid) ?? Promise.resolve() : undefined,
       saveMessage: p.onSaveMessage ? (id, name) => latest.current.onSaveMessage?.(id, name) : undefined,
       evalRun: p.onEvalRun ? (runId, answer, mode) => latest.current.onEvalRun?.(runId, answer, mode) : undefined,
+      feedback: !!p.answerFeedback,
       answer: p.onAnswer ? (actionId, body) => latest.current.onAnswer?.(actionId, body) ?? Promise.resolve({ ok: false } as AnswerOutcome) : undefined,
       cardAction: p.onCardAction ? (stepId, actionId, state) => latest.current.onCardAction?.(stepId, actionId, state) ?? Promise.resolve(false) : undefined,
       requestReview: p.onRequestReview ? (stepId, title) => latest.current.onRequestReview?.(stepId, title) : undefined,

@@ -343,6 +343,17 @@ OAuth（`server/oauth.ts`）：`KumiOAuthProvider` 实现 pi-mcp 的 `OAuthClien
 - **埋点**：`onboarding` 表的 `createdAt`、`firstAnswerAt`、`firstQuestionAt`、`finishedAt`；计数器 `kumi_onboarding_started_total` / `kumi_onboarding_first_answer_total` / `kumi_onboarding_first_question_total` / `kumi_onboarding_finished_total`。`GET /api/admin/onboarding`（平台管理员）汇总：所有者从注册到第一个答案的中位数与比例、走完的比例；成员第一天问出第一个问题的比例。
 - **生命周期**：成员离开时删他的那一行（`registerMemberRemoved`）；删工作空间时一起删。会话是普通会话。
 
+## 试点：成功指标与反馈（`server/pilot/`）
+
+2026-10-27 收窄定位后的真实试点（先 Ptmind 自己的市场团队，再 2–3 个 Ptengine 客户陪跑两周）。只读现有记录，不加表；日期按 UTC。
+
+- **平台管理 → 试点**（`#/pilot`，`GET /api/admin/pilot?days=14|30`，`requirePlatformAdminFor`）：这段时间里在用过（对话里的顶层运行、确认卡允许、「等你处理」的处理）的工作空间，加上建于「这段时间 + 14 天」内的（不再用了的新空间也要列出来，「两周后」才抓得到流失），按最近在用排，最多 200 个；这段时间里没动静的补查更早的最后一次对话。「最近 7 天」是含今天的 7 个 UTC 自然日。每个工作空间：
+  - **第一次拿到算对的数**：`onboarding.firstAnswerAt`（所有者在上手里第一个用自己数据算出的答案）− max(这位所有者的 `users.createdAt`, 工作空间的 `createdAt`)（老账号新建试点空间时从建空间算）；没走上手的写「没进上手」。
+  - **拍板**：`actions`（`kind = approval`、`decidedBy` 是人——不是 `auto` / `solo`——、状态 approved / running / completed / failed，按 `updatedAt`）+ `decision_receipts`（不含 `defer` / `not_now` / `mute` / `open` 与撤回了的；`approval` / `rule_action` 两类在决策台里也走 `decideApproval`，已算在前一项，不重复）。列最近 7 天的次数，悬停看两项各多少。
+  - **在用**：有人发起对话的日子（`runs` 顶层、会话 `kind = conversation`；自动规则、自动化的会话是 `automation`，不算）或有拍板的日子。建了满 14 天后，最近 7 天还有一天在用 = 还在用。
+  - **卡点**：运行失败（`status = failed`）、超时（`error` 是运行时间上限，或 `guard.wrapUp = timeout` 的收尾轮）、被纠正（这段时间出现过的 `onto_gaps kind = correction` 说法数）、点踩（下一条的审计条数）。
+- **回答下面的「这条回答不对」**（`src/features/conversation/FeedbackButton.tsx`，`POST /api/feedback { runId, note, answer }`）：要能看到这次运行（`ownRun(view)`，查看者也行），API Key 不行，每人每分钟 60 次；回答开头是界面送来的（服务端只截断、脱敏）；写的话截 2,000 字、回答开头截 1,500 字，按工作空间密钥脱敏后记审计 `answer.feedback`（对象是会话）。试点页按工作空间列出最近 100 条，管理员在那个工作空间里时「打开对话」先切空间再进会话。发过的运行记在本机（`kumi-feedback-sent`），图标变实心。
+
 ## 个人信息打码（模型看到之前）
 
 手机号（中国大陆 11 位、带 + 的国际电话）、邮箱、18 位身份证号，以及写法明确、校验位对得上的巴西 CPF 与韩国주민등록번호在交给模型之前打码（`shared/pii-text.ts`：手机 / 电话留后 4 位，邮箱留首字母与域名，证件号 `***`）。表格按列打码，列的档位与上传时同一套（见下节）：联系方式留一小段，证件号 / 生日这类数字形状的身份信息与敏感信息全打，名字形状的不打，决策服务这次没答的列逐格按格式打码。覆盖范围：
@@ -390,7 +401,7 @@ OAuth（`server/oauth.ts`）：`KumiOAuthProvider` 实现 pi-mcp 的 `OAuthClien
 | 档 | 列宽 | 正文宽 | 用在 |
 | --- | --- | --- | --- |
 | `wide`（默认） | 1440 | 1376（边距 32） | 列表、表格、卡片网格：全部会话、资产库、本体总览、公共本体 / 场景本体（含关系图、对象表）、连接与能力各页签、全部应用、评估集与评估任务详情 |
-| `standard` | 1104 | 1040（边距 32） | 自动化列表与详情（两栏卡片）、工作空间设置的全部分区（含平台管理的商店管理、订阅、回答质量）。设置分区里的表单仍是 `max-w-2xl` 左对齐，和页头左边对齐 |
+| `standard` | 1104 | 1040（边距 32） | 自动化列表与详情（两栏卡片）、工作空间设置的全部分区（含平台管理的商店管理、订阅、回答质量、试点）。设置分区里的表单仍是 `max-w-2xl` 左对齐，和页头左边对齐 |
 | `reading` | 768 | 720（边距 24） | 评审单、应用设置、存下来的消息 / 界面 / 团队模板 |
 
 - **不用内容列的**（写在 `tests/page-layout.test.ts` 的 `ROUTES` 里，每条有原因）：首页（没有页头，640px 居中列，本来就居中）；会话页（顶栏是整个会话窗格的 48px 工具栏，右侧还会打开产物分栏；对话正文是 720px 居中阅读列——和首页一起是居中的参照）；Agent 编辑页（左右分栏的工作区）；资产详情的页面 / 文件 / 项目包预览与数据表（内容本身就是一张画布）；应用页（iframe 铺满）；登录、邀请、验证邮箱、公开链接、授权确认、MCP 确认这些不在应用框架里的整屏页，以及分享链接的中转页。

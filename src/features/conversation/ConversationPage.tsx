@@ -242,6 +242,8 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
             onCloseArtifact={closeArtifact}
             // 加入评估集只给编辑者以上（一致性审查附录 A-6：评估是改设置的人用的，成员、查看者不显示）
             onEvalRun={canEdit && canEditRole(data.workspace.role) && session ? (runId, answer, mode) => setEvalTarget({ runId, answer, mode }) : undefined}
+            // 「这条回答不对」：看得到回答的人都能说（查看者也能），交给平台管理 · 试点
+            answerFeedback
             starters={emptySessionStarters(c.agent, { canEdit, archived: !!session.archived })}
             onStarter={c.setDraft}
           />

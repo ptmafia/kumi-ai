@@ -1,6 +1,6 @@
 ---
 title: "5 minutes: hatch your Kumi and get your first answer"
-description: Ask about your ad and sales numbers and get the answer right away. Every day, Kumi tells you what changed. When something needs adjusting, it acts only after you confirm. The first time you open Kumi, in "Get started with Kumi," click once or describe what you do in one sentence, watch your Kumi grow, connect one platform, and within 5 minutes get your first answer calculated from your own data.
+description: "For DTC ad and e-commerce teams: ask about your ad and sales numbers and get the right answer. Every day, Kumi tells you what changed. When something needs adjusting, it makes the change once you confirm. The first time you open Kumi, in \"Get started with Kumi,\" click once or describe what you do in one sentence, watch your Kumi grow, connect one platform, and within 5 minutes get your first answer calculated from your own data."
 type: how-to
 audience: human
 assets: [conversation, layout, connection, ontology, automation, memory]
@@ -10,7 +10,7 @@ roles: [owner]
 verified: 2026-10-25@7bc02030
 ---
 
-Kumi does three things for you. Ask about your ad and sales numbers and get the answer right away. Every day, Kumi tells you what changed. When something needs adjusting, it acts only after you confirm. This page covers your first 5 minutes with Kumi.
+Kumi is built for DTC ad and e-commerce teams and does three things for you. Ask about your ad and sales numbers and get the right answer. Every day, Kumi tells you what changed. When something needs adjusting, it makes the change once you confirm. This page covers your first 5 minutes with Kumi.
 
 The first time you open Kumi, you don't see a settings page or a product already packed with features. You see a Kumi that's still empty: the sidebar has only New conversation, Search, the conversation list, the "Workspace" menu and your account, with your workspace name at the top, a small ring around its first letter and "Hatching · 0 / 4", next to a conversation called "Get started with Kumi." Kumi asks what you work on (click a role, or describe what you do in one sentence), then grows a Kumi of your own around your work: which pages move up to the sidebar and what you see first each morning. You give it a name, click once to connect a platform, and it starts lighting up one block at a time. Take Manager Wang, the Owner of the "Kumi Demo" workspace for a running-shoe brand. Manager Wang clicks "Paid ads," watches "Automations" and "Connections" and the four Home "Today" sections grow in the confirmation card, keeps the workspace name "Kumi Demo," clicks "Use this, connect Meta" and pastes a token. In under 5 minutes Kumi replies: "Connected. Here's your last week (…): spend ¥2,140,000, up 12% from the week before; ROAS (platform-reported) fell from 2.9 to 2.4; the worst performer was "BF_Commuter_Retargeting" (ROAS 0.8)." Three parts of the sidebar ring are filled and it reads "Hatching · 3 / 4," and three blocks on Home are lit, marked "Just grew."
 

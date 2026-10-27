@@ -257,7 +257,7 @@ try {
   const pop1 = await consent(page, () => page.locator("[data-hosted-authorize]").first().click(), { label: "G1 " });
   await until(async () => /没有关联任何 Google Ads 账号/.test(await pop1.locator("body").innerText()), "G1 回调页写「授权的 Google 账号没有关联任何 Google Ads 账号」");
   const g1 = await pop1.locator("body").innerText();
-  check(/授权成功了，但 Google Ads 还用不了/.test(g1) && !/没有保存任何凭据/.test(g1) && !/已连接/.test(g1), "G1 授权了但用不了：标题照实写，不说「已连接」也不说「没有保存凭据」");
+  check(/这个账号还用不了 Google Ads/.test(g1) && !/没有保存任何凭据/.test(g1) && !/已连接/.test(g1), "G1 授权了但用不了：标题照实写，不说「已连接」也不说「没有保存凭据」");
   await shot(pop1, "G1-回调页-账号没有GoogleAds");
   // ---- G2 换个账号：回调页「重新连接」→ 同意页 → 允许 → 已连接
   await ctrl("/mode", { notAdsUser: false });
@@ -337,7 +337,7 @@ try {
   check(hook.status === 200, "S3 卸载 webhook 验签通过");
   const si = await integrationByName("Shopify");
   await page.goto(`${base}/#/connections/integrations?id=${encodeURIComponent(si.id)}`);
-  await until(() => page.getByText(/可能被卸载了/).first().isVisible(), "S3 抽屉写明 Kumi 应用被卸载了、请重新安装");
+  await until(() => page.getByText(/店铺卸载了 Kumi/).first().isVisible(), "S3 抽屉写明 Kumi 应用被卸载了、请重新安装");
   check(/重新安装/.test(await page.getByRole("dialog").locator("[data-hosted-setup]").innerText()), "S3 按钮是「重新安装」");
   await shot(page, "S3-卸载后-重新安装", { top: "#int-auth-title" });
   const notes = (await owner("/notifications")).body;

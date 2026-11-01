@@ -106,6 +106,8 @@ const T = {
 const NOTE = {
   head: msg("「{title}」："),
   prepared: msg("准备了 {n} 个动作，等你确认（24 小时内有效）：{list}"),
+  /** 试运行（设计 2026-11-01）：本来会自动执行的，合成一行说，不在每个对象后面重复 */
+  preparedTrial: msg("试运行：本来会自动执行 {n} 个，先准备好等你确认（24 小时内有效）：{list}"),
   done: msg("已自动执行：{list}"),
   unknown: msg("已经调用了平台，但结果不明：请到平台核对，不要重复操作：{list}"),
   failed: msg("执行失败（没有重试）：{list}"),
@@ -586,7 +588,10 @@ function responseNote(st: State): Phrase | null {
   if (by("done").length) lines.push(P(NOTE.done, { list: list(by("done")) }));
   if (by("unknown").length) lines.push(P(NOTE.unknown, { list: list(by("unknown")) }));
   if (by("failed").length) lines.push(P(NOTE.failed, { list: list(by("failed"), true) }));
-  if (by("prepared").length) lines.push(P(NOTE.prepared, { n: by("prepared").length, list: list(by("prepared"), true) }));
+  const trial = by("prepared").filter((e) => e.trial);
+  const prepared = by("prepared").filter((e) => !e.trial);
+  if (trial.length) lines.push(P(NOTE.preparedTrial, { n: trial.length, list: list(trial) }));
+  if (prepared.length) lines.push(P(NOTE.prepared, { n: prepared.length, list: list(prepared, true) }));
   if (by("review").length) lines.push(P(NOTE.review, { list: list(by("review")) }));
   if (by("skipped").length) lines.push(P(NOTE.skipped, { list: list(by("skipped"), true) }));
   return linesP(lines);

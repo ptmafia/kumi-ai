@@ -467,7 +467,7 @@ test("自动执行先试运行：本来会自动执行的准备好等确认、�
   assert.deepEqual(r.entries.map((e) => e.status), ["prepared", "prepared"]);
   assert.ok(r.entries.every((e) => e.trial === true), "运行记录标了「本来会自动执行」");
   assert.equal(posts().length, 0, "试运行不动平台");
-  assert.match((await notesIn(r.sessionId!)).join("\n"), /试运行，本来会自动执行/);
+  assert.match((await notesIn(r.sessionId!)).join("\n"), /试运行：本来会自动执行 2 个，先准备好等你确认/);
   assert.equal((await detachedOf(r.sessionId!)).length, 2, "两张确认卡等人");
 
   // 抽屉：试运行中、本来会自动执行 2 次；句子里写明试运行；运行记录的动作带 trial

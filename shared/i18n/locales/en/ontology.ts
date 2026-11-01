@@ -2611,6 +2611,7 @@ const dict: Record<string, string> = {
   "试运行：命中时先准备好等你确认，记下本来会自动执行的。看过觉得对，再开始自动执行。": "Trial run: when it matches, actions are prepared for your approval and logged as what would have run automatically. If they look right, start running automatically.",
   "之后命中时直接执行，不再等你确认：每次最多 {run} 个、每天最多 {day} 次。执行过的可以在会话里撤回；想停随时关掉开关。": "From now on, matches run directly without waiting for your approval: at most {run} per check and {day} per day. You can undo executed actions in the conversation, and turn the switch off any time to stop.",
   "试运行，本来会自动执行": "trial run, would have run automatically",
+  "试运行：本来会自动执行 {n} 个，先准备好等你确认（24 小时内有效）：{list}": "Trial run: {n} would have run automatically and were prepared for your approval instead (valid for 24 hours): {list}",
   "这条规则之前在这个会话里触发过。用户在这里说过的要求继续算数；和上次一样的结论不用重复，只说这次的变化。": "This rule has fired in this conversation before. Anything the user asked for here still applies; don't repeat conclusions that haven't changed, only say what is different this time.",
   "开始自动执行需要登录后在 Kumi 里操作": "Starting automatic runs requires signing in to Kumi",
   "开始自动执行需要这个本体的编辑权限": "Starting automatic runs requires edit access to this ontology",

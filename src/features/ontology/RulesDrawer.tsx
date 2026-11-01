@@ -190,7 +190,7 @@ function RuleRow({ rule: r, editAgent, focused, onChanged }: { rule: RuleListIte
         tone="primary"
         successMessage={t("已开始自动执行")}
         onConfirm={async () => {
-          await ruleCommand(r.id, "start-auto");
+          await ruleCommand(r.id, "start-auto", { updatedAt: r.updatedAt });
           await onChanged();
         }}
       />

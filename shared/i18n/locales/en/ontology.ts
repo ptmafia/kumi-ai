@@ -2616,6 +2616,7 @@ const dict: Record<string, string> = {
   "开始自动执行需要登录后在 Kumi 里操作": "Starting automatic runs requires signing in to Kumi",
   "开始自动执行需要这个本体的编辑权限": "Starting automatic runs requires edit access to this ontology",
   "这条规则没有在试运行": "This rule isn't in a trial run",
+  "这条规则刚被改过，刷新后再决定要不要开始自动执行": "This rule was just changed. Refresh before deciding whether to start running it automatically",
   "rule::自动执行「{action}」（试运行中：先准备好等你确认）": "run “{action}” automatically (trial run: prepared for your approval first)",
   "在运行 · {day} 到期": "Running · expires {day}",
   "在运行 · 不再提醒你": "Running · not notifying you",

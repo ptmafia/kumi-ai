@@ -137,7 +137,7 @@ export const loadRuleRuns = (ruleId: string) => api<{ runs: RuleRunView[] }>(`/o
 export type RulePatch = { status?: "active" | "paused"; snooze?: { days: number; self?: boolean }; numbers?: Record<string, number | string>; follow?: boolean; mute?: boolean };
 export const patchRule = (ruleId: string, b: RulePatch) => patch<{ id: string; status: string; snoozedUntil: number | null }>(`/ontology/rules/${enc(ruleId)}`, b);
 export const deleteRule = (ruleId: string) => del(`/ontology/rules/${enc(ruleId)}`);
-export const ruleCommand = (ruleId: string, cmd: "copy" | "takeover" | "renew" | "start-auto") => post<{ id: string; status: string }>(`/ontology/rules/${enc(ruleId)}/${cmd}`, {});
+export const ruleCommand = (ruleId: string, cmd: "copy" | "takeover" | "renew" | "start-auto", body: Record<string, unknown> = {}) => post<{ id: string; status: string }>(`/ontology/rules/${enc(ruleId)}/${cmd}`, body);
 /** 「在会话里修改」：打开 Kumi（rulesOverview 的 editAgent），输入框预填「修改自动规则『…』：」（不是搭建，日常对话里就能改） */
 export const ruleEditPrompt = (title: string) => t("修改自动规则「{title}」：", { title });
 export const openRuleEditor = (title: string) => askKumi(ruleEditPrompt(title));

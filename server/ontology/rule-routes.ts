@@ -18,6 +18,8 @@ import {
   applyRuleNumbers,
   isRuleActionEntry,
   ruleInTrial,
+  sameRuleAction,
+  type RuleThen,
   ruleKnobs,
   ruleSentence,
   type ReadableCatalog,
@@ -87,10 +89,11 @@ export async function rulesOverview(ctx: Context, ontologyRef: string, locale: L
     if (!group) continue;
     const month = { notified: 0, agentRuns: 0, agentCost: 0, actions: 0 };
     let todayFired = 0;
-    // 试运行：保留的运行记录里「本来会自动执行」的对象数
+    // 试运行：保留的运行记录里「本来会自动执行」的对象数——只算现在这组动作与参数的（改了参数重新试运行后，旧的不算）
+    const trialActions = r.then.filter((t): t is Extract<RuleThen, { action: string }> => "action" in t && t.mode === "auto" && t.trial === true);
     let wouldAuto = 0;
     for (const x of mineRuns) {
-      wouldAuto += json<RuleRunAction[]>(x.actions, []).filter((a) => isRuleActionEntry(a) && a.trial === true).length;
+      wouldAuto += json<RuleRunAction[]>(x.actions, []).filter((a) => isRuleActionEntry(a) && a.trial === true && trialActions.some((t) => sameRuleAction(t, a))).length;
       const d = json<RuleRunDetail | null>(x.fired, null);
       const count = d?.count ?? 0;
       if (Number(x.at) >= start) {
@@ -124,6 +127,7 @@ export async function rulesOverview(ctx: Context, ontologyRef: string, locale: L
       hasAuto: r.then.some((t) => "action" in t && t.mode === "auto"),
       trial: ruleInTrial(r.then) ? { wouldAuto } : null,
       limits: r.limits,
+      updatedAt: r.updatedAt,
       knobs: cat && (mine || editor) ? ruleKnobs(r, cat, locale) : [],
       month: { ...month, agentCost: Math.round(month.agentCost * 100) / 100 },
       todayFired,
@@ -235,7 +239,9 @@ export async function handleRulesApi(req: IncomingMessage, res: ServerResponse, 
   }
   if (parts.length === 4 && method === "POST" && ["copy", "takeover", "renew", "start-auto"].includes(parts[3])) {
     requireInteractive(ctx);
-    const fn = parts[3] === "copy" ? copyRule : parts[3] === "takeover" ? takeoverRule : parts[3] === "start-auto" ? startRuleAuto : renewRule;
+    const body = parts[3] === "start-auto" ? ((await h.json(req, 1_000).catch(() => null)) as { updatedAt?: unknown } | null) : null;
+    const expectedUpdatedAt = typeof body?.updatedAt === "number" ? body.updatedAt : undefined;
+    const fn = parts[3] === "copy" ? copyRule : parts[3] === "takeover" ? takeoverRule : parts[3] === "start-auto" ? (c: Context, rid: string) => startRuleAuto(c, rid, { expectedUpdatedAt }) : renewRule;
     const r = await fn(asUser(ctx), ruleId);
     h.send(res, { id: r.id, status: r.status, expiresAt: r.expiresAt });
     return true;

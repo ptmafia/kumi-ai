@@ -499,9 +499,51 @@ test("自动执行先试运行：本来会自动执行的准备好等确认、�
   assert.equal((u.then[0] as any).trial, undefined);
   u = await R.updateRule(ctx, rule.id, { then: [{ action: "adjust_campaign_budget", mode: "auto", params: { daily_budget: 550 } }] });
   assert.equal((u.then[0] as any).trial, true);
-  // 别人（本体编辑者）点开始自动执行：之后以他的身份运行（谁打开开关谁负责）
-  await R.startRuleAuto({ workspaceId: ws, userId: "u_boss", role: "editor" }, rule.id, { now: clock });
-  assert.equal((await R.getRule(sys, rule.id)).createdBy, "u_boss");
+  // 抽屉打开后规则被改过：带着旧的 updatedAt 开始 → 409，要先刷新
+  const stale = await app.request(`/ontology/rules/${rule.id}/start-auto`, "POST", { updatedAt: 1 });
+  assert.equal(stale.status, 409, stale.text);
+  // 改了参数后重新试运行，之前那组参数的「本来会自动执行」不再算
+  assert.deepEqual((await app.request(`/ontology/${coreId}/rules`)).body.rules.find((x: any) => x.id === rule.id).trial, { wouldAuto: 0 });
+  // 别人（本体编辑者）点开始自动执行：之后以他的身份运行（谁打开开关谁负责），并重新记基线（不把换人后才看得到的当成新进入）
+  await repo(OntoRules).update({ id: rule.id }, { lastCheckAt: clock });
+  const fresh = await R.getRule(sys, rule.id);
+  await R.startRuleAuto({ workspaceId: ws, userId: "u_boss", role: "editor" }, rule.id, { now: clock + 2 * DAY, expectedUpdatedAt: fresh.updatedAt });
+  const live = await R.getRule(sys, rule.id);
+  assert.equal(live.createdBy, "u_boss");
+  assert.equal(live.lastCheckAt, null, "换了运行身份重新记基线");
+  assert.equal(live.expiresAt, clock + 2 * DAY + 90 * DAY, "开始自动执行时顺带续期 90 天");
+  // 查看者不能开始
+  await assert.rejects(R.startRuleAuto({ workspaceId: ws, userId: "u_member", role: "viewer" }, rule.id), /编辑权限/);
+  await R.deleteRule(ctx, rule.id);
+});
+
+test("试运行的判断：参数键的顺序、{} 与不写都不算改了要做的事；规则比较「改没改要做的事」不看 trial", async () => {
+  const { withRuleTrial } = await import("../shared/ontology/rules.ts");
+  const prev = [{ action: "adjust_campaign_budget", mode: "auto" as const, params: { daily_budget: 550, note: "x" } }];
+  assert.equal((withRuleTrial([{ action: "adjust_campaign_budget", mode: "auto", params: { note: "x", daily_budget: 550 } }], prev)[0] as any).trial, undefined, "键顺序不同仍是同一件事");
+  assert.equal((withRuleTrial([{ action: "pause_campaign", mode: "auto", params: {} }], [{ action: "pause_campaign", mode: "auto" }])[0] as any).trial, undefined, "{} 与不写相同");
+  assert.equal((withRuleTrial([{ action: "adjust_campaign_budget", mode: "auto", params: { daily_budget: 800, note: "x" } }], prev)[0] as any).trial, true, "改了参数重新试运行");
+  const base = { when: WHERE as any, limits: { agentRunsPerDay: 3, actionsPerRun: 5, actionsPerDay: 10 } };
+  assert.deepEqual(R.ruleExecChanges({ ...base, then: [{ action: "pause_campaign", mode: "auto", trial: true }] }, { ...base, then: [{ action: "pause_campaign", mode: "auto" }] }), [], "trial 不算改了要做的事");
+});
+
+test("过期只改那几次运行的通知：同一会话里后来新准备的不被写成「已过期」", async () => {
+  reseed();
+  const rule = await makeRule({ title: "过期只改自己的", when: WHERE, then: [{ action: "pause_campaign", mode: "prepare" }] });
+  const a = await fire(rule.id, ["m1"]);
+  const b = await fire(rule.id, ["m2"], clock + 20 * H);
+  assert.equal(b.sessionId, a.sessionId);
+  const mk = (runId: string) => ({ id: `ntf_${randomUUID().replaceAll("-", "")}`, workspaceId: ws, userId: me, kind: "ontology_rule", actorId: "system", assetId: coreId, data: JSON.stringify({ ruleId: rule.id, runId, sessionId: a.sessionId, title: rule.title, count: 1, items: [] }), createdAt: Date.now(), readAt: null });
+  const na = mk(a.runId);
+  const nb = mk(b.runId);
+  await repo(Notifications).insert([na, nb]);
+  // 第一次的 24 小时过了、第二次的还没过
+  await RR.expirePreparedActions(clock + 25 * H);
+  assert.equal((await repo(Actions).findOneBy({ id: a.entries[0].actionId }))!.status, "expired");
+  assert.equal((await repo(Actions).findOneBy({ id: b.entries[0].actionId }))!.status, "awaiting_approval");
+  const data = async (id: string) => JSON.parse((await repo(Notifications).findOneBy({ id }))!.data);
+  assert.equal((await data(na.id)).response?.expired, true);
+  assert.equal((await data(nb.id)).response?.expired, undefined, "后来新准备的还能确认，不写已过期");
   await R.deleteRule(ctx, rule.id);
 });
 
@@ -515,6 +557,13 @@ test("同一条规则 7 天内再触发续进上次的会话；超过 7 天、�
   assert.equal((await detachedOf(a.sessionId!)).length, 2);
   const c = await fire(rule.id, ["m3"], clock + 9 * DAY);
   assert.notEqual(c.sessionId, b.sessionId, "超过 7 天新开");
+  // 7 天按这个会话第一次被用的时间算：天天命中也每周换一个会话
+  const c1 = await fire(rule.id, ["m6"], clock + 9 * DAY + 10 * 60_000);
+  assert.equal(c1.sessionId, c.sessionId);
+  await repo(OntoRuleRuns).update({ id: c.runId }, { at: clock + DAY });
+  const c2 = await fire(rule.id, ["m7"], clock + 9 * DAY + 20 * 60_000);
+  assert.notEqual(c2.sessionId, c.sessionId, "会话第一次用是 8 天前，即使刚才还续过也新开");
+  await repo(OntoRuleRuns).update({ id: c.runId }, { at: clock + 9 * DAY });
   await repo(Sessions).update({ id: c.sessionId! }, { archived: true });
   const d = await fire(rule.id, ["m4"], clock + 9 * DAY + H);
   assert.notEqual(d.sessionId, c.sessionId, "归档了不续");

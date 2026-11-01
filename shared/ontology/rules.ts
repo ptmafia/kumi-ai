@@ -91,7 +91,13 @@ type ActionThen = Extract<RuleThen, { action: string }>;
 const isAutoAction = (t: RuleThen): t is ActionThen & { mode: "auto" } => "action" in t && t.mode === "auto";
 /** 还在试运行的自动执行（规则抽屉的「开始自动执行」、句子里的「试运行中」） */
 export const ruleInTrial = (then: readonly RuleThen[]): boolean => then.some((t) => isAutoAction(t) && t.trial === true);
-const sameAction = (a: ActionThen, b: ActionThen) => a.action === b.action && JSON.stringify(a.params ?? null) === JSON.stringify(b.params ?? null);
+/** 键排好序的 JSON；空参数与不写参数相同（模型重发 then 时键的顺序、{} 与不写都可能变，不算改了要做的事） */
+const stableJson = (v: unknown): string =>
+  JSON.stringify(v, (_k, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, (x as Record<string, unknown>)[k]])) : x));
+const paramsKey = (p: Record<string, unknown> | undefined) => (p && Object.keys(p).length ? stableJson(p) : "");
+/** 同一个动作（动作名 + 参数）：试运行沿用、「本来会自动执行」计数都按它认 */
+export const sameRuleAction = (a: { action: string; params?: Record<string, unknown> }, b: { action: string; params?: Record<string, unknown> }) => a.action === b.action && paramsKey(a.params) === paramsKey(b.params);
+const sameAction = (a: ActionThen, b: ActionThen) => sameRuleAction(a, b);
 /**
  * 服务端统一决定试运行（忽略调用方传来的 trial）：新的自动执行先试运行；改规则时动作名与参数都没变的沿用原来的状态，
  * 改了就重新试运行（人信任的是改之前的那件事）。准备动作不带 trial。
@@ -500,6 +506,8 @@ export type RuleListItem = {
   trial: { wouldAuto: number } | null;
   /** 上限（「开始自动执行」的确认框写清每次、每天最多几个） */
   limits: RuleLimits;
+  /** 「开始自动执行」带上：看到的和开启的是同一版，期间别人改过就 409 */
+  updatedAt: number;
   knobs: RuleKnob[];
   month: { notified: number; agentRuns: number; agentCost: number; actions: number };
   /** 今天提醒了几次（概览「管理」一行写「今天提醒 1 次」） */

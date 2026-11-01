@@ -497,7 +497,8 @@ const stableJson = (v: unknown): string =>
 export function ruleExecChanges(rule: Pick<RuleRecord, "when" | "then" | "limits">, next: { when: RuleWhen; then: RuleThen[]; limits?: Partial<RuleLimits> }): string[] {
   const out: string[] = [];
   if (stableJson(next.when) !== stableJson(rule.when)) out.push("when");
-  if (stableJson(next.then) !== stableJson(rule.then)) out.push("then");
+  // 试运行只由服务端决定（withRuleTrial），不算「要做的事改了」：两边去掉 trial 再比
+  if (stableJson(withoutRuleTrial(next.then)) !== stableJson(withoutRuleTrial(rule.then))) out.push("then");
   const l = clampLimits({ ...rule.limits, ...(next.limits ?? {}) });
   if ((Object.keys(l) as (keyof RuleLimits)[]).some((k) => l[k] > rule.limits[k])) out.push("limits");
   return out;
@@ -697,17 +698,27 @@ export async function renewRule(ctx: Context, id: string, o: { now?: number } = 
  * 开始自动执行（结束试运行，设计 2026-11-01）：只有登录的人在 Kumi 里点（路由 requireInteractive；API Key、外部 AI 客户端不行），
  * 要能管理这条规则并且能编辑这个本体。不是运行身份本人点的，之后以点的人的身份运行（谁打开开关谁负责）。没有在试运行的 409。
  */
-export async function startRuleAuto(ctx: Context, id: string, o: { now?: number } = {}): Promise<RuleRecord> {
+export async function startRuleAuto(ctx: Context, id: string, o: { now?: number; expectedUpdatedAt?: number } = {}): Promise<RuleRecord> {
   const now = o.now ?? schedulerNow();
   if (ctx.apiKeyId || ctx.system) fail(403, "开始自动执行需要登录后在 Kumi 里操作");
+  if (ctx.role === "viewer") fail(403, "开始自动执行需要这个本体的编辑权限");
   const { rule, asset } = await ruleOrFail(ctx, id);
   await assertManage(ctx, rule, asset);
   if (!atLeast(await levelOf(ctx.workspaceId, ctx.userId, asset), "edit")) fail(403, "开始自动执行需要这个本体的编辑权限");
   if (!ruleInTrial(rule.then)) fail(409, "这条规则没有在试运行", undefined, { code: "not_in_trial" });
+  // 看到的和开启的要是同一版：抽屉打开后别人改过（例如换了参数、重新试运行），要先刷新再决定
+  if (o.expectedUpdatedAt !== undefined && o.expectedUpdatedAt !== rule.updatedAt) fail(409, "这条规则刚被改过，刷新后再决定要不要开始自动执行", undefined, { code: "rule_changed" });
   const then = withoutRuleTrial(rule.then);
+  const switching = ctx.userId !== rule.createdBy;
+  // 换成点的人运行：按他的权限校验一遍（看不到的分群、指标在这里拒绝），并重新记基线——不把换人后才看得到的对象当成新进入、直接自动执行
+  if (switching) await validateDraft(ctx, rule.ontologyId, { title: rule.title, when: rule.when, check: rule.check, then, limits: rule.limits });
   await tx(async () => {
-    await repo(OntoRules).update({ id }, { then: JSON.stringify(then), updatedAt: now });
-    if (ctx.userId !== rule.createdBy) await switchRuleRunner(ctx, rule, asset.name, { via: "edit", fields: ["then"] });
+    // 开始自动执行时顺带续期：试运行用掉的天数不算进 90 天
+    await repo(OntoRules).update({ id }, { then: JSON.stringify(then), expiresAt: now + RULE_AUTO_EXPIRES_DAYS * DAY_MS, updatedAt: now, ...(switching ? { lastCheckAt: null } : {}) });
+    if (switching) {
+      await repo(OntoRuleStates).delete({ workspaceId: ctx.workspaceId, ruleId: id });
+      await switchRuleRunner(ctx, rule, asset.name, { via: "edit", fields: ["then"] });
+    }
   });
   await audit(ctx, "ontology.rule.start_auto", id, { ontologyId: rule.ontologyId, runner: ctx.userId });
   return ruleRecordOf((await repo(OntoRules).findOne({ where: { id } }))!);

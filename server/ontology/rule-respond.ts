@@ -301,7 +301,7 @@ type State = {
 };
 
 /**
- * 同一条规则 RULE_SESSION_REUSE_DAYS 天内再触发：续进上次的会话（设计 2026-11-01）。会话要还在（资产没删、没归档）、空闲、
+ * 同一条规则再触发：续进上次的会话（设计 2026-11-01），会话建立不超过 RULE_SESSION_REUSE_DAYS 天。会话要还在（资产没删、没归档）、空闲、
  * 归这次的身份（运行身份）所有、用的是这次的 Agent；任何一条不满足就新建（换了运行身份、换了 Agent、正在跑都不续）。
  */
 async function reusableSession(st: State, agentId: string): Promise<string | null> {
@@ -312,6 +312,9 @@ async function reusableSession(st: State, agentId: string): Promise<string | nul
     select: { id: true, sessionId: true },
   });
   if (!prev?.sessionId) return null;
+  // 7 天按这个会话第一次被这条规则用的时间算（与检查同一个时钟）：每天都命中的规则也每周换一个会话（上下文不无限变长，会话名里的日期不会停在几个月前）
+  const first = await repo(OntoRuleRuns).findOne({ where: { workspaceId: ws, ruleId: st.rule.id, sessionId: prev.sessionId }, order: { at: "ASC" }, select: { id: true, at: true } });
+  if (!first || Number(first.at) < st.run.at - RULE_SESSION_REUSE_DAYS * DAY_MS) return null;
   const s = await repo(Sessions).findOne({ where: { id: prev.sessionId, workspaceId: ws }, select: { id: true, kind: true, archived: true, activeRun: true, agentId: true } });
   if (!s || s.kind !== "automation" || s.archived || s.activeRun || s.agentId !== agentId) return null;
   const asset = await repo(Assets).findOne({ where: { id: s.id, workspaceId: ws, deletedAt: IsNull() }, select: { id: true, ownerId: true } });
@@ -555,7 +558,16 @@ async function analyse(st: State, t: Extract<RuleThen, { agent: string }>, fired
     const sessionId = await ensureSession(st, null);
     if (!sessionId) return;
     const { runWithHarness } = await import("../engine/wiring.ts");
-    const r = await runWithHarness(ctx, ok.agent.id, sessionId, { kind: "prompt", text: analysisPrompt(st, rt, fired, t.ask), locale: st.locale });
+    let r: Awaited<ReturnType<typeof runWithHarness>>;
+    try {
+      r = await runWithHarness(ctx, ok.agent.id, sessionId, { kind: "prompt", text: analysisPrompt(st, rt, fired, t.ask), locale: st.locale });
+    } catch (e) {
+      // 续用的会话在准备动作的这几秒里被人占用（会话互斥 409）：这次分析另开一个会话，不丢
+      if (!st.reused || !(e instanceof ApiError) || e.status !== 409) throw e;
+      st.reused = false;
+      st.sessionId = await createRuleSession(ctx, rule, ok.agent.id, st.locale, st.run.at);
+      r = await runWithHarness(ctx, ok.agent.id, st.sessionId, { kind: "prompt", text: analysisPrompt(st, rt, fired, t.ask), locale: st.locale });
+    }
     started = true;
     st.entries.push({ analysis: { runId: r.runId, agentId: ok.agent.id } });
   } catch (e) {
@@ -696,7 +708,8 @@ async function expireRows(rows: ActionRow[]): Promise<number> {
     const ns = await repo(Notifications).find({ where: { workspaceId: g.ctx.workspaceId, userId: g.createdBy, kind: "ontology_rule" }, order: { createdAt: "DESC" }, take: 50 });
     for (const x of ns) {
       const d = json<RuleNoticeData | null>(x.data, null);
-      if (!d || d.sessionId !== sessionId) continue;
+      // 同一个会话里可能续了好几次命中：只改这几次运行的通知，不把后来新准备的也写成「已过期」
+      if (!d || d.sessionId !== sessionId || !g.runIds.has(d.runId)) continue;
       await repo(Notifications).update({ id: x.id }, { data: JSON.stringify({ ...d, response: { ...(d.response ?? {}), expired: true } }) });
     }
   }

@@ -34,6 +34,7 @@ const item = (o: Partial<RuleListItem>): RuleListItem => ({
   hasAuto: false,
   trial: null,
   limits: { agentRunsPerDay: 3, actionsPerRun: 5, actionsPerDay: 10 },
+  updatedAt: 0,
   knobs: [],
   month: { notified: 0, agentRuns: 0, agentCost: 0, actions: 0 },
   todayFired: 0,

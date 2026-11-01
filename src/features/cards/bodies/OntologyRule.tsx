@@ -1,4 +1,4 @@
-import { AlertTriangle, CalendarClock, Database, Sparkles } from "lucide-react";
+import { AlertTriangle, CalendarClock, Database, FlaskConical, Sparkles } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -10,7 +10,7 @@ import { SayMsg } from "@/features/ontology/parts";
 import { RunAsNotice } from "@/features/automations/RunAsNotice";
 import { msgSay } from "@/features/ontology/readable";
 import type { RuleBacktest, RulePreviewData } from "../../../../shared/ontology/rules";
-import { agentOn, autoWarning, backtestLine, costLine, currentLine, fireLine, quotaLine, recipientsOf, setAgent, setRecipients, sourcesLine, watchingLine } from "./ontologyRuleModel";
+import { agentOn, autoTrialNote, autoWarning, backtestLine, costLine, currentLine, fireLine, quotaLine, recipientsOf, setAgent, setRecipients, sourcesLine, watchingLine } from "./ontologyRuleModel";
 
 /**
  * 自动规则的确认卡（本体 P1 N7，tc.previews 的 ontology_rule）：一句话 → 试跑「按过去 30 天会提醒 2 次」与每次是谁 →
@@ -82,6 +82,12 @@ export function OntologyRuleView({ data, args, editing, onArgs }: { data: RulePr
         <p role="alert" data-rule-auto className="m-0 flex items-start gap-1.5 text-caption font-medium break-words text-err-fg">
           <AlertTriangle aria-hidden className="mt-0.5 size-3.5 shrink-0" />
           {autoWarning(data.auto)}
+        </p>
+      )}
+      {data.auto?.trial && (
+        <p data-rule-auto-trial className="m-0 flex items-start gap-1.5 text-caption break-words text-ink-2">
+          <FlaskConical aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+          {autoTrialNote()}
         </p>
       )}
       {!pauseOnly && sources && (

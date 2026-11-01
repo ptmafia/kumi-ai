@@ -2524,6 +2524,28 @@
       ]
     },
     {
+      "code": "not_in_trial",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/ontology/rules.ts"
+      ],
+      "troubleshoot": "troubleshoot/automations",
+      "meaning": {
+        "zh": "这条规则没有在试运行（已经开始自动执行，或没有自动执行的动作），不用再点「开始自动执行」。",
+        "en": "The rule isn't in a trial run (it already runs automatically, or has no action that runs automatically), so there's nothing to start.",
+        "ja": "このルールは試運転中ではありません（すでに自動実行中か、自動実行する操作がありません）。「自動実行を開始」を押す必要はありません。"
+      },
+      "action": {
+        "zh": "刷新自动规则抽屉看现在的状态。",
+        "en": "Refresh the automated rules drawer to see the current state.",
+        "ja": "自動ルールのドロワーを再読み込みして、今の状態を確認してください。"
+      },
+      "foundIn": [
+        "server/ontology/rules.ts"
+      ]
+    },
+    {
       "code": "not_latest",
       "kind": "api",
       "status": 409,
@@ -3539,6 +3561,28 @@
       },
       "foundIn": [
         "server/mcp-server/tools/write.ts"
+      ]
+    },
+    {
+      "code": "rule_changed",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/ontology/rules.ts"
+      ],
+      "troubleshoot": "troubleshoot/automations",
+      "meaning": {
+        "zh": "你打开抽屉之后，这条规则被改过（例如换了参数、重新进入试运行），开始自动执行没有生效。",
+        "en": "The rule was changed after you opened the drawer (for example its parameters changed and it went back into a trial run), so automatic runs weren't started.",
+        "ja": "ドロワーを開いた後にこのルールが変更されたため（パラメータが変わって試運転に戻ったなど）、自動実行は開始されていません。"
+      },
+      "action": {
+        "zh": "刷新抽屉，看过现在要做的事，再决定要不要开始自动执行。",
+        "en": "Refresh the drawer, check what the rule will do now, then decide whether to start running it automatically.",
+        "ja": "ドロワーを再読み込みし、今の内容を確認してから自動実行を開始するか決めてください。"
+      },
+      "foundIn": [
+        "server/ontology/rules.ts"
       ]
     },
     {

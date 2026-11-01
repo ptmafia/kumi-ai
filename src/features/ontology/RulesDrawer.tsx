@@ -16,7 +16,7 @@ import type { RuleListItem, RuleRunView, RulesOverview } from "../../../shared/o
 import { deleteRule, loadRuleRuns, loadRules, openRuleEditor, patchRule, ruleCommand, type RulePatch } from "./api";
 import { LoadFailed, ManageRow } from "./parts";
 import { RunAsNotice } from "@/features/automations/RunAsNotice";
-import { groupRules, monthText, ruleStatus, rulesRowStatus, RULES_TITLE, runActionText, runLine, runNames } from "./rulesModel";
+import { groupRules, monthText, ruleStatus, rulesRowStatus, RULES_TITLE, runActionText, runLine, runNames, startAutoText, trialText } from "./rulesModel";
 
 const SNOOZE_DAYS = 7;
 
@@ -66,6 +66,7 @@ function RuleRow({ rule: r, editAgent, focused, onChanged }: { rule: RuleListIte
   const [open, setOpen] = useState(focused);
   const [busy, setBusy] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [starting, setStarting] = useState(false);
   const ref = useRef<HTMLLIElement>(null);
   useEffect(() => {
     if (focused) ref.current?.scrollIntoView({ block: "nearest" });
@@ -130,6 +131,17 @@ function RuleRow({ rule: r, editAgent, focused, onChanged }: { rule: RuleListIte
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
+      {r.trial && r.status !== "expired" && (
+        // 试运行（设计 2026-11-01）：本来会自动执行几次 + 「开始自动执行」（只有人在这里点才真正执行）
+        <div data-rule-trial className="ml-6 flex min-w-0 flex-col items-start gap-2 rounded-md border border-border-soft bg-surface-2 px-2.5 py-2">
+          <p className="m-0 text-caption break-words text-ink-2">{trialText(r.trial)}</p>
+          {r.canManage && (
+            <Button variant="secondary" size="sm" disabled={busy} data-rule-start-auto onClick={() => setStarting(true)}>
+              {t("开始自动执行")}
+            </Button>
+          )}
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-2 pl-6">
         {live &&
           (r.status === "snoozed" && r.canManage ? (
@@ -164,6 +176,24 @@ function RuleRow({ rule: r, editAgent, focused, onChanged }: { rule: RuleListIte
           ) : null)}
       </div>
       {open && <RuleDetail rule={r} busy={busy} onSave={(numbers) => patch({ numbers }, t("已保存"))} />}
+      <ConfirmDialog
+        open={starting}
+        onClose={() => setStarting(false)}
+        title={t("开始自动执行「{title}」？", { title: r.title })}
+        description={
+          <div className="flex flex-col gap-2">
+            <p className="m-0">{startAutoText(r.limits)}</p>
+            {r.group !== "mine" && <RunAsNotice fromName={r.createdByName ?? ""} mode="switches" kind="rule" />}
+          </div>
+        }
+        confirmLabel={t("开始自动执行")}
+        tone="primary"
+        successMessage={t("已开始自动执行")}
+        onConfirm={async () => {
+          await ruleCommand(r.id, "start-auto", { updatedAt: r.updatedAt });
+          await onChanged();
+        }}
+      />
       <ConfirmDialog
         open={deleting}
         onClose={() => setDeleting(false)}

@@ -16,7 +16,7 @@
 //   执行 executeAction（via = automation:<ruleId>，创建者的凭据，只调一次）。
 // - 撤回（undoRuleAction）：为自动执行过的对象准备一张反向动作（inverse）的确认卡，参数取执行前的值（改回原预算），不直接执行。
 import { randomUUID } from "node:crypto";
-import { In, LessThanOrEqual } from "typeorm";
+import { In, IsNull, LessThanOrEqual, MoreThanOrEqual, Not } from "typeorm";
 import { ApiError, audit, fail, id as newId, resource, type Context } from "../store";
 import { repo } from "../db/data-source.ts";
 import { Actions, Assets, Notifications, OntoRuleRuns, OntoRules, Runs, Sessions, Users, type ActionRow } from "../db/entities.ts";
@@ -33,6 +33,7 @@ import {
   RULE_EXPIRY_NOTICE_DAYS,
   RULE_NOTE_TYPE,
   RULE_PREPARED_TTL_MS,
+  RULE_SESSION_REUSE_DAYS,
   ruleSentence,
   type RuleActionEntry,
   type RuleFired,
@@ -95,6 +96,8 @@ const T = {
   recentUnknown: msg("10 分钟内对它执行过同一个动作、结果不明，改为准备好等你确认"),
   outOfRange: msg("参数「{name}」超出了动作允许的范围，改为准备好等你确认"),
   quota: msg("超出了这条规则的自动执行额度（每次最多 {run} 个、每天最多 {day} 次），改为准备好等你确认"),
+  /** 试运行（设计 2026-11-01）：四个条件都满足、本来会自动执行 */
+  trial: msg("试运行，本来会自动执行"),
   failed: msg("执行失败（没有重试）：{reason}"),
   checkFailed: msg("现在不满足执行条件：{reason}"),
   noSession: msg("没能建自动规则的会话：{reason}"),
@@ -103,6 +106,8 @@ const T = {
 const NOTE = {
   head: msg("「{title}」："),
   prepared: msg("准备了 {n} 个动作，等你确认（24 小时内有效）：{list}"),
+  /** 试运行（设计 2026-11-01）：本来会自动执行的，合成一行说，不在每个对象后面重复 */
+  preparedTrial: msg("试运行：本来会自动执行 {n} 个，先准备好等你确认（24 小时内有效）：{list}"),
   done: msg("已自动执行：{list}"),
   unknown: msg("已经调用了平台，但结果不明：请到平台核对，不要重复操作：{list}"),
   failed: msg("执行失败（没有重试）：{list}"),
@@ -130,6 +135,8 @@ const ASK = {
   done: msg("这次自动规则已经做了：{list}"),
   ask: msg("要求：{ask}"),
   tail: msg("这是自动规则建的会话：需要改平台设置时照常调用动作，会停在确认卡上等用户确认。"),
+  /** 续在同一会话（设计 2026-11-01）：之前的对话就是这件事的上下文 */
+  again: msg("这条规则之前在这个会话里触发过。用户在这里说过的要求继续算数；和上次一样的结论不用重复，只说这次的变化。"),
 };
 
 const oneLine = (s: unknown, max = 120) =>
@@ -289,7 +296,31 @@ type State = {
   reviewIds: string[];
   /** 为准备动作 / 自动执行建会话失败时的原因（之后的不再试） */
   sessionError: BuildNote | null;
+  /** 续进了这条规则上次的会话 */
+  reused: boolean;
 };
+
+/**
+ * 同一条规则再触发：续进上次的会话（设计 2026-11-01），会话建立不超过 RULE_SESSION_REUSE_DAYS 天。会话要还在（资产没删、没归档）、空闲、
+ * 归这次的身份（运行身份）所有、用的是这次的 Agent；任何一条不满足就新建（换了运行身份、换了 Agent、正在跑都不续）。
+ */
+async function reusableSession(st: State, agentId: string): Promise<string | null> {
+  const ws = st.ctx.workspaceId;
+  const prev = await repo(OntoRuleRuns).findOne({
+    where: { workspaceId: ws, ruleId: st.rule.id, sessionId: Not(IsNull()), at: MoreThanOrEqual(st.run.at - RULE_SESSION_REUSE_DAYS * DAY_MS) },
+    order: { at: "DESC" },
+    select: { id: true, sessionId: true },
+  });
+  if (!prev?.sessionId) return null;
+  // 7 天按这个会话第一次被这条规则用的时间算（与检查同一个时钟）：每天都命中的规则也每周换一个会话（上下文不无限变长，会话名里的日期不会停在几个月前）
+  const first = await repo(OntoRuleRuns).findOne({ where: { workspaceId: ws, ruleId: st.rule.id, sessionId: prev.sessionId }, order: { at: "ASC" }, select: { id: true, at: true } });
+  if (!first || Number(first.at) < st.run.at - RULE_SESSION_REUSE_DAYS * DAY_MS) return null;
+  const s = await repo(Sessions).findOne({ where: { id: prev.sessionId, workspaceId: ws }, select: { id: true, kind: true, archived: true, activeRun: true, agentId: true } });
+  if (!s || s.kind !== "automation" || s.archived || s.activeRun || s.agentId !== agentId) return null;
+  const asset = await repo(Assets).findOne({ where: { id: s.id, workspaceId: ws, deletedAt: IsNull() }, select: { id: true, ownerId: true } });
+  // 会话归这次建会话的身份（检查时是运行身份；撤回时是点撤回的人）
+  return asset?.ownerId === st.ctx.userId ? s.id : null;
+}
 
 async function ensureSession(st: State, action: string | null): Promise<string | null> {
   if (st.sessionId) return st.sessionId;
@@ -297,7 +328,9 @@ async function ensureSession(st: State, action: string | null): Promise<string |
   try {
     const agentId = st.sessionAgentId ?? (await sessionAgent(st.ctx, st.rule, st.locale));
     st.sessionAgentId = agentId;
-    st.sessionId = await createRuleSession(st.ctx, st.rule, agentId, st.locale, st.run.at);
+    const again = await reusableSession(st, agentId).catch(() => null);
+    st.reused = !!again;
+    st.sessionId = again ?? (await createRuleSession(st.ctx, st.rule, agentId, st.locale, st.run.at));
     return st.sessionId;
   } catch (e) {
     st.sessionError = { message: T.noSession, params: { reason: e instanceof ApiError ? translate(st.locale, e.source, e.params) : String(e instanceof Error ? e.message : e).slice(0, 200) } };
@@ -401,6 +434,7 @@ async function handleAction(st: State, t: Extract<RuleThen, { action: string }>,
     }
     // 自动执行的四个条件；任一不满足降级为准备动作，写原因
     let why: BuildNote | null = null;
+    let wouldAuto = false;
     if (t.mode === "auto") {
       const range = outOfRange(a, t.params);
       if (!writeOk) why = { message: T.noWriteActions };
@@ -410,7 +444,12 @@ async function handleAction(st: State, t: Extract<RuleThen, { action: string }>,
       else if (route && "self" in route) why = { message: T.selfReview };
       else if (plan.warnings.some((w) => w.code === "recent_unknown")) why = { message: T.recentUnknown };
       else if (range) why = { message: T.outOfRange, params: { name: range } };
-      else if (autoUsed >= limits.actionsPerRun || !(await consumeDailyQuota(ctx.workspaceId, `rule_actions:${rule.id}`, limits.actionsPerDay, st.run.at)))
+      // 试运行：四个条件都满足、本来会自动执行——准备好等人确认，记下「本来会自动执行」（每次上限照算，不占每天的额度）
+      else if (t.trial && autoUsed < limits.actionsPerRun) {
+        autoUsed++;
+        wouldAuto = true;
+        why = { message: T.trial };
+      } else if (autoUsed >= limits.actionsPerRun || !(await consumeDailyQuota(ctx.workspaceId, `rule_actions:${rule.id}`, limits.actionsPerDay, st.run.at)))
         why = { message: T.quota, params: { run: limits.actionsPerRun, day: limits.actionsPerDay } };
     }
     if (t.mode === "auto" && !why) {
@@ -425,7 +464,7 @@ async function handleAction(st: State, t: Extract<RuleThen, { action: string }>,
       continue;
     }
     const actionId = await prepare(st, rt, a, plan, args);
-    st.entries.push(actionId ? { ...base, status: "prepared", actionId, ...(why ? { note: why } : {}) } : { ...base, note: st.sessionError ?? why ?? undefined });
+    st.entries.push(actionId ? { ...base, status: "prepared", actionId, ...(why ? { note: why } : {}), ...(wouldAuto ? { trial: true as const } : {}) } : { ...base, note: st.sessionError ?? why ?? undefined });
   }
 }
 
@@ -465,6 +504,7 @@ function analysisPrompt(st: State, rt: OntologyRuntime | null, fired: RuleFired[
   const tr = (s: string, p?: Record<string, string | number>) => translate(l, s, p);
   // 规则标题不进给模型的要求：标题谁能改都不换运行身份，进了要求就成了能借运行身份做事的口子（条件句子由服务端按定义生成）
   const lines = [tr(ASK.head)];
+  if (st.reused) lines.push(tr(ASK.again));
   try {
     const u = rt ? unitOf(rt, rule.ontologyId) : null;
     if (u) lines.push(tr(ASK.when, { sentence: ruleSentence({ when: rule.when, check: rule.check, then: [] }, { def: u.def, core: rt!.core?.def ?? null }, l) }));
@@ -518,7 +558,16 @@ async function analyse(st: State, t: Extract<RuleThen, { agent: string }>, fired
     const sessionId = await ensureSession(st, null);
     if (!sessionId) return;
     const { runWithHarness } = await import("../engine/wiring.ts");
-    const r = await runWithHarness(ctx, ok.agent.id, sessionId, { kind: "prompt", text: analysisPrompt(st, rt, fired, t.ask), locale: st.locale });
+    let r: Awaited<ReturnType<typeof runWithHarness>>;
+    try {
+      r = await runWithHarness(ctx, ok.agent.id, sessionId, { kind: "prompt", text: analysisPrompt(st, rt, fired, t.ask), locale: st.locale });
+    } catch (e) {
+      // 续用的会话在准备动作的这几秒里被人占用（会话互斥 409）：这次分析另开一个会话，不丢
+      if (!st.reused || !(e instanceof ApiError) || e.status !== 409) throw e;
+      st.reused = false;
+      st.sessionId = await createRuleSession(ctx, rule, ok.agent.id, st.locale, st.run.at);
+      r = await runWithHarness(ctx, ok.agent.id, st.sessionId, { kind: "prompt", text: analysisPrompt(st, rt, fired, t.ask), locale: st.locale });
+    }
     started = true;
     st.entries.push({ analysis: { runId: r.runId, agentId: ok.agent.id } });
   } catch (e) {
@@ -551,7 +600,10 @@ function responseNote(st: State): Phrase | null {
   if (by("done").length) lines.push(P(NOTE.done, { list: list(by("done")) }));
   if (by("unknown").length) lines.push(P(NOTE.unknown, { list: list(by("unknown")) }));
   if (by("failed").length) lines.push(P(NOTE.failed, { list: list(by("failed"), true) }));
-  if (by("prepared").length) lines.push(P(NOTE.prepared, { n: by("prepared").length, list: list(by("prepared"), true) }));
+  const trial = by("prepared").filter((e) => e.trial);
+  const prepared = by("prepared").filter((e) => !e.trial);
+  if (trial.length) lines.push(P(NOTE.preparedTrial, { n: trial.length, list: list(trial) }));
+  if (prepared.length) lines.push(P(NOTE.prepared, { n: prepared.length, list: list(prepared, true) }));
   if (by("review").length) lines.push(P(NOTE.review, { list: list(by("review")) }));
   if (by("skipped").length) lines.push(P(NOTE.skipped, { list: list(by("skipped"), true) }));
   return linesP(lines);
@@ -576,7 +628,7 @@ function noticeOf(st: State): RuleNoticeResponse | undefined {
  * （首条消息里写上已经做了什么）。结果写进这次的运行记录（actions、sessionId、reviewIds），也返回给检查（通知带会话链接与这次做了什么）。
  */
 export async function respondToRule(ctx: Context, rule: RuleRecord, fired: RuleFired[], run: { id: string; at: number }): Promise<RuleResponse> {
-  const st: State = { ctx, rule, run, locale: await userLocale(rule.createdBy), sessionId: null, sessionAgentId: null, host: null, entries: [], notes: [], reviewIds: [], sessionError: null };
+  const st: State = { ctx, rule, run, locale: await userLocale(rule.createdBy), sessionId: null, sessionAgentId: null, host: null, entries: [], notes: [], reviewIds: [], sessionError: null, reused: false };
   for (const t of rule.then) if ("action" in t) await handleAction(st, t, fired);
   // 自动执行过的也要有会话：结果和「撤回」在那里
   const acted = st.entries.filter(isRuleActionEntry).find((e) => e.status !== "skipped");
@@ -656,7 +708,8 @@ async function expireRows(rows: ActionRow[]): Promise<number> {
     const ns = await repo(Notifications).find({ where: { workspaceId: g.ctx.workspaceId, userId: g.createdBy, kind: "ontology_rule" }, order: { createdAt: "DESC" }, take: 50 });
     for (const x of ns) {
       const d = json<RuleNoticeData | null>(x.data, null);
-      if (!d || d.sessionId !== sessionId) continue;
+      // 同一个会话里可能续了好几次命中：只改这几次运行的通知，不把后来新准备的也写成「已过期」
+      if (!d || d.sessionId !== sessionId || !g.runIds.has(d.runId)) continue;
       await repo(Notifications).update({ id: x.id }, { data: JSON.stringify({ ...d, response: { ...(d.response ?? {}), expired: true } }) });
     }
   }
@@ -841,7 +894,7 @@ export async function undoRuleAction(ctx: Context, ruleId: string, o: { runId: s
   // 会话：这次的会话是自己的就放进去，否则给自己另建一个
   const own = run!.sessionId ? await repo(Sessions).findOne({ where: { id: run!.sessionId, workspaceId: ctx.workspaceId }, select: { id: true, createdBy: true, agentId: true } }) : null;
   const locale = await userLocale(ctx.userId);
-  const st: State = { ctx, rule, run: { id: run!.id, at: schedulerNow() }, locale, sessionId: own && own.createdBy === ctx.userId ? own.id : null, sessionAgentId: own && own.createdBy === ctx.userId ? own.agentId : null, host: null, entries: [], notes: [], reviewIds: [], sessionError: null };
+  const st: State = { ctx, rule, run: { id: run!.id, at: schedulerNow() }, locale, sessionId: own && own.createdBy === ctx.userId ? own.id : null, sessionAgentId: own && own.createdBy === ctx.userId ? own.agentId : null, host: null, entries: [], notes: [], reviewIds: [], sessionError: null, reused: false };
   const actionId = await prepare(st, rt, inv!, plan, args, { undoOf: o.objectId, runId: run!.id });
   if (!actionId || !st.sessionId) throw new ApiError(500, st.sessionError?.message ?? msg("没能建自动规则的会话：{reason}"), { params: st.sessionError?.params ?? { reason: "" } });
   await patchEntry(ctx.workspaceId, run!.id, (e) => e.oid === o.objectId && e.status === "done", (e) => ({ ...e, undo: { actionId: actionId!, sessionId: st.sessionId! } }));

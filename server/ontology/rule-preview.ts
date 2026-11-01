@@ -17,6 +17,8 @@ import {
   RULE_BACKTEST_DAYS,
   RULE_DEFAULTS,
   ruleByState,
+  ruleInTrial,
+  withRuleTrial,
   ruleKnobsPhrase,
   rulePhrase,
   type ReadableCatalog,
@@ -275,7 +277,10 @@ export async function rulePreview(ctx: Context, p: RulePreviewInput): Promise<Pr
   const cat: ReadableCatalog = { def: u?.def ?? { types: [], links: [], constraints: [], guidance: [], measures: [], metrics: [], actions: [] }, core: u?.layer === "scenario" ? (p.rt.core?.def ?? null) : null };
   const names = await userNames([p.createdBy, ...p.draft.then.flatMap((t) => ("notify" in t ? t.notify : []))]);
   const nameOpts: RuleNames = { user: (id) => names.get(id), agent: p.agentName, ...(ctx.userId !== p.createdBy && names.get(p.createdBy) ? { creator: names.get(p.createdBy) } : {}) };
-  const sentence = toMsg(rulePhrase(p.draft, cat, nameOpts));
+  // 自动执行先试运行（设计 2026-11-01）：卡上的句子与保存后一致（服务端 withRuleTrial 决定，改规则时没变的沿用原来的）
+  // 暂停 / 恢复：用规则现在存的（试运行与否原样）；建 / 改：按保存时的规则算
+  const trialThen = p.op === "pause" || p.op === "resume" ? p.draft.then : withRuleTrial(p.draft.then, p.before?.then);
+  const sentence = toMsg(rulePhrase({ ...p.draft, then: trialThen }, cat, nameOpts));
   const now = p.now ?? schedulerNow();
   const w = p.draft.when;
   const notifies = p.draft.then.filter((t): t is { notify: string[] } => "notify" in t).flatMap((t) => t.notify);
@@ -359,6 +364,7 @@ export async function rulePreview(ctx: Context, p: RulePreviewInput): Promise<Pr
           const ty = a?.on ? (p.rt.types.get(a.on) ?? [...p.rt.types.values()].find((x) => x.name.endsWith(`.${a.on}`))) : undefined;
           return ty ? typePlatforms(ty) : [];
         }))],
+        ...(ruleInTrial(trialThen) ? { trial: true as const } : {}),
       }
     : undefined;
   const data: RulePreviewData = {

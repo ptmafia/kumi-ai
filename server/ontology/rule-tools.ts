@@ -95,7 +95,8 @@ const thenSchema = Type.Unsafe<RuleThen[]>({
     "满足条件时做什么（不写 = 只通知：能编辑本体的人默认通知负责人，其余只提醒自己）：" +
     "{ notify: [\"owner\" | \"creator\" | \"ontology_owner\" | 成员 id] }（owner = 每个对象的负责人，没有负责人时发给创建者；creator = 提醒自己）；" +
     "{ agent?: \"Agent id（不写 = 你自己）\", ask: \"让 Agent 做什么\" }（请 Agent 分析，每天最多 3 次，按 Agent 的模型计费）；" +
-    "{ action: \"动作名\", mode: \"prepare\" }（准备好动作等人确认）。只有用户明确要求、动作标了可自动执行时才写 mode: \"auto\"。",
+    "{ action: \"动作名\", mode: \"prepare\" }（准备好动作等人确认）。只有用户明确要求、动作标了可自动执行时才写 mode: \"auto\"。" +
+    "自动执行建好后先试运行：命中时照样准备好等人确认、记下本来会自动执行的；用户在「自动规则」里点「开始自动执行」后才直接执行（你不能替用户结束试运行）。建好时用一句话告诉用户这一点。",
   items: { type: "object" },
 });
 const ruleFields = {

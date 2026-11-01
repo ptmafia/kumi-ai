@@ -51,6 +51,7 @@ Terms are grouped by [asset](/en/philosophy/everything-is-an-asset/) type: first
 | Mention / Reference | Use @ to mention an agent and have it answer this message; use @ to reference an asset and bring it into this message | 提及 / 引用 | メンション / 参照 |
 | Approval mode | A conversation's three levels: Always ask / Ask for important actions / Auto-run. Even on Auto-run, actions that always require confirmation (changing an ad platform, creating rules and automations, publishing the ontology) still show a card every time | 确认方式 | 確認方法 |
 | Run automatically | After you tick "Run automatically from now on" on a confirmation card, similar actions you start yourself no longer ask. It only applies to you; actions that always require confirmation don't offer this option | 自动执行 | 自動で実行 |
+| Trial run | An automated rule that runs automatically starts as a trial run: what would have run automatically is prepared for your approval, and Kumi logs how many times it would have run. It runs directly only after you click "Start running automatically" in the automated rules drawer. Changing the action or its parameters puts it back into a trial run | 试运行 | 試運転 |
 | Thinking level | How deeply Kumi thinks before answering. Kumi defaults to "Auto" | 思考等级 | 思考レベル |
 
 ## Ontology and definitions

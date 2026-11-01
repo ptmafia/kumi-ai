@@ -35,12 +35,13 @@ export function rulesRowStatus(rules: RuleListItem[] | null): { text: string; wa
 const day = (ms: number) => new Date(ms).toLocaleDateString(localeTag(), { month: "numeric", day: "numeric" });
 
 /** 一条规则的状态：在运行 / 已暂停 / 静默到 10-19 / 已到期；只对自己静默、不再提醒我也写出来 */
-export function ruleStatus(r: Pick<RuleListItem, "status" | "snoozedUntil" | "expiresAt" | "mySnoozeUntil" | "muted" | "pausedReason">, now = Date.now()): { text: string; tone: "ok" | "neutral" | "warn" } {
+export function ruleStatus(r: Pick<RuleListItem, "status" | "snoozedUntil" | "expiresAt" | "mySnoozeUntil" | "muted" | "pausedReason"> & { trial?: RuleListItem["trial"] }, now = Date.now()): { text: string; tone: "ok" | "neutral" | "warn" } {
   if (r.status === "expired") return { text: t("已到期"), tone: "warn" };
   if (r.status === "paused") return { text: r.pausedReason ? t("已暂停：{reason}", { reason: noteText(r.pausedReason) }) : t("已暂停"), tone: r.pausedReason ? "warn" : "neutral" };
   if (r.status === "snoozed" && r.snoozedUntil) return { text: t("静默到 {day}", { day: day(r.snoozedUntil) }), tone: "neutral" };
   if (r.muted) return { text: t("在运行 · 不再提醒你"), tone: "neutral" };
   if (r.mySnoozeUntil && r.mySnoozeUntil > now) return { text: t("在运行 · 对你静默到 {day}", { day: day(r.mySnoozeUntil) }), tone: "neutral" };
+  if (r.trial) return { text: t("试运行中"), tone: "neutral" };
   if (r.expiresAt) return { text: t("在运行 · {day} 到期", { day: day(r.expiresAt) }), tone: "ok" };
   return { text: t("在运行"), tone: "ok" };
 }
@@ -81,4 +82,17 @@ const ACTION_STATUS: Record<RuleRunView["actions"][number]["status"], string> = 
   rejected: msg("rules::被拒绝"),
   expired: msg("rules::已过期"),
 };
-export const runActionText = (a: RuleRunView["actions"][number]) => t("{action}「{object}」· {status}", { action: a.actionTitle, object: a.title, status: t(ACTION_STATUS[a.status]) });
+export const runActionText = (a: RuleRunView["actions"][number]) =>
+  a.trial
+    ? t("{action}「{object}」· {status}（试运行，本来会自动执行）", { action: a.actionTitle, object: a.title, status: t(ACTION_STATUS[a.status]) })
+    : t("{action}「{object}」· {status}", { action: a.actionTitle, object: a.title, status: t(ACTION_STATUS[a.status]) });
+
+/** 试运行的一句话（设计 2026-11-01）：本来会自动执行几次；还没有时说清命中后会怎样 */
+export const trialText = (trial: NonNullable<RuleListItem["trial"]>): string =>
+  trial.wouldAuto > 0
+    ? t("试运行：本来会自动执行 {n} 次，都先准备好等你确认了。看过觉得对，就可以开始自动执行。", { n: trial.wouldAuto })
+    : t("试运行：命中时先准备好等你确认，记下本来会自动执行的。看过觉得对，再开始自动执行。");
+
+/** 「开始自动执行」确认框的说明：之后不再等确认、每次 / 每天上限、能撤回、能暂停 */
+export const startAutoText = (limits: RuleListItem["limits"]): string =>
+  t("之后命中时直接执行，不再等你确认：每次最多 {run} 个、每天最多 {day} 次。执行过的可以在会话里撤回；想停随时关掉开关。", { run: limits.actionsPerRun, day: limits.actionsPerDay });

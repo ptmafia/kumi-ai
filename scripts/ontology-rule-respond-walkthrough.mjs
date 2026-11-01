@@ -4,7 +4,8 @@
 //      走查服务里的定时任务真实检查、响应；
 //   3. 铃铛：通知写这次做了什么，点开去自动规则的会话；
 //   4. 准备动作的会话：自动规则的说明 + 两张确认卡（写过期时间、没有「以后自动允许」）→ 允许执行一张 → 写回「已执行」、预算已改；
-//   5. 自动执行的会话：说明 + 每个对象的「撤回」→ 撤回 → 出现反向动作的确认卡（不直接执行）。
+//   5. 自动执行的会话：说明 + 每个对象的「撤回」→ 撤回 → 出现反向动作的确认卡（不直接执行）；
+//   6. 试运行（设计 2026-11-01）：「自动加预算」的会话写「试运行，本来会自动执行」、确认卡等人；自动规则抽屉里「试运行中」+「开始自动执行」→ 确认框 → 开始后不再是试运行。
 // 每一步在 1280×800 / 1280×640 / 420 宽截图，检查不横向溢出、按钮看得见、没被挡住。
 // 用法：npm run build && node --import tsx scripts/ontology-rule-respond-walkthrough.mjs（环境变量：CHROME_PATH、RULE_WALK_OUT）
 import { spawn } from "node:child_process";
@@ -43,7 +44,7 @@ const core = {
       name: "set_budget", title: "调整预算", on: "initiative", kind: "internal", op: "update", description: "改一次营销活动的预算",
       parameters: { type: "object", properties: { amount: { type: "number", title: "新预算", minimum: 1, maximum: 1000000 } }, required: ["amount"] },
       effects: [{ set: { budget: "{{params.amount}}" } }],
-      inverse: "set_budget",
+      inverse: "set_budget", automatable: true,
     },
     {
       name: "pause_initiative", title: "暂停营销活动", on: "initiative", kind: "internal", op: "update", description: "先停下这个营销活动",
@@ -173,6 +174,7 @@ try {
   await page.waitForTimeout(800);
 
   let notes = [];
+  let ruleIds = {};
   await step("01 准备：发布公共本体、两个营销活动、两条规则；等定时任务检查", async () => {
     const cur = await api("GET", "/ontology/core");
     const r = await api("PUT", "/ontology/core/draft", { definition: core, expectedDraftHash: cur.body.data.draftHash });
@@ -185,12 +187,13 @@ try {
     }
     const rules = await runScript("scripts/ontology-rule-respond-walk-rules.ts", { WALK_WORKSPACE: workspaceId, WALK_USER: userId });
     if (rules.status !== 0) throw new Error("建规则失败：" + rules.o.slice(-1500));
+    ruleIds = JSON.parse(rules.o.trim().split("\n").at(-1));
     for (let i = 0; i < 90; i++) {
       notes = ((await api("GET", "/notifications")).body?.items ?? (await api("GET", "/notifications")).body ?? []).filter?.((x) => x.kind === "ontology_rule") ?? [];
-      if (notes.length >= 2) break;
+      if (notes.length >= 3) break;
       await page.waitForTimeout(1000);
     }
-    if (notes.length < 2) throw new Error("定时任务没有触发两条规则：" + JSON.stringify(notes).slice(0, 300));
+    if (notes.length < 3) throw new Error("定时任务没有触发三条规则：" + JSON.stringify(notes).slice(0, 300));
   });
 
   await step("02 铃铛：通知写这次做了什么", async () => {
@@ -238,6 +241,43 @@ try {
     const rows = (await api("GET", "/ontology/objects/initiative")).body.rows ?? [];
     if (rows.some((x) => x.status !== "paused")) errors.push("[05] 撤回不该直接执行");
     await allViewports("06-撤回的确认卡", "[data-approval] button:last-child");
+  });
+
+  await step("07 试运行的会话：说明写「试运行，本来会自动执行」，确认卡等人、预算没被直接改", async () => {
+    const sid = sessionOf("大预算活动自动加预算");
+    if (!sid) throw new Error("通知里没有会话链接");
+    await page.goto(base + `/#/c/${sid}`);
+    await page.locator("[data-rule-note]").first().waitFor({ timeout: 15000 });
+    await page.locator("[data-approval]").first().waitFor({ timeout: 15000 });
+    const note = await page.locator("[data-rule-note]").first().innerText();
+    if (!note.includes("试运行：本来会自动执行 2 个")) errors.push(`[07] 说明里没有「试运行：本来会自动执行 2 个」：${note.slice(0, 200)}`);
+    const rows = (await api("GET", "/ontology/objects/initiative")).body.rows ?? [];
+    if (rows.some((x) => x.budget === 5500)) errors.push("[07] 试运行不该直接改预算");
+    await allViewports("07-试运行的会话", "[data-approval] button:last-child");
+  });
+
+  await step("08 自动规则抽屉：试运行中 +「开始自动执行」→ 确认框 → 开始后不再是试运行", async () => {
+    await page.goto(base + `/#/ontology/core?rules=${ruleIds.trial}`);
+    const row = page.locator(`[data-rule="${ruleIds.trial}"]`);
+    await row.waitFor({ timeout: 15000 });
+    const text = await row.innerText();
+    if (!text.includes("试运行中")) errors.push(`[08] 状态不是「试运行中」：${text.slice(0, 200)}`);
+    if (!/本来会自动执行 2 次/.test(text)) errors.push(`[08] 没写「本来会自动执行 2 次」：${text.slice(0, 300)}`);
+    if (!text.includes("试运行中：先准备好等你确认")) errors.push("[08] 规则句子没写试运行");
+    await allViewports("08-抽屉里的试运行", `[data-rule="${ruleIds.trial}"] [data-rule-start-auto]`);
+    await row.locator("[data-rule-start-auto]").click();
+    const dialog = page.getByRole("alertdialog");
+    await dialog.waitFor({ timeout: 5000 });
+    const d = await dialog.innerText();
+    if (!/每次最多 5 个、每天最多 10 次/.test(d)) errors.push(`[08] 确认框没写清上限：${d.slice(0, 200)}`);
+    await allViewports("09-开始自动执行的确认框", '[role="alertdialog"] button:last-child');
+    await dialog.getByRole("button", { name: "开始自动执行" }).click();
+    await page.getByText("已开始自动执行").first().waitFor({ timeout: 10000 });
+    await page.waitForTimeout(500);
+    const after = await row.innerText();
+    if (after.includes("试运行中") || (await row.locator("[data-rule-start-auto]").count())) errors.push(`[08] 开始后还显示试运行：${after.slice(0, 200)}`);
+    if (!after.includes("每次最多 5 个")) errors.push("[08] 开始后规则句子没换成自动执行的上限");
+    await allViewports("10-开始自动执行之后");
   });
 } finally {
   await browser?.close();

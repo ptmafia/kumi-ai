@@ -66,6 +66,9 @@ import {
   type RuleStatus,
   type RuleThen,
   type RuleWhen,
+  ruleInTrial,
+  withoutRuleTrial,
+  withRuleTrial,
 } from "../../shared/ontology/rules.ts";
 
 export const RULES_JOB = "ontology_rules";
@@ -453,7 +456,7 @@ export async function createRule(ctx: Context, ontologyRef: string, draft: RuleD
     title: (draft.title?.trim() || defaultTitle(v.when, v.rt, ontologyId)).slice(0, 200),
     when: JSON.stringify(v.when),
     check: v.check,
-    then: JSON.stringify(v.then),
+    then: JSON.stringify(withRuleTrial(v.then)),
     limits: JSON.stringify(clampLimits(draft.limits)),
     status: "active",
     snoozedUntil: null,
@@ -516,7 +519,9 @@ export async function updateRule(ctx: Context, id: string, patch: RulePatch, o: 
   const draft: RuleDraft = { title: patch.title ?? rule.title, when: patch.when ?? rule.when, check: patch.check ?? rule.check, then: patch.then ?? rule.then, limits: { ...rule.limits, ...(patch.limits ?? {}) } };
   // 不是运行身份本人：按自己的权限校验（看不到的分群、指标在这里就拒绝）；改了要做的事就换成自己的身份运行
   const other = !ctx.system && ctx.userId !== rule.createdBy;
-  const v = await validateDraft(ctx, rule.ontologyId, draft);
+  const checked = await validateDraft(ctx, rule.ontologyId, draft);
+  // 试运行由服务端决定：动作名与参数都没变的沿用原来的状态，改了就重新试运行
+  const v = { ...checked, then: withRuleTrial(checked.then, rule.then) };
   const changes = other ? ruleExecChanges(rule, { when: v.when, then: v.then, limits: patch.limits }) : [];
   const runner = changes.length ? ctx.userId : rule.createdBy;
   if (needOf(draft, runner) === "edit" && !ctx.system && !atLeast(await levelOf(ctx.workspaceId, ctx.userId, asset), "edit")) fail(403, "通知别人、请 Agent 分析或执行动作需要这个本体的编辑权限；只提醒自己的规则谁都可以建");
@@ -685,6 +690,26 @@ export async function renewRule(ctx: Context, id: string, o: { now?: number } = 
   );
   if (rule.status === "expired") await ensureJob(ctx.workspaceId, RULES_JOB, rule.ontologyId, next);
   await audit(ctx, "ontology.rule.renew", id, { ontologyId: rule.ontologyId });
+  return ruleRecordOf((await repo(OntoRules).findOne({ where: { id } }))!);
+}
+
+/**
+ * 开始自动执行（结束试运行，设计 2026-11-01）：只有登录的人在 Kumi 里点（路由 requireInteractive；API Key、外部 AI 客户端不行），
+ * 要能管理这条规则并且能编辑这个本体。不是运行身份本人点的，之后以点的人的身份运行（谁打开开关谁负责）。没有在试运行的 409。
+ */
+export async function startRuleAuto(ctx: Context, id: string, o: { now?: number } = {}): Promise<RuleRecord> {
+  const now = o.now ?? schedulerNow();
+  if (ctx.apiKeyId || ctx.system) fail(403, "开始自动执行需要登录后在 Kumi 里操作");
+  const { rule, asset } = await ruleOrFail(ctx, id);
+  await assertManage(ctx, rule, asset);
+  if (!atLeast(await levelOf(ctx.workspaceId, ctx.userId, asset), "edit")) fail(403, "开始自动执行需要这个本体的编辑权限");
+  if (!ruleInTrial(rule.then)) fail(409, "这条规则没有在试运行", undefined, { code: "not_in_trial" });
+  const then = withoutRuleTrial(rule.then);
+  await tx(async () => {
+    await repo(OntoRules).update({ id }, { then: JSON.stringify(then), updatedAt: now });
+    if (ctx.userId !== rule.createdBy) await switchRuleRunner(ctx, rule, asset.name, { via: "edit", fields: ["then"] });
+  });
+  await audit(ctx, "ontology.rule.start_auto", id, { ontologyId: rule.ontologyId, runner: ctx.userId });
   return ruleRecordOf((await repo(OntoRules).findOne({ where: { id } }))!);
 }
 

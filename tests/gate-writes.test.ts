@@ -146,6 +146,8 @@ test("E08：自动规则命中 6 个活动（默认额度）：自动执行 5 �
   reseed();
   assert.equal(RULE_DEFAULTS.limits.actionsPerRun, 5, "默认每次最多自动执行 5 个");
   const rule = await R.createRule(ctx, coreId, { when: { where: "status == 'active'", type: "campaign" }, then: [{ action: "pause_campaign", mode: "auto" }] }, { mode: "api", baseline: [], now: clock });
+  // 新建的自动执行先试运行；这里测真正自动执行的额度，先由人开始自动执行
+  await R.startRuleAuto(ctx, rule.id, { now: clock });
   const before = posts().length;
   const r = await fire(rule.id, ["m1", "m2", "m3", "m4", "m5", "m6"]);
   assert.deepEqual(r.entries.map((e) => e.status), ["done", "done", "done", "done", "done", "prepared"]);

@@ -106,6 +106,12 @@ model.setScript("rr-model", (i) => script(i));
 /** 建一条规则（确认卡上「现在符合的」为空：下一次检查就触发） */
 const makeRule = (draft: Parameters<typeof R.createRule>[2], c: { workspaceId: string; userId: string; role: any } = ctx) => R.createRule(c, coreId, draft, { mode: "api", baseline: [], now: clock });
 const WHERE = { where: "status == 'active'", type: "campaign" };
+/** 建好就结束试运行（测真正的自动执行；试运行本身见文件末尾的测试） */
+const liveRule = async (draft: Parameters<typeof R.createRule>[2]) => {
+  const r = await makeRule(draft);
+  if (r.then.some((t: any) => t.trial)) await R.startRuleAuto(ctx, r.id, { now: clock });
+  return r;
+};
 /** 一次检查触发了这些对象：写一行运行记录，交给响应 */
 async function fire(ruleId: string, ids: string[], at = clock) {
   const rule = await R.getRule(sys, ruleId);
@@ -329,7 +335,7 @@ test("自动执行：四个条件缺一不可（逐个置假）；超额度的�
   for (const c of cases) {
     reseed();
     await c.setup?.();
-    const rule = await makeRule({ when: WHERE, then: [c.then.mode === "auto" && c.then.action === "resume_campaign" ? { ...c.then, mode: "prepare" } : c.then], limits: c.limits });
+    const rule = await liveRule({ when: WHERE, then: [c.then.mode === "auto" && c.then.action === "resume_campaign" ? { ...c.then, mode: "prepare" } : c.then], limits: c.limits });
     // 「没标可自动执行」建规则时就拦下了（not_automatable）；这里模拟定义改过之后：直接改行
     if (c.then.action === "resume_campaign") await repo(OntoRules).update({ id: rule.id }, { then: JSON.stringify([c.then]) });
     if (c.creator) await repo(OntoRules).update({ id: rule.id }, { createdBy: c.creator });
@@ -345,14 +351,14 @@ test("自动执行：四个条件缺一不可（逐个置假）；超额度的�
   }
   // 每天最多 actionsPerDay 次：同一天第二次检查降级
   reseed();
-  const daily = await makeRule({ when: WHERE, then: [{ action: "pause_campaign", mode: "auto" }], limits: { actionsPerDay: 1 } });
+  const daily = await liveRule({ when: WHERE, then: [{ action: "pause_campaign", mode: "auto" }], limits: { actionsPerDay: 1 } });
   assert.deepEqual((await fire(daily.id, ["m6"])).entries.map((e) => e.status), ["done"]);
   assert.deepEqual((await fire(daily.id, ["m7"])).entries.map((e) => e.status), ["prepared"]);
 });
 
 test("撤回一次自动执行：为反向动作准备一张确认卡（不直接执行）；确认后才恢复；审计 ontology.action.undo", async () => {
   reseed();
-  const rule = await makeRule({ title: "自动暂停", when: WHERE, then: [{ action: "pause_campaign", mode: "auto" }] });
+  const rule = await liveRule({ title: "自动暂停", when: WHERE, then: [{ action: "pause_campaign", mode: "auto" }] });
   const r = await fire(rule.id, ["m8"]);
   assert.deepEqual(r.entries.map((e) => e.status), ["done"]);
   assert.equal(posts().length, 1);
@@ -444,4 +450,99 @@ test("动作写成工具名（onto_pause_campaign）：建规则时认成本体�
   assert.equal(e.code, "unknown_action", String(e));
   assert.doesNotMatch(String(e.message), /onto_/);
   await R.setRuleStatus(ctx, rule.id, "paused");
+});
+
+// ---------------------------------------------------------------- 试运行与续会话（设计 docs/superpowers/specs/2026-11-01-rule-trial-and-session-design.md）
+
+test("自动执行先试运行：本来会自动执行的准备好等确认、不动平台；只有人在 Kumi 里点「开始自动执行」才真执行；改了动作或参数重新试运行", async () => {
+  reseed();
+  const rule = await makeRule({ title: "试运行暂停", when: WHERE, then: [{ action: "pause_campaign", mode: "auto" }] });
+  assert.equal((rule.then[0] as any).trial, true, "新建的自动执行先试运行");
+  // 调用方（模型、接口）传 trial: false 也不算数：试运行由服务端决定
+  const forced = await makeRule({ when: WHERE, then: [{ action: "pause_campaign", mode: "auto", trial: false } as any] });
+  assert.equal((forced.then[0] as any).trial, true);
+  await R.deleteRule(ctx, forced.id);
+
+  const r = await fire(rule.id, ["m1", "m2"]);
+  assert.deepEqual(r.entries.map((e) => e.status), ["prepared", "prepared"]);
+  assert.ok(r.entries.every((e) => e.trial === true), "运行记录标了「本来会自动执行」");
+  assert.equal(posts().length, 0, "试运行不动平台");
+  assert.match((await notesIn(r.sessionId!)).join("\n"), /试运行，本来会自动执行/);
+  assert.equal((await detachedOf(r.sessionId!)).length, 2, "两张确认卡等人");
+
+  // 抽屉：试运行中、本来会自动执行 2 次；句子里写明试运行；运行记录的动作带 trial
+  const overview = await app.request(`/ontology/${coreId}/rules`);
+  assert.equal(overview.status, 200, overview.text);
+  const item = (overview.body.rules as any[]).find((x) => x.id === rule.id);
+  assert.deepEqual(item.trial, { wouldAuto: 2 });
+  assert.match(item.sentence, /试运行中：先准备好等你确认/);
+  assert.equal(item.limits.actionsPerRun, 5);
+  const runs = await app.request(`/ontology/rules/${rule.id}/runs`);
+  assert.equal(runs.body.runs[0].actions[0].trial, true);
+
+  // API Key / 外部 AI 客户端不能结束试运行
+  await assert.rejects(R.startRuleAuto({ ...ctx, apiKeyId: "key_x" }, rule.id), /登录/);
+  // 人在 Kumi 里点「开始自动执行」
+  const go = await app.request(`/ontology/rules/${rule.id}/start-auto`, "POST", {});
+  assert.equal(go.status, 200, go.text);
+  assert.equal((await app.request(`/ontology/rules/${rule.id}/start-auto`, "POST", {})).status, 409, "已经在自动执行");
+  assert.equal((await auditsOf("ontology.rule.start_auto")).at(-1)!.target, rule.id);
+  const after = (await app.request(`/ontology/${coreId}/rules`)).body.rules.find((x: any) => x.id === rule.id);
+  assert.equal(after.trial, null);
+  reseed();
+  const r2 = await fire(rule.id, ["m3"], clock + DAY);
+  assert.deepEqual(r2.entries.map((e) => e.status), ["done"]);
+  assert.equal(posts().length, 1);
+
+  // 只改标题不重新试运行；换了动作 / 参数重新试运行（人信任的是改之前的那件事）
+  let u = await R.updateRule(ctx, rule.id, { title: "改个名" });
+  assert.equal((u.then[0] as any).trial, undefined);
+  u = await R.updateRule(ctx, rule.id, { then: [{ action: "adjust_campaign_budget", mode: "auto", params: { daily_budget: 550 } }] });
+  assert.equal((u.then[0] as any).trial, true);
+  // 别人（本体编辑者）点开始自动执行：之后以他的身份运行（谁打开开关谁负责）
+  await R.startRuleAuto({ workspaceId: ws, userId: "u_boss", role: "editor" }, rule.id, { now: clock });
+  assert.equal((await R.getRule(sys, rule.id)).createdBy, "u_boss");
+  await R.deleteRule(ctx, rule.id);
+});
+
+test("同一条规则 7 天内再触发续进上次的会话；超过 7 天、会话归档了或正在运行时新开", async () => {
+  reseed();
+  const rule = await makeRule({ title: "续会话", when: WHERE, then: [{ action: "pause_campaign", mode: "prepare" }] });
+  const a = await fire(rule.id, ["m1"]);
+  const b = await fire(rule.id, ["m2"], clock + DAY);
+  assert.ok(a.sessionId);
+  assert.equal(b.sessionId, a.sessionId, "第二天的命中续在同一会话");
+  assert.equal((await detachedOf(a.sessionId!)).length, 2);
+  const c = await fire(rule.id, ["m3"], clock + 9 * DAY);
+  assert.notEqual(c.sessionId, b.sessionId, "超过 7 天新开");
+  await repo(Sessions).update({ id: c.sessionId! }, { archived: true });
+  const d = await fire(rule.id, ["m4"], clock + 9 * DAY + H);
+  assert.notEqual(d.sessionId, c.sessionId, "归档了不续");
+  await repo(Sessions).update({ id: d.sessionId! }, { activeRun: "run_busy" });
+  const e = await fire(rule.id, ["m5"], clock + 9 * DAY + 2 * H);
+  assert.notEqual(e.sessionId, d.sessionId, "正在运行不续");
+  await repo(Sessions).update({ id: d.sessionId! }, { activeRun: null });
+  await R.deleteRule(ctx, rule.id);
+});
+
+test("续进同一会话时，请 Agent 分析的首条消息说明之前在这里说过的要求继续算数", async () => {
+  reseed();
+  const analyst = await created("agent", "续会话分析", { prompt: "你是投放分析", providerId: provider.id, model: "rr-model", memoryEnabled: false, status: "draft", ontology: { ids: [coreId], actions: ACTIONS } });
+  const rule = await makeRule({ title: "续分析", when: WHERE, then: [{ agent: analyst.id, ask: "看看原因" }] });
+  const prompts: string[] = [];
+  script = (i) => {
+    if (i.toolResults.length === 0) prompts.push(i.lastUser);
+    return { text: "看过了" };
+  };
+  const runOfAnalysis = (r: { entries: any[] }) => r.entries.find((x) => x.analysis)!.analysis.runId as string;
+  const a = await fire(rule.id, ["m1"]);
+  await app.waitRun(runOfAnalysis(a));
+  const b = await fire(rule.id, ["m2"], clock + DAY);
+  await app.waitRun(runOfAnalysis(b));
+  assert.equal(b.sessionId, a.sessionId);
+  assert.equal(prompts.length, 2);
+  assert.doesNotMatch(prompts[0], /之前在这个会话里触发过/);
+  assert.match(prompts[1], /之前在这个会话里触发过/);
+  assert.match(prompts[1], /> - 双11 Meta m2/);
+  await R.deleteRule(ctx, rule.id);
 });

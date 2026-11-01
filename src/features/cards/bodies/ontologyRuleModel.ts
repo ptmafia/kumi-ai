@@ -71,6 +71,9 @@ export const quotaLine = (quota: RulePreviewData["quota"]): string | null =>
       ? t("没有请 Agent 分析，不花模型费用；当前套餐不含自动规则请 Agent 分析")
       : t("没有请 Agent 分析，不花模型费用；要是打开，这条规则每天最多分析 {n} 次（整个工作空间每天合计最多 {ws} 次）", { n: quota.perRule, ws: quota.workspace });
 
+/** 试运行的说明（设计 2026-11-01）：自动执行先准备好等确认，人点了「开始自动执行」才直接执行 */
+export const autoTrialNote = (): string => t("先试运行：命中时准备好等你确认，记下本来会自动执行的；你在「自动规则」里点「开始自动执行」后才直接执行。");
+
 /** 自动执行的警示 */
 export const autoWarning = (a: NonNullable<RulePreviewData["auto"]>): string =>
   a.platforms.length ? t("会在没有人确认的情况下改 {platforms} 里的设置（{actions}）", { platforms: joinList(a.platforms), actions: joinList(a.actions) }) : t("会在没有人确认的情况下执行「{actions}」", { actions: joinList(a.actions) });

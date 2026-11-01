@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { groupRules, monthText, ruleStatus, rulesRowStatus, RULES_TITLE, runLine } from "../src/features/ontology/rulesModel.ts";
+import { groupRules, monthText, ruleStatus, rulesRowStatus, RULES_TITLE, runActionText, runLine, startAutoText, trialText } from "../src/features/ontology/rulesModel.ts";
 import { translate } from "../shared/i18n/index.ts";
 import { agentOn, backtestLine, currentLine, fireLine, recipientsOf, setAgent, setRecipients, sourcesLine } from "../src/features/cards/bodies/ontologyRuleModel.ts";
 import { OntologyRuleView } from "../src/features/cards/bodies/OntologyRule.tsx";
@@ -32,6 +32,8 @@ const item = (o: Partial<RuleListItem>): RuleListItem => ({
   mySnoozeUntil: null,
   notifyOnly: true,
   hasAuto: false,
+  trial: null,
+  limits: { agentRunsPerDay: 3, actionsPerRun: 5, actionsPerDay: 10 },
   knobs: [],
   month: { notified: 0, agentRuns: 0, agentCost: 0, actions: 0 },
   todayFired: 0,
@@ -96,6 +98,19 @@ test("确认卡：试跑「会提醒 2 次」与每次是谁、现在符合的�
   assert.doesNotMatch(html, /daysInRow|platform_roas|where/, "主视图里不出现表达式与标识");
   const auto = renderToStaticMarkup(h(OntologyRuleView, { data: { ...preview, auto: { platforms: ["Meta"], actions: ["暂停广告活动"] } }, args: {}, editing: false, onArgs: () => {} }));
   assert.match(auto, /会在没有人确认的情况下改 Meta 里的设置/);
+  assert.doesNotMatch(auto, /先试运行/, "不在试运行时不写");
+  const trial = renderToStaticMarkup(h(OntologyRuleView, { data: { ...preview, auto: { platforms: ["Meta"], actions: ["暂停广告活动"], trial: true } }, args: {}, editing: false, onArgs: () => {} }));
+  assert.match(trial, /先试运行：命中时准备好等你确认/);
+});
+
+test("试运行（设计 2026-11-01）：状态写「试运行中」；本来会自动执行几次；开始自动执行的说明写清上限、能撤回；运行记录里标出试运行", () => {
+  assert.equal(ruleStatus(item({ trial: { wouldAuto: 0 }, expiresAt: Date.parse("2027-01-30T00:00:00Z") })).text, "试运行中");
+  assert.match(trialText({ wouldAuto: 0 }), /命中时先准备好等你确认/);
+  assert.match(trialText({ wouldAuto: 3 }), /本来会自动执行 3 次/);
+  assert.match(startAutoText({ agentRunsPerDay: 3, actionsPerRun: 5, actionsPerDay: 10 }), /每次最多 5 个、每天最多 10 次.*撤回/);
+  assert.equal(runActionText({ title: "春季拉新 A", actionTitle: "暂停广告活动", status: "prepared", trial: true }), "暂停广告活动「春季拉新 A」· 准备好等确认（试运行，本来会自动执行）");
+  assert.equal(runActionText({ title: "春季拉新 A", actionTitle: "暂停广告活动", status: "done" }), "暂停广告活动「春季拉新 A」· 已执行");
+  for (const l of ["en", "ja"] as const) assert.doesNotMatch(translate(l, "rule::自动执行「{action}」（试运行中：先准备好等你确认）", { action: "X" }), /试运行/, `${l} 有译文`);
 });
 
 test("确认卡「修改」：收件人与请 Agent 分析写回参数 then，其余响应不动", () => {

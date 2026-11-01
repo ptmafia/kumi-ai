@@ -27,8 +27,12 @@ export type RuleThen =
   | { notify: ("owner" | "creator" | "ontology_owner" | string)[] }
   /** 请 Agent 分析 */
   | { agent: string; ask: string }
-  /** 执行动作：prepare = 准备好等人确认；auto = 自动执行（四个条件同时满足才允许，90 天到期） */
-  | { action: string; mode: "prepare" | "auto"; params?: Record<string, unknown> };
+  /**
+   * 执行动作：prepare = 准备好等人确认；auto = 自动执行（四个条件同时满足才允许，90 天到期）。
+   * trial：自动执行先试运行（设计 2026-11-01-rule-trial-and-session-design）——本来会自动执行的改成准备好等人确认；
+   * 只由服务端写（withRuleTrial），只有人在 Kumi 里点「开始自动执行」（startRuleAuto）才去掉
+   */
+  | { action: string; mode: "prepare" | "auto"; params?: Record<string, unknown>; trial?: boolean };
 /** daily@HH:mm（本体时区）或 hourly（只有「今天」期间的整体指标可以） */
 export type RuleCheck = `daily@${string}` | "hourly";
 export type RuleLimits = { agentRunsPerDay: number; actionsPerRun: number; actionsPerDay: number };
@@ -80,6 +84,34 @@ export const RULE_PREPARED_TTL_MS = 24 * 3_600_000;
 export const RULE_AGENT_MAX_TURNS = 20;
 export const RULE_AGENT_TIMEOUT_MS = 10 * 60_000;
 export const RULE_RUNS_KEEP = 30;
+/** 同一条规则多少天内再触发时续进上次的会话（设计 2026-11-01：同一件事续在同一会话，用户在里面说过的话继续算数） */
+export const RULE_SESSION_REUSE_DAYS = 7;
+
+type ActionThen = Extract<RuleThen, { action: string }>;
+const isAutoAction = (t: RuleThen): t is ActionThen & { mode: "auto" } => "action" in t && t.mode === "auto";
+/** 还在试运行的自动执行（规则抽屉的「开始自动执行」、句子里的「试运行中」） */
+export const ruleInTrial = (then: readonly RuleThen[]): boolean => then.some((t) => isAutoAction(t) && t.trial === true);
+const sameAction = (a: ActionThen, b: ActionThen) => a.action === b.action && JSON.stringify(a.params ?? null) === JSON.stringify(b.params ?? null);
+/**
+ * 服务端统一决定试运行（忽略调用方传来的 trial）：新的自动执行先试运行；改规则时动作名与参数都没变的沿用原来的状态，
+ * 改了就重新试运行（人信任的是改之前的那件事）。准备动作不带 trial。
+ */
+export function withRuleTrial(next: readonly RuleThen[], prev: readonly RuleThen[] = []): RuleThen[] {
+  return next.map((t) => {
+    if (!("action" in t)) return t;
+    const { trial: _drop, ...rest } = t;
+    if (t.mode !== "auto") return rest;
+    const old = prev.find((p): p is ActionThen & { mode: "auto" } => isAutoAction(p) && sameAction(p, t));
+    return old && old.trial !== true ? rest : { ...rest, trial: true };
+  });
+}
+/** 结束试运行：去掉所有自动执行上的 trial */
+export const withoutRuleTrial = (then: readonly RuleThen[]): RuleThen[] =>
+  then.map((t) => {
+    if (!("action" in t) || t.trial === undefined) return t;
+    const { trial: _drop, ...rest } = t;
+    return rest;
+  });
 export const RULE_BACKTEST_DAYS = 30;
 export const RULE_TICK_MINUTES = 15;
 /** 环境变量（.env.example 写明）：每个工作空间每天最多请 Agent 分析几次、最多检查几次 */
@@ -121,6 +153,7 @@ const RS = {
   agentFallback: msg("rule::Agent"),
   prepare: msg("rule::准备好「{action}」等你确认"),
   auto: msg("rule::自动执行「{action}」"),
+  autoTrial: msg("rule::自动执行「{action}」（试运行中：先准备好等你确认）"),
   autoLimit: msg("rule::（每次最多 {run} 个，每天最多 {day} 次）"),
   actionFallback: msg("rule::这个动作"),
   and: msg("rule::，并"),
@@ -188,7 +221,9 @@ function thenPhrases(r: RuleDraft, cat: ReadableCatalog, names: RuleNames): Phra
     } else if ("action" in t) {
       // 动作名、场景本地名、工具名（onto_…）都认；找不到时不露内部标识，写「这个动作」
       const action = actionTitle(cat, String(t.action)) || P(RS.actionFallback);
-      out.push(t.mode === "auto" ? cat2(P(RS.auto, { action }), P(RS.autoLimit, { run: limits.actionsPerRun, day: limits.actionsPerDay })) : P(RS.prepare, { action }));
+      out.push(
+        t.mode !== "auto" ? P(RS.prepare, { action }) : t.trial ? P(RS.autoTrial, { action }) : cat2(P(RS.auto, { action }), P(RS.autoLimit, { run: limits.actionsPerRun, day: limits.actionsPerDay })),
+      );
     }
   }
   return out;
@@ -374,6 +409,8 @@ export type RuleActionEntry = {
   params?: Record<string, unknown>;
   /** 撤回：为反向动作准备的确认 */
   undo?: { actionId: string; sessionId: string };
+  /** 试运行：本来会自动执行（四个条件都满足），这次准备好等人确认 */
+  trial?: true;
 };
 /** 运行记录里的「请 Agent 分析」：哪个运行、哪个 Agent（费用从 runs.cost 汇总到 onto_rule_runs.cost） */
 export type RuleAnalysisEntry = { analysis: { runId: string; agentId: string } };
@@ -418,7 +455,7 @@ export type RulePreviewData = {
   /** 请 Agent 分析（确认卡上可以打开 / 关掉）：Agent 名、现在开没开、每天上限 */
   agent?: { id: string; name: string; on: boolean; perDay: number; ask: string };
   /** 勾了自动执行：会改哪些平台（卡片用警示色） */
-  auto?: { platforms: string[]; actions: string[] };
+  auto?: { platforms: string[]; actions: string[]; /** 先试运行：命中时准备好等人确认，人在规则里点「开始自动执行」后才直接执行 */ trial?: true };
   /** 数据从哪来：实时查询哪些平台、每次检查约几次调用；native = 只读 Kumi 里的数据 */
   sources: { platforms: string[]; calls: number } | { native: true } | null;
   /** 同一个对话里上一版（被拒绝或改过的）卡上的句子：条件不一样时写出来，用户看得出改了什么（真实模型走查 11 严重 3） */
@@ -459,6 +496,10 @@ export type RuleListItem = {
   /** 只有通知（没有请 Agent 分析、没有动作）：别人可以「也提醒我」 */
   notifyOnly: boolean;
   hasAuto: boolean;
+  /** 自动执行还在试运行：最近 30 次运行记录里「本来会自动执行」了几个对象（没有试运行是 null） */
+  trial: { wouldAuto: number } | null;
+  /** 上限（「开始自动执行」的确认框写清每次、每天最多几个） */
+  limits: RuleLimits;
   knobs: RuleKnob[];
   month: { notified: number; agentRuns: number; agentCost: number; actions: number };
   /** 今天提醒了几次（概览「管理」一行写「今天提醒 1 次」） */
@@ -485,7 +526,7 @@ export type RuleRunView = {
   recipients: number;
   sessionId: string | null;
   reviewIds: string[];
-  actions: { title: string; actionTitle: string; status: RuleActionEntry["status"] }[];
+  actions: { title: string; actionTitle: string; status: RuleActionEntry["status"]; /** 试运行：本来会自动执行 */ trial?: true }[];
   cost: number | null;
 };
 

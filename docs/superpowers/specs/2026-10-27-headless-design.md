@@ -522,6 +522,10 @@ pending ──批准──▶ executing ──▶ executed │ failed │ unknow
 
 事件类型：`finding.created` / `finding.updated` / `finding.resolved`、`answer.completed`（只对 `async` 提交的问数）、`confirmation.created` / `confirmation.decided` / `confirmation.expired` / `confirmation.cancelled` / `confirmation.review_requested` / `confirmation.review_closed`（两个评审事件第二阶段才会出现）、`action.executed` / `action.failed` / `action.unknown` / `action.reverted` / `action.redone`、`rule.fired`、`connection.updated` / `connection.needs_reauth`、`tenant.provisioned` / `tenant.deleted`、`usage.threshold`。
 
+### 9.2a 结果回到发起处（2026-11-01 补，借 DeepSeek Super-agent 的 Channel）
+
+每次问数、每次运行都记下**来源**（Ptengine 内哪个页面或入口 / MCP 客户端 / Kumi 网页）和**回写渠道**（宿主的哪个会话、哪个 Webhook 端点），作为一等字段，不从别的字段推出来。之后的确认状态、执行结果、规则命中都回到这个渠道，不要求用户跑到 Kumi 网页里找结果。唯一的例外是高风险确认：仍然按 §6.5 只能本人在 Kumi 里完成，这时回到宿主的消息只说清去哪里、做什么。依据见 [DeepSeek Super-agent 调研](../../roadmap/research/2026-11-01-DeepSeek-Super-agent调研.md) 第 6 条。
+
 ### 9.3 签名、重试、幂等
 
 - **签名**：按 Standard Webhooks 规范——请求头 `webhook-id`（= 事件 `id`）、`webhook-timestamp`（秒）、`webhook-signature: v1,<base64(HMAC-SHA256(secret, id + "." + timestamp + "." + body))>`。密钥 `whsec_…` 每个端点一把；轮换时 24 小时内同时用新旧两把签（头里两个签名用空格隔开）。接收方拒绝时间戳偏差超过 5 分钟的请求。

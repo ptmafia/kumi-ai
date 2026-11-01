@@ -36,9 +36,9 @@ Why levels: the heavier the response, the bigger the consequences, and the more 
 | Response | How the card describes it | What happens | Who oversees it |
 |---|---|---|---|
 | **Notify** | "notify the owner" / "notify me" / "notify the ontology owner" / "notify {member}" | "Your alerts" appears in the recipient's bell; alerts from the last 24 hours go to "Today" on Home. For alert-only rules created by others, you can click **Notify me too** in the automated rules drawer to add yourself as a recipient | — |
-| **Ask an agent to analyze** | "ask "Ad analysis" to analyze: look into the cause and make suggestions (up to 3 times a day)" | Opens a conversation "Automated rule · {rule name} · {date}" where the agent analyzes; every action in this conversation asks first | The conversation always asks |
+| **Ask an agent to analyze** | "ask "Ad analysis" to analyze: look into the cause and make suggestions (up to 3 times a day)" | Opens a conversation "Automated rule · {rule name} · {date}" where the agent analyzes; if the same rule matches again within 7 days, it continues in that conversation. Every action in this conversation asks first | The conversation always asks |
 | **Prepare actions** | "prepare "Pause campaign" for approval" | One pending action per matched item, valid for 24 hours | Runs only when you click **Allow** |
-| **Run automatically** | "run "…" automatically (up to 5 per check, 10 a day)" | Runs directly without waiting for confirmation, and can be undone afterwards | The confirmation card when creating the rule shows a red warning: "Will … without anyone confirming" |
+| **Run automatically** | "run "…" automatically (up to 5 per check, 10 a day)" | Starts as a **trial run**: what would have run automatically is prepared for your approval first. Only after you click **Start running automatically** does it run directly without waiting for confirmation; it can be undone afterwards | The confirmation card when creating the rule shows a red warning: "Will … without anyone confirming", with "Starts as a trial run" below |
 
 ## What Kumi does and what you do
 
@@ -48,6 +48,7 @@ Why levels: the heavier the response, the bigger the consequences, and the more 
 | When preparing actions, finds the items, calculates the parameters and checks preconditions; at most 5 items each time | Allow, edit or deny on the confirmation card |
 | When the conditions for running automatically aren't met, falls back to "prepared for you to confirm" and states why | Read the reason and decide whether to fix the condition |
 | Runs platform writes one by one, calling the platform only once per item and never retrying; states how many succeeded and which didn't | When the result is unknown, check on the platform |
+| Runs automatic actions as a trial first and logs how many times they would have run | When they look right, click **Start running automatically** in the automated rules drawer |
 | Reminds you 7 days before a rule that runs automatically expires | Click **Renew** |
 
 ## Handle a match
@@ -59,6 +60,21 @@ Why levels: the heavier the response, the bigger the consequences, and the more 
    - **Stop notifying me**: you won't be alerted again ("This rule won't notify you anymore").
 3. **Go confirm.** The prepared actions are in the rule's conversation, one confirmation card each, saying "Expires at {time} if not handled; nothing will run". Clicking **Allow** runs it as you, and you need edit access to this ontology.
 4. **Read the result.** The conversation says "Done: …", "Failed (not retried): …" or "Not run: … (you declined)".
+
+## Trial run first, then start running automatically
+
+Running automatically changes spend and delivery, so Kumi doesn't act on its own the moment you create the rule. A rule that runs automatically starts as a **trial run**: it checks as usual and evaluates every condition in the next section, but the step that would have run automatically is prepared for your approval instead. The conversation says "Pause campaign “…” (trial run, would have run automatically)", and in the automated rules drawer the rule shows "Trial run" with the line "Trial run: it would have run automatically N times, and each one was prepared for your approval instead".
+
+1. Look at a few of the prepared actions: are the items right, and are the parameters sensible?
+2. When they look right, click **Start running automatically** under the rule in the automated rules drawer. The dialog spells out what changes: matches run directly, at most so many per check and per day, executed actions can be undone, and you can turn the switch off any time.
+3. After you confirm, it runs directly from the next match on.
+
+Some rules:
+
+- **Only a person clicking in Kumi counts.** Kumi can't end the trial run for you in a conversation, and neither can external AI clients or API keys.
+- **Whoever clicks is responsible.** If you start automatic runs on someone else's rule, it runs as you from then on, and the original creator is notified.
+- **Changing what it does restarts the trial run.** Switching the action or changing its parameters (for example a daily budget from 500 to 800) puts the rule back into a trial run; renaming it or changing the check time or threshold doesn't.
+- A trial run doesn't use the daily automatic-run quota; the per-check limit still applies.
 
 ## Running automatically: when it falls back to "waiting for your confirmation"
 

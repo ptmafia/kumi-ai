@@ -35,6 +35,11 @@ export function assetRoute(kind: string | undefined, id: string): Route {
       return { name: "review", reviewId: id };
     case "automation":
       return { name: "automation", id };
+    // Kumi 官方模块：去各自的编辑器
+    case "form":
+      return { name: "formEdit", id };
+    case "landing_page":
+      return { name: "landingPageEdit", id };
     case "ontology":
       // 公共本体与场景都是本体资产：场景页按 id 打开；公共本体的 id 也能打开（页面按 id 取详情，发现是公共本体时照常显示）
       return { name: "ontologyScene", id };

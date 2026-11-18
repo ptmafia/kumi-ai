@@ -47,6 +47,20 @@ import { canEdit } from "./permissions";
 import { AskKumiCreateRedirect } from "./AskKumiCreateRedirect";
 import { AskPrefillRedirect } from "./AskPrefillRedirect";
 import { isKumiAgentId, KumiSettingsRedirect } from "./KumiSettingsRedirect";
+import { PageHeader } from "@/components/PageHeader";
+import { EmptyState } from "@/components/EmptyState";
+import { ClipboardList, LayoutPanelTop } from "lucide-react";
+
+/** Kumi 官方模块的页面还没接上时的占位（Task 6 / 7 / 12 换成模块列表与编辑器） */
+function ModuleComingSoon({ module }: { module: "form" | "landing_page" }) {
+  const form = module === "form";
+  return (
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+      <PageHeader title={form ? t("kind::表单") : t("kind::落地页")} />
+      <EmptyState icon={form ? ClipboardList : LayoutPanelTop} title={t("即将上线")} />
+    </div>
+  );
+}
 
 /** 页面分块下载中：居中一个转圈（通常一闪而过） */
 function PageLoading() {
@@ -134,6 +148,14 @@ function RouteSwitch({
       return <DecisionsPage key={ws} data={data} />;
     case "automation":
       return <AutomationDetailPage key={route.id} id={route.id} refresh={refresh} />;
+    case "forms":
+    case "formNew":
+    case "formEdit":
+      return <ModuleComingSoon module="form" />;
+    case "landingPages":
+    case "landingPageNew":
+    case "landingPageEdit":
+      return <ModuleComingSoon module="landing_page" />;
     case "link":
       return <LinkLandingPage key={route.token} token={route.token} data={data} refresh={refresh} />;
   }

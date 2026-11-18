@@ -7,11 +7,11 @@ import { isBuiltinSkillRecord } from "../../shared/builtin-skills.ts";
 import { pendingOverview } from "../../shared/ontology/changes.ts";
 import { upgradeDef } from "../../shared/ontology/upgrade.ts";
 
-export const ASSET_KINDS = ["folder", "file", "page", "app", "skill", "agent", "tool", "mcp", "provider", "memory", "conversation", "message", "table", "template", "evalset", "integration", "review", "ontology", "automation", "ui_config"] as const;
+export const ASSET_KINDS = ["folder", "file", "page", "app", "skill", "agent", "tool", "mcp", "provider", "memory", "conversation", "message", "table", "template", "evalset", "integration", "review", "ontology", "automation", "ui_config", "form", "landing_page"] as const;
 export type AssetKind = (typeof ASSET_KINDS)[number];
 
 /** 对外的资源类型（Resource.kind）：page / file / app 合成 artifact 类型族（data.format 区分），其余与资产类型相同 */
-export type WireKind = "agent" | "skill" | "tool" | "mcp" | "memory" | "provider" | "artifact" | "folder" | "conversation" | "message" | "table" | "template" | "evalset" | "integration" | "review" | "ontology" | "automation" | "ui_config";
+export type WireKind = "agent" | "skill" | "tool" | "mcp" | "memory" | "provider" | "artifact" | "folder" | "conversation" | "message" | "table" | "template" | "evalset" | "integration" | "review" | "ontology" | "automation" | "ui_config" | "form" | "landing_page";
 
 export const wireKindOf = (kind: AssetKind): WireKind => (kind === "page" || kind === "file" || kind === "app" ? "artifact" : kind);
 
@@ -50,6 +50,9 @@ export const DETAIL_TABLE: Record<AssetKind, DetailTable> = {
   automation: null,
   // 界面配置（shared/ui-config.ts）：团队默认的完整配置或个人补丁
   ui_config: "asset_ui_configs",
+  // Kumi 官方模块（docs/superpowers/specs/2026-11-18-official-modules-design.md §5）：草稿、版本、答卷 / 统计在 forms、landing_pages 等自有表（server/forms、server/landing-pages）
+  form: null,
+  landing_page: null,
 };
 export const CONFIG_KINDS = new Set<AssetKind>(["agent", "skill", "tool", "mcp", "provider", "memory", "integration", "ontology"]);
 /** 明细表带 secret 列的配置类（本体的定义里没有密钥，asset_ontologies 没有 secret 列） */
@@ -85,6 +88,9 @@ export function defaultVisibility(kind: AssetKind, data: any): Visibility {
       return "view";
     case "table":
       return data?.scope === "shared" ? "edit" : "private";
+    // 表单默认分享到工作空间（答卷是团队数据）：编辑者可改，查看者按角色封顶只读；落地页同页面，默认私有（设计 §4）
+    case "form":
+      return "edit";
     default:
       return "private";
   }

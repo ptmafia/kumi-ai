@@ -154,34 +154,11 @@ const keyOf = (ws: string, reviewId: string, locale: Locale, xs: Strategy[]) => 
 
 let completer: Completer | null = null;
 
+/** 用 Kumi 的模型回答一次（server/engine/complete.ts）：计量记在评审人名下，来源沿用「会话」，sourceRef = review:<评审号> */
 export async function completeWithKumi(ctx: Context, p: { system: string; user: string }, ref: { reviewId: string }): Promise<string> {
-  const { kumiAgentId, kumiModelFor } = await import("../engine/kumi.ts");
-  const { resource, resourceSecret, now } = await import("../store.ts");
-  const { modelFor, streamOptionsFor } = await import("../runtime.ts");
-  const { meteredStream } = await import("../billing/meter.ts");
-  const { canStartWithProvider } = await import("../billing/credits.ts");
-  const { safeFetch } = await import("../network.ts");
-  // 读 Kumi 的模型连接用系统身份（评审人可能是查看者）；计量与积分按评审人
-  const sys: Context = { workspaceId: ctx.workspaceId, userId: ctx.userId, role: "owner", system: true };
-  const row = await resource(sys, await kumiAgentId(sys), "agent");
-  const choice = await kumiModelFor(ctx.workspaceId, row.data as { providerId: string; model: string });
-  if (!choice.providerId || choice.providerId === "demo") throw Object.assign(new Error("demo model"), { skip: true });
-  const provider = await resource(sys, choice.providerId, "provider");
-  const apiKey = await resourceSecret(sys, provider.id);
-  if (!apiKey && (provider.data as { protocol?: string })?.protocol !== "kumi") throw new Error("模型连接没有 API Key");
-  await canStartWithProvider(ctx, provider, choice.model);
+  const { completeOnce } = await import("../engine/complete.ts");
   // 输出只要一句，但会思考的模型（真实对照：Claude Sonnet 自适应思考）思考也算在输出额度里，给 800 留出余地
-  const model = modelFor(provider, choice.model || "", REF_MAX_TOKENS);
-  const result = await meteredStream(provider, { workspaceId: ctx.workspaceId, userId: ctx.userId, source: "conversation", sourceRef: `review:${ref.reviewId}`, agentId: row.id })(
-    model as never,
-    { systemPrompt: p.system, messages: [{ role: "user", content: p.user, timestamp: now() }] },
-    { apiKey, maxTokens: REF_MAX_TOKENS, temperature: 0, signal: AbortSignal.timeout(20_000), fetch: safeFetch as typeof fetch, ...streamOptionsFor(provider, {}), maxRetries: 0 } as never,
-  ).result();
-  if (["error", "aborted"].includes(result.stopReason)) throw new Error(result.errorMessage || "模型调用失败");
-  return result.content
-    .filter((c: { type: string }) => c.type === "text")
-    .map((c: { type: string; text?: string }) => c.text ?? "")
-    .join("");
+  return completeOnce(ctx, p, { source: "conversation", sourceRef: `review:${ref.reviewId}`, maxTokens: REF_MAX_TOKENS, timeoutMs: 20_000, temperature: 0 });
 }
 
 function generate(ctx: Context, key: string, review: ReviewInput, locale: Locale, strategies: Strategy[]): Promise<void> {

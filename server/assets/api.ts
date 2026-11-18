@@ -100,7 +100,7 @@ export async function emptyTrash(ctx: Context, before: number): Promise<{ purged
 type Helpers = { send: (res: ServerResponse, body: unknown, status?: number) => void; json: (req: IncomingMessage, max: number) => Promise<unknown> };
 
 /** 回收站里可以恢复的类型；其余类型删除即彻底删除（有引用或外部副作用：发布的应用、Agent 的会话……） */
-export const TRASHABLE = new Set<AssetKind>(["folder", "page", "file", "message", "conversation", "ontology"]);
+export const TRASHABLE = new Set<AssetKind>(["folder", "page", "file", "message", "conversation", "ontology", "form", "landing_page"]);
 
 async function ownerNames(ids: string[]): Promise<Map<string, string>> {
   const uniq = [...new Set(ids.filter(Boolean))];

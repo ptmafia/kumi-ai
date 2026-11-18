@@ -14,6 +14,7 @@ import {
   AlarmClock,
   Cable,
   ClipboardCheck,
+  ClipboardList,
   Cpu,
   File,
   FileArchive,
@@ -24,6 +25,7 @@ import {
   FileText,
   FileVideoCamera,
   Folder,
+  LayoutPanelTop,
   LayoutTemplate,
   ListChecks,
   MessageSquareText,
@@ -61,6 +63,9 @@ export const KIND_ICON: Record<AssetKind, LucideIcon> = {
   ontology: Network,
   automation: AlarmClock,
   ui_config: PanelLeftDashed,
+  // Kumi 官方模块：落地页不用 LayoutTemplate（应用模板已用），换同族的 LayoutPanelTop，保持各类型图标互不相同
+  form: ClipboardList,
+  landing_page: LayoutPanelTop,
 };
 
 export type FileIconKind = "archive" | "pdf" | "document" | "spreadsheet" | "presentation" | "image" | "code" | "audio" | "video" | "text" | "generic";

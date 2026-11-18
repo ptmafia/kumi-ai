@@ -244,6 +244,15 @@ const TABLE_ENTITY = {
   oauth_grants: "OAuthGrants",
   oauth_tokens: "OAuthTokens",
   mcp_confirmations: "McpConfirmations",
+  forms: "Forms",
+  form_versions: "FormVersions",
+  form_responses: "FormResponses",
+  form_reports: "FormReports",
+  landing_pages: "LandingPages",
+  landing_page_versions: "LandingPageVersions",
+  landing_page_stats: "LandingPageStats",
+  module_media: "ModuleMedia",
+  module_revisions: "ModuleRevisions",
 } as const;
 export type TableName = keyof typeof TABLE_ENTITY;
 

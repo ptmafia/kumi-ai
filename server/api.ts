@@ -890,6 +890,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     if (parts[0] === "ontology" && (await handleOntologyApi(req, res, ctx, parts, method!, url, { send, json }))) return;
     // 自动化：按时间的 + 本体自动规则的统一列表与操作（server/automations/routes.ts）
     if (parts[0] === "automations" && (await (await import("./automations/routes.ts")).handleAutomationsApi(req, res, ctx, parts, method!, requestLocale(req), { send, json }))) return;
+    // Kumi 官方模块（表单、落地页）的工作空间开关与数量（server/modules/settings.ts）
+    if (parts[0] === "modules" && (await (await import("./modules/settings.ts")).handleModulesApi(req, res, ctx, parts, method!, { send, json }))) return;
     // 界面配置资产：侧栏与首页「今天」的生效界面、表单保存、撤回 / 回退 / 恢复团队默认 / 用这份界面（server/ui-config/routes.ts）
     if (parts[0] === "ui-config" && (await (await import("./ui-config/routes.ts")).handleUiConfigApi(req, res, ctx, parts, method!, { send, json }))) return;
     // 平台管理 · 回答质量：质量把关每项检查按天的命中次数（只读；server/engine/quality/telemetry.ts，设计 §3.7）

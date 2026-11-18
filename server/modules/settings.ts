@@ -4,7 +4,7 @@
  * 关掉后入口不出现、Agent 拿不到该模块的工具；已有资产保留，资产库里仍可见。
  *   GET /api/modules           → { modules: { id, enabled, count }[] }（count = 当前用户看得到的该类资产数）
  *   PUT /api/modules/:id       { enabled } 只有所有者
- *   GET /api/modules/:id/session?assetId=&new=1   编辑器 AI 面板绑定的会话（server/modules/session.ts）
+ *   GET /api/modules/:id/session?assetId=         编辑器 AI 面板绑定的已有会话或 null（server/modules/session.ts）
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
@@ -13,7 +13,6 @@ import { Workspaces } from "../db/entities.ts";
 import { audit, fail, parse, requireOwner, type Context } from "../store";
 import { countVisible } from "../assets/query.ts";
 import { MODULE_IDS, OFFICIAL_MODULES, type ModuleId } from "../../shared/modules/registry.ts";
-import type { Locale } from "../../shared/i18n/index.ts";
 
 async function settingsOf(workspaceId: string): Promise<Record<string, any>> {
   const row = await repo(Workspaces).findOne({ where: { id: workspaceId }, select: { id: true, settings: true } });
@@ -55,14 +54,14 @@ export async function moduleList(ctx: Context): Promise<{ id: ModuleId; enabled:
 
 type Helpers = { send: (res: ServerResponse, data: unknown, status?: number) => void; json: (req: IncomingMessage, max?: number) => Promise<any> };
 
-export async function handleModulesApi(req: IncomingMessage, res: ServerResponse, ctx: Context, parts: string[], method: string, h: Helpers, url: URL, locale: Locale): Promise<boolean> {
+export async function handleModulesApi(req: IncomingMessage, res: ServerResponse, ctx: Context, parts: string[], method: string, h: Helpers, url: URL): Promise<boolean> {
   if (parts.length === 1 && method === "GET") return h.send(res, { modules: await moduleList(ctx) }), true;
   if (parts.length === 3 && parts[2] === "session" && method === "GET") {
     if (!isModuleId(parts[1])) fail(404, "没有这个模块");
     const assetId = url.searchParams.get("assetId") ?? "";
     if (!assetId || assetId.length > 80) fail(400, "缺少 assetId");
     const { moduleSession } = await import("./session.ts");
-    return h.send(res, await moduleSession(ctx, parts[1], assetId, { fresh: url.searchParams.get("new") === "1", locale })), true;
+    return h.send(res, await moduleSession(ctx, parts[1], assetId)), true;
   }
   if (parts.length === 2 && method === "PUT") {
     if (!isModuleId(parts[1])) fail(404, "没有这个模块");

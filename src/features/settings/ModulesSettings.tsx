@@ -62,7 +62,7 @@ export function ModulesSettings({ workspaceId, canEdit }: { workspaceId: string;
                 checked={state?.enabled ?? true}
                 onCheckedChange={(v) => void change(m.id, v)}
                 aria-label={t("开启「{name}」", { name })}
-                disabled={saving !== null && saving !== m.id}
+                disabled={saving !== null}
                 {...readOnlyGuard(!canEdit)}
               />
             </li>

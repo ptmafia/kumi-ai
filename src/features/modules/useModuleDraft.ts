@@ -6,6 +6,7 @@
  *   - adopt(rev, value)：AI 编辑层改好了一笔（module_edited）时换上新草稿；本地有没存的改动时进 conflict。
  */
 import { useCallback, useEffect, useReducer, useRef } from "react";
+import { t } from "@/lib/i18n";
 import { draftReducer, initialDraft, shouldAutosave, type DraftEvent, type DraftState, type DraftStatus } from "./draftMachine";
 
 export type ModuleDraft<T> = {
@@ -86,6 +87,11 @@ export function useModuleDraft<T>(
       if (s.status !== "dirty") return;
       await saveNow();
     }
+    // 存了几轮还一直有新改动进来：不能让发送带着没存的改动走
+    if (inflight.current) await inflight.current;
+    const s = latest.current;
+    if (s.status === "conflict") throw Object.assign(new Error("conflict"), { status: 409 });
+    if (s.status !== "saved") throw new Error(t("还有改动没存好，稍后再发"));
   }, [saveNow]);
 
   const setValue = useCallback((value: T) => dispatch({ type: "edit", value }), [dispatch]);

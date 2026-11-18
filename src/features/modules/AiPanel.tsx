@@ -16,6 +16,7 @@ import { LiveHint, RunAnnouncer, RunStatusBar, lastTurnSteps, runStatusCounts } 
 import { Transcript } from "@/features/conversation/Transcript";
 import { LiveAnnounceContext, liveWorkStatus } from "@/features/conversation/WorkCard";
 import { useConversation } from "@/features/conversation/useConversation";
+import { setOutbox } from "@/features/conversation/outbox";
 import { useStickToBottom } from "@/features/conversation/useStickToBottom";
 import { formatListTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
@@ -26,6 +27,8 @@ export type { ModuleEditedEvent };
 
 type Props = {
   assetId: string;
+  /** 资产名：第一次发送时新建的会话叫「改「名称」」 */
+  assetName: string;
   module: ModuleId;
   data: Bootstrap;
   refresh: () => Promise<void>;
@@ -42,23 +45,12 @@ type Props = {
  * 绑定这份资产的**同一个 Kumi 会话**的紧凑视图——消息流、卡片、输入框、停止都是会话页的同一套部件（useConversation + Transcript + Composer，
  * 与 Agent 编辑器的调试窄栏同一种排法），不是另一套聊天。顶部「历史」切换这个人在这份资产上的其他对话、或新开一段。
  */
-export function AiPanel({ assetId, module, data, refresh, onBeforeSend, onEdited, onRunStateChange }: Props) {
-  const { state, switchTo, startNew, reload } = useModuleSession(module, assetId);
+export function AiPanel({ assetId, assetName, module, data, refresh, onBeforeSend, onEdited, onRunStateChange }: Props) {
+  const { state, switchTo, startNew, ensure, reload } = useModuleSession(module, assetId);
   // AI 改好的一笔交给编辑器：只认这份资产（moduleEvents 按 id 过滤）
   const edited = useRef(onEdited);
   edited.current = onEdited;
   useEffect(() => onModuleEdited(assetId, (e) => edited.current?.(e)), [assetId]);
-  const [starting, setStarting] = useState(false);
-  const newChat = async () => {
-    setStarting(true);
-    try {
-      await startNew();
-    } catch (e) {
-      toast.error(t("没能新开对话：{error}", { error: (e as Error).message }));
-    } finally {
-      setStarting(false);
-    }
-  };
   const subtitle = module === "form" ? t("这份表单的会话") : t("这个落地页的会话");
   return (
     <aside aria-label={t("AI 面板")} data-ai-panel={module} className="flex min-h-0 w-full flex-1 flex-col bg-surface">
@@ -66,7 +58,7 @@ export function AiPanel({ assetId, module, data, refresh, onBeforeSend, onEdited
         <Sparkles aria-hidden className="size-3.5 shrink-0 text-accent-ink" />
         <span className="text-ui font-medium text-ink">AI</span>
         <span className="min-w-0 flex-1 truncate text-caption text-ink-3">{subtitle}</span>
-        {state.status === "ready" && <HistoryMenu sessions={state.sessions} current={state.sessionId} starting={starting} onPick={switchTo} onNew={() => void newChat()} />}
+        {state.status === "ready" && <HistoryMenu sessions={state.sessions} current={state.sessionId} onPick={switchTo} onNew={startNew} />}
       </div>
       {state.status === "loading" ? (
         <PanelSkeleton />
@@ -88,25 +80,27 @@ export function AiPanel({ assetId, module, data, refresh, onBeforeSend, onEdited
             }
           />
         </div>
-      ) : (
+      ) : state.sessionId ? (
         <PanelConversation key={state.sessionId} sessionId={state.sessionId} data={data} refresh={refresh} onBeforeSend={onBeforeSend} onRunStateChange={onRunStateChange} module={module} />
+      ) : (
+        <PanelStart module={module} onBeforeSend={onBeforeSend} start={() => ensure(t("改「{name}」", { name: assetName }))} />
       )}
     </aside>
   );
 }
 
 /** 顶部「历史」：这个人在这份资产上的对话（新的在前，当前的打勾）+「新开对话」 */
-function HistoryMenu({ sessions, current, starting, onPick, onNew }: { sessions: ModuleSessionItem[]; current: string; starting: boolean; onPick: (id: string) => void; onNew: () => void }) {
+function HistoryMenu({ sessions, current, onPick, onNew }: { sessions: ModuleSessionItem[]; current: string | null; onPick: (id: string) => void; onNew: () => void }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="sm" data-ai-history disabled={starting}>
+        <Button variant="ghost" size="sm" data-ai-history>
           <History />
           {t("历史")}
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-72">
-        <DropdownMenuItem data-ai-new onSelect={onNew}>
+        <DropdownMenuItem data-ai-new onSelect={onNew} disabled={!current}>
           <Plus />
           <span className="flex-1">{t("新开对话")}</span>
         </DropdownMenuItem>
@@ -121,14 +115,70 @@ function HistoryMenu({ sessions, current, starting, onPick, onNew }: { sessions:
                 <Check aria-hidden className={s.id === current ? "size-3.5 text-ink-2" : "invisible size-3.5"} />
               </DropdownMenuItem>
             ))}
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={() => go({ name: "chat", sessionId: current })}>
-              <span className="flex-1">{t("在会话页打开")}</span>
-            </DropdownMenuItem>
+            {current && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onSelect={() => go({ name: "chat", sessionId: current })}>
+                  <span className="flex-1">{t("在会话页打开")}</span>
+                </DropdownMenuItem>
+              </>
+            )}
           </>
         )}
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+/**
+ * 还没有会话（第一次用、或点了「新开对话」）：只有输入框。发第一条时先存掉编辑器里没存的改动，再建会话（POST /sessions 带 build），
+ * 这条交给会话的 outbox，挂上 PanelConversation 后由它发出——和首页发第一条同一条路。建失败时输入留在框里。
+ */
+function PanelStart({ module, onBeforeSend, start }: { module: ModuleId; onBeforeSend?: () => Promise<void>; start: () => Promise<string> }) {
+  const [value, setValue] = useState("");
+  const [busy, setBusy] = useState(false);
+  const send = async () => {
+    const text = value.trim();
+    if (!text || busy) return;
+    setBusy(true);
+    try {
+      if (onBeforeSend) await onBeforeSend();
+    } catch (e) {
+      setBusy(false);
+      const conflict = (e as { status?: number }).status === 409;
+      return void toast.error(conflict ? t("内容在别处改过了，重新载入后再发") : t("你的修改还没存好，这条没有发出：{error}", { error: (e as Error).message }));
+    }
+    try {
+      const id = await start();
+      setOutbox(id, text, [], { reasoningLevel: null });
+    } catch (e) {
+      setBusy(false);
+      toast.error(t("没能开始对话：{error}", { error: (e as Error).message }));
+    }
+  };
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex min-h-0 flex-1 items-center justify-center px-5">
+        <EmptyState
+          compact
+          icon={Sparkles}
+          title={module === "form" ? t("让 AI 改这份表单") : t("让 AI 改这个落地页")}
+          description={module === "form" ? t("加题、改措辞、按答案跳转、补译文……说一句就改，改动当场出现在中间的预览里，⌘Z 能撤回。") : t("改文案、换版块、调样式……说一句就改，改动当场出现在画布上，⌘Z 能撤回。")}
+        />
+      </div>
+      <div className="shrink-0 px-3 pb-3">
+        <Composer
+          value={value}
+          onChange={setValue}
+          mode={busy ? "sending" : "idle"}
+          placeholder={module === "form" ? t("改什么，或者问它…") : t("改哪里，或者问它…")}
+          onSend={() => void send()}
+          onSteer={() => {}}
+          onStop={() => {}}
+          hint={busy ? t("正在开始对话…") : null}
+        />
+      </div>
+    </div>
   );
 }
 

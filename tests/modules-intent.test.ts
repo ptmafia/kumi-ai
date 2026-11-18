@@ -4,7 +4,7 @@
 //   - 系统提示词「搭建」一节按开关换措辞，不加长（整份系统提示词 ≤ 8,100 tokens 由 tests/kumi-ontology-scope.test.ts 守着）。
 import test from "node:test";
 import assert from "node:assert/strict";
-import { BUILD_INTENT_SECTION, buildIntentHint, buildIntentSection, explicitBuildKind } from "../server/engine/build-modes.ts";
+import { BUILD_INTENT_SECTION, buildIntentHint, buildIntentSection, explicitBuildKind, startBuildDescription } from "../server/engine/build-modes.ts";
 import { estimateTokens } from "../server/ontology/summary.ts";
 
 const ON = { form: true, landing_page: true };
@@ -50,4 +50,17 @@ test("提示词「搭建」一节：开着时有 form / landing_page 一行、�
   assert.equal(BUILD_INTENT_SECTION, on);
   // 与加模块之前（1,645）相比最多多 30：整份系统提示词还有约 47 的余量
   for (const s of [on, off, buildIntentSection({ form: false }), buildIntentSection({ landing_page: false })]) assert.ok(estimateTokens(s) <= 1675, `「搭建」一节 ${estimateTokens(s)} tokens`);
+});
+
+test("start_build 的说明只提开着的模块；表单关着时表单照旧举在 app 里", () => {
+  const on = startBuildDescription(ON);
+  assert.match(on, /form \/ landing_page = Kumi 自带/);
+  assert.doesNotMatch(on, /app = [^；]*表单/);
+  const off = startBuildDescription(OFF);
+  assert.doesNotMatch(off, /landing_page|form =/);
+  assert.match(off, /app = [^；]*表单/);
+  const onlyLp = startBuildDescription({ form: false });
+  assert.match(onlyLp, /landing_page = Kumi 自带的落地页/);
+  assert.doesNotMatch(onlyLp, /form =/);
+  assert.equal(startBuildDescription(), on, "不给 = 都开着");
 });

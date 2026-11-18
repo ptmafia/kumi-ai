@@ -531,7 +531,7 @@ function roleBuildRule(role: Context["role"] | undefined): string {
   if (role === "member" || role === "viewer")
     return "\n这次对话的用户是工作空间的成员（不是编辑者），没有搭建权限，也没有 start_build：遇到上面任何一种搭建请求，不要假装开始搭，直接告诉用户「做应用、接数据、搭本体、存技能、建 Agent 要编辑者或所有者来做，接入 MCP（Notion、Slack 这类服务）只有工作空间所有者能做」；想要的是看板、定期报告、技能或没接的平台时，先调 report_ontology_gap 记下（wish: true），回答下面系统会写已提给谁——没调就不要说已经记下或提给了谁；然后照常回答他能问的部分。";
   // i18n-ignore：同上
-  if (role === "editor") return "\n这次对话的用户是编辑者：接入 MCP 只有工作空间所有者能做——遇到 mcp 类请求不要调 start_build，直接说明要请工作空间所有者（owner / オーナー）来接入；其余五种照常进入。";
+  if (role === "editor") return "\n这次对话的用户是编辑者：接入 MCP 只有工作空间所有者能做——遇到 mcp 类请求不要调 start_build，直接说明要请工作空间所有者（owner / オーナー）来接入；其余种类照常进入。";
   return "";
 }
 
@@ -730,12 +730,34 @@ export type BuildToolKit = {
   skillBody: (tc: ToolContext, name: string) => Promise<{ id: string; body: string } | null>;
 };
 
+/**
+ * start_build 的工具说明：按工作空间开着的 Kumi 自带模块拼（关掉的不再提，表单关着时照旧举在 app 里）。
+ */
+export function startBuildDescription(modules?: ModulesOn | null): string {
+  const form = moduleOn(modules, "form");
+  const lp = moduleOn(modules, "landing_page");
+  // i18n-ignore：给模型看的工具说明（例句故意三语）
+  const app = form
+    ? "app = 看板、仪表盘、报表页、小工具、给别人点的页面（「做个看板」「Make a dashboard」）；"
+    : "app = 看板、仪表盘、报表页、表单、收集表、小工具、给别人点的页面（「做个看板」「Make a dashboard」）；";
+  // i18n-ignore：同上
+  const mods =
+    form && lp
+      ? "form / landing_page = Kumi 自带的表单（问卷、报名、留资：「做个问卷」「フォームを作って」）/ 落地页（「做个落地页」「Build a landing page」），不做成应用；"
+      : form
+        ? "form = Kumi 自带的表单（问卷、报名、留资：「做个问卷」「フォームを作って」），不做成应用；"
+        : lp
+          ? "landing_page = Kumi 自带的落地页（「做个落地页」「Build a landing page」）；"
+          : "";
+  return START_BUILD_HEAD + app + mods + START_BUILD_TAIL;
+}
+
 // i18n-ignore：给模型看的工具说明（例句故意三语）
-export const START_BUILD_DESCRIPTION =
+const START_BUILD_HEAD =
   "进入搭建模式：这个对话接下来就能用搭建工具（下一步起生效），页头显示搭建进度；结果里带着要按的内置技能说明，照着做即可，不用再 load_skill。已经在同一种搭建里时只更新名称。" +
-  "用户明确要做 / 搭 / 接 / 连 / 存成技能时第一步就调它，不要先 load_skill、写代码、查数据：" +
-  "app = 看板、仪表盘、报表页、小工具、给别人点的页面（「做个看板」「Make a dashboard」）；" +
-  "form / landing_page = Kumi 自带的表单（问卷、报名、留资：「做个问卷」「フォームを作って」）/ 落地页（「做个落地页」「Build a landing page」），不做成应用；模块被关掉时会被拒，那时表单改用 app；" +
+  "用户明确要做 / 搭 / 接 / 连 / 存成技能时第一步就调它，不要先 load_skill、写代码、查数据：";
+// i18n-ignore：同上
+const START_BUILD_TAIL =
   "integration = 把广告、电商、分析平台的数据接进来做数据源（Shopify、Meta 广告、Google Ads、GA4、TikTok / 抖音、LINE 広告：「接一下 Shopify」「Pull in our Google Ads data」）；" +
   "mcp = 让 Kumi 在对话里用外部工具或文档服务（Notion、飞书文档、Slack、HubSpot、Backlog：「连上我们的 Notion」「Hook up our Notion」「Notion を接続して」），即使已有同名系统集成也是 mcp；" +
   "ontology = 新建或完善本体、类型、分组、口径（「帮我搭个本体」「让 Kumi 懂我们的活动怎么分组」）；任何语言里的「场景」（scenario、escenario、시나리오……）都是场景本体，建一个每天看数的场景也是 ontology，不是应用、自动化或接入数据；" +
@@ -799,7 +821,7 @@ export function compileBuildModeTools(tc: ToolContext, kit: BuildToolKit): KumiT
     label: "进入搭建模式",
     outputLimits: SKILL_RESULT_LIMITS,
     description:
-      START_BUILD_DESCRIPTION + (allowed.includes("mcp") ? "" : "这个用户不是工作空间所有者：mcp 调了也会被拒，遇到 mcp 类请求直接说明要请所有者来接入。"),
+      startBuildDescription(tc.modulesOn) + (allowed.includes("mcp") ? "" : "这个用户不是工作空间所有者：mcp 调了也会被拒，遇到 mcp 类请求直接说明要请所有者来接入。"),
     parameters: startParams,
     executionMode: "sequential",
     async execute(_id, params, _u, t: ToolContext, _inv, context) {

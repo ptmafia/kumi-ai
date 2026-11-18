@@ -213,6 +213,18 @@
 - [ ] **Step 2–4:** 失败 → 实现 → 通过；Chrome 走一遍：新建（模板）→ 编辑题目 → 加逻辑 → 改外观 → 加语言并 AI 翻译 → 在 AI 面板让它加一题并看到画面即时变化 → ⌘Z 撤回；1440 与 1024 宽截图核对
 - [ ] **Step 5:** 提交 `feat(forms): 表单列表、新建、编辑器（题目/逻辑/外观/语言/预览/AI 面板）`
 
+### Task 7S: 同步 survey-form 1.8.3 → 1.21.2 的特性与修复
+
+**Files:** `shared/forms/*`、`server/forms/*`（含 runtime 与 runtime.generated.ts）、`src/features/forms/*`、必要时新迁移（新文件，不改已有迁移）、`shared/i18n/locales/{en,ja}/officialModules.ts`
+**Reference:** `/tmp/survey-form-latest`（`origin/release/nigma/1.21.2`）、其 `CHANGELOG.md` 1.9.0 – 1.21.2、`git -C /tmp/survey-form-latest diff 56a5923 HEAD -- shared runtime backend web/src`
+**Spec:** 设计文档 §15（同步范围与不同步项）
+
+- [ ] **Step 1:** 逐条读 CHANGELOG 1.9.0 – 1.21.2，在报告里列出「同步 / 不同步（理由）」清单，按 §15 取舍
+- [ ] **Step 2:** 把 survey-form 对应测试（`tests/shared/*`、`tests/backend/*` 中与同步项相关的）改写成 Kumi 的 node:test 测试并先跑红：至少覆盖 answer piping 渲染与落空跳过、carry forward、`carryMayBeEmpty` 与发布前检查新口径、阿拉伯语 RTL、题号按实际路径、开始时间倒推、导出按文字、Shopify 推送（假 Shopify 服务：按邮箱找顾客、加标签、写字段、失败退避）
+- [ ] **Step 3:** 合入 shared / runtime / server / 编辑器界面的改动（Kumi 的 i18n、组件与安全边界不退化；Shopify 用工作空间已有的 Shopify 集成调用）
+- [ ] **Step 4:** 跑通新测试 + 已有表单测试（sqlite 与 pg）+ `npm run check` + `npm run lint`；浏览器走查 piping、carry forward、阿拉伯语画布与填写页，截图核对
+- [ ] **Step 5:** 提交 `feat(forms): 同步 survey-form 1.21.2（引用答案、选项继承、阿拉伯语 RTL、AI 结构先行、Shopify 推送等）`
+
 ### Task 8: 表单界面（二）——发布与分析
 
 **Files:**

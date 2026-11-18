@@ -220,3 +220,13 @@ server/engine/builtin-skills/    form-designer、lp-generation（搬 ptx-lp-gene
    - 匿名提交时，类型已发布就同步写对象；未发布就只存答卷，`objectId` 留空。类型发布后，下一次提交或打开分析页时补写最多 500 份未写的答卷（幂等，按答卷 id 关联）。
    - 模板键 `form_response`、`lead`；本体里已有同键类型就复用，不另建，也不去猜用户自建的其他「线索」类类型。
 5. **不接套餐额度**：只做防滥用（按 IP、按资产限流，正文与答卷字段上限，单表单答卷上限由用户设）。是否按套餐限制答卷量、落地页数、发布站点数，记进 `docs/LAUNCH-CHECKLIST.md`，上线时再定。
+
+## 15. 同步 survey-form 最新版（2026-11-19 用户追加）
+
+用户：「调研表单记得更新最新代码后也同步一下最新特性」。最初搬的是 survey-form 1.8.3（本地分支 `feat/rabbit/experience-inline` 的 `56a5923`）；远端最新发布是 `origin/release/nigma/1.21.2`（2026-11-13，比 1.8.3 多 71 个提交，CHANGELOG 1.9.0 – 1.21.2）。参照签出在 `/tmp/survey-form-latest`（只读，不动用户本地分支）。
+
+**同步**（我的判断，按 Kumi 定位取舍）：CHANGELOG 1.9.0 – 1.21.2 里所有与 Ptengine 宿主无关的表单能力与修复，包括阿拉伯语与 RTL、题干引用前面的答案（answer piping）、选项继承（carry forward）与「引用落空就跳过」、AI 新建结构先行与「做不到的要求先问」、隐藏说明文字 / 步数文字、「其他」与其他选项互斥、题号按实际走过的步骤、导出 CSV 按文字与答卷当时版本、图片选项不裁图、开始时间倒推、发布前检查的新口径与文案、显示条件等。数据结构只加字段（`normalizeForm` 兜底），Kumi 侧已做的改动（i18n 机制、step/device 列、服务端转发、本体写入）保持。
+
+**推送到 Shopify**：同步这项能力，但改用 Kumi 工作空间已有的 Shopify 连接（连接与能力里的 Shopify 集成），不另存店铺 Client ID / Secret；表单级配置与逐题映射、推送记录与退避重试、手动重推照 survey-form。用户在发布页显式打开才会推送。
+
+**不同步**：用户属性写入 Ptengine（`ptengine.identify`）、Ptengine 体验内嵌、ptx-preview 预发布数据——这些依赖 Ptengine 宿主，随 Ptengine 原生源一起做。

@@ -335,3 +335,15 @@ export async function backfillFormObjects(workspaceId: string, formId: string, l
 export function resetFormBackfill(): void {
   sweeps.clear();
 }
+
+/** 删答卷时一并删掉它写出的「表单答卷」对象（对象 id 由答卷 id 定；类型不在或不是原生的就不动） */
+export async function deleteResponseObject(workspaceId: string, responseId: string): Promise<boolean> {
+  const { loadInstanceRuntime, catalogOf } = await import("../ontology/catalog.ts");
+  const rt = await loadInstanceRuntime(workspaceId);
+  const t = catalogOf(rt).types.get(RESPONSE_TYPE);
+  if (!t || t.def.origin !== "native") return false;
+  const key = keyOf(t.def, { response_id: responseId });
+  if (key === null) return false;
+  const { deleteObject } = await import("../ontology/objects.ts");
+  return deleteObject(sysCtx(workspaceId), rt, objectId(workspaceId, t.name, key), "form_response_deleted");
+}

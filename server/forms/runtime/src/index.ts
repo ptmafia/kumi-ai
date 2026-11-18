@@ -352,8 +352,8 @@ export function mountSurvey(container: HTMLElement, opts: MountOptions): SurveyH
             complete,
             locale,
             answers: resolveAnswers(def, answers).answers,
-            // 未完成：刚走完的那一步（漏斗用）；完成：步数
-            stepIndex: complete ? def.steps.length : Math.max(0, ...visitedPath().map(id => def.steps.findIndex(s => s.id === id))),
+            // 已走完几步（漏斗用）：未完成的是走过的最远一步的序号（1 起，分步提交发生在走完这一步时）；完成的是步数
+            stepIndex: complete ? def.steps.length : Math.max(0, ...visitedPath().map(id => def.steps.findIndex(s => s.id === id) + 1)),
             durationMs: startedAt ? Date.now() - startedAt : undefined,
             clientId: clientId(),
             source: opts.channel ?? 'link',

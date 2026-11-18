@@ -106,7 +106,9 @@ test("ai edit keeps existing keys and option values", async () => {
   const pub = await formAdapter.publish(ctx, c.id, "publish");
   assert.equal(pub.version, 1);
   assert.match(pub.url!, /\/f\/[a-z0-9]{10}$/);
-  assert.deepEqual(await formAdapter.stats(ctx, c.id), { total: 0, complete: 0 });
+  const st: any = await formAdapter.stats(ctx, c.id);
+  assert.equal(st.total, 0);
+  assert.equal(st.complete, 0);
 });
 
 test("viewer cannot edit", async () => {

@@ -1,7 +1,7 @@
 // 表单的管理接口（契约见 shared/forms/api.ts 文件头；服务在 server/forms/service.ts）。登录或 API Key + 工作空间；写 = 编辑者以上。
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
-import { parse, type Context } from "../store";
+import { fail, parse, type Context } from "../store";
 import { publicBaseUrl } from "../oauth.ts";
 import { requestLocale } from "../locale.ts";
 import { LOCALES } from "../../shared/forms/form.ts";
@@ -63,6 +63,11 @@ export async function handleFormsApi(req: IncomingMessage, res: ServerResponse, 
     return send(res, await getForm(ctx, r.id, base)), true;
   }
   if (!parts[1]) return false;
+  if (parts.length === 2 && parts[1] === "import" && method === "POST") {
+    const b = parse(z.object({ json: z.union([z.string().max(IMPORT_MAX), z.record(z.string(), z.unknown())]) }).strict(), await json(req, IMPORT_MAX));
+    const { importForm } = await import("./import.ts");
+    return send(res, await importForm(ctx, b.json, base, ui)), true;
+  }
   const id = decodeURIComponent(parts[1]);
   const sub = parts[2];
   if (parts.length === 2 && method === "GET") {
@@ -99,5 +104,71 @@ export async function handleFormsApi(req: IncomingMessage, res: ServerResponse, 
   }
   if (parts.length === 3 && sub === "preview-link" && (method === "POST" || method === "DELETE")) return send(res, await previewLink(ctx, id, base, method === "DELETE")), true;
   if (parts.length === 3 && sub === "submit-key" && method === "POST") return send(res, await resetSubmitKey(ctx, id)), true;
+  return handleAnalytics(req, res, ctx, id, parts, method, h, ui);
+}
+
+const IMPORT_MAX = 16 * 1024 * 1024;
+const askBody = z.object({ ask: z.string().min(1).max(2000) }).strict();
+
+/** 分析：统计、答卷、导出、AI 翻译、AI 报告（server/forms/{analytics,export,translate,report}.ts） */
+async function handleAnalytics(req: IncomingMessage, res: ServerResponse, ctx: Context, id: string, parts: string[], method: string, h: Helpers, ui: ReturnType<typeof requestLocale>): Promise<boolean> {
+  const { send, json } = h;
+  const sub = parts[2];
+  const query = new URL(req.url || "/", "http://localhost").searchParams;
+  const A = () => import("./analytics.ts");
+  const R = () => import("./report.ts");
+  if (parts.length === 3 && sub === "stats" && method === "GET") {
+    const { formStats, filterFromQuery } = await A();
+    const stats = await formStats(ctx, id, filterFromQuery(query), ui);
+    // 打开分析页：在后台补写还没写进本体的答卷（同 GET /forms/:id）
+    void import("./ontology.ts")
+      .then((m) => m.backfillFormObjects(ctx.workspaceId, id))
+      .catch((e) => console.warn("[forms] 补写本体对象失败：" + (e instanceof Error ? e.message : String(e))));
+    return send(res, stats), true;
+  }
+  if (parts.length === 3 && sub === "responses" && method === "GET") {
+    const { listResponses, filterFromQuery } = await A();
+    return send(res, await listResponses(ctx, id, filterFromQuery(query))), true;
+  }
+  if (parts.length === 4 && sub === "responses" && method === "GET") return send(res, await (await A()).responseDetail(ctx, id, decodeURIComponent(parts[3]!), ui)), true;
+  if (parts.length === 4 && sub === "responses" && method === "DELETE") {
+    await (await A()).deleteResponse(ctx, id, decodeURIComponent(parts[3]!));
+    return send(res, { ok: true }), true;
+  }
+  if (parts.length === 3 && sub === "export" && method === "GET") {
+    const format = query.get("format") ?? "csv";
+    if (format !== "csv" && format !== "xlsx") fail(400, "导出格式只支持 CSV 或 XLSX");
+    const { filterFromQuery } = await A();
+    const { exportTable, toCsv, toXlsx, sendFile } = await import("./export.ts");
+    const t = await exportTable(ctx, id, filterFromQuery(query));
+    if (format === "csv") sendFile(res, toCsv(t.header, t.rows), "text/csv; charset=utf-8", t.title, "csv");
+    else sendFile(res, toXlsx(t.header, t.rows), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", t.title, "xlsx");
+    return true;
+  }
+  if (parts.length === 3 && sub === "translate" && method === "POST") {
+    const b = parse(z.object({ locales: z.array(z.string().max(10)).min(1).max(6), baseRev: z.number().int().nonnegative().optional() }).strict(), await json(req, 4 * 1024));
+    const { translateForm } = await import("./translate.ts");
+    return send(res, await translateForm(ctx, id, b, ui)), true;
+  }
+  if (parts.length === 3 && sub === "reports" && method === "GET") return send(res, { reports: await (await R()).listReports(ctx, id) }), true;
+  if (parts.length === 3 && sub === "reports" && method === "POST") {
+    const b = parse(askBody, await json(req, 16 * 1024));
+    return send(res, await (await R()).createReport(ctx, id, b.ask, ui)), true;
+  }
+  if (parts.length === 4 && sub === "reports" && method === "DELETE") {
+    await (await R()).deleteReport(ctx, id, decodeURIComponent(parts[3]!));
+    return send(res, { ok: true }), true;
+  }
+  if (parts.length === 5 && sub === "reports" && parts[4] === "followup" && method === "POST") {
+    const b = parse(askBody, await json(req, 16 * 1024));
+    return send(res, await (await R()).followupReport(ctx, id, decodeURIComponent(parts[3]!), b.ask, ui)), true;
+  }
+  if (parts.length === 5 && sub === "reports" && parts[4] === "html" && method === "GET") {
+    const { reportHtmlFor } = await R();
+    const { sendFile } = await import("./export.ts");
+    const r = await reportHtmlFor(ctx, id, decodeURIComponent(parts[3]!), ui);
+    sendFile(res, new TextEncoder().encode(r.html), "text/html; charset=utf-8", r.title, "html");
+    return true;
+  }
   return false;
 }

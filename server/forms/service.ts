@@ -318,7 +318,7 @@ export async function onFormPublished(ctx: Context, formId: string): Promise<voi
 /** 发布前的问题按界面语言写成一句话（lint 的模板登记在 officialModules 词表里） */
 export const issueText = (ui: UiLocale, i: FormIssue) => translate(ui, i.text, i.vars);
 
-function assertPublishable(def: FormDef): void {
+export function assertPublishable(def: FormDef): void {
   const issues = lintForm(def);
   if (issues.length)
     fail(400, "表单还有 {count} 个问题要先处理，处理完才能发布", { count: issues.length }, {
@@ -457,11 +457,4 @@ export async function resetSubmitKey(ctx: Context, id: string): Promise<{ key: s
   const key = newSubmitKey();
   await repo(Forms).update({ id: row.id, workspaceId: ctx.workspaceId }, { submitKeyHash: hashSubmitKey(key), updatedAt: now() });
   return { key };
-}
-
-/** 简单计数（module_stats 用；Task 5 换成完整分析） */
-export async function formCounts(ctx: Context, id: string): Promise<{ total: number; complete: number }> {
-  const { row } = await loadForm(ctx, id);
-  const total = await repo(FormResponses).count({ where: { workspaceId: ctx.workspaceId, formId: row.id } });
-  return { total, complete: await completesOf(ctx.workspaceId, row.id) };
 }

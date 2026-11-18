@@ -13,7 +13,7 @@ import { formDiffSummary } from "../../shared/forms/diff.ts";
 import { createBlankForm, isLocale } from "../../shared/forms/form.ts";
 import { isTemplateId } from "../../shared/forms/templates.ts";
 import {
-  checkDraft, createForm, draftOf, formCounts, formPageUrl, isPublicCode, issueText, loadForm, publishForm, publishSummary, setFormStatus, userLocale, writeDraft,
+  checkDraft, createForm, draftOf, formPageUrl, isPublicCode, issueText, loadForm, publishForm, publishSummary, setFormStatus, userLocale, writeDraft,
 } from "./service.ts";
 
 /** AI 交回的东西修成合法定义；修不了（不是对象、没有步骤）时整笔不生效 */
@@ -102,8 +102,10 @@ export const formAdapter: ModuleAdapter<EditableForm> = {
     return { url, summary: [action === "pause" ? translate(ui, "暂停后不再收新的答卷，链接仍能打开") : translate(ui, "恢复后继续收答卷")], blocking: [] };
   },
 
-  async stats(ctx, id) {
-    return formCounts(ctx, id);
+  async stats(ctx, id, period) {
+    // 和分析页同一套程序算好的数（Agent 只转述）；文字说明按用户的界面语言
+    const { formStats, periodFilter } = await import("./analytics.ts");
+    return formStats(ctx, id, periodFilter(period), await userLocale(ctx.userId));
   },
 };
 

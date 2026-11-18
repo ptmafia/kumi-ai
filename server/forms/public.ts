@@ -62,14 +62,14 @@ const scriptJson = (v: unknown) => JSON.stringify(v).replace(/</g, "\\u003c").re
 
 const PAGE_STYLE = 'html,body{margin:0;min-height:100%;background:#fff}body{font-family:system-ui,-apple-system,"Segoe UI","PingFang SC","Hiragino Sans","Noto Sans SC",sans-serif}';
 
-/** 公开页的 CSP：脚本只认这次的 nonce；提交只回 Kumi 自己（开了答卷转发时再放行转发地址的来源） */
-function pageCsp(nonce: string, frameAncestors: string, connectExtra: string[] = []): string {
+/** 公开页的 CSP：脚本只认这次的 nonce；提交只回 Kumi 自己 */
+function pageCsp(nonce: string, frameAncestors: string): string {
   return [
     "default-src 'none'",
     `script-src 'self' 'nonce-${nonce}'`,
     "style-src 'self' 'unsafe-inline'",
     "img-src https: data:",
-    `connect-src ${["'self'", ...connectExtra].join(" ")}`,
+    "connect-src 'self'",
     `frame-ancestors ${frameAncestors}`,
   ].join("; ");
 }
@@ -122,15 +122,10 @@ function runtimeBody(config: Record<string, unknown>, nonce: string, banner = ""
   return `${banner}<div id="app"></div>\n<script id="kumi-form-config" type="application/json">${scriptJson(config)}</script>\n<script nonce="${nonce}">${STANDALONE_JS}</script>`;
 }
 
-/** 开了答卷转发（填写者浏览器转发）时，转发地址的来源要放进 connect-src */
-function forwardOrigin(def: FormDef): string[] {
-  const f = def.settings.forward;
-  if (!f.enabled || !/^https:\/\//i.test(f.url)) return [];
-  try {
-    return [new URL(f.url).origin];
-  } catch {
-    return [];
-  }
+/** 发给匿名访客的定义：去掉答卷转发（地址与请求头可能是对方接口的凭据；转发由服务端做） */
+function publicDef(def: FormDef): FormDef {
+  const { forward: _forward, ...collect } = def.settings;
+  return { ...def, settings: collect as FormDef["settings"] };
 }
 
 export async function handleFillPage(req: IncomingMessage, res: ServerResponse, code: string): Promise<void> {
@@ -138,8 +133,8 @@ export async function handleFillPage(req: IncomingMessage, res: ServerResponse, 
   if (!loaded) return notice(req, res, 404, msg("找不到这份表单"), msg("链接可能已失效，或者表单还没有发布。"));
   const { def, version, closed } = loaded;
   const nonce = randomBytes(16).toString("base64");
-  const config = { code, apiBase: `/api/public/forms/${code}`, version, def, closed };
-  sendPage(res, 200, { title: formTitle(def), lang: def.defaultLocale, body: runtimeBody(config, nonce), csp: pageCsp(nonce, "*", forwardOrigin(def)), framable: true });
+  const config = { code, apiBase: `/api/public/forms/${code}`, version, def: publicDef(def), closed };
+  sendPage(res, 200, { title: formTitle(def), lang: def.defaultLocale, body: runtimeBody(config, nonce), csp: pageCsp(nonce, "*"), framable: true });
 }
 
 /** 预览页顶部的提示（按表单默认语言：填写端文案跟表单内容语言走，不跟 Kumi 界面语言） */
@@ -158,7 +153,7 @@ export async function handlePreviewPage(req: IncomingMessage, res: ServerRespons
   const def = draftOf(row);
   const nonce = randomBytes(16).toString("base64");
   // 预览：不给提交地址（runtime 预览模式不发任何请求），只许 Kumi 自己嵌入
-  const config = { code: "preview", apiBase: "", version: 0, def, closed: null, mode: "preview" };
+  const config = { code: "preview", apiBase: "", version: 0, def: publicDef(def), closed: null, mode: "preview" };
   const banner = `<div role="status" class="kumi-preview">${escapeHtml(PREVIEW_NOTICE[def.defaultLocale] ?? PREVIEW_NOTICE["en-US"]!)}</div>\n`;
   sendPage(res, 200, { title: formTitle(def), lang: def.defaultLocale, body: runtimeBody(config, nonce, banner), csp: pageCsp(nonce, "'self'"), framable: false, kumiStyle: true });
 }
@@ -231,7 +226,8 @@ function checkOrigin(req: IncomingMessage, allowed: string[]): OriginCheck {
 }
 
 function sendJson(req: IncomingMessage, res: ServerResponse, status: number, body: unknown, cors: Record<string, string>): void {
-  res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Robots-Tag": "noindex", ...cors });
+  // 413 时请求体没读：关掉连接，别让剩下的正文被当成下一个请求
+  res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Robots-Tag": "noindex", "X-Content-Type-Options": "nosniff", ...(status === 413 ? { Connection: "close" } : {}), ...cors });
   res.end(req.method === "HEAD" ? undefined : JSON.stringify(body));
 }
 
@@ -292,6 +288,8 @@ const DETAIL_MAX_LEN = 2000;
 const newResponseId = () => `r_${randomBytes(15).toString("base64").replace(/[^A-Za-z0-9]/g, "").slice(0, 20).padEnd(20, "0")}`;
 
 async function readBody(req: IncomingMessage): Promise<unknown> {
+  // 声明了长度就先看长度，超了不读正文直接 413
+  if (Number(req.headers["content-length"]) > MAX_BODY) fail(413, "请求内容过大", undefined, { code: "body_too_large" });
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of req) {
@@ -378,8 +376,10 @@ const closedError = (r: ClosedReason): never => {
   throw new ApiError(CLOSED[r].status, CLOSED[r].message, { code: CLOSED[r].code });
 };
 
+type Stored = { id: string; complete: boolean; answers: Answers; locale: string; meta: Record<string, string> };
+
 /** 校验并入库一份答卷；返回答卷 id。语义照 survey-form processSubmission：路径以服务端按跳转规则推算的为准 */
-async function storeSubmission(req: IncomingMessage, loaded: Loaded, body: Partial<SubmitBody>, browser: boolean, limit: (isNew: boolean, complete: boolean) => void): Promise<{ id: string; complete: boolean }> {
+async function storeSubmission(req: IncomingMessage, loaded: Loaded, body: Partial<SubmitBody>, browser: boolean, limit: (isNew: boolean, complete: boolean) => void): Promise<Stored> {
   const { row, def } = loaded;
   if (body.complete !== undefined && typeof body.complete !== "boolean") fail(400, "请求体必须是 JSON 对象", undefined, { code: "invalid_body" });
   const complete = body.complete !== false;
@@ -448,7 +448,7 @@ async function storeSubmission(req: IncomingMessage, loaded: Loaded, body: Parti
         await repo(FormResponses).insert({ id, formId: row.id, workspaceId: row.workspaceId, ...values, objectId: null, createdAt: t, updatedAt: t });
         return true;
       });
-      if (done) return { id, complete };
+      if (done) return { id, complete, answers, locale: values.locale, meta: cleanMeta(body.meta) };
       // 没改到：刚被另一个请求完成了
       fail(409, "这份答卷已经提交过了", undefined, { code: "already_submitted" });
     } catch (e) {
@@ -461,13 +461,33 @@ async function storeSubmission(req: IncomingMessage, loaded: Loaded, body: Parti
   fail(409, "这份答卷已经提交过了", undefined, { code: "already_submitted" });
 }
 
-/** 完整答卷写进本体；失败只记日志（答卷已经存好了）。类型已发布时顺手补写这份表单之前没写的 */
-async function toOntology(workspaceId: string, formId: string, responseId: string): Promise<void> {
+/** 完整答卷写进本体；失败只记日志（答卷已经存好了，登录用户打开表单 / 分析页时补写）。匿名提交不触发整表补写 */
+async function toOntology(workspaceId: string, responseId: string): Promise<void> {
   try {
-    const { writeResponseObjects, backfillFormObjects } = await import("./ontology.ts");
-    if (await writeResponseObjects(workspaceId, responseId)) void backfillFormObjects(workspaceId, formId).catch((e) => console.warn("[forms] 补写本体对象失败：" + (e instanceof Error ? e.message : String(e))));
+    const { writeResponseObjects } = await import("./ontology.ts");
+    await writeResponseObjects(workspaceId, responseId);
   } catch (e) {
     console.warn("[forms] 答卷写进本体失败（答卷已保存，之后补写）：" + (e instanceof Error ? e.message : String(e)));
+  }
+}
+
+/**
+ * 答卷转发（设置里的「数据对接 → 答卷转发」）：完整答卷保存后由服务端在后台发出，答案是服务端校验过的；
+ * 走出站防护（safeFetch：只许公网地址、不跟随跳转、10 秒超时），失败只记日志、不影响保存。地址与请求头不会发给填写者。
+ */
+export async function forwardResponse(loaded: Loaded, code: string, r: Stored): Promise<void> {
+  const f = loaded.def.settings.forward;
+  if (!f.enabled || !/^https:\/\//i.test(f.url)) return;
+  try {
+    const headers: Record<string, string> = { "content-type": "application/json" };
+    for (const h of f.headers) if (h.name) headers[h.name] = h.value;
+    const payload = { form_id: code, form_version: loaded.version, response_id: r.id, complete: true, locale: r.locale, submitted_at: new Date().toISOString(), answers: r.answers, context: r.meta };
+    const { safeFetch } = await import("../network.ts");
+    const res = await safeFetch(f.url, { method: f.method, headers, body: JSON.stringify(payload), timeoutMs: 10_000 });
+    await res.body?.cancel().catch(() => undefined);
+    if (!res.ok) console.warn(`[forms] 答卷转发返回 ${res.status}（答卷已保存）`);
+  } catch (e) {
+    console.warn("[forms] 答卷转发失败（答卷已保存）：" + (e instanceof Error ? e.message : String(e)));
   }
 }
 
@@ -498,7 +518,10 @@ export async function handleSubmit(req: IncomingMessage, res: ServerResponse, co
       if (!hit(`sub:${formId}:${ip}`, 60_000, LIMITS.submitsPerIpMinute) || !hit(`subform:${formId}`, 60_000, LIMITS.submitsPerFormMinute)) rateLimited();
       if (isNew && !complete && !hit(`partial:${formId}:${ip}`, 86_400_000, LIMITS.partialsPerIpDay)) rateLimited();
     });
-    if (r.complete) await toOntology(loaded!.row.workspaceId, formId, r.id);
+    if (r.complete) {
+      await toOntology(loaded!.row.workspaceId, r.id);
+      void forwardResponse(loaded!, code, r);
+    }
     sendJson(req, res, 200, { responseId: r.id }, cors);
   } catch (e) {
     sendError(req, res, e, cors);

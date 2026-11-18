@@ -297,7 +297,7 @@ export async function updateSettings(ctx: Context, id: string, patch: { collect?
 
 /**
  * 发布后的钩子（设计 §14-4）：按「答卷去哪」的开关，在公共本体里确保「表单答卷」「线索」类型（有邮箱 / 电话题才要线索）。
- * 发布人能发布本体就直接生效，否则进草稿；类型已发布时顺手补写还没写进本体的答卷。失败只记日志，不影响发布。
+ * 发布人能发布本体就直接生效，否则进草稿；已生效的类型顺手补写还没写进本体的答卷。失败只记日志，不影响发布。
  */
 export async function onFormPublished(ctx: Context, formId: string): Promise<void> {
   try {
@@ -307,8 +307,9 @@ export async function onFormPublished(ctx: Context, formId: string): Promise<voi
     const s = settingsOf(row);
     const hasContact = allQuestions(pub.def).some(({ q }) => q.type === "email" || q.type === "phone");
     const { ensureFormOntologyTypes, backfillFormObjects } = await import("./ontology.ts");
-    const r = await ensureFormOntologyTypes(ctx, { responses: s.ontology.responses, leads: s.ontology.leads && hasContact }, await userLocale(ctx.userId));
-    if (r.published) void backfillFormObjects(ctx.workspaceId, formId).catch((e) => console.warn("[forms] 补写本体对象失败：" + (e instanceof Error ? e.message : String(e))));
+    await ensureFormOntologyTypes(ctx, { responses: s.ontology.responses, leads: s.ontology.leads && hasContact }, await userLocale(ctx.userId));
+    // 已生效的类型（可能只有「表单答卷」，「线索」还在等所有者同意）先补写；没有能写的类型时什么都不做
+    void backfillFormObjects(ctx.workspaceId, formId).catch((e) => console.warn("[forms] 补写本体对象失败：" + (e instanceof Error ? e.message : String(e))));
   } catch (e) {
     console.warn("[forms] 确保本体类型失败：" + (e instanceof Error ? e.message : String(e)));
   }

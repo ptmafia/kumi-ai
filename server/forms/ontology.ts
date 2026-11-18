@@ -9,9 +9,9 @@
  * - 写对象失败不影响答卷保存：调用方只记日志（server/forms/public.ts）。
  */
 import { createHash } from "node:crypto";
-import { IsNull } from "typeorm";
 import { repo } from "../db/data-source.ts";
-import { Assets, FormResponses, Forms, FormVersions, type FormResponseRow } from "../db/entities.ts";
+import { Assets, FormResponses, Forms, FormVersions, OntoObjects, type FormResponseRow } from "../db/entities.ts";
+import { ExpiringMap } from "../rate-window.ts";
 import type { Context } from "../store";
 import { msg, translate, type Locale as UiLocale } from "../../shared/i18n/index.ts";
 import type { ObjectTypeDef, OntologyDef, PropertyDef } from "../../shared/ontology/types.ts";
@@ -186,47 +186,71 @@ function fit(t: ObjectTypeDef, value: Record<string, unknown>): Record<string, u
   return Object.fromEntries(Object.entries(value).filter(([k, v]) => names.has(k) && v !== null && v !== undefined && v !== ""));
 }
 
-async function versionDef(formId: string, version: number): Promise<FormDef | null> {
-  const v = await repo(FormVersions).findOneBy({ formId, version });
-  return v ? normalizeForm(JSON.parse(v.def) as FormDef) : null;
-}
+/** 一次写入（或一轮补写）共用的东西：本体运行时、两个类型（没发布 / 开关关着为 null）、表单名、各版本定义 */
+type WriteEnv = {
+  workspaceId: string;
+  ctx: Context;
+  rt: Awaited<ReturnType<typeof import("../ontology/catalog.ts").loadInstanceRuntime>>;
+  rType: { name: string; def: ObjectTypeDef } | null;
+  lType: { name: string; def: ObjectTypeDef } | null;
+  formName: string;
+  defs: Map<number, FormDef | null>;
+};
 
-/**
- * 把一份完整答卷写成本体对象（类型已发布才写；幂等）。返回写进的对象 id（同时记到 form_responses.objectId），没写时 null。
- * 表单答卷对象 id 由答卷 id 决定，线索对象 id 由邮箱 / 电话决定：重复调用只会跳过（答卷）或更新（线索）。
- */
-export async function writeResponseObjects(workspaceId: string, responseId: string): Promise<string | null> {
-  const row = await repo(FormResponses).findOneBy({ id: responseId, workspaceId });
-  if (!row || row.status !== "complete") return null;
-  if (row.objectId) return row.objectId;
-  const form = await repo(Forms).findOneBy({ id: row.formId, workspaceId });
+/** 这份表单现在能写哪些类型（类型已发布、是团队维护的、开关开着）；都不能写时 null */
+async function writeEnv(workspaceId: string, formId: string): Promise<WriteEnv | null> {
+  const form = await repo(Forms).findOneBy({ id: formId, workspaceId });
   if (!form) return null;
   const settings = settingsOf(form);
   if (!settings.ontology.responses && !settings.ontology.leads) return null;
-  const def = await versionDef(row.formId, row.version);
-  if (!def) return null;
   const { loadInstanceRuntime, catalogOf } = await import("../ontology/catalog.ts");
   const rt = await loadInstanceRuntime(workspaceId);
   const cat = catalogOf(rt);
   const native = (name: string) => {
     const t = cat.types.get(name);
-    return t && t.def.origin === "native" ? t : null;
+    return t && t.def.origin === "native" ? { name: t.name, def: t.def } : null;
   };
   const rType = settings.ontology.responses ? native(RESPONSE_TYPE) : null;
   const lType = settings.ontology.leads ? native(LEAD_TYPE) : null;
   if (!rType && !lType) return null;
-  const { insertObject, updateObject, getObject } = await import("../ontology/objects.ts");
-  const ctx = sysCtx(workspaceId);
-  const asset = await repo(Assets).findOne({ where: { id: row.formId }, select: { id: true, name: true } });
-  const formName = asset?.name || row.formId;
+  const asset = await repo(Assets).findOne({ where: { id: formId }, select: { id: true, name: true } });
+  return { workspaceId, ctx: sysCtx(workspaceId), rt, rType, lType, formName: asset?.name || formId, defs: new Map() };
+}
+
+/** 对象现在的原始值（软删的当不存在）：线索比较「有没有变」要原值，getObject 给的是打码后的 */
+async function rawValue(workspaceId: string, oid: string): Promise<Record<string, unknown> | null> {
+  const o = await repo(OntoObjects).findOne({ where: { workspaceId, id: oid }, select: { id: true, value: true, deletedAt: true } });
+  if (!o || (o.deletedAt !== null && o.deletedAt !== undefined)) return null;
+  try {
+    return JSON.parse(o.value) as Record<string, unknown>;
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * 一份完整答卷写成对象（幂等）：表单答卷按答卷 id 定对象 id，已有就跳过；线索按邮箱 / 电话定对象 id，没有就建、有新值才更新。
+ * 不看 objectId：「线索」可能比「表单答卷」晚发布（要所有者同意），已经写过答卷对象的答卷之后还要补线索。返回答卷对象 id（没有时线索 id），都没写时 null
+ */
+async function writeRow(env: WriteEnv, row: FormResponseRow): Promise<string | null> {
+  if (row.status !== "complete") return null;
+  if (!env.defs.has(row.version)) {
+    const v = await repo(FormVersions).findOneBy({ formId: row.formId, version: row.version });
+    env.defs.set(row.version, v ? normalizeForm(JSON.parse(v.def) as FormDef) : null);
+  }
+  const def = env.defs.get(row.version);
+  if (!def) return null;
+  const { insertObject, updateObject } = await import("../ontology/objects.ts");
+  const { ctx, rt, rType, lType, workspaceId } = env;
   const answers = JSON.parse(row.answers || "{}") as Answers;
   const submittedAt = new Date(row.updatedAt).toISOString();
-  let written: string | null = null;
+  let rOid: string | null = null;
+  let lOid: string | null = null;
 
   if (rType) {
     const value = fit(rType.def, {
       response_id: row.id,
-      form_name: formName,
+      form_name: env.formName,
       form_id: row.formId,
       submitted_at: submittedAt,
       completed: true,
@@ -238,44 +262,76 @@ export async function writeResponseObjects(workspaceId: string, responseId: stri
     });
     const key = keyOf(rType.def, value);
     if (key !== null) {
-      const oid = objectId(workspaceId, rType.name, key);
-      if (!(await getObject(ctx, rt, oid))) await insertObject(ctx, rt, rType.name, value);
-      written = oid;
+      rOid = objectId(workspaceId, rType.name, key);
+      if (!(await rawValue(workspaceId, rOid))) await insertObject(ctx, rt, rType.name, value);
     }
   }
 
   if (lType) {
     const c = contactOf(def, answers);
     if (c.email || c.phone) {
-      const value = fit(lType.def, { lead_key: leadKeyOf(c.email, c.phone), name: c.name, email: c.email, phone: c.phone, source_form: formName, source_form_id: row.formId, first_submitted_at: submittedAt });
+      const value = fit(lType.def, { lead_key: leadKeyOf(c.email, c.phone), name: c.name, email: c.email, phone: c.phone, source_form: env.formName, source_form_id: row.formId, first_submitted_at: submittedAt });
       const key = keyOf(lType.def, value);
       if (key !== null) {
-        const oid = objectId(workspaceId, lType.name, key);
-        const cur = await getObject(ctx, rt, oid);
+        lOid = objectId(workspaceId, lType.name, key);
+        const cur = await rawValue(workspaceId, lOid);
         if (!cur) await insertObject(ctx, rt, lType.name, value);
         else {
-          // 再次提交：姓名、电话、邮箱有新值就更新；来源表单与首次提交时间保持第一次的
+          // 再次提交：姓名、电话、邮箱有新值才更新；来源表单与首次提交时间保持第一次的
           const patch = fit(lType.def, { name: c.name, email: c.email, phone: c.phone });
-          if (Object.keys(patch).length) await updateObject(ctx, rt, oid, patch);
+          const changed = Object.fromEntries(Object.entries(patch).filter(([k, v]) => cur[k] !== v));
+          if (Object.keys(changed).length) await updateObject(ctx, rt, lOid, changed);
         }
-        written ??= oid;
       }
     }
   }
 
-  if (written) await repo(FormResponses).update({ id: row.id, workspaceId }, { objectId: written });
+  const written = rOid ?? lOid;
+  if (written && row.objectId !== written) await repo(FormResponses).update({ id: row.id, workspaceId }, { objectId: written });
   return written;
 }
 
-/** 补写：这份表单还没写进本体的完整答卷（最多 limit 份，旧的先写）。返回写进了几份 */
+/** 把一份完整答卷写成本体对象（类型已发布才写；幂等）。返回写进的对象 id，没写时 null */
+export async function writeResponseObjects(workspaceId: string, responseId: string): Promise<string | null> {
+  const row = await repo(FormResponses).findOneBy({ id: responseId, workspaceId });
+  if (!row || row.status !== "complete") return null;
+  const env = await writeEnv(workspaceId, row.formId);
+  return env ? writeRow(env, row) : null;
+}
+
+/**
+ * 补写进度（进程内）：每份表单记「上次按哪种可写类型组合扫完了全部答卷」。组合变了（某个类型刚发布、开关刚打开）就不看 objectId 从头扫一轮，
+ * 每次最多 limit 份、按答卷 id 续扫；扫完之后只补 objectId 为空的。多实例时各扫各的一轮（写入幂等）
+ */
+const sweeps = new ExpiringMap<{ sig: string; after: string | null; until: number }>((v) => v.until);
+
+/**
+ * 补写：这份表单还没写进本体的完整答卷，最多 limit 份。一份失败只记日志，不挡后面的。返回写了几份。
+ * 调用时机：表单发布（类型可能刚生效）、登录用户打开表单或分析页；匿名提交不触发。
+ */
 export async function backfillFormObjects(workspaceId: string, formId: string, limit = 500): Promise<number> {
-  const rows: Pick<FormResponseRow, "id">[] = await repo(FormResponses).find({
-    where: { workspaceId, formId, status: "complete", objectId: IsNull() },
-    order: { createdAt: "ASC" },
-    take: limit,
-    select: { id: true },
-  });
+  const env = await writeEnv(workspaceId, formId);
+  if (!env) return 0;
+  const sig = `${env.rType ? "r" : ""}${env.lType ? "l" : ""}`;
+  const key = `${workspaceId}\n${formId}`;
+  const prev = sweeps.get(key);
+  const full = !prev || prev.sig !== sig || prev.after !== null;
+  const qb = repo(FormResponses).createQueryBuilder("r").where(`r."workspaceId" = :ws AND r."formId" = :f AND r.status = :st`, { ws: workspaceId, f: formId, st: "complete" });
+  if (!full) qb.andWhere(`r."objectId" IS NULL`);
+  else if (prev && prev.sig === sig && prev.after) qb.andWhere("r.id > :after", { after: prev.after });
+  const rows = await qb.orderBy("r.id", "ASC").take(limit).getMany();
   let n = 0;
-  for (const r of rows) if (await writeResponseObjects(workspaceId, r.id)) n++;
+  for (const r of rows)
+    try {
+      if (await writeRow(env, r)) n++;
+    } catch (e) {
+      console.warn(`[forms] 答卷 ${r.id} 写进本体失败：` + (e instanceof Error ? e.message : String(e)));
+    }
+  if (full) sweeps.set(key, { sig, after: rows.length === limit ? rows[rows.length - 1]!.id : null, until: Date.now() + 86_400_000 });
   return n;
+}
+
+/** 测试用：忘掉补写进度 */
+export function resetFormBackfill(): void {
+  sweeps.clear();
 }

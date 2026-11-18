@@ -387,21 +387,6 @@ export function mountSurvey(container: HTMLElement, opts: MountOptions): SurveyH
         return last;
     }
 
-    function forward(): void {
-        const f = def.settings.forward;
-        if (!live || !f.enabled || !/^https:\/\//i.test(f.url)) return;
-        const hd: Record<string, string> = { 'content-type': 'application/json' };
-        for (const x of f.headers) if (x.name) hd[x.name] = x.value;
-        const payload = {
-            form_id: code, form_version: opts.version ?? null, response_id: responseId, complete: true, locale,
-            submitted_at: new Date().toISOString(), answers: resolveAnswers(def, answers).answers, context: opts.context ?? contextFromLocation()
-        };
-        try {
-            fetch(f.url, { method: f.method, headers: hd, body: JSON.stringify(payload), keepalive: true })
-                .catch(e => console.warn('[kumi-form] 转发失败（答卷已保存）', e));
-        } catch (e) { console.warn('[kumi-form] 转发失败（答卷已保存）', e); }
-    }
-
     // ── 事件 ──
     // 自定义事件只在表单内嵌 / 弹窗放到别人网站上时派发（交给 embed.js 在宿主页面上执行）；Kumi 托管的链接页不派发（设计 §14-3）。
     function emit(rule: EventRule, trigger: EventTrigger): void {
@@ -1076,7 +1061,6 @@ export function mountSurvey(container: HTMLElement, opts: MountOptions): SurveyH
             ls.del(progressKey);
             if (def.settings.oncePerBrowser) ls.set(doneKey, String(Date.now()));
             fire('submit');
-            forward();
             notifySubmitted();
             view = { kind: 'ending', id: endingId };
             render();

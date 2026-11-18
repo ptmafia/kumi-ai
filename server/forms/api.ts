@@ -24,7 +24,6 @@ const collectSchema = z
     oncePerBrowser: z.boolean(),
     submitMode: z.enum(["step", "final"]),
     saveProgress: z.boolean(),
-    requireKey: z.boolean(),
     allowedOrigins: z.array(z.string().max(300)).max(50),
     forward: z
       .object({
@@ -66,7 +65,14 @@ export async function handleFormsApi(req: IncomingMessage, res: ServerResponse, 
   if (!parts[1]) return false;
   const id = decodeURIComponent(parts[1]);
   const sub = parts[2];
-  if (parts.length === 2 && method === "GET") return send(res, await getForm(ctx, id, base)), true;
+  if (parts.length === 2 && method === "GET") {
+    const f = await getForm(ctx, id, base);
+    // 登录用户打开表单：在后台补写还没写进本体的答卷（类型之后才发布、所有者之后才同意保存联系方式的情况；匿名提交不触发）
+    void import("./ontology.ts")
+      .then((m) => m.backfillFormObjects(ctx.workspaceId, f.id))
+      .catch((e) => console.warn("[forms] 补写本体对象失败：" + (e instanceof Error ? e.message : String(e))));
+    return send(res, f), true;
+  }
   if (parts.length === 3 && sub === "draft" && method === "PUT") {
     const b = parse(z.object({ baseRev: z.number().int().nonnegative(), def: z.unknown() }).strict(), await json(req, DRAFT_MAX));
     return send(res, await saveDraft(ctx, id, b.baseRev, b.def, ui)), true;

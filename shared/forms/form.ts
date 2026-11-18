@@ -381,11 +381,9 @@ export interface Settings {
     submitMode: 'step' | 'final';
     /** 未提交的填写进度保存在访客浏览器里，7 天内回来可继续。 */
     saveProgress: boolean;
-    /** 提交接口要求 `x-submit-key` 请求头（Kumi：密钥在发布设置里生成，只存哈希）。 */
-    requireKey: boolean;
     /** 允许从浏览器提交的来源（`https://a.com`、`https://*.a.com`）。空 = 只允许表单自己的页面。 */
     allowedOrigins: string[];
-    /** 保存成功后，由填写者的浏览器再转发一份到这里。失败不影响保存。 */
+    /** 完整答卷保存成功后，由 Kumi 服务端再转发一份到这里（后台发出，失败只记日志、不影响保存）。 */
     forward: {
         enabled: boolean;
         url: string;
@@ -638,7 +636,7 @@ export function defaultTheme(): Theme {
 export function defaultSettings(): Settings {
     return {
         localeDetection: 'browser', closesAt: null, maxResponses: null, oncePerBrowser: true,
-        submitMode: 'final', saveProgress: true, requireKey: false, allowedOrigins: [],
+        submitMode: 'final', saveProgress: true, allowedOrigins: [],
         forward: { enabled: false, url: '', method: 'POST', headers: [] }
     };
 }

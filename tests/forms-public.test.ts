@@ -15,6 +15,7 @@ await import("../server/ontology/instance-hooks.ts");
 const app = await startApp();
 const { handlePublicModules } = await import("../server/modules/public-router.ts");
 const { resetFormRateLimits } = await import("../server/forms/public.ts");
+const net = await import("../server/network.ts");
 const svc = await import("../server/forms/service.ts");
 const onto = await import("../server/forms/ontology.ts");
 const { saveDraft: saveOntologyDraft, getOntology, ensureCore } = await import("../server/ontology/defs.ts");
@@ -106,6 +107,7 @@ test("cross-origin submit passes without csrf and ignores cookies", async () => 
   assert.equal(r.headers.get("access-control-allow-origin"), "https://shop.example.jp");
   assert.equal(r.headers.get("access-control-allow-credentials"), null);
   assert.equal(r.headers.get("set-cookie"), null);
+  assert.equal(r.headers.get("x-content-type-options"), "nosniff");
   const row = await findRow("form_responses", { id: "r_crossorigin01" });
   assert.equal(row.source, "embed");
   assert.equal(row.status, "complete");
@@ -130,6 +132,55 @@ test("api submit needs x-submit-key", async () => {
   const ok = await submitNoOrigin(f.code, full(), { "x-submit-key": key });
   assert.equal(ok.status, 200, JSON.stringify(ok.body));
   assert.equal((await findRow("form_responses", { id: ok.body.responseId })).source, "api");
+});
+
+test("forward is sent by the server, never to the browser", async () => {
+  resetFormRateLimits();
+  const got: { headers: Record<string, unknown>; body: any }[] = [];
+  const hook = createServer((req, res) => {
+    let s = "";
+    req.on("data", (c) => (s += c));
+    req.on("end", () => {
+      got.push({ headers: req.headers, body: JSON.parse(s) });
+      res.writeHead(204).end();
+    });
+  });
+  await new Promise<void>((r) => hook.listen(0, "127.0.0.1", r));
+  const hookPort = (hook.address() as any).port;
+  const saved = { a: process.env.ALLOW_PRIVATE_INTEGRATIONS, h: process.env.PRIVATE_INTEGRATION_HOSTS };
+  process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
+  process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
+  net._setUrlRewriteForTests((u) => u.replace("https://hook.example", `http://127.0.0.1:${hookPort}`));
+  try {
+    const f = await newForm();
+    const set = await settings(f.id, { forward: { enabled: true, url: "https://hook.example/in", method: "POST", headers: [{ name: "authorization", value: "Bearer secret-123" }] } });
+    assert.equal(set.status, 200, set.text);
+    const html = await (await fetch(`${pagesBase}/f/${f.code}`)).text();
+    assert.doesNotMatch(html, /secret-123|hook\.example/, "转发地址与请求头不进公开页");
+    const r = await submit(f.code, full({ responseId: "r_forwarded001", answers: { name: "转发", nps_score: 6, comment: "x", extra: "不在定义里" } }));
+    assert.equal(r.status, 200, r.text);
+    for (let i = 0; i < 100 && !got.length; i++) await new Promise((x) => setTimeout(x, 20));
+    assert.equal(got.length, 1);
+    assert.equal(got[0]!.headers.authorization, "Bearer secret-123");
+    assert.equal(got[0]!.body.response_id, "r_forwarded001");
+    assert.deepEqual(got[0]!.body.answers, { name: "转发", nps_score: 6, comment: "x" }, "转发的是服务端校验过的答案");
+  } finally {
+    net._setUrlRewriteForTests(undefined);
+    process.env.ALLOW_PRIVATE_INTEGRATIONS = saved.a;
+    process.env.PRIVATE_INTEGRATION_HOSTS = saved.h;
+    if (saved.a === undefined) delete process.env.ALLOW_PRIVATE_INTEGRATIONS;
+    if (saved.h === undefined) delete process.env.PRIVATE_INTEGRATION_HOSTS;
+    await new Promise<void>((r) => hook.close(() => r()));
+  }
+});
+
+test("oversized body is rejected by content-length", async () => {
+  resetFormRateLimits();
+  const f = await newForm();
+  const r = await submit(f.code, { answers: { comment: "x".repeat(300 * 1024) }, complete: false });
+  assert.equal(r.status, 413);
+  assert.equal(r.body.code, "body_too_large");
+  assert.equal(await countRows("form_responses", { formId: f.id }), 0);
 });
 
 test("submit rejected when paused/closed/full/origin", async () => {
@@ -320,6 +371,21 @@ test("backfill writes pending after publish", async () => {
   assert.equal(await objects(ctx.workspaceId, "lead"), 2);
   // 再补一次：没有要写的
   assert.equal(await onto.backfillFormObjects(ctx.workspaceId, f.id), 0);
+});
+
+test("leads backfilled after owner consents later", async () => {
+  resetFormRateLimits();
+  const ctx = await ontologyWorkspace("ws_fp_consent_later", true, false);
+  const f = await publishedFormIn(ctx, "后同意");
+  assert.equal((await submit(f.code, full({ responseId: "r_consentlate1" }))).status, 200);
+  assert.ok((await findRow("form_responses", { id: "r_consentlate1" })).objectId, "答卷对象已写");
+  assert.equal(await objects(ctx.workspaceId, "lead"), 0);
+  // 所有者同意保存联系方式、发布本体（草稿里的「线索」生效）
+  await grantConsent(ctx, { kind: "type", ontologyId: (await getOntology(ctx, "core")).id, type: "lead", typeTitle: "线索", properties: ["name", "email", "phone"] }, []);
+  await publishOntology(ctx, "core", { kind: "auto_apply" } as never);
+  assert.equal(await onto.backfillFormObjects(ctx.workspaceId, f.id), 1);
+  assert.equal(await objects(ctx.workspaceId, "lead"), 1);
+  assert.equal(await objects(ctx.workspaceId, "form_response"), 1, "答卷对象不重复");
 });
 
 test("lead deduped by email", async () => {

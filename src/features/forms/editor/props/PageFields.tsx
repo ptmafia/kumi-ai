@@ -85,7 +85,8 @@ export function PageFields({
         <SectionTitle>{t("文字")}</SectionTitle>
         {texts.length === 0 && <p className="m-0 text-caption text-ink-3">{t("还没有文字。")}</p>}
         {texts.map((b, i) => (
-          <div key={b.id} data-page-text={i} className="flex flex-col gap-1.5 rounded-lg border border-border-soft p-2">
+          // key 用序号：旧格式的两段文字（id title / message）第一次编辑时会落成新 id 的文字列表，按 id 会整块重挂、输入框丢焦点
+          <div key={i} data-page-text={i} className="flex flex-col gap-1.5 rounded-lg border border-border-soft p-2">
             {!translating && (
               <div className="flex items-center gap-1">
                 <div className="w-24 shrink-0">
@@ -104,7 +105,7 @@ export function PageFields({
                 </Button>
               </div>
             )}
-            {lt(t("第 {n} 段", { n: i + 1 }), b.text, (v) => changeTexts((list) => void (list[i]!.text = v), `text:${b.id}:${locale}`), `t-${b.id}`, b.size !== "lg")}
+            {lt(t("第 {n} 段", { n: i + 1 }), b.text, (v) => changeTexts((list) => void (list[i]!.text = v), `text:${i}:${locale}`), `t-${i}`, b.size !== "lg")}
           </div>
         ))}
         {!translating && (

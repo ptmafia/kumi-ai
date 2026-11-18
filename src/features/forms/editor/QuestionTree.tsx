@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import { Plus } from "lucide-react";
 import type { QuestionType } from "../../../../shared/forms/form.ts";
 import { Button } from "@/components/ui/button";
@@ -35,6 +36,7 @@ export function QuestionTree({
   onAddWelcome?: () => void;
   canAdd: boolean;
 }) {
+  const picked = useRef(false);
   const isSel = (kind: string, id: string) => selected?.kind === kind && selected.id === id;
   return (
     <nav aria-label={t("题目")} className="flex flex-col gap-0.5" data-question-tree>
@@ -85,23 +87,24 @@ export function QuestionTree({
               {t("加题 / 说明 / 步骤")}
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="max-h-[min(28rem,var(--radix-dropdown-menu-content-available-height))] w-60 overflow-y-auto">
+          {/* 选了一项后焦点不回到「加题」按钮：新加的东西已经选中，用户接着去点它的属性（动画结束才回焦点会抢走刚点进去的输入框）；Esc 关掉照常回焦点 */}
+          <DropdownMenuContent align="start" onCloseAutoFocus={(e) => picked.current && (e.preventDefault(), (picked.current = false))} className="max-h-[min(28rem,var(--radix-dropdown-menu-content-available-height))] w-60 overflow-y-auto">
             {(["choice", "score", "input"] as const).map((g, gi) => (
               <div key={g}>
                 {gi > 0 && <DropdownMenuSeparator />}
                 <DropdownMenuLabel className="text-micro font-medium text-ink-3">{TYPE_GROUP_LABEL[g]()}</DropdownMenuLabel>
                 {QUESTION_TYPES.filter((x) => x.group === g).map((x) => (
-                  <DropdownMenuItem key={x.type} data-add-type={x.type} onSelect={() => onAddQuestion(x.type)}>
+                  <DropdownMenuItem key={x.type} data-add-type={x.type} onSelect={() => ((picked.current = true), onAddQuestion(x.type))}>
                     {typeLabel(x.type)}
                   </DropdownMenuItem>
                 ))}
               </div>
             ))}
             <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={onAddNote}>{t("说明文字")}</DropdownMenuItem>
-            <DropdownMenuItem onSelect={onAddStep}>{t("新的一步")}</DropdownMenuItem>
-            <DropdownMenuItem onSelect={onAddEnding}>{t("结束页")}</DropdownMenuItem>
-            {onAddWelcome && <DropdownMenuItem onSelect={onAddWelcome}>{t("开始页")}</DropdownMenuItem>}
+            <DropdownMenuItem onSelect={() => ((picked.current = true), onAddNote())}>{t("说明文字")}</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => ((picked.current = true), onAddStep())}>{t("新的一步")}</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => ((picked.current = true), onAddEnding())}>{t("结束页")}</DropdownMenuItem>
+            {onAddWelcome && <DropdownMenuItem onSelect={() => ((picked.current = true), onAddWelcome())}>{t("开始页")}</DropdownMenuItem>}
           </DropdownMenuContent>
         </DropdownMenu>
       )}

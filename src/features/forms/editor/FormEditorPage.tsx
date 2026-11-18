@@ -233,7 +233,7 @@ export function FormEditorPage({ id, tab = "edit", data, refresh }: { id: string
             )}
           </div>
         )}
-        <FormPreview formId={id} def={form} locale={editor.locale} target={target} onSelect={(qid) => select(qid === "__form" ? { kind: "form", id: "form" } : { kind: "question", id: qid })} onKey={(k) => void (k === "undo" ? editor.undo() : editor.redo())} />
+        <FormPreview formId={id} savedRev={editor.draft.status === "saved" ? editor.draft.rev : null} def={form} locale={editor.locale} target={target} onSelect={(qid) => select(qid === "__form" ? { kind: "form", id: "form" } : { kind: "question", id: qid })} onKey={(k) => void (k === "undo" ? editor.undo() : editor.redo())} />
         {aiPanel &&
           (wide ? (
             <div className="flex min-h-0 w-[380px] shrink-0 border-l border-divider">{aiPanel}</div>

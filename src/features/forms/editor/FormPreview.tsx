@@ -54,8 +54,11 @@ export function FormPreview({
   target,
   onSelect,
   onKey,
+  savedRev,
 }: {
   formId: string;
+  /** 已保存到服务端的修订号（草稿还有没存的改动时为 null）：外链图片按它取 */
+  savedRev: number | null;
   def: FormDef;
   locale: Locale;
   target: PreviewTarget;
@@ -110,8 +113,13 @@ export function FormPreview({
   const images = useRef(new Map<string, string>());
   const asked = useRef(new Set<string>());
   const [imagesSeq, setImagesSeq] = useState(0);
+  // 服务端只取已保存草稿里写着的地址：等草稿存好（savedRev 变了）再取，不在逐字输入时请求；
+  // 400（还没存进去 / 已经改掉）从 asked 里拿掉，下次存好再试；别的失败（不是图片、太大、取不到）不反复取
+  const defRef = useRef(def);
+  defRef.current = def;
   useEffect(() => {
-    for (const url of imageUrls(def)) {
+    if (savedRev === null) return;
+    for (const url of imageUrls(defRef.current)) {
       if (asked.current.has(url)) continue;
       asked.current.add(url);
       formPreviewImage(formId, url)
@@ -119,9 +127,11 @@ export function FormPreview({
           images.current.set(url, r.dataUrl);
           setImagesSeq((n) => n + 1);
         })
-        .catch(() => {});
+        .catch((e: { status?: number }) => {
+          if (e?.status === 400) asked.current.delete(url);
+        });
     }
-  }, [def, formId]);
+  }, [savedRev, formId]);
   useEffect(() => {
     if (ready) send({ type: "kumi-form:update", def: withImages(withoutForward(def), images.current), locale });
   }, [ready, def, locale, imagesSeq]); // eslint-disable-line react-hooks/exhaustive-deps

@@ -1,0 +1,58 @@
+/**
+ * 官方模块的编辑层适配器（docs/superpowers/specs/2026-11-18-official-modules-design.md §6）：
+ * Agent 的 module_* 工具（server/modules/tools.ts）只认这个接口，表单（server/forms）、落地页（server/landing-pages）各自实现并在模块加载时
+ * registerModuleAdapter。进程内注册，没注册的模块工具会如实告诉模型「这个模块现在用不了」。
+ *
+ * 约定：
+ * - 服务端草稿是唯一真相，rev（draftRev）是乐观锁：applyChange / restore 的 baseRev 不等于当前修订号时调 staleRev(当前修订号) 拒收，什么都不写。
+ * - applyChange 自己校验（表单 repairForm + lint、落地页 guards + validate），任一条失败整笔不生效：抛 fail(400, …)。
+ * - snapshot 是能原样交回 restore 的整份草稿（字符串，存进 module_revisions.snapshot）。
+ * - event 是推给打开着的编辑器的载荷（落地页 { ops }，表单 { form }），工具层合进 module_edited 事件。
+ * - 权限、模块开关、资产类型由工具层先查过（getAsset need edit / view），适配器只管本模块的业务。
+ */
+import { fail, type Context } from "../store";
+import type { ModuleId } from "../../shared/modules/registry.ts";
+
+export type ModuleEditResult = { rev: number; summary: string[]; event: Record<string, unknown> };
+export type ModulePublishAction = "publish" | "pause" | "resume";
+
+export interface ModuleAdapter<Change = unknown> {
+  id: ModuleId;
+  /** 建一份新的（资产 + 业务表一行）；返回资产 id 与当前修订号 */
+  create(ctx: Context, input: { name: string; initial?: unknown }): Promise<{ id: string; rev: number }>;
+  /** 读可编辑部分；part 是模块自己定义的局部（落地页按 data-pt-id 取局部完整 HTML、theme 取主题块） */
+  read(ctx: Context, id: string, q?: { part?: string }): Promise<{ rev: number; content: unknown }>;
+  /** 应用一笔改动：校验通过才写草稿、修订号 +1 */
+  applyChange(ctx: Context, id: string, baseRev: number, change: Change, label: string): Promise<ModuleEditResult>;
+  /** 当前整份草稿的快照 */
+  snapshot(ctx: Context, id: string): Promise<{ rev: number; snapshot: string }>;
+  /** 把草稿换回一份快照（撤回），修订号 +1 */
+  restore(ctx: Context, id: string, snapshot: string, baseRev: number): Promise<{ rev: number; event: Record<string, unknown> }>;
+  /** 发布 / 暂停 / 恢复（用户在确认卡上确认后才调） */
+  publish(ctx: Context, id: string, action: ModulePublishAction, note?: string): Promise<{ url?: string; version?: number; status: string }>;
+  /** 确认卡的内容：将发布的地址、版本差异摘要、阻止项（有阻止项时不发布） */
+  publishPreview(ctx: Context, id: string, action: ModulePublishAction): Promise<{ url?: string; summary: string[]; blocking: string[] }>;
+  /** 程序算好的数（Agent 只转述）；period 是 YYYY-MM-DD 闭区间 */
+  stats(ctx: Context, id: string, period?: { from: string; to: string }): Promise<unknown>;
+}
+
+const adapters = new Map<ModuleId, ModuleAdapter<any>>();
+
+export function registerModuleAdapter(a: ModuleAdapter<any>): void {
+  adapters.set(a.id, a);
+}
+
+/** 这个模块的适配器；还没注册时 undefined */
+export function adapterFor(id: ModuleId): ModuleAdapter<any> | undefined {
+  return adapters.get(id);
+}
+
+/** 测试用：撤掉一个模块的适配器 */
+export function _unregisterModuleAdapterForTests(id: ModuleId): void {
+  adapters.delete(id);
+}
+
+/** baseRev 过期（别处改过）：拒收并带上当前修订号，Agent 重读后再改、编辑器整份重载 */
+export function staleRev(currentRev: number): never {
+  fail(409, "内容在别处改过了（现在是第 {currentRev} 版），请重新读取后再改", { currentRev }, { code: "stale_rev", details: { currentRev } });
+}

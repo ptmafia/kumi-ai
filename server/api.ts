@@ -1769,7 +1769,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
             // 入口按钮（新建本体 / 新建场景本体 / 新建应用 / 接入数据）直接进搭建模式（server/engine/build-modes.ts）：只对 Kumi 会话
             build: z
               .object({
-                kind: z.enum(["ontology", "app", "integration", "mcp", "skill", "agent"]), // 与 shared/assistant.ts SESSION_BUILD_KINDS 一致
+                kind: z.enum(["ontology", "app", "integration", "mcp", "skill", "agent", "form", "landing_page"]), // 与 shared/assistant.ts SESSION_BUILD_KINDS 一致
                 target: z.object({ id: z.string().max(80).optional(), name: z.string().max(120).optional(), layer: z.enum(["core", "scenario"]).optional() }).optional(),
               })
               .optional(),

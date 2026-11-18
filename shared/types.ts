@@ -186,6 +186,10 @@ export type AgentConfig = {
   mcpCreator?: boolean;
   /** 新建 / 修改 Agent（Kumi 的「新建 Agent」搭建模式打开，Agent 没有这个开关）：带上内置 agent-creator 技能与 list_agent_options / get_agent / save_agent。默认关。 */
   agentCreator?: boolean;
+  /** 改官方模块的表单（Kumi 的「表单」搭建模式打开，Agent 没有这个开关）：带上内置 form-designer 技能；模块工具按工作空间的模块开关挂（server/modules/tools.ts）。默认关。 */
+  formEditor?: boolean;
+  /** 改官方模块的落地页（Kumi 的「落地页」搭建模式打开）：带上内置 lp-generation 技能；模块工具同上。默认关。 */
+  landingPageEditor?: boolean;
   /** 本体构建（计划 2026-10-10-ontology-p0 M2-4）：带上内置 ontology-builder 技能与构建用的只读分析工具（盘点来源、取样画像、套数据包、
    * 对字段、覆盖率、试算、对账、读周报、构建进度）。原本体搭建 Agent默认开着，同时开着 integrationCreator（缺平台数据在同一个对话里接）。默认关。 */
   ontologyCreator?: boolean;
@@ -245,7 +249,7 @@ export type AgentOrigin = { kind: "rule" | "app" | "conversation" | "migrated"; 
 export type AgentReviewLine = { action: string; field: string; op: ">" | ">=" | "<" | "<=" | "=" | "!="; value: number | string; reviewer: string };
 export type AgentScope = { assets?: string[]; reviewLines?: AgentReviewLine[] };
 /** 搭建模式（设计 §3.3）：会话级标记 sessions.build（JSON）。active=false 后保留，会话列表显示「搭建 · X」 */
-export type SessionBuildKind = "ontology" | "app" | "integration" | "mcp" | "skill" | "agent";
+export type SessionBuildKind = "ontology" | "app" | "integration" | "mcp" | "skill" | "agent" | "form" | "landing_page";
 export type SessionBuild = {
   kind: SessionBuildKind;
   /** 搭建的对象（本体、应用、集成、Agent）；layer 只对本体有意义（新建场景本体时是 scenario） */

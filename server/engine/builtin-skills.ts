@@ -42,7 +42,7 @@ export function builtinSkill(ctx: Pick<Context, "workspaceId">, name: string): R
 }
 
 /** 决定带哪些内置技能的 Agent 开关 */
-type BuiltinFlags = Pick<AgentConfig, "skillCreator" | "sandboxTools"> & Partial<Pick<AgentConfig, "appCreator" | "integrationCreator" | "ontologyCreator" | "mcpCreator" | "agentCreator" | "interactiveUi">>;
+type BuiltinFlags = Pick<AgentConfig, "skillCreator" | "sandboxTools"> & Partial<Pick<AgentConfig, "appCreator" | "integrationCreator" | "ontologyCreator" | "mcpCreator" | "agentCreator" | "interactiveUi" | "formEditor" | "landingPageEditor">>;
 
 /** 工作空间条件（执行环境、应用发布）。只有「能做应用」开着时才查——其余内置技能不看它。 */
 export async function builtinEnvFor(ctx: Context): Promise<BuiltinEnv> {

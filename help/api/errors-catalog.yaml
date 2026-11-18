@@ -1445,10 +1445,36 @@
     zh: 打开结果里的 next.connectUrl 连接账号，再查。
     en: Open next.connectUrl from the result to connect the account, then query again.
     ja: 結果の next.connectUrl を開いてアカウントを接続してから、もう一度照会してください。
+- code: stale_rev
+  kind: api
+  status: 409
+  source: server/modules/adapter.ts
+  troubleshoot: null
+  meaning:
+    zh: 表单或落地页在你读取之后被改过（编辑器里手动改了，或 Kumi 改了），这次改动没有生效。details.currentRev 是现在的修订号。
+    en: The form or landing page changed after you read it (someone edited it in the editor, or Kumi did), so this change wasn't applied. details.currentRev is the current revision.
+    ja: 読み込んだ後にフォームまたはランディングページが変更されたため（エディタで手動変更、または Kumi が変更）、今回の変更は反映されていません。details.currentRev が現在のリビジョンです。
+  action:
+    zh: 重新读取最新内容，在它的基础上再改一次。
+    en: Reload the latest content and make the change again on top of it.
+    ja: 最新の内容を読み込み直し、その上でもう一度変更してください。
+- code: module_disabled
+  kind: api
+  status: 403
+  source: [server/modules/tools.ts, server/engine/build-modes.ts]
+  troubleshoot: null
+  meaning:
+    zh: 这个 Kumi 自带模块（表单或落地页）已在工作空间设置里关闭，入口和 Kumi 的相关工具都不可用；已有的资产仍保留。
+    en: This Kumi built-in module (forms or landing pages) is turned off in workspace settings, so its entry points and Kumi's tools for it are unavailable. Existing items are kept.
+    ja: この Kumi 標準モジュール（フォームまたはランディングページ）はワークスペース設定でオフになっているため、入口と Kumi の関連ツールは使えません。既存のものは残っています。
+  action:
+    zh: 请工作空间所有者在「工作空间设置」里打开这个模块后再用。
+    en: Ask the workspace owner to turn the module on in workspace settings, then try again.
+    ja: ワークスペースのオーナーに「ワークスペース設定」でモジュールをオンにしてもらってから使ってください。
 - code: not_found
   kind: api
   status: 404
-  source: server/ontology/defs.ts
+  source: [server/ontology/defs.ts, server/modules/tools.ts]
   troubleshoot: null
   meaning:
     zh: 找不到你指定的本体。error 里列出了现有的本体。
@@ -1877,7 +1903,7 @@
 - code: publish_blocked
   kind: api
   status: [400, 409]
-  source: [server/api.ts, server/ontology/publish.ts]
+  source: [server/api.ts, server/ontology/publish.ts, server/modules/tools.ts]
   troubleshoot: null
   meaning:
     zh: 还不能发布。Agent：缺发布必需的内容（400，error 里列出）。本体：发布前检查有问题要先解决（409，details.problems 与 details.warnings）。

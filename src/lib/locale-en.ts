@@ -32,4 +32,5 @@ import onboarding from "../../shared/i18n/locales/en/onboarding.ts";
 import decisions from "../../shared/i18n/locales/en/decisions.ts";
 import learn from "../../shared/i18n/locales/en/learn.ts";
 import suggestions from "../../shared/i18n/locales/en/suggestions.ts";
-export default Object.assign({}, common, app, components, auth, home, sessions, conversation, agents, connections, assets, apps, settings, server, evals, cards, reviews, mention, agentCreate, tables, ontology, billing, memory, assistant, automations, mcp, mcpUi, today, fastAnswer, uiConfig, onboarding, decisions, learn, suggestions) as Record<string, string>;
+import officialModules from "../../shared/i18n/locales/en/officialModules.ts";
+export default Object.assign({}, common, app, components, auth, home, sessions, conversation, agents, connections, assets, apps, settings, server, evals, cards, reviews, mention, agentCreate, tables, ontology, billing, memory, assistant, automations, mcp, mcpUi, today, fastAnswer, uiConfig, onboarding, decisions, learn, suggestions, officialModules) as Record<string, string>;

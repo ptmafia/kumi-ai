@@ -2255,6 +2255,30 @@
       ]
     },
     {
+      "code": "module_disabled",
+      "kind": "api",
+      "status": 403,
+      "source": [
+        "server/modules/tools.ts",
+        "server/engine/build-modes.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "这个 Kumi 自带模块（表单或落地页）已在工作空间设置里关闭，入口和 Kumi 的相关工具都不可用；已有的资产仍保留。",
+        "en": "This Kumi built-in module (forms or landing pages) is turned off in workspace settings, so its entry points and Kumi's tools for it are unavailable. Existing items are kept.",
+        "ja": "この Kumi 標準モジュール（フォームまたはランディングページ）はワークスペース設定でオフになっているため、入口と Kumi の関連ツールは使えません。既存のものは残っています。"
+      },
+      "action": {
+        "zh": "请工作空间所有者在「工作空间设置」里打开这个模块后再用。",
+        "en": "Ask the workspace owner to turn the module on in workspace settings, then try again.",
+        "ja": "ワークスペースのオーナーに「ワークスペース設定」でモジュールをオンにしてもらってから使ってください。"
+      },
+      "foundIn": [
+        "server/engine/build-modes.ts",
+        "server/modules/tools.ts"
+      ]
+    },
+    {
       "code": "no_binding",
       "kind": "api",
       "status": null,
@@ -2506,7 +2530,8 @@
       "kind": "api",
       "status": 404,
       "source": [
-        "server/ontology/defs.ts"
+        "server/ontology/defs.ts",
+        "server/modules/tools.ts"
       ],
       "troubleshoot": null,
       "meaning": {
@@ -2520,6 +2545,7 @@
         "ja": "error に挙がっている id・名前・識別子を使ってください。"
       },
       "foundIn": [
+        "server/modules/tools.ts",
         "server/ontology/defs.ts"
       ]
     },
@@ -3299,7 +3325,8 @@
       ],
       "source": [
         "server/api.ts",
-        "server/ontology/publish.ts"
+        "server/ontology/publish.ts",
+        "server/modules/tools.ts"
       ],
       "troubleshoot": null,
       "meaning": {
@@ -3314,6 +3341,7 @@
       },
       "foundIn": [
         "server/api.ts",
+        "server/modules/tools.ts",
         "server/ontology/publish.ts"
       ]
     },
@@ -3987,6 +4015,28 @@
       "foundIn": [
         "server/ontology/import.ts",
         "server/ontology/objects.ts"
+      ]
+    },
+    {
+      "code": "stale_rev",
+      "kind": "api",
+      "status": 409,
+      "source": [
+        "server/modules/adapter.ts"
+      ],
+      "troubleshoot": null,
+      "meaning": {
+        "zh": "表单或落地页在你读取之后被改过（编辑器里手动改了，或 Kumi 改了），这次改动没有生效。details.currentRev 是现在的修订号。",
+        "en": "The form or landing page changed after you read it (someone edited it in the editor, or Kumi did), so this change wasn't applied. details.currentRev is the current revision.",
+        "ja": "読み込んだ後にフォームまたはランディングページが変更されたため（エディタで手動変更、または Kumi が変更）、今回の変更は反映されていません。details.currentRev が現在のリビジョンです。"
+      },
+      "action": {
+        "zh": "重新读取最新内容，在它的基础上再改一次。",
+        "en": "Reload the latest content and make the change again on top of it.",
+        "ja": "最新の内容を読み込み直し、その上でもう一度変更してください。"
+      },
+      "foundIn": [
+        "server/modules/adapter.ts"
       ]
     },
     {

@@ -152,6 +152,9 @@ const BUILD_LABEL: Record<SessionBuildKind, () => string> = {
   // 新建 Agent（2026-10-14 用户反馈：说了「创建 Agent」却被引去做了应用）：叫法与 ChatGPT「创建 GPT」、Copilot Studio「Create agent」、
   // 本产品其余各项（新建本体 / 新建应用 / 新建技能）一致；谁能选与「连接与能力 → Agent」的「让 Kumi 新建」一致（编辑者以上）
   agent: () => t("新建 Agent"),
+  // 官方模块（表单 / 落地页）：「+」里的入口由模块入口统一加（src/features/modules），这里只给标签与页头用的名字
+  form: () => t("新建表单"),
+  landing_page: () => t("新建落地页"),
 };
 const BUILD_ORDER: readonly SessionBuildKind[] = ["ontology", "integration", "app", "skill", "agent", "mcp"];
 

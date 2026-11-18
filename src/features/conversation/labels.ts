@@ -25,6 +25,8 @@ const BUILTIN_SKILL_TITLE: Record<string, () => string> = {
   "skill-creator": () => t("skill-title::新建技能"),
   "agent-creator": () => t("skill-title::新建 Agent"),
   "mcp-creator": () => t("skill-title::接入 MCP"),
+  "form-designer": () => t("skill-title::表单"),
+  "lp-generation": () => t("skill-title::落地页"),
 };
 import { isOntologyActionTool, ontologyStepName, platformLabel } from "../../../shared/ontology/labels.ts";
 
@@ -48,7 +50,12 @@ const START_BUILD_NAME: Record<string, () => string> = {
   mcp: () => t("开始接入 MCP"),
   skill: () => t("开始新建技能"),
   agent: () => t("开始新建 Agent"),
+  form: () => t("开始做表单"),
+  landing_page: () => t("开始做落地页"),
 };
+
+/** 官方模块步骤的类型：知道是哪个模块时写它的名字 */
+const moduleKind = (m?: unknown): string => (m === "form" ? t("表单") : m === "landing_page" ? t("落地页") : t("表单 / 落地页"));
 
 const skillFileStep = (title: string): ToolInfo => ({ kind: "skill", kindLabel: t("kind::技能"), name: title ? t("查看「{name}」的参考说明", { name: title }) : t("查看技能的参考说明") });
 
@@ -90,6 +97,13 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   list_agent_options: () => ({ kind: "subagent", kindLabel: t("kind::Agent"), name: t("查看可以给 Agent 用的能力") }),
   get_agent: () => ({ kind: "subagent", kindLabel: t("kind::Agent"), name: t("读取 Agent 的配置") }),
   save_agent: (a) => ({ kind: "subagent", kindLabel: t("kind::Agent"), name: str(a.name) ? t("保存 Agent「{name}」", { name: str(a.name) }) : t("保存 Agent") }),
+  // 官方模块的 AI 编辑层（server/modules/tools.ts）：类型写表单 / 落地页，名字带这一笔的说明
+  module_create: (a) => ({ kind: "tool", kindLabel: moduleKind(a.module), name: str(a.name) ? t("新建「{name}」", { name: str(a.name) }) : t("module::新建") }),
+  module_read: () => ({ kind: "tool", kindLabel: moduleKind(), name: t("读取当前内容") }),
+  module_edit: (a) => ({ kind: "tool", kindLabel: moduleKind(), name: plain(a.label) || t("修改内容") }),
+  module_undo: () => ({ kind: "tool", kindLabel: moduleKind(), name: t("撤回上一笔修改") }),
+  module_publish: (a) => ({ kind: "tool", kindLabel: moduleKind(), name: a.action === "pause" ? t("module::暂停") : a.action === "resume" ? t("module::恢复") : t("module::发布") }),
+  module_stats: () => ({ kind: "tool", kindLabel: moduleKind(), name: t("查看数据") }),
   // 搭建模式（server/engine/build-modes.ts）
   // 与「+」菜单、页面按钮同一组说法（UX 审查 #6）：开始新建本体 / 开始接入数据…，不写「进入搭建模式」
   start_build: (a) => ({ kind: "tool", kindLabel: "", name: (START_BUILD_NAME[str(a.kind)] ?? (() => t("开始搭建")))() }),

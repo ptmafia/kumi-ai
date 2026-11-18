@@ -30,3 +30,5 @@
   why: 按需同步状态里记的暂停原因（到了套餐的本体对象上限），界面按 message 显示并给「查看套餐」，不是 HTTP 错误码
 - code: site_drop
   why: 首页「今天」广告落地页检测内部记录「网站访问整体一起掉了，这次不判断没到站」的原因码（server/today/site.ts），只在服务端内部流转，界面写成「没取到的数据」
+- code: module_unavailable
+  why: 官方模块的编辑层还没注册这个模块的适配器（server/modules/adapter.ts）时 module_* 工具的兜底，只写进给模型看的工具结果；模块上线后不会出现

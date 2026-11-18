@@ -577,12 +577,13 @@ export function mountSurvey(container: HTMLElement, opts: MountOptions): SurveyH
         const formTitle = X(def.title);
         const stepTitle = X(step.title);
         if (stepIndex === 0 && formTitle) {
-            head.append(h('h2', null, formTitle));
+            // data-kumi-select="__form"：编辑器预览里点表单标题即选中「表单标题与说明」
+            head.append(h('h2', { 'data-kumi-select': '__form' }, formTitle));
             const fd = descText(def.description);
             if (fd) head.append(h('p', null, fd));
             if (def.steps.length > 1 && stepTitle) head.append(h('p', { class: 'form-title', style: 'margin-top:12px' }, stepTitle));
         } else {
-            if (formTitle) head.append(h('p', { class: 'form-title' }, formTitle));
+            if (formTitle) head.append(h('p', { class: 'form-title', 'data-kumi-select': '__form' }, formTitle));
             if (stepTitle) head.append(h('h2', null, stepTitle));
         }
         const sd = descText(step.description);
@@ -618,8 +619,10 @@ export function mountSurvey(container: HTMLElement, opts: MountOptions): SurveyH
         );
     }
 
+    // 编辑器预览（mode = preview）里外链图片已被换成 data:image 地址（预览帧画不了外链图片，见 editor.ts）：预览里也认它
+    const DATA_IMAGE = /^data:image\/[a-z0-9.+-]+;base64,[a-z0-9+/=]+$/i;
     function httpsUrl(v: string | null | undefined): string | null {
-        return v && /^https:\/\//i.test(v) ? v : null;
+        return v && (/^https:\/\//i.test(v) || (!live && DATA_IMAGE.test(v))) ? v : null;
     }
 
     /** 开始页 / 结束页上的文字列表（大 / 中 / 小，可单独设颜色）。 */
@@ -848,7 +851,7 @@ export function mountSurvey(container: HTMLElement, opts: MountOptions): SurveyH
                 const box = h('div', { class: 'imgs', role: multi ? 'group' : 'radiogroup' });
                 for (const o of q.options) {
                     const on = arr.includes(o.value);
-                    const safe = o.image && /^https?:\/\//i.test(o.image) ? o.image.replace(/["\\()]/g, encodeURIComponent) : '';
+                    const safe = o.image && (/^https?:\/\//i.test(o.image) || httpsUrl(o.image)) ? o.image.replace(/["\\()]/g, encodeURIComponent) : '';
                     box.append(h('button', {
                         class: 'img', type: 'button', role: multi ? 'checkbox' : 'radio', 'aria-checked': String(on), 'data-f': `o:${o.value}`,
                         'aria-label': X(o.label),

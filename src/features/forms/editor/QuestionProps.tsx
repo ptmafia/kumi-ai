@@ -7,7 +7,8 @@ import { Input } from "@/components/ui/input";
 import { Pick } from "@/components/Field";
 import { t } from "@/lib/i18n";
 import { convertibleTypes, typeLabel } from "../model";
-import { canMove, convertQuestion, duplicateItem, findItem, keyError, moveItem, moveStep, removeEnding, removeItem, removeStep, updateItem } from "./ops";
+import { canMove, convertQuestion, duplicateItem, findItem, keyError, moveItem, moveStep, removeEnding, removeItem, removeStep, updateForm, updateItem } from "./ops";
+import { PageFields } from "./props/PageFields";
 import { LTextField, PropRow, SectionTitle, SwitchField } from "./fields";
 import type { FormEditor, Selection } from "./useFormEditor";
 import { ChoiceFields } from "./props/ChoiceFields";
@@ -32,6 +33,7 @@ export function QuestionProps({ editor, selection, onSelect }: Props) {
   }
   if (selection.kind === "step") return <StepProps key={selection.id} editor={editor} id={selection.id} onSelect={onSelect} />;
   if (selection.kind === "ending") return <EndingProps key={selection.id} editor={editor} id={selection.id} onSelect={onSelect} />;
+  if (selection.kind === "form") return <FormTitleProps editor={editor} />;
   return <WelcomeProps editor={editor} />;
 }
 
@@ -83,7 +85,7 @@ function ItemProps({ editor, item, onSelect }: { editor: FormEditor; item: StepI
       </Button>
     </div>
   );
-  const set = <T extends StepItem>(fn: (it: T) => void, key?: string) => editor.update((f) => updateItem<T>(f, item.id, fn), key);
+  const set = <T extends StepItem>(fn: (it: T) => void, key?: string) => editor.update((f) => updateItem<T>(f, item.id, fn), key && `${item.id}:${key}`);
   if (item.kind === "note")
     return (
       <div className="flex flex-col gap-3">
@@ -219,13 +221,6 @@ function EndingProps({ editor, id, onSelect }: { editor: FormEditor; id: string;
   const ending = form.endings[index];
   if (!ending) return <p className="m-0 text-caption text-ink-3">{t("这个结束页已经不在了。")}</p>;
   const { locale, translating, readOnly } = editor;
-  const set = (fn: (d: FormDef) => void, key?: string) =>
-    editor.update((f) => {
-      const d = structuredClone(f);
-      fn(d);
-      return d;
-    }, key);
-  const urlId = `ending-url-${id}`;
   return (
     <div className="flex flex-col gap-3">
       <SectionTitle
@@ -247,13 +242,15 @@ function EndingProps({ editor, id, onSelect }: { editor: FormEditor; id: string;
       >
         {index === 0 ? t("结束页（默认）") : t("结束页 {n}", { n: index + 1 })}
       </SectionTitle>
-      <LTextField label={t("标题")} value={ending.title} locale={locale} defaultLocale={form.defaultLocale} disabled={readOnly} onChange={(v) => set((d) => void (d.endings[index]!.title = v), `end:${id}:${locale}`)} />
-      <LTextField label={t("正文")} multiline value={ending.message} locale={locale} defaultLocale={form.defaultLocale} disabled={readOnly} onChange={(v) => set((d) => void (d.endings[index]!.message = v), `endm:${id}:${locale}`)} />
-      {!translating && (
-        <PropRow label={t("提交后跳转")} htmlFor={urlId}>
-          <Input id={urlId} placeholder="https://" value={ending.redirectUrl ?? ""} disabled={readOnly} onChange={(e) => set((d) => void (d.endings[index]!.redirectUrl = e.target.value.trim() || null), `endu:${id}`)} />
-        </PropRow>
-      )}
+      <PageFields
+        page={ending}
+        kind="ending"
+        form={form}
+        locale={locale}
+        translating={translating}
+        disabled={readOnly}
+        edit={(fn, key) => editor.update((f) => updateForm(f, (d) => { const e = d.endings.find((x) => x.id === id); if (e) fn(e); }), key && `end:${id}:${key}`)}
+      />
     </div>
   );
 }
@@ -262,19 +259,35 @@ function WelcomeProps({ editor }: { editor: FormEditor }) {
   const form = editor.value!;
   const w = form.welcome ?? createWelcome();
   const { locale, translating, readOnly } = editor;
-  const set = (fn: (d: FormDef) => void, key?: string) =>
-    editor.update((f) => {
-      const d = structuredClone(f);
-      d.welcome ??= createWelcome();
-      fn(d);
-      return d;
-    }, key);
   return (
     <div className="flex flex-col gap-3">
       <SectionTitle>{t("开始页")}</SectionTitle>
-      {!translating && <SwitchField label={t("显示开始页")} hint={t("填写前先看到一段介绍和「开始」按钮")} checked={!!form.welcome?.enabled} disabled={readOnly} onChange={(v) => set((d) => void (d.welcome!.enabled = v))} />}
-      <LTextField label={t("标题")} value={w.title} locale={locale} defaultLocale={form.defaultLocale} disabled={readOnly} onChange={(v) => set((d) => void (d.welcome!.title = v), `wt:${locale}`)} />
-      <LTextField label={t("正文")} multiline value={w.message} locale={locale} defaultLocale={form.defaultLocale} disabled={readOnly} onChange={(v) => set((d) => void (d.welcome!.message = v), `wm:${locale}`)} />
+      {!translating && (
+        <SwitchField label={t("显示开始页")} hint={t("填写前先看到一段介绍和「开始」按钮")} checked={!!form.welcome?.enabled} disabled={readOnly} onChange={(v) => editor.update((f) => updateForm(f, (d) => void (d.welcome = { ...(d.welcome ?? createWelcome()), enabled: v })))} />
+      )}
+      <PageFields
+        page={w}
+        kind="welcome"
+        form={form}
+        locale={locale}
+        translating={translating}
+        disabled={readOnly}
+        edit={(fn, key) => editor.update((f) => updateForm(f, (d) => { d.welcome ??= createWelcome(); fn(d.welcome); }), key && `welcome:${key}`)}
+      />
+    </div>
+  );
+}
+
+/** 表单标题与说明（第 1 步顶上；表单级） */
+function FormTitleProps({ editor }: { editor: FormEditor }) {
+  const form = editor.value!;
+  const { locale, readOnly } = editor;
+  return (
+    <div className="flex flex-col gap-3" data-form-title-props>
+      <SectionTitle>{t("表单标题与说明")}</SectionTitle>
+      <LTextField label={t("标题")} value={form.title} locale={locale} defaultLocale={form.defaultLocale} disabled={readOnly} onChange={(v) => editor.update((f) => updateForm(f, (d) => void (d.title = v)), `ftitle:${locale}`)} />
+      <LTextField label={t("说明（选填）")} multiline value={form.description} locale={locale} defaultLocale={form.defaultLocale} disabled={readOnly} placeholder={t("显示在标题下面，例如大约要几分钟、回答怎么用")} onChange={(v) => editor.update((f) => updateForm(f, (d) => void (d.description = v)), `fdesc:${locale}`)} />
+      <p className="m-0 text-micro text-ink-3">{t("标题显示在第 1 步顶上，之后每一步顶上小字显示。这里改的不影响表单在列表里的名字。")}</p>
     </div>
   );
 }

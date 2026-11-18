@@ -16,5 +16,6 @@ export const translateForm = (id: string, locales: Locale[], baseRev?: number) =
   post<TranslateResult>(`/forms/${enc(id)}/translate`, { locales, ...(baseRev !== undefined ? { baseRev } : {}) });
 export const importForm = (json: string) => post<FormRecord>("/forms/import", { json });
 export const formPreviewHtml = (id: string) => api<{ html: string; rev: number }>(`/forms/${enc(id)}/preview-html`);
+export const formPreviewImage = (id: string, url: string) => api<{ dataUrl: string }>(`/forms/${enc(id)}/preview-image?${new URLSearchParams({ url })}`);
 export const formVersions = (id: string) => api<{ versions: FormVersionInfo[] }>(`/forms/${enc(id)}/versions`);
 export const draftDiff = (id: string) => api<FormVersionDiff>(`/forms/${enc(id)}/versions/draft/diff`);

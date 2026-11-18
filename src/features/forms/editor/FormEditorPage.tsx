@@ -30,6 +30,7 @@ const COMPACT = 900;
 function previewTarget(form: NonNullable<ReturnType<typeof useFormEditor>["value"]>, sel: Selection): PreviewTarget {
   if (!sel) return null;
   if (sel.kind === "question") return { kind: "question", id: sel.id };
+  if (sel.kind === "form") return { kind: "question", id: "__form" };
   if (sel.kind === "note") {
     const step = form.steps.find((s) => s.items.some((i) => i.id === sel.id));
     return step ? { kind: "goto", id: step.id } : null;
@@ -70,7 +71,7 @@ export function FormEditorPage({ id, tab = "edit", data, refresh }: { id: string
     if (first) setSelection({ kind: first.kind, id: first.id });
   }, [form, selection]);
   // 选中的东西被删了（撤销、AI 改了）：清掉
-  const selValid = !selection || !form || selection.kind === "welcome" || (selection.kind === "step" ? form.steps.some((s) => s.id === selection.id) : selection.kind === "ending" ? form.endings.some((e) => e.id === selection.id) : !!findItem(form, selection.id));
+  const selValid = !selection || !form || selection.kind === "welcome" || selection.kind === "form" || (selection.kind === "step" ? form.steps.some((s) => s.id === selection.id) : selection.kind === "ending" ? form.endings.some((e) => e.id === selection.id) : !!findItem(form, selection.id));
   useEffect(() => {
     if (!selValid) setSelection(null);
   }, [selValid]);
@@ -134,9 +135,10 @@ export function FormEditorPage({ id, tab = "edit", data, refresh }: { id: string
       module="form"
       data={data}
       refresh={refresh}
-      onBeforeSend={() => editor.draft.flush()}
+      onBeforeSend={editor.beforeSend}
       onEdited={editor.onEdited}
       onRunStateChange={editor.setAiRunning}
+      onSendFailed={editor.sendFailed}
     />
   ) : null;
 
@@ -231,7 +233,7 @@ export function FormEditorPage({ id, tab = "edit", data, refresh }: { id: string
             )}
           </div>
         )}
-        <FormPreview formId={id} def={form} locale={editor.locale} target={target} onSelect={(qid) => select({ kind: "question", id: qid })} onKey={(k) => void (k === "undo" ? editor.undo() : editor.redo())} />
+        <FormPreview formId={id} def={form} locale={editor.locale} target={target} onSelect={(qid) => select(qid === "__form" ? { kind: "form", id: "form" } : { kind: "question", id: qid })} onKey={(k) => void (k === "undo" ? editor.undo() : editor.redo())} />
         {aiPanel &&
           (wide ? (
             <div className="flex min-h-0 w-[380px] shrink-0 border-l border-divider">{aiPanel}</div>

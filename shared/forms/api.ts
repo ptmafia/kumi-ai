@@ -17,6 +17,7 @@
  *   DELETE /api/forms/:id/preview-link             → { url }（重置：旧链接立即失效，换一个新的）
  *   POST   /api/forms/:id/submit-key               → { key }（新密钥明文只返回这一次，旧的立即失效）
  *   GET    /api/forms/:id/preview-html             → { html, rev }（编辑器预览：草稿用填写端渲染器画好、带选中协议，前端放进 AssetFrame）
+ *   GET    /api/forms/:id/preview-image?url=       → { dataUrl }（预览帧画不了外链图片：草稿里写着的 https 图片换成 data: 地址，最多 3MB）
  */
 import type { EventRule, FormDef, Locale, Settings } from './form.ts';
 import type { TemplateId } from './templates.ts';

@@ -38,6 +38,10 @@ export function QuestionTree({
   const isSel = (kind: string, id: string) => selected?.kind === kind && selected.id === id;
   return (
     <nav aria-label={t("题目")} className="flex flex-col gap-0.5" data-question-tree>
+      <button type="button" data-tree-form className={cn(ROW, "text-ink-2", isSel("form", "form") && "bg-selected text-ink")} aria-current={isSel("form", "form") || undefined} onClick={() => onSelect({ kind: "form", id: "form" })}>
+        <span className="min-w-0 flex-1 truncate">{tree.title || t("未命名")}</span>
+        <span className="shrink-0 text-micro text-ink-3">{t("标题与说明")}</span>
+      </button>
       {tree.welcome?.enabled && (
         <button type="button" className={cn(ROW, "font-medium text-ink", isSel("welcome", "welcome") && "bg-selected")} aria-current={isSel("welcome", "welcome") || undefined} onClick={() => onSelect({ kind: "welcome", id: "welcome" })}>
           <span className="min-w-0 flex-1 truncate">{t("开始页")}</span>

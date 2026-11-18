@@ -6,3 +6,6 @@ export const ACCENT_PRESETS: readonly string[] = ["#25AC00", "#1F6FEB", "#4361EE
 
 /** #RRGGBB */
 export const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
+
+/** 开始页 / 结束页文字块的颜色选项：null = 默认文字色，accent = 跟随强调色，其余是固定色 */
+export const TEXT_SWATCHES: ReadonlyArray<string | null> = [null, "accent", "#101C1F", "#6B7280", "#FFFFFF"];

@@ -1,7 +1,7 @@
 /**
  * 编辑器里的预览（GET /api/forms/:id/preview-html 把它内联进 HTML，src/features/forms/editor/FormPreview.tsx 用 AssetFrame 渲染）。
  * 与填写页同一个渲染器（mountSurvey，预览模式：不发任何请求、提交不保存），外加编辑器的选中协议：
- *   预览 → 编辑器：{ type: "kumi-form:ready" }（挂好了，等编辑器发最新草稿）、{ type: "kumi-form:select", questionId }（点了一道题）、
+ *   预览 → 编辑器：{ type: "kumi-form:ready" }（挂好了，等编辑器发最新草稿）、{ type: "kumi-form:select", questionId }（点了一道题；"__form" = 表单标题）、
  *                  { type: "kumi-form:key", key: "undo" | "redo" }（焦点在预览里时按了 ⌘Z / ⇧⌘Z，交给编辑器的撤销栈）
  *   编辑器 → 预览：{ type: "kumi-form:update", def, locale? }（草稿变了，尽量留在当前步骤）、
  *                  { type: "kumi-form:focus", questionId }（选中一道题：不在当前步骤就跳过去，描边并滚到可见）、
@@ -75,7 +75,8 @@ function boot(): void {
         }, true);
     }
 
-    const stepOf = (questionId: string) => def.steps.find(s => s.items.some(it => it.id === questionId));
+    // "__form" 是表单标题（第 1 步顶上）
+    const stepOf = (questionId: string) => questionId === '__form' ? def.steps[0] : def.steps.find(s => s.items.some(it => it.id === questionId));
     const focus = (questionId: string | null) => {
         selected = questionId;
         if (!questionId || !root) return mark();

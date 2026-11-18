@@ -1,5 +1,6 @@
 import { useId } from "react";
-import { Check } from "lucide-react";
+import { Check, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import type { Theme } from "../../../../shared/forms/form.ts";
 import { ACCENT_PRESETS, HEX_COLOR } from "../../../../shared/forms/themes.ts";
 import { Input } from "@/components/ui/input";
@@ -19,6 +20,7 @@ export function ThemePanel({ editor }: { editor: FormEditor }) {
   const disabled = editor.readOnly;
   const set = <K extends keyof Theme>(k: K, v: Theme[K], key?: string) => editor.update((f) => updateForm(f, (d) => void (d.theme[k] = v)), key);
   const hexId = useId();
+  const fontId = useId();
   const hexOk = HEX_COLOR.test(theme.accent);
   return (
     <div className="flex flex-col gap-4" data-theme-panel>
@@ -55,6 +57,15 @@ export function ThemePanel({ editor }: { editor: FormEditor }) {
         {!hexOk && <p className="m-0 text-micro text-err-fg">{t("请填 #RRGGBB 格式的颜色值")}</p>}
       </div>
       <div className="flex flex-col gap-2">
+        <SectionTitle>{t("页面")}</SectionTitle>
+        <ColorField label={t("背景色")} hint={t("留空 = 白色（跟随填写者的明暗模式）")} value={theme.background} disabled={disabled} onChange={(v) => set("background", v, "background")} />
+        <ColorField label={t("文字色")} hint={t("留空 = 默认深灰")} value={theme.foreground} disabled={disabled} onChange={(v) => set("foreground", v, "foreground")} />
+        <PropRow label={t("字体")} htmlFor={fontId}>
+          <Input id={fontId} value={theme.fontFamily ?? ""} placeholder={t("系统默认")} disabled={disabled} onChange={(e) => set("fontFamily", e.target.value || undefined, "font")} />
+        </PropRow>
+        <p className="m-0 text-micro text-ink-3">{t("填 CSS 字体名，如 Noto Sans JP；填写者电脑上没有这个字体时用系统字体。")}</p>
+      </div>
+      <div className="flex flex-col gap-2">
         <SectionTitle>{t("圆角")}</SectionTitle>
         <Segmented
           aria-label={t("圆角")}
@@ -78,6 +89,28 @@ export function ThemePanel({ editor }: { editor: FormEditor }) {
         <SwitchField label={t("表单上的语言切换")} hint={t("启用了多种语言时才显示")} checked={theme.showLanguageSwitcher} disabled={disabled} onChange={(v) => set("showLanguageSwitcher", v)} />
         <SwitchField label={t("底部「由 Kumi 提供」")} checked={theme.showBranding} disabled={disabled} onChange={(v) => set("showBranding", v)} />
       </div>
+    </div>
+  );
+}
+
+/** 可留空的颜色（空 = 用默认值）：色块 + #RRGGBB 输入 + 清空 */
+function ColorField({ label, hint, value, disabled, onChange }: { label: string; hint: string; value: string | undefined; disabled: boolean; onChange: (v: string | undefined) => void }) {
+  const id = useId();
+  const ok = !value || HEX_COLOR.test(value);
+  return (
+    <div className="flex flex-col gap-1">
+      <PropRow label={label} htmlFor={id}>
+        <div className="flex items-center gap-2">
+          <span aria-hidden className="size-6 shrink-0 rounded-md border border-border-soft" style={{ background: value && ok ? value : undefined }} />
+          <Input id={id} className="font-mono text-caption" placeholder={t("默认")} value={value ?? ""} disabled={disabled} aria-invalid={!ok || undefined} onChange={(e) => onChange(e.target.value.trim() || undefined)} />
+          {value && (
+            <Button size="icon-sm" variant="ghost" aria-label={t("恢复默认")} disabled={disabled} onClick={() => onChange(undefined)}>
+              <X />
+            </Button>
+          )}
+        </div>
+      </PropRow>
+      <p className={cn("m-0 text-micro", ok ? "text-ink-3" : "text-err-fg")}>{ok ? hint : t("请填 #RRGGBB 格式的颜色值")}</p>
     </div>
   );
 }

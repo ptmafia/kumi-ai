@@ -5,7 +5,7 @@
  *   missingTranslations 语言页：每种已启用的非默认语言还缺几段译文
  * 题型名、选择编辑语言的显示文字也在这里。
  */
-import { allQuestions, collectTexts, createQuestion, nextKey, ptx, type FormDef, type LText, type Locale, type QuestionType } from "../../../shared/forms/form.ts";
+import { allQuestions, collectTexts, createQuestion, nextKey, pageTexts, ptx, type FormDef, type LText, type Locale, type QuestionType } from "../../../shared/forms/form.ts";
 import { t } from "@/lib/i18n";
 import { insertItem } from "./editor/ops.ts";
 
@@ -65,6 +65,8 @@ export const show = (text: LText | undefined, locale: Locale, form: Pick<FormDef
 export type TreeItem = { kind: "question" | "note"; id: string; number: number | null; title: string; type: QuestionType | null };
 export type TreeStep = { id: string; index: number; title: string; logicCount: number; items: TreeItem[] };
 export type QuestionTree = {
+  /** 表单标题（编辑语言） */
+  title: string;
   welcome: { enabled: boolean; title: string } | null;
   steps: TreeStep[];
   /** incoming：有几条跳转规则跳到这个结束页 */
@@ -87,10 +89,13 @@ export function questionTree(form: FormDef, locale: Locale): QuestionTree {
   }));
   const incoming = new Map<string, number>();
   for (const s of form.steps) for (const r of s.logic) incoming.set(r.goTo, (incoming.get(r.goTo) ?? 0) + 1);
+  // 开始 / 结束页设过文字列表时显示第一段（填写端也是显示它，不再显示 title）
+  const pageTitle = (p: Parameters<typeof pageTexts>[0]) => show(pageTexts(p)[0]?.text, locale, form);
   return {
-    welcome: form.welcome ? { enabled: form.welcome.enabled, title: show(form.welcome.title, locale, form) } : null,
+    title: show(form.title, locale, form),
+    welcome: form.welcome ? { enabled: form.welcome.enabled, title: pageTitle(form.welcome) } : null,
     steps,
-    endings: form.endings.map((e) => ({ id: e.id, title: show(e.title, locale, form), incoming: incoming.get(e.id) ?? 0 })),
+    endings: form.endings.map((e) => ({ id: e.id, title: pageTitle(e), incoming: incoming.get(e.id) ?? 0 })),
     questionCount: n,
   };
 }

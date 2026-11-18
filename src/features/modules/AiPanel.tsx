@@ -38,6 +38,8 @@ type Props = {
   onEdited?: (e: ModuleEditedEvent) => void;
   /** AI 这一轮开始 / 结束：编辑器据此进入 / 退出 AI 锁定（用户只能看、能停止） */
   onRunStateChange?: (running: boolean) => void;
+  /** onBeforeSend 之后没能发出去（建会话失败）：编辑器解除发送时上的锁 */
+  onSendFailed?: () => void;
 };
 
 /**
@@ -45,7 +47,7 @@ type Props = {
  * 绑定这份资产的**同一个 Kumi 会话**的紧凑视图——消息流、卡片、输入框、停止都是会话页的同一套部件（useConversation + Transcript + Composer，
  * 与 Agent 编辑器的调试窄栏同一种排法），不是另一套聊天。顶部「历史」切换这个人在这份资产上的其他对话、或新开一段。
  */
-export function AiPanel({ assetId, assetName, module, data, refresh, onBeforeSend, onEdited, onRunStateChange }: Props) {
+export function AiPanel({ assetId, assetName, module, data, refresh, onBeforeSend, onEdited, onRunStateChange, onSendFailed }: Props) {
   const { state, switchTo, startNew, ensure, reload } = useModuleSession(module, assetId);
   // AI 改好的一笔交给编辑器：只认这份资产（moduleEvents 按 id 过滤）
   const edited = useRef(onEdited);
@@ -83,7 +85,7 @@ export function AiPanel({ assetId, assetName, module, data, refresh, onBeforeSen
       ) : state.sessionId ? (
         <PanelConversation key={state.sessionId} sessionId={state.sessionId} data={data} refresh={refresh} onBeforeSend={onBeforeSend} onRunStateChange={onRunStateChange} module={module} />
       ) : (
-        <PanelStart module={module} onBeforeSend={onBeforeSend} start={() => ensure(t("改「{name}」", { name: assetName }))} />
+        <PanelStart module={module} onBeforeSend={onBeforeSend} onSendFailed={onSendFailed} start={() => ensure(t("改「{name}」", { name: assetName }))} />
       )}
     </aside>
   );
@@ -134,7 +136,7 @@ function HistoryMenu({ sessions, current, onPick, onNew }: { sessions: ModuleSes
  * 还没有会话（第一次用、或点了「新开对话」）：只有输入框。发第一条时先存掉编辑器里没存的改动，再建会话（POST /sessions 带 build），
  * 这条交给会话的 outbox，挂上 PanelConversation 后由它发出——和首页发第一条同一条路。建失败时输入留在框里。
  */
-function PanelStart({ module, onBeforeSend, start }: { module: ModuleId; onBeforeSend?: () => Promise<void>; start: () => Promise<string> }) {
+function PanelStart({ module, onBeforeSend, onSendFailed, start }: { module: ModuleId; onBeforeSend?: () => Promise<void>; onSendFailed?: () => void; start: () => Promise<string> }) {
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
   const send = async () => {
@@ -153,6 +155,7 @@ function PanelStart({ module, onBeforeSend, start }: { module: ModuleId; onBefor
       setOutbox(id, text, [], { reasoningLevel: null });
     } catch (e) {
       setBusy(false);
+      onSendFailed?.();
       toast.error(t("没能开始对话：{error}", { error: (e as Error).message }));
     }
   };

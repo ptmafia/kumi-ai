@@ -105,6 +105,10 @@ export async function handleFormsApi(req: IncomingMessage, res: ServerResponse, 
   if (parts.length === 3 && sub === "preview-link" && (method === "POST" || method === "DELETE")) return send(res, await previewLink(ctx, id, base, method === "DELETE")), true;
   if (parts.length === 3 && sub === "submit-key" && method === "POST") return send(res, await resetSubmitKey(ctx, id)), true;
   if (parts.length === 3 && sub === "preview-html" && method === "GET") return send(res, await (await import("./preview.ts")).formPreviewHtml(ctx, id)), true;
+  if (parts.length === 3 && sub === "preview-image" && method === "GET") {
+    const url = new URL(req.url || "/", "http://localhost").searchParams.get("url") ?? "";
+    return send(res, await (await import("./preview.ts")).formPreviewImage(ctx, id, url)), true;
+  }
   return handleAnalytics(req, res, ctx, id, parts, method, h, ui);
 }
 

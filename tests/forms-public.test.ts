@@ -431,3 +431,13 @@ test("editor preview html renders the draft with the selection protocol", async 
   assert.equal((await app.request(`/forms/${made.body.id}/preview-html`, "GET", undefined, viewer)).status, 200);
   assert.equal((await app.request(`/forms/form_nope/preview-html`)).status, 404);
 });
+
+test("editor preview image proxy only fetches https images written in the draft", async () => {
+  const made = await app.request("/forms", "POST", { name: "图片代理" });
+  const id = made.body.id as string;
+  const q = (url: string) => app.request(`/forms/${id}/preview-image?url=${encodeURIComponent(url)}`);
+  assert.equal((await q("http://example.com/a.png")).status, 400, "只认 https");
+  assert.equal((await q("https://example.com/not-in-draft.png")).status, 400, "不是通用代理");
+  const html = (await app.request(`/forms/${id}/preview-html`)).body.html as string;
+  assert.doesNotMatch(html, /"image":"https:/, "初始预览不带外链图片");
+});

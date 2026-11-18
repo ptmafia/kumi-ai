@@ -77,3 +77,10 @@ test("artifact 自带 CSP 时仍然注入我们的——多条策略取交集，
   assert.equal(out.match(/Content-Security-Policy/g)!.length, 2);
   assert.ok(out.indexOf("default-src 'none'") < out.indexOf("script-src *"));
 });
+
+test("withCsp：以 doctype 开头时策略紧跟 doctype（不进 quirks 模式），仍在一切内容之前", () => {
+  const out = withCsp("<!doctype html><html><head></head><body><script>1</script></body></html>");
+  assert.ok(out.toLowerCase().startsWith("<!doctype html>"), "doctype 仍在最前");
+  assert.ok(out.indexOf("Content-Security-Policy") < out.indexOf("<html>"));
+  assert.match(out, /img-src data:;/);
+});

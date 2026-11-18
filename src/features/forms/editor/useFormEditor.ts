@@ -14,7 +14,7 @@ import type { ModuleEditedEvent } from "@/features/modules/moduleEvents";
 import { getForm, saveFormDraft } from "../api";
 import { historyPush, historyRedo, historyUndo, initialHistory, type History } from "./history";
 
-export type Selection = { kind: "welcome" | "step" | "question" | "note" | "ending"; id: string } | null;
+export type Selection = { kind: "form" | "welcome" | "step" | "question" | "note" | "ending"; id: string } | null;
 
 export function useFormEditor(id: string, role: Parameters<typeof canEditRole>[0]) {
   const [record, setRecord] = useState<FormRecord | null>(null);
@@ -36,7 +36,24 @@ export function useFormEditor(id: string, role: Parameters<typeof canEditRole>[0
 
   const history = useRef<History<FormDef>>(initialHistory());
   const [, bump] = useReducer((x: number) => x + 1, 0);
-  const [aiRunning, setAiRunning] = useState(false);
+  const [running, setRunning] = useState(false);
+  // 按下发送到运行真正开始之间也锁着（pending）；运行开始后交给 running。运行一直没起来（网络、额度）时 20 秒后自动解锁
+  const [pending, setPending] = useState(false);
+  const pendingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearPending = useCallback(() => {
+    if (pendingTimer.current) clearTimeout(pendingTimer.current);
+    pendingTimer.current = null;
+    setPending(false);
+  }, []);
+  const setAiRunning = useCallback(
+    (v: boolean) => {
+      setRunning(v);
+      if (v) clearPending();
+    },
+    [clearPending],
+  );
+  useEffect(() => clearPending, [clearPending]);
+  const aiRunning = running || pending;
   const canEdit = canEditRole(role) && (record?.permission === "edit" || record?.permission === "manage");
   const readOnly = !canEdit || aiRunning || draft.status === "conflict";
 
@@ -89,19 +106,31 @@ export function useFormEditor(id: string, role: Parameters<typeof canEditRole>[0
     bump();
   }, [draft]);
 
-  /** AI 改好了一笔：接得上就换上（进撤销栈），跳号或本地有没存的改动就整份重载 */
+  /**
+   * AI 改好了一笔：接得上就换上（进撤销栈）；本地还有没存的改动时交给草稿状态机（adopt 会进冲突，横幅给「重新载入」，不悄悄丢掉）；
+   * 跳号（中间漏了一笔）就整份重载。
+   */
   const onEdited = useCallback(
     (e: ModuleEditedEvent) => {
       const cur = latest.current;
       if (!e.form || !cur) return void reload().catch(() => {});
       if (e.rev <= draft.rev) return;
-      if (e.baseRev !== draft.rev || draft.status !== "saved") return void reload().catch(() => {});
+      if (draft.status === "dirty" || draft.status === "saving") return draft.adopt(e.rev, e.form as FormDef);
+      if (e.baseRev !== draft.rev) return void reload().catch(() => {});
       history.current = historyPush(history.current, cur, { at: Date.now() });
       latest.current = e.form as FormDef;
       draft.adopt(e.rev, e.form as FormDef);
     },
     [draft, reload],
   );
+
+  /** AI 面板发消息前：先存掉没存的改动，再从按下发送那一刻起锁住编辑器（运行状态由面板接着报） */
+  const beforeSend = useCallback(async () => {
+    await draft.flush();
+    if (pendingTimer.current) clearTimeout(pendingTimer.current);
+    pendingTimer.current = setTimeout(clearPending, 20_000);
+    setPending(true);
+  }, [draft, clearPending]);
 
   // 换了表单：撤销栈清空
   useEffect(() => {
@@ -121,6 +150,9 @@ export function useFormEditor(id: string, role: Parameters<typeof canEditRole>[0
     canRedo: history.current.future.length > 0,
     reload,
     onEdited,
+    beforeSend,
+    /** 发出去了但没开始（建会话失败等）：立即解锁 */
+    sendFailed: clearPending,
     aiRunning,
     setAiRunning,
     canEdit,

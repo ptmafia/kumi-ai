@@ -6,7 +6,37 @@ import { EmptyState } from "@/components/EmptyState";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { t } from "@/lib/i18n";
-import { formPreviewHtml } from "../api";
+import { formPreviewHtml, formPreviewImage } from "../api";
+
+/** 推给预览的定义不带答卷转发（地址与请求头可能是对方接口的凭据，预览用不到） */
+function withoutForward(def: FormDef): FormDef {
+  const { forward: _forward, ...collect } = def.settings;
+  return { ...def, settings: collect as FormDef["settings"] };
+}
+
+const HTTPS = /^https:\/\/\S+$/i;
+/** 草稿里用到的 https 图片：图片选择题的选项、开始页、结束页 */
+function imageUrls(def: FormDef): string[] {
+  const out = new Set<string>();
+  const add = (u: string | null | undefined) => u && HTTPS.test(u.trim()) && out.add(u.trim());
+  for (const s of def.steps) for (const it of s.items) if (it.kind === "question" && "options" in it) it.options.forEach((o) => add(o.image));
+  add(def.welcome?.image);
+  def.endings.forEach((e) => add(e.image));
+  return [...out];
+}
+
+/**
+ * 预览帧（沙箱 srcdoc）继承主应用的 img-src（'self' data: blob:），外链图片画不出来：换成服务端取好的 data: 地址
+ * （GET /api/forms/:id/preview-image）。还没取到 / 取不到的先拿掉（预览里显示空白占位，不去撞 CSP；公开填写页不受影响）。
+ */
+function withImages(def: FormDef, images: ReadonlyMap<string, string>): FormDef {
+  const d = structuredClone(def);
+  const sub = (u: string | null | undefined) => (u ? (images.get(u.trim()) ?? (HTTPS.test(u.trim()) ? undefined : u)) : u);
+  for (const s of d.steps) for (const it of s.items) if (it.kind === "question" && "options" in it) it.options.forEach((o) => o.image && (o.image = sub(o.image) ?? undefined));
+  if (d.welcome?.image) d.welcome.image = sub(d.welcome.image) ?? null;
+  d.endings.forEach((e) => e.image && (e.image = sub(e.image) ?? null));
+  return d;
+}
 
 /** 预览要跳到哪：一道题（描边并滚到可见）或一个步骤 / 结束页 / 开始页 */
 export type PreviewTarget = { kind: "question"; id: string } | { kind: "goto"; id: string } | null;
@@ -76,9 +106,25 @@ export function FormPreview({
   // iframe 重新挂载（换了 HTML）后要等它再报一次 ready
   useEffect(() => setReady(false), [html]);
 
+  // 外链图片换成 data: 地址：每个地址取一次（失败也记下，不反复取）
+  const images = useRef(new Map<string, string>());
+  const asked = useRef(new Set<string>());
+  const [imagesSeq, setImagesSeq] = useState(0);
   useEffect(() => {
-    if (ready) send({ type: "kumi-form:update", def, locale });
-  }, [ready, def, locale]); // eslint-disable-line react-hooks/exhaustive-deps
+    for (const url of imageUrls(def)) {
+      if (asked.current.has(url)) continue;
+      asked.current.add(url);
+      formPreviewImage(formId, url)
+        .then((r) => {
+          images.current.set(url, r.dataUrl);
+          setImagesSeq((n) => n + 1);
+        })
+        .catch(() => {});
+    }
+  }, [def, formId]);
+  useEffect(() => {
+    if (ready) send({ type: "kumi-form:update", def: withImages(withoutForward(def), images.current), locale });
+  }, [ready, def, locale, imagesSeq]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!ready || !target) return;
     if (target.kind === "question") send({ type: "kumi-form:focus", questionId: target.id });

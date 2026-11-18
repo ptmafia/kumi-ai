@@ -764,6 +764,11 @@ const SERVER_COLOR_EXEMPT: Record<string, string> = {
   "server/billing/payment-routes.ts": "支付回跳页属于计费流，不在暗色主题这一流改",
   "server/engine/builtin-skills.generated.ts": "生成文件：内嵌的应用模板主题（kumi-theme.css）",
   "server/mcp-server/confirm-app.generated.ts": "生成文件：MCP Apps 确认卡（自带暗色）",
+  "server/forms/runtime/src/index.ts": "表单填写端：外观由表单自己的主题决定（自带暗色），放在别人的网站上，与 Kumi 外观无关",
+  "server/forms/runtime/src/style.ts": "表单填写端的样式（同上）",
+  "server/forms/runtime/src/standalone.ts": "表单填写页的底色（同上）",
+  "server/forms/runtime/src/embed.ts": "嵌在别人网站上的弹窗遮罩与卡片（同上）",
+  "server/forms/runtime.generated.ts": "生成文件：表单填写端 runtime 的打包产物（同上）",
 };
 test("规则 18.3：server/ 下不写色值（页面色值只在 server/page-tokens.ts）", () => {
   const all = filesUnder(join(ROOT, "server")).filter((p) => p.endsWith(".ts"));

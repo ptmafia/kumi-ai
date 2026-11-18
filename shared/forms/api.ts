@@ -100,3 +100,44 @@ export interface FormVersionDiff {
     changes: FormChange[];
     summary: string[];
 }
+
+// ── 公开端（匿名；server/forms/public.ts，填写端 runtime 共用） ─────────────────
+//   GET  /f/:code                                  填写页（已发布版本）
+//   GET  /f/p/:token                               预览页（草稿，不保存）
+//   GET  /f/embed.js                               嵌入 / 弹窗脚本
+//   POST /api/public/forms/:code/responses         SubmitBody → { responseId }；接口调用（没有 Origin）要 x-submit-key
+//   错误：{ error, code, details? }，code 见 PublicErrorCode
+
+/** 答卷来源：链接 / 内嵌 / 弹窗 / 接口（import 只由导入写入，公开端不收） */
+export type Channel = 'link' | 'embed' | 'popup' | 'api';
+
+/** 表单不收答卷的原因（填写页显示对应的状态页） */
+export type ClosedReason = 'paused' | 'deadline' | 'limit';
+
+export interface SubmitBody {
+    /** 浏览器生成的答卷 id（r_ 开头）：分步提交用同一个 id 覆盖更新；不给时服务端生成 */
+    responseId?: string;
+    answers: Record<string, unknown>;
+    locale?: string;
+    /** 走到第几步（0 起）；完成时为步数 */
+    stepIndex?: number;
+    /** false = 分步提交的未完成答卷 */
+    complete: boolean;
+    /** 浏览器标识（本地存储里的随机 id，去重用） */
+    clientId?: string;
+    source?: Channel;
+    durationMs?: number;
+    /** 页面地址、来源页、utm_* 等（字符串键值，服务端截断） */
+    meta?: Record<string, string>;
+}
+
+export type PublicErrorCode =
+    | 'form_not_found' | 'form_paused' | 'form_closed' | 'form_full' | 'origin_not_allowed' | 'rate_limited'
+    | 'invalid_answers' | 'invalid_body' | 'bad_submit_key' | 'already_submitted' | 'response_id_taken' | 'body_too_large';
+
+export interface PublicErrorBody {
+    error: string;
+    code?: PublicErrorCode;
+    /** invalid_answers 时：题目 key → 校验错误码（AnswerError / too_long） */
+    details?: { fields?: Record<string, string> };
+}

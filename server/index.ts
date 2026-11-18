@@ -68,6 +68,7 @@ const { handleSandboxProxy } = await import("./engine/ui/proxy");
 // Kumi 作为 MCP 服务端（docs/superpowers/specs/2026-10-16-kumi-mcp-server-design.md）：授权服务与 /mcp 不经 handleApi（那里有 Cookie 鉴权、CSRF、API Key 逻辑）
 const { handleOAuthServer } = await import("./oauth-server/http.ts");
 const { handleMcp, isMcpPath } = await import("./mcp-server/http.ts");
+const { handlePublicModules } = await import("./modules/public-router.ts");
 const server = createServer((req, res) => {
   void (async () => {
     // 外部 MCP 界面的沙箱代理（Host 是 <h>.<MCP_APPS_SANDBOX_DOMAIN>）：只有一个静态页，不带 Cookie，要能被 Kumi 嵌入
@@ -116,6 +117,8 @@ const server = createServer((req, res) => {
       await handleApi(req, res);
       return;
     }
+    // 官方模块的公开页面（表单填写页 /f/…）：匿名、自带 CSP 与 noindex，不经前端（server/modules/public-router.ts）
+    if (await handlePublicModules(req, res, new URL(req.url || "/", "http://localhost"))) return;
     if (vite) return void vite.middlewares(req, res);
     res.setHeader("Content-Security-Policy", PAGE_CSP);
     serveStatic(req, res, clientDir!);

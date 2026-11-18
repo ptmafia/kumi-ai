@@ -111,7 +111,7 @@ export async function loadForm(ctx: Context, id: string, need: Level = "view"): 
   return { asset, row };
 }
 
-async function completesOf(workspaceId: string, formId: string): Promise<number> {
+export async function completesOf(workspaceId: string, formId: string): Promise<number> {
   return repo(FormResponses).count({ where: { workspaceId, formId, status: "complete" } });
 }
 
@@ -119,6 +119,12 @@ async function latestVersion(row: FormRow): Promise<{ version: number; def: Form
   if (!row.publishedVersion) return null;
   const v = await repo(FormVersions).findOneBy({ formId: row.id, version: row.publishedVersion });
   return v ? { version: v.version, def: normalizeForm(JSON.parse(v.def) as FormDef) } : null;
+}
+
+/** 对外的定义：最新发布版本 + 当前设置（收集规则、事件立即生效、不进版本）。没发布过 null */
+export async function publishedDef(row: FormRow): Promise<{ version: number; def: FormDef } | null> {
+  const latest = await latestVersion(row);
+  return latest ? { version: latest.version, def: withSettings(latest.def, settingsOf(row)) } : null;
 }
 
 /** 由手动状态 + 当前收集规则算出对外状态（照 survey-form effectiveStatus） */
@@ -289,8 +295,24 @@ export async function updateSettings(ctx: Context, id: string, patch: { collect?
 
 // ── 发布 / 状态 / 版本 ─────────────────────────────────────────────────
 
-/** 发布后的钩子：Task 4 在这里按模板确保「表单答卷」「线索」本体类型存在（设计 §14-4）。现在什么都不做 */
-export async function onFormPublished(_ctx: Context, _formId: string): Promise<void> {}
+/**
+ * 发布后的钩子（设计 §14-4）：按「答卷去哪」的开关，在公共本体里确保「表单答卷」「线索」类型（有邮箱 / 电话题才要线索）。
+ * 发布人能发布本体就直接生效，否则进草稿；类型已发布时顺手补写还没写进本体的答卷。失败只记日志，不影响发布。
+ */
+export async function onFormPublished(ctx: Context, formId: string): Promise<void> {
+  try {
+    const row = await repo(Forms).findOneBy({ id: formId, workspaceId: ctx.workspaceId });
+    const pub = row && (await publishedDef(row));
+    if (!row || !pub) return;
+    const s = settingsOf(row);
+    const hasContact = allQuestions(pub.def).some(({ q }) => q.type === "email" || q.type === "phone");
+    const { ensureFormOntologyTypes, backfillFormObjects } = await import("./ontology.ts");
+    const r = await ensureFormOntologyTypes(ctx, { responses: s.ontology.responses, leads: s.ontology.leads && hasContact }, await userLocale(ctx.userId));
+    if (r.published) void backfillFormObjects(ctx.workspaceId, formId).catch((e) => console.warn("[forms] 补写本体对象失败：" + (e instanceof Error ? e.message : String(e))));
+  } catch (e) {
+    console.warn("[forms] 确保本体类型失败：" + (e instanceof Error ? e.message : String(e)));
+  }
+}
 
 /** 发布前的问题按界面语言写成一句话（lint 的模板登记在 officialModules 词表里） */
 export const issueText = (ui: UiLocale, i: FormIssue) => translate(ui, i.text, i.vars);

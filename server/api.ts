@@ -540,6 +540,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     if (parts[0] === "billing" && parts[1] === "stripe" && (await handleStripeWebhookRequest(req, res, parts, method, send))) return;
     // Kumi 托管 Shopify 应用的 webhook 与 App URL（ho）：不登录、读原始请求体验签，同样在鉴权与 CSRF 检查之前（server/integrations/shopify-webhooks.ts）
     if (parts[0] === "integrations" && parts[1] === "shopify" && (await (await import("./integrations/shopify-webhooks.ts")).handleShopifyRequest(req, res, parts, method, send))) return;
+    // 官方模块的匿名提交（表单答卷）：外站跨域、不认 Cookie，自带 CORS，必须在 CSRF 检查之前（server/modules/public-router.ts）
+    if (parts[0] === "public" && parts[1] === "forms" && (await (await import("./modules/public-router.ts")).handlePublicModules(req, res, url))) return;
     const viaApiKey = !!bearerToken(req);
     // CSRF only applies to ambient cookie auth; a bearer token is never sent automatically.
     if (!viaApiKey && !["GET", "HEAD"].includes(method)) ensureOrigin(req);

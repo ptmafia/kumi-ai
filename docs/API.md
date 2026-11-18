@@ -686,6 +686,7 @@ Kumi 在本体搭建模式里的工具（不是 HTTP 接口；`server/ontology/b
 | POST | /assets/:id/publish、/assets/:id/unpublish | 把 HTML 页面或项目包发布为应用 / 下线 |
 | POST | /links/:token/open | 登录用户打开工作空间链接，返回 `{ workspaceId, assetId, kind }` |
 | GET | /public/links/:token[/file] | 公开链接（无需登录、按 IP 限流）：内容 / 文件下载（一律 attachment） |
+| OPTIONS / POST | /public/forms/:code/responses | 表单匿名提交（`server/forms/public.ts`，在 CSRF 检查之前、自带 CORS、不认 Cookie；契约 `SubmitBody`）：`{ responseId?, answers, locale?, stepIndex?, complete, clientId?, source?, durationMs?, meta? }` → `{ responseId }`。同一 `responseId` 分步提交覆盖更新，交完再交 409 `already_submitted`。浏览器请求按表单的来源白名单放行（白名单为空回 `Access-Control-Allow-Origin: *`，在白名单里回显 Origin，永不带凭据），否则 403 `origin_not_allowed`；没有 Origin 的接口调用要 `x-submit-key`（401 `bad_submit_key`）。409 `form_paused` / `form_closed`（截止）/ `form_full`；400 `invalid_answers`（`details.fields`：题目 key → 原因）；429 `rate_limited`；正文 ≤ 256KB。完整答卷按「答卷去哪」写进本体「表单答卷」「线索」（类型未发布时只存，发布后补写）。填写页 `GET /f/:code`、预览页 `GET /f/p/:token`、嵌入脚本 `GET /f/embed.js` 不在 `/api` 下（`server/modules/public-router.ts`） |
 | GET | /notifications?cursor=&limit= | 站内通知，新的在前。`assetAvailable` 按「当前用户此刻能不能打开」算；打不开时 `unavailable` 写原因：`deleted`、`no_access` |
 | GET | /notifications/unread-count | 未读数 |
 | POST | /notifications/read | `{ ids? }` 标为已读，不带 ids 为全部 |

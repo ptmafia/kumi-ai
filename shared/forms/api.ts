@@ -49,6 +49,8 @@ export interface FormSummary {
     questionCount: number;
     /** 完成的答卷数 */
     responses: number;
+    /** 所有者的名字（列表的「所有者」列；账号已删时为空） */
+    ownerName: string;
     updatedAt: number;
 }
 

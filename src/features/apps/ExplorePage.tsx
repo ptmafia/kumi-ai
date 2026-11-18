@@ -24,6 +24,9 @@ import { CreateAppDialog, Readiness } from "./CreateAppDialog";
 import { BUILTIN_TEMPLATES, type CreateMode } from "./creation";
 import { TEMPLATE_ICONS } from "./CreateAppDialog";
 import { APP_TAB_LABEL, appsForTab, discoverSections } from "./model";
+import { Badge } from "@/components/ui/badge";
+import { MODULE_ICON, exploreModuleCards } from "@/features/modules/entries";
+import { useModules } from "@/features/modules/useModules";
 import { t } from "@/lib/i18n";
 
 const EMPTY: Record<AppTab, { title: string; description: string }> = {
@@ -42,7 +45,9 @@ type Creating = { mode?: CreateMode; appId?: string; description?: string } | nu
  * 一致性审查附录 A-12：只留「新建应用」一个主入口；模板是「我的」空状态里的示例（点了预填一句）；
  * 把资产库里现成的页面发布成应用这类少用的做法收进旁边的「⋯ → 从模板或资产创建…」，不再和主按钮并列。
  */
-export function ExplorePage({ tab, refresh, role }: { tab: AppTab; refresh: () => Promise<void>; role: Workspace["role"] }) {
+export function ExplorePage({ tab, refresh, role, workspaceId }: { tab: AppTab; refresh: () => Promise<void>; role: Workspace["role"]; workspaceId: string }) {
+  // 「探索」最上面一节「Kumi 自带」（静态稿 01）：开着的官方模块，点开进模块列表；随 Kumi 版本更新，不用安装
+  const modules = exploreModuleCards(useModules(workspaceId));
   const [list, setList] = useState<AppSummary[] | null>(null);
   const [builds, setBuilds] = useState<AppBuild[]>([]);
   const [creating, setCreating] = useState<Creating>(null);
@@ -165,6 +170,37 @@ export function ExplorePage({ tab, refresh, role }: { tab: AppTab; refresh: () =
                 </Button>
               </li>
             ))}
+          </ul>
+        </section>
+      )}
+      {tab === "discover" && modules.length > 0 && (
+        <section data-kumi-modules className="mx-4 mb-6 md:mx-8">
+          <h2 className="mt-1 mb-2.5 flex items-center gap-2 text-ui font-semibold text-ink-2">
+            {t("Kumi 自带")}
+            <Badge variant="info">{t("官方")}</Badge>
+          </h2>
+          <ul aria-label={t("Kumi 自带")} className="m-0 grid list-none grid-cols-1 gap-3.5 p-0 sm:grid-cols-2 xl:grid-cols-3">
+            {modules.map((m) => {
+              const Icon = MODULE_ICON[m.id];
+              return (
+                <li key={m.id}>
+                  <button
+                    type="button"
+                    data-module-card={m.id}
+                    onClick={() => go(m.route)}
+                    className="flex h-full w-full items-start gap-3 rounded-lg border border-border-soft bg-surface p-4 text-left outline-none transition-colors duration-fast ease-standard hover:border-border-strong hover:bg-hover/60 focus-visible:shadow-focus"
+                  >
+                    <span aria-hidden className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent-ink">
+                      <Icon className="size-5" />
+                    </span>
+                    <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                      <span className="truncate text-ui font-semibold text-ink">{m.label}</span>
+                      <span className="line-clamp-2 text-caption text-ink-2">{m.description}</span>
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
           </ul>
         </section>
       )}

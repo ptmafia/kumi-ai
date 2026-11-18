@@ -14,7 +14,7 @@ import { basisField, basisInputs, basisPlacement, measuresAsMetricParts, memoryR
 import { basisScopeIds, coreOption, needsSceneAsk, sceneNote, sceneQuestionField, submitSceneAsk } from "../ontology/scene-ask.ts";
 import { candidateEn } from "../ontology/candidate-en.ts";
 import { normalizeText } from "../../shared/ontology/normalize-text.ts";
-import { activeBuild, buildIntentHint, explicitBuildKind } from "./build-modes.ts";
+import { activeBuild, buildIntentHint, explicitBuildKind, type ModulesOn } from "./build-modes.ts";
 import { foreignReplyNamesNote, glossaryFor, type TermLang } from "../../shared/ontology/term-dictionary.ts";
 import { splitUserContent } from "../../shared/references.ts";
 import { assetHints } from "./workspace-assets.ts";
@@ -168,7 +168,7 @@ export async function kumiTurnHintBody(runId: string, text: string): Promise<str
   }
   // 搭建 / 自动化 / 子任务 / 今天（WP13，审计 #44 #45 #89 #129 #130）：中英日的明确说法是快路（命中即确定）；没命中时看意图判断
   // （每类按评估集定了阈值，拿不准不给强提示——工具说明照样在，模型自己判断）
-  const kinds = intentKindsOf(userText, intent, { missing: status?.missing ?? null });
+  const kinds = intentKindsOf(userText, intent, { missing: status?.missing ?? null, modules: tc.modulesOn });
   // 自动化（shared/automation-intent.ts）：「每周一 10 点把复盘发给我」→ create_automation；「低于 1 就提醒我」→ create_rule。
   // 只在这次运行有自动化工具时（Kumi 自己的顶层对话；自动化自己的会话、评估里没有）；命中时不再给搭建的提示（两者不叠加）
   // 明确说了新建 Agent / 智能体 / 助手时以新建 Agent 为准（搭建的强提示照常给），自动化提示降为一句补充（automationHintPlan）
@@ -177,7 +177,7 @@ export async function kumiTurnHintBody(runId: string, text: string): Promise<str
   let build: string | null = null;
   if (kumi && plan.build) {
     const { basisLang } = await import("../ontology/basis.ts");
-    build = buildIntentHint(userText, { role: tc.ctx.role, build: tc.build, lang: await basisLang(tc), kind: kinds.build, name: kinds.buildName, wish: kinds.wish });
+    build = buildIntentHint(userText, { role: tc.ctx.role, build: tc.build, lang: await basisLang(tc), kind: kinds.build, name: kinds.buildName, wish: kinds.wish, modules: tc.modulesOn });
   }
   // 几件相互独立、每件都要多步做的事（「分别分析 Meta、Google、Shopify 上周表现再出总复盘」，shared/subtasks.ts）：提示用 run_subtasks 同时做
   // 首轮工具满了时 run_subtasks 撤下过（server/engine/tools.ts）：判出几件相互独立的事就在第一次请求前装上（与下面的 today_brief 同一做法）
@@ -236,9 +236,9 @@ export type IntentKinds = {
  * 没命中时用意图判断的结论（开关 on、过了这一类的阈值，submitIntent）。拿不准时全是空——不给强提示，交给主模型。
  * missing：常驻的「还没接」平台；意图判断说「要接 X」、X 又没接时当作接入数据（X 接好了就不提示）
  */
-export function intentKindsOf(text: string, intent: IntentNow | null, o: { missing?: PlatformName[] | null } = {}): IntentKinds {
+export function intentKindsOf(text: string, intent: IntentNow | null, o: { missing?: PlatformName[] | null; modules?: ModulesOn | null } = {}): IntentKinds {
   const v = intent?.value ?? "";
-  const explicit = explicitBuildKind(text);
+  const explicit = explicitBuildKind(text, o.modules);
   const want = platformOfIntent(v);
   const connect = !explicit && want && o.missing?.some((p) => p.key === want.key) ? want : null;
   const build = explicit ?? INTENT_BUILD[v] ?? (connect ? "integration" : null);

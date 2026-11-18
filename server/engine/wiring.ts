@@ -1113,6 +1113,8 @@ async function driveKumiRun(
   // 搭建模式标记（Kumi 自己回答时；被 @ 的 Agent 没有）：ask_user 的搭建规则、页头步数、start_build / end_build 读它
   // 上一次运行被停止 / 失败时暂停的搭建：这次运行开始就接着搭（清掉暂停，页头回到「正在搭建」）
   if (isKumi(agent) && !mentioned) tc.build = await startupStep("readSessionBuild", () => resumeBuild(ctx, sessionId, runId).catch(() => null));
+  // Kumi 自带模块的开关：「做个表单 / 落地页」按它归模块或应用（提示词「搭建」一节与这条消息的强提示）
+  if (isKumi(agent) && !mentioned) tc.modulesOn = await (await import("../modules/settings.ts")).getModuleSettings(ctx.workspaceId).catch(() => null);
   // 运行的中止信号：取消 / 超时 / 排空中止时由 abortRunCascade 触发（MCP 连接等跟随它）
   const runAbort = new AbortController();
   runAbortControllers.set(runId, runAbort);

@@ -2,7 +2,7 @@
  * 界面配置资产的前端逻辑（规则在 shared/ui-config.ts，服务端 server/ui-config/）：项的名字、每一版的改动说明、确认卡的标题、
  * 侧栏提上来的项、失效提示。纯逻辑（node 测试直接加载）；会话里确认后的当场生效与「撤回」在 live.ts。
  */
-import { teamNav, type TeamNavItem } from "@/app/sidebarNav";
+import { allNavItems, moduleNav, type TeamNavItem } from "@/app/sidebarNav";
 import { appRouteRef } from "@/features/apps/appMenu";
 import type { Route } from "@/app/routes";
 import { locale, t } from "@/lib/i18n";
@@ -14,7 +14,7 @@ import { diffUiConfig, isTodaySection, type UiArea, type UiChangeNote, type UiCo
 
 /** 一项的名字：入口用「工作空间」菜单里的名字，应用用名字（没有时「应用」），首页板块用「今天」设置里的类名 */
 export function itemLabel(id: string, labels: Record<string, string> = {}): string {
-  if (id.startsWith("nav:")) return teamNav().find((n) => n.key === id.slice(4))?.label ?? id;
+  if (id.startsWith("nav:")) return allNavItems().find((n) => n.key === id.slice(4))?.label ?? id;
   if (id.startsWith("app:")) return labels[id] ?? t("nav::应用");
   if (isTodaySection(id)) return t(TODAY_KIND_LABEL[id as TodayKind]);
   return id;
@@ -70,10 +70,13 @@ export type PromotedItem =
   | { id: string; kind: "nav"; nav: TeamNavItem; count: number }
   | { id: string; kind: "app"; ref: string; name: string; iconUrl?: string };
 
-export function promotedItems(data: Pick<Bootstrap, "ui" | "automations">): PromotedItem[] {
-  const navs = teamNav();
+/** modules：开着的 Kumi 自带模块（null = 还没取到）；关掉的、还没取到时模块入口不显示 */
+export function promotedItems(data: Pick<Bootstrap, "ui" | "automations">, modules: readonly string[] | null = null): PromotedItem[] {
+  const navs = allNavItems();
+  const off = new Set(moduleNav().filter((m) => !modules?.includes(m.module)).map((m) => m.key as string));
   return (data.ui?.sidebar ?? ([] as UiSidebarEntry[])).flatMap((e): PromotedItem[] => {
     if (e.kind === "app") return [{ id: e.id, kind: "app", ref: e.ref, name: e.name, ...(e.iconUrl ? { iconUrl: e.iconUrl } : {}) }];
+    if (off.has(e.key)) return [];
     const nav = navs.find((n) => n.key === e.key);
     return nav ? [{ id: e.id, kind: "nav", nav, count: e.key === "automations" ? (data.automations ?? 0) : 0 }] : [];
   });

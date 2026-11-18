@@ -258,6 +258,20 @@ export async function startBuild(ctx: Context, sessionId: string, kind: SessionB
 }
 
 /**
+ * 刚建好的会话直接进搭建（POST /sessions 带 build、官方模块编辑器的 AI 面板 server/modules/session.ts）：
+ * 进不了（例如还不能做应用、模块被关了）就删掉这个会话再把原因抛出去，不留空会话。
+ */
+export async function startBuildOrDiscard(ctx: Context, sessionId: string, kind: SessionBuildKind, target?: BuildTarget | null): Promise<SessionBuild> {
+  try {
+    return await startBuild(ctx, sessionId, kind, target ?? null);
+  } catch (e) {
+    const { purgeAsset } = await import("../assets/repo.ts");
+    await purgeAsset(ctx, sessionId).catch(() => {});
+    throw e;
+  }
+}
+
+/**
  * 搭建会话的名字跟着搭建对象走（效果图 04：页头「DTC 投放」，不是第一句话，也不是「公共本体」）：
  * 标记里有搭建对象的名字、会话名还不是它、用户没自己改过会话名（keepName）时改会话名（资产名跟着改）。
  * 页头跟着 build_mode 事件里的名字改（前端 onBuild），侧栏在运行结束刷新时跟上。失败只记日志。
@@ -451,12 +465,46 @@ const targetText = (b: SessionBuild): string => {
  * 日常问答里「怎么判断是不是搭建、是哪一种」（系统提示词 build-mode 一节，只给 Kumi）。五种搭建各给正反例（中英日），
  * 显式说法直接进入，愿望 / 抱怨先问一次（选项写搭建种类），不是搭建的照常回答。
  */
+/** 工作空间里 Kumi 自带模块开没开（server/modules/settings.ts getModuleSettings；不给 = 都开着，与默认一致） */
+export type ModulesOn = Partial<Record<"form" | "landing_page", boolean>>;
+const moduleOn = (m: ModulesOn | null | undefined, id: "form" | "landing_page"): boolean => m?.[id] !== false;
+
+/**
+ * 应用与 Kumi 自带模块的两行：表单模块开着时「表单 / 问卷 / 留资」归 form（应用那行不再举表单的例子），关着时照旧归应用；
+ * 落地页模块开着时多一行 landing_page。只替换措辞、不加长（系统提示词 ≤ 8,100 tokens，tests/kumi-ontology-scope.test.ts）。
+ */
+function appAndModuleLines(m: ModulesOn | null | undefined): string[] {
+  const form = moduleOn(m, "form");
+  const lp = moduleOn(m, "landing_page");
+  // i18n-ignore：给模型看的固定说明（例句故意三语）
+  const app = form
+    ? "- app 应用：要一个能反复打开、别人也能用的东西——看板、仪表盘、报表页、小工具、给老板点的页面。例：「做个看板，每周看各渠道 ROAS」「Make a dashboard for weekly ROAS by channel」「週次ダッシュボードを作って」。只想现在看一眼数、出一张图、做一张卡片不是应用。"
+    : "- app 应用：要一个能反复打开、别人也能用的东西——看板、仪表盘、报表页、表单、收集表、小工具、给老板点的页面。例：「做个看板，每周看各渠道 ROAS」「帮我做一个收集达人报价的表单」「Make a dashboard for weekly ROAS by channel」「Create a form where the team can log deals」「週次ダッシュボードを作って」「見積もりを集めるフォームを作って」。只想现在看一眼数、出一张图、做一张卡片不是应用。";
+  // i18n-ignore：同上
+  const mod =
+    form && lp
+      ? "- form 表单 / landing_page 落地页（Kumi 自带，不做成应用）：问卷、报名、留资 → form；落地页、LP → landing_page。例：「做个满意度问卷」「Create a sign-up form」「アンケートを作って」「给新品做个落地页」。"
+      : form
+        ? "- form 表单（Kumi 自带，不做成应用）：问卷、报名、留资。例：「做个满意度问卷」「Create a sign-up form」「アンケートを作って」。"
+        : lp
+          ? "- landing_page 落地页（Kumi 自带）：例「做个落地页」「Build a landing page」。"
+          : "";
+  return mod ? [app, mod] : [app];
+}
+
+/** 日常问答里的「搭建」一节；modules 决定表单 / 落地页归模块还是归应用 */
+export function buildIntentSection(modules?: ModulesOn | null): string {
+  return [BUILD_INTENT_HEAD, ...appAndModuleLines(modules), ...BUILD_INTENT_TAIL].join("\n");
+}
+
 // i18n-ignore：给模型看的固定说明（例句故意三语）
-export const BUILD_INTENT_SECTION = [
+const BUILD_INTENT_HEAD = [
   "## 搭建",
   "用户要新建或完善本体、做应用、接入外部平台的数据、接入 MCP 服务、把做法写成技能、新建或修改 Agent 时，先调用 start_build 进入对应的搭建模式，再按搭建模式的做法一步步来。进入之前不要 load_skill、不要写代码、不要建规则、不要先去查数据或外部系统——那是进入以后的事。日常问答里不要改本体草稿、不要建集成或 MCP 连接、不要发布应用、不要建 Agent。",
-  "六种搭建（kind）：",
-  "- app 应用：要一个能反复打开、别人也能用的东西——看板、仪表盘、报表页、表单、收集表、小工具、给老板点的页面。例：「做个看板，每周看各渠道 ROAS」「帮我做一个收集达人报价的表单」「Make a dashboard for weekly ROAS by channel」「Create a form where the team can log deals」「週次ダッシュボードを作って」「見積もりを集めるフォームを作って」。只想现在看一眼数、出一张图、做一张卡片不是应用。",
+  "搭建种类（kind）：",
+].join("\n");
+// i18n-ignore：给模型看的固定说明（例句故意三语）
+const BUILD_INTENT_TAIL = [
   "- integration 接入数据：把业务数据平台（广告、电商、分析、CRM 的结构化数据：Shopify、Meta 广告、Google Ads、GA4、TikTok / 抖音、LINE 広告、小红书……）的数据接进来，作为本体的数据源。例：「接一下 Shopify」「把 Meta 广告账户的数据接进来」「抖音的数也想一起看」「Connect Shopify」「Pull in our Google Ads data」「Shopify をつないで」「Meta 広告のデータを取り込んで」。",
   "- mcp 接入 MCP：让 Kumi 在对话里直接用一个外部工具、文档或协作服务（Notion、飞书文档、Slack、HubSpot、Backlog、Linear、GitHub、Figma、Ptengine……）——翻文档、查线索、看聊天记录、查网站访问。例：「接上 Ptengine」「把我们的 Notion 连上」「连上我们的 Notion」「接入飞书文档的 MCP 服务」「Hook up our Notion」「Add the HubSpot MCP server」「Notion を接続して」「Backlog を MCP サーバーとしてつなぎたい」。这类服务即使工作空间里已经有同名的系统集成，用户说「连上 / 接入 / 想让 Kumi 能读、能查」时仍是 mcp（系统集成是给本体拉数用的）。",
   "- ontology 本体：让 Kumi 懂业务——新建或完善本体、场景本体、对象类型、分组方式、口径、关系。复盘、某次活动、某个场景 / 业务默认是新建场景本体（start_build 带 layer: \"scenario\"），只有明确要改公共本体、共用对象、全团队口径时才是 core。例：「帮我搭一个分析投放的本体」「给会员运营建一个场景本体」「让 Kumi 懂我们的活动是怎么分组的」「Kumi 老是分不清 SKU 和商品系列」「Build me an ontology for ad spend」「商品とブランドの関係を Kumi がわかってくれない」。",
@@ -466,7 +514,9 @@ export const BUILD_INTENT_SECTION = [
   "1. 明确说了要做 / 搭 / 建 / 接 / 连 / 存成技能（动词 + 对象），就直接调 start_build，不先问、不先查。",
   "2. 只说了愿望或抱怨、没说要做什么（「我想以后每周不用手动拉数了」「给老板一个能自己点的页面」「我们的订单数据 Kumi 看不到」「Notion 里的投放日历想让 Kumi 也能翻」「要是 Kumi 能直接查 HubSpot 的线索就好了」「I'm tired of pulling numbers by hand」「Slack の過去のやりとりを Kumi が見られたらいいのに」）：先用 ask_user 问一次，单选，选项写搭建种类的名字（应用 / 接入数据 / 接入 MCP / 本体 / 技能 / Agent，按用户的语言）加一句会做成什么，最可能的那项标推荐、但不写 default（不替用户预选）；不要先去查数据、不要直接给替代做法。用户跳过或没选时不要替他选、不要进入任何搭建，照常回答他能问的部分。",
   "3. 不是搭建，照常回答、不调 start_build：问概念（「本体是什么」「技能和应用有什么区别」「Agent 和技能有什么区别」）、问数（「Shopify 上周卖了多少」「帮我分析下 Meta 的花费」）、用已经接好的东西（「Notion 里那份 Q4 投放计划写了啥」「Shopify 还在同步吗」）、核对看板上的数、写文案、把结论做成一张图或卡片。",
-].join("\n");
+];
+/** 模块都开着时的「搭建」一节（测试与文档用） */
+export const BUILD_INTENT_SECTION = buildIntentSection();
 
 /** 这个角色能进哪些搭建：编辑者以上能搭建；接入 MCP 只有所有者 */
 export function buildKindsFor(role: Context["role"] | undefined): SessionBuildKind[] {
@@ -507,6 +557,12 @@ const AGENT_CUE = new RegExp(
 
 /** 明确的搭建说法（三语）：命中时在这条消息前加一句强提示。只认「动词 + 对象」，看板 / Notion 单独出现不算（门槛 D08 反例） */
 const BUILD_CUES: [SessionBuildKind, RegExp][] = [
+  // Kumi 自带模块（模块开着时优先于应用，见 explicitBuildKind）：做个表单 / 问卷 / 调查 / 留资 / 报名表；做个落地页 / LP / landing page。
+  // 「做个调查分析 / 调查报告」不是表单
+  // i18n-ignore：按用户的话认「做个表单 / 问卷」（快路：没命中只会不给强提示，模型照提示词「搭建」一节自己判断）
+  ["form", /(做|建|搭|弄|生成|创建|新建)(一?个|一?份|一?张|一下)?[^，。？?！!]{0,14}(表单|问卷|调查(?!分析|报告|一下|研究)|收集表|报名表|留资)|\b(make|build|create|set up)\b[^.?!]{0,30}\b(form|survey|questionnaire)s?\b|(フォーム|アンケート)[^。？]{0,10}(を)?(作|つく)/i],
+  // i18n-ignore：按用户的话认「做个落地页 / LP」（快路：没命中只会不给强提示，模型照提示词「搭建」一节自己判断）
+  ["landing_page", /(做|建|搭|弄|生成|创建|新建)(一?个|一?张|一?版|一下)?[^，。？?！!]{0,14}(落地页|\blp\b|landing ?page)|\b(make|build|create|set up)\b[^.?!]{0,30}\b(landing ?pages?|lp)\b|(ランディングページ|\blp\b)[^。？]{0,10}(を)?(作|つく)/i],
   ["app", /(做|建|搭|弄|生成|创建|新建)(一?个|一?张|一?份)?[^，。？?！!]{0,14}(看板|仪表盘|报表页|表单|收集表|小工具|应用|页面)|\b(make|build|create|set up)\b[^.?!]{0,30}\b(dashboard|form|app|tracker|portal)\b|(ダッシュボード|フォーム|アプリ)[^。？]{0,10}(を)?(作|つく)/i],
   ["integration", /(接一下|接入|接进来|接上|对接|导入)[^，。？?]{0,10}(shopify|meta|google ?ads|ga4|tiktok|抖音|小红书|line|广告账户|店铺)|(shopify|meta|google ?ads|ga4|tiktok|抖音)[^，。？?]{0,12}(的数据|数据)?[^，。？?]{0,4}(接进来|接入|接一下|导进来)|\b(connect|pull in|hook up|integrate)\b[^.?!]{0,30}\b(shopify|google ads|meta|ga4|tiktok)\b|(shopify|meta|google ?広告|ga4|tiktok)[^。？]{0,16}(つないで|接続|取り込)/i],
   // Ptengine 只有 MCP 接入（官方 MCP 服务 + OAuth），「接上 Ptengine」按 MCP
@@ -518,11 +574,19 @@ const BUILD_CUES: [SessionBuildKind, RegExp][] = [
   ["skill", /(存成|写成|做成|保存成|沉淀成|整理成)(一?个)?技能|(做法|步骤|套路|流程|方法|思路)[^，。？?]{0,6}(存下来|保存下来|存起来)|\bas a skill\b|\binto a skill\b|\bsave this (approach|method|process|workflow|playbook)\b|スキル(に|として)|(やり方|手順)を保存/i],
 ];
 
-/** 这句话命中的明确搭建种类（只有一种时返回；没有或多种返回 null） */
-export function explicitBuildKind(text: string): SessionBuildKind | null {
+/**
+ * 这句话命中的明确搭建种类（只有一种时返回；没有或多种返回 null）。
+ * modules：工作空间里 Kumi 自带模块开没开（不给 = 都开着）。开着时表单 / 问卷归 form、落地页归 landing_page（同时像应用时以模块为准）；
+ * 关着时这两种说法不算，表单照旧归应用。既像表单又像落地页（「做个留资落地页」）时是落地页。
+ */
+export function explicitBuildKind(text: string, modules?: ModulesOn | null): SessionBuildKind | null {
   const t = String(text ?? "").slice(0, 600);
-  const found = BUILD_CUES.map(([k, re]) => [k, re.exec(t)] as const).filter((x): x is readonly [SessionBuildKind, RegExpExecArray] => !!x[1]);
+  const found = BUILD_CUES.filter(([k]) => (k !== "form" && k !== "landing_page") || moduleOn(modules, k))
+    .map(([k, re]) => [k, re.exec(t)] as const)
+    .filter((x): x is readonly [SessionBuildKind, RegExpExecArray] => !!x[1]);
   let hits = found.map(([k]) => k);
+  if (hits.includes("landing_page")) hits = hits.filter((k) => k !== "form" && k !== "app");
+  if (hits.includes("form")) hits = hits.filter((k) => k !== "app");
   // 「把 Notion 接进来」既像接入又像 MCP：Notion 这类服务按 MCP（见提示词里的区分）
   if (hits.includes("mcp") && hits.includes("integration")) return "mcp";
   // 既像应用又像 Agent（「建一个 Agent，帮我做看板」「Build a dashboard for the agent」）：先说到的那个对象是要做的东西
@@ -584,9 +648,9 @@ export function wishQuestion(text: string, lang: "zh" | "en" | "ja", kinds: Sess
  * o.kind：要进的搭建（调用方按快路 explicitBuildKind 或意图判断算好，server/engine/intent-hints.ts intentKindsOf；不给时按快路算）；
  * o.name：搭建对象的名字（要接的平台）；o.wish：意图判断判出模糊的愿望
  */
-export function buildIntentHint(text: string, o: { role?: Context["role"]; build?: SessionBuild | null; lang?: "zh" | "en" | "ja"; kind?: SessionBuildKind | null; name?: string; wish?: { recommend?: SessionBuildKind } | null }): string | null {
+export function buildIntentHint(text: string, o: { role?: Context["role"]; build?: SessionBuild | null; lang?: "zh" | "en" | "ja"; kind?: SessionBuildKind | null; name?: string; wish?: { recommend?: SessionBuildKind } | null; modules?: ModulesOn | null }): string | null {
   if (activeBuild(o.build)) return null;
-  const kind = o.kind === undefined ? explicitBuildKind(text) : o.kind;
+  const kind = o.kind === undefined ? explicitBuildKind(text, o.modules) : o.kind;
   if (!kind) {
     const q = wishQuestion(text, o.lang ?? "zh", buildKindsFor(o.role), { wish: o.wish });
     // i18n-ignore：给模型看的提示
@@ -629,11 +693,11 @@ function resumeRule(b: SessionBuild | null | undefined, runStartedAt?: number): 
  * 系统提示词的「搭建模式」一节（section build-mode）：进行中时写这种搭建的做法；日常问答时只有一行怎么进入（只给 Kumi）。
  * 内容只随模式与目标变（不含步数），模式不切换时这一节不变，缓存照样命中。
  */
-export function buildModeSectionText(b: SessionBuild | null | undefined, o: { kumi: boolean; role?: Context["role"]; runStartedAt?: number }): string | undefined {
+export function buildModeSectionText(b: SessionBuild | null | undefined, o: { kumi: boolean; role?: Context["role"]; runStartedAt?: number; modules?: ModulesOn | null }): string | undefined {
   const active = activeBuild(b);
   if (!active) {
     if (!o.kumi) return undefined;
-    return BUILD_INTENT_SECTION + roleBuildRule(o.role) + resumeRule(b, o.runStartedAt);
+    return buildIntentSection(o.modules) + roleBuildRule(o.role) + resumeRule(b, o.runStartedAt);
   }
   const m = BUILD_MODES[active.kind];
   // i18n-ignore：给模型看的固定说明
@@ -670,7 +734,8 @@ export type BuildToolKit = {
 export const START_BUILD_DESCRIPTION =
   "进入搭建模式：这个对话接下来就能用搭建工具（下一步起生效），页头显示搭建进度；结果里带着要按的内置技能说明，照着做即可，不用再 load_skill。已经在同一种搭建里时只更新名称。" +
   "用户明确要做 / 搭 / 接 / 连 / 存成技能时第一步就调它，不要先 load_skill、写代码、查数据：" +
-  "app = 看板、仪表盘、报表页、表单、小工具、给别人点的页面（「做个看板」「Make a dashboard」「フォームを作って」）；" +
+  "app = 看板、仪表盘、报表页、小工具、给别人点的页面（「做个看板」「Make a dashboard」）；" +
+  "form / landing_page = Kumi 自带的表单（问卷、报名、留资：「做个问卷」「フォームを作って」）/ 落地页（「做个落地页」「Build a landing page」），不做成应用；模块被关掉时会被拒，那时表单改用 app；" +
   "integration = 把广告、电商、分析平台的数据接进来做数据源（Shopify、Meta 广告、Google Ads、GA4、TikTok / 抖音、LINE 広告：「接一下 Shopify」「Pull in our Google Ads data」）；" +
   "mcp = 让 Kumi 在对话里用外部工具或文档服务（Notion、飞书文档、Slack、HubSpot、Backlog：「连上我们的 Notion」「Hook up our Notion」「Notion を接続して」），即使已有同名系统集成也是 mcp；" +
   "ontology = 新建或完善本体、类型、分组、口径（「帮我搭个本体」「让 Kumi 懂我们的活动怎么分组」）；任何语言里的「场景」（scenario、escenario、시나리오……）都是场景本体，建一个每天看数的场景也是 ontology，不是应用、自动化或接入数据；" +

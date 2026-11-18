@@ -1,0 +1,248 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
+import { Check, CircleAlert, History, Lock, MessageSquareOff, Plus, Sparkles } from "lucide-react";
+import type { Bootstrap } from "../../../shared/types";
+import type { ModuleId } from "../../../shared/modules/registry.ts";
+import { EmptyState } from "@/components/EmptyState";
+import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Skeleton } from "@/components/ui/skeleton";
+import { go } from "@/app/useRoute";
+import { ArtifactSplit, type OpenArtifact } from "@/features/conversation/ArtifactSplit";
+import { Composer } from "@/features/conversation/Composer";
+import { JumpToLatest } from "@/features/conversation/JumpToLatest";
+import { LiveStripSlot } from "@/features/conversation/LiveStrip";
+import { LiveHint, RunAnnouncer, RunStatusBar, lastTurnSteps, runStatusCounts } from "@/features/conversation/RunStatus";
+import { Transcript } from "@/features/conversation/Transcript";
+import { LiveAnnounceContext, liveWorkStatus } from "@/features/conversation/WorkCard";
+import { useConversation } from "@/features/conversation/useConversation";
+import { useStickToBottom } from "@/features/conversation/useStickToBottom";
+import { formatListTime } from "@/lib/format";
+import { t } from "@/lib/i18n";
+import { onModuleEdited, type ModuleEditedEvent } from "./moduleEvents";
+import { useModuleSession, type ModuleSessionItem } from "./useModuleSession";
+
+export type { ModuleEditedEvent };
+
+type Props = {
+  assetId: string;
+  module: ModuleId;
+  data: Bootstrap;
+  refresh: () => Promise<void>;
+  /** 发消息前：编辑器先把没存的改动存掉（useModuleDraft 的 flush）；抛出时这条不发 */
+  onBeforeSend?: () => Promise<void>;
+  /** AI 改好了一笔（module_edited）：落地页应用同一组 op、表单换成新草稿 */
+  onEdited?: (e: ModuleEditedEvent) => void;
+  /** AI 这一轮开始 / 结束：编辑器据此进入 / 退出 AI 锁定（用户只能看、能停止） */
+  onRunStateChange?: (running: boolean) => void;
+};
+
+/**
+ * 编辑器右侧的 AI 面板（设计 docs/superpowers/specs/2026-11-18-official-modules-design.md §6.1、§6.4，静态稿 03 / 06 右栏）：
+ * 绑定这份资产的**同一个 Kumi 会话**的紧凑视图——消息流、卡片、输入框、停止都是会话页的同一套部件（useConversation + Transcript + Composer，
+ * 与 Agent 编辑器的调试窄栏同一种排法），不是另一套聊天。顶部「历史」切换这个人在这份资产上的其他对话、或新开一段。
+ */
+export function AiPanel({ assetId, module, data, refresh, onBeforeSend, onEdited, onRunStateChange }: Props) {
+  const { state, switchTo, startNew, reload } = useModuleSession(module, assetId);
+  // AI 改好的一笔交给编辑器：只认这份资产（moduleEvents 按 id 过滤）
+  const edited = useRef(onEdited);
+  edited.current = onEdited;
+  useEffect(() => onModuleEdited(assetId, (e) => edited.current?.(e)), [assetId]);
+  const [starting, setStarting] = useState(false);
+  const newChat = async () => {
+    setStarting(true);
+    try {
+      await startNew();
+    } catch (e) {
+      toast.error(t("没能新开对话：{error}", { error: (e as Error).message }));
+    } finally {
+      setStarting(false);
+    }
+  };
+  const subtitle = module === "form" ? t("这份表单的会话") : t("这个落地页的会话");
+  return (
+    <aside aria-label={t("AI 面板")} data-ai-panel={module} className="flex min-h-0 w-full flex-1 flex-col bg-surface">
+      <div className="flex h-11 shrink-0 items-center gap-2 border-b border-divider pr-2 pl-4">
+        <Sparkles aria-hidden className="size-3.5 shrink-0 text-accent-ink" />
+        <span className="text-ui font-medium text-ink">AI</span>
+        <span className="min-w-0 flex-1 truncate text-caption text-ink-3">{subtitle}</span>
+        {state.status === "ready" && <HistoryMenu sessions={state.sessions} current={state.sessionId} starting={starting} onPick={switchTo} onNew={() => void newChat()} />}
+      </div>
+      {state.status === "loading" ? (
+        <PanelSkeleton />
+      ) : state.status === "forbidden" ? (
+        <div className="flex min-h-0 flex-1 items-center justify-center px-5">
+          <EmptyState compact icon={Lock} title={t("让 AI 改要编辑者权限")} description={state.message || t("可以请工作空间所有者把你设为编辑者。")} />
+        </div>
+      ) : state.status === "error" ? (
+        <div className="flex min-h-0 flex-1 items-center justify-center px-5">
+          <EmptyState
+            compact
+            icon={CircleAlert}
+            title={t("AI 会话没打开")}
+            description={state.message}
+            action={
+              <Button variant="secondary" size="sm" onClick={() => void reload()}>
+                {t("重试")}
+              </Button>
+            }
+          />
+        </div>
+      ) : (
+        <PanelConversation key={state.sessionId} sessionId={state.sessionId} data={data} refresh={refresh} onBeforeSend={onBeforeSend} onRunStateChange={onRunStateChange} module={module} />
+      )}
+    </aside>
+  );
+}
+
+/** 顶部「历史」：这个人在这份资产上的对话（新的在前，当前的打勾）+「新开对话」 */
+function HistoryMenu({ sessions, current, starting, onPick, onNew }: { sessions: ModuleSessionItem[]; current: string; starting: boolean; onPick: (id: string) => void; onNew: () => void }) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" size="sm" data-ai-history disabled={starting}>
+          <History />
+          {t("历史")}
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-72">
+        <DropdownMenuItem data-ai-new onSelect={onNew}>
+          <Plus />
+          <span className="flex-1">{t("新开对话")}</span>
+        </DropdownMenuItem>
+        {sessions.length > 0 && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel className="text-micro font-medium text-ink-3">{t("之前的对话")}</DropdownMenuLabel>
+            {sessions.map((s) => (
+              <DropdownMenuItem key={s.id} data-ai-session={s.id} role="menuitemradio" aria-checked={s.id === current} onSelect={() => onPick(s.id)}>
+                <span className="min-w-0 flex-1 truncate">{s.name}</span>
+                <span className="shrink-0 text-micro text-ink-3 tabular-nums">{formatListTime(s.updatedAt)}</span>
+                <Check aria-hidden className={s.id === current ? "size-3.5 text-ink-2" : "invisible size-3.5"} />
+              </DropdownMenuItem>
+            ))}
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={() => go({ name: "chat", sessionId: current })}>
+              <span className="flex-1">{t("在会话页打开")}</span>
+            </DropdownMenuItem>
+          </>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function PanelSkeleton() {
+  return (
+    <div className="flex flex-col gap-3 px-4 py-6">
+      <Skeleton className="ml-auto h-9 w-3/5" />
+      <Skeleton className="h-4 w-1/3" />
+      <Skeleton className="h-16 w-full" />
+    </div>
+  );
+}
+
+/** 一段对话的紧凑视图：换了对话（历史 / 新开）整个按 sessionId 重新挂载 */
+function PanelConversation({
+  sessionId,
+  data,
+  refresh,
+  module,
+  onBeforeSend,
+  onRunStateChange,
+}: {
+  sessionId: string;
+  data: Bootstrap;
+  refresh: () => Promise<void>;
+  module: ModuleId;
+  onBeforeSend?: () => Promise<void>;
+  onRunStateChange?: (running: boolean) => void;
+}) {
+  const c = useConversation({ sessionId, data, refresh });
+  const [scrollEl, setScrollEl] = useState<HTMLDivElement | null>(null);
+  const [stripShown, setStripShown] = useState(false);
+  const [saving, setSaving] = useState(false);
+  // 资产卡片（报告、图）在面板里打开：盖住对话区（栏头仍可见），关掉回到对话（与 Agent 编辑器的调试窄栏一样）
+  const [open, setOpen] = useState<OpenArtifact | null>(null);
+  const closeArtifact = useCallback(() => setOpen(null), []);
+  const { atBottom, scrollToBottom } = useStickToBottom(scrollEl);
+  const running = c.live.running;
+  const runState = useRef(onRunStateChange);
+  runState.current = onRunStateChange;
+  useEffect(() => runState.current?.(running), [running]);
+  // 卸载（换对话、关编辑器）时解除 AI 锁定
+  useEffect(() => () => runState.current?.(false), []);
+
+  // 发送前先把编辑器里没存的改动存掉；存不了（冲突、网络）就不发，输入留在框里
+  const send = useCallback(async () => {
+    if (onBeforeSend) {
+      setSaving(true);
+      try {
+        await onBeforeSend();
+      } catch (e) {
+        const conflict = (e as { status?: number }).status === 409;
+        toast.error(conflict ? t("内容在别处改过了，重新载入后再发") : t("你的修改还没存好，这条没有发出：{error}", { error: (e as Error).message }));
+        return;
+      } finally {
+        setSaving(false);
+      }
+    }
+    c.composer.onSend();
+  }, [onBeforeSend, c.composer]);
+
+  if (c.status === "notFound" || c.status === "forbidden")
+    return (
+      <div className="flex min-h-0 flex-1 items-center justify-center px-5">
+        <EmptyState compact icon={MessageSquareOff} title={t("这段对话打不开了")} description={t("点「历史 → 新开对话」接着让 AI 改。")} />
+      </div>
+    );
+  if (c.status === "error")
+    return (
+      <div className="flex min-h-0 flex-1 items-center justify-center px-5">
+        <EmptyState
+          compact
+          icon={CircleAlert}
+          title={t("AI 会话没打开")}
+          description={c.loadError}
+          action={
+            <Button variant="secondary" size="sm" onClick={c.retryLoad}>
+              {t("重试")}
+            </Button>
+          }
+        />
+      </div>
+    );
+  if (!c.detail || !c.session) return <PanelSkeleton />;
+  const { live, canEdit } = c;
+  const waiting = live.approvals.length + live.questions.length;
+  return (
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      <div ref={setScrollEl} className="relative min-h-0 flex-1 overflow-y-auto">
+        <LiveAnnounceContext.Provider value={stripShown}>
+          <Transcript variant="panel" {...c.transcript} onRequestReview={undefined} activeArtifact={open?.url ?? open?.content} onOpenArtifact={setOpen} />
+        </LiveAnnounceContext.Provider>
+      </div>
+      <div className="relative shrink-0 px-3 pb-3">
+        <RunAnnouncer activity={c.transcript.liveRun?.activity ?? null} agentName={c.agent?.name ?? ""} finished={c.finishedAnnouncement} />
+        <LiveHint activity={c.transcript.liveRun?.activity ?? null} />
+        <LiveStripSlot turns={c.transcript.turns} scrollRoot={scrollEl} since={c.transcript.liveRun?.activity?.since ?? null} onShown={setStripShown} />
+        <Composer
+          {...c.composer}
+          // 面板里就是改这一份：不切到别的搭建、不「学一下」
+          build={undefined}
+          learn={undefined}
+          status={canEdit && (live.running || waiting > 0) ? <RunStatusBar running={live.running} counts={runStatusCounts(lastTurnSteps(c.transcript.turns), waiting, live.questions.length)} startedAt={live.runStartedAt} waitedMs={live.waitedMs} waitingSince={live.waitingSince} scrollRoot={scrollEl} task={liveWorkStatus(c.transcript.turns)} /> : null}
+          trailing={<JumpToLatest show={!atBottom} onClick={scrollToBottom} />}
+          mode={saving && c.composer.mode === "idle" ? "sending" : c.composer.mode}
+          placeholder={live.running ? c.composer.placeholder : module === "form" ? t("改什么，或者问它…") : t("改哪里，或者问它…")}
+          onSend={() => void send()}
+        />
+      </div>
+      {open && (
+        <div className="absolute inset-0 z-10">
+          <ArtifactSplit artifact={open} onClose={closeArtifact} />
+        </div>
+      )}
+    </div>
+  );
+}

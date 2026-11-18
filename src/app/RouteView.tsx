@@ -42,6 +42,7 @@ const AutomationsPage = page(() => import("@/features/automations/AutomationsPag
 const DecisionsPage = page(() => import("@/features/decisions/DecisionsPage"), "DecisionsPage");
 const AutomationDetailPage = page(() => import("@/features/automations/AutomationDetailPage"), "AutomationDetailPage");
 const LinkLandingPage = page(() => import("./LinkLandingPage"), "LinkLandingPage");
+const ModuleListPage = page(() => import("@/features/modules/ModuleListPage"), "ModuleListPage");
 import type { Route } from "./routes";
 import { canEdit } from "./permissions";
 import { AskKumiCreateRedirect } from "./AskKumiCreateRedirect";
@@ -50,8 +51,9 @@ import { isKumiAgentId, KumiSettingsRedirect } from "./KumiSettingsRedirect";
 import { PageHeader } from "@/components/PageHeader";
 import { EmptyState } from "@/components/EmptyState";
 import { ClipboardList, LayoutPanelTop } from "lucide-react";
+import { loadFormRows } from "@/features/modules/moduleLists";
 
-/** Kumi 官方模块的页面还没接上时的占位（Task 6 / 7 / 12 换成模块列表与编辑器） */
+/** Kumi 官方模块的页面还没接上时的占位（表单的新建 / 编辑器、落地页各页由各自的模块换掉） */
 function ModuleComingSoon({ module }: { module: "form" | "landing_page" }) {
   const form = module === "form";
   return (
@@ -116,7 +118,7 @@ function RouteSwitch({
     case "settings":
       return <SettingsPage key={ws} tab={route.tab} add={route.add} quality={route.quality} focus={route.focus} data={data} refresh={refresh} />;
     case "apps":
-      return <ExplorePage key={ws} tab={route.tab} refresh={refresh} role={data.workspace.role} />;
+      return <ExplorePage key={ws} tab={route.tab} refresh={refresh} role={data.workspace.role} workspaceId={ws} />;
     case "app":
       return <AppPage key={`${ws}/${route.ref}`} appRef={route.ref} refresh={refresh} isPlatformAdmin={!!data.isPlatformAdmin} canEditWorkspace={canEdit(data.workspace.role)} />;
     case "appSettings":
@@ -149,6 +151,17 @@ function RouteSwitch({
     case "automation":
       return <AutomationDetailPage key={route.id} id={route.id} refresh={refresh} />;
     case "forms":
+      return (
+        <ModuleListPage
+          key={ws}
+          module="form"
+          load={loadFormRows}
+          canCreate={canEdit(data.workspace.role)}
+          newRoute={{ name: "formNew" }}
+          rowRoute={(id: string) => ({ name: "formEdit", id })}
+          emptyDescription={t("问卷、报名、线索收集都从这里开始：说一句要收集什么，Kumi 出题给你确认，答卷直接进本体。")}
+        />
+      );
     case "formNew":
     case "formEdit":
       return <ModuleComingSoon module="form" />;

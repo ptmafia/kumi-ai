@@ -69,6 +69,13 @@ const ROUTES: Record<string, { layout: Layout; files?: Files; why?: string }> = 
   automations: { layout: "standard", files: { "src/features/automations/AutomationsPage.tsx": "standard" } },
   decisions: { layout: "standard", files: { "src/features/decisions/DecisionsPage.tsx": "standard" } },
   automation: { layout: "standard", files: { "src/features/automations/AutomationDetailPage.tsx": "standard" } },
+  // Kumi 自带模块：列表页是 ModuleListPage；新建 / 编辑器 / 落地页各页在接上之前是 RouteView 里的占位页（各模块接上时改成自己的归类）
+  forms: { layout: "wide", files: { "src/features/modules/ModuleListPage.tsx": "wide" } },
+  formNew: { layout: "wide", files: { "src/app/RouteView.tsx": "wide" } },
+  formEdit: { layout: "wide", files: { "src/app/RouteView.tsx": "wide" } },
+  landingPages: { layout: "wide", files: { "src/app/RouteView.tsx": "wide" } },
+  landingPageNew: { layout: "wide", files: { "src/app/RouteView.tsx": "wide" } },
+  landingPageEdit: { layout: "wide", files: { "src/app/RouteView.tsx": "wide" } },
   link: { layout: "screen", why: "空间内分享链接的中转页：切到资产所在的空间后就地换成资产地址，不停留" },
   invite: { layout: "screen", why: "邀请页不在应用框架里，是整屏居中的卡片" },
   verifyEmail: { layout: "screen", why: "验证邮箱是整屏居中的卡片" },

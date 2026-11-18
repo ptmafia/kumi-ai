@@ -194,6 +194,9 @@ export async function listForms(ctx: Context): Promise<FormSummary[]> {
     .groupBy("r.formId")
     .getRawMany<{ formId: string; n: string | number }>();
   for (const g of grouped) counts.set(g.formId, Number(g.n));
+  // 列表的「所有者」列（src/features/modules/ModuleListPage.tsx）
+  const ownerIds = [...new Set(assets.map((a) => a.ownerId))];
+  const owners = new Map((await repo(Users).find({ where: { id: In(ownerIds) }, select: { id: true, name: true } })).map((u) => [u.id, u.name]));
   const out: FormSummary[] = [];
   for (const a of assets) {
     const row = rows.get(a.id);
@@ -206,7 +209,7 @@ export async function listForms(ctx: Context): Promise<FormSummary[]> {
     } catch {
       /* 坏数据不挡列表 */
     }
-    out.push({ id: a.id, name: a.name, status: effectiveStatus(row, settings, responses).status, publishedVersion: row.publishedVersion, questionCount, responses, updatedAt: row.updatedAt });
+    out.push({ id: a.id, name: a.name, status: effectiveStatus(row, settings, responses).status, publishedVersion: row.publishedVersion, questionCount, responses, ownerName: owners.get(a.ownerId) ?? "", updatedAt: row.updatedAt });
   }
   return out.sort((x, y) => y.updatedAt - x.updatedAt);
 }

@@ -380,6 +380,8 @@ export type ToolContext = {
    * 只在 Kumi 的顶层运行上有意义（有效配置的搭建开关跟着它）。
    */
   build?: import("../../shared/types.ts").SessionBuild | null;
+  /** 工作空间里 Kumi 自带模块开没开（运行开始时读一次，server/modules/settings.ts）：「做个表单 / 落地页」归模块还是归应用（build-modes.ts explicitBuildKind） */
+  modulesOn?: import("./build-modes.ts").ModulesOn | null;
   /** compileTools 上一次编译出的工具名（搭建模式切换时据此算出要撤掉 / 新加的工具，applyBuildTools） */
   coreToolNames?: string[];
   /**

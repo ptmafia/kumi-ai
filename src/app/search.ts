@@ -10,6 +10,7 @@ import { canStartWith } from "@/features/agents/publish";
 import { sessionDisplayName } from "./sessions";
 import { searchItems as matchItems } from "../../shared/match.ts";
 import { assetRoute } from "./assetRoute";
+import { moduleSearchPages, type ModuleState } from "@/features/modules/entries";
 
 /** 页面、设置项、系统集成（走查 K-06）：label 是界面上的真实名字（设置项写成「工作空间设置 → 模型连接」），keywords 是同义词 */
 export type PageHit = { key: string; label: string; route: Route; kind: "page" | "setting" | "integration" };
@@ -18,8 +19,8 @@ export type SearchResult = { agents: Resource[]; agentsTotal: number; pages: Pag
 /** 每类最多列几个；被截断时末尾给「查看全部」 */
 export const SEARCH_LIMITS = { sessions: 8, agents: 6, pages: 8, integrations: 5, recent: 5, automations: 5, ontology: 6, assets: 6, apps: 5 } as const;
 
-/** ⌘K 里搜的资产类型（内容类）：会话、Agent、应用各有自己的组（应用含装上的商店应用，见 openAppItems），本体走本体索引，配置类在「连接与能力」 */
-export const SEARCH_ASSET_KINDS = ["folder", "page", "file", "message", "table"] as const;
+/** ⌘K 里搜的资产类型（内容类，含官方模块的表单 / 落地页）：会话、Agent、应用各有自己的组（应用含装上的商店应用，见 openAppItems），本体走本体索引，配置类在「连接与能力」 */
+export const SEARCH_ASSET_KINDS = ["folder", "page", "file", "message", "table", "form", "landing_page"] as const;
 /** ⌘K 的资产检索：服务端按名称 / 说明匹配（去空格再比一次）、按权限过滤，最多 SEARCH_LIMITS.assets 个 */
 export const assetSearchPath = (q: string) =>
   `/assets?${new URLSearchParams({ q: q.trim(), limit: String(SEARCH_LIMITS.assets), kind: SEARCH_ASSET_KINDS.join(",") })}`;
@@ -57,7 +58,7 @@ const CONNECTION_KEYWORDS: Record<(typeof CONNECTION_TABS)[number], () => string
 };
 
 /** 能去的页面与设置项（设置只给这个角色看得到的那几页） */
-function pageEntries(role: Role): (PageHit & { keywords: string })[] {
+function pageEntries(role: Role, modules: readonly ModuleState[] | null): (PageHit & { keywords: string })[] {
   const connections = t("连接与能力");
   const pages: (PageHit & { keywords: string })[] = [
     { key: "sessions", label: t("全部会话"), route: { name: "sessions" }, kind: "page", keywords: t("search::会话 归档") },
@@ -65,6 +66,8 @@ function pageEntries(role: Role): (PageHit & { keywords: string })[] {
     { key: "ontology", label: t("本体"), route: { name: "ontology" }, kind: "page", keywords: t("search::对象类型 指标 口径 场景 公共本体 对象") },
     { key: "automations", label: t("kind::自动化"), route: { name: "automations" }, kind: "page", keywords: t("search::定时 每天 每周 每月 报告 盯盘 自动规则 提醒") },
     { key: "apps", label: t("全部应用"), route: { name: "apps", tab: "discover" }, kind: "page", keywords: t("search::应用 安装 探索应用 商店") },
+    // Kumi 自带模块的列表页（开着的才有，静态稿 01）
+    ...moduleSearchPages(modules),
     { key: "connections", label: connections, route: { name: "connections", tab: "integrations" }, kind: "page", keywords: "" },
     ...CONNECTION_TABS.map((tab) => ({
       key: `connections:${tab}`,
@@ -93,14 +96,14 @@ function pageEntries(role: Role): (PageHit & { keywords: string })[] {
  * 全局搜索（spec §5.2）的本地部分：Agent、页面、设置项与系统集成（走查 K-06）。会话不在 bootstrap 里（规模化审查 S-03），
  * 走服务端搜索（sessionSearchPath）。匹配函数先用现有的「小写 + 包含」，统一的匹配函数（拼音、假名）合并后替换。
  */
-export function searchEverything(data: Pick<Bootstrap, "resources">, query: string, opts: { role: Role } = { role: "member" }): SearchResult {
+export function searchEverything(data: Pick<Bootstrap, "resources">, query: string, opts: { role: Role; modules?: readonly ModuleState[] | null } = { role: "member" }): SearchResult {
   const q = query.trim();
   // 「Agent · 开始新会话」只列我能用的：查看者不能发起会话（K-24）；草稿要能编辑它（成员对 Agent 最多查看，只列已发布的）
   const agents = canRun(opts.role) ? data.resources.filter((r) => r.kind === "agent" && canStartWith(r as Resource<AgentConfig>)) : [];
   if (!q) return { agents: agents.slice(0, SEARCH_LIMITS.agents), agentsTotal: agents.length, pages: [], integrationsTotal: 0 };
   // 共用匹配函数（shared/match.ts）：名称（含拼音首字母 / 全拼、假名互通）> 描述 > 同义词，按得分排序
   const matchedAgents = matchItems(agents, q, (a) => ({ name: a.name, description: (a.data as any)?.description }));
-  const pages = matchItems(pageEntries(opts.role), q, (p) => ({ name: p.label, keywords: [p.keywords] }))
+  const pages = matchItems(pageEntries(opts.role, opts.modules ?? null), q, (p) => ({ name: p.label, keywords: [p.keywords] }))
     .slice(0, SEARCH_LIMITS.pages)
     .map(({ keywords: _k, ...p }) => p);
   const matchedIntegrations = matchItems(

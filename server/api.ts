@@ -893,7 +893,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     // 自动化：按时间的 + 本体自动规则的统一列表与操作（server/automations/routes.ts）
     if (parts[0] === "automations" && (await (await import("./automations/routes.ts")).handleAutomationsApi(req, res, ctx, parts, method!, requestLocale(req), { send, json }))) return;
     // Kumi 官方模块（表单、落地页）的工作空间开关与数量（server/modules/settings.ts）
-    if (parts[0] === "modules" && (await (await import("./modules/settings.ts")).handleModulesApi(req, res, ctx, parts, method!, { send, json }))) return;
+    if (parts[0] === "modules" && (await (await import("./modules/settings.ts")).handleModulesApi(req, res, ctx, parts, method!, { send, json }, url, requestLocale(req)))) return;
     // 表单：草稿 / 修订号 / 版本 / 发布 / 回滚 / 状态 / 预览链接 / 提交密钥（server/forms/api.ts，契约 shared/forms/api.ts）
     if (parts[0] === "forms" && (await (await import("./forms/api.ts")).handleFormsApi(req, res, ctx, parts, method!, { send, json }))) return;
     // 界面配置资产：侧栏与首页「今天」的生效界面、表单保存、撤回 / 回退 / 恢复团队默认 / 用这份界面（server/ui-config/routes.ts）
@@ -1803,14 +1803,9 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           });
         if (b.approvalMode) await audit(ctx, "session.approvalMode", created.id, { from: null, to: b.approvalMode, agentId });
         if (b.build && buildModes) {
-          try {
-            const build = await buildModes.startBuild(ctx, created.id, b.build.kind, b.build.target ?? null);
-            return send(res, { ...((await wireSessionWithMode(ctx, created, agent.data as AgentConfig)) as object), build }, 201);
-          } catch (e) {
-            // 进不了搭建模式（例如还不能做应用）：不留空会话
-            await purgeAsset(ctx, created.id).catch(() => {});
-            throw e;
-          }
+          // 进不了搭建模式（例如还不能做应用）：不留空会话（与官方模块 AI 面板新开会话同一条路，server/modules/session.ts）
+          const build = await buildModes.startBuildOrDiscard(ctx, created.id, b.build.kind, b.build.target ?? null);
+          return send(res, { ...((await wireSessionWithMode(ctx, created, agent.data as AgentConfig)) as object), build }, 201);
         }
         return send(res, await wireSessionWithMode(ctx, created, agent.data as AgentConfig), 201);
       }

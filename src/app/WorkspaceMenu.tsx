@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Check, ChevronsUpDown, Compass, LayoutGrid, MoreHorizontal } from "lucide-react";
 import type { Bootstrap } from "../../shared/types";
 import { Button } from "@/components/ui/button";
@@ -12,6 +12,8 @@ import { cn } from "@/lib/utils";
 import { t } from "@/lib/i18n";
 import { canEdit } from "./permissions";
 import { isAppsPage, teamNav, workspaceMenuModel, type WorkspaceMenuModel } from "./sidebarNav";
+import { MODULE_ICON, moduleOfRoute, workspaceModuleItems } from "@/features/modules/entries";
+import { refreshModules, useModules } from "@/features/modules/useModules";
 import { go } from "./useRoute";
 import type { Route } from "./routes";
 
@@ -19,7 +21,8 @@ import type { Route } from "./routes";
 export const workspaceRowLabel = (current: WorkspaceMenuModel["current"]) => (current ? t("工作空间 · {name}", { name: current.label }) : t("nav::工作空间"));
 
 /**
- * 「工作空间」菜单的内容（方案 D）：本体、资产库、自动化（数量）、连接与能力 → 分隔线 →「固定的应用」（最多 3 个，按固定顺序；
+ * 「工作空间」菜单的内容（方案 D）：本体、资产库、自动化（数量）、连接与能力 → 分隔线 →「Kumi 自带」（开着的官方模块：落地页、表单，带数量；静态稿 01）
+ * →「固定的应用」（最多 3 个，按固定顺序；
  * 正在看的应用不在里面时接在后面，没固定的标「正在查看」）→「全部应用」（原「探索应用」页）。当前页那一项打勾、aria-current。
  * 键盘：Radix 菜单——打开后焦点在第一项，↑↓ 移动、首字母跳转、Enter 打开、Esc 关闭并把焦点还给「工作空间」行。
  */
@@ -28,6 +31,11 @@ export function WorkspaceMenuItems({ data, route, model }: { data: Bootstrap; ro
   const mark = (active: boolean) => (active ? { "aria-current": "page" as const, "data-current": "" } : {});
   const item = "gap-2.5 data-[current]:font-medium";
   const tick = (active: boolean) => <Check aria-hidden className={cn("size-3.5 text-ink-2", active ? "visible" : "invisible")} />;
+  // 菜单每次打开时重取一次模块清单：数量随新建 / 删除变，所有者刚在设置里开关过也能马上看到
+  const ws = data.workspace.id;
+  useEffect(() => void refreshModules(ws), [ws]);
+  const modules = workspaceModuleItems(useModules(ws));
+  const currentModule = moduleOfRoute(route);
   return (
     <>
       {teamNav().map((nav) => {
@@ -43,6 +51,19 @@ export function WorkspaceMenuItems({ data, route, model }: { data: Bootstrap; ro
         );
       })}
       <DropdownMenuSeparator />
+      {modules.length > 0 && <DropdownMenuLabel className="pt-1 pb-0.5 text-micro">{t("Kumi 自带")}</DropdownMenuLabel>}
+      {modules.map((m) => {
+        const active = currentModule === m.id;
+        const Icon = MODULE_ICON[m.id];
+        return (
+          <DropdownMenuItem key={m.id} data-module={m.id} {...mark(active)} className={item} onSelect={() => go(m.route)}>
+            <Icon className="text-accent-ink" />
+            <span className="min-w-0 flex-1 truncate">{m.label}</span>
+            {m.count > 0 && <span className="text-caption text-ink-4 tabular-nums">{m.count}</span>}
+            {tick(active)}
+          </DropdownMenuItem>
+        );
+      })}
       {model.apps.length > 0 && <DropdownMenuLabel className="pt-1 pb-0.5 text-micro">{t("固定的应用")}</DropdownMenuLabel>}
       {model.apps.map((app) => {
         const active = openRef === app.ref;
@@ -56,6 +77,8 @@ export function WorkspaceMenuItems({ data, route, model }: { data: Bootstrap; ro
           </DropdownMenuItem>
         );
       })}
+      {/* 有「Kumi 自带」组时「全部应用」单独隔开（静态稿 01），不像是模块组里的一项 */}
+      {modules.length > 0 && <DropdownMenuSeparator />}
       <DropdownMenuItem data-nav="apps" {...mark(isAppsPage(route))} className={item} onSelect={() => go({ name: "apps", tab: "discover" })}>
         <Compass className="text-ink-3" />
         <span className="min-w-0 flex-1 truncate">{t("全部应用")}</span>

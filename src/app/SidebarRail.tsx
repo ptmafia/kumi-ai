@@ -22,6 +22,8 @@ import { badgeLabel } from "@/features/decisions/model";
 import { nextUnreadSession, unreadForTitle } from "./unread";
 import { go } from "./useRoute";
 import { promotedActive, promotedItems, promotedRoute, type PromotedItem } from "@/features/ui-config/model";
+import { enabledModuleIds } from "@/features/modules/entries";
+import { useModules } from "@/features/modules/useModules";
 import { useIsNew } from "@/features/ui-config/live";
 import type { Route } from "./routes";
 
@@ -117,6 +119,7 @@ export function SidebarRail({
   const model = workspaceMenuModel(route, data.apps?.pinned ?? [], current?.info ?? null);
   const openRef = appRouteRef(route);
   const app = openRef ? (model.apps.find((a) => a.ref === openRef) ?? null) : null;
+  const modulesOn = enabledModuleIds(useModules(data.workspace.id));
   return (
     <aside className="flex h-full w-16 shrink-0 flex-col items-center gap-1 overflow-y-auto bg-surface-2 py-2.5">
       {/* 收起时只放标志（展开时是标志 + 字标） */}
@@ -158,7 +161,7 @@ export function SidebarRail({
         </RailButton>
       )}
       {/* 界面配置资产：提到侧栏的入口与应用（与展开时同一组、同一顺序；刚加上的短暂高亮） */}
-      {promotedItems(data).map((item) => (
+      {promotedItems(data, modulesOn).map((item) => (
         <RailPromoted key={item.id} item={item} route={route} />
       ))}
       <div className="mt-auto flex flex-col items-center gap-1 pt-1">

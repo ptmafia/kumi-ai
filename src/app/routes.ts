@@ -37,8 +37,8 @@ export type AutomationTab = (typeof AUTOMATION_TABS)[number];
 /** 应用设置页里的锚点 */
 export const APP_SETTINGS_SECTIONS = ["sharing", "versions", "permissions"] as const;
 export type AppSettingsSection = (typeof APP_SETTINGS_SECTIONS)[number];
-/** Kumi 官方模块编辑器的页签（静态稿 03 / 04、06 / 07）：缺省是「编辑」 */
-export const FORM_TABS = ["edit", "preview", "publish", "analytics"] as const;
+/** Kumi 官方模块编辑器的页签（静态稿 03 / 04、06 / 07）：缺省是「编辑」；逻辑 / 外观 / 语言是编辑器左栏的另外三页 */
+export const FORM_TABS = ["edit", "logic", "theme", "languages", "preview", "publish", "analytics"] as const;
 export type FormTab = (typeof FORM_TABS)[number];
 export const LANDING_PAGE_TABS = ["edit", "preview", "publish", "data"] as const;
 export type LandingPageTab = (typeof LANDING_PAGE_TABS)[number];

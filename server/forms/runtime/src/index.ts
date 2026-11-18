@@ -730,7 +730,8 @@ export function mountSurvey(container: HTMLElement, opts: MountOptions): SurveyH
     // ── 题目 ──
     function renderQuestion(q: Question, n: number): HTMLElement {
         const err = errors[q.key];
-        const wrapQ = h('div', { class: `q${err ? (err === 'other_required' ? ' bad-other' : ' bad') : ''}`, 'data-q': q.id, role: 'group', 'aria-labelledby': `t-${q.id}` });
+        // data-kumi-select：编辑器预览（editor.ts）点题目即选中，按它找到是哪道题
+        const wrapQ = h('div', { class: `q${err ? (err === 'other_required' ? ' bad-other' : ' bad') : ''}`, 'data-q': q.id, 'data-kumi-select': q.id, role: 'group', 'aria-labelledby': `t-${q.id}` });
         if (q.type !== 'consent') {
             const title = h('div', { class: 'qt', id: `t-${q.id}` });
             // 必填星号放在题目前面（题号之后），一眼能看出哪些题必须答。

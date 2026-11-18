@@ -42,7 +42,9 @@ const AutomationsPage = page(() => import("@/features/automations/AutomationsPag
 const DecisionsPage = page(() => import("@/features/decisions/DecisionsPage"), "DecisionsPage");
 const AutomationDetailPage = page(() => import("@/features/automations/AutomationDetailPage"), "AutomationDetailPage");
 const LinkLandingPage = page(() => import("./LinkLandingPage"), "LinkLandingPage");
-const ModuleListPage = page(() => import("@/features/modules/ModuleListPage"), "ModuleListPage");
+const FormsListPage = page(() => import("@/features/forms/FormsListPage"), "FormsListPage");
+const FormNewPage = page(() => import("@/features/forms/FormNewPage"), "FormNewPage");
+const FormEditorPage = page(() => import("@/features/forms/editor/FormEditorPage"), "FormEditorPage");
 import type { Route } from "./routes";
 import { canEdit } from "./permissions";
 import { AskKumiCreateRedirect } from "./AskKumiCreateRedirect";
@@ -51,9 +53,8 @@ import { isKumiAgentId, KumiSettingsRedirect } from "./KumiSettingsRedirect";
 import { PageHeader } from "@/components/PageHeader";
 import { EmptyState } from "@/components/EmptyState";
 import { ClipboardList, LayoutPanelTop } from "lucide-react";
-import { loadFormRows } from "@/features/modules/moduleLists";
 
-/** Kumi 官方模块的页面还没接上时的占位（表单的新建 / 编辑器、落地页各页由各自的模块换掉） */
+/** Kumi 官方模块的页面还没接上时的占位（表单的发布 / 分析、落地页各页由各自的模块换掉） */
 function ModuleComingSoon({ module }: { module: "form" | "landing_page" }) {
   const form = module === "form";
   return (
@@ -151,20 +152,13 @@ function RouteSwitch({
     case "automation":
       return <AutomationDetailPage key={route.id} id={route.id} refresh={refresh} />;
     case "forms":
-      return (
-        <ModuleListPage
-          key={ws}
-          module="form"
-          load={loadFormRows}
-          canCreate={canEdit(data.workspace.role)}
-          newRoute={{ name: "formNew" }}
-          rowRoute={(id: string) => ({ name: "formEdit", id })}
-          emptyDescription={t("问卷、报名、线索收集都从这里开始：说一句要收集什么，Kumi 出题给你确认，答卷直接进本体。")}
-        />
-      );
+      return <FormsListPage key={ws} data={data} />;
     case "formNew":
+      return <FormNewPage key={ws} data={data} />;
     case "formEdit":
-      return <ModuleComingSoon module="form" />;
+      // 发布、分析两页由各自的任务接上之前仍是占位
+      if (route.tab === "publish" || route.tab === "analytics") return <ModuleComingSoon module="form" />;
+      return <FormEditorPage key={`${ws}/${route.id}`} id={route.id} tab={route.tab} data={data} refresh={refresh} />;
     case "landingPages":
     case "landingPageNew":
     case "landingPageEdit":

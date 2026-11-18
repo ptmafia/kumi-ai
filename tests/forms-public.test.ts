@@ -408,3 +408,26 @@ test("runtime generated file matches source", async () => {
   const { renderFormRuntime, OUT } = await import("../scripts/build-form-runtime.mjs" as string);
   assert.equal(await renderFormRuntime(), readFileSync(OUT, "utf8"), "改了 server/forms/runtime/src 要跑 npm run build:form-runtime");
 });
+
+test("editor preview html renders the draft with the selection protocol", async () => {
+  const made = await app.request("/forms", "POST", { name: "预览" });
+  assert.ok(made.status < 300, JSON.stringify(made.body));
+  const def = made.body.draft as FormDef;
+  def.settings = { ...def.settings, forward: { enabled: true, url: "https://hook.example.com/x", method: "POST", headers: [{ name: "Authorization", value: "secret-token" }] } };
+  def.title = { [def.defaultLocale]: "</script><b>标题</b>" };
+  await app.request(`/forms/${made.body.id}/settings`, "PUT", { settings: { collect: { forward: def.settings.forward } } });
+  const saved = await app.request(`/forms/${made.body.id}/draft`, "PUT", { baseRev: made.body.draftRev, def });
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  const r = await app.request(`/forms/${made.body.id}/preview-html`);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.rev, saved.body.rev);
+  const html = r.body.html as string;
+  assert.match(html, /kumi-form:select/, "带选中协议");
+  assert.match(html, /data-kumi-select/);
+  assert.doesNotMatch(html, /secret-token|hook\.example\.com/, "不带答卷转发");
+  assert.doesNotMatch(html, /<\/script><b>/, "标题撑不破 script");
+  // 查看者能看预览；看不到的表单 404
+  const viewer = await app.addMember("viewer");
+  assert.equal((await app.request(`/forms/${made.body.id}/preview-html`, "GET", undefined, viewer)).status, 200);
+  assert.equal((await app.request(`/forms/form_nope/preview-html`)).status, 404);
+});

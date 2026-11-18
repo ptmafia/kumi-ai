@@ -2,6 +2,7 @@
  * 把表单填写端 runtime（server/forms/runtime/src）打成两段 JS 字符串，写进 server/forms/runtime.generated.ts（入库）：
  *   STANDALONE_JS —— 公开填写页 / 预览页（server/forms/public.ts 带 nonce 内联进 HTML）
  *   EMBED_JS      —— /f/embed.js
+ *   EDITOR_JS     —— 编辑器里的预览（GET /api/forms/:id/preview-html，带选中协议，server/forms/runtime/src/editor.ts）
  *
  * 生成物入库：服务端直接 import，不依赖构建顺序；tests/forms-public.test.ts 重新生成并逐字节比对，源改了忘了跑会失败。
  * `npm run build:form-runtime` 单独跑；`npm run build` 开头也会跑。
@@ -56,13 +57,15 @@ async function bundle(entry) {
 
 /** 生成文件的内容（不写盘）：测试拿它和入库文件比 */
 export async function renderFormRuntime() {
-  const [standalone, embed] = await Promise.all([bundle("standalone.ts"), bundle("embed.ts")]);
+  const [standalone, embed, editor] = await Promise.all([bundle("standalone.ts"), bundle("embed.ts"), bundle("editor.ts")]);
   return [
     "// 生成物，不要手改：由 scripts/build-form-runtime.mjs 从 server/forms/runtime/src 打包（npm run build:form-runtime）。",
     "",
     `export const STANDALONE_JS: string = ${JSON.stringify(standalone)};`,
     "",
     `export const EMBED_JS: string = ${JSON.stringify(embed)};`,
+    "",
+    `export const EDITOR_JS: string = ${JSON.stringify(editor)};`,
     "",
   ].join("\n");
 }

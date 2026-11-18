@@ -13,11 +13,11 @@
 import { randomBytes } from "node:crypto";
 import { In } from "typeorm";
 import { repo } from "../db/data-source.ts";
-import { Forms, FormResponses, FormVersions, type FormRow } from "../db/entities.ts";
+import { Forms, FormResponses, FormVersions, Users, type FormRow } from "../db/entities.ts";
 import { fail, now, requireEdit, sha, transaction, type Context } from "../store";
 import { createAsset, getAsset, type LoadedAsset } from "../assets/repo.ts";
 import { findVisible } from "../assets/query.ts";
-import type { Level } from "../assets/acl.ts";
+import { atLeast, type Level } from "../assets/acl.ts";
 import { staleRev } from "../modules/adapter.ts";
 import { recordRevision } from "../modules/revisions.ts";
 import { allQuestions, createBlankForm, isLocale, KEY_PATTERN, normalizeForm, type FormDef, type Locale } from "../../shared/forms/form.ts";
@@ -26,8 +26,15 @@ import { buildTemplate, isTemplateId, type TemplateId } from "../../shared/forms
 import { diffForms, editableOf } from "../../shared/forms/aiEdit.ts";
 import { formDiffSummary } from "../../shared/forms/diff.ts";
 import type { FormRecord, FormSettings, FormStatus, FormSummary, FormVersionDiff, FormVersionInfo } from "../../shared/forms/api.ts";
+import { normalizeLocale, translate, type Locale as UiLocale } from "../../shared/i18n/index.ts";
 
 const asUser = (ctx: Context): Context => ({ ...ctx, trusted: false });
+
+/** 没有请求可看时（Agent 工具）按用户设置的界面语言写给人看的话 */
+export async function userLocale(userId: string): Promise<UiLocale> {
+  const u = await repo(Users).findOne({ where: { id: userId }, select: { id: true, locale: true } });
+  return normalizeLocale(String(u?.locale ?? "")) ?? "zh";
+}
 
 // ── 随机码 ─────────────────────────────────────────────────────────────
 
@@ -125,10 +132,21 @@ export function effectiveStatus(row: Pick<FormRow, "status" | "publishedVersion"
 
 export const formPageUrl = (base: string, code: string) => `${base}/f/${code}`;
 
+/** 转发请求头的值可能是对方接口的凭据：没有编辑权限的人只看到名字 */
+const MASK = "••••••";
+function maskForward(s: FormSettings["collect"]): FormSettings["collect"] {
+  return { ...s, forward: { ...s.forward, headers: s.forward.headers.map((h) => ({ name: h.name, value: h.value ? MASK : "" })) } };
+}
+
 export async function formRecord(ctx: Context, f: LoadedForm, base: string): Promise<FormRecord> {
   const { asset, row } = f;
-  const settings = settingsOf(row);
-  const draft = draftOf(row);
+  const canEdit = atLeast(asset.permission, "edit") && ctx.role !== "viewer" && ctx.role !== "member";
+  let settings = settingsOf(row);
+  let draft = draftOf(row);
+  if (!canEdit) {
+    settings = { ...settings, collect: maskForward(settings.collect) };
+    draft = { ...draft, settings: maskForward(draft.settings) };
+  }
   const completes = await completesOf(ctx.workspaceId, row.id);
   const { status, closedReason } = effectiveStatus(row, settings, completes);
   const latest = await latestVersion(row);
@@ -145,7 +163,7 @@ export async function formRecord(ctx: Context, f: LoadedForm, base: string): Pro
     settings,
     links: code ? { page: formPageUrl(base, code), submitApi: `${base}/api/public/forms/${code}/responses` } : null,
     hasSubmitKey: !!row.submitKeyHash,
-    hasUnpublishedChanges: !!latest && JSON.stringify(editableOf(latest.def)) !== JSON.stringify(editableOf(draft)),
+    hasUnpublishedChanges: !!latest && JSON.stringify(editableOf(latest.def)) !== JSON.stringify(editableOf(draftOf(row))),
     responses: completes,
     permission: asset.permission,
     updatedAt: row.updatedAt,
@@ -195,9 +213,9 @@ export function formLocaleOf(l: string | undefined): Locale {
   return l === "en" ? "en-US" : l === "ja" ? "ja-JP" : "zh-CN";
 }
 
-export async function createForm(ctx: Context, input: { name: string; template?: TemplateId; def?: unknown; locale?: Locale }): Promise<{ id: string; rev: number }> {
+export async function createForm(ctx: Context, input: { name: string; template?: TemplateId; def?: unknown; locale?: Locale }, ui: UiLocale): Promise<{ id: string; rev: number }> {
   requireEdit(ctx);
-  const name = String(input.name ?? "").trim().slice(0, 200) || "未命名表单";
+  const name = String(input.name ?? "").trim().slice(0, 200) || translate(ui, "未命名表单");
   const locale = formLocaleOf(input.locale);
   let def: FormDef;
   if (input.def !== undefined) def = checkDraft(input.def);
@@ -247,25 +265,25 @@ export async function writeDraft(ctx: Context, id: string, baseRev: number, def:
 }
 
 /** 编辑器保存草稿（PUT /draft）：写成功后记一条 source "user" 的修订，快照是改之前的草稿 */
-export async function saveDraft(ctx: Context, id: string, baseRev: number, raw: unknown, label = "编辑器里的修改"): Promise<{ rev: number }> {
+export async function saveDraft(ctx: Context, id: string, baseRev: number, raw: unknown, ui: UiLocale): Promise<{ rev: number }> {
   const { row } = await loadForm(ctx, id, "edit");
   if (row.draftRev !== baseRev) staleRev(row.draftRev);
   const def = checkDraft(raw);
   const rev = await writeDraft(ctx, row.id, baseRev, def);
-  await recordRevision(ctx, { assetId: row.id, rev, label, source: "user", snapshot: row.draft });
+  await recordRevision(ctx, { assetId: row.id, rev, label: translate(ui, "编辑器里的修改"), source: "user", snapshot: row.draft });
   return { rev };
 }
 
 // ── 设置 ───────────────────────────────────────────────────────────────
 
 /** 改发布设置（部分字段）：立即生效；转发地址、事件名等不合法时 400 */
-export async function updateSettings(ctx: Context, id: string, patch: { collect?: Record<string, unknown>; events?: unknown[]; ontology?: Partial<FormSettings["ontology"]> }): Promise<void> {
+export async function updateSettings(ctx: Context, id: string, patch: { collect?: Record<string, unknown>; events?: unknown[]; ontology?: Partial<FormSettings["ontology"]> }, ui: UiLocale): Promise<void> {
   const { row } = await loadForm(ctx, id, "edit");
   const cur = settingsOf(row);
   const collect = { ...cur.collect, ...(patch.collect ?? {}), forward: { ...cur.collect.forward, ...((patch.collect?.forward as object) ?? {}) } };
   const next = normalizeSettings({ collect, events: patch.events ?? cur.events, ontology: { ...cur.ontology, ...(patch.ontology ?? {}) } });
   const issue = lintForm(withSettings(draftOf(row), next)).find((i) => i.code.startsWith("EVENT_") || i.code === "FORWARD_URL_INVALID");
-  if (issue) fail(400, "设置有问题：{reason}", { reason: issue.message });
+  if (issue) fail(400, "设置有问题：{reason}", { reason: issueText(ui, issue) }, { details: { issue: { code: issue.code, text: issue.text, ...(issue.vars ? { vars: issue.vars } : {}) } } });
   await repo(Forms).update({ id: row.id, workspaceId: ctx.workspaceId }, { settings: JSON.stringify(next), updatedAt: now() });
 }
 
@@ -274,9 +292,16 @@ export async function updateSettings(ctx: Context, id: string, patch: { collect?
 /** 发布后的钩子：Task 4 在这里按模板确保「表单答卷」「线索」本体类型存在（设计 §14-4）。现在什么都不做 */
 export async function onFormPublished(_ctx: Context, _formId: string): Promise<void> {}
 
+/** 发布前的问题按界面语言写成一句话（lint 的模板登记在 officialModules 词表里） */
+export const issueText = (ui: UiLocale, i: FormIssue) => translate(ui, i.text, i.vars);
+
 function assertPublishable(def: FormDef): void {
   const issues = lintForm(def);
-  if (issues.length) fail(400, "表单还不能发布：{reason}", { reason: issues[0].message }, { code: "form_not_publishable", details: { issues: issues.map((i: FormIssue) => ({ code: i.code, message: i.message, ...(i.questionId ? { questionId: i.questionId } : {}) })) } });
+  if (issues.length)
+    fail(400, "表单还有 {count} 个问题要先处理，处理完才能发布", { count: issues.length }, {
+      code: "form_not_publishable",
+      details: { issues: issues.map((i: FormIssue) => ({ code: i.code, text: i.text, ...(i.vars ? { vars: i.vars } : {}), ...(i.questionId ? { questionId: i.questionId } : {}) })) },
+    });
 }
 
 async function uniqueCode(): Promise<string> {
@@ -294,8 +319,19 @@ async function publishDef(ctx: Context, row: FormRow, def: FormDef, note: string
   const status = row.status === "paused" ? "paused" : "collecting";
   const t = now();
   await transaction(async () => {
+    // 先按「发布版本还是读到的那个」条件更新：两个人同时发布时后到的那个 0 行 → 409 stale_rev（不让版本主键冲突变成 500）
+    const qb = repo(Forms)
+      .createQueryBuilder()
+      .update()
+      .set({ publishedVersion: version, code, status, updatedAt: t })
+      .where(`id = :id AND "workspaceId" = :ws`, { id: row.id, ws: ctx.workspaceId });
+    if (row.publishedVersion == null) qb.andWhere(`"publishedVersion" IS NULL`);
+    else qb.andWhere(`"publishedVersion" = :pv`, { pv: row.publishedVersion });
+    if (!(await qb.execute()).affected) {
+      const cur = await repo(Forms).findOne({ where: { id: row.id, workspaceId: ctx.workspaceId }, select: { id: true, draftRev: true } });
+      staleRev(cur?.draftRev ?? row.draftRev);
+    }
     await repo(FormVersions).insert({ formId: row.id, version, workspaceId: ctx.workspaceId, def: JSON.stringify(def), publishedBy: ctx.userId, publishedAt: t, note: note?.slice(0, 500) || null });
-    await repo(Forms).update({ id: row.id, workspaceId: ctx.workspaceId }, { publishedVersion: version, code, status, updatedAt: t });
   });
   await onFormPublished(ctx, row.id);
   return { version, code };
@@ -337,7 +373,7 @@ async function versionDef(row: FormRow, version: number): Promise<FormDef> {
 const emptyLike = (def: FormDef): FormDef => ({ ...def, title: {}, description: undefined, steps: [], endings: [], locales: [], welcome: null });
 
 /** 版本差异：:v 与上一版比；"draft" 时草稿与最新发布版比（没发布过就和空表单比） */
-export async function versionDiff(ctx: Context, id: string, v: string): Promise<FormVersionDiff> {
+export async function versionDiff(ctx: Context, id: string, v: string, ui: UiLocale): Promise<FormVersionDiff> {
   const { row } = await loadForm(ctx, id);
   let after: FormDef;
   let against: number | null;
@@ -350,27 +386,28 @@ export async function versionDiff(ctx: Context, id: string, v: string): Promise<
     against = n > 1 ? n - 1 : null;
   }
   const before = against ? await versionDef(row, against) : emptyLike(after);
-  return { version: v === "draft" ? "draft" : Number(v), against, changes: diffForms(before, after), summary: formDiffSummary(before, after) };
+  return { version: v === "draft" ? "draft" : Number(v), against, changes: diffForms(before, after), summary: formDiffSummary(before, after, ui) };
 }
 
 /** 草稿与最新发布版的差异摘要（发布确认卡用）；没发布过时说首次发布 */
-export async function publishSummary(row: FormRow): Promise<string[]> {
+export async function publishSummary(row: FormRow, ui: UiLocale): Promise<string[]> {
   const draft = draftOf(row);
   const latest = await latestVersion(row);
-  if (!latest) return [`首次发布，共 ${allQuestions(draft).length} 题`];
-  const lines = formDiffSummary(latest.def, draft);
-  return lines.length ? lines : ["和已发布的版本相比没有改动，会再发一个相同内容的版本"];
+  if (!latest) return [translate(ui, "首次发布，共 {count} 题", { count: allQuestions(draft).length })];
+  const lines = formDiffSummary(latest.def, draft, ui);
+  return lines.length ? lines : [translate(ui, "和已发布的版本相比没有改动，会再发一个相同内容的版本")];
 }
 
 /** 回滚：把某一版设为草稿（条件写、记一条 user 修订）并发布成新版本 */
-export async function rollbackForm(ctx: Context, id: string, version: number, base: string): Promise<{ version: number; url: string }> {
+export async function rollbackForm(ctx: Context, id: string, version: number, base: string, ui: UiLocale): Promise<{ version: number; url: string }> {
   const { row } = await loadForm(ctx, id, "edit");
   const def = withSettings(await versionDef(row, version), settingsOf(row));
   assertPublishable(def);
   const rev = await writeDraft(ctx, row.id, row.draftRev, def);
-  await recordRevision(ctx, { assetId: row.id, rev, label: `回滚到第 ${version} 版`, source: "user", snapshot: row.draft });
+  const label = translate(ui, "回滚到第 {version} 版", { version });
+  await recordRevision(ctx, { assetId: row.id, rev, label, source: "user", snapshot: row.draft });
   const fresh = (await repo(Forms).findOneBy({ id: row.id, workspaceId: ctx.workspaceId }))!;
-  const r = await publishDef(ctx, fresh, def, `回滚到第 ${version} 版`);
+  const r = await publishDef(ctx, fresh, def, label);
   return { version: r.version, url: formPageUrl(base, r.code) };
 }
 

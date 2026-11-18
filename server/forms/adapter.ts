@@ -4,7 +4,8 @@
  * 模块加载时注册；server/modules/tools.ts 静态 import 这个文件，编辑层工具编译时一定看得到它。
  */
 import { publicBaseUrl } from "../oauth.ts";
-import { fail, type Context } from "../store";
+import { fail } from "../store";
+import { translate } from "../../shared/i18n/index.ts";
 import { registerModuleAdapter, staleRev, type ModuleAdapter } from "../modules/adapter.ts";
 import { editableOf, repairForm, type EditableForm } from "../../shared/forms/aiEdit.ts";
 import { lintForm } from "../../shared/forms/lint.ts";
@@ -12,7 +13,7 @@ import { formDiffSummary } from "../../shared/forms/diff.ts";
 import { createBlankForm, isLocale } from "../../shared/forms/form.ts";
 import { isTemplateId } from "../../shared/forms/templates.ts";
 import {
-  checkDraft, createForm, draftOf, formCounts, formPageUrl, isPublicCode, loadForm, publishForm, publishSummary, setFormStatus, writeDraft,
+  checkDraft, createForm, draftOf, formCounts, formPageUrl, isPublicCode, issueText, loadForm, publishForm, publishSummary, setFormStatus, userLocale, writeDraft,
 } from "./service.ts";
 
 /** AI 交回的东西修成合法定义；修不了（不是对象、没有步骤）时整笔不生效 */
@@ -30,13 +31,14 @@ export const formAdapter: ModuleAdapter<EditableForm> = {
 
   async create(ctx, input) {
     const initial = input.initial;
-    if (isTemplateId(initial)) return createForm(ctx, { name: input.name, template: initial });
+    const ui = await userLocale(ctx.userId);
+    if (isTemplateId(initial)) return createForm(ctx, { name: input.name, template: initial }, ui);
     if (initial && typeof initial === "object") {
       // repairForm 沿用原表单的默认语言：拿 AI 给的默认语言起一份空白表单当底
       const locale = (initial as { defaultLocale?: unknown }).defaultLocale;
-      return createForm(ctx, { name: input.name, def: repaired(createBlankForm(isLocale(locale) ? locale : "zh-CN", input.name), initial) });
+      return createForm(ctx, { name: input.name, def: repaired(createBlankForm(isLocale(locale) ? locale : "zh-CN", input.name), initial) }, ui);
     }
-    return createForm(ctx, { name: input.name });
+    return createForm(ctx, { name: input.name }, ui);
   },
 
   async read(ctx, id) {
@@ -50,9 +52,10 @@ export const formAdapter: ModuleAdapter<EditableForm> = {
     const before = draftOf(row);
     const after = repaired(before, change);
     const rev = await writeDraft(ctx, row.id, baseRev, after);
-    const summary = formDiffSummary(before, after);
-    if (!summary.length) summary.push("没有变化");
-    for (const i of lintForm(after)) summary.push(`发布前要处理：${i.message}`);
+    const ui = await userLocale(ctx.userId);
+    const summary = formDiffSummary(before, after, ui);
+    if (!summary.length) summary.push(translate(ui, "没有变化"));
+    for (const i of lintForm(after)) summary.push(translate(ui, "发布前要处理：{issue}", { issue: issueText(ui, i) }));
     return { rev, summary, event: { form: after } };
   },
 
@@ -89,12 +92,14 @@ export const formAdapter: ModuleAdapter<EditableForm> = {
   async publishPreview(ctx, id, action) {
     const { row } = await loadForm(ctx, id, "edit");
     const url = isPublicCode(row.code) ? formPageUrl(publicBaseUrl(), row.code) : undefined;
+    // 确认卡上给人看：按用户的界面语言
+    const ui = await userLocale(ctx.userId);
     if (action === "publish") {
-      const blocking = lintForm(draftOf(row)).map((i) => i.message);
-      return { url, summary: await publishSummary(row), blocking };
+      const blocking = lintForm(draftOf(row)).map((i) => issueText(ui, i));
+      return { url, summary: await publishSummary(row, ui), blocking };
     }
-    if (!row.publishedVersion) return { url, summary: [], blocking: ["表单还没有发布"] };
-    return { url, summary: [action === "pause" ? "暂停后不再收新的答卷，链接仍能打开" : "恢复后继续收答卷"], blocking: [] };
+    if (!row.publishedVersion) return { url, summary: [], blocking: [translate(ui, "表单还没有发布")] };
+    return { url, summary: [action === "pause" ? translate(ui, "暂停后不再收新的答卷，链接仍能打开") : translate(ui, "恢复后继续收答卷")], blocking: [] };
   },
 
   async stats(ctx, id) {

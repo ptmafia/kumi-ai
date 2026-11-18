@@ -53,13 +53,14 @@ const settingsBody = z
 export async function handleFormsApi(req: IncomingMessage, res: ServerResponse, ctx: Context, parts: string[], method: string, h: Helpers): Promise<boolean> {
   const { send, json } = h;
   const base = publicBaseUrl(req);
+  const ui = requestLocale(req);
   if (parts.length === 1 && method === "GET") return send(res, { forms: await listForms(ctx) }), true;
   if (parts.length === 1 && method === "POST") {
     const b = parse(
       z.object({ name: z.string().max(200), template: z.enum(templateIds).optional(), def: z.unknown().optional(), locale: localeEnum.optional() }).strict(),
       await json(req, DRAFT_MAX),
     );
-    const r = await createForm(ctx, { name: b.name, template: b.template as never, def: b.def, locale: b.locale ?? formLocaleOf(requestLocale(req)) });
+    const r = await createForm(ctx, { name: b.name, template: b.template as never, def: b.def, locale: b.locale ?? formLocaleOf(ui) }, ui);
     return send(res, await getForm(ctx, r.id, base)), true;
   }
   if (!parts[1]) return false;
@@ -68,11 +69,11 @@ export async function handleFormsApi(req: IncomingMessage, res: ServerResponse, 
   if (parts.length === 2 && method === "GET") return send(res, await getForm(ctx, id, base)), true;
   if (parts.length === 3 && sub === "draft" && method === "PUT") {
     const b = parse(z.object({ baseRev: z.number().int().nonnegative(), def: z.unknown() }).strict(), await json(req, DRAFT_MAX));
-    return send(res, await saveDraft(ctx, id, b.baseRev, b.def)), true;
+    return send(res, await saveDraft(ctx, id, b.baseRev, b.def, ui)), true;
   }
   if (parts.length === 3 && sub === "settings" && method === "PUT") {
     const b = parse(settingsBody, await json(req, 128 * 1024));
-    await updateSettings(ctx, id, b.settings as never);
+    await updateSettings(ctx, id, b.settings as never, ui);
     return send(res, await getForm(ctx, id, base)), true;
   }
   if (parts.length === 3 && sub === "publish" && method === "POST") {
@@ -85,10 +86,10 @@ export async function handleFormsApi(req: IncomingMessage, res: ServerResponse, 
     return send(res, await getForm(ctx, id, base)), true;
   }
   if (parts.length === 3 && sub === "versions" && method === "GET") return send(res, { versions: await listVersions(ctx, id) }), true;
-  if (parts.length === 5 && sub === "versions" && parts[4] === "diff" && method === "GET") return send(res, await versionDiff(ctx, id, decodeURIComponent(parts[3]))), true;
+  if (parts.length === 5 && sub === "versions" && parts[4] === "diff" && method === "GET") return send(res, await versionDiff(ctx, id, decodeURIComponent(parts[3]), ui)), true;
   if (parts.length === 3 && sub === "rollback" && method === "POST") {
     const b = parse(z.object({ version: z.number().int().positive() }).strict(), await json(req, 1024));
-    return send(res, await rollbackForm(ctx, id, b.version, base)), true;
+    return send(res, await rollbackForm(ctx, id, b.version, base, ui)), true;
   }
   if (parts.length === 3 && sub === "preview-link" && (method === "POST" || method === "DELETE")) return send(res, await previewLink(ctx, id, base, method === "DELETE")), true;
   if (parts.length === 3 && sub === "submit-key" && method === "POST") return send(res, await resetSubmitKey(ctx, id)), true;

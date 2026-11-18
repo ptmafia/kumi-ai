@@ -8,6 +8,7 @@
  */
 
 import { repairLogic } from './lint.ts';
+import { msg } from '../i18n/index.ts';
 import {
     createEnding, createQuestion, createStep, isLocale, KEY_PATTERN, LOCALES, newId, normalizeForm,
     type Ending, type FormDef, type Locale, type LText, type PageBlocks, type Question, type QuestionType, type Step, type StepItem, type Welcome
@@ -327,17 +328,17 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 export function diffForms(before: FormDef, after: FormDef): FormChange[] {
     const L = before.defaultLocale;
     const out: FormChange[] = [];
-    if (!same(before.title, after.title)) out.push({ op: 'change', text: '表单标题改为「{v}」', vars: { v: label(after.title, L) } });
-    if (!same(before.description, after.description)) out.push({ op: 'change', text: '修改了表单说明' });
+    if (!same(before.title, after.title)) out.push({ op: 'change', text: msg('表单标题改为「{v}」'), vars: { v: label(after.title, L) } });
+    if (!same(before.description, after.description)) out.push({ op: 'change', text: msg('修改了表单说明') });
 
     const bSteps = new Map(before.steps.map(s => [s.id, s]));
     const aSteps = new Map(after.steps.map(s => [s.id, s]));
     for (const s of after.steps) {
         const b = bSteps.get(s.id);
-        if (!b) out.push({ op: 'add', text: '新增步骤「{v}」', vars: { v: label(s.title, L) } });
-        else if (!same(b.title, s.title) || !same(b.description, s.description)) out.push({ op: 'change', text: '步骤「{v}」改了标题或说明', vars: { v: label(s.title, L) } });
+        if (!b) out.push({ op: 'add', text: msg('新增步骤「{v}」'), vars: { v: label(s.title, L) } });
+        else if (!same(b.title, s.title) || !same(b.description, s.description)) out.push({ op: 'change', text: msg('步骤「{v}」改了标题或说明'), vars: { v: label(s.title, L) } });
     }
-    for (const s of before.steps) if (!aSteps.has(s.id)) out.push({ op: 'remove', text: '删除步骤「{v}」', vars: { v: label(s.title, L) } });
+    for (const s of before.steps) if (!aSteps.has(s.id)) out.push({ op: 'remove', text: msg('删除步骤「{v}」'), vars: { v: label(s.title, L) } });
 
     // 按所在步骤的 id 判断「移动」：前面插入或删掉一步时，后面步骤的序号会变，但题目并没有动。
     const items = (d: FormDef) => new Map(d.steps.flatMap((s, si) => s.items.map(it => [it.id, { it, si, stepId: s.id }] as const)));
@@ -346,53 +347,63 @@ export function diffForms(before: FormDef, after: FormDef): FormChange[] {
     for (const [id, { it, si }] of aItems) {
         const b = bItems.get(id);
         const name = it.kind === 'question' ? label(it.title, L) : label(it.content, L);
-        if (!b) out.push({ op: 'add', text: it.kind === 'question' ? '新增题目「{v}」' : '新增说明文字「{v}」', vars: { v: name } });
-        else if (!same(b.it, it)) out.push({ op: 'change', text: it.kind === 'question' ? '修改题目「{v}」' : '修改说明文字「{v}」', vars: { v: name } });
-        else if (b.stepId !== aItems.get(id)!.stepId) out.push({ op: 'change', text: '题目「{v}」移到了第 {n} 步', vars: { v: name, n: si + 1 } });
+        if (!b) out.push({ op: 'add', text: it.kind === 'question' ? msg('新增题目「{v}」') : msg('新增说明文字「{v}」'), vars: { v: name } });
+        else if (!same(b.it, it)) out.push({ op: 'change', text: it.kind === 'question' ? msg('修改题目「{v}」') : msg('修改说明文字「{v}」'), vars: { v: name } });
+        else if (b.stepId !== aItems.get(id)!.stepId) out.push({ op: 'change', text: msg('题目「{v}」移到了第 {n} 步'), vars: { v: name, n: si + 1 } });
     }
     for (const [id, { it }] of bItems) {
-        if (!aItems.has(id)) out.push({ op: 'remove', text: it.kind === 'question' ? '删除题目「{v}」' : '删除说明文字「{v}」', vars: { v: it.kind === 'question' ? label(it.title, L) : label(it.content, L) } });
+        if (!aItems.has(id)) out.push({ op: 'remove', text: it.kind === 'question' ? msg('删除题目「{v}」') : msg('删除说明文字「{v}」'), vars: { v: it.kind === 'question' ? label(it.title, L) : label(it.content, L) } });
     }
     const order = (d: FormDef) => d.steps.map(s => s.items.map(i => i.id).join(',')).join('|');
     if (order(before) !== order(after) && !out.some(c => c.text.includes('移到'))) {
         const keptOrderChanged = [...aItems.keys()].filter(id => bItems.has(id)).join() !== [...bItems.keys()].filter(id => aItems.has(id)).join();
-        if (keptOrderChanged) out.push({ op: 'change', text: '调整了题目顺序' });
+        if (keptOrderChanged) out.push({ op: 'change', text: msg('调整了题目顺序') });
     }
 
     const rules = (d: FormDef) => d.steps.flatMap(s => s.logic);
     const bRules = rules(before), aRules = rules(after);
     if (!same(bRules, aRules)) {
         out.push(bRules.length === aRules.length
-            ? { op: 'change', text: '调整了跳转逻辑（共 {n} 条）', vars: { n: aRules.length } }
-            : { op: aRules.length > bRules.length ? 'add' : 'remove', text: '跳转逻辑从 {a} 条变为 {b} 条', vars: { a: bRules.length, b: aRules.length } });
+            ? { op: 'change', text: msg('调整了跳转逻辑（共 {n} 条）'), vars: { n: aRules.length } }
+            : { op: aRules.length > bRules.length ? 'add' : 'remove', text: msg('跳转逻辑从 {a} 条变为 {b} 条'), vars: { a: bRules.length, b: aRules.length } });
     }
 
     const bEnd = new Map(before.endings.map(e => [e.id, e]));
     const aEnd = new Map(after.endings.map(e => [e.id, e]));
     for (const e of after.endings) {
         const b = bEnd.get(e.id);
-        if (!b) out.push({ op: 'add', text: '新增结束页「{v}」', vars: { v: label(e.title, L) } });
-        else if (!same(b, e)) out.push({ op: 'change', text: '修改结束页「{v}」', vars: { v: label(e.title, L) } });
+        if (!b) out.push({ op: 'add', text: msg('新增结束页「{v}」'), vars: { v: label(e.title, L) } });
+        else if (!same(b, e)) out.push({ op: 'change', text: msg('修改结束页「{v}」'), vars: { v: label(e.title, L) } });
     }
-    for (const e of before.endings) if (!aEnd.has(e.id)) out.push({ op: 'remove', text: '删除结束页「{v}」', vars: { v: label(e.title, L) } });
+    for (const e of before.endings) if (!aEnd.has(e.id)) out.push({ op: 'remove', text: msg('删除结束页「{v}」'), vars: { v: label(e.title, L) } });
 
+    // Kumi：每项一条固定模板（可翻译），不再把名字拼进模板
     const th: Array<[keyof FormDef['theme'], string]> = [
-        ['accent', '强调色'], ['background', '背景色'], ['foreground', '文字色'], ['fontFamily', '字体'], ['radius', '圆角'],
-        ['showProgress', '进度条'], ['showNumbers', '题号'], ['showLanguageSwitcher', '语言切换'], ['showBranding', '品牌标识'], ['autoAdvance', '单选后自动跳题'],
-        ['showStepCount', '步数文字'], ['showDescriptions', '说明文字']
+        ['accent', msg('外观：强调色 {a} → {b}')],
+        ['background', msg('外观：背景色 {a} → {b}')],
+        ['foreground', msg('外观：文字色 {a} → {b}')],
+        ['fontFamily', msg('外观：字体 {a} → {b}')],
+        ['radius', msg('外观：圆角 {a} → {b}')],
+        ['showProgress', msg('外观：进度条 {a} → {b}')],
+        ['showNumbers', msg('外观：题号 {a} → {b}')],
+        ['showLanguageSwitcher', msg('外观：语言切换 {a} → {b}')],
+        ['showBranding', msg('外观：品牌标识 {a} → {b}')],
+        ['autoAdvance', msg('外观：单选后自动跳题 {a} → {b}')],
+        ['showStepCount', msg('外观：步数文字 {a} → {b}')],
+        ['showDescriptions', msg('外观：说明文字 {a} → {b}')],
     ];
-    for (const [k, name] of th) {
-        if (!same(before.theme[k], after.theme[k])) out.push({ op: 'change', text: `外观：${name} {a} → {b}`, vars: { a: String(before.theme[k] ?? '—'), b: String(after.theme[k] ?? '—') } });
+    for (const [k, text] of th) {
+        if (!same(before.theme[k], after.theme[k])) out.push({ op: 'change', text, vars: { a: String(before.theme[k] ?? '—'), b: String(after.theme[k] ?? '—') } });
     }
 
     {
         const was = !!before.welcome?.enabled, now = !!after.welcome?.enabled;
-        if (!was && now) out.push({ op: 'add', text: '新增开始页' });
-        else if (was && !now) out.push({ op: 'remove', text: '移除开始页' });
-        else if (now && !same(before.welcome, after.welcome)) out.push({ op: 'change', text: '修改了开始页' });
+        if (!was && now) out.push({ op: 'add', text: msg('新增开始页') });
+        else if (was && !now) out.push({ op: 'remove', text: msg('移除开始页') });
+        else if (now && !same(before.welcome, after.welcome)) out.push({ op: 'change', text: msg('修改了开始页') });
     }
-    for (const l of after.locales) if (!before.locales.includes(l)) out.push({ op: 'add', text: '新增语言 {v}', vars: { v: l } });
-    for (const l of before.locales) if (!after.locales.includes(l)) out.push({ op: 'remove', text: '移除语言 {v}', vars: { v: l } });
+    for (const l of after.locales) if (!before.locales.includes(l)) out.push({ op: 'add', text: msg('新增语言 {v}'), vars: { v: l } });
+    for (const l of before.locales) if (!after.locales.includes(l)) out.push({ op: 'remove', text: msg('移除语言 {v}'), vars: { v: l } });
     return out;
 }
 

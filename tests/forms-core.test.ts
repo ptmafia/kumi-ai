@@ -96,6 +96,13 @@ test("ai edit keeps existing keys and option values", async () => {
   // 发布预览：首次发布、无阻止项、地址是 /f/<code>
   const pv = await formAdapter.publishPreview(ctx, c.id, "publish");
   assert.deepEqual(pv.blocking, []);
+  assert.match(pv.summary[0], /^首次发布，共 \d+ 题$/);
+  // 确认卡按用户的界面语言写
+  const { repo } = await import("../server/db/data-source.ts");
+  const { Users } = await import("../server/db/entities.ts");
+  await repo(Users).update({ id: "u_forms_ai" }, { locale: "en" });
+  assert.match((await formAdapter.publishPreview(ctx, c.id, "publish")).summary[0], /^First publish, \d+ question/);
+  await repo(Users).update({ id: "u_forms_ai" }, { locale: "zh" });
   const pub = await formAdapter.publish(ctx, c.id, "publish");
   assert.equal(pub.version, 1);
   assert.match(pub.url!, /\/f\/[a-z0-9]{10}$/);
@@ -124,6 +131,8 @@ test("rollback republishes old version", async () => {
   const diff = await app.request(`/forms/${f.id}/versions/2/diff`);
   assert.equal(diff.status, 200, diff.text);
   assert.ok(diff.body.summary.some((s: string) => s.includes("第二版")));
+  const diffEn = await app.request(`/forms/${f.id}/versions/2/diff`, "GET", undefined, { headers: { "x-locale": "en" } });
+  assert.ok(diffEn.body.summary.includes("Form title changed to “第二版”"), diffEn.text);
   const rb = await app.request(`/forms/${f.id}/rollback`, "POST", { version: 1 });
   assert.equal(rb.status, 200, rb.text);
   assert.equal(rb.body.version, 3);
@@ -155,4 +164,25 @@ test("preview link, submit key, settings", async () => {
   assert.equal(s.body.draft.settings.maxResponses, 100, "草稿里的收集规则跟着设置");
   const bad = await app.request(`/forms/${f.id}/settings`, "PUT", { settings: { collect: { forward: { enabled: true, url: "http://x.test" } } } });
   assert.equal(bad.status, 400);
+});
+
+test("concurrent publish: no 500, versions match successes", async () => {
+  const f = await create({ name: "并发", template: "nps" });
+  const rs = await Promise.all([1, 2, 3].map(() => app.request(`/forms/${f.id}/publish`, "POST", {})));
+  for (const r of rs) assert.ok(r.status === 200 || (r.status === 409 && r.body.code === "stale_rev"), r.text);
+  const ok = rs.filter((r) => r.status === 200).length;
+  assert.ok(ok >= 1);
+  assert.equal((await app.request(`/forms/${f.id}/versions`)).body.versions.length, ok);
+});
+
+test("forward header values are masked for non-editors", async () => {
+  const f = await create({ name: "转发" });
+  const s = await app.request(`/forms/${f.id}/settings`, "PUT", { settings: { collect: { forward: { enabled: true, url: "https://hook.example.test/x", headers: [{ name: "Authorization", value: "Bearer secret-123" }] } } } });
+  assert.equal(s.status, 200, s.text);
+  assert.equal(s.body.settings.collect.forward.headers[0].value, "Bearer secret-123", "编辑者看得到");
+  const viewer = await app.addMember("viewer");
+  const g = await app.request(`/forms/${f.id}`, "GET", undefined, viewer);
+  assert.equal(g.status, 200);
+  assert.equal(g.text.includes("secret-123"), false);
+  assert.equal(g.body.settings.collect.forward.headers[0].name, "Authorization");
 });

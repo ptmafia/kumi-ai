@@ -1,0 +1,96 @@
+// 表单的管理接口（契约见 shared/forms/api.ts 文件头；服务在 server/forms/service.ts）。登录或 API Key + 工作空间；写 = 编辑者以上。
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { z } from "zod";
+import { parse, type Context } from "../store";
+import { publicBaseUrl } from "../oauth.ts";
+import { requestLocale } from "../locale.ts";
+import { LOCALES } from "../../shared/forms/form.ts";
+import { TEMPLATES } from "../../shared/forms/templates.ts";
+import {
+  createForm, formLocaleOf, getForm, listForms, listVersions, previewLink, publishForm, resetSubmitKey, rollbackForm, saveDraft, setFormStatus, updateSettings, versionDiff,
+} from "./service.ts";
+
+type Helpers = { send: (res: ServerResponse, data: unknown, status?: number) => void; json: (req: IncomingMessage, max?: number) => Promise<any> };
+
+const DRAFT_MAX = 600 * 1024;
+const templateIds = TEMPLATES.map((t) => t.id) as [string, ...string[]];
+const localeEnum = z.enum(LOCALES);
+
+const collectSchema = z
+  .object({
+    localeDetection: z.enum(["browser", "page", "fixed"]),
+    closesAt: z.string().max(40).nullable(),
+    maxResponses: z.number().int().positive().max(10_000_000).nullable(),
+    oncePerBrowser: z.boolean(),
+    submitMode: z.enum(["step", "final"]),
+    saveProgress: z.boolean(),
+    requireKey: z.boolean(),
+    allowedOrigins: z.array(z.string().max(300)).max(50),
+    forward: z
+      .object({
+        enabled: z.boolean(),
+        url: z.string().max(2000),
+        method: z.enum(["POST", "PUT"]),
+        headers: z.array(z.object({ name: z.string().max(100), value: z.string().max(2000) })).max(20),
+      })
+      .partial(),
+  })
+  .partial()
+  .strict();
+
+const settingsBody = z
+  .object({
+    settings: z
+      .object({
+        collect: collectSchema.optional(),
+        events: z.array(z.record(z.string(), z.unknown())).max(50).optional(),
+        ontology: z.object({ responses: z.boolean(), leads: z.boolean() }).partial().strict().optional(),
+      })
+      .strict(),
+  })
+  .strict();
+
+export async function handleFormsApi(req: IncomingMessage, res: ServerResponse, ctx: Context, parts: string[], method: string, h: Helpers): Promise<boolean> {
+  const { send, json } = h;
+  const base = publicBaseUrl(req);
+  if (parts.length === 1 && method === "GET") return send(res, { forms: await listForms(ctx) }), true;
+  if (parts.length === 1 && method === "POST") {
+    const b = parse(
+      z.object({ name: z.string().max(200), template: z.enum(templateIds).optional(), def: z.unknown().optional(), locale: localeEnum.optional() }).strict(),
+      await json(req, DRAFT_MAX),
+    );
+    const r = await createForm(ctx, { name: b.name, template: b.template as never, def: b.def, locale: b.locale ?? formLocaleOf(requestLocale(req)) });
+    return send(res, await getForm(ctx, r.id, base)), true;
+  }
+  if (!parts[1]) return false;
+  const id = decodeURIComponent(parts[1]);
+  const sub = parts[2];
+  if (parts.length === 2 && method === "GET") return send(res, await getForm(ctx, id, base)), true;
+  if (parts.length === 3 && sub === "draft" && method === "PUT") {
+    const b = parse(z.object({ baseRev: z.number().int().nonnegative(), def: z.unknown() }).strict(), await json(req, DRAFT_MAX));
+    return send(res, await saveDraft(ctx, id, b.baseRev, b.def)), true;
+  }
+  if (parts.length === 3 && sub === "settings" && method === "PUT") {
+    const b = parse(settingsBody, await json(req, 128 * 1024));
+    await updateSettings(ctx, id, b.settings as never);
+    return send(res, await getForm(ctx, id, base)), true;
+  }
+  if (parts.length === 3 && sub === "publish" && method === "POST") {
+    const b = parse(z.object({ note: z.string().max(500).optional() }).strict(), (await json(req, 8 * 1024)) ?? {});
+    return send(res, await publishForm(ctx, id, base, b.note)), true;
+  }
+  if (parts.length === 3 && sub === "status" && method === "POST") {
+    const b = parse(z.object({ status: z.enum(["collecting", "paused"]) }).strict(), await json(req, 1024));
+    await setFormStatus(ctx, id, b.status);
+    return send(res, await getForm(ctx, id, base)), true;
+  }
+  if (parts.length === 3 && sub === "versions" && method === "GET") return send(res, { versions: await listVersions(ctx, id) }), true;
+  if (parts.length === 5 && sub === "versions" && parts[4] === "diff" && method === "GET") return send(res, await versionDiff(ctx, id, decodeURIComponent(parts[3]))), true;
+  if (parts.length === 3 && sub === "rollback" && method === "POST") {
+    const b = parse(z.object({ version: z.number().int().positive() }).strict(), await json(req, 1024));
+    return send(res, await rollbackForm(ctx, id, b.version, base)), true;
+  }
+  if (parts.length === 3 && sub === "preview-link" && (method === "POST" || method === "DELETE")) return send(res, await previewLink(ctx, id, base, method === "DELETE")), true;
+  if (parts.length === 3 && sub === "submit-key" && method === "POST") return send(res, await resetSubmitKey(ctx, id)), true;
+  return false;
+}

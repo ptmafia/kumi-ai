@@ -34,5 +34,15 @@ const dict: Record<string, string> = {
   "内容在别处改过了（现在是第 {currentRev} 版），请重新读取后再改": "This was changed elsewhere (it's now at revision {currentRev}). Reload it before making changes.",
   "找不到这份表单或落地页，或它不属于当前工作空间": "This form or landing page doesn't exist, or it isn't in the current workspace.",
   "这个模块现在还用不了": "This module isn't available yet.",
+  // 表单（server/forms）
+  "草稿格式不对": "The draft isn't in a valid format",
+  "表单太大了（超过 512KB），请减少题目或选项": "The form is too large (over 512 KB). Remove some questions or options.",
+  "字段名「{key}」不合法：只能用小写字母、数字和下划线，并以字母开头": "Field name “{key}” is invalid: use only lowercase letters, digits, and underscores, starting with a letter",
+  "字段名「{key}」重复了，每道题的字段名必须唯一": "Field name “{key}” is used more than once. Each question needs a unique field name.",
+  "设置有问题：{reason}": "There's a problem with the settings: {reason}",
+  "表单还不能发布：{reason}": "The form can't be published yet: {reason}",
+  "表单还没有发布": "The form hasn't been published yet",
+  "找不到第 {version} 版": "Version {version} doesn't exist",
+  "改动不是一份完整的表单（至少要有一个步骤），这次没有生效": "The change isn't a complete form (it needs at least one step), so it wasn't applied",
 };
 export default dict;

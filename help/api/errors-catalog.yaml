@@ -1458,6 +1458,32 @@
     zh: 重新读取最新内容，在它的基础上再改一次。
     en: Reload the latest content and make the change again on top of it.
     ja: 最新の内容を読み込み直し、その上でもう一度変更してください。
+- code: form_not_publishable
+  kind: api
+  status: 400
+  source: server/forms/service.ts
+  troubleshoot: null
+  meaning:
+    zh: 表单还有发布前必须处理的问题（没有题目、选项为空、跳转指向不存在的步骤等），这次没有发布。details.issues 列出全部问题。
+    en: The form still has problems that must be fixed before publishing (no questions, empty options, logic pointing to a missing step, and so on), so it wasn't published. details.issues lists them all.
+    ja: 公開前に直す必要のある問題（設問がない、選択肢が空、存在しないステップへの分岐など）が残っているため、公開されませんでした。details.issues にすべての問題が並びます。
+  action:
+    zh: 按 details.issues 逐条改好草稿，再发布。
+    en: Fix the draft for each item in details.issues, then publish again.
+    ja: details.issues の各項目に沿って下書きを直してから、もう一度公開してください。
+- code: form_not_published
+  kind: api
+  status: 400
+  source: server/forms/service.ts
+  troubleshoot: null
+  meaning:
+    zh: 表单还没发布过，不能暂停或恢复收集。
+    en: The form has never been published, so collection can't be paused or resumed.
+    ja: フォームがまだ公開されていないため、回答の受付を一時停止・再開できません。
+  action:
+    zh: 先发布表单。
+    en: Publish the form first.
+    ja: 先にフォームを公開してください。
 - code: module_disabled
   kind: api
   status: 403

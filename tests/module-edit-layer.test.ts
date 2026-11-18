@@ -84,6 +84,8 @@ function fake(id: ModuleId): ModuleAdapter<string> {
     },
   };
 }
+// 真适配器（server/forms/adapter.ts）随编辑层工具加载时注册：先加载，再用假适配器盖掉
+await import("../server/modules/tools.ts");
 registerModuleAdapter(fake("form"));
 registerModuleAdapter(fake("landing_page"));
 

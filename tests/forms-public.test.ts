@@ -112,7 +112,7 @@ test("cross-origin submit passes without csrf and ignores cookies", async () => 
   assert.equal(row.source, "embed");
   assert.equal(row.status, "complete");
   assert.equal(row.formId, f.id);
-  assert.equal(JSON.parse(row.meta).step, 2);
+  assert.equal(Number(row.step), 2);
   // 白名单为空：任何网站都行，回 *
   assert.equal((await settings(f.id, { allowedOrigins: [] })).status, 200);
   const any = await submit(f.code, full(), { origin: "https://other.example.com" });

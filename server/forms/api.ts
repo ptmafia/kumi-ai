@@ -127,12 +127,12 @@ async function handleAnalytics(req: IncomingMessage, res: ServerResponse, ctx: C
     return send(res, stats), true;
   }
   if (parts.length === 3 && sub === "responses" && method === "GET") {
-    const { listResponses, filterFromQuery } = await A();
-    return send(res, await listResponses(ctx, id, filterFromQuery(query))), true;
+    const { filterFromQuery } = await A();
+    return send(res, await (await import("./responses.ts")).listResponses(ctx, id, filterFromQuery(query))), true;
   }
-  if (parts.length === 4 && sub === "responses" && method === "GET") return send(res, await (await A()).responseDetail(ctx, id, decodeURIComponent(parts[3]!), ui)), true;
+  if (parts.length === 4 && sub === "responses" && method === "GET") return send(res, await (await import("./responses.ts")).responseDetail(ctx, id, decodeURIComponent(parts[3]!), ui)), true;
   if (parts.length === 4 && sub === "responses" && method === "DELETE") {
-    await (await A()).deleteResponse(ctx, id, decodeURIComponent(parts[3]!));
+    await (await import("./responses.ts")).deleteResponse(ctx, id, decodeURIComponent(parts[3]!));
     return send(res, { ok: true }), true;
   }
   if (parts.length === 3 && sub === "export" && method === "GET") {

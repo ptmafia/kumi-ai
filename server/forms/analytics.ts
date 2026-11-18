@@ -1,10 +1,10 @@
 /**
  * 表单分析（设计 §7「分析」、§14-1）：概览、漏斗、逐题统计、答卷列表 / 详情 / 删除、筛选、文字检索；导出在 export.ts。
- * 统计口径照 survey-form backend/src/analytics.ts，数据源换成 form_responses（sqlite 与 pg 同一套写法）：
+ * 统计口径照 survey-form backend/src/analytics.ts，数据源换成 form_responses（sqlite 与 pg 同一套写法；答卷列表在 responses.ts、数据库计数在 counts.ts）：
  *   - 数据库只按 表单 / 状态 / 日期 / 语言 / 来源 过滤（能走 (formId, …) 索引）；按答案筛选与文字检索在内存里做；
- *   - 一次最多读 MAX_ROWS 份（最新的），超过时 truncated；
+ *   - 没有内存筛选时，份数 / 漏斗 / 时长 / 每天 / 分布都用数据库计数（不受上限影响）；要读答案的（逐题分布、内存筛选）一次最多读 MAX_ROWS 份（最新的），超过时 truncated；
  *   - 日期口径：updatedAt（完成的答卷 = 提交时间，未完成的 = 最后一次分步提交）；
- *   - 漏斗：有答卷的人 → 走完第 1..n-1 步 → 提交。meta.step 是「已走完几步」（完成的是步数），见 server/forms/public.ts。
+ *   - 漏斗：有答卷的人 → 走完第 1..n-1 步 → 提交。form_responses.step 是「已走完几步」（完成的是步数），见 server/forms/public.ts。
  * 数字只由这里算：分析页、module_stats（Agent 只转述）、AI 报告（report.ts）都用它。
  */
 import { repo } from "../db/data-source.ts";
@@ -16,12 +16,17 @@ import {
 } from "../../shared/forms/form.ts";
 import { isNonScored } from "../../shared/forms/aiReport.ts";
 import type {
-  ChoiceSummary, FormStats, QuestionStat, ResponseDetail, ResponseFilter, ResponseRow, ResponseStatusFilter, TextAnswer,
+  ChoiceSummary, FormStats, QuestionStat, ResponseFilter, ResponseStatusFilter, TextAnswer,
 } from "../../shared/forms/api.ts";
 import { draftOf, loadForm, publishedDef, type LoadedForm } from "./service.ts";
 
 /** 一次最多读多少份答卷 */
 export const MAX_ROWS = 20_000;
+let readCap = MAX_ROWS;
+/** 测试用：调小读取上限（null 恢复） */
+export function _setReadCapForTests(n: number | null): void {
+  readCap = n ?? MAX_ROWS;
+}
 /** 区间最长天数 */
 const MAX_RANGE_DAYS = 731;
 const DAY = 86_400_000;
@@ -59,10 +64,10 @@ export async function loadDefs(f: LoadedForm): Promise<Defs> {
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const isDay = (s: unknown): s is string => typeof s === "string" && DAY_RE.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`));
-const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * DAY).toISOString().slice(0, 10);
+export const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * DAY).toISOString().slice(0, 10);
 /** 本地日（tz 分钟）在 UTC 里的起点 */
 const dayStart = (day: string, tz: number) => Date.parse(`${day}T00:00:00Z`) - tz * 60_000;
-const localDay = (ms: number, tz: number) => new Date(ms + tz * 60_000).toISOString().slice(0, 10);
+export const localDay = (ms: number, tz: number) => new Date(ms + tz * 60_000).toISOString().slice(0, 10);
 
 export type Range = { from: string; to: string; tz: number; fromMs: number; toMs: number };
 
@@ -78,7 +83,7 @@ export function rangeOf(f: ResponseFilter): Range | null {
   return { from, to, tz, fromMs: dayStart(from, tz), toMs: dayStart(addDays(to, 1), tz) };
 }
 
-const stateOf = (f: ResponseFilter, fallback: ResponseStatusFilter): ResponseStatusFilter => (f.status === "complete" || f.status === "partial" || f.status === "all" ? f.status : fallback);
+export const stateOf = (f: ResponseFilter, fallback: ResponseStatusFilter): ResponseStatusFilter => (f.status === "complete" || f.status === "partial" || f.status === "all" ? f.status : fallback);
 
 /** 轻量行：解析好的答案与 meta */
 export type Loaded = {
@@ -106,7 +111,7 @@ function parse<T>(s: string, fallback: T): T {
   }
 }
 
-function toLoaded(r: FormResponseRow): Loaded {
+export function toLoaded(r: FormResponseRow): Loaded {
   const meta = parse<Record<string, unknown>>(r.meta, {});
   const strMeta: Record<string, string> = {};
   for (const [k, v] of Object.entries(meta)) if (typeof v === "string") strMeta[k] = v;
@@ -117,8 +122,8 @@ function toLoaded(r: FormResponseRow): Loaded {
     locale: r.locale,
     source: r.source,
     durationMs: Number(r.durationMs) || 0,
-    device: typeof meta.device === "string" ? meta.device : "unknown",
-    step: Math.max(0, Math.floor(Number(meta.step) || 0)),
+    device: r.device || "unknown",
+    step: Math.max(0, Math.floor(Number(r.step) || 0)),
     meta: strMeta,
     objectId: r.objectId,
     createdAt: Number(r.createdAt),
@@ -127,8 +132,8 @@ function toLoaded(r: FormResponseRow): Loaded {
   };
 }
 
-/** 按数据库能做的条件读答卷（新的在前），最多 max 份；truncated = 还有更早的 */
-async function loadRows(f: LoadedForm, filter: ResponseFilter, status: ResponseStatusFilter, range: Range | null, max = MAX_ROWS): Promise<{ rows: Loaded[]; truncated: boolean }> {
+/** 数据库能做的条件（表单、状态、日期、语言、来源）；按答案筛选与检索不在这里 */
+export function baseQuery(f: LoadedForm, filter: ResponseFilter, status: ResponseStatusFilter, range: Range | null) {
   const qb = repo(FormResponses)
     .createQueryBuilder("r")
     .where(`r."workspaceId" = :ws AND r."formId" = :f`, { ws: f.row.workspaceId, f: f.row.id });
@@ -136,12 +141,20 @@ async function loadRows(f: LoadedForm, filter: ResponseFilter, status: ResponseS
   if (range) qb.andWhere(`r."updatedAt" >= :a AND r."updatedAt" < :b`, { a: range.fromMs, b: range.toMs });
   if (filter.locale) qb.andWhere("r.locale = :l", { l: filter.locale });
   if (filter.source) qb.andWhere("r.source = :s", { s: filter.source });
-  const list = await qb.orderBy(`r."updatedAt"`, "DESC").addOrderBy("r.id", "DESC").take(max + 1).getMany();
+  return qb;
+}
+
+/** 有没有只能在内存里做的筛选（按答案、文字检索） */
+export const needsScan = (f: ResponseFilter) => !!(f.answers?.length || f.q?.trim());
+
+/** 按数据库能做的条件读答卷（新的在前），最多 max 份；truncated = 还有更早的 */
+async function loadRows(f: LoadedForm, filter: ResponseFilter, status: ResponseStatusFilter, range: Range | null, max = readCap): Promise<{ rows: Loaded[]; truncated: boolean }> {
+  const list = await baseQuery(f, filter, status, range).orderBy(`r."updatedAt"`, "DESC").addOrderBy("r.id", "DESC").take(max + 1).getMany();
   const truncated = list.length > max;
   return { rows: list.slice(0, max).map(toLoaded), truncated };
 }
 
-function numberOf(v: unknown): number | null {
+export function numberOf(v: unknown): number | null {
   if (typeof v === "number" && Number.isFinite(v)) return v;
   if (typeof v === "string" && v.trim() && Number.isFinite(Number(v))) return Number(v);
   return null;
@@ -179,7 +192,7 @@ function textMatch(q: string): (r: Loaded) => boolean {
 }
 
 /** 读并过滤：数据库条件 + 内存里的答案筛选与检索 */
-export async function selectRows(f: LoadedForm, defs: Defs, filter: ResponseFilter, status: ResponseStatusFilter, range: Range | null, max = MAX_ROWS): Promise<{ rows: Loaded[]; truncated: boolean }> {
+export async function selectRows(f: LoadedForm, defs: Defs, filter: ResponseFilter, status: ResponseStatusFilter, range: Range | null, max = readCap): Promise<{ rows: Loaded[]; truncated: boolean }> {
   const r = await loadRows(f, filter, status, range, max);
   let rows = r.rows;
   if (filter.answers?.length) rows = rows.filter(answerMatch(defs, filter.answers));
@@ -189,7 +202,7 @@ export async function selectRows(f: LoadedForm, defs: Defs, filter: ResponseFilt
 
 // ── 标签 ───────────────────────────────────────────────────────────────
 
-const label = (def: FormDef, text: Parameters<typeof tx>[0]) => tx(text, def.defaultLocale, def.defaultLocale);
+export const label = (def: FormDef, text: Parameters<typeof tx>[0]) => tx(text, def.defaultLocale, def.defaultLocale);
 
 function optionLabel(def: FormDef, q: Question, value: string): string {
   if (!hasOptions(q)) return value;
@@ -256,14 +269,14 @@ function keywords(texts: string[], max = 30): Array<{ word: string; count: numbe
 
 // ── 逐题 ───────────────────────────────────────────────────────────────
 
-function median(xs: number[]): number | null {
+export function median(xs: number[]): number | null {
   if (!xs.length) return null;
   const s = [...xs].sort((a, b) => a - b);
   const m = Math.floor(s.length / 2);
   return s.length % 2 ? s[m]! : (s[m - 1]! + s[m]!) / 2;
 }
 
-const firstNpsKey = (defs: Defs) => defs.questions.find((x) => x.q.type === "nps" && !x.deleted)?.q.key ?? null;
+export const firstNpsKey = (defs: Defs) => defs.questions.find((x) => x.q.type === "nps" && !x.deleted)?.q.key ?? null;
 
 const textAnswer = (r: Loaded, text: string, npsKey: string | null): TextAnswer => ({
   responseId: r.id,
@@ -376,23 +389,74 @@ const FUNNEL_RESPONDED = msg("有答卷的人");
 const FUNNEL_STEP = msg("走完第 {n} 步");
 const FUNNEL_SUBMIT = msg("funnel::提交");
 
-/** 一份表单的统计（Agent 的 module_stats 也用它） */
+/** 概览要的计数：按 (状态, 已走完几步) 的份数、完成答卷的时长、每天完成数、分布 */
+export type Counts = {
+  byStep: Array<{ status: string; step: number; n: number }>;
+  avgDurationMs: number | null;
+  medianDurationMs: number | null;
+  perDay: Map<string, number>;
+  breakdown: FormStats["breakdown"];
+};
+
+/** 内存里数（有按答案筛选 / 检索时，在读出来的行上） */
+function countRows(all: Loaded[], sel: Loaded[], tz: number): Counts {
+  const byStep = new Map<string, { status: string; step: number; n: number }>();
+  for (const r of all) {
+    const k = `${r.status}:${r.step}`;
+    const e = byStep.get(k) ?? { status: r.status, step: r.step, n: 0 };
+    e.n++;
+    byStep.set(k, e);
+  }
+  const done = all.filter((r) => r.status === "complete");
+  const durations = done.map((r) => r.durationMs).filter((d) => d > 0);
+  const perDay = new Map<string, number>();
+  for (const r of done) perDay.set(localDay(r.updatedAt, tz), (perDay.get(localDay(r.updatedAt, tz)) ?? 0) + 1);
+  const breakdown: FormStats["breakdown"] = { locales: {}, sources: {}, devices: {} };
+  for (const r of sel) {
+    breakdown.locales[r.locale || "unknown"] = (breakdown.locales[r.locale || "unknown"] ?? 0) + 1;
+    breakdown.sources[r.source] = (breakdown.sources[r.source] ?? 0) + 1;
+    breakdown.devices[r.device] = (breakdown.devices[r.device] ?? 0) + 1;
+  }
+  return { byStep: [...byStep.values()], avgDurationMs: durations.length ? Math.round(durations.reduce((a, b) => a + b, 0) / durations.length) : null, medianDurationMs: median(durations), perDay, breakdown };
+}
+
+/**
+ * 一份表单的统计（Agent 的 module_stats 也用它）。没有按答案筛选 / 检索时，份数、漏斗、时长、每天、分布都在数据库里数（不受读取上限影响）；
+ * 逐题分布要读答案，只读最新 MAX_ROWS 份，超过时 truncated。有按答案筛选 / 检索时全部在读出来的行上算，同样标 truncated。
+ */
 export async function formStats(ctx: Context, id: string, filter: ResponseFilter, ui: UiLocale): Promise<FormStats> {
   const f = await loadForm(ctx, id);
   const defs = await loadDefs(f);
   const def = defs.current;
   const range = rangeOf(filter);
-  const { rows: all, truncated } = await selectRows(f, defs, filter, "all", range);
   const qState = stateOf(filter, "complete");
-  const done = all.filter((r) => r.status === "complete");
-  const total = all.length;
-  const complete = done.length;
+  const tz = range?.tz ?? filter.tz ?? 0;
+  const to = range?.to ?? localDay(Date.now(), tz);
+  const from = range?.from ?? addDays(to, -29);
 
+  let counts: Counts;
+  let sel: Loaded[];
+  let truncated: boolean;
+  if (needsScan(filter)) {
+    const r = await selectRows(f, defs, filter, "all", range);
+    sel = qState === "all" ? r.rows : r.rows.filter((x) => x.status === qState);
+    truncated = r.truncated;
+    counts = countRows(r.rows, sel, tz);
+  } else {
+    const { countInDb } = await import("./counts.ts");
+    counts = await countInDb(f, filter, range, qState, { from, to, tz });
+    const r = await selectRows(f, defs, filter, qState, range);
+    sel = r.rows;
+    truncated = r.truncated;
+  }
+
+  const total = counts.byStep.reduce((a, b) => a + b.n, 0);
+  const complete = counts.byStep.filter((x) => x.status === "complete").reduce((a, b) => a + b.n, 0);
   const n = def.steps.length;
   const funnel: FormStats["funnel"] = [{ kind: "responded", label: translate(ui, FUNNEL_RESPONDED), count: total }];
   let prev = total;
   for (let k = 1; k < n; k++) {
-    const reached = all.filter((r) => r.status === "complete" || r.step >= k).length;
+    const reached = counts.byStep.filter((x) => x.status === "complete" || x.step >= k).reduce((a, b) => a + b.n, 0);
     const c = Math.min(prev, reached);
     funnel.push({ kind: "step", stepIndex: k - 1, label: translate(ui, FUNNEL_STEP, { n: k }), count: c });
     prev = c;
@@ -403,26 +467,8 @@ export async function formStats(ctx: Context, id: string, filter: ResponseFilter
     const drop = funnel[i]!.count - funnel[i + 1]!.count;
     if (drop > 0 && (!biggestDrop || drop > biggestDrop.count)) biggestDrop = { index: i, count: drop };
   }
-
-  const durations = done.map((r) => r.durationMs).filter((d) => d > 0);
-  const tz = range?.tz ?? filter.tz ?? 0;
-  const to = range?.to ?? localDay(Date.now(), tz);
-  const from = range?.from ?? addDays(to, -29);
-  const perDay = new Map<string, number>();
-  for (const r of done) {
-    const d = localDay(r.updatedAt, tz);
-    perDay.set(d, (perDay.get(d) ?? 0) + 1);
-  }
   const daily: FormStats["daily"] = [];
-  for (let d = from; d <= to; d = addDays(d, 1)) daily.push({ day: d, complete: perDay.get(d) ?? 0 });
-
-  const breakdown: FormStats["breakdown"] = { locales: {}, sources: {}, devices: {} };
-  const sel = qState === "all" ? all : all.filter((r) => r.status === qState);
-  for (const r of sel) {
-    breakdown.locales[r.locale || "unknown"] = (breakdown.locales[r.locale || "unknown"] ?? 0) + 1;
-    breakdown.sources[r.source] = (breakdown.sources[r.source] ?? 0) + 1;
-    breakdown.devices[r.device] = (breakdown.devices[r.device] ?? 0) + 1;
-  }
+  for (let d = from; d <= to; d = addDays(d, 1)) daily.push({ day: d, complete: counts.perDay.get(d) ?? 0 });
   const npsKey = firstNpsKey(defs);
   return {
     range: range ? { from: range.from, to: range.to } : null,
@@ -430,92 +476,15 @@ export async function formStats(ctx: Context, id: string, filter: ResponseFilter
     complete,
     partial: total - complete,
     completionRate: total ? complete / total : null,
-    avgDurationMs: durations.length ? Math.round(durations.reduce((a, b) => a + b, 0) / durations.length) : null,
-    medianDurationMs: median(durations),
+    avgDurationMs: counts.avgDurationMs,
+    medianDurationMs: counts.medianDurationMs,
     funnel,
     biggestDrop,
     daily,
-    breakdown,
+    breakdown: counts.breakdown,
     questions: defs.questions.map((ref) => summarize(def, ref, sel, npsKey)),
     truncated,
   };
-}
-
-// ── 答卷列表 / 详情 / 删除 ─────────────────────────────────────────────
-
-function toRow(r: Loaded, npsKey: string | null, steps: number): ResponseRow {
-  return {
-    id: r.id,
-    status: r.status,
-    version: r.version,
-    locale: r.locale,
-    source: r.source,
-    device: r.device,
-    durationMs: r.durationMs || null,
-    // 停在第几步：完成的是最后一步；未完成的是已走完的步数 + 1
-    lastStep: r.status === "complete" ? steps : Math.min(steps, r.step + 1),
-    nps: npsKey ? numberOf(r.answers[npsKey]) : null,
-    createdAt: r.createdAt,
-    updatedAt: r.updatedAt,
-  };
-}
-
-/** 游标 = 上一页最后一份的 updatedAt + id（新的在前） */
-const cursorOf = (r: Loaded) => `${r.updatedAt}:${r.id}`;
-function afterCursor(cursor: string | undefined): (r: Loaded) => boolean {
-  const m = /^(\d+):(.+)$/.exec(cursor ?? "");
-  if (!m) return () => true;
-  const t = Number(m[1]);
-  const id = m[2]!;
-  return (r) => r.updatedAt < t || (r.updatedAt === t && r.id < id);
-}
-
-export async function listResponses(ctx: Context, id: string, filter: ResponseFilter & { cursor?: string; limit?: number }): Promise<{ total: number; items: ResponseRow[]; nextCursor: string | null; truncated: boolean }> {
-  const f = await loadForm(ctx, id);
-  const defs = await loadDefs(f);
-  const limit = Math.min(100, Math.max(1, Math.floor(filter.limit ?? 20) || 20));
-  const { rows, truncated } = await selectRows(f, defs, filter, stateOf(filter, "all"), rangeOf(filter));
-  const rest = rows.filter(afterCursor(filter.cursor));
-  const page = rest.slice(0, limit);
-  const npsKey = firstNpsKey(defs);
-  return { total: rows.length, items: page.map((r) => toRow(r, npsKey, defs.current.steps.length)), nextCursor: rest.length > limit ? cursorOf(page[page.length - 1]!) : null, truncated };
-}
-
-async function responseRow(f: LoadedForm, rid: string): Promise<FormResponseRow> {
-  const r = await repo(FormResponses).findOneBy({ id: String(rid), formId: f.row.id, workspaceId: f.row.workspaceId });
-  if (!r) fail(404, "找不到这份答卷，可能已经删除了");
-  return r;
-}
-
-export async function responseDetail(ctx: Context, id: string, rid: string, ui: UiLocale): Promise<ResponseDetail> {
-  const f = await loadForm(ctx, id);
-  const r = toLoaded(await responseRow(f, rid));
-  const defs = await loadDefs(f);
-  const def = defs.current;
-  return {
-    ...toRow(r, firstNpsKey(defs), def.steps.length),
-    answers: r.answers,
-    meta: r.meta,
-    objectId: r.objectId,
-    items: defs.questions
-      .filter((x) => !x.deleted || !isEmptyAnswer(r.answers[x.q.key]))
-      .map((x) => ({ questionId: x.q.id, key: x.q.key, title: label(def, x.q.title) || x.q.key, type: x.q.type, display: displayAnswer(def, x.q, r.answers, ui), deleted: x.deleted })),
-  };
-}
-
-/** 删一份答卷（编辑者以上）；本体里由它写出的「表单答卷」对象一并删掉（线索是人，留着） */
-export async function deleteResponse(ctx: Context, id: string, rid: string): Promise<void> {
-  const f = await loadForm(ctx, id, "edit");
-  const r = await responseRow(f, rid);
-  await repo(FormResponses).delete({ id: r.id, formId: f.row.id, workspaceId: f.row.workspaceId });
-  if (r.objectId) {
-    try {
-      const { deleteResponseObject } = await import("./ontology.ts");
-      await deleteResponseObject(f.row.workspaceId, r.id);
-    } catch (e) {
-      console.warn("[forms] 删除答卷对应的本体对象失败：" + (e instanceof Error ? e.message : String(e)));
-    }
-  }
 }
 
 // ── 查询参数 ───────────────────────────────────────────────────────────

@@ -413,7 +413,7 @@ async function storeSubmission(req: IncomingMessage, loaded: Loaded, body: Parti
 
   const source: Channel = CHANNELS.includes(body.source as Channel) ? (body.source as Channel) : browser ? "link" : "api";
   const step = complete ? def.steps.length : Math.max(0, Math.min(def.steps.length, Math.floor(Number(body.stepIndex) || 0)));
-  const meta = { ...cleanMeta(body.meta), device: deviceOf(req.headers["user-agent"]), step };
+  const meta = cleanMeta(body.meta);
   const duration = typeof body.durationMs === "number" && Number.isFinite(body.durationMs) ? Math.max(0, Math.min(86_400_000, Math.round(body.durationMs))) : 0;
   const values = {
     version: loaded.version,
@@ -425,6 +425,8 @@ async function storeSubmission(req: IncomingMessage, loaded: Loaded, body: Parti
     source,
     clientId: typeof body.clientId === "string" && CLIENT_ID_RE.test(body.clientId) ? body.clientId : "",
     meta: JSON.stringify(meta),
+    step,
+    device: deviceOf(req.headers["user-agent"]),
   };
 
   limit(!existing, complete);

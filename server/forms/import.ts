@@ -65,7 +65,8 @@ export async function importForm(ctx: Context, raw: unknown, base: string, ui: U
       answers,
       locale: isLocale(r.locale) ? r.locale : def.defaultLocale,
       durationMs: typeof r.durationMs === "number" && Number.isFinite(r.durationMs) && r.durationMs >= 0 ? Math.min(86_400_000, Math.round(r.durationMs)) : 0,
-      meta: { device: DEVICES.includes(String(r.device)) ? String(r.device) : "unknown", step: def.steps.length, ...(CHANNELS.includes(String(r.channel)) ? { channel: String(r.channel) } : {}) },
+      device: DEVICES.includes(String(r.device)) ? String(r.device) : "unknown",
+      meta: CHANNELS.includes(String(r.channel)) ? { channel: String(r.channel) } : {},
       started,
       submitted,
     };
@@ -92,6 +93,8 @@ export async function importForm(ctx: Context, raw: unknown, base: string, ui: U
         source: "import",
         clientId: "",
         meta: JSON.stringify(p.meta),
+        step: def.steps.length,
+        device: p.device,
         objectId: null,
         createdAt: p.started,
         updatedAt: p.submitted,

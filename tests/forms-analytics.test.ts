@@ -60,7 +60,9 @@ async function addResponse(f: { id: string; workspaceId: string }, o: { complete
     durationMs: o.durationMs ?? 0,
     source: o.source ?? "link",
     clientId: "",
-    meta: JSON.stringify({ device: "desktop", step: o.step, utm_source: "newsletter" }),
+    meta: JSON.stringify({ utm_source: "newsletter" }),
+    step: o.step,
+    device: "desktop",
     objectId: null,
     createdAt: o.at,
     updatedAt: o.at,
@@ -335,4 +337,59 @@ test("form-designer skill reference stays in sync with FORM_SCHEMA_DOC", async (
   for (const tool of ["ask_user", "module_create", "module_edit", "module_publish", "module_stats", "references/schema.md"]) assert.ok(skill.includes(tool), `技能里写到 ${tool}`);
   const gen = readFileSync(new URL("../server/engine/builtin-skills.generated.ts", import.meta.url), "utf8");
   assert.ok(gen.includes("references/schema.md"), "npm run gen:skills 已把参考文件打进去");
+});
+
+test("counts are full when answers are capped; list pages through every response", async () => {
+  const f = await newForm("超过上限");
+  const ids = await seedFive(f);
+  const { _setReadCapForTests } = await import("../server/forms/analytics.ts");
+  _setReadCapForTests(2);
+  try {
+    const s = (await app.request(`/forms/${f.id}/stats`)).body;
+    assert.equal(s.total, 5);
+    assert.equal(s.complete, 3);
+    assert.deepEqual(s.funnel.map((x: any) => x.count), [5, 3, 3]);
+    assert.equal(s.avgDurationMs, 90_000);
+    assert.equal(s.medianDurationMs, 90_000);
+    assert.equal(s.daily.reduce((a: number, d: any) => a + d.complete, 0) >= 0, true);
+    assert.equal(s.breakdown.devices.desktop, 3);
+    assert.equal(s.truncated, true, "逐题只读了最新 2 份");
+    assert.equal(s.questions.find((q: any) => q.key === "nps_score").answered, 2);
+    // 有区间时每天的完成数也来自数据库
+    const day0 = new Date(T0).toISOString().slice(0, 10);
+    const day2 = new Date(T0 + 2 * DAY).toISOString().slice(0, 10);
+    const ranged = (await app.request(`/forms/${f.id}/stats?from=${day0}&to=${day2}`)).body;
+    assert.deepEqual(ranged.daily.map((d: any) => d.complete), [1, 1, 1]);
+    // 东八区：T0 是 11:00，仍在同一天
+    const tz = (await app.request(`/forms/${f.id}/stats?from=${day0}&to=${day2}&tz=480`)).body;
+    assert.deepEqual(tz.daily.map((d: any) => d.complete), [1, 1, 1]);
+
+    // 列表：游标下推到数据库，翻得到全部 5 份
+    const seen: string[] = [];
+    let cursor: string | null = null;
+    do {
+      const p = await app.request(`/forms/${f.id}/responses?limit=2${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
+      assert.equal(p.body.total, 5);
+      assert.equal(p.body.truncated, false);
+      seen.push(...p.body.items.map((x: any) => x.id));
+      cursor = p.body.nextCursor;
+    } while (cursor);
+    assert.deepEqual([...seen].sort(), [...ids].sort());
+  } finally {
+    _setReadCapForTests(null);
+  }
+});
+
+test("public partial after step 1 stores step 1 and counts in the funnel", async () => {
+  const f = await newForm("分步");
+  const code = (await app.request(`/forms/${f.id}`)).body.code;
+  // 填写端走完第 1 步时发出的请求体（server/forms/runtime/src/index.ts buildBody(false)）
+  const body = { responseId: "r_stepone00001", complete: false, locale: "zh-CN", answers: { name: "李", nps_score: 8 }, stepIndex: 1, durationMs: 5000, clientId: "c_browser0099", source: "link", meta: { page_url: "https://example.com/" } };
+  const r = await fetch(`${app.base}/api/public/forms/${code}/responses`, { method: "POST", headers: { "content-type": "application/json", origin: app.base }, body: JSON.stringify(body) });
+  assert.equal(r.status, 200, await r.text());
+  const row = await findRow("form_responses", { id: "r_stepone00001" });
+  assert.equal(Number(row.step), 1);
+  assert.equal(row.status, "partial");
+  const s = (await app.request(`/forms/${f.id}/stats`)).body;
+  assert.deepEqual(s.funnel.map((x: any) => x.count), [1, 1, 0]);
 });

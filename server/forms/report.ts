@@ -15,7 +15,7 @@ import { computeAnalysis, resultForModel, variablesOf, type AnalysisResult, type
 import type { AiReport, SavedReport } from "../../shared/forms/api.ts";
 import { pageThemeCss } from "../page-tokens.ts";
 import { loadForm, type LoadedForm } from "./service.ts";
-import { loadDefs, MAX_ROWS, selectRows } from "./analytics.ts";
+import { loadDefs, selectRows } from "./analytics.ts";
 import { ask, pickJson, pickTag, UI_LANGUAGE } from "./llm.ts";
 
 const MAX_ANALYSES = 6;
@@ -25,7 +25,7 @@ type Turn = { role: "user" | "assistant"; content: string };
 
 async function dataset(f: LoadedForm): Promise<{ def: FormDef; rows: Row[]; vars: Variable[] }> {
   const defs = await loadDefs(f);
-  const { rows } = await selectRows(f, defs, {}, "complete", null, MAX_ROWS);
+  const { rows } = await selectRows(f, defs, {}, "complete", null);
   const data: Row[] = rows.map((r) => ({ answers: r.answers, locale: r.locale, device: r.device, channel: r.source }));
   return { def: defs.current, rows: data, vars: variablesOf(defs.current, data) };
 }

@@ -394,7 +394,7 @@ export type DecisionReceiptRow = { id: string; workspaceId: string; userId: stri
  */
 export type FormRow = { id: string; workspaceId: string; draft: string; draftRev: number; code: string; status: string; publishedVersion: number | null; settings: string; submitKeyHash: string | null; previewToken: string | null; updatedAt: number };
 export type FormVersionRow = { formId: string; version: number; workspaceId: string; def: string; publishedBy: string; publishedAt: number; note: string | null };
-export type FormResponseRow = { id: string; formId: string; workspaceId: string; version: number; answers: string; locale: string; status: string; endingId: string | null; durationMs: number; source: string; clientId: string; meta: string; objectId: string | null; createdAt: number; updatedAt: number };
+export type FormResponseRow = { id: string; formId: string; workspaceId: string; version: number; answers: string; locale: string; status: string; endingId: string | null; durationMs: number; source: string; clientId: string; meta: string; objectId: string | null; createdAt: number; updatedAt: number; /** 已走完几步（完成 = 步数；迁移 1758000080100） */ step: number; /** 设备大类 desktop / mobile / tablet / unknown */ device: string };
 export type FormReportRow = { id: string; formId: string; workspaceId: string; title: string; spec: string; result: string; markdown: string; createdAt: number };
 export type LandingPageRow = { id: string; workspaceId: string; draft: string; draftRev: number; slug: string; publishedVersion: number | null; publishedUrl: string | null; host: string; settings: string; updatedAt: number };
 export type LandingPageVersionRow = { pageId: string; version: number; workspaceId: string; source: string; compiled: string | null; compilerVersion: string; issues: string; note: string | null; createdBy: string; createdAt: number; published: number };
@@ -2264,9 +2264,12 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       objectId: key({ nullable: true, length: 64 }),
       createdAt: ms({ nullable: false }),
       updatedAt: ms({ nullable: false }),
+      step: int({ nullable: false, default: 0 }),
+      device: key({ length: 16, default: "unknown" }),
     },
     indices: [
       { name: "idx_form_responses_form", columns: ["formId", "createdAt"] },
+      { name: "idx_form_responses_updated", columns: ["formId", "updatedAt"] },
       { name: "idx_form_responses_client", columns: ["formId", "clientId"] },
     ],
   });

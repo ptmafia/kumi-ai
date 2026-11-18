@@ -1,6 +1,6 @@
 /**
  * 答卷导出（设计 §7「分析」）：CSV（UTF-8 带 BOM，Excel 直接打开不乱码）与 XLSX。列按题目 key（开了追加填写的选项多一列 key_选项值），
- * 后面是来源信息（页面地址、来源页、utm_*）。按与列表相同的筛选读答卷（最多 MAX_ROWS 份，超过 400 请缩小范围）。
+ * 后面是来源信息（页面地址、来源页、utm_*）。按与列表相同的筛选读答卷（最多 EXPORT_MAX_ROWS 份，超过 400 请缩小范围）。
  * XLSX 用仓库已有的 fflate 打包最小的 OOXML（一个工作表、行内字符串），不另引表格库。
  */
 import type { ServerResponse } from "node:http";
@@ -9,7 +9,10 @@ import { fail, type Context } from "../store";
 import { detailValue, hasOptions, isEmptyAnswer, tx, type Answers, type Question } from "../../shared/forms/form.ts";
 import type { ResponseFilter } from "../../shared/forms/api.ts";
 import { loadForm } from "./service.ts";
-import { loadDefs, MAX_ROWS, rangeOf, selectRows, type Loaded } from "./analytics.ts";
+import { loadDefs, rangeOf, selectRows, type Loaded } from "./analytics.ts";
+
+/** 一次最多导出多少份（超过时 400，请缩小日期范围分几次导出；不静默截断） */
+export const EXPORT_MAX_ROWS = 100_000;
 
 const CONTEXT_COLS = ["page_url", "referrer", "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "src"];
 
@@ -26,8 +29,8 @@ function rawCell(q: Question, v: unknown): string {
 export async function exportTable(ctx: Context, id: string, filter: ResponseFilter): Promise<{ title: string; header: string[]; rows: Cell[][] }> {
   const f = await loadForm(ctx, id);
   const defs = await loadDefs(f);
-  const { rows, truncated } = await selectRows(f, defs, filter, filter.status ?? "all", rangeOf(filter));
-  if (truncated) fail(400, "符合条件的答卷超过 {max} 份，请缩小日期范围分几次导出", { max: MAX_ROWS }, { code: "export_too_large" });
+  const { rows, truncated } = await selectRows(f, defs, filter, filter.status ?? "all", rangeOf(filter), EXPORT_MAX_ROWS);
+  if (truncated) fail(400, "符合条件的答卷超过 {max} 份，请缩小日期范围分几次导出", { max: EXPORT_MAX_ROWS }, { code: "export_too_large" });
   const qcols: Array<{ header: string; get: (a: Answers) => Cell }> = [];
   for (const { q } of defs.questions) {
     qcols.push({ header: q.key, get: (a) => { const v = a[q.key]; return typeof v === "number" ? v : rawCell(q, v); } });
@@ -52,7 +55,7 @@ export async function exportTable(ctx: Context, id: string, filter: ResponseFilt
 
 // ── CSV ────────────────────────────────────────────────────────────────
 
-/** 以 = + - @ 开头的单元格会被表格软件当公式执行：前面加 ' 关掉 */
+/** CSV：以 = + - @ 开头的单元格会被表格软件当公式执行，前面加 ' 关掉（XLSX 的行内字符串不会被当公式，不处理） */
 const defuse = (s: string) => (/^[=+\-@\t\r]/.test(s) ? `'${s}` : s);
 
 function csvCell(v: Cell): string {
@@ -71,7 +74,7 @@ export function toCsv(header: string[], rows: Cell[][]): Uint8Array {
 const xmlEscape = (s: string) =>
   s
     // XML 1.0 不允许的控制字符去掉
-    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "")
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, "")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
@@ -85,7 +88,7 @@ function colName(i: number): string {
 
 function sheetXml(header: string[], rows: Cell[][]): string {
   const cell = (v: Cell, ref: string) =>
-    typeof v === "number" && Number.isFinite(v) ? `<c r="${ref}"><v>${v}</v></c>` : `<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${xmlEscape(defuse(String(v)).slice(0, 32_767))}</t></is></c>`;
+    typeof v === "number" && Number.isFinite(v) ? `<c r="${ref}"><v>${v}</v></c>` : `<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${xmlEscape(String(v).slice(0, 32_767))}</t></is></c>`;
   const lines = [header, ...rows].map((r, ri) => `<row r="${ri + 1}">${r.map((v, ci) => cell(v, `${colName(ci)}${ri + 1}`)).join("")}</row>`);
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${lines.join("")}</sheetData></worksheet>`;
 }

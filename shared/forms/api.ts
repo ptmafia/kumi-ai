@@ -192,7 +192,7 @@ export interface FormStats {
     breakdown: { locales: Record<string, number>; sources: Record<string, number>; devices: Record<string, number> };
     /** 逐题统计（按 status 筛选，缺省只算完成的答卷） */
     questions: QuestionStat[];
-    /** 读取的答卷超过上限（只算了最新的那些）时 true */
+    /** 逐题分布只算了最新的 20,000 份时 true（有按答案筛选 / 检索时，概览数字也只在这些份里算）；份数、漏斗等在没有这两种筛选时总是全量 */
     truncated: boolean;
 }
 

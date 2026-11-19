@@ -1,0 +1,246 @@
+# 機械可読リソースインデックス (manifest)
+#
+# Agent（とプログラム的なフレームワーク）が tags でリソースを探すための索引です。
+# tags はカンマ区切りのフラットな文字列（stage:* / region:* / industry:* / kind:* / 自由タグ）。
+# メンテナンスのルール：リソースファイルの増減はこのリストと同期してください（Kumi の tests/landing-pages-figma.test.ts が照合します）。
+
+version: 1.0.0
+skill: lp-generation
+
+resources:
+  - id: reference-pipeline
+    path: reference/pipeline.md
+    title: 3 段パイプライン概要
+    summary: plan / block-content / page の 3 段の入出力と役割定義
+    tags: stage:all, kind:markdown, overview
+    kind: markdown
+  - id: reference-output-language-policy
+    path: reference/output-language-policy.md
+    title: 出力言語ポリシー（目標言語ロック）
+    summary: メンテナンス言語は成果物に漏らさない。ページの文字はユーザーの目標言語のみ。書く前に必読
+    tags: stage:all, kind:markdown, language, must-read
+    kind: markdown
+  - id: reference-planning-output-contract
+    path: reference/planning-output-contract.md
+    title: Step1 出力 JSON コントラクト
+    summary: blocks[] と designSpec{} のフィールド定義と制約
+    tags: stage:planning, kind:markdown, contract
+    kind: markdown
+  - id: reference-intent-layer
+    path: reference/intent-layer.md
+    title: インテント層の 4 フィールド
+    summary: purpose/rationale/messageIntent/layoutIntent の定義と良い例・悪い例
+    tags: stage:planning, kind:markdown, intent
+    kind: markdown
+  - id: reference-self-check
+    path: reference/self-check.md
+    title: 厳格なセルフチェックリスト
+    summary: blocks 配列 emit 後に通す 数量/語彙/一意性/インテント/言語 のセルフチェック
+    tags: stage:planning, kind:markdown, validation
+    kind: markdown
+  - id: reference-block-content-rules
+    path: reference/block-content-rules.md
+    title: Step2 ブロック内容ルール
+    summary: type ごとの構造化フィールド + BlockAsset 設計図 schema + 執筆のハード制約
+    tags: stage:block-content, kind:markdown, contract
+    kind: markdown
+
+  - id: blocks-catalog-data
+    path: blocks/catalog.yaml
+    title: ブロック語彙 28 種（データ）
+    summary: 単一の真実の源。28 ブロックの id/tier/title/when_to_use。type はここからのみ選ぶ
+    tags: stage:planning, kind:data, block-vocabulary
+    kind: data
+  - id: blocks-catalog-doc
+    path: blocks/catalog.md
+    title: ブロック語彙 28 種（長い説明）
+    summary: catalog.yaml の人が読むミラー。各ブロックの長い説明付き
+    tags: stage:planning, kind:markdown, block-vocabulary
+    kind: markdown
+  - id: blocks-uniqueness
+    path: blocks/uniqueness.yaml
+    title: ブロックの一意性制約
+    summary: max_one / repeatable / optional の 3 グループ + mid_cta の繰り返し上限
+    tags: stage:planning, kind:data, validation
+    kind: data
+  - id: blocks-naming-bans
+    path: blocks/naming-bans.md
+    title: 命名禁止
+    summary: 旧 SaaS 命名(hero/features/pricing...)の使用禁止と移行マッピング
+    tags: stage:planning, kind:markdown, validation
+    kind: markdown
+
+  - id: narrative-seven-beat-arc
+    path: narrative/seven-beat-arc.md
+    title: 7 ビート・ナラティブアーク
+    summary: hook→empathy→pivot→proof→comparison→urgency→action と必須ビート
+    tags: stage:planning, kind:markdown, ordering
+    kind: markdown
+  - id: narrative-buyer-journey
+    path: narrative/buyer-journey.md
+    title: バイヤージャーニーの段階
+    summary: awareness..action とブロックの対応、距離-コンバージョン・スペクトラム
+    tags: stage:planning, kind:markdown, ordering
+    kind: markdown
+  - id: narrative-density-layout
+    path: narrative/density-layout.md
+    title: 密度とレイアウトの列挙
+    summary: density/layout の列挙 + 各ブロックの viewport 寸法の目安
+    tags: stage:planning, stage:block-content, kind:markdown
+    kind: markdown
+
+  - id: quantity-rules
+    path: quantity/rules.yaml
+    title: 業種×温度の数量ルール
+    summary: 重複解消の要。min/recommended/mid_cta/scroll_px/must_include を業種×温度で
+    tags: stage:planning, kind:data, quantity
+    kind: data
+  - id: quantity-mid-cta-distribution
+    path: quantity/mid-cta-distribution.md
+    title: 中間 CTA の分布
+    summary: 1500-2500px ごとに 1 つの CTA を置く分布ルールと 2 種の CTA
+    tags: stage:planning, kind:markdown, quantity
+    kind: markdown
+
+  - id: industry-beauty
+    path: industries/beauty.md
+    title: 業種-美容
+    summary: 美容/スキンケア/化粧品のブロックの重点/必須/信頼シグナル/禁止
+    tags: stage:planning, industry:beauty, kind:markdown
+    kind: markdown
+  - id: industry-supplement
+    path: industries/supplement.md
+    title: 業種-健康食品/サプリ
+    summary: 最長カテゴリー。臨床データ/複数専門家/品質安全/法令遵守
+    tags: stage:planning, industry:supplement, kind:markdown
+    kind: markdown
+  - id: industry-education
+    path: industries/education.md
+    title: 業種-教育/オンライン講座
+    summary: 講師/カリキュラム/受講後の変化/学習サポートのブロック構成
+    tags: stage:planning, industry:education, kind:markdown
+    kind: markdown
+  - id: industry-food
+    path: industries/food.md
+    title: 業種-食品/飲料
+    summary: 味覚の補完/産地と製法/栄養パネル/サブスク/法令遵守
+    tags: stage:planning, industry:food, kind:markdown
+    kind: markdown
+  - id: industry-fashion
+    path: industries/fashion.md
+    title: 業種-アパレル/ファッション
+    summary: フィット/生地/複数アングル/サイズ表/返品
+    tags: stage:planning, industry:fashion, kind:markdown
+    kind: markdown
+  - id: industry-footwear
+    path: industries/footwear.md
+    title: 業種-シューズ
+    summary: サイズ/快適さ/素材/利用シーン
+    tags: stage:planning, industry:footwear, kind:markdown
+    kind: markdown
+  - id: industry-finance
+    path: industries/finance.md
+    title: 業種-金融/保険/不動産
+    summary: simulation/資料請求/詳細比較/監修と法令遵守
+    tags: stage:planning, industry:finance, kind:markdown
+    kind: markdown
+  - id: industry-saas
+    path: industries/saas.md
+    title: 業種-SaaS/B2B/App
+    summary: 一文の価値/time-to-value/連携/価格の透明性/コンプライアンスバッジ
+    tags: stage:planning, industry:saas, kind:markdown
+    kind: markdown
+  - id: industry-default
+    path: industries/_default.md
+    title: 業種-デフォルト
+    summary: 汎用 e-commerce/DTC フォールバックのブロック順序とパターン
+    tags: stage:planning, industry:_default, kind:markdown
+    kind: markdown
+
+  - id: region-jp
+    path: regions/jp.md
+    title: 地域-日本（デフォルト）
+    summary: 長いスクロール/医師監修/数字の信頼性/ソフトな緊急性/税込/高いソーシャルプルーフ密度
+    tags: stage:planning, region:jp, kind:markdown
+    kind: markdown
+  - id: region-cn
+    path: regions/cn.md
+    title: 地域-中国大陸
+    summary: 種草→観察→決定/マルチフォーカス/プラットフォーム認証/割引の内訳/高ソーシャルプルーフ
+    tags: stage:planning, region:cn, kind:markdown
+    kind: markdown
+  - id: region-us
+    path: regions/us.md
+    title: 地域-アメリカ DTC
+    summary: 3 秒ルール/単一フォーカス/モバイル優先/編集メディアロゴ/ミニマリズム
+    tags: stage:planning, region:us, kind:markdown
+    kind: markdown
+  - id: region-kr
+    path: regions/kr.md
+    title: 地域-韓国
+    summary: モバイル極端/トレンド速度/Olive Young/劇的なビフォーアフター/皮膚科テスト認証
+    tags: stage:planning, region:kr, kind:markdown
+    kind: markdown
+  - id: region-default
+    path: regions/_default.md
+    title: 地域-デフォルト（中立）
+    summary: 国際的に中立な信頼シグナル/レイアウト/CTA
+    tags: stage:planning, region:_default, kind:markdown
+    kind: markdown
+
+  - id: principle-who-what-funnel
+    path: principles/who-what-funnel.md
+    title: WHO×WHAT×ファネル
+    summary: 距離-コンバージョン・スペクトラム + WHO/WHAT の 3 解像度 + ステージ飛ばし回避
+    tags: stage:planning, kind:markdown, principle
+    kind: markdown
+  - id: principle-four-barriers
+    path: principles/four-barriers.md
+    title: 4 つの障壁
+    summary: 注意/欲求/比較/継続の 4 障壁とトリガー、ブロックとの対応
+    tags: stage:planning, kind:markdown, principle
+    kind: markdown
+  - id: principle-jobs-needs-wants
+    path: principles/jobs-needs-wants.md
+    title: JOBS/NEEDS/WANTS + POP/POD/POF
+    summary: 3 層の欲望と 3 点フレームによる内容とブロックの指針
+    tags: stage:planning, kind:markdown, principle
+    kind: markdown
+  - id: principle-conversion-psychology
+    path: principles/conversion-psychology.md
+    title: コンバージョン心理学
+    summary: バイヤー 5 段階 + Cialdini 6 レバー + リスクリバーサル/アンカリング/摩擦監査
+    tags: stage:planning, kind:markdown, principle
+    kind: markdown
+  - id: principle-user-mind-map
+    path: principles/user-mind-map.md
+    title: 訪問者の 9 マインドセット
+    summary: 3 動機×3 強度のマインドセットマップ。1〜3 個を選んで深く応える
+    tags: stage:planning, kind:markdown, principle
+    kind: markdown
+  - id: principle-concept-test-matrix
+    path: principles/concept-test-matrix.md
+    title: コンセプトテスト・マトリクス
+    summary: 複数クリエイティブ×複数 WHO + 結果/軌跡の 2 層指標 + ブロック単位の仮説
+    tags: stage:planning, kind:markdown, principle
+    kind: markdown
+  - id: principle-designer-wisdom
+    path: principles/designer-wisdom.md
+    title: デザイナーの汎用ヒューリスティック
+    summary: 階層/タイポグラフィ/配色/画像/密度/CTA/コンバージョンキラー/モバイル
+    tags: stage:planning, stage:block-content, kind:markdown, principle
+    kind: markdown
+
+  - id: visual-jp-idiom
+    path: visual/jp-visual-idiom.md
+    title: 日本のビジュアル慣用法
+    summary: SVG vs image2 の分担 + 配色語彙 + タイポグラフィ + 重ね順 + アンチパターン
+    tags: stage:block-content, region:jp, kind:markdown, visual
+    kind: markdown
+
+  - id: references-v4-format
+    path: references/v4-format.md
+    title: v4 ランディングページ形式（Kumi）
+    summary: 三層構造 / leaf 四種と data-pt-type / Tailwind 三スロット / @theme トークン / 禁止事項 / 編集操作 / 完全なブロック例
+    tags: stage:block-content, stage:page, kind:markdown, format, must-read
+    kind: markdown

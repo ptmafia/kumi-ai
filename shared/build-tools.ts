@@ -55,6 +55,9 @@ export const BUILD_TOOL_KINDS: Readonly<Record<string, readonly SessionBuildKind
   open_app_project: ["app"],
   // 官方模块的 AI 编辑层（server/modules/tools.ts）：表单 / 落地页搭建里都有（module 参数只列工作空间开着的模块）
   ...Object.fromEntries(["module_create", "module_read", "module_edit", "module_undo", "module_publish", "module_stats"].map((n) => [n, ["form", "landing_page"] as const])),
+  // 只在落地页搭建里：读 Figma 设计稿、存成组件
+  figma_read: ["landing_page"],
+  lp_component_save: ["landing_page"],
   // 退出搭建：哪种搭建里都有
   end_build: ["ontology", "integration", "app", "mcp", "skill", "agent", "form", "landing_page"],
 };

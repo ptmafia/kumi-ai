@@ -104,6 +104,9 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   module_undo: () => ({ kind: "tool", kindLabel: moduleKind(), name: t("撤回上一笔修改") }),
   module_publish: (a) => ({ kind: "tool", kindLabel: moduleKind(), name: a.action === "pause" ? t("module::暂停") : a.action === "resume" ? t("module::恢复") : t("module::发布") }),
   module_stats: () => ({ kind: "tool", kindLabel: moduleKind(), name: t("查看数据") }),
+  // 落地页搭建：读 Figma 设计稿、把片段存成组件
+  figma_read: () => ({ kind: "tool", kindLabel: moduleKind("landing_page"), name: t("读取 Figma 设计稿") }),
+  lp_component_save: (a) => ({ kind: "tool", kindLabel: moduleKind("landing_page"), name: str(a.name) ? t("保存组件「{name}」", { name: str(a.name) }) : t("保存组件") }),
   // 搭建模式（server/engine/build-modes.ts）
   // 与「+」菜单、页面按钮同一组说法（UX 审查 #6）：开始新建本体 / 开始接入数据…，不写「进入搭建模式」
   start_build: (a) => ({ kind: "tool", kindLabel: "", name: (START_BUILD_NAME[str(a.kind)] ?? (() => t("开始搭建")))() }),

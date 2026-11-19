@@ -6,6 +6,10 @@
  *   module_undo    撤回本会话最近一笔 AI 修订（之后有人手改过、或又有别的改动时拒绝）
  *   module_publish 发布 / 暂停 / 恢复：一律走确认卡（Solo、免确认名单都不放行），卡片内容是 adapter.publishPreview；有阻止项时直接拒绝
  *   module_stats   程序算好的数，Agent 只转述
+ * 落地页搭建（landingPageEditor 开着、落地页模块开着）另有两个：
+ *   figma_read        读 Figma 链接的节点树（裁剪成布局要点），图片导出存进这份落地页的 module_media（server/landing-pages/figma.ts）；
+ *                     没连 Figma 时按内置模板建好集成、返回 figma_not_connected 与接入指引（缺什么连什么，同一个对话里接）
+ *   lp_component_save 把一段 html / css / js 存成组件资产（建或改，server/landing-pages/components.ts saveComponent），返回组件 id 与要插入的壳
  *
  * 什么时候有：Kumi 自己回答的顶层运行、进了表单 / 落地页搭建（有效配置开着 formEditor / landingPageEditor，withBuildFlags 只给编辑者以上），
  * 且工作空间至少开着一个模块；module 参数只列开着的模块，关掉的模块的已有资产也改不了（module_disabled）。
@@ -42,6 +46,17 @@ export const MODULE_TOOL_LABELS = {
 } as const;
 export type ModuleToolName = keyof typeof MODULE_TOOL_LABELS;
 export const MODULE_TOOLS = Object.keys(MODULE_TOOL_LABELS) as ModuleToolName[];
+/** 只在落地页搭建里有的工具 */
+export const LANDING_PAGE_TOOL_LABELS = {
+  figma_read: "读取 Figma 设计稿",
+  lp_component_save: "保存落地页组件",
+} as const;
+
+/** 库组件壳：源里只有它（组件的 html / css / js 由宿主按 id 交付）；设置写进 data-pt-component-settings */
+export function componentShell(id: string, settings: Record<string, unknown>): string {
+  const json = JSON.stringify(settings).replace(/&/g, "&amp;").replace(/'/g, "&#39;");
+  return `<div data-pt-component="lib" data-pt-component-id="${id}" data-pt-component-settings='${json}'></div>`;
+}
 
 export type ModuleToolKit = {
   check(tc: ToolContext, context: ChordContext): Promise<void>;
@@ -110,6 +125,13 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
   }
   // i18n-ignore：给模型看的说明（确认卡上的原因）
   (tc.forced ??= new Map()).set("module_publish", async () => "发布到公网的表单 / 落地页要用户先确认");
+  const lpTools = cfg.landingPageEditor === true && !!on.landing_page;
+  if (lpTools)
+    for (const name of Object.keys(LANDING_PAGE_TOOL_LABELS) as (keyof typeof LANDING_PAGE_TOOL_LABELS)[]) {
+      tc.labels.set(name, LANDING_PAGE_TOOL_LABELS[name]);
+      tc.approvalPolicy.set(name, () => false);
+      kit.markIdempotent(tc, name, name === "figma_read");
+    }
 
   const ok = (v: unknown) => kit.textResult({ ok: true, ...(v as object) });
   const refused = (message: string, extra: Record<string, unknown> = {}) => ({ ...kit.textResult({ ok: false, ...extra, message }), isError: true }) as AgentToolResult<Record<string, never>>;
@@ -308,5 +330,68 @@ export async function compileModuleTools(tc: ToolContext, kit: ModuleToolKit): P
     }),
   };
 
-  return [create, read, edit, undo, publish, stats] as unknown as KumiTool<ToolContext>[];
+  const base = [create, read, edit, undo, publish, stats];
+  if (!lpTools) return base as unknown as KumiTool<ToolContext>[];
+
+  /** 图片存到哪份落地页：参数给的，或这个对话的搭建目标 */
+  const targetPage = (t: ToolContext, pageId?: string) => pageId || (t.build?.kind === "landing_page" ? t.build.target?.id : undefined);
+
+  const figmaParams = Type.Object({
+    url: Type.String({ minLength: 1, maxLength: 2000, description: "Figma 设计稿链接（figma.com/design/… 或 /file/…，可带 node-id）" }),
+    nodeId: Type.Optional(Type.String({ maxLength: 400, description: "要读的节点 id（形如 1:2；多个用逗号分隔，最多 10 个）；不写用链接里的 node-id，链接里也没有时返回页面与顶层 Frame 的概览" })),
+    pageId: Type.Optional(Type.String({ maxLength: 80, description: "导出的图片存到哪份落地页；不写是这个对话正在做的那份" })),
+  });
+  const figmaRead = {
+    name: "figma_read",
+    label: LANDING_PAGE_TOOL_LABELS.figma_read,
+    description:
+      "读 Figma 设计稿：节点树裁剪成布局要点（类型、尺寸、自动布局、颜色、文字与字体、圆角），图片与图标导出成 PNG 存进落地页，节点上带 image 地址。" +
+      "照设计稿还原落地页时用（见内置技能 lp-figma）。没连 Figma 时返回 figma_not_connected 和连接地址，引导用户填好令牌后再调。",
+    parameters: figmaParams,
+    executionMode: "sequential",
+    execute: guarded<{ url: string; nodeId?: string; pageId?: string }>(async (p, t) => {
+      await requireEditor(t.ctx);
+      const page = targetPage(t, p.pageId);
+      if (!page) throw new Refusal("先用 module_create 建好落地页（图片要存进它），或在 pageId 里写落地页的 id。");
+      const loc = await locate(t.ctx, page, "edit");
+      if (loc.module !== "landing_page") throw new Refusal("pageId 要是一份落地页。");
+      const { readFigma } = await import("../landing-pages/figma.ts");
+      const nodeIds = p.nodeId ? p.nodeId.split(",").map((x) => x.trim()).filter(Boolean) : undefined;
+      const r = await readFigma(asUser(t.ctx), loc.id, { url: p.url, ...(nodeIds ? { nodeIds } : {}) });
+      const next = r.pages
+        ? "这是概览：和用户确认要还原哪些 Frame（PC / 手机各一个时一起读），再用 nodeId 调 figma_read。"
+        : "按 lp-figma 的做法，一个顶层区域一笔 module_edit 生成区块；图片用节点上的 image 地址。" +
+          (r.truncated ? "节点太多、后面的被截掉了（truncated）：用 nodeId 分段再读（例如 Frame 下各个区域的 id）。" : "") +
+          (r.notExported?.length ? "notExported 里的节点没导出成图片：用占位图（data-pt-placeholder）并告诉用户。" : "");
+      return ok({ pageId: loc.id, ...r, next });
+    }),
+  };
+
+  const componentParams = Type.Object({
+    id: Type.Optional(Type.String({ maxLength: 80, description: "改已有的组件时写它的 id（会存成新版本）；不写是新建" })),
+    name: Type.String({ minLength: 1, maxLength: 120, description: "组件名，业务人员一看就懂（例如「评价轮播」）" }),
+    html: Type.String({ minLength: 1, maxLength: 200_000, description: "组件的 HTML：只有一个根元素，不许 <script> 与事件属性。设置项的值会作为同名属性写到根元素上" }),
+    css: Type.Optional(Type.String({ maxLength: 200_000, description: "组件的 CSS（只作用于组件）" })),
+    js: Type.Optional(Type.String({ maxLength: 200_000, description: "组件的脚本：只在画布的组件沙箱与发布页里运行，从根元素的属性读设置；不能加载外部脚本" })),
+    settings: Type.Optional(Type.Array(Type.Unknown(), { maxItems: 50, description: "设置项 [{ id, type, default, values? }]，type 取 text / richtext / number / boolean / enum / url / image / list / json" })),
+  });
+  const componentSave = {
+    name: "lp_component_save",
+    label: LANDING_PAGE_TOOL_LABELS.lp_component_save,
+    description:
+      "把一段 html / css / js 存成落地页组件（工作空间的资产，默认私有，别的落地页也能用）：v4 源里不能放脚本，带交互的部件做成组件。" +
+      "返回组件 id 和壳 shell：再用 module_edit 把 shell insert 到容器里。改已有组件写 id。",
+    parameters: componentParams,
+    executionMode: "sequential",
+    execute: guarded<{ id?: string; name: string; html: string; css?: string; js?: string; settings?: unknown[] }>(async (p, t) => {
+      await requireEditor(t.ctx);
+      if (!(await getModuleSettings(t.ctx.workspaceId)).landing_page) moduleDisabled("landing_page");
+      const { saveComponent, getComponent } = await import("../landing-pages/components.ts");
+      const r = await saveComponent(asUser(t.ctx), { ...(p.id ? { id: p.id } : {}), name: p.name, html: p.html, css: p.css ?? "", js: p.js ?? "", ...(p.settings ? { settings: p.settings } : {}) });
+      const c = await getComponent(asUser(t.ctx), r.id);
+      return ok({ id: r.id, ...(r.version !== undefined ? { version: r.version } : {}), shell: componentShell(r.id, c.defaultSettings), next: "用 module_edit 把 shell insert 到容器里；要不同的设置就改 data-pt-component-settings 里的值。" });
+    }),
+  };
+
+  return [...base, figmaRead, componentSave] as unknown as KumiTool<ToolContext>[];
 }

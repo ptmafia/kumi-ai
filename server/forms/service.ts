@@ -13,7 +13,8 @@
 import { randomBytes } from "node:crypto";
 import { In } from "typeorm";
 import { repo } from "../db/data-source.ts";
-import { Forms, FormResponses, FormVersions, Users, type FormRow } from "../db/entities.ts";
+import { Forms, FormResponses, FormVersions, ModuleRevisions, Users, type FormRow } from "../db/entities.ts";
+import { imageRefsIn } from "../../shared/images.ts";
 import { fail, now, requireEdit, sha, transaction, type Context } from "../store";
 import { createAsset, getAsset, type LoadedAsset } from "../assets/repo.ts";
 import { findVisible } from "../assets/query.ts";
@@ -253,6 +254,9 @@ export async function createForm(ctx: Context, input: { name: string; template?:
       updatedAt: now(),
     });
     return { id: a.id, rev: 1 };
+  }).then(async (r) => {
+    await syncFormImages(ctx, r.id, def);
+    return r;
   });
 }
 
@@ -274,7 +278,24 @@ export async function writeDraft(ctx: Context, id: string, baseRev: number, def:
     if (!cur) fail(404, "找不到资产，或资产不属于当前工作空间");
     staleRev(cur.draftRev);
   }
+  await syncFormImages(ctx, id, def);
   return baseRev + 1;
+}
+
+/** 各版本与修订快照里用到的图（引用不删：已发布的填写页、回滚、撤回要用） */
+async function formHistoryImageShas(workspaceId: string, formId: string): Promise<Set<string>> {
+  const versions = await repo(FormVersions).find({ where: { workspaceId, formId }, select: { formId: true, version: true, def: true } });
+  const revs = await repo(ModuleRevisions).find({ where: { workspaceId, assetId: formId }, select: { assetId: true, rev: true, snapshot: true } });
+  return new Set([...versions.map((v) => v.def), ...revs.map((r) => r.snapshot)].flatMap((t) => imageRefsIn(t).map((x) => x.sha)));
+}
+
+/**
+ * 按草稿重算这份表单引用的图片（资产库里的图：图片题选项、开始页 / 结束页的图；设计 2026-11-19 §3）。
+ * 登记了的图匿名访客才能经 /f/<公开码>/img/… 读到（server/forms/public.ts）。外链 https 图片不登记。
+ */
+export async function syncFormImages(ctx: Context, formId: string, def: FormDef): Promise<void> {
+  const { syncReferences } = await import("../images/service.ts");
+  await syncReferences(ctx, formId, JSON.stringify(def), { keep: () => formHistoryImageShas(ctx.workspaceId, formId) });
 }
 
 /** 编辑器保存草稿（PUT /draft）：写成功后记一条 source "user" 的修订，快照是改之前的草稿 */

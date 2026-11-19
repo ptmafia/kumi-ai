@@ -1,4 +1,6 @@
 import { useId } from "react";
+import { ImageUrlInput } from "@/features/images/ImageUrlInput";
+import { isImageAssetUrl } from "../../../../../shared/images.ts";
 import { ArrowDown, ArrowUp, Plus, X } from "lucide-react";
 import { BLOCK_DEFAULTS, ensureTexts, newId, pageTexts, type Ending, type FormDef, type LText, type Locale, type TextBlock, type Welcome } from "../../../../../shared/forms/form.ts";
 import { TEXT_SWATCHES } from "../../../../../shared/forms/themes.ts";
@@ -13,7 +15,8 @@ import { LTextField, PropRow, SectionTitle, SwitchField } from "../fields";
 
 type Page = Welcome | Ending;
 
-const isHttps = (v: string | null | undefined): boolean => !!v && /^https:\/\/\S+$/i.test(v.trim());
+// 图片：https 外链或资产库里的图（/api/files/…，填写页由服务端改写成表单自己的同源地址）
+const isHttps = (v: string | null | undefined): boolean => !!v && (/^https:\/\/\S+$/i.test(v.trim()) || isImageAssetUrl(v));
 const SIZES: { value: TextBlock["size"]; label: () => string }[] = [
   { value: "lg", label: () => t("text-size::大字") },
   { value: "md", label: () => t("text-size::中字") },
@@ -60,10 +63,10 @@ export function PageFields({
       {!translating && (
         <div className="flex flex-col gap-1.5">
           <PropRow label={t("图片")} htmlFor={imgId}>
-            <Input id={imgId} placeholder="https://" value={page.image ?? ""} disabled={structural} aria-invalid={(!!page.image && !isHttps(page.image)) || undefined} onChange={(e) => edit((p) => void (p.image = e.target.value.trim() || null), "image")} />
+            <ImageUrlInput id={imgId} value={page.image ?? ""} disabled={structural} invalid={!!page.image && !isHttps(page.image)} onChange={(v) => edit((p) => void (p.image = v || null), "image")} />
           </PropRow>
           <p className={cn("m-0 text-micro", page.image && !isHttps(page.image) ? "text-err-fg" : "text-ink-3")}>
-            {page.image && !isHttps(page.image) ? t("只支持 https 开头的图片地址") : kind === "ending" ? t("设了图片就替换默认的对勾") : t("显示在开始页顶上")}
+            {page.image && !isHttps(page.image) ? t("只支持 https 开头的图片地址或资产库里的图") : kind === "ending" ? t("设了图片就替换默认的对勾") : t("显示在开始页顶上")}
           </p>
           {isHttps(page.image) && (
             <PropRow label={t("图片位置")}>

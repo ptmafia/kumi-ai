@@ -148,7 +148,7 @@ function item(a: AssetMeta & { permission: string }, names: Map<string, string>,
 }
 
 /** 一批资产 → 对外形状：所有者名字与链接暴露程度各一次批量查询 */
-async function present(ctx: Context, list: (AssetMeta & { permission: string })[]) {
+export async function present(ctx: Context, list: (AssetMeta & { permission: string })[]) {
   const [names, exposure, grants] = await Promise.all([ownerNames(list.map((a) => a.ownerId)), exposureOf(ctx.workspaceId, list), grantCounts(list)]);
   return list.map((a) => item(a, names, exposure, grants));
 }
@@ -224,6 +224,8 @@ export async function handleAssetsApi(req: IncomingMessage, res: ServerResponse,
     const page = await pageAssets(ctx, {
       ...(ids.length ? { ids } : {}),
       ...(hideSystem ? { hideSystem } : {}),
+      // 「所有类型」默认不列自动入库的图片（页面外链、Figma、AI 生成、迁移；设计 2026-11-19 §10-2），在「图片」视图里看；回收站照常列
+      ...(!kinds.length && !ids.length && scope !== "trash" ? { hideAutoImages: true } : {}),
       sort: sortParam as ListSort,
       ...(kinds.length ? { kinds } : {}),
       ...(flat ? {} : { parentId: parentParam || null }),

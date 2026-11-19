@@ -17,6 +17,8 @@ import { deleteSessionReads } from "../engine/session-reads";
 import { destroySessionSandbox } from "../engine/sandbox";
 import { onPurge, onRestore, onTrash, purgeAsset } from "./repo";
 import { onPurgeOntology, onRestoreOntology, onTrashOntology } from "../ontology/defs.ts";
+// 图片（file 资产里的图片）：草稿里还用着时不能进回收站——钩子在 server/images/library.ts 里登记（设计 2026-11-19 §3）
+import "../images/library.ts";
 
 const sys = (ctx: Context): Context => ({ ...ctx, role: "owner", system: true });
 

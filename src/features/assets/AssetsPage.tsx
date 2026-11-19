@@ -1,6 +1,6 @@
 import { useVirtualRows } from "@/lib/useVirtualRows";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronRight, FileCode, Folder, FolderPlus, MoreHorizontal, Trash2 } from "lucide-react";
+import { ChevronRight, FileCode, Folder, FolderPlus, Images, MoreHorizontal, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import type { Bootstrap, AssetVisibility } from "../../../shared/types";
 import { api, del, patch, post, workspaceId } from "@/api";
@@ -199,10 +199,17 @@ export function AssetsPage({ data, folderId, initialQuery, refresh }: { data: Bo
             </p>
           ) : undefined
         }
-        description={scope === "all" ? t("团队的资产都在这里，可以用目录整理、分享给成员。") : undefined}
+        description={scope === "all" ? t("团队的资产都在这里，可以用目录整理、分享给成员。页面外链、Figma、AI 生成自动存下的图片在「图片」里看。") : undefined}
         actions={
           <>
             <SearchInput value={query} onChange={setQuery} placeholder={t("搜索资产")} className="w-56" />
+            {/* 资产库的「图片」视图（设计 2026-11-19 §3）：网格、来源筛选、按引用分组、整体替换 */}
+            <Button variant="secondary" asChild>
+              <a href={toHash({ name: "images" })} data-assets-images>
+                <Images />
+                {t("图片")}
+              </a>
+            </Button>
             {trash && items.some(canManage) && (
               <Button variant="secondary" onClick={() => {
                   // 范围定在打开确认框这一刻：之后才进回收站的不会被一起删掉；先显示「全部」，数量取回后再写明

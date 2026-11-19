@@ -485,6 +485,7 @@ const ACCENT_FILL_ALLOWED: Record<string, string> = {
   "src/features/hatch/HatchProgress.tsx": "侧栏顶部孵化的四段进度条",
   "src/features/ontology/SyncDrawer.tsx": "「同步到 Kumi 的数据」回填进度条",
   "src/features/forms/editor/LanguagesPanel.tsx": "表单「语言」页每门语言的翻译进度条",
+  "src/features/images/UploadProgress.tsx": "图片上传（压缩、上传）的总进度条",
 };
 test("规则 13：按钮没有 accent（墨靛）一档，主按钮都是墨色", () => {
   const button = readFileSync(join(SRC, "components/ui/button.tsx"), "utf8");

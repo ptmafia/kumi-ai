@@ -6,7 +6,7 @@
  * 每个处理函数自己回响应头（CORS、CSP、noindex），不读也不发 Cookie。
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { handleEmbedJs, handleFillPage, handleNotFoundPage, handlePreviewPage, handleSubmit } from "../forms/public.ts";
+import { handleEmbedJs, handleFillPage, handleFormImage, handleNotFoundPage, handlePreviewPage, handleSubmit } from "../forms/public.ts";
 
 const hosting = () => import("../landing-pages/hosting.ts");
 
@@ -18,6 +18,9 @@ const PAGE = ["GET", "HEAD"];
 const ROUTES: Route[] = [
   { methods: PAGE, path: /^\/f\/embed\.js$/, handle: (req, res) => handleEmbedJs(req, res) },
   { methods: PAGE, path: /^\/f\/p\/([^/]+)\/?$/, handle: (req, res, m) => handlePreviewPage(req, res, m[1]!) },
+  // 表单里用到的资产库图片（server/forms/public.ts handleFormImage）
+  { methods: PAGE, path: /^\/f\/p\/([^/]+)\/img\/([^/]+)$/, handle: (req, res, m) => handleFormImage(req, res, { token: m[1]! }, m[2]!) },
+  { methods: PAGE, path: /^\/f\/([^/]+)\/img\/([^/]+)$/, handle: (req, res, m) => handleFormImage(req, res, { code: m[1]! }, m[2]!) },
   { methods: PAGE, path: /^\/f\/([^/]+)\/?$/, handle: (req, res, m) => handleFillPage(req, res, m[1]!) },
   // /f/ 下别的地址都不是 Kumi 应用的页面
   { methods: PAGE, path: /^\/f\//, handle: (req, res) => handleNotFoundPage(req, res) },

@@ -61,6 +61,8 @@ export type Route =
   | { name: "connections"; tab: ConnectionTab; id?: string; q?: string; back?: string }
   | { name: "assets"; folderId?: string; /** 打开时带上的搜索词（⌘K 的「查看全部资产」） */ q?: string }
   | { name: "asset"; assetId: string }
+  /** 资产库的「图片」视图（设计 2026-11-19 §3）：trash = 图片回收站；id = 打开这张图的详情 */
+  | { name: "images"; trash?: true; id?: string }
   /** add：模型连接页打开时直接打开「添加模型连接」表单（首页「添加模型连接」） */
   | {
       name: "settings";
@@ -195,6 +197,10 @@ export function toHash(r: Route): string {
       return r.folderId || r.q ? `#/assets?${new URLSearchParams({ ...(r.folderId ? { folder: r.folderId } : {}), ...(r.q ? { q: r.q } : {}) })}` : "#/assets";
     case "asset":
       return `#/assets/${e(r.assetId)}`;
+    case "images": {
+      const p = new URLSearchParams({ ...(r.trash ? { trash: "1" } : {}), ...(r.id ? { id: r.id } : {}) }).toString();
+      return `#/assets/images${p ? `?${p}` : ""}`;
+    }
     case "settings":
       if (r.tab === "assistant" && r.quality) return `#/settings/assistant/quality${r.quality.tab === "overview" ? "" : `/${r.quality.tab}`}${r.quality.agentId ? `?agent=${e(r.quality.agentId)}` : ""}`;
       return `#/settings/${r.tab}${r.add ? "?add=1" : r.checkout ? `?checkout=${r.checkout}` : r.tab === "assistant" && r.focus ? `?focus=${r.focus}` : ""}`;
@@ -360,6 +366,11 @@ function parse(raw: string): Route {
       return { name: "connections", tab, ...(id ? { id } : q ? { q } : {}), ...(back ? { back } : {}) };
     }
     case "assets":
+      if (seg[1] === "images") {
+        const qs = new URLSearchParams(query);
+        const id = qs.get("id");
+        return { name: "images", ...(qs.get("trash") === "1" ? { trash: true as const } : {}), ...(id ? { id } : {}) };
+      }
       if (seg[1]) return { name: "asset", assetId: seg[1] };
       {
         const qs = new URLSearchParams(query);

@@ -56,7 +56,7 @@ const dict: Record<string, string> = {
   "缩略图：{title}": "Thumbnail: {title}",
   "恢复失败：{error}": "Couldn't restore: {error}",
   "资产库": "Library",
-  "团队的资产都在这里，可以用目录整理、分享给成员。": "All your team's assets live here. Organize them into folders and share them with members.",
+  "团队的资产都在这里，可以用目录整理、分享给成员。页面外链、Figma、AI 生成自动存下的图片在「图片」里看。": "All your team's assets live here. Organize them into folders and share them with members. Images saved automatically from page links, Figma and AI generation are under “Images”.",
   "搜索资产": "Search assets",
   "新建目录": "New folder",
   "范围": "Scope",

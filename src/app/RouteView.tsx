@@ -1,3 +1,4 @@
+import { ImageLibraryPage } from "@/features/images/ImageLibraryPage";
 import { lazy, Suspense, type ComponentType } from "react";
 import type { Bootstrap } from "../../shared/types";
 import { HomePage } from "@/features/home/HomePage";
@@ -104,6 +105,8 @@ function RouteSwitch({
       return <ConnectionsPage key={`${ws}/${route.q ?? ""}`} tab={route.tab} id={route.id} q={route.q} back={route.back} data={data} refresh={refresh} />;
     case "assets":
       return <AssetsPage key={`${route.folderId ?? "root"}:${route.q ?? ""}`} data={data} folderId={route.folderId} initialQuery={route.q} refresh={refresh} />;
+    case "images":
+      return <ImageLibraryPage key={`${ws}:${route.trash ? "trash" : "all"}`} data={data} trash={!!route.trash} openId={route.id} />;
     case "asset":
       return <AssetDetailPage key={route.assetId} assetId={route.assetId} data={data} refresh={refresh} />;
     case "settings":

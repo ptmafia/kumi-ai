@@ -30,7 +30,13 @@ const REFERENCE_GRACE_MS = 24 * 60 * 60_000;
 const SERVER_ORIGINS: ReadonlySet<ImageOrigin> = new Set(["paste", "url", "figma", "ai"]);
 
 export type StoredImage = { assetId: string; url: string; sha: string; ext: string; mime: string; width: number; height: number; bytes: number; reused: boolean };
-export type StoreImageInput = ({ bytes: Uint8Array; url?: undefined } | { url: string; bytes?: undefined }) & { origin: ImageOrigin; ownerAssetId?: string; name?: string };
+export type StoreImageInput = ({ bytes: Uint8Array; url?: undefined } | { url: string; bytes?: undefined }) & {
+  origin: ImageOrigin;
+  ownerAssetId?: string;
+  name?: string;
+  /** 浏览器压缩之前的大小（上传；资产库显示「压缩前后」） */
+  originalBytes?: number;
+};
 
 const tooLarge = () => fail(413, "图片不能超过 10MB", undefined, { code: "media_too_large" });
 
@@ -127,7 +133,7 @@ export async function storeImage(ctx: Context, input: StoreImageInput): Promise<
   const { assetId, reused } = await serially(`${ctx.workspaceId}\n${ownerId}\n${sha}`, async () => {
     const found = await ownImage(ctx.workspaceId, ownerId, sha);
     if (found) return { assetId: found.id, reused: true };
-    const image: ImageMeta = { width: conv.width, height: conv.height, alt: "", tags: [], origin: input.origin, ...(conv.converted ? { originalBytes: raw!.byteLength } : {}) };
+    const image: ImageMeta = { width: conv.width, height: conv.height, alt: "", tags: [], origin: input.origin, ...(conv.converted ? { originalBytes: raw!.byteLength } : input.originalBytes && input.originalBytes > conv.bytes.byteLength ? { originalBytes: Math.round(input.originalBytes) } : {}) };
     const fileName = fileNameOf(input.name, sha, ext);
     const a = await createAsset(ctx, "file", fileName, { format: "file", fileName, mimeType: conv.mime, size: conv.bytes.byteLength, sha, agentId: "", sessionId: "", image }, { ownerId });
     return { assetId: a.id, reused: false };

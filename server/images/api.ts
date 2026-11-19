@@ -3,7 +3,14 @@
  *   GET  /api/files/:assetId/<sha>.<ext>  图片正文。读权限 = 能看这张图片资产，或能看任一引用这份字节的资产（server/images/service.ts canReadImage）；
  *                                         sha 要是这张图当前或历史版本的、扩展名要和存下的类型一致；按存下的类型回、nosniff、长缓存（地址带内容哈希）。
  *   POST /api/images                      上传一张图成图片资产（编辑者以上）：图片原始字节、multipart（第一个文件）、{ dataUrl } 或 { url }（服务端下载）
- *                                         → StoredImage（同一用户同一张图复用已有的资产，reused: true）
+ *                                         → StoredImage（同一用户同一张图复用已有的资产，reused: true）。?name= 原文件名、?originalBytes= 浏览器压缩前的大小
+ *   资产库「图片」视图（server/images/library.ts）：
+ *   GET   /api/images?scope=&q=&source=&usedBy=&cursor=&limit=&sort=   一页图片（第一页带各来源的数量）
+ *   GET   /api/images/groups?scope=&q=&source=                         按引用分组
+ *   GET   /api/images/:id                                              详情 + 每处引用的状态
+ *   PATCH /api/images/:id { alt?, tags? }                              改替代文字、标签
+ *   POST  /api/images/:id/replace { with, dryRun? }                    整体替换（dryRun 只回影响清单）
+ *   POST  /api/images/replace/undo { items: [{ id, rev }] }            撤回整体替换
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
@@ -15,6 +22,10 @@ import { fail, parse, type Context } from "../store";
 import { msg } from "../../shared/i18n/index.ts";
 import { IMAGE_EXT, IMAGE_FILE_RE } from "../../shared/images.ts";
 import { IMAGE_MAX_BYTES, canReadImage, mimeOfImageSha, storeImage } from "./service.ts";
+import { requestLocale } from "../locale.ts";
+import { authorize } from "../store";
+import { IMAGE_SOURCES, type ImageSource } from "../../shared/images.ts";
+import { LIST_SORTS, type ListSort } from "../assets/query.ts";
 
 type Helpers = { send: (res: ServerResponse, data: unknown, status?: number) => void; json: (req: IncomingMessage, max?: number) => Promise<any> };
 
@@ -93,6 +104,36 @@ export async function sendImage(res: ServerResponse, ctx: Context, assetId: stri
   res.end(bytes);
 }
 
+/**
+ * <img> 取图带不了 x-workspace-id：登录用户属于多个工作空间时，按图片资产所在的工作空间认（要是那里的成员）；
+ * API Key 不切换。不是成员 / 不存在都当没有（404）
+ */
+async function contextForFile(ctx: Context, assetId: string): Promise<Context> {
+  if (ctx.apiKeyId || !ctx.userId || ctx.system) return ctx;
+  const row = await repo(Assets).findOne({ where: { id: assetId }, select: { id: true, workspaceId: true } });
+  if (!row || row.workspaceId === ctx.workspaceId) return ctx;
+  try {
+    return await authorize(ctx.userId, row.workspaceId);
+  } catch {
+    return ctx;
+  }
+}
+
+const listInput = (url: URL) => {
+  const scope = url.searchParams.get("scope");
+  const source = url.searchParams.get("source");
+  const sort = url.searchParams.get("sort");
+  return {
+    scope: (["all", "mine", "shared", "trash"].includes(scope ?? "") ? scope : "all") as "all" | "mine" | "shared" | "trash",
+    q: (url.searchParams.get("q") ?? "").slice(0, 200),
+    source: ((IMAGE_SOURCES as readonly string[]).includes(source ?? "") ? source : "all") as ImageSource,
+    sort: ((LIST_SORTS as readonly string[]).includes(sort ?? "") ? sort : "updated") as ListSort,
+    ...(url.searchParams.get("usedBy") ? { usedBy: url.searchParams.get("usedBy")!.slice(0, 80) } : {}),
+    cursor: url.searchParams.get("cursor"),
+    limit: Number(url.searchParams.get("limit")) || 60,
+  };
+};
+
 export async function handleImagesApi(req: IncomingMessage, res: ServerResponse, ctx: Context, parts: string[], method: string, h: Helpers): Promise<boolean> {
   if (parts[0] === "files" && parts.length === 3 && (method === "GET" || method === "HEAD")) {
     let id = "", file = "";
@@ -102,14 +143,35 @@ export async function handleImagesApi(req: IncomingMessage, res: ServerResponse,
     } catch {
       fail(404, "图片不存在");
     }
-    await sendImage(res, ctx, id, file);
+    await sendImage(res, await contextForFile(ctx, id), id, file);
     return true;
   }
-  if (parts[0] === "images" && parts.length === 1 && method === "POST") {
+  if (parts[0] !== "images") return false;
+  const url = new URL(req.url ?? "/", "http://localhost");
+  const L = () => import("./library.ts");
+  if (parts.length === 1 && method === "POST") {
     if (ctx.role === "viewer") fail(403, "查看者不能上传图片");
     const body = await uploadOf(req, h.json);
-    const out = "url" in body ? await storeImage(ctx, { url: body.url, origin: "paste" }) : await storeImage(ctx, { bytes: body.bytes, origin: "upload" });
+    const name = (url.searchParams.get("name") ?? "").slice(0, 200) || undefined;
+    const originalBytes = Number(url.searchParams.get("originalBytes")) || undefined;
+    const out = "url" in body ? await storeImage(ctx, { url: body.url, origin: "paste" }) : await storeImage(ctx, { bytes: body.bytes, origin: "upload", ...(name ? { name } : {}), ...(originalBytes ? { originalBytes } : {}) });
     return h.send(res, out, out.reused ? 200 : 201), true;
+  }
+  if (parts.length === 1 && method === "GET") return h.send(res, await (await L()).listImages(ctx, listInput(url))), true;
+  if (parts.length === 2 && parts[1] === "groups" && method === "GET") return h.send(res, await (await L()).imageGroups(ctx, listInput(url))), true;
+  if (parts.length === 3 && parts[1] === "replace" && parts[2] === "undo" && method === "POST") {
+    const b = parse(z.object({ items: z.array(z.object({ id: z.string().min(1).max(80), rev: z.number().int().positive() })).min(1).max(200) }), await h.json(req, 64 * 1024));
+    return h.send(res, await (await L()).undoReplace(ctx, b.items, requestLocale(req))), true;
+  }
+  const id = parts[1] ?? "";
+  if (parts.length === 2 && method === "GET") return h.send(res, await (await L()).imageDetail(ctx, id)), true;
+  if (parts.length === 2 && method === "PATCH") {
+    const b = parse(z.object({ alt: z.string().max(1000).optional(), tags: z.array(z.string().max(100)).max(50).optional() }).strict(), await h.json(req, 64 * 1024));
+    return h.send(res, await (await L()).updateImage(ctx, id, b)), true;
+  }
+  if (parts.length === 3 && parts[2] === "replace" && method === "POST") {
+    const b = parse(z.object({ with: z.string().min(1).max(80), dryRun: z.boolean().optional() }).strict(), await h.json(req, 16 * 1024));
+    return h.send(res, await (await L()).replaceImage(ctx, id, b.with, { dryRun: b.dryRun, ui: requestLocale(req) })), true;
   }
   return false;
 }

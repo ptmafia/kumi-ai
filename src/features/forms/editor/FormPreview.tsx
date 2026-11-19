@@ -7,6 +7,8 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { t } from "@/lib/i18n";
 import { formPreviewHtml, formPreviewImage } from "../api";
+import { imageDataUrl } from "@/features/images/api";
+import { isImageAssetUrl } from "../../../../shared/images.ts";
 
 /** 推给预览的定义不带答卷转发（地址与请求头可能是对方接口的凭据，预览用不到）和推送到 Shopify 的配置 */
 function withoutForward(def: FormDef): FormDef {
@@ -15,10 +17,12 @@ function withoutForward(def: FormDef): FormDef {
 }
 
 const HTTPS = /^https:\/\/\S+$/i;
-/** 草稿里用到的 https 图片：图片选择题的选项、开始页、结束页 */
+/** 要换成 data: 地址的图：https 外链、资产库里的图（/api/files/…，预览帧带不了登录态） */
+const needsInline = (u: string) => HTTPS.test(u) || isImageAssetUrl(u);
+/** 草稿里用到的 https 图片与资产库图片：图片选择题的选项、开始页、结束页 */
 function imageUrls(def: FormDef): string[] {
   const out = new Set<string>();
-  const add = (u: string | null | undefined) => u && HTTPS.test(u.trim()) && out.add(u.trim());
+  const add = (u: string | null | undefined) => u && needsInline(u.trim()) && out.add(u.trim());
   for (const s of def.steps) for (const it of s.items) if (it.kind === "question" && "options" in it) it.options.forEach((o) => add(o.image));
   add(def.welcome?.image);
   def.endings.forEach((e) => add(e.image));
@@ -31,7 +35,7 @@ function imageUrls(def: FormDef): string[] {
  */
 function withImages(def: FormDef, images: ReadonlyMap<string, string>): FormDef {
   const d = structuredClone(def);
-  const sub = (u: string | null | undefined) => (u ? (images.get(u.trim()) ?? (HTTPS.test(u.trim()) ? undefined : u)) : u);
+  const sub = (u: string | null | undefined) => (u ? (images.get(u.trim()) ?? (needsInline(u.trim()) ? undefined : u)) : u);
   for (const s of d.steps) for (const it of s.items) if (it.kind === "question" && "options" in it) it.options.forEach((o) => o.image && (o.image = sub(o.image) ?? undefined));
   if (d.welcome?.image) d.welcome.image = sub(d.welcome.image) ?? null;
   d.endings.forEach((e) => e.image && (e.image = sub(e.image) ?? null));
@@ -122,7 +126,8 @@ export function FormPreview({
     for (const url of imageUrls(defRef.current)) {
       if (asked.current.has(url)) continue;
       asked.current.add(url);
-      formPreviewImage(formId, url)
+      // 资产库里的图：带着登录态直接取（不经服务端代取）
+      (isImageAssetUrl(url) ? imageDataUrl(url).then((dataUrl) => ({ dataUrl })) : formPreviewImage(formId, url))
         .then((r) => {
           images.current.set(url, r.dataUrl);
           setImagesSeq((n) => n + 1);

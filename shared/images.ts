@@ -31,6 +31,9 @@ const REF_SRC = String.raw`(?:https?://[^\s"'()<>]*?)?/api/files/([A-Za-z0-9_-]{
 
 export type ImageRef = { assetId: string; sha: string; ext: string };
 
+/** 整个字符串就是一个图片资产地址（表单的图片字段：https 外链或资产库里的图） */
+export const isImageAssetUrl = (v: string | null | undefined): boolean => !!v && new RegExp(`^${REF_SRC}$`).test(v.trim());
+
 /** 源里出现的图片资产地址；按 资产 + 文件 去重 */
 export function imageRefsIn(html: string): ImageRef[] {
   const seen = new Map<string, ImageRef>();
@@ -38,9 +41,23 @@ export function imageRefsIn(html: string): ImageRef[] {
   return [...seen.values()];
 }
 
-/** 发布：成品里的图片资产地址改写成相对路径 img/<sha>.<ext>（与 index.html 同一目录发出） */
-export function rewriteImagesForPublish(html: string): string {
-  return html.replace(new RegExp(REF_SRC, "g"), (_m, _id: string, sha: string, ext: string) => `img/${sha}.${ext}`);
+/**
+ * 发布：成品里的图片资产地址改写成 `<prefix><sha>.<ext>`。落地页用相对路径 img/（与 index.html 同一目录发出）；
+ * 表单填写页用 /f/<公开码>/img/（server/forms/public.ts，匿名访客按表单读图）。
+ */
+export function rewriteImagesForPublish(html: string, prefix = "img/"): string {
+  return html.replace(new RegExp(REF_SRC, "g"), (_m, _id: string, sha: string, ext: string) => `${prefix}${sha}.${ext}`);
+}
+
+/** 把源里某张图片资产的地址（任一版本、带不带主机前缀）都换成 toUrl；返回新源与换了几处（整体替换用） */
+export function replaceImageRefs(source: string, fromAssetId: string, toUrl: string): { source: string; count: number } {
+  let count = 0;
+  const out = source.replace(new RegExp(REF_SRC, "g"), (m, id: string) => {
+    if (id !== fromAssetId) return m;
+    count++;
+    return toUrl;
+  });
+  return { source: out, count };
 }
 
 const escapeAttr = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -113,4 +130,85 @@ export function imageSize(b: Uint8Array): { width: number; height: number } | nu
     }
   }
   return null;
+}
+
+// ── 资产库「图片」视图（设计 §3；界面 src/features/images） ──────────────────────────────
+
+/** 来源筛选：全部 / 未使用 / 上传的（含粘贴地址）/ 来自页面（页面里贴的外链图、以前存在页面里的图）/ 来自 Figma / AI 生成 */
+export const IMAGE_SOURCES = ["all", "unused", "upload", "page", "figma", "ai"] as const;
+export type ImageSource = (typeof IMAGE_SOURCES)[number];
+export const SOURCE_ORIGINS: Record<Exclude<ImageSource, "all" | "unused">, ImageOrigin[]> = { upload: ["upload", "paste"], page: ["url", "migrated"], figma: ["figma"], ai: ["ai"] };
+
+/** 一处引用：哪份资产用着这张图；inDraft = 当前草稿里还有（没有 = 只在已发布版本或历史里）；canEdit = 当前用户能改那份资产 */
+export type ImageUse = { id: string; kind: string; name: string; inDraft: boolean; published: boolean; canEdit: boolean };
+export type ImageOwnerRef = { id: string; kind: string; name: string };
+
+/** 资产库图片视图的一张图（GET /api/images 的列表项） */
+export type ImageItem = {
+  id: string;
+  name: string;
+  url: string;
+  sha: string;
+  mime: string;
+  width: number;
+  height: number;
+  bytes: number;
+  /** 压缩前的大小（浏览器压缩或服务端转 WebP 之前；没压缩时不给） */
+  originalBytes?: number;
+  alt: string;
+  tags: string[];
+  origin: ImageOrigin;
+  ownerId: string;
+  ownerName: string;
+  visibility: string;
+  permission: string;
+  createdAt: number;
+  updatedAt: number;
+  deletedAt: number | null;
+  purgeAt: number | null;
+  /** 用着它的、当前用户看得到的资产 */
+  uses: ImageOwnerRef[];
+  /** 用着它、但当前用户看不到的资产有几份 */
+  hiddenUses: number;
+};
+
+export type ImageGroup = { owner: ImageOwnerRef | null; count: number; previews: Pick<ImageItem, "id" | "url" | "name">[] };
+
+/**
+ * 按引用分组：每份用着图片的资产一组（一张图被几份资产用着就出现在几组里），没被用着的归「未使用」放最后。
+ * 组按图片数多到少、同数按名称排；组内保持传进来的顺序。
+ */
+export function groupByReference<T extends { id: string; uses: ImageOwnerRef[] }>(images: T[]): { owner: ImageOwnerRef | null; images: T[] }[] {
+  const groups = new Map<string, { owner: ImageOwnerRef; images: T[] }>();
+  const unused: T[] = [];
+  for (const img of images) {
+    if (!img.uses.length) {
+      unused.push(img);
+      continue;
+    }
+    const seen = new Set<string>();
+    for (const u of img.uses) {
+      if (seen.has(u.id)) continue;
+      seen.add(u.id);
+      const g = groups.get(u.id) ?? { owner: u, images: [] };
+      g.images.push(img);
+      groups.set(u.id, g);
+    }
+  }
+  const sorted = [...groups.values()].sort((a, b) => b.images.length - a.images.length || a.owner.name.localeCompare(b.owner.name) || a.owner.id.localeCompare(b.owner.id));
+  return [...sorted, ...(unused.length ? [{ owner: null, images: unused }] : [])];
+}
+
+/**
+ * 整体替换的影响清单：change = 当前草稿里用着、你能改的（这些会一起换）；noEdit = 草稿里用着、你不能改的（不动，列出来）；
+ * historyOnly = 只在已发布版本或历史里（不动：发布出去的页面不受影响）；republish = change 里已经发布过的（要重新发布才生效）。
+ */
+export function replaceImpact(uses: ImageUse[]): { change: ImageUse[]; noEdit: ImageUse[]; historyOnly: ImageUse[]; republish: ImageUse[] } {
+  const change = uses.filter((u) => u.inDraft && u.canEdit);
+  return { change, noEdit: uses.filter((u) => u.inDraft && !u.canEdit), historyOnly: uses.filter((u) => !u.inDraft), republish: change.filter((u) => u.published) };
+}
+
+/** 移到回收站前：草稿里还用着的挡住（列出来，先换掉或删掉）；只在已发布版本里用着的提醒一句（已发布的页面不受影响）后可以删 */
+export function trashImpact(uses: ImageUse[]): { blocking: ImageUse[]; publishedOnly: ImageUse[] } {
+  return { blocking: uses.filter((u) => u.inDraft), publishedOnly: uses.filter((u) => !u.inDraft && u.published) };
 }

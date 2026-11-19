@@ -17,8 +17,10 @@
 import { randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { isUniqueViolation, repo } from "../db/data-source.ts";
-import { Assets, FormResponses, Forms, type FormRow } from "../db/entities.ts";
-import { ApiError, fail, now, transaction } from "../store";
+import { Assets, FormResponses, Forms, ModuleMedia, type FormRow } from "../db/entities.ts";
+import { readStoredBytes } from "../engine/assets.ts";
+import { IMAGE_EXT, IMAGE_FILE_RE, imageRefsIn, rewriteImagesForPublish } from "../../shared/images.ts";
+import { ApiError, fail, now, transaction, type Context } from "../store";
 import { clientIp } from "../auth.ts";
 import { ExpiringMap } from "../rate-window.ts";
 import { publicBaseUrl } from "../oauth.ts";
@@ -72,7 +74,8 @@ function pageCsp(nonce: string, frameAncestors: string | null): string {
     "default-src 'none'",
     `script-src 'self' 'nonce-${nonce}'`,
     "style-src 'self' 'unsafe-inline'",
-    "img-src https: data:",
+    // 'self'：资产库里的图片经 /f/<公开码>/img/… 同源发出（imagesForVisitors）
+    "img-src 'self' https: data:",
     "connect-src 'self'",
     ...(frameAncestors ? [`frame-ancestors ${frameAncestors}`] : []),
   ].join("; ");
@@ -136,6 +139,15 @@ export function publicDef(def: FormDef): FormDef {
 }
 
 /**
+ * 资产库里的图片（/api/files/<图片>/<sha>.<ext>，要登录才能读）改写成匿名访客能读的同源地址 `<base><sha>.<ext>`：
+ * 填写页 /f/<公开码>/img/、预览页 /f/p/<预览码>/img/（handleFormImage 按表单认图：只出这份定义里写着、且登记在这份表单名下的图）
+ */
+export function imagesForVisitors(def: FormDef, base: string): FormDef {
+  const json = JSON.stringify(def);
+  return json.includes("/api/files/") ? (JSON.parse(rewriteImagesForPublish(json, base)) as FormDef) : def;
+}
+
+/**
  * 页面外壳（<title>、<html lang dir>）用哪种语言：链接带 ?lang= 且表单启用了那种语言时跟它走（正文由 runtime 按同一个参数挑语言），
  * 否则用表单的默认语言。照 survey-form shellLocale：日本填写者打开 ?lang=ja-JP 时标签页标题和读屏语言也是日文。
  */
@@ -154,7 +166,7 @@ export async function handleFillPage(req: IncomingMessage, res: ServerResponse, 
   if (!loaded) return notice(req, res, 404, msg("找不到这份表单"), msg("链接可能已失效，或者表单还没有发布。"));
   const { def, version, closed } = loaded;
   const nonce = randomBytes(16).toString("base64");
-  const config = { code, apiBase: `/api/public/forms/${code}`, version, def: publicDef(def), closed };
+  const config = { code, apiBase: `/api/public/forms/${code}`, version, def: imagesForVisitors(publicDef(def), `/f/${code}/img/`), closed };
   const shell = shellLocale(req.url, def);
   sendPage(res, 200, { title: tx(def.title, shell, def.defaultLocale) || "Form", lang: shell, body: runtimeBody(config, nonce), csp: pageCsp(nonce, null), framable: true });
 }
@@ -176,9 +188,42 @@ export async function handlePreviewPage(req: IncomingMessage, res: ServerRespons
   const def = draftOf(row);
   const nonce = randomBytes(16).toString("base64");
   // 预览：不给提交地址（runtime 预览模式不发任何请求），只许 Kumi 自己嵌入
-  const config = { code: "preview", apiBase: "", version: 0, def: publicDef(def), closed: null, mode: "preview" };
+  const config = { code: "preview", apiBase: "", version: 0, def: imagesForVisitors(publicDef(def), `/f/p/${token}/img/`), closed: null, mode: "preview" };
   const banner = `<div role="status" class="kumi-preview">${escapeHtml(PREVIEW_NOTICE[def.defaultLocale] ?? PREVIEW_NOTICE["en-US"]!)}</div>\n`;
   sendPage(res, 200, { title: formTitle(def), lang: def.defaultLocale, body: runtimeBody(config, nonce, banner), csp: pageCsp(nonce, "'self'"), framable: false, kumiStyle: true });
+}
+
+/**
+ * GET /f/:code/img/<sha>.<ext>（已发布版本）、/f/p/:token/img/<sha>.<ext>（预览：最新草稿）：表单里用到的资产库图片。
+ * 只出这份定义里写着的、登记在这份表单名下（module_media）的图；扩展名要和存下的类型一致。图片资产后来进了回收站或被彻底删除不影响已发布的填写页。
+ */
+export async function handleFormImage(req: IncomingMessage, res: ServerResponse, by: { code: string } | { token: string }, file: string): Promise<void> {
+  const m = IMAGE_FILE_RE.exec(file);
+  let row: FormRow | null = null;
+  let def: FormDef | null = null;
+  if (m && "code" in by) {
+    const loaded = await loadPublished(by.code);
+    if (loaded) ({ row, def } = loaded);
+  } else if (m && "token" in by && PREVIEW_TOKEN_RE.test(by.token)) {
+    row = await repo(Forms).findOneBy({ previewToken: by.token });
+    if (row && (await assetAlive(row.id))) def = draftOf(row);
+  }
+  const sha = m?.[1];
+  const listed = !!def && imageRefsIn(JSON.stringify(def)).some((r) => r.sha === sha && r.ext === m![2]);
+  const media = listed ? await repo(ModuleMedia).findOne({ where: { workspaceId: row!.workspaceId, ownerAssetId: row!.id, sha256: sha! } }) : null;
+  const bytes = media && IMAGE_EXT[media.mime] === m![2] ? await readStoredBytes({ workspaceId: row!.workspaceId } as Context, media.sha256).catch(() => null) : null;
+  if (!bytes) return handleNotFoundPage(req, res);
+  res.removeHeader("X-Frame-Options");
+  res.writeHead(200, {
+    "Content-Type": media!.mime,
+    "Content-Length": String(bytes.byteLength),
+    "Cache-Control": "public, max-age=31536000, immutable",
+    "X-Content-Type-Options": "nosniff",
+    "X-Robots-Tag": "noindex",
+    "Cross-Origin-Resource-Policy": "cross-origin",
+    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+  });
+  res.end(req.method === "HEAD" ? undefined : bytes);
 }
 
 export function handleEmbedJs(_req: IncomingMessage, res: ServerResponse): void {

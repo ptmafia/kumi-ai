@@ -2,6 +2,7 @@
 // 而不是悄悄用默认值跑起来、等到运行中才暴露（比如数字写成 "15s" 原来会被 Number() 变成 NaN 后回落默认）。
 import { mailConfigErrors } from "./mail";
 import { stripeConfigErrors } from "./billing/stripe-config";
+import { blobConfigErrors } from "./blobs/s3";
 
 type Env = Record<string, string | undefined>;
 
@@ -100,6 +101,8 @@ export function validateConfig(env: Env = process.env): ConfigReport {
   errors.push(...mailConfigErrors(env));
   // Stripe（计费 B5）：live 密钥只在生产且 BILLING_LIVE=1 时接受；真实模式必须配 webhook 签名密钥
   errors.push(...stripeConfigErrors(env));
+  // 对象存储（server/blobs/store.ts）：BLOB_STORE 只能是 fs / s3，选 s3 时端点、桶、密钥要齐
+  errors.push(...blobConfigErrors(env));
   if (env.COOKIE_SECURE === "false" && production && https) warnings.push("生产环境关闭了 COOKIE_SECURE，会话 Cookie 会经明文 http 发送");
 
   return {

@@ -1,20 +1,17 @@
 // 资产库里的文件资产（format: "file"）：沙箱里产出的 pdf / 图片 / 代码 / 项目 zip 等。
 //
-//   - 正文按 sha256 内容寻址存在 DATA_DIR/artifacts/<workspaceId>/<sha>：资产更新（新版本）不覆盖旧文件，
+//   - 正文按 sha256 内容寻址存在统一对象存储层（server/blobs/store.ts；fs 驱动下是 DATA_DIR/artifacts/<workspaceId>/<sha>）：资产更新（新版本）不覆盖旧文件，
 //     版本历史里的每一版都能下载；同样内容只存一份。
 //   - 资源 data 只记元数据（文件名 / MIME / 大小 / sha / zip 清单），资源表不膨胀。
 //   - 读取必须经过资产资源本身（readAssetFile）：sha 必须是该资产当前或历史版本里出现过的，防止拿任意 sha 读别的资产；
 //     且这一版的作者里要有这份正文的持有人（server/assets/blobs.ts），借壳登记的记录读不到。
 import { type ChordContext } from "./agent-types.ts";
-import { createHash, randomBytes } from "node:crypto";
-import { existsSync } from "node:fs";
-import { mkdir, readFile, rename, utimes, writeFile } from "node:fs/promises";
-import { join } from "node:path";
 import { zipSync } from "fflate";
 import { repo } from "../db/data-source.ts";
 import { assetVersions } from "../assets/repo";
 import { assertBlobReadable, recordBlobHolder } from "../assets/blobs";
-import { dataDir, fail, resource, type Context } from "../store";
+import { fail, resource, type Context } from "../store";
+import { BlobMissingError, getBlob, hasBlob, putBlob } from "../blobs/store.ts";
 import type { ArtifactConfig, Resource } from "../../shared/types";
 import { msg } from "../../shared/i18n/index.ts";
 import type { SandboxEnv } from "./sandbox";
@@ -71,40 +68,28 @@ export function mimeOfFile(name: string): string {
   return (dot > 0 && MIME[name.slice(dot + 1).toLowerCase()]) || "application/octet-stream";
 }
 
-const dirOf = (ctx: Context) => join(dataDir, "artifacts", ctx.workspaceId);
-
-/** 存一份文件正文，返回 sha256。 */
+/** 存一份文件正文，返回 sha256（统一对象存储层 server/blobs/store.ts，内容寻址、同样内容只存一份）。 */
 export async function storeAssetBytes(ctx: Context, bytes: Uint8Array): Promise<string> {
   if (bytes.byteLength > ASSET_FILE_MAX_BYTES) fail(400, "资产文件不能超过 {mb} MB", { mb: Math.round(ASSET_FILE_MAX_BYTES / 1024 / 1024) });
-  const sha = createHash("sha256").update(bytes).digest("hex");
-  const dir = dirOf(ctx);
-  const target = join(dir, sha);
-  if (existsSync(target)) {
-    // 内容相同的正文已经在了：刷新修改时间，保留期回收以修改时间判断「新写入、可能还没登记到资产」（资产终审 I3）
-    const t = new Date();
-    await utimes(target, t, t).catch(() => undefined);
-  } else {
-    await mkdir(dir, { recursive: true, mode: 0o700 });
-    // 临时文件名要带随机串：同一毫秒里并发写同样的内容时，只用 pid + 时间戳会撞名，后一个 rename 报 ENOENT
-    const tmp = `${target}.tmp-${process.pid}-${randomBytes(6).toString("hex")}`;
-    await writeFile(tmp, bytes, { mode: 0o600 });
-    await rename(tmp, target);
-  }
+  const { sha } = await putBlob(ctx.workspaceId, bytes);
   // 记下持有人：之后登记 / 读取文件资产时，凭这个确认 sha 不是猜来或记下来的（产品稳定性审查 C1，server/assets/blobs.ts）
   await recordBlobHolder(ctx, sha);
   return sha;
 }
 
 /** 存过的正文还在不在（应用版本「回到这个版本」要用那一版的构建产物：被清掉了就不给这个按钮） */
-export function storedBytesExist(ctx: Context, sha: string): boolean {
-  return /^[a-f0-9]{64}$/.test(sha) && existsSync(join(dirOf(ctx), sha));
+export async function storedBytesExist(ctx: Context, sha: string): Promise<boolean> {
+  return hasBlob(ctx.workspaceId, sha);
 }
 
 /** 按 sha 读存过的正文（storeAssetBytes 的反操作）；不存在 404。 */
 export async function readStoredBytes(ctx: Context, sha: string, missing: string = msg("资产文件不存在")): Promise<Buffer> {
-  const path = join(dirOf(ctx), sha);
-  if (!/^[a-f0-9]{64}$/.test(sha) || !existsSync(path)) fail(404, missing);
-  return readFile(path);
+  try {
+    return await getBlob(ctx.workspaceId, sha);
+  } catch (e) {
+    if (e instanceof BlobMissingError) fail(404, missing);
+    throw e;
+  }
 }
 
 /** 按资产读文件正文；sha 缺省为当前版本，给了就必须是该资产当前或历史版本里的。 */

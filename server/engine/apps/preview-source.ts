@@ -104,7 +104,7 @@ export async function restorePreviewSource(ctx: Context, env: SandboxEnv, snap: 
   const list = await env.listDir(root, context);
   if (list.ok && list.value.length) return { restored: false, reason: "present" };
   if (!snap.sha) return { restored: false, reason: "no_snapshot" };
-  if (!storedBytesExist(ctx, snap.sha)) return { restored: false, reason: "snapshot_missing" };
+  if (!(await storedBytesExist(ctx, snap.sha))) return { restored: false, reason: "snapshot_missing" };
   const bytes = await readStoredBytes(ctx, snap.sha);
   const tmp = await tempZip(env, "kumi-preview-restore-", context);
   const w = await env.writeFile(tmp, new Uint8Array(bytes), context);

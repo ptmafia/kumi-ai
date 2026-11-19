@@ -2,18 +2,17 @@
 //   - 结束了且早于 RETENTION_DAYS（默认 90 天）的运行：删它的 events、spans、run_commands、idempotency；runs 行保留作历史统计；
 //   - 过期的登录会话、OAuth state、应用令牌、过期 30 天以上的邀请；
 //   - 回收站里超过 30 天的资产彻底删除（走各类型的清理钩子；在跑的会话跳过，下次再试）；
-//   - 文件正文（DATA_DIR/artifacts/<空间>/<sha>）没有任何资产引用（当前、历史版本、回收站都算）且超过 7 天的删除；
+//   - 对象存储里的内容（server/blobs/store.ts：文件正文、应用包）没有任何引用（当前、历史版本、回收站都算）且超过 7 天的删除；
 //   - 首页附件（还没有会话时上传的）超过 24 小时没认领的删除；
 //   - 本体对象：软删 30 天、到期的对象及其关系 / 扩展 / 历史 / 违反（server/ontology/retention.ts）；
 //   - 审计日志不删。
 // 按批次删（每批 500 个运行），游标记在 system_meta，下次从上次停下的地方继续，不会每次重扫全表。
 // 多个对象同时跑也安全（删除幂等）；默认每 6 小时一次（带抖动），由 server/index.ts 在就绪后启动。
-import { readdir, stat, unlink } from "node:fs/promises";
-import { join } from "node:path";
 import { In, IsNull, LessThan, MoreThan } from "typeorm";
 import { repo } from "../db/data-source.ts";
 import { AppTokens, AssetApps, AssetFiles, AssetTemplates, Assets, AssetVersions, AuthSessions, EmailVerifications, Events, Idempotency, Invites, ModuleMedia, OAuthStates, OntoSyncRuns, RunCommands, Runs, Spans, SystemMeta } from "../db/entities.ts";
-import { dataDir, now, type Context } from "../store";
+import { now, type Context } from "../store";
+import { blobMtime, deleteBlob, deleteBlobKey, listBlobs } from "../blobs/store.ts";
 import { expiredTrash, purgeAsset } from "../assets/repo";
 import { forgetBlob } from "../assets/blobs";
 import { pruneNotifications } from "../assets/notifications";
@@ -119,42 +118,33 @@ const BLOB_GRACE_MS = 7 * DAY;
  * 文件正文回收：内容寻址存储，资产删了（或更新出新版本后旧版本也删了）正文不会自动删。
  * 引用 = 本空间文件 / 应用 / 团队模板资产（含回收站里的）当前明细与全部历史版本里出现的 sha（应用的发布历史在明细里，每一版的构建产物与源码快照都算引用），
  * 以及官方模块登记在用的图片（module_media）。
- * 只删超过 7 天的：storeAssetBytes 先写正文、再登记资产，刚写入的可能还没有引用。商店快照（__store__）不在这里管。
+ * 只删最后写入超过 7 天的：先写对象存储、再登记引用，刚写入的可能还没有引用（多节点下也以数据库引用为准）。商店快照（__store__）不在这里管。
  */
 async function collectBlobs(): Promise<number> {
-  const root = join(dataDir, "artifacts");
-  let spaces: string[];
-  try {
-    spaces = (await readdir(root, { withFileTypes: true })).filter((d) => d.isDirectory() && !d.name.startsWith("__")).map((d) => d.name);
-  } catch {
-    return 0;
-  }
   let removed = 0;
   const cutoff = Date.now() - BLOB_GRACE_MS;
-  for (const ws of spaces) {
-    const dir = join(root, ws);
-    const old: string[] = [];
-    for (const name of await readdir(dir).catch(() => [] as string[])) {
-      const st = await stat(join(dir, name)).catch(() => null);
-      if (!st?.isFile()) continue;
-      // 写到一半中断留下的临时文件：超过一天就删
-      if (name.includes(".tmp-")) {
-        if (st.mtimeMs < Date.now() - DAY && (await unlink(join(dir, name)).then(() => true, () => false))) removed++;
-        continue;
-      }
-      if (/^[a-f0-9]{64}$/.test(name) && st.mtimeMs < cutoff) old.push(name);
+  // 先按工作空间收集「最后写入超过宽限期」的内容，再逐个空间对照数据库里的引用
+  const old = new Map<string, string[]>();
+  for await (const b of listBlobs()) {
+    if (b.workspaceId.startsWith("__")) continue;
+    // 写到一半中断留下的临时文件（fs 驱动）：超过一天就删
+    if (b.temp) {
+      if (b.mtimeMs < Date.now() - DAY && (await deleteBlobKey(b.key).then(() => true, () => false))) removed++;
+      continue;
     }
-    if (!old.length) continue;
+    if (b.mtimeMs < cutoff) old.set(b.workspaceId, [...(old.get(b.workspaceId) ?? []), b.sha]);
+  }
+  for (const [ws, shas] of old) {
     const referenced = await referencedShas(ws);
-    for (const name of old) {
-      if (referenced.has(name)) continue;
-      // 删之前再看一次修改时间：扫描引用期间可能刚有人存了同样的内容（storeAssetBytes 会刷新修改时间）
-      const again = await stat(join(dir, name)).catch(() => null);
-      if (!again || again.mtimeMs >= cutoff) continue;
-      if (await unlink(join(dir, name)).then(() => true, () => false)) {
+    for (const sha of shas) {
+      if (referenced.has(sha)) continue;
+      // 删之前再看一次最后写入时间：扫描引用期间可能刚有人存了同样的内容（putBlob 会刷新）
+      const again = await blobMtime(ws, sha).catch(() => null);
+      if (again === null || again >= cutoff) continue;
+      if (await deleteBlob(ws, sha).then(() => true, () => false)) {
         removed++;
         // 正文没了，持有记录一并删（server/assets/blobs.ts）；之后再存同样内容会重新登记
-        await forgetBlob(ws, name).catch(() => undefined);
+        await forgetBlob(ws, sha).catch(() => undefined);
       }
     }
   }
@@ -200,7 +190,7 @@ const LIVE_IMPORT_STATUSES = ["pending_consent", "running", "failed"];
 export async function releaseBlob(workspaceId: string, sha: string): Promise<boolean> {
   if (!/^[a-f0-9]{64}$/.test(sha)) return false;
   if ((await referencedShas(workspaceId)).has(sha)) return false;
-  return unlink(join(dataDir, "artifacts", workspaceId, sha)).then(
+  return deleteBlob(workspaceId, sha).then(
     () => true,
     () => false,
   );

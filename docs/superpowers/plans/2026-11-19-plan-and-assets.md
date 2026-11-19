@@ -70,6 +70,13 @@
 - [ ] 分步提交：① blob 层 + 文件字节 + 应用包；② 模块内容（落地页、表单、组件、修订）；③ 其余资产（HTML 资产、通用版本快照、技能正文、MCP 工具清单、评测结果超阈值）；④ 核心路径（本体定义与版本、对话引擎与动作结果超阈值载荷）——范围以设计 §12 盘点表为准——④ 先跑稳定性对比
 - [ ] 实现 → 通过 → 提交
 
+### Task 3C: 多节点就绪（用户追加，设计 §13）
+
+**Files:** 新建 `server/cluster/{ratelimit,invalidate}.ts`（共享限流、跨节点失效通道：pg LISTEN/NOTIFY + sqlite 进程内）、`server/forms/public.ts`、`server/landing-pages/{hosting,beacon,ontology}.ts`、`server/forms/ontology.ts`、`server/mcp-server/*` 限流处、本体实时缓存失效处、`server/config.ts`（多节点启动校验：对象存储、加密密钥与实例 id 来自环境变量）、`tests/helpers/`（双实例启动助手）、`docs/DEPLOY.md`
+**Produces:** `rateLimit(key, limit, windowMs) → {ok, retryAfter}`（跨节点共享）、`invalidate(channel, key)` / `onInvalidate(channel, fn)`；设计 §13 表里每一处按「改为」落地；双实例测试助手。
+- [ ] 测试（双实例、pg + 假对象存储）：`unpublish on B stops serving on A immediately`、`image uploaded on A readable on B`、`anonymous submit limit shared across nodes`、`daily stats survive restart`、`multi-node startup requires env key and blob store`
+- [ ] 实现 → 通过（pg 必跑）→ 提交
+
 ### Task 4: SEO 与分享 + 页面体检
 
 **Files:** `shared/landing-pages/api.ts`（settings 字段）、`server/landing-pages/{service,compile,seo,audit}.ts`、`src/features/landing-pages/publish/{SeoSection,ShareCard,SerpPreview,AiCheck,PageAudit}.tsx`

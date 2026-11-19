@@ -216,6 +216,8 @@ await import("./ontology/jobs.ts");
 await import("./automations/service.ts");
 // 首页「今天」（server/today/service.ts）：登记定时任务种类 home_today（每天全量 + 整点增量）、成员离开钩子
 await import("./today/service.ts");
+// 表单推送到 Shopify（server/forms/shopify.ts）：登记定时任务种类 form_shopify（到期的推送、失败退避重试）
+await (await import("./forms/shopify.ts")).registerShopifyJob();
 // 计费的每小时检查（server/billing/tick.ts，B5）：登记成通用定时任务的一种（不另起定时器），确保平台级任务在
 (await import("./billing/tick")).startBillingTick();
 // 试用与风控（B10）：登记 billingTick 的 trial / velocity / reconcile 步骤、试用中付费、拒付与绑卡的处理（server/billing/trial.ts、risk.ts）

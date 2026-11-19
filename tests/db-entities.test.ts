@@ -53,7 +53,8 @@ test("共 120 张表", () => {
   // 缺什么自己提 suggestions、suggestion_hits（迁移 1758000079400，流 g，109 → 111）
   // Kumi 官方模块 forms、form_versions、form_responses、form_reports、landing_pages、landing_page_versions、landing_page_stats、module_media、module_revisions
   // （迁移 1758000080000，feat/official-modules，111 → 120）
-  assert.equal(buildEntities("better-sqlite3").length, 120);
+  // 表单推送到 Shopify 的推送记录 form_shopify_sync（迁移 1758000080200，同步 survey-form 1.21.2，120 → 121）
+  assert.equal(buildEntities("better-sqlite3").length, 121);
 });
 
 test("messages 与 audit 以自增 seq 为主键，id 降为唯一列", () => {

@@ -12,8 +12,11 @@ import { FormResponses, FormVersions, type FormResponseRow } from "../db/entitie
 import { fail, type Context } from "../store";
 import { msg, translate, type Locale as UiLocale } from "../../shared/i18n/index.ts";
 import {
-  allQuestions, detailKey, detailValue, hasOptions, isEmptyAnswer, isLocale, isMultiChoice, normalizeForm, npsGroup, tx, type Answers, type FormDef, type Question,
+  allQuestions, carryCandidates, carryOf, detailKey, detailValue, hasOptions, isEmptyAnswer, isLocale, isMultiChoice, normalizeForm, npsGroup, tx, type Answers, type FormDef, type Locale, type Question,
 } from "../../shared/forms/form.ts";
+import { answerText } from "../../shared/forms/answerText.ts";
+import { carryExposure } from "../../shared/forms/carryForward.ts";
+import { pipeNumbered } from "../../shared/forms/piping.ts";
 import { isNonScored } from "../../shared/forms/aiReport.ts";
 import type {
   ChoiceSummary, FormStats, QuestionStat, ResponseFilter, ResponseStatusFilter, TextAnswer,
@@ -34,7 +37,11 @@ const DAY = 86_400_000;
 // ── 定义：当前版本 + 历史版本里有、当前已删掉的题 ─────────────────────────
 
 export type QuestionRef = { q: Question; stepIndex: number; deleted: boolean };
-export type Defs = { current: FormDef; questions: QuestionRef[] };
+/**
+ * byVersion：版本号 → 那一版的定义。一份答卷按自己 version 的那一版读（选项后来改了名或被删掉，导出与详情仍是那个人当时看到的说法；照 survey-form 1.16）。
+ * 查不到（版本表里没有）就用 current。
+ */
+export type Defs = { current: FormDef; questions: QuestionRef[]; byVersion: Map<number, FormDef> };
 
 /** 当前定义（最新发布版，没发布过用草稿）+ 历史版本里被删掉的题（deleted） */
 export async function loadDefs(f: LoadedForm): Promise<Defs> {
@@ -42,6 +49,7 @@ export async function loadDefs(f: LoadedForm): Promise<Defs> {
   const questions: QuestionRef[] = allQuestions(current).map((x) => ({ ...x, deleted: false }));
   const ids = new Set(questions.map((x) => x.q.id));
   const keys = new Set(questions.map((x) => x.q.key));
+  const byVersion = new Map<number, FormDef>();
   const versions = await repo(FormVersions).find({ where: { formId: f.row.id, workspaceId: f.row.workspaceId }, order: { version: "DESC" }, select: { formId: true, version: true, def: true } });
   for (const v of versions) {
     let def: FormDef;
@@ -50,6 +58,7 @@ export async function loadDefs(f: LoadedForm): Promise<Defs> {
     } catch {
       continue;
     }
+    byVersion.set(v.version, def);
     for (const x of allQuestions(def)) {
       if (ids.has(x.q.id) || keys.has(x.q.key)) continue;
       ids.add(x.q.id);
@@ -57,7 +66,7 @@ export async function loadDefs(f: LoadedForm): Promise<Defs> {
       questions.push({ ...x, deleted: true });
     }
   }
-  return { current, questions };
+  return { current, questions, byVersion };
 }
 
 // ── 筛选 ───────────────────────────────────────────────────────────────
@@ -204,39 +213,19 @@ export async function selectRows(f: LoadedForm, defs: Defs, filter: ResponseFilt
 
 export const label = (def: FormDef, text: Parameters<typeof tx>[0]) => tx(text, def.defaultLocale, def.defaultLocale);
 
-function optionLabel(def: FormDef, q: Question, value: string): string {
-  if (!hasOptions(q)) return value;
-  const o = q.options.find((o) => o.value === value);
-  return o ? label(def, o.label) || value : value;
+/**
+ * 题干在报表里的样子：引用别的题时显示成「〔第 2 题的答案〕」，不显示占位符原文，也不按某一份答卷解析（照 survey-form titleText）
+ */
+export function titleText(def: FormDef, q: Question): string {
+  return pipeNumbered(def, label(def, q.title)) || q.key;
 }
 
-/** 一个答案给人看的样子（详情用；导出用原始值） */
-export function displayAnswer(def: FormDef, q: Question, a: Answers, ui: UiLocale): string {
-  const v = a[q.key];
-  if (isEmptyAnswer(v)) return q.type === "consent" ? translate(ui, "未同意") : "—";
-  if (hasOptions(q)) {
-    const arr = Array.isArray(v) ? v : [String(v)];
-    return arr
-      .map((x) => {
-        const o = q.options.find((o) => o.value === x);
-        const d = o?.allowOther ? detailValue(a, q, o) : undefined;
-        const text = optionLabel(def, q, x);
-        return typeof d === "string" && d ? `${text}（${d}）` : text;
-      })
-      .join("、");
-  }
-  if (q.type === "matrix" && typeof v === "object" && !Array.isArray(v)) {
-    const m = v as Record<string, string>;
-    return q.rows
-      .filter((r) => m[r.value])
-      .map((r) => {
-        const col = q.columns.find((c) => c.value === m[r.value]);
-        return `${label(def, r.label)}：${col ? label(def, col.label) : m[r.value]}`;
-      })
-      .join("；");
-  }
-  if (q.type === "consent") return v === true ? translate(ui, "已同意") : translate(ui, "未同意");
-  return String(v);
+/**
+ * 一个答案给人看的样子（答卷详情；导出走 shared/forms/answerText.ts 的 exportCell，同一份口径）。
+ * q 与 locale 按这份答卷填写时的版本与语言给（调用方传）；连接符、空值、同意与否是看报表的人的说法，按界面语言。
+ */
+export function displayAnswer(def: FormDef, q: Question, a: Answers, ui: UiLocale, locale: Locale = def.defaultLocale): string {
+  return answerText(q, a, { locale, fallback: def.defaultLocale, join: translate(ui, "、"), empty: "—", consentYes: translate(ui, "已同意"), consentNo: translate(ui, "未同意") });
 }
 
 // ── 关键词 ─────────────────────────────────────────────────────────────
@@ -287,10 +276,22 @@ const textAnswer = (r: Loaded, text: string, npsKey: string | null): TextAnswer 
   nps: npsKey ? numberOf(r.answers[npsKey]) : null,
 });
 
+/**
+ * 统计口径下的那道题：选项继承的题用来源题的选项全集当列头（全集是确定的，继承题照样出一张完整的统计表；每个人看到的是子集，那是分母的事，见 carryExposure）
+ */
+function forStats(def: FormDef, q: Question): Question {
+  if (!carryOf(q)) return q;
+  const cands = carryCandidates(def, q);
+  if (q.type === "matrix") return { ...q, rows: cands.map((o) => ({ id: o.id, value: o.value, label: o.label })) };
+  return hasOptions(q) ? { ...q, options: cands } : q;
+}
+
 function summarize(def: FormDef, ref: QuestionRef, rows: Loaded[], npsKey: string | null): QuestionStat {
-  const { q } = ref;
+  const q = forStats(def, ref.q);
   const answeredRows = rows.filter((r) => !isEmptyAnswer(r.answers[q.key]));
   const answered = answeredRows.length;
+  // 继承题按「看到过这一项的人数」当分母，其余按「答过这题的人数」
+  const exposure = carryExposure(def, ref.q, answeredRows);
   let data: QuestionStat["data"];
   if (hasOptions(q)) {
     const counts = new Map<string, number>();
@@ -311,7 +312,11 @@ function summarize(def: FormDef, ref: QuestionRef, rows: Loaded[], npsKey: strin
     data = {
       kind: "choice",
       multiple: isMultiChoice(q),
-      options: q.options.map((o) => { const count = counts.get(o.value) ?? 0; return { value: o.value, label: label(def, o.label) || o.value, count, pct: answered ? count / answered : 0 }; }),
+      options: q.options.map((o) => {
+        const count = counts.get(o.value) ?? 0;
+        const base = exposure ? (exposure.get(o.value) ?? 0) : answered;
+        return { value: o.value, label: label(def, o.label) || o.value, count, pct: base ? count / base : 0 };
+      }),
       otherCount,
       ...(other ? { other } : {}),
     };
@@ -380,7 +385,7 @@ function summarize(def: FormDef, ref: QuestionRef, rows: Loaded[], npsKey: strin
       recent: answeredRows.slice(0, 5).map((r) => textAnswer(r, String(r.answers[q.key] ?? ""), npsKey)),
     };
   }
-  return { id: q.id, key: q.key, type: q.type, title: label(def, q.title) || q.key, stepIndex: ref.stepIndex, deleted: ref.deleted, answered, skipped: rows.length - answered, data };
+  return { id: q.id, key: q.key, type: q.type, title: titleText(def, q), stepIndex: ref.stepIndex, deleted: ref.deleted, answered, skipped: rows.length - answered, data };
 }
 
 // ── 概览 ───────────────────────────────────────────────────────────────

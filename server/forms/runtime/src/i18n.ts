@@ -117,7 +117,25 @@ const fr: Dict = {
     out_of_range: 'Saisissez une valeur entre {min} et {max}', invalid_option: 'Cette option n’est pas valide. Choisissez-en une autre', other_required: 'Merci de préciser « {opt} »'
 };
 
-const DICTS: Record<Locale, Dict> = { 'zh-CN': zh, 'en-US': en, 'ja-JP': ja, 'ko-KR': ko, 'de-DE': de, 'fr-FR': fr };
+// 数字一律用 0–9（不用 ٠–٩），和 NPS / 量表按钮一致。
+const ar: Dict = {
+    next: 'التالي', back: 'السابق', submit: 'إرسال', submitting: 'جارٍ الإرسال…', retry: 'إعادة المحاولة', close: 'إغلاق', language: 'اللغة',
+    stepOf: 'الخطوة {x} من {y}', selectPlaceholder: 'اختر خيارًا', otherPlaceholder: 'يُرجى التحديد', requiredMark: ' (إلزامي)', start: 'ابدأ', copy: 'نسخ', copied: 'تم النسخ',
+    chooseUpTo: 'اختر حتى {max}', chooseAtLeast: 'اختر {min} على الأقل', chooseRange: 'اختر من {min} إلى {max}',
+    submitFailed: 'لم يتم إرسال إجابتك', submitFailedHint: 'تحقّق من اتصالك بالإنترنت وحاول مرة أخرى. إجاباتك محفوظة.',
+    redirecting: 'جارٍ التحويل خلال {n} ث…', branding: 'مقدَّم من Kumi',
+    pausedTitle: 'هذا الاستبيان متوقف مؤقتًا', pausedMessage: 'لا يستقبل الاستبيان إجابات حاليًا. يُرجى العودة لاحقًا.',
+    endedTitle: 'تم إغلاق هذا الاستبيان', endedMessage: 'انتهت المهلة المحددة. شكرًا لاهتمامك.',
+    limitTitle: 'تم إغلاق هذا الاستبيان', limitMessage: 'وصل الاستبيان إلى الحد الأقصى من الإجابات. شكرًا لاهتمامك.',
+    doneTitle: 'لقد أجبت بالفعل', doneMessage: 'يُسمح بإجابة واحدة فقط لكل شخص. شكرًا لمشاركتك.',
+    fixErrors: 'بعض الإجابات تحتاج إلى مراجعة. يُرجى التحقق من الأسئلة المميّزة باللون الأحمر.',
+    required: 'هذا السؤال إلزامي', invalid_email: 'أدخل عنوان بريد إلكتروني صحيحًا', invalid_phone: 'أدخل رقم هاتف صحيحًا',
+    invalid_number: 'أدخل رقمًا', invalid_date: 'اختر تاريخًا صحيحًا', too_few: 'اختر {min} على الأقل',
+    too_many: 'لا يمكنك اختيار أكثر من {max}', too_short: 'أدخل {min} أحرف على الأقل', too_long: 'يجب ألا يتجاوز النص {max} حرفًا',
+    out_of_range: 'أدخل قيمة بين {min} و{max}', invalid_option: 'هذا الخيار غير صالح. يُرجى الاختيار مرة أخرى', other_required: 'يُرجى إضافة تفاصيل لـ «{opt}»'
+};
+
+const DICTS: Record<Locale, Dict> = { 'zh-CN': zh, 'en-US': en, 'ja-JP': ja, 'ko-KR': ko, 'de-DE': de, 'fr-FR': fr, 'ar': ar };
 
 export function sys(locale: Locale, key: SysKey, vars?: Record<string, string | number>): string {
     const s = (DICTS[locale] ?? en)[key] ?? en[key] ?? key;

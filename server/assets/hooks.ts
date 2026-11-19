@@ -2,7 +2,7 @@
 // 由 server/api.ts 在启动时导入一次完成登记；资产层（repo.ts）不直接依赖这些业务模块，避免循环引用。
 import { IsNull, Not } from "typeorm";
 import { repo } from "../db/data-source.ts";
-import { Assets, FormReports, FormResponses, Forms, FormVersions, IntegrationCredentials, LandingPages, LandingPageStats, LandingPageVersions, ModuleMedia, ModuleRevisions, Sessions, TableRows, Workspaces } from "../db/entities.ts";
+import { Assets, FormReports, FormResponses, FormShopifySync, Forms, FormVersions, IntegrationCredentials, LandingPages, LandingPageStats, LandingPageVersions, ModuleMedia, ModuleRevisions, Sessions, TableRows, Workspaces } from "../db/entities.ts";
 import { fail, now, transaction, type Context } from "../store";
 import { lockTree } from "./paths";
 import { assistantSettingsOf } from "../../shared/assistant.ts";
@@ -140,6 +140,8 @@ onPurge("form", (ctx, a) =>
   purgeModuleRows(ctx.workspaceId, a.id, async () => {
     const ws = ctx.workspaceId;
     await repo(FormResponses).delete({ workspaceId: ws, formId: a.id });
+    // 推送到 Shopify 的记录里有填写者邮箱和答案换算出的值，跟表单一起删
+    await repo(FormShopifySync).delete({ workspaceId: ws, formId: a.id });
     await repo(FormReports).delete({ workspaceId: ws, formId: a.id });
     await repo(FormVersions).delete({ workspaceId: ws, formId: a.id });
     await repo(Forms).delete({ workspaceId: ws, id: a.id });

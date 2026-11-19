@@ -6,7 +6,8 @@
  * 同一批人回答的两道题用配对 t 检验；两个分类变量用卡方检验 + Cramér's V；两个数值用 Pearson 相关。
  */
 
-import { allQuestions, tx, ptx, type Answers, type FormDef, type Question } from './form.ts';
+import { allQuestions, tx, type Answers, type FormDef } from './form.ts';
+import { pipeNumbered } from './piping.ts';
 
 // ── 变量：把题目摊平成可分析的列 ────────────────────────────────────────
 
@@ -59,7 +60,7 @@ export function variablesOf(def: FormDef, rows: Row[]): Variable[] {
     const out: Variable[] = [];
     const count = (get: (a: Answers) => unknown) => rows.filter(r => { const v = get(r.answers); return v !== undefined && v !== null && v !== ''; }).length;
     for (const { q } of allQuestions(def)) {
-        const title = L(q.title);
+        const title = pipeNumbered(def, L(q.title));
         switch (q.type) {
             case 'nps': out.push({ id: q.key, label: title, kind: 'number', min: 0, max: 10, n: count(a => a[q.key]), question: q.key }); break;
             case 'rating': out.push({ id: q.key, label: title, kind: 'number', min: 1, max: q.max, n: count(a => a[q.key]), question: q.key }); break;
@@ -506,6 +507,4 @@ export function distinctLabels(labels: string[], max = 18): string[] {
     });
 }
 
-export function questionLabel(def: FormDef, q: Question): string {
-    return ptx(q.title, def.defaultLocale, def.defaultLocale);
-}
+

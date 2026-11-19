@@ -6,6 +6,7 @@
 import { fail, type Context } from "../store";
 import { translate, type Locale as UiLocale } from "../../shared/i18n/index.ts";
 import { collectTexts, isLocale, LOCALE_NAMES, type FormDef, type Locale } from "../../shared/forms/form.ts";
+import { pipeRefs } from "../../shared/forms/piping.ts";
 import type { TranslateResult } from "../../shared/forms/api.ts";
 import { staleRev } from "../modules/adapter.ts";
 import { recordRevision } from "../modules/revisions.ts";
@@ -21,7 +22,8 @@ const rules = (from: string, to: string) => `你是专业的调研问卷译者�
 
 - 这些是问卷里给填写者看的文字：标题、说明、题目、选项、量表两端说明、输入框里的提示语、结束页等。译文要自然、礼貌，符合当地问卷的习惯说法；简短的选项和提示语也要译，不能留原文。
 - 链接写法 [文字](https://…) 只译方括号里的文字，括号里的地址原样保留。
-- 数字、金额、单位、品牌名、产品名、邮箱示例（如 name@example.com）保持原样。
+- 数字、金额、单位、品牌名、产品名、邮箱示例（如 name@example.com）保持原样；数字一律写 0–9（阿拉伯语也不用 ٠١٢٣ 这类写法）。
+- {{a:xxx}} 这样的占位符**原样抄过去**：不要翻译、不要改大括号里的内容、不要增删、不要调整它周围的标点使它分家。它在填写时会被换成填写者前面的答案，所以译文里要把它放在读得通的位置。
 - 不增不减：输入有多少个编号，输出就有多少个，编号原样保留。
 - 只输出一个 JSON 对象：{"编号": "译文", …}，不要输出别的。`;
 
@@ -83,7 +85,8 @@ export async function translateForm(ctx: Context, id: string, body: { locales: u
       const left = items.filter((x) => !first[x.id]);
       const got = left.length ? { ...first, ...(await runAll(ctx, sourceRef, left, LOCALE_NAMES[source], LOCALE_NAMES[to])) } : first;
       for (const x of todo)
-        if (got[x.id]) {
+        // 占位符被 AI 翻掉 / 漏掉的宁可不译（照 survey-form 1.16）：这种错只有切到那个语言的人看得见，算漏译
+        if (got[x.id] && pipeRefs(x.text).join("|") === pipeRefs(got[x.id]!).join("|")) {
           x.ref[to] = got[x.id];
           translated++;
         } else missing++;

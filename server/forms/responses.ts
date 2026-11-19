@@ -7,10 +7,11 @@ import { repo } from "../db/data-source.ts";
 import { FormResponses, type FormResponseRow } from "../db/entities.ts";
 import { fail, type Context } from "../store";
 import type { Locale as UiLocale } from "../../shared/i18n/index.ts";
-import { isEmptyAnswer } from "../../shared/forms/form.ts";
+import { isEmptyAnswer, resolvedQuestion, type Question } from "../../shared/forms/form.ts";
+import { asFilledLookup, filledLocale } from "../../shared/forms/answerText.ts";
 import type { ResponseDetail, ResponseFilter, ResponseRow } from "../../shared/forms/api.ts";
 import { loadForm, type LoadedForm } from "./service.ts";
-import { baseQuery, displayAnswer, firstNpsKey, label, loadDefs, needsScan, numberOf, rangeOf, selectRows, stateOf, toLoaded, type Loaded } from "./analytics.ts";
+import { baseQuery, displayAnswer, firstNpsKey, loadDefs, titleText, needsScan, numberOf, rangeOf, selectRows, stateOf, toLoaded, type Loaded } from "./analytics.ts";
 
 function toRow(r: Loaded, npsKey: string | null, steps: number): ResponseRow {
   return {
@@ -72,6 +73,11 @@ export async function responseDetail(ctx: Context, id: string, rid: string, ui: 
   const r = toLoaded(await responseRow(f, rid));
   const defs = await loadDefs(f);
   const def = defs.current;
+  // 题目名给看报表的人（当前版本、默认语言）；答案按这份答卷填写时的版本和语言翻，和导出同一口径；继承选项的题按这个人自己的作答解析出选项
+  const asFilled = asFilledLookup(defs.byVersion);
+  const locale = filledLocale(r.locale, def.defaultLocale);
+  const defAt = (v: number) => defs.byVersion.get(v) ?? def;
+  const filledQ = (q: Question) => resolvedQuestion(defAt(r.version), asFilled(r.version, q), r.answers, locale);
   return {
     ...toRow(r, firstNpsKey(defs), def.steps.length),
     answers: r.answers,
@@ -79,7 +85,7 @@ export async function responseDetail(ctx: Context, id: string, rid: string, ui: 
     objectId: r.objectId,
     items: defs.questions
       .filter((x) => !x.deleted || !isEmptyAnswer(r.answers[x.q.key]))
-      .map((x) => ({ questionId: x.q.id, key: x.q.key, title: label(def, x.q.title) || x.q.key, type: x.q.type, display: displayAnswer(def, x.q, r.answers, ui), deleted: x.deleted })),
+      .map((x) => ({ questionId: x.q.id, key: x.q.key, title: titleText(def, x.q), type: x.q.type, display: displayAnswer(def, filledQ(x.q), r.answers, ui, locale), deleted: x.deleted })),
   };
 }
 
@@ -88,6 +94,8 @@ export async function deleteResponse(ctx: Context, id: string, rid: string): Pro
   const f = await loadForm(ctx, id, "edit");
   const r = await responseRow(f, rid);
   await repo(FormResponses).delete({ id: r.id, formId: f.row.id, workspaceId: f.row.workspaceId });
+  // 这份答卷的 Shopify 推送记录一起删（还没推的也就不会再推了）
+  await (await import("./shopify.ts")).deleteOrphanSync(f.row.workspaceId, f.row.id);
   if (r.objectId) {
     try {
       const { deleteResponseObject } = await import("./ontology.ts");

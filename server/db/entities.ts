@@ -395,6 +395,11 @@ export type DecisionReceiptRow = { id: string; workspaceId: string; userId: stri
 export type FormRow = { id: string; workspaceId: string; draft: string; draftRev: number; code: string; status: string; publishedVersion: number | null; settings: string; submitKeyHash: string | null; previewToken: string | null; updatedAt: number };
 export type FormVersionRow = { formId: string; version: number; workspaceId: string; def: string; publishedBy: string; publishedAt: number; note: string | null };
 export type FormResponseRow = { id: string; formId: string; workspaceId: string; version: number; answers: string; locale: string; status: string; endingId: string | null; durationMs: number; source: string; clientId: string; meta: string; objectId: string | null; createdAt: number; updatedAt: number; /** 已走完几步（完成 = 步数；迁移 1758000080100） */ step: number; /** 设备大类 desktop / mobile / tablet / unknown */ device: string };
+/**
+ * 表单「推送到 Shopify」的推送记录（迁移 1758000080200，server/forms/shopify.ts）：一份完整答卷一行。plan 是入队时算好的推送计划（shared/forms/shopifyPush.ts ShopifyPlan，JSON）；
+ * state pending / sent / skipped / failed；nextAt = 最早再试的时刻，也是认领的租约；lastError 是跳过原因码或 Shopify 返回的原文（部分写入以 `partial: ` 开头）。
+ */
+export type FormShopifySyncRow = { id: string; workspaceId: string; formId: string; responseId: string; integrationId: string | null; email: string | null; plan: string; state: string; attempts: number; lastError: string | null; customerId: string | null; createdCustomer: boolean; test: boolean; nextAt: number | null; createdAt: number; updatedAt: number; sentAt: number | null };
 export type FormReportRow = { id: string; formId: string; workspaceId: string; title: string; spec: string; result: string; markdown: string; createdAt: number };
 export type LandingPageRow = { id: string; workspaceId: string; draft: string; draftRev: number; slug: string; publishedVersion: number | null; publishedUrl: string | null; host: string; settings: string; updatedAt: number };
 export type LandingPageVersionRow = { pageId: string; version: number; workspaceId: string; source: string; compiled: string | null; compilerVersion: string; issues: string; note: string | null; createdBy: string; createdAt: number; published: number };
@@ -585,6 +590,7 @@ export let Forms: EntitySchema<FormRow>;
 export let FormVersions: EntitySchema<FormVersionRow>;
 export let FormResponses: EntitySchema<FormResponseRow>;
 export let FormReports: EntitySchema<FormReportRow>;
+export let FormShopifySync: EntitySchema<FormShopifySyncRow>;
 export let LandingPages: EntitySchema<LandingPageRow>;
 export let LandingPageVersions: EntitySchema<LandingPageVersionRow>;
 export let LandingPageStats: EntitySchema<LandingPageStatRow>;
@@ -2246,6 +2252,32 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       note: text({ nullable: true }),
     },
   });
+  FormShopifySync = new EntitySchema<FormShopifySyncRow>({
+    name: "form_shopify_sync",
+    columns: {
+      id: key({ primary: true, length: 64 }),
+      workspaceId: key({ length: 64 }),
+      formId: key({ length: 64 }),
+      responseId: key({ length: 64, unique: true }),
+      integrationId: key({ nullable: true, length: 64 }),
+      email: text({ nullable: true }),
+      plan: text({ nullable: false }),
+      state: key({ length: 16 }),
+      attempts: int({ nullable: false, default: 0 }),
+      lastError: text({ nullable: true }),
+      customerId: key({ nullable: true }),
+      createdCustomer: bool({ nullable: false, default: false }),
+      test: bool({ nullable: false, default: false }),
+      nextAt: ms({ nullable: true }),
+      createdAt: ms({ nullable: false }),
+      updatedAt: ms({ nullable: false }),
+      sentAt: ms({ nullable: true }),
+    },
+    indices: [
+      { name: "idx_form_shopify_sync_form", columns: ["formId", "createdAt"] },
+      { name: "idx_form_shopify_sync_due", columns: ["workspaceId", "state", "nextAt"] },
+    ],
+  });
   FormResponses = new EntitySchema<FormResponseRow>({
     name: "form_responses",
     columns: {
@@ -2676,7 +2708,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     AssetOntologies, OntoVersions, OntoObjects, OntoLinks, OntoExtensions, OntoObjectVersions, OntoViolations,
     OntoIdentities, OntoSyncStates, OntoSyncRuns, OntoQuarantine, OntoConsents, OntoSuppressions,
     ScheduledJobs, OntoOwners, OntoRules, OntoRuleStates, OntoRuleRuns, OntoGaps, OntoAliases, Automations, AutomationRuns,
-    Forms, FormVersions, FormResponses, FormReports, LandingPages, LandingPageVersions, LandingPageStats, ModuleMedia, ModuleRevisions,
+    Forms, FormVersions, FormResponses, FormReports, FormShopifySync, LandingPages, LandingPageVersions, LandingPageStats, ModuleMedia, ModuleRevisions,
     OAuthClients, OAuthRequests, OAuthCodes, OAuthGrants, OAuthTokens, McpConfirmations,
     BillingSubscriptions, CreditBalances, CreditGrants, CreditLedger, UsageEvents, ModelPrices, BillingInvoices, TrialClaims, BillingCatalog];
 }

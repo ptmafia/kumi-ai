@@ -25,7 +25,7 @@ import { publicBaseUrl } from "../oauth.ts";
 import { requestLocale } from "../locale.ts";
 import { pageThemeCss } from "../page-tokens.ts";
 import { msg, translate } from "../../shared/i18n/index.ts";
-import { allQuestions, detailKey, fieldNames, hasOptions, isEmptyAnswer, isLocale, tx, validateAnswer, type Answers, type FormDef } from "../../shared/forms/form.ts";
+import { allQuestions, detailKey, dirOf, fieldNames, hasOptions, isEmptyAnswer, isLocale, isShown, matchLocale, resolvedQuestion, tx, validateAnswer, type Answers, type FormDef, type Locale } from "../../shared/forms/form.ts";
 import { answerFieldsOf, resolveAnswers } from "../../shared/forms/lint.ts";
 import type { Channel, ClosedReason, SubmitBody } from "../../shared/forms/api.ts";
 import { EMBED_JS, STANDALONE_JS } from "./runtime.generated.ts";
@@ -79,7 +79,7 @@ const NOTICE_STYLE = `${pageThemeCss()}body{background:var(--canvas);color:var(-
 
 function sendPage(res: ServerResponse, status: number, o: { title: string; lang: string; body: string; csp: string; framable: boolean; kumiStyle?: boolean }): void {
   const html = `<!doctype html>
-<html lang="${escapeHtml(o.lang)}">
+<html lang="${escapeHtml(o.lang)}" dir="${isLocale(o.lang) ? dirOf(o.lang) : "ltr"}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -122,10 +122,27 @@ function runtimeBody(config: Record<string, unknown>, nonce: string, banner = ""
   return `${banner}<div id="app"></div>\n<script id="kumi-form-config" type="application/json">${scriptJson(config)}</script>\n<script nonce="${nonce}">${STANDALONE_JS}</script>`;
 }
 
-/** 发给匿名访客的定义：去掉答卷转发（地址与请求头可能是对方接口的凭据；转发由服务端做） */
-function publicDef(def: FormDef): FormDef {
-  const { forward: _forward, ...collect } = def.settings;
+/**
+ * 发给匿名访客的定义：去掉答卷转发（地址与请求头可能是对方接口的凭据；转发由服务端做）和推送到 Shopify 的配置
+ * （按哪道题认人、会打哪些标签、写哪些字段，都不该让访客看到；推送由服务端做）
+ */
+export function publicDef(def: FormDef): FormDef {
+  const { forward: _forward, shopify: _shopify, ...collect } = def.settings;
   return { ...def, settings: collect as FormDef["settings"] };
+}
+
+/**
+ * 页面外壳（<title>、<html lang dir>）用哪种语言：链接带 ?lang= 且表单启用了那种语言时跟它走（正文由 runtime 按同一个参数挑语言），
+ * 否则用表单的默认语言。照 survey-form shellLocale：日本填写者打开 ?lang=ja-JP 时标签页标题和读屏语言也是日文。
+ */
+export function shellLocale(url: string | undefined, def: FormDef): Locale {
+  let lang: string | null = null;
+  try {
+    lang = new URL(url ?? "/", "http://localhost").searchParams.get("lang");
+  } catch {
+    lang = null;
+  }
+  return (lang && matchLocale(lang, def.locales)) || def.defaultLocale;
 }
 
 export async function handleFillPage(req: IncomingMessage, res: ServerResponse, code: string): Promise<void> {
@@ -134,7 +151,8 @@ export async function handleFillPage(req: IncomingMessage, res: ServerResponse, 
   const { def, version, closed } = loaded;
   const nonce = randomBytes(16).toString("base64");
   const config = { code, apiBase: `/api/public/forms/${code}`, version, def: publicDef(def), closed };
-  sendPage(res, 200, { title: formTitle(def), lang: def.defaultLocale, body: runtimeBody(config, nonce), csp: pageCsp(nonce, "*"), framable: true });
+  const shell = shellLocale(req.url, def);
+  sendPage(res, 200, { title: tx(def.title, shell, def.defaultLocale) || "Form", lang: shell, body: runtimeBody(config, nonce), csp: pageCsp(nonce, "*"), framable: true });
 }
 
 /** 预览页顶部的提示（按表单默认语言：填写端文案跟表单内容语言走，不跟 Kumi 界面语言） */
@@ -145,6 +163,7 @@ const PREVIEW_NOTICE: Record<string, string> = {
   "ko-KR": "미리보기 모드: 최신 초안이 표시됩니다. 제출한 내용은 저장되지 않습니다.",
   "de-DE": "Vorschaumodus: Dies ist der aktuelle Entwurf. Antworten werden nicht gespeichert.",
   "fr-FR": "Mode aperçu : voici le dernier brouillon. Les réponses ne sont pas enregistrées.",
+  ar: "وضع المعاينة: هذه أحدث مسودة. لن يتم حفظ الإجابات المرسلة.",
 };
 
 export async function handlePreviewPage(req: IncomingMessage, res: ServerResponse, token: string): Promise<void> {
@@ -397,13 +416,16 @@ async function storeSubmission(req: IncomingMessage, loaded: Loaded, body: Parti
   for (const step of def.steps) {
     if (!onPath.has(step.id)) continue;
     for (const it of step.items) {
-      if (it.kind !== "question") continue;
+      // 按显示条件不显示的题：填写者看不到，不校验（答案已在 resolveAnswers 里去掉）
+      if (it.kind !== "question" || !isShown(def, it, answers)) continue;
       if (tooLong(it, answers)) {
         fields[it.key] = "too_long";
         continue;
       }
       const v = answers[it.key];
-      const err = complete ? validateAnswer(it, v, answers) : isEmptyAnswer(v) ? null : validateAnswer({ ...it, required: false }, v, answers);
+      // 选项继承的题：合法值是「他在来源题里选中的那几项」，不是题目定义里写死的那些（它压根没写）
+      const rq = resolvedQuestion(def, it, answers);
+      const err = complete ? validateAnswer(rq, v, answers) : isEmptyAnswer(v) ? null : validateAnswer({ ...rq, required: false }, v, answers);
       if (err) fields[it.key] = err;
     }
   }
@@ -447,7 +469,10 @@ async function storeSubmission(req: IncomingMessage, loaded: Loaded, body: Parti
             .execute();
           return !!r.affected;
         }
-        await repo(FormResponses).insert({ id, formId: row.id, workspaceId: row.workspaceId, ...values, objectId: null, createdAt: t, updatedAt: t });
+        // 开始时间（createdAt）用「这次写入的时刻 − 用时」倒推（照 survey-form 1.21.2）：默认整份最后一次才提交，
+        // 第一次插入就是提交那一刻，直接用写入时刻的话开始时间恒等于提交时间、和用时自相矛盾。用的是服务端时间，用时已夹在 0–24 小时
+        const started = duration > 0 ? t - duration : t;
+        await repo(FormResponses).insert({ id, formId: row.id, workspaceId: row.workspaceId, ...values, objectId: null, createdAt: started, updatedAt: t });
         return true;
       });
       if (done) return { id, complete, answers, locale: values.locale, meta: cleanMeta(body.meta) };
@@ -523,6 +548,8 @@ export async function handleSubmit(req: IncomingMessage, res: ServerResponse, co
     if (r.complete) {
       await toOntology(loaded!.row.workspaceId, r.id);
       void forwardResponse(loaded!, code, r);
+      // 推送到 Shopify（表单打开了推送时）：同步写一行待推记录，推送在后台做；出错只记日志，不影响提交
+      await (await import("./shopify.ts")).afterSubmit(loaded!.row, loaded!.def, r.id, r.answers);
     }
     sendJson(req, res, 200, { responseId: r.id }, cors);
   } catch (e) {

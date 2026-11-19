@@ -40,12 +40,16 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .head h2 { margin: 0; font-size: 20px; line-height: 30px; font-weight: 600; color: var(--fg); }
 .head p, .note { margin: 6px 0 0; white-space: pre-wrap; }
 .note { margin: 0; color: var(--fg2); }
+.note-lg { font-size: 20px; line-height: 30px; font-weight: 600; color: var(--fg); }
+.note-sm { font-size: 13px; line-height: 20px; color: var(--fg3); }
 .form-title { font-size: 13px; color: var(--fg3); margin: 0 0 4px; }
 
 .q { display: grid; gap: 10px; scroll-margin: 24px; }
 .qt { display: flex; gap: 8px; color: var(--fg); font-weight: 500; font-size: 15px; line-height: 22px; }
 .qt .n { color: var(--fg3); font-weight: 500; flex: none; }
-.qt .req, .consent .req { color: var(--danger); margin-right: 2px; }
+.qt .req, .consent .req { color: var(--danger); margin-inline-end: 2px; }
+/* 只给读屏软件看的文字（必填标记等）：不占位、不可见，但在无障碍树里。 */
+.sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 .consent a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 .qd { color: var(--fg3); font-size: 13px; line-height: 20px; margin-top: -6px; white-space: pre-wrap; }
 .err { color: var(--danger); font-size: 13px; line-height: 18px; display: flex; gap: 6px; align-items: center; }
@@ -53,25 +57,35 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .q.bad .opt, .q.bad .ctl, .q.bad .scale button, .q.bad .nps button { border-color: var(--danger); }
 
 .opts { display: grid; gap: 8px; }
-.opt { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--r); background: var(--bg); color: var(--fg); cursor: pointer; text-align: left; width: 100%; transition: border-color .12s, background .12s; }
+.opt { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--r); background: var(--bg); color: var(--fg); cursor: pointer; text-align: start; width: 100%; transition: border-color .12s, background .12s; }
 .opt:hover { border-color: var(--line-strong); background: var(--hover); }
 .opt .mk { width: 18px; height: 18px; border: 1.5px solid var(--fg4); border-radius: 50%; flex: none; position: relative; }
 .opt .mk.sq { border-radius: 4px; }
 .opt[aria-checked="true"] { border-color: var(--acc); background: var(--bg); background: color-mix(in srgb, var(--acc) 6%, var(--bg)); }
 .opt[aria-checked="true"] .mk { border: 5.5px solid var(--acc); }
 .opt[aria-checked="true"] .mk.sq { border: 0; background: var(--acc); }
+/* 勾的位置是在小方框里居中，不随方向翻转。 */
 .opt[aria-checked="true"] .mk.sq::after { content: ""; position: absolute; left: 6px; top: 2.5px; width: 5px; height: 10px; border: solid var(--on-acc); border-width: 0 2px 2px 0; transform: rotate(45deg); }
-.ctl.other { margin-left: 28px; width: calc(100% - 28px); }
+.ctl.other { margin-inline-start: 28px; width: calc(100% - 28px); }
 .q.bad-other .ctl.other { border-color: var(--danger); }
 
 .imgs { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
-.img { border: 1px solid var(--line); border-radius: var(--rb); background: var(--bg); padding: 6px; cursor: pointer; display: grid; gap: 6px; text-align: left; color: var(--fg); position: relative; }
+/* 图片选项**按原图比例显示，一个像素都不裁**。
+   以前是塞进 4/3 的盒子里 background cover —— 竖构图的照片上下各切掉约 22%（3:4 的图只剩 56%），
+   而图片题的题干就是那张图，切掉等于把题问废了（实测踩过：品牌视觉风格测试里人头和脚都没了）。
+   整齐靠别的办法：同一行的卡片是 grid 项，默认就等高；卡片内用 1fr + place-items 让图垂直居中，
+   高矮不一也不会参差。max-height 只是防超长图把卡片撑爆的保险，不是裁切。 */
+.img { border: 1px solid var(--line); border-radius: var(--rb); background: var(--bg); padding: 6px; cursor: pointer; display: grid; grid-template-rows: 1fr auto; gap: 6px; text-align: start; color: var(--fg); position: relative; }
 .img:hover { border-color: var(--line-strong); }
 .img[aria-checked="true"] { border-color: var(--acc); box-shadow: 0 0 0 1px var(--acc); }
-.img .pic { aspect-ratio: 4 / 3; border-radius: calc(var(--rb) - 3px); background: var(--surface) center / cover no-repeat; max-width: 100%; }
-@supports not (aspect-ratio: 1) { .img .pic { display: block; height: 0; padding-top: 75%; } }
+.img .pic { border-radius: calc(var(--rb) - 3px); background: var(--surface); display: grid; place-items: center; min-height: 72px; overflow: hidden; }
+.img .pic img { display: block; max-width: 100%; max-height: 320px; height: auto; }
+/* 加载完才知道这张图多高。在那之前占一块固定高度并轻微呼吸，免得一屏图片同时落位时整页乱跳。 */
+.img .pic.loading { min-height: 160px; animation: pic-pulse 1.2s ease-in-out infinite; }
+@keyframes pic-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
+@media (prefers-reduced-motion: reduce) { .img .pic.loading { animation: none; } }
 .img .lb { font-size: 13px; padding: 0 4px 2px; }
-.img .tick { position: absolute; top: 12px; right: 12px; width: 22px; height: 22px; border-radius: 50%; background: var(--acc); color: var(--on-acc); display: none; place-items: center; font-size: 13px; font-weight: 700; }
+.img .tick { position: absolute; top: 12px; inset-inline-end: 12px; width: 22px; height: 22px; border-radius: 50%; background: var(--acc); color: var(--on-acc); display: none; place-items: center; font-size: 13px; font-weight: 700; }
 .img[aria-checked="true"] .tick { display: grid; }
 
 .ctl { width: 100%; min-height: 40px; border: 1px solid var(--line); border-radius: var(--r); background: var(--bg); color: var(--fg); padding: 8px 12px; }
@@ -79,7 +93,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .ctl:focus { border-color: var(--acc); outline: none; box-shadow: 0 0 0 2px var(--acc); box-shadow: 0 0 0 3px color-mix(in srgb, var(--acc) 18%, transparent); }
 textarea.ctl { border-radius: var(--rb); min-height: 104px; resize: vertical; }
 select.ctl { appearance: auto; }
-.count { font-size: 12px; color: var(--fg3); text-align: right; margin-top: -4px; }
+.count { font-size: 12px; color: var(--fg3); text-align: end; margin-top: -4px; }
 
 .nps { display: grid; grid-template-columns: repeat(11, minmax(0, 1fr)); gap: 4px; }
 .nps button, .scale button { height: 40px; border: 1px solid var(--line); border-radius: calc(var(--r) - 2px); background: var(--bg); color: var(--fg); font-weight: 500; cursor: pointer; font-variant-numeric: tabular-nums; }
@@ -95,10 +109,14 @@ select.ctl { appearance: auto; }
 .stars button:hover { background: var(--hover); }
 
 .mx-wrap { overflow-x: auto; }
+/* 第一列粘住：表格 min-width 420px，手机上一定要横滚才看得到右边的列。不粘住的话
+   滚过去行标题整个滚出屏幕，填的人不知道在给哪一行打分，答案会系统性地偏向左边那几列
+   （上平台用手机预览实测发现）。 */
+.mx th:first-child, .mx td:first-child { position: sticky; inset-inline-start: 0; background: var(--bg); z-index: 1; }
 .mx { width: 100%; border-collapse: collapse; font-size: 13px; min-width: 420px; }
 .mx th { font-weight: 400; color: var(--fg3); padding: 6px 4px; text-align: center; vertical-align: bottom; }
 .mx td { padding: 10px 4px; text-align: center; border-top: 1px solid var(--line); }
-.mx td:first-child { text-align: left; color: var(--fg); padding-right: 12px; }
+.mx td:first-child { text-align: start; color: var(--fg); padding-inline-end: 12px; }
 .mx button { width: 22px; height: 22px; border: 1.5px solid var(--fg4); border-radius: 50%; background: var(--bg); cursor: pointer; padding: 0; }
 .mx button[aria-checked="true"] { border: 6px solid var(--acc); }
 .q.bad .mx tr.miss td:first-child { color: var(--danger); }
@@ -108,7 +126,7 @@ select.ctl { appearance: auto; }
 
 .actions { display: flex; justify-content: space-between; gap: 8px; }
 .btn { height: 40px; padding: 0 20px; border-radius: var(--r); border: 1px solid transparent; font-weight: 500; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
-.btn-p { background: var(--acc); color: var(--on-acc); margin-left: auto; }
+.btn-p { background: var(--acc); color: var(--on-acc); margin-inline-start: auto; }
 .btn-p:hover { filter: brightness(.95); }
 .btn-s { background: var(--bg); border-color: var(--line); color: var(--fg); }
 .btn-s:hover { border-color: var(--line-strong); background: var(--hover); }
@@ -133,7 +151,7 @@ select.ctl { appearance: auto; }
 .hero .coupon-row { display: flex; flex-direction: column; align-items: center; gap: 6px; margin-top: 28px; max-width: 100%; }
 .hero .coupon-row .lbl { font-size: 12px; line-height: 18px; color: var(--fg3); }
 .hero .coupon .code { user-select: all; -webkit-user-select: all; min-width: 0; overflow-wrap: anywhere; font-size: 26px; line-height: 34px; font-weight: 800; color: var(--acc); letter-spacing: .04em; }
-.hero .coupon .cp { white-space: nowrap; flex: none; padding: 0 22px 0 18px; border: 0; border-left: 2px dashed color-mix(in srgb, var(--acc) 45%, transparent); background: transparent; color: var(--acc); font-size: 13px; font-weight: 600; cursor: pointer; }
+.hero .coupon .cp { white-space: nowrap; flex: none; padding: 0; padding-inline: 18px 22px; border: 0; border-inline-start: 2px dashed color-mix(in srgb, var(--acc) 45%, transparent); background: transparent; color: var(--acc); font-size: 13px; font-weight: 600; cursor: pointer; }
 .hero .coupon .cp { display: grid; place-items: center; }
 .hero .coupon .cp > span { grid-area: 1 / 1; }
 .hero .coupon .cp-ok { visibility: hidden; font-size: 16px; font-weight: 700; }

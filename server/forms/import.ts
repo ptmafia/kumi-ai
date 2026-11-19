@@ -10,7 +10,7 @@ import { repo } from "../db/data-source.ts";
 import { FormResponses } from "../db/entities.ts";
 import { fail, requireEdit, transaction, type Context } from "../store";
 import type { Locale as UiLocale } from "../../shared/i18n/index.ts";
-import { allQuestions, isEmptyAnswer, isLocale, ptx, validateAnswer, type Answers } from "../../shared/forms/form.ts";
+import { allQuestions, isEmptyAnswer, isLocale, ptx, resolvedQuestion, validateAnswer, type Answers } from "../../shared/forms/form.ts";
 import { answerFieldsOf } from "../../shared/forms/lint.ts";
 import type { FormRecord } from "../../shared/forms/api.ts";
 import { assertPublishable, checkDraft, createForm, getForm, publishForm, setFormStatus } from "./service.ts";
@@ -55,7 +55,8 @@ export async function importForm(ctx: Context, raw: unknown, base: string, ui: U
     for (const q of qs) {
       const v = answers[q.key];
       if (isEmptyAnswer(v)) continue;
-      const err = validateAnswer({ ...q, required: false }, v, answers);
+      // 选项继承的题：合法值是来源题里选中的那几项
+      const err = validateAnswer({ ...resolvedQuestion(def, q, answers), required: false }, v, answers);
       if (err)
         fail(400, "第 {n} 份答卷的「{title}」（{key}）答案不对：{reason}", { n: i + 1, title: (ptx(q.title, def.defaultLocale, def.defaultLocale) || q.key).slice(0, 80), key: q.key, reason: err }, { code: "invalid_import" });
     }

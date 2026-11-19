@@ -9,7 +9,7 @@ export interface MountOptions {
     def: FormDef;
     /**
      * live：真实填写（发请求、抛事件、记本地进度）。
-     * preview：编辑器预览，不发任何网络请求，提交后直接显示结束页，事件只回调 onEvent。
+     * preview：编辑器预览 / 预览链接，不发网络请求，提交后显示结束页，事件只回调 onEvent。
      */
     mode: 'live' | 'preview';
     /** 强制语言；不给则按 def.settings.localeDetection + 链接 ?lang= 决定。 */

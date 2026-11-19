@@ -1,12 +1,14 @@
 /**
  * 答卷导出（设计 §7「分析」）：CSV（UTF-8 带 BOM，Excel 直接打开不乱码）与 XLSX。列按题目 key（开了追加填写的选项多一列 key_选项值），
- * 后面是来源信息（页面地址、来源页、utm_*）。按与列表相同的筛选读答卷（最多 EXPORT_MAX_ROWS 份，超过 400 请缩小范围）。
+ * 后面是来源信息（页面地址、来源页、utm_*）。答案翻成文字（照 survey-form 1.16）：按这份答卷填写时的那一版和语言取选项文字，
+ * 选项后来改名或删掉，导出的仍是当时的说法；查不到才回落原始值。同意条款仍是 true / false，多值用「; 」分隔（shared/forms/answerText.ts exportCell）。按与列表相同的筛选读答卷（最多 EXPORT_MAX_ROWS 份，超过 400 请缩小范围）。
  * XLSX 用仓库已有的 fflate 打包最小的 OOXML（一个工作表、行内字符串），不另引表格库。
  */
 import type { ServerResponse } from "node:http";
 import { zipSync, strToU8 } from "fflate";
 import { fail, type Context } from "../store";
-import { detailValue, hasOptions, isEmptyAnswer, tx, type Answers, type Question } from "../../shared/forms/form.ts";
+import { detailValue, hasOptions, resolvedQuestion, tx, type Answers } from "../../shared/forms/form.ts";
+import { asFilledLookup, exportCell, filledLocale } from "../../shared/forms/answerText.ts";
 import type { ResponseFilter } from "../../shared/forms/api.ts";
 import { loadForm } from "./service.ts";
 import { loadDefs, rangeOf, selectRows, type Loaded } from "./analytics.ts";
@@ -18,22 +20,27 @@ const CONTEXT_COLS = ["page_url", "referrer", "utm_source", "utm_medium", "utm_c
 
 type Cell = string | number;
 
-function rawCell(q: Question, v: unknown): string {
-  if (isEmptyAnswer(v)) return q.type === "consent" ? "false" : "";
-  if (Array.isArray(v)) return v.join("; ");
-  if (typeof v === "object" && v) return Object.entries(v as Record<string, string>).map(([k, x]) => `${k}=${x}`).join("; ");
-  return String(v);
-}
-
 /** 表头 + 每份答卷一行 */
 export async function exportTable(ctx: Context, id: string, filter: ResponseFilter): Promise<{ title: string; header: string[]; rows: Cell[][] }> {
   const f = await loadForm(ctx, id);
   const defs = await loadDefs(f);
   const { rows, truncated } = await selectRows(f, defs, filter, filter.status ?? "all", rangeOf(filter), EXPORT_MAX_ROWS);
   if (truncated) fail(400, "符合条件的答卷超过 {max} 份，请缩小日期范围分几次导出", { max: EXPORT_MAX_ROWS }, { code: "export_too_large" });
-  const qcols: Array<{ header: string; get: (a: Answers) => Cell }> = [];
+  const qcols: Array<{ header: string; get: (a: Answers, r: Loaded) => Cell }> = [];
+  const asFilled = asFilledLookup(defs.byVersion);
+  const dl = defs.current.defaultLocale;
+  const defAt = (v: number) => defs.byVersion.get(v) ?? defs.current;
   for (const { q } of defs.questions) {
-    qcols.push({ header: q.key, get: (a) => { const v = a[q.key]; return typeof v === "number" ? v : rawCell(q, v); } });
+    qcols.push({
+      header: q.key,
+      get: (a, r) => {
+        const v = a[q.key];
+        if (typeof v === "number") return v;
+        const loc = filledLocale(r.locale, dl);
+        // 选项继承的题：先按这个人的作答解析出选项，否则导出的是原始值
+        return exportCell(resolvedQuestion(defAt(r.version), asFilled(r.version, q), a, loc), a, loc, dl);
+      },
+    });
     if (hasOptions(q)) for (const o of q.options.filter((o) => o.allowOther)) qcols.push({ header: `${q.key}_${o.value}`, get: (a) => String(detailValue(a, q, o) ?? "") });
   }
   const header = ["response_id", "status", "submitted_at", "duration_s", "source", "locale", "device", "version", ...qcols.map((c) => c.header), ...CONTEXT_COLS];
@@ -47,7 +54,7 @@ export async function exportTable(ctx: Context, id: string, filter: ResponseFilt
     r.locale,
     r.device,
     r.version,
-    ...qcols.map((c) => c.get(r.answers)),
+    ...qcols.map((c) => c.get(r.answers, r)),
     ...CONTEXT_COLS.map((k) => r.meta[k] ?? ""),
   ]);
   return { title: tx(defs.current.title, defs.current.defaultLocale, defs.current.defaultLocale) || f.asset.name, header, rows: out };

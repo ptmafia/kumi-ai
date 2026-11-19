@@ -10,9 +10,10 @@
 import { repairLogic } from './lint.ts';
 import { msg } from '../i18n/index.ts';
 import {
-    createEnding, createQuestion, createStep, isLocale, KEY_PATTERN, LOCALES, newId, normalizeForm,
+    createEnding, createQuestion, createStep, formName, isLocale, KEY_PATTERN, LOCALES, newId, normalizeForm, slugify,
     type Ending, type FormDef, type Locale, type LText, type PageBlocks, type Question, type QuestionType, type Step, type StepItem, type Welcome
 } from './form.ts';
+import { padPipes } from './piping.ts';
 
 const QUESTION_TYPES: QuestionType[] = [
     'single', 'multiple', 'dropdown', 'image', 'nps', 'rating', 'scale', 'matrix',
@@ -33,12 +34,37 @@ FormDef = { title: LText, description?: LText, defaultLocale: Locale, locales: L
 Locale 只能是：${LOCALES.join(' / ')}。locales 是启用的语言，默认语言排第一。
 LText = { "<Locale>": "文字" }。每段给填写者看的文字，都要为 locales 里的每种语言写上译文。
 Step = { id, title: LText, description?: LText, items: Array<Question | Note>, logic: LogicRule[] }
-Note = { kind: "note", id, content: LText }（说明文字，不是题目）
-Question 公共字段 = { kind: "question", id, key, type, title: LText, description?: LText, required: boolean }
-  key 是答卷数据的列名，已有的题绝对不能改 key；新题的 key 用小写字母、数字、下划线，字母开头，全表唯一。
+Note = { kind: "note", id, content: LText, size?: "lg" | "md" | "sm"（大 / 中 / 小，缺省中）, color?: "#RRGGBB" | "accent" | null }（说明文字，不是题目）
+Question 公共字段 = { kind: "question", id, key, type, title: LText, description?: LText, required: boolean, name?: string, showIf?: ShowIf | null }
+  key 是答卷数据的内部存储键，已有的题绝对不能改 key；新题的 key 用小写字母、数字、下划线，字母开头，全表唯一。
+  name 是字段名（导出的列名、提交 API 的字段名），用户要求起字段名时写这里；不写 = 用题目文字。
+  showIf 是显示条件：满足时才显示这道题，不满足时不显示、不用回答、答案不提交。ShowIf = { match: "all" | "any", conditions: Condition[] }，条件只能引用排在这道题前面的题（前面步骤的，或同一步里在它上面的）。
+  同一个问题要按前面的答案给不同人看不同版本（如按人群给不同选项）时，优先把各版本放在同一步、各自设 showIf，而不是拆成多步再用跳转规则绕。
+  题目等文字里可以**引用前面题的答案**：写成 {{a:题目id}}（id 就是被引用那道题的 id），填写时换成那个人自己的答案。
+  能放引用的位置：题目的 title / description、说明块的 content、步骤的 title / description、量表与 NPS 的 lowLabel / highLabel、placeholder、结束页的文字。
+  不能放的位置：选项的 label、矩阵的行列标签、表单标题与说明、开始页。
+  被引用的题必须同时满足（否则引用会落空，发布会被拦下）：在**前面的步骤**里（同一步不行，离开本步前它还没提交）；required: true；自己没有 showIf；所在步骤不会被跳转规则绕过。
+  **引用落空时会怎样**：题目和说明块自己的文字里的引用落空（来源题这次没显示、或没答），**这个 item 整个跳过**，填写者看不到残句；
+  一步里的东西全跳过了，那一步也会被自动穿过去。所以来源是继承题、有可能一项都继承不到时，题干里的引用是安全的，发布不会被拦。
+  但**步骤的 title / description 和结束页的文字没有「跳过」这个出口** —— 那几个位置的引用一旦可能落空，发布还是会被拦下，别把继承题引到那里去。
+  题型只能是 single / dropdown / image（单选）/ text / textarea / email / phone / number / date / nps / rating / scale；multiple、matrix、consent 不能被引用。
+  用户要「针对上一题的选择追问」「把上一题的答案带到这里」时就用它。来源题不是必填就顺手把它改成 required: true，别因此放弃引用；
+  确实做不到时（比如来源是多选题、或和引用它的题在同一步）要在回复里说明原因并给出替代方案（改题型、拆成两步），不要默默不做。
+  改写含引用的文字时，占位符原样保留。
+  **选项继承**：选择题和矩阵可以写 optionsFrom = { questionId: "来源题 id", mode: "selected" }，
+  意思是「这道题的选项 = 他在来源题里选中的那几项」（矩阵继承的是行）。设了它就不用再写 options / rows。
+  来源题必须是**多选题**（multiple，或 multiple: true 的 image），并且和被引用的题一样：在前面的步骤里、required: true、
+  自己没有 showIf、所在步骤不会被跳转绕过。用在「先多选问『哪些』，再追问『其中最主要的是哪个』」
+  「对他选中的每一项逐个打分」这类地方。
+  ⚠️ 这两个能力要配着用：**多选题不能被 {{a:…}} 引用**，但可以先用 optionsFrom 把它收敛成一道单选，
+  再在后面的题干里引用那道单选。用户说「后面的题要带上他选的那个场景」而来源是多选时，就走这条路，不要直接放弃。
+  来源题里有两种选项**带不下去**：exclusive 的（「以上都不是」），以及**没开 allowOther 的「其他」**
+  （继承过去只能是「其他」两个字，选了等于没说；开了 allowOther 的「其他」照常继承，带过去的是他自己填的那个词）。
+  只勾了这些的人一项都继承不到，会看不到这道题 —— 要提醒用户。
+  这时**后面题干里引用这道继承题的题目也会跟着跳过**（见下面「引用落空」），不会出现残句，所以不必因此放弃引用。
 按 type 的额外字段：
-  single / dropdown：options: Option[]，randomize?: boolean
-  multiple：options: Option[]，minSelect?: number|null，maxSelect?: number|null，randomize?: boolean
+  single / dropdown：options: Option[]，randomize?: boolean，optionsFrom?: 见上
+  multiple：options: Option[]，minSelect?: number|null，maxSelect?: number|null，randomize?: boolean，optionsFrom?: 见上
   image：options: Option[]（每项带 image: https 图片地址），multiple: boolean，showLabels: boolean
   nps：lowLabel: LText，highLabel: LText（0–10 分）
   rating：max: 3–10（星星个数）
@@ -49,7 +75,7 @@ Question 公共字段 = { kind: "question", id, key, type, title: LText, descrip
   number：placeholder?: LText，min?: number|null，max?: number|null
   date：无
   consent：无（title 就是勾选框旁的文字，通常 required: true）
-Option = { id, value, label: LText, isOther?: boolean, exclusive?: boolean, allowOther?: boolean, detailPlaceholder?: LText, detailOptional?: boolean }。value 是统计用的值，题内唯一，已有选项不要改 value。isOther: true 表示「其他」选项：每题最多一个，放在最后（随机排序时也固定在最后），文字可以是「其他」也可以是别的说法（如「以上都不是」）。allowOther 只能用在「其他」选项上，表示选中后追加一个自由填写框；detailPlaceholder?: LText 是填写框里的提示文字；detailOptional?: true 表示这个填写可以不填（默认必填）。exclusive?: true 只用在多选题的「其他」选项上，表示不与其他选项同时选中（适合「以上都不是」）。
+Option = { id, value, label: LText, isOther?: boolean, exclusive?: boolean, allowOther?: boolean, detailPlaceholder?: LText, detailOptional?: boolean }。value 是统计用的值，题内唯一，已有选项不要改 value；**新选项的 value 按标签写成小写下划线形式**（如 label 是 High heels 就写 high_heels）—— 它会直接出现在 CSV 导出里，写成 option_3 导出来看不出是哪一项；中日韩等非拉丁文字的标签留空不写，由系统生成。isOther: true 表示「其他」选项：每题最多一个，放在最后（随机排序时也固定在最后），文字可以是「其他」也可以是别的说法（如「以上都不是」）。allowOther 只能用在「其他」选项上，表示选中后追加一个自由填写框；detailPlaceholder?: LText 是填写框里的提示文字；detailOptional?: true 表示这个填写可以不填（默认必填）。exclusive?: true 只用在多选题的「其他」选项上，表示不与其他选项同时选中（适合「以上都不是」）—— 所以**一题最多一个互斥选项，而且它必须占着那个「其他」位**：一题既要真正的「其他」又要互斥，或者要两个互斥选项，现在表达不了，碰上了要照实告诉用户。
 Row = { id, value, label: LText }
 LogicRule = { id, match: "all" | "any", conditions: Condition[], goTo: 某个 Step 的 id 或某个 Ending 的 id }
   跳转规则挂在步骤上：填完这一步后自上而下判断，命中第一条就跳到 goTo；都不命中去下一步，最后一步之后去第一个结束页。
@@ -63,7 +89,7 @@ Condition = { questionId, op, value? }，op：
 Ending = { id, title: LText, message: LText, image?: "https://…" | null（顶部图片，替换默认对勾；用户没给图片地址时保持原样，不要编造） }。可以有多个结束页，配合逻辑把不同的人送到不同结束页。
 展示块（开始页和结束页都可以有，都可选）：imageLayout?: "top" | "side"（图片在上方 / 左右分栏）；texts?: Array<{ id, size: "lg" | "md" | "sm", text: LText, color?: "#RRGGBB" | "accent" | null }>（页面上的文字，按顺序显示；有 texts 时标题和说明以 texts 为准）；coupon?: { label?: LText, code: string }（优惠码，code 不翻译）；button?: { label: LText, url: "https://…" }（只在结束页，跳转按钮）；note?: LText（按钮下注释）。
 Welcome = { enabled: boolean, title: LText, message?: LText, image?: "https://…" | null, startLabel?: LText（开始按钮文字）, …展示块 }。开始页显示在第一步之前。用户没提到的展示块保持原样；用户没给链接或图片地址时不要编造。
-Theme = { accent: "#RRGGBB"（按钮、进度条、选中态）, radius: "none" | "md" | "lg" | "pill"（pill = 胶囊）, showProgress, showStepCount?（顶部「第 x 步，共 y 步」文字，缺省显示）, showDescriptions?（表单/步骤/题目标题下方的说明，缺省显示；false 时全部隐藏）, showNumbers, showLanguageSwitcher, showBranding: boolean, autoAdvance?: boolean（单选后自动跳到下一题，缺省开）, background?: "#RRGGBB", foreground?: "#RRGGBB"（正文文字色）, fontFamily?: CSS 字体名 }`;
+Theme = { accent: "#RRGGBB"（按钮、进度条、选中态）, radius: "none" | "md" | "lg" | "pill"（pill = 胶囊）, showProgress, showStepCount?（顶部「第 x 步，共 y 步」文字，缺省显示）, showFormDescription? / showStepDescription? / showQuestionDescription?（表单说明 / 步骤说明 / 题目说明，分开管，缺省显示）, showFormTitle?（页头的表单标题，缺省显示）, showStepTitle?（页头的步骤标题，缺省显示）, showNumbers, showLanguageSwitcher, showBranding: boolean, autoAdvance?: boolean（单选后自动跳到下一题，缺省开）, background?: "#RRGGBB", foreground?: "#RRGGBB"（正文文字色）, fontFamily?: CSS 字体名 }`;
 
 // ── 修复 ─────────────────────────────────────────────────────────────
 
@@ -72,11 +98,12 @@ function isObj(v: unknown): v is Record<string, unknown> {
 }
 
 /** 任意值 → LText。给了纯字符串就当默认语言。 */
+/** AI 改动里写的每一段文字都过这里：顺手把粘在一起的占位符和英文单词分开（见 padPipes）。 */
 function toLText(v: unknown, locale: Locale, fallback?: LText): LText {
-    if (typeof v === 'string') return { [locale]: v };
+    if (typeof v === 'string') return { [locale]: padPipes(v) };
     if (isObj(v)) {
         const out: LText = {};
-        for (const [k, s] of Object.entries(v)) if (isLocale(k) && typeof s === 'string') out[k] = s;
+        for (const [k, s] of Object.entries(v)) if (isLocale(k) && typeof s === 'string') out[k] = padPipes(s);
         if (Object.keys(out).length) return out;
     }
     return fallback ?? { [locale]: '' };
@@ -134,19 +161,22 @@ export function repairForm(original: FormDef, raw: unknown): FormDef {
     };
 
     // Kumi：老选项 / 老行（按 id 对上原题里的）沿用原来的 value——value 是答卷里存的值，改了已收的答卷就对不上（设计 §6.3）。
+    // 新的没给 value 时按标签生成（和编辑器、AI 新建同一份规则）：值会进 CSV 单元格，退回 `option_3` 的话导出来看不出是哪一项。中日韩标签出不来 ASCII，那才退回 option_n。
     const fixRows = (v: unknown, prefix: string, valuePrefix: string, orig?: ReadonlyArray<{ id: string; value: string }>): Array<{ id: string; value: string; label: LText }> => {
         const rows = (Array.isArray(v) ? v : []).filter(isObj).slice(0, 50);
         const locked = new Map<string, string>();
         for (const o of orig ?? []) if (rows.some(r => r.id === o.id)) locked.set(o.id, o.value);
         const seen = new Set<string>(locked.values());
         return rows.map((r, i) => {
+            const label = toLText(r.label, defaultLocale);
             const keep = typeof r.id === 'string' ? locked.get(r.id) : undefined;
-            let value = keep ?? (typeof r.value === 'string' && r.value.trim() ? r.value.trim().slice(0, 60) : `${valuePrefix}${i + 1}`);
+            const auto = slugify(label[defaultLocale] ?? Object.values(label)[0] ?? '') || `${valuePrefix}${i + 1}`;
+            let value = keep ?? (typeof r.value === 'string' && r.value.trim() ? r.value.trim().slice(0, 60) : auto);
             if (keep === undefined) {
                 while (seen.has(value)) value = `${value}_${i + 1}`;
                 seen.add(value);
             } else locked.delete(r.id as string);
-            return { ...r, id: uid(r.id, prefix), value, label: toLText(r.label, defaultLocale) };
+            return { ...r, id: uid(r.id, prefix), value, label };
         });
     };
 
@@ -161,6 +191,9 @@ export function repairForm(original: FormDef, raw: unknown): FormDef {
         q.title = toLText(it.title, defaultLocale, base.title as LText);
         q.description = optLText(it.description, defaultLocale);
         q.required = it.required === true;
+        // 没提 name 时沿用原题的字段名（改题目不该把用户起好的字段名弄丢）。
+        const name = 'name' in it ? it.name : orig?.name;
+        q.name = typeof name === 'string' && name.trim() ? name.trim().slice(0, 60) : undefined;
         if ('options' in base) {
             const opts = fixRows(it.options, 'o', 'option_', orig && 'options' in orig && orig.type === type ? orig.options : undefined);
             q.options = opts.length >= (type === 'image' ? 1 : 2) ? opts.map((o, i) => {
@@ -194,7 +227,14 @@ export function repairForm(original: FormDef, raw: unknown): FormDef {
         step.title = toLText(rs.title, defaultLocale, step.title);
         step.description = optLText(rs.description, defaultLocale);
         step.items = (Array.isArray(rs.items) ? rs.items.filter(isObj) : []).flatMap((it): StepItem[] => {
-            if (it.kind === 'note') return [{ kind: 'note', id: uid(it.id, 'n'), content: toLText(it.content, defaultLocale) }];
+            if (it.kind === 'note') {
+                // 大小、颜色：AI 给了合法值就用，没给沿用原来的。
+                const prev = original.steps.flatMap(s => s.items).find(x => x.kind === 'note' && x.id === it.id) as Extract<StepItem, { kind: 'note' }> | undefined;
+                const size = it.size === 'lg' || it.size === 'md' || it.size === 'sm' ? it.size : prev?.size;
+                const color = it.color === null ? null : typeof it.color === 'string' && (it.color === 'accent' || HEX.test(it.color)) ? it.color : prev?.color;
+                return [{ kind: 'note', id: uid(it.id, 'n'), content: toLText(it.content, defaultLocale),
+                    ...(size && size !== 'md' ? { size } : {}), ...(color ? { color } : {}) }];
+            }
             const q = fixQuestion(it);
             return q ? [q] : [];
         });
@@ -239,7 +279,7 @@ export function repairForm(original: FormDef, raw: unknown): FormDef {
     for (const k of ['showProgress', 'showNumbers', 'showLanguageSwitcher', 'showBranding'] as const) {
         if (typeof rt[k] === 'boolean') theme[k] = rt[k] as boolean;
     }
-    for (const k of ['autoAdvance', 'showStepCount', 'showDescriptions'] as const) {
+    for (const k of ['autoAdvance', 'showStepCount', 'showDescriptions', 'showFormTitle', 'showStepTitle', 'showFormDescription', 'showStepDescription', 'showQuestionDescription'] as const) {
         if (typeof rt[k] === 'boolean') theme[k] = rt[k] as boolean;
     }
     for (const k of ['background', 'foreground'] as const) {
@@ -258,6 +298,8 @@ export function repairForm(original: FormDef, raw: unknown): FormDef {
     // 往回跳、引用后面步骤的题、运算符 / 取值对不上的条件一律去掉（见 shared/lint.ts）。
     return repairLogic(normalizeForm({
         schema: 1,
+        // 表单名称只在后台用，AI 不改：沿用原来的（没有就用改之前的标题，不用 AI 改过的）。
+        name: formName(original) || undefined,
         title: toLText(raw.title, defaultLocale, original.title),
         description: optLText(raw.description, defaultLocale),
         defaultLocale,
@@ -391,6 +433,11 @@ export function diffForms(before: FormDef, after: FormDef): FormChange[] {
         ['autoAdvance', msg('外观：单选后自动跳题 {a} → {b}')],
         ['showStepCount', msg('外观：步数文字 {a} → {b}')],
         ['showDescriptions', msg('外观：说明文字 {a} → {b}')],
+        ['showFormTitle', msg('外观：表单标题 {a} → {b}')],
+        ['showStepTitle', msg('外观：步骤标题 {a} → {b}')],
+        ['showFormDescription', msg('外观：表单说明 {a} → {b}')],
+        ['showStepDescription', msg('外观：步骤说明 {a} → {b}')],
+        ['showQuestionDescription', msg('外观：题目说明 {a} → {b}')],
     ];
     for (const [k, text] of th) {
         if (!same(before.theme[k], after.theme[k])) out.push({ op: 'change', text, vars: { a: String(before.theme[k] ?? '—'), b: String(after.theme[k] ?? '—') } });

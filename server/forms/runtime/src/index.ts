@@ -12,12 +12,15 @@
 
 import type { ClosedReason, PublicErrorBody, SubmitBody } from '../../../../shared/forms/api.ts';
 import {
-    allQuestions, detailKey, detailValue, evaluateCondition, fieldNames, hasOptions, isEmptyAnswer, isLocale, isMultiChoice,
-    LOCALE_NAMES, matchLocale, normalizeForm, resolveNext, toggleMultiValue, tx, validateAnswer,
+    allQuestions, detailKey, detailValue, dirOf, evaluateCondition, fieldNames, findQuestion, hasOptions, isEmptyAnswer, isLocale, isMultiChoice, isShown, progressTtlMs, questionNumbers, showsDescription, type DescriptionKind,
+    LOCALE_NAMES, matchLocale, normalizeForm, pruneCarriedAnswers, resolveNext, resolvedQuestion, toggleMultiValue, tx, validateAnswer,
     type AnswerError, type Answers, type AnswerValue, type ChoiceOption, type EventRule, type EventTrigger,
     type FormDef, type Locale, type LText, type PageBlocks, pageTexts, type Question, type Step, type SurveyEventDetail
 } from '../../../../shared/forms/form.ts';
 import { resolveAnswers } from '../../../../shared/forms/lint.ts';
+import { answerText, optionText } from '../../../../shared/forms/answerText.ts';
+import { txPiped } from '../../../../shared/forms/piping.ts';
+import { dispatchTargets } from './events.ts';
 import { sys, type SysKey } from './i18n.ts';
 import { CSS as STYLE } from './style.ts';
 import type { MountOptions, SurveyHandle } from './types.ts';
@@ -28,7 +31,6 @@ export { dispatchTargets } from './events.ts';
 /** goTo 用的开始页标识（编辑器预览「跳到开始页」）。 */
 export const WELCOME_ID = '__welcome';
 
-const PROGRESS_TTL = 7 * 24 * 3600 * 1000;
 const RETRY_DELAYS = [1000, 3000, 9000];
 /** 单次提交请求的超时：移动网络卡住时不要一直停在「提交中…」，超时后走重试。 */
 const REQUEST_TIMEOUT_MS = 15000;
@@ -186,18 +188,15 @@ export function readableFields(def: FormDef, a: Answers): Record<string, string 
     const names = fieldNames(def);
     const L = (t: Parameters<typeof tx>[0]) => tx(t, def.defaultLocale, def.defaultLocale);
     const out: Record<string, string | string[]> = {};
-    for (const { q } of allQuestions(def)) {
-        const v = a[q.key];
+    for (const { q: raw } of allQuestions(def)) {
+        const v = a[raw.key];
         if (isEmptyAnswer(v)) continue;
+        // 继承选项的题自己没有 options / rows，要按这个人的作答先解析出来。
+        const q = resolvedQuestion(def, raw, a, def.defaultLocale);
         const name = names.get(q.id) ?? q.key;
         if (hasOptions(q)) {
-            const labels = (Array.isArray(v) ? v : [String(v)]).map(x => {
-                const o = q.options.find(o => o.value === x);
-                if (!o) return String(x);
-                const d = o.allowOther ? detailValue(a, q, o) : undefined;
-                const text = L(o.label) || o.value;
-                return typeof d === 'string' && d ? `${text}（${d}）` : text;
-            });
+            const labels = (Array.isArray(v) ? v : [String(v)])
+                .map(x => optionText(q, String(x), a, def.defaultLocale, def.defaultLocale));
             out[name] = isMultiChoice(q) ? labels : labels.join(', ');
         } else if (q.type === 'matrix' && v && typeof v === 'object' && !Array.isArray(v)) {
             const m = v as Record<string, string>;
@@ -214,6 +213,7 @@ export function readableFields(def: FormDef, a: Answers): Record<string, string 
 
 /**
  * 要写进访客用户属性的值：属性名 → 这道题的答案（同 readableFields 的文字，多选用逗号连接）。
+ * 题目自己设的属性名照写。
  * 没答的题不写；多道题写同一个属性时，后面的题覆盖前面的。
  */
 export function userTagValues(def: FormDef, a: Answers): Record<string, string> {
@@ -222,9 +222,11 @@ export function userTagValues(def: FormDef, a: Answers): Record<string, string> 
     const out: Record<string, string> = {};
     for (const { q } of allQuestions(def)) {
         if (!q.userTags?.length) continue;
-        const v = fields[names.get(q.id) ?? q.key];
+        const name = names.get(q.id) ?? q.key;
+        const v = fields[name];
         if (v === undefined) continue;
-        for (const tag of q.userTags) out[tag] = Array.isArray(v) ? v.join(',') : v;
+        const text = Array.isArray(v) ? v.join(',') : v;
+        for (const tag of q.userTags ?? []) out[tag] = text;
     }
     return out;
 }
@@ -307,16 +309,37 @@ export function mountSurvey(container: HTMLElement, opts: MountOptions): SurveyH
     }
 
     const T = (k: SysKey, vars?: Record<string, string | number>) => sys(locale, k, vars);
-    const X = (text: Parameters<typeof tx>[0]) => tx(text, locale, def.defaultLocale);
+
+    /**
+     * 题干里引用的前面那道题的答案（`{{a:题目id}}`）。每次取值都读当前的 answers，
+     * 所以恢复进度、改了上一步的答案再回来，都拿得到最新的。
+     * 来源题必须在前面的步骤（发布前校验保证），所以渲染这一步时它一定已经答过了；
+     * 万一取不到（表单发布后又给来源题加了显示条件 / 加了跳过它的规则），就留空。
+     */
+    const pipeGet = (id: string): string => {
+        const q = findQuestion(def, id);
+        if (!q) return '';
+        // ⚠️ 必须先解析继承：被引用的那道题自己可能是「选项继承来的」，它的 options 是空的，
+        // 直接拿原定义去翻会找不到选项、把**选项值**原样吐出来 —— 题干会变成
+        // 「在 option_2 这个场景，您现在通常穿什么鞋？」（上平台实测到的）。
+        // 而「多选 → 继承成单选 → 题干引用那道单选」正是这条链最主要的用法，所以这里必须走解析后的题。
+        //
+        // otherAsDetail：选了「其他」的人，句子里放他自己填的那个词（「您对模块E的满意度如何？」），
+        // 不是「其他（模块E）」—— 那是报表的写法，读起来不像话。
+        return answerText(resolvedQuestion(def, q, answers, locale), answers, { locale, fallback: def.defaultLocale, otherAsDetail: true });
+    };
+    const X = (text: Parameters<typeof tx>[0]) => txPiped(text, locale, def.defaultLocale, pipeGet);
 
     function restoreProgress(): void {
         const raw = ls.get(progressKey);
         if (!raw) return;
         try {
             const p = JSON.parse(raw) as Progress;
-            if (p.v !== 1 || Date.now() - p.t > PROGRESS_TTL) { ls.del(progressKey); return; }
+            if (p.v !== 1 || Date.now() - p.t > progressTtlMs(def.settings)) { ls.del(progressKey); return; }
             if (p.stepIndex < 0 || p.stepIndex >= def.steps.length) return;
             answers = p.answers ?? {};
+            // 上次填到一半之后表单改过（来源题的选项删了几个）：恢复进度时也要清一遍。
+            pruneCarriedAnswers(def, answers);
             stepIndex = p.stepIndex;
             stack = (p.stack ?? []).filter(i => i >= 0 && i < def.steps.length);
             responseId = p.responseId || responseId;
@@ -338,10 +361,15 @@ export function mountSurvey(container: HTMLElement, opts: MountOptions): SurveyH
         return hd;
     }
 
-    function visitedPath(): string[] {
-        const out: string[] = [];
-        for (const i of [...stack, stepIndex]) { const id = def.steps[i]?.id; if (id && !out.includes(id)) out.push(id); }
+    /** 填写者实际走过的步骤（含当前这步），按走的顺序、不重复。提交和题号共用这一份口径。 */
+    function visitedSteps(): number[] {
+        const out: number[] = [];
+        for (const i of [...stack, stepIndex]) if (def.steps[i] && !out.includes(i)) out.push(i);
         return out;
+    }
+
+    function visitedPath(): string[] {
+        return visitedSteps().map(i => def.steps[i]!.id);
     }
 
     /** 请求体在调用时就定下来（分步提交是排队发的，不能等到发送时才读当时的状态）。 */
@@ -443,11 +471,29 @@ export function mountSurvey(container: HTMLElement, opts: MountOptions): SurveyH
     }
 
     function setAnswer(q: Question, value: AnswerValue | undefined, redraw: boolean): void {
+        const shownBefore = shownSignature();
         if (value === undefined || isEmptyAnswer(value)) delete answers[q.key];
         else answers[q.key] = value;
+        // 这一答可能让下游继承题的选项变少：把已经选不到的答案清掉，并连带清掉它的报错。
+        // 不清的话填写者会看到「一个都没选中、却说选项无效」。
+        const pruned = pruneCarriedAnswers(def, answers);
+        if (pruned) for (const k of Object.keys(errors)) if (answers[k] === undefined) delete errors[k];
+        if (pruned || shownSignature() !== shownBefore) {
+            // 有题因为这次作答出现或消失：整步重画（题号也跟着变），焦点留在刚答的这道题上。
+            const focusKey = (root.activeElement as HTMLElement | null)?.getAttribute('data-f');
+            markStarted();
+            if (errors[q.key]) { const e = validateAnswer(R(q), answers[q.key], answers); if (e) errors[q.key] = e; else delete errors[q.key]; }
+            // 刚被隐藏的题不再报错。
+            const step = def.steps[stepIndex];
+            for (const it of step?.items ?? []) if (it.kind === 'question' && !isShown(def, it, answers)) delete errors[it.key];
+            render();
+            saveProgress();
+            if (focusKey) (qNodes.get(q.id)?.querySelector(`[data-f="${CSS.escape(focusKey)}"]`) as HTMLElement | null)?.focus();
+            return;
+        }
         markStarted();
         if (errors[q.key]) {
-            const e = validateAnswer(q, answers[q.key], answers);
+            const e = validateAnswer(R(q), answers[q.key], answers);
             if (e) errors[q.key] = e; else delete errors[q.key];
             if (!redraw) refreshError(q);
         }
@@ -464,7 +510,8 @@ export function mountSurvey(container: HTMLElement, opts: MountOptions): SurveyH
         saveProgress();
     }
 
-    function errText(q: Question, e: AnswerError): string {
+    function errText(raw: Question, e: AnswerError): string {
+        const q = R(raw);
         const vars: Record<string, string | number> = {};
         if (q.type === 'multiple') { vars.min = q.minSelect ?? 1; vars.max = q.maxSelect ?? q.options.length; }
         if (q.type === 'text' || q.type === 'textarea') { vars.min = q.minLength ?? 0; vars.max = q.maxLength ?? 0; }
@@ -496,6 +543,8 @@ export function mountSurvey(container: HTMLElement, opts: MountOptions): SurveyH
         setOrRemove('--ink', fg ? rgbTriplet(fg) : null);
         setOrRemove('font-family', def.theme.fontFamily?.trim() ? `${def.theme.fontFamily}, system-ui, sans-serif` : null);
         host.setAttribute('lang', locale);
+        // 方向只跟语言走：阿拉伯语整页从右往左，样式用的都是逻辑属性（start / end），跟着翻转。
+        host.setAttribute('dir', dirOf(locale));
     }
 
     function setOrRemove(prop: string, value: string | null): void {
@@ -503,12 +552,27 @@ export function mountSurvey(container: HTMLElement, opts: MountOptions): SurveyH
         else host.style.removeProperty(prop);
     }
 
+    /** 题号：按显示条件此刻不显示的题不占号，免得题号跳着走。 */
+    /** 题号：口径在 shared/form.ts 的 questionNumbers 里（和提交的 path 共用「走过的步骤」）。 */
     function numbering(): Map<string, number> {
-        const m = new Map<string, number>();
-        allQuestions(def).forEach((x, i) => m.set(x.q.id, i + 1));
-        return m;
+        return questionNumbers(def, visitedSteps(), answers);
     }
 
+    /** 当前步骤里此刻显示的题（显示条件随答案变，变了就整步重画）。 */
+    function shownSignature(): string {
+        const step = view.kind === 'step' ? def.steps[stepIndex] : undefined;
+        return step ? step.items.filter(it => isShown(def, it, answers)).map(it => it.id).join(',') : '';
+    }
+
+    /**
+     * 这道题此刻的题目定义：选项继承的，按来源题的作答现算出选项 / 矩阵行。
+     * 渲染、校验、报错文案都走它 —— 口径只有这一份（`shared/form.ts` 的 resolvedQuestion）。
+     */
+    function R<T extends Question>(q: T): T {
+        return resolvedQuestion(def, q, answers, locale) as T;
+    }
+
+    /** `q` 必须是 `R()` 解析过的（继承来的选项每答一次就可能变，签名跟着变 → 自动重新洗牌）。 */
     function orderedOptions(q: Question & { options: ChoiceOption[] }): ChoiceOption[] {
         const randomize = 'randomize' in q && q.randomize;
         if (!randomize) return q.options;
@@ -552,9 +616,9 @@ export function mountSurvey(container: HTMLElement, opts: MountOptions): SurveyH
         wrap.replaceChildren(sv);
     }
 
-    /** 标题下方的说明文字；外观里关掉「显示说明文字」时一律不显示。 */
-    function descText(d: LText | undefined): string {
-        return def.theme.showDescriptions === false ? '' : X(d);
+    /** 标题下方的说明文字；外观里关掉了这一类说明（表单 / 步骤 / 题目）时不显示。 */
+    function descText(d: LText | undefined, kind: DescriptionKind): string {
+        return showsDescription(def.theme, kind) ? X(d) : '';
     }
 
     function renderTop(): HTMLElement {
@@ -574,25 +638,32 @@ export function mountSurvey(container: HTMLElement, opts: MountOptions): SurveyH
         const step = def.steps[stepIndex];
         if (!step) return;
         const head = h('div', { class: 'head' });
-        const formTitle = X(def.title);
-        const stepTitle = X(step.title);
-        if (stepIndex === 0 && formTitle) {
-            // data-kumi-select="__form"：编辑器预览里点表单标题即选中「表单标题与说明」
-            head.append(h('h2', { 'data-kumi-select': '__form' }, formTitle));
-            const fd = descText(def.description);
+        // 外观里关掉的标题当作没写（内容保留）。
+        const formTitle = def.theme.showFormTitle === false ? '' : X(def.title);
+        const stepTitle = def.theme.showStepTitle === false ? '' : X(step.title);
+        // 每一步（包括第 1 步）都是：表单标题小字在上，步骤标题大字在下，和编辑器画布一致。
+        // data-kumi-select="__form"：编辑器预览里点表单标题即选中「表单标题与说明」
+        if (formTitle) head.append(h('p', { class: 'form-title', 'data-kumi-select': '__form' }, formTitle));
+        if (stepTitle) head.append(h('h2', null, stepTitle));
+        if (stepIndex === 0) {
+            const fd = descText(def.description, 'form');
             if (fd) head.append(h('p', null, fd));
-            if (def.steps.length > 1 && stepTitle) head.append(h('p', { class: 'form-title', style: 'margin-top:12px' }, stepTitle));
-        } else {
-            if (formTitle) head.append(h('p', { class: 'form-title', 'data-kumi-select': '__form' }, formTitle));
-            if (stepTitle) head.append(h('h2', null, stepTitle));
         }
-        const sd = descText(step.description);
+        const sd = descText(step.description, 'step');
         if (sd) head.append(h('p', null, sd));
-        inner.append(head);
+        // 页头什么都没有（标题、说明都没写或都隐藏了）就不放，免得题目上面空出一段。
+        if (head.childElementCount) inner.append(head);
 
         const nums = numbering();
         for (const it of step.items) {
-            if (it.kind === 'note') { const c = X(it.content); if (c) inner.append(h('p', { class: 'note' }, c)); continue; }
+            if (it.kind === 'note') {
+                const c = X(it.content);
+                if (!c) continue;
+                const color = it.color === 'accent' ? 'var(--acc)' : it.color && /^#[0-9a-f]{6}$/i.test(it.color) ? it.color : '';
+                inner.append(h('p', { class: `note note-${it.size ?? 'md'}`, style: color ? `color:${color}` : undefined }, c));
+                continue;
+            }
+            if (!isShown(def, it, answers)) continue;
             const node = renderQuestion(it, nums.get(it.id) ?? 0);
             qNodes.set(it.id, node);
             inner.append(node);
@@ -730,24 +801,37 @@ export function mountSurvey(container: HTMLElement, opts: MountOptions): SurveyH
             h('h2', null, T(t)), h('p', null, T(m))));
     }
 
+    /**
+     * 必填标记：看到的是 `*`，读屏软件读出来是「（必填）」。
+     * 以前整个 `*` 都 aria-hidden，而别处又没有 aria-required —— 用读屏的人
+     * 根本无从知道哪些题必须答（上平台查填写页的无障碍树才发现）。
+     */
+    function reqMark(): HTMLElement {
+        return h('span', { class: 'req' },
+            h('span', { 'aria-hidden': 'true' }, '*'),
+            h('span', { class: 'sr' }, T('requiredMark')));
+    }
+
     // ── 题目 ──
     function renderQuestion(q: Question, n: number): HTMLElement {
         const err = errors[q.key];
-        // data-kumi-select：编辑器预览（editor.ts）点题目即选中，按它找到是哪道题
-        const wrapQ = h('div', { class: `q${err ? (err === 'other_required' ? ' bad-other' : ' bad') : ''}`, 'data-q': q.id, 'data-kumi-select': q.id, role: 'group', 'aria-labelledby': `t-${q.id}` });
+        // data-kumi-select：编辑器预览（editor.ts）点题目即选中，按它找到是哪道题。
+        // 报错文案用 aria-describedby 挂到题目上：只有 role=alert 的话，读屏的人把焦点
+        // 移回这道题时听不到自己错在哪。id 的开关要和 refreshError 保持一致。
+        const wrapQ = h('div', { class: `q${err ? (err === 'other_required' ? ' bad-other' : ' bad') : ''}`, 'data-q': q.id, 'data-kumi-select': q.id, role: 'group', 'aria-labelledby': `t-${q.id}`, 'aria-describedby': err ? `e-${q.id}` : undefined });
         if (q.type !== 'consent') {
             const title = h('div', { class: 'qt', id: `t-${q.id}` });
             // 必填星号放在题目前面（题号之后），一眼能看出哪些题必须答。
             if (def.theme.showNumbers && n) title.append(h('span', { class: 'n' }, `${n}.`));
-            title.append(h('span', null, q.required ? h('span', { class: 'req', 'aria-hidden': 'true' }, '*') : '', X(q.title)));
+            title.append(h('span', null, q.required ? reqMark() : '', X(q.title)));
             wrapQ.append(title);
-            const d = descText(q.description);
+            const d = descText(q.description, 'question');
             const hint = q.type === 'multiple' ? selectHint(q.minSelect, q.maxSelect) : '';
             if (d || hint) wrapQ.append(h('div', { class: 'qd' }, [d, hint].filter(Boolean).join(' · ')));
         }
         wrapQ.append(renderBody(q));
         const slot = h('div', { class: 'err-slot' });
-        if (err) slot.append(h('div', { class: 'err', role: 'alert' }, errText(q, err)));
+        if (err) slot.append(h('div', { class: 'err', role: 'alert', id: `e-${q.id}` }, errText(q, err)));
         wrapQ.append(slot);
         return wrapQ;
     }
@@ -777,8 +861,9 @@ export function mountSurvey(container: HTMLElement, opts: MountOptions): SurveyH
         // 只是「其他」的自由填写没填：只标红那个填写框，选项不标红。
         node.classList.toggle('bad', !!err && err !== 'other_required');
         node.classList.toggle('bad-other', err === 'other_required');
+        if (err) node.setAttribute('aria-describedby', `e-${q.id}`); else node.removeAttribute('aria-describedby');
         const slot = node.querySelector('.err-slot');
-        slot?.replaceChildren(...(err ? [h('div', { class: 'err', role: 'alert' }, errText(q, err))] : []));
+        slot?.replaceChildren(...(err ? [h('div', { class: 'err', role: 'alert', id: `e-${q.id}` }, errText(q, err))] : []));
     }
 
     /** 选中某个选项后追加的填写框；每个选项各存各的（detailKey）。 */
@@ -786,7 +871,7 @@ export function mountSurvey(container: HTMLElement, opts: MountOptions): SurveyH
         const cur = detailValue(answers, q, o);
         const ph = (X(o.detailPlaceholder) || T('otherPlaceholder')) + (o.detailOptional ? '' : T('requiredMark'));
         return h('input', {
-            class: 'ctl other', type: 'text', 'data-f': `d:${o.value}`, maxlength: 500, placeholder: ph,
+            class: 'ctl other', type: 'text', 'data-f': `d:${o.value}`, maxlength: 500, placeholder: ph, dir: 'auto',
             'aria-label': `${X(o.label)}：${ph}`, value: typeof cur === 'string' ? cur : '',
             oninput: (e: Event) => setOther(q, o, (e.target as HTMLInputElement).value)
         });
@@ -798,7 +883,9 @@ export function mountSurvey(container: HTMLElement, opts: MountOptions): SurveyH
         if (q.options.filter(x => x.allowOther).length === 1) delete answers[`${q.key}_other`];
     }
 
-    function renderBody(q: Question): HTMLElement {
+    function renderBody(raw: Question): HTMLElement {
+        // 继承选项的题在这里解析一次：下面每个分支读到的 options / rows 都是这个人此刻真正看到的那几项。
+        const q = R(raw);
         const v = answers[q.key];
         switch (q.type) {
             case 'single':
@@ -851,13 +938,25 @@ export function mountSurvey(container: HTMLElement, opts: MountOptions): SurveyH
                 const box = h('div', { class: 'imgs', role: multi ? 'group' : 'radiogroup' });
                 for (const o of q.options) {
                     const on = arr.includes(o.value);
-                    const safe = o.image && (/^https?:\/\//i.test(o.image) || httpsUrl(o.image)) ? o.image.replace(/["\\()]/g, encodeURIComponent) : '';
+                    // 协议白名单挡住 javascript: 这类（编辑器预览里还认 data: 图片，见 httpsUrl）；地址直接给 <img src>，不再做 CSS url() 的转义
+                    // （以前走 background-image，得躲开引号和括号，顺带把路径里合法的括号也改了）。
+                    const safe = o.image && (/^https?:\/\//i.test(o.image) || httpsUrl(o.image)) ? o.image : '';
+                    const pic = h('span', { class: safe ? 'pic loading' : 'pic' });
+                    if (safe) {
+                        const im = h('img', { alt: '', loading: 'lazy' });
+                        // 成功失败都把占位态摘掉：加载不出来时留着呼吸动画，看着像一直在转。
+                        const settled = () => pic.classList.remove('loading');
+                        im.onload = settled;
+                        im.onerror = settled;
+                        im.src = safe;
+                        pic.append(im);
+                    }
                     box.append(h('button', {
                         class: 'img', type: 'button', role: multi ? 'checkbox' : 'radio', 'aria-checked': String(on), 'data-f': `o:${o.value}`,
                         'aria-label': X(o.label),
                         onclick: () => setAnswer(q, multi ? (on ? arr.filter(x => x !== o.value) : [...arr, o.value]) : o.value, true)
                     },
-                    h('span', { class: 'pic', style: safe ? `background-image:url("${safe}")` : undefined }),
+                    pic,
                     q.showLabels ? h('span', { class: 'lb' }, X(o.label)) : '',
                     h('span', { class: 'tick', 'aria-hidden': 'true' }, '✓')));
                 }
@@ -915,7 +1014,9 @@ export function mountSurvey(container: HTMLElement, opts: MountOptions): SurveyH
                 const ph = 'placeholder' in q ? X(q.placeholder) : '';
                 const common = {
                     class: 'ctl', id: `i-${q.id}`, 'data-f': 'in', 'aria-labelledby': `t-${q.id}`, placeholder: ph || undefined,
-                    'aria-invalid': errors[q.key] ? 'true' : undefined
+                    'aria-invalid': errors[q.key] ? 'true' : undefined,
+                    // 邮箱、电话、数字、日期在阿拉伯语页面里也从左往右；自由填写按填的内容判断方向。
+                    dir: q.type === 'email' || q.type === 'phone' || q.type === 'number' || q.type === 'date' ? 'ltr' : 'auto'
                 };
                 if (q.type === 'textarea') {
                     const box = h('div', { class: 'opts' });
@@ -953,7 +1054,7 @@ export function mountSurvey(container: HTMLElement, opts: MountOptions): SurveyH
                 // 勾选框旁的文字里可以写 [文字](https://…) 链接（隐私政策、利用规约等，一句里可以有多个）。
                 return h('label', { class: 'consent', for: id, id: `t-${q.id}` },
                     h('input', { type: 'checkbox', id, 'data-f': 'cb', checked: v === true, onchange: (e: Event) => setAnswer(q, (e.target as HTMLInputElement).checked || undefined, false) }),
-                    h('span', null, q.required ? h('span', { class: 'req', 'aria-hidden': 'true' }, '*') : '', ...linkify(X(q.title))));
+                    h('span', null, q.required ? reqMark() : '', ...linkify(X(q.title))));
             }
         }
     }
@@ -967,8 +1068,8 @@ export function mountSurvey(container: HTMLElement, opts: MountOptions): SurveyH
     function validateStep(step: Step): Record<string, AnswerError> {
         const out: Record<string, AnswerError> = {};
         for (const it of step.items) {
-            if (it.kind !== 'question') continue;
-            const e = validateAnswer(it, answers[it.key], answers);
+            if (it.kind !== 'question' || !isShown(def, it, answers)) continue;
+            const e = validateAnswer(R(it), answers[it.key], answers);
             if (e) out[it.key] = e;
         }
         return out;
@@ -998,7 +1099,7 @@ export function mountSurvey(container: HTMLElement, opts: MountOptions): SurveyH
             if (!step || view.kind !== 'step') return;
             const idx = step.items.findIndex(it => it.id === q.id);
             if (idx < 0) return;
-            const next = step.items.slice(idx + 1).find(it => it.kind === 'question');
+            const next = step.items.slice(idx + 1).find(it => it.kind === 'question' && isShown(def, it, answers));
             if (next) {
                 qNodes.get(next.id)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
                 return;

@@ -33,6 +33,10 @@ const collectSchema = z
         headers: z.array(z.object({ name: z.string().max(100), value: z.string().max(2000) })).max(20),
       })
       .partial(),
+    /** 填写进度保留多久：7 / 14 / 30 天，0 = 永久 */
+    progressDays: z.union([z.literal(0), z.literal(7), z.literal(14), z.literal(30)]),
+    /** 推送到 Shopify（shared/forms/shopify.ts ShopifySync；normalizeShopifySync 清洗，公开端下发前去掉） */
+    shopify: z.record(z.string(), z.unknown()).nullable(),
   })
   .partial()
   .strict();
@@ -105,11 +109,45 @@ export async function handleFormsApi(req: IncomingMessage, res: ServerResponse, 
   if (parts.length === 3 && sub === "preview-link" && (method === "POST" || method === "DELETE")) return send(res, await previewLink(ctx, id, base, method === "DELETE")), true;
   if (parts.length === 3 && sub === "submit-key" && method === "POST") return send(res, await resetSubmitKey(ctx, id)), true;
   if (parts.length === 3 && sub === "preview-html" && method === "GET") return send(res, await (await import("./preview.ts")).formPreviewHtml(ctx, id)), true;
+  if (sub === "shopify") return handleShopify(req, res, ctx, id, parts, method, h);
   if (parts.length === 3 && sub === "preview-image" && method === "GET") {
     const url = new URL(req.url || "/", "http://localhost").searchParams.get("url") ?? "";
     return send(res, await (await import("./preview.ts")).formPreviewImage(ctx, id, url)), true;
   }
   return handleAnalytics(req, res, ctx, id, parts, method, h, ui);
+}
+
+/**
+ * 推送到 Shopify（server/forms/shopify.ts）：连接自检、店里的顾客字段、推送预览、推送记录、手动重推。
+ * 配置本身随设置保存（PUT /forms/:id/settings 的 collect.shopify）；连接用工作空间里已有的 Shopify 集成。
+ */
+async function handleShopify(req: IncomingMessage, res: ServerResponse, ctx: Context, id: string, parts: string[], method: string, h: Helpers): Promise<boolean> {
+  const { send, json } = h;
+  const S = await import("./shopify.ts");
+  const { loadForm, settingsOf, draftOf } = await import("./service.ts");
+  const query = new URL(req.url || "/", "http://localhost").searchParams;
+  if (parts.length === 4 && parts[3] === "status" && method === "GET") {
+    const { row } = await loadForm(ctx, id);
+    return send(res, await S.connectionStatus(row, settingsOf(row).collect.shopify)), true;
+  }
+  if (parts.length === 4 && parts[3] === "customer-fields" && method === "GET") {
+    const { row } = await loadForm(ctx, id, "edit");
+    return send(res, await S.customerFields(row, settingsOf(row).collect.shopify)), true;
+  }
+  if (parts.length === 4 && parts[3] === "preview" && method === "POST") {
+    const { row } = await loadForm(ctx, id);
+    const b = parse(z.object({ settings: z.record(z.string(), z.unknown()), answers: z.record(z.string(), z.unknown()).optional() }).strict(), await json(req, 64 * 1024));
+    return send(res, { plan: S.previewPlan(draftOf(row), b) }), true;
+  }
+  if (parts.length === 4 && parts[3] === "records" && method === "GET") {
+    const { row } = await loadForm(ctx, id);
+    return send(res, await S.listRecords(row, query.get("take"))), true;
+  }
+  if (parts.length === 6 && parts[3] === "records" && parts[5] === "retry" && method === "POST") {
+    const { row } = await loadForm(ctx, id, "edit");
+    return send(res, { record: await S.retryRecord(row, decodeURIComponent(parts[4]!)) }), true;
+  }
+  return false;
 }
 
 const IMPORT_MAX = 16 * 1024 * 1024;

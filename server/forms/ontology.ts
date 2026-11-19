@@ -16,7 +16,9 @@ import type { Context } from "../store";
 import { msg, translate, type Locale as UiLocale } from "../../shared/i18n/index.ts";
 import type { ObjectTypeDef, OntologyDef, PropertyDef } from "../../shared/ontology/types.ts";
 import { keyOf, objectId } from "../../shared/ontology/ids.ts";
-import { allQuestions, hasOptions, isEmptyAnswer, normalizeForm, tx, type Answers, type FormDef } from "../../shared/forms/form.ts";
+import { allQuestions, hasOptions, isEmptyAnswer, normalizeForm, resolvedQuestion, tx, type Answers, type FormDef } from "../../shared/forms/form.ts";
+import { answerText } from "../../shared/forms/answerText.ts";
+import { questionLabel } from "../../shared/forms/piping.ts";
 import { settingsOf } from "./service.ts";
 
 export const RESPONSE_TYPE = "form_response";
@@ -143,19 +145,13 @@ const leadKeyOf = (email: string, phone: string) => createHash("sha256").update(
 
 /** 答案摘要：「题目：答案」逐行（选项写选项文字），不含邮箱、电话题；最多 2000 字 */
 export function answerSummary(def: FormDef, answers: Answers): string {
-  const L = (t: Parameters<typeof tx>[0]) => tx(t, def.defaultLocale, def.defaultLocale);
   const lines: string[] = [];
   for (const { q } of allQuestions(def)) {
     if (q.type === "email" || q.type === "phone") continue;
-    const v = answers[q.key];
-    if (isEmptyAnswer(v)) continue;
-    let text: string;
-    if (hasOptions(q)) text = (Array.isArray(v) ? v : [String(v)]).map((x) => L(q.options.find((o) => o.value === x)?.label) || String(x)).join(", ");
-    else if (q.type === "matrix" && v && typeof v === "object" && !Array.isArray(v)) {
-      const m = v as Record<string, string>;
-      text = q.rows.filter((r) => m[r.value]).map((r) => `${L(r.label) || r.value}: ${L(q.columns.find((c) => c.value === m[r.value])?.label) || m[r.value]}`).join("; ");
-    } else text = Array.isArray(v) ? v.join(", ") : String(v);
-    lines.push(`${L(q.title) || q.key}: ${text}`);
+    if (isEmptyAnswer(answers[q.key])) continue;
+    // 选项继承的题按这个人的作答解析出选项；题干里的引用显示成「〔第 2 题的答案〕」（shared/forms/piping.ts questionLabel）
+    const text = answerText(resolvedQuestion(def, q, answers), answers, { locale: def.defaultLocale, fallback: def.defaultLocale, join: ", ", empty: "", consentYes: "true", consentNo: "false" });
+    lines.push(`${questionLabel(def, q) || q.key}: ${text}`);
   }
   return lines.join("\n").slice(0, 2000);
 }

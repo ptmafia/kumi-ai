@@ -667,5 +667,6 @@ const dict: Record<string, string> = {
   "显示条件已失效": "表示条件が無効になっています",
   "且": "かつ",
   "或": "または",
+  "这份表单用的 Shopify 集成你没有权限使用": "このフォームが使う Shopify 連携を使用する権限がありません",
 };
 export default dict;

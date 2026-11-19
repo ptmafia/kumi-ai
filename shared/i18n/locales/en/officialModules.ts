@@ -668,5 +668,6 @@ const dict: Record<string, string> = {
   "显示条件已失效": "the display condition is no longer valid",
   "且": "and",
   "或": "or",
+  "这份表单用的 Shopify 集成你没有权限使用": "You don't have access to the Shopify integration this form uses",
 };
 export default dict;

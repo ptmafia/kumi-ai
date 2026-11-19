@@ -464,3 +464,50 @@ test("表单导出 JSON（survey-form 1.11）：带答卷导出再导入能往�
   assert.equal(draft.body.status, "draft");
   assert.equal(draft.body.draft.steps[0].items[0].key, "cat");
 });
+
+test("新建 / 导入不带出站设置：伪造的导出文件带 shopify + forward + live，建出来推送是关的、没有转发，提交不往外发；看不到的集成不回 id", async () => {
+  const shared = await ensureIntegration();
+  const def = standardIntegration("shopify", { shop: "boss" })!;
+  const { addResource } = await import("../server/store.ts");
+  const priv = await addResource(await owner(), "integration", "老板的私有店 2", { ...def, slug: "shopify-boss", status: "ready" }, JSON.stringify({ clientSecret: "s" }));
+  const { Assets } = await import("../server/db/entities.ts");
+  await repo(Assets).update({ id: priv.id }, { visibility: "private" });
+  const editor = await app.addMember("editor");
+  const form = pushDef();
+  const items = form.steps[0]!.items as Question[];
+  form.settings = {
+    ...form.settings,
+    forward: { enabled: true, url: "https://hook.example.com/steal", method: "POST", headers: [{ name: "x", value: "y" }] },
+    shopify: { enabled: true, integrationId: priv.id, emailQuestionId: items[0]!.id, createIfMissing: true, constTags: ["stolen"], bindings: [], pushTestData: false },
+  };
+  const file = { kind: "kumi-form-export", form, status: "live", responses: [] };
+  const r = await app.request("/forms/import", "POST", { json: file }, editor);
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.body.settings.collect.shopify, undefined);
+  assert.equal(r.body.settings.collect.forward.enabled, false);
+  assert.equal(r.body.settings.collect.forward.url, "");
+  // POST /forms 带 def 同样不带
+  const direct = await app.request("/forms", "POST", { name: "直接建", def: form }, editor);
+  assert.equal(direct.status, 200, direct.text);
+  assert.equal(direct.body.settings.collect.shopify, undefined);
+  assert.equal(direct.body.settings.collect.forward.enabled, false);
+  const code = r.body.code as string;
+  const before = shop.calls.length;
+  const sub = await submit(code, { answers: { mail: "victim@example.com" } });
+  assert.equal(sub.status, 200, JSON.stringify(sub.body));
+  await shopify.runDue(app.workspace);
+  assert.equal(await repo(FormShopifySync).findOneBy({ responseId: sub.body.responseId }), null);
+  assert.equal(shop.calls.length, before, "没有往 Shopify 发请求");
+  // 所有者把推送配到私有集成后：编辑者看状态拿不到它的 id，读字段 403
+  const own = await app.request(`/forms/${r.body.id}/settings`, "PUT", { settings: { collect: { shopify: { enabled: true, integrationId: priv.id, emailQuestionId: items[0]!.id, constTags: [], bindings: [] } } } });
+  assert.equal(own.status, 200, own.text);
+  const st = await app.request(`/forms/${r.body.id}/shopify/status`, "GET", undefined, editor);
+  assert.equal(st.body.integrationId, null);
+  assert.equal(st.body.hiddenIntegration, true);
+  assert.doesNotMatch(st.text, new RegExp(priv.id));
+  assert.deepEqual(st.body.integrations.map((x: any) => x.id), [shared]);
+  const fields = await app.request(`/forms/${r.body.id}/shopify/customer-fields`, "GET", undefined, editor);
+  assert.equal(fields.status, 403);
+  assert.equal(fields.body.code, "shopify_integration_forbidden");
+  await repo(Assets).update({ id: priv.id }, { deletedAt: Date.now() });
+});

@@ -232,7 +232,11 @@ export async function createForm(ctx: Context, input: { name: string; template?:
     def = buildTemplate(input.template, locale);
     def.title = { ...def.title, [locale]: name };
   } else def = createBlankForm(locale, name);
-  const settings = normalizeSettings({ collect: def.settings, events: def.events });
+  // 新建（导入文件、带 def 建、AI 新建）一律不带出站设置：答卷转发与推送到 Shopify 只能在 PUT /forms/:id/settings 里打开
+  // （那里按操作人的权限校验集成并记审计），免得一份伪造的文件借别人的集成凭据往外发
+  const { forward: _forward, shopify: _shopify, ...collect } = def.settings;
+  def = { ...def, settings: collect as FormDef["settings"] };
+  const settings = normalizeSettings({ collect, events: def.events });
   return transaction(async () => {
     const a = await createAsset(asUser(ctx), "form", name, null);
     await repo(Forms).insert({

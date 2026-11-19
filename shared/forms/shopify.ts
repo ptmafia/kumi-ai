@@ -234,6 +234,8 @@ export interface ShopifyStatus {
     integrations: ShopifyIntegrationInfo[];
     /** 这份表单推送会用哪一个（配置里选了的，或只有一个时那一个）；没有可用的为 null。 */
     integrationId: string | null;
+    /** 表单配置了推送集成，但操作人看不到它（不回 id） */
+    hiddenIntegration?: boolean;
     connected: boolean;
     /** 能连上店铺，且有推送需要的全部权限。 */
     ok: boolean;

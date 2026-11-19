@@ -103,6 +103,11 @@ test("list filters by source, unused, search on alt / tag / owner name; library 
     const r = await app.request(`/images?q=${encodeURIComponent(q)}`);
     assert.deepEqual(r.body.items.map((i: any) => i.id), [a.assetId], q);
   }
+  // 反例：只比对替代文字与标签，搜 JSON 键名、来源、宽高不会命中所有图
+  for (const q of ["upload", "width", "origin", "tags"]) {
+    const r = await app.request(`/images?q=${encodeURIComponent(q)}`);
+    assert.deepEqual(r.body.items.map((i: any) => i.id), [], q);
+  }
   const used = await app.request(`/images?usedBy=${p.id}`);
   assert.deepEqual(used.body.items.map((i: any) => i.id), [a.assetId]);
 

@@ -103,8 +103,19 @@ test("compression decision table: encoder returns non-WebP (Safari canvas) -> so
   assert.equal(P.chooseOutput("image/jpeg", 2 * MB, { type: "image/png", bytes: 5 * MB, resized: false }), "source");
   assert.equal(P.chooseOutput("image/png", 2 * MB, { type: "image/png", bytes: 1 * MB, resized: false }), "source");
   assert.equal(P.chooseOutput("image/avif", 1 * MB, { type: "image/png", bytes: 3 * MB, resized: false }), "source");
-  // 缩过（长边超 4096）：只能用画布编出来的
+  // 缩过（长边超 4096）：编出来更小、不超 10MB 就用它
   assert.equal(P.chooseOutput("image/png", 30 * MB, { type: "image/png", bytes: 8 * MB, resized: true }), "output");
+  assert.equal(P.chooseOutput("image/jpeg", 5 * MB, { type: "image/jpeg", bytes: 3 * MB, resized: true }), "output");
+  // Safari、需缩放、PNG 输出超 10MB、原文件 ≤ 10MB → 原文件；比原文件大也退回原文件
+  assert.equal(P.chooseOutput("image/jpeg", 5 * MB, { type: "image/png", bytes: 18 * MB, resized: true }), "source");
+  assert.equal(P.chooseOutput("image/jpeg", 5 * MB, { type: "image/jpeg", bytes: 6 * MB, resized: true }), "source");
+  // 原文件也超 10MB：只能用编出来的（超了由 outputSizeError 报）
+  assert.equal(P.chooseOutput("image/png", 30 * MB, { type: "image/png", bytes: 12 * MB, resized: true }), "output");
+  // 重编类型：JPEG 源 → JPEG 输出；PNG / WebP / AVIF 源 → PNG（保留透明）
+  assert.equal(P.fallbackEncodeType("image/jpeg"), "image/jpeg");
+  assert.equal(P.fallbackEncodeType("image/png"), "image/png");
+  assert.equal(P.fallbackEncodeType("image/webp"), "image/png");
+  assert.equal(P.fallbackEncodeType("image/avif"), "image/png");
   // 是 WebP 时照旧：变大且没缩用原文件
   assert.equal(P.chooseOutput("image/png", 1000, { type: "image/webp", bytes: 1200, resized: false }), "source");
   assert.equal(P.chooseOutput("image/png", 1000, { type: "image/webp", bytes: 800, resized: false }), "output");

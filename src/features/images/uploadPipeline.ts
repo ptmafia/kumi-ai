@@ -5,7 +5,8 @@
  * - SVG 不收（能带脚本，服务端也不收）；ICO 服务端不认，同样不收。
  * - JPEG / PNG / WebP / AVIF → WebP（质量 0.95）、长边 ≤ 4096、保留透明。Worker + OffscreenCanvas，失败回退 DOM canvas。
  *   （Kumi 补的一条：不用缩、转完反而更大时用原文件——压缩不该让图变大。）
- *   画布编不了 WebP 的浏览器（Safari 回 PNG）：不用缩就传原文件，要缩就传画布实际编出来的 PNG（chooseOutput）。
+ *   画布编不了 WebP 的浏览器（Safari 回 PNG）：不用缩就传原文件；要缩就按源类型重编（JPEG 源编 JPEG 0.92、其余 PNG），
+ *   编出来比原文件大或超 10MB 而原文件不超时仍传原文件（chooseOutput、fallbackEncodeType）。
  * 纯函数（planUpload、constrainedImageSize、outputFilename、keptDimensionError、pickSmaller、chooseOutput）有测试（tests/images-ui.test.ts）。
  */
 import { t } from "@/lib/i18n";
@@ -71,13 +72,22 @@ export function pickSmaller(_sourceType: string, sourceBytes: number, out: { byt
   return !out.resized && out.bytes >= sourceBytes ? "source" : "output";
 }
 
+/** 画布编不了 WebP（Safari）时按源类型重编：不透明的 JPEG 源编 JPEG（质量 0.92），其余编 PNG（保留透明） */
+export const FALLBACK_JPEG_QUALITY = 0.92;
+export function fallbackEncodeType(sourceType: string): "image/jpeg" | "image/png" {
+  return sourceType === "image/jpeg" ? "image/jpeg" : "image/png";
+}
+
 /**
- * 用原文件还是画布编出来的：编出来的不是 WebP（Safari 的画布编不了 WebP，回 PNG）时——没缩就用原文件（服务端也收 PNG / JPEG / WebP / AVIF），
- * 缩过就用画布实际编出来的（类型按它自己的）；是 WebP 时按 pickSmaller。
+ * 用原文件还是画布编出来的。是 WebP 时按 pickSmaller。编出来的不是 WebP（Safari，按 fallbackEncodeType 重编过）时：
+ * 没缩用原文件（服务端也收 PNG / JPEG / WebP / AVIF）；缩过用编出来的——但它比原文件大、或超过 10MB 而原文件不超时，退回原文件
+ * （长边会超过 4096，服务端照样收；比传一张变大好几倍或被拒的图好）。
  */
 export function chooseOutput(sourceType: string, sourceBytes: number, out: { type: string; bytes: number; resized: boolean }): "source" | "output" {
-  if (out.type !== "image/webp") return out.resized ? "output" : "source";
-  return pickSmaller(sourceType, sourceBytes, out);
+  if (out.type === "image/webp") return pickSmaller(sourceType, sourceBytes, out);
+  if (!out.resized) return "source";
+  const worse = out.bytes > sourceBytes || out.bytes > IMAGE_UPLOAD_MAX_BYTES;
+  return worse && sourceBytes <= IMAGE_UPLOAD_MAX_BYTES ? "source" : "output";
 }
 
 const EXT_OF: Record<string, string> = { "image/webp": "webp", "image/png": "png", "image/jpeg": "jpg" };
@@ -143,7 +153,7 @@ function optimizeInWorker(file: File, type: string, signal?: AbortSignal) {
     worker.onerror = (event) => settle(() => reject(new Error(event.message || "worker failed")));
     file
       .arrayBuffer()
-      .then((buffer) => worker.postMessage({ buffer, type, maxEdge: IMAGE_MAX_EDGE, quality: IMAGE_WEBP_QUALITY }, [buffer]))
+      .then((buffer) => worker.postMessage({ buffer, type, maxEdge: IMAGE_MAX_EDGE, quality: IMAGE_WEBP_QUALITY, fallbackType: fallbackEncodeType(type), fallbackQuality: FALLBACK_JPEG_QUALITY }, [buffer]))
       .catch((e) => settle(() => reject(e)));
   });
 }
@@ -160,10 +170,14 @@ async function optimizeInDom(file: File, signal?: AbortSignal) {
     if (!context) throw new Error(t("浏览器没法处理这张图片，换个浏览器再试"));
     context.clearRect(0, 0, width, height);
     context.drawImage(image, 0, 0, width, height);
-    const blob = await new Promise<Blob>((resolve, reject) =>
-      // 不会编 WebP 的浏览器回 PNG：照样用，由 chooseOutput 决定
-      canvas.toBlob((b) => (b ? resolve(b) : reject(new Error(t("浏览器没法处理这张图片，换个浏览器再试")))), "image/webp", IMAGE_WEBP_QUALITY),
-    );
+    const encode = (type: string, quality: number) =>
+      new Promise<Blob>((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error(t("浏览器没法处理这张图片，换个浏览器再试")))), type, quality));
+    let blob = await encode("image/webp", IMAGE_WEBP_QUALITY);
+    // 不会编 WebP 的浏览器（Safari 回 PNG）：按源类型重编（JPEG 源编 JPEG），用不用由 chooseOutput 决定
+    if (blob.type !== "image/webp") {
+      const fb = fallbackEncodeType(file.type || normalizeImageType(file));
+      if (blob.type !== fb) blob = await encode(fb, FALLBACK_JPEG_QUALITY);
+    }
     canvas.width = 1;
     canvas.height = 1;
     return { blob, width, height, resized: width < image.naturalWidth };

@@ -5,7 +5,7 @@
  * - dataModeOf：数据怎么存——只实时查询 / 导入到 Kumi / 实时查询 + 导入；
  * - groupingPhrase：定义里有「团队维护的类型 ← 别的类型」的手动关联时才有「把广告活动归到营销活动」这类说法；
  * - publishWhy / draftPrefill / reviewWhy：主行动区的说明与交给 Kumi 的预填；
- * - dataOriginLine：没有平台来源时「这套本体的数据来自你上传的文件」；
+ * - dataOriginLine：没有平台来源时「这套本体的数据来自你上传的文件」（表单、落地页写入的类型写「Kumi 表单 / Kumi 落地页」）；
  * - agentDefaults：新建 Agent 的说明、指令、开场问题，从类型、指标和基准问题生成。
  */
 import { joinList, t } from "@/lib/i18n";
@@ -97,11 +97,19 @@ export function reviewWhy(changes: ChangeOp[], def: OntologyDef, pending: { cons
   return kinds.length ? t("助手提的{kinds}", { kinds: joinList(kinds) }) + tail : t("助手提的修改") + tail;
 }
 
-/** 没有平台来源、只有团队维护的类型时：数据从哪来（有平台来源时由数据接入清单说明，返回 null） */
+/** Kumi 表单 / 落地页自己写入的类型（与 server/forms/ontology.ts、server/landing-pages/ontology.ts 的类型名一致）：不是上传的 */
+const FORM_TYPES = ["form_response", "lead"];
+const LANDING_PAGE_TYPES = ["landing_page", "landing_page_daily_stats"];
+
+/** 没有平台来源、只有团队维护的类型时：数据从哪来（有平台来源时由数据接入清单说明，返回 null）；表单、落地页写入的类型不算上传 */
 export function dataOriginLine(def: OntologyDef, core: OntologyDef | null = null): string | null {
   const types = typesOf(def, core);
   if (!types.length || types.some((x) => x.origin !== "native")) return null;
-  return t("这套本体的数据来自你上传的文件。");
+  const forms = types.some((x) => FORM_TYPES.includes(x.name));
+  const pages = types.some((x) => LANDING_PAGE_TYPES.includes(x.name));
+  const uploads = types.some((x) => !FORM_TYPES.includes(x.name) && !LANDING_PAGE_TYPES.includes(x.name));
+  const sources = [forms && t("Kumi 的表单"), pages && t("Kumi 的落地页"), uploads && t("你上传的文件")].filter((x): x is string => !!x);
+  return t("这套本体的数据来自{sources}。", { sources: joinList(sources) });
 }
 
 /**

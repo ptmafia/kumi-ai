@@ -63,6 +63,17 @@ test("数据从哪来：只有上传的数据时写「来自你上传的文件�
   assert.equal(dataOriginLine(mixed), null);
 });
 
+test("数据从哪来：Kumi 表单 / 落地页写入的类型不说成上传的文件", () => {
+  const forms: OntologyDef = { ...scratch, types: [native("form_response", "表单回复"), native("lead", "线索")] };
+  assert.equal(dataOriginLine(forms), "这套本体的数据来自Kumi 的表单。");
+  const pages: OntologyDef = { ...scratch, types: [native("landing_page", "落地页"), native("landing_page_daily_stats", "落地页每日数据")] };
+  assert.equal(dataOriginLine(pages), "这套本体的数据来自Kumi 的落地页。");
+  const all: OntologyDef = { ...scratch, types: [...forms.types, ...pages.types, ...scratch.types] };
+  assert.equal(dataOriginLine(all), "这套本体的数据来自Kumi 的表单、Kumi 的落地页、你上传的文件。");
+  // 场景引用的公共类型也算
+  assert.equal(dataOriginLine({ ...scratch, types: [], uses: ["lead"] }, forms), "这套本体的数据来自Kumi 的表单。");
+});
+
 test("新建 Agent 的默认说明、指令按本体的类型和指标生成；从零搭建时没有 ROAS、双 11", () => {
   const s = agentDefaults(scratch, null, ["上个月各平台达人的单次互动成本是多少？", "b", "c", "d", "e"]);
   assert.doesNotMatch(s.prompt + s.description, DTC_WORDS);

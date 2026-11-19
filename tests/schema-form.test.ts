@@ -100,6 +100,12 @@ test("SchemaForm：传入错误时控件带 aria-invalid，错误文字（翻译
   const compact = render({ compact: true });
   assert.doesNotMatch(compact, /id="f-budget-help"/);
   assert.match(compact, /title="单位：元"/);
+  // 多行的说明是内容（例如要确认的题目清单），紧凑模式也照常显示
+  const list = renderToStaticMarkup(h(SchemaForm, { schema: { type: "object", properties: { outline: { type: "string", title: "题目大纲", description: "1. NPS\n2. 最喜欢的单品", enum: ["ok", "change"] } } }, value: {}, onChange: () => {}, compact: true, idPrefix: "q" }));
+  assert.match(list, /id="q-outline-help"[^>]*>1\. NPS/);
+  const long = "拟依次展示：首屏优惠与领券、敏感肌护理需求、产品介绍、成分与依据、使用方法、真实评价、优惠规则、常见问题和领券下单；页面中间穿插领券入口。";
+  const one = renderToStaticMarkup(h(SchemaForm, { schema: { type: "object", properties: { s: { type: "string", title: "页面结构", description: long, enum: ["ok", "change"] } } }, value: {}, onChange: () => {}, compact: true, idPrefix: "q" }));
+  assert.match(one, /id="q-s-help"[^>]*>拟依次展示/);
 });
 
 test("SchemaForm：选项超过 8 个时换成搜索下拉；x-kumi-widget choice 渲染成按钮组", () => {

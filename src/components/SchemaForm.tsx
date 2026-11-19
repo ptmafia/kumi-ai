@@ -65,6 +65,8 @@ export function focusFirstError(root: HTMLElement | null, schema: FormSchema, er
 }
 
 const CHOICE_MAX = 6;
+/** 紧凑模式里超过这么多字的说明照常显示（短的只进悬停提示） */
+const LONG_HELP = 60;
 const RADIO_MAX = 8;
 const unitText = (u?: string) => (!u ? "" : u.startsWith("currency:") ? u.slice(9) : u === "percent" ? "%" : u);
 /** 选项图片只认 https 地址（资产、会话工具结果里的图片由调用方换成地址后传进来） */
@@ -143,11 +145,14 @@ function FieldRow({
   onPending?: (on: boolean) => void;
 }) {
   const label = f.title?.trim() || readableKey(name);
-  const showHelp = !!f.description && !compact;
+  // 紧凑模式（提问卡）的短说明只进悬停提示；长的或多行的说明是要人看的内容（例如 Agent 把要确认的题目清单、页面结构写在这里，
+  // 真实模型复测 2026-11-19：两次都写在选择题的说明里、卡上看不到），照常显示、保留换行
+  const multiline = !!f.description?.includes("\n");
+  const showHelp = !!f.description && (!compact || multiline || f.description.length > LONG_HELP);
   const note = error ? `${id}-error` : showHelp ? `${id}-help` : undefined;
   const a11y = { "aria-required": required || undefined, "aria-invalid": error ? (true as const) : undefined, "aria-describedby": note };
   const labelEl = (
-    <span className="flex min-w-0 items-center gap-1 text-ui font-medium text-ink" title={compact ? f.description : undefined}>
+    <span className="flex min-w-0 items-center gap-1 text-ui font-medium text-ink" title={compact && !showHelp ? f.description : undefined}>
       <span className="min-w-0 truncate">{label}</span>
       {required ? (
         <span aria-hidden className="text-err-fg">
@@ -159,7 +164,7 @@ function FieldRow({
       )}
     </span>
   );
-  const help = error ? <FieldError id={`${id}-error`}>{error}</FieldError> : showHelp ? <FieldDescription id={`${id}-help`}>{f.description}</FieldDescription> : null;
+  const help = error ? <FieldError id={`${id}-error`}>{error}</FieldError> : showHelp ? <FieldDescription id={`${id}-help`} className={compact && showHelp ? "text-ui break-words whitespace-pre-line text-ink-2" : undefined}>{f.description}</FieldDescription> : null;
   const enterSubmits = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Enter" && onSubmit && !isImeComposing(e)) {
       e.preventDefault();
